@@ -267,11 +267,11 @@ static BOOL extra_ready[SECRETARY_EXTRA_SHEETS];
 static BOOL bundled_accents;
 static BOOL tailmon_art[1 + SECRETARY_EXTRA_SHEETS];
 static WCHAR extra_settings[SECRETARY_EXTRA_SHEETS][MAX_PATH];
-static DWORD *pose_pixels, *blend_from, *blend_to, *blend_entry;
+static DWORD *pose_pixels, *blend_from, *blend_to;
 static POINT pose_clicks[POSE_COUNT];
 static RECT pose_bounds[POSE_COUNT], sprite_bounds;
 static int painted_pose = -1, reaction;
-static DWORD blend_started, blend_ms, bridge_ms, last_yawn;
+static DWORD blend_started, blend_ms, last_yawn;
 static SecretaryMotion prepared_motion;
 static int blend_sample, sample_to = -1, sample_frame = -1;
 static DWORD sample_phase;
@@ -968,7 +968,7 @@ static BOOL draw_sprite(void)
         count = (size_t)size * sprite.size.cy;
         for (sheet = 0; sheet < SECRETARY_EXTRA_SHEETS; ++sheet)
             if (extra_images[sheet]) poses = (sheet + 2) * POSES_PER_SHEET;
-        pose_pixels = (DWORD *)malloc((size_t)(poses + 3) * count * sizeof(DWORD));
+        pose_pixels = (DWORD *)malloc((size_t)(poses + 2) * count * sizeof(DWORD));
         if (!pose_pixels) return FALSE;
         if (!draw_atlas(image, w, h, 0, &idle_area)) {
             free(pose_pixels);
@@ -977,7 +977,6 @@ static BOOL draw_sprite(void)
         }
         blend_from = pose_pixels + poses * count;
         blend_to = blend_from + count;
-        blend_entry = blend_to + count;
         for (sheet = 0; sheet < SECRETARY_EXTRA_SHEETS; ++sheet) {
             GpImage *extra = extra_images[sheet];
             extra_ready[sheet] = extra && GdipGetImageWidth(extra, &w) == Ok &&
@@ -2589,19 +2588,28 @@ static BOOL paint_motion_sample(PoseCue cue, int key, const DWORD *source, BOOL 
     BOOL flip = next_key >= POSE_COUNT;
     SecretaryMotion motion = {0};
     int step = (int)cue.phase;
-    if (tailmon_art[cue.pose / POSES_PER_SHEET] && tailmon_art[cue.next / POSES_PER_SHEET])
+    BOOL bundled = tailmon_art[cue.pose / POSES_PER_SHEET] &&
+                   tailmon_art[cue.next / POSES_PER_SHEET];
+    if (bundled)
         motion = secretary_motion_find(key, next_key, POSE_COUNT);
     if (motion.count)
         step = (int)((cue.phase * (motion.count + 1) + PIXEL_UNIT / 2) / PIXEL_UNIT);
+    else if (bundled)
+        step = cue.phase >= PIXEL_UNIT / 2 ? PIXEL_UNIT : 0;
     if (sample_to == next_key && step == sample_frame &&
         (!pinned || sprite.pixels[hint_hit.y * w + hint_hit.x] >> 24 >= 128)) return FALSE;
     sample_to = next_key;
     sample_frame = step;
-    sample_phase = cue.phase;
+    sample_phase = bundled && !motion.count ? (DWORD)step : cue.phase;
     if (!step) {
         CopyMemory(sprite.pixels, source, (size_t)w * h * sizeof(DWORD));
     } else if (!motion.count || !secretary_motion_paint(motion, (unsigned)step - 1, sprite.pixels)) {
         DWORD weight = motion.count && step > (int)motion.count ? PIXEL_UNIT : cue.phase;
+        // A dissolve between different faces can show both expressions.
+        if (bundled) {
+            weight = weight >= PIXEL_UNIT / 2 ? PIXEL_UNIT : 0;
+            sample_phase = weight;
+        }
         for (y = 0; y < h; ++y) {
             for (x = 0; x < w; ++x) {
                 int at = y * w + x;
@@ -2636,17 +2644,12 @@ static BOOL paint_atlas_pose(PoseCue cue, int key, DWORD now, BOOL pinned)
         int previous_key = sample_to >= 0 && sample_phase >= 224 ? sample_to : painted_pose;
         blend_ms = 0;
         blend_sample = 0;
-        bridge_ms = 0;
         sample_to = -1;
         prepared_motion = (SecretaryMotion){0};
-        if (can_blend && !mid_path && tailmon_art[pose / POSES_PER_SHEET] &&
-            tailmon_art[(previous_key % POSE_COUNT) / POSES_PER_SHEET])
+        BOOL bundled = painted_pose >= 0 && tailmon_art[pose / POSES_PER_SHEET] &&
+                       tailmon_art[(previous_key % POSE_COUNT) / POSES_PER_SHEET];
+        if (can_blend && bundled && !mid_path && !interrupted)
             prepared_motion = secretary_motion_find(previous_key, key, POSE_COUNT);
-        if (interrupted && prepared_motion.count) {
-            bridge_ms = 2 * ((DWORD)frame_interval_us / 1000);
-            blend_sample = -1;
-            CopyMemory(blend_entry, blend_to, count * sizeof(DWORD));
-        }
         if (!flip) {
             CopyMemory(blend_to, target, count * sizeof(DWORD));
         } else {
@@ -2654,13 +2657,13 @@ static BOOL paint_atlas_pose(PoseCue cue, int key, DWORD now, BOOL pinned)
                 for (x = 0; x < w; ++x)
                     blend_to[y * w + x] = target[y * w + w - 1 - x];
         }
-        if (can_blend) {
+        if (can_blend && (!bundled || prepared_motion.count)) {
             int group = pose_group(pose), previous = pose_group(painted_pose % POSE_COUNT);
             BOOL same_clip = group == previous && flip == (painted_pose >= POSE_COUNT);
             int limit = same_clip ? (group == REST_FIRST && pose >= REST_FIRST + 4 && pose <= REST_FIRST + 7 ? 410 : 260) : 215;
             blend_linear = same_clip && pet_motion.state == PET_WALK;
-            // A walk step with no prepared frames cross-fades over the step
-            // instead of cutting, so a skipped cel reads as motion.
+            // The fallback dissolve is for external artwork. Bundled poses
+            // switch directly when a prepared transition cannot play.
             blend_ms = prepared_motion.count ? (DWORD)clamp(cue.duration - 16, 24, limit) :
                        blend_linear ? (DWORD)clamp(cue.duration - 16, 40, limit) :
                        pet_motion.state == PET_SETTLE && mid_path ? 105 : 40;
@@ -2671,10 +2674,8 @@ static BOOL paint_atlas_pose(PoseCue cue, int key, DWORD now, BOOL pinned)
     if (blend_ms && animate && now - blend_started < blend_ms) {
         DWORD elapsed = now - blend_started;
         if (!elapsed) return FALSE;
-        if (elapsed < bridge_ms) {
-            dissolve(blend_entry, elapsed * PIXEL_UNIT / bridge_ms, count);
-        } else if (prepared_motion.count) {
-            DWORD weight = (elapsed - bridge_ms) * PIXEL_UNIT / (blend_ms - bridge_ms);
+        if (prepared_motion.count) {
+            DWORD weight = elapsed * PIXEL_UNIT / blend_ms;
             int step;
             if (!blend_linear) {
                 DWORD eased = weight * weight * (3 * PIXEL_UNIT - 2 * weight) / (PIXEL_UNIT * PIXEL_UNIT);
@@ -2684,9 +2685,9 @@ static BOOL paint_atlas_pose(PoseCue cue, int key, DWORD now, BOOL pinned)
             if (step == blend_sample) return FALSE;
             if (step > (int)prepared_motion.count) goto finished;
             blend_sample = step;
-            if (!step) CopyMemory(sprite.pixels, bridge_ms ? blend_entry : blend_from, count * sizeof(DWORD));
+            if (!step) CopyMemory(sprite.pixels, blend_from, count * sizeof(DWORD));
             else if (!secretary_motion_paint(prepared_motion, (unsigned)step - 1, sprite.pixels))
-                dissolve(blend_to, weight, count);
+                goto finished;
         } else {
             dissolve(blend_to, elapsed * PIXEL_UNIT / blend_ms, count);
         }

@@ -2101,6 +2101,16 @@ three seconds apart and leave an ongoing idle gesture alone.
 Check both clocks when
 tuning pauses, since roaming can otherwise start on the last frame of a clip.
 
+### Keep Tailmon's face clear during motion (2026-11-29)
+
+Kim saw brief facial distortion during playback. Replaced 37 smeared
+intermediate drawings in 12 idle clips with adjacent intact drawings.
+Retained each drawing's time slot and rebuilt the embedded motion pack.
+Bundled transitions use a whole drawing when a prepared transition is
+missing, interrupted, or fails to decode. When reviewing new in-betweens,
+check the eyes and mouth at sprite scale. A clean silhouette can still
+contain doubled features.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
