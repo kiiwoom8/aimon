@@ -20,7 +20,8 @@ def rgba_samples(path, expected=33):
             if duration <= 0 or duration % FRAME_MS:
                 raise ValueError(f"{path.name}: expected {FRAME_MS} ms samples")
             samples.extend([frame.convert("RGBA")] * (int(duration) // FRAME_MS))
-    if len(samples) != expected or samples[0].tobytes() != samples[-1].tobytes():
+    if (len(samples) < 3 or (expected is not None and len(samples) != expected)
+            or samples[0].tobytes() != samples[-1].tobytes()):
         raise ValueError(f"{path.name}: expected {expected} samples with the same seated endpoints")
     return samples
 

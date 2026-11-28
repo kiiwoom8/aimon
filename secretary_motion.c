@@ -172,6 +172,33 @@ SecretaryMotion secretary_motion_routine(unsigned number)
     return (SecretaryMotion){entry->first, entry->count, FALSE, FALSE};
 }
 
+// Direct bridge drawings follow the routine frames on a palette-block
+// boundary. Older packs end at the final routine and expose no bridges.
+static unsigned bridge_start(void)
+{
+    SecretaryMotion last;
+    unsigned end, first;
+    if (secretary_motion_routine_frame_ms() != 33) return 0;
+    last = secretary_motion_routine(secretary_motion_routine_count());
+    if (!last.count) return 0;
+    end = last.first + last.count;
+    first = (end + FRAMES_PER_BLOCK - 1) / FRAMES_PER_BLOCK * FRAMES_PER_BLOCK;
+    return first <= pack.header->frames ? first : 0;
+}
+
+unsigned secretary_motion_bridge_count(void)
+{
+    unsigned first = bridge_start();
+    return first ? pack.header->frames - first : 0;
+}
+
+SecretaryMotion secretary_motion_bridge(unsigned number)
+{
+    unsigned first = bridge_start();
+    if (!first || !number || number > pack.header->frames - first) return (SecretaryMotion){0};
+    return (SecretaryMotion){first + number - 1, 1, FALSE, FALSE};
+}
+
 static DWORD blend(DWORD a, DWORD b, DWORD fraction)
 {
     const DWORD mask = 0x00ff00ff;

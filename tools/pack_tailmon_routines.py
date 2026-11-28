@@ -15,7 +15,7 @@ ROUTINE_MARKER = 0xFFFF
 BRIDGE_ROUTINE_MARKER = 0xFFFE
 FRAME_MS = 33
 ROUTINE_MARKERS = {33: BRIDGE_ROUTINE_MARKER, 50: ROUTINE_MARKER}
-PACK_LIMIT = 20_100_000
+PACK_LIMIT = 20_300_000
 
 
 class MotionPack:
@@ -60,7 +60,7 @@ def clip_frames(path, size, frame_ms=FRAME_MS):
                 yield pixels
 
 
-def pack_routines(base, assets, output, frame_ms=None):
+def pack_routines(base, assets, output, frame_ms=None, bridge_frames=None):
     paths = sorted(assets.glob("*.png"))
     if not paths:
         raise ValueError("no animation PNGs to pack")
@@ -81,11 +81,11 @@ def pack_routines(base, assets, output, frame_ms=None):
     full_blocks, remainder = divmod(frames, FRAMES_PER_BLOCK)
     packets = pack.packets[:full_blocks]
     with CabinetCodec(5) as encoder, CabinetCodec(5, decode=True) as decoder:
-        def encode_block(block):
+        def encode_block(block, padding=0):
             palette, planes = indexed_frames(np.concatenate(block))
             planes = planes.reshape(len(block), pack.area)
             delta = np.concatenate((planes[:1], planes[1:] ^ planes[:-1]))
-            payload = palette + delta.tobytes()
+            payload = palette + delta.tobytes() + bytes(pack.area * padding)
             return encoder.convert(payload, 2 * len(payload))
 
         if remainder:
@@ -97,6 +97,15 @@ def pack_routines(base, assets, output, frame_ms=None):
             frames += FRAMES_PER_BLOCK - remainder
 
         block = []
+
+        def append_frame(frame):
+            nonlocal frames
+            block.append(frame)
+            frames += 1
+            if len(block) == FRAMES_PER_BLOCK:
+                packets.append(encode_block(block))
+                block.clear()
+
         for number, path in enumerate(paths, 1):
             clip = list(clip_frames(path, (pack.width, pack.height), frame_ms))
             if len(clip) < 3 or not np.array_equal(clip[0], clip[-1]):
@@ -104,11 +113,25 @@ def pack_routines(base, assets, output, frame_ms=None):
             # The executable already has the neutral endpoint of each routine.
             entries.append((marker, number, frames, len(clip) - 2))
             for frame in clip[1:-1]:
-                block.append(frame)
-                frames += 1
-                if len(block) == FRAMES_PER_BLOCK:
-                    packets.append(encode_block(block))
-                    block = []
+                append_frame(frame)
+        if bridge_frames is not None:
+            if frame_ms != FRAME_MS:
+                raise ValueError("direct bridges require the current desktop routine timing")
+            links = sorted(bridge_frames.glob("*.png"))
+            if not links or any(path.stem != f"{i:03d}" for i, path in enumerate(links, 1)):
+                raise ValueError("expected consecutive bridge drawings starting at 001.png")
+            # Give bridges their own palette blocks. Preserve every existing
+            # indexed drawing, including the unfinished last routine block.
+            if block:
+                padding = FRAMES_PER_BLOCK - len(block)
+                packets.append(encode_block(block, padding))
+                frames += padding
+                block.clear()
+            for path in links:
+                with Image.open(path) as sprite:
+                    if sprite.size != (pack.width, pack.height) or sprite.is_animated:
+                        raise ValueError(f"{path}: expected one drawing on the motion canvas")
+                    append_frame(np.asarray(sprite.convert("RGBa")))
         if block:
             packets.append(encode_block(block))
 
@@ -133,5 +156,6 @@ if __name__ == "__main__":
     parser.add_argument("assets", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--frame-ms", type=int, choices=ROUTINE_MARKERS)
+    parser.add_argument("--bridge-frames", type=Path)
     args = parser.parse_args()
-    pack_routines(args.base, args.assets, args.output, args.frame_ms)
+    pack_routines(**vars(args))

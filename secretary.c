@@ -1791,10 +1791,19 @@ static const PoseClip idle_clips[] = {
     {CLIP(idle_listen)}
 };
 
+typedef struct {
+    BYTE source, target;
+    BYTE source_trim, entry;
+} IdleBridge;
+
+#include "assets/tailmon/handoffs/table.h"
+
+#define IDLE_BRIDGE_CUE 0x10000u
+
 static struct {
     DWORD started, seen;
     unsigned clip, tempo, breaths, last_accent;
-    unsigned routine, last_routine, following_routines;
+    unsigned routine, last_routine, following_routines, bridge;
 } idle_motion;
 
 static PoseCue motion_between(int from, int to, DWORD phase, int duration)
@@ -1846,6 +1855,25 @@ static DWORD idle_routine_frame(DWORD elapsed, DWORD period_us, DWORD slack_us)
     return (DWORD)(((ULONGLONG)elapsed * 1000 + slack_us) / period_us);
 }
 
+static unsigned choose_idle_bridge(unsigned source)
+{
+    const unsigned length = sizeof idle_bridges / sizeof *idle_bridges;
+    unsigned first = 0, end;
+    if (secretary_motion_routine_count() != IDLE_BRIDGE_ROUTINE_COUNT ||
+        secretary_motion_bridge_count() != length || random_below(3) == 0) return 0;
+    while (first < length && idle_bridges[first].source < source) ++first;
+    end = first;
+    while (end < length && idle_bridges[end].source == source) ++end;
+    return end > first ? first + 1 + random_below(end - first) : 0;
+}
+
+static unsigned idle_routine_end(SecretaryMotion routine, unsigned bridge)
+{
+    // Keep the slice through the exit drawing, then show one bridge drawing.
+    return bridge ? routine.count + 4 - idle_bridges[bridge - 1].source_trim
+                  : routine.count + 2;
+}
+
 static PoseCue natural_idle(DWORD now)
 {
     PoseClip clip = idle_clips[idle_motion.clip];
@@ -1857,18 +1885,20 @@ static PoseCue natural_idle(DWORD now)
     DWORD slack_us = frame_ms == 33 ? refresh_us / 2 : 0;
     DWORD elapsed = (now - idle_motion.started) * idle_motion.tempo / 100;
     DWORD frame = routine.count ? idle_routine_frame(elapsed, period_us, slack_us) : 0;
-    BOOL finished = routine.count ? frame >= routine.count + 2
-                                  : elapsed >= clip_length(clip.steps, clip.count);
+    unsigned end = idle_routine_end(routine, idle_motion.bridge);
+    BOOL finished = routine.count ? frame >= end : elapsed >= clip_length(clip.steps, clip.count);
     BOOL resumed = !idle_motion.tempo || now - idle_motion.seen > 100;
     idle_motion.seen = now;
     if (resumed || finished) {
         unsigned routines = secretary_motion_routine_count();
-        // Every current routine ends on the same seated drawing. A chain
-        // uses that drawing once and carries the elapsed time across the join.
         BOOL join_next = !resumed && frame_ms == 33 && routines > 1 && routine.count &&
                          idle_motion.following_routines;
-        DWORD seated_at = join_next ? ((routine.count + 1) * period_us + 500) / 1000 : 0;
-        idle_motion.routine = 0;
+        const IdleBridge *link = join_next && idle_motion.bridge ? &idle_bridges[idle_motion.bridge - 1] : NULL;
+        // Share the seated drawing on an ordinary join. For a direct bridge
+        // enter the next routine at its matched drawing instead.
+        unsigned entry = link ? link->entry : 1;
+        DWORD joined_offset = join_next ? ((end - entry) * period_us + 500) / 1000 : 0;
+        idle_motion.routine = idle_motion.bridge = 0;
         routine = (SecretaryMotion){0};
         if (resumed) {
             idle_motion.following_routines = 0;
@@ -1879,8 +1909,8 @@ static PoseCue natural_idle(DWORD now)
             idle_motion.clip = 0;
         } else if (routines && (join_next || random_below(4) != 0)) {
             BOOL omit_last = routines > 1 && idle_motion.last_routine && idle_motion.last_routine <= routines;
-            unsigned pick = 1 + random_below(routines - omit_last);
-            if (omit_last && pick >= idle_motion.last_routine) ++pick;
+            unsigned pick = link ? link->target : 1 + random_below(routines - omit_last);
+            if (!link && omit_last && pick >= idle_motion.last_routine) ++pick;
             idle_motion.routine = idle_motion.last_routine = pick;
             routine = secretary_motion_routine(pick);
             idle_motion.clip = 0;
@@ -1891,6 +1921,8 @@ static PoseCue natural_idle(DWORD now)
                                                  1 + random_below(3) : 0;
                 idle_motion.breaths = 1 + random_below(2);
             }
+            if (idle_motion.following_routines)
+                idle_motion.bridge = choose_idle_bridge(pick);
         } else {
             unsigned last = sizeof idle_clips / sizeof *idle_clips - 1;
             unsigned choices[sizeof idle_clips / sizeof *idle_clips - 1], count = 0, i, pick;
@@ -1903,7 +1935,7 @@ static PoseCue natural_idle(DWORD now)
             idle_motion.breaths = 1 + random_below(3);
         }
         if (join_next) {
-            idle_motion.started += seated_at;
+            idle_motion.started += joined_offset;
             elapsed = now - idle_motion.started;
         } else {
             idle_motion.started = now;
@@ -1915,6 +1947,8 @@ static PoseCue natural_idle(DWORD now)
     }
     if (routine.count) {
         int sample_ms = (int)((period_us + 500) / 1000);
+        if (idle_motion.bridge && frame + 1 == idle_routine_end(routine, idle_motion.bridge))
+            return (PoseCue){IDLE_DETAIL_FIRST, sample_ms, -1, 0, IDLE_BRIDGE_CUE + idle_motion.bridge};
         if (frame && frame <= routine.count)
             return (PoseCue){IDLE_DETAIL_FIRST, sample_ms, -1, frame - 1, idle_motion.routine};
         return HOLD(IDLE_DETAIL_FIRST, sample_ms);
@@ -1933,7 +1967,7 @@ static BOOL finishing_idle_gesture(DWORD now)
         DWORD refresh_us = (DWORD)frame_interval_us;
         DWORD period_us = idle_routine_period(frame_ms, refresh_us);
         return idle_routine_frame(elapsed, period_us, frame_ms == 33 ? refresh_us / 2 : 0)
-               < routine.count + 2;
+               < idle_routine_end(routine, idle_motion.bridge);
     }
     return idle_motion.clip && elapsed < clip_length(clip.steps, clip.count);
 }
@@ -2643,11 +2677,20 @@ static BOOL paint_atlas_pose(PoseCue cue, int key, DWORD now, BOOL pinned)
 finished:
     blend_ms = 0;
     if (cue.routine) {
-        SecretaryMotion motion = secretary_motion_routine(cue.routine);
+        unsigned link = cue.routine >= IDLE_BRIDGE_CUE ? cue.routine - IDLE_BRIDGE_CUE : 0;
+        SecretaryMotion motion = link ? secretary_motion_bridge(link) : secretary_motion_routine(cue.routine);
         int frame = (int)(motion.first + cue.phase);
         if (sample_to == key && sample_frame == frame) {
-            // Use the refresh that holds this pose to decode the next one.
-            secretary_motion_prepare(motion, cue.phase + 1);
+            // Prepare the drawing that actually follows this one.
+            if (link) {
+                const IdleBridge *join = &idle_bridges[link - 1];
+                secretary_motion_prepare(secretary_motion_routine(join->target), join->entry - 1);
+            } else if (idle_motion.bridge && cue.routine == idle_motion.routine &&
+                       cue.phase + 3 == idle_routine_end(motion, idle_motion.bridge)) {
+                secretary_motion_prepare(secretary_motion_bridge(idle_motion.bridge), 0);
+            } else {
+                secretary_motion_prepare(motion, cue.phase + 1);
+            }
             return FALSE;
         }
         motion.flip = flip;

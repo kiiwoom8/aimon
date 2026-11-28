@@ -509,9 +509,10 @@ The [key-frame sheets](assets/tailmon/keyframes),
 [quarter poses](assets/tailmon/quarters),
 [additional in-betweens](assets/tailmon/details), and
 [frames for steady playback](assets/tailmon/pacing) hold the source artwork.
-Tailmon chains two to four different actions through a shared seated drawing.
-Each drawing holds for two display refreshes at 60 Hz, so an action's length
-depends on how many drawings it has.
+Tailmon chains two to four different actions. There are 100 directed
+[action bridges](assets/tailmon/handoffs) that let one action flow into the next
+during its recovery. Other pairs join at the shared seated pose. Each drawing
+holds for two display refreshes at 60 Hz.
 A fresh settings file enables
 Tailmon and its animation and assigns Claude to slot 1. For an existing settings file,
 set `enabled = 1` under `[secretary]` and leave `image`, `sprite_sheet`, and

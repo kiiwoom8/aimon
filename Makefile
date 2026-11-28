@@ -20,6 +20,7 @@ $(TARGET): $(OBJS) $(RESOBJ)
 hint.o: labelbox.h
 tray.o update.o: version.h
 secretary.o secretary_motion.o: secretary_motion.h
+secretary.o: assets/tailmon/handoffs/table.h
 
 vim.res.o: vim.rc vim.manifest vim.ico version.h $(TAILMON_ASSETS)
 	$(WINDRES) -I. -O coff -i vim.rc -o $@
@@ -107,8 +108,8 @@ tailmon-export: tools/tailmon_pose_export.exe
 tools/tailmon_export_main.o: main.c common.h
 	$(CC) $(CFLAGS) -Dmain=vim_main -c -o $@ $<
 
-tools/tailmon_pose_export.exe: tools/tailmon_pose_export.c secretary.c secretary_motion.h tools/tailmon_export_main.o $(filter-out main.o secretary.o,$(OBJS)) $(RESOBJ)
-	$(CC) $(CFLAGS) -o $@ $(filter-out secretary.c secretary_motion.h,$^) $(LDFLAGS) -mconsole
+tools/tailmon_pose_export.exe: tools/tailmon_pose_export.c secretary.c secretary_motion.h assets/tailmon/handoffs/table.h tools/tailmon_export_main.o $(filter-out main.o secretary.o,$(OBJS)) $(RESOBJ)
+	$(CC) $(CFLAGS) -o $@ $(filter-out secretary.c secretary_motion.h assets/tailmon/handoffs/table.h,$^) $(LDFLAGS) -mconsole
 
 clean:
 	-@del /Q $(TARGET) 2>nul || true
