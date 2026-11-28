@@ -2062,6 +2062,23 @@ Invariants stated in `common.h` and enforced by history:
   60, 120, and 144 Hz. The older 50 ms pack still plays. Keep the 32 MiB
   updater limit in the release check.
 
+### Tailmon bridge drawings 101–200 (2026-11-29)
+
+- Added 100 newly drawn midpoints on 100 additional action pairs. Across both
+  batches, each of the 24 actions has eight or more incoming bridges and eight
+  or more outgoing bridges.
+- The new pose for each join is aligned to its outgoing and incoming frames.
+  The individual seven-frame previews retain three drawings on each side.
+  Six difficult joins got a second drawing pass. The weakest adjacent
+  silhouette overlap rose from 0.467 to 0.598.
+- Fit the second batch into the executable by reordering indexed palettes
+  before LZMS compression. Palette reordering preserves the pixels and the
+  VTM3 motion format. Of 7,216 previous frames, 7,212 decode to identical
+  pixels. The four bridges that share a block with the new batch use a
+  slightly different palette. The runtime still reads the original 50 ms packs.
+- Replayed all 200 direct bridges facing both ways and all 552 seated joins
+  at 60, 120, and 144 Hz. The release stays within the 32 MiB update limit.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3669,9 +3686,9 @@ when the manifest changes.
   `python tools/extend_tailmon_actions.py assets/tailmon/animations assets/tailmon/pacing assets/tailmon/animations`.
   Generate the direct-action routing table with
   `python tools/export_tailmon_bridges.py assets/tailmon/animations assets/tailmon/handoffs`.
-  Use `--output <folder>` to export all 100 standalone bridge animations.
+  Use `--output <folder>` to export all 200 standalone bridge animations.
   Then run
-  `python tools/pack_tailmon_routines.py assets/tailmon/motion.bin assets/tailmon/animations assets/tailmon/motion.bin --bridge-frames assets/tailmon/handoffs`.
+  `python tools/pack_tailmon_routines.py assets/tailmon/motion.bin assets/tailmon/animations assets/tailmon/motion.bin --bridge-frames assets/tailmon/handoffs --compact`.
   Repeat the pack step after rebaking the base transitions. The packer reads
   the 33 ms or 50 ms cadence from the clips. Use `--frame-ms` to set it explicitly.
   Recreate the runtime copies of the original pose sheets with

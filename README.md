@@ -509,7 +509,7 @@ The [key-frame sheets](assets/tailmon/keyframes),
 [quarter poses](assets/tailmon/quarters),
 [additional in-betweens](assets/tailmon/details), and
 [frames for steady playback](assets/tailmon/pacing) hold the source artwork.
-Tailmon chains two to four different actions. There are 100 directed
+Tailmon chains two to four different actions. There are 200 directed
 [action bridges](assets/tailmon/handoffs) that let one action flow into the next
 during its recovery. Other pairs join at the shared seated pose. Each drawing
 holds for two display refreshes at 60 Hz.

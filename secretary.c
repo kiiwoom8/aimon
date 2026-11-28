@@ -1858,13 +1858,13 @@ static DWORD idle_routine_frame(DWORD elapsed, DWORD period_us, DWORD slack_us)
 static unsigned choose_idle_bridge(unsigned source)
 {
     const unsigned length = sizeof idle_bridges / sizeof *idle_bridges;
-    unsigned first = 0, end;
+    unsigned choices[IDLE_BRIDGE_ROUTINE_COUNT - 1], count = 0, index;
     if (secretary_motion_routine_count() != IDLE_BRIDGE_ROUTINE_COUNT ||
         secretary_motion_bridge_count() != length || random_below(3) == 0) return 0;
-    while (first < length && idle_bridges[first].source < source) ++first;
-    end = first;
-    while (end < length && idle_bridges[end].source == source) ++end;
-    return end > first ? first + 1 + random_below(end - first) : 0;
+    for (index = 0; index < length; ++index) {
+        if (idle_bridges[index].source == source) choices[count++] = index + 1;
+    }
+    return count ? choices[random_below(count)] : 0;
 }
 
 static unsigned idle_routine_end(SecretaryMotion routine, unsigned bridge)

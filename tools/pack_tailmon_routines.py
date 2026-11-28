@@ -1,6 +1,7 @@
 """Append standalone Tailmon PNG animations to a VTM3 motion pack."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
 import struct
@@ -60,7 +61,39 @@ def clip_frames(path, size, frame_ms=FRAME_MS):
                 yield pixels
 
 
-def pack_routines(base, assets, output, frame_ms=None, bridge_frames=None):
+def compact_packet(packet, area, count):
+    """Try equivalent palette orders so LZMS can compress the index deltas better."""
+    with CabinetCodec(5, decode=True) as decoder:
+        raw = decoder.convert(packet, 1024 + area * count)
+    palette = np.frombuffer(raw, dtype=np.uint8, count=1024).reshape(256, 4)
+    deltas = np.frombuffer(raw, dtype=np.uint8, offset=1024).reshape(count, area)
+    frames = np.bitwise_xor.accumulate(deltas, axis=0)
+    flat = frames.ravel()
+    frequency = np.bincount(flat, minlength=256)
+    first_pixel = np.full(256, len(flat))
+    np.minimum.at(first_pixel, flat, np.arange(len(flat)))
+    blue, green, red, alpha = palette.astype(np.int32).T
+    lightness = 3 * red + 6 * green + blue
+    color_key = np.frombuffer(palette.tobytes(), dtype="<u4")
+    orders = (
+        np.lexsort((color_key, first_pixel, -frequency)),
+        np.lexsort((color_key, first_pixel)),
+        np.lexsort((color_key, first_pixel, lightness, -(frequency // 64),
+                    frequency == 0, alpha != 0)),
+    )
+    with CabinetCodec(5) as encoder:
+        for order in orders:
+            mapping = np.argsort(order).astype(np.uint8)
+            mapped = mapping[frames]
+            mapped[1:] ^= mapped[:-1]
+            payload = palette[order].tobytes() + mapped.tobytes()
+            candidate = encoder.convert(payload, 2 * len(raw))
+            if len(candidate) < len(packet):
+                packet = candidate
+    return packet
+
+
+def pack_routines(base, assets, output, frame_ms=None, bridge_frames=None, compact=False):
     paths = sorted(assets.glob("*.png"))
     if not paths:
         raise ValueError("no animation PNGs to pack")
@@ -135,6 +168,14 @@ def pack_routines(base, assets, output, frame_ms=None, bridge_frames=None):
         if block:
             packets.append(encode_block(block))
 
+    if compact:
+        original = sum(map(len, packets))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            packets = list(pool.map(compact_packet, packets, [pack.area] * len(packets),
+                                    (min(FRAMES_PER_BLOCK, frames - i * FRAMES_PER_BLOCK)
+                                     for i in range(len(packets)))))
+        print(f"Saved {original - sum(map(len, packets)):,} bytes by reordering palettes")
+
     offsets = [0]
     for packet in packets:
         offsets.append(offsets[-1] + len(packet))
@@ -157,5 +198,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--frame-ms", type=int, choices=ROUTINE_MARKERS)
     parser.add_argument("--bridge-frames", type=Path)
+    parser.add_argument("--compact", action="store_true", help="compress equivalent palette orders")
     args = parser.parse_args()
     pack_routines(**vars(args))
