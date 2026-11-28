@@ -2079,6 +2079,17 @@ Invariants stated in `common.h` and enforced by history:
 - Replayed all 200 direct bridges facing both ways and all 552 seated joins
   at 60, 120, and 144 Hz. The release stays within the 32 MiB update limit.
 
+### Tailmon's white fur (2026-11-29)
+
+- Kim noticed that the new Tailmon drawings looked reddish. Matched the fur
+  highlights in both batches of action bridges and throughout the 24 idle
+  clips to the original seated drawing. Corrected 197 of 200 bridges and 734
+  of 822 idle drawings. The correction preserves transparency, outlines, and
+  saturated details such as the pink ears and yellow gloves.
+- Updated the PNGs and rebaked the embedded motion pack. Use the fur
+  normalization step after placing new drawings so the fur doesn't change
+  color at joins between actions.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3684,6 +3695,8 @@ when the manifest changes.
   `python tools/extend_tailmon_actions.py assets/tailmon/animations assets/tailmon/details assets/tailmon/animations`.
   Apply the pacing drawings after those additional in-betweens with
   `python tools/extend_tailmon_actions.py assets/tailmon/animations assets/tailmon/pacing assets/tailmon/animations`.
+  Match the final action and handoff drawings to the original seated fur with
+  `python tools/normalize_tailmon_fur.py assets/tailmon assets/tailmon`.
   Generate the direct-action routing table with
   `python tools/export_tailmon_bridges.py assets/tailmon/animations assets/tailmon/handoffs`.
   Use `--output <folder>` to export all 200 standalone bridge animations.

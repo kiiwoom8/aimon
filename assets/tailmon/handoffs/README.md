@@ -33,3 +33,7 @@ pair. The second batch uses all 100 new drawings. The reference panels use
 the outgoing and incoming sprites from the desktop artwork. Each new drawing
 is scaled and positioned on the same canvas before the exit and entry frames
 are selected.
+
+After adding drawings, normalize the fur to the original seated pose before
+packing or exporting them. From the repository root, run
+`python tools/normalize_tailmon_fur.py assets/tailmon assets/tailmon`.
