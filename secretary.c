@@ -1293,10 +1293,13 @@ static void open_bubble(void)
     input_own_window_front();
 }
 
+static BOOL finishing_idle_gesture(DWORD now);
+
 // Free to start a reaction now without cutting another animation short.
-static BOOL pet_available(void)
+static BOOL pet_available(DWORD now)
 {
-    return !reaction && !command_pose && !pressed && !dragging && pet_motion.state == PET_WAIT;
+    return !reaction && !command_pose && !pressed && !dragging && pet_motion.state == PET_WAIT &&
+           !finishing_idle_gesture(now);
 }
 
 static BOOL sleepy_state(void)
@@ -1314,7 +1317,7 @@ static void react(int action)
         command_pose = 0;
         reaction = REACT_LAND;
         reaction_started = pulse;
-    } else if (pet_available()) {
+    } else if (pet_available(pulse)) {
         reaction = action;
         reaction_started = pulse;
         if ((LONG)(pet_motion.next - (pulse + 3000)) < 0) pet_motion.next = pulse + 3000;
@@ -1803,7 +1806,7 @@ typedef struct {
 static struct {
     DWORD started, seen;
     unsigned clip, tempo, breaths, last_accent;
-    unsigned routine, last_routine, following_routines, bridge;
+    unsigned routine, last_routine, bridge;
 } idle_motion;
 
 static PoseCue motion_between(int from, int to, DWORD phase, int duration)
@@ -1841,12 +1844,43 @@ static unsigned random_below(unsigned limit)
     return n % limit;
 }
 
-// Keep equal time on each drawing. Squeezing a longer clip into the
-// original slot made some cels last one refresh and the rest two.
-static DWORD idle_routine_period(unsigned frame_ms, DWORD refresh_us)
+// The pack assigns IDs in sorted animation filename order.
+enum { ALERT, CARE, PLAY, DISPLAY };
+static const BYTE routine_kind[] = {
+    PLAY, CARE, CARE, ALERT, ALERT, CARE, CARE, DISPLAY, // swat through giggle
+    PLAY, CARE, ALERT, DISPLAY, DISPLAY, DISPLAY, PLAY, PLAY, // hop through pounce
+    PLAY, ALERT, CARE, PLAY, PLAY, DISPLAY, DISPLAY, ALERT // tumble through wink
+};
+
+static unsigned routine_weight(unsigned routine)
 {
+    static const BYTE weights[] = {6, 5, 2, 1};
+    return routine <= sizeof routine_kind ? weights[routine_kind[routine - 1]] : 1;
+}
+
+static unsigned choose_routine(unsigned count, unsigned previous)
+{
+    unsigned i, total = 0, pick;
+    if (count == 1) return 1;
+    for (i = 1; i <= count; ++i)
+        if (i != previous) total += routine_weight(i);
+    pick = random_below(total);
+    for (i = 1; i <= count; ++i) {
+        if (i == previous) continue;
+        if (pick < routine_weight(i)) return i;
+        pick -= routine_weight(i);
+    }
+    return count;
+}
+
+// Hold whole display refreshes so a slower gesture still advances evenly.
+static DWORD idle_routine_period(unsigned frame_ms, DWORD refresh_us, unsigned routine)
+{
+    static const BYTE drawing_ms[] = {67, 83, 48, 60};
     DWORD nominal = frame_ms * 1000;
     if (frame_ms != 33) return nominal;
+    if (routine && routine <= sizeof routine_kind)
+        nominal = drawing_ms[routine_kind[routine - 1]] * 1000u;
     return max(1, (nominal + refresh_us / 2) / refresh_us) * refresh_us;
 }
 
@@ -1860,9 +1894,12 @@ static unsigned choose_idle_bridge(unsigned source)
     const unsigned length = sizeof idle_bridges / sizeof *idle_bridges;
     unsigned choices[IDLE_BRIDGE_ROUTINE_COUNT - 1], count = 0, index;
     if (secretary_motion_routine_count() != IDLE_BRIDGE_ROUTINE_COUNT ||
-        secretary_motion_bridge_count() != length || random_below(3) == 0) return 0;
+        secretary_motion_bridge_count() != length || random_below(8) != 0) return 0;
     for (index = 0; index < length; ++index) {
-        if (idle_bridges[index].source == source) choices[count++] = index + 1;
+        if (idle_bridges[index].source == source &&
+            routine_kind[source - 1] != DISPLAY &&
+            routine_kind[source - 1] == routine_kind[idle_bridges[index].target - 1])
+            choices[count++] = index + 1;
     }
     return count ? choices[random_below(count)] : 0;
 }
@@ -1880,7 +1917,7 @@ static PoseCue natural_idle(DWORD now)
     SecretaryMotion routine = secretary_motion_routine(idle_motion.routine);
     unsigned frame_ms = secretary_motion_routine_frame_ms();
     DWORD refresh_us = (DWORD)frame_interval_us;
-    DWORD period_us = idle_routine_period(frame_ms, refresh_us);
+    DWORD period_us = idle_routine_period(frame_ms, refresh_us, idle_motion.routine);
     // A timer can wake slightly before or after its display slot.
     DWORD slack_us = frame_ms == 33 ? refresh_us / 2 : 0;
     DWORD elapsed = (now - idle_motion.started) * idle_motion.tempo / 100;
@@ -1891,38 +1928,30 @@ static PoseCue natural_idle(DWORD now)
     idle_motion.seen = now;
     if (resumed || finished) {
         unsigned routines = secretary_motion_routine_count();
-        BOOL join_next = !resumed && frame_ms == 33 && routines > 1 && routine.count &&
-                         idle_motion.following_routines;
-        const IdleBridge *link = join_next && idle_motion.bridge ? &idle_bridges[idle_motion.bridge - 1] : NULL;
-        // Share the seated drawing on an ordinary join. For a direct bridge
-        // enter the next routine at its matched drawing instead.
-        unsigned entry = link ? link->entry : 1;
+        BOOL join_next = !resumed && idle_motion.bridge;
+        unsigned entry = join_next ? idle_bridges[idle_motion.bridge - 1].entry : 0;
+        unsigned target = join_next ? idle_bridges[idle_motion.bridge - 1].target : 0;
         DWORD joined_offset = join_next ? ((end - entry) * period_us + 500) / 1000 : 0;
+        if (routine.count && !join_next && !resumed) {
+            // Both idle routines and the independent roaming scheduler must
+            // leave room for the cat to settle after the final drawing.
+            DWORD rest = 6000 + random_below(6001);
+            if ((LONG)(pet_motion.next - now) < (LONG)rest) pet_motion.next = now + rest;
+            idle_motion.breaths = 3 + random_below(4);
+        }
         idle_motion.routine = idle_motion.bridge = 0;
         routine = (SecretaryMotion){0};
-        if (resumed) {
-            idle_motion.following_routines = 0;
-            idle_motion.breaths = 1 + random_below(2);
-        }
+        if (resumed) idle_motion.breaths = 3 + random_below(3);
         if (idle_motion.breaths && !join_next) {
             --idle_motion.breaths;
             idle_motion.clip = 0;
-        } else if (routines && (join_next || random_below(4) != 0)) {
-            BOOL omit_last = routines > 1 && idle_motion.last_routine && idle_motion.last_routine <= routines;
-            unsigned pick = link ? link->target : 1 + random_below(routines - omit_last);
-            if (!link && omit_last && pick >= idle_motion.last_routine) ++pick;
+        } else if (routines && (join_next || random_below(3) == 0)) {
+            unsigned pick = join_next ? target : choose_routine(routines, idle_motion.last_routine);
             idle_motion.routine = idle_motion.last_routine = pick;
             routine = secretary_motion_routine(pick);
+            period_us = idle_routine_period(frame_ms, refresh_us, pick);
             idle_motion.clip = 0;
-            if (join_next) {
-                --idle_motion.following_routines;
-            } else {
-                idle_motion.following_routines = frame_ms == 33 && routines > 1 ?
-                                                 1 + random_below(3) : 0;
-                idle_motion.breaths = 1 + random_below(2);
-            }
-            if (idle_motion.following_routines)
-                idle_motion.bridge = choose_idle_bridge(pick);
+            if (!join_next && frame_ms == 33) idle_motion.bridge = choose_idle_bridge(pick);
         } else {
             unsigned last = sizeof idle_clips / sizeof *idle_clips - 1;
             unsigned choices[sizeof idle_clips / sizeof *idle_clips - 1], count = 0, i, pick;
@@ -1942,7 +1971,7 @@ static PoseCue natural_idle(DWORD now)
             elapsed = 0;
         }
         frame = routine.count ? idle_routine_frame(elapsed, period_us, slack_us) : 0;
-        idle_motion.tempo = routine.count && frame_ms == 33 ? 100 : 75 + random_below(46);
+        idle_motion.tempo = routine.count && frame_ms == 33 ? 100 : 80 + random_below(26);
         clip = idle_clips[idle_motion.clip];
     }
     if (routine.count) {
@@ -1959,16 +1988,11 @@ static PoseCue natural_idle(DWORD now)
 static BOOL finishing_idle_gesture(DWORD now)
 {
     PoseClip clip = idle_clips[idle_motion.clip];
-    SecretaryMotion routine = secretary_motion_routine(idle_motion.routine);
     DWORD elapsed = (now - idle_motion.started) * idle_motion.tempo / 100;
     if (now - idle_motion.seen > 100) return FALSE;
-    if (routine.count) {
-        unsigned frame_ms = secretary_motion_routine_frame_ms();
-        DWORD refresh_us = (DWORD)frame_interval_us;
-        DWORD period_us = idle_routine_period(frame_ms, refresh_us);
-        return idle_routine_frame(elapsed, period_us, frame_ms == 33 ? refresh_us / 2 : 0)
-               < idle_routine_end(routine, idle_motion.bridge);
-    }
+    // The idle player clears the routine and schedules the settling interval
+    // on its last tick. Let it do so before roaming can claim that tick.
+    if (idle_motion.routine) return TRUE;
     return idle_motion.clip && elapsed < clip_length(clip.steps, clip.count);
 }
 
@@ -2012,9 +2036,9 @@ static void start_gesture(DWORD now, int state)
 static DWORD idle_pause(void)
 {
     unsigned roll = random_below(100);
-    if (roll < 55) return 3000 + random_below(6000);
-    if (roll < 87) return 9000 + random_below(16000);
-    return 25000 + random_below(35000);
+    if (roll < 55) return 8000 + random_below(10000);
+    if (roll < 87) return 18000 + random_below(17000);
+    return 35000 + random_below(25000);
 }
 
 // Deep sleep lasts minutes: usually 2-6, often 6-15, sometimes 15-35.
@@ -2324,6 +2348,7 @@ static BOOL notices(DWORD now)
     }
     interest = max(20, interest - 15);
     last_reacted = now;
+    ignore_until = now + 3000;
     return TRUE;
 }
 
@@ -2339,7 +2364,7 @@ static void receive_command(DWORD now)
     if (!command) command = input_secretary_motion();
     if (!command) return;
     last_activity = now;
-    if (!pet_available() || !notices(now)) return;
+    if (!pet_available(now) || !notices(now)) return;
     command_pose = command;
     command_started = now;
     if ((LONG)(pet_motion.next - (now + 2400)) < 0) pet_motion.next = now + 2400;

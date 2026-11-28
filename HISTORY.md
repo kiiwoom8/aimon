@@ -2090,6 +2090,17 @@ Invariants stated in `common.h` and enforced by history:
   normalization step after placing new drawings so the fur doesn't change
   color at joins between actions.
 
+### Give Tailmon time to settle (2026-11-29)
+
+The idle player previously queued two to four routines at one fixed speed.
+The desktop now favors watching and self-care, with slower drawings for quiet
+gestures and quicker ones for play. A bout usually ends after one routine.
+At most one related follow-up can play. After the final recovery drawing the
+idle and roaming schedulers both allow time to settle. Fresh command reactions are at least
+three seconds apart and leave an ongoing idle gesture alone.
+Check both clocks when
+tuning pauses, since roaming can otherwise start on the last frame of a clip.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
