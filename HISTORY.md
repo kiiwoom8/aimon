@@ -2275,6 +2275,32 @@ updater's 32 MiB limit (motion pack 20.6 MB).
   33,395,726 bytes; fresh settings write `smooth = 1` and show Tailmon;
   installed on the Galaxy Book: 4.4 % of one core while she animates.
 
+### Smooth walking, a larger update cap, current CI actions (2026-11-30)
+
+Kim: "find any improvements for v and apply them".
+
+- **Walking between pixels** (`walk_offset`, `place_subpixel`, part of
+  `smooth`). A walk covers 0.6 to 1.2 px a refresh at 60 Hz (cruise 30 to 84
+  px/s at 96 dpi), and the window went to the rounded anchor, so she moved in
+  uneven 0/1/2 px steps. `advance_walk` now keeps her real position
+  (`walk_x`, `walk_y`, `walk_at`); while she walks, `frame` puts the window on
+  the pixel at or left of / above it and draws the picture the rest of the
+  way in 1/256 px (bilinear, a third canvas `placed`). Measured with
+  `build/tailmon-tween-check.c` over 15 simulated minutes: each refresh's
+  on-screen step against the walk's own, mean error 0.278 px (worst 0.951)
+  -> 0.002 px (worst 0.004); a unit check confirms the shift goes right and
+  down. A clamped anchor, a drag, hints or `smooth = 0` place whole pixels as
+  before. Turning `smooth` off now repaints the drawing itself at once.
+- **Update cap 64 MiB** (`UPDATE_MAX_BYTES`, was 32 MiB). The stripped
+  release was 33,453,070 bytes, 100 KB under the old cap, so the next
+  drawings would have broken self-update. Installed builds keep their own
+  cap, so the release check stays at 32 MiB until every PC runs this build
+  or later (section 7).
+- **CI on Node 24**: `actions/checkout@v7` and
+  `softprops/action-gh-release@v3` (v3.0.0 moved to Node 24 with no input
+  changes); the runs warned that Node 20 actions are forced onto Node 24.
+- `.gitignore`: `__pycache__/` of the asset tools.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3205,7 +3231,8 @@ last ten are all `worktree-agent-*` into `element-hints`.
 - **Check each frame for distortion and rendering cost.** Tailmon's runtime
   pixel warp smoothed changes in silhouette but bent features and ran on the UI
   loop. Package reviewed intermediate drawings and replay them at the animation
-  clock. Keep the published executable below the installed updater's 32 MiB limit.
+  clock. Keep the published executable below the installed updater's limit (32 MiB
+  before 2026-11-30, 64 MiB since; the release check follows the oldest PC).
 
 - **Match body scale across poses.** Compare the grounded body and floor in
   standing, crouching and sleeping cels. Scaling every clip to the longest
@@ -3474,7 +3501,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | Sticky Keys and their Shift-five-times shortcut are turned off at start (`sticky_keys_off = 0` leaves them alone) | 2026-11-26 | Windows' own setting, the shortcut on |
 | Shift tapped twice (Alt + Shift twice in a text field) opens or closes Tailmon's bubble (`[secretary] shift_tap = 0` restores) | 2026-11-26 | Only a click on her |
 | Tailmon draws one frame per display refresh (DWM timing) | 2026-11-25 | A frame every 8 ms, twice per 60 Hz refresh |
-| Every display refresh presents its own image: the window eases from the image on screen into each new drawing at the motion's pace (`[secretary] smooth = 0` restores) | 2026-11-30 | Each drawing held for 2 to 5 refreshes (12 to 30 drawings a second) |
+| Every display refresh presents its own image: the window eases from the image on screen into each new drawing at the motion's pace, and a walking window moves in 1/256 px steps (`[secretary] smooth = 0` restores) | 2026-11-30 | Each drawing held for 2 to 5 refreshes (12 to 30 drawings a second) |
 | The bubble shows only buttons that apply; no Claude prompt helper, no single-monitor hint button | 2026-11-25 | Five fixed buttons including **Claude 질문 준비** and **Vim 힌트** |
 | Tailmon moves back above another program's overlapping topmost window that is unowned or click-through (Chrome's main window, its status bubble) on its show/move/activation/uncloak event, else on the next frame (`keep_above_foreign_topmost`, `watch_topmost`); clickable owned popups (menus) stay above her | 2026-11-25 | Set `WS_EX_TOPMOST` once at creation; a later topmost window covered her, and Chrome's status bubble hid her on every navigation |
 
@@ -3623,6 +3650,10 @@ last ten are all `worktree-agent-*` into `element-hints`.
   worth, a choice for the user. Seen only on local mock pages in a
   temporary Chrome, not yet on the user's sites: with `log = 1`, the "new
   labels ... after the page reported them" lines say how it does there.
+- **Release size check.** `release.yml` still stops at 32 MiB because builds
+  before 2026-11-30 refuse larger updates. Once both of Kim's PCs run a build
+  from 2026-11-30 or later (help window title or `vim.log`'s first line), raise
+  it to 64 MiB (`UPDATE_MAX_BYTES`).
 - **Version** is still `1.0.0` in `version.h`; no `v*` tag exists yet. Which build runs
   shows in the help window's title and `vim.log`'s first line (build time).
 

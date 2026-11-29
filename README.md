@@ -676,7 +676,8 @@ face it and walking up to it); ordinary roaming is unaffected.
 Tailmon shows a new image on every display refresh (60 a second on a 60 Hz
 screen): between two drawings she eases from the image on screen into the
 next one at the pace of the motion, and a clearly different pose appears at
-once instead of fading in. Set `smooth = 0` to show each drawing as is for its
+once instead of fading in. While she walks, the picture moves in fractions of
+a pixel, so a slow walk glides instead of stepping. Set `smooth = 0` to show each drawing as is for its
 whole time (12 to 30 drawings a second).
 
 ## Settings

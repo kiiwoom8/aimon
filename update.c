@@ -32,7 +32,7 @@
 
 #define UPDATE_TIMEOUT_MS   30000
 #define UPDATE_MIN_BYTES    4096
-#define UPDATE_MAX_BYTES    (32u * 1024u * 1024u)
+#define UPDATE_MAX_BYTES    (64u * 1024u * 1024u) // 32 MiB before 2026-11-30
 // The old instance shuts its threads down with 3 s waits each; give it room.
 #define UPDATE_WAIT_OLD_MS  30000
 // Right after an update the old process may still be unmapping its exe.

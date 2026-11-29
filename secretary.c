@@ -2765,6 +2765,11 @@ static BOOL face_ok(DWORD now, BOOL hovered)
            PtInRect(&work, mood.pointer);
 }
 
+// Where the walk has really carried her, before rounding to the anchor pixel
+// (walk_at): frame places the window between pixels from it (place_subpixel).
+static double walk_x, walk_y;
+static POINT walk_at = {LONG_MIN, LONG_MIN};
+
 static void advance_walk(DWORD now, double seconds, BOOL stopping)
 {
     double acceleration = px(pet_motion.fast ? 115 : 80);
@@ -2788,10 +2793,13 @@ static void advance_walk(DWORD now, double seconds, BOOL stopping)
     pet_motion.traveled += step;
     pet_motion.gait += step / px(pet_motion.fast ? 8 : extra_ready[SECRETARY_WALK_DETAIL] ? 3 : 7);
     progress = pet_motion.distance > 0 ? pet_motion.traveled / pet_motion.distance : 1.0;
-    anchor.x = pet_motion.origin.x + (LONG)lround((pet_motion.goal.x - pet_motion.origin.x) * progress);
-    anchor.y = pet_motion.origin.y + (LONG)lround((pet_motion.goal.y - pet_motion.origin.y) * progress +
-                                                 pet_motion.curve * sin(progress * 3.14159265));
+    walk_x = pet_motion.origin.x + (pet_motion.goal.x - pet_motion.origin.x) * progress;
+    walk_y = pet_motion.origin.y + (pet_motion.goal.y - pet_motion.origin.y) * progress +
+             pet_motion.curve * sin(progress * 3.14159265);
+    anchor.x = (LONG)lround(walk_x);
+    anchor.y = (LONG)lround(walk_y);
     clamp_anchor();
+    walk_at = anchor;
 }
 
 // Chooses what an idle cat does next. Weights follow her mood and the
@@ -3607,7 +3615,8 @@ static void watch_topmost(BOOL on)
 #define TWEEN_EASE_SIMILAR 80
 #define TWEEN_CUT_SIMILAR 50
 #define TWEEN_COLOUR_STEP 48
-static Canvas shown;
+static Canvas shown, placed;
+static DWORD placed_x, placed_y; // the sub-pixel offset on screen, PIXEL_UNIT = one pixel
 static DWORD *tween_from;
 static DWORD tween_at, tween_held; // when the drawing came, how long the one before lasted
 static unsigned tween_steps; // refreshes the current ease takes, 0 none running
@@ -3616,6 +3625,8 @@ static BOOL tween_valid;     // shown holds a presented image of this sprite siz
 static void tween_free(void)
 {
     free_canvas(&shown);
+    free_canvas(&placed);
+    placed_x = placed_y = 0;
     free(tween_from);
     tween_from = NULL;
     tween_steps = 0;
@@ -3626,10 +3637,14 @@ static BOOL tween_ready(void)
 {
     if (tween_from && shown.size.cx == sprite.size.cx && shown.size.cy == sprite.size.cy) return TRUE;
     tween_free();
-    if (!sprite.pixels || !make_canvas(&shown, sprite.size.cx, sprite.size.cy)) return FALSE;
+    if (!sprite.pixels || !make_canvas(&shown, sprite.size.cx, sprite.size.cy) ||
+        !make_canvas(&placed, sprite.size.cx, sprite.size.cy)) {
+        tween_free();
+        return FALSE;
+    }
     tween_from = (DWORD *)malloc((size_t)sprite.size.cx * sprite.size.cy * sizeof(DWORD));
     if (tween_from) return TRUE;
-    free_canvas(&shown);
+    tween_free();
     return FALSE;
 }
 
@@ -3709,13 +3724,56 @@ static BOOL tween_step(BOOL drawing, DWORD now)
     return TRUE;
 }
 
+// A walk moves her 0.5 to 1.5 px a refresh, so whole-pixel window positions
+// stepped 0, 1, 1, 2 px unevenly. While she walks, the window goes to the
+// pixel at or left of / above her real position and the picture is drawn
+// fx, fy (PIXEL_UNIT = one pixel) further right and down. Returns the canvas
+// to present.
+static const Canvas *place_subpixel(const Canvas *src, DWORD fx, DWORD fy)
+{
+    int x, y, w = src->size.cx, h = src->size.cy;
+    const DWORD *in = src->pixels;
+    DWORD *out = placed.pixels;
+    if ((!fx && !fy) || !out) return src;
+    for (y = 0; y < h; ++y) {
+        const DWORD *row = in + (size_t)y * w, *above = y ? row - w : NULL;
+        for (x = 0; x < w; ++x) {
+            DWORD a = row[x], b = x ? row[x - 1] : 0;
+            DWORD top = fx ? mix_pixels(a, b, fx) : a;
+            if (fy) {
+                DWORD c = above ? above[x] : 0, d = above && x ? above[x - 1] : 0;
+                top = mix_pixels(top, fx ? mix_pixels(c, d, fx) : c, fy);
+            }
+            out[(size_t)y * w + x] = top;
+        }
+    }
+    return &placed;
+}
+
+// While she walks and the window would go to the anchor: the pixel at or
+// left of / above her real position, and the rest in PIXEL_UNIT steps.
+static void walk_offset(POINT *at, DWORD *fx, DWORD *fy)
+{
+    double dx = walk_x - anchor.x, dy = walk_y - anchor.y;
+    *fx = *fy = 0;
+    if (pet_motion.state != PET_WALK || at->x != anchor.x || at->y != anchor.y ||
+        walk_at.x != anchor.x || walk_at.y != anchor.y || fabs(dx) > 0.5 || fabs(dy) > 0.5)
+        return;
+    if (dx < 0) { --at->x; dx += 1.0; }
+    if (dy < 0) { --at->y; dy += 1.0; }
+    *fx = (DWORD)(dx * PIXEL_UNIT + 0.5);
+    *fy = (DWORD)(dy * PIXEL_UNIT + 0.5);
+    if (*fx >= PIXEL_UNIT) { *fx = 0; ++at->x; }
+    if (*fy >= PIXEL_UNIT) { *fy = 0; ++at->y; }
+}
+
 // Hints freeze her: end a running ease on the drawing itself.
 static void tween_settle(void)
 {
     if (!tween_steps || !tween_valid) return;
     tween_steps = 0;
     CopyMemory(shown.pixels, sprite.pixels, (size_t)sprite.size.cx * sprite.size.cy * sizeof(DWORD));
-    present(pet, &shown, pet_at, painted_opacity);
+    present(pet, place_subpixel(&shown, placed_x, placed_y), pet_at, painted_opacity);
 }
 
 static void frame(void)
@@ -3804,10 +3862,21 @@ static void frame(void)
         changed = FALSE;
     painted_pose = pose_key;
     if (use_atlas && animate && g_cfg.secretary_smooth && tween_ready()) {
+        DWORD fx = 0, fy = 0;
         changed = tween_step(changed, now);
         out = &shown;
+        if (!pinned && !pressed) walk_offset(&at, &fx, &fy);
+        if (changed || fx != placed_x || fy != placed_y) {
+            out = place_subpixel(&shown, fx, fy);
+            placed_x = fx;
+            placed_y = fy;
+            changed = TRUE;
+        } else if (fx || fy) {
+            out = &placed;
+        }
     } else if (tween_valid) {
         tween_free();
+        changed = TRUE; // show the drawing itself again, not the last eased image
     }
     if (!changed && painted_opacity == opacity && pet_at.x == at.x && pet_at.y == at.y) return;
     painted_opacity = opacity;

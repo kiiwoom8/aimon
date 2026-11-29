@@ -75,3 +75,6 @@ vim.log
 
 # Agent worktrees
 .claude/worktrees/
+
+# Python caches of the asset tools
+__pycache__/
