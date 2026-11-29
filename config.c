@@ -1742,7 +1742,7 @@ static void build_default_ini(WCHAR *buf, size_t cch)
             L"walk_detail_sheet =\r\nattention_sheet =\r\nscroll_detail_sheet =\r\n"
             L"idle_detail_sheet =\r\ninteraction_detail_sheet =\r\n"
             L"roam = 1\r\nreact = 1\r\n"
-            L"; Set play to 0 to stop the occasional exploring and playful scampers.\r\n"
+            L"; Set play to 0 to stop exploring, scampers and Tailmon's play with the pointer.\r\n"
             L"play = 1\r\n"
             L"; Shift twice opens the shortcuts (in a text field: hold Alt, Shift twice); 0 = off.\r\n"
             L"shift_tap = 1\r\n"

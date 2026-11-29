@@ -2149,6 +2149,71 @@ slots. Lesson in section 5.
   `touchpad_stop` clears the flag. Help row and README updated.
 - Built with `-Werror`; handed to the user to try `Alt+t` after a touch.
 
+### Tailmon behaves like a cat (2026-11-30)
+
+Kim: "considering cat's behavior, naturalize tailmon's animations using all
+assets. improve patterns, naturality". Before this, the 24 drawn routines
+were picked by a fixed weight per kind (watch 6, care 5, play 2, display 1)
+with no regard to what came before, and a follow-up through a drawn bridge
+had a 1-in-8 chance and only to a routine of the same kind: 43 of the 200
+drawn bridges could ever play. Rest, nap, walks and gestures came from fixed
+weights plus the time since the last Vim command.
+
+- **Mood** (`mood`, `update_mood`, all in `secretary.c`): energy drains
+  while she is awake (faster walking or dashing) and returns asleep; play,
+  grooming and curiosity build while awake and fall when an action satisfies
+  them (`routine_started`, `start_gesture`, `pick_behaviour`); `prey` rises
+  while the pointer darts about within ~430 px and decays in ~2 s, `social`
+  while it rests within ~240 px. `day_activity` follows local time:
+  livelier around 06:30 and 19:00, drowsier around 14:00 and 03:00. Pointer
+  movement now counts as user activity (`last_activity`). The rates are tuned
+  guesses, checked only in the simulation below.
+- **Roles** (`routine_role`): each drawn routine is grooming, stretching,
+  settling (knead), orienting (look, listen, sniff), hunting (tail lash, play
+  bow, pounce, swat), frisking (hop, tail chase, twirl), rolling, startle or
+  social (wink and the tricks). `role_weight` sets how much she wants each
+  now; idle routines come from `choose_natural_routine` instead of the kind
+  weights (`choose_routine` stays for packs without the 24 routines;
+  `routine_kind` still sets the drawing pace).
+- **Sequences**: `choose_follow_bridge` may take any of the 200 bridges,
+  weighted by `role_affinity` (a watch turns into a hunt, play and a fright
+  end in grooming, a stretch in a wash, a roll in a stretch) times the target
+  role's weight; chance per role in `chain_chance`, scaled down when tired;
+  hunts and frights can run to three routines, the rest to two. The state
+  machine chains too: waking -> stretch (drawn or original, `stretch_now`)
+  -> yawn or wash; lying down or a nap is often preceded by kneading or a
+  turn on the spot (`pre_rest`, carried by `plan.follow` /
+  `planned_behaviour`); after a walk she may sniff or look (`arrive`); after
+  a dash, play on or groom; put down after a drag, shake a paw, wash or walk
+  off (`land_follow_up`); getting up from a loaf, often a stretch.
+- **Pointer** (`respond_to_pointer`, `play` gates it): a pointer that jumps
+  or darts in within ~170 px can startle her (30 %, at most every 90 s);
+  one darting nearby makes her watch and, when playful, stalk or pounce; one
+  resting nearby gets a slow blink or a roll (never a silhouette change while
+  it is over her). Behind her, she first turns round (`start_face`: the walk's
+  turn and settle with no distance). `DO_APPROACH` walks slowly up to a
+  pointer that has rested 3 s, stopping 170 px short on her side so it never
+  ends up over her. A resting loaf gets up to watch a darting pointer.
+- **Plan** (`plan`, `plan_routine`): a behaviour asks the idle player for a
+  routine at its next beat (urgent ones cut a breath short); it plays before
+  roaming or reactions and is dropped after 6 s if she is busy.
+- Accents and breathing follow the mood (`accent_weight`: slow blinks when
+  drowsy or friendly, glances and listening when something moves; slower
+  breathing and longer still spells when drowsy). Nap length scales with
+  sleepiness (x0.55 to x1.27); freshly rested, rest and nap weights drop.
+- Verified with `build/tailmon-behaviour-check.c` (not in git; includes
+  `secretary.c`, loads the bundled sheets and motion pack, runs 4.75 h of
+  scripted pointer use per seed: working, away, pointer parked beside her,
+  working). Per 2 h working (seed 81729, 03:00 local): old engine 5 distinct
+  bridges, new 13-19; over six seeds at an ordinary hour, routines were 10 %
+  hunt/frisk, the rest watching, grooming, stretching, kneading and social;
+  about 0.7 walk-ups to the pointer and 2.5 turns toward it per hour; asleep
+  about half the time, as before. Every cue in range, the cat inside the work
+  area, no plan left pending. Release-equivalent build with `-Werror`
+  (MinGW.org GCC 6.3): 32,975,558 bytes, under the 32 MiB updater limit.
+- New drawings that would make her more natural are specified, with
+  prompts, in `assets/tailmon/wanted/README.md`.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3335,6 +3400,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | The label alphabet is `asdfhjklqwertuopzxcvbnm`: home row, top row, bottom row (`alphabet = abcdefhjklmnopqrstuvwxz` restores) | phase 12 | Alphabetical minus `g`, `i`, `y`, from the old program: `b` and `c` were among the two-letter prefixes |
 | The detailed walk loops forward over walk.png cels 13,14,15,0..5 (`walk_detail_cycle`), not all sixteen in order, and never reversed | 2026-11-23 | Cels 6..12 draw an inconsistent number of ground contacts (2/3/4), so cycling all sixteen flickered the hind legs; a ping-pong closed the loop but ran the gait backwards, so forward only |
 | Idle Tailmon sometimes explores (a short walk that ends looking around) and scampers (a short dash); `[secretary] play = 0` restores the earlier idle set | 2026-11-23 | Kim asked for more variety; both reuse existing cels, no new art |
+| Tailmon's choices follow a mood (energy, play, grooming, curiosity, the pointer, time of day), routines chain like a cat's (wake -> stretch -> wash, knead -> lie down, play -> groom) through any of the 200 drawn bridges, and she watches, stalks, faces and walks up to the pointer (`play = 0` turns the pointer play off) | 2026-11-30 | Fixed weights per routine kind; bridges only within one kind, 1 in 8 |
 | A maximized topmost Chrome or Edge window of another process becomes an ordinary window (`demote_maximized`) | 2026-11-25 | Tailmon re-raised above it after every one of its raises, a blink each time |
 | A web shortcut switches tabs by reading the address bar and tab names and selecting the tab; nothing is typed into the browser | 2026-11-25 | Typed `@tabs` and the URL into the address bar and picked the suggestion |
 | `opacity` (default 235) is the alpha of the label and status-bar fills only; letters and borders are opaque (per-pixel alpha) | 2026-11-26 | 235 for the whole overlay, letters included; 150 on 2026-11-25 and 26 |

@@ -510,11 +510,23 @@ The [key-frame sheets](assets/tailmon/keyframes),
 [quarter poses](assets/tailmon/quarters),
 [additional in-betweens](assets/tailmon/details), and
 [frames for steady playback](assets/tailmon/pacing) hold the source artwork.
-Tailmon usually finishes one action and settles into quiet breathing. Looking,
-sniffing and grooming are more common than hops and tricks. A stretch or wash
-takes about three seconds, while a pounce takes under two. An occasional pair
-of related actions uses a drawn [transition](assets/tailmon/handoffs), then
-Tailmon settles. Each drawing holds for a whole number of display refreshes.
+Tailmon behaves like a cat with moods. Energy drains while she is awake and
+returns while she sleeps; urges to play, groom and explore build up and fade
+as she acts on them. She is livelier around dawn and dusk and drowsier in
+the afternoon and the small hours. Her actions follow each other the way a
+cat's do: she stretches on waking and then yawns or washes, kneads or turns
+on the spot before lying down, sniffs or looks around after a walk, grooms
+after play, a fright or being carried, and shakes a paw or walks off when
+put down. A pointer darting near her makes her watch it and, when she is
+playful, stalk and pounce; one resting nearby gets a slow blink or a roll;
+if it is behind her she turns round to face it, and now and then she walks
+up to a pointer that has rested a while, stopping short of it. Looking,
+sniffing and grooming stay more common than hops and tricks. A stretch or
+wash takes about three seconds, while a pounce takes under two. Any of the
+200 drawn [transitions](assets/tailmon/handoffs) can carry one action
+straight into a fitting next one (a hunt or a fright up to three actions,
+anything else two), then Tailmon settles. Each drawing holds for a whole
+number of display refreshes.
 A fresh settings file enables
 Tailmon and its animation and assigns Claude to slot 1. For an existing settings file,
 set `enabled = 1` under `[secretary]` and leave `image`, `sprite_sheet`, and
@@ -531,7 +543,8 @@ The secretary remembers where you drop it. With a movement sheet, it wanders
 between resting spots at different speeds. Paw movement follows the distance
 traveled as the cat accelerates or slows down, and some walks stop when you reach for it. It
 also explores now and then — a short walk that ends by looking around the new spot — and
-has the odd playful scamper; set `play = 0` to turn those extras off. Click
+has the odd playful scamper, and she plays with the pointer as above; set
+`play = 0` to turn those extras off. Click
 the character to open the speech bubble, or right-click it to open the Vim tray
 menu. Tapping Shift twice also opens the bubble (and closes it again). Each
 tap is Shift alone, and the second comes within 0.4 s. In a text field, where
@@ -654,7 +667,9 @@ Set `enabled = 0` to hide the secretary. `animate = system` follows Windows'
 animation setting. `animate = 0` or `1` overrides it for the secretary.
 Set `roam = 0` to keep it in place, or `react = 0` to turn off Vim command reactions.
 Set `play = 0` to stop the occasional exploring (a short walk that ends by
-looking around) and playful scampers; ordinary roaming is unaffected.
+looking around), playful scampers, and her play with the pointer (watching,
+stalking and pouncing at it, starting when it jumps beside her, turning to
+face it and walking up to it); ordinary roaming is unaffected.
 
 ## Settings
 
