@@ -82,7 +82,9 @@
 #define WM_APP_SECRETARY_TOGGLE (WM_APP + 32) // [secretary] shift_tap; -> secretary_toggle_bubble
 #define WM_APP_SECRETARY_PAGE   (WM_APP + 31) // wParam = browser request, lParam = malloc'd BrowserPage* or NULL;
                                               // -> secretary_page_result (frees it)
+#define WM_APP_ZSYNC_DONE       (WM_APP + 33) // lParam = malloc'd zsync job; -> zsync_on_done (frees it)
 #define SECRETARY_FAREWELL_TIMER  201 // on g_main_wnd, for user-requested quit
+#define ZSYNC_TIMER               202 // on g_main_wnd: next shortcut sync with z (zsync.c)
 
 // ---------------------------------------------------------------------------
 // Keys
@@ -497,6 +499,13 @@ void secretary_hint_reaction(void);     // UI thread, immediately before opening
 BOOL secretary_farewell(void);          // play a wave before a normal user quit
 BOOL secretary_shortcut_valid(const SecretaryShortcut *slot);
 BOOL secretary_save_setting(int slot, const SecretaryShortcut *entry, int roam);
+
+// zsync.c: shortcut slots 1-9 shared through the z database when the z device
+// key (%USERPROFILE%\.config\me\z-device-key) is on this PC; all on the UI thread.
+void zsync_start(void);           // after secretary_init: first sync in 3 s
+void zsync_config_changed(void);  // after every settings reload: sync soon if the slots changed
+void zsync_on_timer(void);        // ZSYNC_TIMER
+void zsync_on_done(LPARAM lp);    // WM_APP_ZSYNC_DONE
 void secretary_editor_open(void);
 void secretary_editor_close(void);
 BOOL secretary_editor_message(MSG *message);

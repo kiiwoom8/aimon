@@ -791,6 +791,7 @@ void app_reload_config(BOOL notify)
     input_config_changed();
     shutdown_config_changed();
     secretary_config_changed();
+    zsync_config_changed();
     tray_update();
     touchpad_update();
     app_log(L"config: reloaded");
@@ -878,6 +879,10 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
             app_quit();
             return 0;
         }
+        if (wp == ZSYNC_TIMER) {
+            zsync_on_timer();
+            return 0;
+        }
         break;
     case WM_APP_TRAY:
         tray_on_message(wp, lp);
@@ -914,6 +919,9 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
         return 0;
     case WM_APP_UPDATE_DONE:
         update_on_done(wp);
+        return 0;
+    case WM_APP_ZSYNC_DONE:
+        zsync_on_done(lp);
         return 0;
     case WM_TIMECHANGE:
         shutdown_time_changed();
@@ -1047,6 +1055,7 @@ int main(void)
         return 1;
     }
     secretary_init();
+    zsync_start();
 
     // Without UI Automation only hint_mode = grid opens anything.
     if (!uia_start())

@@ -1747,8 +1747,8 @@ static void build_default_ini(WCHAR *buf, size_t cch)
             L"; Shift twice opens the shortcuts (in a text field: hold Alt, Shift twice); 0 = off.\r\n"
             L"shift_tap = 1\r\n"
             L"; Set slots 1 to 9 as label | claude or label | https://address.\r\n"
-            L"; Shortcuts are also kept in a Google Drive folder (Drive for desktop), so every\r\n"
-            L"; PC with the same Google account shares them. sync_folder = a folder, or off.\r\n"
+            L"; Shortcuts are shared with your other PCs through z (when paired) and a Google\r\n"
+            L"; Drive folder (Drive for desktop). sync_folder = a folder, or off (no sharing).\r\n"
             L"sync_folder =\r\n"
             L"1 = Claude | claude\r\n"
             L"2 = Wiki | " DEFAULT_WIKI_URL L"\r\n");

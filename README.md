@@ -627,7 +627,12 @@ sync_folder =
 2 = Wiki | https://z-app-514306.web.app/
 ```
 
-**Shared between PCs.** Slots 1-9 are mirrored to `vim mouse shortcuts.ini` in
+**Shared between PCs.** On a PC paired with z (the file
+`%USERPROFILE%\.config\me\z-device-key` exists), slots 1-9 are kept in z and
+merged per slot: one added, changed or cleared on one PC appears on the others
+within 5 minutes (2 s after a save when it is the one sending, at once when
+vim mouse starts). When two PCs change the same slot, the last one to sync wins.
+In addition, slots 1-9 are mirrored to `vim mouse shortcuts.ini` in
 your Google Drive folder (Drive for desktop: `X:\My Drive`, `X:\내 드라이브` or
 `%USERPROFILE%\Google Drive`), so every PC with the same Google account has the
 same shortcuts, also after a reinstall or a fresh `vim.ini`. The newer of that

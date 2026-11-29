@@ -40,6 +40,7 @@ process, one instance (mutex `Local\vim_mouse_single_instance`).
 | `tray.c` | 1456 | Tray icon and menu (with the "Schedule shutdown" submenu), balloons, the help window (balanced columns), start-with-Windows Run value and its repair. | `tray_init`, `show_menu`, `append_shutdown_menu`, `tray_on_command`, `build_help_rows`, `help_layout`, `startup_enabled`, `startup_repair`, `run_value_path` |
 | `snippet.c` | 1031 | Text-shortcut editor window (tray, "Text shortcuts..."), import and export, and inserting a shortcut's text by clipboard paste (saved and restored) or by typing. | `snippet_editor_open`, `snippet_editor_refresh`, `first_key_taken`, `snippet_insert`, `save_clipboard`, `restore_clipboard`, `paste_text` |
 | `update.c` | 483 | Self-update (tray, "Update to latest version"): WinINet download of the latest release's `vim.exe` on a worker, byte comparison with the running exe, rename-then-restart with `--updated`, startup cleanup of `<exe>.old` / `<exe>.new`. | `update_start`, `update_worker`, `download`, `check_download`, `update_on_done`, `install_and_restart`, `update_wait_for_old`, `update_cleanup` |
+| `zsync.c` | 546 | Tailmon's shortcut slots 1-9 shared through the z database (`settings/v-shortcuts`) when the z device key is on the PC: per-slot three-way merge against the last synced copy in the registry, WinINet POST to z's Apps Script on a worker thread, a small JSON reader and writer. | `zsync_start`, `zsync_on_timer`, `zsync_worker`, `zsync_config_changed`, `zsync_on_done`, `zpost`, `jfind`, `jstr` |
 | `shutdown.c` | 1137 | Scheduled shutdown (tray "Schedule shutdown", `shutdown_at`): a one-off from the tray and the next `shutdown_at` day, whichever is first, on wall-clock UTC; one thread timer; the countdown window (Cancel, 10 more minutes, Shut down now); the "At a time or after..." window; `ExitWindowsEx`. Skips a shutdown the computer slept through. | `sd_check`, `next_due`, `clock_next`, `daily_consume`, `schedule_once`, `power_off`, `missed`, `countdown_open`, `parse_when`, `shutdown_next` |
 | `touchpad.c` | 366 | `touchpad_off`: the touchpad is off while vim mouse runs, not paused and the keyboard not locked (`touchpad_hotkey`, Alt+T, flips that for the session, phase 26), and back on when paused, locked, quit or the setting is turned off; after a wake, on and off again (phase 21). Reads the state with `SPI_GETTOUCHPADPARAMETERS`, switches it with an injected Ctrl+Win+F24 once no modifier is held, checks the result on a thread timer (phase 13). | `touchpad_update`, `touchpad_stop`, `set_goal`, `step`, `tp_state`, `press_toggle` |
 | `zoom.c` | 485 | `Alt+=` / `Alt+-` (and `=` / `-` in mouse mode): a two-finger touch pinch around the pointer while the key is held (phase 19). Touch injection declared by hand (`VmTouchInfo`, size checked at compile time) and loaded with `GetProcAddress`; one thread of its own; puts the pointer back after each grip. | `zoom_press`, `zoom_release`, `zoom_cancel`, `zoom_thread`, `pinch`, `grip_place`, `grip_span`, `touch_send`, `pointer_back` |
@@ -2111,6 +2112,27 @@ missing, interrupted, or fails to decode. When reviewing new in-betweens,
 check the eyes and mouth at sprite scale. A clean silhouette can still
 contain doubled features.
 
+### Tailmon shortcuts shared through z (2026-11-29)
+
+Kim: "tailmon doesn't have 바로가기 menu which i added from another computer",
+then "make v itself sync the 바로가기 automatically". The 2026-11-27 Drive
+mirror never ran: neither of Kim's PCs has Google Drive for desktop, and no
+`vim mouse shortcuts.ini` existed in Drive. New `zsync.c` keeps slots 1-9 in
+the z database document `settings/v-shortcuts` whenever the z device key
+(`%USERPROFILE%\.config\me\z-device-key`, from z pairing) is on the PC. The
+merge works per slot, three-way, against the last synced copy
+(`HKCU\Software\vim mouse\Secretary\Sync`): a change on one side wins, a
+change on both sides goes to this PC, and a cleared slot stays cleared.
+The first sync keeps the filled local slots. WinINet POSTs to z's Apps
+Script on a worker thread, and the UI thread compares and saves. Sync runs
+3 s after start, 2 s after the slots change on disk (`app_reload_config`),
+and every 5 min otherwise. The Drive mirror is kept for other users.
+`sync_folder = off` stops both. Verified on the release-equivalent build:
+the first sync saved the record, a slot added in `vim.ini` reached z in under
+12 s, a slot cleared in z and a Korean label added there arrived after a
+restart, and removing the test slot locally left z with exactly the two real
+slots. Lesson in section 5.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3016,6 +3038,10 @@ last ten are all `worktree-agent-*` into `element-hints`.
 
 ### Settings, files, Windows integration
 
+- **Check that cross-PC sharing actually reaches the other PC.** The Drive
+  mirror (2026-11-27) assumed Drive for desktop, which no PC had, so no
+  shortcut ever left its PC. Settings shared between Kim's PCs go through z
+  (`zsync.c`). Test them by reading the z document, not only the code path.
 - **Verify the released executable from a fresh settings file.** Tailmon's
   pose sheets previously lived only beside the Galaxy Book's local settings.
   Keep distributable artwork in the build and check it with the published
