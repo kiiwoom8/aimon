@@ -5,10 +5,10 @@ import json
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 from bake_tailmon_motion import infer, recover_frame
-from pack_tailmon_routines import CabinetCodec, FRAME_MS, MotionPack
+from pack_tailmon_routines import CabinetCodec, FRAME_MS, MotionPack, clip_frames
 
 
 INBETWEENS = 3
@@ -62,12 +62,16 @@ def split_sheet(path, divisions):
     return cells
 
 
-def key_cels(path, neutral):
+def key_cels(path, neutral, match_width=False):
     cells = split_sheet(path, 2)
     left, top, right, floor = alpha_box(neutral)
     anchor = left + contact_x(neutral.crop((left, top, right, floor)))
-    scale = min((floor - top) / max(cell.height for cell in cells),
-                (neutral.width - 8) / max(cell.width for cell in cells))
+    width = max(cell.width for cell in cells)
+    height = max(cell.height for cell in cells)
+    # The sleeping drawing's ears rise as the paw moves. The body width is
+    # a better scale reference there than the height of the ear tips.
+    scale = (right - left) / width if match_width else (floor - top) / height
+    scale = min(scale, (neutral.width - 8) / width, (floor - 3) / height)
     trajectory = TRAJECTORIES.get(path.stem, [(0, 0)] * len(cells))
     for cell, (dx, dy) in zip(cells, trajectory):
         resized = cell.resize((round(cell.width * scale), round(cell.height * scale)), Image.Resampling.LANCZOS)
@@ -242,6 +246,42 @@ def assemble(base, sources, rife, model, work, output, bridges=None, midpoints=N
         keys.append(0)
         frames.extend(drawings)
         clips.append((path.stem, start, len(keys) - 1))
+    render_clips(frames, keys, clips, rife, model, work, output,
+                 FRAME_MS if bridges else 50, midpoints)
+
+
+def assemble_wanted(base, sources, rife, model, work, output, animations):
+    pack = MotionPack(base)
+    with CabinetCodec(5, decode=True) as decoder:
+        seated, loaf, sleep = (to_rgba(pack.frame(decoder, index)[..., [2, 1, 0, 3]])
+                               for index in (112, 34, 36))
+    # The stalk ends at the low crouch in pounce, just before the jump.
+    pounce = list(clip_frames(animations / "pounce.png", seated.size))[8]
+    endpoints = {
+        "chatter": (seated, seated), "cheek-rub": (seated, seated),
+        "head-shake": (seated, seated), "lying-groom": (loaf, loaf),
+        "sit-turn": (seated, ImageOps.mirror(seated)), "sleep-paw": (sleep, sleep),
+        "stalk-wiggle": (seated, to_rgba(pounce[..., [2, 1, 0, 3]])),
+        "tail-wrap": (seated, seated),
+    }
+    # Match fur before interpolating so the lightness stays consistent through the joins.
+    from normalize_tailmon_fur import fur_highlights, fur_weights, normalize_fur
+
+    pixels = np.asarray(seated, dtype=np.float32)
+    highlights, _ = fur_highlights(pixels, *fur_weights(pixels))
+    reference_level = np.quantile(highlights, 0.65)
+    frames, clips = [], []
+    for name, (before, after) in endpoints.items():
+        first = len(frames)
+        frames.append(before)
+        frames.extend(normalize_fur(frame, reference_level)
+                      for frame in key_cels(sources / f"{name}.png", before, match_width=name == "sleep-paw"))
+        frames.append(after)
+        clips.append((name, first, len(frames) - 1))
+    render_clips(frames, list(range(len(frames))), clips, rife, model, work, output, FRAME_MS)
+
+
+def render_clips(frames, keys, clips, rife, model, work, output, frame_ms, midpoints=None):
     pixels = np.stack([to_bgra(frame) for frame in frames])
     work.mkdir(parents=True, exist_ok=True)
     dark = infer(rife, model, work, pixels, keys, INBETWEENS, 0, pose_count=len(frames))
@@ -264,7 +304,7 @@ def assemble(base, sources, rife, model, work, output, bridges=None, midpoints=N
             pair for p in order for pair in ((frames[keys[p]], halfway[p]), (halfway[p], frames[keys[p + 1]]))])
         quarter = {p: steps[2 * k:2 * k + 2] for k, p in enumerate(order)}
     for name, first, last in clips:
-        sequence = [neutral]
+        sequence = [frames[keys[first]]]
         for position in range(first, last):
             before, after = frames[keys[position]], frames[keys[position + 1]]
             if position in halfway and INBETWEENS == 3:
@@ -291,8 +331,8 @@ def assemble(base, sources, rife, model, work, output, bridges=None, midpoints=N
                     sequence.append(after if phase > .5 else before)
             sequence.append(after)
         path = output / f"{name}.png"
-        sequence[0].save(path, save_all=True, append_images=sequence[1:], duration=FRAME_MS if bridges else 50, loop=0)
-    print(f"Assembled {len(clips)} APNG animations from {len(frames) - 1} GPT Image drawings")
+        sequence[0].save(path, save_all=True, append_images=sequence[1:], duration=frame_ms, loop=0)
+    print(f"Assembled {len(clips)} APNG animations")
 
 
 if __name__ == "__main__":
@@ -301,4 +341,12 @@ if __name__ == "__main__":
         parser.add_argument(name, type=Path)
     parser.add_argument("--bridges", type=Path)
     parser.add_argument("--midpoints", type=Path, help="drawn halfway poses (midpoints.json)")
-    assemble(**vars(parser.parse_args()))
+    parser.add_argument("--wanted", type=Path, metavar="ANIMATIONS", help="assemble the wanted sheets using the existing animation endpoints")
+    options = vars(parser.parse_args())
+    animations = options.pop("wanted")
+    if animations:
+        if options.pop("bridges") or options.pop("midpoints"):
+            parser.error("--wanted supplies its own endpoints")
+        assemble_wanted(**options, animations=animations)
+    else:
+        assemble(**options)

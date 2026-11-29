@@ -514,13 +514,13 @@ Tailmon behaves like a cat with moods. Energy drains while she is awake and
 returns while she sleeps; urges to play, groom and explore build up and fade
 as she acts on them. She is livelier around dawn and dusk and drowsier in
 the afternoon and the small hours. Her actions follow each other the way a
-cat's do: she stretches on waking and then yawns or washes, kneads or turns
-on the spot before lying down, sniffs or looks around after a walk, grooms
-after play, a fright or being carried, and shakes a paw or walks off when
-put down. A pointer darting near her makes her watch it and, when she is
-playful, stalk and pounce; one resting nearby gets a slow blink or a roll;
-if it is behind her she turns round to face it, and now and then she walks
-up to a pointer that has rested a while, stopping short of it. Looking,
+cat's do: she stretches on waking and then yawns or washes, kneads or wraps
+her tail before lying down, and may shake her head after scratching or being
+carried. A pointer darting near her makes her watch it and, when she is
+playful, crouch, wiggle her hindquarters and pounce. She may chatter at a
+pointer above her. A pointer resting nearby gets a slow blink or a roll.
+She can pivot while seated to face a pointer behind her, or walk up to one
+that has rested a while, stop short and rub her cheek. Looking,
 sniffing and grooming stay more common than hops and tricks. A stretch or
 wash takes about three seconds, while a pounce takes under two. Any of the
 200 drawn [transitions](assets/tailmon/handoffs) can carry one action
@@ -578,9 +578,11 @@ listening, ear flicks, tail sweeps and head tilts. It chooses between short
 and long looks, grooming sessions and stretches. At the end of a stretch it
 draws its paws back and settles into the regular sitting pose. Before sleep
 it nods, lowers into a loaf, shifts its weight and tucks in. A rest breathes
-in the loaf for about 15–90 seconds and then gets up or curls up asleep.
+in the loaf for about 15–90 seconds, sometimes with a wash, before she
+gets up or curls up asleep.
 Sleep lasts minutes (usually
-2–15, sometimes up to 35), with slow breathing and an occasional shift. It may
+2–15, sometimes up to 35), with slow breathing and an occasional shift.
+Sometimes she covers her eyes with a paw. She may
 stretch or groom after waking. Clicks, hints and Vim activity leave it asleep,
 and picking it up wakes it.
 It waves briefly when you quit Vim from the tray or the quit hotkey.

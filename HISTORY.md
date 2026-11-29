@@ -2214,6 +2214,26 @@ weights plus the time since the last Vim command.
 - New drawings that would make her more natural are specified, with
   prompts, in `assets/tailmon/wanted/README.md`.
 
+### Tailmon: seated turns, stalking and resting gestures (2026-11-30)
+
+- Generated eight four-pose GPT Image sheets from the bundled seated
+  reference. Aligned the floor and character scale, normalized the fur and
+  interpolated between the drawings with RIFE. The turn joins opposite
+  seated poses. The stalk ends at the crouch already drawn in `pounce`.
+- The seated turn keeps her desktop anchor and changes facing at the end.
+  The stalk links a watch to the leap, chatter reacts to activity overhead,
+  and a cheek rub follows some approaches. Head shakes can follow an ear
+  scratch or a carry. Tail wraps precede a rest or nap, lying grooming
+  fits in a loaf breath, and the covered eyes replace some sleep shifts.
+- Keep the original 24 routine IDs and 200 bridge drawings in the same
+  order. New clips are appended on a palette-block boundary. The release
+  strips symbols before enforcing the installed updater's 32 MiB limit.
+- The full pack rebuild matched byte for byte. A Windows behaviour check
+  loaded the bundled art and exercised both seated turn directions, the
+  watch-to-pounce join, loaf grooming and the paw-over-eyes shift. The
+  stripped MinGW.org GCC 6.3 build was 33,393,678 bytes and displayed
+  Tailmon from a fresh settings file.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3829,6 +3849,8 @@ when the manifest changes.
   Generate the direct-action routing table with
   `python tools/export_tailmon_bridges.py assets/tailmon/animations assets/tailmon/handoffs`.
   Use `--output <folder>` to export all 200 standalone bridge animations.
+  To rebuild the eight additional clips, run
+  `python tools/assemble_tailmon_routines.py assets/tailmon/motion.bin assets/tailmon/wanted <rife-exe> <rife-v4.6-directory> <fresh-scratch> assets/tailmon/animations/wanted --wanted assets/tailmon/animations`.
   Then run
   `python tools/pack_tailmon_routines.py assets/tailmon/motion.bin assets/tailmon/animations assets/tailmon/motion.bin --bridge-frames assets/tailmon/handoffs --compact`.
   Repeat the pack step after rebaking the base transitions. The packer reads

@@ -16,7 +16,8 @@ ROUTINE_MARKER = 0xFFFF
 BRIDGE_ROUTINE_MARKER = 0xFFFE
 FRAME_MS = 33
 ROUTINE_MARKERS = {33: BRIDGE_ROUTINE_MARKER, 50: ROUTINE_MARKER}
-PACK_LIMIT = 20_300_000
+# The release workflow also checks the stripped executable against 32 MiB.
+PACK_LIMIT = 20_600_000
 
 
 class MotionPack:
@@ -97,6 +98,10 @@ def pack_routines(base, assets, output, frame_ms=None, bridge_frames=None, compa
     paths = sorted(assets.glob("*.png"))
     if not paths:
         raise ValueError("no animation PNGs to pack")
+    # The first 24 IDs also belong to the direct-bridge table. Append new
+    # actions after them so neither those IDs nor the bridge routes move.
+    original_count = len(paths)
+    paths.extend(sorted((assets / "wanted").glob("*.png")))
     if frame_ms is None:
         with Image.open(paths[0]) as image:
             for frame in ImageSequence.Iterator(image):
@@ -139,11 +144,23 @@ def pack_routines(base, assets, output, frame_ms=None, bridge_frames=None, compa
                 packets.append(encode_block(block))
                 block.clear()
 
+        def align_block():
+            nonlocal frames
+            if block:
+                padding = FRAMES_PER_BLOCK - len(block)
+                packets.append(encode_block(block, padding))
+                frames += padding
+                block.clear()
+
         for number, path in enumerate(paths, 1):
+            if number == original_count + 1:
+                align_block()
             clip = list(clip_frames(path, (pack.width, pack.height), frame_ms))
-            if len(clip) < 3 or not np.array_equal(clip[0], clip[-1]):
+            if len(clip) < 3:
+                raise ValueError(f"{path} must have at least one drawing between its endpoints")
+            if number <= original_count and not np.array_equal(clip[0], clip[-1]):
                 raise ValueError(f"{path} must begin and end on the same neutral drawing")
-            # The executable already has the neutral endpoint of each routine.
+            # The executable supplies the endpoints from the surrounding poses.
             entries.append((marker, number, frames, len(clip) - 2))
             for frame in clip[1:-1]:
                 append_frame(frame)
@@ -153,13 +170,8 @@ def pack_routines(base, assets, output, frame_ms=None, bridge_frames=None, compa
             links = sorted(bridge_frames.glob("*.png"))
             if not links or any(path.stem != f"{i:03d}" for i, path in enumerate(links, 1)):
                 raise ValueError("expected consecutive bridge drawings starting at 001.png")
-            # Give bridges their own palette blocks. Preserve every existing
-            # indexed drawing, including the unfinished last routine block.
-            if block:
-                padding = FRAMES_PER_BLOCK - len(block)
-                packets.append(encode_block(block, padding))
-                frames += padding
-                block.clear()
+            # Give bridges their own palette blocks, separate from the routines.
+            align_block()
             for path in links:
                 with Image.open(path) as sprite:
                     if sprite.size != (pack.width, pack.height) or sprite.is_animated:

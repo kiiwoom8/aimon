@@ -1,13 +1,13 @@
-# Tailmon drawings still wanted
+# Tailmon's eight additional actions
 
-The behaviour engine (HISTORY, "Tailmon behaves like a cat") already plays
-every drawn routine and bridge. These eight actions are what a real cat does
-that Tailmon still has no drawing for, best first. Each slot in the engine
-is named so it can be wired in once the art exists.
+These eight GPT Image sheets add original poses based on
+[the bundled seated drawing](seated-reference.png). The source PNGs are
+stored here. The [assembled clips](../animations/wanted) use grounded
+poses, RIFE in-betweens and the bundled fur colours.
 
-Budget: the installed updater accepts at most 32 MiB and the exe is
-32,975,558 bytes (2026-11-30), so about five new 33-frame actions fit before
-something has to be retired or recompressed.
+The pack keeps the original 24 routine IDs and 200 direct bridges. The
+release strips executable symbols before checking the installed updater's
+32 MiB limit.
 
 ## How to generate (ChatGPT, GPT Image)
 
@@ -17,10 +17,9 @@ something has to be retired or recompressed.
 3. Save the result as `assets/tailmon/wanted/<action>.png`, unedited.
    If a drawing breaks identity (wrong colours, extra limbs, text), ask
    for that drawing again rather than editing it.
-4. Tell a session "wire the new Tailmon drawings in". It assembles them like
-   the 24 existing routines (`tools/assemble_tailmon_routines.py`, RIFE,
-   midpoints, fur normalisation, `motion.bin`), maps each to its engine role
-   below and checks the size budget.
+4. Run `tools/assemble_tailmon_routines.py` with `--wanted assets/tailmon/animations`
+   and write the clips to `assets/tailmon/animations/wanted`. Repack `motion.bin`
+   and check the release size. See [HISTORY](../../../HISTORY.md#build-and-check).
 
 ### Shared direction (paste first)
 
@@ -38,8 +37,8 @@ something has to be retired or recompressed.
 
 ### 1. sit-turn (turning round while seated)
 
-Engine: replaces the walk-sheet turn of `start_face` (she turns to face the
-pointer about 2-3 times an hour and now stands up into a walk pose to do it).
+[`sit-turn.png`](sit-turn.png) plays in `start_face` when she turns toward a
+pointer behind her. The desktop anchor stays in place through the pivot.
 
 > **sit-turn.** (1) seated as in the reference, weight shifting onto the
 > rear paws; (2) front gloves lifted and stepping toward the viewer's right,
@@ -50,7 +49,8 @@ pointer about 2-3 times an hour and now stands up into a walk pose to do it).
 
 ### 2. stalk-wiggle (the crouch before a pounce)
 
-Engine: HUNT role, played between the watch and the pounce.
+[`stalk-wiggle.png`](stalk-wiggle.png) plays between watching a nearby pointer
+and the crouch before the leap in `pounce`.
 
 > **stalk-wiggle.** (1) sinking from the sit into a low crouch, eyes fixed
 > on a point ahead on the ground; (2) belly almost on the floor, gloves
@@ -61,7 +61,7 @@ Engine: HUNT role, played between the watch and the pounce.
 
 ### 3. cheek-rub (greeting rub)
 
-Engine: SOCIAL role, after she walks up to a resting pointer.
+[`cheek-rub.png`](cheek-rub.png) plays after some walk-ups to a resting pointer.
 
 > **cheek-rub.** (1) seated, leaning forward with eyes half closed; (2)
 > pressing the side of her cheek and the base of one ear against an
@@ -72,7 +72,7 @@ Engine: SOCIAL role, after she walks up to a resting pointer.
 
 ### 4. lying-groom (washing while lying down)
 
-Engine: GROOM role inside the resting loaf (today she only breathes there).
+[`lying-groom.png`](lying-groom.png) can replace a breath in the resting loaf.
 
 > **lying-groom.** All four lying down in the loaf of the reference's
 > resting pose: chest on the floor, hind legs folded under. (1) head lowered
@@ -83,7 +83,7 @@ Engine: GROOM role inside the resting loaf (today she only breathes there).
 
 ### 5. sleep-paw (sleeping with a glove over her eyes)
 
-Engine: nap variant, swapped in for some sleep shifts.
+[`sleep-paw.png`](sleep-paw.png) plays for some shifts during a nap.
 
 > **sleep-paw.** All four asleep, curled up on the floor with the tail
 > wrapped round the body and the eyes closed. (1) curled, head resting on
@@ -93,7 +93,7 @@ Engine: nap variant, swapped in for some sleep shifts.
 
 ### 6. head-shake
 
-Engine: GROOM role, after the ear scratch and after being carried.
+[`head-shake.png`](head-shake.png) can follow an ear scratch or being carried.
 
 > **head-shake.** (1) seated, ears swept back, eyes squeezed shut;
 > (2) head turned sharply toward the viewer's left, both ear tassels flung
@@ -102,7 +102,7 @@ Engine: GROOM role, after the ear scratch and after being carried.
 
 ### 7. chatter (watching a bird)
 
-Engine: HUNT role when the pointer moves above her (today: stargaze, swat).
+[`chatter.png`](chatter.png) can play when a pointer moves above her.
 
 > **chatter.** (1) seated, gazing up and to the left with intent, ears
 > forward; (2) jaw slightly open and lips drawn back in a quick chatter,
@@ -111,7 +111,7 @@ Engine: HUNT role when the pointer moves above her (today: stargaze, swat).
 
 ### 8. tail-wrap (settling down content)
 
-Engine: SETTLE role, ends a quiet bout.
+[`tail-wrap.png`](tail-wrap.png) can close a quiet bout before a rest or nap.
 
 > **tail-wrap.** (1) seated as in the reference; (2) the tail sweeping
 > forward around the hip; (3) the plume curled around the front so it lies
