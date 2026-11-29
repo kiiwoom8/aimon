@@ -559,6 +559,7 @@ void config_set_defaults(Config *c)
     c->secretary_roam = 1;
     c->secretary_react = 1;
     c->secretary_play = 1;
+    c->secretary_smooth = 1;
     c->secretary_shift_tap = 1;
 
     parse_hotkey(L"Alt+F", &c->hint_hotkey);
@@ -885,6 +886,10 @@ static void process_secretary(Config *c, int line, const WCHAR *key, WCHAR *val)
     }
     if (_wcsicmp(key, L"play") == 0) {
         apply_bool(&c->secretary_play, line, key, val);
+        return;
+    }
+    if (_wcsicmp(key, L"smooth") == 0) {
+        apply_bool(&c->secretary_smooth, line, key, val);
         return;
     }
     if (_wcsicmp(key, L"shift_tap") == 0) {
@@ -1744,6 +1749,8 @@ static void build_default_ini(WCHAR *buf, size_t cch)
             L"roam = 1\r\nreact = 1\r\n"
             L"; Set play to 0 to stop exploring, scampers and Tailmon's play with the pointer.\r\n"
             L"play = 1\r\n"
+            L"; Every display refresh shows its own image, eased between drawings; 0 = hold drawings.\r\n"
+            L"smooth = 1\r\n"
             L"; Shift twice opens the shortcuts (in a text field: hold Alt, Shift twice); 0 = off.\r\n"
             L"shift_tap = 1\r\n"
             L"; Set slots 1 to 9 as label | claude or label | https://address.\r\n"

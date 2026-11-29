@@ -2234,6 +2234,47 @@ weights plus the time since the last Vim command.
   stripped MinGW.org GCC 6.3 build was 33,393,678 bytes and displayed
   Tailmon from a fresh settings file.
 
+### Tailmon at 60 images a second (2026-11-30)
+
+Kim: "change the whole animation mechanism of tailmon so i can see this as
+60frame smooth movements". The display loop already ran once per refresh,
+but the drawings changed only every 2 to 5 refreshes: routines at 48 to 83 ms
+a drawing (12 to 20 a second), the walk's 50 ms pack (20), the edges and
+handoffs at whatever step the phase reached. A 60 Hz screen showed each
+drawing 2 to 5 times, which reads as stepping. Storing 3 to 5 times as many
+drawings cannot fit: the stripped exe had 160 KB left under the installed
+updater's 32 MiB limit (motion pack 20.6 MB).
+
+- **Per-refresh compositor** (`tween_step`, `secretary.c`, `[secretary]
+  smooth`, default 1): `sprite` keeps the drawing the animation chose (hit
+  map, measuring, the hint pixel); a second canvas `shown` is what the window
+  presents. When a drawing arrives, `shown` eases from the image on screen
+  into it, one step per refresh, over the pace of the motion (the longer of
+  the last two intervals between drawings, so a 1-then-2-refresh cadence still
+  eases). A drawing after a hold longer than 110 ms (`TWEEN_MAX_MS`, a pose
+  kept on purpose) eases over 34 ms, so a blink stays quick.
+- **No superimposed poses** (`drawing_similarity`): the share of the cat that
+  stays opaque and keeps its colour within 48 per channel. Below 80 % (a
+  turned head, a new pose with the same outline) a drawing eases over two
+  refreshes at most; below 50 % it is shown at once. A silhouette-only test
+  missed same-outline pose changes and left four 25-75 % double images in a
+  bridge.
+- Hints freezing her end a running ease on the drawing (`tween_settle`).
+  Non-atlas (still image) secretaries and `animate = 0` present `sprite` as
+  before; `smooth = 0` restores the held drawings.
+- Verified with `build/tailmon-tween-check.c` (not in git; includes
+  `secretary.c`, runs the real paint path at a simulated refresh rate with
+  the bundled art, seed 81729): refreshes inside a motion (drawings at most
+  110 ms apart) that present a new image, 60 Hz 77-80 % -> 90-92 %; 144 Hz
+  40 % -> 84 %. The rest are one-refresh repeats where a motion slows from one
+  refresh per drawing to two (unknowable without delaying the picture) and
+  drawings identical to the one before. A 60 Hz frame strip of a bridged
+  routine checked by eye: the remaining ghost there is in the drawings
+  themselves (RIFE), the blend adds at most one 50 % frame where drawings
+  differ. Release-equivalent MinGW.org GCC 6.3 build with `-Werror`, stripped
+  33,395,726 bytes; fresh settings write `smooth = 1` and show Tailmon;
+  installed on the Galaxy Book: 4.4 % of one core while she animates.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3170,6 +3211,12 @@ last ten are all `worktree-agent-*` into `element-hints`.
   standing, crouching and sleeping cels. Scaling every clip to the longest
   silhouette edge made the curled cat grow as soon as it reached the sleep loop.
 
+- **Judge a blend by colour, not only the outline.** Two Tailmon drawings
+  with the same silhouette can be different poses (a turned head, paws
+  moved); a silhouette-overlap test let the 60 Hz compositor dissolve them
+  into visible double images. Compare opaque pixels' colour too, and look at
+  a rendered frame strip before trusting a metric.
+
 - **Rename a clip in `secretary.c` and the bake script with it.**
   `transition_edges` finds clips by name, so a renamed clip silently loses its
   loop edge and frame count on the next bake. Before shipping a rebake, diff
@@ -3427,6 +3474,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | Sticky Keys and their Shift-five-times shortcut are turned off at start (`sticky_keys_off = 0` leaves them alone) | 2026-11-26 | Windows' own setting, the shortcut on |
 | Shift tapped twice (Alt + Shift twice in a text field) opens or closes Tailmon's bubble (`[secretary] shift_tap = 0` restores) | 2026-11-26 | Only a click on her |
 | Tailmon draws one frame per display refresh (DWM timing) | 2026-11-25 | A frame every 8 ms, twice per 60 Hz refresh |
+| Every display refresh presents its own image: the window eases from the image on screen into each new drawing at the motion's pace (`[secretary] smooth = 0` restores) | 2026-11-30 | Each drawing held for 2 to 5 refreshes (12 to 30 drawings a second) |
 | The bubble shows only buttons that apply; no Claude prompt helper, no single-monitor hint button | 2026-11-25 | Five fixed buttons including **Claude 질문 준비** and **Vim 힌트** |
 | Tailmon moves back above another program's overlapping topmost window that is unowned or click-through (Chrome's main window, its status bubble) on its show/move/activation/uncloak event, else on the next frame (`keep_above_foreign_topmost`, `watch_topmost`); clickable owned popups (menus) stay above her | 2026-11-25 | Set `WS_EX_TOPMOST` once at creation; a later topmost window covered her, and Chrome's status bubble hid her on every navigation |
 

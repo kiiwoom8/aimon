@@ -637,6 +637,7 @@ interaction_detail_sheet = secretary-interaction-detail.png
 roam = 1
 react = 1
 play = 1
+smooth = 1
 shift_tap = 1
 sync_folder =
 1 = Claude | claude
@@ -672,6 +673,11 @@ Set `play = 0` to stop the occasional exploring (a short walk that ends by
 looking around), playful scampers, and her play with the pointer (watching,
 stalking and pouncing at it, starting when it jumps beside her, turning to
 face it and walking up to it); ordinary roaming is unaffected.
+Tailmon shows a new image on every display refresh (60 a second on a 60 Hz
+screen): between two drawings she eases from the image on screen into the
+next one at the pace of the motion, and a clearly different pose appears at
+once instead of fading in. Set `smooth = 0` to show each drawing as is for its
+whole time (12 to 30 drawings a second).
 
 ## Settings
 

@@ -3589,6 +3589,135 @@ static void watch_topmost(BOOL on)
         app_log(L"secretary: topmost event hook failed (%lu)", GetLastError());
 }
 
+// One image per display refresh ([secretary] smooth = 1). The drawings change
+// every 2 to 5 refreshes (12 to 30 a second; the walk 20), so a 60 Hz screen
+// showed each one 2 to 5 times. Now the window eases from what it showed when
+// a drawing arrived into that drawing, over as long as the drawing before it
+// lasted, one step per refresh: every refresh shows its own image. A drawing
+// that ends a longer hold than TWEEN_MAX_MS (a pose kept on purpose, not the
+// pace of a motion) eases over TWEEN_SHORT_MS, so a blink stays quick. A
+// drawing that keeps less than TWEEN_EASE_SIMILAR percent of the cat
+// (drawing_similarity: a turned head, a new pose) eases over two refreshes at
+// most, and below TWEEN_CUT_SIMILAR it is shown at once: two different poses
+// are never seen on top of each other for longer than one refresh.
+// sprite keeps the drawing itself (hit map, measuring, hint pixel); shown is
+// what the window presents, a drawing behind it at most.
+#define TWEEN_MAX_MS 110
+#define TWEEN_SHORT_MS 34
+#define TWEEN_EASE_SIMILAR 80
+#define TWEEN_CUT_SIMILAR 50
+#define TWEEN_COLOUR_STEP 48
+static Canvas shown;
+static DWORD *tween_from;
+static DWORD tween_at, tween_held; // when the drawing came, how long the one before lasted
+static unsigned tween_steps; // refreshes the current ease takes, 0 none running
+static BOOL tween_valid;     // shown holds a presented image of this sprite size
+
+static void tween_free(void)
+{
+    free_canvas(&shown);
+    free(tween_from);
+    tween_from = NULL;
+    tween_steps = 0;
+    tween_valid = FALSE;
+}
+
+static BOOL tween_ready(void)
+{
+    if (tween_from && shown.size.cx == sprite.size.cx && shown.size.cy == sprite.size.cy) return TRUE;
+    tween_free();
+    if (!sprite.pixels || !make_canvas(&shown, sprite.size.cx, sprite.size.cy)) return FALSE;
+    tween_from = (DWORD *)malloc((size_t)sprite.size.cx * sprite.size.cy * sizeof(DWORD));
+    if (tween_from) return TRUE;
+    free_canvas(&shown);
+    return FALSE;
+}
+
+// Percent of the cat (pixels opaque in either image) that stays opaque and
+// keeps its colour within TWEEN_COLOUR_STEP. Low for a new pose, a turned
+// head or a moved paw even when the outline hardly changes.
+static unsigned drawing_similarity(const DWORD *a, const DWORD *b, size_t count)
+{
+    size_t i, kept = 0, either = 0;
+    for (i = 0; i < count; ++i) {
+        DWORD p = a[i], q = b[i];
+        BOOL x = p >> 24 >= 128, y = q >> 24 >= 128;
+        if (!x && !y) continue;
+        ++either;
+        if (x && y) {
+            int c, off = 0;
+            for (c = 0; c < 24 && !off; c += 8) {
+                int d = (int)((p >> c) & 255) - (int)((q >> c) & 255);
+                off = d > TWEEN_COLOUR_STEP || d < -TWEEN_COLOUR_STEP;
+            }
+            kept += !off;
+        }
+    }
+    return either ? (unsigned)(kept * 100 / either) : 100;
+}
+
+static unsigned refreshes_in(DWORD ms)
+{
+    DWORD refresh_us = max(1000, (DWORD)frame_interval_us);
+    return (unsigned)(((ULONGLONG)ms * 1000 + refresh_us / 2) / refresh_us);
+}
+
+// Advances shown by one refresh; TRUE when it has a new image to present.
+static BOOL tween_step(BOOL drawing, DWORD now)
+{
+    size_t i, count = (size_t)sprite.size.cx * sprite.size.cy, bytes = count * sizeof(DWORD);
+    unsigned step;
+    DWORD weight;
+    if (drawing || !tween_valid) {
+        // The pace is the longer of the last two intervals: a motion whose
+        // drawings come after one refresh, then two, still eases every refresh.
+        DWORD held = now - tween_at;
+        DWORD pace = held > TWEEN_MAX_MS ? TWEEN_SHORT_MS :
+                     tween_held <= TWEEN_MAX_MS ? max(held, tween_held) : held;
+        tween_at = now;
+        tween_held = held;
+        tween_steps = 0;
+        if (tween_valid) {
+            unsigned steps = refreshes_in(pace);
+            if (steps > 1) {
+                unsigned similar = drawing_similarity(shown.pixels, sprite.pixels, count);
+                if (similar < TWEEN_CUT_SIMILAR) steps = 1;
+                else if (similar < TWEEN_EASE_SIMILAR) steps = min(steps, 2u);
+            }
+            if (steps > 1) {
+                CopyMemory(tween_from, shown.pixels, bytes);
+                tween_steps = steps;
+            }
+        }
+        tween_valid = TRUE;
+        if (!tween_steps) {
+            CopyMemory(shown.pixels, sprite.pixels, bytes);
+            return TRUE;
+        }
+    } else if (!tween_steps) {
+        return FALSE;
+    }
+    // The refresh a drawing arrives on is the first step; a late tick skips.
+    step = refreshes_in(now - tween_at) + 1;
+    if (step >= tween_steps) {
+        tween_steps = 0;
+        CopyMemory(shown.pixels, sprite.pixels, bytes);
+        return TRUE;
+    }
+    weight = step * PIXEL_UNIT / tween_steps;
+    for (i = 0; i < count; ++i) shown.pixels[i] = mix_pixels(tween_from[i], sprite.pixels[i], weight);
+    return TRUE;
+}
+
+// Hints freeze her: end a running ease on the drawing itself.
+static void tween_settle(void)
+{
+    if (!tween_steps || !tween_valid) return;
+    tween_steps = 0;
+    CopyMemory(shown.pixels, sprite.pixels, (size_t)sprite.size.cx * sprite.size.cy * sizeof(DWORD));
+    present(pet, &shown, pet_at, painted_opacity);
+}
+
 static void frame(void)
 {
     DWORD now = animation_now();
@@ -3599,6 +3728,7 @@ static void frame(void)
     PoseCue cue = HOLD(0, 0);
     int pose_key = 0;
     BOOL can_route = input_mouse_hook_active(), changed = painted_pose != 0;
+    const Canvas *out = &sprite;
 
     if (GetCursorPos(&pointer) && pressed) {
         if (routed_press && can_route) {
@@ -3649,6 +3779,7 @@ static void frame(void)
                 reaction_started += paused;
                 command_started += paused;
             }
+            tween_settle();
             return;
         }
     } else if (!saying_goodbye) {
@@ -3672,10 +3803,16 @@ static void frame(void)
     else if (use_atlas)
         changed = FALSE;
     painted_pose = pose_key;
+    if (use_atlas && animate && g_cfg.secretary_smooth && tween_ready()) {
+        changed = tween_step(changed, now);
+        out = &shown;
+    } else if (tween_valid) {
+        tween_free();
+    }
     if (!changed && painted_opacity == opacity && pet_at.x == at.x && pet_at.y == at.y) return;
     painted_opacity = opacity;
     pet_at = at;
-    if (present(pet, &sprite, pet_at, opacity) && route_mouse)
+    if (present(pet, out, pet_at, opacity) && route_mouse)
         publish_hit_map();
 }
 
@@ -3922,6 +4059,7 @@ void secretary_shutdown(void)
     if (bubble) DestroyWindow(bubble);
     pet = bubble = NULL;
     free_canvas(&speech);
+    tween_free();
     free_canvas(&sprite);
     secretary_motion_close();
     free(pose_pixels);

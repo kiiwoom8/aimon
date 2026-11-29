@@ -170,6 +170,7 @@ typedef struct {
     int secretary_roam;       // walk between resting places when idle
     int secretary_react;      // play reactions when Vim runs a command
     int secretary_play;       // occasional exploring and playful scampers
+    int secretary_smooth;     // one eased image per display refresh between drawings
     int secretary_shift_tap;  // Shift twice (Alt + Shift twice in a text field) opens the bubble
     WCHAR secretary_image[MAX_PATH];
     WCHAR secretary_sprite_sheet[MAX_PATH]; // custom 4x4 atlas, empty with image for bundled Tailmon
