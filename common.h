@@ -701,6 +701,7 @@ void touchpad_update(void);             // after start, pause / resume and reloa
 void touchpad_stop(void);               // at quit: back on if we turned it off (may wait 2 s)
 void touchpad_wake(void);               // WM_APP_TOUCHPAD_WAKE: after a wake, on and off again (2 s later)
 void touchpad_toggle(void);             // WM_APP_TOUCHPAD_TOGGLE: touchpad_hotkey flips touchpad_off
+BOOL touchpad_shows_pointer(void);      // any thread: the hotkey has the touchpad on, so hide_pointer waits
 
 // ---------------------------------------------------------------------------
 // Text shortcut editor (snippet.c). Main/UI thread.

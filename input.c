@@ -3330,8 +3330,8 @@ static void ptr_thread_stop(void)
 }
 
 // Decides on the input thread whether the pointer is hidden now: never in
-// mouse mode, while paused, while the session is locked or asleep, or with
-// hide_pointer off; otherwise once the real mouse has been still for
+// mouse mode, while paused, while the session is locked or asleep, while
+// touchpad_hotkey has the touchpad on, or with hide_pointer off; otherwise once the real mouse has been still for
 // hide_pointer ms (the power window's timer calls back when it has been).
 static void ptr_update(void)
 {
@@ -3341,7 +3341,7 @@ static void ptr_update(void)
     InterlockedExchange(&s_ptr_posted, 0);
     if (s_ptr_thread && g_cfg.hide_pointer > 0 && !s_ptr_away &&
         !flag_get(&s_paused) && !flag_get(&s_mouse_mode) &&
-        !secretary_dialog_foreground()) {
+        !touchpad_shows_pointer() && !secretary_dialog_foreground()) {
         DWORD last = (DWORD)InterlockedCompareExchange(&s_ptr_phys_tick, 0, 0);
         DWORD idle = GetTickCount() - last;
 

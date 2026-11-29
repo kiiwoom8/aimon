@@ -889,7 +889,7 @@ static void build_help_rows(void)
     if (g_cfg.touchpad_off)
         help_add_row(L"Touchpad", L"Off while vim mouse runs; back on when paused, locked or quit");
     if (g_cfg.touchpad_hotkey.vk)
-        help_add_hotkey(&g_cfg.touchpad_hotkey, L"Touchpad on / off while vim mouse runs");
+        help_add_hotkey(&g_cfg.touchpad_hotkey, L"Touchpad on / off while vim mouse runs (on: pointer shown)");
     if (g_cfg.key_center && g_cfg.center_tap_ms > 0) {
         WCHAR k[16];
         format_key(g_cfg.key_center, k, 16);

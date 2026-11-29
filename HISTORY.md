@@ -2133,6 +2133,22 @@ the first sync saved the record, a slot added in `vim.ini` reached z in under
 restart, and removing the test slot locally left z with exactly the two real
 slots. Lesson in section 5.
 
+### The pointer shows while Alt+T has the touchpad on (2026-11-30)
+
+- Kim: "enable mouse cursor when turn on trackpad using alt+t. sometimes
+  even after on the cursor is not seen". With the touchpad on by
+  `touchpad_hotkey`, `hide_pointer` still blanked the system cursors 2 s
+  after the last touchpad move, and Windows itself keeps the pointer hidden
+  after a touch or pen input (`CURSOR_SUPPRESSED`) until mouse input comes.
+  Now `touchpad_update` sets `s_ptr_shown` (`touchpad_off` and `s_flip`,
+  read after `want_off` so a reload that drops the flip hides it again) and
+  asks `input_pointer_refresh`; `ptr_update` does not hide while
+  `touchpad_shows_pointer()`. When the touchpad reads on with the flag set,
+  `step` sends a zero relative move (`pointer_nudge`, injected, so
+  `mouse_proc` ignores it), which un-suppresses Windows' pointer.
+  `touchpad_stop` clears the flag. Help row and README updated.
+- Built with `-Werror`; handed to the user to try `Alt+t` after a touch.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3268,7 +3284,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 |---|---|---|
 | `Alt+F` opens hints | `8f5d19c` | `Shift+F` |
 | Hotkeys are matched in the low-level hook | `fe00e2b`, `0ebf562` | `RegisterHotKey` in `vim.c` |
-| Outside mouse mode the pointer is hidden; the real mouse shows it for `hide_pointer` ms (2000; `hide_pointer = 0` restores) | phase 9 | Always visible |
+| Outside mouse mode the pointer is hidden; the real mouse shows it for `hide_pointer` ms (2000; `hide_pointer = 0` restores); never while `Alt+T` has the touchpad on | phase 9, 2026-11-30 | Always visible |
 | A hint click puts the pointer back where it was, except in mouse mode (`click_return = 0` restores) | phase 9 | The pointer stayed on the clicked element |
 | CapsLock tap toggles mouse mode, hold is momentary | phase 1, `0bb6577` | CapsLock *state* meant mouse mode |
 | The CapsLock state stays off while vim mouse runs; `Shift+CapsLock` does nothing (`capslock_off = 0` restores it as the real CapsLock) | `12502dc` | `Shift+CapsLock` was the real CapsLock, and the state stayed on after an administrator window or the lock screen until turned off by hand |

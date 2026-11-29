@@ -60,7 +60,7 @@ hidden (`hide_pointer`, default 2000), so it does not sit on what you are
 reading. Moving or clicking the real mouse shows it again, and it hides
 once the mouse has been still for that many milliseconds; leaving mouse
 mode or clicking through the hints hides it at once. It shows while vim
-mouse is paused, while the session is locked and while the computer
+mouse is paused, while `Alt+t` has the touchpad on, while the session is locked and while the computer
 sleeps, and comes back when vim mouse quits. `hide_pointer = 0` never hides
 it. (Every program sees the same blank pointer: vim mouse swaps the system
 cursors. If vim mouse crashes while they are blank, start it again or sign
@@ -83,7 +83,8 @@ mouse (`Alt+p p` or the tray menu), locking the keyboard (`Ctrl+Alt+L`) or
 quitting it turns the touchpad back on, and resuming or unlocking turns it
 off again. `Alt+t` turns it on while vim mouse runs, and pressed again off
 (`touchpad_hotkey`); that lasts until vim mouse quits or `touchpad_off`
-changes. It is the same switch as the Touchpad
+changes. While `Alt+t` has it on, the pointer shows the whole time
+(`hide_pointer` waits until it is off again). It is the same switch as the Touchpad
 toggle in Windows Settings (and a laptop's touchpad key, Ctrl+Win+F24): vim
 mouse presses that shortcut once no modifier key is held, so after pausing
 with `Alt+p p` the touchpad comes back when you let go of Alt. It needs a
@@ -816,7 +817,8 @@ ones:
   zoom with Alt anywhere, alone in mouse mode; `none` = off) remaps
 - `hide_pointer` (0-60000 ms, default 2000: outside mouse mode the pointer is
   hidden; the real mouse shows it, and it hides again this long after the
-  mouse was last used. 0 = never hidden)
+  mouse was last used; never while `Alt+t` has the touchpad on. 0 = never
+  hidden)
 - `indicator`, `log` (1 = write `vim.log`; 2 = also write, for every hint
   open, each element of the active window with where it is and whether it
   got a label or why not, stamp each line to the millisecond, and turn the

@@ -7,6 +7,9 @@
 // the session (touchpad_toggle, s_flip): on while vim mouse runs, and off
 // again at the next press; with touchpad_off = 0 it turns it off instead.
 // A reload that changes touchpad_off drops the flip, so the setting wins.
+// While the hotkey has it on, the pointer shows too (hide_pointer waits:
+// touchpad_shows_pointer), and once it reads on a zero mouse move clears
+// Windows' own hiding of the pointer after touch or pen (CURSOR_SUPPRESSED).
 //
 // Reading the state: SystemParametersInfo(SPI_GETTOUCHPADPARAMETERS)
 // (Windows 11 24H2 and later). Writing it: SPI_SETTOUCHPADPARAMETERS changes
@@ -82,6 +85,7 @@ static BOOL     s_resync = FALSE;    // after a wake: going on now, then off aga
 static UINT_PTR s_wake_timer = 0;
 static BOOL     s_flip = FALSE;      // touchpad_hotkey pressed an odd number of times
 static int      s_cfg_off = -1;      // touchpad_off when s_flip was last checked against it
+static volatile LONG s_ptr_shown = 0; // the hotkey has the touchpad on: the pointer shows
 
 // -1 = unknown (no precision touchpad, or Windows before 11 24H2), 0 = off, 1 = on.
 static int tp_state(void)
@@ -135,6 +139,19 @@ static BOOL press_toggle(void)
     return TRUE;
 }
 
+// A zero relative move: real mouse input to Windows, which shows a pointer
+// it hid after touch or pen. Injected, so our mouse hook leaves it alone.
+static void pointer_nudge(void)
+{
+    INPUT in;
+
+    ZeroMemory(&in, sizeof(in));
+    in.type = INPUT_MOUSE;
+    in.mi.dwFlags = MOUSEEVENTF_MOVE;
+    if (SendInput(1, &in, sizeof(INPUT)) != 1)
+        app_log(L"touchpad: pointer nudge failed (%lu)", GetLastError());
+}
+
 static void stop_timer(void)
 {
     if (s_timer) {
@@ -165,6 +182,8 @@ static BOOL step(void)
         s_ours = s_goal == GOAL_OFF;
         if (g_cfg.log && s_presses > 0)
             app_log(L"touchpad: %s", want ? L"on" : L"off");
+        if (want && InterlockedCompareExchange(&s_ptr_shown, 0, 0))
+            pointer_nudge();
         if (s_resync && s_goal == GOAL_ON) {
             // Halfway through the re-sync after a wake: off again, after
             // TP_CONFIRM_MS so the device has taken the "on".
@@ -266,12 +285,22 @@ static BOOL want_off(void)
 void touchpad_update(void)
 {
     int goal;
+    LONG shown;
 
     if (want_off())
         goal = (input_is_paused() || input_is_locked()) ? GOAL_ON : GOAL_OFF;
     else
         goal = (s_ours || (s_busy && s_goal == GOAL_OFF)) ? GOAL_ON : GOAL_NONE;
+    // After want_off, so a reload that dropped the flip hides it again.
+    shown = (g_cfg.touchpad_off && s_flip) ? 1 : 0;
+    if (InterlockedExchange(&s_ptr_shown, shown) != shown)
+        input_pointer_refresh();
     set_goal(goal);
+}
+
+BOOL touchpad_shows_pointer(void)
+{
+    return InterlockedCompareExchange(&s_ptr_shown, 0, 0) != 0;
 }
 
 // touchpad_hotkey: on while vim mouse runs, or off again. The press itself
@@ -346,6 +375,7 @@ void touchpad_stop(void)
         s_wake_timer = 0;
     }
     s_resync = FALSE;
+    InterlockedExchange(&s_ptr_shown, 0);
     stop_timer();
     if (!was_off)
         return;
