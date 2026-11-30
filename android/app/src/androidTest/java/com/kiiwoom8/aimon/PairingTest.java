@@ -62,7 +62,7 @@ public class PairingTest {
             UiObject2 list = screen.findObject(By.scrollable(true));
             if (list != null) list.scroll(Direction.UP, 1f);   // the result line is under the tabs
             boolean joined = screen.wait(Until.hasObject(By.text("기기를 연결했어요.")), 45000);
-            assertTrue("after joining the screen shows: " + texts(screen), joined);
+            if (!joined) fail("after joining the screen shows: " + texts(screen));
 
             Account.Id phone = Account.ensure(c);
             assertEquals(2, Account.request(c, phone, "whoami", new JSONArray(), 30000).getJSONArray("devices").length());
@@ -93,8 +93,10 @@ public class PairingTest {
     private static String texts(UiDevice screen) {
         StringBuilder b = new StringBuilder();
         for (UiObject2 o : screen.findObjects(By.clazz("android.widget.TextView"))) {
-            String t = o.getText();
-            if (t != null && !t.isEmpty()) b.append(t).append(" | ");
+            try {
+                String t = o.getText();
+                if (t != null && !t.isEmpty()) b.append(t).append(" | ");
+            } catch (RuntimeException gone) { /* the view changed while reading */ }
         }
         return b.toString();
     }
