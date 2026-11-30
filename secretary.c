@@ -61,7 +61,7 @@ typedef struct {
 enum { REACT_NONE, REACT_CLICK, REACT_MENU, REACT_LAND };
 enum { PET_WAIT, PET_TURN, PET_WALK, PET_SETTLE, PET_NAP, PET_GROOM, PET_STRETCH, PET_YAWN,
        PET_REST, PET_WAKE, PET_LOOK, PET_RISE };
-enum { BUBBLE_ADD_PAGE, BUBBLE_EDIT, BUBBLE_ROAM, BUBBLE_HOME, BUBBLE_SCREEN, BUBBLE_PHONE, BUBBLE_KINDS };
+enum { BUBBLE_ADD_PAGE, BUBBLE_EDIT, BUBBLE_ROAM, BUBBLE_HOME, BUBBLE_SCREEN, BUBBLE_PHONE, BUBBLE_PAIR, BUBBLE_KINDS };
 
 typedef struct {
     HWND window;
@@ -1101,6 +1101,7 @@ static const WCHAR *action_label(int kind)
     case BUBBLE_ROAM: return g_cfg.secretary_roam ? L"이동 멈춤" : L"자유 이동";
     case BUBBLE_HOME: return L"제자리로";
     case BUBBLE_PHONE: return L"폰으로 보내기";
+    case BUBBLE_PAIR: return L"폰 연결";
     default: return L"다음 화면";
     }
 }
@@ -1275,6 +1276,8 @@ static void open_bubble(void)
     actions[action_count++] = BUBBLE_HOME;
     if (GetSystemMetrics(SM_CMONITORS) > 1) actions[action_count++] = BUBBLE_SCREEN;
     if (tailmon_presence_can_send()) actions[action_count++] = BUBBLE_PHONE;
+    // Only this PC in its Aimon account so far: offer the phone link (the tray menu always has it).
+    else if (aimon_device_count() == 1) actions[action_count++] = BUBBLE_PAIR;
     width = px(252);
     height = px(bubble_height());
     if (!make_canvas(&speech, width, height)) return;
@@ -1378,6 +1381,9 @@ static void run_bubble_action(int action)
         break;
     case BUBBLE_PHONE:
         tailmon_presence_send();
+        break;
+    case BUBBLE_PAIR:
+        aimon_pair_open();
         break;
     }
 }

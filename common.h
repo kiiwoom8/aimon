@@ -44,7 +44,11 @@
 #define WM_MOUSEHWHEEL 0x020E
 #endif
 
+// APP_NAME names the registry key, the %APPDATA% folder and the Run value, kept from the "vim mouse" days
+// so settings and autostart carry over; PRODUCT_NAME is what people see (2026-11-30: the program is Aimon,
+// a cyber pet; the vim-style keyboard mouse is its Vim module).
 #define APP_NAME        L"vim mouse"
+#define PRODUCT_NAME    L"Aimon"
 #define MAIN_WND_CLASS  L"VimMouseMainWindow"
 #define INSTANCE_MUTEX  L"Local\\vim_mouse_single_instance"
 #define APP_ICON_ID     1   // vim.rc: the LoadImageW resource, not the tray icon
@@ -84,6 +88,7 @@
                                               // -> secretary_page_result (frees it)
 #define WM_APP_ZSYNC_DONE       (WM_APP + 33) // lParam = malloc'd zsync job; -> zsync_on_done (frees it)
 #define WM_APP_TAILMON_DONE     (WM_APP + 34) // lParam = malloc'd tailmon_presence result; -> tailmon_presence_on_done
+#define WM_APP_AIMON_DONE       (WM_APP + 36) // lParam = malloc'd aimon_net result (register, pair code, join); -> aimon_on_done
 #define WM_APP_TAILMON_EVENT    (WM_APP + 35) // wParam = TP_EV_* from input.c (unlock, resume, not from the hook)
 #define SECRETARY_FAREWELL_TIMER  201 // on g_main_wnd, for user-requested quit
 #define ZSYNC_TIMER               202 // on g_main_wnd: next shortcut sync with z (zsync.c)
@@ -507,12 +512,38 @@ BOOL secretary_farewell(void);          // play a wave before a normal user quit
 BOOL secretary_shortcut_valid(const SecretaryShortcut *slot);
 BOOL secretary_save_setting(int slot, const SecretaryShortcut *entry, int roam);
 
-// zsync.c: shortcut slots 1-9 shared through the z database when the z device
-// key (%USERPROFILE%\.config\me\z-device-key) is on this PC; all on the UI thread.
+// aimon_net.c: this PC on the Aimon server (docs/SERVER.md). Identity in %APPDATA%\Aimon\device.
+#define AIMON_HOST L"script.google.com"
+#define AIMON_PATH L"/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec"
+typedef struct { char key[96]; char device[48]; char account[48]; } AimonId;
+typedef struct { char *p; size_t len, cap; BOOL failed; } AimonBuf;
+enum { AIMON_RES_REGISTER = 1, AIMON_RES_CODE, AIMON_RES_JOIN };
+BOOL  aimon_identity(AimonId *out);               // any thread; FALSE when not registered yet
+void  aimon_net_start(void);                      // UI thread, before zsync_start: registers once if needed
+char *aimon_post(const char *body, char *why, int cch);   // workers only: malloc'd answer or NULL
+BOOL  aimon_ok(const char *resp, char *why, int cch);     // {"ok":true}; an auth error drops the identity
+void  aimon_buf_str(AimonBuf *b, const char *s);
+void  aimon_buf_json(AimonBuf *b, const char *s);
+int   aimon_device_count(void);                   // devices in the account (0 = not known yet)
+void  aimon_set_device_count(int n);              // any thread
+void  aimon_pair_code(void);                      // asks for a code; -> aimon_pair_show_code
+void  aimon_pair_join(const char *digits);        // joins the account of a code; -> aimon_pair_joined
+void  aimon_on_done(LPARAM lp);                   // WM_APP_AIMON_DONE
+void  aimon_identity_changed(BOOL new_account);   // UI thread: restart sync and presence with the identity
+// aimon_pair.c: the "기기 연결" window (UI thread).
+void  aimon_pair_open(void);
+void  aimon_pair_show_code(const char *code, long long expires_in, const char *why);
+void  aimon_pair_joined(BOOL ok, const char *why);
+BOOL  aimon_pair_message(MSG *m);
+
+// zsync.c: the 바로가기 slots 1-9 shared by every device of this PC's Aimon account (the server's `slots`
+// document); all on the UI thread.
 void zsync_start(void);           // after secretary_init: first sync in 3 s
 void zsync_config_changed(void);  // after every settings reload: sync soon if the slots changed
 void zsync_on_timer(void);        // ZSYNC_TIMER
 void zsync_on_done(LPARAM lp);    // WM_APP_ZSYNC_DONE
+void zsync_kick(void);            // the slots changed on the server: sync soon
+void zsync_reset_base(void);      // this PC joined another account: the next sync seeds again
 
 // The secretary's presence across devices. tailmon_presence.c (PC side) calls
 // these; the lead implements them in secretary.c. All on the UI thread.
@@ -521,9 +552,9 @@ void secretary_presence_arrive(const char *state_json); // walk in from an edge;
 int  secretary_presence_state(char *buf, int cap);      // length of a JSON object <= cap, 0 if none
 BOOL secretary_presence_hidden(void);           // she is hidden by a leave
 
-// tailmon_presence.c: Tailmon on one device at a time across this PC and the
-// phone (the z database document tailmon/presence) when the z device key is on
-// this PC, [secretary] cross_device = on (default) and the secretary is enabled.
+// tailmon_presence.c: the pet on one device at a time across this account's PCs
+// and phone (the Aimon server's presence document) when this PC has an Aimon
+// identity, [secretary] cross_device = on (default) and the secretary is enabled.
 // HTTP runs on worker threads; the UI thread only applies the answers.
 enum { TP_EV_UNLOCK = 1, TP_EV_RESUME, TP_EV_ON, TP_EV_OFF, TP_EV_INPUT };
 void tailmon_presence_start(void);          // after secretary_init and zsync_start
@@ -534,6 +565,7 @@ void tailmon_presence_on_timer(void);       // TAILMON_TIMER: renew and periodic
 void tailmon_presence_send(void);           // tray "send to phone": send her to the phone
 BOOL tailmon_presence_can_send(void);       // active and this PC owns her
 void tailmon_presence_on_done(LPARAM lp);   // WM_APP_TAILMON_DONE
+void tailmon_presence_identity_changed(void); // registered or joined another account: start over
 void secretary_editor_open(void);
 void secretary_editor_close(void);
 BOOL secretary_editor_message(MSG *message);
@@ -763,6 +795,8 @@ BOOL update_wait_for_old(HANDLE mutex);
 // Startup: deletes "<exe>.old" (retrying briefly after an update) and any
 // partial "<exe>.new" left by quitting during a download.
 void update_cleanup(void);
+BOOL update_take_new_name(void);   // started as vim.exe: move to Aimon.exe, start it; TRUE = exit now
+void update_drop_old_name(void);   // running as Aimon.exe: remove vim.exe and its leftovers
 
 // ---------------------------------------------------------------------------
 // Scheduled shutdown (shutdown.c). Main/UI thread.

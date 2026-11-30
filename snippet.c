@@ -13,7 +13,7 @@
 #include <wchar.h>
 
 #define ED_CLASS   L"VimMouseSnippetEditor"
-#define ED_TITLE   L"vim mouse - text shortcuts"
+#define ED_TITLE   L"Aimon - text shortcuts"
 
 #define ID_LIST    2001
 #define ID_ABBR    2002
@@ -324,7 +324,7 @@ static void on_save(void)
         WCHAR key[16];
         format_key(first_vk(abbr[0]), key, 16);
         _snwprintf(msg, 256,
-                   L"Alt+%ls is already a vim mouse key (scrolling or a "
+                   L"Alt+%ls is already an Aimon Vim key (scrolling or a "
                    L"hotkey), so this shortcut cannot be typed.\n\n"
                    L"Save it anyway?", key);
         msg[255] = 0;

@@ -424,10 +424,10 @@ static void run_record_start(void)
             if (apart <= 30 && run_value(old, "crash=", crash, 200)) {
                 log_always(L"main: the last run (since %hs) crashed: %hs",
                            since, crash);
-                _snwprintf(text, 255, L"%hs. The line is in vim.log, next "
+                _snwprintf(text, 255, L"%hs. The line is in Aimon.log, next "
                            L"to the settings file.", crash);
                 text[255] = L'\0';
-                tray_balloon(L"vim mouse crashed last time", text);
+                tray_balloon(L"Aimon crashed last time", text);
             } else if (apart <= 30) {
                 log_always(L"main: the last run (since %hs) was ended from "
                            L"outside: it did not quit and did not crash",
@@ -437,7 +437,7 @@ static void run_record_start(void)
                            L"ended it. The pointer and the touchpad are as "
                            L"they should be again.", since);
                 text[255] = L'\0';
-                tray_balloon(L"vim mouse was ended last time", text);
+                tray_balloon(L"Aimon was ended last time", text);
             }
         }
     }
@@ -910,7 +910,7 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
         break;
     case WM_APP_ALREADY_RUNNING:
         tray_balloon(L"Already running",
-                     L"vim mouse is already running.\n"
+                     L"Aimon is already running.\n"
                      L"Right-click the tray icon for the menu.");
         help_toggle();
         return 0;
@@ -933,6 +933,9 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
         return 0;
     case WM_APP_TAILMON_EVENT:
         tailmon_presence_event((int)wp);
+        return 0;
+    case WM_APP_AIMON_DONE:
+        aimon_on_done(lp);
         return 0;
     case WM_TIMECHANGE:
         shutdown_time_changed();
@@ -990,6 +993,11 @@ int main(void)
     if (leave_starters_job())
         return 0;
 
+    // 2026-11-30: vim.exe is Aimon.exe now. Started under the old name, this copy moves the program, its
+    // settings and Start with Windows to the new name, starts Aimon.exe and leaves.
+    if (update_take_new_name())
+        return 0;
+
     // After an update the new exe starts while the old instance is still
     // quitting; update_wait_for_old waits for it to let go of the mutex.
     mutex = CreateMutexW(NULL, TRUE, INSTANCE_MUTEX);
@@ -1019,6 +1027,7 @@ int main(void)
                   L"them; see README)");
 
     update_cleanup();
+    update_drop_old_name();
 
     ZeroMemory(&wc, sizeof(wc));
     wc.cbSize        = sizeof(wc);
@@ -1058,7 +1067,7 @@ int main(void)
 
     if (!input_start()) {
         MessageBoxW(NULL,
-                    L"The keyboard hook could not be installed, so vim mouse "
+                    L"The keyboard hook could not be installed, so Aimon's Vim keys "
                     L"cannot work.\n\nAnother program may be blocking it. Try "
                     L"again, or restart Windows.",
                     APP_NAME, MB_OK | MB_ICONERROR);
@@ -1069,6 +1078,7 @@ int main(void)
         return 1;
     }
     secretary_init();
+    aimon_net_start();   // registers this PC on the Aimon server once (docs/SERVER.md)
     zsync_start();
     tailmon_presence_start();
 
@@ -1089,10 +1099,10 @@ int main(void)
                    L"Right-click this icon for settings",
                    hint, mode);
         text[511] = L'\0';
-        tray_balloon(L"vim mouse is running", text);
+        tray_balloon(L"Aimon is running", text);
     }
     if (update_restarted())
-        tray_balloon(L"vim mouse updated", L"Now running the latest version.");
+        tray_balloon(L"Aimon updated", L"Now running the latest version.");
     if (config_warnings()[0])
         tray_balloon(L"Settings problem", config_warnings());
 
@@ -1102,6 +1112,7 @@ int main(void)
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
         if (snippet_editor_dialog_message(&msg) ||
             secretary_editor_message(&msg) ||
+            aimon_pair_message(&msg) ||
             shutdown_dialog_message(&msg))
             continue;
         TranslateMessage(&msg);

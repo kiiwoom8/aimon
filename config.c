@@ -1644,7 +1644,7 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     config_set_defaults(&d);
     buf[0] = 0;
 
-    appendf(buf, cch, L"; vim mouse settings\r\n");
+    appendf(buf, cch, L"; Aimon settings (the pet and its Vim keyboard mouse)\r\n");
     appendf(buf, cch, L";\r\n");
     appendf(buf, cch, L"; The program reads this file at startup and reloads it automatically\r\n");
     appendf(buf, cch, L"; when you save it. Lines starting with ; or # are comments; there are\r\n");

@@ -72,6 +72,10 @@ npm-debug.log
 # Generated next to the exe on first run
 vim.ini
 vim.log
+vim.run
+Aimon.ini
+Aimon.log
+Aimon.run
 
 # Agent worktrees
 .claude/worktrees/

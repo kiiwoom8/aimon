@@ -1,0 +1,447 @@
+// aimon_net.c - this PC's identity on the Aimon server (docs/SERVER.md) and the calls every module shares.
+//
+// Identity: %APPDATA%\Aimon\device (three lines: device key "ak1.<64 hex>", device id "pc:<12 hex>", account
+// id), written atomically (temp file + MoveFileEx). No file yet and syncing wanted (cross_device or the slot
+// sync on): a worker registers this PC once, as an account of its own, named after %COMPUTERNAME%. Another
+// device joins that account with a code from aimon_pair_code; this PC joins another account with
+// aimon_pair_join (then its old account is left and the slot sync starts fresh). A key the server refuses
+// ("auth:") is dropped and the PC registers again on the next start.
+//
+// Threads: aimon_post blocks and runs on workers only; identity reads take a lock; results reach the UI
+// thread as WM_APP_AIMON_DONE (lParam = malloc'd AimonResult, freed by aimon_on_done).
+#include "common.h"
+#include "version.h"
+
+#include <wininet.h>
+#include <shlobj.h>
+#ifndef SHGFP_TYPE_CURRENT
+#define SHGFP_TYPE_CURRENT 0
+#endif
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define AIMON_TIMEOUT_MS 30000
+#define AIMON_MAX_BODY   (1 << 20)
+
+static CRITICAL_SECTION g_id_cs;
+static BOOL g_id_cs_ready;
+static volatile LONG g_registering;
+static volatile LONG g_devices;   // devices in the account, from the last wait answer (0 = unknown)
+
+static void wipe(void *p, size_t n)
+{
+    volatile char *v = (volatile char *)p;
+    while (n--) *v++ = 0;
+}
+
+static void id_lock(void)
+{
+    if (!g_id_cs_ready) { InitializeCriticalSection(&g_id_cs); g_id_cs_ready = TRUE; }
+    EnterCriticalSection(&g_id_cs);
+}
+
+static void id_unlock(void) { LeaveCriticalSection(&g_id_cs); }
+
+static BOOL id_path(WCHAR *out, int cch, BOOL temp)
+{
+    WCHAR dir[MAX_PATH];
+    if (FAILED(SHGetFolderPathW(NULL, CSIDL_APPDATA, NULL, SHGFP_TYPE_CURRENT, dir))) return FALSE;
+    _snwprintf(out, cch, L"%ls\\Aimon\\%ls", dir, temp ? L"device.tmp" : L"device");
+    out[cch - 1] = 0;
+    return TRUE;
+}
+
+static BOOL printable(const char *s)
+{
+    if (!*s) return FALSE;
+    for (; *s; ++s)
+        if ((unsigned char)*s <= ' ' || (unsigned char)*s >= 0x7F || *s == '"' || *s == '\\') return FALSE;
+    return TRUE;
+}
+
+BOOL aimon_identity(AimonId *out)
+{
+    WCHAR path[MAX_PATH];
+    HANDLE f;
+    char buf[512], *line[3], *p;
+    DWORD got = 0;
+    int i;
+
+    ZeroMemory(out, sizeof(*out));
+    if (!id_path(path, MAX_PATH, FALSE)) return FALSE;
+    id_lock();
+    f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (f != INVALID_HANDLE_VALUE) {
+        ReadFile(f, buf, sizeof(buf) - 1, &got, NULL);
+        CloseHandle(f);
+    }
+    id_unlock();
+    buf[got] = 0;
+    for (p = buf, i = 0; i < 3; ++i) {
+        line[i] = p;
+        while (*p && *p != '\r' && *p != '\n') ++p;
+        while (*p == '\r' || *p == '\n') *p++ = 0;
+    }
+    if (strncmp(line[0], "ak1.", 4) != 0 || strlen(line[0]) >= sizeof(out->key) || !printable(line[0]) ||
+        strncmp(line[1], "pc:", 3) != 0 || strlen(line[1]) >= sizeof(out->device) || !printable(line[1]) ||
+        strlen(line[2]) >= sizeof(out->account) || !printable(line[2])) {
+        wipe(buf, sizeof(buf));
+        return FALSE;
+    }
+    strcpy(out->key, line[0]);
+    strcpy(out->device, line[1]);
+    strcpy(out->account, line[2]);
+    wipe(buf, sizeof(buf));
+    return TRUE;
+}
+
+static BOOL write_identity(const char *key, const char *device, const char *account)
+{
+    WCHAR path[MAX_PATH], tmp[MAX_PATH], dir[MAX_PATH], *slash;
+    HANDLE f;
+    char buf[512];
+    DWORD put = 0;
+    int n;
+    BOOL ok = FALSE;
+
+    if (!id_path(path, MAX_PATH, FALSE) || !id_path(tmp, MAX_PATH, TRUE)) return FALSE;
+    lstrcpynW(dir, path, MAX_PATH);
+    if ((slash = wcsrchr(dir, L'\\')) != NULL) { *slash = 0; CreateDirectoryW(dir, NULL); }
+    n = snprintf(buf, sizeof(buf), "%s\r\n%s\r\n%s\r\n", key, device, account);
+    if (n <= 0 || n >= (int)sizeof(buf)) return FALSE;
+    id_lock();
+    f = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f != INVALID_HANDLE_VALUE) {
+        ok = WriteFile(f, buf, (DWORD)n, &put, NULL) && put == (DWORD)n;
+        FlushFileBuffers(f);
+        CloseHandle(f);
+        ok = ok && MoveFileExW(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        if (!ok) DeleteFileW(tmp);
+    }
+    id_unlock();
+    wipe(buf, sizeof(buf));
+    return ok;
+}
+
+static void drop_identity(void)
+{
+    WCHAR path[MAX_PATH];
+    if (!id_path(path, MAX_PATH, FALSE)) return;
+    id_lock();
+    DeleteFileW(path);
+    id_unlock();
+}
+
+int aimon_device_count(void) { return (int)InterlockedCompareExchange(&g_devices, 0, 0); }
+void aimon_set_device_count(int n) { InterlockedExchange(&g_devices, n); }
+
+// ---------------------------------------------------------------------------
+// JSON helpers (the same small reader as zsync.c, kept local)
+
+static void buf_add(AimonBuf *b, const char *s, size_t n)
+{
+    if (b->failed) return;
+    if (b->len + n + 1 > b->cap) {
+        size_t cap = b->cap ? b->cap : 256;
+        char *p;
+        while (cap < b->len + n + 1) cap *= 2;
+        p = (char *)realloc(b->p, cap);
+        if (!p) { b->failed = TRUE; return; }
+        b->p = p;
+        b->cap = cap;
+    }
+    memcpy(b->p + b->len, s, n);
+    b->len += n;
+    b->p[b->len] = 0;
+}
+
+void aimon_buf_str(AimonBuf *b, const char *s) { buf_add(b, s, strlen(s)); }
+
+void aimon_buf_json(AimonBuf *b, const char *s)
+{
+    char esc[8];
+    buf_add(b, "\"", 1);
+    for (; *s; ++s) {
+        unsigned char c = (unsigned char)*s;
+        if (c == '"' || c == '\\') { esc[0] = '\\'; esc[1] = (char)c; buf_add(b, esc, 2); }
+        else if (c < 0x20) { snprintf(esc, sizeof(esc), "\\u%04x", c); aimon_buf_str(b, esc); }
+        else buf_add(b, s, 1);
+    }
+    buf_add(b, "\"", 1);
+}
+
+static const char *jws(const char *p)
+{
+    while (p && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) ++p;
+    return p;
+}
+
+// p at '"': the string's text (escapes other than \" and \\ kept as they are: ids and codes are ASCII)
+static const char *jstr_ascii(const char *p, char *out, int cch)
+{
+    int n = 0;
+    if (!p || *p != '"') return NULL;
+    for (++p; *p && *p != '"'; ++p) {
+        if (*p == '\\' && p[1]) ++p;
+        if (n + 1 < cch) out[n++] = *p;
+    }
+    out[n] = 0;
+    return *p == '"' ? p + 1 : NULL;
+}
+
+// The text of string member `key` of the flat object at p (no nesting before it), or FALSE.
+static BOOL jget(const char *p, const char *key, char *out, int cch)
+{
+    char pat[64];
+    const char *at;
+    snprintf(pat, sizeof(pat), "\"%s\"", key);
+    at = p ? strstr(p, pat) : NULL;
+    if (!at) return FALSE;
+    at = jws(at + strlen(pat));
+    if (!at || *at != ':') return FALSE;
+    at = jws(at + 1);
+    return jstr_ascii(at, out, cch) != NULL;
+}
+
+// ---------------------------------------------------------------------------
+// One POST to the Aimon server (blocking; workers only)
+
+char *aimon_post(const char *body, char *why, int cch)
+{
+    HINTERNET net = NULL, con = NULL, req = NULL;
+    DWORD timeout = AIMON_TIMEOUT_MS, status = 0, len = sizeof(status);
+    AimonBuf out = {0};
+    char chunk[8192];
+
+    why[0] = 0;
+    net = InternetOpenW(L"Aimon/" VIM_VERSION_STR, INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
+    if (!net) { snprintf(why, cch, "InternetOpen %lu", GetLastError()); goto done; }
+    InternetSetOptionW(net, INTERNET_OPTION_CONNECT_TIMEOUT, &timeout, sizeof(timeout));
+    InternetSetOptionW(net, INTERNET_OPTION_SEND_TIMEOUT, &timeout, sizeof(timeout));
+    InternetSetOptionW(net, INTERNET_OPTION_RECEIVE_TIMEOUT, &timeout, sizeof(timeout));
+    con = InternetConnectW(net, AIMON_HOST, INTERNET_DEFAULT_HTTPS_PORT, NULL, NULL, INTERNET_SERVICE_HTTP, 0, 0);
+    if (!con) { snprintf(why, cch, "connect %lu", GetLastError()); goto done; }
+    // Apps Script answers the POST with a redirect to its result; WinINet follows it as a GET.
+    req = HttpOpenRequestW(con, L"POST", AIMON_PATH, NULL, NULL, NULL,
+                           INTERNET_FLAG_SECURE | INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE |
+                               INTERNET_FLAG_PRAGMA_NOCACHE | INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI,
+                           0);
+    if (!req) { snprintf(why, cch, "request %lu", GetLastError()); goto done; }
+    if (!HttpSendRequestW(req, L"Content-Type: text/plain;charset=utf-8\r\n", (DWORD)-1,
+                          (LPVOID)body, (DWORD)strlen(body))) {
+        snprintf(why, cch, "send %lu", GetLastError());
+        goto done;
+    }
+    if (!HttpQueryInfoW(req, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &status, &len, NULL)) status = 0;
+    if (status != 200) { snprintf(why, cch, "HTTP %lu", status); goto done; }
+    for (;;) {
+        DWORD got = 0;
+        if (!InternetReadFile(req, chunk, sizeof(chunk), &got)) { snprintf(why, cch, "read %lu", GetLastError()); break; }
+        if (got == 0) break;
+        if (out.len + got > AIMON_MAX_BODY) { snprintf(why, cch, "answer too large"); break; }
+        buf_add(&out, chunk, got);
+    }
+done:
+    if (req) InternetCloseHandle(req);
+    if (con) InternetCloseHandle(con);
+    if (net) InternetCloseHandle(net);
+    if (why[0] || out.failed || !out.p) { free(out.p); return NULL; }
+    return out.p;
+}
+
+// {"ok":true,...}: TRUE; else FALSE with the server's error in why. An "auth:" error drops the identity.
+BOOL aimon_ok(const char *resp, char *why, int cch)
+{
+    char err[200];
+    const char *ok = resp ? strstr(resp, "\"ok\":") : NULL;
+    if (ok && strncmp(jws(ok + 5), "true", 4) == 0) return TRUE;
+    if (!jget(resp, "error", err, sizeof(err))) snprintf(err, sizeof(err), "unexpected answer");
+    snprintf(why, cch, "aimon: %s", err);
+    if (strncmp(err, "auth:", 5) == 0) {
+        drop_identity();
+        app_log(L"aimon: the server no longer knows this PC; it registers again at the next start");
+    }
+    return FALSE;
+}
+
+// ---------------------------------------------------------------------------
+// Register, pair (workers) and their results on the UI thread
+
+typedef struct {
+    int kind;                 // AIMON_RES_*
+    BOOL ok;
+    char why[200];
+    char code[16];            // pairCode
+    long long expires_in;     // ms the code still lives
+} AimonResult;
+
+static void pc_name(char *out, int cch)
+{
+    WCHAR w[MAX_COMPUTERNAME_LENGTH + 1];
+    DWORD n = MAX_COMPUTERNAME_LENGTH + 1;
+    if (!GetComputerNameW(w, &n) || !n || WideCharToMultiByte(CP_UTF8, 0, w, -1, out, cch, NULL, NULL) <= 0)
+        snprintf(out, cch, "PC");
+}
+
+static void post_result(AimonResult *r)
+{
+    if (!g_main_wnd || !PostMessageW(g_main_wnd, WM_APP_AIMON_DONE, 0, (LPARAM)r)) free(r);
+}
+
+// register / pairJoin answer -> identity file. TRUE when written.
+static BOOL take_identity(const char *resp, char *why, int cch)
+{
+    char key[96], dev[64], acct[64];
+    BOOL ok = FALSE;
+    if (aimon_ok(resp, why, cch) && jget(resp, "key", key, sizeof(key)) && jget(resp, "device", dev, sizeof(dev)) &&
+        jget(resp, "account", acct, sizeof(acct)) && strncmp(key, "ak1.", 4) == 0 && strncmp(dev, "pc:", 3) == 0 &&
+        printable(key) && printable(dev) && printable(acct))
+        ok = write_identity(key, dev, acct);
+    else if (!why[0])
+        snprintf(why, cch, "bad answer");
+    wipe(key, sizeof(key));
+    return ok;
+}
+
+static DWORD WINAPI register_worker(LPVOID param)
+{
+    AimonResult *r = (AimonResult *)calloc(1, sizeof(AimonResult));
+    AimonBuf body = {0};
+    char name[128], *resp;
+    (void)param;
+    if (!r) { InterlockedExchange(&g_registering, 0); return 0; }
+    r->kind = AIMON_RES_REGISTER;
+    pc_name(name, sizeof(name));
+    aimon_buf_str(&body, "{\"fn\":\"register\",\"args\":[\"pc\",");
+    aimon_buf_json(&body, name);
+    aimon_buf_str(&body, "]}");
+    resp = body.failed ? NULL : aimon_post(body.p, r->why, sizeof(r->why));
+    r->ok = resp && take_identity(resp, r->why, sizeof(r->why));
+    if (resp) wipe(resp, strlen(resp));
+    free(resp);
+    free(body.p);
+    InterlockedExchange(&g_registering, 0);
+    post_result(r);
+    return 0;
+}
+
+void aimon_net_start(void)
+{
+    AimonId id;
+    HANDLE th;
+    BOOL have = aimon_identity(&id);
+    wipe(&id, sizeof(id));
+    if (have || !(g_cfg.secretary_cross_device || _wcsicmp(g_cfg.secretary_sync_folder, L"off") != 0)) return;
+    if (InterlockedCompareExchange(&g_registering, 1, 0) != 0) return;
+    th = CreateThread(NULL, 0, register_worker, NULL, 0, NULL);
+    if (th) CloseHandle(th);
+    else InterlockedExchange(&g_registering, 0);
+}
+
+static DWORD WINAPI pair_worker(LPVOID param)
+{
+    char *code = (char *)param;   // NULL: ask for a code; else join with it
+    AimonResult *r = (AimonResult *)calloc(1, sizeof(AimonResult));
+    AimonBuf body = {0};
+    AimonId id;
+    char *resp = NULL, name[128];
+    BOOL have;
+
+    if (!r) { free(code); return 0; }
+    have = aimon_identity(&id);
+    r->kind = code ? AIMON_RES_JOIN : AIMON_RES_CODE;
+    if (!code && !have) {
+        snprintf(r->why, sizeof(r->why), "not registered yet");
+    } else if (!code) {
+        aimon_buf_str(&body, "{\"fn\":\"pairCode\",\"args\":[],\"t\":");
+        aimon_buf_json(&body, id.key);
+        aimon_buf_str(&body, "}");
+        resp = body.failed ? NULL : aimon_post(body.p, r->why, sizeof(r->why));
+        if (resp && aimon_ok(resp, r->why, sizeof(r->why)) && jget(resp, "code", r->code, sizeof(r->code))) {
+            const char *e = strstr(resp, "\"expires\":"), *n = strstr(resp, "\"now\":");
+            r->expires_in = e && n ? _atoi64(e + 10) - _atoi64(n + 6) : 600000;
+            r->ok = TRUE;
+        }
+    } else {
+        pc_name(name, sizeof(name));
+        aimon_buf_str(&body, "{\"fn\":\"pairJoin\",\"args\":[");
+        aimon_buf_json(&body, code);
+        aimon_buf_str(&body, ",\"pc\",");
+        aimon_buf_json(&body, name);
+        aimon_buf_str(&body, "]");
+        if (have) { aimon_buf_str(&body, ",\"t\":"); aimon_buf_json(&body, id.key); }
+        aimon_buf_str(&body, "}");
+        resp = body.failed ? NULL : aimon_post(body.p, r->why, sizeof(r->why));
+        if (resp && strstr(resp, "\"already\":true")) r->ok = aimon_ok(resp, r->why, sizeof(r->why));
+        else r->ok = resp && take_identity(resp, r->why, sizeof(r->why));
+    }
+    if (body.p) wipe(body.p, body.len);
+    if (resp) wipe(resp, strlen(resp));
+    free(body.p);
+    free(resp);
+    free(code);
+    wipe(&id, sizeof(id));
+    post_result(r);
+    return 0;
+}
+
+static void start_pair(char *code)
+{
+    HANDLE th = CreateThread(NULL, 0, pair_worker, code, 0, NULL);
+    if (th) CloseHandle(th);
+    else free(code);
+}
+
+void aimon_pair_code(void) { start_pair(NULL); }
+
+void aimon_pair_join(const char *digits)
+{
+    char *c = (char *)malloc(16);
+    int n = 0;
+    if (!c) return;
+    for (; *digits && n < 6; ++digits)
+        if (*digits >= '0' && *digits <= '9') c[n++] = *digits;
+    c[n] = 0;
+    start_pair(c);
+}
+
+void aimon_on_done(LPARAM lp)
+{
+    AimonResult *r = (AimonResult *)lp;
+    if (!r) return;
+    switch (r->kind) {
+    case AIMON_RES_REGISTER:
+        if (r->ok) {
+            app_log(L"aimon: this PC is registered");
+            aimon_identity_changed(FALSE);
+        } else {
+            app_log(L"aimon: register failed: %hs", r->why);
+        }
+        break;
+    case AIMON_RES_CODE:
+        aimon_pair_show_code(r->ok ? r->code : NULL, r->expires_in, r->why);
+        break;
+    case AIMON_RES_JOIN:
+        if (r->ok) {
+            app_log(L"aimon: joined another device's account");
+            aimon_identity_changed(TRUE);
+        } else {
+            app_log(L"aimon: join failed: %hs", r->why);
+        }
+        aimon_pair_joined(r->ok, r->why);
+        break;
+    default:
+        break;
+    }
+    free(r);
+}
+
+// The identity file changed (registered, or joined an account): the modules that use it start over.
+void aimon_identity_changed(BOOL new_account)
+{
+    if (new_account) zsync_reset_base();   // the slots of the new account are unknown here
+    tailmon_presence_identity_changed();
+    zsync_config_changed();
+    zsync_start();
+}

@@ -50,9 +50,9 @@
 #define ONCE_MAX_MIN  (7 * 24 * 60)
 
 #define CD_CLASS      L"VimMouseShutdownCountdown"
-#define CD_TITLE      L"vim mouse - shutting down"
+#define CD_TITLE      L"Aimon - shutting down"
 #define DLG_CLASS     L"VimMouseShutdownDialog"
-#define DLG_TITLE     L"vim mouse - schedule shutdown"
+#define DLG_TITLE     L"Aimon - schedule shutdown"
 
 #define ID_CD_TEXT    3001
 #define ID_CD_NOTE    3002

@@ -1,5 +1,7 @@
 // update.c - self-update from the tray menu: downloads the latest release's
-// vim.exe from GitHub on a worker thread, swaps it in and restarts.
+// Aimon.exe from GitHub on a worker thread, swaps it in and restarts. Also the
+// one-time move from the old name (update_take_new_name): until 2026-11-30 the
+// program was vim.exe in the repository kiiwoom8/v (now kiiwoom8/aimon).
 //
 // A running exe cannot be overwritten or deleted, but it can be renamed. So
 // the download goes to "<exe>.new"; the running exe becomes "<exe>.old", the
@@ -12,6 +14,10 @@
 
 #include <basetyps.h>
 #include <shellapi.h>
+#include <shlobj.h>
+#ifndef SHGFP_TYPE_CURRENT
+#define SHGFP_TYPE_CURRENT 0
+#endif
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,8 +32,11 @@
 #define INTERNET_FLAG_NO_UI 0x00000200
 #endif
 
-#define UPDATE_URL    L"https://github.com/kiiwoom8/v/releases/latest/download/vim.exe"
-#define RELEASE_PAGE  L"https://github.com/kiiwoom8/v/releases/latest"
+#define UPDATE_URL    L"https://github.com/kiiwoom8/aimon/releases/latest/download/Aimon.exe"
+#define RELEASE_PAGE  L"https://github.com/kiiwoom8/aimon/releases/latest"
+#define NEW_EXE_NAME  L"Aimon.exe"
+#define OLD_EXE_NAME  L"vim.exe"
+#define RUN_KEY_PATH  L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
 #define UPDATED_ARG   L"--updated"
 
 #define UPDATE_TIMEOUT_MS   30000
@@ -172,7 +181,7 @@ static BOOL download(void)
     BYTE      buf[16384];
     BOOL      ok = FALSE;
 
-    net = InternetOpenW(L"vim-mouse/" VIM_VERSION_STR,
+    net = InternetOpenW(L"Aimon/" VIM_VERSION_STR,
                         INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
     if (!net) {
         error_text(GetLastError(), why, 256);
@@ -390,7 +399,7 @@ void update_start(void)
         tray_balloon(L"Updating", L"Already downloading the update.");
         return;
     }
-    // The release's vim.exe is not signed and carries the plain manifest, so
+    // The release's Aimon.exe is not signed and carries the plain manifest, so
     // it would turn the UIAccess install back into an ordinary one (and the
     // swap in Program Files needs administrator rights anyway).
     if (app_has_uiaccess()) {
@@ -437,7 +446,7 @@ void update_on_done(WPARAM result)
 
     _snwprintf(msg, 1399,
                L"The update did not work.\n\n%s\n\nOpen the download page to "
-               L"get vim.exe yourself?",
+               L"get Aimon.exe yourself?",
                g_error[0] ? g_error : L"Unknown error.");
     msg[1399] = L'\0';
     if (MessageBoxW(NULL, msg, APP_NAME,
@@ -493,4 +502,134 @@ void update_cleanup(void)
             Sleep(OLD_DELETE_WAIT_MS);
     }
     app_log(L"update: could not delete %s (%lu)", g_old_path, err);
+}
+
+// ---------------------------------------------------------------------------
+// The move from vim.exe to Aimon.exe (2026-11-30)
+
+static void dir_of(const WCHAR *path, WCHAR *dir, int cch)
+{
+    const WCHAR *slash = wcsrchr(path, L'\\');
+    int n = slash ? (int)(slash - path) + 1 : 0;
+    if (n >= cch) n = cch - 1;
+    memcpy(dir, path, (size_t)n * sizeof(WCHAR));
+    dir[n] = 0;
+}
+
+// old -> new in `dir` when the new one is not there yet (settings, run record, log).
+static void carry_over(const WCHAR *dir, const WCHAR *old_name, const WCHAR *new_name)
+{
+    WCHAR from[MAX_PATH * 2], to[MAX_PATH * 2];
+    _snwprintf(from, MAX_PATH * 2, L"%ls%ls", dir, old_name);
+    _snwprintf(to, MAX_PATH * 2, L"%ls%ls", dir, new_name);
+    from[MAX_PATH * 2 - 1] = to[MAX_PATH * 2 - 1] = 0;
+    if (GetFileAttributesW(from) == INVALID_FILE_ATTRIBUTES || GetFileAttributesW(to) != INVALID_FILE_ATTRIBUTES)
+        return;
+    if (!MoveFileW(from, to)) CopyFileW(from, to, TRUE);
+}
+
+static BOOL contains_nocase(const WCHAR *hay, const WCHAR *needle)
+{
+    size_t n = wcslen(needle);
+    for (; *hay; ++hay)
+        if (_wcsnicmp(hay, needle, n) == 0) return TRUE;
+    return FALSE;
+}
+
+// The Run value (Start with Windows) pointing at `from` now points at `to`.
+static void move_run_value(const WCHAR *from, const WCHAR *to)
+{
+    HKEY key;
+    WCHAR value[2048], want[MAX_PATH * 2 + 4];
+    DWORD type = 0, size = sizeof(value) - sizeof(WCHAR);
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY_PATH, 0, KEY_QUERY_VALUE | KEY_SET_VALUE, &key) != ERROR_SUCCESS)
+        return;
+    if (RegQueryValueExW(key, APP_NAME, NULL, &type, (BYTE *)value, &size) == ERROR_SUCCESS && type == REG_SZ) {
+        value[size / sizeof(WCHAR)] = 0;
+        if (contains_nocase(value, from)) {
+            _snwprintf(want, MAX_PATH * 2 + 4, L"\"%ls\"", to);
+            want[MAX_PATH * 2 + 3] = 0;
+            RegSetValueExW(key, APP_NAME, 0, REG_SZ, (const BYTE *)want, (DWORD)((wcslen(want) + 1) * sizeof(WCHAR)));
+        }
+    }
+    RegCloseKey(key);
+}
+
+// Started as vim.exe: copy this program to Aimon.exe beside it, carry the settings file, run record and log
+// over to the new names (next to the exe and in %APPDATA%\vim mouse), point Start with Windows at Aimon.exe,
+// start it with the same arguments and return TRUE (the caller exits). Aimon.exe removes vim.exe once this
+// process is gone (update_cleanup). Called before the single-instance mutex, so Aimon.exe takes it over.
+BOOL update_take_new_name(void)
+{
+    static WCHAR exe[MAX_PATH * 2], dir[MAX_PATH * 2], target[MAX_PATH * 2], cmd[APP_PATH_MAX];
+    WCHAR appdata[MAX_PATH], adir[MAX_PATH * 2];
+    const WCHAR *base, *args;
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    DWORD n = GetModuleFileNameW(NULL, exe, MAX_PATH * 2);
+    BOOL quoted;
+
+    if (n == 0 || n >= MAX_PATH * 2) return FALSE;
+    base = wcsrchr(exe, L'\\');
+    base = base ? base + 1 : exe;
+    if (_wcsicmp(base, OLD_EXE_NAME) != 0) return FALSE;
+    dir_of(exe, dir, MAX_PATH * 2);
+    _snwprintf(target, MAX_PATH * 2, L"%ls%ls", dir, NEW_EXE_NAME);
+    target[MAX_PATH * 2 - 1] = 0;
+    if (!CopyFileW(exe, target, FALSE)) {
+        // Aimon.exe is running or the folder is read-only: carry on as vim.exe.
+        app_log(L"update: could not copy myself to %ls (%lu)", target, GetLastError());
+        return FALSE;
+    }
+    carry_over(dir, L"vim.ini", L"Aimon.ini");
+    carry_over(dir, L"vim.run", L"Aimon.run");
+    carry_over(dir, L"vim.log", L"Aimon.log");
+    if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_APPDATA, NULL, SHGFP_TYPE_CURRENT, appdata))) {
+        _snwprintf(adir, MAX_PATH * 2, L"%ls\\" APP_NAME L"\\", appdata);
+        adir[MAX_PATH * 2 - 1] = 0;
+        carry_over(adir, L"vim.ini", L"Aimon.ini");
+        carry_over(adir, L"vim.run", L"Aimon.run");
+    }
+    move_run_value(exe, target);
+
+    // the same arguments after the program name
+    args = GetCommandLineW();
+    quoted = *args == L'"';
+    if (quoted) { ++args; while (*args && *args != L'"') ++args; if (*args) ++args; }
+    else while (*args && *args != L' ' && *args != L'\t') ++args;
+    _snwprintf(cmd, APP_PATH_MAX, L"\"%ls\"%ls", target, args);
+    cmd[APP_PATH_MAX - 1] = 0;
+    ZeroMemory(&si, sizeof(si));
+    si.cb = sizeof(si);
+    if (!CreateProcessW(target, cmd, NULL, NULL, FALSE, 0, NULL, dir, &si, &pi)) {
+        app_log(L"update: could not start %ls (%lu)", target, GetLastError());
+        return FALSE;
+    }
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return TRUE;
+}
+
+// Running as Aimon.exe: vim.exe beside it (and an old updater's leftovers) go, once the process that
+// started this one has let go of the file.
+void update_drop_old_name(void)
+{
+    WCHAR exe[MAX_PATH * 2], dir[MAX_PATH * 2], path[MAX_PATH * 2];
+    const WCHAR *base, *names[] = {OLD_EXE_NAME, L"vim.exe.old", L"vim.exe.new"};
+    DWORD n = GetModuleFileNameW(NULL, exe, MAX_PATH * 2);
+    int i, tries;
+
+    if (n == 0 || n >= MAX_PATH * 2) return;
+    base = wcsrchr(exe, L'\\');
+    base = base ? base + 1 : exe;
+    if (_wcsicmp(base, NEW_EXE_NAME) != 0) return;
+    dir_of(exe, dir, MAX_PATH * 2);
+    for (i = 0; i < 3; ++i) {
+        _snwprintf(path, MAX_PATH * 2, L"%ls%ls", dir, names[i]);
+        path[MAX_PATH * 2 - 1] = 0;
+        for (tries = 0; tries < 30 && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES; ++tries) {
+            if (DeleteFileW(path)) { app_log(L"update: removed %ls (the program is Aimon.exe now)", path); break; }
+            Sleep(100);
+        }
+    }
 }

@@ -1,34 +1,33 @@
-// zsync.c - Tailmon's shortcut slots (1-9) shared by every PC paired with z.
+// zsync.c - the pet's 바로가기 slots (1-9) shared by every device of this PC's
+// Aimon account (docs/SERVER.md; until 2026-11-30 through the owner's z server).
 //
-// The owner's PCs carry a z device key (%USERPROFILE%\.config\me\z-device-key,
-// written by z pairing). When it is there, this module keeps the slots in the z
-// database document settings/v-shortcuts ({slots: {"1": "label | target"},
-// updated, by}) and merges per slot, three-way, against what this PC last
-// synced (HKCU\Software\vim mouse\Secretary\Sync):
-//   changed only here -> pushed; changed only in z -> saved into vim.ini;
-//   changed in both  -> this PC wins; cleared on one side -> cleared everywhere.
-// The first sync on a PC (no record yet) keeps every filled local slot and takes
-// the rest from z. No key file, or [secretary] sync_folder = off: nothing runs.
-// The network runs on a worker thread; the UI thread only formats, compares and
-// saves. Runs 3 s after start, 2 s after the slots change on disk, else every
-// 5 minutes.
+// The slots live in the account's document `slots` ({slots: {"1": "label |
+// target"}, updated, by}); this module merges per slot, three-way, against what
+// this PC last synced with that account (the registry key ZSYNC_REG, which
+// also holds the account id):
+//   changed only here -> pushed; changed only on the server -> saved into the
+//   settings file; changed in both -> this PC wins; cleared on one side ->
+//   cleared everywhere.
+// The first sync with an account (no record for it: a new install, the move from
+// z, or joining another device's account) keeps every filled local slot and takes
+// the rest from the server, so an empty new account never clears a slot here.
+// No identity yet (aimon_net.c registers it), or [secretary] sync_folder = off:
+// nothing runs. The network runs on a worker thread; the UI thread only formats,
+// compares and saves. Runs 3 s after start, 2 s after the slots change on disk or
+// on the server (the presence long poll reports it), else every 5 minutes.
 #include "common.h"
 #include "version.h"
 
-#include <wininet.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define ZSYNC_HOST L"script.google.com"
-#define ZSYNC_PATH L"/macros/s/AKfycbxwj-mGgYm49r85I8YaZrTEPAb7qeL3ylEKBtpx0VwHN9-NIEIlEsSKuYaZrot3-G0n/exec"
-#define ZSYNC_DOC "settings/v-shortcuts"
-#define ZSYNC_REG L"Software\\vim mouse\\Secretary\\Sync"
+// The z-era record (Software\\vim mouse\\Secretary\\Sync) is not read: its base
+// would clear every local slot against a new, empty account.
+#define ZSYNC_REG L"Software\\vim mouse\\Secretary\\AimonSync"
 #define ZSYNC_FIRST_MS 3000
 #define ZSYNC_SOON_MS 2000
 #define ZSYNC_PERIOD_MS (5 * 60 * 1000)
-#define ZSYNC_TIMEOUT_MS 30000
-#define ZSYNC_MAX_BODY (1 << 20)
 #define ZSYNC_KEY_MAX 512
 #define SLOT_MAX (80 * 3 + 3 + SECRETARY_TARGET_MAX * 3 + 1) // UTF-8 "label | target"
 
@@ -38,6 +37,7 @@ typedef struct {
     Slots local, base, merged;
     BOOL seeded, ok;
     char key[ZSYNC_KEY_MAX];
+    char account[48];
     char why[160];
 } Job;
 
@@ -248,15 +248,24 @@ static BOOL parse_slot(const char *s, SecretaryShortcut *e)
     return ok;
 }
 
-static BOOL read_base(Slots *base)
+// The last synced slots for `account`; FALSE (unseeded) when the record is for another account or none.
+static BOOL read_base(Slots *base, const char *account)
 {
     HKEY k;
-    DWORD seeded = 0, n = sizeof(seeded);
-    WCHAR name[2] = L"1", *w;
+    DWORD seeded = 0, n = sizeof(seeded), type = 0, an;
+    WCHAR name[2] = L"1", *w, acct[64], want[64];
     int i;
     ZeroMemory(base, sizeof(*base));
     if (RegOpenKeyExW(HKEY_CURRENT_USER, ZSYNC_REG, 0, KEY_READ, &k) != ERROR_SUCCESS) return FALSE;
     RegQueryValueExW(k, L"seeded", NULL, NULL, (BYTE *)&seeded, &n);
+    an = sizeof(acct) - sizeof(WCHAR);
+    if (RegQueryValueExW(k, L"account", NULL, &type, (BYTE *)acct, &an) == ERROR_SUCCESS && type == REG_SZ)
+        acct[an / sizeof(WCHAR)] = 0;
+    else
+        acct[0] = 0;
+    MultiByteToWideChar(CP_UTF8, 0, account, -1, want, 64);
+    want[63] = 0;
+    if (!account[0] || wcscmp(acct, want) != 0) { RegCloseKey(k); return FALSE; }
     w = (WCHAR *)malloc(SLOT_MAX * sizeof(WCHAR));
     for (i = 0; w && i < SECRETARY_SLOTS; ++i) {
         DWORD type = 0, size = (SLOT_MAX - 1) * sizeof(WCHAR);
@@ -272,11 +281,11 @@ static BOOL read_base(Slots *base)
     return seeded == 1;
 }
 
-static void write_base(const Slots *s)
+static void write_base(const Slots *s, const char *account)
 {
     HKEY k;
     DWORD one = 1;
-    WCHAR name[2] = L"1", *w = (WCHAR *)malloc(SLOT_MAX * sizeof(WCHAR));
+    WCHAR name[2] = L"1", *w = (WCHAR *)malloc(SLOT_MAX * sizeof(WCHAR)), acct[64];
     int i;
     if (!w) return;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, ZSYNC_REG, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL) == ERROR_SUCCESS) {
@@ -289,100 +298,46 @@ static void write_base(const Slots *s)
             RegSetValueExW(k, name, 0, REG_SZ, (const BYTE *)w, (DWORD)((wcslen(w) + 1) * sizeof(WCHAR)));
         }
         RegSetValueExW(k, L"seeded", 0, REG_DWORD, (const BYTE *)&one, sizeof(one));
+        MultiByteToWideChar(CP_UTF8, 0, account, -1, acct, 64);
+        acct[63] = 0;
+        RegSetValueExW(k, L"account", 0, REG_SZ, (const BYTE *)acct, (DWORD)((wcslen(acct) + 1) * sizeof(WCHAR)));
         RegCloseKey(k);
     }
     free(w);
 }
 
-static BOOL read_key(char *out, int cch)
+// This PC's Aimon key (and account); FALSE when there is none yet or the slot sync is off.
+static BOOL read_key(char *out, int cch, char *account, int acch)
 {
-    WCHAR home[MAX_PATH], path[MAX_PATH];
-    HANDLE f;
-    DWORD got = 0;
-    char *p, *e;
+    AimonId id;
+    BOOL ok;
     out[0] = 0;
+    if (account) account[0] = 0;
     if (_wcsicmp(g_cfg.secretary_sync_folder, L"off") == 0) return FALSE;
-    if (GetEnvironmentVariableW(L"USERPROFILE", home, MAX_PATH) == 0) return FALSE;
-    _snwprintf(path, MAX_PATH, L"%ls\\.config\\me\\z-device-key", home);
-    path[MAX_PATH - 1] = 0;
-    f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
-    if (f == INVALID_HANDLE_VALUE) return FALSE;
-    ReadFile(f, out, (DWORD)cch - 1, &got, NULL);
-    CloseHandle(f);
-    out[got] = 0;
-    for (p = out; *p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || (unsigned char)*p == 0xEF ||
-                  (unsigned char)*p == 0xBB || (unsigned char)*p == 0xBF; ++p) {}
-    memmove(out, p, strlen(p) + 1);
-    for (e = out + strlen(out); e > out && (unsigned char)e[-1] <= ' ';) *--e = 0;
-    for (p = out; *p; ++p)
-        if ((unsigned char)*p <= ' ' || (unsigned char)*p >= 0x7F || *p == '"' || *p == '\\') return FALSE;
-    return out[0] != 0;
+    ok = aimon_identity(&id) && (int)strlen(id.key) < cch;
+    if (ok) {
+        strcpy(out, id.key);
+        if (account) snprintf(account, acch, "%s", id.account);
+    }
+    wipe(&id, sizeof(id));
+    return ok;
 }
 
 // ---------------------------------------------------------------------------
-// Worker: z API calls
+// Worker: Aimon server calls
 
-static char *zpost(const char *body, char *why, int cch)
-{
-    HINTERNET net = NULL, con = NULL, req = NULL;
-    DWORD timeout = ZSYNC_TIMEOUT_MS, status = 0, len = sizeof(status);
-    Buf out = {0};
-    char chunk[8192];
-
-    net = InternetOpenW(L"vim-mouse/" VIM_VERSION_STR, INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
-    if (!net) { snprintf(why, cch, "InternetOpen %lu", GetLastError()); goto done; }
-    InternetSetOptionW(net, INTERNET_OPTION_CONNECT_TIMEOUT, &timeout, sizeof(timeout));
-    InternetSetOptionW(net, INTERNET_OPTION_SEND_TIMEOUT, &timeout, sizeof(timeout));
-    InternetSetOptionW(net, INTERNET_OPTION_RECEIVE_TIMEOUT, &timeout, sizeof(timeout));
-    con = InternetConnectW(net, ZSYNC_HOST, INTERNET_DEFAULT_HTTPS_PORT, NULL, NULL, INTERNET_SERVICE_HTTP, 0, 0);
-    if (!con) { snprintf(why, cch, "connect %lu", GetLastError()); goto done; }
-    // Apps Script answers the POST with a redirect to its result; WinINet follows it as a GET.
-    req = HttpOpenRequestW(con, L"POST", ZSYNC_PATH, NULL, NULL, NULL,
-                           INTERNET_FLAG_SECURE | INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE |
-                               INTERNET_FLAG_PRAGMA_NOCACHE | INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI,
-                           0);
-    if (!req) { snprintf(why, cch, "request %lu", GetLastError()); goto done; }
-    if (!HttpSendRequestW(req, L"Content-Type: text/plain;charset=utf-8\r\n", (DWORD)-1,
-                          (LPVOID)body, (DWORD)strlen(body))) {
-        snprintf(why, cch, "send %lu", GetLastError());
-        goto done;
-    }
-    if (!HttpQueryInfoW(req, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &status, &len, NULL)) status = 0;
-    if (status != 200) { snprintf(why, cch, "HTTP %lu", status); goto done; }
-    for (;;) {
-        DWORD got = 0;
-        if (!InternetReadFile(req, chunk, sizeof(chunk), &got)) { snprintf(why, cch, "read %lu", GetLastError()); break; }
-        if (got == 0) break;
-        if (out.len + got > ZSYNC_MAX_BODY) { snprintf(why, cch, "answer too large"); break; }
-        buf_add(&out, chunk, got);
-    }
-done:
-    if (req) InternetCloseHandle(req);
-    if (con) InternetCloseHandle(con);
-    if (net) InternetCloseHandle(net);
-    if (why[0] || out.failed) { free(out.p); return NULL; }
-    return out.p;
-}
-
-// {"ok":true,"v":...}: returns a pointer to v, or NULL (why says what z said).
+// {"ok":true,"v":...}: returns a pointer to v, or NULL (why says what the server said).
 static const char *zresult(const char *resp, char *why, int cch)
 {
-    const char *ok = jfind(resp, "ok");
-    if (ok && strncmp(ok, "true", 4) == 0) return jfind(resp, "v");
-    {
-        Buf e = {0};
-        const char *err = jfind(resp, "error");
-        snprintf(why, cch, "z: %.140s", err && jstr(err, &e) ? e.p : "unexpected answer");
-        free(e.p);
-    }
-    return NULL;
+    if (!aimon_ok(resp, why, cch)) return NULL;
+    return jfind(resp, "v");
 }
 
 static DWORD WINAPI zsync_worker(LPVOID param)
 {
     Job *j = (Job *)param;
     Slots *remote = (Slots *)calloc(1, sizeof(Slots));
-    Buf body = {0}, doc = {0}, val = {0}, ops = {0};
+    Buf body = {0}, val = {0}, ops = {0};
     char *resp = NULL, name[2] = "1", num[32], host[MAX_COMPUTERNAME_LENGTH + 1] = "PC";
     const char *v, *slots;
     BOOL have_doc = FALSE, differ = FALSE;
@@ -390,15 +345,15 @@ static DWORD WINAPI zsync_worker(LPVOID param)
     int i;
 
     if (!remote) { snprintf(j->why, sizeof(j->why), "out of memory"); goto done; }
-    buf_str(&body, "{\"fn\":\"dbGet\",\"args\":[\"" ZSYNC_DOC "\"],\"t\":");
+    buf_str(&body, "{\"fn\":\"get\",\"args\":[\"slots\"],\"t\":");
     buf_json(&body, j->key);
     buf_str(&body, "}");
-    if (body.failed || !(resp = zpost(body.p, j->why, sizeof(j->why)))) goto done;
+    if (body.failed || !(resp = aimon_post(body.p, j->why, sizeof(j->why)))) goto done;
     if (!(v = zresult(resp, j->why, sizeof(j->why)))) goto done;
-    if (*v == '"') {
-        if (!jstr(v, &doc)) { snprintf(j->why, sizeof(j->why), "bad document"); goto done; }
+    v = jfind(v, "value");
+    if (v && *v == '{') {
         have_doc = TRUE;
-        if ((slots = jfind(doc.p, "slots")) != NULL)
+        if ((slots = jfind(v, "slots")) != NULL)
             for (i = 0; i < SECRETARY_SLOTS; ++i) {
                 const char *s;
                 name[0] = (char)('1' + i);
@@ -414,7 +369,7 @@ static DWORD WINAPI zsync_worker(LPVOID param)
     }
     if (differ || !have_doc) {
         GetComputerNameA(host, &hn);
-        buf_str(&ops, "[{\"op\":\"set\",\"path\":\"" ZSYNC_DOC "\",\"data\":{\"slots\":{");
+        buf_str(&ops, "{\"slots\":{");
         for (i = 0, differ = FALSE; i < SECRETARY_SLOTS; ++i) {
             if (!j->merged.s[i][0]) continue;
             if (differ) buf_str(&ops, ",");
@@ -438,22 +393,22 @@ static DWORD WINAPI zsync_worker(LPVOID param)
         buf_str(&ops, num);
         buf_str(&ops, ",\"by\":");
         buf_json(&ops, host);
-        buf_str(&ops, "}}]");
+        buf_str(&ops, "}");
         body.len = 0;
-        buf_str(&body, "{\"fn\":\"dbWrite\",\"args\":[");
-        if (!ops.failed) buf_json(&body, ops.p);
+        buf_str(&body, "{\"fn\":\"put\",\"args\":[\"slots\",");
+        if (!ops.failed) buf_str(&body, ops.p);
         buf_str(&body, "],\"t\":");
         buf_json(&body, j->key);
         buf_str(&body, "}");
         free(resp);
-        if (ops.failed || body.failed || !(resp = zpost(body.p, j->why, sizeof(j->why)))) goto done;
+        if (ops.failed || body.failed || !(resp = aimon_post(body.p, j->why, sizeof(j->why)))) goto done;
         if (!zresult(resp, j->why, sizeof(j->why))) goto done;
     }
     j->ok = TRUE;
 done:
     wipe(j->key, sizeof(j->key));
     if (body.p) wipe(body.p, body.len);
-    free(body.p); free(doc.p); free(val.p); free(ops.p); free(resp); free(remote);
+    free(body.p); free(val.p); free(ops.p); free(resp); free(remote);
     if (!g_main_wnd || !PostMessageW(g_main_wnd, WM_APP_ZSYNC_DONE, 0, (LPARAM)j)) free(j);
     return 0;
 }
@@ -469,8 +424,21 @@ static void schedule(UINT ms)
 void zsync_start(void)
 {
     char key[ZSYNC_KEY_MAX];
-    if (read_key(key, sizeof(key))) schedule(ZSYNC_FIRST_MS);
+    if (read_key(key, sizeof(key), NULL, 0)) schedule(ZSYNC_FIRST_MS);
     wipe(key, sizeof(key));
+}
+
+// The slots changed on the server (the presence long poll saw the document move): sync soon.
+void zsync_kick(void)
+{
+    if (g_busy) g_again = TRUE;
+    else schedule(ZSYNC_SOON_MS);
+}
+
+// This PC moved to another account: forget what it last synced, so the next sync seeds again.
+void zsync_reset_base(void)
+{
+    RegDeleteKeyW(HKEY_CURRENT_USER, ZSYNC_REG);
 }
 
 void zsync_on_timer(void)
@@ -482,9 +450,9 @@ void zsync_on_timer(void)
     if (g_busy) { g_again = TRUE; return; }
     j = (Job *)calloc(1, sizeof(Job));
     if (!j) return;
-    if (!read_key(j->key, sizeof(j->key))) { free(j); return; }
+    if (!read_key(j->key, sizeof(j->key), j->account, sizeof(j->account))) { free(j); return; }
     format_slots(&j->local);
-    j->seeded = read_base(&j->base);
+    j->seeded = read_base(&j->base, j->account);
     g_busy = TRUE;
     g_again = FALSE;
     th = CreateThread(NULL, 0, zsync_worker, j, 0, NULL);
@@ -496,15 +464,15 @@ void zsync_config_changed(void)
 {
     Slots *now, *base;
     BOOL seeded;
-    char key[ZSYNC_KEY_MAX];
+    char key[ZSYNC_KEY_MAX], account[48];
 
-    if (g_applying || !read_key(key, sizeof(key))) return;
+    if (g_applying || !read_key(key, sizeof(key), account, sizeof(account))) return;
     wipe(key, sizeof(key));
     now = (Slots *)malloc(sizeof(Slots));
     base = (Slots *)malloc(sizeof(Slots));
     if (now && base) {
         format_slots(now);
-        seeded = read_base(base);
+        seeded = read_base(base, account);
         if (!seeded || !slots_equal(now, base)) {
             if (g_busy) g_again = TRUE;
             else schedule(ZSYNC_SOON_MS);
@@ -536,8 +504,8 @@ void zsync_on_done(LPARAM lp)
                 if (parse_slot(j->merged.s[i], &e) && secretary_save_setting(i, &e, 0)) ++saved;
             }
             g_applying = FALSE;
-            write_base(&j->merged);
-            if (saved) app_log(L"zsync: %d shortcut slot(s) from z", saved);
+            write_base(&j->merged, j->account);
+            if (saved) app_log(L"zsync: %d shortcut slot(s) from the Aimon account", saved);
         }
     }
     free(now);

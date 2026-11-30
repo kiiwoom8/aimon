@@ -20,8 +20,8 @@
 // version number stays 1.0.0): it says whether an update or a local build
 // is really the one running.
 static const WCHAR HELP_TITLE[] =
-    L"vim mouse " VIM_VERSION_STR L" (built " __DATE__ L" " __TIME__
-    L") - keyboard shortcuts";
+    L"Aimon " VIM_VERSION_STR L" (built " __DATE__ L" " __TIME__
+    L") - Vim keyboard shortcuts";
 
 #define IDM_HINTS      1001
 #define IDM_MOUSE      1002
@@ -41,6 +41,7 @@ static const WCHAR HELP_TITLE[] =
 #define IDM_SD_AT      1016
 #define IDM_SD_CANCEL  1017
 #define IDM_SEND_PHONE 1018
+#define IDM_PAIR       1019
 
 #define HELP_MAX_ROWS  69
 #define HELP_INF       0x3fffffff
@@ -309,7 +310,7 @@ static void build_tooltip(WCHAR *dst, int cch)
         _snwprintf(off, 127, L"\nShutdown at %s", at);
         off[127] = L'\0';
     }
-    _snwprintf(text, 255, L"vim mouse - %s hints, %s mouse mode%s%s",
+    _snwprintf(text, 255, L"Aimon - %s hints, %s mouse mode%s%s",
                hint, mode,
                input_is_locked() ? L" (keyboard locked)" :
                input_is_paused() ? L" (paused)" : L"", off);
@@ -706,6 +707,7 @@ void tray_show_menu(POINT pt)
     append_item(menu, IDM_SEND_PHONE, L"\ud3f0\uc73c\ub85c \ubcf4\ub0b4\uae30", NULL, FALSE);
     if (!tailmon_presence_can_send())
         EnableMenuItem(menu, IDM_SEND_PHONE, MF_BYCOMMAND | MF_GRAYED);
+    append_item(menu, IDM_PAIR, L"기기 연결 (폰, 다른 PC)...", NULL, FALSE);
     append_shutdown_menu(menu);
     append_item(menu, IDM_QUIT, L"Quit", NULL, FALSE);
 
@@ -780,6 +782,9 @@ BOOL tray_on_command(WORD id)
         return TRUE;
     case IDM_SEND_PHONE:
         tailmon_presence_send();
+        return TRUE;
+    case IDM_PAIR:
+        aimon_pair_open();
         return TRUE;
     case IDM_SD_CANCEL:
         shutdown_cancel();
@@ -883,7 +888,7 @@ static void build_help_rows(void)
     buf[127] = L'\0';
     help_add_row(buf, L"Mouse mode on/off; hold for momentary");
     if (g_cfg.capslock_off) {
-        help_add_row(L"CapsLock state", L"Kept off while vim mouse runs");
+        help_add_row(L"CapsLock state", L"Kept off while Aimon runs");
     } else {
         _snwprintf(buf, 127, L"Shift + %s", mode);
         buf[127] = L'\0';
@@ -894,9 +899,9 @@ static void build_help_rows(void)
     if (g_cfg.touch_top > 0)
         help_add_row(L"Touchscreen top", L"A touch there (closing the lid) does not move the pointer");
     if (g_cfg.touchpad_off)
-        help_add_row(L"Touchpad", L"Off while vim mouse runs; back on when paused, locked or quit");
+        help_add_row(L"Touchpad", L"Off while Aimon runs; back on when paused, locked or quit");
     if (g_cfg.touchpad_hotkey.vk)
-        help_add_hotkey(&g_cfg.touchpad_hotkey, L"Touchpad on / off while vim mouse runs (on: pointer shown)");
+        help_add_hotkey(&g_cfg.touchpad_hotkey, L"Touchpad on / off while Aimon runs (on: pointer shown)");
     if (g_cfg.key_center && g_cfg.center_tap_ms > 0) {
         WCHAR k[16];
         format_key(g_cfg.key_center, k, 16);
@@ -926,7 +931,7 @@ static void build_help_rows(void)
         buf[127] = L'\0';
         help_add_row(buf, L"Leave it like Esc (the letter is taken back) and scroll");
     }
-    help_add_hotkey(&g_cfg.quit_hotkey, L"Quit vim mouse");
+    help_add_hotkey(&g_cfg.quit_hotkey, L"Quit Aimon");
     if (g_cfg.lock_hotkey.vk)
         help_add_hotkey(&g_cfg.lock_hotkey,
                         L"Lock / unlock the keyboard (all keys ignored)");

@@ -1,26 +1,25 @@
-// tailmon_presence.c - Tailmon on one device at a time across the owner's PCs
-// running vim.exe and the Android phone (the z app). The z database document
-// tailmon/presence decides who holds her:
-//   {ver:1, owner:"pc:<COMPUTERNAME>"|"android:<12 hex>"|null, kind, name,
-//    seq, at, lease (server ms), reason, lastPc, lastAndroid, state, now}
-// The z server (server/Code.js, docs/TAILMON.md) answers tailmonClaim /
-// tailmonSend / tailmonRenew / tailmonGet with the full document plus `now`,
-// and dbWait long-polls the change feed.
+// tailmon_presence.c - the pet on one device at a time across this account's
+// PCs and the Android phone (the Aimon app). The Aimon server (docs/SERVER.md;
+// until 2026-11-30 the owner's z server) keeps the account's presence document:
+//   {ver:1, owner:"pc:<12 hex>"|"android:<12 hex>"|null, kind, name, seq, at,
+//    lease (server ms), reason, lastPc, lastAndroid, state, now}
+// and answers claim / send / renew / presence with it; `wait` long-polls the
+// account's changes (presence, and the 바로가기 document `slots`, which wakes
+// zsync.c).
 //
-// Active only when the z device key (%USERPROFILE%\.config\me\z-device-key)
-// exists, [secretary] cross_device = on (default) and the secretary is
-// enabled. Then this PC claims Tailmon when it is not the owner and the user
-// comes back (first input after >= 5 min idle, session unlock, resume), or on
-// start with no owner. The holder renews every 60 s. Any other device owning
-// her with a live lease hides her through secretary_presence_leave(); winning
-// her back arrives her with secretary_presence_arrive().
+// Active when this PC has an Aimon identity (aimon_net.c registers it), [secretary]
+// cross_device = on (default) and the secretary is enabled. Then this PC claims
+// her when it is not the owner and the user comes back (first input after >= 5 min
+// idle, session unlock, resume), or on start with no owner. The holder renews every
+// 60 s. Any other device owning her with a live lease hides her through
+// secretary_presence_leave(); winning her back arrives her with
+// secretary_presence_arrive().
 //
-// Threads: a command worker (claims, renews, sends, gets) with a small queue,
-// a dbWait long-poll thread (aborted at shutdown by closing its WinINet
-// handles) and an input poll thread (GetLastInputInfo once a second). HTTP
-// never runs on the UI thread; results come back as WM_APP_TAILMON_DONE and
-// every secretary_presence_* call happens there. Until the server functions
-// exist every error degrades to today's behaviour: Tailmon is shown.
+// Threads: a command worker (claims, renews, sends, gets) with a small queue, a
+// `wait` long-poll thread (aborted at shutdown by closing its WinINet handles) and
+// an input poll thread (GetLastInputInfo once a second). HTTP never runs on the UI
+// thread; results come back as WM_APP_TAILMON_DONE and every secretary_presence_*
+// call happens there. Every error degrades to showing her (fail open).
 #include "common.h"
 #include "version.h"
 
@@ -29,9 +28,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define TP_HOST L"script.google.com"
-#define TP_PATH L"/macros/s/AKfycbxwj-mGgYm49r85I8YaZrTEPAb7qeL3ylEKBtpx0VwHN9-NIEIlEsSKuYaZrot3-G0n/exec"
-#define TP_DOC  "tailmon/presence"
 
 #define TP_KEY_MAX     512
 #define TP_STATE_MAX   4096
@@ -41,23 +37,21 @@
 #define TP_MAX_BODY    (1 << 20)
 
 #define TP_CMD_TIMEOUT  20000
-#define TP_WAIT_MS      25000      // dbWait's longest wait (server WAIT_MAX)
-#define TP_WAIT_TIMEOUT 35000      // HTTP timeout for a dbWait call
+#define TP_WAIT_MS      25000      // `wait`'s longest wait (server WAIT_MAX)
+#define TP_WAIT_TIMEOUT 35000      // HTTP timeout for a `wait` call
 #define TP_TICK_MS      1000       // GetLastInputInfo poll
 #define TP_RENEW_MS     60000      // holder renews her lease this often
 #define TP_GET_MS       300000     // tailmonGet this often as well
 #define TP_IDLE_CLAIM_MS (5 * 60 * 1000) // first input after this idle claims
 #define TP_FAIL_OPEN_MS (10 * 60 * 1000) // hidden with no success this long -> show again
-#define TP_RETRY_MS     60000      // dbWait retry after an error (server not deployed)
+#define TP_RETRY_MS     60000      // `wait` retry after an error (offline)
 #define TP_QUEUE        16
 
-// Skip every path but tailmon/presence in dbWait/dbSync, so since=0 returns
-// the current seq/epoch and at most that one document, never the whole base.
-#define TP_SKIP "^(?!tailmon/presence$).*"
 
 enum { TP_CMD_CLAIM = 1, TP_CMD_RENEW, TP_CMD_SEND, TP_CMD_GET };
-enum { TP_RES_GET = 1, TP_RES_CLAIM, TP_RES_RENEW, TP_RES_SEND, TP_RES_TICK };
-// TP_RES_TICK carries no document; the UI thread answers it with tailmonGet.
+enum { TP_RES_GET = 1, TP_RES_CLAIM, TP_RES_RENEW, TP_RES_SEND, TP_RES_TICK, TP_RES_SLOTS };
+// TP_RES_TICK carries no document; the UI thread answers it with `presence`.
+// TP_RES_SLOTS: the account's 바로가기 changed on the server; zsync_kick.
 
 typedef struct {
     int  kind;
@@ -80,8 +74,8 @@ typedef struct {
 
 typedef struct { HINTERNET net, con, req; } TpHandles;
 
-static char       g_me[TP_OWNER_MAX];      // "pc:<COMPUTERNAME uppercase>"
-static char       g_pcname[TP_NAME_MAX];   // the computer name
+static char       g_me[TP_OWNER_MAX];      // this PC's device id on the Aimon server ("pc:<12 hex>")
+
 static char       g_key[TP_KEY_MAX];       // UI thread's copy, wiped on stop
 static BOOL       g_key_present;
 static BOOL       g_active;                // key + cross_device + secretary on
@@ -340,29 +334,18 @@ static void parse_doc(const char *v, TpResult *r)
 // ---------------------------------------------------------------------------
 // The device key and the shared copy the workers read
 
+// This PC's Aimon key, and its device id into g_me (UI thread only).
 static BOOL read_key(char *out, int cch)
 {
-    WCHAR home[MAX_PATH], path[MAX_PATH];
-    HANDLE f;
-    DWORD got = 0;
-    char *p, *e;
-
+    AimonId id;
+    BOOL ok = aimon_identity(&id) && (int)strlen(id.key) < cch;
     out[0] = 0;
-    if (GetEnvironmentVariableW(L"USERPROFILE", home, MAX_PATH) == 0) return FALSE;
-    _snwprintf(path, MAX_PATH, L"%ls\\.config\\me\\z-device-key", home);
-    path[MAX_PATH - 1] = 0;
-    f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
-    if (f == INVALID_HANDLE_VALUE) return FALSE;
-    ReadFile(f, out, (DWORD)cch - 1, &got, NULL);
-    CloseHandle(f);
-    out[got] = 0;
-    for (p = out; *p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || (unsigned char)*p == 0xEF ||
-                  (unsigned char)*p == 0xBB || (unsigned char)*p == 0xBF; ++p) {}
-    memmove(out, p, strlen(p) + 1);
-    for (e = out + strlen(out); e > out && (unsigned char)e[-1] <= ' ';) *--e = 0;
-    for (p = out; *p; ++p)
-        if ((unsigned char)*p <= ' ' || (unsigned char)*p >= 0x7F || *p == '"' || *p == '\\') return FALSE;
-    return out[0] != 0;
+    if (ok) {
+        strcpy(out, id.key);
+        snprintf(g_me, sizeof(g_me), "%s", id.device);
+    }
+    wipe(&id, sizeof(id));
+    return ok;
 }
 
 static void set_shared(BOOL active, const char *key)
@@ -444,16 +427,16 @@ static char *zpost(const char *body, int timeout_ms, TpHandles *h, char *why, in
     char chunk[8192];
 
     why[0] = 0;
-    net = InternetOpenW(L"vim-mouse/" VIM_VERSION_STR, INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
+    net = InternetOpenW(L"Aimon/" VIM_VERSION_STR, INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
     if (!net) { snprintf(why, cch, "InternetOpen %lu", GetLastError()); goto done; }
     if (!h_reg(h, 0, net)) { snprintf(why, cch, "stopping"); net = NULL; goto done; }
     InternetSetOptionW(net, INTERNET_OPTION_CONNECT_TIMEOUT, &timeout, sizeof(timeout));
     InternetSetOptionW(net, INTERNET_OPTION_SEND_TIMEOUT, &timeout, sizeof(timeout));
     InternetSetOptionW(net, INTERNET_OPTION_RECEIVE_TIMEOUT, &timeout, sizeof(timeout));
-    con = InternetConnectW(net, TP_HOST, INTERNET_DEFAULT_HTTPS_PORT, NULL, NULL, INTERNET_SERVICE_HTTP, 0, 0);
+    con = InternetConnectW(net, AIMON_HOST, INTERNET_DEFAULT_HTTPS_PORT, NULL, NULL, INTERNET_SERVICE_HTTP, 0, 0);
     if (!con) { snprintf(why, cch, "connect %lu", GetLastError()); goto done; }
     if (!h_reg(h, 1, con)) { snprintf(why, cch, "stopping"); con = NULL; goto done; }
-    req = HttpOpenRequestW(con, L"POST", TP_PATH, NULL, NULL, NULL,
+    req = HttpOpenRequestW(con, L"POST", AIMON_PATH, NULL, NULL, NULL,
                            INTERNET_FLAG_SECURE | INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE |
                                INTERNET_FLAG_PRAGMA_NOCACHE | INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI,
                            0);
@@ -481,18 +464,12 @@ done:
     return out.p;
 }
 
-// {"ok":true,"v":...}: returns a pointer to v, or NULL (why says what z said).
+// {"ok":true,"v":...}: returns a pointer to v, or NULL (why says what the server said; an
+// "auth:" answer drops the identity in aimon_ok).
 static const char *zresult(const char *resp, char *why, int cch)
 {
-    const char *ok = jfind(resp, "ok");
-    if (ok && strncmp(ok, "true", 4) == 0) return jfind(resp, "v");
-    {
-        Buf e = {0};
-        const char *err = jfind(resp, "error");
-        snprintf(why, cch, "z: %.150s", err && jstr(err, &e) ? e.p : "unexpected answer");
-        free(e.p);
-    }
-    return NULL;
+    if (!aimon_ok(resp, why, cch)) return NULL;
+    return jfind(resp, "v");
 }
 
 // ---------------------------------------------------------------------------
@@ -549,31 +526,25 @@ static BOOL dequeue(TpCmd *out)
 
 static void build_body(Buf *b, const TpCmd *c, const char *key)
 {
+    // The server knows this device from its key: no device id or name in the arguments.
     buf_str(b, "{\"fn\":\"");
     switch (c->kind) {
-    case TP_CMD_CLAIM: buf_str(b, "tailmonClaim"); break;
-    case TP_CMD_RENEW: buf_str(b, "tailmonRenew"); break;
-    case TP_CMD_SEND:  buf_str(b, "tailmonSend"); break;
-    default:           buf_str(b, "tailmonGet"); break;
+    case TP_CMD_CLAIM: buf_str(b, "claim"); break;
+    case TP_CMD_RENEW: buf_str(b, "renew"); break;
+    case TP_CMD_SEND:  buf_str(b, "send"); break;
+    default:           buf_str(b, "presence"); break;
     }
     buf_str(b, "\",\"args\":[");
     if (c->kind == TP_CMD_CLAIM) {
-        buf_json(b, g_me);
-        buf_str(b, ",\"pc\",");
-        buf_json(b, g_pcname);
-        buf_str(b, ",");
         buf_json(b, c->reason);
         buf_str(b, ",");
         if (c->has_state) buf_json(b, c->state); else buf_json(b, "");
     } else if (c->kind == TP_CMD_RENEW) {
-        buf_json(b, g_me);
-        buf_str(b, ",");
         buf_num(b, c->seq);
         buf_str(b, ",");
         if (c->has_state) buf_json(b, c->state); else buf_json(b, "");
     } else if (c->kind == TP_CMD_SEND) {
-        buf_json(b, g_me);
-        buf_str(b, ",\"android\",");
+        buf_str(b, "\"android\",");
         if (c->has_state) buf_json(b, c->state); else buf_json(b, "");
     }
     buf_str(b, "],\"t\":");
@@ -627,96 +598,70 @@ static DWORD WINAPI cmd_worker(LPVOID param)
 }
 
 // ---------------------------------------------------------------------------
-// Long poll: dbWait since/epoch, aborted at shutdown by closing its handles
+// Long poll: `wait` on the account's changes, aborted at shutdown by closing its handles
 
-// One dbWait. The skip pattern leaves every path out but tailmon/presence, so
-// even the bootstrap full sync (since 0) carries only that one small document,
-// never the whole database. Returns TRUE when this answer should make the UI
-// thread read the document again; why is set only on a failure.
-static BOOL wait_post(long long *since, char *ep, int epcch, char *why, int cch)
+static void post_kind(int kind);
+
+// One `wait`: the account's change number since `*since` (0 = just learn it). Returns TRUE when the
+// answer should make the UI thread read the presence document again; why is set only on a failure.
+// A change of the `slots` document wakes zsync.c; the device count goes to aimon_net.c.
+static BOOL wait_post(long long *since, char *why, int cch)
 {
     Buf body = {0};
     char key[TP_KEY_MAX], *resp = NULL;
-    const char *v;
-    BOOL boot = !ep[0];
+    const char *v, *p;
+    BOOL boot = *since == 0, touched = FALSE;
 
     why[0] = 0;
     if (!get_shared(key, sizeof(key))) { snprintf(why, cch, "inactive"); return FALSE; }
-    buf_str(&body, "{\"fn\":\"dbWait\",\"args\":[");
+    buf_str(&body, "{\"fn\":\"wait\",\"args\":[");
     buf_num(&body, *since);
-    buf_str(&body, ",");
-    buf_json(&body, TP_SKIP);
-    buf_str(&body, ",");
-    buf_json(&body, ep);
     buf_str(&body, ",");
     buf_num(&body, boot ? 0 : TP_WAIT_MS);
     buf_str(&body, "],\"t\":");
     buf_json(&body, key);
     buf_str(&body, "}");
     wipe(key, sizeof(key));
-    if (body.failed || !(resp = zpost(body.p, boot ? TP_CMD_TIMEOUT : TP_WAIT_TIMEOUT,
-                                      &g_wh, why, cch))) {
+    if (body.failed || !(resp = zpost(body.p, boot ? TP_CMD_TIMEOUT : TP_WAIT_TIMEOUT, &g_wh, why, cch))) {
         if (!why[0]) snprintf(why, cch, "no answer");
+        if (body.p) wipe(body.p, body.len);
         free(body.p);
         return FALSE;
     }
-    v = zresult(resp, why, cch);
-    if (v) {
-        // dbWait answers like dbGet: v is a JSON *string* holding the answer.
-        Buf ub = {0};
-        const char *p = v;
-        if (*p == '"' && !jstr(p, &ub)) {
-            snprintf(why, cch, "bad answer");
-        } else {
-            long long rseq, before = *since;
-            BOOL rewritten = FALSE, touched = FALSE;
-            const char *root;
-            if (*p == '"') p = ub.p;
-            root = p;
-            rseq = parse_ll(jfind(root, "seq"));
-            p = jfind(root, "epoch");
-            if (p && *p == '"') {
-                Buf e = {0};
-                if (jstr(p, &e)) {
-                    if (ep[0] && strcmp(ep, e.p) != 0) rewritten = TRUE;
-                    snprintf(ep, epcch, "%s", e.p);
-                }
-                free(e.p);
-            }
-            *since = rseq > 0 ? rseq : *since;
-            // Any move of the feed past `since` reads the document again: the
-            // shape of `docs` is the server's business, one tailmonGet is cheap.
-            p = jfind(root, "docs");
-            if ((p && *p == '[' && strstr(p, TP_DOC) != NULL) || rseq > before) touched = TRUE;
-            free(ub.p);
-            free(body.p);
-            free(resp);
-            if (boot) return FALSE;   // start already asks for the document
-            return rewritten || touched;
-        }
-        free(ub.p);
+    if ((v = zresult(resp, why, cch)) != NULL && *v == '{') {
+        long long rseq = parse_ll(jfind(v, "seq")), n = parse_ll(jfind(v, "devices"));
+        p = jfind(v, "presence");
+        touched = !boot && p && *p == '{';
+        if (n > 0) aimon_set_device_count((int)n);
+        p = jfind(v, "docs");
+        if (!boot && p && *p == '{' && jfind(p, "slots")) post_kind(TP_RES_SLOTS);
+        if (rseq > 0) *since = rseq;
+        else if (boot) *since = 1;   // an empty account: count from 1, never loop on 0
+    } else if (!why[0]) {
+        snprintf(why, cch, "bad answer");
     }
+    wipe(body.p, body.len);
     free(body.p);
     free(resp);
-    return FALSE;
+    return touched;
 }
 
-static void post_tick(void)
+static void post_kind(int kind)
 {
     TpResult *r = (TpResult *)calloc(1, sizeof(TpResult));
     if (!r) return;
-    r->kind = TP_RES_TICK;
-    r->ok = TRUE;   // a wake-up, not a failure: the UI thread reads the document
+    r->kind = kind;
+    r->ok = TRUE;   // a wake-up, not a failure
     if (!g_main_wnd || !PostMessageW(g_main_wnd, WM_APP_TAILMON_DONE, 0, (LPARAM)r)) free(r);
 }
+
+static void post_tick(void) { post_kind(TP_RES_TICK); }
 
 static DWORD WINAPI wait_worker(LPVOID param)
 {
     long long since = 0;
-    char ep[TP_EP_MAX];
     BOOL had_error = FALSE;
     (void)param;
-    ep[0] = 0;
 
     while (!stopping()) {
         char why[192], key[TP_KEY_MAX];
@@ -727,24 +672,20 @@ static DWORD WINAPI wait_worker(LPVOID param)
         if (!active) {
             WaitForSingleObject(g_stop_ev, 5000);
             since = 0;
-            ep[0] = 0;
             had_error = FALSE;
             continue;
         }
-        touched = wait_post(&since, ep, sizeof(ep), why, sizeof(why));
+        touched = wait_post(&since, why, sizeof(why));
         if (stopping()) break;
         if (why[0]) {
             had_error = TRUE;
             WaitForSingleObject(g_stop_ev, TP_RETRY_MS);
             since = 0;
-            ep[0] = 0;
         } else if (touched) {
             post_tick();
         } else if (had_error) {
             had_error = FALSE;
             post_tick();   // the network came back: read the document again
-        } else if (ep[0] && since == 0) {
-            WaitForSingleObject(g_stop_ev, 5000);   // empty database: no full-sync loop
         }
     }
     return 0;
@@ -874,15 +815,18 @@ void tailmon_presence_on_done(LPARAM lp)
     case TP_RES_SEND:
         if (r->has_owner && strcmp(r->owner, g_me) == 0) {
             app_log(L"tailmon: no phone to send her to");
-            tray_balloon(L"\ud3f0\uc73c\ub85c \ubcf4\ub0b4\uae30",
-                         L"\uc544\uc9c1 Tailmon\uc744 \ubc1b\uc740 \ud3f0\uc774 \uc5c6\uc5b4\uc694.\n"
-                         L"\ud734\ub300\ud3f0\uc5d0\uc11c Tailmon\uc744 \ud55c \ubc88 \ucf1c \ub450\uba74 \uadf8\ub2e4\uc74c\ubd80\ud130 \ubcf4\ub0bc \uc218 \uc788\uc2b5\ub2c8\ub2e4.");
+            tray_balloon(L"폰으로 보내기",
+                         L"아직 이 Aimon을 받은 폰이 없어요.\n"
+                         L"폰에 Aimon 앱을 깔고 트레이 메뉴의 '기기 연결' 코드를 입력한 뒤 앱에서 켜 두면 그다음부터 보낼 수 있어요.");
         } else {
             apply_doc(r, "send");
         }
         break;
     case TP_RES_TICK:
         enqueue_get();
+        break;
+    case TP_RES_SLOTS:
+        zsync_kick();
         break;
     default:
         apply_doc(r, "change");
@@ -923,21 +867,8 @@ static void refresh_active(void)
 
 void tailmon_presence_start(void)
 {
-    DWORD n = sizeof(g_pcname);
-    int i;
-
     if (g_inited) return;
     g_me[0] = 0;
-    g_pcname[0] = 0;
-    if (GetComputerNameA(g_pcname, &n)) g_pcname[n] = 0;
-    if (g_pcname[0]) {
-        snprintf(g_me, sizeof(g_me), "pc:%s", g_pcname);
-        for (i = 3; g_me[i]; ++i)
-            if (g_me[i] >= 'a' && g_me[i] <= 'z') g_me[i] = (char)(g_me[i] - 'a' + 'A');
-    } else {
-        snprintf(g_me, sizeof(g_me), "pc:PC");
-        snprintf(g_pcname, sizeof(g_pcname), "PC");
-    }
 
     InitializeCriticalSection(&g_key_cs);
     InitializeCriticalSection(&g_cmd_cs);
@@ -1040,7 +971,7 @@ void tailmon_presence_on_timer(void)
     now = GetTickCount();
     if ((long)(now - g_last_cfg_check) >= 30000) {
         g_last_cfg_check = now;
-        refresh_active();   // the key file may have appeared (z pairing)
+        refresh_active();   // the identity may have appeared (registered) or changed
     }
     if (!g_active) return;
     if (g_owner && (long)(now - g_last_renew) >= TP_RENEW_MS) {
@@ -1066,4 +997,20 @@ void tailmon_presence_send(void)
 BOOL tailmon_presence_can_send(void)
 {
     return g_inited && g_active && g_owner && g_got_reply;
+}
+
+// The identity changed (registered, or this PC joined another account): read the new account's
+// presence as on a fresh start.
+void tailmon_presence_identity_changed(void)
+{
+    if (!g_inited) return;
+    g_got_reply = FALSE;
+    g_boot_pending = TRUE;
+    g_owner = FALSE;
+    g_other_known = FALSE;
+    g_seq = 0;
+    wipe(g_key, sizeof(g_key));   // forces refresh_active to see a change
+    g_key_present = FALSE;
+    refresh_active();
+    if (g_active) enqueue_get();
 }

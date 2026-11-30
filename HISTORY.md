@@ -2448,6 +2448,27 @@ from the motion pack, so a right-facing grab drew motion frames 272-279
   finger. `release.yml` runs it on every push. `--dump DIR [--poses]` writes
   the painted pictures for a look.
 
+### Aimon (2026-11-30)
+
+Kim: v is now **Aimon**, a cross-platform cyber pet (exp and PvP later); the vim
+keyboard mouse is its Vim module; Tailmon leaves z. The program is `Aimon.exe`
+(`PRODUCT_NAME`; `APP_NAME` "vim mouse" stays for the registry, `%APPDATA%` folder
+and Run value). A build started as `vim.exe` (`update_take_new_name`) copies itself
+to `Aimon.exe`, moves `vim.ini/.run/.log` to the Aimon names, points Start with
+Windows at it, starts it and exits; `Aimon.exe` deletes `vim.exe`. Releases carry
+`Aimon.exe` and a `vim.exe` copy for old updaters; updates come from
+`kiiwoom8/aimon`. Sync left z: `aimon_net.c` registers the PC on the Aimon server
+(docs/SERVER.md; identity in `%APPDATA%\Aimon\device`), `tailmon_presence.c` and
+`zsync.c` use it (new sync base `Secretary\AimonSync` keyed by account, so a new
+empty account never clears local slots), and `aimon_pair.c` is the 기기 연결 window
+(tray menu; bubble 폰 연결 while the account has only this PC).
+
+- Verified on DESKTOP-R80NV8P: the build installed as `vim.exe` renamed itself,
+  carried the settings, log, run record and Run value, removed `vim.exe` and
+  registered. Lesson: a program started from a Claude desktop session runs in the
+  app's MSIX container and its `%APPDATA%` writes land in the app's private copy;
+  start it with a one-off scheduled task (`schtasks /Create ... /Run ... /Delete`).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
