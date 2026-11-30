@@ -2,16 +2,17 @@
 //
 // One window (tray "Aimon 계정...", bubble "Aimon 계정", and at start while this PC is not signed in): the account
 // as the server has it (Google address, the pet's EXP, every device of the account), Google sign-in or switching
-// accounts, 소환 (bring Tailmon to this PC) and the web page. Aimon works only with a Google account (2026-11-30:
-// the 6-digit link codes are gone). Network calls run in aimon_net.c's workers.
+// accounts, 소환 (bring Tailmon to this PC), the web page and its shop (상점; the phone's 계정 tab has the same
+// button). Aimon works only with a Google account (2026-11-30: the 6-digit link codes are gone). Network calls run
+// in aimon_net.c's workers.
 #include "common.h"
 #include <wchar.h>
 
 #define PAIR_CLASS L"AimonPairWindow"
 
-enum { PAIR_STATUS = 101, PAIR_WHO, PAIR_EXP, PAIR_LIST, PAIR_LOGIN, PAIR_REFRESH, PAIR_WEB, PAIR_SUMMON };
+enum { PAIR_STATUS = 101, PAIR_WHO, PAIR_EXP, PAIR_LIST, PAIR_LOGIN, PAIR_REFRESH, PAIR_WEB, PAIR_SUMMON, PAIR_SHOP };
 
-static HWND pair_wnd, status_text, who_text, exp_text, dev_list, login_btn, web_btn, summon_btn;
+static HWND pair_wnd, status_text, who_text, exp_text, dev_list, login_btn, web_btn, summon_btn, shop_btn;
 static HFONT font, mid_font;
 static UINT dpi;
 
@@ -35,6 +36,7 @@ static void set_buttons(void)
                               : signed_in ? L"다른 Google 계정으로 바꾸기" : L"Google 계정으로 로그인");
     EnableWindow(login_btn, !aimon_login_running());
     EnableWindow(web_btn, signed_in);
+    EnableWindow(shop_btn, signed_in);
     EnableWindow(summon_btn, signed_in && tailmon_presence_can_summon());
 }
 
@@ -60,8 +62,9 @@ static LRESULT CALLBACK pair_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                            20, 90, 400, 92, font);
         login_btn = control(hwnd, L"BUTTON", L"", WS_TABSTOP | BS_DEFPUSHBUTTON, PAIR_LOGIN, 20, 190, 250, 30, font);
         control(hwnd, L"BUTTON", L"새로고침", WS_TABSTOP | BS_PUSHBUTTON, PAIR_REFRESH, 330, 190, 90, 30, font);
-        summon_btn = control(hwnd, L"BUTTON", L"이 PC로 소환", WS_TABSTOP | BS_PUSHBUTTON, PAIR_SUMMON, 20, 228, 195, 30, font);
-        web_btn = control(hwnd, L"BUTTON", L"Aimon 웹 열기", WS_TABSTOP | BS_PUSHBUTTON, PAIR_WEB, 225, 228, 195, 30, font);
+        summon_btn = control(hwnd, L"BUTTON", L"이 PC로 소환", WS_TABSTOP | BS_PUSHBUTTON, PAIR_SUMMON, 20, 228, 128, 30, font);
+        web_btn = control(hwnd, L"BUTTON", L"Aimon 웹 열기", WS_TABSTOP | BS_PUSHBUTTON, PAIR_WEB, 156, 228, 128, 30, font);
+        shop_btn = control(hwnd, L"BUTTON", L"상점", WS_TABSTOP | BS_PUSHBUTTON, PAIR_SHOP, 292, 228, 128, 30, font);
         control(hwnd, L"STATIC",
                 L"Aimon은 Google 계정으로만 써요. 같은 계정으로 로그인한 PC와 폰이 펫, EXP, 바로가기를 함께 쓰고, "
                 L"펫은 한 번에 한 화면에만 나타나요. 로그인하기 전에는 펫이 나오지 않아요.",
@@ -91,6 +94,10 @@ static LRESULT CALLBACK pair_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             aimon_web_open();
             SetWindowTextW(status_text, L"Aimon 웹을 여는 중...");
             return 0;
+        case PAIR_SHOP:   // the web page's shop (server/web.html), the same one the phone opens
+            aimon_web_open_at("shop");
+            SetWindowTextW(status_text, L"Aimon 상점을 여는 중...");
+            return 0;
         case PAIR_SUMMON:
             tailmon_presence_summon();
             SetWindowTextW(status_text, L"Tailmon을 이 PC로 부르는 중... 다른 화면에서 걸어 나간 뒤 들어와요.");
@@ -102,7 +109,7 @@ static LRESULT CALLBACK pair_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         break;
     case WM_DESTROY:
         KillTimer(hwnd, 1);
-        pair_wnd = status_text = who_text = exp_text = dev_list = login_btn = web_btn = summon_btn = NULL;
+        pair_wnd = status_text = who_text = exp_text = dev_list = login_btn = web_btn = summon_btn = shop_btn = NULL;
         if (font) DeleteObject(font);
         if (mid_font) DeleteObject(mid_font);
         font = mid_font = NULL;
@@ -158,8 +165,8 @@ static void set_utf8(HWND wnd, const char *s)
 }
 
 // whoami's answer (aimon_net.c): lines is UTF-8, one device per line.
-void aimon_pair_show_account(BOOL ok, const char *email, long long exp, int devices, const char *lines,
-                             const char *why)
+void aimon_pair_show_account(BOOL ok, const char *email, long long exp, long long coins, int devices,
+                             const char *lines, const char *why)
 {
     WCHAR text[200];
     const char *p;
@@ -175,7 +182,7 @@ void aimon_pair_show_account(BOOL ok, const char *email, long long exp, int devi
     }
     if (email && email[0]) set_utf8(who_text, email);
     else SetWindowTextW(who_text, L"로그인 전 (Google 계정으로 로그인하세요)");
-    _snwprintf(text, 200, L"Tailmon EXP %I64d   ·   기기 %d대   ·   펫은 한 번에 한 화면에만", exp, devices);
+    _snwprintf(text, 200, L"Tailmon EXP %I64d   ·   %I64d 코인   ·   기기 %d대", exp, coins, devices);
     text[199] = 0;
     SetWindowTextW(exp_text, text);
     for (p = lines; p && *p;) {

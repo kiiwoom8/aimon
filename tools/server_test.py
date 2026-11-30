@@ -4,8 +4,11 @@ Signs a throwaway "PC" and "phone" in with one made-up Google address (the sign-
 the shared secret, ~/.config/aimon/login-secret), checks that register and pairing are gone and a forged signature is
 refused, the handoff (claim, renew, send, summon, release: a new holder is `clear` only after the last one released
 her), the slots document (put, get, baseSeq conflict), `wait` waking within a second of a write made by the other
-device, webCode, and that forgetting the last device removes the account (its key is refused afterwards). Exp: 1 per 60 s on screen, never more than the time that passed (waits 61 s). Every test device is
-forgotten at the end, so nothing stays on the server. Keys are never printed.
+device, webCode, and that forgetting the last device removes the account (its key is refused afterwards). Exp: 1 per 60 s on screen, never more than the time that passed (waits 61 s). The shop: the
+catalog, put refused on wallet / inventory / ledger / catalog, a forged grant refused, buying without enough coins
+(nothing changes), coins from exp and from a signed grant, a respec bought with them (stats back to 0, one ledger
+entry), the same purchase sent twice at once (charged once) and again later (answered as a repeat), an item not on
+sale refused. Every test device is forgotten at the end, so nothing stays on the server. Keys are never printed.
 
     python -X utf8 tools/server_test.py [URL]
 """
@@ -24,9 +27,15 @@ URL = "https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq
 
 def call(fn, *args, key=None, timeout=60):
     body = json.dumps({"fn": fn, "args": list(args), **({"t": key} if key else {})}).encode()
-    req = urllib.request.Request(URL, data=body, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        out = json.loads(r.read().decode("utf-8"))
+    # text/plain like the clients, and a User-Agent of our own: on 2026-12-01 Apps Script answered a POST with 403 when
+    # it was application/json or came with Python's default "Python-urllib/3.x" User-Agent
+    req = urllib.request.Request(URL, data=body, headers={"Content-Type": "text/plain;charset=utf-8",
+                                                          "User-Agent": "aimon-server-test"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            out = json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:   # 403 = Apps Script refused the request itself (scope, version just moved)
+        raise AssertionError(f"{fn}: HTTP {e.code} from {e.url[:60]}") from None
     return out
 
 
@@ -165,6 +174,62 @@ def main() -> int:
         check("exp never runs ahead of the clock", r2["exp"] == r1["exp"], f"{r1.get('exp')} -> {r2.get('exp')}")
         check("whoami shows the exp", ok("whoami", key=moved["key"])["exp"] == r2["exp"])
         del r0
+
+        # the shop: coins only the server writes; a purchase is checked and applied under the script lock
+        def grant(coins, exp, note):
+            ts = str(int(time.time() * 1000))
+            sig = hmac.new(secret.encode(), "\n".join(["grant", email, str(coins), str(exp), note, ts]).encode(), hashlib.sha256).hexdigest()
+            return call("grant", email, coins, exp, note, ts, sig)
+
+        def req():
+            return "t-" + secrets.token_hex(8)
+
+        cat = ok("get", "catalog", key=pc["key"])["value"]
+        items = {it["id"]: it for it in cat["items"]}
+        check("catalog: respec on sale, the battle form shown but not sold", items["respec"]["on"] and items["respec"]["price"] > 0 and not items["battle-form"]["on"], str(cat)[:200])
+        price = items["respec"]["price"]
+        for path in ("wallet", "inventory", "ledger", "catalog"):
+            r = call("put", path, {"coins": 99999}, key=pc["key"])
+            check(f"put {path} refused", not r.get("ok") and r["error"].startswith("invalid_argument"), str(r))
+        bad = call("grant", email, 999, 0, "forged", str(int(time.time() * 1000)), "0" * 64)
+        check("forged grant refused", not bad.get("ok") and bad["error"].startswith("auth"), str(bad))
+        sh = ok("shop", key=pc["key"])
+        check("a new wallet: coins from exp only", sh["coins"] == r2["exp"] // sh["coinExp"] and sh["paidOpen"] is False, str(sh)[:200])
+        first = call("buy", "respec", req(), price, key=pc["key"])
+        check("respec refused with nothing to reset", not first.get("ok") and first["error"].startswith("invalid_argument"), str(first))
+        g = grant(0, 35, "server_test exp")
+        check("signed grant of exp", g.get("ok") and g["v"]["exp"] == r2["exp"] + 35, str(g))
+        pts = ok("allocate", "str", 2, key=pc["key"])
+        check("a device spends stat points", pts["stats"]["str"] == 2, str(pts))
+        sh = ok("shop", key=pc["key"])
+        poor = call("buy", "respec", req(), price, key=pc["key"])
+        sh2 = ok("shop", key=pc["key"])
+        check("buy without enough coins refused, nothing changes", not poor.get("ok") and "코인이 모자라요" in poor["error"] and sh2["coins"] == sh["coins"] and sh2["ledger"] == sh["ledger"], str(poor))
+        g = grant(price + 10, 0, "server_test coins")
+        have = ok("shop", key=pc["key"])["coins"]
+        check("signed grant of coins", g.get("ok") and have == sh["coins"] + price + 10, f"{g} {have}")
+        rid, answers = req(), []
+
+        def buyer():
+            answers.append(call("buy", "respec", rid, price, key=pc["key"]))
+
+        ths = [threading.Thread(target=buyer) for _ in range(2)]
+        for t in ths:
+            t.start()
+        for t in ths:
+            t.join(60)
+        oks = [a["v"] for a in answers if a.get("ok")]
+        check("the same purchase sent twice at once: both answered, one charged", len(oks) == 2 and sorted(bool(v.get("repeat")) for v in oks) == [False, True], str(answers)[:300])
+        after = ok("shop", key=pc["key"])
+        buys = [e for e in after["ledger"] if e["kind"] == "buy"]
+        check("charged once: one ledger entry, balance down by the price", after["coins"] == have - price and len(buys) == 1 and buys[0]["delta"] == -price and buys[0]["bal"] == after["coins"], str(after["ledger"])[:300])
+        st = ok("get", "stats", key=pc["key"])["value"]
+        check("respec put the stats back to 0", all(not st.get(k) for k in ("str", "agi", "int", "vit")), str(st))
+        rep = ok("buy", "respec", rid, price, key=pc["key"])
+        check("the same request later is a repeat, not charged", rep.get("repeat") is True and rep["coins"] == after["coins"], str(rep)[:200])
+        off = call("buy", "battle-form", req(), key=pc["key"])
+        check("an item not on sale is refused", not off.get("ok") and off["error"].startswith("invalid_argument"), str(off))
+        check("whoami shows the coins", ok("whoami", key=pc["key"])["coins"] == after["coins"])
 
         f = ok("forget", phone["device"], key=pc["key"])
         check("pc forgets the phone", f["forgotten"] == phone["device"])

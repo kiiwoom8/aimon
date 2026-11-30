@@ -2652,6 +2652,55 @@ generation is terrible. always use chatgpt and gemini for that".
 - Lessons: art is generated with ChatGPT and Gemini, never drawn in code (the code-drawn concept is only a guide).
   Check a new design against existing characters before it spreads into briefs and data.
 
+### The shop: coins, a ledger and a respec (2026-12-01)
+
+Kim: "i will sell in app item for maintaining evo3- on the screen but right now i'm not considering. i also want to
+implement in app shop".
+- **Server** (`server/Code.js` section "shop", docs/SERVER.md "Shop"): `wallet`, `ledger` (numbered entries, the
+  last 30 kept) and `inventory` documents only the server writes; the price list `CATALOG_`, served as `get catalog`;
+  `shop`, `buy` (item, request id, price: a known request id is answered as a repeat and not charged, a changed price
+  is refused, the item's check, the charge and the effect are written in one `setProperties` call by `commit_`, and
+  a refused purchase writes nothing), `allocate` for devices (the web page's +1 shares `allocate_`), and `grant`
+  (coins and exp, signed with the sign-in secret, each signature once: support and the tests). `put` refuses
+  `wallet`, `ledger`, `inventory` and `catalog`. Coins: 1 per 10 exp, turned into coins when the shop is read (one
+  `play` entry per visit; exp from before the shop counts); PvP 5 a win, 1 a loss for 10 matches a day is ready for
+  the match function (`pvpCoins_`). Items: 능력치 초기화 (30 coins, refused while no point is allocated); 배틀 모습
+  유지 listed with `on: false`. Paid coins: `PAID_ON` false; `paidCredit_` books a confirmed payment once per order
+  into `wallet.paid` (free coins are spent first so paid ones stay refundable).
+- **Clients**: the web page's 상점 card (balance, items with the reason one cannot be bought, a confirm, the request
+  id kept until the server answers, 코인 내역) and `#c=..&p=shop`; the PC's Aimon 계정 window shows the coins and has
+  상점 (`aimon_web_open_at("shop")`), the phone's 계정 tab the same (`WebActivity` extra `page`). The bubbles keep
+  Aimon 웹, which reaches the same page, so both bubbles stay as they were. `WebActivity` got a `WebChromeClient`:
+  without one the WebView shows no `confirm()` dialog and answers no, so on the phone the shop's question, and since
+  2026-11-30 the page's Quit / shutdown items, could never go ahead.
+- **Law** (docs/SPECIES.md 9.1, checked against law.go.kr and the ministries on 2026-12-01): business registration,
+  the mail-order report and its exemption, withdrawal and refunds for digital content (전자상거래법 제17조 제2항 제5호
+  and 제6항), records for 5 years, a GRAC rating (GitHub Releases is not a self-rating store), probability disclosure
+  and, since 2025-08-01, damages up to 3 times (게임산업법 제33조의2), no cash-out (제32조 제1항 제7호), coins outside
+  전자금융거래법's prepaid means while they buy only Aimon's items. Corrected the earlier line that a Play app must use
+  Play Billing: Korean users may be offered alternative billing, and Aimon's APK is not on Play.
+- **Incident**: version 6 locked every visitor of the API out for about 10 minutes (an "access denied" page, 403, for
+  GET and POST; phones and PCs could not reach the server). Cause: Apps Script infers the OAuth scopes from the
+  source text, comments included, and the paid-coins comment named the URL fetch service, so the new version needed
+  a scope the owner had never granted. The live deployment went back to version 5; the comment was reworded (version
+  7); `tools/deploy_server.sh` now refuses a server file that names a service the API has no scope for, and waits
+  until a moved deployment answers before it tests (a deployment moved to a new version answered 403 for one to four
+  minutes). Version 7 was tested on a throwaway deployment before the live one moved.
+- Also seen on 2026-12-01: Apps Script refused POSTs sent as `application/json` or with Python's default
+  `Python-urllib` User-Agent (403, same deployment, same minute as `text/plain` with another agent passing). The
+  clients already post `text/plain` with their own agents; `tools/server_test.py` now does too.
+- Verified: `server/Code.js` in node with mocked Apps Script services (30 checks: refusals write nothing, a double
+  submit charges once, the ledger trims at 30 and stays under 9 KB, `forget` removes the shop documents); live
+  `tools/server_test.py` 55/55 on a throwaway deployment of version 7 and again on the live one; the Windows build
+  compiles with `-Werror` (MinGW.org GCC 6.3) and links. The live page, opened with a throwaway account's one-time
+  link and `&p=shop`, scrolled to the shop card and showed 33 coins, the respec at 30, the battle form as 준비 중 and
+  the coin history (+30 grant, +3 play), and the button asked "능력치 초기화을(를) 30 코인에 살까요?". Not verified by
+  hand: a purchase clicked on the page (the browser pane answers every confirm() with no) and the phone's 상점
+  button (the Android CI builds the app and runs its UI tests).
+- Lessons: Apps Script reads comments for scopes, so a server file never names a service it does not use; test a
+  new server version on a throwaway deployment before moving the live one, because a bad version is an outage for
+  every device at once.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3766,6 +3815,17 @@ last ten are all `worktree-agent-*` into `element-hints`.
 - **`vim.ico` is committed.** CI uses it as is; regenerate with `make icon`
   after changing `tools/make_icon.c` (`394b361`, `8d7fcde`, `4114c5f`).
 
+### Server (Apps Script)
+
+- **Scopes come from the source text.** Apps Script infers OAuth scopes from every file, comments included; naming
+  an unused service (the URL fetch service in a comment, 2026-12-01) made the API answer every visitor "access
+  denied" until rolled back. `tools/deploy_server.sh` refuses such a name in `server/`.
+- **Test a new version off the live address.** `clasp deploy --versionNumber N` without `--deploymentId` makes a
+  throwaway deployment; run `tools/server_test.py <its URL>`, then move the live one, then `clasp undeploy` the
+  throwaway. A moved deployment answers 403 for a minute or more; the deploy script waits for it.
+- **Money and coins are written only by the server**, all documents of one change in one `setProperties` call, and
+  every purchase carries a request id so a double click or a retry is answered, not charged twice.
+
 ### Process (agents and vibe coding)
 
 - **Contract first.** Phase 1 worked because `common.h` was written before
@@ -4189,6 +4249,14 @@ A switch the user can change is shared by every device of the account (Kim, 2026
 between environment"). `config.c` (default, parse, template), `zsync.c` (`pet_key`/`pet_wkey`, `format_pet`,
 `PET_KEYS`), the phone (`TailmonService.applyPet`/`putPet`, `Account.pet`), docs/SERVER.md (`pet` document),
 README. A new key keeps old values readable: a client that does not know a key leaves it in the document.
+
+### Add or change a shop item
+
+`server/Code.js`: an entry in `CATALOG_` (id, name, desc, price, kind, on) and, for an instant item, its `check` and
+`apply` in `EFFECTS_`; a kept or timed item also needs its inventory entry and use (not built yet). Then a check in
+`tools/server_test.py`, docs/SERVER.md "Shop" and README "Coins and the shop". The web page lists the catalog as
+it is, so both apps show it without a release. A random item needs its probability table on the page first
+(docs/SPECIES.md 9.1 item 7); anything paid waits for 9.1.
 
 ### Add a species, form or animation
 

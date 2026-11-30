@@ -8,6 +8,8 @@
  *             screen)
  *   slots     the 바로가기 shortcut slots {slots: {"1": "label | target", ...}, updated, by}
  *   stats     points spent on the pet's stats; pvp the PvP record (the web page, web.html)
+ *   wallet, ledger, inventory  the shop's coins, every change of them, and kept items: written by this server only
+ *             (section "shop"); catalog is the shop's price list, the same for everyone (CATALOG_)
  *   m-<dev>   each device's menu (the PC tray menu, the phone's switches) for the web page; c-<dev> a command for it
  *   other small documents a client stores with put (<= 8,000 characters of JSON each)
  * Every write bumps the account's change number, so a device long-polling `wait` hears of it within ~0.5 s.
@@ -37,6 +39,12 @@ var A = {
   LOGIN_TTL: 900000,        // a sign-in started on a device must finish within 15 minutes
   LOGIN_PER_MIN: 60,        // sign-ins started per minute, all callers together
   EXP_MS: 60000,            // 1 exp per minute on screen
+  COIN_EXP: 10,             // 1 coin per 10 exp: 6 coins an hour on a lit screen, converted when the shop is read
+  LEDGER_KEEP: 30,          // ledger entries kept per account (Script Properties; numbered, so a gap shows)
+  REQ_KEEP: 20,             // purchase request ids remembered per account: a repeated id is answered, not charged
+  GRANT_MAX: 100000,        // coins or exp in one signed grant (support, compensation, tests)
+  GRANT_TTL: 300000,
+  PAID_ON: false,           // paid coins: off until the payment provider and the legal steps are done (docs/SPECIES.md 9)
   LOGIN_URL: 'https://script.google.com/macros/s/AKfycbytKLFDVf8lfg4mc7qAu3tL1iOmQvhRdsbRYBREpnzQ49c4QyjrSDIiNywo9SsYWzMg/exec',
   WEB_URL: 'https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec',
   REASONS: { input: 1, unlock: 1, send: 1, lease: 1, first: 1, start: 1, login: 1, summon: 1 },
@@ -60,9 +68,9 @@ function doGet(e) {
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
 
-var PUBLIC_ = { hello: 1, loginStart: 1, loginDone: 1, loginPoll: 1 };
+var PUBLIC_ = { hello: 1, loginStart: 1, loginDone: 1, loginPoll: 1, grant: 1 };   // grant: signed with the secret
 var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim: 1, send: 1, renew: 1, presence: 1,
-                release: 1, summon: 1, webCode: 1 };
+                release: 1, summon: 1, webCode: 1, shop: 1, buy: 1, allocate: 1 };
 var UNSIGNED_OK_ = { whoami: 1, forget: 1 };   // a device of an account without a Google address may only do these
 var GONE_ = { register: 1, pairJoin: 1, pairCode: 1 };
 
@@ -385,7 +393,7 @@ var API_ = {
     var acct = read_('a:' + me.account);
     var pres = presence_(me.account);
     return { account: me.account, device: me.device, kind: me.kind, name: me.name, now: Date.now(),
-      email: acct.email || '', exp: Number(pres.exp) || 0,
+      email: acct.email || '', exp: Number(pres.exp) || 0, coins: coinsNow_(me.account),
       devices: Object.keys(acct.devs).map(function (id) {
         var d = acct.devs[id];
         return { device: id, kind: d.kind, name: d.name, seen: d.s || 0, me: id === me.device };
@@ -416,6 +424,7 @@ var API_ = {
   get: function (me, path) {
     path = checkPath_(path);
     if (path === 'presence') return { seq: seq_(me.account), value: presenceOut_(presence_(me.account), Date.now()) };
+    if (path === 'catalog') return { seq: CATALOG_.ver, value: CATALOG_, at: 0, by: 'server' };
     var d = read_(docKey_(me.account, path));
     return d ? { seq: d.seq, value: d.value, at: d.at, by: d.by } : { seq: 0, value: null };
   },
@@ -425,7 +434,8 @@ var API_ = {
   put: function (me, path, value, baseSeq) {
     path = checkPath_(path);
     if (path === 'presence') throw new Error('invalid_argument: presence changes through claim / send / renew');
-    if (path === 'stats' || path === 'pvp') throw new Error('invalid_argument: stats and pvp change on the web page');
+    if (path === 'stats' || path === 'pvp') throw new Error('invalid_argument: stats and pvp change through allocate and the shop');
+    if (SERVER_DOCS_[path]) throw new Error('invalid_argument: ' + path + ' is written by the server only (shop, buy)');
     var text = JSON.stringify(value === undefined ? null : value);
     if (text.length > A.DOC_MAX) throw new Error('invalid_argument: a document is at most 8,000 characters');
     return locked_(function () {
@@ -533,8 +543,294 @@ var API_ = {
     });
   },
 
-  presence: function (me) { return presenceOut_(presence_(me.account), Date.now()); }
+  presence: function (me) { return presenceOut_(presence_(me.account), Date.now()); },
+
+  /* ---- the shop (section "shop" below): read it, buy, and spend stat points ---- */
+
+  shop: function (me) { return shop_(me.account, me.device); },
+
+  /* item id, request id (8-64 of A-Z a-z 0-9 _ -, new for every purchase the user starts; a repeat is answered
+     with `repeat` and not charged again), price the user saw (refused when it changed) */
+  buy: function (me, item, req, price) { return buy_(me.account, me.device, item, req, price); },
+
+  allocate: function (me, stat, n) { allocate_(me.account, stat, n, me.device); return points_(me.account); },
+
+  /* support and tests: coins (may be negative, never below 0) and exp for the account of `email`, signed by the
+     owner with the sign-in secret: HMAC-SHA256(secret, the lines grant, email, coins, exp, note, ts) */
+  grant: function (me, email, coins, exp, note, ts, sig) { return grant_(email, coins, exp, note, ts, sig); }
 };
+
+/* ------------------------------------------------------------------ shop
+ *
+ * Coins are a soft currency that only this server writes (docs/SERVER.md "Shop", docs/SPECIES.md 9).
+ *   earned   1 coin per A.COIN_EXP exp the pet earned on a lit screen (6 an hour). Converted when the account's shop
+ *            is read or something is bought: one `play` ledger entry per visit, not one a minute. Existing exp counts
+ *            (a new wallet starts at exp 0). PvP results add PVP_COINS_ once matches exist (pvpCoins_).
+ *   spent    buy: the item's checks, the price and the effect are decided and written together under the script
+ *            lock, in one setProperties call (commit_); a refused purchase writes nothing.
+ *   granted  grant: signed by the owner (support, compensation, tests).
+ *   paid     off (A.PAID_ON); paidCredit_ is the one place a verified payment would add coins.
+ * Every change is a numbered ledger entry {n, at, kind, delta, bal, ...}; the account keeps the last A.LEDGER_KEEP
+ * (Script Properties are small; the formal service keeps all of them). Clients and the web page only ask: put
+ * refuses wallet, ledger, inventory and catalog, and stats change only through allocate and the shop. */
+
+var SERVER_DOCS_ = { wallet: 1, ledger: 1, inventory: 1, catalog: 1 };
+
+/* The price list. It lives in this file so a price change is a reviewed commit, deployed with the server; `get
+   catalog` and `shop` serve it. kind: instant (the effect happens at purchase, EFFECTS_) or timed (planned: kept in
+   the inventory until `hours` pass). on: false = shown as coming, never sold. */
+var CATALOG_ = {
+  ver: 1,
+  currency: '코인',
+  items: [
+    { id: 'respec', name: '능력치 초기화', price: 30, kind: 'instant', on: true,
+      desc: '나눠 준 능력치 포인트를 모두 돌려받아요. 처음부터 다시 나눌 수 있어요.' },
+    // Kim 2026-12-01: an item that keeps a battle form (evo3+) on the screen. Design: docs/SPECIES.md 4.2 and 9 (the
+    // server keeps display {form, until} in the pet's state; battle forms then need their life clips).
+    { id: 'battle-form', name: '배틀 모습 유지', price: null, kind: 'timed', hours: 24, on: false,
+      desc: '배틀에서 진화한 모습(3단계 이상)을 24시간 동안 화면에 보여 줘요.', soon: '배틀이 열리면 판매해요' }
+  ]
+};
+
+/* what an instant item checks (a reason it cannot be bought now, or '') and does (documents to write) */
+var EFFECTS_ = {
+  respec: {
+    check: function (aid) { return statSpent_(docValue_(aid, 'stats')) > 0 ? '' : '되돌릴 능력치가 없어요'; },
+    apply: function (aid, docs) { docs.stats = { str: 0, agi: 0, int: 0, vit: 0 }; }
+  }
+};
+
+var PVP_COINS_ = { win: 5, loss: 1, daily: 10 };   // per match, for at most `daily` matches a day (Korea time)
+
+function docValue_(aid, path) { var d = read_(docKey_(aid, path)); return d ? d.value : null; }
+
+function catalogItem_(id) {
+  for (var i = 0; i < CATALOG_.items.length; i++) if (CATALOG_.items[i].id === id) return CATALOG_.items[i];
+  return null;
+}
+
+function statSpent_(v) {
+  var s = 0;
+  Object.keys(A.STATS).forEach(function (k) { s += Math.max(0, Number(v && v[k]) || 0); });
+  return s;
+}
+
+/* the account's wallet as stored, with every field (reqs: [request id, item, ledger n] of recent purchases) */
+function walletOf_(aid) {
+  var w = { coins: 0, paid: 0, n: 0, expPaid: 0, earned: 0, spent: 0, granted: 0, bought: 0, pvpDay: '', pvpN: 0, reqs: [] };
+  var v = docValue_(aid, 'wallet') || {};
+  Object.keys(w).forEach(function (k) { if (v[k] !== undefined && v[k] !== null) w[k] = v[k]; });
+  return w;
+}
+
+function playCoins_(w, exp) { return Math.max(0, Math.floor(((Number(exp) || 0) - w.expPaid) / A.COIN_EXP)); }
+
+/* the balance with the play coins not converted yet (no write): whoami and the web page's status */
+function coinsNow_(aid) { var w = walletOf_(aid); return w.coins + playCoins_(w, presence_(aid).exp); }
+
+/* a ledger entry: the balance changes by delta now; numbered after the wallet's last one */
+function entry_(w, kind, delta, extra) {
+  w.coins += delta;
+  w.n += 1;
+  var e = { n: w.n, at: Date.now(), kind: kind, delta: delta, bal: w.coins };
+  Object.keys(extra || {}).forEach(function (k) { if (extra[k] !== undefined && extra[k] !== '') e[k] = extra[k]; });
+  return e;
+}
+
+/* Under the script lock: writes the wallet (w, null = unchanged), its new ledger entries and the other changed
+   documents of the account ({path: value}; presence is stored as it is) in one setProperties call with one new change
+   number, so a device's long poll hears of all of them together. */
+function commit_(aid, w, entries, docs, by) {
+  var now = Date.now(), n = seq_(aid) + 1, batch = {};
+  if (entries.length) {
+    var list = ((docValue_(aid, 'ledger') || {}).entries || []).concat(entries);
+    while (list.length > A.LEDGER_KEEP) list.shift();
+    docs.ledger = { entries: list };
+  }
+  if (w) docs.wallet = w;
+  Object.keys(docs).forEach(function (p) {
+    batch[docKey_(aid, p)] = JSON.stringify(p === 'presence' ? docs[p] : { seq: n, value: docs[p], at: now, by: by });
+  });
+  batch['q:' + aid] = String(n);
+  props_().setProperties(batch);
+  cache_().put('q:' + aid, String(n), 21600);
+  return n;
+}
+
+/* converts the exp earned since the last visit into coins (wallet w, changed in place) */
+function settle_(aid, w, entries) {
+  var gain = playCoins_(w, presence_(aid).exp);
+  if (!gain) return false;
+  var from = w.expPaid;
+  w.expPaid += gain * A.COIN_EXP;
+  w.earned += gain;
+  entries.push(entry_(w, 'play', gain, { note: 'EXP ' + from + '-' + w.expPaid }));
+  return true;
+}
+
+/* why item `it` cannot be bought now with `coins`, or '' */
+function blocked_(aid, it, coins) {
+  if (!it.on) return it.soon || '아직 팔지 않는 상품이에요';
+  var fx = EFFECTS_[it.id], why = fx && fx.check ? fx.check(aid) : '';
+  if (why) return why;
+  if (coins < it.price) return '코인이 모자라요 (' + it.price + ' 코인 필요, 지금 ' + coins + ' 코인)';
+  return '';
+}
+
+/* what the shop shows: balance, items with whether each can be bought, the inventory and the last 10 ledger entries */
+function shopView_(aid, w) {
+  var exp = Number(presence_(aid).exp) || 0, coins = w.coins + playCoins_(w, exp);
+  var ledger = (docValue_(aid, 'ledger') || {}).entries || [];
+  return {
+    now: Date.now(), currency: CATALOG_.currency, catalog: CATALOG_.ver, coins: coins, paid: w.paid,
+    coinExp: A.COIN_EXP, nextCoin: A.COIN_EXP - (Math.max(0, exp - w.expPaid) % A.COIN_EXP), paidOpen: A.PAID_ON,
+    items: CATALOG_.items.map(function (it) {
+      var o = JSON.parse(JSON.stringify(it));
+      o.why = blocked_(aid, it, coins);
+      o.can = !o.why;
+      return o;
+    }),
+    inventory: (docValue_(aid, 'inventory') || {}).items || {},
+    ledger: ledger.slice(-10).reverse()
+  };
+}
+
+function shop_(aid, by) {
+  var w = walletOf_(aid);
+  if (playCoins_(w, presence_(aid).exp) > 0) {
+    w = locked_(function () {
+      var x = walletOf_(aid), entries = [];
+      if (settle_(aid, x, entries)) commit_(aid, x, entries, {}, by);
+      return x;
+    });
+  }
+  return shopView_(aid, w);
+}
+
+function buy_(aid, by, itemId, req, price) {
+  itemId = String(itemId || '');
+  req = String(req || '');
+  if (!/^[0-9A-Za-z_-]{8,64}$/.test(req)) throw new Error('invalid_argument: a purchase needs a request id (8-64 of A-Z a-z 0-9 _ -)');
+  var it = catalogItem_(itemId);
+  if (!it) throw new Error('not_found: 그런 상품은 없어요');
+  return locked_(function () {
+    var w = walletOf_(aid), entries = [], docs = {}, view;
+    for (var i = 0; i < w.reqs.length; i++) {
+      if (w.reqs[i][0] !== req) continue;   // the same purchase sent again (a double click, a retried request)
+      view = shopView_(aid, w);
+      view.repeat = true; view.bought = w.reqs[i][1]; view.n = w.reqs[i][2];
+      return view;
+    }
+    if (it.on && price !== undefined && price !== null && price !== '' && Number(price) !== it.price)
+      throw new Error('invalid_argument: 가격이 바뀌었어요 (지금 ' + it.price + ' 코인). 다시 확인하세요');
+    var why = blocked_(aid, it, w.coins + playCoins_(w, presence_(aid).exp));
+    if (why) throw new Error('invalid_argument: ' + why);
+    if (it.kind !== 'instant' || !EFFECTS_[it.id]) throw new Error('internal: ' + it.id + ' cannot be delivered yet');
+    settle_(aid, w, entries);
+    var fromPaid = Math.max(0, it.price - (w.coins - w.paid));   // free coins go first; paid ones stay refundable
+    w.paid -= fromPaid;
+    w.spent += it.price;
+    var e = entry_(w, 'buy', -it.price, { item: it.id, req: req, paid: fromPaid || undefined });
+    entries.push(e);
+    EFFECTS_[it.id].apply(aid, docs);
+    w.reqs.push([req, it.id, e.n]);
+    while (w.reqs.length > A.REQ_KEEP) w.reqs.shift();
+    commit_(aid, w, entries, docs, by);
+    view = shopView_(aid, w);
+    view.bought = it.id; view.n = e.n;
+    return view;
+  });
+}
+
+/* PvP income, for the match function when matches exist (docs/SPECIES.md 6): call it under the lock with the
+   wallet being changed; the caller commits. Returns the coins added. */
+function pvpCoins_(w, won, entries) {
+  var day = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
+  if (w.pvpDay !== day) { w.pvpDay = day; w.pvpN = 0; }
+  if (w.pvpN >= PVP_COINS_.daily) return 0;
+  var c = won ? PVP_COINS_.win : PVP_COINS_.loss;
+  w.pvpN += 1;
+  w.earned += c;
+  entries.push(entry_(w, 'pvp', c, { note: won ? 'win' : 'loss' }));
+  return c;
+}
+
+function grant_(email, coins, exp, note, ts, sig) {
+  email = String(email || '').trim().toLowerCase();
+  var c = Math.trunc(Number(coins) || 0), x = Math.trunc(Number(exp) || 0), raw = String(note || '');
+  if (!/^[^@\s]+@[^@\s]+$/.test(email) || Math.abs(Date.now() - Number(ts)) > A.GRANT_TTL ||
+      !sameHex_(String(sig || ''), hmacHex_(['grant', email, String(c), String(x), raw, String(ts)].join('\n'))))
+    throw new Error('auth: the grant could not be verified');
+  if (Math.abs(c) > A.GRANT_MAX || x < 0 || x > A.GRANT_MAX || (!c && !x)) throw new Error('invalid_argument: grant 1-100000 coins or exp');
+  if (cache_().get('gr:' + sig)) throw new Error('invalid_argument: this grant was already used');
+  cache_().put('gr:' + sig, '1', Math.ceil(A.GRANT_TTL / 1000) * 2);
+  var aid = props_().getProperty(googleKey_(email));
+  if (!aid || !read_('a:' + aid)) throw new Error('not_found: no Aimon account for that address');
+  return locked_(function () {
+    var w = walletOf_(aid), entries = [], docs = {}, pres = presence_(aid);
+    if (x) { pres.exp = (Number(pres.exp) || 0) + x; docs.presence = pres; }
+    if (c) {
+      if (w.coins + c < 0) throw new Error('invalid_argument: the balance would go below 0');
+      w.granted += c;
+      entries.push(entry_(w, 'grant', c, { note: cleanName_(raw, 'grant') }));
+    }
+    commit_(aid, c ? w : null, entries, docs, 'grant');
+    return { coins: w.coins + playCoins_(w, pres.exp), exp: Number(pres.exp) || 0 };
+  });
+}
+
+/* ---- paid coins: OFF (A.PAID_ON false). Before it opens, docs/SPECIES.md 9: the payment provider contract,
+ * business registration and the mail-order report, withdrawal and refund terms shown at purchase, the game rating,
+ * probability disclosure for any random item, and a store that keeps payment records for 5 years.
+ * Flow then: the web page (never the app: no card data ever passes through Aimon) asks for an order (an order id the
+ * server makes, bound to the account and one of PAID_PACKS_); the provider's own checkout takes the payment and
+ * returns to the page with its payment key; the server confirms that payment with the provider's API using the
+ * provider secret (a Script Property, never in git), checks that the confirmed amount is the pack's price, and then
+ * paidCredit_ books the coins once per order. Confirming needs Apps Script's URL fetch service and its
+ * script.external_request scope: the owner authorises it once in the Apps Script editor before that deployment, or
+ * every call fails. Apps Script infers scopes from the source text, comments included: never name a service this
+ * script does not use yet, not even here (2026-12-01: naming the fetch service in this comment locked every visitor
+ * out with "access denied" until the line went). */
+var PAID_PACKS_ = { 'coins-100': { coins: 100, krw: null }, 'coins-550': { coins: 550, krw: null } };   // prices at launch
+
+/* r: a payment the provider confirmed {provider, order, account, pack, krw}; credits once per (provider, order) */
+function paidCredit_(r) {
+  if (!A.PAID_ON) throw new Error('not_found: 유료 코인은 아직 열리지 않았어요');
+  var pack = PAID_PACKS_[r && r.pack];
+  if (!pack || !pack.krw || Number(r.krw) !== pack.krw) throw new Error('invalid_argument: the paid amount is not the pack price');
+  if (!read_('a:' + r.account)) throw new Error('not_found: that account is gone; refund the payment');
+  return locked_(function () {
+    var key = 'pay:' + hash_(String(r.provider) + '\n' + String(r.order)), done = props_().getProperty(key);
+    if (done) return { repeat: true, n: Number(done) };
+    var w = walletOf_(r.account);
+    w.paid += pack.coins;
+    w.bought += pack.coins;
+    var e = entry_(w, 'paid', pack.coins, { item: r.pack, note: String(r.provider) + ' ' + String(r.order).slice(0, 64), krw: pack.krw });
+    commit_(r.account, w, [e], {}, 'paid');
+    props_().setProperty(key, String(e.n));
+    return { n: e.n, coins: w.coins };
+  });
+}
+
+/* level, points left and the allocated stats */
+function points_(aid) {
+  var lv = level_(Number(presence_(aid).exp) || 0), v = docValue_(aid, 'stats') || {}, stats = {};
+  Object.keys(A.STATS).forEach(function (k) { stats[k] = Math.max(0, Number(v[k]) || 0); });
+  return { level: lv.level, stats: stats, points: Math.max(0, (lv.level - 1) * A.POINTS_PER_LEVEL - statSpent_(stats)) };
+}
+
+/* spends n stat points on one stat (the web page's +1, a device's allocate) */
+function allocate_(aid, stat, n, by) {
+  stat = String(stat || '');
+  n = Math.floor(Number(n) || 1);
+  if (!A.STATS[stat] || n < 1 || n > 100) throw new Error('invalid_argument: 그런 능력치는 없어요');
+  locked_(function () {
+    if (points_(aid).points < n) throw new Error('invalid_argument: 남은 포인트가 없어요');
+    var v = docValue_(aid, 'stats') || {};
+    v[stat] = (Number(v[stat]) || 0) + n;
+    write_(docKey_(aid, 'stats'), { seq: bump_(aid), value: v, at: Date.now(), by: by });
+  });
+}
 
 /* ------------------------------------------------------------------ the web page (web.html via google.script.run)
  *
@@ -584,6 +880,7 @@ function status_(aid) {
   });
   return {
     now: now, email: acct.email || '', pet: 'Tailmon', exp: exp, level: lv.level, into: lv.into, need: lv.need,
+    coins: coinsNow_(aid), coinExp: A.COIN_EXP,
     stats: stats, statNames: A.STATS, points: Math.max(0, (lv.level - 1) * A.POINTS_PER_LEVEL - spent),
     power: lv.level * 10 + stats.str * 3 + stats.agi * 2 + stats.int * 2 + stats.vit * 3,
     pvp: { open: false, rating: Number(pv.rating) || 1000, wins: Number(pv.wins) || 0, losses: Number(pv.losses) || 0 },
@@ -628,17 +925,16 @@ var WEB_ = {
 
   /* spends n stat points on one stat */
   allocate: function (token, a) {
-    var s = webSession_(token), stat = String(a[0] || ''), n = Math.floor(Number(a[1]) || 1);
-    if (!A.STATS[stat] || n < 1 || n > 100) throw new Error('invalid_argument: 그런 능력치는 없어요');
-    locked_(function () {
-      var lv = level_(Number(presence_(s.a).exp) || 0), cur = read_(docKey_(s.a, 'stats')), v = (cur && cur.value) || {}, spent = 0;
-      Object.keys(A.STATS).forEach(function (k) { spent += Math.max(0, Number(v[k]) || 0); });
-      if ((lv.level - 1) * A.POINTS_PER_LEVEL - spent < n) throw new Error('invalid_argument: 남은 포인트가 없어요');
-      v[stat] = (Number(v[stat]) || 0) + n;
-      write_(docKey_(s.a, 'stats'), { seq: bump_(s.a), value: v, at: Date.now(), by: 'web' });
-    });
+    var s = webSession_(token);
+    allocate_(s.a, a[0], a[1], 'web');
     return status_(s.a);
   },
+
+  /* the shop: balance, items, inventory, recent coin history (converts the play coins earned since the last visit) */
+  shop: function (token) { return shop_(webSession_(token).a, 'web'); },
+
+  /* item, request id, the price shown; answers the shop after the purchase (`repeat` for a request already done) */
+  buy: function (token, a) { return buy_(webSession_(token).a, 'web', a[0], a[1], a[2]); },
 
   /* brings the pet to one device of the account */
   summon: function (token, a) {

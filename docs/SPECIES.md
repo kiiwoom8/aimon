@@ -147,13 +147,54 @@ The partner (evo2) is the pet on every screen from then on.
 - The screen shows stages 0-2 only. The egg does not walk: the brain keeps it in place (`egg_idle`, `egg_wobble`
   when touched or held) until it hatches.
 
-## 9. In-app shop (planned)
+## 9. In-app shop
 
 Owner, 2026-12-01: "i will sell in app item for maintaining evo3- on the screen but right now i'm not considering. i
-also want to implement in app shop". Base to build: a server-side wallet and inventory per account (every balance
-change a ledger entry the server writes; clients only ask), a catalog document, purchases checked and applied on the
-server, the shop on the web page and the phone app. Real money needs, before it goes live (Korea; check the current
-text before launch): a payment provider contract, business registration and mail-order business report (전자상거래법
-제12조), withdrawal and refund rules shown at purchase (같은 법 제17조), the game's rating classification (게임산업진흥에
-관한 법률 제21조), and probability disclosure for any random item (같은 법 제33조 제2항, since 2024-03-22). An app sold
-through Google Play must use Play Billing for digital items; outside Play the payment runs on the web page.
+also want to implement in app shop". Built 2026-12-01 (docs/SERVER.md "Shop"): a per-account wallet, ledger and
+inventory that only the server writes, the `catalog` price list, `shop` / `buy` checked and applied under the
+script lock, coins from play (1 per 10 exp; PvP later), the shop on the web page (the PC's Aimon 계정 and the phone's
+계정 tab open it at 상점). Items: 능력치 초기화 (30 coins). The display item **배틀 모습 유지** (`battle-form`: the
+battle form the pet last reached, evo3+, on the screen for 24 hours) is listed but not for sale: it needs PvP, the
+server's `display: {form, until}` in the pet's state (4.2), and life clips for the battle forms (docs/ANIMATION.md).
+Paid coins are switched off (`PAID_ON`).
+
+### 9.1 Before paid coins go live (Korea)
+
+Checked 2026-12-01 against law.go.kr and the ministries' notices; check the current text again before launch.
+
+1. **Payment provider contract** (e.g. Toss Payments; it needs the business registration below). Card data is
+   entered only in the provider's checkout on the web page, never in an Aimon app or on Aimon's server; the server
+   confirms each payment with the provider and credits once per order (docs/SERVER.md "Shop").
+2. **Business registration** (부가가치세법 제8조): selling continuously is a business; register with the tax office
+   (홈택스) within 20 days of starting. Prices include 10 % VAT.
+3. **Mail-order business report** (통신판매업 신고, 전자상거래법 제12조 제1항) at the city/district office. Exempt
+   while the previous year had fewer than 50 mail-order sales or the seller is a 간이과세자 (공정거래위원회 고시
+   「통신판매업 신고 면제 기준에 대한 고시」 제2조, 2022-4호); the law's other duties still apply: identity and terms
+   shown to buyers (제13조), records kept (제6조).
+4. **Withdrawal and refunds** (전자상거래법 제17조, 제18조): 7 days to withdraw (제17조 제1항). Digital content whose
+   supply has started is excepted (제17조 제2항 제5호) only when the seller states that clearly where it is sold and
+   offers a trial or similar (제17조 제6항, 시행령 제21조의2); otherwise withdrawal is not limited. Divisible content
+   stays withdrawable for the part not yet supplied (제5호 단서), so unspent paid coins are refundable: `wallet.paid`
+   is kept apart and free coins are spent first. Content not as described: 3 months from supply / 30 days from
+   noticing (제17조 제3항). Refund within 3 business days (제18조). A minor's purchase without a guardian's consent
+   can be cancelled (민법 제5조). The rules are shown on the purchase screen and in the terms.
+5. **Records** (전자상거래법 제6조, 시행령 제6조): payment and supply 5 years, contracts and withdrawals 5 years,
+   complaints 3 years, ads 6 months. Script Properties cannot hold that and `forget` deletes an account's documents,
+   so paid coins need the formal store first (docs/SERVER.md "Limits").
+6. **Game rating** (게임산업진흥에 관한 법률 제21조 제1항): a game is rated before it is distributed or offered, by the
+   게임물관리위원회 or a self-rating business (제21조의2; a store's IARC questionnaire covers only the copy that store
+   distributes). Aimon ships from GitHub Releases and its own server, so it needs a GRAC rating before PvP and paid
+   items open; the non-profit exception (제21조 제1항 제4호) ends when it charges money. Later content changes are
+   reported (제21조 제5항). Distributing an unrated game is prohibited (제32조 제1항 제1호).
+7. **Random items** (확률형 아이템, 같은 법 제33조 제2항, 시행령 제19조의2, in force 2024-03-22): every item paid for
+   directly or indirectly whose result is random shows its kinds and their probabilities in the game, on its website
+   and in ads. Since 2025-08-01 (제33조의2) the operator owes damages for a missing or false disclosure unless it
+   proves no fault, up to 3 times for intent. There are no random items now; adding one means adding its table first.
+8. **No cash-out**: coins never turn into money or move between accounts (running such an exchange as a business is
+   prohibited, 같은 법 제32조 제1항 제7호, 시행령 제18조의3). Coins buy only Aimon's own items, so they are not a
+   prepaid payment means under 전자금융거래법 제2조 제14호 (as amended, in force 2024-09-15: still only means used
+   to buy from someone other than the issuer); that changes if coins ever pay third parties.
+9. **Stores**: the Android app is an APK from GitHub Releases, so Google Play's billing rules do not apply. Listed on
+   Google Play, digital items would go through Play Billing or, for users in Korea, Google's alternative billing
+   (service fee 4 points lower; forcing one payment method is prohibited by 전기통신사업법 제50조 제1항 제9호, and on
+   2026-10-28 the 방송미디어통신위원회 fined Google 42.9 billion won and Apple 20.81 billion won under it).

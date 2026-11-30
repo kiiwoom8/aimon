@@ -5,7 +5,11 @@
 #   API      https://script.google.com/macros/s/$DEPLOYMENT/exec        (anonymous, runs as the owner)
 #   sign-in  https://script.google.com/macros/s/$LOGIN_DEPLOYMENT/exec  (any Google user, runs as that user)
 # Both projects get secret.js (the sign-in HMAC secret from ~/.config/aimon/login-secret; never in git) for the push
-# only. Then runs tools/server_test.py against the API. Needs a clasp login (npx @google/clasp@2.4.2 login).
+# only. Then waits until the moved API deployment answers (a deployment moved to a new version answers 403 for a
+# minute or more) and runs tools/server_test.py against it. Needs a clasp login (npx @google/clasp@2.4.2 login).
+# Apps Script infers the OAuth scopes from the source text, comments included: a server file that names a service
+# needing a new scope locks every visitor out ("access denied") until the owner authorises it in the editor, so the
+# push stops first when server/ names one (2026-12-01).
 #
 #   tools/deploy_server.sh ["description"]
 set -euo pipefail
@@ -21,6 +25,13 @@ SECRET=$(tr -d ' \r\n' < "$SECRET_FILE")
 trap 'rm -f "$ROOT/server/secret.js" "$ROOT/server-login/secret.js"' EXIT
 grep -q '"access": "ANYONE_ANONYMOUS"' "$ROOT/server/appsscript.json" || { echo "server/appsscript.json: the web app must be ANYONE_ANONYMOUS" >&2; exit 1; }
 grep -q '"executeAs": "USER_ACCESSING"' "$ROOT/server-login/appsscript.json" || { echo "server-login/appsscript.json: the sign-in page must run as the user" >&2; exit 1; }
+# the API uses only PropertiesService, CacheService, LockService, Utilities, ContentService and HtmlService
+if grep -nE '\b(UrlFetchApp|SpreadsheetApp|DriveApp|GmailApp|MailApp|DocumentApp|SlidesApp|FormApp|CalendarApp|ContactsApp|ScriptApp|Session|Jdbc|BigQuery|Drive)\b' \
+     "$ROOT"/server/*.js "$ROOT"/server/*.html; then
+  echo "server/ names an Apps Script service the API has no scope for (above; comments count): every call would fail" \
+       "until the owner authorises it in the editor. Reword it, or authorise first and add it here." >&2
+  exit 1
+fi
 for d in server-login server; do
   echo "var LOGIN_SECRET = '$SECRET';" > "$ROOT/$d/secret.js"
   (cd "$ROOT/$d" && $CLASP push --force)
@@ -28,5 +39,15 @@ done
 (cd "$ROOT/server-login" && $CLASP deploy --deploymentId "$LOGIN_DEPLOYMENT" --description "$DESC")
 (cd "$ROOT/server" && $CLASP deploy --deploymentId "$DEPLOYMENT" --description "$DESC")
 rm -f "$ROOT/server/secret.js" "$ROOT/server-login/secret.js"
+URL="https://script.google.com/macros/s/$DEPLOYMENT/exec"
+good=0
+for i in $(seq 1 40); do   # up to 10 minutes, until 4 answers in a row (some frontends keep answering 403 a while)
+  code=$(curl -sS -A aimon-deploy -H 'Content-Type: text/plain;charset=utf-8' --data '{"fn":"hello","args":[]}' \
+         -o /dev/null -w '%{http_code}' "$URL" || true)
+  if [ "$code" = 302 ] || [ "$code" = 200 ]; then good=$((good + 1)); else good=0; fi
+  [ "$good" -ge 4 ] && break
+  echo "the API answers $code ($good in a row); waiting for the new version"
+  sleep 15
+done
 PY=${PY:-python}
 "$PY" -X utf8 "$ROOT/tools/server_test.py"

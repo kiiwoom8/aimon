@@ -4,7 +4,7 @@ Aimon is a cross-platform pet. Tailmon moves between your Windows PC and Android
 
 [Download Aimon for Windows](https://github.com/kiiwoom8/aimon/releases/latest/download/Aimon.exe) · [Download Aimon for Android](https://github.com/kiiwoom8/aimon/releases/download/android-latest/Aimon.apk)
 
-Aimon works only signed in with a Google account: until you sign in (tray or bubble **Aimon 계정**; the window opens at start), Tailmon does not appear. On Android, sign in on the **계정** tab with the same Google account, then open **다른 앱 위에 펫 표시** and grant the overlay permission. The pet, her EXP (1 per minute on a lit screen), stat points and the shortcuts belong to the account; she is never on two screens at once. **이 PC로 소환** (tray, account window, web) and **이 폰으로 소환** (app, notification, web) bring her over: she walks off the other screen first. The phone app updates itself. Tap Tailmon (or touch her on a touchscreen PC) for the bubble (shortcuts, 바로가기 편집, 이동 멈춤, 폰으로 보내기 / PC로 보내기, **Aimon 웹**, Aimon 계정), or drag to pick her up. **Aimon 웹** opens the web page: her level, EXP, stat points, PvP (coming), where she is with 소환 for every device, and every device's menu (the PC tray menu, the phone's switches) to use remotely. [Android setup and releases](docs/ANDROID.md) · [Server and web page](docs/SERVER.md)
+Aimon works only signed in with a Google account: until you sign in (tray or bubble **Aimon 계정**; the window opens at start), Tailmon does not appear. On Android, sign in on the **계정** tab with the same Google account, then open **다른 앱 위에 펫 표시** and grant the overlay permission. The pet, her EXP (1 per minute on a lit screen), stat points and the shortcuts belong to the account; she is never on two screens at once. **이 PC로 소환** (tray, account window, web) and **이 폰으로 소환** (app, notification, web) bring her over: she walks off the other screen first. The phone app updates itself. Tap Tailmon (or touch her on a touchscreen PC) for the bubble (shortcuts, 바로가기 편집, 이동 멈춤, 폰으로 보내기 / PC로 보내기, **Aimon 웹**, Aimon 계정), or drag to pick her up. **Aimon 웹** opens the web page: her level, EXP, stat points, coins and the shop (상점), PvP (coming), where she is with 소환 for every device, and every device's menu (the PC tray menu, the phone's switches) to use remotely. The PC's Aimon 계정 window and the phone's 계정 tab show the coins and open the shop (**상점**); see [Coins and the shop](#coins-and-the-shop). [Android setup and releases](docs/ANDROID.md) · [Server and web page](docs/SERVER.md)
 
 Aimon's Windows Vim module lets you drive the mouse pointer
 entirely from the keyboard. Tap CapsLock for mouse mode and move with `hjkl`,
@@ -690,6 +690,16 @@ whole time (12 to 30 drawings a second).
 
 Tailmon moves among the devices signed in with the same Google account (**Aimon 계정**); there is no other way to link devices, and without a sign-in she does not appear. She is never on two screens: a device shows her only while it holds her, the device before it has walked her off and let her go, and the server confirmed its lease in the last minute (offline, she leaves). The PC claims her on unlock, resume, or the first input after five minutes idle; the phone on unlock or when the overlay is enabled. **이 PC로 소환** / **이 폰으로 소환** and the web page's **여기로 소환** bring her to a chosen device; **폰으로 보내기** sends her to the last phone that held her. `cross_device` is no longer read (an old value is ignored). On a touchscreen (Galaxy Book), touch her to open the bubble and drag her with a finger; she is click-through only for the wheel of Vim's scroll keys. [Presence and handoff](docs/tailmon-presence.md)
 
+### Coins and the shop
+
+Tailmon earns 1 coin for every 10 minutes on a lit screen (EXP 10), counted for the whole account, from her
+first minute (PvP results will add coins once matches open). The shop is on the web page (**상점**, also from the
+PC's Aimon 계정 window and the phone's 계정 tab): today it sells **능력치 초기화** (30 coins: every allocated stat point
+comes back to be spent again); **배틀 모습 유지** (a battle form on the screen for 24 hours) is shown as coming. A
+purchase asks first, is decided on the server, and is charged once even if the button is pressed twice or the
+connection drops; the coin history (코인 내역) lists every change. Coins stay in the account: they cannot be cashed
+out or given to another account. Paid coins are not sold yet. [Server: the shop](docs/SERVER.md#shop)
+
 ### Species, evolution and PvP (in preparation)
 
 Aimon is being prepared as a public service with many original Aimons, evolution forms and PvP. A pet grows from an
@@ -891,8 +901,8 @@ Left- or right-click the tray icon:
 - Start with Windows (checked when enabled)
 - Update to latest version (see [Updating](#updating))
 - Tailmon 이 PC로 소환 (bring her here; she walks off the phone or other PC first)
-- Aimon 웹 (the web page: level, stat points, PvP, where she is, every device's menu)
-- Aimon 계정 (Google sign-in, EXP, the account's devices)
+- Aimon 웹 (the web page: level, stat points, coins and the shop, PvP, where she is, every device's menu)
+- Aimon 계정 (Google sign-in, EXP, coins, the account's devices, 상점)
 - 폰으로 보내기 (send Tailmon to the phone; enabled only while this PC holds
   her, see [Tailmon on one device at a time](#tailmon-on-one-device-at-a-time))
 - Schedule shutdown (in 15 or 30 minutes, 1 or 2 hours, or at a time you

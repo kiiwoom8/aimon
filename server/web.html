@@ -40,6 +40,12 @@
   details summary { cursor:pointer; color:var(--acc); font-size:14px; margin-top:6px; }
   #msg { min-height:20px; font-size:14px; color:var(--warn); }
   #login { text-align:center; padding:40px 16px; }
+  .item { border-top:1px solid var(--line); padding:10px 0; display:flex; align-items:center; gap:10px; }
+  .item:first-child { border-top:0; }
+  .item .what { flex:1; min-width:0; }
+  .item .why { color:var(--warn); font-size:13px; }
+  .led { display:grid; grid-template-columns:auto 1fr auto auto; gap:2px 12px; font-size:13px; margin-top:6px; }
+  .plus { color:var(--ok); text-align:right; } .minus { color:var(--warn); text-align:right; }
 </style>
 </head>
 <body>
@@ -65,6 +71,13 @@
       <div class="row"><h2 style="margin:0">능력치</h2><span class="tag" id="points"></span></div>
       <div class="stats" id="stats" style="margin-top:10px"></div>
     </div>
+    <div class="card" id="shopCard">
+      <div class="row"><h2 style="margin:0">상점</h2><span class="tag" id="coins"></span></div>
+      <div class="mute" id="coinNote" style="margin-top:4px"></div>
+      <div id="items" style="margin-top:8px"></div>
+      <details><summary>코인 내역</summary><div class="led" id="ledger"></div></details>
+      <div class="mute" style="margin-top:8px">코인은 이 계정의 Aimon 안에서만 써요. 현금으로 바꾸거나 다른 계정에 줄 수 없어요. 유료 코인은 아직 팔지 않아요.</div>
+    </div>
     <div class="card">
       <div class="row"><h2 style="margin:0">PvP</h2><span class="tag">준비 중</span></div>
       <div class="row" style="margin-top:8px"><span>레이팅 <b id="rating"></b></span><span class="mute" id="record"></span></div>
@@ -79,6 +92,7 @@
 </main>
 <script>
 var KEY = 'aimonWebToken', token = null, last = null, timer = null, busy = false;
+var shop = null, shopKey = '', wantShop = false, pendingReq = {};
 function store(v) { try { if (v) localStorage.setItem(KEY, v); else localStorage.removeItem(KEY); } catch (e) {} }
 function stored() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
 function $(id) { return document.getElementById(id); }
@@ -86,12 +100,14 @@ function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function
 function say(t) { $('msg').textContent = t || ''; }
 function ago(ms) { var m = Math.floor(ms / 60000); if (m < 1) return '방금'; if (m < 60) return m + '분 전'; if (m < 2880) return Math.floor(m / 60) + '시간 전'; return Math.floor(m / 1440) + '일 전'; }
 
-function call(fn, args, done) {
+/* refused(error) runs when the server answered with an error; a lost connection runs neither callback */
+function call(fn, args, done, refused) {
   google.script.run.withSuccessHandler(function (r) {
     if (r && r.ok) { done(r.v); return; }
     var e = (r && r.error) || 'internal: 응답 없음';
     if (/^auth:/.test(e)) { token = null; store(null); showLogin(); }
     say(e.replace(/^[a-z_]+:\s*/, ''));
+    if (refused) refused(e);
   }).withFailureHandler(function (e) { say('서버에 연결하지 못했어요: ' + (e && e.message || e)); })
     .webApi(token, fn, args || []);
 }
@@ -118,6 +134,9 @@ function render(s) {
   $('expbar').style.width = Math.min(100, Math.round(100 * s.into / Math.max(1, s.need))) + '%';
   $('exptext').textContent = 'EXP ' + s.exp + '  (다음 레벨까지 ' + (s.need - s.into) + ')';
   $('points').textContent = '남은 포인트 ' + s.points;
+  $('coins').textContent = s.coins + ' 코인';
+  var key = s.coins + ':' + ['str', 'agi', 'int', 'vit'].map(function (k) { return s.stats[k] || 0; }).join(',');
+  if (key !== shopKey) { shopKey = key; loadShop(); }   // new coins or other stats: the shop's answer changed
   var html = '';
   ['str', 'agi', 'int', 'vit'].filter(function (k) { return k in s.statNames; }).forEach(function (k) {
     html += '<div class="stat"><span>' + esc(s.statNames[k]) + ' <b>' + s.stats[k] + '</b></span>' +
@@ -147,6 +166,53 @@ function render(s) {
   $('updated').textContent = '갱신 ' + new Date(s.now).toLocaleTimeString();
 }
 
+function loadShop() { call('shop', [], renderShop); }
+
+var KINDS = { play: '플레이', buy: '구매', grant: '지급', pvp: 'PvP', paid: '코인 구매' };
+function renderShop(v) {
+  shop = v;
+  $('coins').textContent = v.coins + ' ' + v.currency;
+  $('coinNote').textContent = '화면에 나와 있는 ' + v.coinExp + '분(EXP ' + v.coinExp + ')마다 1코인. 다음 코인까지 EXP ' + v.nextCoin + '.';
+  var h = '';
+  v.items.forEach(function (it) {
+    h += '<div class="item"><div class="what"><b>' + esc(it.name) + '</b><div class="mute">' + esc(it.desc) + '</div>' +
+      (it.why ? '<div class="why">' + esc(it.why) + '</div>' : '') + '</div>' +
+      (it.on ? '<button class="p" data-buy="' + esc(it.id) + '"' + (it.can ? '' : ' disabled') + '>' + it.price + ' 코인</button>'
+             : '<span class="tag">준비 중</span>') + '</div>';
+  });
+  $('items').innerHTML = h;
+  h = '';
+  v.ledger.forEach(function (e) {
+    var it = null;
+    v.items.forEach(function (x) { if (x.id === e.item) it = x; });
+    h += '<span class="mute">' + new Date(e.at).toLocaleString() + '</span><span>' + esc(KINDS[e.kind] || e.kind) +
+      (it ? ' · ' + esc(it.name) : e.note ? ' · ' + esc(e.note) : '') + '</span><span class="' + (e.delta < 0 ? 'minus' : 'plus') + '">' +
+      (e.delta > 0 ? '+' : '') + e.delta + '</span><span class="mute">' + e.bal + '</span>';
+  });
+  $('ledger').innerHTML = h || '<span class="mute">아직 내역이 없어요.</span>';
+  if (wantShop) { wantShop = false; $('shopCard').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+}
+
+/* a new purchase gets a request id; it is kept until the server answers, so a retry after a lost connection is the
+   same purchase (the server answers it as a repeat instead of charging twice) */
+function buy(id) {
+  var it = null;
+  shop.items.forEach(function (x) { if (x.id === id) it = x; });
+  if (!it || !confirm(it.name + '을(를) ' + it.price + ' 코인에 살까요?\n' + it.desc)) return;
+  if (!pendingReq[id]) {
+    var b = new Uint8Array(12);
+    crypto.getRandomValues(b);
+    pendingReq[id] = 'w' + Array.prototype.map.call(b, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+  }
+  say('사는 중…');
+  call('buy', [id, pendingReq[id], it.price], function (v) {
+    delete pendingReq[id];
+    renderShop(v);
+    say(v.repeat ? '이미 산 거예요. 코인은 한 번만 나갔어요.' : it.name + ' 완료. 남은 코인 ' + v.coins + '.');
+    shopKey = ''; refresh();
+  }, function () { delete pendingReq[id]; loadShop(); });
+}
+
 var openMenus = {};
 function menu(dev, items) {
   var h = '';
@@ -163,7 +229,8 @@ function menu(dev, items) {
 document.addEventListener('click', function (e) {
   var b = e.target.closest('button');
   if (!b || b.disabled) return;
-  if (b.dataset.stat) { busy = true; b.disabled = true; call('allocate', [b.dataset.stat, 1], function (s) { busy = false; render(s); }); }
+  if (b.dataset.buy) { buy(b.dataset.buy); }
+  else if (b.dataset.stat) { busy = true; b.disabled = true; call('allocate', [b.dataset.stat, 1], function (s) { busy = false; render(s); }); }
   else if (b.dataset.summon) { b.disabled = true; say('소환하는 중…'); call('summon', [b.dataset.summon], function (s) { render(s); say('곧 나타나요.'); }); }
   else if (b.dataset.item) {
     if (b.dataset.confirm && !confirm('"' + b.textContent + '" 을(를) 실행할까요?')) return;
@@ -180,6 +247,7 @@ google.script.url.getLocation(function (loc) {
   var h = String(loc.hash || ''), q = {};
   h.replace(/^#/, '').split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) q[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); });
   if (h) { try { google.script.history.replace(null, {}, ''); } catch (e) {} }
+  wantShop = q.p === 'shop';   // the apps' 상점 button: <page>#c=<code>&p=shop
   if (q.c) { say('들어가는 중…'); call('code', [q.c], signedIn); return; }
   if (q.g) { say('들어가는 중…'); call('google', [q.g, q.ts, q.s], signedIn); return; }
   token = stored();

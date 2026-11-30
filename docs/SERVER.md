@@ -21,8 +21,9 @@ no machine to run.
   `tools/server_test.py`). Needs `~/.config/aimon/login-secret` (64 hex, the HMAC secret shared by the two projects;
   never in git; copy it from DESKTOP-R80NV8P to deploy from another PC).
 - Test: `python -X utf8 tools/server_test.py` makes throwaway accounts, checks pairing, presence, documents, the long
-  poll, Google sign-in (with a made-up address, signed here with the secret) and exp (35 checks, ~2 minutes), and
-  removes them again.
+  poll, Google sign-in (with a made-up address, signed here with the secret), exp and the shop (a signed grant,
+  buying with and without enough coins, a double submit, `put` refused on the shop documents; 55 checks, ~3
+  minutes), and removes them again. It posts `text/plain` with its own User-Agent, like the clients.
 - Inspect the current Windows pet with `python tools/tailmon_call.py get`. The diagnostic reads the locally registered Aimon identity.
 
 ## Accounts and devices
@@ -81,6 +82,10 @@ Apps Script answers the POST with a redirect to `script.googleusercontent.com`; 
 | `summon` | device (empty = this one) | presence document + `now` (the device of the account becomes the owner) |
 | `release` | | presence document + `now` (only the device in `from`: it walked her off its screen) |
 | `webCode` | | `{code, url, expires}`: a one-time link (2 minutes) that opens the web page signed in |
+| `shop` | | the shop (section Shop): `{coins, paid, currency, coinExp, nextCoin, paidOpen, items, inventory, ledger, now}` |
+| `buy` | item, request id, price | the shop after it plus `bought` and `n` (its ledger entry); `repeat: true` for a request id already done |
+| `allocate` | stat, n | `{level, stats, points}`: spends n stat points (the web page's +1 does the same) |
+| `grant` | email, coins, exp, note, ts, sig | `{coins, exp}`; no key: signed by the owner (support, tests; section Shop) |
 
 Documents are per account, 1-32 characters of `a-z 0-9 _ -`, at most 8,000 characters of JSON. In use: `slots`
 (`{slots: {"1": "label | target", ...}, updated, by}`, the 바로가기; Windows merges per slot, three-way, against
@@ -91,7 +96,9 @@ keeps the others; owner: "always sync everything between environment (pc, moble)
 {s: 1} | {t, c?, k: [...]}]}`, id = the command, t = label, a = shortcut, c = checked, d = disabled, x = asks first,
 k = submenu; the PC publishes its tray menu as it is when it changes and every 10 minutes); `c-<kind>-<id>` (a web
 command for that device: `{item, at, n}`; the device runs it from its long poll, never from the first read after a
-start, and only when the item is in its menu and enabled). `stats` and `pvp` are written by the web page only.
+start, and only when the item is in its menu and enabled). `stats` changes only through `allocate` and the shop's
+respec, `pvp` only on the server; `wallet`, `ledger`, `inventory` and `catalog` are written by the server only (`buy`,
+`shop`, `grant`): `put` refuses all of them, and devices read them with `get` or hear of them in `wait`.
 
 ### Presence (the pet on one device at a time)
 
@@ -118,8 +125,9 @@ device's one-time code (`#c=`, from `webCode`: the PC opens it in a Chrome / Edg
 or through the sign-in page with `?w=1`, which signs `web \n address \n time` and links back with `#g=..&ts=..&s=..`
 (5 minutes, once). Either becomes a web session token (`ws1.` + 64 hex, 30 days, Script Property `w:<sha256>`; expired
 ones are removed when a new one starts) kept in the page's storage. The page calls `webApi(token, fn, args)` through
-`google.script.run`: `status` (level, EXP, stats, points, power, PvP, presence, devices with their menus), `allocate`
-(stat, n), `summon` (device), `command` (device, item), `logout`. Levels: from level L to L+1 takes 30 x L exp; each
+`google.script.run`: `status` (level, EXP, coins, stats, points, power, PvP, presence, devices with their menus),
+`allocate` (stat, n), `shop`, `buy` (item, request id, price), `summon` (device), `command` (device, item), `logout`.
+`#c=<code>&p=shop` opens the page at its shop card (the PC's Aimon 계정 -> 상점, the phone's 계정 -> 상점). Levels: from level L to L+1 takes 30 x L exp; each
 level gives 3 stat points (힘 str, 민첩 agi, 지능 int, 체력 vit); power = 10 x level + 3 str + 2 agi + 2 int + 3 vit.
 PvP shows a rating (1000) and record; matches are the next step (docs/ROADMAP.md if present).
 
@@ -131,6 +139,55 @@ time that really passed since `credAt` and makes 1 exp of every 60,000 ms. Only 
 count the same minute. PC: counted on the 3-second presence timer while this PC holds her, she is not walked off,
 the display is on and the session is not locked (`input_screen_on`). Phone: counted every second while the screen
 is on and she is on it. A failed renew loses at most that minute.
+
+## Shop
+
+Kim 2026-12-01: "i will sell in app item for maintaining evo3- on the screen but right now i'm not considering. i
+also want to implement in app shop". The base: a soft currency (코인) only the server writes, a price list, purchases
+decided on the server, the shop on the web page (both apps open it there), and a switched-off path for paid coins.
+
+- **Documents** (per account, written only by the server, all of one change in one `setProperties` call with one
+  new change number, so `wait` delivers them together):
+  - `wallet` `{coins, paid, n, expPaid, earned, spent, granted, bought, pvpDay, pvpN, reqs}`: `coins` the balance,
+    `paid` the part of it bought with money (0 while paid coins are off), `n` the last ledger number, `expPaid` the
+    exp already turned into coins, `reqs` the last 20 purchases as `[request id, item, ledger n]`.
+  - `ledger` `{entries: [{n, at, kind, delta, bal, item?, note?, req?, paid?, krw?}]}`: one entry per change of the
+    balance, numbered 1, 2, 3 ... per account, never edited; the last 30 are kept (Script Properties hold 9 KB a
+    value), so a missing older number is a trimmed one. Kinds: `play` (coins from exp), `buy`, `grant`, later `pvp`
+    and `paid`.
+  - `inventory` `{items: {}}`: kept items (none yet; the battle-form item will live here with its end time).
+  - `catalog` (`get catalog`): the price list, the same for every account, defined in `server/Code.js` (`CATALOG_`)
+    so a price change is a reviewed commit deployed with the server.
+- **Earning**: 1 coin per 10 exp (`COIN_EXP`): 6 coins an hour on a lit screen, at most 144 a day, since exp is
+  already capped by the clock (section Exp). Exp turns into coins when the account's shop is read or something is
+  bought (one `play` entry per visit, not one a minute); `whoami` and the web page's `status` show the balance with
+  what is not converted yet. A new wallet starts at exp 0, so exp earned before the shop counts. PvP will add 5 coins
+  a win and 1 a loss for the first 10 matches a day, Korea time (`pvpCoins_`, for the match function).
+- **Items**: `respec` 능력치 초기화, 30 coins (5 hours on screen): every allocated stat point comes back; refused
+  while none is allocated. `battle-form` 배틀 모습 유지 (a battle form on the screen for 24 hours): listed with
+  `on: false` and no price; `buy` refuses it ("배틀이 열리면 판매해요").
+- **Buying** (`buy` item, request id, price): under the script lock the server looks for the request id among the
+  wallet's last 20 (found: it answers `repeat: true` with the original ledger number and charges nothing, for a double
+  click or a retry after a lost answer), refuses a price that is not the current one, checks the item (on sale, its
+  own check, enough coins), converts the pending exp, charges (free coins first, so paid ones stay refundable),
+  applies the effect and writes it all at once. A refused purchase writes nothing. The web page makes the request id
+  (`w` + 24 hex) when the user confirms and keeps it until the server answers, so a retry after a lost connection is
+  the same purchase.
+- **Grant** (support, compensation, tests): `grant(email, coins, exp, note, ts, sig)`, `sig` = HMAC-SHA256 of the
+  lines `grant`, address, coins, exp, note, ts under the sign-in secret (`~/.config/aimon/login-secret`): coins
+  -100,000..100,000 (never below a 0 balance), exp 0..100,000, ts within 5 minutes, each signature once. Ledger kind
+  `grant`.
+- **Paid coins: off** (`PAID_ON` false; `paidCredit_` refuses). When they open, only the web page sells them, through
+  the provider's own checkout (no card data passes through Aimon or the apps): the server makes the order id, the
+  provider returns a payment key, the server confirms it with the provider's API and the provider secret (a Script
+  Property, never in git; e.g. Toss Payments `POST /v1/payments/confirm` with paymentKey, orderId and amount, Basic
+  auth with the secret key, within 10 minutes of the payment), compares the amount with the pack price
+  (`PAID_PACKS_`), and `paidCredit_` books it once per order (Script Property `pay:<sha256(provider, order)>`), ledger
+  kind `paid`, into `wallet.paid`. That confirmation needs `UrlFetchApp`, which adds the `script.external_request`
+  OAuth scope: the owner authorises it once in the Apps Script editor before that deployment, or every call fails.
+  The store also has to leave Script Properties first: payment records are kept 5 years (전자상거래법 시행령
+  제6조), and deleting an account (`forget` of its last device) must not delete paid records or an unused paid
+  balance. Legal steps: docs/SPECIES.md 9.
 
 ## Limits and the formal service
 

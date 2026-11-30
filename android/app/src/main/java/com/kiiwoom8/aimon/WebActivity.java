@@ -6,6 +6,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -16,7 +17,8 @@ import java.util.concurrent.Executors;
 
 /* The Aimon web page (server/web.html) inside the app: the pet's level, stats, PvP, where she is, 소환, and every
    device's menu (the PC tray menu and this phone's switches) to use from here. It opens signed in with a one-time
-   code from the server (webCode); links that leave Google's Apps Script hosts open in the browser. */
+   code from the server (webCode); links that leave Google's Apps Script hosts open in the browser. Extra "page":
+   "shop" opens it at the shop (the 계정 tab's 상점; the PC's Aimon 계정 -> 상점 does the same). */
 public final class WebActivity extends Activity {
     private WebView web;
 
@@ -37,6 +39,9 @@ public final class WebActivity extends Activity {
         s.setDomStorageEnabled(true);
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+        // the page asks before a purchase and before Quit / shutdown (confirm()); without a WebChromeClient the
+        // WebView shows no dialog and confirm() answers no
+        web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri u = request.getUrl();
@@ -47,11 +52,13 @@ public final class WebActivity extends Activity {
                 return true;
             }
         });
+        final boolean shop = "shop".equals(getIntent().getStringExtra("page"));
         Executors.newSingleThreadExecutor().execute(() -> {
             String url = null, error = null;
             try {
                 url = Account.request(this, Account.ensure(this), "webCode", new JSONArray(), 30000).getString("url");
                 if (!url.startsWith("https://script.google.com/")) { url = null; error = "Aimon 서버 주소가 이상해요."; }
+                else if (shop) url += "&p=shop";
             } catch (Exception e) { error = Account.message(e); }
             final String go = url, problem = error;
             runOnUiThread(() -> {

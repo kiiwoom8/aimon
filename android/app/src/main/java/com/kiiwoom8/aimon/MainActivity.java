@@ -15,8 +15,8 @@ import org.json.JSONObject;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 
-/* Tabs: 펫 (the overlay, 소환, 바로가기, updates), 계정 (the account on the Aimon server: Google sign-in, EXP, the
-   account's devices) and 웹 (the Aimon web page, WebActivity). Aimon works only signed in with Google: until then the
+/* Tabs: 펫 (the overlay, 소환, 바로가기, updates), 계정 (the account on the Aimon server: Google sign-in, EXP, coins,
+   the account's devices, 상점 = the web page's shop) and 웹 (the Aimon web page, WebActivity). Aimon works only signed in with Google: until then the
    pet tab is locked and the app opens on 계정. The status line under the tabs shows the last result. */
 public final class MainActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -24,7 +24,7 @@ public final class MainActivity extends Activity {
     private LinearLayout panel, petTab, accountTab;
     private ScrollView scroll;
     private TextView status, who, exp, devices, version;
-    private Button overlay, summon, login, petButton, accountButton, edit, shortcuts;
+    private Button overlay, summon, login, petButton, accountButton, edit, shortcuts, shop;
     private boolean pendingOverlay, pendingUpdate, askedInstall, busy;
 
     @Override public void onCreate(Bundle state) {
@@ -43,7 +43,7 @@ public final class MainActivity extends Activity {
         petButton = tab(tabs, "펫", false);
         accountButton = tab(tabs, "계정", true);
         Button webTab = new Button(this); webTab.setText("웹");
-        webTab.setOnClickListener(v -> openWeb());
+        webTab.setOnClickListener(v -> openWeb(null));
         tabs.addView(webTab, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         status = text(panel, "", 18);
         petTab = section();
@@ -85,6 +85,8 @@ public final class MainActivity extends Activity {
             return email + " 계정으로 로그인됐어요.";
         }));
         button(accountTab, "새로고침", v -> run(() -> { account(); return ""; }));
+        // the shop is the web page's (server/web.html), so the PC (Aimon 계정 -> 상점) and the phone show the same one
+        shop = button(accountTab, "상점", v -> openWeb("shop"));
         text(accountTab, "Aimon은 Google 계정으로만 써요. PC와 폰에서 같은 Google 계정으로 로그인하면 펫, 경험치, 바로가기를 "
                 + "함께 쓰고, 펫은 한 번에 한 화면에만 나타나요. 로그인하기 전에는 펫이 나오지 않아요.", 15);
         // the pet bubble's Aimon 계정 opens 계정; not signed in, the app opens there too
@@ -126,9 +128,10 @@ public final class MainActivity extends Activity {
 
     /* ------------------------------------------------------------ account (worker thread) */
 
-    private void openWeb() {
+    /** page: a part of the web page to open at ("shop"), or null */
+    private void openWeb(String page) {
         if (!Account.signedIn(this)) { show(true); status.setText(Account.message(new java.io.IOException("login:"))); return; }
-        startActivity(new Intent(this, WebActivity.class));
+        startActivity(new Intent(this, WebActivity.class).putExtra("page", page));
     }
 
     private void account() throws Exception {
@@ -152,7 +155,7 @@ public final class MainActivity extends Activity {
                  .append(d.optBoolean("me") ? "(이 기기)" : ago(now - d.optLong("seen"))).append('\n');
         }
         String email = v.optString("email");
-        String expLine = "Tailmon EXP " + v.optLong("exp") + "  ·  연결된 기기 " + list.length() + "대";
+        String expLine = "Tailmon EXP " + v.optLong("exp") + "  ·  " + v.optLong("coins") + " 코인  ·  연결된 기기 " + list.length() + "대";
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
             who.setText(email.isEmpty() ? "Google 로그인 전 (이 폰만의 계정)" : email);
@@ -222,7 +225,7 @@ public final class MainActivity extends Activity {
         overlay.setText(TailmonService.enabled(this) ? "다른 앱 위의 펫 끄기" : "다른 앱 위에 펫 표시");
         boolean in = Account.signedIn(this);
         login.setEnabled(!busy);
-        overlay.setEnabled(in); summon.setEnabled(in && !busy); edit.setEnabled(in); shortcuts.setEnabled(in);
+        overlay.setEnabled(in); summon.setEnabled(in && !busy); edit.setEnabled(in); shortcuts.setEnabled(in); shop.setEnabled(in);
         String email = Account.email(this);
         login.setText(!in || email.isEmpty() ? "Google 계정으로 로그인" : email + " (다른 계정으로 바꾸기)");
     }

@@ -536,11 +536,12 @@ void  aimon_login_start(void);                    // UI thread: Google sign-in i
 BOOL  aimon_login_running(void);
 void  aimon_who_refresh(void);                    // reads the account (whoami); -> aimon_pair_show_account
 void  aimon_web_open(void);                       // UI thread: the Aimon web page, signed in, in an app window
+void  aimon_web_open_at(const char *page);        // the same at a part of it ("shop"; a string that stays valid)
 void  aimon_identity_changed(BOOL new_account);   // UI thread: restart sync and presence with the identity
 // aimon_pair.c: the "Aimon 계정" window (UI thread): account, EXP, devices, Google sign-in, the web page.
 void  aimon_pair_open(void);
-void  aimon_pair_show_account(BOOL ok, const char *email, long long exp, int devices, const char *lines,
-                              const char *why);
+void  aimon_pair_show_account(BOOL ok, const char *email, long long exp, long long coins, int devices,
+                              const char *lines, const char *why);
 void  aimon_pair_logged_in(BOOL ok, const WCHAR *text);
 BOOL  aimon_pair_message(MSG *m);
 

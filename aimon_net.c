@@ -289,6 +289,7 @@ typedef struct {
     char url[400];            // web: the one-time page link
     char email[128];          // login, whoami: the Google address
     long long exp;            // whoami
+    long long coins;          // whoami: the shop's coins (docs/SERVER.md "Shop")
     int devices;              // whoami
     char lines[2048];         // whoami: one UTF-8 line per device
     BOOL new_account;         // login: the PC moved into another account
@@ -450,10 +451,12 @@ static DWORD WINAPI who_worker(LPVOID param)
         resp = body.failed ? NULL : aimon_post(body.p, r->why, sizeof(r->why));
         if (resp && aimon_ok(resp, r->why, sizeof(r->why))) {
             const char *e = strstr(resp, "\"exp\":"), *n = strstr(resp, "\"now\":"), *d = strstr(resp, "\"devices\":[");
+            const char *c = strstr(resp, "\"coins\":");
             long long now = n ? _atoi64(n + 6) : 0;
             int used = 0;
             if (!jget(resp, "email", r->email, sizeof(r->email))) r->email[0] = 0;
             r->exp = e ? _atoi64(e + 6) : 0;
+            r->coins = c ? _atoi64(c + 8) : 0;
             for (d = d ? strchr(d, '[') + 1 : NULL; d && (d = strchr(d, '{')) != NULL;) {
                 const char *end = obj_end(d);
                 char obj[512], kind[16], name[200], when[32];
@@ -549,13 +552,14 @@ static BOOL open_app_window(const char *url)
     return ok;
 }
 
+// param: NULL, or a part of the page to open at (a string literal: "shop")
 static DWORD WINAPI web_worker(LPVOID param)
 {
     AimonResult *r = (AimonResult *)calloc(1, sizeof(AimonResult));
     AimonBuf body = {0};
     AimonId id;
     char *resp = NULL;
-    (void)param;
+    const char *page = (const char *)param;
     if (!r) { InterlockedExchange(&g_web_opening, 0); return 0; }
     r->kind = AIMON_RES_WEB;
     if (!aimon_identity(&id) || !id.email[0]) {
@@ -566,8 +570,13 @@ static DWORD WINAPI web_worker(LPVOID param)
         aimon_buf_str(&body, "}");
         resp = body.failed ? NULL : aimon_post(body.p, r->why, sizeof(r->why));
         if (resp && aimon_ok(resp, r->why, sizeof(r->why)) && jget(resp, "url", r->url, sizeof(r->url)) &&
-            strncmp(r->url, "https://script.google.com/", 26) == 0)
+            strncmp(r->url, "https://script.google.com/", 26) == 0) {
+            if (page && strlen(r->url) + strlen(page) + 4 < sizeof(r->url)) {   // web.html reads #c=<code>&p=<page>
+                strcat(r->url, "&p=");
+                strcat(r->url, page);
+            }
             r->ok = open_app_window(r->url);
+        }
         else if (!r->why[0])
             snprintf(r->why, sizeof(r->why), "bad answer");
         if (resp && !r->ok && !r->why[0]) snprintf(r->why, sizeof(r->why), "the browser did not open");
@@ -583,12 +592,14 @@ static DWORD WINAPI web_worker(LPVOID param)
     return 0;
 }
 
-void aimon_web_open(void)
+void aimon_web_open(void) { aimon_web_open_at(NULL); }
+
+void aimon_web_open_at(const char *page)
 {
     HANDLE th;
     if (!aimon_signed_in()) { aimon_pair_open(); return; }
     if (InterlockedCompareExchange(&g_web_opening, 1, 0) != 0) return;
-    th = CreateThread(NULL, 0, web_worker, NULL, 0, NULL);
+    th = CreateThread(NULL, 0, web_worker, (LPVOID)page, 0, NULL);
     if (th) CloseHandle(th);
     else InterlockedExchange(&g_web_opening, 0);
 }
@@ -624,7 +635,7 @@ void aimon_on_done(LPARAM lp)
         break;
     }
     case AIMON_RES_WHO:
-        aimon_pair_show_account(r->ok, r->email, r->exp, r->devices, r->lines, r->why);
+        aimon_pair_show_account(r->ok, r->email, r->exp, r->coins, r->devices, r->lines, r->why);
         break;
     default:
         break;
