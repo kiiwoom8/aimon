@@ -56,7 +56,7 @@ public class PairingTest {
             assertFalse("no link codes any more", screen.hasObject(By.textContains("코드")));
             test.addMonitor(browser);
             monitoring = true;
-            tap(screen, "Google 계정으로 로그인");
+            tap(screen, "계정으로 로그인");   // Material buttons show "GOOGLE 계정으로 로그인" (all caps)
             assertTrue("the sign-in page from the live server went to the browser", opened.await(45, TimeUnit.SECONDS));
         } finally {
             if (monitoring) test.removeMonitor(browser);
@@ -67,11 +67,11 @@ public class PairingTest {
     }
 
     private static void tap(UiDevice screen, String label) {
-        UiObject2 button = screen.wait(Until.findObject(By.text(label).enabled(true)), 15000);
+        UiObject2 button = screen.wait(Until.findObject(By.textContains(label).enabled(true)), 15000);
         UiObject2 page = button == null ? screen.findObject(By.scrollable(true)) : null;
         if (page != null) {   // below the fold on a small screen
-            page.scrollUntil(Direction.DOWN, Until.findObject(By.text(label)));
-            button = screen.wait(Until.findObject(By.text(label).enabled(true)), 30000);
+            page.scrollUntil(Direction.DOWN, Until.findObject(By.textContains(label)));
+            button = screen.wait(Until.findObject(By.textContains(label).enabled(true)), 30000);
         }
         assertNotNull(label, button);
         button.click();

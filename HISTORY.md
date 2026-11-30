@@ -2585,7 +2585,9 @@ right click the tray".
   `webCode` link (level, EXP, devices, the PC's 20-item tray menu with its submenu), and a web click on Mouse mode
   reached the PC through the long poll (`aimon: web command 1002`) and the menu was published again. First try
   found a bug: the put path rode in the 16-byte `reason` field and was cut to `m-pc-4e63eded78` (now 40 bytes).
-  Not verified here: touch by hand, the APK (CI).
+  Not verified here: touch by hand. The first Android CI run compiled and failed one step: Material buttons show
+  their text in capitals ("GOOGLE 계정으로 로그인"), so `By.text` with the mixed-case label found nothing; the test
+  matches the Korean part with `textContains`. Lesson: find Material buttons by a part their caps cannot change.
 - Lessons: a presence that "degrades to showing her" breaks the one rule that matters; fail closed. Click-through
   for one input kind (the wheel) silently takes every other input kind (touch) with it.
 
