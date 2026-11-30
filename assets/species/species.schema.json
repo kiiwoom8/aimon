@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/kiiwoom8/aimon/assets/species/species.schema.json",
+  "title": "Aimon species (one evolution line)",
+  "description": "One file per evolution line: assets/species/<line>/species.json. docs/SPECIES.md explains every field; tools/aimon_anim_check.py validates the art against assets/species/clips.json.",
+  "type": "object",
+  "required": ["schema", "id", "name", "original", "forms"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": 1},
+    "id": {"$ref": "#/$defs/id", "description": "The line's id, also its folder name."},
+    "name": {"$ref": "#/$defs/name"},
+    "original": {
+      "const": true,
+      "description": "Public roster rule: an original design, not based on any existing franchise's character, name or evolution line (docs/SPECIES.md 1)."
+    },
+    "credits": {"type": "string", "description": "Who designed it and how the art was made (tool, prompts folder)."},
+    "starter": {"type": "boolean", "description": "Offered as a first pet."},
+    "forms": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/form"}
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$"},
+    "name": {
+      "type": "object",
+      "required": ["ko", "en"],
+      "additionalProperties": false,
+      "properties": {"ko": {"type": "string", "minLength": 1}, "en": {"type": "string", "minLength": 1}}
+    },
+    "stats": {
+      "type": "object",
+      "required": ["hp", "str", "agi", "int", "vit"],
+      "additionalProperties": false,
+      "properties": {
+        "hp": {"type": "number", "minimum": 0},
+        "str": {"type": "number", "minimum": 0},
+        "agi": {"type": "number", "minimum": 0},
+        "int": {"type": "number", "minimum": 0},
+        "vit": {"type": "number", "minimum": 0}
+      }
+    },
+    "evolution": {
+      "type": "object",
+      "required": ["to", "level"],
+      "additionalProperties": false,
+      "properties": {
+        "to": {"$ref": "#/$defs/id", "description": "A form id of the same line."},
+        "level": {"type": "integer", "minimum": 2},
+        "dominant": {"enum": ["str", "agi", "int", "vit"], "description": "Allocated stat points: this one is the largest (ties: the earlier rule wins)."},
+        "min_points": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}, "description": "Allocated points needed per stat, e.g. {\"int\": 20}."},
+        "min_wins": {"type": "integer", "minimum": 0},
+        "min_days": {"type": "integer", "minimum": 0, "description": "Days since the previous form."},
+        "time_of_day": {"enum": ["day", "night"]}
+      }
+    },
+    "form": {
+      "type": "object",
+      "required": ["id", "stage", "name", "canvas", "pivot", "body_height", "facing", "base", "growth", "moves", "evolves", "art"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "stage": {"type": "integer", "minimum": 1, "maximum": 4, "description": "1 hatchling, 2 junior, 3 senior, 4 apex (docs/SPECIES.md 3)."},
+        "name": {"$ref": "#/$defs/name"},
+        "canvas": {"type": "array", "items": {"type": "integer", "minimum": 32, "maximum": 512}, "minItems": 2, "maxItems": 2, "description": "Cell size in px at 96 dpi (1x). The stage table fixes it."},
+        "pivot": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 2, "maxItems": 2, "description": "Ground contact point in the cell: the same pixel in every drawing of every clip."},
+        "hold_point": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 2, "maxItems": 2, "description": "Where a finger or the pointer holds her (scruff); default: canvas centre, a fifth down from the top of the body."},
+        "body_height": {"type": "integer", "minimum": 16, "description": "Standing height in px in the stand pose; the scale every clip keeps."},
+        "facing": {"enum": ["left"], "description": "Drawn three-quarter view facing the viewer's left; right is the mirror."},
+        "asymmetric": {"type": "boolean", "description": "Markings differ left/right: right-facing clips are drawn, not mirrored."},
+        "base": {"$ref": "#/$defs/stats", "description": "Stats at level 1 of this form."},
+        "growth": {"$ref": "#/$defs/stats", "description": "Added per level."},
+        "moves": {"type": "array", "items": {"type": "string"}, "minItems": 2, "description": "Battle move ids (server/Battle.js MOVES)."},
+        "evolves": {"type": "array", "items": {"$ref": "#/$defs/evolution"}, "description": "Checked in order; the first match evolves. Empty: a final form."},
+        "palette": {"type": "array", "items": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"}, "description": "Key colours (identity check and art briefs)."},
+        "art": {
+          "type": "object",
+          "required": ["reference", "clips"],
+          "additionalProperties": false,
+          "properties": {
+            "reference": {"type": "string", "description": "The approved stand pose PNG (identity, scale and colour reference)."},
+            "brief": {"type": "string", "description": "The art brief (docs/ANIMATION.md 8) used for every drawing of this form."},
+            "clips": {
+              "type": "object",
+              "description": "clip id -> APNG (or a folder of numbered PNGs with timing.json). Every required clip of assets/species/clips.json.",
+              "additionalProperties": {"type": "string"}
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -39,7 +39,7 @@ final class PetBubble {
         boolean roaming();
         boolean canSend();
         void action(int kind);
-        void open(Uri url);
+        void open(int slot, Uri url);   // ShortcutsActivity.open: the owning app, else this slot's own tab
     }
 
     private static final int W = 252, MS = 165;
@@ -188,7 +188,8 @@ final class PetBubble {
             tp.rightMargin = px(6);
             row.addView(label, tp);
             final Uri url = s.url;
-            row.setOnClickListener(v -> { dismiss(true); host.open(url); });
+            final int slot = s.slot;
+            row.setOnClickListener(v -> { dismiss(true); host.open(slot, url); });
             LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(33));
             rp.bottomMargin = px(4);
             card.addView(row, rp);

@@ -2609,6 +2609,32 @@ the first drag moved her from that old spot. `frame()` now feeds every painted t
 was wrong and is corrected. Lesson: every host must honour the core's feed-back calls, not only the one
 it was written for.
 
+### Everything synced, shortcuts reuse what is open, and the base for a public roster (2026-12-01)
+
+Kim: "1. always sync everything between environment (pc, moble). 2. in mobile, unlike pc, shortcut always opens
+new tab instead of existing app. 3. i'm going to run this service to the public. add a lot of Aimons, evolution
+forms for pvp, etc. set bases for that, especially for animations. animations should be natural and smooth, not
+slop or awkward. you set needed templates, standards."
+- **Sync**: the pet switches were per device (only the 바로가기 synced). New account document `pet` (roam, play,
+  smooth, react, animate, shift_tap): `zsync.c` merges it per key, three-way, beside the slots (base in the same
+  registry key, value `pet`); the first sync with an account takes the account's values. `config.c`'s writer is
+  now `save_secretary_line` (`secretary_save_flag` for any switch). The long poll wakes the sync for `pet` too.
+  The phone follows `roam`/`play` from its long poll (boot read included) through `TailmonBrain.flags` (JNI
+  `nFlags`, was `nRoam`) and writes `pet` when 이동 멈춤 / 자유 이동 changes, keeping the PC-only keys.
+- **Phone shortcuts**: `ShortcutsActivity.open` tries the app that owns the link (`FLAG_ACTIVITY_REQUIRE_NON_BROWSER`,
+  Android 10: the only app whose link filter names the host), else the browser with
+  `Browser.EXTRA_APPLICATION_ID` = package + `.slot<n>`, which Chromium browsers use to reload that slot's own tab
+  instead of adding one. The sign-in page still opens a fresh tab (`openBrowser` without an id).
+- **Roster base**: `docs/SPECIES.md` (original designs only, stages, budgets, evolution rules, stats, PvP),
+  `docs/ANIMATION.md` (37 standard clips over 5 hub poses, canvas/pivot per stage, timing, motion rules, the
+  production pipeline), `assets/species/` (`clips.json`, `species.schema.json`, an original template line with
+  its art brief), `tools/aimon_anim_check.py` (the quality gate, also a release step), `server/Battle.js` +
+  `tools/battle_test.mjs` (deterministic server-side battles whose event log names the clips to play).
+- Validator calibration on the bundled routines: drawn frames 0-6.4 % see-through inside the body, the doubles
+  Kim reported 8.3-11.4 % (limit 7 %); step pop ratio 2.2 median, 3.8 on the two that stuttered (limit 3.5).
+- Lesson: "PC and phone in step" covers state, not only menus: every setting a user can change is an account
+  document, merged per key, never a device-local preference.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4139,6 +4165,19 @@ indicator: `indicator_update`, `indicator_moved`. The magnet (phase 16):
 (`label`, the `kinds` list, same label and order) and its action in `TailmonService.bubbleHost`; a core call
 goes through `tailmon_jni.c` and `TailmonBrain`. A PC-only item gets a line in `PetBubble`'s header saying why.
 README and `docs/ANDROID.md` describe both.
+
+### Add or change a pet setting (synced)
+
+A switch the user can change is shared by every device of the account (Kim, 2026-12-01: "always sync everything
+between environment"). `config.c` (default, parse, template), `zsync.c` (`pet_key`/`pet_wkey`, `format_pet`,
+`PET_KEYS`), the phone (`TailmonService.applyPet`/`putPet`, `Account.pet`), docs/SERVER.md (`pet` document),
+README. A new key keeps old values readable: a client that does not know a key leaves it in the document.
+
+### Add a species, form or animation
+
+docs/SPECIES.md 7 (data, budgets, battle test) and docs/ANIMATION.md 8-9 (art pipeline, the quality gate
+`tools/aimon_anim_check.py`). The clip set and thresholds live only in `assets/species/clips.json`; change it
+together with docs/ANIMATION.md. Public species are original designs (docs/SPECIES.md 1).
 
 ### Add a tray menu item
 

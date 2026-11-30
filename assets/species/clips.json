@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "about": "The clip set every Aimon form delivers (docs/ANIMATION.md). tools/aimon_anim_check.py reads this file; change it only together with that doc.",
+  "cadence": {
+    "refresh_hz": 60,
+    "drawing_ms": 33,
+    "slow_drawing_ms": [50, 67],
+    "max_hold_ms": 100,
+    "note": "Drawings change every 2 refreshes (33 ms) for movement, 3-4 refreshes for quiet gestures; a drawing shown longer than max_hold_ms is a hold and must be marked in the clip's timing (holds are allowed only on key poses)."
+  },
+  "hub_poses": {
+    "stand": "On all feet (or upright for bipeds), weight centred, looking ahead. Every life clip that does not name another pose starts and ends here.",
+    "sit": "Seated, rear contact planted; the resting hub.",
+    "lie": "Lying down (loaf or curled); the sleeping hub.",
+    "hang": "Lifted by the scruff/hand point, feet off the ground; the held hub.",
+    "ready": "Battle stance facing the opponent; the PvP hub."
+  },
+  "contact_modes": {
+    "planted": "Every drawing keeps the pivot (ground contact) within the planted tolerance: sits, grooming, idle, reactions in place.",
+    "travel": "The body moves over the ground; the clip carries a trajectory (dx, dy per drawing) and contacts are checked against it.",
+    "airborne": "Feet leave the ground (hop, pounce, grab); contacts are exempt between the declared lift and land drawings.",
+    "free": "Evolution and effects: only identity, ghosting and edge checks apply."
+  },
+  "categories": {
+    "life": "The desktop/phone pet. Required for every form.",
+    "battle": "PvP. Required for every form that can battle (stage >= 1).",
+    "evolve": "Evolution. Required for every form that evolves or is evolved into."
+  },
+  "clips": [
+    {"id": "idle_breath",  "category": "life",   "loop": true,  "from": "stand", "to": "stand", "contact": "planted",  "drawings": [6, 16],  "ms": [1600, 4000], "note": "Breathing: chest and shoulders rise 1-2 % of body height; ears/tail lag the chest by 2 drawings."},
+    {"id": "idle_sit",     "category": "life",   "loop": true,  "from": "sit",   "to": "sit",   "contact": "planted",  "drawings": [6, 16],  "ms": [1600, 4000]},
+    {"id": "blink",        "category": "life",   "loop": false, "from": "stand", "to": "stand", "contact": "planted",  "drawings": [3, 5],   "ms": [120, 250],   "note": "Face layer only; body pixels identical."},
+    {"id": "look_around",  "category": "life",   "loop": false, "from": "stand", "to": "stand", "contact": "planted",  "drawings": [8, 20],  "ms": [900, 2400],  "note": "Head leads, body follows 2-3 drawings later; a held look of 300-600 ms at the far side."},
+    {"id": "turn",         "category": "life",   "loop": false, "from": "stand", "to": "stand", "contact": "planted",  "drawings": [5, 10],  "ms": [250, 500],   "mirror_end": true, "note": "Ends as the mirror of the start (facing flips). Head first, then shoulders, then hips and tail."},
+    {"id": "walk",         "category": "life",   "loop": true,  "from": "stand", "to": "stand", "contact": "travel",   "drawings": [8, 12],  "ms": [600, 1000],  "note": "One full stride cycle; contact drawings at 0 and 50 %. Ground speed must match the feet: px moved per cycle = stride length."},
+    {"id": "run",          "category": "life",   "loop": true,  "from": "stand", "to": "stand", "contact": "travel",   "drawings": [6, 10],  "ms": [330, 600]},
+    {"id": "walk_start",   "category": "life",   "loop": false, "from": "stand", "to": "walk",  "contact": "travel",   "drawings": [3, 6],   "ms": [130, 260],   "note": "Weight shift forward before the first step (anticipation)."},
+    {"id": "walk_stop",    "category": "life",   "loop": false, "from": "walk",  "to": "stand", "contact": "travel",   "drawings": [3, 6],   "ms": [130, 300],   "note": "Overshoot of head/tail and settle."},
+    {"id": "sit_down",     "category": "life",   "loop": false, "from": "stand", "to": "sit",   "contact": "planted",  "drawings": [5, 10],  "ms": [330, 700]},
+    {"id": "stand_up",     "category": "life",   "loop": false, "from": "sit",   "to": "stand", "contact": "planted",  "drawings": [5, 10],  "ms": [300, 650]},
+    {"id": "lie_down",     "category": "life",   "loop": false, "from": "sit",   "to": "lie",   "contact": "planted",  "drawings": [6, 12],  "ms": [500, 1000]},
+    {"id": "get_up",       "category": "life",   "loop": false, "from": "lie",   "to": "sit",   "contact": "planted",  "drawings": [6, 12],  "ms": [450, 900]},
+    {"id": "sleep_loop",   "category": "life",   "loop": true,  "from": "lie",   "to": "lie",   "contact": "planted",  "drawings": [6, 12],  "ms": [3000, 6000], "note": "Slow breathing, 4-6 s per breath; nothing else moves."},
+    {"id": "sleep_shift",  "category": "life",   "loop": false, "from": "lie",   "to": "lie",   "contact": "planted",  "drawings": [6, 14],  "ms": [1500, 3500], "note": "A twitch or paw shift in sleep."},
+    {"id": "wake",         "category": "life",   "loop": false, "from": "lie",   "to": "lie",   "contact": "planted",  "drawings": [6, 12],  "ms": [700, 1500],  "note": "Eyes open, head lifts; ends awake in the lie pose."},
+    {"id": "yawn",         "category": "life",   "loop": false, "from": "sit",   "to": "sit",   "contact": "planted",  "drawings": [8, 16],  "ms": [1000, 2000]},
+    {"id": "stretch",      "category": "life",   "loop": false, "from": "stand", "to": "stand", "contact": "planted",  "drawings": [10, 24], "ms": [1200, 2600]},
+    {"id": "groom",        "category": "life",   "loop": false, "from": "sit",   "to": "sit",   "contact": "planted",  "drawings": [10, 24], "ms": [1200, 3000]},
+    {"id": "react_tap",    "category": "life",   "loop": false, "from": "stand", "to": "stand", "contact": "planted",  "drawings": [5, 12],  "ms": [350, 900],   "note": "Answer to a click/tap: a small surprise and a look at the pointer."},
+    {"id": "happy",        "category": "life",   "loop": false, "from": "stand", "to": "stand", "contact": "airborne", "drawings": [6, 14],  "ms": [500, 1100]},
+    {"id": "wave",         "category": "life",   "loop": false, "from": "sit",   "to": "sit",   "contact": "planted",  "drawings": [8, 16],  "ms": [700, 1400],  "note": "Greeting and farewell."},
+    {"id": "grab_start",   "category": "life",   "loop": false, "from": "stand", "to": "hang",  "contact": "airborne", "drawings": [3, 6],   "ms": [120, 220],   "note": "Lifted: legs dangle, tail drops. Must also read when started from sit or lie (the host eases the window, docs/ANIMATION.md 5.3)."},
+    {"id": "hang_loop",    "category": "life",   "loop": true,  "from": "hang",  "to": "hang",  "contact": "airborne", "drawings": [6, 12],  "ms": [800, 1600],  "note": "Gentle sway; the hold point (scruff) stays fixed."},
+    {"id": "land",         "category": "life",   "loop": false, "from": "hang",  "to": "stand", "contact": "airborne", "drawings": [4, 8],   "ms": [220, 450],   "note": "Contact, squash (<= 8 % height), recover, settle."},
+
+    {"id": "battle_enter", "category": "battle", "loop": false, "from": "stand", "to": "ready", "contact": "planted",  "drawings": [5, 10],  "ms": [400, 800]},
+    {"id": "battle_idle",  "category": "battle", "loop": true,  "from": "ready", "to": "ready", "contact": "planted",  "drawings": [6, 12],  "ms": [800, 1400]},
+    {"id": "attack_light", "category": "battle", "loop": false, "from": "ready", "to": "ready", "contact": "travel",   "drawings": [6, 12],  "ms": [400, 750],   "impact": true, "note": "Anticipation >= 2 drawings, impact drawing marked, 50-80 ms hit-stop on impact, recovery >= 2 drawings."},
+    {"id": "attack_heavy", "category": "battle", "loop": false, "from": "ready", "to": "ready", "contact": "travel",   "drawings": [9, 18],  "ms": [700, 1300],  "impact": true},
+    {"id": "skill",        "category": "battle", "loop": false, "from": "ready", "to": "ready", "contact": "planted",  "drawings": [9, 20],  "ms": [800, 1600],  "impact": true, "note": "Special move; effects are a separate layer (docs/ANIMATION.md 6), never baked into the body drawings."},
+    {"id": "guard",        "category": "battle", "loop": false, "from": "ready", "to": "ready", "contact": "planted",  "drawings": [4, 8],   "ms": [300, 600]},
+    {"id": "hit_light",    "category": "battle", "loop": false, "from": "ready", "to": "ready", "contact": "planted",  "drawings": [3, 6],   "ms": [180, 350]},
+    {"id": "hit_heavy",    "category": "battle", "loop": false, "from": "ready", "to": "ready", "contact": "travel",   "drawings": [5, 10],  "ms": [350, 700]},
+    {"id": "faint",        "category": "battle", "loop": false, "from": "ready", "to": "lie",   "contact": "planted",  "drawings": [6, 14],  "ms": [700, 1400]},
+    {"id": "victory",      "category": "battle", "loop": false, "from": "ready", "to": "stand", "contact": "airborne", "drawings": [8, 18],  "ms": [900, 1800]},
+
+    {"id": "evolve_out",   "category": "evolve", "loop": false, "from": "stand", "to": "stand", "contact": "free",     "drawings": [8, 20],  "ms": [800, 1600],  "note": "The old form gathers into the shared glow silhouette (docs/ANIMATION.md 7)."},
+    {"id": "evolve_in",    "category": "evolve", "loop": false, "from": "stand", "to": "stand", "contact": "free",     "drawings": [8, 20],  "ms": [800, 1600],  "note": "The new form grows out of the silhouette; pivot shared with evolve_out."}
+  ],
+  "checks": {
+    "about": "Thresholds of tools/aimon_anim_check.py. Lengths are fractions of the form's body_height unless named _px. Calibrated on the bundled pet's 25 routines (2026-11-30, docs/ANIMATION.md 9).",
+    "pivot_step": 0.012,
+    "pivot_total": 0.03,
+    "centroid_step": 0.06,
+    "area_step": 0.12,
+    "height_drift": 0.05,
+    "pop_ratio": 3.5,
+    "loop_seam_ratio": 1.6,
+    "ghost_fraction": 0.07,
+    "colour_shift": 0.12,
+    "edge_px": 2
+  }
+}

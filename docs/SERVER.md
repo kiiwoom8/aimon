@@ -84,7 +84,10 @@ Apps Script answers the POST with a redirect to `script.googleusercontent.com`; 
 
 Documents are per account, 1-32 characters of `a-z 0-9 _ -`, at most 8,000 characters of JSON. In use: `slots`
 (`{slots: {"1": "label | target", ...}, updated, by}`, the 바로가기; Windows merges per slot, three-way, against
-what it last synced); `m-<kind>-<id>` (a device's menu for the web page: `{kind, items: [{id, t, a?, c?, d?, x?} |
+what it last synced); `pet` (since 2026-11-30: `{roam, play, smooth, react, animate, shift_tap, by}`, the pet's
+switches every device follows: 0/1, `animate` also -1 = follow Windows; the PC merges per key, three-way, and on its
+first sync with an account takes the account's values; the phone uses roam and play, writes a key it changes and
+keeps the others; owner: "always sync everything between environment (pc, moble)"); `m-<kind>-<id>` (a device's menu for the web page: `{kind, items: [{id, t, a?, c?, d?, x?} |
 {s: 1} | {t, c?, k: [...]}]}`, id = the command, t = label, a = shortcut, c = checked, d = disabled, x = asks first,
 k = submenu; the PC publishes its tray menu as it is when it changes and every 10 minutes); `c-<kind>-<id>` (a web
 command for that device: `{item, at, n}`; the device runs it from its long poll, never from the first read after a

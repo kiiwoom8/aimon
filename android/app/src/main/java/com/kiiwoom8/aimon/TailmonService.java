@@ -139,7 +139,7 @@ public class TailmonService extends Service {
         Rect s = screenBounds(), w = workArea();
         int h = Math.round(CAT_DP * density);
         brain = new TailmonBrain(this, h, w, s, homeX(), homeY());
-        brain.roam(roaming());
+        brain.flags(roaming(), playing());
         bubble = new PetBubble(this, wm, bubbleHost);
 
         IntentFilter f = new IntentFilter();
@@ -366,11 +366,13 @@ public class TailmonService extends Service {
                 JSONObject presence = v.optJSONObject("presence");
                 JSONObject docs = v.optJSONObject("docs");
                 JSONObject slots = docs == null ? null : docs.optJSONObject("slots");
+                JSONObject pet = docs == null ? null : docs.optJSONObject("pet");   // settings: the boot read applies too
                 JSONObject cmd = boot || docs == null ? null : docs.optJSONObject("c-" + id.device.replace(':', '-'));
                 main.post(() -> {
                     if (destroyed || gen != pollGen || !id.device.equals(Account.device(this))) return;
                     me = id.device;
                     if (slots != null) Account.storeSlots(this, id, slots);
+                    if (pet != null && Account.storePet(this, id, pet)) applyPet();
                     if (presence != null) { problem = ""; apply(presence, sent); }
                     if (cmd != null && cmd.optJSONObject("value") != null) command(cmd.optJSONObject("value").optInt("item"));
                 });
@@ -545,8 +547,36 @@ public class TailmonService extends Service {
 
     /* ------------------------------------------------------------ the bubble's items (PetBubble; PC: secretary.c run_bubble_action) */
 
-    /** 이동 멈춤 / 자유 이동, kept per device like the PC's [secretary] roam (on by default) */
-    private boolean roaming() { return prefs(this).getBoolean("roam", true); }
+    /** 이동 멈춤 / 자유 이동: the account's `pet` roam, shared with every PC and phone (on by default) */
+    private boolean roaming() { return Account.pet(this).optInt("roam", prefs(this).getBoolean("roam", true) ? 1 : 0) != 0; }
+
+    /** the account's `pet` play (PC [secretary] play): exploring, scampers and pointer play */
+    private boolean playing() { return Account.pet(this).optInt("play", 1) != 0; }
+
+    /** the account's pet switches changed (another device, the web page, or the boot read): follow them */
+    private void applyPet() {
+        if (destroyed) return;
+        brain.flags(roaming(), playing());
+        startLoop();
+        publishMenu(true);
+    }
+
+    /** this phone changed a pet switch: write the account's `pet` document, keeping the keys the phone
+     *  does not use (smooth, react, animate, shift_tap belong to the PC), as zsync.c does on the PC */
+    private void putPet(String key, int value) {
+        final JSONObject next = Account.pet(this);
+        try { next.put(key, value).put("by", Account.name(this)); } catch (Exception e) { return; }
+        Account.cache(this).edit().putString("pet", next.toString()).apply();   // shown at once, even offline
+        net.post(() -> {
+            try {
+                Account.Id id = Account.ensure(TailmonService.this);
+                JSONObject v = Account.request(TailmonService.this, id, "put", new JSONArray().put("pet").put(next), 30000);
+                Account.storePet(TailmonService.this, id, v);
+            } catch (Exception e) {
+                android.util.Log.w("Aimon", "pet settings not saved: " + e.getMessage());
+            }
+        });
+    }
 
     /** where she was last put down: she starts there */
     private int homeX() {
@@ -569,7 +599,7 @@ public class TailmonService extends Service {
             return !pc.isEmpty() && !pc.equals(me);
         }
 
-        @Override public void open(Uri url) { ShortcutsActivity.openBrowser(TailmonService.this, url); }
+        @Override public void open(int slot, Uri url) { ShortcutsActivity.open(TailmonService.this, slot, url); }
 
         @Override public void action(int kind) {
             switch (kind) {
@@ -580,8 +610,10 @@ public class TailmonService extends Service {
                 case PetBubble.ROAM: {
                     boolean on = !roaming();
                     prefs(TailmonService.this).edit().putBoolean("roam", on).apply();
-                    brain.roam(on);
+                    putPet("roam", on ? 1 : 0);
+                    brain.flags(on, playing());
                     startLoop();
+                    publishMenu(true);
                     Toast.makeText(TailmonService.this, on ? "자유롭게 돌아다녀요" : "이 자리에 있어요", Toast.LENGTH_SHORT).show();
                     break;
                 }

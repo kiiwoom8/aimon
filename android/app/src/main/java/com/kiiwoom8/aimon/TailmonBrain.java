@@ -137,8 +137,9 @@ final class TailmonBrain {
         } else visible = true;
     }
 
-    /** 이동 멈춤 / 자유 이동: false keeps her where she is (walks only to leave or arrive) */
-    void roam(boolean on) { if (core != 0) nRoam(core, on); }
+    /** the account's pet switches: roam false keeps her where she is (walks only to leave or arrive);
+     *  play false stops exploring, scampers and pointer play (PC [secretary] roam / play) */
+    void flags(boolean roam, boolean play) { if (core != 0) nFlags(core, roam, play); }
 
     /** 제자리로: put her at (px, py), clamped to the usable screen, and make it her home */
     void place(int px, int py) {
@@ -169,6 +170,6 @@ final class TailmonBrain {
     private static native boolean nLoad(long core, String json);
     private static native void nLeave(long core);
     private static native void nArrive(long core, int edge);
-    private static native void nRoam(long core, boolean roam);
+    private static native void nFlags(long core, boolean roam, boolean play);
     private static native void nPlace(long core, int x, int y);
 }

@@ -1,0 +1,335 @@
+"""Aimon animation quality gate (docs/ANIMATION.md 9).
+
+Measures every clip of a species (assets/species/<line>/species.json) against the
+standard in assets/species/clips.json and fails on the faults the owner keeps
+seeing in playback: pops (one drawing jumps), sliding or jittering feet, a
+different scale or colour between clips, ghosted in-betweens (a doubled face or
+paws from frame interpolation), loop seams, cropped edges, and wrong timing.
+
+  python tools/aimon_anim_check.py assets/species/<line>/species.json [--form ID] [--json report.json]
+  python tools/aimon_anim_check.py --clip some.png [--as walk] [--body-height 72]
+  python tools/aimon_anim_check.py --calibrate assets/tailmon/animations
+
+Exit code 0 = every check passed, 1 = a failure, 2 = bad input. Warnings never fail.
+"""
+
+import argparse
+import json
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1]
+CLIPS = ROOT / "assets" / "species" / "clips.json"
+SOLID = 100          # alpha at or above: part of the body (the bake tools use the same cut)
+SOFT = (20, 235)     # alpha inside the body that reads as a see-through overlap
+
+
+def load_standard():
+    with open(CLIPS, encoding="utf-8") as f:
+        std = json.load(f)
+    return std, {c["id"]: c for c in std["clips"]}
+
+
+def read_clip(path):
+    """An APNG (or one PNG) -> (list of RGBA arrays, list of ms). Identical neighbours stay: they are holds."""
+    path = Path(path)
+    if path.is_dir():
+        files = sorted(p for p in path.glob("*.png"))
+        timing = json.loads((path / "timing.json").read_text(encoding="utf-8")) if (path / "timing.json").exists() else {}
+        frames = [np.asarray(Image.open(p).convert("RGBA")) for p in files]
+        ms = timing.get("ms") or [33] * len(frames)
+        return frames, list(ms)
+    frames, ms = [], []
+    with Image.open(path) as im:
+        n = getattr(im, "n_frames", 1)
+        for i in range(n):
+            im.seek(i)
+            frames.append(np.asarray(im.convert("RGBA")).copy())
+            ms.append(int(im.info.get("duration", 33) or 33))
+    return frames, ms
+
+
+def merge_holds(frames, ms):
+    """Consecutive identical drawings become one drawing shown for the summed time."""
+    out_f, out_ms = [], []
+    for f, d in zip(frames, ms):
+        if out_f and np.array_equal(out_f[-1], f):
+            out_ms[-1] += d
+        else:
+            out_f.append(f)
+            out_ms.append(d)
+    return out_f, out_ms
+
+
+def erode(mask, r):
+    m = mask.copy()
+    for _ in range(r):
+        m = m & np.roll(m, 1, 0) & np.roll(m, -1, 0) & np.roll(m, 1, 1) & np.roll(m, -1, 1)
+    return m
+
+
+def measure(rgba):
+    a = rgba[..., 3]
+    mask = a >= SOLID
+    ys, xs = np.nonzero(mask)
+    if not len(xs):
+        return None
+    top, bottom, left, right = ys.min(), ys.max(), xs.min(), xs.max()
+    band = mask[max(bottom - max(3, (bottom - top) // 12), 0):bottom + 1]
+    by, bx = np.nonzero(band)
+    inner = erode(mask, 2)
+    soft = inner & (a >= SOFT[0]) & (a <= SOFT[1])
+    rgb = rgba[..., :3][mask].astype(np.float32)
+    hist = np.concatenate([np.histogram(rgb[:, c], bins=8, range=(0, 256))[0] for c in range(3)]).astype(np.float32)
+    hist /= max(hist.sum() / 3, 1)
+    return {
+        "mask": mask,
+        "alpha": a.astype(np.float32) / 255.0,
+        "area": int(mask.sum()),
+        "box": (int(left), int(top), int(right), int(bottom)),
+        "height": int(bottom - top + 1),
+        "centroid": (float(xs.mean()), float(ys.mean())),
+        "contact": (float(np.median(bx)), float(bottom)),
+        "ghost": float(soft.sum()) / max(int(inner.sum()), 1),
+        "hist": hist,
+    }
+
+
+def dist(p, q):
+    return math.hypot(p[0] - q[0], p[1] - q[1])
+
+
+def change(m1, m2):
+    """Mean alpha change over the union of both silhouettes: how far one drawing is from the next."""
+    union = m1["mask"] | m2["mask"]
+    return float(np.abs(m1["alpha"] - m2["alpha"])[union].mean()) if union.any() else 0.0
+
+
+def colour_shift(m1, m2):
+    return float(np.abs(m1["hist"] - m2["hist"]).sum() / 6.0)
+
+
+def check_clip(path, spec, form, limits, reference=None, cadence=None):
+    """Returns {clip, file, drawings, ms, fails: [...], warns: [...], metrics: {...}}."""
+    frames, ms = read_clip(path)
+    frames, ms = merge_holds(frames, ms)
+    res = {"clip": spec["id"] if spec else None, "file": str(path), "drawings": len(frames), "ms": sum(ms),
+           "fails": [], "warns": [], "metrics": {}}
+    fail, warn = res["fails"].append, res["warns"].append
+    ms_list = [measure(f) for f in frames]
+    if any(m is None for m in ms_list):
+        fail("an empty drawing")
+        return res
+    h0, w0 = frames[0].shape[:2]
+    if any(f.shape[:2] != (h0, w0) for f in frames):
+        fail("drawings differ in size")
+        return res
+    body = (form or {}).get("body_height") or max(m["height"] for m in ms_list)
+    contact_mode = spec["contact"] if spec else "planted"
+
+    # Timing (clips.json drawings / ms ranges, cadence holds)
+    if spec:
+        lo, hi = spec["drawings"]
+        if not lo <= len(frames) <= hi:
+            fail(f"{len(frames)} drawings, standard {lo}-{hi}")
+        lo, hi = spec["ms"]
+        if not lo <= sum(ms) <= hi:
+            fail(f"{sum(ms)} ms, standard {lo}-{hi}")
+    if cadence:
+        long_holds = [i for i, d in enumerate(ms) if d > cadence["max_hold_ms"]]
+        if long_holds and len(long_holds) > max(1, len(ms) // 4):
+            warn(f"{len(long_holds)} drawings held > {cadence['max_hold_ms']} ms (stepping): {long_holds[:6]}")
+
+    # Edges: nothing solid within edge_px of the cell border (a cropped ear or tail)
+    e = limits["edge_px"]
+    for i, m in enumerate(ms_list):
+        l, t, r, b = m["box"]
+        if l < e or t < e or r >= w0 - e or b >= h0 - e:
+            fail(f"drawing {i} touches the cell edge (box {m['box']} in {w0}x{h0})")
+            break
+
+    # Step metrics between neighbouring drawings
+    steps = [change(a, b) for a, b in zip(ms_list, ms_list[1:])]
+    med = float(np.median(steps)) if steps else 0.0
+    if steps and med > 0:
+        pop = max(steps) / med
+        res["metrics"]["pop_ratio"] = round(pop, 2)
+        if pop > limits["pop_ratio"]:
+            fail(f"pop: drawing {int(np.argmax(steps)) + 1} changes {pop:.1f}x the clip's median step "
+                 f"(limit {limits['pop_ratio']}): add an in-between or redraw it")
+    area_steps = [abs(a["area"] - b["area"]) / max(a["area"], b["area"]) for a, b in zip(ms_list, ms_list[1:])]
+    if area_steps:
+        worst = max(area_steps)
+        res["metrics"]["area_step"] = round(worst, 3)
+        if worst > limits["area_step"] and contact_mode != "free":
+            fail(f"silhouette area jumps {worst:.0%} at drawing {int(np.argmax(area_steps)) + 1} "
+                 f"(limit {limits['area_step']:.0%}): scale or pose break")
+    if contact_mode in ("planted", "airborne", "travel"):
+        cs = [dist(a["centroid"], b["centroid"]) / body for a, b in zip(ms_list, ms_list[1:])]
+        if cs:
+            worst = max(cs)
+            res["metrics"]["centroid_step"] = round(worst, 3)
+            if worst > limits["centroid_step"]:
+                fail(f"body centre jumps {worst * body:.1f} px at drawing {int(np.argmax(cs)) + 1} "
+                     f"(limit {limits['centroid_step'] * body:.1f} px)")
+    if contact_mode == "planted":
+        ps = [dist(a["contact"], b["contact"]) / body for a, b in zip(ms_list, ms_list[1:])]
+        total = max(dist(m["contact"], ms_list[0]["contact"]) for m in ms_list) / body
+        res["metrics"]["pivot_step"] = round(max(ps), 3) if ps else 0
+        res["metrics"]["pivot_total"] = round(total, 3)
+        if ps and max(ps) > limits["pivot_step"]:
+            fail(f"feet slide {max(ps) * body:.1f} px at drawing {int(np.argmax(ps)) + 1} "
+                 f"(limit {limits['pivot_step'] * body:.1f} px): keep planted contacts on the pivot")
+        if total > limits["pivot_total"]:
+            fail(f"feet drift {total * body:.1f} px over the clip (limit {limits['pivot_total'] * body:.1f} px)")
+        if form and form.get("pivot"):
+            px, py = form["pivot"]
+            first = ms_list[0]["contact"]
+            if dist(first, (px, py)) > max(2.0, limits["pivot_total"] * body):
+                fail(f"starts with its feet at {first[0]:.0f},{first[1]:.0f}, the form's pivot is {px},{py}")
+
+    # Ghosting: see-through pixels inside the body (interpolated doubles)
+    gh = [m["ghost"] for m in ms_list]
+    res["metrics"]["ghost"] = round(max(gh), 3)
+    if max(gh) > limits["ghost_fraction"] and contact_mode != "free":
+        fail(f"drawing {int(np.argmax(gh))} is {max(gh):.0%} see-through inside the body "
+             f"(limit {limits['ghost_fraction']:.0%}): an interpolated double; draw that in-between")
+
+    # Loop seam
+    if spec and spec.get("loop") and len(ms_list) > 2 and med > 0:
+        seam = change(ms_list[-1], ms_list[0]) / med
+        res["metrics"]["loop_seam"] = round(seam, 2)
+        if seam > limits["loop_seam_ratio"]:
+            fail(f"loop seam: last -> first changes {seam:.1f}x the median step (limit {limits['loop_seam_ratio']})")
+
+    # Identity against the form's reference: scale (stand clips) and colour
+    if reference is not None:
+        ref = measure(reference)
+        if ref:
+            shifts = [colour_shift(m, ref) for m in ms_list]
+            res["metrics"]["colour_shift"] = round(max(shifts), 3)
+            if max(shifts) > limits["colour_shift"]:
+                fail(f"colours drift from the reference ({max(shifts):.0%} at drawing {int(np.argmax(shifts))})")
+            if spec and contact_mode != "free":
+                for end, m in (("from", ms_list[0]), ("to", ms_list[-1])):
+                    if spec[end] == "stand" and not spec.get("mirror_end"):
+                        drift = abs(m["height"] - ref["height"]) / ref["height"]
+                        if drift > limits["height_drift"]:
+                            fail(f"{'first' if end == 'from' else 'last'} drawing is {drift:.0%} off the reference "
+                                 f"height (limit {limits['height_drift']:.0%}): wrong scale")
+    return res
+
+
+def check_species(path, only_form=None):
+    std, clips = load_standard()
+    limits, cadence = std["checks"], std["cadence"]
+    path = Path(path)
+    sp = json.loads(path.read_text(encoding="utf-8"))
+    base = path.parent
+    report = {"species": sp.get("id"), "forms": []}
+    if sp.get("original") is not True:
+        report["error"] = "species.json must say original: true (public roster rule, docs/SPECIES.md 1)"
+        return report
+    ids = {f["id"] for f in sp["forms"]}
+    evolves_into = {e["to"] for f in sp["forms"] for e in f.get("evolves", [])}
+    for form in sp["forms"]:
+        if only_form and form["id"] != only_form:
+            continue
+        fr = {"form": form["id"], "missing": [], "clips": [], "errors": []}
+        for e in form.get("evolves", []):
+            if e["to"] not in ids:
+                fr["errors"].append(f"evolves to unknown form {e['to']}")
+        ref_path = base / form["art"]["reference"]
+        reference = np.asarray(Image.open(ref_path).convert("RGBA")) if ref_path.exists() else None
+        if reference is None:
+            fr["errors"].append(f"no reference drawing at {ref_path}")
+        elif tuple(reference.shape[1::-1]) != tuple(form["canvas"]):
+            fr["errors"].append(f"reference is {reference.shape[1]}x{reference.shape[0]}, canvas {form['canvas']}")
+        needed = [c for c in std["clips"] if c["category"] in ("life", "battle")
+                  or (c["category"] == "evolve" and (form.get("evolves") or form["id"] in evolves_into))]
+        for spec in needed:
+            rel = form["art"]["clips"].get(spec["id"])
+            if not rel or not (base / rel).exists():
+                fr["missing"].append(spec["id"])
+                continue
+            fr["clips"].append(check_clip(base / rel, spec, form, limits, reference, cadence))
+        report["forms"].append(fr)
+    return report
+
+
+def print_result(r):
+    mark = "FAIL" if r["fails"] else "ok  "
+    metrics = " ".join(f"{k}={v}" for k, v in r["metrics"].items())
+    print(f"  {mark} {r['clip'] or Path(r['file']).stem:<16} {r['drawings']:>3} drawings {r['ms']:>5} ms  {metrics}")
+    for f in r["fails"]:
+        print(f"         - {f}")
+    for w in r["warns"]:
+        print(f"         ~ {w}")
+
+
+def calibrate(folder):
+    std, _ = load_standard()
+    rows = []
+    for p in sorted(Path(folder).glob("*.png")):
+        r = check_clip(p, None, None, std["checks"])
+        rows.append((p.stem, r))
+        print_result(r)
+    keys = sorted({k for _, r in rows for k in r["metrics"]})
+    print("\npercentiles over", len(rows), "clips (p50 / p90 / max):")
+    for k in keys:
+        v = np.array([r["metrics"][k] for _, r in rows if k in r["metrics"]])
+        print(f"  {k:<14} {np.percentile(v, 50):.3f} / {np.percentile(v, 90):.3f} / {v.max():.3f}")
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("species", nargs="?", help="assets/species/<line>/species.json")
+    ap.add_argument("--form")
+    ap.add_argument("--json", help="write the full report here")
+    ap.add_argument("--clip", help="check one APNG (or a folder of PNGs with timing.json)")
+    ap.add_argument("--as", dest="as_id", help="with --clip: the clip id in clips.json to check it as")
+    ap.add_argument("--body-height", type=int)
+    ap.add_argument("--calibrate", help="print the metrics of every APNG in a folder")
+    args = ap.parse_args()
+    if args.calibrate:
+        return calibrate(args.calibrate)
+    std, clips = load_standard()
+    if args.clip:
+        spec = clips.get(args.as_id) if args.as_id else None
+        if args.as_id and not spec:
+            print(f"unknown clip id {args.as_id}", file=sys.stderr)
+            return 2
+        form = {"body_height": args.body_height} if args.body_height else None
+        r = check_clip(args.clip, spec, form, std["checks"], None, std["cadence"])
+        print_result(r)
+        return 1 if r["fails"] else 0
+    if not args.species:
+        ap.print_help()
+        return 2
+    report = check_species(args.species, args.form)
+    if args.json:
+        Path(args.json).write_text(json.dumps(report, indent=1), encoding="utf-8")
+    if report.get("error"):
+        print(report["error"])
+        return 1
+    failed = False
+    for fr in report["forms"]:
+        print(f"{report['species']} / {fr['form']}")
+        for e in fr["errors"]:
+            print(f"  ERROR {e}")
+        for r in fr["clips"]:
+            print_result(r)
+        if fr["missing"]:
+            print(f"  MISSING {len(fr['missing'])}: {', '.join(fr['missing'])}")
+        failed |= bool(fr["errors"] or fr["missing"] or any(r["fails"] for r in fr["clips"]))
+    print("FAILED" if failed else "PASSED")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

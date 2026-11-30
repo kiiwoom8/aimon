@@ -514,6 +514,7 @@ void secretary_hint_reaction(void);     // UI thread, immediately before opening
 BOOL secretary_farewell(void);          // play a wave before a normal user quit
 BOOL secretary_shortcut_valid(const SecretaryShortcut *slot);
 BOOL secretary_save_setting(int slot, const SecretaryShortcut *entry, int roam);
+BOOL secretary_save_flag(const WCHAR *key, int value); // [secretary] key = 0/1 (-1 = system)
 
 // aimon_net.c: this PC on the Aimon server (docs/SERVER.md). Identity in %APPDATA%\Aimon\device.
 #define AIMON_HOST L"script.google.com"

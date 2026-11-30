@@ -11,6 +11,7 @@
 // The first sync with an account (no record for it: a new install, the move from
 // z, or joining another device's account) keeps every filled local slot and takes
 // the rest from the server, so an empty new account never clears a slot here.
+// The same worker syncs the account's `pet` document: the pet switches (format_pet).
 // No identity yet (aimon_net.c registers it), or [secretary] sync_folder = off:
 // nothing runs. The network runs on a worker thread; the UI thread only formats,
 // compares and saves. Runs 3 s after start, 2 s after the slots change on disk or
@@ -33,8 +34,20 @@
 
 typedef struct { char s[SECRETARY_SLOTS][SLOT_MAX]; } Slots;
 
+// The pet's switches every device of the account shares (document `pet`, docs/SERVER.md):
+// [secretary] roam, play, smooth, react, animate (-1 = follow Windows), shift_tap.
+// Merged per key, three-way, like the slots; the first sync with an account takes the
+// account's values (a new device gets the owner's choices), or pushes these when it has none.
+#define PET_KEYS 6
+#define PET_UNSET (-100)
+static const char *const pet_key[PET_KEYS] = {"roam", "play", "smooth", "react", "animate", "shift_tap"};
+static const WCHAR *const pet_wkey[PET_KEYS] = {L"roam", L"play", L"smooth", L"react", L"animate", L"shift_tap"};
+typedef struct { int v[PET_KEYS]; } PetSet;
+
 typedef struct {
     Slots local, base, merged;
+    PetSet pet_local, pet_base, pet_merged;
+    BOOL pet_seeded, pet_ok;
     BOOL seeded, ok;
     char key[ZSYNC_KEY_MAX];
     char account[48];
@@ -223,6 +236,54 @@ static BOOL slots_equal(const Slots *a, const Slots *b)
     return TRUE;
 }
 
+static void format_pet(PetSet *out)
+{
+    out->v[0] = g_cfg.secretary_roam ? 1 : 0;
+    out->v[1] = g_cfg.secretary_play ? 1 : 0;
+    out->v[2] = g_cfg.secretary_smooth ? 1 : 0;
+    out->v[3] = g_cfg.secretary_react ? 1 : 0;
+    out->v[4] = g_cfg.secretary_animate < 0 ? -1 : g_cfg.secretary_animate ? 1 : 0;
+    out->v[5] = g_cfg.secretary_shift_tap ? 1 : 0;
+}
+
+static BOOL pet_equal(const PetSet *a, const PetSet *b)
+{
+    return memcmp(a->v, b->v, sizeof(a->v)) == 0;
+}
+
+// A JSON number or true/false -> -1/0/1, else PET_UNSET.
+static int pet_value(const char *p, int key)
+{
+    long n;
+    char *end;
+    p = jws(p);
+    if (!p) return PET_UNSET;
+    if (strncmp(p, "true", 4) == 0) return 1;
+    if (strncmp(p, "false", 5) == 0) return 0;
+    n = strtol(p, &end, 10);
+    if (end == p) return PET_UNSET;
+    if (n < 0) return key == 4 ? -1 : PET_UNSET;   // only animate has "system"
+    return n ? 1 : 0;
+}
+
+// "1,1,1,1,-1,1" (the registry record) -> PetSet
+static BOOL pet_parse_list(const char *s, PetSet *out)
+{
+    int i;
+    char *end;
+    for (i = 0; i < PET_KEYS; ++i) {
+        long n = strtol(s, &end, 10);
+        if (end == s || n < -1 || n > 1) return FALSE;
+        out->v[i] = (int)n;
+        s = end;
+        if (i + 1 < PET_KEYS) {
+            if (*s != ',') return FALSE;
+            ++s;
+        }
+    }
+    return TRUE;
+}
+
 // "label | target" -> entry; FALSE if it is not a valid shortcut here.
 static BOOL parse_slot(const char *s, SecretaryShortcut *e)
 {
@@ -306,6 +367,48 @@ static void write_base(const Slots *s, const char *account)
     free(w);
 }
 
+// The pet switches last synced with `account`; FALSE when there is no record for it.
+static BOOL read_pet_base(PetSet *base, const char *account)
+{
+    HKEY k;
+    WCHAR acct[64], want[64], w[64];
+    DWORD type = 0, an = sizeof(acct) - sizeof(WCHAR), wn = sizeof(w) - sizeof(WCHAR);
+    char list[64];
+    BOOL ok = FALSE;
+    ZeroMemory(base, sizeof(*base));
+    if (!account[0] || RegOpenKeyExW(HKEY_CURRENT_USER, ZSYNC_REG, 0, KEY_READ, &k) != ERROR_SUCCESS) return FALSE;
+    if (RegQueryValueExW(k, L"account", NULL, &type, (BYTE *)acct, &an) == ERROR_SUCCESS && type == REG_SZ) {
+        acct[an / sizeof(WCHAR)] = 0;
+        MultiByteToWideChar(CP_UTF8, 0, account, -1, want, 64);
+        want[63] = 0;
+        if (wcscmp(acct, want) == 0 &&
+            RegQueryValueExW(k, L"pet", NULL, &type, (BYTE *)w, &wn) == ERROR_SUCCESS && type == REG_SZ) {
+            w[wn / sizeof(WCHAR)] = 0;
+            ok = WideCharToMultiByte(CP_UTF8, 0, w, -1, list, sizeof(list), NULL, NULL) > 0 &&
+                 pet_parse_list(list, base);
+        }
+    }
+    RegCloseKey(k);
+    return ok;
+}
+
+// After write_base, which records the account the values belong to.
+static void write_pet_base(const PetSet *p)
+{
+    HKEY k;
+    char list[64];
+    WCHAR w[64];
+    int i, n = 0;
+    for (i = 0; i < PET_KEYS; ++i)
+        n += snprintf(list + n, sizeof(list) - (size_t)n, i ? ",%d" : "%d", p->v[i]);
+    MultiByteToWideChar(CP_UTF8, 0, list, -1, w, 64);
+    w[63] = 0;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, ZSYNC_REG, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL) == ERROR_SUCCESS) {
+        RegSetValueExW(k, L"pet", 0, REG_SZ, (const BYTE *)w, (DWORD)((wcslen(w) + 1) * sizeof(WCHAR)));
+        RegCloseKey(k);
+    }
+}
+
 // This PC's Aimon key (and account); FALSE when there is none yet or the slot sync is off.
 static BOOL read_key(char *out, int cch, char *account, int acch)
 {
@@ -345,6 +448,7 @@ static DWORD WINAPI zsync_worker(LPVOID param)
     int i;
 
     if (!remote) { snprintf(j->why, sizeof(j->why), "out of memory"); goto done; }
+    GetComputerNameA(host, &hn);
     buf_str(&body, "{\"fn\":\"get\",\"args\":[\"slots\"],\"t\":");
     buf_json(&body, j->key);
     buf_str(&body, "}");
@@ -368,7 +472,6 @@ static DWORD WINAPI zsync_worker(LPVOID param)
         if (strcmp(m, re) != 0) differ = TRUE;
     }
     if (differ || !have_doc) {
-        GetComputerNameA(host, &hn);
         buf_str(&ops, "{\"slots\":{");
         for (i = 0, differ = FALSE; i < SECRETARY_SLOTS; ++i) {
             if (!j->merged.s[i][0]) continue;
@@ -405,6 +508,55 @@ static DWORD WINAPI zsync_worker(LPVOID param)
         if (!zresult(resp, j->why, sizeof(j->why))) goto done;
     }
     j->ok = TRUE;
+
+    // The pet's switches (document `pet`): the slots above are already safe if this fails.
+    {
+        PetSet remote_pet;
+        BOOL have_pet = FALSE, pet_differ = FALSE;
+        body.len = 0;
+        buf_str(&body, "{\"fn\":\"get\",\"args\":[\"pet\"],\"t\":");
+        buf_json(&body, j->key);
+        buf_str(&body, "}");
+        free(resp);
+        resp = NULL;
+        if (body.failed || !(resp = aimon_post(body.p, j->why, sizeof(j->why)))) goto done;
+        if (!(v = zresult(resp, j->why, sizeof(j->why)))) goto done;
+        v = jfind(v, "value");
+        for (i = 0; i < PET_KEYS; ++i) {
+            const char *f = v && *v == '{' ? jfind(v, pet_key[i]) : NULL;
+            remote_pet.v[i] = f ? pet_value(f, i) : PET_UNSET;
+            if (remote_pet.v[i] != PET_UNSET) have_pet = TRUE;
+        }
+        for (i = 0; i < PET_KEYS; ++i) {
+            int lo = j->pet_local.v[i], re = remote_pet.v[i];
+            int m = re == PET_UNSET ? lo : j->pet_seeded && lo != j->pet_base.v[i] ? lo : re;
+            j->pet_merged.v[i] = m;
+            if (m != re) pet_differ = TRUE;
+        }
+        if (pet_differ || !have_pet) {
+            ops.len = 0;
+            buf_str(&ops, "{");
+            for (i = 0; i < PET_KEYS; ++i) {
+                buf_json(&ops, pet_key[i]);
+                snprintf(num, sizeof(num), ":%d,", j->pet_merged.v[i]);
+                buf_str(&ops, num);
+            }
+            buf_str(&ops, "\"by\":");
+            buf_json(&ops, host);
+            buf_str(&ops, "}");
+            body.len = 0;
+            buf_str(&body, "{\"fn\":\"put\",\"args\":[\"pet\",");
+            if (!ops.failed) buf_str(&body, ops.p);
+            buf_str(&body, "],\"t\":");
+            buf_json(&body, j->key);
+            buf_str(&body, "}");
+            free(resp);
+            resp = NULL;
+            if (ops.failed || body.failed || !(resp = aimon_post(body.p, j->why, sizeof(j->why)))) goto done;
+            if (!zresult(resp, j->why, sizeof(j->why))) goto done;
+        }
+        j->pet_ok = TRUE;
+    }
 done:
     wipe(j->key, sizeof(j->key));
     if (body.p) wipe(body.p, body.len);
@@ -453,6 +605,8 @@ void zsync_on_timer(void)
     if (!read_key(j->key, sizeof(j->key), j->account, sizeof(j->account))) { free(j); return; }
     format_slots(&j->local);
     j->seeded = read_base(&j->base, j->account);
+    format_pet(&j->pet_local);
+    j->pet_seeded = j->seeded && read_pet_base(&j->pet_base, j->account);
     g_busy = TRUE;
     g_again = FALSE;
     th = CreateThread(NULL, 0, zsync_worker, j, 0, NULL);
@@ -471,9 +625,12 @@ void zsync_config_changed(void)
     now = (Slots *)malloc(sizeof(Slots));
     base = (Slots *)malloc(sizeof(Slots));
     if (now && base) {
+        PetSet pet_now, pet_base;
         format_slots(now);
+        format_pet(&pet_now);
         seeded = read_base(base, account);
-        if (!seeded || !slots_equal(now, base)) {
+        if (!seeded || !slots_equal(now, base) ||
+            !read_pet_base(&pet_base, account) || !pet_equal(&pet_now, &pet_base)) {
             if (g_busy) g_again = TRUE;
             else schedule(ZSYNC_SOON_MS);
         }
@@ -493,8 +650,10 @@ void zsync_on_done(LPARAM lp)
     if (!j->ok) {
         app_log(L"zsync: %hs", j->why);
     } else if (now) {
+        PetSet pet_now;
         format_slots(now);
-        if (!slots_equal(now, &j->local)) {
+        format_pet(&pet_now);
+        if (!slots_equal(now, &j->local) || !pet_equal(&pet_now, &j->pet_local)) {
             g_again = TRUE;   // edited while the worker ran: merge again with the new slots
         } else {
             g_applying = TRUE;
@@ -506,6 +665,21 @@ void zsync_on_done(LPARAM lp)
             g_applying = FALSE;
             write_base(&j->merged, j->account);
             if (saved) app_log(L"zsync: %d shortcut slot(s) from the Aimon account", saved);
+            if (j->pet_ok) {
+                int changed = 0;
+                write_pet_base(&j->pet_merged);
+                g_applying = TRUE;
+                for (i = 0; i < PET_KEYS; ++i)
+                    if (j->pet_merged.v[i] != pet_now.v[i] && secretary_save_flag(pet_wkey[i], j->pet_merged.v[i]))
+                        ++changed;
+                if (changed) {
+                    app_log(L"zsync: %d pet setting(s) from the Aimon account", changed);
+                    app_config_written();   // reloads; zsync_config_changed sees g_applying
+                }
+                g_applying = FALSE;
+            } else {
+                app_log(L"zsync: pet settings: %hs", j->why);
+            }
         }
     }
     free(now);

@@ -46,6 +46,21 @@ jobs:
           set -o pipefail
           ./core_sim --touch | tail -2 && ./core_sim --touch --face-right | tail -2
 
+      # The PvP engine stays deterministic, fair in mirror matches and inside the document size (docs/SPECIES.md 6).
+      - name: Battle test
+        run: node tools/battle_test.mjs
+
+      # Every Aimon species meets the animation standard (docs/ANIMATION.md 9); the template is skipped.
+      - name: Species animation check
+        run: |
+          shopt -s nullglob
+          real=()
+          for f in assets/species/*/species.json; do [[ $f == */_template/* ]] || real+=("$f"); done
+          if [ ${#real[@]} -gt 0 ]; then
+            python3 -m pip install --quiet numpy pillow
+            for f in "${real[@]}"; do python3 tools/aimon_anim_check.py "$f"; done
+          fi
+
       - name: Build
         run: |
           make CC=i686-w64-mingw32-gcc WINDRES=i686-w64-mingw32-windres

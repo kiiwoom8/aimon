@@ -2541,9 +2541,10 @@ static void sync_push(int slot, const SecretaryShortcut *entry)
     sync_write(path, slots);
 }
 
-BOOL secretary_save_setting(int slot, const SecretaryShortcut *entry, int roam)
+// Writes `key = value` once into [secretary] (slot >= 0: the shortcut line; else `key` with `value`).
+static BOOL save_secretary_line(int slot, const SecretaryShortcut *entry, const WCHAR *name, const WCHAR *value)
 {
-    WCHAR key[8] = L"roam";
+    WCHAR key[16];
     const WCHAR *path = config_path(), *p;
     WCHAR *text = NULL;
     WBuf out = {0};
@@ -2553,6 +2554,9 @@ BOOL secretary_save_setting(int slot, const SecretaryShortcut *entry, int roam)
         if (slot >= SECRETARY_SLOTS || !entry || !secretary_shortcut_valid(entry)) return FALSE;
         key[0] = (WCHAR)(L'1' + slot);
         key[1] = 0;
+    } else {
+        if (!name || !value || wcslen(name) >= sizeof(key) / sizeof(key[0])) return FALSE;
+        wcscpy(key, name);
     }
     if (read_text_file(path, &text, FALSE) != READ_OK) return FALSE;
     for (p = text; *p;) {
@@ -2569,7 +2573,7 @@ BOOL secretary_save_setting(int slot, const SecretaryShortcut *entry, int roam)
                 if (end == next) wbuf_str(&out, L"\r\n");
                 wbuf_str(&out, key);
                 wbuf_str(&out, L" = ");
-                if (slot < 0) wbuf_str(&out, roam ? L"1" : L"0");
+                if (slot < 0) wbuf_str(&out, value);
                 else if (entry->target[0]) {
                     wbuf_str(&out, entry->label);
                     wbuf_str(&out, L" | ");
@@ -2588,6 +2592,19 @@ BOOL secretary_save_setting(int slot, const SecretaryShortcut *entry, int roam)
     free(out.s);
     if (ok && slot >= 0 && !g_sync_quiet) sync_push(slot, entry);
     return ok;
+}
+
+BOOL secretary_save_setting(int slot, const SecretaryShortcut *entry, int roam)
+{
+    return slot >= 0 ? save_secretary_line(slot, entry, NULL, NULL)
+                     : save_secretary_line(-1, NULL, L"roam", roam ? L"1" : L"0");
+}
+
+// One [secretary] switch the account syncs (zsync.c "pet"): 0/1, animate also -1 = system.
+BOOL secretary_save_flag(const WCHAR *key, int value)
+{
+    return save_secretary_line(-1, NULL, key,
+                               value < 0 ? L"system" : value ? L"1" : L"0");
 }
 
 // ---------------------------------------------------------------------------

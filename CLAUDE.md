@@ -29,6 +29,14 @@ Rules that past bugs keep coming back to:
   "Add or change a pet bubble item"; Kim 2026-11-30).
 - A key or setting change also updates `config.c` defaults, parsing and
   template, the help window (`tray.c`), `README.md`, and `HISTORY.md`.
+- Sync everything between PC and phone (Kim 2026-12-01): every setting or
+  state a user can change lives in an account document (`slots`, `pet`,
+  presence), merged per key, never only in one device's preferences
+  (HISTORY section 8, "Add or change a pet setting").
+- Species, evolution forms and PvP: docs/SPECIES.md and docs/ANIMATION.md.
+  Public species are original designs only. Every clip passes
+  `tools/aimon_anim_check.py` (the release runs it); battles are decided
+  only by `server/Battle.js` on the server.
 
 ## Git
 

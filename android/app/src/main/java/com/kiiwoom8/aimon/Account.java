@@ -104,6 +104,22 @@ final class Account {
         return "Aimon 서버에 연결하지 못했어요. 인터넷 연결을 확인하세요.";
     }
 
+    /** The account's pet switches (document `pet`: roam, play, smooth, react, animate, shift_tap; docs/SERVER.md),
+     *  as the last answer had them. Every device keeps the keys it does not use, so a write never drops them. */
+    static JSONObject pet(Context c) {
+        try { return new JSONObject(cache(c).getString("pet", "{}")); } catch (Exception e) { return new JSONObject(); }
+    }
+
+    /** a `pet` document from `get`, `put` or `wait` ({seq, value}); false when it is older than the cached one */
+    static synchronized boolean storePet(Context c, Id id, JSONObject doc) {
+        if (!id.device.equals(device(c))) return false;
+        SharedPreferences cache = cache(c);
+        if (doc.optLong("seq") < cache.getLong("petSeq", 0)) return false;
+        JSONObject value = doc.optJSONObject("value");
+        cache.edit().putString("pet", value == null ? "{}" : value.toString()).putLong("petSeq", doc.optLong("seq")).apply();
+        return true;
+    }
+
     static synchronized void storeSlots(Context c, Id id, JSONObject doc) {
         if (!id.device.equals(device(c))) return;
         SharedPreferences cache = cache(c);

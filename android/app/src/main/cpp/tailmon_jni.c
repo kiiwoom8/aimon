@@ -246,12 +246,13 @@ Java_com_kiiwoom8_aimon_TailmonBrain_nArrive(JNIEnv *env, jclass cls, jlong ptr,
     tm_core_arrive(((Host *)(intptr_t)ptr)->core, edge);
 }
 
-/* 이동 멈춤 / 자유 이동 (the PC bubble's roam switch, [secretary] roam): she stays put while it is off */
+/* The account's pet switches (document `pet`, the PC's [secretary] roam / play): 이동 멈춤 / 자유 이동 keeps
+   her put while roam is off; play off stops exploring, scampers and pointer play. */
 JNIEXPORT void JNICALL
-Java_com_kiiwoom8_aimon_TailmonBrain_nRoam(JNIEnv *env, jclass cls, jlong ptr, jboolean roam)
+Java_com_kiiwoom8_aimon_TailmonBrain_nFlags(JNIEnv *env, jclass cls, jlong ptr, jboolean roam, jboolean play)
 {
     (void)env; (void)cls;
-    tm_core_set_flags(((Host *)(intptr_t)ptr)->core, 1, 1, roam ? 1 : 0, 1, 1, 1);
+    tm_core_set_flags(((Host *)(intptr_t)ptr)->core, 1, 1, roam ? 1 : 0, play ? 1 : 0, 1, 1);
 }
 
 /* 제자리로: put her at (x, y) and make it her home, as the PC bubble does */

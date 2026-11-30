@@ -1,0 +1,166 @@
+# Aimon animation standard
+
+Every Aimon form (docs/SPECIES.md) is animated to this standard. The bar is the owner's (2026-11-30): **natural
+and smooth, never sloppy or awkward**. Each rule below comes from a fault already seen in playback (HISTORY.md:
+Tailmon's stutters, RIFE doubles, sliding feet, face distortion, jumps when grabbed). The machine-readable half
+is `assets/species/clips.json` (clip set, timing ranges, thresholds). `tools/aimon_anim_check.py` checks every
+clip against it, and the release fails when a species does not pass (section 9).
+
+## 1. What a form delivers
+
+- **5 hub poses** (`stand`, `sit`, `lie`, `hang`, `ready`): the approved key drawings everything starts and ends on.
+- **37 clips** in three groups (clips.json): 25 `life` clips (the pet on PC and phone), 10 `battle` clips (PvP) and 2
+  `evolve` clips (only for forms in an evolution). Each clip names its start and end hub, its contact mode, and its
+  drawing count and length ranges.
+- **One reference drawing**: the `stand` pose at final scale and colours. It is the identity, scale and colour
+  reference for every clip of the form.
+
+## 2. Canvas, scale, pivot, facing
+
+| Stage | Canvas (px at 96 dpi) | Pivot (ground contact) | body_height | Hold point |
+|---|---|---|---|---|
+| 1 hatchling | 112 x 112 | 56, 104 | 64-76 | centre x, top + body/5 |
+| 2 junior | 136 x 136 | 68, 128 | 86-100 | same rule |
+| 3 senior | 160 x 160 | 80, 152 | 108-124 | same rule |
+| 4 apex | 192 x 192 | 96, 184 | 132-152 | same rule |
+
+- The **pivot** is the ground contact point and is the same pixel in every drawing of every clip of the form.
+  Hosts place the window by the pivot, so a clip that moves its feet off the pivot makes the pet slide.
+- Draw at 4x (448 to 768 px cells) and reduce with a premultiplied-alpha Lanczos filter; ship 1x and 2x.
+  HiDPI screens get the 2x cells, never an upscaled 1x.
+- Ground line 8 px above the cell bottom; at least 4 px of empty border on the other sides (the check fails at 2 px).
+- **Facing**: three-quarter view facing the viewer's left. Facing right is the mirror. A form with left/right
+  different markings sets `asymmetric: true` and ships drawn right-facing clips.
+- Transparent RGBA, straight colours in the source PNGs (the bake premultiplies). No floor, shadow, glow, text or
+  effects in body drawings; shadows and effects are separate layers (section 6).
+- Colour identity: the form's `palette` and reference. A clip may not drift from the reference's colour histogram
+  by more than `colour_shift` (12 %).
+
+## 3. Timing
+
+- Screens refresh at 60 Hz (often more). The pet shows a new **drawing every 2 refreshes (33 ms)** while moving,
+  every 3-4 refreshes (50-67 ms) for quiet gestures (breathing, grooming). The PC and the phone ease between
+  drawings on the refreshes in between (secretary.c `tween_step`), so 33 ms drawings look like 60 frames.
+- A drawing shown longer than 100 ms is a **hold**. Holds are allowed only on key poses (the far point of a look,
+  the top of a stretch, the end of a recovery), never in the middle of a move. More than a quarter of a clip's
+  drawings held is reported as stepping.
+- **Spacing, never linear**: a move eases out of its start (2-3 drawings close together), travels (wider
+  spacing), and eases into its end (2-3 close drawings). A move of more than 15 % of body height in fewer than 3
+  drawings is a pop and fails the check.
+- Lengths come from clips.json (`ms`, `drawings`). Too short reads rushed (the owner: "consecutive actions feel
+  rushed"), too long reads floaty; stay inside the range.
+- Battle: the impact drawing is marked in the clip's timing; the host holds it 50-80 ms (hit-stop) while the
+  target's hit reaction starts on the same refresh.
+
+## 4. Motion rules (each one is checkable)
+
+1. **Weight and contact.** Planted feet stay on the pivot: at most 1.2 % of body height per drawing and 3 % over
+   a clip (`pivot_step`, `pivot_total`). A walk moves the body at the speed its feet push: the host moves the
+   window `stride_px` per cycle, the same distance the planted foot travels backwards in the drawings.
+2. **Anticipation.** Every action that moves the body more than 15 % of its height starts with at least 2
+   drawings in the opposite direction (crouch before a hop, wind-up before an attack, weight shift before a step).
+3. **Follow-through and overlap.** Appendages (ears, tail, wings, hair) arrive 1-3 drawings after the body and
+   overshoot by a small amount before settling. Nothing stops dead on the same drawing as the body.
+4. **Arcs.** Heads, paws and tails travel on arcs. A straight-line in-between between two arc points is a fault.
+5. **Squash and stretch** keep the volume: at most 8 % height change on landing or hopping, the width grows by the
+   same amount. Area may change at most 12 % between drawings (`area_step`), except on clips with contact `free`.
+6. **Settle.** After every big move, 2-4 drawings of settling (tail, ears, breathing) before the next action.
+7. **Eyes.** Blinks are 3-5 drawings and are never interpolated. The face keeps its proportions in every
+   in-between (no face distortion).
+8. **One body.** No in-between may show two overlapping versions of a part. See-through pixels inside the body
+   must stay below 7 % (`ghost_fraction`, the RIFE double the owner reported). Draw that in-between instead.
+9. **Loops** close: the change from the last drawing to the first is at most 1.6x the clip's median step.
+10. **Scale.** The first and last drawing of every clip that starts or ends at `stand` matches the reference's
+   height within 5 %.
+
+## 5. The clip graph and the host
+
+### 5.1 Hubs and bridges
+
+Every clip starts and ends on a hub pose. The brain chains clips only through matching hubs (stand -> sit_down ->
+sit ...). When it must change between two non-adjacent states, it plays the drawn transition clips in between;
+the host never cross-dissolves two different poses for more than one drawing (that is what made Tailmon's
+doubled faces). New life clips may add their own hubs only through docs/SPECIES.md review.
+
+### 5.2 Mirroring and turning
+
+The host mirrors the whole drawing for facing right. A change of facing plays `turn` (which ends mirrored); a
+facing flip without `turn` is allowed only while the pet is off screen or hidden by the bubble.
+
+### 5.3 Being held
+
+- A press shows the pet exactly where she is painted: the host feeds the painted position back to the brain
+  (`tm_core_set_pet_at`) every frame. Lesson 2026-11-30: without it, grabbing a pet that had walked and fallen
+  asleep moved her back to her last drop spot.
+- `grab_start` must read from `stand`, `sit` and `lie`: the host eases the window over 180 ms (smoothstep) from
+  where the press found her to the hold point (`hold_point`, the scruff), so the drawing and the position
+  change together. Then `hang_loop` while held, `land` on release.
+
+### 5.4 Travel
+
+Walking, running and battle approaches move the window, never the drawing inside the cell. Sub-pixel placement
+(secretary.c `walk_offset`) keeps slow walks from stepping.
+
+## 6. Effects layer (battle and evolution)
+
+Effects (hit sparks, skill trails, glow) are separate sprites drawn above or below the body, aligned to the pivot,
+with additive or screen blending and their own timing. A body drawing never contains an effect, so the body checks
+stay meaningful and effects can be reused across forms.
+
+## 7. Evolution
+
+`evolve_out` (old form gathers into a glow silhouette) and `evolve_in` (the new form grows out of it) share the
+pivot and a silhouette drawn on the new form's canvas. The size change is eased (smoothstep) over at least 600 ms;
+the window keeps the pivot fixed and grows upwards and outwards from the ground point. The server decides an
+evolution (docs/SPECIES.md 4); the device that holds the pet plays it, the other devices show the new form the
+next time she arrives.
+
+## 8. Producing the art
+
+1. **Design** (owner approves): turnaround of the stand pose, palette, silhouette readable at 64 px. Original
+   designs only (docs/SPECIES.md 1).
+2. **Brief** `art/<form>/brief.md`: an identity block (shape, colours, markings, proportions, view, "one square
+   transparent PNG, no floor, shadow, text or effects") pasted before every pose prompt, plus one pose block per
+   drawing. Template: `assets/species/_template/brief.md`.
+3. **Hub poses** first (owner approves each), then for every clip: keys (start, extremes, end) -> breakdowns
+   (the arcs and overlaps) -> in-betweens.
+4. **In-betweens**: interpolation (RIFE) only where neighbouring drawings are close (the check's step and ghost
+   limits); everything else is drawn. A ghosted in-between is redrawn, not blurred or skipped.
+5. **Assemble** each clip as an APNG at its cell size with per-drawing durations; hubs as single PNGs.
+6. **Check** with the validator (section 9) until it passes, then review by eye (9.2).
+7. **Pack** into the form's motion pack (docs/SPECIES.md 8).
+
+## 9. Quality gate
+
+### 9.1 Automatic: `tools/aimon_anim_check.py`
+
+```
+python tools/aimon_anim_check.py assets/species/<line>/species.json        # every form, every required clip
+python tools/aimon_anim_check.py --clip clip.png --as walk --body-height 72 # one clip as a clip type
+python tools/aimon_anim_check.py --calibrate <folder of APNGs>             # metrics only, no clip types
+```
+
+| Check | Limit (clips.json `checks`) | Catches |
+|---|---|---|
+| drawings / ms | the clip's ranges | rushed or floaty clips |
+| pop_ratio | largest step <= 3.5x the clip's median step | a drawing that jumps |
+| area_step | <= 12 % between drawings | scale or pose breaks between redrawn frames |
+| centroid_step | <= 6 % of body height per drawing | the body jumping |
+| pivot_step / pivot_total | <= 1.2 % / 3 % of body height (planted clips) | sliding or jittering feet |
+| ghost | <= 7 % see-through inside the body | interpolated doubles |
+| loop_seam | <= 1.6x the median step | loops that hitch |
+| height (stand ends) | within 5 % of the reference | clips drawn at another scale |
+| colour_shift | <= 12 % histogram distance to the reference | off-model colours |
+| edge | nothing solid within 2 px of the cell edge | cropped ears and tails |
+
+Calibration (2026-11-30, the bundled pet's 24 routines): hand-drawn key poses are 0-4.5 % see-through inside the
+body, clean in-betweens up to 6.4 %, the doubles the owner reported 8.3-11.4 %; the routines' step pop ratio is
+2.2 at the median, 3.5 at the 90th percentile and 3.8 for the two the owner called stuttering. The release workflow
+runs the check on every `assets/species/*/species.json` except the template.
+
+### 9.2 By eye (before a form ships)
+
+- Play every clip at 1x and 0.25x, both facings, on a light and a dark background, at 100 % and 150 % scaling.
+- Play the whole graph: idle for 10 minutes on the PC and on the phone; grab her from stand, sit and asleep; walk
+  across the screen; one PvP replay with every battle clip.
+- The owner signs off the hubs and the first three clips of every new species before the rest is produced.

@@ -652,7 +652,9 @@ sync_folder =
 2 = Wiki | https://z-app-514306.web.app/
 ```
 
-**Shared shortcuts.** Paired Aimon devices use the same nine slots. A PC keeps existing local slots on its first sync and fills empty slots from the account. Later edits, additions and removals sync per slot. An Android phone opens the saved links in its browser.
+**Shared shortcuts.** Paired Aimon devices use the same nine slots. A PC keeps existing local slots on its first sync and fills empty slots from the account. Later edits, additions and removals sync per slot. An Android phone opens a shortcut in the app that owns its link when one is installed (YouTube, Claude...), bringing it forward, and otherwise in its browser, in the tab that shortcut opened last time instead of a new one.
+
+**Shared pet settings.** `roam`, `play`, `smooth`, `react`, `animate` and `shift_tap` are the same on every device of the Aimon account: a change on one PC or phone (the bubble's 이동 멈춤 / 자유 이동, the tray, or `Aimon.ini`) reaches the others within seconds. A device that signs in to an account takes the account's settings.
 
 In addition, slots 1-9 are mirrored to `vim mouse shortcuts.ini` in
 your Google Drive folder (Drive for desktop: `X:\My Drive`, `X:\내 드라이브` or
@@ -687,6 +689,13 @@ whole time (12 to 30 drawings a second).
 ### Tailmon on one device at a time
 
 Tailmon moves among the devices signed in with the same Google account (**Aimon 계정**); there is no other way to link devices, and without a sign-in she does not appear. She is never on two screens: a device shows her only while it holds her, the device before it has walked her off and let her go, and the server confirmed its lease in the last minute (offline, she leaves). The PC claims her on unlock, resume, or the first input after five minutes idle; the phone on unlock or when the overlay is enabled. **이 PC로 소환** / **이 폰으로 소환** and the web page's **여기로 소환** bring her to a chosen device; **폰으로 보내기** sends her to the last phone that held her. `cross_device` is no longer read (an old value is ignored). On a touchscreen (Galaxy Book), touch her to open the bubble and drag her with a finger; she is click-through only for the wheel of Vim's scroll keys. [Presence and handoff](docs/tailmon-presence.md)
+
+### Species, evolution and PvP (in preparation)
+
+Aimon is being prepared as a public service with many original Aimons, evolution forms and PvP. The formats and
+rules are fixed already: [docs/SPECIES.md](docs/SPECIES.md) (species files, stages, evolution, stats, battles) and
+[docs/ANIMATION.md](docs/ANIMATION.md) (the animation standard every form meets). Check a species' animations with
+`python tools/aimon_anim_check.py assets/species/<line>/species.json`.
 
 ## Settings
 
