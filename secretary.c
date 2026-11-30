@@ -1707,6 +1707,7 @@ static void move_from_press(POINT pointer)
 static void press_pet(POINT point, BOOL routed)
 {
     press = point;
+    press_at = pet_at;   // where she is painted while held still (frame); unset, she jumped to 0,0
     routed_press = routed;
     press_started = animation_now();
     tm_core_press(pet_core, point.x, point.y, routed);

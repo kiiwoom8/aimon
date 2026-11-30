@@ -2544,6 +2544,14 @@ plain list of buttons; the PC bubble's options were missing.
   PC merges per slot (`zsync.c`). `ShareActivity` is the phone's 이 페이지 추가.
 - Not on the phone, by design: 다음 화면 (one screen), the keyboard footer.
 
+### Held still, she jumped to the screen's corner (2026-11-30)
+
+Kim: "on pc, when i hold the character, it moves in a weird position". `frame()` paints a pet that is pressed
+but not yet dragged at `press_at`; the portable-core refactor moved the press into `tm_core_press` and nothing
+set `secretary.c`'s own `press_at` any more, so a hold (the grab drawings start after 160 ms) painted her at
+0,0. `press_pet` sets it again (`pet_at` at the press). Lesson: when state moves into the core, grep the host
+for every reader of the old copy.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
