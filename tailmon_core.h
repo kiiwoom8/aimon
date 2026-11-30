@@ -40,7 +40,9 @@
  *   tm_core_set_pet_at() should be called with the real window top-left after
  *   presenting, so the next tick's pointer hover test matches what the user
  *   sees (the PC's sub-pixel walk places the window a pixel away from the
- *   logical anchor). If never called it stays equal to the anchor.
+ *   logical anchor) and a press starts the drag from it. Required: it is NOT
+ *   kept equal to the anchor otherwise, so after a walk a drag jumped her back
+ *   to her last drop (PC, 2026-11-30).
  *
  * Pixel format
  *   tm_motion_paint() writes premultiplied BGRA, i.e. little-endian ARGB in a

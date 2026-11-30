@@ -1738,6 +1738,7 @@ static void press_pet(POINT point, BOOL routed)
     press_started = animation_now();
     // A finger: the drag starts after a finger's slop and she hangs from it by the scruff (the core places her).
     tm_core_set_touch(pet_core, touch_press ? touch_slop() : 0);
+    tm_core_set_pet_at(pet_core, pet_at.x, pet_at.y);   // the drag moves her from where she is painted
     tm_core_press(pet_core, point.x, point.y, routed);
     core_sync_view();
     if (!routed && !touch_press) SetCapture(pet);
@@ -2382,6 +2383,9 @@ static void frame(void)
     if (!changed && painted_opacity == opacity && pet_at.x == at.x && pet_at.y == at.y) return;
     painted_opacity = opacity;
     pet_at = at;
+    // The core starts a drag from here (press_at) and tests hover here; never fed, it kept the
+    // spot of her last drop, so grabbing her where she had walked to (and slept) jumped her back.
+    tm_core_set_pet_at(pet_core, at.x, at.y);
     InterlockedExchange(&pet_box[0], at.x);
     InterlockedExchange(&pet_box[1], at.y);
     InterlockedExchange(&pet_box[2], at.x + out->size.cx);

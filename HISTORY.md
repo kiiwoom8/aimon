@@ -2599,6 +2599,16 @@ set `secretary.c`'s own `press_at` any more, so a hold (the grab drawings start 
 0,0. `press_pet` sets it again (`pet_at` at the press). Lesson: when state moves into the core, grep the host
 for every reader of the old copy.
 
+### Grabbed asleep, she jumped away from the cursor (2026-11-30)
+
+Kim: "when aimon is sleeping and i grab them, the position is not on the spot". The core starts a drag
+from its own `press_at = pet_at`, but the PC never called `tm_core_set_pet_at` (only Android's JNI did),
+so the core's `pet_at` stayed where she was last placed or dropped; once she had walked off and napped,
+the first drag moved her from that old spot. `frame()` now feeds every painted top-left back, and
+`press_pet` once more before `tm_core_press`. The header's "if never called it stays equal to the anchor"
+was wrong and is corrected. Lesson: every host must honour the core's feed-back calls, not only the one
+it was written for.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
