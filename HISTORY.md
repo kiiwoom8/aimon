@@ -2410,6 +2410,12 @@ The pack is not in `vim.rc`, so vim.exe does not grow.
 - 623 blocks: 21,078,431 bytes against 20,593,184 for LZMS (+2.4 %).
   `--check`: 191,547,552 decoded bytes identical. The contract (path, format
   and the `uncompress` callback) is in `tailmon_core.h`.
+- The first Android build (z 8f7c396, clang arm64/x86_64) caught
+  `walk_at = LONG_MIN` in the core (`fb2a7bb`): `LONG` is `int32_t` there,
+  and the 64-bit `LONG_MIN` truncated to 0, so "no walk yet" read as a
+  position. It is `INT32_MIN` now (the same value on Windows). The header
+  now says the host places the window at `walk_at_x/y`, which follows
+  drags, and feeds it back with `tm_core_set_pet_at`.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
