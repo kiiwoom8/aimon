@@ -6,7 +6,9 @@
   "3x2": "LANDSCAPE (3:2)",
   "4x2": "LANDSCAPE (3:2)",
   "5x2": "LANDSCAPE (3:2)",
-  "4x3": "LANDSCAPE (3:2)"
+  "4x3": "LANDSCAPE (3:2)",
+  "4x4": "SQUARE",
+  "3x3": "SQUARE"
  },
  "sources": {
   "stand": "assets/species/nyamo/art/nyamo/source/chatgpt-stand.png",
@@ -294,7 +296,7 @@
    "scale": "first",
    "ms": "85",
    "action": "doing a HEAVY POUNCE attack toward the left",
-   "detail": "1 exactly as the reference. 2-3 a deep crouch, the rump wiggling (wind-up). 4 springing up and forward. 5 in the air, both front paws raised. 6 coming down. 7 IMPACT: both front paws slam down to the left. 8 holding. 9 bouncing back. 10-11 recovering. 12 exactly as the reference."
+   "detail": "1 exactly as the reference. 2 lowering a little. 3 a deeper crouch. 4 the rump wiggles left. 5 the rump wiggles right. 6 the hind legs gather. 7 springing up and forward to the left. 8 rising, both front paws lifting. 9 the top of the pounce, front paws raised. 10 coming down. 11 IMPACT: both front paws slam down to the left. 12 holding the slam. 13 a small bounce back. 14 front paws lifting off. 15 settling back. 16 exactly as the reference. Consecutive drawings differ only a little; she stays exactly the same size and on the same ground line in every drawing."
   },
   {
    "id": "skill",
@@ -320,7 +322,7 @@
    "scale": "first",
    "ms": "80",
    "action": "GUARDING by curling up defensively",
-   "detail": "1 exactly as the reference. 2 ducking the head. 3 curled into a tight ball, ruff forward, eyes shut. 4 holding the curl. 5 uncurling. 6 exactly as the reference."
+   "detail": "1 exactly as the reference. 2 ducking the head a little. 3 the head lower, ears flattening. 4 curling: chest down, tail wrapping round. 5 curled into a tight ball, ruff forward, eyes shut. 6 holding the curl. 7 starting to uncurl, head lifting. 8 almost back in stance. 9 exactly as the reference. Consecutive drawings differ only a little; she stays exactly the same size and on the same ground line in every drawing."
   },
   {
    "id": "hit_light",
@@ -337,20 +339,20 @@
   },
   {
    "id": "hit_heavy",
-   "grid": "4x2",
+   "grid": "4x3",
    "attach": [
     "ready"
    ],
    "first": "ready",
    "anchor": "sheet",
    "scale": "first",
-   "ms": "65",
+   "ms": "45",
    "action": "TAKING A HEAVY HIT from the left",
-   "detail": "1 exactly as the reference. 2 knocked back to the right, eyes shut, ears flat. 3 sliding further right, paws scrambling. 4 skidding to a stop. 5 shaking the head. 6 rising. 7 stepping back into position. 8 exactly as the reference."
+   "detail": "1 exactly as the reference. 2 the hit lands: eyes shut, head snaps back. 3 knocked back to the right a little. 4 sliding further right, ears flat. 5 the paws scrambling. 6 skidding to a stop. 7 the head shakes. 8 eyes open, dazed. 9 rising. 10 stepping forward. 11 nearly in stance. 12 exactly as the reference. Consecutive drawings differ only a little; she stays exactly the same size and on the same ground line in every drawing."
   },
   {
    "id": "faint",
-   "grid": "5x2",
+   "grid": "4x4",
    "attach": [
     "ready",
     "lie"
@@ -358,13 +360,13 @@
    "first": "ready",
    "anchor": "sheet",
    "scale": "first",
-   "ms": "110",
+   "ms": "70",
    "action": "FAINTING after losing a battle (cute, not violent)",
-   "detail": "1 the battle stance exactly as the first picture. 2 wobbling, eyes going dizzy. 3 swaying back. 4 the legs giving way. 5 sitting down heavily. 6 tipping over onto her side. 7 lying on her side. 8 the tail flops. 9 eyes closed, lying still. 10 lying on her side, eyes closed (the second picture shows her lying for size and colours)."
+   "detail": "1 the battle stance exactly as the first picture. 2 wobbling. 3 eyes going dizzy. 4 swaying back. 5 swaying forward. 6 the legs start to give way. 7 the rump sinks. 8 sitting down heavily. 9 leaning to one side. 10 tipping over. 11 half on her side. 12 on her side. 13 the tail flops down. 14 the head settles, eyes closed. 15 lying still. 16 lying on her side, eyes closed, still. Consecutive drawings differ only a little; she stays exactly the same size and on the same ground line in every drawing."
   },
   {
    "id": "victory",
-   "grid": "4x3",
+   "grid": "4x4",
    "attach": [
     "ready",
     "stand"
@@ -372,9 +374,9 @@
    "first": "ready",
    "anchor": "sheet",
    "scale": "first",
-   "ms": "100",
+   "ms": "80",
    "action": "CELEBRATING A WIN",
-   "detail": "1 the battle stance exactly as the first picture. 2 standing up proudly. 3 a crouch. 4 a joyful hop. 5 the top of the hop, eyes happy. 6 landing. 7 a little spin of joy, face toward the viewer. 8 back facing left. 9 chest puffed out, ruff fluffed. 10 a proud wink. 11 settling. 12 standing exactly as the second picture."
+   "detail": "1 the battle stance exactly as the first picture. 2 rising out of the crouch. 3 standing proudly. 4 a small crouch. 5 pushing off. 6 a joyful hop, low. 7 the top of the hop, eyes happy. 8 coming down. 9 landing softly. 10 turning her face toward the viewer with a big smile. 11 still smiling at the viewer. 12 turning back to face left. 13 chest puffed out, ruff fluffed. 14 a proud wink. 15 relaxing. 16 standing exactly as the second picture. Consecutive drawings differ only a little; she stays exactly the same size and on the same ground line in every drawing."
   },
   {
    "id": "evolve_out",
@@ -405,5 +407,6 @@
  ],
  "derived_commands": {
   "get_up": "--reverse lie_down --as get_up --ms 70"
- }
+ },
+ "note_grids": "ChatGPT returns at most 12 drawings in a 3:2 image (asked 4x4 / 3x3 square, it drew 4x3 / 3x2): plan sheets as 2x2, 3x2 or 4x3."
 }
