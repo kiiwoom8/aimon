@@ -12,7 +12,7 @@ Tap Tailmon for the account's nine 바로가기. An HTTP(S) shortcut opens in th
 
 ## Updates
 
-Aimon updates itself (`Updater.java`; owner rule 2026-11-30: every APK auto-updates). CI publishes `version.json` (`versionCode`, `sha256`, `size`) next to `Aimon.apk` on the public `android-latest` release. The service looks once an hour and downloads at most every 6 hours; the 펫 tab's **업데이트 확인** looks now. A newer build is checked (SHA-256, package name, version) and handed to Android's PackageInstaller. The first update asks once, by notification, to allow "install unknown apps" for Aimon and shows Android's confirmation; after that Aimon is the installer of record and on Android 12+ updates install without a dialog. Builds before 1.5 have no updater: install 1.5 or later once by hand.
+Aimon updates itself (`Updater.java`; owner rule 2026-11-30: every APK auto-updates). CI publishes `version.json` (`versionCode`, `sha256`, `size`) next to `Aimon.apk` on the public `android-latest` release. The service looks once an hour and downloads at most every 6 hours; the 펫 tab's **업데이트 확인** looks now. A newer build is checked (SHA-256, package name, version) and handed to Android's PackageInstaller. The first update asks once, by notification, to allow "install unknown apps" for Aimon and shows Android's confirmation; after that Aimon is the installer of record and on Android 12+ updates install without a dialog. Builds before 1.10 have no updater: install 1.10 or later once by hand.
 
 ## Build and release
 

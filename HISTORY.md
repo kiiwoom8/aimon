@@ -2522,6 +2522,12 @@ Preferences); "of course aimon has tab for accessing to the server which it hasn
   with last-seen times, sign-in, refresh and the codes.
 - Windows: the 기기 연결 window became **Aimon 계정** (`aimon_pair.c`): address, EXP, devices (`aimon_who_refresh`,
   whoami), Google sign-in / switch, refresh, and the codes below. The bubble always offers it; the tray item too.
+- First self-updating build: 1.10 (`version.json` checked against the published APK: same SHA-256 and size).
+- CI lessons from runs 5-9: a static helper called `notify` inside a nested `BroadcastReceiver` resolves to
+  `Object.notify` (name helpers so they cannot shadow Object methods); a background result that scrolls the page
+  moves a button between the test finding it and tapping it (scroll only for results the user asked for); a
+  failure message built eagerly from live views throws `StaleObjectException` and replaces the real result
+  (build it only on failure). No local Android toolchain on DESKTOP-R80NV8P, so each slip cost a 5-minute CI run.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
