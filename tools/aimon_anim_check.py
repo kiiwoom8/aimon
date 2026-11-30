@@ -94,6 +94,9 @@ def measure(rgba):
         "height": int(bottom - top + 1),
         "centroid": (float(xs.mean()), float(ys.mean())),
         "contact": (float(np.median(bx)), float(bottom)),
+        # the front toes (she faces left, so the leftmost ground pixels): the paws a planted clip must keep in place
+        # even when another part (the hips sitting down) joins the ground
+        "front": (float(bx.min()), float(bottom)),
         "ghost": float(soft.sum()) / max(int(inner.sum()), 1),
         "hist": hist,
     }
@@ -177,8 +180,8 @@ def check_clip(path, spec, form, limits, reference=None, cadence=None):
                 fail(f"body centre jumps {worst * body:.1f} px at drawing {int(np.argmax(cs)) + 1} "
                      f"(limit {limits['centroid_step'] * body:.1f} px)")
     if contact_mode == "planted":
-        ps = [dist(a["contact"], b["contact"]) / body for a, b in zip(ms_list, ms_list[1:])]
-        total = max(dist(m["contact"], ms_list[0]["contact"]) for m in ms_list) / body
+        ps = [dist(a["front"], b["front"]) / body for a, b in zip(ms_list, ms_list[1:])]
+        total = max(dist(m["front"], ms_list[0]["front"]) for m in ms_list) / body
         res["metrics"]["pivot_step"] = round(max(ps), 3) if ps else 0
         res["metrics"]["pivot_total"] = round(total, 3)
         if ps and max(ps) > limits["pivot_step"]:

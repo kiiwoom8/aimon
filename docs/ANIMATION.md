@@ -140,11 +140,18 @@ next time she arrives.
    drawing. Template: `assets/species/_template/brief.md`.
 4. **Hub poses** first (owner approves each), then for every clip: keys (start, extremes, end) -> breakdowns
    (the arcs and overlaps) -> in-betweens.
-5. **In-betweens**: interpolation (RIFE) only where neighbouring drawings are close (the check's step and ghost
+5. **Clips from sheets**: ask the image tool for one sprite sheet per clip (all drawings of a clip in one image, a
+   grid with gutters, the approved hubs attached) - drawings from one generation stay consistent, separate
+   generations do not. `python tools/aimon_assemble_clip.py <sheet> <species.json> <form> <clip> --grid CxR --ms ..
+   --scale first|median --anchor front|contact|centroid` cuts it, scales and grounds every drawing and writes the
+   APNGs. Subtle loops (the idle breath, 1-2 % of body height) animate the approved drawing itself
+   (`--breath`): no redraw can hold that precision. Clear the chat box before typing a prompt (a leftover draft
+   once merged two prompts).
+6. **In-betweens**: interpolation (RIFE) only where neighbouring drawings are close (the check's step and ghost
    limits); everything else is drawn. A ghosted in-between is redrawn, not blurred or skipped.
-6. **Assemble** each clip as an APNG at its cell size with per-drawing durations; hubs as single PNGs.
-7. **Check** with the validator (section 9) until it passes, then review by eye (9.2).
-8. **Pack** into the form's motion pack (docs/SPECIES.md 8).
+7. **Assemble** each clip as an APNG at its cell size with per-drawing durations; hubs as single PNGs.
+8. **Check** with the validator (section 9) until it passes, then review by eye (9.2).
+9. **Pack** into the form's motion pack (docs/SPECIES.md 8).
 
 ## 9. Quality gate
 
@@ -162,7 +169,7 @@ python tools/aimon_anim_check.py --calibrate <folder of APNGs>             # met
 | pop_ratio | largest step <= 3.5x the clip's median step | a drawing that jumps |
 | area_step | <= 12 % between drawings | scale or pose breaks between redrawn frames |
 | centroid_step | <= 6 % of body height per drawing | the body jumping |
-| pivot_step / pivot_total | <= 1.2 % / 3 % of body height (planted clips) | sliding or jittering feet |
+| pivot_step / pivot_total | <= 1.2 % / 3 % of body height (planted clips; the front toes, the leftmost ground pixels) | sliding or jittering feet |
 | ghost | <= 7 % see-through inside the body | interpolated doubles |
 | loop_seam | <= 1.6x the median step | loops that hitch |
 | height (stand ends) | within 5 % of the reference | clips drawn at another scale |

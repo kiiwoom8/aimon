@@ -158,7 +158,11 @@
           "ready": "art/nyamo/hubs/ready.png"
         },
         "brief": "art/nyamo/brief.md",
-        "clips": {}
+        "clips": {
+          "idle_breath": "art/nyamo/clips/idle_breath.png",
+          "walk": "art/nyamo/clips/walk.png",
+          "sit_down": "art/nyamo/clips/sit_down.png"
+        }
       }
     },
     {
