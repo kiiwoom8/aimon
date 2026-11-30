@@ -52,6 +52,8 @@
 #define TP_TICK_MS      1000       // GetLastInputInfo poll
 #define TP_RENEW_MS     30000      // holder renews her lease (90 s on the server) this often
 #define TP_LEASE_MARGIN 30000      // shown only until lease - this, from the request's send time
+#define TP_RENEW_SOON_MS 20000     // less confirmed time than this left: renew now, not at the next 30 s
+#define TP_RENEW_RETRY_MS 5000     // a failed renew is tried again this soon (one lost renew used to walk her off)
 #define TP_GET_MS       300000     // presence this often as well
 #define TP_PENDING_GET_MS 5000     // owner but not clear yet: read again this often
 #define TP_IDLE_CLAIM_MS (5 * 60 * 1000) // first input after this idle claims
@@ -122,6 +124,7 @@ static long long  g_seq;                   // last doc seq (for renew)
 static DWORD      g_last_ok;               // tick of the last successful reply
 static DWORD      g_last_get;              // tick of the last tailmonGet
 static DWORD      g_last_renew;            // tick of the last tailmonRenew
+static BOOL       g_renew_busy;            // a renew is queued or in flight (one at a time)
 static BOOL       g_get_pending;           // a tailmonGet is already queued
 static DWORD      g_last_cfg_check;        // tick of the last key check on the timer
 static DWORD      g_shown_tick;            // tick of the last on-screen count
@@ -939,8 +942,11 @@ void tailmon_presence_on_done(LPARAM lp)
     TpResult *r = (TpResult *)lp;
 
     if (!r) return;
+    if (r->kind == TP_RES_RENEW) g_renew_busy = FALSE;
     if (!r->ok) {
         app_log(L"tailmon: %hs", r->why[0] ? r->why : "failed");
+        // a lost renew is tried again in TP_RENEW_RETRY_MS, not at the next 30 s turn
+        if (r->kind == TP_RES_RENEW) g_last_renew = GetTickCount() - TP_RENEW_MS + TP_RENEW_RETRY_MS;
         if (r->kind == TP_RES_PUT) { g_menu_pending = FALSE; free(g_menu_last); g_menu_last = NULL; }
         if (r->kind == TP_RES_RELEASE) g_release_due = TRUE;   // the next answer or offscreen tries again
         free(r);
@@ -1142,8 +1148,14 @@ void tailmon_presence_on_timer(void)
             g_shown_ms += dt;
     }
     if (!g_active) return;
-    if (g_owner && (long)(now - g_last_renew) >= TP_RENEW_MS) {
+    // Renew every 30 s, and early when the confirmed time runs short (a slow or failed renew): she used to walk
+    // off and back whenever one renew of the two in her 60 s window was lost (Kim 2026-12-01: "aimon frequently
+    // walk ouside screen then return which is weird").
+    if (g_owner && !g_renew_busy &&
+        ((long)(now - g_last_renew) >= TP_RENEW_MS ||
+         (g_valid && (long)(g_valid_until - now) < TP_RENEW_SOON_MS && (long)(now - g_last_renew) >= TP_RENEW_RETRY_MS))) {
         g_last_renew = now;
+        g_renew_busy = TRUE;
         enqueue(TP_CMD_RENEW, "", g_seq);
     }
     // Fail closed: no confirmed lease, no pet (an offline holder hides before anyone else may show her).

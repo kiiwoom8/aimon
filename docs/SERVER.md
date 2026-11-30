@@ -113,8 +113,9 @@ Never on two screens (Kim 2026-11-30: "never let aimon appear both on pc and mob
 `from`: the device that may still show her (the old owner if it was clear, else the one the old owner was still
 waiting for) and its lease end `fromLease`. `clear` = no `from`, or `from` is the owner, or `from` called `release`
 after walking her off its screen, or `fromLease` passed. The owner shows her only while `clear`. Clients are fail
-closed: the holder renews every 30 s and hides by itself once no reply confirmed its lease within lease - 30 s,
-counted from when that request was sent, so an offline holder is gone before `fromLease`; a device that is not
+closed: the holder renews every 30 s, early when less than 20 s of confirmed time is left, and again 5 s after a
+failed renew (since 2026-12-01: one lost renew used to walk her off and back), and hides by itself once no reply
+confirmed its lease within lease - 30 s, counted from when that request was sent, so an offline holder is gone before `fromLease`; a device that is not
 signed in or has no answer yet shows nothing. A PC claims on its first input after >= 5 minutes idle, unlock and
 resume; the phone on unlock; every device long-polls `wait`.
 

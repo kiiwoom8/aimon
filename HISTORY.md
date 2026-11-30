@@ -2701,6 +2701,20 @@ implement in app shop".
   new server version on a throwaway deployment before moving the live one, because a bad version is an outage for
   every device at once.
 
+### She walked off and back, and once stayed invisible (2026-12-01)
+
+Kim: "currently aimon not visible. also, aimon frequently walk ouside screen then return which is weird".
+- Walk-offs: the holder renewed every 30 s and showed her only until 60 s after its last confirmed renew was sent,
+  with no retry. One failed or slow renew left the next one landing just after the window closed, so she walked
+  off (fail closed) and back on the next answer. Now (`tailmon_presence.c`, `TailmonService`): a renew goes out
+  early when less than 20 s is left and 5 s after a failed one, one at a time on the PC.
+- Invisible: the PC ran an `Aimon.exe` built at 22:57 from another session's uncommitted work (before 77ae692);
+  it ran as a second device id (`pc:35e0351a33e8`) while `%APPDATA%\Aimon\device` held `pc:4e63eded7854`. Quit
+  with `tools/vim_post quit`, rebuilt from master, restarted: she claimed and arrived in 100 s. The stale device stays
+  in the account's list until forgotten.
+- Lessons: a fail-closed lease needs retries inside its window, not one attempt per window. Never leave Kim running
+  a build made from uncommitted work; restart into master after such work lands.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)

@@ -79,6 +79,8 @@ public class TailmonService extends Service {
     private long lastFrame;
     private long shownMs, shownAt;        // exp: ms she was on the lit screen since the last report
     private long validUntil;              // elapsedRealtime until which a reply confirmed her lease here
+    private long lastRenew;               // elapsedRealtime of the last renew sent
+    private static final long RENEW_SOON_MS = 20000, RENEW_RETRY_MS = 5000;   // as tailmon_presence.c
     private boolean releaseDue;           // the presence names this phone as `from`, not released yet
     private String menuSent = "";         // the menu JSON last stored for the web page
     private long menuAt;
@@ -301,6 +303,13 @@ public class TailmonService extends Service {
             long now = android.os.SystemClock.elapsedRealtime(), dt = shownAt == 0 ? 0 : now - shownAt;
             shownAt = now;
             if (dt > 0 && dt <= 5000 && screenOn && present && attached && brain.visible()) shownMs += dt;
+            // renew early when the confirmed time runs short (a slow or lost renew), as the PC does: one lost renew
+            // used to walk her off and back (Kim 2026-12-01)
+            if (present && doc != null && me.equals(doc.optString("owner")) && screenOn
+                    && validUntil - now < RENEW_SOON_MS && now - lastRenew >= RENEW_RETRY_MS) {
+                lastRenew = now;
+                call("renew", new JSONArray().put(doc.optLong("seq")).put(brain.state()).put(takeShown()));
+            }
             // fail closed: no confirmed lease (offline), no pet; an offline holder leaves before anyone else may show her
             if (present && now >= validUntil) leave();
             publishMenu(false);
@@ -325,8 +334,10 @@ public class TailmonService extends Service {
     private final Runnable renew = new Runnable() {
         @Override
         public void run() {
-            if (doc != null && me.equals(doc.optString("owner")) && screenOn)
+            if (doc != null && me.equals(doc.optString("owner")) && screenOn) {
+                lastRenew = android.os.SystemClock.elapsedRealtime();
                 call("renew", new JSONArray().put(doc.optLong("seq")).put(brain.state()).put(takeShown()));
+            }
             main.postDelayed(this, RENEW_MS);
         }
     };
