@@ -130,16 +130,20 @@ next time she arrives.
    in code** (Kim, 2026-12-01: "your image generation is terrible. always use chatgpt and gemini for that"): run
    the same prompt in both, Kim picks; code-drawn vectors (a line's `concept/draw.py`) are only proportion and colour
    guides for the prompt, never art and never attached as the reference.
-2. **Brief** `art/<form>/brief.md`: an identity block (shape, colours, markings, proportions, view, "one square
+2. **Approved render -> reference**: `python tools/aimon_fit_reference.py <render.png> <species.json> <form>` keeps
+   the render in `art/<form>/source/` and writes `reference@4x.png` / `reference.png` (stand height and pivot
+   fitted). Code-drawn guides never overwrite it. First: Nyamo, ChatGPT (Kim, 2026-12-01: "chatgpt's version seems
+   better").
+3. **Brief** `art/<form>/brief.md`: an identity block (shape, colours, markings, proportions, view, "one square
    transparent PNG, no floor, shadow, text or effects") pasted before every pose prompt, plus one pose block per
    drawing. Template: `assets/species/_template/brief.md`.
-3. **Hub poses** first (owner approves each), then for every clip: keys (start, extremes, end) -> breakdowns
+4. **Hub poses** first (owner approves each), then for every clip: keys (start, extremes, end) -> breakdowns
    (the arcs and overlaps) -> in-betweens.
-4. **In-betweens**: interpolation (RIFE) only where neighbouring drawings are close (the check's step and ghost
+5. **In-betweens**: interpolation (RIFE) only where neighbouring drawings are close (the check's step and ghost
    limits); everything else is drawn. A ghosted in-between is redrawn, not blurred or skipped.
-5. **Assemble** each clip as an APNG at its cell size with per-drawing durations; hubs as single PNGs.
-6. **Check** with the validator (section 9) until it passes, then review by eye (9.2).
-7. **Pack** into the form's motion pack (docs/SPECIES.md 8).
+6. **Assemble** each clip as an APNG at its cell size with per-drawing durations; hubs as single PNGs.
+7. **Check** with the validator (section 9) until it passes, then review by eye (9.2).
+8. **Pack** into the form's motion pack (docs/SPECIES.md 8).
 
 ## 9. Quality gate
 

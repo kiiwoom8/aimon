@@ -443,12 +443,14 @@ def main():
             im = render(svg, (cw, ch), work)
             out = LINE / "art" / fid
             out.mkdir(parents=True, exist_ok=True)
-            im.save(out / "reference@4x.png")
-            premultiplied_resize(im, tuple(spec["canvas"])).save(out / "reference.png")
+            if not (out / "source").exists():   # an approved ChatGPT/Gemini render is never overwritten by a guide
+                im.save(out / "reference@4x.png")
+                premultiplied_resize(im, tuple(spec["canvas"])).save(out / "reference.png")
             top, bottom, contact = measure(im)
             print(f"{fid:<11} {spec['canvas'][0]}x{spec['canvas'][1]}  height {(bottom - top + 1) / SCALE:.1f} "
                   f"(target {spec['body_height']})  contact x {contact / SCALE:.1f} (pivot {spec['pivot'][0]})")
-            renders[fid] = im
+            approved = out / "reference@4x.png"
+            renders[fid] = Image.open(approved).convert("RGBA") if (out / "source").exists() else im
     lineup(species, renders)
 
 
