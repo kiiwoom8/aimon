@@ -733,7 +733,7 @@ void tray_show_menu(POINT pt)
             EnableMenuItem(menu, IDM_EXP, MF_BYCOMMAND | MF_GRAYED);
         }
     }
-    append_item(menu, IDM_PAIR, L"기기 연결 (폰, 다른 PC)...", NULL, FALSE);
+    append_item(menu, IDM_PAIR, L"Aimon 계정 (EXP, 기기, 연결 코드)...", NULL, FALSE);
     append_shutdown_menu(menu);
     append_item(menu, IDM_QUIT, L"Quit", NULL, FALSE);
 

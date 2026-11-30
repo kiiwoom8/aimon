@@ -517,7 +517,7 @@ BOOL secretary_save_setting(int slot, const SecretaryShortcut *entry, int roam);
 #define AIMON_PATH L"/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec"
 typedef struct { char key[96]; char device[48]; char account[48]; char email[128]; } AimonId;  // email: "" before Google sign-in
 typedef struct { char *p; size_t len, cap; BOOL failed; } AimonBuf;
-enum { AIMON_RES_REGISTER = 1, AIMON_RES_CODE, AIMON_RES_JOIN, AIMON_RES_LOGIN };
+enum { AIMON_RES_REGISTER = 1, AIMON_RES_CODE, AIMON_RES_JOIN, AIMON_RES_LOGIN, AIMON_RES_WHO };
 BOOL  aimon_identity(AimonId *out);               // any thread; FALSE when not registered yet
 void  aimon_net_start(void);                      // UI thread, before zsync_start: registers once if needed
 char *aimon_post(const char *body, char *why, int cch);   // workers only: malloc'd answer or NULL
@@ -531,11 +531,15 @@ void  aimon_pair_join(const char *digits);        // joins the account of a code
 void  aimon_on_done(LPARAM lp);                   // WM_APP_AIMON_DONE
 void  aimon_login_start(void);                    // UI thread: Google sign-in in the browser; -> balloon
 BOOL  aimon_login_running(void);
+void  aimon_who_refresh(void);                    // reads the account (whoami); -> aimon_pair_show_account
 void  aimon_identity_changed(BOOL new_account);   // UI thread: restart sync and presence with the identity
-// aimon_pair.c: the "기기 연결" window (UI thread).
+// aimon_pair.c: the "Aimon 계정" window (UI thread): account, EXP, devices, sign-in, link codes.
 void  aimon_pair_open(void);
 void  aimon_pair_show_code(const char *code, long long expires_in, const char *why);
 void  aimon_pair_joined(BOOL ok, const char *why);
+void  aimon_pair_show_account(BOOL ok, const char *email, long long exp, int devices, const char *lines,
+                              const char *why);
+void  aimon_pair_logged_in(BOOL ok, const WCHAR *text);
 BOOL  aimon_pair_message(MSG *m);
 
 // zsync.c: the 바로가기 slots 1-9 shared by every device of this PC's Aimon account (the server's `slots`

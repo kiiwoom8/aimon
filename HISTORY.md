@@ -2510,6 +2510,19 @@ shift+shift without alt even when input is focused".
   `removeMonitor` runs only after `addMonitor`. Lesson: cleanup in a test must not throw, or it replaces the
   assertion that failed.
 
+### The account tab and self-updating Android (2026-11-30)
+
+Kim: "when i build any apk, always implement auto update funtion" (a rule for every APK, kept in the wiki
+Preferences); "of course aimon has tab for accessing to the server which it hasn't yet".
+
+- Android `Updater.java` (pattern of z's): `version.json` from the public `android-latest` release, SHA-256 and
+  package checks, PackageInstaller with `USER_ACTION_NOT_REQUIRED`; anything that needs Kim becomes a notification
+  (a background service may not open screens). `android.yml` writes and uploads `version.json`.
+- Android tabs 펫 / 계정 (`MainActivity`): the account tab shows the Google address, EXP and the linked devices
+  with last-seen times, sign-in, refresh and the codes.
+- Windows: the 기기 연결 window became **Aimon 계정** (`aimon_pair.c`): address, EXP, devices (`aimon_who_refresh`,
+  whoami), Google sign-in / switch, refresh, and the codes below. The bubble always offers it; the tray item too.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)

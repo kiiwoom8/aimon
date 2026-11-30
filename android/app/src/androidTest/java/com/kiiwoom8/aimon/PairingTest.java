@@ -54,6 +54,7 @@ public class PairingTest {
             screen.executeShellCommand("pm grant " + c.getPackageName() + " android.permission.POST_NOTIFICATIONS");
             activity = test.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             tap(screen, "다른 앱 위에 펫 표시");
+            tap(screen, "계정");
             tap(screen, "다른 기기의 코드 입력");
             UiObject2 input = screen.wait(Until.findObject(By.clazz("android.widget.EditText")), 15000);
             assertNotNull("pairing code field", input); input.setText(code);

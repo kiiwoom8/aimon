@@ -1,0 +1,186 @@
+package com.kiiwoom8.aimon;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
+import android.content.pm.PackageManager;
+import android.os.Build;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
+
+/* Self-update (docs/ANDROID.md, Updates). CI publishes Aimon.apk and version.json {versionCode, sha256, size} on the
+   public android-latest release. check() reads version.json; a higher versionCode is downloaded to the cache,
+   checked (SHA-256, package name, version) and handed to Android's PackageInstaller. The first update asks once
+   for "install unknown apps" for Aimon and shows Android's confirmation; after that Aimon is the installer of
+   record, so on Android 12+ later updates install without a dialog. Anything that needs the user becomes a
+   notification, since a background service may not open screens. Network on the caller's worker thread only. */
+final class Updater {
+    private Updater() {}
+
+    static final String BASE = "https://github.com/kiiwoom8/aimon/releases/download/android-latest/";
+    private static final String CHANNEL = "update";
+    private static final int NOTE_ID = 7302;
+    static final long EVERY_MS = 6 * 3600_000L;
+
+    private static File file(Context c) { return new File(c.getCacheDir(), "update.apk"); }
+    private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("update", Context.MODE_PRIVATE); }
+
+    static long installed(Context c) {
+        try { return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).getLongVersionCode(); }
+        catch (PackageManager.NameNotFoundException e) { return 0; }
+    }
+
+    /** At most once per EVERY_MS unless forced. Returns a line for the UI (worker thread). */
+    static synchronized String check(Context c, boolean force) {
+        long now = System.currentTimeMillis();
+        if (!force && now - prefs(c).getLong("checked", 0) < EVERY_MS) return "";
+        prefs(c).edit().putLong("checked", now).apply();
+        try {
+            JSONObject v = new JSONObject(new String(get(BASE + "version.json", 64 * 1024), "UTF-8"));
+            long latest = v.getLong("versionCode"), mine = installed(c);
+            if (latest <= mine) return "최신 버전이에요 (1." + mine + ")";
+            String sha = v.getString("sha256").toLowerCase();
+            File f = file(c);
+            if (!(f.exists() && sha.equals(sha256(f)))) download(BASE + "Aimon.apk", f, v.optLong("size", 0));
+            if (!sha.equals(sha256(f))) { f.delete(); return "업데이트 파일이 손상됐어요. 나중에 다시 시도해요."; }
+            return install(c, latest);
+        } catch (Exception e) {
+            return "업데이트를 확인하지 못했어요";
+        }
+    }
+
+    private static String install(Context c, long latest) throws Exception {
+        PackageManager pm = c.getPackageManager();
+        File f = file(c);
+        PackageInfo info = pm.getPackageArchiveInfo(f.getPath(), 0);
+        if (info == null || !c.getPackageName().equals(info.packageName) || info.getLongVersionCode() != latest) {
+            f.delete();
+            return "업데이트 파일이 Aimon이 아니에요";
+        }
+        if (!pm.canRequestPackageInstalls()) {   // once: Android's "install unknown apps" switch for Aimon
+            notify(c, "Aimon 1." + latest + " 업데이트", "탭해서 Aimon의 앱 설치를 허용하면 업데이트돼요",
+                    PendingIntent.getActivity(c, 11, new Intent(c, MainActivity.class).putExtra("update", true)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+            return "업데이트(1." + latest + ")를 받았어요. 앱 설치를 허용하세요.";
+        }
+        PackageInstaller installer = pm.getPackageInstaller();
+        PackageInstaller.SessionParams p = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        p.setAppPackageName(c.getPackageName());
+        p.setSize(f.length());
+        if (Build.VERSION.SDK_INT >= 31) p.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+        int id = installer.createSession(p);
+        try (PackageInstaller.Session s = installer.openSession(id)) {
+            try (InputStream in = new FileInputStream(f); OutputStream out = s.openWrite("Aimon.apk", 0, f.length())) {
+                byte[] buf = new byte[65536];
+                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+                s.fsync(out);
+            }
+            Intent done = new Intent(c, Done.class).putExtra("version", latest);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+            s.commit(PendingIntent.getBroadcast(c, id, done, flags).getIntentSender());
+        }
+        return "업데이트(1." + latest + ")를 설치하는 중이에요";
+    }
+
+    /* PackageInstaller's answer: Android's confirmation becomes a notification; failures one too */
+    public static final class Done extends BroadcastReceiver {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            int status = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+            long v = i.getLongExtra("version", 0);
+            if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                Intent confirm = i.getParcelableExtra(Intent.EXTRA_INTENT);
+                if (confirm != null) notify(c, "Aimon 1." + v + " 업데이트", "탭해서 설치해요",
+                        PendingIntent.getActivity(c, 12, confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+            } else if (status == PackageInstaller.STATUS_SUCCESS) {
+                file(c).delete();
+                c.getSystemService(NotificationManager.class).cancel(NOTE_ID);
+            } else if (status != PackageInstaller.STATUS_FAILURE_ABORTED) {
+                String msg = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+                notify(c, "Aimon 업데이트 실패", msg == null ? "다음 확인 때 다시 시도해요" : msg, null);
+            }
+        }
+    }
+
+    private static void notify(Context c, String title, String text, PendingIntent tap) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL, "업데이트", NotificationManager.IMPORTANCE_DEFAULT));
+        Notification.Builder b = new Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_tailmon)
+                .setContentTitle(title).setContentText(text).setAutoCancel(true);
+        if (tap != null) b.setContentIntent(tap);
+        nm.notify(NOTE_ID, b.build());
+    }
+
+    /* ------------------------------------------------------------ HTTPS (github.com redirects to its asset host) */
+
+    private static HttpURLConnection open(String url) throws IOException {
+        HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
+        h.setInstanceFollowRedirects(true);
+        h.setConnectTimeout(15000);
+        h.setReadTimeout(60000);
+        h.setUseCaches(false);
+        if (h.getResponseCode() != 200 || !"https".equals(h.getURL().getProtocol())) {
+            h.disconnect();
+            throw new IOException("HTTP " + h.getResponseCode());
+        }
+        return h;
+    }
+
+    private static byte[] get(String url, int max) throws IOException {
+        HttpURLConnection h = open(url);
+        try (InputStream in = h.getInputStream()) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            for (int n; (n = in.read(buf)) > 0; ) {
+                if (out.size() + n > max) throw new IOException("too large");
+                out.write(buf, 0, n);
+            }
+            return out.toByteArray();
+        } finally { h.disconnect(); }
+    }
+
+    private static void download(String url, File f, long size) throws IOException {
+        HttpURLConnection h = open(url);
+        File part = new File(f.getPath() + ".part");
+        try (InputStream in = h.getInputStream(); OutputStream out = new FileOutputStream(part)) {
+            byte[] buf = new byte[65536];
+            long total = 0;
+            for (int n; (n = in.read(buf)) > 0; ) {
+                total += n;
+                if (total > 256L * 1024 * 1024 || (size > 0 && total > size)) throw new IOException("too large");
+                out.write(buf, 0, n);
+            }
+        } finally { h.disconnect(); }
+        if (!part.renameTo(f)) { part.delete(); throw new IOException("cannot store the update"); }
+    }
+
+    static String sha256(File f) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] buf = new byte[65536];
+            for (int n; (n = in.read(buf)) > 0; ) md.update(buf, 0, n);
+        }
+        StringBuilder s = new StringBuilder();
+        for (byte b : md.digest()) s.append(String.format("%02x", b));
+        return s.toString();
+    }
+}

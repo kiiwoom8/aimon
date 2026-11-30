@@ -4,7 +4,7 @@ Aimon is a cross-platform pet. Tailmon moves between your Windows PC and Android
 
 [Download Aimon for Windows](https://github.com/kiiwoom8/aimon/releases/latest/download/Aimon.exe) · [Download Aimon for Android](https://github.com/kiiwoom8/aimon/releases/download/android-latest/Aimon.apk)
 
-On Android, open **다른 앱 위에 펫 표시** and grant the overlay permission. To share the PC's shortcuts, enter the code from the PC tray's **기기 연결** on the phone. Tap Tailmon to open a shortcut in your browser, or drag to pick her up. [Android setup and releases](docs/ANDROID.md)
+On Android, open **다른 앱 위에 펫 표시** and grant the overlay permission, then sign in on the **계정** tab with the same Google account as the PC (tray or bubble **Aimon 계정**: Google address, Tailmon EXP, linked devices, sign-in, link codes). The pet, her EXP (1 per minute on a lit screen) and the shortcuts belong to the account; she shows on one device at a time. The phone app updates itself. Tap Tailmon to open a shortcut in your browser, or drag to pick her up. [Android setup and releases](docs/ANDROID.md)
 
 Aimon's Windows Vim module lets you drive the mouse pointer
 entirely from the keyboard. Tap CapsLock for mouse mode and move with `hjkl`,
@@ -683,7 +683,7 @@ whole time (12 to 30 drawings a second).
 
 ### Tailmon on one device at a time
 
-With the secretary enabled and `cross_device = on`, Tailmon moves among the devices linked in **기기 연결**. Each new installation starts with its own account. The PC claims her on unlock, resume, or the first input after five minutes idle. The phone claims her on unlock or when the overlay is enabled. **폰으로 보내기** sends her to the last linked phone that held her. [Presence and handoff](docs/tailmon-presence.md)
+With the secretary enabled and `cross_device = on`, Tailmon moves among the devices of the same Aimon account (**Aimon 계정**: Google sign-in, or a link code). Each new installation starts with its own account. The PC claims her on unlock, resume, or the first input after five minutes idle. The phone claims her on unlock or when the overlay is enabled. **폰으로 보내기** sends her to the last linked phone that held her. [Presence and handoff](docs/tailmon-presence.md)
 
 ## Settings
 
@@ -876,7 +876,7 @@ Left- or right-click the tray icon:
 - Reload settings
 - Start with Windows (checked when enabled)
 - Update to latest version (see [Updating](#updating))
-- 기기 연결 (link another Aimon device by code)
+- Aimon 계정 (Google account, EXP, linked devices, link codes)
 - 폰으로 보내기 (send Tailmon to the phone; enabled only while this PC holds
   her, see [Tailmon on one device at a time](#tailmon-on-one-device-at-a-time))
 - Schedule shutdown (in 15 or 30 minutes, 1 or 2 hours, or at a time you

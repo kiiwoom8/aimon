@@ -1101,7 +1101,7 @@ static const WCHAR *action_label(int kind)
     case BUBBLE_ROAM: return g_cfg.secretary_roam ? L"이동 멈춤" : L"자유 이동";
     case BUBBLE_HOME: return L"제자리로";
     case BUBBLE_PHONE: return L"폰으로 보내기";
-    case BUBBLE_PAIR: return L"폰 연결";
+    case BUBBLE_PAIR: return L"Aimon 계정";
     default: return L"다음 화면";
     }
 }
@@ -1276,8 +1276,8 @@ static void open_bubble(void)
     actions[action_count++] = BUBBLE_HOME;
     if (GetSystemMetrics(SM_CMONITORS) > 1) actions[action_count++] = BUBBLE_SCREEN;
     if (tailmon_presence_can_send()) actions[action_count++] = BUBBLE_PHONE;
-    // Only this PC in its Aimon account so far: offer the phone link (the tray menu always has it).
-    else if (aimon_device_count() == 1) actions[action_count++] = BUBBLE_PAIR;
+    // The account on the Aimon server: Google sign-in, EXP, devices, link codes (aimon_pair.c).
+    actions[action_count++] = BUBBLE_PAIR;
     width = px(252);
     height = px(bubble_height());
     if (!make_canvas(&speech, width, height)) return;

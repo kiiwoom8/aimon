@@ -280,7 +280,10 @@ typedef struct {
     char why[200];
     char code[16];            // pairCode
     long long expires_in;     // ms the code still lives
-    char email[128];          // login: the Google address
+    char email[128];          // login, whoami: the Google address
+    long long exp;            // whoami
+    int devices;              // whoami
+    char lines[2048];         // whoami: one UTF-8 line per device
     BOOL new_account;         // login: the PC moved into another account
 } AimonResult;
 
@@ -468,6 +471,92 @@ static DWORD WINAPI login_worker(LPVOID param)
     return 0;
 }
 
+// ---------------------------------------------------------------------------
+// whoami for the account window: address, exp and the devices as lines
+
+// p at '{': the end of that object (strings skipped), or NULL
+static const char *obj_end(const char *p)
+{
+    int depth = 0, in_str = 0;
+    for (; *p; ++p) {
+        if (in_str) { if (*p == '\\' && p[1]) ++p; else if (*p == '"') in_str = 0; continue; }
+        if (*p == '"') in_str = 1;
+        else if (*p == '{') ++depth;
+        else if (*p == '}' && --depth == 0) return p;
+    }
+    return NULL;
+}
+
+static void ago(long long ms, char *out, int cch)
+{
+    long long m = ms / 60000;
+    if (ms < 0 || m < 1) snprintf(out, cch, "방금");
+    else if (m < 60) snprintf(out, cch, "%d분 전", (int)m);
+    else if (m < 48 * 60) snprintf(out, cch, "%d시간 전", (int)(m / 60));
+    else snprintf(out, cch, "%d일 전", (int)(m / 1440));
+}
+
+static DWORD WINAPI who_worker(LPVOID param)
+{
+    AimonResult *r = (AimonResult *)calloc(1, sizeof(AimonResult));
+    AimonBuf body = {0};
+    AimonId id;
+    char *resp = NULL;
+    (void)param;
+    if (!r) return 0;
+    r->kind = AIMON_RES_WHO;
+    if (!aimon_identity(&id)) {
+        snprintf(r->why, sizeof(r->why), "not registered yet");
+    } else {
+        aimon_buf_str(&body, "{\"fn\":\"whoami\",\"args\":[],\"t\":");
+        aimon_buf_json(&body, id.key);
+        aimon_buf_str(&body, "}");
+        resp = body.failed ? NULL : aimon_post(body.p, r->why, sizeof(r->why));
+        if (resp && aimon_ok(resp, r->why, sizeof(r->why))) {
+            const char *e = strstr(resp, "\"exp\":"), *n = strstr(resp, "\"now\":"), *d = strstr(resp, "\"devices\":[");
+            long long now = n ? _atoi64(n + 6) : 0;
+            int used = 0;
+            if (!jget(resp, "email", r->email, sizeof(r->email))) r->email[0] = 0;
+            r->exp = e ? _atoi64(e + 6) : 0;
+            for (d = d ? strchr(d, '[') + 1 : NULL; d && (d = strchr(d, '{')) != NULL;) {
+                const char *end = obj_end(d);
+                char obj[512], kind[16], name[200], when[32];
+                const char *s;
+                size_t len;
+                if (!end) break;
+                len = (size_t)(end - d + 1);
+                if (len >= sizeof(obj)) len = sizeof(obj) - 1;
+                memcpy(obj, d, len);
+                obj[len] = 0;
+                d = end + 1;
+                if (!jget(obj, "kind", kind, sizeof(kind))) kind[0] = 0;
+                if (!jget(obj, "name", name, sizeof(name))) name[0] = 0;
+                s = strstr(obj, "\"seen\":");
+                ago(s ? now - _atoi64(s + 7) : -1, when, sizeof(when));
+                ++r->devices;
+                used += snprintf(r->lines + used, sizeof(r->lines) - used, "%s   %s   %s\n",
+                                 strcmp(kind, "pc") == 0 ? "PC" : "폰", name,
+                                 strstr(obj, "\"me\":true") ? "(이 기기)" : when);
+                if (used >= (int)sizeof(r->lines) - 1) break;
+            }
+            r->ok = TRUE;
+        }
+    }
+    if (body.p) wipe(body.p, body.len);
+    free(body.p);
+    if (resp) wipe(resp, strlen(resp));
+    free(resp);
+    wipe(&id, sizeof(id));
+    post_result(r);
+    return 0;
+}
+
+void aimon_who_refresh(void)
+{
+    HANDLE th = CreateThread(NULL, 0, who_worker, NULL, 0, NULL);
+    if (th) CloseHandle(th);
+}
+
 BOOL aimon_login_running(void) { return InterlockedCompareExchange(&g_logging_in, 0, 0) != 0; }
 
 void aimon_login_start(void)
@@ -528,8 +617,12 @@ void aimon_on_done(LPARAM lp)
         }
         text[299] = 0;
         tray_balloon(L"Aimon", text);
+        aimon_pair_logged_in(r->ok, text);
         break;
     }
+    case AIMON_RES_WHO:
+        aimon_pair_show_account(r->ok, r->email, r->exp, r->devices, r->lines, r->why);
+        break;
     case AIMON_RES_JOIN:
         if (r->ok) {
             app_log(L"aimon: joined another device's account");

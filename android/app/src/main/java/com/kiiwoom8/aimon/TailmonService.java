@@ -129,6 +129,7 @@ public class TailmonService extends Service {
         getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(network);
         screenOn = getSystemService(PowerManager.class).isInteractive();
         main.post(count);
+        main.postDelayed(updateCheck, 60000);
 
         String last = Account.cache(this).getString("doc", null);   // offline: she stays only if the last doc said she is ours
         if (last != null) try { apply(new JSONObject(last)); } catch (Exception ignored) {}
@@ -254,6 +255,16 @@ public class TailmonService extends Service {
             shownAt = now;
             if (dt > 0 && dt <= 5000 && screenOn && present && attached && brain.visible()) shownMs += dt;
             if (!destroyed) main.postDelayed(this, 1000);
+        }
+    };
+
+    /** self-update (Updater.java): looks once an hour, downloads at most every 6 h */
+    private final Runnable updateCheck = new Runnable() {
+        @Override
+        public void run() {
+            if (destroyed) return;
+            net.post(() -> Updater.check(TailmonService.this, false));
+            main.postDelayed(this, 3600_000L);
         }
     };
 

@@ -64,13 +64,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="android-1.$GITHUB_RUN_NUMBER"
-          notes="Aimon.apk 설치 → 다른 앱 위에 펫 표시 → PC의 기기 연결 코드 입력. 펫을 탭하면 바로가기가 열립니다."
+          # The app's self-update (Updater.java) reads this next to Aimon.apk.
+          sha=$(sha256sum Aimon.apk | cut -d' ' -f1)
+          size=$(stat -c %s Aimon.apk)
+          echo "{\"versionCode\":$GITHUB_RUN_NUMBER,\"versionName\":\"1.$GITHUB_RUN_NUMBER\",\"sha256\":\"$sha\",\"size\":$size}" > version.json
+          cat version.json
+          notes="Aimon.apk 설치 → 다른 앱 위에 펫 표시 → 계정 탭에서 Google 로그인 (PC와 같은 계정). 펫을 탭하면 바로가기가 열립니다. 이후 업데이트는 앱이 스스로 받아요."
           if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" Aimon.apk --target "$GITHUB_SHA" --title "Aimon Android 1.$GITHUB_RUN_NUMBER" --notes "$notes" --latest=false
+            gh release create "$tag" Aimon.apk version.json --target "$GITHUB_SHA" --title "Aimon Android 1.$GITHUB_RUN_NUMBER" --notes "$notes" --latest=false
           fi
           if gh release view android-latest >/dev/null 2>&1; then
             gh release upload android-latest Aimon.apk --clobber
+            gh release upload android-latest version.json --clobber
             gh release edit android-latest --title "Aimon Android 1.$GITHUB_RUN_NUMBER" --notes "$notes" --latest=false
           else
-            gh release create android-latest Aimon.apk --target "$GITHUB_SHA" --title "Aimon Android 1.$GITHUB_RUN_NUMBER" --notes "$notes" --latest=false
+            gh release create android-latest Aimon.apk version.json --target "$GITHUB_SHA" --title "Aimon Android 1.$GITHUB_RUN_NUMBER" --notes "$notes" --latest=false
           fi
