@@ -290,6 +290,21 @@
               "additionalProperties": {
                 "type": "string"
               }
+            },
+            "hubs": {
+              "type": "object",
+              "description": "Approved hub pose drawings (tools/aimon_fit_reference.py --hub): sit, lie, hang, ready -> PNG at 1x; the stand is `reference`.",
+              "propertyNames": {
+                "enum": [
+                  "sit",
+                  "lie",
+                  "hang",
+                  "ready"
+                ]
+              },
+              "additionalProperties": {
+                "type": "string"
+              }
             }
           }
         }

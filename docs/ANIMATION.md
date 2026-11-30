@@ -132,7 +132,8 @@ next time she arrives.
    guides for the prompt, never art and never attached as the reference.
 2. **Approved render -> reference**: `python tools/aimon_fit_reference.py <render.png> <species.json> <form>` keeps
    the render in `art/<form>/source/` and writes `reference@4x.png` / `reference.png` (stand height and pivot
-   fitted). Code-drawn guides never overwrite it. First: Nyamo, ChatGPT (Kim, 2026-12-01: "chatgpt's version seems
+   fitted). `--hub sit|lie|hang|ready` fits an approved hub pose at the stand's scale (`art/<form>/hubs/`), so the
+   character stays one size across poses. Code-drawn guides never overwrite it. First: Nyamo, ChatGPT (Kim, 2026-12-01: "chatgpt's version seems
    better").
 3. **Brief** `art/<form>/brief.md`: an identity block (shape, colours, markings, proportions, view, "one square
    transparent PNG, no floor, shadow, text or effects") pasted before every pose prompt, plus one pose block per

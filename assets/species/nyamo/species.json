@@ -151,6 +151,12 @@
       ],
       "art": {
         "reference": "art/nyamo/reference.png",
+        "hubs": {
+          "sit": "art/nyamo/hubs/sit.png",
+          "lie": "art/nyamo/hubs/lie.png",
+          "hang": "art/nyamo/hubs/hang.png",
+          "ready": "art/nyamo/hubs/ready.png"
+        },
         "brief": "art/nyamo/brief.md",
         "clips": {}
       }

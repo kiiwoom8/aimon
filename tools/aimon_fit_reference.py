@@ -1,10 +1,14 @@
 """Make an approved ChatGPT / Gemini render a form's reference (docs/ANIMATION.md 2, 8).
 
   python tools/aimon_fit_reference.py <render.png> assets/species/<line>/species.json <form> [--source-name NAME]
+  python tools/aimon_fit_reference.py <render.png> <species.json> <form> --hub sit|lie|hang|ready [--stand NAME]
 
 Keeps the render unchanged as art/<form>/source/<NAME>.png and writes
   art/<form>/reference@4x.png  the render scaled so the stand pose is body_height tall (x4), feet on the pivot
   art/<form>/reference.png     the same at 1x (premultiplied Lanczos)
+A hub pose (--hub) keeps the stand's scale (the factor that fits art/<form>/source/<stand>.png to body_height), so
+the character stays one size; it stands on the pivot (hang: its top at the stand's top, centred on the pivot) and is
+written to art/<form>/hubs/<hub>@4x.png and <hub>.png.
 The render must have a transparent background (ask the image tool for one). Code-drawn guides
 (concept/draw.py) never overwrite a reference once art/<form>/source/ exists.
 """
@@ -49,6 +53,8 @@ def main():
     ap.add_argument("species")
     ap.add_argument("form")
     ap.add_argument("--source-name", default="stand")
+    ap.add_argument("--hub", choices=["sit", "lie", "hang", "ready"])
+    ap.add_argument("--stand", default=None, help="the stand render's name in source/ (default: the only *stand*.png)")
     args = ap.parse_args()
     sp_path = Path(args.species)
     sp = json.loads(sp_path.read_text(encoding="utf-8"))
@@ -60,22 +66,40 @@ def main():
         sys.exit("the render has no transparent background; ask the image tool for a transparent PNG")
     out = sp_path.parent / "art" / form["id"]
     (out / "source").mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(args.render, out / "source" / f"{args.source_name}.png")
-
     cw, ch = form["canvas"][0] * SCALE, form["canvas"][1] * SCALE
     px, py = form["pivot"][0] * SCALE, form["pivot"][1] * SCALE
     left, top, right, bottom, contact = box_and_contact(src)
-    k = form["body_height"] * SCALE / (bottom - top + 1)
+    if args.hub:
+        stands = [p for p in (out / "source").glob("*.png") if (args.stand or "stand") in p.stem]
+        if len(stands) != 1:
+            sys.exit(f"--hub needs exactly one approved stand render in {out / 'source'} (found {len(stands)})")
+        _, s_top, _, s_bottom, _ = box_and_contact(Image.open(stands[0]).convert("RGBA"))
+        k = form["body_height"] * SCALE / (s_bottom - s_top + 1)
+        shutil.copyfile(args.render, out / "source" / f"{args.hub}.png")
+        x = round(px - (contact if args.hub != "hang" else (left + right) / 2) * k)
+        if args.hub == "hang":   # top at the stand's top, lifted if the dangling feet would leave the cell
+            y = min(round(py - form["body_height"] * SCALE - top * k), round(ch - 4 * SCALE - (bottom + 1) * k))
+        else:
+            y = round(py - (bottom + 1) * k)
+    else:
+        shutil.copyfile(args.render, out / "source" / f"{args.source_name}.png")
+        k = form["body_height"] * SCALE / (bottom - top + 1)
+        x, y = round(px - contact * k), round(py - (bottom + 1) * k)
     scaled = src.resize((max(1, round(src.width * k)), max(1, round(src.height * k))), Image.LANCZOS)
     canvas = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
-    canvas.alpha_composite(scaled, (round(px - contact * k), round(py - (bottom + 1) * k)))
+    canvas.alpha_composite(scaled, (x, y))
     l2, t2, r2, b2, c2 = box_and_contact(canvas)
-    if l2 < 2 * SCALE or r2 >= cw - 2 * SCALE or t2 < 2 * SCALE:
+    if l2 < 2 * SCALE or r2 >= cw - 2 * SCALE or t2 < 2 * SCALE or b2 >= ch - 2 * SCALE:
         print(f"warning: the pose reaches the cell edge (box {l2},{t2}-{r2},{b2} in {cw}x{ch}); "
               f"its width does not fit this stage's canvas at body_height {form['body_height']}")
-    canvas.save(out / "reference@4x.png")
-    premultiplied_resize(canvas, tuple(form["canvas"])).save(out / "reference.png")
-    print(f"{form['id']}: height {(b2 - t2 + 1) / SCALE:.1f} px (body_height {form['body_height']}), "
+    if args.hub:
+        (out / "hubs").mkdir(exist_ok=True)
+        canvas.save(out / "hubs" / f"{args.hub}@4x.png")
+        premultiplied_resize(canvas, tuple(form["canvas"])).save(out / "hubs" / f"{args.hub}.png")
+    else:
+        canvas.save(out / "reference@4x.png")
+        premultiplied_resize(canvas, tuple(form["canvas"])).save(out / "reference.png")
+    print(f"{form['id']}{' ' + args.hub if args.hub else ''}: height {(b2 - t2 + 1) / SCALE:.1f} px (body_height {form['body_height']}), "
           f"feet at x {c2 / SCALE:.1f} (pivot {form['pivot'][0]}), box {l2 / SCALE:.0f},{t2 / SCALE:.0f}-"
           f"{r2 / SCALE:.0f},{b2 / SCALE:.0f} in {form['canvas'][0]}x{form['canvas'][1]}")
 
