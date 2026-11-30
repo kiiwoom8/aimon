@@ -2504,6 +2504,11 @@ shift+shift without alt even when input is focused".
 - Verified: `tools/server_test.py` 35/35 against the live deployment (sign-in with a signed made-up address, forged
   signature refused, a second device lands in the same account, 61 s on screen = 1 exp, never ahead of the clock);
   Windows build links. Not verified here: the real Google page in a browser (needs Kim's sign-in), the APK (CI).
+- The first Android CI run failed: the Google section pushed the code button and the result line below the
+  emulator's fold, and the test's `finally` then threw on a monitor it had never added, hiding the real failure.
+  The result line is now under the title (the page scrolls to it), the test scrolls to what it taps, and
+  `removeMonitor` runs only after `addMonitor`. Lesson: cleanup in a test must not throw, or it replaces the
+  assertion that failed.
 
 ## 4. Complete commit log (non-merge, oldest first)
 

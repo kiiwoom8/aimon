@@ -7,6 +7,7 @@ import android.content.Intent;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.uiautomator.By;
+import androidx.test.uiautomator.Direction;
 import androidx.test.uiautomator.UiDevice;
 import androidx.test.uiautomator.UiObject2;
 import androidx.test.uiautomator.Until;
@@ -29,6 +30,7 @@ public class PairingTest {
         assertTrue("use a fresh emulator", Account.device(c).isEmpty());
         Account.Id pc = null;
         Activity activity = null;
+        boolean monitoring = false;
         final String page = "https://example.org/aimon-test";
         CountDownLatch opened = new CountDownLatch(1);
         Instrumentation.ActivityMonitor browser = new Instrumentation.ActivityMonitor() {
@@ -66,12 +68,13 @@ public class PairingTest {
             assertNotNull("pet overlay after pairing", pet);
             pet.click();
             test.addMonitor(browser);
+            monitoring = true;
             tap(screen, "Example");
             assertTrue("PC shortcut sent directly to a web browser", opened.await(15, TimeUnit.SECONDS));
             assertEquals(phone.device, Account.request(c, phone, "presence", new JSONArray(), 30000).getString("owner"));
             assertEquals(pc.device, Account.request(c, phone, "send", new JSONArray().put("pc"), 30000).getString("owner"));
         } finally {
-            test.removeMonitor(browser);
+            if (monitoring) test.removeMonitor(browser);
             TailmonService.turnOff(c);
             if (activity != null) test.runOnMainSync(activity::finish);
             try {
@@ -84,7 +87,12 @@ public class PairingTest {
     }
 
     private static void tap(UiDevice screen, String label) {
-        UiObject2 button = screen.wait(Until.findObject(By.text(label).enabled(true)), 45000);
+        UiObject2 button = screen.wait(Until.findObject(By.text(label).enabled(true)), 15000);
+        UiObject2 page = button == null ? screen.findObject(By.scrollable(true)) : null;
+        if (page != null) {   // below the fold on a small screen
+            page.scrollUntil(Direction.DOWN, Until.findObject(By.text(label)));
+            button = screen.wait(Until.findObject(By.text(label).enabled(true)), 30000);
+        }
         assertNotNull(label, button);
         button.click();
     }

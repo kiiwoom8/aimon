@@ -19,6 +19,7 @@ import java.util.concurrent.ExecutorService;
 public final class MainActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private LinearLayout panel;
+    private ScrollView scroll;
     private TextView status;
     private Button overlay, showCode, join, login;
     private boolean pendingOverlay, busy;
@@ -26,13 +27,14 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         pendingOverlay = state != null && state.getBoolean("overlay");
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
         panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         int pad = (int)(24 * getResources().getDisplayMetrics().density);
         panel.setPadding(pad, pad, pad, pad);
         scroll.addView(panel); setContentView(scroll);
         text("Aimon", 32);
+        status = text("", 18);
         overlay = button("", v -> {
             if (TailmonService.enabled(this)) { TailmonService.turnOff(this); refresh(); return; }
             if (Settings.canDrawOverlays(this)) enable();
@@ -60,7 +62,6 @@ public final class MainActivity extends Activity {
             String code = Account.request(this, id, "pairCode", new JSONArray(), 30000).getString("code");
             return "연결 코드  " + code + "\n10분 동안 한 번 사용할 수 있어요.";
         }));
-        status = text("", 18);
         run(() -> {
             Account.Id id = Account.ensure(this);
             org.json.JSONObject who = Account.request(this, id, "whoami", new JSONArray(), 30000);
@@ -109,6 +110,7 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 busy = false; status.setText(message); refresh();
+                scroll.smoothScrollTo(0, 0);   // the result line is at the top
             });
         });
     }
