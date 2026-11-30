@@ -40,6 +40,7 @@ process, one instance (mutex `Local\vim_mouse_single_instance`).
 | `tray.c` | 1456 | Tray icon and menu (with the "Schedule shutdown" submenu), balloons, the help window (balanced columns), start-with-Windows Run value and its repair. | `tray_init`, `show_menu`, `append_shutdown_menu`, `tray_on_command`, `build_help_rows`, `help_layout`, `startup_enabled`, `startup_repair`, `run_value_path` |
 | `snippet.c` | 1031 | Text-shortcut editor window (tray, "Text shortcuts..."), import and export, and inserting a shortcut's text by clipboard paste (saved and restored) or by typing. | `snippet_editor_open`, `snippet_editor_refresh`, `first_key_taken`, `snippet_insert`, `save_clipboard`, `restore_clipboard`, `paste_text` |
 | `update.c` | 483 | Self-update (tray, "Update to latest version"): WinINet download of the latest release's `vim.exe` on a worker, byte comparison with the running exe, rename-then-restart with `--updated`, startup cleanup of `<exe>.old` / `<exe>.new`. | `update_start`, `update_worker`, `download`, `check_download`, `update_on_done`, `install_and_restart`, `update_wait_for_old`, `update_cleanup` |
+| `tailmon_core.c`, `tailmon_core.h` | 3068, 354 | Tailmon's portable core (plain C99, no Windows): the whole brain (mood, roles, weighted routine choice, bridges and sequences, the state machine, pointer reactions, commands, hints, farewell), anchor clamping, the choice of picture per refresh, and the VTM3 `motion.bin` player with LZMS as a host callback. All state in one `TmCore`. Also built by the z Android app (NDK), so it includes no other v header except the asset table. The header's comment block is the contract (units, call order, threads, pixel format, frame indices, state JSON, `tm_core_leave` / `tm_core_arrive`). | `tm_core_init`, `tm_core_tick`, `TmFrame`, `TmPlatform`, `tm_core_load_motion`, `tm_motion_paint`, `tm_core_save_state`, `tm_core_load_state`, `tm_core_leave`, `tm_core_arrive` |
 | `zsync.c` | 546 | Tailmon's shortcut slots 1-9 shared through the z database (`settings/v-shortcuts`) when the z device key is on the PC: per-slot three-way merge against the last synced copy in the registry, WinINet POST to z's Apps Script on a worker thread, a small JSON reader and writer. | `zsync_start`, `zsync_on_timer`, `zsync_worker`, `zsync_config_changed`, `zsync_on_done`, `zpost`, `jfind`, `jstr` |
 | `shutdown.c` | 1137 | Scheduled shutdown (tray "Schedule shutdown", `shutdown_at`): a one-off from the tray and the next `shutdown_at` day, whichever is first, on wall-clock UTC; one thread timer; the countdown window (Cancel, 10 more minutes, Shut down now); the "At a time or after..." window; `ExitWindowsEx`. Skips a shutdown the computer slept through. | `sd_check`, `next_due`, `clock_next`, `daily_consume`, `schedule_once`, `power_off`, `missed`, `countdown_open`, `parse_when`, `shutdown_next` |
 | `touchpad.c` | 366 | `touchpad_off`: the touchpad is off while vim mouse runs, not paused and the keyboard not locked (`touchpad_hotkey`, Alt+T, flips that for the session, phase 26), and back on when paused, locked, quit or the setting is turned off; after a wake, on and off again (phase 21). Reads the state with `SPI_GETTOUCHPADPARAMETERS`, switches it with an injected Ctrl+Win+F24 once no modifier is held, checks the result on a thread timer (phase 13). | `touchpad_update`, `touchpad_stop`, `set_goal`, `step`, `tp_state`, `press_toggle` |
@@ -2301,6 +2302,45 @@ Kim: "find any improvements for v and apply them".
   changes); the runs warned that Node 20 actions are forced onto Node 24.
 - `.gitignore`: `__pycache__/` of the asset tools.
 
+### Tailmon's portable core (2026-11-30)
+
+Kim wants Tailmon on one device at a time across the PCs and the Android
+phone (the z app draws her there). Both platforms must run the same cat, so
+everything that is not Win32 moved out of `secretary.c` and
+`secretary_motion.c` into `tailmon_core.c` / `tailmon_core.h`: the brain, the
+state machine, the picture choice per refresh and the VTM3 player. The
+functions moved verbatim with a `TmCore *` first argument, and every Win32
+query they made (clock, cursor, local time, work area, dpi, refresh, hints,
+bubble, editor, held key, locked input) became a `TmPlatform` callback.
+`secretary.c` (2060 lines fewer) hosts a `TmCore`, calls `tm_core_tick` once
+per refresh and paints the `TmFrame` with the existing compositor.
+`secretary_motion.c` is now a thin wrapper: the resource, the cabinet.dll LZMS
+callback, and forwarding to `tm_motion_*`.
+
+- `motion.bin` alone draws every picture: its first `TM_POSE_COUNT` frames
+  are the poses. Android needs a portable LZMS decoder for the blocks
+  (section 7).
+- New, used only by the device handoff: `tm_core_leave` (walk off the
+  nearest side edge, then `visible = 0` and cheap ticks) and
+  `tm_core_arrive(edge)` (walk in from outside that edge). State handoff:
+  `tm_core_save_state` / `tm_core_load_state`, a JSON object of at most 4 KB
+  (drives, facing, resting/asleep, position as fractions of the work area,
+  last routines).
+- Verified: a trace harness (in `build/`, not in git) logs, every 16 ms of
+  simulated time, the state, anchor, walk position, cue and decoded
+  frame(s)/flip. It ran 600,000 ticks per seed (2 h working, 20 min away,
+  20 min working, with pointer, commands, a drag and click reactions) for
+  seeds 999, 12345 and 81729. The original code, the core driven directly
+  and the rewired `secretary.c` were byte-identical on all three. A console
+  test loaded the bundled pack without a pointer callback (Android) for
+  10 simulated minutes, round-tripped the state (164 bytes), and saw
+  `leave` reach `visible = 0` and `arrive` bring her back inside.
+  `gcc -std=c99 -pedantic -Werror -c tailmon_core.c` is clean;
+  `mingw32-make` with no warnings, 33,587,443 bytes (unstripped).
+- Keep `tailmon_core.c`, `tailmon_core.h` and `assets/tailmon/motion.bin` at
+  these paths, and keep the core free of `common.h` and `<windows.h>`: z's
+  Android CI checks out v at a pinned commit and compiles the core.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3506,6 +3546,12 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | Tailmon moves back above another program's overlapping topmost window that is unowned or click-through (Chrome's main window, its status bubble) on its show/move/activation/uncloak event, else on the next frame (`keep_above_foreign_topmost`, `watch_topmost`); clickable owned popups (menus) stay above her | 2026-11-25 | Set `WS_EX_TOPMOST` once at creation; a later topmost window covered her, and Chrome's status bubble hid her on every navigation |
 
 ## 7. Open threads
+
+- **LZMS on Android** (2026-11-30): `motion.bin` blocks are LZMS (Windows
+  Compression API). The NDK has no decoder, so the z app cannot draw
+  Tailmon until a portable decoder is supplied through
+  `TmPlatform.decompress`. The candidate is a port of wimlib's LZMS
+  decompressor; its licence is still to be confirmed.
 
 - **Bare keys type in Explorer after a file is selected** (`37b210c`). Every
   probe says the focus is not a text field, with no caret and no popup, yet

@@ -1,0 +1,354 @@
+/*
+ * tailmon_core.h - platform-independent desktop pet "Tailmon".
+ *
+ * This is the whole of what Tailmon decides and which drawing she shows. It is
+ * plain C99/C11 with no Windows, GLib, JNI or other host dependency, so the same
+ * source builds for the Windows program (secretary.c) and for an Android app
+ * through the NDK (clang, Linux). The Windows file keeps all window, GDI+ and PNG
+ * work; this file only produces decisions and picture indices.
+ *
+ * ============================================================================
+ * CONTRACT (enough to write a JNI wrapper)
+ * ============================================================================
+ *
+ * Units
+ *   - Time: milliseconds (uint32_t) everywhere unless a name ends in _us.
+ *   - Display refresh period: microseconds (uint32_t).
+ *   - Positions: pixels, int32_t, screen coordinates (the same origin the
+ *     TmPlatform work_area uses).
+ *   - Angles/weights: the "phase" of a cue and the dissolve weight are in
+ *     256ths of a unit (0..256). This is the PIXEL_UNIT the Windows compositor
+ *     uses; one unit is a whole step.
+ *
+ * Thread rules
+ *   - A TmCore is single threaded: every function below must be called from the
+ *     same thread that owns the core, except nothing here is thread-safe.
+ *     The Android side guards the core with its own lock; the PC calls it only
+ *     from the UI thread and marshals the low-level hook's command into
+ *     tm_core_command().
+ *
+ * Call order (a frame)
+ *   1. Optionally deliver events (tm_core_command, tm_core_react, tm_core_press,
+ *      tm_core_drag, tm_core_release, tm_core_hint / hint_hit, tm_core_farewell,
+ *      tm_core_leave, tm_core_arrive).
+ *   2. Call tm_core_tick() once per display refresh. It advances the state
+ *      machine, updates the mood from the pointer and time of day, and fills
+ *      TmFrame with the window position and the picture to draw.
+ *   3. Paint the picture (tm_motion_paint for a Tailmon motion.bin frame, or
+ *      your own atlas/bitmap for frame indices < TM_POSE_COUNT) and present.
+ *
+ *   tm_core_set_pet_at() should be called with the real window top-left after
+ *   presenting, so the next tick's pointer hover test matches what the user
+ *   sees (the PC's sub-pixel walk places the window a pixel away from the
+ *   logical anchor). If never called it stays equal to the anchor.
+ *
+ * Pixel format
+ *   tm_motion_paint() writes premultiplied BGRA, i.e. little-endian ARGB in a
+ *   uint32_t exactly like the Windows DIB (GDI+ PixelFormat32bppPARGB): bits
+ *   0..7 blue, 8..15 green, 16..23 red, 24..31 alpha. out_w/out_h must be the
+ *   sprite size passed to tm_core_set_metrics() (the same width/height the
+ *   pack was opened with).
+ *
+ * Frame indices
+ *   - A TmFrame.frame value in [0, TM_POSE_COUNT) is the drawing for pose
+ *     "frame" (motion.bin's first TM_POSE_COUNT frames are the pose drawings,
+ *     so frame index p == pose p).
+ *   - A value >= TM_POSE_COUNT is a motion.bin transition/routine frame; paint
+ *     it with tm_motion_paint().
+ *   - frame2 is -1 when there is no second picture. Otherwise the picture is a
+ *     dissolve from `frame` to `frame2` weighted `dissolve` (0..256 toward
+ *     frame2). On the PC the compositor does this between atlas cels; an
+ *     Android app can blend the two painted images the same way.
+ *   - mirrored flips the picture horizontally.
+ *
+ * State handoff
+ *   tm_core_save_state() writes a NUL-terminated ASCII JSON object of at most
+ *   TM_STATE_MAX bytes (including the terminator): version, drives, facing,
+ *   awake/asleep/resting, position as fractions of the work area and the last
+ *   routines. tm_core_load_state() accepts that (and ignores unknown keys,
+ *   keeps current values for missing keys, and leaves the core untouched on
+ *   bad input, returning 0). The PC and the Android app use it to hand her
+ *   between devices.
+ *
+ * Device handoff motion
+ *   tm_core_leave() makes her walk off the nearest horizontal edge and go
+ *   quiet (cheap ticks, visible = 0) until tm_core_arrive(edge) puts her just
+ *   outside that edge and walks her in, resuming normal life. Without these
+ *   calls nothing changes (the PC never calls them).
+ *
+ * Platform callbacks (all optional; NULL means a documented default)
+ *   now_ms        monotonic milliseconds; the clock the brain runs on.
+ *   tick_ms       a 32-bit wrapping millisecond tick for command staleness
+ *                 (GetTickCount on Windows). NULL = use now_ms.
+ *   local_minutes local time of day, 0..1439 (hour*60+minute), for the cat's
+ *                 crepuscular activity. NULL = 12*60.
+ *   work_area     the usable screen rectangle she lives on. Required for
+ *                 walking and clamping; NULL = 0,0,1920,1080.
+ *   screen_bounds the whole desktop (GetSystemMetrics virtual screen) used only
+ *                 to clamp a dragged pet; NULL = work_area.
+ *   pointer       returns nonzero and sets *x,*y when a pointer/touch exists
+ *                 (Android passes the finger while it is down). Return 0 or
+ *                 leave NULL for "no pointer".
+ *   held_motion   the currently held move/scroll shortcut (1..8) or 0, used to
+ *                 keep a gesture going while a key is held. NULL = 0.
+ *   input_locked  nonzero while the user paused/locked Vim: she idles. NULL=0.
+ *   bubble_open   nonzero while the PC shortcut bubble is open. NULL = 0.
+ *   hint_open     nonzero while click hints are shown (freezes her). NULL = 0.
+ *   editor_visible nonzero while the PC shortcut editor is open. NULL = 0.
+ *   decompress    LZMS block decompressor (see below).
+ *
+ * Motion pack
+ *   tm_core_load_motion() takes the whole VTM3 pack in memory (the bytes of
+ *   assets/tailmon/motion.bin). Each block of frames is compressed with the
+ *   Windows cabinet.dll LZMS codec; the core does not link it. The host passes
+ *   a decompress callback with the signature of the Windows Decompress():
+ *     int decompress(void *user, const void *src, size_t src_len,
+ *                    void *dst, size_t dst_len, size_t *written)
+ *   It must decompress the LZMS block in `src` into exactly `dst_len` bytes at
+ *   `dst`, set *written = dst_len and return nonzero. The bundled pack was
+ *   written with COMPRESS_ALGORITHM_LZMS = 5, buffer mode. On Windows the thin
+ *   wrapper secretary_motion.c supplies this through cabinet.dll; on Android
+ *   link a portable LZMS decoder (or ship an uncompressed/other-pack variant).
+ *
+ * Threading and lifetime for the pack buffer: the core keeps the pointer, so
+ * the buffer must stay valid for the core's life (the PC keeps the resource
+ * mapped). Decoded frames are cached in the core.
+ */
+#ifndef TAILMON_CORE_H
+#define TAILMON_CORE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Sheet slots, indexed exactly like the Windows SECRETARY_* enum (0-based,
+ * poses sheet is separate). extra_ready[] / tailmon_art[] use these. */
+enum TmSheet {
+    TM_SHEET_MOVEMENT = 0,
+    TM_SHEET_REST,
+    TM_SHEET_REACTIONS,
+    TM_SHEET_WALK_DETAIL,
+    TM_SHEET_ATTENTION,
+    TM_SHEET_SCROLL_DETAIL,
+    TM_SHEET_IDLE_DETAIL,
+    TM_SHEET_INTERACTION_DETAIL,
+    TM_SHEET_LAST = TM_SHEET_INTERACTION_DETAIL
+};
+
+/* Extra sheets the PC can load besides the poses sheet. */
+#define TM_EXTRA_SHEETS (TM_SHEET_LAST + 1)
+#define TM_ART_SLOTS (1 + TM_EXTRA_SHEETS)
+
+/* Pose layout of the bundled Tailmon sheets. The first TM_POSE_COUNT frames of
+ * motion.bin are these drawings; the whole pack's frames are also addressed by
+ * these indices. */
+#define TM_POSES_PER_ROW 4
+#define TM_POSES_PER_SHEET 16
+/* One poses sheet plus one sheet per extra slot, 4x4 cels each. */
+#define TM_SHEET_COUNT (1 + TM_EXTRA_SHEETS)
+#define TM_POSE_COUNT (TM_POSE_COUNT_RAW)
+#define TM_POSE_COUNT_RAW (TM_SHEET_COUNT * TM_POSES_PER_SHEET)
+
+/* Pose ids, named as in the Windows source. */
+enum {
+    TM_WALK_FIRST = TM_POSES_PER_SHEET * (1 + TM_SHEET_MOVEMENT),
+    TM_REST_FIRST = TM_POSES_PER_SHEET * (1 + TM_SHEET_REST),
+    TM_COMMAND_FIRST = TM_POSES_PER_SHEET * (1 + TM_SHEET_REACTIONS),
+    TM_WALK_DETAIL_FIRST = TM_POSES_PER_SHEET * (1 + TM_SHEET_WALK_DETAIL),
+    TM_ATTENTION_FIRST = TM_POSES_PER_SHEET * (1 + TM_SHEET_ATTENTION),
+    TM_SCROLL_DETAIL_FIRST = TM_POSES_PER_SHEET * (1 + TM_SHEET_SCROLL_DETAIL),
+    TM_IDLE_DETAIL_FIRST = TM_POSES_PER_SHEET * (1 + TM_SHEET_IDLE_DETAIL),
+    TM_INTERACTION_FIRST = TM_POSES_PER_SHEET * (1 + TM_SHEET_INTERACTION_DETAIL),
+    TM_ACCENT_FIRST = TM_SCROLL_DETAIL_FIRST
+};
+
+/* Pet states and how an idle cat picks what to do next (see the Windows file). */
+enum { TM_PET_WAIT, TM_PET_TURN, TM_PET_WALK, TM_PET_SETTLE, TM_PET_NAP, TM_PET_GROOM,
+       TM_PET_STRETCH, TM_PET_YAWN, TM_PET_REST, TM_PET_WAKE, TM_PET_LOOK, TM_PET_RISE };
+
+/* Reactions the host can request. */
+enum { TM_REACT_NONE, TM_REACT_CLICK, TM_REACT_MENU, TM_REACT_LAND };
+
+/* Vim command ids the brain reacts to (same numbers as the Windows source). */
+enum {
+    TM_COMMAND_MOVE = 1, TM_COMMAND_SCROLL, TM_COMMAND_HINT, TM_COMMAND_CLICK,
+    TM_COMMAND_ACTION, TM_COMMAND_MODE, TM_COMMAND_SCROLL_UP, TM_COMMAND_SCROLL_DOWN
+};
+
+/* A cue from the brain: hold `pose` for `duration` ms. When `next` >= 0 the
+ * drawing is moving from `pose` toward `next` with `phase` (0..256). `routine`
+ * is the drawn clip in play (0 none, >= TM_IDLE_BRIDGE_CUE a drawn bridge). */
+typedef struct {
+    int32_t pose;
+    int32_t duration;
+    int32_t next;
+    uint32_t phase;
+    uint32_t routine;
+} TmCue;
+
+/* A motion segment in the pack: `count` frames starting at `first`. */
+typedef struct {
+    unsigned first, count;
+    int reverse, flip;
+} TmMotion;
+
+typedef struct { int32_t left, top, right, bottom; } TmRect;
+
+typedef struct {
+    int32_t x, y;
+} TmPoint;
+
+/* One per-refresh result. */
+typedef struct {
+    int visible;                 /* 0 = draw nothing (walked off / gone quiet) */
+    int32_t x, y;                /* window top-left in px (= at or left of walk) */
+    int32_t walk_at_x, walk_at_y;/* the pixel anchor the host should use */
+    double walk_x, walk_y;       /* exact position while walking (sub-pixel) */
+    int pinned;                  /* hints are freezing her on the spot */
+    int state;                   /* TM_PET_* state after this tick */
+    TmCue cue;
+    int32_t key;                 /* pose key incl. the confine/mirror bit */
+    uint32_t frame;              /* picture to draw (see frame indices above) */
+    int32_t frame2;              /* second picture for a dissolve, or -1 */
+    uint32_t dissolve;           /* 0..256 weight toward frame2 */
+    int mirrored;                /* flip the picture */
+} TmFrame;
+
+/* Platform interface. See the contract above for each callback. */
+typedef struct {
+    void *user;
+    uint32_t (*now_ms)(void *user);
+    uint32_t (*tick_ms)(void *user);
+    int (*local_minutes)(void *user);
+    void (*work_area)(void *user, TmRect *out);
+    void (*screen_bounds)(void *user, TmRect *out);
+    int (*pointer)(void *user, int32_t *x, int32_t *y);
+    int (*held_motion)(void *user);
+    int (*input_locked)(void *user);
+    int (*bubble_open)(void *user);
+    int (*hint_open)(void *user);
+    int (*editor_visible)(void *user);
+    int (*decompress)(void *user, const void *src, size_t src_len,
+                      void *dst, size_t dst_len, size_t *written);
+} TmPlatform;
+
+typedef struct TmCore TmCore;
+
+#define TM_STATE_MAX 4096
+
+/* Placement (no malloc) or heap helpers. tm_core_size() is the byte size to
+ * allocate for tm_core_init(). */
+size_t tm_core_size(void);
+void tm_core_init(TmCore *core, const TmPlatform *platform);
+void tm_core_destroy(TmCore *core);           /* release the decoded cache */
+TmCore *tm_core_create(const TmPlatform *platform);  /* malloc + init, or NULL */
+
+/* Configuration. */
+void tm_core_set_seed(TmCore *core, uint32_t seed);
+void tm_core_set_metrics(TmCore *core, int sprite_w, int sprite_h, int dpi,
+                         uint32_t refresh_us);
+/* ready_mask: bit (1<<sheet) for each extra sheet drawn; bit 0 = poses sheet.
+ * tailmon_mask: bit (1<<slot) of art that is the real Tailmon (slot 0 poses). */
+void tm_core_set_art(TmCore *core, uint32_t ready_mask, uint32_t tailmon_mask,
+                     int bundled_accents);
+void tm_core_set_flags(TmCore *core, int animate, int atlas, int roam, int play,
+                       int react, int enabled);
+
+/* Load the VTM3 motion pack from memory (kept by the core). Returns nonzero on
+ * success. w/h are the paint size (sprite size). */
+int tm_core_load_motion(TmCore *core, const void *pack, size_t size, int w, int h,
+                        int (*decompress)(void *user, const void *src, size_t src_len,
+                                          void *dst, size_t dst_len, size_t *written),
+                        void *user);
+
+/* Pack queries (also used by the Windows secretary_motion.c wrapper). All take
+ * the core whose pack is meant. */
+unsigned tm_motion_routine_count(TmCore *core);
+unsigned tm_motion_routine_frame_ms(TmCore *core);
+TmMotion tm_motion_routine(TmCore *core, unsigned number);
+unsigned tm_motion_bridge_count(TmCore *core);
+TmMotion tm_motion_bridge(TmCore *core, unsigned number);
+TmMotion tm_motion_find(TmCore *core, int from, int to, int pose_count);
+int tm_motion_prepare(TmCore *core, uint32_t index);
+/* Paint absolute motion.bin frame `index` (optionally mirrored) into argb_out
+ * (premultiplied BGRA), out_w * out_h. Returns nonzero on success. */
+int tm_motion_paint(TmCore *core, uint32_t index, int mirrored, uint32_t *argb_out,
+                    int out_w, int out_h);
+/* The paint size the pack was opened with (0,0 when no pack is loaded). */
+void tm_motion_size(TmCore *core, int *w, int *h);
+
+/* One per-refresh call. Reads the platform clock/pointer/work area, advances
+ * the brain, and fills `out`. */
+void tm_core_tick(TmCore *core, TmFrame *out);
+
+/* A read-only snapshot of the brain state a host's compositor may need (the PC
+ * tween/paint path mirrors these). Fill with tm_core_view(). */
+typedef struct {
+    int state;                         /* TM_PET_* */
+    int32_t anchor_x, anchor_y;        /* logical anchor (window top-left clamp) */
+    int32_t walk_at_x, walk_at_y;      /* pixel anchor while walking */
+    double walk_x, walk_y;             /* exact position while walking */
+    unsigned idle_routine;             /* current drawn routine, 0 none */
+    unsigned idle_bridge;              /* current drawn bridge, 0 none */
+    int face_right, walk_left;         /* facing / walk direction (mirror bit) */
+    int loaf_groom, paw_shift;         /* PET_REST / PET_NAP accent flags */
+    int reaction, command_pose;        /* active reaction / command */
+    int hint_waiting, hint_sleeping, hint_animate;
+    int32_t hint_hit_x, hint_hit_y;    /* the stable hint pixel */
+    uint32_t born, pulse, last_hint, last_yawn, last_activity;
+    uint32_t command_started, reaction_started, attention_started;
+    int saying_goodbye;
+    int pressed, dragging, moved;
+} TmView;
+void tm_core_view(TmCore *core, TmView *out);
+
+/* The pose key the paint path uses: the pose plus TM_POSE_COUNT when it is
+ * mirrored. Matches secretary.c's pose_key_for(). */
+int tm_core_pose_key(TmCore *core, int pose);
+/* Decode-cache warm-up: prepare the drawing that follows `cue` (a hint, no
+ * state change). Safe to call every frame. */
+void tm_core_prepare_cue(TmCore *core, const TmCue *cue);
+
+/* Events. */
+void tm_core_command(TmCore *core, int command, uint32_t posted_tick);
+void tm_core_react(TmCore *core, int reaction);
+void tm_core_press(TmCore *core, int32_t x, int32_t y, int routed);
+void tm_core_drag(TmCore *core, int32_t x, int32_t y);   /* while pressed */
+void tm_core_release(TmCore *core, int32_t x, int32_t y); /* returns via tick */
+/* Hint reaction. Before opening hints call tm_core_hint_begin(), which returns
+ * the leading pose keys in `keys` (up to `cap`) and their count. The host runs
+ * its pixel hit test and calls tm_core_hint_hit(core, x, y, ok). */
+int tm_core_hint_begin(TmCore *core, int32_t *keys, int cap);
+void tm_core_hint_hit(TmCore *core, int32_t x, int32_t y, int ok);
+/* Farewell: returns nonzero if she will wave, and primes the pose. */
+int tm_core_farewell(TmCore *core);
+/* Tell the core the real window top-left (sub-pixel walk correction). */
+void tm_core_set_pet_at(TmCore *core, int32_t x, int32_t y);
+/* Place her: set the anchor (window top-left) and make it her home. Pass the
+ * intended pixel; it is clamped to the work area. Call before the first tick. */
+void tm_core_set_position(TmCore *core, int32_t x, int32_t y);
+/* Start her life at `now_ms` with the anchor (x,y): initialises the mood and
+ * schedules the first idle pause. Optional: the first tm_core_tick() starts
+ * her itself if this is not called. Call it when you want her born at a known
+ * time (the PC passes its start time). */
+void tm_core_start(TmCore *core, uint32_t now_ms, int32_t x, int32_t y);
+/* Freeze-resume: shift the brain clocks forward by `paused_ms` (hints frozen). */
+void tm_core_pause(TmCore *core, uint32_t paused_ms);
+
+/* Device handoff motion. */
+void tm_core_leave(TmCore *core);
+void tm_core_arrive(TmCore *core, int edge); /* -1 nearest saved pos, 0 left, 1 right */
+
+/* State handoff. save writes <= TM_STATE_MAX bytes (incl. NUL) and returns the
+ * length written (0 on error). load returns nonzero on success. */
+size_t tm_core_save_state(TmCore *core, char *buf, size_t cap);
+int tm_core_load_state(TmCore *core, const char *json);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* TAILMON_CORE_H */

@@ -1,6 +1,7 @@
 // A layered desktop secretary that passes wheel input to the window underneath.
 #include "common.h"
 #include "secretary_motion.h"
+#include "tailmon_core.h"
 #include <objbase.h> // COM property types for the MinGW-w64 GDI+ headers
 #include <gdiplus.h>
 #include <ole2.h>
@@ -50,183 +51,17 @@ typedef struct {
 } Canvas;
 
 typedef struct {
-    BYTE pose;
-    WORD duration_ms;
-} PoseStep;
-
-typedef struct {
     int pose, duration, next;
     DWORD phase;
     unsigned routine;
 } PoseCue;
 
 #define HOLD(pose, ms) ((PoseCue){(pose), (ms), -1, 0, 0})
-static const PoseCue no_cue = {-1, 0, -1, 0, 0};
 
 enum { REACT_NONE, REACT_CLICK, REACT_MENU, REACT_LAND };
 enum { PET_WAIT, PET_TURN, PET_WALK, PET_SETTLE, PET_NAP, PET_GROOM, PET_STRETCH, PET_YAWN,
        PET_REST, PET_WAKE, PET_LOOK, PET_RISE };
-// What an idle cat does next; weights depend on her mood (pick_behaviour).
-// APPROACH walks up to a resting pointer; FACE turns on the spot toward it.
-enum { DO_WALK, DO_GROOM, DO_REST, DO_NAP, DO_LOOK, DO_STRETCH, DO_YAWN, DO_STILL,
-       DO_EXPLORE, DO_SCAMPER, DO_APPROACH, DO_FACE, DO_COUNT };
-// Bubble buttons. open_bubble lists only the ones that apply: adding the
-// page needs a browser in front and a free slot, the next screen a second
-// monitor.
 enum { BUBBLE_ADD_PAGE, BUBBLE_EDIT, BUBBLE_ROAM, BUBBLE_HOME, BUBBLE_SCREEN, BUBBLE_KINDS };
-
-static const PoseStep idle[] = {
-    {0, 1150}, {1, 260}, {0, 450}, {2, 100}, {0, 675}, {3, 310}, {0, 820}
-};
-static const PoseStep bored[] = {
-    {4, 680}, {5, 245}, {6, 570}, {7, 480}, {4, 400}
-};
-static const PoseStep grabbed[] = {
-    {8, 160}, {9, 160}, {8, 120}, {10, 155}, {11, 140}
-};
-static const PoseStep clicked[] = {
-    {12, 90}, {13, 170}, {14, 240}, {15, 230}
-};
-static const PoseStep idle_custom[] = {
-    {IDLE_DETAIL_FIRST, 570}, {IDLE_DETAIL_FIRST + 1, 420}, {IDLE_DETAIL_FIRST + 2, 390}, {IDLE_DETAIL_FIRST + 3, 85}, {IDLE_DETAIL_FIRST + 4, 90},
-    {IDLE_DETAIL_FIRST + 5, 70}, {IDLE_DETAIL_FIRST + 6, 210}, {IDLE_DETAIL_FIRST + 7, 490}, {IDLE_DETAIL_FIRST + 6, 375}, {IDLE_DETAIL_FIRST + 1, 410}
-};
-static const PoseStep idle_breath[] = {
-    {IDLE_DETAIL_FIRST, 940}, {IDLE_DETAIL_FIRST + 1, 1340}, {IDLE_DETAIL_FIRST, 360}
-};
-static const PoseStep idle_blink[] = {
-    {IDLE_DETAIL_FIRST, 110}, {IDLE_DETAIL_FIRST + 2, 80}, {IDLE_DETAIL_FIRST + 3, 80}, {IDLE_DETAIL_FIRST + 4, 65}, {IDLE_DETAIL_FIRST + 5, 75}, {IDLE_DETAIL_FIRST + 6, 200}, {IDLE_DETAIL_FIRST, 120}
-};
-static const PoseStep idle_slow_blink[] = {
-    {IDLE_DETAIL_FIRST, 240}, {IDLE_DETAIL_FIRST + 2, 220}, {IDLE_DETAIL_FIRST + 3, 260}, {IDLE_DETAIL_FIRST + 4, 170}, {IDLE_DETAIL_FIRST + 3, 130}, {IDLE_DETAIL_FIRST + 2, 300}, {IDLE_DETAIL_FIRST, 160}
-};
-static const PoseStep idle_glance[] = {
-    {IDLE_DETAIL_FIRST, 340}, {IDLE_DETAIL_FIRST + 6, 210}, {IDLE_DETAIL_FIRST + 7, 460}, {IDLE_DETAIL_FIRST + 7, 390}, {IDLE_DETAIL_FIRST + 6, 330}, {IDLE_DETAIL_FIRST, 150}
-};
-static const PoseStep idle_listen[] = {
-    {IDLE_DETAIL_FIRST, 200}, {ATTENTION_FIRST, 190}, {ATTENTION_FIRST + 1, 210}, {ATTENTION_FIRST + 2, 260}, {ATTENTION_FIRST + 3, 420},
-    {ATTENTION_FIRST + 3, 290}, {ATTENTION_FIRST + 2, 170}, {ATTENTION_FIRST + 1, 200}, {ATTENTION_FIRST, 300}, {IDLE_DETAIL_FIRST, 150}
-};
-static const PoseStep idle_ear_flick[] = {
-    {IDLE_DETAIL_FIRST, 125}, {ACCENT_FIRST + 5, 90}, {ACCENT_FIRST + 6, 120}, {IDLE_DETAIL_FIRST, 390}
-};
-static const PoseStep idle_tail_sweep[] = {
-    {IDLE_DETAIL_FIRST, 300}, {ACCENT_FIRST + 7, 460}, {ACCENT_FIRST + 8, 420}, {IDLE_DETAIL_FIRST, 160}
-};
-static const PoseStep idle_head_tilt[] = {
-    {IDLE_DETAIL_FIRST, 260}, {ACCENT_FIRST + 9, 510}, {IDLE_DETAIL_FIRST + 7, 240}, {IDLE_DETAIL_FIRST, 190}
-};
-static const PoseStep yawn_detail[] = {
-    {IDLE_DETAIL_FIRST + 8, 300}, {IDLE_DETAIL_FIRST + 9, 210},
-    {IDLE_DETAIL_FIRST + 10, 150}, {IDLE_DETAIL_FIRST + 11, 150},
-    {IDLE_DETAIL_FIRST + 12, 520}, {IDLE_DETAIL_FIRST + 13, 200},
-    {IDLE_DETAIL_FIRST + 14, 240}, {IDLE_DETAIL_FIRST + 15, 220}
-};
-static const PoseStep grab_detail[] = {
-    {INTERACTION_FIRST, 125}, {INTERACTION_FIRST + 1, 90},
-    {INTERACTION_FIRST + 2, 105}, {INTERACTION_FIRST + 3, 130},
-    {INTERACTION_FIRST + 4, 135}, {INTERACTION_FIRST + 5, 95},
-    {INTERACTION_FIRST + 6, 105}, {INTERACTION_FIRST + 7, 115}
-};
-static const PoseStep click_detail[] = {
-    {INTERACTION_FIRST + 8, 65}, {INTERACTION_FIRST + 9, 80},
-    {INTERACTION_FIRST + 10, 90}, {INTERACTION_FIRST + 11, 95},
-    {INTERACTION_FIRST + 12, 195}, {INTERACTION_FIRST + 13, 105},
-    {INTERACTION_FIRST + 14, 115}, {INTERACTION_FIRST + 15, 130}
-};
-static const PoseStep landing_detail[] = {
-    {INTERACTION_FIRST + 14, 175}, {INTERACTION_FIRST + 15, 170}
-};
-static const PoseStep menu_reaction[] = {{12, 440}, {15, 210}};
-static const PoseStep landed[] = {{15, 175}, {0, 170}};
-static const PoseStep settling[] = {
-    {WALK_FIRST + 12, 170}, {WALK_FIRST + 12, 155}, {WALK_FIRST + 13, 175}, {WALK_FIRST + 14, 165}, {WALK_FIRST + 15, 130}
-};
-// Order the detailed walk so both front paws step and the hind legs stay
-// stable. walk.png's 16 cels are one stride: the far front paw swings forward
-// in cels 1..5, the near one in 8..11. Cels 7, 8 and 11, 12 draw the hind legs
-// inconsistently and their baked in-betweens smear them (the flicker Kim saw),
-// so skip those, but keep 6, 9 and 10: without them (the earlier 13..5 loop)
-// the near paw never swings and the two front paws swap places in one jump at
-// the 5 -> 13 seam. Always FORWARD in the sheet's order; reversing gait cels
-// makes the legs walk backwards. Bake the exact cycle, including the two
-// skipped-cel seams, and give them their original share of stride distance.
-static const BYTE walk_detail_cycle[] = {
-    13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 9, 10
-};
-static const PoseStep turning_detail[] = {
-    {WALK_FIRST + 15, 125}, {WALK_FIRST + 14, 135}, {WALK_FIRST + 13, 130}, {WALK_FIRST + 12, 175}, {WALK_DETAIL_FIRST + 13, 35}
-};
-static const PoseStep turning_run[] = {
-    {WALK_FIRST + 15, 115}, {WALK_FIRST + 14, 105}, {WALK_FIRST + 13, 100}, {WALK_FIRST + 12, 110}, {WALK_FIRST + 8, 35}
-};
-static const PoseStep turning_walk[] = {
-    {WALK_FIRST + 15, 115}, {WALK_FIRST + 14, 105}, {WALK_FIRST + 13, 100}, {WALK_FIRST + 12, 110}, {WALK_FIRST, 35}
-};
-static const PoseStep falling_asleep_custom[] = {
-    {REST_FIRST, 190}, {REST_FIRST, 570}, {REST_FIRST + 1, 650}, {REST_FIRST + 2, 660}, {REST_FIRST + 2, 850}, {REST_FIRST + 3, 650}, {REST_FIRST + 4, 120}
-};
-// Resting: lie down into the loaf, hold it, and either curl up or get up.
-static const PoseStep lying_down[] = {
-    {REST_FIRST, 190}, {REST_FIRST, 530}, {REST_FIRST + 1, 750}, {REST_FIRST + 2, 140}
-};
-static const PoseStep curling_up_custom[] = {
-    {REST_FIRST + 2, 830}, {REST_FIRST + 3, 730}, {REST_FIRST + 4, 120}
-};
-static const PoseStep falling_asleep[] = {
-    {REST_FIRST, 340}, {REST_FIRST + 1, 250}, {ACCENT_FIRST, 460},
-    {REST_FIRST + 2, 540}, {ACCENT_FIRST + 1, 620}, {ACCENT_FIRST + 2, 520},
-    {REST_FIRST + 3, 470}, {ACCENT_FIRST + 3, 340}, {REST_FIRST + 4, 65}
-};
-static const PoseStep curling_up[] = {
-    {REST_FIRST + 2, 460}, {ACCENT_FIRST + 1, 520}, {ACCENT_FIRST + 2, 440},
-    {REST_FIRST + 3, 480}, {ACCENT_FIRST + 3, 340}, {REST_FIRST + 4, 65}
-};
-#define LOAF_BREATH_MS 3980
-static const PoseStep loaf_breath[] = {{REST_FIRST + 2, 1840}, {ACCENT_FIRST + 4, LOAF_BREATH_MS - 1840}};
-static const PoseStep getting_up[] = {
-    {REST_FIRST + 2, 600}, {REST_FIRST + 1, 490}, {REST_FIRST, 200}
-};
-// A shift replaces one breath and returns to the same pose at the seam.
-#define SLEEP_BREATH_MS 5100
-static const PoseStep sleep_breath[] = {{REST_FIRST + 4, 2350}, {REST_FIRST + 5, SLEEP_BREATH_MS - 2350}};
-static const PoseStep sleep_shift[] = {
-    {REST_FIRST + 4, 680}, {REST_FIRST + 6, 740}, {REST_FIRST + 7, 500}, {REST_FIRST + 7, 810}, {REST_FIRST + 6, 990}, {REST_FIRST + 4, SLEEP_BREATH_MS - 3720}
-};
-static const PoseStep waking[] = {
-    {REST_FIRST + 4, 670}, {REST_FIRST + 3, 670}, {REST_FIRST + 2, 250}, {REST_FIRST + 2, 830}, {REST_FIRST + 1, 700}, {REST_FIRST, 360}
-};
-static const PoseStep stretching_custom[] = {
-    {REST_FIRST + 8, 240}, {REST_FIRST + 9, 235}, {REST_FIRST + 10, 380},
-    {REST_FIRST + 9, 200}, {REST_FIRST + 8, 210}, {REST_FIRST + 2, 225},
-    {REST_FIRST + 1, 210}, {REST_FIRST, 70}
-};
-static const PoseStep stretching[] = {
-    {REST_FIRST, 155}, {REST_FIRST + 1, 150}, {REST_FIRST + 2, 165}, {REST_FIRST + 8, 190},
-    {REST_FIRST + 9, 260}, {REST_FIRST + 10, 400}, {REST_FIRST + 9, 175},
-    {ACCENT_FIRST + 10, 165}, {REST_FIRST + 8, 220}, {REST_FIRST + 2, 250},
-    {REST_FIRST + 1, 180}, {REST_FIRST, 125}, {IDLE_DETAIL_FIRST, 80}
-};
-static const PoseStep stretching_short[] = {
-    {REST_FIRST, 140}, {REST_FIRST + 1, 125}, {REST_FIRST + 2, 130}, {REST_FIRST + 8, 145},
-    {REST_FIRST + 9, 210}, {REST_FIRST + 10, 180}, {REST_FIRST + 9, 140},
-    {ACCENT_FIRST + 10, 140}, {REST_FIRST + 8, 180}, {REST_FIRST + 2, 185},
-    {REST_FIRST + 1, 150}, {REST_FIRST, 110}, {IDLE_DETAIL_FIRST, 80}
-};
-static const PoseStep grooming[] = {
-    {REST_FIRST + 12, 150}, {REST_FIRST + 12, 310}, {REST_FIRST + 13, 440}, {REST_FIRST + 14, 180}, {REST_FIRST + 13, 280}, {REST_FIRST + 15, 260}
-};
-static const PoseStep grooming_long[] = {
-    {REST_FIRST + 12, 150}, {REST_FIRST + 12, 310}, {REST_FIRST + 13, 340}, {REST_FIRST + 14, 120}, {REST_FIRST + 13, 310}, {REST_FIRST + 14, 220},
-    {REST_FIRST + 13, 560}, {REST_FIRST + 14, 230}, {REST_FIRST + 13, 340}, {REST_FIRST + 15, 280}
-};
-static const PoseStep looking[] = {
-    {ATTENTION_FIRST, 145}, {ATTENTION_FIRST, 200}, {ATTENTION_FIRST + 1, 150}, {ATTENTION_FIRST + 2, 165}, {ATTENTION_FIRST + 3, 190}, {ATTENTION_FIRST + 4, 220},
-    {ATTENTION_FIRST + 5, 120}, {ATTENTION_FIRST + 6, 90}, {ATTENTION_FIRST + 7, 90}, {ATTENTION_FIRST + 8, 160}, {ATTENTION_FIRST + 10, 220}, {ATTENTION_FIRST + 13, 240}, {ATTENTION_FIRST + 15, 155}
-};
-static const PoseStep looking_quick[] = {
-    {ATTENTION_FIRST, 140}, {ATTENTION_FIRST, 145}, {ATTENTION_FIRST + 1, 165}, {ATTENTION_FIRST + 2, 280}, {ATTENTION_FIRST + 2, 195}, {ATTENTION_FIRST + 1, 230}, {ATTENTION_FIRST, 140}
-};
 
 typedef struct {
     HWND window;
@@ -271,18 +106,18 @@ static WCHAR extra_settings[SECRETARY_EXTRA_SHEETS][MAX_PATH];
 static DWORD *pose_pixels, *blend_from, *blend_to;
 static POINT pose_clicks[POSE_COUNT];
 static RECT pose_bounds[POSE_COUNT], sprite_bounds;
-static int painted_pose = -1, reaction;
+static int painted_pose = -1; static int reaction;
 static DWORD blend_started, blend_ms, last_yawn;
 static SecretaryMotion prepared_motion;
 static int blend_sample, sample_to = -1, sample_frame = -1;
 static DWORD sample_phase;
-static BOOL use_atlas, blend_linear, grab_playing;
+static BOOL use_atlas, blend_linear;
 static BYTE painted_opacity;
 static WCHAR image_path[APP_PATH_MAX];
 static POINT anchor, home, pet_at, press, press_at, click_pixel, bubble_at;
 static RECT work;
 static UINT dpi;
-static DWORD born, pulse, reaction_started, bubble_tick, last_hint, last_activity, press_started, grab_started;
+static DWORD born, pulse, reaction_started, bubble_tick, last_hint, last_activity, press_started;
 static BOOL positioned, pressed, dragging, moved, opened, animate;
 static BOOL bubble_left, activating_bubble;
 static BOOL bubble_dirty;
@@ -301,7 +136,6 @@ static BOOL measured;
 static BOOL bubble_shift_alone, bubble_shift_first;
 static DWORD bubble_shift_down_at, bubble_shift_up_at;
 static int pending_slot = -1;
-static volatile LONG pending_command;
 static int command_pose;
 static DWORD command_started, attention_started;
 static POINT hint_hit;
@@ -328,14 +162,155 @@ static struct {
 } pet_motion;
 // Reactions start only when the cat is free; anything else is dropped, never
 // replayed later. Interest falls with repeated stimulation and recovers.
-static volatile LONG pending_command_tick;
-static DWORD ignore_until, last_reacted, last_nap_end;
-static int interest = 80, last_behaviour = -1;
 // A behaviour asked for by the routine that led into it (lying down after
 // kneading); pick_behaviour starts it instead of choosing.
-static int planned_behaviour = -1;
-static void land_follow_up(DWORD now);
 static BOOL (WINAPI *process_path)(HANDLE, DWORD, LPWSTR, PDWORD);
+
+/* State the paint/tween path reads that the core owns. These are a read-only
+ * mirror, refreshed by core_sync_view() after every tm_core_tick(). */
+static struct {
+    DWORD started, seen;
+    unsigned clip, tempo, breaths, last_accent;
+    unsigned routine, last_routine, bridge;
+    unsigned prev_routine, chain, follow, after;
+} idle_motion;
+static double walk_x, walk_y;
+static POINT walk_at = {LONG_MIN, LONG_MIN};
+
+typedef struct { BYTE source, target; BYTE source_trim, entry; } IdleBridge;
+#include "assets/tailmon/handoffs/table.h"
+#define IDLE_BRIDGE_CUE 0x10000u
+
+/* --- platform-independent brain (tailmon_core.c) ---------------------------------
+ * Everything that decides what Tailmon does and which motion.bin frame shows
+ * lives in the core. This file supplies the Windows platform callbacks, mirrors
+ * the core's view into the paint path's globals, and does the pixels. */
+static DWORD animation_now(void);
+static TmCore *pet_core;
+static TmView pet_view;
+/* A Vim command from the hook thread is parked here and handed to the core on
+ * the UI thread (the core is single-threaded). */
+static volatile LONG core_pending_command;
+static volatile LONG core_pending_tick;
+
+static uint32_t core_now(void *user) { (void)user; return animation_now(); }
+static uint32_t core_tick_ms(void *user) { (void)user; return GetTickCount(); }
+static int core_local_minutes(void *user)
+{
+    SYSTEMTIME t;
+    (void)user;
+    GetLocalTime(&t);
+    return t.wHour * 60 + t.wMinute;
+}
+static void core_work_area(void *user, TmRect *r)
+{
+    (void)user;
+    r->left = work.left; r->top = work.top;
+    r->right = work.right; r->bottom = work.bottom;
+}
+static void core_screen_bounds(void *user, TmRect *r)
+{
+    (void)user;
+    r->left = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    r->top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    r->right = r->left + GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    r->bottom = r->top + GetSystemMetrics(SM_CYVIRTUALSCREEN);
+}
+static int core_pointer(void *user, int32_t *x, int32_t *y)
+{
+    POINT p;
+    (void)user;
+    if (!GetCursorPos(&p)) return 0;
+    *x = p.x; *y = p.y;
+    return 1;
+}
+static int core_held_motion(void *user) { (void)user; return input_secretary_motion(); }
+static int core_input_locked(void *user) { (void)user; return input_is_locked(); }
+static int core_bubble_open(void *user) { (void)user; return opened; }
+static int core_hint_open(void *user) { (void)user; return hint_is_open(); }
+static int core_editor_visible(void *user) { (void)user; return secretary_editor_visible(); }
+
+static TmPlatform core_platform(void)
+{
+    TmPlatform p;
+    ZeroMemory(&p, sizeof(p));
+    p.now_ms = core_now;
+    p.tick_ms = core_tick_ms;
+    p.local_minutes = core_local_minutes;
+    p.work_area = core_work_area;
+    p.screen_bounds = core_screen_bounds;
+    p.pointer = core_pointer;
+    p.held_motion = core_held_motion;
+    p.input_locked = core_input_locked;
+    p.bubble_open = core_bubble_open;
+    p.hint_open = core_hint_open;
+    p.editor_visible = core_editor_visible;
+    return p;
+}
+
+
+/* Mirror the core's brain state into the globals the paint/tween path reads. */
+static void core_sync_view(void)
+{
+    if (!pet_core) return;
+    tm_core_view(pet_core, &pet_view);
+    reaction = pet_view.reaction;
+    command_pose = pet_view.command_pose;
+    command_started = pet_view.command_started;
+    reaction_started = pet_view.reaction_started;
+    attention_started = pet_view.attention_started;
+    hint_waiting = pet_view.hint_waiting;
+    hint_sleeping = pet_view.hint_sleeping;
+    hint_animate = pet_view.hint_animate;
+    hint_hit.x = pet_view.hint_hit_x;
+    hint_hit.y = pet_view.hint_hit_y;
+    born = pet_view.born;
+    pulse = pet_view.pulse;
+    last_hint = pet_view.last_hint;
+    last_yawn = pet_view.last_yawn;
+    last_activity = pet_view.last_activity;
+    saying_goodbye = pet_view.saying_goodbye;
+    pressed = pet_view.pressed;
+    dragging = pet_view.dragging;
+    moved = pet_view.moved;
+    pet_motion.state = pet_view.state;
+    pet_motion.loaf_groom = pet_view.loaf_groom;
+    pet_motion.paw_shift = pet_view.paw_shift;
+    idle_motion.routine = pet_view.idle_routine;
+    idle_motion.bridge = pet_view.idle_bridge;
+    anchor.x = pet_view.anchor_x;
+    anchor.y = pet_view.anchor_y;
+    walk_at.x = pet_view.walk_at_x;
+    walk_at.y = pet_view.walk_at_y;
+    walk_x = pet_view.walk_x;
+    walk_y = pet_view.walk_y;
+}
+
+/* The brain's reaction entry and a couple of read helpers, forwarded to the core. */
+static void react(int action) { tm_core_react(pet_core, action); core_sync_view(); }
+static BOOL sleepy_state(void)
+{
+    return pet_view.state == PET_NAP || pet_view.state == PET_REST || pet_view.state == PET_WAKE;
+}
+
+/* Asynchronous entry from the low-level keyboard hook and worker threads: park
+ * the command with its time; frame() hands it to the core on the UI thread. */
+void secretary_command(int command)
+{
+    if (g_cfg.secretary_enabled && g_cfg.secretary_react) {
+        InterlockedExchange(&core_pending_tick, (LONG)GetTickCount());
+        InterlockedExchange(&core_pending_command, command);
+    }
+}
+
+
+/* The core's picture choice, in the pose-key/IdleBridge idiom this file uses. */
+static int pose_key_for(int pose) { return tm_core_pose_key(pet_core, pose); }
+static unsigned idle_routine_end(SecretaryMotion routine, unsigned bridge)
+{
+    return bridge ? routine.count + 4 - idle_bridges[bridge - 1].source_trim
+                  : routine.count + 2;
+}
 
 // A web shortcut switches to the open browser's tab that shows its page
 // (uia.c reads the tabs and selects one; nothing is typed), or opens the page
@@ -1012,6 +987,18 @@ static BOOL draw_sprite(void)
                     CopyMemory(pose_pixels + index * count, sprite.pixels, count * sizeof(DWORD));
             }
         }
+        /* Tell the core which sheets are ready and which are Tailmon art. */
+        {
+            uint32_t ready = 1u, tail = tailmon_art[0] ? 1u : 0u;
+            int s;
+            for (s = 0; s < SECRETARY_EXTRA_SHEETS; ++s) {
+                if (extra_ready[s]) ready |= 1u << (s + 1);
+                if (tailmon_art[s + 1]) tail |= 1u << (s + 1);
+            }
+            tm_core_set_art(pet_core, ready, tail, bundled_accents);
+            tm_core_set_metrics(pet_core, sprite.size.cx, sprite.size.cy, (int)dpi,
+                                (uint32_t)frame_interval_us);
+        }
         return TRUE;
     }
     width = w >= h ? size : clamp(MulDiv(size, (int)w, (int)h), 1, size);
@@ -1210,7 +1197,6 @@ static void render_bubble(DWORD now)
     }
 }
 
-static void react(int action);
 static void open_bubble(void);
 
 BOOL secretary_bubble_open(void) { return opened; }
@@ -1301,39 +1287,6 @@ static void open_bubble(void)
     input_own_window_front();
 }
 
-static BOOL finishing_idle_gesture(DWORD now);
-
-// Free to start a reaction now without cutting another animation short.
-static BOOL pet_available(DWORD now)
-{
-    return !reaction && !command_pose && !pressed && !dragging && pet_motion.state == PET_WAIT &&
-           !finishing_idle_gesture(now);
-}
-
-static BOOL sleepy_state(void)
-{
-    return pet_motion.state == PET_NAP || pet_motion.state == PET_REST || pet_motion.state == PET_WAKE;
-}
-
-static void react(int action)
-{
-    last_activity = pulse = animation_now();
-    if (action == REACT_LAND) {
-        // A landing follows a drag: the cat was carried, so this always plays.
-        pet_motion.state = PET_WAIT;
-        pet_motion.next = pulse + 3000;
-        command_pose = 0;
-        reaction = REACT_LAND;
-        reaction_started = pulse;
-        land_follow_up(pulse);
-    } else if (pet_available(pulse)) {
-        reaction = action;
-        reaction_started = pulse;
-        if ((LONG)(pet_motion.next - (pulse + 3000)) < 0) pet_motion.next = pulse + 3000;
-    }
-    // Otherwise the cat carries on: a click never cuts an animation short,
-    // wakes a sleeper, or plays afterwards. The bubble or menu still opens.
-}
 
 typedef struct { HMONITOR handle; RECT area; } PetMonitor;
 typedef struct { PetMonitor items[16]; int count; } PetMonitors;
@@ -1724,1563 +1677,43 @@ static void move_from_press(POINT pointer)
 {
     if (!dragging && (abs(pointer.x - press.x) >= px(5) || abs(pointer.y - press.y) >= px(5))) {
         dragging = TRUE;
-        reaction = REACT_NONE;
-        command_pose = 0;
         secretary_dismiss();
     }
-    if (dragging) {
-        int height = use_atlas && animate ? sprite.size.cy : layout_height();
-        anchor.x = press_at.x + pointer.x - press.x;
-        anchor.y = press_at.y + pointer.y - press.y;
-        anchor.x = clamp(anchor.x, GetSystemMetrics(SM_XVIRTUALSCREEN),
-                         GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN) - sprite.size.cx);
-        anchor.y = clamp(anchor.y, GetSystemMetrics(SM_YVIRTUALSCREEN),
-                         GetSystemMetrics(SM_YVIRTUALSCREEN) + GetSystemMetrics(SM_CYVIRTUALSCREEN) - height);
-    }
+    tm_core_drag(pet_core, pointer.x, pointer.y);
+    core_sync_view();
 }
 
 static void press_pet(POINT point, BOOL routed)
 {
     press = point;
-    pressed = TRUE;
     routed_press = routed;
-    last_activity = press_started = animation_now();
-    grab_playing = FALSE;
-    press_at = pet_at;
+    press_started = animation_now();
+    tm_core_press(pet_core, point.x, point.y, routed);
+    core_sync_view();
     if (!routed) SetCapture(pet);
 }
 
 static void release_pet(POINT pointer)
 {
+    BOOL was_dragging;
     if (!pressed) return;
     move_from_press(pointer);
-    pressed = routed_press = FALSE;
+    was_dragging = dragging;
+    routed_press = FALSE;
     if (GetCapture() == pet) ReleaseCapture();
-    if (dragging) {
-        dragging = FALSE;
+    tm_core_release(pet_core, pointer.x, pointer.y);
+    core_sync_view();
+    if (was_dragging) {
         update_monitor(pointer);
-        clamp_anchor();
-        moved = TRUE;
+        tm_core_set_position(pet_core, anchor.x, anchor.y);
         home = anchor;
         store_position();
-        react(REACT_LAND);
     } else {
-        react(REACT_CLICK);
         if (opened) secretary_dismiss();
         else open_bubble();
     }
 }
 
-static DWORD clip_length(const PoseStep *steps, size_t count)
-{
-    DWORD duration = 0;
-    size_t i;
-    for (i = 0; i < count; ++i) duration += steps[i].duration_ms;
-    return duration;
-}
-
-static PoseCue step_at(const PoseStep *steps, size_t count, DWORD elapsed, BOOL loop)
-{
-    size_t i;
-    if (loop) elapsed %= clip_length(steps, count);
-    for (i = 0; i < count; ++i) {
-        if (elapsed < steps[i].duration_ms) return HOLD(steps[i].pose, steps[i].duration_ms);
-        elapsed -= steps[i].duration_ms;
-    }
-    return no_cue;
-}
-
-#define CLIP(steps) (steps), (sizeof(steps) / sizeof((steps)[0]))
-
-typedef struct {
-    const PoseStep *steps;
-    size_t count;
-} PoseClip;
-
-static const PoseClip idle_clips[] = {
-    {CLIP(idle_breath)}, {CLIP(idle_blink)}, {CLIP(idle_slow_blink)},
-    {CLIP(idle_glance)}, {CLIP(idle_ear_flick)}, {CLIP(idle_tail_sweep)}, {CLIP(idle_head_tilt)},
-    {CLIP(idle_listen)}
-};
-
-typedef struct {
-    BYTE source, target;
-    BYTE source_trim, entry;
-} IdleBridge;
-
-#include "assets/tailmon/handoffs/table.h"
-
-#define IDLE_BRIDGE_CUE 0x10000u
-
-static struct {
-    DWORD started, seen;
-    unsigned clip, tempo, breaths, last_accent;
-    unsigned routine, last_routine, bridge;
-    unsigned prev_routine; // the one before last_routine, so A -> B -> A is avoided
-    unsigned chain;        // follow-ups played since the bout began
-    unsigned follow;       // DO_* + 1 to start once this routine ends, 0 none
-    unsigned after;        // a queued routine at the seated seam, 0 none
-} idle_motion;
-
-// Tailmon's drives, 0-100 (tuned guesses; see HISTORY "Tailmon behaves like
-// a cat"). Sleep restores energy and being awake drains it. Play, grooming
-// and curiosity build while she is awake and fall when an action satisfies
-// them. prey rises while the pointer darts about near her, social while it
-// rests close by. activity follows the local time of day.
-static struct {
-    double energy, play, groom, curiosity, social, prey, activity;
-    double speed;          // pointer speed, px/s, smoothed
-    POINT pointer, rest_point;
-    BOOL known;
-    DWORD updated, still_since, startled_at, stimulus_at, clock_at, last_startle;
-} mood;
-
-// A drawn routine a behaviour asked for. The idle player starts it at its
-// next beat (an urgent one cuts a breath short) and gives up after until.
-static struct {
-    unsigned routine, follow, after;
-    DWORD at, until;
-    BOOL urgent;
-} plan;
-
-static PoseCue motion_between(int from, int to, DWORD phase, int duration)
-{
-    if (from == to) return HOLD(from, duration);
-    return (PoseCue){from, duration, to, phase, 0};
-}
-
-// Each cue owns the full time between these two drawings. Slow transitions
-// no longer use the short, reactive handoff time in paint_atlas_pose.
-static PoseCue motion_at(const PoseStep *steps, size_t count, DWORD elapsed, BOOL loop)
-{
-    size_t i;
-    if (loop) elapsed %= clip_length(steps, count);
-    for (i = 0; i < count; ++i) {
-        DWORD duration = steps[i].duration_ms;
-        if (elapsed < duration) {
-            DWORD phase = elapsed * PIXEL_UNIT / duration;
-            DWORD eased = phase * phase * (3 * PIXEL_UNIT - 2 * phase) / (PIXEL_UNIT * PIXEL_UNIT);
-            int next = i + 1 < count ? steps[i + 1].pose : loop ? steps[0].pose : steps[i].pose;
-            return motion_between(steps[i].pose, next, (phase + eased) / 2, (int)duration);
-        }
-        elapsed -= duration;
-    }
-    return no_cue;
-}
-
-static unsigned random_below(unsigned limit)
-{
-    DWORD n = pet_motion.seed;
-    n ^= n << 13;
-    n ^= n >> 17;
-    n ^= n << 5;
-    pet_motion.seed = n;
-    return n % limit;
-}
-
-// The pack assigns IDs in sorted filename order within each animation folder.
-enum { ALERT, CARE, PLAY, DISPLAY };
-static const BYTE routine_kind[] = {
-    PLAY, CARE, CARE, ALERT, ALERT, CARE, CARE, DISPLAY, // swat through giggle
-    PLAY, CARE, ALERT, DISPLAY, DISPLAY, DISPLAY, PLAY, PLAY, // hop through pounce
-    PLAY, ALERT, CARE, PLAY, PLAY, DISPLAY, DISPLAY, ALERT, // tumble through wink
-    PLAY, CARE, PLAY, CARE, PLAY, CARE, PLAY, CARE // chatter through tail wrap
-};
-
-static unsigned routine_weight(unsigned routine)
-{
-    static const BYTE weights[] = {6, 5, 2, 1};
-    return routine <= sizeof routine_kind ? weights[routine_kind[routine - 1]] : 1;
-}
-
-static unsigned choose_routine(unsigned count, unsigned previous)
-{
-    unsigned i, total = 0, pick;
-    if (count == 1) return 1;
-    for (i = 1; i <= count; ++i)
-        if (i != previous) total += routine_weight(i);
-    pick = random_below(total);
-    for (i = 1; i <= count; ++i) {
-        if (i == previous) continue;
-        if (pick < routine_weight(i)) return i;
-        pick -= routine_weight(i);
-    }
-    return count;
-}
-
-// Hold whole display refreshes so a slower gesture still advances evenly.
-static DWORD idle_routine_period(unsigned frame_ms, DWORD refresh_us, unsigned routine)
-{
-    static const BYTE drawing_ms[] = {67, 83, 48, 60};
-    DWORD nominal = frame_ms * 1000;
-    if (frame_ms != 33) return nominal;
-    if (routine && routine <= sizeof routine_kind)
-        nominal = drawing_ms[routine_kind[routine - 1]] * 1000u;
-    return max(1, (nominal + refresh_us / 2) / refresh_us) * refresh_us;
-}
-
-static DWORD idle_routine_frame(DWORD elapsed, DWORD period_us, DWORD slack_us)
-{
-    return (DWORD)(((ULONGLONG)elapsed * 1000 + slack_us) / period_us);
-}
-
-// What each drawn routine means to a cat, in the same order. routine_kind
-// only sets the drawing pace; the role decides when a routine fits.
-enum { RT_AIR_SWAT = 1, RT_BACKWARD_STRETCH, RT_BELLY_OFFER, RT_HEAD_TILT, RT_EAR_RADAR,
-       RT_EAR_SCRATCH, RT_FACE_WASH, RT_GIGGLE, RT_HAPPY_HOP, RT_KNEAD, RT_NOSE_SNIFF,
-       RT_PAW_SHAKE, RT_PAW_WAVE, RT_PEEKABOO, RT_PLAY_BOW, RT_POUNCE, RT_SIDE_TUMBLE,
-       RT_STARGAZE, RT_STRETCH_ONE_PAW, RT_STARTLE, RT_TAIL_CHASE, RT_TAIL_WINDMILL,
-       RT_TWIRL, RT_WINK, RT_CHATTER, RT_CHEEK_RUB, RT_HEAD_SHAKE, RT_LYING_GROOM,
-       RT_SIT_TURN, RT_SLEEP_PAW, RT_STALK_WIGGLE, RT_TAIL_WRAP };
-#define POUNCE_CROUCH_FRAME 8u
-#define SEATED_TURN_MS 840u
-// GROOM washes, scratches and shakes a paw dry; STRETCH after lying still;
-// SETTLE kneads before lying down; ORIENT looks, listens and sniffs; HUNT
-// fixes on a target (tail lashing, play bow, pounce, swat); FRISK is a burst
-// of play; ROLL shows the belly; SOCIAL is aimed at a person (the slow
-// blink, and the rarer tricks).
-enum { R_GROOM, R_STRETCH, R_SETTLE, R_ORIENT, R_HUNT, R_FRISK, R_ROLL, R_STARTLE, R_SOCIAL, R_ROLES };
-static const BYTE routine_role[] = {
-    R_HUNT, R_STRETCH, R_ROLL, R_ORIENT, R_ORIENT, R_GROOM, R_GROOM, R_SOCIAL, // swat through giggle
-    R_FRISK, R_SETTLE, R_ORIENT, R_GROOM, R_SOCIAL, R_SOCIAL, R_HUNT, R_HUNT,  // hop through pounce
-    R_ROLL, R_ORIENT, R_STRETCH, R_STARTLE, R_FRISK, R_HUNT, R_FRISK, R_SOCIAL, // tumble through wink
-    R_HUNT, R_SOCIAL, R_GROOM, R_GROOM, R_ORIENT, R_SETTLE, R_HUNT, R_SETTLE
-};
-_Static_assert(RT_WINK == IDLE_BRIDGE_ROUTINE_COUNT, "preserve the bridge routine order");
-_Static_assert(sizeof routine_role == RT_TAIL_WRAP && sizeof routine_kind == RT_TAIL_WRAP,
-               "one role and pace per drawn routine");
-// How readily a routine of one role (row) leads into one of another
-// (column), before the drives weigh the target. A watch turns into a hunt,
-// play and a fright end in grooming, a stretch in a wash, a roll in a stretch.
-static const BYTE role_affinity[R_ROLES][R_ROLES] = {
-    /*            GROOM STRETCH SETTLE ORIENT HUNT FRISK ROLL STARTLE SOCIAL */
-    /* GROOM   */ {4, 1, 2, 3, 1, 1, 1, 1, 1},
-    /* STRETCH */ {5, 1, 1, 3, 2, 1, 2, 1, 1},
-    /* SETTLE  */ {1, 1, 1, 3, 1, 1, 1, 1, 1},
-    /* ORIENT  */ {1, 1, 1, 3, 4, 1, 1, 1, 2},
-    /* HUNT    */ {2, 1, 1, 2, 4, 2, 1, 1, 1},
-    /* FRISK   */ {3, 1, 1, 1, 2, 3, 2, 1, 1},
-    /* ROLL    */ {2, 4, 1, 1, 1, 2, 1, 1, 1},
-    /* STARTLE */ {4, 1, 1, 5, 1, 1, 1, 1, 1},
-    /* SOCIAL  */ {1, 1, 1, 2, 1, 1, 2, 1, 2}
-};
-// Percent chance that a routine of each role runs straight into another
-// through its drawn bridge (scaled down when she is tired).
-static const BYTE chain_chance[R_ROLES] = {25, 40, 10, 30, 55, 35, 35, 80, 20};
-
-static BOOL routines_ready(void)
-{
-    return extra_ready[SECRETARY_IDLE_DETAIL] && tailmon_art[1 + SECRETARY_IDLE_DETAIL] &&
-           secretary_motion_routine_count() >= IDLE_BRIDGE_ROUTINE_COUNT;
-}
-
-static BOOL wanted_ready(unsigned routine)
-{
-    return routines_ready() && secretary_motion_routine_frame_ms() == 33 &&
-           secretary_motion_routine(routine).count;
-}
-
-static void drive(double *value, double delta)
-{
-    *value += delta;
-    if (*value < 0) *value = 0;
-    if (*value > 100) *value = 100;
-}
-
-// Cats are crepuscular: livelier around dawn and dusk, drowsier in the
-// afternoon lull and the small hours. 1.0 is an ordinary hour.
-static double day_activity(void)
-{
-    SYSTEMTIME t;
-    double h, dawn, dusk, lull, night;
-    GetLocalTime(&t);
-    h = t.wHour + t.wMinute / 60.0;
-    dawn = exp(-pow((h - 6.5) / 1.6, 2));
-    dusk = exp(-pow((h - 19.0) / 2.0, 2));
-    lull = exp(-pow((h - 14.0) / 2.2, 2));
-    night = exp(-pow(((h < 12 ? h + 24 : h) - 27.0) / 2.0, 2));
-    return 1.0 + 0.4 * (dawn + dusk) - 0.25 * lull - 0.3 * night;
-}
-
-// 0 wide awake .. 1.2 struggling to keep her eyes open.
-static double sleepiness(void)
-{
-    double s = (100.0 - mood.energy) / 100.0 * (1.6 - 0.6 * mood.activity);
-    return s < 0 ? 0 : s > 1.2 ? 1.2 : s;
-}
-
-static void init_mood(DWORD now)
-{
-    ZeroMemory(&mood, sizeof mood);
-    ZeroMemory(&plan, sizeof plan);
-    mood.energy = 70;
-    mood.play = 30;
-    mood.groom = 25;
-    mood.curiosity = 45;
-    mood.activity = day_activity();
-    mood.updated = mood.still_since = mood.clock_at = now;
-    mood.stimulus_at = now + 20000;
-    mood.last_startle = now - 90000;
-    planned_behaviour = -1;
-}
-
-static POINT pet_center(void)
-{
-    return (POINT){anchor.x + sprite.size.cx / 2, anchor.y + layout_height() * 3 / 5};
-}
-
-static double pointer_distance(void)
-{
-    POINT c = pet_center();
-    return hypot(mood.pointer.x - c.x, mood.pointer.y - c.y);
-}
-
-// The pointer is on the side she has her back to.
-static BOOL pointer_behind(void)
-{
-    POINT c = pet_center();
-    return mood.known && (pet_motion.face_right ? mood.pointer.x < c.x - px(30)
-                                                : mood.pointer.x > c.x + px(30));
-}
-
-static void update_mood(DWORD now, POINT pointer, BOOL hovered)
-{
-    DWORD gap = now - mood.updated;
-    double dt = min(gap, 1000u) / 1000.0;
-    mood.updated = now;
-    if (!mood.activity || now - mood.clock_at >= 60000) {
-        mood.activity = day_activity();
-        mood.clock_at = now;
-    }
-    if (pointer.x > INT_MIN / 4) {
-        double moved = mood.known ? hypot(pointer.x - mood.pointer.x, pointer.y - mood.pointer.y) : 0;
-        POINT c = pet_center();
-        double dist = hypot(pointer.x - c.x, pointer.y - c.y);
-        if (dt > 0) mood.speed += (moved / dt - mood.speed) * fmin(1.0, dt / 0.15);
-        if (!mood.known || abs(pointer.x - mood.rest_point.x) > px(4) || abs(pointer.y - mood.rest_point.y) > px(4)) {
-            if (mood.known) last_activity = now;
-            mood.rest_point = pointer;
-            mood.still_since = now;
-        }
-        // A pointer that jumps or darts in right beside her can make her
-        // start. A gap in the updates (hints were open) is no jump.
-        if (mood.known && gap <= 100 && !hovered && dist < px(170) &&
-            (moved > px(260) || mood.speed > px(3200)))
-            mood.startled_at = now;
-        mood.pointer = pointer;
-        mood.known = TRUE;
-        if (!hovered && dist < px(430) && mood.speed > px(140) && mood.speed < px(2600))
-            drive(&mood.prey, dt * 45.0 * (1.0 - 0.5 * dist / px(430)));
-        if (dist < px(240) && mood.speed < px(25) && now - mood.still_since > 1200)
-            drive(&mood.social, dt * 6.0);
-        else
-            drive(&mood.social, -dt * 4.0);
-    }
-    drive(&mood.prey, -mood.prey * fmin(1.0, dt * 0.35));
-    switch (pet_motion.state) {
-    case PET_NAP:
-        drive(&mood.energy, dt * 0.06);
-        drive(&mood.play, dt * 0.02);
-        drive(&mood.curiosity, dt * 0.03);
-        break;
-    case PET_REST:
-        drive(&mood.energy, dt * 0.02);
-        drive(&mood.play, dt * 0.015);
-        drive(&mood.curiosity, dt * 0.04);
-        break;
-    case PET_WALK:
-        drive(&mood.energy, -dt * (pet_motion.fast ? 0.15 : 0.06));
-        drive(&mood.groom, dt * 0.02);
-        break;
-    default:
-        drive(&mood.energy, -dt * 0.03);
-        if (mood.energy > 35) drive(&mood.play, dt * 0.07 * mood.activity);
-        drive(&mood.groom, dt * 0.015);
-        drive(&mood.curiosity, dt * 0.08 * mood.activity);
-        break;
-    }
-}
-
-// A routine satisfies the drive behind it and stirs others.
-static void routine_started(unsigned routine)
-{
-    if (!routine || routine > sizeof routine_role) return;
-    switch (routine_role[routine - 1]) {
-    case R_GROOM: drive(&mood.groom, -35); break;
-    case R_STRETCH: drive(&mood.curiosity, 5); break;
-    case R_ORIENT: drive(&mood.curiosity, -10); drive(&mood.prey, -10); break;
-    case R_HUNT:
-        drive(&mood.play, -22); drive(&mood.energy, -3); drive(&mood.prey, -40); drive(&mood.groom, 10);
-        break;
-    case R_FRISK: drive(&mood.play, -28); drive(&mood.energy, -4); drive(&mood.groom, 12); break;
-    case R_ROLL: drive(&mood.social, -30); drive(&mood.play, -8); drive(&mood.groom, 5); break;
-    case R_STARTLE: mood.prey = 0; drive(&mood.groom, 25); drive(&mood.curiosity, 15); break;
-    case R_SOCIAL: drive(&mood.social, -40); break;
-    default: break;
-    }
-}
-
-// How much she wants a routine of this role now, per routine (x100).
-static unsigned role_weight(unsigned role)
-{
-    double sleepy = sleepiness(), w;
-    unsigned i, size = 0;
-    switch (role) {
-    case R_GROOM: w = 3.0 + mood.groom / 12; break;
-    case R_STRETCH: w = 1.2 + (mood.energy > 70 ? 0.8 : 0); break;
-    case R_SETTLE: w = 0.4 + 2.0 * sleepy; break;
-    case R_ORIENT: w = 4.5 + mood.curiosity / 20 + mood.prey / 12; break;
-    case R_HUNT: w = mood.energy < 25 ? 0 : mood.play * mood.energy * mood.activity / 1400 + mood.prey / 10; break;
-    case R_FRISK: w = mood.energy < 40 ? 0 : mood.play * mood.energy * mood.activity / 2200; break;
-    case R_ROLL: w = 0.4 + mood.social / 50 + (sleepy < 0.5 ? mood.play / 120 : 0); break;
-    case R_STARTLE: w = 0.12; break;
-    default: w = 0.35 + fmin(mood.social, 60) / 25; break;
-    }
-    for (i = 0; i < IDLE_BRIDGE_ROUTINE_COUNT; ++i) size += routine_role[i] == role;
-    return size ? (unsigned)(w * 100.0 / size) : 0;
-}
-
-static unsigned choose_natural_routine(void)
-{
-    unsigned weight[IDLE_BRIDGE_ROUTINE_COUNT + 1] = {0}, i, total = 0, pick;
-    for (i = 1; i <= IDLE_BRIDGE_ROUTINE_COUNT; ++i)
-        if (i != idle_motion.last_routine && i != idle_motion.prev_routine)
-            total += weight[i] = role_weight(routine_role[i - 1]);
-    if (!total) return 0;
-    pick = random_below(total);
-    for (i = 1; i <= IDLE_BRIDGE_ROUTINE_COUNT; ++i) {
-        if (pick < weight[i]) return i;
-        pick -= weight[i];
-    }
-    return 0;
-}
-
-// Picks the drawn bridge from this routine straight into a follow-up, or 0
-// to end the bout. Any of the 200 bridges can play when the follow-up suits
-// the moment. A hunt (watch, lash, bow, pounce) or a fright (start, look,
-// wash) can run to three routines; anything else stops after two.
-static unsigned choose_follow_bridge(unsigned source, unsigned chain)
-{
-    const unsigned length = sizeof idle_bridges / sizeof *idle_bridges;
-    unsigned weight[sizeof idle_bridges / sizeof *idle_bridges], index, total = 0, pick, role, limit;
-    if (secretary_motion_bridge_count() != length || !source || source > IDLE_BRIDGE_ROUTINE_COUNT) return 0;
-    role = routine_role[source - 1];
-    limit = role == R_HUNT || role == R_STARTLE || (role == R_ORIENT && mood.prey > 40) ? 2 : 1;
-    if (chain >= limit || random_below(100) >= chain_chance[role] * (0.45 + mood.energy / 250.0))
-        return 0;
-    for (index = 0; index < length; ++index) {
-        unsigned target = idle_bridges[index].target;
-        weight[index] = 0;
-        if (idle_bridges[index].source != source || target == idle_motion.prev_routine ||
-            !target || target > IDLE_BRIDGE_ROUTINE_COUNT) continue;
-        total += weight[index] = role_affinity[role][routine_role[target - 1]] *
-                                 role_weight(routine_role[target - 1]);
-    }
-    if (!total) return 0;
-    pick = random_below(total);
-    for (index = 0; index < length; ++index) {
-        if (pick < weight[index]) return index + 1;
-        pick -= weight[index];
-    }
-    return 0;
-}
-
-// One routine from a list (repeat an entry to favour it), not the last one.
-static unsigned pick_routine(const BYTE *choices, unsigned count)
-{
-    unsigned options[16], i, n = 0;
-    for (i = 0; i < count && n < 16; ++i)
-        if (choices[i] != idle_motion.last_routine) options[n++] = choices[i];
-    return n ? options[random_below(n)] : choices[0];
-}
-#define PICK(...) pick_routine((const BYTE[]){__VA_ARGS__}, sizeof((const BYTE[]){__VA_ARGS__}))
-
-static unsigned groom_routine(void)
-{
-    return PICK(RT_FACE_WASH, RT_FACE_WASH, RT_EAR_SCRATCH, RT_EAR_SCRATCH, RT_PAW_SHAKE);
-}
-
-static unsigned frisk_routine(void)
-{
-    return PICK(RT_HAPPY_HOP, RT_TAIL_CHASE, RT_TWIRL);
-}
-
-static unsigned watch_routine(void)
-{
-    return PICK(RT_EAR_RADAR, RT_EAR_RADAR, RT_HEAD_TILT, RT_HEAD_TILT, RT_STARGAZE, RT_NOSE_SNIFF);
-}
-
-static unsigned social_routine(void)
-{
-    if (sleepiness() > 0.6) return PICK(RT_WINK, RT_WINK, RT_BELLY_OFFER);
-    return PICK(RT_WINK, RT_WINK, RT_WINK, RT_BELLY_OFFER, RT_BELLY_OFFER, RT_SIDE_TUMBLE,
-                RT_PAW_WAVE, RT_PEEKABOO, RT_GIGGLE);
-}
-
-// Asks the idle player for a routine; it pushes roaming back so that the
-// routine plays first. follow: DO_* to start once it ends, or -1.
-static BOOL plan_routine(DWORD now, unsigned routine, DWORD delay, BOOL urgent, int follow)
-{
-    if (!routine || routine > sizeof routine_role || !routines_ready() ||
-        !secretary_motion_routine(routine).count) return FALSE;
-    plan.routine = routine;
-    plan.follow = follow >= 0 ? (unsigned)follow + 1 : 0;
-    plan.after = 0;
-    plan.at = now + delay;
-    plan.until = plan.at + 6000;
-    plan.urgent = urgent;
-    if ((LONG)(pet_motion.next - (plan.at + 1500)) < 0) pet_motion.next = plan.at + 1500;
-    return TRUE;
-}
-
-// Odds (percent) that a quiet spell ends in a routine rather than an accent.
-static unsigned spontaneous_chance(BOOL roles)
-{
-    double arousal, p;
-    if (!roles) return 34;
-    arousal = (mood.curiosity + mood.play + 2.0 * mood.prey) / 200.0;
-    p = 24.0 * (0.6 + arousal) * (1.0 - 0.45 * sleepiness());
-    return (unsigned)(p < 10 ? 10 : p > 50 ? 50 : p);
-}
-
-// Accents between breaths: a drowsy or friendly cat slow-blinks, an alert
-// one glances, flicks an ear, lashes her tail or listens.
-static unsigned accent_weight(unsigned clip)
-{
-    double sleepy = sleepiness(), w;
-    switch (clip) {
-    case 1: w = 40; break;
-    case 2: w = 20 + 40 * sleepy + mood.social / 2.5; break;
-    case 3: w = 30 + mood.prey / 2 + mood.curiosity / 4; break;
-    case 4: w = 30 + mood.prey / 5; break;
-    case 5: w = 20 + mood.prey / 4; break;
-    case 6: w = 20 + mood.curiosity / 4; break;
-    default: w = 20 + mood.curiosity / 3 + mood.prey / 3; break;
-    }
-    return (unsigned)w;
-}
-
-static unsigned idle_routine_end(SecretaryMotion routine, unsigned bridge)
-{
-    // Keep the slice through the exit drawing, then show one bridge drawing.
-    return bridge ? routine.count + 4 - idle_bridges[bridge - 1].source_trim
-                  : routine.count + 2;
-}
-
-static PoseCue natural_idle(DWORD now)
-{
-    PoseClip clip = idle_clips[idle_motion.clip];
-    SecretaryMotion routine = secretary_motion_routine(idle_motion.routine);
-    unsigned frame_ms = secretary_motion_routine_frame_ms();
-    DWORD refresh_us = (DWORD)frame_interval_us;
-    DWORD period_us = idle_routine_period(frame_ms, refresh_us, idle_motion.routine);
-    // A timer can wake slightly before or after its display slot.
-    DWORD slack_us = frame_ms == 33 ? refresh_us / 2 : 0;
-    DWORD elapsed = (now - idle_motion.started) * idle_motion.tempo / 100;
-    DWORD frame = routine.count ? idle_routine_frame(elapsed, period_us, slack_us) : 0;
-    unsigned end = idle_routine_end(routine, idle_motion.bridge);
-    // The stalking clip joins the low crouch in pounce without standing up.
-    if (idle_motion.routine == RT_STALK_WIGGLE) --end;
-    BOOL finished = routine.count ? frame >= end : elapsed >= clip_length(clip.steps, clip.count);
-    BOOL resumed = !idle_motion.tempo || now - idle_motion.seen > 100;
-    BOOL roles = routines_ready();
-    // An urgent plan (a fright, something darting past) cuts a breath short.
-    BOOL cut = roles && plan.routine && plan.urgent && !idle_motion.routine && !idle_motion.clip &&
-               (LONG)(now - plan.at) >= 0;
-    idle_motion.seen = now;
-    if (resumed || finished || cut) {
-        unsigned routines = min(secretary_motion_routine_count(), IDLE_BRIDGE_ROUTINE_COUNT);
-        BOOL join_next = !resumed && idle_motion.bridge;
-        BOOL follow_routine = !resumed && finished && routine.count && idle_motion.after;
-        BOOL planned = FALSE;
-        unsigned entry = join_next ? idle_bridges[idle_motion.bridge - 1].entry : 0;
-        unsigned target = join_next ? idle_bridges[idle_motion.bridge - 1].target :
-                          follow_routine ? idle_motion.after : 0;
-        unsigned chain = join_next ? idle_motion.chain + 1 : 0;
-        DWORD joined_offset = join_next ? ((end - entry) * period_us + 500) / 1000 : 0;
-        if (follow_routine && idle_motion.routine == RT_STALK_WIGGLE) entry = POUNCE_CROUCH_FRAME;
-        if (routine.count && !join_next && !follow_routine && !resumed) {
-            if (idle_motion.follow) {
-                // The routine was the first step of something (kneading
-                // before lying down): go on with it after a beat.
-                planned_behaviour = (int)idle_motion.follow - 1;
-                pet_motion.next = now + 300 + random_below(500);
-            } else {
-                // Both idle routines and the independent roaming scheduler must
-                // leave room for the cat to settle after the final drawing.
-                DWORD rest = 6000 + random_below(6001);
-                if ((LONG)(pet_motion.next - now) < (LONG)rest) pet_motion.next = now + rest;
-            }
-            idle_motion.breaths = 3 + random_below(4);
-        }
-        if (!join_next) idle_motion.follow = 0;
-        idle_motion.after = 0;
-        idle_motion.routine = idle_motion.bridge = 0;
-        routine = (SecretaryMotion){0};
-        if (resumed) idle_motion.breaths = 3 + random_below(3);
-        if (plan.routine && (LONG)(now - plan.until) > 0) plan.routine = 0;
-        if (!join_next && !follow_routine && roles && plan.routine && (LONG)(now - plan.at) >= 0) {
-            target = plan.routine;
-            idle_motion.follow = plan.follow;
-            idle_motion.after = plan.after;
-            plan.routine = 0;
-            planned = TRUE;
-        }
-        if (idle_motion.breaths && !join_next && !follow_routine && !planned) {
-            --idle_motion.breaths;
-            idle_motion.clip = 0;
-        } else if (routines && (join_next || follow_routine || planned || random_below(100) < spontaneous_chance(roles))) {
-            unsigned pick = target ? target : roles ? choose_natural_routine() : 0;
-            if (!pick) pick = choose_routine(routines, idle_motion.last_routine);
-            idle_motion.prev_routine = idle_motion.last_routine;
-            idle_motion.routine = idle_motion.last_routine = pick;
-            idle_motion.chain = chain;
-            routine = secretary_motion_routine(pick);
-            period_us = idle_routine_period(frame_ms, refresh_us, pick);
-            idle_motion.clip = 0;
-            if (roles) routine_started(pick);
-            if (pick == RT_STALK_WIGGLE) idle_motion.after = RT_POUNCE;
-            if (pick == RT_EAR_SCRATCH && !idle_motion.after && !idle_motion.follow &&
-                wanted_ready(RT_HEAD_SHAKE) && random_below(3) == 0)
-                idle_motion.after = RT_HEAD_SHAKE;
-            if (roles && frame_ms == 33 && !idle_motion.follow && !idle_motion.after)
-                idle_motion.bridge = choose_follow_bridge(pick, chain);
-        } else {
-            unsigned last = sizeof idle_clips / sizeof *idle_clips - 1;
-            unsigned weights[sizeof idle_clips / sizeof *idle_clips] = {0}, total = 0, i, pick = 1, roll;
-            for (i = 1; i <= (bundled_accents ? last - 1 : 3); ++i)
-                if (i != idle_motion.last_accent) total += weights[i] = accent_weight(i);
-            if (extra_ready[SECRETARY_ATTENTION] && idle_motion.last_accent != last)
-                total += weights[last] = accent_weight(last);
-            roll = random_below(total);
-            for (i = 1; i <= last; ++i) {
-                if (roll < weights[i]) { pick = i; break; }
-                roll -= weights[i];
-            }
-            idle_motion.clip = idle_motion.last_accent = pick;
-            idle_motion.breaths = 1 + random_below(3) + (sleepiness() > 0.7);
-        }
-        if (join_next) {
-            idle_motion.started += joined_offset;
-            elapsed = now - idle_motion.started;
-        } else {
-            elapsed = (entry * period_us + 500) / 1000;
-            idle_motion.started = now - elapsed;
-        }
-        frame = routine.count ? idle_routine_frame(elapsed, period_us, slack_us) : 0;
-        // A drowsy cat breathes more slowly.
-        idle_motion.tempo = routine.count && frame_ms == 33 ? 100 :
-                            80 + random_below(26) - (unsigned)(12 * sleepiness());
-        clip = idle_clips[idle_motion.clip];
-    }
-    if (routine.count) {
-        int sample_ms = (int)((period_us + 500) / 1000);
-        if (idle_motion.bridge && frame + 1 == idle_routine_end(routine, idle_motion.bridge))
-            return (PoseCue){IDLE_DETAIL_FIRST, sample_ms, -1, 0, IDLE_BRIDGE_CUE + idle_motion.bridge};
-        if (frame && frame <= routine.count)
-            return (PoseCue){IDLE_DETAIL_FIRST, sample_ms, -1, frame - 1, idle_motion.routine};
-        return HOLD(IDLE_DETAIL_FIRST, sample_ms);
-    }
-    return motion_at(clip.steps, clip.count, elapsed, FALSE);
-}
-
-static BOOL finishing_idle_gesture(DWORD now)
-{
-    PoseClip clip = idle_clips[idle_motion.clip];
-    DWORD elapsed = (now - idle_motion.started) * idle_motion.tempo / 100;
-    if (now - idle_motion.seen > 100) return FALSE;
-    // The idle player clears the routine and schedules the settling interval
-    // on its last tick. Let it do so before roaming can claim that tick.
-    if (idle_motion.routine) return TRUE;
-    // A routine asked for plays before anything else starts.
-    if (plan.routine && (LONG)(now - plan.until) <= 0 && routines_ready()) return TRUE;
-    return idle_motion.clip && elapsed < clip_length(clip.steps, clip.count);
-}
-
-static void wait_to_roam(DWORD now, DWORD delay)
-{
-    pet_motion.state = PET_WAIT;
-    pet_motion.next = now + delay;
-}
-
-static void start_state(DWORD now, int state)
-{
-    pet_motion.state = state;
-    pet_motion.started = now;
-}
-
-static PoseClip turn_clip(void)
-{
-    if (pet_motion.fast) return (PoseClip){CLIP(turning_run)};
-    if (extra_ready[SECRETARY_WALK_DETAIL]) return (PoseClip){CLIP(turning_detail)};
-    return (PoseClip){CLIP(turning_walk)};
-}
-
-static PoseClip gesture_clip(int state)
-{
-    if (state == PET_LOOK)
-        return pet_motion.long_clip ? (PoseClip){CLIP(looking)} : (PoseClip){CLIP(looking_quick)};
-    return pet_motion.long_clip ? (PoseClip){CLIP(grooming_long)} : (PoseClip){CLIP(grooming)};
-}
-
-static void start_gesture(DWORD now, int state)
-{
-    PoseClip clip;
-    start_state(now, state);
-    if (state == PET_GROOM) drive(&mood.groom, -45);
-    else drive(&mood.curiosity, -12);
-    pet_motion.long_clip = random_below(100) < 55;
-    clip = gesture_clip(state);
-    pet_motion.clip_ms = clip_length(clip.steps, clip.count);
-    pet_motion.duration = pet_motion.clip_ms * (85 + random_below(41)) / 100;
-}
-
-// Idle pauses: mostly short, often longer, sometimes a long still sit.
-static DWORD idle_pause(void)
-{
-    unsigned roll = random_below(100);
-    if (roll < 55) return 8000 + random_below(10000);
-    if (roll < 87) return 18000 + random_below(17000);
-    return 35000 + random_below(25000);
-}
-
-// Deep sleep lasts minutes: usually 2-6, often 6-15, sometimes 15-35.
-static DWORD nap_length(void)
-{
-    unsigned roll = random_below(100);
-    if (roll < 45) return 120000 + random_below(240000);
-    if (roll < 80) return 360000 + random_below(540000);
-    return 900000 + random_below(1200000);
-}
-
-static void schedule_twitch(DWORD now)
-{
-    pet_motion.twitch_at = now + SLEEP_BREATH_MS * (5 + random_below(14));
-    pet_motion.paw_shift = bundled_accents && wanted_ready(RT_SLEEP_PAW) && random_below(3) == 0;
-}
-
-static PoseClip nap_entry(void)
-{
-    if (pet_motion.from_rest)
-        return bundled_accents ? (PoseClip){CLIP(curling_up)} : (PoseClip){CLIP(curling_up_custom)};
-    return bundled_accents ? (PoseClip){CLIP(falling_asleep)} : (PoseClip){CLIP(falling_asleep_custom)};
-}
-
-static void start_nap(DWORD now, BOOL from_rest)
-{
-    PoseClip clip;
-    start_state(now, PET_NAP);
-    pet_motion.from_rest = from_rest;
-    clip = nap_entry();
-    pet_motion.clip_ms = clip_length(clip.steps, clip.count);
-    // A tired cat sleeps longer; a barely sleepy one only dozes.
-    pet_motion.duration = pet_motion.clip_ms + SLEEP_BREATH_MS *
-                          (DWORD)(nap_length() * (0.55 + 0.6 * sleepiness()) / SLEEP_BREATH_MS);
-    schedule_twitch(now + pet_motion.clip_ms);
-    reaction = REACT_NONE;
-    command_pose = 0;
-}
-
-static PoseClip stretch_clip(void)
-{
-    if (!bundled_accents) return (PoseClip){CLIP(stretching_custom)};
-    if (pet_motion.long_clip) return (PoseClip){CLIP(stretching)};
-    return (PoseClip){CLIP(stretching_short)};
-}
-
-static void start_stretch(DWORD now)
-{
-    PoseClip clip;
-    start_state(now, PET_STRETCH);
-    pet_motion.long_clip = random_below(100) < 65;
-    clip = stretch_clip();
-    pet_motion.clip_ms = clip_length(clip.steps, clip.count);
-}
-
-static void start_walk(DWORD now)
-{
-    PoseClip turn;
-    int margin = px(17);
-    // Explore takes a shorter, deliberate hop; a scamper is a short dash; else a full roam.
-    int distance = pet_motion.walk_kind == 1 ? px(60 + random_below(110)) :
-                   pet_motion.walk_kind == 2 ? px(70 + random_below(120)) :
-                   px(105 + random_below(270));
-    int left = work.left + margin, right = work.right - sprite.size.cx - margin;
-    int top = work.top + (work.bottom - work.top) * 2 / 5;
-    int bottom = work.bottom - layout_height() - margin;
-    int direction = random_below(2) ? 1 : -1;
-    int x = clamp(anchor.x + direction * distance, left, right);
-    BOOL stay_low = random_below(3) != 0;
-    int y_drift = (int)random_below(stay_low ? 111 : 271) - (stay_low ? 55 : 135);
-    BOOL approach = pet_motion.walk_kind == 3 && mood.known;
-    int dy;
-
-    if (approach) {
-        // Walk up to a resting pointer and sit a little short of it, on her
-        // own side, so it never ends up over her (and a click there still
-        // reaches the window under it).
-        POINT c = pet_center();
-        int side = mood.pointer.x < c.x ? 1 : -1;
-        x = clamp(mood.pointer.x + side * px(170) - sprite.size.cx / 2, left, right);
-    } else if (abs(x - anchor.x) < px(55))
-        x = clamp(anchor.x - direction * distance, left, right);
-    int rise = abs(x - anchor.x) / 4;
-    dy = approach ? clamp(mood.pointer.y - layout_height() * 3 / 5 - anchor.y, -rise, rise)
-                  : clamp(px(y_drift), -rise, rise);
-    pet_motion.goal = (POINT){x, clamp(anchor.y + dy, top, bottom)};
-    pet_motion.origin = anchor;
-    pet_motion.distance = hypot(pet_motion.goal.x - anchor.x, pet_motion.goal.y - anchor.y);
-    pet_motion.stop = pet_motion.distance;
-    pet_motion.curve = (int)random_below(2 * (unsigned)(rise / 4) + 1) - rise / 4;
-    pet_motion.left = x < anchor.x;
-    pet_motion.face_right = !pet_motion.left;
-    // A scamper always runs; otherwise a long trip now and then becomes a
-    // spontaneous run. Only some walks stop for a pointer that comes close, and
-    // a scamper commits to its dash. Explore ends by looking around the new spot.
-    pet_motion.fast = pet_motion.walk_kind == 2 ||
-                      (!approach && abs(x - anchor.x) > px(200) && random_below(5) == 0);
-    pet_motion.then_look = pet_motion.walk_kind == 1 || approach;
-    pet_motion.then_routine = pet_motion.then_after = 0;
-    pet_motion.curious = approach || (pet_motion.walk_kind != 2 && random_below(100) < 40);
-    // An approach is a slow, deliberate walk.
-    pet_motion.cruise = px(pet_motion.fast ? 68 + random_below(17) :
-                           approach ? 30 + random_below(10) : 37 + random_below(19));
-    pet_motion.speed = pet_motion.gait = pet_motion.traveled = 0.0;
-    start_state(now, PET_TURN);
-    turn = turn_clip();
-    pet_motion.clip_ms = clip_length(turn.steps, turn.count);
-}
-
-static BOOL seated_turn(void)
-{
-    return pet_motion.walk_kind == 4 && wanted_ready(RT_SIT_TURN);
-}
-
-// Turn on the spot. With the seated drawing, keep the old facing direction
-// until the pose reaches its mirrored endpoint.
-static void start_face(DWORD now)
-{
-    PoseClip turn;
-    pet_motion.walk_kind = 4;
-    pet_motion.origin = pet_motion.goal = anchor;
-    pet_motion.distance = pet_motion.stop = pet_motion.traveled = 0.0;
-    pet_motion.speed = pet_motion.gait = 0.0;
-    pet_motion.curve = 0;
-    pet_motion.fast = pet_motion.curious = pet_motion.then_look = FALSE;
-    pet_motion.then_routine = pet_motion.then_after = 0;
-    pet_motion.cruise = px(40);
-    start_state(now, PET_TURN);
-    if (seated_turn()) {
-        pet_motion.clip_ms = SEATED_TURN_MS;
-        return;
-    }
-    pet_motion.face_right = !pet_motion.face_right;
-    pet_motion.left = !pet_motion.face_right;
-    turn = turn_clip();
-    pet_motion.clip_ms = clip_length(turn.steps, turn.count);
-}
-
-// Plays a drawn routine from the idle loop next. FALSE: no routines.
-static BOOL idle_then(DWORD now, unsigned routine, int follow)
-{
-    if (!routine || !routines_ready()) return FALSE;
-    wait_to_roam(now, idle_pause());
-    return plan_routine(now, routine, 0, FALSE, follow);
-}
-
-static void groom_now(DWORD now)
-{
-    if (random_below(100) < 40 && idle_then(now, groom_routine(), -1)) return;
-    if (extra_ready[SECRETARY_REST]) start_gesture(now, PET_GROOM);
-    else wait_to_roam(now, idle_pause());
-}
-
-// Either stretch: the drawn forward and backward stretches or the original.
-static void stretch_now(DWORD now, BOOL waking)
-{
-    int follow = waking && now - last_yawn >= 60000 && random_below(100) < 30 ? DO_YAWN : -1;
-    if (random_below(100) < 50 &&
-        idle_then(now, PICK(RT_BACKWARD_STRETCH, RT_STRETCH_ONE_PAW), follow)) return;
-    if (extra_ready[SECRETARY_REST]) start_stretch(now);
-    else wait_to_roam(now, idle_pause());
-}
-
-static BOOL play_roaming(void)
-{
-    return g_cfg.secretary_play && g_cfg.secretary_roam && extra_ready[SECRETARY_MOVEMENT];
-}
-
-// What she does on reaching a new spot: sniff it, look about, or after a
-// dash keep playing or groom.
-static void arrive(DWORD now)
-{
-    int kind = pet_motion.walk_kind;
-    unsigned routine = pet_motion.then_routine, after = pet_motion.then_after, roll = random_below(100);
-    BOOL look = pet_motion.then_look && g_cfg.secretary_play && extra_ready[SECRETARY_ATTENTION];
-    pet_motion.then_look = FALSE;
-    pet_motion.then_routine = pet_motion.then_after = 0;
-    pet_motion.walk_kind = 0;
-    if (!routine && kind != 4) {
-        switch (kind) {
-        case 0: routine = roll < 15 ? RT_NOSE_SNIFF : roll < 22 ? RT_EAR_RADAR : roll < 26 ? RT_STARGAZE : 0; break;
-        case 1: routine = roll < 40 ? RT_NOSE_SNIFF : roll < 50 ? RT_HEAD_TILT : 0; break;
-        case 2: routine = roll < 30 && mood.play > 35 ? frisk_routine() : roll < 60 ? groom_routine() : 0; break;
-        default:
-            if (wanted_ready(RT_CHEEK_RUB) && mood.known && !pointer_behind() &&
-                now - mood.still_since > 3000 && pointer_distance() < px(250) && roll < 55)
-                routine = RT_CHEEK_RUB;
-            else
-                routine = roll < 35 ? RT_NOSE_SNIFF : roll < 60 ? RT_WINK : roll < 80 ? RT_HEAD_TILT : 0;
-            break;
-        }
-    }
-    if (routine && idle_then(now, routine, -1)) {
-        plan.after = after;
-        return;
-    }
-    if (look) start_gesture(now, PET_LOOK);
-    else wait_to_roam(now, idle_pause());
-}
-
-// Waking: usually a stretch, sometimes a wash first.
-static void after_wake(DWORD now)
-{
-    unsigned roll = random_below(100);
-    drive(&mood.groom, 30);
-    drive(&mood.curiosity, 15);
-    if (roll < 70) stretch_now(now, TRUE);
-    else if (roll < 85) groom_now(now);
-    else wait_to_roam(now, idle_pause());
-}
-
-// After a stretch: a yawn, a wash, or (rested and frisky) a sudden dash.
-static void after_stretch(DWORD now)
-{
-    unsigned roll = random_below(100);
-    if (roll < 30 && now - last_yawn >= 60000) {
-        start_state(now, PET_YAWN);
-        last_yawn = now;
-    } else if (roll < 55)
-        groom_now(now);
-    else if (roll < 68 && mood.energy > 85 && mood.play > 45 && play_roaming()) {
-        pet_motion.walk_kind = 2;
-        drive(&mood.play, -40);
-        start_walk(now);
-    } else
-        wait_to_roam(now, idle_pause());
-}
-
-// Put down after being carried, a cat often shakes a paw or washes, or
-// walks a few steps off.
-static void land_follow_up(DWORD now)
-{
-    unsigned roll = random_below(100);
-    drive(&mood.groom, 35);
-    if (!routines_ready()) return;
-    if (roll < 30 && wanted_ready(RT_HEAD_SHAKE))
-        plan_routine(now, RT_HEAD_SHAKE, 500, FALSE, -1);
-    else if (roll < 45) plan_routine(now, random_below(2) ? RT_PAW_SHAKE : RT_FACE_WASH, 500, FALSE, -1);
-    else if (roll < 65 && g_cfg.secretary_roam && extra_ready[SECRETARY_MOVEMENT])
-        planned_behaviour = DO_EXPLORE;
-}
-
-// Pointer stimuli while she sits free: a pointer jumping in beside her can
-// startle her, one darting about nearby makes her watch and then hunt it, and
-// one resting close by gets a slow blink or a roll. If it is behind her she
-// turns round first. play = 0 turns all of this off.
-static BOOL respond_to_pointer(DWORD now, BOOL hovered)
-{
-    POINT c;
-    BOOL behind, above, turn_ok;
-    if (!g_cfg.secretary_play || !routines_ready() || plan.routine || idle_motion.routine ||
-        now - idle_motion.seen > 100 || !mood.known || (LONG)(now - mood.stimulus_at) < 0)
-        return FALSE;
-    c = pet_center();
-    behind = pointer_behind();
-    above = mood.pointer.y < c.y - px(110);
-    turn_ok = extra_ready[SECRETARY_MOVEMENT] && !hovered;
-    if (!hovered && now - mood.startled_at < 300 && now - mood.last_startle > 90000 && mood.energy > 15) {
-        mood.last_startle = now;
-        if (random_below(100) < 30) {
-            mood.stimulus_at = now + 20000;
-            return plan_routine(now, RT_STARTLE, 0, TRUE, -1);
-        }
-    }
-    if (!hovered && mood.prey > 55 && mood.energy > 25 && mood.play > 20) {
-        unsigned watch = above ? PICK(RT_STARGAZE, RT_STARGAZE, RT_HEAD_TILT)
-                               : PICK(RT_EAR_RADAR, RT_EAR_RADAR, RT_HEAD_TILT, RT_TAIL_WINDMILL);
-        unsigned hunt = above ? RT_AIR_SWAT : PICK(RT_PLAY_BOW, RT_PLAY_BOW, RT_POUNCE, RT_TAIL_WINDMILL);
-        BOOL keen = mood.prey > 85 && mood.play > 55;
-        BOOL stalk = !above && mood.play > 30 && wanted_ready(RT_STALK_WIGGLE);
-        mood.stimulus_at = now + 15000 + random_below(20000);
-        if (above && wanted_ready(RT_CHATTER) && random_below(3) != 0) watch = RT_CHATTER;
-        if (behind && turn_ok && random_below(100) < 70) {
-            start_face(now);
-            pet_motion.then_routine = watch;
-            pet_motion.then_after = stalk ? RT_STALK_WIGGLE : 0;
-            return TRUE;
-        }
-        if (!behind && stalk) {
-            if (!plan_routine(now, watch, 0, TRUE, -1)) return FALSE;
-            plan.after = RT_STALK_WIGGLE;
-            return TRUE;
-        }
-        return plan_routine(now, keen && random_below(100) < 40 ? hunt : watch, 0, TRUE, -1);
-    }
-    if (mood.social > 70) {
-        mood.social = 0;
-        mood.stimulus_at = now + 45000 + random_below(45000);
-        if (random_below(2)) return FALSE;
-        if (behind && turn_ok && random_below(100) < 60) {
-            start_face(now);
-            pet_motion.then_routine = random_below(2) ? RT_WINK : 0;
-            return TRUE;
-        }
-        return plan_routine(now, hovered ? RT_WINK : social_routine(), 0, FALSE, -1);
-    }
-    return FALSE;
-}
-
-// Before lying down a cat often kneads the spot or turns round on it.
-static BOOL pre_rest(DWORD now, int behaviour)
-{
-    unsigned roll = random_below(100);
-    unsigned routine = roll < 25 ? RT_KNEAD : roll < 33 ? RT_TWIRL :
-                       roll < 53 && wanted_ready(RT_TAIL_WRAP) ? RT_TAIL_WRAP : 0;
-    return routine && idle_then(now, routine, behaviour);
-}
-
-static BOOL approach_ok(DWORD now, DWORD user_idle)
-{
-    POINT c = pet_center();
-    return mood.known && user_idle > 8000 && now - mood.still_since > 3000 &&
-           PtInRect(&work, mood.pointer) && abs(mood.pointer.x - c.x) > px(240) &&
-           pointer_distance() < px(1100) && (mood.curiosity > 15 || mood.social > 15);
-}
-
-static BOOL face_ok(DWORD now, BOOL hovered)
-{
-    return extra_ready[SECRETARY_MOVEMENT] && !hovered && pointer_behind() &&
-           now - mood.still_since > 2500 && pointer_distance() < px(700) &&
-           PtInRect(&work, mood.pointer);
-}
-
-// Where the walk has really carried her, before rounding to the anchor pixel
-// (walk_at): frame places the window between pixels from it (place_subpixel).
-static double walk_x, walk_y;
-static POINT walk_at = {LONG_MIN, LONG_MIN};
-
-static void advance_walk(DWORD now, double seconds, BOOL stopping)
-{
-    double acceleration = px(pet_motion.fast ? 115 : 80);
-    double remaining, goal_speed, step, progress;
-    if (stopping && pet_motion.stop == pet_motion.distance)
-        pet_motion.stop = fmin(pet_motion.distance, pet_motion.traveled +
-                              pet_motion.speed * pet_motion.speed / (2.0 * acceleration) + px(4));
-    remaining = fmax(0.0, pet_motion.stop - pet_motion.traveled);
-    goal_speed = fmin(pet_motion.cruise, sqrt(2.0 * acceleration * remaining));
-
-    if (pet_motion.speed < goal_speed)
-        pet_motion.speed = fmin(goal_speed, pet_motion.speed + acceleration * seconds);
-    else
-        pet_motion.speed = fmax(goal_speed, pet_motion.speed - acceleration * seconds);
-    step = fmin(remaining, pet_motion.speed * seconds);
-    if (remaining <= 1.0 || step >= remaining) {
-        step = remaining;
-        pet_motion.state = PET_SETTLE;
-        pet_motion.started = now;
-    }
-    pet_motion.traveled += step;
-    pet_motion.gait += step / px(pet_motion.fast ? 8 : extra_ready[SECRETARY_WALK_DETAIL] ? 3 : 7);
-    progress = pet_motion.distance > 0 ? pet_motion.traveled / pet_motion.distance : 1.0;
-    walk_x = pet_motion.origin.x + (pet_motion.goal.x - pet_motion.origin.x) * progress;
-    walk_y = pet_motion.origin.y + (pet_motion.goal.y - pet_motion.origin.y) * progress +
-             pet_motion.curve * sin(progress * 3.14159265);
-    anchor.x = (LONG)lround(walk_x);
-    anchor.y = (LONG)lround(walk_y);
-    clamp_anchor();
-    walk_at = anchor;
-}
-
-// Chooses what an idle cat does next. Weights follow her mood and the
-// context: low energy, the afternoon lull or a quiet user make rest and
-// sleep likelier, a recent nap makes them rarer, curiosity sends her
-// walking, an urge to groom or play shows, and the last choice is damped so
-// the same behaviour seldom repeats. A behaviour the previous routine led
-// into (planned_behaviour) goes first.
-static void pick_behaviour(DWORD now, BOOL hovered)
-{
-    unsigned weight[DO_COUNT] = {0}, total = 0, roll;
-    DWORD user_idle = now - last_activity;
-    BOOL slept_lately = last_nap_end && now - last_nap_end < 240000;
-    BOOL roam = g_cfg.secretary_roam && extra_ready[SECRETARY_MOVEMENT];
-    BOOL planned = planned_behaviour >= 0 && planned_behaviour < DO_COUNT;
-    double sleepy = sleepiness(), w[DO_COUNT] = {0};
-    int i, pick = DO_STILL;
-
-    if (planned) {
-        pick = planned_behaviour;
-    } else {
-        if (roam && !hovered) w[DO_WALK] = (user_idle > 120000 ? 10 : 18) + mood.curiosity / 7;
-        // Playful extras: explore walks to a spot and looks around there, a
-        // scamper is a short dash, an approach walks up to a resting pointer.
-        // All are roaming moves, so roam gates them as well.
-        if (g_cfg.secretary_play && roam && !hovered) {
-            if (extra_ready[SECRETARY_ATTENTION])
-                w[DO_EXPLORE] = (user_idle > 60000 ? 7 : 5) + mood.curiosity / 12;
-            if (mood.energy > 40) w[DO_SCAMPER] = 2 + mood.play * mood.energy * mood.activity / 2500;
-            if (approach_ok(now, user_idle)) w[DO_APPROACH] = 10 + mood.curiosity / 8 + mood.social / 8;
-        }
-        if (g_cfg.secretary_play && face_ok(now, hovered)) w[DO_FACE] = 6 + mood.social / 8 + mood.curiosity / 20;
-        if (extra_ready[SECRETARY_REST]) {
-            w[DO_GROOM] = 7 + mood.groom / 7;
-            w[DO_STRETCH] = slept_lately ? 3 : mood.energy > 60 ? 6 : 4;
-            w[DO_REST] = slept_lately ? 4 : 6 + 22 * sleepy + min(user_idle / 20000, 14u);
-            w[DO_NAP] = slept_lately ? 1 : 1 + 16 * sleepy * sleepy + min(user_idle / 30000, 10u);
-            // Freshly rested, she stays up for a while.
-            if (mood.energy > 85) {
-                w[DO_NAP] *= 0.3;
-                w[DO_REST] *= 0.6;
-            }
-        }
-        if (extra_ready[SECRETARY_ATTENTION]) w[DO_LOOK] = 8 + mood.curiosity / 10 + mood.prey / 10;
-        if (now - last_yawn >= 90000) w[DO_YAWN] = 3 + 6 * sleepy;
-        w[DO_STILL] = 16;
-        for (i = 0; i < DO_COUNT; ++i) weight[i] = (unsigned)(w[i] * 10);
-        if (last_behaviour >= 0 && weight[last_behaviour] > 30) weight[last_behaviour] /= 3;
-        for (i = 0; i < DO_COUNT; ++i) total += weight[i];
-        roll = random_below(total);
-        for (i = 0; i < DO_COUNT; ++i) {
-            if (roll < weight[i]) { pick = i; break; }
-            roll -= weight[i];
-        }
-    }
-    planned_behaviour = -1;
-    last_behaviour = pick;
-    switch (pick) {
-    case DO_WALK:
-    case DO_EXPLORE:
-    case DO_SCAMPER:
-    case DO_APPROACH:
-        if (!roam || (pick == DO_APPROACH && !mood.known)) {
-            wait_to_roam(now, idle_pause());
-            break;
-        }
-        pet_motion.walk_kind = pick == DO_EXPLORE ? 1 : pick == DO_SCAMPER ? 2 : pick == DO_APPROACH ? 3 : 0;
-        if (pick == DO_SCAMPER) {
-            drive(&mood.play, -30);
-            drive(&mood.energy, -5);
-            drive(&mood.groom, 12);
-        } else
-            drive(&mood.curiosity, pick == DO_WALK ? -25 : -20);
-        if (pick == DO_APPROACH) drive(&mood.social, -10);
-        start_walk(now);
-        break;
-    case DO_FACE:
-        if (extra_ready[SECRETARY_MOVEMENT]) start_face(now);
-        else wait_to_roam(now, idle_pause());
-        break;
-    case DO_GROOM:
-        groom_now(now);
-        break;
-    case DO_STRETCH:
-        stretch_now(now, FALSE);
-        break;
-    case DO_REST:
-        if (!planned && pre_rest(now, DO_REST)) break;
-        start_state(now, PET_REST);
-        pet_motion.loaf_groom = bundled_accents && wanted_ready(RT_LYING_GROOM) &&
-                                random_below(100) < 20 + mood.groom / 2;
-        pet_motion.duration = bundled_accents ? (4 + random_below(19)) * LOAF_BREATH_MS
-                                            : 15000 + random_below(75000);
-        pet_motion.duration += clip_length(CLIP(lying_down));
-        break;
-    case DO_NAP:
-        if (!planned && pre_rest(now, DO_NAP)) break;
-        start_nap(now, FALSE);
-        break;
-    case DO_LOOK:
-        if (random_below(100) < 30 && idle_then(now, watch_routine(), -1)) break;
-        start_gesture(now, PET_LOOK);
-        break;
-    case DO_YAWN:
-        start_state(now, PET_YAWN);
-        last_yawn = now;
-        break;
-    default:
-        wait_to_roam(now, idle_pause());
-        break;
-    }
-}
-
-static void advance_pet(DWORD now, POINT pointer)
-{
-    DWORD gap = now - pet_motion.last_frame;
-    double seconds = clamp((int)gap, 0, 60) / 1000.0;
-    DWORD elapsed = now - pet_motion.started;
-    RECT hover_zone = {pet_at.x, pet_at.y, pet_at.x + sprite.size.cx, pet_at.y + layout_height()};
-    BOOL hovered;
-
-    pet_motion.last_frame = now;
-    InflateRect(&hover_zone, px(25), px(19));
-    hovered = PtInRect(&hover_zone, pointer);
-    update_mood(now, pointer, hovered);
-    if (!animate || !use_atlas || (input_is_locked() && !sleepy_state() &&
-        pet_motion.state != PET_STRETCH)) {
-        wait_to_roam(now, 3000);
-        return;
-    }
-    // Every action runs to its end; only being picked up (pressed) stops one.
-    switch (pet_motion.state) {
-    case PET_TURN:
-        // Turning round on the spot (walk_kind 4) is no roaming.
-        if (pressed || (!g_cfg.secretary_roam && pet_motion.walk_kind != 4))
-            wait_to_roam(now, 3000);
-        else if (elapsed >= pet_motion.clip_ms) {
-            if (seated_turn()) {
-                pet_motion.face_right = !pet_motion.face_right;
-                pet_motion.left = !pet_motion.face_right;
-                arrive(now);
-            } else {
-                start_state(now, PET_WALK);
-            }
-        }
-        return;
-    case PET_WALK:
-        // An open bubble, or a pointer this walk is curious about, makes the
-        // cat slow to a stop instead of halting on the spot.
-        if (!pressed && (g_cfg.secretary_roam || pet_motion.walk_kind == 4))
-            advance_walk(now, seconds, opened || (pet_motion.curious && hovered));
-        else
-            start_state(now, PET_SETTLE);
-        return;
-    case PET_SETTLE:
-        if (elapsed >= clip_length(CLIP(settling))) arrive(now);
-        return;
-    case PET_REST: {
-        DWORD entry = clip_length(CLIP(lying_down));
-        DWORD groom_at = entry + LOAF_BREATH_MS;
-        if (pet_motion.loaf_groom && elapsed >= groom_at && elapsed < groom_at + LOAF_BREATH_MS) {
-            if (elapsed - groom_at < gap) routine_started(RT_LYING_GROOM);
-            return;
-        }
-        // Something darting about nearby gets a resting cat up to watch it.
-        // She gets up at the seam of a breath, where getting up begins.
-        if (g_cfg.secretary_play && bundled_accents && mood.prey > 70 && mood.energy > 30 &&
-            elapsed > groom_at && (elapsed - entry) % LOAF_BREATH_MS < 100 && routines_ready()) {
-            start_state(now, PET_RISE);
-            pet_motion.then_routine = watch_routine();
-            return;
-        }
-        if (elapsed >= pet_motion.duration) {
-            // The sleepier she is, the likelier the loaf becomes a nap.
-            if (random_below(100) < 35 + 50 * sleepiness()) start_nap(now, TRUE);
-            else start_state(now, PET_RISE);
-        }
-        return;
-    }
-    case PET_RISE:
-        if (elapsed >= clip_length(CLIP(getting_up))) {
-            unsigned watch = pet_motion.then_routine;
-            pet_motion.then_routine = 0;
-            // Up to watch something, or the stretch cats give on getting up.
-            if (watch && idle_then(now, watch, -1)) return;
-            if (random_below(100) < 35) stretch_now(now, FALSE);
-            else wait_to_roam(now, idle_pause());
-        }
-        return;
-    case PET_NAP:
-        if (elapsed >= pet_motion.duration && (elapsed - pet_motion.clip_ms) % SLEEP_BREATH_MS < 100) {
-            start_state(now, PET_WAKE);
-            last_nap_end = now;
-        } else if ((LONG)(now - (pet_motion.twitch_at + SLEEP_BREATH_MS)) >= 0) {
-            // Use the clock origin, so a late display tick cannot move the
-            // shift off the breathing cycle's seam.
-            schedule_twitch(now - (elapsed - pet_motion.clip_ms) % SLEEP_BREATH_MS);
-        }
-        return;
-    case PET_WAKE:
-        if (elapsed >= clip_length(CLIP(waking))) after_wake(now);
-        return;
-    case PET_STRETCH:
-        if (elapsed >= pet_motion.clip_ms) after_stretch(now);
-        return;
-    case PET_YAWN:
-        if (elapsed >= (extra_ready[SECRETARY_IDLE_DETAIL] ? clip_length(CLIP(yawn_detail)) : clip_length(CLIP(bored)))) {
-            if (random_below(100) < 25) groom_now(now);
-            else wait_to_roam(now, idle_pause());
-        }
-        return;
-    case PET_GROOM:
-    case PET_LOOK:
-        if (elapsed >= pet_motion.duration) wait_to_roam(now, idle_pause());
-        return;
-    }
-    if (pressed || opened || secretary_editor_visible() || reaction || command_pose) {
-        if ((LONG)(now - pet_motion.next) >= 0) pet_motion.next = now + 1500;
-        return;
-    }
-    if (finishing_idle_gesture(now) || respond_to_pointer(now, hovered)) return;
-    if ((LONG)(now - pet_motion.next) < 0) return;
-    pick_behaviour(now, hovered);
-}
-
-void secretary_command(int command)
-{
-    // Hooks and worker threads leave a single event with its time. Nothing
-    // here touches a window.
-    if (g_cfg.secretary_enabled && g_cfg.secretary_react) {
-        InterlockedExchange(&pending_command_tick, (LONG)GetTickCount());
-        InterlockedExchange(&pending_command, command);
-    }
-}
-
-// The cat notices only some stimuli. Interest drops as they repeat and comes
-// back after a quiet spell; an ignored stimulus starts a short spell of
-// ignoring everything.
-static BOOL notices(DWORD now)
-{
-    if ((LONG)(now - ignore_until) < 0) return FALSE;
-    if (now - last_reacted > 25000) interest = 80;
-    if ((int)random_below(100) >= interest) {
-        ignore_until = now + 2000 + random_below(7000);
-        return FALSE;
-    }
-    interest = max(20, interest - 15);
-    last_reacted = now;
-    ignore_until = now + 3000;
-    return TRUE;
-}
-
-// A command either starts its reaction now or is dropped. Nothing waits for
-// the cat to become free, so no reaction ever plays late.
-static void receive_command(DWORD now)
-{
-    int command = (int)InterlockedExchange(&pending_command, 0);
-    DWORD posted = (DWORD)InterlockedCompareExchange(&pending_command_tick, 0, 0);
-    if (command && GetTickCount() - posted > 150) command = 0;
-    if (!g_cfg.secretary_react) command_pose = 0;
-    if (!animate || !use_atlas || !g_cfg.secretary_react) return;
-    if (!command) command = input_secretary_motion();
-    if (!command) return;
-    last_activity = now;
-    if (!pet_available(now) || !notices(now)) return;
-    command_pose = command;
-    command_started = now;
-    if ((LONG)(pet_motion.next - (now + 2400)) < 0) pet_motion.next = now + 2400;
-}
-
-static PoseCue command_frame(DWORD now)
-{
-    DWORD elapsed = now - command_started;
-    int row, col;
-    static const BYTE up[] = {0, 1, 2, 3, 4, 5, 7, 10, 13, 15};
-    if (!command_pose || !g_cfg.secretary_react || pet_motion.state == PET_NAP) return no_cue;
-    if (command_pose == SECRETARY_SCROLL || command_pose == SECRETARY_SCROLL_UP || command_pose == SECRETARY_SCROLL_DOWN) {
-        DWORD cycle = extra_ready[SECRETARY_SCROLL_DETAIL] ? 8 * 110 : 10 * 100;
-        BOOL upward = command_pose == SECRETARY_SCROLL_UP;
-        if (elapsed >= cycle) return no_cue;
-        if (extra_ready[SECRETARY_SCROLL_DETAIL])
-            return HOLD(SCROLL_DETAIL_FIRST + (upward ? 8 : 0) + (int)(elapsed / 110), 110);
-        if (upward && extra_ready[SECRETARY_ATTENTION])
-            return HOLD(ATTENTION_FIRST + up[elapsed / 100], 100);
-        if (!upward && extra_ready[SECRETARY_REACTIONS]) {
-            static const BYTE down[] = {4, 4, 5, 5, 6, 6, 6, 5, 7, 7};
-            return HOLD(COMMAND_FIRST + down[elapsed / 100], 140);
-        }
-    }
-    if (extra_ready[SECRETARY_ATTENTION] && (command_pose == SECRETARY_MOVE || command_pose == SECRETARY_HINT)) {
-        if (elapsed >= 16 * 108) return no_cue;
-        return HOLD(ATTENTION_FIRST + (int)(elapsed / 108), 108);
-    }
-    if (elapsed >= 600) return no_cue;
-    if (!extra_ready[SECRETARY_REACTIONS]) return HOLD(12 + (int)(elapsed / 150), 150);
-    switch (command_pose) {
-    case SECRETARY_MOVE:
-    case SECRETARY_HINT: row = 0; break;
-    case SECRETARY_SCROLL:
-    case SECRETARY_SCROLL_UP:
-    case SECRETARY_SCROLL_DOWN: row = 1; break;
-    case SECRETARY_CLICK: row = 2; break;
-    default: row = 3; break;
-    }
-    col = (int)(elapsed / 150);
-    return HOLD(COMMAND_FIRST + row * POSES_PER_ROW + col, 150);
-}
-
-static PoseCue reaction_frame(DWORD now)
-{
-    DWORD elapsed = now - reaction_started;
-    BOOL interactions = extra_ready[SECRETARY_INTERACTION_DETAIL];
-    switch (reaction) {
-    case REACT_CLICK:
-        return interactions ? step_at(CLIP(click_detail), elapsed, FALSE)
-                            : step_at(CLIP(clicked), elapsed, FALSE);
-    case REACT_MENU: return step_at(CLIP(menu_reaction), elapsed, FALSE);
-    case REACT_LAND:
-        return interactions ? step_at(CLIP(landing_detail), elapsed, FALSE)
-                            : step_at(CLIP(landed), elapsed, FALSE);
-    }
-    return no_cue;
-}
-
-// Play a packed clip within an existing state, between the state's own cels.
-static PoseCue state_routine(unsigned routine, int pose, DWORD elapsed, DWORD duration)
-{
-    SecretaryMotion motion = secretary_motion_routine(routine);
-    DWORD frame = elapsed * (motion.count + 1) / duration;
-    if (!frame || frame > motion.count) return HOLD(pose, 0);
-    return (PoseCue){pose, 0, -1, frame - 1, routine};
-}
-
-static PoseCue animated_pose(DWORD now)
-{
-    DWORD elapsed = now - pet_motion.started;
-    PoseCue cue = no_cue;
-    BOOL detailed_idle = extra_ready[SECRETARY_IDLE_DETAIL];
-
-    if (!animate) {
-        reaction = REACT_NONE;
-        command_pose = 0;
-        return HOLD(0, 0);
-    }
-    if (dragging || (pressed && now - press_started >= 160)) {
-        if (!grab_playing) grab_started = now;
-        grab_playing = TRUE;
-        elapsed = now - grab_started;
-        return extra_ready[SECRETARY_INTERACTION_DETAIL] ? step_at(CLIP(grab_detail), elapsed, TRUE)
-                                                        : step_at(CLIP(grabbed), elapsed, TRUE);
-    }
-    grab_playing = FALSE;
-    cue = reaction_frame(now);
-    if (cue.pose >= 0) return cue;
-    reaction = REACT_NONE;
-    cue = command_frame(now);
-    if (cue.pose >= 0) return cue;
-    // A key still held keeps the same gesture going without a pause.
-    if (command_pose && g_cfg.secretary_react && pet_motion.state == PET_WAIT &&
-        command_pose == input_secretary_motion()) {
-        command_started = now;
-        cue = command_frame(now);
-        if (cue.pose >= 0) return cue;
-    }
-    command_pose = 0;
-    switch (pet_motion.state) {
-    case PET_TURN: {
-        if (seated_turn()) return state_routine(RT_SIT_TURN, IDLE_DETAIL_FIRST, elapsed, pet_motion.clip_ms);
-        PoseClip clip = turn_clip();
-        cue = motion_at(clip.steps, clip.count, elapsed, FALSE);
-        break;
-    }
-    case PET_WALK: {
-        static const BYTE walk_cycle[] = {16, 17, 18, 19, 20, 21, 22, 23};
-        static const BYTE run_cycle[] = {24, 25, 26, 27};
-        const BYTE *cycle;
-        int count, step = (int)pet_motion.gait;
-        if (pet_motion.fast) {
-            cycle = run_cycle;
-            count = sizeof run_cycle;
-        } else if (extra_ready[SECRETARY_WALK_DETAIL]) {
-            double phase = fmod(pet_motion.gait + walk_detail_cycle[0], POSES_PER_SHEET);
-            unsigned i;
-            count = sizeof walk_detail_cycle;
-            for (i = 0; i < (unsigned)count; ++i) {
-                int from = walk_detail_cycle[i], to = walk_detail_cycle[(i + 1) % count];
-                int span = (to - from + POSES_PER_SHEET) % POSES_PER_SHEET;
-                double offset = phase - from;
-                if (offset < 0) offset += POSES_PER_SHEET;
-                if (offset < span)
-                    return motion_between(WALK_DETAIL_FIRST + from, WALK_DETAIL_FIRST + to,
-                                          (DWORD)(offset * PIXEL_UNIT / span), 150);
-            }
-            return HOLD(WALK_DETAIL_FIRST + walk_detail_cycle[0], 150);
-        } else {
-            cycle = walk_cycle;
-            count = sizeof walk_cycle;
-        }
-        return motion_between(cycle[step % count], cycle[(step + 1) % count],
-                              (DWORD)((pet_motion.gait - step) * PIXEL_UNIT), 150);
-    }
-    case PET_SETTLE:
-        cue = motion_at(CLIP(settling), elapsed, FALSE);
-        break;
-    case PET_REST: {
-        DWORD groom_at = clip_length(CLIP(lying_down)) + LOAF_BREATH_MS;
-        if (pet_motion.loaf_groom && elapsed >= groom_at && elapsed < groom_at + LOAF_BREATH_MS)
-            return state_routine(RT_LYING_GROOM, REST_FIRST + 2, elapsed - groom_at, LOAF_BREATH_MS);
-        cue = motion_at(CLIP(lying_down), elapsed, FALSE);
-        if (cue.pose < 0 && bundled_accents)
-            cue = motion_at(CLIP(loaf_breath), elapsed - clip_length(CLIP(lying_down)), TRUE);
-        if (cue.pose < 0) cue = HOLD(REST_FIRST + 2, 1000);
-        break;
-    }
-    case PET_RISE:
-        // The last drawing holds only while hints freeze the state.
-        cue = motion_at(CLIP(getting_up), elapsed, FALSE);
-        if (cue.pose < 0) cue = HOLD(REST_FIRST, 1000);
-        break;
-    case PET_NAP: {
-        PoseClip clip = nap_entry();
-        DWORD shift = now - pet_motion.twitch_at;
-        cue = motion_at(clip.steps, clip.count, elapsed, FALSE);
-        if (cue.pose >= 0) break;
-        if (shift < SLEEP_BREATH_MS && pet_motion.paw_shift)
-            return state_routine(RT_SLEEP_PAW, REST_FIRST + 4, shift, SLEEP_BREATH_MS);
-        if (shift < SLEEP_BREATH_MS)
-            cue = motion_at(CLIP(sleep_shift), shift, FALSE);
-        else
-            cue = motion_at(CLIP(sleep_breath), elapsed - pet_motion.clip_ms, TRUE);
-        break;
-    }
-    case PET_WAKE:
-        cue = motion_at(CLIP(waking), elapsed, FALSE);
-        if (cue.pose < 0) cue = HOLD(REST_FIRST, 1000);
-        break;
-    case PET_LOOK:
-    case PET_GROOM: {
-        PoseClip clip = gesture_clip(pet_motion.state);
-        DWORD time = min(elapsed, pet_motion.duration - 1) * pet_motion.clip_ms / pet_motion.duration;
-        cue = motion_at(clip.steps, clip.count, time, FALSE);
-        break;
-    }
-    case PET_STRETCH: {
-        PoseClip clip = stretch_clip();
-        cue = motion_at(clip.steps, clip.count, elapsed, FALSE);
-        if (cue.pose < 0) cue = HOLD(clip.steps[clip.count - 1].pose, 100);
-        break;
-    }
-    case PET_YAWN:
-        cue = detailed_idle ? motion_at(CLIP(yawn_detail), elapsed, FALSE)
-                            : step_at(CLIP(bored), elapsed, FALSE);
-        break;
-    }
-    if (cue.pose >= 0) return cue;
-    if (detailed_idle && tailmon_art[1 + SECRETARY_IDLE_DETAIL]) return natural_idle(now);
-    return detailed_idle ? step_at(CLIP(idle_custom), now - born, TRUE)
-                         : step_at(CLIP(idle), now - born, TRUE);
-}
-
-static PoseCue hint_pose(DWORD now)
-{
-    if (hint_waiting) {
-        PoseCue cue = reaction_frame(now);
-        if (cue.pose < 0) cue = command_frame(now);
-        if (cue.pose >= 0) return cue;
-        reaction = REACT_NONE;
-        command_pose = 0;
-        hint_waiting = FALSE;
-        attention_started = now;
-    }
-    return HOLD(ATTENTION_FIRST + (int)((now - attention_started) / 108 % 16), 108);
-}
-
-static int pose_key_for(int pose)
-{
-    BOOL locomotion = (pose >= WALK_FIRST && pose < REST_FIRST) ||
-                      (pose >= WALK_DETAIL_FIRST && pose < ATTENTION_FIRST);
-    BOOL flip = locomotion ? pet_motion.left : tailmon_art[pose / POSES_PER_SHEET] && pet_motion.face_right;
-    return pose + (animate && flip ? POSE_COUNT : 0);
-}
 
 static DWORD mix_pixels(DWORD a, DWORD b, DWORD weight)
 {
@@ -3783,15 +2216,15 @@ static void frame(void)
     BYTE opacity = 255;
     BOOL hints = hint_is_open();
     BOOL pinned;
-    PoseCue cue = HOLD(0, 0);
+    PoseCue cue;
+    TmFrame tf;
+    ZeroMemory(&cue, sizeof(cue));
     int pose_key = 0;
     BOOL can_route = input_mouse_hook_active(), changed = painted_pose != 0;
     const Canvas *out = &sprite;
 
     if (GetCursorPos(&pointer) && pressed) {
         if (routed_press && can_route) {
-            // A quick hint click can already have returned the real pointer.
-            // If the hook saw the release, wait for its queued coordinates.
             if (InterlockedCompareExchange(&routed_left_down, 0, 0))
                 move_from_press(pointer);
         } else if (!routed_press && (GetAsyncKeyState(VK_LBUTTON) & 0x8000))
@@ -3818,37 +2251,33 @@ static void frame(void)
     }
     finish_launch(now);
     render_bubble(now);
-    // Every frame (8-16 ms): Chrome re-raises its topmost window with a bare
-    // z-order change that fires no event, 16-90 ms of hidden cat at the old
-    // 100 ms check. The walk covers only the few windows above her.
     if (!hints) keep_above_foreign_topmost();
-    if (hints) last_hint = now;
-    pinned = !dragging && now - last_hint < 400 && (hints || now - pulse > now - last_hint);
-    if (pinned) {
-        DWORD paused = now - pet_motion.last_frame;
-        pet_motion.last_frame = now;
-        if (sleepy_state()) InterlockedExchange(&pending_command, 0);
-        else InterlockedCompareExchange(&pending_command, 0, SECRETARY_HINT);
-        if (!hint_animate || !animate) {
-            // Frozen under the hints: resume from the same drawing afterwards.
-            if (paused < 1000) {
-                pet_motion.started += paused;
-                if (pet_motion.state == PET_NAP) pet_motion.twitch_at += paused;
-                reaction_started += paused;
-                command_started += paused;
-            }
-            tween_settle();
-            return;
-        }
-    } else if (!saying_goodbye) {
-        receive_command(now);
-        advance_pet(now, pointer);
+
+    /* One per-refresh brain step; it reads the pointer, work area and clock
+     * from the platform callbacks and returns the window position and picture. */
+    {
+        LONG pending = InterlockedExchange(&core_pending_command, 0);
+        LONG posted = InterlockedCompareExchange(&core_pending_tick, 0, 0);
+        if (pending) tm_core_command(pet_core, (int)pending, (uint32_t)posted);
+    }
+    ZeroMemory(&tf, sizeof(tf));
+    tf.frame2 = -1;
+    tm_core_tick(pet_core, &tf);
+    core_sync_view();
+
+    pinned = tf.pinned;
+    if (pinned && (!hint_animate || !animate)) {
+        // Frozen under the hints: resume from the same drawing afterwards.
+        tween_settle();
+        return;
     }
     at = pinned ? pet_at : (pressed && !dragging ? press_at : anchor);
     if (use_atlas) {
+        TmCue *c = &tf.cue;
         if (!pose_pixels) return;
-        cue = pinned && !hint_sleeping ? hint_pose(now) : animated_pose(now);
-        pose_key = pose_key_for(cue.pose);
+        cue.pose = c->pose; cue.duration = c->duration; cue.next = c->next;
+        cue.phase = c->phase; cue.routine = c->routine;
+        pose_key = tf.key;
     } else if (animate && !pressed && !opened) {
         if (!moved) at.x += (int)(px(6) * sin((now - born) / 1450.0));
         at.y -= (int)(px(4) * (1.0 + sin((now - born) / 540.0)));
@@ -3876,7 +2305,7 @@ static void frame(void)
         }
     } else if (tween_valid) {
         tween_free();
-        changed = TRUE; // show the drawing itself again, not the last eased image
+        changed = TRUE;
     }
     if (!changed && painted_opacity == opacity && pet_at.x == at.x && pet_at.y == at.y) return;
     painted_opacity = opacity;
@@ -3887,57 +2316,31 @@ static void frame(void)
 
 void secretary_hint_reaction(void)
 {
-    DWORD now = animation_now();
-    int leading[POSES_PER_SHEET * 2], count = 0;
-    if (!pet || hint_is_open()) return;
-    hint_sleeping = sleepy_state() || pet_motion.state == PET_RISE;
-    if (hint_sleeping) InterlockedExchange(&pending_command, 0);
-    else {
-        InterlockedCompareExchange(&pending_command, 0, SECRETARY_HINT);
-        if ((pet_motion.state == PET_TURN && !seated_turn()) || pet_motion.state == PET_WALK) {
-            pet_motion.state = PET_SETTLE;
-            pet_motion.started = now;
-        }
-    }
-    last_hint = now - 400;
+    int leading[POSES_PER_SHEET * 2], count, i;
+    if (!pet || hint_is_open() || !pet_core) return;
     ensure_measured();
-    // Grooming, stretching and yawning pause under the hints rather than
-    // jumping to the attention loop; they finish once the hints close.
-    hint_animate = use_atlas && animate && pet_motion.state != PET_GROOM &&
-                   pet_motion.state != PET_STRETCH && pet_motion.state != PET_YAWN &&
-                   pet_motion.state != PET_LOOK &&
-                   !(pet_motion.state == PET_TURN && seated_turn()) &&
-                   !(pet_motion.state == PET_REST && pet_motion.loaf_groom) &&
-                   !(pet_motion.state == PET_NAP && pet_motion.paw_shift) &&
-                   (hint_sleeping ? extra_ready[SECRETARY_REST] :
-                   g_cfg.secretary_react && extra_ready[SECRETARY_ATTENTION]);
-    hint_hit = click_pixel;
-    if (hint_animate && !hint_sleeping) {
-        DWORD t;
-        for (t = 0; t <= 16 * 108 && count < (int)(sizeof(leading) / sizeof(leading[0])); t += FRAME_MS) {
-            PoseCue cue = reaction_frame(now + t);
-            int key;
-            if (cue.pose < 0) cue = command_frame(now + t);
-            if (cue.pose < 0) break;
-            key = pose_key_for(cue.pose);
-            if (!count || leading[count - 1] != key) leading[count++] = key;
-        }
+    count = tm_core_hint_begin(pet_core, (int32_t *)leading, (int)(sizeof(leading) / sizeof(leading[0])));
+    core_sync_view();
+    /* The hint sheet must be the click target through every frame it shows. */
+    if (hint_animate) {
+        int hit_x = click_pixel.x, hit_y = click_pixel.y;
+        (void)i;
+        if (stable_clip_hit(pose_key_for(hint_sleeping ? REST_FIRST : ATTENTION_FIRST),
+                            hint_sleeping ? 8 : 16, leading, count, &(POINT){hit_x, hit_y}))
+            tm_core_hint_hit(pet_core, hit_x, hit_y, 1);
+        else
+            tm_core_hint_hit(pet_core, click_pixel.x, click_pixel.y, 1);
     }
-    hint_waiting = count > 0;
-    if (hint_animate)
-        hint_animate = stable_clip_hit(pose_key_for(hint_sleeping ? REST_FIRST : ATTENTION_FIRST),
-                                      hint_sleeping ? 8 : 16, leading, count, &hint_hit);
-    attention_started = now;
+    core_sync_view();
 }
-
 BOOL secretary_farewell(void)
 {
-    DWORD now = animation_now();
     if (!pet || !animate || !use_atlas || !g_cfg.secretary_react || input_is_locked() || sleepy_state())
         return FALSE;
     if (saying_goodbye) return TRUE;
+    if (!tm_core_farewell(pet_core)) return FALSE;
     if (!SetTimer(g_main_wnd, SECRETARY_FAREWELL_TIMER, 590, NULL)) return FALSE;
-    saying_goodbye = TRUE;
+    core_sync_view();
     hint_close();
     secretary_dismiss();
     pressed = dragging = FALSE;
@@ -3945,14 +2348,10 @@ BOOL secretary_farewell(void)
     pending_slot = -1;
     launch.exe = NULL;
     uia_cancel_browser_tab();
-    reaction = REACT_NONE;
-    command_pose = SECRETARY_ACTION;
-    command_started = now;
-    last_hint = now - 400;
+    last_hint = animation_now() - 400;
     frame();
     return TRUE;
 }
-
 static void update_animation(void)
 {
     BOOL previous = animate;
@@ -4131,6 +2530,7 @@ void secretary_shutdown(void)
     tween_free();
     free_canvas(&sprite);
     secretary_motion_close();
+    if (pet_core) { tm_core_destroy(pet_core); free(pet_core); pet_core = NULL; }
     free(pose_pixels);
     pose_pixels = NULL;
     if (image) GdipDisposeImage(image);
@@ -4258,6 +2658,12 @@ void secretary_config_changed(void)
         memcmp(extra_settings, g_cfg.secretary_extra, sizeof(extra_settings)) == 0) return;
     secretary_shutdown();
     use_atlas = atlas;
+    {
+        TmPlatform platform = core_platform();
+        pet_core = tm_core_create(&platform);
+        if (!pet_core) goto fail;
+        secretary_motion_bind(pet_core);
+    }
     if (GdiplusStartup(&gdiplus, &input, NULL) != Ok) goto fail;
     if (tailmon) {
         if (!load_tailmon_sheet(L"TAILMON_POSES", &image, &image_stream)) goto fail;
@@ -4302,18 +2708,22 @@ void secretary_config_changed(void)
                              0, 0, 0, 0, NULL, NULL, g_hinst, NULL);
     if (!pet || !bubble) goto fail;
     born = animation_now();
-    ZeroMemory(&idle_motion, sizeof(idle_motion));
-    last_activity = born;
     reaction = REACT_NONE;
     command_pose = 0;
     last_yawn = born - 90000;
-    init_mood(born);
-    pet_motion.seed = (born ^ GetCurrentProcessId() ^ GetCurrentThreadId()) | 1;
-    pet_motion.face_right = FALSE;
-    pet_motion.last_frame = born;
-    wait_to_roam(born, 2500);
+    last_activity = born;
     pulse = born - 300;
     last_hint = born - 400;
+    /* Start the brain at this moment and anchor, with the same seed source the
+     * old engine used. Flags follow the settings the paint path already uses. */
+    tm_core_set_flags(pet_core, animate ? 1 : 0, use_atlas ? 1 : 0,
+                      g_cfg.secretary_roam, g_cfg.secretary_play,
+                      g_cfg.secretary_react, g_cfg.secretary_enabled);
+    tm_core_set_metrics(pet_core, sprite.size.cx, sprite.size.cy, (int)dpi,
+                        (uint32_t)frame_interval_us);
+    tm_core_start(pet_core, born, anchor.x, anchor.y);
+    tm_core_set_seed(pet_core, (born ^ GetCurrentProcessId() ^ GetCurrentThreadId()) | 1);
+    core_sync_view();
     frame();
     ShowWindow(pet, SW_SHOWNOACTIVATE);
     start_frame_timer();
