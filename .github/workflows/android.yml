@@ -5,7 +5,7 @@ on:
     paths:
       - 'android/**'
       - 'tailmon_core.*'
-      - 'assets/tailmon/motion-z.bin'
+      - 'assets/species/nyamo/pack/**'
       - 'assets/tailmon/handoffs/table.h'
       - '.github/workflows/android.yml'
   workflow_dispatch:
