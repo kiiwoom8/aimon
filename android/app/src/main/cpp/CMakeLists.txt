@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(tailmon C)
+set(CORE "${CMAKE_CURRENT_SOURCE_DIR}/../../../../..")
+add_library(tailmon SHARED tailmon_jni.c "${CORE}/tailmon_core.c")
+target_include_directories(tailmon PRIVATE "${CORE}")
+target_compile_features(tailmon PRIVATE c_std_11)
+target_link_libraries(tailmon android jnigraphics z m)

@@ -188,10 +188,10 @@ int main(int argc, char **argv)
         // next tick's input
         if (i == 90) { finger_down = 1; finger_x = cx; finger_y = cy; tm_core_press(core, finger_x, finger_y, 0); }
         else if (i > 108 && i <= 138) { finger_x -= 10; tm_core_drag(core, finger_x, finger_y); }
-        else if (i == 139) { finger_down = 0; tm_core_release(core, finger_x, finger_y); }
+        else if (i == 139) { finger_down = 0; if (tm_core_release(core, finger_x, finger_y)) ++failures; }
         else if (i == 158) { finger_down = 1; finger_x = cx; finger_y = cy; tm_core_press(core, finger_x, finger_y, 0); }
         else if (i == 159) { finger_x += 5; tm_core_drag(core, finger_x, finger_y); }  // finger jitter
-        else if (i == 160) { finger_down = 0; tm_core_release(core, finger_x, finger_y); }
+        else if (i == 160) { finger_down = 0; if (!tm_core_release(core, finger_x, finger_y) && touch) ++failures; }
         sim_now += 33;
     }
     printf("press ticks %d, grab poses %d, painted from their own drawing %d\n", press_ticks, grab_ticks, grab_real);

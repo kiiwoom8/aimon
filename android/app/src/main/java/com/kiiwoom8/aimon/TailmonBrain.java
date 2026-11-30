@@ -1,0 +1,160 @@
+package com.kiiwoom8.aimon;
+
+import android.content.Context;
+import android.content.res.AssetManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Rect;
+
+import java.io.IOException;
+import java.io.InputStream;
+
+/* Tailmon's look and behavior for the overlay: the portable core from Aimon (tailmon_core.c, built into
+   libtailmon.so with cpp/tailmon_jni.c; contract in tailmon_core.h) with the motion pack asset
+   motion-z.bin. The core decides where she is (the window follows x/y), what she does, the leave/arrive
+   walks and the state blob handed between devices. Main thread only.
+   Without the library or the asset (a missing native asset) she is one still frame that can be
+   dragged, shown and hidden. */
+final class TailmonBrain {
+    private static final boolean LIB = load();
+
+    private long core;
+    private int w, h, x, y;
+    private boolean visible;
+    private Bitmap picture;
+    private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final int[] out = new int[3];
+    private final Rect work = new Rect(), screen = new Rect();
+    private int pressX, pressY, startX, startY;
+
+    private static boolean load() {
+        try {
+            System.loadLibrary("tailmon");
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** heightPx: her window height; (x, y): where she lives when no state says otherwise */
+    TailmonBrain(Context c, int heightPx, Rect work, Rect screen, int x, int y) {
+        this.work.set(work);
+        this.screen.set(screen);
+        this.x = x;
+        this.y = y;
+        int[] size = LIB ? packSize(c.getAssets()) : null;
+        if (size != null) {
+            h = heightPx;
+            w = Math.max(1, Math.round(h * size[0] / (float) size[1]));
+            /* the core measures in 96-dpi pixels; this dpi keeps its distances in proportion to her size, as on a PC
+               where the pack is drawn at its own size */
+            int dpi = Math.max(24, Math.round(96f * h / size[1]));
+            core = nCreate(c.getAssets(), w, h, dpi, 33333, android.view.ViewConfiguration.get(c).getScaledTouchSlop(), rects(), x, y, (int) System.nanoTime());
+            if (core != 0) picture = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        }
+        if (core == 0) {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inScaled = false;
+            picture = BitmapFactory.decodeResource(c.getResources(), R.drawable.tailmon_still, o);
+            h = heightPx;
+            w = Math.max(1, Math.round(h * picture.getWidth() / (float) picture.getHeight()));
+        }
+    }
+
+    /** VTM3 header: magic, then width and height as little-endian 16-bit numbers */
+    private static int[] packSize(AssetManager am) {
+        try (InputStream in = am.open("motion-z.bin")) {
+            byte[] b = new byte[8];
+            int got = 0;
+            while (got < 8) { int n = in.read(b, got, 8 - got); if (n < 0) return null; got += n; }
+            if (b[0] != 'V' || b[1] != 'T' || b[2] != 'M') return null;
+            int pw = (b[4] & 0xff) | (b[5] & 0xff) << 8, ph = (b[6] & 0xff) | (b[7] & 0xff) << 8;
+            return pw > 0 && ph > 0 ? new int[]{pw, ph} : null;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private int[] rects() {
+        return new int[]{work.left, work.top, work.right, work.bottom, screen.left, screen.top, screen.right, screen.bottom};
+    }
+
+    boolean live() { return core != 0; }
+
+    int width() { return w; }
+
+    int height() { return h; }
+
+    int x() { return x; }
+
+    int y() { return y; }
+
+    boolean visible() { return visible; }
+
+    /** the usable screen (without system bars) and the whole screen, after a rotation */
+    void area(Rect work, Rect screen) {
+        this.work.set(work);
+        this.screen.set(screen);
+        if (core != 0) nWork(core, rects());
+    }
+
+    /** one refresh (30 fps): updates visible/x/y; true when the picture changed */
+    boolean tick() {
+        if (core == 0) return false;
+        boolean changed = nTick(core, picture, out) != 0;
+        visible = out[0] != 0;
+        x = out[1];
+        y = out[2];
+        return changed;
+    }
+
+    /** finger in screen coordinates: 0 down, 1 move, 2 up or cancel */
+    boolean touch(int what, int fx, int fy) {
+        if (core != 0) return nTouch(core, what, fx, fy);
+        if (what == 0) { pressX = fx; pressY = fy; startX = x; startY = y; return false; }
+        x = Math.max(screen.left, Math.min(startX + fx - pressX, screen.right - w));
+        y = Math.max(screen.top, Math.min(startY + fy - pressY, screen.bottom - h));
+        return what == 2 && Math.abs(fx - pressX) < 4 && Math.abs(fy - pressY) < 4;
+    }
+
+    /** another device took her: she walks off the nearest side; visible turns false when she is gone */
+    void leave() {
+        if (core != 0) nLeave(core);
+        else visible = false;
+    }
+
+    /** she comes to this device: continue from the shared state, walk in from the side she left by */
+    void arrive(Object state) {
+        if (core != 0) {
+            if (state != null && state != org.json.JSONObject.NULL) {
+                String s = state.toString();
+                if (!s.isEmpty()) nLoad(core, s);
+            }
+            nArrive(core, -1);
+            tick();
+        } else visible = true;
+    }
+
+    /** the shared state blob for tailmon/presence; "" keeps what the server has */
+    String state() { return core != 0 ? nSave(core) : ""; }
+
+    void draw(Canvas canvas, int cw, int ch) {
+        if (picture != null) canvas.drawBitmap(picture, null, new Rect(0, 0, cw, ch), paint);
+    }
+
+    void close() {
+        if (core != 0) { nDestroy(core); core = 0; }
+    }
+
+    private static native long nCreate(AssetManager assets, int w, int h, int dpi, int refreshUs, int slop, int[] rects, int x, int y, int seed);
+    private static native void nDestroy(long core);
+    private static native void nWork(long core, int[] rects);
+    private static native int nTick(long core, Bitmap bitmap, int[] out);
+    private static native boolean nTouch(long core, int what, int x, int y);
+    private static native String nSave(long core);
+    private static native boolean nLoad(long core, String json);
+    private static native void nLeave(long core);
+    private static native void nArrive(long core, int edge);
+}

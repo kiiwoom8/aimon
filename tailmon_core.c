@@ -2751,9 +2751,9 @@ void tm_core_drag(TmCore *c, int32_t x, int32_t y)
     }
 }
 
-void tm_core_release(TmCore *c, int32_t x, int32_t y)
+int tm_core_release(TmCore *c, int32_t x, int32_t y)
 {
-    if (!c->pressed) return;
+    if (!c->pressed) return 0;
     tm_core_drag(c, x, y);
     if (c->touch_slop && c->grab_playing && !c->dragging) {
         /* lifted and put down on the spot: counts as being carried */
@@ -2766,9 +2766,10 @@ void tm_core_release(TmCore *c, int32_t x, int32_t y)
         c->moved = TRUE;
         c->home = c->anchor;
         react(c, REACT_LAND);
-    } else {
-        react(c, REACT_CLICK);
+        return 0;
     }
+    react(c, REACT_CLICK);
+    return 1;
 }
 
 int tm_core_hint_begin(TmCore *c, int32_t *keys, int cap)

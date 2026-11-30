@@ -1,24 +1,30 @@
-# vim mouse
+# Aimon
 
-vim mouse is a tiny Windows tray program that lets you drive the mouse pointer
+Aimon is a cross-platform pet. Tailmon moves between your Windows PC and Android phone and carries your 바로가기 with her.
+
+[Download Aimon for Windows](https://github.com/kiiwoom8/aimon/releases/latest/download/Aimon.exe) · [Download Aimon for Android](https://github.com/kiiwoom8/aimon/releases/download/android-latest/Aimon.apk)
+
+On Android, open **다른 앱 위에 펫 표시** and grant the overlay permission. To share the PC's shortcuts, enter the code from the PC tray's **기기 연결** on the phone. Tap Tailmon to open a shortcut in your browser, or drag to pick her up. [Android setup and releases](docs/ANDROID.md)
+
+Aimon's Windows Vim module lets you drive the mouse pointer
 entirely from the keyboard. Tap CapsLock for mouse mode and move with `hjkl`,
 or press Alt+F to open click hints: labels appear on the clickable elements of
 the screen and one or two keypresses move the pointer and click one (or press
 `;` for a labelled grid that can click anywhere). It runs
 in the background with no console window, is configured by a plain-text
-`vim.ini` next to the executable (or in `%APPDATA%\vim mouse` when that folder
+`Aimon.ini` next to the executable (or in `%APPDATA%\vim mouse` when that folder
 is read-only), and reloads that file as soon as you save it.
 
-## Quick start
+## Windows quick start
 
-1. Download [vim.exe](https://github.com/kiiwoom8/v/releases/latest/download/vim.exe)
+1. Download [Aimon.exe](https://github.com/kiiwoom8/aimon/releases/latest/download/Aimon.exe)
    from the latest release (or
-   [vim-mouse.zip](https://github.com/kiiwoom8/v/releases/latest/download/vim-mouse.zip)
+   [aimon-windows.zip](https://github.com/kiiwoom8/aimon/releases/latest/download/aimon-windows.zip)
    with `build.bat` and this README). To build from source instead, install
    MinGW (32-bit) and double-click `build.bat` (or run `mingw32-make`).
-2. Run `vim.exe`. Look for the mouse icon in the notification area (it may be
+2. Run `Aimon.exe`. Look for the mouse icon in the notification area (it may be
    hidden under the "^" arrow).
-3. The first run creates `vim.ini` next to `vim.exe`, or in
+3. The first run creates `Aimon.ini` next to `Aimon.exe`, or in
    `%APPDATA%\vim mouse` when that folder is read-only (for example under
    `C:\Program Files`). Edit it, save, and the changes apply immediately.
 
@@ -53,7 +59,7 @@ UPPERCASE text. While vim mouse runs the CapsLock state is kept off
 comes on where vim mouse cannot see the key (a window running as
 administrator, the lock screen, while paused), vim mouse turns it off again
 within a quarter of a second (once you are back in a normal window, or no
-longer paused). Hotkeys are configurable in `vim.ini`.
+longer paused). Hotkeys are configurable in `Aimon.ini`.
 
 **The pointer stays out of the way.** Outside mouse mode the pointer is
 hidden (`hide_pointer`, default 2000), so it does not sit on what you are
@@ -439,12 +445,12 @@ them. Select one to edit it, fill in the abbreviation and the text, then press
 
 **Export...** saves all shortcuts to a text file, and **Import...** adds the
 shortcuts from such a file, e.g. to move them to another PC or share them with
-a team. The file uses the same `abbreviation = text` lines as `vim.ini` and can
-be edited in any text editor; a whole `vim.ini` can be imported too (only its
+a team. The file uses the same `abbreviation = text` lines as `Aimon.ini` and can
+be edited in any text editor; a whole `Aimon.ini` can be imported too (only its
 `[shortcuts]` section is read). When imported abbreviations already exist,
 you choose whether the imported ones replace them.
 
-They are stored in the `[shortcuts]` section of `vim.ini`, one per line, so
+They are stored in the `[shortcuts]` section of `Aimon.ini`, one per line, so
 they can also be edited by hand:
 
 ```ini
@@ -474,7 +480,7 @@ and the tray icon's tooltip says so too. Choosing again replaces it; **Cancel
 shutdown at ...** in the same menu cancels it.
 
 To shut down every day, set `shutdown_at = 23:30` in the `[general]` section
-of `vim.ini`. Cancelling from the tray menu then skips that day only, and a
+of `Aimon.ini`. Cancelling from the tray menu then skips that day only, and a
 shutdown chosen in the tray menu that comes later than the next day's
 replaces it (cancelling that one gives the day back).
 
@@ -501,7 +507,7 @@ may ask to save it, which holds the shutdown up until someone answers. Set
 
 ## Desktop secretary
 
-`vim.exe` includes Tailmon's eight pose sheets, prepared in-between frames,
+`Aimon.exe` includes Tailmon's eight pose sheets, prepared in-between frames,
 and 24 extra idle animations. Open an [animation PNG](assets/tailmon/animations)
 in a browser to preview it. Idle clips have 33 to 39 frames, with GPT Image
 drawings for the entry, middle, recovery, and the fast steps between them.
@@ -593,7 +599,7 @@ a hidden or keyboard-driven pointer. While it is active it stays above the
 character, a click inside it never lands on the character, and the pointer is
 not hidden.
 
-Open **Edit settings** from the tray and add or edit this section in `vim.ini`.
+Open **Edit settings** from the tray and add or edit this section in `Aimon.ini`.
 To supply custom art, use an absolute path or a path relative to the INI.
 PNG transparency works directly. A JPEG can use a flat white background.
 
@@ -644,19 +650,15 @@ sync_folder =
 2 = Wiki | https://z-app-514306.web.app/
 ```
 
-**Shared between PCs.** On a PC paired with z (the file
-`%USERPROFILE%\.config\me\z-device-key` exists), slots 1-9 are kept in z and
-merged per slot: one added, changed or cleared on one PC appears on the others
-within 5 minutes (2 s after a save when it is the one sending, at once when
-vim mouse starts). When two PCs change the same slot, the last one to sync wins.
+**Shared shortcuts.** Paired Aimon devices use the same nine slots. A PC keeps existing local slots on its first sync and fills empty slots from the account. Later edits, additions and removals sync per slot. An Android phone opens the saved links in its browser.
+
 In addition, slots 1-9 are mirrored to `vim mouse shortcuts.ini` in
 your Google Drive folder (Drive for desktop: `X:\My Drive`, `X:\내 드라이브` or
 `%USERPROFILE%\Google Drive`), so every PC with the same Google account has the
-same shortcuts, also after a reinstall or a fresh `vim.ini`. The newer of that
-file and `vim.ini` wins at start; every save writes it. `sync_folder` names
-another synced folder (OneDrive, Dropbox); `off` turns it off. Without Drive
-for desktop nothing is shared. The old Apps Script wiki address is read as the
-current one. A `vim.ini` that still says `key_center = Enter` (the first
+same shortcuts, also after a reinstall or a fresh `Aimon.ini`. The newer of that
+file and `Aimon.ini` wins at start; every save writes it. `sync_folder` names
+another synced folder (OneDrive, Dropbox); `off` turns it off. The Aimon server works independently of Drive for desktop. The old Apps Script wiki address is read as the
+current one. A `Aimon.ini` that still says `key_center = Enter` (the first
 default) is read as `0`.
 
 The slot number and label are editable. A target is `claude` for the Windows
@@ -682,31 +684,11 @@ whole time (12 to 30 drawings a second).
 
 ### Tailmon on one device at a time
 
-When this PC has the z device key (`%USERPROFILE%\.config\me\z-device-key`,
-written by z pairing), `[secretary] cross_device` is `on` (the default) and
-the secretary is enabled, Tailmon lives on one device at a time: this PC or
-the Android phone (the z app's overlay). The z database document
-`tailmon/presence` says who holds her. She moves to the device in use: when
-the phone takes her, she walks off the nearest screen edge and hides here;
-when this PC takes her back, she walks in and carries on from the same state.
-
-This PC takes her when you come back to it: the first real input after five
-minutes without any, a session unlock, or waking from sleep. It never claims
-her while it is idle, so the phone keeps her. While this PC holds her it
-renews the lease every minute (a 3-minute lease); another device that is
-alive and holds her keeps her hidden here. If she is hidden and the z server
-cannot be reached for 10 minutes, she is shown again rather than staying
-away.
-
-**폰으로 보내기** (send to phone), in her bubble and in the tray menu, hands
-her to the last phone that had her; while no phone has had her, a balloon
-says so. Set `cross_device = 0` to always show her on this PC and never
-share her. Without the key, the setting or a reachable z server she is
-always shown, as before. See [docs/tailmon-presence.md](docs/tailmon-presence.md).
+With the secretary enabled and `cross_device = on`, Tailmon moves among the devices linked in **기기 연결**. Each new installation starts with its own account. The PC claims her on unlock, resume, or the first input after five minutes idle. The phone claims her on unlock or when the overlay is enabled. **폰으로 보내기** sends her to the last linked phone that held her. [Presence and handoff](docs/tailmon-presence.md)
 
 ## Settings
 
-`vim.ini` lives next to `vim.exe`, or in `%APPDATA%\vim mouse` when the
+`Aimon.ini` lives next to `Aimon.exe`, or in `%APPDATA%\vim mouse` when the
 executable's folder is read-only. It is watched either way: saving it reloads
 the settings automatically (a balloon confirms, or shows any problems). The file
 created on first run documents every option with a comment. The most useful
@@ -867,7 +849,7 @@ ones:
   hidden; the real mouse shows it, and it hides again this long after the
   mouse was last used; never while `Alt+t` has the touchpad on. 0 = never
   hidden)
-- `indicator`, `log` (1 = write `vim.log`; 2 = also write, for every hint
+- `indicator`, `log` (1 = write `Aimon.log`; 2 = also write, for every hint
   open, each element of the active window with where it is and whether it
   got a label or why not, stamp each line to the millisecond, and turn the
   early scan off)
@@ -895,6 +877,7 @@ Left- or right-click the tray icon:
 - Reload settings
 - Start with Windows (checked when enabled)
 - Update to latest version (see [Updating](#updating))
+- 기기 연결 (link another Aimon device by code)
 - 폰으로 보내기 (send Tailmon to the phone; enabled only while this PC holds
   her, see [Tailmon on one device at a time](#tailmon-on-one-device-at-a-time))
 - Schedule shutdown (in 15 or 30 minutes, 1 or 2 hours, or at a time you
@@ -904,19 +887,19 @@ Left- or right-click the tray icon:
 
 ## Updating
 
-"Update to latest version" in the tray menu downloads `vim.exe` from the
-[latest release](https://github.com/kiiwoom8/v/releases/latest) and compares
+"Update to latest version" in the tray menu downloads `Aimon.exe` from the
+[latest release](https://github.com/kiiwoom8/aimon/releases/latest) and compares
 it with the running program. If they are the same, a balloon says you are up
-to date. Otherwise the new `vim.exe` replaces the old one in the same folder
-and vim mouse restarts; a balloon confirms it. `vim.ini`, your text shortcuts
+to date. Otherwise the new `Aimon.exe` replaces the old one in the same folder
+and vim mouse restarts; a balloon confirms it. `Aimon.ini`, your text shortcuts
 and "Start with Windows" are kept, since the program keeps its name and
 folder.
 
 Windows cannot overwrite a running program, so the old one is first renamed
-to `vim.exe.old` and deleted when the new one starts. The download goes to
-`vim.exe.new` next to it, so the folder must be writable: in
+to `Aimon.exe.old` and deleted when the new one starts. The download goes to
+`Aimon.exe.new` next to it, so the folder must be writable: in
 `C:\Program Files` the update fails and offers to open the download page, and
-you replace `vim.exe` yourself after quitting vim mouse. The same happens
+you replace `Aimon.exe` yourself after quitting vim mouse. The same happens
 when GitHub cannot be reached. The UIAccess install (next section) is not
 updated this way at all: the release's exe is not signed, so the menu item
 says to build and run the setup script again.
@@ -964,24 +947,24 @@ user's store.
   another program ended it. A program that starts vim mouse (a terminal, an
   editor, the Claude desktop app) may end everything it started when it
   closes, restarts or updates itself; vim mouse now starts itself again out
-  of such a program's reach (the process list then shows `vim.exe --nojob`;
+  of such a program's reach (the process list then shows `Aimon.exe --nojob`;
   start it with `--nojob` yourself to keep it where it is). Whenever a run
   ends without quitting, the next start says so in a balloon and in
-  `vim.log`, whatever `log` is: "ended last time" for an end from outside
+  `Aimon.log`, whatever `log` is: "ended last time" for an end from outside
   (Task Manager's End task too), "crashed last time" with the exception and
   where it happened for a crash, which also puts the mouse pointer back at
-  once. `vim.run` next to the settings file is how it knows; it is there
+  once. `Aimon.run` next to the settings file is how it knows; it is there
   while vim mouse runs.
 - **No labels on the Start menu, Search, the notification centre, Quick
   Settings or a notification banner.** Without the UIAccess install (previous
   section) the labels are drawn under them. `log = 2` lists those windows
   with `above the desktop band` and says what was found in them.
 
-- **A hotkey clashes with another program.** Change it in `vim.ini` and save;
+- **A hotkey clashes with another program.** Change it in `Aimon.ini` and save;
   it reloads immediately. Use `none` to unbind a hotkey.
 - **`Alt+=` / `Alt+-` do nothing, or the app's own `Alt+=` is gone.** The
   pinch is injected touch input: a window running as administrator refuses
-  it (as with clicks, below), Windows 7 has none (`vim.log` says so), and an
+  it (as with clicks, below), Windows 7 has none (`Aimon.log` says so), and an
   app that takes no touch gestures and ignores `Ctrl` + wheel does not zoom.
   Excel's AutoSum (`Alt+=`) and other apps' `Alt+=` / `Alt+-` no longer reach
   them, nor does the Korean input's full-width toggle (전자/반자, `Alt+=`);
@@ -1012,17 +995,17 @@ user's store.
   After clicking with the mouse, wait a moment before opening the hints, or
   press the hint hotkey again to relabel. If labels land in the wrong place
   right after scrolling, set `scan_flush = 0` and tell us (with `log = 1`,
-  `vim.log` says how each wait ended and whether it ended ahead of the
+  `Aimon.log` says how each wait ended and whether it ended ahead of the
   hotkey).
 - **Only the browser's tabs and toolbar have labels while a page loads.**
   A page still loading has nothing in its accessibility tree until its
   first content arrives. vim mouse sees that ("Page loading" in the status
   bar), waits for the content and labels it as soon as the browser reports
-  it (`scan_loading`). With `log = 1`, `vim.log` says when the page was seen
+  it (`scan_loading`). With `log = 1`, `Aimon.log` says when the page was seen
   loading, when its content was reported and whether the labels were made
   afresh; a label key typed before then keeps the labels as they are.
 - **A menu or nav bar that appears while the hints are open gets its labels
-  late, or none.** With `log = 1`, `vim.log` says "N new labels M ms after
+  late, or none.** With `log = 1`, `Aimon.log` says "N new labels M ms after
   the page reported them" for each such change (`scan_watch`; about 30 to
   50 ms on a simple page; a part that slides in by a CSS animation is
   reported when the animation ends, with `scan_flush`). No line means the
@@ -1033,7 +1016,7 @@ user's store.
   windows already used up the free ones, press the hint hotkey again to
   relabel everything.
 - **The hints take long to appear in a browser right after scrolling.** With
-  `log = 1`, `vim.log` says how long each wait for the page took and how it
+  `log = 1`, `Aimon.log` says how long each wait for the page took and how it
   ended: "stopped" or "asked" is the browser answering (a few dozen
   milliseconds after a scroll with Windows' animation effects off, up to
   about a third of a second with them on, usually before the hotkey;
@@ -1043,7 +1026,7 @@ user's store.
   is the search itself, which runs in the browser: a long, busy page takes
   longer. Send those lines with a report.
 - **A panel, menu or page element gets no label.** Set `log = 2`, open the
-  hints where the label is missing, press `Esc`, and look in `vim.log` for
+  hints where the label is missing, press `Esc`, and look in `Aimon.log` for
   the lines starting with `scan:`. Each element of the active window is
   listed with its position, size and name, and either `kept` or why it was
   left out: `offscreen (UI Automation)` or `disabled (UI Automation)` (the
@@ -1067,32 +1050,32 @@ user's store.
   `node tools\hint_check.mjs [url ...]` opens each page in a separate Chrome
   profile and lists the clickable elements the scan misses, with the reason.
 - **An app's Alt+H/J/K/L/U/D/G/,/. shortcut no longer works.** vim mouse uses
-  those for scrolling and back / forward; set `alt_scroll = 0` in `vim.ini` to
+  those for scrolling and back / forward; set `alt_scroll = 0` in `Aimon.ini` to
   give them back.
 - **A letter such as `j` or `f` does not reach an app.** Outside text fields
   vim mouse takes `f h j k l u d g , .` and `Shift+g` without Alt (YouTube's
   `j k l f`, for example). Click into a text field to type them, or set
   `bare_keys = 0`.
 - **A letter types instead of scrolling outside a text field.** With
-  `log = 1`, `vim.log` says why on the first such key ("bare keys: off, popup
+  `log = 1`, `Aimon.log` says why on the first such key ("bare keys: off, popup
   ... is open" or "bare keys: off, focus text field in ..." with the window
   class and any caret).
 - **A letter scrolls or goes back instead of typing.** vim mouse did not
-  recognise that text field. With `log = 1`, `vim.log` shows what it decided
+  recognise that text field. With `log = 1`, `Aimon.log` shows what it decided
   after each focus change ("focus: text field" or "focus: no text field").
   `bare_keys = 0` turns the Alt-less keys off.
 - **`Esc` takes me out of a text field I wanted to keep typing in.** In a
   browser `Esc` moves the focus to the page, in other programs it clears the
   window's focus (`esc_unfocus`); click the field to type again, or set
-  `esc_unfocus = 1` (browsers only) or 0. With `log = 1`, `vim.log` says
+  `esc_unfocus = 1` (browsers only) or 0. With `log = 1`, `Aimon.log` says
   what each `Esc` did ("esc: focus to the page", or "esc: the focus stays"
   and why).
 - **Holding `j` or `k` in a search box leaves it.** That is `hold_unfocus`
   (300 ms): type a held letter quicker, raise `hold_unfocus`, or set it to 0.
-  With `log = 1`, `vim.log` says "hold: focus to the page" for each one.
+  With `log = 1`, `Aimon.log` says "hold: focus to the page" for each one.
 - **`Alt + j` or the hints take me out of a text field.** That is
   `alt_unfocus`: click the field to type again, or set `alt_unfocus = 0`.
-  With `log = 1`, `vim.log` says "alt: focus to the page" or "hint: focus
+  With `log = 1`, `Aimon.log` says "alt: focus to the page" or "hint: focus
   to the page", or "the focus stays" and why.
 - **A text shortcut types nothing.** Its first letter may be an Alt key of vim
   mouse (`f h j k l u d g` by default); the editor warns about this when you
@@ -1110,11 +1093,11 @@ user's store.
   while the touchpad was off, it stays off (like the Settings toggle): start
   vim mouse and pause or quit it, press the laptop's touchpad key, or turn
   it on in Settings, Bluetooth & devices, Touchpad. With an administrator
-  window in front, Windows drops the shortcut; `vim.log` says so with
+  window in front, Windows drops the shortcut; `Aimon.log` says so with
   `log = 1`, and the next pause or resume tries again.
 - **The touchpad works after waking from sleep.** vim mouse switches it on
   and off again two seconds after the wake, or after you unlock if the lock
-  screen came up first; `vim.log` has a "touchpad: after a wake" line. If it
+  screen came up first; `Aimon.log` has a "touchpad: after a wake" line. If it
   still works, pause and resume vim mouse (`Alt+p p` twice).
 - **A hover menu closes after a hint click.** The pointer goes back to where
   it was after the click, so a menu that stays open only while the pointer
@@ -1124,15 +1107,15 @@ user's store.
   `capslock_off = 0`, then `Shift+CapsLock` turns the real CapsLock on and
   off. If Windows is set to turn Caps Lock off with the Shift key (Settings,
   Time & language, Typing, Advanced keyboard settings, Input language hot
-  keys), vim mouse cannot turn it off; `vim.log` says so with `log = 1`.
+  keys), vim mouse cannot turn it off; `Aimon.log` says so with `log = 1`.
 - **The computer did not shut down at the scheduled time.** It was asleep
   then (a balloon says "Shutdown skipped"), vim mouse was quit or updated in
   between (a shutdown chosen in the tray menu is not saved), or an app with
   unsaved work asked to save it: answer it, or set `shutdown_force = 1`. With
-  `log = 1`, `vim.log` has a "shutdown:" line for each step.
+  `log = 1`, `Aimon.log` has a "shutdown:" line for each step.
 - **Start automatically at login.** Tick "Start with Windows" in the tray menu
   (it writes a value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
-- **Something is wrong.** Set `log = 1` in `vim.ini` and read `vim.log` in the
+- **Something is wrong.** Set `log = 1` in `Aimon.ini` and read `Aimon.log` in the
   same folder as the settings file.
 
 ## Building
@@ -1145,8 +1128,8 @@ mingw32-make
 
 or double-click `build.bat`, which finds MinGW in `C:\MinGW` or `C:\msys64\mingw32`
 and falls back to calling `gcc` directly. Every push to `master` rebuilds
-`vim.exe` on GitHub Actions and publishes it to the
-[latest release](https://github.com/kiiwoom8/v/releases/latest); pushing a `v*`
+`Aimon.exe` on GitHub Actions and publishes it to the
+[latest release](https://github.com/kiiwoom8/aimon/releases/latest); pushing a `v*`
 tag publishes a versioned release.
 
 The build uses `-std=gnu11` and `-mwindows`. The version lives in `version.h`;

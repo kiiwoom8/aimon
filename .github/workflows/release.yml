@@ -3,7 +3,7 @@ name: Release
 # Builds Aimon.exe (and a vim.exe copy for old updaters) and publishes it to GitHub Releases.
 # - push to master / manual run: refreshes the rolling "latest" release
 # - push of a v* tag: publishes a release for that tag
-# Direct download: https://github.com/kiiwoom8/v/releases/latest/download/Aimon.exe
+# Direct download: https://github.com/kiiwoom8/aimon/releases/latest/download/Aimon.exe
 
 on:
   push:
@@ -33,7 +33,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gcc-mingw-w64-i686 zip zlib1g-dev
 
-      # motion-z.bin (zlib, for the z Android app) must follow motion.bin.
+      # motion-z.bin (zlib, for Aimon Android) must follow motion.bin.
       - name: Check the Android motion pack
         run: python3 tools/repack_tailmon_z.py --layout
 
@@ -43,6 +43,7 @@ jobs:
         run: |
           gcc -std=gnu11 -O1 -I. -o core_sim tools/core_sim.c tailmon_core.c -lz -lm
           ./core_sim > /dev/null && ./core_sim --face-right > /dev/null
+          set -o pipefail
           ./core_sim --touch | tail -2 && ./core_sim --touch --face-right | tail -2
 
       - name: Build

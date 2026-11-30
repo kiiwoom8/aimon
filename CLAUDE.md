@@ -1,6 +1,6 @@
-# vim mouse
+# Aimon
 
-Windows C program (MinGW, Win32 API): vim-style keyboard control of the mouse,
+Cross-platform pet with a native Android overlay (docs/ANDROID.md) and a Windows C program (MinGW, Win32 API): vim-style keyboard control of the mouse,
 click hints through UI Automation, Alt and bare-key scrolling, text shortcuts.
 
 Before changing code, read `HISTORY.md`: the architecture map, the rules
@@ -29,7 +29,7 @@ Rules that past bugs keep coming back to:
 ## Git
 
 Always push finished work to `master` (the default branch; there is no
-`main`). Every push to `master` rebuilds `vim.exe` and republishes the
+`main`). Every push to `master` rebuilds `Aimon.exe` and republishes the
 rolling `latest` release (`release.yml`), so build-check before pushing.
 After changes to bundled secretary assets or defaults, verify the released
 executable with a fresh settings file and no external artwork.

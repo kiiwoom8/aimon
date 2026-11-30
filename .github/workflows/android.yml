@@ -1,0 +1,75 @@
+name: Aimon Android
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'android/**'
+      - 'tailmon_core.*'
+      - 'assets/tailmon/motion-z.bin'
+      - 'assets/tailmon/handoffs/table.h'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+concurrency:
+  group: aimon-android
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build the release and instrumentation APKs
+        working-directory: android
+        run: gradle --no-daemon assembleRelease assembleDebug assembleDebugAndroidTest
+      - name: Enable emulator acceleration
+        run: sudo chmod a+rw /dev/kvm
+      - name: Test touch and browser targets on Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          working-directory: android
+          script: gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.livePairing=${{ github.run_number == 1 || github.event_name == 'workflow_dispatch' }}
+      - name: Sign and verify the release APK
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PW: ${{ secrets.ANDROID_KEYSTORE_PW }}
+        run: |
+          set -euo pipefail
+          test -n "$KS_B64" && test -n "$KS_PW"
+          umask 077
+          ks="$RUNNER_TEMP/aimon.p12"
+          trap 'rm -f "$ks"' EXIT
+          printf %s "$KS_B64" | base64 -d > "$ks"
+          bt="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          input=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$bt/zipalign" -f -P 16 4 "$input" "$RUNNER_TEMP/aligned.apk"
+          "$bt/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias aimon --ks-pass env:KS_PW --out Aimon.apk "$RUNNER_TEMP/aligned.apk"
+          "$bt/apksigner" verify --verbose --print-certs Aimon.apk
+          for abi in arm64-v8a armeabi-v7a x86_64; do unzip -tq Aimon.apk "lib/$abi/libtailmon.so"; done
+          unzip -p Aimon.apk assets/motion-z.bin | cmp - assets/tailmon/motion-z.bin
+      - name: Publish Android without changing the Windows latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="android-1.$GITHUB_RUN_NUMBER"
+          notes="Aimon.apk 설치 → 다른 앱 위에 펫 표시 → PC의 기기 연결 코드 입력. 펫을 탭하면 바로가기가 열립니다."
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" Aimon.apk --target "$GITHUB_SHA" --title "Aimon Android 1.$GITHUB_RUN_NUMBER" --notes "$notes" --latest=false
+          fi
+          if gh release view android-latest >/dev/null 2>&1; then
+            gh release upload android-latest Aimon.apk --clobber
+            gh release edit android-latest --title "Aimon Android 1.$GITHUB_RUN_NUMBER" --notes "$notes" --latest=false
+          else
+            gh release create android-latest Aimon.apk --target "$GITHUB_SHA" --title "Aimon Android 1.$GITHUB_RUN_NUMBER" --notes "$notes" --latest=false
+          fi

@@ -68,4 +68,4 @@ long-polls `wait`.
 
 Script Properties hold 500 KB (9 KB per value): enough for the owner and a few hundred accounts. Apps Script
 allows 30 simultaneous executions per user, so long polls cap the number of online devices at about 25. For the
-formal service the same protocol moves to a scalable host (docs/ROADMAP.md); clients only change the address.
+formal service the same protocol moves to a scalable host with durable per-account storage and a push channel; clients only change the address.

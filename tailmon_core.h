@@ -340,7 +340,7 @@ void tm_core_command(TmCore *core, int command, uint32_t posted_tick);
 void tm_core_react(TmCore *core, int reaction);
 void tm_core_press(TmCore *core, int32_t x, int32_t y, int routed);
 void tm_core_drag(TmCore *core, int32_t x, int32_t y);   /* while pressed */
-void tm_core_release(TmCore *core, int32_t x, int32_t y); /* returns via tick */
+int tm_core_release(TmCore *core, int32_t x, int32_t y); /* 1 for a click, 0 for a carry or absent press */
 /* Hint reaction. Before opening hints call tm_core_hint_begin(), which returns
  * the leading pose keys in `keys` (up to `cap`) and their count. The host runs
  * its pixel hit test and calls tm_core_hint_hit(core, x, y, ok). */

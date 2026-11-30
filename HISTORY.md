@@ -2469,6 +2469,12 @@ empty account never clears local slots), and `aimon_pair.c` is the 기기 연결
   app's MSIX container and its `%APPDATA%` writes land in the app's private copy;
   start it with a one-off scheduled task (`schtasks /Create ... /Run ... /Delete`).
 
+### Standalone Aimon Android (2026-11-30)
+
+The phone app builds the core and motion pack from this checkout. Android passes the platform touch slop, uses each dissolve frame's own mirror flag and reads the core's click result on release. Windows callers can ignore the return value. The account service, six-digit pairing screen and nine browser shortcuts use the Aimon server. Pairing switches the local cache to the new device and late replies are checked against the device that requested them.
+
+Release checks exercise the packaged JNI library in an Android emulator and check each shipped ABI and the exact motion asset. Aimon uses its own signing key and Android download tag so the Windows updater can keep its existing release URL.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)

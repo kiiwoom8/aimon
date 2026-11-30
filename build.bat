@@ -1,5 +1,5 @@
 @echo off
-rem build.bat - double-click to build vim.exe with 32-bit MinGW.
+rem build.bat - double-click to build Aimon.exe with 32-bit MinGW.
 rem Extra arguments go to mingw32-make (e.g. "build.bat probe").
 setlocal
 cd /d "%~dp0"
@@ -21,19 +21,19 @@ where gcc >nul 2>nul
 if not errorlevel 1 (
     windres -O coff -i vim.rc -o vim.res.o
     if errorlevel 1 goto done
-    gcc -Wall -Wextra -O2 -std=gnu11 -o vim.exe main.c config.c input.c hint.c tray.c uia.c snippet.c update.c shutdown.c touchpad.c zoom.c secretary.c secretary_motion.c tailmon_core.c secretary_editor.c zsync.c tailmon_presence.c vim.res.o -mwindows -lgdi32 -luser32 -lshell32 -ladvapi32 -lwtsapi32 -lwinmm -lole32 -loleaut32 -luuid -lcomdlg32 -lwininet -lgdiplus
+    gcc -Wall -Wextra -O2 -std=gnu11 -o Aimon.exe main.c config.c input.c hint.c tray.c uia.c snippet.c update.c shutdown.c touchpad.c zoom.c secretary.c secretary_motion.c tailmon_core.c secretary_editor.c zsync.c tailmon_presence.c aimon_net.c aimon_pair.c vim.res.o -mwindows -lgdi32 -luser32 -lshell32 -ladvapi32 -lwtsapi32 -lwinmm -lole32 -loleaut32 -luuid -lcomdlg32 -lwininet -lgdiplus
     goto done
 )
 
 echo MinGW was not found. Install 32-bit MinGW (C:\MinGW) or MSYS2 (C:\msys64),
-echo or download a ready-built vim.exe from:
-echo   https://github.com/kiiwoom8/v/releases/latest
+echo or download a ready-built Aimon.exe from:
+echo   https://github.com/kiiwoom8/aimon/releases/latest
 set "RC=1"
 goto finish
 
 :done
 set "RC=%ERRORLEVEL%"
-if "%RC%"=="0" echo Build succeeded: vim.exe
+if "%RC%"=="0" echo Build succeeded: Aimon.exe
 if not "%RC%"=="0" echo Build failed.
 
 :finish
