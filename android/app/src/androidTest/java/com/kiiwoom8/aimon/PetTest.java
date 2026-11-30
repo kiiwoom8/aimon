@@ -42,10 +42,10 @@ public class PetTest {
         TailmonBrain brain = new TailmonBrain(c, 96, r, r, 300, 400);
         try {
             brain.arrive(null);
-            brain.roam(false);
+            brain.flags(false, true);
             brain.place(120, 700);
             for (int i = 0; i < 5; i++) brain.tick();
-            brain.roam(true);
+            brain.flags(true, true);
             brain.tick();
             assertTrue("core still runs after 이동 멈춤 and 제자리로", brain.live());
         } finally { brain.close(); }
