@@ -59,7 +59,10 @@ public class PairingTest {
             UiObject2 input = screen.wait(Until.findObject(By.clazz("android.widget.EditText")), 15000);
             assertNotNull("pairing code field", input); input.setText(code);
             tap(screen, "연결");
-            assertTrue(screen.wait(Until.hasObject(By.text("기기를 연결했어요.")), 45000));
+            UiObject2 page = screen.findObject(By.scrollable(true));
+            if (page != null) page.scroll(Direction.UP, 1f);   // the result line is under the tabs
+            boolean joined = screen.wait(Until.hasObject(By.text("기기를 연결했어요.")), 45000);
+            assertTrue("after joining the screen shows: " + texts(screen), joined);
 
             Account.Id phone = Account.ensure(c);
             assertEquals(2, Account.request(c, phone, "whoami", new JSONArray(), 30000).getJSONArray("devices").length());
@@ -85,6 +88,15 @@ public class PairingTest {
                 c.getSharedPreferences("identity", Context.MODE_PRIVATE).edit().clear().commit();
             }
         }
+    }
+
+    private static String texts(UiDevice screen) {
+        StringBuilder b = new StringBuilder();
+        for (UiObject2 o : screen.findObjects(By.clazz("android.widget.TextView"))) {
+            String t = o.getText();
+            if (t != null && !t.isEmpty()) b.append(t).append(" | ");
+        }
+        return b.toString();
     }
 
     private static void tap(UiDevice screen, String label) {
