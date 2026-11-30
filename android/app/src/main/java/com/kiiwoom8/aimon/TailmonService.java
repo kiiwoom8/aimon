@@ -89,7 +89,7 @@ public class TailmonService extends Service {
         c.stopService(new Intent(c, TailmonService.class));
     }
 
-    /** the app signed in again: a running service picks up the new device key */
+    /** A successful pairing switches the running overlay to the linked pet. */
     static void keyChanged(Context c) {
         TailmonService s = instance;
         if (s != null) s.main.post(s::accountChanged);
@@ -211,7 +211,7 @@ public class TailmonService extends Service {
         doc = null;
         present = false;
         hide();
-        if (screenOn) { get(); online(); }
+        if (screenOn) { claim("input"); online(); }
     }
 
     private void call(String fn, JSONArray args) {

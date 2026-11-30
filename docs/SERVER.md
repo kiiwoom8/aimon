@@ -12,6 +12,7 @@ project (`server/.clasp.json`), its own storage, its own device keys.
 - Deploy: `tools/deploy_server.sh` (clasp push, move the deployment, then `tools/server_test.py`).
 - Test: `python -X utf8 tools/server_test.py` makes two throwaway accounts, checks pairing, presence, documents and
   the long poll (24 checks), and removes them again.
+- Inspect the current Windows pet with `python tools/tailmon_call.py get`. The diagnostic reads the locally registered Aimon identity.
 
 ## Accounts and devices
 

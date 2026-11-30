@@ -1,4 +1,4 @@
-/* JNI wrapper around the portable Tailmon core from kiiwoom8/v (tailmon_core.h holds the contract) for the z
+/* JNI wrapper around Aimon's portable Tailmon core (tailmon_core.h holds the contract) for the phone
    overlay (TailmonBrain.java). The core runs on the overlay's main thread only. The motion pack is the APK asset
    motion-z.bin, stored uncompressed so AAsset maps it; each block is a zlib stream, inflated with the
    NDK's uncompress(). */

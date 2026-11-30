@@ -2475,6 +2475,8 @@ The phone app builds the core and motion pack from this checkout. Android passes
 
 Release checks exercise the packaged JNI library in an Android emulator and check each shipped ABI and the exact motion asset. Aimon uses its own signing key and Android download tag so the Windows updater can keep its existing release URL.
 
+Pairing while the overlay is enabled now brings the shared pet to the phone immediately. The release test enters a PC's code in the phone UI, taps the pet over the home screen and checks the outgoing browser URL. The Windows presence diagnostic also uses the Aimon account after z retired its pet endpoints.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)

@@ -14,7 +14,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
-/** One call to the z app API from native code (no WebView): POST {t, fn, args}, then follow Apps Script's redirect
+/** One call to the Aimon API: POST {t, fn, args}, then follow Apps Script's redirect
  *  to script.googleusercontent.com with a credential-free GET. Answers {ok, v | error}. */
 final class AimonApi {
     private AimonApi() {}
