@@ -680,6 +680,30 @@ once instead of fading in. While she walks, the picture moves in fractions of
 a pixel, so a slow walk glides instead of stepping. Set `smooth = 0` to show each drawing as is for its
 whole time (12 to 30 drawings a second).
 
+### Tailmon on one device at a time
+
+When this PC has the z device key (`%USERPROFILE%\.config\me\z-device-key`,
+written by z pairing), `[secretary] cross_device` is `on` (the default) and
+the secretary is enabled, Tailmon lives on one device at a time: this PC or
+the Android phone (the z app's overlay). The z database document
+`tailmon/presence` says who holds her. She moves to the device in use: when
+the phone takes her, she walks off the nearest screen edge and hides here;
+when this PC takes her back, she walks in and carries on from the same state.
+
+This PC takes her when you come back to it: the first real input after five
+minutes without any, a session unlock, or waking from sleep. It never claims
+her while it is idle, so the phone keeps her. While this PC holds her it
+renews the lease every minute (a 3-minute lease); another device that is
+alive and holds her keeps her hidden here. If she is hidden and the z server
+cannot be reached for 10 minutes, she is shown again rather than staying
+away.
+
+**폰으로 보내기** (send to phone), in her bubble and in the tray menu, hands
+her to the last phone that had her; while no phone has had her, a balloon
+says so. Set `cross_device = 0` to always show her on this PC and never
+share her. Without the key, the setting or a reachable z server she is
+always shown, as before. See [docs/tailmon-presence.md](docs/tailmon-presence.md).
+
 ## Settings
 
 `vim.ini` lives next to `vim.exe`, or in `%APPDATA%\vim mouse` when the
@@ -871,6 +895,8 @@ Left- or right-click the tray icon:
 - Reload settings
 - Start with Windows (checked when enabled)
 - Update to latest version (see [Updating](#updating))
+- 폰으로 보내기 (send Tailmon to the phone; enabled only while this PC holds
+  her, see [Tailmon on one device at a time](#tailmon-on-one-device-at-a-time))
 - Schedule shutdown (in 15 or 30 minutes, 1 or 2 hours, or at a time you
   type; shows "Shutdown at ..." with a cancel item while one is scheduled; see
   [Scheduled shutdown](#scheduled-shutdown))

@@ -2542,8 +2542,8 @@ void tm_core_tick(TmCore *c, TmFrame *out)
         out->walk_x = c->walk_x;
         out->walk_y = c->walk_y;
         out->state = c->pet_motion.state;
-        if (c->leaving) {
-            /* walking off: show the walk animation at her own gait */
+        {
+            /* walking off or in: show the walk animation at her own gait */
             PoseCue cue = animated_pose(c, now);
             int key = pose_key_for(c, cue.pose);
             out->cue.pose = cue.pose; out->cue.duration = cue.duration;
@@ -2887,8 +2887,8 @@ static int tm_handoff_step(TmCore *c, DWORD now)
 {
     double dx, dy, dist, step, sp;
     if (!c->leaving && !c->arriving) return 0;
-    dx = c->leave_target_x - c->anchor.x;
-    dy = c->leave_target_y - c->anchor.y;
+    dx = c->leave_target_x - c->walk_x;
+    dy = c->leave_target_y - c->walk_y;
     dist = sqrt(dx * dx + dy * dy);
     if (dist < 1.0) {
         if (c->leaving) {
@@ -2908,12 +2908,13 @@ static int tm_handoff_step(TmCore *c, DWORD now)
         c->pet_at = c->anchor;
         return 1;
     }
-    sp = tm_walk_speed_px(c) * (double)(now - c->pet_motion.started > 0 ? 16 : 16);
-    (void)sp;
-    step = fmin(dist, tm_walk_speed_px(c) * 16.0);
-    if (step <= 0) step = dist;
-    c->walk_x = c->anchor.x + dx / dist * step;
-    c->walk_y = c->anchor.y + dy / dist * step;
+    /* the time since the last step, so the pace is the same at any refresh rate */
+    sp = (double)(now - c->pet_motion.started);
+    if (sp > 50.0) sp = 50.0;
+    step = fmin(dist, tm_walk_speed_px(c) * sp);
+    if (step <= 0) return 1;
+    c->walk_x += dx / dist * step;
+    c->walk_y += dy / dist * step;
     c->anchor.x = (LONG)lround(c->walk_x);
     c->anchor.y = (LONG)lround(c->walk_y);
     c->pet_motion.gait += step / (double)tm_px(c, 7);

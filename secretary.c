@@ -61,7 +61,7 @@ typedef struct {
 enum { REACT_NONE, REACT_CLICK, REACT_MENU, REACT_LAND };
 enum { PET_WAIT, PET_TURN, PET_WALK, PET_SETTLE, PET_NAP, PET_GROOM, PET_STRETCH, PET_YAWN,
        PET_REST, PET_WAKE, PET_LOOK, PET_RISE };
-enum { BUBBLE_ADD_PAGE, BUBBLE_EDIT, BUBBLE_ROAM, BUBBLE_HOME, BUBBLE_SCREEN, BUBBLE_KINDS };
+enum { BUBBLE_ADD_PAGE, BUBBLE_EDIT, BUBBLE_ROAM, BUBBLE_HOME, BUBBLE_SCREEN, BUBBLE_PHONE, BUBBLE_KINDS };
 
 typedef struct {
     HWND window;
@@ -1033,11 +1033,19 @@ static BOOL update_monitor(POINT point)
     return draw_sprite();
 }
 
+// Another device holds her (tailmon_presence.c): she walked off or is walking
+// off, and stays off screen until secretary_presence_arrive.
+static BOOL presence_hidden;
+
 static void clamp_anchor(void)
 {
     int margin = px(10);
+    POINT was = anchor;
     anchor.x = clamp(anchor.x, work.left + margin, work.right - sprite.size.cx - margin);
     anchor.y = clamp(anchor.y, work.top + margin, work.bottom - layout_height() - margin);
+    // The core owns her position; hand it a clamp that moved her.
+    if (pet_core && !presence_hidden && (was.x != anchor.x || was.y != anchor.y))
+        tm_core_set_position(pet_core, anchor.x, anchor.y);
 }
 
 static void store_position(void)
@@ -1092,6 +1100,7 @@ static const WCHAR *action_label(int kind)
     case BUBBLE_EDIT: return L"바로가기 편집";
     case BUBBLE_ROAM: return g_cfg.secretary_roam ? L"이동 멈춤" : L"자유 이동";
     case BUBBLE_HOME: return L"제자리로";
+    case BUBBLE_PHONE: return L"폰으로 보내기";
     default: return L"다음 화면";
     }
 }
@@ -1265,6 +1274,7 @@ static void open_bubble(void)
     actions[action_count++] = BUBBLE_ROAM;
     actions[action_count++] = BUBBLE_HOME;
     if (GetSystemMetrics(SM_CMONITORS) > 1) actions[action_count++] = BUBBLE_SCREEN;
+    if (tailmon_presence_can_send()) actions[action_count++] = BUBBLE_PHONE;
     width = px(252);
     height = px(bubble_height());
     if (!make_canvas(&speech, width, height)) return;
@@ -1328,6 +1338,7 @@ static BOOL next_screen(void)
     anchor.y = area.bottom - layout_height() - px(24);
     clamp_anchor();
     home = anchor;
+    if (pet_core) tm_core_set_position(pet_core, anchor.x, anchor.y);
     moved = TRUE;
     store_position();
     return TRUE;
@@ -1363,6 +1374,10 @@ static void run_bubble_action(int action)
         anchor = home;
         update_monitor(anchor);
         clamp_anchor();
+        if (pet_core) tm_core_set_position(pet_core, anchor.x, anchor.y);
+        break;
+    case BUBBLE_PHONE:
+        tailmon_presence_send();
         break;
     }
 }
@@ -2264,6 +2279,15 @@ static void frame(void)
     tf.frame2 = -1;
     tm_core_tick(pet_core, &tf);
     core_sync_view();
+    // Off screen while another device holds her: the window stays hidden.
+    if (!tf.visible) {
+        if (IsWindowVisible(pet)) {
+            ShowWindow(pet, SW_HIDE);
+            app_log(L"tailmon: off screen");
+        }
+        return;
+    }
+    if (!IsWindowVisible(pet)) ShowWindow(pet, SW_SHOWNOACTIVATE);
 
     pinned = tf.pinned;
     if (pinned && (!hint_animate || !animate)) {
@@ -2726,6 +2750,7 @@ void secretary_config_changed(void)
     core_sync_view();
     frame();
     ShowWindow(pet, SW_SHOWNOACTIVATE);
+    if (presence_hidden) { tm_core_leave(pet_core); core_sync_view(); }   // rebuilt while away
     start_frame_timer();
     watch_topmost(TRUE);
     return;
@@ -2753,4 +2778,38 @@ void secretary_init(void)
     cls.lpszClassName = BUBBLE_CLASS;
     if (!RegisterClassW(&cls)) return;
     secretary_config_changed();
+}
+
+// ---------------------------------------------------------------------------
+// One device at a time (tailmon_presence.c, UI thread)
+
+void secretary_presence_leave(void)
+{
+    if (presence_hidden) return;
+    presence_hidden = TRUE;
+    if (!pet_core) return;
+    secretary_dismiss();
+    tm_core_leave(pet_core);
+    core_sync_view();
+}
+
+void secretary_presence_arrive(const char *state_json)
+{
+    if (!presence_hidden) return;
+    presence_hidden = FALSE;
+    if (!pet_core) return;
+    if (state_json && *state_json) tm_core_load_state(pet_core, state_json);
+    tm_core_arrive(pet_core, -1);
+    core_sync_view();
+}
+
+int secretary_presence_state(char *buf, int cap)
+{
+    if (!pet_core || !buf || cap <= 0) return 0;
+    return (int)tm_core_save_state(pet_core, buf, (size_t)cap);
+}
+
+BOOL secretary_presence_hidden(void)
+{
+    return presence_hidden;
 }

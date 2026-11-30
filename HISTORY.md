@@ -42,6 +42,7 @@ process, one instance (mutex `Local\vim_mouse_single_instance`).
 | `update.c` | 483 | Self-update (tray, "Update to latest version"): WinINet download of the latest release's `vim.exe` on a worker, byte comparison with the running exe, rename-then-restart with `--updated`, startup cleanup of `<exe>.old` / `<exe>.new`. | `update_start`, `update_worker`, `download`, `check_download`, `update_on_done`, `install_and_restart`, `update_wait_for_old`, `update_cleanup` |
 | `tailmon_core.c`, `tailmon_core.h` | 3068, 354 | Tailmon's portable core (plain C99, no Windows): the whole brain (mood, roles, weighted routine choice, bridges and sequences, the state machine, pointer reactions, commands, hints, farewell), anchor clamping, the choice of picture per refresh, and the VTM3 `motion.bin` player with LZMS as a host callback. All state in one `TmCore`. Also built by the z Android app (NDK), so it includes no other v header except the asset table. The header's comment block is the contract (units, call order, threads, pixel format, frame indices, state JSON, `tm_core_leave` / `tm_core_arrive`). | `tm_core_init`, `tm_core_tick`, `TmFrame`, `TmPlatform`, `tm_core_load_motion`, `tm_motion_paint`, `tm_core_save_state`, `tm_core_load_state`, `tm_core_leave`, `tm_core_arrive` |
 | `zsync.c` | 546 | Tailmon's shortcut slots 1-9 shared through the z database (`settings/v-shortcuts`) when the z device key is on the PC: per-slot three-way merge against the last synced copy in the registry, WinINet POST to z's Apps Script on a worker thread, a small JSON reader and writer. | `zsync_start`, `zsync_on_timer`, `zsync_worker`, `zsync_config_changed`, `zsync_on_done`, `zpost`, `jfind`, `jstr` |
+| `tailmon_presence.c` | 989 | Tailmon on one device at a time across the owner's PCs and the Android phone: the z document `tailmon/presence` (owner, lease, state) through `tailmonClaim`/`tailmonSend`/`tailmonRenew`/`tailmonGet` and a `dbWait` long poll. Claims when this PC is used after idle / on unlock / resume; renews while it holds her; hides her (`secretary_presence_leave`) when another device has her and arrives her (`secretary_presence_arrive`) when she comes back. HTTP on worker threads, results on the UI thread. Protocol: `docs/tailmon-presence.md`. | `tailmon_presence_start`, `tailmon_presence_on_timer`, `tailmon_presence_event`, `tailmon_presence_send`, `tailmon_presence_on_done`, `cmd_worker`, `wait_worker`, `poll_worker`, `apply_doc`, `wait_post`, `zpost` |
 | `shutdown.c` | 1137 | Scheduled shutdown (tray "Schedule shutdown", `shutdown_at`): a one-off from the tray and the next `shutdown_at` day, whichever is first, on wall-clock UTC; one thread timer; the countdown window (Cancel, 10 more minutes, Shut down now); the "At a time or after..." window; `ExitWindowsEx`. Skips a shutdown the computer slept through. | `sd_check`, `next_due`, `clock_next`, `daily_consume`, `schedule_once`, `power_off`, `missed`, `countdown_open`, `parse_when`, `shutdown_next` |
 | `touchpad.c` | 366 | `touchpad_off`: the touchpad is off while vim mouse runs, not paused and the keyboard not locked (`touchpad_hotkey`, Alt+T, flips that for the session, phase 26), and back on when paused, locked, quit or the setting is turned off; after a wake, on and off again (phase 21). Reads the state with `SPI_GETTOUCHPADPARAMETERS`, switches it with an injected Ctrl+Win+F24 once no modifier is held, checks the result on a thread timer (phase 13). | `touchpad_update`, `touchpad_stop`, `set_goal`, `step`, `tp_state`, `press_toggle` |
 | `zoom.c` | 485 | `Alt+=` / `Alt+-` (and `=` / `-` in mouse mode): a two-finger touch pinch around the pointer while the key is held (phase 19). Touch injection declared by hand (`VmTouchInfo`, size checked at compile time) and loaded with `GetProcAddress`; one thread of its own; puts the pointer back after each grip. | `zoom_press`, `zoom_release`, `zoom_cancel`, `zoom_thread`, `pinch`, `grip_place`, `grip_span`, `touch_send`, `pointer_back` |
@@ -2340,6 +2341,55 @@ callback, and forwarding to `tm_motion_*`.
 - Keep `tailmon_core.c`, `tailmon_core.h` and `assets/tailmon/motion.bin` at
   these paths, and keep the core free of `common.h` and `<windows.h>`: z's
   Android CI checks out v at a pinned commit and compiles the core.
+
+### Tailmon on one device at a time (2026-11-30)
+
+Kim: Tailmon should exist on one device at a time across Kim's PCs and the
+Android phone ("if the character appears on phone, disappears from pc").
+The z repo has the server side (`server/Code.js`
+`tailmonClaim`/`tailmonSend`/`tailmonRenew`/`tailmonGet`, `docs/TAILMON.md`).
+The PC half is the new `tailmon_presence.c`, plus `cross_device` under
+`[secretary]` and **폰으로 보내기** in the bubble and the tray. The
+protocol shared with z is in `docs/tailmon-presence.md`.
+
+- The z document `tailmon/presence` names the holder. vim.exe claims when it
+  is not the owner and the PC comes back: the first input after >= 5 min
+  idle (`GetLastInputInfo`), a session unlock, a resume, or Tailmon turned
+  on. An expired lease is claimed at once only if the PC had input in the
+  last minute. The holder renews every 60 s with the core's state JSON. An
+  idle PC never claims.
+- Another device holds her: `secretary_presence_leave` -> `tm_core_leave`,
+  she walks off the nearest side edge and the window hides when the core
+  reports `visible = 0`. This PC gets her back: `secretary_presence_arrive`
+  loads the state and `tm_core_arrive` walks her in. A rebuild of the
+  secretary (an art change) while she is away sends her off again. No key,
+  `cross_device = 0`, the secretary off, or no answer yet: shown as before.
+  Hidden with no answer for 10 min: shown again (fail open).
+- Threads: a command worker (claim, renew, send, get), a `dbWait` long-poll
+  worker (skip pattern `^(?!tailmon/presence$).*`, so the bootstrap never
+  downloads the database; any move of the feed reads the document again),
+  and an input-poll worker. Answers reach the UI thread as
+  `WM_APP_TAILMON_DONE`. Unlock and resume come from input.c's power window
+  as `WM_APP_TAILMON_EVENT`. Shutdown closes the WinINet handles, then waits
+  (bounded) before `secretary_shutdown`.
+- The handoff walk in the core moves by elapsed time (the same pace at any
+  refresh rate) from the exact position, and shows the walk cycle both ways.
+- The refactor had left the bubble's 제자리로 and 다음 화면, and display-change
+  clamps, moving only `secretary.c`'s mirror of the position. They now hand
+  the position to the core (`tm_core_set_position`).
+- Two bugs found live: the long poll looked for `docs` from the epoch value
+  instead of the answer object, and its wake-up message was posted as a
+  failure, so the UI thread dropped it. Changes then waited for the 5 min
+  read.
+- Verified on the Galaxy Book against the live z server with
+  `tools/tailmon_call.py` (the key is never printed): start with no owner ->
+  claim `first`; start while `android:000000000000` held her -> leave in 3 s,
+  window hidden 6 s later; a PC claim -> arrive within ~4 s of the server
+  write, walking in from the right edge; a fake phone claim -> leave about
+  6 s after the write. Built with `-Werror` (MinGW.org GCC 6.3). The z
+  document still names the fake phone as `lastAndroid` until the real phone
+  claims once, so 폰으로 보내기 before that sends her nowhere visible; she comes
+  back on the next claim trigger.
 
 ## 4. Complete commit log (non-merge, oldest first)
 

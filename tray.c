@@ -40,6 +40,7 @@ static const WCHAR HELP_TITLE[] =
 #define IDM_SD_120     1015
 #define IDM_SD_AT      1016
 #define IDM_SD_CANCEL  1017
+#define IDM_SEND_PHONE 1018
 
 #define HELP_MAX_ROWS  69
 #define HELP_INF       0x3fffffff
@@ -702,6 +703,9 @@ void tray_show_menu(POINT pt)
     if (update_running())
         EnableMenuItem(menu, IDM_UPDATE, MF_BYCOMMAND | MF_GRAYED);
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    append_item(menu, IDM_SEND_PHONE, L"\ud3f0\uc73c\ub85c \ubcf4\ub0b4\uae30", NULL, FALSE);
+    if (!tailmon_presence_can_send())
+        EnableMenuItem(menu, IDM_SEND_PHONE, MF_BYCOMMAND | MF_GRAYED);
     append_shutdown_menu(menu);
     append_item(menu, IDM_QUIT, L"Quit", NULL, FALSE);
 
@@ -773,6 +777,9 @@ BOOL tray_on_command(WORD id)
         return TRUE;
     case IDM_SD_AT:
         shutdown_dialog_open();
+        return TRUE;
+    case IDM_SEND_PHONE:
+        tailmon_presence_send();
         return TRUE;
     case IDM_SD_CANCEL:
         shutdown_cancel();
@@ -1048,6 +1055,7 @@ static void build_help_rows(void)
         help_add_row(L"[secretary] enabled", L"Set to 0 in the settings file to hide the secretary");
         help_add_row(L"[secretary] play", L"Set to 0 to stop exploring, scampers and play with the pointer");
         help_add_row(L"[secretary] smooth", L"Set to 0 to hold each drawing instead of easing every display refresh");
+        help_add_row(L"[secretary] cross_device", L"Set to 0 to always show Tailmon on this PC instead of sharing her with the phone (tray: send to phone)");
     }
 
     // The grid opens with hint_mode = grid or the grid key.

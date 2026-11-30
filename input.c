@@ -4996,6 +4996,14 @@ static void touchpad_came_back(void)
         PostMessageW(g_main_wnd, WM_APP_TOUCHPAD_WAKE, 0, 0);
 }
 
+// Tailmon's presence: a session unlock or a resume may claim her. Posted, never
+// sent, so this window's thread does no network work.
+static void tailmon_session_event(int ev)
+{
+    if (g_main_wnd)
+        PostMessageW(g_main_wnd, WM_APP_TAILMON_EVENT, (WPARAM)ev, 0);
+}
+
 static PVOID s_display_note = NULL;  // RegisterPowerSettingNotification handle
 static int   s_display_state = -1;   // last GUID_CONSOLE_DISPLAY_STATE (-1 = none yet)
 
@@ -5048,6 +5056,7 @@ static LRESULT CALLBACK power_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
         else if (wp == PBT_APMRESUMESUSPEND || wp == PBT_APMRESUMEAUTOMATIC) {
             resume_input();
             touchpad_came_back();
+            tailmon_session_event(TP_EV_RESUME);
         } else if (wp == PBT_POWERSETTINGCHANGE)
             display_state_changed((const PowerSettingNote *)lp);
         return TRUE;
@@ -5061,6 +5070,7 @@ static LRESULT CALLBACK power_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
                  wp == (WPARAM)WTS_REMOTE_CONNECT) {
             resume_input();
             touchpad_came_back();
+            tailmon_session_event(wp == (WPARAM)WTS_SESSION_UNLOCK ? TP_EV_UNLOCK : TP_EV_RESUME);
         }
         return 0;
     case WM_INPUT:

@@ -792,6 +792,7 @@ void app_reload_config(BOOL notify)
     shutdown_config_changed();
     secretary_config_changed();
     zsync_config_changed();
+    tailmon_presence_config_changed();
     tray_update();
     touchpad_update();
     app_log(L"config: reloaded");
@@ -883,6 +884,10 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
             zsync_on_timer();
             return 0;
         }
+        if (wp == TAILMON_TIMER) {
+            tailmon_presence_on_timer();
+            return 0;
+        }
         break;
     case WM_APP_TRAY:
         tray_on_message(wp, lp);
@@ -923,6 +928,12 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
     case WM_APP_ZSYNC_DONE:
         zsync_on_done(lp);
         return 0;
+    case WM_APP_TAILMON_DONE:
+        tailmon_presence_on_done(lp);
+        return 0;
+    case WM_APP_TAILMON_EVENT:
+        tailmon_presence_event((int)wp);
+        return 0;
     case WM_TIMECHANGE:
         shutdown_time_changed();
         return 0;
@@ -947,6 +958,9 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
         hint_shutdown();
         // Stop input first: its movement thread calls into UIA until joined.
         input_stop();
+        // Before the secretary shuts down: its presence helpers are still live,
+        // and no UI Automation runs while Tailmon is moved off.
+        tailmon_presence_stop();
         secretary_shutdown();
         uia_stop();
         // After input_stop: the wait for the quit hotkey's keys blocks no hook.
@@ -1056,6 +1070,7 @@ int main(void)
     }
     secretary_init();
     zsync_start();
+    tailmon_presence_start();
 
     // Without UI Automation only hint_mode = grid opens anything.
     if (!uia_start())

@@ -83,8 +83,11 @@
 #define WM_APP_SECRETARY_PAGE   (WM_APP + 31) // wParam = browser request, lParam = malloc'd BrowserPage* or NULL;
                                               // -> secretary_page_result (frees it)
 #define WM_APP_ZSYNC_DONE       (WM_APP + 33) // lParam = malloc'd zsync job; -> zsync_on_done (frees it)
+#define WM_APP_TAILMON_DONE     (WM_APP + 34) // lParam = malloc'd tailmon_presence result; -> tailmon_presence_on_done
+#define WM_APP_TAILMON_EVENT    (WM_APP + 35) // wParam = TP_EV_* from input.c (unlock, resume, not from the hook)
 #define SECRETARY_FAREWELL_TIMER  201 // on g_main_wnd, for user-requested quit
 #define ZSYNC_TIMER               202 // on g_main_wnd: next shortcut sync with z (zsync.c)
+#define TAILMON_TIMER             203 // on g_main_wnd: renew and periodic checks (tailmon_presence.c)
 
 // ---------------------------------------------------------------------------
 // Keys
@@ -177,6 +180,9 @@ typedef struct {
     WCHAR secretary_extra[SECRETARY_EXTRA_SHEETS][MAX_PATH];
     SecretaryShortcut secretary_shortcuts[SECRETARY_SLOTS];
     WCHAR secretary_sync_folder[MAX_PATH]; // shortcuts are mirrored to <folder>\vim mouse shortcuts.ini; empty = find Google Drive, off = never
+    int   secretary_cross_device; // 1 = Tailmon lives on one device at a time across this PC and
+                                    // the phone through z (needs the z device key); default 1.
+                                    // 0 = she is always shown here.
 
     // [mouse]  speeds in physical px per second; scroll in wheel-delta units per second
     double speed;              // default 600
@@ -507,6 +513,27 @@ void zsync_start(void);           // after secretary_init: first sync in 3 s
 void zsync_config_changed(void);  // after every settings reload: sync soon if the slots changed
 void zsync_on_timer(void);        // ZSYNC_TIMER
 void zsync_on_done(LPARAM lp);    // WM_APP_ZSYNC_DONE
+
+// The secretary's presence across devices. tailmon_presence.c (PC side) calls
+// these; the lead implements them in secretary.c. All on the UI thread.
+void secretary_presence_leave(void);            // walk off the nearest edge and hide (the program keeps running)
+void secretary_presence_arrive(const char *state_json); // walk in from an edge; state_json may be NULL
+int  secretary_presence_state(char *buf, int cap);      // length of a JSON object <= cap, 0 if none
+BOOL secretary_presence_hidden(void);           // she is hidden by a leave
+
+// tailmon_presence.c: Tailmon on one device at a time across this PC and the
+// phone (the z database document tailmon/presence) when the z device key is on
+// this PC, [secretary] cross_device = on (default) and the secretary is enabled.
+// HTTP runs on worker threads; the UI thread only applies the answers.
+enum { TP_EV_UNLOCK = 1, TP_EV_RESUME, TP_EV_ON, TP_EV_OFF, TP_EV_INPUT };
+void tailmon_presence_start(void);          // after secretary_init and zsync_start
+void tailmon_presence_stop(void);           // before secretary_shutdown; bounded waits
+void tailmon_presence_config_changed(void); // after every settings reload
+void tailmon_presence_event(int ev);        // TP_EV_*: session unlock, resume, secretary on/off
+void tailmon_presence_on_timer(void);       // TAILMON_TIMER: renew and periodic checks
+void tailmon_presence_send(void);           // tray "send to phone": send her to the phone
+BOOL tailmon_presence_can_send(void);       // active and this PC owns her
+void tailmon_presence_on_done(LPARAM lp);   // WM_APP_TAILMON_DONE
 void secretary_editor_open(void);
 void secretary_editor_close(void);
 BOOL secretary_editor_message(MSG *message);

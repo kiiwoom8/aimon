@@ -561,6 +561,7 @@ void config_set_defaults(Config *c)
     c->secretary_play = 1;
     c->secretary_smooth = 1;
     c->secretary_shift_tap = 1;
+    c->secretary_cross_device = 1;
 
     parse_hotkey(L"Alt+F", &c->hint_hotkey);
     parse_hotkey(L"Ctrl+Alt+Q", &c->quit_hotkey);
@@ -894,6 +895,10 @@ static void process_secretary(Config *c, int line, const WCHAR *key, WCHAR *val)
     }
     if (_wcsicmp(key, L"shift_tap") == 0) {
         apply_bool(&c->secretary_shift_tap, line, key, val);
+        return;
+    }
+    if (_wcsicmp(key, L"cross_device") == 0) {
+        apply_bool(&c->secretary_cross_device, line, key, val);
         return;
     }
     if (_wcsicmp(key, L"sync_folder") == 0) path = c->secretary_sync_folder;
@@ -1753,6 +1758,8 @@ static void build_default_ini(WCHAR *buf, size_t cch)
             L"smooth = 1\r\n"
             L"; Shift twice opens the shortcuts (in a text field: hold Alt, Shift twice); 0 = off.\r\n"
             L"shift_tap = 1\r\n"
+            L"; Tailmon lives on one device at a time (this PC or the phone); 0 = always show her here.\r\n"
+            L"cross_device = 1\r\n"
             L"; Set slots 1 to 9 as label | claude or label | https://address.\r\n"
             L"; Shortcuts are shared with your other PCs through z (when paired) and a Google\r\n"
             L"; Drive folder (Drive for desktop). sync_folder = a folder, or off (no sharing).\r\n"
