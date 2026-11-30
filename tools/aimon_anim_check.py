@@ -189,7 +189,7 @@ def check_clip(path, spec, form, limits, reference=None, cadence=None):
                  f"(limit {limits['pivot_step'] * body:.1f} px): keep planted contacts on the pivot")
         if total > limits["pivot_total"]:
             fail(f"feet drift {total * body:.1f} px over the clip (limit {limits['pivot_total'] * body:.1f} px)")
-        if form and form.get("pivot"):
+        if form and form.get("pivot") and (not spec or spec["from"] == "stand"):   # other hubs stand elsewhere
             px, py = form["pivot"]
             first = ms_list[0]["contact"]
             if dist(first, (px, py)) > max(2.0, limits["pivot_total"] * body):
