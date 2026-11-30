@@ -658,9 +658,11 @@ static DWORD WINAPI cmd_worker(LPVOID param)
         TpResult *r;
         const char *v;
 
-        if (WaitForSingleObject(g_cmd_ev, 500) != WAIT_OBJECT_0) continue;
-        if (stopping()) break;
-        if (!dequeue(&c)) continue;
+        // Several enqueues can share one auto-reset event signal. Sleep only when the queue is empty.
+        if (!dequeue(&c)) {
+            WaitForSingleObject(g_cmd_ev, 500);
+            continue;
+        }
         if (!get_shared(key, sizeof(key))) { free(c.text); continue; }
 
         r = (TpResult *)calloc(1, sizeof(TpResult));
