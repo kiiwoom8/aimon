@@ -2417,6 +2417,37 @@ The pack is not in `vim.rc`, so vim.exe does not grow.
   now says the host places the window at `walk_at_x/y`, which follows
   drags, and feeds it back with `tm_core_set_pet_at`.
 
+### The phone's grab, and touch (2026-11-30)
+
+Kim, after the first phone build: "when i grab the character, unlike desktop
+in the app grabbing animation is not played". Cause in the core:
+`tm_select_picture` reported a held pose as its *key*, and a key carries
+`+ TM_POSE_COUNT` (144) when she faces right. The PC never noticed because it
+paints held poses from its own atlas by key; Android paints `TmFrame.frame`
+from the motion pack, so a right-facing grab drew motion frames 272-279
+(an unrelated transition) instead of the grab drawings 128-135.
+
+- `frame` / `frame2` are now always pose drawings (< 144) for held and
+  dissolving poses, with the mirror in `mirrored` and the new `mirrored2`
+  (the two pictures of a dissolve can face two ways). Routines and drawn
+  transitions are unchanged. The PC does not read these fields.
+- Touch hosts call the new `tm_core_set_touch(core, slop_px)`: the drag
+  threshold becomes the finger's touch slop (the mouse's 5 px at 96 dpi turned
+  most phone taps into drags), and once the grab starts (a drag, or a 160 ms
+  hold) she is eased in 180 ms to hang from the finger by the scruff (finger at
+  her horizontal centre, a fifth down from her top) and follows it there, so
+  the grab drawings are not under the finger. A lift without a drag counts as
+  a carry (lands where she hangs); a short tap stays a click. Not set = the
+  mouse behaviour, byte for byte.
+- `tools/core_sim.c`: drives the core like the phone (simulated clock and
+  finger; LZMS `motion.bin` on Windows, zlib `motion-z.bin` on Linux) and
+  fails unless every held grab tick is painted from its own drawing, facing
+  left and right, and with `--touch` she hangs from the finger and a tap with
+  5 px of jitter stays a tap. Before the fix: 0 of 45 right-facing grab ticks
+  were drawn right. After: 45 of 45 both ways, 36 of 36 lifted ticks on the
+  finger. `release.yml` runs it on every push. `--dump DIR [--poses]` writes
+  the painted pictures for a look.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -2608,6 +2639,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 151 | This commit | 11-28 | Tailmon | Add drawn entry, middle, and recovery poses and connect some adjacent idle routines | Kim requested more frames and smoother bridges between actions |
 | 152 | `bd8589d` | 11-28 | Tailmon | Carry the floor contact, not the box centre, through ghosted intervals; hold the neighbouring drawing when the halfway frame is clean | Kim found the new routines mostly awkward; 40 of 192 intervals cannot be interpolated |
 | 153 | This commit | 11-28 | Tailmon | Use 40 drawn halfway poses in the gaps RIFE cannot follow, each fitted to its neighbours | Kim had GPT Image draw them after the routines still snapped |
+| 154 | This commit | 11-30 | Tailmon | Report held poses as drawings, not keys (right-facing grab on Android); touch slop and lift (`tm_core_set_touch`); `tools/core_sim.c` in the release CI | Kim: "grabbing animation is not played" in the app |
 
 ## 5. Lessons learned: rules not to break
 

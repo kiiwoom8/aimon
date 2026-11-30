@@ -52,7 +52,9 @@
  * Frame indices
  *   - A TmFrame.frame value in [0, TM_POSE_COUNT) is the drawing for pose
  *     "frame" (motion.bin's first TM_POSE_COUNT frames are the pose drawings,
- *     so frame index p == pose p).
+ *     so frame index p == pose p). A held or dissolving pose is always
+ *     reported this way, never as its key: the key's mirror half
+ *     (key >= TM_POSE_COUNT) goes to `mirrored` (`mirrored2` for frame2).
  *   - A value >= TM_POSE_COUNT is a motion.bin transition/routine frame; paint
  *     it with tm_motion_paint().
  *   - frame2 is -1 when there is no second picture. Otherwise the picture is a
@@ -226,7 +228,9 @@ typedef struct {
     uint32_t frame;              /* picture to draw (see frame indices above) */
     int32_t frame2;              /* second picture for a dissolve, or -1 */
     uint32_t dissolve;           /* 0..256 weight toward frame2 */
-    int mirrored;                /* flip the picture */
+    int mirrored;                /* flip the picture (frame) */
+    int mirrored2;               /* flip frame2 (a dissolve between a walking and a
+                                    seated drawing can face two ways) */
 } TmFrame;
 
 /* Platform interface. See the contract above for each callback. */
@@ -268,6 +272,13 @@ void tm_core_set_art(TmCore *core, uint32_t ready_mask, uint32_t tailmon_mask,
                      int bundled_accents);
 void tm_core_set_flags(TmCore *core, int animate, int atlas, int roam, int play,
                        int react, int enabled);
+/* Touch screens: slop_px > 0 is the finger's drag threshold (Android: ViewConfiguration
+ * touch slop) and turns on the lift: once her grab starts (a drag, or a hold of 160 ms) she
+ * is eased within 180 ms to hang from the finger by the scruff (finger at her horizontal
+ * centre, a fifth down from her top) and follows it there, so the grab drawings are not
+ * hidden under the finger. Release puts her down where she hangs (REACT_LAND); a short tap
+ * stays a click (REACT_CLICK). 0 (default) = mouse behaviour, unchanged. */
+void tm_core_set_touch(TmCore *core, int32_t slop_px);
 
 /* Load the VTM3 motion pack from memory (kept by the core). Returns nonzero on
  * success. w/h are the paint size (sprite size). */

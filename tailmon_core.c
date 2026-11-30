@@ -242,6 +242,10 @@ struct TmCore {
     BOOL grab_playing;
     DWORD grab_started;
     POINT press, press_at;
+    /* touch hosts (tm_core_set_touch): a finger-sized drag threshold and a lift that
+       makes her hang from the finger by the scruff while held, instead of hiding under it */
+    int32_t touch_slop;
+    POINT finger;
 
     /* hints */
     BOOL hint_waiting, hint_animate, hint_sleeping;
@@ -351,6 +355,7 @@ static BOOL sleepy_state(TmCore *c);
 static BOOL pet_available(TmCore *c, DWORD now);
 static void react(TmCore *c, int action);
 static int tm_handoff_step(TmCore *c, DWORD now);
+static void tm_touch_lift(TmCore *c, DWORD now);
 static DWORD tm_animation_now(TmCore *c);
 
 
@@ -2304,13 +2309,17 @@ static void tm_select_picture(TmCore *c, PoseCue cue, int key, TmFrame *out)
                 return;
             }
         }
-        /* fall back to a dissolve between pose and next pose */
-        out->frame = (uint32_t)key;
-        out->frame2 = next_key;
+        /* fall back to a dissolve between pose and next pose. frame/frame2 are pose drawings
+           (< POSE_COUNT); the mirror half of each key goes to mirrored / mirrored2. Before
+           2026-11-30 the keys themselves were reported, so a right-facing pose (key + POSE_COUNT)
+           named an unrelated motion frame and Android painted that (no grab animation). */
+        out->frame = (uint32_t)(key >= POSE_COUNT ? key - POSE_COUNT : key);
+        out->frame2 = next_key >= POSE_COUNT ? next_key - POSE_COUNT : next_key;
+        out->mirrored2 = next_key >= POSE_COUNT;
         out->dissolve = (uint32_t)cue.phase;
         return;
     }
-    out->frame = (uint32_t)key;
+    out->frame = (uint32_t)(key < 0 ? 0 : key >= POSE_COUNT ? key - POSE_COUNT : key);
 }
 
 /* Reproduce the "prepare the next drawing" hint the Windows paint path used to
@@ -2605,6 +2614,13 @@ void tm_core_tick(TmCore *c, TmFrame *out)
     out->walk_y = c->walk_y;
 
     cue = pinned && !c->hint_sleeping ? hint_pose(c, now) : animated_pose(c, now);
+    if (c->touch_slop && c->grab_playing) {
+        tm_touch_lift(c, now);
+        out->x = c->pet_at.x;
+        out->y = c->pet_at.y;
+        out->walk_at_x = c->anchor.x;
+        out->walk_at_y = c->anchor.y;
+    }
     key = pose_key_for(c, cue.pose);
     out->cue.pose = cue.pose;
     out->cue.duration = cue.duration;
@@ -2664,12 +2680,64 @@ void tm_core_press(TmCore *c, int32_t x, int32_t y, int routed)
     c->last_activity = c->press_started = tm_animation_now(c);
     c->grab_playing = FALSE;
     c->press_at = c->pet_at;
+    c->finger.x = x;
+    c->finger.y = y;
+}
+
+/* Where a held pet hangs from a finger: the scruff, centred, a fifth down from her top. */
+static POINT tm_touch_hold(TmCore *c)
+{
+    int height = c->atlas && c->animate ? c->sprite.size.cy : tm_layout_height(c);
+    POINT at;
+    at.x = c->finger.x - c->sprite.size.cx / 2;
+    at.y = c->finger.y - height / 5;
+    at.x = clamp(at.x, c->screen.left, c->screen.right - c->sprite.size.cx);
+    at.y = clamp(at.y, c->screen.top, c->screen.bottom - height);
+    return at;
+}
+
+/* Touch lift, once per tick while held: ease from where the press found her to hanging from
+   the finger over 180 ms (smoothstep), then follow the finger there. */
+static void tm_touch_lift(TmCore *c, DWORD now)
+{
+    POINT base, hold;
+    double k;
+    int height;
+    if (!c->touch_slop || !c->pressed || !c->grab_playing) return;
+    height = c->atlas && c->animate ? c->sprite.size.cy : tm_layout_height(c);
+    k = (double)(now - c->grab_started) / 180.0;
+    if (k > 1.0) k = 1.0;
+    k = k * k * (3.0 - 2.0 * k);
+    base.x = c->press_at.x + c->finger.x - c->press.x;
+    base.y = c->press_at.y + c->finger.y - c->press.y;
+    hold = tm_touch_hold(c);
+    c->anchor.x = base.x + (LONG)lround((hold.x - base.x) * k);
+    c->anchor.y = base.y + (LONG)lround((hold.y - base.y) * k);
+    c->anchor.x = clamp(c->anchor.x, c->screen.left, c->screen.right - c->sprite.size.cx);
+    c->anchor.y = clamp(c->anchor.y, c->screen.top, c->screen.bottom - height);
+    c->pet_at = c->anchor;
+}
+
+void tm_core_set_touch(TmCore *c, int32_t slop_px)
+{
+    c->touch_slop = slop_px > 0 ? slop_px : 0;
 }
 
 void tm_core_drag(TmCore *c, int32_t x, int32_t y)
 {
-    if (!c->dragging && (abs(x - (int)c->press.x) >= tm_px(c, 5) ||
-                         abs(y - (int)c->press.y) >= tm_px(c, 5))) {
+    int32_t slop = c->touch_slop ? c->touch_slop : tm_px(c, 5);
+    c->finger.x = x;
+    c->finger.y = y;
+    if (c->touch_slop) {   /* the lift places her (tm_touch_lift, every tick) */
+        if (!c->dragging && (abs(x - (int)c->press.x) >= slop || abs(y - (int)c->press.y) >= slop)) {
+            c->dragging = TRUE;
+            c->reaction = REACT_NONE;
+            c->command_pose = 0;
+        }
+        return;
+    }
+    if (!c->dragging && (abs(x - (int)c->press.x) >= slop ||
+                         abs(y - (int)c->press.y) >= slop)) {
         c->dragging = TRUE;
         c->reaction = REACT_NONE;
         c->command_pose = 0;
@@ -2687,6 +2755,10 @@ void tm_core_release(TmCore *c, int32_t x, int32_t y)
 {
     if (!c->pressed) return;
     tm_core_drag(c, x, y);
+    if (c->touch_slop && c->grab_playing && !c->dragging) {
+        /* lifted and put down on the spot: counts as being carried */
+        c->dragging = TRUE;
+    }
     c->pressed = c->routed_press = FALSE;
     if (c->dragging) {
         c->dragging = FALSE;
