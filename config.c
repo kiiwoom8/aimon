@@ -1756,7 +1756,7 @@ static void build_default_ini(WCHAR *buf, size_t cch)
             L"play = 1\r\n"
             L"; Every display refresh shows its own image, eased between drawings; 0 = hold drawings.\r\n"
             L"smooth = 1\r\n"
-            L"; Shift twice opens the shortcuts (in a text field: hold Alt, Shift twice); 0 = off.\r\n"
+            L"; Shift twice opens the shortcuts, in a text field too; 0 = off.\r\n"
             L"shift_tap = 1\r\n"
             L"; Tailmon lives on one device at a time (this PC or the phone); 0 = always show her here.\r\n"
             L"cross_device = 1\r\n"

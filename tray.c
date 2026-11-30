@@ -42,6 +42,8 @@ static const WCHAR HELP_TITLE[] =
 #define IDM_SD_CANCEL  1017
 #define IDM_SEND_PHONE 1018
 #define IDM_PAIR       1019
+#define IDM_LOGIN      1020
+#define IDM_EXP        1021
 
 #define HELP_MAX_ROWS  69
 #define HELP_INF       0x3fffffff
@@ -707,6 +709,30 @@ void tray_show_menu(POINT pt)
     append_item(menu, IDM_SEND_PHONE, L"\ud3f0\uc73c\ub85c \ubcf4\ub0b4\uae30", NULL, FALSE);
     if (!tailmon_presence_can_send())
         EnableMenuItem(menu, IDM_SEND_PHONE, MF_BYCOMMAND | MF_GRAYED);
+    {
+        AimonId id;
+        WCHAR who[220], mail[130];
+        int exp = tailmon_presence_exp();
+        BOOL have = aimon_identity(&id);
+        if (aimon_login_running())
+            lstrcpynW(who, L"Google 로그인 중... (브라우저에서 계속)", 220);
+        else if (have && id.email[0] &&
+                 MultiByteToWideChar(CP_UTF8, 0, id.email, -1, mail, 130) > 0)
+            _snwprintf(who, 220, L"Google 계정: %ls (바꾸기...)", mail);
+        else
+            lstrcpynW(who, L"Google 계정으로 로그인...", 220);
+        who[219] = 0;
+        ZeroMemory(&id, sizeof(id));
+        append_item(menu, IDM_LOGIN, who, NULL, FALSE);
+        if (aimon_login_running())
+            EnableMenuItem(menu, IDM_LOGIN, MF_BYCOMMAND | MF_GRAYED);
+        if (exp >= 0) {
+            _snwprintf(who, 220, L"Tailmon EXP %d", exp);
+            who[219] = 0;
+            append_item(menu, IDM_EXP, who, NULL, FALSE);
+            EnableMenuItem(menu, IDM_EXP, MF_BYCOMMAND | MF_GRAYED);
+        }
+    }
     append_item(menu, IDM_PAIR, L"기기 연결 (폰, 다른 PC)...", NULL, FALSE);
     append_shutdown_menu(menu);
     append_item(menu, IDM_QUIT, L"Quit", NULL, FALSE);
@@ -782,6 +808,9 @@ BOOL tray_on_command(WORD id)
         return TRUE;
     case IDM_SEND_PHONE:
         tailmon_presence_send();
+        return TRUE;
+    case IDM_LOGIN:
+        aimon_login_start();
         return TRUE;
     case IDM_PAIR:
         aimon_pair_open();
@@ -1053,7 +1082,7 @@ static void build_help_rows(void)
         help_add_header(L"Desktop secretary");
         help_add_row(L"Click / drag", L"Open shortcuts / move the secretary");
         if (g_cfg.secretary_shift_tap)
-            help_add_row(L"Shift twice", L"Open or close the shortcuts (in a text field: Alt + Shift twice)");
+            help_add_row(L"Shift twice", L"Open or close the shortcuts (in a text field too)");
         help_add_row(L"1-9 / Esc", L"Open a full-screen shortcut / close the bubble");
         help_add_row(L"Tab / Shift+Tab", L"Move between bubble actions and use Enter to select");
         help_add_row(L"Right-click", L"Open this same Vim tray menu");

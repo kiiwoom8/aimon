@@ -2890,13 +2890,13 @@ static void react_to_command(UINT vk, BOOL captured)
     secretary_command(command);
 }
 
-// [secretary] shift_tap: Shift tapped twice opens or closes Tailmon's bubble.
-// A tap is Shift down and up alone, in under SHIFT_TAP_MS; the second must
-// come up within SHIFT_TAP_MS of the first. In a text field, where a lone
-// double Shift may be typing, Alt must be held through both taps. Any other
-// key or a mouse button in between starts over. It only watches: the keys
-// still reach the app and nothing is injected.
-static BOOL  s_tap_shift_down, s_tap_alone, s_tap_first, s_tap_alt;
+// [secretary] shift_tap: Shift tapped twice opens or closes Tailmon's bubble,
+// in a text field too (no Alt needed since 2026-11-30: typing never taps a
+// lone Shift twice in 400 ms). A tap is Shift down and up alone, in under
+// SHIFT_TAP_MS; the second must come up within SHIFT_TAP_MS of the first.
+// Any other key or a mouse button in between starts over. It only watches:
+// the keys still reach the app and nothing is injected.
+static BOOL  s_tap_shift_down, s_tap_alone, s_tap_first;
 static DWORD s_tap_down_time, s_tap_up_time, s_tap_last_down;
 static volatile LONG s_tap_clicked; // mouse hook: a button went down
 
@@ -2905,10 +2905,7 @@ static void shift_tap_watch(UINT vk, BOOL down, DWORD time)
     BOOL shift = vk == VK_LSHIFT || vk == VK_RSHIFT || vk == VK_SHIFT;
 
     if (InterlockedExchange(&s_tap_clicked, 0)) s_tap_first = s_tap_alone = FALSE;
-    if (vk == VK_LMENU || vk == VK_RMENU || vk == VK_MENU) {
-        s_tap_alt = down;
-        return;
-    }
+    if (vk == VK_LMENU || vk == VK_RMENU || vk == VK_MENU) return;   // Alt + Shift twice still works
     if (!shift) {
         if (down) s_tap_alone = s_tap_first = FALSE;
         return;
@@ -2933,11 +2930,7 @@ static void shift_tap_watch(UINT vk, BOOL down, DWORD time)
     }
     if (!s_tap_alone || time - s_tap_down_time > SHIFT_TAP_MS ||
         !g_cfg.secretary_enabled || !g_cfg.secretary_shift_tap ||
-        flag_get(&s_paused) || flag_get(&s_locked) || flag_get(&s_capture) ||
-        // An open bubble has the focus, but the focus state still holds
-        // the app's text field (our own windows are never asked): a plain
-        // double Shift closes it.
-        (!s_tap_alt && !secretary_bubble_open() && uia_focus_state() == FOCUS_TEXT)) {
+        flag_get(&s_paused) || flag_get(&s_locked) || flag_get(&s_capture)) {
         s_tap_first = FALSE;
         return;
     }
@@ -5005,7 +4998,15 @@ static void tailmon_session_event(int ev)
 }
 
 static PVOID s_display_note = NULL;  // RegisterPowerSettingNotification handle
-static int   s_display_state = -1;   // last GUID_CONSOLE_DISPLAY_STATE (-1 = none yet)
+static volatile LONG s_display_state = -1; // last GUID_CONSOLE_DISPLAY_STATE (-1 = none yet, 0 = off)
+static volatile LONG s_session_away;  // locked or disconnected
+
+// The screen is lit and the session is in front (Tailmon's exp counts only then; any thread).
+BOOL input_screen_on(void)
+{
+    return InterlockedCompareExchange(&s_display_state, 0, 0) != 0 &&
+           !InterlockedCompareExchange(&s_session_away, 0, 0);
+}
 
 static void display_note_register(HWND hwnd)
 {
@@ -5040,7 +5041,7 @@ static void display_state_changed(const PowerSettingNote *note)
     state = (int)value;
     if (state == 1 && s_display_state == 0)
         touchpad_came_back();
-    s_display_state = state;
+    InterlockedExchange(&s_display_state, state);
 }
 
 static LRESULT CALLBACK power_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -5063,11 +5064,14 @@ static LRESULT CALLBACK power_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
     case WM_WTSSESSION_CHANGE:
         if (wp == (WPARAM)WTS_SESSION_LOCK ||
             wp == (WPARAM)WTS_CONSOLE_DISCONNECT ||
-            wp == (WPARAM)WTS_REMOTE_DISCONNECT)
+            wp == (WPARAM)WTS_REMOTE_DISCONNECT) {
+            InterlockedExchange(&s_session_away, 1);
             suspend_input();
+        }
         else if (wp == (WPARAM)WTS_SESSION_UNLOCK ||
                  wp == (WPARAM)WTS_CONSOLE_CONNECT ||
                  wp == (WPARAM)WTS_REMOTE_CONNECT) {
+            InterlockedExchange(&s_session_away, 0);
             resume_input();
             touchpad_came_back();
             tailmon_session_event(wp == (WPARAM)WTS_SESSION_UNLOCK ? TP_EV_UNLOCK : TP_EV_RESUME);

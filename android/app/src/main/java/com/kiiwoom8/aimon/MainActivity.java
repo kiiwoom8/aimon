@@ -20,7 +20,7 @@ public final class MainActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private LinearLayout panel;
     private TextView status;
-    private Button overlay, showCode, join;
+    private Button overlay, showCode, join, login;
     private boolean pendingOverlay, busy;
 
     @Override public void onCreate(Bundle state) {
@@ -42,8 +42,18 @@ public final class MainActivity extends Activity {
             }
         });
         button("바로가기", v -> startActivity(new Intent(this, ShortcutsActivity.class)));
+        text("Google 계정", 22);
+        text("PC와 폰에서 같은 Google 계정으로 로그인하면 펫, 경험치, 바로가기를 함께 써요. 펫은 한 번에 한 기기에만 나타나요.", 16);
+        login = button("", v -> run(() -> {
+            String email = Account.login(this, url -> runOnUiThread(() -> {
+                status.setText("브라우저에서 Google 로그인을 마치고 '연결'을 누르세요…");
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            }));
+            TailmonService.keyChanged(this);
+            return email + " 계정으로 로그인됐어요.";
+        }));
         text("기기 연결", 22);
-        text("PC의 바로가기를 가져오려면 PC 트레이에서 기기 연결을 열고, 이 폰에 PC 코드를 입력하세요.", 16);
+        text("로그인 대신 코드로도 연결할 수 있어요: PC 트레이에서 기기 연결을 열고, 이 폰에 PC 코드를 입력하세요.", 16);
         join = button("다른 기기의 코드 입력", v -> askCode());
         showCode = button("이 폰의 연결 코드 보기", v -> run(() -> {
             Account.Id id = Account.ensure(this);
@@ -53,8 +63,10 @@ public final class MainActivity extends Activity {
         status = text("", 18);
         run(() -> {
             Account.Id id = Account.ensure(this);
-            int devices = Account.request(this, id, "whoami", new JSONArray(), 30000).getJSONArray("devices").length();
-            return "연결된 기기 " + devices + "대";
+            org.json.JSONObject who = Account.request(this, id, "whoami", new JSONArray(), 30000);
+            int devices = who.getJSONArray("devices").length();
+            String email = who.optString("email");
+            return (email.isEmpty() ? "Google 로그인 전" : email) + " · 기기 " + devices + "대 · EXP " + who.optLong("exp");
         });
     }
 
@@ -110,7 +122,9 @@ public final class MainActivity extends Activity {
 
     private void refresh() {
         overlay.setText(TailmonService.enabled(this) ? "다른 앱 위의 펫 끄기" : "다른 앱 위에 펫 표시");
-        showCode.setEnabled(!busy); join.setEnabled(!busy);
+        showCode.setEnabled(!busy); join.setEnabled(!busy); login.setEnabled(!busy);
+        String email = Account.email(this);
+        login.setText(email.isEmpty() ? "Google 계정으로 로그인" : email + " (다른 계정으로 바꾸기)");
     }
 
     @Override protected void onResume() {

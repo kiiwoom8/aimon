@@ -3,12 +3,19 @@
 Makes two throwaway accounts (a "PC" and a "phone"), pairs the phone into the PC's account with a code, and checks
 presence (claim, renew, send, stale renew refused), the slots document (put, get, baseSeq conflict), `wait` waking
 within a second of a write made by the other device, a wrong code refused, and that forgetting the last device
-removes the account (its key is refused afterwards). Every test device is forgotten at the end, so nothing stays on
-the server. Keys are never printed.
+removes the account (its key is refused afterwards). Google sign-in: the PC signs in (its unsigned account becomes
+the Google account's), a third device signs in with the same address and lands in that account, a forged signature
+is refused; the sign-in page's signature is made here with the shared secret (~/.config/aimon/login-secret) for a
+made-up address. Exp: 1 per 60 s on screen, never more than the time that passed (waits 61 s). Every test device is
+forgotten at the end, so nothing stays on the server. Keys are never printed.
 
     python -X utf8 tools/server_test.py [URL]
 """
+import hashlib
+import hmac
 import json
+import os
+import secrets
 import sys
 import threading
 import time
@@ -113,6 +120,49 @@ def main() -> int:
               json.dumps(w)[:200])
         check("wait answers within 2.5 s of the write", late < 2.5 + 1.0, f"{late:.1f} s after the write (includes the call's own return)")
         check("wait carries presence", (w.get("presence") or {}).get("owner") == pc["device"])
+
+        # Google sign-in (the page's part done here with the shared secret)
+        secret = open(os.path.expanduser("~/.config/aimon/login-secret"), encoding="ascii").read().strip()
+        email = f"aimon-test-{secrets.token_hex(4)}@test.invalid"
+
+        def signed(nonce, addr):
+            ts = str(int(time.time() * 1000))
+            return [nonce, addr, ts, hmac.new(secret.encode(), f"{nonce}\n{addr}\n{ts}".encode(), hashlib.sha256).hexdigest()]
+
+        st = ok("loginStart", "pc", "TEST-PC", key=pc["key"])
+        check("loginStart gives the sign-in page", st["url"].startswith("https://script.google.com/macros/s/") and st["nonce"] in st["url"])
+        check("loginPoll pending before sign-in", ok("loginPoll", st["nonce"], 0, key=pc["key"]).get("pending") is True)
+        forged = signed(st["nonce"], email)
+        forged[3] = "0" * 64
+        bad = call("loginDone", *forged)
+        check("forged sign-in refused", not bad.get("ok") and bad["error"].startswith("auth"), str(bad))
+        ok("loginDone", *signed(st["nonce"], email))
+        got = ok("loginPoll", st["nonce"], 5000, key=pc["key"])
+        check("first sign-in keeps the pc's account", got.get("already") is True and got["email"] == email, str(got))
+        check("whoami shows the address", ok("whoami", key=pc["key"])["email"] == email)
+        tab = ok("register", "android", "Test tablet")
+        keys.append(tab["key"])
+        st2 = ok("loginStart", "android", "Test tablet", key=tab["key"])
+        ok("loginDone", *signed(st2["nonce"], email))
+        moved = ok("loginPoll", st2["nonce"], 5000, key=tab["key"])
+        keys.remove(tab["key"])
+        keys.append(moved["key"])
+        check("same address signs in to the same account", moved["account"] == pc["account"] and moved["email"] == email)
+        again = call("loginPoll", st2["nonce"], 0, key=moved["key"])
+        check("a sign-in works once", not again.get("ok"), str(again))
+
+        # exp: the pc holds her (sent back above); 1 per 60 s on screen, capped by the time that passed
+        pres = ok("presence", key=pc["key"])
+        check("pc holds her for the exp test", pres["owner"] == pc["device"], pres.get("owner"))
+        exp0 = pres.get("exp", 0)
+        r0 = ok("renew", pres["seq"], "", 0, key=pc["key"])
+        time.sleep(61)
+        r1 = ok("renew", pres["seq"], "", 10 ** 9, key=pc["key"])
+        check("61 s on screen = 1 exp", r1["exp"] == exp0 + 1, f"{exp0} -> {r1.get('exp')}")
+        r2 = ok("renew", pres["seq"], "", 10 ** 9, key=pc["key"])
+        check("exp never runs ahead of the clock", r2["exp"] == r1["exp"], f"{r1.get('exp')} -> {r2.get('exp')}")
+        check("whoami shows the exp", ok("whoami", key=moved["key"])["exp"] == r2["exp"])
+        del r0
 
         f = ok("forget", phone["device"], key=pc["key"])
         check("pc forgets the phone", f["forgotten"] == phone["device"])

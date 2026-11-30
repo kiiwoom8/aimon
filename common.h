@@ -515,9 +515,9 @@ BOOL secretary_save_setting(int slot, const SecretaryShortcut *entry, int roam);
 // aimon_net.c: this PC on the Aimon server (docs/SERVER.md). Identity in %APPDATA%\Aimon\device.
 #define AIMON_HOST L"script.google.com"
 #define AIMON_PATH L"/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec"
-typedef struct { char key[96]; char device[48]; char account[48]; } AimonId;
+typedef struct { char key[96]; char device[48]; char account[48]; char email[128]; } AimonId;  // email: "" before Google sign-in
 typedef struct { char *p; size_t len, cap; BOOL failed; } AimonBuf;
-enum { AIMON_RES_REGISTER = 1, AIMON_RES_CODE, AIMON_RES_JOIN };
+enum { AIMON_RES_REGISTER = 1, AIMON_RES_CODE, AIMON_RES_JOIN, AIMON_RES_LOGIN };
 BOOL  aimon_identity(AimonId *out);               // any thread; FALSE when not registered yet
 void  aimon_net_start(void);                      // UI thread, before zsync_start: registers once if needed
 char *aimon_post(const char *body, char *why, int cch);   // workers only: malloc'd answer or NULL
@@ -529,6 +529,8 @@ void  aimon_set_device_count(int n);              // any thread
 void  aimon_pair_code(void);                      // asks for a code; -> aimon_pair_show_code
 void  aimon_pair_join(const char *digits);        // joins the account of a code; -> aimon_pair_joined
 void  aimon_on_done(LPARAM lp);                   // WM_APP_AIMON_DONE
+void  aimon_login_start(void);                    // UI thread: Google sign-in in the browser; -> balloon
+BOOL  aimon_login_running(void);
 void  aimon_identity_changed(BOOL new_account);   // UI thread: restart sync and presence with the identity
 // aimon_pair.c: the "기기 연결" window (UI thread).
 void  aimon_pair_open(void);
@@ -564,6 +566,8 @@ void tailmon_presence_event(int ev);        // TP_EV_*: session unlock, resume, 
 void tailmon_presence_on_timer(void);       // TAILMON_TIMER: renew and periodic checks
 void tailmon_presence_send(void);           // tray "send to phone": send her to the phone
 BOOL tailmon_presence_can_send(void);       // active and this PC owns her
+int  tailmon_presence_exp(void);            // the pet's exp from the last presence answer, -1 = not known
+BOOL input_screen_on(void);                 // input.c: display lit and session in front (any thread)
 void tailmon_presence_on_done(LPARAM lp);   // WM_APP_TAILMON_DONE
 void tailmon_presence_identity_changed(void); // registered or joined another account: start over
 void secretary_editor_open(void);

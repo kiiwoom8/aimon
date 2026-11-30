@@ -1,7 +1,9 @@
 // aimon_net.c - this PC's identity on the Aimon server (docs/SERVER.md) and the calls every module shares.
 //
 // Identity: %APPDATA%\Aimon\device (three lines: device key "ak1.<64 hex>", device id "pc:<12 hex>", account
-// id), written atomically (temp file + MoveFileEx). No file yet and syncing wanted (cross_device or the slot
+// id, and a fourth with the Google address once signed in), written atomically (temp file + MoveFileEx).
+// Google sign-in (tray): loginStart, the sign-in page in the default browser, loginPoll until the page is done;
+// the PC then has a key in that Google account (docs/SERVER.md). No file yet and syncing wanted (cross_device or the slot
 // sync on): a worker registers this PC once, as an account of its own, named after %COMPUTERNAME%. Another
 // device joins that account with a code from aimon_pair_code; this PC joins another account with
 // aimon_pair_join (then its old account is left and the slot sync starts fresh). A key the server refuses
@@ -14,6 +16,7 @@
 
 #include <wininet.h>
 #include <shlobj.h>
+#include <shellapi.h>
 #ifndef SHGFP_TYPE_CURRENT
 #define SHGFP_TYPE_CURRENT 0
 #endif
@@ -27,6 +30,7 @@
 static CRITICAL_SECTION g_id_cs;
 static BOOL g_id_cs_ready;
 static volatile LONG g_registering;
+static volatile LONG g_logging_in;
 static volatile LONG g_devices;   // devices in the account, from the last wait answer (0 = unknown)
 
 static void wipe(void *p, size_t n)
@@ -64,7 +68,7 @@ BOOL aimon_identity(AimonId *out)
 {
     WCHAR path[MAX_PATH];
     HANDLE f;
-    char buf[512], *line[3], *p;
+    char buf[640], *line[4], *p;
     DWORD got = 0;
     int i;
 
@@ -78,29 +82,31 @@ BOOL aimon_identity(AimonId *out)
     }
     id_unlock();
     buf[got] = 0;
-    for (p = buf, i = 0; i < 3; ++i) {
+    for (p = buf, i = 0; i < 4; ++i) {
         line[i] = p;
         while (*p && *p != '\r' && *p != '\n') ++p;
         while (*p == '\r' || *p == '\n') *p++ = 0;
     }
     if (strncmp(line[0], "ak1.", 4) != 0 || strlen(line[0]) >= sizeof(out->key) || !printable(line[0]) ||
         strncmp(line[1], "pc:", 3) != 0 || strlen(line[1]) >= sizeof(out->device) || !printable(line[1]) ||
-        strlen(line[2]) >= sizeof(out->account) || !printable(line[2])) {
+        strlen(line[2]) >= sizeof(out->account) || !printable(line[2]) ||
+        strlen(line[3]) >= sizeof(out->email) || (line[3][0] && (!printable(line[3]) || !strchr(line[3], '@')))) {
         wipe(buf, sizeof(buf));
         return FALSE;
     }
     strcpy(out->key, line[0]);
     strcpy(out->device, line[1]);
     strcpy(out->account, line[2]);
+    strcpy(out->email, line[3]);
     wipe(buf, sizeof(buf));
     return TRUE;
 }
 
-static BOOL write_identity(const char *key, const char *device, const char *account)
+static BOOL write_identity(const char *key, const char *device, const char *account, const char *email)
 {
     WCHAR path[MAX_PATH], tmp[MAX_PATH], dir[MAX_PATH], *slash;
     HANDLE f;
-    char buf[512];
+    char buf[640];
     DWORD put = 0;
     int n;
     BOOL ok = FALSE;
@@ -108,7 +114,7 @@ static BOOL write_identity(const char *key, const char *device, const char *acco
     if (!id_path(path, MAX_PATH, FALSE) || !id_path(tmp, MAX_PATH, TRUE)) return FALSE;
     lstrcpynW(dir, path, MAX_PATH);
     if ((slash = wcsrchr(dir, L'\\')) != NULL) { *slash = 0; CreateDirectoryW(dir, NULL); }
-    n = snprintf(buf, sizeof(buf), "%s\r\n%s\r\n%s\r\n", key, device, account);
+    n = snprintf(buf, sizeof(buf), "%s\r\n%s\r\n%s\r\n%s\r\n", key, device, account, email ? email : "");
     if (n <= 0 || n >= (int)sizeof(buf)) return FALSE;
     id_lock();
     f = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -274,6 +280,8 @@ typedef struct {
     char why[200];
     char code[16];            // pairCode
     long long expires_in;     // ms the code still lives
+    char email[128];          // login: the Google address
+    BOOL new_account;         // login: the PC moved into another account
 } AimonResult;
 
 static void pc_name(char *out, int cch)
@@ -289,15 +297,16 @@ static void post_result(AimonResult *r)
     if (!g_main_wnd || !PostMessageW(g_main_wnd, WM_APP_AIMON_DONE, 0, (LPARAM)r)) free(r);
 }
 
-// register / pairJoin answer -> identity file. TRUE when written.
+// register / pairJoin / loginPoll answer -> identity file. TRUE when written.
 static BOOL take_identity(const char *resp, char *why, int cch)
 {
-    char key[96], dev[64], acct[64];
+    char key[96], dev[64], acct[64], mail[128];
     BOOL ok = FALSE;
+    if (!jget(resp, "email", mail, sizeof(mail)) || !printable(mail) || !strchr(mail, '@')) mail[0] = 0;
     if (aimon_ok(resp, why, cch) && jget(resp, "key", key, sizeof(key)) && jget(resp, "device", dev, sizeof(dev)) &&
         jget(resp, "account", acct, sizeof(acct)) && strncmp(key, "ak1.", 4) == 0 && strncmp(dev, "pc:", 3) == 0 &&
         printable(key) && printable(dev) && printable(acct))
-        ok = write_identity(key, dev, acct);
+        ok = write_identity(key, dev, acct, mail);
     else if (!why[0])
         snprintf(why, cch, "bad answer");
     wipe(key, sizeof(key));
@@ -386,6 +395,90 @@ static DWORD WINAPI pair_worker(LPVOID param)
     return 0;
 }
 
+// ---------------------------------------------------------------------------
+// Google sign-in (tray): the page opens in the default browser; this worker waits for it (15 minutes at most)
+
+#define LOGIN_MAX_MS (15 * 60 * 1000)
+
+static DWORD WINAPI login_worker(LPVOID param)
+{
+    AimonResult *r = (AimonResult *)calloc(1, sizeof(AimonResult));
+    AimonBuf body = {0};
+    AimonId id;
+    char *resp = NULL, name[128], nonce[80] = "", url[1024] = "";
+    WCHAR wurl[1024];
+    DWORD start = GetTickCount();
+    BOOL have, opened = FALSE;
+    (void)param;
+
+    if (!r) { InterlockedExchange(&g_logging_in, 0); return 0; }
+    r->kind = AIMON_RES_LOGIN;
+    have = aimon_identity(&id);
+    pc_name(name, sizeof(name));
+    aimon_buf_str(&body, "{\"fn\":\"loginStart\",\"args\":[\"pc\",");
+    aimon_buf_json(&body, name);
+    aimon_buf_str(&body, "]");
+    if (have) { aimon_buf_str(&body, ",\"t\":"); aimon_buf_json(&body, id.key); }
+    aimon_buf_str(&body, "}");
+    resp = body.failed ? NULL : aimon_post(body.p, r->why, sizeof(r->why));
+    if (resp && aimon_ok(resp, r->why, sizeof(r->why)) && jget(resp, "nonce", nonce, sizeof(nonce)) &&
+        jget(resp, "url", url, sizeof(url)) && strncmp(url, "https://script.google.com/", 26) == 0 && printable(nonce) &&
+        MultiByteToWideChar(CP_UTF8, 0, url, -1, wurl, 1024) > 0) {
+        HRESULT co = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        opened = (INT_PTR)ShellExecuteW(NULL, L"open", wurl, NULL, NULL, SW_SHOWNORMAL) > 32;
+        if (SUCCEEDED(co)) CoUninitialize();
+        if (!opened) snprintf(r->why, sizeof(r->why), "the browser did not open");
+    } else if (!r->why[0]) {
+        snprintf(r->why, sizeof(r->why), "bad answer");
+    }
+    if (body.p) wipe(body.p, body.len);
+    free(body.p);
+    free(resp);
+    resp = NULL;
+    while (opened && GetTickCount() - start < LOGIN_MAX_MS && g_main_wnd) {
+        AimonBuf poll = {0};
+        char why[200];
+        aimon_buf_str(&poll, "{\"fn\":\"loginPoll\",\"args\":[");
+        aimon_buf_json(&poll, nonce);
+        aimon_buf_str(&poll, ",20000]");
+        if (have) { aimon_buf_str(&poll, ",\"t\":"); aimon_buf_json(&poll, id.key); }
+        aimon_buf_str(&poll, "}");
+        resp = poll.failed ? NULL : aimon_post(poll.p, why, sizeof(why));
+        if (poll.p) wipe(poll.p, poll.len);
+        free(poll.p);
+        if (!resp) { Sleep(3000); continue; }   // offline for a moment: keep waiting
+        if (strstr(resp, "\"pending\":true")) { free(resp); resp = NULL; continue; }
+        if (!aimon_ok(resp, r->why, sizeof(r->why))) break;
+        if (!jget(resp, "email", r->email, sizeof(r->email)) || !printable(r->email)) r->email[0] = 0;
+        if (strstr(resp, "\"already\":true")) {   // this PC's account became the Google account's
+            r->ok = have && write_identity(id.key, id.device, id.account, r->email);
+        } else {
+            r->ok = take_identity(resp, r->why, sizeof(r->why));
+            r->new_account = TRUE;
+        }
+        break;
+    }
+    if (opened && !r->ok && !r->why[0]) snprintf(r->why, sizeof(r->why), "the sign-in was not finished in 15 minutes");
+    if (resp) wipe(resp, strlen(resp));
+    free(resp);
+    wipe(&id, sizeof(id));
+    wipe(nonce, sizeof(nonce));
+    InterlockedExchange(&g_logging_in, 0);
+    post_result(r);
+    return 0;
+}
+
+BOOL aimon_login_running(void) { return InterlockedCompareExchange(&g_logging_in, 0, 0) != 0; }
+
+void aimon_login_start(void)
+{
+    HANDLE th;
+    if (InterlockedCompareExchange(&g_logging_in, 1, 0) != 0) return;
+    th = CreateThread(NULL, 0, login_worker, NULL, 0, NULL);
+    if (th) CloseHandle(th);
+    else InterlockedExchange(&g_logging_in, 0);
+}
+
 static void start_pair(char *code)
 {
     HANDLE th = CreateThread(NULL, 0, pair_worker, code, 0, NULL);
@@ -422,6 +515,21 @@ void aimon_on_done(LPARAM lp)
     case AIMON_RES_CODE:
         aimon_pair_show_code(r->ok ? r->code : NULL, r->expires_in, r->why);
         break;
+    case AIMON_RES_LOGIN: {
+        WCHAR text[300];
+        if (r->ok) {
+            app_log(L"aimon: signed in as %hs", r->email);
+            _snwprintf(text, 300, L"%hs 계정으로 로그인됐어요. 같은 계정의 PC와 폰이 펫, 경험치, 바로가기를 함께 써요.",
+                       r->email[0] ? r->email : "Google");
+            aimon_identity_changed(r->new_account);
+        } else {
+            app_log(L"aimon: sign-in failed: %hs", r->why);
+            _snwprintf(text, 300, L"로그인하지 못했어요: %hs", r->why);
+        }
+        text[299] = 0;
+        tray_balloon(L"Aimon", text);
+        break;
+    }
     case AIMON_RES_JOIN:
         if (r->ok) {
             app_log(L"aimon: joined another device's account");

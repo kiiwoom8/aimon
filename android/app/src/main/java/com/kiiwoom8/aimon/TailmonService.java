@@ -45,7 +45,7 @@ public class TailmonService extends Service {
     private static final String CHANNEL = "tailmon";
     private static final int NOTE_ID = 7301;
     private static final long RENEW_MS = 60000, CHECK_MS = 5 * 60000, FRAME_MS = 33;
-    private static final float CAT_DP = 96;
+    private static final float CAT_DP = 150;   // 96 until 2026-11-30 ("too small")
 
     private static volatile TailmonService instance;
 
@@ -67,6 +67,7 @@ public class TailmonService extends Service {
     private boolean attached, present;    // present: she should be here (this phone owns her)
     private boolean looping;
     private long lastFrame;
+    private long shownMs, shownAt;        // exp: ms she was on the lit screen since the last report
     private float density;
 
     /* ------------------------------------------------------------ settings and entry points */
@@ -127,6 +128,7 @@ public class TailmonService extends Service {
         ContextCompat.registerReceiver(this, screen, f, ContextCompat.RECEIVER_NOT_EXPORTED);
         getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(network);
         screenOn = getSystemService(PowerManager.class).isInteractive();
+        main.post(count);
 
         String last = Account.cache(this).getString("doc", null);   // offline: she stays only if the last doc said she is ours
         if (last != null) try { apply(new JSONObject(last)); } catch (Exception ignored) {}
@@ -242,7 +244,20 @@ public class TailmonService extends Service {
         call("claim", new JSONArray().put(reason).put(""));
     }
 
-    private void send() { call("send", new JSONArray().put("pc").put(brain.state())); }
+    private void send() { call("send", new JSONArray().put("pc").put(brain.state()).put(takeShown())); }
+
+    /** counts every second she is on this phone's lit screen; the server makes 1 exp of each 60 s */
+    private final Runnable count = new Runnable() {
+        @Override
+        public void run() {
+            long now = android.os.SystemClock.elapsedRealtime(), dt = shownAt == 0 ? 0 : now - shownAt;
+            shownAt = now;
+            if (dt > 0 && dt <= 5000 && screenOn && present && attached && brain.visible()) shownMs += dt;
+            if (!destroyed) main.postDelayed(this, 1000);
+        }
+    };
+
+    private long takeShown() { long ms = shownMs; shownMs = 0; return ms; }
 
     private void get() { call("presence", new JSONArray()); }
 
@@ -250,7 +265,7 @@ public class TailmonService extends Service {
         @Override
         public void run() {
             if (doc != null && me.equals(doc.optString("owner")) && screenOn)
-                call("renew", new JSONArray().put(doc.optLong("seq")).put(brain.state()));
+                call("renew", new JSONArray().put(doc.optLong("seq")).put(brain.state()).put(takeShown()));
             main.postDelayed(this, RENEW_MS);
         }
     };
@@ -455,6 +470,7 @@ public class TailmonService extends Service {
         else if (mine) text = "이 폰에 있어요";
         else if ("pc".equals(doc.optString("kind"))) text = "PC " + doc.optString("name") + "에 있어요";
         else text = doc.optString("name") + "에 있어요";
+        if (problem.isEmpty() && doc != null && doc.has("exp")) text += " · EXP " + doc.optLong("exp");
         int imm = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), imm);
         Notification.Builder b = new Notification.Builder(this, CHANNEL)

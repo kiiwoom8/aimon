@@ -2,7 +2,9 @@
 
 Install [Aimon.apk](https://github.com/kiiwoom8/aimon/releases/download/android-latest/Aimon.apk) on Android 10 or later. Open **Aimon → 다른 앱 위에 펫 표시** and grant the overlay permission. The notification offers **PC로 보내기**, **폰으로 부르기** and **끄기**.
 
-To bring over the PC's shortcuts, open **기기 연결** in the Aimon Windows tray. Enter its six digits under **다른 기기의 코드 입력** on the phone. A code expires after ten minutes and works once. A phone can also show a code for another device to join it.
+Sign in with **Google 계정으로 로그인** (the browser opens Aimon's sign-in page; press **연결**) with the same Google account as the PC: the pet, her exp and the 바로가기 are the account's, and she shows on one device at a time. The notification shows where she is and her EXP (1 per minute on a lit screen). The pet is 150 dp tall (96 dp before 2026-11-30).
+
+Without sign-in, open **기기 연결** in the Aimon Windows tray to bring over the PC's shortcuts. Enter its six digits under **다른 기기의 코드 입력** on the phone. A code expires after ten minutes and works once. A phone can also show a code for another device to join it.
 
 Tap Tailmon for the account's nine 바로가기. An HTTP(S) shortcut opens in the browser. The desktop Claude shortcut opens claude.ai. Hold or drag to carry her, and release to put her down. The phone caches the last shortcuts for offline use. If upgrading from the z overlay, turn that overlay off in z or update z. Android keeps each app's identity and permissions separately.
 

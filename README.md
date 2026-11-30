@@ -552,10 +552,9 @@ also explores now and then — a short walk that ends by looking around the new 
 has the odd playful scamper, and she plays with the pointer as above; set
 `play = 0` to turn those extras off. Click
 the character to open the speech bubble, or right-click it to open the Vim tray
-menu. Tapping Shift twice also opens the bubble (and closes it again). Each
-tap is Shift alone, and the second comes within 0.4 s. In a text field, where
-a double Shift may be typing, hold Alt and tap Shift twice; a plain double
-Shift always closes an open bubble. Set
+menu. Tapping Shift twice also opens the bubble (and closes it again), in a
+text field too. Each tap is Shift alone, and the second comes within 0.4 s, so
+typing capitals never triggers it. Set
 `shift_tap = 0` to turn this off. Drag the picture with the mouse or with mouse mode's left button (`a`
 held down, or `v` to grab and release). The grabbed pose keeps the character
 at its idle size. Click hints (`Alt+F` by default) also

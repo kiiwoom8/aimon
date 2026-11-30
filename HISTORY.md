@@ -2477,6 +2477,34 @@ Release checks exercise the packaged JNI library in an Android emulator and chec
 
 Pairing while the overlay is enabled now brings the shared pet to the phone immediately. The release test enters a PC's code in the phone UI, taps the pet over the home screen and checks the outgoing browser URL. The Windows presence diagnostic also uses the Aimon account after z retired its pet endpoints.
 
+### Google accounts, exp, a bigger phone pet, Shift twice anywhere (2026-11-30)
+
+Kim: "create and host aimon server ... get registration and login using google account. shortcuts are also saved to
+the account"; "when aimon is on the screen ... it gets 1 exp per 60 secs"; "display on whether pc or phone is also
+synced to the account. don't display on both simultaneously"; "let the aimon get bigger on mobile"; "activate
+shift+shift without alt even when input is focused".
+
+- Host: the existing Apps Script server, not GitHub Pages (static files only). Google sign-in without a new OAuth
+  client: a second Apps Script web app `server-login/` runs as the visiting Google user, reads the address and signs
+  it (HMAC, shared secret in `secret.js` made by `tools/deploy_server.sh` from `~/.config/aimon/login-secret`). One
+  project cannot do both: a web app's "execute as" is per manifest, and the API must stay anonymous for devices.
+  Adding `Session.getActiveUser` to the API project would also have added a scope the owner never granted to the
+  running deployment.
+- `server/Code.js`: `loginStart` / `loginDone` / `loginPoll`, Google index `g:`, `moveDevice_` (exp and 바로가기
+  carried from an unsigned account), `credit_` (exp from `shownMs`, capped by the clock), `whoami` email and exp.
+  Presence (one device at a time) and the `slots` document were already per account, so a Google account shares both.
+- Windows: tray "Google 계정으로 로그인..." / "Google 계정: ... (바꾸기...)" and a grey "Tailmon EXP n";
+  `aimon_net.c` `login_worker`; the identity file's fourth line is the address; `tailmon_presence.c` counts
+  on-screen time (`g_shown_ms`, `input_screen_on`: display state and session lock from `input.c`'s power window)
+  and sends it with renew and send.
+- Android: **Google 계정으로 로그인** (`Account.login`, browser), EXP on the notification and the main screen, the pet
+  150 dp instead of 96.
+- Shift twice opens the bubble in a text field too (`shift_tap_watch` no longer asks `uia_focus_state`; Alt no
+  longer needed).
+- Verified: `tools/server_test.py` 35/35 against the live deployment (sign-in with a signed made-up address, forged
+  signature refused, a second device lands in the same account, 61 s on screen = 1 exp, never ahead of the clock);
+  Windows build links. Not verified here: the real Google page in a browser (needs Kim's sign-in), the APK (CI).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -2669,6 +2697,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 152 | `bd8589d` | 11-28 | Tailmon | Carry the floor contact, not the box centre, through ghosted intervals; hold the neighbouring drawing when the halfway frame is clean | Kim found the new routines mostly awkward; 40 of 192 intervals cannot be interpolated |
 | 153 | This commit | 11-28 | Tailmon | Use 40 drawn halfway poses in the gaps RIFE cannot follow, each fitted to its neighbours | Kim had GPT Image draw them after the routines still snapped |
 | 154 | This commit | 11-30 | Tailmon | Report held poses as drawings, not keys (right-facing grab on Android); touch slop and lift (`tm_core_set_touch`); `tools/core_sim.c` in the release CI | Kim: "grabbing animation is not played" in the app |
+| 155 | This commit | 11-30 | Aimon | Google sign-in accounts (`server-login/`, `loginStart`/`loginDone`/`loginPoll`), exp 1 per 60 s on a lit screen (`shownMs`, `credit_`), tray sign-in and EXP, Android sign-in and a 150 dp pet, Shift twice in text fields | Kim: "registration and login using google account", "1 exp per 60 secs", "bigger on mobile", "shift+shift without alt" |
 
 ## 5. Lessons learned: rules not to break
 

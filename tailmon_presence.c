@@ -62,12 +62,14 @@ typedef struct {
     long long seq, lease, nowms;
     BOOL has_state;
     char state[TP_STATE_MAX + 1];
+    long long exp;          // -1: the answer had none
 } TpResult;
 
 typedef struct {
     int  kind;
     char reason[16];
     long long seq;
+    long long shown;        // renew / send: ms she was on a lit screen since the last report
     BOOL has_state;
     char state[TP_STATE_MAX + 1];
 } TpCmd;
@@ -94,6 +96,9 @@ static DWORD      g_last_get;              // tick of the last tailmonGet
 static DWORD      g_last_renew;            // tick of the last tailmonRenew
 static BOOL       g_get_pending;           // a tailmonGet is already queued
 static DWORD      g_last_cfg_check;        // tick of the last key check on the timer
+static DWORD      g_shown_tick;            // tick of the last on-screen count
+static long long  g_shown_ms;              // ms on a lit screen not yet reported (exp)
+static int        g_exp = -1;              // the pet's exp, last answer (-1 = not known)
 
 // Worker wake-ups and the shared key (written by the UI thread only).
 static CRITICAL_SECTION g_key_cs;
@@ -308,6 +313,8 @@ static void parse_doc(const char *v, TpResult *r)
     r->seq = parse_ll(jfind(v, "seq"));
     r->lease = parse_ll(jfind(v, "lease"));
     r->nowms = parse_ll(jfind(v, "now"));
+    p = jfind(v, "exp");
+    r->exp = p ? parse_ll(p) : -1;
     p = jfind(v, "state");
     if (p && strncmp(p, "null", 4) != 0) {
         if (*p == '"') {
@@ -491,6 +498,12 @@ static void enqueue(int kind, const char *reason, long long seq)
     c.kind = kind;
     snprintf(c.reason, sizeof(c.reason), "%s", reason ? reason : "input");
     c.seq = seq;
+    c.has_state = FALSE;
+    c.shown = 0;
+    if (kind == TP_CMD_RENEW || kind == TP_CMD_SEND) {   // the server credits it as exp
+        c.shown = g_shown_ms;
+        g_shown_ms = 0;
+    }
     if (kind == TP_CMD_CLAIM || kind == TP_CMD_RENEW || kind == TP_CMD_SEND) {
         int n = secretary_presence_state(c.state, TP_STATE_MAX + 1);
         if (n < 0 || n > TP_STATE_MAX) n = 0;
@@ -543,9 +556,13 @@ static void build_body(Buf *b, const TpCmd *c, const char *key)
         buf_num(b, c->seq);
         buf_str(b, ",");
         if (c->has_state) buf_json(b, c->state); else buf_json(b, "");
+        buf_str(b, ",");
+        buf_num(b, c->shown);
     } else if (c->kind == TP_CMD_SEND) {
         buf_str(b, "\"android\",");
         if (c->has_state) buf_json(b, c->state); else buf_json(b, "");
+        buf_str(b, ",");
+        buf_num(b, c->shown);
     }
     buf_str(b, "],\"t\":");
     buf_json(b, key);
@@ -747,6 +764,7 @@ static void apply_doc(TpResult *r, const char *where)
     if (r->kind == TP_RES_CLAIM || r->kind == TP_RES_SEND) g_last_renew = g_last_ok;
     g_seq = r->seq;
     g_has_owner = r->has_owner;
+    if (r->exp >= 0) g_exp = (int)(r->exp > 2000000000 ? 2000000000 : r->exp);
 
     if (owner_me) {
         if (!g_owner) app_log(L"tailmon: this PC holds her (%hs)", where);
@@ -892,6 +910,8 @@ void tailmon_presence_start(void)
     g_last_get = GetTickCount();
     g_last_renew = GetTickCount();
     g_last_cfg_check = GetTickCount();
+    g_shown_tick = GetTickCount();
+    g_shown_ms = 0;
     refresh_active();
     if (g_active) enqueue_get();
     if (g_main_wnd) SetTimer(g_main_wnd, TAILMON_TIMER, g_active ? 3000 : 10000, NULL);
@@ -973,6 +993,13 @@ void tailmon_presence_on_timer(void)
         g_last_cfg_check = now;
         refresh_active();   // the identity may have appeared (registered) or changed
     }
+    {
+        // Exp: the time she is on this PC's lit screen (the timer runs every 3 s; a longer gap was a sleep).
+        DWORD dt = now - g_shown_tick;
+        g_shown_tick = now;
+        if (g_active && g_owner && dt <= 10000 && !secretary_presence_hidden() && input_screen_on())
+            g_shown_ms += dt;
+    }
     if (!g_active) return;
     if (g_owner && (long)(now - g_last_renew) >= TP_RENEW_MS) {
         g_last_renew = now;
@@ -994,6 +1021,11 @@ void tailmon_presence_send(void)
     enqueue(TP_CMD_SEND, "send", 0);
 }
 
+int tailmon_presence_exp(void)
+{
+    return g_inited ? g_exp : -1;
+}
+
 BOOL tailmon_presence_can_send(void)
 {
     return g_inited && g_active && g_owner && g_got_reply;
@@ -1009,6 +1041,8 @@ void tailmon_presence_identity_changed(void)
     g_owner = FALSE;
     g_other_known = FALSE;
     g_seq = 0;
+    g_exp = -1;
+    g_shown_ms = 0;
     wipe(g_key, sizeof(g_key));   // forces refresh_active to see a change
     g_key_present = FALSE;
     refresh_active();

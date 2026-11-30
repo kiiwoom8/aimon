@@ -82,3 +82,7 @@ Aimon.run
 
 # Python caches of the asset tools
 __pycache__/
+
+# Aimon server: the sign-in HMAC secret (made from ~/.config/aimon/login-secret by the deploy scripts)
+server/secret.js
+server-login/secret.js
