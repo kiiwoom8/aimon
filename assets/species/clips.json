@@ -171,8 +171,8 @@
    "id": "walk",
    "category": "life",
    "loop": true,
-   "from": "stand",
-   "to": "stand",
+   "from": "walk",
+   "to": "walk",
    "contact": "travel",
    "drawings": [
     8,
@@ -182,7 +182,7 @@
     600,
     1000
    ],
-   "note": "One full stride cycle; contact drawings at 0 and 50 %. Ground speed must match the feet: px moved per cycle = stride length."
+   "note": "One full stride cycle; contact drawings at 0 and 50 %. Ground speed must match the feet: px moved per cycle = stride length. The walking hub's loop: walk_start leads in, walk_stop out."
   },
   {
    "id": "run",

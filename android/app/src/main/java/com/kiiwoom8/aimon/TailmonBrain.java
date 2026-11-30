@@ -63,16 +63,19 @@ final class TailmonBrain {
         }
     }
 
-    /** VTM3 header: magic, then width and height as little-endian 16-bit numbers */
+    /** The form's 1x canvas from its clip table ("form <id> canvas <w> <h> ..."; the pack itself is drawn at 2x):
+     *  her window keeps its shape and the core's 96-dpi distances its proportion. Null without the pack. */
     private static int[] packSize(AssetManager am) {
-        try (InputStream in = am.open("motion-z.bin")) {
-            byte[] b = new byte[8];
-            int got = 0;
-            while (got < 8) { int n = in.read(b, got, 8 - got); if (n < 0) return null; got += n; }
-            if (b[0] != 'V' || b[1] != 'T' || b[2] != 'M') return null;
-            int pw = (b[4] & 0xff) | (b[5] & 0xff) << 8, ph = (b[6] & 0xff) | (b[7] & 0xff) << 8;
-            return pw > 0 && ph > 0 ? new int[]{pw, ph} : null;
-        } catch (IOException e) {
+        try (InputStream pack = am.open("nyamo-z.vtm");
+             java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(am.open("nyamo.clips")))) {
+            if (pack.read() != 'V') return null;
+            for (String line; (line = in.readLine()) != null; ) {
+                String[] t = line.trim().split(" +");
+                if (t.length >= 5 && t[0].equals("form") && t[2].equals("canvas"))
+                    return new int[]{Integer.parseInt(t[3]), Integer.parseInt(t[4])};
+            }
+            return null;
+        } catch (IOException | NumberFormatException e) {
             return null;
         }
     }

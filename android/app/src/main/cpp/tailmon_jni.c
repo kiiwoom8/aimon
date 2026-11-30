@@ -99,7 +99,7 @@ Java_com_kiiwoom8_aimon_TailmonBrain_nCreate(JNIEnv *env, jclass cls, jobject as
     h->h = hgt;
     h->frame2 = -1;
     rects(env, h, rect);
-    h->asset = AAssetManager_open(am, "motion-z.bin", AASSET_MODE_BUFFER);
+    h->asset = AAssetManager_open(am, "nyamo-z.vtm", AASSET_MODE_BUFFER);   /* Nyamo, docs/SPECIES.md 8 */
     pack = h->asset ? AAsset_getBuffer(h->asset) : NULL;
     h->a = (uint32_t *)malloc((size_t)w * hgt * 4);
     h->b = (uint32_t *)malloc((size_t)w * hgt * 4);
@@ -121,6 +121,13 @@ Java_com_kiiwoom8_aimon_TailmonBrain_nCreate(JNIEnv *env, jclass cls, jobject as
     if (!tm_core_load_motion(h->core, pack, (size_t)AAsset_getLength(h->asset), w, hgt, inflate_block, h)) {
         destroy(h);
         return 0;
+    }
+    {   /* species mode: the clip table picks every picture from the pack */
+        AAsset *clips = AAssetManager_open(am, "nyamo.clips", AASSET_MODE_BUFFER);
+        const char *text = clips ? (const char *)AAsset_getBuffer(clips) : NULL;
+        int ok = text && tm_core_load_species(h->core, text, (size_t)AAsset_getLength(clips));
+        if (clips) AAsset_close(clips);
+        if (!ok) { destroy(h); return 0; }
     }
     tm_core_start(h->core, now_ms(h), x, y);
     tm_core_set_seed(h->core, (uint32_t)seed | 1u);

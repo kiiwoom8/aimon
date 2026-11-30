@@ -2,7 +2,8 @@ plugins { id("com.android.application") }
 
 val buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
 val motionAssets = tasks.register<Sync>("stageMotionPack") {
-    from(rootProject.file("../assets/tailmon/motion-z.bin"))
+    // Nyamo (docs/SPECIES.md 8): the pack (zlib blocks) and its clip table, written by tools/aimon_pack_species.py
+    from(rootProject.file("../assets/species/nyamo/pack")) { include("nyamo-z.vtm", "nyamo.clips") }
     into(layout.buildDirectory.dir("generated/motionAssets"))
 }
 
@@ -20,7 +21,7 @@ android {
     }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/motionAssets"))
-    androidResources { noCompress += "bin" }
+    androidResources { noCompress += listOf("bin", "vtm") }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

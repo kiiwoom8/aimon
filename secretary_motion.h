@@ -15,6 +15,7 @@ void secretary_motion_bind(TmCore *core);
  * LZMS decoder, painting at width x height. A thin Win32 wrapper over the
  * core's tm_core_load_motion(); the resource bytes stay mapped for the core. */
 void secretary_motion_open(HINSTANCE instance, int width, int height);
+BOOL secretary_motion_open_species(HINSTANCE instance, int width, int height); // Nyamo pack + clip table
 
 /* Drop the wrapper's reference (the core frees its own cache in destroy). */
 void secretary_motion_close(void);

@@ -54,7 +54,8 @@ public class TailmonService extends Service {
     private static final int NOTE_ID = 7301;
     private static final long RENEW_MS = 30000, MARGIN_MS = 30000, CHECK_MS = 5 * 60000, PENDING_MS = 5000, FRAME_MS = 33,
             MENU_BEAT_MS = 10 * 60000;
-    private static final float CAT_DP = 150;   // 96 until 2026-11-30 ("too small")
+    private static final float CAT_DP = 170;   // her window; 96 until 2026-11-30 ("too small"), 150 for the old cat,
+                                               // 170 for Nyamo (she fills 3/4 of her square cell)
 
     private static volatile TailmonService instance;
 

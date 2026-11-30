@@ -1,0 +1,34 @@
+AIMONCLIPS 1
+form nyamo canvas 160 160 pivot 80 152 body 120 hold 80 56 scale 2
+clip idle_breath 1 stand stand 0 12 200 200 200 200 200 200 200 200 200 200 200 200
+clip walk 1 walk walk 12 8 100 100 100 100 100 100 100 100
+clip sit_down 0 stand sit 20 6 100 83 83 83 83 100
+clip stand_up 0 sit stand 26 6 83 83 83 83 83 100
+clip idle_sit 1 sit sit 32 12 200 200 200 200 200 200 200 200 200 200 200 200
+clip sleep_loop 1 lie lie 44 12 400 400 400 400 400 400 400 400 400 400 400 400
+clip battle_idle 1 ready ready 56 10 110 110 110 110 110 110 110 110 110 110
+clip hang_loop 1 hang hang 66 8 120 120 240 120 120 120 240 120
+clip blink 0 stand stand 74 4 60 50 60 50
+clip look_around 0 stand stand 78 10 120 120 120 120 120 120 120 120 120 120
+clip turn 0 stand stand 88 6 70 70 70 70 70 70
+clip run 1 walk walk 94 10 35 35 35 35 33 33 33 70 70 70
+clip walk_start 0 stand walk 104 4 50 50 50 50
+clip walk_stop 0 walk stand 108 4 60 60 60 60
+clip lie_down 0 sit lie 112 12 45 45 45 45 90 45 45 45 45 90 90 90
+clip sleep_shift 0 lie lie 124 10 250 125 125 125 125 250 250 250 250 250
+clip wake 0 lie lie 134 9 130 130 130 65 65 130 130 130 130
+clip yawn 0 sit sit 143 10 130 130 130 130 130 130 130 130 130 130
+clip stretch 0 stand stand 153 17 140 70 70 140 70 70 70 70 70 70 140 70 70 140 140 140 140
+clip groom 0 sit sit 170 12 150 150 150 150 150 150 150 150 150 150 150 150
+clip react_tap 0 stand stand 182 11 70 35 35 33 33 33 70 70 70 70 70
+clip happy 0 stand stand 193 21 38 38 38 38 33 33 33 33 33 33 33 38 38 33 33 33 33 75 75 75 75
+clip wave 0 sit sit 214 10 100 100 100 100 100 100 100 100 100 100
+clip grab_start 0 stand hang 224 4 45 45 45 45
+clip land 0 hang stand 228 6 60 60 60 60 60 60
+clip battle_enter 0 stand ready 234 8 100 50 50 50 50 100 100 100
+clip attack_light 0 ready ready 242 8 75 75 75 75 75 75 75 75
+clip skill 0 ready ready 250 16 50 50 50 50 100 100 100 100 100 100 50 50 50 50 100 100
+clip hit_light 0 ready ready 266 4 60 60 60 60
+clip evolve_out 0 stand stand 270 10 100 100 100 100 100 100 100 100 100 100
+clip evolve_in 0 stand stand 280 10 100 100 100 100 100 100 100 100 100 100
+clip get_up 0 lie sit 290 12 70 70 70 70 70 70 70 70 70 70 70 70

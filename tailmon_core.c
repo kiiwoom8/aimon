@@ -197,7 +197,9 @@ typedef struct {
     BOOL urgent;
 } TmPlan;
 
+struct TmSpecies;
 struct TmCore {
+    struct TmSpecies *species;   /* species mode (docs/SPECIES.md 8): pictures from a form's clips */
     TmPlatform platform;
     TmConfig g_cfg;
     TmPack pack;
@@ -2364,7 +2366,7 @@ void tm_core_init(TmCore *c, const TmPlatform *platform)
     c->initialized = 0;
 }
 
-void tm_core_destroy(TmCore *c) { if (c) tm_pack_close(&c->pack); }
+void tm_core_destroy(TmCore *c) { if (c) { tm_pack_close(&c->pack); free(c->species); c->species = NULL; } }
 
 TmCore *tm_core_create(const TmPlatform *platform)
 {
@@ -2520,6 +2522,292 @@ static void tm_ensure_started(TmCore *c)
 }
 
 /* ---- per-refresh tick ---- */
+
+/* ==========================================================================
+ * Species mode (docs/SPECIES.md 8). The brain above decides what she does (states, walks, reactions, holds,
+ * presence); this picks the picture from a form's clips (assets/species/<line>/pack/<form>.clips + .vtm, written by
+ * tools/aimon_pack_species.py). She moves between hub poses only through drawn transition clips (the shortest path
+ * over the clips' from/to hubs), plays an activity clip once per brain state, and loops the hub's breathing between.
+ * ========================================================================== */
+enum { HUB_STAND, HUB_SIT, HUB_LIE, HUB_HANG, HUB_READY, HUB_WALK, HUB_COUNT };
+#define SP_MAX_CLIPS 96
+#define SP_MAX_MS 4096
+
+typedef struct { char id[24]; int loop, from, to; unsigned first, count, ms_at, total; } SpClip;
+
+struct TmSpecies {
+    SpClip clip[SP_MAX_CLIPS];
+    int clips;
+    unsigned short ms[SP_MAX_MS];
+    int ms_used;
+    int canvas_w, canvas_h, pivot_x, pivot_y, body, hold_x, hold_y, scale;
+    int cur, hub, shown_mirror, cur_mirror;
+    DWORD cur_start;
+    unsigned act_key, done_key, last_frame;
+    int loops;
+};
+
+static int sp_hub(const char *s)
+{
+    static const char *const names[HUB_COUNT] = {"stand", "sit", "lie", "hang", "ready", "walk"};
+    int i;
+    for (i = 0; i < HUB_COUNT; ++i) if (!strcmp(s, names[i])) return i;
+    return -1;
+}
+
+static int sp_find(const struct TmSpecies *s, const char *id)
+{
+    int i;
+    for (i = 0; i < s->clips; ++i) if (!strcmp(s->clip[i].id, id)) return i;
+    return -1;
+}
+
+/* Reads the clip table; the motion pack must be loaded first (frame ranges are checked against it). */
+int tm_core_load_species(TmCore *c, const char *text, size_t len)
+{
+    struct TmSpecies *s;
+    char *buf, *line, *next;
+    int ok = 0;
+    if (!c || !text || !len || len > 1 << 20) return 0;
+    s = (struct TmSpecies *)calloc(1, sizeof(*s));
+    buf = (char *)malloc(len + 1);
+    if (!s || !buf) { free(s); free(buf); return 0; }
+    memcpy(buf, text, len);
+    buf[len] = 0;
+    for (line = buf; line && *line; line = next) {
+        char word[16] = {0};
+        next = strchr(line, '\n');
+        if (next) *next++ = 0;
+        if (sscanf(line, "%15s", word) != 1) continue;
+        if (!strcmp(word, "AIMONCLIPS")) ok = 1;
+        else if (!strcmp(word, "form")) {
+            char id[32];
+            sscanf(line, "form %31s canvas %d %d pivot %d %d body %d hold %d %d scale %d", id, &s->canvas_w, &s->canvas_h,
+                   &s->pivot_x, &s->pivot_y, &s->body, &s->hold_x, &s->hold_y, &s->scale);
+        } else if (!strcmp(word, "clip") && s->clips < SP_MAX_CLIPS) {
+            SpClip *k = &s->clip[s->clips];
+            char from[16], to[16];
+            int used = 0;
+            unsigned i;
+            const char *p;
+            if (sscanf(line, "clip %23s %d %15s %15s %u %u%n", k->id, &k->loop, from, to, &k->first, &k->count, &used) < 6)
+                continue;
+            k->from = sp_hub(from);
+            k->to = sp_hub(to);
+            if (k->from < 0 || k->to < 0 || !k->count || s->ms_used + (int)k->count > SP_MAX_MS) continue;
+            if (c->pack.loaded && k->first + k->count > c->pack.header->frames) continue;
+            k->ms_at = (unsigned)s->ms_used;
+            k->total = 0;
+            for (i = 0, p = line + used; i < k->count; ++i) {
+                char *end;
+                long ms = strtol(p, &end, 10);
+                if (end == p || ms <= 0 || ms > 60000) break;
+                s->ms[s->ms_used + i] = (unsigned short)ms;
+                k->total += (unsigned)ms;
+                p = end;
+            }
+            if (i < k->count) continue;
+            s->ms_used += (int)k->count;
+            ++s->clips;
+        }
+    }
+    free(buf);
+    if (!ok || sp_find(s, "idle_breath") < 0 || s->canvas_w <= 0) { free(s); return 0; }
+    s->cur = sp_find(s, "idle_breath");
+    s->hub = HUB_STAND;
+    s->cur_start = tm_animation_now(c);
+    s->shown_mirror = s->cur_mirror = c->pet_motion.face_right;
+    free(c->species);
+    c->species = s;
+    /* the brain's whole repertoire: what it would hold back for missing cat sheets the clips cover */
+    {
+        unsigned i;
+        for (i = 0; i < SECRETARY_EXTRA_SHEETS; ++i) c->extra_ready[i] = 1;
+        for (i = 0; i < 1 + SECRETARY_EXTRA_SHEETS; ++i) c->tailmon_art[i] = 1;
+        c->bundled_accents = 1;
+    }
+    return 1;
+}
+
+int tm_core_species_info(TmCore *c, int *canvas_w, int *canvas_h, int *pivot_x, int *pivot_y, int *hold_x, int *hold_y)
+{
+    struct TmSpecies *s = c ? c->species : NULL;
+    if (!s) return 0;
+    if (canvas_w) *canvas_w = s->canvas_w;
+    if (canvas_h) *canvas_h = s->canvas_h;
+    if (pivot_x) *pivot_x = s->pivot_x;
+    if (pivot_y) *pivot_y = s->pivot_y;
+    if (hold_x) *hold_x = s->hold_x;
+    if (hold_y) *hold_y = s->hold_y;
+    return 1;
+}
+
+/* The first clip on the shortest path of transitions from hub `from` to hub `to`, or -1. */
+static int sp_path_first(const struct TmSpecies *s, int from, int to)
+{
+    int prev[HUB_COUNT], via[HUB_COUNT], queue[HUB_COUNT], head = 0, tail = 0, i, h;
+    for (i = 0; i < HUB_COUNT; ++i) prev[i] = -2;
+    prev[from] = -1;
+    queue[tail++] = from;
+    while (head < tail) {
+        h = queue[head++];
+        if (h == to) break;
+        for (i = 0; i < s->clips; ++i) {
+            const SpClip *k = &s->clip[i];
+            if (k->loop || k->from != h || k->to == h || prev[k->to] != -2) continue;
+            prev[k->to] = h;
+            via[k->to] = i;
+            queue[tail++] = k->to;
+        }
+    }
+    if (prev[to] == -2 || to == from) return -1;
+    for (h = to; prev[h] != from; h = prev[h]) {}
+    return via[h];
+}
+
+static int sp_loop_for(const struct TmSpecies *s, int hub, int fast)
+{
+    static const char *const loops[HUB_COUNT] = {"idle_breath", "idle_sit", "sleep_loop", "hang_loop", "battle_idle", "walk"};
+    int k = hub == HUB_WALK && fast ? sp_find(s, "run") : -1;
+    if (k < 0) k = sp_find(s, loops[hub]);
+    if (k < 0) k = sp_find(s, "idle_breath");
+    return k;
+}
+
+/* What the brain wants: the hub to be at, and an activity clip to play there once (-1 none). */
+static void sp_desire(TmCore *c, const struct TmSpecies *s, DWORD now, int *hub, int *act, unsigned *key)
+{
+    *act = -1;
+    *key = 0;
+    if (c->dragging || (c->pressed && now - c->press_started >= 160)) { *hub = HUB_HANG; return; }
+    *hub = HUB_STAND;
+    if (c->saying_goodbye) {   /* a normal quit: she waves */
+        *act = sp_find(s, "wave");
+        *hub = *act >= 0 ? s->clip[*act].from : HUB_STAND;
+        *key = 0x40000000u;
+        return;
+    }
+    if (c->reaction == REACT_CLICK || c->reaction == REACT_MENU) {
+        *act = sp_find(s, c->reaction == REACT_CLICK ? "react_tap" : "happy");
+        *key = 0x80000000u | (c->reaction_started & 0x7FFFFFFFu);
+        return;
+    }
+    *key = ((unsigned)c->pet_motion.state << 28) ^ (unsigned)c->pet_motion.started;
+    switch (c->pet_motion.state) {
+    case PET_WALK: *hub = HUB_WALK; break;
+    case PET_TURN: *act = sp_find(s, "turn"); break;
+    case PET_SETTLE: *hub = HUB_SIT; break;
+    case PET_REST: *hub = HUB_LIE; break;
+    case PET_NAP: *hub = HUB_LIE; break;
+    case PET_WAKE: *hub = HUB_LIE; *act = sp_find(s, "wake"); break;
+    case PET_RISE: *hub = HUB_STAND; break;
+    case PET_STRETCH: *act = sp_find(s, "stretch"); break;
+    case PET_YAWN: *hub = HUB_SIT; *act = sp_find(s, "yawn"); break;
+    case PET_GROOM: *hub = HUB_SIT; *act = sp_find(s, "groom"); break;
+    case PET_LOOK: *act = sp_find(s, "look_around"); break;
+    default: break;
+    }
+    if (*act >= 0 && s->clip[*act].from != *hub) *hub = s->clip[*act].from;
+}
+
+static void sp_start(TmCore *c, struct TmSpecies *s, int clip, DWORD now)
+{
+    int turning = !strcmp(s->clip[clip].id, "turn");
+    s->cur = clip;
+    s->cur_start = now;
+    /* a turn starts from the facing on screen and ends as its mirror; any other clip faces as the brain says */
+    s->cur_mirror = turning ? s->shown_mirror : c->pet_motion.face_right;
+    s->shown_mirror = turning ? !s->shown_mirror : s->cur_mirror;
+    s->loops = 0;
+}
+
+/* frame (0-based in the clip) at `elapsed`; *ended when a one-shot clip has run out */
+static unsigned sp_frame_at(const struct TmSpecies *s, const SpClip *k, DWORD elapsed, int *ended, int *cycles)
+{
+    unsigned i, t;
+    *ended = 0;
+    if (cycles) *cycles = 0;
+    if (k->loop) {
+        if (cycles) *cycles = (int)(elapsed / k->total);
+        elapsed %= k->total;
+    } else if (elapsed >= k->total) {
+        *ended = 1;
+        return k->count - 1;
+    }
+    for (i = 0, t = 0; i < k->count; ++i) {
+        t += s->ms[k->ms_at + i];
+        if (elapsed < t) return i;
+    }
+    return k->count - 1;
+}
+
+static void tm_species_picture(TmCore *c, DWORD now, int pinned, TmFrame *out)
+{
+    struct TmSpecies *s = c->species;
+    const SpClip *k;
+    int hub, act, ended, cycles, next = -1, guard;
+    unsigned key, frame;
+
+    out->frame2 = -1;
+    out->dissolve = 0;
+    out->mirrored2 = 0;
+    if (pinned) {   /* hints freeze her on the drawing she shows */
+        out->frame = s->last_frame;
+        out->mirrored = s->cur_mirror;
+        s->cur_start += 0;
+        return;
+    }
+    sp_desire(c, s, now, &hub, &act, &key);
+    /* picked up: straight into the lift, whatever she was doing */
+    if (hub == HUB_HANG && s->hub != HUB_HANG && strcmp(s->clip[s->cur].id, "grab_start")) {
+        int g = sp_find(s, "grab_start");
+        if (g >= 0) { sp_start(c, s, g, now); s->hub = HUB_STAND; }
+    }
+    for (guard = 0; guard < 4; ++guard) {
+        k = &s->clip[s->cur];
+        frame = sp_frame_at(s, k, now - s->cur_start, &ended, &cycles);
+        if (k->loop) {
+            /* a loop ends as soon as she should be elsewhere or do something; standing idle adds an extra now and then */
+            int idle_extra = 0;
+            if (hub == s->hub && (act < 0 || key == s->done_key) && hub == HUB_STAND &&
+                c->pet_motion.state == PET_WAIT && cycles >= 2 && random_below(c, 400) == 0)
+                idle_extra = 1;
+            if (hub == s->hub && (act < 0 || key == s->done_key) && !idle_extra) {
+                if (hub == HUB_LIE && c->pet_motion.state == PET_NAP && cycles >= 1 && random_below(c, 900) == 0 &&
+                    (next = sp_find(s, "sleep_shift")) >= 0) { sp_start(c, s, next, now); continue; }
+                break;
+            }
+            if (idle_extra) {
+                next = sp_find(s, random_below(c, 3) ? "blink" : "look_around");
+                if (next >= 0) { sp_start(c, s, next, now); continue; }
+                break;
+            }
+        } else if (!ended) {
+            break;
+        } else {
+            s->hub = k->to;
+            if (s->act_key && s->cur == act) s->done_key = key;
+        }
+        /* choose the next clip: the way to the hub, the activity, else the hub's loop */
+        if (s->hub != hub && (next = sp_path_first(s, s->hub, hub)) >= 0) {
+        } else if (act >= 0 && key != s->done_key && s->clip[act].from == s->hub) {
+            next = act;
+            s->act_key = key;
+        } else {
+            next = sp_loop_for(s, s->hub, c->pet_motion.fast);
+            if (act >= 0 && key != s->done_key) s->done_key = key;   /* unreachable activity: skip it */
+        }
+        if (next < 0) break;
+        if (next == s->cur && s->clip[next].loop) break;
+        sp_start(c, s, next, now);
+    }
+    k = &s->clip[s->cur];
+    frame = sp_frame_at(s, k, now - s->cur_start, &ended, &cycles);
+    s->last_frame = k->first + frame;
+    out->frame = s->last_frame;
+    out->mirrored = s->cur_mirror;
+}
+
 void tm_core_tick(TmCore *c, TmFrame *out)
 {
     DWORD now;
@@ -2629,6 +2917,10 @@ void tm_core_tick(TmCore *c, TmFrame *out)
     out->cue.routine = cue.routine;
     out->key = key;
     out->state = c->pet_motion.state;
+    if (c->species) {
+        tm_species_picture(c, now, pinned && !c->hint_sleeping, out);
+        return;
+    }
     tm_select_picture(c, cue, key, out);
     tm_prepare_next(c, cue);
 }

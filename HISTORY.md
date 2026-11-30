@@ -2729,6 +2729,19 @@ scaling from any hub. 32 of 37 pass; attack_heavy, guard, hit_heavy, faint and v
 sheets and are redone with more drawings. Lesson: review a delegated batch for metric faults before redoing art; a
 check that fails good art is a bug.
 
+### Nyamo in the app (2026-12-01)
+
+Kim: "Put Nyamo in the app". The brain stays (states, walks, holds, presence); species mode picks the pictures from a
+form's clips (`tm_core_load_species`; `tools/aimon_pack_species.py` writes the VTM3 pack and the clip table). Moving
+between hubs only through drawn transitions; activities once per state; `grab_start` cuts in at once.
+`tools/species_sim.c` (release step): 6 simulated hours, 0 cut clips, 0 pose pops, every hub. The first run found two
+data faults the checker could not: the walk loop was labelled stand -> stand (112 pops at walk_start / walk_stop), and
+without the cat's art flags the brain never walked or lay down (species mode now sets them). PC: the exe embeds
+`NYAMO_PACK` / `NYAMO_CLIPS`; the cat's 32.8 MB of sheets and pack left it (the stripped exe was 31.9 MiB against the
+installed updater's 32 MiB cap; now 5.4 MB). Phone: `nyamo-z.vtm`, `nyamo.clips`, a square 170 dp window. Seen on the
+PC after a rebuild (asleep, from the saved state). Lesson: run the brain on new art headless for hours before a person
+sees it; data labels (hubs) break motion as surely as drawings.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)

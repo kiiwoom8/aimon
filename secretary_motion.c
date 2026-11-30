@@ -49,29 +49,51 @@ void secretary_motion_close(void)
     // The core (owned by secretary.c) destroys its decoded cache itself.
 }
 
+static BOOL open_named(HINSTANCE instance, const WCHAR *name, int width, int height);
+
 void secretary_motion_open(HINSTANCE instance, int width, int height)
 {
-    HRSRC resource = FindResourceW(instance, L"TAILMON_MOTION", RT_RCDATA);
+    open_named(instance, L"TAILMON_MOTION", width, height);
+}
+
+// The bundled Aimon species (docs/SPECIES.md 8): NYAMO_PACK (VTM3, LZMS) and its clip table NYAMO_CLIPS.
+BOOL secretary_motion_open_species(HINSTANCE instance, int width, int height)
+{
+    HRSRC clips = FindResourceW(instance, L"NYAMO_CLIPS", RT_RCDATA);
+    const char *text = clips ? (const char *)LockResource(LoadResource(instance, clips)) : NULL;
+    DWORD size = clips ? SizeofResource(instance, clips) : 0;
+    if (!text || !size || !open_named(instance, L"NYAMO_PACK", width, height)) return FALSE;
+    if (!tm_core_load_species(wrap.core, text, size)) {
+        secretary_motion_close();
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static BOOL open_named(HINSTANCE instance, const WCHAR *name, int width, int height)
+{
+    HRSRC resource = FindResourceW(instance, name, RT_RCDATA);
     const void *bytes = resource ? LockResource(LoadResource(instance, resource)) : NULL;
     DWORD size = resource ? SizeofResource(instance, resource) : 0;
     BOOL (WINAPI *create)(DWORD, void *, HANDLE *);
 
     secretary_motion_close();
-    if (!bytes || !size || !wrap.core) return;
+    if (!bytes || !size || !wrap.core) return FALSE;
     wrap.cabinet = LoadLibraryExW(L"cabinet.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (!wrap.cabinet) return;
+    if (!wrap.cabinet) return FALSE;
     create = (void *)GetProcAddress(wrap.cabinet, "CreateDecompressor");
     wrap.decompress = (void *)GetProcAddress(wrap.cabinet, "Decompress");
     wrap.close = (void *)GetProcAddress(wrap.cabinet, "CloseDecompressor");
     if (!create || !wrap.decompress || !wrap.close || !create(COMPRESS_LZMS, NULL, &wrap.decoder)) {
         secretary_motion_close();
-        return;
+        return FALSE;
     }
     if (!tm_core_load_motion(wrap.core, bytes, size, width, height, cabinet_decompress, NULL)) {
         secretary_motion_close();
-        return;
+        return FALSE;
     }
     wrap.bytes = bytes;
+    return TRUE;
 }
 
 SecretaryMotion secretary_motion_find(int from, int to, int pose_count)

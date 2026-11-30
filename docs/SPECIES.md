@@ -131,21 +131,23 @@ The partner (evo2) is the pet on every screen from then on.
 5. Pack it (section 8), set `status: released` (the release then fails on any missing clip) and add it to the
    roster the server offers.
 
-## 8. Runtime integration (status 2026-11-30)
+## 8. Runtime integration (since 2026-12-01: Nyamo is the pet on the PC and the phone)
 
-- The pet brain (`tailmon_core.c`, shared by the PC and the phone) still addresses the bundled cat's own poses and
-  routines (`TM_*` pose ids, `motion.bin` in its VTM3 layout). The species files above are the target format; the
-  brain moves to them in one step when the first original line has its life clips:
-  - a per-form motion pack built from the form's clips (same VTM3 container and codecs, one pack per form,
-    downloaded on demand instead of bundled);
-  - the brain's states map to the clip ids of clips.json (wait/look -> `idle_breath`, `look_around`; walk ->
-    `walk_start`, `walk`, `walk_stop`; settle/nap -> `sit_down`, `lie_down`, `sleep_loop`; pressed -> `grab_start`,
-    `hang_loop`, `land`; reactions -> `react_tap`, `happy`) instead of pose indices;
-  - `tm_core_set_metrics` takes the form's canvas, pivot and hold point.
-- The PC and the phone keep showing the same pet: a form change syncs through the presence state like the rest of
-  her (docs/SERVER.md).
-- The screen shows stages 0-2 only. The egg does not walk: the brain keeps it in place (`egg_idle`, `egg_wobble`
-  when touched or held) until it hatches.
+- `python tools/aimon_pack_species.py <species.json> <form>` packs every passing clip of a form into
+  `pack/<form>.vtm` (VTM3, LZMS: the PC), `pack/<form>-z.vtm` (zlib: the phone) and `pack/<form>.clips` (the clip
+  table: canvas, pivot, hold point, and per clip its loop flag, hubs, frames and per-drawing timing). Distinct drawings
+  only, at 2x the 1x canvas; Nyamo: 32 clips, 302 drawings, 4.7 MB.
+- Species mode in the shared brain (`tm_core_load_species`, `tailmon_core.c`): the brain (states, walks, reactions,
+  holds, presence, saved state) is unchanged; the picture comes from the clips. She reaches the hub a state needs
+  (stand, sit, lie, walk, hang) only through drawn transition clips (the shortest path over the clips' hubs), plays an
+  activity once per state (turn, stretch, yawn, groom, look_around, wake, react_tap, happy, wave on quit), loops the
+  hub's breathing between, and adds a blink or look-around when idle; being picked up cuts straight into
+  `grab_start`. `tools/species_sim.c` runs it for hours (release step): no clip cut, no pose pop, every hub reached.
+- PC: `secretary.c` paints each frame from the `NYAMO_PACK` resource (a 184 px cell at 100 %); the old cat's sheets and
+  pack left the exe (32.8 MB; the exe is 5.4 MB stripped). Owner-made sheets (`[secretary] sprite_sheet`) still use
+  the atlas path. Phone: the APK carries `nyamo-z.vtm` and `nyamo.clips`; her window is square, 170 dp.
+- Next: the battle forms' packs for the replay view, the egg and baby on screen (their clips), and a pack per form
+  downloaded on demand when there are many species.
 
 ## 9. In-app shop
 

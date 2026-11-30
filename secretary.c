@@ -127,6 +127,9 @@ static BOOL bundled_accents;
 static BOOL tailmon_art[1 + SECRETARY_EXTRA_SHEETS];
 static WCHAR extra_settings[SECRETARY_EXTRA_SHEETS][MAX_PATH];
 static DWORD *pose_pixels, *blend_from, *blend_to;
+// The bundled pet is an Aimon species (Nyamo, docs/SPECIES.md 8): every picture is a frame of its pack, chosen by
+// the core's species mode. The old cat's atlas path is used only for owner-made sheets ([secretary] sprite_sheet).
+static BOOL species;
 static POINT pose_clicks[POSE_COUNT];
 static RECT pose_bounds[POSE_COUNT], sprite_bounds;
 static int painted_pose = -1; static int reaction;
@@ -963,6 +966,14 @@ static BOOL draw_sprite(void)
     painted_pose = -1;
     sample_to = -1;
     measured = FALSE;
+    if (species) {
+        // A square cell (the form's canvas) a little larger than the old cat's 164: Nyamo stands 3/4 of it.
+        size = clamp(px(184), 64, MAX_ATLAS_SIZE);
+        if (!make_canvas(&sprite, size, size)) return FALSE;
+        if (!secretary_motion_open_species(g_hinst, sprite.size.cx, sprite.size.cy)) return FALSE;
+        tm_core_set_metrics(pet_core, sprite.size.cx, sprite.size.cy, (int)dpi, (uint32_t)frame_interval_us);
+        return TRUE;
+    }
     if (GdipGetImageWidth(image, &w) != Ok || GdipGetImageHeight(image, &h) != Ok ||
         !w || !h || w > INT_MAX || h > INT_MAX)
         return FALSE;
@@ -2345,7 +2356,9 @@ static void frame(void)
         return;
     }
     at = pinned ? pet_at : (pressed && !dragging && !touch_press ? press_at : anchor);
-    if (use_atlas) {
+    if (use_atlas && species) {
+        pose_key = (int)tf.frame | (tf.mirrored ? 0x40000000 : 0);
+    } else if (use_atlas) {
         TmCue *c = &tf.cue;
         if (!pose_pixels) return;
         cue.pose = c->pose; cue.duration = c->duration; cue.next = c->next;
@@ -2358,7 +2371,11 @@ static void frame(void)
         if (now - pulse < 290) at.y -= (int)(px(10) * sin((now - pulse) * 3.14159 / 290.0));
     }
     if (dragging && !use_atlas) opacity = 218;
-    if (use_atlas && (painted_pose != pose_key || blend_ms || cue.next >= 0 || cue.routine || sample_to >= 0))
+    if (use_atlas && species) {
+        SecretaryMotion one = {tf.frame, 1, FALSE, tf.mirrored != 0};
+        changed = painted_pose != pose_key && secretary_motion_paint(one, 0, sprite.pixels);
+        if (changed) measured = FALSE;
+    } else if (use_atlas && (painted_pose != pose_key || blend_ms || cue.next >= 0 || cue.routine || sample_to >= 0))
         changed = paint_atlas_pose(cue, pose_key, now, pinned);
     else if (use_atlas)
         changed = FALSE;
@@ -2405,7 +2422,7 @@ void secretary_hint_reaction(void)
     if (hint_animate) {
         int hit_x = click_pixel.x, hit_y = click_pixel.y;
         (void)i;
-        if (stable_clip_hit(pose_key_for(hint_sleeping ? REST_FIRST : ATTENTION_FIRST),
+        if (!species && stable_clip_hit(pose_key_for(hint_sleeping ? REST_FIRST : ATTENTION_FIRST),
                             hint_sleeping ? 8 : 16, leading, count, &(POINT){hit_x, hit_y}))
             tm_core_hint_hit(pet_core, hit_x, hit_y, 1);
         else
@@ -2748,7 +2765,7 @@ static BOOL is_tailmon_sheet(const WCHAR *path, const WCHAR *name, GpImage *shee
 void secretary_config_changed(void)
 {
     const WCHAR *art = g_cfg.secretary_sprite_sheet[0] ? g_cfg.secretary_sprite_sheet : g_cfg.secretary_image;
-    BOOL tailmon = !*art;
+    BOOL tailmon = !*art;   // no owner art set: the bundled pet, now the species pack (Nyamo)
     BOOL atlas = tailmon || g_cfg.secretary_sprite_sheet[0] != 0;
     WCHAR path[APP_PATH_MAX] = L"";
     GdiplusStartupInput input = {1, NULL, FALSE, TRUE};
@@ -2767,6 +2784,7 @@ void secretary_config_changed(void)
         memcmp(extra_settings, g_cfg.secretary_extra, sizeof(extra_settings)) == 0) return;
     secretary_shutdown();
     use_atlas = atlas;
+    species = tailmon;
     {
         TmPlatform platform = core_platform();
         pet_core = tm_core_create(&platform);
@@ -2774,16 +2792,16 @@ void secretary_config_changed(void)
         secretary_motion_bind(pet_core);
     }
     if (GdiplusStartup(&gdiplus, &input, NULL) != Ok) goto fail;
-    if (tailmon) {
-        if (!load_tailmon_sheet(L"TAILMON_POSES", &image, &image_stream)) goto fail;
+    if (species) {
+        // the pack carries every drawing; no sheet to load
     } else if (GdipLoadImageFromFile(path, &image) != Ok) {
         goto fail;
     }
     ZeroMemory(tailmon_art, sizeof(tailmon_art));
-    tailmon_art[0] = tailmon || (atlas && is_tailmon_sheet(path, L"TAILMON_POSES", image));
+    tailmon_art[0] = !species && atlas && is_tailmon_sheet(path, L"TAILMON_POSES", image);
     lstrcpynW(image_path, path, APP_PATH_MAX);
     CopyMemory(extra_settings, g_cfg.secretary_extra, sizeof(extra_settings));
-    for (extra = 0; atlas && extra < SECRETARY_EXTRA_SHEETS; ++extra) {
+    for (extra = 0; atlas && !species && extra < SECRETARY_EXTRA_SHEETS; ++extra) {
         if (extra_settings[extra][0]) {
             resolve_art_path(path, extra_settings[extra]);
             if (GdipLoadImageFromFile(path, &extra_images[extra]) != Ok)

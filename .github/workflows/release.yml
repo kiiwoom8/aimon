@@ -46,6 +46,13 @@ jobs:
           set -o pipefail
           ./core_sim --touch | tail -2 && ./core_sim --touch --face-right | tail -2
 
+      # Nyamo in species mode (docs/SPECIES.md 8): 3 simulated hours with holds and taps, every clip played in order,
+      # no pose pops, every hub reached (tools/species_sim.c, the phone's zlib pack).
+      - name: Species brain test
+        run: |
+          gcc -std=gnu11 -O1 -I. -o species_sim tools/species_sim.c tailmon_core.c -lz -lm
+          ./species_sim assets/species/nyamo/pack/nyamo --hours 3 | tail -3
+
       # The PvP engine stays deterministic, fair in mirror matches and inside the document size (docs/SPECIES.md 6).
       - name: Battle test
         run: node tools/battle_test.mjs

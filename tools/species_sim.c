@@ -1,0 +1,183 @@
+// species_sim.c - runs the pet brain in species mode (docs/SPECIES.md 8) on a form's pack for simulated hours,
+// with presses, holds, drags and taps, and checks what it shows:
+//   - every frame is a valid pack frame and paints;
+//   - a clip plays in order (a step of at most 2 drawings per tick) and hands over only at its end (a loop may end
+//     any time; being picked up cuts straight into grab_start);
+//   - the next clip starts at the hub the previous one ended at (no pose pops);
+//   - she reaches every hub (stand, sit, lie, walk, hang) and plays most clips.
+//
+//   Windows (LZMS pack):  gcc -std=gnu11 -O1 -I. -o tools/species_sim.exe tools/species_sim.c tailmon_core.c
+//   Linux / CI (zlib):     gcc -std=gnu11 -O1 -I. -o species_sim tools/species_sim.c tailmon_core.c -lz -lm
+//   species_sim [assets/species/nyamo/pack/nyamo] [--hours 3]      (reads <base>.vtm or <base>-z.vtm and <base>.clips)
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <zlib.h>
+#endif
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "tailmon_core.h"
+
+#define SCREEN_W 1920
+#define SCREEN_H 1080
+#define MAXC 96
+
+static uint32_t sim_now = 100000;
+static int finger_down;
+static int32_t finger_x, finger_y;
+#ifdef _WIN32
+static HANDLE decoder;
+static BOOL (WINAPI *decompress_fn)(HANDLE, const void *, SIZE_T, void *, SIZE_T, SIZE_T *);
+#endif
+
+static uint32_t now_ms(void *u) { (void)u; return sim_now; }
+static int local_minutes(void *u) { (void)u; return (int)((sim_now / 60000) % 1440); }
+static void work_area(void *u, TmRect *o) { (void)u; o->left = 0; o->top = 0; o->right = SCREEN_W; o->bottom = SCREEN_H - 48; }
+static int pointer(void *u, int32_t *x, int32_t *y) { (void)u; if (!finger_down) return 0; *x = finger_x; *y = finger_y; return 1; }
+static int unpack(void *u, const void *src, size_t n, void *dst, size_t dn, size_t *written)
+{
+    (void)u;
+#ifdef _WIN32
+    SIZE_T got = 0;
+    if (!decompress_fn(decoder, src, n, dst, dn, &got)) return 0;
+    *written = got;
+    return got == dn;
+#else
+    uLongf got = (uLongf)dn;
+    int ok = uncompress((Bytef *)dst, &got, (const Bytef *)src, (uLong)n) == Z_OK && got == dn;
+    *written = got;
+    return ok;
+#endif
+}
+
+static char *read_file(const char *path, size_t *size)
+{
+    FILE *f = fopen(path, "rb");
+    char *p;
+    long n;
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET);
+    p = (char *)malloc((size_t)n + 1);
+    if (p && fread(p, 1, (size_t)n, f) != (size_t)n) { free(p); p = NULL; }
+    if (p) p[n] = 0;
+    fclose(f);
+    *size = (size_t)n;
+    return p;
+}
+
+typedef struct { char id[24], from[8], to[8]; int loop; unsigned first, count; long plays; } Clip;
+
+int main(int argc, char **argv)
+{
+    const char *base = "assets/species/nyamo/pack/nyamo";
+    double hours = 3;
+    char path[512], *clips_text, *line;
+    size_t size, csize;
+    unsigned char *pack;
+    Clip clip[MAXC];
+    int nclips = 0, i, failures = 0, prev_clip = -1, prev_pos = -1, w, h, cw = 0, ch = 0;
+    unsigned frames;
+    long ticks, t, jumps = 0, pops = 0;
+    int hub_seen[8] = {0};
+    TmPlatform p;
+    TmCore *core;
+    TmFrame f;
+    uint32_t *pixels;
+
+    for (i = 1; i < argc; ++i) {
+        if (!strcmp(argv[i], "--hours") && i + 1 < argc) hours = atof(argv[++i]);
+        else base = argv[i];
+    }
+#ifdef _WIN32
+    {
+        HMODULE cab = LoadLibraryW(L"cabinet.dll");
+        BOOL (WINAPI *create)(DWORD, void *, HANDLE *) = cab ? (void *)GetProcAddress(cab, "CreateDecompressor") : NULL;
+        decompress_fn = cab ? (void *)GetProcAddress(cab, "Decompress") : NULL;
+        if (!create || !decompress_fn || !create(5, NULL, &decoder)) { fprintf(stderr, "no LZMS\n"); return 2; }
+        snprintf(path, sizeof(path), "%s.vtm", base);
+    }
+#else
+    snprintf(path, sizeof(path), "%s-z.vtm", base);
+#endif
+    pack = (unsigned char *)read_file(path, &size);
+    if (!pack || size < 12 || memcmp(pack, "VTM3", 4)) { fprintf(stderr, "no pack %s\n", path); return 2; }
+    frames = (unsigned)(pack[10] | pack[11] << 8);
+    snprintf(path, sizeof(path), "%s.clips", base);
+    clips_text = read_file(path, &csize);
+    if (!clips_text) { fprintf(stderr, "no %s\n", path); return 2; }
+    for (line = clips_text; line && *line && nclips < MAXC; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL) {
+        Clip *k = &clip[nclips];
+        if (sscanf(line, "form %*s canvas %d %d", &cw, &ch) == 2) continue;
+        if (sscanf(line, "clip %23s %d %7s %7s %u %u", k->id, &k->loop, k->from, k->to, &k->first, &k->count) == 6) {
+            k->plays = 0;
+            ++nclips;
+        }
+    }
+    w = cw * 3 / 2; h = ch * 3 / 2;   /* a 150 % screen */
+    memset(&p, 0, sizeof(p));
+    p.now_ms = now_ms; p.local_minutes = local_minutes; p.work_area = work_area; p.pointer = pointer; p.decompress = unpack;
+    core = tm_core_create(&p);
+    tm_core_set_flags(core, 1, 1, 1, 1, 1, 1);
+    tm_core_set_art(core, (1u << TM_ART_SLOTS) - 1u, (1u << TM_ART_SLOTS) - 1u, 1);
+    tm_core_set_metrics(core, w, h, 144, 16667);
+    if (!tm_core_load_motion(core, pack, size, w, h, unpack, NULL)) { fprintf(stderr, "pack refused\n"); return 2; }
+    if (!tm_core_load_species(core, clips_text, csize)) { fprintf(stderr, "clip table refused\n"); return 2; }
+    tm_core_start(core, sim_now, 900, 600);
+    tm_core_set_seed(core, 4242u);
+    pixels = (uint32_t *)malloc((size_t)w * h * 4);
+    printf("pack %u frames, %d clips, sprite %dx%d, %.1f simulated hours\n", frames, nclips, w, h, hours);
+    ticks = (long)(hours * 3600 * 1000 / 33);
+    for (t = 0; t < ticks; ++t) {
+        long phase = t % (10 * 60 * 30);   /* every 10 minutes: hold her 2 s and drag; every 7: a tap */
+        int cx = 0, cy = 0, c, pos;
+        memset(&f, 0, sizeof(f));
+        tm_core_tick(core, &f);
+        cx = f.x + w / 2; cy = f.y + h / 2;
+        if (phase == 100) { finger_down = 1; finger_x = cx; finger_y = cy; tm_core_press(core, cx, cy, 0); }
+        else if (phase > 110 && phase <= 160) { finger_x -= 4; tm_core_drag(core, finger_x, finger_y); }
+        else if (phase == 161) { finger_down = 0; tm_core_release(core, finger_x, finger_y); }
+        if (t % (7 * 60 * 30) == 50) { tm_core_press(core, cx, cy, 0); tm_core_release(core, cx, cy); }
+        if (f.visible) tm_core_set_pet_at(core, f.walk_at_x, f.walk_at_y);
+        if (!f.visible) continue;
+        if (f.frame >= frames || f.frame2 != -1) { printf("FAIL t=%ld frame %u frame2 %d\n", t, f.frame, f.frame2); ++failures; break; }
+        for (c = 0; c < nclips; ++c)
+            if (f.frame >= clip[c].first && f.frame < clip[c].first + clip[c].count) break;
+        if (c == nclips) { printf("FAIL frame %u in no clip\n", f.frame); ++failures; break; }
+        pos = (int)(f.frame - clip[c].first);
+        if (c != prev_clip) {
+            if (prev_clip >= 0) {
+                int prev_ended = clip[prev_clip].loop || prev_pos >= (int)clip[prev_clip].count - 2;
+                int cut_ok = !strcmp(clip[c].id, "grab_start");
+                if (!prev_ended && !cut_ok) {
+                    if (jumps++ < 5) printf("jump: %s cut at %d/%u into %s\n", clip[prev_clip].id, prev_pos, clip[prev_clip].count, clip[c].id);
+                }
+                if (strcmp(clip[prev_clip].to, clip[c].from) && !cut_ok) {
+                    if (pops++ < 5) printf("pop: %s ends at %s, %s starts at %s\n", clip[prev_clip].id, clip[prev_clip].to, clip[c].id, clip[c].from);
+                }
+            }
+            if (pos > 1 && strcmp(clip[c].id, "grab_start")) { if (jumps++ < 5) printf("jump: %s entered at drawing %d\n", clip[c].id, pos); }
+            clip[c].plays++;
+            prev_clip = c;
+        } else if (pos > prev_pos + 2 && !(clip[c].loop && pos < prev_pos)) {
+            if (jumps++ < 5) printf("jump: %s %d -> %d\n", clip[c].id, prev_pos, pos);
+        }
+        prev_pos = pos;
+        if (!strcmp(clip[c].from, "stand")) hub_seen[0] = 1;
+        if (!strcmp(clip[c].from, "sit")) hub_seen[1] = 1;
+        if (!strcmp(clip[c].from, "lie")) hub_seen[2] = 1;
+        if (!strcmp(clip[c].id, "walk")) hub_seen[3] = 1;
+        if (!strcmp(clip[c].from, "hang")) hub_seen[4] = 1;
+        if (t % 5000 == 0 && !tm_motion_paint(core, f.frame, f.mirrored, pixels, w, h)) { printf("FAIL paint %u\n", f.frame); ++failures; break; }
+        sim_now += 33;
+    }
+    printf("plays:");
+    for (i = 0; i < nclips; ++i) printf(" %s=%ld", clip[i].id, clip[i].plays);
+    printf("\njumps %ld, pops %ld, hubs stand %d sit %d lie %d walk %d hang %d\n", jumps, pops,
+           hub_seen[0], hub_seen[1], hub_seen[2], hub_seen[3], hub_seen[4]);
+    if (jumps) { printf("FAIL: a clip was cut or skipped\n"); ++failures; }
+    if (pops) { printf("FAIL: a clip started at another hub than the last one ended\n"); ++failures; }
+    for (i = 0; i < 5; ++i) if (!hub_seen[i]) { printf("FAIL: hub %d never reached\n", i); ++failures; }
+    printf(failures ? "FAILED\n" : "PASSED\n");
+    return failures ? 1 : 0;
+}

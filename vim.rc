@@ -4,15 +4,6 @@
 // Application icon (Explorer also shows it for Aimon.exe).
 1 ICON "vim.ico"
 
-TAILMON_POSES RCDATA "assets/tailmon/runtime/poses.png"
-TAILMON_MOVEMENT RCDATA "assets/tailmon/runtime/movement.png"
-TAILMON_REST RCDATA "assets/tailmon/runtime/rest.png"
-TAILMON_REACTIONS RCDATA "assets/tailmon/runtime/reactions.png"
-TAILMON_WALK RCDATA "assets/tailmon/runtime/walk.png"
-TAILMON_ATTENTION RCDATA "assets/tailmon/runtime/attention.png"
-TAILMON_IDLE RCDATA "assets/tailmon/runtime/idle.png"
-TAILMON_INTERACTION RCDATA "assets/tailmon/runtime/interaction.png"
-TAILMON_MOTION RCDATA "assets/tailmon/motion.bin"
 
 // Embedded process manifest. 24 is RT_MANIFEST. The UIAccess build
 // (make uiaccess, windres -DUIACCESS) embeds vim.uiaccess.manifest instead.
@@ -48,3 +39,5 @@ BEGIN
         VALUE "Translation", 0x409, 1200
     END
 END
+NYAMO_PACK RCDATA "assets/species/nyamo/pack/nyamo.vtm"
+NYAMO_CLIPS RCDATA "assets/species/nyamo/pack/nyamo.clips"

@@ -305,6 +305,14 @@ int tm_motion_paint(TmCore *core, uint32_t index, int mirrored, uint32_t *argb_o
 /* The paint size the pack was opened with (0,0 when no pack is loaded). */
 void tm_motion_size(TmCore *core, int *w, int *h);
 
+/* Species mode (docs/SPECIES.md 8): after tm_core_load_motion() with a form's pack (<form>.vtm / <form>-z.vtm), give
+ * the core that form's clip table (<form>.clips, the text tools/aimon_pack_species.py writes). From then on every
+ * TmFrame.frame is a pack frame index (paint it with tm_motion_paint), frame2 is -1, and the picture comes from the
+ * form's clips; the brain, walks, holds and presence are unchanged. Returns nonzero when the table is valid. */
+int tm_core_load_species(TmCore *core, const char *text, size_t len);
+/* The loaded form's canvas (1x px), pivot (ground contact) and hold point; 0 when not in species mode. */
+int tm_core_species_info(TmCore *core, int *canvas_w, int *canvas_h, int *pivot_x, int *pivot_y, int *hold_x, int *hold_y);
+
 /* One per-refresh call. Reads the platform clock/pointer/work area, advances
  * the brain, and fills `out`. */
 void tm_core_tick(TmCore *core, TmFrame *out);
