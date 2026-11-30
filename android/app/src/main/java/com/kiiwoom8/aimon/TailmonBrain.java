@@ -137,6 +137,18 @@ final class TailmonBrain {
         } else visible = true;
     }
 
+    /** 이동 멈춤 / 자유 이동: false keeps her where she is (walks only to leave or arrive) */
+    void roam(boolean on) { if (core != 0) nRoam(core, on); }
+
+    /** 제자리로: put her at (px, py), clamped to the usable screen, and make it her home */
+    void place(int px, int py) {
+        if (core != 0) nPlace(core, px, py);
+        else {
+            x = Math.max(work.left, Math.min(px, work.right - w));
+            y = Math.max(work.top, Math.min(py, work.bottom - h));
+        }
+    }
+
     /** the shared state blob for tailmon/presence; "" keeps what the server has */
     String state() { return core != 0 ? nSave(core) : ""; }
 
@@ -157,4 +169,6 @@ final class TailmonBrain {
     private static native boolean nLoad(long core, String json);
     private static native void nLeave(long core);
     private static native void nArrive(long core, int edge);
+    private static native void nRoam(long core, boolean roam);
+    private static native void nPlace(long core, int x, int y);
 }

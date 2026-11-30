@@ -11,8 +11,18 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.*;
 
+/* The account's 바로가기 as a list (Aimon → 펫 → 바로가기), and the helpers the pet's bubble (PetBubble) shares:
+   the cached slots and opening one in a browser. */
 public final class ShortcutsActivity extends Activity {
     private LinearLayout list;
+
+    /** one filled slot (1-9) whose target the phone can open */
+    static final class Slot {
+        final int slot;
+        final String label;
+        final Uri url;
+        Slot(int slot, String label, Uri url) { this.slot = slot; this.label = label; this.url = url; }
+    }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -24,7 +34,7 @@ public final class ShortcutsActivity extends Activity {
         scroll.addView(list); setContentView(scroll);
         render("불러오는 중…");
         new Thread(() -> {
-            String message = "등록한 바로가기가 없어요. PC에서 바로가기를 추가하세요.";
+            String message = "등록한 바로가기가 없어요. 바로가기 편집에서 추가하세요.";
             try {
                 Account.Id id = Account.ensure(this);
                 Account.storeSlots(this, id, Account.request(this, id, "get", new JSONArray().put("slots"), 30000));
@@ -43,47 +53,62 @@ public final class ShortcutsActivity extends Activity {
                 && uri.getHost() != null && !uri.getHost().isEmpty() ? uri.normalizeScheme() : null;
     }
 
-    private void render(String empty) {
-        list.removeAllViews();
-        JSONObject slots = null;
-        try { slots = new JSONObject(Account.cache(this).getString("slots", "{}")); } catch (Exception ignored) {}
-        for (int i = 1; slots != null && i <= 9; i++) {
+    /** the cached slots ("label | target", as the PC writes them) the phone can open, in slot order */
+    static List<Slot> slots(Context c) {
+        ArrayList<Slot> out = new ArrayList<>();
+        JSONObject slots;
+        try { slots = new JSONObject(Account.cache(c).getString("slots", "{}")); } catch (Exception e) { return out; }
+        for (int i = 1; i <= 9; i++) {
             String value = slots.optString(Integer.toString(i), "");
             int sep = value.indexOf('|');
             if (sep < 0) continue;
             String label = value.substring(0, sep).trim();
             Uri url = target(value.substring(sep + 1));
-            if (url == null || label.isEmpty()) continue;
-            Button b = new Button(this); b.setAllCaps(false); b.setText(label);
-            b.setOnClickListener(v -> openBrowser(url)); list.addView(b);
+            if (url != null && !label.isEmpty()) out.add(new Slot(i, label, url));
+        }
+        return out;
+    }
+
+    private void render(String empty) {
+        list.removeAllViews();
+        for (Slot s : slots(this)) {
+            Button b = new Button(this); b.setAllCaps(false); b.setText(s.label);
+            b.setOnClickListener(v -> { if (openBrowser(this, s.url)) finish(); }); list.addView(b);
         }
         if (list.getChildCount() == 0) {
             TextView info = new TextView(this); info.setText(empty); list.addView(info);
         }
+        Button edit = new Button(this); edit.setAllCaps(false); edit.setText("바로가기 편집");
+        edit.setOnClickListener(v -> { startActivity(new Intent(this, ShortcutsEditActivity.class)); finish(); });
+        list.addView(edit);
     }
 
-    // Resolve a neutral web URL first so verified app links also open in a browser.
-    private void openBrowser(Uri url) {
+    /** Opens a web address in a browser, not in an app that claims the link (a neutral web URL is resolved
+     *  first, so verified app links also open in a browser). Works from a service too. False when none is there. */
+    static boolean openBrowser(Context c, Uri url) {
+        int task = c instanceof Activity ? 0 : Intent.FLAG_ACTIVITY_NEW_TASK;
         Intent probe = new Intent(Intent.ACTION_VIEW, Uri.parse("https://example.invalid/"))
                 .addCategory(Intent.CATEGORY_BROWSABLE);
-        PackageManager pm = getPackageManager();
+        PackageManager pm = c.getPackageManager();
         ResolveInfo preferred = pm.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY);
         LinkedHashMap<String, Intent> browsers = new LinkedHashMap<>();
         for (ResolveInfo option : pm.queryIntentActivities(probe,
                 PackageManager.MATCH_DEFAULT_ONLY | PackageManager.GET_RESOLVED_FILTER)) {
             if (option.filter == null || option.filter.countDataAuthorities() != 0) continue;
             String pkg = option.activityInfo.packageName;
-            browsers.put(pkg, new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(pkg));
+            browsers.put(pkg, new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE)
+                    .setPackage(pkg).addFlags(task));
         }
         Intent launch = preferred == null ? null : browsers.get(preferred.activityInfo.packageName);
         if (launch == null && !browsers.isEmpty()) {
             ArrayList<Intent> choices = new ArrayList<>(browsers.values());
             launch = choices.remove(0);
             if (!choices.isEmpty()) launch = Intent.createChooser(launch, "브라우저 선택")
-                    .putExtra(Intent.EXTRA_INITIAL_INTENTS, choices.toArray(new Intent[0]));
+                    .putExtra(Intent.EXTRA_INITIAL_INTENTS, choices.toArray(new Intent[0])).addFlags(task);
         }
-        if (launch != null) try { startActivity(launch); finish(); return; }
+        if (launch != null) try { c.startActivity(launch); return true; }
         catch (ActivityNotFoundException ignored) {}
-        Toast.makeText(this, "웹 주소를 열 브라우저가 없어요.", Toast.LENGTH_LONG).show();
+        Toast.makeText(c, "웹 주소를 열 브라우저가 없어요.", Toast.LENGTH_LONG).show();
+        return false;
     }
 }

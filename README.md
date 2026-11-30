@@ -4,7 +4,7 @@ Aimon is a cross-platform pet. Tailmon moves between your Windows PC and Android
 
 [Download Aimon for Windows](https://github.com/kiiwoom8/aimon/releases/latest/download/Aimon.exe) · [Download Aimon for Android](https://github.com/kiiwoom8/aimon/releases/download/android-latest/Aimon.apk)
 
-On Android, open **다른 앱 위에 펫 표시** and grant the overlay permission, then sign in on the **계정** tab with the same Google account as the PC (tray or bubble **Aimon 계정**: Google address, Tailmon EXP, linked devices, sign-in, link codes). The pet, her EXP (1 per minute on a lit screen) and the shortcuts belong to the account; she shows on one device at a time. The phone app updates itself. Tap Tailmon to open a shortcut in your browser, or drag to pick her up. [Android setup and releases](docs/ANDROID.md)
+On Android, open **다른 앱 위에 펫 표시** and grant the overlay permission, then sign in on the **계정** tab with the same Google account as the PC (tray or bubble **Aimon 계정**: Google address, Tailmon EXP, linked devices, sign-in, link codes). The pet, her EXP (1 per minute on a lit screen) and the shortcuts belong to the account; she shows on one device at a time. The phone app updates itself. Tap Tailmon for the same bubble as on the PC (shortcuts, 바로가기 편집, 이동 멈춤, 제자리로, PC로 보내기, Aimon 계정), or drag to pick her up. [Android setup and releases](docs/ANDROID.md)
 
 Aimon's Windows Vim module lets you drive the mouse pointer
 entirely from the keyboard. Tap CapsLock for mouse mode and move with `hjkl`,
@@ -568,7 +568,10 @@ shortcut, pause or resume roaming, or bring the secretary back to the last
 place you dropped it. **이 페이지 추가** (add this page) appears when Chrome or
 Edge was in front and a slot is free: the page's address and the start of its
 title go into the first free slot. With more than one monitor, **다음 화면**
-moves the secretary to the next one. The character reacts to Vim commands such as scrolling, clicks,
+moves the secretary to the next one. On Android, tapping her opens the same
+bubble with the same items (바로가기 편집, 이동 멈춤 / 자유 이동, 제자리로,
+**PC로 보내기**, Aimon 계정); Share → **Aimon 바로가기에 추가** is the phone's
+이 페이지 추가 ([docs/ANDROID.md](docs/ANDROID.md)). The character reacts to Vim commands such as scrolling, clicks,
 hints, and mode changes only when it is sitting free: a command that arrives
 while it is walking, grooming, resting or already reacting is dropped, never
 played later, and nothing you do cuts an animation short except picking the

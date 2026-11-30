@@ -57,6 +57,7 @@ public final class MainActivity extends Activity {
             }
         });
         button(petTab, "바로가기", v -> startActivity(new Intent(this, ShortcutsActivity.class)));
+        button(petTab, "바로가기 편집", v -> startActivity(new Intent(this, ShortcutsEditActivity.class)));
         version = text(petTab, "버전 1." + Updater.installed(this), 14);
         button(petTab, "업데이트 확인", v -> checkUpdate(true));
 
@@ -84,7 +85,7 @@ public final class MainActivity extends Activity {
             String code = Account.request(this, id, "pairCode", new JSONArray(), 30000).getString("code");
             return "연결 코드  " + code + "\n10분 동안 한 번 사용할 수 있어요.";
         }));
-        show(false);
+        show(getIntent().getBooleanExtra("account", false));   // the pet bubble's Aimon 계정 opens 계정
         pendingUpdate = getIntent().getBooleanExtra("update", false);
         run(() -> { account(); return ""; });
         checkUpdate(false);
@@ -203,6 +204,7 @@ public final class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (intent.getBooleanExtra("update", false)) { pendingUpdate = true; askedInstall = false; }
+        if (intent.getBooleanExtra("account", false)) { show(true); run(() -> { account(); return ""; }); }
     }
 
     /* the update notification asked for Android's "install unknown apps" switch for Aimon (once) */

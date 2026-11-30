@@ -2529,6 +2529,21 @@ Preferences); "of course aimon has tab for accessing to the server which it hasn
   failure message built eagerly from live views throws `StaleObjectException` and replaces the real result
   (build it only on failure). No local Android toolchain on DESKTOP-R80NV8P, so each slip cost a 5-minute CI run.
 
+### The PC bubble on the phone (2026-11-30)
+
+Kim: "always sync options of pc to app including ui, 위치고정, pc 로 내보내기 etc". A tap on the phone opened a
+plain list of buttons; the PC bubble's options were missing.
+
+- `PetBubble.java`: an overlay window beside her, built from real views (so UiAutomator and TalkBack read it)
+  with `secretary.c`'s geometry and colours (1 PC pixel = 1 dp), the tail drawn toward her, the 165 ms fade and
+  8 px slide. Items in the PC order; `canSend` mirrors `tailmon_presence_can_send` with the presence `lastPc`.
+  `FLAG_WATCH_OUTSIDE_TOUCH` closes it; the tap on her that closed it does not reopen it (400 ms).
+- Core: `nRoam` (`tm_core_set_flags` with the roam bit) and `nPlace` (`tm_core_set_position`, as the PC's
+  제자리로). Home is the last drop (`tailmon` prefs `x`/`y`); roam is prefs `roam`.
+- `ShortcutsEditActivity` writes `slots` with `baseSeq`, so a PC edit in between is shown, not overwritten; the
+  PC merges per slot (`zsync.c`). `ShareActivity` is the phone's 이 페이지 추가.
+- Not on the phone, by design: 다음 화면 (one screen), the keyboard footer.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -2721,6 +2736,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 152 | `bd8589d` | 11-28 | Tailmon | Carry the floor contact, not the box centre, through ghosted intervals; hold the neighbouring drawing when the halfway frame is clean | Kim found the new routines mostly awkward; 40 of 192 intervals cannot be interpolated |
 | 153 | This commit | 11-28 | Tailmon | Use 40 drawn halfway poses in the gaps RIFE cannot follow, each fitted to its neighbours | Kim had GPT Image draw them after the routines still snapped |
 | 154 | This commit | 11-30 | Tailmon | Report held poses as drawings, not keys (right-facing grab on Android); touch slop and lift (`tm_core_set_touch`); `tools/core_sim.c` in the release CI | Kim: "grabbing animation is not played" in the app |
+| 156 | This commit | 11-30 | Aimon | The phone's tap opens the PC bubble (`PetBubble`): same look and items, 이동 멈춤 (`nRoam`), 제자리로 (`nPlace`), PC로 보내기, 바로가기 편집 (`ShortcutsEditActivity`), Share → 바로가기 (`ShareActivity`) | Kim: "always sync options of pc to app including ui, 위치고정, pc 로 내보내기 etc" |
 | 155 | This commit | 11-30 | Aimon | Google sign-in accounts (`server-login/`, `loginStart`/`loginDone`/`loginPoll`), exp 1 per 60 s on a lit screen (`shownMs`, `credit_`), tray sign-in and EXP, Android sign-in and a 150 dp pet, Shift twice in text fields | Kim: "registration and login using google account", "1 exp per 60 secs", "bigger on mobile", "shift+shift without alt" |
 
 ## 5. Lessons learned: rules not to break
@@ -4050,6 +4066,14 @@ indicator: `indicator_update`, `indicator_moved`. The magnet (phase 16):
 (release, another key, `Shift`). `magnet_skip` (phases 20, 30) reads
 `magPressUs`, the press's own start, not the acceleration's `holdX` /
 `holdY`: keep it counting the time the user holds the keys.
+
+### Add or change a pet bubble item
+
+`secretary.c`: a `BUBBLE_*` kind, its label in `action_label`, when it shows in `open_bubble`, what it does in
+`run_bubble_action`. **Then the phone, in the same commit** (Kim, 2026-11-30): the item in `PetBubble.java`
+(`label`, the `kinds` list, same label and order) and its action in `TailmonService.bubbleHost`; a core call
+goes through `tailmon_jni.c` and `TailmonBrain`. A PC-only item gets a line in `PetBubble`'s header saying why.
+README and `docs/ANDROID.md` describe both.
 
 ### Add a tray menu item
 

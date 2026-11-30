@@ -71,6 +71,9 @@ public class PairingTest {
             UiObject2 pet = screen.wait(Until.findObject(By.desc("Tailmon 바로가기")), 30000);
             assertNotNull("pet overlay after pairing", pet);
             pet.click();
+            // The PC bubble's items, with this phone holding her and a PC on the account.
+            for (String item : new String[]{"바로가기 편집", "이동 멈춤", "제자리로", "PC로 보내기", "Aimon 계정"})
+                assertTrue("bubble item " + item, screen.wait(Until.hasObject(By.text(item)), 15000));
             test.addMonitor(browser);
             monitoring = true;
             tap(screen, "Example");

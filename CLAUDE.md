@@ -23,6 +23,10 @@ Rules that past bugs keep coming back to:
   ended from outside, not crashed (HISTORY phase 27). Quit it with
   `tools/vim_post quit`, never leave it killed; `leave_starters_job` and the
   run record in `main.c` stay.
+- PC and phone stay in step: a pet option added or changed on the PC (bubble
+  item, pet tray item, label, look) gets its Android counterpart in
+  `PetBubble.java` / `TailmonService` in the same change (HISTORY section 8,
+  "Add or change a pet bubble item"; Kim 2026-11-30).
 - A key or setting change also updates `config.c` defaults, parsing and
   template, the help window (`tray.c`), `README.md`, and `HISTORY.md`.
 

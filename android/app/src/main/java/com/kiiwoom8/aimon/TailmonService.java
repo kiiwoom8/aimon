@@ -17,6 +17,7 @@ import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.net.ConnectivityManager;
 import android.net.Network;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -31,6 +32,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.widget.Toast;
 
 import androidx.core.content.ContextCompat;
 
@@ -63,6 +65,7 @@ public class TailmonService extends Service {
     private TailmonBrain brain;
     private WindowManager wm;
     private CatView view;
+    private PetBubble bubble;             // the PC bubble on the phone (tap her)
     private WindowManager.LayoutParams lp;
     private boolean attached, present;    // present: she should be here (this phone owns her)
     private boolean looping;
@@ -118,8 +121,9 @@ public class TailmonService extends Service {
         wm = getSystemService(WindowManager.class);
         Rect s = screenBounds(), w = workArea();
         int h = Math.round(CAT_DP * density);
-        brain = new TailmonBrain(this, h, w, s, prefs(this).getInt("x", w.right - h - Math.round(16 * density)),
-                prefs(this).getInt("y", w.top + (w.height() * 2 / 3)));
+        brain = new TailmonBrain(this, h, w, s, homeX(), homeY());
+        brain.roam(roaming());
+        bubble = new PetBubble(this, wm, bubbleHost);
 
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_SCREEN_OFF);
@@ -165,6 +169,7 @@ public class TailmonService extends Service {
         try { unregisterReceiver(screen); } catch (Exception ignored) {}
         try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(network); } catch (Exception ignored) {}
         stopLoop();
+        bubble.dismiss(false);
         if (attached) { try { wm.removeView(view); } catch (Exception ignored) {} attached = false; }
         if (poller != null) poller.interrupt();
         netThread.quitSafely();
@@ -184,6 +189,7 @@ public class TailmonService extends Service {
                 polling = false;
                 ++pollGen;
                 if (poller != null) poller.interrupt();
+                bubble.dismiss(false);
                 stopLoop();
             } else if (Intent.ACTION_SCREEN_ON.equals(a)) {
                 screenOn = true;
@@ -361,12 +367,14 @@ public class TailmonService extends Service {
     /* she walks off the nearest side edge; the window goes away when the core says she is gone */
     private void leave() {
         present = false;
+        bubble.dismiss(true);
         brain.leave();
         if (attached) startLoop();
         if (!brain.live()) hide();
     }
 
     private void hide() {
+        bubble.dismiss(false);
         if (attached) { try { wm.removeView(view); } catch (Exception ignored) {} attached = false; }
         stopLoop();
     }
@@ -437,10 +445,12 @@ public class TailmonService extends Service {
         private boolean singleTouch;
         CatView(Context c) { super(c); setContentDescription("Tailmon 바로가기"); setClickable(true); }
 
+        /* a tap opens the bubble beside her, a tap on her while it is open closes it (as on the PC) */
         @Override public boolean performClick() {
             super.performClick();
-            if (present) startActivity(new Intent(TailmonService.this, ShortcutsActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+            if (bubble.isOpen()) bubble.dismiss(true);
+            else if (present && !bubble.justClosed())
+                bubble.show(new Rect(lp.x, lp.y, lp.x + brain.width(), lp.y + brain.height()), workArea());
             return true;
         }
 
@@ -470,6 +480,68 @@ public class TailmonService extends Service {
             return true;
         }
     }
+
+    /* ------------------------------------------------------------ the bubble's items (PetBubble; PC: secretary.c run_bubble_action) */
+
+    /** 이동 멈춤 / 자유 이동, kept per device like the PC's [secretary] roam (on by default) */
+    private boolean roaming() { return prefs(this).getBoolean("roam", true); }
+
+    /** her home: where she was last put down (제자리로 brings her back) */
+    private int homeX() {
+        Rect w = workArea();
+        return prefs(this).getInt("x", w.right - Math.round(CAT_DP * density) - Math.round(16 * density));
+    }
+
+    private int homeY() {
+        Rect w = workArea();
+        return prefs(this).getInt("y", w.top + (w.height() * 2 / 3));
+    }
+
+    private final PetBubble.Host bubbleHost = new PetBubble.Host() {
+        @Override public boolean roaming() { return TailmonService.this.roaming(); }
+
+        /* the PC offers 폰으로 보내기 only while it holds her and the account has a phone; here the same for a PC */
+        @Override public boolean canSend() {
+            if (doc == null || !me.equals(doc.optString("owner"))) return false;
+            String pc = doc.optString("lastPc", "");
+            return !pc.isEmpty() && !pc.equals(me);
+        }
+
+        @Override public void open(Uri url) { ShortcutsActivity.openBrowser(TailmonService.this, url); }
+
+        @Override public void action(int kind) {
+            switch (kind) {
+                case PetBubble.EDIT:
+                    startActivity(new Intent(TailmonService.this, ShortcutsEditActivity.class)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+                    break;
+                case PetBubble.ROAM: {
+                    boolean on = !roaming();
+                    prefs(TailmonService.this).edit().putBoolean("roam", on).apply();
+                    brain.roam(on);
+                    startLoop();
+                    Toast.makeText(TailmonService.this, on ? "자유롭게 돌아다녀요" : "이 자리에 있어요", Toast.LENGTH_SHORT).show();
+                    break;
+                }
+                case PetBubble.HOME:
+                    brain.place(homeX(), homeY());
+                    if (!brain.live() && attached) {
+                        lp.x = brain.x();
+                        lp.y = brain.y();
+                        wm.updateViewLayout(view, lp);
+                    }
+                    startLoop();
+                    break;
+                case PetBubble.SEND:
+                    send();
+                    break;
+                case PetBubble.ACCOUNT:
+                    startActivity(new Intent(TailmonService.this, MainActivity.class).putExtra("account", true)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+                    break;
+            }
+        }
+    };
 
     /* ------------------------------------------------------------ notification */
 
