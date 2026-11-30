@@ -2347,8 +2347,8 @@ void tm_core_init(TmCore *c, const TmPlatform *platform)
     c->dpi = 96;
     c->refresh_us = 16000;
     c->pack.block = UINT32_MAX;
-    c->walk_at.x = LONG_MIN;
-    c->walk_at.y = LONG_MIN;
+    c->walk_at.x = INT32_MIN;
+    c->walk_at.y = INT32_MIN;
     c->interest = 80;
     c->last_behaviour = -1;
     c->planned_behaviour = -1;

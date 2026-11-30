@@ -215,7 +215,9 @@ typedef struct {
 typedef struct {
     int visible;                 /* 0 = draw nothing (walked off / gone quiet) */
     int32_t x, y;                /* window top-left in px (= at or left of walk) */
-    int32_t walk_at_x, walk_at_y;/* the pixel anchor the host should use */
+    int32_t walk_at_x, walk_at_y;/* the pixel anchor: place the window here (it
+                                    follows walks and drags) and feed the placed
+                                    top-left back with tm_core_set_pet_at */
     double walk_x, walk_y;       /* exact position while walking (sub-pixel) */
     int pinned;                  /* hints are freezing her on the spot */
     int state;                   /* TM_PET_* state after this tick */
