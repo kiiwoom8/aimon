@@ -2391,6 +2391,26 @@ protocol shared with z is in `docs/tailmon-presence.md`.
   claims once, so 폰으로 보내기 before that sends her nowhere visible; she comes
   back on the next claim trigger.
 
+### A zlib motion pack for Android (2026-11-30)
+
+`motion.bin` blocks are LZMS (Windows Compression API), which the Android
+NDK cannot decode, and porting a third-party LZMS decoder was ruled out.
+`tools/repack_tailmon_z.py` decodes every block with cabinet.dll and writes
+`assets/tailmon/motion-z.bin`: the same VTM3 header, edge directory, offset
+table and frame indices, each block a zlib stream (RFC 1950, level 9) that
+Android's decompress callback reads with `uncompress()`. It is Python
+(stdlib `zlib` plus `ctypes`, like `bake_tailmon_motion.py`) because
+MinGW.org has no zlib and the release CI cross-compiles on Linux, where
+cabinet.dll is absent. `bake_tailmon_motion.py` and
+`pack_tailmon_routines.py` rerun it whenever they write `motion.bin`. The
+release workflow runs `--layout` (headers, directories and block counts
+equal) on every push, and `--check` (Windows) compares every decoded block.
+The pack is not in `vim.rc`, so vim.exe does not grow.
+
+- 623 blocks: 21,078,431 bytes against 20,593,184 for LZMS (+2.4 %).
+  `--check`: 191,547,552 decoded bytes identical. The contract (path, format
+  and the `uncompress` callback) is in `tailmon_core.h`.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3597,11 +3617,9 @@ last ten are all `worktree-agent-*` into `element-hints`.
 
 ## 7. Open threads
 
-- **LZMS on Android** (2026-11-30): `motion.bin` blocks are LZMS (Windows
-  Compression API). The NDK has no decoder, so the z app cannot draw
-  Tailmon until a portable decoder is supplied through
-  `TmPlatform.decompress`. The candidate is a port of wimlib's LZMS
-  decompressor; its licence is still to be confirmed.
+- **LZMS on Android** (2026-11-30, closed the same day): `motion-z.bin` is
+  the zlib copy of the pack for the z app (section 3, "A zlib motion pack
+  for Android").
 
 - **Bare keys type in Explorer after a file is selected** (`37b210c`). Every
   probe says the focus is not a text field, with no caret and no popup, yet

@@ -33,6 +33,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gcc-mingw-w64-i686 zip
 
+      # motion-z.bin (zlib, for the z Android app) must follow motion.bin.
+      - name: Check the Android motion pack
+        run: python3 tools/repack_tailmon_z.py --layout
+
       - name: Build
         run: |
           make CC=i686-w64-mingw32-gcc WINDRES=i686-w64-mingw32-windres

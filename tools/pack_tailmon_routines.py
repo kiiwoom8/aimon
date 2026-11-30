@@ -201,6 +201,10 @@ def pack_routines(base, assets, output, frame_ms=None, bridge_frames=None, compa
     candidate.write_bytes(b"".join([header, directory, index, *packets]))
     candidate.replace(output)
     print(f"{sum(entry[0] == marker for entry in entries)} PNG animations, {size:,} bytes")
+    # Keep the zlib copy for Android (motion-z.bin) in step with the bundled pack.
+    import repack_tailmon_z
+    if output.resolve() == repack_tailmon_z.SRC:
+        repack_tailmon_z.repack()
 
 
 if __name__ == "__main__":

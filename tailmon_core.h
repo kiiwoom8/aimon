@@ -98,17 +98,27 @@
  *   decompress    LZMS block decompressor (see below).
  *
  * Motion pack
- *   tm_core_load_motion() takes the whole VTM3 pack in memory (the bytes of
- *   assets/tailmon/motion.bin). Each block of frames is compressed with the
- *   Windows cabinet.dll LZMS codec; the core does not link it. The host passes
- *   a decompress callback with the signature of the Windows Decompress():
+ *   tm_core_load_motion() takes a whole VTM3 pack in memory. Each block of 12
+ *   frames (1024-byte palette + XOR index planes) is compressed; the core does
+ *   not link a codec. The host passes a decompress callback:
  *     int decompress(void *user, const void *src, size_t src_len,
  *                    void *dst, size_t dst_len, size_t *written)
- *   It must decompress the LZMS block in `src` into exactly `dst_len` bytes at
- *   `dst`, set *written = dst_len and return nonzero. The bundled pack was
- *   written with COMPRESS_ALGORITHM_LZMS = 5, buffer mode. On Windows the thin
- *   wrapper secretary_motion.c supplies this through cabinet.dll; on Android
- *   link a portable LZMS decoder (or ship an uncompressed/other-pack variant).
+ *   It must decompress the block in `src` into exactly `dst_len` bytes at
+ *   `dst`, set *written = dst_len and return nonzero (0 on any failure).
+ *   Two packs exist, same header, edge directory, offset table and frame
+ *   indices; only the block codec differs:
+ *   - assets/tailmon/motion.bin   (Windows): LZMS through the Compression API
+ *     (COMPRESS_ALGORITHM_LZMS = 5, buffer mode, cabinet.dll Decompress).
+ *     secretary_motion.c supplies this callback.
+ *   - assets/tailmon/motion-z.bin (Android, any OS): each block is a zlib
+ *     stream (RFC 1950: 2-byte header, deflate, Adler-32; level 9). With the
+ *     NDK's zlib (-lz):
+ *       uLongf n = dst_len;
+ *       int ok = uncompress(dst, &n, src, src_len) == Z_OK && n == dst_len;
+ *       *written = n; return ok;
+ *   motion-z.bin is made from motion.bin by tools/repack_tailmon_z.py (run by
+ *   the bake tools whenever motion.bin changes; --check compares every decoded
+ *   block, --layout runs in CI).
  *
  * Threading and lifetime for the pack buffer: the core keeps the pointer, so
  * the buffer must stay valid for the core's life (the PC keeps the resource

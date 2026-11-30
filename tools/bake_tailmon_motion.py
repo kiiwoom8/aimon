@@ -328,6 +328,10 @@ def write_pack(output, poses, edges, packets):
     candidate.write_bytes(b"".join([header, *directory, offsets, *blocks]))
     candidate.replace(output)
     print(f"{len(edges)} transitions, {frame_count} frames, {size:,} bytes")
+    # Keep the zlib copy for Android (motion-z.bin) in step with the bundled pack.
+    import repack_tailmon_z
+    if output.resolve() == repack_tailmon_z.SRC:
+        repack_tailmon_z.repack()
 
 
 def main():
