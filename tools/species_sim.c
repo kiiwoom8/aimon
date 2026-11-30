@@ -68,6 +68,56 @@ static char *read_file(const char *path, size_t *size)
 
 typedef struct { char id[24], from[8], to[8]; int loop; unsigned first, count; long plays; } Clip;
 
+static int check_handoff(TmCore *core, const Clip *walk, int w, int h)
+{
+    TmFrame frame;
+    int edge, t, at, direction;
+
+    for (edge = 0; edge < 2; ++edge) {
+        at = edge ? SCREEN_W - w - 80 : 80;
+        tm_core_set_position(core, at, 480);
+        tm_core_press(core, at + w / 2, 480 + h / 2, 0);
+        sim_now += 200;
+        tm_core_tick(core, &frame);   /* the transfer interrupts a grab */
+        tm_core_leave(core);
+        for (direction = 0; direction < 2; ++direction) {
+            if (direction) tm_core_arrive(core, -1);
+            for (t = 0; t < 10; ++t) {
+                sim_now += 16;
+                tm_core_tick(core, &frame);
+                if (!frame.visible || frame.frame < walk->first || frame.frame >= walk->first + walk->count ||
+                    frame.mirrored != (edge != direction)) {
+                    printf("FAIL: %s from edge %d is not walking in the right direction\n",
+                           direction ? "arrival" : "departure", edge);
+                    return 0;
+                }
+            }
+            for (t = 0; t < 600; ++t) {
+                sim_now += 16;
+                tm_core_tick(core, &frame);
+                if (!frame.visible || frame.state != TM_PET_WALK) break;
+            }
+            if (t == 600 || frame.visible != direction) {
+                printf("FAIL: handoff did not finish (%d, %d)\n", edge, direction);
+                return 0;
+            }
+        }
+    }
+    tm_core_set_position(core, 600, 480);
+    tm_core_vanish(core);
+    tm_core_tick(core, &frame);
+    if (frame.visible) { puts("FAIL: lease lapse left her visible"); return 0; }
+    sim_now += 10000;
+    tm_core_resume_here(core);
+    tm_core_tick(core, &frame);
+    if (!frame.visible || frame.walk_at_x != 600 || frame.walk_at_y != 480) {
+        puts("FAIL: same-owner lease recovery moved her");
+        return 0;
+    }
+    puts("handoffs walk from both edges; local lease recovery resumes in place");
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     const char *base = "assets/species/nyamo/pack/nyamo";
@@ -77,6 +127,7 @@ int main(int argc, char **argv)
     unsigned char *pack;
     Clip clip[MAXC];
     int nclips = 0, i, failures = 0, prev_clip = -1, prev_pos = -1, w, h, cw = 0, ch = 0;
+    const Clip *walk = NULL;
     unsigned frames;
     long ticks, t, jumps = 0, pops = 0;
     int hub_seen[8] = {0};
@@ -110,6 +161,7 @@ int main(int argc, char **argv)
         Clip *k = &clip[nclips];
         if (sscanf(line, "form %*s canvas %d %d", &cw, &ch) == 2) continue;
         if (sscanf(line, "clip %23s %d %7s %7s %u %u", k->id, &k->loop, k->from, k->to, &k->first, &k->count) == 6) {
+            if (!strcmp(k->id, "walk")) walk = k;
             k->plays = 0;
             ++nclips;
         }
@@ -178,6 +230,7 @@ int main(int argc, char **argv)
     if (jumps) { printf("FAIL: a clip was cut or skipped\n"); ++failures; }
     if (pops) { printf("FAIL: a clip started at another hub than the last one ended\n"); ++failures; }
     for (i = 0; i < 5; ++i) if (!hub_seen[i]) { printf("FAIL: hub %d never reached\n", i); ++failures; }
+    if (!walk || !check_handoff(core, walk, w, h)) ++failures;
     printf(failures ? "FAILED\n" : "PASSED\n");
     return failures ? 1 : 0;
 }

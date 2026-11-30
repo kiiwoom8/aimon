@@ -77,8 +77,8 @@
  * Device handoff motion
  *   tm_core_leave() makes her walk off the nearest horizontal edge and go
  *   quiet (cheap ticks, visible = 0) until tm_core_arrive(edge) puts her just
- *   outside that edge and walks her in, resuming normal life. Without these
- *   calls nothing changes (the PC never calls them).
+ *   outside that edge and walks her in, resuming normal life. A temporary
+ *   local lease lapse can vanish and resume in place.
  *
  * Platform callbacks (all optional; NULL means a documented default)
  *   now_ms        monotonic milliseconds; the clock the brain runs on.
@@ -377,6 +377,7 @@ void tm_core_leave(TmCore *core);
    must not show her (not signed in, no confirmed lease) hides without a walk; tm_core_arrive brings her back */
 void tm_core_vanish(TmCore *core);
 void tm_core_arrive(TmCore *core, int edge); /* -1 nearest saved pos, 0 left, 1 right */
+void tm_core_resume_here(TmCore *core); /* after vanish, resume at the current anchor */
 
 /* State handoff. save writes <= TM_STATE_MAX bytes (incl. NUL) and returns the
  * length written (0 on error). load returns nonzero on success. */

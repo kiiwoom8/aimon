@@ -110,6 +110,7 @@ static BOOL       g_owner;                 // this PC holds her (last reply)
 static BOOL       g_clear;                 // ... and the last holder let her go
 static BOOL       g_valid;                 // a reply confirmed the lease ...
 static DWORD      g_valid_until;           // ... until this tick (lease - margin from the request's send time)
+static BOOL       g_lease_hidden;          // this PC hid at its lease deadline while still the last known owner
 static BOOL       g_release_due;           // the presence names this PC as `from`, not released yet
 static char      *g_menu_last;             // the menu JSON last stored on the server (UI thread)
 static DWORD      g_menu_check, g_menu_at; // ticks: last comparison, last store
@@ -527,17 +528,15 @@ static const char *zresult(const char *resp, char *why, int cch)
 // ---------------------------------------------------------------------------
 // Command queue (UI thread pushes, the command worker pops)
 
-static void enqueue(int kind, const char *reason, long long seq);
+static BOOL enqueue(int kind, const char *reason, long long seq);
 static BOOL enqueue_text(int kind, const char *reason, char *text);
 
 static void enqueue_get(void)
 {
-    if (g_get_pending) return;
-    g_get_pending = TRUE;
     enqueue(TP_CMD_GET, "", 0);
 }
 
-static void enqueue(int kind, const char *reason, long long seq)
+static BOOL enqueue(int kind, const char *reason, long long seq)
 {
     TpCmd c;
 
@@ -547,10 +546,8 @@ static void enqueue(int kind, const char *reason, long long seq)
     c.seq = seq;
     c.has_state = FALSE;
     c.shown = 0;
-    if (kind == TP_CMD_RENEW || kind == TP_CMD_SEND) {   // the server credits it as exp
+    if (kind == TP_CMD_RENEW || kind == TP_CMD_SEND)   // the server credits it as exp
         c.shown = g_shown_ms;
-        g_shown_ms = 0;
-    }
     if (kind == TP_CMD_CLAIM || kind == TP_CMD_RENEW || kind == TP_CMD_SEND || kind == TP_CMD_SUMMON) {
         int n = secretary_presence_state(c.state, TP_STATE_MAX + 1);
         if (n < 0 || n > TP_STATE_MAX) n = 0;
@@ -558,15 +555,18 @@ static void enqueue(int kind, const char *reason, long long seq)
         c.has_state = n > 0;
     }
     EnterCriticalSection(&g_cmd_cs);
-    if (g_qcount >= TP_QUEUE) {
+    if (g_qcount >= TP_QUEUE || (kind == TP_CMD_GET && g_get_pending)) {
         LeaveCriticalSection(&g_cmd_cs);
-        return;
+        return FALSE;
     }
+    if (kind == TP_CMD_GET) g_get_pending = TRUE;
     g_queue[g_qtail] = c;
     g_qtail = (g_qtail + 1) % TP_QUEUE;
     ++g_qcount;
     LeaveCriticalSection(&g_cmd_cs);
+    if (kind == TP_CMD_RENEW || kind == TP_CMD_SEND) g_shown_ms = 0;
     if (g_cmd_ev) SetEvent(g_cmd_ev);
+    return TRUE;
 }
 
 // A command with a malloc'd text (put: reason = path, text = the JSON value); FALSE (text freed) when full.
@@ -861,10 +861,9 @@ static const char *claim_reason(const char *fallback)
 // Released once she is off this screen and the presence still waits for this PC.
 static void release_if_due(void)
 {
-    if (g_release_due && secretary_presence_offscreen()) {
+    if (g_release_due && secretary_presence_offscreen() && enqueue(TP_CMD_RELEASE, "", 0)) {
         g_release_due = FALSE;
         app_log(L"tailmon: off screen, releasing her to the next holder");
-        enqueue(TP_CMD_RELEASE, "", 0);
     }
 }
 
@@ -880,6 +879,7 @@ static void apply_doc(TpResult *r, const char *where)
     if (g_boot_pending) g_boot_pending = FALSE;
     g_last_ok = GetTickCount();
     if (r->kind == TP_RES_CLAIM || r->kind == TP_RES_SEND || r->kind == TP_RES_SUMMON) g_last_renew = g_last_ok;
+    if (!owner_me || r->seq != g_seq) g_lease_hidden = FALSE;
     g_seq = r->seq;
     g_has_owner = r->has_owner;
     if (r->exp >= 0) g_exp = (int)(r->exp > 2000000000 ? 2000000000 : r->exp);
@@ -898,8 +898,10 @@ static void apply_doc(TpResult *r, const char *where)
             g_valid_until = r->sent + (DWORD)(left > 0x7FFFFFFF ? 0x7FFFFFFF : left);
         }
         if (g_clear && g_valid && (long)(GetTickCount() - g_valid_until) < 0 && secretary_presence_hidden()) {
-            app_log(L"tailmon: arrive from %hs", where);
-            secretary_presence_arrive(r->has_state ? r->state : NULL);
+            app_log(g_lease_hidden ? L"tailmon: lease confirmed, resuming in place (%hs)"
+                                   : L"tailmon: arrive from %hs", where);
+            secretary_presence_arrive(r->has_state ? r->state : NULL, !g_lease_hidden);
+            g_lease_hidden = FALSE;
             tailmon_presence_menu_changed();
         } else if (!g_clear && secretary_presence_hidden()) {
             app_log(L"tailmon: hers, waiting for %hs to let her go", r->has_from ? r->from : "?");
@@ -1017,7 +1019,7 @@ static void refresh_active(void)
 
     if (changed) {
         app_log(L"tailmon: %hs", want ? "on" : present ? "off" : "off (not signed in with Google)");
-        g_owner = g_clear = g_valid = FALSE;
+        g_owner = g_clear = g_valid = g_lease_hidden = FALSE;
         free(g_menu_last);
         g_menu_last = NULL;
         if (!want) secretary_presence_leave(FALSE);   // not signed in: she is not shown at all
@@ -1081,7 +1083,8 @@ void tailmon_presence_stop(void)
     wipe(g_key, sizeof(g_key));
     g_key_present = FALSE;
     g_active = FALSE;
-    g_owner = g_clear = g_valid = g_release_due = g_menu_pending = FALSE;
+    g_owner = g_clear = g_valid = g_release_due = g_menu_pending = g_lease_hidden = FALSE;
+    g_renew_busy = FALSE;
     free(g_menu_last);
     g_menu_last = NULL;
     g_got_reply = FALSE;
@@ -1154,15 +1157,15 @@ void tailmon_presence_on_timer(void)
     if (g_owner && !g_renew_busy &&
         ((long)(now - g_last_renew) >= TP_RENEW_MS ||
          (g_valid && (long)(g_valid_until - now) < TP_RENEW_SOON_MS && (long)(now - g_last_renew) >= TP_RENEW_RETRY_MS))) {
-        g_last_renew = now;
-        g_renew_busy = TRUE;
-        enqueue(TP_CMD_RENEW, "", g_seq);
+        g_renew_busy = enqueue(TP_CMD_RENEW, "", g_seq);
+        if (g_renew_busy) g_last_renew = now;
     }
     // Fail closed: no confirmed lease, no pet (an offline holder hides before anyone else may show her).
     if (!secretary_presence_hidden() && (!g_owner || !g_valid || (long)(now - g_valid_until) >= 0)) {
-        app_log(L"tailmon: no confirmed lease, she leaves");
+        app_log(L"tailmon: no confirmed lease, hiding in place");
+        g_lease_hidden = g_owner;
         g_valid = FALSE;
-        secretary_presence_leave(TRUE);
+        secretary_presence_leave(FALSE);
     }
     if ((long)(now - g_last_get) >= (g_owner && secretary_presence_hidden() ? TP_PENDING_GET_MS : TP_GET_MS)) {
         g_last_get = now;
@@ -1235,7 +1238,7 @@ void tailmon_presence_identity_changed(void)
     if (!g_inited) return;
     g_got_reply = FALSE;
     g_boot_pending = TRUE;
-    g_owner = g_clear = g_valid = g_release_due = FALSE;
+    g_owner = g_clear = g_valid = g_release_due = g_lease_hidden = FALSE;
     g_other_known = FALSE;
     g_seq = 0;
     g_exp = -1;

@@ -1743,6 +1743,7 @@ static void move_from_press(POINT pointer)
 
 static void press_pet(POINT point, BOOL routed)
 {
+    if (!pet_core || pressed || presence_hidden) return;
     press = point;
     press_at = pet_at;   // where she is painted while held still (frame); unset, she jumped to 0,0
     routed_press = routed;
@@ -2283,7 +2284,7 @@ static void frame(void)
     TmFrame tf;
     ZeroMemory(&cue, sizeof(cue));
     int pose_key = 0;
-    BOOL can_route = input_mouse_hook_active(), changed = painted_pose != 0;
+    BOOL can_route = !presence_hidden && input_mouse_hook_active(), changed = painted_pose != 0;
     const Canvas *out = &sprite;
 
     if (touch_press) {
@@ -2300,7 +2301,7 @@ static void frame(void)
     if (can_route != route_mouse) {
         route_mouse = can_route;
         if (route_mouse) {
-            if (painted_pose >= 0) publish_hit_map();
+            if (!offscreen && painted_pose >= 0) publish_hit_map();
         } else {
             clear_hit_map();
         }
@@ -2346,6 +2347,7 @@ static void frame(void)
         }
         return;
     }
+    if (offscreen) painted_opacity = 0;   // present and publish the hit map again on the first visible frame
     offscreen = FALSE;
     if (!IsWindowVisible(pet)) ShowWindow(pet, SW_SHOWNOACTIVATE);
 
@@ -2893,8 +2895,10 @@ void secretary_presence_leave(BOOL walk)
 {
     if (presence_hidden && (walk || offscreen)) return;
     presence_hidden = TRUE;
+    clear_hit_map();
     if (!pet_core) { offscreen = TRUE; tailmon_presence_offscreen(); return; }
-    if (pressed) release_pet(press);
+    touch_press = routed_press = FALSE;
+    if (GetCapture() == pet) ReleaseCapture();
     secretary_dismiss();
     if (walk) {
         tm_core_leave(pet_core);
@@ -2926,13 +2930,17 @@ void secretary_wheel_passthrough(POINT at)
         Sleep(1);
 }
 
-void secretary_presence_arrive(const char *state_json)
+void secretary_presence_arrive(const char *state_json, BOOL walk)
 {
     if (!presence_hidden) return;
     presence_hidden = FALSE;
     if (!pet_core) return;
-    if (state_json && *state_json) tm_core_load_state(pet_core, state_json);
-    tm_core_arrive(pet_core, -1);
+    if (walk) {
+        if (state_json && *state_json) tm_core_load_state(pet_core, state_json);
+        tm_core_arrive(pet_core, -1);
+    } else {
+        tm_core_resume_here(pet_core);
+    }
     core_sync_view();
 }
 

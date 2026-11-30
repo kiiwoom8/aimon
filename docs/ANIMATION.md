@@ -28,7 +28,8 @@ clip against it, and the release fails when a species does not pass (section 9).
 | 5 apex | 240 x 240 | 120, 232 | 176-200 |
 
 The hold point (where a finger or the pointer holds her) is the canvas centre, a fifth of the body down from its
-top, unless the form sets `hold_point`.
+top, unless the form sets `hold_point`. Match the head scale in the standing and hanging poses and leave room for
+the dangling paws and tail. Lift and landing use the same endpoint drawings as the standing and hanging loops.
 
 - The **pivot** is the ground contact point and is the same pixel in every drawing of every clip of the form.
   Hosts place the window by the pivot, so a clip that moves its feet off the pivot makes the pet slide.

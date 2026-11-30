@@ -2742,6 +2742,19 @@ installed updater's 32 MiB cap; now 5.4 MB). Phone: `nyamo-z.vtm`, `nyamo.clips`
 PC after a rebuild (asleep, from the saved state). Lesson: run the brain on new art headless for hours before a person
 sees it; data labels (hubs) break motion as surely as drawings.
 
+### Nyamo's Windows handoff and grab size (2026-12-01)
+
+Kim reported that Nyamo frequently left the PC screen and came back in the grab pose, and looked smaller when
+held. The handoff bypassed species mode and sent the old cat's frame numbers to Nyamo's pack. Transfers now
+select Nyamo's walk facing the correct edge. A missed Windows lease confirmation hides her at her current
+position and a renewal for the same owner and sequence reveals her there. The actual ownership change still
+walks her between devices. A full presence queue no longer leaves a renew marked as pending.
+
+The standing and dangling drawings differ in silhouette. The hanging hub is now 12% larger in each dimension,
+with room for the tail and the sway. Lift and landing meet the same standing and hanging drawings and fit each
+in-between inside the frame before compositing. The lesson is to check grab size, shared drawings and the frame
+edges together. The species simulator checks both transfer directions and recovery at the same anchor.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)

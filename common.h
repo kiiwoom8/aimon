@@ -557,7 +557,7 @@ void zsync_reset_base(void);      // this PC joined another account: the next sy
 // The secretary's presence across devices. tailmon_presence.c (PC side) calls
 // these; the lead implements them in secretary.c. All on the UI thread.
 void secretary_presence_leave(BOOL walk);       // walk off the nearest edge (or vanish at once) and hide
-void secretary_presence_arrive(const char *state_json); // walk in from an edge; state_json may be NULL
+void secretary_presence_arrive(const char *state_json, BOOL walk); // walk in from an edge or resume here
 int  secretary_presence_state(char *buf, int cap);      // length of a JSON object <= cap, 0 if none
 BOOL secretary_presence_hidden(void);           // she is hidden by a leave (or was never shown)
 BOOL secretary_presence_offscreen(void);        // hidden and the walk off is over: nothing of her is on screen

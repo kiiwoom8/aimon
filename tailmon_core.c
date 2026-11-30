@@ -2679,6 +2679,7 @@ static void sp_desire(TmCore *c, const struct TmSpecies *s, DWORD now, int *hub,
 {
     *act = -1;
     *key = 0;
+    if (c->leaving || c->arriving) { *hub = HUB_WALK; return; }
     if (c->dragging || (c->pressed && now - c->press_started >= 160)) { *hub = HUB_HANG; return; }
     *hub = HUB_STAND;
     if (c->saying_goodbye) {   /* a normal quit: she waves */
@@ -2839,7 +2840,9 @@ void tm_core_tick(TmCore *c, TmFrame *out)
         out->walk_x = c->walk_x;
         out->walk_y = c->walk_y;
         out->state = c->pet_motion.state;
-        {
+        if (c->species) {
+            tm_species_picture(c, now, FALSE, out);
+        } else {
             /* walking off or in: show the walk animation at her own gait */
             PoseCue cue = animated_pose(c, now);
             int key = pose_key_for(c, cue.pose);
@@ -3193,6 +3196,14 @@ static void tm_handoff_begin_walk(TmCore *c, double target_x, double target_y)
     c->walk_y = c->anchor.y;
     c->leave_target_x = target_x;
     c->leave_target_y = target_y;
+    if (c->species) {
+        struct TmSpecies *s = c->species;
+        int walk = sp_find(s, "walk");
+        if (walk >= 0) {
+            s->hub = HUB_WALK;
+            sp_start(c, s, walk, c->pet_motion.started);
+        }
+    }
 }
 
 void tm_core_leave(TmCore *c)
@@ -3210,6 +3221,7 @@ void tm_core_leave(TmCore *c)
     c->hint_waiting = FALSE;
     c->planned_behaviour = -1;
     c->pet_motion.distance = 0.0;
+    c->pressed = c->dragging = c->routed_press = FALSE;
     left_side = (c->anchor.x - c->work.left) <= (c->work.right - c->anchor.x);
     target = left_side ? (double)(c->work.left - c->sprite.size.cx - tm_px(c, 4))
                        : (double)(c->work.right + tm_px(c, 4));
@@ -3263,6 +3275,15 @@ void tm_core_arrive(TmCore *c, int edge)
     c->pet_at = c->anchor;
     c->arriving = 1;
     tm_handoff_begin_walk(c, target, (double)c->anchor.y);
+}
+
+void tm_core_resume_here(TmCore *c)
+{
+    DWORD now = tm_now(c);
+    tm_core_set_position(c, c->anchor.x, c->anchor.y);
+    if (c->pet_motion.state == PET_WALK) wait_to_roam(c, now, 1500);
+    c->pet_motion.last_frame = now;
+    c->gone = 0;
 }
 
 /* Returns 1 when the handoff owns this tick (leave move or arrive move). */

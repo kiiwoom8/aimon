@@ -6,4 +6,8 @@ Windows claims the pet after five minutes away on the first input, on unlock and
 
 Never on two screens (2026-11-30). Every change of owner names the device that may still show her (`from`). The new owner stays hidden until the presence says `clear`: `from` walked her off its screen and called `release`, or its lease ran out. Each device also hides by itself when no reply confirmed its lease within lease - 30 s, counted from when that request was sent, so an offline holder is gone before the server lets anyone else show her. A device that is not signed in, has no answer yet, or just started shows nothing (fail closed; until 2026-11-30 these cases showed her). The phone pauses polling and rendering when its screen is off; when it comes back after the lease ran out, she disappears at once and returns only after a reply.
 
-A change in ownership starts the walk off one screen and onto the other. The Windows presence worker handles network traffic outside the keyboard hook. On Android, the foreground service owns the overlay and the network workers post results to the main thread. Responses from a previous pairing cannot update the current account's cached shortcuts or presence.
+A change in ownership starts the walk off one screen and onto the other. If Windows reaches its local lease
+deadline, Nyamo hides in place. If a reply confirms the same owner and sequence, she reappears at that position.
+The Windows presence worker handles network traffic outside the keyboard hook. On Android, the foreground
+service owns the overlay and the network workers post results to the main thread. Responses from a previous
+pairing cannot update the current account's cached shortcuts or presence.

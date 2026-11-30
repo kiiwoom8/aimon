@@ -84,8 +84,8 @@ def features(im):
     bottom, top = ys.max(), ys.min()
     band = a[bottom - max(3, (bottom - top) // 12):bottom + 1]
     _, bx = np.nonzero(band)
-    return {"h": bottom - top + 1, "bottom": bottom, "front": bx.min(), "contact": float(np.median(bx)),
-            "cx": float(xs.mean())}
+    return {"h": bottom - top + 1, "top": top, "bottom": bottom, "front": bx.min(), "contact": float(np.median(bx)),
+            "cx": float(xs.mean()), "cy": float(ys.mean()), "area": len(xs)}
 
 
 def save_apng(frames, ms, path):
@@ -109,8 +109,10 @@ def sheet_mode(args, sp_path, form, out):
         placed = [placed[int(i) - 1] for i in args.order.split(",")]
     cells = [c for c, _, _ in placed]
     feats = [features(c) for c in cells]
-    first = features(Image.open(hub_image(out, args.first_hub)).convert("RGBA"))   # the pose cell 1 shows
-    last = features(Image.open(hub_image(out, args.last_hub)).convert("RGBA")) if args.last_hub else None
+    first_hub = Image.open(hub_image(out, args.first_hub)).convert("RGBA")
+    last_hub = Image.open(hub_image(out, args.last_hub)).convert("RGBA") if args.last_hub else None
+    first = features(first_hub)
+    last = features(last_hub) if last_hub is not None else None
     if args.scale == "first":
         k = first["h"] / feats[0]["h"]
     elif args.scale == "last":
@@ -127,19 +129,33 @@ def sheet_mode(args, sp_path, form, out):
     px, py = form["pivot"][0] * SCALE, form["pivot"][1] * SCALE
     frames = []
     box0 = placed[0][1]
-    def hub_top(h):
-        return int(np.nonzero(np.asarray(Image.open(hub_image(out, h)).convert("RGBA"))[..., 3] >= SOLID)[0].min())
-    top_a = hub_top(args.first_hub)
-    top_b = hub_top(args.last_hub) if args.last_hub else top_a
+    margin = 4 * SCALE
     for i, ((c, box, row), f) in enumerate(zip(placed, feats)):
-        stand_top = top_a + (top_b - top_a) * i / max(1, len(placed) - 1)   # the head glides from hub to hub
-        s = c.resize((max(1, round(c.width * k)), max(1, round(c.height * k))), Image.LANCZOS)
+        if args.anchor == "top" and last is not None:
+            # Lift and landing meet their loops exactly at the shared hub drawings.
+            if i == 0:
+                frames.append(first_hub)
+                continue
+            if i == len(placed) - 1:
+                frames.append(last_hub)
+                continue
+        scale = k
         if args.anchor == "top":
-            # being lifted / put down: the app moves the window (docs/ANIMATION.md 5.3), so the head stays where
-            # the first hub's is and the legs reach down; x by the body's centre
-            top_now = int(np.nonzero(np.asarray(c)[..., 3] >= SOLID)[0].min())
-            x = stand["cx"] - f["cx"] * k
-            y = stand_top - top_now * k
+            t = i / max(1, len(placed) - 1)
+            if last is not None:
+                area = first["area"] + (last["area"] - first["area"]) * t
+                scale = math.sqrt(area / f["area"])
+            scale = min(scale, (cw - 2 * margin) / c.width, (ch - 2 * margin) / c.height)
+        s = c.resize((max(1, round(c.width * scale)), max(1, round(c.height * scale))), Image.LANCZOS)
+        if args.anchor == "top":
+            # Place the full drawing before compositing so the tail and feet stay inside the canvas.
+            end = last if last is not None else first
+            travel = t + t * (1 - t) / 2
+            x = first["cx"] + (end["cx"] - first["cx"]) * travel - f["cx"] * scale
+            y = (first["cy"] + (end["cy"] - first["cy"]) * travel - f["cy"] * scale
+                 if last is not None else first["top"] - f["top"] * scale)
+            x = min(max(margin, x), cw - margin - s.width)
+            y = min(max(margin, y), ch - margin - s.height)
         elif args.anchor == "sheet":
             # where the drawing is in its cell: hops stay in the air, lunges travel; cell 1's front toes on the hub's
             x = stand["front"] - feats[0]["front"] * k + (box[0] - box0[0]) * k
@@ -155,14 +171,14 @@ def sheet_mode(args, sp_path, form, out):
         canvas = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
         canvas.alpha_composite(s, (round(x), round(y)))
         frames.append(canvas)
-    if args.anchor in ("sheet", "centroid", "top"):
+    if args.anchor in ("sheet", "centroid"):
         # a moving clip may shift as a whole to keep every drawing inside the cell (its feet are not planted)
         boxes = [f.getchannel("A").point(lambda v: 255 if v >= SOLID else 0).getbbox() for f in frames]
         l, t, r, b = (min(x[0] for x in boxes), min(x[1] for x in boxes), max(x[2] for x in boxes),
                       max(x[3] for x in boxes))
         m = 4 * SCALE
         dx = (m - l) if l < m else ((cw - m) - r if r > cw - m else 0)
-        dy = (m - t) if t < m else ((ch - m) - b if b > ch - m and args.anchor == "top" else 0)
+        dy = (m - t) if t < m else 0
         if dx or dy:
             if r - l > cw - 2 * m:
                 print(f"warning: the clip is {(r - l) // SCALE} px wide, more than the {form['canvas'][0]} px cell allows")
@@ -303,7 +319,9 @@ def sway_mode(args, form, out):
     ys, xs = np.nonzero(a)
     pivot = (float(xs.mean()), float(ys.min()) + (ys.max() - ys.min()) * 0.12)   # the scruff, near the top
     n = args.drawings
-    frames = [hub.rotate(2.5 * math.sin(2 * math.pi * i / n), resample=Image.BICUBIC, center=pivot) for i in range(n)]
+    angles = [2.5 * math.sin(2 * math.pi * i / n) for i in range(n)]
+    frames = [hub if abs(angle) < 1e-9 else hub.rotate(angle, resample=Image.BICUBIC, center=pivot)
+              for angle in angles]
     write_clip(frames, form, args.as_clip or "hang_loop", out, [args.ms_breath] * n)
     return f"art/{form['id']}/clips/{args.as_clip or 'hang_loop'}.png"
 
