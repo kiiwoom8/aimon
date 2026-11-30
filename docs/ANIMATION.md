@@ -8,21 +8,27 @@ clip against it, and the release fails when a species does not pass (section 9).
 
 ## 1. What a form delivers
 
-- **5 hub poses** (`stand`, `sit`, `lie`, `hang`, `ready`): the approved key drawings everything starts and ends on.
-- **37 clips** in three groups (clips.json): 25 `life` clips (the pet on PC and phone), 10 `battle` clips (PvP) and 2
-  `evolve` clips (only for forms in an evolution). Each clip names its start and end hub, its contact mode, and its
-  drawing count and length ranges.
-- **One reference drawing**: the `stand` pose at final scale and colours. It is the identity, scale and colour
-  reference for every clip of the form.
+- **Hub poses**: the approved key drawings everything starts and ends on. Egg: `stand`. Baby: `stand`, `sit`,
+  `lie`, `hang`. Partner: `stand`, `sit`, `lie`, `hang`, `ready`. Battle forms: `stand`, `ready`, `lie`.
+- **Clips by stage** (clips.json `stages`.roles): the egg 3 `egg` clips; the baby the 25 `life` clips and the
+  `evolve` pair; the partner `life`, the 10 `battle` clips and `evolve`; battle forms (evo3-5) `battle` and
+  `evolve` (and `life` once the planned display item keeps them on screen).
+- **One reference drawing**: the `stand` pose at final scale and colours, made with ChatGPT or Gemini and approved by
+  Kim. It is the identity, scale and colour reference for every clip of the form.
 
 ## 2. Canvas, scale, pivot, facing
 
-| Stage | Canvas (px at 96 dpi) | Pivot (ground contact) | body_height | Hold point |
-|---|---|---|---|---|
-| 1 hatchling | 112 x 112 | 56, 104 | 64-76 | centre x, top + body/5 |
-| 2 junior | 136 x 136 | 68, 128 | 86-100 | same rule |
-| 3 senior | 160 x 160 | 80, 152 | 108-124 | same rule |
-| 4 apex | 192 x 192 | 96, 184 | 132-152 | same rule |
+| Stage | Canvas (px at 96 dpi) | Pivot (ground contact) | body_height |
+|---|---|---|---|
+| 0 egg | 112 x 112 | 56, 104 | 56-72 |
+| 1 baby | 128 x 128 | 64, 120 | 72-88 |
+| 2 partner (on screen) | 160 x 160 | 80, 152 | 112-128 |
+| 3 awakened | 176 x 176 | 88, 168 | 128-144 |
+| 4 ascended | 208 x 208 | 104, 200 | 150-170 |
+| 5 apex | 240 x 240 | 120, 232 | 176-200 |
+
+The hold point (where a finger or the pointer holds her) is the canvas centre, a fifth of the body down from its
+top, unless the form sets `hold_point`.
 
 - The **pivot** is the ground contact point and is the same pixel in every drawing of every clip of the form.
   Hosts place the window by the pivot, so a clip that moves its feet off the pivot makes the pet slide.
@@ -110,7 +116,9 @@ stay meaningful and effects can be reused across forms.
 ## 7. Evolution
 
 `evolve_out` (old form gathers into a glow silhouette) and `evolve_in` (the new form grows out of it) share the
-pivot and a silhouette drawn on the new form's canvas. The size change is eased (smoothstep) over at least 600 ms;
+pivot and a silhouette drawn on the new form's canvas. In battle each plays in 800 ms while the battle clock pauses
+(docs/SPECIES.md 4.2); on screen (egg -> baby -> partner) they may take up to 1,600 ms each. The egg uses
+`egg_hatch` instead of `evolve_out`. The size change is eased (smoothstep) over at least 600 ms;
 the window keeps the pivot fixed and grows upwards and outwards from the ground point. The server decides an
 evolution (docs/SPECIES.md 4); the device that holds the pet plays it, the other devices show the new form the
 next time she arrives.
@@ -118,7 +126,10 @@ next time she arrives.
 ## 8. Producing the art
 
 1. **Design** (owner approves): turnaround of the stand pose, palette, silhouette readable at 64 px. Original
-   designs only (docs/SPECIES.md 1).
+   designs only (docs/SPECIES.md 1). **Every image is generated with ChatGPT (GPT Image) and Gemini, never drawn
+   in code** (Kim, 2026-12-01: "your image generation is terrible. always use chatgpt and gemini for that"): run
+   the same prompt in both, Kim picks; code-drawn vectors (a line's `concept/draw.py`) are only proportion and colour
+   guides for the prompt, never art and never attached as the reference.
 2. **Brief** `art/<form>/brief.md`: an identity block (shape, colours, markings, proportions, view, "one square
    transparent PNG, no floor, shadow, text or effects") pasted before every pose prompt, plus one pose block per
    drawing. Template: `assets/species/_template/brief.md`.

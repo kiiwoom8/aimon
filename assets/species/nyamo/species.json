@@ -1,0 +1,511 @@
+{
+  "schema": 1,
+  "id": "nyamo",
+  "name": {
+    "ko": "냐모",
+    "en": "Nyamo"
+  },
+  "original": true,
+  "status": "concept",
+  "credits": "Original design for Aimon by Claude for Kim (2026-12-01): a crepuscular moon-kitten line. Egg -> Nyamong -> Nyamo (the pet on screen) -> in battle Dalmaru or Byeolnyang -> Dalbawi or Eunhanyang -> Wolgung or Byeolbada. Concept drawings: concept/draw.py; art briefs: art/<form>/brief.md (GPT Image, Kim approves the hubs).",
+  "starter": true,
+  "forms": [
+    {
+      "id": "nyamo-egg",
+      "stage": 0,
+      "name": {
+        "ko": "냐모 알",
+        "en": "Nyamo Egg"
+      },
+      "canvas": [
+        112,
+        112
+      ],
+      "pivot": [
+        56,
+        104
+      ],
+      "body_height": 64,
+      "facing": "left",
+      "asymmetric": false,
+      "evolves": [
+        {
+          "to": "nyamong",
+          "level": 1,
+          "min_minutes": 30
+        }
+      ],
+      "palette": [
+        "#f4ebdd",
+        "#3e6e7e",
+        "#2c5260",
+        "#f2c94c",
+        "#22313a"
+      ],
+      "art": {
+        "reference": "art/nyamo-egg/reference.png",
+        "brief": "art/nyamo-egg/brief.md",
+        "clips": {}
+      }
+    },
+    {
+      "id": "nyamong",
+      "stage": 1,
+      "name": {
+        "ko": "냐몽",
+        "en": "Nyamong"
+      },
+      "canvas": [
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        120
+      ],
+      "body_height": 80,
+      "facing": "left",
+      "asymmetric": false,
+      "evolves": [
+        {
+          "to": "nyamo",
+          "level": 5
+        }
+      ],
+      "palette": [
+        "#4a7f8f",
+        "#335f6d",
+        "#f4ebdd",
+        "#f6b59b",
+        "#f2c94c",
+        "#e8a33d",
+        "#22313a"
+      ],
+      "art": {
+        "reference": "art/nyamong/reference.png",
+        "brief": "art/nyamong/brief.md",
+        "clips": {}
+      }
+    },
+    {
+      "id": "nyamo",
+      "stage": 2,
+      "name": {
+        "ko": "냐모",
+        "en": "Nyamo"
+      },
+      "canvas": [
+        160,
+        160
+      ],
+      "pivot": [
+        80,
+        152
+      ],
+      "body_height": 120,
+      "facing": "left",
+      "asymmetric": false,
+      "base": {
+        "hp": 40,
+        "str": 5,
+        "agi": 5,
+        "int": 5,
+        "vit": 5
+      },
+      "growth": {
+        "hp": 4.0,
+        "str": 0.8,
+        "agi": 0.8,
+        "int": 0.8,
+        "vit": 0.8
+      },
+      "moves": [
+        "paw_swipe",
+        "moon_spark",
+        "curl_up"
+      ],
+      "evolves": [
+        {
+          "to": "dalmaru",
+          "level": 15,
+          "dominant": "str"
+        },
+        {
+          "to": "dalmaru",
+          "level": 15,
+          "dominant": "vit"
+        },
+        {
+          "to": "byeolnyang",
+          "level": 15
+        }
+      ],
+      "palette": [
+        "#3e6e7e",
+        "#2c5260",
+        "#f4ebdd",
+        "#f6b59b",
+        "#f2c94c",
+        "#e8a33d",
+        "#22313a"
+      ],
+      "art": {
+        "reference": "art/nyamo/reference.png",
+        "brief": "art/nyamo/brief.md",
+        "clips": {}
+      }
+    },
+    {
+      "id": "dalmaru",
+      "stage": 3,
+      "name": {
+        "ko": "달마루",
+        "en": "Dalmaru"
+      },
+      "canvas": [
+        176,
+        176
+      ],
+      "pivot": [
+        88,
+        168
+      ],
+      "body_height": 136,
+      "facing": "left",
+      "asymmetric": false,
+      "base": {
+        "hp": 72,
+        "str": 12,
+        "agi": 6,
+        "int": 5,
+        "vit": 12
+      },
+      "growth": {
+        "hp": 6.0,
+        "str": 1.3,
+        "agi": 0.7,
+        "int": 0.6,
+        "vit": 1.4
+      },
+      "moves": [
+        "paw_swipe",
+        "curl_up",
+        "crescent_claw",
+        "ridge_charge"
+      ],
+      "evolves": [
+        {
+          "to": "dalbawi",
+          "level": 35
+        }
+      ],
+      "palette": [
+        "#355f6e",
+        "#26444f",
+        "#f1e6d2",
+        "#c9a46a",
+        "#f2c94c",
+        "#a9b8c4",
+        "#1e2b33"
+      ],
+      "art": {
+        "reference": "art/dalmaru/reference.png",
+        "brief": "art/dalmaru/brief.md",
+        "clips": {}
+      }
+    },
+    {
+      "id": "byeolnyang",
+      "stage": 3,
+      "name": {
+        "ko": "별냥",
+        "en": "Byeolnyang"
+      },
+      "canvas": [
+        176,
+        176
+      ],
+      "pivot": [
+        88,
+        168
+      ],
+      "body_height": 132,
+      "facing": "left",
+      "asymmetric": false,
+      "base": {
+        "hp": 62,
+        "str": 7,
+        "agi": 13,
+        "int": 12,
+        "vit": 7
+      },
+      "growth": {
+        "hp": 4.8,
+        "str": 0.8,
+        "agi": 1.4,
+        "int": 1.3,
+        "vit": 0.7
+      },
+      "moves": [
+        "paw_swipe",
+        "moon_spark",
+        "star_flicker",
+        "dusk_step"
+      ],
+      "evolves": [
+        {
+          "to": "eunhanyang",
+          "level": 35
+        }
+      ],
+      "palette": [
+        "#33557f",
+        "#243d5e",
+        "#f4ebdd",
+        "#f6b59b",
+        "#f7e08a",
+        "#dfe7f2",
+        "#1d2740"
+      ],
+      "art": {
+        "reference": "art/byeolnyang/reference.png",
+        "brief": "art/byeolnyang/brief.md",
+        "clips": {}
+      }
+    },
+    {
+      "id": "dalbawi",
+      "stage": 4,
+      "name": {
+        "ko": "달바위",
+        "en": "Dalbawi"
+      },
+      "canvas": [
+        208,
+        208
+      ],
+      "pivot": [
+        104,
+        200
+      ],
+      "body_height": 164,
+      "facing": "left",
+      "asymmetric": false,
+      "base": {
+        "hp": 110,
+        "str": 19,
+        "agi": 9,
+        "int": 8,
+        "vit": 20
+      },
+      "growth": {
+        "hp": 8.0,
+        "str": 1.7,
+        "agi": 0.9,
+        "int": 0.8,
+        "vit": 1.8
+      },
+      "moves": [
+        "paw_swipe",
+        "curl_up",
+        "crescent_claw",
+        "ridge_charge",
+        "moonstone_slam"
+      ],
+      "evolves": [
+        {
+          "to": "wolgung",
+          "level": 60,
+          "min_wins": 10
+        }
+      ],
+      "palette": [
+        "#2f5563",
+        "#203c46",
+        "#efe3cc",
+        "#b8925a",
+        "#f2c94c",
+        "#b9c7d3",
+        "#1b262d"
+      ],
+      "art": {
+        "reference": "art/dalbawi/reference.png",
+        "brief": "art/dalbawi/brief.md",
+        "clips": {}
+      }
+    },
+    {
+      "id": "eunhanyang",
+      "stage": 4,
+      "name": {
+        "ko": "은하냥",
+        "en": "Eunhanyang"
+      },
+      "canvas": [
+        208,
+        208
+      ],
+      "pivot": [
+        104,
+        200
+      ],
+      "body_height": 158,
+      "facing": "left",
+      "asymmetric": false,
+      "base": {
+        "hp": 94,
+        "str": 11,
+        "agi": 21,
+        "int": 20,
+        "vit": 11
+      },
+      "growth": {
+        "hp": 6.4,
+        "str": 1.0,
+        "agi": 1.8,
+        "int": 1.7,
+        "vit": 0.9
+      },
+      "moves": [
+        "paw_swipe",
+        "moon_spark",
+        "star_flicker",
+        "dusk_step",
+        "comet_tail"
+      ],
+      "evolves": [
+        {
+          "to": "byeolbada",
+          "level": 60,
+          "min_wins": 10
+        }
+      ],
+      "palette": [
+        "#2c4a78",
+        "#1f3559",
+        "#f4ebdd",
+        "#f6b59b",
+        "#f7e08a",
+        "#e6ecf7",
+        "#18213a"
+      ],
+      "art": {
+        "reference": "art/eunhanyang/reference.png",
+        "brief": "art/eunhanyang/brief.md",
+        "clips": {}
+      }
+    },
+    {
+      "id": "wolgung",
+      "stage": 5,
+      "name": {
+        "ko": "월궁",
+        "en": "Wolgung"
+      },
+      "canvas": [
+        240,
+        240
+      ],
+      "pivot": [
+        120,
+        232
+      ],
+      "body_height": 196,
+      "facing": "left",
+      "asymmetric": false,
+      "base": {
+        "hp": 165,
+        "str": 28,
+        "agi": 13,
+        "int": 13,
+        "vit": 30
+      },
+      "growth": {
+        "hp": 10.0,
+        "str": 2.1,
+        "agi": 1.1,
+        "int": 1.1,
+        "vit": 2.2
+      },
+      "moves": [
+        "paw_swipe",
+        "curl_up",
+        "crescent_claw",
+        "ridge_charge",
+        "moonstone_slam",
+        "full_moon_quake"
+      ],
+      "evolves": [],
+      "palette": [
+        "#2a4d5a",
+        "#1c3640",
+        "#efe3cc",
+        "#b8925a",
+        "#f5d36a",
+        "#c3d0db",
+        "#172128"
+      ],
+      "art": {
+        "reference": "art/wolgung/reference.png",
+        "brief": "art/wolgung/brief.md",
+        "clips": {}
+      }
+    },
+    {
+      "id": "byeolbada",
+      "stage": 5,
+      "name": {
+        "ko": "별바다",
+        "en": "Byeolbada"
+      },
+      "canvas": [
+        240,
+        240
+      ],
+      "pivot": [
+        120,
+        232
+      ],
+      "body_height": 190,
+      "facing": "left",
+      "asymmetric": false,
+      "base": {
+        "hp": 140,
+        "str": 17,
+        "agi": 32,
+        "int": 31,
+        "vit": 16
+      },
+      "growth": {
+        "hp": 8.4,
+        "str": 1.3,
+        "agi": 2.4,
+        "int": 2.2,
+        "vit": 1.0
+      },
+      "moves": [
+        "paw_swipe",
+        "moon_spark",
+        "star_flicker",
+        "dusk_step",
+        "comet_tail",
+        "starfall"
+      ],
+      "evolves": [],
+      "palette": [
+        "#26406b",
+        "#1a2d4d",
+        "#f4ebdd",
+        "#f6b59b",
+        "#f9e79f",
+        "#eef2fa",
+        "#141b30"
+      ],
+      "art": {
+        "reference": "art/byeolbada/reference.png",
+        "brief": "art/byeolbada/brief.md",
+        "clips": {}
+      }
+    }
+  ]
+}

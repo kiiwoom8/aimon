@@ -1,29 +1,74 @@
 {
   "schema": 1,
   "id": "pebblet",
-  "name": {"ko": "페블릿", "en": "Pebblet"},
+  "name": {
+    "ko": "페블릿",
+    "en": "Pebblet"
+  },
   "original": true,
-  "credits": "Template line for new species (an original placeholder design: a pebble-shelled hatchling that branches into a heavy rock form or a quick crystal-winged form). Copy this folder to assets/species/<line>/, rename every id, replace the art.",
+  "status": "concept",
+  "credits": "Template line for new species (an original placeholder design: a pebble-shelled stage-2 partner that branches into a heavy rock form or a quick crystal-winged form). Copy this folder to assets/species/<line>/, rename every id, replace the art. A real line also has its egg (stage 0) and baby (stage 1) forms, and battle forms up to stage 5.",
   "starter": false,
   "forms": [
     {
       "id": "pebblet",
-      "stage": 1,
-      "name": {"ko": "페블릿", "en": "Pebblet"},
-      "canvas": [112, 112],
-      "pivot": [56, 104],
-      "body_height": 72,
+      "stage": 2,
+      "name": {
+        "ko": "페블릿",
+        "en": "Pebblet"
+      },
+      "canvas": [
+        160,
+        160
+      ],
+      "pivot": [
+        80,
+        152
+      ],
+      "body_height": 116,
       "facing": "left",
       "asymmetric": false,
-      "base": {"hp": 42, "str": 5, "agi": 5, "int": 4, "vit": 6},
-      "growth": {"hp": 4.0, "str": 0.8, "agi": 0.8, "int": 0.6, "vit": 1.0},
-      "moves": ["tackle", "harden", "pebble_toss"],
-      "evolves": [
-        {"to": "cragmaw", "level": 15, "dominant": "str"},
-        {"to": "cragmaw", "level": 15, "dominant": "vit"},
-        {"to": "shardwing", "level": 15}
+      "base": {
+        "hp": 42,
+        "str": 5,
+        "agi": 5,
+        "int": 4,
+        "vit": 6
+      },
+      "growth": {
+        "hp": 4.0,
+        "str": 0.8,
+        "agi": 0.8,
+        "int": 0.6,
+        "vit": 1.0
+      },
+      "moves": [
+        "tackle",
+        "harden",
+        "pebble_toss"
       ],
-      "palette": ["#8d8a84", "#c9c3b6", "#5b6b8c", "#f2efe8"],
+      "evolves": [
+        {
+          "to": "cragmaw",
+          "level": 15,
+          "dominant": "str"
+        },
+        {
+          "to": "cragmaw",
+          "level": 15,
+          "dominant": "vit"
+        },
+        {
+          "to": "shardwing",
+          "level": 15
+        }
+      ],
+      "palette": [
+        "#8d8a84",
+        "#c9c3b6",
+        "#5b6b8c",
+        "#f2efe8"
+      ],
       "art": {
         "reference": "art/pebblet/reference.png",
         "brief": "art/pebblet/brief.md",
@@ -35,33 +80,101 @@
     },
     {
       "id": "cragmaw",
-      "stage": 2,
-      "name": {"ko": "크래그모", "en": "Cragmaw"},
-      "canvas": [136, 136],
-      "pivot": [68, 128],
-      "body_height": 96,
+      "stage": 3,
+      "name": {
+        "ko": "크래그모",
+        "en": "Cragmaw"
+      },
+      "canvas": [
+        176,
+        176
+      ],
+      "pivot": [
+        88,
+        168
+      ],
+      "body_height": 138,
       "facing": "left",
-      "base": {"hp": 70, "str": 12, "agi": 6, "int": 5, "vit": 13},
-      "growth": {"hp": 6.0, "str": 1.4, "agi": 0.7, "int": 0.5, "vit": 1.4},
-      "moves": ["tackle", "harden", "rock_slam", "quake_stomp"],
+      "base": {
+        "hp": 70,
+        "str": 12,
+        "agi": 6,
+        "int": 5,
+        "vit": 13
+      },
+      "growth": {
+        "hp": 6.0,
+        "str": 1.4,
+        "agi": 0.7,
+        "int": 0.5,
+        "vit": 1.4
+      },
+      "moves": [
+        "tackle",
+        "harden",
+        "rock_slam",
+        "quake_stomp"
+      ],
       "evolves": [],
-      "palette": ["#6f6a62", "#a39b8c", "#3d4a63", "#e8e2d6"],
-      "art": {"reference": "art/cragmaw/reference.png", "clips": {}}
+      "palette": [
+        "#6f6a62",
+        "#a39b8c",
+        "#3d4a63",
+        "#e8e2d6"
+      ],
+      "art": {
+        "reference": "art/cragmaw/reference.png",
+        "clips": {}
+      }
     },
     {
       "id": "shardwing",
-      "stage": 2,
-      "name": {"ko": "샤드윙", "en": "Shardwing"},
-      "canvas": [136, 136],
-      "pivot": [68, 128],
-      "body_height": 92,
+      "stage": 3,
+      "name": {
+        "ko": "샤드윙",
+        "en": "Shardwing"
+      },
+      "canvas": [
+        176,
+        176
+      ],
+      "pivot": [
+        88,
+        168
+      ],
+      "body_height": 132,
       "facing": "left",
-      "base": {"hp": 64, "str": 8, "agi": 13, "int": 11, "vit": 8},
-      "growth": {"hp": 4.8, "str": 0.9, "agi": 1.4, "int": 1.2, "vit": 0.8},
-      "moves": ["tackle", "pebble_toss", "prism_dart", "glint_veil"],
+      "base": {
+        "hp": 64,
+        "str": 8,
+        "agi": 13,
+        "int": 11,
+        "vit": 8
+      },
+      "growth": {
+        "hp": 4.8,
+        "str": 0.9,
+        "agi": 1.4,
+        "int": 1.2,
+        "vit": 0.8
+      },
+      "moves": [
+        "tackle",
+        "pebble_toss",
+        "prism_dart",
+        "glint_veil"
+      ],
       "evolves": [],
-      "palette": ["#9aa4b1", "#d7e3f0", "#6c8cd5", "#ffffff"],
-      "art": {"reference": "art/shardwing/reference.png", "clips": {}}
+      "palette": [
+        "#9aa4b1",
+        "#d7e3f0",
+        "#6c8cd5",
+        "#ffffff"
+      ],
+      "art": {
+        "reference": "art/shardwing/reference.png",
+        "clips": {}
+      }
     }
   ]
 }

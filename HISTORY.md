@@ -2635,6 +2635,23 @@ slop or awkward. you set needed templates, standards."
 - Lesson: "PC and phone in step" covers state, not only menus: every setting a user can change is an account
   document, merged per key, never a device-local preference.
 
+### The first original line, six stages and battle evolution (2026-12-01)
+
+Kim: "design it" (the first original starter), then mid-work: "just like digimon, start from egg -> evo1 -> evo2.
+evo2 is the default character displayed in the screen. in battle, it can evolves to evo3, evo4, evo5" and "your image
+generation is terrible. always use chatgpt and gemini for that".
+- `assets/species/nyamo/`: nine forms (egg, baby, the partner Nyamo, two branches of three battle forms), stats inside
+  the stage budgets, 11 new moves in `server/Battle.js`, concept guides (`concept/draw.py`, `lineup.png`) and an art
+  brief per form. A dark cat with a forehead crescent reads as an existing anime character: the crescent moved to the
+  tail tuft and the moon branch's chest disc.
+- Stages 0-5 (`clips.json` `stages`: canvas, pivot, height range, clip roles); the egg clips; a line `status`
+  (only `released` lines fail on missing clips).
+- `Battle.js`: `partner()` and in-battle evolution (gauge 130/170, 800 + 800 ms pause, HP fraction + 10 %); the
+  line's special moves tuned (9/15/18/24) so the branches meet at 44-58 %; test 11 checks unlock levels, the apex
+  win condition, branch balance and that evo5 is reached by 30-95 % of level-60 fighters (71 %).
+- Lessons: art is generated with ChatGPT and Gemini, never drawn in code (the code-drawn concept is only a guide).
+  Check a new design against existing characters before it spreads into briefs and data.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)

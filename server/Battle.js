@@ -15,9 +15,14 @@ var AimonBattle = (function () {
     attack_light: [400, 750], attack_heavy: [700, 1300], skill: [800, 1600],
     guard: [300, 600], hit_light: [180, 350], hit_heavy: [350, 700],
     faint: [700, 1400], victory: [900, 1800], battle_enter: [400, 800],
-    battle_idle: [800, 1400]
+    battle_idle: [800, 1400], evolve_out: [800, 1600], evolve_in: [800, 1600]
   };
   var VICTORY_DELAY_MS = 600;
+  // Battle evolution (docs/SPECIES.md 4): the gauge fills from damage dealt (relative to the target's max hp)
+  // and taken (relative to its own); full = 100. The clock pauses for evolve_out + evolve_in.
+  var GAUGE_DEAL = 130, GAUGE_TAKE = 170, GAUGE_FULL = 100;
+  var EVOLVE_OUT_MS = 800, EVOLVE_IN_MS = 800, EVOLVE_HEAL = 0.1;
+  var STATS = ['str', 'agi', 'int', 'vit'];
   var MAX_EVENTS = 2000;    // hard cap against runaway loops
   // Tuned constants (see docs/SPECIES.md). The first draft used 2 / 1 / 4; with those a
   // balanced build beat every focused build and vit won outright.
@@ -35,7 +40,22 @@ var AimonBattle = (function () {
     quake_stomp: { id: 'quake_stomp', name: { ko: '지진 발구르기', en: 'Quake Stomp' }, kind: 'physical', power: 9,  accuracy: 0.9,  cooldown_ms: 4000, clip: 'skill',        windup_ms: 1000 },
     prism_dart:  { id: 'prism_dart',  name: { ko: '프리즘 다트', en: 'Prism Dart' },   kind: 'special',  power: 14, accuracy: 0.9,  cooldown_ms: 3500, clip: 'skill',        windup_ms: 900 },
     harden:      { id: 'harden',      name: { ko: '단단해지기', en: 'Harden' },        kind: 'guard',    power: 0,  accuracy: 1,    cooldown_ms: 7000, clip: 'guard',        windup_ms: 300, effect: { stat: 'vit', mult: 0.5, ms: 2500 } },
-    glint_veil:  { id: 'glint_veil',  name: { ko: '반짝 장막', en: 'Glint Veil' },     kind: 'buff',     power: 0,  accuracy: 1,    cooldown_ms: 9000, clip: 'skill',        windup_ms: 800, effect: { stat: 'agi', mult: 1.5, ms: 4000 } }
+    glint_veil:  { id: 'glint_veil',  name: { ko: '반짝 장막', en: 'Glint Veil' },     kind: 'buff',     power: 0,  accuracy: 1,    cooldown_ms: 9000, clip: 'skill',        windup_ms: 800, effect: { stat: 'agi', mult: 1.5, ms: 4000 } },
+
+    // The Nyamo line (assets/species/nyamo): moon-kitten moves. Dalmaru's branch hits physically, Byeolnyang's
+    // with int; stage 3-4 moves are stronger but slower (longer cooldowns). Special powers tuned 2026-12-01 so the
+    // two branches of every stage win 44-58 % against each other (even points, 2,000 seeds; docs/SPECIES.md 7).
+    paw_swipe:       { id: 'paw_swipe',       name: { ko: '앞발 휘두르기', en: 'Paw Swipe' },       kind: 'physical', power: 5,  accuracy: 0.95, cooldown_ms: 1500, clip: 'attack_light', windup_ms: 450 },
+    moon_spark:      { id: 'moon_spark',      name: { ko: '달빛 불꽃', en: 'Moon Spark' },          kind: 'special',  power: 9,  accuracy: 0.95, cooldown_ms: 2200, clip: 'attack_light', windup_ms: 500 },
+    curl_up:         { id: 'curl_up',         name: { ko: '동그랗게 말기', en: 'Curl Up' },         kind: 'guard',    power: 0,  accuracy: 1,    cooldown_ms: 7000, clip: 'guard',        windup_ms: 300, effect: { stat: 'vit', mult: 0.5, ms: 2500 } },
+    crescent_claw:   { id: 'crescent_claw',   name: { ko: '초승달 할퀴기', en: 'Crescent Claw' },   kind: 'physical', power: 11, accuracy: 0.85, cooldown_ms: 5000, clip: 'attack_heavy', windup_ms: 800 },
+    ridge_charge:    { id: 'ridge_charge',    name: { ko: '능선 돌진', en: 'Ridge Charge' },        kind: 'physical', power: 9,  accuracy: 0.9,  cooldown_ms: 4000, clip: 'skill',        windup_ms: 1000 },
+    star_flicker:    { id: 'star_flicker',    name: { ko: '별빛 깜빡임', en: 'Star Flicker' },      kind: 'special',  power: 15, accuracy: 0.9,  cooldown_ms: 3500, clip: 'skill',        windup_ms: 900 },
+    dusk_step:       { id: 'dusk_step',       name: { ko: '황혼 걸음', en: 'Dusk Step' },           kind: 'buff',     power: 0,  accuracy: 1,    cooldown_ms: 9000, clip: 'skill',        windup_ms: 800, effect: { stat: 'agi', mult: 1.5, ms: 4000 } },
+    moonstone_slam:  { id: 'moonstone_slam',  name: { ko: '월장석 내려찍기', en: 'Moonstone Slam' }, kind: 'physical', power: 15, accuracy: 0.85, cooldown_ms: 6000, clip: 'attack_heavy', windup_ms: 900 },
+    comet_tail:      { id: 'comet_tail',      name: { ko: '혜성 꼬리', en: 'Comet Tail' },          kind: 'special',  power: 18, accuracy: 0.85, cooldown_ms: 6000, clip: 'attack_heavy', windup_ms: 850 },
+    full_moon_quake: { id: 'full_moon_quake', name: { ko: '보름달 진동', en: 'Full Moon Quake' },   kind: 'physical', power: 20, accuracy: 0.85, cooldown_ms: 8000, clip: 'skill',        windup_ms: 1200 },
+    starfall:        { id: 'starfall',        name: { ko: '별똥비', en: 'Starfall' },               kind: 'special',  power: 24, accuracy: 0.85, cooldown_ms: 8000, clip: 'skill',        windup_ms: 1200 }
   };
 
   function bad(msg) { throw new Error('invalid_argument: ' + msg); }
@@ -76,12 +96,60 @@ var AimonBattle = (function () {
       if (isDamaging(m)) hasDamage = true;
     }
     if (!hasDamage) bad('form has no physical or special move');
-    var f = { id: String(form.id || ''), level: level, moves: moves };
+    var f = { id: String(form.id || ''), level: level, moves: moves, points: p, stage: form.stage | 0 };
     for (i = 0; i < stats.length; i++) {
       k = stats[i];
       f[k] = base[k] + growth[k] * (level - 1) + p[k];
     }
     f.maxHp = Math.round(base.hp + growth.hp * (level - 1) + HP_PER_VIT * p.vit);
+    return f;
+  }
+
+  // --- partner: the screen form plus its line, so it can evolve in battle ------
+  // The largest allocated stat; ties go to the earlier of str, agi, int, vit; null with no points.
+  function dominant(points) {
+    var best = null, i;
+    for (i = 0; i < STATS.length; i++) {
+      if ((points[STATS[i]] || 0) > (best ? points[best] : 0)) best = STATS[i];
+    }
+    return best;
+  }
+
+  // Battle evolutions use only what a battle knows: level, points, wins (docs/SPECIES.md 4).
+  function ruleMatches(rule, f) {
+    var k;
+    if (f.level < rule.level) return false;
+    if (rule.dominant && dominant(f.points) !== rule.dominant) return false;
+    if (rule.min_points) for (k in rule.min_points) if ((f.points[k] || 0) < rule.min_points[k]) return false;
+    if (rule.min_wins && f.wins < rule.min_wins) return false;
+    if (rule.time_of_day || rule.min_minutes || rule.min_days) return false;
+    return true;
+  }
+
+  // The form this fighter evolves into now, or null: the first matching rule decides.
+  function nextForm(f) {
+    if (!f.forms) return null;
+    var rules = f.forms[f.id].evolves || [], i;
+    for (i = 0; i < rules.length; i++) {
+      if (!ruleMatches(rules[i], f)) continue;
+      var to = f.forms[rules[i].to];
+      return to && to.stage === f.stage + 1 && to.stage >= 3 ? to : null;
+    }
+    return null;
+  }
+
+  // line: a species.json object; formId: the form on screen (stage >= 2, normally the stage-2 partner).
+  function partner(line, formId, level, points, wins) {
+    if (!line || !line.forms || !line.forms.length) bad('line');
+    var forms = {}, i;
+    for (i = 0; i < line.forms.length; i++) forms[line.forms[i].id] = line.forms[i];
+    var form = forms[formId];
+    if (!form) bad('form ' + formId);
+    if ((form.stage | 0) < 2) bad('only a stage-2 form or later battles');
+    if (wins != null && (!isNum(wins) || wins < 0)) bad('wins');
+    var f = fighter(form, level, points);
+    f.forms = forms;
+    f.wins = wins | 0;
     return f;
   }
 
@@ -170,8 +238,8 @@ var AimonBattle = (function () {
     var maxMs = options && isNum(options.max_ms) ? options.max_ms : 90000;
     var rng = mulberry32(seed);
     var sides = {
-      a: { side: 'a', f: a, hp: a.maxHp, cd: {}, buffs: {}, guardUntil: 0, next: 0 },
-      b: { side: 'b', f: b, hp: b.maxHp, cd: {}, buffs: {}, guardUntil: 0, next: 0 }
+      a: { side: 'a', f: a, hp: a.maxHp, cd: {}, buffs: {}, guardUntil: 0, next: 0, gauge: 0 },
+      b: { side: 'b', f: b, hp: b.maxHp, cd: {}, buffs: {}, guardUntil: 0, next: 0, gauge: 0 }
     };
     var i, j, order = ['a', 'b'];
     for (i = 0; i < 2; i++) {
@@ -214,6 +282,8 @@ var AimonBattle = (function () {
         (crit ? 1.5 : 1) * (guarded ? 0.5 : 1)));
       dmg = Math.min(dmg, def.hp);
       def.hp -= dmg;
+      atk.gauge += GAUGE_DEAL * dmg / def.f.maxHp;
+      def.gauge += GAUGE_TAKE * dmg / def.f.maxHp;
       // Hit reaction: actor = the one hit.
       emit(t, def.side, dmg >= 0.2 * def.f.maxHp ? 'hit_heavy' : 'hit_light', null, null, dmg,
         (crit ? 'c' : '') + (guarded ? 'g' : ''));
@@ -222,6 +292,41 @@ var AimonBattle = (function () {
         emit(t + VICTORY_DELAY_MS, atk.side, 'victory', null, null, null, '');
         end = t + VICTORY_DELAY_MS;
         winner = atk.side;
+        return;
+      }
+      if (sides.a.gauge >= GAUGE_FULL) evolve(sides.a, t);
+      if (sides.b.gauge >= GAUGE_FULL) evolve(sides.b, t);
+    }
+
+    // Evolve in battle: evolve_out, evolve_in (the new form id in the move slot), then the new form's stats,
+    // moves and speed, the hp fraction kept plus EVOLVE_HEAL. The clock pauses for both: every later action,
+    // impact, cooldown and effect moves by the pause; the evolving fighter's own attack in flight is dropped.
+    function evolve(st, t) {
+      var to = nextForm(st.f);
+      if (!to) { st.gauge = GAUGE_FULL; return; }
+      var pause = EVOLVE_OUT_MS + EVOLVE_IN_MS, foe = sides[other(st.side)], k, n;
+      emit(t, st.side, 'evolve_out', st.f.id, null, null, '');
+      emit(t + EVOLVE_OUT_MS, st.side, 'evolve_in', to.id, null, null, '');
+      var nf = fighter(to, st.f.level, st.f.points);
+      nf.forms = st.f.forms;
+      nf.wins = st.f.wins;
+      var frac = st.hp / st.f.maxHp;
+      st.f = nf;
+      st.hp = Math.min(nf.maxHp, Math.round((frac + EVOLVE_HEAL) * nf.maxHp));
+      st.cd = {};
+      for (n = 0; n < nf.moves.length; n++) st.cd[nf.moves[n]] = 0;
+      st.buffs = {};
+      st.guardUntil = 0;
+      st.gauge = 0;
+      st.interval = intervalMs(nf.agi);
+      st.next = t + pause + Math.round(st.interval / 2);
+      foe.next = Math.max(foe.next, t) + pause;
+      for (k in foe.cd) if (foe.cd[k] > t) foe.cd[k] += pause;
+      for (k in foe.buffs) if (foe.buffs[k].until > t) foe.buffs[k].until += pause;
+      if (foe.guardUntil > t) foe.guardUntil += pause;
+      for (n = impacts.length - 1; n >= 0; n--) {
+        if (impacts[n].who === st.side) impacts.splice(n, 1);
+        else if (impacts[n].t >= t) impacts[n].t += pause;
       }
     }
 
@@ -254,7 +359,7 @@ var AimonBattle = (function () {
     if (end === null) {
       // Time out: the higher hp fraction wins; an exact tie is a draw.
       end = maxMs;
-      var fa = sides.a.hp / a.maxHp, fb = sides.b.hp / b.maxHp;
+      var fa = sides.a.hp / sides.a.f.maxHp, fb = sides.b.hp / sides.b.f.maxHp;
       winner = fa > fb ? 'a' : (fb > fa ? 'b' : null);
       if (winner) emit(end, winner, 'victory', null, null, null, '');
     }
@@ -264,7 +369,8 @@ var AimonBattle = (function () {
     idx.sort(function (x, y) { return x[0][0] - y[0][0] || x[1] - y[1]; });
     return {
       v: VERSION, seed: seed >>> 0, winner: winner, ms: end,
-      hp: { a: [sides.a.hp, a.maxHp], b: [sides.b.hp, b.maxHp] },
+      hp: { a: [sides.a.hp, sides.a.f.maxHp], b: [sides.b.hp, sides.b.f.maxHp] },
+      forms: { a: sides.a.f.id, b: sides.b.f.id },
       events: idx.map(function (x) { return x[0]; })
     };
   }
@@ -279,7 +385,8 @@ var AimonBattle = (function () {
     };
   }
 
-  return { VERSION: VERSION, MOVES: MOVES, CLIP_MS: CLIP_MS, fighter: fighter, simulate: simulate, rating: rating };
+  return { VERSION: VERSION, MOVES: MOVES, CLIP_MS: CLIP_MS, fighter: fighter, partner: partner, dominant: dominant,
+           simulate: simulate, rating: rating };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = AimonBattle;

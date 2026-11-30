@@ -37,6 +37,9 @@ Rules that past bugs keep coming back to:
   Public species are original designs only. Every clip passes
   `tools/aimon_anim_check.py` (the release runs it); battles are decided
   only by `server/Battle.js` on the server.
+- Images (characters, sprites, icons, concept art) come only from ChatGPT
+  and Gemini, never drawn in code or SVG (Kim 2026-12-01); code-drawn
+  shapes are at most proportion guides for the prompt.
 
 ## Git
 

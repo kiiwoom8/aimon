@@ -230,12 +230,17 @@ def check_species(path, only_form=None):
     path = Path(path)
     sp = json.loads(path.read_text(encoding="utf-8"))
     base = path.parent
-    report = {"species": sp.get("id"), "forms": []}
+    report = {"species": sp.get("id"), "status": sp.get("status", "concept"), "forms": []}
     if sp.get("original") is not True:
         report["error"] = "species.json must say original: true (public roster rule, docs/SPECIES.md 1)"
         return report
     ids = {f["id"] for f in sp["forms"]}
     evolves_into = {e["to"] for f in sp["forms"] for e in f.get("evolves", [])}
+    stages = std["stages"]
+    have = {f["stage"] for f in sp["forms"]}
+    if sp.get("starter") and not {0, 1, 2} <= have:
+        report["error"] = "a starter line needs its egg (stage 0), baby (1) and partner (2) forms"
+        return report
     for form in sp["forms"]:
         if only_form and form["id"] != only_form:
             continue
@@ -243,14 +248,28 @@ def check_species(path, only_form=None):
         for e in form.get("evolves", []):
             if e["to"] not in ids:
                 fr["errors"].append(f"evolves to unknown form {e['to']}")
+        st = stages.get(str(form["stage"]))
+        if not st:
+            fr["errors"].append(f"stage {form['stage']} is not in clips.json stages")
+            report["forms"].append(fr)
+            continue
+        if list(form["canvas"]) != st["canvas"] or list(form["pivot"]) != st["pivot"]:
+            fr["errors"].append(f"stage {form['stage']} ({st['name']}) uses canvas {st['canvas']} and pivot {st['pivot']}")
+        lo, hi = st["body_height"]
+        if not lo <= form["body_height"] <= hi:
+            fr["errors"].append(f"body_height {form['body_height']} is outside stage {form['stage']}'s {lo}-{hi}")
+        if form["stage"] >= 2 and not all(k in form for k in ("base", "growth", "moves")):
+            fr["errors"].append("a form that battles (stage >= 2) needs base, growth and moves")
         ref_path = base / form["art"]["reference"]
         reference = np.asarray(Image.open(ref_path).convert("RGBA")) if ref_path.exists() else None
         if reference is None:
             fr["errors"].append(f"no reference drawing at {ref_path}")
         elif tuple(reference.shape[1::-1]) != tuple(form["canvas"]):
             fr["errors"].append(f"reference is {reference.shape[1]}x{reference.shape[0]}, canvas {form['canvas']}")
-        needed = [c for c in std["clips"] if c["category"] in ("life", "battle")
-                  or (c["category"] == "evolve" and (form.get("evolves") or form["id"] in evolves_into))]
+        roles = set(st["roles"])
+        if "evolve" in roles and not (form.get("evolves") or form["id"] in evolves_into):
+            roles.discard("evolve")
+        needed = [c for c in std["clips"] if c["category"] in roles]
         for spec in needed:
             rel = form["art"]["clips"].get(spec["id"])
             if not rel or not (base / rel).exists():
@@ -318,6 +337,7 @@ def main():
         print(report["error"])
         return 1
     failed = False
+    released = report.get("status") == "released"
     for fr in report["forms"]:
         print(f"{report['species']} / {fr['form']}")
         for e in fr["errors"]:
@@ -325,8 +345,10 @@ def main():
         for r in fr["clips"]:
             print_result(r)
         if fr["missing"]:
-            print(f"  MISSING {len(fr['missing'])}: {', '.join(fr['missing'])}")
-        failed |= bool(fr["errors"] or fr["missing"] or any(r["fails"] for r in fr["clips"]))
+            print(f"  {'MISSING' if released else 'to do'} {len(fr['missing'])}: {', '.join(fr['missing'])}")
+        failed |= bool(fr["errors"] or (released and fr["missing"]) or any(r["fails"] for r in fr["clips"]))
+    if not released:
+        print(f"(status {report.get('status')}: missing clips are listed, not failed; a released line needs them all)")
     print("FAILED" if failed else "PASSED")
     return 1 if failed else 0
 

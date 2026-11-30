@@ -176,5 +176,41 @@ const pct = x => (100 * x).toFixed(1) + '%';
   }
 }
 
+// 11. Battle evolution with the Nyamo line (docs/SPECIES.md 4): unlock levels hold, the log names valid forms,
+// branches stay balanced, evo5 is reachable but not certain, and the log fits the 8,000-character document.
+{
+  const line = JSON.parse(readFileSync(dataFile('assets/species/nyamo/species.json'), 'utf8'));
+  const stageOf = Object.fromEntries(line.forms.map(f => [f.id, f.stage]));
+  const pts = (L, dom) => { const t = 3 * (L - 1), p = Math.floor(t / 4), o = {str: p, agi: p, int: p, vit: p}; o[dom] += (t - 4 * p) || 1; return o; };
+  let bad = '';
+  for (const [L, cap] of [[14, 2], [15, 3], [34, 3], [35, 4], [59, 4], [60, 5]]) {
+    for (let s = 1; s <= 60 && !bad; s++) {
+      const r = B.simulate(B.partner(line, 'nyamo', L, pts(L, 'str'), 10), B.partner(line, 'nyamo', L, pts(L, 'agi'), 10), s, {max_ms: 45000});
+      for (const side of ['a', 'b']) if (stageOf[r.forms[side]] > cap) bad = `level ${L} reached stage ${stageOf[r.forms[side]]}`;
+      for (const e of r.events) {
+        if ((e[2] === 'evolve_out' || e[2] === 'evolve_in') && !(e[3] in stageOf)) bad = 'unknown form ' + e[3];
+      }
+      if (JSON.stringify(r).length >= 7500) bad = `log ${JSON.stringify(r).length} chars at level ${L}`;
+    }
+  }
+  check('11 evolution stays within the unlocked stage, valid forms, log < 7500 chars', !bad, bad);
+  const noWins = B.simulate(B.partner(line, 'nyamo', 80, pts(80, 'str'), 0), B.partner(line, 'nyamo', 80, pts(80, 'str'), 0), 7, {max_ms: 45000});
+  check('11 apex needs 10 wins', stageOf[noWins.forms.a] <= 4 && stageOf[noWins.forms.b] <= 4, JSON.stringify(noWins.forms));
+  let w = 0, apex = 0;
+  const n = 1000;
+  for (let s = 1; s <= n; s++) {
+    const swap = s % 2 === 0, x = B.partner(line, 'nyamo', 60, pts(60, 'str'), 10), y = B.partner(line, 'nyamo', 60, pts(60, 'agi'), 10);
+    const r = swap ? B.simulate(y, x, s, {max_ms: 45000}) : B.simulate(x, y, s, {max_ms: 45000});
+    if (r.winner === (swap ? 'b' : 'a')) w++; else if (r.winner === null) w += 0.5;
+    if (stageOf[r.forms.a] === 5) apex++;
+    if (stageOf[r.forms.b] === 5) apex++;
+  }
+  check('11 moon branch vs star branch at level 60 within 40..60%', w / n >= 0.4 && w / n <= 0.6, pct(w / n));
+  check('11 evo5 reached in 30..95% of fighters at level 60', apex / (2 * n) >= 0.3 && apex / (2 * n) <= 0.95, pct(apex / (2 * n)));
+  let threw = false;
+  try { B.partner(line, 'nyamong', 10, {}, 0); } catch (e) { threw = /invalid_argument/.test(e.message); }
+  check('11 a baby (stage 1) cannot battle', threw);
+}
+
 console.log(failed ? failed + ' check(s) FAILED' : 'all checks passed');
 process.exit(failed ? 1 : 0);
