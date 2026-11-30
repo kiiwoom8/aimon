@@ -182,7 +182,7 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 busy = false; status.setText(message); refresh();
-                scroll.smoothScrollTo(0, 0);   // the result line is at the top
+                if (!message.isEmpty()) scroll.smoothScrollTo(0, 0);   // a result to read: the line is at the top
             });
         });
     }
