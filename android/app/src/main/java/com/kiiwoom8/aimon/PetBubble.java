@@ -27,13 +27,13 @@ import java.util.List;
 /* The bubble beside Tailmon when she is tapped: the PC bubble (secretary.c draw_bubble, open_bubble) on the
    phone. Same look, with the PC's 96-dpi pixels as dp: the 226-wide card with its shadow, border and tail,
    the 바로가기 title, one numbered row per shortcut, the action buttons two to a row, the 165 ms fade and
-   8-pixel slide. Same items in the PC's order: 바로가기 편집, 이동 멈춤 / 자유 이동, 제자리로, PC로 보내기
+   8-pixel slide. Same items in the PC's order: 바로가기 편집, 이동 멈춤 / 자유 이동, PC로 보내기
    (while this phone holds her and the account has a PC), Aimon 계정. The PC's 이 페이지 추가 is Share → Aimon
    on the phone (ShareActivity); 다음 화면 needs a second monitor. The PC footer (Tab / Enter / Esc) is
    keyboard-only. Rule (owner, 2026-11-30): every PC pet option has its phone counterpart, same label and
    look, in the same change. */
 final class PetBubble {
-    static final int EDIT = 1, ROAM = 2, HOME = 3, SEND = 4, ACCOUNT = 5;
+    static final int EDIT = 1, ROAM = 2, WEB = 3, SEND = 4, ACCOUNT = 5;   // 제자리로 removed 2026-11-30
 
     interface Host {
         boolean roaming();
@@ -202,7 +202,7 @@ final class PetBubble {
             card.addView(empty, ep);
             gap = 12;
         }
-        int[] kinds = host.canSend() ? new int[]{EDIT, ROAM, HOME, SEND, ACCOUNT} : new int[]{EDIT, ROAM, HOME, ACCOUNT};
+        int[] kinds = host.canSend() ? new int[]{EDIT, ROAM, SEND, WEB, ACCOUNT} : new int[]{EDIT, ROAM, WEB, ACCOUNT};
         LinearLayout line = null;
         for (int i = 0; i < kinds.length; i++) {
             if (i % 2 == 0) {
@@ -229,7 +229,7 @@ final class PetBubble {
         switch (kind) {
             case EDIT: return "바로가기 편집";
             case ROAM: return host.roaming() ? "이동 멈춤" : "자유 이동";
-            case HOME: return "제자리로";
+            case WEB: return "Aimon 웹";
             case SEND: return "PC로 보내기";
             default: return "Aimon 계정";
         }

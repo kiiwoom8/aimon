@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --ink:#1d2129; --mute:#6b7280; --line:#e5e7eb; --acc:#2563eb; --acc2:#dbeafe; --ok:#16a34a; --warn:#b45309; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#111318; --card:#1a1d24; --ink:#e8eaee; --mute:#9aa1ad; --line:#2a2f39; --acc:#60a5fa; --acc2:#1e3a5f; --ok:#4ade80; --warn:#fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui,-apple-system,"Malgun Gothic",sans-serif; }
+  main { max-width:720px; margin:0 auto; padding:16px; }
+  h1 { font-size:22px; margin:4px 0 12px; display:flex; align-items:center; gap:8px; }
+  h1 small { font-size:13px; color:var(--mute); font-weight:400; margin-left:auto; }
+  h2 { font-size:16px; margin:0 0 10px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:12px; }
+  .row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .mute { color:var(--mute); font-size:13px; }
+  .big { font-size:28px; font-weight:700; }
+  .bar { height:10px; background:var(--line); border-radius:6px; overflow:hidden; flex:1; min-width:120px; }
+  .bar > i { display:block; height:100%; background:var(--acc); }
+  button { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:6px 12px; cursor:pointer; }
+  button.p { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button:disabled { opacity:.45; cursor:default; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:8px; }
+  .stat { border:1px solid var(--line); border-radius:10px; padding:8px 10px; display:flex; align-items:center; justify-content:space-between; }
+  .stat b { font-size:20px; }
+  .dev { border-top:1px solid var(--line); padding:10px 0; }
+  .dev:first-of-type { border-top:0; }
+  .tag { font-size:12px; padding:1px 8px; border-radius:10px; background:var(--acc2); color:var(--ink); }
+  .here { color:var(--ok); font-weight:600; }
+  .menu { margin-top:8px; display:flex; flex-direction:column; gap:4px; }
+  .menu button { text-align:left; display:flex; justify-content:space-between; gap:8px; }
+  .menu .chk::before { content:"✓ "; color:var(--ok); }
+  .menu .sub { margin-left:14px; display:flex; flex-direction:column; gap:4px; }
+  .menu .subt { font-size:13px; color:var(--mute); margin-top:4px; }
+  .menu hr { border:0; border-top:1px solid var(--line); width:100%; margin:4px 0; }
+  .accel { color:var(--mute); font-size:12px; }
+  details summary { cursor:pointer; color:var(--acc); font-size:14px; margin-top:6px; }
+  #msg { min-height:20px; font-size:14px; color:var(--warn); }
+  #login { text-align:center; padding:40px 16px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Aimon <small id="who"></small></h1>
+  <div id="msg"></div>
+  <div id="login" class="card" hidden>
+    <p>Aimon 상태를 보려면 Google 계정으로 로그인하세요.</p>
+    <p><a id="loginLink" href="<?= loginUrl ?>?w=1" target="_top"><button class="p">Google 계정으로 로그인</button></a></p>
+    <p class="mute">PC 트레이 메뉴나 폰 앱의 "Aimon 웹"에서 열면 바로 들어와요.</p>
+  </div>
+  <div id="app" hidden>
+    <div class="card">
+      <div class="row"><span class="big" id="pet">Tailmon</span><span class="tag" id="lv"></span><span class="mute" id="power"></span></div>
+      <div class="row" style="margin-top:8px"><div class="bar"><i id="expbar" style="width:0"></i></div><span class="mute" id="exptext"></span></div>
+      <div class="mute" style="margin-top:6px">화면에 나와 있는 1분마다 EXP 1. 레벨이 오를 때마다 능력치 포인트 3.</div>
+    </div>
+    <div class="card">
+      <h2>지금 있는 곳</h2>
+      <div id="where"></div>
+    </div>
+    <div class="card">
+      <div class="row"><h2 style="margin:0">능력치</h2><span class="tag" id="points"></span></div>
+      <div class="stats" id="stats" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <div class="row"><h2 style="margin:0">PvP</h2><span class="tag">준비 중</span></div>
+      <div class="row" style="margin-top:8px"><span>레이팅 <b id="rating"></b></span><span class="mute" id="record"></span></div>
+      <div class="mute">대전은 다음 업데이트에서 열려요. 능력치와 전투력이 대전에 쓰여요.</div>
+    </div>
+    <div class="card">
+      <h2>기기</h2>
+      <div id="devices"></div>
+    </div>
+    <div class="row mute"><span id="updated"></span><button id="logout" style="margin-left:auto">로그아웃</button></div>
+  </div>
+</main>
+<script>
+var KEY = 'aimonWebToken', token = null, last = null, timer = null, busy = false;
+function store(v) { try { if (v) localStorage.setItem(KEY, v); else localStorage.removeItem(KEY); } catch (e) {} }
+function stored() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
+function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function say(t) { $('msg').textContent = t || ''; }
+function ago(ms) { var m = Math.floor(ms / 60000); if (m < 1) return '방금'; if (m < 60) return m + '분 전'; if (m < 2880) return Math.floor(m / 60) + '시간 전'; return Math.floor(m / 1440) + '일 전'; }
+
+function call(fn, args, done) {
+  google.script.run.withSuccessHandler(function (r) {
+    if (r && r.ok) { done(r.v); return; }
+    var e = (r && r.error) || 'internal: 응답 없음';
+    if (/^auth:/.test(e)) { token = null; store(null); showLogin(); }
+    say(e.replace(/^[a-z_]+:\s*/, ''));
+  }).withFailureHandler(function (e) { say('서버에 연결하지 못했어요: ' + (e && e.message || e)); })
+    .webApi(token, fn, args || []);
+}
+
+function showLogin() { $('app').hidden = true; $('login').hidden = false; $('who').textContent = ''; if (timer) clearInterval(timer); timer = null; }
+
+function signedIn(v) {
+  token = v.token; store(token); render(v.status);
+  if (!timer) timer = setInterval(refresh, 5000);
+}
+
+function refresh() {
+  if (!token || busy || document.hidden) return;
+  call('status', [], render);
+}
+
+function render(s) {
+  last = s; say('');
+  $('login').hidden = true; $('app').hidden = false;
+  $('who').textContent = s.email;
+  $('pet').textContent = s.pet;
+  $('lv').textContent = 'Lv. ' + s.level;
+  $('power').textContent = '전투력 ' + s.power;
+  $('expbar').style.width = Math.min(100, Math.round(100 * s.into / Math.max(1, s.need))) + '%';
+  $('exptext').textContent = 'EXP ' + s.exp + '  (다음 레벨까지 ' + (s.need - s.into) + ')';
+  $('points').textContent = '남은 포인트 ' + s.points;
+  var html = '';
+  ['str', 'agi', 'int', 'vit'].filter(function (k) { return k in s.statNames; }).forEach(function (k) {
+    html += '<div class="stat"><span>' + esc(s.statNames[k]) + ' <b>' + s.stats[k] + '</b></span>' +
+      '<button data-stat="' + k + '"' + (s.points > 0 ? '' : ' disabled') + '>+1</button></div>';
+  });
+  $('stats').innerHTML = html;
+  $('rating').textContent = s.pvp.rating;
+  $('record').textContent = s.pvp.wins + '승 ' + s.pvp.losses + '패';
+  var p = s.presence, w;
+  if (!p.owner) w = '<span class="mute">아직 어느 기기에도 없어요. 아래에서 소환하세요.</span>';
+  else w = '<span class="here">' + (p.kind === 'pc' ? 'PC ' : '폰 ') + esc(p.name) + '</span>' +
+    (p.shown ? '' : ' <span class="mute">(이동 중)</span>');
+  $('where').innerHTML = w;
+  html = '';
+  s.devices.sort(function (a, b) { return b.seen - a.seen; }).forEach(function (d) {
+    var here = p.owner === d.device;
+    html += '<div class="dev"><div class="row"><span class="tag">' + (d.kind === 'pc' ? 'PC' : '폰') + '</span><b>' + esc(d.name) + '</b>' +
+      '<span class="mute">' + ago(s.now - d.seen) + '</span>' +
+      (here ? '<span class="here" style="margin-left:auto">Tailmon 여기 있음</span>'
+            : '<button class="p" style="margin-left:auto" data-summon="' + esc(d.device) + '">여기로 소환</button>') + '</div>';
+    if (d.menu && d.menu.items && d.menu.items.length)
+      html += '<details' + (openMenus[d.device] ? ' open' : '') + ' data-dev="' + esc(d.device) + '"><summary>' +
+        (d.kind === 'pc' ? '트레이 메뉴' : '앱 메뉴') + '</summary><div class="menu">' + menu(d.device, d.menu.items) + '</div></details>';
+    html += '</div>';
+  });
+  $('devices').innerHTML = html;
+  $('updated').textContent = '갱신 ' + new Date(s.now).toLocaleTimeString();
+}
+
+var openMenus = {};
+function menu(dev, items) {
+  var h = '';
+  items.forEach(function (it) {
+    if (it.s) { h += '<hr>'; return; }
+    if (it.k) { h += '<div class="subt">' + (it.c ? '✓ ' : '') + esc(it.t) + '</div><div class="sub">' + menu(dev, it.k) + '</div>'; return; }
+    h += '<button data-dev="' + esc(dev) + '" data-item="' + it.id + '"' + (it.x ? ' data-confirm="1"' : '') +
+      (it.d ? ' disabled' : '') + '><span class="' + (it.c ? 'chk' : '') + '">' + esc(it.t) + '</span>' +
+      (it.a ? '<span class="accel">' + esc(it.a) + '</span>' : '') + '</button>';
+  });
+  return h;
+}
+
+document.addEventListener('click', function (e) {
+  var b = e.target.closest('button');
+  if (!b || b.disabled) return;
+  if (b.dataset.stat) { busy = true; b.disabled = true; call('allocate', [b.dataset.stat, 1], function (s) { busy = false; render(s); }); }
+  else if (b.dataset.summon) { b.disabled = true; say('소환하는 중…'); call('summon', [b.dataset.summon], function (s) { render(s); say('곧 나타나요.'); }); }
+  else if (b.dataset.item) {
+    if (b.dataset.confirm && !confirm('"' + b.textContent + '" 을(를) 실행할까요?')) return;
+    b.disabled = true; say('보내는 중…');
+    call('command', [b.dataset.dev, Number(b.dataset.item)], function () { say('보냈어요. 기기에서 곧 실행돼요.'); setTimeout(refresh, 2500); });
+  } else if (b.id === 'logout') { call('logout', [], function () {}); token = null; store(null); showLogin(); }
+});
+document.addEventListener('toggle', function (e) {
+  if (e.target.tagName === 'DETAILS' && e.target.dataset.dev) openMenus[e.target.dataset.dev] = e.target.open;
+}, true);
+document.addEventListener('visibilitychange', refresh);
+
+google.script.url.getLocation(function (loc) {
+  var h = String(loc.hash || ''), q = {};
+  h.replace(/^#/, '').split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) q[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); });
+  if (h) { try { google.script.history.replace(null, {}, ''); } catch (e) {} }
+  if (q.c) { say('들어가는 중…'); call('code', [q.c], signedIn); return; }
+  if (q.g) { say('들어가는 중…'); call('google', [q.g, q.ts, q.s], signedIn); return; }
+  token = stored();
+  if (token) { call('status', [], function (s) { render(s); timer = setInterval(refresh, 5000); }); }
+  else showLogin();
+});
+</script>
+</body>
+</html>

@@ -4,7 +4,7 @@ Aimon is a cross-platform pet. Tailmon moves between your Windows PC and Android
 
 [Download Aimon for Windows](https://github.com/kiiwoom8/aimon/releases/latest/download/Aimon.exe) · [Download Aimon for Android](https://github.com/kiiwoom8/aimon/releases/download/android-latest/Aimon.apk)
 
-On Android, open **다른 앱 위에 펫 표시** and grant the overlay permission, then sign in on the **계정** tab with the same Google account as the PC (tray or bubble **Aimon 계정**: Google address, Tailmon EXP, linked devices, sign-in, link codes). The pet, her EXP (1 per minute on a lit screen) and the shortcuts belong to the account; she shows on one device at a time. The phone app updates itself. Tap Tailmon for the same bubble as on the PC (shortcuts, 바로가기 편집, 이동 멈춤, 제자리로, PC로 보내기, Aimon 계정), or drag to pick her up. [Android setup and releases](docs/ANDROID.md)
+Aimon works only signed in with a Google account: until you sign in (tray or bubble **Aimon 계정**; the window opens at start), Tailmon does not appear. On Android, sign in on the **계정** tab with the same Google account, then open **다른 앱 위에 펫 표시** and grant the overlay permission. The pet, her EXP (1 per minute on a lit screen), stat points and the shortcuts belong to the account; she is never on two screens at once. **이 PC로 소환** (tray, account window, web) and **이 폰으로 소환** (app, notification, web) bring her over: she walks off the other screen first. The phone app updates itself. Tap Tailmon (or touch her on a touchscreen PC) for the bubble (shortcuts, 바로가기 편집, 이동 멈춤, 폰으로 보내기 / PC로 보내기, **Aimon 웹**, Aimon 계정), or drag to pick her up. **Aimon 웹** opens the web page: her level, EXP, stat points, PvP (coming), where she is with 소환 for every device, and every device's menu (the PC tray menu, the phone's switches) to use remotely. [Android setup and releases](docs/ANDROID.md) · [Server and web page](docs/SERVER.md)
 
 Aimon's Windows Vim module lets you drive the mouse pointer
 entirely from the keyboard. Tap CapsLock for mouse mode and move with `hjkl`,
@@ -569,8 +569,8 @@ place you dropped it. **이 페이지 추가** (add this page) appears when Chro
 Edge was in front and a slot is free: the page's address and the start of its
 title go into the first free slot. With more than one monitor, **다음 화면**
 moves the secretary to the next one. On Android, tapping her opens the same
-bubble with the same items (바로가기 편집, 이동 멈춤 / 자유 이동, 제자리로,
-**PC로 보내기**, Aimon 계정); Share → **Aimon 바로가기에 추가** is the phone's
+bubble with the same items (바로가기 편집, 이동 멈춤 / 자유 이동,
+**PC로 보내기**, Aimon 웹, Aimon 계정; 제자리로 was removed on 2026-11-30); Share → **Aimon 바로가기에 추가** is the phone's
 이 페이지 추가 ([docs/ANDROID.md](docs/ANDROID.md)). The character reacts to Vim commands such as scrolling, clicks,
 hints, and mode changes only when it is sitting free: a command that arrives
 while it is walking, grooming, resting or already reacting is dropped, never
@@ -686,7 +686,7 @@ whole time (12 to 30 drawings a second).
 
 ### Tailmon on one device at a time
 
-With the secretary enabled and `cross_device = on`, Tailmon moves among the devices of the same Aimon account (**Aimon 계정**: Google sign-in, or a link code). Each new installation starts with its own account. The PC claims her on unlock, resume, or the first input after five minutes idle. The phone claims her on unlock or when the overlay is enabled. **폰으로 보내기** sends her to the last linked phone that held her. [Presence and handoff](docs/tailmon-presence.md)
+Tailmon moves among the devices signed in with the same Google account (**Aimon 계정**); there is no other way to link devices, and without a sign-in she does not appear. She is never on two screens: a device shows her only while it holds her, the device before it has walked her off and let her go, and the server confirmed its lease in the last minute (offline, she leaves). The PC claims her on unlock, resume, or the first input after five minutes idle; the phone on unlock or when the overlay is enabled. **이 PC로 소환** / **이 폰으로 소환** and the web page's **여기로 소환** bring her to a chosen device; **폰으로 보내기** sends her to the last phone that held her. `cross_device` is no longer read (an old value is ignored). On a touchscreen (Galaxy Book), touch her to open the bubble and drag her with a finger; she is click-through only for the wheel of Vim's scroll keys. [Presence and handoff](docs/tailmon-presence.md)
 
 ## Settings
 
@@ -879,7 +879,9 @@ Left- or right-click the tray icon:
 - Reload settings
 - Start with Windows (checked when enabled)
 - Update to latest version (see [Updating](#updating))
-- Aimon 계정 (Google account, EXP, linked devices, link codes)
+- Tailmon 이 PC로 소환 (bring her here; she walks off the phone or other PC first)
+- Aimon 웹 (the web page: level, stat points, PvP, where she is, every device's menu)
+- Aimon 계정 (Google sign-in, EXP, the account's devices)
 - 폰으로 보내기 (send Tailmon to the phone; enabled only while this PC holds
   her, see [Tailmon on one device at a time](#tailmon-on-one-device-at-a-time))
 - Schedule shutdown (in 15 or 30 minutes, 1 or 2 hours, or at a time you

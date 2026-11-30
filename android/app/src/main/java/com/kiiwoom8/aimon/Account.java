@@ -33,22 +33,22 @@ final class Account {
         return name == null || name.trim().isEmpty() ? Build.MODEL : name.trim();
     }
 
-    static synchronized Id ensure(Context c) throws Exception {
-        Id id = new Id(prefs(c).getString("key", ""), device(c));
-        if (!id.key.isEmpty() && !id.device.isEmpty()) return id;
-        return save(c, request(c, id, "register", new JSONArray().put("android").put(name(c)), 30000));
+    /** Aimon works only with a Google account (2026-11-30: no unsigned accounts, no link codes). */
+    static boolean signedIn(Context c) {
+        return !email(c).isEmpty() && !prefs(c).getString("key", "").isEmpty() && !device(c).isEmpty();
     }
 
-    static synchronized void join(Context c, String code) throws Exception {
+    /** this phone's key; "login:" when it has not signed in with Google */
+    static synchronized Id ensure(Context c) throws Exception {
         Id id = new Id(prefs(c).getString("key", ""), device(c));
-        JSONObject v = request(c, id, "pairJoin", new JSONArray().put(code).put("android").put(name(c)), 30000);
-        if (!v.optBoolean("already")) save(c, v);
+        if (!id.key.isEmpty() && !id.device.isEmpty() && !email(c).isEmpty()) return id;
+        throw new IOException("login: sign in with Google first");
     }
 
     /** Google sign-in: the page opens in the browser (open), then this waits up to 15 minutes for it to finish.
-     *  Returns the address. The phone keeps its pet, exp and shortcuts when the address is new to Aimon. */
+     *  Returns the address. A phone with a key from before 2026-11-30 keeps its pet, exp and shortcuts. */
     static String login(Context c, java.util.function.Consumer<String> open) throws Exception {
-        Id id = ensure(c);
+        Id id = new Id(prefs(c).getString("key", ""), device(c));
         JSONObject start = request(c, id, "loginStart", new JSONArray().put("android").put(name(c)), 30000);
         String nonce = start.getString("nonce"), url = start.getString("url");
         if (!url.startsWith("https://script.google.com/")) throw new IOException("invalid sign-in page");
@@ -83,15 +83,24 @@ final class Account {
 
     static JSONObject request(Context c, Id id, String fn, JSONArray args, int timeout) throws Exception {
         JSONObject r = AimonApi.call(c, id.key, fn, args, timeout);
-        if (!r.optBoolean("ok")) throw new IOException(r.optString("error"));
+        if (!r.optBoolean("ok")) {
+            String error = r.optString("error");
+            if (error.startsWith("auth:") && !id.key.isEmpty()) forgetKey(c, id);   // the server dropped this key
+            throw new IOException(error);
+        }
         return r.getJSONObject("v");
+    }
+
+    private static synchronized void forgetKey(Context c, Id id) {
+        if (id.key.equals(prefs(c).getString("key", ""))) prefs(c).edit().remove("key").remove("email").commit();
     }
 
     static String message(Exception e) {
         String text = String.valueOf(e.getMessage());
-        if (text.startsWith("not_found:")) return "코드가 틀렸거나 만료됐어요. 새 코드로 다시 시도하세요.";
+        if (text.startsWith("login:")) return "Google 계정으로 로그인하세요. Aimon은 로그인해야 써요.";
+        if (text.startsWith("not_found:")) return "로그인이 만료됐어요. 다시 로그인하세요.";
         if (text.startsWith("busy:")) return "잠시 후 다시 시도하세요.";
-        if (text.startsWith("auth:")) return "기기 연결에서 다른 기기의 코드로 다시 연결하세요.";
+        if (text.startsWith("auth:")) return "이 폰의 로그인이 풀렸어요. Google 계정으로 다시 로그인하세요.";
         return "Aimon 서버에 연결하지 못했어요. 인터넷 연결을 확인하세요.";
     }
 

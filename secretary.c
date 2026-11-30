@@ -1,4 +1,4 @@
-// A layered desktop secretary that passes wheel input to the window underneath.
+// A layered desktop secretary: touchable, click-through only for the wheel of Vim's scroll keys.
 #include "common.h"
 #include "secretary_motion.h"
 #include "tailmon_core.h"
@@ -23,6 +23,19 @@
 #define FALLBACK_FRAME_MS 16
 #define WM_SECRETARY_FRAME (WM_APP + 1)
 #define WM_SECRETARY_BUTTON (WM_APP + 2)
+#define WM_SECRETARY_PASS (WM_APP + 3)   // the movement thread is about to inject a wheel over her
+
+// Touch and pen reach her as pointer messages (Windows 8+); older MinGW headers lack them.
+#ifndef WM_POINTERUPDATE
+#define WM_POINTERUPDATE 0x0245
+#define WM_POINTERDOWN 0x0246
+#define WM_POINTERUP 0x0247
+#endif
+#ifndef WM_POINTERCAPTURECHANGED
+#define WM_POINTERCAPTURECHANGED 0x024C
+#endif
+#define TOUCH_PT_TOUCH 2
+#define TOUCH_PT_PEN 3
 #define MAX_ATLAS_SIZE 512
 #define PIXEL_UNIT 256
 #define BUBBLE_MS 165
@@ -61,7 +74,8 @@ typedef struct {
 enum { REACT_NONE, REACT_CLICK, REACT_MENU, REACT_LAND };
 enum { PET_WAIT, PET_TURN, PET_WALK, PET_SETTLE, PET_NAP, PET_GROOM, PET_STRETCH, PET_YAWN,
        PET_REST, PET_WAKE, PET_LOOK, PET_RISE };
-enum { BUBBLE_ADD_PAGE, BUBBLE_EDIT, BUBBLE_ROAM, BUBBLE_HOME, BUBBLE_SCREEN, BUBBLE_PHONE, BUBBLE_PAIR, BUBBLE_KINDS };
+// 제자리로 (BUBBLE_HOME) was removed 2026-11-30 (Kim); 다음 화면 stays.
+enum { BUBBLE_ADD_PAGE, BUBBLE_EDIT, BUBBLE_ROAM, BUBBLE_SCREEN, BUBBLE_PHONE, BUBBLE_WEB, BUBBLE_PAIR, BUBBLE_KINDS };
 
 typedef struct {
     HWND window;
@@ -80,6 +94,15 @@ static PetHitMap *next_hit_map = &hit_maps[0];
 static HWND routed_left, routed_right; // input thread only
 static volatile LONG routed_left_down;
 static BOOL route_mouse, routed_press; // UI thread only
+// Click-through only while Vim's scroll keys inject a wheel over her (Chromium drops a wheel whose point is over
+// another window, 2026-11-22); touchable the rest of the time, so a finger on her reaches her instead of the app
+// beneath (2026-11-30).
+static volatile LONG wheel_until;      // GetTickCount until which she stays click-through
+static volatile LONG pet_passing;      // 1 while WS_EX_TRANSPARENT is on (the movement thread waits for it)
+static volatile LONG pet_box[4];       // her window rectangle for the movement thread
+static BOOL touch_press;               // UI thread: the press is a finger or pen (pointer messages)
+static UINT32 touch_id;
+static BOOL (WINAPI *get_pointer_type)(UINT32, DWORD *);
 static HANDLE frame_timer, frame_wait;
 static LARGE_INTEGER animation_frequency;
 static volatile LONG frame_posted;
@@ -1033,9 +1056,11 @@ static BOOL update_monitor(POINT point)
     return draw_sprite();
 }
 
-// Another device holds her (tailmon_presence.c): she walked off or is walking
-// off, and stays off screen until secretary_presence_arrive.
-static BOOL presence_hidden;
+// Not hers to show here (tailmon_presence.c): another device holds her, this PC is not signed in, or no answer
+// confirmed her yet. She walked off, is walking off, or never came, and stays off screen until
+// secretary_presence_arrive. Hidden from the start: she shows only once the presence says so (fail closed).
+static BOOL presence_hidden = TRUE;
+static BOOL offscreen = TRUE;   // the last frame drew nothing of her
 
 static void clamp_anchor(void)
 {
@@ -1099,7 +1124,7 @@ static const WCHAR *action_label(int kind)
     case BUBBLE_ADD_PAGE: return L"이 페이지 추가";
     case BUBBLE_EDIT: return L"바로가기 편집";
     case BUBBLE_ROAM: return g_cfg.secretary_roam ? L"이동 멈춤" : L"자유 이동";
-    case BUBBLE_HOME: return L"제자리로";
+    case BUBBLE_WEB: return L"Aimon 웹";
     case BUBBLE_PHONE: return L"폰으로 보내기";
     case BUBBLE_PAIR: return L"Aimon 계정";
     default: return L"다음 화면";
@@ -1273,9 +1298,10 @@ static void open_bubble(void)
     }
     actions[action_count++] = BUBBLE_EDIT;
     actions[action_count++] = BUBBLE_ROAM;
-    actions[action_count++] = BUBBLE_HOME;
     if (GetSystemMetrics(SM_CMONITORS) > 1) actions[action_count++] = BUBBLE_SCREEN;
     if (tailmon_presence_can_send()) actions[action_count++] = BUBBLE_PHONE;
+    // The web page: her level, stats, PvP, where she is, every device's menu (aimon_web_open).
+    actions[action_count++] = BUBBLE_WEB;
     // The account on the Aimon server: Google sign-in, EXP, devices, link codes (aimon_pair.c).
     actions[action_count++] = BUBBLE_PAIR;
     width = px(252);
@@ -1373,11 +1399,8 @@ static void run_bubble_action(int action)
         if (secretary_save_setting(-1, NULL, !g_cfg.secretary_roam)) app_config_written();
         else tray_balloon(L"Desktop secretary", L"Could not save the roaming setting.");
         break;
-    case BUBBLE_HOME:
-        anchor = home;
-        update_monitor(anchor);
-        clamp_anchor();
-        if (pet_core) tm_core_set_position(pet_core, anchor.x, anchor.y);
+    case BUBBLE_WEB:
+        aimon_web_open();
         break;
     case BUBBLE_PHONE:
         tailmon_presence_send();
@@ -1694,9 +1717,12 @@ static void finish_launch(DWORD now)
     if (send_fullscreen_key()) launch.sent = now;
 }
 
+static int touch_slop(void) { return px(10); }
+
 static void move_from_press(POINT pointer)
 {
-    if (!dragging && (abs(pointer.x - press.x) >= px(5) || abs(pointer.y - press.y) >= px(5))) {
+    int slop = touch_press ? touch_slop() : px(5);
+    if (!dragging && (abs(pointer.x - press.x) >= slop || abs(pointer.y - press.y) >= slop)) {
         dragging = TRUE;
         secretary_dismiss();
     }
@@ -1710,20 +1736,23 @@ static void press_pet(POINT point, BOOL routed)
     press_at = pet_at;   // where she is painted while held still (frame); unset, she jumped to 0,0
     routed_press = routed;
     press_started = animation_now();
+    // A finger: the drag starts after a finger's slop and she hangs from it by the scruff (the core places her).
+    tm_core_set_touch(pet_core, touch_press ? touch_slop() : 0);
     tm_core_press(pet_core, point.x, point.y, routed);
     core_sync_view();
-    if (!routed) SetCapture(pet);
+    if (!routed && !touch_press) SetCapture(pet);
 }
 
 static void release_pet(POINT pointer)
 {
     BOOL was_dragging;
-    if (!pressed) return;
+    if (!pressed) { touch_press = FALSE; return; }
     move_from_press(pointer);
-    was_dragging = dragging;
     routed_press = FALSE;
     if (GetCapture() == pet) ReleaseCapture();
-    tm_core_release(pet_core, pointer.x, pointer.y);
+    // The core decides: a drag, or a finger's lift without one (a carry), lands her; else it was a click.
+    was_dragging = !tm_core_release(pet_core, pointer.x, pointer.y);
+    touch_press = FALSE;
     core_sync_view();
     if (was_dragging) {
         update_monitor(pointer);
@@ -2245,7 +2274,9 @@ static void frame(void)
     BOOL can_route = input_mouse_hook_active(), changed = painted_pose != 0;
     const Canvas *out = &sprite;
 
-    if (GetCursorPos(&pointer) && pressed) {
+    if (touch_press) {
+        // a finger: WM_POINTERUPDATE / WM_POINTERUP move and release her
+    } else if (GetCursorPos(&pointer) && pressed) {
         if (routed_press && can_route) {
             if (InterlockedCompareExchange(&routed_left_down, 0, 0))
                 move_from_press(pointer);
@@ -2255,15 +2286,20 @@ static void frame(void)
             release_pet(pointer);
     }
     if (can_route != route_mouse) {
-        LONG style = GetWindowLongW(pet, GWL_EXSTYLE);
         route_mouse = can_route;
         if (route_mouse) {
             if (painted_pose >= 0) publish_hit_map();
-            SetWindowLongW(pet, GWL_EXSTYLE, style | WS_EX_TRANSPARENT);
         } else {
-            SetWindowLongW(pet, GWL_EXSTYLE, style & ~WS_EX_TRANSPARENT);
             clear_hit_map();
         }
+    }
+    {
+        BOOL pass = can_route && !pressed &&
+                    (LONG)(InterlockedCompareExchange(&wheel_until, 0, 0) - (LONG)GetTickCount()) > 0;
+        LONG style = GetWindowLongW(pet, GWL_EXSTYLE);
+        if (pass != ((style & WS_EX_TRANSPARENT) != 0))
+            SetWindowLongW(pet, GWL_EXSTYLE, pass ? style | WS_EX_TRANSPARENT : style & ~WS_EX_TRANSPARENT);
+        InterlockedExchange(&pet_passing, pass);
     }
     if (pending_slot >= 0 && (!animate || now - bubble_tick >= BUBBLE_MS)) {
         int slot = pending_slot;
@@ -2292,8 +2328,13 @@ static void frame(void)
             ShowWindow(pet, SW_HIDE);
             app_log(L"tailmon: off screen");
         }
+        if (!offscreen) {
+            offscreen = TRUE;
+            if (presence_hidden) tailmon_presence_offscreen();   // the next holder may show her now
+        }
         return;
     }
+    offscreen = FALSE;
     if (!IsWindowVisible(pet)) ShowWindow(pet, SW_SHOWNOACTIVATE);
 
     pinned = tf.pinned;
@@ -2302,7 +2343,7 @@ static void frame(void)
         tween_settle();
         return;
     }
-    at = pinned ? pet_at : (pressed && !dragging ? press_at : anchor);
+    at = pinned ? pet_at : (pressed && !dragging && !touch_press ? press_at : anchor);
     if (use_atlas) {
         TmCue *c = &tf.cue;
         if (!pose_pixels) return;
@@ -2341,6 +2382,10 @@ static void frame(void)
     if (!changed && painted_opacity == opacity && pet_at.x == at.x && pet_at.y == at.y) return;
     painted_opacity = opacity;
     pet_at = at;
+    InterlockedExchange(&pet_box[0], at.x);
+    InterlockedExchange(&pet_box[1], at.y);
+    InterlockedExchange(&pet_box[2], at.x + out->size.cx);
+    InterlockedExchange(&pet_box[3], at.y + out->size.cy);
     if (present(pet, out, pet_at, opacity) && route_mouse)
         publish_hit_map();
 }
@@ -2469,6 +2514,35 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     } else if (wnd == pet) {
         switch (msg) {
         case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+        case WM_SECRETARY_PASS:
+            frame();   // applies the click-through the wheel asked for
+            return 0;
+        case WM_POINTERDOWN:
+        case WM_POINTERUPDATE:
+        case WM_POINTERUP:
+        case WM_POINTERCAPTURECHANGED: {
+            DWORD type = 0;
+            UINT32 id = LOWORD(wp);
+            BOOL finger = get_pointer_type && get_pointer_type(id, &type) &&
+                          (type == TOUCH_PT_TOUCH || type == TOUCH_PT_PEN);
+            if (!finger && !(msg == WM_POINTERCAPTURECHANGED && touch_press && id == touch_id)) break;
+            point = (POINT){GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            if (msg == WM_POINTERDOWN) {
+                if (pressed || !pet_core || presence_hidden) return 0;
+                touch_press = TRUE;
+                touch_id = id;
+                press_pet(point, FALSE);
+            } else if (!touch_press || id != touch_id) {
+                return 0;
+            } else if (msg == WM_POINTERUPDATE) {
+                move_from_press(point);
+            } else if (msg == WM_POINTERUP) {
+                release_pet(point);
+            } else {   // the system took the contact (a gesture): put her down where the finger last was
+                release_pet(press);
+            }
+            return 0;   // handled: Windows makes no mouse messages from it
+        }
         case WM_MOUSEWHEEL:
         case WM_MOUSEHWHEEL:
             point = (POINT){GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
@@ -2755,9 +2829,10 @@ void secretary_config_changed(void)
     tm_core_start(pet_core, born, anchor.x, anchor.y);
     tm_core_set_seed(pet_core, (born ^ GetCurrentProcessId() ^ GetCurrentThreadId()) | 1);
     core_sync_view();
+    if (presence_hidden) { tm_core_vanish(pet_core); core_sync_view(); }   // rebuilt while away, or not hers yet
+    offscreen = presence_hidden;
     frame();
-    ShowWindow(pet, SW_SHOWNOACTIVATE);
-    if (presence_hidden) { tm_core_leave(pet_core); core_sync_view(); }   // rebuilt while away
+    if (!presence_hidden) ShowWindow(pet, SW_SHOWNOACTIVATE);
     start_frame_timer();
     watch_topmost(TRUE);
     return;
@@ -2774,6 +2849,8 @@ void secretary_init(void)
     CopyMemory(&process_path, &fn, sizeof(process_path));
     fn = dwm ? GetProcAddress(dwm, "DwmGetCompositionTimingInfo") : NULL;
     CopyMemory(&dwm_timing, &fn, sizeof(dwm_timing));
+    fn = GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetPointerType");   // Windows 8+: touch on her
+    CopyMemory(&get_pointer_type, &fn, sizeof(get_pointer_type));
     cls.hInstance = g_hinst;
     cls.lpfnWndProc = secretary_proc;
     QueryPerformanceFrequency(&animation_frequency);
@@ -2790,14 +2867,41 @@ void secretary_init(void)
 // ---------------------------------------------------------------------------
 // One device at a time (tailmon_presence.c, UI thread)
 
-void secretary_presence_leave(void)
+void secretary_presence_leave(BOOL walk)
 {
-    if (presence_hidden) return;
+    if (presence_hidden && (walk || offscreen)) return;
     presence_hidden = TRUE;
-    if (!pet_core) return;
+    if (!pet_core) { offscreen = TRUE; tailmon_presence_offscreen(); return; }
+    if (pressed) release_pet(press);
     secretary_dismiss();
-    tm_core_leave(pet_core);
+    if (walk) {
+        tm_core_leave(pet_core);
+    } else {
+        tm_core_vanish(pet_core);
+        if (pet && IsWindowVisible(pet)) ShowWindow(pet, SW_HIDE);
+    }
     core_sync_view();
+}
+
+BOOL secretary_presence_offscreen(void)
+{
+    return presence_hidden && (offscreen || !pet_core);
+}
+
+// Movement thread, before a wheel goes out (secretary_wheel_passthrough in common.h).
+void secretary_wheel_passthrough(POINT at)
+{
+    DWORD start;
+    if (!pet || !route_mouse) return;
+    if (at.x < InterlockedCompareExchange(&pet_box[0], 0, 0) || at.y < InterlockedCompareExchange(&pet_box[1], 0, 0) ||
+        at.x >= InterlockedCompareExchange(&pet_box[2], 0, 0) || at.y >= InterlockedCompareExchange(&pet_box[3], 0, 0))
+        return;
+    InterlockedExchange(&wheel_until, (LONG)(GetTickCount() + 1500));
+    if (InterlockedCompareExchange(&pet_passing, 0, 0)) return;
+    PostMessageW(pet, WM_SECRETARY_PASS, 0, 0);
+    // A short wait: the wheel must not reach Chromium while she still covers its page.
+    for (start = GetTickCount(); !InterlockedCompareExchange(&pet_passing, 0, 0) && GetTickCount() - start < 40;)
+        Sleep(1);
 }
 
 void secretary_presence_arrive(const char *state_json)

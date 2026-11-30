@@ -2,12 +2,12 @@
 //
 // Identity: %APPDATA%\Aimon\device (three lines: device key "ak1.<64 hex>", device id "pc:<12 hex>", account
 // id, and a fourth with the Google address once signed in), written atomically (temp file + MoveFileEx).
-// Google sign-in (tray): loginStart, the sign-in page in the default browser, loginPoll until the page is done;
-// the PC then has a key in that Google account (docs/SERVER.md). No file yet and syncing wanted (cross_device or the slot
-// sync on): a worker registers this PC once, as an account of its own, named after %COMPUTERNAME%. Another
-// device joins that account with a code from aimon_pair_code; this PC joins another account with
-// aimon_pair_join (then its old account is left and the slot sync starts fresh). A key the server refuses
-// ("auth:") is dropped and the PC registers again on the next start.
+// Google sign-in is the only way in (Kim 2026-11-30: "always login and sync with google account (no other
+// method). if not logged, can't use"): loginStart, the sign-in page in the default browser, loginPoll until the
+// page is done; the PC then has a key in that Google account (docs/SERVER.md). Until then the pet is not shown
+// and the Aimon 계정 window asks at every start. A key the server refuses ("auth:") is dropped; an identity
+// without an address (an account from before 2026-11-30) signs in and keeps that account's pet.
+// The web page: webCode gives a one-time link that opens server/web.html signed in, shown in an app window.
 //
 // Threads: aimon_post blocks and runs on workers only; identity reads take a lock; results reach the UI
 // thread as WM_APP_AIMON_DONE (lParam = malloc'd AimonResult, freed by aimon_on_done).
@@ -29,8 +29,8 @@
 
 static CRITICAL_SECTION g_id_cs;
 static BOOL g_id_cs_ready;
-static volatile LONG g_registering;
 static volatile LONG g_logging_in;
+static volatile LONG g_web_opening;
 static volatile LONG g_devices;   // devices in the account, from the last wait answer (0 = unknown)
 
 static void wipe(void *p, size_t n)
@@ -137,6 +137,14 @@ static void drop_identity(void)
     id_lock();
     DeleteFileW(path);
     id_unlock();
+}
+
+BOOL aimon_signed_in(void)
+{
+    AimonId id;
+    BOOL ok = aimon_identity(&id) && id.email[0] != 0;
+    wipe(&id, sizeof(id));
+    return ok;
 }
 
 int aimon_device_count(void) { return (int)InterlockedCompareExchange(&g_devices, 0, 0); }
@@ -278,8 +286,7 @@ typedef struct {
     int kind;                 // AIMON_RES_*
     BOOL ok;
     char why[200];
-    char code[16];            // pairCode
-    long long expires_in;     // ms the code still lives
+    char url[400];            // web: the one-time page link
     char email[128];          // login, whoami: the Google address
     long long exp;            // whoami
     int devices;              // whoami
@@ -300,7 +307,7 @@ static void post_result(AimonResult *r)
     if (!g_main_wnd || !PostMessageW(g_main_wnd, WM_APP_AIMON_DONE, 0, (LPARAM)r)) free(r);
 }
 
-// register / pairJoin / loginPoll answer -> identity file. TRUE when written.
+// loginPoll answer -> identity file. TRUE when written.
 static BOOL take_identity(const char *resp, char *why, int cch)
 {
     char key[96], dev[64], acct[64], mail[128];
@@ -316,86 +323,15 @@ static BOOL take_identity(const char *resp, char *why, int cch)
     return ok;
 }
 
-static DWORD WINAPI register_worker(LPVOID param)
-{
-    AimonResult *r = (AimonResult *)calloc(1, sizeof(AimonResult));
-    AimonBuf body = {0};
-    char name[128], *resp;
-    (void)param;
-    if (!r) { InterlockedExchange(&g_registering, 0); return 0; }
-    r->kind = AIMON_RES_REGISTER;
-    pc_name(name, sizeof(name));
-    aimon_buf_str(&body, "{\"fn\":\"register\",\"args\":[\"pc\",");
-    aimon_buf_json(&body, name);
-    aimon_buf_str(&body, "]}");
-    resp = body.failed ? NULL : aimon_post(body.p, r->why, sizeof(r->why));
-    r->ok = resp && take_identity(resp, r->why, sizeof(r->why));
-    if (resp) wipe(resp, strlen(resp));
-    free(resp);
-    free(body.p);
-    InterlockedExchange(&g_registering, 0);
-    post_result(r);
-    return 0;
-}
-
+// At start: not signed in, so the pet stays away; the account window asks for the Google sign-in.
 void aimon_net_start(void)
 {
-    AimonId id;
-    HANDLE th;
-    BOOL have = aimon_identity(&id);
-    wipe(&id, sizeof(id));
-    if (have || !(g_cfg.secretary_cross_device || _wcsicmp(g_cfg.secretary_sync_folder, L"off") != 0)) return;
-    if (InterlockedCompareExchange(&g_registering, 1, 0) != 0) return;
-    th = CreateThread(NULL, 0, register_worker, NULL, 0, NULL);
-    if (th) CloseHandle(th);
-    else InterlockedExchange(&g_registering, 0);
-}
-
-static DWORD WINAPI pair_worker(LPVOID param)
-{
-    char *code = (char *)param;   // NULL: ask for a code; else join with it
-    AimonResult *r = (AimonResult *)calloc(1, sizeof(AimonResult));
-    AimonBuf body = {0};
-    AimonId id;
-    char *resp = NULL, name[128];
-    BOOL have;
-
-    if (!r) { free(code); return 0; }
-    have = aimon_identity(&id);
-    r->kind = code ? AIMON_RES_JOIN : AIMON_RES_CODE;
-    if (!code && !have) {
-        snprintf(r->why, sizeof(r->why), "not registered yet");
-    } else if (!code) {
-        aimon_buf_str(&body, "{\"fn\":\"pairCode\",\"args\":[],\"t\":");
-        aimon_buf_json(&body, id.key);
-        aimon_buf_str(&body, "}");
-        resp = body.failed ? NULL : aimon_post(body.p, r->why, sizeof(r->why));
-        if (resp && aimon_ok(resp, r->why, sizeof(r->why)) && jget(resp, "code", r->code, sizeof(r->code))) {
-            const char *e = strstr(resp, "\"expires\":"), *n = strstr(resp, "\"now\":");
-            r->expires_in = e && n ? _atoi64(e + 10) - _atoi64(n + 6) : 600000;
-            r->ok = TRUE;
-        }
-    } else {
-        pc_name(name, sizeof(name));
-        aimon_buf_str(&body, "{\"fn\":\"pairJoin\",\"args\":[");
-        aimon_buf_json(&body, code);
-        aimon_buf_str(&body, ",\"pc\",");
-        aimon_buf_json(&body, name);
-        aimon_buf_str(&body, "]");
-        if (have) { aimon_buf_str(&body, ",\"t\":"); aimon_buf_json(&body, id.key); }
-        aimon_buf_str(&body, "}");
-        resp = body.failed ? NULL : aimon_post(body.p, r->why, sizeof(r->why));
-        if (resp && strstr(resp, "\"already\":true")) r->ok = aimon_ok(resp, r->why, sizeof(r->why));
-        else r->ok = resp && take_identity(resp, r->why, sizeof(r->why));
-    }
-    if (body.p) wipe(body.p, body.len);
-    if (resp) wipe(resp, strlen(resp));
-    free(body.p);
-    free(resp);
-    free(code);
-    wipe(&id, sizeof(id));
-    post_result(r);
-    return 0;
+    static BOOL asked;
+    if (asked || aimon_signed_in()) return;
+    asked = TRUE;
+    app_log(L"aimon: not signed in with Google; Tailmon waits for the sign-in");
+    tray_balloon(L"Aimon", L"Aimon은 Google 계정으로 로그인해야 써요. 로그인하면 펫, EXP, 바로가기가 PC와 폰에서 함께 이어져요.");
+    aimon_pair_open();
 }
 
 // ---------------------------------------------------------------------------
@@ -568,24 +504,93 @@ void aimon_login_start(void)
     else InterlockedExchange(&g_logging_in, 0);
 }
 
-static void start_pair(char *code)
+// ---------------------------------------------------------------------------
+// The web page (tray, bubble, account window): a one-time signed-in link in an app window
+
+static BOOL app_path(const WCHAR *exe, WCHAR *out, DWORD cch)
 {
-    HANDLE th = CreateThread(NULL, 0, pair_worker, code, 0, NULL);
-    if (th) CloseHandle(th);
-    else free(code);
+    WCHAR key[160];
+    HKEY roots[2] = {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    int i;
+    _snwprintf(key, 160, L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\%ls", exe);
+    key[159] = 0;
+    for (i = 0; i < 2; ++i) {
+        DWORD size = cch * sizeof(WCHAR), type = 0;
+        HKEY k;
+        if (RegOpenKeyExW(roots[i], key, 0, KEY_READ, &k) != ERROR_SUCCESS) continue;
+        if (RegQueryValueExW(k, NULL, NULL, &type, (BYTE *)out, &size) == ERROR_SUCCESS && type == REG_SZ && size > 4) {
+            out[cch - 1] = 0;
+            RegCloseKey(k);
+            if (out[0] == L'"') { memmove(out, out + 1, (wcslen(out) + 1) * sizeof(WCHAR)); if (wcschr(out, L'"')) *wcschr(out, L'"') = 0; }
+            if (GetFileAttributesW(out) != INVALID_FILE_ATTRIBUTES) return TRUE;
+        } else {
+            RegCloseKey(k);
+        }
+    }
+    return FALSE;
 }
 
-void aimon_pair_code(void) { start_pair(NULL); }
-
-void aimon_pair_join(const char *digits)
+// Chrome (the owner's browser, signed in to Google) or Edge as an app window without tabs or an address bar;
+// the default browser when neither is there.
+static BOOL open_app_window(const char *url)
 {
-    char *c = (char *)malloc(16);
-    int n = 0;
-    if (!c) return;
-    for (; *digits && n < 6; ++digits)
-        if (*digits >= '0' && *digits <= '9') c[n++] = *digits;
-    c[n] = 0;
-    start_pair(c);
+    WCHAR wurl[420], exe[MAX_PATH], args[460];
+    HRESULT co;
+    BOOL ok = FALSE;
+    if (MultiByteToWideChar(CP_UTF8, 0, url, -1, wurl, 420) <= 0) return FALSE;
+    co = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    if (app_path(L"chrome.exe", exe, MAX_PATH) || app_path(L"msedge.exe", exe, MAX_PATH)) {
+        _snwprintf(args, 460, L"--app=\"%ls\" --window-size=760,900", wurl);
+        args[459] = 0;
+        ok = (INT_PTR)ShellExecuteW(NULL, L"open", exe, args, NULL, SW_SHOWNORMAL) > 32;
+    }
+    if (!ok) ok = (INT_PTR)ShellExecuteW(NULL, L"open", wurl, NULL, NULL, SW_SHOWNORMAL) > 32;
+    if (SUCCEEDED(co)) CoUninitialize();
+    return ok;
+}
+
+static DWORD WINAPI web_worker(LPVOID param)
+{
+    AimonResult *r = (AimonResult *)calloc(1, sizeof(AimonResult));
+    AimonBuf body = {0};
+    AimonId id;
+    char *resp = NULL;
+    (void)param;
+    if (!r) { InterlockedExchange(&g_web_opening, 0); return 0; }
+    r->kind = AIMON_RES_WEB;
+    if (!aimon_identity(&id) || !id.email[0]) {
+        snprintf(r->why, sizeof(r->why), "not signed in");
+    } else {
+        aimon_buf_str(&body, "{\"fn\":\"webCode\",\"args\":[],\"t\":");
+        aimon_buf_json(&body, id.key);
+        aimon_buf_str(&body, "}");
+        resp = body.failed ? NULL : aimon_post(body.p, r->why, sizeof(r->why));
+        if (resp && aimon_ok(resp, r->why, sizeof(r->why)) && jget(resp, "url", r->url, sizeof(r->url)) &&
+            strncmp(r->url, "https://script.google.com/", 26) == 0)
+            r->ok = open_app_window(r->url);
+        else if (!r->why[0])
+            snprintf(r->why, sizeof(r->why), "bad answer");
+        if (resp && !r->ok && !r->why[0]) snprintf(r->why, sizeof(r->why), "the browser did not open");
+    }
+    wipe(r->url, sizeof(r->url));
+    if (body.p) wipe(body.p, body.len);
+    free(body.p);
+    if (resp) wipe(resp, strlen(resp));
+    free(resp);
+    wipe(&id, sizeof(id));
+    InterlockedExchange(&g_web_opening, 0);
+    post_result(r);
+    return 0;
+}
+
+void aimon_web_open(void)
+{
+    HANDLE th;
+    if (!aimon_signed_in()) { aimon_pair_open(); return; }
+    if (InterlockedCompareExchange(&g_web_opening, 1, 0) != 0) return;
+    th = CreateThread(NULL, 0, web_worker, NULL, 0, NULL);
+    if (th) CloseHandle(th);
+    else InterlockedExchange(&g_web_opening, 0);
 }
 
 void aimon_on_done(LPARAM lp)
@@ -593,16 +598,14 @@ void aimon_on_done(LPARAM lp)
     AimonResult *r = (AimonResult *)lp;
     if (!r) return;
     switch (r->kind) {
-    case AIMON_RES_REGISTER:
-        if (r->ok) {
-            app_log(L"aimon: this PC is registered");
-            aimon_identity_changed(FALSE);
-        } else {
-            app_log(L"aimon: register failed: %hs", r->why);
+    case AIMON_RES_WEB:
+        if (!r->ok) {
+            WCHAR text[260];
+            app_log(L"aimon: web page: %hs", r->why);
+            _snwprintf(text, 260, L"Aimon 웹을 열지 못했어요: %hs", r->why);
+            text[259] = 0;
+            tray_balloon(L"Aimon", text);
         }
-        break;
-    case AIMON_RES_CODE:
-        aimon_pair_show_code(r->ok ? r->code : NULL, r->expires_in, r->why);
         break;
     case AIMON_RES_LOGIN: {
         WCHAR text[300];
@@ -623,22 +626,13 @@ void aimon_on_done(LPARAM lp)
     case AIMON_RES_WHO:
         aimon_pair_show_account(r->ok, r->email, r->exp, r->devices, r->lines, r->why);
         break;
-    case AIMON_RES_JOIN:
-        if (r->ok) {
-            app_log(L"aimon: joined another device's account");
-            aimon_identity_changed(TRUE);
-        } else {
-            app_log(L"aimon: join failed: %hs", r->why);
-        }
-        aimon_pair_joined(r->ok, r->why);
-        break;
     default:
         break;
     }
     free(r);
 }
 
-// The identity file changed (registered, or joined an account): the modules that use it start over.
+// The identity changed (signed in, or switched Google accounts): the modules that use it start over.
 void aimon_identity_changed(BOOL new_account)
 {
     if (new_account) zsync_reset_base();   // the slots of the new account are unknown here

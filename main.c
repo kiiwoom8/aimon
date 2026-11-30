@@ -1078,7 +1078,7 @@ int main(void)
         return 1;
     }
     secretary_init();
-    aimon_net_start();   // registers this PC on the Aimon server once (docs/SERVER.md)
+    aimon_net_start();   // not signed in with Google: the account window asks (docs/SERVER.md)
     zsync_start();
     tailmon_presence_start();
 

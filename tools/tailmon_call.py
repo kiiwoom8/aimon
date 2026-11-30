@@ -14,13 +14,16 @@ def main():
     commands = cli.add_subparsers(dest="command", required=True)
     commands.add_parser("get", help="show the account's current pet location")
     claim = commands.add_parser("claim")
-    claim.add_argument("reason", choices=["input", "unlock", "lease", "first"])
+    claim.add_argument("reason", choices=["input", "unlock", "lease", "first", "summon"])
     send = commands.add_parser("send")
     send.add_argument("kind", choices=["pc", "android"])
     renew = commands.add_parser("renew")
     renew.add_argument("seq", type=int)
     for command in (claim, send, renew):
         command.add_argument("state", nargs="?", default="")
+    commands.add_parser("release", help="let the next holder show her (only for the device in `from`)")
+    summon = commands.add_parser("summon", help="bring her to a device of the account (empty: this one)")
+    summon.add_argument("device", nargs="?", default="")
     wait = commands.add_parser("wait")
     wait.add_argument("since", type=int, nargs="?", default=0)
     wait.add_argument("ms", type=int, nargs="?", default=25000)
@@ -29,7 +32,7 @@ def main():
     path = Path(os.environ.get("APPDATA", "")) / "Aimon" / "device"
     try:
         lines = path.read_text(encoding="ascii").splitlines()
-        if len(lines) != 3 or not re.fullmatch(r"ak1\.[0-9a-f]{64}", lines[0]):
+        if len(lines) < 3 or not re.fullmatch(r"ak1\.[0-9a-f]{64}", lines[0]):
             cli.exit(2, "Aimon device registration is missing or incomplete.\n")
         result = call("presence" if command == "get" else command, *opts.values(), key=lines[0])
     except (OSError, ValueError) as e:

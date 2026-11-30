@@ -363,6 +363,9 @@ void tm_core_pause(TmCore *core, uint32_t paused_ms);
 
 /* Device handoff motion. */
 void tm_core_leave(TmCore *core);
+/* gone at once (visible = 0 from the next tick), as if she had walked off the nearest side edge: a host that
+   must not show her (not signed in, no confirmed lease) hides without a walk; tm_core_arrive brings her back */
+void tm_core_vanish(TmCore *core);
 void tm_core_arrive(TmCore *core, int edge); /* -1 nearest saved pos, 0 left, 1 right */
 
 /* State handoff. save writes <= TM_STATE_MAX bytes (incl. NUL) and returns the

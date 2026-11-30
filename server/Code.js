@@ -1,72 +1,92 @@
 /* Aimon server (kiiwoom8/aimon, docs/SERVER.md).
  *
- * The devices of one owner share one pet. An account is a Google account: a device signs in through the sign-in web
- * app (server-login/, runs as the Google user and signs the address for this server) and gets a device key. A device
- * may also start without sign-in (register: an account of its own) and join an account with a 6-digit code an
- * existing device shows; signing in later keeps that account's pet, exp and shortcuts. Per account the server keeps:
- *   presence  which device holds the pet (one at a time), the core's state blob handed between devices, and the
- *             pet's exp (1 per 60 s the holder reports her on a lit screen)
+ * The devices of one owner share one pet. An account is a Google account and nothing else (since 2026-11-30: no
+ * unsigned accounts, no pairing codes): a device signs in through the sign-in web app (server-login/, runs as the
+ * Google user and signs the address for this server) and gets a device key. Per account the server keeps:
+ *   presence  which device holds the pet (one at a time, handed over only after the last holder let her go), the
+ *             core's state blob handed between devices, and the pet's exp (1 per 60 s the holder reports her on a lit
+ *             screen)
  *   slots     the 바로가기 shortcut slots {slots: {"1": "label | target", ...}, updated, by}
+ *   stats     points spent on the pet's stats; pvp the PvP record (the web page, web.html)
+ *   m-<dev>   each device's menu (the PC tray menu, the phone's switches) for the web page; c-<dev> a command for it
  *   other small documents a client stores with put (<= 8,000 characters of JSON each)
  * Every write bumps the account's change number, so a device long-polling `wait` hears of it within ~0.5 s.
  *
  * Transport: POST {"fn": name, "args": [...], "t": device key} -> {"ok": true, "v": result} or
- * {"ok": false, "error": "kind: text"}. Error kinds: auth (key unknown or missing: register or pair again),
- * invalid_argument, not_found, busy (rate limits; try later), internal.
+ * {"ok": false, "error": "kind: text"}. Error kinds: auth (key unknown or missing: sign in again), login (the device's
+ * account is not a Google account yet: sign in), invalid_argument, not_found, busy (rate limits; try later), internal.
+ * The web page (GET, HtmlService) talks to webApi through google.script.run with a web session token.
  * Storage: Script Properties (500 KB in all, 9 KB per value) and the script cache. Good for the owner and a few
  * hundred accounts; the formal service moves to a scalable host with this same protocol (docs/ROADMAP.md).
  */
 
 var A = {
-  VERSION: 1,
-  LEASE: 180000,            // a holder renews every 60 s; another device may take an expired pet
+  VERSION: 2,
+  LEASE: 90000,             // a holder renews every 30 s and hides by itself 60 s after its last confirmed renew
   STATE_MAX: 4096,          // the core's state JSON (tailmon_core.h TM_STATE_MAX)
   DOC_MAX: 8000,            // one stored document, as JSON text
   WAIT_MAX: 25000,
   WAIT_STEP: 400,
-  PAIR_TTL: 600000,         // a pairing code lives 10 minutes and is used once
-  PAIR_FAILS: 30,           // wrong codes allowed per 10 minutes, all accounts together
-  REGISTER_PER_MIN: 30,     // new accounts per minute, all callers together
   NAME_MAX: 60,
+  WEB_CODE_TTL: 120000,     // a device's one-time code that opens the web page signed in
+  WEB_SESSION: 30 * 86400000,
+  WEB_SIGN_TTL: 300000,     // the sign-in page's signature for the web page
+  POINTS_PER_LEVEL: 3,
+  STATS: { str: '힘', agi: '민첩', int: '지능', vit: '체력' },
   SEEN_EVERY: 600000,       // a device's "seen" time is written at most this often
   LOGIN_TTL: 900000,        // a sign-in started on a device must finish within 15 minutes
   LOGIN_PER_MIN: 60,        // sign-ins started per minute, all callers together
   EXP_MS: 60000,            // 1 exp per minute on screen
   LOGIN_URL: 'https://script.google.com/macros/s/AKfycbytKLFDVf8lfg4mc7qAu3tL1iOmQvhRdsbRYBREpnzQ49c4QyjrSDIiNywo9SsYWzMg/exec',
-  REASONS: { input: 1, unlock: 1, send: 1, lease: 1, first: 1, start: 1, login: 1 },
+  WEB_URL: 'https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec',
+  REASONS: { input: 1, unlock: 1, send: 1, lease: 1, first: 1, start: 1, login: 1, summon: 1 },
   KINDS: { pc: 1, android: 1 }
 };
 
 /* ------------------------------------------------------------------ transport */
 
 function doGet(e) {
-  var p = (e && e.parameter) || {}, text = 'Aimon server ' + A.VERSION;
+  var p = (e && e.parameter) || {}, text;
   if (p.ln) {   // the sign-in page's fallback link (a plain navigation instead of its fetch)
     try { API_.loginDone(null, p.ln, p.e, p.ts, p.s); text = '로그인됐어요. 이 창을 닫고 Aimon으로 돌아가세요.'; }
     catch (err) { text = '로그인하지 못했어요: ' + String(err && err.message || err); }
+    return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.TEXT);
   }
-  return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.TEXT);
+  if (p.hello) return ContentService.createTextOutput('Aimon server ' + A.VERSION).setMimeType(ContentService.MimeType.TEXT);
+  // The web page: the pet's status, stats and PvP, where she is, and every device's menu (web.html).
+  var t = HtmlService.createTemplateFromFile('web');
+  t.loginUrl = A.LOGIN_URL;
+  return t.evaluate().setTitle('Aimon').addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
 
-var PUBLIC_ = { hello: 1, register: 1, pairJoin: 1, loginStart: 1, loginDone: 1, loginPoll: 1 };
-var AUTHED_ = { whoami: 1, rename: 1, pairCode: 1, forget: 1, get: 1, put: 1, wait: 1,
-                claim: 1, send: 1, renew: 1, presence: 1 };
+var PUBLIC_ = { hello: 1, loginStart: 1, loginDone: 1, loginPoll: 1 };
+var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim: 1, send: 1, renew: 1, presence: 1,
+                release: 1, summon: 1, webCode: 1 };
+var UNSIGNED_OK_ = { whoami: 1, forget: 1 };   // a device of an account without a Google address may only do these
+var GONE_ = { register: 1, pairJoin: 1, pairCode: 1 };
 
 function doPost(e) {
   var out;
   try {
     var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var fn = String(body.fn || ''), args = Array.isArray(body.args) ? body.args : [];
+    if (GONE_[fn]) throw new Error('login: Aimon uses Google sign-in only; sign in with Google');
     if (!PUBLIC_[fn] && !AUTHED_[fn]) throw new Error('not_found: no function ' + fn);
     var me = body.t ? device_(String(body.t)) : null;
-    if (AUTHED_[fn] && !me) throw new Error(body.t ? 'auth: this device is not known; pair it again' : 'auth: no device key');
+    if (AUTHED_[fn] && !me) throw new Error(body.t ? 'auth: this device is not known; sign in again' : 'auth: no device key');
+    if (AUTHED_[fn] && !me.email && !UNSIGNED_OK_[fn]) throw new Error('login: sign in with Google first');
     out = { ok: true, v: API_[fn].apply(null, [me].concat(args)) };
   } catch (err) {
-    var msg = String(err && err.message || err);
-    if (!/^(auth|invalid_argument|not_found|busy|internal):/.test(msg)) msg = 'internal: ' + msg;
-    out = { ok: false, error: msg };
+    out = { ok: false, error: errText_(err) };
   }
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function errText_(err) {
+  var msg = String(err && err.message || err);
+  if (!/^(auth|login|invalid_argument|not_found|busy|internal):/.test(msg)) msg = 'internal: ' + msg;
+  return msg;
 }
 
 /* ------------------------------------------------------------------ storage helpers */
@@ -106,7 +126,7 @@ function device_(key) {
   if (!d) return null;
   var acct = read_('a:' + d.a);
   if (!acct || !acct.devs[d.id]) return null;
-  var me = { account: d.a, device: d.id, kind: acct.devs[d.id].kind, name: acct.devs[d.id].name };
+  var me = { account: d.a, device: d.id, kind: acct.devs[d.id].kind, name: acct.devs[d.id].name, email: acct.email || '' };
   var now = Date.now();
   if (now - (acct.devs[d.id].s || 0) > A.SEEN_EVERY) {   // "seen", rarely
     try { locked_(function () { var a = read_('a:' + d.a); if (a && a.devs[d.id]) { a.devs[d.id].s = now; write_('a:' + d.a, a); } }); } catch (e) {}
@@ -146,8 +166,9 @@ function dropDevice_(aid, id) {
   }
   write_('a:' + aid, acct);
   var pres = read_('o:' + aid + ':presence');
-  if (pres && pres.owner === id) {   // a departed holder frees the pet at once
-    pres.owner = null; pres.lease = 0; pres.seq = (Number(pres.seq) || 0) + 1; pres.reason = 'lease';
+  if (pres && (pres.owner === id || pres.from === id)) {   // a departed device frees the pet at once
+    if (pres.owner === id) { pres.owner = null; pres.lease = 0; pres.seq = (Number(pres.seq) || 0) + 1; pres.reason = 'lease'; }
+    if (pres.from === id) pres.released = true;
     write_('o:' + aid + ':presence', pres);
   }
   bump_(aid);
@@ -230,14 +251,46 @@ function checkPath_(path) {
 
 /* the presence document as stored, or the empty one */
 function presence_(aid) {
-  return read_(docKey_(aid, 'presence')) || { ver: 1, owner: null, kind: null, name: '', seq: 0, at: 0, lease: 0, reason: null,
-    lastPc: null, lastPcName: '', lastAndroid: null, lastAndroidName: '', state: null, exp: 0, expMs: 0, credAt: 0 };
+  return read_(docKey_(aid, 'presence')) || { ver: 2, owner: null, kind: null, name: '', seq: 0, at: 0, lease: 0, reason: null,
+    lastPc: null, lastPcName: '', lastAndroid: null, lastAndroidName: '', state: null, exp: 0, expMs: 0, credAt: 0,
+    from: null, fromLease: 0, released: false };
 }
+
+/* The owner may show her only when the device that showed her before let her go: it released her after walking
+   off, or its lease ran out (a holder hides by itself before its lease ends, so then it is gone too). */
+function clear_(d, now) { return !d.from || d.from === d.owner || !!d.released || now >= (Number(d.fromLease) || 0); }
 
 function presenceOut_(doc, now) {
   var o = JSON.parse(JSON.stringify(doc));
   o.now = now;
+  o.clear = !!o.owner && clear_(o, now);
   return o;
+}
+
+/* Hands the pet (presence document d, changed in place) to device `to` of the account. The device that may be on a
+   screen now - the owner if it was clear, else the one it was still waiting for - becomes `from`, and `to` waits
+   until that one releases her or its lease ends. Nothing changes when `to` already holds her. */
+function handTo_(d, now, acct, to, reason) {
+  if (d.owner === to) return false;
+  var held = !!d.owner, live = held && Number(d.lease) > now;
+  if (live && clear_(d, now)) { d.from = d.owner; d.fromLease = Number(d.lease); }
+  else if (!live || clear_(d, now)) { d.from = null; d.fromLease = 0; }
+  // else: the owner never showed her; `from` (still on a screen) stays the one to wait for
+  d.released = false;
+  var dev = acct.devs[to];
+  d.owner = to; d.kind = dev.kind; d.name = dev.name;
+  d.seq = (Number(d.seq) || 0) + 1; d.reason = held ? reason : 'first'; d.at = now; d.credAt = now;
+  d.lease = now + A.LEASE;
+  if (dev.kind === 'pc') { d.lastPc = to; d.lastPcName = dev.name; } else { d.lastAndroid = to; d.lastAndroidName = dev.name; }
+  return true;
+}
+
+/* levels: from level L to L+1 takes 30 x L exp (30 minutes on screen at level 1); every level gives stat points */
+function level_(exp) {
+  var L = 1;
+  while (15 * (L + 1) * L <= exp && L < 999) L++;
+  var base = 15 * L * (L - 1), next = 15 * (L + 1) * L;
+  return { level: L, into: exp - base, need: next - base };
 }
 
 function state_(s) {
@@ -328,58 +381,6 @@ var API_ = {
     });
   },
 
-  /* a new account with this one device */
-  register: function (me, kind, name) {
-    var rl = count_('register', 60000);
-    if (rl.n >= A.REGISTER_PER_MIN) throw new Error('busy: too many new devices right now, try again in a minute');
-    rl.add();
-    return locked_(function () {
-      var aid; do { aid = random_().slice(0, 16); } while (props_().getProperty('a:' + aid));
-      var acct = { c: Date.now(), devs: {} }, d = newDevice_(acct, String(kind), name);
-      write_('a:' + aid, acct);
-      write_('d:' + acct.devs[d.id].k, { a: aid, id: d.id });
-      bump_(aid);
-      return { key: d.key, account: aid, device: d.id, name: acct.devs[d.id].name };
-    });
-  },
-
-  /* this device joins the account whose device shows `code`; a device in another account leaves it */
-  pairJoin: function (me, code, kind, name) {
-    code = String(code || '').replace(/\D/g, '');
-    var fails = count_('pairfail', A.PAIR_TTL);
-    if (fails.n >= A.PAIR_FAILS) throw new Error('busy: too many wrong codes, try again in 10 minutes');
-    return locked_(function () {
-      var p = code.length === 6 ? read_('pair:' + code) : null;
-      if (!p || p.exp < Date.now() || !read_('a:' + p.a)) { fails.add(); throw new Error('not_found: that code is wrong or expired'); }
-      props_().deleteProperty('pair:' + code);
-      props_().deleteProperty('pc:' + p.a);
-      if (me && me.account === p.a) return { key: null, account: me.account, device: me.device, name: me.name, already: true };
-      if (me) dropDevice_(me.account, me.device);
-      var acct = read_('a:' + p.a), d = newDevice_(acct, String(kind || (me && me.kind) || ''), name || (me && me.name));
-      write_('a:' + p.a, acct);
-      write_('d:' + acct.devs[d.id].k, { a: p.a, id: d.id });
-      bump_(p.a);
-      return { key: d.key, account: p.a, device: d.id, name: acct.devs[d.id].name, email: acct.email || '' };
-    });
-  },
-
-  /* a 6-digit code another device enters to join this account (10 minutes, once); a new one replaces the old */
-  pairCode: function (me) {
-    return locked_(function () {
-      var old = props_().getProperty('pc:' + me.account);
-      if (old) props_().deleteProperty('pair:' + old);
-      var code, tries = 0;
-      do {
-        code = String(parseInt(random_().slice(0, 8), 16) % 1000000);
-        while (code.length < 6) code = '0' + code;
-      } while (props_().getProperty('pair:' + code) && ++tries < 20);
-      var exp = Date.now() + A.PAIR_TTL;
-      write_('pair:' + code, { a: me.account, exp: exp, by: me.device });
-      props_().setProperty('pc:' + me.account, code);
-      return { code: code, expires: exp, now: Date.now() };
-    });
-  },
-
   whoami: function (me) {
     var acct = read_('a:' + me.account);
     var pres = presence_(me.account);
@@ -424,6 +425,7 @@ var API_ = {
   put: function (me, path, value, baseSeq) {
     path = checkPath_(path);
     if (path === 'presence') throw new Error('invalid_argument: presence changes through claim / send / renew');
+    if (path === 'stats' || path === 'pvp') throw new Error('invalid_argument: stats and pvp change on the web page');
     var text = JSON.stringify(value === undefined ? null : value);
     if (text.length > A.DOC_MAX) throw new Error('invalid_argument: a document is at most 8,000 characters');
     return locked_(function () {
@@ -460,17 +462,36 @@ var API_ = {
       devices: Object.keys(acct.devs).length };
   },
 
-  /* ---- presence: the pet lives on one device at a time (protocol from z's tailmon/presence, 2026-11-30) ---- */
+  /* ---- presence: the pet lives on one device at a time, and never on two screens: a new holder shows her only
+     once the last one let her go (`clear`; see handTo_ and docs/SERVER.md "Presence") ---- */
 
-  /* this device takes the pet (last caller wins) */
+  /* this device takes the pet (last caller wins; it shows her when the presence says `clear`) */
   claim: function (me, reason, stateJson) {
     var st = state_(stateJson);
     reason = A.REASONS[reason] ? String(reason) : 'input';
     return presenceWrite_(me, function (d, now) {
-      if (d.owner !== me.device) { d.seq = (Number(d.seq) || 0) + 1; d.reason = d.owner ? reason : 'first'; d.at = now; d.credAt = now; }
-      d.owner = me.device; d.kind = me.kind; d.name = me.name; d.lease = now + A.LEASE;
-      if (me.kind === 'pc') { d.lastPc = me.device; d.lastPcName = me.name; } else { d.lastAndroid = me.device; d.lastAndroidName = me.name; }
+      var acct = read_('a:' + me.account);
+      if (!handTo_(d, now, acct, me.device, reason)) d.lease = now + A.LEASE;
       if (st.set) d.state = st.value;
+      return d;
+    });
+  },
+
+  /* brings the pet to `device` of this account (empty = this device): the app's and the tray's 소환 */
+  summon: function (me, device) {
+    var to = String(device || me.device);
+    return presenceWrite_(me, function (d, now) {
+      var acct = read_('a:' + me.account);
+      if (!acct.devs[to]) throw new Error('not_found: no such device in this account');
+      return handTo_(d, now, acct, to, 'summon') ? d : null;
+    });
+  },
+
+  /* the device that showed her before (`from`) walked her off its screen: the new holder may show her now */
+  release: function (me) {
+    return presenceWrite_(me, function (d) {
+      if (d.from !== me.device || d.released) return null;
+      d.released = true;
       return d;
     });
   },
@@ -485,11 +506,17 @@ var API_ = {
       var acct = read_('a:' + me.account);
       if (!acct.devs[to]) return null;   // that device left the account
       credit_(d, shownMs, now);
-      d.owner = to; d.kind = toKind; d.name = acct.devs[to].name;
-      d.seq = (Number(d.seq) || 0) + 1; d.reason = 'send'; d.at = now; d.lease = now + A.LEASE;
+      handTo_(d, now, acct, to, 'send');
       if (st.set) d.state = st.value;
       return d;
     });
+  },
+
+  /* a one-time code (2 minutes) that opens the web page signed in to this account: <page>#c=<code> */
+  webCode: function (me) {
+    var code = random_();
+    cache_().put('wc:' + hash_(code), JSON.stringify({ a: me.account, d: me.device }), Math.ceil(A.WEB_CODE_TTL / 1000));
+    return { code: code, url: A.WEB_URL + '#c=' + code, expires: Date.now() + A.WEB_CODE_TTL };
   },
 
   /* the holder keeps the pet: a new lease and the current state; refused for anyone else or a stale seq */
@@ -508,3 +535,142 @@ var API_ = {
 
   presence: function (me) { return presenceOut_(presence_(me.account), Date.now()); }
 };
+
+/* ------------------------------------------------------------------ the web page (web.html via google.script.run)
+ *
+ * Sign-in: a device asks webCode and opens <page>#c=<code> (the PC in an app window, the phone in its 웹 tab), or a
+ * browser goes through the sign-in page with ?w=1, which signs "web \n address \n time" and links back with
+ * #g=<address>&ts=<time>&s=<signature>. Either becomes a web session token (30 days) the page keeps in its storage. */
+
+function devPath_(id) { return String(id).replace(':', '-'); }
+
+function webSession_(token) {
+  token = String(token || '');
+  var s = /^ws1\.[0-9a-f]{64}$/.test(token) ? read_('w:' + hash_(token)) : null;
+  if (!s || s.x < Date.now() || !read_('a:' + s.a)) throw new Error('auth: 다시 로그인하세요');
+  return s;
+}
+
+function newWebSession_(aid) {
+  return locked_(function () {
+    var token = 'ws1.' + random_(), now = Date.now(), p = props_();
+    p.getKeys().forEach(function (k) {   // expired sessions go when a new one starts
+      if (k.indexOf('w:') !== 0) return;
+      try { var s = JSON.parse(p.getProperty(k)); if (!s || s.x < now) p.deleteProperty(k); } catch (e) { p.deleteProperty(k); }
+    });
+    write_('w:' + hash_(token), { a: aid, x: now + A.WEB_SESSION, c: now });
+    return token;
+  });
+}
+
+/* the menu item `id` exists in a published menu and is enabled */
+function menuHas_(items, id) {
+  for (var i = 0; items && i < items.length; i++) {
+    var it = items[i];
+    if (it && it.k && menuHas_(it.k, id)) return true;
+    if (it && !it.s && !it.k && Number(it.id) === id && !it.d) return true;
+  }
+  return false;
+}
+
+function status_(aid) {
+  var now = Date.now(), acct = read_('a:' + aid), pres = presence_(aid), exp = Number(pres.exp) || 0, lv = level_(exp);
+  var st = read_(docKey_(aid, 'stats')), sv = (st && st.value) || {}, stats = {}, spent = 0;
+  Object.keys(A.STATS).forEach(function (k) { stats[k] = Math.max(0, Number(sv[k]) || 0); spent += stats[k]; });
+  var pvp = read_(docKey_(aid, 'pvp')), pv = (pvp && pvp.value) || {};
+  var devices = Object.keys(acct.devs).map(function (id) {
+    var d = acct.devs[id], m = read_(docKey_(aid, 'm-' + devPath_(id)));
+    return { device: id, kind: d.kind, name: d.name, seen: Math.max(d.s || 0, m ? m.at : 0), menu: m ? m.value : null };
+  });
+  return {
+    now: now, email: acct.email || '', pet: 'Tailmon', exp: exp, level: lv.level, into: lv.into, need: lv.need,
+    stats: stats, statNames: A.STATS, points: Math.max(0, (lv.level - 1) * A.POINTS_PER_LEVEL - spent),
+    power: lv.level * 10 + stats.str * 3 + stats.agi * 2 + stats.int * 2 + stats.vit * 3,
+    pvp: { open: false, rating: Number(pv.rating) || 1000, wins: Number(pv.wins) || 0, losses: Number(pv.losses) || 0 },
+    presence: { owner: pres.owner, name: pres.name || '', kind: pres.kind || '', shown: !!pres.owner && clear_(pres, now) &&
+      Number(pres.lease) > now },
+    devices: devices
+  };
+}
+
+var WEB_ = {
+  /* a device's one-time code -> a session */
+  code: function (token, a) {
+    var k = 'wc:' + hash_(String(a[0] || '')), s = cache_().get(k);
+    if (!s) throw new Error('auth: 이 링크는 만료됐어요. Aimon 앱에서 다시 여세요');
+    cache_().remove(k);
+    var c = JSON.parse(s);
+    if (!read_('a:' + c.a)) throw new Error('auth: 이 계정은 없어요');
+    return { token: newWebSession_(c.a), status: status_(c.a) };
+  },
+
+  /* the sign-in page's signed address -> a session */
+  google: function (token, a) {
+    var email = String(a[0] || '').trim().toLowerCase(), ts = String(a[1] || ''), sig = String(a[2] || '');
+    if (!/^[^@\s]+@[^@\s]+$/.test(email) || Math.abs(Date.now() - Number(ts)) > A.WEB_SIGN_TTL ||
+        !sameHex_(sig, hmacHex_('web\n' + email + '\n' + ts)))
+      throw new Error('auth: 로그인을 확인하지 못했어요. 다시 로그인하세요');
+    if (cache_().get('wg:' + sig)) throw new Error('auth: 이 로그인 링크는 이미 쓰였어요. 다시 로그인하세요');
+    cache_().put('wg:' + sig, '1', 900);
+    var aid = props_().getProperty(googleKey_(email));
+    if (!aid || !read_('a:' + aid))
+      throw new Error('not_found: ' + email + ' 계정의 Aimon이 아직 없어요. PC나 폰의 Aimon에서 이 계정으로 먼저 로그인하세요');
+    return { token: newWebSession_(aid), status: status_(aid) };
+  },
+
+  status: function (token) { return status_(webSession_(token).a); },
+
+  logout: function (token) {
+    webSession_(token);
+    props_().deleteProperty('w:' + hash_(String(token)));
+    return {};
+  },
+
+  /* spends n stat points on one stat */
+  allocate: function (token, a) {
+    var s = webSession_(token), stat = String(a[0] || ''), n = Math.floor(Number(a[1]) || 1);
+    if (!A.STATS[stat] || n < 1 || n > 100) throw new Error('invalid_argument: 그런 능력치는 없어요');
+    locked_(function () {
+      var lv = level_(Number(presence_(s.a).exp) || 0), cur = read_(docKey_(s.a, 'stats')), v = (cur && cur.value) || {}, spent = 0;
+      Object.keys(A.STATS).forEach(function (k) { spent += Math.max(0, Number(v[k]) || 0); });
+      if ((lv.level - 1) * A.POINTS_PER_LEVEL - spent < n) throw new Error('invalid_argument: 남은 포인트가 없어요');
+      v[stat] = (Number(v[stat]) || 0) + n;
+      write_(docKey_(s.a, 'stats'), { seq: bump_(s.a), value: v, at: Date.now(), by: 'web' });
+    });
+    return status_(s.a);
+  },
+
+  /* brings the pet to one device of the account */
+  summon: function (token, a) {
+    var s = webSession_(token), to = String(a[0] || '');
+    locked_(function () {
+      var acct = read_('a:' + s.a), now = Date.now(), d = presence_(s.a);
+      if (!acct.devs[to]) throw new Error('not_found: 이 계정에 그 기기가 없어요');
+      if (handTo_(d, now, acct, to, 'summon')) { write_(docKey_(s.a, 'presence'), d); bump_(s.a); }
+    });
+    return status_(s.a);
+  },
+
+  /* runs item `id` of a device's published menu on that device (it long-polls and finds c-<device>) */
+  command: function (token, a) {
+    var s = webSession_(token), dev = String(a[0] || ''), id = Math.floor(Number(a[1]));
+    locked_(function () {
+      var acct = read_('a:' + s.a), m = read_(docKey_(s.a, 'm-' + devPath_(dev)));
+      if (!acct.devs[dev]) throw new Error('not_found: 이 계정에 그 기기가 없어요');
+      if (!m || !m.value || !menuHas_(m.value.items, id)) throw new Error('invalid_argument: 지금은 그 메뉴를 쓸 수 없어요');
+      var n = bump_(s.a);
+      write_(docKey_(s.a, 'c-' + devPath_(dev)), { seq: n, value: { item: id, at: Date.now(), n: random_().slice(0, 12) }, at: Date.now(), by: 'web' });
+    });
+    return { sent: true };
+  }
+};
+
+/* google.script.run entry: {ok, v} or {ok: false, error} like the device API */
+function webApi(token, fn, args) {
+  try {
+    if (!Object.prototype.hasOwnProperty.call(WEB_, fn)) throw new Error('not_found: no function ' + fn);
+    return { ok: true, v: WEB_[fn](token, Array.isArray(args) ? args : []) };
+  } catch (err) {
+    return { ok: false, error: errText_(err) };
+  }
+}

@@ -2,15 +2,18 @@
 
 Aimon's own sync server (since 2026-11-30; before that the pet's presence and the 바로가기 slots went through the
 owner's z server). It is a Google Apps Script web app in the owner's Google account, separate from z: its own
-project (`server/.clasp.json`), its own storage, its own device keys. Accounts are Google accounts: a second, tiny
-web app (`server-login/`, project "Aimon sign-in") signs the Google address for it. Not GitHub Pages: Pages serves
+project (`server/.clasp.json`), its own storage, its own device keys. Accounts are Google accounts and nothing else
+(since 2026-11-30: `register`, `pairJoin` and `pairCode` answer `login:`): a second, tiny web app (`server-login/`,
+project "Aimon sign-in") signs the Google address for it. A GET of the same address serves the web page
+(`server/web.html`). Not GitHub Pages: Pages serves
 only static files, and the server must keep accounts, count exp and long-poll; Apps Script does that for free with
 no machine to run.
 
 - Address (one deployment, moved to each new version, so clients never change):
   `https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec`
-- Access: anyone, anonymous (the owner approved making it public on 2026-11-30); every call except `hello`,
-  `register` and `pairJoin` needs a device key. It runs as the owner, uses only Script Properties, the script
+- Access: anyone, anonymous (the owner approved making it public on 2026-11-30); every call except `hello` and the
+  sign-in calls needs a device key of a Google-signed account (a key of an older unsigned account may only call
+  `whoami` and `forget`, and signs in to keep its pet). It runs as the owner, uses only Script Properties, the script
   cache and the script lock, and needs no OAuth consent.
 - Sign-in page (runs as the Google user who opens it, any Google account, scope `userinfo.email` only):
   `https://script.google.com/macros/s/AKfycbytKLFDVf8lfg4mc7qAu3tL1iOmQvhRdsbRYBREpnzQ49c4QyjrSDIiNywo9SsYWzMg/exec`
@@ -44,24 +47,19 @@ along). An address Aimon knows already: the device moves into that account; when
 it was the last device there, the old exp is added and its 바로가기 are kept if the Google account had none.
 `whoami` gives `email` and `exp`. Index: Script Property `g:<sha256(address)>` -> account; removed with the account.
 
-### Without sign-in
+### Devices
 
-The first run of a device calls `register(kind, name)` and gets an account of its own and a device key
-(`ak1.` + 64 hex; the server stores only its SHA-256). Another device joins that account with a 6-digit code:
-
-1. A device in the account calls `pairCode()`: `{code, expires}`; the code lives 10 minutes, works once, and a new
-   one replaces the old.
-2. The new device calls `pairJoin(code, kind, name)` (with its old key if it has one: it then leaves its old
-   account) and gets a key for the shared account.
-
-Wrong codes: 30 per 10 minutes for all callers together, then `busy`. New accounts: 30 per minute. `forget(device)`
-removes a device (empty = itself); when the last device leaves, the account and its documents are deleted.
+A device without a key starts the sign-in with `loginStart(kind, name)` and no key; `loginPoll` gives it its key
+(`ak1.` + 64 hex; the server stores only its SHA-256). There is no other way into an account (the 6-digit link codes
+and unsigned accounts ended on 2026-11-30). `forget(device)` removes a device (empty = itself); when the last device
+leaves, the account and its documents are deleted.
 Device ids are made by the server: `pc:<12 hex>` or `android:<12 hex>`; the name is the PC's or phone's name.
 
 ## Protocol
 
 POST `{"fn": name, "args": [...], "t": key}` (JSON) -> `{"ok": true, "v": ...}` or `{"ok": false, "error": "kind: text"}`.
-Error kinds: `auth` (no or unknown key: pair or register again), `invalid_argument`, `not_found`, `busy`, `internal`.
+Error kinds: `auth` (no or unknown key: sign in again), `login` (not a Google account yet: sign in), `invalid_argument`,
+`not_found`, `busy`, `internal`.
 Apps Script answers the POST with a redirect to `script.googleusercontent.com`; clients follow it with GET.
 
 | Function | Args | Returns |
@@ -70,9 +68,6 @@ Apps Script answers the POST with a redirect to `script.googleusercontent.com`; 
 | `loginStart` | kind, name | `{nonce, url, expires, now}` (key optional) |
 | `loginDone` | nonce, email, ts, sig | `{email}` (from the sign-in page) |
 | `loginPoll` | nonce, ms (<= 25000) | `{pending}` or `{key, account, device, name, email}` (`already` when unchanged) |
-| `register` | kind, name | `{key, account, device, name}` |
-| `pairJoin` | code, kind, name | `{key, account, device, name}` (`already` when the key is in that account) |
-| `pairCode` | | `{code, expires, now}` |
 | `whoami` | | `{account, device, kind, name, email, exp, now, devices: [{device, kind, name, seen, me}]}` |
 | `rename` | name | `{name}` |
 | `forget` | device | `{forgotten}` |
@@ -83,20 +78,47 @@ Apps Script answers the POST with a redirect to `script.googleusercontent.com`; 
 | `send` | toKind, state, shownMs | presence document + `now` |
 | `renew` | seq, state, shownMs | presence document + `now` |
 | `presence` | | presence document + `now` |
+| `summon` | device (empty = this one) | presence document + `now` (the device of the account becomes the owner) |
+| `release` | | presence document + `now` (only the device in `from`: it walked her off its screen) |
+| `webCode` | | `{code, url, expires}`: a one-time link (2 minutes) that opens the web page signed in |
 
 Documents are per account, 1-32 characters of `a-z 0-9 _ -`, at most 8,000 characters of JSON. In use: `slots`
 (`{slots: {"1": "label | target", ...}, updated, by}`, the 바로가기; Windows merges per slot, three-way, against
-what it last synced).
+what it last synced); `m-<kind>-<id>` (a device's menu for the web page: `{kind, items: [{id, t, a?, c?, d?, x?} |
+{s: 1} | {t, c?, k: [...]}]}`, id = the command, t = label, a = shortcut, c = checked, d = disabled, x = asks first,
+k = submenu; the PC publishes its tray menu as it is when it changes and every 10 minutes); `c-<kind>-<id>` (a web
+command for that device: `{item, at, n}`; the device runs it from its long poll, never from the first read after a
+start, and only when the item is in its menu and enabled). `stats` and `pvp` are written by the web page only.
 
 ### Presence (the pet on one device at a time)
 
-The same rules z's `tailmon/presence` had (2026-11-30): `{ver, owner, kind, name, seq, at, lease, reason, lastPc,
-lastPcName, lastAndroid, lastAndroidName, state}`. `claim` = last caller wins (`seq` + 1 when the owner changes,
-`reason` `first` when nobody held her); `send` = the holder hands her to the last device of the other kind;
-`renew` = the holder extends the 180 s lease (refused for a stale `seq`); `state` is the core's JSON (<= 4 KB,
-`tm_core_save_state`). A device that leaves the account frees her at once. Clients: the holder renews every 60 s;
-a PC claims on its first input after >= 5 minutes idle, unlock and resume; the phone on unlock; every device
-long-polls `wait`.
+`{ver, owner, kind, name, seq, at, lease, reason, lastPc, lastPcName, lastAndroid, lastAndroidName, state, from,
+fromLease, released, exp, expMs, credAt}` plus `now` and `clear` in every answer. `claim` = last caller wins (`seq` + 1
+when the owner changes, `reason` `first` when nobody held her); `summon` = the same for a chosen device of the
+account (web page, tray, app); `send` = the holder hands her to the last device of the other kind; `renew` = the
+holder extends the 90 s lease (refused for a stale `seq`); `state` is the core's JSON (<= 4 KB, `tm_core_save_state`).
+A device that leaves the account frees her at once.
+
+Never on two screens (Kim 2026-11-30: "never let aimon appear both on pc and mobile"). Each change of owner records
+`from`: the device that may still show her (the old owner if it was clear, else the one the old owner was still
+waiting for) and its lease end `fromLease`. `clear` = no `from`, or `from` is the owner, or `from` called `release`
+after walking her off its screen, or `fromLease` passed. The owner shows her only while `clear`. Clients are fail
+closed: the holder renews every 30 s and hides by itself once no reply confirmed its lease within lease - 30 s,
+counted from when that request was sent, so an offline holder is gone before `fromLease`; a device that is not
+signed in or has no answer yet shows nothing. A PC claims on its first input after >= 5 minutes idle, unlock and
+resume; the phone on unlock; every device long-polls `wait`.
+
+### The web page
+
+`GET` of the API address serves `web.html` (HtmlService, runs as the owner like the API). It signs in with a
+device's one-time code (`#c=`, from `webCode`: the PC opens it in a Chrome / Edge app window, the phone in its 웹 tab)
+or through the sign-in page with `?w=1`, which signs `web \n address \n time` and links back with `#g=..&ts=..&s=..`
+(5 minutes, once). Either becomes a web session token (`ws1.` + 64 hex, 30 days, Script Property `w:<sha256>`; expired
+ones are removed when a new one starts) kept in the page's storage. The page calls `webApi(token, fn, args)` through
+`google.script.run`: `status` (level, EXP, stats, points, power, PvP, presence, devices with their menus), `allocate`
+(stat, n), `summon` (device), `command` (device, item), `logout`. Levels: from level L to L+1 takes 30 x L exp; each
+level gives 3 stat points (힘 str, 민첩 agi, 지능 int, 체력 vit); power = 10 x level + 3 str + 2 agi + 2 int + 3 vit.
+PvP shows a rating (1000) and record; matches are the next step (docs/ROADMAP.md if present).
 
 ### Exp
 

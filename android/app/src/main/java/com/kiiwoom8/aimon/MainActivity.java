@@ -1,7 +1,6 @@
 package com.kiiwoom8.aimon;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
@@ -9,8 +8,6 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.text.InputFilter;
-import android.text.InputType;
 import android.view.View;
 import android.widget.*;
 import org.json.JSONArray;
@@ -18,15 +15,16 @@ import org.json.JSONObject;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 
-/* Two tabs: 펫 (the overlay, 바로가기, updates) and 계정 (the account on the Aimon server: Google sign-in, EXP,
-   linked devices, link codes). The status line under the tabs shows the last result. */
+/* Tabs: 펫 (the overlay, 소환, 바로가기, updates), 계정 (the account on the Aimon server: Google sign-in, EXP, the
+   account's devices) and 웹 (the Aimon web page, WebActivity). Aimon works only signed in with Google: until then the
+   pet tab is locked and the app opens on 계정. The status line under the tabs shows the last result. */
 public final class MainActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ExecutorService updates = Executors.newSingleThreadExecutor();
     private LinearLayout panel, petTab, accountTab;
     private ScrollView scroll;
     private TextView status, who, exp, devices, version;
-    private Button overlay, showCode, join, login, petButton, accountButton;
+    private Button overlay, summon, login, petButton, accountButton, edit, shortcuts;
     private boolean pendingOverlay, pendingUpdate, askedInstall, busy;
 
     @Override public void onCreate(Bundle state) {
@@ -44,6 +42,9 @@ public final class MainActivity extends Activity {
         panel.addView(tabs);
         petButton = tab(tabs, "펫", false);
         accountButton = tab(tabs, "계정", true);
+        Button webTab = new Button(this); webTab.setText("웹");
+        webTab.setOnClickListener(v -> openWeb());
+        tabs.addView(webTab, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         status = text(panel, "", 18);
         petTab = section();
         accountTab = section();
@@ -56,8 +57,15 @@ public final class MainActivity extends Activity {
                 startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
             }
         });
-        button(petTab, "바로가기", v -> startActivity(new Intent(this, ShortcutsActivity.class)));
-        button(petTab, "바로가기 편집", v -> startActivity(new Intent(this, ShortcutsEditActivity.class)));
+        // 소환: she walks off the PC first (never on two screens), then comes to this phone
+        summon = button(petTab, "이 폰으로 소환", v -> {
+            if (!Settings.canDrawOverlays(this)) { overlay.performClick(); return; }
+            TailmonService.summon(this);
+            status.setText("Tailmon을 부르는 중… PC에서 걸어 나간 뒤 여기로 와요.");
+            refresh();
+        });
+        shortcuts = button(petTab, "바로가기", v -> startActivity(new Intent(this, ShortcutsActivity.class)));
+        edit = button(petTab, "바로가기 편집", v -> startActivity(new Intent(this, ShortcutsEditActivity.class)));
         version = text(petTab, "버전 1." + Updater.installed(this), 14);
         button(petTab, "업데이트 확인", v -> checkUpdate(true));
 
@@ -73,19 +81,14 @@ public final class MainActivity extends Activity {
             }));
             TailmonService.keyChanged(this);
             account();
+            runOnUiThread(() -> { if (!isFinishing()) { refresh(); show(false); } });
             return email + " 계정으로 로그인됐어요.";
         }));
         button(accountTab, "새로고침", v -> run(() -> { account(); return ""; }));
-        text(accountTab, "PC와 폰에서 같은 Google 계정으로 로그인하면 펫, 경험치, 바로가기를 함께 써요. 펫은 한 번에 한 기기에만 나타나요.", 15);
-        text(accountTab, "기기 연결", 22);
-        text(accountTab, "로그인 없이 코드로도 연결할 수 있어요: PC 트레이의 Aimon 계정에서 코드를 보고 여기에 입력하세요.", 15);
-        join = button(accountTab, "다른 기기의 코드 입력", v -> askCode());
-        showCode = button(accountTab, "이 폰의 연결 코드 보기", v -> run(() -> {
-            Account.Id id = Account.ensure(this);
-            String code = Account.request(this, id, "pairCode", new JSONArray(), 30000).getString("code");
-            return "연결 코드  " + code + "\n10분 동안 한 번 사용할 수 있어요.";
-        }));
-        show(getIntent().getBooleanExtra("account", false));   // the pet bubble's Aimon 계정 opens 계정
+        text(accountTab, "Aimon은 Google 계정으로만 써요. PC와 폰에서 같은 Google 계정으로 로그인하면 펫, 경험치, 바로가기를 "
+                + "함께 쓰고, 펫은 한 번에 한 화면에만 나타나요. 로그인하기 전에는 펫이 나오지 않아요.", 15);
+        // the pet bubble's Aimon 계정 opens 계정; not signed in, the app opens there too
+        show(getIntent().getBooleanExtra("account", false) || !Account.signedIn(this));
         pendingUpdate = getIntent().getBooleanExtra("update", false);
         run(() -> { account(); return ""; });
         checkUpdate(false);
@@ -123,7 +126,21 @@ public final class MainActivity extends Activity {
 
     /* ------------------------------------------------------------ account (worker thread) */
 
+    private void openWeb() {
+        if (!Account.signedIn(this)) { show(true); status.setText(Account.message(new java.io.IOException("login:"))); return; }
+        startActivity(new Intent(this, WebActivity.class));
+    }
+
     private void account() throws Exception {
+        if (!Account.signedIn(this)) {
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                who.setText("로그인 전");
+                exp.setText("아래 버튼으로 Google 계정에 로그인하세요.");
+                devices.setText("");
+            });
+            return;
+        }
         Account.Id id = Account.ensure(this);
         JSONObject v = Account.request(this, id, "whoami", new JSONArray(), 30000);
         JSONArray list = v.getJSONArray("devices");
@@ -150,27 +167,6 @@ public final class MainActivity extends Activity {
         if (m < 60) return m + "분 전";
         if (m < 48 * 60) return (m / 60) + "시간 전";
         return (m / 1440) + "일 전";
-    }
-
-    private void askCode() {
-        EditText code = new EditText(this); code.setSingleLine();
-        code.setInputType(InputType.TYPE_CLASS_NUMBER);
-        code.setFilters(new InputFilter[]{new InputFilter.LengthFilter(6)});
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("6자리 연결 코드")
-                .setMessage("연결하면 이 폰은 코드를 표시한 기기의 펫과 바로가기를 사용해요.")
-                .setView(code).setNegativeButton("취소", null).setPositiveButton("연결", null).create();
-        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String value = code.getText().toString();
-            if (!value.matches("[0-9]{6}")) { code.setError("숫자 6자리를 입력하세요."); return; }
-            dialog.dismiss();
-            run(() -> {
-                Account.join(this, value);
-                TailmonService.keyChanged(this);
-                account();
-                return "기기를 연결했어요.";
-            });
-        }));
-        dialog.show();
     }
 
     private interface Job { String execute() throws Exception; }
@@ -224,9 +220,11 @@ public final class MainActivity extends Activity {
 
     private void refresh() {
         overlay.setText(TailmonService.enabled(this) ? "다른 앱 위의 펫 끄기" : "다른 앱 위에 펫 표시");
-        showCode.setEnabled(!busy); join.setEnabled(!busy); login.setEnabled(!busy);
+        boolean in = Account.signedIn(this);
+        login.setEnabled(!busy);
+        overlay.setEnabled(in); summon.setEnabled(in && !busy); edit.setEnabled(in); shortcuts.setEnabled(in);
         String email = Account.email(this);
-        login.setText(email.isEmpty() ? "Google 계정으로 로그인" : email + " (다른 계정으로 바꾸기)");
+        login.setText(!in || email.isEmpty() ? "Google 계정으로 로그인" : email + " (다른 계정으로 바꾸기)");
     }
 
     @Override protected void onResume() {
@@ -235,7 +233,7 @@ public final class MainActivity extends Activity {
             pendingOverlay = false;
             if (Settings.canDrawOverlays(this)) enable();
             else Toast.makeText(this, "펫을 표시하려면 다른 앱 위에 표시를 허용하세요.", Toast.LENGTH_LONG).show();
-        } else if (TailmonService.enabled(this) && Settings.canDrawOverlays(this)) {
+        } else if (TailmonService.enabled(this) && Settings.canDrawOverlays(this) && Account.signedIn(this)) {
             TailmonService.start(this, TailmonService.START);
         }
         if (pendingUpdate) {   // asks for the switch once; back with it on, the update installs

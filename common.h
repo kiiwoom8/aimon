@@ -185,9 +185,9 @@ typedef struct {
     WCHAR secretary_extra[SECRETARY_EXTRA_SHEETS][MAX_PATH];
     SecretaryShortcut secretary_shortcuts[SECRETARY_SLOTS];
     WCHAR secretary_sync_folder[MAX_PATH]; // shortcuts are mirrored to <folder>\vim mouse shortcuts.ini; empty = find Google Drive, off = never
-    int   secretary_cross_device; // 1 = Tailmon lives on one device at a time across this PC and
-                                    // the phone through z (needs the z device key); default 1.
-                                    // 0 = she is always shown here.
+    int   secretary_cross_device; // read and kept for old vim.ini files only: since 2026-11-30 Tailmon
+                                    // always lives on one device at a time through the Google-signed
+                                    // Aimon account, and never shows without it.
 
     // [mouse]  speeds in physical px per second; scroll in wheel-delta units per second
     double speed;              // default 600
@@ -503,6 +503,9 @@ BOOL secretary_has_focus(void);
 BOOL secretary_modifiers_down(void);   // actual Windows key state, outside hooks
 BOOL secretary_hint_target(const RECT *monitor, ClickTarget *target);
 BOOL secretary_route_button(UINT message, POINT screen); // mouse hook, no blocking
+// Movement thread, right before it injects a wheel: when the pointer is over her, she turns click-through for
+// the wheel (Chromium drops a wheel whose point is over another window) and stays touchable otherwise.
+void secretary_wheel_passthrough(POINT at);
 void secretary_reset_buttons(void);    // input thread after the mouse hook is removed
 enum { SECRETARY_MOVE = 1, SECRETARY_SCROLL, SECRETARY_HINT, SECRETARY_CLICK,
        SECRETARY_ACTION, SECRETARY_MODE, SECRETARY_SCROLL_UP, SECRETARY_SCROLL_DOWN };
@@ -517,26 +520,24 @@ BOOL secretary_save_setting(int slot, const SecretaryShortcut *entry, int roam);
 #define AIMON_PATH L"/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec"
 typedef struct { char key[96]; char device[48]; char account[48]; char email[128]; } AimonId;  // email: "" before Google sign-in
 typedef struct { char *p; size_t len, cap; BOOL failed; } AimonBuf;
-enum { AIMON_RES_REGISTER = 1, AIMON_RES_CODE, AIMON_RES_JOIN, AIMON_RES_LOGIN, AIMON_RES_WHO };
-BOOL  aimon_identity(AimonId *out);               // any thread; FALSE when not registered yet
-void  aimon_net_start(void);                      // UI thread, before zsync_start: registers once if needed
+enum { AIMON_RES_LOGIN = 1, AIMON_RES_WHO, AIMON_RES_WEB };
+BOOL  aimon_identity(AimonId *out);               // any thread; FALSE when this PC never signed in
+BOOL  aimon_signed_in(void);                      // any thread: an identity with a Google address (Aimon needs it)
+void  aimon_net_start(void);                      // UI thread, at start: not signed in -> the account window asks
 char *aimon_post(const char *body, char *why, int cch);   // workers only: malloc'd answer or NULL
 BOOL  aimon_ok(const char *resp, char *why, int cch);     // {"ok":true}; an auth error drops the identity
 void  aimon_buf_str(AimonBuf *b, const char *s);
 void  aimon_buf_json(AimonBuf *b, const char *s);
 int   aimon_device_count(void);                   // devices in the account (0 = not known yet)
 void  aimon_set_device_count(int n);              // any thread
-void  aimon_pair_code(void);                      // asks for a code; -> aimon_pair_show_code
-void  aimon_pair_join(const char *digits);        // joins the account of a code; -> aimon_pair_joined
 void  aimon_on_done(LPARAM lp);                   // WM_APP_AIMON_DONE
 void  aimon_login_start(void);                    // UI thread: Google sign-in in the browser; -> balloon
 BOOL  aimon_login_running(void);
 void  aimon_who_refresh(void);                    // reads the account (whoami); -> aimon_pair_show_account
+void  aimon_web_open(void);                       // UI thread: the Aimon web page, signed in, in an app window
 void  aimon_identity_changed(BOOL new_account);   // UI thread: restart sync and presence with the identity
-// aimon_pair.c: the "Aimon 계정" window (UI thread): account, EXP, devices, sign-in, link codes.
+// aimon_pair.c: the "Aimon 계정" window (UI thread): account, EXP, devices, Google sign-in, the web page.
 void  aimon_pair_open(void);
-void  aimon_pair_show_code(const char *code, long long expires_in, const char *why);
-void  aimon_pair_joined(BOOL ok, const char *why);
 void  aimon_pair_show_account(BOOL ok, const char *email, long long exp, int devices, const char *lines,
                               const char *why);
 void  aimon_pair_logged_in(BOOL ok, const WCHAR *text);
@@ -553,15 +554,17 @@ void zsync_reset_base(void);      // this PC joined another account: the next sy
 
 // The secretary's presence across devices. tailmon_presence.c (PC side) calls
 // these; the lead implements them in secretary.c. All on the UI thread.
-void secretary_presence_leave(void);            // walk off the nearest edge and hide (the program keeps running)
+void secretary_presence_leave(BOOL walk);       // walk off the nearest edge (or vanish at once) and hide
 void secretary_presence_arrive(const char *state_json); // walk in from an edge; state_json may be NULL
 int  secretary_presence_state(char *buf, int cap);      // length of a JSON object <= cap, 0 if none
-BOOL secretary_presence_hidden(void);           // she is hidden by a leave
+BOOL secretary_presence_hidden(void);           // she is hidden by a leave (or was never shown)
+BOOL secretary_presence_offscreen(void);        // hidden and the walk off is over: nothing of her is on screen
 
 // tailmon_presence.c: the pet on one device at a time across this account's PCs
-// and phone (the Aimon server's presence document) when this PC has an Aimon
-// identity, [secretary] cross_device = on (default) and the secretary is enabled.
-// HTTP runs on worker threads; the UI thread only applies the answers.
+// and phone (the Aimon server's presence document). Fail closed: she shows only while
+// this PC is signed in with Google, owns her, the last holder let her go (`clear`) and
+// a renew confirmed it within the last minute. Also publishes the tray menu for the web
+// page and runs its commands. HTTP runs on worker threads; the UI thread applies answers.
 enum { TP_EV_UNLOCK = 1, TP_EV_RESUME, TP_EV_ON, TP_EV_OFF, TP_EV_INPUT };
 void tailmon_presence_start(void);          // after secretary_init and zsync_start
 void tailmon_presence_stop(void);           // before secretary_shutdown; bounded waits
@@ -569,6 +572,10 @@ void tailmon_presence_config_changed(void); // after every settings reload
 void tailmon_presence_event(int ev);        // TP_EV_*: session unlock, resume, secretary on/off
 void tailmon_presence_on_timer(void);       // TAILMON_TIMER: renew and periodic checks
 void tailmon_presence_send(void);           // tray "send to phone": send her to the phone
+void tailmon_presence_summon(void);         // tray / bubble "Aimon 소환": bring her to this PC
+BOOL tailmon_presence_can_summon(void);     // signed in and she is not on this PC
+void tailmon_presence_offscreen(void);      // secretary.c: the walk off ended (release her to the next holder)
+void tailmon_presence_menu_changed(void);   // the tray menu's state changed: publish it soon
 BOOL tailmon_presence_can_send(void);       // active and this PC owns her
 int  tailmon_presence_exp(void);            // the pet's exp from the last presence answer, -1 = not known
 BOOL input_screen_on(void);                 // input.c: display lit and session in front (any thread)
@@ -758,6 +765,8 @@ void tray_update(void);                 // refresh icon, tooltip (mouse mode / p
 void tray_on_message(WPARAM wp, LPARAM lp);    // WM_APP_TRAY
 void tray_show_menu(POINT at);
 BOOL tray_on_command(WORD id);          // WM_COMMAND from the tray menu; TRUE if handled
+void tray_menu_json(AimonBuf *out);     // UI thread: the tray menu as JSON for the web page (m-<device>)
+BOOL tray_remote_command(int id);       // UI thread: a web page command; only an enabled item of the menu
 void tray_on_taskbar_created(void);     // Explorer restarted: re-add icon
 void tray_balloon(const WCHAR *title, const WCHAR *text);
 void help_toggle(void);

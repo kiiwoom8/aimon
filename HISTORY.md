@@ -2544,6 +2544,51 @@ plain list of buttons; the PC bubble's options were missing.
   PC merges per slot (`zsync.c`). `ShareActivity` is the phone's 이 페이지 추가.
 - Not on the phone, by design: 다음 화면 (one screen), the keyboard footer.
 
+### Google only, never on two screens, touch, 소환 and the web page (2026-11-30)
+
+Kim: "never let aimon appear both on pc and mobile"; "enable aimon touch on screen in windows. i use galaxybook 2
+pro"; "always login and sync with google account (no other method). if not logged, can't use"; "remove 제자리로";
+"host a website so i can view my aimon's status ... stat points, pvp ... a button on aimon to the access"; "in the
+app, let me summon aimon ... in the pc, i can summon aimon using both tray or web"; "client for mirroring the
+hosting web in both android app and windows app which can manage the app and pc's behavior of menus appearing when i
+right click the tray".
+
+- Both on screen, causes: every presence path failed open. No key or `cross_device = 0` showed her, "nobody holds
+  her" arrived her on every device that read it, the PC showed her before its first answer and again after 10 min
+  without one, and a phone screen coming back on kept showing her until the next answer. A new owner also showed
+  her at once while the old one was still walking off.
+- Fix (server version 2, docs/SERVER.md "Presence"): `from` / `fromLease` / `released` and `clear`; `release` after
+  the walk off (`secretary_presence_offscreen` / `tailmon_presence_offscreen`, Android `hide`); lease 90 s, renew 30 s,
+  and a local deadline (lease - 30 s from the request's send time) after which a holder hides by itself. Hidden from
+  the start; `tm_core_vanish` hides at once (not signed in, rebuilt while away). `cross_device` is read but ignored.
+- Google only: `register` / `pairJoin` / `pairCode` answer `login:`; unsigned keys may only `whoami` / `forget`.
+  The PC has no register worker; at start without a sign-in the Aimon 계정 window opens. `aimon_pair.c` lost the
+  codes and gained 이 PC로 소환 and Aimon 웹. Android: `Account.signedIn`, the 펫 tab is locked until then.
+- Touch on Windows: the pet was `WS_EX_TRANSPARENT` whenever the mouse hook ran (2026-11-22, for the scroll keys'
+  wheel), so a finger on her reached the app beneath. Now she is click-through only while a wheel from Vim's scroll
+  keys passes over her (`secretary_wheel_passthrough` from `wheel_through_pet` on the movement thread, which waits
+  up to 40 ms for the style), and touch / pen arrive as `WM_POINTER*` (`GetPointerType` loaded at run time):
+  press, drag with a 10 px slop, the core's finger lift (`tm_core_set_touch`), release, a gesture's capture loss.
+  `release_pet` takes the click/landing from `tm_core_release`.
+- 제자리로 removed (PC bubble, `PetBubble`); `BUBBLE_WEB` / `PetBubble.WEB` "Aimon 웹" in its place.
+- The web page (`server/web.html`, GET of the API): level (30 x L exp per level), stat points (3 a level: 힘 민첩 지능
+  체력), power, PvP rating and record (matches next), where she is with 여기로 소환 per device, and each device's
+  menu. The PC publishes its tray menu (`build_menu` shared with the right-click; `tray_menu_json`) as `m-pc-<id>`,
+  and runs `c-pc-<id>` commands through `tray_remote_command` (only an enabled item of the current menu; Quit, Lock
+  keyboard and shutdown ask first on the page). The phone publishes `m-android-<id>`. Clients: the PC opens the
+  page in a Chrome / Edge `--app` window with a one-time code (`aimon_web_open`), the phone in `WebActivity`.
+  Browsers sign in through the sign-in page's `?w=1`.
+- Verified: `tools/server_test.py` 37/37 against the live deployment (register and codes refused, handoff with
+  `from` / `release` / `clear`, `summon`, stats refused for devices, `webCode`, a menu document, slots, the long
+  poll, exp). The Windows build compiles with `-Werror` (MinGW.org GCC 6.3). On BOOK-EMQEHUPDHA a restarted build
+  stayed hidden while the old instance's lease ran, then claimed her; the web page opened signed in from a
+  `webCode` link (level, EXP, devices, the PC's 20-item tray menu with its submenu), and a web click on Mouse mode
+  reached the PC through the long poll (`aimon: web command 1002`) and the menu was published again. First try
+  found a bug: the put path rode in the 16-byte `reason` field and was cut to `m-pc-4e63eded78` (now 40 bytes).
+  Not verified here: touch by hand, the APK (CI).
+- Lessons: a presence that "degrades to showing her" breaks the one rule that matters; fail closed. Click-through
+  for one input kind (the wheel) silently takes every other input kind (touch) with it.
+
 ### Held still, she jumped to the screen's corner (2026-11-30)
 
 Kim: "on pc, when i hold the character, it moves in a weird position". `frame()` paints a pet that is pressed

@@ -40,13 +40,20 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 
-/* Runs the shared pet core on the main thread. Network workers use the account selected in Aimon. */
+/* Runs the shared pet core on the main thread. Network workers use the account selected in Aimon.
+   Never on two screens (docs/SERVER.md "Presence"), fail closed: she shows only while this phone is signed in with
+   Google, owns her, the presence says `clear` (the last holder walked off and released her, or its lease ran out) and
+   a reply confirmed the lease less than lease - 30 s ago, counted from when that request was sent. Losing her walks
+   her off; once she is off screen the phone releases her to the next holder. The phone also publishes its menu
+   (m-android-<id>) for the web page and runs the commands the page sends (c-android-<id>). */
 public class TailmonService extends Service {
     static final String ON = "com.kiiwoom8.aimon.TAILMON_ON", SEND = "com.kiiwoom8.aimon.TAILMON_SEND",
-            CALL = "com.kiiwoom8.aimon.TAILMON_CALL", OFF = "com.kiiwoom8.aimon.TAILMON_OFF", START = "com.kiiwoom8.aimon.TAILMON_START";
+            CALL = "com.kiiwoom8.aimon.TAILMON_CALL", OFF = "com.kiiwoom8.aimon.TAILMON_OFF", START = "com.kiiwoom8.aimon.TAILMON_START",
+            SUMMON = "com.kiiwoom8.aimon.TAILMON_SUMMON";
     private static final String CHANNEL = "tailmon";
     private static final int NOTE_ID = 7301;
-    private static final long RENEW_MS = 60000, CHECK_MS = 5 * 60000, FRAME_MS = 33;
+    private static final long RENEW_MS = 30000, MARGIN_MS = 30000, CHECK_MS = 5 * 60000, PENDING_MS = 5000, FRAME_MS = 33,
+            MENU_BEAT_MS = 10 * 60000;
     private static final float CAT_DP = 150;   // 96 until 2026-11-30 ("too small")
 
     private static volatile TailmonService instance;
@@ -71,6 +78,10 @@ public class TailmonService extends Service {
     private boolean looping;
     private long lastFrame;
     private long shownMs, shownAt;        // exp: ms she was on the lit screen since the last report
+    private long validUntil;              // elapsedRealtime until which a reply confirmed her lease here
+    private boolean releaseDue;           // the presence names this phone as `from`, not released yet
+    private String menuSent = "";         // the menu JSON last stored for the web page
+    private long menuAt;
     private float density;
 
     /* ------------------------------------------------------------ settings and entry points */
@@ -86,6 +97,12 @@ public class TailmonService extends Service {
     static void turnOn(Context c) {
         prefs(c).edit().putBoolean("on", true).apply();
         start(c, ON);
+    }
+
+    /** 소환: the pet comes to this phone (she walks off the PC first) */
+    static void summon(Context c) {
+        prefs(c).edit().putBoolean("on", true).apply();
+        start(c, SUMMON);
     }
 
     static void turnOff(Context c) {
@@ -135,8 +152,8 @@ public class TailmonService extends Service {
         main.post(count);
         main.postDelayed(updateCheck, 60000);
 
-        String last = Account.cache(this).getString("doc", null);   // offline: she stays only if the last doc said she is ours
-        if (last != null) try { apply(new JSONObject(last)); } catch (Exception ignored) {}
+        String last = Account.cache(this).getString("doc", null);   // offline: who had her (she shows only after a reply)
+        if (last != null) try { apply(new JSONObject(last), 0); } catch (Exception ignored) {}
     }
 
     @Override
@@ -152,8 +169,16 @@ public class TailmonService extends Service {
             refreshNotification();
             return START_STICKY;
         }
+        if (!Account.signedIn(this)) {   // Google only: no pet before the sign-in
+            problem = "Aimon 앱에서 Google 계정으로 로그인하세요";
+            present = false;
+            hide();
+            refreshNotification();
+            return START_STICKY;
+        }
         problem = "";
-        if (ON.equals(action) || CALL.equals(action)) claim("input");
+        if (SUMMON.equals(action) || CALL.equals(action)) summonHere();
+        else if (ON.equals(action)) claim("input");
         else if (SEND.equals(action)) send();
         else get();
         online();
@@ -193,6 +218,8 @@ public class TailmonService extends Service {
                 stopLoop();
             } else if (Intent.ACTION_SCREEN_ON.equals(a)) {
                 screenOn = true;
+                // no confirmed lease while the screen was off: gone at once, back when a reply confirms her
+                if (present && android.os.SystemClock.elapsedRealtime() >= validUntil) { present = false; hide(); }
                 get();
                 online();
                 if (attached) startLoop();
@@ -219,8 +246,10 @@ public class TailmonService extends Service {
         me = Account.device(this);
         doc = null;
         present = false;
+        releaseDue = false;
+        menuSent = "";
         hide();
-        if (screenOn) { claim("input"); online(); }
+        if (screenOn && Account.signedIn(this)) { claim("input"); online(); }
     }
 
     private void call(String fn, JSONArray args) {
@@ -230,12 +259,14 @@ public class TailmonService extends Service {
             try {
                 Account.Id id = Account.ensure(this);
                 if (!requestedBy.isEmpty() && !id.device.equals(requestedBy)) return;
+                long sent = android.os.SystemClock.elapsedRealtime();
                 JSONObject v = Account.request(this, id, fn, args, 30000);
                 main.post(() -> {
                     if (destroyed || !id.device.equals(Account.device(this))) return;
                     me = id.device;
                     problem = "";
-                    apply(v);
+                    if ("put".equals(fn)) return;
+                    apply(v, sent);
                 });
             } catch (Exception e) {
                 main.post(() -> {
@@ -251,6 +282,16 @@ public class TailmonService extends Service {
         call("claim", new JSONArray().put(reason).put(""));
     }
 
+    private void summonHere() { call("summon", new JSONArray().put("")); }
+
+    /** off this screen and the presence still waits for this phone: let the next holder show her */
+    private void releaseIfDue() {
+        if (releaseDue && !attached && !present) {
+            releaseDue = false;
+            call("release", new JSONArray());
+        }
+    }
+
     private void send() { call("send", new JSONArray().put("pc").put(brain.state()).put(takeShown())); }
 
     /** counts every second she is on this phone's lit screen; the server makes 1 exp of each 60 s */
@@ -260,6 +301,9 @@ public class TailmonService extends Service {
             long now = android.os.SystemClock.elapsedRealtime(), dt = shownAt == 0 ? 0 : now - shownAt;
             shownAt = now;
             if (dt > 0 && dt <= 5000 && screenOn && present && attached && brain.visible()) shownMs += dt;
+            // fail closed: no confirmed lease (offline), no pet; an offline holder leaves before anyone else may show her
+            if (present && now >= validUntil) leave();
+            publishMenu(false);
             if (!destroyed) main.postDelayed(this, 1000);
         }
     };
@@ -290,8 +334,9 @@ public class TailmonService extends Service {
     private final Runnable check = new Runnable() {
         @Override
         public void run() {
+            boolean waiting = doc != null && me.equals(doc.optString("owner")) && !present;   // hers, not clear yet
             if (screenOn) get();
-            main.postDelayed(this, CHECK_MS);
+            main.postDelayed(this, waiting ? PENDING_MS : CHECK_MS);
         }
     };
 
@@ -313,17 +358,21 @@ public class TailmonService extends Service {
         while (polling && screenOn && gen == pollGen) {
             try {
                 Account.Id id = Account.ensure(this);
-                JSONObject v = Account.request(this, id, "wait", new JSONArray().put(since).put(25000), 45000);
+                boolean boot = since == 0;   // the first answer has every document: an old web command must not run again
+                long sent = android.os.SystemClock.elapsedRealtime();
+                JSONObject v = Account.request(this, id, "wait", new JSONArray().put(since).put(boot ? 0 : 25000), 45000);
                 if (!polling || !screenOn || gen != pollGen || !id.device.equals(Account.device(this))) break;
-                since = v.getLong("seq");
+                since = Math.max(1, v.getLong("seq"));
                 JSONObject presence = v.optJSONObject("presence");
                 JSONObject docs = v.optJSONObject("docs");
                 JSONObject slots = docs == null ? null : docs.optJSONObject("slots");
+                JSONObject cmd = boot || docs == null ? null : docs.optJSONObject("c-" + id.device.replace(':', '-'));
                 main.post(() -> {
                     if (destroyed || gen != pollGen || !id.device.equals(Account.device(this))) return;
                     me = id.device;
                     if (slots != null) Account.storeSlots(this, id, slots);
-                    if (presence != null) { problem = ""; apply(presence); }
+                    if (presence != null) { problem = ""; apply(presence, sent); }
+                    if (cmd != null && cmd.optJSONObject("value") != null) command(cmd.optJSONObject("value").optInt("item"));
                 });
                 backoff = 2000;
             } catch (Exception e) {
@@ -335,16 +384,28 @@ public class TailmonService extends Service {
 
     /* ------------------------------------------------------------ who holds her */
 
-    private void apply(JSONObject d) {
+    /** a presence document from the server; sent: elapsedRealtime when its request went out (0: cached, never valid) */
+    private void apply(JSONObject d, long sent) {
         if (doc != null && d.optLong("seq") < doc.optLong("seq")) return;   // an older answer arriving late
         if (doc != null && d.optLong("seq") == doc.optLong("seq") && d.optLong("lease") < doc.optLong("lease")) return;
         JSONObject stored = new JSONObject();
         try { stored = new JSONObject(d.toString()); stored.remove("now"); } catch (Exception ignored) {}
         doc = stored;
         Account.cache(this).edit().putString("doc", stored.toString()).apply();
-        boolean mine = me.equals(d.optString("owner"));
-        if (mine && !present) arrive(d.opt("state"));
-        else if (!mine && present) leave();
+        boolean mine = !me.isEmpty() && me.equals(d.optString("owner"));
+        releaseDue = !mine && me.equals(d.optString("from")) && !d.optBoolean("released");
+        if (mine) {
+            long left = d.optLong("lease") - d.optLong("now") - MARGIN_MS;
+            if (sent > 0 && left > 0) validUntil = sent + left;
+            boolean valid = android.os.SystemClock.elapsedRealtime() < validUntil;
+            if (d.optBoolean("clear") && valid && !present && Account.signedIn(this)) arrive(d.opt("state"));
+        } else {
+            validUntil = 0;
+            if (present) leave();
+            releaseIfDue();
+            // nobody holds her and the phone is in use: take her
+            if (d.optString("owner").isEmpty() && sent > 0 && screenOn) claim("first");
+        }
         refreshNotification();
     }
 
@@ -377,6 +438,7 @@ public class TailmonService extends Service {
         bubble.dismiss(false);
         if (attached) { try { wm.removeView(view); } catch (Exception ignored) {} attached = false; }
         stopLoop();
+        releaseIfDue();
     }
 
     private void ensureView() {
@@ -486,7 +548,7 @@ public class TailmonService extends Service {
     /** 이동 멈춤 / 자유 이동, kept per device like the PC's [secretary] roam (on by default) */
     private boolean roaming() { return prefs(this).getBoolean("roam", true); }
 
-    /** her home: where she was last put down (제자리로 brings her back) */
+    /** where she was last put down: she starts there */
     private int homeX() {
         Rect w = workArea();
         return prefs(this).getInt("x", w.right - Math.round(CAT_DP * density) - Math.round(16 * density));
@@ -523,14 +585,8 @@ public class TailmonService extends Service {
                     Toast.makeText(TailmonService.this, on ? "자유롭게 돌아다녀요" : "이 자리에 있어요", Toast.LENGTH_SHORT).show();
                     break;
                 }
-                case PetBubble.HOME:
-                    brain.place(homeX(), homeY());
-                    if (!brain.live() && attached) {
-                        lp.x = brain.x();
-                        lp.y = brain.y();
-                        wm.updateViewLayout(view, lp);
-                    }
-                    startLoop();
+                case PetBubble.WEB:
+                    startActivity(new Intent(TailmonService.this, WebActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                     break;
                 case PetBubble.SEND:
                     send();
@@ -566,7 +622,7 @@ public class TailmonService extends Service {
                 .setContentIntent(open);
         if (mine) b.addAction(new Notification.Action.Builder(null, "PC로 보내기",
                 PendingIntent.getService(this, 1, new Intent(this, TailmonService.class).setAction(SEND), imm)).build());
-        else if (doc != null && !doc.optString("owner").isEmpty()) b.addAction(new Notification.Action.Builder(null, "폰으로 부르기",
+        else if (Account.signedIn(this)) b.addAction(new Notification.Action.Builder(null, "폰으로 소환",
                 PendingIntent.getService(this, 3, new Intent(this, TailmonService.class).setAction(CALL), imm)).build());
         b.addAction(new Notification.Action.Builder(null, "끄기",
                 PendingIntent.getService(this, 2, new Intent(this, TailmonService.class).setAction(OFF), imm)).build());
@@ -576,6 +632,44 @@ public class TailmonService extends Service {
 
     private void refreshNotification() {
         getSystemService(NotificationManager.class).notify(NOTE_ID, notification());
+        publishMenu(false);
+    }
+
+    /* ------------------------------------------------------------ the web page: this phone's menu and its commands */
+
+    private static final int M_OFF = 1, M_ROAM = 2, M_SUMMON = 3, M_SEND = 4, M_UPDATE = 5;
+
+    private void publishMenu(boolean force) {
+        if (destroyed || !screenOn || !Account.signedIn(this) || me.isEmpty()) return;
+        boolean mine = doc != null && me.equals(doc.optString("owner"));
+        String json;
+        try {
+            JSONArray items = new JSONArray()
+                    .put(new JSONObject().put("id", M_SUMMON).put("t", "이 폰으로 소환").put("d", mine && present))
+                    .put(new JSONObject().put("id", M_SEND).put("t", "PC로 보내기").put("d", !bubbleHost.canSend()))
+                    .put(new JSONObject().put("id", M_ROAM).put("t", roaming() ? "이동 멈춤" : "자유 이동"))
+                    .put(new JSONObject().put("s", 1))
+                    .put(new JSONObject().put("id", M_UPDATE).put("t", "업데이트 확인"))
+                    .put(new JSONObject().put("id", M_OFF).put("t", "펫 끄기 (앱에서 다시 켜요)").put("x", true));
+            json = new JSONObject().put("kind", "android").put("items", items).toString();
+        } catch (Exception e) { return; }
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (!force && json.equals(menuSent) && now - menuAt < MENU_BEAT_MS) return;
+        menuSent = json;
+        menuAt = now;
+        try { call("put", new JSONArray().put("m-" + me.replace(':', '-')).put(new JSONObject(json))); } catch (Exception ignored) {}
+    }
+
+    private void command(int item) {
+        switch (item) {
+            case M_OFF: turnOff(this); return;
+            case M_ROAM: bubbleHost.action(PetBubble.ROAM); break;
+            case M_SUMMON: summonHere(); break;
+            case M_SEND: if (bubbleHost.canSend()) send(); break;
+            case M_UPDATE: net.post(() -> Updater.check(TailmonService.this, true)); break;
+            default: return;
+        }
+        publishMenu(true);
     }
 
     /* ------------------------------------------------------------ helpers */

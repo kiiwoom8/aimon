@@ -2930,6 +2930,24 @@ void tm_core_leave(TmCore *c)
     c->pet_motion.started = now;
 }
 
+void tm_core_vanish(TmCore *c)
+{
+    tm_ensure_started(c);
+    c->idle_motion.routine = c->idle_motion.bridge = 0;
+    c->plan.routine = 0;
+    c->reaction = REACT_NONE;
+    c->command_pose = 0;
+    c->hint_waiting = FALSE;
+    c->planned_behaviour = -1;
+    c->pet_motion.distance = 0.0;
+    c->pressed = c->dragging = c->routed_press = FALSE;
+    c->leave_edge = (c->anchor.x - c->work.left) <= (c->work.right - c->anchor.x) ? 0 : 1;
+    c->leaving = 0;
+    c->arriving = 0;
+    c->saying_goodbye = FALSE;
+    c->gone = 1;
+}
+
 void tm_core_arrive(TmCore *c, int edge)
 {
     double target;

@@ -7,6 +7,8 @@
  * under a secret both projects share (secret.js, made by tools/deploy_server.sh, never in git).
  *
  * The page asks before it links: a link someone else sent would otherwise put their device into your account.
+ * With ?w=1 it signs "web \n address \n time" instead and links to the Aimon web page (server/web.html), which turns
+ * that into a web session for the account of this address.
  * Scope: userinfo.email only (appsscript.json).
  */
 
@@ -27,7 +29,15 @@ function doGet(e) {
   var name = String(p.d || '').replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 60);
   var email = String(Session.getActiveUser().getEmail() || '').trim().toLowerCase();
   var body;
-  if (!/^[0-9a-f]{64}$/.test(nonce)) {
+  if (p.w && email) {   // the web page's sign-in: the signed address goes back to the page in its fragment
+    var wts = String(Date.now());
+    var wsig = hex_(Utilities.computeHmacSha256Signature('web\n' + email + '\n' + wts, LOGIN_SECRET));
+    var page = AIMON_API + '#g=' + encodeURIComponent(email) + '&ts=' + wts + '&s=' + wsig;
+    body = '<h1>Aimon</h1><p class="who">' + esc_(email) + '</p><p>이 계정의 Aimon 상태 페이지로 들어가요.</p>' +
+      '<a href="' + esc_(page) + '" target="_top"><button>Aimon 열기</button></a>';
+  } else if (p.w) {
+    body = '<h1>Aimon</h1><p>Google 계정 주소를 읽지 못했어요. 브라우저에서 Google에 로그인한 뒤 다시 여세요.</p>';
+  } else if (!/^[0-9a-f]{64}$/.test(nonce)) {
     body = '<h1>Aimon</h1><p>이 주소는 Aimon 앱에서 "Google 계정으로 로그인"을 눌러야 열려요.</p>';
   } else if (!email) {
     body = '<h1>Aimon</h1><p>Google 계정 주소를 읽지 못했어요. 브라우저에서 Google에 로그인한 뒤 다시 여세요.</p>';
@@ -40,7 +50,7 @@ function doGet(e) {
       '<h1>Aimon 로그인</h1>' +
       '<p class="who">' + esc_(email) + '</p>' +
       '<p>' + esc_(kind) + (name ? ' <b>' + esc_(name) + '</b>' : '') + '을(를) 이 Google 계정의 Aimon에 연결해요. ' +
-      '펫, 경험치, 바로가기가 이 계정에 저장되고 같은 계정의 PC와 폰이 함께 써요.</p>' +
+      '펫, 경험치, 바로가기가 이 계정에 저장되고 같은 계정의 PC와 폰이 함께 써요. Aimon은 Google 계정으로만 써요.</p>' +
       '<p class="warn">방금 Aimon에서 직접 로그인을 누른 게 아니라면 연결하지 마세요.</p>' +
       '<button id="go">연결</button> <a id="alt" href="' + esc_(link) + '" target="_top">버튼이 안 되면 여기</a>' +
       '<p id="msg"></p>' +

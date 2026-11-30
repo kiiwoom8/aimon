@@ -661,6 +661,9 @@ static BOOL wheel_through_pet(BOOL vertical, int delta, int count)
     HWND hwnd;
     BOOL over_pet;
     if (!GetCursorPos(&pt)) return FALSE;
+    // Tailmon is touchable (not click-through) except while a wheel passes her: she turns click-through first,
+    // so the wheel goes out as real input to the window beneath, which Chromium does not drop.
+    secretary_wheel_passthrough(pt);
     hwnd = uia_scroll_window(pt, &over_pet);
     if (!over_pet || !hwnd) return FALSE;
     page_acted_at(PAGE_SCROLL, &pt);

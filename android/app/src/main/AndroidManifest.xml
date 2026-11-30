@@ -16,6 +16,9 @@
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
+        <!-- the Aimon web page (status, stats, PvP, every device's menu), signed in with a one-time code -->
+        <activity android:name=".WebActivity" android:exported="false" android:label="Aimon 웹"
+            android:configChanges="orientation|screenSize|keyboardHidden"/>
         <activity android:name=".ShortcutsActivity" android:exported="false" android:excludeFromRecents="true"
             android:taskAffinity="com.kiiwoom8.aimon.shortcuts" android:theme="@android:style/Theme.Material.Light.Dialog.Alert"/>
         <activity android:name=".ShortcutsEditActivity" android:exported="false" android:excludeFromRecents="true"

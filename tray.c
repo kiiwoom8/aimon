@@ -44,6 +44,8 @@ static const WCHAR HELP_TITLE[] =
 #define IDM_PAIR       1019
 #define IDM_LOGIN      1020
 #define IDM_EXP        1021
+#define IDM_SUMMON     1022
+#define IDM_WEB        1023
 
 #define HELP_MAX_ROWS  69
 #define HELP_INF       0x3fffffff
@@ -661,23 +663,15 @@ static void append_shutdown_menu(HMENU menu)
                 (UINT_PTR)sub, text);
 }
 
-void tray_show_menu(POINT pt)
+// The tray menu as it is now: shown on a right-click, and mirrored on the web page (tray_menu_json).
+static HMENU build_menu(void)
 {
     HMENU  menu;
     WCHAR  hk[64];
-    UINT   cmd;
-
-    // v4 can deliver both WM_CONTEXTMENU and WM_RBUTTONUP for one click.
-    {
-        DWORD now = GetTickCount();
-        if (now - g_last_menu_tick < 250)
-            return;
-        g_last_menu_tick = now;
-    }
 
     menu = CreatePopupMenu();
     if (!menu)
-        return;
+        return NULL;
 
     format_hotkey(&g_cfg.hint_hotkey, hk, 64);
     append_item(menu, IDM_HINTS, L"Show click hints", hk, FALSE);
@@ -706,9 +700,15 @@ void tray_show_menu(POINT pt)
     if (update_running())
         EnableMenuItem(menu, IDM_UPDATE, MF_BYCOMMAND | MF_GRAYED);
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    append_item(menu, IDM_SUMMON, L"Tailmon 이 PC로 소환", NULL, FALSE);
+    if (!tailmon_presence_can_summon())
+        EnableMenuItem(menu, IDM_SUMMON, MF_BYCOMMAND | MF_GRAYED);
     append_item(menu, IDM_SEND_PHONE, L"\ud3f0\uc73c\ub85c \ubcf4\ub0b4\uae30", NULL, FALSE);
     if (!tailmon_presence_can_send())
         EnableMenuItem(menu, IDM_SEND_PHONE, MF_BYCOMMAND | MF_GRAYED);
+    append_item(menu, IDM_WEB, L"Aimon 웹 (상태, 능력치, 기기 메뉴)...", NULL, FALSE);
+    if (!aimon_signed_in())
+        EnableMenuItem(menu, IDM_WEB, MF_BYCOMMAND | MF_GRAYED);
     {
         AimonId id;
         WCHAR who[220], mail[130];
@@ -733,9 +733,28 @@ void tray_show_menu(POINT pt)
             EnableMenuItem(menu, IDM_EXP, MF_BYCOMMAND | MF_GRAYED);
         }
     }
-    append_item(menu, IDM_PAIR, L"Aimon 계정 (EXP, 기기, 연결 코드)...", NULL, FALSE);
+    append_item(menu, IDM_PAIR, L"Aimon 계정 (로그인, EXP, 기기)...", NULL, FALSE);
     append_shutdown_menu(menu);
     append_item(menu, IDM_QUIT, L"Quit", NULL, FALSE);
+    return menu;
+}
+
+void tray_show_menu(POINT pt)
+{
+    HMENU  menu;
+    UINT   cmd;
+
+    // v4 can deliver both WM_CONTEXTMENU and WM_RBUTTONUP for one click.
+    {
+        DWORD now = GetTickCount();
+        if (now - g_last_menu_tick < 250)
+            return;
+        g_last_menu_tick = now;
+    }
+
+    menu = build_menu();
+    if (!menu)
+        return;
 
     SetForegroundWindow(g_tray_wnd);
     cmd = (UINT)TrackPopupMenu(menu,
@@ -747,6 +766,92 @@ void tray_show_menu(POINT pt)
 
     if (cmd)
         tray_on_command((WORD)cmd);
+}
+
+// One menu level as JSON: [{"id":n,"t":label,"a":accelerator,"c":checked,"d":disabled,"x":asks first},
+// {"s":1} for a separator, {"t":label,"c":checked,"k":[...]} for a submenu].
+static void menu_level_json(HMENU menu, AimonBuf *out, int depth)
+{
+    int i, n = GetMenuItemCount(menu);
+    aimon_buf_str(out, "[");
+    for (i = 0; i < n; ++i) {
+        MENUITEMINFOW mii;
+        WCHAR text[256], *tab;
+        char utf[768];
+        ZeroMemory(&mii, sizeof(mii));
+        mii.cbSize = sizeof(mii);
+        mii.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_ID | MIIM_SUBMENU | MIIM_STRING;
+        mii.dwTypeData = text;
+        mii.cch = 255;
+        text[0] = 0;
+        if (!GetMenuItemInfoW(menu, (UINT)i, TRUE, &mii)) continue;
+        if (i) aimon_buf_str(out, ",");
+        if (mii.fType & MFT_SEPARATOR) { aimon_buf_str(out, "{\"s\":1}"); continue; }
+        text[255] = 0;
+        tab = wcschr(text, L'\t');
+        if (tab) *tab++ = 0;
+        aimon_buf_str(out, "{\"t\":");
+        if (WideCharToMultiByte(CP_UTF8, 0, text, -1, utf, sizeof(utf), NULL, NULL) <= 0) utf[0] = 0;
+        aimon_buf_json(out, utf);
+        if (tab && *tab) {
+            aimon_buf_str(out, ",\"a\":");
+            if (WideCharToMultiByte(CP_UTF8, 0, tab, -1, utf, sizeof(utf), NULL, NULL) <= 0) utf[0] = 0;
+            aimon_buf_json(out, utf);
+        }
+        if (mii.fState & MFS_CHECKED) aimon_buf_str(out, ",\"c\":true");
+        if (mii.hSubMenu && depth < 3) {
+            aimon_buf_str(out, ",\"k\":");
+            menu_level_json(mii.hSubMenu, out, depth + 1);
+        } else {
+            char num[16];
+            snprintf(num, sizeof(num), ",\"id\":%u", mii.wID);
+            aimon_buf_str(out, num);
+            if (mii.fState & MFS_DISABLED) aimon_buf_str(out, ",\"d\":true");
+            // Asked on the web before it runs: quitting, locking the keyboard, shutting the PC down.
+            if (mii.wID == IDM_QUIT || mii.wID == IDM_LOCK || (mii.wID >= IDM_SD_15 && mii.wID <= IDM_SD_120))
+                aimon_buf_str(out, ",\"x\":true");
+        }
+        aimon_buf_str(out, "}");
+    }
+    aimon_buf_str(out, "]");
+}
+
+void tray_menu_json(AimonBuf *out)
+{
+    HMENU menu = build_menu();
+    if (!menu) { out->failed = TRUE; return; }
+    aimon_buf_str(out, "{\"kind\":\"pc\",\"items\":");
+    menu_level_json(menu, out, 0);
+    aimon_buf_str(out, "}");
+    DestroyMenu(menu);
+}
+
+// The item is in the menu as it is now and enabled (anywhere in a submenu too).
+static BOOL menu_has(HMENU menu, UINT id, int depth)
+{
+    int i, n = GetMenuItemCount(menu);
+    for (i = 0; i < n; ++i) {
+        MENUITEMINFOW mii;
+        ZeroMemory(&mii, sizeof(mii));
+        mii.cbSize = sizeof(mii);
+        mii.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_ID | MIIM_SUBMENU;
+        if (!GetMenuItemInfoW(menu, (UINT)i, TRUE, &mii) || (mii.fType & MFT_SEPARATOR)) continue;
+        if (mii.hSubMenu) { if (depth < 3 && menu_has(mii.hSubMenu, id, depth + 1)) return TRUE; continue; }
+        if (mii.wID == id) return !(mii.fState & MFS_DISABLED);
+    }
+    return FALSE;
+}
+
+BOOL tray_remote_command(int id)
+{
+    HMENU menu;
+    BOOL ok;
+    if (id <= 0 || id > 0xFFFF) return FALSE;
+    menu = build_menu();
+    if (!menu) return FALSE;
+    ok = menu_has(menu, (UINT)id, 0);
+    DestroyMenu(menu);
+    return ok && tray_on_command((WORD)id);
 }
 
 BOOL tray_on_command(WORD id)
@@ -808,6 +913,12 @@ BOOL tray_on_command(WORD id)
         return TRUE;
     case IDM_SEND_PHONE:
         tailmon_presence_send();
+        return TRUE;
+    case IDM_SUMMON:
+        tailmon_presence_summon();
+        return TRUE;
+    case IDM_WEB:
+        aimon_web_open();
         return TRUE;
     case IDM_LOGIN:
         aimon_login_start();
@@ -1089,7 +1200,8 @@ static void build_help_rows(void)
         help_add_row(L"[secretary] enabled", L"Set to 0 in the settings file to hide the secretary");
         help_add_row(L"[secretary] play", L"Set to 0 to stop exploring, scampers and play with the pointer");
         help_add_row(L"[secretary] smooth", L"Set to 0 to hold each drawing instead of easing every display refresh");
-        help_add_row(L"[secretary] cross_device", L"Set to 0 to always show Tailmon on this PC instead of sharing her with the phone (tray: send to phone)");
+        help_add_row(L"Tray: Tailmon 이 PC로 소환", L"Bring Tailmon to this PC; she walks off the phone or other PC first, never on two screens");
+    help_add_row(L"Tray: Aimon 웹", L"The web page: level, stat points, PvP, where she is, and every device's menu to use remotely");
     }
 
     // The grid opens with hint_mode = grid or the grid key.
