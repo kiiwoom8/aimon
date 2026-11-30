@@ -147,7 +147,12 @@ next time she arrives.
    APNGs. Subtle loops (the idle breath, 1-2 % of body height) animate the approved drawing itself
    (`--breath`): no redraw can hold that precision. Clear the chat box before typing a prompt (a leftover draft
    once merged two prompts).
-6. **In-betweens**: interpolation (RIFE) only where neighbouring drawings are close (the check's step and ghost
+   Anchors: `front` (planted: the front toes stay), `sheet` (keep each drawing's place in its cell: hops,
+   lunges), `centroid` (walks in place), `top` (being lifted or put down: the head glides from hub to hub, the app
+   moves the window). `python tools/aimon_build_plan.py <species.json> <form> [clips]` rebuilds every clip of a form
+   from its kept sheets and `art/<form>/clips.plan.json` (cut, place, RIFE in-betweens, derived clips, check).
+6. **In-betweens**: `--refine CLIP` lets RIFE 4.6 add in-betweens where the body moves more than 4.5 % of its height
+   between two drawings, dropping any in-between that would ghost (measured at 1x); otherwise interpolation only where neighbouring drawings are close (the check's step and ghost
    limits); everything else is drawn. A ghosted in-between is redrawn, not blurred or skipped.
 7. **Assemble** each clip as an APNG at its cell size with per-drawing durations; hubs as single PNGs.
 8. **Check** with the validator (section 9) until it passes, then review by eye (9.2).
@@ -168,12 +173,12 @@ python tools/aimon_anim_check.py --calibrate <folder of APNGs>             # met
 | drawings / ms | the clip's ranges | rushed or floaty clips |
 | pop_ratio | largest step <= 3.5x the clip's median step | a drawing that jumps |
 | area_step | <= 12 % between drawings | scale or pose breaks between redrawn frames |
-| centroid_step | <= 6 % of body height per drawing | the body jumping |
+| centroid_step | <= 6 % of body height per drawing (planted), 9 % (travel, airborne) | the body jumping |
 | pivot_step / pivot_total | <= 1.2 % / 3 % of body height (planted clips; the front toes, the leftmost ground pixels) | sliding or jittering feet |
 | ghost | <= 7 % see-through inside the body | interpolated doubles |
 | loop_seam | <= 1.6x the median step | loops that hitch |
 | height (stand ends) | within 5 % of the reference | clips drawn at another scale |
-| colour_shift | <= 12 % histogram distance to the reference | off-model colours |
+| off_palette | <= 10 % of body pixels in colours the reference never uses (evolve clips exempt) | off-model colours |
 | edge | nothing solid within 2 px of the cell edge | cropped ears and tails |
 
 Calibration (2026-11-30, the bundled pet's 24 routines): hand-drawn key poses are 0-4.5 % see-through inside the

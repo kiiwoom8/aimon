@@ -6,6 +6,11 @@
         [--drawings 12 --ms-breath 200 --amount 0.015]
   python tools/aimon_assemble_clip.py --reverse SRC <species.json> <form> --as CLIP --ms 100,83,...
   python tools/aimon_assemble_clip.py --sway <species.json> <form> [--as hang_loop --drawings 10 --ms-breath 120]
+  python tools/aimon_assemble_clip.py --refine CLIP <species.json> <form> [--max-step 0.045]
+
+Refine: where the body moves more than max-step x body_height between two drawings (or one step is 2.5x the clip's
+median), RIFE 4.6 (rife-ncnn-vulkan, $RIFE or %LOCALAPPDATA%/rife-ncnn-vulkan) draws in-betweens, sharing the earlier
+drawing's time so the clip keeps its length. The checker's ghost test still rejects a doubled in-between.
 
 Sheet mode: splits the sheet into its grid cells (gutters found from the alpha profile), scales every drawing by one
 factor (`first`: the first cell is the form's stand, scaled to body_height; `median`: the cells' median height is
@@ -105,8 +110,13 @@ def sheet_mode(args, sp_path, form, out):
     cells = [c for c, _, _ in placed]
     feats = [features(c) for c in cells]
     first = features(Image.open(hub_image(out, args.first_hub)).convert("RGBA"))   # the pose cell 1 shows
+    last = features(Image.open(hub_image(out, args.last_hub)).convert("RGBA")) if args.last_hub else None
     if args.scale == "first":
         k = first["h"] / feats[0]["h"]
+    elif args.scale == "last":
+        if not last:
+            sys.exit("--scale last needs --last-hub")
+        k = last["h"] / feats[-1]["h"]
     else:
         k = form["body_height"] * SCALE / float(np.median([f["h"] for f in feats]))
     stand = first
@@ -117,9 +127,20 @@ def sheet_mode(args, sp_path, form, out):
     px, py = form["pivot"][0] * SCALE, form["pivot"][1] * SCALE
     frames = []
     box0 = placed[0][1]
-    for (c, box, row), f in zip(placed, feats):
+    def hub_top(h):
+        return int(np.nonzero(np.asarray(Image.open(hub_image(out, h)).convert("RGBA"))[..., 3] >= SOLID)[0].min())
+    top_a = hub_top(args.first_hub)
+    top_b = hub_top(args.last_hub) if args.last_hub else top_a
+    for i, ((c, box, row), f) in enumerate(zip(placed, feats)):
+        stand_top = top_a + (top_b - top_a) * i / max(1, len(placed) - 1)   # the head glides from hub to hub
         s = c.resize((max(1, round(c.width * k)), max(1, round(c.height * k))), Image.LANCZOS)
-        if args.anchor == "sheet":
+        if args.anchor == "top":
+            # being lifted / put down: the app moves the window (docs/ANIMATION.md 5.3), so the head stays where
+            # the first hub's is and the legs reach down; x by the body's centre
+            top_now = int(np.nonzero(np.asarray(c)[..., 3] >= SOLID)[0].min())
+            x = stand["cx"] - f["cx"] * k
+            y = stand_top - top_now * k
+        elif args.anchor == "sheet":
             # where the drawing is in its cell: hops stay in the air, lunges travel; cell 1's front toes on the hub's
             x = stand["front"] - feats[0]["front"] * k + (box[0] - box0[0]) * k
             y = py - (ground[row] - box[1]) * k
@@ -134,13 +155,122 @@ def sheet_mode(args, sp_path, form, out):
         canvas = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
         canvas.alpha_composite(s, (round(x), round(y)))
         frames.append(canvas)
+    if args.anchor in ("sheet", "centroid", "top"):
+        # a moving clip may shift as a whole to keep every drawing inside the cell (its feet are not planted)
+        boxes = [f.getchannel("A").point(lambda v: 255 if v >= SOLID else 0).getbbox() for f in frames]
+        l, t, r, b = (min(x[0] for x in boxes), min(x[1] for x in boxes), max(x[2] for x in boxes),
+                      max(x[3] for x in boxes))
+        m = 4 * SCALE
+        dx = (m - l) if l < m else ((cw - m) - r if r > cw - m else 0)
+        dy = (m - t) if t < m else ((ch - m) - b if b > ch - m and args.anchor == "top" else 0)
+        if dx or dy:
+            if r - l > cw - 2 * m:
+                print(f"warning: the clip is {(r - l) // SCALE} px wide, more than the {form['canvas'][0]} px cell allows")
+            moved = []
+            for f in frames:
+                g = Image.new("RGBA", f.size, (0, 0, 0, 0))
+                g.alpha_composite(f, (dx, dy)) if dx >= 0 and dy >= 0 else g.paste(f, (dx, dy), f)
+                moved.append(g)
+            frames = moved
+            print(f"shifted the clip {dx // SCALE:+d},{dy // SCALE:+d} px to keep it inside the cell")
     ms = [int(v) for v in args.ms.split(",")] if "," in args.ms else [int(args.ms)] * len(frames)
     if len(ms) != len(frames):
         sys.exit(f"{len(ms)} durations for {len(frames)} drawings")
     (out / "source").mkdir(exist_ok=True)
-    shutil.copyfile(args.sheet, out / "source" / f"{args.clip}-sheet.png")
+    keep = out / "source" / f"{args.clip}-sheet.png"
+    if Path(args.sheet).resolve() != keep.resolve():
+        shutil.copyfile(args.sheet, keep)
     write_clip(frames, form, args.clip, out, ms)
     return f"art/{form['id']}/clips/{args.clip}.png"
+
+
+def load_apng_timed(path):
+    im = Image.open(path)
+    frames, ms = [], []
+    for i in range(getattr(im, "n_frames", 1)):
+        im.seek(i)
+        frames.append(im.convert("RGBA").copy())
+        ms.append(int(im.info.get("duration", 100) or 100))
+    return frames, ms
+
+
+def rife_paths():
+    import glob
+    import os
+    root = os.environ.get("RIFE") or os.path.join(os.environ.get("LOCALAPPDATA", ""), "rife-ncnn-vulkan")
+    exes = glob.glob(os.path.join(root, "**", "rife-ncnn-vulkan.exe"), recursive=True) or         glob.glob(os.path.join(root, "**", "rife-ncnn-vulkan"), recursive=True)
+    if not exes:
+        sys.exit("RIFE (rife-ncnn-vulkan) not found: set RIFE to its folder")
+    model = os.path.join(os.path.dirname(exes[0]), "rife-v4.6")
+    return exes[0], model
+
+
+def rife_between(a, b, t, work, exe, model):
+    """The in-between at time t (0..1) of two RGBA drawings, alpha recovered from a black and a white run."""
+    import subprocess
+    out = {}
+    for bg in (0, 255):
+        paths = []
+        for name, im in (("a", a), ("b", b)):
+            arr = np.asarray(im).astype(np.float32)
+            al = arr[..., 3:4] / 255.0
+            rgb = arr[..., :3] * al + bg * (1 - al)
+            path = work / f"{name}{bg}.png"
+            Image.fromarray(rgb.round().clip(0, 255).astype(np.uint8), "RGB").save(path)
+            paths.append(path)
+        o = work / f"o{bg}.png"
+        subprocess.run([exe, "-0", str(paths[0]), "-1", str(paths[1]), "-o", str(o), "-s", f"{t:.4f}", "-m", model],
+                       check=True, capture_output=True)
+        out[bg] = np.asarray(Image.open(o).convert("RGB")).astype(np.float32)
+    alpha = 255 - np.median(out[255] - out[0], axis=2)
+    alpha = np.where(alpha < 12, 0, np.where(alpha > 247, 255, np.clip(alpha, 0, 255)))
+    rgb = np.where(alpha[..., None] > 0, out[0] * 255 / np.maximum(alpha[..., None], 1), 0)
+    return Image.fromarray(np.dstack([rgb, alpha]).round().clip(0, 255).astype(np.uint8), "RGBA")
+
+
+def ghost_of(im, size):
+    """The checker's ghost measure at 1x (where it is judged; at 4x a double reads ~25 % lower)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from aimon_anim_check import measure
+    m = measure(np.asarray(premultiplied_resize(im, size)))
+    return m["ghost"] if m else 1.0
+
+
+def refine_mode(args, form, out):
+    import tempfile
+    frames, ms = load_apng_timed(out / "clips" / f"{args.refine}@4x.png")
+    H = form["body_height"] * SCALE
+    feats = [features(f) for f in frames]
+    steps = [math.hypot(b["cx"] - a["cx"], 0) for a, b in zip(feats, feats[1:])]
+    cy = []
+    for f in frames:
+        al = np.asarray(f)[..., 3] >= SOLID
+        ys, xs = np.nonzero(al)
+        cy.append((xs.mean(), ys.mean()))
+    steps = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(cy, cy[1:])]
+    med = float(np.median(steps)) if steps else 0
+    exe, model = rife_paths()
+    new_f, new_ms, added = [frames[0]], [], 0
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        for i, step in enumerate(steps):
+            need = max(math.ceil(step / (args.max_step * H)) - 1, 1 if med and step > 2.5 * med else 0)
+            need = min(need, 3)
+            share = max(33, round(ms[i] / (need + 1)))
+            new_ms.append(share)
+            mids = [rife_between(frames[i], frames[i + 1], k / (need + 1), work, exe, model) for k in range(1, need + 1)]
+            kept = [m for m in mids if ghost_of(m, tuple(form["canvas"])) <= 0.06]   # a double is worse than a bigger step
+            share = max(33, round(ms[i] / (len(kept) + 1)))
+            new_ms[-1] = share
+            for m in kept:
+                new_f.append(m)
+                new_ms.append(share)
+                added += 1
+            new_f.append(frames[i + 1])
+        new_ms.append(ms[-1])
+    print(f"{args.refine}: {added} in-between(s) added by RIFE")
+    write_clip(new_f, form, args.refine, out, new_ms)
+    return f"art/{form['id']}/clips/{args.refine}.png"
 
 
 def load_apng(path):
@@ -215,20 +345,23 @@ def main():
     ap.add_argument("clip", nargs="?")
     ap.add_argument("--grid", default="2x2")
     ap.add_argument("--ms", default="100", help="one duration for every drawing, or a comma list")
-    ap.add_argument("--scale", choices=["first", "median"], default="median")
-    ap.add_argument("--anchor", choices=["front", "contact", "centroid", "sheet"], default="contact")
+    ap.add_argument("--scale", choices=["first", "median", "last"], default="median")
+    ap.add_argument("--last-hub", help="the approved pose the last cell shows (--scale last, --anchor top)")
+    ap.add_argument("--anchor", choices=["front", "contact", "centroid", "sheet", "top"], default="contact")
     ap.add_argument("--first-hub", default="stand", help="the approved pose cell 1 shows (scale and toes): stand, sit, lie, hang, ready")
     ap.add_argument("--order", help="cell numbers in play order, e.g. 1,2,3,4,3,2")
     ap.add_argument("--breath", action="store_true")
     ap.add_argument("--reverse", help="with --as: play this existing clip backwards")
     ap.add_argument("--sway", action="store_true")
+    ap.add_argument("--refine", help="add RIFE in-betweens where this existing clip jumps")
+    ap.add_argument("--max-step", type=float, default=0.045, help="--refine: largest body move per drawing (x body_height)")
     ap.add_argument("--hub", default="stand", help="--breath: the hub drawing to breathe (stand, sit, lie, ready)")
     ap.add_argument("--as", dest="as_clip", help="the clip id written (--breath, --reverse, --sway)")
     ap.add_argument("--drawings", type=int, default=12)
     ap.add_argument("--ms-breath", type=int, default=200)
     ap.add_argument("--amount", type=float, default=0.015)
     args = ap.parse_args()
-    derived = args.breath or args.sway or args.reverse
+    derived = args.breath or args.sway or args.reverse or args.refine
     if derived:   # positional: species form
         args.species, args.form = args.sheet, args.species
     sp_path = Path(args.species)
@@ -243,6 +376,9 @@ def main():
     elif args.sway:
         rel = sway_mode(args, form, out)
         clip = args.as_clip or "hang_loop"
+    elif args.refine:
+        rel = refine_mode(args, form, out)
+        clip = args.refine
     elif args.reverse:
         if not args.as_clip:
             sys.exit("--reverse needs --as CLIP")

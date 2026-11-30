@@ -2715,6 +2715,20 @@ Kim: "currently aimon not visible. also, aimon frequently walk ouside screen the
 - Lessons: a fail-closed lease needs retries inside its window, not one attempt per window. Never leave Kim running
   a build made from uncommitted work; restart into master after such work lands.
 
+### Nyamo's clips in bulk: what the checker got wrong, and RIFE (2026-12-01)
+
+A Sonnet worker made 27 ChatGPT sheets (the plan in `art/nyamo/clips.plan.json`); 23 of its 28 clips failed. Reviewed:
+identity was fine everywhere, so the standard was partly wrong. Fixed: six clips labelled planted move their feet by
+nature (turn, stretch, react_tap, skill, faint, hit_light; battle_enter later); the colour test compared colour
+proportions, which any new pose changes, and is now off-palette pixels (0-0.9 % on all clips); the planted 6 % jump
+limit was applied to hops and runs (moving clips 9 %; the accepted cat routines reach 10 % at p90); the drawing cap
+now follows the 33 ms cadence so in-betweens fit; the start-at-pivot test only for clips that start standing; run is
+a loop between walks. Real faults fixed in assembly: RIFE in-betweens where a drawing jumps (`--refine`, ghosts
+measured at 1x and dropped), whole-clip shifts off the cell edge, `top` anchoring for being lifted and put down,
+scaling from any hub. 32 of 37 pass; attack_heavy, guard, hit_heavy, faint and victory have jumps inside ChatGPT's
+sheets and are redone with more drawings. Lesson: review a delegated batch for metric faults before redoing art; a
+check that fails good art is a bug.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)

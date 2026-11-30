@@ -1,76 +1,409 @@
 {
-  "about": "How Nyamo's (stage 2) clips are produced: one ChatGPT sprite sheet per clip from the approved drawings (docs/ANIMATION.md 8). Derived clips use the approved drawings directly. Every assembled clip must pass tools/aimon_anim_check.py.",
-  "template": "Create a {shape} image. The attached picture(s) are approved poses of my ORIGINAL character Nyamo ({attached}). Make a sprite sheet of {n} drawings of exactly this character {action}, in a grid of {cols} columns x {rows} rows, read left to right then top to bottom. Every cell the same size with clear empty gutters; the character at the same scale and on the same ground line in every cell, in three-quarter view facing the viewer's LEFT{facing_note}. {detail} Same colours, proportions, line art and flat cel shading as the references. Transparent background. No floor, no shadow, no glow, no effects, no text, no numbers, no borders.",
-  "shapes": {"2x2": "SQUARE", "3x2": "LANDSCAPE (3:2)", "4x2": "LANDSCAPE (3:2)", "5x2": "LANDSCAPE (3:2)", "4x3": "LANDSCAPE (3:2)"},
-  "sources": {
-    "stand": "assets/species/nyamo/art/nyamo/source/chatgpt-stand.png",
-    "sit": "assets/species/nyamo/art/nyamo/source/sit.png",
-    "lie": "assets/species/nyamo/art/nyamo/source/lie.png",
-    "hang": "assets/species/nyamo/art/nyamo/source/hang.png",
-    "ready": "assets/species/nyamo/art/nyamo/source/ready.png"
+ "about": "How Nyamo's (stage 2) clips are produced: one ChatGPT sprite sheet per clip from the approved drawings (docs/ANIMATION.md 8). Derived clips use the approved drawings directly. Every assembled clip must pass tools/aimon_anim_check.py.",
+ "template": "Create a {shape} image. The attached picture(s) are approved poses of my ORIGINAL character Nyamo ({attached}). Make a sprite sheet of {n} drawings of exactly this character {action}, in a grid of {cols} columns x {rows} rows, read left to right then top to bottom. Every cell the same size with clear empty gutters; the character at the same scale and on the same ground line in every cell, in three-quarter view facing the viewer's LEFT{facing_note}. {detail} Same colours, proportions, line art and flat cel shading as the references. Transparent background. No floor, no shadow, no glow, no effects, no text, no numbers, no borders.",
+ "shapes": {
+  "2x2": "SQUARE",
+  "3x2": "LANDSCAPE (3:2)",
+  "4x2": "LANDSCAPE (3:2)",
+  "5x2": "LANDSCAPE (3:2)",
+  "4x3": "LANDSCAPE (3:2)"
+ },
+ "sources": {
+  "stand": "assets/species/nyamo/art/nyamo/source/chatgpt-stand.png",
+  "sit": "assets/species/nyamo/art/nyamo/source/sit.png",
+  "lie": "assets/species/nyamo/art/nyamo/source/lie.png",
+  "hang": "assets/species/nyamo/art/nyamo/source/hang.png",
+  "ready": "assets/species/nyamo/art/nyamo/source/ready.png"
+ },
+ "derived": {
+  "idle_breath": "--breath (stand)",
+  "idle_sit": "--breath --hub sit",
+  "sleep_loop": "--breath --hub lie --ms-breath 400 --amount 0.02",
+  "battle_idle": "--breath --hub ready --drawings 10 --ms-breath 110 --amount 0.02",
+  "hang_loop": "--sway",
+  "stand_up": "--reverse sit_down --ms 83,83,83,83,83,100",
+  "get_up": "--reverse lie_down --ms 80 (after lie_down exists)"
+ },
+ "done": [
+  "walk",
+  "sit_down"
+ ],
+ "clips": [
+  {
+   "id": "blink",
+   "grid": "2x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "anchor": "front",
+   "scale": "first",
+   "ms": "60,50,60,50",
+   "action": "BLINKING",
+   "detail": "1 exactly as the reference, eyes open. 2 eyelids half closed. 3 eyes fully closed (soft curved lines). 4 eyelids half open. Only the eyelids change: the body, head, ears, tail and paws are identical in all four drawings."
   },
-  "derived": {
-    "idle_breath": "--breath (stand)", "idle_sit": "--breath --hub sit", "sleep_loop": "--breath --hub lie --ms-breath 400 --amount 0.02",
-    "battle_idle": "--breath --hub ready --drawings 10 --ms-breath 110 --amount 0.02", "hang_loop": "--sway",
-    "stand_up": "--reverse sit_down --ms 83,83,83,83,83,100", "get_up": "--reverse lie_down --ms 80 (after lie_down exists)"
+  {
+   "id": "look_around",
+   "grid": "5x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "anchor": "front",
+   "scale": "first",
+   "ms": "120",
+   "action": "LOOKING AROUND curiously",
+   "detail": "1 exactly as the reference. 2-3 the head turns toward the viewer, the body follows a little later. 4-5 looking up and to the right, ears perked, held. 6-7 the head comes back. 8-9 a quick glance down to the left. 10 back to the reference pose. The paws never move."
   },
-  "done": ["walk", "sit_down"],
-  "clips": [
-    {"id": "blink", "grid": "2x2", "attach": ["stand"], "first": "stand", "anchor": "front", "scale": "first", "ms": "60,50,60,50",
-     "action": "BLINKING", "detail": "1 exactly as the reference, eyes open. 2 eyelids half closed. 3 eyes fully closed (soft curved lines). 4 eyelids half open. Only the eyelids change: the body, head, ears, tail and paws are identical in all four drawings."},
-    {"id": "look_around", "grid": "5x2", "attach": ["stand"], "first": "stand", "anchor": "front", "scale": "first", "ms": "120",
-     "action": "LOOKING AROUND curiously", "detail": "1 exactly as the reference. 2-3 the head turns toward the viewer, the body follows a little later. 4-5 looking up and to the right, ears perked, held. 6-7 the head comes back. 8-9 a quick glance down to the left. 10 back to the reference pose. The paws never move."},
-    {"id": "turn", "grid": "3x2", "attach": ["stand"], "first": "stand", "anchor": "contact", "scale": "first", "ms": "70",
-     "action": "TURNING AROUND on the spot to face the other way", "facing_note": " at the start, and facing the viewer's RIGHT at the end", "detail": "1 exactly as the reference, facing left. 2 the head turns toward the viewer first. 3 the shoulders follow, front view of the face. 4 the hips swing round, the tail sweeps. 5 nearly facing right. 6 the exact mirror image of the reference, three-quarter view facing the viewer's RIGHT."},
-    {"id": "run", "grid": "3x2", "attach": ["stand"], "first": "stand", "anchor": "centroid", "scale": "median", "ms": "70",
-     "action": "RUNNING (one full gallop cycle, in place, no forward travel)", "detail": "1 gathered: all four paws under the body. 2 the hind legs push, front legs reach forward. 3 fully extended, a short moment of flight. 4 the front paws land. 5 the hind legs swing forward under the body. 6 gathered again, ready to repeat. Ears back a little, the tail streaming behind."},
-    {"id": "walk_start", "grid": "2x2", "attach": ["stand"], "first": "stand", "anchor": "sheet", "scale": "first", "ms": "50",
-     "action": "STARTING TO WALK", "detail": "1 exactly as the reference. 2 the weight shifts forward onto the front legs. 3 the near front paw lifts for the first step. 4 the first step lands: a walking contact pose (near front leg forward, far hind leg back)."},
-    {"id": "walk_stop", "grid": "2x2", "attach": ["stand"], "first": "stand", "anchor": "sheet", "scale": "median", "ms": "60",
-     "action": "STOPPING FROM A WALK", "detail": "1 a walking contact pose (near front leg forward, far hind leg back). 2 the back leg comes forward, the body slows. 3 standing, head and tail still swinging a little past the stop. 4 standing exactly as the reference."},
-    {"id": "lie_down", "grid": "4x2", "attach": ["sit", "lie"], "first": "sit", "anchor": "front", "scale": "first", "ms": "90",
-     "action": "LYING DOWN from sitting to a sleepy loaf", "detail": "1 sitting exactly as the first picture. 2 the front paws slide forward a little. 3 the chest lowers. 4 the elbows fold, the chest touches down. 5 the hips settle. 6 the paws tuck under. 7 the chin sinks onto the ruff, eyes closing. 8 lying exactly as the second picture, eyes closed."},
-    {"id": "sleep_shift", "grid": "4x2", "attach": ["lie"], "first": "lie", "anchor": "front", "scale": "first", "ms": "250",
-     "action": "SHIFTING IN HER SLEEP", "detail": "Asleep the whole time, eyes closed. 1 exactly as the reference. 2 an ear twitches. 3 the near front paw stretches out a little. 4 the paw curls back in. 5 the head nuzzles deeper into the ruff. 6 the tail tip flicks. 7 the tail settles. 8 exactly as the reference."},
-    {"id": "wake", "grid": "4x2", "attach": ["lie"], "first": "lie", "anchor": "front", "scale": "first", "ms": "130",
-     "action": "WAKING UP while still lying down", "detail": "1 exactly as the reference, asleep. 2 an ear moves. 3 the eyes flutter half open. 4 the eyes open, sleepy. 5 the head lifts off the ruff. 6 a slow blink. 7 the eyes wide open, looking ahead. 8 awake and alert but still lying in the same loaf."},
-    {"id": "yawn", "grid": "5x2", "attach": ["sit"], "first": "sit", "anchor": "front", "scale": "first", "ms": "130",
-     "action": "YAWNING while sitting", "detail": "1 exactly as the reference. 2 the eyes squint, the head tilts back. 3 the mouth opens. 4 a big wide yawn, eyes shut, ears back. 5 hold the widest yawn. 6 the mouth closing. 7 a little smack of the lips. 8 a slow blink. 9 settling. 10 exactly as the reference."},
-    {"id": "stretch", "grid": "4x3", "attach": ["stand"], "first": "stand", "anchor": "sheet", "scale": "first", "ms": "140",
-     "action": "STRETCHING like a cat", "detail": "1 exactly as the reference. 2-4 the front legs walk forward and the chest lowers into a long front stretch, rump high, tail up. 5 hold the front stretch, eyes closed. 6-8 the body rocks forward into a back-leg stretch, one hind leg extended behind. 9 hold. 10-11 the hind leg comes back, the body rises. 12 exactly as the reference."},
-    {"id": "groom", "grid": "4x3", "attach": ["sit"], "first": "sit", "anchor": "front", "scale": "first", "ms": "150",
-     "action": "GROOMING while sitting", "detail": "1 exactly as the reference. 2 the near front paw lifts to the mouth. 3-4 licking the paw, eyes closed. 5-7 washing the face with the paw in two strokes over the ear. 8 licking the paw again. 9 the paw lowers. 10 a little head shake. 11 settling. 12 exactly as the reference. The far front paw never moves."},
-    {"id": "react_tap", "grid": "4x2", "attach": ["stand"], "first": "stand", "anchor": "sheet", "scale": "first", "ms": "70",
-     "action": "BEING TAPPED: a tiny surprise, then a curious look at the viewer", "detail": "1 exactly as the reference. 2 eyes wide, ears up, a tiny flinch. 3 a small hop up in place. 4 landing. 5 the head turns to look at the viewer. 6 a curious head tilt. 7 the head comes back. 8 exactly as the reference."},
-    {"id": "happy", "grid": "5x2", "attach": ["stand"], "first": "stand", "anchor": "sheet", "scale": "first", "ms": "75",
-     "action": "HOPPING WITH JOY (a happy little jump in place)", "detail": "1 exactly as the reference. 2 a crouch to jump, eyes happy. 3 pushing off. 4 in the air, legs tucked, a big smile. 5 the top of the hop. 6 coming down. 7 landing, a soft squash. 8 recovering, tail wagging. 9 settling. 10 exactly as the reference. Draw the hop's height: the feet leave the ground line in 4-6."},
-    {"id": "wave", "grid": "5x2", "attach": ["sit"], "first": "sit", "anchor": "front", "scale": "first", "ms": "100",
-     "action": "WAVING HELLO while sitting", "detail": "1 exactly as the reference. 2 the near front paw lifts. 3 the paw raised high beside the face, a smile. 4 the paw waves to the left. 5 to the right. 6 to the left. 7 to the right. 8 the paw lowers. 9 almost down. 10 exactly as the reference. The far front paw stays planted."},
-    {"id": "grab_start", "grid": "2x2", "attach": ["stand", "hang"], "first": "stand", "anchor": "sheet", "scale": "first", "ms": "45",
-     "action": "BEING PICKED UP by the scruff (do NOT draw any hand or person)", "detail": "1 standing exactly as the first picture. 2 lifted slightly, front paws just leaving the ground, surprised. 3 lifted higher, the legs starting to dangle. 4 hanging exactly as the second picture."},
-    {"id": "land", "grid": "3x2", "attach": ["hang", "stand"], "first": "hang", "anchor": "sheet", "scale": "first", "ms": "60",
-     "action": "BEING PUT DOWN and landing (do NOT draw any hand or person)", "detail": "1 hanging exactly as the first picture. 2 lowered, the paws reaching for the ground. 3 the paws touch down. 4 a soft squash on landing. 5 recovering. 6 standing exactly as the second picture."},
-    {"id": "battle_enter", "grid": "3x2", "attach": ["stand", "ready"], "first": "stand", "anchor": "front", "scale": "first", "ms": "100",
-     "action": "GETTING READY TO BATTLE", "detail": "1 standing exactly as the first picture. 2 ears perk up, eyes narrow. 3 the body lowers. 4 the weight moves forward. 5 the tail rises into an S. 6 the battle stance exactly as the second picture."},
-    {"id": "attack_light", "grid": "4x2", "attach": ["ready"], "first": "ready", "anchor": "sheet", "scale": "first", "ms": "75",
-     "action": "doing a QUICK PAW SWIPE attack toward the left", "detail": "1 exactly as the reference. 2 crouching lower (wind-up). 3 the near paw drawn back. 4 lunging forward to the left. 5 IMPACT: the paw swiped fully forward, eyes fierce. 6 holding the swipe. 7 recoiling back. 8 exactly as the reference."},
-    {"id": "attack_heavy", "grid": "4x3", "attach": ["ready"], "first": "ready", "anchor": "sheet", "scale": "first", "ms": "85",
-     "action": "doing a HEAVY POUNCE attack toward the left", "detail": "1 exactly as the reference. 2-3 a deep crouch, the rump wiggling (wind-up). 4 springing up and forward. 5 in the air, both front paws raised. 6 coming down. 7 IMPACT: both front paws slam down to the left. 8 holding. 9 bouncing back. 10-11 recovering. 12 exactly as the reference."},
-    {"id": "skill", "grid": "4x3", "attach": ["ready"], "first": "ready", "anchor": "sheet", "scale": "first", "ms": "100",
-     "action": "using a SPECIAL MOVE (body pose only; the magic effect is drawn separately, so draw NO effect, sparkle or light)", "detail": "1 exactly as the reference. 2-3 rising up onto the hind legs, eyes closed in focus. 4-5 the front paws gather together at the chest, the tail curls high. 6 a deep breath. 7 the eyes open. 8 IMPACT: thrusting both front paws forward to the left, as if releasing energy. 9 holding the cast. 10-11 dropping back onto all fours. 12 exactly as the reference."},
-    {"id": "guard", "grid": "3x2", "attach": ["ready"], "first": "ready", "anchor": "front", "scale": "first", "ms": "80",
-     "action": "GUARDING by curling up defensively", "detail": "1 exactly as the reference. 2 ducking the head. 3 curled into a tight ball, ruff forward, eyes shut. 4 holding the curl. 5 uncurling. 6 exactly as the reference."},
-    {"id": "hit_light", "grid": "2x2", "attach": ["ready"], "first": "ready", "anchor": "sheet", "scale": "first", "ms": "60",
-     "action": "TAKING A LIGHT HIT from the left", "detail": "1 exactly as the reference. 2 flinching back to the right a little, eyes squeezed shut. 3 shaking it off. 4 exactly as the reference."},
-    {"id": "hit_heavy", "grid": "4x2", "attach": ["ready"], "first": "ready", "anchor": "sheet", "scale": "first", "ms": "65",
-     "action": "TAKING A HEAVY HIT from the left", "detail": "1 exactly as the reference. 2 knocked back to the right, eyes shut, ears flat. 3 sliding further right, paws scrambling. 4 skidding to a stop. 5 shaking the head. 6 rising. 7 stepping back into position. 8 exactly as the reference."},
-    {"id": "faint", "grid": "5x2", "attach": ["ready", "lie"], "first": "ready", "anchor": "sheet", "scale": "first", "ms": "110",
-     "action": "FAINTING after losing a battle (cute, not violent)", "detail": "1 the battle stance exactly as the first picture. 2 wobbling, eyes going dizzy. 3 swaying back. 4 the legs giving way. 5 sitting down heavily. 6 tipping over onto her side. 7 lying on her side. 8 the tail flops. 9 eyes closed, lying still. 10 lying on her side, eyes closed (the second picture shows her lying for size and colours)."},
-    {"id": "victory", "grid": "4x3", "attach": ["ready", "stand"], "first": "ready", "anchor": "sheet", "scale": "first", "ms": "100",
-     "action": "CELEBRATING A WIN", "detail": "1 the battle stance exactly as the first picture. 2 standing up proudly. 3 a crouch. 4 a joyful hop. 5 the top of the hop, eyes happy. 6 landing. 7 a little spin of joy, face toward the viewer. 8 back facing left. 9 chest puffed out, ruff fluffed. 10 a proud wink. 11 settling. 12 standing exactly as the second picture."},
-    {"id": "evolve_out", "grid": "5x2", "attach": ["stand"], "first": "stand", "anchor": "sheet", "scale": "first", "ms": "100",
-     "action": "BEGINNING TO EVOLVE: her body turns into a smooth solid white-gold silhouette", "detail": "1 exactly as the reference. 2 eyes closed, the body still. 3-4 her colours begin to fade toward pale gold from the paws up. 5-6 most of her is pale gold, the line art fading. 7-8 an almost even white-gold silhouette of her shape. 9-10 a plain solid white-gold silhouette of exactly her shape. Every drawing fully opaque: no transparency, no glow, no particles."},
-    {"id": "evolve_in", "grid": "5x2", "attach": ["stand"], "first": "stand", "anchor": "sheet", "scale": "median", "ms": "100",
-     "action": "FINISHING HER EVOLUTION from a small round baby into this form", "detail": "1 a plain solid white-gold silhouette of a small round fluffball kitten with big ears (her baby form), smaller than her. 2-4 the silhouette grows and reshapes into her shape. 5-6 a solid white-gold silhouette of exactly her shape. 7-8 her colours and line art fill in from the head down. 9 nearly complete. 10 exactly as the reference, eyes open. Every drawing fully opaque: no transparency, no glow, no particles."}
-  ]
+  {
+   "id": "turn",
+   "grid": "3x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "anchor": "contact",
+   "scale": "first",
+   "ms": "70",
+   "action": "TURNING AROUND on the spot to face the other way",
+   "facing_note": " at the start, and facing the viewer's RIGHT at the end",
+   "detail": "1 exactly as the reference, facing left. 2 the head turns toward the viewer first. 3 the shoulders follow, front view of the face. 4 the hips swing round, the tail sweeps. 5 nearly facing right. 6 the exact mirror image of the reference, three-quarter view facing the viewer's RIGHT."
+  },
+  {
+   "id": "run",
+   "grid": "3x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "anchor": "centroid",
+   "scale": "median",
+   "ms": "70",
+   "action": "RUNNING (one full gallop cycle, in place, no forward travel)",
+   "detail": "1 gathered: all four paws under the body. 2 the hind legs push, front legs reach forward. 3 fully extended, a short moment of flight. 4 the front paws land. 5 the hind legs swing forward under the body. 6 gathered again, ready to repeat. Ears back a little, the tail streaming behind."
+  },
+  {
+   "id": "walk_start",
+   "grid": "2x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "anchor": "sheet",
+   "scale": "first",
+   "ms": "50",
+   "action": "STARTING TO WALK",
+   "detail": "1 exactly as the reference. 2 the weight shifts forward onto the front legs. 3 the near front paw lifts for the first step. 4 the first step lands: a walking contact pose (near front leg forward, far hind leg back)."
+  },
+  {
+   "id": "walk_stop",
+   "grid": "2x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "anchor": "sheet",
+   "scale": "median",
+   "ms": "60",
+   "action": "STOPPING FROM A WALK",
+   "detail": "1 a walking contact pose (near front leg forward, far hind leg back). 2 the back leg comes forward, the body slows. 3 standing, head and tail still swinging a little past the stop. 4 standing exactly as the reference."
+  },
+  {
+   "id": "lie_down",
+   "grid": "4x2",
+   "attach": [
+    "sit",
+    "lie"
+   ],
+   "first": "sit",
+   "anchor": "front",
+   "scale": "first",
+   "ms": "90",
+   "action": "LYING DOWN from sitting to a sleepy loaf",
+   "detail": "1 sitting exactly as the first picture. 2 the front paws slide forward a little. 3 the chest lowers. 4 the elbows fold, the chest touches down. 5 the hips settle. 6 the paws tuck under. 7 the chin sinks onto the ruff, eyes closing. 8 lying exactly as the second picture, eyes closed."
+  },
+  {
+   "id": "sleep_shift",
+   "grid": "4x2",
+   "attach": [
+    "lie"
+   ],
+   "first": "lie",
+   "anchor": "front",
+   "scale": "first",
+   "ms": "250",
+   "action": "SHIFTING IN HER SLEEP",
+   "detail": "Asleep the whole time, eyes closed. 1 exactly as the reference. 2 an ear twitches. 3 the near front paw stretches out a little. 4 the paw curls back in. 5 the head nuzzles deeper into the ruff. 6 the tail tip flicks. 7 the tail settles. 8 exactly as the reference."
+  },
+  {
+   "id": "wake",
+   "grid": "4x2",
+   "attach": [
+    "lie"
+   ],
+   "first": "lie",
+   "anchor": "front",
+   "scale": "first",
+   "ms": "130",
+   "action": "WAKING UP while still lying down",
+   "detail": "1 exactly as the reference, asleep. 2 an ear moves. 3 the eyes flutter half open. 4 the eyes open, sleepy. 5 the head lifts off the ruff. 6 a slow blink. 7 the eyes wide open, looking ahead. 8 awake and alert but still lying in the same loaf."
+  },
+  {
+   "id": "yawn",
+   "grid": "5x2",
+   "attach": [
+    "sit"
+   ],
+   "first": "sit",
+   "anchor": "front",
+   "scale": "first",
+   "ms": "130",
+   "action": "YAWNING while sitting",
+   "detail": "1 exactly as the reference. 2 the eyes squint, the head tilts back. 3 the mouth opens. 4 a big wide yawn, eyes shut, ears back. 5 hold the widest yawn. 6 the mouth closing. 7 a little smack of the lips. 8 a slow blink. 9 settling. 10 exactly as the reference."
+  },
+  {
+   "id": "stretch",
+   "grid": "4x3",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "anchor": "sheet",
+   "scale": "first",
+   "ms": "140",
+   "action": "STRETCHING like a cat",
+   "detail": "1 exactly as the reference. 2-4 the front legs walk forward and the chest lowers into a long front stretch, rump high, tail up. 5 hold the front stretch, eyes closed. 6-8 the body rocks forward into a back-leg stretch, one hind leg extended behind. 9 hold. 10-11 the hind leg comes back, the body rises. 12 exactly as the reference."
+  },
+  {
+   "id": "groom",
+   "grid": "4x3",
+   "attach": [
+    "sit"
+   ],
+   "first": "sit",
+   "anchor": "front",
+   "scale": "first",
+   "ms": "150",
+   "action": "GROOMING while sitting",
+   "detail": "1 exactly as the reference. 2 the near front paw lifts to the mouth. 3-4 licking the paw, eyes closed. 5-7 washing the face with the paw in two strokes over the ear. 8 licking the paw again. 9 the paw lowers. 10 a little head shake. 11 settling. 12 exactly as the reference. The far front paw never moves."
+  },
+  {
+   "id": "react_tap",
+   "grid": "4x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "anchor": "sheet",
+   "scale": "first",
+   "ms": "70",
+   "action": "BEING TAPPED: a tiny surprise, then a curious look at the viewer",
+   "detail": "1 exactly as the reference. 2 eyes wide, ears up, a tiny flinch. 3 a small hop up in place. 4 landing. 5 the head turns to look at the viewer. 6 a curious head tilt. 7 the head comes back. 8 exactly as the reference."
+  },
+  {
+   "id": "happy",
+   "grid": "5x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "anchor": "sheet",
+   "scale": "first",
+   "ms": "75",
+   "action": "HOPPING WITH JOY (a happy little jump in place)",
+   "detail": "1 exactly as the reference. 2 a crouch to jump, eyes happy. 3 pushing off. 4 in the air, legs tucked, a big smile. 5 the top of the hop. 6 coming down. 7 landing, a soft squash. 8 recovering, tail wagging. 9 settling. 10 exactly as the reference. Draw the hop's height: the feet leave the ground line in 4-6."
+  },
+  {
+   "id": "wave",
+   "grid": "5x2",
+   "attach": [
+    "sit"
+   ],
+   "first": "sit",
+   "anchor": "front",
+   "scale": "first",
+   "ms": "100",
+   "action": "WAVING HELLO while sitting",
+   "detail": "1 exactly as the reference. 2 the near front paw lifts. 3 the paw raised high beside the face, a smile. 4 the paw waves to the left. 5 to the right. 6 to the left. 7 to the right. 8 the paw lowers. 9 almost down. 10 exactly as the reference. The far front paw stays planted."
+  },
+  {
+   "id": "grab_start",
+   "grid": "2x2",
+   "attach": [
+    "stand",
+    "hang"
+   ],
+   "first": "stand",
+   "anchor": "top",
+   "scale": "first",
+   "ms": "45",
+   "action": "BEING PICKED UP by the scruff (do NOT draw any hand or person)",
+   "detail": "1 standing exactly as the first picture. 2 lifted slightly, front paws just leaving the ground, surprised. 3 lifted higher, the legs starting to dangle. 4 hanging exactly as the second picture.",
+   "last": "hang"
+  },
+  {
+   "id": "land",
+   "grid": "3x2",
+   "attach": [
+    "hang",
+    "stand"
+   ],
+   "first": "hang",
+   "anchor": "top",
+   "scale": "last",
+   "ms": "60",
+   "action": "BEING PUT DOWN and landing (do NOT draw any hand or person)",
+   "detail": "1 hanging exactly as the first picture. 2 lowered, the paws reaching for the ground. 3 the paws touch down. 4 a soft squash on landing. 5 recovering. 6 standing exactly as the second picture.",
+   "last": "stand"
+  },
+  {
+   "id": "battle_enter",
+   "grid": "3x2",
+   "attach": [
+    "stand",
+    "ready"
+   ],
+   "first": "stand",
+   "anchor": "sheet",
+   "scale": "first",
+   "ms": "100",
+   "action": "GETTING READY TO BATTLE",
+   "detail": "1 standing exactly as the first picture. 2 ears perk up, eyes narrow. 3 the body lowers. 4 the weight moves forward. 5 the tail rises into an S. 6 the battle stance exactly as the second picture."
+  },
+  {
+   "id": "attack_light",
+   "grid": "4x2",
+   "attach": [
+    "ready"
+   ],
+   "first": "ready",
+   "anchor": "sheet",
+   "scale": "first",
+   "ms": "75",
+   "action": "doing a QUICK PAW SWIPE attack toward the left",
+   "detail": "1 exactly as the reference. 2 crouching lower (wind-up). 3 the near paw drawn back. 4 lunging forward to the left. 5 IMPACT: the paw swiped fully forward, eyes fierce. 6 holding the swipe. 7 recoiling back. 8 exactly as the reference."
+  },
+  {
+   "id": "attack_heavy",
+   "grid": "4x3",
+   "attach": [
+    "ready"
+   ],
+   "first": "ready",
+   "anchor": "sheet",
+   "scale": "first",
+   "ms": "85",
+   "action": "doing a HEAVY POUNCE attack toward the left",
+   "detail": "1 exactly as the reference. 2-3 a deep crouch, the rump wiggling (wind-up). 4 springing up and forward. 5 in the air, both front paws raised. 6 coming down. 7 IMPACT: both front paws slam down to the left. 8 holding. 9 bouncing back. 10-11 recovering. 12 exactly as the reference."
+  },
+  {
+   "id": "skill",
+   "grid": "4x3",
+   "attach": [
+    "ready"
+   ],
+   "first": "ready",
+   "anchor": "sheet",
+   "scale": "first",
+   "ms": "100",
+   "action": "using a SPECIAL MOVE (body pose only; the magic effect is drawn separately, so draw NO effect, sparkle or light)",
+   "detail": "1 exactly as the reference. 2-3 rising up onto the hind legs, eyes closed in focus. 4-5 the front paws gather together at the chest, the tail curls high. 6 a deep breath. 7 the eyes open. 8 IMPACT: thrusting both front paws forward to the left, as if releasing energy. 9 holding the cast. 10-11 dropping back onto all fours. 12 exactly as the reference."
+  },
+  {
+   "id": "guard",
+   "grid": "3x2",
+   "attach": [
+    "ready"
+   ],
+   "first": "ready",
+   "anchor": "front",
+   "scale": "first",
+   "ms": "80",
+   "action": "GUARDING by curling up defensively",
+   "detail": "1 exactly as the reference. 2 ducking the head. 3 curled into a tight ball, ruff forward, eyes shut. 4 holding the curl. 5 uncurling. 6 exactly as the reference."
+  },
+  {
+   "id": "hit_light",
+   "grid": "2x2",
+   "attach": [
+    "ready"
+   ],
+   "first": "ready",
+   "anchor": "sheet",
+   "scale": "first",
+   "ms": "60",
+   "action": "TAKING A LIGHT HIT from the left",
+   "detail": "1 exactly as the reference. 2 flinching back to the right a little, eyes squeezed shut. 3 shaking it off. 4 exactly as the reference."
+  },
+  {
+   "id": "hit_heavy",
+   "grid": "4x2",
+   "attach": [
+    "ready"
+   ],
+   "first": "ready",
+   "anchor": "sheet",
+   "scale": "first",
+   "ms": "65",
+   "action": "TAKING A HEAVY HIT from the left",
+   "detail": "1 exactly as the reference. 2 knocked back to the right, eyes shut, ears flat. 3 sliding further right, paws scrambling. 4 skidding to a stop. 5 shaking the head. 6 rising. 7 stepping back into position. 8 exactly as the reference."
+  },
+  {
+   "id": "faint",
+   "grid": "5x2",
+   "attach": [
+    "ready",
+    "lie"
+   ],
+   "first": "ready",
+   "anchor": "sheet",
+   "scale": "first",
+   "ms": "110",
+   "action": "FAINTING after losing a battle (cute, not violent)",
+   "detail": "1 the battle stance exactly as the first picture. 2 wobbling, eyes going dizzy. 3 swaying back. 4 the legs giving way. 5 sitting down heavily. 6 tipping over onto her side. 7 lying on her side. 8 the tail flops. 9 eyes closed, lying still. 10 lying on her side, eyes closed (the second picture shows her lying for size and colours)."
+  },
+  {
+   "id": "victory",
+   "grid": "4x3",
+   "attach": [
+    "ready",
+    "stand"
+   ],
+   "first": "ready",
+   "anchor": "sheet",
+   "scale": "first",
+   "ms": "100",
+   "action": "CELEBRATING A WIN",
+   "detail": "1 the battle stance exactly as the first picture. 2 standing up proudly. 3 a crouch. 4 a joyful hop. 5 the top of the hop, eyes happy. 6 landing. 7 a little spin of joy, face toward the viewer. 8 back facing left. 9 chest puffed out, ruff fluffed. 10 a proud wink. 11 settling. 12 standing exactly as the second picture."
+  },
+  {
+   "id": "evolve_out",
+   "grid": "5x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "anchor": "sheet",
+   "scale": "first",
+   "ms": "100",
+   "action": "BEGINNING TO EVOLVE: her body turns into a smooth solid white-gold silhouette",
+   "detail": "1 exactly as the reference. 2 eyes closed, the body still. 3-4 her colours begin to fade toward pale gold from the paws up. 5-6 most of her is pale gold, the line art fading. 7-8 an almost even white-gold silhouette of her shape. 9-10 a plain solid white-gold silhouette of exactly her shape. Every drawing fully opaque: no transparency, no glow, no particles."
+  },
+  {
+   "id": "evolve_in",
+   "grid": "5x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "anchor": "sheet",
+   "scale": "median",
+   "ms": "100",
+   "action": "FINISHING HER EVOLUTION from a small round baby into this form",
+   "detail": "1 a plain solid white-gold silhouette of a small round fluffball kitten with big ears (her baby form), smaller than her. 2-4 the silhouette grows and reshapes into her shape. 5-6 a solid white-gold silhouette of exactly her shape. 7-8 her colours and line art fill in from the head down. 9 nearly complete. 10 exactly as the reference, eyes open. Every drawing fully opaque: no transparency, no glow, no particles."
+  }
+ ],
+ "derived_commands": {
+  "get_up": "--reverse lie_down --as get_up --ms 70"
+ }
 }

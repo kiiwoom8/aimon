@@ -112,8 +112,30 @@ def change(m1, m2):
     return float(np.abs(m1["alpha"] - m2["alpha"])[union].mean()) if union.any() else 0.0
 
 
-def colour_shift(m1, m2):
-    return float(np.abs(m1["hist"] - m2["hist"]).sum() / 6.0)
+def palette(rgba):
+    """The set of 4-bit-per-channel colour bins the reference's body uses (bins under 0.05 % of its pixels ignored)."""
+    a = rgba[..., 3] >= 200
+    q = (rgba[..., :3][a] >> 4).astype(np.int32)
+    keys = q[:, 0] * 256 + q[:, 1] * 16 + q[:, 2]
+    counts = np.bincount(keys, minlength=4096)
+    present = counts > max(1, a.sum() * 0.0005)
+    grid = present.reshape(16, 16, 16)
+    near = grid.copy()   # +-1 bin in every channel counts as the same colour (shading, resampling)
+    for dr in (-1, 0, 1):
+        for dg in (-1, 0, 1):
+            for db in (-1, 0, 1):
+                near |= np.roll(np.roll(np.roll(grid, dr, 0), dg, 1), db, 2)
+    return near.reshape(-1)
+
+
+def off_palette(rgba, pal):
+    """Share of a drawing's body pixels (alpha >= 200) whose colour the reference never uses: identity drift, not pose."""
+    a = rgba[..., 3] >= 200
+    if not a.any():
+        return 0.0
+    q = (rgba[..., :3][a] >> 4).astype(np.int32)
+    keys = q[:, 0] * 256 + q[:, 1] * 16 + q[:, 2]
+    return float((~pal[keys]).mean())
 
 
 def check_clip(path, spec, form, limits, reference=None, cadence=None):
@@ -137,6 +159,7 @@ def check_clip(path, spec, form, limits, reference=None, cadence=None):
     # Timing (clips.json drawings / ms ranges, cadence holds)
     if spec:
         lo, hi = spec["drawings"]
+        hi = max(hi, sum(ms) // 33)   # in-betweens may add drawings down to the 33 ms cadence
         if not lo <= len(frames) <= hi:
             fail(f"{len(frames)} drawings, standard {lo}-{hi}")
         lo, hi = spec["ms"]
@@ -175,10 +198,11 @@ def check_clip(path, spec, form, limits, reference=None, cadence=None):
         cs = [dist(a["centroid"], b["centroid"]) / body for a, b in zip(ms_list, ms_list[1:])]
         if cs:
             worst = max(cs)
+            lim = limits["centroid_step"] if contact_mode == "planted" else limits.get("centroid_step_moving", limits["centroid_step"])
             res["metrics"]["centroid_step"] = round(worst, 3)
-            if worst > limits["centroid_step"]:
+            if worst > lim:
                 fail(f"body centre jumps {worst * body:.1f} px at drawing {int(np.argmax(cs)) + 1} "
-                     f"(limit {limits['centroid_step'] * body:.1f} px)")
+                     f"(limit {lim * body:.1f} px)")
     if contact_mode == "planted":
         ps = [dist(a["front"], b["front"]) / body for a, b in zip(ms_list, ms_list[1:])]
         total = max(dist(m["front"], ms_list[0]["front"]) for m in ms_list) / body
@@ -209,14 +233,16 @@ def check_clip(path, spec, form, limits, reference=None, cadence=None):
         if seam > limits["loop_seam_ratio"]:
             fail(f"loop seam: last -> first changes {seam:.1f}x the median step (limit {limits['loop_seam_ratio']})")
 
-    # Identity against the form's reference: scale (stand clips) and colour
+    # Identity against the form's reference: colours (off-palette pixels) and scale (stand clips)
     if reference is not None:
         ref = measure(reference)
-        if ref:
-            shifts = [colour_shift(m, ref) for m in ms_list]
-            res["metrics"]["colour_shift"] = round(max(shifts), 3)
-            if max(shifts) > limits["colour_shift"]:
-                fail(f"colours drift from the reference ({max(shifts):.0%} at drawing {int(np.argmax(shifts))})")
+        if ref and contact_mode != "free":   # evolution glows away from her colours on purpose
+            pal = palette(reference)
+            offs = [off_palette(f, pal) for f in frames]
+            res["metrics"]["off_palette"] = round(max(offs), 3)
+            if max(offs) > limits["off_palette"]:
+                fail(f"{max(offs):.0%} of drawing {int(np.argmax(offs))}'s body uses colours the reference does not "
+                     f"(limit {limits['off_palette']:.0%}): off-model colours")
             if spec and contact_mode != "free":
                 for end, m in (("from", ms_list[0]), ("to", ms_list[-1])):
                     if spec[end] == "stand" and not spec.get("mirror_end"):

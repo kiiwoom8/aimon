@@ -155,7 +155,7 @@
    "loop": false,
    "from": "stand",
    "to": "stand",
-   "contact": "planted",
+   "contact": "travel",
    "drawings": [
     5,
     10
@@ -188,8 +188,8 @@
    "id": "run",
    "category": "life",
    "loop": true,
-   "from": "stand",
-   "to": "stand",
+   "from": "walk",
+   "to": "walk",
    "contact": "travel",
    "drawings": [
     6,
@@ -198,7 +198,8 @@
    "ms": [
     330,
     600
-   ]
+   ],
+   "note": "A loop between walks (walk_start / walk_stop bridge it); its drawings are all in motion."
   },
   {
    "id": "walk_start",
@@ -371,7 +372,7 @@
    "loop": false,
    "from": "stand",
    "to": "stand",
-   "contact": "planted",
+   "contact": "travel",
    "drawings": [
     10,
     24
@@ -403,7 +404,7 @@
    "loop": false,
    "from": "stand",
    "to": "stand",
-   "contact": "planted",
+   "contact": "airborne",
    "drawings": [
     5,
     12
@@ -504,7 +505,7 @@
    "loop": false,
    "from": "stand",
    "to": "ready",
-   "contact": "planted",
+   "contact": "travel",
    "drawings": [
     5,
     10
@@ -571,7 +572,7 @@
    "loop": false,
    "from": "ready",
    "to": "ready",
-   "contact": "planted",
+   "contact": "airborne",
    "drawings": [
     9,
     20
@@ -605,7 +606,7 @@
    "loop": false,
    "from": "ready",
    "to": "ready",
-   "contact": "planted",
+   "contact": "travel",
    "drawings": [
     3,
     6
@@ -637,7 +638,7 @@
    "loop": false,
    "from": "ready",
    "to": "lie",
-   "contact": "planted",
+   "contact": "travel",
    "drawings": [
     6,
     14
@@ -699,7 +700,7 @@
   }
  ],
  "checks": {
-  "about": "Thresholds of tools/aimon_anim_check.py. Lengths are fractions of the form's body_height unless named _px. Calibrated on the bundled pet's 25 routines (2026-11-30, docs/ANIMATION.md 9).",
+  "about": "Thresholds of tools/aimon_anim_check.py. centroid_step is for planted clips, centroid_step_moving for travel and airborne ones (the accepted cat routines reach 0.10 at p90). Lengths are fractions of the form's body_height unless named _px. off_palette: share of body pixels whose colour is not in the reference drawing (pose-independent; evolve clips are exempt). Calibrated on the bundled pet's 25 routines (2026-11-30, docs/ANIMATION.md 9).",
   "pivot_step": 0.012,
   "pivot_total": 0.03,
   "centroid_step": 0.06,
@@ -708,8 +709,9 @@
   "pop_ratio": 3.5,
   "loop_seam_ratio": 1.6,
   "ghost_fraction": 0.07,
-  "colour_shift": 0.12,
-  "edge_px": 2
+  "edge_px": 2,
+  "off_palette": 0.1,
+  "centroid_step_moving": 0.09
  },
  "stages": {
   "about": "Canvas, pivot and body_height range per stage (docs/ANIMATION.md 2) and the clip groups each stage delivers.",
