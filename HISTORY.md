@@ -2950,6 +2950,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 154 | This commit | 11-30 | Tailmon | Report held poses as drawings, not keys (right-facing grab on Android); touch slop and lift (`tm_core_set_touch`); `tools/core_sim.c` in the release CI | Kim: "grabbing animation is not played" in the app |
 | 156 | This commit | 11-30 | Aimon | The phone's tap opens the PC bubble (`PetBubble`): same look and items, 이동 멈춤 (`nRoam`), 제자리로 (`nPlace`), PC로 보내기, 바로가기 편집 (`ShortcutsEditActivity`), Share → 바로가기 (`ShareActivity`) | Kim: "always sync options of pc to app including ui, 위치고정, pc 로 내보내기 etc" |
 | 155 | This commit | 11-30 | Aimon | Google sign-in accounts (`server-login/`, `loginStart`/`loginDone`/`loginPoll`), exp 1 per 60 s on a lit screen (`shownMs`, `credit_`), tray sign-in and EXP, Android sign-in and a 150 dp pet, Shift twice in text fields | Kim: "registration and login using google account", "1 exp per 60 secs", "bigger on mobile", "shift+shift without alt" |
+| 157 | This commit | 12-01 | Aimon | Android updates install without the 탭해서 설치해요 notification: `UPDATE_PACKAGES_WITHOUT_USER_ACTION` in the manifest (setRequireUserAction is ignored without it) | Kim: "let aimon automatically install updates rather than tapping from notification bar on mobile" |
 
 ## 5. Lessons learned: rules not to break
 
@@ -3905,6 +3906,12 @@ last ten are all `worktree-agent-*` into `element-hints`.
   attached `app_log` returns before formatting anything (phase 27), so a
   line costs nothing when nobody reads it; what must be written whatever
   `log` is goes through `main.c`'s `log_always`.
+- **Check every condition of an Android API in its reference, not the
+  headline.** The self-updater set `USER_ACTION_NOT_REQUIRED` and was documented
+  as silent on Android 12+, but `setRequireUserAction` also requires the
+  `UPDATE_PACKAGES_WITHOUT_USER_ACTION` permission; without it Android asked
+  on every update and Kim tapped a notification each time (2026-12-01). Test an
+  "it happens by itself" feature with a real second update on a phone.
 
 ## 6. Behaviour changed on purpose: do not revert
 

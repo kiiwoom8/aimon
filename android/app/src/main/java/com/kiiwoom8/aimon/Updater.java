@@ -29,8 +29,10 @@ import java.security.MessageDigest;
 /* Self-update (docs/ANDROID.md, Updates). CI publishes Aimon.apk and version.json {versionCode, sha256, size} on the
    public android-latest release. check() reads version.json; a higher versionCode is downloaded to the cache,
    checked (SHA-256, package name, version) and handed to Android's PackageInstaller. The first update asks once
-   for "install unknown apps" for Aimon and shows Android's confirmation; after that Aimon is the installer of
-   record, so on Android 12+ later updates install without a dialog. Anything that needs the user becomes a
+   for "install unknown apps" for Aimon; on Android 12+ every update after that installs without a dialog, because
+   Aimon updates itself and declares UPDATE_PACKAGES_WITHOUT_USER_ACTION (without that permission Android asks
+   every time). Android raises the targetSdk this needs (API 34 target: silent through Android 16; Android 17
+   needs 35+, see setRequireUserAction). Anything that needs the user becomes a
    notification, since a background service may not open screens. Network on the caller's worker thread only. */
 final class Updater {
     private Updater() {}
