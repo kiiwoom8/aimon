@@ -2855,8 +2855,10 @@ joins now move the body 0.9-1.3 % of its height (were 5.5-6.2 %, outline 7-8 %).
 - Cycle hubs are sized by their first drawing, the one bridges join. Sizing by the cycle's median made `fit` and
   `place` undo each other by 1.8 %.
 - A bridge end becomes the cycle's own drawing only if the two are the same pose (silhouette IoU >= 0.8).
-Also generated: a cleaner walk cycle (ChatGPT), kept as a candidate for Kim. By eye it measures 4.9 % off the
-shipped walk while its outline matches the ruler cell; it is not shipped until he picks it.
+Also generated: a cleaner walk cycle (ChatGPT), shipped on Kim's pick ("Ship new walk"). By eye it measured 4.9 %
+off the old walk while its outline matched the ruler cell; the head fit enlarged it 4.9 % and its bridges ease 3.1 %
+into it. In the replay its body step per refresh is 0.31 % of body height at the median (old 0.38 %) and 0.93 % at
+the 95th percentile (old 1.05 %); joins 0.6-1.1 %.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
