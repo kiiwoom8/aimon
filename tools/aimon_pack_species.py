@@ -1,6 +1,6 @@
 """Pack a form's clips for the apps (docs/SPECIES.md 8).
 
-  python tools/aimon_pack_species.py assets/species/<line>/species.json <form> [--scale 2]
+  python tools/aimon_pack_species.py assets/species/<line>/species.json <form> [--scale 2] [--rife-cache <dir>]
 
 Writes, next to species.json, in pack/:
   <form>.vtm      VTM3 motion pack, LZMS blocks (Windows; the core decodes it like motion.bin)
@@ -97,8 +97,11 @@ def main():
     ap.add_argument("species")
     ap.add_argument("form")
     ap.add_argument("--scale", type=int, default=2)
+    ap.add_argument("--rife-cache", type=Path, help="bake checked in-betweens and reuse RIFE output in this directory")
     args = ap.parse_args()
     from aimon_anim_check import check_clip, load_standard, scale_references
+    from aimon_dense_motion import densify
+    from aimon_pack_count import image_key
     sp_path = Path(args.species)
     sp = json.loads(sp_path.read_text(encoding="utf-8"))
     form = next(f for f in sp["forms"] if f["id"] == args.form)
@@ -126,23 +129,26 @@ def main():
         spec = specs[cid]
         start_scale, end_scale = (scales.get(spec[key], 1.0) for key in ("from", "to"))
         first = len(frames)
+        prepared = []
         for i, drawing in enumerate(drawings):
             t = i / max(1, len(drawings) - 1)
             factor = start_scale + (end_scale - start_scale) * t * t * (3 - 2 * t)
             img = Image.fromarray(drawing, "RGBA")
             pivot = (px * img.width / form["canvas"][0], py * img.height / form["canvas"][1])
             img = fit_drawing(img, factor, pivot)
-            f = np.asarray(img)
-            if img.size != (w, h):
-                # premultiply before resizing so edges do not darken
-                pm = premultiplied_bgra(f)
-                img = Image.fromarray(pm[..., [2, 1, 0, 3]], "RGBA").resize((w, h), Image.LANCZOS)
-                frames.append(np.asarray(img)[..., [2, 1, 0, 3]].copy())
-            else:
-                frames.append(premultiplied_bgra(f))
-        clips.append((cid, 1 if spec["loop"] else 0, spec["from"], spec["to"], first, len(drawings), ms))
+            prepared.append(np.asarray(img.resize((w, h), Image.Resampling.LANCZOS)))
+        if args.rife_cache:
+            prepared, ms = densify(prepared, ms, spec, form["canvas"], std["checks"], args.rife_cache)
+            print(f"{cid}: {len(prepared)} drawings ({len(prepared) - len(drawings)} accepted in-betweens)", flush=True)
+        frames.extend(premultiplied_bgra(f) for f in prepared)
+        clips.append((cid, 1 if spec["loop"] else 0, spec["from"], spec["to"], first, len(prepared), ms))
     if not clips:
         sys.exit("no clip passes the checker")
+    distinct = len({image_key(frame) for frame in frames})
+    print(f"{distinct:,} distinct images before palette encoding", flush=True)
+    minimum = std["checks"]["min_pack_images"]
+    if (args.rife_cache or sp.get("status") == "released") and distinct < minimum:
+        sys.exit(f"{form['id']} needs {minimum:,} distinct images before packing; found {distinct:,}")
     # blocks: palette + XOR planes, LZMS and zlib
     lz = Lzms()
     blocks_l, blocks_z = [], []
@@ -151,8 +157,6 @@ def main():
         pal, planes = indexed(block)
         planes = planes.reshape(len(block), w * h)
         delta = np.concatenate((planes[:1], planes[1:] ^ planes[:-1]))
-        if len(block) < FRAMES_PER_BLOCK:   # the decoder always reads whole blocks
-            delta = np.concatenate((delta, np.zeros((FRAMES_PER_BLOCK - len(block), w * h), dtype=np.uint8)))
         payload = pal + delta.tobytes()
         blocks_l.append(lz.compress(payload))
         blocks_z.append(zlib.compress(payload, 9))

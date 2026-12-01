@@ -15,6 +15,8 @@ clip against it, and the release fails when a species does not pass (section 9).
   `evolve` (and `life` once the planned display item keeps them on screen).
 - **One reference drawing**: the `stand` pose at final scale and colours, made with ChatGPT or Gemini and approved by
   Kim. It is the identity, scale and colour reference for every clip of the form.
+- **At least 1,000 distinct animation images per shipped Aimon form** (Kim, 2026-12-01). Approved drawings and checked
+  in-betweens both count. A held, shifted or mirrored copy of a drawing counts once.
 
 ## 2. Canvas, scale, pivot, facing
 
@@ -45,9 +47,9 @@ the dangling paws and tail. Lift and landing use the same endpoint drawings as t
 
 ## 3. Timing
 
-- Screens refresh at 60 Hz (often more). The pet shows a new **drawing every 2 refreshes (33 ms)** while moving,
-  every 3-4 refreshes (50-67 ms) for quiet gestures (breathing, grooming). The PC and the phone ease between
-  drawings on the refreshes in between (secretary.c `tween_step`), so 33 ms drawings look like 60 frames.
+- Author moving keys near 33 ms apart and quiet gestures near 50-67 ms apart. The final pack can include checked
+  in-betweens at shorter intervals, down to roughly one refresh at 60 Hz. Keep the original clip duration and any
+  intentional holds. Android follows display refreshes up to 60 fps and only redraws when the picture changes.
 - A drawing shown longer than 100 ms is a **hold**. Holds are allowed only on key poses (the far point of a look,
   the top of a stretch, the end of a recovery), never in the middle of a move. More than a quarter of a clip's
   drawings held is reported as stepping.
@@ -167,6 +169,10 @@ next time she arrives.
 7. **Assemble** each clip as an APNG at its cell size with per-drawing durations; hubs as single PNGs.
 8. **Check** with the validator (section 9) until it passes, then review by eye (9.2).
 9. **Pack** into the form's motion pack (docs/SPECIES.md 8).
+   Use `--rife-cache <dir>` to bake additional in-betweens with RIFE v4.6 after fitting the poses to their final
+   scale. The approved drawings and clip timings stay in place. Candidates with doubled outlines, clipping,
+   scale or registration jumps, or a drifting ground line are dropped. Blink and evolution clips retain their
+   authored drawings.
 
 ## 9. Quality gate
 
@@ -191,6 +197,7 @@ python tools/aimon_anim_check.py --calibrate <folder of APNGs>             # met
 | scale | endpoints within 7 % of their hub, all frames within 12 % of the two hubs' size range | mismatched clips and gradual size drift, including at 4x |
 | hub scale | within 15 % of the standing reference | a whole pose family drawn at a different scale |
 | packed rest vs. walk | no idle, seated or sleep drawing exceeds the walk median by more than 2 % in solid-pixel linear size or longest span | a larger pet at rest, including when each clip matches its own hub |
+| packed image count | at least 1,000 distinct images per shipped form | undersized packs and repeated frames |
 | off_palette | <= 10 % of body pixels in colours the reference never uses (evolve clips exempt) | off-model colours |
 | edge | nothing solid within 2 px of the cell edge | cropped ears and tails |
 
@@ -199,6 +206,7 @@ body, clean in-betweens up to 6.4 %, the doubles the owner reported 8.3-11.4 %; 
 2.2 at the median, 3.5 at the 90th percentile and 3.8 for the two the owner called stuttering. The release workflow
 runs the check on every `assets/species/*/species.json` except the template. Both Windows and Android releases
 also run `python tools/aimon_pack_scale.py assets/species/nyamo/pack/nyamo` on the packed pixels after quantization.
+They count distinct decoded images with `python tools/aimon_pack_count.py assets/species`.
 
 ### 9.2 By eye (before a form ships)
 

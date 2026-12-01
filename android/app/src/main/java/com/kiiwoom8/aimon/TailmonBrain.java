@@ -51,7 +51,7 @@ final class TailmonBrain {
             /* the core measures in 96-dpi pixels; this dpi keeps its distances in proportion to her size, as on a PC
                where the pack is drawn at its own size */
             int dpi = Math.max(24, Math.round(96f * h / size[1]));
-            core = nCreate(c.getAssets(), w, h, dpi, 33333, android.view.ViewConfiguration.get(c).getScaledTouchSlop(), rects(), x, y, (int) System.nanoTime());
+            core = nCreate(c.getAssets(), w, h, dpi, 16667, android.view.ViewConfiguration.get(c).getScaledTouchSlop(), rects(), x, y, (int) System.nanoTime());
             if (core != 0) picture = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         }
         if (core == 0) {
@@ -103,7 +103,7 @@ final class TailmonBrain {
         if (core != 0) nWork(core, rects());
     }
 
-    /** one refresh (30 fps): updates visible/x/y; true when the picture changed */
+    /** one refresh: updates visible/x/y; true when the picture changed */
     boolean tick() {
         if (core == 0) return false;
         boolean changed = nTick(core, picture, out) != 0;

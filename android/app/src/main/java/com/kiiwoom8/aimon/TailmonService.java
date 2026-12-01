@@ -52,7 +52,7 @@ public class TailmonService extends Service {
             SUMMON = "com.kiiwoom8.aimon.TAILMON_SUMMON";
     private static final String CHANNEL = "tailmon";
     private static final int NOTE_ID = 7301;
-    private static final long RENEW_MS = 30000, MARGIN_MS = 30000, CHECK_MS = 5 * 60000, PENDING_MS = 5000, FRAME_MS = 33,
+    private static final long RENEW_MS = 30000, MARGIN_MS = 30000, CHECK_MS = 5 * 60000, PENDING_MS = 5000,
             MENU_BEAT_MS = 10 * 60000;
     private static final float CAT_DP = 170;   // her window; 96 until 2026-11-30 ("too small"), 150 for the old cat,
                                                // 170 for Nyamo (she fills 3/4 of her square cell)
@@ -473,23 +473,21 @@ public class TailmonService extends Service {
         brain.area(workArea(), screenBounds());
     }
 
-    /* ------------------------------------------------------------ drawing: 30 fps while shown and the screen is on */
+    /* ------------------------------------------------------------ drawing: up to 60 fps while shown and the screen is on */
 
     private final Choreographer.FrameCallback frame = new Choreographer.FrameCallback() {
         @Override
         public void doFrame(long nanos) {
             if (!looping) return;
-            long now = nanos / 1000000;
-            long dt = lastFrame == 0 ? FRAME_MS : now - lastFrame;
-            if (dt >= FRAME_MS - 2) {
-                lastFrame = now;
-                tick(Math.min(dt, 200));
+            if (lastFrame == 0 || nanos - lastFrame >= 16_000_000L) {
+                lastFrame = nanos;
+                tick();
             }
             if (looping) Choreographer.getInstance().postFrameCallback(this);
         }
     };
 
-    private void tick(long dt) {
+    private void tick() {
         if (!attached) { stopLoop(); return; }
         boolean changed = brain.tick();
         if (!brain.visible()) {   // walked off: gone until she comes back

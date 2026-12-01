@@ -2771,6 +2771,17 @@ The authored checks had compared those clips to their own hub poses. The packer 
 to the same walk using solid-pixel size and longest span, with the ground pivot fixed through the bridges.
 Both release jobs check all three resting loops after packing so an outdated or oversized sprite cannot ship.
 
+### At least 1,000 animation images per Aimon (2026-12-01)
+
+Kim set a minimum of 1,000 animation images per Aimon. Nyamo's 32 clips now have 1,101 frames, with
+1,057 distinct images before palette encoding. RIFE v4.6 filled the gaps between approved drawings.
+The fitter keeps the original timing and resting scale and rejects broken in-betweens. Both release
+jobs count the packed images. Android can sample the denser motion at up to 60 fps.
+
+The denser pack exposed an older packing error: the last block contained extra padding, while the
+runtime expects only the remaining drawings. The fitter now writes a short final block, and validation
+decodes every block and paints every frame before running the species simulation at 60 Hz.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)

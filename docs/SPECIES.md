@@ -136,7 +136,8 @@ The partner (evo2) is the pet on every screen from then on.
 - `python tools/aimon_pack_species.py <species.json> <form>` packs every passing clip of a form into
   `pack/<form>.vtm` (VTM3, LZMS: the PC), `pack/<form>-z.vtm` (zlib: the phone) and `pack/<form>.clips` (the clip
   table: canvas, pivot, hold point, and per clip its loop flag, hubs, frames and per-drawing timing). Distinct drawings
-  only, at 2x the 1x canvas; Nyamo: 32 clips, 302 drawings, 4.7 MB.
+  at 2x the 1x canvas. Each shipped form needs at least 1,000 distinct images across its animation pack
+  (docs/ANIMATION.md 1 and 9).
 - Species mode in the shared brain (`tm_core_load_species`, `tailmon_core.c`): the brain (states, walks, reactions,
   holds, presence, saved state) is unchanged; the picture comes from the clips. She reaches the hub a state needs
   (stand, sit, lie, walk, hang) only through drawn transition clips (the shortest path over the clips' hubs), plays an

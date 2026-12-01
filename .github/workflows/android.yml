@@ -21,10 +21,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Check resting scale in the packaged sprites
+      - name: Check scale and image count in the packaged sprites
         run: |
           python3 -m pip install --quiet numpy pillow
           python3 tools/aimon_pack_scale.py assets/species/nyamo/pack/nyamo
+          python3 tools/aimon_pack_count.py assets/species
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

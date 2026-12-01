@@ -22,6 +22,7 @@
 #define SCREEN_W 1920
 #define SCREEN_H 1080
 #define MAXC 96
+#define SIM_FPS 60
 
 static uint32_t sim_now = 100000;
 static int finger_down;
@@ -129,6 +130,7 @@ int main(int argc, char **argv)
     int nclips = 0, i, failures = 0, prev_clip = -1, prev_pos = -1, w, h, cw = 0, ch = 0;
     const Clip *walk = NULL;
     unsigned frames;
+    uint32_t sim_start = sim_now;
     long ticks, t, jumps = 0, pops = 0;
     int hub_seen[8] = {0};
     TmPlatform p;
@@ -178,18 +180,25 @@ int main(int argc, char **argv)
     tm_core_start(core, sim_now, 900, 600);
     tm_core_set_seed(core, 4242u);
     pixels = (uint32_t *)malloc((size_t)w * h * 4);
+    for (i = 0; (unsigned)i < frames; ++i) {
+        if (!tm_motion_paint(core, (unsigned)i, 0, pixels, w, h)) {
+            fprintf(stderr, "pack frame %d cannot be painted\n", i);
+            return 2;
+        }
+    }
     printf("pack %u frames, %d clips, sprite %dx%d, %.1f simulated hours\n", frames, nclips, w, h, hours);
-    ticks = (long)(hours * 3600 * 1000 / 33);
+    ticks = (long)(hours * 3600 * SIM_FPS);
     for (t = 0; t < ticks; ++t) {
-        long phase = t % (10 * 60 * 30);   /* every 10 minutes: hold her 2 s and drag; every 7: a tap */
+        long phase = t % (10 * 60 * SIM_FPS);   /* every 10 minutes: hold her 2 s and drag; every 7: a tap */
         int cx = 0, cy = 0, c, pos;
+        sim_now = sim_start + (uint32_t)((uint64_t)t * 1000 / SIM_FPS);
         memset(&f, 0, sizeof(f));
         tm_core_tick(core, &f);
         cx = f.x + w / 2; cy = f.y + h / 2;
-        if (phase == 100) { finger_down = 1; finger_x = cx; finger_y = cy; tm_core_press(core, cx, cy, 0); }
-        else if (phase > 110 && phase <= 160) { finger_x -= 4; tm_core_drag(core, finger_x, finger_y); }
-        else if (phase == 161) { finger_down = 0; tm_core_release(core, finger_x, finger_y); }
-        if (t % (7 * 60 * 30) == 50) { tm_core_press(core, cx, cy, 0); tm_core_release(core, cx, cy); }
+        if (phase == 200) { finger_down = 1; finger_x = cx; finger_y = cy; tm_core_press(core, cx, cy, 0); }
+        else if (phase > 220 && phase <= 320) { finger_x -= 2; tm_core_drag(core, finger_x, finger_y); }
+        else if (phase == 322) { finger_down = 0; tm_core_release(core, finger_x, finger_y); }
+        if (t % (7 * 60 * SIM_FPS) == 100) { tm_core_press(core, cx, cy, 0); tm_core_release(core, cx, cy); }
         if (f.visible) tm_core_set_pet_at(core, f.walk_at_x, f.walk_at_y);
         if (!f.visible) continue;
         if (f.frame >= frames || f.frame2 != -1) { printf("FAIL t=%ld frame %u frame2 %d\n", t, f.frame, f.frame2); ++failures; break; }
@@ -221,7 +230,6 @@ int main(int argc, char **argv)
         if (!strcmp(clip[c].id, "walk")) hub_seen[3] = 1;
         if (!strcmp(clip[c].from, "hang")) hub_seen[4] = 1;
         if (t % 5000 == 0 && !tm_motion_paint(core, f.frame, f.mirrored, pixels, w, h)) { printf("FAIL paint %u\n", f.frame); ++failures; break; }
-        sim_now += 33;
     }
     printf("plays:");
     for (i = 0; i < nclips; ++i) printf(" %s=%ld", clip[i].id, clip[i].plays);
