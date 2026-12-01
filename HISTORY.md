@@ -2840,8 +2840,23 @@ judged by the new `tools/aimon_playback_check.py`) found four causes:
   (off screen at an edge she just faces the brain's way).
 Result on a 3-hour replay: worst clip change 3.1 % of body height (was 14.3 %), no facing flip, no backwards walk,
 every drawing on the grid; 1,710 distinct images, pack 14.4 MB.
-Left for drawn art: walk <-> run changes between two different drawn poses (outline 6 % apart, head equal). It needs
-run_start / run_stop clips from ChatGPT; the playback gate reports it as a warning.
+Walk <-> run changed between two different drawn poses (outline 6 % apart, head equal); fixed by drawn bridges,
+see the next entry.
+
+### Drawn gait changes: run_start and run_stop (2026-12-02)
+
+Kim approved generating the missing art ("Yes, generate them"). The ChatGPT sheets were requests to edit ruler
+sheets (`aimon_sheet_canvas.py`), with the approved first and last poses already drawn. Gemini got the same
+prompt; its walk came back with two drawings facing right, a 20 % larger second row and its watermark, so it was
+rejected (`aimon_key_white.py` now keys its white background). The first `run_start` had 4 drawings, and its bound
+fell 15 px onto the gathered pose in one drawing; RIFE could only ghost that gap. The redrawn 6-drawing sheet adds
+the landing and passes. The core plays the bridges whenever she changes gait, at the cycle seam: walk <-> run
+joins now move the body 0.9-1.3 % of its height (were 5.5-6.2 %, outline 7-8 %). Two tool fixes came with it:
+- Cycle hubs are sized by their first drawing, the one bridges join. Sizing by the cycle's median made `fit` and
+  `place` undo each other by 1.8 %.
+- A bridge end becomes the cycle's own drawing only if the two are the same pose (silhouette IoU >= 0.8).
+Also generated: a cleaner walk cycle (ChatGPT), kept as a candidate for Kim. By eye it measures 4.9 % off the
+shipped walk while its outline matches the ruler cell; it is not shipped until he picks it.
 
 ## 4. Complete commit log (non-merge, oldest first)
 

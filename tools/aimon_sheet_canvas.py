@@ -24,8 +24,9 @@ FILL = 0.92          # the form's canvas spans this share of the cell's shorter 
 
 
 def hub_drawing(out, hub):
-    if hub == "walk":
-        with Image.open(out / "clips/walk@4x.png") as im:
+    """An approved hub drawing, or the first drawing of a cycle clip (walk, run) when the clip starts from one."""
+    if (out / f"clips/{hub}@4x.png").exists() and hub not in ("stand", "sit", "lie", "hang", "ready"):
+        with Image.open(out / f"clips/{hub}@4x.png") as im:
             return im.convert("RGBA").copy()
     path = out / ("reference@4x.png" if hub == "stand" else f"hubs/{hub}@4x.png")
     if not path.exists():

@@ -190,7 +190,9 @@
           "hit_light": "art/nyamo/clips/hit_light.png",
           "evolve_out": "art/nyamo/clips/evolve_out.png",
           "evolve_in": "art/nyamo/clips/evolve_in.png",
-          "get_up": "art/nyamo/clips/get_up.png"
+          "get_up": "art/nyamo/clips/get_up.png",
+          "run_start": "art/nyamo/clips/run_start.png",
+          "run_stop": "art/nyamo/clips/run_stop.png"
         }
       },
       "head_ruler": {

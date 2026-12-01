@@ -200,7 +200,45 @@
     330,
     600
    ],
-   "note": "A loop between walks (walk_start / walk_stop bridge it); its drawings are all in motion."
+   "note": "A loop between walks; run_start leads in from the walk cycle, run_stop leads back out (Kim 2026-12-02)."
+  },
+  {
+   "id": "run_start",
+   "category": "life",
+   "loop": false,
+   "from": "walk",
+   "to": "walk",
+   "to_cycle": "run",
+   "own_pose": true,
+   "contact": "travel",
+   "drawings": [
+    3,
+    8
+   ],
+   "ms": [
+    180,
+    400
+   ],
+   "note": "Breaks from the walk cycle into the run: starts on the walk cycle's first drawing, ends on the run cycle's first drawing (the core plays it whenever she speeds up)."
+  },
+  {
+   "id": "run_stop",
+   "category": "life",
+   "loop": false,
+   "from": "walk",
+   "to": "walk",
+   "from_cycle": "run",
+   "own_pose": true,
+   "contact": "travel",
+   "drawings": [
+    3,
+    8
+   ],
+   "ms": [
+    180,
+    400
+   ],
+   "note": "Slows from the run back into the walk cycle: starts on the run cycle's first drawing, ends on the walk cycle's first drawing."
   },
   {
    "id": "walk_start",

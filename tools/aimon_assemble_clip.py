@@ -109,12 +109,15 @@ def sheet_mode(args, sp_path, form, out):
         placed = [placed[int(i) - 1] for i in args.order.split(",")]
     cells = [c for c, _, _ in placed]
     feats = [features(c) for c in cells]
-    if args.first_hub == "walk":
-        first_drawings = load_apng(out / "clips/walk@4x.png")
+    if args.first_hub in ("walk", "run"):   # a cycle: its drawings are the reference
+        first_drawings = load_apng(out / f"clips/{args.first_hub}@4x.png")
     else:
         first_drawings = [Image.open(hub_image(out, args.first_hub)).convert("RGBA")]
     first_hub = first_drawings[0]
-    last_hub = Image.open(hub_image(out, args.last_hub)).convert("RGBA") if args.last_hub else None
+    if args.last_hub in ("walk", "run"):
+        last_hub = load_apng(out / f"clips/{args.last_hub}@4x.png")[0]
+    else:
+        last_hub = Image.open(hub_image(out, args.last_hub)).convert("RGBA") if args.last_hub else None
     first = features(first_hub)
     last = features(last_hub) if last_hub is not None else None
     if args.scale == "first":

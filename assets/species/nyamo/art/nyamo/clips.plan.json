@@ -27,7 +27,6 @@
   "get_up": "--reverse lie_down --ms 80 (after lie_down exists)"
  },
  "done": [
-  "walk",
   "sit_down"
  ],
  "clips": [
@@ -404,6 +403,47 @@
    "ms": "100",
    "action": "FINISHING HER EVOLUTION from a small round baby into this form",
    "detail": "1 a plain solid white-gold silhouette of a small round fluffball kitten with big ears (her baby form), smaller than her. 2-4 the silhouette grows and reshapes into her shape. 5-6 a solid white-gold silhouette of exactly her shape. 7-8 her colours and line art fill in from the head down. 9 nearly complete. 10 exactly as the reference, eyes open. Every drawing fully opaque: no transparency, no glow, no particles."
+  },
+  {
+   "id": "walk",
+   "grid": "4x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "walk",
+   "anchor": "gait",
+   "scale": "ruler",
+   "ms": "100",
+   "action": "WALKING (one full walk cycle IN PLACE, no forward travel: the body stays over the same spot and the paws on the ground slide backwards under it)",
+   "detail": "1 exactly as cell 1: contact, near front paw reaching forward and touching down, far hind paw far back. 2 down: weight lands on the near front paw, body a little lower. 3 passing: the far hind paw swings forward under the belly. 4 up: body at its highest, pushing off the near hind paw. 5 the opposite contact: far front paw reaching forward and touching down, near hind paw far back. 6 down. 7 passing: the near hind paw swings forward. 8 up, leading back into drawing 1. Every paw that touches the ground moves backwards by the same small distance from one drawing to the next and never jumps; a paw in the air swings forward smoothly. The head stays level with only a slight bob, the tail sways gently. Same size, ground line and head height in all 8 drawings."
+  },
+  {
+   "id": "run_start",
+   "grid": "3x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "walk",
+   "last": "run",
+   "anchor": "gait",
+   "scale": "ruler",
+   "ms": "45",
+   "action": "BREAKING FROM A WALK INTO A RUN (in place, no forward travel)",
+   "detail": "1 exactly as cell 1: a walking contact pose. 2 the body lowers and stretches forward, the ears start to fold back, the stride lengthens. 3 the hind legs push off, the front legs reach forward. 4 a low, short bound: all paws just off the ground, body only a little above the ground line. 5 the front paws land under the chest, the hind legs swing forward. 6 exactly as the last cell: the gathered gallop pose, all four paws under the body. The body travels smoothly between neighbouring drawings: no drawing jumps higher or further than its neighbours."
+  },
+  {
+   "id": "run_stop",
+   "grid": "2x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "run",
+   "last": "walk",
+   "anchor": "gait",
+   "scale": "ruler",
+   "ms": "60",
+   "action": "SLOWING FROM A RUN TO A WALK (in place, no forward travel)",
+   "detail": "1 exactly as cell 1: the gathered gallop pose. 2 the front paws land and brace, the body rises and slows, ears coming up. 3 a long walking step, the hind paw coming through under the body. 4 exactly as the last cell: a walking contact pose."
   }
  ],
  "derived_commands": {

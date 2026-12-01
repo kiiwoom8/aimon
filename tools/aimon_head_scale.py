@@ -164,7 +164,8 @@ def plan(hubs, clips, specs, ruler, pivot, margin, grow=1.0):
                 warns.append(f"hub {hub}: needs {wanted - 1:+.1%} but the canvas allows {k - 1:+.1%} "
                              f"({wanted / k - 1:.1%} short)")
         hub_fit[hub] = (wanted, k, centre)
-        hub_size[hub] = float(np.median([size(d) for d in drawings])) * k
+        # a cycle hub (walk, run) is joined at its first drawing: bridges start or end on exactly that drawing
+        hub_size[hub] = size(drawings[0]) * k
 
     for hub in hubs:
         if hub == "stand" or hub in expression:
@@ -215,8 +216,8 @@ def plan(hubs, clips, specs, ruler, pivot, margin, grow=1.0):
             clip_fit[cid] = (k, k, pivot, pivot, "one factor (growth clip)")
             continue
         if spec["loop"]:
-            if cid == "walk":
-                k, how = hub_fit["walk"][1], "eye"
+            if cid in hub_fit and isinstance(hubs.get(cid), list):
+                k, how = hub_fit[cid][1], "eye"   # a cycle that is a hub of its own (walk, run)
             elif not spec.get("own_pose") and spec["from"] in hub_size:
                 # the hub's own cycle (breathing, sway): the same pose, matched to the fitted hub by outline
                 k, how = float(np.median([outline_k(spec["from"], d) for d in drawings])), "hub outline"
@@ -227,7 +228,8 @@ def plan(hubs, clips, specs, ruler, pivot, margin, grow=1.0):
             clip_fit[cid] = (k, k, c0, c0, f"cycle by {how}")
             continue
         # a transition's ends are the hub poses: compare them with the fitted hub drawing by outline
-        k0, k1 = outline_k(spec["from"], drawings[0]), outline_k(spec["to"], drawings[-1])
+        f_hub, t_hub = ends(spec)
+        k0, k1 = outline_k(f_hub, drawings[0]), outline_k(t_hub, drawings[-1])
         k0, k1 = k0 or k1 or 1.0, k1 or k0 or 1.0
         clip_fit[cid] = (k0, k1, c0, c1, "ends by outline")
     return hub_fit, clip_fit, warns
@@ -264,6 +266,16 @@ def rescale(rgba, k, pivot):
     return unpremultiplied(out), 0 if inside else 1
 
 
+def cycle_ids(clips, specs):
+    """Cycles that are hubs of their own: the walk, and every looping clip with a pose of its own (run)."""
+    return [c for c in clips if c in specs and specs[c]["loop"] and (c == "walk" or specs[c].get("own_pose"))]
+
+
+def ends(spec):
+    """The hubs a clip really starts and ends on: a bridge into or out of a cycle names it (run_start, run_stop)."""
+    return spec.get("from_cycle", spec["from"]), spec.get("to_cycle", spec["to"])
+
+
 def form_art(base, form):
     art = form["art"]
     hubs = {"stand": base / art["reference"].replace(".png", "@4x.png")}
@@ -282,8 +294,8 @@ def measure_form(sp_path, form_id, body_height=None):
     hub_paths, clip_paths = form_art(sp_path.parent, form)
     hubs = {hub: np.asarray(Image.open(p).convert("RGBA")) for hub, p in hub_paths.items() if p.exists()}
     clips = {cid: read_frames(p) for cid, p in clip_paths.items() if p.exists() and cid in specs}
-    if "walk" in clips:
-        hubs["walk"] = clips["walk"][0]
+    for cid in cycle_ids(clips, specs):
+        hubs[cid] = clips[cid][0]
     pivot = (form["pivot"][0] * SCALE, form["pivot"][1] * SCALE)
     margin = std["checks"]["edge_px"] * SCALE + 1   # the checker's edge rule, one 4x pixel inside
     grow = body_height / form["body_height"] if body_height else 1.0
@@ -294,7 +306,8 @@ def measure_form(sp_path, form_id, body_height=None):
 def residuals(hub_fit, clip_fit):
     """How far each hub and clip still is from the reference's head size, as (name, relative change).
     A hub held back by the canvas counts with the size it wanted."""
-    out = [(f"hub {h}", abs(wanted - 1)) for h, (wanted, _, _) in hub_fit.items() if h not in ("stand", "walk")]
+    out = [(f"hub {h}", abs(wanted - 1)) for h, (wanted, _, _) in hub_fit.items()
+           if h != "stand" and h not in clip_fit]   # a cycle hub (walk, run) is reported as its clip
     out += [(c, max(abs(k0 - 1), abs(k1 - 1))) for c, (k0, k1, *_) in clip_fit.items()]
     return out
 
@@ -351,7 +364,7 @@ def main():
     margin = std["checks"]["edge_px"] * SCALE
     pending, problems = [], []
     for hub, (_, k, centre) in hub_fit.items():
-        if hub == "walk" or abs(k - 1) < UNCHANGED or args.only:
+        if hub not in hub_paths or abs(k - 1) < UNCHANGED or args.only:
             continue
         img, lost = rescale(hubs[hub], k, centre)
         pending.append(("png", hub_paths[hub], img, None))
@@ -406,7 +419,7 @@ def find_ruler(sp_path, form_id):
 
 HUB_LOOPS = {"stand": "idle_breath", "sit": "idle_sit", "lie": "sleep_loop", "hang": "hang_loop", "ready": "battle_idle"}
 PLANTED_WEIGHT, TRAVEL_WEIGHT = 1.0, 0.05
-CYCLE_HUBS = ("walk",)       # hubs that are a cycle: their bridges start or end on the cycle's first drawing itself
+SAME_POSE = 0.8              # silhouette IoU at which a bridge's end counts as the cycle's own drawing drawn again
 
 
 def mask_of(rgba, step=2):
@@ -431,6 +444,12 @@ def offset_to(drawing, target, reach):
         l, c, r = values[i - 1], values[i], values[i + 1]
         frac = 0.5 * (l - r) / (l - 2 * c + r) if l - 2 * c + r else 0.0
     return (shifts[i] + frac) * step
+
+
+def overlap(a, b):
+    """Silhouette IoU of two drawings on the same canvas."""
+    sa, sb = a[..., 3] >= SOLID, b[..., 3] >= SOLID
+    return float((sa & sb).sum() / max(1, (sa | sb).sum()))
 
 
 def shifted(rgba, dx):
@@ -459,12 +478,13 @@ def seam_plan(hubs, clips, specs, body):
     meas = {}
     for cid, d in clips.items():
         spec = specs[cid]
-        if spec["category"] in ("evolve", "egg") or cid in HUB_LOOPS.values() or cid == "walk":
+        if spec["category"] in ("evolve", "egg") or cid in HUB_LOOPS.values() or cid in canon:
             continue
-        end = canon.get(spec["to"])
+        f_hub, t_hub = ends(spec)
+        end = canon.get(t_hub)
         if end is not None and spec.get("mirror_end"):
             end = end[:, ::-1]
-        o_s = offset_to(d[0], canon[spec["from"]], reach) if spec["from"] in canon else None
+        o_s = offset_to(d[0], canon[f_hub], reach) if f_hub in canon else None
         o_e = offset_to(d[-1], end, reach) if end is not None else None
         meas[cid] = (o_s, o_e)
     names = [h for h in canon if h != "stand"]
@@ -472,7 +492,7 @@ def seam_plan(hubs, clips, specs, body):
     rows, rhs = [], []
     for cid, (o_s, o_e) in meas.items():
         spec = specs[cid]
-        f, to = spec["from"], spec["to"]
+        f, to = ends(spec)
         if o_s is None or o_e is None or f == to or spec.get("mirror_end"):
             continue
         w = PLANTED_WEIGHT if spec["contact"] == "planted" else TRAVEL_WEIGHT
@@ -490,8 +510,9 @@ def seam_plan(hubs, clips, specs, body):
     clip_shift, report = {}, []
     for cid, (o_s, o_e) in meas.items():
         spec = specs[cid]
-        p_to = -p.get(spec["to"], 0.0) if spec.get("mirror_end") else p.get(spec["to"], 0.0)
-        a = p.get(spec["from"], 0.0) + o_s if o_s is not None else None
+        f_hub, t_hub = ends(spec)
+        p_to = -p.get(t_hub, 0.0) if spec.get("mirror_end") else p.get(t_hub, 0.0)
+        a = p.get(f_hub, 0.0) + o_s if o_s is not None else None
         b = p_to + o_e if o_e is not None else None
         a = a if a is not None else (b or 0.0)
         b = b if b is not None else a
@@ -500,8 +521,9 @@ def seam_plan(hubs, clips, specs, body):
     for hub, loop in HUB_LOOPS.items():
         if loop in clips:
             clip_shift[loop] = (p.get(hub, 0.0), p.get(hub, 0.0))
-    if "walk" in clips:
-        clip_shift["walk"] = (p.get("walk", 0.0), p.get("walk", 0.0))
+    for cycle in canon:
+        if cycle in clips:   # a cycle hub moves as one (walk, run)
+            clip_shift[cycle] = (p.get(cycle, 0.0), p.get(cycle, 0.0))
     return p, clip_shift, report
 
 
@@ -541,7 +563,7 @@ def place_main(args):
     margin = std["checks"]["edge_px"] * SCALE
     pending, problems = [], []
     for hub, v in p.items():
-        if hub in ("stand", "walk") or abs(v) < 0.5:
+        if hub == "stand" or hub not in hub_paths or abs(v) < 0.5:
             continue
         img, lost = shifted(hubs[hub], v)
         problems += [f"hub {hub}"] if lost or edge_hit(img, margin) else []
@@ -556,8 +578,10 @@ def place_main(args):
         joins = not spec["loop"] and spec["category"] not in ("evolve", "egg") and len(frames) > 2
         # only where a bridge joins a cycle (walk): elsewhere the drawn end keeps planted feet where the clip's own
         # drawings have them, and placement alone already lays it on the hub (the art check catches a foot slide)
-        first = final.get(spec["from"]) if joins and spec["from"] in CYCLE_HUBS else None
-        last = final.get(spec["to"]) if joins and spec["to"] in CYCLE_HUBS else None
+        f_hub, t_hub = ends(spec)
+        cycles = cycle_ids(clips, specs)
+        first = final.get(f_hub) if joins and f_hub in cycles else None
+        last = final.get(t_hub) if joins and t_hub in cycles else None
         if last is not None and spec.get("mirror_end"):
             last = np.ascontiguousarray(last[:, ::-1])
         same = ((first is None or np.array_equal(frames[0], first)) and
@@ -570,9 +594,10 @@ def place_main(args):
             if lost or edge_hit(img, margin):
                 problems.append(f"{cid} drawing {i + 1}")
             out.append(img)
-        if first is not None:
+        # only the same pose drawn again: a very different drawing would move the jump inside the clip
+        if first is not None and overlap(out[0], first) >= SAME_POSE:
             out[0] = first
-        if last is not None:
+        if last is not None and overlap(out[-1], last) >= SAME_POSE:
             out[-1] = last
         pending.append(("apng", clip_paths[cid], out, ms))
     if problems:

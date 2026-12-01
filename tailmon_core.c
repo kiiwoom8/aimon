@@ -2786,6 +2786,26 @@ static unsigned sp_frame_at(const struct TmSpecies *s, const SpClip *k, DWORD el
     return k->count - 1;
 }
 
+/* Whether the walking hub should show the run: a fast walk runs until, braking in the second half of the trip,
+   she drops below 70 % of her cruise speed; then she slows into the walk cycle before she stops. */
+static int sp_wants_run(const TmCore *c)
+{
+    const double v = c->pet_motion.speed, cruise = c->pet_motion.cruise;
+    if (!c->pet_motion.fast) return 0;
+    return !(c->pet_motion.state == PET_WALK && cruise > 0 && v < 0.7 * cruise &&
+             c->pet_motion.traveled > 0.5 * c->pet_motion.distance);
+}
+
+/* The drawn bridge between the walk and run cycles: run_start before the run, run_stop after it. */
+static int sp_bridge(const struct TmSpecies *s, int next)
+{
+    int run = sp_find(s, "run"), into = sp_find(s, "run_start"), out = sp_find(s, "run_stop");
+    if (run < 0) return next;
+    if (next == run && s->cur != run && s->cur != into && into >= 0) return into;
+    if (s->cur == run && next != run && next != out && out >= 0) return out;
+    return next;
+}
+
 static void tm_species_picture(TmCore *c, DWORD now, int pinned, TmFrame *out)
 {
     struct TmSpecies *s = c->species;
@@ -2818,7 +2838,13 @@ static void tm_species_picture(TmCore *c, DWORD now, int pinned, TmFrame *out)
                 c->pet_motion.state == PET_WAIT && cycles >= 2 && random_below(c, 400) == 0)
                 idle_extra = 1;
             int wrong_way = s->hub == HUB_STAND && s->shown_mirror != c->pet_motion.face_right && sp_find(s, "turn") >= 0;
-            if (hub == s->hub && (act < 0 || key == s->done_key) && !idle_extra && !wrong_way) {
+            /* walk <-> run: change gait only where the cycle on screen starts again, through the drawn bridge */
+            int running = !strcmp(k->id, "run");
+            int gait_change = s->hub == HUB_WALK && hub == HUB_WALK && k->from == HUB_WALK &&
+                              (running || !strcmp(k->id, "walk")) && sp_wants_run(c) != running &&
+                              sp_find(s, running ? "walk" : "run") >= 0;
+            if (gait_change && !(frame == 0 && cycles >= 1)) break;
+            if (hub == s->hub && (act < 0 || key == s->done_key) && !idle_extra && !wrong_way && !gait_change) {
                 if (hub == HUB_LIE && c->pet_motion.state == PET_NAP && cycles >= 1 && random_below(c, 900) == 0 &&
                     (next = sp_find(s, "sleep_shift")) >= 0) { sp_start(c, s, next, now); continue; }
                 break;
@@ -2844,10 +2870,11 @@ static void tm_species_picture(TmCore *c, DWORD now, int pinned, TmFrame *out)
             next = act;
             s->act_key = key;
         } else {
-            next = sp_loop_for(s, s->hub, c->pet_motion.fast);
+            next = sp_loop_for(s, s->hub, sp_wants_run(c));
             if (act >= 0 && key != s->done_key) s->done_key = key;   /* unreachable activity: skip it */
         }
         if (next < 0) break;
+        next = sp_bridge(s, next);
         if (next == s->cur && s->clip[next].loop) break;
         sp_start(c, s, next, now);
     }

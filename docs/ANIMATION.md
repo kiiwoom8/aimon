@@ -10,7 +10,7 @@ clip against it, and the release fails when a species does not pass (section 9).
 
 - **Hub poses**: the approved key drawings everything starts and ends on. Egg: `stand`. Baby: `stand`, `sit`,
   `lie`, `hang`. Partner: `stand`, `sit`, `lie`, `hang`, `ready`. Battle forms: `stand`, `ready`, `lie`.
-- **Clips by stage** (clips.json `stages`.roles): the egg 3 `egg` clips; the baby the 25 `life` clips and the
+- **Clips by stage** (clips.json `stages`.roles): the egg 3 `egg` clips; the baby the 27 `life` clips and the
   `evolve` pair; the partner `life`, the 10 `battle` clips and `evolve`; battle forms (evo3-5) `battle` and
   `evolve` (and `life` once the planned display item keeps them on screen).
 - **One reference drawing**: the `stand` pose at final scale and colours, made with ChatGPT or Gemini and approved by
@@ -129,6 +129,15 @@ sit ...). When it must change between two non-adjacent states, it plays the draw
 the host never cross-dissolves two different poses for more than one drawing (that is what made Tailmon's
 doubled faces). New life clips may add their own hubs only through docs/SPECIES.md review.
 
+### 5.1a Gait changes
+
+Walk and run are cycles with poses of their own (`own_pose`), so a change between them is drawn: `run_start`
+(walk cycle -> run cycle) and `run_stop` (run cycle -> walk cycle). They start and end on the cycles' own first
+drawings (`from_cycle` / `to_cycle` in clips.json). The core changes gait only where the cycle on screen starts
+again. A fast walk runs until, braking in the second half of the trip, she drops below 70 % of cruise; then
+`run_stop` slows her into the walk (`sp_wants_run`, `sp_bridge`). Before the bridges (Kim 2026-12-02) the body
+jumped 5.5-6.2 % of its height and its outline changed 7-8 % at every walk <-> run change; now 0.9-1.3 %.
+
 ### 5.2 Mirroring and turning
 
 The host mirrors the whole drawing for facing right. A change of facing plays `turn` (which ends mirrored); a
@@ -199,7 +208,11 @@ next time she arrives.
    by the returned cell 1 against the approved drawing (same pose, exact outline). It then grounds every drawing
    and writes the APNGs, and `aimon_head_scale.py fit` (run by `aimon_build_plan.py`) puts both ends exactly on
    their hubs. `first|median|area` remain for the kept sheets that predate ruler sheets. Subtle loops (the idle breath, 1-2 % of body height) animate the approved drawing itself
-   (`--breath`): no redraw can hold that precision. Clear the chat box before typing a prompt (a leftover draft
+   (`--breath`): no redraw can hold that precision. Gemini's sheets come back on a flat white background (ask for
+   "plain flat pure white background (#FFFFFF), no checkerboard"); `python tools/aimon_key_white.py <in> <out>`
+   keys it out before cutting. Check Gemini's sheet for a facing or size change between rows and for its
+   watermark: its walk on 2026-12-02 had drawings 7-8 facing right, the second row 20 % larger and the sparkle
+   mark in cell 8. Clear the chat box before typing a prompt (a leftover draft
    once merged two prompts).
    Use `--scale area --first-hub walk --anchor gait` for an in-place run. This matches the median solid silhouette
    area of the walk cycle at one uniform scale, centres the stride horizontally and keeps the sheet's vertical
