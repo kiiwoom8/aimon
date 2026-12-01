@@ -1895,8 +1895,12 @@ static void advance_pet(TmCore *c, DWORD now, POINT pointer)
     case PET_WALK:
         // An open bubble, or a pointer this walk is curious about, makes the
         // cat slow to a stop instead of halting on the spot.
-        if (!c->pressed && (c->g_cfg.secretary_roam || c->pet_motion.walk_kind == 4))
-            advance_walk(c, now, seconds, tm_cb_bubble(c) || (c->pet_motion.curious && hovered));
+        // Species mode: a short press (a tap, before it becomes a grab at 160 ms) makes her brake to the end of the
+        // stride on screen instead of halting mid-stride, so walk_stop starts from the cycle's first drawing.
+        if ((!c->pressed || (c->species && now - c->press_started < 160)) &&
+            (c->g_cfg.secretary_roam || c->pet_motion.walk_kind == 4))
+            advance_walk(c, now, seconds, c->pressed || tm_cb_bubble(c) || (c->pet_motion.curious && hovered) ||
+                         (c->species && (c->reaction == REACT_CLICK || c->reaction == REACT_MENU)));
         else
             start_state(c, now, PET_SETTLE);
         return;
@@ -2550,6 +2554,8 @@ struct TmSpecies {
     int loops;
     int walk_gait;               /* the walk or run cycle follows the distance walked (sp_elapsed) */
     double walk_d0;              /* pet_motion.traveled when that cycle started */
+    int finishing;               /* leaving a walk or run cycle off its seam: it plays on to the seam first */
+    int finish_cycles;           /* the cycle count when finishing started */
 };
 
 static int sp_hub(const char *s)
@@ -2693,6 +2699,10 @@ static void sp_desire(TmCore *c, const struct TmSpecies *s, DWORD now, int *hub,
         *key = 0x40000000u;
         return;
     }
+    if ((c->reaction == REACT_CLICK || c->reaction == REACT_MENU) && c->pet_motion.state == PET_WALK) {
+        *hub = HUB_WALK;   /* tapped while walking: she brakes to the end of a stride first (advance_walk), then reacts */
+        return;
+    }
     if (c->reaction == REACT_CLICK || c->reaction == REACT_MENU) {
         *act = sp_find(s, c->reaction == REACT_CLICK ? "react_tap" : "happy");
         *key = 0x80000000u | (c->reaction_started & 0x7FFFFFFFu);
@@ -2728,6 +2738,7 @@ static void sp_start(TmCore *c, struct TmSpecies *s, int clip, DWORD now)
     s->walk_gait = s->clip[clip].loop && s->clip[clip].from == HUB_WALK && c->pet_motion.state == PET_WALK &&
                    !c->leaving && !c->arriving && c->pet_motion.cruise > 0;
     s->walk_d0 = c->pet_motion.traveled;
+    s->finishing = 0;
     /* On screen her facing changes only through the drawn turn, which starts from the facing shown and ends as its
        mirror; every other clip keeps the facing shown (the picture code turns her at the standing hub when the brain
        wants the other way). Off screen, walking in or out at an edge, she simply faces as the brain says. */
@@ -2844,6 +2855,18 @@ static void tm_species_picture(TmCore *c, DWORD now, int pinned, TmFrame *out)
                               (running || !strcmp(k->id, "walk")) && sp_wants_run(c) != running &&
                               sp_find(s, running ? "walk" : "run") >= 0;
             if (gait_change && !(frame == 0 && cycles >= 1)) break;
+            /* Leaving the walking hub (she stopped): only where the cycle starts again, so the bridge starts from
+               the cycle's first drawing. The stop is normally moved there (sp_aligned_stop); if she stopped
+               anywhere else, the cycle plays on, on the clock, to its seam. A grab cuts in above, at once. */
+            if (s->hub == HUB_WALK && hub != HUB_WALK && k->from == HUB_WALK && !(frame == 0 && cycles >= 1)) {
+                if (!s->finishing) {
+                    s->cur_start = now - sp_elapsed(c, s, now);
+                    s->walk_gait = 0;
+                    s->finishing = 1;
+                    s->finish_cycles = cycles;
+                }
+                if (cycles <= s->finish_cycles) break;
+            }
             if (hub == s->hub && (act < 0 || key == s->done_key) && !idle_extra && !wrong_way && !gait_change) {
                 if (hub == HUB_LIE && c->pet_motion.state == PET_NAP && cycles >= 1 && random_below(c, 900) == 0 &&
                     (next = sp_find(s, "sleep_shift")) >= 0) { sp_start(c, s, next, now); continue; }

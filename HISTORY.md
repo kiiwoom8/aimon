@@ -2889,6 +2889,11 @@ Redrawn with ChatGPT from ruler sheets:
   clip started asleep.
 Result on a 3-hour replay: every idle join 0.9 % (the breath itself), lie/sit joins 0-2.4 % (were 3.9-4.6 %), worst
 jump 1.7 % (was 3.1 %); 1,707 distinct images.
+The release replay (64-bit Linux) then failed walk -> walk_stop 69 times at drawings 23-27 of 41: there the stop
+did not land on the stride seam, though it did on Windows. The core no longer trusts that arithmetic. When she
+stops off the seam, the walk or run cycle plays on, on the clock, to its seam before the bridge (`finishing` in
+`tm_species_picture`); with the alignment disabled on purpose, the 3-hour replay still passes. A short press while
+walking now brakes her to a stride end instead of halting.
 
 ### Modules: Vim on and off, and screen recording (2026-12-02)
 

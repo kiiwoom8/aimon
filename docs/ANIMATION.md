@@ -184,7 +184,9 @@ Walking, running and battle approaches move the window, never the drawing inside
 (secretary.c `walk_offset`) keeps slow walks from stepping. While the brain walks, the walk or run cycle follows the
 distance walked at that walk's cruise speed (`sp_elapsed`): at cruise it plays at the drawn timing, it slows down
 with her when she brakes, and it stands still with her. The brain's stop is moved to the nearest end of a cycle she
-can still brake for (`sp_aligned_stop`), so `walk_stop` always starts from the cycle's first drawing. Before the
+can still brake for (`sp_aligned_stop`), so `walk_stop` always starts from the cycle's first drawing. Should she
+stop anywhere else (a different float result on another platform, a tap), the cycle plays on, on the clock, to its
+seam first; only a grab cuts in at once. Before the
 fix, a walk could end mid-stride, and the body jumped 9-15 % of its height into `walk_stop`.
 
 ## 6. Effects layer (battle and evolution)
