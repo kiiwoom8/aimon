@@ -2782,6 +2782,21 @@ The denser pack exposed an older packing error: the last block contained extra p
 runtime expects only the remaining drawings. The fitter now writes a short final block, and validation
 decodes every block and paints every frame before running the species simulation at 60 Hz.
 
+### She fell behind every window after a system app or a reboot (2026-12-01)
+
+Kim: "aimon not over any programs after executing system app, reboot". The live pet window had ex style
+0x08080080: `WS_EX_TOPMOST` was gone, so every ordinary window covered her, and nothing ever set it back.
+`keep_above_foreign_topmost` put her right below the window above the cover (`GW_HWNDPREV`). That window
+can belong to a higher z-order band: TabTip's IME windows (band 2) and Explorer's ForegroundStaging and
+IME windows (band 16) sit at the top of the list from sign-in and after Start, Task View or the touch
+keyboard. Measured on Windows 11 26300 with a topmost test window: inserting it after a band-2 window
+(the call failed) or a band-16 window (it succeeded) made it an ordinary window both times. Now
+`insert_after` takes the nearest topmost window above the cover in her own band (`uia_window_band`, the
+GetWindowBand lookup shared with uia.c), else `HWND_TOPMOST`, and `restore_topmost` puts her and the
+bubble back in the topmost band on the next frame or event if she lost it any other way (logged at most
+every 10 s, inside the 20-a-second restack limit). Verified on the running build: an outside
+`HWND_NOTOPMOST` on her was undone within 10 ms.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3781,6 +3796,12 @@ last ten are all `worktree-agent-*` into `element-hints`.
   Answering each raise a frame later still shows as a blink. A maximized
   browser has no reason to be topmost, so it is made an ordinary window once.
 
+- **Never insert a topmost window after a window of another z-order band.**
+  2026-12-01. `SetWindowPos(w, after)` with `after` in band 2 or 16 (IME,
+  TabTip, Explorer's staging windows) strips `WS_EX_TOPMOST` from `w`, even
+  when the call fails. Pick `after` within the window's own band
+  (`uia_window_band`), and check the style afterwards rather than trusting it.
+
 - **EVENT_OBJECT_LOCATIONCHANGE is a firehose.** Hooked out of context it
   posts every pointer and caret move in the system to the hooking thread.
   Do not hook it on the UI thread for a z-order check.
@@ -4006,6 +4027,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | Every display refresh presents its own image: the window eases from the image on screen into each new drawing at the motion's pace, and a walking window moves in 1/256 px steps (`[secretary] smooth = 0` restores) | 2026-11-30 | Each drawing held for 2 to 5 refreshes (12 to 30 drawings a second) |
 | The bubble shows only buttons that apply; no Claude prompt helper, no single-monitor hint button | 2026-11-25 | Five fixed buttons including **Claude 질문 준비** and **Vim 힌트** |
 | Tailmon moves back above another program's overlapping topmost window that is unowned or click-through (Chrome's main window, its status bubble) on its show/move/activation/uncloak event, else on the next frame (`keep_above_foreign_topmost`, `watch_topmost`); clickable owned popups (menus) stay above her | 2026-11-25 | Set `WS_EX_TOPMOST` once at creation; a later topmost window covered her, and Chrome's status bubble hid her on every navigation |
+| She is raised only below windows of her own z-order band (`insert_after`), and made topmost again whenever she lost it (`restore_topmost`) | 2026-12-01 | Inserted below whatever window sat above the cover; a band-2/16 system window there made her an ordinary window for good |
 
 ## 7. Open threads
 

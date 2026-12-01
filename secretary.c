@@ -2015,6 +2015,40 @@ static BOOL demote_maximized(HWND w, LONG ex)
     return TRUE;
 }
 
+// The window to put her right below: the nearest topmost window above the
+// cover in her own z-order band. The window just above the cover can belong
+// to a higher band (TabTip's IME windows, band 2; Explorer's ForegroundStaging
+// and IME windows, band 16, there from sign-in and after Start or Task View):
+// inserting her after one of those makes her an ordinary window, even though
+// the call fails (measured 2026-12-01, Windows 11 26300).
+static HWND insert_after(HWND cover)
+{
+    DWORD band = uia_window_band(pet);
+    HWND w;
+    for (w = GetWindow(cover, GW_HWNDPREV); w; w = GetWindow(w, GW_HWNDPREV))
+        if ((GetWindowLongW(w, GWL_EXSTYLE) & WS_EX_TOPMOST) &&
+            (!band || uia_window_band(w) == band))
+            return w;
+    return HWND_TOPMOST;
+}
+
+// She lost WS_EX_TOPMOST (another program's restack, or a call above that
+// crossed a band): every ordinary window covered her for good. Put her and
+// the bubble back in the topmost band.
+static void restore_topmost(void)
+{
+    static DWORD logged;
+    DWORD tick = GetTickCount();
+    if ((GetWindowLongW(pet, GWL_EXSTYLE) & WS_EX_TOPMOST) || !may_restack()) return;
+    SetWindowPos(pet, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    if (bubble && !(GetWindowLongW(bubble, GWL_EXSTYLE) & WS_EX_TOPMOST))
+        SetWindowPos(bubble, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    if (!logged || tick - logged >= 10000) {
+        logged = tick ? tick : 1;
+        app_log(L"secretary: was no longer always on top; made topmost again");
+    }
+}
+
 static void keep_above_foreign_topmost(void)
 {
     static HWND last_cover;
@@ -2025,6 +2059,7 @@ static void keep_above_foreign_topmost(void)
     LONG ex;
 
     if (!pet || !GetWindowRect(pet, &mine)) return;
+    restore_topmost();
     // Below her, to the end of the topmost band (four times a second): such
     // a browser is demoted before it ever covers her.
     if (tick - below_checked >= 250) {
@@ -2040,8 +2075,7 @@ static void keep_above_foreign_topmost(void)
         if (foreign_topmost(w, &mine, ex) && !demote_maximized(w, ex)) cover = w;
     }
     if (!cover || !may_restack()) return;
-    after = GetWindow(cover, GW_HWNDPREV);
-    if (!after) after = HWND_TOPMOST;
+    after = insert_after(cover);
     if (cover != last_cover) {
         last_cover = cover;
         GetWindowThreadProcessId(cover, &pid);

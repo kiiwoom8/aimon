@@ -3026,10 +3026,12 @@ static int window_index(const WinInfo *wins, int count, HWND hwnd)
 
 typedef BOOL (WINAPI *GetWindowBandFn)(HWND, DWORD *);
 
-static DWORD window_band(HWND hwnd)
+// Also called from the UI thread (secretary.c): the lookup is idempotent, so
+// two threads racing on the first call store the same pointer.
+DWORD uia_window_band(HWND hwnd)
 {
-    static GetWindowBandFn fn;
-    static BOOL tried;
+    static volatile GetWindowBandFn fn;
+    static volatile LONG tried;
     DWORD band = 0;
 
     if (!tried) {
@@ -3087,7 +3089,7 @@ static int add_unlisted_windows(EnumContext *ctx, HWND fg_root,
     // Higher band first; the insertion sort is stable, so the foreground
     // window stays ahead of the rest of its band.
     for (i = 0; i < n; ++i)
-        bands[i] = window_band(found[i]);
+        bands[i] = uia_window_band(found[i]);
     for (i = 1; i < n; ++i) {
         HWND h = found[i];
         DWORD b = bands[i];

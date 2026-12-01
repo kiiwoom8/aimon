@@ -629,6 +629,10 @@ typedef struct ClickList {
 BOOL uia_start(void);       // FALSE if UI Automation is unavailable (hints do not open)
 void uia_stop(void);
 BOOL uia_available(void);
+// The window's z-order band (1 = the desktop band of ordinary and topmost
+// windows; Start, Search, banners and IME/TabTip windows sit higher), 0 if
+// unknown. Undocumented GetWindowBand, any thread, no UI Automation.
+DWORD uia_window_band(HWND hwnd);
 // Asynchronous scan of the monitor (g_cfg.scan_scope decides which windows).
 // Posts WM_APP_ELEMENTS with a malloc'd ClickList to g_main_wnd after each
 // window that added targets and after the foreground window (done = FALSE),
