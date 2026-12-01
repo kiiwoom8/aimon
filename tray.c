@@ -46,6 +46,13 @@ static const WCHAR HELP_TITLE[] =
 #define IDM_EXP        1021
 #define IDM_SUMMON     1022
 #define IDM_WEB        1023
+#define IDM_MOD_VIM    1024   // 모듈: the Vim module on / off ([modules] vim)
+#define IDM_MOD_REC    1025   // 모듈: the screen recording module on / off ([modules] record)
+#define IDM_REC_SCREEN 1026   // 화면 녹화: the monitor under the pointer
+#define IDM_REC_WINDOW 1027   // 화면 녹화: the window that was in front of the menu
+#define IDM_REC_AIMON  1028   // 화면 녹화: only Tailmon
+#define IDM_REC_STOP   1029   // 녹화 중지
+#define IDM_REC_FOLDER 1030   // 녹화 폴더 열기
 
 #define HELP_MAX_ROWS  69
 #define HELP_INF       0x3fffffff
@@ -55,6 +62,9 @@ static const WCHAR HELP_TITLE[] =
 #endif
 #ifndef NIN_KEYSELECT
 #define NIN_KEYSELECT  (WM_USER + 1)
+#endif
+#ifndef NIN_BALLOONUSERCLICK
+#define NIN_BALLOONUSERCLICK (WM_USER + 5)
 #endif
 
 static const WCHAR RUN_KEY[] =
@@ -284,7 +294,8 @@ static HICON create_icon(int r, int g, int b, int alpha)
 
 static HICON icon_for_state(void)
 {
-    if (input_is_paused() || input_is_locked())
+    // The Vim module switched off is not a pause: the pet and the recorder run as usual.
+    if ((input_vim_on() && input_is_paused()) || input_is_locked())
         return g_icons[2];
     if (input_mouse_mode_active())
         return g_icons[1];
@@ -314,10 +325,17 @@ static void build_tooltip(WCHAR *dst, int cch)
         _snwprintf(off, 127, L"\nShutdown at %s", at);
         off[127] = L'\0';
     }
-    _snwprintf(text, 255, L"Aimon - %s hints, %s mouse mode%s%s",
-               hint, mode,
-               input_is_locked() ? L" (keyboard locked)" :
-               input_is_paused() ? L" (paused)" : L"", off);
+    if (recorder_running()) {
+        DWORD sec = recorder_elapsed_ms() / 1000;
+        _snwprintf(text, 255, L"Aimon - \ub179\ud654 \uc911 %lu:%02lu%s", (unsigned long)(sec / 60),
+                   (unsigned long)(sec % 60), off);
+    } else if (!input_vim_on())
+        _snwprintf(text, 255, L"Aimon (Vim off)%s", off);
+    else
+        _snwprintf(text, 255, L"Aimon - %s hints, %s mouse mode%s%s",
+                   hint, mode,
+                   input_is_locked() ? L" (keyboard locked)" :
+                   input_is_paused() ? L" (paused)" : L"", off);
     text[255] = L'\0';
     copy_wstr(dst, cch, text);
 }
@@ -432,10 +450,20 @@ void tray_on_taskbar_created(void)
     app_log(L"tray: taskbar recreated");
 }
 
+// A click on the last balloon opens the recordings folder only when that balloon said a video was saved.
+static BOOL g_balloon_record;
+
+void tray_balloon_record(const WCHAR *title, const WCHAR *text)
+{
+    tray_balloon(title, text);
+    g_balloon_record = TRUE;
+}
+
 void tray_balloon(const WCHAR *title, const WCHAR *text)
 {
     NOTIFYICONDATAW nid;
 
+    g_balloon_record = FALSE;
     if (!g_tray_wnd)
         return;
     if (!g_icon_added)
@@ -663,6 +691,57 @@ static void append_shutdown_menu(HMENU menu)
                 (UINT_PTR)sub, text);
 }
 
+// "화면 녹화" submenu: what to record (the web page shows it under the PC's menu too).
+static void append_record_menu(HMENU menu, const WCHAR *hk)
+{
+    HMENU sub = CreatePopupMenu();
+    WCHAR text[160], title[64], label[96];
+    HWND front = recorder_front();
+
+    if (!sub)
+        return;
+    append_item(sub, IDM_REC_SCREEN, L"\ud654\uba74 (\ud3ec\uc778\ud130\uac00 \uc788\ub294 \ubaa8\ub2c8\ud130)", NULL, FALSE);
+    title[0] = 0;
+    if (front)
+        GetWindowTextW(front, title, 40);
+    if (wcslen(title) >= 39)
+        wcscpy(title + 36, L"...");
+    _snwprintf(text, 159, L"\ucc3d: %ls", front ? (title[0] ? title : L"(\uc81c\ubaa9 \uc5c6\uc74c)") : L"\uc5c6\uc74c");
+    text[159] = 0;
+    append_item(sub, IDM_REC_WINDOW, text, NULL, FALSE);
+    if (!front)
+        EnableMenuItem(sub, IDM_REC_WINDOW, MF_BYCOMMAND | MF_GRAYED);
+    append_item(sub, IDM_REC_AIMON, L"Aimon\ub9cc (\ucd08\ub85d \ubc30\uacbd)", NULL, FALSE);
+    AppendMenuW(sub, MF_SEPARATOR, 0, NULL);
+    append_item(sub, IDM_REC_FOLDER, L"\ub179\ud654 \ud3f4\ub354 \uc5f4\uae30", NULL, FALSE);
+    if (hk && hk[0] && wcscmp(hk, L"none") != 0)
+        _snwprintf(label, 95, L"\ud654\uba74 \ub179\ud654\t%ls", hk);   // 화면 녹화 <hotkey>
+    else
+        _snwprintf(label, 95, L"\ud654\uba74 \ub179\ud654");
+    label[95] = 0;
+    AppendMenuW(menu, MF_STRING | MF_POPUP, (UINT_PTR)sub, label);
+}
+
+// "모듈" submenu: each of Aimon's modules on or off (synced to every PC of the account).
+static void append_module_menu(HMENU menu)
+{
+    HMENU sub = CreatePopupMenu();
+    if (!sub)
+        return;
+    append_item(sub, IDM_MOD_VIM, L"Vim (\ud0a4\ubcf4\ub4dc \ub9c8\uc6b0\uc2a4)", NULL, g_cfg.module_vim != 0);
+    append_item(sub, IDM_MOD_REC, L"\ud654\uba74 \ub179\ud654", NULL, g_cfg.module_record != 0);
+    AppendMenuW(menu, MF_STRING | MF_POPUP, (UINT_PTR)sub, L"\ubaa8\ub4c8");
+}
+
+// One [modules] switch from the tray or the web page's device menu; the sync takes it to the account.
+static void toggle_module(const WCHAR *key, int now)
+{
+    if (config_save_value(L"modules", key, now ? L"0" : L"1"))
+        app_config_written();
+    else
+        tray_balloon(L"Settings problem", L"Could not write the settings file.");
+}
+
 // The tray menu as it is now: shown on a right-click, and mirrored on the web page (tray_menu_json).
 static HMENU build_menu(void)
 {
@@ -673,22 +752,40 @@ static HMENU build_menu(void)
     if (!menu)
         return NULL;
 
-    format_hotkey(&g_cfg.hint_hotkey, hk, 64);
-    append_item(menu, IDM_HINTS, L"Show click hints", hk, FALSE);
+    if (input_vim_on()) {
+        format_hotkey(&g_cfg.hint_hotkey, hk, 64);
+        append_item(menu, IDM_HINTS, L"Show click hints", hk, FALSE);
 
-    format_key(g_cfg.mouse_mode_key, hk, 64);
-    append_item(menu, IDM_MOUSE, L"Mouse mode", hk,
-                input_mouse_mode_active());
+        format_key(g_cfg.mouse_mode_key, hk, 64);
+        append_item(menu, IDM_MOUSE, L"Mouse mode", hk,
+                    input_mouse_mode_active());
 
-    pause_label(hk, 64);
-    append_item(menu, IDM_PAUSE, L"Pause", hk, input_is_paused());
+        pause_label(hk, 64);
+        append_item(menu, IDM_PAUSE, L"Pause", hk, input_is_paused());
 
-    format_hotkey(&g_cfg.lock_hotkey, hk, 64);
-    append_item(menu, IDM_LOCK, L"Lock keyboard", hk, input_is_locked());
-
-    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    append_item(menu, IDM_SHORTCUTS, L"Keyboard shortcuts...", NULL, FALSE);
-    append_item(menu, IDM_TEXT, L"Text shortcuts...", NULL, FALSE);
+        format_hotkey(&g_cfg.lock_hotkey, hk, 64);
+        append_item(menu, IDM_LOCK, L"Lock keyboard", hk, input_is_locked());
+        AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    }
+    if (g_cfg.module_record) {
+        format_hotkey(&g_cfg.record_hotkey, hk, 64);
+        if (recorder_running()) {
+            WCHAR stop[96];
+            DWORD sec = recorder_elapsed_ms() / 1000;
+            _snwprintf(stop, 95, L"\ub179\ud654 \uc911\uc9c0 (%lu:%02lu)", (unsigned long)(sec / 60),
+                       (unsigned long)(sec % 60));   // 녹화 중지 (m:ss)
+            stop[95] = 0;
+            append_item(menu, IDM_REC_STOP, stop, hk, TRUE);
+        } else {
+            append_record_menu(menu, hk);
+        }
+        AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    }
+    append_module_menu(menu);
+    if (input_vim_on()) {
+        append_item(menu, IDM_SHORTCUTS, L"Keyboard shortcuts...", NULL, FALSE);
+        append_item(menu, IDM_TEXT, L"Text shortcuts...", NULL, FALSE);
+    }
     append_item(menu, IDM_EDIT, L"Edit settings...", NULL, FALSE);
     append_item(menu, IDM_RELOAD, L"Reload settings", NULL, FALSE);
     append_item(menu, IDM_STARTUP, L"Start with Windows", NULL,
@@ -752,6 +849,8 @@ void tray_show_menu(POINT pt)
         g_last_menu_tick = now;
     }
 
+    // Before the menu takes the front: the window a window recording would take.
+    recorder_remember_front(GetForegroundWindow());
     menu = build_menu();
     if (!menu)
         return;
@@ -929,6 +1028,27 @@ BOOL tray_on_command(WORD id)
     case IDM_SD_CANCEL:
         shutdown_cancel();
         return TRUE;
+    case IDM_MOD_VIM:
+        toggle_module(L"vim", g_cfg.module_vim);
+        return TRUE;
+    case IDM_MOD_REC:
+        toggle_module(L"record", g_cfg.module_record);
+        return TRUE;
+    case IDM_REC_SCREEN:
+        recorder_start(REC_MODE_SCREEN, NULL);
+        return TRUE;
+    case IDM_REC_WINDOW:
+        recorder_start(REC_MODE_WINDOW, recorder_front());
+        return TRUE;
+    case IDM_REC_AIMON:
+        recorder_start(REC_MODE_AIMON, NULL);
+        return TRUE;
+    case IDM_REC_STOP:
+        recorder_stop();
+        return TRUE;
+    case IDM_REC_FOLDER:
+        recorder_open_folder();
+        return TRUE;
     case IDM_QUIT:
         if (!secretary_farewell()) app_quit();
         return TRUE;
@@ -951,6 +1071,12 @@ void tray_on_message(WPARAM wp, LPARAM lp)
     case NIN_SELECT:
     case NIN_KEYSELECT:
         if (GetCursorPos(&at)) tray_show_menu(at);
+        break;
+    case NIN_BALLOONUSERCLICK:
+        if (g_balloon_record) {
+            g_balloon_record = FALSE;
+            recorder_open_folder();
+        }
         break;
     default:
         break;
@@ -1020,6 +1146,18 @@ static void build_help_rows(void)
 
     g_help_row_count = 0;
 
+    if (g_cfg.module_record && g_cfg.record_hotkey.vk) {
+        help_add_header(L"Screen recording");
+        help_add_hotkey(&g_cfg.record_hotkey,
+                        g_cfg.record_mode == REC_MODE_ASK
+                            ? L"Record the screen, a window or only Tailmon (a menu asks); again = stop and save"
+                            : L"Start recording (record_mode); again = stop and save to Videos\\Aimon");
+    }
+    if (!g_cfg.module_vim) {
+        help_add_header(L"Vim module");
+        help_add_row(L"Off", L"Turn it on in the tray menu (\ubaa8\ub4c8) or on the Aimon web page");
+        return;
+    }
     help_add_header(L"Global");
     help_add_hotkey(&g_cfg.hint_hotkey,
                     L"Open click hints (press again to rescan)");

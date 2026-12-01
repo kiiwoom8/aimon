@@ -508,6 +508,8 @@ static BOOL present(HWND wnd, const Canvas *c, POINT at, BYTE opacity)
     POINT source = {0, 0};
     SIZE size = c->size;
     BLENDFUNCTION blend = {AC_SRC_OVER, 0, opacity, AC_SRC_ALPHA};
+    // The screen recorder's "only Aimon" takes her own picture, not the screen behind her.
+    if (wnd == pet) recorder_pet_frame(wnd, c->pixels, size.cx, size.cy, at, opacity);
     return UpdateLayeredWindow(wnd, NULL, &at, &size, c->dc, &source, 0, &blend, ULW_ALPHA);
 }
 

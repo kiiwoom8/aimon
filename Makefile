@@ -2,7 +2,7 @@ CC = gcc
 WINDRES ?= windres
 CFLAGS = -Wall -Wextra -O2 -std=gnu11
 LDFLAGS = -mwindows -lgdi32 -luser32 -lshell32 -ladvapi32 -lwtsapi32 -lwinmm -lole32 -loleaut32 -luuid -lcomdlg32 -lwininet -lgdiplus
-SRCS = main.c config.c input.c hint.c tray.c uia.c snippet.c update.c shutdown.c touchpad.c zoom.c secretary.c secretary_motion.c tailmon_core.c secretary_editor.c zsync.c tailmon_presence.c aimon_net.c aimon_pair.c
+SRCS = main.c config.c input.c hint.c tray.c uia.c snippet.c update.c shutdown.c touchpad.c zoom.c secretary.c secretary_motion.c tailmon_core.c secretary_editor.c zsync.c tailmon_presence.c aimon_net.c aimon_pair.c recorder.c
 OBJS = $(SRCS:.c=.o)
 RESOBJ = vim.res.o
 TAILMON_ASSETS = assets/species/nyamo/pack/nyamo.vtm assets/species/nyamo/pack/nyamo.clips
@@ -44,6 +44,13 @@ icon: tools/make_icon.exe
 
 tools/make_icon.exe: tools/make_icon.c
 	$(CC) $(CFLAGS) -o $@ tools/make_icon.c -lole32
+
+# Console check of the screen recorder (recorder.c) on its own: records the screen, the front window or a
+# made-up pet for a few seconds (tools/record_test.exe screen 3); check the MP4 with ffprobe
+record-test: tools/record_test.exe
+
+tools/record_test.exe: tools/record_test.c recorder.c common.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/record_test.c recorder.c -lgdi32 -luser32 -lole32 -lshell32 -luuid -lwinmm
 
 # Console tool that lists what the element scan finds on the monitor under the cursor
 probe: tools/uia_probe.exe

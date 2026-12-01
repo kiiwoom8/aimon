@@ -293,6 +293,11 @@ enum { OWN_NONE = 0, OWN_PASS, OWN_SWALLOW, OWN_MOVE, OWN_LEFT, OWN_CAPS, OWN_AL
 #define LEFT_SRC_TOG  2
 
 static volatile LONG s_paused = 0;
+// [modules] vim = 0: the Vim module is off. Every Vim feature behaves as while paused
+// (keys pass, the pointer shows, the touchpad and CapsLock are left alone), and the
+// pause, lock, quit, touchpad and hint hotkeys do nothing; record_hotkey and the pet's
+// Shift twice still work. Set from g_cfg on the input thread (input_vim_apply).
+static volatile LONG s_vim_off = 0;
 static volatile LONG s_locked = 0;
 static volatile LONG s_mouse_mode = 0;
 static volatile LONG s_capture = 0;
@@ -486,6 +491,14 @@ static BOOL flag_get(volatile LONG *p)
 static void flag_set(volatile LONG *p, BOOL value)
 {
     InterlockedExchange(p, value ? 1 : 0);
+}
+
+static void input_vim_apply(void);
+
+// Paused, or the Vim module is off: either way no Vim feature acts.
+static BOOL vim_idle(void)
+{
+    return flag_get(&s_paused) || flag_get(&s_vim_off);
 }
 
 static LONG atomic_or(volatile LONG *p, LONG value)
@@ -1074,7 +1087,7 @@ static void prescan_mod_down(UINT vk)
 
     if (bit == 0 || !g_cfg.prescan)
         return;
-    if (flag_get(&s_paused) || flag_get(&s_locked) || flag_get(&s_capture))
+    if (vim_idle() || flag_get(&s_locked) || flag_get(&s_capture))
         return;
     mods = current_mods() | bit;
     // Alt scrolling may follow: the movement thread looks up its target now
@@ -1154,7 +1167,7 @@ static UINT zoom_layout_vk(UINT vk, UINT scan, DWORD flags, BOOL down)
         if (!z || z == vk || z > 255 ||
             scan != MapVirtualKeyW(z, MAPVK_VK_TO_VSC))
             continue;
-        if (down ? !flag_get(&s_paused) &&
+        if (down ? !vim_idle() &&
                        (current_mods() & ~KMOD_SHIFT) == KMOD_ALT
                  : s_down[z] != 0)
             return z;
@@ -1684,6 +1697,16 @@ static BOOL handle_hotkeys(UINT vk, UINT mods, BOOL send_mask)
     BOOL pause_tap = s_pause_tap;
 
     s_pause_tap = FALSE;
+    // The screen recorder's hotkey belongs to its own module: it works while Vim is paused
+    // or off. The window in front now is the one a window recording takes.
+    if (g_cfg.module_record && hotkey_match(&g_cfg.record_hotkey, vk, mods)) {
+        if (send_mask && (mods & (KMOD_ALT | KMOD_WIN)))
+            send_mask_key();
+        post_main(WM_APP_RECORD_HOTKEY, 0, (LPARAM)GetForegroundWindow());
+        return TRUE;
+    }
+    if (flag_get(&s_vim_off))
+        return FALSE;
     if (hotkey_match(&g_cfg.lock_hotkey, vk, mods)) {
         if (send_mask && (mods & (KMOD_ALT | KMOD_WIN)))
             send_mask_key();
@@ -1714,13 +1737,13 @@ static BOOL handle_hotkeys(UINT vk, UINT mods, BOOL send_mask)
         }
         return TRUE;
     }
-    if (!flag_get(&s_paused) && hotkey_match(&g_cfg.touchpad_hotkey, vk, mods)) {
+    if (!vim_idle() && hotkey_match(&g_cfg.touchpad_hotkey, vk, mods)) {
         if (send_mask && (mods & (KMOD_ALT | KMOD_WIN)))
             send_mask_key();
         post_main(WM_APP_TOUCHPAD_TOGGLE, 0, 0);
         return TRUE;
     }
-    if (!flag_get(&s_paused) && hotkey_match(&g_cfg.hint_hotkey, vk, mods)) {
+    if (!vim_idle() && hotkey_match(&g_cfg.hint_hotkey, vk, mods)) {
         if (send_mask && (mods & (KMOD_ALT | KMOD_WIN)))
             send_mask_key();
         if (mods & KMOD_ALT)
@@ -2207,7 +2230,7 @@ static void hold_answer(void)
         return;
     if (uia_focus_leave_result(s_hold_seq) != LEAVE_DONE)
         return;
-    if (flag_get(&s_paused) || flag_get(&s_capture) ||
+    if (vim_idle() || flag_get(&s_capture) ||
         flag_get(&s_mouse_mode)) {
         s_hold_vk = 0;
         return;
@@ -2274,7 +2297,7 @@ static BOOL alt_should_withhold(void)
     if (flag_get(&s_capture))
         return TRUE;
     if (secretary_editor_has_focus()) return FALSE;
-    return !flag_get(&s_paused) && popup_open(FALSE, NULL);
+    return !vim_idle() && popup_open(FALSE, NULL);
 }
 
 // The Alt scroll keys, from a normal Alt press and from a withheld Alt.
@@ -2355,7 +2378,7 @@ static BOOL alt_resolve(UINT vk, UINT scan, DWORD flags)
     // owned popups, so popup_open sees a menu and Alt is withheld. Replaying
     // Alt in front of the first key sent Chrome Alt+J rather than a scroll;
     // act on the Alt keys now, with Alt still hidden.
-    if (!flag_get(&s_paused)) {
+    if (!vim_idle()) {
         act = alt_key_action(vk);
         shift = act == ACT_SCROLL_END && (mods & KMOD_SHIFT);
         base = shift ? mods & ~KMOD_SHIFT : mods;
@@ -2381,7 +2404,7 @@ static BOOL alt_resolve(UINT vk, UINT scan, DWORD flags)
     }
     send_alt_replay(vk, scan, flags);
     // The hook ignores injected keys, so account for the replay here.
-    if (!flag_get(&s_paused) && !is_modifier(vk))
+    if (!vim_idle() && !is_modifier(vk))
         focus_key_passed(vk, mods);
     ahead_key_passed();
     s_owner[vk] = OWN_PASS;
@@ -2452,7 +2475,7 @@ static BOOL handle_down(UINT vk)
         post_main(WM_APP_HINT_KEY, vk, mods);
         return TRUE;
     }
-    if (flag_get(&s_paused)) {
+    if (vim_idle()) {
         s_owner[vk] = OWN_PASS;
         return FALSE;
     }
@@ -2728,7 +2751,7 @@ static void caps_check(UINT released)
 
     // Paused means hands off; suspended (no hook) is the lock screen, where
     // a tap cannot reach and the state is checked again after unlocking.
-    if (!g_cfg.capslock_off || flag_get(&s_paused) || !s_hook)
+    if (!g_cfg.capslock_off || vim_idle() || !s_hook)
         return;
     if (!(GetKeyState(VK_CAPITAL) & 1)) {
         s_caps_fix_tick = 0;
@@ -3117,7 +3140,8 @@ static BOOL touch_at_top(POINT pt)
     HMONITOR mon;
     MONITORINFO mi;
 
-    if (g_cfg.touch_top <= 0)
+    // Part of the Vim module: off with it (a pause keeps it, as before).
+    if (g_cfg.touch_top <= 0 || flag_get(&s_vim_off))
         return FALSE;
     mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
     mi.cbSize = sizeof(mi);
@@ -3336,7 +3360,7 @@ static void ptr_update(void)
 
     InterlockedExchange(&s_ptr_posted, 0);
     if (s_ptr_thread && g_cfg.hide_pointer > 0 && !s_ptr_away &&
-        !flag_get(&s_paused) && !flag_get(&s_mouse_mode) &&
+        !vim_idle() && !flag_get(&s_mouse_mode) &&
         !touchpad_shows_pointer() && !secretary_dialog_foreground()) {
         DWORD last = (DWORD)InterlockedCompareExchange(&s_ptr_phys_tick, 0, 0);
         DWORD idle = GetTickCount() - last;
@@ -3441,7 +3465,7 @@ static void tap_answer(void)
     if (act == DEFER_NONE)
         return;
     gap = GetTickCount() - s_defer_tick;
-    if (gap > TAP_DEFER_MS || flag_get(&s_paused) || flag_get(&s_capture) ||
+    if (gap > TAP_DEFER_MS || vim_idle() || flag_get(&s_capture) ||
         flag_get(&s_mouse_mode) || focus_hwnd_now() != s_defer_focus ||
         popup_open(TRUE, NULL)) {
         s_defer_act = DEFER_NONE;
@@ -5304,6 +5328,7 @@ static DWORD WINAPI input_thread_proc(LPVOID param)
                 continue;
             }
             if (msg.message == WM_INPUT_CONFIG) {
+                input_vim_apply();
                 focus_hooks_update();
                 caps_timer_update();
                 indicator_update();
@@ -5361,12 +5386,36 @@ static DWORD WINAPI input_thread_proc(LPVOID param)
     return 0;
 }
 
+// Input thread (and input_start, before it runs): [modules] vim on or off. Turning it off
+// ends what Vim was doing, like a pause, and unlocks the keyboard.
+static void input_vim_apply(void)
+{
+    LONG off = g_cfg.module_vim ? 0 : 1;
+
+    if (InterlockedExchange(&s_vim_off, off) == off)
+        return;
+    if (off) {
+        apply_locked(FALSE);
+        leave_mouse_mode();
+        prescan_cancel();
+        reset_key_state();
+        if (flag_get(&s_capture)) {
+            flag_set(&s_capture, FALSE);
+            post_main(WM_APP_HINT_CLOSE, 0, 0);
+        }
+    }
+    app_log(L"input: the Vim module is %s", off ? L"off" : L"on");
+    notify_state();
+}
+
 BOOL input_start(void)
 {
     DWORD tid = 0;
 
     if (s_input_thread)
         return TRUE;
+    // Before the hook exists, so its first key already sees the module's state.
+    InterlockedExchange(&s_vim_off, g_cfg.module_vim ? 0 : 1);
     enable_timer_resolution();
     s_started_ok = FALSE;
     s_ready_event = CreateEventW(NULL, TRUE, FALSE, NULL);
@@ -5443,7 +5492,12 @@ void input_set_paused(BOOL paused)
 
 BOOL input_is_paused(void)
 {
-    return flag_get(&s_paused);
+    return vim_idle();
+}
+
+BOOL input_vim_on(void)
+{
+    return !flag_get(&s_vim_off);
 }
 
 void input_set_locked(BOOL locked)

@@ -23,7 +23,7 @@
 #define VK_F24 0x87
 #endif
 
-#define DEFAULT_INI_CAPACITY 32768
+#define DEFAULT_INI_CAPACITY 49152
 
 static WCHAR g_exe_ini[APP_PATH_MAX];
 static WCHAR g_appdata_ini[APP_PATH_MAX];
@@ -664,6 +664,31 @@ void config_set_defaults(Config *c)
     c->scan_hidden_checkbox = 1;
     c->labels_apart = 1;
     c->browser_first = 1;
+    c->module_vim = 1;
+    c->module_record = 1;
+    parse_hotkey(L"Ctrl+Alt+R", &c->record_hotkey);
+    c->record_mode = REC_MODE_ASK;
+    c->record_audio = 1;
+    c->record_fps = 30;
+    c->record_cursor = 1;
+}
+
+const WCHAR *record_mode_name(int mode)
+{
+    switch (mode) {
+    case REC_MODE_SCREEN: return L"screen";
+    case REC_MODE_WINDOW: return L"window";
+    case REC_MODE_AIMON:  return L"aimon";
+    default:              return L"ask";
+    }
+}
+
+int record_mode_parse(const WCHAR *s)
+{
+    int m;
+    for (m = REC_MODE_ASK; m <= REC_MODE_AIMON; ++m)
+        if (_wcsicmp(s, record_mode_name(m)) == 0) return m;
+    return -1;
 }
 
 // ---------------------------------------------------------------------------
@@ -821,7 +846,7 @@ static void apply_subgrid_keys(WCHAR *dst, int line, const WCHAR *val)
 // INI parser
 
 enum { SEC_NONE = 0, SEC_GENERAL, SEC_MOUSE, SEC_HINTS, SEC_SHORTCUTS, SEC_SECRETARY,
-       SEC_UNKNOWN };
+       SEC_MODULES, SEC_UNKNOWN };
 
 static const WCHAR *section_name(int sec)
 {
@@ -831,6 +856,7 @@ static const WCHAR *section_name(int sec)
     case SEC_HINTS:   return L"hints";
     case SEC_SHORTCUTS: return L"shortcuts";
     case SEC_SECRETARY: return L"secretary";
+    case SEC_MODULES: return L"modules";
     case SEC_UNKNOWN: return L"unknown";
     default:          return L"";
     }
@@ -945,6 +971,37 @@ static void process_secretary(Config *c, int line, const WCHAR *key, WCHAR *val)
         }
     }
     warn_add(line, L"[secretary] %ls must be a label | claude or label | http(s) URL", key);
+}
+
+// [modules]: which of Aimon's modules run, and the screen recorder's settings.
+static void process_modules(Config *c, int line, const WCHAR *key, const WCHAR *val)
+{
+    if (_wcsicmp(key, L"vim") == 0)
+        apply_bool(&c->module_vim, line, key, val);
+    else if (_wcsicmp(key, L"record") == 0)
+        apply_bool(&c->module_record, line, key, val);
+    else if (_wcsicmp(key, L"record_hotkey") == 0)
+        apply_hotkey(&c->record_hotkey, line, key, val);
+    else if (_wcsicmp(key, L"record_mode") == 0) {
+        int m = record_mode_parse(val);
+        if (m >= 0)
+            c->record_mode = m;
+        else
+            warn_add(line, L"bad value \"%ls\" for \"record_mode\" "
+                     L"(use ask, screen, window or aimon)", val);
+    } else if (_wcsicmp(key, L"record_audio") == 0)
+        apply_bool(&c->record_audio, line, key, val);
+    else if (_wcsicmp(key, L"record_fps") == 0)
+        apply_int_range(&c->record_fps, line, key, val, 10, 60);
+    else if (_wcsicmp(key, L"record_cursor") == 0)
+        apply_bool(&c->record_cursor, line, key, val);
+    else if (_wcsicmp(key, L"record_folder") == 0) {
+        if (wcslen(val) < MAX_PATH)
+            wcscpy(c->record_folder, val);
+        else
+            warn_add(line, L"[modules] record_folder path is too long");
+    } else
+        warn_add(line, L"unknown key \"%ls\" in [modules]", key);
 }
 
 static void process_general(Config *c, int line, const WCHAR *key,
@@ -1413,6 +1470,8 @@ static void process_line(Config *c, int line, WCHAR *text, int *section)
             *section = SEC_SHORTCUTS;
         else if (_wcsicmp(name, L"secretary") == 0)
             *section = SEC_SECRETARY;
+        else if (_wcsicmp(name, L"modules") == 0)
+            *section = SEC_MODULES;
         else {
             warn_add(line, L"unknown section \"[%ls]\"", name);
             *section = SEC_UNKNOWN;
@@ -1450,6 +1509,7 @@ static void process_line(Config *c, int line, WCHAR *text, int *section)
     case SEC_HINTS:   process_hints(c, line, key, val);   break;
     case SEC_SHORTCUTS: process_shortcut(line, key, val);  break;
     case SEC_SECRETARY: process_secretary(c, line, key, val); break;
+    case SEC_MODULES: process_modules(c, line, key, val); break;
     default: break;
     }
 }
@@ -1653,6 +1713,28 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"; Hotkeys look like Alt+F, Ctrl+Alt+Q or Ctrl+Shift+F12; write none for\r\n");
     appendf(buf, cch, L"; no hotkey. Keys are a single character (h, comma, period, slash) or a\r\n");
     appendf(buf, cch, L"; name such as CapsLock, Space, Enter, F13, Comma. Ranges are clamped.\r\n");
+
+    appendf(buf, cch, L"\r\n[modules]\r\n");
+    appendf(buf, cch, L"; Aimon's modules: 1 = on, 0 = off. The Aimon web page and the tray menu\r\n");
+    appendf(buf, cch, L"; switch them too, and every PC of your Aimon account follows.\r\n");
+    appendf(buf, cch, L"; vim = the keyboard mouse ([general], [mouse], [hints], [shortcuts]).\r\n");
+    appendf(buf, cch, L"vim = %d\r\n", d.module_vim ? 1 : 0);
+    appendf(buf, cch, L"; record = screen recording: record_hotkey starts and stops it.\r\n");
+    appendf(buf, cch, L"record = %d\r\n", d.module_record ? 1 : 0);
+    format_hotkey(&d.record_hotkey, key, (int)(sizeof(key) / sizeof(key[0])));
+    appendf(buf, cch, L"record_hotkey = %ls\r\n", key);
+    appendf(buf, cch, L"; What the hotkey records: ask (a menu: screen, the window in front,\r\n");
+    appendf(buf, cch, L"; only Tailmon), screen (the monitor under the pointer), window (the\r\n");
+    appendf(buf, cch, L"; window in front) or aimon (only Tailmon, on green, for editing).\r\n");
+    appendf(buf, cch, L"record_mode = %ls\r\n", record_mode_name(d.record_mode));
+    appendf(buf, cch, L"; 1 = the sound the PC plays is recorded too.\r\n");
+    appendf(buf, cch, L"record_audio = %d\r\n", d.record_audio ? 1 : 0);
+    appendf(buf, cch, L"; Frames a second (10-60).\r\n");
+    appendf(buf, cch, L"record_fps = %d\r\n", d.record_fps);
+    appendf(buf, cch, L"; 1 = the pointer is drawn into the video.\r\n");
+    appendf(buf, cch, L"record_cursor = %d\r\n", d.record_cursor ? 1 : 0);
+    appendf(buf, cch, L"; Folder for the videos (this PC only); empty = Videos\\Aimon.\r\n");
+    appendf(buf, cch, L"record_folder =\r\n");
 
     appendf(buf, cch, L"\r\n[general]\r\n");
     appendf(buf, cch, L"; Hotkey that opens or closes the click hints. Modifiers: Ctrl\r\n");
@@ -2598,6 +2680,53 @@ BOOL secretary_save_setting(int slot, const SecretaryShortcut *entry, int roam)
 {
     return slot >= 0 ? save_secretary_line(slot, entry, NULL, NULL)
                      : save_secretary_line(-1, NULL, L"roam", roam ? L"1" : L"0");
+}
+
+BOOL config_save_value(const WCHAR *section, const WCHAR *key, const WCHAR *value)
+{
+    const WCHAR *path = config_path(), *p;
+    WCHAR *text = NULL;
+    WBuf out = {0};
+    BOOL in_section = FALSE, seen = FALSE, ok;
+
+    if (!section || !key || !value || !key[0]) return FALSE;
+    if (read_text_file(path, &text, FALSE) != READ_OK) return FALSE;
+    for (p = text; *p;) {
+        const WCHAR *end = p, *next;
+        while (*end && *end != L'\r' && *end != L'\n') ++end;
+        next = end;
+        if (*next == L'\r') ++next;
+        if (*next == L'\n') ++next;
+        if (is_section_header(p, (size_t)(end - p))) {
+            in_section = is_named_section(p, (size_t)(end - p), section);
+            wbuf_add(&out, p, (size_t)(next - p));
+            if (in_section && !seen) {
+                if (end == next) wbuf_str(&out, L"\r\n");
+                wbuf_str(&out, key);
+                wbuf_str(&out, L" = ");
+                wbuf_str(&out, value);
+                wbuf_str(&out, L"\r\n");
+                seen = TRUE;
+            }
+        } else if (!in_section || !assignment_is(p, end, key)) {
+            wbuf_add(&out, p, (size_t)(next - p));
+        }
+        p = next;
+    }
+    free(text);
+    if (!seen) {   // a settings file from before the section: add it at the end
+        if (out.len && out.s[out.len - 1] != L'\n') wbuf_str(&out, L"\r\n");
+        wbuf_str(&out, L"\r\n[");
+        wbuf_str(&out, section);
+        wbuf_str(&out, L"]\r\n");
+        wbuf_str(&out, key);
+        wbuf_str(&out, L" = ");
+        wbuf_str(&out, value);
+        wbuf_str(&out, L"\r\n");
+    }
+    ok = !out.failed && replace_settings_file(path, &out);
+    free(out.s);
+    return ok;
 }
 
 // One [secretary] switch the account syncs (zsync.c "pet"): 0/1, animate also -1 = system.

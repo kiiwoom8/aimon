@@ -92,7 +92,11 @@ Documents are per account, 1-32 characters of `a-z 0-9 _ -`, at most 8,000 chara
 what it last synced); `pet` (since 2026-11-30: `{roam, play, smooth, react, animate, shift_tap, by}`, the pet's
 switches every device follows: 0/1, `animate` also -1 = follow Windows; the PC merges per key, three-way, and on its
 first sync with an account takes the account's values; the phone uses roam and play, writes a key it changes and
-keeps the others; owner: "always sync everything between environment (pc, moble)"); `m-<kind>-<id>` (a device's menu for the web page: `{kind, items: [{id, t, a?, c?, d?, x?} |
+keeps the others; owner: "always sync everything between environment (pc, moble)"); `modules` (since 2026-12-02: `{vim, record, record_hotkey, record_mode, record_audio, record_fps, record_cursor,
+by}`, Aimon's modules and the screen recorder's settings: 0/1 switches, the hotkey as text such as `"Ctrl+Alt+R"`,
+the mode `ask` / `screen` / `window` / `aimon`, fps 10-60; every PC merges it per key, three-way, into `[modules]` of
+its settings file like `pet`, and the web page's 모듈 card changes one key at a time through `setModules`; the phone
+does not use it); `m-<kind>-<id>` (a device's menu for the web page: `{kind, items: [{id, t, a?, c?, d?, x?} |
 {s: 1} | {t, c?, k: [...]}]}`, id = the command, t = label, a = shortcut, c = checked, d = disabled, x = asks first,
 k = submenu; the PC publishes its tray menu as it is when it changes and every 10 minutes); `c-<kind>-<id>` (a web
 command for that device: `{item, at, n}`; the device runs it from its long poll, never from the first read after a
@@ -127,7 +131,10 @@ or through the sign-in page with `?w=1`, which signs `web \n address \n time` an
 (5 minutes, once). Either becomes a web session token (`ws1.` + 64 hex, 30 days, Script Property `w:<sha256>`; expired
 ones are removed when a new one starts) kept in the page's storage. The page calls `webApi(token, fn, args)` through
 `google.script.run`: `status` (level, EXP, coins, stats, points, power, PvP, presence, devices with their menus),
-`allocate` (stat, n), `shop`, `buy` (item, request id, price), `summon` (device), `command` (device, item), `logout`.
+`allocate` (stat, n), `shop`, `buy` (item, request id, price), `summon` (device), `command` (device, item),
+`setModules` (an object of `modules` keys: checked one by one, a hotkey must hold Ctrl, Alt or Win, only the given
+keys are written, so a key no PC wrote yet stays each PC's own), `logout`. `status` also gives `modules`, the
+document with the defaults filled in.
 `#c=<code>&p=shop` opens the page at its shop card (the PC's Aimon 계정 -> 상점, the phone's 계정 -> 상점). Levels: from level L to L+1 takes 30 x L exp; each
 level gives 3 stat points (힘 str, 민첩 agi, 지능 int, 체력 vit); power = 10 x level + 3 str + 2 agi + 2 int + 3 vit.
 PvP shows a rating (1000) and record; matches are the next step (docs/ROADMAP.md if present).

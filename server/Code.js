@@ -869,6 +869,47 @@ function menuHas_(items, id) {
   return false;
 }
 
+/* ------------------------------------------------------------------ modules */
+
+/* Aimon's modules (docs/SERVER.md "Modules"): the account document `modules`, which every PC merges per key into
+   [modules] of its settings file. The web page changes one key at a time through setModules. */
+var MODULE_DEFAULTS_ = { vim: 1, record: 1, record_hotkey: 'Ctrl+Alt+R', record_mode: 'ask', record_audio: 1,
+  record_fps: 30, record_cursor: 1 };
+var RECORD_MODES_ = { ask: 1, screen: 1, window: 1, aimon: 1 };
+
+/* a clean value for module key k, or an invalid_argument error */
+function moduleValue_(k, v) {
+  if (k === 'vim' || k === 'record' || k === 'record_audio' || k === 'record_cursor') {
+    if (v === true || v === 1 || v === '1') return 1;
+    if (v === false || v === 0 || v === '0') return 0;
+  } else if (k === 'record_fps') {
+    var n = Math.floor(Number(v));
+    if (n >= 10 && n <= 60) return n;
+  } else if (k === 'record_mode') {
+    if (RECORD_MODES_[String(v)]) return String(v);
+  } else if (k === 'record_hotkey') {
+    var t = String(v || '').trim();
+    if (t === 'none') return t;
+    /* Ctrl, Alt or Win must be in it: a bare key or Shift + key would take that letter away from typing */
+    var m = /^((?:(?:Ctrl|Alt|Shift|Win)\+){1,4})([^+\s]{1,12})$/.exec(t);
+    if (m && /Ctrl|Alt|Win/.test(m[1]) && t.length <= 40) return t;
+  } else {
+    throw new Error('invalid_argument: unknown module setting ' + k);
+  }
+  throw new Error('invalid_argument: bad value for ' + k);
+}
+
+/* the account's modules with the defaults filled in */
+function modules_(aid) {
+  var d = read_(docKey_(aid, 'modules')), v = (d && d.value && typeof d.value === 'object') ? d.value : {}, out = {};
+  Object.keys(MODULE_DEFAULTS_).forEach(function (k) {
+    try { out[k] = v[k] === undefined ? MODULE_DEFAULTS_[k] : moduleValue_(k, v[k]); } catch (e) { out[k] = MODULE_DEFAULTS_[k]; }
+  });
+  out.at = d ? d.at : 0;
+  out.by = d ? d.by : '';
+  return out;
+}
+
 function status_(aid) {
   var now = Date.now(), acct = read_('a:' + aid), pres = presence_(aid), exp = Number(pres.exp) || 0, lv = level_(exp);
   var st = read_(docKey_(aid, 'stats')), sv = (st && st.value) || {}, stats = {}, spent = 0;
@@ -886,6 +927,7 @@ function status_(aid) {
     pvp: { open: false, rating: Number(pv.rating) || 1000, wins: Number(pv.wins) || 0, losses: Number(pv.losses) || 0 },
     presence: { owner: pres.owner, name: pres.name || '', kind: pres.kind || '', shown: !!pres.owner && clear_(pres, now) &&
       Number(pres.lease) > now },
+    modules: modules_(aid),
     devices: devices
   };
 }
@@ -943,6 +985,25 @@ var WEB_ = {
       var acct = read_('a:' + s.a), now = Date.now(), d = presence_(s.a);
       if (!acct.devs[to]) throw new Error('not_found: 이 계정에 그 기기가 없어요');
       if (handTo_(d, now, acct, to, 'summon')) { write_(docKey_(s.a, 'presence'), d); bump_(s.a); }
+    });
+    return status_(s.a);
+  },
+
+  /* changes module settings (an object of keys from MODULE_DEFAULTS_); every PC of the account follows */
+  setModules: function (token, a) {
+    var s = webSession_(token), patch = a[0], clean = {};
+    if (!patch || typeof patch !== 'object' || !Object.keys(patch).length) throw new Error('invalid_argument: nothing to change');
+    Object.keys(patch).forEach(function (k) {
+      if (!Object.prototype.hasOwnProperty.call(MODULE_DEFAULTS_, k)) throw new Error('invalid_argument: unknown module setting ' + k);
+      clean[k] = moduleValue_(k, patch[k]);
+    });
+    locked_(function () {
+      var cur = read_(docKey_(s.a, 'modules')), val = (cur && cur.value && typeof cur.value === 'object') ? cur.value : {};
+      /* only the keys changed here: a key no device wrote yet stays each PC's own until it syncs */
+      Object.keys(clean).forEach(function (k) { val[k] = clean[k]; });
+      val.by = 'web';
+      var n = bump_(s.a);
+      write_(docKey_(s.a, 'modules'), { seq: n, value: val, at: Date.now(), by: 'web' });
     });
     return status_(s.a);
   },

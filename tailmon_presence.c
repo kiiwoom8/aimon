@@ -744,7 +744,7 @@ static BOOL wait_post(long long *since, char *why, int cch)
         touched = !boot && p && *p == '{';
         if (n > 0) aimon_set_device_count((int)n);
         p = jfind(v, "docs");
-        if (!boot && p && *p == '{' && (jfind(p, "slots") || jfind(p, "pet"))) post_kind(TP_RES_SLOTS);
+        if (!boot && p && *p == '{' && (jfind(p, "slots") || jfind(p, "pet") || jfind(p, "modules"))) post_kind(TP_RES_SLOTS);
         // A command from the web page for this PC (never on the boot read: an old one must not run again).
         if (!boot && p && *p == '{' && cmd_doc[0]) {
             const char *c = jfind(p, cmd_doc), *val = c ? jfind(c, "value") : NULL, *item = val ? jfind(val, "item") : NULL;

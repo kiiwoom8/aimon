@@ -18,6 +18,9 @@
 //            latest version")
 //   shutdown.c scheduled shutdown (tray "Schedule shutdown", shutdown_at):
 //            the schedule, its countdown window, turning the computer off
+//   recorder.c the screen recording module (record_hotkey, Ctrl+Alt+R): the
+//            screen, one window or only Tailmon to an H.264 MP4 with the
+//            system sound, through Media Foundation
 
 #ifndef VIM_COMMON_H
 #define VIM_COMMON_H
@@ -90,9 +93,13 @@
 #define WM_APP_TAILMON_DONE     (WM_APP + 34) // lParam = malloc'd tailmon_presence result; -> tailmon_presence_on_done
 #define WM_APP_AIMON_DONE       (WM_APP + 36) // lParam = malloc'd aimon_net result (register, pair code, join); -> aimon_on_done
 #define WM_APP_TAILMON_EVENT    (WM_APP + 35) // wParam = TP_EV_* from input.c (unlock, resume, not from the hook)
+#define WM_APP_RECORD_HOTKEY    (WM_APP + 37) // record_hotkey pressed; lParam = the foreground window then;
+                                              // -> recorder_hotkey
+#define WM_APP_RECORD_DONE      (WM_APP + 38) // lParam = malloc'd recorder result; -> recorder_on_done
 #define SECRETARY_FAREWELL_TIMER  201 // on g_main_wnd, for user-requested quit
 #define ZSYNC_TIMER               202 // on g_main_wnd: next shortcut sync with z (zsync.c)
 #define TAILMON_TIMER             203 // on g_main_wnd: renew and periodic checks (tailmon_presence.c)
+#define RECORD_TIMER              204 // on g_main_wnd: the recording indicator's clock (recorder.c)
 
 // ---------------------------------------------------------------------------
 // Keys
@@ -364,7 +371,27 @@ typedef struct {
                                // under it, is drawn to the right of that one (below it at
                                // the screen's edge); the smaller element keeps its corner.
                                // Default 1; 0 = every label at its element's top-left corner.
+
+    // [modules] Aimon's modules, each on or off (the web page's 모듈 card, the tray's
+    // 모듈 submenu). Shared by every PC of the account (zsync.c, document `modules`),
+    // except record_folder, a path on this PC.
+    int   module_vim;          // 1 = the Vim module: every key, hint, scroll, pointer, CapsLock,
+                               // touchpad and touch feature above; 0 = all of it off (every key
+                               // passes, as if paused, and the pause hotkey does nothing).
+                               // Default 1.
+    int   module_record;       // 1 = the screen recording module (record_hotkey); default 1
+    Hotkey record_hotkey;      // default Ctrl+Alt+R: start a recording (asks what, see
+                               // record_mode) or stop the running one; works while Vim is
+                               // paused or off
+    int   record_mode;         // REC_MODE_*: what record_hotkey records; default ask (a menu:
+                               // screen, the window that was in front, only Tailmon)
+    int   record_audio;        // 1 = the sound the PC plays goes into the video; default 1
+    int   record_fps;          // frames a second, 10-60, default 30
+    int   record_cursor;       // 1 = the pointer is drawn into the video; default 1
+    WCHAR record_folder[MAX_PATH]; // where videos go; empty = Videos\Aimon (default)
 } Config;
+
+enum { REC_MODE_ASK = 0, REC_MODE_SCREEN = 1, REC_MODE_WINDOW = 2, REC_MODE_AIMON = 3 };
 
 extern Config g_cfg;
 
@@ -424,7 +451,8 @@ BOOL input_start(void);                 // FALSE if the keyboard hook could not 
 void input_stop(void);
 HANDLE create_high_res_timer(void);     // NULL on versions of Windows without it
 void input_set_paused(BOOL paused);     // paused: every key passes through except quit/pause hotkeys
-BOOL input_is_paused(void);
+BOOL input_is_paused(void);             // paused, or the Vim module is off ([modules] vim = 0)
+BOOL input_vim_on(void);                // the Vim module is on (any thread)
 // Keyboard lock: every key is swallowed except the lock hotkey, which unlocks.
 void input_set_locked(BOOL locked);
 BOOL input_is_locked(void);
@@ -515,6 +543,15 @@ BOOL secretary_farewell(void);          // play a wave before a normal user quit
 BOOL secretary_shortcut_valid(const SecretaryShortcut *slot);
 BOOL secretary_save_setting(int slot, const SecretaryShortcut *entry, int roam);
 BOOL secretary_save_flag(const WCHAR *key, int value); // [secretary] key = 0/1 (-1 = system)
+// Writes `key = value` once into [section] of the settings file (the section is added at the
+// end when missing; older copies of the key there are dropped). UI thread.
+BOOL config_save_value(const WCHAR *section, const WCHAR *key, const WCHAR *value);
+const WCHAR *record_mode_name(int mode);   // REC_MODE_* -> "ask", "screen", "window", "aimon"
+int  record_mode_parse(const WCHAR *s);    // the same back; -1 if unknown
+// The pet window's picture for the screen recorder (secretary.c present(), UI thread):
+// premultiplied BGRA, top-down, w x h at screen point `at`, drawn at `opacity`.
+// Cheap when no recording wants it.
+void recorder_pet_frame(HWND wnd, const void *pixels, int w, int h, POINT at, BYTE opacity);
 
 // aimon_net.c: this PC on the Aimon server (docs/SERVER.md). Identity in %APPDATA%\Aimon\device.
 #define AIMON_HOST L"script.google.com"
@@ -775,7 +812,26 @@ void tray_menu_json(AimonBuf *out);     // UI thread: the tray menu as JSON for 
 BOOL tray_remote_command(int id);       // UI thread: a web page command; only an enabled item of the menu
 void tray_on_taskbar_created(void);     // Explorer restarted: re-add icon
 void tray_balloon(const WCHAR *title, const WCHAR *text);
+void tray_balloon_record(const WCHAR *title, const WCHAR *text); // a click opens the recordings folder
 void help_toggle(void);
+
+// ---------------------------------------------------------------------------
+// Screen recording (recorder.c). Main/UI thread unless noted. One recording at a
+// time; capture, encoding and sound run on threads of their own.
+
+void recorder_hotkey(HWND front);       // WM_APP_RECORD_HOTKEY: stop the running one, or start
+                                        // (record_mode; ask = the choice menu at the pointer)
+void recorder_start(int mode, HWND window); // REC_MODE_SCREEN / WINDOW (window) / AIMON
+void recorder_stop(void);               // ends and saves the running recording (no-op if none)
+BOOL recorder_running(void);            // any thread
+DWORD recorder_elapsed_ms(void);        // of the running recording, 0 if none
+void recorder_on_done(LPARAM lp);       // WM_APP_RECORD_DONE
+void recorder_on_timer(void);           // RECORD_TIMER: the indicator's clock
+void recorder_config_changed(void);     // module_record turned off: the running one stops
+void recorder_open_folder(void);        // Explorer at record_folder
+void recorder_shutdown(void);           // at quit: stops and saves (waits for the file)
+void recorder_remember_front(HWND front); // the tray menu opens: the window a window recording takes
+HWND recorder_front(void);              // that window, NULL if none (or it closed)
 
 // ---------------------------------------------------------------------------
 // Touchpad (touchpad.c). Main/UI thread.

@@ -11,7 +11,9 @@
 // The first sync with an account (no record for it: a new install, the move from
 // z, or joining another device's account) keeps every filled local slot and takes
 // the rest from the server, so an empty new account never clears a slot here.
-// The same worker syncs the account's `pet` document: the pet switches (format_pet).
+// The same worker syncs the account's `pet` document: the pet switches (format_pet), and its
+// `modules` document: which of Aimon's modules run and the screen recorder's settings
+// ([modules] in the settings file, format_mods; the web page's 모듈 card writes it too).
 // No identity yet (aimon_net.c registers it), or [secretary] sync_folder = off:
 // nothing runs. The network runs on a worker thread; the UI thread only formats,
 // compares and saves. Runs 3 s after start, 2 s after the slots change on disk or
@@ -44,10 +46,24 @@ static const char *const pet_key[PET_KEYS] = {"roam", "play", "smooth", "react",
 static const WCHAR *const pet_wkey[PET_KEYS] = {L"roam", L"play", L"smooth", L"react", L"animate", L"shift_tap"};
 typedef struct { int v[PET_KEYS]; } PetSet;
 
+// [modules] (document `modules`, docs/SERVER.md): merged per key like the pet switches. Kept here as
+// numbers: the hotkey as mods << 16 | vk (0 = none), the mode as REC_MODE_*; in the document the
+// hotkey and the mode are their names ("Ctrl+Alt+R", "ask"). record_folder is a path on this PC and
+// stays out of it.
+#define MOD_KEYS 7
+enum { MK_VIM, MK_RECORD, MK_HOTKEY, MK_MODE, MK_AUDIO, MK_FPS, MK_CURSOR };
+static const char *const mod_key[MOD_KEYS] = {"vim", "record", "record_hotkey", "record_mode", "record_audio",
+                                              "record_fps", "record_cursor"};
+static const WCHAR *const mod_wkey[MOD_KEYS] = {L"vim", L"record", L"record_hotkey", L"record_mode",
+                                                L"record_audio", L"record_fps", L"record_cursor"};
+typedef struct { int v[MOD_KEYS]; } ModSet;
+
 typedef struct {
     Slots local, base, merged;
     PetSet pet_local, pet_base, pet_merged;
     BOOL pet_seeded, pet_ok;
+    ModSet mod_local, mod_base, mod_merged;
+    BOOL mod_seeded, mod_ok;
     BOOL seeded, ok;
     char key[ZSYNC_KEY_MAX];
     char account[48];
@@ -266,6 +282,87 @@ static int pet_value(const char *p, int key)
     return n ? 1 : 0;
 }
 
+static void format_mods(ModSet *out)
+{
+    out->v[MK_VIM] = g_cfg.module_vim ? 1 : 0;
+    out->v[MK_RECORD] = g_cfg.module_record ? 1 : 0;
+    out->v[MK_HOTKEY] = g_cfg.record_hotkey.vk ? (int)(g_cfg.record_hotkey.mods << 16 | g_cfg.record_hotkey.vk) : 0;
+    out->v[MK_MODE] = g_cfg.record_mode;
+    out->v[MK_AUDIO] = g_cfg.record_audio ? 1 : 0;
+    out->v[MK_FPS] = g_cfg.record_fps;
+    out->v[MK_CURSOR] = g_cfg.record_cursor ? 1 : 0;
+}
+
+static BOOL mods_equal(const ModSet *a, const ModSet *b)
+{
+    return memcmp(a->v, b->v, sizeof(a->v)) == 0;
+}
+
+static void hotkey_text(int v, WCHAR *buf, int cch)
+{
+    Hotkey hk;
+    hk.vk = (UINT)(v & 0xFFFF);
+    hk.mods = (UINT)(v >> 16) & 0xF;
+    format_hotkey(&hk, buf, cch);
+}
+
+// The document's value of key k -> the number kept here, or PET_UNSET for a missing or bad value.
+static int mods_value(const char *p, int k)
+{
+    Buf str = {0};
+    WCHAR w[64];
+    int out = PET_UNSET;
+    p = jws(p);
+    if (!p) return PET_UNSET;
+    if (k == MK_HOTKEY || k == MK_MODE) {
+        if (*p == '"' && jstr(p, &str) && str.len < 60 &&
+            MultiByteToWideChar(CP_UTF8, 0, str.p, -1, w, 64) > 0) {
+            if (k == MK_HOTKEY) {
+                Hotkey hk;
+                if (parse_hotkey(w, &hk)) out = hk.vk ? (int)(hk.mods << 16 | hk.vk) : 0;
+            } else {
+                out = record_mode_parse(w);
+                if (out < 0) out = PET_UNSET;
+            }
+        }
+        free(str.p);
+        return out;
+    }
+    if (k == MK_FPS) {
+        char *end;
+        long n = strtol(p, &end, 10);
+        if (end == p) return PET_UNSET;
+        return n < 10 ? 10 : n > 60 ? 60 : (int)n;
+    }
+    out = pet_value(p, 0);
+    return out < 0 ? PET_UNSET : out;
+}
+
+static void mods_json(Buf *b, int k, int v)
+{
+    char num[96];
+    WCHAR w[64];
+    if (k == MK_HOTKEY || k == MK_MODE) {
+        if (k == MK_HOTKEY) hotkey_text(v, w, 64);
+        else lstrcpynW(w, record_mode_name(v), 64);
+        if (WideCharToMultiByte(CP_UTF8, 0, w, -1, num, sizeof(num), NULL, NULL) <= 0) strcpy(num, "none");
+        buf_json(b, num);
+        return;
+    }
+    snprintf(num, sizeof(num), "%d", v);
+    buf_str(b, num);
+}
+
+// One [modules] key from the account into the settings file.
+static BOOL mods_save(int k, int v)
+{
+    WCHAR w[64];
+    if (k == MK_HOTKEY) hotkey_text(v, w, 64);
+    else if (k == MK_MODE) lstrcpynW(w, record_mode_name(v), 64);
+    else _snwprintf(w, 63, L"%d", v), w[63] = 0;
+    return config_save_value(L"modules", mod_wkey[k], w);
+}
+
 // "1,1,1,1,-1,1" (the registry record) -> PetSet
 static BOOL pet_parse_list(const char *s, PetSet *out)
 {
@@ -390,6 +487,65 @@ static BOOL read_pet_base(PetSet *base, const char *account)
     }
     RegCloseKey(k);
     return ok;
+}
+
+// A registry list of n numbers ("1,1,393298,0,1,30,1") -> v; FALSE if it is not one.
+static BOOL parse_int_list(const char *s, int *v, int n)
+{
+    int i;
+    char *end;
+    for (i = 0; i < n; ++i) {
+        long x = strtol(s, &end, 10);
+        if (end == s) return FALSE;
+        v[i] = (int)x;
+        s = end;
+        if (i + 1 < n) {
+            if (*s != ',') return FALSE;
+            ++s;
+        }
+    }
+    return *s == 0;
+}
+
+// The [modules] values last synced with `account`; FALSE when there is no record for it.
+static BOOL read_mods_base(ModSet *base, const char *account)
+{
+    HKEY k;
+    WCHAR acct[64], want[64], w[160];
+    DWORD type = 0, an = sizeof(acct) - sizeof(WCHAR), wn = sizeof(w) - sizeof(WCHAR);
+    char list[160];
+    BOOL ok = FALSE;
+    ZeroMemory(base, sizeof(*base));
+    if (!account[0] || RegOpenKeyExW(HKEY_CURRENT_USER, ZSYNC_REG, 0, KEY_READ, &k) != ERROR_SUCCESS) return FALSE;
+    if (RegQueryValueExW(k, L"account", NULL, &type, (BYTE *)acct, &an) == ERROR_SUCCESS && type == REG_SZ) {
+        acct[an / sizeof(WCHAR)] = 0;
+        MultiByteToWideChar(CP_UTF8, 0, account, -1, want, 64);
+        want[63] = 0;
+        if (wcscmp(acct, want) == 0 &&
+            RegQueryValueExW(k, L"modules", NULL, &type, (BYTE *)w, &wn) == ERROR_SUCCESS && type == REG_SZ) {
+            w[wn / sizeof(WCHAR)] = 0;
+            ok = WideCharToMultiByte(CP_UTF8, 0, w, -1, list, sizeof(list), NULL, NULL) > 0 &&
+                 parse_int_list(list, base->v, MOD_KEYS);
+        }
+    }
+    RegCloseKey(k);
+    return ok;
+}
+
+static void write_mods_base(const ModSet *m)
+{
+    HKEY k;
+    char list[160];
+    WCHAR w[160];
+    int i, n = 0;
+    for (i = 0; i < MOD_KEYS; ++i)
+        n += snprintf(list + n, sizeof(list) - (size_t)n, i ? ",%d" : "%d", m->v[i]);
+    MultiByteToWideChar(CP_UTF8, 0, list, -1, w, 160);
+    w[159] = 0;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, ZSYNC_REG, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL) == ERROR_SUCCESS) {
+        RegSetValueExW(k, L"modules", 0, REG_SZ, (const BYTE *)w, (DWORD)((wcslen(w) + 1) * sizeof(WCHAR)));
+        RegCloseKey(k);
+    }
 }
 
 // After write_base, which records the account the values belong to.
@@ -557,6 +713,56 @@ static DWORD WINAPI zsync_worker(LPVOID param)
         }
         j->pet_ok = TRUE;
     }
+
+    // The modules (document `modules`): the same merge, key by key.
+    {
+        ModSet remote_mod;
+        BOOL have_mod = FALSE, mod_differ = FALSE;
+        body.len = 0;
+        buf_str(&body, "{\"fn\":\"get\",\"args\":[\"modules\"],\"t\":");
+        buf_json(&body, j->key);
+        buf_str(&body, "}");
+        free(resp);
+        resp = NULL;
+        if (body.failed || !(resp = aimon_post(body.p, j->why, sizeof(j->why)))) goto done;
+        if (!(v = zresult(resp, j->why, sizeof(j->why)))) goto done;
+        v = jfind(v, "value");
+        for (i = 0; i < MOD_KEYS; ++i) {
+            const char *f = v && *v == '{' ? jfind(v, mod_key[i]) : NULL;
+            remote_mod.v[i] = f ? mods_value(f, i) : PET_UNSET;
+            if (remote_mod.v[i] != PET_UNSET) have_mod = TRUE;
+        }
+        for (i = 0; i < MOD_KEYS; ++i) {
+            int lo = j->mod_local.v[i], re = remote_mod.v[i];
+            int m = re == PET_UNSET ? lo : j->mod_seeded && lo != j->mod_base.v[i] ? lo : re;
+            j->mod_merged.v[i] = m;
+            if (m != re) mod_differ = TRUE;
+        }
+        if (mod_differ || !have_mod) {
+            ops.len = 0;
+            buf_str(&ops, "{");
+            for (i = 0; i < MOD_KEYS; ++i) {
+                buf_json(&ops, mod_key[i]);
+                buf_str(&ops, ":");
+                mods_json(&ops, i, j->mod_merged.v[i]);
+                buf_str(&ops, ",");
+            }
+            buf_str(&ops, "\"by\":");
+            buf_json(&ops, host);
+            buf_str(&ops, "}");
+            body.len = 0;
+            buf_str(&body, "{\"fn\":\"put\",\"args\":[\"modules\",");
+            if (!ops.failed) buf_str(&body, ops.p);
+            buf_str(&body, "],\"t\":");
+            buf_json(&body, j->key);
+            buf_str(&body, "}");
+            free(resp);
+            resp = NULL;
+            if (ops.failed || body.failed || !(resp = aimon_post(body.p, j->why, sizeof(j->why)))) goto done;
+            if (!zresult(resp, j->why, sizeof(j->why))) goto done;
+        }
+        j->mod_ok = TRUE;
+    }
 done:
     wipe(j->key, sizeof(j->key));
     if (body.p) wipe(body.p, body.len);
@@ -607,6 +813,8 @@ void zsync_on_timer(void)
     j->seeded = read_base(&j->base, j->account);
     format_pet(&j->pet_local);
     j->pet_seeded = j->seeded && read_pet_base(&j->pet_base, j->account);
+    format_mods(&j->mod_local);
+    j->mod_seeded = j->seeded && read_mods_base(&j->mod_base, j->account);
     g_busy = TRUE;
     g_again = FALSE;
     th = CreateThread(NULL, 0, zsync_worker, j, 0, NULL);
@@ -626,11 +834,14 @@ void zsync_config_changed(void)
     base = (Slots *)malloc(sizeof(Slots));
     if (now && base) {
         PetSet pet_now, pet_base;
+        ModSet mod_now, mod_base;
         format_slots(now);
         format_pet(&pet_now);
+        format_mods(&mod_now);
         seeded = read_base(base, account);
         if (!seeded || !slots_equal(now, base) ||
-            !read_pet_base(&pet_base, account) || !pet_equal(&pet_now, &pet_base)) {
+            !read_pet_base(&pet_base, account) || !pet_equal(&pet_now, &pet_base) ||
+            !read_mods_base(&mod_base, account) || !mods_equal(&mod_now, &mod_base)) {
             if (g_busy) g_again = TRUE;
             else schedule(ZSYNC_SOON_MS);
         }
@@ -651,9 +862,12 @@ void zsync_on_done(LPARAM lp)
         app_log(L"zsync: %hs", j->why);
     } else if (now) {
         PetSet pet_now;
+        ModSet mod_now;
         format_slots(now);
         format_pet(&pet_now);
-        if (!slots_equal(now, &j->local) || !pet_equal(&pet_now, &j->pet_local)) {
+        format_mods(&mod_now);
+        if (!slots_equal(now, &j->local) || !pet_equal(&pet_now, &j->pet_local) ||
+            !mods_equal(&mod_now, &j->mod_local)) {
             g_again = TRUE;   // edited while the worker ran: merge again with the new slots
         } else {
             g_applying = TRUE;
@@ -679,6 +893,21 @@ void zsync_on_done(LPARAM lp)
                 g_applying = FALSE;
             } else {
                 app_log(L"zsync: pet settings: %hs", j->why);
+            }
+            if (j->mod_ok) {
+                int changed = 0;
+                write_mods_base(&j->mod_merged);
+                g_applying = TRUE;
+                for (i = 0; i < MOD_KEYS; ++i)
+                    if (j->mod_merged.v[i] != mod_now.v[i] && mods_save(i, j->mod_merged.v[i]))
+                        ++changed;
+                if (changed) {
+                    app_log(L"zsync: %d module setting(s) from the Aimon account", changed);
+                    app_config_written();
+                }
+                g_applying = FALSE;
+            } else if (j->pet_ok) {
+                app_log(L"zsync: module settings: %hs", j->why);
             }
         }
     }

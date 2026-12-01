@@ -419,6 +419,50 @@ pointer (a drop target), so `v` ... hints ... `v` drags across the screen.
 replayed once it finishes. The status bar at the bottom explains the current
 step.
 
+## Modules
+
+Aimon is a pet plus modules you switch on and off: on the **Aimon web page** (the 모듈 card) or in the tray menu
+(**모듈**). Every PC of your Aimon account follows within seconds (the account document `modules`); the phone has
+none of them yet.
+
+| Module | What it is | Off means |
+|---|---|---|
+| Vim (`vim`) | The keyboard mouse: everything in [Keys](#keys), [Text shortcuts](#text-shortcuts), the hidden pointer, the touchpad and CapsLock handling, the touchscreen-top block | Every key reaches the apps as if Vim were paused, the pause, lock, quit, touchpad and hint hotkeys do nothing, the pointer shows, the touchpad and CapsLock are left alone. The tray menu drops Vim's items |
+| 화면 녹화 (`record`) | [Screen recording](#screen-recording) with `Ctrl+Alt+R` | The hotkey reaches the apps; nothing records |
+
+Tailmon herself, Shift twice for the shortcuts bubble, and scheduled shutdown are not modules: they always run. The
+switches live in `[modules]` of `Aimon.ini` too (`vim = 1`, `record = 1`); a settings file from before 2026-12-02
+gets the section the first time one is switched.
+
+## Screen recording
+
+`Ctrl+Alt+R` (`record_hotkey`, change it on the web page or in `Aimon.ini`) starts a recording; press it again, or
+click the red **● REC** label at the top of the screen, to stop and save. With `record_mode = ask` (the default)
+a small menu asks what to record (keys `1` `2` `3`):
+
+1. **화면**: the monitor under the pointer, everything on it, Tailmon included.
+2. **창**: the window that was in front when you pressed the hotkey, alone. The video keeps the window's size from
+   the start (a window that grows is cut, one that shrinks gets black edges); minimised, the last picture stays;
+   closed, the recording ends and is saved. Tailmon is left out of it. While the window is in front it is cut out
+   of the screen image (smooth at 30 or 60 fps); behind other windows it is drawn alone (`PrintWindow`, fewer
+   frames for a large window).
+3. **Aimon만**: only Tailmon, on the monitor she is on, over chroma green (`#00FF00`), for keying her out in a video
+   editor. Her own pictures are recorded, so nothing behind her shows.
+
+The video is an H.264 MP4 (`record_fps` frames a second, default 30, up to 60) with the sound the PC plays
+(`record_audio = 1`, AAC; your microphone is not recorded), saved as `Videos\Aimon\Aimon <date> <time> <화면|창|Aimon>.mp4`
+(`record_folder` for another folder). A balloon names the file when it is saved; click it to open the folder. The
+pointer is drawn into screen and window videos (`record_cursor = 0` leaves it out). The REC label itself never
+appears in the video (Windows 10 2004 and later). The same choices are in the tray menu under **화면 녹화** and
+therefore in the PC's menu on the Aimon web page, which can start and stop a recording remotely.
+
+How it records: the screen through DXGI Desktop Duplication (about 2-6 ms a 1080p frame; GDI took 20-25 ms, which
+stuttered below 30 fps), falling back to GDI where duplication is unavailable; Media Foundation's H.264 encoder
+(the graphics card's when there is one) and AAC encoder; the sound through WASAPI loopback of the default output
+device. A recording starts 0.4-1 s after the hotkey while the encoder and the sound device open. Windows N editions
+without the Media Feature Pack cannot record (the balloon says so). Sound in a format the AAC encoder does not take
+(other than 44.1 or 48 kHz) is left out and the video still records. Larger than 3840 x 2160 sources are scaled down.
+
 ## Text shortcuts
 
 Text shortcuts type a saved text from a short abbreviation. Hold `Alt`, type
@@ -719,6 +763,10 @@ the settings automatically (a balloon confirms, or shows any problems). The file
 created on first run documents every option with a comment. The most useful
 ones:
 
+- `[modules]`: `vim` and `record` (1 = on, the [Modules](#modules)), `record_hotkey` (default `Ctrl+Alt+R`),
+  `record_mode` (`ask`, `screen`, `window` or `aimon`), `record_audio`, `record_fps` (10-60, default 30),
+  `record_cursor`, `record_folder` (empty = `Videos\Aimon`); all but `record_folder` are shared by every PC of
+  the account ([Screen recording](#screen-recording))
 - `hint_hotkey`, `quit_hotkey`, `pause_hotkey`, `lock_hotkey`, `mouse_mode_key`,
   `pause_tap_ms` (two presses of the pause hotkey within this many ms pause
   or resume, 0-1000, default 300; 0 = one press)
@@ -889,12 +937,15 @@ ones:
 
 ## Tray menu
 
-Left- or right-click the tray icon:
+Left- or right-click the tray icon (the first four and the two shortcut editors only while the Vim module is on):
 
 - Show click hints (with the configured hotkey)
 - Mouse mode (checked when on)
 - Pause (checked when paused)
 - Lock keyboard (checked while locked; click to unlock)
+- 화면 녹화 (`Ctrl+Alt+R`): 화면, 창 (the window that was in front of the menu), Aimon만, 녹화 폴더 열기; while
+  recording, 녹화 중지 with the time instead
+- 모듈: Vim (키보드 마우스) and 화면 녹화, checked when on ([Modules](#modules))
 - Keyboard shortcuts...
 - Text shortcuts... (add, change, delete, import or export
   [text shortcuts](#text-shortcuts))

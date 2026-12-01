@@ -33,6 +33,11 @@ Rules that past bugs keep coming back to:
   state a user can change lives in an account document (`slots`, `pet`,
   presence), merged per key, never only in one device's preferences
   (HISTORY section 8, "Add or change a pet setting").
+- Aimon is a pet plus modules (Kim 2026-12-02: "set vim as a module of aimon. in aimon web, i can
+  activate/deactivate modules freely"): Vim and 화면 녹화 (`recorder.c`) so far. A module's switch and settings
+  live in `[modules]` and the account document `modules`; a new module or module setting touches `config.c`,
+  `zsync.c` (`MOD_KEYS`), `server/Code.js` (`MODULE_DEFAULTS_`), `server/web.html` (`MODS`) and the tray's 모듈
+  submenu (HISTORY section 8, "Add a module"). A module's hotkey works while Vim is off or paused.
 - Species, evolution forms and PvP: docs/SPECIES.md and docs/ANIMATION.md.
   Public species are original designs only. Every clip passes
   `tools/aimon_anim_check.py` (the release runs it); battles are decided

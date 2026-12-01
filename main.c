@@ -760,7 +760,7 @@ static void sticky_keys_off(void)
 
     ZeroMemory(&sk, sizeof(sk));
     sk.cbSize = sizeof(sk);
-    if (!g_cfg.sticky_keys_off ||
+    if (!g_cfg.sticky_keys_off || !g_cfg.module_vim ||
         !SystemParametersInfoW(SPI_GETSTICKYKEYS, sizeof(sk), &sk, 0) ||
         !(sk.dwFlags & off))
         return;
@@ -793,6 +793,7 @@ void app_reload_config(BOOL notify)
     secretary_config_changed();
     zsync_config_changed();
     tailmon_presence_config_changed();
+    recorder_config_changed();
     tray_update();
     touchpad_update();
     app_log(L"config: reloaded");
@@ -888,6 +889,10 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
             tailmon_presence_on_timer();
             return 0;
         }
+        if (wp == RECORD_TIMER) {
+            recorder_on_timer();
+            return 0;
+        }
         break;
     case WM_APP_TRAY:
         tray_on_message(wp, lp);
@@ -937,6 +942,12 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
     case WM_APP_AIMON_DONE:
         aimon_on_done(lp);
         return 0;
+    case WM_APP_RECORD_HOTKEY:
+        recorder_hotkey((HWND)lp);
+        return 0;
+    case WM_APP_RECORD_DONE:
+        recorder_on_done(lp);
+        return 0;
     case WM_TIMECHANGE:
         shutdown_time_changed();
         return 0;
@@ -954,6 +965,8 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
         }
         return 0;
     case WM_DESTROY:
+        // First: a running recording is finished and saved while every window it records still exists.
+        recorder_shutdown();
         stop_watch_thread();
         snippet_editor_close();
         secretary_editor_close();
