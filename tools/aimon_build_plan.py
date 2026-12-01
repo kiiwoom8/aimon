@@ -4,7 +4,8 @@
 
 For each plan clip whose sheet is kept in art/<form>/source/<clip>-sheet.png: cut, scale and place it
 (tools/aimon_assemble_clip.py with the plan's grid, timing, scale, anchor and first hub), then let RIFE add
-in-betweens where the body jumps (--refine). Then the plan's derived clips, then the checker on the form.
+in-betweens where the body jumps (--refine). Then the plan's derived clips, the head-size fit
+(tools/aimon_head_scale.py), then the checker on the form.
 """
 import json
 import subprocess
@@ -34,11 +35,15 @@ def main():
             continue
         run(tool, str(sheet), species, form, c["id"], "--grid", c["grid"], "--ms", c["ms"], "--scale", c["scale"],
             "--anchor", c["anchor"], "--first-hub", c["first"], *(["--last-hub", c["last"]] if c.get("last") else []))
-        run(tool, "--refine", c["id"], species, form)
+        run(tool, "--refine", c["id"], species, form,
+            *(["--max-step", str(c["refine_max_step"])] if c.get("refine_max_step") else []))
     for cid, how in plan.get("derived_commands", {}).items():
         if only and cid not in only:
             continue
         run(tool, *how.split()[:1], *how.split()[1:2], species, form, *how.split()[2:])
+    # one character size across every pose, measured on the head (docs/ANIMATION.md 4.10)
+    if run("tools/aimon_head_scale.py", "fit", species, form):
+        return 1
     return run("tools/aimon_anim_check.py", species, "--form", form)
 
 

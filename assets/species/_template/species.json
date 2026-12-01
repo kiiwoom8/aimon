@@ -76,6 +76,19 @@
           "idle_breath": "clips/pebblet/idle_breath.png",
           "walk": "clips/pebblet/walk.png"
         }
+      },
+      "head_ruler": {
+        "about": "Placeholder for Pebblet's slate-blue eyes (#5b6b8c). Once the reference exists, run tools/aimon_head_scale.py ruler and set the band that holds only the irises.",
+        "hue": [
+          205,
+          235
+        ],
+        "sat": 0.25,
+        "val": 0.25,
+        "min_fraction": 0.001,
+        "expression_hubs": [
+          "ready"
+        ]
       }
     },
     {

@@ -1,6 +1,6 @@
 {
- "about": "How Nyamo's (stage 2) clips are produced: one ChatGPT sprite sheet per clip from the approved drawings (docs/ANIMATION.md 8). Derived clips use the approved drawings directly. Every assembled clip must pass tools/aimon_anim_check.py.",
- "template": "Create a {shape} image. The attached picture(s) are approved poses of my ORIGINAL character Nyamo ({attached}). Make a sprite sheet of {n} drawings of exactly this character {action}, in a grid of {cols} columns x {rows} rows, read left to right then top to bottom. Every cell the same size with clear empty gutters; the character at the same scale and on the same ground line in every cell, in three-quarter view facing the viewer's LEFT{facing_note}. {detail} Same colours, proportions, line art and flat cel shading as the references. Transparent background. No floor, no shadow, no glow, no effects, no text, no numbers, no borders.",
+ "about": "How Nyamo's (stage 2) clips are produced: one ChatGPT sprite sheet per clip from the approved drawings (docs/ANIMATION.md 8). Derived clips use the approved drawings directly. Every assembled clip must pass tools/aimon_anim_check.py. Every new sheet request attaches the ruler sheet from tools/aimon_sheet_canvas.py and is cut with --scale ruler; tools/aimon_build_plan.py then runs tools/aimon_head_scale.py fit (docs/ANIMATION.md 8).",
+ "template": "Edit the attached ruler sheet into a {shape} sprite sheet. Its cell 1 (and its last cell, when filled) already holds an approved drawing of my ORIGINAL character Nyamo at the exact final size: keep those cells as they are and draw every empty cell at exactly that size, head and eyes the same size as in cell 1, on the same ground line. The other attached picture(s) are approved poses ({attached}). Make a sprite sheet of {n} drawings of exactly this character {action}, in a grid of {cols} columns x {rows} rows, read left to right then top to bottom. Every cell the same size with clear empty gutters; the character at the same scale and on the same ground line in every cell, in three-quarter view facing the viewer's LEFT{facing_note}. {detail} Same colours, proportions, line art and flat cel shading as the references. Transparent background. No floor, no shadow, no glow, no effects, no text, no numbers, no borders.",
  "shapes": {
   "2x2": "SQUARE",
   "3x2": "LANDSCAPE (3:2)",
@@ -241,7 +241,8 @@
    "ms": "45",
    "action": "BEING PICKED UP by the scruff (do NOT draw any hand or person)",
    "detail": "1 standing exactly as the first picture. 2 lifted slightly, front paws just leaving the ground, surprised. 3 lifted higher, the legs starting to dangle. 4 hanging exactly as the second picture.",
-   "last": "hang"
+   "last": "hang",
+   "refine_max_step": 0.06
   },
   {
    "id": "land",

@@ -75,6 +75,19 @@ def main():
             sys.exit(f"--hub needs exactly one approved stand render in {out / 'source'} (found {len(stands)})")
         _, s_top, _, s_bottom, _ = box_and_contact(Image.open(stands[0]).convert("RGBA"))
         k = form["body_height"] * SCALE / (s_bottom - s_top + 1)
+        # A separate generation is drawn at its own scale: a hub with open, neutral eyes is fitted by the
+        # head instead (eye height = the reference's, docs/ANIMATION.md 4.10). Lie and ready (closed or squinting
+        # eyes) keep the stand's factor until tools/aimon_head_scale.py fit chains them through their clips.
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from aimon_head_scale import eye_height, ruler_of
+        ruler = ruler_of(form)
+        ref_eye = eye_height(np.asarray(Image.open(out / "reference@4x.png").convert("RGBA")), ruler)
+        eye = eye_height(np.asarray(src), ruler)
+        if ref_eye and eye and args.hub not in ruler["expression_hubs"]:
+            k = ref_eye / eye
+            print(f"{args.hub}: fitted by eye height ({eye:.0f} px in the render -> {ref_eye:.0f} px)")
+        else:
+            print(f"{args.hub}: no neutral eye; stand's scale for now, then run tools/aimon_head_scale.py fit")
         shutil.copyfile(args.render, out / "source" / f"{args.hub}.png")
         x = round(px - (contact if args.hub != "hang" else (left + right) / 2) * k)
         if args.hub == "hang":   # top at the stand's top, lifted if the dangling feet would leave the cell

@@ -24,6 +24,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 CLIPS = ROOT / "assets" / "species" / "clips.json"
+sys.path.insert(0, str(ROOT / "tools"))
 SOLID = 100          # alpha at or above: part of the body (the bake tools use the same cut)
 SOFT = (20, 235)     # alpha inside the body that reads as a see-through overlap
 
@@ -280,7 +281,10 @@ def check_clip(path, spec, form, limits, reference=None, cadence=None, hub_sizes
                         if drift > limits["height_drift"]:
                             fail(f"{'first' if end == 'from' else 'last'} drawing is {drift:.0%} off the reference "
                                  f"height (limit {limits['height_drift']:.0%}): wrong scale")
-    if hub_sizes and spec and contact_mode != "free" and spec["from"] in hub_sizes and spec["to"] in hub_sizes:
+    # A cycle with a pose of its own (run is not walk) cannot match its hub by outline; the head check
+    # (tools/aimon_head_scale.py) measures it by eye instead.
+    if (hub_sizes and spec and contact_mode != "free" and not spec.get("own_pose")
+            and spec["from"] in hub_sizes and spec["to"] in hub_sizes):
         start, end = hub_sizes[spec["from"]], hub_sizes[spec["to"]]
         for msg in scale_failures(drawing_sizes(frames), start, end, limits):
             fail(msg)
@@ -355,6 +359,14 @@ def check_species(path, only_form=None):
                 fr["missing"].append(spec["id"])
                 continue
             fr["clips"].append(check_clip(base / rel, spec, form, limits, reference, cadence, hub_sizes))
+        if form["art"].get("clips"):
+            # One character size across every pose, measured on the head (docs/ANIMATION.md 4.10).
+            if "head_ruler" not in form:
+                fr["errors"].append("form has clips but no head_ruler (its eye colour, docs/ANIMATION.md 2)")
+            else:
+                from aimon_head_scale import head_failures
+                fails, _ = head_failures(path, form["id"], limits["head_scale_drift"])
+                fr["errors"].extend(fails)
         report["forms"].append(fr)
     return report
 

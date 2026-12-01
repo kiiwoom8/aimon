@@ -38,6 +38,13 @@ the dangling paws and tail. Lift and landing use the same endpoint drawings as t
 - Draw at 4x (448 to 768 px cells) and reduce with a premultiplied-alpha Lanczos filter; ship 1x and 2x.
   HiDPI screens get the 2x cells, never an upscaled 1x.
 - Ground line 8 px above the cell bottom; at least 4 px of empty border on the other sides (the check fails at 2 px).
+- **Head ruler** (Kim, 2026-12-01: sizes kept changing between animations however often the image tool was asked to
+  fix them). The character's size is the size of her head, and the pipeline sets it; it is never asked of the image
+  tool. Every form with clips names its iris colour in `head_ruler` (find it with
+  `python tools/aimon_head_scale.py ruler <species.json> <form>`). The height of the larger eye is the ruler: a head
+  turn narrows an eye but keeps its height. Body outline and height are no ruler across poses, because sitting is
+  compact, sleeping curls and running stretches. Before the fix the outline-matched art had the sleeping head 8 %
+  too large, the walk and the hanging head 5-6 % too small and the run 8 % larger than the walk.
 - **Facing**: three-quarter view facing the viewer's left. Facing right is the mirror. A form with left/right
   different markings sets `asymmetric: true` and ships drawn right-facing clips.
 - Transparent RGBA, straight colours in the source PNGs (the bake premultiplies). No floor, shadow, glow, text or
@@ -79,14 +86,26 @@ the dangling paws and tail. Lift and landing use the same endpoint drawings as t
 8. **One body.** No in-between may show two overlapping versions of a part. See-through pixels inside the body
    must stay below 7 % (`ghost_fraction`, the RIFE double the owner reported). Draw that in-between instead.
 9. **Loops** close: the change from the last drawing to the first is at most 1.6x the clip's median step.
-10. **Scale.** Check apparent character size across every animation and at state changes before shipping. Use the
-    same scale for each drawing in a clip. Compare to approved poses at each end, with the walk cycle as the
-    reference for travel. Check head and torso proportions in playback, allowing natural changes in silhouette
-    from curling, crouching, and extending limbs. The first and last drawing at `stand` also match the standing
-    reference's height within 5 %. At packing time, compare standing idle, sitting and sleep to
-    the same walk cycle. Fit each resting pose uniformly around the ground pivot using both
-    solid-pixel area and longest silhouette span. These two measures catch a wide sleeping pose
-    and a tall sitting pose. The transition drawings ease between the same fitted endpoints.
+10. **Scale: one head size in every drawing.** `python tools/aimon_head_scale.py fit <species.json> <form>` sets it
+    after every change to the art (`tools/aimon_build_plan.py` runs it), and the checker fails any hub or clip still
+    more than 3 % off (`head_scale_drift`). Each factor is measured where the comparison is valid:
+    - The standing reference is the truth.
+    - Hubs with open, neutral eyes (`sit`, `hang`) and cycles with a pose of their own (`walk`, and `run`, marked
+      `own_pose`) are fitted by eye height.
+    - Hubs without neutral eyes (`lie`: closed; `ready`: a squint; `head_ruler.expression_hubs`) are fitted through
+      the clips that join them to a fitted hub (`lie_down`, `get_up`, `battle_enter`). A clip is one generation at
+      one scale, so its far end takes the factor its measured end needs.
+    - A transition's first and last drawings are compared with the fitted hub drawing by outline (the same pose,
+      so the outline is exact), and the drawings in between ease (smoothstep) from one factor to the other. Both
+      ends land on their hubs, and a sheet that drifted in size from one end to the other comes out straight.
+    - A hub's own cycle (breath, sway, sleep) matches its hub by outline. Evolve and egg clips take one factor.
+
+    Every drawing is rescaled about the ground pivot, placed to the sub-pixel, in premultiplied alpha at 4x. A
+    held pose scales about its own middle. If a pose cannot reach its size inside the canvas, nothing is written:
+    lower the form's `body_height` (`--body-height`, within the stage's range, in the same single resample) or
+    redraw the pose more compact. Nyamo is 116 (was 120), because her hanging pose at the true head size is
+    155 px tall. The packer never rescales a pose (`tools/aimon_pack_scale.py` checks the packed pixels against
+    the art).
 
 ## 5. The clip graph and the host
 
@@ -141,8 +160,9 @@ next time she arrives.
    guides for the prompt, never art and never attached as the reference.
 2. **Approved render -> reference**: `python tools/aimon_fit_reference.py <render.png> <species.json> <form>` keeps
    the render in `art/<form>/source/` and writes `reference@4x.png` / `reference.png` (stand height and pivot
-   fitted). `--hub sit|lie|hang|ready` fits an approved hub pose at the stand's scale (`art/<form>/hubs/`), so the
-   character stays one size across poses. Code-drawn guides never overwrite it. First: Nyamo, ChatGPT (Kim, 2026-12-01: "chatgpt's version seems
+   fitted). Then set the form's `head_ruler` (section 2). `--hub sit|lie|hang|ready` fits an approved hub pose
+   (`art/<form>/hubs/`): by eye height to the reference when its eyes are open and neutral, otherwise at the stand
+   render's scale until `aimon_head_scale.py fit` chains it through its clips. Code-drawn guides never overwrite it. First: Nyamo, ChatGPT (Kim, 2026-12-01: "chatgpt's version seems
    better").
 3. **Brief** `art/<form>/brief.md`: an identity block (shape, colours, markings, proportions, view, "one square
    transparent PNG, no floor, shadow, text or effects") pasted before every pose prompt, plus one pose block per
@@ -151,9 +171,16 @@ next time she arrives.
    (the arcs and overlaps) -> in-betweens.
 5. **Clips from sheets**: ask the image tool for one sprite sheet per clip (all drawings of a clip in one image, a
    grid with gutters, the approved hubs attached) - drawings from one generation stay consistent, separate
-   generations do not. `python tools/aimon_assemble_clip.py <sheet> <species.json> <form> <clip> --grid CxR --ms ..
-   --scale first|median|area --anchor front|contact|centroid` cuts it, scales and grounds every drawing and writes the
-   APNGs. Subtle loops (the idle breath, 1-2 % of body height) animate the approved drawing itself
+   generations do not. **Every request is an edit of a ruler sheet**, never a blank page:
+   `python tools/aimon_sheet_canvas.py <species.json> <form> <clip>` writes `source/<clip>-canvas.png`. That is the
+   plan's grid with the approved first pose already in cell 1 and, when the clip ends on a hub, the approved last
+   pose in the last cell, at one size and on one ground line. Attach it with the plan's prompt (its `template`
+   says to keep those cells and draw the rest at their size). An image tool holds the scale of a drawing on the
+   page far better than a scale described in words. `python tools/aimon_assemble_clip.py <sheet> <species.json>
+   <form> <clip> --grid CxR --ms .. --scale ruler --anchor front|contact|centroid` cuts it. `ruler` scales the sheet
+   by the returned cell 1 against the approved drawing (same pose, exact outline). It then grounds every drawing
+   and writes the APNGs, and `aimon_head_scale.py fit` (run by `aimon_build_plan.py`) puts both ends exactly on
+   their hubs. `first|median|area` remain for the kept sheets that predate ruler sheets. Subtle loops (the idle breath, 1-2 % of body height) animate the approved drawing itself
    (`--breath`): no redraw can hold that precision. Clear the chat box before typing a prompt (a leftover draft
    once merged two prompts).
    Use `--scale area --first-hub walk --anchor gait` for an in-place run. This matches the median solid silhouette
@@ -162,9 +189,11 @@ next time she arrives.
    Anchors: `front` (planted: the front toes stay), `sheet` (keep each drawing's place in its cell: hops,
    lunges), `centroid` (walks in place), `top` (being lifted or put down: the head glides from hub to hub, the app
    moves the window). `python tools/aimon_build_plan.py <species.json> <form> [clips]` rebuilds every clip of a form
-   from its kept sheets and `art/<form>/clips.plan.json` (cut, place, RIFE in-betweens, derived clips, check).
+   from its kept sheets and `art/<form>/clips.plan.json` (cut, place, RIFE in-betweens, derived clips, head-size
+   fit, check).
 6. **In-betweens**: `--refine CLIP` lets RIFE 4.6 add in-betweens where the body moves more than 4.5 % of its height
-   between two drawings, dropping any in-between that would ghost (measured at 1x); otherwise interpolation only where neighbouring drawings are close (the check's step and ghost
+   (`--max-step`, plan `refine_max_step`) between two drawings, sharing the drawing's time so the clip keeps its
+   length (down to one 60 Hz refresh, 17 ms), dropping any in-between that would ghost (measured at 1x); otherwise interpolation only where neighbouring drawings are close (the check's step and ghost
    limits); everything else is drawn. A ghosted in-between is redrawn, not blurred or skipped.
 7. **Assemble** each clip as an APNG at its cell size with per-drawing durations; hubs as single PNGs.
 8. **Check** with the validator (section 9) until it passes, then review by eye (9.2).
@@ -196,7 +225,8 @@ python tools/aimon_anim_check.py --calibrate <folder of APNGs>             # met
 | height (stand ends) | within 5 % of the reference | clips drawn at another scale |
 | scale | endpoints within 7 % of their hub, all frames within 12 % of the two hubs' size range | mismatched clips and gradual size drift, including at 4x |
 | hub scale | within 15 % of the standing reference | a whole pose family drawn at a different scale |
-| packed rest vs. walk | no idle, seated or sleep drawing exceeds the walk median by more than 2 % in solid-pixel linear size or longest span | a larger pet at rest, including when each clip matches its own hub |
+| head size | every hub and clip within 3 % of the reference's head size (`head_scale_drift`; `tools/aimon_head_scale.py check`, section 4.10) | a pose family drawn at another size, a pet larger at rest or smaller when walking |
+| packed = art | each packed clip's first (and, if it does not loop, last) drawing within 1.5 % of the 4x art by silhouette size (`packed_art_drift`) | a pack built from older art, or a packer that resizes poses |
 | packed image count | at least 1,000 distinct images per shipped form | undersized packs and repeated frames |
 | off_palette | <= 10 % of body pixels in colours the reference never uses (evolve clips exempt) | off-model colours |
 | edge | nothing solid within 2 px of the cell edge | cropped ears and tails |
@@ -205,15 +235,16 @@ Calibration (2026-11-30, the bundled pet's 24 routines): hand-drawn key poses ar
 body, clean in-betweens up to 6.4 %, the doubles the owner reported 8.3-11.4 %; the routines' step pop ratio is
 2.2 at the median, 3.5 at the 90th percentile and 3.8 for the two the owner called stuttering. The release workflow
 runs the check on every `assets/species/*/species.json` except the template. Both Windows and Android releases
-also run `python tools/aimon_pack_scale.py assets/species/nyamo/pack/nyamo` on the packed pixels after quantization.
+also run `python tools/aimon_pack_scale.py assets/species/nyamo/pack/nyamo`, which compares the packed pixels
+after quantization with the art.
 They count distinct decoded images with `python tools/aimon_pack_count.py assets/species`.
 
 ### 9.2 By eye (before a form ships)
 
 - Play every clip at 1x and 0.25x, both facings, on a light and a dark background, at 100 % and 150 % scaling.
 - Compare the head and torso across state changes, including walk to run, stand to sit to sleep, and lift to
-  hang to land. The automatic scale test uses the square root of solid-pixel area as a proxy and exempts deliberate
-  growth in hatch and evolution clips.
+  hang to land. The automatic head-size test measures the eyes. Check by eye that no face reads larger or smaller
+  between poses: a generation may draw the eyes a little larger or smaller for the same head.
 - Play the whole graph: idle for 10 minutes on the PC and on the phone; grab her from stand, sit and asleep; walk
   across the screen; one PvP replay with every battle clip.
 - The owner signs off the hubs and the first three clips of every new species before the rest is produced.

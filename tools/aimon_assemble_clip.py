@@ -1,7 +1,7 @@
 """Turn an approved ChatGPT / Gemini sprite sheet into a form's clip (docs/ANIMATION.md 8).
 
   python tools/aimon_assemble_clip.py <sheet.png> <species.json> <form> <clip> --grid 4x2 --ms 100
-        [--scale first|median|area|last] [--anchor front|contact|centroid|sheet|gait|top] [--order 1,2,3...]
+        [--scale ruler|first|median|area|last] [--anchor front|contact|centroid|sheet|gait|top] [--order 1,2,3...]
   python tools/aimon_assemble_clip.py --breath <species.json> <form> [--hub stand|sit|lie|ready] [--as CLIP]
         [--drawings 12 --ms-breath 200 --amount 0.015]
   python tools/aimon_assemble_clip.py --reverse SRC <species.json> <form> --as CLIP --ms 100,83,...
@@ -119,6 +119,11 @@ def sheet_mode(args, sp_path, form, out):
     last = features(last_hub) if last_hub is not None else None
     if args.scale == "first":
         k = first["h"] / feats[0]["h"]
+    elif args.scale == "ruler":
+        # Cell 1 of a ruler sheet (tools/aimon_sheet_canvas.py) is the approved first hub, redrawn by the image
+        # tool: the same pose, so the outlines compare exactly. The whole sheet takes that one factor; afterwards
+        # tools/aimon_head_scale.py fit puts both ends exactly on their hubs.
+        k = math.sqrt(np.median([features(f)["area"] for f in first_drawings]) / feats[0]["area"])
     elif args.scale == "area":
         # Crouching or extending the legs changes height. Match the approved
         # state by silhouette area and give every source cell the same scale.
@@ -283,11 +288,11 @@ def refine_mode(args, form, out):
         for i, step in enumerate(steps):
             need = max(math.ceil(step / (args.max_step * H)) - 1, 1 if med and step > 2.5 * med else 0)
             need = min(need, 3)
-            share = max(33, round(ms[i] / (need + 1)))
+            share = max(17, round(ms[i] / (need + 1)))
             new_ms.append(share)
             mids = [rife_between(frames[i], frames[i + 1], k / (need + 1), work, exe, model) for k in range(1, need + 1)]
             kept = [m for m in mids if ghost_of(m, tuple(form["canvas"])) <= 0.06]   # a double is worse than a bigger step
-            share = max(33, round(ms[i] / (len(kept) + 1)))
+            share = max(17, round(ms[i] / (len(kept) + 1)))   # one 60 Hz refresh: the clip keeps its length
             new_ms[-1] = share
             for m in kept:
                 new_f.append(m)
@@ -374,7 +379,7 @@ def main():
     ap.add_argument("clip", nargs="?")
     ap.add_argument("--grid", default="2x2")
     ap.add_argument("--ms", default="100", help="one duration for every drawing, or a comma list")
-    ap.add_argument("--scale", choices=["first", "median", "area", "last"], default="median")
+    ap.add_argument("--scale", choices=["first", "median", "area", "last", "ruler"], default="median")
     ap.add_argument("--last-hub", help="the approved pose the last cell shows (--scale last, --anchor top)")
     ap.add_argument("--anchor", choices=["front", "contact", "centroid", "sheet", "gait", "top"], default="contact")
     ap.add_argument("--first-hub", default="stand", help="scale and contact reference: stand, sit, lie, hang, ready, walk")

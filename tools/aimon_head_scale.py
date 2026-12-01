@@ -1,0 +1,407 @@
+"""Hold every drawing of a form at one character size, measured on the head (docs/ANIMATION.md 2, 4.10).
+
+  python tools/aimon_head_scale.py fit   assets/species/<line>/species.json <form>   # rescale the art in place
+  python tools/aimon_head_scale.py check assets/species/<line>/species.json <form>   # report only, exit 1 on drift
+  python tools/aimon_head_scale.py ruler assets/species/<line>/species.json <form>   # new form: find its eye colour
+
+Why the head: every clip is a separate image generation, and the image tools do not keep pixel scale between
+generations. Body area and height change with the pose (sitting is compact, sleeping curls, running stretches), so
+fitting them "corrects" the wrong thing. Viewers judge size by the head, and the eye is its most rigid, best
+defined part. The ruler is the height of the larger (near) eye, found by its iris colour (form `head_ruler`).
+Head turns narrow an eye but keep its height; squints, blinks and looking up only lower it.
+
+Scale factors are measured where they are exact:
+  - the standing reference is the truth (eye height E);
+  - hub drawings with open, neutral eyes (stand, sit, hang, the walk cycle) are fitted to E by eye;
+  - hubs without neutral eyes (lie: closed; ready: a battle squint; `head_ruler.expression_hubs`) are fitted by
+    silhouette to the matching end drawing of a neighbouring clip whose other end is measured by eye
+    (silhouette is only compared between drawings of the same pose, where it is valid);
+  - each clip gets a factor at each end: by eye where that end is a neutral hub and its end drawing shows the eyes
+    (loops: the median over all drawings), otherwise by silhouette against the fitted hub drawing. Drawings in
+    between ease (smoothstep) from the first factor to the last, so both ends meet their hubs exactly and a sheet
+    that drifted in size from one end to the other is straightened too. Evolve and egg clips take one factor.
+Every drawing is rescaled about the ground pivot (premultiplied Lanczos), at 4x, and the 1x files are rewritten
+from it. Nothing is written if any rescaled drawing would leave the canvas margin.
+"""
+
+import argparse
+import json
+import math
+import sys
+from collections import deque
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+TOOLS = Path(__file__).resolve().parent
+sys.path.insert(0, str(TOOLS))
+
+SCALE = 4
+SOLID = 100
+EYE_ALPHA = 200
+UNCHANGED = 0.004           # factors closer to 1 than this are not resampled (idempotent re-runs)
+AIRBORNE_HUBS = ("hang",)    # held poses: not on the ground pivot
+DEFAULT_RULER = {"hue": [18, 37], "sat": 0.55, "val": 0.25, "min_fraction": 0.001, "expression_hubs": ["ready"]}
+
+
+def ruler_of(form):
+    if "head_ruler" not in form:
+        raise SystemExit(f"form {form['id']} has no head_ruler (eye colour for the size ruler, docs/ANIMATION.md 2)")
+    return {**DEFAULT_RULER, **form["head_ruler"]}
+
+
+def eye_mask(rgba, ruler):
+    rgb = rgba[..., :3].astype(np.float32)
+    mx, mn = rgb.max(axis=2), rgb.min(axis=2)
+    span = np.maximum(mx - mn, 1e-6)
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    hue = np.where(mx == r, (g - b) / span % 6, np.where(mx == g, (b - r) / span + 2, (r - g) / span + 4)) * 60
+    sat = np.where(mx > 0, (mx - mn) / np.maximum(mx, 1e-6), 0)
+    lo, hi = ruler["hue"]
+    return (rgba[..., 3] >= EYE_ALPHA) & (hue >= lo) & (hue <= hi) & (sat >= ruler["sat"]) & (mx / 255 >= ruler["val"])
+
+
+def blobs(mask, min_px):
+    """Connected 8-neighbour regions of a sparse mask -> [(height, width, pixels)], largest first."""
+    pts = set(zip(*np.nonzero(mask)))
+    found = []
+    while pts:
+        seed = pts.pop()
+        queue, ys, xs = deque([seed]), [], []
+        while queue:
+            y, x = queue.popleft()
+            ys.append(y)
+            xs.append(x)
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    p = (y + dy, x + dx)
+                    if p in pts:
+                        pts.remove(p)
+                        queue.append(p)
+        if len(ys) >= min_px:
+            found.append((max(ys) - min(ys) + 1, max(xs) - min(xs) + 1, len(ys)))
+    return sorted(found, key=lambda b: -b[2])
+
+
+def eye_height(rgba, ruler):
+    """Height of the larger eye in pixels, or None when no open eye is visible."""
+    h, w = rgba.shape[:2]
+    found = blobs(eye_mask(rgba, ruler), max(8, ruler["min_fraction"] * h * w))
+    return float(found[0][0]) if found else None
+
+
+def size(rgba):
+    """Silhouette size as a length (square root of the solid area); only compared between drawings of one pose."""
+    return math.sqrt(np.count_nonzero(rgba[..., 3] >= SOLID))
+
+
+def ease(t):
+    return t * t * (3 - 2 * t)
+
+
+def read_frames(path):
+    with Image.open(path) as im:
+        frames, ms = [], []
+        for i in range(getattr(im, "n_frames", 1)):
+            im.seek(i)
+            frames.append(np.asarray(im.convert("RGBA")).copy())
+            ms.append(int(im.info.get("duration", 100) or 100))
+    return frames, ms
+
+
+def fit_limit(drawings, center, shape, margin):
+    """The largest factor about center that keeps every solid pixel of the drawings inside the margin."""
+    h, w = shape
+    limit = math.inf
+    for d in drawings:
+        ys, xs = np.nonzero(d[..., 3] >= SOLID)
+        for lo, hi, c, n in ((xs.min(), xs.max() + 1, center[0], w), (ys.min(), ys.max() + 1, center[1], h)):
+            if lo < c - 0.5:
+                limit = min(limit, (c - margin) / (c - lo))
+            if hi > c + 0.5:
+                limit = min(limit, (n - margin - c) / (hi - c))
+    return limit
+
+
+def as_list(drawing):
+    return drawing if isinstance(drawing, list) else [drawing]
+
+
+def plan(hubs, clips, specs, ruler, pivot, margin, grow=1.0):
+    """The scale factors that put every drawing at the reference's head size.
+
+    hubs:  {hub: RGBA drawing}, must contain "stand" (the truth); "walk" is the list of walk drawings
+    clips: {clip id: [RGBA drawings]}; pivot (x, y) and margin in the drawings' pixels
+    -> ({hub: (wanted factor, factor, centre)}, {clip: (k first, k last, centre first, centre last, how)}, [warnings])
+    """
+    warns = []
+    target = eye_height(hubs["stand"], ruler)
+    if not target:
+        raise SystemExit("the standing reference shows no eye in the head_ruler colour: fix head_ruler")
+    target *= grow                       # --body-height: the whole form at a new size, in the same single resample
+    expression = set(ruler["expression_hubs"])
+    shape = hubs["stand"].shape[:2]
+
+    def eye_loop(drawings):
+        vals = [v for v in (eye_height(d, ruler) for d in drawings) if v]
+        return float(np.median(vals)) if vals else None
+
+    hub_fit, hub_size = {"stand": (grow, grow, pivot)}, {"stand": size(hubs["stand"]) * grow}
+
+    def settle(hub, wanted):
+        """Grounded hubs scale about the ground pivot. A held pose (hang) may not fit the canvas at full size:
+        it scales about its own middle and as large as the canvas allows; the shortfall is reported."""
+        drawings = as_list(hubs[hub])
+        centre, k = pivot, wanted
+        if wanted > fit_limit(drawings, pivot, shape, margin) and hub in AIRBORNE_HUBS:
+            ys = np.concatenate([np.nonzero(d[..., 3] >= SOLID)[0] for d in drawings])
+            centre = (pivot[0], (ys.min() + ys.max() + 1) / 2)
+            k = min(wanted, fit_limit(drawings, centre, shape, margin))
+            if k < wanted:
+                warns.append(f"hub {hub}: needs {wanted - 1:+.1%} but the canvas allows {k - 1:+.1%} "
+                             f"({wanted / k - 1:.1%} short)")
+        hub_fit[hub] = (wanted, k, centre)
+        hub_size[hub] = float(np.median([size(d) for d in drawings])) * k
+
+    for hub in hubs:
+        if hub == "stand" or hub in expression:
+            continue
+        eye = eye_loop(as_list(hubs[hub]))
+        if eye:
+            settle(hub, target / eye)
+        elif hub == "walk":
+            raise SystemExit("the walk cycle shows no eye in the head_ruler colour: fix head_ruler")
+
+    def outline_k(hub, drawing):
+        return hub_size[hub] / size(drawing) if hub in hub_size else None
+
+    # hubs without neutral eyes (lie, ready): through clips that join them to a hub already fitted. Each such clip
+    # is one generation at one scale, so its far end gets the factor its fitted end needs.
+    for _ in range(len(hubs)):
+        for hub in hubs:
+            if hub in hub_fit:
+                continue
+            own = float(np.median([size(d) for d in as_list(hubs[hub])]))
+            votes = []
+            for cid, d in clips.items():
+                spec = specs[cid]
+                if spec["category"] in ("evolve", "egg") or spec["loop"]:
+                    continue
+                if spec["to"] == hub and spec["from"] != hub and (k := outline_k(spec["from"], d[0])):
+                    votes.append(size(d[-1]) * k / own)
+                if spec["from"] == hub and spec["to"] != hub and (k := outline_k(spec["to"], d[-1])):
+                    votes.append(size(d[0]) * k / own)
+            if votes:
+                settle(hub, float(np.median(votes)))
+    for hub in hubs:
+        if hub not in hub_fit:
+            settle(hub, 1.0)
+            warns.append(f"hub {hub}: no clip joins it to a fitted hub; left at its size")
+
+    def centre(hub):
+        return hub_fit[hub][2] if hub in hub_fit else pivot
+
+    clip_fit = {}
+    for cid, drawings in clips.items():
+        spec = specs[cid]
+        c0, c1 = centre(spec["from"]), centre(spec["to"])
+        if spec["category"] in ("evolve", "egg"):
+            # growth clips change size on purpose (a glow, an egg): one factor from the end that shows the form
+            eye = eye_height(drawings[0], ruler) or eye_height(drawings[-1], ruler)
+            k = target / eye if eye and spec["from"] not in expression else 1.0
+            clip_fit[cid] = (k, k, pivot, pivot, "one factor (growth clip)")
+            continue
+        if spec["loop"]:
+            if cid == "walk":
+                k, how = hub_fit["walk"][1], "eye"
+            elif not spec.get("own_pose") and spec["from"] in hub_size:
+                # the hub's own cycle (breathing, sway): the same pose, matched to the fitted hub by outline
+                k, how = float(np.median([outline_k(spec["from"], d) for d in drawings])), "hub outline"
+            else:
+                # a cycle with a pose of its own (run is not walk): measured by eye like a hub
+                eye = eye_loop(drawings)
+                k, how = (target / eye, "eye") if eye else (1.0, "no eye: unchanged")
+            clip_fit[cid] = (k, k, c0, c0, f"cycle by {how}")
+            continue
+        # a transition's ends are the hub poses: compare them with the fitted hub drawing by outline
+        k0, k1 = outline_k(spec["from"], drawings[0]), outline_k(spec["to"], drawings[-1])
+        k0, k1 = k0 or k1 or 1.0, k1 or k0 or 1.0
+        clip_fit[cid] = (k0, k1, c0, c1, "ends by outline")
+    return hub_fit, clip_fit, warns
+
+
+def premultiplied(img):
+    a = img.astype(np.float32) / 255.0
+    return np.dstack([a[..., :3] * a[..., 3:4], a[..., 3:4]])
+
+
+def unpremultiplied(pm):
+    alpha = pm[..., 3:4]
+    rgb = np.where(alpha > 0, pm[..., :3] / np.maximum(alpha, 1e-6), 0)
+    return (np.dstack([rgb, alpha]) * 255).round().clip(0, 255).astype(np.uint8)
+
+
+def rescale(rgba, k, pivot):
+    """The drawing scaled by k about pivot (x, y) on the same canvas, placed to the sub-pixel (no rounding, so
+    neighbouring drawings with nearly equal factors never shift against each other); premultiplied bicubic.
+    -> (RGBA, solid pixels lost at the edge)"""
+    if abs(k - 1) < UNCHANGED:
+        return rgba, 0
+    h, w = rgba.shape[:2]
+    pm = premultiplied(rgba)
+    inv = 1 / k
+    coeffs = (inv, 0, pivot[0] * (1 - inv), 0, inv, pivot[1] * (1 - inv))
+    big = [Image.fromarray(pm[..., c], "F") for c in range(4)]
+    out = np.dstack([np.asarray(p.transform((w, h), Image.Transform.AFFINE, coeffs, Image.Resampling.BICUBIC))
+                     for p in big])
+    out = np.clip(out, 0, 1)
+    ys, xs = np.nonzero(rgba[..., 3] >= SOLID)
+    inside = (pivot[0] + (xs.min() - pivot[0]) * k >= 0 and pivot[0] + (xs.max() + 1 - pivot[0]) * k <= w and
+              pivot[1] + (ys.min() - pivot[1]) * k >= 0 and pivot[1] + (ys.max() + 1 - pivot[1]) * k <= h)
+    return unpremultiplied(out), 0 if inside else 1
+
+
+def form_art(base, form):
+    art = form["art"]
+    hubs = {"stand": base / art["reference"].replace(".png", "@4x.png")}
+    hubs.update({hub: base / rel.replace(".png", "@4x.png") for hub, rel in art.get("hubs", {}).items()})
+    clips = {cid: base / rel.replace(".png", "@4x.png") for cid, rel in art.get("clips", {}).items()}
+    return hubs, clips
+
+
+def measure_form(sp_path, form_id, body_height=None):
+    from aimon_anim_check import load_standard
+    sp_path = Path(sp_path)
+    sp = json.loads(sp_path.read_text(encoding="utf-8"))
+    form = next(f for f in sp["forms"] if f["id"] == form_id)
+    std, specs = load_standard()
+    ruler = ruler_of(form)
+    hub_paths, clip_paths = form_art(sp_path.parent, form)
+    hubs = {hub: np.asarray(Image.open(p).convert("RGBA")) for hub, p in hub_paths.items() if p.exists()}
+    clips = {cid: read_frames(p) for cid, p in clip_paths.items() if p.exists() and cid in specs}
+    if "walk" in clips:
+        hubs["walk"] = clips["walk"][0]
+    pivot = (form["pivot"][0] * SCALE, form["pivot"][1] * SCALE)
+    margin = std["checks"]["edge_px"] * SCALE + 1   # the checker's edge rule, one 4x pixel inside
+    grow = body_height / form["body_height"] if body_height else 1.0
+    hub_fit, clip_fit, warns = plan(hubs, {c: f for c, (f, _) in clips.items()}, specs, ruler, pivot, margin, grow)
+    return form, std, hubs, hub_paths, clips, clip_paths, hub_fit, clip_fit, warns
+
+
+def residuals(hub_fit, clip_fit):
+    """How far each hub and clip still is from the reference's head size, as (name, relative change).
+    A hub held back by the canvas counts with the size it wanted."""
+    out = [(f"hub {h}", abs(wanted - 1)) for h, (wanted, _, _) in hub_fit.items() if h not in ("stand", "walk")]
+    out += [(c, max(abs(k0 - 1), abs(k1 - 1))) for c, (k0, k1, *_) in clip_fit.items()]
+    return out
+
+
+def head_failures(sp_path, form_id, limit):
+    """For the checker: what still differs from the reference's head size by more than limit."""
+    *_, hub_fit, clip_fit, warns = measure_form(sp_path, form_id)
+    fails = [f"{name}: head size off by {d:.1%} (limit {limit:.0%}); run tools/aimon_head_scale.py fit"
+             for name, d in residuals(hub_fit, clip_fit) if d > limit]
+    return fails, warns
+
+
+def write_png(rgba4, path, canvas):
+    from aimon_assemble_clip import premultiplied_resize
+    Image.fromarray(rgba4, "RGBA").save(path)
+    premultiplied_resize(Image.fromarray(rgba4, "RGBA"), tuple(canvas)).save(path.with_name(path.name.replace("@4x", "")))
+
+
+def write_apng(frames4, ms, path, canvas):
+    from aimon_assemble_clip import premultiplied_resize, save_apng
+    big = [Image.fromarray(f, "RGBA") for f in frames4]
+    save_apng(big, ms, path)
+    save_apng([premultiplied_resize(f, tuple(canvas)) for f in big], ms, path.with_name(path.name.replace("@4x", "")))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("mode", choices=["fit", "check", "ruler"])
+    ap.add_argument("species")
+    ap.add_argument("form")
+    ap.add_argument("--body-height", type=int, help="fit: also resize the whole form to this body_height (1x px)")
+    ap.add_argument("--only", nargs="+", help="fit: rewrite only these clips (after one was rebuilt from its sheet)")
+    args = ap.parse_args()
+    if args.mode == "ruler":
+        return find_ruler(args.species, args.form)
+    form, std, hubs, hub_paths, clips, clip_paths, hub_fit, clip_fit, warns = measure_form(
+        args.species, args.form, args.body_height if args.mode == "fit" else None)
+    limit = std["checks"]["head_scale_drift"]
+    for w in warns:
+        print(f"warning: {w}")
+    for hub, (wanted, k, _) in hub_fit.items():
+        if hub not in ("stand", "walk"):
+            print(f"hub {hub:12} {k - 1:+6.1%}" + (f"  (wanted {wanted - 1:+.1%})" if abs(wanted - k) > 1e-6 else ""))
+    for cid, (k0, k1, _, _, how) in clip_fit.items():
+        print(f"{cid:16} {k0 - 1:+6.1%} -> {k1 - 1:+6.1%}  ({how})")
+    if args.mode == "check":
+        bad = [(n, d) for n, d in residuals(hub_fit, clip_fit) if d > limit]
+        for n, d in bad:
+            print(f"FAIL {n}: head size off by {d:.1%} (limit {limit:.0%})")
+        print("OK: every drawing within the head-size limit" if not bad else f"{len(bad)} over the limit")
+        return 1 if bad else 0
+    margin = std["checks"]["edge_px"] * SCALE
+    pending, problems = [], []
+    for hub, (_, k, centre) in hub_fit.items():
+        if hub == "walk" or abs(k - 1) < UNCHANGED or args.only:
+            continue
+        img, lost = rescale(hubs[hub], k, centre)
+        pending.append(("png", hub_paths[hub], img, None))
+        problems += [f"hub {hub}"] if lost or edge_hit(img, margin) else []
+    for cid, (k0, k1, c0, c1, _) in clip_fit.items():
+        if max(abs(k0 - 1), abs(k1 - 1)) < UNCHANGED or args.only and cid not in args.only:
+            continue
+        frames, ms = clips[cid]
+        out = []
+        for i, f in enumerate(frames):
+            t = ease(i / max(1, len(frames) - 1))
+            centre = (c0[0] + (c1[0] - c0[0]) * t, c0[1] + (c1[1] - c0[1]) * t)
+            img, lost = rescale(f, k0 + (k1 - k0) * t, centre)
+            if lost or edge_hit(img, margin):
+                problems.append(f"{cid} drawing {i + 1}")
+            out.append(img)
+        pending.append(("apng", clip_paths[cid], out, ms))
+    if problems:
+        print("nothing written: at this size these drawings leave the canvas margin (redraw the pose more compact, "
+              "or change the stage canvas): " + ", ".join(problems))
+        return 1
+    for kind, path, data, ms in pending:
+        (write_png(data, path, form["canvas"]) if kind == "png" else write_apng(data, ms, path, form["canvas"]))
+    if args.body_height and args.body_height != form["body_height"]:
+        sp_path = Path(args.species)
+        sp = json.loads(sp_path.read_text(encoding="utf-8"))
+        next(f for f in sp["forms"] if f["id"] == args.form)["body_height"] = args.body_height
+        sp_path.write_text(json.dumps(sp, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="")
+        print(f"body_height {form['body_height']} -> {args.body_height}")
+    print(f"rescaled {len(pending)} files; run check to confirm")
+    return 0
+
+
+def find_ruler(sp_path, form_id):
+    """Saturated colour regions of the reference, by hue band: the eyes are the two upper regions of one hue with
+    similar heights. Put that band in the form's head_ruler and check that the cheek or body markings are outside."""
+    sp_path = Path(sp_path)
+    sp = json.loads(sp_path.read_text(encoding="utf-8"))
+    form = next(f for f in sp["forms"] if f["id"] == form_id)
+    ref = np.asarray(Image.open(sp_path.parent / form["art"]["reference"].replace(".png", "@4x.png")).convert("RGBA"))
+    h, w = ref.shape[:2]
+    for lo in range(0, 360, 15):
+        ruler = {**DEFAULT_RULER, "hue": [lo, lo + 15]}
+        found = blobs(eye_mask(ref, ruler), 0.0005 * h * w)
+        if found:
+            print(f"hue {lo:3}-{lo + 15:3}: " + ", ".join(f"{bh}x{bw} px ({n} px)" for bh, bw, n in found[:4]))
+    print("Choose the band (widen it to cover the iris, keep markings out) and confirm: ruler measures the larger eye.")
+    return 0
+
+
+def edge_hit(rgba, margin):
+    solid = rgba[..., 3] >= SOLID
+    return bool(solid[:margin].any() or solid[-margin:].any() or solid[:, :margin].any() or solid[:, -margin:].any())
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

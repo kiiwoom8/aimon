@@ -2797,6 +2797,29 @@ bubble back in the topmost band on the next frame or event if she lost it any ot
 every 10 s, inside the 20-a-second restack limit). Verified on the running build: an outside
 `HWND_NOTOPMOST` on her was undone within 10 ms.
 
+### One head size in every animation (2026-12-01)
+
+Kim: sizes kept differing between animations however often ChatGPT was asked to fix them, and the service is
+going public, so every future generation must follow the fix. Cause: each clip is its own generation, image
+tools keep no pixel scale between generations, and the pipeline fitted body outline and height, which change with
+the pose. Measured on the near eye's height (the head's most rigid part), the art that passed the old checks
+had the sleeping head 8 % larger than the standing reference, the walk 5 % and the hanging pose 6.5 % smaller,
+and the run 8 % larger than the walk. The packer's rest-to-walk outline fit made it worse.
+`tools/aimon_head_scale.py` now sets the size:
+- Stand is the truth.
+- Hubs with neutral eyes and own-pose cycles (walk, run) are fitted by eye height.
+- Lie and ready are fitted through their joining clips.
+- Transitions match their hubs by outline at both ends and ease between them.
+- Every drawing is rescaled about the pivot at sub-pixel placement.
+The checker fails anything more than 3 % off, and the packer no longer rescales. The pack check compares the
+packed pixels with the art. Generation side: `tools/aimon_sheet_canvas.py` makes the ruler sheet (approved poses
+already in the first and last cells) that every sheet request edits, and `--scale ruler` cuts it. Hub renders
+are fitted by eye. The hanging pose at the true size is 155 px tall in a 160 px canvas, so Nyamo's body_height
+went from 120 to 116 (stage range 112-128) in the same single resample. Every hub and clip is now within 0.5 %,
+walk and run within 1.6 % (one pixel of eye height at 4x). Rounding each drawing's placement to whole pixels made
+`blink` pop (4.9x its median step), hence sub-pixel placement. `grab_start` got two RIFE in-betweens for the
+wider lift, and refine now keeps a clip's length down to 17 ms per drawing.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3770,6 +3793,11 @@ last ten are all `worktree-agent-*` into `element-hints`.
   native hint targets, must not sit under the topmost pet while active, and
   must count as a reason to keep the pointer shown.
 
+- **Size the character by its head, never by its outline, and never ask the image tool for it.** An outline
+  is only comparable between drawings of the same pose. Across poses, measure a rigid feature (the eye height,
+  `tools/aimon_head_scale.py`), chain closed-eye poses through the clips that join them, and let the pipeline
+  rescale. The image tool's own scale is only a starting point (ruler sheet, `--scale ruler`).
+
 - **Keep Tailmon at its idle size when grabbed.** The longest edge makes
   dangling poses shrink because they are taller and narrower. Scale the
   whole grab clip using its opaque area and let those frames extend below
@@ -4373,6 +4401,10 @@ it is, so both apps show it without a release. A random item needs its probabili
 docs/SPECIES.md 7 (data, budgets, battle test) and docs/ANIMATION.md 8-9 (art pipeline, the quality gate
 `tools/aimon_anim_check.py`). The clip set and thresholds live only in `assets/species/clips.json`; change it
 together with docs/ANIMATION.md. Public species are original designs (docs/SPECIES.md 1).
+Every new sprite sheet: `tools/aimon_sheet_canvas.py` (ruler sheet to attach) -> the image tool ->
+`aimon_assemble_clip.py --scale ruler` -> `aimon_head_scale.py fit` (or `aimon_build_plan.py`, which runs it) ->
+`aimon_anim_check.py` -> `aimon_pack_species.py --rife-cache` -> `aimon_pack_scale.py`. A new form first sets its
+`head_ruler` (`aimon_head_scale.py ruler`).
 
 ### Add a tray menu item
 

@@ -28,8 +28,6 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from aimon_pack_scale import fit_drawing, rest_scales
-
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 FRAMES_PER_BLOCK = 12
@@ -121,22 +119,12 @@ def main():
         hi = base / rel.replace(".png", "@4x.png")
         src = hi if hi.exists() else base / rel
         clip_drawings[cid] = read_clip(src)
-    scales = rest_scales({cid: drawings for cid, (drawings, _) in clip_drawings.items()})
-    for hub, factor in scales.items():
-        print(f"{hub} scale matched to walk: {factor:.1%}")
-    px, py = form["pivot"]
+    # The art is already at one character size (tools/aimon_head_scale.py, checked above); the pack never
+    # resizes a pose on its own (tools/aimon_pack_scale.py checks the packed pixels against the art).
     for cid, (drawings, ms) in clip_drawings.items():
         spec = specs[cid]
-        start_scale, end_scale = (scales.get(spec[key], 1.0) for key in ("from", "to"))
         first = len(frames)
-        prepared = []
-        for i, drawing in enumerate(drawings):
-            t = i / max(1, len(drawings) - 1)
-            factor = start_scale + (end_scale - start_scale) * t * t * (3 - 2 * t)
-            img = Image.fromarray(drawing, "RGBA")
-            pivot = (px * img.width / form["canvas"][0], py * img.height / form["canvas"][1])
-            img = fit_drawing(img, factor, pivot)
-            prepared.append(np.asarray(img.resize((w, h), Image.Resampling.LANCZOS)))
+        prepared = [np.asarray(Image.fromarray(d, "RGBA").resize((w, h), Image.Resampling.LANCZOS)) for d in drawings]
         if args.rife_cache:
             prepared, ms = densify(prepared, ms, spec, form["canvas"], std["checks"], args.rife_cache)
             print(f"{cid}: {len(prepared)} drawings ({len(prepared) - len(drawings)} accepted in-betweens)", flush=True)

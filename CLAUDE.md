@@ -37,6 +37,9 @@ Rules that past bugs keep coming back to:
   Public species are original designs only. Every clip passes
   `tools/aimon_anim_check.py` (the release runs it); battles are decided
   only by `server/Battle.js` on the server.
+- Character size comes from the pipeline, never from asking the image tool: every sheet request edits a
+  ruler sheet (`tools/aimon_sheet_canvas.py`), and `tools/aimon_head_scale.py fit` sets one head size in every
+  drawing after any art change; the checker fails more than 3 % (docs/ANIMATION.md 4.10; Kim 2026-12-01).
 - Images (characters, sprites, icons, concept art) come only from ChatGPT
   and Gemini, never drawn in code or SVG (Kim 2026-12-01); code-drawn
   shapes are at most proportion guides for the prompt.
