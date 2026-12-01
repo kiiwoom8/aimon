@@ -138,7 +138,37 @@ def off_palette(rgba, pal):
     return float((~pal[keys]).mean())
 
 
-def check_clip(path, spec, form, limits, reference=None, cadence=None):
+def drawing_sizes(frames):
+    # Square root turns pixel area into a length, so uniform resizing by 10%
+    # reads as 10% even when a pose changes the width or height of its box.
+    return np.array([math.sqrt(np.count_nonzero(f[..., 3] >= SOLID)) for f in frames])
+
+
+def scale_references(base, form, reference):
+    art = form["art"]
+    paths = dict(art.get("hubs", {}))
+    if "walk" in art["clips"]:
+        paths["walk"] = art["clips"]["walk"]
+    sizes = {"stand": float(drawing_sizes([reference])[0])} if reference is not None else {}
+    for hub, rel in paths.items():
+        if hub != "stand" and (base / rel).exists():
+            sizes[hub] = float(np.median(drawing_sizes(read_clip(base / rel)[0])))
+    return {hub: size for hub, size in sizes.items() if size > 0}
+
+
+def scale_failures(sizes, start, end, limits):
+    low, high = sorted((start, end))
+    drift = np.abs(sizes / np.clip(sizes, low, high) - 1)
+    worst = int(np.argmax(drift))
+    if drift[worst] > limits["scale_frame_drift"]:
+        yield f"drawing {worst} differs in scale by {drift[worst]:.1%} from the hub range (limit {limits['scale_frame_drift']:.0%})"
+    for i, target, label in ((0, start, "first"), (-1, end, "last")):
+        diff = abs(sizes[i] / target - 1)
+        if diff > limits["scale_endpoint_drift"]:
+            yield f"{label} drawing differs in scale by {diff:.1%} from its hub (limit {limits['scale_endpoint_drift']:.0%})"
+
+
+def check_clip(path, spec, form, limits, reference=None, cadence=None, hub_sizes=None):
     """Returns {clip, file, drawings, ms, fails: [...], warns: [...], metrics: {...}}."""
     frames, ms = read_clip(path)
     frames, ms = merge_holds(frames, ms)
@@ -250,6 +280,20 @@ def check_clip(path, spec, form, limits, reference=None, cadence=None):
                         if drift > limits["height_drift"]:
                             fail(f"{'first' if end == 'from' else 'last'} drawing is {drift:.0%} off the reference "
                                  f"height (limit {limits['height_drift']:.0%}): wrong scale")
+    if hub_sizes and spec and contact_mode != "free" and spec["from"] in hub_sizes and spec["to"] in hub_sizes:
+        start, end = hub_sizes[spec["from"]], hub_sizes[spec["to"]]
+        for msg in scale_failures(drawing_sizes(frames), start, end, limits):
+            fail(msg)
+        # The released packs prefer the high-resolution drawings. A corrected
+        # preview alone must not let stale high-resolution art ship.
+        hi = Path(path).with_name(Path(path).stem + "@4x.png")
+        if hi.exists():
+            hi_frames, _ = read_clip(hi)
+            if any(f.shape[:2] != (4 * h0, 4 * w0) for f in hi_frames):
+                fail("4x art does not match the clip canvas")
+            else:
+                for msg in scale_failures(drawing_sizes(hi_frames) / 4, start, end, limits):
+                    fail(f"4x art: {msg}")
     return res
 
 
@@ -295,6 +339,12 @@ def check_species(path, only_form=None):
             fr["errors"].append(f"no reference drawing at {ref_path}")
         elif tuple(reference.shape[1::-1]) != tuple(form["canvas"]):
             fr["errors"].append(f"reference is {reference.shape[1]}x{reference.shape[0]}, canvas {form['canvas']}")
+        hub_sizes = scale_references(base, form, reference)
+        if "stand" in hub_sizes:
+            for hub, size in hub_sizes.items():
+                drift = abs(size / hub_sizes["stand"] - 1)
+                if drift > limits["scale_hub_drift"]:
+                    fr["errors"].append(f"{hub} hub differs in scale by {drift:.1%} from stand (limit {limits['scale_hub_drift']:.0%})")
         roles = set(st["roles"])
         if "evolve" in roles and not (form.get("evolves") or form["id"] in evolves_into):
             roles.discard("evolve")
@@ -304,7 +354,7 @@ def check_species(path, only_form=None):
             if not rel or not (base / rel).exists():
                 fr["missing"].append(spec["id"])
                 continue
-            fr["clips"].append(check_clip(base / rel, spec, form, limits, reference, cadence))
+            fr["clips"].append(check_clip(base / rel, spec, form, limits, reference, cadence, hub_sizes))
         report["forms"].append(fr)
     return report
 

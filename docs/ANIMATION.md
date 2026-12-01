@@ -77,8 +77,11 @@ the dangling paws and tail. Lift and landing use the same endpoint drawings as t
 8. **One body.** No in-between may show two overlapping versions of a part. See-through pixels inside the body
    must stay below 7 % (`ghost_fraction`, the RIFE double the owner reported). Draw that in-between instead.
 9. **Loops** close: the change from the last drawing to the first is at most 1.6x the clip's median step.
-10. **Scale.** The first and last drawing of every clip that starts or ends at `stand` matches the reference's
-   height within 5 %.
+10. **Scale.** Check apparent character size across every animation and at state changes before shipping. Use the
+    same scale for each drawing in a clip. Compare to approved poses at each end, with the walk cycle as the
+    reference for travel. Check head and torso proportions in playback, allowing natural changes in silhouette
+    from curling, crouching, and extending limbs. The first and last drawing at `stand` also match the standing
+    reference's height within 5 %.
 
 ## 5. The clip graph and the host
 
@@ -144,10 +147,13 @@ next time she arrives.
 5. **Clips from sheets**: ask the image tool for one sprite sheet per clip (all drawings of a clip in one image, a
    grid with gutters, the approved hubs attached) - drawings from one generation stay consistent, separate
    generations do not. `python tools/aimon_assemble_clip.py <sheet> <species.json> <form> <clip> --grid CxR --ms ..
-   --scale first|median --anchor front|contact|centroid` cuts it, scales and grounds every drawing and writes the
+   --scale first|median|area --anchor front|contact|centroid` cuts it, scales and grounds every drawing and writes the
    APNGs. Subtle loops (the idle breath, 1-2 % of body height) animate the approved drawing itself
    (`--breath`): no redraw can hold that precision. Clear the chat box before typing a prompt (a leftover draft
    once merged two prompts).
+   Use `--scale area --first-hub walk --anchor gait` for an in-place run. This matches the median solid silhouette
+   area of the walk cycle at one uniform scale, centres the stride horizontally and keeps the sheet's vertical
+   motion. Check fit before placing the sprites in the canvas.
    Anchors: `front` (planted: the front toes stay), `sheet` (keep each drawing's place in its cell: hops,
    lunges), `centroid` (walks in place), `top` (being lifted or put down: the head glides from hub to hub, the app
    moves the window). `python tools/aimon_build_plan.py <species.json> <form> [clips]` rebuilds every clip of a form
@@ -179,6 +185,8 @@ python tools/aimon_anim_check.py --calibrate <folder of APNGs>             # met
 | ghost | <= 7 % see-through inside the body | interpolated doubles |
 | loop_seam | <= 1.6x the median step | loops that hitch |
 | height (stand ends) | within 5 % of the reference | clips drawn at another scale |
+| scale | endpoints within 7 % of their hub, all frames within 12 % of the two hubs' size range | mismatched clips and gradual size drift, including at 4x |
+| hub scale | within 15 % of the standing reference | a whole pose family drawn at a different scale |
 | off_palette | <= 10 % of body pixels in colours the reference never uses (evolve clips exempt) | off-model colours |
 | edge | nothing solid within 2 px of the cell edge | cropped ears and tails |
 
@@ -190,6 +198,9 @@ runs the check on every `assets/species/*/species.json` except the template.
 ### 9.2 By eye (before a form ships)
 
 - Play every clip at 1x and 0.25x, both facings, on a light and a dark background, at 100 % and 150 % scaling.
+- Compare the head and torso across state changes, including walk to run, stand to sit to sleep, and lift to
+  hang to land. The automatic scale test uses the square root of solid-pixel area as a proxy and exempts deliberate
+  growth in hatch and evolution clips.
 - Play the whole graph: idle for 10 minutes on the PC and on the phone; grab her from stand, sit and asleep; walk
   across the screen; one PvP replay with every battle clip.
 - The owner signs off the hubs and the first three clips of every new species before the rest is produced.

@@ -11,24 +11,24 @@ clip hang_loop 1 hang hang 66 8 120 120 240 120 120 120 240 120
 clip blink 0 stand stand 74 4 60 50 60 50
 clip look_around 0 stand stand 78 10 120 120 120 120 120 120 120 120 120 120
 clip turn 0 stand stand 88 6 70 70 70 70 70 70
-clip run 1 walk walk 94 10 35 35 35 35 33 33 33 70 70 70
-clip walk_start 0 stand walk 104 4 50 50 50 50
-clip walk_stop 0 walk stand 108 4 60 60 60 60
-clip lie_down 0 sit lie 112 12 45 45 45 45 90 45 45 45 45 90 90 90
-clip sleep_shift 0 lie lie 124 10 250 125 125 125 125 250 250 250 250 250
-clip wake 0 lie lie 134 9 130 130 130 65 65 130 130 130 130
-clip yawn 0 sit sit 143 10 130 130 130 130 130 130 130 130 130 130
-clip stretch 0 stand stand 153 17 140 70 70 140 70 70 70 70 70 70 140 70 70 140 140 140 140
-clip groom 0 sit sit 170 12 150 150 150 150 150 150 150 150 150 150 150 150
-clip react_tap 0 stand stand 182 11 70 35 35 33 33 33 70 70 70 70 70
-clip happy 0 stand stand 193 21 38 38 38 38 33 33 33 33 33 33 33 38 38 33 33 33 33 75 75 75 75
-clip wave 0 sit sit 214 10 100 100 100 100 100 100 100 100 100 100
-clip grab_start 0 stand hang 224 4 45 45 45 45
-clip land 0 hang stand 228 6 60 60 60 60 60 60
-clip battle_enter 0 stand ready 234 8 100 50 50 50 50 100 100 100
-clip attack_light 0 ready ready 242 8 75 75 75 75 75 75 75 75
-clip skill 0 ready ready 250 16 50 50 50 50 100 100 100 100 100 100 50 50 50 50 100 100
-clip hit_light 0 ready ready 266 4 60 60 60 60
-clip evolve_out 0 stand stand 270 10 100 100 100 100 100 100 100 100 100 100
-clip evolve_in 0 stand stand 280 10 100 100 100 100 100 100 100 100 100 100
-clip get_up 0 lie sit 290 12 70 70 70 70 70 70 70 70 70 70 70 70
+clip run 1 walk walk 94 6 75 75 75 75 75 75
+clip walk_start 0 stand walk 100 4 50 50 50 50
+clip walk_stop 0 walk stand 104 4 60 60 60 60
+clip lie_down 0 sit lie 108 12 45 45 45 45 90 45 45 45 45 90 90 90
+clip sleep_shift 0 lie lie 120 10 250 125 125 125 125 250 250 250 250 250
+clip wake 0 lie lie 130 9 130 130 130 65 65 130 130 130 130
+clip yawn 0 sit sit 139 10 130 130 130 130 130 130 130 130 130 130
+clip stretch 0 stand stand 149 17 140 70 70 140 70 70 70 70 70 70 140 70 70 140 140 140 140
+clip groom 0 sit sit 166 12 150 150 150 150 150 150 150 150 150 150 150 150
+clip react_tap 0 stand stand 178 11 70 35 35 33 33 33 70 70 70 70 70
+clip happy 0 stand stand 189 21 38 38 38 38 33 33 33 33 33 33 33 38 38 33 33 33 33 75 75 75 75
+clip wave 0 sit sit 210 10 100 100 100 100 100 100 100 100 100 100
+clip grab_start 0 stand hang 220 4 45 45 45 45
+clip land 0 hang stand 224 6 60 60 60 60 60 60
+clip battle_enter 0 stand ready 230 8 100 50 50 50 50 100 100 100
+clip attack_light 0 ready ready 238 8 75 75 75 75 75 75 75 75
+clip skill 0 ready ready 246 16 50 50 50 50 100 100 100 100 100 100 50 50 50 50 100 100
+clip hit_light 0 ready ready 262 4 60 60 60 60
+clip evolve_out 0 stand stand 266 10 100 100 100 100 100 100 100 100 100 100
+clip evolve_in 0 stand stand 276 10 100 100 100 100 100 100 100 100 100 100
+clip get_up 0 lie sit 286 12 70 70 70 70 70 70 70 70 70 70 70 70

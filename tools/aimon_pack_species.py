@@ -96,7 +96,7 @@ def main():
     ap.add_argument("form")
     ap.add_argument("--scale", type=int, default=2)
     args = ap.parse_args()
-    from aimon_anim_check import check_clip, load_standard
+    from aimon_anim_check import check_clip, load_standard, scale_references
     sp_path = Path(args.species)
     sp = json.loads(sp_path.read_text(encoding="utf-8"))
     form = next(f for f in sp["forms"] if f["id"] == args.form)
@@ -104,10 +104,11 @@ def main():
     base = sp_path.parent
     w, h = form["canvas"][0] * args.scale, form["canvas"][1] * args.scale
     ref = np.asarray(Image.open(base / form["art"]["reference"]).convert("RGBA"))
+    hub_sizes = scale_references(base, form, ref)
     clips, frames = [], []
     for cid, rel in form["art"]["clips"].items():
         spec = specs[cid]
-        result = check_clip(base / rel, spec, form, std["checks"], ref, std["cadence"])
+        result = check_clip(base / rel, spec, form, std["checks"], ref, std["cadence"], hub_sizes)
         if result["fails"]:
             print(f"skip {cid}: {result['fails'][0]}")
             continue

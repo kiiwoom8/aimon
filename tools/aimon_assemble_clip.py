@@ -1,7 +1,7 @@
 """Turn an approved ChatGPT / Gemini sprite sheet into a form's clip (docs/ANIMATION.md 8).
 
   python tools/aimon_assemble_clip.py <sheet.png> <species.json> <form> <clip> --grid 4x2 --ms 100
-        [--scale first|median] [--anchor front|contact|centroid] [--order 1,2,3...]
+        [--scale first|median|area|last] [--anchor front|contact|centroid|sheet|gait|top] [--order 1,2,3...]
   python tools/aimon_assemble_clip.py --breath <species.json> <form> [--hub stand|sit|lie|ready] [--as CLIP]
         [--drawings 12 --ms-breath 200 --amount 0.015]
   python tools/aimon_assemble_clip.py --reverse SRC <species.json> <form> --as CLIP --ms 100,83,...
@@ -109,12 +109,21 @@ def sheet_mode(args, sp_path, form, out):
         placed = [placed[int(i) - 1] for i in args.order.split(",")]
     cells = [c for c, _, _ in placed]
     feats = [features(c) for c in cells]
-    first_hub = Image.open(hub_image(out, args.first_hub)).convert("RGBA")
+    if args.first_hub == "walk":
+        first_drawings = load_apng(out / "clips/walk@4x.png")
+    else:
+        first_drawings = [Image.open(hub_image(out, args.first_hub)).convert("RGBA")]
+    first_hub = first_drawings[0]
     last_hub = Image.open(hub_image(out, args.last_hub)).convert("RGBA") if args.last_hub else None
     first = features(first_hub)
     last = features(last_hub) if last_hub is not None else None
     if args.scale == "first":
         k = first["h"] / feats[0]["h"]
+    elif args.scale == "area":
+        # Crouching or extending the legs changes height. Match the approved
+        # state by silhouette area and give every source cell the same scale.
+        target_area = np.median([features(f)["area"] for f in first_drawings])
+        k = math.sqrt(target_area / np.median([f["area"] for f in feats]))
     elif args.scale == "last":
         if not last:
             sys.exit("--scale last needs --last-hub")
@@ -127,17 +136,17 @@ def sheet_mode(args, sp_path, form, out):
         ground[row] = max(ground.get(row, 0), box[3])
     cw, ch = form["canvas"][0] * SCALE, form["canvas"][1] * SCALE
     px, py = form["pivot"][0] * SCALE, form["pivot"][1] * SCALE
-    frames = []
+    drawings = []
     box0 = placed[0][1]
     margin = 4 * SCALE
     for i, ((c, box, row), f) in enumerate(zip(placed, feats)):
         if args.anchor == "top" and last is not None:
             # Lift and landing meet their loops exactly at the shared hub drawings.
             if i == 0:
-                frames.append(first_hub)
+                drawings.append((first_hub, 0, 0))
                 continue
             if i == len(placed) - 1:
-                frames.append(last_hub)
+                drawings.append((last_hub, 0, 0))
                 continue
         scale = k
         if args.anchor == "top":
@@ -156,9 +165,12 @@ def sheet_mode(args, sp_path, form, out):
                  if last is not None else first["top"] - f["top"] * scale)
             x = min(max(margin, x), cw - margin - s.width)
             y = min(max(margin, y), ch - margin - s.height)
-        elif args.anchor == "sheet":
+        elif args.anchor in ("sheet", "gait"):
             # where the drawing is in its cell: hops stay in the air, lunges travel; cell 1's front toes on the hub's
-            x = stand["front"] - feats[0]["front"] * k + (box[0] - box0[0]) * k
+            if args.anchor == "gait":
+                x = stand["cx"] - f["cx"] * k   # in-place run, retaining the sheet's vertical motion
+            else:
+                x = stand["front"] - feats[0]["front"] * k + (box[0] - box0[0]) * k
             y = py - (ground[row] - box[1]) * k
         else:
             if args.anchor == "front":
@@ -168,27 +180,26 @@ def sheet_mode(args, sp_path, form, out):
             else:
                 x = px - f["contact"] * k
             y = py - (f["bottom"] + 1) * k
-        canvas = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
-        canvas.alpha_composite(s, (round(x), round(y)))
-        frames.append(canvas)
-    if args.anchor in ("sheet", "centroid"):
-        # a moving clip may shift as a whole to keep every drawing inside the cell (its feet are not planted)
-        boxes = [f.getchannel("A").point(lambda v: 255 if v >= SOLID else 0).getbbox() for f in frames]
-        l, t, r, b = (min(x[0] for x in boxes), min(x[1] for x in boxes), max(x[2] for x in boxes),
-                      max(x[3] for x in boxes))
-        m = 4 * SCALE
-        dx = (m - l) if l < m else ((cw - m) - r if r > cw - m else 0)
-        dy = (m - t) if t < m else 0
+        drawings.append((s, round(x), round(y)))
+    dx, dy = 0, 0
+    if args.anchor in ("sheet", "centroid", "gait"):
+        # Fit using the uncut sprites. Shifting already-composited cells
+        # can hide the seam left by a tail or ear cut off at the canvas edge.
+        left = min(x for _, x, _ in drawings)
+        right = max(x + s.width for s, x, _ in drawings)
+        top = min(y for _, _, y in drawings)
+        bottom = max(y + s.height for s, _, y in drawings)
+        dx = margin - left if left < margin else min(0, cw - margin - right)
+        dy = margin - top if top < margin else min(0, ch - margin - bottom)
+        if right - left > cw - 2 * margin or bottom - top > ch - 2 * margin:
+            sys.exit(f"the clip is {(right - left) / SCALE:.1f}x{(bottom - top) / SCALE:.1f} px and does not fit the cell at this scale")
         if dx or dy:
-            if r - l > cw - 2 * m:
-                print(f"warning: the clip is {(r - l) // SCALE} px wide, more than the {form['canvas'][0]} px cell allows")
-            moved = []
-            for f in frames:
-                g = Image.new("RGBA", f.size, (0, 0, 0, 0))
-                g.alpha_composite(f, (dx, dy)) if dx >= 0 and dy >= 0 else g.paste(f, (dx, dy), f)
-                moved.append(g)
-            frames = moved
             print(f"shifted the clip {dx // SCALE:+d},{dy // SCALE:+d} px to keep it inside the cell")
+    frames = []
+    for drawing, x, y in drawings:
+        canvas = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+        canvas.alpha_composite(drawing, (x + dx, y + dy))
+        frames.append(canvas)
     ms = [int(v) for v in args.ms.split(",")] if "," in args.ms else [int(args.ms)] * len(frames)
     if len(ms) != len(frames):
         sys.exit(f"{len(ms)} durations for {len(frames)} drawings")
@@ -363,10 +374,10 @@ def main():
     ap.add_argument("clip", nargs="?")
     ap.add_argument("--grid", default="2x2")
     ap.add_argument("--ms", default="100", help="one duration for every drawing, or a comma list")
-    ap.add_argument("--scale", choices=["first", "median", "last"], default="median")
+    ap.add_argument("--scale", choices=["first", "median", "area", "last"], default="median")
     ap.add_argument("--last-hub", help="the approved pose the last cell shows (--scale last, --anchor top)")
-    ap.add_argument("--anchor", choices=["front", "contact", "centroid", "sheet", "top"], default="contact")
-    ap.add_argument("--first-hub", default="stand", help="the approved pose cell 1 shows (scale and toes): stand, sit, lie, hang, ready")
+    ap.add_argument("--anchor", choices=["front", "contact", "centroid", "sheet", "gait", "top"], default="contact")
+    ap.add_argument("--first-hub", default="stand", help="scale and contact reference: stand, sit, lie, hang, ready, walk")
     ap.add_argument("--order", help="cell numbers in play order, e.g. 1,2,3,4,3,2")
     ap.add_argument("--breath", action="store_true")
     ap.add_argument("--reverse", help="with --as: play this existing clip backwards")

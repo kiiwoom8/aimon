@@ -2756,6 +2756,15 @@ with room for the tail and the sway. Lift and landing meet the same standing and
 in-between inside the frame before compositing. The lesson is to check grab size, shared drawings and the frame
 edges together. The species simulator checks both transfer directions and recovery at the same anchor.
 
+### Nyamo's size across animations (2026-12-01)
+
+Kim still saw size changes between animations and asked to catch and fix them on every update. The run was sized
+to standing height while Nyamo was crouched. It started 13% larger than her walk by solid silhouette scale, and
+the fitter shifted the tail after it had already been clipped. Fit the original run drawings to the walk cycle
+at one scale, preserve the rise and fall of the stride, and place the entire drawing before compositing.
+Check each clip against its starting and ending poses, including the high-resolution frames shipped to both apps.
+Review head and torso scale in motion because silhouette area changes with pose.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)

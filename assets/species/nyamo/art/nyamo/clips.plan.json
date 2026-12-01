@@ -77,10 +77,10 @@
    "attach": [
     "stand"
    ],
-   "first": "stand",
-   "anchor": "centroid",
-   "scale": "median",
-   "ms": "70",
+   "first": "walk",
+   "anchor": "gait",
+   "scale": "area",
+   "ms": "75",
    "action": "RUNNING (one full gallop cycle, in place, no forward travel)",
    "detail": "1 gathered: all four paws under the body. 2 the hind legs push, front legs reach forward. 3 fully extended, a short moment of flight. 4 the front paws land. 5 the hind legs swing forward under the body. 6 gathered again, ready to repeat. Ears back a little, the tail streaming behind."
   },
