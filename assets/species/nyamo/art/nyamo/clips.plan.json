@@ -24,25 +24,13 @@
   "battle_idle": "--breath --hub ready --drawings 10 --ms-breath 110 --amount 0.02",
   "hang_loop": "--sway",
   "stand_up": "--reverse sit_down --ms 83,83,83,83,83,100",
-  "get_up": "--reverse lie_down --ms 80 (after lie_down exists)"
+  "get_up": "--reverse lie_down (after lie_down exists), retimed to 840 ms",
+  "blink": "tools/aimon_eye_edit.py source/blink-sheet.png (ChatGPT edit of the reference: half-closed and closed eyes) --cells 2 --order hub,1,2,1,hub"
  },
  "done": [
   "sit_down"
  ],
  "clips": [
-  {
-   "id": "blink",
-   "grid": "2x2",
-   "attach": [
-    "stand"
-   ],
-   "first": "stand",
-   "anchor": "front",
-   "scale": "first",
-   "ms": "60,50,60,50",
-   "action": "BLINKING",
-   "detail": "1 exactly as the reference, eyes open. 2 eyelids half closed. 3 eyes fully closed (soft curved lines). 4 eyelids half open. Only the eyelids change: the body, head, ears, tail and paws are identical in all four drawings."
-  },
   {
    "id": "look_around",
    "grid": "5x2",
@@ -117,11 +105,13 @@
     "lie"
    ],
    "first": "sit",
-   "anchor": "front",
-   "scale": "first",
+   "anchor": "sheet",
+   "scale": "ruler",
    "ms": "90",
    "action": "LYING DOWN from sitting to a sleepy loaf",
-   "detail": "1 sitting exactly as the first picture. 2 the front paws slide forward a little. 3 the chest lowers. 4 the elbows fold, the chest touches down. 5 the hips settle. 6 the paws tuck under. 7 the chin sinks onto the ruff, eyes closing. 8 lying exactly as the second picture, eyes closed."
+   "detail": "1 exactly as cell 1: sitting. 2 the front paws slide forward a little. 3 the chest lowers. 4 the elbows fold, the chest touches down. 5 the hips settle. 6 the paws tuck under. 7 the chin sinks onto the ruff, eyes closing. 8 exactly as the last cell: lying, eyes closed. The front paws stay where they are in cell 1 until they slide in drawing 2, and the paws end exactly where they are in the last cell.",
+   "last": "lie",
+   "refine_max_step": 0.025
   },
   {
    "id": "sleep_shift",
@@ -144,10 +134,11 @@
    ],
    "first": "lie",
    "anchor": "front",
-   "scale": "first",
+   "scale": "ruler",
    "ms": "130",
-   "action": "WAKING UP while still lying down",
-   "detail": "1 exactly as the reference, asleep. 2 an ear moves. 3 the eyes flutter half open. 4 the eyes open, sleepy. 5 the head lifts off the ruff. 6 a slow blink. 7 the eyes wide open, looking ahead. 8 awake and alert but still lying in the same loaf."
+   "action": "STIRRING IN HER SLEEP while lying down (a sleepy stir, then back to sleep)",
+   "detail": "1 exactly as cell 1: asleep. 2 an ear twitches. 3 the eyes flutter half open, sleepy. 4 the head lifts a little off the ruff, eyes half open. 5 a slow sleepy blink. 6 the head sinks back onto the ruff, eyes closing. 7 settling, a small sigh. 8 exactly as the last cell: asleep. The body, paws and tail stay where they are in cell 1 the whole time; only the head, ears and eyes move.",
+   "last": "lie"
   },
   {
    "id": "yawn",

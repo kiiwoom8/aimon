@@ -8,8 +8,10 @@ from one clip to the next. The trace has one line per refresh (tick visible fram
 packed drawing is decoded once, and on screen the body is the drawing placed at the window position.
 
 Fails on:
-- a pop at a clip change: the body jumps more than checks.playback_seam_jump of its height in one refresh, or its
-  size changes more than checks.playback_seam_size (a grab that cuts into grab_start is exempt: the finger moves her);
+- a pop at a clip change: the body jumps more than checks.playback_seam_jump of its height in one refresh, its
+  size changes more than checks.playback_seam_size, or its width or height more than checks.playback_seam_shape
+  (two drawings of the same pose matched in area can still differ 4-7 % in width: Kim saw that as a size change
+  back to the idle drawing, 2026-12-02); a grab that cuts into grab_start is exempt (the finger moves her);
 - uneven cadence: a drawing of a clip played on the clock is shown for another number of refreshes than its time
   on the 60 Hz grid says (the stutter of drawings shown 1, 2 and 3 refreshes in turn). Walk and run cycles follow
   the distance walked and are exempt;
@@ -51,7 +53,7 @@ def load_pack(prefix):
     data = prefix.with_name(prefix.name + "-z.vtm").read_bytes()
     _, w, h, _, count = struct.unpack_from("<4sHHHH", data)
     _, packets, _ = parse(data)
-    feats = np.zeros((count, 3))
+    feats = np.zeros((count, 5))
     for block, packet in enumerate(packets):
         unpacked = zlib.decompress(packet)
         palette = np.frombuffer(unpacked[:PALETTE_BYTES], dtype=np.uint8)[3::4]
@@ -59,7 +61,8 @@ def load_pack(prefix):
             np.frombuffer(unpacked[PALETTE_BYTES:], dtype=np.uint8).reshape(-1, h, w), axis=0)
         for i in range(len(indices)):
             ys, xs = np.nonzero(palette[indices[i]] >= SOLID)
-            feats[block * FRAMES_PER_BLOCK + i] = (xs.mean(), ys.mean(), math.sqrt(xs.size))
+            feats[block * FRAMES_PER_BLOCK + i] = (xs.mean(), ys.mean(), math.sqrt(xs.size),
+                                                   np.ptp(xs) + 1, np.ptp(ys) + 1)
     return clips, owner, feats, w, canvas, body
 
 
@@ -82,9 +85,9 @@ def main():
             if not vis:
                 rows.append(None)
                 continue
-            cx, cy, size = feats[frame]
+            cx, cy, size, width, height = feats[frame]
             sx = x + ((pack_w - 1 - cx) if mirrored else cx) * k
-            rows.append((frame, sx, y + cy * k, size * k, mirrored, x))
+            rows.append((frame, sx, y + cy * k, size * k, mirrored, x, width, height))
     # pops at clip changes
     specs = {c["id"]: c for c in std["clips"]}
     gait = set()
@@ -99,7 +102,9 @@ def main():
         if b[4] != (a[4] ^ (ca == "turn")):
             flips[(ca, cb)] += 1
         jump = math.hypot(b[1] - a[1], b[2] - a[2]) / body_px
-        seams[(ca, cb)].append((jump, b[3] / a[3] - 1))
+        # size as the eye reads it: outline area, and the shape (width, height) of the pose that continues
+        shape = max(abs(b[6] / a[6] - 1), abs(b[7] / a[7] - 1))
+        seams[(ca, cb)].append((jump, b[3] / a[3] - 1, shape))
     backwards = Counter()
     for a, b in zip(rows, rows[1:]):
         if a and b and owner[a[0]][0] == owner[b[0]][0] in GAIT and b[5] != a[5]:
@@ -113,10 +118,12 @@ def main():
     for (ca, cb), n in sorted(flips.items()):
         failed = True
         print(f"FAIL facing flip {ca} -> {cb}: {n} times the next clip faces the other way")
+    lim_shape = std["checks"]["playback_seam_shape"]
     for (ca, cb), v in sorted(seams.items()):
-        jump = max(j for j, _ in v)
-        size = max((s for _, s in v), key=abs)
-        bad = jump > lim_jump or abs(size) > lim_size
+        jump = max(j for j, _, _ in v)
+        size = max((s for _, s, _ in v), key=abs)
+        shape = max(sh for _, _, sh in v)
+        bad = jump > lim_jump or abs(size) > lim_size or shape > lim_shape
         if bad and (ca in own) != (cb in own) and {ca, cb} & own:
             gait.add((ca, cb))
             print(f"warn gait change {ca} -> {cb}: body jumps {jump:.1%}, size {size:+.1%} between two drawn poses "
@@ -124,8 +131,8 @@ def main():
             continue
         failed |= bad
         if bad:
-            print(f"FAIL pop {ca} -> {cb}: body jumps {jump:.1%} of its height, size {size:+.1%} "
-                  f"(limits {lim_jump:.1%}, {lim_size:.1%}; {len(v)} times)")
+            print(f"FAIL pop {ca} -> {cb}: body jumps {jump:.1%} of its height, size {size:+.1%}, shape {shape:.1%} "
+                  f"(limits {lim_jump:.1%}, {lim_size:.1%}, {lim_shape:.1%}; {len(v)} times)")
     # cadence of clock-played clips
     wrong, total = Counter(), Counter()
     runs, prev, n = [], None, 0
@@ -152,7 +159,7 @@ def main():
                   f"than planned")
     played = sum(total.values())
     print(f"{'FAILED' if failed else 'OK'}: {len(seams)} kinds of clip change, worst jump "
-          f"{max((max(j for j, _ in v) for key, v in seams.items() if key not in gait), default=0):.1%} of body "
+          f"{max((max(j for j, _, _ in v) for key, v in seams.items() if key not in gait), default=0):.1%} of body "
           f"height outside gait changes; "
           f"{played} clock-played drawings, {sum(wrong.values())} off the grid")
     return int(failed)

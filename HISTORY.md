@@ -2860,6 +2860,34 @@ off the old walk while its outline matched the ruler cell; the head fit enlarged
 into it. In the replay its body step per refresh is 0.31 % of body height at the median (old 0.38 %) and 0.93 % at
 the 95th percentile (old 1.05 %); joins 0.6-1.1 %.
 
+### Back to the idle drawing without a size change; one head size per drawing (2026-12-02)
+
+Kim: "still switching between other animations and default idle image is stuttering (size is different)", then
+"between frames, it's head suddenly gets bigger or small". Three causes:
+- Every clip that starts or ends standing had its own drawing of the standing pose. These matched the idle drawing
+  in outline area (the only thing the checks compared) but were 4-7 % wider and 1-4 % taller, with a 3-8 % smaller
+  head. Each return to idle changed her shape (look_around -> idle 7.9 %, react_tap 6.4 %, stand_up 4.5 %).
+  `place` now ends every clip on the hub's own drawing when the end is meant as that pose (IoU >= 0.75, same
+  eyes). It keeps a swap only if the clip still passes its art check. The playback check now also compares width
+  and height at every clip change (3 %).
+- Inside clips, each sheet cell is drawn at a slightly different scale. `tools/aimon_head_steady.py` chains the
+  head ratio between neighbouring drawings by line-art matching and eases every drawing onto the line between the
+  two hub drawings. Head steps went from 3.2-3.8 % (sit_down, stand_up, stretch, land, battle_enter) to 1.1-1.7 %.
+  The release fails a step above 3.5 %; happy keeps 3.3 % in mid-jump, because steadying it would break its
+  body-centre limit.
+- The eye-height ruler can mislead: other generations drew larger eyes in smaller heads (sit: same eyes, head
+  about 8 % smaller). Across poses it stays the hub ruler; within clips the head itself is measured.
+Redrawn with ChatGPT from ruler sheets:
+- blink: the idle drawing itself with only the eyelids edited (`tools/aimon_eye_edit.py`); the old blink's body
+  was 4 % narrower.
+- lie_down (get_up is its reverse), with the exact sit and lie drawings at its ends. It uses the new contact
+  `settle`, because the front paws must step forward between those two poses; the old clip only passed by ending
+  away from the lie drawing.
+- wake: now a sleepy stir that starts and ends on the exact lie drawing; before, it ended awake and the next
+  clip started asleep.
+Result on a 3-hour replay: every idle join 0.9 % (the breath itself), lie/sit joins 0-2.4 % (were 3.9-4.6 %), worst
+jump 1.7 % (was 3.1 %); 1,707 distinct images.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)

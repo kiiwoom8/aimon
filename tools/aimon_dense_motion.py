@@ -130,7 +130,7 @@ def densify(drawings, ms, spec, canvas, limits, cache):
         if nxt is not None and n > 1 and not np.array_equal(drawing, drawings[nxt]):
             for k, mattes in enumerate(rife_pair(drawing, drawings[nxt], n, exe, model, cache), start=1):
                 mid = recover(mattes)
-                if not acceptable(mid, landmarks[i], landmarks[nxt], canvas, limits, spec["contact"] == "planted"):
+                if not acceptable(mid, landmarks[i], landmarks[nxt], canvas, limits, spec["contact"] in ("planted", "settle")):
                     rejected += 1
                     held += 1
                     continue

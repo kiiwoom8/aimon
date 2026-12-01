@@ -225,15 +225,24 @@ def check_clip(path, spec, form, limits, reference=None, cadence=None, hub_sizes
         if worst > limits["area_step"] and contact_mode != "free":
             fail(f"silhouette area jumps {worst:.0%} at drawing {int(np.argmax(area_steps)) + 1} "
                  f"(limit {limits['area_step']:.0%}): scale or pose break")
-    if contact_mode in ("planted", "airborne", "travel"):
+    if contact_mode in ("planted", "settle", "airborne", "travel"):
         cs = [dist(a["centroid"], b["centroid"]) / body for a, b in zip(ms_list, ms_list[1:])]
         if cs:
             worst = max(cs)
-            lim = limits["centroid_step"] if contact_mode == "planted" else limits.get("centroid_step_moving", limits["centroid_step"])
+            lim = (limits["centroid_step"] if contact_mode in ("planted", "settle")
+                   else limits.get("centroid_step_moving", limits["centroid_step"]))
             res["metrics"]["centroid_step"] = round(worst, 3)
             if worst > lim:
                 fail(f"body centre jumps {worst * body:.1f} px at drawing {int(np.argmax(cs)) + 1} "
                      f"(limit {lim * body:.1f} px)")
+    if contact_mode == "settle":
+        # lying down / getting up: the front paws reach forward or come back under the chest, but smoothly
+        ps = [dist(a["front"], b["front"]) / body for a, b in zip(ms_list, ms_list[1:])]
+        res["metrics"]["pivot_step"] = round(max(ps), 3) if ps else 0
+        lim = limits.get("centroid_step_moving", limits["centroid_step"])   # the paws step, like a walking step
+        if ps and max(ps) > lim:
+            fail(f"feet move {max(ps) * body:.1f} px at drawing {int(np.argmax(ps)) + 1} "
+                 f"(limit {lim * body:.1f} px per drawing while settling)")
     if contact_mode == "planted":
         ps = [dist(a["front"], b["front"]) / body for a, b in zip(ms_list, ms_list[1:])]
         total = max(dist(m["front"], ms_list[0]["front"]) for m in ms_list) / body

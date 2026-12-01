@@ -22,7 +22,8 @@
   "planted": "Every drawing keeps the pivot (ground contact) within the planted tolerance: sits, grooming, idle, reactions in place.",
   "travel": "The body moves over the ground; the clip carries a trajectory (dx, dy per drawing) and contacts are checked against it.",
   "airborne": "Feet leave the ground (hop, pounce, grab); contacts are exempt between the declared lift and land drawings.",
-  "free": "Evolution and effects: only identity, ghosting and edge checks apply."
+  "free": "Evolution and effects: only identity, ghosting and edge checks apply.",
+  "settle": "Lying down or getting up: the front paws step forward or come back under the chest while the body lowers or rises. The body keeps the planted centre limit; the paws may move like a walking step (centroid_step_moving per drawing). Kim 2026-12-02."
  },
  "categories": {
   "egg": "The egg (stage 0): sits, wobbles when touched or held, hatches.",
@@ -312,10 +313,10 @@
    "loop": false,
    "from": "sit",
    "to": "lie",
-   "contact": "planted",
+   "contact": "settle",
    "drawings": [
     6,
-    12
+    20
    ],
    "ms": [
     500,
@@ -328,10 +329,10 @@
    "loop": false,
    "from": "lie",
    "to": "sit",
-   "contact": "planted",
+   "contact": "settle",
    "drawings": [
     6,
-    12
+    20
    ],
    "ms": [
     450,
@@ -749,9 +750,11 @@
   "scale_endpoint_drift": 0.07,
   "scale_frame_drift": 0.12,
   "head_scale_drift": 0.03,
+  "head_step_drift": 0.035,
   "seam_drift": 0.01,
   "playback_seam_jump": 0.035,
   "playback_seam_size": 0.02,
+  "playback_seam_shape": 0.03,
   "packed_art_drift": 0.015,
   "min_pack_images": 1000,
   "pop_ratio": 3.5,

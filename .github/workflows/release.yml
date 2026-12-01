@@ -72,6 +72,8 @@ jobs:
           python3 tools/aimon_pack_count.py assets/species
           # what reaches the screen: no pop at a clip change, every drawing on the 60 Hz grid (docs/ANIMATION.md 9.1)
           python3 tools/aimon_playback_check.py assets/species/nyamo/pack/nyamo species_trace.txt
+          # the head keeps its size from drawing to drawing inside every clip (docs/ANIMATION.md 4.10)
+          python3 tools/aimon_head_steady.py check assets/species/nyamo/species.json nyamo
 
       - name: Build
         run: |

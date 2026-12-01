@@ -419,7 +419,7 @@ def find_ruler(sp_path, form_id):
 
 HUB_LOOPS = {"stand": "idle_breath", "sit": "idle_sit", "lie": "sleep_loop", "hang": "hang_loop", "ready": "battle_idle"}
 PLANTED_WEIGHT, TRAVEL_WEIGHT = 1.0, 0.05
-SAME_POSE = 0.8              # silhouette IoU at which a bridge's end counts as the cycle's own drawing drawn again
+SAME_POSE = 0.75             # silhouette IoU for "the same pose drawn again"; art_fails() is the real guard
 
 
 def mask_of(rgba, step=2):
@@ -450,6 +450,29 @@ def overlap(a, b):
     """Silhouette IoU of two drawings on the same canvas."""
     sa, sb = a[..., 3] >= SOLID, b[..., 3] >= SOLID
     return float((sa & sb).sum() / max(1, (sa | sb).sum()))
+
+
+def art_fails(frames4, ms, spec, form, std):
+    """The art check's failures for these 4x drawings as a clip (judged at 1x, as the release does)."""
+    import tempfile
+    from aimon_anim_check import check_clip
+    from aimon_assemble_clip import premultiplied_resize, save_apng
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "clip.png"
+        save_apng([premultiplied_resize(Image.fromarray(f, "RGBA"), tuple(form["canvas"])) for f in frames4], ms, path)
+        result = check_clip(path, spec, form, std["checks"], None, std["cadence"], None)
+    return set(result["fails"])
+
+
+def same_pose(drawing, hub, ruler):
+    """A clip's end drawing meant as the hub pose itself: the same outline (IoU >= SAME_POSE) and the same eyes
+    (both open at about the same height, or both closed). A blink's half-open last drawing is not its hub."""
+    if overlap(drawing, hub) < SAME_POSE:
+        return False
+    a, b = eye_height(drawing, ruler), eye_height(hub, ruler)
+    if not a or not b:
+        return not a and not b
+    return 0.85 <= a / b <= 1.18
 
 
 def shifted(rgba, dx):
@@ -561,6 +584,7 @@ def place_main(args):
         print("OK: every clip meets its hubs" if not bad else f"{len(bad)} seams off")
         return 1 if bad else 0
     margin = std["checks"]["edge_px"] * SCALE
+    ruler = ruler_of(form)
     pending, problems = [], []
     for hub, v in p.items():
         if hub == "stand" or hub not in hub_paths or abs(v) < 0.5:
@@ -576,12 +600,12 @@ def place_main(args):
         spec = specs[cid]
         frames, ms = clips[cid]
         joins = not spec["loop"] and spec["category"] not in ("evolve", "egg") and len(frames) > 2
-        # only where a bridge joins a cycle (walk): elsewhere the drawn end keeps planted feet where the clip's own
-        # drawings have them, and placement alone already lays it on the hub (the art check catches a foot slide)
+        # Every clip starts and ends on the hub's own drawing (Kim 2026-12-02: switching back to the idle image
+        # "stuttering (size is different)": the clips' own drawings of the standing pose matched it in outline area
+        # but were 4-7 % wider and 1-4 % taller, with a 3-8 % smaller head).
         f_hub, t_hub = ends(spec)
-        cycles = cycle_ids(clips, specs)
-        first = final.get(f_hub) if joins and f_hub in cycles else None
-        last = final.get(t_hub) if joins and t_hub in cycles else None
+        first = final.get(f_hub) if joins else None
+        last = final.get(t_hub) if joins else None
         if last is not None and spec.get("mirror_end"):
             last = np.ascontiguousarray(last[:, ::-1])
         same = ((first is None or np.array_equal(frames[0], first)) and
@@ -595,10 +619,18 @@ def place_main(args):
                 problems.append(f"{cid} drawing {i + 1}")
             out.append(img)
         # only the same pose drawn again: a very different drawing would move the jump inside the clip
-        if first is not None and overlap(out[0], first) >= SAME_POSE:
-            out[0] = first
-        if last is not None and overlap(out[-1], last) >= SAME_POSE:
-            out[-1] = last
+        # keep a swap only if the clip still passes the art check it passed without it (a planted foot that would
+        # slide, a body that would jump): those ends stay the clip's own drawing, laid on the hub by placement
+        allowed = None
+        for which, hub_drawing in ((0, first), (-1, last)):
+            if hub_drawing is None or not same_pose(out[which], hub_drawing, ruler):
+                continue
+            trial = list(out)
+            trial[which] = hub_drawing
+            if allowed is None:
+                allowed = len(art_fails(out, ms, spec, form, std))
+            if len(art_fails(trial, ms, spec, form, std)) <= allowed:
+                out = trial
         pending.append(("apng", clip_paths[cid], out, ms))
     if problems:
         print("nothing written: shifted drawings would leave the canvas margin: " + ", ".join(problems))

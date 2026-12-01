@@ -46,6 +46,10 @@ def main():
         return 1
     if run("tools/aimon_head_scale.py", "place", species, form):   # every clip meets its hubs in place
         return 1
+    if run("tools/aimon_head_steady.py", "fix", species, form):   # one head size from drawing to drawing
+        return 1
+    if run("tools/aimon_head_scale.py", "place", species, form):
+        return 1
     return run("tools/aimon_anim_check.py", species, "--form", form)
 
 

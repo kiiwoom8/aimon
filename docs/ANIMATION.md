@@ -120,6 +120,31 @@ the dangling paws and tail. Lift and landing use the same endpoint drawings as t
     (front toes, foot contact, centre): the lie drawing sat 16 % of body height away from where every lie clip put
     her, and sit 7-8 %.
 
+    **Ends on the hub's own drawing.** A clip's first and last drawings are replaced by the hub drawing itself when
+    they are meant as that pose (outline IoU >= 0.75 and the same eye state: a blink's half-open last drawing is not
+    the hub). The swap is kept only if the clip still passes the art check it passed without it. Kim (2026-12-02)
+    saw every return to the idle drawing change her size: the clips' own drawings of the standing pose matched it in
+    outline area but were 4-7 % wider and 1-4 % taller, with a 3-8 % smaller head. The playback check compares width
+    and height at every clip change for that reason (`playback_seam_shape`).
+
+    **One head size from drawing to drawing** (Kim: "between frames, it's head suddenly gets bigger or small").
+    Each cell of a sheet is drawn at a slightly different scale. `python tools/aimon_head_steady.py fix
+    <species.json> <form>` measures the head ratio of every pair of neighbouring drawings, which share a pose: the
+    line art of one head is matched onto the next over scales 0.90-1.10. Every drawing between the clip's two hub
+    drawings is then rescaled about the pivot so its head lies on the smooth line between them. It runs after
+    `place`, and `check` fails a step above `head_step_drift` (3.5 %; the matcher's noise is about 1 %). Steps the
+    matcher is unsure of (closed eyes, a turning head) count as no change.
+
+    **Lying down and getting up** use contact `settle`: the front paws step forward or back under the chest (up to a
+    walking step per drawing), while the body keeps the planted centre limit. Between the sit drawing (paws under the
+    chest) and the lie drawing (paws forward), no lie_down can keep its front toes still. The old lie_down only
+    passed by ending away from its hub.
+
+    **Blink** is the idle drawing itself with only the eyelids moving. `python tools/aimon_eye_edit.py <edit sheet>
+    <species.json> <form>` takes the image tool's edit of the hub drawing ("change ONLY the eyes"), fits each cell
+    onto the hub (same pose: outline and position exact), and takes only the eye region from it. Every other pixel
+    stays the hub drawing.
+
 ## 5. The clip graph and the host
 
 ### 5.1 Hubs and bridges
@@ -258,7 +283,8 @@ python tools/aimon_anim_check.py --calibrate <folder of APNGs>             # met
 | hub scale | within 15 % of the standing reference | a whole pose family drawn at a different scale |
 | head size | every hub and clip within 3 % of the reference's head size (`head_scale_drift`; `tools/aimon_head_scale.py check`, section 4.10) | a pose family drawn at another size, a pet larger at rest or smaller when walking |
 | seams | every clip's first and last drawings lie on their hub drawings within 1 % of body height (`seam_drift`; `tools/aimon_head_scale.py seams`, section 4.10) | a pose that jumps sideways at a state change |
-| playback | in a species_sim trace: no clip change moves the body more than 3.5 % of its height in one refresh or changes its size more than 2 %, and every clock-played drawing is shown for exactly its refreshes on the 60 Hz grid (`tools/aimon_playback_check.py`) | pops between clips, uneven cadence (stutter) |
+| head steps | no head grows or shrinks more than 3.5 % between neighbouring drawings (`head_step_drift`; `tools/aimon_head_steady.py check`) | a head that suddenly gets bigger or smaller inside a clip |
+| playback | in a species_sim trace: no clip change moves the body more than 3.5 % of its height in one refresh, changes its size more than 2 % or its width or height more than 3 %, and every clock-played drawing is shown for exactly its refreshes on the 60 Hz grid (`tools/aimon_playback_check.py`) | pops between clips, uneven cadence (stutter) |
 | packed = art | each packed clip's first (and, if it does not loop, last) drawing within 1.5 % of the 4x art by silhouette size (`packed_art_drift`) | a pack built from older art, or a packer that resizes poses |
 | packed image count | at least 1,000 distinct images per shipped form | undersized packs and repeated frames |
 | off_palette | <= 10 % of body pixels in colours the reference never uses (evolve clips exempt) | off-model colours |
