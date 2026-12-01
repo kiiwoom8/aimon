@@ -81,7 +81,10 @@ the dangling paws and tail. Lift and landing use the same endpoint drawings as t
     same scale for each drawing in a clip. Compare to approved poses at each end, with the walk cycle as the
     reference for travel. Check head and torso proportions in playback, allowing natural changes in silhouette
     from curling, crouching, and extending limbs. The first and last drawing at `stand` also match the standing
-    reference's height within 5 %.
+    reference's height within 5 %. At packing time, compare standing idle, sitting and sleep to
+    the same walk cycle. Fit each resting pose uniformly around the ground pivot using both
+    solid-pixel area and longest silhouette span. These two measures catch a wide sleeping pose
+    and a tall sitting pose. The transition drawings ease between the same fitted endpoints.
 
 ## 5. The clip graph and the host
 
@@ -187,13 +190,15 @@ python tools/aimon_anim_check.py --calibrate <folder of APNGs>             # met
 | height (stand ends) | within 5 % of the reference | clips drawn at another scale |
 | scale | endpoints within 7 % of their hub, all frames within 12 % of the two hubs' size range | mismatched clips and gradual size drift, including at 4x |
 | hub scale | within 15 % of the standing reference | a whole pose family drawn at a different scale |
+| packed rest vs. walk | no idle, seated or sleep drawing exceeds the walk median by more than 2 % in solid-pixel linear size or longest span | a larger pet at rest, including when each clip matches its own hub |
 | off_palette | <= 10 % of body pixels in colours the reference never uses (evolve clips exempt) | off-model colours |
 | edge | nothing solid within 2 px of the cell edge | cropped ears and tails |
 
 Calibration (2026-11-30, the bundled pet's 24 routines): hand-drawn key poses are 0-4.5 % see-through inside the
 body, clean in-betweens up to 6.4 %, the doubles the owner reported 8.3-11.4 %; the routines' step pop ratio is
 2.2 at the median, 3.5 at the 90th percentile and 3.8 for the two the owner called stuttering. The release workflow
-runs the check on every `assets/species/*/species.json` except the template.
+runs the check on every `assets/species/*/species.json` except the template. Both Windows and Android releases
+also run `python tools/aimon_pack_scale.py assets/species/nyamo/pack/nyamo` on the packed pixels after quantization.
 
 ### 9.2 By eye (before a form ships)
 

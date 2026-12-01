@@ -28,6 +28,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from aimon_pack_scale import fit_drawing, rest_scales
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 FRAMES_PER_BLOCK = 12
@@ -106,6 +108,7 @@ def main():
     ref = np.asarray(Image.open(base / form["art"]["reference"]).convert("RGBA"))
     hub_sizes = scale_references(base, form, ref)
     clips, frames = [], []
+    clip_drawings = {}
     for cid, rel in form["art"]["clips"].items():
         spec = specs[cid]
         result = check_clip(base / rel, spec, form, std["checks"], ref, std["cadence"], hub_sizes)
@@ -114,10 +117,22 @@ def main():
             continue
         hi = base / rel.replace(".png", "@4x.png")
         src = hi if hi.exists() else base / rel
-        fr, ms = read_clip(src)
+        clip_drawings[cid] = read_clip(src)
+    scales = rest_scales({cid: drawings for cid, (drawings, _) in clip_drawings.items()})
+    for hub, factor in scales.items():
+        print(f"{hub} scale matched to walk: {factor:.1%}")
+    px, py = form["pivot"]
+    for cid, (drawings, ms) in clip_drawings.items():
+        spec = specs[cid]
+        start_scale, end_scale = (scales.get(spec[key], 1.0) for key in ("from", "to"))
         first = len(frames)
-        for f in fr:
-            img = Image.fromarray(f, "RGBA")
+        for i, drawing in enumerate(drawings):
+            t = i / max(1, len(drawings) - 1)
+            factor = start_scale + (end_scale - start_scale) * t * t * (3 - 2 * t)
+            img = Image.fromarray(drawing, "RGBA")
+            pivot = (px * img.width / form["canvas"][0], py * img.height / form["canvas"][1])
+            img = fit_drawing(img, factor, pivot)
+            f = np.asarray(img)
             if img.size != (w, h):
                 # premultiply before resizing so edges do not darken
                 pm = premultiplied_bgra(f)
@@ -125,7 +140,7 @@ def main():
                 frames.append(np.asarray(img)[..., [2, 1, 0, 3]].copy())
             else:
                 frames.append(premultiplied_bgra(f))
-        clips.append((cid, 1 if spec["loop"] else 0, spec["from"], spec["to"], first, len(fr), ms))
+        clips.append((cid, 1 if spec["loop"] else 0, spec["from"], spec["to"], first, len(drawings), ms))
     if not clips:
         sys.exit("no clip passes the checker")
     # blocks: palette + XOR planes, LZMS and zlib

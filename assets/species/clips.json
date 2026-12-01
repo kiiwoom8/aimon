@@ -709,6 +709,7 @@
   "scale_hub_drift": 0.15,
   "scale_endpoint_drift": 0.07,
   "scale_frame_drift": 0.12,
+  "packed_rest_overage": 0.02,
   "pop_ratio": 3.5,
   "loop_seam_ratio": 1.6,
   "ghost_fraction": 0.07,

@@ -2765,6 +2765,12 @@ at one scale, preserve the rise and fall of the stride, and place the entire dra
 Check each clip against its starting and ending poses, including the high-resolution frames shipped to both apps.
 Review head and torso scale in motion because silhouette area changes with pose.
 
+Kim still saw a larger pet at rest. Standing idle had 3% more solid-pixel linear size than the walk, the
+seated idle was 6.8% taller than the walk's typical longest span, and the sleep silhouette was 5.2% wider.
+The authored checks had compared those clips to their own hub poses. The packer now fits the resting hubs
+to the same walk using solid-pixel size and longest span, with the ground pivot fixed through the bridges.
+Both release jobs check all three resting loops after packing so an outdated or oversized sprite cannot ship.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)

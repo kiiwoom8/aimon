@@ -67,6 +67,7 @@ jobs:
             python3 -m pip install --quiet numpy pillow
             for f in "${real[@]}"; do python3 tools/aimon_anim_check.py "$f"; done
           fi
+          python3 tools/aimon_pack_scale.py assets/species/nyamo/pack/nyamo
 
       - name: Build
         run: |
