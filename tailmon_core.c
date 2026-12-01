@@ -1713,6 +1713,8 @@ static BOOL face_ok(TmCore *c, DWORD now, BOOL hovered)
 // Where the walk has really carried her, before rounding to the c->anchor pixel
 // (c->walk_at): frame places the window between pixels from it (place_subpixel).
 
+static double sp_aligned_stop(TmCore *c, double stop);
+
 static void advance_walk(TmCore *c, DWORD now, double seconds, BOOL stopping)
 {
     double acceleration = tm_px(c, c->pet_motion.fast ? 115 : 80);
@@ -1720,7 +1722,8 @@ static void advance_walk(TmCore *c, DWORD now, double seconds, BOOL stopping)
     if (stopping && c->pet_motion.stop == c->pet_motion.distance)
         c->pet_motion.stop = fmin(c->pet_motion.distance, c->pet_motion.traveled +
                               c->pet_motion.speed * c->pet_motion.speed / (2.0 * acceleration) + tm_px(c, 4));
-    remaining = fmax(0.0, c->pet_motion.stop - c->pet_motion.traveled);
+    /* species mode: the walk ends where a stride cycle ends, so walk_stop starts from the cycle's first drawing */
+    remaining = fmax(0.0, sp_aligned_stop(c, c->pet_motion.stop) - c->pet_motion.traveled);
     goal_speed = fmin(c->pet_motion.cruise, sqrt(2.0 * acceleration * remaining));
 
     if (c->pet_motion.speed < goal_speed)
@@ -2545,6 +2548,8 @@ struct TmSpecies {
     DWORD cur_start;
     unsigned act_key, done_key, last_frame;
     int loops;
+    int walk_gait;               /* the walk or run cycle follows the distance walked (sp_elapsed) */
+    double walk_d0;              /* pet_motion.traveled when that cycle started */
 };
 
 static int sp_hub(const char *s)
@@ -2696,7 +2701,9 @@ static void sp_desire(TmCore *c, const struct TmSpecies *s, DWORD now, int *hub,
     *key = ((unsigned)c->pet_motion.state << 28) ^ (unsigned)c->pet_motion.started;
     switch (c->pet_motion.state) {
     case PET_WALK: *hub = HUB_WALK; break;
-    case PET_TURN: *act = sp_find(s, "turn"); break;
+    /* the drawn turn ends mirrored: play it only when she faces the other way on screen than the brain wants
+       (a turn played anyway was snapped back to the brain's facing by the next clip) */
+    case PET_TURN: if (s->shown_mirror != c->pet_motion.face_right) *act = sp_find(s, "turn"); break;
     case PET_SETTLE: *hub = HUB_SIT; break;
     case PET_REST: *hub = HUB_LIE; break;
     case PET_NAP: *hub = HUB_LIE; break;
@@ -2716,10 +2723,47 @@ static void sp_start(TmCore *c, struct TmSpecies *s, int clip, DWORD now)
     int turning = !strcmp(s->clip[clip].id, "turn");
     s->cur = clip;
     s->cur_start = now;
-    /* a turn starts from the facing on screen and ends as its mirror; any other clip faces as the brain says */
-    s->cur_mirror = turning ? s->shown_mirror : c->pet_motion.face_right;
-    s->shown_mirror = turning ? !s->shown_mirror : s->cur_mirror;
+    /* A walk or run cycle is played by distance while the brain walks: at the walk's cruise speed it runs at the
+       drawn timing, it slows down with her when she brakes, and it never steps on the spot once she stands. */
+    s->walk_gait = s->clip[clip].loop && s->clip[clip].from == HUB_WALK && c->pet_motion.state == PET_WALK &&
+                   !c->leaving && !c->arriving && c->pet_motion.cruise > 0;
+    s->walk_d0 = c->pet_motion.traveled;
+    /* On screen her facing changes only through the drawn turn, which starts from the facing shown and ends as its
+       mirror; every other clip keeps the facing shown (the picture code turns her at the standing hub when the brain
+       wants the other way). Off screen, walking in or out at an edge, she simply faces as the brain says. */
+    if (c->arriving || c->leaving) s->shown_mirror = c->pet_motion.face_right;
+    s->cur_mirror = s->shown_mirror;
+    if (turning) s->shown_mirror = !s->shown_mirror;
     s->loops = 0;
+}
+
+/* How far into the current clip she is, in ms of its timing. Time-based clips are sampled in the middle of the
+   refresh: the pack puts drawing boundaries on the 60 Hz grid (tools/aimon_dense_motion.py), and sampling half a
+   refresh later keeps timer jitter from moving a boundary (a drawing shown 0 or 2 refreshes instead of 1). */
+static DWORD sp_elapsed(const TmCore *c, const struct TmSpecies *s, DWORD now)
+{
+    if (s->walk_gait && c->pet_motion.traveled >= s->walk_d0)
+        return (DWORD)((c->pet_motion.traveled - s->walk_d0) * 1000.0 / c->pet_motion.cruise + 0.5);
+    return now - s->cur_start + c->refresh_us / 2000u;
+}
+
+/* The brain's stop moved to where the walk cycle on screen ends: the nearest cycle end before `stop` that she can
+   still brake for, else the next one. Outside species walking it is `stop` itself. */
+static double sp_aligned_stop(TmCore *c, double stop)
+{
+    const struct TmSpecies *s = c->species;
+    const SpClip *k;
+    double cycle, n, end, braking;
+    if (!s || !s->walk_gait || c->pet_motion.cruise <= 0) return stop;
+    k = &s->clip[s->cur];
+    if (!k->loop || !k->total) return stop;
+    cycle = c->pet_motion.cruise * k->total / 1000.0;
+    if (cycle < 1.0) return stop;
+    n = floor((stop - s->walk_d0) / cycle + 1e-6);
+    end = s->walk_d0 + n * cycle;
+    braking = c->pet_motion.speed * c->pet_motion.speed / (2.0 * tm_px(c, c->pet_motion.fast ? 115 : 80));
+    if (n < 1 || end < c->pet_motion.traveled + braking) end += cycle;
+    return end;
 }
 
 /* frame (0-based in the clip) at `elapsed`; *ended when a one-shot clip has run out */
@@ -2766,14 +2810,15 @@ static void tm_species_picture(TmCore *c, DWORD now, int pinned, TmFrame *out)
     }
     for (guard = 0; guard < 4; ++guard) {
         k = &s->clip[s->cur];
-        frame = sp_frame_at(s, k, now - s->cur_start, &ended, &cycles);
+        frame = sp_frame_at(s, k, sp_elapsed(c, s, now), &ended, &cycles);
         if (k->loop) {
             /* a loop ends as soon as she should be elsewhere or do something; standing idle adds an extra now and then */
             int idle_extra = 0;
             if (hub == s->hub && (act < 0 || key == s->done_key) && hub == HUB_STAND &&
                 c->pet_motion.state == PET_WAIT && cycles >= 2 && random_below(c, 400) == 0)
                 idle_extra = 1;
-            if (hub == s->hub && (act < 0 || key == s->done_key) && !idle_extra) {
+            int wrong_way = s->hub == HUB_STAND && s->shown_mirror != c->pet_motion.face_right && sp_find(s, "turn") >= 0;
+            if (hub == s->hub && (act < 0 || key == s->done_key) && !idle_extra && !wrong_way) {
                 if (hub == HUB_LIE && c->pet_motion.state == PET_NAP && cycles >= 1 && random_below(c, 900) == 0 &&
                     (next = sp_find(s, "sleep_shift")) >= 0) { sp_start(c, s, next, now); continue; }
                 break;
@@ -2789,8 +2834,12 @@ static void tm_species_picture(TmCore *c, DWORD now, int pinned, TmFrame *out)
             s->hub = k->to;
             if (s->act_key && s->cur == act) s->done_key = key;
         }
-        /* choose the next clip: the way to the hub, the activity, else the hub's loop */
-        if (s->hub != hub && (next = sp_path_first(s, s->hub, hub)) >= 0) {
+        /* choose the next clip: a turn when she stands facing the other way than the brain wants, else the way to
+           the hub, the activity, else the hub's loop */
+        if (s->hub == HUB_STAND && s->shown_mirror != c->pet_motion.face_right && hub != HUB_HANG &&
+            (next = sp_find(s, "turn")) >= 0) {
+            if (act == next) s->act_key = key;
+        } else if (s->hub != hub && (next = sp_path_first(s, s->hub, hub)) >= 0) {
         } else if (act >= 0 && key != s->done_key && s->clip[act].from == s->hub) {
             next = act;
             s->act_key = key;
@@ -2803,7 +2852,7 @@ static void tm_species_picture(TmCore *c, DWORD now, int pinned, TmFrame *out)
         sp_start(c, s, next, now);
     }
     k = &s->clip[s->cur];
-    frame = sp_frame_at(s, k, now - s->cur_start, &ended, &cycles);
+    frame = sp_frame_at(s, k, sp_elapsed(c, s, now), &ended, &cycles);
     s->last_frame = k->first + frame;
     out->frame = s->last_frame;
     out->mirrored = s->cur_mirror;

@@ -3,6 +3,8 @@
   python tools/aimon_head_scale.py fit   assets/species/<line>/species.json <form>   # rescale the art in place
   python tools/aimon_head_scale.py check assets/species/<line>/species.json <form>   # report only, exit 1 on drift
   python tools/aimon_head_scale.py ruler assets/species/<line>/species.json <form>   # new form: find its eye colour
+  python tools/aimon_head_scale.py place assets/species/<line>/species.json <form>   # after fit: lay every seam
+  python tools/aimon_head_scale.py seams assets/species/<line>/species.json <form>   # report only, exit 1 if off
 
 Why the head: every clip is a separate image generation, and the image tools do not keep pixel scale between
 generations. Body area and height change with the pose (sitting is compact, sleeping curls, running stretches), so
@@ -320,7 +322,7 @@ def write_apng(frames4, ms, path, canvas):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("mode", choices=["fit", "check", "ruler"])
+    ap.add_argument("mode", choices=["fit", "check", "ruler", "place", "seams"])
     ap.add_argument("species")
     ap.add_argument("form")
     ap.add_argument("--body-height", type=int, help="fit: also resize the whole form to this body_height (1x px)")
@@ -328,6 +330,8 @@ def main():
     args = ap.parse_args()
     if args.mode == "ruler":
         return find_ruler(args.species, args.form)
+    if args.mode in ("place", "seams"):
+        return place_main(args)
     form, std, hubs, hub_paths, clips, clip_paths, hub_fit, clip_fit, warns = measure_form(
         args.species, args.form, args.body_height if args.mode == "fit" else None)
     limit = std["checks"]["head_scale_drift"]
@@ -395,6 +399,188 @@ def find_ruler(sp_path, form_id):
         if found:
             print(f"hue {lo:3}-{lo + 15:3}: " + ", ".join(f"{bh}x{bw} px ({n} px)" for bh, bw, n in found[:4]))
     print("Choose the band (widen it to cover the iris, keep markings out) and confirm: ruler measures the larger eye.")
+    return 0
+
+
+# ---- seams: every clip meets its hub drawing in the same place (docs/ANIMATION.md 4.10) ----
+
+HUB_LOOPS = {"stand": "idle_breath", "sit": "idle_sit", "lie": "sleep_loop", "hang": "hang_loop", "ready": "battle_idle"}
+PLANTED_WEIGHT, TRAVEL_WEIGHT = 1.0, 0.05
+CYCLE_HUBS = ("walk",)       # hubs that are a cycle: their bridges start or end on the cycle's first drawing itself
+
+
+def mask_of(rgba, step=2):
+    return (rgba[::step, ::step, 3] >= SOLID).astype(np.float32)
+
+
+def offset_to(drawing, target, reach):
+    """Horizontal shift (pixels of the drawing) that best lays drawing over target: the peak of the outline
+    cross-correlation within +-reach, refined to the sub-pixel by a parabola."""
+    step = 2
+    a, b = mask_of(drawing, step), mask_of(target, step)
+    w = a.shape[1]
+    fa, fb = np.fft.rfft(a, 2 * w, axis=1), np.fft.rfft(b, 2 * w, axis=1)
+    corr = np.fft.irfft((np.conj(fa) * fb).sum(axis=0), 2 * w)    # corr[s]: a moved right by s, over b
+    shifts = np.arange(-w + 1, w)
+    values = np.concatenate([corr[-w + 1:], corr[:w]])
+    keep = np.abs(shifts) <= reach / step
+    shifts, values = shifts[keep], values[keep]
+    i = int(np.argmax(values))
+    frac = 0.0
+    if 0 < i < len(values) - 1:
+        l, c, r = values[i - 1], values[i], values[i + 1]
+        frac = 0.5 * (l - r) / (l - 2 * c + r) if l - 2 * c + r else 0.0
+    return (shifts[i] + frac) * step
+
+
+def shifted(rgba, dx):
+    """The drawing moved dx whole pixels sideways (lossless); -> (RGBA, solid pixels lost)."""
+    dx = int(round(dx))
+    if not dx:
+        return rgba, 0
+    out = np.zeros_like(rgba)
+    if dx > 0:
+        out[:, dx:] = rgba[:, :-dx]
+        lost = rgba[:, -dx:]
+    else:
+        out[:, :dx] = rgba[:, -dx:]
+        lost = rgba[:, :-dx]
+    return out, int(np.count_nonzero(lost[..., 3] >= SOLID))
+
+
+def seam_plan(hubs, clips, specs, body):
+    """-> ({hub: shift}, {clip: (shift of first drawing, shift of last drawing)}, report rows).
+
+    The hub drawings get one shift each (stand stays), solved by least squares so that a clip whose feet are
+    planted needs as little correction inside it as possible; each clip then eases from the shift that lays its
+    first drawing on its first hub to the one that lays its last drawing on its last hub."""
+    reach = 0.25 * body
+    canon = {h: (d[0] if isinstance(d, list) else d) for h, d in hubs.items()}
+    meas = {}
+    for cid, d in clips.items():
+        spec = specs[cid]
+        if spec["category"] in ("evolve", "egg") or cid in HUB_LOOPS.values() or cid == "walk":
+            continue
+        end = canon.get(spec["to"])
+        if end is not None and spec.get("mirror_end"):
+            end = end[:, ::-1]
+        o_s = offset_to(d[0], canon[spec["from"]], reach) if spec["from"] in canon else None
+        o_e = offset_to(d[-1], end, reach) if end is not None else None
+        meas[cid] = (o_s, o_e)
+    names = [h for h in canon if h != "stand"]
+    index = {h: i for i, h in enumerate(names)}
+    rows, rhs = [], []
+    for cid, (o_s, o_e) in meas.items():
+        spec = specs[cid]
+        f, to = spec["from"], spec["to"]
+        if o_s is None or o_e is None or f == to or spec.get("mirror_end"):
+            continue
+        w = PLANTED_WEIGHT if spec["contact"] == "planted" else TRAVEL_WEIGHT
+        row = np.zeros(len(names))
+        if to in index:
+            row[index[to]] += 1
+        if f in index:
+            row[index[f]] -= 1
+        rows.append(w * row)
+        rhs.append(w * (o_s - o_e))    # p_to - p_from = o_s - o_e: the clip needs no shift inside
+    p = {"stand": 0.0}
+    if rows:
+        sol, *_ = np.linalg.lstsq(np.array(rows), np.array(rhs), rcond=None)
+        p.update({h: float(sol[index[h]]) for h in names})
+    clip_shift, report = {}, []
+    for cid, (o_s, o_e) in meas.items():
+        spec = specs[cid]
+        p_to = -p.get(spec["to"], 0.0) if spec.get("mirror_end") else p.get(spec["to"], 0.0)
+        a = p.get(spec["from"], 0.0) + o_s if o_s is not None else None
+        b = p_to + o_e if o_e is not None else None
+        a = a if a is not None else (b or 0.0)
+        b = b if b is not None else a
+        clip_shift[cid] = (a, b)
+        report.append((cid, a, b, spec["contact"]))
+    for hub, loop in HUB_LOOPS.items():
+        if loop in clips:
+            clip_shift[loop] = (p.get(hub, 0.0), p.get(hub, 0.0))
+    if "walk" in clips:
+        clip_shift["walk"] = (p.get("walk", 0.0), p.get("walk", 0.0))
+    return p, clip_shift, report
+
+
+def seam_failures(sp_path, form_id, limit):
+    """For the checker: hubs and clips whose seams are further than limit (share of body height) apart."""
+    from aimon_anim_check import load_standard
+    form, std, hubs, hub_paths, clips, clip_paths, *_ = measure_form(sp_path, form_id)
+    _, specs = load_standard()
+    body = form["body_height"] * SCALE
+    p, _, report = seam_plan(hubs, {c: f for c, (f, _) in clips.items()}, specs, body)
+    out = [f"hub {h}: its clips meet it {abs(v) / body:.1%} of body height off (limit {limit:.0%}); "
+           f"run tools/aimon_head_scale.py place" for h, v in p.items() if h != "stand" and abs(v) / body > limit]
+    out += [f"{c}: meets its hubs {max(abs(x), abs(y)) / body:.1%} of body height off (limit {limit:.0%}); "
+            f"run tools/aimon_head_scale.py place" for c, x, y, _ in report if max(abs(x), abs(y)) / body > limit]
+    return out
+
+
+def place_main(args):
+    from aimon_anim_check import load_standard
+    form, std, hubs, hub_paths, clips, clip_paths, *_ = measure_form(args.species, args.form)
+    _, specs = load_standard()
+    body = form["body_height"] * SCALE
+    p, shifts, report = seam_plan(hubs, {c: f for c, (f, _) in clips.items()}, specs, body)
+    limit = std["checks"]["seam_drift"]
+    for h, v in p.items():
+        if h != "stand":
+            print(f"hub {h:14} {v / body:+.3f} body heights")
+    for cid, a, b, contact in report:
+        print(f"{cid:16} first {a / body:+.3f}  last {b / body:+.3f}  ({contact})")
+    bad = [(c, max(abs(a), abs(b)) / body) for c, a, b, _ in report if max(abs(a), abs(b)) / body > limit]
+    bad += [(f"hub {h}", abs(v) / body) for h, v in p.items() if h != "stand" and abs(v) / body > limit]
+    if args.mode == "seams":
+        for n, d in bad:
+            print(f"FAIL {n}: meets its hub {d:.1%} of body height off (limit {limit:.1%})")
+        print("OK: every clip meets its hubs" if not bad else f"{len(bad)} seams off")
+        return 1 if bad else 0
+    margin = std["checks"]["edge_px"] * SCALE
+    pending, problems = [], []
+    for hub, v in p.items():
+        if hub in ("stand", "walk") or abs(v) < 0.5:
+            continue
+        img, lost = shifted(hubs[hub], v)
+        problems += [f"hub {hub}"] if lost or edge_hit(img, margin) else []
+        pending.append(("png", hub_paths[hub], img, None))
+    # A bridge into or out of a cycle starts or ends on the cycle's first drawing itself (docs/ANIMATION.md 5.1):
+    # its own drawing of that pose differs a little (walk_stop's first drawing sat 2.5 % of body height lower than
+    # walk's), and with the cycle's drawing in its place the pack's in-betweens morph over the drawn gap instead.
+    final = {h: shifted(d[0] if isinstance(d, list) else d, p.get(h, 0.0))[0] for h, d in hubs.items()}
+    for cid, (a, b) in shifts.items():
+        spec = specs[cid]
+        frames, ms = clips[cid]
+        joins = not spec["loop"] and spec["category"] not in ("evolve", "egg") and len(frames) > 2
+        # only where a bridge joins a cycle (walk): elsewhere the drawn end keeps planted feet where the clip's own
+        # drawings have them, and placement alone already lays it on the hub (the art check catches a foot slide)
+        first = final.get(spec["from"]) if joins and spec["from"] in CYCLE_HUBS else None
+        last = final.get(spec["to"]) if joins and spec["to"] in CYCLE_HUBS else None
+        if last is not None and spec.get("mirror_end"):
+            last = np.ascontiguousarray(last[:, ::-1])
+        same = ((first is None or np.array_equal(frames[0], first)) and
+                (last is None or np.array_equal(frames[-1], last)))
+        if max(abs(a), abs(b)) < 0.5 and same:
+            continue
+        out = []
+        for i, f in enumerate(frames):
+            img, lost = shifted(f, a + (b - a) * ease(i / max(1, len(frames) - 1)))
+            if lost or edge_hit(img, margin):
+                problems.append(f"{cid} drawing {i + 1}")
+            out.append(img)
+        if first is not None:
+            out[0] = first
+        if last is not None:
+            out[-1] = last
+        pending.append(("apng", clip_paths[cid], out, ms))
+    if problems:
+        print("nothing written: shifted drawings would leave the canvas margin: " + ", ".join(problems))
+        return 1
+    for kind, path, data, ms in pending:
+        (write_png(data, path, form["canvas"]) if kind == "png" else write_apng(data, ms, path, form["canvas"]))
+    print(f"placed {len(pending)} files; run seams to confirm")
     return 0
 
 

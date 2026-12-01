@@ -54,9 +54,14 @@ the dangling paws and tail. Lift and landing use the same endpoint drawings as t
 
 ## 3. Timing
 
-- Author moving keys near 33 ms apart and quiet gestures near 50-67 ms apart. The final pack can include checked
-  in-betweens at shorter intervals, down to roughly one refresh at 60 Hz. Keep the original clip duration and any
-  intentional holds. Android follows display refreshes up to 60 fps and only redraws when the picture changes.
+- Author moving keys near 33 ms apart and quiet gestures near 50-67 ms apart. Keep the original clip duration and
+  any intentional holds. Android follows display refreshes up to 60 fps and only redraws when the picture changes.
+- **The pack plays on the 60 Hz grid** (Kim 2026-12-02: transitions "seem to be stutter rather than smooth"). Each
+  drawing is shown for a whole number of refreshes: authored times are rounded cumulatively onto the grid, and
+  every gap between two drawings (a loop's seam included) is filled with RIFE in-betweens at exactly k/n, so moves
+  run on ones (`tools/aimon_dense_motion.py`). The core samples each refresh at its middle (`sp_elapsed`). Before
+  the fix, drawings timed 20/25/37 ms were shown 1, 2 and 3 refreshes in turn, and the walk cycle's last drawing
+  was held 100 ms every 0.8 s.
 - A drawing shown longer than 100 ms is a **hold**. Holds are allowed only on key poses (the far point of a look,
   the top of a stretch, the end of a recovery), never in the middle of a move. More than a quarter of a clip's
   drawings held is reported as stepping.
@@ -107,6 +112,14 @@ the dangling paws and tail. Lift and landing use the same endpoint drawings as t
     155 px tall. The packer never rescales a pose (`tools/aimon_pack_scale.py` checks the packed pixels against
     the art).
 
+    **Seams.** `python tools/aimon_head_scale.py place <species.json> <form>` lays every clip's ends on the hub
+    drawings they join. Each end is registered on its hub drawing by outline cross-correlation, to the sub-pixel.
+    The hub drawings get one sideways shift each, solved by least squares (stand stays), so a clip with planted
+    feet needs as little correction inside it as possible. Each clip then eases from its first end's shift to its
+    last. Shifts are whole 4x pixels, so nothing is resampled. Before the fix the clips were anchored one by one
+    (front toes, foot contact, centre): the lie drawing sat 16 % of body height away from where every lie clip put
+    her, and sit 7-8 %.
+
 ## 5. The clip graph and the host
 
 ### 5.1 Hubs and bridges
@@ -119,7 +132,8 @@ doubled faces). New life clips may add their own hubs only through docs/SPECIES.
 ### 5.2 Mirroring and turning
 
 The host mirrors the whole drawing for facing right. A change of facing plays `turn` (which ends mirrored); a
-facing flip without `turn` is allowed only while the pet is off screen or hidden by the bubble.
+facing flip without `turn` is allowed only while the pet is off screen or hidden by the bubble. The core enforces it: every clip but `turn` keeps the facing shown, and at the standing hub it plays
+`turn` whenever the brain wants the other way (`tm_species_picture`); the playback check fails a flip.
 
 ### 5.3 Being held
 
@@ -133,7 +147,11 @@ facing flip without `turn` is allowed only while the pet is off screen or hidden
 ### 5.4 Travel
 
 Walking, running and battle approaches move the window, never the drawing inside the cell. Sub-pixel placement
-(secretary.c `walk_offset`) keeps slow walks from stepping.
+(secretary.c `walk_offset`) keeps slow walks from stepping. While the brain walks, the walk or run cycle follows the
+distance walked at that walk's cruise speed (`sp_elapsed`): at cruise it plays at the drawn timing, it slows down
+with her when she brakes, and it stands still with her. The brain's stop is moved to the nearest end of a cycle she
+can still brake for (`sp_aligned_stop`), so `walk_stop` always starts from the cycle's first drawing. Before the
+fix, a walk could end mid-stride, and the body jumped 9-15 % of its height into `walk_stop`.
 
 ## 6. Effects layer (battle and evolution)
 
@@ -226,6 +244,8 @@ python tools/aimon_anim_check.py --calibrate <folder of APNGs>             # met
 | scale | endpoints within 7 % of their hub, all frames within 12 % of the two hubs' size range | mismatched clips and gradual size drift, including at 4x |
 | hub scale | within 15 % of the standing reference | a whole pose family drawn at a different scale |
 | head size | every hub and clip within 3 % of the reference's head size (`head_scale_drift`; `tools/aimon_head_scale.py check`, section 4.10) | a pose family drawn at another size, a pet larger at rest or smaller when walking |
+| seams | every clip's first and last drawings lie on their hub drawings within 1 % of body height (`seam_drift`; `tools/aimon_head_scale.py seams`, section 4.10) | a pose that jumps sideways at a state change |
+| playback | in a species_sim trace: no clip change moves the body more than 3.5 % of its height in one refresh or changes its size more than 2 %, and every clock-played drawing is shown for exactly its refreshes on the 60 Hz grid (`tools/aimon_playback_check.py`) | pops between clips, uneven cadence (stutter) |
 | packed = art | each packed clip's first (and, if it does not loop, last) drawing within 1.5 % of the 4x art by silhouette size (`packed_art_drift`) | a pack built from older art, or a packer that resizes poses |
 | packed image count | at least 1,000 distinct images per shipped form | undersized packs and repeated frames |
 | off_palette | <= 10 % of body pixels in colours the reference never uses (evolve clips exempt) | off-model colours |
@@ -236,7 +256,7 @@ body, clean in-betweens up to 6.4 %, the doubles the owner reported 8.3-11.4 %; 
 2.2 at the median, 3.5 at the 90th percentile and 3.8 for the two the owner called stuttering. The release workflow
 runs the check on every `assets/species/*/species.json` except the template. Both Windows and Android releases
 also run `python tools/aimon_pack_scale.py assets/species/nyamo/pack/nyamo`, which compares the packed pixels
-after quantization with the art.
+after quantization with the art, and `tools/aimon_playback_check.py` on a `species_sim --trace` of the pack.
 They count distinct decoded images with `python tools/aimon_pack_count.py assets/species`.
 
 ### 9.2 By eye (before a form ships)

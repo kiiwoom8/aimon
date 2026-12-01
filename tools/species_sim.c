@@ -8,7 +8,9 @@
 //
 //   Windows (LZMS pack):  gcc -std=gnu11 -O1 -I. -o tools/species_sim.exe tools/species_sim.c tailmon_core.c
 //   Linux / CI (zlib):     gcc -std=gnu11 -O1 -I. -o species_sim tools/species_sim.c tailmon_core.c -lz -lm
-//   species_sim [assets/species/nyamo/pack/nyamo] [--hours 3]      (reads <base>.vtm or <base>-z.vtm and <base>.clips)
+//   species_sim [assets/species/nyamo/pack/nyamo] [--hours 3] [--trace trace.txt]
+//     reads <base>.vtm or <base>-z.vtm and <base>.clips; --trace writes every refresh (tick visible frame frame2 x y
+//     mirrored) for tools/aimon_playback_check.py, which judges the playback a viewer sees.
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -137,9 +139,11 @@ int main(int argc, char **argv)
     TmCore *core;
     TmFrame f;
     uint32_t *pixels;
+    FILE *trace = NULL;
 
     for (i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--hours") && i + 1 < argc) hours = atof(argv[++i]);
+        else if (!strcmp(argv[i], "--trace") && i + 1 < argc) trace = fopen(argv[++i], "w");
         else base = argv[i];
     }
 #ifdef _WIN32
@@ -200,6 +204,7 @@ int main(int argc, char **argv)
         else if (phase == 322) { finger_down = 0; tm_core_release(core, finger_x, finger_y); }
         if (t % (7 * 60 * SIM_FPS) == 100) { tm_core_press(core, cx, cy, 0); tm_core_release(core, cx, cy); }
         if (f.visible) tm_core_set_pet_at(core, f.walk_at_x, f.walk_at_y);
+        if (trace) fprintf(trace, "%ld %d %u %d %d %d %d\n", t, f.visible, f.frame, f.frame2, (int)f.x, (int)f.y, f.mirrored);
         if (!f.visible) continue;
         if (f.frame >= frames || f.frame2 != -1) { printf("FAIL t=%ld frame %u frame2 %d\n", t, f.frame, f.frame2); ++failures; break; }
         for (c = 0; c < nclips; ++c)
@@ -239,6 +244,7 @@ int main(int argc, char **argv)
     if (pops) { printf("FAIL: a clip started at another hub than the last one ended\n"); ++failures; }
     for (i = 0; i < 5; ++i) if (!hub_seen[i]) { printf("FAIL: hub %d never reached\n", i); ++failures; }
     if (!walk || !check_handoff(core, walk, w, h)) ++failures;
+    if (trace) fclose(trace);
     printf(failures ? "FAILED\n" : "PASSED\n");
     return failures ? 1 : 0;
 }

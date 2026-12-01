@@ -126,8 +126,12 @@ def main():
         first = len(frames)
         prepared = [np.asarray(Image.fromarray(d, "RGBA").resize((w, h), Image.Resampling.LANCZOS)) for d in drawings]
         if args.rife_cache:
-            prepared, ms = densify(prepared, ms, spec, form["canvas"], std["checks"], args.rife_cache)
-            print(f"{cid}: {len(prepared)} drawings ({len(prepared) - len(drawings)} accepted in-betweens)", flush=True)
+            prepared, ms, rejected = densify(prepared, ms, spec, form["canvas"], std["checks"], args.rife_cache)
+            print(f"{cid}: {len(prepared)} drawings ({len(prepared) - len(drawings)} accepted in-betweens, "
+                  f"{rejected} rejected)", flush=True)
+        else:
+            from aimon_dense_motion import grid_ms, grid_slots
+            ms = grid_ms(grid_slots(ms))   # on the refresh grid even without in-betweens
         frames.extend(premultiplied_bgra(f) for f in prepared)
         clips.append((cid, 1 if spec["loop"] else 0, spec["from"], spec["to"], first, len(prepared), ms))
     if not clips:

@@ -2820,6 +2820,29 @@ walk and run within 1.6 % (one pixel of eye height at 4x). Rounding each drawing
 `blink` pop (4.9x its median step), hence sub-pixel placement. `grab_start` got two RIFE in-betweens for the
 wider lift, and refine now keeps a clip's length down to 17 ms per drawing.
 
+### Smooth changes between animations (2026-12-02)
+
+Kim: "gaps animations are also unnatural. they seem to be stutter rather than smooth transition", "it's an public
+service ... you should achieve professional quality". A replay of the brain at 60 Hz (`species_sim --trace`,
+judged by the new `tools/aimon_playback_check.py`) found four causes:
+- Uneven cadence: pack durations of 20/25/37 ms showed drawings for 1, 2 and 3 refreshes in turn, 21,208 of 94,599
+  in an hour, and the walk cycle's last drawing was held 100 ms every 0.8 s (its loop seam never got
+  in-betweens). Now every clip is on the 60 Hz grid with in-betweens at exactly k/n of each gap (seams included),
+  and the core samples mid-refresh: 0 of 615,668 drawings off the grid.
+- Pops at clip changes, 7-15 % of body height: clips were anchored one by one, so the lie drawing sat 16 % and sit
+  7-8 % away from where their clips put her. `aimon_head_scale.py place` registers every seam and solves the hub
+  positions; bridges into the walk cycle start or end on its own first drawing.
+- Walks ended mid-stride, so the body jumped 9-15 % into walk_stop. The walk and run cycles now follow the distance
+  walked at the walk's cruise speed, and the stop is moved to a cycle end (`sp_elapsed`, `sp_aligned_stop`).
+- Facing flips: `turn` played when the brain already faced the new way and the next clip flipped her back (32 of
+  69 turns), and a walk decided during look_around started facing the new way without a turn. Now her facing on
+  screen changes only through the drawn turn, inserted at the standing hub whenever the brain wants the other way
+  (off screen at an edge she just faces the brain's way).
+Result on a 3-hour replay: worst clip change 3.1 % of body height (was 14.3 %), no facing flip, no backwards walk,
+every drawing on the grid; 1,710 distinct images, pack 14.4 MB.
+Left for drawn art: walk <-> run changes between two different drawn poses (outline 6 % apart, head equal). It needs
+run_start / run_stop clips from ChatGPT; the playback gate reports it as a warning.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3793,6 +3816,10 @@ last ten are all `worktree-agent-*` into `element-hints`.
   native hint targets, must not sit under the topmost pet while active, and
   must count as a reason to keep the pointer shown.
 
+- **Judge animation where the viewer sees it.** Per-clip checks passed while the screen stuttered and popped: check
+  the refreshes the core actually shows (a traced replay), every clip change included, and put drawing times on
+  the display's refresh grid.
+
 - **Size the character by its head, never by its outline, and never ask the image tool for it.** An outline
   is only comparable between drawings of the same pose. Across poses, measure a rigid feature (the eye height,
   `tools/aimon_head_scale.py`), chain closed-eye poses through the clips that join them, and let the pipeline
@@ -4402,8 +4429,9 @@ docs/SPECIES.md 7 (data, budgets, battle test) and docs/ANIMATION.md 8-9 (art pi
 `tools/aimon_anim_check.py`). The clip set and thresholds live only in `assets/species/clips.json`; change it
 together with docs/ANIMATION.md. Public species are original designs (docs/SPECIES.md 1).
 Every new sprite sheet: `tools/aimon_sheet_canvas.py` (ruler sheet to attach) -> the image tool ->
-`aimon_assemble_clip.py --scale ruler` -> `aimon_head_scale.py fit` (or `aimon_build_plan.py`, which runs it) ->
-`aimon_anim_check.py` -> `aimon_pack_species.py --rife-cache` -> `aimon_pack_scale.py`. A new form first sets its
+`aimon_assemble_clip.py --scale ruler` -> `aimon_head_scale.py fit` and `place` (or `aimon_build_plan.py`, which
+runs both) -> `aimon_anim_check.py` -> `aimon_pack_species.py --rife-cache` -> `aimon_pack_scale.py` ->
+`species_sim --trace` -> `aimon_playback_check.py`. A new form first sets its
 `head_ruler` (`aimon_head_scale.py ruler`).
 
 ### Add a tray menu item

@@ -364,9 +364,11 @@ def check_species(path, only_form=None):
             if "head_ruler" not in form:
                 fr["errors"].append("form has clips but no head_ruler (its eye colour, docs/ANIMATION.md 2)")
             else:
-                from aimon_head_scale import head_failures
+                from aimon_head_scale import head_failures, seam_failures
                 fails, _ = head_failures(path, form["id"], limits["head_scale_drift"])
                 fr["errors"].extend(fails)
+                # every clip meets the hub drawings it joins in the same place (no pop at a state change)
+                fr["errors"].extend(seam_failures(path, form["id"], limits["seam_drift"]))
         report["forms"].append(fr)
     return report
 

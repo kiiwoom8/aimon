@@ -1,4 +1,16 @@
-"""Add checked in-betweens to approved animation drawings using RIFE v4.6."""
+"""Add checked in-betweens to approved animation drawings using RIFE v4.6, on the display's refresh grid.
+
+Professional playback shows every drawing of a move for the same whole number of refreshes. Drawings timed 20, 25
+or 37 ms on a 60 Hz screen are shown for 1, 2 or 3 refreshes in turn, and the motion stutters between 60 and
+30 fps (measured on Nyamo's pack, 2026-12-02). So every clip is laid on a 60 Hz grid (REFRESH_MS).
+- Each authored drawing keeps its time on the grid, rounded cumulatively so the clip keeps its length.
+- Each gap of n refreshes between two different drawings (a loop's last drawing to its first included) is filled
+  with RIFE in-betweens at exactly k/n, one refresh each, so motion is on ones.
+- An in-between that fails the checks is dropped, and the drawing before it holds one refresh longer; the count
+  is returned for the pack report.
+Durations are written so the drawing boundaries fall on the grid (17, 17, 16 ms ...). The core samples at the
+middle of each refresh (tailmon_core.c sp_frame_at), so timer jitter never moves a boundary.
+"""
 
 import hashlib
 import subprocess
@@ -10,38 +22,55 @@ from PIL import Image
 from aimon_anim_check import SOLID, measure
 from aimon_assemble_clip import rife_paths
 
-SUBDIVISIONS = 8
-TARGET_MS = 20
-MIN_MS = 16
+REFRESH_MS = 1000 / 60
 
 
-def render_rife(frames, loop, exe, model, cache):
-    """Run against both mattes so the same drawings can be used over any desktop."""
-    keys = [*frames, frames[0]] if loop else frames
-    digest = hashlib.sha256()
-    for drawing in keys:
-        digest.update(drawing.tobytes())
-    # Cache only this exact input and interpolation configuration.
-    cache = Path(cache) / f"{keys[0].shape[1]}-{SUBDIVISIONS}-{digest.hexdigest()}"
-    count = len(keys) * SUBDIVISIONS   # RIFE samples directory mode at i * len(keys) / count
+def grid_slots(ms):
+    """Per-drawing refresh counts whose cumulative boundaries are the authored ones rounded to the grid (>= 1)."""
+    slots, at, shown = [], 0.0, 0
+    for d in ms:
+        at += d
+        n = max(1, round(at / REFRESH_MS) - shown)
+        slots.append(n)
+        shown += n
+    return slots
+
+
+def grid_ms(slots):
+    """Refresh counts -> integer ms whose cumulative sums land on the 60 Hz grid."""
+    out, shown = [], 0
+    for n in slots:
+        out.append(round((shown + n) * REFRESH_MS) - round(shown * REFRESH_MS))
+        shown += n
+    return out
+
+
+def matte(drawing, bg):
+    alpha = drawing[..., 3:4].astype(np.uint16)
+    return ((drawing[..., :3].astype(np.uint16) * alpha + bg * (255 - alpha) + 127) // 255).astype(np.uint8)
+
+
+def rife_pair(a, b, n, exe, model, cache):
+    """The n - 1 in-betweens of a and b at k/n (k = 1 .. n-1), on both mattes -> [(black path, white path)]."""
+    digest = hashlib.sha256(a.tobytes() + b.tobytes()).hexdigest()
+    root = Path(cache) / f"pair-{a.shape[1]}-{n}-{digest}"
     outputs = []
     for bg in (0, 255):
-        src, dest = cache / f"in-{bg}", cache / f"out-{bg}"
-        src.mkdir(parents=True, exist_ok=True)
-        dest.mkdir(parents=True, exist_ok=True)
-        files = [dest / f"{i + 1:04}.png" for i in range(count)]
-        if not (dest / "done").exists() or not all(p.exists() for p in files):
-            for i, f in enumerate(keys):
-                alpha = f[..., 3:4].astype(np.uint16)
-                rgb = (f[..., :3].astype(np.uint16) * alpha + bg * (255 - alpha) + 127) // 255
-                Image.fromarray(rgb.astype(np.uint8)).save(src / f"{i + 1:04}.png")
-            cmd = [exe, "-i", str(src), "-o", str(dest), "-n", str(count), "-m", model, "-f", "%04d.png"]
+        src, dest = root / f"in-{bg}", root / f"out-{bg}"
+        files = [dest / f"{k + 1:04}.png" for k in range(1, n)]
+        if not (dest / "done").exists():
+            src.mkdir(parents=True, exist_ok=True)
+            dest.mkdir(parents=True, exist_ok=True)
+            Image.fromarray(matte(a, bg)).save(src / "0001.png")
+            Image.fromarray(matte(b, bg)).save(src / "0002.png")
+            # directory mode samples output i at i * inputs / outputs = i / n with 2 inputs and 2n outputs
+            cmd = [exe, "-i", str(src), "-o", str(dest), "-n", str(2 * n), "-m", model, "-f", "%04d.png"]
             result = subprocess.run(cmd, capture_output=True, text=True)
             if result.returncode or not all(p.exists() for p in files):
-                raise RuntimeError(f"RIFE did not render the complete clip: {result.stderr}")
+                raise RuntimeError(f"RIFE did not render the pair: {result.stderr}")
             (dest / "done").touch()
         outputs.append(files)
-    return outputs
+    return list(zip(*outputs))
 
 
 def recover(mattes):
@@ -86,31 +115,38 @@ def acceptable(frame, first, last, canvas, limits, planted):
 
 
 def densify(drawings, ms, spec, canvas, limits, cache):
+    """-> (drawings, ms, rejected in-betweens). Every clip comes back on the refresh grid."""
+    slots = grid_slots(ms)
     if len(drawings) < 2 or spec["id"] == "blink" or spec["contact"] == "free":
-        return drawings, ms
-    model = rife_paths()
-    black, white = render_rife(drawings, spec["loop"], *model, cache)
+        # blinks are never interpolated (docs/ANIMATION.md 4.7), growth clips are drawn: retimed only
+        return drawings, grid_ms(slots), 0
+    exe, model = rife_paths()
     landmarks = [profile(f, canvas) for f in drawings]
-    output, timing = [], []
-    for i, (drawing, duration) in enumerate(zip(drawings, ms)):
+    output, out_slots, rejected = [], [], 0
+    for i, (drawing, n) in enumerate(zip(drawings, slots)):
         nxt = i + 1 if i + 1 < len(drawings) else (0 if spec["loop"] else None)
         output.append(drawing)
-        subdivisions = min(SUBDIVISIONS, round(duration / TARGET_MS))
-        previous = 0
-        for step in range(1, subdivisions if nxt is not None else 0):
-            index = round(step * SUBDIVISIONS / subdivisions)
-            at = round(duration * index / SUBDIVISIONS)
-            if at - previous < MIN_MS or duration - at < MIN_MS:
-                continue
-            offset = i * SUBDIVISIONS + index
-            mid = recover((black[offset], white[offset]))
-            if not acceptable(mid, landmarks[i], landmarks[nxt], canvas, limits, spec["contact"] == "planted"):
-                continue
-            if np.array_equal(mid, output[-1]) or np.array_equal(mid, drawings[nxt]):
-                continue
-            timing.append(at - previous)
-            output.append(mid)
-            previous = at
-        timing.append(duration - previous)
-    assert sum(timing) == sum(ms) and len(output) == len(timing)
-    return output, timing
+        held = 1
+        if nxt is not None and n > 1 and not np.array_equal(drawing, drawings[nxt]):
+            for k, mattes in enumerate(rife_pair(drawing, drawings[nxt], n, exe, model, cache), start=1):
+                mid = recover(mattes)
+                if not acceptable(mid, landmarks[i], landmarks[nxt], canvas, limits, spec["contact"] == "planted"):
+                    rejected += 1
+                    held += 1
+                    continue
+                out_slots.append(held)
+                output.append(mid)
+                held = 1
+        else:
+            held = n
+        out_slots.append(held)
+    # identical neighbours become one drawing shown longer
+    merged, merged_slots = [], []
+    for d, n in zip(output, out_slots):
+        if merged and np.array_equal(merged[-1], d):
+            merged_slots[-1] += n
+        else:
+            merged.append(d)
+            merged_slots.append(n)
+    assert sum(merged_slots) == sum(slots)
+    return merged, grid_ms(merged_slots), rejected

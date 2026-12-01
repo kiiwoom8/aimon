@@ -44,6 +44,8 @@ def main():
     # one character size across every pose, measured on the head (docs/ANIMATION.md 4.10)
     if run("tools/aimon_head_scale.py", "fit", species, form):
         return 1
+    if run("tools/aimon_head_scale.py", "place", species, form):   # every clip meets its hubs in place
+        return 1
     return run("tools/aimon_anim_check.py", species, "--form", form)
 
 

@@ -39,7 +39,9 @@ Rules that past bugs keep coming back to:
   only by `server/Battle.js` on the server.
 - Character size comes from the pipeline, never from asking the image tool: every sheet request edits a
   ruler sheet (`tools/aimon_sheet_canvas.py`), and `tools/aimon_head_scale.py fit` sets one head size in every
-  drawing after any art change; the checker fails more than 3 % (docs/ANIMATION.md 4.10; Kim 2026-12-01).
+  drawing after any art change, `place` lays every seam; the checker fails more than 3 % (docs/ANIMATION.md
+  4.10; Kim 2026-12-01). Playback is judged on a traced replay (`tools/aimon_playback_check.py`): no pop at a
+  clip change, every drawing on the 60 Hz grid (Kim 2026-12-02: "professional quality").
 - Images (characters, sprites, icons, concept art) come only from ChatGPT
   and Gemini, never drawn in code or SVG (Kim 2026-12-01); code-drawn
   shapes are at most proportion guides for the prompt.

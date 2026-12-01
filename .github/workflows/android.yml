@@ -21,11 +21,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Check scale and image count in the packaged sprites
+      - name: Check scale, image count and playback of the packaged sprites
         run: |
           python3 -m pip install --quiet numpy pillow
           python3 tools/aimon_pack_scale.py assets/species/nyamo/pack/nyamo
           python3 tools/aimon_pack_count.py assets/species
+          gcc -std=gnu11 -O1 -I. -o species_sim tools/species_sim.c tailmon_core.c -lz -lm
+          ./species_sim assets/species/nyamo/pack/nyamo --hours 1 --trace species_trace.txt | tail -1
+          python3 tools/aimon_playback_check.py assets/species/nyamo/pack/nyamo species_trace.txt
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
