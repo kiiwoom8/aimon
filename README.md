@@ -740,11 +740,21 @@ If Windows loses confirmation that it still holds Nyamo, she hides in place. She
 
 Tailmon earns 1 coin for every 10 minutes on a lit screen (EXP 10), counted for the whole account, from her
 first minute (PvP results will add coins once matches open). The shop is on the web page (**상점**, also from the
-PC's Aimon 계정 window and the phone's 계정 tab): today it sells **능력치 초기화** (30 coins: every allocated stat point
-comes back to be spent again); **배틀 모습 유지** (a battle form on the screen for 24 hours) is shown as coming. A
-purchase asks first, is decided on the server, and is charged once even if the button is pressed twice or the
-connection drops; the coin history (코인 내역) lists every change. Coins stay in the account: they cannot be cashed
-out or given to another account. Paid coins are not sold yet. [Server: the shop](docs/SERVER.md#shop)
+PC's Aimon 계정 window and the phone's 계정 tab): it sells **능력치 초기화** (30 coins: every allocated stat point
+comes back to be spent again), **담비 알** and **냐모 알** (60 coins each: a new Aimon of that line that you raise from
+an egg), and shows **배틀 모습 유지** (a battle form on the screen for 24 hours) as coming. A purchase asks first, is
+decided on the server, and is charged once even if the button is pressed twice or the connection drops; the coin
+history (코인 내역) lists every change. Coins stay in the account: they cannot be cashed out or given to another
+account. Paid coins are not sold yet. [Server: the shop](docs/SERVER.md#shop)
+
+### Several Aimons
+
+You can own up to 8 Aimons. Every account starts with one Nyamo at its partner form. Buying an egg (담비 알, 냐모 알)
+adds a new Aimon and makes it the active one: it hatches after 30 minutes on a lit screen and grows into its partner
+at level 5. Only the active Aimon earns EXP; the others keep the EXP they already earned. The web page's **내 아이몬**
+card lists them all with their form, level and EXP bar (eggs show the minutes left to hatch); **데려오기** makes
+another one active. The admin (the owner) can add any Aimon and set any form directly, skipping hatching and levels.
+[Server: Aimons](docs/SERVER.md#aimons-since-2026-12-02)
 
 ### Species, evolution and PvP (in preparation)
 

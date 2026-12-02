@@ -42,6 +42,13 @@ the screen. in battle, it can evolves to evo3, evo4, evo5 (currently the final e
 
 - Levels come from exp (1 per minute on a lit screen; level L -> L+1 takes 30 x L exp): level 5 is about 5 hours
   on screen, 15 about 52 hours, 35 about 300 hours, 60 about 885 hours.
+
+A player owns several Aimons (since 2026-12-02): a starter Nyamo for every account, and more bought as **eggs** in the
+shop (docs/SERVER.md "Shop") or added by the admin. Each pet has its own exp, stage and form (`Code.js`'s `aimons`
+document); stats and stat points stay account-wide. A pet's exp is the exp it earned while it was the active Aimon; the
+starter Nyamo begins at stage 2 with the account's exp. Per pet: stage 0 (egg) until its own exp is 30 (30 lit minutes),
+then stage 1 (baby) until level 5, then stage 2 (partner); only the active pet earns. The admin can set any form of a
+pet's line directly, skipping hatching and levels (docs/SERVER.md "Aimons").
 - HP trades against the stat total: `base.hp` +- 20 % of the stage's value; a form with more HP has a stat total
   that much lower (budget: `base.hp / 2 + stat total` constant within a stage). Branches of one stage stay within
   the budgets so no branch is strictly better.
@@ -55,7 +62,9 @@ the screen. in battle, it can evolves to evo3, evo4, evo5 (currently the final e
 
 The egg hatches into the baby after `min_minutes` on a lit screen; the baby becomes the partner at its `level`.
 The server decides; the device holding her plays `egg_hatch` or `evolve_out` / `evolve_in` (docs/ANIMATION.md 7).
-The partner (evo2) is the pet on every screen from then on.
+The partner (evo2) is the pet on every screen from then on. A pet's exp counts only while it is the active Aimon
+(section 3); switching banks the exp it had and starts the next one from the account's presence exp. A bought egg
+starts at stage 0 and grows up from there (30 lit minutes to hatch, level 5 to the partner).
 
 ### 4.2 In battle (stages 3-5)
 
@@ -156,7 +165,9 @@ Owner, 2026-12-01: "i will sell in app item for maintaining evo3- on the screen 
 also want to implement in app shop". Built 2026-12-01 (docs/SERVER.md "Shop"): a per-account wallet, ledger and
 inventory that only the server writes, the `catalog` price list, `shop` / `buy` checked and applied under the
 script lock, coins from play (1 per 10 exp; PvP later), the shop on the web page (the PC's Aimon 계정 and the phone's
-계정 tab open it at 상점). Items: 능력치 초기화 (30 coins). The display item **배틀 모습 유지** (`battle-form`: the
+계정 tab open it at 상점). Items: 능력치 초기화 (30 coins); **담비 알** and **냐모 알** (60 coins each, kind `egg`): a new
+Aimon of that line that hatches after 30 lit minutes and grows to its partner at level 5, up to 8 Aimons an account
+(section 3, 4.1; the web page's 내 아이몬 card lists them and 데려오기 switches). The display item **배틀 모습 유지** (`battle-form`: the
 battle form the pet last reached, evo3+, on the screen for 24 hours) is listed but not for sale: it needs PvP, the
 server's `display: {form, until}` in the pet's state (4.2), and life clips for the battle forms (docs/ANIMATION.md).
 Paid coins are switched off (`PAID_ON`).

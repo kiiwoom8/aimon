@@ -2964,6 +2964,35 @@ Kim: "aimon goes off screen and never return even when i click 이 곳에서 소
 - Lesson: anything a platform callback reports can change while the program runs; a core that caches it must
   refresh it, and a test should change it mid-run.
 
+### Several Aimons: eggs in the shop, hatching, admin forms (2026-12-02)
+
+Goal: a player owns several Aimons; a new one is bought as an egg in the shop, hatches and grows on screen; the admin
+(the owner) can add any Aimon and set any form directly.
+- **Server** (`server/Code.js`): the server-only document `aimons` `{active, n, list: [{id: 'a<n>', line, start, bank,
+  since, born, fixed?}]}`, added to `SERVER_DOCS_` so `put` refuses it. `aimonsOf_` returns the stored document or, for
+  an account without one, a default single Nyamo at stage 2 with `since: 0` (so its exp is the account's presence exp
+  and no existing account loses its pet); the default is never written until something changes. A pet's own exp =
+  `bank` + (while active) the presence exp earned since `since`; its stage is `fixed`'s stage if the admin set one, else
+  `max(start, computed)` (0 < 30 exp, 1 until level 5, then 2). Switching (`select`, an egg, an admin add) goes through
+  `locked_` + `commit_`: the old pet banks its exp and the new one starts from the presence exp, one change number.
+  `LINES_` holds the nyamo and dambi stages 0-2 (data stays in `assets/species/`). The shop gained kind `egg`
+  (`egg-dambi`, `egg-nyamo`, 60 coins; `CATALOG_.ver` 2), refused at `AIMON_MAX` 8; `buy_` delivers it through
+  `EFFECTS_` like an instant item. API `aimons` / `select` / `adminSet` / `adminAdd` (devices and the web page),
+  `whoami` and `status` carry the active pet as `aimon: {id, line, form, stage, level}`.
+- **Admin**: `isAdmin_` compares `hash_(email)` (lower-cased, trimmed) with `ADMIN_HASHES`; `tools/deploy_server.sh`
+  writes that array into `server/secret.js` from the hashes of `~/.config/aimon/admins` (optional file). No address is in
+  git.
+- **Web page**: a 내 아이몬 card (name, stage, level, EXP bar, egg countdown, the active one marked, 데려오기), the egg
+  items buy through the shop's existing flow and refresh the card, and for an admin a form dropdown per pet (자동 + its
+  line's forms) and an 아이몬 추가 row.
+- Why: the shop and evolution needed pets you actually raise; the per-pet exp in `bank`/`since` keeps the account's one
+  presence clock but lets each Aimon grow on its own. Not built here: the egg and baby clips on screen (docs/SPECIES.md
+  8), several pets on screen at once (only the active one shows), and per-pet stats (still account-wide).
+- Checked under Node with Apps Script stubbed (`aimonsOf_`, `petExp_`, `petStage_`, `setActive_`, `aimonsView_`,
+  `adminSet_`, `isAdmin_`): the default view, an egg added and banked, the hatch and level-5 thresholds, a fixed form,
+  switching back, admin detection and the wrong-line refusal. `tools/server_test.py` gained the default-view, select
+  and non-admin-refusal checks. The live deploy was left to the owner.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)

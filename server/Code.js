@@ -44,6 +44,9 @@ var A = {
   COIN_EXP: 10,             // 1 coin per 10 exp: 6 coins an hour on a lit screen, converted when the shop is read
   LEDGER_KEEP: 30,          // ledger entries kept per account (Script Properties; numbered, so a gap shows)
   REQ_KEEP: 20,             // purchase request ids remembered per account: a repeated id is answered, not charged
+  AIMON_MAX: 8,             // Aimons one account may own (eggs in the shop, admin)
+  AIMON_HATCH: 30,          // own exp an egg needs to hatch (30 lit minutes, docs/SPECIES.md 3)
+  AIMON_EVO: 5,             // level at which the baby becomes the partner (docs/SPECIES.md 3)
   GRANT_MAX: 100000,        // coins or exp in one signed grant (support, compensation, tests)
   GRANT_TTL: 300000,
   PAID_ON: false,           // paid coins: off until the payment provider and the legal steps are done (docs/SPECIES.md 9)
@@ -72,7 +75,8 @@ function doGet(e) {
 
 var PUBLIC_ = { hello: 1, loginStart: 1, loginDone: 1, loginPoll: 1, grant: 1 };   // grant: signed with the secret
 var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim: 1, send: 1, renew: 1, presence: 1,
-                release: 1, summon: 1, webCode: 1, shop: 1, buy: 1, allocate: 1 };
+                release: 1, summon: 1, webCode: 1, shop: 1, buy: 1, allocate: 1,
+                aimons: 1, select: 1, adminSet: 1, adminAdd: 1 };
 var UNSIGNED_OK_ = { whoami: 1, forget: 1 };   // a device of an account without a Google address may only do these
 var GONE_ = { register: 1, pairJoin: 1, pairCode: 1 };
 
@@ -409,7 +413,7 @@ var API_ = {
     var acct = read_('a:' + me.account);
     var pres = presence_(me.account);
     return { account: me.account, device: me.device, kind: me.kind, name: me.name, now: Date.now(),
-      email: acct.email || '', exp: Number(pres.exp) || 0, coins: coinsNow_(me.account),
+      email: acct.email || '', exp: Number(pres.exp) || 0, coins: coinsNow_(me.account), aimon: activePet_(me.account),
       devices: Object.keys(acct.devs).map(function (id) {
         var d = acct.devs[id];
         return { device: id, kind: d.kind, name: d.name, seen: d.s || 0, me: id === me.device };
@@ -579,6 +583,18 @@ var API_ = {
 
   allocate: function (me, stat, n) { allocate_(me.account, stat, n, me.device); return points_(me.account); },
 
+  /* the Aimons this account owns, the active one, and (admin) each line's forms */
+  aimons: function (me) { return aimonsView_(me.account); },
+
+  /* switch the active pet; returns the aimons view */
+  select: function (me, id) { return selectAimon_(me.account, id, me.device); },
+
+  /* admin: set (or with null/'' clear) a pet's fixed form */
+  adminSet: function (me, id, form) { return adminSet_(me.account, id, form, me.device); },
+
+  /* admin: add a pet of a line with a fixed form (or an egg), make it active, free */
+  adminAdd: function (me, line, form) { return adminAdd_(me.account, line, form, me.device); },
+
   /* support and tests: coins (may be negative, never below 0) and exp for the account of `email`, signed by the
      owner with the sign-in secret: HMAC-SHA256(secret, the lines grant, email, coins, exp, note, ts) */
   grant: function (me, email, coins, exp, note, ts, sig) { return grant_(email, coins, exp, note, ts, sig); }
@@ -598,17 +614,30 @@ var API_ = {
  * (Script Properties are small; the formal service keeps all of them). Clients and the web page only ask: put
  * refuses wallet, ledger, inventory and catalog, and stats change only through allocate and the shop. */
 
-var SERVER_DOCS_ = { wallet: 1, ledger: 1, inventory: 1, catalog: 1 };
+var SERVER_DOCS_ = { wallet: 1, ledger: 1, inventory: 1, catalog: 1, aimons: 1 };
+
+/* The Aimons a player owns (docs/SPECIES.md 3, 4.1): a starter Nyamo for every account plus pets bought as eggs in the
+   shop, and the admin's own additions. Data lives in assets/species/<line>/species.json; this table is only the
+   stages 0-2 the screen uses (form ids are global). */
+var LINES_ = {
+  nyamo: { name: '냐모', stages: [{ id: 'nyamo-egg', name: '냐모 알' }, { id: 'nyamong', name: '냐몽' }, { id: 'nyamo', name: '냐모' }] },
+  dambi: { name: '담비', stages: [{ id: 'dambi-egg', name: '담비 알' }, { id: 'damkong', name: '담콩' }, { id: 'dambi', name: '담비' }] }
+};
+var AIMON_STAGE_NAMES_ = ['알', '아기', '파트너'];
 
 /* The price list. It lives in this file so a price change is a reviewed commit, deployed with the server; `get
    catalog` and `shop` serve it. kind: instant (the effect happens at purchase, EFFECTS_) or timed (planned: kept in
    the inventory until `hours` pass). on: false = shown as coming, never sold. */
 var CATALOG_ = {
-  ver: 1,
+  ver: 2,
   currency: '코인',
   items: [
     { id: 'respec', name: '능력치 초기화', price: 30, kind: 'instant', on: true,
       desc: '나눠 준 능력치 포인트를 모두 돌려받아요. 처음부터 다시 나눌 수 있어요.' },
+    { id: 'egg-dambi', name: '담비 알', price: 60, kind: 'egg', line: 'dambi', on: true,
+      desc: '새 아이몬 담비를 알부터 키워요. 30분 화면에 켜 두면 부화하고, 레벨 5에 담비로 자라요.' },
+    { id: 'egg-nyamo', name: '냐모 알', price: 60, kind: 'egg', line: 'nyamo', on: true,
+      desc: '새 아이몬 냐모를 알부터 키워요. 30분 화면에 켜 두면 부화하고, 레벨 5에 냐모로 자라요.' },
     // Kim 2026-12-01: an item that keeps a battle form (evo3+) on the screen. Design: docs/SPECIES.md 4.2 and 9 (the
     // server keeps display {form, until} in the pet's state; battle forms then need their life clips).
     { id: 'battle-form', name: '배틀 모습 유지', price: null, kind: 'timed', hours: 24, on: false,
@@ -616,13 +645,33 @@ var CATALOG_ = {
   ]
 };
 
-/* what an instant item checks (a reason it cannot be bought now, or '') and does (documents to write) */
+/* what an item checks (a reason it cannot be bought now, or '') and does (documents to write). An instant item applies
+   at purchase; an egg (kind 'egg') adds a new pet in the `aimons` document and makes it active. */
 var EFFECTS_ = {
   respec: {
     check: function (aid) { return statSpent_(docValue_(aid, 'stats')) > 0 ? '' : '되돌릴 능력치가 없어요'; },
     apply: function (aid, docs) { docs.stats = { str: 0, agi: 0, int: 0, vit: 0 }; }
-  }
+  },
+  'egg-nyamo': eggEffect_('nyamo'),
+  'egg-dambi': eggEffect_('dambi')
 };
+
+/* a shop egg: add a stage-0 pet of `line`, make it active (docs/SPECIES.md 3, 4.1) */
+function eggEffect_(line) {
+  return {
+    check: function (aid) {
+      return aimonsOf_(aid).list.length < A.AIMON_MAX ? '' : '아이몬은 최대 ' + A.AIMON_MAX + '마리까지 키울 수 있어요';
+    },
+    apply: function (aid, docs) {
+      var doc = aimonsOf_(aid), presExp = Number(presence_(aid).exp) || 0;
+      var p = { id: 'a' + (Number(doc.n) + 1), line: line, start: 0, bank: 0, since: null, born: Date.now() };
+      doc.n = Number(doc.n) + 1;
+      doc.list.push(p);
+      setActive_(doc, p.id, presExp);
+      docs.aimons = doc;
+    }
+  };
+}
 
 var PVP_COINS_ = { win: 5, loss: 1, daily: 10 };   // per match, for at most `daily` matches a day (Korea time)
 
@@ -637,6 +686,169 @@ function statSpent_(v) {
   var s = 0;
   Object.keys(A.STATS).forEach(function (k) { s += Math.max(0, Number(v && v[k]) || 0); });
   return s;
+}
+
+/* ---- the Aimons a player owns (docs/SPECIES.md 3, 4.1) ----
+ * The `aimons` document {active, n, list: [{id, line, start, bank, since, born, fixed}]}: every pet the account has, one
+ * active. `start` = the stage it began at (a bought egg is 0), `bank` = exp earned while it was active before, `since` =
+ * presence exp when it became active (null while not active), `fixed` = a form id the admin set (then the stage is that
+ * form's). An account without a document has one Nyamo at stage 2 with exp = the account's presence exp, so every
+ * existing account keeps its pet. The default is never written until something changes. */
+
+/* the stored document, or the default one (never written) */
+function aimonsOf_(aid) {
+  var doc = docValue_(aid, 'aimons');
+  if (doc && Array.isArray(doc.list) && doc.list.length) return doc;
+  var acct = read_('a:' + aid);
+  return { active: 'a1', n: 1, list: [{ id: 'a1', line: 'nyamo', start: 2, bank: 0, since: 0, born: (acct && acct.c) || Date.now() }] };
+}
+
+function lineOf_(line) { return LINES_[String(line || '')] || null; }
+
+/* a form of a line's stages 0-2, or null */
+function stageForm_(line, stage) {
+  var L = lineOf_(line);
+  return L && L.stages[stage] ? L.stages[stage] : null;
+}
+
+/* which stage a form id is, in its line's stages 0-2 (-1 if not there) */
+function formStage_(line, form) {
+  var L = lineOf_(line);
+  if (!L) return -1;
+  for (var i = 0; i < L.stages.length; i++) if (L.stages[i].id === form) return i;
+  return -1;
+}
+
+/* the pet's own exp: its bank plus the presence exp it earned while active */
+function petExp_(p, presExp) {
+  var active = p.since !== null && p.since !== undefined;
+  return (Number(p.bank) || 0) + (active ? Math.max(0, (Number(presExp) || 0) - (Number(p.since) || 0)) : 0);
+}
+
+/* the pet's stage: the admin's fixed form's stage if set, else the one its own exp reached (docs/SPECIES.md 3) */
+function petStage_(p, ownExp) {
+  if (p.fixed) {
+    var fs = formStage_(p.line, p.fixed);
+    if (fs >= 0) return fs;
+  }
+  var start = Number(p.start) || 0;
+  var s = 0;
+  if (ownExp >= A.AIMON_HATCH) s = 1;
+  if (ownExp >= A.AIMON_HATCH && level_(ownExp).level >= A.AIMON_EVO) s = 2;
+  return Math.max(start, s);
+}
+
+/* one pet as the view shows it (an egg also carries its minutes left to hatch) */
+function petView_(p, presExp, now) {
+  var own = petExp_(p, presExp), stage = petStage_(p, own), lv = level_(own), form = stageForm_(p.line, stage);
+  var o = {
+    id: p.id, line: p.line, lineName: (lineOf_(p.line) || {}).name || p.line,
+    form: form ? form.id : '', formName: form ? form.name : '', stage: stage, stageName: AIMON_STAGE_NAMES_[stage] || '',
+    exp: own, level: lv.level, into: lv.into, need: lv.need
+  };
+  if (stage === 0) o.hatchLeft = Math.max(0, Math.ceil((A.AIMON_HATCH - own)));
+  if (p.fixed) o.fixed = p.fixed;
+  return o;
+}
+
+/* the whole `aimons` view {active, admin, max, list, lines?}; `lines` (admin only) lists each line's stages 0-2 */
+function aimonsView_(aid) {
+  var doc = aimonsOf_(aid), presExp = Number(presence_(aid).exp) || 0, now = Date.now(), admin = isAdmin_(aid);
+  var out = { active: doc.active, admin: admin, max: A.AIMON_MAX, list: doc.list.map(function (p) { return petView_(p, presExp, now); }) };
+  if (admin) {
+    out.lines = {};
+    Object.keys(LINES_).forEach(function (line) {
+      var L = LINES_[line];
+      out.lines[line] = { name: L.name, forms: L.stages.map(function (f, i) { return { id: f.id, name: f.name, stage: i }; }) };
+    });
+  }
+  return out;
+}
+
+/* makes p the active pet of doc (changed in place at the account's presence exp): the old one banks its exp */
+function setActive_(doc, id, presExp) {
+  if (doc.active === id) return;
+  doc.list.forEach(function (p) {
+    if (p.id === doc.active) {
+      p.bank = petExp_(p, presExp);
+      p.since = null;
+    }
+  });
+  var next = null;
+  doc.list.forEach(function (p) { if (p.id === id) next = p; });
+  if (!next) return;
+  next.since = presExp;
+  doc.active = id;
+}
+
+/* the active pet's short form ({id, line, form, stage, level}) for whoami and status, or null */
+function activePet_(aid) {
+  var doc = aimonsOf_(aid), presExp = Number(presence_(aid).exp) || 0, p = null;
+  doc.list.forEach(function (x) { if (x.id === doc.active) p = x; });
+  if (!p) return null;
+  var v = petView_(p, presExp, Date.now());
+  return { id: v.id, line: v.line, form: v.form, stage: v.stage, level: v.level };
+}
+
+function isAdmin_(aid) {
+  if (typeof ADMIN_HASHES === 'undefined' || !ADMIN_HASHES || !ADMIN_HASHES.length) return false;
+  var acct = read_('a:' + aid), email = String((acct && acct.email) || '').trim().toLowerCase();
+  return !!email && ADMIN_HASHES.indexOf(hash_(email)) >= 0;
+}
+
+/* switches the active pet to `id` (returns the view) */
+function selectAimon_(aid, id, by) {
+  id = String(id || '');
+  return locked_(function () {
+    var doc = aimonsOf_(aid), found = false, presExp = Number(presence_(aid).exp) || 0;
+    doc.list.forEach(function (p) { if (p.id === id) found = true; });
+    if (!found) throw new Error('not_found: 그런 아이몬이 없어요');
+    if (doc.active !== id) {
+      setActive_(doc, id, presExp);
+      commit_(aid, null, [], { aimons: doc }, by);
+    }
+    return aimonsView_(aid);
+  });
+}
+
+/* admin only: set (or clear, with null/'') the fixed form of pet `id`; it must be a stage 0-2 form of its line */
+function adminSet_(aid, id, form, by) {
+  if (!isAdmin_(aid)) throw new Error('auth: 관리자만 할 수 있어요');
+  id = String(id || '');
+  form = form === null || form === undefined ? '' : String(form);
+  return locked_(function () {
+    var doc = aimonsOf_(aid), p = null;
+    doc.list.forEach(function (x) { if (x.id === id) p = x; });
+    if (!p) throw new Error('not_found: 그런 아이몬이 없어요');
+    if (form) {
+      if (formStage_(p.line, form) < 0) throw new Error('invalid_argument: 이 아이몬의 모습이 아니에요');
+      p.fixed = form;
+    } else {
+      delete p.fixed;
+    }
+    commit_(aid, null, [], { aimons: doc }, by);
+    return aimonsView_(aid);
+  });
+}
+
+/* admin only: add a pet of any line, `fixed` = form (or start 0 when empty), make it active, free */
+function adminAdd_(aid, line, form, by) {
+  if (!isAdmin_(aid)) throw new Error('auth: 관리자만 할 수 있어요');
+  line = String(line || '');
+  form = form === null || form === undefined ? '' : String(form);
+  if (!lineOf_(line)) throw new Error('invalid_argument: 그런 아이몬 계열이 없어요');
+  if (form && formStage_(line, form) < 0) throw new Error('invalid_argument: 그 계열의 모습이 아니에요');
+  return locked_(function () {
+    var doc = aimonsOf_(aid), presExp = Number(presence_(aid).exp) || 0, now = Date.now();
+    if (doc.list.length >= A.AIMON_MAX) throw new Error('invalid_argument: 아이몬은 최대 ' + A.AIMON_MAX + '마리까지 키울 수 있어요');
+    var p = { id: 'a' + (Number(doc.n) + 1), line: line, start: form ? formStage_(line, form) : 0, bank: 0, since: null, born: now };
+    if (form) p.fixed = form;
+    doc.n = Number(doc.n) + 1;
+    doc.list.push(p);
+    setActive_(doc, p.id, presExp);
+    commit_(aid, null, [], { aimons: doc }, by);
+    return aimonsView_(aid);
+  });
 }
 
 /* the account's wallet as stored, with every field (reqs: [request id, item, ledger n] of recent purchases) */
@@ -749,7 +961,7 @@ function buy_(aid, by, itemId, req, price) {
       throw new Error('invalid_argument: 가격이 바뀌었어요 (지금 ' + it.price + ' 코인). 다시 확인하세요');
     var why = blocked_(aid, it, w.coins + playCoins_(w, presence_(aid).exp));
     if (why) throw new Error('invalid_argument: ' + why);
-    if (it.kind !== 'instant' || !EFFECTS_[it.id]) throw new Error('internal: ' + it.id + ' cannot be delivered yet');
+    if ((it.kind !== 'instant' && it.kind !== 'egg') || !EFFECTS_[it.id]) throw new Error('internal: ' + it.id + ' cannot be delivered yet');
     settle_(aid, w, entries);
     var fromPaid = Math.max(0, it.price - (w.coins - w.paid));   // free coins go first; paid ones stay refundable
     w.paid -= fromPaid;
@@ -953,6 +1165,7 @@ function status_(aid) {
     presence: { owner: pres.owner, name: pres.name || '', kind: pres.kind || '', shown: !!pres.owner && clear_(pres, now) &&
       Number(pres.lease) > now },
     modules: modules_(aid),
+    aimon: activePet_(aid),
     devices: devices
   };
 }
@@ -1002,6 +1215,18 @@ var WEB_ = {
 
   /* item, request id, the price shown; answers the shop after the purchase (`repeat` for a request already done) */
   buy: function (token, a) { return buy_(webSession_(token).a, 'web', a[0], a[1], a[2]); },
+
+  /* the Aimons this account owns, the active one, and (admin) each line's forms */
+  aimons: function (token) { return aimonsView_(webSession_(token).a); },
+
+  /* switch the active pet */
+  select: function (token, a) { return selectAimon_(webSession_(token).a, a[0], 'web'); },
+
+  /* admin: set (or clear) a pet's fixed form */
+  adminSet: function (token, a) { return adminSet_(webSession_(token).a, a[0], a[1], 'web'); },
+
+  /* admin: add a pet of a line with a fixed form (or an egg) */
+  adminAdd: function (token, a) { return adminAdd_(webSession_(token).a, a[0], a[1], 'web'); },
 
   /* brings the pet to one device of the account */
   summon: function (token, a) {

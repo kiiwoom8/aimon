@@ -97,6 +97,22 @@ def main() -> int:
         check("same address signs in to the same account", phone["account"] == pc["account"] and phone["device"].startswith("android:"))
         who = ok("whoami", key=pc["key"])
         check("whoami lists both devices and the address", sorted(d["kind"] for d in who["devices"]) == ["android", "pc"] and who["email"] == email)
+        check("whoami names the active Aimon", (who.get("aimon") or {}).get("stage") == 2, str(who.get("aimon")))
+
+        # Aimons: a fresh account owns one Nyamo at stage 2 (its exp = the account's presence exp); select keeps it
+        aim = ok("aimons", key=pc["key"])
+        one = aim["list"][0] if aim.get("list") else {}
+        check("aimons: one nyamo at stage 2, active", len(aim.get("list") or []) == 1 and aim["active"] == one.get("id") and
+              one.get("line") == "nyamo" and one.get("stage") == 2 and one.get("form") == "nyamo" and aim.get("max") == 8,
+              str(aim)[:300])
+        check("aimons: no admin, no lines", aim.get("admin") is False and "lines" not in aim, str(aim)[:200])
+        again = ok("select", one.get("id"), key=pc["key"])
+        check("select the active Aimon keeps it", again["active"] == one.get("id") and len(again["list"]) == 1, str(again)[:200])
+        badsel = call("select", "a999", key=pc["key"])
+        check("select an unknown Aimon refused", not badsel.get("ok") and badsel["error"].startswith("not_found"), str(badsel))
+        for fn in ("adminSet", "adminAdd"):
+            noadm = call(fn, one.get("id"), "nyamong", key=pc["key"]) if fn == "adminSet" else call(fn, "dambi", "", key=pc["key"])
+            check(f"{fn} refused for a non-admin", not noadm.get("ok") and noadm["error"].startswith("auth"), str(noadm))
 
         # presence: a new holder shows her only after the last one let her go (clear)
         p = ok("claim", "first", '{"v":1,"facing":"left"}', key=pc["key"])
@@ -187,8 +203,10 @@ def main() -> int:
         cat = ok("get", "catalog", key=pc["key"])["value"]
         items = {it["id"]: it for it in cat["items"]}
         check("catalog: respec on sale, the battle form shown but not sold", items["respec"]["on"] and items["respec"]["price"] > 0 and not items["battle-form"]["on"], str(cat)[:200])
+        check("catalog: eggs on sale", items.get("egg-dambi", {}).get("on") and items["egg-dambi"]["kind"] == "egg" and items["egg-dambi"]["price"] > 0
+              and items.get("egg-nyamo", {}).get("on"), str(cat)[:200])
         price = items["respec"]["price"]
-        for path in ("wallet", "inventory", "ledger", "catalog"):
+        for path in ("wallet", "inventory", "ledger", "catalog", "aimons"):
             r = call("put", path, {"coins": 99999}, key=pc["key"])
             check(f"put {path} refused", not r.get("ok") and r["error"].startswith("invalid_argument"), str(r))
         bad = call("grant", email, 999, 0, "forged", str(int(time.time() * 1000)), "0" * 64)

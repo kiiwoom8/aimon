@@ -25,6 +25,20 @@ SECRET=$(tr -d ' \r\n' < "$SECRET_FILE")
 trap 'rm -f "$ROOT/server/secret.js" "$ROOT/server-login/secret.js"' EXIT
 grep -q '"access": "ANYONE_ANONYMOUS"' "$ROOT/server/appsscript.json" || { echo "server/appsscript.json: the web app must be ANYONE_ANONYMOUS" >&2; exit 1; }
 grep -q '"executeAs": "USER_ACCESSING"' "$ROOT/server-login/appsscript.json" || { echo "server-login/appsscript.json: the sign-in page must run as the user" >&2; exit 1; }
+# Admins (the owner): the SHA-256 hex of each lower-cased, trimmed, non-empty line of ~/.config/aimon/admins (optional).
+# server/Code.js's isAdmin_ compares them with hash_(email); only server/secret.js needs the list, and the addresses
+# themselves are never in git. No file (or an empty one) writes an empty list.
+PY=${PY:-python}
+ADMINS_FILE="$HOME/.config/aimon/admins"
+ADMIN_HASHES='[]'
+if [ -s "$ADMINS_FILE" ]; then
+  ADMIN_HASHES=$("$PY" -c 'import hashlib,json,sys
+hs=[]
+for line in open(sys.argv[1], encoding="utf-8"):
+    e=line.strip().lower()
+    if e: hs.append(hashlib.sha256(e.encode("utf-8")).hexdigest())
+print(json.dumps(hs))' "$ADMINS_FILE")
+fi
 # the API uses only PropertiesService, CacheService, LockService, Utilities, ContentService and HtmlService
 if grep -nE '\b(UrlFetchApp|SpreadsheetApp|DriveApp|GmailApp|MailApp|DocumentApp|SlidesApp|FormApp|CalendarApp|ContactsApp|ScriptApp|Session|Jdbc|BigQuery|Drive)\b' \
      "$ROOT"/server/*.js "$ROOT"/server/*.html; then
@@ -34,6 +48,7 @@ if grep -nE '\b(UrlFetchApp|SpreadsheetApp|DriveApp|GmailApp|MailApp|DocumentApp
 fi
 for d in server-login server; do
   echo "var LOGIN_SECRET = '$SECRET';" > "$ROOT/$d/secret.js"
+  if [ "$d" = server ]; then echo "var ADMIN_HASHES = $ADMIN_HASHES;" >> "$ROOT/$d/secret.js"; fi
   (cd "$ROOT/$d" && $CLASP push --force)
 done
 (cd "$ROOT/server-login" && $CLASP deploy --deploymentId "$LOGIN_DEPLOYMENT" --description "$DESC")

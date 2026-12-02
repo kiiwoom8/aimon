@@ -50,6 +50,17 @@
   .mod:first-of-type { border-top:0; }
   .mod .head { display:flex; align-items:center; gap:10px; }
   .mod .head .what { flex:1; min-width:0; }
+  .aim { border-top:1px solid var(--line); padding:10px 0; }
+  .aim:first-child { border-top:0; }
+  .aim .top { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .aim .top .what { flex:1; min-width:0; }
+  .aim .top .what b { font-size:16px; }
+  .aim.here .top .what b { color:var(--ok); }
+  .aim .row2 { display:flex; align-items:center; gap:10px; margin-top:6px; }
+  .aim .row2 .bar { flex:1; }
+  .aim select { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:3px 6px; }
+  .addrow { display:grid; grid-template-columns:auto 1fr 1fr auto; gap:8px; align-items:center; margin-top:10px; font-size:14px; }
+  .addrow select { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:4px 8px; justify-self:start; }
   .opts { display:grid; grid-template-columns:auto 1fr; gap:8px 12px; align-items:center; margin:10px 0 0 2px; font-size:14px; }
   .opts select, .opts .keybtn { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:4px 8px; justify-self:start; }
   .keybtn.wait { border-color:var(--acc); color:var(--acc); }
@@ -80,6 +91,11 @@
     <div class="card">
       <h2>지금 있는 곳</h2>
       <div id="where"></div>
+    </div>
+    <div class="card" id="aimonCard">
+      <div class="row"><h2 style="margin:0">내 아이몬</h2><span class="tag" id="aimonCount"></span></div>
+      <div id="aimons" style="margin-top:8px"></div>
+      <div id="aimonAdmin" hidden></div>
     </div>
     <div class="card">
       <div class="row"><h2 style="margin:0">능력치</h2><span class="tag" id="points"></span></div>
@@ -112,6 +128,7 @@
 <script>
 var KEY = 'aimonWebToken', token = null, last = null, timer = null, busy = false;
 var shop = null, shopKey = '', wantShop = false, pendingReq = {};
+var aimons = null, aimonsKey = '';
 function store(v) { try { if (v) localStorage.setItem(KEY, v); else localStorage.removeItem(KEY); } catch (e) {} }
 function stored() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
 function $(id) { return document.getElementById(id); }
@@ -131,7 +148,7 @@ function call(fn, args, done, refused) {
     .webApi(token, fn, args || []);
 }
 
-function showLogin() { $('app').hidden = true; $('login').hidden = false; $('who').textContent = ''; if (timer) clearInterval(timer); timer = null; }
+function showLogin() { $('app').hidden = true; $('login').hidden = false; $('who').textContent = ''; if (timer) clearInterval(timer); timer = null; aimonsKey = ''; }
 
 function signedIn(v) {
   token = v.token; store(token); render(v.status);
@@ -191,6 +208,7 @@ function render(s) {
   $('devices').innerHTML = html;
   $('modCard').hidden = !s.modules;   // a server from before the modules
   renderModules(s.modules);
+  loadAimons();
   $('updated').textContent = '갱신 ' + new Date(s.now).toLocaleTimeString();
 }
 
@@ -269,6 +287,67 @@ document.addEventListener('click', function (e) {
 
 function loadShop() { call('shop', [], renderShop); }
 
+/* 내 아이몬: every Aimon the account owns, the active one marked; eggs show a hatch countdown */
+function loadAimons() { call('aimons', [], renderAimons); }
+function stageTag(stage) { return ['알', '아기', '파트너'][stage] || ''; }
+function renderAimons(v) {
+  aimons = v;
+  $('aimonCount').textContent = v.list.length + ' / ' + v.max + '마리';
+  var sig = JSON.stringify([v.active, v.list.map(function (a) {
+    return [a.id, a.form, a.stage, a.level, a.exp, a.hatchLeft, a.fixed]; })]);
+  if (sig === aimonsKey) return;   // nothing changed: leave the open dropdowns alone (the page refreshes every 5 s)
+  aimonsKey = sig;
+  var h = '';
+  v.list.forEach(function (a) {
+    var here = a.id === v.active;
+    h += '<div class="aim' + (here ? ' here' : '') + '"><div class="top"><div class="what"><b>' + esc(a.formName) + '</b> ' +
+      '<span class="mute">' + esc(a.lineName) + ' · ' + esc(stageTag(a.stage)) + '</span>' +
+      (here ? ' <span class="tag">지금 함께</span>' : '') + '</div>' +
+      (here ? '' : '<button class="p" data-select="' + esc(a.id) + '">데려오기</button>') + '</div>';
+    if (a.stage === 0) {
+      h += '<div class="row2"><span class="mute">부화까지 ' + a.hatchLeft + '분 (화면에 켜 두면 줄어요)</span></div>';
+    } else {
+      h += '<div class="row2"><span class="mute">Lv. ' + a.level + '</span><div class="bar"><i style="width:' +
+        Math.min(100, Math.round(100 * a.into / Math.max(1, a.need))) + '%"></i></div>' +
+        '<span class="mute">EXP ' + a.exp + '</span></div>';
+    }
+    h += '</div>';
+  });
+  $('aimons').innerHTML = h || '<span class="mute">아직 아이몬이 없어요.</span>';
+  renderAimonAdmin(v);
+}
+
+/* 관리자: per pet a form dropdown (all forms of its line + 자동) and an add row (line + form) */
+function formOptions(forms, cur) {
+  var h = '<option value=""' + (!cur ? ' selected' : '') + '>자동</option>';
+  forms.forEach(function (f) {
+    h += '<option value="' + esc(f.id) + '"' + (cur === f.id ? ' selected' : '') + '>' + esc(f.name) + '</option>';
+  });
+  return h;
+}
+function lineForms(line) {
+  return (aimons && aimons.lines && aimons.lines[line] && aimons.lines[line].forms) || [];
+}
+function renderAimonAdmin(v) {
+  if (!v.admin || !v.lines) { $('aimonAdmin').hidden = true; return; }
+  $('aimonAdmin').hidden = false;
+  var h = '<div class="mute" style="margin-top:10px">관리자: 모습을 골라 바로 바꿔요.</div>';
+  v.list.forEach(function (a) {
+    h += '<div class="aim"><div class="top"><div class="what"><b>' + esc(a.formName) + '</b> <span class="mute">' +
+      esc(a.lineName) + ' · ' + esc(stageTag(a.stage)) + '</span></div>' +
+      '<select data-fix="' + esc(a.id) + '">' + formOptions(lineForms(a.line), a.fixed || '') + '</select></div></div>';
+  });
+  var lines = Object.keys(v.lines), first = lines[0] || '';
+  h += '<div class="addrow"><span>아이몬 추가</span><select id="addLine">' + lines.map(function (l) {
+    return '<option value="' + esc(l) + '">' + esc(v.lines[l].name) + '</option>'; }).join('') + '</select>' +
+    '<select id="addForm">' + formOptions(lineForms(first), '') + '</select>' +
+    '<button class="p" id="addAimon">추가</button></div>';
+  $('aimonAdmin').innerHTML = h;
+  var ln = $('addLine');
+  if (ln) ln.addEventListener('change', function () { $('addForm').innerHTML = formOptions(lineForms(ln.value), ''); });
+}
+function adminRefresh(v) { renderAimons(v); say('바꿨어요.'); }
+
 var KINDS = { play: '플레이', buy: '구매', grant: '지급', pvp: 'PvP', paid: '코인 구매' };
 function renderShop(v) {
   shop = v;
@@ -310,7 +389,7 @@ function buy(id) {
     delete pendingReq[id];
     renderShop(v);
     say(v.repeat ? '이미 산 거예요. 코인은 한 번만 나갔어요.' : it.name + ' 완료. 남은 코인 ' + v.coins + '.');
-    shopKey = ''; refresh();
+    shopKey = ''; refresh(); loadAimons();   // an egg shows up in 내 아이몬
   }, function () { delete pendingReq[id]; loadShop(); });
 }
 
@@ -331,6 +410,12 @@ document.addEventListener('click', function (e) {
   var b = e.target.closest('button');
   if (!b || b.disabled) return;
   if (b.dataset.buy) { buy(b.dataset.buy); }
+  else if (b.dataset.select) { b.disabled = true; say('데려오는 중…'); call('select', [b.dataset.select], renderAimons, function () { b.disabled = false; }); }
+  else if (b.id === 'addAimon') {
+    var ln = $('addLine').value, fm = $('addForm').value;
+    b.disabled = true; say('추가하는 중…');
+    call('adminAdd', [ln, fm], adminRefresh, function () { b.disabled = false; });
+  }
   else if (b.dataset.stat) { busy = true; b.disabled = true; call('allocate', [b.dataset.stat, 1], function (s) { busy = false; render(s); }); }
   else if (b.dataset.summon) { b.disabled = true; say('소환하는 중…'); call('summon', [b.dataset.summon], function (s) { render(s); say('곧 나타나요.'); }, function () { b.disabled = false; }); }
   else if (b.dataset.item) {
@@ -342,6 +427,14 @@ document.addEventListener('click', function (e) {
 document.addEventListener('toggle', function (e) {
   if (e.target.tagName === 'DETAILS' && e.target.dataset.dev) openMenus[e.target.dataset.dev] = e.target.open;
 }, true);
+/* 관리자: a pet's form dropdown calls adminSet (empty = 자동) */
+document.addEventListener('change', function (e) {
+  var t = e.target;
+  if (t && t.dataset && t.dataset.fix) {
+    say('바꾸는 중…');
+    call('adminSet', [t.dataset.fix, t.value], adminRefresh, function () { loadAimons(); });
+  }
+});
 document.addEventListener('visibilitychange', refresh);
 
 google.script.url.getLocation(function (loc) {
