@@ -307,7 +307,7 @@ final class TailmonBrain {
      *  play false stops exploring, scampers and pointer play (PC [secretary] roam / play) */
     void flags(boolean roam, boolean play) { if (core != 0) nFlags(core, roam, play); }
 
-    /** the bubble is open beside her: she brakes to a stop and starts nothing new until it closes */
+    /** the bubble is open beside her: she stops where she is and starts nothing new until it closes */
     void bubble(boolean open) { if (core != 0) nBubble(core, open); }
 
     /** 제자리로: put her at (px, py), clamped to the usable screen, and make it her home */

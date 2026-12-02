@@ -119,7 +119,7 @@ final class PetBubble {
         animate(true);
     }
 
-    /** she moved while it is open (a walk braking to its stride seam): the bubble keeps beside her */
+    /** she moved while it is open (the core stops her on the spot, so only a screen change does): the bubble keeps beside her */
     void follow(int dx, int dy) {
         if (!attached || lp == null || (dx == 0 && dy == 0)) return;
         baseX += dx;

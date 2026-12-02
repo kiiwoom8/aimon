@@ -224,13 +224,13 @@ static int check_morph(TmCore *core, const char *clips, size_t clips_len)
     return 1;
 }
 
-/* An open bubble: she brakes to a stop (at most one stride and its braking distance) and then stays put until it
-   closes (Kim 2026-12-02: "when menu is opened (chat bubble), don't let aimon move around"). */
+/* An open bubble: she stops where she is and stays put until it closes, not one pixel more (Kim 2026-12-02: "when
+   menu is opened (chat bubble), don't let aimon move around"; 2026-12-03: the 8-69 px brake was still moving). */
 static int check_bubble(TmCore *core)
 {
     TmFrame f;
     long t, tries = 0;
-    int32_t x0, y0, x1, y1;
+    int32_t x0, y0;
     for (;;) {   /* wait until she walks */
         sim_now += 1000 / SIM_FPS;
         tm_core_tick(core, &f);
@@ -240,24 +240,18 @@ static int check_bubble(TmCore *core)
     }
     x0 = f.walk_at_x; y0 = f.walk_at_y;
     sim_bubble = 1;
-    for (t = 0; t < 3 * SIM_FPS; ++t) {   /* brake */
-        sim_now += 1000 / SIM_FPS;
-        tm_core_tick(core, &f);
-        if (f.visible) tm_core_set_pet_at(core, f.walk_at_x, f.walk_at_y);
-    }
-    x1 = f.walk_at_x; y1 = f.walk_at_y;
     for (t = 0; t < 60 * SIM_FPS; ++t) {   /* a minute with the bubble open */
         sim_now += 1000 / SIM_FPS;
         tm_core_tick(core, &f);
         if (f.visible) tm_core_set_pet_at(core, f.walk_at_x, f.walk_at_y);
-        if (f.walk_at_x != x1 || f.walk_at_y != y1) {
-            printf("FAIL: she moved with the bubble open (%d,%d -> %d,%d after %ld ms)\n", (int)x1, (int)y1,
+        if (f.walk_at_x != x0 || f.walk_at_y != y0) {
+            printf("FAIL: she moved with the bubble open (%d,%d -> %d,%d after %ld ms)\n", (int)x0, (int)y0,
                    (int)f.walk_at_x, (int)f.walk_at_y, t * 1000 / SIM_FPS);
             sim_bubble = 0; return 0;
         }
     }
     sim_bubble = 0;
-    printf("bubble: braked %d px, then still for 60 s while open\n", (int)(labs((long)(x1 - x0)) + labs((long)(y1 - y0))));
+    puts("bubble: stopped on the spot mid-walk, then still for 60 s while open");
     return 1;
 }
 

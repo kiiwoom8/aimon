@@ -3089,7 +3089,10 @@ Kim's six requests from the z front page, delivered together (an earlier session
 - **Still while the bubble is open** (Kim: "don't let aimon move around as bubble appearing on different position
   seems weird"): the core already stopped new behaviours on the PC; the phone never told it (`bubble_open` was NULL
   in the JNI). Now both do, a walk brakes to its stride seam (8-69 px in `species_sim`) with the bubble following
-  her, and then she stays put (checked for 60 s).
+  her, and then she stays put (checked for 60 s). 2026-12-03 (Kim: "when bubble chat is opened, don't let aimons
+  move around"): the brake was still moving her, so an open bubble now halts the walk on the spot (`advance_pet`
+  PET_WALK goes straight to PET_SETTLE; species mode plays the stride out in place to its seam, as any stop off the
+  seam does) and ends a turn before the walk it leads into. `species_sim` fails on any pixel of movement.
 - **Back closes the bubble on the phone**: the bubble window is focusable (with `FLAG_NOT_TOUCH_MODAL`, so touches
   outside still reach the app below and close it) and handles `KEYCODE_BACK`.
 - **Fast switching** (Kim: "as soon as the pc goes sleep and i turn on the mobile screen, aimon transfers to the
@@ -3424,6 +3427,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 158 | This commit | 12-02 | Aimon | Modules (`[modules]`, account document `modules`, `zsync.c` `MOD_KEYS`, `config_save_value`, `setModules`, the web 모듈 card, the tray 모듈 submenu); Vim off (`s_vim_off`, `vim_idle`, `input_vim_apply`); the screen recorder `recorder.c` (Desktop Duplication, PrintWindow, Media Foundation H.264/AAC, WASAPI loopback, REC label) and `tools/record_test.c` | Kim: "set vim as a moedule of aimon ... add screen recording module ... ctrl+alt+r and it's editable" |
 | 159 | This commit | 12-02 | Aimon | Dambi's egg ships: egg_idle 4x cells on cell 0's base, egg_wobble's 4x ends = idle cell 0, egg repacked (worst seam 2.6 %), `dambi-egg` back in `packs.list` | Kim: "even after calling dambi egg, nyamo remains to the screen and the egg not visible" |
 | 160 | This commit | 12-03 | Aimon | Damkong and Dambi ship as `preview` (packs.list, release warnings); `aimon_packs.c` applies only the latest request and rechecks fallbacks; the switch teleport (`tm_core_morph_*`, `swap_step`, `beginSwap`/`stepSwap`); phone size per stage and paint buffers that grow; the summon widget (`aimon_widget.c`, `SummonWidget.java`, `tm_core_still_frame`); silent PC update (`Aimon.exe.sha256`, `AIMON_BUILD_TIME`); pet names and the 이름 변경권 (server, web, `aimon_name_test.mjs`); deploy warns without an admins file | Kim: "switching aimon doesn't update to the selected aimon", "make every aimons to teleports with effect", "leave small modern designed widget on the screen", "implement name change function" |
+| 161 | This commit | 12-03 | Aimon | An open bubble stops a walk on the spot (`advance_pet` PET_WALK -> PET_SETTLE, no brake) and ends a turn before its walk; `species_sim` `check_bubble` allows 0 px | Kim: "when bubble chat is opened, don't let aimons move around" (the 8-69 px brake still moved her) |
 
 ## 5. Lessons learned: rules not to break
 

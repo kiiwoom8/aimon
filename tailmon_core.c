@@ -1880,8 +1880,9 @@ static void advance_pet(TmCore *c, DWORD now, POINT pointer)
     // Every action runs to its end; only being picked up (c->pressed) stops one.
     switch (c->pet_motion.state) {
     case PET_TURN:
-        // Turning round on the spot (walk_kind 4) is no roaming.
-        if (c->pressed || (!c->g_cfg.secretary_roam && c->pet_motion.walk_kind != 4))
+        // Turning round on the spot (walk_kind 4) is no roaming. An open bubble ends a turn before the walk it
+        // leads into (Kim 2026-12-03: "when bubble chat is opened, don't let aimons move around").
+        if (c->pressed || ((tm_cb_bubble(c) || !c->g_cfg.secretary_roam) && c->pet_motion.walk_kind != 4))
             wait_to_roam(c, now, 3000);
         else if (elapsed >= c->pet_motion.clip_ms) {
             if (seated_turn(c)) {
@@ -1894,13 +1895,14 @@ static void advance_pet(TmCore *c, DWORD now, POINT pointer)
         }
         return;
     case PET_WALK:
-        // An open bubble, or a pointer this walk is curious about, makes the
-        // cat slow to a stop instead of halting on the spot.
+        // A pointer this walk is curious about makes the cat slow to a stop instead of halting on the spot.
         // Species mode: a short press (a tap, before it becomes a grab at 160 ms) makes her brake to the end of the
         // stride on screen instead of halting mid-stride, so walk_stop starts from the cycle's first drawing.
-        if ((!c->pressed || (c->species && now - c->press_started < 160)) &&
+        // An open bubble halts her where she is (Kim 2026-12-03: no moving while it is open); in species mode the
+        // stride on screen plays out in place to its seam (tm_species_picture) before walk_stop.
+        if ((!c->pressed || (c->species && now - c->press_started < 160)) && !tm_cb_bubble(c) &&
             (c->g_cfg.secretary_roam || c->pet_motion.walk_kind == 4))
-            advance_walk(c, now, seconds, c->pressed || tm_cb_bubble(c) || (c->pet_motion.curious && hovered) ||
+            advance_walk(c, now, seconds, c->pressed || (c->pet_motion.curious && hovered) ||
                          (c->species && (c->reaction == REACT_CLICK || c->reaction == REACT_MENU)));
         else
             start_state(c, now, PET_SETTLE);
