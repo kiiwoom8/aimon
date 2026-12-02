@@ -93,7 +93,7 @@ public class TailmonService extends Service {
     private volatile long pollOkAt;       // elapsedRealtime of the last long-poll answer
     private boolean freeElsewhere;        // the last doc: another device parked her, its lease lapsed, or nobody has her
     private long docNow;                  // server time of the last applied doc: an older answer arriving late is dropped
-    private static final long DARK_POLL_MS = 10 * 60000L, FRESH_MS = 35000, PENDING_MS = 10000;
+    private static final long DARK_POLL_MS = 10 * 60000L, FRESH_MS = 35000, AHEAD_MS = 10000;
     private long lastRenew;               // elapsedRealtime of the last renew sent
     private static final long RENEW_SOON_MS = 20000, RENEW_RETRY_MS = 5000;   // as tailmon_presence.c
     private boolean releaseDue;           // the presence names this phone as `from`, not released yet
@@ -254,7 +254,7 @@ public class TailmonService extends Service {
                 if (present && parkedHere && signedIn) {
                     // she stayed on the dark screen: she carries on where she is at once, and the `wake` below takes
                     // the lease back (an answer that another device has her sends her out: apply)
-                    pendingUntil = now + PENDING_MS;
+                    pendingUntil = now + AHEAD_MS;
                     brain.resumeHere();
                 } else {
                     // no confirmed lease while the screen was off: gone at once, back when a reply confirms her
@@ -359,7 +359,7 @@ public class TailmonService extends Service {
         long now = android.os.SystemClock.elapsedRealtime();
         if (present || doc == null || !freeElsewhere || !screenOn || !answered) return;
         if (!fresh && now - pollOkAt >= FRESH_MS) return;
-        pendingUntil = now + PENDING_MS;
+        pendingUntil = now + AHEAD_MS;
         arrive(doc.opt("state"), false);
     }
 
@@ -395,7 +395,7 @@ public class TailmonService extends Service {
                 call("renew", new JSONArray().put(doc.optLong("seq")).put(brain.state()).put(takeShown()));
             }
             // fail closed: no confirmed lease (offline), no pet; an offline holder leaves before anyone else may show her.
-            // Spared: parked here on the dark screen, and shown ahead of a claim's answer (PENDING_MS).
+            // Spared: parked here on the dark screen, and shown ahead of a claim's answer (AHEAD_MS).
             if (present && now >= validUntil && now >= pendingUntil && !(parkedHere && !screenOn)) expireLease();
             publishMenu(false);
             if (!destroyed) main.postDelayed(this, 1000);
