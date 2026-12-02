@@ -16,7 +16,10 @@ Fails on:
   on the 60 Hz grid says (the stutter of drawings shown 1, 2 and 3 refreshes in turn). Walk and run cycles follow
   the distance walked and are exempt;
 - a facing flip: the next clip faces another way than the last one ended (a turn ends mirrored);
-- walking backwards: during walk or run the window moves against the way she faces.
+- walking backwards: during walk or run the window moves against the way she faces;
+- a blurred paw in the walk or run cycle: a packed drawing whose paws are more see-through than its clip's crisp
+  drawings by more than checks.paw_blur_margin (a RIFE in-between that faded a paw it could not follow; Kim
+  2026-12-03). Other clips are reported (warn).
 A change between two cycles with poses of their own (walk <-> run, clips.json own_pose) is a gait change between
 two drawn poses; it is reported, and needs drawn bridge clips (run_start, run_stop) to pass as a seam.
 """
@@ -30,7 +33,7 @@ from pathlib import Path
 
 import numpy as np
 
-from aimon_anim_check import SOLID, load_standard
+from aimon_anim_check import SOLID, load_standard, paw_blur_alpha
 from repack_tailmon_z import FRAMES_PER_BLOCK, PALETTE_BYTES, parse
 
 REFRESH_MS = 1000 / 60
@@ -47,23 +50,36 @@ def load_pack(prefix):
     for line in table[2:]:
         p = line.split()
         cid, first, count = p[1], int(p[5]), int(p[6])
-        clips[cid] = {"loop": p[2] == "1", "first": first, "ms": [int(v) for v in p[7:7 + count]]}
+        clips[cid] = {"loop": p[2] == "1", "first": first, "ms": [int(v) for v in p[7:7 + count]],
+                      "hubs": (p[3], p[4])}
         for i in range(count):
             owner[first + i] = (cid, i)
     data = prefix.with_name(prefix.name + "-z.vtm").read_bytes()
     _, w, h, _, count = struct.unpack_from("<4sHHHH", data)
     _, packets, _ = parse(data)
-    feats = np.zeros((count, 5))
+    feats = np.zeros((count, 6))
     for block, packet in enumerate(packets):
         unpacked = zlib.decompress(packet)
         palette = np.frombuffer(unpacked[:PALETTE_BYTES], dtype=np.uint8)[3::4]
         indices = np.bitwise_xor.accumulate(
             np.frombuffer(unpacked[PALETTE_BYTES:], dtype=np.uint8).reshape(-1, h, w), axis=0)
         for i in range(len(indices)):
-            ys, xs = np.nonzero(palette[indices[i]] >= SOLID)
+            alpha = palette[indices[i]]
+            ys, xs = np.nonzero(alpha >= SOLID)
             feats[block * FRAMES_PER_BLOCK + i] = (xs.mean(), ys.mean(), math.sqrt(xs.size),
-                                                   np.ptp(xs) + 1, np.ptp(ys) + 1)
+                                                   np.ptp(xs) + 1, np.ptp(ys) + 1, paw_blur_alpha(alpha))
     return clips, owner, feats, w, canvas, body
+
+
+def blurred_paws(clips, feats, margin):
+    """Drawings whose paws are more see-through than the clip's crisp drawings (its 25th percentile) by more than
+    `margin`: the faded RIFE paw Kim saw in Nyamo's walk (2026-12-03). -> [(clip, drawing, blur, crisp)]"""
+    out = []
+    for cid, c in clips.items():
+        blur = feats[c["first"]:c["first"] + len(c["ms"]), 5]
+        crisp = float(np.percentile(blur, 25))
+        out += [(cid, i, float(b), crisp) for i, b in enumerate(blur) if b > crisp + margin]
+    return out
 
 
 def main():
@@ -85,7 +101,7 @@ def main():
             if not vis:
                 rows.append(None)
                 continue
-            cx, cy, size, width, height = feats[frame]
+            cx, cy, size, width, height, _ = feats[frame]
             sx = x + ((pack_w - 1 - cx) if mirrored else cx) * k
             rows.append((frame, sx, y + cy * k, size * k, mirrored, x, width, height))
     # pops at clip changes
@@ -157,6 +173,15 @@ def main():
             failed = True
             print(f"FAIL cadence {cid}: {wrong[cid]} of {total[cid]} drawings shown for another number of refreshes "
                   f"than planned")
+    # The walk and run cycles (the loops at the walk hub) fail: she shows them the whole time she travels, and that is
+    # where Kim saw it. Elsewhere, bridges included, a smear is usually in the approved art (a drawing the packer
+    # cannot drop); it is reported until ChatGPT redraws it (HISTORY.md 7).
+    margin = std["checks"]["paw_blur_margin"]
+    for cid, i, blur, crisp in blurred_paws(clips, feats, margin):
+        walking = clips[cid]["loop"] and clips[cid]["hubs"] == ("walk", "walk")
+        failed |= walking
+        print(f"{'FAIL' if walking else 'warn'} blurred paw {cid} drawing {i}: {blur:.1%} of the paw ink see-through, "
+              f"the clip's crisp drawings {crisp:.1%} (limit +{margin:.0%}); redraw it or drop the in-between")
     played = sum(total.values())
     print(f"{'FAILED' if failed else 'OK'}: {len(seams)} kinds of clip change, worst jump "
           f"{max((max(j for j, _, _ in v) for key, v in seams.items() if key not in gait), default=0):.1%} of body "

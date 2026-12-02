@@ -73,6 +73,25 @@ def erode(mask, r):
     return m
 
 
+def paw_blur(rgba):
+    """Share of the inked pixels in the lowest quarter of the body (the paws, 3 px of ground below) that are
+    see-through (alpha 13-234). RIFE turns a paw it cannot follow into a faded smear without an outline: Nyamo's walk
+    in-betweens 38-40 were 19-26 % against 4-5 % on the drawn keys (Kim 2026-12-03: "look at that blurred foot").
+    The whole-body measures (ghost, soft_edge) hid it, because the paws are a small part of her."""
+    return paw_blur_alpha(rgba[..., 3])
+
+
+def paw_blur_alpha(alpha):
+    a = alpha.astype(np.int16)
+    ys, _ = np.nonzero(a >= SOLID)
+    if not len(ys):
+        return 0.0
+    top, bottom = int(ys.min()), int(ys.max())
+    band = a[bottom - (bottom - top) // 4:bottom + 4]
+    ink = band > 12
+    return float((ink & (band < 235)).sum()) / max(int(ink.sum()), 1)
+
+
 def measure(rgba):
     a = rgba[..., 3]
     mask = a >= SOLID

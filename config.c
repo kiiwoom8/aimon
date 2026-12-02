@@ -1836,7 +1836,7 @@ static void build_default_ini(WCHAR *buf, size_t cch)
             L"roam = 1\r\nreact = 1\r\n"
             L"; Set play to 0 to stop exploring, scampers and Tailmon's play with the pointer.\r\n"
             L"play = 1\r\n"
-            L"; Every display refresh shows its own image, eased between drawings; 0 = hold drawings.\r\n"
+            L"; Smooth placement: walks move by sub-pixels, older sheets ease between drawings; 0 = off.\r\n"
             L"smooth = 1\r\n"
             L"; Shift twice opens the shortcuts, in a text field too; 0 = off.\r\n"
             L"shift_tap = 1\r\n"

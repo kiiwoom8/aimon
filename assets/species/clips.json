@@ -768,6 +768,7 @@
   "pop_ratio": 3.5,
   "loop_seam_ratio": 1.6,
   "ghost_fraction": 0.07,
+  "paw_blur_margin": 0.13,
   "edge_px": 2,
   "off_palette": 0.1,
   "centroid_step_moving": 0.09

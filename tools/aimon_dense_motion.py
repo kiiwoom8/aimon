@@ -6,8 +6,10 @@ or 37 ms on a 60 Hz screen are shown for 1, 2 or 3 refreshes in turn, and the mo
 - Each authored drawing keeps its time on the grid, rounded cumulatively so the clip keeps its length.
 - Each gap of n refreshes between two different drawings (a loop's last drawing to its first included) is filled
   with RIFE in-betweens at exactly k/n, one refresh each, so motion is on ones.
-- An in-between that fails the checks is dropped, and the drawing before it holds one refresh longer; the count
-  is returned for the pack report.
+- An in-between that fails the checks is dropped, and the drawing nearest to it in time (an accepted in-between or
+  one of the gap's two drawings; the earlier on a tie) is shown one refresh longer; the count is returned for the
+  pack report. Until 2026-12-03 the drawing before it always held, so a gap with every in-between dropped froze its
+  whole length and then jumped.
 Durations are written so the drawing boundaries fall on the grid (17, 17, 16 ms ...). The core samples at the
 middle of each refresh (tailmon_core.c sp_frame_at), so timer jitter never moves a boundary.
 """
@@ -19,7 +21,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from aimon_anim_check import SOLID, measure
+from aimon_anim_check import SOLID, measure, paw_blur
 from aimon_assemble_clip import rife_paths
 
 REFRESH_MS = 1000 / 60
@@ -90,6 +92,7 @@ def profile(drawing, canvas):
     if stats is not None:
         alpha = data[..., 3]
         stats["soft_edge"] = float(alpha[(alpha > 0) & (alpha < SOLID)].sum()) / (255 * stats["area"])
+        stats["paw_blur"] = paw_blur(drawing)   # at the pack's resolution: 1x hides the smear
     return stats
 
 
@@ -98,6 +101,9 @@ def acceptable(frame, first, last, canvas, limits, planted):
     if m is None or m["ghost"] > min(0.06, max(first["ghost"], last["ghost"]) + 0.025):
         return False
     if m["soft_edge"] > max(first["soft_edge"], last["soft_edge"]) + 0.012:
+        return False
+    # a paw RIFE could not follow comes out as a faded smear; soft_edge, averaged over the whole body, let it through
+    if m["paw_blur"] > max(first["paw_blur"], last["paw_blur"]) + limits["paw_blur_margin"]:
         return False
     area_lo, area_hi = sorted((first["area"], last["area"]))
     if not 0.96 * area_lo <= m["area"] <= 1.04 * area_hi:
@@ -125,21 +131,24 @@ def densify(drawings, ms, spec, canvas, limits, cache):
     output, out_slots, rejected = [], [], 0
     for i, (drawing, n) in enumerate(zip(drawings, slots)):
         nxt = i + 1 if i + 1 < len(drawings) else (0 if spec["loop"] else None)
-        output.append(drawing)
-        held = 1
-        if nxt is not None and n > 1 and not np.array_equal(drawing, drawings[nxt]):
-            for k, mattes in enumerate(rife_pair(drawing, drawings[nxt], n, exe, model, cache), start=1):
-                mid = recover(mattes)
-                if not acceptable(mid, landmarks[i], landmarks[nxt], canvas, limits, spec["contact"] in ("planted", "settle")):
-                    rejected += 1
-                    held += 1
-                    continue
-                out_slots.append(held)
-                output.append(mid)
-                held = 1
-        else:
-            held = n
-        out_slots.append(held)
+        if nxt is None or n < 2 or np.array_equal(drawing, drawings[nxt]):
+            output.append(drawing)
+            out_slots.append(n)
+            continue
+        shown = {0: drawing, n: drawings[nxt]}   # position k of the gap's n refreshes -> its drawing
+        for k, mattes in enumerate(rife_pair(drawing, drawings[nxt], n, exe, model, cache), start=1):
+            mid = recover(mattes)
+            if acceptable(mid, landmarks[i], landmarks[nxt], canvas, limits, spec["contact"] in ("planted", "settle")):
+                shown[k] = mid
+            else:
+                rejected += 1
+        # A dropped in-between shows the drawing nearest in time (the earlier on a tie), so a move RIFE cannot follow
+        # changes pose at its middle instead of after its whole length, and a loop's last gap ends on its first
+        # drawing: Nyamo's walk lost all five in-betweens from key 7 to key 0, and holding key 7 for the whole gap
+        # made walk -> walk_stop pop 2.3 % with a 2.1 % size change (2026-12-03).
+        for k in range(n):
+            output.append(shown[min(shown, key=lambda p: (abs(p - k), p))])
+            out_slots.append(1)
     # identical neighbours become one drawing shown longer
     merged, merged_slots = [], []
     for d, n in zip(output, out_slots):

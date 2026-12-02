@@ -63,6 +63,11 @@ the dangling paws and tail. Lift and landing use the same endpoint drawings as t
   run on ones (`tools/aimon_dense_motion.py`). The core samples each refresh at its middle (`sp_elapsed`). Before
   the fix, drawings timed 20/25/37 ms were shown 1, 2 and 3 refreshes in turn, and the walk cycle's last drawing
   was held 100 ms every 0.8 s.
+- **Shown as drawn.** The PC shows a species pack's drawings as they are (`secretary.c` `tween_step`; `smooth`
+  only places a walk by sub-pixels), like the phone. Until 2026-12-03 it eased from the picture on screen into each
+  new drawing at the pace of the last two, so the drawing after every hold came up as a 50 % double: in Nyamo's
+  walk two whole cats after the 67 ms hold, two paws after the 50 ms ones, 6 refreshes per 0.8 s stride (screen
+  capture; Kim: "look at that blurred foot"). The old Tailmon sheets still ease.
 - A drawing shown longer than 100 ms is a **hold**. Holds are allowed only on key poses (the far point of a look,
   the top of a stretch, the end of a recovery), never in the middle of a move. More than a quarter of a clip's
   drawings held is reported as stepping.
@@ -91,6 +96,14 @@ the dangling paws and tail. Lift and landing use the same endpoint drawings as t
    in-between (no face distortion).
 8. **One body.** No in-between may show two overlapping versions of a part. See-through pixels inside the body
    must stay below 7 % (`ghost_fraction`, the RIFE double the owner reported). Draw that in-between instead.
+   The paws too: a paw RIFE cannot follow fades into a see-through smear with no outline, which the whole-body
+   measures average away. `paw_blur` is the share of inked pixels in the lowest quarter of the body that are
+   see-through (alpha 13-234): drawn keys 3-7 %, clean in-betweens up to 14 %, the smears Kim saw in Nyamo's walk
+   (drawings 38-40) 19-26 % (2026-12-03, "look at that blurred foot"). An in-between may be at most
+   `paw_blur_margin` (13 points) above the blurrier of its two drawings. The packer reads RIFE's raw output, about
+   1.25x the packed value (the palette rounds faint alpha); 13 points drops those smears and keeps the faint
+   mid-stride in-betweens, whose loss turned the walk into five holds per stride. A dropped in-between shows the
+   drawing nearest in time, so a gap RIFE cannot fill changes pose at its middle.
 9. **Loops** close: the change from the last drawing to the first is at most 1.6x the clip's median step.
 10. **Scale: one head size in every drawing.** `python tools/aimon_head_scale.py fit <species.json> <form>` sets it
     after every change to the art (`tools/aimon_build_plan.py` runs it), and the checker fails any hub or clip still
@@ -321,8 +334,8 @@ mostly forbid commercial use, and Google Vids clips are for use only within Vids
 8. **Check** with the validator (section 9) until it passes, then review by eye (9.2).
 9. **Pack** into the form's motion pack (docs/SPECIES.md 8).
    Use `--rife-cache <dir>` to bake additional in-betweens with RIFE v4.6 after fitting the poses to their final
-   scale. The approved drawings and clip timings stay in place. Candidates with doubled outlines, clipping,
-   scale or registration jumps, or a drifting ground line are dropped. Blink and evolution clips retain their
+   scale. The approved drawings and clip timings stay in place. Candidates with doubled outlines, faded paws
+   (`paw_blur`, rule 8), clipping, scale or registration jumps, or a drifting ground line are dropped. Blink and evolution clips retain their
    authored drawings.
 
 ## 9. Quality gate
@@ -351,6 +364,7 @@ python tools/aimon_anim_check.py --calibrate <folder of APNGs>             # met
 | seams | every clip's first and last drawings lie on their hub drawings within 1 % of body height (`seam_drift`; `tools/aimon_head_scale.py seams`, section 4.10) | a pose that jumps sideways at a state change |
 | head steps | no head grows or shrinks more than 3.5 % between neighbouring drawings (`head_step_drift`; `tools/aimon_head_steady.py check`) | a head that suddenly gets bigger or smaller inside a clip |
 | playback | in a species_sim trace: no clip change moves the body more than 3.5 % of its height in one refresh, changes its size more than 2 % or its width or height more than 3 %, and every clock-played drawing is shown for exactly its refreshes on the 60 Hz grid (`tools/aimon_playback_check.py`) | pops between clips, uneven cadence (stutter) |
+| paw blur | every packed drawing's `paw_blur` within 13 points of its clip's crisp drawings (the clip's 25th percentile; `paw_blur_margin`, rule 8; `tools/aimon_playback_check.py`): fails in the walk and run cycles, reported elsewhere (bridges included) until the art is redrawn | faded or smeared paws from RIFE |
 | packed = art | each packed clip's first (and, if it does not loop, last) drawing within 1.5 % of the 4x art by silhouette size (`packed_art_drift`) | a pack built from older art, or a packer that resizes poses |
 | packed image count | at least 1,000 distinct images per shipped form (eggs exempt) | undersized packs and repeated frames |
 | off_palette | <= 10 % of body pixels in colours the reference never uses (evolve clips exempt) | off-model colours |

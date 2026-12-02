@@ -3361,6 +3361,43 @@ limits (worst 13.0 %), dambi 10 (worst 10.6 %, shape 35.6 %). After: damkong wor
   head-step matcher that reads every step the same way is bias, not a size change: check the eye height and the head width
   of the same drawings before scaling anything.
 
+**Nyamo's walk: no blurred paws (2026-12-03).** Kim: "why is nyamo's walking animation broken", then "look at that
+blurred foot". The art checks, `species_sim` and the playback check all passed; a 60 Hz capture of her window on the
+PC during real walks showed two causes:
+- **RIFE smears in the pack.** The walk is 8 drawn keys and 33 RIFE in-betweens. Where a paw swings far between two
+  keys (key 7 -> key 0: 19 % of the outline changes; key 3 -> key 4: 22 %) RIFE fades it into a see-through smear
+  with no outline: drawings 38-40 had 19-26 % of the paw ink see-through against 4-5 % on the keys, and 39 was held
+  50 ms. The in-between filter measured softness over the whole body (`soft_edge`), where the paws are too small to
+  count. `paw_blur` (`aimon_anim_check.py`) measures the lowest quarter of the body at the pack's resolution;
+  `aimon_dense_motion.py` drops an in-between more than 13 points (`checks.paw_blur_margin`) above the blurrier of
+  its two drawings, and `aimon_playback_check.py` fails a packed drawing 13 points above its clip's crisp drawings
+  (25th percentile) in the walk and run cycles and reports it elsewhere (bridges included). At 10 points the
+  old pack failed on 19 drawings in 9 clips (walk 23, 38-40; run 8; walk_start 4-5; stretch 11-14; happy 24-25;
+  grab_start 4; land 2; skill 8-11), but the rebuild then also dropped the faint mid-stride in-betweens (RIFE's raw
+  output reads about 1.25x the packed value): the walk got five holds per stride, up to 100 ms.
+- **A dropped in-between shows the nearest drawing.** The packer held the drawing before a dropped in-between, so a
+  gap that lost all five (key 7 -> key 0) froze on key 7 for 100 ms and the walk ended there: walk -> walk_stop
+  popped 2.3 % with a 2.1 % size change. Now each dropped refresh shows the drawing nearest in time (key 7 for
+  4 refreshes, key 0 for 2), the stride changes pose mid-gap, and the walk ends on key 0.
+- **Nyamo repacked**: walk 37 drawings (was 41; worst paw 13.6 %, was 25.5 %; longest hold 67 ms, as before), run 18
+  (19), walk_start 8 (10), land 12 (13); 1,699 distinct images. `species_sim` 3 h: 0 jumps, 0 pops; playback OK
+  (worst seam 1.7 %); pack scale, count, head steps and the art check pass. Reported, still in the approved art:
+  grab_start 4 (25.2 %, a drawing of the clip) and skill 10 (22.2 %, RIFE next to skill's blurry drawing 3).
+- **Dambi and Damkong repacked the same way** (they had just lost `preview`, so the check gates them): Damkong's walk
+  had four smeared in-betweens (22 %; now 37 drawings, was 45, longest hold 50 ms), Dambi walk 43 (44, longest hold
+  50 ms, was 83), run 21 (22), walk_stop 9 (11), guard 16 (17). Both pass every release check (Dambi's worst seam
+  3.4 %, unchanged). Reported: Dambi run_stop 1-3 and attack_heavy 22, Damkong walk_stop 1-2 (22-30 %). The strict
+  failure covers the walk and run cycles only: bridges are short and their smears sit in the drawn art.
+- **The PC cross-faded the drawings.** `tween_step` eased each new drawing in at the pace of the last two
+  intervals, so the drawing after every hold came up as a 50 % double: two whole cats after the 67 ms hold, two
+  paws after the 50 ms ones, 6 refreshes per 0.8 s stride. A species pack is already one drawing per refresh; the
+  PC now shows it as drawn, like the phone (`smooth` still places a walk by sub-pixels; the old Tailmon sheets
+  still ease).
+Left (section 7): the walk still holds 50-67 ms at key 3 -> 4 and key 7 -> 0 and shows faint RIFE ghost lines
+mid-swing (drawings 3-4, 14-15, 19, 32: 10-14 %); drawn halfway poses from ChatGPT for those two gaps would let
+RIFE fill both halves cleanly. The art's smeared paws (grab_start drawing 3, skill drawing 3, stretch drawing 2,
+happy drawing 12: 22-30 % in the art itself) need ChatGPT redraws.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3568,6 +3605,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 166 | This commit | 12-03 | Aimon | On-screen evolution: `tm_core_evolve_out` (white pulses, growth, `TmFrame` fx_sheet/white/scale), the ChatGPT evolution sheet `assets/effects/evolve`, `compose_effect` (PC) and `TailmonBrain.draw` (phone), pet id + stage decide evolution vs switch, `species_sim` `check_evolve` | Kim: "add awesome evolution effect for aimon" |
 | 167 | This commit | 12-03 | Aimon | Nyamong and Nyamo's egg: ChatGPT designs (Kim's picks) fitted as references; identity blocks, hubs and `egg_hatch` in `briefs.py` follow them | Kim: "1 and 1" |
 | 168 | This commit | 12-03 | Aimon | Dambi and Damkong lose `preview`: hub loops laid on their hub drawing (`place`, `seams`), `place --force-ends`, same-pose eye test 0.75-1.33, `aimon_head_steady.py` smoothing, nudge and `--force`, `aimon_sheet_clean.py`; the core no longer routes through the battle stance and shows a walk cycle's closing drawing once before the bridge; Dambi lie_down/get_up/walk_start/walk_stop and Damkong walk_start redrawn (ChatGPT image tool), `--seed` for `species_sim` | Task: remove `preview` by fixing the art |
+| 169 | This commit | 12-03 | Aimon | `paw_blur` (`aimon_anim_check.py`): the RIFE filter (`aimon_dense_motion.py`) and the release (`aimon_playback_check.py`, `checks.paw_blur_margin` 0.13, walk and run cycles fail) refuse faded paws; a dropped in-between shows the nearest drawing; Nyamo repacked; the PC shows a species pack as drawn (`secretary.c` `tween_step`) | Kim: "why is nyamo's walking animation broken", "look at that blurred foot" |
 
 ## 5. Lessons learned: rules not to break
 
@@ -4551,6 +4589,13 @@ last ten are all `worktree-agent-*` into `element-hints`.
   `UPDATE_PACKAGES_WITHOUT_USER_ACTION` permission; without it Android asked
   on every update and Kim tapped a notification each time (2026-12-01). Test an
   "it happens by itself" feature with a real second update on a phone.
+- **Measure a local fault where it happens, and judge what the screen shows.**
+  Nyamo's walk passed every check while her paw was a smear (2026-12-03): the
+  in-between filter averaged softness over the whole body, where a paw is too
+  small to count, and the playback check judged the core's frames while the PC
+  cross-faded them. A 60 Hz capture of the real window found both. Measure the
+  part that moves (`paw_blur`), and check what the host draws, not only what the
+  core asks for.
 
 ## 6. Behaviour changed on purpose: do not revert
 
@@ -4616,12 +4661,19 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | Sticky Keys and their Shift-five-times shortcut are turned off at start (`sticky_keys_off = 0` leaves them alone) | 2026-11-26 | Windows' own setting, the shortcut on |
 | Shift tapped twice (Alt + Shift twice in a text field) opens or closes Tailmon's bubble (`[secretary] shift_tap = 0` restores) | 2026-11-26 | Only a click on her |
 | Tailmon draws one frame per display refresh (DWM timing) | 2026-11-25 | A frame every 8 ms, twice per 60 Hz refresh |
-| Every display refresh presents its own image: the window eases from the image on screen into each new drawing at the motion's pace, and a walking window moves in 1/256 px steps (`[secretary] smooth = 0` restores) | 2026-11-30 | Each drawing held for 2 to 5 refreshes (12 to 30 drawings a second) |
+| Every display refresh presents its own image: the window eases from the image on screen into each new drawing at the motion's pace, and a walking window moves in 1/256 px steps (`[secretary] smooth = 0` restores). A species pack (already one drawing per refresh) is never eased, only placed by sub-pixels (2026-12-03) | 2026-11-30 | Each drawing held for 2 to 5 refreshes (12 to 30 drawings a second); until 2026-12-03 species packs eased too, which doubled the drawing after every hold (Nyamo's "blurred foot") |
 | The bubble shows only buttons that apply; no Claude prompt helper, no single-monitor hint button | 2026-11-25 | Five fixed buttons including **Claude 질문 준비** and **Vim 힌트** |
 | Tailmon moves back above another program's overlapping topmost window that is unowned or click-through (Chrome's main window, its status bubble) on its show/move/activation/uncloak event, else on the next frame (`keep_above_foreign_topmost`, `watch_topmost`); clickable owned popups (menus) stay above her | 2026-11-25 | Set `WS_EX_TOPMOST` once at creation; a later topmost window covered her, and Chrome's status bubble hid her on every navigation |
 | She is raised only below windows of her own z-order band (`insert_after`), and made topmost again whenever she lost it (`restore_topmost`) | 2026-12-01 | Inserted below whatever window sat above the cover; a band-2/16 system window there made her an ordinary window for good |
 
 ## 7. Open threads
+
+- **Nyamo's paws: drawings for ChatGPT** (2026-12-03, section 3 "Nyamo's walk: no blurred paws"). The walk holds
+  50-67 ms where RIFE cannot follow the swinging paw (key 3 -> 4, key 7 -> 0) and keeps faint ghost lines mid-swing;
+  a drawn halfway pose for each of those two gaps (ChatGPT web in Chrome, never Codex; from keys 3, 4, 7 and 0
+  of `art/nyamo/clips/walk@4x.png`) lets RIFE fill both halves. Smeared paws in the approved art itself (the playback
+  check's `warn blurred paw` lines): Nyamo grab_start drawing 3, skill drawing 3, stretch drawing 2, happy drawing 12;
+  Dambi run_stop and attack_heavy; Damkong walk_stop.
 
 - **LZMS on Android** (2026-11-30, closed the same day): `motion-z.bin` is
   the zlib copy of the pack for the z app (section 3, "A zlib motion pack

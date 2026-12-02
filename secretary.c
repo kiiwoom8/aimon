@@ -2262,7 +2262,11 @@ static BOOL tween_step(BOOL drawing, DWORD now)
         tween_held = held;
         tween_steps = 0;
         if (tween_valid) {
-            unsigned steps = refreshes_in(pace);
+            // A species pack is already one drawing per refresh on the 60 Hz grid (tools/aimon_dense_motion.py), its
+            // holds and jumps timed on purpose: easing it only laid two drawings over each other. In Nyamo's walk the
+            // drawing after each hold came up as a 50 % double of two cats and of two paws, 6 refreshes per stride
+            // (Kim 2026-12-03: "look at that blurred foot"). The pack is shown as drawn, as on the phone.
+            unsigned steps = species ? 1 : refreshes_in(pace);
             if (steps > 1) {
                 unsigned similar = drawing_similarity(shown.pixels, sprite.pixels, count);
                 if (similar < TWEEN_CUT_SIMILAR) steps = 1;
