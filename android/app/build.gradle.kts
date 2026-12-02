@@ -4,6 +4,8 @@ val buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
 val motionAssets = tasks.register<Sync>("stageMotionPack") {
     // Nyamo (docs/SPECIES.md 8): the pack (zlib blocks) and its clip table, written by tools/aimon_pack_species.py
     from(rootProject.file("../assets/species/nyamo/pack")) { include("nyamo-z.vtm", "nyamo.clips") }
+    // the teleport effect strip every form shares (docs/ANIMATION.md 6, tools/aimon_fx_sheet.py)
+    from(rootProject.file("../assets/effects/teleport")) { include("teleport.png") }
     into(layout.buildDirectory.dir("generated/motionAssets"))
 }
 

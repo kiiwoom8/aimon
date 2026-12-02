@@ -611,8 +611,8 @@ void zsync_reset_base(void);      // this PC joined another account: the next sy
 
 // The secretary's presence across devices. tailmon_presence.c (PC side) calls
 // these; the lead implements them in secretary.c. All on the UI thread.
-void secretary_presence_leave(BOOL walk);       // walk off the nearest edge (or vanish at once) and hide
-void secretary_presence_arrive(const char *state_json, BOOL walk); // walk in from an edge or resume here
+void secretary_presence_leave(BOOL teleport);       // teleport out (or vanish at once) and hide
+void secretary_presence_arrive(const char *state_json, BOOL teleport); // teleport in or resume here
 int  secretary_presence_state(char *buf, int cap);      // length of a JSON object <= cap, 0 if none
 BOOL secretary_presence_hidden(void);           // she is hidden by a leave (or was never shown)
 BOOL secretary_presence_offscreen(void);        // hidden and the walk off is over: nothing of her is on screen
@@ -623,7 +623,8 @@ void secretary_presence_recall(void);          // hers and shown, but nothing of
 // this PC is signed in with Google, owns her, the last holder let her go (`clear`) and
 // a renew confirmed it within the last minute. Also publishes the tray menu for the web
 // page and runs its commands. HTTP runs on worker threads; the UI thread applies answers.
-enum { TP_EV_UNLOCK = 1, TP_EV_RESUME, TP_EV_ON, TP_EV_OFF, TP_EV_INPUT };
+// TP_EV_AWAY: sleep, lock or display off; the holder parks her (gives up its lease) so the phone takes her at once
+enum { TP_EV_UNLOCK = 1, TP_EV_RESUME, TP_EV_ON, TP_EV_OFF, TP_EV_INPUT, TP_EV_AWAY };
 void tailmon_presence_start(void);          // after secretary_init and zsync_start
 void tailmon_presence_stop(void);           // before secretary_shutdown; bounded waits
 void tailmon_presence_config_changed(void); // after every settings reload
@@ -637,6 +638,7 @@ void tailmon_presence_menu_changed(void);   // the tray menu's state changed: pu
 BOOL tailmon_presence_can_send(void);       // active and this PC owns her
 int  tailmon_presence_exp(void);            // the pet's exp from the last presence answer, -1 = not known
 BOOL input_screen_on(void);                 // input.c: display lit and session in front (any thread)
+BOOL input_session_away(void);              // input.c: the session is locked or disconnected (any thread)
 void tailmon_presence_on_done(LPARAM lp);   // WM_APP_TAILMON_DONE
 void tailmon_presence_identity_changed(void); // registered or joined another account: start over
 void secretary_editor_open(void);

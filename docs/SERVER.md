@@ -104,7 +104,7 @@ the mode `ask` / `screen` / `window` / `aimon`, fps 10-60; every PC merges it pe
 its settings file like `pet`, and the web page's 모듈 card changes one key at a time through `setModules`; the phone
 does not use it); `m-<kind>-<id>` (a device's menu for the web page: `{kind, items: [{id, t, a?, c?, d?, x?} |
 {s: 1} | {t, c?, k: [...]}]}`, id = the command, t = label, a = shortcut, c = checked, d = disabled, x = asks first,
-k = submenu; the PC publishes its tray menu as it is when it changes and every 10 minutes); `c-<kind>-<id>` (a web
+k = submenu; the PC publishes its private command menu as it is when it changes and every 10 minutes); `c-<kind>-<id>` (a web
 command for that device: `{item, at, n}`; the device runs it from its long poll, never from the first read after a
 start, and only when the item is in its menu and enabled). `stats` changes only through `allocate` and the shop's
 respec, `pvp` only on the server; `wallet`, `ledger`, `inventory`, `catalog` and `aimons` are written by the server only
@@ -151,26 +151,33 @@ when the owner changes, `reason` `first` when nobody held her); `summon` = the s
 account (web page, tray, app), refused (`offline:`) for another device that has not called the server within 90 s
 (script cache `l:<device>`, written on every call; a phone with its screen off does not call); `send` = the holder
 hands her to the last device of the other kind if it runs, else another of that kind that runs, else the last one; `renew` = the
-holder extends the 90 s lease (refused for a stale `seq`); `state` is the core's JSON (<= 4 KB, `tm_core_save_state`).
+holder extends the 90 s lease (refused for a stale `seq` or while parked); `park` (state, shownMs) = the holder is going
+away (PC sleep, lock or display off; phone screen off): it hid her, its exp is credited, `lease` = now and `parked` =
+true, so the next claim is `clear` at once instead of waiting up to 65 s (Kim 2026-12-02: "as soon as the pc goes sleep
+and i turn on the mobile screen, aimon transfers to the mobile and vice versa"); she stays its own until another device
+claims, and its own claim takes the lease back. `claim` with `reason` `wake` (a phone screen turning on, or a device in
+use that sees a parked or lapsed holder) takes her only when nobody holds a live lease: no owner, a parked one or a
+lapsed lease; otherwise nothing changes. `state` is the core's JSON (<= 4 KB, `tm_core_save_state`).
 A device that leaves the account frees her at once.
 
 Never on two screens (Kim 2026-11-30: "never let aimon appear both on pc and mobile"). Each change of owner records
 `from`: the device that may still show her (the old owner if it was clear and claimed or renewed within the last
 65 s, else the one the old owner was still waiting for) and `fromLease`: the earlier of its lease end and 65 s after
 its last claim or renew (it hides by itself 60 s after that). An owner that never took her is not waited for. `clear` = no `from`, or `from` is the owner, or `from` called `release`
-after walking her off its screen, or `fromLease` passed. The owner shows her only while `clear`. Clients are fail
+after hiding her on its screen, or `fromLease` passed. The owner shows her only while `clear`. Clients are fail
 closed: the holder renews every 30 s, early when less than 20 s of confirmed time is left, and again 5 s after a
 failed renew (since 2026-12-01: one lost renew used to walk her off and back), and hides by itself once no reply
 confirmed its lease within lease - 30 s, counted from when that request was sent, so an offline holder is gone before `fromLease`; a device that is not
-signed in or has no answer yet shows nothing. A PC claims on its first input after >= 5 minutes idle, unlock and
-resume; the phone on unlock; every device long-polls `wait`.
+signed in or has no answer yet shows nothing. A PC claims on its first input after >= 5 minutes idle, unlock, resume
+and its display coming back on (not at the lock screen); the phone on unlock, and `wake` when its screen turns on;
+every device long-polls `wait`. `tools/presence_test.mjs` checks park and wake offline (release.yml, deploy).
 
 ### The web page
 
 `GET` of the API address serves `web.html` (HtmlService, runs as the owner like the API). It signs in with a
 device's one-time code (`#c=`, from `webCode`: the PC opens it in a Chrome / Edge app window, the phone in its 웹 tab)
 or through the sign-in page with `?w=1`, which signs `web \n address \n time` and links back with `#g=..&ts=..&s=..`
-(5 minutes, once). Either becomes a web session token (`ws1.` + 64 hex, 30 days, Script Property `w:<sha256>`; expired
+(5 minutes, once). A first browser sign-in creates a Google-linked account with zero devices. A later device sign-in with the same address joins that account. Either becomes a web session token (`ws1.` + 64 hex, 30 days, Script Property `w:<sha256>`; expired
 ones are removed when a new one starts) kept in the page's storage. The page calls `webApi(token, fn, args)` through
 `google.script.run`: `status` (level, EXP, coins, stats, points, power, PvP, presence, devices with their menus),
 `allocate` (stat, n), `shop`, `buy` (item, request id, price), `summon` (device), `command` (device, item),

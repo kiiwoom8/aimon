@@ -2331,6 +2331,47 @@ static void tween_settle(void)
     present(pet, place_subpixel(&shown, placed_x, placed_y), pet_at, painted_opacity);
 }
 
+// The teleport effect (docs/ANIMATION.md 6, assets/effects/teleport): TM_TELEPORT_FX_FRAMES light drawings in one
+// strip, drawn over her picture while she teleports between devices. The body is scaled by her fade into fx_canvas
+// first, so the window is presented at full opacity and the light stays bright while she fades under it.
+static BOOL load_tailmon_sheet(const WCHAR *name, GpImage **sheet, IStream **backing);
+static GpImage *fx_sheet;
+static IStream *fx_backing;
+static BOOL fx_tried;
+static Canvas fx_canvas;
+static int painted_fx = -1;
+
+static const Canvas *compose_teleport(const Canvas *body, BYTE opacity, int fx)
+{
+    UINT sw = 0, sh = 0;
+    int fw, w = body->size.cx, h = body->size.cy;
+    size_t i, n = (size_t)w * h;
+    if (!fx_tried) {
+        fx_tried = TRUE;
+        if (!load_tailmon_sheet(L"TELEPORT_FX", &fx_sheet, &fx_backing)) {
+            fx_sheet = NULL;
+            app_log(L"secretary: no teleport effect sheet; the teleport is a fade only");
+        }
+    }
+    if (!fx_sheet || fx < 0 || GdipGetImageWidth(fx_sheet, &sw) != Ok || GdipGetImageHeight(fx_sheet, &sh) != Ok)
+        return NULL;
+    fw = (int)sw / TM_TELEPORT_FX_FRAMES;
+    if (fw <= 0 || (fx_canvas.size.cx != w || fx_canvas.size.cy != h)) {
+        if (fw <= 0 || !make_canvas(&fx_canvas, w, h)) return NULL;
+    }
+    for (i = 0; i < n; ++i) {   // premultiplied: every channel scales with the fade
+        DWORD p = body->pixels[i];
+        if (opacity == 255 || !p) { fx_canvas.pixels[i] = p; continue; }
+        fx_canvas.pixels[i] = (((p >> 24) * opacity / 255) << 24) | ((((p >> 16) & 255) * opacity / 255) << 16) |
+                              ((((p >> 8) & 255) * opacity / 255) << 8) | ((p & 255) * opacity / 255);
+    }
+    // the cell's width, standing on its bottom edge (the ring of light on her ground)
+    if (GdipDrawImageRectRectI(fx_canvas.graphics, fx_sheet, 0, h - w, w, w, fx * fw, 0, fw, (int)sh,
+                               UnitPixel, NULL, NULL, NULL) != Ok) return NULL;
+    GdipFlush(fx_canvas.graphics, FlushIntentionSync);
+    return &fx_canvas;
+}
+
 static void frame(void)
 {
     DWORD now = animation_now();
@@ -2405,7 +2446,7 @@ static void frame(void)
         }
         return;
     }
-    if (offscreen) painted_opacity = 0;   // present and publish the hit map again on the first visible frame
+    if (offscreen) painted_opacity = tf.opacity ? 0 : 255;   // present and publish the hit map again on the first visible frame
     offscreen = FALSE;
     if (!IsWindowVisible(pet)) ShowWindow(pet, SW_SHOWNOACTIVATE);
 
@@ -2457,8 +2498,16 @@ static void frame(void)
         tween_free();
         changed = TRUE;
     }
-    if (!changed && painted_opacity == opacity && pet_at.x == at.x && pet_at.y == at.y) return;
+    opacity = (BYTE)((opacity * tf.opacity + 127) / 255);
+    if (!changed && painted_opacity == opacity && painted_fx == tf.fx && pet_at.x == at.x && pet_at.y == at.y) return;
     painted_opacity = opacity;
+    painted_fx = tf.fx;
+    // An open bubble stays beside her while a walk brakes to its stride seam (she starts nothing new while it is
+    // open: tailmon_core.c bubble_open; Kim 2026-12-02: "bubble appearing on different position seems weird").
+    if (opened && (at.x != pet_at.x || at.y != pet_at.y)) {
+        bubble_at.x += at.x - pet_at.x;
+        bubble_at.y += at.y - pet_at.y;
+    }
     pet_at = at;
     // The core starts a drag from here (press_at) and tests hover here; never fed, it kept the
     // spot of her last drop, so grabbing her where she had walked to (and slept) jumped her back.
@@ -2467,8 +2516,11 @@ static void frame(void)
     InterlockedExchange(&pet_box[1], at.y);
     InterlockedExchange(&pet_box[2], at.x + out->size.cx);
     InterlockedExchange(&pet_box[3], at.y + out->size.cy);
-    if (present(pet, out, pet_at, opacity) && route_mouse)
-        publish_hit_map();
+    {
+        const Canvas *lit = tf.fx >= 0 ? compose_teleport(out, opacity, tf.fx) : NULL;
+        if ((lit ? present(pet, lit, pet_at, 255) : present(pet, out, pet_at, opacity)) && route_mouse)
+            publish_hit_map();
+    }
 }
 
 void secretary_hint_reaction(void)
@@ -3039,16 +3091,16 @@ void secretary_apply_pack(const char *form, const void *pack, size_t pack_len, c
 const char *secretary_active_form(void) { return active_form; }
 const char *secretary_requested_form(void) { return requested_form; }
 
-void secretary_presence_leave(BOOL walk)
+void secretary_presence_leave(BOOL teleport)
 {
-    if (presence_hidden && (walk || offscreen)) return;
+    if (presence_hidden && (teleport || offscreen)) return;
     presence_hidden = TRUE;
     clear_hit_map();
     if (!pet_core) { offscreen = TRUE; tailmon_presence_offscreen(); return; }
     touch_press = routed_press = FALSE;
     if (GetCapture() == pet) ReleaseCapture();
     secretary_dismiss();
-    if (walk) {
+    if (teleport) {
         tm_core_leave(pet_core);
     } else {
         tm_core_vanish(pet_core);
@@ -3101,12 +3153,12 @@ void secretary_wheel_passthrough(POINT at)
         Sleep(1);
 }
 
-void secretary_presence_arrive(const char *state_json, BOOL walk)
+void secretary_presence_arrive(const char *state_json, BOOL teleport)
 {
     if (!presence_hidden) return;
     presence_hidden = FALSE;
     if (!pet_core) return;
-    if (walk) {
+    if (teleport) {
         if (state_json && *state_json) tm_core_load_state(pet_core, state_json);
         tm_core_arrive(pet_core, -1);
     } else {

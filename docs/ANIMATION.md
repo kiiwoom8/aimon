@@ -194,7 +194,16 @@ fix, a walk could end mid-stride, and the body jumped 9-15 % of its height into 
 
 Effects (hit sparks, skill trails, glow) are separate sprites drawn above or below the body, aligned to the pivot,
 with additive or screen blending and their own timing. A body drawing never contains an effect, so the body checks
-stay meaningful and effects can be reused across forms.
+stay meaningful and effects can be reused across forms. Effects are not forms: the 1,000-image minimum (section 1)
+counts body drawings only.
+
+**Teleport** (device handoff, Kim 2026-12-02: "add new animation of teleporting ... for faster transition"):
+`assets/effects/teleport/teleport.png`, 12 drawings of 256 px in one strip, cut by `tools/aimon_fx_sheet.py` from a
+ChatGPT sheet (`source/teleport-sheet-chatgpt.png`, light on pure black; alpha = brightness, so drawing it "over" adds
+light). The core plays it on one 360 ms timeline (`TM_TELEPORT_FX_MS`, `TmFrame.fx`): forwards to leave (sparkles,
+a spiral, a column of light, a burst), backwards to arrive. The body keeps its drawing, place and size and only fades,
+under the column (100-280 ms of the timeline), so the apparent size never changes. Drawn at the cell's width,
+standing on its bottom edge, over her; the same for every form. `tools/species_sim.c` checks the timeline.
 
 ## 7. Evolution
 

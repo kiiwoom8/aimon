@@ -71,58 +71,139 @@
   .sw input:checked + span { background:var(--acc); }
   .sw input:checked + span::before { transform:translateX(18px); }
   .sw input:disabled + span { opacity:.5; cursor:default; }
+
+  :root { color-scheme:light; --bg:#f5f4f8; --card:#fff; --ink:#242039; --mute:#625e73; --line:#dfdce7; --acc:#5940a5; --acc2:#eee9fa; --ok:#216b51; --warn:#925000; }
+  @media (prefers-color-scheme:dark) {
+    :root { color-scheme:dark; --bg:#17151d; --card:#211e2a; --ink:#f1eef7; --mute:#b1aabd; --line:#413b4c; --acc:#cab6ff; --acc2:#383046; --ok:#80d4ad; --warn:#ffcc84; }
+  }
+  [hidden] { display:none !important; }
+  body { font-family:"Inter","Malgun Gothic",system-ui,sans-serif; }
+  main { max-width:1000px; padding:clamp(16px,4vw,40px); margin:auto; }
+  h1 { font-size:30px; letter-spacing:-.055em; color:var(--ink); margin:0 0 18px; }
+  h1 small { letter-spacing:normal; word-break:break-all; text-align:right; }
+  h2, h3 { letter-spacing:-.035em; line-height:1.3; }
+  h2 { font-size:18px; } h3 { margin:0; font-size:17px; }
+  h2.page-title { font-size:clamp(25px,4vw,38px); margin:24px 0 18px; }
+  section, article, .what, .dev, .tag { min-width:0; overflow-wrap:anywhere; }
+  .card { padding:clamp(16px,3vw,24px); border-radius:18px; margin-bottom:14px; }
+  .row { gap:8px 12px; } p { margin:8px 0; }
+  .actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  nav { display:flex; border-bottom:1px solid var(--line); gap:clamp(2px,2vw,20px); }
+  nav button { border:0; border-radius:0; background:transparent; border-bottom:3px solid transparent; font-weight:650; padding:10px 5px; color:var(--mute); }
+  nav button[aria-current="page"] { border-color:var(--acc); color:var(--acc); }
+  button,.button { min-height:40px; line-height:1.35; }
+  button:hover:not(:disabled), .button:hover { border-color:var(--acc); }
+  :focus-visible,.sw input:focus-visible + span { outline:3px solid var(--acc); outline-offset:3px; }
+  .button { display:inline-flex; align-items:center; text-decoration:none; color:var(--acc); font-weight:600; padding:8px 12px; border:1px solid var(--line); border-radius:8px; }
+  button.p,.button.p { background:#5c419d; color:white; border-color:#5c419d; }
+  .tag { font-size:12px; font-weight:650; padding:3px 9px; }
+  .panel-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; align-items:start; }
+  .panel-grid > .card { margin:0; }
+  .hero { display:flex; align-items:center; justify-content:space-between; gap:12px; background:linear-gradient(112deg,#302643,#584574); color:#fff; border:0; }
+  .hero .big { font-size:clamp(28px,5vw,46px); letter-spacing:-.05em; }
+  .hero .mute { color:#e4ddf2; } .hero .tag { color:#fff; background:#65557b; }
+  .hero img { width:clamp(84px,20vw,160px); height:auto; object-fit:contain; }
+  .hero-content { flex:1; min-width:0; } .hero .bar { min-width:0; max-width:390px; margin:12px 0 4px; height:6px; background:#726381; } .hero .bar > i { display:block; height:100%; background:#e4c4ff; }
+  #msg:not(:empty) { border-left:3px solid var(--acc); padding:6px 10px; margin:8px 0; } #msg:empty { min-height:0; }
+  .section-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }
+  .section-head h2,.section-head h3 { margin:0; }
+  .catalog-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr)); gap:12px; }
+  .release { display:flex; flex-direction:column; border:1px solid var(--line); border-radius:12px; padding:16px; gap:8px; }
+  .release .actions { margin-top:auto; padding-top:8px; } .release p { margin:0; }
+  .release-list { margin:6px 0 0; padding:0 0 0 20px; }
+  .release-list small { display:block; color:var(--mute); overflow-wrap:anywhere; }
+  .fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+  .field { display:flex; flex-direction:column; gap:5px; font-weight:600; }
+  .field.full { grid-column:1/-1; }
+  input:not([type="checkbox"]), textarea, .action-row select, .field select { font:inherit; color:var(--ink); background:var(--bg); width:100%; border:1px solid var(--line); border-radius:8px; padding:9px 10px; }
+  textarea { resize:vertical; } fieldset { border:1px solid var(--line); border-radius:12px; margin:14px 0; padding:12px; min-width:0; }
+  legend { font-weight:650; padding:0 5px; } .action-row { display:grid; grid-template-columns:minmax(90px,.8fr) minmax(0,1fr) minmax(0,1.5fr) auto; gap:8px; align-items:end; margin:8px 0; }
+  .foot { margin:20px 0 0; }
+  @media (max-width:650px) {
+    .panel-grid,.fields { grid-template-columns:1fr; }
+    .action-row { grid-template-columns:1fr auto; border-bottom:1px solid var(--line); padding-bottom:12px; }
+    .action-row .field { grid-column:1; }
+    .action-row button { grid-column:2; grid-row:3; }
+    .led { gap:2px 6px; font-size:12px; }
+  }
 </style>
 </head>
 <body>
 <main>
   <h1>Aimon <small id="who"></small></h1>
-  <div id="msg"></div>
-  <div id="login" class="card" hidden>
-    <p>Aimon 상태를 보려면 Google 계정으로 로그인하세요.</p>
-    <p><a id="loginLink" href="<?= loginUrl ?>?w=1" target="_top"><button class="p">Google 계정으로 로그인</button></a></p>
-    <p class="mute">PC 트레이 메뉴나 폰 앱의 "Aimon 웹"에서 열면 바로 들어와요.</p>
-  </div>
+  <div id="msg" role="status" aria-live="polite"></div>
+  <section id="login" class="card" hidden>
+    <h2>내 Aimon과 만나기</h2>
+    <p>Google 계정으로 로그인하면 웹에서 바로 모듈을 만들고 사용할 수 있어요. 앱을 연결할 때도 같은 계정을 사용하세요.</p>
+    <p><a class="button p" id="loginLink" href="<?= loginUrl ?>?w=1" target="_top">Google 계정으로 로그인</a></p>
+  </section>
   <div id="app" hidden>
-    <div class="card">
-      <div class="row"><span class="big" id="pet">Tailmon</span><span class="tag" id="lv"></span><span class="mute" id="power"></span></div>
-      <div class="row" style="margin-top:8px"><div class="bar"><i id="expbar" style="width:0"></i></div><span class="mute" id="exptext"></span></div>
-      <div class="mute" style="margin-top:6px">화면에 나와 있는 1분마다 EXP 1. 레벨이 오를 때마다 능력치 포인트 3.</div>
-    </div>
-    <div class="card">
-      <h2>지금 있는 곳</h2>
-      <div id="where"></div>
-    </div>
-    <div class="card" id="aimonCard">
-      <div class="row"><h2 style="margin:0">내 아이몬</h2><span class="tag" id="aimonCount"></span></div>
-      <div id="aimons" style="margin-top:8px"></div>
-      <div id="aimonAdmin" hidden></div>
-    </div>
-    <div class="card">
-      <div class="row"><h2 style="margin:0">능력치</h2><span class="tag" id="points"></span></div>
-      <div class="stats" id="stats" style="margin-top:10px"></div>
-    </div>
-    <div class="card" id="shopCard">
-      <div class="row"><h2 style="margin:0">상점</h2><span class="tag" id="coins"></span></div>
-      <div class="mute" id="coinNote" style="margin-top:4px"></div>
-      <div id="items" style="margin-top:8px"></div>
-      <details><summary>코인 내역</summary><div class="led" id="ledger"></div></details>
-      <div class="mute" style="margin-top:8px">코인은 이 계정의 Aimon 안에서만 써요. 현금으로 바꾸거나 다른 계정에 줄 수 없어요. 유료 코인은 아직 팔지 않아요.</div>
-    </div>
-    <div class="card" id="modCard">
-      <div class="row"><h2 style="margin:0">모듈</h2><span class="tag">PC</span></div>
-      <div id="mods" style="margin-top:6px"></div>
-      <div class="mute">켜고 끄면 이 계정의 모든 PC에 곧 적용돼요 (몇 초). 녹화 시작과 중지는 아래 기기의 트레이 메뉴에서도 할 수 있어요.</div>
-    </div>
-    <div class="card">
-      <div class="row"><h2 style="margin:0">PvP</h2><span class="tag">준비 중</span></div>
-      <div class="row" style="margin-top:8px"><span>레이팅 <b id="rating"></b></span><span class="mute" id="record"></span></div>
-      <div class="mute">대전은 다음 업데이트에서 열려요. 능력치와 전투력이 대전에 쓰여요.</div>
-    </div>
-    <div class="card">
-      <h2>기기</h2>
-      <div id="devices"></div>
-    </div>
-    <div class="row mute"><span id="updated"></span><button id="logout" style="margin-left:auto">로그아웃</button></div>
+    <nav aria-label="Aimon 웹">
+      <button data-view="home" aria-current="page">내 Aimon</button>
+      <button data-view="community">모듈 커뮤니티</button>
+      <button data-view="settings">개인 설정</button>
+    </nav>
+    <section id="home" aria-labelledby="homeTitle">
+      <h2 class="page-title" tabindex="-1" id="homeTitle">내 Aimon</h2>
+      <div class="card hero">
+        <div class="hero-content">
+          <div class="row"><strong class="big" id="pet">Aimon</strong><span class="tag" id="lv"></span></div>
+          <span class="mute" id="power"></span>
+          <div class="bar"><i id="expbar" style="width:0"></i></div><span class="mute" id="exptext"></span>
+        </div>
+        <img src="https://raw.githubusercontent.com/kiiwoom8/aimon/14c371807c5320c433c68c6e92009c0e52d91ec6/assets/species/nyamo/art/nyamo/hubs/sit%404x.png" width="160" height="160" alt="">
+      </div>
+      <section class="card" id="aimonCard">
+        <div class="section-head"><h2>내 아이몬</h2><span class="tag" id="aimonCount"></span></div>
+        <div id="aimons"></div>
+        <div id="aimonAdmin" hidden></div>
+      </section>
+      <div class="panel-grid">
+        <section class="card"><h2>지금 있는 곳</h2><div id="where"></div><p><button data-view="settings">기기 관리 및 소환</button></p></section>
+        <section class="card"><div class="row"><h2>능력치</h2><span class="tag" id="points"></span></div><div class="stats" id="stats"></div></section>
+        <section class="card" id="shopCard">
+          <div class="section-head"><h2>상점</h2><span class="tag" id="coins"></span></div>
+          <div class="mute" id="coinNote"></div><div id="items"></div>
+          <details><summary>코인 내역</summary><div class="led" id="ledger"></div></details>
+          <p class="mute">코인은 내 Aimon에서만 사용할 수 있어요. 현금 교환과 계정 간 이전은 지원하지 않아요.</p>
+        </section>
+        <section class="card"><div class="section-head"><h2>PvP</h2><span class="tag">준비 중</span></div>
+          <div class="row"><span>레이팅 <b id="rating"></b></span><span class="mute" id="record"></span></div></section>
+      </div>
+    </section>
+    <section id="community" hidden aria-labelledby="communityTitle">
+      <h2 class="page-title" tabindex="-1" id="communityTitle">모듈 커뮤니티</h2>
+      <section class="card">
+        <div class="section-head"><h3>공개 모듈</h3><div class="actions"><button type="button" id="catalogRefresh">새로고침</button><button class="p" type="button" id="createModule">모듈 만들기</button></div></div>
+        <p class="mute">제작자가 공개한 바로가기, 타이머, 카운터를 내 Aimon에 설치하세요.</p>
+        <div class="fields">
+          <label class="field" for="catalogSearch">모듈 검색 <input id="catalogSearch" type="search" placeholder="이름, 설명 또는 제작자"></label>
+          <label class="field" for="catalogSort">정렬 <select id="catalogSort"><option value="new">최신순</option><option value="popular">인기순</option><option value="mine">내가 만든 모듈</option></select></label>
+        </div>
+        <p id="catalogNote" class="mute" role="status"></p><div id="catalog" class="catalog-grid"></div>
+      </section>
+      <form id="publisher" class="card" hidden>
+        <div class="section-head"><h3 id="publishTitle">모듈 만들기</h3><button type="button" id="cancelPublish">닫기</button></div>
+        <p class="mute">출시하면 이름, 설명, 제작자명과 모듈 기능이 다른 사용자에게 공개돼요.</p>
+        <div class="fields">
+          <label class="field">모듈 이름<input id="moduleName" maxlength="48" required></label>
+          <label class="field">공개 제작자명<input id="moduleAlias" maxlength="24" required placeholder="예: 냐모 연구소"></label>
+          <label class="field full">설명<textarea id="moduleDesc" rows="2" maxlength="240" required></textarea></label>
+        </div>
+        <fieldset><legend>모듈 기능</legend><div id="actionRows"></div><button type="button" id="addAction">기능 추가</button></fieldset>
+        <button class="p" type="submit" id="publishModule">공개 출시</button>
+      </form>
+    </section>
+    <section id="settings" hidden aria-labelledby="settingsTitle">
+      <h2 class="page-title" tabindex="-1" id="settingsTitle">개인 설정</h2>
+      <section class="card"><div class="section-head"><h3>설치한 커뮤니티 모듈</h3><button data-view="community">모듈 찾기</button></div>
+        <div id="installed" class="catalog-grid"></div></section>
+      <section class="card" id="modCard"><div class="section-head"><h3>기본 모듈</h3><span class="tag">PC</span></div>
+        <div id="mods"></div><p class="mute">이 계정으로 연결한 모든 PC에 적용돼요.</p></section>
+      <section class="card"><h3>내 기기</h3><p class="mute">기기를 골라 소환하거나 해당 기기의 메뉴를 실행하세요.</p><div id="devices"></div></section>
+      <button id="logout">로그아웃</button>
+    </section>
+    <div class="foot mute"><span id="updated"></span></div>
   </div>
 </main>
 <script>
@@ -132,23 +213,49 @@ var aimons = null, aimonsKey = '';
 function store(v) { try { if (v) localStorage.setItem(KEY, v); else localStorage.removeItem(KEY); } catch (e) {} }
 function stored() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
 function $(id) { return document.getElementById(id); }
+function stableHtml(id, html) {
+  var box = $(id);
+  if (box._rendered === html && box.hasChildNodes()) return;
+  var active = box.contains(document.activeElement) ? document.activeElement : null;
+  var controls = 'button,input,select,summary';
+  var identity = function (el) { return el.id || JSON.stringify(el.tagName === 'SUMMARY' ? el.parentNode.dataset : el.dataset); };
+  var key = active && identity(active);
+  box.innerHTML = html; box._rendered = html;
+  if (active) {
+    var next = Array.from(box.querySelectorAll(controls)).find(function (el) { return identity(el) === key; });
+    if (next) next.focus({preventScroll:true});
+  }
+}
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function say(t) { $('msg').textContent = t || ''; }
 function ago(ms) { var m = Math.floor(ms / 60000); if (m < 1) return '방금'; if (m < 60) return m + '분 전'; if (m < 2880) return Math.floor(m / 60) + '시간 전'; return Math.floor(m / 1440) + '일 전'; }
 
-/* refused(error) runs when the server answered with an error; a lost connection runs neither callback */
-function call(fn, args, done, refused) {
+/* A lost response can leave a mutation committed. Its caller can keep the same retry key. */
+function call(fn, args, done, refused, lost) {
+  var requestToken = token;
   google.script.run.withSuccessHandler(function (r) {
+    if (token !== requestToken) return;
     if (r && r.ok) { done(r.v); return; }
     var e = (r && r.error) || 'internal: 응답 없음';
     if (/^auth:/.test(e)) { token = null; store(null); showLogin(); }
     say(e.replace(/^[a-z_]+:\s*/, ''));
     if (refused) refused(e);
-  }).withFailureHandler(function (e) { say('서버에 연결하지 못했어요: ' + (e && e.message || e)); })
+  }).withFailureHandler(function (e) {
+    if (token !== requestToken) return;
+    say('서버에 연결하지 못했어요. 잠시 후 다시 시도하세요.');
+    if (lost) lost(e); else if (refused) refused(e);
+  })
     .webApi(token, fn, args || []);
 }
 
-function showLogin() { $('app').hidden = true; $('login').hidden = false; $('who').textContent = ''; if (timer) clearInterval(timer); timer = null; aimonsKey = ''; }
+function showLogin() {
+  $('app').hidden = true; $('login').hidden = false; $('who').textContent = '';
+  clearInterval(timer); timer = null; busy = false; modBusy = false; keyWait = false;
+  shop = null; shopKey = ''; pendingReq = {}; last = null; openMenus = {};
+  ['devices','mods','items','ledger'].forEach(function (id) { $(id).replaceChildren(); });
+  aimonsKey = ''; aimons = null;
+  clearCommunity();
+}
 
 function signedIn(v) {
   token = v.token; store(token); render(v.status);
@@ -161,7 +268,8 @@ function refresh() {
 }
 
 function render(s) {
-  last = s; say('');
+  var first = !last; last = s;
+  if (first) { say(''); selectView(selectedView, false); }
   $('login').hidden = true; $('app').hidden = false;
   $('who').textContent = s.email;
   $('pet').textContent = s.pet;
@@ -178,13 +286,13 @@ function render(s) {
     html += '<div class="stat"><span>' + esc(s.statNames[k]) + ' <b>' + s.stats[k] + '</b></span>' +
       '<button data-stat="' + k + '"' + (s.points > 0 ? '' : ' disabled') + '>+1</button></div>';
   });
-  $('stats').innerHTML = html;
+  stableHtml('stats', html);
   $('rating').textContent = s.pvp.rating;
   $('record').textContent = s.pvp.wins + '승 ' + s.pvp.losses + '패';
   var p = s.presence, w;
-  if (!p.owner) w = '<span class="mute">아직 어느 기기에도 없어요. 아래에서 소환하세요.</span>';
+  if (!p.owner) w = '<span class="mute">아직 소환된 기기가 없어요.</span>';
   else w = '<span class="here">' + (p.kind === 'pc' ? 'PC ' : '폰 ') + esc(p.name) + '</span>' +
-    (p.shown ? '' : ' <span class="mute">(이동 중)</span>');
+    (p.parked ? ' <span class="mute">(쉬는 중: 다음에 켜는 기기로 와요)</span>' : p.shown ? '' : ' <span class="mute">(이동 중)</span>');
   $('where').innerHTML = w;
   html = '';
   // Running devices first; a summon to one that is off is refused (it would take her off every screen), and two
@@ -196,16 +304,17 @@ function render(s) {
     html += '<div class="dev"><div class="row"><span class="tag">' + (d.kind === 'pc' ? 'PC' : '폰') + '</span><b>' + esc(d.name) + '</b>' +
       (names[d.name] > 1 ? '<span class="mute">#' + esc(d.device.slice(-4)) + '</span>' : '') +
       '<span class="mute">' + (on ? '켜짐' : '꺼짐 · ' + ago(s.now - d.seen)) + '</span>' +
-      (here ? '<span class="here" style="margin-left:auto">Tailmon 여기 있음</span>'
+      (here ? '<span class="here" style="margin-left:auto">지금 여기</span>'
             : '<button class="p" style="margin-left:auto" data-summon="' + esc(d.device) + '"' +
               (on ? '' : ' disabled title="' + (d.kind === 'pc' ? '그 PC에서 Aimon을 켜면 소환할 수 있어요' : '폰 화면을 켜면 그쪽으로 와요') + '"') +
               '>여기로 소환</button>') + '</div>';
     if (d.menu && d.menu.items && d.menu.items.length)
       html += '<details' + (openMenus[d.device] ? ' open' : '') + ' data-dev="' + esc(d.device) + '"><summary>' +
-        (d.kind === 'pc' ? '트레이 메뉴' : '앱 메뉴') + '</summary><div class="menu">' + menu(d.device, d.menu.items) + '</div></details>';
+        (d.kind === 'pc' ? 'PC 메뉴' : '앱 메뉴') + '</summary><div class="menu">' + menu(d.device, d.menu.items) + '</div></details>';
     html += '</div>';
   });
-  $('devices').innerHTML = html;
+  if (!html) html = '<p class="mute">아직 연결한 기기가 없어요. PC 또는 휴대폰에서 같은 Google 계정으로 로그인하세요.</p>';
+  stableHtml('devices', html);
   $('modCard').hidden = !s.modules;   // a server from before the modules
   renderModules(s.modules);
   loadAimons();
@@ -219,8 +328,9 @@ var MODS = [
 ];
 var MODES = { ask: '매번 묻기', screen: '화면 (포인터가 있는 모니터)', window: '앞에 있는 창', aimon: 'Aimon만 (초록 배경)' };
 var mods = null, keyWait = false;
+var modLabels = {vim:'Vim 사용', record:'화면 녹화 사용', record_audio:'PC 소리 녹음', record_cursor:'포인터 녹화'};
 function onoff(k, on, dis) {
-  return '<label class="sw"><input type="checkbox" data-mod="' + k + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + '><span></span></label>';
+  return '<label class="sw"><input type="checkbox" aria-label="' + modLabels[k] + '" data-mod="' + k + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + '><span></span></label>';
 }
 function showKey(t) { return String(t || 'none').replace(/\+([a-z])$/, function (m, c) { return '+' + c.toUpperCase(); }); }
 function renderModules(m) {
@@ -232,9 +342,9 @@ function renderModules(m) {
       onoff(d.k, m[d.k]) + '</div>';
     if (d.k === 'record' && m.record) {
       h += '<div class="opts"><span>단축키</span><button class="keybtn" id="recKey">' + esc(showKey(m.record_hotkey)) + '</button>' +
-        '<span>녹화 대상</span><select data-mod="record_mode">' + Object.keys(MODES).map(function (x) {
+        '<span>녹화 대상</span><select aria-label="녹화 대상" data-mod="record_mode">' + Object.keys(MODES).map(function (x) {
           return '<option value="' + x + '"' + (m.record_mode === x ? ' selected' : '') + '>' + MODES[x] + '</option>'; }).join('') + '</select>' +
-        '<span>초당 프레임</span><select data-mod="record_fps">' + [15, 24, 30, 60].map(function (x) {
+        '<span>초당 프레임</span><select aria-label="초당 프레임" data-mod="record_fps">' + [15, 24, 30, 60].map(function (x) {
           return '<option value="' + x + '"' + (Number(m.record_fps) === x ? ' selected' : '') + '>' + x + '</option>'; }).join('') +
           ([15, 24, 30, 60].indexOf(Number(m.record_fps)) < 0 ? '<option selected value="' + m.record_fps + '">' + m.record_fps + '</option>' : '') + '</select>' +
         '<span>PC 소리</span>' + onoff('record_audio', m.record_audio) +
@@ -242,7 +352,7 @@ function renderModules(m) {
     }
     h += '</div>';
   });
-  $('mods').innerHTML = h;
+  stableHtml('mods', h);
 }
 var modBusy = false;
 function setModule(patch) {
@@ -285,7 +395,7 @@ document.addEventListener('click', function (e) {
   say('');
 }, true);
 
-function loadShop() { call('shop', [], renderShop); }
+function loadShop() { call('shop', [], renderShop, function () { shopKey = ''; }); }
 
 /* 내 아이몬: every Aimon the account owns, the active one marked; eggs show a hatch countdown */
 function loadAimons() { call('aimons', [], renderAimons); }
@@ -390,7 +500,7 @@ function buy(id) {
     renderShop(v);
     say(v.repeat ? '이미 산 거예요. 코인은 한 번만 나갔어요.' : it.name + ' 완료. 남은 코인 ' + v.coins + '.');
     shopKey = ''; refresh(); loadAimons();   // an egg shows up in 내 아이몬
-  }, function () { delete pendingReq[id]; loadShop(); });
+  }, function () { delete pendingReq[id]; loadShop(); }, function () { loadShop(); });
 }
 
 var openMenus = {};
@@ -399,7 +509,7 @@ function menu(dev, items) {
   items.forEach(function (it) {
     if (it.s) { h += '<hr>'; return; }
     if (it.k) { h += '<div class="subt">' + (it.c ? '✓ ' : '') + esc(it.t) + '</div><div class="sub">' + menu(dev, it.k) + '</div>'; return; }
-    h += '<button data-dev="' + esc(dev) + '" data-item="' + it.id + '"' + (it.x ? ' data-confirm="1"' : '') +
+    h += '<button data-dev="' + esc(dev) + '" data-item="' + esc(it.id) + '"' + (it.x ? ' data-confirm="1"' : '') +
       (it.d ? ' disabled' : '') + '><span class="' + (it.c ? 'chk' : '') + '">' + esc(it.t) + '</span>' +
       (it.a ? '<span class="accel">' + esc(it.a) + '</span>' : '') + '</button>';
   });
@@ -416,12 +526,12 @@ document.addEventListener('click', function (e) {
     b.disabled = true; say('추가하는 중…');
     call('adminAdd', [ln, fm], adminRefresh, function () { b.disabled = false; });
   }
-  else if (b.dataset.stat) { busy = true; b.disabled = true; call('allocate', [b.dataset.stat, 1], function (s) { busy = false; render(s); }); }
-  else if (b.dataset.summon) { b.disabled = true; say('소환하는 중…'); call('summon', [b.dataset.summon], function (s) { render(s); say('곧 나타나요.'); }, function () { b.disabled = false; }); }
+  else if (b.dataset.stat) { busy = true; b.disabled = true; call('allocate', [b.dataset.stat, 1], function (s) { busy = false; b.disabled = false; render(s); }, function () { busy = false; b.disabled = false; refresh(); }); }
+  else if (b.dataset.summon) { b.disabled = true; say('소환하는 중…'); call('summon', [b.dataset.summon], function (s) { b.disabled = false; render(s); say('곧 나타나요.'); }, function () { b.disabled = false; }); }
   else if (b.dataset.item) {
     if (b.dataset.confirm && !confirm('"' + b.textContent + '" 을(를) 실행할까요?')) return;
     b.disabled = true; say('보내는 중…');
-    call('command', [b.dataset.dev, Number(b.dataset.item)], function () { say('보냈어요. 기기에서 곧 실행돼요.'); setTimeout(refresh, 2500); });
+    call('command', [b.dataset.dev, Number(b.dataset.item)], function () { b.disabled = false; say('보냈어요. 기기에서 곧 실행돼요.'); setTimeout(refresh, 2500); }, function () { b.disabled = false; });
   } else if (b.id === 'logout') { call('logout', [], function () {}); token = null; store(null); showLogin(); }
 });
 document.addEventListener('toggle', function (e) {
@@ -437,15 +547,19 @@ document.addEventListener('change', function (e) {
 });
 document.addEventListener('visibilitychange', refresh);
 
+</script>
+<?!= HtmlService.createHtmlOutputFromFile('community').getContent() ?>
+<script>
 google.script.url.getLocation(function (loc) {
   var h = String(loc.hash || ''), q = {};
   h.replace(/^#/, '').split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) q[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); });
   if (h) { try { google.script.history.replace(null, {}, ''); } catch (e) {} }
   wantShop = q.p === 'shop';   // the apps' 상점 button: <page>#c=<code>&p=shop
-  if (q.c) { say('들어가는 중…'); call('code', [q.c], signedIn); return; }
-  if (q.g) { say('들어가는 중…'); call('google', [q.g, q.ts, q.s], signedIn); return; }
+  if (q.p === 'community' || q.p === 'settings') selectedView = q.p;
+  if (q.c) { say('들어가는 중…'); call('code', [q.c], signedIn, showLogin); return; }
+  if (q.g) { say('들어가는 중…'); call('google', [q.g, q.ts, q.s], signedIn, showLogin); return; }
   token = stored();
-  if (token) { call('status', [], function (s) { render(s); timer = setInterval(refresh, 5000); }); }
+  if (token) { call('status', [], function (s) { render(s); timer = setInterval(refresh, 5000); }, function () { showLogin(); }); }
   else showLogin();
 });
 </script>

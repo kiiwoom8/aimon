@@ -42,9 +42,9 @@ import org.json.JSONObject;
 
 /* Runs the shared pet core on the main thread. Network workers use the account selected in Aimon.
    Never on two screens (docs/SERVER.md "Presence"), fail closed: she shows only while this phone is signed in with
-   Google, owns her, the presence says `clear` (the last holder walked off and released her, or its lease ran out) and
-   a reply confirmed the lease less than lease - 30 s ago, counted from when that request was sent. Losing her walks
-   her off; once she is off screen the phone releases her to the next holder. The phone also publishes its menu
+   Google, owns her, the presence says `clear` (the last holder disappeared and released her, or its lease ran out) and
+   a reply confirmed the lease less than lease - 30 s ago, counted from when that request was sent. A handoff fades
+   her out; once she is off screen the phone releases her to the next holder. The phone also publishes its menu
    (m-android-<id>) for the web page and runs the commands the page sends (c-android-<id>). */
 public class TailmonService extends Service {
     static final String ON = "com.kiiwoom8.aimon.TAILMON_ON", SEND = "com.kiiwoom8.aimon.TAILMON_SEND",
@@ -80,6 +80,7 @@ public class TailmonService extends Service {
     private long lastFrame;
     private long shownMs, shownAt;        // exp: ms she was on the lit screen since the last report
     private long validUntil;              // elapsedRealtime until which a reply confirmed her lease here
+    private long hiddenLeaseSeq = -1;     // a local deadline hid her during this ownership
     private long lastRenew;               // elapsedRealtime of the last renew sent
     private static final long RENEW_SOON_MS = 20000, RENEW_RETRY_MS = 5000;   // as tailmon_presence.c
     private boolean releaseDue;           // the presence names this phone as `from`, not released yet
@@ -105,7 +106,7 @@ public class TailmonService extends Service {
         start(c, ON);
     }
 
-    /** 소환: the pet comes to this phone (she walks off the PC first) */
+    /** 소환: the pet comes to this phone (she disappears from the PC first) */
     static void summon(Context c) {
         prefs(c).edit().putBoolean("on", true).apply();
         start(c, SUMMON);
@@ -217,7 +218,12 @@ public class TailmonService extends Service {
         public void onReceive(Context c, Intent i) {
             String a = i.getAction();
             if (Intent.ACTION_SCREEN_OFF.equals(a)) {
+                // Park her: hide now and give up the lease, so the PC (or this phone again) takes her at once
+                // instead of waiting for the lease to run out (Kim 2026-12-02: "switching between pc and mobile
+                // should be fast"). The screen is dark: no animation.
+                if (present) park();
                 screenOn = false;
+                if (!present && attached) hide();
                 polling = false;
                 ++pollGen;
                 if (poller != null) poller.interrupt();
@@ -226,8 +232,10 @@ public class TailmonService extends Service {
             } else if (Intent.ACTION_SCREEN_ON.equals(a)) {
                 screenOn = true;
                 // no confirmed lease while the screen was off: gone at once, back when a reply confirms her
-                if (present && android.os.SystemClock.elapsedRealtime() >= validUntil) { present = false; hide(); }
-                get();
+                if (present && android.os.SystemClock.elapsedRealtime() >= validUntil) expireLease();
+                // the screen came on: take her if nobody holds her (a PC that slept or locked parked her); the
+                // server refuses `wake` while another device holds a live lease, so a PC in use keeps her
+                if (Account.signedIn(TailmonService.this)) wake(); else get();
                 online();
                 if (attached) startLoop();
             } else if (Intent.ACTION_USER_PRESENT.equals(a)) {
@@ -252,6 +260,8 @@ public class TailmonService extends Service {
         if (poller != null) poller.interrupt();
         me = Account.device(this);
         doc = null;
+        hiddenLeaseSeq = -1;
+        validUntil = 0;
         present = false;
         releaseDue = false;
         menuSent = "";
@@ -261,7 +271,7 @@ public class TailmonService extends Service {
     }
 
     private void call(String fn, JSONArray args) {
-        if (!screenOn || destroyed) return;
+        if (destroyed || (!screenOn && !"release".equals(fn) && !"park".equals(fn))) return;
         final String requestedBy = Account.device(this);
         net.post(() -> {
             try {
@@ -292,6 +302,25 @@ public class TailmonService extends Service {
 
     private void summonHere() { call("summon", new JSONArray().put("")); }
 
+    private long lastWake;
+
+    /** claim her only if nobody holds her (`wake`, docs/SERVER.md "Presence"), at most every 3 s */
+    private void wake() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - lastWake < 3000) return;
+        lastWake = now;
+        call("claim", new JSONArray().put("wake").put(""));
+    }
+
+    /** the screen goes off while she is here: hide her and give up the lease (`park`) */
+    private void park() {
+        call("park", new JSONArray().put(brain.state()).put(takeShown()));
+        hiddenLeaseSeq = doc == null ? -1 : doc.optLong("seq");
+        present = false;
+        validUntil = 0;
+        hide();
+    }
+
     /** off this screen and the presence still waits for this phone: let the next holder show her */
     private void releaseIfDue() {
         if (releaseDue && !attached && !present) {
@@ -317,7 +346,7 @@ public class TailmonService extends Service {
                 call("renew", new JSONArray().put(doc.optLong("seq")).put(brain.state()).put(takeShown()));
             }
             // fail closed: no confirmed lease (offline), no pet; an offline holder leaves before anyone else may show her
-            if (present && now >= validUntil) leave();
+            if (present && now >= validUntil) expireLease();
             publishMenu(false);
             if (!destroyed) main.postDelayed(this, 1000);
         }
@@ -472,22 +501,36 @@ public class TailmonService extends Service {
             long left = d.optLong("lease") - d.optLong("now") - MARGIN_MS;
             if (sent > 0 && left > 0) validUntil = sent + left;
             boolean valid = android.os.SystemClock.elapsedRealtime() < validUntil;
-            if (d.optBoolean("clear") && valid && !present && Account.signedIn(this)) arrive(d.opt("state"));
+            if (d.optBoolean("clear") && valid && !present && screenOn && Account.signedIn(this)) {
+                arrive(d.opt("state"), d.optLong("seq") == hiddenLeaseSeq);
+                hiddenLeaseSeq = -1;
+            }
         } else {
             validUntil = 0;
+            hiddenLeaseSeq = -1;
             if (present) leave();
             releaseIfDue();
             // nobody holds her and the phone is in use: take her
             if (d.optString("owner").isEmpty() && sent > 0 && screenOn) claim("first");
+            // the holder parked her (a PC that slept, locked or turned its display off) or let its lease run out
+            // while this phone's screen is on: take her now
+            else if (sent > 0 && screenOn && Account.signedIn(this)
+                    && (d.optBoolean("parked") || d.optLong("lease") <= d.optLong("now"))) wake();
         }
         refreshNotification();
     }
 
-    /* she walks in from the side she left by and continues from the shared state (the core does the walk) */
-    private void arrive(Object state) {
+    private void expireLease() {
+        hiddenLeaseSeq = doc == null ? -1 : doc.optLong("seq");
+        present = false;
+        hide();
+    }
+
+    /* Animate only ownership changes. A renewed local lease restores the same spot. */
+    private void arrive(Object state, boolean resume) {
         if (!Settings.canDrawOverlays(this)) return;
         present = true;
-        brain.arrive(state);
+        if (resume) brain.resumeHere(); else brain.arrive(state);
         ensureView();
         lp.x = brain.x();
         lp.y = brain.y();
@@ -499,16 +542,16 @@ public class TailmonService extends Service {
         startLoop();
     }
 
-    /* she walks off the nearest side edge; the window goes away when the core says she is gone */
+    /* Release after the last visible frame. A dark screen needs no animation. */
     private void leave() {
         present = false;
         bubble.dismiss(true);
         brain.leave();
-        if (attached) startLoop();
-        if (!brain.live()) hide();
+        if (attached && screenOn && brain.live()) startLoop(); else hide();
     }
 
     private void hide() {
+        brain.vanish();
         bubble.dismiss(false);
         if (attached) { try { wm.removeView(view); } catch (Exception ignored) {} attached = false; }
         stopLoop();
@@ -550,11 +593,12 @@ public class TailmonService extends Service {
     private void tick() {
         if (!attached) { stopLoop(); return; }
         boolean changed = brain.tick();
-        if (!brain.visible()) {   // walked off: gone until she comes back
+        if (!brain.visible()) {   // teleport complete
             if (!present) hide();
             return;
         }
         if (lp.x != brain.x() || lp.y != brain.y()) {
+            if (bubble.isOpen()) bubble.follow(brain.x() - lp.x, brain.y() - lp.y);
             lp.x = brain.x();
             lp.y = brain.y();
             wm.updateViewLayout(view, lp);
@@ -594,6 +638,7 @@ public class TailmonService extends Service {
         /* only her own window is touchable: press, drag and drop her (the core reacts); the rest goes to the app below */
         @Override
         public boolean onTouchEvent(MotionEvent e) {
+            if (!present) return true;
             int what;
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN: singleTouch = true; what = 0; break;
@@ -670,6 +715,11 @@ public class TailmonService extends Service {
         }
 
         @Override public void open(int slot, Uri url) { ShortcutsActivity.open(TailmonService.this, slot, url); }
+
+        @Override public void shown(boolean open) {
+            brain.bubble(open);
+            if (open) startLoop();
+        }
 
         @Override public void action(int kind) {
             switch (kind) {

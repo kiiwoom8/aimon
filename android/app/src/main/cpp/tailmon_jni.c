@@ -28,6 +28,7 @@ typedef struct {
     int32_t frame2;
     uint32_t dissolve;
     int mirrored, mirrored2, painted;
+    int bubble;            // the bubble is open beside her: she holds still (TailmonBrain.bubble)
 } Host;
 
 static uint32_t now_ms(void *u)
@@ -48,6 +49,7 @@ static int local_minutes(void *u)
 }
 
 static void work_area(void *u, TmRect *o) { *o = ((Host *)u)->work; }
+static int bubble_open(void *u) { return ((Host *)u)->bubble; }
 static void screen_bounds(void *u, TmRect *o) { *o = ((Host *)u)->screen; }
 
 static int pointer(void *u, int32_t *x, int32_t *y)
@@ -122,6 +124,7 @@ Java_com_kiiwoom8_aimon_TailmonBrain_nCreate(JNIEnv *env, jclass cls, jbyteArray
     p.work_area = work_area;
     p.screen_bounds = screen_bounds;
     p.pointer = pointer;
+    p.bubble_open = bubble_open;
     p.decompress = inflate_block;
     h->core = tm_core_create(&p);
     if (!h->core) { destroy(h); return 0; }
@@ -232,22 +235,22 @@ Java_com_kiiwoom8_aimon_TailmonBrain_nWork(JNIEnv *env, jclass cls, jlong ptr, j
 /* premultiplied BGRA (0xAARRGGBB) -> Android RGBA_8888 memory (R,G,B,A bytes = 0xAABBGGRR) */
 static inline uint32_t swap_rb(uint32_t v) { return (v & 0xff00ff00u) | ((v >> 16) & 0xffu) | ((v & 0xffu) << 16); }
 
-/* one refresh: out = {visible, x, y}; paints into the bitmap when the picture changed and returns 1 then */
+/* one refresh: out = {visible, x, y, opacity, teleport effect drawing or -1}; paints into the bitmap when the picture changed and returns 1 then */
 JNIEXPORT jint JNICALL
 Java_com_kiiwoom8_aimon_TailmonBrain_nTick(JNIEnv *env, jclass cls, jlong ptr, jobject bitmap, jintArray out)
 {
     Host *h = (Host *)(intptr_t)ptr;
     TmFrame f;
-    jint o[3];
+    jint o[5];
     AndroidBitmapInfo info;
     void *dst;
     int changed, ok, blend, i;
     (void)cls;
     tm_core_tick(h->core, &f);
-    /* the window goes to the pixel anchor (it follows walks, drags and the handoff walk); the core is told so */
-    o[0] = f.visible; o[1] = f.walk_at_x; o[2] = f.walk_at_y;
+    /* the window goes to the pixel anchor (it follows walks and drags); the core is told so */
+    o[0] = f.visible; o[1] = f.walk_at_x; o[2] = f.walk_at_y; o[3] = f.opacity; o[4] = f.fx;
     if (f.visible) tm_core_set_pet_at(h->core, f.walk_at_x, f.walk_at_y);
-    (*env)->SetIntArrayRegion(env, out, 0, 3, o);
+    (*env)->SetIntArrayRegion(env, out, 0, 5, o);
     if (!f.visible) return 0;
     blend = f.frame2 >= 0 && f.dissolve > 0;
     changed = !h->painted || f.frame != h->frame || f.frame2 != h->frame2 || f.mirrored != h->mirrored ||
@@ -321,17 +324,19 @@ Java_com_kiiwoom8_aimon_TailmonBrain_nLoad(JNIEnv *env, jclass cls, jlong ptr, j
 }
 
 JNIEXPORT void JNICALL
-Java_com_kiiwoom8_aimon_TailmonBrain_nLeave(JNIEnv *env, jclass cls, jlong ptr)
+Java_com_kiiwoom8_aimon_TailmonBrain_nLeave(JNIEnv *env, jclass cls, jlong ptr, jboolean teleport)
 {
     (void)env; (void)cls;
-    tm_core_leave(((Host *)(intptr_t)ptr)->core);
+    TmCore *core = ((Host *)(intptr_t)ptr)->core;
+    if (teleport) tm_core_leave(core); else tm_core_vanish(core);
 }
 
 JNIEXPORT void JNICALL
-Java_com_kiiwoom8_aimon_TailmonBrain_nArrive(JNIEnv *env, jclass cls, jlong ptr, jint edge)
+Java_com_kiiwoom8_aimon_TailmonBrain_nArrive(JNIEnv *env, jclass cls, jlong ptr, jboolean teleport)
 {
     (void)env; (void)cls;
-    tm_core_arrive(((Host *)(intptr_t)ptr)->core, edge);
+    TmCore *core = ((Host *)(intptr_t)ptr)->core;
+    if (teleport) tm_core_arrive(core, -1); else tm_core_resume_here(core);
 }
 
 /* The account's pet switches (document `pet`, the PC's [secretary] roam / play): 이동 멈춤 / 자유 이동 keeps
@@ -341,6 +346,15 @@ Java_com_kiiwoom8_aimon_TailmonBrain_nFlags(JNIEnv *env, jclass cls, jlong ptr, 
 {
     (void)env; (void)cls;
     tm_core_set_flags(((Host *)(intptr_t)ptr)->core, 1, 1, roam ? 1 : 0, play ? 1 : 0, 1, 1);
+}
+
+/* The bubble opened or closed beside her: while it is open she stops (a walk brakes to its stride seam) and starts
+   nothing new, as on the PC (Kim 2026-12-02: "when menu is opened (chat bubble), don't let aimon move around") */
+JNIEXPORT void JNICALL
+Java_com_kiiwoom8_aimon_TailmonBrain_nBubble(JNIEnv *env, jclass cls, jlong ptr, jboolean open)
+{
+    (void)env; (void)cls;
+    ((Host *)(intptr_t)ptr)->bubble = open ? 1 : 0;
 }
 
 /* 제자리로: put her at (x, y) and make it her home, as the PC bubble does */

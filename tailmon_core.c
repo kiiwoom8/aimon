@@ -260,11 +260,11 @@ struct TmCore {
     BOOL saying_goodbye;
 
     /* device handoff */
-    int leaving;     /* walking off an edge */
-    int arriving;    /* walking in from an edge */
-    int leave_edge;
-    int gone;        /* off-screen and quiet */
-    double leave_target_x, leave_target_y;
+    int teleport;    /* -1 teleporting out, +1 teleporting in, 0 at rest */
+    DWORD teleport_started;
+    int teleport_from; /* the out-timeline position (ms) when this direction started (a reversal continues it) */
+    int gone;
+    TmFrame last_picture; /* a departure dissolves the exact drawing on screen */
 
     /* saved-state / handoff helper */
     int initialized;
@@ -357,7 +357,6 @@ static void tm_clamp_anchor(TmCore *c);
 static BOOL sleepy_state(TmCore *c);
 static BOOL pet_available(TmCore *c, DWORD now);
 static void react(TmCore *c, int action);
-static int tm_handoff_step(TmCore *c, DWORD now);
 static void tm_touch_lift(TmCore *c, DWORD now);
 static DWORD tm_animation_now(TmCore *c);
 
@@ -2550,8 +2549,8 @@ static void tm_refresh_bounds(TmCore *c, DWORD now)
     if (w.left == c->work.left && w.top == c->work.top && w.right == c->work.right && w.bottom == c->work.bottom)
         return;
     c->work = w;
-    /* a handoff walk and a held pet place her themselves; both end with a clamp */
-    if (c->gone || c->leaving || c->arriving || c->pressed || c->dragging) return;
+    /* a teleport and a held pet place her themselves; both end with a clamp */
+    if (c->gone || c->teleport || c->pressed || c->dragging) return;
     if (c->pet_motion.state == PET_WALK) wait_to_roam(c, now, 1500);   /* its goal may lie outside now */
     tm_clamp_anchor(c);
     c->home = c->pet_at = c->walk_at = c->anchor;
@@ -2727,7 +2726,6 @@ static void sp_desire(TmCore *c, const struct TmSpecies *s, DWORD now, int *hub,
 {
     *act = -1;
     *key = 0;
-    if (c->leaving || c->arriving) { *hub = HUB_WALK; return; }
     if (c->dragging || (c->pressed && now - c->press_started >= 160)) { *hub = HUB_HANG; return; }
     *hub = HUB_STAND;
     if (c->saying_goodbye) {   /* a normal quit: she waves */
@@ -2773,13 +2771,12 @@ static void sp_start(TmCore *c, struct TmSpecies *s, int clip, DWORD now)
     /* A walk or run cycle is played by distance while the brain walks: at the walk's cruise speed it runs at the
        drawn timing, it slows down with her when she brakes, and it never steps on the spot once she stands. */
     s->walk_gait = s->clip[clip].loop && s->clip[clip].from == HUB_WALK && c->pet_motion.state == PET_WALK &&
-                   !c->leaving && !c->arriving && c->pet_motion.cruise > 0;
+                   c->pet_motion.cruise > 0;
     s->walk_d0 = c->pet_motion.traveled;
     s->finishing = 0;
     /* On screen her facing changes only through the drawn turn, which starts from the facing shown and ends as its
        mirror; every other clip keeps the facing shown (the picture code turns her at the standing hub when the brain
-       wants the other way). Off screen, walking in or out at an edge, she simply faces as the brain says. */
-    if (c->arriving || c->leaving) s->shown_mirror = c->pet_motion.face_right;
+       wants the other way). */
     s->cur_mirror = s->shown_mirror;
     if (turning) s->shown_mirror = !s->shown_mirror;
     s->loops = 0;
@@ -2945,7 +2942,7 @@ static void tm_species_picture(TmCore *c, DWORD now, int pinned, TmFrame *out)
     out->mirrored = s->cur_mirror;
 }
 
-void tm_core_tick(TmCore *c, TmFrame *out)
+static void tm_life_frame(TmCore *c, TmFrame *out)
 {
     DWORD now;
     POINT pointer = {INT_MIN / 2, INT_MIN / 2};
@@ -2967,30 +2964,7 @@ void tm_core_tick(TmCore *c, TmFrame *out)
         out->cue.pose = no_cue.pose; out->cue.duration = no_cue.duration; out->cue.next = no_cue.next; out->cue.phase = no_cue.phase; out->cue.routine = no_cue.routine;
         return;
     }
-    /* the leave/arrive motion drives the anchor itself */
-    if (tm_handoff_step(c, now)) {
-        out->visible = 1;
-        out->x = c->pet_at.x;
-        out->y = c->pet_at.y;
-        out->walk_at_x = c->anchor.x;
-        out->walk_at_y = c->anchor.y;
-        out->walk_x = c->walk_x;
-        out->walk_y = c->walk_y;
-        out->state = c->pet_motion.state;
-        if (c->species) {
-            tm_species_picture(c, now, FALSE, out);
-        } else {
-            /* walking off or in: show the walk animation at her own gait */
-            PoseCue cue = animated_pose(c, now);
-            int key = pose_key_for(c, cue.pose);
-            out->cue.pose = cue.pose; out->cue.duration = cue.duration;
-            out->cue.next = cue.next; out->cue.phase = cue.phase; out->cue.routine = cue.routine;
-            out->key = key;
-            tm_select_picture(c, cue, key, out);
-        }
-        return;
-    }
-    hints = tm_cb_hint(c) != 0;
+    hints = !c->teleport && tm_cb_hint(c) != 0;
     have_pointer = tm_cb_pointer(c, &pointer);
     if (!have_pointer) {
         pointer.x = INT_MIN / 2;
@@ -2998,7 +2972,7 @@ void tm_core_tick(TmCore *c, TmFrame *out)
     }
 
     if (hints) c->last_hint = now;
-    pinned = !c->dragging && now - c->last_hint < 400 &&
+    pinned = !c->teleport && !c->dragging && now - c->last_hint < 400 &&
              (hints || (LONG)(now - c->pulse) > (LONG)(now - c->last_hint));
 
     if (pinned) {
@@ -3027,7 +3001,7 @@ void tm_core_tick(TmCore *c, TmFrame *out)
             out->state = c->pet_motion.state;
             return;
         }
-    } else if (!c->saying_goodbye && !c->leaving && !c->arriving) {
+    } else if (!c->saying_goodbye && !c->teleport) {
         receive_command(c, now);
         advance_pet(c, now, pointer);
     }
@@ -3311,160 +3285,126 @@ void tm_core_pause(TmCore *c, uint32_t paused_ms)
 }
 
 
-/* ---- device handoff motion (leave / arrive) ---- *
- * Self contained: it moves the anchor at the walk's speed and draws the walk
- * animation through pet_motion.state == PET_WALK, without the brain's random
- * walk. The brain is quiet until it finishes. */
+/* The teleport (Kim 2026-12-02: "add new animation of teleporting ... for faster transition"): one timeline u of
+ * TM_TELEPORT_FX_MS, played forwards to leave and backwards to arrive, so a reversal mid-way continues from the
+ * same picture. Over it the effect layer (docs/ANIMATION.md 6: light sprites drawn above the body, the same for every
+ * form) gathers sparkles into a column of light that bursts; the body keeps its drawing, place and size and only
+ * fades, under the column (u 100..280 ms). It depends on elapsed time, so a delayed display frame cannot postpone
+ * the release or slow the effect. */
+#define TM_TELEPORT_FADE_FROM 100
+#define TM_TELEPORT_FADE_TO   280
 
-static double tm_walk_speed_px(TmCore *c) { return (double)tm_px(c, 55) / 1000.0; } /* px per ms */
-
-static void tm_handoff_begin_walk(TmCore *c, double target_x, double target_y)
+static int teleport_u(TmCore *c, DWORD now)
 {
-    c->pet_motion.state = PET_WALK;
-    c->pet_motion.started = tm_now(c);
-    c->pet_motion.origin.x = c->pet_motion.goal.x = 0;
-    c->pet_motion.goal.x = (LONG)lround(target_x);
-    c->pet_motion.goal.y = (LONG)lround(target_y);
-    c->pet_motion.fast = FALSE;
-    c->pet_motion.gait = 0.0;
-    c->pet_motion.face_right = target_x > c->anchor.x;
-    c->pet_motion.left = !c->pet_motion.face_right;
-    c->walk_x = c->anchor.x;
-    c->walk_y = c->anchor.y;
-    c->leave_target_x = target_x;
-    c->leave_target_y = target_y;
-    if (c->species) {
-        struct TmSpecies *s = c->species;
-        int walk = sp_find(s, "walk");
-        if (walk >= 0) {
-            s->hub = HUB_WALK;
-            sp_start(c, s, walk, c->pet_motion.started);
-        }
+    int elapsed = (int)(now - c->teleport_started);
+    if (elapsed < 0) elapsed = 0;
+    if (elapsed > TM_TELEPORT_FX_MS) elapsed = TM_TELEPORT_FX_MS;
+    return clamp(c->teleport < 0 ? c->teleport_from + elapsed : c->teleport_from - elapsed, 0, TM_TELEPORT_FX_MS);
+}
+
+static int teleport_opacity(int u)
+{
+    double k;
+    if (u <= TM_TELEPORT_FADE_FROM) return 255;
+    if (u >= TM_TELEPORT_FADE_TO) return 0;
+    k = 1.0 - (double)(u - TM_TELEPORT_FADE_FROM) / (TM_TELEPORT_FADE_TO - TM_TELEPORT_FADE_FROM);
+    return clamp((int)lround(255.0 * k * k * (3.0 - 2.0 * k)), 1, 254);
+}
+
+void tm_core_tick(TmCore *c, TmFrame *out)
+{
+    DWORD now = tm_now(c);
+    int u = c->teleport ? teleport_u(c, now) : 0, fx = -1;
+    if (c->teleport < 0 && u >= TM_TELEPORT_FX_MS) tm_core_vanish(c);
+    if (c->teleport > 0 && u <= 0) {
+        c->teleport = 0;
+        c->pet_motion.last_frame = now;
     }
+    if (c->teleport && u < TM_TELEPORT_FX_MS && (c->teleport < 0 || u > 0))
+        fx = clamp(u * TM_TELEPORT_FX_FRAMES / TM_TELEPORT_FX_MS, 0, TM_TELEPORT_FX_FRAMES - 1);
+    if (c->teleport < 0 && c->last_picture.visible) {
+        *out = c->last_picture;
+        out->pinned = 0;
+    } else {
+        tm_life_frame(c, out);
+        if (out->visible && !(out->pinned && (!c->hint_animate || !c->animate) && c->last_picture.visible))
+            c->last_picture = *out;
+    }
+    out->opacity = out->visible ? teleport_opacity(u) : 0;
+    out->fx = out->visible ? fx : -1;
+}
+
+static void cancel_transfer_input(TmCore *c)
+{
+    c->idle_motion.routine = c->idle_motion.bridge = 0;
+    c->plan.routine = 0;
+    c->reaction = REACT_NONE;
+    c->command_pose = c->pending_command = 0;
+    c->hint_waiting = FALSE;
+    c->planned_behaviour = -1;
+    c->pet_motion.distance = 0.0;
+    c->pressed = c->dragging = c->routed_press = c->grab_playing = FALSE;
+    c->saying_goodbye = FALSE;
 }
 
 void tm_core_leave(TmCore *c)
 {
     DWORD now;
-    double target;
-    int left_side;
     tm_ensure_started(c);
+    if (c->gone || c->teleport < 0) return;
     now = tm_now(c);
-    /* stop what she is doing */
-    c->idle_motion.routine = c->idle_motion.bridge = 0;
-    c->plan.routine = 0;
-    c->reaction = REACT_NONE;
-    c->command_pose = 0;
-    c->hint_waiting = FALSE;
-    c->planned_behaviour = -1;
-    c->pet_motion.distance = 0.0;
-    c->pressed = c->dragging = c->routed_press = FALSE;
-    left_side = (c->anchor.x - c->work.left) <= (c->work.right - c->anchor.x);
-    target = left_side ? (double)(c->work.left - c->sprite.size.cx - tm_px(c, 4))
-                       : (double)(c->work.right + tm_px(c, 4));
-    c->leave_edge = left_side ? 0 : 1;
-    c->leaving = 1;
-    c->arriving = 0;
-    c->gone = 0;
-    c->saying_goodbye = FALSE;
-    tm_handoff_begin_walk(c, target, (double)c->anchor.y);
-    c->pet_motion.started = now;
+    c->teleport_from = c->teleport ? teleport_u(c, now) : 0;
+    c->teleport_started = now;
+    c->teleport = -1;
+    cancel_transfer_input(c);
 }
 
 void tm_core_vanish(TmCore *c)
 {
     tm_ensure_started(c);
-    c->idle_motion.routine = c->idle_motion.bridge = 0;
-    c->plan.routine = 0;
-    c->reaction = REACT_NONE;
-    c->command_pose = 0;
-    c->hint_waiting = FALSE;
-    c->planned_behaviour = -1;
-    c->pet_motion.distance = 0.0;
-    c->pressed = c->dragging = c->routed_press = FALSE;
-    c->leave_edge = (c->anchor.x - c->work.left) <= (c->work.right - c->anchor.x) ? 0 : 1;
-    c->leaving = 0;
-    c->arriving = 0;
-    c->saying_goodbye = FALSE;
+    cancel_transfer_input(c);
+    c->teleport = 0;
     c->gone = 1;
+    c->last_picture.visible = 0;
 }
 
 void tm_core_arrive(TmCore *c, int edge)
 {
-    double target;
-    int side;
+    DWORD now;
+    int u;
     tm_ensure_started(c);
-    c->gone = 0;
-    c->leaving = 0;
-    if (edge < 0) side = c->leave_edge;
-    else side = edge ? 1 : 0;
-    c->leave_edge = side;
-    /* just outside that edge, then walk to a spot inside */
-    if (side == 0) {
-        c->anchor.x = c->work.left - c->sprite.size.cx - tm_px(c, 4);
-        target = (double)(c->work.left + tm_px(c, 40));
-    } else {
-        c->anchor.x = c->work.right + tm_px(c, 4);
-        target = (double)(c->work.right - c->sprite.size.cx - tm_px(c, 40));
+    if (c->teleport > 0) return;
+    now = tm_now(c);
+    u = c->teleport < 0 ? teleport_u(c, now) : TM_TELEPORT_FX_MS;
+    /* Normally use the transferred position normalized to the destination's
+       work area. An explicit edge still selects its in-bounds landing spot. */
+    if (edge == 0) c->anchor.x = c->work.left + tm_px(c, 40);
+    if (edge == 1) c->anchor.x = c->work.right - c->sprite.size.cx - tm_px(c, 40);
+    tm_core_resume_here(c);
+    if (c->species) {
+        struct TmSpecies *s = c->species;
+        int hub = sleepy_state(c) ? HUB_LIE : HUB_STAND;
+        int loop = sp_loop_for(s, hub, 0);
+        if (loop >= 0) {
+            s->shown_mirror = c->pet_motion.face_right;
+            s->hub = hub;
+            sp_start(c, s, loop, now);
+        }
     }
-    c->anchor.y = clamp(c->anchor.y, c->work.top + tm_px(c, 10),
-                        c->work.bottom - tm_layout_height(c) - tm_px(c, 10));
-    c->pet_at = c->anchor;
-    c->arriving = 1;
-    tm_handoff_begin_walk(c, target, (double)c->anchor.y);
+    c->teleport_from = u;
+    c->teleport_started = now;
+    c->teleport = 1;
 }
 
 void tm_core_resume_here(TmCore *c)
 {
     DWORD now = tm_now(c);
-    /* a walk off or in still running would finish with her gone (or off screen) while the host shows her */
-    c->leaving = c->arriving = 0;
     tm_clamp_anchor(c);
     tm_core_set_position(c, c->anchor.x, c->anchor.y);
     if (c->pet_motion.state == PET_WALK) wait_to_roam(c, now, 1500);
     c->pet_motion.last_frame = now;
+    c->teleport = 0;
     c->gone = 0;
-}
-
-/* Returns 1 when the handoff owns this tick (leave move or arrive move). */
-static int tm_handoff_step(TmCore *c, DWORD now)
-{
-    double dx, dy, dist, step, sp;
-    if (!c->leaving && !c->arriving) return 0;
-    dx = c->leave_target_x - c->walk_x;
-    dy = c->leave_target_y - c->walk_y;
-    dist = sqrt(dx * dx + dy * dy);
-    if (dist < 1.0) {
-        if (c->leaving) {
-            c->leaving = 0;
-            c->gone = 1;
-            c->anchor.x = (LONG)lround(c->leave_target_x);
-            c->anchor.y = (LONG)lround(c->leave_target_y);
-        } else {
-            c->arriving = 0;
-            c->pet_motion.state = PET_WAIT;
-            c->pet_motion.next = now + 1500;
-            c->pet_motion.gait = 0.0;
-            /* a fresh, valid anchor inside the work area */
-            tm_clamp_anchor(c);
-            c->home = c->anchor;
-        }
-        c->pet_at = c->anchor;
-        return 1;
-    }
-    /* the time since the last step, so the pace is the same at any refresh rate */
-    sp = (double)(now - c->pet_motion.started);
-    if (sp > 50.0) sp = 50.0;
-    step = fmin(dist, tm_walk_speed_px(c) * sp);
-    if (step <= 0) return 1;
-    c->walk_x += dx / dist * step;
-    c->walk_y += dy / dist * step;
-    c->anchor.x = (LONG)lround(c->walk_x);
-    c->anchor.y = (LONG)lround(c->walk_y);
-    c->pet_motion.gait += step / (double)tm_px(c, 7);
-    c->pet_motion.started = now;
-    c->pet_at = c->anchor;
-    return 1;
 }
 
 /* ---- state handoff (JSON) ---- */

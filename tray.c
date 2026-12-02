@@ -425,7 +425,7 @@ void tray_update(void)
             was_locked = locked;
             format_hotkey(&g_cfg.lock_hotkey, hk, 64);
             if (locked)
-                _snwprintf(text, 159, L"Press %s again (or use the tray menu) "
+                _snwprintf(text, 159, L"Press %s again (or use private PC settings on Aimon Web) "
                            L"to unlock.", hk);
             else
                 _snwprintf(text, 159, L"Typing works again.");
@@ -733,7 +733,7 @@ static void append_module_menu(HMENU menu)
     AppendMenuW(menu, MF_STRING | MF_POPUP, (UINT_PTR)sub, L"\ubaa8\ub4c8");
 }
 
-// One [modules] switch from the tray or the web page's device menu; the sync takes it to the account.
+// One [modules] switch from the private device menu; the sync takes it to the account.
 static void toggle_module(const WCHAR *key, int now)
 {
     if (config_save_value(L"modules", key, now ? L"0" : L"1"))
@@ -742,8 +742,8 @@ static void toggle_module(const WCHAR *key, int now)
         tray_balloon(L"Settings problem", L"Could not write the settings file.");
 }
 
-// The tray menu as it is now: shown on a right-click, and mirrored on the web page (tray_menu_json).
-static HMENU build_menu(void)
+// Published only to this account's private web settings. The same live menu validates commands.
+static HMENU build_settings_menu(void)
 {
     HMENU  menu;
     WCHAR  hk[64];
@@ -849,11 +849,18 @@ void tray_show_menu(POINT pt)
         g_last_menu_tick = now;
     }
 
-    // Before the menu takes the front: the window a window recording would take.
+    // Keep the window selection for the recording command in private settings.
     recorder_remember_front(GetForegroundWindow());
-    menu = build_menu();
+    menu = CreatePopupMenu();
     if (!menu)
         return;
+    append_item(menu, IDM_SUMMON, L"Aimon 이 PC로 소환", NULL, FALSE);
+    if (!tailmon_presence_can_summon())
+        EnableMenuItem(menu, IDM_SUMMON, MF_BYCOMMAND | MF_GRAYED);
+    // Also available on first launch: aimon_web_open offers Google sign-in for this PC.
+    append_item(menu, IDM_WEB, L"Aimon 웹 열기", NULL, FALSE);
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    append_item(menu, IDM_QUIT, L"종료", NULL, FALSE);
 
     SetForegroundWindow(g_tray_wnd);
     cmd = (UINT)TrackPopupMenu(menu,
@@ -917,7 +924,7 @@ static void menu_level_json(HMENU menu, AimonBuf *out, int depth)
 
 void tray_menu_json(AimonBuf *out)
 {
-    HMENU menu = build_menu();
+    HMENU menu = build_settings_menu();
     if (!menu) { out->failed = TRUE; return; }
     aimon_buf_str(out, "{\"kind\":\"pc\",\"items\":");
     menu_level_json(menu, out, 0);
@@ -946,7 +953,7 @@ BOOL tray_remote_command(int id)
     HMENU menu;
     BOOL ok;
     if (id <= 0 || id > 0xFFFF) return FALSE;
-    menu = build_menu();
+    menu = build_settings_menu();
     if (!menu) return FALSE;
     ok = menu_has(menu, (UINT)id, 0);
     DestroyMenu(menu);
@@ -1155,7 +1162,7 @@ static void build_help_rows(void)
     }
     if (!g_cfg.module_vim) {
         help_add_header(L"Vim module");
-        help_add_row(L"Off", L"Turn it on in the tray menu (\ubaa8\ub4c8) or on the Aimon web page");
+        help_add_row(L"Off", L"Turn it on in private settings on Aimon Web");
         return;
     }
     help_add_header(L"Global");
@@ -1334,7 +1341,7 @@ static void build_help_rows(void)
             help_add_row(L"Shift twice", L"Open or close the shortcuts (in a text field too)");
         help_add_row(L"1-9 / Esc", L"Open a full-screen shortcut / close the bubble");
         help_add_row(L"Tab / Shift+Tab", L"Move between bubble actions and use Enter to select");
-        help_add_row(L"Right-click", L"Open this same Vim tray menu");
+        help_add_row(L"Right-click", L"Summon Aimon, open Aimon Web or quit");
         help_add_row(L"[secretary] enabled", L"Set to 0 in the settings file to hide the secretary");
         help_add_row(L"[secretary] play", L"Set to 0 to stop exploring, scampers and play with the pointer");
         help_add_row(L"[secretary] smooth", L"Set to 0 to hold each drawing instead of easing every display refresh");

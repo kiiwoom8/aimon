@@ -52,7 +52,7 @@ var A = {
   PAID_ON: false,           // paid coins: off until the payment provider and the legal steps are done (docs/SPECIES.md 9)
   LOGIN_URL: 'https://script.google.com/macros/s/AKfycbytKLFDVf8lfg4mc7qAu3tL1iOmQvhRdsbRYBREpnzQ49c4QyjrSDIiNywo9SsYWzMg/exec',
   WEB_URL: 'https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec',
-  REASONS: { input: 1, unlock: 1, send: 1, lease: 1, first: 1, start: 1, login: 1, summon: 1 },
+  REASONS: { input: 1, unlock: 1, send: 1, lease: 1, first: 1, start: 1, login: 1, summon: 1, wake: 1 },
   KINDS: { pc: 1, android: 1 }
 };
 
@@ -199,6 +199,26 @@ function count_(name, windowMs) {
 
 function googleKey_(email) { return 'g:' + hash_(String(email).trim().toLowerCase()); }
 
+// Call under the script lock after verifying Google's signed address. A web-only account starts with no devices.
+function accountForGoogle_(email, previous) {
+  var key = googleKey_(email), p = props_(), aid = p.getProperty(key);
+  if (aid && read_('a:' + aid)) return aid;
+  var acct = previous && read_('a:' + previous);
+  if (acct && !acct.email) {
+    aid = previous;   // Keep a legacy unsigned device's pet on its first sign-in.
+  } else {
+    do { aid = random_().slice(0, 16); } while (p.getProperty('a:' + aid));
+    acct = { c: Date.now(), devs: {} };
+  }
+  acct.email = email;
+  var records = {};
+  records['a:' + aid] = JSON.stringify(acct);
+  records[key] = aid;
+  p.setProperties(records);
+  bump_(aid);
+  return aid;
+}
+
 function sameHex_(a, b) {   // constant time for equal lengths
   if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
   var d = 0;
@@ -268,7 +288,7 @@ function checkPath_(path) {
 function presence_(aid) {
   return read_(docKey_(aid, 'presence')) || { ver: 2, owner: null, kind: null, name: '', seq: 0, at: 0, lease: 0, reason: null,
     lastPc: null, lastPcName: '', lastAndroid: null, lastAndroidName: '', state: null, exp: 0, expMs: 0, credAt: 0,
-    from: null, fromLease: 0, released: false };
+    from: null, fromLease: 0, released: false, parked: false };
 }
 
 /* the device called the server lately, so it runs and can take her (a phone with its screen off does not call) */
@@ -303,6 +323,7 @@ function handTo_(d, now, acct, to, reason) {
   else if (!live || clear_(d, now)) { d.from = null; d.fromLease = 0; }
   // else: the owner never showed her; `from` (still on a screen) stays the one to wait for
   d.released = false;
+  d.parked = false;
   var dev = acct.devs[to];
   d.owner = to; d.kind = dev.kind; d.name = dev.name;
   d.seq = (Number(d.seq) || 0) + 1; d.reason = held ? reason : 'first'; d.at = now; d.credAt = now;
@@ -373,19 +394,7 @@ var API_ = {
       var L = loginGet_(nonce);
       if (!L || L.exp < now) throw new Error('not_found: this sign-in expired; start it again in Aimon');
       if (L.st === 1) { if (L.e === email) return { email: email }; throw new Error('invalid_argument: this sign-in is already used'); }
-      var aid = props_().getProperty(googleKey_(email));
-      if (aid && !read_('a:' + aid)) aid = null;
-      if (!aid) {
-        var from = L.f ? read_('a:' + L.f) : null;
-        if (from && !from.email) {   // the first sign-in of this address keeps the device's unsigned account
-          aid = L.f; from.email = email; write_('a:' + aid, from);
-        } else {
-          do { aid = random_().slice(0, 16); } while (props_().getProperty('a:' + aid));
-          write_('a:' + aid, { c: now, devs: {}, email: email });
-        }
-        props_().setProperty(googleKey_(email), aid);
-        bump_(aid);
-      }
+      var aid = accountForGoogle_(email, L.f);
       L.st = 1; L.a = aid; L.e = email;
       loginPut_(nonce, L);
       return { email: email };
@@ -501,7 +510,10 @@ var API_ = {
     reason = A.REASONS[reason] ? String(reason) : 'input';
     return presenceWrite_(me, function (d, now) {
       var acct = read_('a:' + me.account);
-      if (!handTo_(d, now, acct, me.device, reason)) d.lease = now + A.LEASE;
+      // `wake` (a phone screen turning on) takes her only from nobody: no owner, a parked one or a lapsed lease
+      // (Kim 2026-12-02: "as soon as the pc goes sleep and i turn on the mobile screen, aimon transfers")
+      if (reason === 'wake' && d.owner && d.owner !== me.device && !d.parked && Number(d.lease) > now) return null;
+      if (!handTo_(d, now, acct, me.device, reason)) { d.lease = now + A.LEASE; d.parked = false; }
       if (st.set) d.state = st.value;
       return d;
     });
@@ -518,7 +530,22 @@ var API_ = {
     });
   },
 
-  /* the device that showed her before (`from`) walked her off its screen: the new holder may show her now */
+  /* the holder is going away (PC sleep, lock or display off; phone screen off): it hid her and gives up its lease
+     now, so the next device that wakes takes her at once instead of waiting up to a minute for the lease to run out.
+     She stays this device's (owner) until another claims her; claiming again here takes the lease back. */
+  park: function (me, stateJson, shownMs) {
+    var st = state_(stateJson);
+    return presenceWrite_(me, function (d, now) {
+      if (d.owner !== me.device) return null;
+      credit_(d, shownMs, now);
+      if (st.set) d.state = st.value;
+      d.lease = now;
+      d.parked = true;
+      return d;
+    });
+  },
+
+  /* the device that showed her before (`from`) hid her on its screen: the new holder may show her now */
   release: function (me) {
     return presenceWrite_(me, function (d) {
       if (d.from !== me.device || d.released) return null;
@@ -563,7 +590,7 @@ var API_ = {
   renew: function (me, seq, stateJson, shownMs) {
     var st = state_(stateJson);
     return presenceWrite_(me, function (d, now) {
-      if (d.owner !== me.device || Number(seq) !== Number(d.seq)) return null;
+      if (d.owner !== me.device || Number(seq) !== Number(d.seq) || d.parked) return null;
       credit_(d, shownMs, now);
       d.lease = now + A.LEASE;
       if (st.set) d.state = st.value;
@@ -1163,7 +1190,7 @@ function status_(aid) {
     power: lv.level * 10 + stats.str * 3 + stats.agi * 2 + stats.int * 2 + stats.vit * 3,
     pvp: { open: false, rating: Number(pv.rating) || 1000, wins: Number(pv.wins) || 0, losses: Number(pv.losses) || 0 },
     presence: { owner: pres.owner, name: pres.name || '', kind: pres.kind || '', shown: !!pres.owner && clear_(pres, now) &&
-      Number(pres.lease) > now },
+      Number(pres.lease) > now, parked: !!pres.parked },
     modules: modules_(aid),
     aimon: activePet_(aid),
     devices: devices
@@ -1184,18 +1211,26 @@ var WEB_ = {
   /* the sign-in page's signed address -> a session */
   google: function (token, a) {
     var email = String(a[0] || '').trim().toLowerCase(), ts = String(a[1] || ''), sig = String(a[2] || '');
-    if (!/^[^@\s]+@[^@\s]+$/.test(email) || Math.abs(Date.now() - Number(ts)) > A.WEB_SIGN_TTL ||
+    if (!/^[^@\s]+@[^@\s]+$/.test(email) || !isFinite(Number(ts)) || Math.abs(Date.now() - Number(ts)) > A.WEB_SIGN_TTL ||
         !sameHex_(sig, hmacHex_('web\n' + email + '\n' + ts)))
       throw new Error('auth: 로그인을 확인하지 못했어요. 다시 로그인하세요');
-    if (cache_().get('wg:' + sig)) throw new Error('auth: 이 로그인 링크는 이미 쓰였어요. 다시 로그인하세요');
-    cache_().put('wg:' + sig, '1', 900);
-    var aid = props_().getProperty(googleKey_(email));
-    if (!aid || !read_('a:' + aid))
-      throw new Error('not_found: ' + email + ' 계정의 Aimon이 아직 없어요. PC나 폰의 Aimon에서 이 계정으로 먼저 로그인하세요');
+    var aid = locked_(function () {
+      if (cache_().get('wg:' + sig)) throw new Error('auth: 이 로그인 링크는 이미 쓰였어요. 다시 로그인하세요');
+      cache_().put('wg:' + sig, '1', 900);
+      return accountForGoogle_(email, null);
+    });
     return { token: newWebSession_(aid), status: status_(aid) };
   },
 
   status: function (token) { return status_(webSession_(token).a); },
+
+  communityList: function (token) { return communityView_(communityIdentity_(token)); },
+  communityPublish: function (token, a) { return communityPublish_(communityIdentity_(token), a[0]); },
+  communityInstall: function (token, a) { return communityInstall_(communityIdentity_(token), a[0], a[1]); },
+  communityRemove: function (token, a) { return communityRemove_(communityIdentity_(token), a[0]); },
+  communityAct: function (token, a) {
+    return communityAct_(communityIdentity_(token), a[0], a[1], a[2], a[3], a[4]);
+  },
 
   logout: function (token) {
     webSession_(token);

@@ -3064,6 +3064,46 @@ sheets. Sonnet browser workers ran the ChatGPT tabs; DeepSeek was tried for the 
   image tool will not mirror a pose on request, so mirror the approved drawing; a stage-0 egg cannot reach 1,000
   distinct images with three short clips (open question to Kim).
 
+### Kim's Command list: a short pet menu, teleport, module community, fast switching (2026-12-02)
+
+Kim's six requests from the z front page, delivered together (an earlier session had started items 1-3):
+- **Right-click menu** (Kim: "move these into aimon web's private settings. the only menus remaining ... summoning
+  aimon, opening web and quit"): right-clicking her or the tray icon shows only **Aimon 이 PC로 소환**, **Aimon 웹 열기**
+  and **종료** (`tray_show_menu`). The full menu (`build_settings_menu`) is still built, published as `m-pc-<id>`
+  and run from Aimon 웹 → 개인 설정 → 내 기기, which validates every command against it.
+- **Teleport** (Kim: "add new animation of teleporting just like maplestory pets ... for faster transition"): the
+  walk off one edge and in from the other is gone. One 360 ms timeline each way (`TM_TELEPORT_FX_MS`): an original
+  light effect from ChatGPT (sparkles, a spiral, a column of light, a burst; 12 drawings, `assets/effects/teleport`,
+  `tools/aimon_fx_sheet.py`) is drawn over her while her body fades in place under the column at its own drawing and
+  size (docs/ANIMATION.md 6). Leaving plays it forwards, arriving backwards, so a reversal mid-way continues from
+  the same picture. It is an effect, not a form: the 1,000-image minimum does not apply. PC: `compose_teleport`
+  fades the premultiplied body into a canvas and draws the strip over it, presented at full opacity; phone: the
+  same strip over the bitmap (`TailmonBrain.draw`). The release time no longer depends on the distance to an edge
+  (the walk took up to several seconds on a wide screen).
+- **Module community** (Kim: "any user can create/release their own module ... need community function and more
+  modern ui"): Aimon 웹 has three tabs (내 Aimon, 모듈 커뮤니티, 개인 설정). Anyone signed in with Google publishes
+  modules made of up to six declarative actions (HTTPS link, timer, counter; no code runs), with a public creator
+  name; releases are immutable and versioned, installs are pinned per account, an update keeps the matching
+  widgets' state, the catalog is searchable and sorts by 최신 / 인기 (install counts, `cm:installs`) / 내가 만든 모듈
+  (`server/Community.js`, `server/community.html`, `tools/community_test.mjs`).
+- **Still while the bubble is open** (Kim: "don't let aimon move around as bubble appearing on different position
+  seems weird"): the core already stopped new behaviours on the PC; the phone never told it (`bubble_open` was NULL
+  in the JNI). Now both do, a walk brakes to its stride seam (8-69 px in `species_sim`) with the bubble following
+  her, and then she stays put (checked for 60 s).
+- **Back closes the bubble on the phone**: the bubble window is focusable (with `FLAG_NOT_TOUCH_MODAL`, so touches
+  outside still reach the app below and close it) and handles `KEYCODE_BACK`.
+- **Fast switching** (Kim: "as soon as the pc goes sleep and i turn on the mobile screen, aimon transfers to the
+  mobile and vice versa"): before, a sleeping PC kept its lease and the phone waited up to 65 s. New server call
+  `park`: the holder that goes away hides her and gives up its lease at once (PC: `TP_EV_AWAY` on sleep, lock and
+  display off; phone: screen off). New claim reason `wake`: a phone screen turning on takes her only from nobody (no
+  owner, parked or lapsed), so it never steals her from a PC in use; a PC in use or waking takes her as soon as the
+  phone parks. The PC claims again when its display comes back on (not at the lock screen) and 소환 on a parked PC
+  claims. `tools/presence_test.mjs` checks it offline; the release and `deploy_server.sh` run it.
+- Deployed with the earlier unpublished server change (device 켜짐/꺼짐, summon only to a running device, `f6b1a83`).
+- Lessons: a host callback left NULL silently disables a core rule on that platform (bubble_open on Android): when
+  a rule lives in the core, check every host passes its input. A lease is a fail-safe, not a handoff: a device that
+  knows it is leaving should say so (`park`) instead of letting the lease run out.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4208,6 +4248,8 @@ last ten are all `worktree-agent-*` into `element-hints`.
   own last claim or renew. A device that is listed is not one that runs (a second copy of Aimon on one PC).
 - **Money and coins are written only by the server**, all documents of one change in one `setProperties` call, and
   every purchase carries a request id so a double click or a retry is answered, not charged twice.
+- **A device that leaves says so** (2026-12-02): sleep, lock, display off and phone screen off `park` her (lease given
+  up at once); `wake` claims only from nobody. Never let a lease run out as the normal handoff.
 
 ### Process (agents and vibe coding)
 

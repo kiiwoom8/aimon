@@ -1643,7 +1643,7 @@ static const WCHAR SHORTCUTS_COMMENT[] =
     L"; Text shortcuts: hold Alt, type the abbreviation, release Alt to\r\n"
     L"; type the text. abbreviation = text; abbreviations are 1-31 letters\r\n"
     L"; or digits. In the text \\n is a new line, \\t a tab, \\s a space (for\r\n"
-    L"; leading/trailing spaces) and \\\\ is a backslash. The tray menu's\r\n"
+    L"; leading/trailing spaces) and \\\\ is a backslash. Private settings on Aimon Web:\r\n"
     L"; \"Text shortcuts...\" rewrites this section.\r\n";
 
 static void appendf(WCHAR *buf, size_t cch, const WCHAR *fmt, ...)
@@ -1715,7 +1715,7 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"; name such as CapsLock, Space, Enter, F13, Comma. Ranges are clamped.\r\n");
 
     appendf(buf, cch, L"\r\n[modules]\r\n");
-    appendf(buf, cch, L"; Aimon's modules: 1 = on, 0 = off. The Aimon web page and the tray menu\r\n");
+    appendf(buf, cch, L"; Aimon's modules: 1 = on, 0 = off. Private settings on Aimon Web\r\n");
     appendf(buf, cch, L"; switch them too, and every PC of your Aimon account follows.\r\n");
     appendf(buf, cch, L"; vim = the keyboard mouse ([general], [mouse], [hints], [shortcuts]).\r\n");
     appendf(buf, cch, L"vim = %d\r\n", d.module_vim ? 1 : 0);
@@ -1752,7 +1752,7 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"; resumes (Alt+P P), so one stray press does nothing; 0 = one press.\r\n");
     appendf(buf, cch, L"pause_tap_ms = %d\r\n", d.pause_tap_ms);
     appendf(buf, cch, L"; Hotkey that locks the keyboard (every key is ignored) and, pressed\r\n");
-    appendf(buf, cch, L"; again, unlocks it. The tray menu can unlock it too. none = disabled.\r\n");
+    appendf(buf, cch, L"; again, unlocks it. Aimon Web can unlock it too. none = disabled.\r\n");
     format_hotkey(&d.lock_hotkey, key, (int)(sizeof(key) / sizeof(key[0])));
     appendf(buf, cch, L"lock_hotkey = %ls\r\n", key);
     appendf(buf, cch, L"; The key that toggles mouse mode: tap toggles, hold for momentary.\r\n");
@@ -1807,7 +1807,7 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"; or type (key by key, for apps that block pasting).\r\n");
     appendf(buf, cch, L"shortcut_method = %ls\r\n", d.shortcut_paste ? L"paste" : L"type");
     appendf(buf, cch, L"; Turn the computer off every day at this time (24-hour clock, such\r\n");
-    appendf(buf, cch, L"; as 23:30). The tray menu's \"Schedule shutdown\" can cancel one day's\r\n");
+    appendf(buf, cch, L"; as 23:30). Private settings on Aimon Web: \"Schedule shutdown\" can cancel one day's\r\n");
     appendf(buf, cch, L"; and also shuts down once, in a while or at a time. none = only that.\r\n");
     if (d.shutdown_at >= 0)
         appendf(buf, cch, L"shutdown_at = %d:%02d\r\n", d.shutdown_at / 60,
@@ -2845,7 +2845,7 @@ BOOL shortcuts_export(const WCHAR *path)
     int i, n = shortcut_count();
 
     ZeroMemory(&out, sizeof(out));
-    wbuf_str(&out, L"; vim mouse text shortcuts. Import them from the tray menu's\r\n");
+    wbuf_str(&out, L"; vim mouse text shortcuts. Import them from private PC settings:\r\n");
     wbuf_str(&out, L"; \"Text shortcuts...\" window.\r\n");
     wbuf_str(&out, L"[shortcuts]\r\n");
     wbuf_str(&out, SHORTCUTS_COMMENT);

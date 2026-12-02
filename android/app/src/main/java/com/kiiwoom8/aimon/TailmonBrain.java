@@ -17,7 +17,7 @@ import java.io.InputStream;
 /* Tailmon's look and behavior for the overlay: the portable core from Aimon (tailmon_core.c, built into
    libtailmon.so with cpp/tailmon_jni.c; contract in tailmon_core.h) with a form's motion pack (docs/SPECIES.md 8).
    Nyamo's pack is the APK asset; any other form's is fetched on demand into filesDir/packs (AimonPacks.java). The
-   core decides where she is (the window follows x/y), what she does, the leave/arrive walks and the state blob
+   core decides where she is (the window follows x/y), what she does, the leave/arrive teleports and the state blob
    handed between devices. Main thread only.
    Without the library or a pack (a missing native asset) she is one still frame that can be dragged, shown and
    hidden. */
@@ -29,7 +29,13 @@ final class TailmonBrain {
     private boolean visible;
     private Bitmap picture;
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
-    private final int[] out = new int[3];
+    private final int[] out = new int[5];
+    private final AssetManager assets;
+    private Bitmap fxSheet;               // the teleport effect strip (assets teleport.png), loaded on first use
+    private boolean fxTried;
+    private int fx = -1;                  // the effect drawing over her now, -1 none
+    private final Paint fxPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private static final int FX_FRAMES = 12;   // tailmon_core.h TM_TELEPORT_FX_FRAMES
     private final Rect work = new Rect(), screen = new Rect();
     private int pressX, pressY, startX, startY;
     private String form = "nyamo";
@@ -45,6 +51,7 @@ final class TailmonBrain {
 
     /** heightPx: her window height; (x, y): where she lives when no state says otherwise */
     TailmonBrain(Context c, int heightPx, Rect work, Rect screen, int x, int y) {
+        assets = c.getAssets();
         this.work.set(work);
         this.screen.set(screen);
         this.x = x;
@@ -168,6 +175,14 @@ final class TailmonBrain {
         visible = out[0] != 0;
         x = out[1];
         y = out[2];
+        if (paint.getAlpha() != out[3]) {
+            paint.setAlpha(out[3]);
+            changed = true;
+        }
+        if (fx != out[4]) {
+            fx = out[4];
+            changed = true;
+        }
         return changed;
     }
 
@@ -180,27 +195,40 @@ final class TailmonBrain {
         return what == 2 && Math.abs(fx - pressX) < 4 && Math.abs(fy - pressY) < 4;
     }
 
-    /** another device took her: she walks off the nearest side; visible turns false when she is gone */
+    /** another device took her: she fades out in place; visible turns false when she is gone */
     void leave() {
-        if (core != 0) nLeave(core);
+        if (core != 0) nLeave(core, true);
         else visible = false;
     }
 
-    /** she comes to this device: continue from the shared state, walk in from the side she left by */
+    void vanish() {
+        if (core != 0) nLeave(core, false);
+        visible = false;
+    }
+
+    void resumeHere() {
+        if (core != 0) { nArrive(core, false); tick(); }
+        else visible = true;
+    }
+
+    /** she comes to this device: continue from the shared state, fade in at the restored position */
     void arrive(Object state) {
         if (core != 0) {
             if (state != null && state != org.json.JSONObject.NULL) {
                 String s = state.toString();
                 if (!s.isEmpty()) nLoad(core, s);
             }
-            nArrive(core, -1);
+            nArrive(core, true);
             tick();
         } else visible = true;
     }
 
-    /** the account's pet switches: roam false keeps her where she is (walks only to leave or arrive);
+    /** the account's pet switches: roam false keeps her where she is;
      *  play false stops exploring, scampers and pointer play (PC [secretary] roam / play) */
     void flags(boolean roam, boolean play) { if (core != 0) nFlags(core, roam, play); }
+
+    /** the bubble is open beside her: she brakes to a stop and starts nothing new until it closes */
+    void bubble(boolean open) { if (core != 0) nBubble(core, open); }
 
     /** 제자리로: put her at (px, py), clamped to the usable screen, and make it her home */
     void place(int px, int py) {
@@ -216,6 +244,26 @@ final class TailmonBrain {
 
     void draw(Canvas canvas, int cw, int ch) {
         if (picture != null) canvas.drawBitmap(picture, null, new Rect(0, 0, cw, ch), paint);
+        if (fx >= 0 && teleportSheet() != null) {
+            int fw = fxSheet.getWidth() / FX_FRAMES;
+            // the cell's width, standing on its bottom edge, over her (its alpha is its brightness)
+            canvas.drawBitmap(fxSheet, new Rect(fx * fw, 0, (fx + 1) * fw, fxSheet.getHeight()),
+                    new Rect(0, ch - cw, cw, ch), fxPaint);
+        }
+    }
+
+    private Bitmap teleportSheet() {
+        if (!fxTried) {
+            fxTried = true;
+            try (InputStream in = assets.open("teleport.png")) {
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                o.inScaled = false;
+                fxSheet = BitmapFactory.decodeStream(in, null, o);
+            } catch (IOException e) {
+                fxSheet = null;   // no sheet: the teleport is a fade only
+            }
+        }
+        return fxSheet;
     }
 
     void close() {
@@ -230,8 +278,9 @@ final class TailmonBrain {
     private static native boolean nTouch(long core, int what, int x, int y);
     private static native String nSave(long core);
     private static native boolean nLoad(long core, String json);
-    private static native void nLeave(long core);
-    private static native void nArrive(long core, int edge);
+    private static native void nLeave(long core, boolean teleport);
+    private static native void nArrive(long core, boolean teleport);
     private static native void nFlags(long core, boolean roam, boolean play);
+    private static native void nBubble(long core, boolean open);
     private static native void nPlace(long core, int x, int y);
 }

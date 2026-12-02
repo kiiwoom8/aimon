@@ -5028,6 +5028,8 @@ static PVOID s_display_note = NULL;  // RegisterPowerSettingNotification handle
 static volatile LONG s_display_state = -1; // last GUID_CONSOLE_DISPLAY_STATE (-1 = none yet, 0 = off)
 static volatile LONG s_session_away;  // locked or disconnected
 
+BOOL input_session_away(void) { return InterlockedCompareExchange(&s_session_away, 0, 0) != 0; }
+
 // The screen is lit and the session is in front (Tailmon's exp counts only then; any thread).
 BOOL input_screen_on(void)
 {
@@ -5066,8 +5068,12 @@ static void display_state_changed(const PowerSettingNote *note)
         return;
     memcpy(&value, note->Data, sizeof(value));
     state = (int)value;
-    if (state == 1 && s_display_state == 0)
+    if (state == 1 && s_display_state == 0) {
         touchpad_came_back();
+        tailmon_session_event(TP_EV_RESUME);   // back at the PC: take her again (unless the session is locked)
+    }
+    if (state == 0 && s_display_state > 0)
+        tailmon_session_event(TP_EV_AWAY);     // the display went off: park her for the phone
     InterlockedExchange(&s_display_state, state);
 }
 
@@ -5079,8 +5085,10 @@ static LRESULT CALLBACK power_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
         display_note_register(hwnd);
         return 0;
     case WM_POWERBROADCAST:
-        if (wp == PBT_APMSUSPEND)
+        if (wp == PBT_APMSUSPEND) {
+            tailmon_session_event(TP_EV_AWAY);   // first: the park is posted before the network goes
             suspend_input();
+        }
         else if (wp == PBT_APMRESUMESUSPEND || wp == PBT_APMRESUMEAUTOMATIC) {
             resume_input();
             touchpad_came_back();
@@ -5093,6 +5101,7 @@ static LRESULT CALLBACK power_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
             wp == (WPARAM)WTS_CONSOLE_DISCONNECT ||
             wp == (WPARAM)WTS_REMOTE_DISCONNECT) {
             InterlockedExchange(&s_session_away, 1);
+            tailmon_session_event(TP_EV_AWAY);
             suspend_input();
         }
         else if (wp == (WPARAM)WTS_SESSION_UNLOCK ||

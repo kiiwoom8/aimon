@@ -75,10 +75,10 @@
  *   between devices.
  *
  * Device handoff motion
- *   tm_core_leave() makes her walk off the nearest horizontal edge and go
- *   quiet (cheap ticks, visible = 0) until tm_core_arrive(edge) puts her just
- *   outside that edge and walks her in, resuming normal life. A temporary
- *   local lease lapse can vanish and resume in place.
+ *   tm_core_leave() teleports her out where she is (TM_TELEPORT_FX_MS: the effect
+ *   layer over her while the body fades at its own size) and goes quiet;
+ *   tm_core_arrive() teleports her in at her restored anchor once the presence
+ *   grants it. A local lease lapse or a park vanishes and resumes at once.
  *
  * Platform callbacks (all optional; NULL means a documented default)
  *   now_ms        monotonic milliseconds; the clock the brain runs on.
@@ -217,7 +217,9 @@ typedef struct {
 
 /* One per-refresh result. */
 typedef struct {
-    int visible;                 /* 0 = draw nothing (walked off / gone quiet) */
+    int visible;                 /* 0 = draw nothing; the host may now release */
+    int opacity;                 /* 0..255, applied to the whole sprite at its usual size */
+    int fx;                      /* teleport effect drawing to draw over her (0..TM_TELEPORT_FX_FRAMES-1), -1 none */
     int32_t x, y;                /* window top-left in px (= at or left of walk) */
     int32_t walk_at_x, walk_at_y;/* the pixel anchor: place the window here (it
                                     follows walks and drags) and feed the placed
@@ -371,12 +373,17 @@ void tm_core_start(TmCore *core, uint32_t now_ms, int32_t x, int32_t y);
 /* Freeze-resume: shift the brain clocks forward by `paused_ms` (hints frozen). */
 void tm_core_pause(TmCore *core, uint32_t paused_ms);
 
-/* Device handoff motion. */
+/* Device handoff motion: a teleport of TM_TELEPORT_FX_MS each way. The effect sheet
+   (assets/effects/teleport, docs/ANIMATION.md 6) has TM_TELEPORT_FX_FRAMES drawings in its
+   leaving order; TmFrame.fx says which one to draw over her, scaled to the cell width and
+   standing on the cell's bottom edge, blended "over" (its alpha is its brightness). */
+#define TM_TELEPORT_FX_FRAMES 12
+#define TM_TELEPORT_FX_MS 360
 void tm_core_leave(TmCore *core);
-/* gone at once (visible = 0 from the next tick), as if she had walked off the nearest side edge: a host that
-   must not show her (not signed in, no confirmed lease) hides without a walk; tm_core_arrive brings her back */
+/* gone at once (visible = 0 from the next tick): a host that
+   must not show her (not signed in, no confirmed lease) hides immediately; tm_core_arrive brings her back */
 void tm_core_vanish(TmCore *core);
-void tm_core_arrive(TmCore *core, int edge); /* -1 nearest saved pos, 0 left, 1 right */
+void tm_core_arrive(TmCore *core, int edge); /* -1 saved pos, 0 left, 1 right */
 void tm_core_resume_here(TmCore *core); /* after vanish, resume at the current anchor */
 
 /* State handoff. save writes <= TM_STATE_MAX bytes (incl. NUL) and returns the

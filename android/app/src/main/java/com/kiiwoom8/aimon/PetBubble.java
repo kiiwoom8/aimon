@@ -16,6 +16,7 @@ import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -40,6 +41,7 @@ final class PetBubble {
         boolean canSend();
         void action(int kind);
         void open(int slot, Uri url);   // ShortcutsActivity.open: the owning app, else this slot's own tab
+        void shown(boolean open);       // the bubble opened / closed: she holds still while it is open
     }
 
     private static final int W = 252, MS = 165;
@@ -87,7 +89,9 @@ final class PetBubble {
         card.tailY = (pet.centerY() - y) / d;
         lp = new WindowManager.LayoutParams(width, WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+                // focusable so the Back button reaches it (Kim 2026-12-02: "enable closing bubble using back button
+                // on mobile"); NOT_TOUCH_MODAL keeps touches outside going to the app below (and closing it)
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.START;
@@ -109,7 +113,19 @@ final class PetBubble {
         }
         attached = true;
         open = true;
+        card.setFocusableInTouchMode(true);
+        card.requestFocus();
+        host.shown(true);
         animate(true);
+    }
+
+    /** she moved while it is open (a walk braking to its stride seam): the bubble keeps beside her */
+    void follow(int dx, int dy) {
+        if (!attached || lp == null || (dx == 0 && dy == 0)) return;
+        baseX += dx;
+        lp.x += dx;
+        lp.y += dy;
+        try { wm.updateViewLayout(card, lp); } catch (RuntimeException ignored) {}
     }
 
     void dismiss(boolean animated) {
@@ -119,6 +135,7 @@ final class PetBubble {
         }
         open = false;
         closedAt = SystemClock.uptimeMillis();
+        host.shown(false);
         if (animated && attached) animate(false);
         else remove();
     }
@@ -127,6 +144,7 @@ final class PetBubble {
         stopAnimation();
         if (attached) { try { wm.removeView(card); } catch (RuntimeException ignored) {} }
         attached = false;
+        if (open) host.shown(false);
         open = false;
         card = null;
     }
@@ -274,6 +292,15 @@ final class PetBubble {
             setOrientation(VERTICAL);
             setWillNotDraw(false);
             setSide(true);
+        }
+
+        /* Back closes the bubble (the app's targetSdk 34 has no predictive back opt-in, so the key arrives here) */
+        @Override public boolean dispatchKeyEvent(KeyEvent e) {
+            if (e.getKeyCode() == KeyEvent.KEYCODE_BACK || e.getKeyCode() == KeyEvent.KEYCODE_ESCAPE) {
+                if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) dismiss(true);
+                return true;
+            }
+            return super.dispatchKeyEvent(e);
         }
 
         /* the card is 226 wide inside the 252-wide window; the 14 px spare goes on her side for the tail */

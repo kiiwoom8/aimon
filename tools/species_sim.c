@@ -71,41 +71,73 @@ static char *read_file(const char *path, size_t *size)
 
 typedef struct { char id[24], from[8], to[8]; int loop; unsigned first, count; long plays; } Clip;
 
-static int check_handoff(TmCore *core, const Clip *walk, int w, int h)
-{
-    TmFrame frame;
-    int edge, t, at, direction;
+static int sim_bubble;   /* the bubble is open beside her (TmPlatform.bubble_open) */
+static int bubble_open(void *u) { (void)u; return sim_bubble; }
 
-    for (edge = 0; edge < 2; ++edge) {
-        at = edge ? SCREEN_W - w - 80 : 80;
+/* The teleport (tailmon_core.c, TM_TELEPORT_FX_MS each way): the same time at an edge and in the middle; the body
+   keeps its drawing, place and size and only fades; the effect drawings run 0..N-1 leaving and N-1..0 arriving. */
+static int check_handoff(TmCore *core, int w, int h)
+{
+    TmFrame frame, held;
+    int side, at, t, alpha, fx, seen, limit = TM_TELEPORT_FX_MS / 16 + 2;
+    for (side = 0; side < 2; ++side) {
+        at = side ? SCREEN_W / 2 : 80;
         tm_core_set_position(core, at, 480);
-        tm_core_press(core, at + w / 2, 480 + h / 2, 0);
+        tm_core_press(core, at + w / 2, 480 + h / 2, 0);   /* the transfer interrupts a grab */
         sim_now += 200;
-        tm_core_tick(core, &frame);   /* the transfer interrupts a grab */
+        tm_core_tick(core, &held);
         tm_core_leave(core);
-        for (direction = 0; direction < 2; ++direction) {
-            if (direction) tm_core_arrive(core, -1);
-            for (t = 0; t < 10; ++t) {
-                sim_now += 16;
-                tm_core_tick(core, &frame);
-                if (!frame.visible || frame.frame < walk->first || frame.frame >= walk->first + walk->count ||
-                    frame.mirrored != (edge != direction)) {
-                    printf("FAIL: %s from edge %d is not walking in the right direction\n",
-                           direction ? "arrival" : "departure", edge);
-                    return 0;
-                }
+        alpha = 255; fx = -1; seen = 0;
+        for (t = 0; t < limit; ++t) {
+            sim_now += 16;
+            tm_core_tick(core, &frame);
+            if (!frame.visible) break;
+            if (frame.opacity > alpha || frame.fx < fx || frame.frame != held.frame || frame.mirrored != held.mirrored ||
+                frame.walk_at_x != held.walk_at_x || frame.walk_at_y != held.walk_at_y) {
+                puts("FAIL: teleport out changed the pose, position, fade or effect direction"); return 0;
             }
-            for (t = 0; t < 600; ++t) {
-                sim_now += 16;
-                tm_core_tick(core, &frame);
-                if (!frame.visible || frame.state != TM_PET_WALK) break;
+            if (frame.fx != fx && frame.fx >= 0) ++seen;
+            alpha = frame.opacity; fx = frame.fx;
+        }
+        if (frame.visible || alpha || fx != TM_TELEPORT_FX_FRAMES - 1 || seen < TM_TELEPORT_FX_FRAMES - 1) {
+            printf("FAIL: teleport out: visible %d, opacity %d, last effect %d, %d effect drawings shown\n",
+                   frame.visible, alpha, fx, seen); return 0;
+        }
+        tm_core_arrive(core, -1);
+        tm_core_tick(core, &frame);
+        if (!frame.visible || frame.opacity) { puts("FAIL: teleport in flashed its first frame"); return 0; }
+        alpha = 0; fx = TM_TELEPORT_FX_FRAMES; seen = 0;
+        for (t = 0; t < limit && (frame.fx >= 0 || frame.opacity < 255 || !t); ++t) {
+            sim_now += 16;
+            tm_core_tick(core, &frame);
+            if (frame.walk_at_x != held.walk_at_x || frame.walk_at_y != held.walk_at_y || !frame.visible ||
+                frame.opacity < alpha || (frame.fx >= 0 && frame.fx > fx)) {
+                printf("FAIL: teleport in tick %d anchor %d/%d vs %d/%d, opacity %d -> %d, effect %d -> %d\n", t,
+                       (int)frame.walk_at_x, (int)frame.walk_at_y, (int)held.walk_at_x, (int)held.walk_at_y, alpha,
+                       frame.opacity, fx, frame.fx); return 0;
             }
-            if (t == 600 || frame.visible != direction) {
-                printf("FAIL: handoff did not finish (%d, %d)\n", edge, direction);
-                return 0;
-            }
+            if (frame.fx >= 0 && frame.fx != fx) ++seen;
+            alpha = frame.opacity; if (frame.fx >= 0) fx = frame.fx;
+        }
+        if (alpha != 255 || frame.fx >= 0 || seen < TM_TELEPORT_FX_FRAMES - 1) {
+            printf("FAIL: teleport in: opacity %d, effect %d at the end, %d effect drawings\n", alpha, frame.fx, seen);
+            return 0;
         }
     }
+    /* Reverse mid-transfer: the picture continues; duplicate notifications cannot restart an effect. */
+    tm_core_leave(core);
+    sim_now += 200;
+    tm_core_tick(core, &held);
+    tm_core_leave(core);
+    tm_core_arrive(core, -1);
+    tm_core_tick(core, &frame);
+    if (frame.opacity != held.opacity || frame.fx != held.fx) { puts("FAIL: reversal jumped"); return 0; }
+    sim_now += 40;
+    tm_core_arrive(core, -1);
+    tm_core_tick(core, &frame);
+    if (frame.opacity < held.opacity || frame.fx > held.fx) { puts("FAIL: arrival restarted"); return 0; }
+    sim_now += TM_TELEPORT_FX_MS;
+    tm_core_tick(core, &frame);
     tm_core_set_position(core, 600, 480);
     tm_core_vanish(core);
     tm_core_tick(core, &frame);
@@ -113,11 +145,48 @@ static int check_handoff(TmCore *core, const Clip *walk, int w, int h)
     sim_now += 10000;
     tm_core_resume_here(core);
     tm_core_tick(core, &frame);
-    if (!frame.visible || frame.walk_at_x != 600 || frame.walk_at_y != 480) {
-        puts("FAIL: same-owner lease recovery moved her");
-        return 0;
+    if (!frame.visible || frame.opacity != 255 || frame.fx != -1 || frame.walk_at_x != 600 || frame.walk_at_y != 480) {
+        puts("FAIL: same-owner lease recovery moved her"); return 0;
     }
-    puts("handoffs walk from both edges; local lease recovery resumes in place");
+    printf("teleport: %d ms per side, %d effect drawings, unchanged scale and anchor, reversible; "
+           "local lease recovery in place\n", TM_TELEPORT_FX_MS, TM_TELEPORT_FX_FRAMES);
+    return 1;
+}
+
+/* An open bubble: she brakes to a stop (at most one stride and its braking distance) and then stays put until it
+   closes (Kim 2026-12-02: "when menu is opened (chat bubble), don't let aimon move around"). */
+static int check_bubble(TmCore *core)
+{
+    TmFrame f;
+    long t, tries = 0;
+    int32_t x0, y0, x1, y1;
+    for (;;) {   /* wait until she walks */
+        sim_now += 1000 / SIM_FPS;
+        tm_core_tick(core, &f);
+        if (f.visible) tm_core_set_pet_at(core, f.walk_at_x, f.walk_at_y);
+        if (f.visible && f.state == TM_PET_WALK) break;
+        if (++tries > 6L * 3600 * SIM_FPS) { puts("bubble: she never walked (skipped)"); return 1; }
+    }
+    x0 = f.walk_at_x; y0 = f.walk_at_y;
+    sim_bubble = 1;
+    for (t = 0; t < 3 * SIM_FPS; ++t) {   /* brake */
+        sim_now += 1000 / SIM_FPS;
+        tm_core_tick(core, &f);
+        if (f.visible) tm_core_set_pet_at(core, f.walk_at_x, f.walk_at_y);
+    }
+    x1 = f.walk_at_x; y1 = f.walk_at_y;
+    for (t = 0; t < 60 * SIM_FPS; ++t) {   /* a minute with the bubble open */
+        sim_now += 1000 / SIM_FPS;
+        tm_core_tick(core, &f);
+        if (f.visible) tm_core_set_pet_at(core, f.walk_at_x, f.walk_at_y);
+        if (f.walk_at_x != x1 || f.walk_at_y != y1) {
+            printf("FAIL: she moved with the bubble open (%d,%d -> %d,%d after %ld ms)\n", (int)x1, (int)y1,
+                   (int)f.walk_at_x, (int)f.walk_at_y, t * 1000 / SIM_FPS);
+            sim_bubble = 0; return 0;
+        }
+    }
+    sim_bubble = 0;
+    printf("bubble: braked %d px, then still for 60 s while open\n", (int)(labs((long)(x1 - x0)) + labs((long)(y1 - y0))));
     return 1;
 }
 
@@ -174,7 +243,7 @@ int main(int argc, char **argv)
     }
     w = cw * 3 / 2; h = ch * 3 / 2;   /* a 150 % screen */
     memset(&p, 0, sizeof(p));
-    p.now_ms = now_ms; p.local_minutes = local_minutes; p.work_area = work_area; p.pointer = pointer; p.decompress = unpack;
+    p.now_ms = now_ms; p.local_minutes = local_minutes; p.work_area = work_area; p.pointer = pointer; p.decompress = unpack; p.bubble_open = bubble_open;
     core = tm_core_create(&p);
     tm_core_set_flags(core, 1, 1, 1, 1, 1, 1);
     tm_core_set_art(core, (1u << TM_ART_SLOTS) - 1u, (1u << TM_ART_SLOTS) - 1u, 1);
@@ -242,13 +311,14 @@ int main(int argc, char **argv)
            hub_seen[0], hub_seen[1], hub_seen[2], hub_seen[3], hub_seen[4]);
     if (jumps) { printf("FAIL: a clip was cut or skipped\n"); ++failures; }
     if (pops) { printf("FAIL: a clip started at another hub than the last one ended\n"); ++failures; }
-    /* an egg (no walk clip, egg_idle: docs/ANIMATION.md 1) stands where it is: only its standing hub, no handoff walk */
+    /* an egg (no walk clip, egg_idle: docs/ANIMATION.md 1) stands where it is: only its standing hub, no handoff */
     if (!walk && strstr(clips_text, "clip egg_idle ")) {
         if (!hub_seen[0]) { puts("FAIL: the egg never showed its standing loop"); ++failures; }
-        else puts("egg: stands in place (no walk, no handoff walk)");
+        else puts("egg: stands in place (no walk, no handoff)");
     } else {
         for (i = 0; i < 5; ++i) if (!hub_seen[i]) { printf("FAIL: hub %d never reached\n", i); ++failures; }
-        if (!walk || !check_handoff(core, walk, w, h)) ++failures;
+        if (!walk || !check_handoff(core, w, h)) ++failures;
+        if (walk && !check_bubble(core)) ++failures;
     }
     if (trace) fclose(trace);
     printf(failures ? "FAILED\n" : "PASSED\n");

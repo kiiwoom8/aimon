@@ -1,0 +1,257 @@
+<script>
+var selectedView = 'home';
+var library = null, readSerial = 0, writing = false, fetching = false;
+var draftId = '', baseVersion = 0, pendingActions = {};
+
+function clearCommunity() {
+  ++readSerial; fetching = false; writing = false;
+  library = null; pendingActions = {};
+  $('publisher').reset(); $('publisher').hidden = true; $('catalogSearch').value = '';
+  ['catalog','installed','actionRows'].forEach(function (id) { $(id).replaceChildren(); });
+  $('catalogNote').textContent = '';
+  selectedView = 'home';
+}
+function selectView(view, focus) {
+  selectedView = view;
+  ['home','community','settings'].forEach(function (id) {
+    $(id).hidden = id !== view;
+    var button = document.querySelector('nav [data-view="' + id + '"]');
+    if (id === view) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  });
+  if (focus) {
+    $(view + 'Title').focus({preventScroll:true});
+    window.scrollTo(0, 0);
+  }
+  if (view !== 'home' && token && !writing) loadLibrary();
+}
+
+function requestId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), function (v) {
+    return v.toString(16).padStart(2, '0');
+  }).join('');
+}
+function loadLibrary() {
+  if (fetching || writing) return;
+  fetching = true;
+  var serial = ++readSerial;
+  if (!library) {
+    $('catalogNote').textContent = '모듈을 불러오는 중…';
+    $('installed').textContent = '설치한 모듈을 불러오는 중…';
+  }
+  call('communityList', [], function (result) {
+    if (readSerial !== serial) return;
+    fetching = false; library = result; drawLibrary();
+  }, function () {
+    if (readSerial !== serial) return;
+    fetching = false;
+    if (!library) {
+      $('catalogNote').textContent = '모듈을 불러오지 못했어요. 새로고침으로 다시 시도하세요.';
+      $('installed').innerHTML = '<button data-reload-library>다시 불러오기</button>';
+    }
+  });
+}
+function saveLibrary(method, args, message, success, rejected) {
+  if (writing) return;
+  ++readSerial; fetching = false; writing = true;
+  lockLibrary(true);
+  function unlock() { writing = false; lockLibrary(false); }
+  call(method, args, function (result) {
+    unlock(); library = result;
+    if (success) success();
+    drawLibrary(); say(message);
+  }, function () {
+    unlock(); if (rejected) rejected();
+  }, function () {
+    unlock();
+    say('응답을 받지 못했어요. 같은 작업을 다시 누르면 처리 결과를 확인해요.');
+  });
+}
+function lockLibrary(lock) {
+  ['community','installed'].forEach(function (id) {
+    $(id).setAttribute('aria-busy', String(lock));
+    $(id).querySelectorAll('button,input,textarea,select').forEach(function (el) {
+      if (lock && !el.disabled) { el.disabled = true; el.dataset.libraryLocked = 'yes'; }
+      else if (!lock && el.dataset.libraryLocked) { delete el.dataset.libraryLocked; el.disabled = false; }
+    });
+  });
+}
+function actionType(a) { return a.type || 'link'; }
+function actionUrl(raw) {
+  try {
+    var u = new URL(raw);
+    return u.protocol === 'https:' && !u.username && !u.password ? u : null;
+  } catch (e) { return null; }
+}
+function actionSummary(a) {
+  if (actionType(a) === 'timer') return Math.round(a.seconds) + '초 타이머';
+  if (actionType(a) === 'counter') return '카운터';
+  var u = actionUrl(a.url);
+  return u ? u.href : '지원하지 않는 주소';
+}
+function releaseHeader(m) {
+  return '<div class="row"><h3>' + esc(m.name) + '</h3><span class="tag">v' + Number(m.version) + '</span></div>' +
+    '<span class="mute">' + esc(m.alias) + ' · ' + esc(new Date(m.publishedAt).toLocaleDateString('ko-KR')) +
+    (m.installs !== undefined ? ' · 설치 ' + Number(m.installs) : '') + '</span><p>' + esc(m.description) + '</p>';
+}
+function moduleButton(action, m, text, primary) {
+  return '<button type="button"' + (primary ? ' class="p"' : '') + ' data-module-action="' + action +
+    '" data-module-id="' + esc(m.id) + '" data-version="' + Number(m.version) + '">' + text + '</button>';
+}
+function catalogCard(m) {
+  var pin = library.installed.find(function (x) { return x.id === m.id; });
+  var preview = m.actions.map(function (a) { return '<li>' + esc(a.label) + '<small>' + esc(actionSummary(a)) + '</small></li>'; }).join('');
+  return '<article class="release">' + releaseHeader(m) + '<details><summary>기능 ' + m.actions.length +
+    '개 미리보기</summary><ul class="release-list">' + preview + '</ul></details><div class="actions">' +
+    (!pin || pin.version !== m.version ? moduleButton('install', m, pin ? 'v' + Number(m.version) + ' 업데이트' : '설치', true) : '<span class="here">설치됨</span>') +
+    (m.mine ? moduleButton('edit', m, '새 버전 만들기') : '') + '</div></article>';
+}
+function opButton(m, index, op, label) {
+  return '<button type="button" data-op="' + op + '" data-module-id="' + esc(m.id) + '" data-index="' + index +
+    '" data-version="' + Number(m.version) + '" aria-label="' + esc(m.actions[index].label + ' ' + label) + '">' + label + '</button>';
+}
+function installedAction(m, a, i) {
+  var value = Number((m.state || [])[i]) || 0;
+  var type = actionType(a), u = type === 'link' && actionUrl(a.url);
+  if (type === 'link') return u ? '<div><a class="button" href="' + esc(u.href) + '" target="_blank" rel="noopener noreferrer">' +
+    esc(a.label) + ' ↗</a><small class="mute"> ' + esc(u.host) + '</small></div>' : '';
+  var content = '<div class="row"><b>' + esc(a.label) + '</b>';
+  if (type === 'counter') return content + '<output>' + value + '</output>' + opButton(m,i,'decrement','−1') +
+    opButton(m,i,'increment','+1') + opButton(m,i,'reset','초기화') + '</div>';
+  if (type === 'timer') return content + '<output data-deadline="' + value + '" data-duration="' + Number(a.seconds) + '"></output>' +
+    opButton(m,i,'start',value > Date.now() ? '다시 시작' : '시작') + opButton(m,i,'reset','초기화') + '</div>';
+  return '';
+}
+function installedCard(m) {
+  return '<article class="release">' + releaseHeader(m) + m.actions.map(function (a,i) { return installedAction(m,a,i); }).join('') +
+    '<div class="actions">' + moduleButton('remove',m,'설치 해제') + '</div></article>';
+}
+function drawCountdowns() {
+  if (selectedView !== 'settings' || !token || document.hidden) return;
+  $('installed').querySelectorAll('[data-deadline]').forEach(function (clock) {
+    var deadline = Number(clock.dataset.deadline);
+    var seconds = deadline ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) : Number(clock.dataset.duration);
+    var display = deadline && !seconds ? '완료' : Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0');
+    if (clock.textContent !== display) clock.textContent = display;
+  });
+}
+function drawCatalog() {
+  if (!library) return;
+  var term = $('catalogSearch').value.toLocaleLowerCase().trim();
+  var matches = library.modules.filter(function (m) { return [m.name,m.alias,m.description].join(' ').toLocaleLowerCase().includes(term); });
+  var order = $('catalogSort').value;
+  if (order === 'popular') matches.sort(function (a, b) { return (b.installs || 0) - (a.installs || 0) || b.publishedAt - a.publishedAt; });
+  else if (order === 'mine') matches = matches.filter(function (m) { return m.mine; });
+  $('catalogNote').textContent = matches.length ? '모듈 ' + matches.length + '개' :
+    term ? '검색 결과가 없어요.' : order === 'mine' ? '아직 출시한 모듈이 없어요.' : '아직 공개된 모듈이 없어요. 첫 모듈을 출시해 보세요.';
+  stableHtml('catalog', matches.map(catalogCard).join(''));
+}
+function drawLibrary() {
+  drawCatalog();
+  stableHtml('installed', library.installed.map(installedCard).join('') || '<p class="mute">아직 설치한 모듈이 없어요.</p>');
+  drawCountdowns();
+}
+
+function addActionRow(action) {
+  var rows = $('actionRows');
+  if (rows.children.length >= 6) return;
+  var row = document.createElement('div');
+  row.className = 'action-row';
+  row.innerHTML = '<label class="field">기능<select class="action-kind"><option value="link">웹 바로가기</option><option value="timer">타이머</option><option value="counter">카운터</option></select></label>' +
+    '<label class="field">표시 이름<input class="action-label" maxlength="32" required></label>' +
+    '<label class="field action-option"></label><button type="button" data-remove-row>삭제</button>';
+  var kind = row.querySelector('select');
+  kind.value = actionType(action);
+  row.querySelector('.action-label').value = action.label || '';
+  rows.appendChild(row);
+  function changeOption(a) {
+    var option = row.querySelector('.action-option');
+    option.hidden = kind.value === 'counter'; option.replaceChildren();
+    if (option.hidden) return;
+    var input = document.createElement('input');
+    if (kind.value === 'link') {
+      option.textContent = 'HTTPS 주소'; input.type = 'url'; input.maxLength = 300; input.placeholder = 'https://'; input.value = a.url || '';
+    } else {
+      option.textContent = '시간 (초)'; input.type = 'number'; input.min = 1; input.max = 86400; input.step = 1; input.value = a.seconds || 60;
+    }
+    input.required = true; option.appendChild(input);
+  }
+  changeOption(action);
+  kind.onchange = function () { changeOption({}); };
+  updateRowButtons();
+}
+function updateRowButtons() {
+  var rows = $('actionRows');
+  $('addAction').disabled = rows.children.length >= 6;
+  rows.querySelectorAll('[data-remove-row]').forEach(function (b) { b.disabled = rows.children.length === 1; });
+}
+function openPublisher(module) {
+  draftId = module ? module.id : requestId();
+  baseVersion = module ? module.version : 0;
+  $('publishTitle').textContent = module ? '새 버전 만들기 · v' + (baseVersion + 1) : '모듈 만들기';
+  $('publisher').reset();
+  $('moduleName').value = module ? module.name : '';
+  $('moduleAlias').value = module ? module.alias : '';
+  $('moduleDesc').value = module ? module.description : '';
+  $('actionRows').replaceChildren();
+  (module ? module.actions : [{}]).forEach(addActionRow);
+  $('publisher').hidden = false;
+  $('moduleName').focus();
+}
+function publishDraft(event) {
+  event.preventDefault();
+  if (writing) return;
+  var actions = [];
+  for (var row of $('actionRows').children) {
+    var type = row.querySelector('select').value, label = row.querySelector('.action-label').value.trim();
+    var a = {type:type,label:label};
+    var value = row.querySelector('.action-option input');
+    if (type === 'link') {
+      a.url = value.value.trim();
+      if (!actionUrl(a.url)) { say('로그인 정보 없는 HTTPS 주소를 입력하세요.'); value.focus(); return; }
+    } else if (type === 'timer') a.seconds = Number(value.value);
+    actions.push(a);
+  }
+  var draft = {id:draftId,baseVersion:baseVersion,name:$('moduleName').value.trim(),alias:$('moduleAlias').value.trim(),
+    description:$('moduleDesc').value.trim(),actions:actions};
+  saveLibrary('communityPublish', [draft], '새 버전을 출시했어요.', function () {
+    $('publisher').hidden = true; $('catalogSearch').value = ''; $('createModule').focus();
+  });
+}
+function clickModule(button) {
+  if (!library || writing) return;
+  var id = button.dataset.moduleId, version = Number(button.dataset.version);
+  if (button.dataset.op) {
+    var op = button.dataset.op, index = Number(button.dataset.index);
+    var key = [id,version,index,op].join(':');
+    if (!pendingActions[key]) pendingActions[key] = requestId();
+    function clear() { delete pendingActions[key]; }
+    saveLibrary('communityAct', [id,version,index,op,pendingActions[key]], '저장했어요.', clear, clear);
+  } else if (button.dataset.moduleAction === 'edit') {
+    var module = library.modules.find(function (x) { return x.id === id && x.version === version && x.mine; });
+    if (module) openPublisher(module);
+  } else if (button.dataset.moduleAction === 'install') {
+    saveLibrary('communityInstall',[id,version],'개인 설정에 설치했어요.');
+  } else if (button.dataset.moduleAction === 'remove') {
+    if (confirm('이 모듈을 제거하고 내 타이머와 카운터를 초기화할까요?'))
+      saveLibrary('communityRemove',[id],'설치를 해제했어요.');
+  }
+}
+
+document.addEventListener('click', function (e) {
+  var button = e.target.closest('button');
+  if (!button || button.disabled) return;
+  if (button.dataset.view) selectView(button.dataset.view, true);
+  else if (button.dataset.moduleId) clickModule(button);
+  else if (button.id === 'catalogRefresh' || button.hasAttribute('data-reload-library')) loadLibrary();
+  else if (button.id === 'createModule') openPublisher(null);
+  else if (button.id === 'addAction') { addActionRow({}); $('actionRows').lastElementChild.querySelector('select').focus(); }
+  else if (button.hasAttribute('data-remove-row')) { button.closest('.action-row').remove(); updateRowButtons(); $('addAction').focus(); }
+  else if (button.id === 'cancelPublish') { $('publisher').hidden = true; $('createModule').focus(); }
+});
+$('catalogSearch').addEventListener('input', drawCatalog);
+$('catalogSort').addEventListener('change', drawCatalog);
+$('publisher').addEventListener('submit', publishDraft);
+setInterval(drawCountdowns, 500);
+setInterval(function () { if (!document.hidden && token && selectedView !== 'home') loadLibrary(); }, 30000);
+</script>

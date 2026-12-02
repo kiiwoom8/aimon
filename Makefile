@@ -5,7 +5,7 @@ LDFLAGS = -mwindows -lgdi32 -luser32 -lshell32 -ladvapi32 -lwtsapi32 -lwinmm -lo
 SRCS = main.c config.c input.c hint.c tray.c uia.c snippet.c update.c shutdown.c touchpad.c zoom.c secretary.c secretary_motion.c tailmon_core.c secretary_editor.c zsync.c tailmon_presence.c aimon_net.c aimon_pair.c recorder.c aimon_packs.c
 OBJS = $(SRCS:.c=.o)
 RESOBJ = vim.res.o
-TAILMON_ASSETS = assets/species/nyamo/pack/nyamo.vtm assets/species/nyamo/pack/nyamo.clips
+TAILMON_ASSETS = assets/species/nyamo/pack/nyamo.vtm assets/species/nyamo/pack/nyamo.clips assets/effects/teleport/teleport.png
 TARGET = Aimon.exe
 
 all: $(TARGET)

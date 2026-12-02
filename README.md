@@ -4,7 +4,7 @@ Aimon is a cross-platform pet. Tailmon moves between your Windows PC and Android
 
 [Download Aimon for Windows](https://github.com/kiiwoom8/aimon/releases/latest/download/Aimon.exe) · [Download Aimon for Android](https://github.com/kiiwoom8/aimon/releases/download/android-latest/Aimon.apk)
 
-Aimon works only signed in with a Google account: until you sign in (tray or bubble **Aimon 계정**; the window opens at start), Tailmon does not appear. On Android, sign in on the **계정** tab with the same Google account, then open **다른 앱 위에 펫 표시** and grant the overlay permission. The pet, her EXP (1 per minute on a lit screen), stat points and the shortcuts belong to the account; she is never on two screens at once. **이 PC로 소환** (tray, account window, web) and **이 폰으로 소환** (app, notification, web) bring her over: she walks off the other screen first. The phone app updates itself. Tap Tailmon (or touch her on a touchscreen PC) for the bubble (shortcuts, 바로가기 편집, 이동 멈춤, 폰으로 보내기 / PC로 보내기, **Aimon 웹**, Aimon 계정), or drag to pick her up. **Aimon 웹** opens the web page: her level, EXP, stat points, coins and the shop (상점), PvP (coming), where she is with 소환 for every device, and every device's menu (the PC tray menu, the phone's switches) to use remotely. The PC's Aimon 계정 window and the phone's 계정 tab show the coins and open the shop (**상점**); see [Coins and the shop](#coins-and-the-shop). The Aimon you have active shows on every device: every form's animation is fetched once when it is needed, so a newly bought pet, an egg that hatches and a pet that evolves all appear on your PC and phone without an update. [Android setup and releases](docs/ANDROID.md) · [Server and web page](docs/SERVER.md)
+Aimon works only signed in with a Google account: until you sign in (right-click **Aimon 웹 열기** or select **Aimon 계정** in the bubble), Tailmon does not appear. On Android, sign in on the **계정** tab with the same Google account, then open **다른 앱 위에 펫 표시** and grant the overlay permission. The pet, her EXP (1 per minute on a lit screen), stat points and the shortcuts belong to the account; she is never on two screens at once. **이 PC로 소환** (tray, account window, web) and **이 폰으로 소환** (app, notification, web) bring her over: she teleports (a column of light gathers, she fades under it and it bursts; 360 ms each way) out of the previous device and into the destination. When the PC sleeps, locks or turns its display off it lets her go at once, so turning the phone screen on brings her there within a second or two, and the other way round when the phone screen goes off and the PC is in use or wakes. The phone app updates itself. Tap Tailmon (or touch her on a touchscreen PC) for the bubble (shortcuts, 바로가기 편집, 이동 멈춤, 폰으로 보내기 / PC로 보내기, **Aimon 웹**, Aimon 계정), or drag to pick her up. **Aimon 웹** opens the web page: her level, EXP, stat points, coins and the shop (상점), PvP (coming), where she is with 소환 for every device, the module community, and private settings for the account’s PCs and phones. The PC's Aimon 계정 window and the phone's 계정 tab show the coins and open the shop (**상점**); see [Coins and the shop](#coins-and-the-shop). The Aimon you have active shows on every device: every form's animation is fetched once when it is needed, so a newly bought pet, an egg that hatches and a pet that evolves all appear on your PC and phone without an update. [Android setup and releases](docs/ANDROID.md) · [Server and web page](docs/SERVER.md)
 
 Aimon's Windows Vim module lets you drive the mouse pointer
 entirely from the keyboard. Tap CapsLock for mouse mode and move with `hjkl`,
@@ -85,7 +85,7 @@ the tap; touches lower on the screen work as before.
 
 **The touchpad is off while vim mouse runs** (`touchpad_off`, default 1), so
 a palm on it cannot move the pointer or click while you type. Pausing vim
-mouse (`Alt+p p` or the tray menu), locking the keyboard (`Ctrl+Alt+L`) or
+mouse (`Alt+p p` or the private PC settings), locking the keyboard (`Ctrl+Alt+L`) or
 quitting it turns the touchpad back on, and resuming or unlocking turns it
 off again. `Alt+t` turns it on while vim mouse runs, and pressed again off
 (`touchpad_hotkey`); that lasts until vim mouse quits or `touchpad_off`
@@ -222,7 +222,7 @@ picked with the hints, and a field the hints clicked into keeps the focus
 pause, lock and quit hotkeys leave nothing. `alt_unfocus = 0` turns it off.
 
 While the keyboard is locked (for cleaning it, or with a cat around) the tray
-icon turns grey and a balloon says how to unlock; the tray menu's **Lock
+icon turns grey and a balloon says how to unlock; the private PC settings’ **Lock
 keyboard** item also unlocks it with the mouse. Windows still handles
 `Ctrl+Alt+Del` itself, and the mouse keeps working, the touchpad too: with
 `touchpad_off` it comes back on once you let go of `Ctrl+Alt`, and goes off
@@ -421,13 +421,13 @@ step.
 
 ## Modules
 
-Aimon is a pet plus modules you switch on and off: on the **Aimon web page** (the 모듈 card) or in the tray menu
-(**모듈**). Every PC of your Aimon account follows within seconds (the account document `modules`); the phone has
-none of them yet.
+In **Aimon 웹**, open private settings to switch the two built-in Windows modules on or off. Every PC signed in to the account follows within seconds.
+
+The community directory also works in a browser with just a Google account. Create a module from named actions such as a countdown, a counter or an HTTPS link, give it a public creator name and publish a version. Other users can install that version and run it in their private settings. A creator can publish another release. Each user chooses when to update.
 
 | Module | What it is | Off means |
 |---|---|---|
-| Vim (`vim`) | The keyboard mouse: everything in [Keys](#keys), [Text shortcuts](#text-shortcuts), the hidden pointer, the touchpad and CapsLock handling, the touchscreen-top block | Every key reaches the apps as if Vim were paused, the pause, lock, quit, touchpad and hint hotkeys do nothing, the pointer shows, the touchpad and CapsLock are left alone. The tray menu drops Vim's items |
+| Vim (`vim`) | The keyboard mouse: everything in [Keys](#keys), [Text shortcuts](#text-shortcuts), the hidden pointer, the touchpad and CapsLock handling, the touchscreen-top block | Every key reaches the apps as if Vim were paused, the pause, lock, quit, touchpad and hint hotkeys do nothing, the pointer shows, the touchpad and CapsLock are left alone. Private device settings hide Vim's items |
 | 화면 녹화 (`record`) | [Screen recording](#screen-recording) with `Ctrl+Alt+R` | The hotkey reaches the apps; nothing records |
 
 Tailmon herself, Shift twice for the shortcuts bubble, and scheduled shutdown are not modules: they always run. The
@@ -453,8 +453,7 @@ The video is an H.264 MP4 (`record_fps` frames a second, default 30, up to 60) w
 (`record_audio = 1`, AAC; your microphone is not recorded), saved as `Videos\Aimon\Aimon <date> <time> <화면|창|Aimon>.mp4`
 (`record_folder` for another folder). A balloon names the file when it is saved; click it to open the folder. The
 pointer is drawn into screen and window videos (`record_cursor = 0` leaves it out). The REC label itself never
-appears in the video (Windows 10 2004 and later). The same choices are in the tray menu under **화면 녹화** and
-therefore in the PC's menu on the Aimon web page, which can start and stop a recording remotely.
+appears in the video (Windows 10 2004 and later). The same choices are under **화면 녹화** in the PC’s private web settings, which can start and stop a recording remotely.
 
 How it records: the screen through DXGI Desktop Duplication (about 2-6 ms a 1080p frame; GDI took 20-25 ms, which
 stuttered below 30 fps), falling back to GDI where duplication is unavailable; Media Foundation's H.264 encoder
@@ -482,7 +481,7 @@ text works, including Korean and other non-Latin scripts, and several lines.
 - Alt plus a letter that starts no abbreviation reaches the app as usual (menu
   accelerators keep working).
 
-Manage them from the tray menu: **Text shortcuts...** opens a window that lists
+Manage them from the private PC settings: **Text shortcuts...** opens a window that lists
 them. Select one to edit it, fill in the abbreviation and the text, then press
 **Add / Update** (Enter) to save it, **Delete** to remove the selected one, or
 **New** to clear the fields. Changes apply at once.
@@ -515,7 +514,7 @@ history. For an app that blocks pasting, set `shortcut_method = type` in
 
 ## Scheduled shutdown
 
-The tray menu's **Schedule shutdown** turns the computer off later: **In 15
+The private PC settings’ **Schedule shutdown** turns the computer off later: **In 15
 minutes**, **In 30 minutes**, **In 1 hour**, **In 2 hours**, or **At a time or
 after...**, where you type a time such as `23:30` (today, or tomorrow once it
 has passed) or how long to wait: `90` (minutes), `45m`, `2h` or `1h30`. A
@@ -524,8 +523,8 @@ and the tray icon's tooltip says so too. Choosing again replaces it; **Cancel
 shutdown at ...** in the same menu cancels it.
 
 To shut down every day, set `shutdown_at = 23:30` in the `[general]` section
-of `Aimon.ini`. Cancelling from the tray menu then skips that day only, and a
-shutdown chosen in the tray menu that comes later than the next day's
+of `Aimon.ini`. Cancelling from the private PC settings then skips that day only, and a
+shutdown chosen in the private PC settings that comes later than the next day's
 replaces it (cancelling that one gives the day back).
 
 A minute before (`shutdown_warning`), a countdown window opens on top:
@@ -545,7 +544,7 @@ may ask to save it, which holds the shutdown up until someone answers. Set
   later, the shutdown is skipped and a balloon says so, instead of turning the
   computer off the moment someone wakes it. Woken sooner, it counts down in
   full first.
-- A shutdown chosen in the tray menu is kept only while vim mouse runs:
+- A shutdown chosen in the private PC settings is kept only while vim mouse runs:
   quitting or updating vim mouse cancels it. `shutdown_at` applies whenever
   vim mouse runs (see "Start with Windows").
 
@@ -595,8 +594,7 @@ traveled as the cat accelerates or slows down, and some walks stop when you reac
 also explores now and then — a short walk that ends by looking around the new spot — and
 has the odd playful scamper, and she plays with the pointer as above; set
 `play = 0` to turn those extras off. Click
-the character to open the speech bubble, or right-click it to open the Vim tray
-menu. Tapping Shift twice also opens the bubble (and closes it again), in a
+the character to open the speech bubble, or right-click it for summon, Aimon Web and quit. Tapping Shift twice also opens the bubble (and closes it again), in a
 text field too. Each tap is Shift alone, and the second comes within 0.4 s, so
 typing capitals never triggers it. Set
 `shift_tap = 0` to turn this off. Drag the picture with the mouse or with mouse mode's left button (`a`
@@ -645,7 +643,7 @@ a hidden or keyboard-driven pointer. While it is active it stays above the
 character, a click inside it never lands on the character, and the pointer is
 not hidden.
 
-Open **Edit settings** from the tray and add or edit this section in `Aimon.ini`.
+Open **Edit settings** from private PC settings and add or edit this section in `Aimon.ini`.
 To supply custom art, use an absolute path or a path relative to the INI.
 PNG transparency works directly. A JPEG can use a flat white background.
 
@@ -698,7 +696,7 @@ sync_folder =
 
 **Shared shortcuts.** Paired Aimon devices use the same nine slots. A PC keeps existing local slots on its first sync and fills empty slots from the account. Later edits, additions and removals sync per slot. An Android phone opens a shortcut in the app that owns its link when one is installed (YouTube, Claude...), bringing it forward, and otherwise in its browser, in the tab that shortcut opened last time instead of a new one.
 
-**Shared pet settings.** `roam`, `play`, `smooth`, `react`, `animate` and `shift_tap` are the same on every device of the Aimon account: a change on one PC or phone (the bubble's 이동 멈춤 / 자유 이동, the tray, or `Aimon.ini`) reaches the others within seconds. A device that signs in to an account takes the account's settings.
+**Shared pet settings.** `roam`, `play`, `smooth`, `react`, `animate` and `shift_tap` are the same on every device of the Aimon account: a change on one PC or phone (the bubble's 이동 멈춤 / 자유 이동, private settings, or `Aimon.ini`) reaches the others within seconds. A device that signs in to an account takes the account's settings.
 
 In addition, slots 1-9 are mirrored to `vim mouse shortcuts.ini` in
 your Google Drive folder (Drive for desktop: `X:\My Drive`, `X:\내 드라이브` or
@@ -732,7 +730,7 @@ whole time (12 to 30 drawings a second).
 
 ### Tailmon on one device at a time
 
-Tailmon moves among the devices signed in with the same Google account (**Aimon 계정**); there is no other way to link devices, and without a sign-in she does not appear. She is never on two screens: a device shows her only while it holds her, the device before it has walked her off and let her go, and the server confirmed its lease in the last minute (offline, she leaves). The PC claims her on unlock, resume, or the first input after five minutes idle; the phone on unlock or when the overlay is enabled. **이 PC로 소환** / **이 폰으로 소환** and the web page's **여기로 소환** bring her to a chosen device that is running (the page marks each device 켜짐 or 꺼짐; a phone counts as running while its screen is on); on the PC that already holds her, **이 PC로 소환** walks her back in if she is off every monitor. **폰으로 보내기** sends her to the last phone that held her. `cross_device` is no longer read (an old value is ignored). On a touchscreen (Galaxy Book), touch her to open the bubble and drag her with a finger; she is click-through only for the wheel of Vim's scroll keys. [Presence and handoff](docs/tailmon-presence.md)
+Tailmon moves among the devices signed in with the same Google account (**Aimon 계정**); there is no other way to link devices, and without a sign-in she does not appear. She is never on two screens: a device shows her only while it holds her, the previous device has teleported her out and released her (or its lease has expired), and the server confirmed its lease in the last minute (offline, she leaves). The PC claims her on unlock, resume, the display coming back on, or the first input after five minutes idle; the phone on unlock or when the overlay is enabled. A holder that goes away parks her (gives up its lease at once): the PC on sleep, lock or display off, the phone when its screen goes off. A phone whose screen turns on then takes her at once, and a PC in use takes her as soon as the phone parks; a screen turning on never takes her from a device still in use. **이 PC로 소환** / **이 폰으로 소환** and the web page's **여기로 소환** bring her to a chosen device that is running (the page marks each device 켜짐 or 꺼짐; a phone counts as running while its screen is on); on the PC that already holds her, **이 PC로 소환** brings her back on screen if she is off every monitor. **폰으로 보내기** sends her to the last phone that held her. `cross_device` is no longer read (an old value is ignored). On a touchscreen (Galaxy Book), touch her to open the bubble and drag her with a finger; she is click-through only for the wheel of Vim's scroll keys. [Presence and handoff](docs/tailmon-presence.md)
 
 If Windows loses confirmation that it still holds Nyamo, she hides in place. She reappears there when the server confirms the same ownership.
 
@@ -938,7 +936,7 @@ ones:
   early scan off)
 - `shortcut_method` (`paste` or `type`: how text shortcuts insert their text)
 - `shutdown_at` (a 24-hour time such as `23:30`: turn the computer off every
-  day then; `none` = only when chosen in the tray menu, default),
+  day then; `none` = only when chosen in the private PC settings, default),
   `shutdown_warning` (seconds the countdown window shows before a scheduled
   shutdown, 0-300, default 60; 0 = none), `shutdown_force` (1 = close apps
   even when they have unsaved work; default 0), see
@@ -947,7 +945,9 @@ ones:
 
 ## Tray menu
 
-Left- or right-click the tray icon (the first four and the two shortcut editors only while the Vim module is on):
+Right-click Aimon or click the tray icon for **Aimon 이 PC로 소환**, **Aimon 웹 열기**, and **종료**. On an unsigned PC, opening the web entry offers device sign-in.
+
+Open **Aimon 웹 → 개인 설정** and select the PC to use its device commands. The Vim controls and shortcut editors appear when Vim is enabled.
 
 - Show click hints (with the configured hotkey)
 - Mouse mode (checked when on)
@@ -963,7 +963,7 @@ Left- or right-click the tray icon (the first four and the two shortcut editors 
 - Reload settings
 - Start with Windows (checked when enabled)
 - Update to latest version (see [Updating](#updating))
-- Tailmon 이 PC로 소환 (bring her here; she walks off the phone or other PC first; if she is already here but off every monitor, she walks back in)
+- Tailmon 이 PC로 소환 (bring her here; she teleports from the previous device first; if she is already here but off every monitor, she reappears on screen)
 - Aimon 웹 (the web page: level, stat points, coins and the shop, PvP, where she is, every device's menu)
 - Aimon 계정 (Google sign-in, EXP, coins, the account's devices, 상점)
 - 폰으로 보내기 (send Tailmon to the phone; enabled only while this PC holds
@@ -975,7 +975,7 @@ Left- or right-click the tray icon (the first four and the two shortcut editors 
 
 ## Updating
 
-"Update to latest version" in the tray menu downloads `Aimon.exe` from the
+"Update to latest version" in the private PC settings downloads `Aimon.exe` from the
 [latest release](https://github.com/kiiwoom8/aimon/releases/latest) and compares
 it with the running program. If they are the same, a balloon says you are up
 to date. Otherwise the new `Aimon.exe` replaces the old one in the same folder
@@ -1198,10 +1198,10 @@ user's store.
   keys), vim mouse cannot turn it off; `Aimon.log` says so with `log = 1`.
 - **The computer did not shut down at the scheduled time.** It was asleep
   then (a balloon says "Shutdown skipped"), vim mouse was quit or updated in
-  between (a shutdown chosen in the tray menu is not saved), or an app with
+  between (a shutdown chosen in the private PC settings is not saved), or an app with
   unsaved work asked to save it: answer it, or set `shutdown_force = 1`. With
   `log = 1`, `Aimon.log` has a "shutdown:" line for each step.
-- **Start automatically at login.** Tick "Start with Windows" in the tray menu
+- **Start automatically at login.** Tick "Start with Windows" in the private PC settings
   (it writes a value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
 - **Something is wrong.** Set `log = 1` in `Aimon.ini` and read `Aimon.log` in the
   same folder as the settings file.
@@ -1245,7 +1245,7 @@ Source layout:
   text-field detection for bare keys
 - `tray.c` - tray icon and menu, help window, start with Windows
 - `snippet.c` - text shortcut editor window
-- `update.c` - update to the latest release from the tray menu
+- `update.c` - update to the latest release from the private PC settings
 - `shutdown.c` - scheduled shutdown: the schedule, the countdown window,
   turning the computer off
 - `common.h` - shared contract between modules

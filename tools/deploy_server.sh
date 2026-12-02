@@ -46,6 +46,10 @@ if grep -nE '\b(UrlFetchApp|SpreadsheetApp|DriveApp|GmailApp|MailApp|DocumentApp
        "until the owner authorises it in the editor. Reword it, or authorise first and add it here." >&2
   exit 1
 fi
+# the offline server tests first: a change that breaks the handoff or the community never goes live
+node "$ROOT/tools/presence_test.mjs"
+node "$ROOT/tools/community_test.mjs"
+node "$ROOT/tools/battle_test.mjs"
 for d in server-login server; do
   echo "var LOGIN_SECRET = '$SECRET';" > "$ROOT/$d/secret.js"
   if [ "$d" = server ]; then echo "var ADMIN_HASHES = $ADMIN_HASHES;" >> "$ROOT/$d/secret.js"; fi
