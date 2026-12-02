@@ -26,8 +26,9 @@ def main():
     art = Path(species).parent / "art" / form
     plan = json.loads((art / "clips.plan.json").read_text(encoding="utf-8"))
     tool = "tools/aimon_assemble_clip.py"
+    video = set(plan.get("video_clips", {}))   # made from a generated video (tools/aimon_video_clip.py): keep them
     for c in plan["clips"]:
-        if only and c["id"] not in only:
+        if c["id"] in video or (only and c["id"] not in only):
             continue
         sheet = art / "source" / f"{c['id']}-sheet.png"
         if not sheet.exists():
@@ -41,7 +42,7 @@ def main():
             run(tool, "--refine", c["id"], species, form,
                 *(["--max-step", str(c["refine_max_step"])] if c.get("refine_max_step") else []))
     for cid, how in plan.get("derived_commands", {}).items():
-        if only and cid not in only:
+        if cid in video or (only and cid not in only):
             continue
         w = how.split()
         if w[0] in ("--sway", "--breath"):   # flag modes take no value: "--sway --as hang_loop ..."

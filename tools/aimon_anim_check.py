@@ -362,11 +362,17 @@ def check_species(path, only_form=None):
         if "evolve" in roles and not (form.get("evolves") or form["id"] in evolves_into):
             roles.discard("evolve")
         needed = [c for c in std["clips"] if c["category"] in roles]
+        plan_path = base / "art" / form["id"] / "clips.plan.json"
+        video = json.loads(plan_path.read_text(encoding="utf-8")).get("video_clips", {}) if plan_path.exists() else {}
+        vrule = std.get("video", {})
         for spec in needed:
             rel = form["art"]["clips"].get(spec["id"])
             if not rel or not (base / rel).exists():
                 fr["missing"].append(spec["id"])
                 continue
+            if spec["id"] in video and spec["id"] not in vrule.get("one_cycle", []):
+                # a clip from a generated video: every frame is a drawing, so it may run long (clips.json "video")
+                spec = dict(spec, ms=[spec["ms"][0], max(spec["ms"][1], vrule.get("ms_max", spec["ms"][1]))])
             fr["clips"].append(check_clip(base / rel, spec, form, limits, reference, cadence, hub_sizes))
         if form["art"].get("clips") and form.get("stage", 0) > 0:
             # One character size across every pose, measured on the head (docs/ANIMATION.md 4.10). An egg has no head:

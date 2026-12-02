@@ -225,8 +225,18 @@ camera locked, no detached parts, body area within 92-102 % of the drawing, the 
 rules that worked: "2D hand-drawn cel animation of the same cartoon kitten exactly as in the frames", "locked-off
 static camera, no zoom, no pan", "plain pure white background that never changes, no shadow", for gaits "walks in
 place ... does not move across it", and "ends on exactly the starting pose". Frames go 1280x720 white canvas with
-the 4x canvas at (320, 40). The importer into this pipeline (key white, fit, hub drawings at both ends, 24 fps on the
-60 Hz grid) is still to be written; until then the steps below are the release path.
+the 4x canvas at (320, 40) (`art/<form>/source/video/frames/`, one per hub). `art/<form>/video.queue.json` lists each
+clip's frames, seconds and prompt (base prompt + action); clips under about 0.5 s (blink, gait starts and stops,
+grab, land, evolve) stay drawn. Import: `python -X utf8 tools/aimon_video_clip.py <video> <species.json> <form> <clip>
+[--start N --end N --every N]` keys the white out, puts the hub drawings themselves at the ends, plants the front
+toes of planted clips (generated paws creep about 5 px at 1x), times 24 fps on the 60 Hz grid (33/50 ms), writes the
+clip and records it under `video_clips` in clips.plan.json (`aimon_build_plan.py` leaves those alone). clips.json
+`video` lets such clips run up to 10 s; walk and run keep one cycle (the core plays them by distance and stops only
+at a cycle end). The importer refuses a take where the character leaves the canvas: both test takes swung the tail
+up to 25 px (4x) past the 160 px canvas in 25-60 frames, so the base prompt now keeps the tail close and inside the
+frame. Free sources (2026-12-03): Google Flow (no visible watermark on downloads, 50 credits a day) and Wan 2.2 run
+locally (Apache 2.0); Kling, Dreamina, PixVerse, Hailuo, Vidu, Runway and wan.video watermark free downloads and
+mostly forbid commercial use, and Google Vids clips are for use only within Vids.
 
 1. **Design** (owner approves): turnaround of the stand pose, palette, silhouette readable at 64 px. Original
    designs only (docs/SPECIES.md 1). **Every image is generated with ChatGPT (GPT Image) and Gemini, never drawn

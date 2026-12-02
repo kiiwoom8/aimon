@@ -1,0 +1,288 @@
+{
+ "about": "Nyamo's clips from Gemini Omni 1.2 in Google Flow (Frames to Video, 16:9, one output), first/last frames in source/video/frames/ (1280x720, 4x canvas at 320,40). Prompt = base + action. Import: tools/aimon_video_clip.py (refuses a take that leaves the canvas). Clips under ~0.5 s stay drawn (keep_drawn). Credits: 3/s at 720p, 1/s at 360p; 50 free a day.",
+ "base_prompt": "2D hand-drawn cel animation of the same cartoon kitten exactly as in the frames: same design, colours, dark outline and size on every frame. Locked-off static camera, no zoom, no pan. Plain pure white background that never changes, no shadow, no floor, no new objects, no text. Her whole body stays well inside the frame and her tail stays close to her body; nothing ever reaches the edge of the frame. Clean, consistent line art, natural cat motion. ",
+ "keep_drawn": [
+  "blink",
+  "walk_start",
+  "walk_stop",
+  "run_start",
+  "run_stop",
+  "grab_start",
+  "land",
+  "evolve_out",
+  "evolve_in"
+ ],
+ "seconds_total": 127,
+ "clips": [
+  {
+   "clip": "look_around",
+   "first": "source/video/frames/stand.png",
+   "last": "source/video/frames/stand.png",
+   "seconds": 8,
+   "action": "She stays standing on the same spot, all four paws planted. She looks up and to the right with her ears perked, holds, blinks once, glances down to the left, tilts her head, then returns smoothly to exactly the starting pose.",
+   "cut": "whole",
+   "status": "todo"
+  },
+  {
+   "clip": "walk",
+   "first": "source/video/frames/walk.png",
+   "last": "source/video/frames/walk.png",
+   "seconds": 4,
+   "action": "She walks in place facing left, like on an invisible treadmill, never moving across the frame: an even cat walk, about one step cycle per second, each paw lifting, swinging forward and planting in turn, body bobbing gently, head steady, tail low and close.",
+   "cut": "one cycle",
+   "status": "todo"
+  },
+  {
+   "clip": "idle_breath",
+   "first": "source/video/frames/stand.png",
+   "last": "source/video/frames/stand.png",
+   "seconds": 6,
+   "action": "She stands still on the same spot, paws planted, breathing slowly and calmly; her chest rises and falls gently, ears twitch once, tail tip curls slightly. She ends on exactly the starting pose.",
+   "cut": "whole loop",
+   "status": "todo"
+  },
+  {
+   "clip": "idle_sit",
+   "first": "source/video/frames/sit.png",
+   "last": "source/video/frames/sit.png",
+   "seconds": 6,
+   "action": "She sits calmly on the same spot, breathing slowly, ears relaxed, one slow blink, tail tip flicking once beside her paws. She ends on exactly the starting pose.",
+   "cut": "whole loop",
+   "status": "todo"
+  },
+  {
+   "clip": "sleep_loop",
+   "first": "source/video/frames/lie.png",
+   "last": "source/video/frames/lie.png",
+   "seconds": 8,
+   "action": "She sleeps curled up, eyes closed, breathing slowly and deeply; tiny ear twitch. She ends on exactly the starting pose.",
+   "cut": "whole loop",
+   "status": "todo"
+  },
+  {
+   "clip": "sleep_shift",
+   "first": "source/video/frames/lie.png",
+   "last": "source/video/frames/lie.png",
+   "seconds": 6,
+   "action": "Asleep, she shifts her position a little, stretches one front paw, sighs and settles back to exactly the starting pose, eyes closed.",
+   "cut": "whole",
+   "status": "todo"
+  },
+  {
+   "clip": "wake",
+   "first": "source/video/frames/lie.png",
+   "last": "source/video/frames/lie.png",
+   "seconds": 4,
+   "action": "Lying down she slowly opens her eyes, lifts her head, looks around sleepily and settles back to exactly the starting pose.",
+   "cut": "whole",
+   "status": "todo"
+  },
+  {
+   "clip": "sit_down",
+   "first": "source/video/frames/stand.png",
+   "last": "source/video/frames/sit.png",
+   "seconds": 3,
+   "action": "From standing she sits down smoothly, hind legs folding under her, tail wrapping beside her.",
+   "cut": "cut the motion",
+   "status": "todo"
+  },
+  {
+   "clip": "stand_up",
+   "first": "source/video/frames/sit.png",
+   "last": "source/video/frames/stand.png",
+   "seconds": 3,
+   "action": "From sitting she stands up smoothly on all four paws.",
+   "cut": "cut the motion",
+   "status": "todo"
+  },
+  {
+   "clip": "lie_down",
+   "first": "source/video/frames/sit.png",
+   "last": "source/video/frames/lie.png",
+   "seconds": 4,
+   "action": "From sitting she lowers herself, curls up and lies down to sleep.",
+   "cut": "cut the motion",
+   "status": "todo"
+  },
+  {
+   "clip": "get_up",
+   "first": "source/video/frames/lie.png",
+   "last": "source/video/frames/sit.png",
+   "seconds": 4,
+   "action": "From lying curled up she lifts her head, pushes up on her front paws and sits up.",
+   "cut": "cut the motion",
+   "status": "todo"
+  },
+  {
+   "clip": "yawn",
+   "first": "source/video/frames/sit.png",
+   "last": "source/video/frames/sit.png",
+   "seconds": 4,
+   "action": "Sitting, she opens her mouth in a big slow yawn, eyes squeezing shut, then closes it and blinks, back to exactly the starting pose.",
+   "cut": "whole",
+   "status": "todo"
+  },
+  {
+   "clip": "groom",
+   "first": "source/video/frames/sit.png",
+   "last": "source/video/frames/sit.png",
+   "seconds": 6,
+   "action": "Sitting, she licks one front paw and washes her face with it, twice, then puts the paw down, back to exactly the starting pose.",
+   "cut": "whole",
+   "status": "todo"
+  },
+  {
+   "clip": "stretch",
+   "first": "source/video/frames/stand.png",
+   "last": "source/video/frames/stand.png",
+   "seconds": 5,
+   "action": "She does a full cat stretch: front legs forward, chest low, rear up, tail up but close, then back to exactly the starting pose without walking.",
+   "cut": "whole",
+   "status": "todo"
+  },
+  {
+   "clip": "wave",
+   "first": "source/video/frames/sit.png",
+   "last": "source/video/frames/sit.png",
+   "seconds": 4,
+   "action": "Sitting, she raises one front paw and waves it twice happily, then puts it down, back to exactly the starting pose.",
+   "cut": "whole",
+   "status": "todo"
+  },
+  {
+   "clip": "happy",
+   "first": "source/video/frames/stand.png",
+   "last": "source/video/frames/stand.png",
+   "seconds": 4,
+   "action": "Standing, she does a small happy hop in place with her ears up and eyes smiling, landing back on exactly the same spot and pose.",
+   "cut": "whole",
+   "status": "todo"
+  },
+  {
+   "clip": "react_tap",
+   "first": "source/video/frames/stand.png",
+   "last": "source/video/frames/stand.png",
+   "seconds": 3,
+   "action": "Standing, she flinches in surprise as if tapped, ears back for a moment, then relaxes back to exactly the starting pose.",
+   "cut": "whole",
+   "status": "todo"
+  },
+  {
+   "clip": "turn",
+   "first": "source/video/frames/stand.png",
+   "last": "source/video/frames/stand-mirrored.png",
+   "seconds": 3,
+   "action": "Standing on the same spot, she turns around in place to face the other way, ending exactly as the last frame.",
+   "cut": "cut the motion",
+   "status": "todo"
+  },
+  {
+   "clip": "battle_enter",
+   "first": "source/video/frames/stand.png",
+   "last": "source/video/frames/ready.png",
+   "seconds": 3,
+   "action": "From standing she drops into a ready battle stance, crouched, ears forward, eyes focused.",
+   "cut": "cut the motion",
+   "status": "todo"
+  },
+  {
+   "clip": "battle_idle",
+   "first": "source/video/frames/ready.png",
+   "last": "source/video/frames/ready.png",
+   "seconds": 4,
+   "action": "In a ready battle stance she sways slightly, weight shifting, eyes focused, ending on exactly the starting pose.",
+   "cut": "whole loop",
+   "status": "todo"
+  },
+  {
+   "clip": "attack_light",
+   "first": "source/video/frames/ready.png",
+   "last": "source/video/frames/ready.png",
+   "seconds": 3,
+   "action": "From the ready stance she does a quick paw swipe forward to the left and returns to exactly the starting pose.",
+   "cut": "whole",
+   "status": "todo"
+  },
+  {
+   "clip": "attack_heavy",
+   "first": "source/video/frames/ready.png",
+   "last": "source/video/frames/ready.png",
+   "seconds": 4,
+   "action": "From the ready stance she lunges forward to the left with a strong two-paw pounce, then springs back to exactly the starting pose on the same spot.",
+   "cut": "whole",
+   "status": "todo"
+  },
+  {
+   "clip": "skill",
+   "first": "source/video/frames/ready.png",
+   "last": "source/video/frames/ready.png",
+   "seconds": 4,
+   "action": "From the ready stance she leaps up and a small burst of golden moon sparkles appears around her paws, then she lands back in exactly the starting pose.",
+   "cut": "whole",
+   "status": "todo"
+  },
+  {
+   "clip": "guard",
+   "first": "source/video/frames/ready.png",
+   "last": "source/video/frames/ready.png",
+   "seconds": 3,
+   "action": "In the ready stance she braces, ducking her head and raising one paw to block, then returns to exactly the starting pose.",
+   "cut": "whole",
+   "status": "todo"
+  },
+  {
+   "clip": "hit_light",
+   "first": "source/video/frames/ready.png",
+   "last": "source/video/frames/ready.png",
+   "seconds": 3,
+   "action": "In the ready stance she is knocked back a little as if hit, flinches, and recovers to exactly the starting pose.",
+   "cut": "cut the motion",
+   "status": "todo"
+  },
+  {
+   "clip": "hit_heavy",
+   "first": "source/video/frames/ready.png",
+   "last": "source/video/frames/ready.png",
+   "seconds": 3,
+   "action": "In the ready stance she is hit hard, staggers back, shakes it off and recovers to exactly the starting pose.",
+   "cut": "whole",
+   "status": "todo"
+  },
+  {
+   "clip": "faint",
+   "first": "source/video/frames/ready.png",
+   "last": "source/video/frames/lie.png",
+   "seconds": 4,
+   "action": "From the ready stance she wobbles, her eyes go dizzy and she slumps down to lie on the ground.",
+   "cut": "cut the motion",
+   "status": "todo"
+  },
+  {
+   "clip": "victory",
+   "first": "source/video/frames/ready.png",
+   "last": "source/video/frames/stand.png",
+   "seconds": 4,
+   "action": "From the ready stance she jumps up happily, lands and stands proudly, ending exactly as the last frame.",
+   "cut": "whole",
+   "status": "todo"
+  },
+  {
+   "clip": "hang_loop",
+   "first": "source/video/frames/hang.png",
+   "last": "source/video/frames/hang.png",
+   "seconds": 4,
+   "action": "She dangles gently as if held up by the scruff, legs hanging, swaying slightly, ending on exactly the starting pose.",
+   "cut": "whole loop",
+   "status": "todo"
+  },
+  {
+   "clip": "run",
+   "first": "source/video/frames/run.png",
+   "last": "source/video/frames/run.png",
+   "seconds": 3,
+   "action": "She runs in place facing left, never moving across the frame: a fast bounding cat gallop, ears back, tail low and close.",
+   "cut": "one cycle",
+   "status": "todo"
+  }
+ ]
+}

@@ -3163,7 +3163,13 @@ one pixel row, area 98-102 % of the drawing, frame change median 2.1 % (max 7.0 
 drawing. Clip 2, walk contact -> walk contact in place: 192/192 distinct, centre within 15 px, no detached parts,
 area 92-100 %, change median 6.5 % (max 9.5 %), frame 177 matches frame 1 (IoU 0.99), so 1-176 loop. Kim: "wow
 perfect! go with it". docs/ANIMATION.md 8 records the method and prompt rules. Codex's redraw of Nyamo's walk and
-idle (uncommitted, backup .tmp/codex-wip) is superseded. Next: the clip importer and a paid Google AI plan for volume.
+idle (uncommitted, backup .tmp/codex-wip) is superseded and was taken out of the working tree. Kim: no money, free
+only, "first, let's finish nyamo's work". Built `tools/aimon_video_clip.py` (import, hub ends, toe planting, 60 Hz
+timing, canvas check), the clips.json `video` rule and its use in aimon_anim_check, and Nyamo's queue (30 clips,
+127 s: about 381 credits at 720p, 8 days of free Flow, 3,048 frames). Neither test take ships: imported as
+look_around, clip 1 passed every check after planting except the canvas edge (tail past the right edge in 25
+frames); the walk take leaves it in 60. Lesson: a video model moves the tail wider than drawn clips; keep it close
+in the prompt and let the importer reject takes that leave the canvas.
 
 ## 4. Complete commit log (non-merge, oldest first)
 

@@ -11,6 +11,14 @@
   "max_hold_ms": 100,
   "note": "Drawings change every 2 refreshes (33 ms) for movement, 3-4 refreshes for quiet gestures; a drawing shown longer than max_hold_ms is a hold and must be marked in the clip's timing (holds are allowed only on key poses)."
  },
+ "video": {
+  "about": "Clips made from a generated video (docs/ANIMATION.md 8, tools/aimon_video_clip.py; Kim 2026-12-03 'go with it'): every frame is one drawing, so a clip may run longer than a drawn one, up to ms_max. Gait cycles keep one cycle, because the core plays them by distance and stops only at a cycle end.",
+  "ms_max": 10000,
+  "one_cycle": [
+   "walk",
+   "run"
+  ]
+ },
  "hub_poses": {
   "stand": "On all feet (or upright for bipeds), weight centred, looking ahead. Every life clip that does not name another pose starts and ends here.",
   "sit": "Seated, rear contact planted; the resting hub.",
