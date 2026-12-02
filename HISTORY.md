@@ -3031,6 +3031,33 @@ shown as large as the partner; the cell now scales with the form's canvas (`form
 change. Art tools: `aimon_anim_check.py` skips the head-size test for eggs (no eyes), and a plan clip may set
 `order` to skip a cell the image tool drew wrong (Dambi's turn).
 
+### Dambi: the second line, egg to partner (2026-12-02)
+
+Kim: "this is new aimon, dambi. referencing nyamo, generate all needed animations using chatgpt". Kim's own drawing
+(a peach-pink fawn with two ribbon-like looping horns) is the stand reference; ChatGPT drew everything else from
+ruler sheets: Dambi's hubs and 34 clip sheets, her egg (담비 알) and her baby 담콩 (Damkong) with its hubs and 23
+sheets. Sonnet browser workers ran the ChatGPT tabs; DeepSeek was tried for the checker grind and retired by Kim
+("never use deepseek") after one job ran over 6 hours.
+- Result: `dambi` passes every check with all 37 clips (pack 1,896 distinct images); `damkong` passes with its life
+  clips except run, run_start and run_stop, which need sheets (1,543 images); `dambi-egg` passes but has 201
+  distinct images, under the 1,000 minimum, so it is not packed. `packs.list` ships dambi and damkong; until the egg
+  ships, an egg falls back to the line's partner on screen.
+- Head ruler: Dambi's dark maroon iris touches her dark lashes. The first band (hue 325-355, val 0.2) took the lashes
+  in and measured the same eye 15 % apart between resamples, so `fit` oscillated (+3.6 % then -6.5 %). The iris
+  core (hue 335-350, sat 0.5, val 0.28) holds within 1.5 %. The run hides the eyes behind swept ears and horns and is
+  sized through its bridges (`expression_hubs`).
+- Image faults handled without redrawing: speckled cut-out edges (alpha kept only inside the solid mask), one sheet
+  on white (keyed), `turn` drawn twice without the final mirror (its last cell is the mirrored first, drawing 4 that
+  turned back is skipped: plan `order`), the run sitting 40 px too far left for the horns (shifted, seams re-placed).
+- Tools: `aimon_eye_edit.py --min-iou` (her thin horn loops put a true eyelid edit at 0.894 overlap),
+  `aimon_align_front.py` (planted clips whose cells sit a pixel apart), `aimon_build_plan.py` (plan `order`,
+  `no_refine`, `align_front`, `--sway`/`--breath` derived commands, forms without a head ruler), `aimon_head_scale.py
+  place` refuses an end swap that adds a new kind of failure. The release replays and checks every pack in
+  `packs.list`, not only Nyamo's.
+- Lessons: pick a head-ruler band that measures the same eye the same at three resample scales before fitting; an
+  image tool will not mirror a pose on request, so mirror the approved drawing; a stage-0 egg cannot reach 1,000
+  distinct images with three short clips (open question to Kim).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)

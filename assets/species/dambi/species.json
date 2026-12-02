@@ -1,0 +1,254 @@
+{
+  "schema": 1,
+  "id": "dambi",
+  "name": {
+    "ko": "ë‹´ë¹„",
+    "en": "Dambi"
+  },
+  "original": true,
+  "status": "concept",
+  "credits": "Original design for Aimon by Kim (2026-12-02): a peach-pink fawn with two ribbon-like looping horns. Egg -> Damkong -> Dambi (the pet on screen); battle forms later. Art: ChatGPT from Kim's approved stand pose (art/dambi/source/chatgpt-stand.png); briefs art/<form>/brief.md.",
+  "starter": true,
+  "forms": [
+    {
+      "id": "dambi-egg",
+      "stage": 0,
+      "name": {
+        "ko": "ë‹´ë¹„ ì•Œ",
+        "en": "Dambi Egg"
+      },
+      "canvas": [
+        112,
+        112
+      ],
+      "pivot": [
+        56,
+        104
+      ],
+      "body_height": 64,
+      "facing": "left",
+      "asymmetric": false,
+      "evolves": [
+        {
+          "to": "damkong",
+          "level": 1,
+          "min_minutes": 30
+        }
+      ],
+      "palette": [
+        "#fbe3d2",
+        "#f2a08f",
+        "#f7b9c4",
+        "#fff4ea",
+        "#6b3a3a"
+      ],
+      "art": {
+        "reference": "art/dambi-egg/reference.png",
+        "brief": "art/dambi-egg/brief.md",
+        "clips": {
+          "egg_idle": "art/dambi-egg/clips/egg_idle.png",
+          "egg_wobble": "art/dambi-egg/clips/egg_wobble.png",
+          "egg_hatch": "art/dambi-egg/clips/egg_hatch.png"
+        }
+      }
+    },
+    {
+      "id": "damkong",
+      "stage": 1,
+      "name": {
+        "ko": "ë‹´ì½©",
+        "en": "Damkong"
+      },
+      "canvas": [
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        120
+      ],
+      "body_height": 80,
+      "facing": "left",
+      "asymmetric": false,
+      "evolves": [
+        {
+          "to": "dambi",
+          "level": 5
+        }
+      ],
+      "palette": [
+        "#ef9483",
+        "#fbe3d2",
+        "#f7b9c4",
+        "#9c4a3c",
+        "#5a3030"
+      ],
+      "art": {
+        "reference": "art/damkong/reference.png",
+        "brief": "art/damkong/brief.md",
+        "clips": {
+          "idle_breath": "art/damkong/clips/idle_breath.png",
+          "idle_sit": "art/damkong/clips/idle_sit.png",
+          "sleep_loop": "art/damkong/clips/sleep_loop.png",
+          "hang_loop": "art/damkong/clips/hang_loop.png",
+          "walk": "art/damkong/clips/walk.png",
+          "sit_down": "art/damkong/clips/sit_down.png",
+          "look_around": "art/damkong/clips/look_around.png",
+          "turn": "art/damkong/clips/turn.png",
+          "walk_start": "art/damkong/clips/walk_start.png",
+          "walk_stop": "art/damkong/clips/walk_stop.png",
+          "lie_down": "art/damkong/clips/lie_down.png",
+          "sleep_shift": "art/damkong/clips/sleep_shift.png",
+          "wake": "art/damkong/clips/wake.png",
+          "yawn": "art/damkong/clips/yawn.png",
+          "stretch": "art/damkong/clips/stretch.png",
+          "groom": "art/damkong/clips/groom.png",
+          "react_tap": "art/damkong/clips/react_tap.png",
+          "happy": "art/damkong/clips/happy.png",
+          "wave": "art/damkong/clips/wave.png",
+          "grab_start": "art/damkong/clips/grab_start.png",
+          "land": "art/damkong/clips/land.png",
+          "evolve_out": "art/damkong/clips/evolve_out.png",
+          "evolve_in": "art/damkong/clips/evolve_in.png",
+          "get_up": "art/damkong/clips/get_up.png",
+          "stand_up": "art/damkong/clips/stand_up.png",
+          "blink": "art/damkong/clips/blink.png"
+        },
+        "hubs": {
+          "sit": "art/damkong/hubs/sit.png",
+          "lie": "art/damkong/hubs/lie.png",
+          "hang": "art/damkong/hubs/hang.png"
+        }
+      },
+      "head_ruler": {
+        "about": "iris colour of Damkong maroon eyes; lie has closed eyes",
+        "hue": [
+          330,
+          360
+        ],
+        "sat": 0.45,
+        "val": 0.22,
+        "min_fraction": 0.0004,
+        "expression_hubs": [],
+        "pin": [
+          "lie",
+          "sit",
+          "hang"
+        ]
+      }
+    },
+    {
+      "id": "dambi",
+      "stage": 2,
+      "name": {
+        "ko": "ë‹´ë¹„",
+        "en": "Dambi"
+      },
+      "canvas": [
+        160,
+        160
+      ],
+      "pivot": [
+        80,
+        152
+      ],
+      "body_height": 116,
+      "facing": "left",
+      "asymmetric": false,
+      "base": {
+        "hp": 40,
+        "str": 5,
+        "agi": 5,
+        "int": 5,
+        "vit": 5
+      },
+      "growth": {
+        "hp": 4.0,
+        "str": 0.8,
+        "agi": 0.8,
+        "int": 0.8,
+        "vit": 0.8
+      },
+      "moves": [
+        "hoof_tap",
+        "ribbon_glow",
+        "ribbon_wrap"
+      ],
+      "evolves": [],
+      "palette": [
+        "#ef9483",
+        "#f6b0a0",
+        "#fbe3d2",
+        "#f7b9c4",
+        "#fcd2b4",
+        "#9c4a3c",
+        "#5a3030"
+      ],
+      "art": {
+        "reference": "art/dambi/reference.png",
+        "hubs": {
+          "sit": "art/dambi/hubs/sit.png",
+          "lie": "art/dambi/hubs/lie.png",
+          "hang": "art/dambi/hubs/hang.png",
+          "ready": "art/dambi/hubs/ready.png"
+        },
+        "brief": "art/dambi/brief.md",
+        "clips": {
+          "walk": "art/dambi/clips/walk.png",
+          "run": "art/dambi/clips/run.png",
+          "run_start": "art/dambi/clips/run_start.png",
+          "run_stop": "art/dambi/clips/run_stop.png",
+          "idle_breath": "art/dambi/clips/idle_breath.png",
+          "idle_sit": "art/dambi/clips/idle_sit.png",
+          "sleep_loop": "art/dambi/clips/sleep_loop.png",
+          "battle_idle": "art/dambi/clips/battle_idle.png",
+          "hang_loop": "art/dambi/clips/hang_loop.png",
+          "look_around": "art/dambi/clips/look_around.png",
+          "turn": "art/dambi/clips/turn.png",
+          "walk_start": "art/dambi/clips/walk_start.png",
+          "walk_stop": "art/dambi/clips/walk_stop.png",
+          "lie_down": "art/dambi/clips/lie_down.png",
+          "sleep_shift": "art/dambi/clips/sleep_shift.png",
+          "wake": "art/dambi/clips/wake.png",
+          "yawn": "art/dambi/clips/yawn.png",
+          "stretch": "art/dambi/clips/stretch.png",
+          "groom": "art/dambi/clips/groom.png",
+          "react_tap": "art/dambi/clips/react_tap.png",
+          "happy": "art/dambi/clips/happy.png",
+          "wave": "art/dambi/clips/wave.png",
+          "grab_start": "art/dambi/clips/grab_start.png",
+          "land": "art/dambi/clips/land.png",
+          "battle_enter": "art/dambi/clips/battle_enter.png",
+          "attack_light": "art/dambi/clips/attack_light.png",
+          "attack_heavy": "art/dambi/clips/attack_heavy.png",
+          "skill": "art/dambi/clips/skill.png",
+          "guard": "art/dambi/clips/guard.png",
+          "hit_light": "art/dambi/clips/hit_light.png",
+          "hit_heavy": "art/dambi/clips/hit_heavy.png",
+          "faint": "art/dambi/clips/faint.png",
+          "victory": "art/dambi/clips/victory.png",
+          "evolve_out": "art/dambi/clips/evolve_out.png",
+          "evolve_in": "art/dambi/clips/evolve_in.png",
+          "get_up": "art/dambi/clips/get_up.png",
+          "sit_down": "art/dambi/clips/sit_down.png",
+          "stand_up": "art/dambi/clips/stand_up.png",
+          "blink": "art/dambi/clips/blink.png"
+        }
+      },
+      "head_ruler": {
+        "about": "iris colour of Dambi's dark maroon eyes (hue ~342; the blush and nose are lighter or outside the band); run: the swept-back ears and horns cover the eyes, so it is sized through its bridges",
+        "hue": [
+          300,
+          356
+        ],
+        "sat": 0.45,
+        "val": 0.25,
+        "min_fraction": 0.0004,
+        "expression_hubs": [
+          "ready",
+          "run"
+        ]
+      }
+    }
+  ]
+}

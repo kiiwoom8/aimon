@@ -74,6 +74,7 @@ def main():
     ap.add_argument("--as", dest="as_clip", default="blink")
     ap.add_argument("--order", default="hub,1,2,1,hub", help="drawings in play order: hub or a cell number")
     ap.add_argument("--ms", default="50,50,60,50,40")
+    ap.add_argument("--min-iou", type=float, default=0.9, help="same-pose gate; thin parts (Dambi's horn loops) lower the overlap")
     args = ap.parse_args()
     sp_path = Path(args.species)
     sp = json.loads(sp_path.read_text(encoding="utf-8"))
@@ -88,8 +89,8 @@ def main():
     for i, cell in enumerate(cells, start=1):
         fitted, iou = fit_onto(cell, hub)
         print(f"cell {i}: outline overlap with the hub {iou:.3f}")
-        if iou < 0.9:
-            sys.exit(f"cell {i} is not the hub drawing redrawn (IoU {iou:.2f} < 0.9): ask for an edit of the drawing")
+        if iou < args.min_iou:
+            sys.exit(f"cell {i} is not the hub drawing redrawn (IoU {iou:.2f} < {args.min_iou}): ask for an edit of the drawing")
         pm_hub = hub.astype(np.float32)
         mix = fitted.astype(np.float32) * region + pm_hub * (1 - region)
         states.append(mix.round().clip(0, 255).astype(np.uint8))

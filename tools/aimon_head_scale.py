@@ -29,6 +29,7 @@ from it. Nothing is written if any rescaled drawing would leave the canvas margi
 import argparse
 import json
 import math
+import re
 import sys
 from collections import deque
 from pathlib import Path
@@ -130,11 +131,14 @@ def as_list(drawing):
     return drawing if isinstance(drawing, list) else [drawing]
 
 
-def plan(hubs, clips, specs, ruler, pivot, margin, grow=1.0):
+def plan(hubs, clips, specs, ruler, pivot, margin, grow=1.0, pin=()):
     """The scale factors that put every drawing at the reference's head size.
 
     hubs:  {hub: RGBA drawing}, must contain "stand" (the truth); "walk" is the list of walk drawings
     clips: {clip id: [RGBA drawings]}; pivot (x, y) and margin in the drawings' pixels
+    pin:   hubs kept exactly as drawn (not rescaled); their clips are scaled onto them instead. Use it for a hub
+           whose drawing is the true size but whose clips were drawn at another generation's scale (a hub sheet and a
+           separate clip sheet disagree), so the clip is corrected rather than the hub.
     -> ({hub: (wanted factor, factor, centre)}, {clip: (k first, k last, centre first, centre last, how)}, [warnings])
     """
     warns = []
@@ -168,7 +172,7 @@ def plan(hubs, clips, specs, ruler, pivot, margin, grow=1.0):
         hub_size[hub] = size(drawings[0]) * k
 
     for hub in hubs:
-        if hub == "stand" or hub in expression:
+        if hub == "stand" or hub in expression or hub in pin:
             continue
         eye = eye_loop(as_list(hubs[hub]))
         if eye:
@@ -183,7 +187,7 @@ def plan(hubs, clips, specs, ruler, pivot, margin, grow=1.0):
     # is one generation at one scale, so its far end gets the factor its fitted end needs.
     for _ in range(len(hubs)):
         for hub in hubs:
-            if hub in hub_fit:
+            if hub in hub_fit or hub in pin:
                 continue
             own = float(np.median([size(d) for d in as_list(hubs[hub])]))
             votes = []
@@ -201,6 +205,13 @@ def plan(hubs, clips, specs, ruler, pivot, margin, grow=1.0):
         if hub not in hub_fit:
             settle(hub, 1.0)
             warns.append(f"hub {hub}: no clip joins it to a fitted hub; left at its size")
+    for hub in pin:
+        if hub in hubs and hub not in hub_fit:
+            # kept exactly as drawn: its own clips are rescaled to it, not the other way round
+            drawings = as_list(hubs[hub])
+            hub_fit[hub] = (1.0, 1.0, pivot)
+            hub_size[hub] = size(drawings[0])
+            warns.append(f"hub {hub}: pinned at its drawn size; its clips are scaled onto it")
 
     def centre(hub):
         return hub_fit[hub][2] if hub in hub_fit else pivot
@@ -284,13 +295,15 @@ def form_art(base, form):
     return hubs, clips
 
 
-def measure_form(sp_path, form_id, body_height=None):
+def measure_form(sp_path, form_id, body_height=None, pin=None):
     from aimon_anim_check import load_standard
     sp_path = Path(sp_path)
     sp = json.loads(sp_path.read_text(encoding="utf-8"))
     form = next(f for f in sp["forms"] if f["id"] == form_id)
     std, specs = load_standard()
     ruler = ruler_of(form)
+    if pin is None:
+        pin = tuple(ruler.get("pin", ()))   # hubs kept as drawn (the form's own clip sheet was drawn at another scale)
     hub_paths, clip_paths = form_art(sp_path.parent, form)
     hubs = {hub: np.asarray(Image.open(p).convert("RGBA")) for hub, p in hub_paths.items() if p.exists()}
     clips = {cid: read_frames(p) for cid, p in clip_paths.items() if p.exists() and cid in specs}
@@ -299,7 +312,8 @@ def measure_form(sp_path, form_id, body_height=None):
     pivot = (form["pivot"][0] * SCALE, form["pivot"][1] * SCALE)
     margin = std["checks"]["edge_px"] * SCALE + 1   # the checker's edge rule, one 4x pixel inside
     grow = body_height / form["body_height"] if body_height else 1.0
-    hub_fit, clip_fit, warns = plan(hubs, {c: f for c, (f, _) in clips.items()}, specs, ruler, pivot, margin, grow)
+    hub_fit, clip_fit, warns = plan(hubs, {c: f for c, (f, _) in clips.items()}, specs, ruler, pivot, margin, grow,
+                                    pin=pin)
     return form, std, hubs, hub_paths, clips, clip_paths, hub_fit, clip_fit, warns
 
 
@@ -340,13 +354,16 @@ def main():
     ap.add_argument("form")
     ap.add_argument("--body-height", type=int, help="fit: also resize the whole form to this body_height (1x px)")
     ap.add_argument("--only", nargs="+", help="fit: rewrite only these clips (after one was rebuilt from its sheet)")
+    ap.add_argument("--pin", nargs="+", default=[], help="fit: keep these hubs exactly as drawn and scale their clips "
+                    "onto them (a hub sheet and a clip sheet disagree on scale)")
     args = ap.parse_args()
     if args.mode == "ruler":
         return find_ruler(args.species, args.form)
     if args.mode in ("place", "seams"):
         return place_main(args)
     form, std, hubs, hub_paths, clips, clip_paths, hub_fit, clip_fit, warns = measure_form(
-        args.species, args.form, args.body_height if args.mode == "fit" else None)
+        args.species, args.form, args.body_height if args.mode == "fit" else None,
+        pin=tuple(args.pin) if args.pin else None)
     limit = std["checks"]["head_scale_drift"]
     for w in warns:
         print(f"warning: {w}")
@@ -628,8 +645,12 @@ def place_main(args):
             trial = list(out)
             trial[which] = hub_drawing
             if allowed is None:
-                allowed = len(art_fails(out, ms, spec, form, std))
-            if len(art_fails(trial, ms, spec, form, std)) <= allowed:
+                before = art_fails(out, ms, spec, form, std)
+                allowed = len(before)
+                kinds = {re.sub(r"[\d.]+", "#", x) for x in before}
+            after = art_fails(trial, ms, spec, form, std)
+            # no more failures, and no new kind of failure (a swap that trades one failure for another is refused)
+            if len(after) <= allowed and {re.sub(r"[\d.]+", "#", x) for x in after} <= kinds:
                 out = trial
         pending.append(("apng", clip_paths[cid], out, ms))
     if problems:
