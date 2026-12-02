@@ -367,7 +367,7 @@ public class TailmonService extends Service {
     private final Runnable formCheck = new Runnable() {
         @Override
         public void run() {
-            if (!destroyed && screenOn && Account.signedIn(this)) refreshForm();
+            if (!destroyed && screenOn && Account.signedIn(TailmonService.this)) refreshForm();
             if (!destroyed) main.postDelayed(this, 5 * 60000L);
         }
     };
