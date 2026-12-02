@@ -1,5 +1,13 @@
 # Handoff (2026-12-02): Dambi line, last step
 
+**Held back from the release (2026-12-02, later):** every release since 183ca5e failed `aimon_playback_check` on
+all three Dambi forms, so none ever shipped and the PC release was blocked. `assets/species/packs.list` now ships
+Nyamo only (the Dambi lines are commented out; clients fall back to Nyamo, as before). Worst pops on a 3-hour
+`species_sim` trace: dambi sleep_loop -> get_up 10.5 %, get_up -> stand_up 8.8 % (shape 35 %), walk_start -> walk
+7.6 %, walk -> walk_stop 6.8 %; damkong sleep_loop <-> sleep_shift 13 %, lie_down -> sleep_loop 12.8 %, sit hub
+5.7 % (groom, stand_up, sit_down); dambi-egg egg_idle -> egg_wobble 4.6 %. Fix the seams (and redraw the get_up
+bridges), pass the check, then uncomment the lines.
+
 Done and pushed: server (owned Aimons, eggs in the shop, hatching, admin forms; deployed, live tests pass), packs on
 demand on PC and phone, Dambi (all clips, 1,896 images), Damkong (life clips, 1,543 images), Dambi's egg (exempt from
 the 1,000 minimum, egg mode in the core). `assets/species/packs.list` ships dambi, damkong, dambi-egg.

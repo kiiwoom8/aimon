@@ -3099,6 +3099,10 @@ Kim's six requests from the z front page, delivered together (an earlier session
   owner, parked or lapsed), so it never steals her from a PC in use; a PC in use or waking takes her as soon as the
   phone parks. The PC claims again when its display comes back on (not at the lock screen) and 소환 on a parked PC
   claims. `tools/presence_test.mjs` checks it offline; the release and `deploy_server.sh` run it.
+- Release unblocked: every release since `183ca5e` failed the playback check on dambi, damkong and dambi-egg (pops
+  up to 13 %), so Dambi never reached users and this change could not ship either. `packs.list` holds the Dambi
+  forms back (commented, with the reason) until they pass; clients fall back to Nyamo as they did. HANDOFF.md lists
+  the failing seams.
 - Android CI was red since `8a28d5f` (`Account.signedIn(this)` inside an anonymous Runnable); fixed.
 - Deployed with the earlier unpublished server change (device 켜짐/꺼짐, summon only to a running device, `f6b1a83`).
 - Lessons: a host callback left NULL silently disables a core rule on that platform (bubble_open on Android): when
