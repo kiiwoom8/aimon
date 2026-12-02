@@ -60,15 +60,17 @@
 #define TP_RETRY_MS     15000      // `wait` retry after an error (offline)
 #define TP_MENU_CHECK_MS 3000      // the tray menu is compared this often
 #define TP_MENU_BEAT_MS (10 * 60 * 1000) // and published at least this often (the web's "seen")
+#define TP_FORM_MS      (5 * 60 * 1000)  // re-read the active form this often (an egg hatches or a baby evolves as exp grows)
 #define TP_QUEUE        16
 
 
 enum { TP_CMD_CLAIM = 1, TP_CMD_RENEW, TP_CMD_SEND, TP_CMD_GET, TP_CMD_SUMMON, TP_CMD_RELEASE, TP_CMD_PUT };
 enum { TP_RES_GET = 1, TP_RES_CLAIM, TP_RES_RENEW, TP_RES_SEND, TP_RES_TICK, TP_RES_SLOTS, TP_RES_SUMMON,
-       TP_RES_RELEASE, TP_RES_PUT, TP_RES_COMMAND };
+       TP_RES_RELEASE, TP_RES_PUT, TP_RES_COMMAND, TP_RES_FORM };
 // TP_RES_TICK carries no document; the UI thread answers it with `presence`.
 // TP_RES_SLOTS: the account's 바로가기 changed on the server; zsync_kick.
 // TP_RES_PUT: the menu document was stored (or not); TP_RES_COMMAND: a web command (item).
+// TP_RES_FORM: the active form should be re-read from whoami (an exp or presence change may hatch or evolve it).
 
 typedef struct {
     int  kind;
@@ -128,6 +130,8 @@ static DWORD      g_last_renew;            // tick of the last tailmonRenew
 static BOOL       g_renew_busy;            // a renew is queued or in flight (one at a time)
 static BOOL       g_get_pending;           // a tailmonGet is already queued
 static DWORD      g_last_cfg_check;        // tick of the last key check on the timer
+static DWORD      g_last_form;             // tick of the last active-form read (whoami; hatch and evolve move it)
+static int        g_form_exp = -1;         // the exp the last form read saw: a change may hatch or evolve the pet
 static DWORD      g_shown_tick;            // tick of the last on-screen count
 static long long  g_shown_ms;              // ms on a lit screen not yet reported (exp)
 static int        g_exp = -1;              // the pet's exp, last answer (-1 = not known)
@@ -744,7 +748,11 @@ static BOOL wait_post(long long *since, char *why, int cch)
         touched = !boot && p && *p == '{';
         if (n > 0) aimon_set_device_count((int)n);
         p = jfind(v, "docs");
-        if (!boot && p && *p == '{' && (jfind(p, "slots") || jfind(p, "pet") || jfind(p, "modules"))) post_kind(TP_RES_SLOTS);
+        if (!boot && p && *p == '{') {
+            if (jfind(p, "slots") || jfind(p, "pet") || jfind(p, "modules")) post_kind(TP_RES_SLOTS);
+            // The active Aimon changed (a purchase, a switch, a hatch, an admin form): re-read its form from whoami.
+            if (jfind(p, "aimons")) post_kind(TP_RES_FORM);
+        }
         // A command from the web page for this PC (never on the boot read: an old one must not run again).
         if (!boot && p && *p == '{' && cmd_doc[0]) {
             const char *c = jfind(p, cmd_doc), *val = c ? jfind(c, "value") : NULL, *item = val ? jfind(val, "item") : NULL;
@@ -992,6 +1000,9 @@ void tailmon_presence_on_done(LPARAM lp)
     case TP_RES_SLOTS:
         zsync_kick();
         break;
+    case TP_RES_FORM:
+        aimon_form_refresh();
+        break;
     default:
         apply_doc(r, "change");
         break;
@@ -1001,6 +1012,16 @@ void tailmon_presence_on_done(LPARAM lp)
 
 // ---------------------------------------------------------------------------
 // UI thread: settings, start and stop
+
+// Asks whoami for the active Aimon's form (docs/SPECIES.md 8); aimon_packs.c then fetches that form's pack. An egg
+// hatches and a baby evolves as exp grows, so the timer re-reads it; throttled so a fast answer does not loop.
+static void refresh_form(void)
+{
+    if (!g_active) return;
+    g_last_form = GetTickCount();
+    g_form_exp = g_exp;   // the exp this read sees; a later change may hatch or evolve the pet
+    aimon_form_refresh();
+}
 
 static void refresh_active(void)
 {
@@ -1063,6 +1084,7 @@ void tailmon_presence_start(void)
     g_shown_ms = 0;
     refresh_active();
     if (g_active) enqueue_get();
+    if (g_active) refresh_form();
     if (g_main_wnd) SetTimer(g_main_wnd, TAILMON_TIMER, g_active ? 3000 : 10000, NULL);
 }
 
@@ -1153,6 +1175,11 @@ void tailmon_presence_on_timer(void)
             g_shown_ms += dt;
     }
     if (!g_active) return;
+    // An egg hatches after 30 lit minutes and a baby evolves at level 5, as exp grows: re-read the form when the exp
+    // the server reports changes, else on a slow beat. aimon_packs.c swaps the pet in place when the new pack is ready.
+    if ((long)(now - g_last_form) >= TP_FORM_MS ||
+        (g_exp >= 0 && g_form_exp >= 0 && g_exp != g_form_exp && (long)(now - g_last_form) >= 60000))
+        refresh_form();
     // Renew every 30 s, and early when the confirmed time runs short (a slow or failed renew): she used to walk
     // off and back whenever one renew of the two in her 60 s window was lost (Kim 2026-12-01: "aimon frequently
     // walk ouside screen then return which is weird").
@@ -1258,4 +1285,5 @@ void tailmon_presence_identity_changed(void)
     g_key_present = FALSE;
     refresh_active();
     if (g_active) enqueue_get();
+    if (g_active) refresh_form();
 }

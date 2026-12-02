@@ -1,10 +1,9 @@
 /* JNI wrapper around Aimon's portable Tailmon core (tailmon_core.h holds the contract) for the phone
-   overlay (TailmonBrain.java). The core runs on the overlay's main thread only. The motion pack is the APK asset
-   motion-z.bin, stored uncompressed so AAsset maps it; each block is a zlib stream, inflated with the
-   NDK's uncompress(). */
+   overlay (TailmonBrain.java). The core runs on the overlay's main thread only. The motion pack is a form's
+   pack (docs/SPECIES.md 8): Nyamo's bundled in the APK, another form's fetched from the release and cached in
+   filesDir/packs. The Java side hands the pack and its clip table as byte arrays; the pack is zlib blocks
+   (the <form>-z.vtm file), inflated with the NDK's uncompress(). */
 #include <jni.h>
-#include <android/asset_manager.h>
-#include <android/asset_manager_jni.h>
 #include <android/bitmap.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -16,11 +15,14 @@
 
 typedef struct {
     TmCore *core;
-    AAsset *asset;
+    void *pack;            // malloc'd VTM3 bytes the core keeps (freed here)
+    size_t pack_len;
+    char *clips;           // the clip table loaded with it (kept so a failed swap can restore it)
+    size_t clips_len;
     TmRect work, screen;
     int down;
     int32_t px, py;
-    int w, h;
+    int w, h, dpi;
     uint32_t *a, *b;
     uint32_t frame;
     int32_t frame2;
@@ -79,31 +81,40 @@ static void destroy(Host *h)
 {
     if (!h) return;
     if (h->core) { tm_core_destroy(h->core); free(h->core); }
-    if (h->asset) AAsset_close(h->asset);
+    free(h->pack);
+    free(h->clips);
     free(h->a);
     free(h->b);
     free(h);
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_kiiwoom8_aimon_TailmonBrain_nCreate(JNIEnv *env, jclass cls, jobject assets, jint w, jint hgt, jint dpi,
-                                         jint refresh_us, jint slop, jintArray rect, jint x, jint y, jint seed)
+Java_com_kiiwoom8_aimon_TailmonBrain_nCreate(JNIEnv *env, jclass cls, jbyteArray packBits, jbyteArray clipsBits,
+                                         jint w, jint hgt, jint dpi, jint refresh_us, jint slop, jintArray rect,
+                                         jint x, jint y, jint seed)
 {
     Host *h = (Host *)calloc(1, sizeof(Host));
-    AAssetManager *am = AAssetManager_fromJava(env, assets);
     TmPlatform p;
-    const void *pack;
+    jbyte *pack = NULL, *clips = NULL;
+    jsize packLen = 0, clipsLen = 0;
+    int ok = 0;
     (void)cls;
-    if (!h || !am || w <= 0 || hgt <= 0) { free(h); return 0; }
+    if (!h || !packBits || !clipsBits || w <= 0 || hgt <= 0) { free(h); return 0; }
     h->w = w;
     h->h = hgt;
     h->frame2 = -1;
     rects(env, h, rect);
-    h->asset = AAssetManager_open(am, "nyamo-z.vtm", AASSET_MODE_BUFFER);   /* Nyamo, docs/SPECIES.md 8 */
-    pack = h->asset ? AAsset_getBuffer(h->asset) : NULL;
     h->a = (uint32_t *)malloc((size_t)w * hgt * 4);
     h->b = (uint32_t *)malloc((size_t)w * hgt * 4);
-    if (!pack || !h->a || !h->b) { destroy(h); return 0; }
+    if (!h->a || !h->b) { destroy(h); return 0; }
+    packLen = (*env)->GetArrayLength(env, packBits);
+    clipsLen = (*env)->GetArrayLength(env, clipsBits);
+    h->pack = malloc(packLen ? (size_t)packLen : 1);      // the core keeps these bytes
+    if (!h->pack) { destroy(h); return 0; }
+    pack = (*env)->GetByteArrayElements(env, packBits, NULL);
+    if (!pack) { destroy(h); return 0; }
+    memcpy(h->pack, pack, (size_t)packLen);
+    (*env)->ReleaseByteArrayElements(env, packBits, pack, JNI_ABORT);
     memset(&p, 0, sizeof(p));
     p.user = h;
     p.now_ms = now_ms;
@@ -118,17 +129,27 @@ Java_com_kiiwoom8_aimon_TailmonBrain_nCreate(JNIEnv *env, jclass cls, jobject as
     tm_core_set_flags(h->core, 1, 1, 1, 1, 1, 1);
     tm_core_set_art(h->core, (1u << TM_ART_SLOTS) - 1u, (1u << TM_ART_SLOTS) - 1u, 1);
     tm_core_set_metrics(h->core, w, hgt, dpi, (uint32_t)refresh_us);
-    if (!tm_core_load_motion(h->core, pack, (size_t)AAsset_getLength(h->asset), w, hgt, inflate_block, h)) {
+    if (!tm_core_load_motion(h->core, h->pack, (size_t)packLen, w, hgt, inflate_block, h)) {
         destroy(h);
         return 0;
     }
-    {   /* species mode: the clip table picks every picture from the pack */
-        AAsset *clips = AAssetManager_open(am, "nyamo.clips", AASSET_MODE_BUFFER);
-        const char *text = clips ? (const char *)AAsset_getBuffer(clips) : NULL;
-        int ok = text && tm_core_load_species(h->core, text, (size_t)AAsset_getLength(clips));
-        if (clips) AAsset_close(clips);
-        if (!ok) { destroy(h); return 0; }
+    clips = (*env)->GetByteArrayElements(env, clipsBits, NULL);
+    if (clips) {
+        ok = tm_core_load_species(h->core, (const char *)clips, (size_t)clipsLen);
+        (*env)->ReleaseByteArrayElements(env, clipsBits, clips, JNI_ABORT);
     }
+    if (!ok) { destroy(h); return 0; }
+    h->clips = (char *)malloc((size_t)clipsLen);
+    if (h->clips) {
+        clips = (*env)->GetByteArrayElements(env, clipsBits, NULL);
+        if (clips) {
+            memcpy(h->clips, clips, (size_t)clipsLen);
+            (*env)->ReleaseByteArrayElements(env, clipsBits, clips, JNI_ABORT);
+        }
+        h->clips_len = (size_t)clipsLen;
+    }
+    h->pack_len = (size_t)packLen;
+    h->dpi = dpi;
     tm_core_start(h->core, now_ms(h), x, y);
     tm_core_set_seed(h->core, (uint32_t)seed | 1u);
     return (jlong)(intptr_t)h;
@@ -139,6 +160,66 @@ Java_com_kiiwoom8_aimon_TailmonBrain_nDestroy(JNIEnv *env, jclass cls, jlong ptr
 {
     (void)env; (void)cls;
     destroy((Host *)(intptr_t)ptr);
+}
+
+/* Swap the form's pack in place (docs/SPECIES.md 8): the brain (position, facing, presence) stays; only the
+   pictures change. Returns 1 when the new pack and clip table loaded. The old pack is freed. */
+JNIEXPORT jint JNICALL
+Java_com_kiiwoom8_aimon_TailmonBrain_nSwap(JNIEnv *env, jclass cls, jlong ptr, jbyteArray packBits,
+                                          jbyteArray clipsBits, jint w, jint hgt, jint dpi, jint refresh_us)
+{
+    Host *h = (Host *)(intptr_t)ptr;
+    jbyte *pack, *clips;
+    jsize packLen, clipsLen;
+    void *copy;
+    char *clipsCopy;
+    int ok;
+    (void)cls;
+    if (!h || !h->core || !packBits || !clipsBits) return 0;
+    packLen = (*env)->GetArrayLength(env, packBits);
+    clipsLen = (*env)->GetArrayLength(env, clipsBits);
+    if (packLen <= 0 || clipsLen <= 0) return 0;
+    copy = malloc((size_t)packLen);
+    clipsCopy = (char *)malloc((size_t)clipsLen);
+    if (!copy || !clipsCopy) { free(copy); free(clipsCopy); return 0; }
+    pack = (*env)->GetByteArrayElements(env, packBits, NULL);
+    clips = (*env)->GetByteArrayElements(env, clipsBits, NULL);
+    if (!pack || !clips) {
+        if (pack) (*env)->ReleaseByteArrayElements(env, packBits, pack, JNI_ABORT);
+        if (clips) (*env)->ReleaseByteArrayElements(env, clipsBits, clips, JNI_ABORT);
+        free(copy);
+        free(clipsCopy);
+        return 0;
+    }
+    memcpy(copy, pack, (size_t)packLen);
+    memcpy(clipsCopy, clips, (size_t)clipsLen);
+    (*env)->ReleaseByteArrayElements(env, packBits, pack, JNI_ABORT);
+    (*env)->ReleaseByteArrayElements(env, clipsBits, clips, JNI_ABORT);
+    tm_core_set_metrics(h->core, w, hgt, dpi, (uint32_t)refresh_us);
+    ok = tm_core_load_motion(h->core, copy, (size_t)packLen, w, hgt, inflate_block, h);
+    if (ok) ok = tm_core_load_species(h->core, clipsCopy, (size_t)clipsLen);
+    if (!ok) {
+        // The failed load left the core with no pack: put the form that was showing back so it keeps painting.
+        free(copy);
+        free(clipsCopy);
+        if (h->pack && h->clips) {
+            if (tm_core_load_motion(h->core, h->pack, h->pack_len, h->w, h->h, inflate_block, h))
+                tm_core_load_species(h->core, h->clips, h->clips_len);
+        }
+        return 0;
+    }
+    free(h->pack);
+    free(h->clips);
+    h->pack = copy;
+    h->pack_len = (size_t)packLen;
+    h->clips = clipsCopy;
+    h->clips_len = (size_t)clipsLen;
+    h->w = w;
+    h->h = hgt;
+    h->dpi = dpi;
+    h->painted = 0;
+    h->frame2 = -1;
+    return 1;
 }
 
 JNIEXPORT void JNICALL

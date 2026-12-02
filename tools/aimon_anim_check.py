@@ -368,8 +368,9 @@ def check_species(path, only_form=None):
                 fr["missing"].append(spec["id"])
                 continue
             fr["clips"].append(check_clip(base / rel, spec, form, limits, reference, cadence, hub_sizes))
-        if form["art"].get("clips"):
-            # One character size across every pose, measured on the head (docs/ANIMATION.md 4.10).
+        if form["art"].get("clips") and form.get("stage", 0) > 0:
+            # One character size across every pose, measured on the head (docs/ANIMATION.md 4.10). An egg has no head:
+            # its clips are cut from ruler sheets at the reference's scale and judged by the height check.
             if "head_ruler" not in form:
                 fr["errors"].append("form has clips but no head_ruler (its eye colour, docs/ANIMATION.md 2)")
             else:

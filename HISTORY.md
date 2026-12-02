@@ -2993,6 +2993,44 @@ Goal: a player owns several Aimons; a new one is bought as an egg in the shop, h
   switching back, admin detection and the wrong-line refusal. `tools/server_test.py` gained the default-view, select
   and non-admin-refusal checks. The live deploy was left to the owner.
 
+### The active Aimon on every device: packs on demand (2026-12-02)
+
+Kim: "each device shows the ACTIVE Aimon's current form." Until now the PC embedded Nyamo's `NYAMO_PACK`, and the
+phone bundled `nyamo-z.vtm`, so a bought Dambi, an egg that hatched and a pet that evolved all still showed Nyamo.
+The server already said which pet was active: `whoami` and the web page's `status` return `aimon: {id, line, form,
+stage, level}` and the server-written `aimons` document changes on a purchase, a switch, a hatch or an admin form
+(the `wait` long poll hears it).
+
+What changed: a pack on demand. Nyamo's stays bundled; any other form's pack is fetched once from the rolling
+`latest` release (`<form>.vtm` + `<form>.clips` on the PC, `<form>-z.vtm` + `<form>.clips` on the phone) with
+`packs.json` carrying each file's sha256, stage and line (`tools/aimon_packs_manifest.py` writes it from
+`assets/species/packs.list`; the release uploads the committed packs). The SHA-256 is checked before a temp file is
+renamed into the cache (`%APPDATA%\Aimon\packs`, `filesDir/packs`); a failure keeps the current pet and retries at
+most every 10 minutes. A form with no pack falls back to the nearest form of its line at or below stage 2 that has
+one (damkong -> dambi), else Nyamo, logged. When the active form changes and its pack is ready the species swaps in
+place: `tm_core_load_species` and the pack reader reload, the brain (position, facing, presence) stays, the stand hub
+starts, the old pack is freed, and the window moves by the pivot (the canvas differs per stage: 112/128/160).
+
+Where: PC `aimon_packs.c` (new; worker download, SHA-256, manifest, fallback, the swap handoff), `secretary.c`
+(`secretary_set_active_form` / `secretary_apply_pack`, keep the applied pack across a DPI rebuild),
+`secretary_motion.c` (`open_species_file`, already there), `aimon_net.c` (`aimon_form_refresh`, `whoami`'s
+`aimon`), `tailmon_presence.c` (re-read the form on start, on the `aimons` document, and as exp moves so a hatch
+or evolve is seen), `main.c` (start/stop, `WM_APP_PACK_DONE`, `PACK_TIMER`), `vim.rc` (unchanged: Nyamo still
+bundled). Phone `AimonPacks.java` (new), `TailmonBrain.java` (packs as byte arrays; `swap`), `tailmon_jni.c`
+(`nCreate`/`nSwap` take the bytes; the core keeps its own copy), `TailmonService.java` (form read on the net thread,
+swap on the main thread). Release `release.yml` writes and uploads `packs.json` and the pack files; the form list is
+`assets/species/packs.list`.
+
+Lessons: the SHA-256 must be a self-contained implementation on the PC (MinGW.org 6.3 cannot rely on Bcrypt's
+one-call hash, which is Windows 10+), and the fallback must prefer the highest stage at or below 2, not the first
+entry. Never fetch or decode a pack on the keyboard hook or the UI thread; the download is a worker and the swap is
+one short call on the UI thread. Re-reading the form only when exp or the `aimons` document moves keeps the hatches
+and evolutions prompt without polling `whoami` every few seconds.
+Review fix: the PC painted every form into the same 184 px cell, so an egg (112 px canvas) or a baby (128) would have
+shown as large as the partner; the cell now scales with the form's canvas (`form_canvas`) and is rebuilt on a stage
+change. Art tools: `aimon_anim_check.py` skips the head-size test for eggs (no eyes), and a plan clip may set
+`order` to skip a cell the image tool drew wrong (Dambi's turn).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4597,7 +4635,11 @@ Every new sprite sheet: `tools/aimon_sheet_canvas.py` (ruler sheet to attach) ->
 `aimon_assemble_clip.py --scale ruler` -> `aimon_head_scale.py fit` and `place` (or `aimon_build_plan.py`, which
 runs both) -> `aimon_anim_check.py` -> `aimon_pack_species.py --rife-cache` -> `aimon_pack_scale.py` ->
 `species_sim --trace` -> `aimon_playback_check.py`. A new form first sets its
-`head_ruler` (`aimon_head_scale.py ruler`).
+`head_ruler` (`aimon_head_scale.py ruler`). A form the phone or the PC must show on demand also needs its line in
+`assets/species/packs.list` (`<species.json> <form>`, one per line); `tools/aimon_packs_manifest.py` then writes
+`packs.json` for the release and `aimon_packs.c` / `AimonPacks.java` fetch it and swap the pet in place
+(docs/SPECIES.md 8). Nyamo's line is in `packs.list` too (its form is the bundled default); every other form's
+pack is downloaded.
 
 ### Add a tray menu item
 

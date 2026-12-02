@@ -10,6 +10,7 @@
 #include <limits.h>
 #include <math.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 #include <wchar.h>
 
@@ -130,6 +131,18 @@ static DWORD *pose_pixels, *blend_from, *blend_to;
 // The bundled pet is an Aimon species (Nyamo, docs/SPECIES.md 8): every picture is a frame of its pack, chosen by
 // the core's species mode. The old cat's atlas path is used only for owner-made sheets ([secretary] sprite_sheet).
 static BOOL species;
+// The active Aimon's form (docs/SPECIES.md 8): the account's wanted form and the one the pack shows now. When they
+// differ and its pack is cached, secretary_apply_pack swaps it in place; Nyamo's pack is bundled.
+static char active_form[40] = "nyamo";
+static char requested_form[40] = "nyamo";
+// The applied form's pack, kept so a rebuild (a monitor's DPI change or a settings reload) re-opens it, not Nyamo.
+static void *active_pack;
+static size_t active_pack_len;
+static char *active_clips;
+static size_t active_clips_len;
+// The shown form's canvas width (docs/ANIMATION.md 2: egg 112, baby 128, partner 160). The cell scales with it so an
+// egg or a baby is drawn smaller than the partner, not stretched to the same 184 px cell.
+static int form_canvas = 160;
 static POINT pose_clicks[POSE_COUNT];
 static RECT pose_bounds[POSE_COUNT], sprite_bounds;
 static int painted_pose = -1; static int reaction;
@@ -970,9 +983,18 @@ static BOOL draw_sprite(void)
     measured = FALSE;
     if (species) {
         // A square cell (the form's canvas) a little larger than the old cat's 164: Nyamo stands 3/4 of it.
-        size = clamp(px(184), 64, MAX_ATLAS_SIZE);
+        size = clamp(MulDiv(px(184), form_canvas, 160), 64, MAX_ATLAS_SIZE);
         if (!make_canvas(&sprite, size, size)) return FALSE;
-        if (!secretary_motion_open_species(g_hinst, sprite.size.cx, sprite.size.cy)) return FALSE;
+        // After a rebuild re-open the form showing now (its pack was kept); Nyamo's is the bundled resource.
+        if (strcmp(active_form, "nyamo") != 0 && active_pack && active_clips) {
+            if (!secretary_motion_open_species_file(active_pack, active_pack_len, active_clips, active_clips_len,
+                                                    sprite.size.cx, sprite.size.cy)) {
+                snprintf(active_form, sizeof(active_form), "nyamo");
+                if (!secretary_motion_open_species(g_hinst, sprite.size.cx, sprite.size.cy)) return FALSE;
+            }
+        } else if (!secretary_motion_open_species(g_hinst, sprite.size.cx, sprite.size.cy)) {
+            return FALSE;
+        }
         tm_core_set_metrics(pet_core, sprite.size.cx, sprite.size.cy, (int)dpi, (uint32_t)frame_interval_us);
         return TRUE;
     }
@@ -2926,6 +2948,96 @@ void secretary_init(void)
 
 // ---------------------------------------------------------------------------
 // One device at a time (tailmon_presence.c, UI thread)
+
+// The account's active form (docs/SPECIES.md 8): record what it wants and let aimon_packs.c fetch its pack.
+void secretary_set_active_form(const char *form, const char *line, int stage)
+{
+    if (!form || !*form) return;
+    snprintf(requested_form, sizeof(requested_form), "%s", form);
+    if (strcmp(active_form, form) == 0) return;   // already showing it (no fetch)
+    aimon_packs_want(form, line, stage);
+}
+
+// The active form's pack is cached: swap the species in place, keeping the brain (position, facing, presence) and
+// the window size (every form paints into the same square cell). The new clips start from the stand hub. Nyamo's
+// bundled pack is used when `pack` is NULL.
+void secretary_apply_pack(const char *form, const void *pack, size_t pack_len, const char *clips, size_t clips_len)
+{
+    BOOL ok = FALSE;
+    char old_form[40];
+    int old_cw = 0, old_ch = 0, old_px = 0, old_py = 0, odx, ody;
+    int new_cw = 0, new_ch = 0, new_px = 0, new_py = 0;
+    SIZE old_size;
+    if (!form || !*form || !species || !pet_core || !pet) return;   // nothing built yet; the next refresh retries
+    if (strcmp(active_form, form) == 0) return;                     // already showing it
+    snprintf(old_form, sizeof(old_form), "%s", active_form);
+    // The pivot is the ground contact; canvas sizes differ per stage (112/128/160, docs/ANIMATION.md 2), so the
+    // window moves to keep that point of her on the same screen spot after the swap.
+    tm_core_species_info(pet_core, &old_cw, &old_ch, &old_px, &old_py, NULL, NULL);
+    if (strcmp(form, "nyamo") == 0)
+        ok = secretary_motion_open_species(g_hinst, sprite.size.cx, sprite.size.cy);
+    else if (pack && pack_len && clips && clips_len)
+        ok = secretary_motion_open_species_file(pack, pack_len, clips, clips_len, sprite.size.cx, sprite.size.cy);
+    if (!ok) {
+        app_log(L"secretary: could not load form %hs; keeping %hs", form, old_form);
+        // The failed open left the core's pack pointing at freed bytes: re-open the form that was showing.
+        if (strcmp(old_form, "nyamo") == 0)
+            secretary_motion_open_species(g_hinst, sprite.size.cx, sprite.size.cy);
+        else if (active_pack && active_clips)
+            secretary_motion_open_species_file(active_pack, active_pack_len, active_clips, active_clips_len,
+                                               sprite.size.cx, sprite.size.cy);
+        tm_core_set_metrics(pet_core, sprite.size.cx, sprite.size.cy, (int)dpi, (uint32_t)frame_interval_us);
+        return;
+    }
+    // Keep the applied pack so a later rebuild re-opens this form, not Nyamo.
+    free(active_pack);
+    free(active_clips);
+    active_pack = NULL;
+    active_clips = NULL;
+    active_pack_len = active_clips_len = 0;
+    if (strcmp(form, "nyamo") != 0 && pack && pack_len && clips && clips_len) {
+        active_pack = malloc(pack_len);
+        active_clips = (char *)malloc(clips_len);
+        if (active_pack && active_clips) {
+            memcpy(active_pack, pack, pack_len);
+            memcpy(active_clips, clips, clips_len);
+            active_pack_len = pack_len;
+            active_clips_len = clips_len;
+        } else {
+            free(active_pack);
+            free(active_clips);
+            active_pack = NULL;
+            active_clips = NULL;
+        }
+    }
+    snprintf(active_form, sizeof(active_form), "%s", form);
+    old_size = sprite.size;
+    tm_core_set_metrics(pet_core, sprite.size.cx, sprite.size.cy, (int)dpi, (uint32_t)frame_interval_us);
+    tm_core_species_info(pet_core, &new_cw, &new_ch, &new_px, &new_py, NULL, NULL);
+    if (new_cw > 0 && new_cw != form_canvas) {   // another stage: a cell of its own size, rebuilt around the pack
+        form_canvas = new_cw;
+        if (!draw_sprite()) app_log(L"secretary: could not rebuild the cell for form %hs", form);
+    }
+    if (old_cw > 0 && old_ch > 0 && new_cw > 0 && new_ch > 0) {
+        odx = MulDiv(old_px, old_size.cx, old_cw);
+        ody = MulDiv(old_py, old_size.cy, old_ch);
+        odx = odx - MulDiv(new_px, sprite.size.cx, new_cw);
+        ody = ody - MulDiv(new_py, sprite.size.cy, new_ch);
+        anchor.x += odx;
+        anchor.y += ody;
+        clamp_anchor();
+        tm_core_set_position(pet_core, anchor.x, anchor.y);
+    }
+    painted_pose = -1;
+    blend_ms = 0;
+    sample_to = -1;
+    measured = FALSE;
+    tween_free();
+    app_log(L"secretary: now showing form %hs", active_form);
+}
+
+const char *secretary_active_form(void) { return active_form; }
+const char *secretary_requested_form(void) { return requested_form; }
 
 void secretary_presence_leave(BOOL walk)
 {

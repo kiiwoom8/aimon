@@ -93,6 +93,19 @@ jobs:
       - name: Package
         run: zip aimon-windows.zip Aimon.exe build.bat README.md
 
+      # Packs on demand (docs/SPECIES.md 8): packs.json lists every form's vtm/z/clips sha256 and stage. The pack
+      # files are committed artefacts; stage them flat so clients can fetch <form>.vtm, <form>-z.vtm, <form>.clips.
+      - name: Stage the species packs
+        run: |
+          mkdir -p release-packs
+          python3 tools/aimon_packs_manifest.py assets/species/packs.list release-packs/packs.json
+          while read -r species form; do
+            case "$species" in ""|"#"*) continue;; esac
+            base=$(dirname "$species")/pack
+            cp "$base/$form.vtm" "$base/$form-z.vtm" "$base/$form.clips" release-packs/
+          done < assets/species/packs.list
+          ls -l release-packs
+
       - name: Move the latest tag to this commit
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         shell: bash
@@ -117,6 +130,7 @@ jobs:
             vim.exe
             build.bat
             aimon-windows.zip
+            release-packs/*
 
       - name: Publish tagged release
         if: ${{ startsWith(github.ref, 'refs/tags/') }}
@@ -129,3 +143,4 @@ jobs:
             vim.exe
             build.bat
             aimon-windows.zip
+            release-packs/*

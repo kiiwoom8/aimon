@@ -16,6 +16,10 @@ void secretary_motion_bind(TmCore *core);
  * core's tm_core_load_motion(); the resource bytes stay mapped for the core. */
 void secretary_motion_open(HINSTANCE instance, int width, int height);
 BOOL secretary_motion_open_species(HINSTANCE instance, int width, int height); // Nyamo pack + clip table
+// A downloaded form's pack from memory (docs/SPECIES.md 8): VTM3 bytes and the
+// clip table the tools write. The wrapper copies and owns the pack bytes.
+BOOL secretary_motion_open_species_file(const void *pack, size_t pack_len, const char *clips, size_t clips_len,
+                                        int width, int height);
 
 /* Drop the wrapper's reference (the core frees its own cache in destroy). */
 void secretary_motion_close(void);

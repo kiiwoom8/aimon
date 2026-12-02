@@ -17,7 +17,8 @@ static struct {
     HANDLE decoder;
     BOOL (WINAPI *decompress)(HANDLE, const void *, SIZE_T, void *, SIZE_T, SIZE_T *);
     BOOL (WINAPI *close)(HANDLE);
-    const void *bytes;   // the mapped resource the core keeps
+    const void *bytes;   // the pack the core keeps
+    void *owned_pack;    // malloc'd pack bytes for a downloaded form, freed here
 } wrap;
 
 // Cabinet.dll callback in the shape the core wants.
@@ -46,10 +47,42 @@ void secretary_motion_close(void)
     wrap.decompress = NULL;
     wrap.close = NULL;
     wrap.bytes = NULL;
+    free(wrap.owned_pack);
+    wrap.owned_pack = NULL;
     // The core (owned by secretary.c) destroys its decoded cache itself.
 }
 
 static BOOL open_named(HINSTANCE instance, const WCHAR *name, int width, int height);
+
+// Open a VTM3 pack (LZMS) held in memory, owned by this wrapper (freed by
+// secretary_motion_close). The species clip table, when given, switches the core
+// to species mode for that form.
+static BOOL open_bytes(const void *bytes, DWORD size, const char *clips, size_t clips_len, int width, int height)
+{
+    BOOL (WINAPI *create)(DWORD, void *, HANDLE *);
+
+    secretary_motion_close();
+    if (!bytes || !size || !wrap.core) return FALSE;
+    wrap.cabinet = LoadLibraryExW(L"cabinet.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!wrap.cabinet) return FALSE;
+    create = (void *)GetProcAddress(wrap.cabinet, "CreateDecompressor");
+    wrap.decompress = (void *)GetProcAddress(wrap.cabinet, "Decompress");
+    wrap.close = (void *)GetProcAddress(wrap.cabinet, "CloseDecompressor");
+    if (!create || !wrap.decompress || !wrap.close || !create(COMPRESS_LZMS, NULL, &wrap.decoder)) {
+        secretary_motion_close();
+        return FALSE;
+    }
+    if (!tm_core_load_motion(wrap.core, bytes, size, width, height, cabinet_decompress, NULL)) {
+        secretary_motion_close();
+        return FALSE;
+    }
+    wrap.bytes = bytes;
+    if (clips && clips_len && !tm_core_load_species(wrap.core, clips, clips_len)) {
+        secretary_motion_close();
+        return FALSE;
+    }
+    return TRUE;
+}
 
 void secretary_motion_open(HINSTANCE instance, int width, int height)
 {
@@ -67,6 +100,21 @@ BOOL secretary_motion_open_species(HINSTANCE instance, int width, int height)
         secretary_motion_close();
         return FALSE;
     }
+    return TRUE;
+}
+
+// A downloaded form's pack (docs/SPECIES.md 8): the VTM3 bytes and clip table
+// read from %APPDATA%\Aimon\packs\<form>.{vtm,clips}. The wrapper owns the bytes.
+BOOL secretary_motion_open_species_file(const void *pack, size_t pack_len, const char *clips, size_t clips_len,
+                                        int width, int height)
+{
+    void *copy = malloc(pack_len ? pack_len : 1);
+    BOOL ok;
+    if (!copy) return FALSE;
+    memcpy(copy, pack, pack_len);
+    ok = open_bytes(copy, (DWORD)pack_len, clips, clips_len, width, height);
+    if (!ok) { free(copy); return FALSE; }
+    wrap.owned_pack = copy;
     return TRUE;
 }
 

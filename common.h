@@ -96,10 +96,12 @@
 #define WM_APP_RECORD_HOTKEY    (WM_APP + 37) // record_hotkey pressed; lParam = the foreground window then;
                                               // -> recorder_hotkey
 #define WM_APP_RECORD_DONE      (WM_APP + 38) // lParam = malloc'd recorder result; -> recorder_on_done
+#define WM_APP_PACK_DONE        (WM_APP + 39) // lParam = malloc'd pack download result; -> aimon_packs_on_done
 #define SECRETARY_FAREWELL_TIMER  201 // on g_main_wnd, for user-requested quit
 #define ZSYNC_TIMER               202 // on g_main_wnd: next shortcut sync with z (zsync.c)
 #define TAILMON_TIMER             203 // on g_main_wnd: renew and periodic checks (tailmon_presence.c)
 #define RECORD_TIMER              204 // on g_main_wnd: the recording indicator's clock (recorder.c)
+#define PACK_TIMER                205 // on g_main_wnd: a retry after a failed pack download (aimon_packs.c)
 
 // ---------------------------------------------------------------------------
 // Keys
@@ -525,6 +527,21 @@ typedef struct {
 void secretary_init(void);
 void secretary_shutdown(void);
 void secretary_config_changed(void);
+// The active Aimon (docs/SPECIES.md 8): whoami/status give the form, the presence cares about exp. The UI thread
+// asks aimon_packs.c to fetch a form's pack on demand and, once it is cached, swaps the pet in place.
+void secretary_set_active_form(const char *form, const char *line, int stage);
+void secretary_apply_pack(const char *form, const void *pack, size_t pack_len, const char *clips, size_t clips_len);
+const char *secretary_active_form(void);       // the form the pet shows now ("nyamo" before any answer)
+const char *secretary_requested_form(void);    // the form wanted from the account (the swap target once ready)
+// aimon_packs.c: fetch a form's pack from the rolling `latest` release on demand, verify it against packs.json,
+// cache it in %APPDATA%\Aimon\packs and hand it to secretary_apply_pack (WM_APP_PACK_DONE). The worker does the
+// download; the UI thread asks (aimon_packs_want) and retries on PACK_TIMER after a failure. A form with no pack
+// falls back to the nearest form of its line at or below stage 2, else Nyamo (the bundled pack).
+void aimon_packs_start(void);
+void aimon_packs_stop(void);
+void aimon_packs_want(const char *form, const char *line, int stage);
+void aimon_packs_on_done(LPARAM lp);
+void aimon_packs_on_timer(void);               // PACK_TIMER: a retry after a failed download
 void secretary_dismiss(void);
 BOOL secretary_has_focus(void);
 #define SECRETARY_PET_CLASS L"VimMouseSecretary"
@@ -558,7 +575,7 @@ void recorder_pet_frame(HWND wnd, const void *pixels, int w, int h, POINT at, BY
 #define AIMON_PATH L"/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec"
 typedef struct { char key[96]; char device[48]; char account[48]; char email[128]; } AimonId;  // email: "" before Google sign-in
 typedef struct { char *p; size_t len, cap; BOOL failed; } AimonBuf;
-enum { AIMON_RES_LOGIN = 1, AIMON_RES_WHO, AIMON_RES_WEB };
+enum { AIMON_RES_LOGIN = 1, AIMON_RES_WHO, AIMON_RES_WEB, AIMON_RES_FORM };
 BOOL  aimon_identity(AimonId *out);               // any thread; FALSE when this PC never signed in
 BOOL  aimon_signed_in(void);                      // any thread: an identity with a Google address (Aimon needs it)
 void  aimon_net_start(void);                      // UI thread, at start: not signed in -> the account window asks
@@ -572,6 +589,7 @@ void  aimon_on_done(LPARAM lp);                   // WM_APP_AIMON_DONE
 void  aimon_login_start(void);                    // UI thread: Google sign-in in the browser; -> balloon
 BOOL  aimon_login_running(void);
 void  aimon_who_refresh(void);                    // reads the account (whoami); -> aimon_pair_show_account
+void  aimon_form_refresh(void);                   // reads the active Aimon's form (whoami `aimon`); -> aimon_packs_want
 void  aimon_web_open(void);                       // UI thread: the Aimon web page, signed in, in an app window
 void  aimon_web_open_at(const char *page);        // the same at a part of it ("shop"; a string that stays valid)
 void  aimon_identity_changed(BOOL new_account);   // UI thread: restart sync and presence with the identity

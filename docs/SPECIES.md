@@ -153,11 +153,27 @@ starts at stage 0 and grows up from there (30 lit minutes to hatch, level 5 to t
   activity once per state (turn, stretch, yawn, groom, look_around, wake, react_tap, happy, wave on quit), loops the
   hub's breathing between, and adds a blink or look-around when idle; being picked up cuts straight into
   `grab_start`. `tools/species_sim.c` runs it for hours (release step): no clip cut, no pose pop, every hub reached.
-- PC: `secretary.c` paints each frame from the `NYAMO_PACK` resource (a 184 px cell at 100 %); the old cat's sheets and
-  pack left the exe (32.8 MB; the exe is 5.4 MB stripped). Owner-made sheets (`[secretary] sprite_sheet`) still use
-  the atlas path. Phone: the APK carries `nyamo-z.vtm` and `nyamo.clips`; her window is square, 170 dp.
-- Next: the battle forms' packs for the replay view, the egg and baby on screen (their clips), and a pack per form
-  downloaded on demand when there are many species.
+- PC: `secretary.c` paints each frame from the active form's pack; Nyamo's is the `NYAMO_PACK` resource (a 184 px cell at 100 %); every other form's is downloaded on demand (below). The old cat's sheets and pack left the
+  exe (32.8 MB; the exe is 5.4 MB stripped). Owner-made sheets (`[secretary] sprite_sheet`) still use
+  the atlas path. Phone: the APK carries Nyamo's `nyamo-z.vtm` and `nyamo.clips`; her window is square, 170 dp.
+- **Packs on demand** (since 2026-12-02). The server says which Aimon is active: `whoami` and the web page's
+  `status` return `aimon: {id, line, form, stage, level}`, and the `aimons` document changes (the `wait` long poll
+  hears it) when the player buys an egg, switches pets, an egg hatches (a form change as exp grows, re-read on
+  every exp and presence update) or the admin sets a form. Each device shows that form. Nyamo's pack stays bundled;
+  any other form's pack is downloaded once from the rolling `latest` release of `kiiwoom8/aimon`,
+  `https://github.com/kiiwoom8/aimon/releases/latest/download/<file>`, where file is `<form>.vtm` and `<form>.clips`
+  (PC) or `<form>-z.vtm` and `<form>.clips` (phone), plus `packs.json` = `{form: {line, stage, vtm: sha256, z: sha256,
+  clips: sha256, bytes}}` written by `tools/aimon_packs_manifest.py` from `assets/species/packs.list`. Each file is
+  checked against its sha256, written to a temp file and renamed; on a failure the current pet stays and the
+  download is retried later (at most every 10 minutes). The cache is `%APPDATA%\Aimon\packs` (PC) or
+  `filesDir/packs` (phone).
+- **Fallback**: a form with no pack in `packs.json` (its art is not made yet) shows the nearest form of the same
+  line that has one, preferring the higher stage at or below 2 (e.g. damkong -> dambi), else Nyamo; which one is
+  logged. **Switching** loads the new clips/pack in place (`tm_core_load_species` and the pack reader), keeps the
+  brain state (position, facing, presence), starts from the stand hub and frees the old pack. The window stays
+  placed by the pivot (canvas sizes differ per stage, section 3 / docs/ANIMATION.md 2).
+- Next: the battle forms' packs for the replay view and the egg and baby on screen (their clips).
+  `tools/aimon_pack_species.py` builds every form's pack; the release uploads those of `packs.list`.
 
 ## 9. In-app shop
 

@@ -34,7 +34,8 @@ def main():
             print(f"- {c['id']}: no sheet yet")
             continue
         run(tool, str(sheet), species, form, c["id"], "--grid", c["grid"], "--ms", c["ms"], "--scale", c["scale"],
-            "--anchor", c["anchor"], "--first-hub", c["first"], *(["--last-hub", c["last"]] if c.get("last") else []))
+            "--anchor", c["anchor"], "--first-hub", c["first"], *(["--last-hub", c["last"]] if c.get("last") else []),
+            *(["--order", c["order"]] if c.get("order") else []))   # play order, e.g. to skip a cell drawn wrong
         run(tool, "--refine", c["id"], species, form,
             *(["--max-step", str(c["refine_max_step"])] if c.get("refine_max_step") else []))
     for cid, how in plan.get("derived_commands", {}).items():

@@ -8,15 +8,19 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
 
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 
 /* Tailmon's look and behavior for the overlay: the portable core from Aimon (tailmon_core.c, built into
-   libtailmon.so with cpp/tailmon_jni.c; contract in tailmon_core.h) with the motion pack asset
-   motion-z.bin. The core decides where she is (the window follows x/y), what she does, the leave/arrive
-   walks and the state blob handed between devices. Main thread only.
-   Without the library or the asset (a missing native asset) she is one still frame that can be
-   dragged, shown and hidden. */
+   libtailmon.so with cpp/tailmon_jni.c; contract in tailmon_core.h) with a form's motion pack (docs/SPECIES.md 8).
+   Nyamo's pack is the APK asset; any other form's is fetched on demand into filesDir/packs (AimonPacks.java). The
+   core decides where she is (the window follows x/y), what she does, the leave/arrive walks and the state blob
+   handed between devices. Main thread only.
+   Without the library or a pack (a missing native asset) she is one still frame that can be dragged, shown and
+   hidden. */
 final class TailmonBrain {
     private static final boolean LIB = load();
 
@@ -28,6 +32,7 @@ final class TailmonBrain {
     private final int[] out = new int[3];
     private final Rect work = new Rect(), screen = new Rect();
     private int pressX, pressY, startX, startY;
+    private String form = "nyamo";
 
     private static boolean load() {
         try {
@@ -44,14 +49,15 @@ final class TailmonBrain {
         this.screen.set(screen);
         this.x = x;
         this.y = y;
-        int[] size = LIB ? packSize(c.getAssets()) : null;
-        if (size != null) {
+        Pack pack = Pack.open(c, "nyamo");
+        int[] size = pack == null ? null : pack.size;
+        if (LIB && pack != null && size != null) {
             h = heightPx;
             w = Math.max(1, Math.round(h * size[0] / (float) size[1]));
             /* the core measures in 96-dpi pixels; this dpi keeps its distances in proportion to her size, as on a PC
                where the pack is drawn at its own size */
             int dpi = Math.max(24, Math.round(96f * h / size[1]));
-            core = nCreate(c.getAssets(), w, h, dpi, 16667, android.view.ViewConfiguration.get(c).getScaledTouchSlop(), rects(), x, y, (int) System.nanoTime());
+            core = nCreate(pack.pack, pack.clips, w, h, dpi, 16667, android.view.ViewConfiguration.get(c).getScaledTouchSlop(), rects(), x, y, (int) System.nanoTime());
             if (core != 0) picture = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         }
         if (core == 0) {
@@ -63,20 +69,53 @@ final class TailmonBrain {
         }
     }
 
-    /** The form's 1x canvas from its clip table ("form <id> canvas <w> <h> ..."; the pack itself is drawn at 2x):
-     *  her window keeps its shape and the core's 96-dpi distances its proportion. Null without the pack. */
-    private static int[] packSize(AssetManager am) {
-        try (InputStream pack = am.open("nyamo-z.vtm");
-             java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(am.open("nyamo.clips")))) {
-            if (pack.read() != 'V') return null;
-            for (String line; (line = in.readLine()) != null; ) {
-                String[] t = line.trim().split(" +");
-                if (t.length >= 5 && t[0].equals("form") && t[2].equals("canvas"))
-                    return new int[]{Integer.parseInt(t[3]), Integer.parseInt(t[4])};
+    /** A form's pack bytes and 1x canvas, from the APK (Nyamo) or the downloaded cache. */
+    private static final class Pack {
+        byte[] pack, clips;
+        int[] size;
+        static Pack open(Context c, String form) {
+            try {
+                byte[] p, cl;
+                if ("nyamo".equals(form)) {
+                    AssetManager am = c.getAssets();
+                    p = readAll(am.open("nyamo-z.vtm"));
+                    cl = readAll(am.open("nyamo.clips"));
+                } else {
+                    File dir = AimonPacks.dir(c);
+                    p = readAll(new FileInputStream(new File(dir, form + "-z.vtm")));
+                    cl = readAll(new FileInputStream(new File(dir, form + ".clips")));
+                }
+                Pack k = new Pack();
+                k.pack = p;
+                k.clips = cl;
+                k.size = canvas(cl);
+                return k.size == null ? null : k;
+            } catch (IOException | NumberFormatException e) {
+                return null;
             }
-            return null;
-        } catch (IOException | NumberFormatException e) {
-            return null;
+        }
+    }
+
+    /** The form's 1x canvas from its clip table ("form <id> canvas <w> <h> ..."; the pack is drawn at 2x). */
+    private static int[] canvas(byte[] clips) {
+        String text = new String(clips, java.nio.charset.StandardCharsets.US_ASCII);
+        for (String line : text.split("\n")) {
+            String t = line.trim();
+            if (t.startsWith("form ")) {
+                String[] f = t.split(" +");
+                if (f.length >= 5 && f[2].equals("canvas"))
+                    return new int[]{Integer.parseInt(f[3]), Integer.parseInt(f[4])};
+            }
+        }
+        return null;
+    }
+
+    private static byte[] readAll(InputStream in) throws IOException {
+        try (InputStream s = in) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[65536];
+            for (int n; (n = s.read(buf)) > 0; ) out.write(buf, 0, n);
+            return out.toByteArray();
         }
     }
 
@@ -95,6 +134,25 @@ final class TailmonBrain {
     int y() { return y; }
 
     boolean visible() { return visible; }
+
+    /** the form showing now ("nyamo" before any swap) */
+    String form() { return form; }
+
+    /** Swap the form's pack in place (docs/SPECIES.md 8): the brain stays, only the pictures change. Returns false
+     *  when the pack cannot be read (the current pet stays). */
+    boolean swap(Context c, String to) {
+        if (core == 0 || to.equals(form)) return false;
+        Pack pack = Pack.open(c, to);
+        if (pack == null || pack.size == null) return false;
+        int nh = h;
+        int nw = Math.max(1, Math.round(nh * pack.size[0] / (float) pack.size[1]));
+        int dpi = Math.max(24, Math.round(96f * nh / pack.size[1]));
+        if (nSwap(core, pack.pack, pack.clips, nw, nh, dpi, 16667) == 0) return false;
+        if (picture.getWidth() != nw || picture.getHeight() != nh) picture = Bitmap.createBitmap(nw, nh, Bitmap.Config.ARGB_8888);
+        w = nw;
+        this.form = to;
+        return true;
+    }
 
     /** the usable screen (without system bars) and the whole screen, after a rotation */
     void area(Rect work, Rect screen) {
@@ -164,7 +222,8 @@ final class TailmonBrain {
         if (core != 0) { nDestroy(core); core = 0; }
     }
 
-    private static native long nCreate(AssetManager assets, int w, int h, int dpi, int refreshUs, int slop, int[] rects, int x, int y, int seed);
+    private static native long nCreate(byte[] pack, byte[] clips, int w, int h, int dpi, int refreshUs, int slop, int[] rects, int x, int y, int seed);
+    private static native int nSwap(long core, byte[] pack, byte[] clips, int w, int h, int dpi, int refreshUs);
     private static native void nDestroy(long core);
     private static native void nWork(long core, int[] rects);
     private static native int nTick(long core, Bitmap bitmap, int[] out);

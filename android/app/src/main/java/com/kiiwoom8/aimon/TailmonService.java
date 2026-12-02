@@ -86,6 +86,9 @@ public class TailmonService extends Service {
     private String menuSent = "";         // the menu JSON last stored for the web page
     private long menuAt;
     private float density;
+    private String form = "nyamo";         // the active Aimon's form the bundle/pack shows (docs/SPECIES.md 8)
+    private long formChecked;              // elapsedRealtime of the last whoami form read
+    private long lastExp = -1;             // the exp the last presence document showed (a hatch or evolve moves it)
 
     /* ------------------------------------------------------------ settings and entry points */
 
@@ -157,6 +160,7 @@ public class TailmonService extends Service {
 
         String last = Account.cache(this).getString("doc", null);   // offline: who had her (she shows only after a reply)
         if (last != null) try { apply(new JSONObject(last), 0); } catch (Exception ignored) {}
+        main.postDelayed(formCheck, 2000);
     }
 
     @Override
@@ -251,8 +255,9 @@ public class TailmonService extends Service {
         present = false;
         releaseDue = false;
         menuSent = "";
+        form = brain.form();   // the brain keeps its pack across an account switch; refreshForm swaps if needed
         hide();
-        if (screenOn && Account.signedIn(this)) { claim("input"); online(); }
+        if (screenOn && Account.signedIn(this)) { claim("input"); online(); refreshForm(); }
     }
 
     private void call(String fn, JSONArray args) {
@@ -328,6 +333,52 @@ public class TailmonService extends Service {
         }
     };
 
+    /** the active form (docs/SPECIES.md 8): whoami's `aimon`, then the pack on demand; an egg hatches and a baby
+     *  evolves as exp grows, so it is re-read on a slow beat too */
+    private final Runnable formCheck = new Runnable() {
+        @Override
+        public void run() {
+            if (!destroyed && screenOn && Account.signedIn(this)) refreshForm();
+            if (!destroyed) main.postDelayed(this, 5 * 60000L);
+        }
+    };
+
+    /** reads whoami's `aimon` on the net thread, then fetches its pack and swaps the pet in place on the main thread */
+    private void refreshForm() {
+        final String requestedBy = Account.device(this);
+        formChecked = android.os.SystemClock.elapsedRealtime();
+        net.post(() -> {
+            try {
+                Account.Id id = Account.ensure(TailmonService.this);
+                if (!requestedBy.isEmpty() && !id.device.equals(requestedBy)) return;
+                JSONObject v = Account.request(TailmonService.this, id, "whoami", new JSONArray(), 30000);
+                JSONObject a = v.optJSONObject("aimon");
+                final String form = a == null ? "nyamo" : a.optString("form", "nyamo");
+                final String line = a == null ? "" : a.optString("line", "");
+                final int stage = a == null ? 2 : a.optInt("stage", 2);
+                if (form.equals("nyamo")) { main.post(() -> swapTo("nyamo")); return; }
+                final String chosen = AimonPacks.ensure(TailmonService.this, form, line, stage);
+                main.post(() -> swapTo(chosen));
+            } catch (Exception e) {
+                // offline or signed out: keep the pet showing now, retry on the next beat
+            }
+        });
+    }
+
+    /** swaps the species in place on the main thread (the brain, position and presence stay) */
+    private void swapTo(String to) {
+        if (destroyed || to == null || to.equals(form)) return;
+        if (!brain.swap(this, to)) return;   // the pack is not readable yet: keep the current pet; the next formCheck retries
+        form = to;
+        if (attached) {
+            lp.width = brain.width();
+            lp.height = brain.height();
+            wm.updateViewLayout(view, lp);
+            view.invalidate();
+        }
+        startLoop();
+    }
+
     private long takeShown() { long ms = shownMs; shownMs = 0; return ms; }
 
     private void get() { call("presence", new JSONArray()); }
@@ -380,6 +431,7 @@ public class TailmonService extends Service {
                 JSONObject slots = docs == null ? null : docs.optJSONObject("slots");
                 JSONObject pet = docs == null ? null : docs.optJSONObject("pet");   // settings: the boot read applies too
                 JSONObject cmd = boot || docs == null ? null : docs.optJSONObject("c-" + id.device.replace(':', '-'));
+                boolean aimonsChanged = !boot && docs != null && docs.optJSONObject("aimons") != null;
                 main.post(() -> {
                     if (destroyed || gen != pollGen || !id.device.equals(Account.device(this))) return;
                     me = id.device;
@@ -387,6 +439,7 @@ public class TailmonService extends Service {
                     if (pet != null && Account.storePet(this, id, pet)) applyPet();
                     if (presence != null) { problem = ""; apply(presence, sent); }
                     if (cmd != null && cmd.optJSONObject("value") != null) command(cmd.optJSONObject("value").optInt("item"));
+                    if (aimonsChanged) refreshForm();   // a purchase, a switch, a hatch or an admin form
                 });
                 backoff = 2000;
             } catch (Exception e) {
@@ -408,6 +461,13 @@ public class TailmonService extends Service {
         Account.cache(this).edit().putString("doc", stored.toString()).apply();
         boolean mine = !me.isEmpty() && me.equals(d.optString("owner"));
         releaseDue = !mine && me.equals(d.optString("from")) && !d.optBoolean("released");
+        // An egg hatches after 30 lit minutes and a baby evolves at level 5 as exp grows (docs/SPECIES.md 3, 4.1):
+        // re-read the form when the exp the server reports moves, not on every presence update.
+        if (d.has("exp")) {
+            if (lastExp >= 0 && d.optLong("exp") != lastExp && android.os.SystemClock.elapsedRealtime() - formChecked >= 60000)
+                refreshForm();
+            lastExp = d.optLong("exp");
+        }
         if (mine) {
             long left = d.optLong("lease") - d.optLong("now") - MARGIN_MS;
             if (sent > 0 && left > 0) validUntil = sent + left;

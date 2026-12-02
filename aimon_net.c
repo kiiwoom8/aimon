@@ -293,6 +293,8 @@ typedef struct {
     int devices;              // whoami
     char lines[2048];         // whoami: one UTF-8 line per device
     BOOL new_account;         // login: the PC moved into another account
+    char form[40], line[40];  // form: the active Aimon's form and line (docs/SPECIES.md 8)
+    int stage;                // form: its stage (0-2 on screen)
 } AimonResult;
 
 static void pc_name(char *out, int cch)
@@ -498,6 +500,58 @@ void aimon_who_refresh(void)
 
 BOOL aimon_login_running(void) { return InterlockedCompareExchange(&g_logging_in, 0, 0) != 0; }
 
+// ---------------------------------------------------------------------------
+// The active Aimon's form (docs/SPECIES.md 8): whoami's `aimon` object; the UI thread asks aimon_packs.c for its pack
+
+// p at the `aimon` value: reads {id, line, form, stage, level} into the result. `null` = none (the bundled Nyamo).
+static void read_aimon(const char *resp, AimonResult *r)
+{
+    const char *p = resp ? strstr(resp, "\"aimon\":") : NULL;
+    if (!p) return;
+    p = jws(p + 8);
+    if (strncmp(p, "null", 4) == 0) return;
+    if (*p != '{') return;
+    if (!jget(p, "form", r->form, sizeof(r->form))) r->form[0] = 0;
+    if (!jget(p, "line", r->line, sizeof(r->line))) r->line[0] = 0;
+    r->stage = (int)(strstr(p, "\"stage\":") ? _atoi64(strstr(p, "\"stage\":") + 8) : 2);
+}
+
+static DWORD WINAPI form_worker(LPVOID param)
+{
+    AimonResult *r = (AimonResult *)calloc(1, sizeof(AimonResult));
+    AimonBuf body = {0};
+    AimonId id;
+    char *resp = NULL;
+    (void)param;
+    if (!r) return 0;
+    r->kind = AIMON_RES_FORM;
+    if (!aimon_identity(&id) || !id.email[0]) {
+        snprintf(r->why, sizeof(r->why), "not signed in");
+    } else {
+        aimon_buf_str(&body, "{\"fn\":\"whoami\",\"args\":[],\"t\":");
+        aimon_buf_json(&body, id.key);
+        aimon_buf_str(&body, "}");
+        resp = body.failed ? NULL : aimon_post(body.p, r->why, sizeof(r->why));
+        if (resp && aimon_ok(resp, r->why, sizeof(r->why))) {
+            read_aimon(resp, r);
+            r->ok = TRUE;
+        }
+    }
+    if (body.p) wipe(body.p, body.len);
+    free(body.p);
+    if (resp) wipe(resp, strlen(resp));
+    free(resp);
+    wipe(&id, sizeof(id));
+    post_result(r);
+    return 0;
+}
+
+void aimon_form_refresh(void)
+{
+    HANDLE th = CreateThread(NULL, 0, form_worker, NULL, 0, NULL);
+    if (th) CloseHandle(th);
+}
+
 void aimon_login_start(void)
 {
     HANDLE th;
@@ -636,6 +690,14 @@ void aimon_on_done(LPARAM lp)
     }
     case AIMON_RES_WHO:
         aimon_pair_show_account(r->ok, r->email, r->exp, r->coins, r->devices, r->lines, r->why);
+        break;
+    case AIMON_RES_FORM:
+        if (r->ok) {
+            if (r->form[0]) secretary_set_active_form(r->form, r->line, r->stage);
+            else secretary_set_active_form("nyamo", "nyamo", 2);   // no active pet: the bundled Nyamo
+        } else if (r->why[0] && strcmp(r->why, "not signed in") != 0) {
+            app_log(L"aimon: the active form: %hs", r->why);
+        }
         break;
     default:
         break;

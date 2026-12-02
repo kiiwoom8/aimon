@@ -893,6 +893,10 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
             recorder_on_timer();
             return 0;
         }
+        if (wp == PACK_TIMER) {
+            aimon_packs_on_timer();
+            return 0;
+        }
         break;
     case WM_APP_TRAY:
         tray_on_message(wp, lp);
@@ -948,6 +952,9 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
     case WM_APP_RECORD_DONE:
         recorder_on_done(lp);
         return 0;
+    case WM_APP_PACK_DONE:
+        aimon_packs_on_done(lp);
+        return 0;
     case WM_TIMECHANGE:
         shutdown_time_changed();
         return 0;
@@ -977,6 +984,7 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
         // Before the secretary shuts down: its presence helpers are still live,
         // and no UI Automation runs while Tailmon is moved off.
         tailmon_presence_stop();
+        aimon_packs_stop();
         secretary_shutdown();
         uia_stop();
         // After input_stop: the wait for the quit hotkey's keys blocks no hook.
@@ -1091,6 +1099,7 @@ int main(void)
         return 1;
     }
     secretary_init();
+    aimon_packs_start();  // the active Aimon's form, fetched on demand (docs/SPECIES.md 8)
     aimon_net_start();   // not signed in with Google: the account window asks (docs/SERVER.md)
     zsync_start();
     tailmon_presence_start();
