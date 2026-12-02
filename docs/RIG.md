@@ -8,7 +8,11 @@ pop (Dambi fails the playback check at 1,900 images). A rig draws each Aimon onc
 renders every frame: every refresh is a new image, the head is one drawing so it cannot change size, and one
 motion library serves every Aimon with the same body plan.
 
-Status: prototype on Nyamo (`assets/species/nyamo/rig/`). Nothing in the shipped app plays rigs yet; the frame
+**Rejected (Kim, 2026-12-03: "no it's terrible. let chatgpt do the work, as you are terrible at visual work").**
+Kept only as a record; do not build on it unless Kim asks. Aimon's visual work goes to ChatGPT (Codex with its image
+tool), see CLAUDE.md.
+
+Status before the rejection: prototype on Nyamo (`assets/species/nyamo/rig/`). Nothing in the shipped app plays rigs yet; the frame
 packs stay the release path until Kim approves the rig look.
 
 ## 1. Pieces

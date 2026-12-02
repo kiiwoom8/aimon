@@ -3148,8 +3148,10 @@ prototype on Nyamo ("Yes, build it"). docs/RIG.md is the standard; nothing in th
     ear sprang; and every joint needs the part behind under the front part's soft edge or it cracks.
   - A coarse mesh reaches past its drawing; an atlas crop smaller than the mesh samples the neighbour's pixels.
   - Judge cracks against the drawing's own gaps (Nyamo's chin/back and leg gaps: 51 px at 1x), not against zero.
-- Open: front legs still read weaker than the drawn pack (a light sliver between them in the walk); the rig
-  renders softer than the pack; turn, lie_down, sit, hatch and evolve need drawn swap frames inside the rig.
+- Rejected by Kim on the comparison video (2026-12-03): "no it's terrible. let chatgpt do the work, as you are
+  terrible at visual work". Front legs read weaker than the drawn pack and the cut-out moves looked puppet-like.
+  Lesson: Claude does not judge or design the look; visual work goes to ChatGPT (Codex) and Claude keeps to the
+  brief, code and checks (CLAUDE.md).
 
 ## 4. Complete commit log (non-merge, oldest first)
 

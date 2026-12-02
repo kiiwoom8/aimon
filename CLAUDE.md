@@ -38,8 +38,8 @@ Rules that past bugs keep coming back to:
   live in `[modules]` and the account document `modules`; a new module or module setting touches `config.c`,
   `zsync.c` (`MOD_KEYS`), `server/Code.js` (`MODULE_DEFAULTS_`), `server/web.html` (`MODS`) and the private PC command menu's 모듈
   submenu (HISTORY section 8, "Add a module"). A module's hotkey works while Vim is off or paused.
-- Species, evolution forms and PvP: docs/SPECIES.md and docs/ANIMATION.md. The skeletal rig (prototype,
-  not shipped; the path to 150 Aimons): docs/RIG.md.
+- Species, evolution forms and PvP: docs/SPECIES.md and docs/ANIMATION.md. A skeletal rig (docs/RIG.md) was
+  built and rejected (Kim 2026-12-03: "terrible").
   Public species are original designs only. Every clip passes
   `tools/aimon_anim_check.py` (the release runs it); battles are decided
   only by `server/Battle.js` on the server.
@@ -53,6 +53,11 @@ Rules that past bugs keep coming back to:
 - Images (characters, sprites, icons, concept art) come only from ChatGPT
   and Gemini, never drawn in code or SVG (Kim 2026-12-01); code-drawn
   shapes are at most proportion guides for the prompt.
+- Visual work as a whole (animation, motion design, art processing, judging
+  how it looks) goes to ChatGPT: Codex with its image tool
+  (`codex exec --image <ref.png> - < brief.txt` in this repo). Claude writes the
+  brief, the code and the measurable checks, not the look (Kim 2026-12-03: "let
+  chatgpt do the work, as you are terrible at visual work").
 
 ## Git
 
