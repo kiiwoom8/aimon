@@ -94,10 +94,11 @@
    ],
    "first": "stand",
    "anchor": "sheet",
-   "scale": "first",
+   "scale": "ruler",
    "ms": "50",
    "action": "STARTING TO WALK",
-   "detail": "1 exactly as the reference. 2 the weight shifts forward onto the front legs. 3 the near front hoof lifts for the first step. 4 the first step lands: a walking contact pose (near front leg forward, far hind leg back)."
+   "detail": "1 exactly as cell 1: standing. 2 the weight shifts forward onto the front legs, the head leans a little forward. 3 the near front hoof lifts for the first step, the body leaning into it. 4 exactly as the last cell: the first step has landed, a walking contact pose (near front leg forward, far hind leg back).",
+   "last": "walk"
   },
   {
    "id": "walk_stop",
@@ -105,12 +106,13 @@
    "attach": [
     "stand"
    ],
-   "first": "stand",
+   "first": "walk",
    "anchor": "sheet",
-   "scale": "median",
+   "scale": "ruler",
    "ms": "60",
    "action": "STOPPING FROM A WALK",
-   "detail": "1 a walking contact pose (near front leg forward, far hind leg back). 2 the back leg comes forward, the body slows. 3 standing, head and tail still swinging a little past the stop. 4 standing exactly as the reference."
+   "detail": "1 exactly as cell 1: a walking contact pose (near front leg forward, far hind leg back). 2 the back leg comes forward, the body slows, the head rises a little. 3 standing, head and tail still swinging a little past the stop. 4 exactly as the last cell: standing.",
+   "last": "stand"
   },
   {
    "id": "lie_down",

@@ -116,14 +116,22 @@ the dangling paws and tail. Lift and landing use the same endpoint drawings as t
     **Seams.** `python tools/aimon_head_scale.py place <species.json> <form>` lays every clip's ends on the hub
     drawings they join. Each end is registered on its hub drawing by outline cross-correlation, to the sub-pixel.
     The hub drawings get one sideways shift each, solved by least squares (stand stays), so a clip with planted
-    feet needs as little correction inside it as possible. Each clip then eases from its first end's shift to its
+    feet needs as little correction inside it as possible.
+    A hub's own loop (idle_breath, idle_sit, sleep_loop, hang_loop, battle_idle) is laid on its hub drawing by the same
+    outline registration and moves with the hub; `seams` reports and fails a loop that sits more than `seam_drift`
+    off (2026-12-03: Damkong's sleep_loop sat 12.7 % and idle_sit 5.7 % of body height beside their hub drawings,
+    which popped at every lie and sit clip). Each clip then eases from its first end's shift to its
     last. Shifts are whole 4x pixels, so nothing is resampled. Before the fix the clips were anchored one by one
     (front toes, foot contact, centre): the lie drawing sat 16 % of body height away from where every lie clip put
     her, and sit 7-8 %.
 
     **Ends on the hub's own drawing.** A clip's first and last drawings are replaced by the hub drawing itself when
-    they are meant as that pose (outline IoU >= 0.75 and the same eye state: a blink's half-open last drawing is not
-    the hub). The swap is kept only if the clip still passes the art check it passed without it. Kim (2026-12-02)
+    they are meant as that pose (outline IoU >= 0.75 and the same eye state: both open with the iris height within
+    0.75-1.33, or both closed; a blink's half-open last drawing is not the hub, a pose drawn with the lids a little
+    low is; 2026-12-03: at 0.85-1.18 Damkong's sit_down, stand_up and turn ends stayed their own drawings, 3.6-7.6 %
+    narrower than the stand drawing, and popped in the replay). `place --force-ends clip:first|last` puts the hub
+    drawing at an end even when the art check then names a planted foot a pixel off; run
+    `tools/aimon_align_front.py <clip>` right after. The swap is kept only if the clip still passes the art check it passed without it. Kim (2026-12-02)
     saw every return to the idle drawing change her size: the clips' own drawings of the standing pose matched it in
     outline area but were 4-7 % wider and 1-4 % taller, with a 3-8 % smaller head. The playback check compares width
     and height at every clip change for that reason (`playback_seam_shape`).
@@ -134,7 +142,12 @@ the dangling paws and tail. Lift and landing use the same endpoint drawings as t
     line art of one head is matched onto the next over scales 0.90-1.10. Every drawing between the clip's two hub
     drawings is then rescaled about the pivot so its head lies on the smooth line between them. It runs after
     `place`, and `check` fails a step above `head_step_drift` (3.5 %; the matcher's noise is about 1 %). Steps the
-    matcher is unsure of (closed eyes, a turning head) count as no change.
+    matcher is unsure of (closed eyes, a turning head) count as no change. Where the straight line does not bring the worst
+    step under the limit, `fix` tries the same changes spread over the neighbouring drawings (triangular average), then
+    nudges the drawings next to the failing step by up to 4 % in total, each nudge judged by the matcher (Damkong's
+    stretch: the matcher read a lowering head 3.7 % small per step, and one drawing 0.5 % bigger made it 2.3 %).
+    `fix --force` also writes a steadied clip whose only new art-check failure is a planted foot a pixel off (follow
+    with `aimon_align_front.py <clip>`).
 
     **Lying down and getting up** use contact `settle`: the front paws step forward or back under the chest (up to a
     walking step per drawing), while the body keeps the planted centre limit. Between the sit drawing (paws under the

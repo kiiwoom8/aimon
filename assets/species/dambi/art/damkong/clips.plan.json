@@ -91,10 +91,12 @@
    ],
    "first": "stand",
    "anchor": "sheet",
-   "scale": "first",
+   "scale": "ruler",
    "ms": "50",
    "action": "STARTING TO WALK",
-   "detail": "1 exactly as the reference. 2 the weight shifts forward onto the front legs. 3 the near front hoof lifts for the first step. 4 the first step lands: a walking contact pose (near front leg forward, far hind leg back)."
+   "detail": "1 exactly as cell 1: standing. 2 the weight shifts forward onto the front legs, the head leans a little forward. 3 the near front hoof lifts for the first step, the body leaning into it. 4 exactly as the last cell: the first step has landed, a walking contact pose (near front leg forward, far hind leg back).",
+   "last": "walk",
+   "refine_max_step": 0.06
   },
   {
    "id": "walk_stop",

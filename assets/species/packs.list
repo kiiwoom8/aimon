@@ -1,10 +1,9 @@
 # Shipped forms: <species.json> <form> [preview]. A form ships when its pack passes the release checks
 # (species_sim, aimon_playback_check, head check). `preview` (2026-12-03): the form ships although its playback seams
 # or head steps still fail; species_sim and the art checks stay blocking, the two seam checks print as warnings.
-# Why: Dambi and Damkong were held back on 2026-12-02 for clip-change pops (up to 13 % of body height), so a player
-# who selected them saw the egg (the line's only packed form) and Kim reported "switching aimon doesn't update to the
-# selected aimon". The pet a player chose must show; the seams are fixed next (HANDOFF.md) and `preview` comes off.
+# Use it only to keep a selectable form on screen while its seams are fixed; no form carries it now (Dambi and Damkong
+# passed on 2026-12-03 and lost it).
 assets/species/nyamo/species.json nyamo
-assets/species/dambi/species.json dambi preview
-assets/species/dambi/species.json damkong preview
+assets/species/dambi/species.json dambi
+assets/species/dambi/species.json damkong
 assets/species/dambi/species.json dambi-egg

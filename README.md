@@ -762,7 +762,8 @@ another one active: on the screen she shows on, the old Aimon teleports out and 
 spot. Every Aimon has a name: you name an egg when you buy it (or leave it unnamed), and an Aimon that was never named
 gets its first name free (**이름 짓기**); after that **이름 바꾸기** uses the shop's **이름 변경권** (20 coins). The admin
 (the owner) can add any Aimon (with a name) and set any form directly, skipping hatching and levels. Forms whose
-animation still has seams to fix ship marked `preview` (담비, 담콩 on 2026-12-03), so the Aimon you pick always shows.
+animation still has seams to fix may ship marked `preview` (none now: 담비 and 담콩 lost it on 2026-12-03), so the Aimon
+you pick always shows.
 [Server: Aimons](docs/SERVER.md#aimons-since-2026-12-02)
 
 ### Species, evolution and PvP (in preparation)

@@ -181,7 +181,8 @@ starts at stage 0 and grows up from there (30 lit minutes to hatch, level 5 to t
   from is dropped (PC `aimon_packs.c`; Kim 2026-12-03: "switching aimon doesn't update to the selected aimon").
 - **Preview forms** (`packs.list` third word `preview`, 2026-12-03): a form ships while its playback seams or head
   steps still fail; `species_sim` and the art checks stay blocking, those two print as warnings. A selected Aimon
-  must show; showing the line's egg instead was the bug. Take `preview` off once the seams pass.
+  must show; showing the line's egg instead was the bug. Take `preview` off once the seams pass (Dambi and Damkong
+  carried it for a few hours on 2026-12-03; no form does now).
 - Eggs (since 2026-12-02): a form whose standing loop is `egg_idle` (no `idle_breath`) plays egg mode in the core:
   it never roams, rocks in place, wobbles (`egg_wobble`) when tapped and now and then, and any pose it has no
   drawings for shows the standing loop. A hatch and a baby growing up play the on-screen evolution

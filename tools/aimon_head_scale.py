@@ -356,6 +356,9 @@ def main():
     ap.add_argument("--only", nargs="+", help="fit: rewrite only these clips (after one was rebuilt from its sheet)")
     ap.add_argument("--pin", nargs="+", default=[], help="fit: keep these hubs exactly as drawn and scale their clips "
                     "onto them (a hub sheet and a clip sheet disagree on scale)")
+    ap.add_argument("--force-ends", nargs="+", default=[], metavar="CLIP:first|last",
+                    help="place: put the hub drawing at this end even if the art check then complains (run "
+                    "aimon_align_front.py on the clip afterwards)")
     args = ap.parse_args()
     if args.mode == "ruler":
         return find_ruler(args.species, args.form)
@@ -483,13 +486,15 @@ def art_fails(frames4, ms, spec, form, std):
 
 def same_pose(drawing, hub, ruler):
     """A clip's end drawing meant as the hub pose itself: the same outline (IoU >= SAME_POSE) and the same eyes
-    (both open at about the same height, or both closed). A blink's half-open last drawing is not its hub."""
+    (both open, the iris within 25 % in height: a drawing of the pose with the lids a little low is still the pose, so
+    damkong's sit_down, stand_up, turn and stretch ends popped 3.6-7.6 % in width against the stand drawing; or both
+    closed). A blink's half-open last drawing is not its hub."""
     if overlap(drawing, hub) < SAME_POSE:
         return False
     a, b = eye_height(drawing, ruler), eye_height(hub, ruler)
     if not a or not b:
         return not a and not b
-    return 0.85 <= a / b <= 1.18
+    return 0.75 <= a / b <= 1.33
 
 
 def shifted(rgba, dx):
@@ -559,7 +564,14 @@ def seam_plan(hubs, clips, specs, body):
         clip_shift[cid] = (a, b)
         report.append((cid, a, b, spec["contact"]))
     for hub, loop in HUB_LOOPS.items():
-        if loop in clips:
+        if loop in clips and hub in canon:
+            # A hub's own loop (breath, sway, sleep) rides on its hub drawing: it moves with the hub, and it is laid on
+            # the hub drawing first, because a loop made apart from the hub (sleep_loop of damkong sat 12.8 % of body
+            # height to the left of its lie hub, idle_sit 5.7 %) would pop at every clip that joins the hub.
+            o = offset_to(clips[loop][0], canon[hub], reach)
+            clip_shift[loop] = (p.get(hub, 0.0) + o, p.get(hub, 0.0) + o)
+            report.append((loop, p.get(hub, 0.0) + o, p.get(hub, 0.0) + o, "loop"))
+        elif loop in clips:
             clip_shift[loop] = (p.get(hub, 0.0), p.get(hub, 0.0))
     for cycle in canon:
         if cycle in clips:   # a cycle hub moves as one (walk, run)
@@ -640,7 +652,8 @@ def place_main(args):
         # slide, a body that would jump): those ends stay the clip's own drawing, laid on the hub by placement
         allowed = None
         for which, hub_drawing in ((0, first), (-1, last)):
-            if hub_drawing is None or not same_pose(out[which], hub_drawing, ruler):
+            named = f"{cid}:{'first' if which == 0 else 'last'}" in args.force_ends
+            if hub_drawing is None or not (named or same_pose(out[which], hub_drawing, ruler)):
                 continue
             trial = list(out)
             trial[which] = hub_drawing
@@ -651,6 +664,12 @@ def place_main(args):
             after = art_fails(trial, ms, spec, form, std)
             # no more failures, and no new kind of failure (a swap that trades one failure for another is refused)
             if len(after) <= allowed and {re.sub(r"[\d.]+", "#", x) for x in after} <= kinds:
+                out = trial
+            elif named:
+                # asked for by name: the hub drawing at the end whatever the art check says (a planted foot a pixel
+                # off is put right by tools/aimon_align_front.py, which runs next)
+                print(f"forced: {cid} {'first' if which == 0 else 'last'} drawing = the hub drawing "
+                      f"(art check now: {', '.join(sorted(after)) or 'clean'})")
                 out = trial
         pending.append(("apng", clip_paths[cid], out, ms))
     if problems:

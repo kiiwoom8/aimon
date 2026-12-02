@@ -2708,6 +2708,10 @@ static int sp_path_first(const struct TmSpecies *s, int from, int to)
         for (i = 0; i < s->clips; ++i) {
             const SpClip *k = &s->clip[i];
             if (k->loop || k->from != h || k->to == h || prev[k->to] != -2) continue;
+            /* The battle stance is not a way through the day: a form with battle clips (Dambi) went stand -> ready ->
+               lie (battle_enter, faint) to sleep, because that path ties with sit_down -> lie_down and its clips come
+               first in the table. Only a path to or from the stance itself uses it. */
+            if (k->to == HUB_READY && to != HUB_READY && from != HUB_READY) continue;
             prev[k->to] = h;
             via[k->to] = i;
             queue[tail++] = k->to;
@@ -2861,7 +2865,7 @@ static void tm_species_picture(TmCore *c, DWORD now, int pinned, TmFrame *out)
 {
     struct TmSpecies *s = c->species;
     const SpClip *k;
-    int hub, act, ended, cycles, next = -1, guard;
+    int hub, act, ended, cycles, next = -1, guard, close_cycle = 0;
     unsigned key, frame;
 
     out->frame2 = -1;
@@ -2907,6 +2911,14 @@ static void tm_species_picture(TmCore *c, DWORD now, int pinned, TmFrame *out)
                 }
                 if (cycles <= s->finish_cycles) break;
             }
+            /* The cycle's closing drawing (the pack's in-between from its last stride drawing into its first) can be
+               missed by the sampling when she slows to a stop: show it once, or the bridge starts 3 % of her height
+               away from the last stride drawing (Dambi, 1 stop in 66 of a 3-hour replay). */
+            if (s->hub == HUB_WALK && hub != HUB_WALK && k->from == HUB_WALK && k->count > 1 &&
+                s->last_frame != k->first + k->count - 1) {
+                close_cycle = 1;
+                break;
+            }
             if (hub == s->hub && (act < 0 || key == s->done_key) && !idle_extra && !wrong_way && !gait_change) {
                 if (hub == HUB_LIE && c->pet_motion.state == PET_NAP && cycles >= 1 && random_below(c, 900) == 0 &&
                     (next = sp_find(s, "sleep_shift")) >= 0) { sp_start(c, s, next, now); continue; }
@@ -2943,6 +2955,7 @@ static void tm_species_picture(TmCore *c, DWORD now, int pinned, TmFrame *out)
     }
     k = &s->clip[s->cur];
     frame = sp_frame_at(s, k, sp_elapsed(c, s, now), &ended, &cycles);
+    if (close_cycle) frame = k->count - 1;
     s->last_frame = k->first + frame;
     out->frame = s->last_frame;
     out->mirrored = s->cur_mirror;

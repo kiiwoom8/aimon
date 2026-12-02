@@ -50,17 +50,22 @@ Rules that past bugs keep coming back to:
   clip change, every drawing on the 60 Hz grid (Kim 2026-12-02: "professional quality").
   Clips end on the hub's own drawing, and `tools/aimon_head_steady.py fix` keeps the head one size from drawing to
   drawing (release fails a step above 3.5 %). A form a player can select must have a pack: one that still fails
-  those two checks ships as `preview` in `assets/species/packs.list` (warnings only) rather than not at all.
+  those two checks may ship as `preview` in `assets/species/packs.list` (warnings only) rather than not at all; none does
+  now (Dambi and Damkong passed 2026-12-03).
 - Push = live on both platforms: the phone and (since 2026-12-03) the PC update themselves from the release
   (`update.c` silent update: the release's `Aimon.exe.sha256`, newer commit only, installed when idle).
 - Images (characters, sprites, icons, concept art) come only from ChatGPT
   and Gemini, never drawn in code or SVG (Kim 2026-12-01), not even as guides (the Nyamo
   line's code-drawn guides were removed 2026-12-03 as "mess art").
 - Visual work as a whole (animation, motion design, art processing, judging
-  how it looks) goes to ChatGPT: Codex with its image tool
-  (`codex exec --image <ref.png> - < brief.txt` in this repo). Claude writes the
-  brief, the code and the measurable checks, not the look (Kim 2026-12-03: "let
-  chatgpt do the work, as you are terrible at visual work").
+  how it looks) goes to ChatGPT on chatgpt.com (Kim's Plus account, in Chrome),
+  never to Codex's image tool (Kim 2026-12-03: "always generate images using
+  chatgpt web instead of codex": Codex burns the shared usage, astra most).
+  Claude writes the brief, the code and the measurable checks, never draws,
+  redraws or retouches a drawing (Kim 2026-12-03: "let chatgpt do the work, as
+  you are terrible at visual work"; "you never do artwork. every artworks are
+  chatgpt's"). Read `김성휘/Preferences` in the z wiki (`tools/zwiki.py` in the
+  `me` repo) before any art work: it is newer than this file.
 
 ## Git
 

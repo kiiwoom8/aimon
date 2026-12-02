@@ -8,7 +8,7 @@
 //
 //   Windows (LZMS pack):  gcc -std=gnu11 -O1 -I. -o tools/species_sim.exe tools/species_sim.c tailmon_core.c
 //   Linux / CI (zlib):     gcc -std=gnu11 -O1 -I. -o species_sim tools/species_sim.c tailmon_core.c -lz -lm
-//   species_sim [assets/species/nyamo/pack/nyamo] [--hours 3] [--trace trace.txt]
+//   species_sim [assets/species/nyamo/pack/nyamo] [--hours 3] [--seed 4242] [--trace trace.txt]
 //     reads <base>.vtm or <base>-z.vtm and <base>.clips; --trace writes every refresh (tick visible frame frame2 x y
 //     mirrored) for tools/aimon_playback_check.py, which judges the playback a viewer sees.
 #ifdef _WIN32
@@ -339,6 +339,7 @@ int main(int argc, char **argv)
 {
     const char *base = "assets/species/nyamo/pack/nyamo";
     double hours = 3;
+    unsigned seed = 4242u;
     char path[512], *clips_text, *line;
     size_t size, csize;
     unsigned char *pack;
@@ -358,6 +359,7 @@ int main(int argc, char **argv)
     for (i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--hours") && i + 1 < argc) hours = atof(argv[++i]);
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) trace = fopen(argv[++i], "w");
+        else if (!strcmp(argv[i], "--seed") && i + 1 < argc) seed = (unsigned)strtoul(argv[++i], NULL, 10);
         else base = argv[i];
     }
 #ifdef _WIN32
@@ -396,7 +398,7 @@ int main(int argc, char **argv)
     if (!tm_core_load_motion(core, pack, size, w, h, unpack, NULL)) { fprintf(stderr, "pack refused\n"); return 2; }
     if (!tm_core_load_species(core, clips_text, csize)) { fprintf(stderr, "clip table refused\n"); return 2; }
     tm_core_start(core, sim_now, 900, 600);
-    tm_core_set_seed(core, 4242u);
+    tm_core_set_seed(core, seed);
     pixels = (uint32_t *)malloc((size_t)w * h * 4);
     for (i = 0; (unsigned)i < frames; ++i) {
         if (!tm_motion_paint(core, (unsigned)i, 0, pixels, w, h)) {

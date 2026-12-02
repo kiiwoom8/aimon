@@ -3318,6 +3318,49 @@ from the base and two gold stars. `aimon_fit_reference.py` made them the referen
 Nyamong 80 px tall on 128, the egg 64 on 112). `briefs.py` identity blocks, hub poses and `egg_hatch` (the crack
 now runs along the crescent's edge) follow the picks. Clips still to do.
 
+### Dambi and Damkong lose `preview`: the seams fixed (2026-12-03)
+
+Task from the session that shipped them as `preview`: pass the playback-seam and head-step checks without the flag.
+Measured on 3-hour replays (`species_sim`, seeds 4242 and others) before: damkong 20 kinds of clip change over the
+limits (worst 13.0 %), dambi 10 (worst 10.6 %, shape 35.6 %). After: damkong worst 1.8 %, dambi worst 3.4 % (limit
+3.5 %), both with 0 drawings off the grid, head steps all under 3.5 %, art check and pack scale clean. Causes:
+- **Hub loops were never laid on their hub drawing.** `aimon_head_scale.py place` moved `idle_sit` and `sleep_loop`
+  with their hub but never measured them: Damkong's `sleep_loop` sat 12.7 % and `idle_sit` 5.7 % of body height beside the
+  lie and sit drawings (pure sideways offsets), popping at every sit and lie clip. `place` now registers each hub loop
+  on its hub drawing and `seams` fails one that is off (also for the release's art check).
+- **Ends that were the pose drawn again.** Damkong's sit_down, stand_up, turn, stretch, happy, lie_down and get_up ends
+  and Dambi's yawn, wave and wake ends were the hub pose with the lids a little low (iris height 0.78-0.84 of the hub's);
+  the same-pose test (0.85-1.18) refused the hub drawing, leaving 3.6-7.6 % width pops. Test now 0.75-1.33;
+  `place --force-ends clip:first|last` for the rest, then `aimon_align_front.py`.
+- **Head steps the matcher misreads.** Damkong stand_up 4.3 % and stretch 3.7 % (the matcher reads a lowering head
+  about 4 % small per step, conf 0.45-0.55): `aimon_head_steady.py fix` now also spreads the change over neighbours and
+  nudges the drawings next to a failing step (<= 4 % total); `--force` for a planted foot a pixel off. stand_up 1.5 %,
+  stretch 2.3 %, lie_down 6.2 % -> 1.5 %.
+- **Sleep went through the battle stance.** The core's hub path search (`sp_path_first`) took stand -> ready -> lie
+  (battle_enter, faint) to sleep for a form with battle clips (Dambi: 38 `faint` per 3 h), because that path ties with
+  sit_down -> lie_down and its clips come first in the table. The ready hub is now used only by a path that starts or
+  ends there. This showed that Dambi's lie_down and get_up had never played: their source sheet carried an opaque
+  pink-grey shadow around every drawing and the characters at about 40 % size (seams 26-55 %).
+- **Walk bridges.** Dambi's walk_start last and walk_stop first drawings, and Damkong's walk_start last drawing, were
+  other stride poses than the walk cycle's first drawing (outline IoU 0.49-0.70). They are redrawn (plan: `last: walk`,
+  `first: walk`); the old plan left the bridge's far end open. One stop in 66 (seed 4242) left the cycle at its
+  last stride drawing because the closing in-between was skipped by the sampling and popped 3.4 %: the core now shows
+  the cycle's closing drawing once before the bridge (`close_cycle`). Dambi's run_start / run_stop still end on their
+  own poses: those gait changes stay a warning of the playback check, not a failure.
+- **Art.** Redrawn by ChatGPT's image tool (Codex), not by Claude: Dambi lie_down (get_up is its reverse), walk_start,
+  walk_stop, Damkong walk_start; the sheets came back with a faint pink glow (alpha 1-99) around each drawing, removed
+  by the new `tools/aimon_sheet_clean.py` (deletes pixels outside the outline, draws nothing). Packs: dambi 1,889
+  distinct images, damkong 1,534.
+- **Mistake and lesson.** The four sheets were made with Codex's image tool because this repo's CLAUDE.md still said
+  "Codex", while the wiki (`김성휘/Preferences`, 2026-12-03) says images come from chatgpt.com, never Codex (Kim: "always
+  generate images using chatgpt web instead of codex": Codex burns the shared ChatGPT Plus usage, astra most). The
+  session had read only the hook's digest, not the Preferences page. CLAUDE.md now says ChatGPT web and "read the wiki
+  before art work". Redraws from here go through chatgpt.com in Chrome.
+- Lessons: a seam failing at 13 % can be a plain offset: measure each end against the hub drawing (offset, IoU, eyes)
+  before asking for art; a hub path search over every clip lets a rare pose (battle) hide broken everyday clips; a
+  head-step matcher that reads every step the same way is bias, not a size change: check the eye height and the head width
+  of the same drawings before scaling anything.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3524,6 +3567,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 
 | 166 | This commit | 12-03 | Aimon | On-screen evolution: `tm_core_evolve_out` (white pulses, growth, `TmFrame` fx_sheet/white/scale), the ChatGPT evolution sheet `assets/effects/evolve`, `compose_effect` (PC) and `TailmonBrain.draw` (phone), pet id + stage decide evolution vs switch, `species_sim` `check_evolve` | Kim: "add awesome evolution effect for aimon" |
 | 167 | This commit | 12-03 | Aimon | Nyamong and Nyamo's egg: ChatGPT designs (Kim's picks) fitted as references; identity blocks, hubs and `egg_hatch` in `briefs.py` follow them | Kim: "1 and 1" |
+| 168 | This commit | 12-03 | Aimon | Dambi and Damkong lose `preview`: hub loops laid on their hub drawing (`place`, `seams`), `place --force-ends`, same-pose eye test 0.75-1.33, `aimon_head_steady.py` smoothing, nudge and `--force`, `aimon_sheet_clean.py`; the core no longer routes through the battle stance and shows a walk cycle's closing drawing once before the bridge; Dambi lie_down/get_up/walk_start/walk_stop and Damkong walk_start redrawn (ChatGPT image tool), `--seed` for `species_sim` | Task: remove `preview` by fixing the art |
 
 ## 5. Lessons learned: rules not to break
 
