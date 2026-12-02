@@ -170,12 +170,19 @@ function render(s) {
     (p.shown ? '' : ' <span class="mute">(이동 중)</span>');
   $('where').innerHTML = w;
   html = '';
-  s.devices.sort(function (a, b) { return b.seen - a.seen; }).forEach(function (d) {
-    var here = p.owner === d.device;
+  // Running devices first; a summon to one that is off is refused (it would take her off every screen), and two
+  // devices of one name (a second copy of Aimon on one PC) get their id's end so the right one can be picked.
+  var names = {};
+  s.devices.forEach(function (d) { names[d.name] = (names[d.name] || 0) + 1; });
+  s.devices.sort(function (a, b) { return (b.online !== false) - (a.online !== false) || b.seen - a.seen; }).forEach(function (d) {
+    var here = p.owner === d.device, on = d.online !== false;
     html += '<div class="dev"><div class="row"><span class="tag">' + (d.kind === 'pc' ? 'PC' : '폰') + '</span><b>' + esc(d.name) + '</b>' +
-      '<span class="mute">' + ago(s.now - d.seen) + '</span>' +
+      (names[d.name] > 1 ? '<span class="mute">#' + esc(d.device.slice(-4)) + '</span>' : '') +
+      '<span class="mute">' + (on ? '켜짐' : '꺼짐 · ' + ago(s.now - d.seen)) + '</span>' +
       (here ? '<span class="here" style="margin-left:auto">Tailmon 여기 있음</span>'
-            : '<button class="p" style="margin-left:auto" data-summon="' + esc(d.device) + '">여기로 소환</button>') + '</div>';
+            : '<button class="p" style="margin-left:auto" data-summon="' + esc(d.device) + '"' +
+              (on ? '' : ' disabled title="' + (d.kind === 'pc' ? '그 PC에서 Aimon을 켜면 소환할 수 있어요' : '폰 화면을 켜면 그쪽으로 와요') + '"') +
+              '>여기로 소환</button>') + '</div>';
     if (d.menu && d.menu.items && d.menu.items.length)
       html += '<details' + (openMenus[d.device] ? ' open' : '') + ' data-dev="' + esc(d.device) + '"><summary>' +
         (d.kind === 'pc' ? '트레이 메뉴' : '앱 메뉴') + '</summary><div class="menu">' + menu(d.device, d.menu.items) + '</div></details>';
@@ -325,7 +332,7 @@ document.addEventListener('click', function (e) {
   if (!b || b.disabled) return;
   if (b.dataset.buy) { buy(b.dataset.buy); }
   else if (b.dataset.stat) { busy = true; b.disabled = true; call('allocate', [b.dataset.stat, 1], function (s) { busy = false; render(s); }); }
-  else if (b.dataset.summon) { b.disabled = true; say('소환하는 중…'); call('summon', [b.dataset.summon], function (s) { render(s); say('곧 나타나요.'); }); }
+  else if (b.dataset.summon) { b.disabled = true; say('소환하는 중…'); call('summon', [b.dataset.summon], function (s) { render(s); say('곧 나타나요.'); }, function () { b.disabled = false; }); }
   else if (b.dataset.item) {
     if (b.dataset.confirm && !confirm('"' + b.textContent + '" 을(를) 실행할까요?')) return;
     b.disabled = true; say('보내는 중…');

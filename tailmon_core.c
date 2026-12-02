@@ -2528,6 +2528,35 @@ static void tm_ensure_started(TmCore *c)
     if (!c->initialized) tm_start_life(c, tm_now(c));
 }
 
+/* The work area and desktop as the platform reports them now. They were read only at start, so after a display
+   change (sleep, a new resolution or scale, a monitor added or removed, a phone turned) she roamed the old area
+   and could walk off the screen for good (Kim 2026-12-02: "aimon goes off screen and never return"). */
+static void tm_refresh_bounds(TmCore *c, DWORD now)
+{
+    RECT w, s;
+    tm_get_work(c, &w);
+    if (w.right <= w.left || w.bottom <= w.top) return;
+    s = w;
+    if (c->platform.screen_bounds) {
+        TmRect b;
+        c->platform.screen_bounds(c->platform.user, &b);
+        if (b.right > b.left && b.bottom > b.top) {
+            s.left = b.left; s.top = b.top; s.right = b.right; s.bottom = b.bottom;
+        }
+    }
+    c->screen = s;
+    if (w.left == c->work.left && w.top == c->work.top && w.right == c->work.right && w.bottom == c->work.bottom)
+        return;
+    c->work = w;
+    /* a handoff walk and a held pet place her themselves; both end with a clamp */
+    if (c->gone || c->leaving || c->arriving || c->pressed || c->dragging) return;
+    if (c->pet_motion.state == PET_WALK) wait_to_roam(c, now, 1500);   /* its goal may lie outside now */
+    tm_clamp_anchor(c);
+    c->home = c->pet_at = c->walk_at = c->anchor;
+    c->walk_x = c->anchor.x;
+    c->walk_y = c->anchor.y;
+}
+
 /* ---- per-refresh tick ---- */
 
 /* ==========================================================================
@@ -2922,6 +2951,7 @@ void tm_core_tick(TmCore *c, TmFrame *out)
     tm_ensure_started(c);
 
     now = tm_now(c);
+    tm_refresh_bounds(c, now);
 
     /* off screen and quiet until tm_core_arrive() */
     if (c->gone) {
@@ -3379,6 +3409,9 @@ void tm_core_arrive(TmCore *c, int edge)
 void tm_core_resume_here(TmCore *c)
 {
     DWORD now = tm_now(c);
+    /* a walk off or in still running would finish with her gone (or off screen) while the host shows her */
+    c->leaving = c->arriving = 0;
+    tm_clamp_anchor(c);
     tm_core_set_position(c, c->anchor.x, c->anchor.y);
     if (c->pet_motion.state == PET_WALK) wait_to_roam(c, now, 1500);
     c->pet_motion.last_frame = now;

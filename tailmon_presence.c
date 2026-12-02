@@ -1208,13 +1208,20 @@ void tailmon_presence_menu_changed(void)
 void tailmon_presence_summon(void)
 {
     if (!g_inited || !tailmon_presence_can_summon()) return;
+    // Already hers and shown: the server has nothing to change, so a summon used to do nothing while she stood
+    // off every monitor (Kim 2026-12-02: "aimon goes off screen and never return even when i click 소환").
+    if (g_owner && !secretary_presence_hidden()) {
+        app_log(L"tailmon: summoned while already here, bringing her on screen");
+        secretary_presence_recall();
+        return;
+    }
     app_log(L"tailmon: summoned to this PC");
     enqueue(TP_CMD_SUMMON, "summon", 0);
 }
 
 BOOL tailmon_presence_can_summon(void)
 {
-    return g_inited && g_active && !(g_owner && !secretary_presence_hidden());
+    return g_inited && g_active;
 }
 
 void tailmon_presence_send(void)

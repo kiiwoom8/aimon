@@ -107,15 +107,19 @@ respec, `pvp` only on the server; `wallet`, `ledger`, `inventory` and `catalog` 
 ### Presence (the pet on one device at a time)
 
 `{ver, owner, kind, name, seq, at, lease, reason, lastPc, lastPcName, lastAndroid, lastAndroidName, state, from,
-fromLease, released, exp, expMs, credAt}` plus `now` and `clear` in every answer. `claim` = last caller wins (`seq` + 1
+fromLease, released, exp, expMs, credAt, ownAt}` plus `now` and `clear` in every answer. `ownAt` = when the owner
+itself last claimed or renewed (0 after a hand-over it has not taken yet). `claim` = last caller wins (`seq` + 1
 when the owner changes, `reason` `first` when nobody held her); `summon` = the same for a chosen device of the
-account (web page, tray, app); `send` = the holder hands her to the last device of the other kind; `renew` = the
+account (web page, tray, app), refused (`offline:`) for another device that has not called the server within 90 s
+(script cache `l:<device>`, written on every call; a phone with its screen off does not call); `send` = the holder
+hands her to the last device of the other kind if it runs, else another of that kind that runs, else the last one; `renew` = the
 holder extends the 90 s lease (refused for a stale `seq`); `state` is the core's JSON (<= 4 KB, `tm_core_save_state`).
 A device that leaves the account frees her at once.
 
 Never on two screens (Kim 2026-11-30: "never let aimon appear both on pc and mobile"). Each change of owner records
-`from`: the device that may still show her (the old owner if it was clear, else the one the old owner was still
-waiting for) and its lease end `fromLease`. `clear` = no `from`, or `from` is the owner, or `from` called `release`
+`from`: the device that may still show her (the old owner if it was clear and claimed or renewed within the last
+65 s, else the one the old owner was still waiting for) and `fromLease`: the earlier of its lease end and 65 s after
+its last claim or renew (it hides by itself 60 s after that). An owner that never took her is not waited for. `clear` = no `from`, or `from` is the owner, or `from` called `release`
 after walking her off its screen, or `fromLease` passed. The owner shows her only while `clear`. Clients are fail
 closed: the holder renews every 30 s, early when less than 20 s of confirmed time is left, and again 5 s after a
 failed renew (since 2026-12-01: one lost renew used to walk her off and back), and hides by itself once no reply

@@ -598,6 +598,7 @@ void secretary_presence_arrive(const char *state_json, BOOL walk); // walk in fr
 int  secretary_presence_state(char *buf, int cap);      // length of a JSON object <= cap, 0 if none
 BOOL secretary_presence_hidden(void);           // she is hidden by a leave (or was never shown)
 BOOL secretary_presence_offscreen(void);        // hidden and the walk off is over: nothing of her is on screen
+void secretary_presence_recall(void);          // hers and shown, but nothing of her on a monitor: walk her back in
 
 // tailmon_presence.c: the pet on one device at a time across this account's PCs
 // and phone (the Aimon server's presence document). Fail closed: she shows only while
@@ -612,7 +613,7 @@ void tailmon_presence_event(int ev);        // TP_EV_*: session unlock, resume, 
 void tailmon_presence_on_timer(void);       // TAILMON_TIMER: renew and periodic checks
 void tailmon_presence_send(void);           // tray "send to phone": send her to the phone
 void tailmon_presence_summon(void);         // tray / bubble "Aimon 소환": bring her to this PC
-BOOL tailmon_presence_can_summon(void);     // signed in and she is not on this PC
+BOOL tailmon_presence_can_summon(void);     // signed in (on this PC already: she walks back in if off screen)
 void tailmon_presence_offscreen(void);      // secretary.c: the walk off ended (release her to the next holder)
 void tailmon_presence_menu_changed(void);   // the tray menu's state changed: publish it soon
 BOOL tailmon_presence_can_send(void);       // active and this PC owns her

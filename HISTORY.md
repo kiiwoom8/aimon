@@ -2934,6 +2934,36 @@ with user's choice".
   use Desktop Duplication and keep GDI as the fallback. `SetWindowDisplayAffinity` works only on windows of the
   calling process (error 5 from the harness on the real pet).
 
+### Off screen for good, and a 소환 that did nothing (2026-12-02)
+
+Kim: "aimon goes off screen and never return even when i click 이 곳에서 소환". Three causes, all fixed:
+- **The core never re-read the screen.** Since the brain moved into `tailmon_core.c` (`2cab719`), the work area and
+  the desktop were read once, in `tm_start_life`. After a display change (sleep, a new resolution or scale, a monitor
+  unplugged) she roamed the old area: in a replay with a 2560 px monitor swapped for 1920 px she stayed off screen for
+  all 3 simulated minutes. `tm_refresh_bounds` reads both on every tick; when the work area changes she is clamped
+  into it (a walk whose goal may now lie outside is stopped). The same reaches Android (`nWork` on a turn).
+- **A summon to a device that is off.** The web listed every device of the account, and this PC appears twice under
+  one name: Aimon started by an agent inside the Claude desktop app reads a packaged copy of `%APPDATA%` and is its
+  own device (`pc:4e6…` beside the real `pc:35e0…`). A summon to the copy walked her off the live screen, and the
+  live PC then waited for the copy (never running) until its lease ended. The server now marks a device online
+  while it called within 90 s (`online_`, script cache `l:<device>`, set on every call); the web and `summon` refuse
+  a device that is off, and the page shows 켜짐 / 꺼짐 and the id's end for two devices of one name. `send` takes
+  the last device of that kind if it runs, else another of that kind that runs.
+- **Nobody waits for a holder that cannot be showing her.** `handTo_` waits for the old owner only until
+  `SHOWN_MAX` (65 s) after its own last claim or renew (`ownAt`, set by `presenceWrite_` when the caller is the
+  owner, 0 after a hand-over): a fail-closed holder hides by itself 60 s after that, and one that never took her
+  is not waited for at all. A phone whose screen went off is waited for at most 65 s after its last renew (was the
+  full 90 s lease).
+- **소환 on the PC that holds her.** It was greyed out whenever this PC held her and thought she was shown, so a pet
+  off every monitor could not be called. It is always there now; on the holding PC it walks her back in from the
+  nearest edge of the monitor under the pointer when the middle of her window is on no monitor
+  (`secretary_presence_recall`). `tm_core_resume_here` also ends a walk off that was still running.
+- Checked: MinGW 6.3 build with `-Werror`; the replay above against the old and new core; `handTo_` / `clear_`
+  cases under Node with stubbed Apps Script services (live holder waited for until `ownAt` + 65 s, the copy that
+  never took her not waited for, a silent phone not waited for, old documents without `ownAt` still wait).
+- Lesson: anything a platform callback reports can change while the program runs; a core that caches it must
+  refresh it, and a test should change it mid-run.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4073,6 +4103,9 @@ last ten are all `worktree-agent-*` into `element-hints`.
 - **Test a new version off the live address.** `clasp deploy --versionNumber N` without `--deploymentId` makes a
   throwaway deployment; run `tools/server_test.py <its URL>`, then move the live one, then `clasp undeploy` the
   throwaway. A moved deployment answers 403 for a minute or more; the deploy script waits for it.
+- **Hand her only to a device that runs, and wait only for one that can be showing her** (2026-12-02): `summon`
+  refuses a device that has not called within 90 s, and `handTo_` waits for the old owner only until 65 s after its
+  own last claim or renew. A device that is listed is not one that runs (a second copy of Aimon on one PC).
 - **Money and coins are written only by the server**, all documents of one change in one `setProperties` call, and
   every purchase carries a request id so a double click or a retry is answered, not charged twice.
 

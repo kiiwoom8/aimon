@@ -25,6 +25,8 @@
 var A = {
   VERSION: 2,
   LEASE: 90000,             // a holder renews every 30 s and hides by itself 60 s after its last confirmed renew
+  SHOWN_MAX: 65000,         // so it may be on a screen at most this long after its own last claim or renew (+5 s slack)
+  ONLINE_MS: 90000,         // a running device calls the server (`wait`) at least every 25 s; silent longer = off
   STATE_MAX: 4096,          // the core's state JSON (tailmon_core.h TM_STATE_MAX)
   DOC_MAX: 8000,            // one stored document, as JSON text
   WAIT_MAX: 25000,
@@ -136,6 +138,7 @@ function device_(key) {
   if (!acct || !acct.devs[d.id]) return null;
   var me = { account: d.a, device: d.id, kind: acct.devs[d.id].kind, name: acct.devs[d.id].name, email: acct.email || '' };
   var now = Date.now();
+  try { cache_().put('l:' + d.id, String(now), 600); } catch (e) {}   // online_: every call, in the cache only
   if (now - (acct.devs[d.id].s || 0) > A.SEEN_EVERY) {   // "seen", rarely
     try { locked_(function () { var a = read_('a:' + d.a); if (a && a.devs[d.id]) { a.devs[d.id].s = now; write_('a:' + d.a, a); } }); } catch (e) {}
   }
@@ -264,6 +267,13 @@ function presence_(aid) {
     from: null, fromLease: 0, released: false };
 }
 
+/* the device called the server lately, so it runs and can take her (a phone with its screen off does not call) */
+function online_(id, now) { return now - (Number(cache_().get('l:' + id)) || 0) < A.ONLINE_MS; }
+
+/* when the owner last took or kept her itself (claim, renew); 0 = handed to it and not taken yet. Older documents
+   have no ownAt: credAt, the last renew */
+function ownAt_(d) { return d.ownAt === undefined ? Number(d.credAt) || 0 : Number(d.ownAt) || 0; }
+
 /* The owner may show her only when the device that showed her before let her go: it released her after walking
    off, or its lease ran out (a holder hides by itself before its lease ends, so then it is gone too). */
 function clear_(d, now) { return !d.from || d.from === d.owner || !!d.released || now >= (Number(d.fromLease) || 0); }
@@ -280,8 +290,12 @@ function presenceOut_(doc, now) {
    until that one releases her or its lease ends. Nothing changes when `to` already holds her. */
 function handTo_(d, now, acct, to, reason) {
   if (d.owner === to) return false;
+  // The owner can be on a screen only until SHOWN_MAX after its own last claim or renew (it hides by itself then,
+  // fail closed). One that never took her - summoned while it was off - was never on one: nobody waits for it, else
+  // she stayed off every screen for the rest of its lease (Kim 2026-12-02: "aimon goes off screen and never return").
   var held = !!d.owner, live = held && Number(d.lease) > now;
-  if (live && clear_(d, now)) { d.from = d.owner; d.fromLease = Number(d.lease); }
+  var shownUntil = Math.min(Number(d.lease) || 0, ownAt_(d) + A.SHOWN_MAX);
+  if (live && shownUntil > now && clear_(d, now)) { d.from = d.owner; d.fromLease = shownUntil; }
   else if (!live || clear_(d, now)) { d.from = null; d.fromLease = 0; }
   // else: the owner never showed her; `from` (still on a screen) stays the one to wait for
   d.released = false;
@@ -289,6 +303,7 @@ function handTo_(d, now, acct, to, reason) {
   d.owner = to; d.kind = dev.kind; d.name = dev.name;
   d.seq = (Number(d.seq) || 0) + 1; d.reason = held ? reason : 'first'; d.at = now; d.credAt = now;
   d.lease = now + A.LEASE;
+  d.ownAt = 0;   // presenceWrite_ sets it when `to` itself asked
   if (dev.kind === 'pc') { d.lastPc = to; d.lastPcName = dev.name; } else { d.lastAndroid = to; d.lastAndroidName = dev.name; }
   return true;
 }
@@ -315,6 +330,7 @@ function presenceWrite_(me, change) {
     var now = Date.now(), cur = presence_(me.account);
     var doc = change(JSON.parse(JSON.stringify(cur)), now);
     if (!doc) return presenceOut_(cur, now);
+    if (doc.owner === me.device) doc.ownAt = now;   // the holder itself took or kept her: it may show her now
     write_(docKey_(me.account, 'presence'), doc);
     bump_(me.account);
     return presenceOut_(doc, now);
@@ -493,6 +509,7 @@ var API_ = {
     return presenceWrite_(me, function (d, now) {
       var acct = read_('a:' + me.account);
       if (!acct.devs[to]) throw new Error('not_found: no such device in this account');
+      if (to !== me.device && !online_(to, now)) throw new Error('offline: ' + acct.devs[to].name + ' is not running now');
       return handTo_(d, now, acct, to, 'summon') ? d : null;
     });
   },
@@ -512,8 +529,15 @@ var API_ = {
     var st = state_(stateJson);
     return presenceWrite_(me, function (d, now) {
       var to = toKind === 'pc' ? d.lastPc : d.lastAndroid;
-      if (d.owner !== me.device || !to || to === me.device) return null;
+      if (d.owner !== me.device) return null;
       var acct = read_('a:' + me.account);
+      // the last one of that kind if it runs, else another of that kind that runs (a PC that left or a second copy
+      // of a PC took her into nowhere), else the last one as before (a phone with its screen off takes her on wake)
+      var running = Object.keys(acct.devs).filter(function (id) {
+        return id !== me.device && acct.devs[id].kind === toKind && online_(id, now);
+      });
+      if (running.length && running.indexOf(to) < 0) to = running[0];
+      if (!to || to === me.device) return null;
       if (!acct.devs[to]) return null;   // that device left the account
       credit_(d, shownMs, now);
       handTo_(d, now, acct, to, 'send');
@@ -917,7 +941,8 @@ function status_(aid) {
   var pvp = read_(docKey_(aid, 'pvp')), pv = (pvp && pvp.value) || {};
   var devices = Object.keys(acct.devs).map(function (id) {
     var d = acct.devs[id], m = read_(docKey_(aid, 'm-' + devPath_(id)));
-    return { device: id, kind: d.kind, name: d.name, seen: Math.max(d.s || 0, m ? m.at : 0), menu: m ? m.value : null };
+    return { device: id, kind: d.kind, name: d.name, seen: Math.max(d.s || 0, m ? m.at : 0), menu: m ? m.value : null,
+      online: online_(id, now) };
   });
   return {
     now: now, email: acct.email || '', pet: 'Tailmon', exp: exp, level: lv.level, into: lv.into, need: lv.need,
@@ -984,6 +1009,9 @@ var WEB_ = {
     locked_(function () {
       var acct = read_('a:' + s.a), now = Date.now(), d = presence_(s.a);
       if (!acct.devs[to]) throw new Error('not_found: 이 계정에 그 기기가 없어요');
+      if (!online_(to, now))
+        throw new Error('offline: ' + acct.devs[to].name + '이(가) 지금 꺼져 있어요. ' +
+                        (acct.devs[to].kind === 'android' ? '폰 화면을 켜면 그쪽으로 와요' : '그 PC에서 Aimon을 켜 주세요'));
       if (handTo_(d, now, acct, to, 'summon')) { write_(docKey_(s.a, 'presence'), d); bump_(s.a); }
     });
     return status_(s.a);

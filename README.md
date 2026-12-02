@@ -732,7 +732,7 @@ whole time (12 to 30 drawings a second).
 
 ### Tailmon on one device at a time
 
-Tailmon moves among the devices signed in with the same Google account (**Aimon 계정**); there is no other way to link devices, and without a sign-in she does not appear. She is never on two screens: a device shows her only while it holds her, the device before it has walked her off and let her go, and the server confirmed its lease in the last minute (offline, she leaves). The PC claims her on unlock, resume, or the first input after five minutes idle; the phone on unlock or when the overlay is enabled. **이 PC로 소환** / **이 폰으로 소환** and the web page's **여기로 소환** bring her to a chosen device; **폰으로 보내기** sends her to the last phone that held her. `cross_device` is no longer read (an old value is ignored). On a touchscreen (Galaxy Book), touch her to open the bubble and drag her with a finger; she is click-through only for the wheel of Vim's scroll keys. [Presence and handoff](docs/tailmon-presence.md)
+Tailmon moves among the devices signed in with the same Google account (**Aimon 계정**); there is no other way to link devices, and without a sign-in she does not appear. She is never on two screens: a device shows her only while it holds her, the device before it has walked her off and let her go, and the server confirmed its lease in the last minute (offline, she leaves). The PC claims her on unlock, resume, or the first input after five minutes idle; the phone on unlock or when the overlay is enabled. **이 PC로 소환** / **이 폰으로 소환** and the web page's **여기로 소환** bring her to a chosen device that is running (the page marks each device 켜짐 or 꺼짐; a phone counts as running while its screen is on); on the PC that already holds her, **이 PC로 소환** walks her back in if she is off every monitor. **폰으로 보내기** sends her to the last phone that held her. `cross_device` is no longer read (an old value is ignored). On a touchscreen (Galaxy Book), touch her to open the bubble and drag her with a finger; she is click-through only for the wheel of Vim's scroll keys. [Presence and handoff](docs/tailmon-presence.md)
 
 If Windows loses confirmation that it still holds Nyamo, she hides in place. She reappears there when the server confirms the same ownership.
 
@@ -953,7 +953,7 @@ Left- or right-click the tray icon (the first four and the two shortcut editors 
 - Reload settings
 - Start with Windows (checked when enabled)
 - Update to latest version (see [Updating](#updating))
-- Tailmon 이 PC로 소환 (bring her here; she walks off the phone or other PC first)
+- Tailmon 이 PC로 소환 (bring her here; she walks off the phone or other PC first; if she is already here but off every monitor, she walks back in)
 - Aimon 웹 (the web page: level, stat points, coins and the shop, PvP, where she is, every device's menu)
 - Aimon 계정 (Google sign-in, EXP, coins, the account's devices, 상점)
 - 폰으로 보내기 (send Tailmon to the phone; enabled only while this PC holds

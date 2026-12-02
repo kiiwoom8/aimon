@@ -2945,6 +2945,29 @@ void secretary_presence_leave(BOOL walk)
     core_sync_view();
 }
 
+// Summoned to this PC while she is already its and shown: bring her back when nothing of her is on a monitor
+// (dragged onto a monitor that went away, a walk that ended outside the desktop, a hidden window).
+void secretary_presence_recall(void)
+{
+    RECT r;
+    POINT mid, cursor;
+    BOOL on_screen;
+    if (!pet_core || presence_hidden || !pet) return;
+    on_screen = !offscreen && IsWindowVisible(pet) && GetWindowRect(pet, &r);
+    if (on_screen) {
+        mid.x = r.left + (r.right - r.left) / 2;
+        mid.y = r.top + (r.bottom - r.top) / 2;
+        on_screen = MonitorFromPoint(mid, MONITOR_DEFAULTTONULL) != NULL;
+    }
+    if (on_screen) return;
+    app_log(L"tailmon: off every monitor, walking her back in");
+    if (!GetCursorPos(&cursor)) cursor = anchor;
+    update_monitor(cursor);   // the monitor in use now, not the one she was last on
+    secretary_dismiss();
+    tm_core_arrive(pet_core, -1);
+    core_sync_view();
+}
+
 BOOL secretary_presence_offscreen(void)
 {
     return presence_hidden && (offscreen || !pet_core);
