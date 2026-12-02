@@ -10,7 +10,7 @@ Canvas 128 x 128 px at 1x (draw at 4x), pivot 64,120, stand height 80 px.
 
 ## Identity block (paste first, every time)
 
-> Draw this original character (attached: the approved reference, from step 3 on): a round fluffball kitten baby, a single ball of soft teal fur (#4a7f8f) with a cream belly (#f4ebdd) and darker underside (#335f6d), two big rounded ears with peach linings (#f6b59b), large amber eyes (#e8a33d) with two white highlights each, a tiny pink nose, two gold star freckles on the near cheek, a small tuft of three cream fur puffs on the head, four tiny feet nubs (the near front one cream) and a short tail nub ending in a small cream crescent. Clean line art with flat cel shading (match the attached reference's shapes, colours and line weight when one is attached), in a three-quarter view facing the viewer's LEFT. Output ONE square transparent PNG with the character full-body at the reference's scale, standing on the same ground line, with clear room around the ears and tail. No floor, shadow, glow, effects, props, text or border. Original character: do not make it resemble any existing franchise character (no crescent on the forehead).
+> Draw this original character (attached: the approved reference, from step 3 on): Nyamo as a very young kitten (ChatGPT design, Kim's pick 2026-12-03): a big round head on a small body, twilight-teal fur (#3e6e7e, shade #2c5260) with fluffy tufts on the crown and cheeks, large pointed ears with peach linings (#f6b59b), big amber eyes (#e8a33d) with white highlights, a cream muzzle with a tiny dark nose and a small open mouth, a soft pink blush, three gold four-point star freckles (#f2c94c) on the far cheek, a scalloped cream ruff (#f4ebdd), a cream belly, short legs with cream front paws, and a short tail that curls up to a cream crescent tuft. Clean line art with flat cel shading (match the attached reference's shapes, colours and line weight when one is attached), in a three-quarter view facing the viewer's LEFT. Output ONE square transparent PNG with the character full-body at the reference's scale, standing on the same ground line, with clear room around the ears and tail. No floor, shadow, glow, effects, props, text or border. Original character: do not make it resemble any existing franchise character (no crescent on the forehead).
 
 ## Pose block (one per drawing)
 
@@ -19,7 +19,7 @@ Canvas 128 x 128 px at 1x (draw at 4x), pivot 64,120, stand height 80 px.
 ## Hub poses (Kim approves these first)
 
 1. `stand` - the reference.
-2. `sit` - the ball settled lower, feet tucked in front, ears relaxed.
-3. `lie` - flattened like a soft loaf, eyes closed, ears down, tail nub curled to the front.
-4. `hang` - held from the top tuft, the ball stretched slightly long, feet dangling.
+2. `sit` - sitting on its haunches, front paws together, tail curled round the side, ears relaxed.
+3. `lie` - curled up like a soft loaf, eyes closed, ears down, the crescent tail curled to the front.
+4. `hang` - held by the scruff, body hanging slightly long, paws and tail dangling.
 5. (no `ready`: a baby does not battle)

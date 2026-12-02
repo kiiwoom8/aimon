@@ -10,7 +10,7 @@ Canvas 112 x 112 px at 1x (draw at 4x), pivot 56,104, stand height 64 px.
 
 ## Identity block (paste first, every time)
 
-> Draw this original character (attached: the approved reference, from step 3 on): an egg about as tall as a kitten: a smooth cream shell (#f4ebdd), the lower half twilight teal (#3e6e7e) below a hand-drawn zigzag band, a darker teal base (#2c5260), five small four-point gold stars (#f2c94c) scattered over it and one white highlight on the upper left. Clean line art with flat cel shading (match the attached reference's shapes, colours and line weight when one is attached), in a three-quarter view facing the viewer's LEFT. Output ONE square transparent PNG with the character full-body at the reference's scale, standing on the same ground line, with clear room around the ears and tail. No floor, shadow, glow, effects, props, text or border. Original character: do not make it resemble any existing franchise character (no crescent on the forehead).
+> Draw this original character (attached: the approved reference, from step 3 on): Nyamo's egg (ChatGPT design, Kim's pick 2026-12-03): a smooth upright egg, the shell twilight teal (#3e6e7e) shading darker (#2c5260) on the far side, a broad cream crescent (#f4ebdd) that rises from the base and curves up the near side like Nyamo's crescent tail tip, two gold four-point stars (#f2c94c) inside the crescent's curve, a thick dark outline; no cracks, cap, band or other marks. Clean line art with flat cel shading (match the attached reference's shapes, colours and line weight when one is attached), in a three-quarter view facing the viewer's LEFT. Output ONE square transparent PNG with the character full-body at the reference's scale, standing on the same ground line, with clear room around the ears and tail. No floor, shadow, glow, effects, props, text or border. Original character: do not make it resemble any existing franchise character (no crescent on the forehead).
 
 ## Pose block (one per drawing)
 
@@ -22,9 +22,9 @@ Canvas 112 x 112 px at 1x (draw at 4x), pivot 56,104, stand height 64 px.
 
 ## Egg clips
 
-- `egg_idle` (loop, 6 drawings, 2400 ms): a slow rock of 2 degrees left and right about the base point; the white
-  highlight stays put on the shell; one star glints once per loop.
+- `egg_idle` (loop, 6 drawings, 2400 ms): a slow rock of 2 degrees left and right about the base point; the
+  shell's shading stays put; one of the two stars glints once per loop.
 - `egg_wobble` (8 drawings, 800 ms): three swings, each smaller (8, 5, 2 degrees), the base never leaves the
   ground.
-- `egg_hatch` (16-24 drawings, 2400 ms): a crack along the zigzag band, two more shakes, light through the crack,
+- `egg_hatch` (16-24 drawings, 2400 ms): a crack along the edge of the cream crescent, two more shakes, light through the crack,
   the top half lifts off and tips away; Nyamong's `evolve_in` starts on the same pivot.

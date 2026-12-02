@@ -6,7 +6,7 @@ Rules: docs/ANIMATION.md (canvas and pivot per stage, timing, motion rules) and 
 2. Kim approves one stand pose; it replaces `reference@4x.png` (4x canvas, feet on the pivot) and `reference.png` (1x).
 3. **Every later drawing**: a new chat per clip, attach the approved `reference@4x.png`, paste the identity block, then the pose block. If a drawing breaks the identity (colours, extra limbs, a forehead crescent, text), ask for it again; never fix it by hand.
 
-Canvas 160 x 160 px at 1x (draw at 4x), pivot 80,152, stand height 120 px.
+Canvas 160 x 160 px at 1x (draw at 4x), pivot 80,152, stand height 116 px.
 
 ## Identity block (paste first, every time)
 

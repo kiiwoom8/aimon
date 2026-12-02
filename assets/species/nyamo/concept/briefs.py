@@ -17,14 +17,16 @@ COMMON = ("Clean line art with flat cel shading (match the attached reference's 
           "franchise character (no crescent on the forehead).")
 
 IDENTITY = {
-    "nyamo-egg": "an egg about as tall as a kitten: a smooth cream shell (#f4ebdd), the lower half twilight teal "
-                 "(#3e6e7e) below a hand-drawn zigzag band, a darker teal base (#2c5260), five small four-point gold "
-                 "stars (#f2c94c) scattered over it and one white highlight on the upper left",
-    "nyamong": "a round fluffball kitten baby, a single ball of soft teal fur (#4a7f8f) with a cream belly (#f4ebdd) "
-               "and darker underside (#335f6d), two big rounded ears with peach linings (#f6b59b), large amber eyes "
-               "(#e8a33d) with two white highlights each, a tiny pink nose, two gold star freckles on the near "
-               "cheek, a small tuft of three cream fur puffs on the head, four tiny feet nubs (the near front one "
-               "cream) and a short tail nub ending in a small cream crescent",
+    "nyamo-egg": "Nyamo's egg (ChatGPT design, Kim's pick 2026-12-03): a smooth upright egg, the shell twilight "
+                 "teal (#3e6e7e) shading darker (#2c5260) on the far side, a broad cream crescent (#f4ebdd) that rises "
+                 "from the base and curves up the near side like Nyamo's crescent tail tip, two gold four-point stars "
+                 "(#f2c94c) inside the crescent's curve, a thick dark outline; no cracks, cap, band or other marks",
+    "nyamong": "Nyamo as a very young kitten (ChatGPT design, Kim's pick 2026-12-03): a big round head on a small "
+               "body, twilight-teal fur (#3e6e7e, shade #2c5260) with fluffy tufts on the crown and cheeks, large "
+               "pointed ears with peach linings (#f6b59b), big amber eyes (#e8a33d) with white highlights, a cream "
+               "muzzle with a tiny dark nose and a small open mouth, a soft pink blush, three gold four-point star "
+               "freckles (#f2c94c) on the far cheek, a scalloped cream ruff (#f4ebdd), a cream belly, short legs "
+               "with cream front paws, and a short tail that curls up to a cream crescent tuft",
     "nyamo": "a small round kitten about two heads tall: twilight-teal fur (#3e6e7e) with darker shading "
              "(#2c5260), a cream muzzle, belly patch and front socks (#f4ebdd), a scalloped cream ruff around the "
              "neck like a fluffy scarf, big pointed ears with peach linings (#f6b59b), large amber eyes (#e8a33d) "
@@ -59,9 +61,9 @@ IDENTITY = {
 
 HUBS = {
     0: ["`stand` - the reference itself, upright on its base."],
-    1: ["`stand` - the reference.", "`sit` - the ball settled lower, feet tucked in front, ears relaxed.",
-        "`lie` - flattened like a soft loaf, eyes closed, ears down, tail nub curled to the front.",
-        "`hang` - held from the top tuft, the ball stretched slightly long, feet dangling.",
+    1: ["`stand` - the reference.", "`sit` - sitting on its haunches, front paws together, tail curled round the side, ears relaxed.",
+        "`lie` - curled up like a soft loaf, eyes closed, ears down, the crescent tail curled to the front.",
+        "`hang` - held by the scruff, body hanging slightly long, paws and tail dangling.",
         "(no `ready`: a baby does not battle)"],
     2: ["`stand` - the reference.", "`sit` - rear down, front legs straight, ruff resting on the chest, tail curled "
         "around the front paws.", "`lie` - loaf: legs tucked, chin on the ruff, eyes closed, tail along the body.",
@@ -106,11 +108,11 @@ front paws. The front feet never move.
 EGG_CLIPS = """
 ## Egg clips
 
-- `egg_idle` (loop, 6 drawings, 2400 ms): a slow rock of 2 degrees left and right about the base point; the white
-  highlight stays put on the shell; one star glints once per loop.
+- `egg_idle` (loop, 6 drawings, 2400 ms): a slow rock of 2 degrees left and right about the base point; the
+  shell's shading stays put; one of the two stars glints once per loop.
 - `egg_wobble` (8 drawings, 800 ms): three swings, each smaller (8, 5, 2 degrees), the base never leaves the
   ground.
-- `egg_hatch` (16-24 drawings, 2400 ms): a crack along the zigzag band, two more shakes, light through the crack,
+- `egg_hatch` (16-24 drawings, 2400 ms): a crack along the edge of the cream crescent, two more shakes, light through the crack,
   the top half lifts off and tips away; Nyamong's `evolve_in` starts on the same pivot.
 """
 
