@@ -631,7 +631,8 @@ void aimon_widget_shutdown(void);   // before secretary_shutdown
 // a renew confirmed it within the last minute. Also publishes the tray menu for the web
 // page and runs its commands. HTTP runs on worker threads; the UI thread applies answers.
 // TP_EV_AWAY: sleep, lock or display off; the holder parks her (gives up its lease) so the phone takes her at once
-enum { TP_EV_UNLOCK = 1, TP_EV_RESUME, TP_EV_ON, TP_EV_OFF, TP_EV_INPUT, TP_EV_AWAY };
+// TP_EV_TOUCH: input while she is free (parked or nobody's): the PC takes her at once (`wake`)
+enum { TP_EV_UNLOCK = 1, TP_EV_RESUME, TP_EV_ON, TP_EV_OFF, TP_EV_INPUT, TP_EV_AWAY, TP_EV_TOUCH };
 void tailmon_presence_start(void);          // after secretary_init and zsync_start
 void tailmon_presence_stop(void);           // before secretary_shutdown; bounded waits
 void tailmon_presence_config_changed(void); // after every settings reload

@@ -158,7 +158,8 @@ account (web page, tray, app), refused (`offline:`) for another device that has 
 (script cache `l:<device>`, written on every call; a phone with its screen off does not call); `send` = the holder
 hands her to the last device of the other kind if it runs, else another of that kind that runs, else the last one; `renew` = the
 holder extends the 90 s lease (refused for a stale `seq` or while parked); `park` (state, shownMs) = the holder is going
-away (PC sleep, lock or display off; phone screen off): it hid her, its exp is credited, `lease` = now and `parked` =
+away (PC sleep, lock or display off; phone screen off): it counts as hidden (since 2026-12-03 it keeps her drawn on its
+dark screen and removes her if another device claims), its exp is credited, `lease` = now and `parked` =
 true, so the next claim is `clear` at once instead of waiting up to 65 s (Kim 2026-12-02: "as soon as the pc goes sleep
 and i turn on the mobile screen, aimon transfers to the mobile and vice versa"); she stays its own until another device
 claims, and its own claim takes the lease back. `claim` with `reason` `wake` (a phone screen turning on, or a device in

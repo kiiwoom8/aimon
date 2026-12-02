@@ -3131,6 +3131,36 @@ showed it again only after `ACTION_SCREEN_ON` plus its fade, and the park's answ
 up on a dark screen (a dark screen without her = this phone parked her) and every presence answer refreshes it. The
 PC widget had no screen-off rule (parked counts as elsewhere), so it already stayed.
 
+**The fastest switch; she stays on a dark screen; the home-screen widget (2026-12-03).** Kim: "i need the fastest
+switch between pc an mobile. also, widget doesn't show just like other widget apps on android neither. and if
+possible, as same as the widget, instead of summoning after screen on, remains there as if it were there even when
+screen is off. of course, exp should not be gained when screen is off". No server change (a deploy from this PC
+would have dropped the admins: `~/.config/aimon/admins` is missing here).
+- **She stays on a dark screen.** A park no longer hides her: the phone (screen off) and the PC (sleep, lock, display
+  off) park at the server, which counts her as gone (another device takes her at once, `from` = none), but keep her
+  drawn (phone `parkedHere`, PC `g_parked` without `secretary_presence_leave`). Screen on again: she carries on
+  where she is (`resumeHere`) and `wake` takes the lease back. Another device took her meanwhile: she is removed
+  (in the dark when the long poll told it, else she teleports out at screen on). The phone keeps its long poll in
+  the dark while she is parked there and for 10 minutes after screen off (`pollAllowed`). Fail closed spares a
+  parked pet only while its screen is dark or locked; back on screen the claim has 10 s to confirm her. No exp while
+  parked (PC: `!g_parked` in the count; phone: counted only on a lit screen as before).
+- **Faster hand-over.** The PC takes a parked or free Aimon on any input (`TP_EV_TOUCH`, `wake`, at most every 3 s),
+  not only the first after 5 minutes idle (she used to stay away after a phone parked her unless the PC had input in
+  the last minute). A device in use shows a free Aimon at once, ahead of its claim (`show_ahead` / `showAhead`, when
+  the doc is fresh: just received, or the long poll answered in the last 35 s); the answer confirms her, a refusal
+  sends her out, no confirmation in 10 s hides her. The PC applies the presence that the long poll's answer carries
+  instead of asking for it again (one round trip less on every hand-over). The old holder releases when its teleport
+  out starts, not when it ends. Both clients drop an answer the server wrote before the last applied one (`now`): the
+  phone compared leases instead, which dropped every park (its lease is now, earlier than the renew's), so a PC that
+  parked her stayed live on the phone and the phone took her only after a screen on.
+- **Home-screen widget** (`HomeWidget.java`, `res/layout/aimon_home_widget.xml`): Aimon 소환 in the launcher's widget
+  list, like other widget apps; her standing drawing on the orb's dark glass, 이 폰으로 소환 / 여기 있어요; a tap
+  summons her (`TailmonService.summon`). The floating orb not showing on the phone: `apply` never refreshed it, so
+  after a service start it waited for another event (fixed in the previous change).
+- Lessons: order answers by the server's clock, never by a field a legitimate change can lower (a park's lease); a
+  long poll that already carries the document should be applied, not followed by a read; keep the server untouched
+  when the deploying PC lacks a file the deploy writes (admins).
+
 **Dambi's egg on screen (2026-12-02).** Kim: "even after calling dambi egg, nyamo remains to the screen and the egg
 not visible". The published `packs.json` held only `nyamo` (the egg was held back for egg_idle -> egg_wobble 4.6 %,
 limit 3.5 %), so `aimon_packs.c` fell back to Nyamo. The cause was the art: egg_idle's 4x cells 1, 2, 3 and 5 sat
@@ -3449,6 +3479,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 161 | This commit | 12-03 | Aimon | An open bubble stops a walk on the spot (`advance_pet` PET_WALK -> PET_SETTLE, no brake) and ends a turn before its walk; `species_sim` `check_bubble` allows 0 px | Kim: "when bubble chat is opened, don't let aimons move around" (the 8-69 px brake still moved her) |
 | 162 | This commit | 12-03 | Aimon | Back from a dark screen teleports in (phone `fromDark`, PC park leaves `g_lease_hidden` FALSE); the PC widget shows over maximized windows (`fullscreen_in_front` skips `IsZoomed`) | Kim: "when i turn on my mobile screen, show teleport effect", "i don't see widget from pc when aimon is on my phone" |
 | 163 | This commit | 12-03 | Aimon | The phone's summon widget stays up while the screen is off (no `screenOn` in `refreshWidget`; a dark screen without her counts as parked; `apply` refreshes it) | Kim: "even when my mobile and pc screen is off, the summoning icon should be there" |
+| 164 | This commit | 12-03 | Aimon | She stays drawn on a parked (dark) screen and carries on at screen on (phone `parkedHere`, PC `g_parked`); the PC takes a free Aimon on any input (`TP_EV_TOUCH`); shown ahead of the claim (`show_ahead` / `showAhead`); the PC applies the long poll's presence; release at the teleport-out start; answers ordered by server `now`; no exp while parked; Android home-screen widget (`HomeWidget`) | Kim: "i need the fastest switch between pc an mobile", "widget doesn't show just like other widget apps on android", "remains there as if it were there even when screen is off" |
 
 ## 5. Lessons learned: rules not to break
 

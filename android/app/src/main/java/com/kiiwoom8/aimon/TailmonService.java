@@ -84,6 +84,16 @@ public class TailmonService extends Service {
     private long validUntil;              // elapsedRealtime until which a reply confirmed her lease here
     private long hiddenLeaseSeq = -1;     // a local deadline hid her during this ownership
     private boolean fromDark;             // the screen went off since she was last shown: the next showing teleports in
+    // The fastest switch (Kim 2026-12-03: "i need the fastest switch between pc and mobile"; "remains there as if it
+    // were there even when screen is off"): at screen off she is parked (the server counts her as gone, so the PC in
+    // use takes her at once) but stays drawn on the dark screen; at screen on she simply carries on.
+    private volatile boolean parkedHere;  // parked at screen off and still drawn here
+    private long pendingUntil;            // shown ahead of a claim's answer (or back from a dark park) until this time
+    private volatile long darkSince;      // elapsedRealtime of the last screen off
+    private volatile long pollOkAt;       // elapsedRealtime of the last long-poll answer
+    private boolean freeElsewhere;        // the last doc: another device parked her, its lease lapsed, or nobody has her
+    private long docNow;                  // server time of the last applied doc: an older answer arriving late is dropped
+    private static final long DARK_POLL_MS = 10 * 60000L, FRESH_MS = 35000, PENDING_MS = 10000;
     private long lastRenew;               // elapsedRealtime of the last renew sent
     private static final long RENEW_SOON_MS = 20000, RENEW_RETRY_MS = 5000;   // as tailmon_presence.c
     private boolean releaseDue;           // the presence names this phone as `from`, not released yet
@@ -223,26 +233,37 @@ public class TailmonService extends Service {
         public void onReceive(Context c, Intent i) {
             String a = i.getAction();
             if (Intent.ACTION_SCREEN_OFF.equals(a)) {
-                // Park her: hide now and give up the lease, so the PC (or this phone again) takes her at once
-                // instead of waiting for the lease to run out (Kim 2026-12-02: "switching between pc and mobile
-                // should be fast"). The screen is dark: no animation.
+                // Park her: give up the lease now, so the PC (or this phone again) takes her at once instead of
+                // waiting for the lease to run out (Kim 2026-12-02: "switching between pc and mobile should be
+                // fast"), but keep her drawn on the dark screen (park). The screen is dark: no animation, no exp.
                 if (present) park();
                 screenOn = false;
                 fromDark = true;
+                darkSince = android.os.SystemClock.elapsedRealtime();
                 if (!present && attached) hide();
-                polling = false;
-                ++pollGen;
-                if (poller != null) poller.interrupt();
+                // the long poll goes on in the dark while she is parked here and for DARK_POLL_MS (pollAllowed): a
+                // device that takes her meanwhile removes her here before this screen lights again, and the screen
+                // turning on knows at once who has her
                 bubble.dismiss(false);
                 stopLoop();
                 refreshWidget();
             } else if (Intent.ACTION_SCREEN_ON.equals(a)) {
                 screenOn = true;
-                // no confirmed lease while the screen was off: gone at once, back when a reply confirms her
-                if (present && android.os.SystemClock.elapsedRealtime() >= validUntil) expireLease();
+                long now = android.os.SystemClock.elapsedRealtime();
+                boolean signedIn = Account.signedIn(TailmonService.this);
+                if (present && parkedHere && signedIn) {
+                    // she stayed on the dark screen: she carries on where she is at once, and the `wake` below takes
+                    // the lease back (an answer that another device has her sends her out: apply)
+                    pendingUntil = now + PENDING_MS;
+                    brain.resumeHere();
+                } else {
+                    // no confirmed lease while the screen was off: gone at once, back when a reply confirms her
+                    if (present && now >= validUntil && now >= pendingUntil) expireLease();
+                    if (signedIn) showAhead(false);   // free by a fresh long poll: she shows now, the claim confirms
+                }
                 // the screen came on: take her if nobody holds her (a PC that slept or locked parked her); the
                 // server refuses `wake` while another device holds a live lease, so a PC in use keeps her
-                if (Account.signedIn(TailmonService.this)) wake(); else get();
+                if (signedIn) { lastWake = 0; wake(); } else get();
                 online();
                 if (attached) startLoop();
                 refreshWidget();
@@ -268,6 +289,8 @@ public class TailmonService extends Service {
         if (poller != null) poller.interrupt();
         me = Account.device(this);
         doc = null;
+        docNow = 0;
+        freeElsewhere = false;
         hiddenLeaseSeq = -1;
         validUntil = 0;
         present = false;
@@ -312,26 +335,44 @@ public class TailmonService extends Service {
 
     private long lastWake;
 
-    /** claim her only if nobody holds her (`wake`, docs/SERVER.md "Presence"), at most every 3 s */
-    private void wake() {
+    /** claim her only if nobody holds her (`wake`, docs/SERVER.md "Presence"), at most every 3 s; true when sent */
+    private boolean wake() {
         long now = android.os.SystemClock.elapsedRealtime();
-        if (now - lastWake < 3000) return;
+        if (now - lastWake < 3000) return false;
         lastWake = now;
         call("claim", new JSONArray().put("wake").put(""));
+        return true;
     }
 
-    /** the screen goes off while she is here: hide her and give up the lease (`park`) */
+    /** the screen goes off while she is here: give up the lease (`park`), keep her drawn on the dark screen */
     private void park() {
         call("park", new JSONArray().put(brain.state()).put(takeShown()));
-        hiddenLeaseSeq = doc == null ? -1 : doc.optLong("seq");
-        present = false;
+        hiddenLeaseSeq = -1;
+        parkedHere = true;
         validUntil = 0;
-        hide();
     }
 
-    /** off this screen and the presence still waits for this phone: let the next holder show her */
+    /** She is free (another device parked her, its lease lapsed, or nobody has her) and this phone is in use: she
+     *  shows now, ahead of the claim's answer, which only confirms her or sends her out (apply). Nobody else shows
+     *  her then. fresh: the doc came just now; else the long poll must have answered lately. */
+    private void showAhead(boolean fresh) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (present || doc == null || !freeElsewhere || !screenOn || !answered) return;
+        if (!fresh && now - pollOkAt >= FRESH_MS) return;
+        pendingUntil = now + PENDING_MS;
+        arrive(doc.opt("state"), false);
+    }
+
+    /** the long poll runs while the screen is on, while she is parked here on the dark screen, and for a while after
+     *  the screen went off (any thread) */
+    private boolean pollAllowed() {
+        return screenOn || parkedHere || android.os.SystemClock.elapsedRealtime() - darkSince < DARK_POLL_MS;
+    }
+
+    /** leaving this screen and the presence still waits for this phone: let the next holder show her. Sent when her
+     *  teleport out starts: it is over (360 ms) before the release's round trip and the next holder's long poll. */
     private void releaseIfDue() {
-        if (releaseDue && !attached && !present) {
+        if (releaseDue && !present) {
             releaseDue = false;
             call("release", new JSONArray());
         }
@@ -348,13 +389,14 @@ public class TailmonService extends Service {
             if (dt > 0 && dt <= 5000 && screenOn && present && attached && brain.visible()) shownMs += dt;
             // renew early when the confirmed time runs short (a slow or lost renew), as the PC does: one lost renew
             // used to walk her off and back (Kim 2026-12-01)
-            if (present && doc != null && me.equals(doc.optString("owner")) && screenOn
+            if (present && !parkedHere && doc != null && me.equals(doc.optString("owner")) && screenOn
                     && validUntil - now < RENEW_SOON_MS && now - lastRenew >= RENEW_RETRY_MS) {
                 lastRenew = now;
                 call("renew", new JSONArray().put(doc.optLong("seq")).put(brain.state()).put(takeShown()));
             }
-            // fail closed: no confirmed lease (offline), no pet; an offline holder leaves before anyone else may show her
-            if (present && now >= validUntil) expireLease();
+            // fail closed: no confirmed lease (offline), no pet; an offline holder leaves before anyone else may show her.
+            // Spared: parked here on the dark screen, and shown ahead of a claim's answer (PENDING_MS).
+            if (present && now >= validUntil && now >= pendingUntil && !(parkedHere && !screenOn)) expireLease();
             publishMenu(false);
             if (!destroyed) main.postDelayed(this, 1000);
         }
@@ -438,7 +480,7 @@ public class TailmonService extends Service {
     private final Runnable renew = new Runnable() {
         @Override
         public void run() {
-            if (doc != null && me.equals(doc.optString("owner")) && screenOn) {
+            if (doc != null && me.equals(doc.optString("owner")) && screenOn && !parkedHere) {
                 lastRenew = android.os.SystemClock.elapsedRealtime();
                 call("renew", new JSONArray().put(doc.optLong("seq")).put(brain.state()).put(takeShown()));
             }
@@ -470,13 +512,14 @@ public class TailmonService extends Service {
 
     private void poll(int gen) {
         long since = 0, backoff = 2000;
-        while (polling && screenOn && gen == pollGen) {
+        while (polling && gen == pollGen && pollAllowed()) {
             try {
                 Account.Id id = Account.ensure(this);
                 boolean boot = since == 0;   // the first answer has every document: an old web command must not run again
                 long sent = android.os.SystemClock.elapsedRealtime();
                 JSONObject v = Account.request(this, id, "wait", new JSONArray().put(since).put(boot ? 0 : 25000), 45000);
-                if (!polling || !screenOn || gen != pollGen || !id.device.equals(Account.device(this))) break;
+                if (!polling || !pollAllowed() || gen != pollGen || !id.device.equals(Account.device(this))) break;
+                pollOkAt = android.os.SystemClock.elapsedRealtime();
                 since = Math.max(1, v.getLong("seq"));
                 JSONObject presence = v.optJSONObject("presence");
                 JSONObject docs = v.optJSONObject("docs");
@@ -505,14 +548,21 @@ public class TailmonService extends Service {
 
     /** a presence document from the server; sent: elapsedRealtime when its request went out (0: cached, never valid) */
     private void apply(JSONObject d, long sent) {
-        if (doc != null && d.optLong("seq") < doc.optLong("seq")) return;   // an older answer arriving late
-        if (doc != null && d.optLong("seq") == doc.optLong("seq") && d.optLong("lease") < doc.optLong("lease")) return;
+        // An answer the server wrote before the last applied one (a long poll and a call crossing) is old news. By
+        // the server's clock: comparing leases dropped every park (its lease is now, earlier than the renew's), so a
+        // PC that parked her stayed live here and the screen-on `wake` never came.
+        long dnow = d.optLong("now", 0);
+        if (dnow > 0 && dnow < docNow) return;
+        if (dnow > 0) docNow = dnow;
+        else if (doc != null && d.optLong("seq") < doc.optLong("seq")) return;   // a cached doc (no `now`)
         if (sent > 0) answered = true;
         JSONObject stored = new JSONObject();
         try { stored = new JSONObject(d.toString()); stored.remove("now"); } catch (Exception ignored) {}
         doc = stored;
         Account.cache(this).edit().putString("doc", stored.toString()).apply();
         boolean mine = !me.isEmpty() && me.equals(d.optString("owner"));
+        boolean free = d.optString("owner").isEmpty() || d.optBoolean("parked") || d.optLong("lease") <= d.optLong("now");
+        freeElsewhere = !mine && free;
         releaseDue = !mine && me.equals(d.optString("from")) && !d.optBoolean("released");
         // An egg hatches after 30 lit minutes and a baby evolves at level 5 as exp grows (docs/SPECIES.md 3, 4.1):
         // re-read the form when the exp the server reports moves, not on every presence update.
@@ -525,21 +575,25 @@ public class TailmonService extends Service {
             long left = d.optLong("lease") - d.optLong("now") - MARGIN_MS;
             if (sent > 0 && left > 0) validUntil = sent + left;
             boolean valid = android.os.SystemClock.elapsedRealtime() < validUntil;
+            if (valid && screenOn && !d.optBoolean("parked")) { parkedHere = false; pendingUntil = 0; }   // confirmed here
             if (d.optBoolean("clear") && valid && !present && screenOn && Account.signedIn(this)) {
                 arrive(d.opt("state"), d.optLong("seq") == hiddenLeaseSeq);
                 hiddenLeaseSeq = -1;
             }
         } else {
+            // shown ahead of this phone's claim: a doc that still says she is free is older than the claim
+            boolean pending = android.os.SystemClock.elapsedRealtime() < pendingUntil && free;
             validUntil = 0;
             hiddenLeaseSeq = -1;
-            if (present) leave();
+            if (present && !pending) leave();
             releaseIfDue();
-            // nobody holds her and the phone is in use: take her
-            if (d.optString("owner").isEmpty() && sent > 0 && screenOn) claim("first");
+            // nobody holds her and the phone is in use: take her (she shows at once)
+            if (pending) { /* the claim is on its way */ }
+            else if (d.optString("owner").isEmpty() && sent > 0 && screenOn) { showAhead(true); claim("first"); }
             // the holder parked her (a PC that slept, locked or turned its display off) or let its lease run out
             // while this phone's screen is on: take her now
             else if (sent > 0 && screenOn && Account.signedIn(this)
-                    && (d.optBoolean("parked") || d.optLong("lease") <= d.optLong("now"))) wake();
+                    && (d.optBoolean("parked") || d.optLong("lease") <= d.optLong("now")) && wake()) showAhead(true);
         }
         refreshNotification();
         refreshWidget();
@@ -558,6 +612,7 @@ public class TailmonService extends Service {
     private void arrive(Object state, boolean resume) {
         if (!Settings.canDrawOverlays(this)) return;
         present = true;
+        parkedHere = false;
         if (brain.stepSwap()) formChanged();   // a switch made while she was away goes in before she shows
         if (resume && !fromDark) brain.resumeHere(); else brain.arrive(state);
         fromDark = false;
@@ -585,6 +640,8 @@ public class TailmonService extends Service {
     }
 
     private void hide() {
+        parkedHere = false;
+        pendingUntil = 0;
         brain.vanish();
         bubble.dismiss(false);
         if (attached) { try { wm.removeView(view); } catch (Exception ignored) {} attached = false; }
@@ -607,6 +664,11 @@ public class TailmonService extends Service {
                 && problem.isEmpty();
         if (want && widget.needsPicture(brain.form())) widget.picture(brain.still(), brain.form());
         widget.show(want, workArea());
+        // the home-screen widget (HomeWidget): 여기 있어요 while she is here, else 이 폰으로 소환
+        try {
+            String f = brain.form();
+            HomeWidget.refresh(this, present, HomeWidget.wants(f) ? brain.still() : null, f);
+        } catch (Exception ignored) { /* no widget host: nothing to update */ }
     }
 
     private void ensureView() {

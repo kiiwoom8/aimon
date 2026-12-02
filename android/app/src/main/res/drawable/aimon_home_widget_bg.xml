@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The summon orb's dark glass (SummonWidget.java: #2E284E to #141626, a violet ring) as a rounded tile. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:angle="315" android:startColor="#F02E284E" android:endColor="#F0141626" />
+    <corners android:radius="22dp" />
+    <stroke android:width="2dp" android:color="#C88B7CFF" />
+</shape>

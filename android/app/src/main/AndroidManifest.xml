@@ -36,6 +36,11 @@
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-enabled interactive pet drawn over other apps"/>
         </service>
         <receiver android:name=".Updater$Done" android:exported="false"/>
+        <!-- the home-screen widget (launcher widget list): her picture, a tap summons her here -->
+        <receiver android:name=".HomeWidget" android:exported="true" android:label="Aimon 소환">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/aimon_home_widget_info"/>
+        </receiver>
         <receiver android:name=".TailmonBoot" android:exported="false">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
         </receiver>

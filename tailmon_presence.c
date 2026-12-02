@@ -137,6 +137,20 @@ static DWORD      g_shown_tick;            // tick of the last on-screen count
 static long long  g_shown_ms;              // ms on a lit screen not yet reported (exp)
 static int        g_exp = -1;              // the pet's exp, last answer (-1 = not known)
 
+// The fastest switch (Kim 2026-12-03: "i need the fastest switch between pc and mobile"): she follows the device in
+// use. A device whose screen goes dark parks her and keeps her drawn ("remains there as if it were there even when
+// screen is off"); another device in use takes a parked or free Aimon on its first input and shows her at once when
+// its long poll is fresh, before the claim's answer (that answer only confirms or sends her back).
+#define TP_FRESH_MS     35000      // a long poll that answered this recently knows the presence (it waits up to 25 s)
+#define TP_PENDING_MS   10000      // shown ahead of a claim's answer: hidden again if none confirms her by then
+#define TP_TOUCH_GAP_MS 3000       // input claims a free Aimon at most this often
+static volatile LONG g_wait_ok;            // tick of the last successful `wait` answer (wait thread)
+static volatile LONG g_takeable;           // the last doc: she is parked here, parked or lapsed elsewhere, or nobody's
+static DWORD      g_pending_until;         // shown ahead of a claim until this tick
+static long long  g_doc_now = 0;           // server time of the last applied doc: an older answer arriving late is dropped
+static char       g_doc_state[TP_STATE_MAX + 1]; // the last doc's state (an arrival ahead of the claim continues from it)
+static BOOL       g_doc_has_state;
+
 // Worker wake-ups and the shared key (written by the UI thread only).
 static CRITICAL_SECTION g_key_cs;
 static BOOL       g_shared_active;
@@ -732,6 +746,7 @@ static BOOL wait_post(long long *since, char *why, int cch)
     const char *v, *p;
     char cmd_doc[TP_OWNER_MAX + 4];
     BOOL boot = *since == 0, touched = FALSE;
+    DWORD sent = GetTickCount();
 
     why[0] = 0;
     if (!get_shared(key, sizeof(key))) { snprintf(why, cch, "inactive"); return FALSE; }
@@ -756,6 +771,19 @@ static BOOL wait_post(long long *since, char *why, int cch)
         long long rseq = parse_ll(jfind(v, "seq")), n = parse_ll(jfind(v, "devices"));
         p = jfind(v, "presence");
         touched = !boot && p && *p == '{';
+        InterlockedExchange(&g_wait_ok, (LONG)GetTickCount());
+        if (touched) {
+            // The answer carries the presence: apply it now instead of asking for it again (one round trip less on
+            // every hand-over). The lease counts from this request's send time, so it errs short.
+            TpResult *r = (TpResult *)calloc(1, sizeof(TpResult));
+            if (r) {
+                r->kind = TP_RES_GET;
+                r->sent = sent;
+                parse_doc(p, r);
+                if (r->ok && g_main_wnd && PostMessageW(g_main_wnd, WM_APP_TAILMON_DONE, 0, (LPARAM)r)) touched = FALSE;
+                else free(r);
+            }
+        }
         if (n > 0) aimon_set_device_count((int)n);
         p = jfind(v, "docs");
         if (!boot && p && *p == '{') {
@@ -840,6 +868,7 @@ static DWORD WINAPI wait_worker(LPVOID param)
 static DWORD WINAPI poll_worker(LPVOID param)
 {
     BOOL long_idle = FALSE;
+    DWORD last_touch = 0;
     (void)param;
 
     while (!stopping()) {
@@ -859,6 +888,11 @@ static DWORD WINAPI poll_worker(LPVOID param)
         } else if (idle < 2000 && long_idle) {
             long_idle = FALSE;
             if (g_main_wnd) PostMessageW(g_main_wnd, WM_APP_TAILMON_EVENT, TP_EV_INPUT, 0);
+        } else if (idle < 2000 && InterlockedCompareExchange(&g_takeable, 0, 0) &&
+                   GetTickCount() - last_touch >= TP_TOUCH_GAP_MS) {
+            // in use while she is parked (here or on a dark phone) or nobody's: take her now (`wake`)
+            last_touch = GetTickCount();
+            if (g_main_wnd) PostMessageW(g_main_wnd, WM_APP_TAILMON_EVENT, TP_EV_TOUCH, 0);
         }
     }
     return 0;
@@ -878,13 +912,34 @@ static const char *claim_reason(const char *fallback)
     return fallback;
 }
 
-// Released once she is off this screen and the presence still waits for this PC.
+// Released once she is leaving this screen and the presence still waits for this PC. Sent when the teleport out
+// starts, not when it ends: the effect is over (360 ms) long before the release's round trip and the next holder's
+// long poll let her show there, and the hand-over is that much faster.
 static void release_if_due(void)
 {
-    if (g_release_due && secretary_presence_offscreen() && enqueue(TP_CMD_RELEASE, "", 0)) {
+    if (g_release_due && secretary_presence_hidden() && enqueue(TP_CMD_RELEASE, "", 0)) {
         g_release_due = FALSE;
         app_log(L"tailmon: off screen, releasing her to the next holder");
     }
+}
+
+// The device in use shows her at once when she is free (parked, lapsed or nobody's): fresh = the doc came just now
+// or the long poll answered lately. Nobody else shows her then, so the claim's answer only confirms it; a refusal
+// sends her back out (apply_doc). Parked here and still drawn: nothing to show.
+static void show_ahead(BOOL fresh)
+{
+    DWORD now = GetTickCount();
+    if (!g_active || !g_got_reply || !InterlockedCompareExchange(&g_takeable, 0, 0)) return;
+    if (g_owner && g_parked && !secretary_presence_hidden()) {   // still drawn here: the claim takes the lease back
+        g_pending_until = now + TP_PENDING_MS;
+        return;
+    }
+    if (!fresh && now - (DWORD)InterlockedCompareExchange(&g_wait_ok, 0, 0) >= TP_FRESH_MS) return;
+    g_pending_until = now + TP_PENDING_MS;
+    if (!secretary_presence_hidden()) return;
+    app_log(L"tailmon: free, showing her ahead of the claim");
+    secretary_presence_arrive(g_doc_has_state ? g_doc_state : NULL, TRUE);
+    tailmon_presence_menu_changed();
 }
 
 static void apply_doc(TpResult *r, const char *where)
@@ -894,7 +949,17 @@ static void apply_doc(TpResult *r, const char *where)
     BOOL first_claim = g_boot_pending && g_active && !r->has_owner;
     LASTINPUTINFO lii = {sizeof(lii), 0};
     BOOL in_use = GetLastInputInfo(&lii) && GetTickCount() - lii.dwTime < 60000;
+    BOOL free_doc = !r->has_owner || r->parked || r->lease <= r->nowms;   // nobody shows her elsewhere
+    BOOL pending = (long)(GetTickCount() - g_pending_until) < 0;
 
+    // an answer the server wrote before the last applied one (a long poll and a claim crossing) is old news
+    if (r->nowms > 0 && r->nowms < g_doc_now) return;
+    if (r->nowms > 0) g_doc_now = r->nowms;
+    InterlockedExchange(&g_takeable, g_active && (owner_me ? r->parked : free_doc));
+    if (!owner_me) {
+        g_doc_has_state = r->has_state;
+        if (r->has_state) memcpy(g_doc_state, r->state, sizeof(g_doc_state));
+    }
     g_got_reply = TRUE;
     if (g_boot_pending) g_boot_pending = FALSE;
     g_last_ok = GetTickCount();
@@ -913,11 +978,11 @@ static void apply_doc(TpResult *r, const char *where)
         g_other_known = FALSE;
         g_other_expire = 0;
         if (r->parked || r->kind != TP_RES_CLAIM) {
+            // Parked here: she stays drawn (the screen is dark or locked) and no exp counts, until a claim from this PC
+            // takes the lease back or another device takes her (she teleports out then).
             g_parked = TRUE;
             g_valid = FALSE;
-            // parked: coming back teleports in (Kim 2026-12-03), unlike a lease that lapsed while the screen stayed lit
             g_lease_hidden = FALSE;
-            if (!secretary_presence_hidden()) secretary_presence_leave(FALSE);
             return;
         }
         g_parked = FALSE;
@@ -949,17 +1014,20 @@ static void apply_doc(TpResult *r, const char *where)
     g_parked = FALSE;
     g_clear = FALSE;
     g_valid = FALSE;
-    if (!secretary_presence_hidden()) {
+    // Shown ahead of this PC's claim: a doc that still says she is free is older than the claim; keep her.
+    if (!secretary_presence_hidden() && !(pending && free_doc)) {
         app_log(L"tailmon: leave");
+        g_pending_until = GetTickCount();
         secretary_presence_leave(TRUE);
         tailmon_presence_menu_changed();
     }
     release_if_due();
+    if (pending && free_doc) return;   // the claim is on its way
     if (!r->has_owner) {
         g_other_known = FALSE;
         g_other_expire = 0;
         // Nobody holds her: this PC takes her on start, or when it is in use.
-        if (first_claim || in_use) enqueue(TP_CMD_CLAIM, "first", 0);
+        if (first_claim || in_use) { show_ahead(TRUE); enqueue(TP_CMD_CLAIM, "first", 0); }
         return;
     }
     g_other_known = TRUE;
@@ -970,7 +1038,8 @@ static void apply_doc(TpResult *r, const char *where)
         g_other_expire = GetTickCount();
         // An expired lease is taken only by a device in use; else the next claim trigger does it.
         if (in_use) {
-            app_log(L"tailmon: %hs let the lease run out, claiming", r->owner);
+            app_log(L"tailmon: %hs %hs, claiming", r->owner, r->parked ? "parked her" : "let the lease run out");
+            show_ahead(TRUE);
             enqueue(TP_CMD_CLAIM, "lease", 0);
         }
     }
@@ -1175,25 +1244,39 @@ void tailmon_presence_event(int ev)
     case TP_EV_OFF:
         break;
     case TP_EV_UNLOCK:
-        if (g_active && g_got_reply && (!g_owner || g_parked))
+        if (g_active && g_got_reply && (!g_owner || g_parked)) {
+            show_ahead(FALSE);
             enqueue(TP_CMD_CLAIM, claim_reason("unlock"), 0);
+        }
+        break;
+    case TP_EV_TOUCH:
+        // input while she is free: `wake` takes her only from nobody (never from a phone in use)
+        if (input_session_away()) break;
+        if (g_active && g_got_reply && InterlockedCompareExchange(&g_takeable, 0, 0)) {
+            show_ahead(FALSE);
+            enqueue(TP_CMD_CLAIM, "wake", 0);
+        }
         break;
     case TP_EV_RESUME:
     case TP_EV_INPUT:
         if (input_session_away()) break;   // the display came on at the lock screen: unlock claims
-        if (g_active && g_got_reply && (!g_owner || g_parked))
+        if (g_active && g_got_reply && (!g_owner || g_parked)) {
+            show_ahead(FALSE);
             enqueue(TP_CMD_CLAIM, claim_reason("input"), 0);
+        }
         break;
     case TP_EV_AWAY:
-        // Going to sleep, locked or the display went off: hide her now and give up the lease, so a phone that
+        // Going to sleep, locked or the display went off: park her (give up the lease), so a phone that
         // wakes takes her at once (Kim 2026-12-02: "as soon as the pc goes sleep and i turn on the mobile screen,
         // aimon transfers to the mobile"). A claim from this PC (unlock, resume, input, summon) takes her back.
         if (g_active && g_owner && !g_parked) {
-            app_log(L"tailmon: away, parking her");
+            // She stays drawn (Kim 2026-12-03: "remains there as if it were there even when screen is off"); the
+            // server counts her as gone, so a phone in use takes her at once. No exp while parked.
+            app_log(L"tailmon: away, parking her (she stays drawn)");
             g_parked = TRUE;
             g_valid = FALSE;
-            g_lease_hidden = FALSE;   // her return after the screen was off teleports in (Kim 2026-12-03)
-            secretary_presence_leave(FALSE);
+            g_lease_hidden = FALSE;
+            g_pending_until = GetTickCount();
             if (!enqueue(TP_CMD_PARK, "", 0)) g_parked = FALSE;
         }
         break;
@@ -1216,7 +1299,7 @@ void tailmon_presence_on_timer(void)
         // Exp: the time she is on this PC's lit screen (the timer runs every 3 s; a longer gap was a sleep).
         DWORD dt = now - g_shown_tick;
         g_shown_tick = now;
-        if (g_active && g_owner && dt <= 10000 && !secretary_presence_hidden() && input_screen_on())
+        if (g_active && g_owner && !g_parked && dt <= 10000 && !secretary_presence_hidden() && input_screen_on())
             g_shown_ms += dt;
     }
     if (!g_active) return;
@@ -1235,7 +1318,11 @@ void tailmon_presence_on_timer(void)
         if (g_renew_busy) g_last_renew = now;
     }
     // Fail closed: no confirmed lease, no pet (an offline holder hides before anyone else may show her).
-    if (!secretary_presence_hidden() && (!g_owner || !g_valid || (long)(now - g_valid_until) >= 0)) {
+    // Spared: parked here while the screen is dark or locked (back on screen, the claim gets TP_PENDING_MS to
+    // confirm her), and shown ahead of a claim (TP_PENDING_MS).
+    if (!secretary_presence_hidden() && (long)(now - g_pending_until) >= 0 &&
+        !(g_owner && g_parked && (input_session_away() || !input_screen_on())) &&
+        (!g_owner || !g_valid || (long)(now - g_valid_until) >= 0)) {
         app_log(L"tailmon: no confirmed lease, hiding in place");
         g_lease_hidden = g_owner;
         g_valid = FALSE;
