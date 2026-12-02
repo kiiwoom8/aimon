@@ -738,7 +738,7 @@ If Windows loses confirmation that it still holds Nyamo, she hides in place. She
 does), a small orb stays on the screen's side edge: a dark glass circle with a violet-to-teal ring and the active
 Aimon's own standing picture. Hover it on the PC and **이 PC로 소환** slides out (on the phone **이 폰으로 소환** shows for
 a moment when it appears); press it and she teleports over, and the orb fades out as she arrives. Drag it to move it;
-it settles on the nearer side edge and each device keeps its own place. The PC hides it while a full-screen window
+it settles on the nearer side edge and each device keeps its own place. It stays up while a screen is off, so it is already there when the screen turns on. The PC hides it while a full-screen window
 (a game, a video; a maximized window does not count) is in front and leaves it out of screen recordings.
 
 ### Coins and the shop

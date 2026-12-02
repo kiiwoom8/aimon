@@ -3125,6 +3125,11 @@ PC still running a build from before the teleport (22:08, the teleport landed at
 update, so it never updated itself; it was replaced by hand once. Lessons: a full-screen test by rectangle must
 exclude maximized windows (auto-hide taskbar); a PC build older than the silent update must be replaced once by
 hand.
+Then Kim: "even when my mobile and pc screen is off, the summoning icon should be there (appearing timing is too
+late after turning on the screen)": the phone hid the widget with the screen (`screenOn` in `refreshWidget`) and
+showed it again only after `ACTION_SCREEN_ON` plus its fade, and the park's answer never refreshed it. Now it stays
+up on a dark screen (a dark screen without her = this phone parked her) and every presence answer refreshes it. The
+PC widget had no screen-off rule (parked counts as elsewhere), so it already stayed.
 
 **Dambi's egg on screen (2026-12-02).** Kim: "even after calling dambi egg, nyamo remains to the screen and the egg
 not visible". The published `packs.json` held only `nyamo` (the egg was held back for egg_idle -> egg_wobble 4.6 %,
@@ -3443,6 +3448,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 160 | This commit | 12-03 | Aimon | Damkong and Dambi ship as `preview` (packs.list, release warnings); `aimon_packs.c` applies only the latest request and rechecks fallbacks; the switch teleport (`tm_core_morph_*`, `swap_step`, `beginSwap`/`stepSwap`); phone size per stage and paint buffers that grow; the summon widget (`aimon_widget.c`, `SummonWidget.java`, `tm_core_still_frame`); silent PC update (`Aimon.exe.sha256`, `AIMON_BUILD_TIME`); pet names and the 이름 변경권 (server, web, `aimon_name_test.mjs`); deploy warns without an admins file | Kim: "switching aimon doesn't update to the selected aimon", "make every aimons to teleports with effect", "leave small modern designed widget on the screen", "implement name change function" |
 | 161 | This commit | 12-03 | Aimon | An open bubble stops a walk on the spot (`advance_pet` PET_WALK -> PET_SETTLE, no brake) and ends a turn before its walk; `species_sim` `check_bubble` allows 0 px | Kim: "when bubble chat is opened, don't let aimons move around" (the 8-69 px brake still moved her) |
 | 162 | This commit | 12-03 | Aimon | Back from a dark screen teleports in (phone `fromDark`, PC park leaves `g_lease_hidden` FALSE); the PC widget shows over maximized windows (`fullscreen_in_front` skips `IsZoomed`) | Kim: "when i turn on my mobile screen, show teleport effect", "i don't see widget from pc when aimon is on my phone" |
+| 163 | This commit | 12-03 | Aimon | The phone's summon widget stays up while the screen is off (no `screenOn` in `refreshWidget`; a dark screen without her counts as parked; `apply` refreshes it) | Kim: "even when my mobile and pc screen is off, the summoning icon should be there" |
 
 ## 5. Lessons learned: rules not to break
 

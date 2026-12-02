@@ -542,6 +542,7 @@ public class TailmonService extends Service {
                     && (d.optBoolean("parked") || d.optLong("lease") <= d.optLong("now"))) wake();
         }
         refreshNotification();
+        refreshWidget();
     }
 
     private void expireLease() {
@@ -596,9 +597,13 @@ public class TailmonService extends Service {
      *  (only after a server answer, never offline: a widget that cannot summon would mislead) */
     private void refreshWidget() {
         if (widget == null || destroyed) return;
+        // It stays up while the screen is off (Kim 2026-12-03: "even when my mobile and pc screen is off, the summoning
+        // icon should be there (appearing timing is too late after turning on the screen)"): it waited for
+        // ACTION_SCREEN_ON and faded in after it. A dark screen with her not here means this phone parked her (or never
+        // had her), so it shows before the park's answer comes back.
         boolean elsewhere = answered && doc != null && !present && !(attached && brain.visible())
-                && (!me.equals(doc.optString("owner")) || doc.optBoolean("parked"));
-        boolean want = elsewhere && screenOn && enabled(this) && Account.signedIn(this) && Settings.canDrawOverlays(this)
+                && (!me.equals(doc.optString("owner")) || doc.optBoolean("parked") || !screenOn);
+        boolean want = elsewhere && enabled(this) && Account.signedIn(this) && Settings.canDrawOverlays(this)
                 && problem.isEmpty();
         if (want && widget.needsPicture(brain.form())) widget.picture(brain.still(), brain.form());
         widget.show(want, workArea());
