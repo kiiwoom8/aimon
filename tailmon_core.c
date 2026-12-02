@@ -200,6 +200,7 @@ typedef struct {
 struct TmSpecies;
 struct TmCore {
     struct TmSpecies *species;   /* species mode (docs/SPECIES.md 8): pictures from a form's clips */
+    int species_egg;             /* that form is an egg: it never roams (tm_core_set_art keeps it so) */
     TmPlatform platform;
     TmConfig g_cfg;
     TmPack pack;
@@ -2400,6 +2401,7 @@ void tm_core_set_art(TmCore *c, uint32_t ready_mask, uint32_t tailmon_mask, int 
     unsigned i;
     for (i = 0; i < SECRETARY_EXTRA_SHEETS; ++i)
         c->extra_ready[i] = (ready_mask >> (i + 1)) & 1u;
+    if (c->species_egg) c->extra_ready[SECRETARY_MOVEMENT] = 0;
     for (i = 0; i < 1 + SECRETARY_EXTRA_SHEETS; ++i)
         c->tailmon_art[i] = (tailmon_mask >> i) & 1u;
     c->bundled_accents = bundled != 0;
@@ -2585,6 +2587,8 @@ struct TmSpecies {
     double walk_d0;              /* pet_motion.traveled when that cycle started */
     int finishing;               /* leaving a walk or run cycle off its seam: it plays on to the seam first */
     int finish_cycles;           /* the cycle count when finishing started */
+    int idle;                    /* the standing loop: idle_breath, or egg_idle for an egg */
+    int egg;                     /* an egg (stage 0): stays where it is, rocks, wobbles when tapped (docs/ANIMATION.md 1) */
 };
 
 static int sp_hub(const char *s)
@@ -2652,8 +2656,10 @@ int tm_core_load_species(TmCore *c, const char *text, size_t len)
         }
     }
     free(buf);
-    if (!ok || sp_find(s, "idle_breath") < 0 || s->canvas_w <= 0) { free(s); return 0; }
-    s->cur = sp_find(s, "idle_breath");
+    s->idle = sp_find(s, "idle_breath");
+    if (s->idle < 0 && (s->idle = sp_find(s, "egg_idle")) >= 0) s->egg = 1;
+    if (!ok || s->idle < 0 || s->canvas_w <= 0) { free(s); return 0; }
+    s->cur = s->idle;
     s->hub = HUB_STAND;
     s->cur_start = tm_animation_now(c);
     s->shown_mirror = s->cur_mirror = c->pet_motion.face_right;
@@ -2665,6 +2671,8 @@ int tm_core_load_species(TmCore *c, const char *text, size_t len)
         for (i = 0; i < SECRETARY_EXTRA_SHEETS; ++i) c->extra_ready[i] = 1;
         for (i = 0; i < 1 + SECRETARY_EXTRA_SHEETS; ++i) c->tailmon_art[i] = 1;
         c->bundled_accents = 1;
+        c->species_egg = s->egg;
+        if (s->egg) c->extra_ready[SECRETARY_MOVEMENT] = 0;   /* an egg never roams: no walks, no hops */
     }
     return 1;
 }
@@ -2710,7 +2718,7 @@ static int sp_loop_for(const struct TmSpecies *s, int hub, int fast)
     static const char *const loops[HUB_COUNT] = {"idle_breath", "idle_sit", "sleep_loop", "hang_loop", "battle_idle", "walk"};
     int k = hub == HUB_WALK && fast ? sp_find(s, "run") : -1;
     if (k < 0) k = sp_find(s, loops[hub]);
-    if (k < 0) k = sp_find(s, "idle_breath");
+    if (k < 0) k = s->idle;   /* a pose the form has no drawings for (an egg has only its standing loop) */
     return k;
 }
 
@@ -2733,7 +2741,7 @@ static void sp_desire(TmCore *c, const struct TmSpecies *s, DWORD now, int *hub,
         return;
     }
     if (c->reaction == REACT_CLICK || c->reaction == REACT_MENU) {
-        *act = sp_find(s, c->reaction == REACT_CLICK ? "react_tap" : "happy");
+        *act = sp_find(s, s->egg ? "egg_wobble" : c->reaction == REACT_CLICK ? "react_tap" : "happy");
         *key = 0x80000000u | (c->reaction_started & 0x7FFFFFFFu);
         return;
     }
@@ -2902,7 +2910,7 @@ static void tm_species_picture(TmCore *c, DWORD now, int pinned, TmFrame *out)
                 break;
             }
             if (idle_extra) {
-                next = sp_find(s, random_below(c, 3) ? "blink" : "look_around");
+                next = sp_find(s, s->egg ? "egg_wobble" : random_below(c, 3) ? "blink" : "look_around");
                 if (next >= 0) { sp_start(c, s, next, now); continue; }
                 break;
             }

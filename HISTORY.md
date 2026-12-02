@@ -3054,6 +3054,12 @@ sheets. Sonnet browser workers ran the ChatGPT tabs; DeepSeek was tried for the 
   `no_refine`, `align_front`, `--sway`/`--breath` derived commands, forms without a head ruler), `aimon_head_scale.py
   place` refuses an end swap that adds a new kind of failure. The release replays and checks every pack in
   `packs.list`, not only Nyamo's.
+- Eggs (Kim: "exempt eggs"): stage 0 is exempt from the 1,000-image minimum (`aimon_pack_species.py`,
+  `aimon_pack_count.py`), and the egg ships (201 images). The core had no egg handling: it refused a clip table
+  without `idle_breath`, and the brain would have slid an egg around the screen. Egg mode (`egg_idle` as the
+  standing loop, roaming off even across `tm_core_set_art`, `egg_wobble` on a tap or now and then, missing poses
+  fall back to the standing loop); `species_sim` checks an egg for its standing loop instead of walks and
+  handoffs; the release skips the head check for forms without a head ruler.
 - Lessons: pick a head-ruler band that measures the same eye the same at three resample scales before fitting; an
   image tool will not mirror a pose on request, so mirror the approved drawing; a stage-0 egg cannot reach 1,000
   distinct images with three short clips (open question to Kim).

@@ -16,7 +16,8 @@ clip against it, and the release fails when a species does not pass (section 9).
 - **One reference drawing**: the `stand` pose at final scale and colours, made with ChatGPT or Gemini and approved by
   Kim. It is the identity, scale and colour reference for every clip of the form.
 - **At least 1,000 distinct animation images per shipped Aimon form** (Kim, 2026-12-01). Approved drawings and checked
-  in-betweens both count. A held, shifted or mirrored copy of a drawing counts once.
+  in-betweens both count. A held, shifted or mirrored copy of a drawing counts once. Eggs (stage 0) are exempt
+  (Kim, 2026-12-02: "exempt eggs"): three short clips (idle rock, wobble, hatch) give about 200.
 
 ## 2. Canvas, scale, pivot, facing
 
@@ -288,7 +289,7 @@ python tools/aimon_anim_check.py --calibrate <folder of APNGs>             # met
 | head steps | no head grows or shrinks more than 3.5 % between neighbouring drawings (`head_step_drift`; `tools/aimon_head_steady.py check`) | a head that suddenly gets bigger or smaller inside a clip |
 | playback | in a species_sim trace: no clip change moves the body more than 3.5 % of its height in one refresh, changes its size more than 2 % or its width or height more than 3 %, and every clock-played drawing is shown for exactly its refreshes on the 60 Hz grid (`tools/aimon_playback_check.py`) | pops between clips, uneven cadence (stutter) |
 | packed = art | each packed clip's first (and, if it does not loop, last) drawing within 1.5 % of the 4x art by silhouette size (`packed_art_drift`) | a pack built from older art, or a packer that resizes poses |
-| packed image count | at least 1,000 distinct images per shipped form | undersized packs and repeated frames |
+| packed image count | at least 1,000 distinct images per shipped form (eggs exempt) | undersized packs and repeated frames |
 | off_palette | <= 10 % of body pixels in colours the reference never uses (evolve clips exempt) | off-model colours |
 | edge | nothing solid within 2 px of the cell edge | cropped ears and tails |
 

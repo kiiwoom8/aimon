@@ -242,8 +242,14 @@ int main(int argc, char **argv)
            hub_seen[0], hub_seen[1], hub_seen[2], hub_seen[3], hub_seen[4]);
     if (jumps) { printf("FAIL: a clip was cut or skipped\n"); ++failures; }
     if (pops) { printf("FAIL: a clip started at another hub than the last one ended\n"); ++failures; }
-    for (i = 0; i < 5; ++i) if (!hub_seen[i]) { printf("FAIL: hub %d never reached\n", i); ++failures; }
-    if (!walk || !check_handoff(core, walk, w, h)) ++failures;
+    /* an egg (no walk clip, egg_idle: docs/ANIMATION.md 1) stands where it is: only its standing hub, no handoff walk */
+    if (!walk && strstr(clips_text, "clip egg_idle ")) {
+        if (!hub_seen[0]) { puts("FAIL: the egg never showed its standing loop"); ++failures; }
+        else puts("egg: stands in place (no walk, no handoff walk)");
+    } else {
+        for (i = 0; i < 5; ++i) if (!hub_seen[i]) { printf("FAIL: hub %d never reached\n", i); ++failures; }
+        if (!walk || !check_handoff(core, walk, w, h)) ++failures;
+    }
     if (trace) fclose(trace);
     printf(failures ? "FAILED\n" : "PASSED\n");
     return failures ? 1 : 0;

@@ -173,7 +173,10 @@ starts at stage 0 and grows up from there (30 lit minutes to hatch, level 5 to t
   logged. **Switching** loads the new clips/pack in place (`tm_core_load_species` and the pack reader), keeps the
   brain state (position, facing, presence), starts from the stand hub and frees the old pack. The window stays
   placed by the pivot (canvas sizes differ per stage, section 3 / docs/ANIMATION.md 2).
-- Next: the battle forms' packs for the replay view and the egg and baby on screen (their clips).
+- Eggs (since 2026-12-02): a form whose standing loop is `egg_idle` (no `idle_breath`) plays egg mode in the core:
+  it never roams, rocks in place, wobbles (`egg_wobble`) when tapped and now and then, and any pose it has no
+  drawings for shows the standing loop. Not yet: `egg_hatch` played on screen before the swap to the baby.
+- Next: the battle forms' packs for the replay view, and `egg_hatch` played before the egg-to-baby swap.
   `tools/aimon_pack_species.py` builds every form's pack; the release uploads those of `packs.list`.
 
 ## 9. In-app shop

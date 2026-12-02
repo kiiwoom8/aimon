@@ -139,7 +139,8 @@ def main():
     distinct = len({image_key(frame) for frame in frames})
     print(f"{distinct:,} distinct images before palette encoding", flush=True)
     minimum = std["checks"]["min_pack_images"]
-    if (args.rife_cache or sp.get("status") == "released") and distinct < minimum:
+    # an egg (stage 0) has three short clips and is exempt (Kim 2026-12-02: "exempt eggs")
+    if (args.rife_cache or sp.get("status") == "released") and form.get("stage") != 0 and distinct < minimum:
         sys.exit(f"{form['id']} needs {minimum:,} distinct images before packing; found {distinct:,}")
     # blocks: palette + XOR planes, LZMS and zlib
     lz = Lzms()

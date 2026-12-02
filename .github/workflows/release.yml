@@ -79,7 +79,10 @@ jobs:
             # what reaches the screen: no pop at a clip change, every drawing on the 60 Hz grid (docs/ANIMATION.md 9.1)
             python3 tools/aimon_playback_check.py "$pack" "species_trace_$form.txt"
             # the head keeps its size from drawing to drawing inside every clip (docs/ANIMATION.md 4.10)
-            python3 tools/aimon_head_steady.py check "$species" "$form"
+            # (an egg has no head to measure: no head_ruler)
+            if python3 -c "import json,sys; f=[x for x in json.load(open(sys.argv[1]))['forms'] if x['id']==sys.argv[2]][0]; sys.exit(0 if 'head_ruler' in f else 1)" "$species" "$form"; then
+              python3 tools/aimon_head_steady.py check "$species" "$form"
+            fi
           done < assets/species/packs.list
 
       - name: Build

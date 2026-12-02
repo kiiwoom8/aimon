@@ -50,6 +50,11 @@ def main():
     ap.add_argument("path", type=Path, help="a -z.vtm pack or the assets/species directory")
     args = ap.parse_args()
     packs = {args.path}
+    root = args.path if args.path.is_dir() else args.path.parents[2]
+    stages = {}   # form id -> stage: eggs (stage 0) are exempt from the minimum (Kim 2026-12-02: "exempt eggs")
+    for path in root.glob("*/species.json"):
+        for f in json.loads(path.read_text(encoding="utf-8")).get("forms", []):
+            stages[f["id"]] = f.get("stage")
     if args.path.is_dir():
         packs = set(args.path.glob("*/pack/*-z.vtm"))
         for path in args.path.glob("*/species.json"):
@@ -67,8 +72,10 @@ def main():
             fail = True
             continue
         count, unique = count_pack(pack)
-        fail |= unique < minimum
-        print(f"{pack.name}: {unique:,} distinct images in {count:,} frames (minimum {minimum:,})")
+        need = 0 if stages.get(pack.name[:-len("-z.vtm")]) == 0 else minimum
+        fail |= unique < need
+        print(f"{pack.name}: {unique:,} distinct images in {count:,} frames "
+              + (f"(minimum {need:,})" if need else "(egg: no minimum)"))
     return int(fail)
 
 
