@@ -8,6 +8,15 @@ Nyamo only (the Dambi lines are commented out; clients fall back to Nyamo, as be
 5.7 % (groom, stand_up, sit_down); dambi-egg egg_idle -> egg_wobble 4.6 %. Fix the seams (and redraw the get_up
 bridges), pass the check, then uncomment the lines.
 
+**Dambi's egg ships again (2026-12-02, 23:30):** Kim saw Nyamo stay on screen after summoning Dambi's egg (no
+`dambi-egg` in the published packs.json, so the client fell back to Nyamo). The egg's seam was bad art, not the
+core: egg_idle cells 1, 2, 3 and 5 sat 3-4 px (4x) left of cell 0 at the base (the "upright" cells 3 and 5 match
+cell 0 best moved 5 and 4 px right), so the rock slid sideways and a tap mid-rock popped into egg_wobble. The 4x cells
+now share cell 0's base, egg_wobble's first and last 4x drawings are idle cell 0 (both are the approved stand), and
+the repacked egg passes: worst seam 2.6 %, cadence on the grid, pack scale OK. The 1x art is unchanged (its planted
+check reads a 1-px contact, so a 1x shift fails it; the pack is built from the 4x art). Until damkong ships, a hatched
+egg falls back to the nearest packed form of its line (`manifest_fallback`), which is the egg itself.
+
 Done and pushed: server (owned Aimons, eggs in the shop, hatching, admin forms; deployed, live tests pass), packs on
 demand on PC and phone, Dambi (all clips, 1,896 images), Damkong (life clips, 1,543 images), Dambi's egg (exempt from
 the 1,000 minimum, egg mode in the core). `assets/species/packs.list` ships dambi, damkong, dambi-egg.

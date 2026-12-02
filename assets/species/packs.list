@@ -1,9 +1,9 @@
 # Shipped forms: <species.json> <form>. A form ships only when its pack passes the release checks
-# (species_sim, aimon_playback_check, head check). The Dambi line is held back (2026-12-02): every release since
-# 183ca5e failed aimon_playback_check on dambi, damkong and dambi-egg (clip-change pops up to 13 % of body
-# height), so none of it ever reached users and the PC release with other changes was blocked. Uncomment a line
-# when its pack passes: python tools/aimon_playback_check.py <pack> <species_sim trace>.
+# (species_sim, aimon_playback_check, head check). Dambi and Damkong are held back (2026-12-02): every release
+# since 183ca5e failed aimon_playback_check on them (clip-change pops up to 13 % of body height). Dambi's egg
+# passes since its idle cells were put back on one base (worst seam 2.6 %) and ships. Uncomment a line when its
+# pack passes: python tools/aimon_playback_check.py <pack> <species_sim trace>.
 assets/species/nyamo/species.json nyamo
 # assets/species/dambi/species.json dambi
 # assets/species/dambi/species.json damkong
-# assets/species/dambi/species.json dambi-egg
+assets/species/dambi/species.json dambi-egg

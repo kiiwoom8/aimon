@@ -3109,6 +3109,15 @@ Kim's six requests from the z front page, delivered together (an earlier session
   a rule lives in the core, check every host passes its input. A lease is a fail-safe, not a handoff: a device that
   knows it is leaving should say so (`park`) instead of letting the lease run out.
 
+**Dambi's egg on screen (2026-12-02).** Kim: "even after calling dambi egg, nyamo remains to the screen and the egg
+not visible". The published `packs.json` held only `nyamo` (the egg was held back for egg_idle -> egg_wobble 4.6 %,
+limit 3.5 %), so `aimon_packs.c` fell back to Nyamo. The cause was the art: egg_idle's 4x cells 1, 2, 3 and 5 sat
+3-4 px left of cell 0 at the base, so the "rock" slid the egg sideways (the plan says the base never leaves the
+ground) and a loop cut mid-rock popped into the upright wobble. The cells were put back on cell 0's base, egg_wobble's
+first and last 4x drawings became idle cell 0 (both are the approved stand), the egg was repacked and ships again:
+worst seam 2.6 %. Lesson: the 1x planted check reads a single contact pixel and passed this slide; when a playback
+seam fails on a loop that can be cut anywhere, measure the base of every drawn cell at 4x before touching the core.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3305,6 +3314,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 155 | This commit | 11-30 | Aimon | Google sign-in accounts (`server-login/`, `loginStart`/`loginDone`/`loginPoll`), exp 1 per 60 s on a lit screen (`shownMs`, `credit_`), tray sign-in and EXP, Android sign-in and a 150 dp pet, Shift twice in text fields | Kim: "registration and login using google account", "1 exp per 60 secs", "bigger on mobile", "shift+shift without alt" |
 | 157 | This commit | 12-01 | Aimon | Android updates install without the 탭해서 설치해요 notification: `UPDATE_PACKAGES_WITHOUT_USER_ACTION` in the manifest (setRequireUserAction is ignored without it) | Kim: "let aimon automatically install updates rather than tapping from notification bar on mobile" |
 | 158 | This commit | 12-02 | Aimon | Modules (`[modules]`, account document `modules`, `zsync.c` `MOD_KEYS`, `config_save_value`, `setModules`, the web 모듈 card, the tray 모듈 submenu); Vim off (`s_vim_off`, `vim_idle`, `input_vim_apply`); the screen recorder `recorder.c` (Desktop Duplication, PrintWindow, Media Foundation H.264/AAC, WASAPI loopback, REC label) and `tools/record_test.c` | Kim: "set vim as a moedule of aimon ... add screen recording module ... ctrl+alt+r and it's editable" |
+| 159 | This commit | 12-02 | Aimon | Dambi's egg ships: egg_idle 4x cells on cell 0's base, egg_wobble's 4x ends = idle cell 0, egg repacked (worst seam 2.6 %), `dambi-egg` back in `packs.list` | Kim: "even after calling dambi egg, nyamo remains to the screen and the egg not visible" |
 
 ## 5. Lessons learned: rules not to break
 
