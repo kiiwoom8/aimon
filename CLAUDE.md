@@ -38,7 +38,8 @@ Rules that past bugs keep coming back to:
   live in `[modules]` and the account document `modules`; a new module or module setting touches `config.c`,
   `zsync.c` (`MOD_KEYS`), `server/Code.js` (`MODULE_DEFAULTS_`), `server/web.html` (`MODS`) and the private PC command menu's 모듈
   submenu (HISTORY section 8, "Add a module"). A module's hotkey works while Vim is off or paused.
-- Species, evolution forms and PvP: docs/SPECIES.md and docs/ANIMATION.md.
+- Species, evolution forms and PvP: docs/SPECIES.md and docs/ANIMATION.md. The skeletal rig (prototype,
+  not shipped; the path to 150 Aimons): docs/RIG.md.
   Public species are original designs only. Every clip passes
   `tools/aimon_anim_check.py` (the release runs it); battles are decided
   only by `server/Battle.js` on the server.

@@ -1,0 +1,19 @@
+Generate ONE image with your image generation tool (GPT Image), then copy the generated PNG file to ./parts-sheet.png in the current directory. Do nothing else.
+
+Image to generate: a 2D cut-out animation PARTS SHEET of the attached character (Nyamo, a kitten), for rigging it as a skeletal puppet.
+- Exactly the attached character: same colours, same dark outline weight, same cel shading, same 3/4 view facing left, same proportions. Do not redesign anything.
+- Each part drawn SEPARATELY, not touching any other part, with clear empty space between parts, on a flat pure white background (#FFFFFF).
+- Every part COMPLETE, including the areas normally hidden behind other parts, and extended about 15% past its joint so it overlaps when assembled (e.g. the top of each leg continues up into a rounded fleshy end; the torso continues under where the head and ruff sit; the tail base continues into a rounded end).
+- Every part at the SAME SCALE as in the attached picture (do not enlarge small parts).
+Parts, laid out in a grid with no labels or text:
+1. Head WITHOUT ears: face, eyes open exactly as attached, cheeks, gold star marks, whiskers, the fur tufts; the top of the head is a smooth closed outline where the ears attach.
+2. The same head without ears, eyes CLOSED (gentle curved closed-eye lines), everything else identical.
+3. Near ear (the one on the left of the picture), complete with its inner pink, rounded base.
+4. Far ear (the one on the right), complete with its inner pink, rounded base.
+5. The cream neck ruff (collar) alone.
+6. Torso alone (no head, no ruff, no legs, no tail): the blue back and cream belly/chest, with rounded ends where legs, tail and neck attach.
+7. Near front leg (left in picture) with its cream paw.
+8. Far front leg with its cream paw.
+9. Near hind leg (blue, bottom-right in picture) with its paw.
+10. Far hind leg with its paw.
+11. The whole tail, from base to the cream curled tip, as one piece.

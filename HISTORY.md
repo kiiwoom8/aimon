@@ -3118,6 +3118,39 @@ first and last 4x drawings became idle cell 0 (both are the approved stand), the
 worst seam 2.6 %. Lesson: the 1x planted check reads a single contact pixel and passed this slide; when a playback
 seam fails on a loop that can be cut anywhere, measure the base of every drawn cell at 4x before touching the core.
 
+### The rig: one drawing in parts instead of every frame drawn (2026-12-02..03)
+
+Kim plans 150 Aimons before public release, 10,000 images each, aiming at a public service on the scale of
+Pokemon and Digimon ("build the based hard"). Measured on Nyamo: 256 ChatGPT drawings -> 1,707 distinct images
+(85 % RIFE), 29 MB; 10,000 that way is ~1,500 drawings and ~170 MB per Aimon (~25 GB for 150), and every drawing
+is another head-size pop to fix (Dambi fails the playback check at 1,900). Kim approved building a 2D skeletal rig
+prototype on Nyamo ("Yes, build it"). docs/RIG.md is the standard; nothing in the shipped app plays rigs yet.
+- `aimon_rig.c/.h`: AIRG v1 loader (every count, index and float validated; 400 fuzzed files, no crash), clip
+  sampling (Catmull-Rom smooth keys), crossfade from any pose into any clip, procedural breath, look-at,
+  ear/tail springs and noise, linear-blend skinned meshes rasterized seam-free into premultiplied BGRA (the
+  `tm_motion_paint` format). No malloc in step/render. `tools/rig_render.c` renders sequences; `tools/rig_test.sh`.
+- `tools/aimon_rig_build.py`: ChatGPT parts sheet (`rig/nyamo/source/`, prompt kept) + `reference@4x.png` ->
+  rig. Parts registered by palette agreement + outline alignment inside body-plan windows; regions snapped to the
+  drawing's outlines; hidden fill only under the parts a part joins (JOINS); limbs from the ChatGPT drawing.
+  `tools/aimon_rig_motion.py`: the quad_small idle, walk (lateral-sequence gait), look_around.
+- `tools/aimon_rig_check.py` (gate) and `tools/aimon_rig_compare.py` (side-by-side video against the pack).
+- Nyamo result: 20 bones, 11 attachments, 810 triangles; 1-minute random replay = 3,686 refreshes, all 3,686
+  distinct images (10,000 in under 3 minutes of play), worst refresh-to-refresh change 2.2 %, 18 refreshes over
+  the crack limit (thin gaps between the swinging front legs). Render 0.88 ms per frame at 160 px, 1.99 ms at
+  320 px (was 64 ms before the banded fixed-point rasterizer and coarser meshes). Rig file 936 KB uncompressed
+  against 15 MB for the form's zlib pack.
+- Lessons (each was a visible fault on the way):
+  - Registering a small part inside a flat area scores high on colour alone (torso fitted at half size): add
+    outline alignment and search only where the body plan puts the part; keep legs off legs already placed.
+  - Cutting overlapping limbs from a three-quarter drawing carries the neighbours' outlines (dark streaks when the
+    legs move): take limbs whole from the parts drawing.
+  - Hidden fill must go only under the parts a part joins: a tail's fill under the ear showed as a speck when the
+    ear sprang; and every joint needs the part behind under the front part's soft edge or it cracks.
+  - A coarse mesh reaches past its drawing; an atlas crop smaller than the mesh samples the neighbour's pixels.
+  - Judge cracks against the drawing's own gaps (Nyamo's chin/back and leg gaps: 51 px at 1x), not against zero.
+- Open: front legs still read weaker than the drawn pack (a light sliver between them in the walk); the rig
+  renders softer than the pack; turn, lie_down, sit, hatch and evolve need drawn swap frames inside the rig.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
