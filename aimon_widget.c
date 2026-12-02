@@ -374,13 +374,16 @@ static void render(void)
 // When it shows
 
 // A window that covers its whole monitor (a game, a video, a presentation) is in front: stay out of the way.
+// A maximized window is not one: with the taskbar set to auto-hide the work area is the whole monitor, so every
+// maximized browser or app covered it and the widget never showed (Kim 2026-12-03: "i don't see widget from pc
+// when aimon is on my phone"). Real full screen (F11, video, games) is not maximized.
 static BOOL fullscreen_in_front(void)
 {
     HWND fg = GetForegroundWindow();
     RECT r;
     MONITORINFO mi;
     WCHAR cls[64];
-    if (!fg || fg == g_wnd || !GetWindowRect(fg, &r)) return FALSE;
+    if (!fg || fg == g_wnd || IsZoomed(fg) || !GetWindowRect(fg, &r)) return FALSE;
     if (GetClassNameW(fg, cls, 64) &&
         (!wcscmp(cls, L"Progman") || !wcscmp(cls, L"WorkerW") || !wcscmp(cls, L"Shell_TrayWnd")))
         return FALSE;

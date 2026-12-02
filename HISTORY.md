@@ -3112,6 +3112,20 @@ Kim's six requests from the z front page, delivered together (an earlier session
   a rule lives in the core, check every host passes its input. A lease is a fail-safe, not a handoff: a device that
   knows it is leaving should say so (`park`) instead of letting the lease run out.
 
+**Back from a dark screen with the teleport; the widget behind maximized windows (2026-12-03).** Kim: "when i
+turn on my mobile screen, show teleport effect when aimon appears instead of just appearing". A park (phone screen
+off; PC sleep, lock or display off) marked the hide as a lease hide, so the claim that took her back with the same
+`seq` resumed her in place without the effect. Now a park never does that: the phone teleports her in on the first
+showing after its screen was off (`fromDark` in `TailmonService.arrive`), the PC on the first showing after a park
+(`g_lease_hidden` stays FALSE). Only a lease that lapsed while the screen stayed lit still resumes in place. Kim: "i
+don't see widget from pc when aimon is on my phone": with the taskbar on auto-hide the work area is the whole
+monitor, so every maximized window counted as full screen and `fullscreen_in_front` hid the widget; a maximized
+window (`IsZoomed`) no longer counts. Kim's "aimons still walking outside screen instead of teleporting" was this
+PC still running a build from before the teleport (22:08, the teleport landed at 22:45) that also predates the silent
+update, so it never updated itself; it was replaced by hand once. Lessons: a full-screen test by rectangle must
+exclude maximized windows (auto-hide taskbar); a PC build older than the silent update must be replaced once by
+hand.
+
 **Dambi's egg on screen (2026-12-02).** Kim: "even after calling dambi egg, nyamo remains to the screen and the egg
 not visible". The published `packs.json` held only `nyamo` (the egg was held back for egg_idle -> egg_wobble 4.6 %,
 limit 3.5 %), so `aimon_packs.c` fell back to Nyamo. The cause was the art: egg_idle's 4x cells 1, 2, 3 and 5 sat
@@ -3428,6 +3442,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 159 | This commit | 12-02 | Aimon | Dambi's egg ships: egg_idle 4x cells on cell 0's base, egg_wobble's 4x ends = idle cell 0, egg repacked (worst seam 2.6 %), `dambi-egg` back in `packs.list` | Kim: "even after calling dambi egg, nyamo remains to the screen and the egg not visible" |
 | 160 | This commit | 12-03 | Aimon | Damkong and Dambi ship as `preview` (packs.list, release warnings); `aimon_packs.c` applies only the latest request and rechecks fallbacks; the switch teleport (`tm_core_morph_*`, `swap_step`, `beginSwap`/`stepSwap`); phone size per stage and paint buffers that grow; the summon widget (`aimon_widget.c`, `SummonWidget.java`, `tm_core_still_frame`); silent PC update (`Aimon.exe.sha256`, `AIMON_BUILD_TIME`); pet names and the 이름 변경권 (server, web, `aimon_name_test.mjs`); deploy warns without an admins file | Kim: "switching aimon doesn't update to the selected aimon", "make every aimons to teleports with effect", "leave small modern designed widget on the screen", "implement name change function" |
 | 161 | This commit | 12-03 | Aimon | An open bubble stops a walk on the spot (`advance_pet` PET_WALK -> PET_SETTLE, no brake) and ends a turn before its walk; `species_sim` `check_bubble` allows 0 px | Kim: "when bubble chat is opened, don't let aimons move around" (the 8-69 px brake still moved her) |
+| 162 | This commit | 12-03 | Aimon | Back from a dark screen teleports in (phone `fromDark`, PC park leaves `g_lease_hidden` FALSE); the PC widget shows over maximized windows (`fullscreen_in_front` skips `IsZoomed`) | Kim: "when i turn on my mobile screen, show teleport effect", "i don't see widget from pc when aimon is on my phone" |
 
 ## 5. Lessons learned: rules not to break
 

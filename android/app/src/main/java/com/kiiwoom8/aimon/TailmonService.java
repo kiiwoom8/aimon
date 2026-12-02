@@ -83,6 +83,7 @@ public class TailmonService extends Service {
     private long shownMs, shownAt;        // exp: ms she was on the lit screen since the last report
     private long validUntil;              // elapsedRealtime until which a reply confirmed her lease here
     private long hiddenLeaseSeq = -1;     // a local deadline hid her during this ownership
+    private boolean fromDark;             // the screen went off since she was last shown: the next showing teleports in
     private long lastRenew;               // elapsedRealtime of the last renew sent
     private static final long RENEW_SOON_MS = 20000, RENEW_RETRY_MS = 5000;   // as tailmon_presence.c
     private boolean releaseDue;           // the presence names this phone as `from`, not released yet
@@ -227,6 +228,7 @@ public class TailmonService extends Service {
                 // should be fast"). The screen is dark: no animation.
                 if (present) park();
                 screenOn = false;
+                fromDark = true;
                 if (!present && attached) hide();
                 polling = false;
                 ++pollGen;
@@ -548,12 +550,16 @@ public class TailmonService extends Service {
         hide();
     }
 
-    /* Animate only ownership changes. A renewed local lease restores the same spot. */
+    /* Animate ownership changes and every showing after the screen was off (Kim 2026-12-03: "when i turn on my
+       mobile screen, show teleport effect when aimon appears instead of just appearing"): the park at screen off
+       kept her lease, so the wake claim came back as a resume and she popped in. Only a lease renewed while the
+       screen stayed lit restores the same spot without the effect. */
     private void arrive(Object state, boolean resume) {
         if (!Settings.canDrawOverlays(this)) return;
         present = true;
         if (brain.stepSwap()) formChanged();   // a switch made while she was away goes in before she shows
-        if (resume) brain.resumeHere(); else brain.arrive(state);
+        if (resume && !fromDark) brain.resumeHere(); else brain.arrive(state);
+        fromDark = false;
         ensureView();
         lp.width = brain.width();
         lp.height = brain.height();

@@ -915,7 +915,9 @@ static void apply_doc(TpResult *r, const char *where)
         if (r->parked || r->kind != TP_RES_CLAIM) {
             g_parked = TRUE;
             g_valid = FALSE;
-            if (!secretary_presence_hidden()) { g_lease_hidden = TRUE; secretary_presence_leave(FALSE); }
+            // parked: coming back teleports in (Kim 2026-12-03), unlike a lease that lapsed while the screen stayed lit
+            g_lease_hidden = FALSE;
+            if (!secretary_presence_hidden()) secretary_presence_leave(FALSE);
             return;
         }
         g_parked = FALSE;
@@ -1190,7 +1192,7 @@ void tailmon_presence_event(int ev)
             app_log(L"tailmon: away, parking her");
             g_parked = TRUE;
             g_valid = FALSE;
-            g_lease_hidden = TRUE;
+            g_lease_hidden = FALSE;   // her return after the screen was off teleports in (Kim 2026-12-03)
             secretary_presence_leave(FALSE);
             if (!enqueue(TP_CMD_PARK, "", 0)) g_parked = FALSE;
         }
