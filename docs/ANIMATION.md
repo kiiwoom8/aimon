@@ -243,13 +243,13 @@ mostly forbid commercial use, and Google Vids clips are for use only within Vids
 1. **Design** (owner approves): turnaround of the stand pose, palette, silhouette readable at 64 px. Original
    designs only (docs/SPECIES.md 1). **Every image is generated with ChatGPT (GPT Image) and Gemini, never drawn
    in code** (Kim, 2026-12-01: "your image generation is terrible. always use chatgpt and gemini for that"): run
-   the same prompt in both, Kim picks; code-drawn vectors (a line's `concept/draw.py`) are only proportion and colour
-   guides for the prompt, never art and never attached as the reference.
+   the same prompt in both, Kim picks; no code-drawn guides either (the Nyamo line's `concept/draw.py` vectors were removed 2026-12-03 as
+   bad art, Kim: "mess art"). A form with no approved art has no reference; the check lists it as to do.
 2. **Approved render -> reference**: `python tools/aimon_fit_reference.py <render.png> <species.json> <form>` keeps
    the render in `art/<form>/source/` and writes `reference@4x.png` / `reference.png` (stand height and pivot
    fitted). Then set the form's `head_ruler` (section 2). `--hub sit|lie|hang|ready` fits an approved hub pose
    (`art/<form>/hubs/`): by eye height to the reference when its eyes are open and neutral, otherwise at the stand
-   render's scale until `aimon_head_scale.py fit` chains it through its clips. Code-drawn guides never overwrite it. First: Nyamo, ChatGPT (Kim, 2026-12-01: "chatgpt's version seems
+   render's scale until `aimon_head_scale.py fit` chains it through its clips. First: Nyamo, ChatGPT (Kim, 2026-12-01: "chatgpt's version seems
    better").
 3. **Brief** `art/<form>/brief.md`: an identity block (shape, colours, markings, proportions, view, "one square
    transparent PNG, no floor, shadow, text or effects") pasted before every pose prompt, plus one pose block per

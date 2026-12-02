@@ -23,7 +23,7 @@ launch it is replaced as the default pet by an original starter line, and its ar
 - A player's **pet** is (line, screen form, level, exp, allocated points, wins, minutes as this form) on the server,
   in the account's presence/stats documents. Screen evolution changes the screen form; battle evolution never does.
 - Ids: lower case `a-z 0-9 -`, 2-32 characters, unique across all lines (form ids are global).
-- First line: `assets/species/nyamo/` (Nyamo, a twilight moon kitten; `concept/lineup.png`). Second line: `assets/species/dambi/`
+- First line: `assets/species/nyamo/` (Nyamo, a twilight moon kitten; only Nyamo has art so far). Second line: `assets/species/dambi/`
   (Dambi, Kim's peach-pink fawn with ribbon-loop horns; egg 담비 알 -> baby 담콩 -> Dambi; battle forms later). Template:
   `assets/species/_template/` (an original placeholder, never shipped).
 

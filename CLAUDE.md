@@ -54,8 +54,8 @@ Rules that past bugs keep coming back to:
 - Push = live on both platforms: the phone and (since 2026-12-03) the PC update themselves from the release
   (`update.c` silent update: the release's `Aimon.exe.sha256`, newer commit only, installed when idle).
 - Images (characters, sprites, icons, concept art) come only from ChatGPT
-  and Gemini, never drawn in code or SVG (Kim 2026-12-01); code-drawn
-  shapes are at most proportion guides for the prompt.
+  and Gemini, never drawn in code or SVG (Kim 2026-12-01), not even as guides (the Nyamo
+  line's code-drawn guides were removed 2026-12-03 as "mess art").
 - Visual work as a whole (animation, motion design, art processing, judging
   how it looks) goes to ChatGPT: Codex with its image tool
   (`codex exec --image <ref.png> - < brief.txt` in this repo). Claude writes the

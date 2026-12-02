@@ -769,8 +769,8 @@ animation still has seams to fix ship marked `preview` (담비, 담콩 on 2026-1
 
 Aimon is being prepared as a public service with many original Aimons, evolution forms and PvP. A pet grows from an
 egg to a baby to its partner form, which stays on screen; in battle it can evolve up to three more stages. The first
-line is Nyamo, a twilight moon kitten ([lineup](assets/species/nyamo/concept/lineup.png); the final art is being made
-with ChatGPT and Gemini). Since 2026-12-01 the pet on the PC and the phone is Nyamo (the old cat's art is no longer in the builds). The formats and rules are fixed already: [docs/SPECIES.md](docs/SPECIES.md) (species files, stages, evolution, stats, battles) and
+line is Nyamo, a twilight moon kitten (Nyamo's art is done; the other forms' art is being made with ChatGPT and
+Gemini). Since 2026-12-01 the pet on the PC and the phone is Nyamo (the old cat's art is no longer in the builds). The formats and rules are fixed already: [docs/SPECIES.md](docs/SPECIES.md) (species files, stages, evolution, stats, battles) and
 [docs/ANIMATION.md](docs/ANIMATION.md) (the animation standard every form meets). Check a species' animations with
 `python tools/aimon_anim_check.py assets/species/<line>/species.json`.
 

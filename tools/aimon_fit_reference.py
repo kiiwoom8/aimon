@@ -9,8 +9,7 @@ Keeps the render unchanged as art/<form>/source/<NAME>.png and writes
 A hub pose (--hub) keeps the stand's scale (the factor that fits art/<form>/source/<stand>.png to body_height), so
 the character stays one size; it stands on the pivot (hang: its top at the stand's top, centred on the pivot) and is
 written to art/<form>/hubs/<hub>@4x.png and <hub>.png.
-The render must have a transparent background (ask the image tool for one). Code-drawn guides
-(concept/draw.py) never overwrite a reference once art/<form>/source/ exists.
+The render must have a transparent background (ask the image tool for one).
 """
 
 import argparse

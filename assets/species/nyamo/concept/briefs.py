@@ -120,9 +120,9 @@ for fid, f in forms.items():
              "Rules: docs/ANIMATION.md (canvas and pivot per stage, timing, motion rules) and docs/SPECIES.md 1 "
              "(original designs only). Every image comes from ChatGPT (GPT Image) and Gemini: run each prompt in both "
              "and Kim picks; nothing is drawn in code.", "",
-             "1. **Design**: the identity block alone, no attachment (the code-drawn `reference@4x.png` here is only a "
-             "proportion and colour guide; do not attach it). Ask for a turnaround sheet first, then the single stand "
-             "pose.",
+             "1. **Design**: the identity block alone, no attachment (the Claude-drawn guides were removed 2026-12-03 as "
+             "bad art; the first approved stand pose becomes `reference@4x.png`). Ask for a turnaround sheet first, "
+             "then the single stand pose.",
              "2. Kim approves one stand pose; it replaces `reference@4x.png` (4x canvas, feet on the pivot) and "
              "`reference.png` (1x).",
              "3. **Every later drawing**: a new chat per clip, attach the approved `reference@4x.png`, paste the "

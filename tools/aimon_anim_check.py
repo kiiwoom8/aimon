@@ -327,6 +327,7 @@ def check_species(path, only_form=None):
     if sp.get("starter") and not {0, 1, 2} <= have:
         report["error"] = "a starter line needs its egg (stage 0), baby (1) and partner (2) forms"
         return report
+    released = report["status"] == "released"
     for form in sp["forms"]:
         if only_form and form["id"] != only_form:
             continue
@@ -349,7 +350,12 @@ def check_species(path, only_form=None):
         ref_path = base / form["art"]["reference"]
         reference = np.asarray(Image.open(ref_path).convert("RGBA")) if ref_path.exists() else None
         if reference is None:
-            fr["errors"].append(f"no reference drawing at {ref_path}")
+            # A form whose art is not made yet has no reference (code-drawn stand-ins were removed 2026-12-03):
+            # to do for a concept line, an error once the line is released or the form has clips.
+            if released or form["art"].get("clips"):
+                fr["errors"].append(f"no reference drawing at {ref_path}")
+            else:
+                fr["missing"].append("reference")
         elif tuple(reference.shape[1::-1]) != tuple(form["canvas"]):
             fr["errors"].append(f"reference is {reference.shape[1]}x{reference.shape[0]}, canvas {form['canvas']}")
         hub_sizes = scale_references(base, form, reference)
