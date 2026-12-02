@@ -85,12 +85,13 @@ Apps Script answers the POST with a redirect to `script.googleusercontent.com`; 
 | `release` | | presence document + `now` (only the device in `from`: it walked her off its screen) |
 | `webCode` | | `{code, url, expires}`: a one-time link (2 minutes) that opens the web page signed in |
 | `shop` | | the shop (section Shop): `{coins, paid, currency, coinExp, nextCoin, paidOpen, items, inventory, ledger, now}` |
-| `buy` | item, request id, price | the shop after it plus `bought` and `n` (its ledger entry); `repeat: true` for a request id already done |
+| `buy` | item, request id, price, opts? | the shop after it plus `bought` and `n` (its ledger entry); `repeat: true` for a request id already done |
 | `allocate` | stat, n | `{level, stats, points}`: spends n stat points (the web page's +1 does the same) |
 | `aimons` | | the account's Aimons (section Aimons): `{active, admin, max, list, lines?}` |
 | `select` | id | switch the active Aimon; the aimons view |
 | `adminSet` | id, form | admin only: set (null/'' clears) a pet's fixed form; the aimons view |
-| `adminAdd` | line, form | admin only: add a pet with a fixed form (or an egg), make it active, free; the aimons view |
+| `name` | id, name | free first name of a pet never named; the aimons view |
+| `adminAdd` | line, form, name? | admin only: add a pet with a fixed form (or an egg), make it active, free; the aimons view |
 | `grant` | email, coins, exp, note, ts, sig | `{coins, exp}`; no key: signed by the owner (support, tests; section Shop) |
 
 Documents are per account, 1-32 characters of `a-z 0-9 _ -`, at most 8,000 characters of JSON. In use: `slots`
@@ -114,10 +115,10 @@ them with `get` or hear of them in `wait`.
 ### Aimons (since 2026-12-02)
 
 A player owns several Aimons (docs/SPECIES.md 3, 4.1). The server document `aimons`
-`{active: '<id>', n: <last number>, list: [{id: 'a<n>', line, start, bank, since, born, fixed?}]}` is written by the
+`{active: '<id>', n: <last number>, list: [{id: 'a<n>', line, start, bank, since, born, fixed?, name?, named?}]}` is written by the
 server only: `start` = the stage it began at (a bought egg is 0), `bank` = exp it earned while active before, `since` =
 the presence exp when it became active (null while not active), `born` = when it was added, `fixed` = the form id an
-admin set (then its stage is that form's). An account without the document has one Nyamo at stage 2, `start: 2,
+admin set (then its stage is that form's), `name` = the player's name for it (1-12 characters, `petName_`: trimmed, one space between words, no control characters), `named` = it was ever named (the free first naming is then used). An account without the document has one Nyamo at stage 2, `start: 2,
 bank: 0, since: 0`, so every existing account keeps its pet (its exp = the account's presence exp); the default is never
 written until something changes. Species lines live in `assets/species/<line>/species.json`; `Code.js`'s `LINES_` only
 lists their stages 0-2 (nyamo, dambi).
@@ -131,15 +132,20 @@ lists their stages 0-2 (nyamo, dambi).
   every device's long poll hears it.
 - **View** `aimons` -> `{active, admin, max (8), list: [{id, line, lineName, form, formName, stage, exp, level, into,
   need, hatchLeft (an egg only, minutes), fixed?}], lines: (admin only) {line: {name, forms: [{id, name, stage}]}}}`.
+  Each pet also has `name` (its own name or '') and `displayName` (name, else form name, else line name).
   `select(id)` switches and returns it. `whoami` and the web page's `status` carry `aimon: {id, line, form, stage,
-  level}` of the active pet so every device knows what to show.
+  level, name}` (name = displayName) of the active pet so every device knows what to show.
 - **Admin** (the owner): `tools/deploy_server.sh` writes `var ADMIN_HASHES = [...]` (SHA-256 hex of each lower-cased,
   trimmed line of `~/.config/aimon/admins`, an optional file; empty otherwise) into `server/secret.js` only, never in
   git. `isAdmin_` hashes the account's address the same way and checks the list (none defined = nobody). `adminSet(id,
   form)` sets (or with null/'' clears) a pet's `fixed` form, which must be a stage 0-2 form of that pet's line.
   `adminAdd(line, form)` adds a pet of any line with `fixed` = form (or an egg when empty), makes it active, free; both
   refuse (auth:) for a non-admin. The web page shows a form dropdown per pet (all its line's forms and 자동) and an
-  아이몬 추가 row for an admin.
+  아이몬 추가 row (with an optional name) for an admin.
+- **Naming.** `name(id, name)` gives a pet that was never named (no `name`, no `named`) its first name, free; a second
+  call is refused ("이름을 바꾸려면 상점의 이름 변경권이 필요해요"). A pet named at an egg purchase (`buy` opts.name) or
+  by `adminAdd(line, form, name)` counts as named. Changing a name is the shop's `rename` item. The web page shows
+  every name through its `esc()` helper (`<` and `>` are allowed in a name).
 
 
 ### Presence (the pet on one device at a time)
@@ -183,7 +189,7 @@ ones are removed when a new one starts) kept in the page's storage. The page cal
 `allocate` (stat, n), `shop`, `buy` (item, request id, price), `summon` (device), `command` (device, item),
 `setModules` (an object of `modules` keys: checked one by one, a hotkey must hold Ctrl, Alt or Win, only the given
 keys are written, so a key no PC wrote yet stays each PC's own), `aimons` (the account's Aimons), `select` (id),
-`adminSet` (id, form) and `adminAdd` (line, form) for an admin, `logout`. `status` also gives `modules`, the
+`adminSet` (id, form) and `name` (id, name), `adminAdd` (line, form, name) for an admin, `logout`. `status` also gives `modules`, the
 document with the defaults filled in, and `aimon`, the active pet.
 `#c=<code>&p=shop` opens the page at its shop card (the PC's Aimon 계정 -> 상점, the phone's 계정 -> 상점). Levels: from level L to L+1 takes 30 x L exp; each
 level gives 3 stat points (힘 str, 민첩 agi, 지능 int, 체력 vit); power = 10 x level + 3 str + 2 agi + 2 int + 3 vit.
@@ -224,9 +230,12 @@ decided on the server, the shop on the web page (both apps open it there), and a
 - **Items**: `respec` 능력치 초기화, 30 coins (5 hours on screen): every allocated stat point comes back; refused
   while none is allocated. `egg-dambi` 담비 알 and `egg-nyamo` 냐모 알, 60 coins each (kind `egg`): a new Aimon of that line
   that hatches after 30 lit minutes and grows to its partner at level 5 (section Aimons); refused at 8 Aimons
-  ("아이몬은 최대 8마리까지 키울 수 있어요"). `battle-form` 배틀 모습 유지 (a battle form on the screen for 24 hours):
+  ("아이몬은 최대 8마리까지 키울 수 있어요"); `opts.name` (optional) names the new pet, an invalid one refuses the
+  purchase before any charge. `rename` 이름 변경권, 20 coins (`opts` = `{pet, name}`): renames one owned pet and marks it
+  named; refused for an unknown pet, an invalid name or the name it already shows ("지금 이름과 같아요"); the shop
+  listing only needs one pet. Catalog ver 3. `battle-form` 배틀 모습 유지 (a battle form on the screen for 24 hours):
   listed with `on: false` and no price; `buy` refuses it ("배틀이 열리면 판매해요").
-- **Buying** (`buy` item, request id, price): under the script lock the server looks for the request id among the
+- **Buying** (`buy` item, request id, price, opts): under the script lock the server looks for the request id among the
   wallet's last 20 (found: it answers `repeat: true` with the original ledger number and charges nothing, for a double
   click or a retry after a lost answer), refuses a price that is not the current one, checks the item (on sale, its
   own check, enough coins), converts the pending exp, charges (free coins first, so paid ones stay refundable),

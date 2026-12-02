@@ -2,11 +2,14 @@ CC = gcc
 WINDRES ?= windres
 CFLAGS = -Wall -Wextra -O2 -std=gnu11
 LDFLAGS = -mwindows -lgdi32 -luser32 -lshell32 -ladvapi32 -lwtsapi32 -lwinmm -lole32 -loleaut32 -luuid -lcomdlg32 -lwininet -lgdiplus
-SRCS = main.c config.c input.c hint.c tray.c uia.c snippet.c update.c shutdown.c touchpad.c zoom.c secretary.c secretary_motion.c tailmon_core.c secretary_editor.c zsync.c tailmon_presence.c aimon_net.c aimon_pair.c recorder.c aimon_packs.c
+SRCS = main.c config.c input.c hint.c tray.c uia.c snippet.c update.c shutdown.c touchpad.c zoom.c secretary.c secretary_motion.c tailmon_core.c secretary_editor.c zsync.c tailmon_presence.c aimon_net.c aimon_pair.c recorder.c aimon_packs.c aimon_widget.c
 OBJS = $(SRCS:.c=.o)
 RESOBJ = vim.res.o
 TAILMON_ASSETS = assets/species/nyamo/pack/nyamo.vtm assets/species/nyamo/pack/nyamo.clips assets/effects/teleport/teleport.png
 TARGET = Aimon.exe
+# The build's commit time for the silent update (update.c): a local build is never replaced by an older release.
+BUILD_TIME := $(shell git log -1 --format=%ct)
+STAMP = -DAIMON_BUILD_TIME=$(if $(BUILD_TIME),$(BUILD_TIME),0)
 
 all: $(TARGET)
 
@@ -18,6 +21,13 @@ $(TARGET): $(OBJS) $(RESOBJ)
 
 hint.o: labelbox.h
 tray.o update.o zsync.o aimon_net.o: version.h
+
+# update.o carries the commit time: rebuilt every time so a new commit is never stamped with an old one
+update.o: update.c common.h version.h FORCE
+	$(CC) $(CFLAGS) $(STAMP) -c -o $@ $<
+
+.PHONY: FORCE
+FORCE:
 secretary.o secretary_motion.o tailmon_core.o: tailmon_core.h
 secretary.o secretary_motion.o: secretary_motion.h
 secretary.o: assets/tailmon/handoffs/table.h

@@ -153,6 +153,77 @@ static int check_handoff(TmCore *core, int w, int h)
     return 1;
 }
 
+/* A form switch on one device (tm_core_morph_out / _in, Kim 2026-12-03: every Aimon teleports with the effect): the
+   old form teleports out and stays on this device faded out (never gone), the host loads the new pack (here: the same
+   clip table again), and the new form teleports in at the same anchor. A leave during the switch ends gone; a form
+   switch while she is away needs no effect. */
+static int check_morph(TmCore *core, const char *clips, size_t clips_len)
+{
+    TmFrame frame, held;
+    int t, alpha = 255, fx = -1, seen = 0, limit = TM_TELEPORT_FX_MS / 16 + 4;
+    tm_core_set_position(core, SCREEN_W / 3, 480);
+    sim_now += 500;
+    tm_core_tick(core, &held);
+    if (!held.visible) { puts("FAIL: morph: she was not shown before the switch"); return 0; }
+    tm_core_morph_out(core);
+    for (t = 0; t < limit && !tm_core_morph_ready(core); ++t) {
+        sim_now += 16;
+        tm_core_tick(core, &frame);
+        if (!frame.visible || frame.opacity > alpha || (frame.fx >= 0 && frame.fx < fx) ||
+            frame.walk_at_x != held.walk_at_x || frame.walk_at_y != held.walk_at_y) {
+            printf("FAIL: morph out tick %d: visible %d, opacity %d -> %d, effect %d -> %d\n", t, frame.visible, alpha,
+                   frame.opacity, fx, frame.fx); return 0;
+        }
+        if (frame.fx >= 0 && frame.fx != fx) ++seen;
+        alpha = frame.opacity; if (frame.fx >= 0) fx = frame.fx;
+    }
+    if (!tm_core_morph_ready(core) || alpha || seen < TM_TELEPORT_FX_FRAMES - 1) {
+        printf("FAIL: morph out: ready %d, opacity %d, %d effect drawings\n", tm_core_morph_ready(core), alpha, seen);
+        return 0;
+    }
+    sim_now += 300;   /* the host is slow to load the new pack: she stays hidden, not gone */
+    tm_core_tick(core, &frame);
+    if (!frame.visible || frame.opacity || !tm_core_morphing(core)) { puts("FAIL: morph: the faded-out hold showed her or ended"); return 0; }
+    if (!tm_core_load_species(core, clips, clips_len)) { puts("FAIL: morph: the new clip table did not load"); return 0; }
+    tm_core_morph_in(core);
+    alpha = 0; fx = TM_TELEPORT_FX_FRAMES; seen = 0;
+    for (t = 0; t < limit; ++t) {
+        sim_now += 16;
+        tm_core_tick(core, &frame);
+        if (!frame.visible || frame.opacity < alpha || (frame.fx >= 0 && frame.fx > fx) ||
+            frame.walk_at_x != held.walk_at_x || frame.walk_at_y != held.walk_at_y) {
+            printf("FAIL: morph in tick %d: visible %d, opacity %d -> %d, effect %d -> %d, anchor %d/%d vs %d/%d\n", t,
+                   frame.visible, alpha, frame.opacity, fx, frame.fx, (int)frame.walk_at_x, (int)frame.walk_at_y,
+                   (int)held.walk_at_x, (int)held.walk_at_y); return 0;
+        }
+        if (frame.fx >= 0 && frame.fx != fx) ++seen;
+        alpha = frame.opacity; if (frame.fx >= 0) fx = frame.fx;
+        if (alpha == 255 && frame.fx < 0) break;
+    }
+    if (alpha != 255 || frame.fx >= 0 || seen < TM_TELEPORT_FX_FRAMES - 1 || tm_core_morphing(core)) {
+        printf("FAIL: morph in: opacity %d, effect %d, %d effect drawings\n", alpha, frame.fx, seen); return 0;
+    }
+    /* another device takes her mid-switch: the out-timeline ends gone, and the switch is off */
+    tm_core_morph_out(core);
+    sim_now += 120;
+    tm_core_tick(core, &frame);
+    tm_core_leave(core);
+    sim_now += TM_TELEPORT_FX_MS;
+    tm_core_tick(core, &frame);
+    if (frame.visible || tm_core_morphing(core)) { puts("FAIL: morph: a leave during the switch left her shown"); return 0; }
+    /* away: a switch has no effect and leaves her away */
+    tm_core_morph_out(core);
+    if (!tm_core_morph_ready(core)) { puts("FAIL: morph: away, the switch was not ready at once"); return 0; }
+    tm_core_morph_in(core);
+    tm_core_tick(core, &frame);
+    if (frame.visible) { puts("FAIL: morph: away, the switch showed her"); return 0; }
+    tm_core_resume_here(core);
+    tm_core_tick(core, &frame);
+    printf("morph: form switch %d ms out and in, same anchor, held hidden while the pack loads; leave mid-switch ends gone\n",
+           TM_TELEPORT_FX_MS);
+    return 1;
+}
+
 /* An open bubble: she brakes to a stop (at most one stride and its braking distance) and then stays put until it
    closes (Kim 2026-12-02: "when menu is opened (chat bubble), don't let aimon move around"). */
 static int check_bubble(TmCore *core)
@@ -314,12 +385,14 @@ int main(int argc, char **argv)
     /* an egg (no walk clip, egg_idle: docs/ANIMATION.md 1) stands where it is: only its standing hub, no handoff */
     if (!walk && strstr(clips_text, "clip egg_idle ")) {
         if (!hub_seen[0]) { puts("FAIL: the egg never showed its standing loop"); ++failures; }
-        else puts("egg: stands in place (no walk, no handoff)");
+        else puts("egg: stands in place (no walk)");
+        if (!check_handoff(core, w, h)) ++failures;   /* every Aimon teleports, eggs too (Kim 2026-12-03) */
     } else {
         for (i = 0; i < 5; ++i) if (!hub_seen[i]) { printf("FAIL: hub %d never reached\n", i); ++failures; }
         if (!walk || !check_handoff(core, w, h)) ++failures;
         if (walk && !check_bubble(core)) ++failures;
     }
+    if (!check_morph(core, clips_text, csize)) ++failures;
     if (trace) fclose(trace);
     printf(failures ? "FAILED\n" : "PASSED\n");
     return failures ? 1 : 0;

@@ -1,4 +1,4 @@
-// update.c - self-update from the tray menu: downloads the latest release's
+// update.c - self-update, silent by itself and from the menu: downloads the latest release's
 // Aimon.exe from GitHub on a worker thread, swaps it in and restarts. Also the
 // one-time move from the old name (update_take_new_name): until 2026-11-30 the
 // program was vim.exe in the repository kiiwoom8/v (now kiiwoom8/aimon).
@@ -8,6 +8,12 @@
 // new file takes its name (the Run value and vim.ini keep working), and the
 // new process starts with --updated. It waits for this instance's mutex
 // (main.c) and deletes "<exe>.old" once this process has gone.
+//
+// Silent update (2026-12-03, push = live on the PC as on the phone): 2 minutes after start and every 3 hours the
+// release's Aimon.exe.sha256 ("<sha256> <commit time>", written by release.yml) is read. When it names another exe
+// than this one and a newer commit than this build's (AIMON_BUILD_TIME, from the Makefile; 0 = unknown), the exe is
+// downloaded and verified against that hash, and installed once the PC has been idle for a minute (not while a
+// recording runs). Nothing is shown unless it fails twice in a row (then a log line only).
 
 #include "common.h"
 #include "version.h"
@@ -33,6 +39,14 @@
 #endif
 
 #define UPDATE_URL    L"https://github.com/kiiwoom8/aimon/releases/latest/download/Aimon.exe"
+#define STAMP_URL     L"https://github.com/kiiwoom8/aimon/releases/latest/download/Aimon.exe.sha256"
+#ifndef AIMON_BUILD_TIME
+#define AIMON_BUILD_TIME 0    // the build's commit time (Makefile); 0 = unknown: any other release is newer
+#endif
+#define AUTO_FIRST_MS   (2 * 60 * 1000)
+#define AUTO_EVERY_MS   (3 * 60 * 60 * 1000)
+#define AUTO_IDLE_MS    (60 * 1000)    // install only after this long without input
+#define AUTO_RETRY_MS   (30 * 1000)    // a ready update looks for idle this often
 #define RELEASE_PAGE  L"https://github.com/kiiwoom8/aimon/releases/latest"
 #define NEW_EXE_NAME  L"Aimon.exe"
 #define OLD_EXE_NAME  L"vim.exe"
@@ -51,6 +65,9 @@
 enum { UPDATE_FAILED = 0, UPDATE_SAME = 1, UPDATE_READY = 2 };
 
 static volatile LONG g_running;     // a download is in progress
+static volatile LONG g_quiet;       // the running check is the silent one (no balloons, no dialog)
+static BOOL          g_ready_quiet; // a silent update is downloaded and waits for an idle minute
+static char          g_want_sha[65];// the release's hash the silent download must match
 static int           g_restarted = -1;  // -1 = command line not parsed yet
 static BOOL          g_paths_ready;
 static WCHAR         g_exe_path[APP_PATH_MAX];
@@ -302,13 +319,79 @@ static int check_download(void)
     return result;
 }
 
+// The release's stamp ("<sha256 hex> <commit time>"): TRUE when it names a newer build than this one.
+static BOOL stamp_newer(char sha[65])
+{
+    HINTERNET net = NULL, url = NULL;
+    DWORD timeout = UPDATE_TIMEOUT_MS, status = 0, len = sizeof(status), got = 0, n = 0;
+    char text[160];
+    long long when = 0;
+    BYTE *mine;
+    DWORD mine_n = 0;
+    char own[65];
+    BOOL newer = FALSE;
+    int i;
+
+    sha[0] = 0;
+    net = InternetOpenW(L"Aimon/" VIM_VERSION_STR, INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
+    if (!net) return FALSE;
+    InternetSetOptionW(net, INTERNET_OPTION_CONNECT_TIMEOUT, &timeout, sizeof(timeout));
+    InternetSetOptionW(net, INTERNET_OPTION_RECEIVE_TIMEOUT, &timeout, sizeof(timeout));
+    url = InternetOpenUrlW(net, STAMP_URL, NULL, 0, INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE |
+                           INTERNET_FLAG_PRAGMA_NOCACHE | INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI, 0);
+    if (!url || !HttpQueryInfoW(url, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &status, &len, NULL) ||
+        status != 200)
+        goto done;
+    while (n < sizeof(text) - 1 && InternetReadFile(url, text + n, (DWORD)(sizeof(text) - 1 - n), &got) && got) n += got;
+    text[n] = 0;
+    for (i = 0; i < 64; ++i) {
+        char c = text[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) goto done;
+        sha[i] = c;
+    }
+    sha[64] = 0;
+    when = _atoi64(text + 64);
+    mine = read_all(g_exe_path, &mine_n);
+    if (!mine) goto done;
+    aimon_sha256_hex(mine, mine_n, own);
+    free(mine);
+    if (strcmp(own, sha) == 0) goto done;                       // the release is this exe
+    if (AIMON_BUILD_TIME && when <= (long long)AIMON_BUILD_TIME) {
+        app_log(L"update: the release (%ld) is not newer than this build (%ld); kept", (long)when, (long)AIMON_BUILD_TIME);
+        goto done;                                               // a local build from the same or a newer commit
+    }
+    newer = TRUE;
+done:
+    if (url) InternetCloseHandle(url);
+    if (net) InternetCloseHandle(net);
+    if (!newer) sha[0] = 0;
+    return newer;
+}
+
 static DWORD WINAPI update_worker(LPVOID param)
 {
     int result = UPDATE_FAILED;
 
     (void)param;
-    if (download())
+    if (InterlockedCompareExchange(&g_quiet, 0, 0) && !stamp_newer(g_want_sha)) {
+        result = UPDATE_SAME;   // nothing newer: no download at all
+    } else if (download()) {
         result = check_download();
+        if (result == UPDATE_READY && g_want_sha[0]) {   // the silent one installs only the exe the stamp names
+            DWORD n = 0;
+            BYTE *fresh = read_all(g_new_path, &n);
+            char got[65];
+            if (!fresh) result = UPDATE_FAILED;
+            else {
+                aimon_sha256_hex(fresh, n, got);
+                free(fresh);
+                if (strcmp(got, g_want_sha) != 0) {
+                    set_error(L"The download does not match the release's hash.");
+                    result = UPDATE_FAILED;
+                }
+            }
+        }
+    }
     if (result != UPDATE_READY)
         DeleteFileW(g_new_path);
     app_log(L"update: %s", result == UPDATE_READY  ? L"new version downloaded"
@@ -396,9 +479,17 @@ void update_start(void)
     HANDLE thread;
 
     if (InterlockedCompareExchange(&g_running, 1, 0) != 0) {
+        if (g_ready_quiet && g_main_wnd) {   // the silent update is ready: install it now, as asked
+            g_ready_quiet = FALSE;
+            KillTimer(g_main_wnd, UPDATE_TIMER);
+            if (install_and_restart()) return;
+            InterlockedExchange(&g_running, 0);
+            return;
+        }
         tray_balloon(L"Updating", L"Already downloading the update.");
         return;
     }
+    g_want_sha[0] = 0;
     // The release's Aimon.exe is not signed and carries the plain manifest, so
     // it would turn the UIAccess install back into an ordinary one (and the
     // swap in Program Files needs administrator rights anyway).
@@ -432,10 +523,72 @@ void update_start(void)
     tray_balloon(L"Updating", L"Downloading the latest version...");
 }
 
+// The silent update's answer (UI thread): install when the PC has been idle a minute, else wait for that.
+static BOOL idle_long_enough(void)
+{
+    LASTINPUTINFO li;
+    li.cbSize = sizeof(li);
+    if (!GetLastInputInfo(&li)) return TRUE;
+    return GetTickCount() - li.dwTime >= AUTO_IDLE_MS && !recorder_running();
+}
+
+static void quiet_done(WPARAM result)
+{
+    static int failures;
+    InterlockedExchange(&g_quiet, 0);
+    if (result == UPDATE_READY) {
+        failures = 0;
+        g_ready_quiet = TRUE;
+        app_log(L"update: a newer release is downloaded; installing when the PC is idle");
+        if (g_main_wnd) SetTimer(g_main_wnd, UPDATE_TIMER, idle_long_enough() ? 10 : AUTO_RETRY_MS, NULL);
+        return;
+    }
+    InterlockedExchange(&g_running, 0);
+    if (result == UPDATE_FAILED && ++failures >= 2)
+        app_log(L"update: the silent update failed twice: %s", g_error[0] ? g_error : L"unknown");
+}
+
+void update_auto_start(void)
+{
+    if (g_main_wnd) SetTimer(g_main_wnd, UPDATE_TIMER, AUTO_FIRST_MS, NULL);
+}
+
+// UPDATE_TIMER: the silent check, or the install of a downloaded update once the PC is idle.
+void update_on_timer(void)
+{
+    HANDLE thread;
+    if (!g_main_wnd) return;
+    KillTimer(g_main_wnd, UPDATE_TIMER);
+    if (g_ready_quiet) {
+        if (!idle_long_enough()) { SetTimer(g_main_wnd, UPDATE_TIMER, AUTO_RETRY_MS, NULL); return; }
+        g_ready_quiet = FALSE;
+        app_log(L"update: idle, installing the newer release");
+        if (install_and_restart()) return;
+        InterlockedExchange(&g_running, 0);
+        app_log(L"update: the silent install failed: %s", g_error[0] ? g_error : L"unknown");
+        SetTimer(g_main_wnd, UPDATE_TIMER, AUTO_EVERY_MS, NULL);
+        return;
+    }
+    SetTimer(g_main_wnd, UPDATE_TIMER, AUTO_EVERY_MS, NULL);
+    if (app_has_uiaccess() || recorder_running() || !init_paths()) return;
+    if (InterlockedCompareExchange(&g_running, 1, 0) != 0) return;
+    InterlockedExchange(&g_quiet, 1);
+    g_error[0] = L'\0';
+    g_want_sha[0] = 0;
+    thread = CreateThread(NULL, 0, update_worker, NULL, 0, NULL);
+    if (!thread) {
+        InterlockedExchange(&g_quiet, 0);
+        InterlockedExchange(&g_running, 0);
+        return;
+    }
+    CloseHandle(thread);
+}
+
 void update_on_done(WPARAM result)
 {
     WCHAR msg[1400];
 
+    if (InterlockedCompareExchange(&g_quiet, 0, 0)) { quiet_done(result); return; }
     InterlockedExchange(&g_running, 0);
     if (result == UPDATE_SAME) {
         tray_balloon(L"Up to date", L"You already have the latest version.");

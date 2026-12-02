@@ -24,6 +24,7 @@ typedef struct {
     int32_t px, py;
     int w, h, dpi;
     uint32_t *a, *b;
+    size_t cap;            // pixels a and b hold (a larger form's swap grows them)
     uint32_t frame;
     int32_t frame2;
     uint32_t dissolve;
@@ -109,6 +110,7 @@ Java_com_kiiwoom8_aimon_TailmonBrain_nCreate(JNIEnv *env, jclass cls, jbyteArray
     h->a = (uint32_t *)malloc((size_t)w * hgt * 4);
     h->b = (uint32_t *)malloc((size_t)w * hgt * 4);
     if (!h->a || !h->b) { destroy(h); return 0; }
+    h->cap = (size_t)w * hgt;
     packLen = (*env)->GetArrayLength(env, packBits);
     clipsLen = (*env)->GetArrayLength(env, clipsBits);
     h->pack = malloc(packLen ? (size_t)packLen : 1);      // the core keeps these bytes
@@ -198,6 +200,15 @@ Java_com_kiiwoom8_aimon_TailmonBrain_nSwap(JNIEnv *env, jclass cls, jlong ptr, j
     memcpy(clipsCopy, clips, (size_t)clipsLen);
     (*env)->ReleaseByteArrayElements(env, packBits, pack, JNI_ABORT);
     (*env)->ReleaseByteArrayElements(env, clipsBits, clips, JNI_ABORT);
+    if ((size_t)w * hgt > h->cap) {   // forms differ in size (egg, baby, partner): the paint buffers must fit
+        uint32_t *na = (uint32_t *)malloc((size_t)w * hgt * 4), *nb = (uint32_t *)malloc((size_t)w * hgt * 4);
+        if (!na || !nb) { free(na); free(nb); free(copy); free(clipsCopy); return 0; }
+        free(h->a);
+        free(h->b);
+        h->a = na;
+        h->b = nb;
+        h->cap = (size_t)w * hgt;
+    }
     tm_core_set_metrics(h->core, w, hgt, dpi, (uint32_t)refresh_us);
     ok = tm_core_load_motion(h->core, copy, (size_t)packLen, w, hgt, inflate_block, h);
     if (ok) ok = tm_core_load_species(h->core, clipsCopy, (size_t)clipsLen);
@@ -355,6 +366,70 @@ Java_com_kiiwoom8_aimon_TailmonBrain_nBubble(JNIEnv *env, jclass cls, jlong ptr,
 {
     (void)env; (void)cls;
     ((Host *)(intptr_t)ptr)->bubble = open ? 1 : 0;
+}
+
+/* A form switch with the teleport (tailmon_core.h tm_core_morph_*; Kim 2026-12-03: every Aimon teleports with the
+   effect): the old form teleports out and holds faded out, TailmonBrain swaps the pack once ready, the new one
+   teleports in at the same spot. */
+JNIEXPORT void JNICALL
+Java_com_kiiwoom8_aimon_TailmonBrain_nMorphOut(JNIEnv *env, jclass cls, jlong ptr)
+{
+    (void)env; (void)cls;
+    tm_core_morph_out(((Host *)(intptr_t)ptr)->core);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_kiiwoom8_aimon_TailmonBrain_nMorphReady(JNIEnv *env, jclass cls, jlong ptr)
+{
+    (void)env; (void)cls;
+    return tm_core_morph_ready(((Host *)(intptr_t)ptr)->core) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_kiiwoom8_aimon_TailmonBrain_nMorphing(JNIEnv *env, jclass cls, jlong ptr)
+{
+    (void)env; (void)cls;
+    return tm_core_morphing(((Host *)(intptr_t)ptr)->core) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_kiiwoom8_aimon_TailmonBrain_nMorphIn(JNIEnv *env, jclass cls, jlong ptr)
+{
+    (void)env; (void)cls;
+    tm_core_morph_in(((Host *)(intptr_t)ptr)->core);
+}
+
+/* The summon widget's picture (SummonWidget.java): the shown form's standing drawing into `bitmap` (her size,
+   RGBA_8888). JNI_FALSE without species or a bitmap of another size. */
+JNIEXPORT jboolean JNICALL
+Java_com_kiiwoom8_aimon_TailmonBrain_nStill(JNIEnv *env, jclass cls, jlong ptr, jobject bitmap)
+{
+    Host *h = (Host *)(intptr_t)ptr;
+    AndroidBitmapInfo info;
+    void *dst;
+    int frame, i, x;
+    (void)cls;
+    if (!h || !h->core || (frame = tm_core_still_frame(h->core)) < 0) return JNI_FALSE;
+    if (AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS ||
+        info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || (int)info.width != h->w || (int)info.height != h->h) return JNI_FALSE;
+    if (!tm_motion_paint(h->core, (uint32_t)frame, 0, h->b, h->w, h->h)) return JNI_FALSE;
+    if (AndroidBitmap_lockPixels(env, bitmap, &dst) != ANDROID_BITMAP_RESULT_SUCCESS) return JNI_FALSE;
+    for (i = 0; i < h->h; ++i) {
+        uint32_t *row = (uint32_t *)((uint8_t *)dst + (size_t)i * info.stride);
+        const uint32_t *pb = h->b + (size_t)i * h->w;
+        for (x = 0; x < h->w; ++x) row[x] = swap_rb(pb[x]);
+    }
+    AndroidBitmap_unlockPixels(env, bitmap);
+    h->painted = 0;   /* b held a blend frame: the next tick paints in full */
+    return JNI_TRUE;
+}
+
+/* moves her window's top-left to (x, y) without making it her home (a form switch keeps her feet in place) */
+JNIEXPORT void JNICALL
+Java_com_kiiwoom8_aimon_TailmonBrain_nMove(JNIEnv *env, jclass cls, jlong ptr, jint x, jint y)
+{
+    (void)env; (void)cls;
+    tm_core_set_position(((Host *)(intptr_t)ptr)->core, x, y);
 }
 
 /* 제자리로: put her at (x, y) and make it her home, as the PC bubble does */

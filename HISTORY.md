@@ -3171,6 +3171,61 @@ look_around, clip 1 passed every check after planting except the canvas edge (ta
 frames); the walk take leaves it in 60. Lesson: a video model moves the tail wider than drawn clips; keep it close
 in the prompt and let the importer reject takes that leave the canvas.
 
+### The selected Aimon shows, every switch teleports, a summon widget, names, silent PC updates (2026-12-03)
+
+Kim, four requests: "switching aimon doesn't update to the selected aimon both on mobile and pc"; "make every aimons
+to teleports with effect when switching between pc and phone"; "leave small modern designed widget on the screen when
+not on the screen, then pressing them to summon aimon both on pc and mobile"; "implement name change function (when
+buying or getting aimon, and buying name change item)".
+- **Why the selected Aimon did not show.** Kim's account had Nyamo (active) and a Dambi egg that had hatched into
+  Damkong. Damkong and Dambi were held back from `packs.list` (seam pops), so both clients fell back to the line's only
+  packed form, the egg: selecting Damkong showed an egg. Both forms now ship as `preview` (packs.list third word):
+  `species_sim` and the art checks still block, the playback-seam and head-step checks print warnings for them only
+  (local replay: damkong 13.0 % at sleep_loop <-> sleep_shift, head step 4.3 % in stand_up; dambi 10.5 % at
+  sleep_loop -> get_up). HANDOFF.md keeps the seams to fix.
+- **A stale download could win** (PC `aimon_packs.c`): switching back to Nyamo while another form downloaded applied
+  Nyamo at once, then the finished download put the other form on screen; and `secretary_set_active_form` skipped the
+  request when the form on screen matched, so nothing cancelled it. Now every result carries the request it answers
+  and only the latest lands; a form shown as its line's fallback looks for its own pack again after 30 minutes.
+- **Phone size per stage.** `TailmonBrain.swap` kept the partner's height for every form, so an egg or a baby was
+  drawn as large as the partner (the PC scales its cell with the canvas since 8a28d5f). Her height now follows the
+  canvas (egg 112, baby 128, partner 160 of 170 dp) and the window moves by the pivot so her feet stay put
+  (`nMove`). The JNI paint buffers grow when a larger form comes in (`cap`); before, a swap to a larger form would
+  have overrun them.
+- **Every switch teleports.** The core gained `tm_core_morph_out` / `tm_core_morph_ready` / `tm_core_morph_in` /
+  `tm_core_morphing`: the device-handoff timeline played around a pack swap on one device, held faded out (not gone,
+  she stays on this device) while the host loads the new pack, then in on the same anchor. A leave or vanish during
+  it cancels it (the host then swaps without the effect). PC: `secretary_apply_pack` keeps a copy of the pack and
+  `frame()` swaps it once ready (`swap_step`); phone: `beginSwap` / `stepSwap` in the frame loop and before an
+  arrival. `tools/species_sim.c` now runs the device teleport for eggs too and a morph check for every shipped form
+  (nyamo, dambi-egg, damkong, dambi all pass).
+- **Summon widget** (`aimon_widget.c`, `SummonWidget.java`): while she is not on this device (`tailmon_presence_elsewhere`:
+  signed in, a server answer seen, another owner or parked, nothing of her on screen; phone: the same from the
+  presence document), a 50 px orb on the side edge: dark violet glass, a violet-to-teal ring, the active form's
+  standing drawing (`tm_core_still_frame`, `secretary_still_picture`, `nStill`: her own pack, no drawn art), a soft
+  shadow; hover lights the ring and slides out "이 PC로 소환" (phone: "이 폰으로 소환" for 2.6 s when it appears); a
+  press shrinks it and sends a ring outwards, then summons. Drag moves it; it settles on the nearer side edge, stored
+  per device (registry `Widget`, phone prefs `wx`/`wy`). The PC hides it behind a full-screen window and leaves it out
+  of captures (`WDA_EXCLUDEFROMCAPTURE`). Rendered offline at 150 % on light and dark backgrounds before shipping.
+- **Silent PC update** (`update.c`): the PC never updated by itself, and its update item had moved into the private
+  settings, so this laptop still ran a build from before the teleport (22:08 vs `efbaa30` at 22:45). Now 2 minutes
+  after start and every 3 hours it reads the release's `Aimon.exe.sha256` (`<sha256> <commit time>`, release.yml),
+  downloads only when that names another exe from a newer commit than this build (`AIMON_BUILD_TIME`, Makefile;
+  `update.o` is rebuilt every build so the stamp is current), verifies the hash, and installs once the PC has been
+  idle a minute and no recording runs. A local build from the same or a newer commit is kept.
+- **Names** (server, web): every pet has an optional `name` (1-12 code points, no control characters); views carry
+  `name` and `displayName`, `whoami`/`status` the display name. An egg is named at purchase (`buy` opts `{name}`;
+  a bad name refuses the purchase before any coin moves), `adminAdd` takes a name, a never-named pet gets its first
+  name free (`name` API), and the shop's **이름 변경권** (`rename`, 20 coins, catalog ver 3) renames one pet in the
+  same commit as the charge. The web page uses one dialog for all three and its hero picture follows the active pet.
+  `tools/aimon_name_test.mjs` (30 checks) runs in the release and before every deploy.
+- Admin: the live server answered `admin: false` for Kim. `deploy_server.sh` writes `ADMIN_HASHES` from
+  `~/.config/aimon/admins`, which this PC does not have, so the last deploy from here wrote an empty list. The script
+  now warns when the file is missing.
+- Lessons: a quality gate that holds a selectable form back must not leave the player with another form; ship it
+  marked and fix the art. A cancellable request needs its answer tagged with the request, or a late answer wins.
+  Push = live needs a self-update on every platform: a PC that only updates by a menu item falls days behind.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3368,6 +3423,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 157 | This commit | 12-01 | Aimon | Android updates install without the 탭해서 설치해요 notification: `UPDATE_PACKAGES_WITHOUT_USER_ACTION` in the manifest (setRequireUserAction is ignored without it) | Kim: "let aimon automatically install updates rather than tapping from notification bar on mobile" |
 | 158 | This commit | 12-02 | Aimon | Modules (`[modules]`, account document `modules`, `zsync.c` `MOD_KEYS`, `config_save_value`, `setModules`, the web 모듈 card, the tray 모듈 submenu); Vim off (`s_vim_off`, `vim_idle`, `input_vim_apply`); the screen recorder `recorder.c` (Desktop Duplication, PrintWindow, Media Foundation H.264/AAC, WASAPI loopback, REC label) and `tools/record_test.c` | Kim: "set vim as a moedule of aimon ... add screen recording module ... ctrl+alt+r and it's editable" |
 | 159 | This commit | 12-02 | Aimon | Dambi's egg ships: egg_idle 4x cells on cell 0's base, egg_wobble's 4x ends = idle cell 0, egg repacked (worst seam 2.6 %), `dambi-egg` back in `packs.list` | Kim: "even after calling dambi egg, nyamo remains to the screen and the egg not visible" |
+| 160 | This commit | 12-03 | Aimon | Damkong and Dambi ship as `preview` (packs.list, release warnings); `aimon_packs.c` applies only the latest request and rechecks fallbacks; the switch teleport (`tm_core_morph_*`, `swap_step`, `beginSwap`/`stepSwap`); phone size per stage and paint buffers that grow; the summon widget (`aimon_widget.c`, `SummonWidget.java`, `tm_core_still_frame`); silent PC update (`Aimon.exe.sha256`, `AIMON_BUILD_TIME`); pet names and the 이름 변경권 (server, web, `aimon_name_test.mjs`); deploy warns without an admins file | Kim: "switching aimon doesn't update to the selected aimon", "make every aimons to teleports with effect", "leave small modern designed widget on the screen", "implement name change function" |
 
 ## 5. Lessons learned: rules not to break
 
@@ -4316,6 +4372,8 @@ last ten are all `worktree-agent-*` into `element-hints`.
   own last claim or renew. A device that is listed is not one that runs (a second copy of Aimon on one PC).
 - **Money and coins are written only by the server**, all documents of one change in one `setProperties` call, and
   every purchase carries a request id so a double click or a retry is answered, not charged twice.
+- **Deploy with the admins file** (2026-12-03): `ADMIN_HASHES` comes from `~/.config/aimon/admins` on the deploying
+  PC; without it the deploy writes an empty list and the owner silently loses admin. The script warns.
 - **A device that leaves says so** (2026-12-02): sleep, lock, display off and phone screen off `park` her (lease given
   up at once); `wake` claims only from nobody. Never let a lease run out as the normal handoff.
 

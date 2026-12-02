@@ -4,7 +4,7 @@ Aimon is a cross-platform pet. Tailmon moves between your Windows PC and Android
 
 [Download Aimon for Windows](https://github.com/kiiwoom8/aimon/releases/latest/download/Aimon.exe) · [Download Aimon for Android](https://github.com/kiiwoom8/aimon/releases/download/android-latest/Aimon.apk)
 
-Aimon works only signed in with a Google account: until you sign in (right-click **Aimon 웹 열기** or select **Aimon 계정** in the bubble), Tailmon does not appear. On Android, sign in on the **계정** tab with the same Google account, then open **다른 앱 위에 펫 표시** and grant the overlay permission. The pet, her EXP (1 per minute on a lit screen), stat points and the shortcuts belong to the account; she is never on two screens at once. **이 PC로 소환** (tray, account window, web) and **이 폰으로 소환** (app, notification, web) bring her over: she teleports (a column of light gathers, she fades under it and it bursts; 360 ms each way) out of the previous device and into the destination. When the PC sleeps, locks or turns its display off it lets her go at once, so turning the phone screen on brings her there within a second or two, and the other way round when the phone screen goes off and the PC is in use or wakes. The phone app updates itself. Tap Tailmon (or touch her on a touchscreen PC) for the bubble (shortcuts, 바로가기 편집, 이동 멈춤, 폰으로 보내기 / PC로 보내기, **Aimon 웹**, Aimon 계정), or drag to pick her up. **Aimon 웹** opens the web page: her level, EXP, stat points, coins and the shop (상점), PvP (coming), where she is with 소환 for every device, the module community, and private settings for the account’s PCs and phones. The PC's Aimon 계정 window and the phone's 계정 tab show the coins and open the shop (**상점**); see [Coins and the shop](#coins-and-the-shop). The Aimon you have active shows on every device: every form's animation is fetched once when it is needed, so a newly bought pet, an egg that hatches and a pet that evolves all appear on your PC and phone without an update. [Android setup and releases](docs/ANDROID.md) · [Server and web page](docs/SERVER.md)
+Aimon works only signed in with a Google account: until you sign in (right-click **Aimon 웹 열기** or select **Aimon 계정** in the bubble), Tailmon does not appear. On Android, sign in on the **계정** tab with the same Google account, then open **다른 앱 위에 펫 표시** and grant the overlay permission. The pet, her EXP (1 per minute on a lit screen), stat points and the shortcuts belong to the account; she is never on two screens at once. **이 PC로 소환** (tray, account window, web) and **이 폰으로 소환** (app, notification, web) bring her over: she teleports (a column of light gathers, she fades under it and it bursts; 360 ms each way) out of the previous device and into the destination. When the PC sleeps, locks or turns its display off it lets her go at once, so turning the phone screen on brings her there within a second or two, and the other way round when the phone screen goes off and the PC is in use or wakes. While she is on another device, every PC and phone keeps a small **summon widget** on its screen edge (a dark glass orb with her picture): press it to bring her there, drag it to move it. The phone app and the PC program update themselves. Tap Tailmon (or touch her on a touchscreen PC) for the bubble (shortcuts, 바로가기 편집, 이동 멈춤, 폰으로 보내기 / PC로 보내기, **Aimon 웹**, Aimon 계정), or drag to pick her up. **Aimon 웹** opens the web page: her level, EXP, stat points, coins and the shop (상점), PvP (coming), where she is with 소환 for every device, the module community, and private settings for the account’s PCs and phones. The PC's Aimon 계정 window and the phone's 계정 tab show the coins and open the shop (**상점**); see [Coins and the shop](#coins-and-the-shop). The Aimon you have active shows on every device: every form's animation is fetched once when it is needed, so a newly bought pet, an egg that hatches and a pet that evolves all appear on your PC and phone without an update. [Android setup and releases](docs/ANDROID.md) · [Server and web page](docs/SERVER.md)
 
 Aimon's Windows Vim module lets you drive the mouse pointer
 entirely from the keyboard. Tap CapsLock for mouse mode and move with `hjkl`,
@@ -734,13 +734,20 @@ Tailmon moves among the devices signed in with the same Google account (**Aimon 
 
 If Windows loses confirmation that it still holds Nyamo, she hides in place. She reappears there when the server confirms the same ownership.
 
+**Summon widget** (2026-12-03): while she is not on this device (another device holds her, she is parked, or nobody
+does), a small orb stays on the screen's side edge: a dark glass circle with a violet-to-teal ring and the active
+Aimon's own standing picture. Hover it on the PC and **이 PC로 소환** slides out (on the phone **이 폰으로 소환** shows for
+a moment when it appears); press it and she teleports over, and the orb fades out as she arrives. Drag it to move it;
+it settles on the nearer side edge and each device keeps its own place. The PC hides it while a full-screen window
+(a game, a video) is in front and leaves it out of screen recordings.
+
 ### Coins and the shop
 
 Tailmon earns 1 coin for every 10 minutes on a lit screen (EXP 10), counted for the whole account, from her
 first minute (PvP results will add coins once matches open). The shop is on the web page (**상점**, also from the
 PC's Aimon 계정 window and the phone's 계정 tab): it sells **능력치 초기화** (30 coins: every allocated stat point
-comes back to be spent again), **담비 알** and **냐모 알** (60 coins each: a new Aimon of that line that you raise from
-an egg), and shows **배틀 모습 유지** (a battle form on the screen for 24 hours) as coming. A purchase asks first, is
+comes back to be spent again), **이름 변경권** (20 coins: renames one Aimon), **담비 알** and **냐모 알** (60 coins
+each: a new Aimon of that line that you raise from an egg, named when you buy it), and shows **배틀 모습 유지** (a battle form on the screen for 24 hours) as coming. A purchase asks first, is
 decided on the server, and is charged once even if the button is pressed twice or the connection drops; the coin
 history (코인 내역) lists every change. Coins stay in the account: they cannot be cashed out or given to another
 account. Paid coins are not sold yet. [Server: the shop](docs/SERVER.md#shop)
@@ -751,7 +758,11 @@ You can own up to 8 Aimons. Every account starts with one Nyamo at its partner f
 adds a new Aimon and makes it the active one: it hatches after 30 minutes on a lit screen and grows into its partner
 at level 5. Only the active Aimon earns EXP; the others keep the EXP they already earned. The web page's **내 아이몬**
 card lists them all with their form, level and EXP bar (eggs show the minutes left to hatch); **데려오기** makes
-another one active. The admin (the owner) can add any Aimon and set any form directly, skipping hatching and levels.
+another one active: on the screen she shows on, the old Aimon teleports out and the new one teleports in on the same
+spot. Every Aimon has a name: you name an egg when you buy it (or leave it unnamed), and an Aimon that was never named
+gets its first name free (**이름 짓기**); after that **이름 바꾸기** uses the shop's **이름 변경권** (20 coins). The admin
+(the owner) can add any Aimon (with a name) and set any form directly, skipping hatching and levels. Forms whose
+animation still has seams to fix ship marked `preview` (담비, 담콩 on 2026-12-03), so the Aimon you pick always shows.
 [Server: Aimons](docs/SERVER.md#aimons-since-2026-12-02)
 
 ### Species, evolution and PvP (in preparation)
@@ -974,6 +985,13 @@ Open **Aimon 웹 → 개인 설정** and select the PC to use its device command
 - Quit
 
 ## Updating
+
+Aimon updates itself (2026-12-03): two minutes after it starts and every three hours it reads the release's
+`Aimon.exe.sha256` (the exe's hash and its commit time). When the release is a newer commit than the running build,
+it downloads `Aimon.exe` quietly, checks it against that hash, and installs it once the PC has had no input for a
+minute and no recording runs; Aimon restarts and the pet stays where she was. A local build from the same or a newer
+commit is never replaced. "Update to latest version" (below) still works at any time and installs a waiting update at
+once.
 
 "Update to latest version" in the private PC settings downloads `Aimon.exe` from the
 [latest release](https://github.com/kiiwoom8/aimon/releases/latest) and compares

@@ -31,6 +31,11 @@ grep -q '"executeAs": "USER_ACCESSING"' "$ROOT/server-login/appsscript.json" || 
 PY=${PY:-python}
 ADMINS_FILE="$HOME/.config/aimon/admins"
 ADMIN_HASHES='[]'
+if [ ! -s "$ADMINS_FILE" ]; then
+  # 2026-12-03: a deploy from a PC without the file took the owner's admin rights away silently
+  echo "WARNING: $ADMINS_FILE is missing or empty: this deploy leaves NO admin (the owner loses 관리자 forms)." >&2
+  echo "         Put the owner's Google address in it (one per line) and deploy again." >&2
+fi
 if [ -s "$ADMINS_FILE" ]; then
   ADMIN_HASHES=$("$PY" -c 'import hashlib,json,sys
 hs=[]
@@ -49,6 +54,7 @@ fi
 # the offline server tests first: a change that breaks the handoff or the community never goes live
 node "$ROOT/tools/presence_test.mjs"
 node "$ROOT/tools/community_test.mjs"
+node "$ROOT/tools/aimon_name_test.mjs"
 node "$ROOT/tools/battle_test.mjs"
 for d in server-login server; do
   echo "var LOGIN_SECRET = '$SECRET';" > "$ROOT/$d/secret.js"

@@ -76,7 +76,7 @@ function doGet(e) {
 var PUBLIC_ = { hello: 1, loginStart: 1, loginDone: 1, loginPoll: 1, grant: 1 };   // grant: signed with the secret
 var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim: 1, send: 1, renew: 1, presence: 1,
                 release: 1, summon: 1, webCode: 1, shop: 1, buy: 1, allocate: 1,
-                aimons: 1, select: 1, adminSet: 1, adminAdd: 1 };
+                aimons: 1, select: 1, name: 1, adminSet: 1, adminAdd: 1 };
 var UNSIGNED_OK_ = { whoami: 1, forget: 1 };   // a device of an account without a Google address may only do these
 var GONE_ = { register: 1, pairJoin: 1, pairCode: 1 };
 
@@ -605,8 +605,9 @@ var API_ = {
   shop: function (me) { return shop_(me.account, me.device); },
 
   /* item id, request id (8-64 of A-Z a-z 0-9 _ -, new for every purchase the user starts; a repeat is answered
-     with `repeat` and not charged again), price the user saw (refused when it changed) */
-  buy: function (me, item, req, price) { return buy_(me.account, me.device, item, req, price); },
+     with `repeat` and not charged again), price the user saw (refused when it changed), opts {name} for an egg or
+     {pet, name} for the rename item */
+  buy: function (me, item, req, price, opts) { return buy_(me.account, me.device, item, req, price, opts); },
 
   allocate: function (me, stat, n) { allocate_(me.account, stat, n, me.device); return points_(me.account); },
 
@@ -616,11 +617,14 @@ var API_ = {
   /* switch the active pet; returns the aimons view */
   select: function (me, id) { return selectAimon_(me.account, id, me.device); },
 
+  /* the first name of a pet that was never named (free); a later change is the shop's rename item */
+  name: function (me, id, name) { return nameAimon_(me.account, id, name, me.device); },
+
   /* admin: set (or with null/'' clear) a pet's fixed form */
   adminSet: function (me, id, form) { return adminSet_(me.account, id, form, me.device); },
 
-  /* admin: add a pet of a line with a fixed form (or an egg), make it active, free */
-  adminAdd: function (me, line, form) { return adminAdd_(me.account, line, form, me.device); },
+  /* admin: add a pet of a line with a fixed form (or an egg), make it active, free; optional name */
+  adminAdd: function (me, line, form, name) { return adminAdd_(me.account, line, form, me.device, name); },
 
   /* support and tests: coins (may be negative, never below 0) and exp for the account of `email`, signed by the
      owner with the sign-in secret: HMAC-SHA256(secret, the lines grant, email, coins, exp, note, ts) */
@@ -656,11 +660,13 @@ var AIMON_STAGE_NAMES_ = ['알', '아기', '파트너'];
    catalog` and `shop` serve it. kind: instant (the effect happens at purchase, EFFECTS_) or timed (planned: kept in
    the inventory until `hours` pass). on: false = shown as coming, never sold. */
 var CATALOG_ = {
-  ver: 2,
+  ver: 3,
   currency: '코인',
   items: [
     { id: 'respec', name: '능력치 초기화', price: 30, kind: 'instant', on: true,
       desc: '나눠 준 능력치 포인트를 모두 돌려받아요. 처음부터 다시 나눌 수 있어요.' },
+    { id: 'rename', name: '이름 변경권', price: 20, kind: 'instant', on: true, needs: 'pet-name',
+      desc: '아이몬 한 마리의 이름을 바꿔요. 산 즉시 바로 적용돼요.' },
     { id: 'egg-dambi', name: '담비 알', price: 60, kind: 'egg', line: 'dambi', on: true,
       desc: '새 아이몬 담비를 알부터 키워요. 30분 화면에 켜 두면 부화하고, 레벨 5에 담비로 자라요.' },
     { id: 'egg-nyamo', name: '냐모 알', price: 60, kind: 'egg', line: 'nyamo', on: true,
@@ -676,8 +682,28 @@ var CATALOG_ = {
    at purchase; an egg (kind 'egg') adds a new pet in the `aimons` document and makes it active. */
 var EFFECTS_ = {
   respec: {
-    check: function (aid) { return statSpent_(docValue_(aid, 'stats')) > 0 ? '' : '되돌릴 능력치가 없어요'; },
-    apply: function (aid, docs) { docs.stats = { str: 0, agi: 0, int: 0, vit: 0 }; }
+    check: function (aid, opts) { return statSpent_(docValue_(aid, 'stats')) > 0 ? '' : '되돌릴 능력치가 없어요'; },
+    apply: function (aid, docs, opts) { docs.stats = { str: 0, agi: 0, int: 0, vit: 0 }; }
+  },
+  /* opts undefined = the shop listing (only: is there a pet); a purchase passes {pet, name} */
+  rename: {
+    check: function (aid, opts) {
+      var doc = aimonsOf_(aid);
+      if (opts === undefined || opts === null) return doc.list.length ? '' : '아이몬이 없어요';
+      var p = findPet_(doc, opts.pet);
+      if (!opts.pet) return '바꿀 아이몬을 골라 주세요';
+      if (!p) return '그런 아이몬이 없어요';
+      var nm;
+      try { nm = petName_(opts.name); } catch (e) { return String(e.message).replace(/^invalid_argument: /, ''); }
+      if (nm === petDisplay_(aid, p)) return '지금 이름과 같아요';
+      return '';
+    },
+    apply: function (aid, docs, opts) {
+      var doc = aimonsOf_(aid), p = findPet_(doc, opts.pet);
+      p.name = petName_(opts.name);
+      p.named = true;
+      docs.aimons = doc;
+    }
   },
   'egg-nyamo': eggEffect_('nyamo'),
   'egg-dambi': eggEffect_('dambi')
@@ -686,12 +712,17 @@ var EFFECTS_ = {
 /* a shop egg: add a stage-0 pet of `line`, make it active (docs/SPECIES.md 3, 4.1) */
 function eggEffect_(line) {
   return {
-    check: function (aid) {
-      return aimonsOf_(aid).list.length < A.AIMON_MAX ? '' : '아이몬은 최대 ' + A.AIMON_MAX + '마리까지 키울 수 있어요';
+    check: function (aid, opts) {
+      if (aimonsOf_(aid).list.length >= A.AIMON_MAX) return '아이몬은 최대 ' + A.AIMON_MAX + '마리까지 키울 수 있어요';
+      if (opts && opts.name !== undefined && opts.name !== null && String(opts.name).trim() !== '') {
+        try { petName_(opts.name); } catch (e) { return String(e.message).replace(/^invalid_argument: /, ''); }
+      }
+      return '';
     },
-    apply: function (aid, docs) {
+    apply: function (aid, docs, opts) {
       var doc = aimonsOf_(aid), presExp = Number(presence_(aid).exp) || 0;
       var p = { id: 'a' + (Number(doc.n) + 1), line: line, start: 0, bank: 0, since: null, born: Date.now() };
+      if (opts && opts.name !== undefined && opts.name !== null && String(opts.name).trim() !== '') { p.name = petName_(opts.name); p.named = true; }
       doc.n = Number(doc.n) + 1;
       doc.list.push(p);
       setActive_(doc, p.id, presExp);
@@ -728,6 +759,27 @@ function aimonsOf_(aid) {
   if (doc && Array.isArray(doc.list) && doc.list.length) return doc;
   var acct = read_('a:' + aid);
   return { active: 'a1', n: 1, list: [{ id: 'a1', line: 'nyamo', start: 2, bank: 0, since: 0, born: (acct && acct.c) || Date.now() }] };
+}
+
+/* a pet's name: 1-12 characters (code points), one space between words, no control characters */
+function petName_(s) {
+  s = String(s === undefined || s === null ? '' : s);
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(s)) throw new Error('invalid_argument: 이름은 1~12자로 지어 주세요');
+  s = s.trim().replace(/\s+/g, ' ');
+  var n = Array.from(s).length;
+  if (n < 1 || n > 12) throw new Error('invalid_argument: 이름은 1~12자로 지어 주세요');
+  return s;
+}
+
+function findPet_(doc, id) {
+  var found = null;
+  doc.list.forEach(function (x) { if (x.id === String(id || '')) found = x; });
+  return found;
+}
+
+/* the name the pet is shown by: its own name, else its current form's, else its line's */
+function petDisplay_(aid, p) {
+  return petView_(p, Number(presence_(aid).exp) || 0, Date.now()).displayName;
 }
 
 function lineOf_(line) { return LINES_[String(line || '')] || null; }
@@ -771,8 +823,9 @@ function petView_(p, presExp, now) {
   var o = {
     id: p.id, line: p.line, lineName: (lineOf_(p.line) || {}).name || p.line,
     form: form ? form.id : '', formName: form ? form.name : '', stage: stage, stageName: AIMON_STAGE_NAMES_[stage] || '',
-    exp: own, level: lv.level, into: lv.into, need: lv.need
+    exp: own, level: lv.level, into: lv.into, need: lv.need, name: p.name || ''
   };
+  o.displayName = o.name || o.formName || o.lineName;
   if (stage === 0) o.hatchLeft = Math.max(0, Math.ceil((A.AIMON_HATCH - own)));
   if (p.fixed) o.fixed = p.fixed;
   return o;
@@ -808,13 +861,13 @@ function setActive_(doc, id, presExp) {
   doc.active = id;
 }
 
-/* the active pet's short form ({id, line, form, stage, level}) for whoami and status, or null */
+/* the active pet's short form ({id, line, form, stage, level, name = its display name}) for whoami and status, or null */
 function activePet_(aid) {
   var doc = aimonsOf_(aid), presExp = Number(presence_(aid).exp) || 0, p = null;
   doc.list.forEach(function (x) { if (x.id === doc.active) p = x; });
   if (!p) return null;
   var v = petView_(p, presExp, Date.now());
-  return { id: v.id, line: v.line, form: v.form, stage: v.stage, level: v.level };
+  return { id: v.id, line: v.line, form: v.form, stage: v.stage, level: v.level, name: v.displayName };
 }
 
 function isAdmin_(aid) {
@@ -834,6 +887,21 @@ function selectAimon_(aid, id, by) {
       setActive_(doc, id, presExp);
       commit_(aid, null, [], { aimons: doc }, by);
     }
+    return aimonsView_(aid);
+  });
+}
+
+/* the free first name of a pet that was never named (a later change is the shop's rename item) */
+function nameAimon_(aid, id, name, by) {
+  id = String(id || '');
+  var nm = petName_(name);
+  return locked_(function () {
+    var doc = aimonsOf_(aid), p = findPet_(doc, id);
+    if (!p) throw new Error('not_found: 그런 아이몬이 없어요');
+    if (p.name || p.named) throw new Error('invalid_argument: 이름을 바꾸려면 상점의 이름 변경권이 필요해요');
+    p.name = nm;
+    p.named = true;
+    commit_(aid, null, [], { aimons: doc }, by);
     return aimonsView_(aid);
   });
 }
@@ -859,9 +927,10 @@ function adminSet_(aid, id, form, by) {
 }
 
 /* admin only: add a pet of any line, `fixed` = form (or start 0 when empty), make it active, free */
-function adminAdd_(aid, line, form, by) {
+function adminAdd_(aid, line, form, by, name) {
   if (!isAdmin_(aid)) throw new Error('auth: 관리자만 할 수 있어요');
   line = String(line || '');
+  name = name === null || name === undefined || String(name).trim() === '' ? '' : petName_(name);
   form = form === null || form === undefined ? '' : String(form);
   if (!lineOf_(line)) throw new Error('invalid_argument: 그런 아이몬 계열이 없어요');
   if (form && formStage_(line, form) < 0) throw new Error('invalid_argument: 그 계열의 모습이 아니에요');
@@ -870,6 +939,7 @@ function adminAdd_(aid, line, form, by) {
     if (doc.list.length >= A.AIMON_MAX) throw new Error('invalid_argument: 아이몬은 최대 ' + A.AIMON_MAX + '마리까지 키울 수 있어요');
     var p = { id: 'a' + (Number(doc.n) + 1), line: line, start: form ? formStage_(line, form) : 0, bank: 0, since: null, born: now };
     if (form) p.fixed = form;
+    if (name) { p.name = name; p.named = true; }
     doc.n = Number(doc.n) + 1;
     doc.list.push(p);
     setActive_(doc, p.id, presExp);
@@ -932,9 +1002,9 @@ function settle_(aid, w, entries) {
 }
 
 /* why item `it` cannot be bought now with `coins`, or '' */
-function blocked_(aid, it, coins) {
+function blocked_(aid, it, coins, opts) {
   if (!it.on) return it.soon || '아직 팔지 않는 상품이에요';
-  var fx = EFFECTS_[it.id], why = fx && fx.check ? fx.check(aid) : '';
+  var fx = EFFECTS_[it.id], why = fx && fx.check ? fx.check(aid, opts) : '';
   if (why) return why;
   if (coins < it.price) return '코인이 모자라요 (' + it.price + ' 코인 필요, 지금 ' + coins + ' 코인)';
   return '';
@@ -970,7 +1040,8 @@ function shop_(aid, by) {
   return shopView_(aid, w);
 }
 
-function buy_(aid, by, itemId, req, price) {
+function buy_(aid, by, itemId, req, price, opts) {
+  opts = opts && typeof opts === 'object' ? opts : {};
   itemId = String(itemId || '');
   req = String(req || '');
   if (!/^[0-9A-Za-z_-]{8,64}$/.test(req)) throw new Error('invalid_argument: a purchase needs a request id (8-64 of A-Z a-z 0-9 _ -)');
@@ -986,7 +1057,7 @@ function buy_(aid, by, itemId, req, price) {
     }
     if (it.on && price !== undefined && price !== null && price !== '' && Number(price) !== it.price)
       throw new Error('invalid_argument: 가격이 바뀌었어요 (지금 ' + it.price + ' 코인). 다시 확인하세요');
-    var why = blocked_(aid, it, w.coins + playCoins_(w, presence_(aid).exp));
+    var why = blocked_(aid, it, w.coins + playCoins_(w, presence_(aid).exp), opts);
     if (why) throw new Error('invalid_argument: ' + why);
     if ((it.kind !== 'instant' && it.kind !== 'egg') || !EFFECTS_[it.id]) throw new Error('internal: ' + it.id + ' cannot be delivered yet');
     settle_(aid, w, entries);
@@ -995,7 +1066,7 @@ function buy_(aid, by, itemId, req, price) {
     w.spent += it.price;
     var e = entry_(w, 'buy', -it.price, { item: it.id, req: req, paid: fromPaid || undefined });
     entries.push(e);
-    EFFECTS_[it.id].apply(aid, docs);
+    EFFECTS_[it.id].apply(aid, docs, opts);
     w.reqs.push([req, it.id, e.n]);
     while (w.reqs.length > A.REQ_KEEP) w.reqs.shift();
     commit_(aid, w, entries, docs, by);
@@ -1249,7 +1320,7 @@ var WEB_ = {
   shop: function (token) { return shop_(webSession_(token).a, 'web'); },
 
   /* item, request id, the price shown; answers the shop after the purchase (`repeat` for a request already done) */
-  buy: function (token, a) { return buy_(webSession_(token).a, 'web', a[0], a[1], a[2]); },
+  buy: function (token, a) { return buy_(webSession_(token).a, 'web', a[0], a[1], a[2], a[3]); },
 
   /* the Aimons this account owns, the active one, and (admin) each line's forms */
   aimons: function (token) { return aimonsView_(webSession_(token).a); },
@@ -1257,11 +1328,14 @@ var WEB_ = {
   /* switch the active pet */
   select: function (token, a) { return selectAimon_(webSession_(token).a, a[0], 'web'); },
 
+  /* a pet's free first name (id, name) */
+  name: function (token, a) { return nameAimon_(webSession_(token).a, a[0], a[1], 'web'); },
+
   /* admin: set (or clear) a pet's fixed form */
   adminSet: function (token, a) { return adminSet_(webSession_(token).a, a[0], a[1], 'web'); },
 
   /* admin: add a pet of a line with a fixed form (or an egg) */
-  adminAdd: function (token, a) { return adminAdd_(webSession_(token).a, a[0], a[1], 'web'); },
+  adminAdd: function (token, a) { return adminAdd_(webSession_(token).a, a[0], a[1], 'web', a[2]); },
 
   /* brings the pet to one device of the account */
   summon: function (token, a) {

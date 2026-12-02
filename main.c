@@ -897,6 +897,10 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
             aimon_packs_on_timer();
             return 0;
         }
+        if (wp == UPDATE_TIMER) {
+            update_on_timer();
+            return 0;
+        }
         break;
     case WM_APP_TRAY:
         tray_on_message(wp, lp);
@@ -983,6 +987,7 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
         input_stop();
         // Before the secretary shuts down: its presence helpers are still live,
         // and no UI Automation runs while Tailmon is moved off.
+        aimon_widget_shutdown();
         tailmon_presence_stop();
         aimon_packs_stop();
         secretary_shutdown();
@@ -1103,6 +1108,8 @@ int main(void)
     aimon_net_start();   // not signed in with Google: the account window asks (docs/SERVER.md)
     zsync_start();
     tailmon_presence_start();
+    aimon_widget_init();  // the summon widget while she is on another device
+    update_auto_start();  // push = live: the release replaces this exe by itself when it is newer
 
     // Without UI Automation only hint_mode = grid opens anything.
     if (!uia_start())

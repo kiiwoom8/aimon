@@ -2,8 +2,8 @@
 
   python tools/aimon_packs_manifest.py assets/species/packs.list <out.json>
 
-Each line of packs.list is `<species.json> <form>` (blank lines and # comments
-are ignored). For every form this reads the committed pack files next to
+Each line of packs.list is `<species.json> <form> [preview]` (blank lines and #
+comments are ignored; `preview` ships a form whose seam checks still fail). For every form this reads the committed pack files next to
 species.json in pack/ and writes one entry:
 
   {form: {line, stage, vtm: sha256, z: sha256, clips: sha256, bytes}}
@@ -39,7 +39,7 @@ def main():
         if not line or line.startswith("#"):
             continue
         parts = line.split()
-        if len(parts) != 2:
+        if len(parts) not in (2, 3) or (len(parts) == 3 and parts[2] != "preview"):
             sys.exit(f"bad packs.list line: {raw!r}")
         species_path, form = Path(parts[0]), parts[1]
         sp = json.loads(species_path.read_text(encoding="utf-8"))

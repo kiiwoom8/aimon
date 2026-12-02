@@ -203,7 +203,9 @@ ChatGPT sheet (`source/teleport-sheet-chatgpt.png`, light on pure black; alpha =
 light). The core plays it on one 360 ms timeline (`TM_TELEPORT_FX_MS`, `TmFrame.fx`): forwards to leave (sparkles,
 a spiral, a column of light, a burst), backwards to arrive. The body keeps its drawing, place and size and only fades,
 under the column (100-280 ms of the timeline), so the apparent size never changes. Drawn at the cell's width,
-standing on its bottom edge, over her; the same for every form. `tools/species_sim.c` checks the timeline.
+standing on its bottom edge, over her; the same for every form, eggs included. The same timeline plays around a
+form switch on one device (2026-12-03, `tm_core_morph_out` / `_in`): out, held faded while the host swaps the pack,
+then in on the same anchor. `tools/species_sim.c` checks both for every shipped form (eggs too since 2026-12-03).
 
 ## 7. Evolution
 

@@ -1,0 +1,310 @@
+package com.kiiwoom8.aimon;
+
+import android.animation.ValueAnimator;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.os.SystemClock;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
+
+/* The summon widget on the phone (the PC's aimon_widget.c, same look in dp for the PC's 96-dpi px): while Aimon is on
+   another device, parked or with nobody, a small dark glass orb with a violet-to-teal ring and her standing drawing
+   stays on the screen's edge. A tap summons her to this phone (a ring goes outwards); a drag moves it and it settles
+   on the nearer side edge (its place is kept per phone). When it appears, the label "이 폰으로 소환" slides out for a
+   moment. Kim 2026-12-03: "leave small modern designed widget on the screen when not on the screen, then pressing
+   them to summon aimon both on pc and mobile". Main thread only; TailmonService decides when it shows. */
+final class SummonWidget {
+    interface Host { void summon(); }
+
+    private static final int ORB = 50, PAD = 8, PILL_W = 120, PILL_H = 30, GAP = 8, EDGE = 10;
+    private static final long FADE_MS = 180, LABEL_MS = 2600, PULSE_MS = 520;
+
+    private final Context context;
+    private final WindowManager wm;
+    private final Host host;
+    private final SharedPreferences prefs;
+    private final float d;
+    private Orb view;
+    private WindowManager.LayoutParams lp;
+    private boolean attached, wanted, left;
+    private int cx, cy;                    // the orb's centre on the screen
+    private Bitmap still;
+    private String stillForm = "";
+    private float alpha, label;
+    private long pulseAt, shownAt;
+    private ValueAnimator fade;
+    private Rect work = new Rect();
+
+    SummonWidget(Context c, WindowManager wm, SharedPreferences prefs, Host host) {
+        this.context = c;
+        this.wm = wm;
+        this.prefs = prefs;
+        this.host = host;
+        d = c.getResources().getDisplayMetrics().density;
+    }
+
+    private int dp(float v) { return Math.round(v * d); }
+
+    boolean showing() { return wanted; }
+
+    boolean needsPicture(String form) { return still == null || !form.equals(stillForm); }
+
+    /** her standing drawing for the orb (TailmonBrain.still), refreshed when the active form changes */
+    void picture(Bitmap b, String form) {
+        if (b == null || form.equals(stillForm)) return;
+        still = b;
+        stillForm = form;
+        if (view != null) view.invalidate();
+    }
+
+    /** show (true) or hide (false), with the fade; `area` is the usable screen */
+    void show(boolean on, Rect area) {
+        if (area != null) work.set(area);
+        if (on == wanted && (on == attached)) return;
+        wanted = on;
+        if (on && !attached) {
+            ensureView();
+            place();
+            alpha = 0f;
+            label = 1f;
+            shownAt = SystemClock.uptimeMillis();
+            try { wm.addView(view, lp); attached = true; } catch (RuntimeException e) { wanted = false; return; }
+            view.postDelayed(this::foldLabel, LABEL_MS);
+        }
+        animateTo(on ? 1f : 0f);
+    }
+
+    /** the screen rotated or its bars changed: keep the orb on its edge */
+    void area(Rect area) {
+        work.set(area);
+        if (!attached) return;
+        place();
+        wm.updateViewLayout(view, lp);
+    }
+
+    void dismiss() {
+        wanted = false;
+        if (fade != null) fade.cancel();
+        if (attached) { try { wm.removeView(view); } catch (RuntimeException ignored) {} attached = false; }
+    }
+
+    private void foldLabel() {
+        if (!attached || SystemClock.uptimeMillis() - shownAt < LABEL_MS - 50) return;
+        ValueAnimator a = ValueAnimator.ofFloat(label, 0f).setDuration(220);
+        a.addUpdateListener(v -> { label = (float) v.getAnimatedValue(); view.invalidate(); });
+        a.start();
+    }
+
+    private void animateTo(float target) {
+        if (fade != null) fade.cancel();
+        fade = ValueAnimator.ofFloat(alpha, target).setDuration(FADE_MS);
+        fade.setInterpolator(new DecelerateInterpolator());
+        fade.addUpdateListener(v -> { alpha = (float) v.getAnimatedValue(); if (view != null) view.invalidate(); });
+        fade.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (!wanted && attached && alpha <= 0.01f) {
+                    try { wm.removeView(view); } catch (RuntimeException ignored) {}
+                    attached = false;
+                }
+            }
+        });
+        fade.start();
+    }
+
+    private void ensureView() {
+        if (view != null) return;
+        view = new Orb(context);
+        int r = dp(ORB) / 2 + dp(PAD);
+        lp = new WindowManager.LayoutParams(2 * r + dp(GAP + PILL_W), 2 * r,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.setTitle("Aimon 소환");
+        cx = prefs.getInt("wx", Integer.MIN_VALUE);
+        cy = prefs.getInt("wy", Integer.MIN_VALUE);
+    }
+
+    /** the orb on the nearer side edge of the usable screen; the label opens toward the middle */
+    private void place() {
+        int r = dp(ORB) / 2;
+        if (cx == Integer.MIN_VALUE || cy == Integer.MIN_VALUE) {   // first time: right edge, a little below the middle
+            cx = work.right;
+            cy = work.top + work.height() * 62 / 100;
+        }
+        left = cx < work.centerX();
+        cx = left ? work.left + dp(EDGE) + r : work.right - dp(EDGE) - r;
+        cy = Math.max(work.top + dp(EDGE) + r, Math.min(cy, work.bottom - dp(EDGE) - r));
+        int half = r + dp(PAD);
+        lp.x = left ? cx - half : cx + half - lp.width;
+        lp.y = cy - half;
+    }
+
+    private final class Orb extends View {
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), ring = new Paint(Paint.ANTI_ALIAS_FLAG),
+                pic = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG), text = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path clip = new Path();
+        private final RectF box = new RectF();
+        private final int slop;
+        private float downX, downY;
+        private int startCx, startCy;
+        private boolean pressed, dragging;
+
+        Orb(Context c) {
+            super(c);
+            setContentDescription("Aimon 이 폰으로 소환");
+            setClickable(true);
+            slop = ViewConfiguration.get(c).getScaledTouchSlop();
+            text.setColor(0xffffffff);
+            text.setTextSize(dp(13));
+            text.setTypeface(Typeface.DEFAULT_BOLD);
+            text.setTextAlign(Paint.Align.CENTER);
+        }
+
+        /* the orb's centre in this view */
+        private float ocx() { return left ? dp(ORB) / 2f + dp(PAD) : getWidth() - dp(ORB) / 2f - dp(PAD); }
+        private float ocy() { return getHeight() / 2f; }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float a = Math.max(0f, Math.min(1f, alpha));
+            if (a <= 0f) return;
+            long now = SystemClock.uptimeMillis();
+            float pulse = pulseAt == 0 ? 2f : (now - pulseAt) / (float) PULSE_MS;
+            float scale = (0.86f + 0.14f * a) * (pressed ? 0.93f : 1f);
+            float r = dp(ORB) / 2f * scale, x = ocx(), y = ocy();
+            if (pulse < 1f) {   // the tap's ring going outwards
+                float k = 1f - (1f - pulse) * (1f - pulse) * (1f - pulse);
+                ring.setShader(null);
+                ring.setStyle(Paint.Style.STROKE);
+                ring.setStrokeWidth(dp(2));
+                ring.setColor(argb(200 * (1f - k) * a, 139, 124, 255));
+                c.drawCircle(x, y, r + dp(PAD) * k, ring);
+                postInvalidateOnAnimation();
+            }
+            fill.setShader(null);
+            fill.setStyle(Paint.Style.FILL);
+            fill.setColor(argb(28 * a, 0, 0, 0));
+            c.drawCircle(x, y + dp(2), r + dp(3), fill);
+            fill.setColor(argb(40 * a, 0, 0, 0));
+            c.drawCircle(x, y + dp(1), r + dp(1), fill);
+            fill.setShader(new LinearGradient(x - r, y - r, x + r, y + r, argb(240 * a, 46, 40, 78), argb(240 * a, 20, 22, 38),
+                    Shader.TileMode.CLAMP));
+            c.drawCircle(x, y, r, fill);
+            if (still != null) {   // her standing drawing, clipped to the orb, feet near the bottom
+                float inner = r * 0.92f, dh = r * 2.05f, dw = dh * still.getWidth() / still.getHeight();
+                clip.reset();
+                clip.addCircle(x, y, inner, Path.Direction.CW);
+                c.save();
+                c.clipPath(clip);
+                pic.setAlpha(Math.round(255 * a));
+                box.set(x - dw / 2, y + inner - dh * 0.96f, x + dw / 2, y + inner - dh * 0.96f + dh);
+                c.drawBitmap(still, null, box, pic);
+                c.restore();
+            }
+            ring.setStyle(Paint.Style.STROKE);
+            ring.setStrokeWidth(dp(2));
+            ring.setShader(new LinearGradient(x - r, y - r, x + r, y + r, argb(200 * a, 139, 124, 255), argb(200 * a, 94, 234, 212),
+                    Shader.TileMode.CLAMP));
+            c.drawCircle(x, y, r - dp(1), ring);
+            ring.setShader(null);
+            ring.setStrokeWidth(dp(1));
+            ring.setColor(argb(46 * a, 255, 255, 255));
+            float hr = r - dp(4);
+            box.set(x - hr, y - hr, x + hr, y + hr);
+            c.drawArc(box, 200, 140, false, ring);
+            if (label > 0.01f && !dragging) drawLabel(c, x, y, r, a * label);
+        }
+
+        private void drawLabel(Canvas c, float x, float y, float r, float t) {
+            float w = dp(PILL_W), h = dp(PILL_H), slide = dp(10) * (1f - t);
+            float px = left ? x + r + dp(GAP) - slide : x - r - dp(GAP) - w + slide;
+            box.set(px, y - h / 2, px + w, y + h / 2);
+            fill.setShader(null);
+            fill.setStyle(Paint.Style.FILL);
+            fill.setColor(argb(235 * t, 24, 22, 38));
+            c.drawRoundRect(box, h / 2, h / 2, fill);
+            ring.setShader(null);
+            ring.setStyle(Paint.Style.STROKE);
+            ring.setStrokeWidth(dp(1));
+            ring.setColor(argb(70 * t, 255, 255, 255));
+            c.drawRoundRect(box, h / 2, h / 2, ring);
+            text.setAlpha(Math.round(255 * t));
+            c.drawText("이 폰으로 소환", box.centerX(), box.centerY() - (text.descent() + text.ascent()) / 2, text);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN: {
+                    float dx = e.getX() - ocx(), dy = e.getY() - ocy(), r = dp(ORB) / 2f + dp(2);
+                    if (dx * dx + dy * dy > r * r) return false;   // the label and the empty corners are not the orb
+                    pressed = true;
+                    dragging = false;
+                    downX = e.getRawX();
+                    downY = e.getRawY();
+                    startCx = cx;
+                    startCy = cy;
+                    invalidate();
+                    return true;
+                }
+                case MotionEvent.ACTION_MOVE:
+                    if (!pressed) return false;
+                    if (!dragging && (Math.abs(e.getRawX() - downX) > slop || Math.abs(e.getRawY() - downY) > slop)) dragging = true;
+                    if (dragging) {
+                        cx = startCx + Math.round(e.getRawX() - downX);
+                        cy = startCy + Math.round(e.getRawY() - downY);
+                        int half = dp(ORB) / 2 + dp(PAD);
+                        lp.x = left ? cx - half : cx + half - lp.width;
+                        lp.y = cy - half;
+                        wm.updateViewLayout(this, lp);
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (!pressed) return false;
+                    pressed = false;
+                    if (dragging) {
+                        dragging = false;
+                        place();
+                        wm.updateViewLayout(this, lp);
+                        prefs.edit().putInt("wx", cx).putInt("wy", cy).apply();
+                    } else if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                        performClick();
+                    }
+                    invalidate();
+                    return true;
+            }
+            return false;
+        }
+
+        @Override
+        public boolean performClick() {
+            super.performClick();
+            pulseAt = SystemClock.uptimeMillis();
+            invalidate();
+            host.summon();
+            return true;
+        }
+    }
+
+    private static int argb(float a, int r, int g, int b) {
+        int ai = Math.max(0, Math.min(255, Math.round(a)));
+        return (ai << 24) | (r << 16) | (g << 8) | b;
+    }
+}

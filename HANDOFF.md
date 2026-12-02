@@ -1,5 +1,12 @@
 # Handoff (2026-12-02): Dambi line, last step
 
+**2026-12-03: Dambi and Damkong ship as `preview`** (packs.list third word): with only the egg packed, a player who
+selected Damkong saw the egg (Kim: "switching aimon doesn't update to the selected aimon"). The seam failures below
+still stand (local replay 2026-12-03: damkong sleep_loop <-> sleep_shift 13.0 %, walk_start -> walk 5.6 % shape 8.8 %,
+head step stand_up 4.3 %; dambi sleep_loop -> get_up 10.5 % shape 35.6 %, walk_start -> walk 7.6 %). The release
+prints them as warnings for preview forms only. Fixing them is visual work for ChatGPT (Codex, CLAUDE.md); then
+remove `preview`.
+
 **Held back from the release (2026-12-02, later):** every release since 183ca5e failed `aimon_playback_check` on
 all three Dambi forms, so none ever shipped and the PC release was blocked. `assets/species/packs.list` now ships
 Nyamo only (the Dambi lines are commented out; clients fall back to Nyamo, as before). Worst pops on a 3-hour

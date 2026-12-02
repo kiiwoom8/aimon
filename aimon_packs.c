@@ -24,6 +24,7 @@
 #define PACKS_BASE     L"https://github.com/kiiwoom8/aimon/releases/latest/download/"
 #define PACKS_TIMEOUT  30000
 #define PACKS_RETRY_MS (10 * 60 * 1000)   // a failed download is tried again this soon, at most
+#define PACKS_RECHECK_MS (30 * 60 * 1000) // a form shown as its line's fallback looks for its own pack again this often
 #define PACKS_MAX_BYTES (96u * 1024u * 1024u)
 #define MANIFEST_MAX_BYTES (2u * 1024u * 1024u)
 
@@ -33,6 +34,7 @@ typedef struct { char form[40], line[40]; int stage; } PackWant;
 typedef struct {
     BOOL ok;
     char why[200];
+    char want[40];       // the form this result answers (a newer request makes it stale)
     char form[40], line[40];
     int stage;
     void *pack;          // malloc'd VTM3 bytes (the UI thread frees after secretary_apply_pack), NULL = bundled Nyamo
@@ -49,6 +51,11 @@ static HANDLE g_thread;
 static PackWant g_want;
 static BOOL g_want_valid;
 static BOOL g_again;
+// The request whose result was applied last (UI thread): asking for it again fetches nothing, unless it was shown
+// as its line's fallback (the release may have shipped its own pack since: looked for again after PACKS_RECHECK_MS).
+static char g_done[40];
+static BOOL g_done_fallback;
+static DWORD g_done_at;
 
 static void pack_lock(void) { if (!g_cs_ready) { InitializeCriticalSection(&g_cs); g_cs_ready = TRUE; } EnterCriticalSection(&g_cs); }
 static void pack_unlock(void) { LeaveCriticalSection(&g_cs); }
@@ -147,6 +154,9 @@ static void sha_hex(const void *data, size_t n, char out[65])
     for (i = 0; i < 32; ++i) sprintf(out + i * 2, "%02x", d[i]);
     out[64] = 0;
 }
+
+// common.h: the same SHA-256 for the silent update's check of the exe (update.c)
+void aimon_sha256_hex(const void *data, size_t n, char out[65]) { sha_hex(data, n, out); }
 
 static BOOL hex_equal(const char *a, const char *b)
 {
@@ -473,6 +483,7 @@ static DWORD WINAPI pack_worker(LPVOID param)
 
     free(param);
     if (!r) return 0;
+    snprintf(r->want, sizeof(r->want), "%s", want.form);
     snprintf(r->form, sizeof(r->form), "%s", want.form);
     snprintf(r->line, sizeof(r->line), "%s", want.line);
     r->stage = want.stage;
@@ -610,12 +621,32 @@ void aimon_packs_stop(void)
     if (g_main_wnd) KillTimer(g_main_wnd, PACK_TIMER);
 }
 
+// The account's active form (secretary_set_active_form, on every whoami read). Only the latest request counts: a
+// download still running for an older one is dropped when it ends (Kim 2026-12-03: "switching aimon doesn't update
+// to the selected aimon"; switching back to Nyamo while another form downloaded put that form on screen after it).
 void aimon_packs_want(const char *form, const char *line, int stage)
 {
+    BOOL same;
     if (!form || !*form) return;
+    pack_lock();
+    same = g_want_valid && strcmp(g_want.form, form) == 0;
+    pack_unlock();
+    if (same && (InterlockedCompareExchange(&g_busy, 0, 0) ||
+                 (strcmp(g_done, form) == 0 && (!g_done_fallback || GetTickCount() - g_done_at < PACKS_RECHECK_MS))))
+        return;   // asked already: running, or shown (its own pack, or a fallback looked for recently)
     if (strcmp(form, "nyamo") == 0) {   // bundled: no download
-        if (strcmp(secretary_active_form(), "nyamo") != 0)
-            secretary_apply_pack("nyamo", NULL, 0, NULL, 0);
+        pack_lock();
+        snprintf(g_want.form, sizeof(g_want.form), "nyamo");
+        snprintf(g_want.line, sizeof(g_want.line), "nyamo");
+        g_want.stage = 2;
+        g_want_valid = TRUE;
+        g_again = FALSE;
+        pack_unlock();
+        if (g_main_wnd) KillTimer(g_main_wnd, PACK_TIMER);
+        secretary_apply_pack("nyamo", NULL, 0, NULL, 0);
+        snprintf(g_done, sizeof(g_done), "nyamo");
+        g_done_fallback = FALSE;
+        g_done_at = GetTickCount();
         return;
     }
     pack_lock();
@@ -631,14 +662,22 @@ void aimon_packs_want(const char *form, const char *line, int stage)
 void aimon_packs_on_done(LPARAM lp)
 {
     PackResult *r = (PackResult *)lp;
+    BOOL stale;
     if (!r) return;
     pack_lock();
     g_thread = NULL;
     pack_unlock();
     InterlockedExchange(&g_busy, 0);
-    if (r->ok) {
-        if (strcmp(r->form, secretary_active_form()) != 0)
-            secretary_apply_pack(r->form, r->pack, r->pack_len, r->clips, r->clips_len);
+    pack_lock();
+    stale = !g_want_valid || strcmp(r->want, g_want.form) != 0;
+    pack_unlock();
+    if (stale) {
+        app_log(L"aimon packs: %hs is no longer the active form; dropped", r->want);
+    } else if (r->ok) {
+        secretary_apply_pack(r->form, r->pack, r->pack_len, r->clips, r->clips_len);
+        snprintf(g_done, sizeof(g_done), "%s", r->want);
+        g_done_fallback = strcmp(r->want, r->form) != 0;
+        g_done_at = GetTickCount();
     } else {
         app_log(L"aimon packs: %hs; keeping the current pet", r->why);
         if (g_main_wnd) SetTimer(g_main_wnd, PACK_TIMER, PACKS_RETRY_MS, NULL);

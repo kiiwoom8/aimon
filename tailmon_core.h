@@ -79,6 +79,8 @@
  *   layer over her while the body fades at its own size) and goes quiet;
  *   tm_core_arrive() teleports her in at her restored anchor once the presence
  *   grants it. A local lease lapse or a park vanishes and resumes at once.
+ *   tm_core_morph_out() / tm_core_morph_in() play the same teleport around a
+ *   form switch on one device (the old form out, the new one in, same spot).
  *
  * Platform callbacks (all optional; NULL means a documented default)
  *   now_ms        monotonic milliseconds; the clock the brain runs on.
@@ -385,6 +387,17 @@ void tm_core_leave(TmCore *core);
 void tm_core_vanish(TmCore *core);
 void tm_core_arrive(TmCore *core, int edge); /* -1 saved pos, 0 left, 1 right */
 void tm_core_resume_here(TmCore *core); /* after vanish, resume at the current anchor */
+/* Form switch with the teleport: morph_out plays the out-timeline and holds her faded out (still on this device);
+   when morph_ready returns 1 the host loads the new pack (tm_core_load_motion + tm_core_load_species) and calls
+   morph_in, which teleports the new form in at the same anchor. morphing is 1 from morph_out until morph_in (a
+   leave, vanish or arrive in between cancels it: then swap without the effect). Not shown: ready at once, no effect. */
+void tm_core_morph_out(TmCore *core);
+int tm_core_morphing(const TmCore *core);
+int tm_core_morph_ready(TmCore *core);
+void tm_core_morph_in(TmCore *core);
+/* The shown form's standing drawing as a pack frame index (paint it with tm_motion_paint), -1 without species: the
+   summon widget's picture of her while she is on another device. */
+int tm_core_still_frame(const TmCore *core);
 
 /* State handoff. save writes <= TM_STATE_MAX bytes (incl. NUL) and returns the
  * length written (0 on error). load returns nonzero on success. */

@@ -74,6 +74,8 @@ public class TailmonService extends Service {
     private WindowManager wm;
     private CatView view;
     private PetBubble bubble;             // the PC bubble on the phone (tap her)
+    private SummonWidget widget;          // the orb on screen while she is elsewhere (tap: 이 폰으로 소환)
+    private boolean answered;             // the server answered since this service started (the widget waits for it)
     private WindowManager.LayoutParams lp;
     private boolean attached, present;    // present: she should be here (this phone owns her)
     private boolean looping;
@@ -148,6 +150,7 @@ public class TailmonService extends Service {
         brain = new TailmonBrain(this, h, w, s, homeX(), homeY());
         brain.flags(roaming(), playing());
         bubble = new PetBubble(this, wm, bubbleHost);
+        widget = new SummonWidget(this, wm, prefs(this), this::summonHere);
 
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_SCREEN_OFF);
@@ -203,6 +206,7 @@ public class TailmonService extends Service {
         try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(network); } catch (Exception ignored) {}
         stopLoop();
         bubble.dismiss(false);
+        widget.dismiss();
         if (attached) { try { wm.removeView(view); } catch (Exception ignored) {} attached = false; }
         if (poller != null) poller.interrupt();
         netThread.quitSafely();
@@ -229,6 +233,7 @@ public class TailmonService extends Service {
                 if (poller != null) poller.interrupt();
                 bubble.dismiss(false);
                 stopLoop();
+                refreshWidget();
             } else if (Intent.ACTION_SCREEN_ON.equals(a)) {
                 screenOn = true;
                 // no confirmed lease while the screen was off: gone at once, back when a reply confirms her
@@ -238,6 +243,7 @@ public class TailmonService extends Service {
                 if (Account.signedIn(TailmonService.this)) wake(); else get();
                 online();
                 if (attached) startLoop();
+                refreshWidget();
             } else if (Intent.ACTION_USER_PRESENT.equals(a)) {
                 screenOn = true;
                 claim("unlock");
@@ -394,18 +400,33 @@ public class TailmonService extends Service {
         });
     }
 
-    /** swaps the species in place on the main thread (the brain, position and presence stay) */
+    /** switches the species on the main thread (the brain, position and presence stay): on screen she teleports out
+     *  and the new form teleports in where she stood (tick -> brain.stepSwap) */
     private void swapTo(String to) {
-        if (destroyed || to == null || to.equals(form)) return;
-        if (!brain.swap(this, to)) return;   // the pack is not readable yet: keep the current pet; the next formCheck retries
-        form = to;
+        if (destroyed || to == null) return;
+        if (to.equals(form) && !brain.swapPending()) return;
+        boolean onScreen = attached && present && screenOn && brain.visible();
+        if (onScreen) bubble.dismiss(true);
+        if (!brain.beginSwap(this, to, onScreen)) return;   // the pack is not readable yet: the next formCheck retries
+        if (!brain.swapPending()) formChanged();
+        startLoop();
+    }
+
+    /** the brain shows another form now: her window takes its size and place */
+    private void formChanged() {
+        form = brain.form();
         if (attached) {
             lp.width = brain.width();
             lp.height = brain.height();
+            lp.x = brain.x();
+            lp.y = brain.y();
             wm.updateViewLayout(view, lp);
             view.invalidate();
+        } else if (lp != null) {
+            lp.width = brain.width();
+            lp.height = brain.height();
         }
-        startLoop();
+        refreshWidget();
     }
 
     private long takeShown() { long ms = shownMs; shownMs = 0; return ms; }
@@ -484,6 +505,7 @@ public class TailmonService extends Service {
     private void apply(JSONObject d, long sent) {
         if (doc != null && d.optLong("seq") < doc.optLong("seq")) return;   // an older answer arriving late
         if (doc != null && d.optLong("seq") == doc.optLong("seq") && d.optLong("lease") < doc.optLong("lease")) return;
+        if (sent > 0) answered = true;
         JSONObject stored = new JSONObject();
         try { stored = new JSONObject(d.toString()); stored.remove("now"); } catch (Exception ignored) {}
         doc = stored;
@@ -530,10 +552,14 @@ public class TailmonService extends Service {
     private void arrive(Object state, boolean resume) {
         if (!Settings.canDrawOverlays(this)) return;
         present = true;
+        if (brain.stepSwap()) formChanged();   // a switch made while she was away goes in before she shows
         if (resume) brain.resumeHere(); else brain.arrive(state);
         ensureView();
+        lp.width = brain.width();
+        lp.height = brain.height();
         lp.x = brain.x();
         lp.y = brain.y();
+        refreshWidget();
         if (!attached) {
             wm.addView(view, lp);
             attached = true;
@@ -548,6 +574,7 @@ public class TailmonService extends Service {
         bubble.dismiss(true);
         brain.leave();
         if (attached && screenOn && brain.live()) startLoop(); else hide();
+        refreshWidget();
     }
 
     private void hide() {
@@ -556,6 +583,19 @@ public class TailmonService extends Service {
         if (attached) { try { wm.removeView(view); } catch (Exception ignored) {} attached = false; }
         stopLoop();
         releaseIfDue();
+        refreshWidget();
+    }
+
+    /** the summon widget shows while she is not on this phone: another device has her, she is parked, or nobody does
+     *  (only after a server answer, never offline: a widget that cannot summon would mislead) */
+    private void refreshWidget() {
+        if (widget == null || destroyed) return;
+        boolean elsewhere = answered && doc != null && !present && !(attached && brain.visible())
+                && (!me.equals(doc.optString("owner")) || doc.optBoolean("parked"));
+        boolean want = elsewhere && screenOn && enabled(this) && Account.signedIn(this) && Settings.canDrawOverlays(this)
+                && problem.isEmpty();
+        if (want && widget.needsPicture(brain.form())) widget.picture(brain.still(), brain.form());
+        widget.show(want, workArea());
     }
 
     private void ensureView() {
@@ -574,6 +614,7 @@ public class TailmonService extends Service {
     public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
         brain.area(workArea(), screenBounds());
+        widget.area(workArea());
     }
 
     /* ------------------------------------------------------------ drawing: up to 60 fps while shown and the screen is on */
@@ -592,6 +633,7 @@ public class TailmonService extends Service {
 
     private void tick() {
         if (!attached) { stopLoop(); return; }
+        if (brain.stepSwap()) formChanged();
         boolean changed = brain.tick();
         if (!brain.visible()) {   // teleport complete
             if (!present) hide();
@@ -785,6 +827,7 @@ public class TailmonService extends Service {
     private void refreshNotification() {
         getSystemService(NotificationManager.class).notify(NOTE_ID, notification());
         publishMenu(false);
+        refreshWidget();
     }
 
     /* ------------------------------------------------------------ the web page: this phone's menu and its commands */

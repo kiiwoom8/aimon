@@ -39,6 +39,14 @@ final class TailmonBrain {
     private final Rect work = new Rect(), screen = new Rect();
     private int pressX, pressY, startX, startY;
     private String form = "nyamo";
+    /* her height for a partner's 160 px canvas; an egg (112) or a baby (128) is drawn smaller by the same ratio, as
+       the PC scales its cell with the form's canvas (secretary.c form_canvas) */
+    private final int baseH;
+    private int[] pivot;                  // the shown form's ground point on its 1x canvas (clip table "pivot x y")
+    private int[] canvasSize;             // the shown form's 1x canvas
+    private Pack pending;                 // a form switch waiting for her teleport out (beginSwap / stepSwap)
+    private String pendingForm;
+    static final int PARTNER_CANVAS = 160;
 
     private static boolean load() {
         try {
@@ -56,10 +64,13 @@ final class TailmonBrain {
         this.screen.set(screen);
         this.x = x;
         this.y = y;
+        baseH = heightPx;
         Pack pack = Pack.open(c, "nyamo");
         int[] size = pack == null ? null : pack.size;
         if (LIB && pack != null && size != null) {
-            h = heightPx;
+            h = Math.max(1, Math.round(baseH * size[1] / (float) PARTNER_CANVAS));
+            pivot = pack.pivot;
+            canvasSize = size;
             w = Math.max(1, Math.round(h * size[0] / (float) size[1]));
             /* the core measures in 96-dpi pixels; this dpi keeps its distances in proportion to her size, as on a PC
                where the pack is drawn at its own size */
@@ -79,7 +90,7 @@ final class TailmonBrain {
     /** A form's pack bytes and 1x canvas, from the APK (Nyamo) or the downloaded cache. */
     private static final class Pack {
         byte[] pack, clips;
-        int[] size;
+        int[] size, pivot;
         static Pack open(Context c, String form) {
             try {
                 byte[] p, cl;
@@ -96,6 +107,7 @@ final class TailmonBrain {
                 k.pack = p;
                 k.clips = cl;
                 k.size = canvas(cl);
+                k.pivot = pivot(cl);
                 return k.size == null ? null : k;
             } catch (IOException | NumberFormatException e) {
                 return null;
@@ -113,6 +125,17 @@ final class TailmonBrain {
                 if (f.length >= 5 && f[2].equals("canvas"))
                     return new int[]{Integer.parseInt(f[3]), Integer.parseInt(f[4])};
             }
+        }
+        return null;
+    }
+
+    /** The form's ground point on its 1x canvas ("form <id> canvas <w> <h> pivot <x> <y> ..."), or null. */
+    private static int[] pivot(byte[] clips) {
+        String text = new String(clips, java.nio.charset.StandardCharsets.US_ASCII);
+        for (String line : text.split("\n")) {
+            String[] f = line.trim().split(" +");
+            if (f.length >= 8 && f[0].equals("form") && f[5].equals("pivot"))
+                return new int[]{Integer.parseInt(f[6]), Integer.parseInt(f[7])};
         }
         return null;
     }
@@ -145,18 +168,75 @@ final class TailmonBrain {
     /** the form showing now ("nyamo" before any swap) */
     String form() { return form; }
 
-    /** Swap the form's pack in place (docs/SPECIES.md 8): the brain stays, only the pictures change. Returns false
-     *  when the pack cannot be read (the current pet stays). */
-    boolean swap(Context c, String to) {
-        if (core == 0 || to.equals(form)) return false;
+    /** Start switching to form `to` (docs/SPECIES.md 8): on screen she teleports out first and stepSwap puts the new
+     *  pack in once she has faded, then the new form teleports in where she stood (Kim 2026-12-03: every Aimon
+     *  teleports with the effect); off screen the pack goes in at once. False when the pack cannot be read (the
+     *  current pet stays; the next form check retries). */
+    boolean beginSwap(Context c, String to, boolean onScreen) {
+        if (core == 0) return false;
+        if (to.equals(form)) {   // back to the form she shows: a switch still waiting is called off, she comes back in
+            if (pending != null) {
+                pending = null;
+                pendingForm = null;
+                if (nMorphing(core)) nMorphIn(core);
+            }
+            return true;
+        }
+        if (to.equals(pendingForm)) return true;
         Pack pack = Pack.open(c, to);
         if (pack == null || pack.size == null) return false;
-        int nh = h;
+        pending = pack;
+        pendingForm = to;
+        if (onScreen && visible) {
+            nMorphOut(core);
+            return true;
+        }
+        return stepSwap();
+    }
+
+    boolean swapPending() { return pending != null; }
+
+    /** the shown form's standing drawing at her size, for the summon widget; null without the core */
+    Bitmap still() {
+        if (core == 0 || w <= 0 || h <= 0) return null;
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        return nStill(core, b) ? b : null;
+    }
+
+    /** each frame (and before she arrives): the waiting pack goes in once her teleport out has hidden her, or at
+     *  once when the switch was cancelled (she left or vanished); true when the form changed */
+    boolean stepSwap() {
+        if (core == 0 || pending == null) return false;
+        boolean ready = nMorphReady(core);
+        if (!ready && nMorphing(core)) return false;
+        Pack pack = pending;
+        String to = pendingForm;
+        pending = null;
+        pendingForm = null;
+        boolean ok = swapNow(pack, to);
+        if (ready) nMorphIn(core);
+        return ok;
+    }
+
+    /** the pack in place: the brain stays; the window takes the form's size and moves so her feet stay put */
+    private boolean swapNow(Pack pack, String to) {
+        int nh = Math.max(1, Math.round(baseH * pack.size[1] / (float) PARTNER_CANVAS));
         int nw = Math.max(1, Math.round(nh * pack.size[0] / (float) pack.size[1]));
         int dpi = Math.max(24, Math.round(96f * nh / pack.size[1]));
+        int ox = x, oy = y, ow = w, oh = h;
         if (nSwap(core, pack.pack, pack.clips, nw, nh, dpi, 16667) == 0) return false;
         if (picture.getWidth() != nw || picture.getHeight() != nh) picture = Bitmap.createBitmap(nw, nh, Bitmap.Config.ARGB_8888);
+        if (pivot != null && canvasSize != null && pack.pivot != null) {
+            int dx = Math.round(pivot[0] * ow / (float) canvasSize[0]) - Math.round(pack.pivot[0] * nw / (float) pack.size[0]);
+            int dy = Math.round(pivot[1] * oh / (float) canvasSize[1]) - Math.round(pack.pivot[1] * nh / (float) pack.size[1]);
+            x = ox + dx;
+            y = oy + dy;
+            nMove(core, x, y);
+        }
         w = nw;
+        h = nh;
+        pivot = pack.pivot;
+        canvasSize = pack.size;
         this.form = to;
         return true;
     }
@@ -283,4 +363,10 @@ final class TailmonBrain {
     private static native void nFlags(long core, boolean roam, boolean play);
     private static native void nBubble(long core, boolean open);
     private static native void nPlace(long core, int x, int y);
+    private static native void nMove(long core, int x, int y);
+    private static native boolean nStill(long core, Bitmap bitmap);
+    private static native void nMorphOut(long core);
+    private static native boolean nMorphReady(long core);
+    private static native boolean nMorphing(long core);
+    private static native void nMorphIn(long core);
 }

@@ -140,6 +140,15 @@ static void *active_pack;
 static size_t active_pack_len;
 static char *active_clips;
 static size_t active_clips_len;
+// A form switch on screen waits for her teleport out (tm_core_morph_out, Kim 2026-12-03: every Aimon teleports with
+// the effect): the pack to swap in, copied (NULL = the bundled Nyamo); frame() swaps it and teleports the new form in.
+static BOOL swap_pending;
+static char swap_form[40];
+static void *swap_pack;
+static size_t swap_pack_len;
+static char *swap_clips;
+static size_t swap_clips_len;
+static void swap_step(void);
 // The shown form's canvas width (docs/ANIMATION.md 2: egg 112, baby 128, partner 160). The cell scales with it so an
 // egg or a baby is drawn smaller than the partner, not stretched to the same 184 px cell.
 static int form_canvas = 160;
@@ -2430,6 +2439,7 @@ static void frame(void)
         LONG posted = InterlockedCompareExchange(&core_pending_tick, 0, 0);
         if (pending) tm_core_command(pet_core, (int)pending, (uint32_t)posted);
     }
+    swap_step();
     ZeroMemory(&tf, sizeof(tf));
     tf.frame2 = -1;
     tm_core_tick(pet_core, &tf);
@@ -3001,26 +3011,36 @@ void secretary_init(void)
 // ---------------------------------------------------------------------------
 // One device at a time (tailmon_presence.c, UI thread)
 
-// The account's active form (docs/SPECIES.md 8): record what it wants and let aimon_packs.c fetch its pack.
+// The account's active form (docs/SPECIES.md 8): record what it wants and let aimon_packs.c fetch its pack. Always
+// asked, even when it is the form on screen: only the latest request may land (aimon_packs.c drops older downloads).
 void secretary_set_active_form(const char *form, const char *line, int stage)
 {
     if (!form || !*form) return;
     snprintf(requested_form, sizeof(requested_form), "%s", form);
-    if (strcmp(active_form, form) == 0) return;   // already showing it (no fetch)
     aimon_packs_want(form, line, stage);
 }
 
-// The active form's pack is cached: swap the species in place, keeping the brain (position, facing, presence) and
-// the window size (every form paints into the same square cell). The new clips start from the stand hub. Nyamo's
-// bundled pack is used when `pack` is NULL.
-void secretary_apply_pack(const char *form, const void *pack, size_t pack_len, const char *clips, size_t clips_len)
+static void swap_clear(void)
+{
+    free(swap_pack);
+    free(swap_clips);
+    swap_pack = NULL;
+    swap_clips = NULL;
+    swap_pack_len = swap_clips_len = 0;
+    swap_form[0] = 0;
+    swap_pending = FALSE;
+}
+
+// Swap the species in place now, keeping the brain (position, facing, presence); the cell follows the form's canvas
+// and the window moves by the pivot. The new clips start from the stand hub. Nyamo's bundled pack when `pack` is NULL.
+static void swap_species_now(const char *form, const void *pack, size_t pack_len, const char *clips, size_t clips_len)
 {
     BOOL ok = FALSE;
     char old_form[40];
     int old_cw = 0, old_ch = 0, old_px = 0, old_py = 0, odx, ody;
     int new_cw = 0, new_ch = 0, new_px = 0, new_py = 0;
     SIZE old_size;
-    if (!form || !*form || !species || !pet_core || !pet) return;   // nothing built yet; the next refresh retries
+    if (!form || !*form || !species || !pet_core || !pet) return;
     if (strcmp(active_form, form) == 0) return;                     // already showing it
     snprintf(old_form, sizeof(old_form), "%s", active_form);
     // The pivot is the ground contact; canvas sizes differ per stage (112/128/160, docs/ANIMATION.md 2), so the
@@ -3088,7 +3108,90 @@ void secretary_apply_pack(const char *form, const void *pack, size_t pack_len, c
     app_log(L"secretary: now showing form %hs", active_form);
 }
 
+// The active form's pack is ready (aimon_packs.c, UI thread; the caller frees `pack` and `clips` after this). On
+// screen she teleports out first and frame() swaps the pack when the effect has hidden her, then the new form
+// teleports in at the same spot; hidden or away, the pack is swapped at once.
+void secretary_apply_pack(const char *form, const void *pack, size_t pack_len, const char *clips, size_t clips_len)
+{
+    if (!form || !*form || !species || !pet_core || !pet) return;   // nothing built yet; the next refresh retries
+    if (swap_pending && strcmp(swap_form, form) == 0) return;      // already on its way
+    if (strcmp(active_form, form) == 0) {
+        if (swap_pending) {   // switched back while she was teleporting out: the same form comes back in
+            swap_clear();
+            if (tm_core_morphing(pet_core)) tm_core_morph_in(pet_core);
+            core_sync_view();
+        }
+        return;
+    }
+    swap_clear();
+    if (presence_hidden || offscreen || IsIconic(pet) || !IsWindowVisible(pet)) {
+        swap_species_now(form, pack, pack_len, clips, clips_len);
+        return;
+    }
+    if (strcmp(form, "nyamo") != 0 && pack && pack_len && clips && clips_len) {
+        swap_pack = malloc(pack_len);
+        swap_clips = (char *)malloc(clips_len);
+        if (!swap_pack || !swap_clips) {   // no copy: swap without the effect
+            swap_clear();
+            swap_species_now(form, pack, pack_len, clips, clips_len);
+            return;
+        }
+        memcpy(swap_pack, pack, pack_len);
+        memcpy(swap_clips, clips, clips_len);
+        swap_pack_len = pack_len;
+        swap_clips_len = clips_len;
+    }
+    snprintf(swap_form, sizeof(swap_form), "%s", form);
+    swap_pending = TRUE;
+    secretary_dismiss();
+    tm_core_morph_out(pet_core);
+    core_sync_view();
+    app_log(L"secretary: %hs teleports out for form %hs", active_form, form);
+}
+
+// frame(): the form switch's pack goes in once her teleport out has hidden her (or at once when it was cancelled).
+static void swap_step(void)
+{
+    BOOL ready;
+    if (!swap_pending || !pet_core) return;
+    ready = tm_core_morph_ready(pet_core);
+    if (!ready && tm_core_morphing(pet_core)) return;
+    {
+        char form[40];
+        void *pack = swap_pack;
+        char *clips = swap_clips;
+        size_t pack_len = swap_pack_len, clips_len = swap_clips_len;
+        snprintf(form, sizeof(form), "%s", swap_form);
+        swap_pack = NULL;
+        swap_clips = NULL;
+        swap_clear();
+        swap_species_now(form, pack, pack_len, clips, clips_len);
+        free(pack);
+        free(clips);
+    }
+    if (ready) tm_core_morph_in(pet_core);
+    core_sync_view();
+}
+
 const char *secretary_active_form(void) { return active_form; }
+
+// The summon widget's picture (aimon_widget.c, UI thread): the shown form's standing drawing, premultiplied BGRA at the
+// pack's size, malloc'd (the caller frees). NULL before the pet is built or for an owner-made sheet.
+DWORD *secretary_still_picture(int *width, int *height)
+{
+    int frame, w = 0, h = 0;
+    DWORD *pixels;
+    if (!pet_core || !species) return NULL;
+    frame = tm_core_still_frame(pet_core);
+    tm_motion_size(pet_core, &w, &h);
+    if (frame < 0 || w <= 0 || h <= 0) return NULL;
+    pixels = (DWORD *)calloc((size_t)w * h, sizeof(DWORD));
+    if (!pixels) return NULL;
+    if (!tm_motion_paint(pet_core, (uint32_t)frame, 0, (uint32_t *)pixels, w, h)) { free(pixels); return NULL; }
+    *width = w;
+    *height = h;
+    return pixels;
+}
 const char *secretary_requested_form(void) { return requested_form; }
 
 void secretary_presence_leave(BOOL teleport)

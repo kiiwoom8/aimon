@@ -170,9 +170,18 @@ starts at stage 0 and grows up from there (30 lit minutes to hatch, level 5 to t
   `filesDir/packs` (phone).
 - **Fallback**: a form with no pack in `packs.json` (its art is not made yet) shows the nearest form of the same
   line that has one, preferring the higher stage at or below 2 (e.g. damkong -> dambi), else Nyamo; which one is
-  logged. **Switching** loads the new clips/pack in place (`tm_core_load_species` and the pack reader), keeps the
-  brain state (position, facing, presence), starts from the stand hub and frees the old pack. The window stays
-  placed by the pivot (canvas sizes differ per stage, section 3 / docs/ANIMATION.md 2).
+  logged. A device showing a fallback looks for the form's own pack again every 30 minutes (PC; the phone on every
+  form check), so a newly shipped form replaces it without a restart. **Switching** loads the new clips/pack in place
+  (`tm_core_load_species` and the pack reader), keeps the brain state (position, facing, presence), starts from the
+  stand hub and frees the old pack. On the screen she shows on, the switch is a teleport (since 2026-12-03,
+  `tm_core_morph_out` / `tm_core_morph_in`): the old form teleports out, the pack goes in while she is faded out, the
+  new form teleports in on the same spot. The window stays placed by the pivot (canvas sizes differ per stage,
+  section 3 / docs/ANIMATION.md 2), on the phone too (her height follows the canvas: egg 112, baby 128, partner 160 of
+  170 dp). Only the latest request lands: a download still running for a form the player has already switched away
+  from is dropped (PC `aimon_packs.c`; Kim 2026-12-03: "switching aimon doesn't update to the selected aimon").
+- **Preview forms** (`packs.list` third word `preview`, 2026-12-03): a form ships while its playback seams or head
+  steps still fail; `species_sim` and the art checks stay blocking, those two print as warnings. A selected Aimon
+  must show; showing the line's egg instead was the bug. Take `preview` off once the seams pass.
 - Eggs (since 2026-12-02): a form whose standing loop is `egg_idle` (no `idle_breath`) plays egg mode in the core:
   it never roams, rocks in place, wobbles (`egg_wobble`) when tapped and now and then, and any pose it has no
   drawings for shows the standing loop. Not yet: `egg_hatch` played on screen before the swap to the baby.

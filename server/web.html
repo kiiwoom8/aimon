@@ -59,7 +59,18 @@
   .aim .row2 { display:flex; align-items:center; gap:10px; margin-top:6px; }
   .aim .row2 .bar { flex:1; }
   .aim select { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:3px 6px; }
-  .addrow { display:grid; grid-template-columns:auto 1fr 1fr auto; gap:8px; align-items:center; margin-top:10px; font-size:14px; }
+  .addrow { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:10px; font-size:14px; }
+  .addrow input { flex:1 1 110px; width:auto; min-width:0; }
+  .aim .acts { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  .aim .acts button { font-size:13px; min-height:32px; padding:3px 10px; }
+  #nameDlg { border:1px solid var(--line); border-radius:16px; background:var(--card); color:var(--ink); padding:20px; width:min(92vw,380px); }
+  #nameDlg::backdrop { background:rgba(0,0,0,.45); }
+  #nameDlg h3 { margin:0 0 12px; font-size:17px; }
+  #nameDlg label { display:block; font-size:13px; margin:10px 0 4px; }
+  #nameDlg select, #nameDlg input { width:100%; box-sizing:border-box; font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:9px 10px; }
+  #nameDlg .hint { font-size:13px; margin-top:8px; }
+  #nameDlg .err { color:var(--warn); font-size:13px; min-height:1.2em; margin-top:6px; }
+  #nameDlg .btns { display:flex; justify-content:flex-end; gap:8px; margin-top:12px; }
   .addrow select { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:4px 8px; justify-self:start; }
   .opts { display:grid; grid-template-columns:auto 1fr; gap:8px 12px; align-items:center; margin:10px 0 0 2px; font-size:14px; }
   .opts select, .opts .keybtn { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:4px 8px; justify-self:start; }
@@ -151,7 +162,7 @@
           <span class="mute" id="power"></span>
           <div class="bar"><i id="expbar" style="width:0"></i></div><span class="mute" id="exptext"></span>
         </div>
-        <img src="https://raw.githubusercontent.com/kiiwoom8/aimon/14c371807c5320c433c68c6e92009c0e52d91ec6/assets/species/nyamo/art/nyamo/hubs/sit%404x.png" width="160" height="160" alt="">
+        <img id="heroImg" src="https://raw.githubusercontent.com/kiiwoom8/aimon/14c371807c5320c433c68c6e92009c0e52d91ec6/assets/species/nyamo/art/nyamo/hubs/sit%404x.png" width="160" height="160" alt="">
       </div>
       <section class="card" id="aimonCard">
         <div class="section-head"><h2>내 아이몬</h2><span class="tag" id="aimonCount"></span></div>
@@ -206,6 +217,17 @@
     <div class="foot mute"><span id="updated"></span></div>
   </div>
 </main>
+<dialog id="nameDlg" aria-labelledby="ndTitle">
+  <form id="ndForm" autocomplete="off">
+    <h3 id="ndTitle"></h3>
+    <div id="ndPetRow" hidden><label for="ndPet">아이몬</label><select id="ndPet"></select></div>
+    <label for="ndInput">이름</label>
+    <input id="ndInput" maxlength="12">
+    <div class="hint mute" id="ndHint"></div>
+    <div class="err" id="ndErr" role="alert"></div>
+    <div class="btns"><button type="button" id="ndCancel">취소</button><button type="submit" class="p" id="ndOk">확인</button></div>
+  </form>
+</dialog>
 <script>
 var KEY = 'aimonWebToken', token = null, last = null, timer = null, busy = false;
 var shop = null, shopKey = '', wantShop = false, pendingReq = {};
@@ -272,7 +294,8 @@ function render(s) {
   if (first) { say(''); selectView(selectedView, false); }
   $('login').hidden = true; $('app').hidden = false;
   $('who').textContent = s.email;
-  $('pet').textContent = s.pet;
+  $('pet').textContent = (s.aimon && s.aimon.name) || s.pet;
+  heroImage(s.aimon);
   $('lv').textContent = 'Lv. ' + s.level;
   $('power').textContent = '전투력 ' + s.power;
   $('expbar').style.width = Math.min(100, Math.round(100 * s.into / Math.max(1, s.need))) + '%';
@@ -404,14 +427,14 @@ function renderAimons(v) {
   aimons = v;
   $('aimonCount').textContent = v.list.length + ' / ' + v.max + '마리';
   var sig = JSON.stringify([v.active, v.list.map(function (a) {
-    return [a.id, a.form, a.stage, a.level, a.exp, a.hatchLeft, a.fixed]; })]);
+    return [a.id, a.form, a.stage, a.level, a.exp, a.hatchLeft, a.fixed, a.name]; })]);
   if (sig === aimonsKey) return;   // nothing changed: leave the open dropdowns alone (the page refreshes every 5 s)
   aimonsKey = sig;
   var h = '';
   v.list.forEach(function (a) {
     var here = a.id === v.active;
-    h += '<div class="aim' + (here ? ' here' : '') + '"><div class="top"><div class="what"><b>' + esc(a.formName) + '</b> ' +
-      '<span class="mute">' + esc(a.lineName) + ' · ' + esc(stageTag(a.stage)) + '</span>' +
+    h += '<div class="aim' + (here ? ' here' : '') + '"><div class="top"><div class="what"><b>' + esc(a.displayName || a.formName) + '</b> ' +
+      '<span class="mute">' + (a.name ? esc(a.formName) + ' · ' : '') + esc(a.lineName) + ' · ' + esc(stageTag(a.stage)) + '</span>' +
       (here ? ' <span class="tag">지금 함께</span>' : '') + '</div>' +
       (here ? '' : '<button class="p" data-select="' + esc(a.id) + '">데려오기</button>') + '</div>';
     if (a.stage === 0) {
@@ -421,6 +444,9 @@ function renderAimons(v) {
         Math.min(100, Math.round(100 * a.into / Math.max(1, a.need))) + '%"></i></div>' +
         '<span class="mute">EXP ' + a.exp + '</span></div>';
     }
+    h += '<div class="acts">' + (a.name
+      ? '<button data-rename="' + esc(a.id) + '">이름 바꾸기</button>'
+      : '<button data-name="' + esc(a.id) + '">이름 짓기</button>') + '</div>';
     h += '</div>';
   });
   $('aimons').innerHTML = h || '<span class="mute">아직 아이몬이 없어요.</span>';
@@ -443,7 +469,7 @@ function renderAimonAdmin(v) {
   $('aimonAdmin').hidden = false;
   var h = '<div class="mute" style="margin-top:10px">관리자: 모습을 골라 바로 바꿔요.</div>';
   v.list.forEach(function (a) {
-    h += '<div class="aim"><div class="top"><div class="what"><b>' + esc(a.formName) + '</b> <span class="mute">' +
+    h += '<div class="aim"><div class="top"><div class="what"><b>' + esc(a.displayName || a.formName) + '</b> <span class="mute">' +
       esc(a.lineName) + ' · ' + esc(stageTag(a.stage)) + '</span></div>' +
       '<select data-fix="' + esc(a.id) + '">' + formOptions(lineForms(a.line), a.fixed || '') + '</select></div></div>';
   });
@@ -451,6 +477,7 @@ function renderAimonAdmin(v) {
   h += '<div class="addrow"><span>아이몬 추가</span><select id="addLine">' + lines.map(function (l) {
     return '<option value="' + esc(l) + '">' + esc(v.lines[l].name) + '</option>'; }).join('') + '</select>' +
     '<select id="addForm">' + formOptions(lineForms(first), '') + '</select>' +
+    '<input id="addName" maxlength="12" placeholder="이름 (선택)" aria-label="새 아이몬의 이름 (선택)">' +
     '<button class="p" id="addAimon">추가</button></div>';
   $('aimonAdmin').innerHTML = h;
   var ln = $('addLine');
@@ -484,23 +511,116 @@ function renderShop(v) {
 }
 
 /* a new purchase gets a request id; it is kept until the server answers, so a retry after a lost connection is the
-   same purchase (the server answers it as a repeat instead of charging twice) */
-function buy(id) {
+   same purchase (the server answers it as a repeat instead of charging twice). The key holds the options too, so
+   another name is another purchase. */
+function shopItem(id) {
   var it = null;
-  shop.items.forEach(function (x) { if (x.id === id) it = x; });
-  if (!it || !confirm(it.name + '을(를) ' + it.price + ' 코인에 살까요?\n' + it.desc)) return;
-  if (!pendingReq[id]) {
+  if (shop) shop.items.forEach(function (x) { if (x.id === id) it = x; });
+  return it;
+}
+function coinNote(it) { return it.price + ' 코인' + (shop ? ' · 지금 ' + shop.coins + ' 코인' : ''); }
+function buy(id) {
+  var it = shopItem(id);
+  if (!it) return;
+  if (it.kind === 'egg') {
+    nameDialog({ title: '새 아이몬의 이름을 지어 주세요', value: it.name.replace(/ 알$/, ''),
+      hint: '1~12자 · 비워 두면 이름 없이 키워요 · ' + it.name + ' ' + coinNote(it), blankOk: true,
+      go: function (name, pet, fail, done) { doBuy(it, { name: name }, fail, done); } });
+  } else if (it.id === 'rename') {
+    askRename(aimons && aimons.active, false);
+  } else if (confirm(it.name + '을(를) ' + it.price + ' 코인에 살까요?\n' + it.desc)) {
+    doBuy(it, {}, function () {}, function () {});
+  }
+}
+/* the rename item: from a pet's own button (fixed = that pet) or from the shop (a pet dropdown, the active one first) */
+function askRename(petId, fixed) {
+  var it = shopItem('rename');
+  if (!it || !aimons || !aimons.list.length) { say('상점이나 아이몬을 아직 불러오지 못했어요.'); return; }
+  var pets = aimons.list.map(function (a) { var n = a.displayName || a.formName; return { id: a.id, label: n, name: n }; });
+  var cur = pets[0];
+  pets.forEach(function (x) { if (x.id === petId) cur = x; });
+  nameDialog({ title: '이름 바꾸기', value: cur.name, pets: fixed ? null : pets, pet: cur.id,
+    hint: '1~12자 · 이름 변경권 ' + coinNote(it),
+    go: function (name, pet, fail, done) { doBuy(it, { pet: pet || cur.id, name: name }, fail, done); } });
+}
+function doBuy(it, opts, fail, done) {
+  var key = it.id + ':' + JSON.stringify(opts);
+  if (!pendingReq[key]) {
     var b = new Uint8Array(12);
     crypto.getRandomValues(b);
-    pendingReq[id] = 'w' + Array.prototype.map.call(b, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+    pendingReq[key] = 'w' + Array.prototype.map.call(b, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
   }
   say('사는 중…');
-  call('buy', [id, pendingReq[id], it.price], function (v) {
-    delete pendingReq[id];
+  call('buy', [it.id, pendingReq[key], it.price, opts], function (v) {
+    delete pendingReq[key];
     renderShop(v);
     say(v.repeat ? '이미 산 거예요. 코인은 한 번만 나갔어요.' : it.name + ' 완료. 남은 코인 ' + v.coins + '.');
-    shopKey = ''; refresh(); loadAimons();   // an egg shows up in 내 아이몬
-  }, function () { delete pendingReq[id]; loadShop(); }, function () { loadShop(); });
+    shopKey = ''; aimonsKey = ''; refresh(); loadAimons();   // an egg or a new name shows up in 내 아이몬
+    done();
+  }, function (e) { delete pendingReq[key]; loadShop(); fail(e); }, function () { loadShop(); fail('lost'); });
+}
+
+/* the one small dialog for every naming: ctx {title, value, hint, pets?, pet?, blankOk?, go(name, pet, fail, done)} */
+var dlgCtx = null;
+function nameDialog(ctx) {
+  dlgCtx = ctx;
+  $('ndTitle').textContent = ctx.title;
+  $('ndHint').textContent = ctx.hint || '';
+  $('ndErr').textContent = '';
+  $('ndPetRow').hidden = !ctx.pets;
+  if (ctx.pets) {
+    $('ndPet').innerHTML = ctx.pets.map(function (x) {
+      return '<option value="' + esc(x.id) + '"' + (x.id === ctx.pet ? ' selected' : '') + '>' + esc(x.label) + '</option>'; }).join('');
+  }
+  $('ndInput').value = ctx.value || '';
+  $('ndOk').disabled = false;
+  var d = $('nameDlg');
+  if (!d.open) d.showModal();
+  $('ndInput').focus(); $('ndInput').select();
+}
+$('ndPet').addEventListener('change', function () {
+  var id = $('ndPet').value;
+  ((dlgCtx && dlgCtx.pets) || []).forEach(function (x) { if (x.id === id) { $('ndInput').value = x.name; $('ndInput').select(); } });
+});
+$('ndCancel').addEventListener('click', function () { $('nameDlg').close(); });
+$('nameDlg').addEventListener('close', function () { dlgCtx = null; });
+$('ndForm').addEventListener('submit', function (e) {
+  e.preventDefault();
+  if (!dlgCtx || $('ndOk').disabled) return;
+  var name = $('ndInput').value.trim().replace(/\s+/g, ' ');
+  var n = Array.from(name).length;
+  if ((n < 1 && !dlgCtx.blankOk) || n > 12) { $('ndErr').textContent = '이름은 1~12자로 지어 주세요'; return; }
+  $('ndOk').disabled = true; $('ndErr').textContent = '';
+  dlgCtx.go(name, $('ndPetRow').hidden ? '' : $('ndPet').value, function (err) {
+    $('ndOk').disabled = false;
+    $('ndErr').textContent = err === 'lost' ? '서버에 연결하지 못했어요. 다시 눌러 보세요.' : String(err || '').replace(/^[a-z_]+:\s*/, '');
+  }, function () { $('nameDlg').close(); });
+});
+function askFirstName(petId) {
+  var cur = null;
+  aimons.list.forEach(function (a) { if (a.id === petId) cur = a; });
+  if (!cur) return;
+  nameDialog({ title: '이름 짓기', value: cur.displayName || cur.formName, hint: '1~12자 · 처음 한 번은 무료예요 (나중에 바꾸려면 이름 변경권)',
+    go: function (name, pet, fail, done) {
+      say('이름을 짓는 중…');
+      call('name', [petId, name], function (v) { aimonsKey = ''; renderAimons(v); say('이름을 지었어요.'); refresh(); done(); }, fail, fail);
+    } });
+}
+
+/* the hero picture follows the active pet: sit pose (an egg has none: its reference still), then Nyamo */
+var heroKey = '', HERO_FALLBACK = 'https://raw.githubusercontent.com/kiiwoom8/aimon/14c371807c5320c433c68c6e92009c0e52d91ec6/assets/species/nyamo/art/nyamo/hubs/sit%404x.png';
+function heroImage(a) {
+  var img = $('heroImg');
+  if (!a || !a.line || !a.form) return;
+  img.alt = a.name || '';
+  var key = a.line + '/' + a.form + '/' + a.stage;
+  if (key === heroKey) return;
+  heroKey = key;
+  var base = 'https://raw.githubusercontent.com/kiiwoom8/aimon/master/assets/species/' + encodeURIComponent(a.line) + '/art/' + encodeURIComponent(a.form);
+  var urls = (a.stage === 0 ? [] : [base + '/hubs/sit%404x.png']).concat([base + '/reference%404x.png', HERO_FALLBACK]);
+  var i = 0;
+  img.onerror = function () { i++; if (i < urls.length) img.src = urls[i]; else img.onerror = null; };
+  img.src = urls[0];
 }
 
 var openMenus = {};
@@ -520,11 +640,13 @@ document.addEventListener('click', function (e) {
   var b = e.target.closest('button');
   if (!b || b.disabled) return;
   if (b.dataset.buy) { buy(b.dataset.buy); }
+  else if (b.dataset.name) { askFirstName(b.dataset.name); }
+  else if (b.dataset.rename) { askRename(b.dataset.rename, true); }
   else if (b.dataset.select) { b.disabled = true; say('데려오는 중…'); call('select', [b.dataset.select], renderAimons, function () { b.disabled = false; }); }
   else if (b.id === 'addAimon') {
-    var ln = $('addLine').value, fm = $('addForm').value;
+    var ln = $('addLine').value, fm = $('addForm').value, nm = $('addName').value;
     b.disabled = true; say('추가하는 중…');
-    call('adminAdd', [ln, fm], adminRefresh, function () { b.disabled = false; });
+    call('adminAdd', [ln, fm, nm], adminRefresh, function () { b.disabled = false; });
   }
   else if (b.dataset.stat) { busy = true; b.disabled = true; call('allocate', [b.dataset.stat, 1], function (s) { busy = false; b.disabled = false; render(s); }, function () { busy = false; b.disabled = false; refresh(); }); }
   else if (b.dataset.summon) { b.disabled = true; say('소환하는 중…'); call('summon', [b.dataset.summon], function (s) { b.disabled = false; render(s); say('곧 나타나요.'); }, function () { b.disabled = false; }); }

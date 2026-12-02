@@ -102,6 +102,7 @@
 #define TAILMON_TIMER             203 // on g_main_wnd: renew and periodic checks (tailmon_presence.c)
 #define RECORD_TIMER              204 // on g_main_wnd: the recording indicator's clock (recorder.c)
 #define PACK_TIMER                205 // on g_main_wnd: a retry after a failed pack download (aimon_packs.c)
+#define UPDATE_TIMER              206 // on g_main_wnd: the silent update check (update.c update_auto_check)
 
 // ---------------------------------------------------------------------------
 // Keys
@@ -617,6 +618,12 @@ int  secretary_presence_state(char *buf, int cap);      // length of a JSON obje
 BOOL secretary_presence_hidden(void);           // she is hidden by a leave (or was never shown)
 BOOL secretary_presence_offscreen(void);        // hidden and the walk off is over: nothing of her is on screen
 void secretary_presence_recall(void);          // hers and shown, but nothing of her on a monitor: walk her back in
+DWORD *secretary_still_picture(int *width, int *height); // the shown form's standing drawing (malloc'd BGRA), or NULL
+
+// aimon_widget.c: the summon widget, a small orb on screen while she is on another device; a press summons her here
+// (Kim 2026-12-03: "leave small modern designed widget on the screen when not on the screen"). UI thread.
+void aimon_widget_init(void);       // after secretary_init and tailmon_presence_start
+void aimon_widget_shutdown(void);   // before secretary_shutdown
 
 // tailmon_presence.c: the pet on one device at a time across this account's PCs
 // and phone (the Aimon server's presence document). Fail closed: she shows only while
@@ -633,6 +640,7 @@ void tailmon_presence_on_timer(void);       // TAILMON_TIMER: renew and periodic
 void tailmon_presence_send(void);           // tray "send to phone": send her to the phone
 void tailmon_presence_summon(void);         // tray / bubble "Aimon 소환": bring her to this PC
 BOOL tailmon_presence_can_summon(void);     // signed in (on this PC already: she walks back in if off screen)
+BOOL tailmon_presence_elsewhere(void);      // she is not on this PC (another device, parked, nobody): the widget shows
 void tailmon_presence_offscreen(void);      // secretary.c: the walk off ended (release her to the next holder)
 void tailmon_presence_menu_changed(void);   // the tray menu's state changed: publish it soon
 BOOL tailmon_presence_can_send(void);       // active and this PC owns her
@@ -885,6 +893,9 @@ void snippet_insert(const WCHAR *text);
 // running exe is renamed to "<exe>.old", the download takes its name, and the
 // new process starts with --updated, then this one quits.
 void update_start(void);
+void update_auto_start(void);   // the silent update: first check 2 min after start, then every 3 h (UPDATE_TIMER)
+void update_on_timer(void);     // UPDATE_TIMER
+void aimon_sha256_hex(const void *data, size_t n, char out[65]); // aimon_packs.c: lowercase hex
 void update_on_done(WPARAM result);     // WM_APP_UPDATE_DONE
 BOOL update_running(void);              // a download is in progress
 BOOL update_restarted(void);            // this process was started with --updated

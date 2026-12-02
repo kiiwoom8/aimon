@@ -264,6 +264,7 @@ struct TmCore {
     DWORD teleport_started;
     int teleport_from; /* the out-timeline position (ms) when this direction started (a reversal continues it) */
     int gone;
+    int morph;       /* a form switch (tm_core_morph_out): the out-timeline ends held invisible, not gone */
     TmFrame last_picture; /* a departure dissolves the exact drawing on screen */
 
     /* saved-state / handoff helper */
@@ -3315,7 +3316,8 @@ void tm_core_tick(TmCore *c, TmFrame *out)
 {
     DWORD now = tm_now(c);
     int u = c->teleport ? teleport_u(c, now) : 0, fx = -1;
-    if (c->teleport < 0 && u >= TM_TELEPORT_FX_MS) tm_core_vanish(c);
+    /* a form switch holds the faded-out picture until the host swaps the pack (tm_core_morph_ready) */
+    if (c->teleport < 0 && u >= TM_TELEPORT_FX_MS && !c->morph) tm_core_vanish(c);
     if (c->teleport > 0 && u <= 0) {
         c->teleport = 0;
         c->pet_motion.last_frame = now;
@@ -3351,6 +3353,10 @@ void tm_core_leave(TmCore *c)
 {
     DWORD now;
     tm_ensure_started(c);
+    if (c->morph) {   /* leaving the device during a form switch: the out-timeline now ends in vanish */
+        c->morph = 0;
+        if (c->teleport < 0) return;
+    }
     if (c->gone || c->teleport < 0) return;
     now = tm_now(c);
     c->teleport_from = c->teleport ? teleport_u(c, now) : 0;
@@ -3365,6 +3371,7 @@ void tm_core_vanish(TmCore *c)
     cancel_transfer_input(c);
     c->teleport = 0;
     c->gone = 1;
+    c->morph = 0;
     c->last_picture.visible = 0;
 }
 
@@ -3373,6 +3380,7 @@ void tm_core_arrive(TmCore *c, int edge)
     DWORD now;
     int u;
     tm_ensure_started(c);
+    c->morph = 0;
     if (c->teleport > 0) return;
     now = tm_now(c);
     u = c->teleport < 0 ? teleport_u(c, now) : TM_TELEPORT_FX_MS;
@@ -3405,6 +3413,48 @@ void tm_core_resume_here(TmCore *c)
     c->pet_motion.last_frame = now;
     c->teleport = 0;
     c->gone = 0;
+    c->morph = 0;
+}
+
+/* A form switch with the teleport (Kim 2026-12-03: every Aimon teleports with the effect): the old form teleports
+ * out where she stands and stays faded out (not gone: she is still on this device); once tm_core_morph_ready says so
+ * the host loads the new form's pack and calls tm_core_morph_in, which teleports the new form in at the same anchor.
+ * Not shown here (gone) or already leaving the device: no effect, ready at once, and morph_in leaves her as she is. */
+void tm_core_morph_out(TmCore *c)
+{
+    DWORD now;
+    tm_ensure_started(c);
+    if (c->gone || c->morph || c->teleport < 0) { if (c->gone) c->morph = 1; return; }
+    now = tm_now(c);
+    c->teleport_from = c->teleport ? teleport_u(c, now) : 0;
+    c->teleport_started = now;
+    c->teleport = -1;
+    c->morph = 1;
+    cancel_transfer_input(c);
+}
+
+int tm_core_morphing(const TmCore *c) { return c && c->morph; }
+
+/* the shown form's standing drawing (the first of its standing loop: idle_breath, or egg_idle), -1 without species */
+int tm_core_still_frame(const TmCore *c)
+{
+    if (!c || !c->species || c->species->idle < 0) return -1;
+    return (int)c->species->clip[c->species->idle].first;
+}
+
+int tm_core_morph_ready(TmCore *c)
+{
+    if (!c || !c->morph) return 0;
+    if (c->gone || !c->last_picture.visible) return 1;
+    return c->teleport < 0 && teleport_u(c, tm_now(c)) >= TM_TELEPORT_FX_MS;
+}
+
+void tm_core_morph_in(TmCore *c)
+{
+    int was = c->morph, gone = c->gone;
+    c->morph = 0;
+    if (!was || gone) return;
+    tm_core_arrive(c, -1);
 }
 
 /* ---- state handoff (JSON) ---- */

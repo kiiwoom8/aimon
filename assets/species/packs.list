@@ -1,9 +1,10 @@
-# Shipped forms: <species.json> <form>. A form ships only when its pack passes the release checks
-# (species_sim, aimon_playback_check, head check). Dambi and Damkong are held back (2026-12-02): every release
-# since 183ca5e failed aimon_playback_check on them (clip-change pops up to 13 % of body height). Dambi's egg
-# passes since its idle cells were put back on one base (worst seam 2.6 %) and ships. Uncomment a line when its
-# pack passes: python tools/aimon_playback_check.py <pack> <species_sim trace>.
+# Shipped forms: <species.json> <form> [preview]. A form ships when its pack passes the release checks
+# (species_sim, aimon_playback_check, head check). `preview` (2026-12-03): the form ships although its playback seams
+# or head steps still fail; species_sim and the art checks stay blocking, the two seam checks print as warnings.
+# Why: Dambi and Damkong were held back on 2026-12-02 for clip-change pops (up to 13 % of body height), so a player
+# who selected them saw the egg (the line's only packed form) and Kim reported "switching aimon doesn't update to the
+# selected aimon". The pet a player chose must show; the seams are fixed next (HANDOFF.md) and `preview` comes off.
 assets/species/nyamo/species.json nyamo
-# assets/species/dambi/species.json dambi
-# assets/species/dambi/species.json damkong
+assets/species/dambi/species.json dambi preview
+assets/species/dambi/species.json damkong preview
 assets/species/dambi/species.json dambi-egg

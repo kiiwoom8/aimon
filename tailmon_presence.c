@@ -1299,6 +1299,13 @@ BOOL tailmon_presence_can_summon(void)
     return g_inited && g_active;
 }
 
+// The summon widget (aimon_widget.c): she is on another device, parked, or with nobody, and nothing of her is on
+// this PC's screen. False until the server answered (no flash of the widget at start) and while she is coming here.
+BOOL tailmon_presence_elsewhere(void)
+{
+    return g_inited && g_active && g_got_reply && (!g_owner || g_parked) && secretary_presence_offscreen();
+}
+
 void tailmon_presence_send(void)
 {
     if (!g_inited || !tailmon_presence_can_send()) return;

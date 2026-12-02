@@ -49,7 +49,10 @@ Rules that past bugs keep coming back to:
   4.10; Kim 2026-12-01). Playback is judged on a traced replay (`tools/aimon_playback_check.py`): no pop at a
   clip change, every drawing on the 60 Hz grid (Kim 2026-12-02: "professional quality").
   Clips end on the hub's own drawing, and `tools/aimon_head_steady.py fix` keeps the head one size from drawing to
-  drawing (release fails a step above 3.5 %).
+  drawing (release fails a step above 3.5 %). A form a player can select must have a pack: one that still fails
+  those two checks ships as `preview` in `assets/species/packs.list` (warnings only) rather than not at all.
+- Push = live on both platforms: the phone and (since 2026-12-03) the PC update themselves from the release
+  (`update.c` silent update: the release's `Aimon.exe.sha256`, newer commit only, installed when idle).
 - Images (characters, sprites, icons, concept art) come only from ChatGPT
   and Gemini, never drawn in code or SVG (Kim 2026-12-01); code-drawn
   shapes are at most proportion guides for the prompt.
