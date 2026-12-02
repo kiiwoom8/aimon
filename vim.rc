@@ -42,3 +42,4 @@ END
 NYAMO_PACK RCDATA "assets/species/nyamo/pack/nyamo.vtm"
 NYAMO_CLIPS RCDATA "assets/species/nyamo/pack/nyamo.clips"
 TELEPORT_FX RCDATA "assets/effects/teleport/teleport.png"
+EVOLVE_FX RCDATA "assets/effects/evolve/evolve.png"

@@ -217,6 +217,24 @@ the window keeps the pivot fixed and grows upwards and outwards from the ground 
 evolution (docs/SPECIES.md 4); the device that holds the pet plays it, the other devices show the new form the
 next time she arrives.
 
+**On screen (shipped 2026-12-03, Kim: "add awesome evolution effect for aimon").** Until forms draw their own
+`evolve_out` / `evolve_in` clips, the core plays the evolution on any drawing with the effects layer
+(`tm_core_evolve_out`, then the same `tm_core_morph_ready` / `tm_core_morph_in` as a form switch):
+
+| Part | Time | Body | Effect (`assets/effects/evolve/evolve.png`, 16 drawings) |
+|---|---|---|---|
+| Out | 0-1,500 ms | her drawing frozen; tinted toward a white silhouette (`TmFrame.white`) in pulses whose rate rises 1.5 -> 9 Hz over a smoothstep base, solid white at the end | 0-8: ground ring, rising motes, light ribbons, a cocoon, the flash |
+| Hold | until the pack is in | solid white | 8 (the flash) |
+| In | 0-1,400 ms | the new form's stand loop on the same anchor, white for 160 ms then colour back over 900 ms; size from the old canvas height to its own over 800 ms (`TmFrame.scale` about `scale_ox/oy` = its pivot) | 9-15: shockwave ring, shards, falling sparkles |
+
+A host decides it is an evolution when whoami names the same pet id (`aimon.id`) at a higher stage than its last
+read (PC `secretary_set_active_form`, phone `TailmonService.notePet`); another pet is a switch (teleport). Off
+screen the pack swaps without it. A leave mid-evolution teleports her out as she is. The sheet came from ChatGPT
+(web, 2026-12-03; `source/evolve-sheet-chatgpt.png`, 4x4, light on black; the flash and burst cells were redrawn
+once so no light touches a cell edge), cut by `tools/aimon_fx_sheet.py --grid 4x4`. `tools/species_sim.c`
+`check_evolve` checks the timeline for every shipped form. Effects are not forms: the 1,000-image minimum does not
+apply.
+
 ## 8. Producing the art
 
 **Motion comes from Gemini video (Kim, 2026-12-03: "wow perfect! go with it").** ChatGPT draws the hub and key

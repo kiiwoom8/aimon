@@ -530,7 +530,7 @@ void secretary_shutdown(void);
 void secretary_config_changed(void);
 // The active Aimon (docs/SPECIES.md 8): whoami/status give the form, the presence cares about exp. The UI thread
 // asks aimon_packs.c to fetch a form's pack on demand and, once it is cached, swaps the pet in place.
-void secretary_set_active_form(const char *form, const char *line, int stage);
+void secretary_set_active_form(const char *form, const char *line, int stage, const char *pet);
 void secretary_apply_pack(const char *form, const void *pack, size_t pack_len, const char *clips, size_t clips_len);
 const char *secretary_active_form(void);       // the form the pet shows now ("nyamo" before any answer)
 const char *secretary_requested_form(void);    // the form wanted from the account (the swap target once ready)

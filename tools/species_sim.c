@@ -224,6 +224,86 @@ static int check_morph(TmCore *core, const char *clips, size_t clips_len)
     return 1;
 }
 
+/* Evolution on screen (tm_core_evolve_out, docs/ANIMATION.md 7): out, her drawing stays, the white rises in pulses
+   that come faster to a solid silhouette while the evolution effect runs 0..8, held white at the flash until the pack
+   is in; in, the new form stays on the same anchor, its white only falls, its size only grows to 1000, the effect
+   runs 9..15, and it ends as an ordinary frame. A leave during it ends gone. */
+static int check_evolve(TmCore *core, const char *clips, size_t clips_len)
+{
+    TmFrame frame, held;
+    int t, fx = -1, seen = 0, white = 0, peaks = 0, rising = 0, scale = 0, limit = TM_EVOLVE_OUT_MS / 16 + 4;
+    tm_core_set_position(core, SCREEN_W / 3, 480);
+    sim_now += 500;
+    tm_core_tick(core, &held);
+    if (!held.visible) { puts("FAIL: evolve: she was not shown before it"); return 0; }
+    tm_core_evolve_out(core);
+    if (!tm_core_evolving(core) || !tm_core_morphing(core)) { puts("FAIL: evolve: it did not start"); return 0; }
+    for (t = 0; t < limit && !tm_core_morph_ready(core); ++t) {
+        sim_now += 16;
+        tm_core_tick(core, &frame);
+        if (!frame.visible || frame.opacity != 255 || frame.fx_sheet != TM_FX_EVOLVE || frame.fx < 0 ||
+            frame.fx < fx || frame.fx > TM_EVOLVE_FX_PEAK || frame.frame != held.frame || frame.scale != 1000 ||
+            frame.walk_at_x != held.walk_at_x || frame.walk_at_y != held.walk_at_y) {
+            printf("FAIL: evolve out tick %d: visible %d, opacity %d, sheet %d, effect %d -> %d, drawing %u vs %u, "
+                   "scale %d\n", t, frame.visible, frame.opacity, frame.fx_sheet, fx, frame.fx, frame.frame, held.frame,
+                   frame.scale); return 0;
+        }
+        if (frame.white > white) rising = 1;
+        else if (frame.white < white && rising) { ++peaks; rising = 0; }
+        if (frame.fx != fx) ++seen;
+        fx = frame.fx; white = frame.white;
+    }
+    sim_now += 16;
+    tm_core_tick(core, &frame);
+    if (!tm_core_morph_ready(core) || frame.white != 255 || frame.fx != TM_EVOLVE_FX_PEAK ||
+        seen < TM_EVOLVE_FX_PEAK + 1 || peaks < 5) {
+        printf("FAIL: evolve out: ready %d, white %d, effect %d, %d effect drawings, %d pulses\n",
+               tm_core_morph_ready(core), frame.white, frame.fx, seen, peaks); return 0;
+    }
+    sim_now += 300;   /* the host is slow to load the new pack: she stays white at the flash */
+    tm_core_tick(core, &frame);
+    if (!frame.visible || frame.white != 255 || !tm_core_morphing(core)) { puts("FAIL: evolve: the hold ended"); return 0; }
+    if (!tm_core_load_species(core, clips, clips_len)) { puts("FAIL: evolve: the new clip table did not load"); return 0; }
+    tm_core_morph_in(core);
+    white = 255; fx = TM_EVOLVE_FX_PEAK; seen = 0; scale = 0;
+    for (t = 0; t < TM_EVOLVE_IN_MS / 16 + 4; ++t) {
+        sim_now += 16;
+        tm_core_tick(core, &frame);
+        if (!tm_core_evolving(core)) break;
+        if (!frame.visible || frame.opacity != 255 || frame.white > white || frame.scale < scale ||
+            frame.scale < 250 || frame.scale > 1000 || frame.fx <= TM_EVOLVE_FX_PEAK || frame.fx < fx ||
+            frame.fx >= TM_EVOLVE_FX_FRAMES || frame.walk_at_x != held.walk_at_x || frame.walk_at_y != held.walk_at_y) {
+            printf("FAIL: evolve in tick %d: visible %d, opacity %d, white %d -> %d, scale %d -> %d, effect %d -> %d, "
+                   "anchor %d/%d vs %d/%d\n", t, frame.visible, frame.opacity, white, frame.white, scale, frame.scale,
+                   fx, frame.fx, (int)frame.walk_at_x, (int)frame.walk_at_y, (int)held.walk_at_x, (int)held.walk_at_y);
+            return 0;
+        }
+        if (frame.fx != fx) ++seen;
+        fx = frame.fx; white = frame.white; scale = frame.scale;
+    }
+    if (tm_core_evolving(core) || tm_core_morphing(core) || !frame.visible || frame.fx >= 0 || frame.white ||
+        frame.scale != 1000 || frame.opacity != 255 || seen < TM_EVOLVE_FX_FRAMES - TM_EVOLVE_FX_PEAK - 2 || white > 8) {
+        printf("FAIL: evolve in: still %d, effect %d, white %d (last %d), scale %d, %d effect drawings\n",
+               tm_core_evolving(core), frame.fx, frame.white, white, frame.scale, seen); return 0;
+    }
+    /* another device takes her mid-evolution: she teleports out and ends gone, the switch is off */
+    tm_core_evolve_out(core);
+    sim_now += 400;
+    tm_core_tick(core, &frame);
+    tm_core_leave(core);
+    sim_now += TM_TELEPORT_FX_MS + 16;
+    tm_core_tick(core, &frame);
+    if (frame.visible || tm_core_morphing(core) || tm_core_evolving(core)) {
+        puts("FAIL: evolve: a leave during it left her shown"); return 0;
+    }
+    tm_core_resume_here(core);
+    tm_core_tick(core, &frame);
+    printf("evolve: %d ms out (%d white pulses) + %d ms in, %d effect drawings, same anchor, held at the flash while "
+           "the pack loads; leave mid-evolution ends gone\n", TM_EVOLVE_OUT_MS, peaks, TM_EVOLVE_IN_MS,
+           TM_EVOLVE_FX_FRAMES);
+    return 1;
+}
+
 /* An open bubble: she stops where she is and stays put until it closes, not one pixel more (Kim 2026-12-02: "when
    menu is opened (chat bubble), don't let aimon move around"; 2026-12-03: the 8-69 px brake was still moving). */
 static int check_bubble(TmCore *core)
@@ -387,6 +467,7 @@ int main(int argc, char **argv)
         if (walk && !check_bubble(core)) ++failures;
     }
     if (!check_morph(core, clips_text, csize)) ++failures;
+    if (!check_evolve(core, clips_text, csize)) ++failures;
     if (trace) fclose(trace);
     printf(failures ? "FAILED\n" : "PASSED\n");
     return failures ? 1 : 0;

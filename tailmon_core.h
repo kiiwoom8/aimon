@@ -221,7 +221,11 @@ typedef struct {
 typedef struct {
     int visible;                 /* 0 = draw nothing; the host may now release */
     int opacity;                 /* 0..255, applied to the whole sprite at its usual size */
-    int fx;                      /* teleport effect drawing to draw over her (0..TM_TELEPORT_FX_FRAMES-1), -1 none */
+    int fx;                      /* effect drawing to draw over her from sheet fx_sheet, -1 none */
+    int fx_sheet;                /* TM_FX_TELEPORT (0..TM_TELEPORT_FX_FRAMES-1) or TM_FX_EVOLVE (0..TM_EVOLVE_FX_FRAMES-1) */
+    int white;                   /* 0..255: tint the body toward a white silhouette (rgb -> alpha), evolution only */
+    int scale;                   /* body size in 1/1000 of the cell, drawn about (scale_ox, scale_oy); 1000 = as is */
+    int scale_ox, scale_oy;      /* the scale origin in 1/1000 of the cell (her ground point) */
     int32_t x, y;                /* window top-left in px (= at or left of walk) */
     int32_t walk_at_x, walk_at_y;/* the pixel anchor: place the window here (it
                                     follows walks and drags) and feed the placed
@@ -395,6 +399,21 @@ void tm_core_morph_out(TmCore *core);
 int tm_core_morphing(const TmCore *core);
 int tm_core_morph_ready(TmCore *core);
 void tm_core_morph_in(TmCore *core);
+/* Evolution on screen (an egg hatches, a baby becomes the partner; docs/ANIMATION.md 7): called instead of morph_out
+   when the same pet reached a higher stage. The out part (TM_EVOLVE_OUT_MS) freezes her drawing, tints it toward a
+   white silhouette in faster and faster pulses and gathers the evolution effect (TM_FX_EVOLVE drawings 0..8) up to a
+   flash; she is held there, white, until morph_ready. morph_in then plays the in part (TM_EVOLVE_IN_MS): the new form
+   in its stand loop grows from the old form's height to its own (smoothstep) and its colour comes back under the burst
+   (drawings 9..15). morphing / morph_ready / morph_in and the cancels are the same as for morph_out. Already
+   teleporting: an ordinary morph_out. */
+#define TM_FX_TELEPORT 0
+#define TM_FX_EVOLVE 1
+#define TM_EVOLVE_FX_FRAMES 16
+#define TM_EVOLVE_FX_PEAK 8
+#define TM_EVOLVE_OUT_MS 1500
+#define TM_EVOLVE_IN_MS 1400
+void tm_core_evolve_out(TmCore *core);
+int tm_core_evolving(const TmCore *core);
 /* The shown form's standing drawing as a pack frame index (paint it with tm_motion_paint), -1 without species: the
    summon widget's picture of her while she is on another device. */
 int tm_core_still_frame(const TmCore *core);

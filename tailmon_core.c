@@ -265,6 +265,9 @@ struct TmCore {
     int teleport_from; /* the out-timeline position (ms) when this direction started (a reversal continues it) */
     int gone;
     int morph;       /* a form switch (tm_core_morph_out): the out-timeline ends held invisible, not gone */
+    int evolve;      /* evolution on screen (tm_core_evolve_out): 1 gathering, 2 held white for the swap, 3 revealing */
+    DWORD evolve_started;
+    int evolve_old_h;  /* the old form's canvas height: the new one grows from it */
     TmFrame last_picture; /* a departure dissolves the exact drawing on screen */
 
     /* saved-state / handoff helper */
@@ -3314,10 +3317,98 @@ static int teleport_opacity(int u)
     return clamp((int)lround(255.0 * k * k * (3.0 - 2.0 * k)), 1, 254);
 }
 
+/* Evolution on screen (Kim 2026-12-03: "add awesome evolution effect for aimon"; docs/ANIMATION.md 7). Out: her
+ * drawing freezes and turns into a white silhouette in pulses that come faster and faster (1.5 Hz to 9 Hz) while the
+ * evolution effect gathers round her (drawings 0..8, 8 = the flash), held white at the flash until the host has the
+ * new pack in. In: the new form, in its stand loop, starts white at the old form's height, grows to its own over
+ * 800 ms (smoothstep, from her ground point; docs/ANIMATION.md 7 asks at least 600 ms) and gets its colour back under
+ * the burst (drawings 9..15). Elapsed time drives it, like the teleport. */
+#define TM_EVOLVE_GROW_MS 800
+#define TM_EVOLVE_WHITE_HOLD 160
+#define TM_EVOLVE_WHITE_FADE 900
+
+static double smooth01(double k)
+{
+    if (k <= 0.0) return 0.0;
+    if (k >= 1.0) return 1.0;
+    return k * k * (3.0 - 2.0 * k);
+}
+
+static int evolve_white_out(int t)
+{
+    const double tau = 6.283185307179586, f0 = 1.5, f1 = 9.0, len = TM_EVOLVE_OUT_MS / 1000.0;
+    double sec = t / 1000.0, k = (double)t / TM_EVOLVE_OUT_MS, base, pulse, w;
+    if (k >= 1.0) return 255;
+    base = smooth01((k - 0.08) / 0.9);                          /* the steady white under the pulses */
+    pulse = 0.5 - 0.5 * cos(tau * (f0 * sec + (f1 - f0) * sec * sec / (2.0 * len)));   /* frequency rises f0 -> f1 */
+    w = base + (1.0 - base) * 0.85 * pulse * smooth01(k * 4.0);
+    return clamp((int)lround(255.0 * w), 0, 255);
+}
+
+static int evolve_white_in(int t)
+{
+    if (t <= TM_EVOLVE_WHITE_HOLD) return 255;
+    return clamp((int)lround(255.0 * (1.0 - smooth01((double)(t - TM_EVOLVE_WHITE_HOLD) / TM_EVOLVE_WHITE_FADE))),
+                 0, 255);
+}
+
+/* the new form's height through the in part, in 1/1000 of its cell: from the old form's height, never above its own */
+static int evolve_scale_in(TmCore *c, int t)
+{
+    int to = c->species ? c->species->canvas_h : 0, from = 1000;
+    if (to > 0 && c->evolve_old_h > 0 && c->evolve_old_h < to) from = clamp(c->evolve_old_h * 1000 / to, 250, 1000);
+    return clamp(from + (int)lround((1000 - from) * smooth01((double)t / TM_EVOLVE_GROW_MS)), 250, 1000);
+}
+
+/* fills `out` while she evolves; 0 when the in part has just ended (the ordinary tick takes over) */
+static int evolve_tick(TmCore *c, DWORD now, TmFrame *out)
+{
+    int t = (int)(now - c->evolve_started);
+    if (t < 0) t = 0;
+    if (c->evolve == 3 && t >= TM_EVOLVE_IN_MS) {
+        c->evolve = 0;
+        c->pet_motion.last_frame = now;
+        return 0;
+    }
+    if (c->evolve < 3) {
+        if (t >= TM_EVOLVE_OUT_MS) c->evolve = 2;
+        if (c->last_picture.visible) {
+            *out = c->last_picture;
+            out->pinned = 0;
+        } else {
+            tm_life_frame(c, out);
+            if (out->visible) c->last_picture = *out;
+        }
+        out->white = evolve_white_out(t);
+        out->scale = 1000;
+        out->fx = t >= TM_EVOLVE_OUT_MS ? TM_EVOLVE_FX_PEAK
+                                        : clamp(t * (TM_EVOLVE_FX_PEAK + 1) / TM_EVOLVE_OUT_MS, 0, TM_EVOLVE_FX_PEAK);
+    } else {
+        tm_life_frame(c, out);
+        if (out->visible) c->last_picture = *out;
+        out->white = evolve_white_in(t);
+        out->scale = evolve_scale_in(c, t);
+        out->fx = clamp(TM_EVOLVE_FX_PEAK + 1 + t * (TM_EVOLVE_FX_FRAMES - TM_EVOLVE_FX_PEAK - 1) / TM_EVOLVE_IN_MS,
+                        TM_EVOLVE_FX_PEAK + 1, TM_EVOLVE_FX_FRAMES - 1);
+    }
+    out->scale_ox = 500;
+    out->scale_oy = 1000;
+    if (c->species && c->species->canvas_w > 0 && c->species->canvas_h > 0) {
+        out->scale_ox = clamp(c->species->pivot_x * 1000 / c->species->canvas_w, 0, 1000);
+        out->scale_oy = clamp(c->species->pivot_y * 1000 / c->species->canvas_h, 0, 1000);
+    }
+    out->opacity = out->visible ? 255 : 0;
+    out->fx_sheet = TM_FX_EVOLVE;
+    if (!out->visible) out->fx = -1;
+    return 1;
+}
+
 void tm_core_tick(TmCore *c, TmFrame *out)
 {
     DWORD now = tm_now(c);
-    int u = c->teleport ? teleport_u(c, now) : 0, fx = -1;
+    int u, fx = -1;
+    if (c->evolve && evolve_tick(c, now, out)) return;
+    u = c->teleport ? teleport_u(c, now) : 0;
     /* a form switch holds the faded-out picture until the host swaps the pack (tm_core_morph_ready) */
     if (c->teleport < 0 && u >= TM_TELEPORT_FX_MS && !c->morph) tm_core_vanish(c);
     if (c->teleport > 0 && u <= 0) {
@@ -3336,6 +3427,11 @@ void tm_core_tick(TmCore *c, TmFrame *out)
     }
     out->opacity = out->visible ? teleport_opacity(u) : 0;
     out->fx = out->visible ? fx : -1;
+    out->fx_sheet = TM_FX_TELEPORT;
+    out->white = 0;
+    out->scale = 1000;
+    out->scale_ox = 500;
+    out->scale_oy = 1000;
 }
 
 static void cancel_transfer_input(TmCore *c)
@@ -3355,6 +3451,7 @@ void tm_core_leave(TmCore *c)
 {
     DWORD now;
     tm_ensure_started(c);
+    c->evolve = 0;    /* leaving mid-evolution: she teleports out as she is */
     if (c->morph) {   /* leaving the device during a form switch: the out-timeline now ends in vanish */
         c->morph = 0;
         if (c->teleport < 0) return;
@@ -3374,23 +3471,13 @@ void tm_core_vanish(TmCore *c)
     c->teleport = 0;
     c->gone = 1;
     c->morph = 0;
+    c->evolve = 0;
     c->last_picture.visible = 0;
 }
 
-void tm_core_arrive(TmCore *c, int edge)
+/* a form just shown (arrive, evolution): its standing loop, or lying when she is sleepy */
+static void start_rest_loop(TmCore *c, DWORD now)
 {
-    DWORD now;
-    int u;
-    tm_ensure_started(c);
-    c->morph = 0;
-    if (c->teleport > 0) return;
-    now = tm_now(c);
-    u = c->teleport < 0 ? teleport_u(c, now) : TM_TELEPORT_FX_MS;
-    /* Normally use the transferred position normalized to the destination's
-       work area. An explicit edge still selects its in-bounds landing spot. */
-    if (edge == 0) c->anchor.x = c->work.left + tm_px(c, 40);
-    if (edge == 1) c->anchor.x = c->work.right - c->sprite.size.cx - tm_px(c, 40);
-    tm_core_resume_here(c);
     if (c->species) {
         struct TmSpecies *s = c->species;
         int hub = sleepy_state(c) ? HUB_LIE : HUB_STAND;
@@ -3401,6 +3488,24 @@ void tm_core_arrive(TmCore *c, int edge)
             sp_start(c, s, loop, now);
         }
     }
+}
+
+void tm_core_arrive(TmCore *c, int edge)
+{
+    DWORD now;
+    int u;
+    tm_ensure_started(c);
+    c->morph = 0;
+    c->evolve = 0;
+    if (c->teleport > 0) return;
+    now = tm_now(c);
+    u = c->teleport < 0 ? teleport_u(c, now) : TM_TELEPORT_FX_MS;
+    /* Normally use the transferred position normalized to the destination's
+       work area. An explicit edge still selects its in-bounds landing spot. */
+    if (edge == 0) c->anchor.x = c->work.left + tm_px(c, 40);
+    if (edge == 1) c->anchor.x = c->work.right - c->sprite.size.cx - tm_px(c, 40);
+    tm_core_resume_here(c);
+    start_rest_loop(c, now);
     c->teleport_from = u;
     c->teleport_started = now;
     c->teleport = 1;
@@ -3416,6 +3521,7 @@ void tm_core_resume_here(TmCore *c)
     c->teleport = 0;
     c->gone = 0;
     c->morph = 0;
+    c->evolve = 0;
 }
 
 /* A form switch with the teleport (Kim 2026-12-03: every Aimon teleports with the effect): the old form teleports
@@ -3448,16 +3554,47 @@ int tm_core_morph_ready(TmCore *c)
 {
     if (!c || !c->morph) return 0;
     if (c->gone || !c->last_picture.visible) return 1;
+    if (c->evolve) return (int)(tm_now(c) - c->evolve_started) >= TM_EVOLVE_OUT_MS;
     return c->teleport < 0 && teleport_u(c, tm_now(c)) >= TM_TELEPORT_FX_MS;
 }
 
 void tm_core_morph_in(TmCore *c)
 {
-    int was = c->morph, gone = c->gone;
+    int was = c->morph, gone = c->gone, evolving = c->evolve;
+    DWORD now;
     c->morph = 0;
+    c->evolve = 0;
     if (!was || gone) return;
-    tm_core_arrive(c, -1);
+    if (!evolving) {
+        tm_core_arrive(c, -1);
+        return;
+    }
+    /* the new form comes out of the white where the old one stood, and stays there while it is revealed */
+    now = tm_now(c);
+    tm_core_resume_here(c);
+    start_rest_loop(c, now);
+    if (c->pet_motion.state == PET_WAIT && (LONG)(c->pet_motion.next - (now + TM_EVOLVE_IN_MS + 600)) < 0)
+        c->pet_motion.next = now + TM_EVOLVE_IN_MS + 600;
+    c->last_picture.visible = 0;
+    c->evolve = 3;
+    c->evolve_started = now;
 }
+
+void tm_core_evolve_out(TmCore *c)
+{
+    tm_ensure_started(c);
+    if (c->gone || c->morph || c->teleport) {   /* not on screen, or already switching or teleporting */
+        tm_core_morph_out(c);
+        return;
+    }
+    c->evolve_old_h = c->species ? c->species->canvas_h : 0;
+    c->evolve = 1;
+    c->evolve_started = tm_now(c);
+    c->morph = 1;
+    cancel_transfer_input(c);
+}
+
+int tm_core_evolving(const TmCore *c) { return c && c->evolve; }
 
 /* ---- state handoff (JSON) ---- */
 static size_t tm_put(char *buf, size_t cap, size_t at, const char *s)

@@ -6,6 +6,8 @@ val motionAssets = tasks.register<Sync>("stageMotionPack") {
     from(rootProject.file("../assets/species/nyamo/pack")) { include("nyamo-z.vtm", "nyamo.clips") }
     // the teleport effect strip every form shares (docs/ANIMATION.md 6, tools/aimon_fx_sheet.py)
     from(rootProject.file("../assets/effects/teleport")) { include("teleport.png") }
+    // the evolution effect strip (docs/ANIMATION.md 7)
+    from(rootProject.file("../assets/effects/evolve")) { include("evolve.png") }
     into(layout.buildDirectory.dir("generated/motionAssets"))
 }
 

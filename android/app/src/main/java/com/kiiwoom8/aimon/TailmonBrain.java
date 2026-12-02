@@ -5,6 +5,8 @@ import android.content.res.AssetManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
 import android.graphics.Rect;
 
@@ -29,13 +31,19 @@ final class TailmonBrain {
     private boolean visible;
     private Bitmap picture;
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
-    private final int[] out = new int[5];
+    private final int[] out = new int[10];
     private final AssetManager assets;
-    private Bitmap fxSheet;               // the teleport effect strip (assets teleport.png), loaded on first use
-    private boolean fxTried;
+    /* the effect strips (docs/ANIMATION.md 6, 7), loaded on first use: [0] teleport.png, [1] evolve.png */
+    private final Bitmap[] fxSheets = new Bitmap[2];
+    private final boolean[] fxTried = new boolean[2];
+    private static final String[] FX_FILES = {"teleport.png", "evolve.png"};
+    private static final int[] FX_FRAMES = {12, 16};   // tailmon_core.h TM_TELEPORT_FX_FRAMES, TM_EVOLVE_FX_FRAMES
     private int fx = -1;                  // the effect drawing over her now, -1 none
+    private int fxSheet;                  // which strip fx is from (TmFrame.fx_sheet)
+    private int white;                    // 0..255: her body tinted toward a white silhouette (evolution)
+    private int scale = 1000, scaleOx = 500, scaleOy = 1000;   // her body's size in 1/1000 and its origin (ground)
     private final Paint fxPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
-    private static final int FX_FRAMES = 12;   // tailmon_core.h TM_TELEPORT_FX_FRAMES
+    private final Rect bodyDst = new Rect();
     private final Rect work = new Rect(), screen = new Rect();
     private int pressX, pressY, startX, startY;
     private String form = "nyamo";
@@ -172,7 +180,7 @@ final class TailmonBrain {
      *  pack in once she has faded, then the new form teleports in where she stood (Kim 2026-12-03: every Aimon
      *  teleports with the effect); off screen the pack goes in at once. False when the pack cannot be read (the
      *  current pet stays; the next form check retries). */
-    boolean beginSwap(Context c, String to, boolean onScreen) {
+    boolean beginSwap(Context c, String to, boolean onScreen, boolean evolve) {
         if (core == 0) return false;
         if (to.equals(form)) {   // back to the form she shows: a switch still waiting is called off, she comes back in
             if (pending != null) {
@@ -188,7 +196,8 @@ final class TailmonBrain {
         pending = pack;
         pendingForm = to;
         if (onScreen && visible) {
-            nMorphOut(core);
+            if (evolve) nEvolveOut(core);   // the same pet grew a stage (docs/ANIMATION.md 7)
+            else nMorphOut(core);
             return true;
         }
         return stepSwap();
@@ -259,10 +268,23 @@ final class TailmonBrain {
             paint.setAlpha(out[3]);
             changed = true;
         }
-        if (fx != out[4]) {
+        if (fx != out[4] || fxSheet != out[5] || white != out[6] || scale != out[7]) {
             fx = out[4];
+            fxSheet = out[5];
             changed = true;
         }
+        if (white != out[6]) {
+            white = out[6];
+            if (white <= 0) paint.setColorFilter(null);
+            else {   // rgb toward 255, alpha kept: the drawing turns into a white silhouette
+                float k = white / 255f, keep = 1f - k, add = 255f * k;
+                paint.setColorFilter(new ColorMatrixColorFilter(new ColorMatrix(new float[]{
+                        keep, 0, 0, 0, add, 0, keep, 0, 0, add, 0, 0, keep, 0, add, 0, 0, 0, 1, 0})));
+            }
+        }
+        scale = out[7] > 0 ? out[7] : 1000;
+        scaleOx = out[8];
+        scaleOy = out[9];
         return changed;
     }
 
@@ -323,27 +345,37 @@ final class TailmonBrain {
     String state() { return core != 0 ? nSave(core) : ""; }
 
     void draw(Canvas canvas, int cw, int ch) {
-        if (picture != null) canvas.drawBitmap(picture, null, new Rect(0, 0, cw, ch), paint);
-        if (fx >= 0 && teleportSheet() != null) {
-            int fw = fxSheet.getWidth() / FX_FRAMES;
+        if (picture != null) {
+            if (scale >= 1000) bodyDst.set(0, 0, cw, ch);
+            else {   // an evolving form grows from her ground point (TmFrame.scale_ox / scale_oy)
+                float k = scale / 1000f, ox = cw * scaleOx / 1000f, oy = ch * scaleOy / 1000f;
+                bodyDst.set(Math.round(ox - ox * k), Math.round(oy - oy * k),
+                        Math.round(ox + (cw - ox) * k), Math.round(oy + (ch - oy) * k));
+            }
+            canvas.drawBitmap(picture, null, bodyDst, paint);
+        }
+        Bitmap sheet = fx >= 0 ? effectSheet(fxSheet) : null;
+        if (sheet != null && fx < FX_FRAMES[fxSheet]) {
+            int fw = sheet.getWidth() / FX_FRAMES[fxSheet];
             // the cell's width, standing on its bottom edge, over her (its alpha is its brightness)
-            canvas.drawBitmap(fxSheet, new Rect(fx * fw, 0, (fx + 1) * fw, fxSheet.getHeight()),
+            canvas.drawBitmap(sheet, new Rect(fx * fw, 0, (fx + 1) * fw, sheet.getHeight()),
                     new Rect(0, ch - cw, cw, ch), fxPaint);
         }
     }
 
-    private Bitmap teleportSheet() {
-        if (!fxTried) {
-            fxTried = true;
-            try (InputStream in = assets.open("teleport.png")) {
+    private Bitmap effectSheet(int which) {
+        if (which < 0 || which >= FX_FILES.length) return null;
+        if (!fxTried[which]) {
+            fxTried[which] = true;
+            try (InputStream in = assets.open(FX_FILES[which])) {
                 BitmapFactory.Options o = new BitmapFactory.Options();
                 o.inScaled = false;
-                fxSheet = BitmapFactory.decodeStream(in, null, o);
+                fxSheets[which] = BitmapFactory.decodeStream(in, null, o);
             } catch (IOException e) {
-                fxSheet = null;   // no sheet: the teleport is a fade only
+                fxSheets[which] = null;   // no sheet: the body effect only
             }
         }
-        return fxSheet;
+        return fxSheets[which];
     }
 
     void close() {
@@ -366,6 +398,7 @@ final class TailmonBrain {
     private static native void nMove(long core, int x, int y);
     private static native boolean nStill(long core, Bitmap bitmap);
     private static native void nMorphOut(long core);
+    private static native void nEvolveOut(long core);
     private static native boolean nMorphReady(long core);
     private static native boolean nMorphing(long core);
     private static native void nMorphIn(long core);

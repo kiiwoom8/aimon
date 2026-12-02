@@ -294,6 +294,7 @@ typedef struct {
     char lines[2048];         // whoami: one UTF-8 line per device
     BOOL new_account;         // login: the PC moved into another account
     char form[40], line[40];  // form: the active Aimon's form and line (docs/SPECIES.md 8)
+    char pet[24];             // form: the active Aimon's id (the same id at a higher stage = it evolved)
     int stage;                // form: its stage (0-2 on screen)
 } AimonResult;
 
@@ -513,6 +514,7 @@ static void read_aimon(const char *resp, AimonResult *r)
     if (*p != '{') return;
     if (!jget(p, "form", r->form, sizeof(r->form))) r->form[0] = 0;
     if (!jget(p, "line", r->line, sizeof(r->line))) r->line[0] = 0;
+    if (!jget(p, "id", r->pet, sizeof(r->pet))) r->pet[0] = 0;
     r->stage = (int)(strstr(p, "\"stage\":") ? _atoi64(strstr(p, "\"stage\":") + 8) : 2);
 }
 
@@ -693,8 +695,8 @@ void aimon_on_done(LPARAM lp)
         break;
     case AIMON_RES_FORM:
         if (r->ok) {
-            if (r->form[0]) secretary_set_active_form(r->form, r->line, r->stage);
-            else secretary_set_active_form("nyamo", "nyamo", 2);   // no active pet: the bundled Nyamo
+            if (r->form[0]) secretary_set_active_form(r->form, r->line, r->stage, r->pet);
+            else secretary_set_active_form("nyamo", "nyamo", 2, "");   // no active pet: the bundled Nyamo
         } else if (r->why[0] && strcmp(r->why, "not signed in") != 0) {
             app_log(L"aimon: the active form: %hs", r->why);
         }

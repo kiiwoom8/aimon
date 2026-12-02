@@ -184,8 +184,9 @@ starts at stage 0 and grows up from there (30 lit minutes to hatch, level 5 to t
   must show; showing the line's egg instead was the bug. Take `preview` off once the seams pass.
 - Eggs (since 2026-12-02): a form whose standing loop is `egg_idle` (no `idle_breath`) plays egg mode in the core:
   it never roams, rocks in place, wobbles (`egg_wobble`) when tapped and now and then, and any pose it has no
-  drawings for shows the standing loop. Not yet: `egg_hatch` played on screen before the swap to the baby.
-- Next: the battle forms' packs for the replay view, and `egg_hatch` played before the egg-to-baby swap.
+  drawings for shows the standing loop. A hatch and a baby growing up play the on-screen evolution
+  (docs/ANIMATION.md 7, since 2026-12-03); the egg's own `egg_hatch` clip is not drawn yet.
+- Next: the battle forms' packs for the replay view, and drawn `egg_hatch` / `evolve_out` / `evolve_in` clips.
   `tools/aimon_pack_species.py` builds every form's pack; the release uploads those of `packs.list`.
 
 ## 9. In-app shop

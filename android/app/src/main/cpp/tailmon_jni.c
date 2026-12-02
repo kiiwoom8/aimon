@@ -252,7 +252,7 @@ Java_com_kiiwoom8_aimon_TailmonBrain_nTick(JNIEnv *env, jclass cls, jlong ptr, j
 {
     Host *h = (Host *)(intptr_t)ptr;
     TmFrame f;
-    jint o[5];
+    jint o[10];
     AndroidBitmapInfo info;
     void *dst;
     int changed, ok, blend, i;
@@ -260,8 +260,10 @@ Java_com_kiiwoom8_aimon_TailmonBrain_nTick(JNIEnv *env, jclass cls, jlong ptr, j
     tm_core_tick(h->core, &f);
     /* the window goes to the pixel anchor (it follows walks and drags); the core is told so */
     o[0] = f.visible; o[1] = f.walk_at_x; o[2] = f.walk_at_y; o[3] = f.opacity; o[4] = f.fx;
+    /* the effect's sheet, the white tint and the growth of an evolution (tailmon_core.h TmFrame, docs/ANIMATION.md 7) */
+    o[5] = f.fx_sheet; o[6] = f.white; o[7] = f.scale; o[8] = f.scale_ox; o[9] = f.scale_oy;
     if (f.visible) tm_core_set_pet_at(h->core, f.walk_at_x, f.walk_at_y);
-    (*env)->SetIntArrayRegion(env, out, 0, 5, o);
+    (*env)->SetIntArrayRegion(env, out, 0, 10, o);
     if (!f.visible) return 0;
     blend = f.frame2 >= 0 && f.dissolve > 0;
     changed = !h->painted || f.frame != h->frame || f.frame2 != h->frame2 || f.mirrored != h->mirrored ||
@@ -376,6 +378,15 @@ Java_com_kiiwoom8_aimon_TailmonBrain_nMorphOut(JNIEnv *env, jclass cls, jlong pt
 {
     (void)env; (void)cls;
     tm_core_morph_out(((Host *)(intptr_t)ptr)->core);
+}
+
+/* the same pet grew a stage (docs/ANIMATION.md 7): the evolution instead of the teleport; the rest of the switch is
+   the same (nMorphReady, nMorphIn) */
+JNIEXPORT void JNICALL
+Java_com_kiiwoom8_aimon_TailmonBrain_nEvolveOut(JNIEnv *env, jclass cls, jlong ptr)
+{
+    (void)env; (void)cls;
+    tm_core_evolve_out(((Host *)(intptr_t)ptr)->core);
 }
 
 JNIEXPORT jboolean JNICALL

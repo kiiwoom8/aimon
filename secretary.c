@@ -135,6 +135,11 @@ static BOOL species;
 // differ and its pack is cached, secretary_apply_pack swaps it in place; Nyamo's pack is bundled.
 static char active_form[40] = "nyamo";
 static char requested_form[40] = "nyamo";
+// Evolution on screen (docs/ANIMATION.md 7): the active pet (whoami's id) and stage the last read saw. The same pet at
+// a higher stage (an egg hatched, a baby grew up) plays the evolution instead of the teleport when its pack goes in.
+static char active_pet[24];
+static int active_stage = -1;
+static BOOL evolve_next;
 // The applied form's pack, kept so a rebuild (a monitor's DPI change or a settings reload) re-opens it, not Nyamo.
 static void *active_pack;
 static size_t active_pack_len;
@@ -2340,43 +2345,77 @@ static void tween_settle(void)
     present(pet, place_subpixel(&shown, placed_x, placed_y), pet_at, painted_opacity);
 }
 
-// The teleport effect (docs/ANIMATION.md 6, assets/effects/teleport): TM_TELEPORT_FX_FRAMES light drawings in one
-// strip, drawn over her picture while she teleports between devices. The body is scaled by her fade into fx_canvas
-// first, so the window is presented at full opacity and the light stays bright while she fades under it.
+// The device effects (docs/ANIMATION.md 6 and 7): the teleport and evolution light sheets (assets/effects/teleport,
+// assets/effects/evolve), one strip each, drawn over her picture. The body is first faded, tinted toward a white
+// silhouette (TmFrame.white, evolution) and scaled about her ground point (TmFrame.scale, the new form growing) into
+// fx_canvas, so the window is presented at full opacity and the light stays bright while she fades under it.
 static BOOL load_tailmon_sheet(const WCHAR *name, GpImage **sheet, IStream **backing);
-static GpImage *fx_sheet;
-static IStream *fx_backing;
-static BOOL fx_tried;
-static Canvas fx_canvas;
-static int painted_fx = -1;
+typedef struct {
+    const WCHAR *name;
+    int frames;
+    GpImage *sheet;
+    IStream *backing;
+    BOOL tried;
+} FxSheet;
+static FxSheet fx_sheets[2] = {{L"TELEPORT_FX", TM_TELEPORT_FX_FRAMES, NULL, NULL, FALSE},
+                               {L"EVOLVE_FX", TM_EVOLVE_FX_FRAMES, NULL, NULL, FALSE}};
+static Canvas fx_canvas, fx_body;
+static int painted_fx = -1, painted_fx_sheet, painted_white, painted_scale = 1000;
 
-static const Canvas *compose_teleport(const Canvas *body, BYTE opacity, int fx)
+static BOOL fx_needed(const TmFrame *tf)
+{
+    return tf->fx >= 0 || tf->white > 0 || (tf->scale > 0 && tf->scale != 1000);
+}
+
+static const Canvas *compose_effect(const Canvas *body, BYTE opacity, const TmFrame *tf)
 {
     UINT sw = 0, sh = 0;
-    int fw, w = body->size.cx, h = body->size.cy;
+    int fw = 0, w = body->size.cx, h = body->size.cy;
+    int white = tf->white < 0 ? 0 : tf->white > 255 ? 255 : tf->white;
+    int scale = tf->scale > 0 && tf->scale < 1000 ? tf->scale : 1000;
     size_t i, n = (size_t)w * h;
-    if (!fx_tried) {
-        fx_tried = TRUE;
-        if (!load_tailmon_sheet(L"TELEPORT_FX", &fx_sheet, &fx_backing)) {
-            fx_sheet = NULL;
-            app_log(L"secretary: no teleport effect sheet; the teleport is a fade only");
+    FxSheet *fs = tf->fx >= 0 && tf->fx_sheet >= 0 && tf->fx_sheet < 2 ? &fx_sheets[tf->fx_sheet] : NULL;
+    GpImage *sheet = NULL;
+    Canvas *dst = &fx_canvas;
+    if (fs && !fs->tried) {
+        fs->tried = TRUE;
+        if (!load_tailmon_sheet(fs->name, &fs->sheet, &fs->backing)) {
+            fs->sheet = NULL;
+            app_log(L"secretary: no %s effect sheet; the body effect only", fs->name);
         }
     }
-    if (!fx_sheet || fx < 0 || GdipGetImageWidth(fx_sheet, &sw) != Ok || GdipGetImageHeight(fx_sheet, &sh) != Ok)
-        return NULL;
-    fw = (int)sw / TM_TELEPORT_FX_FRAMES;
-    if (fw <= 0 || (fx_canvas.size.cx != w || fx_canvas.size.cy != h)) {
-        if (fw <= 0 || !make_canvas(&fx_canvas, w, h)) return NULL;
+    if (fs && fs->sheet && GdipGetImageWidth(fs->sheet, &sw) == Ok && GdipGetImageHeight(fs->sheet, &sh) == Ok &&
+        tf->fx < fs->frames && (fw = (int)sw / fs->frames) > 0)
+        sheet = fs->sheet;
+    if (!sheet && !white && scale == 1000) return NULL;
+    if ((fx_canvas.size.cx != w || fx_canvas.size.cy != h) && !make_canvas(&fx_canvas, w, h)) return NULL;
+    if (scale != 1000) {
+        if ((fx_body.size.cx != w || fx_body.size.cy != h) && !make_canvas(&fx_body, w, h)) return NULL;
+        dst = &fx_body;
     }
-    for (i = 0; i < n; ++i) {   // premultiplied: every channel scales with the fade
-        DWORD p = body->pixels[i];
-        if (opacity == 255 || !p) { fx_canvas.pixels[i] = p; continue; }
-        fx_canvas.pixels[i] = (((p >> 24) * opacity / 255) << 24) | ((((p >> 16) & 255) * opacity / 255) << 16) |
-                              ((((p >> 8) & 255) * opacity / 255) << 8) | ((p & 255) * opacity / 255);
+    for (i = 0; i < n; ++i) {   // premultiplied: white = rgb toward alpha, then every channel scales with the fade
+        DWORD p = body->pixels[i], a, r, g, b;
+        if (!p || (opacity == 255 && !white)) { dst->pixels[i] = p; continue; }
+        a = p >> 24; r = (p >> 16) & 255; g = (p >> 8) & 255; b = p & 255;
+        if (white) {
+            r += (a > r ? a - r : 0) * (DWORD)white / 255;
+            g += (a > g ? a - g : 0) * (DWORD)white / 255;
+            b += (a > b ? a - b : 0) * (DWORD)white / 255;
+        }
+        dst->pixels[i] = ((a * opacity / 255) << 24) | ((r * opacity / 255) << 16) | ((g * opacity / 255) << 8) |
+                         (b * opacity / 255);
+    }
+    if (scale != 1000) {   // the new form grows from her ground point (scale_ox, scale_oy of the cell)
+        int ox = MulDiv(w, tf->scale_ox, 1000), oy = MulDiv(h, tf->scale_oy, 1000);
+        int dw = MulDiv(w, scale, 1000), dh = MulDiv(h, scale, 1000);
+        ZeroMemory(fx_canvas.pixels, n * sizeof(DWORD));
+        if (GdipDrawImageRectRectI(fx_canvas.graphics, (GpImage *)fx_body.bitmap, ox - MulDiv(ox, scale, 1000),
+                                   oy - MulDiv(oy, scale, 1000), dw, dh, 0, 0, w, h, UnitPixel, NULL, NULL,
+                                   NULL) != Ok) return NULL;
     }
     // the cell's width, standing on its bottom edge (the ring of light on her ground)
-    if (GdipDrawImageRectRectI(fx_canvas.graphics, fx_sheet, 0, h - w, w, w, fx * fw, 0, fw, (int)sh,
-                               UnitPixel, NULL, NULL, NULL) != Ok) return NULL;
+    if (sheet && GdipDrawImageRectRectI(fx_canvas.graphics, sheet, 0, h - w, w, w, tf->fx * fw, 0, fw, (int)sh,
+                                        UnitPixel, NULL, NULL, NULL) != Ok) return NULL;
     GdipFlush(fx_canvas.graphics, FlushIntentionSync);
     return &fx_canvas;
 }
@@ -2509,9 +2548,13 @@ static void frame(void)
         changed = TRUE;
     }
     opacity = (BYTE)((opacity * tf.opacity + 127) / 255);
-    if (!changed && painted_opacity == opacity && painted_fx == tf.fx && pet_at.x == at.x && pet_at.y == at.y) return;
+    if (!changed && painted_opacity == opacity && painted_fx == tf.fx && painted_fx_sheet == tf.fx_sheet &&
+        painted_white == tf.white && painted_scale == tf.scale && pet_at.x == at.x && pet_at.y == at.y) return;
     painted_opacity = opacity;
     painted_fx = tf.fx;
+    painted_fx_sheet = tf.fx_sheet;
+    painted_white = tf.white;
+    painted_scale = tf.scale;
     // An open bubble stays beside her while a walk brakes to its stride seam (she starts nothing new while it is
     // open: tailmon_core.c bubble_open; Kim 2026-12-02: "bubble appearing on different position seems weird").
     if (opened && (at.x != pet_at.x || at.y != pet_at.y)) {
@@ -2527,7 +2570,7 @@ static void frame(void)
     InterlockedExchange(&pet_box[2], at.x + out->size.cx);
     InterlockedExchange(&pet_box[3], at.y + out->size.cy);
     {
-        const Canvas *lit = tf.fx >= 0 ? compose_teleport(out, opacity, tf.fx) : NULL;
+        const Canvas *lit = fx_needed(&tf) ? compose_effect(out, opacity, &tf) : NULL;
         if ((lit ? present(pet, lit, pet_at, 255) : present(pet, out, pet_at, opacity)) && route_mouse)
             publish_hit_map();
     }
@@ -3013,9 +3056,15 @@ void secretary_init(void)
 
 // The account's active form (docs/SPECIES.md 8): record what it wants and let aimon_packs.c fetch its pack. Always
 // asked, even when it is the form on screen: only the latest request may land (aimon_packs.c drops older downloads).
-void secretary_set_active_form(const char *form, const char *line, int stage)
+void secretary_set_active_form(const char *form, const char *line, int stage, const char *pet)
 {
     if (!form || !*form) return;
+    if (!pet) pet = "";
+    if (strcmp(pet, active_pet) != 0) evolve_next = FALSE;                     // another pet: a switch, not growth
+    else if (*pet && active_stage >= 0 && stage > active_stage) evolve_next = TRUE;
+    else if (stage < active_stage) evolve_next = FALSE;
+    snprintf(active_pet, sizeof(active_pet), "%s", pet);
+    active_stage = stage;
     snprintf(requested_form, sizeof(requested_form), "%s", form);
     aimon_packs_want(form, line, stage);
 }
@@ -3113,6 +3162,7 @@ static void swap_species_now(const char *form, const void *pack, size_t pack_len
 // teleports in at the same spot; hidden or away, the pack is swapped at once.
 void secretary_apply_pack(const char *form, const void *pack, size_t pack_len, const char *clips, size_t clips_len)
 {
+    BOOL evolve;
     if (!form || !*form || !species || !pet_core || !pet) return;   // nothing built yet; the next refresh retries
     if (swap_pending && strcmp(swap_form, form) == 0) return;      // already on its way
     if (strcmp(active_form, form) == 0) {
@@ -3124,6 +3174,8 @@ void secretary_apply_pack(const char *form, const void *pack, size_t pack_len, c
         return;
     }
     swap_clear();
+    evolve = evolve_next;   // one evolution per growth, shown or not
+    evolve_next = FALSE;
     if (presence_hidden || offscreen || IsIconic(pet) || !IsWindowVisible(pet)) {
         swap_species_now(form, pack, pack_len, clips, clips_len);
         return;
@@ -3144,9 +3196,14 @@ void secretary_apply_pack(const char *form, const void *pack, size_t pack_len, c
     snprintf(swap_form, sizeof(swap_form), "%s", form);
     swap_pending = TRUE;
     secretary_dismiss();
-    tm_core_morph_out(pet_core);
+    if (evolve) {   // the same pet grew up: the evolution (docs/ANIMATION.md 7), else the teleport
+        tm_core_evolve_out(pet_core);
+        app_log(L"secretary: %hs evolves into %hs", active_form, form);
+    } else {
+        tm_core_morph_out(pet_core);
+        app_log(L"secretary: %hs teleports out for form %hs", active_form, form);
+    }
     core_sync_view();
-    app_log(L"secretary: %hs teleports out for form %hs", active_form, form);
 }
 
 // frame(): the form switch's pack goes in once her teleport out has hidden her (or at once when it was cancelled).

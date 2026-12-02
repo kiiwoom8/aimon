@@ -435,23 +435,38 @@ public class TailmonService extends Service {
                 final String form = a == null ? "nyamo" : a.optString("form", "nyamo");
                 final String line = a == null ? "" : a.optString("line", "");
                 final int stage = a == null ? 2 : a.optInt("stage", 2);
-                if (form.equals("nyamo")) { main.post(() -> swapTo("nyamo")); return; }
+                final String pet = a == null ? "" : a.optString("id", "");
+                if (form.equals("nyamo")) { main.post(() -> { notePet(pet, stage); swapTo("nyamo"); }); return; }
                 final String chosen = AimonPacks.ensure(TailmonService.this, form, line, stage);
-                main.post(() -> swapTo(chosen));
+                main.post(() -> { notePet(pet, stage); swapTo(chosen); });
             } catch (Exception e) {
                 // offline or signed out: keep the pet showing now, retry on the next beat
             }
         });
     }
 
+    /** Evolution on screen (docs/ANIMATION.md 7, the PC's secretary_set_active_form): the same pet (whoami's id) at a
+     *  higher stage than the last read saw (an egg hatched, a baby grew up) evolves instead of teleporting. */
+    private String activePet = "";
+    private int activeStage = -1;
+    private boolean evolveNext;
+
+    private void notePet(String pet, int stage) {
+        if (!pet.equals(activePet)) evolveNext = false;   // another pet: a switch, not growth
+        else if (!pet.isEmpty() && activeStage >= 0 && stage > activeStage) evolveNext = true;
+        activePet = pet;
+        activeStage = stage;
+    }
+
     /** switches the species on the main thread (the brain, position and presence stay): on screen she teleports out
-     *  and the new form teleports in where she stood (tick -> brain.stepSwap) */
+     *  and the new form teleports in where she stood, or evolves into it (tick -> brain.stepSwap) */
     private void swapTo(String to) {
         if (destroyed || to == null) return;
         if (to.equals(form) && !brain.swapPending()) return;
         boolean onScreen = attached && present && screenOn && brain.visible();
         if (onScreen) bubble.dismiss(true);
-        if (!brain.beginSwap(this, to, onScreen)) return;   // the pack is not readable yet: the next formCheck retries
+        if (!brain.beginSwap(this, to, onScreen, evolveNext)) return;   // the pack is not readable yet: the next formCheck retries
+        if (!to.equals(form)) evolveNext = false;
         if (!brain.swapPending()) formChanged();
         startLoop();
     }
