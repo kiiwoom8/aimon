@@ -3153,6 +3153,18 @@ prototype on Nyamo ("Yes, build it"). docs/RIG.md is the standard; nothing in th
   Lesson: Claude does not judge or design the look; visual work goes to ChatGPT (Codex) and Claude keeps to the
   brief, code and checks (CLAUDE.md).
 
+### Motion from Gemini video: first and last frame clips (2026-12-03)
+
+Kim's point: one drawn image per frame is the best quality, but drawing 10,000 per Aimon does not scale. Test on
+Kim's free Google Flow account (owner: "instead of api, use my gemini account free tier for test first"; Kim agreed
+to Flow's privacy notice and confirmed the rights to Nyamo's images): Omni 1.2, Frames to Video, 720p, 8 s, 24
+credits each. Clip 1, stand -> stand idle look-around: 192/192 distinct frames, background white throughout, feet on
+one pixel row, area 98-102 % of the drawing, frame change median 2.1 % (max 7.0 %), ends within 5/255 of the
+drawing. Clip 2, walk contact -> walk contact in place: 192/192 distinct, centre within 15 px, no detached parts,
+area 92-100 %, change median 6.5 % (max 9.5 %), frame 177 matches frame 1 (IoU 0.99), so 1-176 loop. Kim: "wow
+perfect! go with it". docs/ANIMATION.md 8 records the method and prompt rules. Codex's redraw of Nyamo's walk and
+idle (uncommitted, backup .tmp/codex-wip) is superseded. Next: the clip importer and a paid Google AI plan for volume.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)

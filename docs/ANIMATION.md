@@ -217,6 +217,17 @@ next time she arrives.
 
 ## 8. Producing the art
 
+**Motion comes from Gemini video (Kim, 2026-12-03: "wow perfect! go with it").** ChatGPT draws the hub and key
+poses; Gemini Omni 1.2 (Google Flow, Frames to Video) generates each clip between a first and a last frame, and
+every video frame is one complete image. Test on Nyamo, Flow free tier, 720p, 8 s: idle look-around from the stand
+drawing and a walk in place from the walk drawing, 192 distinct frames each (24 fps), background stayed white,
+camera locked, no detached parts, body area within 92-102 % of the drawing, the walk loops at frame 177. Prompt
+rules that worked: "2D hand-drawn cel animation of the same cartoon kitten exactly as in the frames", "locked-off
+static camera, no zoom, no pan", "plain pure white background that never changes, no shadow", for gaits "walks in
+place ... does not move across it", and "ends on exactly the starting pose". Frames go 1280x720 white canvas with
+the 4x canvas at (320, 40). The importer into this pipeline (key white, fit, hub drawings at both ends, 24 fps on the
+60 Hz grid) is still to be written; until then the steps below are the release path.
+
 1. **Design** (owner approves): turnaround of the stand pose, palette, silhouette readable at 64 px. Original
    designs only (docs/SPECIES.md 1). **Every image is generated with ChatGPT (GPT Image) and Gemini, never drawn
    in code** (Kim, 2026-12-01: "your image generation is terrible. always use chatgpt and gemini for that"): run
