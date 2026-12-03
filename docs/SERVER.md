@@ -243,6 +243,18 @@ drawing and centred in their squares (`fitPet`, a canvas; the selection ring is 
 level gives 3 stat points (힘 str, 민첩 agi, 지능 int, 체력 vit); power = 10 x level + 3 str + 2 agi + 2 int + 3 vit.
 PvP shows a rating (1000) and record; matches are the next step (docs/ROADMAP.md if present).
 
+**Undo, 집중, 업적 and the first-run tour (2026-12-04).** A reversible change shows a toast for 6 s with 되돌리기 (`sayUndo`,
+a polite live region; the button follows the tabs in the tab order and Ctrl+Z / Cmd+Z outside a text field presses it): a
+바로가기 added, edited, deleted, pinned or moved (restored through `setSlots` with the `baseSeq` the page holds), a module or pet
+switch, select or hotkey (`setModules` / `setPet` with the previous value), 자동 실행, and a device menu item that was checked
+(the same command once more). A purchase, an account deletion and a battle keep their confirm step and have no undo. The home
+tab has the 집중 card (start / 그만하기, a countdown, 스트릭 and today's minutes, a note card when a session ends) and the 업적 list
+(text and icon glyphs, earned ones with their day, 새로 while no device has shown one); 설정 has the 집중 시간 choice (15 / 25 / 50)
+and 처음 안내 (replays the tour). The tour (5 coach marks, one per tab, skippable with Esc or 건너뛰기) starts the first time an
+account opens the page, after any dialog is answered, and writes `tourDone('web')` when it ends. Every new string of these
+features is in the `T` table at the top of the page's script. `scAdopt` and `scSend` now set `sc.known`, so a saved list is
+not reloaded in a loop until the next status.
+
 ### Relay (since 2026-12-03)
 
 Kim 2026-12-03: "increase switching speed between devices (if it feels like immediate, the best)". Every Apps Script
@@ -608,10 +620,10 @@ file). The server decides every number; no call carries an amount, a time or a c
   `status.engage.achv` = `{list: [{id, icon, name, desc, coins, at}], pending}`.
 - **Tour.** `tour` = `{web, hint}` (times): `web` the page's tab tour, `hint` the card beside her on a device's first
   summon ("눌러서 바로가기를 열어요 · 끌어서 옮겨요"). `tourDone(which)` (device API and the page's `tourDone`) sets one once per
-  account; `tourReset` (page only, 설정 → 처음 안내 다시 보기) clears `web` only. `status.engage.tour`.
+  account. The page replays its tour from 설정 → 처음 안내 다시 보기 without touching the mark. `status.engage.tour`.
 - **Documents.** `focus`, `achv` and `tour` are written by the server only (`put` refuses them); devices read them with `get`
   or hear of them in `wait`. Device API: `focusStart`, `focusStop`, `focusDone`, `tourDone(which)`, `achvSeen(ids)`.
-  Page API: the same names (`tourDone` takes `[which]`, `achvSeen` `[ids]`) and `tourReset`.
+  Page API: the same names (`tourDone` takes `[which]`, `achvSeen` `[ids]`).
 - **Page toast with undo (no server part):** the page restores a reversible change through the same calls (`setSlots` with
   the `baseSeq` it holds, `setModules`, `setPet`); see the web page section.
 

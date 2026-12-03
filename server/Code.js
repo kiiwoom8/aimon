@@ -1602,7 +1602,6 @@ var WEB_ = {
   focusStop: function (token) { return focusStop_(webSession_(token).a, 'web'); },
   focusDone: function (token) { var s = webSession_(token), r = focusDone_(s.a, 'web'); r.status = status_(s.a); return r; },
   tourDone: function (token, a) { var s = webSession_(token); tourDone_(s.a, 'web', a[0] || 'web'); return status_(s.a); },
-  tourReset: function (token) { var s = webSession_(token); tourReset_(s.a, 'web'); return status_(s.a); },
   achvSeen: function (token, a) { return achvSeen_(webSession_(token).a, 'web', a[0]); },
 
   /* a PvP battle (pet id, request id): see API_.battle */

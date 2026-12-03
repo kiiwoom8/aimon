@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0&icon_names=account_circle,add,add_link,aspect_ratio,battery_saver,bolt,check_circle,close,computer,delete,directions_walk,download,drag_indicator,edit,egg,emoji_events,event,expand_more,extension,history,keyboard,lock,logout,near_me,open_in_new,partly_cloudy_day,pets,policy,power_settings_new,refresh,search,settings,smartphone,sports_esports,storefront,swords,toll,videocam&display=block">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0&icon_names=account_circle,add,add_link,aspect_ratio,battery_saver,bolt,check_circle,close,computer,delete,devices,directions_walk,download,drag_indicator,edit,egg,emoji_events,event,expand_more,extension,healing,history,keyboard,local_fire_department,lock,logout,lunch_dining,military_tech,near_me,open_in_new,partly_cloudy_day,pets,policy,power_settings_new,push_pin,refresh,restaurant,search,self_improvement,settings,shield,smartphone,sports_esports,storefront,swords,timer,toll,tour,trending_up,undo,upgrade,videocam,whatshot&display=block">
 <style>
   /* 아이몬 웹 (2026-12-03 redesign, Kim: "modernize aimon web ui. it's too ai slop"): neutral surfaces, one teal
      accent, no gradients or glow, compact type (Pretendard), icons from Material Symbols, bottom tab bar on phones. */
@@ -348,6 +348,39 @@
   @media (max-width:520px) {
     dialog { width:100vw; max-width:100vw; margin:auto 0 0; border-radius:22px 22px 0 0; padding-bottom:calc(22px + env(safe-area-inset-bottom)); }
   }
+  /* undo toast, 집중, 업적, 처음 안내 (2026-12-04): same surfaces and accent as the rest of the page */
+  #msg.undo { pointer-events:auto; display:flex; align-items:center; gap:12px; }
+  #msg .undo-btn { flex:none; height:30px; padding:0 12px; border:0; border-radius:9px; background:rgba(255,255,255,.16); color:inherit; font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
+  #msg .undo-btn:hover { background:rgba(255,255,255,.26); }
+  #msg .undo-btn:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+  @media (prefers-color-scheme: dark) { #msg .undo-btn { background:rgba(16,18,22,.12); } #msg .undo-btn:hover { background:rgba(16,18,22,.2); } #msg .undo-btn:focus-visible { outline-color:#101216; } }
+  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  .focus-top { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  .focus-clock { font-size:34px; font-weight:750; letter-spacing:-.02em; font-variant-numeric:tabular-nums; min-width:5ch; }
+  .focus-stats { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+  #focusBarBox { margin-top:12px; }
+  .note-card { margin-top:12px; padding:12px 14px; border-radius:var(--r-md); background:var(--acc-soft); display:flex; gap:10px; align-items:flex-start; }
+  .note-card > .ms { color:var(--acc); margin-top:1px; }
+  .note-card .grow { flex:1; min-width:0; font-size:14px; }
+  .note-card .grow b { display:block; margin-bottom:2px; }
+  .achv-list { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  @media (max-width:559px) { .achv-list { grid-template-columns:minmax(0,1fr); } }
+  .achv { display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:var(--r-md); background:var(--surface-2); min-width:0; }
+  .achv .ico { width:36px; height:36px; flex:none; border-radius:10px; display:grid; place-items:center; background:var(--surface); color:var(--ink-3); }
+  .achv.on .ico { background:var(--acc); color:var(--acc-ink); }
+  .achv .grow { flex:1; min-width:0; } .achv b { display:block; font-size:14px; } .achv .mute { font-size:12px; }
+  .achv.off b { color:var(--ink-2); }
+  #tourDim { position:fixed; inset:0; z-index:60; }
+  #tourSpot { position:fixed; z-index:61; border-radius:12px; box-shadow:0 0 0 9999px rgba(8,9,12,.55), 0 0 0 3px var(--acc); pointer-events:none; transition:left .2s, top .2s, width .2s, height .2s; }
+  #tourPop { position:fixed; z-index:62; width:min(86vw,320px); padding:16px; border-radius:var(--r-lg); background:var(--surface); color:var(--ink); box-shadow:0 18px 50px -12px rgba(0,0,0,.5); }
+  #tourPop h3 { font-size:16px; margin-bottom:6px; }
+  #tourPop p { font-size:14px; line-height:1.5; color:var(--ink-2); margin:0 0 14px; }
+  #tourPop .foot { display:flex; align-items:center; gap:8px; }
+  #tourPop .foot .grow { flex:1; font-size:12px; color:var(--ink-3); }
+  @media (forced-colors: active) {
+    #tourSpot { box-shadow:none; outline:3px solid Highlight; } #tourPop { border:2px solid CanvasText; }
+    .achv.on .ico { forced-color-adjust:none; background:Highlight; color:HighlightText; } #msg { border:1px solid CanvasText; }
+  }
   @media (prefers-reduced-motion: reduce) { *, *::before { animation:none !important; transition:none !important; } }
 </style>
 </head>
@@ -398,6 +431,15 @@
             </div>
           </div>
         </div>
+        <section class="card" id="focusCard" aria-labelledby="focusTitle" hidden>
+          <div class="card-head"><h2 id="focusTitle">집중</h2><span class="grow"></span><span class="chip" id="focusLen"></span></div>
+          <div class="focus-top"><div class="focus-clock num" id="focusClock" role="timer" aria-live="off" aria-label="남은 시간">25:00</div>
+            <div class="grow mute" id="focusHint" style="flex:1;min-width:160px"></div>
+            <button class="btn p" type="button" id="focusGo"><span class="ms" aria-hidden="true">timer</span><span id="focusGoText">집중 시작</span></button></div>
+          <div class="bar" id="focusBarBox" hidden><i id="focusBar" style="width:0"></i></div>
+          <div class="focus-stats" id="focusStats"></div>
+          <div id="focusNote" role="status" aria-live="polite"></div>
+        </section>
         <section class="card">
           <div class="card-head"><h2>능력치</h2><span class="grow"></span><span class="chip" id="points"></span></div>
           <div class="stats" id="stats"></div>
@@ -406,6 +448,10 @@
           <div class="card-head"><h2>내 아이몬</h2><span class="grow"></span><span class="chip" id="aimonCount"></span></div>
           <div class="list" id="aimons"><div class="item"><div class="thumb skel"></div><div class="grow"><div class="skel" style="height:14px;width:40%"></div></div></div></div>
           <div id="aimonAdmin" class="admin" hidden></div>
+        </section>
+        <section class="card" id="achvCard" aria-labelledby="achvTitle" hidden>
+          <div class="card-head"><h2 id="achvTitle">업적</h2><span class="grow"></span><span class="chip" id="achvCount"></span></div>
+          <ul class="achv-list" id="achvList" aria-label="업적 목록"></ul>
         </section>
       </div>
     </section>
@@ -500,6 +546,8 @@
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">sports_esports</span><div class="grow"><b>놀이</b><div class="mute">탐험, 뛰어놀기, 포인터와 놀기</div></div><span id="swPlay"></span></div>
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">palette</span><div class="grow"><b>강조 색</b><div class="mute">말풍선과 이 페이지에 써요</div></div><span id="swAccent"></span></div>
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">format_size</span><div class="grow"><b>말풍선 글자 크기</b><div class="mute">PC와 폰의 말풍선</div></div><span id="swTsize"></span></div>
+            <div class="set-row"><span class="ms" style="color:var(--ink-2)">timer</span><div class="grow"><b>집중 시간</b><div class="mute">집중 한 번의 길이 · PC와 폰의 말풍선도 따라요</div></div><span id="swFocus"></span></div>
+            <div class="set-row"><span class="ms" style="color:var(--ink-2)">tour</span><div class="grow"><b>처음 안내</b><div class="mute">탭마다 하는 일을 짧게 보여줘요</div></div><button class="btn sm" type="button" id="tourReplay">다시 보기</button></div>
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">volume_up</span><div class="grow"><b>말풍선 소리</b><div class="mute">열고 닫고 누를 때 작은 소리</div></div><span id="swSound"></span></div>
           </div>
         </section>
@@ -583,6 +631,16 @@
       <button type="button" class="btn ghost" id="scdCancel">취소</button><button type="submit" class="btn p" id="scdOk">확인</button></div>
   </form>
 </dialog>
+<div id="tourDim" hidden></div>
+<div id="tourSpot" hidden></div>
+<div id="tourPop" role="dialog" aria-modal="true" aria-labelledby="tourT" aria-describedby="tourD" hidden>
+  <h3 id="tourT" tabindex="-1"></h3>
+  <p id="tourD"></p>
+  <div class="foot"><span class="grow num" id="tourStep"></span>
+    <button type="button" class="btn ghost sm" id="tourSkip"></button>
+    <button type="button" class="btn ghost sm" id="tourPrev"></button>
+    <button type="button" class="btn p sm" id="tourNext"></button></div>
+</div>
 <script>
 var KEY = 'aimonWebToken', token = null, last = null, timer = null, busy = false;
 var shop = null, shopKey = '', wantShop = false, pendingReq = {};
@@ -610,17 +668,72 @@ function stableHtml(id, html) {
 }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function icon(name, cls) { return '<span class="ms' + (cls ? ' ' + cls : '') + '" aria-hidden="true">' + name + '</span>'; }
+/* Every user-facing string of the undo toast, the first-run tour, 집중 and the achievements, in one table (a later
+   translation worker finds them here; the page's older strings stay where they are). */
+var T = {
+  undo: '되돌리기', undone: '되돌렸어요.', undoMs: 6000,
+  scAdded: '바로가기를 추가했어요.', scEdited: '바로가기를 고쳤어요.', scDeleted: '삭제했어요.', scMoved: '순서를 바꿨어요.',
+  scPinned: '말풍선 맨 위에 고정했어요.', scUnpinned: '고정을 풀었어요.',
+  saved: '저장했어요. 모든 기기에 곧 적용돼요.', sent: '보냈어요. 기기에서 곧 실행돼요.',
+  focusSet: '집중 시간을 바꿨어요.',
+  tourSkip: '건너뛰기', tourPrev: '이전', tourNext: '다음', tourDone: '시작하기', tourOf: ' / ',
+  tour: [
+    { view: 'home', t: '내 아이몬', d: '아이몬의 레벨과 능력치, 집중 시간, 업적을 보는 곳이에요.' },
+    { view: 'shop', t: '상점', d: '코인으로 알과 밥을 사요. 코인은 아이몬이 화면에 있는 동안 쌓여요.' },
+    { view: 'pvp', t: 'PvP', d: '연습 배틀로 아이몬의 실력을 겨뤄 봐요. 결과는 서버가 정해요.' },
+    { view: 'community', t: '모듈', d: 'Vim, 화면 녹화, 일정 알림 같은 기능을 켜고 꺼요.' },
+    { view: 'settings', t: '설정', d: '바로가기 편집, 내 기기, 아이몬 설정이 여기 있어요. 이 안내는 설정에서 다시 볼 수 있어요.' }
+  ],
+  focusIdle: '분 동안 집중해요. 끝나면 경험치를 받아요.',
+  focusRun: '집중하는 중이에요. 중간에 그만둬도 괜찮아요.',
+  focusStart: '집중 시작', focusStop: '그만하기', focusStarted: '집중을 시작했어요.', focusStopped: '괜찮아요. 다음에 또 해요.',
+  focusNoteTitle: '집중을 마쳤어요', focusClose: '닫기',
+  streak: '일 연속', streakNone: '오늘 시작해요', today: '오늘 ', min: '분', best: '최고 ',
+  achvNew: '새로', achvNote: '새 업적: ', achvLocked: '아직 못 얻었어요', coin: ' 코인'
+};
+
 /* the toast: a finished message hides after 3 s; a progress message ("…중…") stays until the next one, at most 15 s,
    so no message can stay on screen (it once stayed on 데려오는 중… for good) */
-var toastTimer = null;
+var toastTimer = null, undoFn = null;
 function say(t) {
   var m = $('msg');
   clearTimeout(toastTimer);
+  undoFn = null; m.classList.remove('undo');
   if (!t) { m.classList.remove('show'); return; }
   m.textContent = t;
   m.classList.add('show');
   toastTimer = setTimeout(function () { m.classList.remove('show'); }, /…$/.test(t) ? 15000 : 3000);
 }
+/* A reversible change shows its toast for 6 s with 되돌리기, which restores the state through the same API (setSlots with the
+   baseSeq it holds, setModules, setPet, a device command). Keyboard: the button follows the tabs in the tab order, and
+   Ctrl+Z (Cmd+Z) outside a text field presses it; the toast is a polite live region. A purchase, an account deletion and a
+   battle are not reversible: they keep their confirm step and never call this. */
+function sayUndo(t, fn) {
+  var m = $('msg');
+  clearTimeout(toastTimer);
+  m.classList.add('undo'); m.classList.add('show');
+  undoFn = fn;
+  m.textContent = '';
+  var s = document.createElement('span'), b = document.createElement('button');
+  s.textContent = t;
+  b.type = 'button'; b.id = 'undoBtn'; b.className = 'undo-btn'; b.textContent = T.undo; b.setAttribute('aria-keyshortcuts', 'Control+Z');
+  m.appendChild(s); m.appendChild(b);
+  toastTimer = setTimeout(function () { m.classList.remove('show'); m.classList.remove('undo'); undoFn = null; }, T.undoMs);
+}
+function doUndo() {
+  var f = undoFn;
+  if (!f) return;
+  undoFn = null; clearTimeout(toastTimer);
+  $('msg').classList.remove('show'); $('msg').classList.remove('undo');
+  f();
+}
+$('msg').addEventListener('click', function (e) { if (e.target && e.target.id === 'undoBtn') doUndo(); });
+document.addEventListener('keydown', function (e) {
+  if (!undoFn || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'z') return;
+  var t = e.target, tag = t && t.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
+  e.preventDefault(); doUndo();
+});
 function ago(ms) { var m = Math.floor(ms / 60000); if (m < 1) return '방금'; if (m < 60) return m + '분 전'; if (m < 2880) return Math.floor(m / 60) + '시간 전'; return Math.floor(m / 1440) + '일 전'; }
 (function () {   // icons show once their font is in (the ligature names never flash as text)
   function on() { document.documentElement.classList.add('icons'); }
@@ -794,6 +907,7 @@ function render(s) {
   renderModules(s.modules);
   renderPetSettings(s.petSettings);
   renderReports(s.reports);
+  renderEngage(s, first);
   scSeen(s.slotsSeq);
   loadAimons();
   $('updated').textContent = '갱신 ' + new Date(s.now).toLocaleTimeString();
@@ -938,6 +1052,9 @@ function renderPetSettings(ps) {
   stableHtml('swTsize', '<span class="segc" role="group" aria-label="말풍선 글자 크기">' + [100, 115, 130].map(function (n, i) {
     return '<button type="button" data-tsize="' + i + '" aria-pressed="' + (i === (ps.tsize | 0)) + '">' + n + '%</button>';
   }).join('') + '</span>');
+  stableHtml('swFocus', '<span class="segc" role="group" aria-label="집중 시간">' + [15, 25, 50].map(function (n) {
+    return '<button type="button" data-focus="' + n + '" aria-pressed="' + (n === (ps.focus | 0 || 25)) + '">' + n + T.min + '</button>';
+  }).join('') + '</span>');
   applyAccent(ps.accent | 0);
 }
 /* the bubble's accent colours (secretary.c bubble_accents, PetBubble.java ACCENTS): [light, dark, ink on the light accent,
@@ -960,9 +1077,18 @@ if (window.matchMedia) {
 function petSwitch(k, on, label) {
   return '<label class="sw"><input type="checkbox" aria-label="' + label + '" data-pet="' + k + '"' + (on ? ' checked' : '') + '><span></span></label>';
 }
-function setPet(patch, done) {
+function petBack(patch) {   // the values the page shows now for the keys of patch: what 되돌리기 sends
+  var u = {};
+  Object.keys(patch).forEach(function (k) { if (last && last.petSettings && last.petSettings[k] !== undefined) u[k] = last.petSettings[k]; });
+  return Object.keys(u).length ? u : null;
+}
+function setPet(patch, done, noUndo) {
+  var back = noUndo ? null : petBack(patch);
   petBusy = true; busy = true;
-  call('setPet', [patch], function (s) { petBusy = false; busy = false; render(s); say(done); },
+  call('setPet', [patch], function (s) {
+    petBusy = false; busy = false; render(s);
+    if (back) sayUndo(done, function () { setPet(back, T.undone, true); }); else say(done);
+  },
     function () { petBusy = false; busy = false; if (last) renderPetSettings(last.petSettings); refresh(); });
 }
 
@@ -982,6 +1108,11 @@ function scReset() {
     uid: sc.uid, dlg: null, drag: null, settling: false, state: '', stateTimer: 0, delArmed: 0 };
   if ($('scDlg').open) $('scDlg').close();
   renderSc();
+}
+function scSnap() { return sc.items.map(function (x) { return { id: x.id, label: x.label, target: x.target, p: x.p, u: x.u }; }); }
+/* a change just made to the list can be taken back for 6 s: the saved copy goes back through setSlots with the baseSeq the page holds */
+function scUndoable(text, prev) {
+  sayUndo(text, function () { if (sc.drag || sc.settling) return; sc.items = prev; scChanged(); say(T.undone); });
 }
 function scMap(items) { var m = {}; items.forEach(function (it, i) { m[i + 1] = it.label + ' | ' + it.target; }); return m; }
 /* pins and use counts (the document's `meta`, {"3": [pin, uses]}): the bubbles list pinned shortcuts first, then the most used */
@@ -1053,6 +1184,7 @@ function scAdopt(doc) {
     if (label && target) items.push({ id: ++sc.uid, label: label, target: target, p: mt && mt[0] ? 1 : 0, u: mt ? Math.max(0, Number(mt[1]) || 0) : 0 });
   });
   sc.items = items; sc.seq = doc ? Number(doc.seq) || 0 : 0; sc.loaded = true; sc.failed = false; sc.dirty = false;
+  if (sc.known === undefined || sc.known < sc.seq) sc.known = sc.seq;   // what this page just read or wrote is not news: scCheck would reload it in a loop until the next status
   if (wantEdit) {   // <page>#c=<code>&p=settings&s=shortcuts&e=<slot>: the PC or phone bubble's 편집 on a row
     var want = items[wantEdit - 1]; wantEdit = 0;
     if (want) setTimeout(function () { scOpen(want.id); }, 350);
@@ -1100,6 +1232,7 @@ function scSend() {
     sc.saving = false;
     if (r && r.stored) {
       sc.seq = Number(r.seq) || sc.seq;
+      if (sc.known === undefined || sc.known < sc.seq) sc.known = sc.seq;   // our own write is not news (else scCheck reloads the list until the next status)
       if (sc.dirty) { scState('저장 중…'); sc.timer = setTimeout(scSend, 200); }
       else { scState('저장했어요', 2500); scCheck(); }
       return;
@@ -1183,9 +1316,10 @@ $('scdForm').addEventListener('submit', function (e) {
   if (at >= 0) items[at] = { id: items[at].id, label: p.label, target: p.target, p: items[at].p, u: items[at].u }; else items.push({ id: ++sc.uid, label: p.label, target: p.target, p: 0, u: 0 });
   if (SC_DOC_MAX < scDocLen(items)) { $('scdErr').textContent = '공간이 모자라요. 바로가기는 모두 합쳐 ' + SC_DOC_MAX.toLocaleString() + '자까지예요. 다른 바로가기를 줄이거나 지워 주세요.'; return; }
   var changed = at < 0 || items[at].label !== sc.items[at].label || items[at].target !== sc.items[at].target;
+  var prevItems = scSnap();
   sc.items = items;
   $('scDlg').close();
-  if (changed) scChanged(); else renderSc();
+  if (changed) { scChanged(); scUndoable(at < 0 ? T.scAdded : T.scEdited, prevItems); } else renderSc();
 });
 $('scdDel').addEventListener('click', function () {
   if (!sc.dlg || !sc.dlg.id) return;
@@ -1194,16 +1328,17 @@ $('scdDel').addEventListener('click', function () {
     setTimeout(function () { if (sc.delArmed === 1 && sc.dlg) { sc.delArmed = 0; $('scdDel').lastChild.textContent = '삭제'; } }, 3000);
     return;
   }
-  var id = sc.dlg.id;
+  var id = sc.dlg.id, prevDel = scSnap();
   sc.items = sc.items.filter(function (x) { return x.id !== id; });
   $('scDlg').close();
   scChanged();
-  say('삭제했어요.');
+  scUndoable(T.scDeleted, prevDel);
 });
 document.addEventListener('click', function (e) {
-  var b = e.target.closest && e.target.closest('[data-accent],[data-tsize]');
+  var b = e.target.closest && e.target.closest('[data-accent],[data-tsize],[data-focus]');
   if (!b) return;
   if (b.dataset.accent !== undefined) { applyAccent(Number(b.dataset.accent)); setPet({ accent: Number(b.dataset.accent) }, '강조 색을 바꿨어요.'); }
+  else if (b.dataset.focus !== undefined) setPet({ focus: Number(b.dataset.focus) }, T.focusSet);
   else setPet({ tsize: Number(b.dataset.tsize) }, '말풍선 글자 크기를 바꿨어요.');
 });
 $('scAdd').addEventListener('click', function () { scOpen(null); });
@@ -1213,7 +1348,7 @@ $('scList').addEventListener('click', function (e) {
   if (b.dataset.scEdit && !sc.drag && !sc.settling) scOpen(Number(b.dataset.scEdit));
   else if (b.dataset.scPin && !sc.drag && !sc.settling) {
     var pinned = sc.items.filter(function (x) { return x.id === Number(b.dataset.scPin); })[0];
-    if (pinned) { pinned.p = pinned.p ? 0 : 1; scChanged(); say(pinned.p ? '말풍선 맨 위에 고정했어요.' : '고정을 풀었어요.'); }
+    if (pinned) { var prevPin = scSnap(); pinned.p = pinned.p ? 0 : 1; scChanged(); scUndoable(pinned.p ? T.scPinned : T.scUnpinned, prevPin); }
   }
   else if (b.hasAttribute('data-sc-reload')) { sc.failed = false; scLoad(); }
 });
@@ -1229,9 +1364,11 @@ $('scList').addEventListener('error', function (e) {
    screen the page scrolls. Up and Down on a focused handle move the shortcut one place. */
 function scMove(from, to) {
   if (to < 0 || to >= sc.items.length || from === to) return;
+  var prevMove = scSnap();
   var it = sc.items.splice(from, 1)[0];
   sc.items.splice(to, 0, it);
   scChanged();
+  scUndoable(T.scMoved, prevMove);
 }
 $('scList').addEventListener('keydown', function (e) {
   var g = e.target.closest && e.target.closest('.sc-grip');
@@ -1290,7 +1427,7 @@ function scDrop(e, cancel) {
   if (cancel) d.rows.forEach(function (r) { r.style.transform = ''; });
   setTimeout(function () {
     sc.settling = false;
-    if (to !== d.idx) { var it = sc.items.splice(d.idx, 1)[0]; sc.items.splice(to, 0, it); scChanged(); }
+    if (to !== d.idx) { var prevDrop = scSnap(); var it = sc.items.splice(d.idx, 1)[0]; sc.items.splice(to, 0, it); scChanged(); scUndoable(T.scMoved, prevDrop); }
     else renderSc();
     scCheck();
   }, 180);
@@ -1434,9 +1571,12 @@ function weatherShow(city, save) {
   });
 }
 document.addEventListener('input', function (e) { if (e.target && e.target.id === 'wCity') ag.draft = e.target.value; });
-function setModule(patch) {
+function setModule(patch, back) {
   modBusy = true; busy = true; say('저장하는 중…');
-  call('setModules', [patch], function (s) { modBusy = false; busy = false; render(s); say('저장했어요. 모든 기기에 곧 적용돼요.'); },
+  call('setModules', [patch], function (s) {
+    modBusy = false; busy = false; render(s);
+    if (back) sayUndo(T.saved, function () { setModule(back); }); else say(T.saved);
+  },
     function () { modBusy = false; busy = false; refresh(); });
 }
 document.addEventListener('change', function (e) {
@@ -1451,7 +1591,8 @@ document.addEventListener('change', function (e) {
   if (k === 'calendar' && t.checked && !ag.connected) { t.checked = false; calendarConnect(); return; }
   if (k === 'weather' && !t.checked) { ag.wtext = ''; ag.wfor = ''; }
   p[k] = t.type === 'checkbox' ? (t.checked ? 1 : 0) : (k === 'record_fps' || k === 'calendar_lead' ? Number(t.value) : t.value);
-  setModule(p);
+  var back = {}; if (mods && mods[k] !== undefined) back[k] = mods[k];
+  setModule(p, mods && mods[k] !== undefined ? back : null);
 });
 /* the shortcut: press it while the button waits; Ctrl, Alt or Win must be in it, Esc cancels */
 var CODES = { Space: 'Space', Enter: 'Enter', Tab: 'Tab', Backspace: 'Backspace', Delete: 'Delete', Insert: 'Insert',
@@ -1473,7 +1614,7 @@ document.addEventListener('keydown', function (e) {
   if (!e.ctrlKey && !e.altKey && !e.metaKey) { say('Ctrl, Alt 또는 Win과 함께 눌러 주세요.'); return; }
   var t = (e.ctrlKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + (e.metaKey ? 'Win+' : '') + name;
   keyWaitEnd(t);
-  setModule({ record_hotkey: t });
+  setModule({ record_hotkey: t }, mods && mods.record_hotkey ? { record_hotkey: mods.record_hotkey } : null);
 }, true);
 document.addEventListener('click', function (e) {
   var b = e.target.closest && e.target.closest('#recKey');
@@ -1862,8 +2003,15 @@ document.addEventListener('click', function (e) {
   else if (b.dataset.summon) { b.disabled = true; say('소환하는 중…'); call('summon', [b.dataset.summon], function (s) { b.disabled = false; render(s); relaySummon(s, b.dataset.summon); say('곧 나타나요.'); }, function () { b.disabled = false; }); }
   else if (b.dataset.item) {
     if (b.dataset.confirm && !confirm('"' + b.textContent + '" 을(를) 실행할까요?')) return;
+    var cmdDev = b.dataset.dev, cmdItem = Number(b.dataset.item), wasOn = !!b.querySelector('.chk');
     b.disabled = true; say('보내는 중…');
-    call('command', [b.dataset.dev, Number(b.dataset.item)], function () { b.disabled = false; say('보냈어요. 기기에서 곧 실행돼요.'); setTimeout(refresh, 2500); }, function () { b.disabled = false; });
+    call('command', [cmdDev, cmdItem], function () {
+      b.disabled = false;
+      /* only an item that was checked is known to be a switch: pressing it again puts it back (an action is not undone) */
+      if (wasOn) sayUndo(T.sent, function () { call('command', [cmdDev, cmdItem], function () { say(T.undone); setTimeout(refresh, 2500); }); });
+      else say(T.sent);
+      setTimeout(refresh, 2500);
+    }, function () { b.disabled = false; });
   } else if (b.id === 'logout') { call('logout', [], function () {}); token = null; store(null); storeHere(null); showLogin(); }
   else if (b.dataset.app && APP) {   // 설정 → 이 폰 (the app)
     if (b.dataset.app === 'update') { APP.checkUpdate(); appKey = ''; setTimeout(appTick, 150); }
@@ -1886,8 +2034,14 @@ document.addEventListener('change', function (e) {   // 설정 → 이 폰 / 이
     return;
   }
   bootWant = { dev: dev, on: want, until: Date.now() + 15000 };
-  call('command', [dev, Number(t.dataset.cmd)], function () {
-    say(want ? 'Windows를 켜면 아이몬이 바로 나타나요.' : 'Windows를 켜도 아이몬이 자동으로 켜지지 않아요.');
+  var bootCmd = Number(t.dataset.cmd);
+  call('command', [dev, bootCmd], function () {
+    var msg = want ? 'Windows를 켜면 아이몬이 바로 나타나요.' : 'Windows를 켜도 아이몬이 자동으로 켜지지 않아요.';
+    sayUndo(msg, function () {   // the same command again toggles it back
+      bootWant = { dev: dev, on: !want, until: Date.now() + 15000 };
+      call('command', [dev, bootCmd], function () { say(T.undone); setTimeout(refresh, 3500); setTimeout(refresh, 8000); },
+        function () { bootWant = null; if (last) renderPc(last); });
+    });
     setTimeout(refresh, 3500); setTimeout(refresh, 8000);
   }, function () { bootWant = null; if (last) renderPc(last); });
 });
@@ -2029,6 +2183,183 @@ function renderOps(v) {
   if (v.contact) h += '<div class="faint" style="margin-top:8px">개인정보 문의: ' + esc(v.contact) + '</div>';
   stableHtml('ops', h);
 }
+
+/* ---------------------------------------------------------------- 집중, 업적 and the first-run tour (2026-12-04)
+   The server decides everything (docs/SERVER.md "Focus, achievements and the first-run tour"): the page is the device
+   `web`; it asks focusStart, runs its own countdown, then asks focusDone (the server checks its own start time). A reload
+   keeps a running session (localStorage); leaving early is focusStop, with no penalty and no nag. */
+var FOCUS_KEY = 'aimonFocusRun', focusRun = null, focusTimer = 0, focusFinishing = false;
+function focusSave(v) { try { if (v) localStorage.setItem(FOCUS_KEY, JSON.stringify(v)); else localStorage.removeItem(FOCUS_KEY); } catch (e) {} }
+function focusResume() {
+  try {
+    var v = JSON.parse(localStorage.getItem(FOCUS_KEY) || 'null');
+    if (v && v.end > 0 && [15, 25, 50].indexOf(v.len) >= 0 && v.end - Date.now() < 51 * 60000) { focusRun = v; focusStartTick(); }
+    else focusSave(null);
+  } catch (e) {}
+}
+function focusStartTick() { if (!focusTimer) focusTimer = setInterval(focusTick, 1000); }
+function focusStopTick() { clearInterval(focusTimer); focusTimer = 0; }
+function clockText(ms) {
+  var sec = Math.max(0, Math.ceil(ms / 1000)), m = Math.floor(sec / 60), r = sec % 60;
+  return (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r;
+}
+function focusRender() {
+  var f = last && last.engage && last.engage.focus;
+  $('focusCard').hidden = !f;
+  if (!f) return;
+  var len = focusRun ? focusRun.len : f.len, left = focusRun ? focusRun.end - Date.now() : len * 60000;
+  $('focusLen').textContent = len + T.min;
+  $('focusClock').textContent = clockText(left);
+  $('focusBarBox').hidden = !focusRun;
+  if (focusRun) $('focusBar').style.width = Math.max(0, Math.min(100, Math.round(100 * (1 - left / (len * 60000))))) + '%';
+  $('focusHint').textContent = focusRun ? T.focusRun : len + T.focusIdle;
+  $('focusGoText').textContent = focusRun ? T.focusStop : T.focusStart;
+  $('focusGo').classList.toggle('p', !focusRun);
+  $('focusGo').firstChild.textContent = focusRun ? 'close' : 'timer';
+  stableHtml('focusStats',
+    '<span class="chip' + (f.streak ? ' acc' : '') + '">' + icon('local_fire_department') + (f.streak ? f.streak + T.streak : T.streakNone) + '</span>' +
+    '<span class="chip">' + icon('timer') + T.today + f.todayMin + T.min + '</span>' +
+    (f.best > 1 ? '<span class="chip">' + icon('whatshot') + T.best + f.best + T.streak + '</span>' : ''));
+}
+function focusTick() {
+  focusRender();
+  if (focusRun && Date.now() >= focusRun.end && !focusFinishing) focusFinish();
+}
+function focusFinish() {
+  focusFinishing = true;
+  call('focusDone', [], function (r) {
+    focusFinishing = false; focusRun = null; focusSave(null); focusStopTick();
+    if (r.status) render(r.status);
+    focusNote(r);
+  }, function (e) {
+    focusFinishing = false;
+    if (/^invalid_argument/.test(e) && focusRun) { focusRun.end = Date.now() + 4000; focusSave(focusRun); return; }   // the server's clock is a few seconds behind: ask again
+    focusRun = null; focusSave(null); focusStopTick(); focusRender();
+  }, function () { focusFinishing = false; if (focusRun) { focusRun.end = Date.now() + 10000; focusSave(focusRun); } });
+}
+/* the note card when a session ends: what it gave, the streak, and any achievement earned with it */
+function focusNote(r) {
+  var names = [];
+  if (r.achv && r.achv.length && r.status && r.status.engage) {
+    r.status.engage.achv.list.forEach(function (a) { if (r.achv.indexOf(a.id) >= 0) names.push(a.name + ' (+' + a.coins + T.coin + ')'); });
+  }
+  $('focusNote').innerHTML = '<div class="note-card">' + icon('check_circle', 'fill') + '<div class="grow"><b>' + T.focusNoteTitle + '</b>' + esc(r.text) +
+    (names.length ? '<div>' + esc(T.achvNote + names.join(', ')) + '</div>' : '') + '</div>' +
+    '<button class="btn ghost sm" type="button" data-focus-close="1">' + T.focusClose + '</button></div>';
+}
+$('focusNote').addEventListener('click', function (e) {
+  if (e.target.closest && e.target.closest('[data-focus-close]')) { $('focusNote').replaceChildren(); $('focusGo').focus(); }
+});
+$('focusGo').addEventListener('click', function () {
+  if (focusFinishing) return;
+  var b = $('focusGo');
+  if (focusRun) {
+    b.disabled = true;
+    call('focusStop', [], function () { b.disabled = false; focusRun = null; focusSave(null); focusStopTick(); focusRender(); say(T.focusStopped); }, function () { b.disabled = false; });
+    return;
+  }
+  b.disabled = true;
+  call('focusStart', [], function (r) {
+    b.disabled = false;
+    focusRun = { end: Date.now() + r.len * 60000, len: r.len }; focusSave(focusRun);
+    $('focusNote').replaceChildren();
+    focusStartTick(); focusRender(); say(T.focusStarted);
+  }, function () { b.disabled = false; });
+});
+document.addEventListener('visibilitychange', function () { if (!document.hidden && focusRun) focusTick(); });
+
+/* 업적: the server's list; earned ones carry their day, an earned one no device has shown yet is marked 새로 */
+function renderAchv(a) {
+  $('achvCard').hidden = !a;
+  if (!a) return;
+  var got = a.list.filter(function (x) { return x.at > 0; }).length;
+  $('achvCount').textContent = got + ' / ' + a.list.length;
+  var order = a.list.slice().sort(function (x, y) { return (y.at > 0) - (x.at > 0) || y.at - x.at; });
+  stableHtml('achvList', order.map(function (x) {
+    var on = x.at > 0, day = on ? new Date(x.at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' }) : '';
+    return '<li class="achv ' + (on ? 'on' : 'off') + '"><span class="ico">' + icon(on ? x.icon : 'lock', on ? 'fill' : '') + '</span>' +
+      '<div class="grow"><b>' + esc(x.name) + (on && a.pending.indexOf(x.id) >= 0 ? ' <span class="chip acc">' + T.achvNew + '</span>' : '') + '</b>' +
+      '<div class="mute">' + esc(x.desc) + (on ? '' : '<span class="sr"> ' + T.achvLocked + '</span>') + '</div></div>' +
+      '<span class="chip">' + (on ? day : '+' + x.coins + T.coin) + '</span></li>';
+  }).join(''));
+}
+function renderEngage(s, first) {
+  var e = s.engage;
+  if (!e) { $('focusCard').hidden = true; $('achvCard').hidden = true; return; }
+  if (first) focusResume();
+  focusRender();
+  renderAchv(e.achv);
+  if (first && !e.tour.web && !tour) tourWhenFree(25);
+}
+/* the tour waits for any dialog to be answered first (the one-time 진단 보고서 question), checking every 1.2 s for 30 s */
+function tourWhenFree(tries) {
+  setTimeout(function () {
+    if (tour || !last || !last.engage || last.engage.tour.web || !token) return;
+    if (document.querySelector('dialog[open]') || document.hidden) { if (tries > 0) tourWhenFree(tries - 1); return; }
+    tourStart();
+  }, 1200);
+}
+
+/* the first-run tour: once per account (the document `tour`, not per browser); a coach mark on each tab, skippable, replayed
+   from 설정. Skipping counts as done. Esc skips; Tab stays inside the card. */
+var tour = null;
+function tourEls() { return [$('tourSkip'), $('tourPrev'), $('tourNext')].filter(function (b) { return !b.hidden; }); }
+function tourPlace() {
+  if (!tour) return;
+  var st = T.tour[tour.i], btn = document.querySelector('nav.tabs [data-view="' + st.view + '"]');
+  if (!btn || !btn.getBoundingClientRect().width) return;
+  var r = btn.getBoundingClientRect(), pad = 5, vw = window.innerWidth, vh = window.innerHeight, pop = $('tourPop');
+  var sp = $('tourSpot');
+  sp.style.left = (r.left - pad) + 'px'; sp.style.top = (r.top - pad) + 'px';
+  sp.style.width = (r.width + 2 * pad) + 'px'; sp.style.height = (r.height + 2 * pad) + 'px';
+  var w = Math.min(320, vw * .86), left = Math.max(8, Math.min(vw - w - 8, r.left + r.width / 2 - w / 2));
+  pop.style.left = left + 'px';
+  if (r.top > vh / 2) { pop.style.top = 'auto'; pop.style.bottom = (vh - r.top + pad + 12) + 'px'; }
+  else { pop.style.bottom = 'auto'; pop.style.top = (r.bottom + pad + 12) + 'px'; }
+}
+function tourShow() {
+  var st = T.tour[tour.i], n = T.tour.length;
+  selectView(st.view, false);
+  $('tourT').textContent = st.t; $('tourD').textContent = st.d;
+  $('tourStep').textContent = (tour.i + 1) + T.tourOf + n;
+  $('tourSkip').textContent = T.tourSkip; $('tourPrev').textContent = T.tourPrev;
+  $('tourNext').textContent = tour.i === n - 1 ? T.tourDone : T.tourNext;
+  $('tourSkip').hidden = tour.i === n - 1; $('tourPrev').hidden = tour.i === 0;
+  tourPlace();
+  $('tourNext').focus({ preventScroll: true });
+}
+function tourStart() {
+  if (tour || !last) return;
+  tour = { i: 0, ret: document.activeElement, view: selectedView };
+  ['tourDim', 'tourSpot', 'tourPop'].forEach(function (id) { $(id).hidden = false; });
+  tourShow();
+}
+function tourEnd() {
+  if (!tour) return;
+  var ret = tour.ret, view = tour.view;
+  tour = null;
+  ['tourDim', 'tourSpot', 'tourPop'].forEach(function (id) { $(id).hidden = true; });
+  selectView(view, false);
+  if (ret && ret.focus && document.contains(ret)) { try { ret.focus({ preventScroll: true }); } catch (e) {} }
+  if (last && last.engage && !last.engage.tour.web) {   // the done mark is the account's: once, from any browser
+    call('tourDone', ['web'], function (s) { render(s); });
+  }
+}
+$('tourNext').addEventListener('click', function () { if (tour.i >= T.tour.length - 1) tourEnd(); else { tour.i++; tourShow(); } });
+$('tourPrev').addEventListener('click', function () { if (tour.i > 0) { tour.i--; tourShow(); } });
+$('tourSkip').addEventListener('click', tourEnd);
+$('tourReplay').addEventListener('click', function () { tourStart(); });
+window.addEventListener('resize', tourPlace);
+document.addEventListener('keydown', function (e) {
+  if (!tour) return;
+  if (e.key === 'Escape') { e.preventDefault(); tourEnd(); return; }
+  if (e.key === 'Tab') {
+    var els = tourEls(), at = els.indexOf(document.activeElement);
+    if (!els.length) return;
+    e.preventDefault();
+    els[(at + (e.shiftKey ? els.length - 1 : 1)) % els.length].focus();
+  }
+}, true);
 
 </script>
 <?!= HtmlService.createHtmlOutputFromFile('community').getContent() ?>

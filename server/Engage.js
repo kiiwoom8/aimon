@@ -175,16 +175,6 @@ function tourDone_(aid, by, which) {
   });
 }
 
-/* the page's 설정 → 투어 다시 보기 (clears the page's done mark so the next open shows it; the device hint is never replayed) */
-function tourReset_(aid, by) {
-  rateLimit_('tour', aid, by);
-  return locked_(function () {
-    var t = tourOf_(aid);
-    if (t.web) { t.web = 0; commit_(aid, null, [], { tour: t }, by); }
-    return t;
-  });
-}
-
 /* ---------------------------------------------------------------- achievements */
 
 /* Computed from data the server already keeps; `test` gets the context from achvContext_. coins go through the ledger. */

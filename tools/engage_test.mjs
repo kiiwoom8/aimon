@@ -259,8 +259,7 @@ const bank = a => env.petExp_(env.findPet_(env.aimonsOf_(a.aid), 'a1'), 0);
   eq(env.API_.get(a.phone, 'tour').value.hint, t.hint, 'the other device reads it through get');
   fails(() => env.API_.tourDone(a.me, 'other'), /invalid_argument/, 'an unknown tour');
   fails(() => env.API_.tourDone(a.me, ''), /invalid_argument/, 'an empty tour');
-  s = web(a, 'tourReset');
-  eq([s.engage.tour.web, s.engage.tour.hint > 0], [0, true], 'the page tour can be replayed; the hint never is');
+  eq(st(a).engage.tour.hint, t.hint, 'the hint stays done');
   // clients cannot write these documents
   for (const path of ['focus', 'achv', 'tour']) fails(() => env.API_.put(a.me, path, { total: 99 }), /server only/, 'put ' + path);
 }
