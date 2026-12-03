@@ -97,11 +97,11 @@ final class Account {
 
     static String message(Exception e) {
         String text = String.valueOf(e.getMessage());
-        if (text.startsWith("login:")) return "Google 계정으로 로그인하세요. 아이몬은 로그인해야 써요.";
-        if (text.startsWith("not_found:")) return "로그인이 만료됐어요. 다시 로그인하세요.";
-        if (text.startsWith("busy:")) return "잠시 후 다시 시도하세요.";
-        if (text.startsWith("auth:")) return "이 폰의 로그인이 풀렸어요. Google 계정으로 다시 로그인하세요.";
-        return "아이몬 서버에 연결하지 못했어요. 인터넷 연결을 확인하세요.";
+        if (text.startsWith("login:")) return Tx.t("A_LOGIN");
+        if (text.startsWith("not_found:")) return Tx.t("A_EXPIRED");
+        if (text.startsWith("busy:")) return Tx.t("A_BUSY");
+        if (text.startsWith("auth:")) return Tx.t("A_AUTH");
+        return Tx.t("A_NET");
     }
 
     /** The account's pet switches (document `pet`: roam, play, smooth, react, animate, shift_tap; docs/SERVER.md),
@@ -117,6 +117,7 @@ final class Account {
         if (doc.optLong("seq") < cache.getLong("petSeq", 0)) return false;
         JSONObject value = doc.optJSONObject("value");
         cache.edit().putString("pet", value == null ? "{}" : value.toString()).putLong("petSeq", doc.optLong("seq")).apply();
+        Tx.init(c);   // the account's `lang` may have changed
         return true;
     }
 

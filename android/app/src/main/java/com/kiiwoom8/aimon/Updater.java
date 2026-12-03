@@ -56,7 +56,7 @@ final class Updater {
 
     /** At most once per EVERY_MS unless forced. Returns a line for the UI (worker thread). */
     static synchronized String check(Context c, boolean force) {
-        if (!BuildConfig.SELF_UPDATE) return "Google Play가 업데이트해요";   // the Play build never installs anything itself
+        if (!BuildConfig.SELF_UPDATE) return Tx.t("U_STORE");   // the Play build never installs anything itself
         long now = System.currentTimeMillis();
         if (!force && now - prefs(c).getLong("checked", 0) < EVERY_MS) return "";
         prefs(c).edit().putLong("checked", now).apply();
@@ -69,14 +69,14 @@ final class Updater {
             }
             JSONObject v = new JSONObject(new String(json, "UTF-8"));
             long latest = v.getLong("versionCode"), mine = installed(c);
-            if (latest <= mine) return "최신 버전이에요 (1." + mine + ")";
+            if (latest <= mine) return Tx.t("U_LATEST", mine);
             String sha = v.getString("sha256").toLowerCase();
             File f = file(c);
             if (!(f.exists() && sha.equals(sha256(f)))) download(base + "Aimon.apk", f, v.optLong("size", 0));
-            if (!sha.equals(sha256(f))) { f.delete(); return "업데이트 파일이 손상됐어요. 나중에 다시 시도해요."; }
+            if (!sha.equals(sha256(f))) { f.delete(); return Tx.t("U_CORRUPT"); }
             return install(c, latest);
         } catch (Exception e) {
-            return "업데이트를 확인하지 못했어요";
+            return Tx.t("U_NOCHECK");
         }
     }
 
@@ -86,13 +86,13 @@ final class Updater {
         PackageInfo info = pm.getPackageArchiveInfo(f.getPath(), 0);
         if (info == null || !c.getPackageName().equals(info.packageName) || info.getLongVersionCode() != latest) {
             f.delete();
-            return "업데이트 파일이 아이몬이 아니에요";
+            return Tx.t("U_NOTAIMON");
         }
         if (!pm.canRequestPackageInstalls()) {   // once: Android's "install unknown apps" switch for Aimon
-            note(c, "아이몬 1." + latest + " 업데이트", "탭해서 아이몬의 앱 설치를 허용하면 업데이트돼요",
+            note(c, Tx.t("U_NOTE_TITLE", latest), Tx.t("U_NOTE_ALLOW"),
                     PendingIntent.getActivity(c, 11, new Intent(c, MainActivity.class).putExtra("update", true)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
-            return "업데이트(1." + latest + ")를 받았어요. 앱 설치를 허용하세요.";
+            return Tx.t("U_GOT", latest);
         }
         PackageInstaller installer = pm.getPackageInstaller();
         PackageInstaller.SessionParams p = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
@@ -110,7 +110,7 @@ final class Updater {
             int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
             s.commit(PendingIntent.getBroadcast(c, id, done, flags).getIntentSender());
         }
-        return "업데이트(1." + latest + ")를 설치하는 중이에요";
+        return Tx.t("U_INSTALLING", latest);
     }
 
     /* PackageInstaller's answer: Android's confirmation becomes a notification; failures one too */
@@ -121,7 +121,7 @@ final class Updater {
             long v = i.getLongExtra("version", 0);
             if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                 Intent confirm = i.getParcelableExtra(Intent.EXTRA_INTENT);
-                if (confirm != null) note(c, "아이몬 1." + v + " 업데이트", "탭해서 설치해요",
+                if (confirm != null) note(c, Tx.t("U_NOTE_TITLE", v), Tx.t("U_TAP_INSTALL"),
                         PendingIntent.getActivity(c, 12, confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
             } else if (status == PackageInstaller.STATUS_SUCCESS) {
@@ -129,14 +129,14 @@ final class Updater {
                 c.getSystemService(NotificationManager.class).cancel(NOTE_ID);
             } else if (status != PackageInstaller.STATUS_FAILURE_ABORTED) {
                 String msg = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-                note(c, "아이몬 업데이트 실패", msg == null ? "다음 확인 때 다시 시도해요" : msg, null);
+                note(c, Tx.t("U_FAIL_TITLE"), msg == null ? Tx.t("U_RETRY") : msg, null);
             }
         }
     }
 
     private static void note(Context c, String title, String text, PendingIntent tap) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel(CHANNEL, "업데이트", NotificationManager.IMPORTANCE_DEFAULT));
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL, Tx.t("U_CHANNEL"), NotificationManager.IMPORTANCE_DEFAULT));
         Notification.Builder b = new Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_tailmon)
                 .setContentTitle(title).setContentText(text).setAutoCancel(true);
         if (tap != null) b.setContentIntent(tap);

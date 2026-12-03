@@ -158,15 +158,15 @@ final class SummonWidget {
         bg.setStroke(Math.max(1, dp(1)), 0x33ffffff);
         card.setBackground(bg);
         card.setElevation(dp(8));
-        addMenuItem(card, "이 폰으로 소환", 0xffffffff, () -> host.summon());
-        addMenuItem(card, "아이몬 웹 열기", 0xffffffff, () -> host.openWeb());
+        addMenuItem(card, Tx.t("W_SUMMON"), 0xffffffff, () -> host.summon());
+        addMenuItem(card, Tx.t("W_WEB"), 0xffffffff, () -> host.openWeb());
         View line = new View(context);
         line.setBackgroundColor(0x26ffffff);
         android.widget.LinearLayout.LayoutParams lineLp = new android.widget.LinearLayout.LayoutParams(
                 android.widget.LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
         lineLp.setMargins(dp(10), dp(4), dp(10), dp(4));
         card.addView(line, lineLp);
-        addMenuItem(card, "아이몬 종료", 0xffffb4c0, () -> host.quit());
+        addMenuItem(card, Tx.t("W_QUIT"), 0xffffb4c0, () -> host.quit());
         int width = dp(176);
         card.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
@@ -177,7 +177,7 @@ final class SummonWidget {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         mlp.gravity = Gravity.TOP | Gravity.START;
-        mlp.setTitle("아이몬 메뉴");
+        mlp.setTitle(Tx.t("W_MENU"));
         // beside the orb, toward the middle of the screen, inside the usable screen
         mlp.x = left ? cx + r + dp(GAP) : cx - r - dp(GAP) - width;
         mlp.y = Math.max(work.top + dp(EDGE), Math.min(cy - height / 2, work.bottom - dp(EDGE) - height));
@@ -252,7 +252,7 @@ final class SummonWidget {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.START;
-        lp.setTitle("아이몬 소환");
+        lp.setTitle(Tx.t("W_TITLE"));
         cx = prefs.getInt("wx", Integer.MIN_VALUE);
         cy = prefs.getInt("wy", Integer.MIN_VALUE);
     }
@@ -292,7 +292,7 @@ final class SummonWidget {
 
         Orb(Context c) {
             super(c);
-            setContentDescription("아이몬을 이 폰으로 소환 (길게 누르면 메뉴)");
+            setContentDescription(Tx.t("W_DESC"));
             setClickable(true);
             slop = ViewConfiguration.get(c).getScaledTouchSlop();
             text.setColor(0xffffffff);
@@ -380,7 +380,7 @@ final class SummonWidget {
             }
             float lab = Math.max(label, modeT);
             if (lab > 0.01f && !dragging)
-                drawLabel(c, x, y, r, a * lab, modeT <= 0.01f ? "이 폰으로 소환" : modeKind == 1 ? "소환 중…" : note);
+                drawLabel(c, x, y, r, a * lab, modeT <= 0.01f ? Tx.t("W_SUMMON") : modeKind == 1 ? Tx.t("W_SUMMONING") : note);
         }
 
         private void drawLabel(Canvas c, float x, float y, float r, float t, String s) {

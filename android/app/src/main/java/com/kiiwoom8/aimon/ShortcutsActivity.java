@@ -35,15 +35,16 @@ public final class ShortcutsActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        setTitle("바로가기"); setFinishOnTouchOutside(true);
+        Tx.init(this);
+        setTitle(Tx.t("SH_TITLE")); setFinishOnTouchOutside(true);
         ScrollView scroll = new ScrollView(this);
         list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL);
         int padding = Math.round(16 * getResources().getDisplayMetrics().density);
         list.setPadding(padding, padding, padding, padding);
         scroll.addView(list); setContentView(scroll);
-        render("불러오는 중…");
+        render(Tx.t("SH_LOADING"));
         new Thread(() -> {
-            String message = "등록한 바로가기가 없어요. 바로가기 편집에서 추가하세요.";
+            String message = Tx.t("SH_EMPTY");
             try {
                 Account.Id id = Account.ensure(this);
                 Account.storeSlots(this, id, Account.request(this, id, "get", new JSONArray().put("slots"), 30000));
@@ -105,7 +106,7 @@ public final class ShortcutsActivity extends Activity {
         if (list.getChildCount() == 0) {
             TextView info = new TextView(this); info.setText(empty); list.addView(info);
         }
-        Button edit = new Button(this); edit.setAllCaps(false); edit.setText("바로가기 편집");
+        Button edit = new Button(this); edit.setAllCaps(false); edit.setText(Tx.t("SH_EDIT"));
         edit.setOnClickListener(v -> { startActivity(new Intent(this, MainActivity.class).putExtra("page", "settings")
                 .putExtra("section", "shortcuts")); finish(); });
         list.addView(edit);
@@ -172,12 +173,12 @@ public final class ShortcutsActivity extends Activity {
         if (launch == null && !browsers.isEmpty()) {
             ArrayList<Intent> choices = new ArrayList<>(browsers.values());
             launch = choices.remove(0);
-            if (!choices.isEmpty()) launch = Intent.createChooser(launch, "브라우저 선택")
+            if (!choices.isEmpty()) launch = Intent.createChooser(launch, Tx.t("SH_CHOOSE"))
                     .putExtra(Intent.EXTRA_INITIAL_INTENTS, choices.toArray(new Intent[0])).addFlags(task);
         }
         if (launch != null) try { c.startActivity(launch); return true; }
         catch (ActivityNotFoundException ignored) {}
-        Toast.makeText(c, "웹 주소를 열 브라우저가 없어요.", Toast.LENGTH_LONG).show();
+        Toast.makeText(c, Tx.t("SH_NO_BROWSER"), Toast.LENGTH_LONG).show();
         return false;
     }
 }

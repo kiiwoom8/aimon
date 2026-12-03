@@ -26,6 +26,7 @@ final class Relay {
     /** The agenda service on the same host (web/agenda.py, docs/SERVER.md "Modules": 일정 알림 and 날씨 기분): the same
      *  kind of call to /agenda/<path>, with the account's relay channel as `ch` in the body. */
     static JSONObject agenda(Context context, String path, JSONObject body, int readTimeoutMs) throws IOException, JSONException {
+        if (!body.has("l")) try { body.put("l", Tx.code()); } catch (JSONException ignored) { }   // the VM answers errors and the weather words in this language
         return call(context, "agenda/" + path, body, readTimeoutMs);
     }
 

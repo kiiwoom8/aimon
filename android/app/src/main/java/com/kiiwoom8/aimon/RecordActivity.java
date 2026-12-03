@@ -23,6 +23,7 @@ public class RecordActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Tx.init(this);
         Intent in = getIntent();
         mode = in.getStringExtra(ScreenRecorder.EX_MODE);
         if (mode == null) mode = "ask";
@@ -39,9 +40,9 @@ public class RecordActivity extends Activity {
     }
 
     private void ask() {
-        final String[] items = {"화면 녹화", "아이몬만 녹화 (초록 배경)"};
+        final String[] items = {Tx.t("R_TITLE"), Tx.t("R_AIMON")};
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
-                .setTitle("화면 녹화")
+                .setTitle(Tx.t("R_TITLE"))
                 .setItems(items, (d, which) -> {
                     mode = which == 0 ? "screen" : "aimon";
                     proceed();
@@ -66,7 +67,7 @@ public class RecordActivity extends Activity {
         if (code != REQ_AUDIO) return;
         if (results.length == 0 || results[0] != PackageManager.PERMISSION_GRANTED) {
             audio = false;
-            Toast.makeText(this, "소리 없이 녹화해요 (마이크 권한이 없어요)", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Tx.t("R_NO_MIC"), Toast.LENGTH_SHORT).show();
         }
         consent();
     }
@@ -87,7 +88,7 @@ public class RecordActivity extends Activity {
         if (result == RESULT_OK && data != null) {
             launch(result, data);
         } else {
-            Toast.makeText(this, "녹화를 취소했어요", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Tx.t("R_CANCELED"), Toast.LENGTH_SHORT).show();
             finish();
         }
     }

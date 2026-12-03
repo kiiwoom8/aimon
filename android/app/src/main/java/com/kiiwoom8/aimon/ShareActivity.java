@@ -20,13 +20,14 @@ public final class ShareActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        Tx.init(this);
         Intent in = getIntent();
         String text = in == null ? null : in.getStringExtra(Intent.EXTRA_TEXT);
         Matcher m = WEB.matcher(text == null ? "" : text);
         Uri url = m.find() ? ShortcutsActivity.target(m.group()) : null;
         final Context app = getApplicationContext();
         if (url == null) {
-            Toast.makeText(app, "공유한 내용에 웹 주소가 없어요.", Toast.LENGTH_LONG).show();
+            Toast.makeText(app, Tx.t("S_NO_URL"), Toast.LENGTH_LONG).show();
             finish();
             return;
         }
@@ -62,19 +63,19 @@ public final class ShareActivity extends Activity {
             for (int i = 1; i <= ShortcutsActivity.SLOTS; i++) {
                 String s = slots.optString(Integer.toString(i), "");
                 int sep = s.indexOf('|');
-                if (sep >= 0 && target.equals(s.substring(sep + 1).trim())) return "이미 " + i + "번 바로가기에 있어요.";
+                if (sep >= 0 && target.equals(s.substring(sep + 1).trim())) return Tx.t("S_DUP", i);
                 if (free == 0 && sep < 0) free = i;
             }
-            if (free == 0) return "바로가기 " + ShortcutsActivity.SLOTS + "칸이 모두 찼어요. 설정의 바로가기에서 하나를 지우세요.";
+            if (free == 0) return Tx.t("S_FULL", ShortcutsActivity.SLOTS);
             slots.put(Integer.toString(free), label + " | " + target);
             JSONObject next = new JSONObject().put("slots", slots).put("updated", System.currentTimeMillis())
                     .put("by", Account.name(c)).put("v", 2);   // v 2: knows the slots 10-30 (the server keeps them for older writers)
-            if (next.toString().length() > 8000) return "바로가기가 너무 길어서 더 넣을 수 없어요. 설정의 바로가기에서 줄여 주세요.";
+            if (next.toString().length() > 8000) return Tx.t("S_LONG");
             JSONObject r = Account.request(c, id, "put", new JSONArray().put("slots").put(next).put(doc.optLong("seq")), 30000);
             Account.storeSlots(c, id, r);
-            if (r.optBoolean("stored")) return free + "번 바로가기에 추가했어요: " + label;
+            if (r.optBoolean("stored")) return Tx.t("S_ADDED", free, label);
             doc = r;
         }
-        return "다른 기기에서 바로가기를 바꾸는 중이에요. 잠시 후 다시 공유하세요.";
+        return Tx.t("S_BUSY");
     }
 }

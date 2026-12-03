@@ -25,18 +25,18 @@ import java.util.concurrent.Executors;
 final class Social {
     private Social() {}
 
-    static final String VISIT_WHEN = "놀러 왔어요";
-    static final String NOTE_WHEN = "친구 소식";
-    static final String WAVE = "손 흔들기";
-    static final String WAVED = "인사했어요";
-    static final String CLOSE = "닫기";
-    static final String TAP_TO_CLOSE = ", 눌러서 닫기";
+    static String visitWhen() { return Tx.t("SO_VISIT"); }
+    static String noteWhen() { return Tx.t("SO_NOTE"); }
+    static String wave() { return Tx.t("SO_WAVE"); }
+    static String waved() { return Tx.t("SO_WAVED"); }
+    static String close() { return Tx.t("SO_CLOSE"); }
+    static String tapToClose() { return Tx.t("SO_TAP_CLOSE"); }
 
     /** "Lv. 5 · 8분 더 있어요" */
-    static String visitSub(int level, long minutes) { return "Lv. " + level + " \u00b7 " + minutes + "분 더 있어요"; }
+    static String visitSub(int level, long minutes) { return Tx.t("SO_SUB", level, minutes); }
 
     /** "<닉네임>의 <이름>" */
-    static String visitTitle(String nick, String pet) { return nick + "의 " + pet; }
+    static String visitTitle(String nick, String pet) { return Tx.t("SO_OWNER_PET", nick, pet); }
 
     /** a friend's pet visiting this account (the server's inbox `visits`) */
     static final class Visit {

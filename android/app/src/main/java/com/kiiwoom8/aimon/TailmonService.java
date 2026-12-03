@@ -201,6 +201,8 @@ public class TailmonService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        Tx.init(this);
+        shownLang = Tx.lang();
         instance = this;
         me = Account.device(this);
         density = getResources().getDisplayMetrics().density;
@@ -210,8 +212,8 @@ public class TailmonService extends Service {
         // made, so the old "tailmon" channel is deleted and "pet" replaces it; the user may switch "pet" off entirely.
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.deleteNotificationChannel("tailmon");
-        NotificationChannel ch = new NotificationChannel(CHANNEL, "아이몬 실행 중", NotificationManager.IMPORTANCE_MIN);
-        ch.setDescription("아이몬이 켜져 있는 동안 Android가 요구하는 알림이에요. 꺼도 아이몬은 그대로 움직여요.");
+        NotificationChannel ch = new NotificationChannel(CHANNEL, Tx.t("N_CHANNEL"), NotificationManager.IMPORTANCE_MIN);
+        ch.setDescription(Tx.t("N_CHANNEL_DESC"));
         ch.setShowBadge(false);
         ch.setSound(null, null);
         ch.enableVibration(false);
@@ -283,12 +285,12 @@ public class TailmonService extends Service {
             return START_NOT_STICKY;
         }
         if (!Settings.canDrawOverlays(this)) {
-            problem = "아이몬 설정에서 '다른 앱 위에 표시'를 허용해 주세요";
+            problem = Tx.t("P_OVERLAY");
             refreshNotification();
             return START_STICKY;
         }
         if (!Account.signedIn(this)) {   // Google only: no pet before the sign-in
-            problem = "아이몬 앱에서 Google 계정으로 로그인하세요";
+            problem = Tx.t("P_LOGIN");
             present = false;
             hide();
             refreshNotification();
@@ -487,7 +489,7 @@ public class TailmonService extends Service {
         public void run() {
             if (summonAt == 0 || destroyed) return;
             if (present) { endSummon(); return; }
-            if (android.os.SystemClock.elapsedRealtime() - summonAt >= SUMMON_MS) { failSummon("소환하지 못했어요"); return; }
+            if (android.os.SystemClock.elapsedRealtime() - summonAt >= SUMMON_MS) { failSummon(Tx.t("E_SUMMON")); return; }
             get();
             main.postDelayed(this, SUMMON_POLL_MS);
         }
@@ -524,9 +526,9 @@ public class TailmonService extends Service {
     /** the short reason the orb shows when a summon call fails */
     private static String summonReason(Exception e) {
         String text = String.valueOf(e.getMessage());
-        if (text.startsWith("offline:")) return "기기가 꺼져 있어요";
-        if (text.startsWith("login:") || text.startsWith("auth:") || text.startsWith("not_found:")) return "로그인이 필요해요";
-        return "연결하지 못했어요";
+        if (text.startsWith("offline:")) return Tx.t("E_OFFLINE");
+        if (text.startsWith("login:") || text.startsWith("auth:") || text.startsWith("not_found:")) return Tx.t("E_LOGIN");
+        return Tx.t("E_CONNECT");
     }
 
     private long lastWake;
@@ -638,11 +640,11 @@ public class TailmonService extends Service {
             try {
                 Account.Id id = Account.ensure(TailmonService.this);
                 JSONObject v = Account.request(TailmonService.this, id, "feed", new JSONArray().put(""), 30000);
-                text = v.optString("text", "냠냠!");
+                text = v.optString("text", Tx.t("E_YUM"));
             } catch (Exception e) {
                 String m = String.valueOf(e.getMessage());
                 int at = m.indexOf(": ");
-                text = at >= 0 ? m.substring(at + 2) : "밥 주기를 하지 못했어요";   // "invalid_argument: 밥이 없어요 ..."
+                text = at >= 0 ? m.substring(at + 2) : Tx.t("E_FEED");   // "invalid_argument: 밥이 없어요 ..."
             }
             final String shown = text;
             main.post(() -> {
@@ -1011,7 +1013,7 @@ public class TailmonService extends Service {
             String kind = d.optString("kind"), nm = d.optString("name"), owner = d.optString("owner");
             String at = "pc".equals(kind) ? "PC " + nm : nm;
             homeWhere = owner.isEmpty() || mine || nm.isEmpty() || (!d.optBoolean("parked") && d.optLong("lease") <= d.optLong("now"))
-                    ? "" : d.optBoolean("parked") ? at + "에서 자고 있어요" : at + "에 있어요";
+                    ? "" : d.optBoolean("parked") ? Tx.t("W_AT_SLEEP", at) : Tx.t("W_AT", at);
         }
         knownDev = mine ? (d.optBoolean("clear") ? "" : str(d, "from")) : str(d, "owner");
         knownFree = !mine && free;
@@ -1164,9 +1166,9 @@ public class TailmonService extends Service {
     /** the home-screen widget's line: where she is and what she does (여기 있어요 / 자고 있어요 / PC ... 에 있어요); a
      *  second line says a tap summons her when she is elsewhere */
     private String homeState() {
-        if (present) return brain.sleeping() ? "자고 있어요" : "여기 있어요";
+        if (present) return brain.sleeping() ? Tx.t("W_SLEEP") : Tx.t("W_HERE");
         String where = homeWhere;
-        return where.isEmpty() ? "이 폰으로 소환" : where + "\n눌러서 소환";
+        return where.isEmpty() ? Tx.t("W_SUMMON") : Tx.t("W_TAP", where);
     }
 
     private void ensureView() {
@@ -1279,7 +1281,7 @@ public class TailmonService extends Service {
 
     private final class CatView extends View {
         private boolean singleTouch;
-        CatView(Context c) { super(c); setContentDescription("Tailmon 바로가기"); setClickable(true); }
+        CatView(Context c) { super(c); setContentDescription(Tx.t("CAT_DESC")); setClickable(true); }
 
         /* a tap opens the bubble beside her, a tap on her while it is open closes it (as on the PC) */
         @Override public boolean performClick() {
@@ -1364,9 +1366,17 @@ public class TailmonService extends Service {
     /** her window height for a partner's canvas at size s */
     private int catPx(int s) { return Math.round(CAT_DP * density * SIZE_PCT[s - 1] / 100f); }
 
+    private int shownLang = -1;   // the language the notification and the widget were last built in
+
     /** the account's pet switches changed (another device, the web page, or the boot read): follow them */
     private void applyPet() {
         if (destroyed) return;
+        Tx.init(this);
+        if (Tx.lang() != shownLang) {   // the account's `lang` changed: the notification and the widget follow
+            shownLang = Tx.lang();
+            refreshNotification();
+            refreshHomeWidget();
+        }
         brain.flags(roaming(), playing());
         startLoop();
         publishMenu(true);
@@ -1452,9 +1462,9 @@ public class TailmonService extends Service {
     }
 
     private static String agendaWhen(long leftMs, int lead) {
-        if (leftMs <= 0) return "지금";
+        if (leftMs <= 0) return Tx.t("AG_NOW");
         long m = Math.min(lead, (leftMs + 59999) / 60000);
-        return m + "분 뒤";
+        return Tx.t("AG_IN_MIN", m);
     }
 
     private void agenda() {
@@ -1712,8 +1722,8 @@ public class TailmonService extends Service {
                 soCard = "";
             } else {
                 long mins = (cur.until - srvNow + 59999) / 60000;
-                bubble.showCard(petRect(), workArea(), 1, Social.VISIT_WHEN, Social.visitTitle(cur.nick, cur.pet),
-                        Social.visitSub(cur.level, mins), soWaved || cur.wave ? Social.WAVED : Social.WAVE, soWaved || cur.wave, null);
+                bubble.showCard(petRect(), workArea(), 1, Social.visitWhen(), Social.visitTitle(cur.nick, cur.pet),
+                        Social.visitSub(cur.level, mins), soWaved || cur.wave ? Social.waved() : Social.wave(), soWaved || cur.wave, null);
             }
         }
         if (!soCard.isEmpty() || !agCard.isEmpty() || typing || bubble.isOpen() || bubble.noteShown()) return;   // another card is on screen
@@ -1724,8 +1734,8 @@ public class TailmonService extends Service {
             soCardNote = false;
             soWaved = x.wave;
             final String vid = x.id;
-            bubble.showCard(petRect(), workArea(), 1, Social.VISIT_WHEN, Social.visitTitle(x.nick, x.pet),
-                    Social.visitSub(x.level, mins), x.wave ? Social.WAVED : Social.WAVE, x.wave, () -> {
+            bubble.showCard(petRect(), workArea(), 1, Social.visitWhen(), Social.visitTitle(x.nick, x.pet),
+                    Social.visitSub(x.level, mins), x.wave ? Social.waved() : Social.wave(), x.wave, () -> {
                         soWaved = true;
                         soWave = vid;   // the server tells her owner; the card's button is already quiet
                         soDue = 0;
@@ -1739,7 +1749,7 @@ public class TailmonService extends Service {
             if (soIsSeen(x.id)) continue;
             soCard = x.id;
             soCardNote = true;
-            bubble.showCard(petRect(), workArea(), 2, Social.NOTE_WHEN, x.text, "", "", false, null);
+            bubble.showCard(petRect(), workArea(), 2, Social.noteWhen(), x.text, "", "", false, null);
             return;
         }
     }
@@ -1834,7 +1844,7 @@ public class TailmonService extends Service {
                     brain.flags(on, playing());
                     startLoop();
                     publishMenu(true);
-                    Toast.makeText(TailmonService.this, on ? "자유롭게 돌아다녀요" : "이 자리에 있어요", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(TailmonService.this, on ? Tx.t("TOAST_ROAM") : Tx.t("TOAST_STAY"), Toast.LENGTH_SHORT).show();
                     break;
                 }
                 case PetBubble.FOCUS:   // 집중 / 집중 끝내기
@@ -1880,19 +1890,6 @@ public class TailmonService extends Service {
        card: PetBubble.showNote). Leaving early (집중 끝내기) tells the server and nothing else happens. A session does not
        survive the service stopping. */
 
-    /** every user-facing string of this section, in one place */
-    private static final class Say {
-        static final String FOCUS_HEAD = "집중 %d:%02d";
-        static final String DONE_WHEN = "집중 %d분을 마쳤어요";
-        static final String DONE_EXP = "경험치 +%d";
-        static final String DONE_STREAK = "%d일째 이어가고 있어요";
-        static final String DONE_PLAIN = "수고했어요";
-        static final String DONE_CAP = "오늘 경험치는 다 받았어요";
-        static final String HINT_WHEN = "이렇게 써요";
-        static final String HINT_TEXT = "눌러서 바로가기를 열어요 · 끌어서 옮겨요";
-        static final String ACHV_WHEN = "새 업적 · +%d 코인";
-        static final String START_FAIL = "집중을 시작하지 못했어요";
-    }
 
     private static final long ENGAGE_BEAT_MS = 1000, ACHV_POLL_MS = 45000, HINT_DELAY_MS = 6000, NOTE_SHOW_MS = 14000;
     private long focusEnd;                       // elapsedRealtime when the session's length has passed, 0 = none
@@ -1909,7 +1906,7 @@ public class TailmonService extends Service {
     private String focusText() {
         if (focusEnd == 0) return "";
         long sec = Math.max(0, (focusEnd - SystemClock.elapsedRealtime() + 999) / 1000);
-        return String.format(java.util.Locale.KOREA, Say.FOCUS_HEAD, sec / 60, sec % 60);
+        return Tx.t("F_HEAD", sec / 60, sec % 60);
     }
 
     /** the bubble's 집중 item: leave early (silent) or start */
@@ -1932,7 +1929,7 @@ public class TailmonService extends Service {
             } catch (Exception e) {
                 String m = String.valueOf(e.getMessage());
                 int at = m.indexOf(": ");
-                err = at >= 0 && m.matches("^[a-z_]+: .*") ? m.substring(at + 2) : Say.START_FAIL;
+                err = at >= 0 && m.matches("^[a-z_]+: .*") ? m.substring(at + 2) : Tx.t("F_START_FAIL");
             }
             final long minutes = len;
             final String problemText = err;
@@ -1970,14 +1967,14 @@ public class TailmonService extends Service {
                 }
                 int exp = done.optInt("exp", 0), streak = done.optInt("streak", 0), min = done.optInt("min", focusLen);
                 String text = "";
-                if (exp > 0) text = String.format(java.util.Locale.KOREA, Say.DONE_EXP, exp);
-                else if (done.optBoolean("capped")) text = Say.DONE_CAP;
+                if (exp > 0) text = Tx.t("F_DONE_EXP", exp);
+                else if (done.optBoolean("capped")) text = Tx.t("F_DONE_CAP");
                 if (streak >= 2) {
-                    String part = String.format(java.util.Locale.KOREA, Say.DONE_STREAK, streak);
+                    String part = Tx.t("F_DONE_STREAK", streak);
                     text = text.isEmpty() ? part : text + " · " + part;
                 }
-                if (text.isEmpty()) text = Say.DONE_PLAIN;
-                queueNote(String.format(java.util.Locale.KOREA, Say.DONE_WHEN, min), text);
+                if (text.isEmpty()) text = Tx.t("F_DONE_PLAIN");
+                queueNote(Tx.t("F_DONE_WHEN", min), text);
                 focusEnd = 0;
                 brain.focus(false);
                 engAchvNext = SystemClock.elapsedRealtime();   // an achievement earned with it shows right after
@@ -2029,7 +2026,7 @@ public class TailmonService extends Service {
                     engTourAsked = true;
                     JSONObject val = got.optJSONObject("value");
                     if ((val == null ? got : val).optLong("hint", 0) > 0) return;   // already shown on some device of this account
-                    queueNote(Say.HINT_WHEN, Say.HINT_TEXT);
+                    queueNote(Tx.t("F_HINT_WHEN"), Tx.t("F_HINT_TEXT"));
                     net.post(() -> { try { Account.request(this, Account.ensure(this), "tourDone", new JSONArray().put("hint"), 30000); } catch (Exception ignored) {} });
                 });
             });
@@ -2051,7 +2048,7 @@ public class TailmonService extends Service {
                         JSONObject it = items.optJSONObject(i);
                         if (it == null) continue;
                         String name = it.optString("name", "");
-                        if (!name.isEmpty()) queueNote(String.format(java.util.Locale.KOREA, Say.ACHV_WHEN, it.optInt("coins", 0)), name);
+                        if (!name.isEmpty()) queueNote(Tx.t("F_ACHV_WHEN", it.optInt("coins", 0)), name);
                         ids.put(it.optString("id", ""));
                     }
                     net.post(() -> { try { Account.request(this, Account.ensure(this), "achvSeen", new JSONArray().put(ids), 30000); } catch (Exception ignored) {} });
@@ -2075,17 +2072,17 @@ public class TailmonService extends Service {
         boolean mine = doc != null && me.equals(doc.optString("owner"));   // the line says where she is
         String text;
         if (!problem.isEmpty()) text = problem;
-        else if (doc == null || doc.isNull("owner") || doc.optString("owner").isEmpty()) text = "아직 어느 기기에도 없어요";
-        else if (mine) text = "이 폰에 있어요";
-        else if ("pc".equals(doc.optString("kind"))) text = "PC " + doc.optString("name") + "에 있어요";
-        else text = doc.optString("name") + "에 있어요";
+        else if (doc == null || doc.isNull("owner") || doc.optString("owner").isEmpty()) text = Tx.t("N_NONE");
+        else if (mine) text = Tx.t("N_PHONE");
+        else if ("pc".equals(doc.optString("kind"))) text = Tx.t("N_DEV", "PC " + doc.optString("name"));
+        else text = Tx.t("N_DEV", doc.optString("name"));
         if (problem.isEmpty() && doc != null && doc.has("exp")) text += " · EXP " + doc.optLong("exp");
         int imm = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), imm);
         // no buttons (PC로 보내기 / 폰으로 소환 / 끄기 until 2026-12-03): the widget and the bubble do that; a tap opens the app
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_tailmon)
-                .setContentTitle("아이몬")
+                .setContentTitle(Tx.t("AIMON"))
                 .setContentText(text)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
@@ -2111,12 +2108,12 @@ public class TailmonService extends Service {
         String json;
         try {
             JSONArray items = new JSONArray()
-                    .put(new JSONObject().put("id", M_SUMMON).put("t", "이 폰으로 소환").put("d", mine && present))
-                    .put(new JSONObject().put("id", M_SEND).put("t", "PC로 보내기").put("d", !canSend()))
-                    .put(new JSONObject().put("id", M_ROAM).put("t", roaming() ? "이동 멈춤" : "자유 이동"))
+                    .put(new JSONObject().put("id", M_SUMMON).put("t", Tx.t("W_SUMMON")).put("d", mine && present))
+                    .put(new JSONObject().put("id", M_SEND).put("t", Tx.t("MENU_SEND")).put("d", !canSend()))
+                    .put(new JSONObject().put("id", M_ROAM).put("t", roaming() ? Tx.t("MENU_ROAM_OFF") : Tx.t("MENU_ROAM_ON")))
                     .put(new JSONObject().put("s", 1))
-                    .put(new JSONObject().put("id", M_UPDATE).put("t", "업데이트 확인"))
-                    .put(new JSONObject().put("id", M_OFF).put("t", "펫 끄기 (앱에서 다시 켜요)").put("x", true));
+                    .put(new JSONObject().put("id", M_UPDATE).put("t", Tx.t("MENU_UPDATE")))
+                    .put(new JSONObject().put("id", M_OFF).put("t", Tx.t("MENU_OFF")).put("x", true));
             json = new JSONObject().put("kind", "android").put("items", items).toString();
         } catch (Exception e) { return; }
         long now = android.os.SystemClock.elapsedRealtime();

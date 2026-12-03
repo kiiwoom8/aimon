@@ -20,7 +20,8 @@ final class AimonApi {
     private AimonApi() {}
 
     static JSONObject call(Context context, String key, String fn, JSONArray args, int readTimeoutMs) throws IOException, JSONException {
-        JSONObject body = new JSONObject().put("t", key).put("fn", fn).put("args", args == null ? new JSONArray() : args);
+        JSONObject body = new JSONObject().put("t", key).put("fn", fn).put("args", args == null ? new JSONArray() : args)
+                .put("l", Tx.code());   // the language hint: the server answers in the account's language, else this one
         HttpURLConnection post = connect(new URL(context.getString(R.string.api_url)), readTimeoutMs);
         try {
             post.setRequestMethod("POST");

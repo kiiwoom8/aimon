@@ -171,6 +171,58 @@ const note = m => problems.push(m);
   console.log('PC rows: ' + rows.length);
 }
 
+// ---- the phone: Tx.java and res/values* -------------------------------------------------------------------------
+{
+  const dir = 'android/app/src/main/';
+  const jdir = new URL(dir + 'java/com/kiiwoom8/aimon/', root);
+  const text = read(dir + 'java/com/kiiwoom8/aimon/Tx.java');
+  const unesc = x => x.replace(/\\(.)/g, (m, c) => c === 'n' ? '\n' : c);
+  const rowRe = /\{"([A-Z0-9_]+)",\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)"\},/g;
+  const spec = x => (x.match(/%[-+ #0]*\d*(?:\.\d+)?[sdx]|%%/g) || []).sort().join(' ');
+  const rows = [...text.matchAll(rowRe)].map(m => ({ id: m[1], t: [unesc(m[2]), unesc(m[3]), unesc(m[4])] }));
+  const ids = new Set(rows.map(r => r.id));
+  checks++;
+  if (ids.size !== rows.length) note('phone: duplicate ids in Tx.java');
+  const javas = readdirSync(jdir).filter(f => /\.java$/.test(f) && f !== 'Tx.java').map(f => [f, read(dir + 'java/com/kiiwoom8/aimon/' + f)]);
+  const used = new Set();
+  for (const [f, c] of javas) for (const m of c.matchAll(/\bTx\.t\("([A-Z0-9_]+)"/g)) { used.add(m[1]); checks++; if (!ids.has(m[1])) note('phone ' + f + ': Tx.t("' + m[1] + '") has no row'); }
+  for (const r of rows) {
+    checks++;
+    for (let i = 0; i < 3; i++) if (!r.t[i]) note('phone ' + r.id + ': empty ' + ['ko', 'en', 'ja'][i]);
+    if (spec(r.t[0]) !== spec(r.t[1]) || spec(r.t[0]) !== spec(r.t[2])) note('phone ' + r.id + ': format parts differ: ' + spec(r.t[0]) + ' | ' + spec(r.t[1]) + ' | ' + spec(r.t[2]));
+    if (HANGUL.test(r.t[1])) note('phone ' + r.id + ': Hangul in the English text');
+    if (HANGUL.test(r.t[2])) note('phone ' + r.id + ': Hangul in the Japanese text');
+    if (!/[぀-ヿ一-鿿]/.test(r.t[2])) note('phone ' + r.id + ': the Japanese text has no Japanese');
+    if (!used.has(r.id)) note('phone ' + r.id + ': used nowhere');
+  }
+  // no Korean left in the code outside comments (the allowed: none)
+  for (const [f, c] of javas) {
+    let n = 0;
+    for (const line of c.replace(/\/\*[\s\S]*?\*\//g, '').split('\n')) {
+      const code = line.replace(/(^|[^:])\/\/.*$/, '$1');
+      for (const m of code.matchAll(/"((?:[^"\\]|\\.)*)"/g)) if (HANGUL.test(m[1])) n++;
+    }
+    checks++;
+    if (n) note('phone ' + f + ': ' + n + ' string literal(s) with Hangul (use Tx.t)');
+  }
+  // the resource strings: the same names in values (ko), values-en and values-ja
+  const names = p => [...read(dir + 'res/' + p + '/strings.xml').matchAll(/<string name="([a-z_]+)"(?![^>]*translatable="false")[^>]*>([^<]*)</g)].map(m => [m[1], m[2]]);
+  const ko = names('values'), en = names('values-en'), ja = names('values-ja');
+  const trans = ko.filter(([n]) => !/^(api_url|web_url)$/.test(n));
+  checks++;
+  for (const [n, v] of trans) {
+    const e = en.find(x => x[0] === n), j = ja.find(x => x[0] === n);
+    if (!e) note('phone res: ' + n + ' missing in values-en');
+    else if (HANGUL.test(e[1])) note('phone res: Hangul in values-en ' + n);
+    if (!j) note('phone res: ' + n + ' missing in values-ja');
+    else if (HANGUL.test(j[1])) note('phone res: Hangul in values-ja ' + n);
+    if (!HANGUL.test(v)) note('phone res: ' + n + ' in values should be Korean');
+  }
+  for (const [n] of [...en, ...ja]) if (!ko.some(x => x[0] === n)) note('phone res: ' + n + ' only in a translation');
+  if (read(dir + 'res/layout/aimon_home_widget.xml').replace(/<!--[\s\S]*?-->/g, '').match(/android:text="[^"@][^"]*[가-힣]/)) note('phone res: Korean text left in the widget layout');
+  console.log('phone rows: ' + rows.length);
+}
+
 if (problems.length) {
   console.error(problems.length + ' problems:\n' + problems.slice(0, process.env.I18N_ALL ? 1e6 : 400).join('\n'));
   process.exit(1);

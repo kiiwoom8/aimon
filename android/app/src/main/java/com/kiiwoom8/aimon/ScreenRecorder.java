@@ -79,7 +79,7 @@ public class ScreenRecorder extends Service {
         if (recording) { stop(c); return; }
         // a key the account never wrote has the server's default (server/Code.js MODULE_DEFAULTS_: record 1, audio 1)
         if (modules == null || modules.optInt("record", 1) == 0) {
-            Toast.makeText(c, "화면 녹화 모듈이 꺼져 있어요 (아이몬 웹 → 개인 설정)", Toast.LENGTH_LONG).show();
+            Toast.makeText(c, Tx.t("SR_OFF"), Toast.LENGTH_LONG).show();
             return;
         }
         String mode = modules.optString("record_mode", "ask");
@@ -149,6 +149,7 @@ public class ScreenRecorder extends Service {
 
     @Override
     public int onStartCommand(Intent in, int flags, int startId) {
+        Tx.init(this);
         if (in != null && ACTION_STOP.equals(in.getAction())) {
             if (active) finish(null); else stopSelf();
             return START_NOT_STICKY;
@@ -161,13 +162,13 @@ public class ScreenRecorder extends Service {
         instance = this;
         setRecording(true);
         aimon = "aimon".equals(in.getStringExtra(EX_MODE));
-        modeLabel = aimon ? "아이몬" : "화면";
+        modeLabel = aimon ? Tx.t("SR_MODE_AIMON") : Tx.t("SR_MODE_SCREEN");
         boolean hasProjection = in.hasExtra(EX_DATA);
         // startForeground must come first: the service was started with startForegroundService
         try {
             startForegroundNow(hasProjection);
         } catch (Exception e) {
-            finish("알림을 띄우지 못했어요: " + e.getMessage());
+            finish(Tx.t("SR_NOTIF_FAIL", e.getMessage()));
             return START_NOT_STICKY;
         }
         try {
@@ -190,8 +191,8 @@ public class ScreenRecorder extends Service {
     @SuppressWarnings("deprecation")
     private void startForegroundNow(boolean hasProjection) {
         NotificationManager nm = getSystemService(NotificationManager.class);
-        NotificationChannel ch = new NotificationChannel(CHANNEL, "화면 녹화", NotificationManager.IMPORTANCE_LOW);
-        ch.setDescription("아이몬이 화면을 녹화하는 동안 켜져 있어요");
+        NotificationChannel ch = new NotificationChannel(CHANNEL, Tx.t("SR_CH"), NotificationManager.IMPORTANCE_LOW);
+        ch.setDescription(Tx.t("SR_CH_DESC"));
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
 
@@ -199,14 +200,14 @@ public class ScreenRecorder extends Service {
                 new Intent(this, ScreenRecorder.class).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.presence_video_online)
-                .setContentTitle("아이몬 녹화 중")
-                .setContentText(modeLabel + " 녹화")
+                .setContentTitle(Tx.t("SR_TITLE"))
+                .setContentText(Tx.t("SR_TEXT", modeLabel))
                 .setOngoing(true)
                 .setShowWhen(true)
                 .setUsesChronometer(true)
                 .setWhen(System.currentTimeMillis())
                 .addAction(new Notification.Action.Builder(
-                        Icon.createWithResource(this, android.R.drawable.ic_media_pause), "녹화 중지", stopPi).build())
+                        Icon.createWithResource(this, android.R.drawable.ic_media_pause), Tx.t("SR_STOP"), stopPi).build())
                 .build();
         if (hasProjection) {
             startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
@@ -248,9 +249,9 @@ public class ScreenRecorder extends Service {
         cv.put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Aimon");
         cv.put(MediaStore.Video.Media.IS_PENDING, 1);
         uri = cr.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), cv);
-        if (uri == null) throw new IOException("파일을 만들 수 없어요");
+        if (uri == null) throw new IOException(Tx.t("SR_E_FILE"));
         pfd = cr.openFileDescriptor(uri, "rw");   // MediaMuxer seeks back to write the index: read-write
-        if (pfd == null) throw new IOException("파일을 열 수 없어요");
+        if (pfd == null) throw new IOException(Tx.t("SR_E_OPEN"));
         muxer = new MediaMuxer(pfd.getFileDescriptor(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
 
         // video encoder: the real screen size, long edge at most 1920 (1280 when the device refuses that)
@@ -265,7 +266,7 @@ public class ScreenRecorder extends Service {
             MediaProjectionManager mpm = getSystemService(MediaProjectionManager.class);
             Intent data = in.getParcelableExtra(EX_DATA);
             projection = mpm.getMediaProjection(in.getIntExtra(EX_CODE, 0), data);
-            if (projection == null) throw new IOException("화면 캡처 권한을 받지 못했어요");
+            if (projection == null) throw new IOException(Tx.t("SR_E_PERM"));
             // required before createVirtualDisplay on Android 14; also the user ending it from the system chip
             projectionCb = new MediaProjection.Callback() {
                 @Override public void onStop() { finish(null); }
@@ -280,7 +281,7 @@ public class ScreenRecorder extends Service {
             } catch (Exception e) {
                 releaseAudio();
                 audioOn = false;
-                Toast.makeText(this, "소리 없이 녹화해요 (" + e.getClass().getSimpleName() + ")", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, Tx.t("SR_NOSOUND", e.getClass().getSimpleName()), Toast.LENGTH_SHORT).show();
             }
         }
 
@@ -348,7 +349,7 @@ public class ScreenRecorder extends Service {
                 .setBufferSizeInBytes(Math.max(8192, min * 2))
                 .setAudioPlaybackCaptureConfig(cfg)
                 .build();
-        if (audioRecord.getState() != AudioRecord.STATE_INITIALIZED) throw new IOException("소리를 잡을 수 없어요");
+        if (audioRecord.getState() != AudioRecord.STATE_INITIALIZED) throw new IOException(Tx.t("SR_E_MIC"));
         MediaFormat f = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, SAMPLE_RATE, 2);
         f.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
         f.setInteger(MediaFormat.KEY_BIT_RATE, 128000);
@@ -387,7 +388,7 @@ public class ScreenRecorder extends Service {
                 try { p.paint(c); } finally { c.restore(); }
             }
         } catch (Exception e) {
-            if (!finishing) abort("그리지 못했어요: " + e.getMessage());
+            if (!finishing) abort(Tx.t("SR_E_DRAW", e.getMessage()));
         } finally {
             if (c != null) {
                 try { s.unlockCanvasAndPost(c); } catch (Exception ignored) { }
@@ -417,7 +418,7 @@ public class ScreenRecorder extends Service {
                     muxLock.notifyAll();
                 }
             } catch (Exception e) {
-                abort("저장하지 못했어요: " + e.getMessage());
+                abort(Tx.t("SR_E_SAVE", e.getMessage()));
             }
         }
     }
@@ -439,7 +440,7 @@ public class ScreenRecorder extends Service {
             try {
                 muxer.writeSampleData(video ? videoTrack : audioTrack, buf, bi);
             } catch (Exception e) {
-                abort("저장하지 못했어요: " + e.getMessage());
+                abort(Tx.t("SR_E_SAVE", e.getMessage()));
             }
         }
     }
@@ -475,7 +476,7 @@ public class ScreenRecorder extends Service {
                 if (eos) break;
             }
         } catch (Exception e) {
-            if (!aborted) abort("인코딩 오류: " + e.getMessage());
+            if (!aborted) abort(Tx.t("SR_E_ENC", e.getMessage()));
         }
     }
 
@@ -527,7 +528,7 @@ public class ScreenRecorder extends Service {
                 drainAudio(bi, st, true);
             }
         } catch (Exception e) {
-            if (!aborted) abort("소리 인코딩 오류: " + e.getMessage());
+            if (!aborted) abort(Tx.t("SR_E_AENC", e.getMessage()));
         }
     }
 
@@ -574,7 +575,7 @@ public class ScreenRecorder extends Service {
         audioStop = true;
         String err = error;
         if (err == null && vcodec != null) {
-            try { vcodec.signalEndOfInputStream(); } catch (Exception e) { err = "녹화를 끝내지 못했어요: " + e.getMessage(); }
+            try { vcodec.signalEndOfInputStream(); } catch (Exception e) { err = Tx.t("SR_E_END", e.getMessage()); }
         }
         if (err != null) {
             synchronized (muxLock) {
@@ -593,7 +594,7 @@ public class ScreenRecorder extends Service {
         try { if (audioThread != null) audioThread.join(5000); } catch (InterruptedException ignored) { }
         if ((videoThread != null && videoThread.isAlive()) || (audioThread != null && audioThread.isAlive())) {
             synchronized (muxLock) {
-                if (abortReason == null) abortReason = "녹화가 멈추지 않았어요";
+                if (abortReason == null) abortReason = Tx.t("SR_E_NOSTOP");
                 aborted = true;
                 muxLock.notifyAll();
             }
@@ -605,11 +606,11 @@ public class ScreenRecorder extends Service {
         releaseVideo();
         boolean started;
         synchronized (muxLock) { started = muxerStarted; }
-        if (err == null && aborted) err = abortReason != null ? abortReason : "녹화가 중단됐어요";
-        if (err == null && !started) err = "녹화된 영상이 없어요";
+        if (err == null && aborted) err = abortReason != null ? abortReason : Tx.t("SR_E_ABORT");
+        if (err == null && !started) err = Tx.t("SR_E_EMPTY");
         if (muxer != null) {
             if (started) {
-                try { muxer.stop(); } catch (Exception e) { if (err == null) err = "저장하지 못했어요: " + e.getMessage(); }
+                try { muxer.stop(); } catch (Exception e) { if (err == null) err = Tx.t("SR_E_SAVE", e.getMessage()); }
             }
             try { muxer.release(); } catch (Exception ignored) { }
             muxer = null;
@@ -623,7 +624,7 @@ public class ScreenRecorder extends Service {
                     cv.put(MediaStore.Video.Media.IS_PENDING, 0);
                     cr.update(uri, cv, null, null);
                 } catch (Exception e) {
-                    err = "저장하지 못했어요: " + e.getMessage();
+                    err = Tx.t("SR_E_SAVE", e.getMessage());
                 }
             }
             if (err != null) { try { cr.delete(uri, null, null); } catch (Exception ignored) { } }
@@ -637,14 +638,14 @@ public class ScreenRecorder extends Service {
     private void done(String err, Uri saved) {
         stopForeground(STOP_FOREGROUND_REMOVE);
         if (err != null) {
-            Toast.makeText(this, "녹화하지 못했어요: " + err, Toast.LENGTH_LONG).show();
+            Toast.makeText(this, Tx.t("SR_FAILED", err), Toast.LENGTH_LONG).show();
         } else {
             Intent view = new Intent(Intent.ACTION_VIEW).setDataAndType(saved, "video/mp4")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
             PendingIntent pi = PendingIntent.getActivity(this, 2, view, PendingIntent.FLAG_IMMUTABLE);
             Notification n = new Notification.Builder(this, CHANNEL)
                     .setSmallIcon(android.R.drawable.presence_video_online)
-                    .setContentTitle("녹화를 저장했어요")
+                    .setContentTitle(Tx.t("SR_SAVED_TITLE"))
                     .setContentText("Movies/Aimon/" + name)
                     .setContentIntent(pi)
                     .setAutoCancel(true)
@@ -652,7 +653,7 @@ public class ScreenRecorder extends Service {
             try {
                 getSystemService(NotificationManager.class).notify(DONE_ID, n);
             } catch (Exception ignored) { }
-            Toast.makeText(this, "녹화를 저장했어요 (Movies/Aimon)", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, Tx.t("SR_SAVED"), Toast.LENGTH_LONG).show();
         }
         active = false;
         if (instance == this) instance = null;

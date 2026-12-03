@@ -55,7 +55,7 @@ public class PairingTest {
             assertTrue("the page knows it runs in the app", state.optBoolean("app"));
             assertFalse("signed out on a fresh emulator", state.optBoolean("signedIn"));
             assertFalse("pet switch refused before the sign-in", app.setPet(true));
-            assertFalse("no pet without a Google sign-in", screen.wait(Until.hasObject(By.desc("Tailmon 바로가기")), 5000));
+            assertFalse("no pet without a Google sign-in", screen.wait(Until.hasObject(By.descStartsWith("Tailmon")), 5000));
             test.addMonitor(browser);
             monitoring = true;
             app.login();   // the page's 로그인 button

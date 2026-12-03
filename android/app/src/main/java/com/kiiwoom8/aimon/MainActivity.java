@@ -50,6 +50,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        Tx.init(this);
         Reports.install(this);            // opt-in crash reports (Reports.java): queued here, sent only while the account says on
         Reports.sendLater(this, 20000);
         pendingOverlay = state != null && state.getBoolean("overlay");
@@ -133,7 +134,7 @@ public final class MainActivity extends Activity {
     /** a page of the app's own while the web page loads, or the reason it could not (with 다시 시도) */
     private void local(String problem) {
         String body = problem.isEmpty() ? "" : "<p>" + android.text.Html.escapeHtml(problem)
-                + "</p><p><button onclick='AimonApp.retry()'>다시 시도</button></p>";
+                + "</p><p><button onclick='AimonApp.retry()'>" + Tx.t("M_RETRY") + "</button></p>";
         String html = "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><style>"
                 + "body{margin:0;height:100vh;display:grid;place-items:center;background:#f4f5f7;color:#101216;font:15px system-ui,sans-serif}"
                 + "@media(prefers-color-scheme:dark){body{background:#0b0c0f;color:#f1f3f6}p{color:#a2a9b5}}"
@@ -142,7 +143,7 @@ public final class MainActivity extends Activity {
                 + "@keyframes p{from{opacity:.25;transform:scale(.75)}to{opacity:1;transform:none}}"
                 + "p{color:#5b6270;text-align:center;margin:14px 28px}"
                 + "button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:10px 18px;background:#0b8f80;color:#fff}"
-                + "</style><div><div class=b><span class=d></span>아이몬</div>" + body + "</div>";
+                + "</style><div><div class=b><span class=d></span>" + Tx.t("AIMON") + "</div>" + body + "</div>";
         web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
     }
 
@@ -162,7 +163,7 @@ public final class MainActivity extends Activity {
                 String link = code.optString("web", "");
                 url = link.startsWith(getString(R.string.web_url)) ? link : code.getString("url");
                 if (!url.startsWith(getString(R.string.web_url)) && !url.startsWith("https://script.google.com/")) {
-                    url = null; error = "아이몬 서버 주소가 이상해요.";
+                    url = null; error = Tx.t("M_BAD_URL");
                 }
                 else if (!tab.isEmpty()) url += (url.contains("#") ? "&" : "#") + "p=" + tab;
             } catch (Exception e) { error = Account.message(e); }
@@ -271,7 +272,7 @@ public final class MainActivity extends Activity {
         android.content.SharedPreferences p = TailmonService.prefs(this);
         if (p.getBoolean("askedOverlay", false)) return;
         p.edit().putBoolean("askedOverlay", true).apply();
-        Toast.makeText(this, "아이몬이 다른 앱 위에 나오도록 '다른 앱 위에 표시'를 허용해 주세요.", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, Tx.t("M_NEED_OVERLAY"), Toast.LENGTH_LONG).show();
         askOverlay();
     }
 
@@ -285,7 +286,7 @@ public final class MainActivity extends Activity {
                 String email = Account.login(this, url -> runOnUiThread(() ->
                         startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))));
                 TailmonService.keyChanged(this);
-                done = email + " 계정으로 로그인됐어요.";
+                done = Tx.t("M_SIGNED_IN", email);
                 ok = true;
             } catch (Exception e) {
                 done = Account.message(e);
@@ -304,10 +305,10 @@ public final class MainActivity extends Activity {
     /* ------------------------------------------------------------ updates (Updater.java) */
 
     private void checkUpdate(boolean force) {
-        if (force) updateLine = "업데이트 확인 중…";
+        if (force) updateLine = Tx.t("M_CHECKING");
         updates.execute(() -> {
             String line = Updater.check(this, force || pendingUpdate);
-            updateLine = line.isEmpty() ? (force ? "최신 버전이에요" : "") : line;
+            updateLine = line.isEmpty() ? (force ? Tx.t("M_LATEST") : "") : line;
         });
     }
 
@@ -341,7 +342,7 @@ public final class MainActivity extends Activity {
         if (pendingOverlay) {
             pendingOverlay = false;
             if (Settings.canDrawOverlays(this)) enable();
-            else Toast.makeText(this, "펫을 표시하려면 다른 앱 위에 표시를 허용하세요.", Toast.LENGTH_LONG).show();
+            else Toast.makeText(this, Tx.t("M_NEED_OVERLAY2"), Toast.LENGTH_LONG).show();
         } else if (TailmonService.enabled(this) && Settings.canDrawOverlays(this) && Account.signedIn(this)) {
             TailmonService.start(this, TailmonService.START);
         } else {

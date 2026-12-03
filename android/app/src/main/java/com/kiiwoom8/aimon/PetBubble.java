@@ -224,7 +224,7 @@ final class PetBubble {
         lp.gravity = Gravity.TOP | Gravity.START;
         lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN;
-        lp.setTitle("Tailmon 바로가기");
+        lp.setTitle(Tx.t("CAT_DESC"));
         lp.x = x;
         lp.y = y;
         card.setAlpha(still ? 1f : 0f);   // the opening's first frame, so it never flashes fully drawn
@@ -401,7 +401,7 @@ final class PetBubble {
         noteWhen = text(when, 13, t.acc, true);
         noteWhen.setPadding(px(6), 0, 0, 0);
         head.addView(noteWhen, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
-        TextView close = text("닫기", 12, t.ink3, false);
+        TextView close = text(Tx.t("B_CLOSE"), 12, t.ink3, false);
         close.setGravity(Gravity.CENTER);
         close.setBackground(round(t.surface2, 8));
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(px(46), LinearLayout.LayoutParams.MATCH_PARENT);
@@ -432,12 +432,12 @@ final class PetBubble {
                 PixelFormat.TRANSLUCENT);
         noteLp.gravity = Gravity.TOP | Gravity.START;
         noteLp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-        noteLp.setTitle("Tailmon 일정 알림");
+        noteLp.setTitle(Tx.t("NOTE_SCHED"));
         noteLp.x = x;
         noteLp.y = y;
         note.setAlpha(still ? 1f : 0f);
         note.setClickable(true);
-        note.setContentDescription(when + " " + title + ", 눌러서 닫기");
+        note.setContentDescription(when + " " + title + Tx.t("SO_TAP_CLOSE"));
         note.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
             hideNote();
@@ -522,7 +522,7 @@ final class PetBubble {
             noteBtn.setOnClickListener(v -> {
                 if (noteBtn == null || !noteBtn.isEnabled()) return;
                 v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
-                styleWave(noteBtn, Social.WAVED, true);
+                styleWave(noteBtn, Social.waved(), true);
                 if (onWave != null) onWave.run();
             });
             LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(px(100), px(22));
@@ -530,7 +530,7 @@ final class PetBubble {
             row.addView(noteBtn, wp);
             View gap = new View(context);
             row.addView(gap, new LinearLayout.LayoutParams(0, 1, 1));
-            TextView close = text(Social.CLOSE, 12, t.ink3, false);
+            TextView close = text(Social.close(), 12, t.ink3, false);
             close.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(px(46), px(22));
             cp.rightMargin = px(6);
@@ -545,7 +545,7 @@ final class PetBubble {
             noteWhen = text(when, 13, t.acc, true);
             noteWhen.setPadding(px(6), 0, 0, 0);
             head.addView(noteWhen, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
-            TextView close = text(Social.CLOSE, 12, t.ink3, false);
+            TextView close = text(Social.close(), 12, t.ink3, false);
             close.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(px(46), LinearLayout.LayoutParams.MATCH_PARENT);
             cp.rightMargin = px(6);
@@ -576,12 +576,12 @@ final class PetBubble {
                 PixelFormat.TRANSLUCENT);
         noteLp.gravity = Gravity.TOP | Gravity.START;
         noteLp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-        noteLp.setTitle("Tailmon 친구");
+        noteLp.setTitle(Tx.t("NOTE_FRIEND"));
         noteLp.x = x;
         noteLp.y = y;
         note.setAlpha(still ? 1f : 0f);
         note.setClickable(true);
-        note.setContentDescription(title + " " + when + (sub == null || sub.isEmpty() ? "" : " " + sub) + Social.TAP_TO_CLOSE);
+        note.setContentDescription(title + " " + when + (sub == null || sub.isEmpty() ? "" : " " + sub) + Social.tapToClose());
         note.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
             hideNote();
@@ -648,7 +648,7 @@ final class PetBubble {
         LinearLayout head = new LinearLayout(context);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text("바로가기", 15, t.ink, true);
+        TextView title = fit(text(Tx.t("B_TITLE"), 15, t.ink, true), 15);
         title.setPadding(px(6), 0, 0, 0);
         title.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(title, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT));
@@ -674,7 +674,7 @@ final class PetBubble {
         }
         if (total > ROWS_SHOWN) {   // a longer list has a search field (it takes the weather's room) (on the PC the typed letters narrow the rows)
             search = new EditText(context);
-            search.setHint("검색");
+            search.setHint(Tx.t("B_SEARCH"));
             search.setHintTextColor(t.ink3);
             search.setTextColor(t.ink);
             search.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f * ts);
@@ -765,7 +765,7 @@ final class PetBubble {
                     pulse.start();
                 }
             }
-            b.addView(text(label(kind), 12.5f, primary ? t.accInk : danger ? t.bad : t.ink, false));
+            b.addView(fit(text(label(kind), 12.5f, primary ? t.accInk : danger ? t.bad : t.ink, false), 12.5f));
             tappable(b, () -> host.action(kind));
             // two to a row; an odd last one spans the row, so both columns end together (Kim 2026-12-03: "equalize
             // width of menus of bubble chat (currently left side is longer)")
@@ -795,14 +795,14 @@ final class PetBubble {
             empty.setOrientation(LinearLayout.VERTICAL);
             empty.setGravity(Gravity.CENTER);
             empty.setBackground(round(t.surface2, 12));
-            empty.addView(text("아직 바로가기가 없어요", 13, t.ink, true));
-            TextView hint = text("바로가기 편집에서 추가해 보세요", 12, t.ink2, false);
+            empty.addView(fit(text(Tx.t("B_EMPTY"), 13, t.ink, true), 13));
+            TextView hint = fit(text(Tx.t("B_EMPTY_HINT"), 12, t.ink2, false), 12);
             LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             hp.topMargin = px(5);
             empty.addView(hint, hp);
             rows.addView(empty, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(EMPTY_H)));
         } else if (shown.isEmpty() && undone == null) {   // the search matches nothing
-            TextView none = text("맞는 바로가기가 없어요", 13, t.ink2, false);
+            TextView none = fit(text(Tx.t("B_NONE"), 13, t.ink2, false), 13);
             none.setGravity(Gravity.CENTER);
             rows.addView(none, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(EMPTY_H)));
         }
@@ -821,13 +821,13 @@ final class PetBubble {
         if (menuSlot == s.slot) {   // the long press: 편집 / 고정 / 삭제 in the row
             row.setBackground(round(t.surface2, 10));
             row.setPadding(px(4), px(4), px(4), px(4));
-            addMenuButton(row, "편집", t.ink, () -> { dismiss(true); host.edit(s.slot); });
-            addMenuButton(row, s.pin ? "고정 해제" : "고정", t.ink, () -> {
+            addMenuButton(row, Tx.t("B_ROW_EDIT"), t.ink, () -> { dismiss(true); host.edit(s.slot); });
+            addMenuButton(row, s.pin ? Tx.t("B_UNPIN") : Tx.t("B_PIN"), t.ink, () -> {
                 host.pin(s.slot, !s.pin);
                 menuSlot = 0;
                 renderRows();
             });
-            addMenuButton(row, "삭제", t.bad, () -> {
+            addMenuButton(row, Tx.t("B_ROW_DELETE"), t.bad, () -> {
                 undone = s;
                 undonePos = index;
                 menuSlot = 0;
@@ -876,7 +876,7 @@ final class PetBubble {
         row.addView(label, tp);
         if (s.pin) {   // a pin mark: the system's own pin emoji
             TextView pin = text("📌", 11, t.ink3, false);
-            pin.setContentDescription("고정됨");
+            pin.setContentDescription(Tx.t("B_PINNED"));
             LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             pp.rightMargin = px(s.slot <= 9 ? 6 : 8);
             row.addView(pin, pp);
@@ -901,7 +901,7 @@ final class PetBubble {
     }
 
     private void addMenuButton(LinearLayout row, String label, int ink, final Runnable run) {
-        TextView b = text(label, 12.5f, ink, true);
+        TextView b = fit(text(label, 12.5f, ink, true), 12.5f);
         b.setGravity(Gravity.CENTER);
         b.setBackground(ripple(t.surface, 8));
         b.setClickable(true);
@@ -922,8 +922,8 @@ final class PetBubble {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(px(10), 0, px(6), 0);
-        row.addView(text("삭제했어요", 13, t.ink2, false), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        TextView b = text("실행 취소", 12.5f, t.acc, true);
+        row.addView(text(Tx.t("B_DELETED"), 13, t.ink2, false), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        TextView b = fit(text(Tx.t("B_UNDO"), 12.5f, t.acc, true), 12.5f);
         b.setGravity(Gravity.CENTER);
         b.setBackground(ripple(t.accSoft, 9));
         b.setClickable(true);
@@ -956,13 +956,13 @@ final class PetBubble {
             chip.setGravity(Gravity.CENTER_VERTICAL);
             chip.setPadding(px(10), 0, px(9), 0);
             chip.setBackground(ripple(t.surface2, 10));
-            chip.addView(text(roam ? "자유 이동" : "놀이", 12.5f, t.ink, false), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            chip.addView(fit(text(roam ? Tx.t("B_ROAM_CHIP") : Tx.t("B_PLAY"), 12.5f, t.ink, false), 12.5f), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
             final FrameLayout track = new FrameLayout(context);
             final View knob = new View(context);
             track.addView(knob, new FrameLayout.LayoutParams(px(12), px(12), Gravity.CENTER_VERTICAL));
             chip.addView(track, new LinearLayout.LayoutParams(px(26), px(16)));
             switchLook(track, knob, roam ? host.roaming() : host.playing());
-            chip.setContentDescription(roam ? "자유 이동" : "놀이");
+            chip.setContentDescription(roam ? Tx.t("B_ROAM_CHIP") : Tx.t("B_PLAY"));
             chip.setClickable(true);
             chip.setOnClickListener(v -> {
                 v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
@@ -980,7 +980,7 @@ final class PetBubble {
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(QUICK_ROW_H));
         sp.topMargin = px(4);
         card.addView(sizeRow, sp);
-        TextView sizeLabel = text("크기", 12.5f, t.ink2, false);
+        TextView sizeLabel = fit(text(Tx.t("B_SIZE"), 12.5f, t.ink2, false), 12.5f);
         sizeLabel.setPadding(px(4), 0, 0, 0);
         sizeRow.addView(sizeLabel, new LinearLayout.LayoutParams(px(QUICK_LABEL_W), LinearLayout.LayoutParams.WRAP_CONTENT));
         LinearLayout steps = new LinearLayout(context);
@@ -1002,7 +1002,7 @@ final class PetBubble {
             int size = 6 + 2 * (k - 1);
             cell.addView(dot, new FrameLayout.LayoutParams(px(size), px(size), Gravity.CENTER));
             cell.setClickable(true);
-            cell.setContentDescription("크기 " + k);
+            cell.setContentDescription(Tx.t("B_SIZE_N", k));
             cell.setOnClickListener(v -> {
                 v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
                 dismiss(true);   // she changes size: the bubble would no longer be beside her
@@ -1057,14 +1057,14 @@ final class PetBubble {
 
     private String label(int kind) {
         switch (kind) {
-            case EDIT: return "바로가기 편집";
-            case ROAM: return host.roaming() ? "이동 멈춤" : "자유 이동";
-            case RECORD: return host.recording() ? "녹화 중지" : "화면 녹화";
-            case FEED: return "밥 주기";
-            case FOCUS: return host.focusing() ? "집중 끝내기" : "집중";
-            case WEB: return "아이몬 웹";
-            case EXIT: return "아이몬 종료";
-            default: return "아이몬 계정";
+            case EDIT: return Tx.t("B_EDIT");
+            case ROAM: return host.roaming() ? Tx.t("MENU_ROAM_OFF") : Tx.t("MENU_ROAM_ON");
+            case RECORD: return host.recording() ? Tx.t("B_REC_STOP") : Tx.t("B_REC");
+            case FEED: return Tx.t("B_FEED");
+            case FOCUS: return host.focusing() ? Tx.t("B_FOCUS_END") : Tx.t("B_FOCUS");
+            case WEB: return Tx.t("B_WEB");
+            case EXIT: return Tx.t("B_EXIT");
+            default: return Tx.t("B_ACCOUNT");
         }
     }
 
@@ -1086,6 +1086,21 @@ final class PetBubble {
 
     private static int fade(int colour, float k) {
         return Math.round((colour >>> 24) * k) << 24 | (colour & 0xffffff);
+    }
+
+    /** A label in a fixed box: a text wider than its box (English, Japanese, a large text size) shrinks, down to 66 %, before
+     *  it is trimmed with an ellipsis; checked after each layout, so it needs no width up front. */
+    private TextView fit(TextView v, float sp) {
+        final float base = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, sp * ts, context.getResources().getDisplayMetrics());
+        v.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            TextView tv = (TextView) view;
+            int avail = right - left - tv.getPaddingLeft() - tv.getPaddingRight();
+            if (avail <= 0) return;
+            float cur = tv.getTextSize(), need = tv.getPaint().measureText(tv.getText().toString());
+            if (need > avail + 1 && cur > base * 0.66f + 0.5f)
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.max(base * 0.66f, cur * (avail / need) * 0.98f));
+        });
+        return v;
     }
 
     private TextView text(String s, float size, int color, boolean bold) {

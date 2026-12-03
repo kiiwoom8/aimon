@@ -64,14 +64,15 @@ public class HomeWidget extends AppWidgetProvider {
 
     private static void push(Context c, AppWidgetManager m, int[] ids) {
         android.content.SharedPreferences p = c.getSharedPreferences("home_widget", Context.MODE_PRIVATE);
-        String state = p.getString("state", "이 폰으로 소환"), name = p.getString("name", "");
+        Tx.init(c);
+        String state = p.getString("state", Tx.t("W_SUMMON")), name = p.getString("name", "");
         int level = p.getInt("level", 0), into = p.getInt("into", -1), need = Math.max(1, p.getInt("need", 1));
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.aimon_home_widget);
         Bitmap pic = load(c);
         if (pic != null) v.setImageViewBitmap(R.id.home_widget_pic, pic);
         else v.setImageViewResource(R.id.home_widget_pic, R.drawable.tailmon_still);
         v.setTextViewText(R.id.home_widget_label, state);
-        v.setTextViewText(R.id.home_widget_name, (name.isEmpty() ? "아이몬" : name) + (level > 0 ? " Lv." + level : ""));
+        v.setTextViewText(R.id.home_widget_name, (name.isEmpty() ? Tx.t("AIMON") : name) + (level > 0 ? " Lv." + level : ""));
         v.setViewVisibility(R.id.home_widget_exp, into >= 0 ? android.view.View.VISIBLE : android.view.View.GONE);
         if (into >= 0) v.setProgressBar(R.id.home_widget_exp, need, Math.min(into, need), false);
         Intent tap = new Intent(c, HomeWidget.class).setAction(TAP);
