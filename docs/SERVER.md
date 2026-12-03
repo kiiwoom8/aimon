@@ -260,7 +260,8 @@ page's VM, and act before Apps Script's answers arrive. **This server stays the 
   - `POST /relay/wait {ch, after, ms}` (`ms` <= 25000) -> `{ok, last, now, msgs}`: at once when messages with `id > after`
     exist, else when one arrives or at the timeout (`msgs` empty). `after: -1` only answers `last`.
   - `GET /relay/ping` -> `{ok: true}`.
-  - Limits: body <= 4 KB, `ch` exactly 64 lower-case hex, <= 2,000 channels (idle ones are dropped; else 503), <= 20 waiters
+  - Limits: body <= 4 KB, a message `m` <= 512 bytes (anyone may name a channel: 2,000 x 32 kept stay near 33 MB under
+    `MemoryMax=64M`), `ch` exactly 64 lower-case hex, <= 2,000 channels (idle ones are dropped; else 503), <= 20 waiters
     per channel, <= 30 sends per channel per 10 s (429); bad input is a 400 JSON error.
 - **Messages** `m` (all carry `by` = the sender's device id or `web`, `k` = a random nonce, `seq` = the presence seq the
   sender knows):
