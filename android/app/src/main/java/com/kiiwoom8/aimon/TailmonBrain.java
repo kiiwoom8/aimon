@@ -484,6 +484,12 @@ final class TailmonBrain {
      *  play false stops exploring, scampers and pointer play (PC [secretary] roam / play) */
     void flags(boolean roam, boolean play) { if (core != 0) nFlags(core, roam, play); }
 
+    /** 날씨 기분: the module's mood from the agenda service ("rain", "clear", else none); she washes and settles more in
+     *  the rain and plays more on a clear day (tailmon_core.c tm_core_set_weather), with the clips she already has */
+    void weather(String mood) {
+        if (core != 0) nWeather(core, "rain".equals(mood) ? 2 : "clear".equals(mood) ? 1 : 0);
+    }
+
     /** the bubble is open beside her: she stops where she is and starts nothing new until it closes */
     void bubble(boolean open) { if (core != 0) nBubble(core, open); }
 
@@ -566,6 +572,7 @@ final class TailmonBrain {
     private static native void nLeave(long core, boolean teleport);
     private static native void nArrive(long core, boolean teleport);
     private static native void nFlags(long core, boolean roam, boolean play);
+    private static native void nWeather(long core, int kind);
     private static native void nBubble(long core, boolean open);
     private static native void nBack(long core, long ms);
     private static native boolean nSleeping(long core);

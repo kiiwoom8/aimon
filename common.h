@@ -404,6 +404,14 @@ typedef struct {
     int   record_fps;          // frames a second, 10-60, default 30
     int   record_cursor;       // 1 = the pointer is drawn into the video; default 1
     WCHAR record_folder[MAX_PATH]; // where videos go; empty = Videos\Aimon (default)
+    // 일정 알림 and 날씨 기분 (modules, off by default; the web page's 모듈 tab switches them and sets the
+    // city, every device of the account follows: document `modules`; web/agenda.py serves their data)
+    int   module_calendar;     // 1 = a small card beside her shortly before the next Google Calendar event
+    int   calendar_lead;       // minutes before the event: 5, 10, 15 or 30; default 10
+    int   module_weather;      // 1 = the weather of weather_city leans her mood (rain: rests and grooms more, clear
+                               // day: plays more) and may show in the bubble's header
+    WCHAR weather_city[48];    // the city typed on the web page (no automatic location); empty = none
+    int   weather_line;        // 1 = the weather line in the bubble's header; default 1
 } Config;
 
 enum { REC_MODE_ASK = 0, REC_MODE_SCREEN = 1, REC_MODE_WINDOW = 2, REC_MODE_AIMON = 3 };
@@ -633,6 +641,10 @@ void secretary_presence_leave(BOOL teleport);       // teleport out (or vanish a
 void secretary_presence_arrive(const char *state_json, BOOL teleport); // teleport in or resume here
 int  secretary_presence_state(char *buf, int cap);      // length of a JSON object <= cap, 0 if none
 BOOL secretary_presence_hidden(void);           // she is hidden by a leave (or was never shown)
+void secretary_note_show(const WCHAR *when, const WCHAR *title); // 일정 알림: the card beside her ("10분 뒤", the title); same text = stays
+void secretary_note_hide(void);                 // the card goes (dismissed, or the module is off)
+BOOL secretary_note_shown(void);                // the card is up (a click dismisses it)
+void secretary_set_weather(const char *mood, const WCHAR *line); // 날씨 기분: mood "rain" / "clear" / "" for her routines, line for the bubble's header
 BOOL secretary_presence_offscreen(void);        // hidden and the walk off is over: nothing of her is on screen
 void secretary_presence_recall(void);          // hers and shown, but nothing of her on a monitor: walk her back in
 DWORD *secretary_still_picture(int *width, int *height); // the shown form's standing drawing (malloc'd BGRA), or NULL

@@ -1195,6 +1195,8 @@ static POINT bubble_mouse = {-1, -1};   // the mouse over the bubble (client px)
 static int tail_y = 45;        // the tail's height in the window (96-dpi), from draw_bubble
 static double bubble_scale = 1.0;       // as last presented
 static Canvas speech_frame;    // the bubble scaled about the tail's tip while it opens or closes
+static int weather_mood;       // 날씨 기분: TM_WEATHER_* (secretary_set_weather)
+static WCHAR weather_text[96]; // "서울 · 맑음 12°" for the bubble's header; empty = none
 static DWORD pulse_drawn;      // the recording dot's last redraw
 static GpFontFamily *bubble_family;
 static GpFont *font_title, *font_row, *font_letter, *font_button, *font_strong, *font_small, *font_cap;
@@ -1461,6 +1463,11 @@ static void draw_bubble(void)
     if (GdipCreatePen1(bt->line, pxf(1), UnitPixel, &pen) == Ok) GdipDrawPath(g, pen, card);
 
     text96(g, brush, font_title, format_left, L"바로가기", ITEM_X + 6, CARD_Y + 9, 150, 30, bt->ink);
+    if (g_cfg.module_weather && g_cfg.weather_line && weather_text[0]) {   // 날씨 기분: the weather at the header's right
+        double w = text_width96(g, font_small, weather_text);
+        if (w > 112) w = 112;
+        text96(g, brush, font_small, format_left, weather_text, ITEM_X + ITEM_W - 6 - w - 2, CARD_Y + 9, w + 4, 30, bt->ink3);
+    }
     if (row_count) {
         int view = list_height();
         // only the rows inside the list's window are drawn, clipped to it (a half-shown row at its edge)
@@ -1677,12 +1684,145 @@ static BOOL windows_dark(void)
                          L"AppsUseLightTheme", REG_DWORD, &light, &bytes) && !light;
 }
 
+// ---- the 일정 알림 card (module `calendar`, tailmon_presence.c agenda_ui): a small card beside her in the bubble's
+// style, "10분 뒤" in the accent colour and the event's title under it, 닫기 at the right. It has its own window (never
+// the shortcut bubble's: that one is a menu and the card must not take the keyboard), follows her while she walks, is
+// hidden while she is off screen, fades in, and goes away on a click anywhere on it. The minutes count down in place.
+#define NOTE_H 62            // the card's height, 96-dpi pixels (the window adds the shadow's room)
+#define NOTE_FADE_MS 180
+static HWND note;
+static Canvas note_canvas;
+static WCHAR note_when[24], note_title[128];
+static BOOL note_on, note_dirty, note_left, note_hover;
+static DWORD note_tick;
+static POINT note_at, note_painted_at;
+static BYTE note_opacity;
+static UINT note_dpi;
+
+BOOL secretary_note_shown(void) { return note_on; }
+
+static void note_geometry(void)
+{
+    int width = px(BUBBLE_W), height = px(CARD_Y + NOTE_H + SHADOW_PAD), left, right, reach;
+    ensure_measured();
+    left = pet_at.x + sprite_bounds.left;
+    right = pet_at.x + sprite_bounds.right;
+    reach = px(CARD_X + CARD_W + TAIL_LEN - 3);
+    note_left = left - reach >= work.left - px(CARD_X) || pet_at.x > (work.left + work.right) / 2;
+    note_at.x = note_left ? left - reach : right - px(CARD_X - TAIL_LEN + 3);
+    note_at.x = clamp(note_at.x, work.left - px(CARD_X - 2), work.right - width + px(CARD_X - 2));
+    note_at.y = clamp(pet_at.y + layout_height() / 2 - px(CARD_Y + NOTE_H / 2), work.top - px(CARD_Y - 4),
+                      work.bottom - height + px(SHADOW_PAD - 4));
+}
+
+static void draw_note(void)
+{
+    GpGraphics *g = note_canvas.graphics;
+    GpSolidFill *brush = NULL;
+    GpPath *card = NULL;
+    GpPen *pen = NULL;
+    int bottom = CARD_Y + NOTE_H, right = CARD_X + CARD_W, i;
+    BOOL was_left = bubble_left;   // card_outline reads these two; the bubble sets its own when it opens
+    int was_tail = tail_y;
+
+    GdipGraphicsClear(g, 0);
+    if (!bubble_fonts() || GdipCreateSolidFill(bt->surface, &brush) != Ok) goto done;
+    bubble_left = note_left;
+    tail_y = clamp(MulDiv(pet_at.y + layout_height() / 2 - note_at.y, 96, (int)dpi),
+                   CARD_Y + CARD_R + TAIL_HALF, bottom - CARD_R - TAIL_HALF);
+    for (i = 10; i >= 1; --i)
+        fill96(g, brush, CARD_X - i * 0.8, CARD_Y + 3 - i * 0.4, right + i * 0.8, bottom + 2 + i * 1.0,
+               CARD_R + i * 0.8, (ARGB)bt->shadow << 24);
+    card = card_outline(bottom);
+    if (!card) goto done;
+    GdipSetSolidFillColor(brush, bt->surface);
+    GdipFillPath(g, (GpBrush *)brush, card);
+    if (GdipCreatePen1(bt->line, pxf(1), UnitPixel, &pen) == Ok) GdipDrawPath(g, pen, card);
+    if (note_hover) fill96(g, brush, right - 6 - 46, CARD_Y + 8, right - 6, CARD_Y + 30, 8, bt->surface2);
+    text96(g, brush, font_strong, format_left, note_when, ITEM_X + 6, CARD_Y + 8, 140, 22, bt->acc);
+    text96(g, brush, font_small, format_center, L"\xB2EB\xAE30", right - 6 - 46, CARD_Y + 8, 46, 22, bt->ink3);   // 닫기
+    text96(g, brush, font_row, format_left, note_title, ITEM_X + 6, CARD_Y + 32, ITEM_W - 12, 22, bt->ink);
+done:
+    bubble_left = was_left;
+    tail_y = was_tail;
+    if (pen) GdipDeletePen(pen);
+    if (card) GdipDeletePath(card);
+    if (brush) GdipDeleteBrush((GpBrush *)brush);
+    GdipFlush(g, FlushIntentionSync);
+    note_dirty = TRUE;
+}
+
+static void note_hide_window(void)
+{
+    if (note && IsWindowVisible(note)) ShowWindow(note, SW_HIDE);
+}
+
+void secretary_note_hide(void)
+{
+    note_on = FALSE;
+    note_hover = FALSE;
+    note_hide_window();
+}
+
+// A card for an event ("10분 뒤", its title); with the same text it only stays. Another card replaces it.
+void secretary_note_show(const WCHAR *when, const WCHAR *title)
+{
+    if (!note || !pet) return;
+    if (note_on && wcscmp(note_when, when) == 0 && wcscmp(note_title, title) == 0) return;
+    lstrcpynW(note_when, when, 24);
+    lstrcpynW(note_title, title, 128);
+    bt = windows_dark() ? &bubble_dark : &bubble_light;
+    if (!note_on) note_tick = animation_now();
+    note_on = TRUE;
+    if (!note_canvas.graphics || note_dpi != dpi) {
+        if (!make_canvas(&note_canvas, px(BUBBLE_W), px(CARD_Y + NOTE_H + SHADOW_PAD))) { note_on = FALSE; return; }
+        note_dpi = dpi;
+    }
+    note_geometry();
+    draw_note();
+}
+
+// Every frame: follows her, fades in, hides while she is away.
+static void render_note(DWORD now)
+{
+    POINT was = note_at;
+    BYTE opacity = 255;
+    if (!note) return;
+    if (!note_on || offscreen || presence_hidden || !IsWindowVisible(pet) || opened) {
+        note_hide_window();
+        return;
+    }
+    note_geometry();
+    if (note_at.x != was.x || note_at.y != was.y || !IsWindowVisible(note)) draw_note();   // the tail follows her
+    if (animate && now - note_tick < NOTE_FADE_MS) opacity = (BYTE)(255 * bubble_ease_out((double)(now - note_tick) / NOTE_FADE_MS));
+    if (note_dirty || note_opacity != opacity || note_painted_at.x != note_at.x || note_painted_at.y != note_at.y ||
+        !IsWindowVisible(note)) {
+        present(note, &note_canvas, note_at, opacity);
+        note_dirty = FALSE;
+        note_opacity = opacity;
+        note_painted_at = note_at;
+        if (!IsWindowVisible(note)) ShowWindow(note, SW_SHOWNOACTIVATE);
+    }
+}
+
+// 날씨 기분: the module's mood for her routines (tailmon_core.c tm_core_set_weather) and the line for the bubble's header.
+void secretary_set_weather(const char *mood, const WCHAR *line)
+{
+    int m = mood && strcmp(mood, "rain") == 0 ? TM_WEATHER_RAIN : mood && strcmp(mood, "clear") == 0 ? TM_WEATHER_CLEAR : TM_WEATHER_NONE;
+    BOOL header = wcscmp(weather_text, line ? line : L"") != 0;
+    weather_mood = m;
+    lstrcpynW(weather_text, line ? line : L"", 96);
+    if (pet_core) tm_core_set_weather(pet_core, m);
+    if (header && opened) draw_bubble();
+}
+
 static void open_bubble(BOOL keyboard)
 {
     int i, width, height, left, right, reach;
     HWND front = GetForegroundWindow();
     POINT cursor;
     if (input_is_locked() || hint_is_open() || pending_slot >= 0) return;
+    secretary_note_hide();   // the card and the menu never show together (the card is a message, the menu what she was asked)
     ensure_measured();
     left = pet_at.x + sprite_bounds.left;
     right = pet_at.x + sprite_bounds.right;
@@ -3053,6 +3193,7 @@ static void frame(void)
     }
     finish_launch(now);
     render_bubble(now);
+    render_note(now);
     if (!hints) keep_above_foreign_topmost();
 
     /* One per-refresh brain step; it reads the pointer, work area and clock
@@ -3338,6 +3479,30 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     POINT point;
     DWORD message_pos;
+    if (wnd == note && note) {   // a click anywhere on the card dismisses it; it never takes focus
+        switch (msg) {
+        case WM_MOUSEACTIVATE:
+            return MA_NOACTIVATE;
+        case WM_LBUTTONUP:
+            secretary_note_hide();
+            return 0;
+        case WM_MOUSEMOVE:
+            if (!note_hover) {
+                TRACKMOUSEEVENT track = {sizeof(track), TME_LEAVE, note, 0};
+                note_hover = TRUE;
+                TrackMouseEvent(&track);
+                draw_note();
+            }
+            return 0;
+        case WM_MOUSELEAVE:
+            note_hover = FALSE;
+            if (note_on) draw_note();
+            return 0;
+        default:
+            break;
+        }
+        return DefWindowProcW(wnd, msg, wp, lp);
+    }
     if (wnd == bubble) {
         switch (msg) {
         case WM_ACTIVATE:
@@ -3620,7 +3785,10 @@ void secretary_shutdown(void)
     watch_topmost(FALSE);
     if (pet) DestroyWindow(pet);
     if (bubble) DestroyWindow(bubble);
-    pet = bubble = NULL;
+    if (note) DestroyWindow(note);
+    pet = bubble = note = NULL;
+    note_on = FALSE;
+    free_canvas(&note_canvas);
     free_canvas(&speech);
     free_canvas(&speech_frame);
     bubble_free_fonts();
@@ -3836,7 +4004,9 @@ void secretary_config_changed(void)
                           0, 0, 0, 0, NULL, NULL, g_hinst, NULL);
     bubble = CreateWindowExW(styles, BUBBLE_CLASS, L"Secretary shortcuts", WS_POPUP,
                              0, 0, 0, 0, NULL, NULL, g_hinst, NULL);
-    if (!pet || !bubble) goto fail;
+    note = CreateWindowExW(styles | WS_EX_NOACTIVATE, BUBBLE_CLASS, L"Secretary schedule card", WS_POPUP,
+                           0, 0, 0, 0, NULL, NULL, g_hinst, NULL);
+    if (!pet || !bubble || !note) goto fail;
     born = animation_now();
     reaction = REACT_NONE;
     command_pose = 0;
@@ -3853,6 +4023,7 @@ void secretary_config_changed(void)
                         (uint32_t)frame_interval_us);
     tm_core_start(pet_core, born, anchor.x, anchor.y);
     tm_core_set_seed(pet_core, (born ^ GetCurrentProcessId() ^ GetCurrentThreadId()) | 1);
+    tm_core_set_weather(pet_core, weather_mood);
     core_sync_view();
     if (presence_hidden) { tm_core_vanish(pet_core); core_sync_view(); }   // rebuilt while away, or not hers yet
     offscreen = presence_hidden;

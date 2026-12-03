@@ -423,7 +423,7 @@ step.
 
 ## Modules
 
-On **아이몬 웹 → 모듈**, switch the three built-in modules on or off. Every PC and phone signed in to the account follows within seconds.
+On **아이몬 웹 → 모듈**, switch the five built-in modules on or off (the last two are off until you switch them on). Every PC and phone signed in to the account follows within seconds.
 
 The same tab holds the installed community modules and the community directory, which also works in a browser with just a Google account. Create a module from named actions such as a countdown, a counter or an HTTPS link, give it a public creator name and publish a version. Other users can install that version and run it there. A creator can publish another release. Each user chooses when to update.
 
@@ -431,10 +431,12 @@ The same tab holds the installed community modules and the community directory, 
 |---|---|---|
 | Vim (`vim`) | The keyboard mouse: everything in [Keys](#keys), [Text shortcuts](#text-shortcuts), the hidden pointer, the touchpad and CapsLock handling, the touchscreen-top block | Every key reaches the apps as if Vim were paused, the pause, quit, touchpad and hint hotkeys do nothing, the pointer shows, the touchpad and CapsLock are left alone. Private device settings hide Vim's items |
 | 키보드 잠금 (`lock`) | The keyboard lock: `Ctrl+Alt+L` (`lock_hotkey`) or the private PC settings' Lock keyboard item ignores every key until it is pressed again; PC only | The hotkey reaches the apps like any key and nothing can lock the keyboard; switching it off while locked unlocks at once. It works whether Vim is on, paused or off |
+| 일정 알림 (`calendar`) | Google Calendar: switching it on asks Google for read-only access to your calendar (`calendar.readonly`, only now). `calendar_lead` (5, 10, 15 or 30 minutes, default 10) before an event a small card beside her says "10분 뒤" and the event's title; a tap dismisses it. Once per event, on the device that shows her; PC and phone. The service reads the next events only and keeps the refresh token on the Aimon server; 연결 해제 deletes it | No calendar is read; no card |
+| 날씨 기분 (`weather`) | Open-Meteo weather (free, no key) for the city you type on the web page (no automatic location; the city name goes to Open-Meteo, not your position): in the rain she washes, loafs and naps more and roams less, on a clear day she walks and dashes more (the clips she already has); `weather_line` (default on) puts a small weather line at the right of the bubble's 바로가기 title; PC and phone | No weather read; her choices are as before |
 | 화면 녹화 (`record`) | [Screen recording](#screen-recording) with `Ctrl+Alt+R` or the bubble's 화면 녹화; on the phone the bubble's 화면 녹화 (the whole screen, or only 아이몬 on green; the phone's own sound with `record_audio`; MP4 in Movies/Aimon) | The hotkey reaches the apps; the bubble has no 화면 녹화; nothing records |
 
 Tailmon herself, Shift twice for the shortcuts bubble, and scheduled shutdown are not modules: they always run. The
-switches live in `[modules]` of `Aimon.ini` too (`vim = 1`, `lock = 1`, `record = 1`); a settings file from before 2026-12-02
+switches live in `[modules]` of `Aimon.ini` too (`vim = 1`, `lock = 1`, `record = 1`, `calendar = 0`, `weather = 0`, `calendar_lead = 10`, `weather_line = 1`; the city is the account's, kept in `weather_city`); a settings file from before 2026-12-02
 gets the section the first time one is switched.
 
 ## Screen recording
@@ -849,7 +851,7 @@ the settings automatically (a balloon confirms, or shows any problems). The file
 created on first run documents every option with a comment. The most useful
 ones:
 
-- `[modules]`: `vim`, `lock` and `record` (1 = on, the [Modules](#modules)), `record_hotkey` (default `Ctrl+Alt+R`),
+- `[modules]`: `vim`, `lock`, `record`, `calendar` and `weather` (1 = on, the [Modules](#modules); `calendar_lead` 5/10/15/30 and `weather_line` are shared too), `record_hotkey` (default `Ctrl+Alt+R`),
   `record_mode` (`ask`, `screen`, `window` or `aimon`), `record_audio`, `record_fps` (10-60, default 30),
   `record_cursor`, `record_folder` (empty = `Videos\Aimon`); all but `record_folder` are shared by every PC of
   the account ([Screen recording](#screen-recording))
@@ -1033,7 +1035,7 @@ Open **아이몬 웹 → 설정 → 내 기기** and open the PC's menu to use i
 - Lock keyboard (checked while locked; click to unlock; shown while the 키보드 잠금 module is on, also with Vim off)
 - 화면 녹화 (`Ctrl+Alt+R`): 화면, 창 (the window that was in front of the menu), Aimon만, 녹화 폴더 열기; while
   recording, 녹화 중지 with the time instead
-- 모듈: Vim (키보드 마우스), 키보드 잠금 and 화면 녹화, checked when on ([Modules](#modules))
+- 모듈: Vim (키보드 마우스), 키보드 잠금, 화면 녹화, 일정 알림 and 날씨 기분, checked when on ([Modules](#modules))
 - Keyboard shortcuts...
 - Text shortcuts... (add, change, delete, import or export
   [text shortcuts](#text-shortcuts))

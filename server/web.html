@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0&icon_names=account_circle,add,add_link,aspect_ratio,battery_saver,bolt,check_circle,close,computer,delete,directions_walk,download,drag_indicator,edit,egg,emoji_events,expand_more,extension,history,keyboard,lock,logout,near_me,open_in_new,pets,policy,power_settings_new,refresh,search,settings,smartphone,sports_esports,storefront,swords,toll,videocam&display=block">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0&icon_names=account_circle,add,add_link,aspect_ratio,battery_saver,bolt,check_circle,close,computer,delete,directions_walk,download,drag_indicator,edit,egg,emoji_events,event,expand_more,extension,history,keyboard,lock,logout,near_me,open_in_new,partly_cloudy_day,pets,policy,power_settings_new,refresh,search,settings,smartphone,sports_esports,storefront,swords,toll,videocam&display=block">
 <style>
   /* 아이몬 웹 (2026-12-03 redesign, Kim: "modernize aimon web ui. it's too ai slop"): neutral surfaces, one teal
      accent, no gradients or glow, compact type (Pretendard), icons from Material Symbols, bottom tab bar on phones. */
@@ -200,6 +200,7 @@
   .mod-ico { width:40px; height:40px; border-radius:12px; display:grid; place-items:center; background:var(--acc-soft); color:var(--acc); flex:none; }
   .opts { display:grid; grid-template-columns:auto 1fr; gap:10px 14px; align-items:center; margin:4px 0 4px 52px; font-size:14px; }
   .opts select, .opts .keybtn { width:auto; justify-self:start; }
+  .opts input[type="text"] { width:150px; }
   .keybtn { height:34px; padding:0 12px; border-radius:9px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink); font-weight:600; cursor:pointer; }
   .keybtn.wait { border-color:var(--acc); color:var(--acc); }
   @media (max-width:520px) { .opts { margin-left:0; } }
@@ -1250,12 +1251,15 @@ var MODS = [
   { k: 'vim', name: 'Vim', icon: 'keyboard', pc: true, desc: 'PC 키보드로 마우스 조작: 클릭 힌트, 스크롤, 마우스 모드, 텍스트 단축키' },
   { k: 'lock', name: '키보드 잠금', icon: 'lock', pc: true, desc: '단축키(기본 Ctrl+Alt+L)로 PC 키보드를 잠그고 풀어요. Vim을 꺼도 쓸 수 있어요' },
   { k: 'record', name: '화면 녹화', icon: 'videocam', desc: '화면, 창 하나, 아이몬만 골라 MP4로 녹화 (소리 포함)',
-    phone: '말풍선의 화면 녹화: 화면 전체나 아이몬만 골라 MP4로 녹화 (소리 포함)' }
+    phone: '말풍선의 화면 녹화: 화면 전체나 아이몬만 골라 MP4로 녹화 (소리 포함)' },
+  { k: 'calendar', name: '일정 알림', icon: 'event', desc: '구글 캘린더의 다음 일정을 시작하기 조금 전에 아이몬이 카드로 알려줘요. 켤 때 캘린더 읽기 권한만 물어봐요' },
+  { k: 'weather', name: '날씨 기분', icon: 'partly_cloudy_day', desc: '내가 적은 도시의 날씨에 따라 아이몬의 기분이 달라져요. 도시 이름은 날씨 서비스(Open-Meteo)로 보내져요' }
 ];
 var MODES = { ask: '매번 묻기', screen: '화면 (포인터가 있는 모니터)', window: '앞에 있는 창', aimon: '아이몬만 (초록 배경)' };
 var PHONE_MODES = { ask: '매번 묻기', screen: '화면 전체', aimon: '아이몬만 (초록 배경)' };   // the phone has no windows
 var mods = null, keyWait = false;
-var modLabels = {vim:'Vim 사용', lock:'키보드 잠금 사용', record:'화면 녹화 사용', record_audio:'기기 소리 녹음', record_cursor:'포인터 녹화'};
+var modLabels = {vim:'Vim 사용', lock:'키보드 잠금 사용', record:'화면 녹화 사용', record_audio:'기기 소리 녹음', record_cursor:'포인터 녹화',
+  calendar:'일정 알림 사용', weather:'날씨 기분 사용', weather_line:'말풍선에 날씨 표시'};
 function onoff(k, on, dis) {
   return '<label class="sw"><input type="checkbox" aria-label="' + modLabels[k] + '" data-mod="' + k + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + '><span></span></label>';
 }
@@ -1278,11 +1282,90 @@ function renderModules(m) {
         '<span class="mute">기기 소리</span>' + onoff('record_audio', m.record_audio) +
         (PHONE ? '' : '<span class="mute">포인터</span>' + onoff('record_cursor', m.record_cursor)) + '</div>';
     }
+    if (d.k === 'calendar' && (m.calendar || ag.waiting)) {
+      h += '<div class="opts"><span class="mute">알리는 시점</span><select aria-label="알리는 시점" data-mod="calendar_lead">' +
+        [5, 10, 15, 30].map(function (x) {
+          return '<option value="' + x + '"' + (Number(m.calendar_lead) === x ? ' selected' : '') + '>' + x + '분 전</option>'; }).join('') + '</select>' +
+        '<span class="mute">구글 캘린더</span><span>' + (ag.waiting ? '연결하는 중… 열린 창에서 허용해 주세요' : ag.connected ? '연결됨 ' +
+          '<button class="btn sm" data-ag="disconnect">연결 끊기</button>' : '연결 안 됨 <button class="btn sm" data-ag="connect">연결</button>') + '</span>' +
+        (ag.configured ? '' : '<span class="mute"></span><span class="faint">서버에 구글 연결 정보가 아직 없어요. 곧 쓸 수 있어요.</span>') + '</div>';
+    }
+    if (d.k === 'weather' && m.weather) {
+      var city = ag.draft === null ? m.weather_city : ag.draft;
+      h += '<div class="opts"><span class="mute">도시</span><span class="row"><input type="text" id="wCity" maxlength="40" aria-label="도시" ' +
+        'placeholder="예: 서울" value="' + esc(city) + '" autocomplete="off"> <button class="btn sm" data-ag="city"' + (ag.wbusy ? ' disabled' : '') + '>저장</button></span>' +
+        '<span class="mute">지금</span><span>' + (ag.wtext ? esc(ag.wtext) : m.weather_city ? '불러오는 중…' : '도시를 적고 저장해 주세요') + '</span>' +
+        '<span class="mute">말풍선에 표시</span>' + onoff('weather_line', m.weather_line) + '</div>';
+    }
     h += '</div>';
   });
   stableHtml('mods', h);
+  if (!ag.ready && !ag.loading) agendaState();
+  if (m.weather && m.weather_city && ag.wfor !== m.weather_city && !ag.wbusy) weatherShow(m.weather_city, null);
 }
 var modBusy = false;
+
+/* 일정 알림 and 날씨 기분: their data comes from the agenda service on the page's own host (web/agenda.py), reached with
+   the account's relay channel as its bearer; the old Apps Script page calls it by its full address (it allows any origin).
+   The calendar is connected here, in a window Google opens (incremental consent: calendar.readonly, asked only now). */
+var AGENDA_HOST = 'https://aimon-132-145-120-208.sslip.io';
+var ag = { ready: false, loading: false, connected: false, configured: true, waiting: 0, draft: null, wbusy: false, wtext: '', wfor: '' };
+function agendaCall(path, body, done, fail) {
+  var ch = last && last.relay;
+  if (!window.fetch || !/^[0-9a-f]{64}$/.test(ch || '')) { if (fail) fail('이 기능은 아이몬 웹 주소에서 쓸 수 있어요.'); return; }
+  body.ch = ch;
+  fetch((GAS ? AGENDA_HOST : '') + '/agenda/' + path, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    credentials: 'omit', body: JSON.stringify(body) })
+    .then(function (r) { return r.json(); })
+    .then(function (j) { if (j && j.ok) done(j); else if (fail) fail(String((j && j.error) || '응답이 없어요').replace(/^[a-z_]+:\s*/, '')); })
+    .catch(function () { if (fail) fail('서버에 연결하지 못했어요. 잠시 후 다시 시도하세요.'); });
+}
+function agendaRedraw() { if (last && last.modules) { var m = last.modules; mods = null; renderModules(m); } }
+function agendaState() {
+  ag.loading = true;
+  agendaCall('state', {}, function (j) { ag.ready = true; ag.loading = false; ag.connected = !!j.connected; ag.configured = !!j.configured; agendaRedraw(); },
+    function () { ag.loading = false; ag.ready = true; });
+}
+function calendarConnect() {
+  if (ag.waiting) return;
+  var tab = APP ? null : window.open('', '_blank');   // opened now, in the click, so the browser does not block it
+  ag.waiting = Date.now(); say('구글 캘린더 연결 창을 여는 중…'); agendaRedraw();
+  agendaCall('connect', { hint: last.email }, function (j) {
+    // the app's web view hands a link to another host to the browser; a browser page opens its new tab
+    if (APP) location.href = j.url; else if (tab) tab.location.href = j.url; else window.open(j.url, '_blank');
+    say('열린 창에서 캘린더 읽기를 허용해 주세요.');
+    calendarPoll();
+  }, function (e) { if (tab) tab.close(); ag.waiting = 0; say(e); agendaRedraw(); });
+}
+function calendarPoll() {
+  if (!ag.waiting) return;
+  if (Date.now() - ag.waiting > 5 * 60000) { ag.waiting = 0; say('연결이 끝나지 않았어요. 다시 해 주세요.'); agendaRedraw(); return; }
+  setTimeout(function () {
+    if (!ag.waiting) return;
+    agendaCall('state', {}, function (j) {
+      ag.connected = !!j.connected;
+      if (ag.connected) { ag.waiting = 0; setModule({ calendar: 1 }); } else calendarPoll();
+    }, calendarPoll);
+  }, 2500);
+}
+function calendarOff() {   // 연결 끊기: Google's grant is revoked and the token forgotten; the module goes off
+  agendaCall('disconnect', {}, function () { ag.connected = false; setModule({ calendar: 0 }); },
+    function (e) { say(e); });
+}
+/* the city typed on the page: the service finds it and reads its weather first, so a wrong name is told at once; only a
+   city it found is stored in the account's modules */
+function weatherShow(city, save) {
+  ag.wbusy = true; ag.wfor = city;
+  agendaCall('weather', { city: city }, function (j) {
+    ag.wbusy = false; ag.wtext = j.name + ' · ' + j.text;
+    if (save) { ag.draft = null; setModule({ weather_city: city }); say('저장했어요.'); } else agendaRedraw();
+  }, function (e) {
+    ag.wbusy = false; ag.wtext = save ? '' : '날씨를 가져오지 못했어요';
+    if (save) { ag.wfor = ''; say(e); }
+    agendaRedraw();
+  });
+}
+document.addEventListener('input', function (e) { if (e.target && e.target.id === 'wCity') ag.draft = e.target.value; });
 function setModule(patch) {
   modBusy = true; busy = true; say('저장하는 중…');
   call('setModules', [patch], function (s) { modBusy = false; busy = false; render(s); say('저장했어요. 모든 기기에 곧 적용돼요.'); },
@@ -1296,7 +1379,9 @@ document.addEventListener('change', function (e) {
     return;
   }
   if (!k) return;
-  p[k] = t.type === 'checkbox' ? (t.checked ? 1 : 0) : (k === 'record_fps' ? Number(t.value) : t.value);
+  if (k === 'calendar' && t.checked && !ag.connected) { t.checked = false; calendarConnect(); return; }
+  if (k === 'weather' && !t.checked) { ag.wtext = ''; ag.wfor = ''; }
+  p[k] = t.type === 'checkbox' ? (t.checked ? 1 : 0) : (k === 'record_fps' || k === 'calendar_lead' ? Number(t.value) : t.value);
   setModule(p);
 });
 /* the shortcut: press it while the button waits; Ctrl, Alt or Win must be in it, Esc cancels */
@@ -1676,6 +1761,15 @@ document.addEventListener('click', function (e) {
     }, function () { b.disabled = false; });
   }
   else if (b.id === 'fightBtn') { fight(b); }
+  else if (b.dataset.ag) {   // 일정 알림 / 날씨 기분
+    if (b.dataset.ag === 'connect') calendarConnect();
+    else if (b.dataset.ag === 'disconnect') { if (confirm('구글 캘린더 연결을 끊고 일정 알림을 끌까요?')) calendarOff(); }
+    else if (b.dataset.ag === 'city') {
+      var c = ($('wCity').value || '').replace(/\s+/g, ' ').trim();
+      if (!c) { say('도시 이름을 적어 주세요.'); return; }
+      weatherShow(c, true);
+    }
+  }
   else if (b.dataset.name) { askFirstName(b.dataset.name); }
   else if (b.dataset.rename) { askRename(b.dataset.rename, true); }
   else if (b.dataset.select) {

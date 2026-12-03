@@ -209,7 +209,7 @@ static HANDLE     g_cmd_ev;                // auto-reset: a command is queued
 static HANDLE     g_stop_ev;               // manual-reset: shutting down
 static volatile LONG g_stopping;
 
-static HANDLE     g_cmd_thread, g_wait_thread, g_poll_thread, g_rwait_thread, g_rsend_thread;
+static HANDLE     g_cmd_thread, g_wait_thread, g_poll_thread, g_rwait_thread, g_rsend_thread, g_ag_thread;
 
 // The relay's send queue: ready JSON bodies (they hold the secret: wiped after use).
 static CRITICAL_SECTION g_rq_cs;
@@ -222,6 +222,7 @@ static CRITICAL_SECTION g_h_cs;
 static BOOL       g_h_stop;
 static TpHandles  g_ch, g_wh;
 static TpHandles  g_rwh, g_rsh, g_rzh;     // relay wait connection, relay send connection, the relay thread's whoami
+static TpHandles  g_azh;                   // the agenda worker's connection (일정 알림, 날씨 기분)
 
 static void wipe(void *p, size_t n)
 {
@@ -1219,6 +1220,311 @@ static DWORD WINAPI relay_send_worker(LPVOID param)
 }
 
 // ---------------------------------------------------------------------------
+// 일정 알림 and 날씨 기분 (modules, off by default; docs/SERVER.md "Modules"): web/agenda.py on the web page's host
+// answers `/agenda/events` (the next Google Calendar events of the account) and `/agenda/weather` (the city typed on the
+// web page), with the relay channel as its bearer. One worker thread asks, only while this PC holds her (the card and the
+// mood matter where she is) and the module is on; the UI thread (the 3 s timer) feeds it the module state and takes what
+// it found: a card 5/10/15/30 minutes before an event (once per event: the service keeps an acknowledgement per account,
+// so the phone does not show it again), and the weather's mood for the core and the bubble's header.
+#define TP_AG_EVENTS_MS  180000   // events are asked this often (the service reuses its answer for 2 minutes)
+#define TP_AG_WEATHER_MS 3600000  // the weather this often (the service caches it for an hour)
+#define TP_AG_RETRY_MS   60000    // after a failure
+#define TP_AG_HTTP_MS    15000
+#define TP_AG_MAX        5
+#define TP_AG_SHOWN      24       // event keys already shown here, a ring
+#define TP_AG_LATE_MS    60000    // an event is still announced this long after it began
+
+typedef struct { char id[96]; char title[256]; long long start; BOOL seen; } AgEvent;
+
+static CRITICAL_SECTION g_ag_cs;
+static HANDLE g_ag_ev;                // auto-reset: the module state changed or an acknowledgement is waiting
+static struct {
+    // UI -> worker
+    BOOL want_cal, want_weather, holder;
+    char city[160];                   // UTF-8
+    char ack[200];                    // an event key shown here, to tell the service (cleared once sent)
+    // worker -> UI
+    AgEvent ev[TP_AG_MAX];
+    int nev;
+    long long srv_now;                // the service's clock at the answer ...
+    DWORD srv_tick;                   // ... and this PC's tick then
+    char mood[8], text[160];          // the weather: "rain", "clear" or "", and the header line ("서울 · 맑음 12°")
+    BOOL weather_ok;
+    LONG weather_gen;
+} g_ag;
+static char g_ag_shown[TP_AG_SHOWN][200];   // UI thread
+static int g_ag_shown_n;
+static char g_ag_card[200];                 // the event key the card on screen is for ("" = none)
+static long long g_ag_card_start;
+static LONG g_ag_gen_seen;
+
+static void agenda_post(const char *path_a, const char *body, char *why, int cch, char **out)
+{
+    WCHAR path[48];
+    MultiByteToWideChar(CP_ACP, 0, path_a, -1, path, 48);
+    *out = rpost(&g_azh, TP_AG_HTTP_MS, path, body, why, cch);
+}
+
+// The events answer -> g_ag.ev. FALSE: not usable (no channel connected to Google, an error, a bad answer).
+static BOOL agenda_read_events(const char *resp)
+{
+    const char *p = jfind(resp, "events"), *ok = jfind(resp, "ok");
+    long long now = parse_ll(jfind(resp, "now"));
+    AgEvent ev[TP_AG_MAX];
+    int n = 0;
+
+    if (!ok || strncmp(ok, "true", 4) != 0 || !p || *p != '[' || !now) return FALSE;
+    for (p = jws(p + 1); p && *p == '{' && n < TP_AG_MAX; p = jws(p)) {
+        const char *next = jskip(p), *sn;
+        if (!next) break;
+        ZeroMemory(&ev[n], sizeof(ev[n]));
+        jget_str(p, "id", ev[n].id, sizeof(ev[n].id));
+        jget_str(p, "title", ev[n].title, sizeof(ev[n].title));
+        ev[n].start = parse_ll(jfind(p, "start"));
+        sn = jfind(p, "seen");
+        ev[n].seen = sn && strncmp(sn, "true", 4) == 0;
+        if (ev[n].start > 0) ++n;
+        p = jws(next);
+        if (p && *p == ',') p = jws(p + 1);
+    }
+    EnterCriticalSection(&g_ag_cs);
+    memcpy(g_ag.ev, ev, sizeof(ev[0]) * (size_t)n);
+    g_ag.nev = n;
+    g_ag.srv_now = now;
+    g_ag.srv_tick = GetTickCount();
+    LeaveCriticalSection(&g_ag_cs);
+    return TRUE;
+}
+
+static BOOL agenda_read_weather(const char *resp)
+{
+    const char *ok = jfind(resp, "ok");
+    char name[64], text[64], mood[8];
+
+    if (!ok || strncmp(ok, "true", 4) != 0 || !jget_str(resp, "text", text, sizeof(text))) return FALSE;
+    jget_str(resp, "name", name, sizeof(name));
+    jget_str(resp, "mood", mood, sizeof(mood));
+    EnterCriticalSection(&g_ag_cs);
+    snprintf(g_ag.mood, sizeof(g_ag.mood), "%s", mood);
+    snprintf(g_ag.text, sizeof(g_ag.text), "%s%s%s", name, name[0] ? " \xC2\xB7 " : "", text);
+    g_ag.weather_ok = TRUE;
+    ++g_ag.weather_gen;
+    LeaveCriticalSection(&g_ag_cs);
+    return TRUE;
+}
+
+static DWORD WINAPI agenda_worker(LPVOID param)
+{
+    DWORD cal_due = 0, weather_due = 0;
+    char last_city[160] = "";
+    BOOL cal_was = FALSE, weather_was = FALSE, cal_logged = FALSE;
+    (void)param;
+
+    while (!stopping()) {
+        BOOL want_cal, want_weather, holder;
+        char city[160], ack[200], chan[65], why[192], *resp;
+        DWORD now;
+        Buf body = {0};
+
+        if (WaitForSingleObject(g_ag_ev, 10000) == WAIT_FAILED) break;
+        if (stopping()) break;
+        EnterCriticalSection(&g_ag_cs);
+        want_cal = g_ag.want_cal;
+        want_weather = g_ag.want_weather && g_ag.city[0];
+        holder = g_ag.holder;
+        snprintf(city, sizeof(city), "%s", g_ag.city);
+        snprintf(ack, sizeof(ack), "%s", g_ag.ack);
+        LeaveCriticalSection(&g_ag_cs);
+        now = GetTickCount();
+        if (!want_cal || !holder) cal_was = FALSE;
+        if (!want_weather || !holder) { weather_was = FALSE; last_city[0] = 0; }
+        if (!(want_cal && holder) && !(want_weather && holder)) continue;
+        if (!relay_secret_get(chan)) continue;   // the relay thread fetches the channel; asked again in 10 s
+
+        if (want_cal && holder) {
+            if (!cal_was) { cal_was = TRUE; cal_due = now; }   // she just arrived or it was just switched on
+            if (ack[0] || (long)(now - cal_due) >= 0) {
+                body.len = 0;
+                buf_str(&body, "{\"ch\":");
+                buf_json(&body, chan);
+                if (ack[0]) { buf_str(&body, ",\"ack\":"); buf_json(&body, ack); }
+                buf_str(&body, "}");
+                agenda_post("/agenda/events", body.failed ? "" : body.p, why, sizeof(why), &resp);
+                if (resp && agenda_read_events(resp)) {
+                    cal_due = now + TP_AG_EVENTS_MS;
+                    cal_logged = FALSE;
+                    EnterCriticalSection(&g_ag_cs);
+                    if (ack[0] && strcmp(g_ag.ack, ack) == 0) g_ag.ack[0] = 0;
+                    LeaveCriticalSection(&g_ag_cs);
+                } else {
+                    cal_due = now + TP_AG_RETRY_MS;
+                    if (!cal_logged && why[0]) { app_log(L"agenda: events: %hs", why); cal_logged = TRUE; }   // once, not every minute
+                }
+                free(resp);
+            }
+        }
+        if (want_weather && holder) {
+            if (!weather_was || strcmp(city, last_city) != 0) { weather_was = TRUE; weather_due = now; }
+            if ((long)(now - weather_due) >= 0) {
+                snprintf(last_city, sizeof(last_city), "%s", city);
+                body.len = 0;
+                buf_str(&body, "{\"ch\":");
+                buf_json(&body, chan);
+                buf_str(&body, ",\"city\":");
+                buf_json(&body, city);
+                buf_str(&body, "}");
+                agenda_post("/agenda/weather", body.failed ? "" : body.p, why, sizeof(why), &resp);
+                if (resp && agenda_read_weather(resp)) weather_due = now + TP_AG_WEATHER_MS;
+                else weather_due = now + TP_AG_RETRY_MS;
+                free(resp);
+            }
+        }
+        if (body.p) wipe(body.p, body.len);
+        free(body.p);
+        wipe(chan, sizeof(chan));
+    }
+    return 0;
+}
+
+// The service's name of an event: "<id>@<start ms>" (the msvcrt of MinGW.org has no %lld, so the number is written by hand).
+static void agenda_key(char *out, size_t cch, const char *id, long long start)
+{
+    char num[24];
+    int n = 0;
+    size_t at;
+    unsigned long long v = start > 0 ? (unsigned long long)start : 0;
+    do { num[n++] = (char)('0' + (int)(v % 10)); v /= 10; } while (v && n < 23);
+    snprintf(out, cch, "%s@", id);
+    for (at = strlen(out); n > 0 && at + 1 < cch; ) out[at++] = num[--n];
+    out[at] = 0;
+}
+
+static BOOL agenda_shown_before(const char *key)
+{
+    int i;
+    for (i = 0; i < TP_AG_SHOWN; ++i)
+        if (strcmp(g_ag_shown[i], key) == 0) return TRUE;
+    return FALSE;
+}
+
+// "10분 뒤" (rounded up to a whole minute), or "지금" once it has begun.
+static void agenda_when(long long left_ms, int lead, WCHAR *out, int cch)
+{
+    if (left_ms <= 0) { lstrcpynW(out, L"\xC9C0\xAE08", cch); return; }
+    {
+        long long m = (left_ms + 59999) / 60000;
+        if (m > lead) m = lead;
+        _snwprintf(out, (size_t)cch - 1, L"%d\xBD84 \xB4A4", (int)m);   // N분 뒤
+        out[cch - 1] = 0;
+    }
+}
+
+// UI thread, every 3 s: hands the worker the module state and applies what it found.
+static void agenda_ui(void)
+{
+    BOOL holder = g_active && g_owner && !g_parked && !secretary_presence_hidden();
+    BOOL want_cal = g_active && g_cfg.module_calendar, want_weather = g_active && g_cfg.module_weather;
+    char city[160] = "";
+    LONG gen;
+    BOOL wake = FALSE;
+
+    if (!g_ag_ev) return;
+    if (g_cfg.weather_city[0])
+        WideCharToMultiByte(CP_UTF8, 0, g_cfg.weather_city, -1, city, sizeof(city), NULL, NULL);
+    EnterCriticalSection(&g_ag_cs);
+    if (g_ag.want_cal != want_cal || g_ag.want_weather != want_weather || g_ag.holder != holder ||
+        strcmp(g_ag.city, city) != 0)
+        wake = TRUE;
+    g_ag.want_cal = want_cal;
+    g_ag.want_weather = want_weather;
+    g_ag.holder = holder;
+    snprintf(g_ag.city, sizeof(g_ag.city), "%s", city);
+    gen = g_ag.weather_gen;
+    LeaveCriticalSection(&g_ag_cs);
+    if (wake) SetEvent(g_ag_ev);
+
+    // the weather: the core's mood and the bubble's header line
+    if (!want_weather || !g_cfg.weather_city[0]) {
+        if (g_ag_gen_seen != -1) { secretary_set_weather("", NULL); g_ag_gen_seen = -1; }
+    } else if (gen != g_ag_gen_seen) {
+        char mood[8], text[160];
+        WCHAR line[96];
+        EnterCriticalSection(&g_ag_cs);
+        snprintf(mood, sizeof(mood), "%s", g_ag.mood);
+        snprintf(text, sizeof(text), "%s", g_ag.text);
+        LeaveCriticalSection(&g_ag_cs);
+        line[0] = 0;
+        if (g_cfg.weather_line && MultiByteToWideChar(CP_UTF8, 0, text, -1, line, 96) <= 0) line[0] = 0;
+        line[95] = 0;
+        secretary_set_weather(mood, line);
+        g_ag_gen_seen = gen;
+    }
+
+    // the schedule card
+    if (!want_cal || !holder) {
+        if (g_ag_card[0] && !want_cal) { secretary_note_hide(); g_ag_card[0] = 0; }
+        return;
+    }
+    {
+        long long now_srv, left;
+        AgEvent ev[TP_AG_MAX];
+        int n, i, lead = g_cfg.calendar_lead;
+        DWORD tick;
+        WCHAR when[24], title[128];
+
+        EnterCriticalSection(&g_ag_cs);
+        n = g_ag.nev;
+        memcpy(ev, g_ag.ev, sizeof(ev[0]) * (size_t)n);
+        now_srv = g_ag.srv_now;
+        tick = g_ag.srv_tick;
+        LeaveCriticalSection(&g_ag_cs);
+        if (!now_srv) return;   // nothing read yet
+        now_srv += (long long)(DWORD)(GetTickCount() - tick);
+        if (g_ag_card[0]) {   // the card on screen: its minutes count down; it goes when the event is long past or dismissed
+            left = g_ag_card_start - now_srv;
+            if (!secretary_note_shown()) {
+                g_ag_card[0] = 0;   // dismissed
+            } else if (left < -5 * 60000LL) {
+                secretary_note_hide();
+                g_ag_card[0] = 0;
+            } else {
+                for (i = 0; i < n; ++i) {
+                    char key[200];
+                    agenda_key(key, sizeof(key), ev[i].id, ev[i].start);
+                    if (strcmp(key, g_ag_card) == 0) {
+                        agenda_when(left, lead, when, 24);
+                        MultiByteToWideChar(CP_UTF8, 0, ev[i].title, -1, title, 128);
+                        title[127] = 0;
+                        secretary_note_show(when, title);   // same text: no redraw
+                        break;
+                    }
+                }
+            }
+            return;
+        }
+        for (i = 0; i < n; ++i) {
+            char key[200];
+            agenda_key(key, sizeof(key), ev[i].id, ev[i].start);
+            left = ev[i].start - now_srv;
+            if (ev[i].seen || agenda_shown_before(key) || left > (long long)lead * 60000 || left < -TP_AG_LATE_MS) continue;
+            agenda_when(left, lead, when, 24);
+            if (MultiByteToWideChar(CP_UTF8, 0, ev[i].title, -1, title, 128) <= 0) title[0] = 0;
+            title[127] = 0;
+            snprintf(g_ag_shown[g_ag_shown_n], sizeof(g_ag_shown[0]), "%s", key);
+            g_ag_shown_n = (g_ag_shown_n + 1) % TP_AG_SHOWN;
+            snprintf(g_ag_card, sizeof(g_ag_card), "%s", key);
+            g_ag_card_start = ev[i].start;
+            secretary_note_show(when, title);
+            EnterCriticalSection(&g_ag_cs);
+            snprintf(g_ag.ack, sizeof(g_ag.ack), "%s", key);
+            LeaveCriticalSection(&g_ag_cs);
+            SetEvent(g_ag_ev);
+            break;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Input poll: the first real input after >= 5 minutes idle
 
 static DWORD WINAPI poll_worker(LPVOID param)
@@ -1746,6 +2052,14 @@ void tailmon_presence_start(void)
     ZeroMemory(&g_rwh, sizeof(g_rwh));
     ZeroMemory(&g_rsh, sizeof(g_rsh));
     ZeroMemory(&g_rzh, sizeof(g_rzh));
+    ZeroMemory(&g_azh, sizeof(g_azh));
+    InitializeCriticalSection(&g_ag_cs);
+    ZeroMemory(&g_ag, sizeof(g_ag));
+    ZeroMemory(g_ag_shown, sizeof(g_ag_shown));
+    g_ag_shown_n = 0;
+    g_ag_card[0] = 0;
+    g_ag_gen_seen = 0;
+    g_ag_ev = CreateEventW(NULL, FALSE, FALSE, NULL);
     g_rqhead = g_rqtail = g_rqcount = 0;
     g_rs_ev = CreateEventW(NULL, FALSE, FALSE, NULL);
     g_prov = FALSE;
@@ -1772,6 +2086,7 @@ void tailmon_presence_start(void)
             g_rwait_thread = CreateThread(NULL, 0, relay_wait_worker, NULL, 0, NULL);
             g_rsend_thread = CreateThread(NULL, 0, relay_send_worker, NULL, 0, NULL);
         }
+        if (g_ag_ev) g_ag_thread = CreateThread(NULL, 0, agenda_worker, NULL, 0, NULL);
     }
 
     g_last_ok = GetTickCount();
@@ -1794,6 +2109,7 @@ void tailmon_presence_stop(void)
     if (g_stop_ev) SetEvent(g_stop_ev);
     if (g_cmd_ev) SetEvent(g_cmd_ev);
     if (g_rs_ev) SetEvent(g_rs_ev);
+    if (g_ag_ev) SetEvent(g_ag_ev);
     EnterCriticalSection(&g_h_cs);
     g_h_stop = TRUE;
     close_all_locked(&g_ch);
@@ -1801,12 +2117,18 @@ void tailmon_presence_stop(void)
     close_all_locked(&g_rwh);
     close_all_locked(&g_rsh);
     close_all_locked(&g_rzh);
+    close_all_locked(&g_azh);
     LeaveCriticalSection(&g_h_cs);
     if (g_cmd_thread) { WaitForSingleObject(g_cmd_thread, 3000); CloseHandle(g_cmd_thread); g_cmd_thread = NULL; }
     if (g_wait_thread) { WaitForSingleObject(g_wait_thread, 3500); CloseHandle(g_wait_thread); g_wait_thread = NULL; }
     if (g_poll_thread) { WaitForSingleObject(g_poll_thread, 2000); CloseHandle(g_poll_thread); g_poll_thread = NULL; }
     if (g_rwait_thread) { WaitForSingleObject(g_rwait_thread, 2500); CloseHandle(g_rwait_thread); g_rwait_thread = NULL; }
     if (g_rsend_thread) { WaitForSingleObject(g_rsend_thread, 2500); CloseHandle(g_rsend_thread); g_rsend_thread = NULL; }
+    if (g_ag_thread) { WaitForSingleObject(g_ag_thread, 2500); CloseHandle(g_ag_thread); g_ag_thread = NULL; }
+    if (g_ag_ev) { CloseHandle(g_ag_ev); g_ag_ev = NULL; }
+    secretary_note_hide();
+    secretary_set_weather("", NULL);
+    g_ag_card[0] = 0;
     for (g_rqhead = 0; g_rqhead < TP_RELAY_Q; ++g_rqhead)
         if (g_rq[g_rqhead]) { wipe(g_rq[g_rqhead], strlen(g_rq[g_rqhead])); free(g_rq[g_rqhead]); g_rq[g_rqhead] = NULL; }
     g_rqhead = g_rqtail = g_rqcount = 0;
@@ -1914,7 +2236,8 @@ void tailmon_presence_on_timer(void)
         if (g_active && g_owner && !g_parked && dt <= 10000 && !secretary_presence_hidden() && input_screen_on())
             g_shown_ms += dt;
     }
-    if (!g_active) return;
+    if (!g_active) { if (g_ag_card[0]) { secretary_note_hide(); g_ag_card[0] = 0; } return; }
+    agenda_ui();
     // An egg hatches after 30 lit minutes and a baby evolves at level 5, as exp grows: re-read the form when the exp
     // the server reports changes, else on a slow beat. aimon_packs.c swaps the pet in place when the new pack is ready.
     if ((long)(now - g_last_form) >= TP_FORM_MS ||

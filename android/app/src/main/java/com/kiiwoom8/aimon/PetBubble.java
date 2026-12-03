@@ -47,7 +47,10 @@ import java.util.List;
    웹, 아이몬 계정, 아이몬 종료. The PC's 이 페이지 추가 is Share -> 아이몬 on the phone (ShareActivity); 다음 화면
    needs a second monitor; the PC footer (Tab / Enter / Esc keycaps) is keyboard-only. PC로 보내기 left 2026-12-03
    (Kim: "remove pc로 보내기 and 모바일로 보내기 from bubble chat"). Rule (owner, 2026-11-30): every PC pet option has
-   its phone counterpart, same label and look, in the same change. */
+   its phone counterpart, same label and look, in the same change.
+   Two more things in the bubble's style (Kim 2026-12-04, the 일정 알림 and 날씨 기분 modules; secretary.c draw_note,
+   draw_bubble): the weather line at the right of the 바로가기 header (the module's 말풍선에 날씨 표시), and a small
+   schedule card beside her ("10분 뒤" in the accent colour, the event's title, 닫기), which a tap dismisses. */
 final class PetBubble {
     static final int EDIT = 1, ROAM = 2, WEB = 3, RECORD = 4, ACCOUNT = 5, EXIT = 6, FEED = 7;   // 제자리로 removed 2026-11-30
 
@@ -58,6 +61,7 @@ final class PetBubble {
         void action(int kind);
         void open(int slot, Uri url);   // ShortcutsActivity.open: the owning app, else this slot's own tab
         void shown(boolean open);       // the bubble opened / closed: she holds still while it is open
+        String weatherLine();           // 날씨 기분: "서울 · 맑음 12°" for the header, "" = none
     }
 
     // secretary.c's geometry, in dp
@@ -87,6 +91,10 @@ final class PetBubble {
     private Theme t = LIGHT;
     private Card card;
     private WindowManager.LayoutParams lp;
+    private Card note;                    // the 일정 알림 card (its own window; the bubble's is `card`)
+    private WindowManager.LayoutParams noteLp;
+    private TextView noteWhen, noteTitle;
+    private boolean noteAttached, noteLeft;
     private boolean open, attached, left;
     private long closedAt;
     private ValueAnimator anim;
@@ -108,6 +116,7 @@ final class PetBubble {
 
     /** pet: her window on the screen; work: the screen without system bars */
     void show(Rect pet, Rect work) {
+        hideNote();   // the card and the menu never show together
         remove();
         boolean night = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
@@ -228,13 +237,129 @@ final class PetBubble {
         anim.start();
     }
 
+
+    /* ------------------------------------------------------------ the 일정 알림 card (secretary.c draw_note) */
+
+    boolean noteShown() { return noteAttached; }
+
+    /** The card beside her: `when` ("10분 뒤"), `title`; with the same text it only stays, with new text it is redrawn in
+     *  place. pet: her window on the screen; work: the screen without system bars. A tap on it dismisses it. */
+    void showNote(Rect pet, Rect work, String when, String title) {
+        if (open) return;   // the bubble is on screen
+        boolean night = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        if (noteAttached && noteWhen.getText().toString().equals(when) && noteTitle.getText().toString().equals(title)) return;
+        if (noteAttached) {   // the minutes count down in place
+            noteWhen.setText(when);
+            noteTitle.setText(title);
+            return;
+        }
+        t = night ? DARK : LIGHT;
+        note = new Card(context);
+        noteLeft = pet.left - px(CARD_X + CARD_W + TAIL_LEN - 3) >= work.left - px(CARD_X) || pet.centerX() > work.centerX();
+        note.setSide(noteLeft);
+        note.setPadding(px(ITEM_X), px(CARD_Y + 8), px(W - ITEM_X - ITEM_W), px(8 + SHADOW_PAD));   // a short card
+        LinearLayout head = new LinearLayout(context);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        noteWhen = text(when, 13, t.acc, true);
+        noteWhen.setPadding(px(6), 0, 0, 0);
+        head.addView(noteWhen, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
+        TextView close = text("닫기", 12, t.ink3, false);
+        close.setGravity(Gravity.CENTER);
+        close.setBackground(round(t.surface2, 8));
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(px(46), LinearLayout.LayoutParams.MATCH_PARENT);
+        cp.rightMargin = px(6);
+        head.addView(close, cp);
+        note.addView(head, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(22)));
+        noteTitle = text(title, 14, t.ink, false);
+        noteTitle.setPadding(px(6), 0, px(6), 0);
+        noteTitle.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(22));
+        tp.topMargin = px(2);
+        note.addView(noteTitle, tp);
+        int width = px(W);
+        note.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int height = note.getMeasuredHeight();
+        int reach = px(CARD_X + CARD_W + TAIL_LEN - 3);
+        int x = noteLeft ? pet.left - reach : pet.right - px(CARD_X - TAIL_LEN + 3);
+        x = Math.max(work.left - px(CARD_X - 2), Math.min(x, work.right - width + px(CARD_X - 2)));
+        int y = Math.max(work.top - px(CARD_Y - 4),
+                Math.min(pet.centerY() - px(CARD_Y + 31), work.bottom - height + px(SHADOW_PAD - 4)));
+        note.tailY = (pet.centerY() - y) / d;
+        noteLp = new WindowManager.LayoutParams(width, WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                // never focusable: a message must not take the keyboard from the app below; only a tap on it does anything
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        noteLp.gravity = Gravity.TOP | Gravity.START;
+        noteLp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        noteLp.setTitle("Tailmon 일정 알림");
+        noteLp.x = x;
+        noteLp.y = y;
+        note.setAlpha(0f);
+        note.setClickable(true);
+        note.setContentDescription(when + " " + title + ", 눌러서 닫기");
+        note.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
+            hideNote();
+        });
+        try {
+            wm.addView(note, noteLp);
+        } catch (RuntimeException e) {
+            note = null;
+            return;
+        }
+        noteAttached = true;
+        final Card target = note;
+        target.setPivotX(px(noteLeft ? CARD_X + CARD_W + TAIL_LEN : CARD_X - TAIL_LEN));
+        target.setPivotY(target.tailY * d);
+        target.setScaleX(0.9f);
+        target.setScaleY(0.9f);
+        target.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(OPEN_MS).setInterpolator(new OvershootInterpolator(1.2f)).start();
+    }
+
+    /** she moved: the card keeps beside her */
+    void followNote(int dx, int dy) {
+        if (!noteAttached || noteLp == null || (dx == 0 && dy == 0)) return;
+        noteLp.x += dx;
+        noteLp.y += dy;
+        try { wm.updateViewLayout(note, noteLp); } catch (RuntimeException ignored) {}
+    }
+
+    void hideNote() {
+        if (!noteAttached) return;
+        noteAttached = false;
+        final Card gone = note;
+        note = null;
+        gone.animate().cancel();
+        try { wm.removeView(gone); } catch (RuntimeException ignored) {}
+    }
+
     /* ------------------------------------------------------------ contents (secretary.c geometry, 1 PC pixel = 1 dp) */
 
     private void build(List<ShortcutsActivity.Slot> slots) {
         TextView title = text("바로가기", 15, t.ink, true);
         title.setPadding(px(6), 0, 0, 0);
         title.setGravity(Gravity.CENTER_VERTICAL);
-        card.addView(title, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(31)));
+        String weather = host.weatherLine();
+        if (weather == null || weather.isEmpty()) {
+            card.addView(title, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(31)));
+        } else {   // 날씨 기분: the weather at the header's right (secretary.c draw_bubble)
+            LinearLayout head = new LinearLayout(context);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            head.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
+            TextView w = text(weather, 12, t.ink3, false);
+            w.setMaxWidth(px(112));
+            w.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT);
+            wp.rightMargin = px(6);
+            head.addView(w, wp);
+            card.addView(head, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(31)));
+        }
         LinearLayout rows = new LinearLayout(context);
         rows.setOrientation(LinearLayout.VERTICAL);
         for (int i = 0; i < slots.size(); i++) {

@@ -15,6 +15,10 @@ aimon-132-145-120-208.sslip.io {
 		root * /var/lib/aimon-public
 		file_server
 	}
+	# the agenda service (web/agenda.py, docs/SERVER.md "Modules"): Google Calendar events and the weather for the pet
+	handle /agenda/* {
+		reverse_proxy 127.0.0.1:8788
+	}
 	handle {
 		root * /var/www/aimon
 		encode zstd gzip
@@ -32,6 +36,6 @@ aimon-132-145-120-208.sslip.io {
 	}
 	@page path / /index.html /status.html /status.json
 	header @page Cache-Control "no-cache"
-	@assets not path / /index.html /status.html /status.json /relay/*
+	@assets not path / /index.html /status.html /status.json /relay/* /agenda/*
 	header @assets Cache-Control "public, max-age=86400"
 }

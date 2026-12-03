@@ -58,13 +58,19 @@ typedef struct { int v[PET_KEYS]; } PetSet;
 // numbers: the hotkey as mods << 16 | vk (0 = none), the mode as REC_MODE_*; in the document the
 // hotkey and the mode are their names ("Ctrl+Alt+R", "ask"). record_folder is a path on this PC and
 // stays out of it.
-// `lock` (the keyboard lock module) was added last, so a base record of seven numbers is still read.
-#define MOD_KEYS 8
-enum { MK_VIM, MK_RECORD, MK_HOTKEY, MK_MODE, MK_AUDIO, MK_FPS, MK_CURSOR, MK_LOCK };
+// `lock` (the keyboard lock module) came after the first seven keys and `calendar`, `calendar_lead`, `weather` and
+// `weather_line` (일정 알림, 날씨 기분) after that, so a base record of seven or eight numbers is still read. The
+// weather city is a text only the web page sets: it is mirrored into [modules] weather_city here (the account's value
+// wins, this PC never pushes one: server `put` keeps the stored city) and is not one of these numbers.
+#define MOD_KEYS 12
+#define MOD_KEYS_V2 8   // the keys of the record written before 일정 알림 / 날씨 기분
+enum { MK_VIM, MK_RECORD, MK_HOTKEY, MK_MODE, MK_AUDIO, MK_FPS, MK_CURSOR, MK_LOCK, MK_CAL, MK_LEAD, MK_WEATHER, MK_WLINE };
 static const char *const mod_key[MOD_KEYS] = {"vim", "record", "record_hotkey", "record_mode", "record_audio",
-                                              "record_fps", "record_cursor", "lock"};
+                                              "record_fps", "record_cursor", "lock", "calendar", "calendar_lead",
+                                              "weather", "weather_line"};
 static const WCHAR *const mod_wkey[MOD_KEYS] = {L"vim", L"record", L"record_hotkey", L"record_mode",
-                                                L"record_audio", L"record_fps", L"record_cursor", L"lock"};
+                                                L"record_audio", L"record_fps", L"record_cursor", L"lock",
+                                                L"calendar", L"calendar_lead", L"weather", L"weather_line"};
 typedef struct { int v[MOD_KEYS]; } ModSet;
 
 typedef struct {
@@ -75,6 +81,8 @@ typedef struct {
     BOOL pet_seeded, pet_ok;
     ModSet mod_local, mod_base, mod_merged;
     BOOL mod_seeded, mod_ok;
+    WCHAR city[48];          // the account's weather_city (UTF-16) when it has one
+    BOOL city_have;
     BOOL seeded, ok;
     char key[ZSYNC_KEY_MAX];
     char account[48];
@@ -317,6 +325,10 @@ static void format_mods(ModSet *out)
     out->v[MK_FPS] = g_cfg.record_fps;
     out->v[MK_CURSOR] = g_cfg.record_cursor ? 1 : 0;
     out->v[MK_LOCK] = g_cfg.module_lock ? 1 : 0;
+    out->v[MK_CAL] = g_cfg.module_calendar ? 1 : 0;
+    out->v[MK_LEAD] = g_cfg.calendar_lead;
+    out->v[MK_WEATHER] = g_cfg.module_weather ? 1 : 0;
+    out->v[MK_WLINE] = g_cfg.weather_line ? 1 : 0;
 }
 
 static BOOL mods_equal(const ModSet *a, const ModSet *b)
@@ -359,6 +371,11 @@ static int mods_value(const char *p, int k)
         long n = strtol(p, &end, 10);
         if (end == p) return PET_UNSET;
         return n < 10 ? 10 : n > 60 ? 60 : (int)n;
+    }
+    if (k == MK_LEAD) {
+        char *end;
+        long n = strtol(p, &end, 10);
+        return end != p && (n == 5 || n == 10 || n == 15 || n == 30) ? (int)n : PET_UNSET;
     }
     out = pet_value(p, 0);
     return out < 0 ? PET_UNSET : out;
@@ -537,6 +554,14 @@ static BOOL parse_int_list(const char *s, int *v, int n)
     return *s == 0;
 }
 
+// The keys from `from` on have no base (the record is older than they are).
+static BOOL set_unset_from(ModSet *m, int from)
+{
+    int i;
+    for (i = from; i < MOD_KEYS; ++i) m->v[i] = PET_UNSET;
+    return TRUE;
+}
+
 // The [modules] values last synced with `account`; FALSE when there is no record for it.
 static BOOL read_mods_base(ModSet *base, const char *account)
 {
@@ -556,8 +581,10 @@ static BOOL read_mods_base(ModSet *base, const char *account)
             w[wn / sizeof(WCHAR)] = 0;
             ok = WideCharToMultiByte(CP_UTF8, 0, w, -1, list, sizeof(list), NULL, NULL) > 0 &&
                  (parse_int_list(list, base->v, MOD_KEYS) ||
-                  // written before `lock` existed: that key has no base, the account's value wins for it
-                  (parse_int_list(list, base->v, MOD_KEYS - 1) && (base->v[MK_LOCK] = PET_UNSET, TRUE)));
+                  // written before 일정 알림 / 날씨 기분: those keys have no base, the account's value wins for them
+                  (parse_int_list(list, base->v, MOD_KEYS_V2) && set_unset_from(base, MOD_KEYS_V2)) ||
+                  // written before `lock` existed, too
+                  (parse_int_list(list, base->v, MOD_KEYS_V2 - 1) && set_unset_from(base, MOD_KEYS_V2 - 1)));
         }
     }
     RegCloseKey(k);
@@ -778,6 +805,18 @@ static DWORD WINAPI zsync_worker(LPVOID param)
         if (body.failed || !(resp = aimon_post(body.p, j->why, sizeof(j->why)))) goto done;
         if (!(v = zresult(resp, j->why, sizeof(j->why)))) goto done;
         v = jfind(v, "value");
+        {   // the city the web page set (a text: mirrored into the settings file, never pushed)
+            const char *f = v && *v == '{' ? jfind(v, "weather_city") : NULL;
+            Buf cb = {0};
+            j->city[0] = 0;
+            j->city_have = FALSE;
+            if (f && *f == '"' && jstr(f, &cb) && cb.p && cb.len < 120 &&
+                MultiByteToWideChar(CP_UTF8, 0, cb.p, -1, j->city, 48) > 0) {
+                j->city[47] = 0;
+                j->city_have = TRUE;
+            }
+            free(cb.p);
+        }
         for (i = 0; i < MOD_KEYS; ++i) {
             const char *f = v && *v == '{' ? jfind(v, mod_key[i]) : NULL;
             remote_mod.v[i] = f ? mods_value(f, i) : PET_UNSET;
@@ -964,6 +1003,9 @@ void zsync_on_done(LPARAM lp)
                 for (i = 0; i < MOD_KEYS; ++i)
                     if (j->mod_merged.v[i] != mod_now.v[i] && mods_save(i, j->mod_merged.v[i]))
                         ++changed;
+                if (j->city_have && wcscmp(j->city, g_cfg.weather_city) != 0 &&
+                    config_save_value(L"modules", L"weather_city", j->city))
+                    ++changed;
                 if (changed) {
                     app_log(L"zsync: %d module setting(s) from the Aimon account", changed);
                     app_config_written();

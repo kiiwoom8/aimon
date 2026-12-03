@@ -673,6 +673,11 @@ void config_set_defaults(Config *c)
     c->record_audio = 1;
     c->record_fps = 30;
     c->record_cursor = 1;
+    c->module_calendar = 0;
+    c->calendar_lead = 10;
+    c->module_weather = 0;
+    c->weather_city[0] = 0;
+    c->weather_line = 1;
 }
 
 const WCHAR *record_mode_name(int mode)
@@ -1022,6 +1027,23 @@ static void process_modules(Config *c, int line, const WCHAR *key, const WCHAR *
         apply_int_range(&c->record_fps, line, key, val, 10, 60);
     else if (_wcsicmp(key, L"record_cursor") == 0)
         apply_bool(&c->record_cursor, line, key, val);
+    else if (_wcsicmp(key, L"calendar") == 0)
+        apply_bool(&c->module_calendar, line, key, val);
+    else if (_wcsicmp(key, L"calendar_lead") == 0) {
+        int n = _wtoi(val);
+        if (n == 5 || n == 10 || n == 15 || n == 30)
+            c->calendar_lead = n;
+        else
+            warn_add(line, L"bad value \"%ls\" for \"calendar_lead\" (use 5, 10, 15 or 30)", val);
+    } else if (_wcsicmp(key, L"weather") == 0)
+        apply_bool(&c->module_weather, line, key, val);
+    else if (_wcsicmp(key, L"weather_city") == 0) {
+        if (wcslen(val) < sizeof(c->weather_city) / sizeof(c->weather_city[0]))
+            wcscpy(c->weather_city, val);
+        else
+            warn_add(line, L"[modules] weather_city is too long (47 characters at most)");
+    } else if (_wcsicmp(key, L"weather_line") == 0)
+        apply_bool(&c->weather_line, line, key, val);
     else if (_wcsicmp(key, L"record_folder") == 0) {
         if (wcslen(val) < MAX_PATH)
             wcscpy(c->record_folder, val);
@@ -1765,6 +1787,16 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"record_cursor = %d\r\n", d.record_cursor ? 1 : 0);
     appendf(buf, cch, L"; Folder for the videos (this PC only); empty = Videos\\Aimon.\r\n");
     appendf(buf, cch, L"record_folder =\r\n");
+    appendf(buf, cch, L"; calendar = the schedule reminder: a small card beside her calendar_lead (5, 10, 15 or\r\n");
+    appendf(buf, cch, L"; 30) minutes before your next Google Calendar event. Connect Google Calendar on Aimon\r\n");
+    appendf(buf, cch, L"; Web first (the module tab).\r\n");
+    appendf(buf, cch, L"calendar = %d\r\n", d.module_calendar ? 1 : 0);
+    appendf(buf, cch, L"calendar_lead = %d\r\n", d.calendar_lead);
+    appendf(buf, cch, L"; weather = her mood follows the weather of weather_city (set on Aimon Web; the\r\n");
+    appendf(buf, cch, L"; city is sent to Open-Meteo). weather_line = 1 shows it in the bubble's header.\r\n");
+    appendf(buf, cch, L"weather = %d\r\n", d.module_weather ? 1 : 0);
+    appendf(buf, cch, L"weather_city =\r\n");
+    appendf(buf, cch, L"weather_line = %d\r\n", d.weather_line ? 1 : 0);
 
     appendf(buf, cch, L"\r\n[general]\r\n");
     appendf(buf, cch, L"; Hotkey that opens or closes the click hints. Modifiers: Ctrl\r\n");

@@ -201,6 +201,7 @@ struct TmSpecies;
 struct TmCore {
     struct TmSpecies *species;   /* species mode (docs/SPECIES.md 8): pictures from a form's clips */
     int species_egg;             /* that form is an egg: it never roams (tm_core_set_art keeps it so) */
+    int weather;                 /* TM_WEATHER_*: the weather module's mood (tm_core_set_weather); 0 = no effect */
     TmPlatform platform;
     TmConfig g_cfg;
     TmPack pack;
@@ -953,7 +954,9 @@ static double day_activity(TmCore *c)
     dusk = exp(-pow((h - 19.0) / 2.0, 2));
     lull = exp(-pow((h - 14.0) / 2.2, 2));
     night = exp(-pow(((h < 12 ? h + 24 : h) - 27.0) / 2.0, 2));
-    return 1.0 + 0.4 * (dawn + dusk) - 0.25 * lull - 0.3 * night;
+    // 날씨 기분: a clear day lifts her a little, rain slows her (night and the cat's hours are the clock's job above)
+    return 1.0 + 0.4 * (dawn + dusk) - 0.25 * lull - 0.3 * night +
+           (c->weather == TM_WEATHER_CLEAR ? 0.08 : c->weather == TM_WEATHER_RAIN ? -0.1 : 0.0);
 }
 
 // 0 wide awake .. 1.2 struggling to keep her eyes open.
@@ -1089,6 +1092,15 @@ static unsigned role_weight(TmCore *c, unsigned role)
     case R_ROLL: w = 0.4 + c->mood.social / 50 + (sleepy < 0.5 ? c->mood.play / 120 : 0); break;
     case R_STARTLE: w = 0.12; break;
     default: w = 0.35 + fmin(c->mood.social, 60) / 25; break;
+    }
+    // 날씨 기분 (existing routines only): rain, she washes and settles more and plays less; a clear day, the other way
+    if (c->weather == TM_WEATHER_RAIN) {
+        if (role == R_GROOM) w *= 1.5;
+        else if (role == R_SETTLE) w *= 1.7;
+        else if (role == R_HUNT || role == R_FRISK) w *= 0.6;
+    } else if (c->weather == TM_WEATHER_CLEAR) {
+        if (role == R_HUNT || role == R_FRISK) w *= 1.35;
+        else if (role == R_GROOM) w *= 0.9;
     }
     for (i = 0; i < IDLE_BRIDGE_ROUTINE_COUNT; ++i) size += routine_role[i] == role;
     return size ? (unsigned)(w * 100.0 / size) : 0;
@@ -1402,19 +1414,22 @@ static void start_gesture(TmCore *c, DWORD now, int state)
 // Idle pauses: mostly short, often longer, sometimes a long still sit.
 static DWORD idle_pause(TmCore *c)
 {
-    unsigned roll = random_below(c, 100);
-    if (roll < 55) return 8000 + random_below(c, 10000);
-    if (roll < 87) return 18000 + random_below(c, 17000);
-    return 35000 + random_below(c, 25000);
+    unsigned roll = random_below(c, 100), ms;
+    if (roll < 55) ms = 8000 + random_below(c, 10000);
+    else if (roll < 87) ms = 18000 + random_below(c, 17000);
+    else ms = 35000 + random_below(c, 25000);
+    // 날씨 기분: she sits longer in the rain and is up sooner on a clear day
+    return c->weather == TM_WEATHER_RAIN ? ms * 13 / 10 : c->weather == TM_WEATHER_CLEAR ? ms * 9 / 10 : ms;
 }
 
 // Deep sleep lasts minutes: usually 2-6, often 6-15, sometimes 15-35.
 static DWORD nap_length(TmCore *c)
 {
-    unsigned roll = random_below(c, 100);
-    if (roll < 45) return 120000 + random_below(c, 240000);
-    if (roll < 80) return 360000 + random_below(c, 540000);
-    return 900000 + random_below(c, 1200000);
+    unsigned roll = random_below(c, 100), ms;
+    if (roll < 45) ms = 120000 + random_below(c, 240000);
+    else if (roll < 80) ms = 360000 + random_below(c, 540000);
+    else ms = 900000 + random_below(c, 1200000);
+    return c->weather == TM_WEATHER_RAIN ? ms * 5 / 4 : ms;   // 날씨 기분: naps run longer in the rain
 }
 
 static void schedule_twitch(TmCore *c, DWORD now)
@@ -1825,6 +1840,14 @@ static void pick_behaviour(TmCore *c, DWORD now, BOOL hovered)
         if (c->extra_ready[SECRETARY_ATTENTION]) w[DO_LOOK] = 8 + c->mood.curiosity / 10 + c->mood.prey / 10;
         if (now - c->last_yawn >= 90000) w[DO_YAWN] = 3 + 6 * sleepy;
         w[DO_STILL] = 16;
+        // 날씨 기분 (the module's mood; only the choices she already has): rain, she washes, loafs and naps more and
+        // roams and dashes less; a clear day, she walks and dashes more
+        if (c->weather == TM_WEATHER_RAIN) {
+            w[DO_GROOM] *= 1.6; w[DO_REST] *= 1.4; w[DO_NAP] *= 1.3;
+            w[DO_WALK] *= 0.75; w[DO_EXPLORE] *= 0.7; w[DO_SCAMPER] *= 0.5;
+        } else if (c->weather == TM_WEATHER_CLEAR) {
+            w[DO_WALK] *= 1.15; w[DO_EXPLORE] *= 1.2; w[DO_SCAMPER] *= 1.5;
+        }
         for (i = 0; i < DO_COUNT; ++i) weight[i] = (unsigned)(w[i] * 10);
         if (c->last_behaviour >= 0 && weight[c->last_behaviour] > 30) weight[c->last_behaviour] /= 3;
         for (i = 0; i < DO_COUNT; ++i) total += weight[i];
@@ -2433,6 +2456,12 @@ TmCore *tm_core_create(const TmPlatform *platform)
 }
 
 void tm_core_set_seed(TmCore *c, uint32_t seed) { c->pet_motion.seed = seed | 1u; }
+
+void tm_core_set_weather(TmCore *c, int weather)
+{
+    c->weather = weather == TM_WEATHER_CLEAR || weather == TM_WEATHER_RAIN ? weather : TM_WEATHER_NONE;
+    c->mood.activity = 0;   // the next tick reads the day's activity again with it
+}
 
 void tm_core_set_metrics(TmCore *c, int sprite_w, int sprite_h, int dpi, uint32_t refresh_us)
 {

@@ -20,7 +20,17 @@ final class Relay {
     private Relay() {}
 
     static JSONObject post(Context context, String path, JSONObject body, int readTimeoutMs) throws IOException, JSONException {
-        URL url = new URL(context.getString(R.string.web_url) + "relay/" + path);
+        return call(context, "relay/" + path, body, readTimeoutMs);
+    }
+
+    /** The agenda service on the same host (web/agenda.py, docs/SERVER.md "Modules": 일정 알림 and 날씨 기분): the same
+     *  kind of call to /agenda/<path>, with the account's relay channel as `ch` in the body. */
+    static JSONObject agenda(Context context, String path, JSONObject body, int readTimeoutMs) throws IOException, JSONException {
+        return call(context, "agenda/" + path, body, readTimeoutMs);
+    }
+
+    private static JSONObject call(Context context, String path, JSONObject body, int readTimeoutMs) throws IOException, JSONException {
+        URL url = new URL(context.getString(R.string.web_url) + path);
         if (!"https".equals(url.getProtocol())) throw new IOException("Unexpected relay address");
         HttpURLConnection c = (HttpURLConnection) url.openConnection();
         c.setInstanceFollowRedirects(false);
@@ -48,7 +58,7 @@ final class Relay {
                 }
             }
         }
-        if (code != 200) throw new IOException("Relay HTTP " + code);
+        if (code != 200) throw new IOException("HTTP " + code);
         return new JSONObject(answer.toString("UTF-8"));
     }
 }

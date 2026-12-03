@@ -329,6 +329,55 @@ Public launch (docs/LAUNCH.md 6). Two parts, neither holds account data.
 - The VM's own health check (`aimon-health.timer`, section "Operations") runs beside this: it logs on the VM and feeds
   the admin view and `/status.json`; the monitor is what mails, from outside the VM, so it still mails when the VM is down.
 
+### Modules: 일정 알림 and 날씨 기분 (since 2026-12-04)
+
+Kim 2026-12-04: two modules, off by default, switched on from the web page's 모듈 tab (`modules.calendar`, `modules.weather`).
+Apps Script deliberately has no `UrlFetchApp` (a new OAuth scope would lock every user out until the owner authorises it),
+so a small program on the web page's VM does the two outside calls, beside the relay.
+
+- **Program:** `web/agenda.py`, Python 3 standard library only, `127.0.0.1:8788`; Caddy sends `/agenda/*` to it
+  (`web/Caddyfile`); unit `web/aimon-agenda.service` (`StateDirectory=aimon-agenda`, `/var/lib/aimon-agenda/tokens.json`,
+  mode 600), program at `/opt/aimon/agenda.py`. Bearer = the account's relay channel (the 64-hex secret of "Relay": only a
+  signed-in device or web session has it); tokens are stored under its sha256, never the channel.
+- **Endpoints** (JSON as text/plain, `{ok: true, ...}` or `{ok: false, error: "kind: text"}`; <= 40 calls a minute per channel):
+  - `POST /agenda/state {ch}` -> `{configured, connected}`.
+  - `POST /agenda/connect {ch}` -> `{url}`: Google's consent URL (authorization-code flow, `access_type=offline`,
+    `prompt=consent`, `include_granted_scopes=true`, scope `calendar.readonly` only: incremental consent, asked only now). The
+    web page opens it; Google sends the browser to `GET /agenda/callback`, which stores the refresh token and shows a short
+    "연결했어요" page. `POST /agenda/disconnect {ch}` revokes and forgets it.
+  - `POST /agenda/events {ch, ack?}` -> `{now, events: [{id, title, start, seen}]}`: the next 5 events (title, start in ms; all-day events
+    and declined ones skipped), cached 2 minutes. `ack` = an event key `"<id>@<start>"`: the device that showed the card says
+    so, and every device sees `seen: true` after (once per event across the PC and the phone).
+  - `POST /agenda/weather {ch, city}` -> `{now, name, temp, kind, mood, text}`: Open-Meteo geocoding then current weather, cached an
+    hour per city; `mood` is `rain` (rain, drizzle, snow showers, storm), `clear` (clear sky by day) or empty.
+- **Account document `modules`** gains `calendar` 0/1, `calendar_lead` 5/10/15/30, `weather` 0/1, `weather_line` 0/1 (default 1) and
+  `weather_city` (text, 1-40 characters). Only the web page sets `weather_city` (and the city is typed there only: no automatic
+  location); `put modules` from a device keeps the server's value of `weather_city`, and an old client that sends a
+  smaller document never erases a new key (`modulesKeep_`). The PC merges the numbers three-way like the others and mirrors the city
+  one way (the account wins); the phone reads them from the long poll.
+- **Behaviour:** the device that shows her asks (the PC every 3 minutes, the phone the same; the weather every hour). Within
+  `calendar_lead` minutes of a start (and up to a minute after) she shows a card beside her in the bubble's style: "10분 뒤" in the accent
+  colour, the title, 닫기; the minutes count down in place. It never shows with the bubble open, goes on a tap, and a card is
+  never shown twice for one event. The weather reweights her existing routines and pauses (`tailmon_core.c`
+  `tm_core_set_weather`, shared by PC and phone; no new clips): rain more grooming, resting and napping, fewer walks and dashes;
+  a clear day more walks and dashes; night is handled as before. `tools/species_sim.c --weather rain|clear` shows the
+  difference. The bubble header's weather line is `<city> · <맑음 12°>`.
+- **Privacy:** the city you type is sent to Open-Meteo (open-meteo.com) by the Aimon server to get its place and weather; your
+  position is never read. With 일정 알림 on, the Aimon server keeps your Google refresh token (read-only calendar) and reads your next
+  events' titles and start times to hand them to your own devices; titles are not stored, only cached for 2 minutes in memory.
+  연결 해제 on the 모듈 tab (or revoking Aimon in your Google account) ends it.
+- **Setup (Kim's steps):** create a Google Cloud OAuth client of type *Web application* with the redirect URI
+  `https://aimon-132-145-120-208.sslip.io/agenda/callback`, enable the Google Calendar API, and write
+  `/etc/aimon/google-oauth.json` on the VM as `{"client_id": "...", "client_secret": "...", "redirect_uri": "..."}` (mode 640,
+  readable by `ubuntu`). Without it the module's 연결 button says it is not set up yet and the weather works anyway. `web/vm_setup.sh`
+  installs the program and unit; `tools/deploy_web.sh` copies them on every web deploy and pings `/agenda/ping`.
+- **Google verification:** `calendar.readonly` is a *sensitive* scope. While the OAuth consent screen is in Testing only listed test
+  users (<= 100) can connect, and their grant expires after 7 days. **A public launch needs Google's OAuth verification for this
+  scope** (brand, privacy policy and a demo video; Kim's step), and a domain of Aimon's own rather than the sslip.io host is
+  likely required for it.
+- **Tests:** `tools/agenda_test.py` (the program against a fake Google and Open-Meteo: connect, callback, events, ack, weather, limits),
+  `tools/pet_settings_test.mjs` (module keys, validation, an old PC's put), `tools/species_sim.c --weather`.
+
 ### Exp
 
 `exp` (with `expMs`, the remainder, and `credAt`) lives in the presence document. The holder reports `shownMs`, how

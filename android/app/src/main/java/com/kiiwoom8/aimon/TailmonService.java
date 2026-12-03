@@ -24,6 +24,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
@@ -262,6 +263,7 @@ public class TailmonService extends Service {
         screenOn = getSystemService(PowerManager.class).isInteractive();
         main.post(count);
         main.postDelayed(updateCheck, 60000);
+        main.postDelayed(agendaTick, 4000);
 
         String last = Account.cache(this).getString("doc", null);   // offline: who had her (she shows only after a reply)
         if (last != null) try { apply(new JSONObject(last), 0); } catch (Exception ignored) {}
@@ -311,6 +313,7 @@ public class TailmonService extends Service {
         ScreenRecorder.setPetPainter(null);
         keyboard.stop();
         bubble.dismiss(false);
+        bubble.hideNote();
         widget.dismiss();
         if (attached) { try { wm.removeView(view); } catch (Exception ignored) {} attached = false; }
         if (poller != null) poller.interrupt();
@@ -1089,6 +1092,7 @@ public class TailmonService extends Service {
     private void leave() {
         present = false;
         bubble.dismiss(true);
+        bubble.hideNote();
         brain.leave();
         // hidden for the keyboard, she has nothing to show: gone at once, so the next device gets her now
         if (attached && screenOn && brain.live() && !brain.typingGone()) startLoop(); else hide();
@@ -1101,6 +1105,7 @@ public class TailmonService extends Service {
         pendingUntil = 0;
         brain.vanish();
         bubble.dismiss(false);
+        bubble.hideNote();
         if (attached) { try { wm.removeView(view); } catch (Exception ignored) {} attached = false; }
         stopLoop();
         releaseIfDue();
@@ -1195,6 +1200,7 @@ public class TailmonService extends Service {
         }
         if (lp.x != brain.x() || lp.y != brain.y()) {
             if (bubble.isOpen()) bubble.follow(brain.x() - lp.x, brain.y() - lp.y);
+            bubble.followNote(brain.x() - lp.x, brain.y() - lp.y);
             lp.x = brain.x();
             lp.y = brain.y();
             wm.updateViewLayout(view, lp);
@@ -1217,7 +1223,7 @@ public class TailmonService extends Service {
     private void typingChanged(boolean on) {
         if (destroyed || on == typing) return;
         typing = on;
-        if (on) bubble.dismiss(false);
+        if (on) { bubble.dismiss(false); bubble.hideNote(); }
         brain.typing(on);
         if (!on) passThrough(false);
         else if (!brain.live()) passThrough(true);   // the still picture has no frames to fade with
@@ -1384,7 +1390,183 @@ public class TailmonService extends Service {
         return !pc.isEmpty() && !pc.equals(me);
     }
 
+    /* ------------------------------------------------------------ 일정 알림 and 날씨 기분 (docs/SERVER.md "Modules")
+       The agenda service (web/agenda.py, Relay.agenda) answers with the account's next events and the weather of the
+       city typed on the web page. Only the device that shows her asks (as the PC: tailmon_presence.c agenda_ui). The
+       card shows once per event: an ack goes to the service (so the PC does not show it again) and a local ring remembers
+       it. Everything here is the main thread except the fetches, which run on `net`. */
+
+    private static final long AG_EVENTS_MS = 180000, AG_WEATHER_MS = 3600000, AG_RETRY_MS = 60000, AG_LATE_MS = 60000;
+    private static final int AG_SHOWN = 24;
+
+    private static final class AgEvent {
+        String id, title;
+        long start;
+        boolean seen;
+        String key() { return id + "@" + start; }
+    }
+
+    private java.util.List<AgEvent> agEvents = new java.util.ArrayList<>();
+    private long agSrvOffset;                       // server now minus elapsedRealtime at the last read; 0: nothing read
+    private long agEventsDue, agWeatherDue;         // elapsedRealtime
+    private boolean agEventsBusy, agWeatherBusy;
+    private String agAck = "";                      // an event key to tell the service on the next read
+    private String agCard = "";                     // the event whose card is up ("" none)
+    private long agCardStart;
+    private final String[] agShown = new String[AG_SHOWN];
+    private int agShownN;
+    private String agWeatherLine = "", agCity = "";
+    private boolean agWeatherOn, agCalWas, agWeatherWas;
+
+    private final Runnable agendaTick = new Runnable() {
+        @Override
+        public void run() {
+            if (destroyed) return;
+            try { agenda(); } catch (RuntimeException ignored) { /* a module never takes the pet down */ }
+            main.postDelayed(this, 3000);
+        }
+    };
+
+    private boolean agendaShown(String key) {
+        for (String k : agShown) if (key.equals(k)) return true;
+        return false;
+    }
+
+    private static String agendaWhen(long leftMs, int lead) {
+        if (leftMs <= 0) return "지금";
+        long m = Math.min(lead, (leftMs + 59999) / 60000);
+        return m + "분 뒤";
+    }
+
+    private void agenda() {
+        JSONObject mod = Account.modules(this);
+        boolean wantCal = mod.optInt("calendar", 0) != 0 && Account.signedIn(this);
+        String city = mod.optString("weather_city", "").trim();
+        boolean wantWeather = mod.optInt("weather", 0) != 0 && !city.isEmpty() && Account.signedIn(this);
+        boolean holder = attached && present && screenOn && brain != null && brain.visible() && !typing;
+        long now = SystemClock.elapsedRealtime();
+        String chan = relayChan;
+
+        // the weather: her mood, and the bubble header's line (modules.weather_line, default on)
+        if (!wantWeather) {
+            if (agWeatherOn) { agWeatherOn = false; agWeatherLine = ""; brain.weather(""); }
+        } else if (!city.equals(agCity) && agWeatherOn) {   // a new city: the old weather goes until the new one is read
+            agWeatherLine = "";
+            brain.weather("");
+            agWeatherDue = 0;
+        }
+        agCity = city;
+        if (wantWeather && holder && !chan.isEmpty() && !agWeatherBusy && (now >= agWeatherDue || !agWeatherWas)) {
+            agWeatherWas = true;
+            agWeatherBusy = true;
+            final String ch = chan, c = city;
+            final boolean line = mod.optInt("weather_line", 1) != 0;
+            net.post(() -> {
+                String mood = null, text = null;
+                try {
+                    JSONObject v = Relay.agenda(this, "weather", new JSONObject().put("ch", ch).put("city", c), 15000);
+                    if (v.optBoolean("ok")) {
+                        mood = v.optString("mood", "");
+                        String name = v.optString("name", "");
+                        text = (name.isEmpty() ? "" : name + " \u00b7 ") + v.optString("text", "");
+                    }
+                } catch (Exception ignored) { /* the next try is in a minute */ }
+                final String m = mood, t = text;
+                main.post(() -> {
+                    agWeatherBusy = false;
+                    if (destroyed) return;
+                    if (m == null || !c.equals(agCity)) { agWeatherDue = SystemClock.elapsedRealtime() + AG_RETRY_MS; return; }
+                    agWeatherDue = SystemClock.elapsedRealtime() + AG_WEATHER_MS;
+                    agWeatherOn = true;
+                    agWeatherLine = line ? t : "";
+                    brain.weather(m);
+                });
+            });
+        }
+        if (!wantWeather || !holder) { if (!wantWeather) agWeatherWas = false; }
+
+        if (!wantCal) {
+            if (!agCard.isEmpty()) { bubble.hideNote(); agCard = ""; }
+            agCalWas = false;
+            return;
+        }
+        if (!holder) { agCalWas = false; return; }
+        if (!agCalWas) { agCalWas = true; agEventsDue = 0; }
+        if (!chan.isEmpty() && !agEventsBusy && (!agAck.isEmpty() || now >= agEventsDue)) {
+            agEventsBusy = true;
+            final String ch = chan, ack = agAck;
+            net.post(() -> {
+                java.util.List<AgEvent> list = null;
+                long srv = 0;
+                try {
+                    JSONObject body = new JSONObject().put("ch", ch);
+                    if (!ack.isEmpty()) body.put("ack", ack);
+                    JSONObject v = Relay.agenda(this, "events", body, 15000);
+                    org.json.JSONArray a = v.optJSONArray("events");
+                    if (v.optBoolean("ok") && a != null) {
+                        list = new java.util.ArrayList<>();
+                        srv = v.optLong("now");
+                        for (int i = 0; i < a.length() && i < 5; i++) {
+                            JSONObject o = a.getJSONObject(i);
+                            AgEvent e = new AgEvent();
+                            e.id = o.optString("id");
+                            e.title = o.optString("title");
+                            e.start = o.optLong("start");
+                            e.seen = o.optBoolean("seen");
+                            if (e.start > 0) list.add(e);
+                        }
+                    }
+                } catch (Exception ignored) { /* the next try is in a minute */ }
+                final java.util.List<AgEvent> got = list;
+                final long srvNow = srv;
+                main.post(() -> {
+                    agEventsBusy = false;
+                    if (destroyed) return;
+                    long t = SystemClock.elapsedRealtime();
+                    if (got == null || srvNow == 0) { agEventsDue = t + AG_RETRY_MS; return; }
+                    agEventsDue = t + AG_EVENTS_MS;
+                    agEvents = got;
+                    agSrvOffset = srvNow - t;
+                    if (ack.equals(agAck)) agAck = "";
+                });
+            });
+        }
+        if (agSrvOffset == 0) return;   // nothing read yet
+        long srvNow = SystemClock.elapsedRealtime() + agSrvOffset;
+        int lead = mod.optInt("calendar_lead", 10);
+        if (lead != 5 && lead != 10 && lead != 15 && lead != 30) lead = 10;
+        if (!agCard.isEmpty()) {   // the card on screen: its minutes count down; it goes when dismissed or long past
+            long left = agCardStart - srvNow;
+            if (!bubble.noteShown() && !bubble.isOpen()) { agCard = ""; return; }   // dismissed
+            if (left < -5 * 60000L) { bubble.hideNote(); agCard = ""; return; }
+            for (AgEvent e : agEvents) {
+                if (e.key().equals(agCard)) {
+                    bubble.showNote(petRect(), workArea(), agendaWhen(left, lead), e.title);   // same text: no redraw
+                    break;
+                }
+            }
+            return;
+        }
+        if (typing || bubble.isOpen()) return;
+        for (AgEvent e : agEvents) {
+            long left = e.start - srvNow;
+            if (e.seen || agendaShown(e.key()) || left > lead * 60000L || left < -AG_LATE_MS) continue;
+            agShown[agShownN] = e.key();
+            agShownN = (agShownN + 1) % AG_SHOWN;
+            agCard = e.key();
+            agCardStart = e.start;
+            agAck = e.key();
+            agEventsDue = 0;   // tell the service now
+            bubble.showNote(petRect(), workArea(), agendaWhen(left, lead), e.title);
+            break;
+        }
+    }
+
+    private Rect petRect() { return new Rect(lp.x, lp.y, lp.x + brain.width(), lp.y + brain.height()); }
+
     private final PetBubble.Host bubbleHost = new PetBubble.Host() {
+        @Override public String weatherLine() { return agWeatherLine; }
+
         @Override public boolean roaming() { return TailmonService.this.roaming(); }
 
         @Override public boolean recordOn() { return Account.modules(TailmonService.this).optInt("record", 1) != 0; }

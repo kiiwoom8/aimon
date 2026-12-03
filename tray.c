@@ -54,6 +54,8 @@ static const WCHAR HELP_TITLE[] =
 #define IDM_REC_STOP   1029   // 녹화 중지
 #define IDM_REC_FOLDER 1030   // 녹화 폴더 열기
 #define IDM_MOD_LOCK   1036   // 모듈: the keyboard lock module on / off ([modules] lock)
+#define IDM_MOD_CAL    1037   // 모듈: 일정 알림 on / off ([modules] calendar; Google Calendar is connected on the web page)
+#define IDM_MOD_WEATHER 1038  // 모듈: 날씨 기분 on / off ([modules] weather; the city is typed on the web page)
 #define IDM_SIZE_1     1031   // 크기: [secretary] size 1 (아주 작게) ... IDM_SIZE_1 + 4 = size 5 (아주 크게)
 
 #define HELP_MAX_ROWS  69
@@ -776,6 +778,8 @@ static void append_module_menu(HMENU menu)
     append_item(sub, IDM_MOD_VIM, L"Vim (\ud0a4\ubcf4\ub4dc \ub9c8\uc6b0\uc2a4)", NULL, g_cfg.module_vim != 0);
     append_item(sub, IDM_MOD_LOCK, L"\ud0a4\ubcf4\ub4dc \uc7a0\uae08", NULL, g_cfg.module_lock != 0);
     append_item(sub, IDM_MOD_REC, L"\ud654\uba74 \ub179\ud654", NULL, g_cfg.module_record != 0);
+    append_item(sub, IDM_MOD_CAL, L"\uc77c\uc815 \uc54c\ub9bc", NULL, g_cfg.module_calendar != 0);        // 일정 알림
+    append_item(sub, IDM_MOD_WEATHER, L"\ub0a0\uc528 \uae30\ubd84", NULL, g_cfg.module_weather != 0);   // 날씨 기분
     AppendMenuW(menu, MF_STRING | MF_POPUP, (UINT_PTR)sub, L"\ubaa8\ub4c8");
 }
 
@@ -1134,6 +1138,12 @@ BOOL tray_on_command(WORD id)
         return TRUE;
     case IDM_MOD_REC:
         toggle_module(L"record", g_cfg.module_record);
+        return TRUE;
+    case IDM_MOD_CAL:
+        toggle_module(L"calendar", g_cfg.module_calendar);
+        return TRUE;
+    case IDM_MOD_WEATHER:
+        toggle_module(L"weather", g_cfg.module_weather);
         return TRUE;
     case IDM_SIZE_1:
     case IDM_SIZE_1 + 1:

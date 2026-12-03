@@ -3830,6 +3830,28 @@ function existed yet (only `pvpCoins_` waiting for one), so the batch built the 
 - Lesson: a file written by a tool on Windows is checked for mojibake (`git grep -n "ë‹\|ì•"`) before it is committed;
   Korean text that reads as Latin letters with accents is the sign.
 
+### 일정 알림 and 날씨 기분 modules (2026-12-04)
+
+Kim 2026-12-04 approved two modules, off by default, switched on from the web page's 모듈 tab.
+- **Why a VM program:** Apps Script has no `UrlFetchApp` on purpose (a new scope locks every user out until the owner
+  authorises it), so `web/agenda.py` (port 8788, Caddy `/agenda/*`, bearer = the relay channel) does Google Calendar
+  (authorization-code flow, `calendar.readonly` only, asked when the module is switched on) and Open-Meteo (geocoding + current
+  weather, cached an hour per city).
+- **Documents:** `modules` gains `calendar`, `calendar_lead`, `weather`, `weather_line`, `weather_city`; `modulesKeep_` in
+  `server/Code.js` stops an old client wiping them and a device setting the city; the PC's `zsync.c` base lists of 7, 8 and 12
+  numbers keep older registries merging; the city is mirrored one way.
+- **PC:** `tailmon_presence.c` agenda worker (WinINet, the holder only), `secretary.c` note card (own layered window in the bubble's
+  GDI+ style) and the header's weather line, tray items; **phone:** `PetBubble.showNote`, `TailmonService` agenda block, `Relay.agenda`,
+  `TailmonBrain.weather`. Weather mood is one function in the shared core (`tm_core_set_weather`): reweights existing routines and
+  pauses; `species_sim --weather` shows rain groom +17 %, walk -35 %.
+- **Checked:** `agenda_test.py` (37), `pet_settings_test.mjs` (41), PC build `-Werror`, `species_sim` rain and clear, `core_sim`,
+  `shutdown_test`, `slots_test`, `bubble-preview` builds. Not checked: real Google consent (needs Kim's OAuth client), the VM
+  install, the phone (Java: CI only), the card on screen.
+- **Kim's steps:** the OAuth client and `/etc/aimon/google-oauth.json`; Google's OAuth verification of `calendar.readonly` before a
+  public launch (docs/SERVER.md "Modules").
+- Lesson: a module that needs an outside service goes on the VM, never into Apps Script's scopes; the default is off and the
+  scope is asked only at the switch.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4068,8 +4090,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 196 | This commit | 12-04 | Aimon | The web page: 내 아이몬 shows a degenerated Aimon ("힘을 다 써서 아기로 돌아왔어요", 밥 n/3, 휴식 h/4시간, what to do), 밥 주기 per Aimon with the stock, the shop shows the stock, PvP tab has 연습 배틀 (request id kept until answered); checked on a local host that runs the real server scripts | Kim's degeneration rule |
 | 197 | This commit | 12-04 | Aimon | 밥 주기 in the PC and phone bubble (`BUBBLE_FEED` -> `aimon_feed` worker + balloon, `PetBubble.FEED` -> `TailmonService.feed` toast; one line each in the bubble code); a same-pet stage drop now plays the on-screen evolution too (degeneration), PC and phone | Kim's degeneration rule; food fed from the bubble |
 | 198 | This commit | 12-04 | Aimon | Dambi's four Korean names in `species.json` decoded from double-encoded UTF-8 (`Species.js` regenerated); `deploy_server.sh` reads the backup secret and contact with `tr -d ' \r\n'` | Found while reviewing the PvP branch; the ops worker's deploy stopped at the secret |
-| 200 | This commit | 12-04 | Aimon | The web page: 내 아이몬 shows a degenerated Aimon ("힘을 다 써서 아기로 돌아왔어요", 밥 n/3, 휴식 h/4시간, what to do), 밥 주기 per Aimon with the stock, the shop shows the stock, PvP tab has 연습 배틀 (request id kept until answered); checked on a local host that runs the real server scripts | Kim's degeneration rule |
-| 201 | This commit | 12-04 | Aimon | 밥 주기 in the PC and phone bubble (`BUBBLE_FEED` -> `aimon_feed` worker + balloon, `PetBubble.FEED` -> `TailmonService.feed` toast; one line each in the bubble code); a same-pet stage drop now plays the on-screen evolution too (degeneration), PC and phone | Kim's degeneration rule; food fed from the bubble |
+| 199 | This commit | 12-04 | Aimon | 일정 알림 (Google Calendar, `calendar.readonly` asked at the switch) and 날씨 기분 (Open-Meteo, city typed on the web page) modules, off by default: `web/agenda.py` + `/agenda/*` on the VM, `modules` keys + `modulesKeep_`, PC card / header line / tray items, phone card / header line / `TailmonBrain.weather`, shared `tm_core_set_weather`, web 모듈 tab options | Kim: two approved modules; Apps Script has no new scope |
 
 ## 5. Lessons learned: rules not to break
 

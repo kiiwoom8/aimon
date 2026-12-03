@@ -274,6 +274,11 @@ TmCore *tm_core_create(const TmPlatform *platform);  /* malloc + init, or NULL *
 
 /* Configuration. */
 void tm_core_set_seed(TmCore *core, uint32_t seed);
+/* The weather module's mood (docs/SERVER.md "Modules": 날씨 기분), from the agenda service's `mood`: TM_WEATHER_RAIN
+ * (she washes and settles more, plays less, sits and naps longer), TM_WEATHER_CLEAR (a clear day: she plays more) or
+ * TM_WEATHER_NONE (the default). It only reweights the routines and pauses she already has; no new clip. */
+enum { TM_WEATHER_NONE = 0, TM_WEATHER_CLEAR = 1, TM_WEATHER_RAIN = 2 };
+void tm_core_set_weather(TmCore *core, int weather);
 void tm_core_set_metrics(TmCore *core, int sprite_w, int sprite_h, int dpi,
                          uint32_t refresh_us);
 /* ready_mask: bit (1<<sheet) for each extra sheet drawn; bit 0 = poses sheet.

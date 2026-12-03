@@ -377,6 +377,14 @@ Java_com_kiiwoom8_aimon_TailmonBrain_nSleeping(JNIEnv *env, jclass cls, jlong pt
     return tm_core_sleeping(((Host *)(intptr_t)ptr)->core) ? JNI_TRUE : JNI_FALSE;
 }
 
+/* The 날씨 기분 module's mood (docs/SERVER.md "Modules"): 0 none, 1 a clear day, 2 rain. Only reweights what she already does. */
+JNIEXPORT void JNICALL
+Java_com_kiiwoom8_aimon_TailmonBrain_nWeather(JNIEnv *env, jclass cls, jlong ptr, jint kind)
+{
+    (void)env; (void)cls;
+    tm_core_set_weather(((Host *)(intptr_t)ptr)->core, kind);
+}
+
 /* The bubble opened or closed beside her: while it is open she stops (a walk brakes to its stride seam) and starts
    nothing new, as on the PC (Kim 2026-12-02: "when menu is opened (chat bubble), don't let aimon move around") */
 JNIEXPORT void JNICALL

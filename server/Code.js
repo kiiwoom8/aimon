@@ -526,6 +526,7 @@ var API_ = {
         val = slotsKeep_(cur, val);
         if (JSON.stringify(val).length > A.DOC_MAX) throw new Error('invalid_argument: a document is at most 8,000 characters');
       }
+      if (path === 'modules') val = modulesKeep_(cur, val);   // a build from before 일정 알림 / 날씨 기분 must not wipe their keys
       var n = bump_(me.account);
       var doc = { seq: n, value: val, at: Date.now(), by: me.device };
       write_(docKey_(me.account, path), doc);
@@ -1360,17 +1361,28 @@ function slotsClean_(value) {
 /* Aimon's modules (docs/SERVER.md "Modules"): the account document `modules`, which every PC merges per key into
    [modules] of its settings file. The web page changes one key at a time through setModules. */
 var MODULE_DEFAULTS_ = { vim: 1, lock: 1, record: 1, record_hotkey: 'Ctrl+Alt+R', record_mode: 'ask', record_audio: 1,
-  record_fps: 30, record_cursor: 1 };
+  record_fps: 30, record_cursor: 1,
+  /* 일정 알림 and 날씨 기분 (web/agenda.py serves their data; off until switched on): calendar_lead = minutes before an
+     event, weather_city = the city the user typed (no automatic location), weather_line = the weather in the bubble's header */
+  calendar: 0, calendar_lead: 10, weather: 0, weather_city: '', weather_line: 1 };
 var RECORD_MODES_ = { ask: 1, screen: 1, window: 1, aimon: 1 };
 
 /* a clean value for module key k, or an invalid_argument error */
 function moduleValue_(k, v) {
-  if (k === 'vim' || k === 'lock' || k === 'record' || k === 'record_audio' || k === 'record_cursor') {
+  if (k === 'vim' || k === 'lock' || k === 'record' || k === 'record_audio' || k === 'record_cursor' || k === 'calendar' ||
+      k === 'weather' || k === 'weather_line') {
     if (v === true || v === 1 || v === '1') return 1;
     if (v === false || v === 0 || v === '0') return 0;
   } else if (k === 'record_fps') {
     var n = Math.floor(Number(v));
     if (n >= 10 && n <= 60) return n;
+  } else if (k === 'calendar_lead') {
+    var lead = Math.floor(Number(v));
+    if (lead === 5 || lead === 10 || lead === 15 || lead === 30) return lead;
+  } else if (k === 'weather_city') {
+    /* one line of 0-40 characters (empty = none); the city is sent to Open-Meteo by the agenda service */
+    var city = String(v === null || v === undefined ? '' : v).replace(/\s+/g, ' ').trim();
+    if (city.length <= 40 && !/[\u0000-\u001f\u007f<>]/.test(city)) return city;
   } else if (k === 'record_mode') {
     if (RECORD_MODES_[String(v)]) return String(v);
   } else if (k === 'record_hotkey') {
@@ -1383,6 +1395,19 @@ function moduleValue_(k, v) {
     throw new Error('invalid_argument: unknown module setting ' + k);
   }
   throw new Error('invalid_argument: bad value for ' + k);
+}
+
+/* A device's `put` of `modules` (the PC's merge writes the whole document): a build from before 일정 알림 and 날씨 기분
+   leaves their keys out, so the stored ones stay; the city is set by the web page only (setModules checks it), a device's
+   value never replaces it. */
+function modulesKeep_(cur, val) {
+  var old = (cur && cur.value && typeof cur.value === 'object') ? cur.value : {};
+  if (!val || typeof val !== 'object' || Array.isArray(val)) return val;
+  ['calendar', 'calendar_lead', 'weather', 'weather_line'].forEach(function (k) {
+    if (val[k] === undefined && old[k] !== undefined) val[k] = old[k];
+  });
+  if (old.weather_city !== undefined) val.weather_city = old.weather_city; else delete val.weather_city;
+  return val;
 }
 
 /* the account's modules with the defaults filled in */

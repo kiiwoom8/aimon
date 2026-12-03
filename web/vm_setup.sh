@@ -3,9 +3,9 @@
 # Caddy from Ubuntu's archive, ports 80 and 443 open in the VM's own firewall (OCI images reject everything but SSH
 # in iptables; the VCN security list needs the same two ingress rules), /var/www/aimon owned by ubuntu so
 # tools/deploy_web.sh can copy into it, web/Caddyfile, and the relay (web/relay.py as /opt/aimon/relay.py, run by the
-# systemd unit web/aimon-relay.service; docs/SERVER.md "Relay"), and the operations (aimon-ops.py, the backup and health
-# units and timers). Run on the VM, with the files of web/ copied beside each other: bash vm_setup.sh /path/to/Caddyfile
-# (everything else is taken from the Caddyfile's folder)
+# systemd unit web/aimon-relay.service; docs/SERVER.md "Relay"), the agenda service (web/agenda.py, aimon-agenda.service;
+# docs/SERVER.md "Modules") and the operations (aimon-ops.py, the backup and health units and timers). Run on the VM, with the
+# files of web/ copied beside each other: bash vm_setup.sh /path/to/Caddyfile (everything else is taken from the Caddyfile's folder)
 set -euo pipefail
 CADDYFILE=${1:?usage: vm_setup.sh Caddyfile}
 HERE=$(cd "$(dirname "$CADDYFILE")" && pwd)
@@ -37,10 +37,20 @@ done
 sudo systemctl daemon-reload
 sudo systemctl enable --now aimon-backup.timer aimon-health.timer >/dev/null 2>&1
 if [ "$changed" = 1 ] || ! systemctl is-active --quiet aimon-relay; then sudo systemctl restart aimon-relay; fi
+# the agenda service: the Google client it needs lives in /etc/aimon/google-oauth.json (Kim makes it: docs/SERVER.md)
+sudo install -d -m 755 /etc/aimon
+changed=0
+cmp -s "$HERE/agenda.py" /opt/aimon/agenda.py || { sudo install -o ubuntu -g ubuntu -m 644 "$HERE/agenda.py" /opt/aimon/agenda.py; changed=1; }
+cmp -s "$HERE/aimon-agenda.service" /etc/systemd/system/aimon-agenda.service ||
+  { sudo install -m 644 "$HERE/aimon-agenda.service" /etc/systemd/system/aimon-agenda.service; sudo systemctl daemon-reload; changed=1; }
+sudo systemctl enable aimon-agenda >/dev/null 2>&1
+if [ "$changed" = 1 ] || ! systemctl is-active --quiet aimon-agenda; then sudo systemctl restart aimon-agenda; fi
 sudo install -m 644 "$CADDYFILE" /etc/caddy/Caddyfile
 sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 sudo systemctl enable --now caddy
 sudo systemctl reload caddy
 for i in 1 2 3 4 5; do curl -fsS http://127.0.0.1:8787/relay/ping >/dev/null && break || sleep 1; done
 curl -fsS http://127.0.0.1:8787/relay/ping >/dev/null || { echo "the relay does not answer on 127.0.0.1:8787" >&2; exit 1; }
-echo "ok: relay, caddy $(caddy version | cut -d' ' -f1), /var/www/aimon"
+for i in 1 2 3 4 5; do curl -fsS http://127.0.0.1:8788/agenda/ping >/dev/null && break || sleep 1; done
+curl -fsS http://127.0.0.1:8788/agenda/ping >/dev/null || { echo "the agenda service does not answer on 127.0.0.1:8788" >&2; exit 1; }
+echo "ok: relay, agenda, caddy $(caddy version | cut -d' ' -f1), /var/www/aimon"
