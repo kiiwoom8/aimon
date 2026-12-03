@@ -48,7 +48,9 @@ jobs:
           target: google_apis
           arch: x86_64
           working-directory: android
-          script: gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.livePairing=true
+          # on a failure: the app's crash, the test runner's lines and the JUnit results (the Gradle log only says
+          # "Test run failed to complete"; 2026-12-03)
+          script: gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.livePairing=true || (adb logcat -d -v brief -b crash -b main | grep -iE 'FATAL|AndroidRuntime|kiiwoom8|TestRunner|System.err|chromium|Process.*died|ANR' | tail -200; find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 6000 {} \; ; exit 1)
       - name: Sign and verify the release APK
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
