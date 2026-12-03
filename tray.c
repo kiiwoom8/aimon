@@ -1284,7 +1284,7 @@ static void build_help_rows(void)
     }
     if (!g_cfg.module_vim) {
         help_add_header(L"Vim module");
-        help_add_row(L"Off", L"Turn it on in private settings on Aimon Web");
+        help_add_row(L"Off", L"Turn it on in private settings on Aimon menu");
         return;
     }
     help_add_header(L"Global");
@@ -1464,14 +1464,14 @@ static void build_help_rows(void)
         help_add_row(L"1-9 / Esc", L"Open a full-screen shortcut / close the bubble");
         help_add_row(L"Tab / Shift+Tab", L"Move between bubble actions and use Enter to select");
         help_add_row(L"Up / Down / wheel", L"Scroll the shortcut list (8 rows show, up to 30 shortcuts; a finger can drag it)");
-        help_add_row(L"Right-click", L"Summon Aimon, open Aimon Web or quit");
+        help_add_row(L"Right-click", L"Summon Aimon, open Aimon menu or quit");
         help_add_row(L"Summon widget", L"Press: summon her here; long press or right-click: the same menu as the tray");
-        help_add_row(L"[secretary] size", L"1-5: 60, 80, 100 (3), 125 or 150 percent, this PC only; Aimon Web -> 설정 -> 이 PC changes it");
+        help_add_row(L"[secretary] size", L"1-5: 60, 80, 100 (3), 125 or 150 percent, this PC only; Aimon menu -> 설정 -> 이 PC changes it");
         help_add_row(L"[secretary] enabled", L"Set to 0 in the settings file to hide the secretary");
         help_add_row(L"[secretary] play", L"Set to 0 to stop exploring, scampers and play with the pointer");
         help_add_row(L"[secretary] smooth", L"Set to 0 to hold each drawing instead of easing every display refresh");
         help_add_row(L"Tray: 아이몬을 이 PC로 소환", L"Bring her to this PC; she teleports off the phone or other PC first, never on two screens");
-    help_add_row(L"Tray: 아이몬 웹", L"The web page: level, stat points, PvP, where she is, and every device's menu to use remotely");
+    help_add_row(L"Tray: 아이몬 메뉴", L"The web page: level, stat points, PvP, where she is, and every device's menu to use remotely");
     }
 
     // The grid opens with hint_mode = grid or the grid key.

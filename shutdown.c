@@ -766,11 +766,11 @@ static void schedule_once(ULONGLONG due)
                    L"the computer off before that, at %s.", at, left, first);
     } else if (skipped[0]) {
         _snwprintf(text, 255, L"The computer shuts down at %s (%s), instead "
-                   L"of at %s (shutdown_at). Cancel it in private settings on Aimon Web.",
+                   L"of at %s (shutdown_at). Cancel it in private settings on Aimon menu.",
                    at, left, skipped);
     } else {
         _snwprintf(text, 255, L"The computer shuts down at %s (%s). Cancel "
-                   L"it in private settings on Aimon Web.", at, left);
+                   L"it in private settings on Aimon menu.", at, left);
     }
     text[255] = L'\0';
     tray_balloon(L"Shutdown scheduled", text);

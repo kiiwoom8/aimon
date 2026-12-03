@@ -1330,7 +1330,7 @@ public class TailmonService extends Service {
 
     /** her size on this phone, 1-5 (3 = 보통): the PC's [secretary] size table, common.h SECRETARY_SIZE_PCT (Kim
      *  2026-12-03: "add setting of aimon's size with 5 stages"). Each device keeps its own (Kim 2026-12-03: "set aimon's
-     *  size change into the device's setting, rather than whole"): prefs "size", set on 아이몬 웹 → 설정 → 이 폰
+     *  size change into the device's setting, rather than whole"): prefs "size", set on 아이몬 메뉴 → 설정 → 이 폰
      *  (MainActivity.Bridge.setSize). A phone that followed the account's size before keeps the one it had. */
     private static final int[] SIZE_PCT = {60, 80, 100, 125, 150};
     private int petSize = 3;

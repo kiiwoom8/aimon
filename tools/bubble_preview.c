@@ -104,7 +104,7 @@ static void card_shot(const WCHAR *folder, const WCHAR *what, BOOL dark, BOOL tr
     POINT at = {40, 40};
     if (tray) {
         AppendMenuW(menu, MF_STRING, 1, L"아이몬을 이 PC로 소환");
-        AppendMenuW(menu, MF_STRING, 2, L"아이몬 웹 열기");
+        AppendMenuW(menu, MF_STRING, 2, L"아이몬 메뉴 열기");
         AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
         AppendMenuW(menu, MF_STRING, 3, L"종료");
     } else {
@@ -205,7 +205,7 @@ int main(void)
         g_cfg.secretary_accent = g_cfg.secretary_tsize = 0;
         for (i = 0; i < ICON_MAX; ++i) icons[i].state = 3;   // no network in the preview: the letter avatars show
         icon_count = ICON_MAX;
-        // light: hover on row 2, a press on 아이몬 웹
+        // light: hover on row 2, a press on 아이몬 메뉴
         state(5, FALSE, TRUE);
         hover_item = 1; relight(); lit_since -= 1000;
         press_item = act_base() + 2; press_in = TRUE;

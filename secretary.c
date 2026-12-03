@@ -2927,7 +2927,7 @@ static void run_bubble_action(int action)
     case BUBBLE_ADD_PAGE:
         add_current_page();
         break;
-    case BUBBLE_EDIT:   // one editor for PC and phone: 아이몬 웹 → 설정 → 바로가기 (web.html reads #c=<code>&p=settings&s=shortcuts)
+    case BUBBLE_EDIT:   // one editor for PC and phone: 아이몬 메뉴 → 설정 → 바로가기 (web.html reads #c=<code>&p=settings&s=shortcuts)
         aimon_web_open_at("settings&s=shortcuts");
         break;
     case BUBBLE_SCREEN:

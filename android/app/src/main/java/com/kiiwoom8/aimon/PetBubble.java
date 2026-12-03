@@ -62,7 +62,7 @@ import java.util.Locale;
    바로가기 편집 the accent button while the list is empty; a dot that breathes beside 녹화 중지). Touch: a ripple, the
    item sinks a little while pressed, a haptic tick on the tap. It pops out of the tail with a little overshoot (200 ms)
    and shrinks back into it (130 ms), the PC's curves. Items in the PC's order: 바로가기 편집, 화면 녹화 / 녹화 중지
-   (while the 화면 녹화 module is on), 밥 주기, 아이몬 웹, 아이몬 종료 (집중 and 아이몬 계정 left 2026-12-04). The PC's 이 페이지 추가 is Share -> 아이몬 on
+   (while the 화면 녹화 module is on), 밥 주기, 아이몬 메뉴, 아이몬 종료 (집중 and 아이몬 계정 left 2026-12-04). The PC's 이 페이지 추가 is Share -> 아이몬 on
    the phone (ShareActivity); 다음 화면 needs a second monitor; the PC footer (Tab / Enter / Esc keycaps) is
    keyboard-only. PC로 보내기 left 2026-12-03 (Kim: "remove pc로 보내기 and 모바일로 보내기 from bubble chat").
    Kim 2026-12-04 ("implement all"), the PC's extras: rows listed pinned first, then the most used (the `slots`

@@ -104,18 +104,18 @@ TEXTS = {
 }
 PAGES = {
     "링크가 만료됐어요": ("The link expired", "リンクの有効期限が切れました"),
-    "아이몬 웹의 모듈 탭에서 다시 연결해 주세요.": ("Connect again from the Modules tab of Aimon web.", "アイモン ウェブのモジュールタブからもう一度接続してください。"),
+    "아이몬 메뉴의 모듈 탭에서 다시 연결해 주세요.": ("Connect again from the Modules tab of Aimon menu.", "アイモンメニューのモジュールタブからもう一度接続してください。"),
     "연결하지 않았어요": ("Not connected", "接続しませんでした"),
-    "일정 알림은 꺼진 채로 있어요. 아이몬 웹으로 돌아가세요.": ("Agenda alerts stay off. Go back to Aimon web.", "予定の通知はオフのままです。アイモン ウェブに戻ってください。"),
+    "일정 알림은 꺼진 채로 있어요. 아이몬 메뉴로 돌아가세요.": ("Agenda alerts stay off. Go back to Aimon menu.", "予定の通知はオフのままです。アイモンメニューに戻ってください。"),
     "준비 중이에요": ("Not ready yet", "準備中です"),
     "잠시 뒤에 다시 해 주세요.": ("Please try again in a moment.", "しばらくしてからもう一度お試しください。"),
     "연결하지 못했어요": ("Could not connect", "接続できませんでした"),
     "Google에 연결할 수 없어요. 잠시 뒤에 다시 해 주세요.": ("Could not reach Google. Please try again in a moment.", "Googleに接続できません。しばらくしてからもう一度お試しください。"),
-    "Google이 허락을 주지 않았어요. 아이몬 웹에서 다시 해 주세요.": ("Google did not allow it. Please try again from Aimon web.", "Googleが許可しませんでした。アイモン ウェブからもう一度お試しください。"),
+    "Google이 허락을 주지 않았어요. 아이몬 메뉴에서 다시 해 주세요.": ("Google did not allow it. Please try again from Aimon menu.", "Googleが許可しませんでした。アイモンメニューからもう一度お試しください。"),
     "일정을 볼 수 있는 권한이 없어요": ("No permission to see events", "予定を見る権限がありません"),
     "캘린더 읽기 권한을 허용해야 해요.": ("Calendar read access must be allowed.", "カレンダーの読み取り権限を許可する必要があります。"),
     "연결했어요": ("Connected", "接続しました"),
-    "이 창을 닫고 아이몬 웹으로 돌아가세요.": ("Close this window and go back to Aimon web.", "このウィンドウを閉じてアイモン ウェブに戻ってください。"),
+    "이 창을 닫고 아이몬 메뉴로 돌아가세요.": ("Close this window and go back to Aimon menu.", "このウィンドウを閉じてアイモンメニューに戻ってください。"),
 }
 LANGS = ("ko", "en", "ja")
 
@@ -332,9 +332,9 @@ def do_callback(query, lang="ko"):
     with lock:
         ent = pending.pop(state, None)
     if not ent or ent[1] < t:
-        return 400, page("링크가 만료됐어요", "아이몬 웹의 모듈 탭에서 다시 연결해 주세요.", False, lang)
+        return 400, page("링크가 만료됐어요", "아이몬 메뉴의 모듈 탭에서 다시 연결해 주세요.", False, lang)
     if err or not code:
-        return 200, page("연결하지 않았어요", "일정 알림은 꺼진 채로 있어요. 아이몬 웹으로 돌아가세요.", False, lang)
+        return 200, page("연결하지 않았어요", "일정 알림은 꺼진 채로 있어요. 아이몬 메뉴로 돌아가세요.", False, lang)
     c = conf()
     if not c:
         return 503, page("준비 중이에요", "잠시 뒤에 다시 해 주세요.", False, lang)
@@ -345,7 +345,7 @@ def do_callback(query, lang="ko"):
         return 503, page("연결하지 못했어요", "Google에 연결할 수 없어요. 잠시 뒤에 다시 해 주세요.", False, lang)
     rt = d.get("refresh_token") if isinstance(d, dict) else None
     if status != 200 or not isinstance(rt, str) or not rt:
-        return 400, page("연결하지 못했어요", "Google이 허락을 주지 않았어요. 아이몬 웹에서 다시 해 주세요.", False, lang)
+        return 400, page("연결하지 못했어요", "Google이 허락을 주지 않았어요. 아이몬 메뉴에서 다시 해 주세요.", False, lang)
     if SCOPE not in str(d.get("scope", "")).split():
         return 400, page("일정을 볼 수 있는 권한이 없어요", "캘린더 읽기 권한을 허용해야 해요.", False, lang)
     with lock:
@@ -354,7 +354,7 @@ def do_callback(query, lang="ko"):
         access.pop(ent[0], None)
         events_cache.pop(ent[0], None)
         save_tokens()
-    return 200, page("연결했어요", "이 창을 닫고 아이몬 웹으로 돌아가세요.", True, lang)
+    return 200, page("연결했어요", "이 창을 닫고 아이몬 메뉴로 돌아가세요.", True, lang)
 
 
 def access_token(h):

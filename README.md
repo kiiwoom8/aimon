@@ -4,7 +4,7 @@ Aimon is a cross-platform pet. Tailmon moves between your Windows PC and Android
 
 [Download Aimon for Windows](https://github.com/kiiwoom8/aimon-releases/releases/latest/download/Aimon.exe) · [Download Aimon for Android](https://github.com/kiiwoom8/aimon-releases/releases/download/android-latest/Aimon.apk)
 
-Aimon works only signed in with a Google account: until you sign in (right-click **Aimon 웹 열기** or select **Aimon 계정** in the bubble), Tailmon does not appear. On Android, sign in on the **계정** tab with the same Google account, then open **다른 앱 위에 펫 표시** and grant the overlay permission. The pet, her EXP (1 per minute on a lit screen), stat points and the shortcuts belong to the account; she is never on two screens at once. **이 PC로 소환** (tray, account window, web) and **이 폰으로 소환** (app, notification, web) bring her over: she teleports (a column of light gathers, she fades under it and it bursts; 360 ms each way) out of the previous device and into the destination. When the PC sleeps, locks or turns its display off it lets her go at once, so turning the phone screen on brings her there within a second or two, and the other way round when the phone screen goes off and the PC is in use or wakes. While she is on another device, every PC and phone keeps a small **summon widget** on its screen edge (a dark glass orb with her picture): press it to bring her there, drag it to move it. The phone app and the PC program update themselves. Tap Tailmon (or touch her on a touchscreen PC) for the bubble (shortcuts, 바로가기 편집, 이동 멈춤, 폰으로 보내기 / PC로 보내기, **Aimon 웹**, Aimon 계정), or drag to pick her up. **Aimon 웹** opens the web page: her level, EXP, stat points, coins and the shop (상점), PvP (coming), where she is with 소환 for every device, the module community, and private settings for the account’s PCs and phones. The PC's 아이몬 계정 window shows the coins and opens the shop (**상점**); the Android app is this web page itself; see [Coins and the shop](#coins-and-the-shop). The Aimon you have active shows on every device: every form's animation is fetched once when it is needed, so a newly bought pet, an egg that hatches and a pet that evolves all appear on your PC and phone without an update. [Android setup and releases](docs/ANDROID.md) · [Server and web page](docs/SERVER.md)
+Aimon works only signed in with a Google account: until you sign in (right-click Aimon and choose **아이몬 계정...** or **아이몬 메뉴 열기**), Tailmon does not appear. On Android, sign in on the **계정** tab with the same Google account, then open **다른 앱 위에 펫 표시** and grant the overlay permission. The pet, her EXP (1 per minute on a lit screen), stat points and the shortcuts belong to the account; she is never on two screens at once. **이 PC로 소환** (tray, account window, web) and **이 폰으로 소환** (app, notification, web) bring her over: she teleports (a column of light gathers, she fades under it and it bursts; 360 ms each way) out of the previous device and into the destination. When the PC sleeps, locks or turns its display off it lets her go at once, so turning the phone screen on brings her there within a second or two, and the other way round when the phone screen goes off and the PC is in use or wakes. While she is on another device, every PC and phone keeps a small **summon widget** on its screen edge (a dark glass orb with her picture): press it to bring her there, drag it to move it. The phone app and the PC program update themselves. Tap Tailmon (or touch her on a touchscreen PC) for the bubble (shortcuts, 바로가기 편집, 이동 멈춤, 폰으로 보내기 / PC로 보내기, **Aimon 웹**, Aimon 계정), or drag to pick her up. **Aimon 웹** opens the web page: her level, EXP, stat points, coins and the shop (상점), PvP (coming), where she is with 소환 for every device, the module community, and private settings for the account’s PCs and phones. The PC's 아이몬 계정 window shows the coins and opens the shop (**상점**); the Android app is this web page itself; see [Coins and the shop](#coins-and-the-shop). The Aimon you have active shows on every device: every form's animation is fetched once when it is needed, so a newly bought pet, an egg that hatches and a pet that evolves all appear on your PC and phone without an update. [Android setup and releases](docs/ANDROID.md) · [Server and web page](docs/SERVER.md)
 
 Aimon's Windows Vim module lets you drive the mouse pointer
 entirely from the keyboard. Tap CapsLock for mouse mode and move with `hjkl`,
@@ -24,7 +24,7 @@ is read-only), and reloads that file as soon as you save it.
    MinGW (32-bit) and double-click `build.bat` (or run `mingw32-make`).
 2. Run `Aimon.exe`. Look for the Aimon icon (the same picture as the phone app's) in the notification area (it may
    be hidden under the "^" arrow): a blue dot in its corner means mouse mode, grey and faded means paused or the
-   keyboard locked. Aimon starts with Windows from then on (아이몬 웹 → 설정 → 이 PC → **Windows 시작 시 자동 실행**
+   keyboard locked. Aimon starts with Windows from then on (아이몬 메뉴 → 설정 → 이 PC → **Windows 시작 시 자동 실행**
    turns that off).
 3. The first run creates `Aimon.ini` next to `Aimon.exe`, or in
    `%APPDATA%\vim mouse` when that folder is read-only (for example under
@@ -423,7 +423,7 @@ step.
 
 ## Modules
 
-On **아이몬 웹 → 모듈**, switch the five built-in modules on or off (the last two are off until you switch them on). Every PC and phone signed in to the account follows within seconds.
+On **아이몬 메뉴 → 모듈**, switch the five built-in modules on or off (the last two are off until you switch them on). Every PC and phone signed in to the account follows within seconds.
 
 The same tab holds the installed community modules and the community directory, which also works in a browser with just a Google account. Create a module from named actions such as a countdown, a counter or an HTTPS link, give it a public creator name and publish a version. Other users can install that version and run it there. A creator can publish another release. Each user chooses when to update.
 
@@ -453,7 +453,7 @@ Details, limits and privacy: docs/SERVER.md "Friends, visits, gifts and ideas".
 
 ## Languages
 
-Aimon speaks Korean (the default), English and Japanese on the PC, the phone and the web page. Settings → 언어 (Aimon web, the same
+Aimon speaks Korean (the default), English and Japanese on the PC, the phone and the web page. Settings → 언어 (Aimon menu, the same
 account setting for every device): Auto follows each device's own language (Windows display language, Android language, the browser),
 or pick 한국어, English or 日本語. The bubble, the tray menu, cards, balloons and dialogs, the app, the web page, the server's messages and
 the sign-in page follow it. English and Japanese texts are machine translations pending review; the glossary, how to fix a text and
@@ -622,7 +622,7 @@ traveled as the cat accelerates or slows down, and some walks stop when you reac
 also explores now and then — a short walk that ends by looking around the new spot — and
 has the odd playful scamper, and she plays with the pointer as above; set
 `play = 0` to turn those extras off. Click
-the character to open the speech bubble, or right-click it for summon, Aimon Web and quit. Tapping Shift twice also opens the bubble (and closes it again), in a
+the character to open the speech bubble, or right-click it for summon, Aimon menu and quit. Tapping Shift twice also opens the bubble (and closes it again), in a
 text field too. Each tap is Shift alone, and the second comes within 0.4 s, so
 typing capitals never triggers it. Set
 `shift_tap = 0` to turn this off. Drag the picture with the mouse or with mouse mode's left button (`a`
@@ -639,11 +639,11 @@ opens the bubble with it on the first item) through every shortcut and button (t
 `Space` opens the highlighted item (with nothing highlighted, the first press only shows the focus), and `Esc`
 closes the bubble (first its row menu, then what you typed). With no shortcuts yet, **바로가기 편집** is the accent button.
 
-**The bubble's extras (PC).** Each row shows its own icon: Claude's from Windows, a web shortcut's favicon (fetched like the web editor's, saved in `%APPDATA%\Aimon\icons`, never on the UI thread); the letter avatar stays until it is there or when there is none. **Type to filter**: letters (Korean too) narrow the rows by label, shown in the header; `1`–`9` still open slots, `Backspace` edits, `Esc` clears the filter first and then closes; the list keeps its size. Rows are ordered **pinned first, then the most used** (a pin mark; the pin is toggled in the row's menu or on the web editor, use counts are kept per slot and synced in the `slots` document). **Right-click a row, hold it for half a second (or press the menu key)** for an inline menu: **편집** (opens the web editor at that shortcut), **고정** / **고정 해제**, **삭제** (with **실행 취소** for eight seconds). A row of quick settings sits under the list: **자유 이동** and **놀이** as switch chips and her **크기** as a five-step control (the size stays this PC's own, as in the tray). Settings shared with the phone through the account (아이몬 웹 → 설정 → 아이몬 or `Aimon.ini` `[secretary]`): `sound` (soft open / close / tap sounds, generated tones, off by default), `accent` (0 teal, 1 blue, 2 violet, 3 pink, 4 orange, 5 green; the web page uses it too) and `text_size` (0, 1, 2 = 100, 115, 130 %). **On the phone** the same bubble has the same extras (favicons, search above eight shortcuts, long-press a row for 편집 / 고정 / 삭제 with 실행 취소, the quick settings, tones, accent and text size from the account); dropping a link and the card menus are PC-only. **Click hints** (`Alt+F`) label the open bubble's rows, the row menu, the quick settings, the buttons and 실행 취소 too. **Drop a link on her** (from the address bar, a link, or an internet shortcut file) to add it to the first free slot; files are not shortcuts, so they get a note. The tray menu and the screen recorder's choice menu are drawn as the same kind of card (hover, press and keyboard focus, submenus as a second card; Esc, an outside click or another window closes it). The bubble's own animations stop while Windows' animation effects are off, and while Windows' High Contrast is on it draws in the system colours with outlines. Aimon's right-click and tray menus
+**The bubble's extras (PC).** Each row shows its own icon: Claude's from Windows, a web shortcut's favicon (fetched like the web editor's, saved in `%APPDATA%\Aimon\icons`, never on the UI thread); the letter avatar stays until it is there or when there is none. **Type to filter**: letters (Korean too) narrow the rows by label, shown in the header; `1`–`9` still open slots, `Backspace` edits, `Esc` clears the filter first and then closes; the list keeps its size. Rows are ordered **pinned first, then the most used** (a pin mark; the pin is toggled in the row's menu or on the web editor, use counts are kept per slot and synced in the `slots` document). **Right-click a row, hold it for half a second (or press the menu key)** for an inline menu: **편집** (opens the web editor at that shortcut), **고정** / **고정 해제**, **삭제** (with **실행 취소** for eight seconds). A row of quick settings sits under the list: **자유 이동** and **놀이** as switch chips and her **크기** as a five-step control (the size stays this PC's own, as in the tray). Settings shared with the phone through the account (아이몬 메뉴 → 설정 → 아이몬 or `Aimon.ini` `[secretary]`): `sound` (soft open / close / tap sounds, generated tones, off by default), `accent` (0 teal, 1 blue, 2 violet, 3 pink, 4 orange, 5 green; the web page uses it too) and `text_size` (0, 1, 2 = 100, 115, 130 %). **On the phone** the same bubble has the same extras (favicons, search above eight shortcuts, long-press a row for 편집 / 고정 / 삭제 with 실행 취소, the quick settings, tones, accent and text size from the account); dropping a link and the card menus are PC-only. **Click hints** (`Alt+F`) label the open bubble's rows, the row menu, the quick settings, the buttons and 실행 취소 too. **Drop a link on her** (from the address bar, a link, or an internet shortcut file) to add it to the first free slot; files are not shortcuts, so they get a note. The tray menu and the screen recorder's choice menu are drawn as the same kind of card (hover, press and keyboard focus, submenus as a second card; Esc, an outside click or another window closes it). The bubble's own animations stop while Windows' animation effects are off, and while Windows' High Contrast is on it draws in the system colours with outlines. Aimon's right-click and tray menus
 follow Windows' dark or light mode too (Windows 10 1903 and later). `F11` leaves
 full screen in Claude.
 
-The bubble can add the page you are on as a shortcut, edit the shortcuts (**바로가기 편집** opens 아이몬 웹 → 설정 → 바로가기), pause or resume roaming, start or stop a screen recording, open 아이몬 웹 or 아이몬 계정, or quit.
+The bubble can add the page you are on as a shortcut, edit the shortcuts (**바로가기 편집** opens 아이몬 메뉴 → 설정 → 바로가기), pause or resume roaming, start or stop a screen recording, open 아이몬 메뉴, or quit (the account window is the tray's 아이몬 계정).
 **이 페이지 추가** (add this page) appears when Chrome or
 Edge was in front and a slot is free: the page's address and the start of its
 title go into the first free slot. With more than one monitor, **다음 화면**
@@ -655,7 +655,7 @@ module and pet changes and a first-run tour (replayable from 설정) ([docs/SERV
 first-run tour"). **밥 주기** gives the active Aimon one 밥 from the shop's stock (a balloon says what happened; it counts toward
 a degenerated Aimon's recovery). **아이몬 종료** quits Aimon (her farewell first), as the tray's 종료. The buttons sit two to a row with their
 labels centred; an odd last one spans the row, so both columns end together. On Android, tapping her opens the same
-bubble with the same items (바로가기 편집, 이동 멈춤 / 자유 이동, 화면 녹화 / 녹화 중지, 밥 주기, 아이몬 웹, 아이몬 계정,
+bubble with the same items (바로가기 편집, 이동 멈춤 / 자유 이동, 화면 녹화 / 녹화 중지, 밥 주기, 아이몬 메뉴,
 아이몬 종료, which turns the pet off on the phone); Share → **아이몬 바로가기에 추가** is the phone's
 이 페이지 추가 ([docs/ANDROID.md](docs/ANDROID.md)). 폰으로 보내기 and PC로 보내기 left the bubble on 2026-12-03: 소환 on
 the other device (its widget, tray or the web page) brings her over. The character reacts to Vim commands such as scrolling, clicks,
@@ -734,12 +734,12 @@ sync_folder =
 2 = Wiki | https://z-app-514306.web.app/
 ```
 
-**Shared shortcuts.** Paired Aimon devices use the same 30 slots (the first nine open with `1`-`9` on the PC); edit them on **아이몬 웹 → 설정 → 바로가기** (the bubble's 바로가기 편집 opens it): a list with each site's icon, a handle to drag the order, a dialog for 이름 and 주소, and "n / 30" with the room left (all slots together must fit the server's 8,000-character document; the editor refuses a longer list with a message, and a PC whose merged slots the server refuses keeps its own, logs it once and tries again only after the slots change). A build that still writes only nine slots does not erase 10-30 (documents written by the new builds carry `v: 2`). A PC keeps existing local slots on its first sync and fills empty slots from the account. Later edits, additions and removals sync per slot. An Android phone opens a shortcut in the app that owns its link when one is installed (YouTube, Claude...), bringing it forward, and otherwise in its browser, in the tab that shortcut opened last time instead of a new one.
+**Shared shortcuts.** Paired Aimon devices use the same 30 slots (the first nine open with `1`-`9` on the PC); edit them on **아이몬 메뉴 → 설정 → 바로가기** (the bubble's 바로가기 편집 opens it): a list with each site's icon, a handle to drag the order, a dialog for 이름 and 주소, and "n / 30" with the room left (all slots together must fit the server's 8,000-character document; the editor refuses a longer list with a message, and a PC whose merged slots the server refuses keeps its own, logs it once and tries again only after the slots change). A build that still writes only nine slots does not erase 10-30 (documents written by the new builds carry `v: 2`). A PC keeps existing local slots on its first sync and fills empty slots from the account. Later edits, additions and removals sync per slot. An Android phone opens a shortcut in the app that owns its link when one is installed (YouTube, Claude...), bringing it forward, and otherwise in its browser, in the tab that shortcut opened last time instead of a new one.
 
-**Shared pet settings.** `roam`, `play`, `smooth`, `react`, `animate` and `shift_tap` are the same on every device of the Aimon account: a change on one PC or phone (the bubble's 이동 멈춤 / 자유 이동, 아이몬 웹 → 설정, or `Aimon.ini`) reaches the others within seconds. A device that signs in to an account takes the account's settings.
+**Shared pet settings.** `roam`, `play`, `smooth`, `react`, `animate` and `shift_tap` are the same on every device of the Aimon account: a change on one PC or phone (the bubble's 이동 멈춤 / 자유 이동, 아이몬 메뉴 → 설정, or `Aimon.ini`) reaches the others within seconds. A device that signs in to an account takes the account's settings.
 
 **Size.** `size` is 1 to 5: 60, 80, 100 (3, the default), 125 or 150 percent of her normal size, and each PC and phone
-keeps its own (a small phone screen and a large monitor want different sizes). Change it on 아이몬 웹 → 설정 → **이 PC**
+keeps its own (a small phone screen and a large monitor want different sizes). Change it on 아이몬 메뉴 → 설정 → **이 PC**
 or **이 폰** → 아이몬 크기 (five steps; the page opened from that device), in the PC's 크기 menu, or as `[secretary] size` in
 `Aimon.ini`. She grows or shrinks to the new size about her feet with a small bounce under a short white glow (at once
 when animation is off or she is not on screen).
@@ -800,16 +800,16 @@ seconds.
 does), a small orb stays on the screen's side edge: a dark glass circle with a violet-to-teal ring and the active
 Aimon's own standing picture. Hover it on the PC and **이 PC로 소환** slides out (on the phone **이 폰으로 소환** shows for
 a moment when it appears); press it and she teleports over, and the orb fades out as she arrives. A long press (half a
-second, or a right-click on the PC) opens the tray's menu instead: 이 PC로 / 이 폰으로 소환, 아이몬 웹 열기 and 종료 (on the
+second, or a right-click on the PC) opens the tray's menu instead: 이 PC로 / 이 폰으로 소환, 아이몬 메뉴 열기 and 종료 (on the
 phone 아이몬 종료 turns the pet off). Drag it to move it;
 it settles on the nearer side edge and each device keeps its own place. After a tap it stays up with a turning ring and
 **소환 중…** until she arrives; if she cannot come (the other device is off, no connection, nothing within 15 s) the ring
 turns red and the label says why for a moment. It stays up while a screen is off, so it is already there when the screen turns on. The PC hides it while a full-screen window
 (a game, a video; a maximized window does not count) is in front and leaves it out of screen recordings.
 
-### 아이몬 웹
+### 아이몬 메뉴
 
-The web page (https://aimon-132-145-120-208.sslip.io/: the tray's or bubble's 아이몬 웹, the Android app, or any browser
+The web page (https://aimon-132-145-120-208.sslip.io/: the tray's or bubble's 아이몬 메뉴, the Android app, or any browser
 signed in with Google) has five tabs, a bottom tab bar on a phone: **내 아이몬** (the active pet with level, EXP and
 전투력, stat points, every pet the account owns with 데려오기 and naming), **상점** (coins, items, 코인 내역), **PvP** (rating and
 record; battles open later), **모듈** (the built-in modules, the installed community modules and the community
@@ -1053,9 +1053,9 @@ ones:
 
 ## Tray menu
 
-Right-click Aimon or click the tray icon (or long-press the summon widget) for **아이몬을 이 PC로 소환**, **아이몬 웹 열기**, and **종료**. On an unsigned PC, opening the web entry offers device sign-in.
+Right-click Aimon or click the tray icon (or long-press the summon widget) for **아이몬을 이 PC로 소환**, **아이몬 메뉴 열기**, and **종료**. On an unsigned PC, opening the web entry offers device sign-in.
 
-Open **아이몬 웹 → 설정 → 내 기기** and open the PC's menu to use its device commands. The Vim controls and the text shortcut editor appear when Vim is enabled. The 바로가기 editor is on **설정 → 바로가기**.
+Open **아이몬 메뉴 → 설정 → 내 기기** and open the PC's menu to use its device commands. The Vim controls and the text shortcut editor appear when Vim is enabled. The 바로가기 editor is on **설정 → 바로가기**.
 
 - Show click hints (with the configured hotkey)
 - Mouse mode (checked when on)
@@ -1072,7 +1072,7 @@ Open **아이몬 웹 → 설정 → 내 기기** and open the PC's menu to use i
 - Windows 시작 시 자동 실행 (checked when on; on by default since 2026-12-03, also the switch on 설정 → 이 PC)
 - 업데이트 확인 (see [Updating](#updating); 업데이트 확인 중... while it runs, 새 버전 지금 설치 when one waits)
 - 아이몬을 이 PC로 소환 (bring her here; she teleports from the previous device first; if she is already here but off every monitor, she reappears on screen)
-- 아이몬 웹 (the web page: level, stat points, coins and the shop, PvP, where she is, every device's menu)
+- 아이몬 메뉴 (the web page: level, stat points, coins and the shop, PvP, where she is, every device's menu)
 - 아이몬 계정 (Google sign-in, EXP, coins, the account's devices, 상점)
 - 폰으로 보내기 (send Tailmon to the phone; enabled only while this PC holds
   her, see [Tailmon on one device at a time](#tailmon-on-one-device-at-a-time))
@@ -1089,7 +1089,7 @@ newer commit than the running build, it downloads `Aimon.exe` quietly, checks it
 once the PC has had no input for a minute and no recording runs; Aimon restarts and the pet stays where she was. A
 local build from the same or a newer commit is never replaced.
 
-**설정 → 이 PC** on the web page (open it from this PC: **아이몬 웹 열기**) is the PC's update panel, as 설정 → 이 폰
+**설정 → 이 PC** on the web page (open it from this PC: **아이몬 메뉴 열기**) is the PC's update panel, as 설정 → 이 폰
 is the phone's: the version and build time, what the last check found ("최신 버전이에요", "새 버전을 받았어요. PC를 1분
 쓰지 않으면 설치돼요", a failure and why) and when, and **업데이트 확인**: it checks the release now and, when it is
 newer, downloads, verifies and installs it at once (a downloaded update waiting for an idle minute installs at once:
@@ -1325,7 +1325,7 @@ user's store.
   `log = 1`, `Aimon.log` has a "shutdown:" line for each step.
 - **Start automatically at login.** On by default since 2026-12-03: `Aimon.exe` writes the value `vim mouse` under
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` at start unless you turned it off, either with
-  **Windows 시작 시 자동 실행** (아이몬 웹 → 설정 → 이 PC, or the PC's menu in 내 기기; off is remembered as
+  **Windows 시작 시 자동 실행** (아이몬 메뉴 → 설정 → 이 PC, or the PC's menu in 내 기기; off is remembered as
   `StartupOff = 1` under `HKCU\Software\vim mouse`) or in Task Manager / Settings → Apps → Startup (Windows keeps
   that switch itself; Aimon respects it, and turning it on in Aimon clears it). A copy named other than `Aimon.exe`
   (a test build) never registers itself.
