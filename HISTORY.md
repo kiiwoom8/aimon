@@ -3547,6 +3547,14 @@ Kim: "1. add effect on aimon size change 2. set aimon's size change into the dev
 - Lessons: a setting that depends on the screen (size) belongs to the device even under "sync everything"; ask which
   kind a new setting is before putting it in an account document. An overlay that should let touches through needs
   window alpha at most 0.8 as well as `FLAG_NOT_TOUCHABLE` on Android 12+, or the touch is dropped.
+- **The first watch saw nothing** (CI run 54 on cb6a7fe): `KeyboardTest` had the keyboard up (the activity's own insets
+  said so) but the column never reported it. A `FLAG_NOT_FOCUSABLE` overlay is Z-ordered above the keyboard, and a
+  window above the keyboard gets no keyboard insets and no resize. The column now also has `FLAG_ALT_FOCUSABLE_IM`,
+  which puts a non-focusable window behind the keyboard (it may become the keyboard's layering target; the focused app
+  stays the input target): `KeyboardTest` checks the watch sees it and that the text field keeps the keyboard's input
+  (`InputMethodManager.isActive`). The emulator then died and the failure dump waited "for device" until the run was
+  cancelled by hand: the dump has `timeout 60` and the job `timeout-minutes: 40`. Lesson: a platform behaviour Claude
+  cannot run here (no Android SDK on the PC) gets a real-device test in the same push, and the test is what decides.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
@@ -3765,6 +3773,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 
 | 176 | This commit | 12-03 | Aimon | The PC's update panel: 설정 → 이 PC on the web page (build, last check, 업데이트 확인 / 지금 설치) from the menu document's `app` (`update_menu_json`); `code` answers `here`; 업데이트 확인 checks the stamp first and installs at once, no message boxes, Korean texts; silent check hourly | Kim: "implement auto update and update panel on pc too just like mobile" |
 | 177 | This commit | 12-03 | Aimon | Her size is each device's own: `pet.size` gone (`zsync.c` six keys, `PET_DEFAULTS_` roam/play, `setPet` refuses size), PC 크기 menu (`IDM_SIZE_1`) + `size` in `tray_menu_json`, phone prefs + `AimonApp.setSize`, the page's 이 PC / 이 폰 rows; size-change effect (ease-out-back about her feet, white pulse; `secretary.c` `start_resize`, `TailmonBrain.resize`); phone: `KeyboardWatch` hides her while typing (shrink + fade, pass-through, bounce back), the orb too; `PetTest.sizeChangeAndTypingPlayTheirEffects`, `KeyboardTest` | Kim: "add effect on aimon size change", "set aimon's size change into the device's setting, rather than whole", "on mobile, disable aimon with effect on typing" |
+| 178 | This commit | 12-03 | Aimon | `KeyboardWatch`: `FLAG_ALT_FOCUSABLE_IM` puts the column behind the keyboard (above it, an overlay gets no keyboard insets or resize); `KeyboardTest` also checks the field keeps the keyboard's input; Android CI: `timeout 60` on the failure dump, `timeout-minutes: 40` | CI run 54 on cb6a7fe: "the watch saw the keyboard come" failed, then the job hung on "waiting for device" |
 
 ## 5. Lessons learned: rules not to break
 

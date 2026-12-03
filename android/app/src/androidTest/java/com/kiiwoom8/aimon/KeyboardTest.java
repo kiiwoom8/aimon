@@ -9,6 +9,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -58,6 +59,11 @@ public class KeyboardTest {
             boolean shown = waitFor(() -> imeVisible(a), 6000);
             assumeTrue("this emulator shows no on-screen keyboard", shown);
             assertTrue("the watch saw the keyboard come", waitFor(typing::get, 4000));
+            // the watch's column sits behind the keyboard: the app being typed into must keep the keyboard's input
+            AtomicBoolean active = new AtomicBoolean();
+            test.runOnMainSync(() -> active.set(a.getSystemService(InputMethodManager.class).isActive(field.get())));
+            assertTrue("the text field still has the keyboard's input", active.get());
+            assertTrue("the app still sees its keyboard", imeVisible(a));
             test.runOnMainSync(() -> a.getWindow().getInsetsController().hide(WindowInsets.Type.ime()));
             assertTrue("the keyboard went", waitFor(() -> !imeVisible(a), 6000));
             assertTrue("the watch saw the keyboard go", waitFor(() -> !typing.get(), 4000));

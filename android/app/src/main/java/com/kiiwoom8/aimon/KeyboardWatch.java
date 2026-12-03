@@ -16,7 +16,7 @@ import android.view.WindowManager;
 /* Whether the on-screen keyboard is up, for the overlay service (Kim 2026-12-03: "on mobile, disable aimon with effect
    on typing, reappear with termination of typing. make this smoothly"). A service has no window the keyboard would
    resize, so this adds one of its own: an invisible column 1 px wide and the screen's height that never takes a touch
-   or the focus, with SOFT_INPUT_ADJUST_RESIZE. Android 11 and later report the keyboard in its insets
+   or the focus, placed behind the keyboard, with SOFT_INPUT_ADJUST_RESIZE. Android 11 and later report the keyboard in its insets
    (WindowInsets.Type.ime(), whoever has the focus); every version also shrinks its frame above the keyboard, which the
    layout sees. Either says "typing". A short wait before each report keeps a keyboard that closes and opens again
    between two text fields (or one that flickers while an app starts) from blinking her. Main thread only. */
@@ -49,9 +49,14 @@ final class KeyboardWatch {
     void start() {
         if (added || !Settings.canDrawOverlays(context)) return;
         probe = new View(context);
+        // FLAG_ALT_FOCUSABLE_IM with FLAG_NOT_FOCUSABLE: the column goes BEHIND the keyboard (it may be the keyboard's
+        // layering target; the focused app stays its input target and keeps typing). Without it an overlay sits above
+        // the keyboard and Android gives it no keyboard insets and never resizes it: on the API 34 emulator the first
+        // version of this watch never saw a keyboard (CI, cb6a7fe)
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(1, WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
                 PixelFormat.TRANSPARENT);
         lp.gravity = Gravity.TOP | Gravity.START;
         lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
