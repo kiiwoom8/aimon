@@ -11,3 +11,31 @@ deadline, Nyamo hides in place. If a reply confirms the same owner and sequence,
 The Windows presence worker handles network traffic outside the keyboard hook. On Android, the foreground
 service owns the overlay and the network workers post results to the main thread. Responses from a previous
 pairing cannot update the current account's cached shortcuts or presence.
+
+## The relay: switching in under a second (2026-12-03)
+
+Every call to the Aimon server takes 1.2-1.7 s from Korea (half of it the redirect), and a summon chains about three of
+them: the target's `summon`, the holder hearing it through its `wait`, its `release`, the target hearing that: 4-5 s. So
+the devices of an account also tell each other what they do through the relay (`web/relay.py` on the web page's host,
+docs/SERVER.md "Relay"), which answers in ~0.1 s, and act before the server's answers arrive. The server stays the
+authority; the relay only moves the moment a device acts.
+
+- `summon {to}`: the target (tray 이 PC로 소환, the orb, the app, the phone's widget) sends it and the server's `summon` in
+  parallel; the web page sends it after the server said yes. The device showing her, hearing a `summon` for another device,
+  teleports her out at once and says `gone {to}`. It stays hidden for 15 s while the server moves her (its `wait` brings
+  the new presence and it `release`s as before); if the server never moves her, or a `cancel` comes, it shows her again
+  only through its own renew, which confirms its seq.
+- `gone {to}`: the target, hearing it from the device it last knew as her holder (or from any device when its last presence
+  said nobody has her), shows her at once, continuing from the last known state. The server's presence makes it normal; a
+  presence that names another owner, a missing confirmation within 10 s, or a failed summon hides her again. Until then a
+  long-poll answer that is not newer than the presence she was shown on is ignored.
+- `cancel {to}`: the server refused the summon: the target takes back what it showed and the holder's hold ends. A `gone`
+  that answers a failed summon (`re` = the summon's nonce) and arrives late is ignored.
+- Parking (sleep, lock, display off, screen off): `gone {parked}` after the park, so a device in use takes her without
+  waiting for its long poll.
+- Each message carries its sender, a nonce, and the presence seq the sender knew: accepted once, never older than 30 s,
+  never about an older presence than the one the device applied. Nothing about it changes without the relay: no secret yet,
+  relay down, an older build on the other side: everything goes through the server as before.
+- `tools/relay_rules_test.mjs` runs these rules of two devices and a web page against the real server code with random
+  latencies, lost and late messages and failed calls, and checks she is never on two screens.
+

@@ -71,7 +71,7 @@ Apps Script answers the POST with a redirect to `script.googleusercontent.com`; 
 | `loginStart` | kind, name | `{nonce, url, expires, now}` (key optional) |
 | `loginDone` | nonce, email, ts, sig | `{email}` (from the sign-in page) |
 | `loginPoll` | nonce, ms (<= 25000) | `{pending}` or `{key, account, device, name, email}` (`already` when unchanged) |
-| `whoami` | | `{account, device, kind, name, email, exp, now, devices: [{device, kind, name, seen, me}]}` |
+| `whoami` | | `{account, device, kind, name, email, exp, now, relay, devices: [{device, kind, name, seen, me}]}` (`relay`: the account's relay channel, section Relay) |
 | `rename` | name | `{name}` |
 | `forget` | device | `{forgotten}` |
 | `get` | path | `{seq, value, at, by}` (`presence` gives the presence document) |
@@ -210,7 +210,7 @@ Let's Encrypt that Caddy renews itself. No Google banner, no Apps Script frame, 
   TCP 80,443 from 0.0.0.0/0 (OCI console; it allowed only 22 before).
 - **Risks:** the name is the VM's ephemeral public IP through sslip.io: if the instance is stopped and gets a new IP, or
   sslip.io is down, the page is unreachable. A new IP means a new name in `web/Caddyfile`, `server/Code.js`
-  `A.WEB_PAGE`, `server-login/Code.js` `AIMON_PAGE`, `common.h` `AIMON_WEB_PAGE`, `strings.xml` `web_url` and
+  `A.WEB_PAGE`, `server-login/Code.js` `AIMON_PAGE`, `common.h` `AIMON_WEB_PAGE` and `AIMON_WEB_HOST` (the relay), `strings.xml` `web_url` and
   `tools/deploy_web.sh`, then a server deploy and a release. Making the IP reserved in OCI removes the first risk.
 
 The old address: `GET` of the API address still serves `web.html` (HtmlService, runs as the owner like the API). It signs in with a
@@ -218,8 +218,8 @@ device's one-time code (`#c=`, from `webCode`: the PC opens it in a Chrome / Edg
 or through the sign-in page with `?w=1`, which signs `web \n address \n time` and links back with `#g=..&ts=..&s=..`
 (5 minutes, once). A first browser sign-in creates a Google-linked account with zero devices. A later device sign-in with the same address joins that account. Either becomes a web session token (`ws1.` + 64 hex, 30 days, Script Property `w:<sha256>`; expired
 ones are removed when a new one starts) kept in the page's storage. The page calls `webApi(token, fn, args)` through
-`google.script.run`: `status` (level, EXP, coins, stats, points, power, PvP, presence, devices with their menus),
-`allocate` (stat, n), `shop`, `buy` (item, request id, price), `summon` (device), `command` (device, item),
+`google.script.run`: `status` (level, EXP, coins, stats, points, power, PvP, presence with its `seq`, the relay channel `relay`, devices with their menus),
+`allocate` (stat, n), `shop`, `buy` (item, request id, price), `summon` (device; the page then sends the relay `summon`), `command` (device, item),
 `setModules` (an object of `modules` keys: checked one by one, a hotkey must hold Ctrl, Alt or Win, only the given
 keys are written, so a key no PC wrote yet stays each PC's own), `setPet` (an object of `roam`, `play` 0/1: checked
 one by one, only the given keys are written into `pet`, the PCs' own keys stay; `size` is refused, each device keeps its
@@ -235,6 +235,64 @@ no 지금 있는 곳 card since 2026-12-03 (the summon widget shows where she is
 drawing and centred in their squares (`fitPet`, a canvas; the selection ring is drawn above the picture). Levels: from level L to L+1 takes 30 x L exp; each
 level gives 3 stat points (힘 str, 민첩 agi, 지능 int, 체력 vit); power = 10 x level + 3 str + 2 agi + 2 int + 3 vit.
 PvP shows a rating (1000) and record; matches are the next step (docs/ROADMAP.md if present).
+
+### Relay (since 2026-12-03)
+
+Kim 2026-12-03: "increase switching speed between devices (if it feels like immediate, the best)". Every Apps Script
+call takes 1.2-1.7 s from Korea (half of it the 302 redirect to googleusercontent), and a summon chains about three of
+them (the target's `summon`, the holder hearing it through `wait`, its 360 ms departure and `release`, the target hearing
+that): 4-5 s. Apps Script cannot go faster, so the devices of one account also talk through a small relay on the web
+page's VM, and act before Apps Script's answers arrive. **This server stays the authority** (who holds her, the lease,
+`clear`); the relay only moves the moment a device acts, and a device without it works exactly as before.
+
+- **Program:** `web/relay.py`, Python 3 standard library only (asyncio), `127.0.0.1:8787`, HTTP/1.1 with keep-alive.
+  Caddy sends `/relay/*` of `https://aimon-132-145-120-208.sslip.io` to it (`web/Caddyfile`; no new public port). systemd
+  unit `web/aimon-relay.service` (`User=ubuntu`, `Restart=always`, `MemoryMax=64M`), program at `/opt/aimon/relay.py`.
+  It keeps nothing on disk and logs no channel.
+- **Channel:** a random 64-hex secret per account, made on first use by `whoami` (`relay`) and by the web page's `status`
+  (`relay`, and `presence.seq`), kept in the account record. The relay knows nothing of accounts: the string is the bearer
+  secret, so only a signed-in device and a web session get it. Clients keep it (the phone in its account cache) and read it
+  again from `whoami`.
+- **Endpoints** (bodies are JSON sent as text/plain; answers `{ok: true, ...}` or `{ok: false, error: "kind: text"}`):
+  - `POST /relay/send {ch, m}` -> `{ok, id, now}`: copies `m` with `id` (increasing: one counter, seeded from the clock, so
+    an id stays valid when an idle channel is dropped or the relay restarts) and `at` (ms), keeps the last 32 messages per
+    channel for 60 s, wakes every waiter.
+  - `POST /relay/wait {ch, after, ms}` (`ms` <= 25000) -> `{ok, last, now, msgs}`: at once when messages with `id > after`
+    exist, else when one arrives or at the timeout (`msgs` empty). `after: -1` only answers `last`.
+  - `GET /relay/ping` -> `{ok: true}`.
+  - Limits: body <= 4 KB, `ch` exactly 64 lower-case hex, <= 2,000 channels (idle ones are dropped; else 503), <= 20 waiters
+    per channel, <= 30 sends per channel per 10 s (429); bad input is a 400 JSON error.
+- **Messages** `m` (all carry `by` = the sender's device id or `web`, `k` = a random nonce, `seq` = the presence seq the
+  sender knows):
+  `{t: 'summon', to}` someone asked this server to bring her to device `to`; `{t: 'gone', to?, re?, parked?}` device `by` has
+  just finished hiding her (departed for `to`, answering the summon with nonce `re`, or parked); `{t: 'cancel', to, re}` the
+  summon failed at this server.
+- **Rules** (docs/tailmon-presence.md; `tailmon_presence.c`, `TailmonService.java`, `server/web.html`):
+  - A target-initiated summon (PC tray / orb, phone widget / bubble / app) sends the relay `summon` and the server's `summon`
+    in parallel; a refused or lost server call sends `cancel` and undoes what was shown ahead. The web page sends its relay
+    `summon` only after the server answered yes (it is not the target and must not move her before the server agreed).
+  - The device showing her, hearing a `summon` for another device (not older than its presence seq), walks off at once
+    (360 ms), hides, says `gone {to, re}` and stays hidden for 15 s while its normal flow (long poll, `release`) follows the
+    server. After 15 s, or on a `cancel`, she shows again only through its own renew that confirms its seq.
+  - The target, hearing `gone` with `to` = itself from the device it last knew as her holder (or from any device when its
+    last presence said nobody or a parked or lapsed holder), shows her at once from the last known state. A presence naming
+    another owner, no confirmation within 10 s or a failed summon hides her again; a long-poll answer not newer than the
+    presence she was shown on is ignored meanwhile. A `gone` that answers a summon that failed here (`re`) is ignored.
+  - Parking (sleep, lock, display off, screen off) sends `gone {parked: true}` after the park; a device in use takes her
+    (`wake` claim) without waiting for its long poll.
+  - Every message is accepted once (`by` + `k`), never older than 30 s by the relay's clock, never about an older presence
+    than the device applied. A relay message never shows her without a `gone` from the device last known as her holder or a
+    presence that said nobody holds her. No secret, no relay, an old build: everything works as before.
+- **Clients:** the PC has a relay `wait` thread and a send thread beside the Apps Script `wait` (own kept-alive WinINet
+  connections, reconnect after 1, 2, 4 ... 30 s, nothing on the keyboard hook); the phone has the same on
+  `HttpURLConnection` (`Relay.java`) while the screen is on and as long as the long poll runs after it goes off.
+- **VM setup:** `web/vm_setup.sh web/Caddyfile` installs the program, the unit and the Caddy route (the three files beside
+  each other); `tools/deploy_web.sh` copies them on every web deploy, restarts the relay and reloads Caddy only when a file
+  changed, and checks `https://.../relay/ping`. Deploy order: the VM first (relay, then the server), then the clients.
+- **Tests:** `tools/relay_test.py` (the program over real keep-alive HTTP: send, wait, timeouts, wake-up, limits),
+  `tools/relay_rules_test.mjs` (the client rules of two devices and the web page against the real `server/Code.js`, with
+  random latencies, lost and late messages and failed calls: never on two screens), `tools/presence_test.mjs` (the channel),
+  `tools/server_test.py` (`whoami` gives it).
 
 ### Exp
 
