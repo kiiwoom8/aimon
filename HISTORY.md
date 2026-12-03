@@ -3844,6 +3844,22 @@ function existed yet (only `pvpCoins_` waiting for one), so the batch built the 
 - Lesson: a file written by a tool on Windows is checked for mojibake (`git grep -n "ë‹\|ì•"`) before it is committed;
   Korean text that reads as Latin letters with accents is the sign.
 
+### Undo, tour, focus sessions and achievements (2026-12-04)
+
+Kim 2026-12-04 ("implement all"): undo on the web page, a first-run tour, focus sessions with a streak, achievements.
+- **Server (`server/Engage.js`):** `focusStart` / `focusStop` / `focusDone` (the server checks its own start for account + device,
+  3 s slack, 0.4 exp a minute, 60 exp a Korean day, the streak by Korean days), 18 achievements computed from its own data
+  (`achv` document, small coins through the ledger, `achvPending` / `achvSeen` for the device card), `tour` document (`web`, `hint`).
+  Clients never send amounts; `rateLimit_` kinds `focus` and `tour`. `pet` gains `focus` (15 / 25 / 50, kept when a PC puts without it).
+- **Web page:** 6 s 되돌리기 toast (aria-live, Ctrl+Z) for shortcut add / edit / delete / pin / move, module and pet switches, a
+  checked device menu item; tour (5 steps, skippable, replay in 설정); 집중 card, streak, today's minutes, achievements list.
+- **PC and phone:** 집중 bubble item, header timer, tray tip (PC), hint card on the first summon, achievement note cards; she settles
+  through `tm_core_set_focus` (shared core: rest and sit weighted up, walking and exploring nearly off).
+- **Checked:** server tests (`engage_test.mjs` 119 and the others), web page in a browser against the real server code, PC build
+  `-Werror`, `bubble-preview` (header timer), `core_sim`. Not checked: the phone (Java, CI only), a deployed server, real days
+  of streaks, settling near a window (she settles in place).
+- Lesson: a reward is the server's decision from its own record of the start; the client only asks and shows.
+
 ### 일정 알림 and 날씨 기분 modules (2026-12-04)
 
 Kim 2026-12-04 approved two modules, off by default, switched on from the web page's 모듈 tab.
@@ -4112,6 +4128,9 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 203 | This commit | 12-04 | Aimon | Drop a link on the pet to add it as a shortcut (OLE drop target on the pet window) | Kim: "implement all" (drop a link or file onto the pet to add it to the first free slot) |
 | 204 | This commit | 12-04 | Aimon | Phone bubble: favicons, search, pins and use order, long-press menu with undo, quick settings, sounds, accent, text size, no animation when Android's scale is off | Kim: "implement all" and the rule that every PC option has its phone counterpart in the same change |
 | 205 | This commit | 12-04 | Aimon | Click hints (Alt+F) label the open bubble's rows, row menu, quick settings, buttons and 실행 취소 | Kim: "implement all" (vim click hints on the bubble items) |
+| 206 | This commit | 12-04 | Aimon | Server: focus sessions with a streak, achievements with ledger coins, the tour's done mark (`Engage.js`) | Kim: "implement all" (focus sessions, achievements) |
+| 207 | This commit | 12-04 | Aimon | Web page: undo toast, first-run tour, 집중 card with streak, achievements list | Kim: "implement all" (undo, tour) |
+| 208 | This commit | 12-04 | Aimon | PC and phone: 집중 item with a header timer, first-summon hint card, achievement note cards | Kim: "implement all" (focus on every device) |
 
 ## 5. Lessons learned: rules not to break
 

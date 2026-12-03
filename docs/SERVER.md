@@ -622,7 +622,7 @@ file). The server decides every number; no call carries an amount, a time or a c
   summon ("눌러서 바로가기를 열어요 · 끌어서 옮겨요"). `tourDone(which)` (device API and the page's `tourDone`) sets one once per
   account. The page replays its tour from 설정 → 처음 안내 다시 보기 without touching the mark. `status.engage.tour`.
 - **Documents.** `focus`, `achv` and `tour` are written by the server only (`put` refuses them); devices read them with `get`
-  or hear of them in `wait`. Device API: `focusStart`, `focusStop`, `focusDone`, `tourDone(which)`, `achvPending` (up to 3 `{id, name, desc, coins}` to show, `more`) and `achvSeen(ids)`.
+  or hear of them in `wait`. PC (`aimon_engage.c`: bubble item 집중, header and tray timer, `focus_min` in `vim.ini` = the pet doc's `focus`, a one-second WM_TIMER `ENGAGE_TIMER`) and phone (`TailmonService` "집중" section, `PetBubble` item and header) use it the same way: a first-summon hint card (asked once she has been on screen six seconds: `get tour`, shown if `hint` is unset, then `tourDone("hint")`) and a poll of `achvPending` every 45 s on the device that holds her (the card, then `achvSeen`). Device API: `focusStart`, `focusStop`, `focusDone`, `tourDone(which)`, `achvPending` (up to 3 `{id, name, desc, coins}` to show, `more`) and `achvSeen(ids)`.
   Page API: the same names (`tourDone` takes `[which]`, `achvSeen` `[ids]`).
 - **Page toast with undo (no server part):** the page restores a reversible change through the same calls (`setSlots` with
   the `baseSeq` it holds, `setModules`, `setPet`); see the web page section.
