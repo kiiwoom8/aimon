@@ -1,3 +1,19 @@
+# Handoff (2026-12-04): Dambi's twisted neck
+
+**Done 2026-12-04:** Dambi's stand, sit, lie and hang face the body's way, every clip that shows them is redrawn and
+repacked, and the form check, pack and 3 h replay pass (HISTORY.md, "Dambi's neck straightened"). Damkong had no
+twist and is unchanged.
+
+Still open from this fix:
+- Kim has not seen her on a screen yet: the stand, the walk (now 9 drawings), turn and look_around are the ones to
+  watch.
+- victory's middle drawings celebrate toward the viewer (between the near-front battle stance and the stand).
+- Paw warnings (not failures) in bridges: run_stop drawing 3 (39 % see-through, a RIFE in-between),
+  attack_heavy 23, victory 20-21. A ChatGPT redraw of those cells, or no refine on run_stop, would clear them.
+- `aimon_head_scale.py place` nudges attack_light and skill's first drawings one 4x pixel on every run (a travel clip
+  eased onto ready); harmless at a few runs, but it creeps like guard's feet did.
+- Sheets kept as `source/<clip>-sheet.png`; the ChatGPT chats are in Kim's account.
+
 # Handoff (2026-12-03): Dambi line
 
 **Done 2026-12-03:** Dambi and Damkong pass the playback-seam and head-step checks and ship without `preview`

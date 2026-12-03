@@ -2,6 +2,7 @@
 
   python tools/aimon_fit_reference.py <render.png> assets/species/<line>/species.json <form> [--source-name NAME]
   python tools/aimon_fit_reference.py <render.png> <species.json> <form> --hub sit|lie|hang|ready [--stand NAME]
+                                     [--like OLD_HUB@4x.png]
 
 Keeps the render unchanged as art/<form>/source/<NAME>.png and writes
   art/<form>/reference@4x.png  the render scaled so the stand pose is body_height tall (x4), feet on the pivot
@@ -9,6 +10,8 @@ Keeps the render unchanged as art/<form>/source/<NAME>.png and writes
 A hub pose (--hub) keeps the stand's scale (the factor that fits art/<form>/source/<stand>.png to body_height), so
 the character stays one size; it stands on the pivot (hang: its top at the stand's top, centred on the pivot) and is
 written to art/<form>/hubs/<hub>@4x.png and <hub>.png.
+--like fits a hub whose eyes do not measure (lie: closed) by an earlier approved drawing of the same pose that the
+render is an edit of: the width of the lowest third of the silhouette (body, folded legs, tail) is matched.
 The render must have a transparent background (ask the image tool for one).
 """
 
@@ -46,6 +49,15 @@ def box_and_contact(im):
     return xs.min(), top, xs.max(), bottom, float(np.median(bx))
 
 
+def low_width(im):
+    """Width of the lowest third of the solid silhouette (an edit that turns the head keeps this part)."""
+    a = np.asarray(im)[..., 3] >= SOLID
+    ys, _ = np.nonzero(a)
+    band = a[ys.max() - (ys.max() - ys.min()) // 3:ys.max() + 1]
+    _, bx = np.nonzero(band)
+    return float(bx.max() - bx.min() + 1)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("render")
@@ -54,6 +66,7 @@ def main():
     ap.add_argument("--source-name", default="stand")
     ap.add_argument("--hub", choices=["sit", "lie", "hang", "ready"])
     ap.add_argument("--stand", default=None, help="the stand render's name in source/ (default: the only *stand*.png)")
+    ap.add_argument("--like", default=None, help="an earlier approved 4x drawing of this hub that the render edits")
     args = ap.parse_args()
     sp_path = Path(args.species)
     sp = json.loads(sp_path.read_text(encoding="utf-8"))
@@ -82,7 +95,11 @@ def main():
         ruler = ruler_of(form)
         ref_eye = eye_height(np.asarray(Image.open(out / "reference@4x.png").convert("RGBA")), ruler)
         eye = eye_height(np.asarray(src), ruler)
-        if ref_eye and eye and args.hub not in ruler["expression_hubs"]:
+        if args.like:
+            k = low_width(Image.open(args.like).convert("RGBA")) / low_width(src)
+            print(f"{args.hub}: fitted by its lower body to {args.like} (x{k:.3f})")
+        elif ref_eye and eye and args.hub not in ruler["expression_hubs"] and args.hub != "lie":
+            # lie sleeps: its closed lids are a line in the iris colour, not an eye height
             k = ref_eye / eye
             print(f"{args.hub}: fitted by eye height ({eye:.0f} px in the render -> {ref_eye:.0f} px)")
         else:

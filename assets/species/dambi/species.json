@@ -236,7 +236,7 @@
         }
       },
       "head_ruler": {
-        "about": "iris colour of Dambi's dark maroon eyes (hue ~342; the blush and nose are lighter or outside the band); run: the swept-back ears and horns cover the eyes, so it is sized through its bridges",
+        "about": "iris colour of Dambi's dark maroon eyes (hue ~342; the blush and nose are lighter or outside the band); run: the swept-back ears and horns cover the eyes, so it is sized through its bridges; pin: lie (closed eyes) is fitted by the old lie's body and ready is the approved drawing, because the lie_down and battle_enter sheets drew those ends about 10-15 % larger in the head than the stand",
         "hue": [
           300,
           356
@@ -247,6 +247,10 @@
         "expression_hubs": [
           "ready",
           "run"
+        ],
+        "pin": [
+          "lie",
+          "ready"
         ]
       }
     }

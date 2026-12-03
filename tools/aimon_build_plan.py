@@ -36,11 +36,13 @@ def main():
             continue
         run(tool, str(sheet), species, form, c["id"], "--grid", c["grid"], "--ms", c["ms"], "--scale", c["scale"],
             "--anchor", c["anchor"], "--first-hub", c["first"], *(["--last-hub", c["last"]] if c.get("last") else []),
-            *(["--order", c["order"]] if c.get("order") else []))   # play order, e.g. to skip a cell drawn wrong
+            *(["--order", c["order"]] if c.get("order") else []),   # play order, e.g. to skip a cell drawn wrong
+            *(["--hub-ends"] if c.get("hub_ends") else []))   # the approved hub drawings as the clip's ends
         if not c.get("no_refine"):
             # a plant/fold clip (guard) can drift its feet through RIFE in-betweens; its drawn cells already pass
             run(tool, "--refine", c["id"], species, form,
-                *(["--max-step", str(c["refine_max_step"])] if c.get("refine_max_step") else []))
+                *(["--max-step", str(c["refine_max_step"])] if c.get("refine_max_step") else []),
+                *(["--seam"] if c.get("refine_seam") else []))   # a cycle's last -> first gap too
     for cid, how in plan.get("derived_commands", {}).items():
         if cid in video or (only and cid not in only):
             continue

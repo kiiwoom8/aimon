@@ -2,6 +2,7 @@
 
   python tools/aimon_assemble_clip.py <sheet.png> <species.json> <form> <clip> --grid 4x2 --ms 100
         [--scale ruler|first|median|area|last] [--anchor front|contact|centroid|sheet|gait|top] [--order 1,2,3...]
+        [--hub-ends]
   python tools/aimon_assemble_clip.py --breath <species.json> <form> [--hub stand|sit|lie|ready] [--as CLIP]
         [--drawings 12 --ms-breath 200 --amount 0.015]
   python tools/aimon_assemble_clip.py --reverse SRC <species.json> <form> --as CLIP --ms 100,83,...
@@ -20,6 +21,13 @@ for walks in place), and writes
   art/<form>/clips/<clip>.png      APNG at 1x (the checker reads this one)
   art/<form>/clips/<clip>@4x.png   APNG at 4x (HiDPI)
 and keeps the sheet unchanged as art/<form>/source/<clip>-sheet.png. Then run the checker on the clip.
+--hub-ends: the clip starts and ends on the drawings of the hubs the clip standard names for it (a hub's approved
+drawing, a cycle's first drawing, the last mirrored for turn), the drawings tools/aimon_head_scale.py place would
+swap in; the image tool's copies of them stay next to them (Dambi 2026-12-04: two tries each at happy, stretch and
+victory drew the stand's horn loops 5-9 % lower, a jump at every seam; the ends of look_around, turn, sit_down, yawn
+and lie_down differed too much from the hubs for place to swap them, a 6-8 % pop in shape at every clip change). The drawn cells are eased in size from the first
+copy's outline on the first hub to the last copy's on the last hub (what tools/aimon_head_scale.py fit does to a
+clip's ends), each hub takes half its copy's time, and --refine bridges hub and copy.
 
 Breath mode: the idle breath is a 1-2 % rise of the chest and shoulders. Separately generated drawings cannot hold
 pixel-level consistency at that size (every redraw moves lines more than the breath itself), so it animates the
@@ -211,12 +219,72 @@ def sheet_mode(args, sp_path, form, out):
     ms = [int(v) for v in args.ms.split(",")] if "," in args.ms else [int(args.ms)] * len(frames)
     if len(ms) != len(frames):
         sys.exit(f"{len(ms)} durations for {len(frames)} drawings")
+    if args.hub_ends:
+        frames, ms = hub_ends(frames, ms, *end_drawings(args.clip, out), (px, py))
+        if dx or dy:
+            print("warning: the drawn cells were shifted to fit the canvas; the hub drawings were not")
     (out / "source").mkdir(exist_ok=True)
     keep = out / "source" / f"{args.clip}-sheet.png"
     if Path(args.sheet).resolve() != keep.resolve():
         shutil.copyfile(args.sheet, keep)
     write_clip(frames, form, args.clip, out, ms)
     return f"art/{form['id']}/clips/{args.clip}.png"
+
+
+def end_drawings(clip, out):
+    """--hub-ends: the drawings a clip must start and end on, by the clip standard's hubs (as aimon_head_scale.py place
+    lays them): a hub's approved drawing, a cycle's first drawing (walk, run), the last mirrored for a turn."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from aimon_anim_check import load_standard
+    from aimon_head_scale import ends
+    spec = load_standard()[1][clip]
+    drawings = []
+    for hub in ends(spec):
+        if hub in ("walk", "run"):
+            drawings.append(load_apng(out / f"clips/{hub}@4x.png")[0].convert("RGBA"))
+        else:
+            drawings.append(Image.open(hub_image(out, hub)).convert("RGBA"))
+    if spec.get("mirror_end"):
+        drawings[1] = drawings[1].transpose(Image.FLIP_LEFT_RIGHT)
+    return drawings
+
+
+def hub_ends(frames, ms, first_hub, last_hub, pivot):
+    """--hub-ends: the drawn cells eased in size onto the hubs' outlines, then the hub drawings themselves at the ends.
+    first_hub / last_hub: canvas-size approved drawings (None: that end keeps the drawn cell)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from aimon_anim_check import measure
+    from aimon_head_scale import ease, rescale, shifted, size
+    cells = [np.asarray(f) for f in frames]
+    k0 = size(np.asarray(first_hub)) / size(cells[0]) if first_hub is not None else 1.0
+    k1 = size(np.asarray(last_hub)) / size(cells[-1]) if last_hub is not None else k0
+    n = len(cells)
+    lost = 0
+    sized = []
+    for i, c in enumerate(cells):
+        img, gone = rescale(c, k0 + (k1 - k0) * ease(i / max(1, n - 1)), pivot)
+        sized.append(img)
+        lost += gone
+    # and sideways onto the hubs' front hooves, the toes the checker keeps planted: the cut lays the cells by the
+    # first hub's front, so Dambi's sit_down ended 5 px off the sit hub's and yawn sat 3 px off the sit hub's
+    front = lambda rgba: measure(rgba)["front"][0]
+    d0 = front(np.asarray(first_hub)) - front(sized[0]) if first_hub is not None else 0.0
+    d1 = front(np.asarray(last_hub)) - front(sized[-1]) if last_hub is not None else d0
+    out = []
+    for i, img in enumerate(sized):
+        img, gone = shifted(img, d0 + (d1 - d0) * ease(i / max(1, n - 1)))
+        out.append(Image.fromarray(img, "RGBA"))
+        lost += bool(gone)
+    print(f"hub ends: cells eased {k0 - 1:+.1%} -> {k1 - 1:+.1%} in size, {d0 / SCALE:+.1f} -> {d1 / SCALE:+.1f} px "
+          f"sideways" + (f"; {lost} drawings touch the canvas edge" if lost else ""))
+    ms = list(ms)
+    if first_hub is not None:
+        half = max(17, ms[0] // 2)
+        out, ms = [first_hub.copy()] + out, [half, ms[0] - half] + ms[1:]
+    if last_hub is not None:
+        half = max(17, ms[-1] // 2)
+        out, ms = out + [last_hub.copy()], ms[:-1] + [ms[-1] - half, half]
+    return out, ms
 
 
 def load_apng_timed(path):
@@ -303,6 +371,20 @@ def refine_mode(args, form, out):
                 added += 1
             new_f.append(frames[i + 1])
         new_ms.append(ms[-1])
+        if args.seam and len(frames) > 2:
+            # a cycle plays its last drawing into its first: that gap gets in-betweens like any other step,
+            # appended after the last drawing so the cycle still starts on its first (the hub of a gait)
+            a, b = cy[-1], cy[0]
+            step = math.hypot(b[0] - a[0], b[1] - a[1])
+            need = min(max(math.ceil(step / (args.max_step * H)) - 1, 1), 3)   # asked for: at least one
+            mids = [rife_between(frames[-1], frames[0], k / (need + 1), work, exe, model) for k in range(1, need + 1)]
+            kept = [m for m in mids if ghost_of(m, tuple(form["canvas"])) <= 0.06]
+            if kept:
+                share = max(17, round(ms[-1] / (len(kept) + 1)))
+                new_ms[-1] = share
+                new_f.extend(kept)
+                new_ms.extend([share] * len(kept))
+                added += len(kept)
     print(f"{args.refine}: {added} in-between(s) added by RIFE")
     write_clip(new_f, form, args.refine, out, new_ms)
     return f"art/{form['id']}/clips/{args.refine}.png"
@@ -387,11 +469,15 @@ def main():
     ap.add_argument("--anchor", choices=["front", "contact", "centroid", "sheet", "gait", "top"], default="contact")
     ap.add_argument("--first-hub", default="stand", help="scale and contact reference: stand, sit, lie, hang, ready, walk")
     ap.add_argument("--order", help="cell numbers in play order, e.g. 1,2,3,4,3,2")
+    ap.add_argument("--hub-ends", action="store_true",
+                    help="sheet mode: start and end on the drawings of the clip's hubs (clips.json), the drawn copies eased onto them")
     ap.add_argument("--breath", action="store_true")
     ap.add_argument("--reverse", help="with --as: play this existing clip backwards")
     ap.add_argument("--sway", action="store_true")
     ap.add_argument("--refine", help="add RIFE in-betweens where this existing clip jumps")
     ap.add_argument("--max-step", type=float, default=0.045, help="--refine: largest body move per drawing (x body_height)")
+    ap.add_argument("--seam", action="store_true",
+                    help="--refine on a cycle (walk, run): also bridge the last drawing back to the first")
     ap.add_argument("--hub", default="stand", help="--breath: the hub drawing to breathe (stand, sit, lie, ready)")
     ap.add_argument("--as", dest="as_clip", help="the clip id written (--breath, --reverse, --sway)")
     ap.add_argument("--drawings", type=int, default=12)

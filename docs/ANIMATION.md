@@ -111,9 +111,13 @@ the dangling paws and tail. Lift and landing use the same endpoint drawings as t
     - The standing reference is the truth.
     - Hubs with open, neutral eyes (`sit`, `hang`) and cycles with a pose of their own (`walk`, and `run`, marked
       `own_pose`) are fitted by eye height.
-    - Hubs without neutral eyes (`lie`: closed; `ready`: a squint; `head_ruler.expression_hubs`) are fitted through
-      the clips that join them to a fitted hub (`lie_down`, `get_up`, `battle_enter`). A clip is one generation at
-      one scale, so its far end takes the factor its measured end needs.
+    - Hubs without neutral eyes (`lie`, always: closed; `ready`: a squint; `head_ruler.expression_hubs`) are fitted
+      through the clips that join them to a fitted hub (`lie_down`, `get_up`, `battle_enter`). A clip is one
+      generation at one scale, so its far end takes the factor its measured end needs. (Dambi's new lie, 2026-12-04:
+      her hooves matched the iris colour and the lie was blown up 25 % until lie left the eye fit for good.)
+    - `head_ruler.pin` keeps hubs exactly as drawn and eases their clips onto them instead, for a hub whose joining
+      sheets drew it at the wrong size: Dambi's lie_down and battle_enter sheets drew their ends 10-15 % larger in
+      the head than the stand (compare the heads side by side before trusting a chained factor).
     - A transition's first and last drawings are compared with the fitted hub drawing by outline (the same pose,
       so the outline is exact), and the drawings in between ease (smoothstep) from one factor to the other. Both
       ends land on their hubs, and a sheet that drifted in size from one end to the other comes out straight.
@@ -134,7 +138,8 @@ the dangling paws and tail. Lift and landing use the same endpoint drawings as t
     outline registration and moves with the hub; `seams` reports and fails a loop that sits more than `seam_drift`
     off (2026-12-03: Damkong's sleep_loop sat 12.7 % and idle_sit 5.7 % of body height beside their hub drawings,
     which popped at every lie and sit clip). Each clip then eases from its first end's shift to its
-    last. Shifts are whole 4x pixels, so nothing is resampled. Before the fix the clips were anchored one by one
+    last; a planted clip that starts and ends on the same hub (guard, groom) takes one shift, the mean of its two
+    ends' (easing slid Dambi's guard 2 px, more on every run, 2026-12-04). Shifts are whole 4x pixels, so nothing is resampled. Before the fix the clips were anchored one by one
     (front toes, foot contact, centre): the lie drawing sat 16 % of body height away from where every lie clip put
     her, and sit 7-8 %.
 
@@ -293,7 +298,8 @@ mostly forbid commercial use, and Google Vids clips are for use only within Vids
    the render in `art/<form>/source/` and writes `reference@4x.png` / `reference.png` (stand height and pivot
    fitted). Then set the form's `head_ruler` (section 2). `--hub sit|lie|hang|ready` fits an approved hub pose
    (`art/<form>/hubs/`): by eye height to the reference when its eyes are open and neutral, otherwise at the stand
-   render's scale until `aimon_head_scale.py fit` chains it through its clips. First: Nyamo, ChatGPT (Kim, 2026-12-01: "chatgpt's version seems
+   render's scale until `aimon_head_scale.py fit` chains it through its clips. `--like OLD_HUB@4x.png` fits a
+   closed-eye hub that is an edit of an earlier approved drawing by the width of its lower body. First: Nyamo, ChatGPT (Kim, 2026-12-01: "chatgpt's version seems
    better").
 3. **Brief** `art/<form>/brief.md`: an identity block (shape, colours, markings, proportions, view, "one square
    transparent PNG, no floor, shadow, text or effects") pasted before every pose prompt, plus one pose block per
@@ -314,7 +320,8 @@ mostly forbid commercial use, and Google Vids clips are for use only within Vids
    their hubs. `first|median|area` remain for the kept sheets that predate ruler sheets. Subtle loops (the idle breath, 1-2 % of body height) animate the approved drawing itself
    (`--breath`): no redraw can hold that precision. Gemini's sheets come back on a flat white background (ask for
    "plain flat pure white background (#FFFFFF), no checkerboard"); `python tools/aimon_key_white.py <in> <out>`
-   keys it out before cutting. Check Gemini's sheet for a facing or size change between rows and for its
+   keys it out before cutting (`--holes [FRACTION]`: also near-white areas the outline closes that cover at least
+   that share of the image, 0.001 by default, such as Dambi's horn loops). Check Gemini's sheet for a facing or size change between rows and for its
    watermark: its walk on 2026-12-02 had drawings 7-8 facing right, the second row 20 % larger and the sparkle
    mark in cell 8. Clear the chat box before typing a prompt (a leftover draft
    once merged two prompts).
@@ -323,11 +330,21 @@ mostly forbid commercial use, and Google Vids clips are for use only within Vids
    motion. Check fit before placing the sprites in the canvas.
    Anchors: `front` (planted: the front toes stay), `sheet` (keep each drawing's place in its cell: hops,
    lunges), `centroid` (walks in place), `top` (being lifted or put down: the head glides from hub to hub, the app
-   moves the window). `python tools/aimon_build_plan.py <species.json> <form> [clips]` rebuilds every clip of a form
+   moves the window). `--hub-ends` (plan `hub_ends`) starts and ends the clip on the drawings of the hubs
+   `clips.json` names for it (a hub's own drawing, a cycle's first drawing, the last mirrored for `turn`),
+   keeping the image tool's copies next to them: the drawn cells are eased in size onto the hubs' outlines and
+   sideways onto their front hooves, and `--refine` bridges hub and copy. Use it when a sheet's end cells are too
+   far from the hubs for the place step to swap them (it refuses a copy under 0.75 outline overlap or with other
+   eyes): Dambi's redrawn sheets drew the stand's horn loops 5-9 % lower (happy, stretch, victory) and ended 6-8 %
+   off the hubs in shape (look_around, turn, sit_down, yawn, lie_down and the walk and run bridges), a pop at every
+   clip change in the replay. The two hub drawings can push a short bridge past its drawing count: then plan
+   `no_refine`. `python tools/aimon_build_plan.py <species.json> <form> [clips]` rebuilds every clip of a form
    from its kept sheets and `art/<form>/clips.plan.json` (cut, place, RIFE in-betweens, derived clips, head-size
    fit, check).
 6. **In-betweens**: `--refine CLIP` lets RIFE 4.6 add in-betweens where the body moves more than 4.5 % of its height
-   (`--max-step`, plan `refine_max_step`) between two drawings, sharing the drawing's time so the clip keeps its
+   (`--max-step`, plan `refine_max_step`) between two drawings (`--seam`, plan `refine_seam`: in a cycle also from
+   the last drawing back to the first, at least one; RIFE smears legs that swing far, so a cycle whose last step
+   is large gets a drawn in-between instead: Dambi's walk is 9 drawings, the ninth drawn between 8 and 1), sharing the drawing's time so the clip keeps its
    length (down to one 60 Hz refresh, 17 ms), dropping any in-between that would ghost (measured at 1x); otherwise interpolation only where neighbouring drawings are close (the check's step and ghost
    limits); everything else is drawn. A ghosted in-between is redrawn, not blurred or skipped.
 7. **Assemble** each clip as an APNG at its cell size with per-drawing durations; hubs as single PNGs.

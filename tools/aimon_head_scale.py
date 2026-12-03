@@ -15,7 +15,7 @@ Head turns narrow an eye but keep its height; squints, blinks and looking up onl
 Scale factors are measured where they are exact:
   - the standing reference is the truth (eye height E);
   - hub drawings with open, neutral eyes (stand, sit, hang, the walk cycle) are fitted to E by eye;
-  - hubs without neutral eyes (lie: closed; ready: a battle squint; `head_ruler.expression_hubs`) are fitted by
+  - hubs without neutral eyes (lie, always: closed; ready: a battle squint; `head_ruler.expression_hubs`) are fitted by
     silhouette to the matching end drawing of a neighbouring clip whose other end is measured by eye
     (silhouette is only compared between drawings of the same pose, where it is valid);
   - each clip gets a factor at each end: by eye where that end is a neutral hub and its end drawing shows the eyes
@@ -146,7 +146,8 @@ def plan(hubs, clips, specs, ruler, pivot, margin, grow=1.0, pin=()):
     if not target:
         raise SystemExit("the standing reference shows no eye in the head_ruler colour: fix head_ruler")
     target *= grow                       # --body-height: the whole form at a new size, in the same single resample
-    expression = set(ruler["expression_hubs"])
+    # lie always has closed eyes: whatever matches the iris colour there is something else (Dambi's hooves)
+    expression = set(ruler["expression_hubs"]) | {"lie"}
     shape = hubs["stand"].shape[:2]
 
     def eye_loop(drawings):
@@ -561,6 +562,10 @@ def seam_plan(hubs, clips, specs, body):
         b = p_to + o_e if o_e is not None else None
         a = a if a is not None else (b or 0.0)
         b = b if b is not None else a
+        if spec["contact"] == "planted" and f_hub == t_hub and not spec.get("mirror_end"):
+            # planted on one hub (guard, groom): one shift, so the planted feet stay put. Easing between the two
+            # ends' shifts slid Dambi's guard 2 px, more on every run (2026-12-04)
+            a = b = (a + b) / 2
         clip_shift[cid] = (a, b)
         report.append((cid, a, b, spec["contact"]))
     for hub, loop in HUB_LOOPS.items():

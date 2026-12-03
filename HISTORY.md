@@ -3924,6 +3924,52 @@ what is not translated.
 - Lesson: a Korean text a client matches on is a protocol; matching moved to the `kind` prefix. A page that translates by walking the DOM
   needs a layout that survives a text twice as long (`white-space: nowrap` on the brand and tabs, `minmax(0,1fr)` grids, wrapping rows).
 
+### Dambi's neck straightened (2026-12-04)
+
+Kim: "dambi's neck is always twisted, not straight to the front. it's uncomfortable to see. fix all". The approved stand
+(Kim's own pose, 2026-12-02) had the body in three-quarter view facing the viewer's left and the head turned to the
+viewer's right, chin up and rolled 15-20 degrees (ChatGPT's judgement; no Gemini key on this PC); sit, lie and hang
+copied it, and every clip sheet was drawn from those four. Ready already had its head in line with the battle crouch.
+Damkong's head turns the body's way, so Damkong is unchanged.
+- **Art** (chatgpt.com, Kim's Plus account; Sonnet workers drove the tabs): the stand is an edit of the old one that
+  only turns the head (`source/chatgpt-stand.png`); sit, lie and hang are edits of the old hub renders (the lie is
+  compact, horns resting back: its forward horn loop left the canvas once fitted). Then every sheet that shows those
+  poses, each a new chat with its ruler sheet, the plan's hubs and the old sheet as the motion reference: all plan clips
+  except attack_light, attack_heavy, skill, guard, hit_light and hit_heavy (their drawings are the ready pose's),
+  plus blink, and the derived clips again. Checked by head close-ups of every clip: happy and look_around came back
+  with the face turned to the viewer's right and were drawn again; look_around plays cells 1-3, 2, 7-10 (the look up
+  turned right twice). victory's middle drawings celebrate toward the viewer, between the battle stance and the stand.
+- **Walk**: the head edit drew the 8-drawing cycle as near-identical pairs, so drawing 8 -> 1 was twice the median
+  step; its RIFE in-between smeared the hooves (32 % of the paw ink see-through in the pack, crisp drawings 10.5 %).
+  The released walk's legs moved the same way (legs-only seam 1.82 against 1.89 now); its twisted head jittered from
+  drawing to drawing and hid it. Now 9 drawings in a 3x3 sheet, the ninth drawn by ChatGPT between 8 and 1 (loop seam
+  1.17, no RIFE in the art). Two edits that kept the old legs drew pairs again; a 5x2 redraw with both in-betweens
+  drew the head 25 % small.
+- **Rule**: the brief's identity block and hub poses and the plan's template say the head faces the body's way, the neck
+  straight and in line with the body, the head level, the eyes looking where the body faces.
+- **Sizes**: lie and ready keep their drawn size (`head_ruler.pin`): the lie_down and battle_enter sheets drew those
+  ends 10-15 % larger in the head than the stand, which the chained fit had copied. The lie is fitted by the old lie's
+  lower body (`aimon_fit_reference.py --like`), ready is the approved drawing.
+- **Tools**:
+  - `aimon_key_white.py --holes` also keys the white areas the outline closes (the horn loops).
+  - `aimon_assemble_clip.py --refine --seam` (plan `refine_seam`) puts an in-between from a cycle's last drawing back
+    to its first (run).
+  - `aimon_assemble_clip.py --hub-ends` (plan `hub_ends`) starts and ends a clip on the drawings of the hubs
+    `clips.json` names for it (a cycle's first drawing, turn's last mirrored), with the drawn copies eased onto their
+    outlines and front hooves and RIFE between. The redrawn sheets' end cells were too far from the hubs for `place`
+    to swap them (horn loops 5-9 % lower; 6-8 % off in shape), a pop at every clip change: the first replay failed
+    with 22 pops, worst 5.7 % of body height. Used on happy, stretch, victory, groom, look_around, turn, sit_down
+    (and stand_up), yawn, lie_down (and get_up) and the four walk and run bridges; walk_start and run_start without
+    refine (`no_refine`) to stay inside their drawing counts.
+  - `aimon_head_scale.py`: lie is always sized through its clips (the new lie's hooves matched the iris colour and
+    blew it up 25 %); a planted clip that starts and ends on one hub takes one sideways shift (easing slid guard's
+    planted feet 2 px, more on every run).
+- **Checked**: `aimon_anim_check.py` PASSED (no FAIL or ERROR; every seam on its hub); pack `dambi-z.vtm` 1,998 distinct images in 2,011 frames, 39 clips match the art, `aimon_pack_scale.py` PASSED; 3 h replay (`species_sim`) and `aimon_playback_check.py` OK: 51 kinds of clip change, worst jump 1.4 % of body height (5.7 % and 22 failing pops before the hub ends), 616,841 clock-played drawings, 0 off the grid; warnings only for paws in run_stop drawing 3, attack_heavy 23 and victory 20-21 (bridges, not the walk or run); `aimon_head_steady.py check` OK (32 clips, worst head step 2.2 % in lie_down, limit 3.5 %). Not checked: the pet on a real screen
+- Lesson: approve a stand only when the muzzle, chest and eyes point the same way, with the neck straight and the head
+  level: every hub and clip is drawn from it, so a twist there is a redraw of the whole form. Look at every returned
+  sheet's faces before cutting it: the template's head rule did not stop two of 26 sheets turning the face. And a
+  metric that passed can rest on a flaw: the old walk's loop seam passed only because its twisted head moved.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4180,6 +4226,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 214 | This commit | 12-04 | Aimon | English and Japanese, server and web: the `lang` pet setting, `server/I18n.js` (error texts by the account's language with the kind prefix kept, shop, battle, achievement and friend texts), `server/i18n.html` (the web page's tables, `t()`, a DOM translator, a language row in 설정), privacy policy in three languages, `web/agenda.py` and the sign-in page by language hint, `ja` names in `species.json`, `tools/i18n_test.mjs` in CI, docs/I18N.md with the glossary |
 | 215 | This commit | 12-04 | Aimon | English and Japanese on the PC: `aimon_text.c` / `.h` (231 texts in ko, en, ja; `TX`, `TX8`), `[secretary] lang` and the pet key `lang` in `config.c` / `zsync.c`, the `l` hint in `aimon_post` and the agenda calls, every bubble, tray, card, balloon, update, recording, account and widget text through the table, `text96_fit` and the adaptive header and footer in `secretary.c`, a language argument for `tools/bubble_preview.c`, the PC checks in `tools/i18n_test.mjs`, docs/I18N.md "The PC" |
 | 216 | This commit | 12-04 | Aimon | English and Japanese on the phone: `Tx.java` (148 texts, `Tx.t`, the account's `lang` via `Tx.init`), `res/values` English with `values-ko` / `values-ja`, the `l` hint in `AimonApi` and `Relay.agenda`, every Activity, service, widget, bubble, recorder and updater text through the table, `PetBubble.fit`, `PairingTest` language-independent, the phone checks in `tools/i18n_test.mjs`, docs/ANDROID.md and docs/I18N.md "The phone" |
+| 217 | This commit | 12-04 | Aimon | Dambi's neck straightened: new stand, sit, lie and hang with the head facing the body's way, every clip sheet that shows them redrawn, walk 9 drawings with a drawn seam in-between, `--hub-ends` from `clips.json` with eased hooves, `head_ruler.pin`, `--holes`, `--like`, `--seam`, repacked | Kim: "dambi's neck is always twisted, not straight to the front. it's uncomfortable to see. fix all" |
 
 ## 5. Lessons learned: rules not to break
 
@@ -5178,6 +5225,12 @@ last ten are all `worktree-agent-*` into `element-hints`.
   cross-faded them. A 60 Hz capture of the real window found both. Measure the
   part that moves (`paw_blur`), and check what the host draws, not only what the
   core asks for.
+- **Approve the pose every drawing copies only when it is right, and look at what a check passed on.**
+  Dambi's approved stand had the head turned against the body (2026-12-04), and every hub
+  and sheet copied it, so the fix was a redraw of the whole form. Check a stand's muzzle,
+  chest and eyes point one way before approving it. Her old walk passed its loop-seam check
+  only because the twisted head jittered between drawings; with a steady head the same legs
+  failed. When a fix makes a passing check fail, measure the parts before blaming the fix.
 
 ## 6. Behaviour changed on purpose: do not revert
 
