@@ -3646,6 +3646,37 @@ Kim: "modernize edit shortcut menu"; "increase shortcuts limit. let the list scr
   memory in a browser: the card, editing a name, dragging a row (both saved with `v: 2`), no console errors.
   Not checked here: the PC bubble's scrolling on screen, the phone (Java compiles in CI).
 
+### Fast device switching through a relay (2026-12-03)
+
+Kim: "increase switching speed between devices (if it feels like immediate, the best)". Every Apps Script call takes
+1.2-1.7 s from Korea (measured; about half is the 302 to googleusercontent), and a summon chained about three (the
+target's `summon`, the holder hearing it and calling `release`, the target hearing that): 4-5 s.
+- **Relay** (`web/relay.py`, standard library asyncio on 127.0.0.1:8787, systemd unit `aimon-relay`, Caddy `/relay/*`
+  on the web page's host, installed by `web/vm_setup.sh` and `tools/deploy_web.sh`): `send` / `wait` (long poll, 25 s)
+  / `ping`; per channel the last 32 messages for 60 s; limits 2,000 channels, 20 waiters and 30 sends per 10 s per
+  channel, 600 connections, a message <= 512 bytes (memory bound near 33 MB under `MemoryMax=64M`, since anyone may
+  name a channel). The channel is a per-account random secret (`relaySecret_`, 64 hex in the account record) that
+  `whoami` and the web `status` return as `relay`; the relay knows no accounts and logs no channel.
+- **Rules** (Apps Script stays the authority): a device that summons her to itself (PC orb / 이 PC로 소환, phone widget /
+  bubble / app) sends the relay `summon` and the server's `summon` in parallel; the holder walks off at once and says
+  `gone {to, re}`; the target shows her ahead of the server, whose presence then only confirms; a refused summon sends
+  `cancel` and undoes the early show. The web page sends its relay `summon` only after the server said yes (it is not
+  the target). Parking also sends `gone {parked}`. Never on two screens: `gone` is believed only from the device last
+  known as holder (or when she was known free), for a seq not older than the one applied, once per nonce, within 30 s,
+  and not for a summon that already failed (`re`); a holder that hid stays hidden 15 s and shows again only through a
+  renew confirming its seq; an early show without the server's confirmation ends after 10 s; a stale long-poll answer
+  is ignored while she is shown ahead. No secret, an old build or the relay down: everything works as before.
+- PC: `tailmon_presence.c` relay wait and send threads (own kept-alive WinINet connections, registered for shutdown,
+  backoff 1-30 s, results to the UI thread, nothing on the keyboard hook). Phone: `Relay.java` + `TailmonService`
+  (HttpURLConnection keep-alive, the existing poller's generation and `pollAllowed()`).
+- Checked: `tools/relay_test.py` (27 checks); `tools/relay_rules_test.mjs`, 5,000 random runs of two devices and the
+  web page against the real `server/Code.js` with random latency, lost and late messages, failed calls, parking and web
+  summons, each with and without the relay: never on two screens, the server's owner shows her after a quiet minute,
+  a model hand-over of about 0.34 s against 2.6 s through the server alone; presence, battle, community and settings
+  tests; PC build `-Werror` clean. Not checked: real devices, the VM install, Java (CI).
+- Lesson: the simulation found two races review had missed (a late `gone` after a failed summon, a stale `gone` after
+  `cancel`): rules between devices get a randomized simulation against the real server code before they ship.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3869,6 +3900,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 181 | This commit | 12-03 | Aimon | Tray icon = the app icon (blue dot for mouse mode, grey and faded for pause / lock); start with Windows on by default (`startup_default`, `StartupOff`, Task Manager's `StartupApproved` respected), 설정 → 이 PC / 이 폰 자동 실행 switches (`boot` in the menu document, prefs `boot`, `AimonApp.setBoot`) | Kim: "change pc and its tray icon as same with mobile icon", "on both pc and phone, implement as start app" |
 | 182 | 3c33bcf | 12-03 | Aimon | 키보드 잠금 is its own module (`[modules] lock`, `modules.lock`, `MOD_KEYS` 8, `IDM_MOD_LOCK`): its hotkey works with Vim off or paused; off = the hotkey passes and nothing locks | Kim: "separate vim and keyboard lock module" |
 | 183 | cf80b64 | 12-03 | Aimon | 30 shortcut slots (`v: 2`, the server keeps 10-30 from old builds), PC and phone bubbles scroll after 8 rows, one editor on the web page (설정 → 바로가기: drag to reorder, favicons, lazy saving; `slots` / `setSlots`); `secretary_editor.c` and `ShortcutsEditActivity` removed | Kim: "modernize edit shortcut menu", "increase shortcuts limit. let the list scrollable" |
+| 184 | e55e892 | 12-03 | Aimon | Fast device switching: relay on the Oracle VM (`web/relay.py`, `/relay/*`, per-account secret `relay`), holder leaves on the relay `summon`, target arrives on `gone`; Apps Script stays the authority; simulation `relay_rules_test.mjs` | Kim: "increase switching speed between devices (if it feels like immediate, the best)" |
 
 ## 5. Lessons learned: rules not to break
 
