@@ -4144,13 +4144,11 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 203 | This commit | 12-04 | Aimon | Drop a link on the pet to add it as a shortcut (OLE drop target on the pet window) | Kim: "implement all" (drop a link or file onto the pet to add it to the first free slot) |
 | 204 | This commit | 12-04 | Aimon | Phone bubble: favicons, search, pins and use order, long-press menu with undo, quick settings, sounds, accent, text size, no animation when Android's scale is off | Kim: "implement all" and the rule that every PC option has its phone counterpart in the same change |
 | 205 | This commit | 12-04 | Aimon | Click hints (Alt+F) label the open bubble's rows, row menu, quick settings, buttons and 실행 취소 | Kim: "implement all" (vim click hints on the bubble items) |
-<<<<<<< HEAD
 | 206 | This commit | 12-04 | Aimon | Server: focus sessions with a streak, achievements with ledger coins, the tour's done mark (`Engage.js`) | Kim: "implement all" (focus sessions, achievements) |
 | 207 | This commit | 12-04 | Aimon | Web page: undo toast, first-run tour, 집중 card with streak, achievements list | Kim: "implement all" (undo, tour) |
 | 208 | This commit | 12-04 | Aimon | PC and phone: 집중 item with a header timer, first-summon hint card, achievement note cards | Kim: "implement all" (focus on every device) |
-=======
-| 206 | This commit | 12-04 | Aimon | Friends, visits, gifts and community ideas on the server: `server/Social.js` (nickname, one-time invites, friends, remove and block, 10-minute visits and waves, food gifts, ideas with review and reports), `social` / `inbox` server-only documents, rate limits, export and deletion; `web/social.py` + `aimon-social.service` + Caddy `/social/*` for the pictures (validated, metadata stripped, 1 MB); `social_test.mjs`, `social_vm_test.py`; privacy page | Kim: "implement all" (friends, visits, gifts, species ideas) |
->>>>>>> 438f32c (Friends, visits, gifts and community ideas: server and VM)
+| 210 | This commit | 12-04 | Aimon | Friends, visits, gifts and community ideas on the server: `server/Social.js` (nickname, one-time invites, friends, remove and block, 10-minute visits and waves, food gifts, ideas with review and reports), `social` / `inbox` server-only documents, rate limits, export and deletion; `web/social.py` + `aimon-social.service` + Caddy `/social/*` for the pictures (validated, metadata stripped, 1 MB); `social_test.mjs`, `social_vm_test.py`; privacy page | Kim: "implement all" (friends, visits, gifts, species ideas) |
+| 211 | This commit | 12-04 | Aimon | The web page's 친구 and 아이디어 tabs (`server/social.html`, built into the page by `tools/build_web.py`): nickname, invite code and link (kept through the sign-in), friend list with pet name, form, level and online, 놀러 보내기, 밥 선물, remove and block, news cards (visits with the still picture and 손 흔들기, gift and wave notes), idea form with up to 3 pictures to the VM, my ideas, the public 커뮤니티 아이디어 list with 신고, the admin review (approve, reject with reason, restore, delete); every string in `SOCIAL_STRINGS` | Kim: "implement all" |
 
 ## 5. Lessons learned: rules not to break
 

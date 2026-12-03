@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0&icon_names=account_circle,add,add_link,aspect_ratio,battery_saver,bolt,check_circle,close,computer,delete,devices,directions_walk,download,drag_indicator,edit,egg,emoji_events,event,expand_more,extension,healing,history,keyboard,local_fire_department,lock,logout,lunch_dining,military_tech,near_me,open_in_new,partly_cloudy_day,pets,policy,power_settings_new,push_pin,refresh,restaurant,search,self_improvement,settings,shield,smartphone,sports_esports,storefront,swords,timer,toll,tour,trending_up,undo,upgrade,videocam,whatshot&display=block">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0&icon_names=account_circle,add,add_link,aspect_ratio,battery_saver,block,bolt,card_giftcard,check,check_circle,close,computer,content_copy,delete,devices,directions_walk,download,drag_indicator,edit,egg,emoji_events,event,expand_more,extension,flag,group,healing,history,image,keyboard,lightbulb,local_fire_department,lock,logout,lunch_dining,military_tech,near_me,open_in_new,partly_cloudy_day,person_add,pets,policy,power_settings_new,push_pin,refresh,restaurant,search,self_improvement,send,settings,shield,smartphone,sports_esports,storefront,swords,timer,toll,tour,trending_up,undo,upgrade,videocam,waving_hand,whatshot&display=block">
 <style>
   /* 아이몬 웹 (2026-12-03 redesign, Kim: "modernize aimon web ui. it's too ai slop"): neutral surfaces, one teal
      accent, no gradients or glow, compact type (Pretendard), icons from Material Symbols, bottom tab bar on phones. */
@@ -392,6 +392,8 @@
       <button data-view="home" aria-current="page"><span class="ms">pets</span><span>내 아이몬</span></button>
       <button data-view="shop"><span class="ms">storefront</span><span>상점</span></button>
       <button data-view="pvp"><span class="ms">swords</span><span>PvP</span></button>
+      <button data-view="friends"><span class="ms">group</span><span>친구</span></button>
+      <button data-view="ideas"><span class="ms">lightbulb</span><span>아이디어</span></button>
       <button data-view="community"><span class="ms">extension</span><span>모듈</span></button>
       <button data-view="settings"><span class="ms">settings</span><span>설정</span></button>
     </nav>
@@ -526,6 +528,80 @@
       </div>
     </section>
 
+    <!-- 친구 (the script is server/social.html) -->
+    <section id="friends" class="view" hidden aria-labelledby="friendsTitle">
+      <h1 class="page-title" tabindex="-1" id="friendsTitle">친구</h1>
+      <div class="stack">
+        <section class="card" id="soNickCard">
+          <div class="card-head"><h2>내 닉네임</h2></div>
+          <p class="mute" id="soNickNote" style="margin:0 0 10px"></p>
+          <form class="row" id="soNickForm" autocomplete="off">
+            <input id="soNick" maxlength="12" aria-label="닉네임" autocapitalize="off" spellcheck="false" style="flex:1;min-width:0">
+            <button class="btn p" type="submit" id="soNickSave">저장</button>
+          </form>
+        </section>
+        <section class="card" id="soNews" hidden>
+          <div class="card-head"><h2>받은 소식</h2></div>
+          <div class="list" id="soNewsList"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>친구 추가</h2></div>
+          <p class="mute" style="margin:0 0 10px" id="soAddNote"></p>
+          <div class="toolbar"><button class="btn p" type="button" id="soInvite"><span class="ms">person_add</span><span id="soInviteLabel"></span></button></div>
+          <div id="soCode" class="so-code" hidden></div>
+          <form class="row" id="soJoinForm" autocomplete="off" style="margin-top:12px">
+            <input id="soJoin" maxlength="20" aria-label="초대 코드" autocapitalize="characters" spellcheck="false" style="flex:1;min-width:0">
+            <button class="btn" type="submit" id="soJoinOk"></button>
+          </form>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2 id="soFriendsTitle">친구</h2><span class="grow"></span><span class="chip" id="soCount"></span></div>
+          <div class="list" id="soList"></div>
+          <p class="faint" style="margin:10px 0 0" id="soLeft"></p>
+        </section>
+        <section class="card" id="soBlockedCard" hidden>
+          <div class="card-head"><h2 id="soBlockedTitle"></h2></div>
+          <div class="list" id="soBlocked"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- 아이디어 (the script is server/social.html) -->
+    <section id="ideas" class="view" hidden aria-labelledby="ideasTitle">
+      <h1 class="page-title" tabindex="-1" id="ideasTitle">아이디어</h1>
+      <div class="stack">
+        <section class="card">
+          <div class="card-head"><h2 id="idIntroTitle"></h2><span class="grow"></span><span class="chip" id="idWeek"></span></div>
+          <p class="mute" id="idIntro" style="margin:0 0 12px"></p>
+          <form id="idForm" autocomplete="off">
+            <div class="fields">
+              <label class="field" id="idNameL"><span></span><input id="idName" maxlength="24" required></label>
+              <label class="field" id="idTemperL"><span></span><input id="idTemper" maxlength="40"></label>
+              <label class="field full" id="idDescL"><span></span><textarea id="idDesc" rows="3" maxlength="300" required></textarea></label>
+              <label class="field full" id="idFilesL"><span></span><input id="idFiles" type="file" accept="image/png,image/jpeg" multiple></label>
+            </div>
+            <div class="so-thumbs" id="idThumbs"></div>
+            <p class="faint" id="idFileNote" style="margin:8px 0 0"></p>
+            <div class="toolbar" style="margin-top:12px"><button class="btn p" type="submit" id="idSend"><span class="ms">send</span><span></span></button></div>
+          </form>
+        </section>
+        <section class="card" id="idMineCard" hidden>
+          <div class="card-head"><h2 id="idMineTitle"></h2></div>
+          <div class="list" id="idMine"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2 id="idPubTitle"></h2><span class="grow"></span>
+            <button class="btn ghost icon" type="button" id="idRefresh" aria-label="새로고침"><span class="ms">refresh</span></button></div>
+          <p class="faint" id="idPubNote" style="margin:0 0 10px"></p>
+          <div class="catalog-grid" id="idPub"></div>
+        </section>
+        <section class="card" id="idAdminCard" hidden>
+          <div class="card-head"><h2 id="idAdminTitle"></h2></div>
+          <div class="list" id="idAdmin"></div>
+        </section>
+      </div>
+    </section>
+
     <!-- 설정 -->
     <section id="settings" class="view" hidden aria-labelledby="settingsTitle">
       <h1 class="page-title" tabindex="-1" id="settingsTitle">설정</h1>
@@ -616,6 +692,15 @@
     <input id="delInput" autocomplete="off" autocapitalize="off" spellcheck="false">
     <div class="err" id="delErr" role="alert"></div>
     <div class="btns"><button type="button" class="btn ghost" id="delCancel">취소</button><button type="submit" class="btn p bad" id="delOk" disabled>삭제</button></div>
+  </form>
+</dialog>
+<dialog id="soDlg" aria-labelledby="soDlgTitle">
+  <form id="soDlgForm" autocomplete="off">
+    <h3 id="soDlgTitle"></h3>
+    <p class="mute" id="soDlgText"></p>
+    <div id="soDlgExtra"></div>
+    <div class="err" id="soDlgErr" role="alert"></div>
+    <div class="btns"><button type="button" class="btn ghost" id="soDlgNo"></button><button type="submit" class="btn p" id="soDlgYes"></button></div>
   </form>
 </dialog>
 <dialog id="scDlg" aria-labelledby="scdTitle">
@@ -876,7 +961,7 @@ function refresh() {
 var STAGES = ['알', '아기', '파트너'];
 function render(s) {
   var first = !last; last = s;
-  if (first) { say(''); selectView(selectedView, false); }
+  if (first) { say(''); selectView(selectedView, false); if (window.inviteAsk) setTimeout(inviteAsk, 600); }
   if (wantSection) { var section = wantSection; wantSection = ''; showSection(section); }
   $('login').hidden = true; $('boot').hidden = true; $('app').hidden = false; $('tabs').hidden = false; $('coinPill').hidden = false;
   $('who').textContent = s.email;
@@ -2363,6 +2448,7 @@ document.addEventListener('keydown', function (e) {
 
 </script>
 <?!= HtmlService.createHtmlOutputFromFile('community').getContent() ?>
+<?!= HtmlService.createHtmlOutputFromFile('social').getContent() ?>
 <script>
 /* start: #c=<one-time code> (an app or PC opened the page), #g=..&ts=..&s=.. (back from the Google sign-in page),
    #p=<tab>; the fragment leaves the address at once. On Apps Script the outer page's address is read through

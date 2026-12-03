@@ -243,7 +243,7 @@ own), `aimons` (the account's Aimons), `select` (id),
 `friendRemove`, `friendBlock`, `friendUnblock`, `visitSend`, `visitWave`, `noteAck`, `giftSend`, `ideaList`, `ideaCreate`, `ideaFinish`, `ideaReport`, `ideaDelete` and, for an admin,
 `ideaAdmin` and `ideaReview` (section "Friends, visits, gifts and ideas"). `status` also gives `slotsSeq`, `modules`, the
 document with the defaults filled in, `petSettings` (`{roam, play, sound, accent, tsize}` of `pet` with the defaults), and `aimon`, the active pet.
-The page has five tabs (2026-12-03): 내 아이몬 (`home`), 상점 (`shop`), PvP (`pvp`), 모듈 (`community`), 설정 (`settings`);
+The page has seven tabs (2026-12-04): 내 아이몬 (`home`), 상점 (`shop`), PvP (`pvp`), 친구 (`friends`), 아이디어 (`ideas`; both are `server/social.html`, section "Friends, visits, gifts and ideas"), 모듈 (`community`), 설정 (`settings`);
 `#p=<tab>` opens one, so `#c=<code>&p=shop` opens the shop (the PC's 아이몬 계정 -> 상점). The Android app shows this page as its only screen (docs/ANDROID.md) and adds 설정 -> 이 폰 through its AimonApp bridge.
 The page shows what the device it runs on can use (Kim 2026-12-03: "on mobile, disable pc options on the aimon web and vice
 versa"; `PHONE`: the app, else the browser's client hints, else its user agent): on a phone no PC menus (설정 → 내 기기), no
