@@ -750,16 +750,20 @@ Aimon's own standing picture. Hover it on the PC and **이 PC로 소환** slides
 a moment when it appears); press it and she teleports over, and the orb fades out as she arrives. A long press (half a
 second, or a right-click on the PC) opens the tray's menu instead: 이 PC로 / 이 폰으로 소환, 아이몬 웹 열기 and 종료 (on the
 phone 아이몬 종료 turns the pet off). Drag it to move it;
-it settles on the nearer side edge and each device keeps its own place. It stays up while a screen is off, so it is already there when the screen turns on. The PC hides it while a full-screen window
+it settles on the nearer side edge and each device keeps its own place. After a tap it stays up with a turning ring and
+**소환 중…** until she arrives; if she cannot come (the other device is off, no connection, nothing within 15 s) the ring
+turns red and the label says why for a moment. It stays up while a screen is off, so it is already there when the screen turns on. The PC hides it while a full-screen window
 (a game, a video; a maximized window does not count) is in front and leaves it out of screen recordings.
 
 ### 아이몬 웹
 
-The web page (the tray's or bubble's 아이몬 웹, or any browser signed in with Google) has five tabs, a bottom tab bar
-on a phone: **내 아이몬** (the active pet with level, EXP and 전투력, where she is with 소환 for every device, stat
-points, every pet the account owns with 데려오기 and naming), **상점** (coins, items, 코인 내역), **PvP** (rating and
+The web page (https://aimon-132-145-120-208.sslip.io/: the tray's or bubble's 아이몬 웹, the Android app, or any browser
+signed in with Google) has five tabs, a bottom tab bar on a phone: **내 아이몬** (the active pet with level, EXP and
+전투력, stat points, every pet the account owns with 데려오기 and naming), **상점** (coins, items, 코인 내역), **PvP** (rating and
 record; battles open later), **모듈** (the built-in modules, the installed community modules and the community
-directory) and **설정** (아이몬: 크기, 자유 이동, 놀이; 내 기기 with each device's menu; the account). Messages show as a
+directory) and **설정** (아이몬: 크기, 자유 이동, 놀이; 내 기기 with 소환 for every device and the menus of this kind of device; the
+account). It shows only what the device it runs on can use: on a phone no PC menus and no PC-only module settings (Vim,
+the record hotkey, the pointer), on a PC no phone menus. Messages show as a
 short notice at the bottom that goes away by itself. In Korean the app and its pages say **아이몬**; the Android app's
 name follows the phone's language (아이몬 in Korean, Aimon otherwise).
 

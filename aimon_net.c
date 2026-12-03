@@ -625,8 +625,12 @@ static DWORD WINAPI web_worker(LPVOID param)
         aimon_buf_json(&body, id.key);
         aimon_buf_str(&body, "}");
         resp = body.failed ? NULL : aimon_post(body.p, r->why, sizeof(r->why));
-        if (resp && aimon_ok(resp, r->why, sizeof(r->why)) && jget(resp, "url", r->url, sizeof(r->url)) &&
-            strncmp(r->url, "https://script.google.com/", 26) == 0) {
+        // `web` = the page on its own host (the Oracle VM, since 2026-12-03); `url` = the old Apps Script page
+        if (resp && aimon_ok(resp, r->why, sizeof(r->why)) &&
+            ((jget(resp, "web", r->url, sizeof(r->url)) &&
+              strncmp(r->url, AIMON_WEB_PAGE, sizeof(AIMON_WEB_PAGE) - 1) == 0) ||
+             (jget(resp, "url", r->url, sizeof(r->url)) &&
+              strncmp(r->url, "https://script.google.com/", 26) == 0))) {
             if (page && strlen(r->url) + strlen(page) + 4 < sizeof(r->url)) {   // web.html reads #c=<code>&p=<page>
                 strcat(r->url, "&p=");
                 strcat(r->url, page);

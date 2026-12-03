@@ -127,6 +127,14 @@ static long long  g_seq;                   // last doc seq (for renew)
 
 static DWORD      g_last_ok;               // tick of the last successful reply
 static DWORD      g_last_get;              // tick of the last tailmonGet
+// The widget's summoning feedback (aimon_widget.c): a tap starts it, her showing here ends it; a failure or no arrival
+// within TP_SUMMON_MS leaves a short reason for TP_SUMMON_FAIL_MS.
+#define TP_SUMMON_MS      15000
+#define TP_SUMMON_FAIL_MS 2600
+#define TP_SUMMON_POLL_MS 1000
+static DWORD      g_sum_at;                // tick of the summon in progress, 0 = none
+static DWORD      g_sum_fail_at;           // tick of the failure being shown, 0 = none
+static WCHAR      g_sum_msg[40];
 static DWORD      g_last_renew;            // tick of the last tailmonRenew
 static BOOL       g_renew_busy;            // a renew is queued or in flight (one at a time)
 static BOOL       g_get_pending;           // a tailmonGet is already queued
@@ -903,6 +911,14 @@ static DWORD WINAPI poll_worker(LPVOID param)
 
 static void refresh_active(void);
 
+static void summon_fail(const WCHAR *msg)
+{
+    g_sum_at = 0;
+    g_sum_fail_at = GetTickCount() | 1;   // never 0 (= none)
+    lstrcpynW(g_sum_msg, msg, (int)(sizeof(g_sum_msg) / sizeof(g_sum_msg[0])));
+    app_log(L"tailmon: summon failed: %ls", msg);
+}
+
 // The reason a claim sends: "lease" once another device's lease has run out,
 // else the trigger's own reason. The server still turns it into "first" when
 // nobody held her before.
@@ -1057,6 +1073,11 @@ void tailmon_presence_on_done(LPARAM lp)
         if (r->kind == TP_RES_RENEW) g_last_renew = GetTickCount() - TP_RENEW_MS + TP_RENEW_RETRY_MS;
         if (r->kind == TP_RES_PUT) { g_menu_pending = FALSE; free(g_menu_last); g_menu_last = NULL; }
         if (r->kind == TP_RES_RELEASE) g_release_due = TRUE;   // the next answer or offscreen tries again
+        if (g_sum_at && (r->kind == TP_RES_SUMMON || r->kind == TP_RES_CLAIM)) {   // the widget says why
+            summon_fail(strstr(r->why, "offline") ? L"기기가 꺼져 있어요" :
+                        strstr(r->why, "auth:") || strstr(r->why, "login:") ? L"로그인이 필요해요" :
+                        L"연결하지 못했어요");
+        }
         free(r);
         return;
     }
@@ -1367,6 +1388,7 @@ void tailmon_presence_menu_changed(void)
 void tailmon_presence_summon(void)
 {
     if (!g_inited || !tailmon_presence_can_summon()) return;
+    if (g_sum_at && tailmon_presence_summon_state(NULL, 0) == 1) return;   // on her way: a second tap does nothing
     // Already hers and shown: the server has nothing to change, so a summon used to do nothing while she stood
     // off every monitor (Kim 2026-12-02: "aimon goes off screen and never return even when i click 소환").
     if (g_parked) {   // parked here: the server has nothing to hand over, so take the lease back
@@ -1380,7 +1402,36 @@ void tailmon_presence_summon(void)
         return;
     }
     app_log(L"tailmon: summoned to this PC");
-    enqueue(TP_CMD_SUMMON, "summon", 0);
+    g_sum_fail_at = 0;
+    g_sum_at = GetTickCount() | 1;
+    if (!enqueue(TP_CMD_SUMMON, "summon", 0)) summon_fail(L"소환하지 못했어요");
+}
+
+// The widget's feedback (see TP_SUMMON_MS): 1 while she is on her way, 2 with msg for a moment after a failure.
+int tailmon_presence_summon_state(WCHAR *msg, int cch)
+{
+    DWORD now = GetTickCount();
+    if (g_sum_at) {
+        if (!g_inited || !secretary_presence_hidden()) g_sum_at = 0;   // she is here (shown ahead of the claim's answer too)
+        else if (now - g_sum_at >= TP_SUMMON_MS) summon_fail(L"소환하지 못했어요");
+        else return 1;
+    }
+    if (g_sum_fail_at && now - g_sum_fail_at < TP_SUMMON_FAIL_MS) {
+        if (msg && cch > 0) lstrcpynW(msg, g_sum_msg, cch);
+        return 2;
+    }
+    g_sum_fail_at = 0;
+    return 0;
+}
+
+// While summoning the hand-over also asks for the presence about once a second, so a long poll that is between two
+// calls cannot hold her up; the long poll itself answers within ~0.2 s of the other device's release.
+void tailmon_presence_summon_poll(void)
+{
+    DWORD now = GetTickCount();
+    if (!g_sum_at || !g_inited || (long)(now - g_last_get) < TP_SUMMON_POLL_MS) return;
+    g_last_get = now;
+    enqueue_get();
 }
 
 BOOL tailmon_presence_can_summon(void)

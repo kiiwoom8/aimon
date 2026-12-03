@@ -76,4 +76,6 @@ for i in $(seq 1 40); do   # up to 10 minutes, until 4 answers in a row (some fr
   sleep 15
 done
 PY=${PY:-python}
+# the web page's own host (the Oracle VM) gets this commit's page once the API it calls is live
+PY="$PY" bash "$ROOT/tools/deploy_web.sh"
 "$PY" -X utf8 "$ROOT/tools/server_test.py"

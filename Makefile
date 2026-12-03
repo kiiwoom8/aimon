@@ -48,12 +48,10 @@ vim-uiaccess.exe: $(OBJS) vim.res.uiaccess.o
 vim.res.uiaccess.o: vim.rc vim.uiaccess.manifest vim.ico version.h $(TAILMON_ASSETS)
 	$(WINDRES) -I. -DUIACCESS -O coff -i vim.rc -o $@
 
-# Regenerates the committed vim.ico. CI builds on Linux and uses the file as is.
-icon: tools/make_icon.exe
-	tools/make_icon.exe vim.ico
-
-tools/make_icon.exe: tools/make_icon.c
-	$(CC) $(CFLAGS) -o $@ tools/make_icon.c -lole32
+# Regenerates the committed icons (vim.ico, the Android launcher icon, web/static) from the ChatGPT picture
+# assets/icon/aimon-icon.png. CI builds on Linux and uses the files as they are.
+icon:
+	python tools/aimon_icons.py
 
 # Console check of the screen recorder (recorder.c) on its own: records the screen, the front window or a
 # made-up pet for a few seconds (tools/record_test.exe screen 3); check the MP4 with ffprobe

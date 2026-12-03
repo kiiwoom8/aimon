@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Builds the Aimon web page for its own host (docs/SERVER.md "The web page"): server/web.html with the Apps Script
+template parts filled in (the sign-in address, server/community.html), the page's address of the API
+(window.AIMON_API, so the page posts {fn: 'web'} instead of google.script.run), a title, the viewport, the icons and the
+web app manifest; plus everything in web/static/. Standard library only.
+
+    python tools/build_web.py [out_dir]        (default build/web)
+"""
+import html
+import pathlib
+import re
+import shutil
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+def const(code: str, name: str) -> str:
+    m = re.search(r"\b%s:\s*'([^']+)'" % name, code)
+    if not m:
+        sys.exit("server/Code.js: no %s" % name)
+    return m.group(1)
+
+
+def build(out: pathlib.Path) -> pathlib.Path:
+    code = (ROOT / "server" / "Code.js").read_text(encoding="utf-8")
+    api, login = const(code, "WEB_URL"), const(code, "LOGIN_URL")
+    page = (ROOT / "server" / "web.html").read_text(encoding="utf-8")
+    community = (ROOT / "server" / "community.html").read_text(encoding="utf-8")
+
+    def fill(text: str, old: str, new: str) -> str:
+        if text.count(old) != 1:
+            sys.exit("server/web.html: expected one %r" % old)
+        return text.replace(old, new)
+
+    page = fill(page, "<?= loginUrl ?>", html.escape(login, quote=True))
+    page = fill(page, "<?!= HtmlService.createHtmlOutputFromFile('community').getContent() ?>", community)
+    head = ('<meta charset="utf-8">\n'
+            '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
+            '<title>아이몬</title>\n'
+            '<meta name="theme-color" content="#f4f5f7" media="(prefers-color-scheme: light)">\n'
+            '<meta name="theme-color" content="#0b0c0f" media="(prefers-color-scheme: dark)">\n'
+            '<link rel="icon" href="/favicon.png" type="image/png">\n'
+            '<link rel="apple-touch-icon" href="/apple-touch-icon.png">\n'
+            '<link rel="manifest" href="/manifest.webmanifest">\n'
+            '<script>window.AIMON_API = %s;</script>' % _js(api))
+    page = fill(page, '<meta charset="utf-8">', head)
+    if "<?" in page:
+        sys.exit("server/web.html: an Apps Script template tag is left: %s" % page[page.index("<?"):][:60])
+
+    out.mkdir(parents=True, exist_ok=True)
+    static = ROOT / "web" / "static"
+    if static.is_dir():
+        for f in static.rglob("*"):
+            if f.is_file():
+                dest = out / f.relative_to(static)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(f, dest)
+    (out / "index.html").write_text(page, encoding="utf-8", newline="\n")
+    return out / "index.html"
+
+
+def _js(s: str) -> str:
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("<", "\\u003c") + '"'
+
+
+if __name__ == "__main__":
+    target = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build" / "web"
+    print(build(target))

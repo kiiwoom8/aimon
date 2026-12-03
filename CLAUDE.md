@@ -52,6 +52,11 @@ Rules that past bugs keep coming back to:
   drawing (release fails a step above 3.5 %). A form a player can select must have a pack: one that still fails
   those two checks may ship as `preview` in `assets/species/packs.list` (warnings only) rather than not at all; none does
   now (Dambi and Damkong passed 2026-12-03).
+- The web page has its own host since 2026-12-03 (the Oracle VM, Caddy; docs/SERVER.md "The web page"):
+  `server/web.html` must work there (POST `{fn: 'web'}`, `window.AIMON_API` from `tools/build_web.py`) and on the old
+  Apps Script page (`google.script.run`); `tools/deploy_server.sh` deploys the API, then the page (`tools/deploy_web.sh`).
+  It shows only the options of the device it runs on (`PHONE`; Kim 2026-12-03). App icons (launcher, `vim.ico`, web)
+  come from the ChatGPT picture `assets/icon/aimon-icon.png` through `tools/aimon_icons.py` (`make icon`).
 - Push = live on both platforms: the phone and (since 2026-12-03) the PC update themselves from the release
   (`update.c` silent update: the release's `Aimon.exe.sha256`, newer commit only, installed when idle).
 - Images (characters, sprites, icons, concept art) come only from ChatGPT

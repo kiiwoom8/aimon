@@ -36,8 +36,8 @@ final class SummonWidget {
         void quit();
     }
 
-    private static final int ORB = 50, PAD = 8, PILL_W = 120, PILL_H = 30, GAP = 8, EDGE = 10;
-    private static final long FADE_MS = 180, LABEL_MS = 2600, PULSE_MS = 520;
+    private static final int ORB = 50, PAD = 8, PILL_W = 128, PILL_H = 30, GAP = 8, EDGE = 10;
+    private static final long FADE_MS = 180, LABEL_MS = 2600, PULSE_MS = 520, SPIN_MS = 1100;
 
     private final Context context;
     private final WindowManager wm;
@@ -54,6 +54,26 @@ final class SummonWidget {
     private long pulseAt, shownAt;
     private ValueAnimator fade;
     private Rect work = new Rect();
+    /* feedback after a tap (TailmonService drives it): 0 normal, 1 summoning (a rotating arc on the ring, the label
+       "소환 중…"), 2 failed (red ring, the reason in the label). Drawn with the clock, invalidating only while it runs. */
+    private int mode, modeKind;
+    private String note = "";
+    private float modeT;                    // 0..1 fade of the arc and the label
+    private ValueAnimator modeFade;
+
+    /** the summoning state; text = the reason for mode 2 */
+    void setMode(int m, String text) {
+        if (text != null) note = text;
+        if (m == mode) { if (view != null) view.invalidate(); return; }
+        mode = m;
+        if (m != 0) modeKind = m;
+        if (modeFade != null) modeFade.cancel();
+        modeFade = ValueAnimator.ofFloat(modeT, m != 0 ? 1f : 0f).setDuration(160);
+        modeFade.addUpdateListener(v -> { modeT = (float) v.getAnimatedValue(); if (view != null) view.invalidate(); });
+        modeFade.start();
+        if (m == 0 && attached) view.postDelayed(this::foldLabel, 700);   // the normal label folds away again
+        if (view != null) view.invalidate();
+    }
 
     SummonWidget(Context c, WindowManager wm, SharedPreferences prefs, Host host) {
         this.context = c;
@@ -200,7 +220,7 @@ final class SummonWidget {
     }
 
     private void foldLabel() {
-        if (!attached || SystemClock.uptimeMillis() - shownAt < LABEL_MS - 50) return;
+        if (!attached || mode != 0 || SystemClock.uptimeMillis() - shownAt < LABEL_MS - 50) return;
         ValueAnimator a = ValueAnimator.ofFloat(label, 0f).setDuration(220);
         a.addUpdateListener(v -> { label = (float) v.getAnimatedValue(); view.invalidate(); });
         a.start();
@@ -333,10 +353,37 @@ final class SummonWidget {
             float hr = r - dp(4);
             box.set(x - hr, y - hr, x + hr, y + hr);
             c.drawArc(box, 200, 140, false, ring);
-            if (label > 0.01f && !dragging) drawLabel(c, x, y, r, a * label);
+            if (modeT > 0.01f) {   // the summoning arc, or the failure ring
+                float k = 1f - (1f - modeT) * (1f - modeT) * (1f - modeT), rr = r - dp(1);
+                box.set(x - rr, y - rr, x + rr, y + rr);
+                ring.setShader(null);
+                ring.setStyle(Paint.Style.STROKE);
+                if (modeKind == 1) {
+                    float start = (now % SPIN_MS) * 360f / SPIN_MS - 90f;
+                    fill.setShader(null);
+                    fill.setStyle(Paint.Style.FILL);
+                    fill.setColor(argb((34 + 26 * (float) Math.sin(now * 6.2832 / 900.0)) * k * a, 124, 108, 255));
+                    c.drawCircle(x, y, r + dp(4), fill);
+                    ring.setStrokeWidth(dp(3));
+                    ring.setStrokeCap(Paint.Cap.ROUND);
+                    ring.setColor(argb(150 * k * a, 139, 124, 255));
+                    c.drawArc(box, start - 80, 80, false, ring);
+                    ring.setColor(argb(255 * k * a, 94, 234, 212));
+                    c.drawArc(box, start, 100, false, ring);
+                    ring.setStrokeCap(Paint.Cap.BUTT);
+                    if (mode == 1) postInvalidateOnAnimation();   // animating only while summoning
+                } else {
+                    ring.setStrokeWidth(dp(2));
+                    ring.setColor(argb(230 * k * a, 255, 120, 140));
+                    c.drawCircle(x, y, rr, ring);
+                }
+            }
+            float lab = Math.max(label, modeT);
+            if (lab > 0.01f && !dragging)
+                drawLabel(c, x, y, r, a * lab, modeT <= 0.01f ? "이 폰으로 소환" : modeKind == 1 ? "소환 중…" : note);
         }
 
-        private void drawLabel(Canvas c, float x, float y, float r, float t) {
+        private void drawLabel(Canvas c, float x, float y, float r, float t, String s) {
             float w = dp(PILL_W), h = dp(PILL_H), slide = dp(10) * (1f - t);
             float px = left ? x + r + dp(GAP) - slide : x - r - dp(GAP) - w + slide;
             box.set(px, y - h / 2, px + w, y + h / 2);
@@ -349,8 +396,11 @@ final class SummonWidget {
             ring.setStrokeWidth(dp(1));
             ring.setColor(argb(70 * t, 255, 255, 255));
             c.drawRoundRect(box, h / 2, h / 2, ring);
+            text.setTextSize(dp(13));
+            float fit = w - dp(16), tw = text.measureText(s);
+            if (tw > fit) text.setTextSize(dp(13) * fit / tw);   // a long reason shrinks to the pill
             text.setAlpha(Math.round(255 * t));
-            c.drawText("이 폰으로 소환", box.centerX(), box.centerY() - (text.descent() + text.ascent()) / 2, text);
+            c.drawText(s, box.centerX(),box.centerY() - (text.descent() + text.ascent()) / 2, text);
         }
 
         @Override
@@ -408,6 +458,7 @@ final class SummonWidget {
         @Override
         public boolean performClick() {
             super.performClick();
+            if (mode == 1) return true;   // she is on her way already: a second tap does nothing
             pulseAt = SystemClock.uptimeMillis();
             invalidate();
             host.summon();

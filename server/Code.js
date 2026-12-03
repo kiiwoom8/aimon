@@ -17,7 +17,8 @@
  * Transport: POST {"fn": name, "args": [...], "t": device key} -> {"ok": true, "v": result} or
  * {"ok": false, "error": "kind: text"}. Error kinds: auth (key unknown or missing: sign in again), login (the device's
  * account is not a Google account yet: sign in), invalid_argument, not_found, busy (rate limits; try later), internal.
- * The web page (GET, HtmlService) talks to webApi through google.script.run with a web session token.
+ * The web page talks to webApi with a web session token: on its own host (web/, the Oracle VM) through POST
+ * {fn: 'web'}, on the old Apps Script page (GET, HtmlService) through google.script.run.
  * Storage: Script Properties (500 KB in all, 9 KB per value) and the script cache. Good for the owner and a few
  * hundred accounts; the formal service moves to a scalable host with this same protocol (docs/ROADMAP.md).
  */
@@ -30,7 +31,8 @@ var A = {
   STATE_MAX: 4096,          // the core's state JSON (tailmon_core.h TM_STATE_MAX)
   DOC_MAX: 8000,            // one stored document, as JSON text
   WAIT_MAX: 25000,
-  WAIT_STEP: 400,
+  WAIT_STEP: 150,           // wait's check of the change number (cache only): 400 until 2026-12-03, a hand-over is heard sooner
+  LOGIN_STEP: 800,          // loginPoll's check
   NAME_MAX: 60,
   WEB_CODE_TTL: 120000,     // a device's one-time code that opens the web page signed in
   WEB_SESSION: 30 * 86400000,
@@ -52,6 +54,9 @@ var A = {
   PAID_ON: false,           // paid coins: off until the payment provider and the legal steps are done (docs/SPECIES.md 9)
   LOGIN_URL: 'https://script.google.com/macros/s/AKfycbytKLFDVf8lfg4mc7qAu3tL1iOmQvhRdsbRYBREpnzQ49c4QyjrSDIiNywo9SsYWzMg/exec',
   WEB_URL: 'https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec',
+  // the web page's own address since 2026-12-03 (web/, the Oracle VM; docs/SERVER.md "The web page"): webCode gives
+  // it as `web` beside the old Apps Script `url`, which clients from before that day still open
+  WEB_PAGE: 'https://aimon-132-145-120-208.sslip.io/',
   REASONS: { input: 1, unlock: 1, send: 1, lease: 1, first: 1, start: 1, login: 1, summon: 1, wake: 1 },
   KINDS: { pc: 1, android: 1 }
 };
@@ -85,6 +90,12 @@ function doPost(e) {
   try {
     var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var fn = String(body.fn || ''), args = Array.isArray(body.args) ? body.args : [];
+    // the web page served from its own host (web/, no google.script.run there): {fn: 'web', args: [session token,
+    // web function, its args]} -> webApi's answer as it is; the token in the body is the only credential
+    if (fn === 'web') {
+      return ContentService.createTextOutput(JSON.stringify(webApi(args[0] == null ? null : String(args[0]), String(args[1] || ''), args[2])))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
     if (GONE_[fn]) throw new Error('login: Aimon uses Google sign-in only; sign in with Google');
     if (!PUBLIC_[fn] && !AUTHED_[fn]) throw new Error('not_found: no function ' + fn);
     var me = body.t ? device_(String(body.t)) : null;
@@ -405,7 +416,7 @@ var API_ = {
   loginPoll: function (me, nonce, ms) {
     var end = Date.now() + Math.max(0, Math.min(Number(ms) || 0, A.WAIT_MAX));
     var L = loginGet_(nonce);
-    while (L && L.st !== 1 && Date.now() + A.WAIT_STEP * 2 <= end) { Utilities.sleep(A.WAIT_STEP * 2); L = loginGet_(nonce); }
+    while (L && L.st !== 1 && Date.now() + A.LOGIN_STEP <= end) { Utilities.sleep(A.LOGIN_STEP); L = loginGet_(nonce); }
     if (!L || L.exp < Date.now()) throw new Error('not_found: this sign-in expired; start it again');
     if (L.st !== 1) return { pending: true, now: Date.now() };
     return locked_(function () {
@@ -577,11 +588,12 @@ var API_ = {
     });
   },
 
-  /* a one-time code (2 minutes) that opens the web page signed in to this account: <page>#c=<code> */
+  /* a one-time code (2 minutes) that opens the web page signed in to this account: <page>#c=<code>; `web` = the page
+     on its own host (clients since 2026-12-03 open it), `url` = the old Apps Script page (older clients only accept it) */
   webCode: function (me) {
     var code = random_();
     cache_().put('wc:' + hash_(code), JSON.stringify({ a: me.account, d: me.device }), Math.ceil(A.WEB_CODE_TTL / 1000));
-    return { code: code, url: A.WEB_URL + '#c=' + code, expires: Date.now() + A.WEB_CODE_TTL };
+    return { code: code, url: A.WEB_URL + '#c=' + code, web: A.WEB_PAGE + '#c=' + code, expires: Date.now() + A.WEB_CODE_TTL };
   },
 
   /* the holder keeps the pet: a new lease and the current state; refused for anyone else or a stale seq */

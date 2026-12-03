@@ -133,7 +133,8 @@
   /* ---------- 내 아이몬 ---------- */
   .pet { display:grid; grid-template-columns:132px 1fr; gap:18px; align-items:center; }
   .pet .pic { width:132px; height:132px; border-radius:24px; background:var(--surface-2); display:grid; place-items:center; overflow:hidden; }
-  .pet .pic img { width:118%; height:118%; object-fit:contain; margin-top:8%; }
+  /* pet pictures are cropped to the character and centred (fitPet in the script): the drawings sit low on their canvases */
+  .pet .pic img { width:100%; height:100%; object-fit:contain; display:block; }
   .pet .pic .ms { font-size:56px; color:var(--ink-3); }
   .pet .name { font-size:26px; font-weight:800; letter-spacing:-.03em; }
   .pet .chips { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 12px; }
@@ -145,21 +146,18 @@
     .pet .pic { width:96px; height:96px; border-radius:20px; }
     .pet .name { font-size:22px; }
   }
-  .where { display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:var(--r-md); background:var(--surface-2); margin-bottom:6px; }
-  .live { width:9px; height:9px; border-radius:50%; background:var(--ink-3); flex:none; }
-  .live.on { background:var(--ok); box-shadow:0 0 0 0 color-mix(in srgb, var(--ok) 45%, transparent); animation:live 2s infinite; }
-  .live.rest { background:var(--warn); }
-  @keyframes live { 0% { box-shadow:0 0 0 0 color-mix(in srgb, var(--ok) 45%, transparent); } 70% { box-shadow:0 0 0 7px transparent; } 100% { box-shadow:0 0 0 0 transparent; } }
   .dev-ico { width:36px; height:36px; border-radius:10px; background:var(--surface-2); display:grid; place-items:center; flex:none; color:var(--ink-2); }
   .stats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  @media (min-width:760px) { .stats { grid-template-columns:repeat(4,minmax(0,1fr)); } }
   .stat { display:flex; align-items:center; gap:8px; padding:10px 10px 10px 12px; border-radius:var(--r-md); background:var(--surface-2); min-width:0; }
   .stat .grow { flex:1; min-width:0; }
   .stat .k { font-size:12px; color:var(--ink-2); font-weight:600; }
   .stat .v { font-size:20px; font-weight:800; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
-  .thumb { width:48px; height:48px; border-radius:14px; background:var(--surface-2); display:grid; place-items:center; overflow:hidden; flex:none; }
-  .thumb img { width:120%; height:120%; object-fit:contain; margin-top:10%; }
+  .thumb { position:relative; width:48px; height:48px; border-radius:14px; background:var(--surface-2); display:grid; place-items:center; overflow:hidden; flex:none; }
+  .thumb img { width:100%; height:100%; object-fit:contain; display:block; }
   .thumb .ms { font-size:24px; color:var(--ink-3); }
-  .aim.cur .thumb { box-shadow:inset 0 0 0 2px var(--acc); }
+  /* the selection ring is drawn above the picture, so the drawing never covers it */
+  .aim.cur .thumb::after { content:""; position:absolute; inset:0; border-radius:inherit; box-shadow:inset 0 0 0 2px var(--acc); pointer-events:none; }
   .aim .mini { display:flex; align-items:center; gap:8px; margin-top:4px; }
   .aim .mini .bar { flex:1; max-width:160px; height:4px; }
   .admin { margin-top:14px; padding-top:12px; border-top:1px dashed var(--line); }
@@ -335,17 +333,10 @@
             </div>
           </div>
         </div>
-        <div class="grid2">
-          <section class="card">
-            <div class="card-head"><h2>지금 있는 곳</h2></div>
-            <div class="where"><span class="live" id="liveDot"></span><span class="grow" id="where"></span></div>
-            <div class="list" id="quickDevices"></div>
-          </section>
-          <section class="card">
-            <div class="card-head"><h2>능력치</h2><span class="grow"></span><span class="chip" id="points"></span></div>
-            <div class="stats" id="stats"></div>
-          </section>
-        </div>
+        <section class="card">
+          <div class="card-head"><h2>능력치</h2><span class="grow"></span><span class="chip" id="points"></span></div>
+          <div class="stats" id="stats"></div>
+        </section>
         <section class="card" id="aimonCard">
           <div class="card-head"><h2>내 아이몬</h2><span class="grow"></span><span class="chip" id="aimonCount"></span></div>
           <div class="list" id="aimons"><div class="item"><div class="thumb skel"></div><div class="grow"><div class="skel" style="height:14px;width:40%"></div></div></div></div>
@@ -387,9 +378,9 @@
       <h1 class="page-title" tabindex="-1" id="communityTitle">모듈</h1>
       <div class="stack">
         <section class="card" id="modCard">
-          <div class="card-head"><h2>기본 모듈</h2><span class="grow"></span><span class="chip"><span class="ms">computer</span>PC · 폰</span></div>
+          <div class="card-head"><h2>기본 모듈</h2><span class="grow"></span><span class="chip" id="modKind"></span></div>
           <div class="list" id="mods"></div>
-          <p class="faint" style="margin:10px 0 0">이 계정으로 연결한 모든 기기에 적용돼요.</p>
+          <p class="faint" style="margin:10px 0 0" id="modNote">이 계정으로 연결한 모든 기기에 적용돼요.</p>
         </section>
         <section class="card">
           <div class="card-head"><h2>설치한 모듈</h2></div>
@@ -503,22 +494,37 @@ function ago(ms) { var m = Math.floor(ms / 60000); if (m < 1) return '방금'; i
   setTimeout(function () { try { if (document.fonts.check('24px "Material Symbols Rounded"', 'pets')) on(); } catch (e) {} }, 2500);
 })();
 
+/* Transport. On the page's own host (web/, the Oracle VM; tools/build_web.py sets window.AIMON_API) every call is a
+   POST {fn: 'web', args: [token, fn, args]} to the API, answered like webApi; on the old Apps Script page (still served
+   for apps from before 2026-12-03) it is google.script.run. text/plain keeps the POST a simple request (no preflight);
+   Apps Script answers with a redirect to googleusercontent.com, which allows any origin. */
+var GAS = !!(window.google && google.script && google.script.run);
+var API = window.AIMON_API || '';
+function rpc(t, fn, args, ok, fail) {
+  if (GAS) { google.script.run.withSuccessHandler(ok).withFailureHandler(fail).webApi(t, fn, args); return; }
+  var ctl = window.AbortController ? new AbortController() : null;
+  var stop = setTimeout(function () { if (ctl) ctl.abort(); }, 60000);
+  fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, credentials: 'omit',
+    body: JSON.stringify({ fn: 'web', args: [t, fn, args] }), signal: ctl ? ctl.signal : undefined })
+    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function (v) { clearTimeout(stop); ok(v); }, function (e) { clearTimeout(stop); fail(e); });
+}
+
 /* A lost response can leave a mutation committed. Its caller can keep the same retry key. */
 function call(fn, args, done, refused, lost) {
   var requestToken = token;
-  google.script.run.withSuccessHandler(function (r) {
+  rpc(token, fn, args || [], function (r) {
     if (token !== requestToken) return;
     if (r && r.ok) { done(r.v); return; }
     var e = (r && r.error) || 'internal: 응답 없음';
     if (/^auth:/.test(e)) { token = null; store(null); showLogin(); }
     say(e.replace(/^[a-z_]+:\s*/, ''));
     if (refused) refused(e);
-  }).withFailureHandler(function (e) {
+  }, function (e) {
     if (token !== requestToken) return;
     say('서버에 연결하지 못했어요. 잠시 후 다시 시도하세요.');
     if (lost) lost(e); else if (refused) refused(e);
-  })
-    .webApi(token, fn, args || []);
+  });
 }
 
 /* Inside the 아이몬 app (Android MainActivity) the page is the whole app, and window.AimonApp does what a page cannot:
@@ -526,6 +532,17 @@ function call(fn, args, done, refused, lost) {
    web view) and a fresh session. The app cannot call into this frame, so the page reads AimonApp.state() every second. */
 var APP = null, appKey = '';
 try { if (window.AimonApp && typeof window.AimonApp.state === 'function') APP = window.AimonApp; } catch (e) {}
+/* PC or phone: the page shows only what the device it runs on can use (Kim 2026-12-03: "on mobile, disable pc options
+   on the aimon web and vice versa"): a phone gets no PC menus and no PC-only module settings, a PC no phone menus.
+   The app is a phone; a browser says so in its client hints, else in its user agent. */
+var PHONE = (function () {
+  if (APP) return true;
+  try { if (navigator.userAgentData && typeof navigator.userAgentData.mobile === 'boolean') return navigator.userAgentData.mobile; } catch (e) {}
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+})();
+var HERE = PHONE ? 'android' : 'pc';
+$('modKind').innerHTML = icon(PHONE ? 'smartphone' : 'computer') + (PHONE ? '폰 설정' : 'PC 설정');
+if (PHONE) $('modNote').textContent = '이 계정으로 연결한 모든 기기에 적용돼요. Vim, 단축키, 포인터 같은 PC 설정은 PC에서 바꿀 수 있어요.';
 function appState() { try { return JSON.parse(APP.state()); } catch (e) { return null; } }
 function appTick() {
   var st = appState();
@@ -570,7 +587,7 @@ function showLogin() {
   $('who').textContent = '';
   clearInterval(timer); timer = null; busy = false; modBusy = false; petBusy = false; keyWait = false;
   shop = null; shopKey = ''; pendingReq = {}; last = null; openMenus = {};
-  ['devices','quickDevices','mods','items','ledger'].forEach(function (id) { $(id).replaceChildren(); $(id)._rendered = null; });
+  ['devices','mods','items','ledger'].forEach(function (id) { $(id).replaceChildren(); $(id)._rendered = null; });
   aimonsKey = ''; aimons = null;
   clearCommunity();
 }
@@ -612,15 +629,6 @@ function render(s) {
   stableHtml('stats', html);
   $('rating').textContent = s.pvp.rating;
   $('record').textContent = s.pvp.wins + '승 ' + s.pvp.losses + '패';
-  var p = s.presence, w, dot = 'live';
-  if (!p.owner) w = '<span class="mute">아직 소환된 기기가 없어요</span>';
-  else {
-    w = '<b>' + (p.kind === 'pc' ? 'PC ' : '폰 ') + esc(p.name) + '</b>' +
-      (p.parked ? ' <span class="mute">· 쉬는 중 (다음에 켜는 기기로 와요)</span>' : p.shown ? '' : ' <span class="mute">· 이동 중</span>');
-    dot += p.parked ? ' rest' : ' on';
-  }
-  $('where').innerHTML = w;
-  $('liveDot').className = dot;
   renderDevices(s);
   $('modCard').hidden = !s.modules;   // a server from before the modules
   renderModules(s.modules);
@@ -629,11 +637,12 @@ function render(s) {
   $('updated').textContent = '갱신 ' + new Date(s.now).toLocaleTimeString();
 }
 
-/* devices: 지금 있는 곳 lists them with 소환; 설정 → 내 기기 adds each device's published menu. Running devices first;
-   a summon to one that is off is refused (it would take her off every screen), and two devices of one name (a second
-   copy of 아이몬 on one PC) get their id's end so the right one can be picked. */
+/* 설정 → 내 기기: every device with 소환, and the published menu of each device of this page's kind (a phone gets no
+   PC menus, a PC no phone menus). Running devices first; a summon to one that is off is refused (it would take her off
+   every screen), and two devices of one name (a second copy of 아이몬 on one PC) get their id's end so the right one
+   can be picked. (The home tab's 지금 있는 곳 card went 2026-12-03: the summon widget shows where she is.) */
 function renderDevices(s) {
-  var p = s.presence, names = {}, quick = '', full = '';
+  var p = s.presence, names = {}, full = '';
   s.devices.forEach(function (d) { names[d.name] = (names[d.name] || 0) + 1; });
   s.devices.sort(function (a, b) { return (b.online !== false) - (a.online !== false) || b.seen - a.seen; }).forEach(function (d) {
     var here = p.owner === d.device, on = d.online !== false;
@@ -645,15 +654,13 @@ function renderDevices(s) {
             : '<button class="btn sm' + (on ? ' p' : '') + '" data-summon="' + esc(d.device) + '"' +
               (on ? '' : ' disabled title="' + (d.kind === 'pc' ? '그 PC에서 아이몬을 켜면 소환할 수 있어요' : '폰 화면을 켜면 그쪽으로 와요') + '"') +
               '>' + icon('near_me') + '소환</button>');
-    quick += '<div class="item">' + row + '</div>';
     full += '<div><div class="item">' + row + '</div>';
-    if (d.menu && d.menu.items && d.menu.items.length)
+    if (d.kind === HERE && d.menu && d.menu.items && d.menu.items.length)
       full += '<details class="devmenu"' + (openMenus[d.device] ? ' open' : '') + ' data-dev="' + esc(d.device) + '"><summary>' +
         (d.kind === 'pc' ? 'PC 메뉴' : '앱 메뉴') + icon('expand_more') + '</summary><div class="menu">' + menu(d.device, d.menu.items) + '</div></details>';
     full += '</div>';
   });
   var none = '<p class="mute">아직 연결한 기기가 없어요. PC나 폰에서 같은 Google 계정으로 로그인하세요.</p>';
-  stableHtml('quickDevices', quick || none);
   stableHtml('devices', full || none);
 }
 
@@ -683,11 +690,14 @@ function setPet(patch, done) {
 }
 
 /* 아이몬's modules (the account document `modules`; every PC merges it into [modules] of its settings, the phone reads it) */
+/* pc: a PC-only module (a phone page leaves it out); the record settings marked (PC) below are PC-only too */
 var MODS = [
-  { k: 'vim', name: 'Vim', icon: 'keyboard', desc: 'PC 키보드로 마우스 조작: 클릭 힌트, 스크롤, 마우스 모드, 텍스트 단축키' },
-  { k: 'record', name: '화면 녹화', icon: 'videocam', desc: '화면, 창 하나, 아이몬만 골라 MP4로 녹화 (소리 포함). 폰은 말풍선의 화면 녹화' }
+  { k: 'vim', name: 'Vim', icon: 'keyboard', pc: true, desc: 'PC 키보드로 마우스 조작: 클릭 힌트, 스크롤, 마우스 모드, 텍스트 단축키' },
+  { k: 'record', name: '화면 녹화', icon: 'videocam', desc: '화면, 창 하나, 아이몬만 골라 MP4로 녹화 (소리 포함)',
+    phone: '말풍선의 화면 녹화: 화면 전체나 아이몬만 골라 MP4로 녹화 (소리 포함)' }
 ];
 var MODES = { ask: '매번 묻기', screen: '화면 (포인터가 있는 모니터)', window: '앞에 있는 창', aimon: '아이몬만 (초록 배경)' };
+var PHONE_MODES = { ask: '매번 묻기', screen: '화면 전체', aimon: '아이몬만 (초록 배경)' };   // the phone has no windows
 var mods = null, keyWait = false;
 var modLabels = {vim:'Vim 사용', record:'화면 녹화 사용', record_audio:'기기 소리 녹음', record_cursor:'포인터 녹화'};
 function onoff(k, on, dis) {
@@ -697,19 +707,20 @@ function showKey(t) { return String(t || 'none').replace(/\+([a-z])$/, function 
 function renderModules(m) {
   if (!m || keyWait || modBusy) return;   // the shortcut is being typed, or a change is on its way
   mods = m;
-  var h = '';
-  MODS.forEach(function (d) {
-    h += '<div><div class="item"><div class="mod-ico">' + icon(d.icon) + '</div><div class="grow"><b>' + d.name + '</b><div class="mute">' + d.desc + '</div></div>' +
-      onoff(d.k, m[d.k]) + '</div>';
+  var h = '', modes = PHONE ? PHONE_MODES : MODES;
+  MODS.filter(function (d) { return !(PHONE && d.pc); }).forEach(function (d) {
+    h += '<div><div class="item"><div class="mod-ico">' + icon(d.icon) + '</div><div class="grow"><b>' + d.name + '</b><div class="mute">' +
+      (PHONE && d.phone ? d.phone : d.desc) + '</div></div>' + onoff(d.k, m[d.k]) + '</div>';
     if (d.k === 'record' && m.record) {
-      h += '<div class="opts"><span class="mute">단축키 (PC)</span><button class="keybtn" id="recKey">' + esc(showKey(m.record_hotkey)) + '</button>' +
-        '<span class="mute">녹화 대상</span><select aria-label="녹화 대상" data-mod="record_mode">' + Object.keys(MODES).map(function (x) {
-          return '<option value="' + x + '"' + (m.record_mode === x ? ' selected' : '') + '>' + MODES[x] + '</option>'; }).join('') + '</select>' +
+      h += '<div class="opts">' + (PHONE ? '' : '<span class="mute">단축키</span><button class="keybtn" id="recKey">' + esc(showKey(m.record_hotkey)) + '</button>') +
+        '<span class="mute">녹화 대상</span><select aria-label="녹화 대상" data-mod="record_mode">' + Object.keys(modes).map(function (x) {
+          return '<option value="' + x + '"' + (m.record_mode === x ? ' selected' : '') + '>' + modes[x] + '</option>'; }).join('') +
+          (modes[m.record_mode] ? '' : '<option selected value="' + esc(m.record_mode) + '">' + esc(MODES[m.record_mode] || m.record_mode) + '</option>') + '</select>' +
         '<span class="mute">초당 프레임</span><select aria-label="초당 프레임" data-mod="record_fps">' + [15, 24, 30, 60].map(function (x) {
           return '<option value="' + x + '"' + (Number(m.record_fps) === x ? ' selected' : '') + '>' + x + '</option>'; }).join('') +
           ([15, 24, 30, 60].indexOf(Number(m.record_fps)) < 0 ? '<option selected value="' + m.record_fps + '">' + m.record_fps + '</option>' : '') + '</select>' +
         '<span class="mute">기기 소리</span>' + onoff('record_audio', m.record_audio) +
-        '<span class="mute">포인터 (PC)</span>' + onoff('record_cursor', m.record_cursor) + '</div>';
+        (PHONE ? '' : '<span class="mute">포인터</span>' + onoff('record_cursor', m.record_cursor)) + '</div>';
     }
     h += '</div>';
   });
@@ -784,8 +795,40 @@ function petUrls(a) {
 function petImg(a) {
   var u = petUrls(a);
   if (!u.length) return icon(a && a.stage === 0 ? 'egg' : 'pets');
-  return '<img alt="" loading="lazy" src="' + esc(u[0]) + '" data-next="' + esc(u.slice(1).join(' ')) + '" data-icon="' + (a.stage === 0 ? 'egg' : 'pets') + '">';
+  return '<img alt="" loading="lazy" crossorigin="anonymous" src="' + esc(u[0]) + '" data-next="' + esc(u.slice(1).join(' ')) + '" data-icon="' + (a.stage === 0 ? 'egg' : 'pets') + '">';
 }
+/* a pet picture, once loaded, is cropped to the drawing (alpha above 24) and centred in a square with 6 % air: the
+   drawings stand low on canvases of different sizes, so plain object-fit put them off centre and too low (Kim
+   2026-12-03). raw.githubusercontent.com allows any origin, so the canvas can read the pixels; if it cannot, the
+   picture stays as it is. One crop per address. */
+var fitted = {};
+function fitPet(img) {
+  var src = img.getAttribute('src') || '';
+  if (!src || /^data:/.test(src)) return;
+  if (fitted[src]) { img.src = fitted[src]; return; }
+  try {
+    var W = img.naturalWidth, H = img.naturalHeight, k = Math.min(1, 160 / Math.max(W, H, 1));
+    var c = document.createElement('canvas'), w = Math.max(1, Math.round(W * k)), h = Math.max(1, Math.round(H * k));
+    c.width = w; c.height = h;
+    var g = c.getContext('2d'); g.drawImage(img, 0, 0, w, h);
+    var px = g.getImageData(0, 0, w, h).data, x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
+      if (px[(y * w + x) * 4 + 3] > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    }
+    if (x1 < 0) return;
+    var bx = x0 / k, by = y0 / k, bw = (x1 + 1 - x0) / k, bh = (y1 + 1 - y0) / k, side = Math.max(bw, bh) * 1.12, N = 256;
+    var out = document.createElement('canvas'); out.width = out.height = N;
+    var sc = N / side, ox = (side - bw) / 2 - bx, oy = (side - bh) / 2 - by;
+    out.getContext('2d').drawImage(img, ox * sc, oy * sc, W * sc, H * sc);
+    fitted[src] = out.toDataURL('image/png');
+    img.src = fitted[src];
+  } catch (e) {}
+}
+document.addEventListener('load', function (e) {
+  var img = e.target;
+  if (img && img.tagName === 'IMG' && img.dataset.icon) fitPet(img);
+}, true);
+
 /* a picture that does not load tries the next address, then becomes the icon */
 document.addEventListener('error', function (e) {
   var img = e.target;
@@ -1079,10 +1122,13 @@ document.addEventListener('visibilitychange', refresh);
 </script>
 <?!= HtmlService.createHtmlOutputFromFile('community').getContent() ?>
 <script>
-google.script.url.getLocation(function (loc) {
-  var h = String(loc.hash || ''), q = {};
+/* start: #c=<one-time code> (an app or PC opened the page), #g=..&ts=..&s=.. (back from the Google sign-in page),
+   #p=<tab>; the fragment leaves the address at once. On Apps Script the outer page's address is read through
+   google.script.url. */
+function start(hash, clearHash) {
+  var h = String(hash || ''), q = {};
   h.replace(/^#/, '').split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) q[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); });
-  if (h) { try { google.script.history.replace(null, {}, ''); } catch (e) {} }
+  if (h.replace(/^#/, '')) { try { clearHash(); } catch (e) {} }
   wantShop = q.p === 'shop';   // the apps' 상점 button: <page>#c=<code>&p=shop
   if (VIEWS.indexOf(q.p) >= 0) selectedView = q.p;
   if (q.c) { call('code', [q.c], signedIn, showLogin); return; }
@@ -1090,7 +1136,9 @@ google.script.url.getLocation(function (loc) {
   token = stored();
   if (token) { call('status', [], function (s) { render(s); timer = setInterval(refresh, 5000); }, function () { showLogin(); }); }
   else showLogin();
-});
+}
+if (GAS) google.script.url.getLocation(function (loc) { start(loc.hash, function () { google.script.history.replace(null, {}, ''); }); });
+else start(location.hash, function () { history.replaceState(null, '', location.pathname + location.search); });
 </script>
 </body>
 </html>

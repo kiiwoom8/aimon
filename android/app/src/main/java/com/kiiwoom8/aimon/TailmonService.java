@@ -76,6 +76,10 @@ public class TailmonService extends Service {
     private PetBubble bubble;             // the PC bubble on the phone (tap her)
     private SummonWidget widget;          // the orb on screen while she is elsewhere (tap: 이 폰으로 소환)
     private boolean answered;             // the server answered since this service started (the widget waits for it)
+    /* the orb's feedback after a tap (as aimon_widget.c): 소환 중… until she shows here (15 s at most), else the reason */
+    private static final long SUMMON_MS = 15000, SUMMON_FAIL_MS = 2600, SUMMON_POLL_MS = 1000;
+    private long summonAt;                // elapsedRealtime of the summon in progress, 0 = none
+    private boolean summonFailing;        // the failure label is showing
     private WindowManager.LayoutParams lp;
     private boolean attached, present;    // present: she should be here (this phone owns her)
     private boolean looping;
@@ -108,7 +112,9 @@ public class TailmonService extends Service {
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("tailmon", Context.MODE_PRIVATE); }
 
-    static boolean enabled(Context c) { return prefs(c).getBoolean("on", false); }
+    /** On unless the user turned it off (turnOff / OFF write false): the overlay defaults to on (Kim 2026-12-03). Every
+     *  starter also needs the overlay permission and the sign-in (TailmonBoot, MainActivity.onResume, onStartCommand). */
+    static boolean enabled(Context c) { return prefs(c).getBoolean("on", true); }
 
     static void start(Context c, String action) {
         ContextCompat.startForegroundService(c, new Intent(c, TailmonService.class).setAction(action));
@@ -342,6 +348,7 @@ public class TailmonService extends Service {
                 main.post(() -> {
                     if (destroyed || !requestedBy.equals(Account.device(this))) return;
                     problem = Account.message(e);
+                    if ("summon".equals(fn)) failSummon(summonReason(e));
                     refreshNotification();
                 });
             }
@@ -352,7 +359,69 @@ public class TailmonService extends Service {
         call("claim", new JSONArray().put(reason).put(""));
     }
 
-    private void summonHere() { call("summon", new JSONArray().put("")); }
+    private void summonHere() {
+        if (summonAt != 0) return;   // on her way already: a second tap does nothing
+        if (!present) beginSummon();
+        call("summon", new JSONArray().put(""));
+    }
+
+    private void beginSummon() {
+        summonAt = android.os.SystemClock.elapsedRealtime();
+        summonFailing = false;
+        main.removeCallbacks(failEnd);
+        main.removeCallbacks(summonTick);
+        main.postDelayed(summonTick, SUMMON_POLL_MS);
+        widget.setMode(1, null);
+        refreshWidget();
+    }
+
+    /** every second while summoning: read the presence again (the long poll usually answers first), give up after 15 s */
+    private final Runnable summonTick = new Runnable() {
+        @Override
+        public void run() {
+            if (summonAt == 0 || destroyed) return;
+            if (present) { endSummon(); return; }
+            if (android.os.SystemClock.elapsedRealtime() - summonAt >= SUMMON_MS) { failSummon("소환하지 못했어요"); return; }
+            get();
+            main.postDelayed(this, SUMMON_POLL_MS);
+        }
+    };
+
+    private final Runnable failEnd = new Runnable() {
+        @Override
+        public void run() {
+            summonFailing = false;
+            widget.setMode(0, null);
+            refreshWidget();
+        }
+    };
+
+    /** she showed here (arrive) or the summon was dropped */
+    private void endSummon() {
+        if (summonAt == 0) return;
+        summonAt = 0;
+        main.removeCallbacks(summonTick);
+        widget.setMode(0, null);
+    }
+
+    private void failSummon(String why) {
+        if (summonAt == 0 || destroyed) return;
+        summonAt = 0;
+        summonFailing = true;
+        main.removeCallbacks(summonTick);
+        main.removeCallbacks(failEnd);
+        widget.setMode(2, why);
+        refreshWidget();
+        main.postDelayed(failEnd, SUMMON_FAIL_MS);
+    }
+
+    /** the short reason the orb shows when a summon call fails */
+    private static String summonReason(Exception e) {
+        String text = String.valueOf(e.getMessage());
+        if (text.startsWith("offline:")) return "기기가 꺼져 있어요";
+        if (text.startsWith("login:") || text.startsWith("auth:") || text.startsWith("not_found:")) return "로그인이 필요해요";
+        return "연결하지 못했어요";
+    }
 
     private long lastWake;
 
@@ -651,6 +720,7 @@ public class TailmonService extends Service {
         if (!Settings.canDrawOverlays(this)) return;
         present = true;
         parkedHere = false;
+        endSummon();   // she is here: the orb's summoning state ends (the orb fades out)
         if (brain.stepSwap()) formChanged();   // a switch made while she was away goes in before she shows
         if (resume && !fromDark) brain.resumeHere(); else brain.arrive(state);
         fromDark = false;
@@ -696,10 +766,12 @@ public class TailmonService extends Service {
         // icon should be there (appearing timing is too late after turning on the screen)"): it waited for
         // ACTION_SCREEN_ON and faded in after it. A dark screen with her not here means this phone parked her (or never
         // had her), so it shows before the park's answer comes back.
+        // While she is on her way this phone owns her (the summon's answer), so the orb stays for the summoning feedback.
+        boolean summoning = summonAt != 0 || summonFailing;
         boolean elsewhere = answered && doc != null && !present && !(attached && brain.visible())
-                && (!me.equals(doc.optString("owner")) || doc.optBoolean("parked") || !screenOn);
+                && (!me.equals(doc.optString("owner")) || doc.optBoolean("parked") || !screenOn || summoning);
         boolean want = elsewhere && enabled(this) && Account.signedIn(this) && Settings.canDrawOverlays(this)
-                && problem.isEmpty();
+                && (problem.isEmpty() || summoning);
         if (want && widget.needsPicture(brain.form())) widget.picture(brain.still(), brain.form());
         widget.show(want, workArea());
         // the home-screen widget (HomeWidget): 여기 있어요 while she is here, else 이 폰으로 소환

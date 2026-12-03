@@ -33,7 +33,7 @@
 #define ANIM_MS        15
 #define ORB            50     // the orb's diameter (96-dpi px)
 #define PAD            8      // room for the shadow, the glow and the press ring
-#define PILL_W         112    // the hover label's width
+#define PILL_W         128    // the label's width (fits "기기가 꺼져 있어요")
 #define PILL_H         30
 #define GAP            8      // between the orb and the label
 #define EDGE           10     // from the screen's side edge
@@ -74,7 +74,14 @@ static BOOL g_hover, g_pressed, g_dragging, g_tracking, g_held;
 static POINT g_press_at, g_press_center;
 static DWORD g_last_anim, g_pulse_at;
 static BOOL g_animating;
-static DWORD *g_still;           // the active form's standing drawing (BGRA, premultiplied)
+// Feedback after a tap (Kim 2026-12-03: "when i click widget, no feedback on the ui"): 1 = summoning (a rotating arc on
+// the ring, the label "소환 중…"), 2 = failed (red ring, the reason in the label for a moment); see
+// tailmon_presence_summon_state. g_mode_t fades the label and the ring's overlay in and out.
+#define SPIN_MS        1100
+static int g_mode, g_mode_kind;  // now / the last non-zero one (the overlay fades out as that kind)
+static double g_mode_t;
+static WCHAR g_note[40];
+static DWORD *g_still;          // the active form's standing drawing (BGRA, premultiplied)
 static int g_still_w, g_still_h;
 static char g_still_form[40];
 
@@ -234,7 +241,7 @@ static void rounded_path(GpPath *path, REAL x, REAL y, REAL w, REAL h, REAL r)
     GdipClosePathFigure(path);
 }
 
-static void draw_label(GpGraphics *g, REAL orb_cx, REAL cy, REAL r, double t)
+static void draw_label(GpGraphics *g, REAL orb_cx, REAL cy, REAL r, double t, const WCHAR *text)
 {
     GpPath *path = NULL;
     GpSolidFill *fill = NULL, *ink = NULL;
@@ -264,7 +271,7 @@ static void draw_label(GpGraphics *g, REAL orb_cx, REAL cy, REAL r, double t)
         GdipSetStringFormatAlign(format, StringAlignmentCenter);
         GdipSetStringFormatLineAlign(format, StringAlignmentCenter);
         box.X = x; box.Y = y; box.Width = w; box.Height = h;
-        GdipDrawString(g, L"이 PC로 소환", -1, font, &box, format, (GpBrush *)ink);
+        GdipDrawString(g, text, -1, font, &box, format, (GpBrush *)ink);
     }
     if (ink) GdipDeleteBrush((GpBrush *)ink);
     if (format) GdipDeleteStringFormat(format);
@@ -366,7 +373,31 @@ static void render(void)
             GdipDeletePen(pen);
         }
     }
-    if (hover > 0.01 && !g_dragging) draw_label(g, cx, cy, r, hover);
+    if (g_mode_t > 0.01) {   // the summoning arc, or the failure ring
+        GpPen *pen;
+        double k = ease_out(g_mode_t);
+        REAL rr = r - (REAL)wpx(1);
+        if (g_mode_kind == 1) {
+            REAL start = (REAL)((now % SPIN_MS) * 360.0 / SPIN_MS - 90.0);
+            fill_circle(g, cx, cy, r + (REAL)wpx(4), argb((int)((34 + 26 * sin(now * 6.2832 / 900.0)) * k * g_alpha), 124, 108, 255));
+            if (GdipCreatePen1(argb((int)(150 * k * g_alpha), 139, 124, 255), (REAL)wpx(3), UnitPixel, &pen) == Ok) {
+                GdipDrawArc(g, pen, cx - rr, cy - rr, rr * 2, rr * 2, start - 80, 80);
+                GdipDeletePen(pen);
+            }
+            if (GdipCreatePen1(argb((int)(255 * k * g_alpha), 94, 234, 212), (REAL)wpx(3), UnitPixel, &pen) == Ok) {
+                GdipDrawArc(g, pen, cx - rr, cy - rr, rr * 2, rr * 2, start, 100);
+                GdipDeletePen(pen);
+            }
+        } else if (GdipCreatePen1(argb((int)(230 * k * g_alpha), 255, 120, 140), (REAL)wpx(2), UnitPixel, &pen) == Ok) {
+            GdipDrawEllipse(g, pen, cx - rr, cy - rr, rr * 2, rr * 2);
+            GdipDeletePen(pen);
+        }
+    }
+    {
+        double lab = hover > ease_out(g_mode_t) ? hover : ease_out(g_mode_t);
+        if (lab > 0.01 && !g_dragging)
+            draw_label(g, cx, cy, r, lab, g_mode_t <= 0.01 ? L"이 PC로 소환" : g_mode_kind == 1 ? L"소환 중…" : g_note);
+    }
     GdipFlush(g, FlushIntentionSync);
 
     at.x = wr.left;
@@ -411,9 +442,26 @@ static void animate(BOOL on)
     }
 }
 
+// Takes the presence module's summoning state; TRUE when it changed.
+static BOOL sync_mode(void)
+{
+    WCHAR note[40];
+    int m;
+    note[0] = 0;
+    m = tailmon_presence_summon_state(note, 40);
+    if (m == 2) lstrcpynW(g_note, note, 40);
+    if (m == g_mode) return FALSE;
+    g_mode = m;
+    if (m) g_mode_kind = m;
+    return TRUE;
+}
+
 static void check(void)
 {
-    BOOL want = g_cfg.secretary_enabled && tailmon_presence_elsewhere() && !fullscreen_in_front();
+    BOOL want;
+    if (sync_mode()) animate(TRUE);
+    // While she is on her way this PC owns her, so she is no longer "elsewhere": the orb stays for the summoning.
+    want = g_cfg.secretary_enabled && (tailmon_presence_elsewhere() || g_mode) && !fullscreen_in_front();
     if (want && !g_want) {
         refresh_still();
         settle();
@@ -440,6 +488,10 @@ static void step(void)
     double dt = (double)(now - g_last_anim);
     BOOL busy = FALSE;
     g_last_anim = now;
+    if (sync_mode()) check();
+    if (g_mode) { tailmon_presence_summon_poll(); busy = TRUE; }
+    if (g_mode && g_mode_t < 1.0) { g_mode_t += dt / HOVER_MS; if (g_mode_t > 1.0) g_mode_t = 1.0; }
+    if (!g_mode && g_mode_t > 0.0) { g_mode_t -= dt / HOVER_MS; if (g_mode_t < 0.0) g_mode_t = 0.0; busy = TRUE; }
     if (g_want && g_alpha < 1.0) { g_alpha += dt / FADE_MS; if (g_alpha > 1.0) g_alpha = 1.0; busy = TRUE; }
     if (!g_want && g_alpha > 0.0) { g_alpha -= dt / FADE_MS; if (g_alpha < 0.0) g_alpha = 0.0; busy = TRUE; }
     if (g_hover && g_hover_t < 1.0) { g_hover_t += dt / HOVER_MS; if (g_hover_t > 1.0) g_hover_t = 1.0; busy = TRUE; }
@@ -558,9 +610,14 @@ static LRESULT CALLBACK widget_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             settle();
             store_place();
         } else {
-            app_log(L"aimon widget: summon");
-            g_pulse_at = GetTickCount();
-            tailmon_presence_summon();
+            if (g_mode == 1) {   // she is on her way already: a second tap does nothing
+                app_log(L"aimon widget: tap while summoning, ignored");
+            } else {
+                app_log(L"aimon widget: summon");
+                g_pulse_at = GetTickCount();
+                tailmon_presence_summon();
+                if (sync_mode()) check();   // the arc and "소환 중…" start with the tap, not 400 ms later
+            }
         }
         animate(TRUE);
         render();
@@ -625,5 +682,7 @@ void aimon_widget_shutdown(void)
     g_want = FALSE;
     g_animating = FALSE;
     g_alpha = 0;
+    g_mode = g_mode_kind = 0;
+    g_mode_t = 0;
     if (g_gdiplus_ok) { GdiplusShutdown(g_gdiplus); g_gdiplus_ok = FALSE; }
 }

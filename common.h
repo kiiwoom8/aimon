@@ -581,6 +581,8 @@ void recorder_pet_frame(HWND wnd, const void *pixels, int w, int h, POINT at, BY
 // aimon_net.c: this PC on the Aimon server (docs/SERVER.md). Identity in %APPDATA%\Aimon\device.
 #define AIMON_HOST L"script.google.com"
 #define AIMON_PATH L"/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec"
+// the web page's own host (the Oracle VM, web/Caddyfile); webCode's `web` link must start with it
+#define AIMON_WEB_PAGE "https://aimon-132-145-120-208.sslip.io/"
 typedef struct { char key[96]; char device[48]; char account[48]; char email[128]; } AimonId;  // email: "" before Google sign-in
 typedef struct { char *p; size_t len, cap; BOOL failed; } AimonBuf;
 enum { AIMON_RES_LOGIN = 1, AIMON_RES_WHO, AIMON_RES_WEB, AIMON_RES_FORM };
@@ -649,6 +651,8 @@ void tailmon_presence_send(void);           // tray "send to phone": send her to
 void tailmon_presence_summon(void);         // tray / bubble "Aimon 소환": bring her to this PC
 BOOL tailmon_presence_can_summon(void);     // signed in (on this PC already: she walks back in if off screen)
 BOOL tailmon_presence_elsewhere(void);      // she is not on this PC (another device, parked, nobody): the widget shows
+int  tailmon_presence_summon_state(WCHAR *msg, int cch); // widget feedback: 0 none, 1 summoning (until she shows, 15 s), 2 failed (msg, 2.6 s)
+void tailmon_presence_summon_poll(void);    // while summoning: read the presence again about once a second (the widget's timer)
 void tailmon_presence_offscreen(void);      // secretary.c: the walk off ended (release her to the next holder)
 void tailmon_presence_menu_changed(void);   // the tray menu's state changed: publish it soon
 BOOL tailmon_presence_can_send(void);       // active and this PC owns her

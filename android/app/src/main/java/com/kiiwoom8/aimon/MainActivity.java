@@ -29,9 +29,12 @@ import java.util.concurrent.Executors;
    signed out, it shows its own sign-in card, whose button runs the app's Google sign-in in the browser. What a page
    cannot do itself goes through the `AimonApp` bridge (Bridge below): the pet overlay and its permission, 이 폰으로
    소환, 바로가기 편집, updates and switching the Google account; the page shows them as 설정 → 이 폰. The bridge
-   answers through state(), which the page reads every second (Java cannot call into the page's frame: Apps Script
-   serves it in a cross-origin iframe). Links that leave Google's Apps Script hosts open in the browser. Extras: "page"
-   (home, shop, pvp, community, settings), "account" (= settings), "update" (the update notification). */
+   answers through state(), which the page reads every second (written when Apps Script served the page in a
+   cross-origin iframe; since 2026-12-03 the page has its own host, R.string.web_url on the Oracle VM, and the app opens
+   the `web` address webCode gives). Links that leave the page's host and Google's Apps Script hosts open in the
+   browser. Extras: "page" (home, shop, pvp, community, settings), "account" (= settings), "update" (the update
+   notification). The pet over other apps is on by default: the first time the app runs signed in without the overlay
+   permission it opens Android's permission screen once (Kim 2026-12-03: "default to 다른 앱 위에 표시"). */
 public final class MainActivity extends Activity {
     private static final String[] PAGES = {"home", "shop", "pvp", "community", "settings"};
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -67,7 +70,8 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri u = request.getUrl();
                 String host = u.getHost() == null ? "" : u.getHost();
-                if ("https".equals(u.getScheme()) && (host.equals("script.google.com") || host.endsWith(".googleusercontent.com")))
+                if ("https".equals(u.getScheme()) && (host.equals(webHost()) || host.equals("script.google.com")
+                        || host.endsWith(".googleusercontent.com")))
                     return false;
                 try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) {}
                 return true;
@@ -91,6 +95,12 @@ public final class MainActivity extends Activity {
         local("");
         load(first);
         checkUpdate(false);
+    }
+
+    /** the web page's host (R.string.web_url) */
+    private String webHost() {
+        String h = Uri.parse(getString(R.string.web_url)).getHost();
+        return h == null ? "" : h;
     }
 
     /** the test's handle on the bridge (androidTest PairingTest) */
@@ -127,14 +137,19 @@ public final class MainActivity extends Activity {
         final int gen = ++loadGen;
         final String tab = page == null ? "" : page;
         if (!Account.signedIn(this)) {
-            web.loadUrl(getString(R.string.api_url) + (tab.isEmpty() ? "" : "#p=" + tab));
+            web.loadUrl(getString(R.string.web_url) + (tab.isEmpty() ? "" : "#p=" + tab));
             return;
         }
         worker.execute(() -> {
             String url = null, error = null;
             try {
-                url = Account.request(this, Account.ensure(this), "webCode", new JSONArray(), 30000).getString("url");
-                if (!url.startsWith("https://script.google.com/")) { url = null; error = "아이몬 서버 주소가 이상해요."; }
+                JSONObject code = Account.request(this, Account.ensure(this), "webCode", new JSONArray(), 30000);
+                // `web` = the page on its own host (a server since 2026-12-03), else the old Apps Script page
+                String page = code.optString("web", "");
+                url = page.startsWith(getString(R.string.web_url)) ? page : code.getString("url");
+                if (!url.startsWith(getString(R.string.web_url)) && !url.startsWith("https://script.google.com/")) {
+                    url = null; error = "아이몬 서버 주소가 이상해요.";
+                }
                 else if (!tab.isEmpty()) url += (url.contains("#") ? "&" : "#") + "p=" + tab;
             } catch (Exception e) { error = Account.message(e); }
             final String go = url, problem = error;
@@ -211,6 +226,17 @@ public final class MainActivity extends Activity {
         startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
     }
 
+    /** The pet over other apps is on unless the user turned it off (TailmonService.enabled): signed in without the
+     *  permission, Android's permission screen opens once per install; after that the switch in 설정 → 이 폰 asks. */
+    private void askOverlayOnce() {
+        if (!Account.signedIn(this) || !TailmonService.enabled(this) || Settings.canDrawOverlays(this)) return;
+        android.content.SharedPreferences p = TailmonService.prefs(this);
+        if (p.getBoolean("askedOverlay", false)) return;
+        p.edit().putBoolean("askedOverlay", true).apply();
+        Toast.makeText(this, "아이몬이 다른 앱 위에 나오도록 '다른 앱 위에 표시'를 허용해 주세요.", Toast.LENGTH_LONG).show();
+        askOverlay();
+    }
+
     private void startLogin() {
         if (loggingIn) return;
         loggingIn = true;
@@ -232,7 +258,7 @@ public final class MainActivity extends Activity {
                 loggingIn = false;
                 if (isFinishing() || isDestroyed()) return;
                 message = line;
-                if (signed) load("");
+                if (signed) { load(""); askOverlayOnce(); }
             });
         });
     }
@@ -278,6 +304,8 @@ public final class MainActivity extends Activity {
             else Toast.makeText(this, "펫을 표시하려면 다른 앱 위에 표시를 허용하세요.", Toast.LENGTH_LONG).show();
         } else if (TailmonService.enabled(this) && Settings.canDrawOverlays(this) && Account.signedIn(this)) {
             TailmonService.start(this, TailmonService.START);
+        } else {
+            askOverlayOnce();
         }
         if (pendingUpdate) {   // asks for the switch once; back with it on, the update installs
             if (getPackageManager().canRequestPackageInstalls()) { checkUpdate(true); pendingUpdate = false; }

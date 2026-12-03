@@ -1,0 +1,23 @@
+# The Aimon web page on the Oracle VM (docs/SERVER.md "The web page"). Installed as /etc/caddy/Caddyfile by
+# web/vm_setup.sh; Caddy gets and renews the HTTPS certificate itself. The address is the VM's public IP through
+# sslip.io: a new IP needs a new name here, in server/Code.js A.WEB_PAGE, server-login/Code.js AIMON_PAGE and
+# android strings.xml web_url.
+aimon-132-145-120-208.sslip.io {
+	root * /var/www/aimon
+	encode zstd gzip
+	file_server {
+		hide .next
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		X-Frame-Options "DENY"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+	@page path / /index.html
+	header @page Cache-Control "no-cache"
+	@assets not path / /index.html
+	header @assets Cache-Control "public, max-age=86400"
+}

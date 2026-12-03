@@ -183,7 +183,30 @@ every device long-polls `wait`. `tools/presence_test.mjs` checks park and wake o
 
 ### The web page
 
-`GET` of the API address serves `web.html` (HtmlService, runs as the owner like the API). It signs in with a
+**Own host since 2026-12-03** (Kim: "currently aimon web is running on google app. host this just like z app on vm"):
+`https://aimon-132-145-120-208.sslip.io/`, a static page on the Oracle VM `me-usage-live` (the `me` repo's usage
+collector host, Tokyo, 1 GB) served by Caddy 2.6 from Ubuntu's archive (`web/Caddyfile`, `/var/www/aimon`), HTTPS from
+Let's Encrypt that Caddy renews itself. No Google banner, no Apps Script frame, first byte from Tokyo.
+- **Build and deploy:** `tools/build_web.py` turns `server/web.html` into a static `index.html` (fills the sign-in
+  address and `community.html`, adds the title, viewport, icons, `manifest.webmanifest` and `window.AIMON_API`) and
+  copies `web/static/` beside it; `tools/deploy_web.sh` builds, copies it to the VM over SSH (`~/.ssh/me_usage_oci` or
+  `me_usage_oci_book`, `AIMON_VM_KEY`), swaps `index.html` in last and checks the live page's SHA-256.
+  `tools/deploy_server.sh` runs it right after the API deploy, so the page never calls a function that is not live.
+- **Transport:** on its own host the page posts `{fn: "web", args: [session token, fn, args]}` (text/plain, a simple
+  CORS request) to the API; `doPost` answers with `webApi`'s `{ok, v}` or `{ok: false, error}`. On the old Apps Script
+  page `google.script.run` still calls `webApi`, and the page reads the address through `google.script.url`.
+- **Links:** `webCode` gives `web` (the VM page) beside `url` (the Apps Script page, which apps from before 2026-12-03
+  still open); the PC (`AIMON_WEB_PAGE`, `aimon_net.c`) and the phone (`R.string.web_url`) open `web`. The sign-in
+  page's `?w=1` sends the signed address to the VM page (`server-login` `AIMON_PAGE`).
+- **VM setup** (once, idempotent): `web/vm_setup.sh web/Caddyfile` on the VM (Caddy, iptables 80/443 saved with
+  `netfilter-persistent`, `/var/www/aimon` owned by `ubuntu`). The VCN's default security list needs an ingress rule
+  TCP 80,443 from 0.0.0.0/0 (OCI console; it allowed only 22 before).
+- **Risks:** the name is the VM's ephemeral public IP through sslip.io: if the instance is stopped and gets a new IP, or
+  sslip.io is down, the page is unreachable. A new IP means a new name in `web/Caddyfile`, `server/Code.js`
+  `A.WEB_PAGE`, `server-login/Code.js` `AIMON_PAGE`, `common.h` `AIMON_WEB_PAGE`, `strings.xml` `web_url` and
+  `tools/deploy_web.sh`, then a server deploy and a release. Making the IP reserved in OCI removes the first risk.
+
+The old address: `GET` of the API address still serves `web.html` (HtmlService, runs as the owner like the API). It signs in with a
 device's one-time code (`#c=`, from `webCode`: the PC opens it in a Chrome / Edge app window, the phone in its 웹 tab)
 or through the sign-in page with `?w=1`, which signs `web \n address \n time` and links back with `#g=..&ts=..&s=..`
 (5 minutes, once). A first browser sign-in creates a Google-linked account with zero devices. A later device sign-in with the same address joins that account. Either becomes a web session token (`ws1.` + 64 hex, 30 days, Script Property `w:<sha256>`; expired
@@ -196,7 +219,12 @@ keys are written, so a key no PC wrote yet stays each PC's own), `setPet` (an ob
 `adminSet` (id, form) and `name` (id, name), `adminAdd` (line, form, name) for an admin, `logout`. `status` also gives `modules`, the
 document with the defaults filled in, `petSettings` (`{size, roam, play}` of `pet` with the defaults), and `aimon`, the active pet.
 The page has five tabs (2026-12-03): 내 아이몬 (`home`), 상점 (`shop`), PvP (`pvp`), 모듈 (`community`), 설정 (`settings`);
-`#p=<tab>` opens one, so `#c=<code>&p=shop` opens the shop (the PC's 아이몬 계정 -> 상점). The Android app shows this page as its only screen (docs/ANDROID.md) and adds 설정 -> 이 폰 through its AimonApp bridge. Levels: from level L to L+1 takes 30 x L exp; each
+`#p=<tab>` opens one, so `#c=<code>&p=shop` opens the shop (the PC's 아이몬 계정 -> 상점). The Android app shows this page as its only screen (docs/ANDROID.md) and adds 설정 -> 이 폰 through its AimonApp bridge.
+The page shows what the device it runs on can use (Kim 2026-12-03: "on mobile, disable pc options on the aimon web and vice
+versa"; `PHONE`: the app, else the browser's client hints, else its user agent): on a phone no PC menus (설정 → 내 기기), no
+Vim module and no record hotkey or pointer setting, and 녹화 대상 without 앞에 있는 창; on a PC no phone menus. 내 아이몬 has
+no 지금 있는 곳 card since 2026-12-03 (the summon widget shows where she is), and its pet pictures are cropped to the
+drawing and centred in their squares (`fitPet`, a canvas; the selection ring is drawn above the picture). Levels: from level L to L+1 takes 30 x L exp; each
 level gives 3 stat points (힘 str, 민첩 agi, 지능 int, 체력 vit); power = 10 x level + 3 str + 2 agi + 2 int + 3 vit.
 PvP shows a rating (1000) and record; matches are the next step (docs/ROADMAP.md if present).
 

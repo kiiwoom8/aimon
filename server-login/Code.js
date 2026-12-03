@@ -13,6 +13,8 @@
  */
 
 var AIMON_API = 'https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec';
+// the web page on its own host (server/Code.js A.WEB_PAGE, web/): ?w=1 sends the signed address there
+var AIMON_PAGE = 'https://aimon-132-145-120-208.sslip.io/';
 
 function hex_(bytes) {
   return bytes.map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
@@ -32,7 +34,7 @@ function doGet(e) {
   if (p.w && email) {   // the web page's sign-in: the signed address goes back to the page in its fragment
     var wts = String(Date.now());
     var wsig = hex_(Utilities.computeHmacSha256Signature('web\n' + email + '\n' + wts, LOGIN_SECRET));
-    var page = AIMON_API + '#g=' + encodeURIComponent(email) + '&ts=' + wts + '&s=' + wsig;
+    var page = AIMON_PAGE + '#g=' + encodeURIComponent(email) + '&ts=' + wts + '&s=' + wsig;
     body = '<h1>아이몬</h1><p class="who">' + esc_(email) + '</p><p>이 계정의 아이몬 상태 페이지로 들어가요.</p>' +
       '<a href="' + esc_(page) + '" target="_top"><button>아이몬 열기</button></a>';
   } else if (p.w) {

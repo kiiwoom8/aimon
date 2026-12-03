@@ -11,7 +11,7 @@ public class TailmonBoot extends BroadcastReceiver {
     public void onReceive(Context c, Intent i) {
         String a = i.getAction();
         if (!Intent.ACTION_BOOT_COMPLETED.equals(a) && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) return;
-        if (!TailmonService.enabled(c) || !Settings.canDrawOverlays(c)) return;
+        if (!TailmonService.enabled(c) || !Settings.canDrawOverlays(c) || !Account.signedIn(c)) return;   // on by default: only with the permission and a sign-in
         try {
             TailmonService.start(c, TailmonService.START);
         } catch (Exception ignored) {
