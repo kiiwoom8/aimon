@@ -1,0 +1,20 @@
+# The Aimon relay (web/relay.py, docs/SERVER.md "Relay"): installed as /etc/systemd/system/aimon-relay.service by
+# web/vm_setup.sh and tools/deploy_web.sh. Python 3 standard library only, listens on 127.0.0.1:8787; Caddy forwards
+# /relay/* to it. Keeps no data on disk: a restart only drops the messages of the last minute.
+[Unit]
+Description=Aimon relay (fast lane between an account's devices)
+After=network.target
+
+[Service]
+User=ubuntu
+ExecStart=/usr/bin/python3 /opt/aimon/relay.py
+Restart=always
+RestartSec=2
+MemoryMax=64M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

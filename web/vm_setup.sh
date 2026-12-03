@@ -2,9 +2,12 @@
 # One-time (idempotent) setup of the Aimon web page host on the Oracle VM me-usage-live (Ubuntu 24.04, user ubuntu):
 # Caddy from Ubuntu's archive, ports 80 and 443 open in the VM's own firewall (OCI images reject everything but SSH
 # in iptables; the VCN security list needs the same two ingress rules), /var/www/aimon owned by ubuntu so
-# tools/deploy_web.sh can copy into it, and web/Caddyfile. Run on the VM: bash vm_setup.sh /path/to/Caddyfile
+# tools/deploy_web.sh can copy into it, web/Caddyfile, and the relay (web/relay.py as /opt/aimon/relay.py, run by the
+# systemd unit web/aimon-relay.service; docs/SERVER.md "Relay"). Run on the VM, with the three files copied beside each
+# other: bash vm_setup.sh /path/to/Caddyfile   (relay.py and aimon-relay.service are taken from the Caddyfile's folder)
 set -euo pipefail
 CADDYFILE=${1:?usage: vm_setup.sh Caddyfile}
+HERE=$(cd "$(dirname "$CADDYFILE")" && pwd)
 sudo apt-get update -qq
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq caddy iptables-persistent >/dev/null
 for port in 80 443; do
@@ -14,8 +17,18 @@ for port in 80 443; do
 done
 sudo netfilter-persistent save >/dev/null
 sudo install -d -o ubuntu -g ubuntu -m 755 /var/www/aimon
+# the relay: only restarted when the program or the unit changed
+sudo install -d -o ubuntu -g ubuntu -m 755 /opt/aimon
+changed=0
+cmp -s "$HERE/relay.py" /opt/aimon/relay.py || { sudo install -o ubuntu -g ubuntu -m 644 "$HERE/relay.py" /opt/aimon/relay.py; changed=1; }
+cmp -s "$HERE/aimon-relay.service" /etc/systemd/system/aimon-relay.service ||
+  { sudo install -m 644 "$HERE/aimon-relay.service" /etc/systemd/system/aimon-relay.service; sudo systemctl daemon-reload; changed=1; }
+sudo systemctl enable aimon-relay >/dev/null 2>&1
+if [ "$changed" = 1 ] || ! systemctl is-active --quiet aimon-relay; then sudo systemctl restart aimon-relay; fi
 sudo install -m 644 "$CADDYFILE" /etc/caddy/Caddyfile
 sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 sudo systemctl enable --now caddy
 sudo systemctl reload caddy
-echo "ok: caddy $(caddy version | cut -d' ' -f1), /var/www/aimon"
+for i in 1 2 3 4 5; do curl -fsS http://127.0.0.1:8787/relay/ping >/dev/null && break || sleep 1; done
+curl -fsS http://127.0.0.1:8787/relay/ping >/dev/null || { echo "the relay does not answer on 127.0.0.1:8787" >&2; exit 1; }
+echo "ok: relay, caddy $(caddy version | cut -d' ' -f1), /var/www/aimon"
