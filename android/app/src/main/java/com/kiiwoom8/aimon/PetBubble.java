@@ -77,7 +77,7 @@ import java.util.Locale;
    takes that room on a long list), and a small schedule card beside her ("10분 뒤" in the accent colour, the event's
    title, 닫기), which a tap dismisses; both follow the accent, the text size and the animation scale. */
 final class PetBubble {
-    static final int EDIT = 1, ROAM = 2, WEB = 3, RECORD = 4, EXIT = 6, FEED = 7;   // ROAM: the widget's menu; here it is a chip
+    static final int EDIT = 1, ROAM = 2, WEB = 3, RECORD = 4, EXIT = 6, FEED = 7, PARCEL = 8;   // ROAM: the widget's menu; here it is a chip
 
     interface Host {
         boolean roaming();
@@ -155,7 +155,7 @@ final class PetBubble {
     private WindowManager.LayoutParams noteLp;
     private TextView noteWhen, noteTitle, noteSub, noteBtn;
     private ImageView notePic;
-    private int noteKind;   // 0 the schedule card, 1 a friend's visit, 2 a friend's note (Social)
+    private int noteKind;   // 0 the schedule card, 1 a friend's visit, 2 a friend's note (Social), 3 a received file (Parcels)
     private boolean noteAttached, noteLeft;
     private long noteLife, noteRest, noteLast;   // ms: how long this card stays, what is left, the last beat (uptime)
     private boolean open, attached, left;
@@ -491,12 +491,13 @@ final class PetBubble {
 
     /* ------------------------------------------------------------ a friend's card (secretary.c draw_note, SECRETARY_CARD_VISIT / _NOTE) */
 
-    /** A friend's visit (kind 1: her still picture in a box, "<닉네임>의 <이름>", "놀러 왔어요", "Lv. 5 · 8분 더 있어요" and a
+    /** A received file (kind 3, docs/SERVER.md "Parcels": `when` "파일이 왔어요", the file name as the title, a button that opens it
+     *  and closes the card; `wave` runs on that tap; no button for an empty `button`). A friend's visit (kind 1: her still picture in a box, "<닉네임>의 <이름>", "놀러 왔어요", "Lv. 5 · 8분 더 있어요" and a
      *  손 흔들기 button) or a note from a friend (kind 2: its sentence over two lines). `wave` runs on the button's tap.
      *  The same content only stays; a changed text (the minutes) is set in place. A tap anywhere else dismisses it. */
     void showCard(Rect pet, Rect work, int kind, String when, String title, String sub, String button, boolean done, Runnable wave) {
         if (open) return;   // the bubble is on screen
-        if (noteAttached && noteKind == kind) {   // the same card: only the texts and the button change, in place
+        if (noteAttached && noteKind == kind && !(kind == 3 && !noteTitle.getText().toString().equals(title))) {   // the same card: only the texts and the button change, in place
             if (!noteWhen.getText().toString().equals(when)) noteWhen.setText(when);
             if (!noteTitle.getText().toString().equals(title)) noteTitle.setText(title);
             if (noteSub != null && !noteSub.getText().toString().equals(sub)) noteSub.setText(sub);
@@ -589,6 +590,22 @@ final class PetBubble {
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(40));
             tp.topMargin = px(2);
             note.addView(noteTitle, tp);
+            if (kind == 3 && button != null && !button.isEmpty()) {   // a received file: 열기 opens it and the card goes
+                noteBtn = text(button, 12, t.accInk, false);
+                noteBtn.setGravity(Gravity.CENTER);
+                styleWave(noteBtn, button, false);
+                final Runnable onOpen = wave;
+                noteBtn.setOnClickListener(v -> {
+                    if (noteBtn == null) return;
+                    v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
+                    hideNote();
+                    if (onOpen != null) onOpen.run();
+                });
+                LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(px(100), px(24));
+                op.topMargin = px(4);
+                op.leftMargin = px(6);
+                note.addView(noteBtn, op);
+            }
         }
         int width = px(W);
         note.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
@@ -628,7 +645,7 @@ final class PetBubble {
         }
         noteAttached = true;
         note.touched = this::noteTouched;
-        noteArm(kind == 1 ? NOTE_ACTION_MS : NOTE_MS);
+        noteArm(kind == 1 || (kind == 3 && noteBtn != null) ? NOTE_ACTION_MS : NOTE_MS);
         final Card target = note;
         target.setPivotX(px(noteLeft ? CARD_X + CARD_W + TAIL_LEN : CARD_X - TAIL_LEN));
         target.setPivotY(target.tailY * d);
@@ -651,7 +668,7 @@ final class PetBubble {
         if (notePic != null && noteKind == 1) notePic.setImageBitmap(pic);
     }
 
-    /** kind of the card on screen: 0 the schedule card, 1 a visit, 2 a note (-1 none) */
+    /** kind of the card on screen: 0 the schedule card, 1 a visit, 2 a note, 3 a received file (-1 none) */
     int cardKind() { return noteAttached ? noteKind : -1; }
 
     /** she moved: the card keeps beside her */
@@ -752,7 +769,7 @@ final class PetBubble {
         buildQuick();
 
         boolean recordShown = host.recordOn() || host.recording();
-        int[] kinds = recordShown ? new int[]{EDIT, RECORD, FEED, WEB, EXIT} : new int[]{EDIT, FEED, WEB, EXIT};
+        int[] kinds = recordShown ? new int[]{EDIT, RECORD, FEED, PARCEL, WEB, EXIT} : new int[]{EDIT, FEED, PARCEL, WEB, EXIT};
         LinearLayout line = null;
         int half = (ITEM_W - 6) / 2;
         for (int i = 0; i < kinds.length; i++) {
@@ -1087,6 +1104,7 @@ final class PetBubble {
             case ROAM: return host.roaming() ? Tx.t("MENU_ROAM_OFF") : Tx.t("MENU_ROAM_ON");
             case RECORD: return host.recording() ? Tx.t("B_REC_STOP") : Tx.t("B_REC");
             case FEED: return Tx.t("B_FEED");
+            case PARCEL: return Tx.t("B_PARCEL");
             case WEB: return Tx.t("B_WEB");
             case EXIT: return Tx.t("B_EXIT");
             default: return "";
