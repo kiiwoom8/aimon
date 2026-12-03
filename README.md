@@ -421,14 +421,14 @@ step.
 
 ## Modules
 
-In **Aimon 웹**, open private settings to switch the two built-in Windows modules on or off. Every PC signed in to the account follows within seconds.
+On **아이몬 웹 → 모듈**, switch the two built-in modules on or off. Every PC and phone signed in to the account follows within seconds.
 
-The community directory also works in a browser with just a Google account. Create a module from named actions such as a countdown, a counter or an HTTPS link, give it a public creator name and publish a version. Other users can install that version and run it in their private settings. A creator can publish another release. Each user chooses when to update.
+The same tab holds the installed community modules and the community directory, which also works in a browser with just a Google account. Create a module from named actions such as a countdown, a counter or an HTTPS link, give it a public creator name and publish a version. Other users can install that version and run it there. A creator can publish another release. Each user chooses when to update.
 
 | Module | What it is | Off means |
 |---|---|---|
 | Vim (`vim`) | The keyboard mouse: everything in [Keys](#keys), [Text shortcuts](#text-shortcuts), the hidden pointer, the touchpad and CapsLock handling, the touchscreen-top block | Every key reaches the apps as if Vim were paused, the pause, lock, quit, touchpad and hint hotkeys do nothing, the pointer shows, the touchpad and CapsLock are left alone. Private device settings hide Vim's items |
-| 화면 녹화 (`record`) | [Screen recording](#screen-recording) with `Ctrl+Alt+R` | The hotkey reaches the apps; nothing records |
+| 화면 녹화 (`record`) | [Screen recording](#screen-recording) with `Ctrl+Alt+R` or the bubble's 화면 녹화; on the phone the bubble's 화면 녹화 (the whole screen, or only 아이몬 on green; the phone's own sound with `record_audio`; MP4 in Movies/Aimon) | The hotkey reaches the apps; the bubble has no 화면 녹화; nothing records |
 
 Tailmon herself, Shift twice for the shortcuts bubble, and scheduled shutdown are not modules: they always run. The
 switches live in `[modules]` of `Aimon.ini` too (`vim = 1`, `record = 1`); a settings file from before 2026-12-02
@@ -606,14 +606,17 @@ move the visible selection through every shortcut and button. `Enter` or
 full screen in Claude.
 
 The bubble can add the page you are on as a shortcut, edit a numbered
-shortcut, pause or resume roaming, or bring the secretary back to the last
-place you dropped it. **이 페이지 추가** (add this page) appears when Chrome or
+shortcut, pause or resume roaming, start or stop a screen recording, open 아이몬 웹 or 아이몬 계정, or quit.
+**이 페이지 추가** (add this page) appears when Chrome or
 Edge was in front and a slot is free: the page's address and the start of its
 title go into the first free slot. With more than one monitor, **다음 화면**
-moves the secretary to the next one. On Android, tapping her opens the same
-bubble with the same items (바로가기 편집, 이동 멈춤 / 자유 이동,
-**PC로 보내기**, Aimon 웹, Aimon 계정; 제자리로 was removed on 2026-11-30); Share → **Aimon 바로가기에 추가** is the phone's
-이 페이지 추가 ([docs/ANDROID.md](docs/ANDROID.md)). The character reacts to Vim commands such as scrolling, clicks,
+moves the secretary to the next one. **화면 녹화** / **녹화 중지** shows while the 화면 녹화 module is on (the same as its
+hotkey). **아이몬 종료** quits Aimon (her farewell first), as the tray's 종료. The buttons sit two to a row with their
+labels centred; an odd last one spans the row, so both columns end together. On Android, tapping her opens the same
+bubble with the same items (바로가기 편집, 이동 멈춤 / 자유 이동, 화면 녹화 / 녹화 중지, 아이몬 웹, 아이몬 계정,
+아이몬 종료, which turns the pet off on the phone); Share → **아이몬 바로가기에 추가** is the phone's
+이 페이지 추가 ([docs/ANDROID.md](docs/ANDROID.md)). 폰으로 보내기 and PC로 보내기 left the bubble on 2026-12-03: 소환 on
+the other device (its widget, tray or the web page) brings her over. The character reacts to Vim commands such as scrolling, clicks,
 hints, and mode changes only when it is sitting free: a command that arrives
 while it is walking, grooming, resting or already reacting is dropped, never
 played later, and nothing you do cuts an animation short except picking the
@@ -689,6 +692,7 @@ react = 1
 play = 1
 smooth = 1
 shift_tap = 1
+size = 3
 sync_folder =
 1 = Claude | claude
 2 = Wiki | https://z-app-514306.web.app/
@@ -696,7 +700,11 @@ sync_folder =
 
 **Shared shortcuts.** Paired Aimon devices use the same nine slots. A PC keeps existing local slots on its first sync and fills empty slots from the account. Later edits, additions and removals sync per slot. An Android phone opens a shortcut in the app that owns its link when one is installed (YouTube, Claude...), bringing it forward, and otherwise in its browser, in the tab that shortcut opened last time instead of a new one.
 
-**Shared pet settings.** `roam`, `play`, `smooth`, `react`, `animate` and `shift_tap` are the same on every device of the Aimon account: a change on one PC or phone (the bubble's 이동 멈춤 / 자유 이동, private settings, or `Aimon.ini`) reaches the others within seconds. A device that signs in to an account takes the account's settings.
+**Shared pet settings.** `roam`, `play`, `smooth`, `react`, `animate`, `shift_tap` and `size` are the same on every device of the Aimon account: a change on one PC or phone (the bubble's 이동 멈춤 / 자유 이동, 아이몬 웹 → 설정, or `Aimon.ini`) reaches the others within seconds. A device that signs in to an account takes the account's settings.
+
+**Size.** `size` is 1 to 5: 60, 80, 100 (3, the default), 125 or 150 percent of her normal size, on the PC and the
+phone alike. Change it on 아이몬 웹 → 설정 → 아이몬 → 크기 (five steps); she is redrawn at once with her feet where they
+were.
 
 In addition, slots 1-9 are mirrored to `vim mouse shortcuts.ini` in
 your Google Drive folder (Drive for desktop: `X:\My Drive`, `X:\내 드라이브` or
@@ -739,9 +747,21 @@ If Windows loses confirmation that it still holds Nyamo, she hides in place. She
 **Summon widget** (2026-12-03): while she is not on this device (another device holds her, she is parked, or nobody
 does), a small orb stays on the screen's side edge: a dark glass circle with a violet-to-teal ring and the active
 Aimon's own standing picture. Hover it on the PC and **이 PC로 소환** slides out (on the phone **이 폰으로 소환** shows for
-a moment when it appears); press it and she teleports over, and the orb fades out as she arrives. Drag it to move it;
+a moment when it appears); press it and she teleports over, and the orb fades out as she arrives. A long press (half a
+second, or a right-click on the PC) opens the tray's menu instead: 이 PC로 / 이 폰으로 소환, 아이몬 웹 열기 and 종료 (on the
+phone 아이몬 종료 turns the pet off). Drag it to move it;
 it settles on the nearer side edge and each device keeps its own place. It stays up while a screen is off, so it is already there when the screen turns on. The PC hides it while a full-screen window
 (a game, a video; a maximized window does not count) is in front and leaves it out of screen recordings.
+
+### 아이몬 웹
+
+The web page (the tray's or bubble's 아이몬 웹, or any browser signed in with Google) has five tabs, a bottom tab bar
+on a phone: **내 아이몬** (the active pet with level, EXP and 전투력, where she is with 소환 for every device, stat
+points, every pet the account owns with 데려오기 and naming), **상점** (coins, items, 코인 내역), **PvP** (rating and
+record; battles open later), **모듈** (the built-in modules, the installed community modules and the community
+directory) and **설정** (아이몬: 크기, 자유 이동, 놀이; 내 기기 with each device's menu; the account). Messages show as a
+short notice at the bottom that goes away by itself. In Korean the app and its pages say **아이몬**; the Android app's
+name follows the phone's language (아이몬 in Korean, Aimon otherwise).
 
 ### Coins and the shop
 
@@ -959,9 +979,9 @@ ones:
 
 ## Tray menu
 
-Right-click Aimon or click the tray icon for **Aimon 이 PC로 소환**, **Aimon 웹 열기**, and **종료**. On an unsigned PC, opening the web entry offers device sign-in.
+Right-click Aimon or click the tray icon (or long-press the summon widget) for **아이몬을 이 PC로 소환**, **아이몬 웹 열기**, and **종료**. On an unsigned PC, opening the web entry offers device sign-in.
 
-Open **Aimon 웹 → 개인 설정** and select the PC to use its device commands. The Vim controls and shortcut editors appear when Vim is enabled.
+Open **아이몬 웹 → 설정 → 내 기기** and open the PC's menu to use its device commands. The Vim controls and shortcut editors appear when Vim is enabled.
 
 - Show click hints (with the configured hotkey)
 - Mouse mode (checked when on)
@@ -977,9 +997,9 @@ Open **Aimon 웹 → 개인 설정** and select the PC to use its device command
 - Reload settings
 - Start with Windows (checked when enabled)
 - Update to latest version (see [Updating](#updating))
-- Tailmon 이 PC로 소환 (bring her here; she teleports from the previous device first; if she is already here but off every monitor, she reappears on screen)
-- Aimon 웹 (the web page: level, stat points, coins and the shop, PvP, where she is, every device's menu)
-- Aimon 계정 (Google sign-in, EXP, coins, the account's devices, 상점)
+- 아이몬을 이 PC로 소환 (bring her here; she teleports from the previous device first; if she is already here but off every monitor, she reappears on screen)
+- 아이몬 웹 (the web page: level, stat points, coins and the shop, PvP, where she is, every device's menu)
+- 아이몬 계정 (Google sign-in, EXP, coins, the account's devices, 상점)
 - 폰으로 보내기 (send Tailmon to the phone; enabled only while this PC holds
   her, see [Tailmon on one device at a time](#tailmon-on-one-device-at-a-time))
 - Schedule shutdown (in 15 or 30 minutes, 1 or 2 hours, or at a time you

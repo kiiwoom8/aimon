@@ -75,10 +75,10 @@ final class Updater {
         PackageInfo info = pm.getPackageArchiveInfo(f.getPath(), 0);
         if (info == null || !c.getPackageName().equals(info.packageName) || info.getLongVersionCode() != latest) {
             f.delete();
-            return "업데이트 파일이 Aimon이 아니에요";
+            return "업데이트 파일이 아이몬이 아니에요";
         }
         if (!pm.canRequestPackageInstalls()) {   // once: Android's "install unknown apps" switch for Aimon
-            note(c, "Aimon 1." + latest + " 업데이트", "탭해서 Aimon의 앱 설치를 허용하면 업데이트돼요",
+            note(c, "아이몬 1." + latest + " 업데이트", "탭해서 아이몬의 앱 설치를 허용하면 업데이트돼요",
                     PendingIntent.getActivity(c, 11, new Intent(c, MainActivity.class).putExtra("update", true)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
             return "업데이트(1." + latest + ")를 받았어요. 앱 설치를 허용하세요.";
@@ -110,7 +110,7 @@ final class Updater {
             long v = i.getLongExtra("version", 0);
             if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                 Intent confirm = i.getParcelableExtra(Intent.EXTRA_INTENT);
-                if (confirm != null) note(c, "Aimon 1." + v + " 업데이트", "탭해서 설치해요",
+                if (confirm != null) note(c, "아이몬 1." + v + " 업데이트", "탭해서 설치해요",
                         PendingIntent.getActivity(c, 12, confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
             } else if (status == PackageInstaller.STATUS_SUCCESS) {
@@ -118,7 +118,7 @@ final class Updater {
                 c.getSystemService(NotificationManager.class).cancel(NOTE_ID);
             } else if (status != PackageInstaller.STATUS_FAILURE_ABORTED) {
                 String msg = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-                note(c, "Aimon 업데이트 실패", msg == null ? "다음 확인 때 다시 시도해요" : msg, null);
+                note(c, "아이몬 업데이트 실패", msg == null ? "다음 확인 때 다시 시도해요" : msg, null);
             }
         }
     }

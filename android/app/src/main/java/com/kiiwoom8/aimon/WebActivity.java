@@ -30,7 +30,7 @@ public final class WebActivity extends Activity {
             return;
         }
         TextView wait = new TextView(this);
-        wait.setText("Aimon 웹을 여는 중…");
+        wait.setText("아이몬 웹을 여는 중…");
         wait.setPadding(48, 48, 48, 48);
         setContentView(wait);
         web = new WebView(this);
@@ -57,7 +57,7 @@ public final class WebActivity extends Activity {
             String url = null, error = null;
             try {
                 url = Account.request(this, Account.ensure(this), "webCode", new JSONArray(), 30000).getString("url");
-                if (!url.startsWith("https://script.google.com/")) { url = null; error = "Aimon 서버 주소가 이상해요."; }
+                if (!url.startsWith("https://script.google.com/")) { url = null; error = "아이몬 서버 주소가 이상해요."; }
                 else if (shop) url += "&p=shop";
             } catch (Exception e) { error = Account.message(e); }
             final String go = url, problem = error;

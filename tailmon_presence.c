@@ -1071,8 +1071,8 @@ void tailmon_presence_on_done(LPARAM lp)
         if (r->has_owner && strcmp(r->owner, g_me) == 0) {
             app_log(L"tailmon: no phone to send her to");
             tray_balloon(L"폰으로 보내기",
-                         L"아직 이 Aimon을 받은 폰이 없어요.\n"
-                         L"폰의 Aimon 앱에서 같은 Google 계정으로 로그인하고 펫을 켜 두면 그다음부터 보낼 수 있어요.");
+                         L"아직 이 아이몬을 받은 폰이 없어요.\n"
+                         L"폰의 아이몬 앱에서 같은 Google 계정으로 로그인하고 펫을 켜 두면 그다음부터 보낼 수 있어요.");
         }
         apply_doc(r, "send");
         break;

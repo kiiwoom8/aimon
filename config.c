@@ -561,6 +561,7 @@ void config_set_defaults(Config *c)
     c->secretary_play = 1;
     c->secretary_smooth = 1;
     c->secretary_shift_tap = 1;
+    c->secretary_size = SECRETARY_SIZE_DEFAULT;
     c->secretary_cross_device = 1;
 
     parse_hotkey(L"Alt+F", &c->hint_hotkey);
@@ -921,6 +922,15 @@ static void process_secretary(Config *c, int line, const WCHAR *key, WCHAR *val)
     }
     if (_wcsicmp(key, L"shift_tap") == 0) {
         apply_bool(&c->secretary_shift_tap, line, key, val);
+        return;
+    }
+    if (_wcsicmp(key, L"size") == 0) {
+        WCHAR *end = NULL;
+        long n = wcstol(val, &end, 10);
+        if (end == val || *end || n < SECRETARY_SIZE_MIN || n > SECRETARY_SIZE_MAX)
+            warn_add(line, L"size \"%ls\" must be 1 to 5 (3 = normal); kept %d", val, c->secretary_size);
+        else
+            c->secretary_size = (int)n;
         return;
     }
     if (_wcsicmp(key, L"cross_device") == 0) {
@@ -1840,6 +1850,9 @@ static void build_default_ini(WCHAR *buf, size_t cch)
             L"smooth = 1\r\n"
             L"; Shift twice opens the shortcuts, in a text field too; 0 = off.\r\n"
             L"shift_tap = 1\r\n"
+            L"; Her size, 1 to 5: 60, 80, 100 (3, normal), 125 or 150 percent. Shared with every device of the\r\n"
+            L"; account; Aimon Web -> settings changes it too.\r\n"
+            L"size = 3\r\n"
                         L"; Set slots 1 to 9 as label | claude or label | https://address.\r\n"
             L"; Shortcuts are shared with your PCs and phone through your Aimon Google account and a Google\r\n"
             L"; Drive folder (Drive for desktop). sync_folder = a folder, or off (no sharing).\r\n"
@@ -2729,11 +2742,13 @@ BOOL config_save_value(const WCHAR *section, const WCHAR *key, const WCHAR *valu
     return ok;
 }
 
-// One [secretary] switch the account syncs (zsync.c "pet"): 0/1, animate also -1 = system.
+// One [secretary] value the account syncs (zsync.c "pet"): 0/1, animate also -1 = system, size 1-5.
 BOOL secretary_save_flag(const WCHAR *key, int value)
 {
-    return save_secretary_line(-1, NULL, key,
-                               value < 0 ? L"system" : value ? L"1" : L"0");
+    WCHAR num[16];
+    _snwprintf(num, 15, L"%d", value);
+    num[15] = 0;
+    return save_secretary_line(-1, NULL, key, value < 0 ? L"system" : num);
 }
 
 // ---------------------------------------------------------------------------

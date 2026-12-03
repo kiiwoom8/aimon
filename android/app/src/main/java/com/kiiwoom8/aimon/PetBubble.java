@@ -27,18 +27,20 @@ import java.util.List;
 
 /* The bubble beside Tailmon when she is tapped: the PC bubble (secretary.c draw_bubble, open_bubble) on the
    phone. Same look, with the PC's 96-dpi pixels as dp: the 226-wide card with its shadow, border and tail,
-   the 바로가기 title, one numbered row per shortcut, the action buttons two to a row, the 165 ms fade and
-   8-pixel slide. Same items in the PC's order: 바로가기 편집, 이동 멈춤 / 자유 이동, PC로 보내기
-   (while this phone holds her and the account has a PC), Aimon 계정. The PC's 이 페이지 추가 is Share → Aimon
-   on the phone (ShareActivity); 다음 화면 needs a second monitor. The PC footer (Tab / Enter / Esc) is
-   keyboard-only. Rule (owner, 2026-11-30): every PC pet option has its phone counterpart, same label and
-   look, in the same change. */
+   the 바로가기 title, one numbered row per shortcut, the action buttons two to a row (an odd last one spans the
+   row, labels centred), the 165 ms fade and 8-pixel slide. Same items in the PC's order: 바로가기 편집, 이동
+   멈춤 / 자유 이동, 화면 녹화 / 녹화 중지 (while the 화면 녹화 module is on), 아이몬 웹, 아이몬 계정, 아이몬 종료.
+   The PC's 이 페이지 추가 is Share → 아이몬 on the phone (ShareActivity); 다음 화면 needs a second monitor. The PC
+   footer (Tab / Enter / Esc) is keyboard-only. PC로 보내기 left 2026-12-03 (Kim: "remove pc로 보내기 and 모바일로
+   보내기 from bubble chat"). Rule (owner, 2026-11-30): every PC pet option has its phone counterpart, same label
+   and look, in the same change. */
 final class PetBubble {
-    static final int EDIT = 1, ROAM = 2, WEB = 3, SEND = 4, ACCOUNT = 5;   // 제자리로 removed 2026-11-30
+    static final int EDIT = 1, ROAM = 2, WEB = 3, RECORD = 4, ACCOUNT = 5, EXIT = 6;   // 제자리로 removed 2026-11-30
 
     interface Host {
         boolean roaming();
-        boolean canSend();
+        boolean recordOn();             // the 화면 녹화 module is on for this account
+        boolean recording();            // a recording runs now (ScreenRecorder)
         void action(int kind);
         void open(int slot, Uri url);   // ShortcutsActivity.open: the owning app, else this slot's own tab
         void shown(boolean open);       // the bubble opened / closed: she holds still while it is open
@@ -221,7 +223,8 @@ final class PetBubble {
             card.addView(empty, ep);
             gap = 12;
         }
-        int[] kinds = host.canSend() ? new int[]{EDIT, ROAM, SEND, WEB, ACCOUNT} : new int[]{EDIT, ROAM, WEB, ACCOUNT};
+        int[] kinds = (host.recordOn() || host.recording())
+                ? new int[]{EDIT, ROAM, RECORD, WEB, ACCOUNT, EXIT} : new int[]{EDIT, ROAM, WEB, ACCOUNT, EXIT};
         LinearLayout line = null;
         for (int i = 0; i < kinds.length; i++) {
             if (i % 2 == 0) {
@@ -233,12 +236,15 @@ final class PetBubble {
             }
             final int kind = kinds[i];
             TextView b = text(label(kind), 12, 0xff47305c, false);
-            b.setGravity(Gravity.CENTER_VERTICAL);
-            b.setPadding(px(7), 0, px(4), 0);
+            b.setGravity(Gravity.CENTER);
+            b.setPadding(px(4), 0, px(4), 0);
             b.setBackground(states(0xffece1f6, 0xffded0f7));
             b.setClickable(true);
             b.setOnClickListener(v -> { dismiss(true); host.action(kind); });
-            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(px(100), px(29));
+            // two to a row; an odd last one spans the row, so both columns end together (Kim 2026-12-03: "equalize
+            // width of menus of bubble chat (currently left side is longer)")
+            boolean alone = i == kinds.length - 1 && i % 2 == 0;
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(px(alone ? 206 : 100), px(29));
             if (i % 2 == 1) bp.leftMargin = px(6);
             line.addView(b, bp);
         }
@@ -248,9 +254,10 @@ final class PetBubble {
         switch (kind) {
             case EDIT: return "바로가기 편집";
             case ROAM: return host.roaming() ? "이동 멈춤" : "자유 이동";
-            case WEB: return "Aimon 웹";
-            case SEND: return "PC로 보내기";
-            default: return "Aimon 계정";
+            case RECORD: return host.recording() ? "녹화 중지" : "화면 녹화";
+            case WEB: return "아이몬 웹";
+            case EXIT: return "아이몬 종료";
+            default: return "아이몬 계정";
         }
     }
 

@@ -63,10 +63,10 @@ static LRESULT CALLBACK pair_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         login_btn = control(hwnd, L"BUTTON", L"", WS_TABSTOP | BS_DEFPUSHBUTTON, PAIR_LOGIN, 20, 190, 250, 30, font);
         control(hwnd, L"BUTTON", L"새로고침", WS_TABSTOP | BS_PUSHBUTTON, PAIR_REFRESH, 330, 190, 90, 30, font);
         summon_btn = control(hwnd, L"BUTTON", L"이 PC로 소환", WS_TABSTOP | BS_PUSHBUTTON, PAIR_SUMMON, 20, 228, 128, 30, font);
-        web_btn = control(hwnd, L"BUTTON", L"Aimon 웹 열기", WS_TABSTOP | BS_PUSHBUTTON, PAIR_WEB, 156, 228, 128, 30, font);
+        web_btn = control(hwnd, L"BUTTON", L"아이몬 웹 열기", WS_TABSTOP | BS_PUSHBUTTON, PAIR_WEB, 156, 228, 128, 30, font);
         shop_btn = control(hwnd, L"BUTTON", L"상점", WS_TABSTOP | BS_PUSHBUTTON, PAIR_SHOP, 292, 228, 128, 30, font);
         control(hwnd, L"STATIC",
-                L"Aimon은 Google 계정으로만 써요. 같은 계정으로 로그인한 PC와 폰이 펫, EXP, 바로가기를 함께 쓰고, "
+                L"아이몬은 Google 계정으로만 써요. 같은 계정으로 로그인한 PC와 폰이 펫, EXP, 바로가기를 함께 쓰고, "
                 L"펫은 한 번에 한 화면에만 나타나요. 로그인하기 전에는 펫이 나오지 않아요.",
                 0, 0, 20, 268, 400, 58, font);
         status_text = control(hwnd, L"STATIC", L"", 0, PAIR_STATUS, 20, 330, 400, 40, font);
@@ -92,11 +92,11 @@ static LRESULT CALLBACK pair_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         case PAIR_WEB:
             aimon_web_open();
-            SetWindowTextW(status_text, L"Aimon 웹을 여는 중...");
+            SetWindowTextW(status_text, L"아이몬 웹을 여는 중...");
             return 0;
         case PAIR_SHOP:   // the web page's shop (server/web.html), the same one the phone opens
             aimon_web_open_at("shop");
-            SetWindowTextW(status_text, L"Aimon 상점을 여는 중...");
+            SetWindowTextW(status_text, L"아이몬 상점을 여는 중...");
             return 0;
         case PAIR_SUMMON:
             tailmon_presence_summon();
@@ -146,7 +146,7 @@ void aimon_pair_open(void)
     top = (mi.rcWork.top + mi.rcWork.bottom - h) / 2;
     if (top < mi.rcWork.top) top = mi.rcWork.top;
     pair_wnd = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT | WS_EX_TOPMOST, PAIR_CLASS,
-                               L"Aimon 계정", style, (mi.rcWork.left + mi.rcWork.right - w) / 2, top,
+                               L"아이몬 계정", style, (mi.rcWork.left + mi.rcWork.right - w) / 2, top,
                                w, h, g_main_wnd, NULL, g_hinst, NULL);
     if (!pair_wnd) return;
     ShowWindow(pair_wnd, SW_SHOW);

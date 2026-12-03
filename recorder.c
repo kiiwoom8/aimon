@@ -1524,7 +1524,7 @@ void recorder_hotkey(HWND front)
     _snwprintf(text, 199, L"&2  창 녹화: %ls", win ? (title[0] ? title : L"(제목 없음)") : L"없음");
     text[199] = 0;
     AppendMenuW(m, MF_STRING | (win ? 0 : MF_GRAYED), RM_WINDOW, text);
-    AppendMenuW(m, MF_STRING, RM_AIMON, L"&3  Aimon만 녹화 (초록 배경)");   // Aimon만 녹화 (초록 배경)
+    AppendMenuW(m, MF_STRING, RM_AIMON, L"&3  아이몬만 녹화 (초록 배경)");   // 아이몬만 녹화 (초록 배경)
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     AppendMenuW(m, MF_STRING, RM_FOLDER, L"녹화 폴더 열기");                  // 녹화 폴더 열기
     GetCursorPos(&pt);

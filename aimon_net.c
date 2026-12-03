@@ -334,7 +334,7 @@ void aimon_net_start(void)
     if (asked || aimon_signed_in()) return;
     asked = TRUE;
     app_log(L"aimon: not signed in with Google; Tailmon waits for the sign-in");
-    tray_balloon(L"Aimon", L"Aimon은 Google 계정으로 로그인해야 써요. 로그인하면 펫, EXP, 바로가기가 PC와 폰에서 함께 이어져요.");
+    tray_balloon(L"아이몬", L"아이몬은 Google 계정으로 로그인해야 써요. 로그인하면 펫, EXP, 바로가기가 PC와 폰에서 함께 이어져요.");
     aimon_pair_open();
 }
 
@@ -669,9 +669,9 @@ void aimon_on_done(LPARAM lp)
         if (!r->ok) {
             WCHAR text[260];
             app_log(L"aimon: web page: %hs", r->why);
-            _snwprintf(text, 260, L"Aimon 웹을 열지 못했어요: %hs", r->why);
+            _snwprintf(text, 260, L"아이몬 웹을 열지 못했어요: %hs", r->why);
             text[259] = 0;
-            tray_balloon(L"Aimon", text);
+            tray_balloon(L"아이몬", text);
         }
         break;
     case AIMON_RES_LOGIN: {
@@ -686,7 +686,7 @@ void aimon_on_done(LPARAM lp)
             _snwprintf(text, 300, L"로그인하지 못했어요: %hs", r->why);
         }
         text[299] = 0;
-        tray_balloon(L"Aimon", text);
+        tray_balloon(L"아이몬", text);
         aimon_pair_logged_in(r->ok, text);
         break;
     }

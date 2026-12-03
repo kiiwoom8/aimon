@@ -75,8 +75,12 @@ typedef struct {
 enum { REACT_NONE, REACT_CLICK, REACT_MENU, REACT_LAND };
 enum { PET_WAIT, PET_TURN, PET_WALK, PET_SETTLE, PET_NAP, PET_GROOM, PET_STRETCH, PET_YAWN,
        PET_REST, PET_WAKE, PET_LOOK, PET_RISE };
-// 제자리로 (BUBBLE_HOME) was removed 2026-11-30 (Kim); 다음 화면 stays.
-enum { BUBBLE_ADD_PAGE, BUBBLE_EDIT, BUBBLE_ROAM, BUBBLE_SCREEN, BUBBLE_PHONE, BUBBLE_WEB, BUBBLE_PAIR, BUBBLE_KINDS };
+// 제자리로 (BUBBLE_HOME) was removed 2026-11-30 (Kim); 다음 화면 stays. 폰으로 보내기 left the bubble
+// 2026-12-03 (Kim: "remove pc로 보내기 and 모바일로 보내기 from bubble chat"; 소환 on the other device does it);
+// 종료 joined it the same day ("implement exit aimon on bubble chat"), and 화면 녹화 / 녹화 중지 while the module is
+// on (the phone records from its bubble, so the PC has the same item; the hotkey stays).
+enum { BUBBLE_ADD_PAGE, BUBBLE_EDIT, BUBBLE_ROAM, BUBBLE_SCREEN, BUBBLE_RECORD, BUBBLE_WEB, BUBBLE_PAIR, BUBBLE_QUIT,
+       BUBBLE_KINDS };
 
 typedef struct {
     HWND window;
@@ -157,6 +161,7 @@ static void swap_step(void);
 // The shown form's canvas width (docs/ANIMATION.md 2: egg 112, baby 128, partner 160). The cell scales with it so an
 // egg or a baby is drawn smaller than the partner, not stretched to the same 184 px cell.
 static int form_canvas = 160;
+static int drawn_size = SECRETARY_SIZE_DEFAULT;   // the [secretary] size the species cell was drawn at
 static POINT pose_clicks[POSE_COUNT];
 static RECT pose_bounds[POSE_COUNT], sprite_bounds;
 static int painted_pose = -1; static int reaction;
@@ -178,6 +183,7 @@ static BYTE bubble_opacity;
 static POINT bubble_painted_at;
 static int rows[SECRETARY_SLOTS], row_count, armed_key, focus_item, selected = -1;
 static int actions[BUBBLE_KINDS], action_count;
+static HWND bubble_front;   // the window in front when the bubble opened (화면 녹화's window recording)
 static HWND page_browser; // the browser in front when the bubble opened
 static UINT page_request;
 // click_pixel and sprite_bounds describe the painted sprite. A blended frame
@@ -996,8 +1002,10 @@ static BOOL draw_sprite(void)
     sample_to = -1;
     measured = FALSE;
     if (species) {
-        // A square cell (the form's canvas) a little larger than the old cat's 164: Nyamo stands 3/4 of it.
-        size = clamp(MulDiv(px(184), form_canvas, 160), 64, MAX_ATLAS_SIZE);
+        // A square cell (the form's canvas) a little larger than the old cat's 164: Nyamo stands 3/4 of it; then
+        // [secretary] size (60-150 %).
+        drawn_size = g_cfg.secretary_size;
+        size = clamp(MulDiv(MulDiv(px(184), SECRETARY_SIZE_PCT(drawn_size), 100), form_canvas, 160), 64, MAX_ATLAS_SIZE);
         if (!make_canvas(&sprite, size, size)) return FALSE;
         // After a rebuild re-open the form showing now (its pack was kept); Nyamo's is the bundled resource.
         if (strcmp(active_form, "nyamo") != 0 && active_pack && active_clips) {
@@ -1159,11 +1167,14 @@ static int actions_y(void) { return 49 + 37 * (row_count ? row_count : 1); }
 static int footer_y(void) { return actions_y() + (action_count + 1) / 2 * 34 + 7; }
 static int bubble_height(void) { return footer_y() + 33; }
 
-// The i-th listed button, two to a row.
+// The i-th listed button, two to a row; an odd last one spans the row, so both columns end together
+// (Kim 2026-12-03: "equalize width of menus of bubble chat (currently left side is longer)").
 static RECT action_rect(int i)
 {
-    int x = (bubble_left ? 16 : 30) + (i % 2) * 106;
+    int left = bubble_left ? 16 : 30;
+    int x = left + (i % 2) * 106;
     int y = actions_y() + (i / 2) * 34;
+    if (i == action_count - 1 && i % 2 == 0) return (RECT){left, y, left + 206, y + 29};
     return (RECT){x, y, x + 100, y + 29};
 }
 
@@ -1173,9 +1184,10 @@ static const WCHAR *action_label(int kind)
     case BUBBLE_ADD_PAGE: return L"이 페이지 추가";
     case BUBBLE_EDIT: return L"바로가기 편집";
     case BUBBLE_ROAM: return g_cfg.secretary_roam ? L"이동 멈춤" : L"자유 이동";
-    case BUBBLE_WEB: return L"Aimon 웹";
-    case BUBBLE_PHONE: return L"폰으로 보내기";
-    case BUBBLE_PAIR: return L"Aimon 계정";
+    case BUBBLE_RECORD: return recorder_running() ? L"녹화 중지" : L"화면 녹화";
+    case BUBBLE_WEB: return L"아이몬 웹";
+    case BUBBLE_PAIR: return L"아이몬 계정";
+    case BUBBLE_QUIT: return L"아이몬 종료";
     default: return L"다음 화면";
     }
 }
@@ -1196,7 +1208,7 @@ static void draw_bubble(void)
     GpSolidFill *brush = NULL;
     GpFontFamily *family = NULL;
     GpFont *regular = NULL, *bold = NULL, *footer_font = NULL;
-    GpStringFormat *format = NULL;
+    GpStringFormat *format = NULL, *center = NULL;
     int shift = bubble_left ? 0 : 14;
     int x = 6 + shift, right = x + 226, bottom = bubble_height() - 8;
     int tip_x = bubble_left ? right + 11 : x - 11;
@@ -1221,9 +1233,12 @@ static void draw_bubble(void)
     if (GdipCreateFont(family, (REAL)px(14), FontStyleRegular, UnitPixel, &regular) != Ok ||
         GdipCreateFont(family, (REAL)px(15), FontStyleBold, UnitPixel, &bold) != Ok ||
         GdipCreateFont(family, (REAL)px(12), FontStyleRegular, UnitPixel, &footer_font) != Ok ||
-        GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &format) != Ok)
+        GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &format) != Ok ||
+        GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &center) != Ok)
         goto done;
     GdipSetStringFormatTrimming(format, StringTrimmingEllipsisCharacter);
+    GdipSetStringFormatTrimming(center, StringTrimmingEllipsisCharacter);
+    GdipSetStringFormatAlign(center, StringAlignmentCenter);   // the buttons' labels, centred like the phone's
     write_text(brush, bold, format, L"\xbc14\xb85c\xac00\xae30", x + 13, 16, 190, 25, 0xff302040);
     for (i = 0; i < row_count; ++i) {
         int slot = rows[i], y = 42 + 37 * i;
@@ -1242,12 +1257,13 @@ static void draw_bubble(void)
     for (i = 0; i < action_count; ++i) {
         RECT box = action_rect(i);
         bubble_focus_box(g, brush, box, row_count + i == focus_item, 0xffece1f6);
-        write_text(brush, footer_font, format, action_label(actions[i]), box.left + 7, box.top + 6,
-                   box.right - box.left - 7, 20, 0xff47305c);
+        write_text(brush, footer_font, center, action_label(actions[i]), box.left + 4, box.top + 6,
+                   box.right - box.left - 8, 20, 0xff47305c);
     }
     write_text(brush, footer_font, format, L"Tab 이동   Enter 선택   Esc 닫기",
                x + 13, footer_y(), 205, 18, 0xff685678);
 done:
+    if (center) GdipDeleteStringFormat(center);
     if (format) GdipDeleteStringFormat(format);
     if (footer_font) GdipDeleteFont(footer_font);
     if (bold) GdipDeleteFont(bold);
@@ -1348,11 +1364,15 @@ static void open_bubble(void)
     actions[action_count++] = BUBBLE_EDIT;
     actions[action_count++] = BUBBLE_ROAM;
     if (GetSystemMetrics(SM_CMONITORS) > 1) actions[action_count++] = BUBBLE_SCREEN;
-    if (tailmon_presence_can_send()) actions[action_count++] = BUBBLE_PHONE;
+    // The 화면 녹화 module: start (record_mode, or its choice menu) or stop, as its hotkey does.
+    if (g_cfg.module_record || recorder_running()) actions[action_count++] = BUBBLE_RECORD;
+    bubble_front = front;
     // The web page: her level, stats, PvP, where she is, every device's menu (aimon_web_open).
     actions[action_count++] = BUBBLE_WEB;
     // The account on the Aimon server: Google sign-in, EXP, devices, link codes (aimon_pair.c).
     actions[action_count++] = BUBBLE_PAIR;
+    // Quit Aimon, as the tray's 종료 (her farewell first).
+    actions[action_count++] = BUBBLE_QUIT;
     width = px(252);
     height = px(bubble_height());
     if (!make_canvas(&speech, width, height)) return;
@@ -1451,11 +1471,14 @@ static void run_bubble_action(int action)
     case BUBBLE_WEB:
         aimon_web_open();
         break;
-    case BUBBLE_PHONE:
-        tailmon_presence_send();
-        break;
     case BUBBLE_PAIR:
         aimon_pair_open();
+        break;
+    case BUBBLE_RECORD:   // the window in front before the bubble opened is the one a window recording takes
+        recorder_hotkey(bubble_front && IsWindow(bubble_front) ? bubble_front : GetForegroundWindow());
+        break;
+    case BUBBLE_QUIT:
+        PostMessageW(g_main_wnd, WM_APP_QUIT, 0, 0);   // main.c: farewell, then quit
         break;
     }
 }
@@ -2931,6 +2954,33 @@ static BOOL is_tailmon_sheet(const WCHAR *path, const WCHAR *name, GpImage *shee
     return match || same_tailmon_pixels(sheet, name);
 }
 
+// [secretary] size changed (this PC, the web page or another device through zsync.c): the cell is drawn again at the
+// new size, the brain keeps going, and the window moves so her ground point stays on the same screen spot.
+static void resize_pet(void)
+{
+    SIZE old_size = sprite.size;
+    int cw = 0, ch = 0, gx = 0, gy = 0;
+    if (!species || !pet_core || !pet) return;
+    tm_core_species_info(pet_core, &cw, &ch, &gx, &gy, NULL, NULL);
+    if (!draw_sprite()) {
+        app_log(L"secretary: could not draw her at size %d", g_cfg.secretary_size);
+        return;
+    }
+    if (cw > 0 && ch > 0) {
+        anchor.x += MulDiv(gx, old_size.cx, cw) - MulDiv(gx, sprite.size.cx, cw);
+        anchor.y += MulDiv(gy, old_size.cy, ch) - MulDiv(gy, sprite.size.cy, ch);
+        clamp_anchor();
+        tm_core_set_position(pet_core, anchor.x, anchor.y);
+    }
+    painted_pose = -1;
+    blend_ms = 0;
+    sample_to = -1;
+    measured = FALSE;
+    tween_free();
+    core_sync_view();
+    app_log(L"secretary: size %d (%d %%)", g_cfg.secretary_size, SECRETARY_SIZE_PCT(g_cfg.secretary_size));
+}
+
 void secretary_config_changed(void)
 {
     const WCHAR *art = g_cfg.secretary_sprite_sheet[0] ? g_cfg.secretary_sprite_sheet : g_cfg.secretary_image;
@@ -2950,7 +3000,10 @@ void secretary_config_changed(void)
     secretary_dismiss();
     update_animation();
     if (pet && use_atlas == atlas && _wcsicmp(image_path, path) == 0 &&
-        memcmp(extra_settings, g_cfg.secretary_extra, sizeof(extra_settings)) == 0) return;
+        memcmp(extra_settings, g_cfg.secretary_extra, sizeof(extra_settings)) == 0) {
+        if (species && drawn_size != g_cfg.secretary_size) resize_pet();
+        return;
+    }
     secretary_shutdown();
     use_atlas = atlas;
     species = tailmon;

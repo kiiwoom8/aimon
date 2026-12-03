@@ -96,14 +96,16 @@ Apps Script answers the POST with a redirect to `script.googleusercontent.com`; 
 
 Documents are per account, 1-32 characters of `a-z 0-9 _ -`, at most 8,000 characters of JSON. In use: `slots`
 (`{slots: {"1": "label | target", ...}, updated, by}`, the 바로가기; Windows merges per slot, three-way, against
-what it last synced); `pet` (since 2026-11-30: `{roam, play, smooth, react, animate, shift_tap, by}`, the pet's
-switches every device follows: 0/1, `animate` also -1 = follow Windows; the PC merges per key, three-way, and on its
-first sync with an account takes the account's values; the phone uses roam and play, writes a key it changes and
-keeps the others; owner: "always sync everything between environment (pc, moble)"); `modules` (since 2026-12-02: `{vim, record, record_hotkey, record_mode, record_audio, record_fps, record_cursor,
+what it last synced); `pet` (since 2026-11-30: `{roam, play, smooth, react, animate, shift_tap, size, by}`, the pet's
+switches every device follows: 0/1, `animate` also -1 = follow Windows, `size` 1-5 (since 2026-12-03: 60/80/100/125/150 %,
+default 3); the PC merges per key, three-way, and on its first sync with an account takes the account's values (a key
+its base record lacks, like `size` on a PC that synced before it existed, also takes the account's value); the phone
+uses roam, play and size, writes a key it changes and keeps the others; the web page changes size, roam and play
+through `setPet`; owner: "always sync everything between environment (pc, moble)"); `modules` (since 2026-12-02: `{vim, record, record_hotkey, record_mode, record_audio, record_fps, record_cursor,
 by}`, Aimon's modules and the screen recorder's settings: 0/1 switches, the hotkey as text such as `"Ctrl+Alt+R"`,
 the mode `ask` / `screen` / `window` / `aimon`, fps 10-60; every PC merges it per key, three-way, into `[modules]` of
-its settings file like `pet`, and the web page's 모듈 card changes one key at a time through `setModules`; the phone
-does not use it); `m-<kind>-<id>` (a device's menu for the web page: `{kind, items: [{id, t, a?, c?, d?, x?} |
+its settings file like `pet`, and the web page's 모듈 tab changes one key at a time through `setModules`; the phone
+reads it from the long poll for its bubble's 화면 녹화 (record, record_mode, record_fps, record_audio)); `m-<kind>-<id>` (a device's menu for the web page: `{kind, items: [{id, t, a?, c?, d?, x?} |
 {s: 1} | {t, c?, k: [...]}]}`, id = the command, t = label, a = shortcut, c = checked, d = disabled, x = asks first,
 k = submenu; the PC publishes its private command menu as it is when it changes and every 10 minutes); `c-<kind>-<id>` (a web
 command for that device: `{item, at, n}`; the device runs it from its long poll, never from the first read after a
@@ -189,10 +191,12 @@ ones are removed when a new one starts) kept in the page's storage. The page cal
 `google.script.run`: `status` (level, EXP, coins, stats, points, power, PvP, presence, devices with their menus),
 `allocate` (stat, n), `shop`, `buy` (item, request id, price), `summon` (device), `command` (device, item),
 `setModules` (an object of `modules` keys: checked one by one, a hotkey must hold Ctrl, Alt or Win, only the given
-keys are written, so a key no PC wrote yet stays each PC's own), `aimons` (the account's Aimons), `select` (id),
+keys are written, so a key no PC wrote yet stays each PC's own), `setPet` (an object of `size` 1-5, `roam`, `play`
+0/1: checked one by one, only the given keys are written into `pet`, the PCs' own keys stay), `aimons` (the account's Aimons), `select` (id),
 `adminSet` (id, form) and `name` (id, name), `adminAdd` (line, form, name) for an admin, `logout`. `status` also gives `modules`, the
-document with the defaults filled in, and `aimon`, the active pet.
-`#c=<code>&p=shop` opens the page at its shop card (the PC's Aimon 계정 -> 상점, the phone's 계정 -> 상점). Levels: from level L to L+1 takes 30 x L exp; each
+document with the defaults filled in, `petSettings` (`{size, roam, play}` of `pet` with the defaults), and `aimon`, the active pet.
+The page has five tabs (2026-12-03): 내 아이몬 (`home`), 상점 (`shop`), PvP (`pvp`), 모듈 (`community`), 설정 (`settings`);
+`#p=<tab>` opens one, so `#c=<code>&p=shop` opens the shop (the PC's 아이몬 계정 -> 상점, the phone's 계정 -> 상점). Levels: from level L to L+1 takes 30 x L exp; each
 level gives 3 stat points (힘 str, 민첩 agi, 지능 int, 체력 vit); power = 10 x level + 3 str + 2 agi + 2 int + 3 vit.
 PvP shows a rating (1000) and record; matches are the next step (docs/ROADMAP.md if present).
 

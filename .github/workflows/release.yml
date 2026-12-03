@@ -67,6 +67,7 @@ jobs:
           node tools/presence_test.mjs
           node tools/community_test.mjs
           node tools/aimon_name_test.mjs
+          node tools/pet_settings_test.mjs
 
       # Every Aimon species meets the animation standard (docs/ANIMATION.md 9); the template is skipped.
       - name: Species animation check

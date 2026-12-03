@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- self-update (Updater.java): install a newer Aimon. On Android 12+ an update needs no dialog only when Aimon
          also holds UPDATE_PACKAGES_WITHOUT_USER_ACTION (normal permission, granted at install); without it Android
@@ -14,13 +16,13 @@
     <queries>
         <intent><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="https"/></intent>
     </queries>
-    <application android:label="Aimon" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
+    <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="false">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
         <!-- the Aimon web page (status, stats, PvP, every device's menu), signed in with a one-time code -->
-        <activity android:name=".WebActivity" android:exported="false" android:label="Aimon 웹"
+        <activity android:name=".WebActivity" android:exported="false" android:label="@string/web_name"
             android:configChanges="orientation|screenSize|keyboardHidden"/>
         <activity android:name=".ShortcutsActivity" android:exported="false" android:excludeFromRecents="true"
             android:taskAffinity="com.kiiwoom8.aimon.shortcuts" android:theme="@android:style/Theme.Material.Light.Dialog.Alert"/>
@@ -28,16 +30,23 @@
             android:taskAffinity="com.kiiwoom8.aimon.shortcuts" android:windowSoftInputMode="adjustResize"/>
         <!-- Share → Aimon: the PC bubble's 이 페이지 추가 on the phone -->
         <activity android:name=".ShareActivity" android:exported="true" android:excludeFromRecents="true"
-            android:label="Aimon 바로가기에 추가" android:noHistory="true"
+            android:label="@string/share_name" android:noHistory="true"
             android:taskAffinity="com.kiiwoom8.aimon.share" android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
         </activity>
         <service android:name=".TailmonService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-enabled interactive pet drawn over other apps"/>
         </service>
+        <!-- screen recording (ScreenRecorder): the invisible front asks for the mode, the mic and the capture consent -->
+        <activity android:name=".RecordActivity" android:exported="false" android:excludeFromRecents="true"
+            android:taskAffinity="com.kiiwoom8.aimon.record" android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:configChanges="orientation|screenSize|keyboardHidden"/>
+        <service android:name=".ScreenRecorder" android:exported="false" android:foregroundServiceType="mediaProjection|specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Records the user's pet on a green background, started by the user"/>
+        </service>
         <receiver android:name=".Updater$Done" android:exported="false"/>
         <!-- the home-screen widget (launcher widget list): her picture, a tap summons her here -->
-        <receiver android:name=".HomeWidget" android:exported="true" android:label="Aimon 소환">
+        <receiver android:name=".HomeWidget" android:exported="true" android:label="@string/summon_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/aimon_home_widget_info"/>
         </receiver>

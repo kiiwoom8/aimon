@@ -1,4 +1,5 @@
 <script>
+var VIEWS = ['home', 'shop', 'pvp', 'community', 'settings'];   // the tabs: 내 아이몬, 상점, PvP, 모듈, 설정
 var selectedView = 'home';
 var library = null, readSerial = 0, writing = false, fetching = false;
 var draftId = '', baseVersion = 0, pendingActions = {};
@@ -12,10 +13,12 @@ function clearCommunity() {
   selectedView = 'home';
 }
 function selectView(view, focus) {
+  if (VIEWS.indexOf(view) < 0) view = 'home';
   selectedView = view;
-  ['home','community','settings'].forEach(function (id) {
+  VIEWS.forEach(function (id) {
     $(id).hidden = id !== view;
     var button = document.querySelector('nav [data-view="' + id + '"]');
+    if (!button) return;
     if (id === view) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   });
@@ -23,7 +26,7 @@ function selectView(view, focus) {
     $(view + 'Title').focus({preventScroll:true});
     window.scrollTo(0, 0);
   }
-  if (view !== 'home' && token && !writing) loadLibrary();
+  if (view === 'community' && token && !writing) loadLibrary();
 }
 
 function requestId() {
@@ -35,9 +38,11 @@ function loadLibrary() {
   if (fetching || writing) return;
   fetching = true;
   var serial = ++readSerial;
-  if (!library) {
-    $('catalogNote').textContent = '모듈을 불러오는 중…';
-    $('installed').textContent = '설치한 모듈을 불러오는 중…';
+  if (!library) {   // a loading shimmer, not text (Kim: "show modern loading screen")
+    $('catalogNote').textContent = '';
+    var skel = '<div class="release"><div class="skel" style="height:96px"></div></div>';
+    $('catalog').innerHTML = skel + skel; $('catalog')._rendered = null;
+    $('installed').innerHTML = skel; $('installed')._rendered = null;
   }
   call('communityList', [], function (result) {
     if (readSerial !== serial) return;
@@ -47,7 +52,8 @@ function loadLibrary() {
     fetching = false;
     if (!library) {
       $('catalogNote').textContent = '모듈을 불러오지 못했어요. 새로고침으로 다시 시도하세요.';
-      $('installed').innerHTML = '<button data-reload-library>다시 불러오기</button>';
+      $('catalog').replaceChildren(); $('catalog')._rendered = null;
+      $('installed').innerHTML = '<button class="btn sm" data-reload-library>다시 불러오기</button>'; $('installed')._rendered = null;
     }
   });
 }
@@ -127,7 +133,7 @@ function installedCard(m) {
     '<div class="actions">' + moduleButton('remove',m,'설치 해제') + '</div></article>';
 }
 function drawCountdowns() {
-  if (selectedView !== 'settings' || !token || document.hidden) return;
+  if (selectedView !== 'community' || !token || document.hidden) return;
   $('installed').querySelectorAll('[data-deadline]').forEach(function (clock) {
     var deadline = Number(clock.dataset.deadline);
     var seconds = deadline ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) : Number(clock.dataset.duration);
@@ -148,7 +154,7 @@ function drawCatalog() {
 }
 function drawLibrary() {
   drawCatalog();
-  stableHtml('installed', library.installed.map(installedCard).join('') || '<p class="mute">아직 설치한 모듈이 없어요.</p>');
+  stableHtml('installed', library.installed.map(installedCard).join('') || '<p class="mute">아직 설치한 모듈이 없어요. 아래 커뮤니티에서 골라 보세요.</p>');
   drawCountdowns();
 }
 
@@ -231,7 +237,7 @@ function clickModule(button) {
     var module = library.modules.find(function (x) { return x.id === id && x.version === version && x.mine; });
     if (module) openPublisher(module);
   } else if (button.dataset.moduleAction === 'install') {
-    saveLibrary('communityInstall',[id,version],'개인 설정에 설치했어요.');
+    saveLibrary('communityInstall',[id,version],'설치했어요.');
   } else if (button.dataset.moduleAction === 'remove') {
     if (confirm('이 모듈을 제거하고 내 타이머와 카운터를 초기화할까요?'))
       saveLibrary('communityRemove',[id],'설치를 해제했어요.');
@@ -253,5 +259,5 @@ $('catalogSearch').addEventListener('input', drawCatalog);
 $('catalogSort').addEventListener('change', drawCatalog);
 $('publisher').addEventListener('submit', publishDraft);
 setInterval(drawCountdowns, 500);
-setInterval(function () { if (!document.hidden && token && selectedView !== 'home') loadLibrary(); }, 30000);
+setInterval(function () { if (!document.hidden && token && selectedView === 'community') loadLibrary(); }, 30000);
 </script>

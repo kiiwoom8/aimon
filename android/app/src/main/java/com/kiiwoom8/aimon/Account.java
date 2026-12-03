@@ -97,11 +97,11 @@ final class Account {
 
     static String message(Exception e) {
         String text = String.valueOf(e.getMessage());
-        if (text.startsWith("login:")) return "Google 계정으로 로그인하세요. Aimon은 로그인해야 써요.";
+        if (text.startsWith("login:")) return "Google 계정으로 로그인하세요. 아이몬은 로그인해야 써요.";
         if (text.startsWith("not_found:")) return "로그인이 만료됐어요. 다시 로그인하세요.";
         if (text.startsWith("busy:")) return "잠시 후 다시 시도하세요.";
         if (text.startsWith("auth:")) return "이 폰의 로그인이 풀렸어요. Google 계정으로 다시 로그인하세요.";
-        return "Aimon 서버에 연결하지 못했어요. 인터넷 연결을 확인하세요.";
+        return "아이몬 서버에 연결하지 못했어요. 인터넷 연결을 확인하세요.";
     }
 
     /** The account's pet switches (document `pet`: roam, play, smooth, react, animate, shift_tap; docs/SERVER.md),
@@ -118,6 +118,20 @@ final class Account {
         JSONObject value = doc.optJSONObject("value");
         cache.edit().putString("pet", value == null ? "{}" : value.toString()).putLong("petSeq", doc.optLong("seq")).apply();
         return true;
+    }
+
+    /** The account's modules (document `modules`: vim, record, record_mode, record_fps, record_audio, ...;
+     *  docs/SERVER.md "Modules"), as the last long poll had them; {} before the first */
+    static JSONObject modules(Context c) {
+        try { return new JSONObject(cache(c).getString("modules", "{}")); } catch (Exception e) { return new JSONObject(); }
+    }
+
+    static synchronized void storeModules(Context c, Id id, JSONObject doc) {
+        if (!id.device.equals(device(c))) return;
+        SharedPreferences cache = cache(c);
+        if (doc.optLong("seq") < cache.getLong("modulesSeq", 0)) return;
+        JSONObject value = doc.optJSONObject("value");
+        cache.edit().putString("modules", value == null ? "{}" : value.toString()).putLong("modulesSeq", doc.optLong("seq")).apply();
     }
 
     static synchronized void storeSlots(Context c, Id id, JSONObject doc) {

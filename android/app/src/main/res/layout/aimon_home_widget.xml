@@ -15,7 +15,7 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:adjustViewBounds="true"
-        android:contentDescription="Aimon"
+        android:contentDescription="@string/app_name"
         android:scaleType="fitCenter" />
 
     <TextView

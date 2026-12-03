@@ -1,1 +1,10 @@
-<resources><string name="home_widget_description">Aimon: 탭하면 이 폰으로 소환</string><string name="api_url" translatable="false">https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec</string></resources>
+<resources>
+    <!-- System-visible names: English by default, Korean in values-ko (Kim 2026-12-03: "in korean environment,
+         translate Aimon into 아이몬"). The app's own screens are Korean and say 아이몬 directly. -->
+    <string name="app_name">Aimon</string>
+    <string name="web_name">Aimon Web</string>
+    <string name="share_name">Add to Aimon shortcuts</string>
+    <string name="summon_name">Summon Aimon</string>
+    <string name="home_widget_description">Aimon: tap to summon her to this phone</string>
+    <string name="api_url" translatable="false">https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec</string>
+</resources>

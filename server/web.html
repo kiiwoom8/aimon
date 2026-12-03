@@ -3,218 +3,448 @@
 <head>
 <base target="_top">
 <meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0&icon_names=account_circle,add,bolt,check_circle,close,computer,directions_walk,edit,egg,emoji_events,expand_more,extension,history,keyboard,lock,logout,near_me,open_in_new,pets,refresh,search,settings,smartphone,sports_esports,storefront,swords,toll,videocam&display=block">
 <style>
-  :root { --bg:#f4f5f7; --card:#fff; --ink:#1d2129; --mute:#6b7280; --line:#e5e7eb; --acc:#2563eb; --acc2:#dbeafe; --ok:#16a34a; --warn:#b45309; }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg:#111318; --card:#1a1d24; --ink:#e8eaee; --mute:#9aa1ad; --line:#2a2f39; --acc:#60a5fa; --acc2:#1e3a5f; --ok:#4ade80; --warn:#fbbf24; }
+  /* 아이몬 웹 (2026-12-03 redesign, Kim: "modernize aimon web ui. it's too ai slop"): neutral surfaces, one teal
+     accent, no gradients or glow, compact type (Pretendard), icons from Material Symbols, bottom tab bar on phones. */
+  :root {
+    color-scheme: light;
+    --bg:#f4f5f7; --surface:#fff; --surface-2:#eef0f3; --ink:#101216; --ink-2:#5b6270; --ink-3:#8a909b;
+    --line:rgba(16,18,22,.09); --acc:#0b8f80; --acc-ink:#fff; --acc-soft:rgba(11,143,128,.1);
+    --ok:#15803d; --warn:#b45309; --bad:#c2410c; --gold:#b7791f;
+    --r-lg:18px; --r-md:12px; --r-sm:9px;
+    --shadow:0 1px 2px rgba(16,18,22,.04), 0 6px 24px -12px rgba(16,18,22,.12);
+    --tabbar:64px;
   }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui,-apple-system,"Malgun Gothic",sans-serif; }
-  main { max-width:720px; margin:0 auto; padding:16px; }
-  h1 { font-size:22px; margin:4px 0 12px; display:flex; align-items:center; gap:8px; }
-  h1 small { font-size:13px; color:var(--mute); font-weight:400; margin-left:auto; }
-  h2 { font-size:16px; margin:0 0 10px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:12px; }
-  .row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
-  .mute { color:var(--mute); font-size:13px; }
-  .big { font-size:28px; font-weight:700; }
-  .bar { height:10px; background:var(--line); border-radius:6px; overflow:hidden; flex:1; min-width:120px; }
-  .bar > i { display:block; height:100%; background:var(--acc); }
-  button { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:6px 12px; cursor:pointer; }
-  button.p { background:var(--acc); border-color:var(--acc); color:#fff; }
-  button:disabled { opacity:.45; cursor:default; }
-  .stats { display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:8px; }
-  .stat { border:1px solid var(--line); border-radius:10px; padding:8px 10px; display:flex; align-items:center; justify-content:space-between; }
-  .stat b { font-size:20px; }
-  .dev { border-top:1px solid var(--line); padding:10px 0; }
-  .dev:first-of-type { border-top:0; }
-  .tag { font-size:12px; padding:1px 8px; border-radius:10px; background:var(--acc2); color:var(--ink); }
-  .here { color:var(--ok); font-weight:600; }
-  .menu { margin-top:8px; display:flex; flex-direction:column; gap:4px; }
-  .menu button { text-align:left; display:flex; justify-content:space-between; gap:8px; }
-  .menu .chk::before { content:"✓ "; color:var(--ok); }
-  .menu .sub { margin-left:14px; display:flex; flex-direction:column; gap:4px; }
-  .menu .subt { font-size:13px; color:var(--mute); margin-top:4px; }
-  .menu hr { border:0; border-top:1px solid var(--line); width:100%; margin:4px 0; }
-  .accel { color:var(--mute); font-size:12px; }
-  details summary { cursor:pointer; color:var(--acc); font-size:14px; margin-top:6px; }
-  #msg { min-height:20px; font-size:14px; color:var(--warn); }
-  #login { text-align:center; padding:40px 16px; }
-  .item { border-top:1px solid var(--line); padding:10px 0; display:flex; align-items:center; gap:10px; }
-  .item:first-child { border-top:0; }
-  .item .what { flex:1; min-width:0; }
-  .item .why { color:var(--warn); font-size:13px; }
-  .led { display:grid; grid-template-columns:auto 1fr auto auto; gap:2px 12px; font-size:13px; margin-top:6px; }
-  .plus { color:var(--ok); text-align:right; } .minus { color:var(--warn); text-align:right; }
-  .mod { border-top:1px solid var(--line); padding:10px 0; }
-  .mod:first-of-type { border-top:0; }
-  .mod .head { display:flex; align-items:center; gap:10px; }
-  .mod .head .what { flex:1; min-width:0; }
-  .aim { border-top:1px solid var(--line); padding:10px 0; }
-  .aim:first-child { border-top:0; }
-  .aim .top { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-  .aim .top .what { flex:1; min-width:0; }
-  .aim .top .what b { font-size:16px; }
-  .aim.here .top .what b { color:var(--ok); }
-  .aim .row2 { display:flex; align-items:center; gap:10px; margin-top:6px; }
-  .aim .row2 .bar { flex:1; }
-  .aim select { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:3px 6px; }
-  .addrow { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:10px; font-size:14px; }
-  .addrow input { flex:1 1 110px; width:auto; min-width:0; }
-  .aim .acts { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
-  .aim .acts button { font-size:13px; min-height:32px; padding:3px 10px; }
-  #nameDlg { border:1px solid var(--line); border-radius:16px; background:var(--card); color:var(--ink); padding:20px; width:min(92vw,380px); }
-  #nameDlg::backdrop { background:rgba(0,0,0,.45); }
-  #nameDlg h3 { margin:0 0 12px; font-size:17px; }
-  #nameDlg label { display:block; font-size:13px; margin:10px 0 4px; }
-  #nameDlg select, #nameDlg input { width:100%; box-sizing:border-box; font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:9px 10px; }
-  #nameDlg .hint { font-size:13px; margin-top:8px; }
-  #nameDlg .err { color:var(--warn); font-size:13px; min-height:1.2em; margin-top:6px; }
-  #nameDlg .btns { display:flex; justify-content:flex-end; gap:8px; margin-top:12px; }
-  .addrow select { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:4px 8px; justify-self:start; }
-  .opts { display:grid; grid-template-columns:auto 1fr; gap:8px 12px; align-items:center; margin:10px 0 0 2px; font-size:14px; }
-  .opts select, .opts .keybtn { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:4px 8px; justify-self:start; }
-  .keybtn.wait { border-color:var(--acc); color:var(--acc); }
-  .sw { position:relative; width:44px; height:26px; flex:none; }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --bg:#0b0c0f; --surface:#15171c; --surface-2:#1d2027; --ink:#f1f3f6; --ink-2:#a2a9b5; --ink-3:#6f7682;
+      --line:rgba(255,255,255,.08); --acc:#3fd3c0; --acc-ink:#04201c; --acc-soft:rgba(63,211,192,.13);
+      --ok:#4ade80; --warn:#fbbf24; --bad:#fb923c; --gold:#f6c453;
+      --shadow:0 1px 2px rgba(0,0,0,.3);
+    }
+  }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  html { -webkit-text-size-adjust:100%; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 "Pretendard Variable",Pretendard,-apple-system,"Malgun Gothic",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased; font-feature-settings:"tnum" 0; }
+  .num, .big, output { font-variant-numeric:tabular-nums; }
+  h1, h2, h3 { margin:0; letter-spacing:-.02em; line-height:1.25; }
+  p { margin:6px 0; }
+  a { color:var(--acc); }
+  .ms { font-family:"Material Symbols Rounded"; font-weight:normal; font-style:normal; font-size:20px; line-height:1; letter-spacing:normal;
+    text-transform:none; display:inline-block; white-space:nowrap; direction:ltr; width:1em; overflow:hidden; flex:none;
+    font-variation-settings:"FILL" 0,"wght" 450,"opsz" 24; -webkit-font-smoothing:antialiased; user-select:none; }
+  html:not(.icons) .ms { visibility:hidden; }
+  .ms.fill { font-variation-settings:"FILL" 1,"wght" 500,"opsz" 24; }
+  .mute { color:var(--ink-2); font-size:13px; }
+  .faint { color:var(--ink-3); font-size:12px; }
+
+  /* ---------- top bar and tabs ---------- */
+  .top { position:sticky; top:0; z-index:20; background:color-mix(in srgb, var(--bg) 82%, transparent);
+    backdrop-filter:saturate(1.4) blur(14px); -webkit-backdrop-filter:saturate(1.4) blur(14px); border-bottom:1px solid var(--line); }
+  .top-in { max-width:880px; margin:0 auto; height:56px; padding:0 16px; display:flex; align-items:center; gap:12px; }
+  .brand { font-size:18px; font-weight:800; letter-spacing:-.03em; display:flex; align-items:center; gap:7px; }
+  .brand .dot { width:10px; height:10px; border-radius:50%; background:var(--acc); }
+  .top .spacer { flex:1; }
+  .pill { display:inline-flex; align-items:center; gap:5px; height:32px; padding:0 12px 0 9px; border-radius:16px; border:1px solid var(--line);
+    background:var(--surface); color:var(--ink); font:inherit; font-size:13px; font-weight:650; cursor:pointer; }
+  .pill .ms { font-size:18px; color:var(--gold); }
+  nav.tabs { display:flex; gap:2px; }
+  nav.tabs button { display:flex; align-items:center; gap:6px; height:36px; padding:0 12px; border:0; border-radius:10px; background:transparent;
+    color:var(--ink-2); font:inherit; font-size:14px; font-weight:600; cursor:pointer; }
+  nav.tabs button:hover { color:var(--ink); background:var(--surface-2); }
+  nav.tabs button[aria-current="page"] { color:var(--ink); background:var(--surface-2); }
+  nav.tabs button[aria-current="page"] .ms { color:var(--acc); font-variation-settings:"FILL" 1,"wght" 500,"opsz" 24; }
+  @media (max-width:759px) {
+    /* a blurred header would be the fixed tab bar's containing block: plain on phones */
+    .top { backdrop-filter:none; -webkit-backdrop-filter:none; background:var(--bg); }
+    nav.tabs { position:fixed; left:0; right:0; bottom:0; z-index:30; height:calc(var(--tabbar) + env(safe-area-inset-bottom));
+      padding:6px 6px env(safe-area-inset-bottom); background:color-mix(in srgb, var(--surface) 92%, transparent);
+      backdrop-filter:saturate(1.4) blur(16px); -webkit-backdrop-filter:saturate(1.4) blur(16px); border-top:1px solid var(--line); gap:0; }
+    nav.tabs button { flex:1; flex-direction:column; justify-content:center; gap:2px; height:52px; padding:0; font-size:11px; border-radius:12px; }
+    nav.tabs button:hover, nav.tabs button[aria-current="page"] { background:transparent; }
+    nav.tabs button .ms { font-size:24px; }
+    main { padding-bottom:calc(var(--tabbar) + 28px + env(safe-area-inset-bottom)) !important; }
+  }
+
+  /* ---------- layout ---------- */
+  main { max-width:880px; margin:0 auto; padding:20px 16px 48px; }
+  .view { animation:enter .18s ease-out; }
+  @keyframes enter { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }
+  .page-title { font-size:24px; font-weight:800; margin:4px 2px 16px; outline:none; }
+  .stack { display:flex; flex-direction:column; gap:12px; }
+  .grid2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:start; }
+  @media (max-width:759px) { .grid2 { grid-template-columns:1fr; } }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:var(--r-lg); padding:18px; box-shadow:var(--shadow); min-width:0; }
+  .card-head { display:flex; align-items:center; gap:8px; margin-bottom:12px; min-height:28px; }
+  .card-head h2 { font-size:16px; font-weight:750; }
+  .card-head .grow { flex:1; }
+  .chip { display:inline-flex; align-items:center; gap:4px; height:24px; padding:0 9px; border-radius:12px; background:var(--surface-2);
+    color:var(--ink-2); font-size:12px; font-weight:650; white-space:nowrap; }
+  .chip.acc { background:var(--acc-soft); color:var(--acc); }
+  .chip .ms { font-size:15px; }
+  .row { display:flex; align-items:center; gap:10px; min-width:0; }
+  .row .grow { flex:1; min-width:0; }
+  .list > * + * { border-top:1px solid var(--line); }
+  .item { display:flex; align-items:center; gap:12px; padding:12px 0; min-width:0; }
+  .list > .item:first-child { padding-top:2px; }
+  .list > .item:last-child { padding-bottom:2px; }
+  .item .grow { flex:1; min-width:0; }
+  .item b { font-weight:650; }
+  .ellipsis { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+  /* ---------- buttons and inputs ---------- */
+  button { font:inherit; color:inherit; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; height:36px; padding:0 14px; border-radius:10px;
+    border:1px solid var(--line); background:var(--surface); color:var(--ink); font-size:14px; font-weight:650; cursor:pointer;
+    white-space:nowrap; text-decoration:none; transition:background .12s, border-color .12s, transform .06s; }
+  .btn:hover:not(:disabled) { background:var(--surface-2); }
+  .btn:active:not(:disabled) { transform:scale(.97); }
+  .btn.p { background:var(--acc); border-color:transparent; color:var(--acc-ink); }
+  .btn.p:hover:not(:disabled) { background:color-mix(in srgb, var(--acc) 88%, var(--ink)); }
+  .btn.ghost { border-color:transparent; background:transparent; color:var(--ink-2); }
+  .btn.ghost:hover:not(:disabled) { background:var(--surface-2); color:var(--ink); }
+  .btn.sm { height:30px; padding:0 11px; font-size:13px; border-radius:9px; }
+  .btn.icon { width:36px; padding:0; }
+  .btn.sm.icon { width:30px; }
+  .btn .ms { font-size:18px; }
+  .btn:disabled { opacity:.45; cursor:default; }
+  :focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+  input:not([type="checkbox"]), textarea, select { font:inherit; color:var(--ink); background:var(--surface-2); border:1px solid transparent;
+    border-radius:10px; padding:9px 12px; width:100%; min-width:0; }
+  input:focus, textarea:focus, select:focus { outline:none; border-color:var(--acc); background:var(--surface); }
+  textarea { resize:vertical; }
+  .sw { position:relative; width:42px; height:24px; flex:none; display:inline-block; }
   .sw input { opacity:0; width:0; height:0; position:absolute; }
-  .sw span { position:absolute; inset:0; background:var(--line); border-radius:13px; transition:background .15s; cursor:pointer; }
-  .sw span::before { content:""; position:absolute; width:20px; height:20px; left:3px; top:3px; background:#fff; border-radius:50%; transition:transform .15s; box-shadow:0 1px 2px rgba(0,0,0,.3); }
-  .sw input:checked + span { background:var(--acc); }
+  .sw span { position:absolute; inset:0; background:var(--surface-2); border:1px solid var(--line); border-radius:12px; transition:background .15s; cursor:pointer; }
+  .sw span::before { content:""; position:absolute; width:18px; height:18px; left:2px; top:2px; background:#fff; border-radius:50%;
+    transition:transform .15s; box-shadow:0 1px 3px rgba(0,0,0,.25); }
+  .sw input:checked + span { background:var(--acc); border-color:transparent; }
   .sw input:checked + span::before { transform:translateX(18px); }
   .sw input:disabled + span { opacity:.5; cursor:default; }
+  .sw input:focus-visible + span { outline:2px solid var(--acc); outline-offset:2px; }
 
-  :root { color-scheme:light; --bg:#f5f4f8; --card:#fff; --ink:#242039; --mute:#625e73; --line:#dfdce7; --acc:#5940a5; --acc2:#eee9fa; --ok:#216b51; --warn:#925000; }
-  @media (prefers-color-scheme:dark) {
-    :root { color-scheme:dark; --bg:#17151d; --card:#211e2a; --ink:#f1eef7; --mute:#b1aabd; --line:#413b4c; --acc:#cab6ff; --acc2:#383046; --ok:#80d4ad; --warn:#ffcc84; }
+  /* ---------- 내 아이몬 ---------- */
+  .pet { display:grid; grid-template-columns:132px 1fr; gap:18px; align-items:center; }
+  .pet .pic { width:132px; height:132px; border-radius:24px; background:var(--surface-2); display:grid; place-items:center; overflow:hidden; }
+  .pet .pic img { width:118%; height:118%; object-fit:contain; margin-top:8%; }
+  .pet .pic .ms { font-size:56px; color:var(--ink-3); }
+  .pet .name { font-size:26px; font-weight:800; letter-spacing:-.03em; }
+  .pet .chips { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 12px; }
+  .bar { height:6px; background:var(--surface-2); border-radius:3px; overflow:hidden; }
+  .bar > i { display:block; height:100%; background:var(--acc); border-radius:3px; transition:width .4s ease; }
+  .pet .expline { display:flex; justify-content:space-between; gap:8px; margin-top:6px; }
+  @media (max-width:420px) {
+    .pet { grid-template-columns:96px 1fr; gap:14px; }
+    .pet .pic { width:96px; height:96px; border-radius:20px; }
+    .pet .name { font-size:22px; }
   }
-  [hidden] { display:none !important; }
-  body { font-family:"Inter","Malgun Gothic",system-ui,sans-serif; }
-  main { max-width:1000px; padding:clamp(16px,4vw,40px); margin:auto; }
-  h1 { font-size:30px; letter-spacing:-.055em; color:var(--ink); margin:0 0 18px; }
-  h1 small { letter-spacing:normal; word-break:break-all; text-align:right; }
-  h2, h3 { letter-spacing:-.035em; line-height:1.3; }
-  h2 { font-size:18px; } h3 { margin:0; font-size:17px; }
-  h2.page-title { font-size:clamp(25px,4vw,38px); margin:24px 0 18px; }
-  section, article, .what, .dev, .tag { min-width:0; overflow-wrap:anywhere; }
-  .card { padding:clamp(16px,3vw,24px); border-radius:18px; margin-bottom:14px; }
-  .row { gap:8px 12px; } p { margin:8px 0; }
-  .actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-  nav { display:flex; border-bottom:1px solid var(--line); gap:clamp(2px,2vw,20px); }
-  nav button { border:0; border-radius:0; background:transparent; border-bottom:3px solid transparent; font-weight:650; padding:10px 5px; color:var(--mute); }
-  nav button[aria-current="page"] { border-color:var(--acc); color:var(--acc); }
-  button,.button { min-height:40px; line-height:1.35; }
-  button:hover:not(:disabled), .button:hover { border-color:var(--acc); }
-  :focus-visible,.sw input:focus-visible + span { outline:3px solid var(--acc); outline-offset:3px; }
-  .button { display:inline-flex; align-items:center; text-decoration:none; color:var(--acc); font-weight:600; padding:8px 12px; border:1px solid var(--line); border-radius:8px; }
-  button.p,.button.p { background:#5c419d; color:white; border-color:#5c419d; }
-  .tag { font-size:12px; font-weight:650; padding:3px 9px; }
-  .panel-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; align-items:start; }
-  .panel-grid > .card { margin:0; }
-  .hero { display:flex; align-items:center; justify-content:space-between; gap:12px; background:linear-gradient(112deg,#302643,#584574); color:#fff; border:0; }
-  .hero .big { font-size:clamp(28px,5vw,46px); letter-spacing:-.05em; }
-  .hero .mute { color:#e4ddf2; } .hero .tag { color:#fff; background:#65557b; }
-  .hero img { width:clamp(84px,20vw,160px); height:auto; object-fit:contain; }
-  .hero-content { flex:1; min-width:0; } .hero .bar { min-width:0; max-width:390px; margin:12px 0 4px; height:6px; background:#726381; } .hero .bar > i { display:block; height:100%; background:#e4c4ff; }
-  #msg:not(:empty) { border-left:3px solid var(--acc); padding:6px 10px; margin:8px 0; } #msg:empty { min-height:0; }
-  .section-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }
-  .section-head h2,.section-head h3 { margin:0; }
-  .catalog-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr)); gap:12px; }
-  .release { display:flex; flex-direction:column; border:1px solid var(--line); border-radius:12px; padding:16px; gap:8px; }
-  .release .actions { margin-top:auto; padding-top:8px; } .release p { margin:0; }
-  .release-list { margin:6px 0 0; padding:0 0 0 20px; }
-  .release-list small { display:block; color:var(--mute); overflow-wrap:anywhere; }
+  .where { display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:var(--r-md); background:var(--surface-2); margin-bottom:6px; }
+  .live { width:9px; height:9px; border-radius:50%; background:var(--ink-3); flex:none; }
+  .live.on { background:var(--ok); box-shadow:0 0 0 0 color-mix(in srgb, var(--ok) 45%, transparent); animation:live 2s infinite; }
+  .live.rest { background:var(--warn); }
+  @keyframes live { 0% { box-shadow:0 0 0 0 color-mix(in srgb, var(--ok) 45%, transparent); } 70% { box-shadow:0 0 0 7px transparent; } 100% { box-shadow:0 0 0 0 transparent; } }
+  .dev-ico { width:36px; height:36px; border-radius:10px; background:var(--surface-2); display:grid; place-items:center; flex:none; color:var(--ink-2); }
+  .stats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .stat { display:flex; align-items:center; gap:8px; padding:10px 10px 10px 12px; border-radius:var(--r-md); background:var(--surface-2); min-width:0; }
+  .stat .grow { flex:1; min-width:0; }
+  .stat .k { font-size:12px; color:var(--ink-2); font-weight:600; }
+  .stat .v { font-size:20px; font-weight:800; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+  .thumb { width:48px; height:48px; border-radius:14px; background:var(--surface-2); display:grid; place-items:center; overflow:hidden; flex:none; }
+  .thumb img { width:120%; height:120%; object-fit:contain; margin-top:10%; }
+  .thumb .ms { font-size:24px; color:var(--ink-3); }
+  .aim.cur .thumb { box-shadow:inset 0 0 0 2px var(--acc); }
+  .aim .mini { display:flex; align-items:center; gap:8px; margin-top:4px; }
+  .aim .mini .bar { flex:1; max-width:160px; height:4px; }
+  .admin { margin-top:14px; padding-top:12px; border-top:1px dashed var(--line); }
+  .admin select { width:auto; padding:6px 10px; }
+  .addrow { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:10px; }
+  .addrow select, .addrow input { width:auto; flex:1 1 110px; }
+
+  /* ---------- 상점 ---------- */
+  .balance { display:flex; align-items:center; gap:14px; }
+  .coin { width:48px; height:48px; border-radius:16px; display:grid; place-items:center; background:color-mix(in srgb, var(--gold) 16%, transparent); color:var(--gold); flex:none; }
+  .coin .ms { font-size:28px; }
+  .balance .big { font-size:30px; font-weight:800; letter-spacing:-.03em; line-height:1.1; }
+  .shop-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr)); gap:12px; }
+  .ware { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:14px; row-gap:3px; align-content:start; padding:16px;
+    border-radius:var(--r-lg); background:var(--surface); border:1px solid var(--line); box-shadow:var(--shadow); }
+  .ware > * { grid-column:1; }
+  .ware b { font-size:15px; font-weight:750; }
+  .ware .why { color:var(--bad); font-size:12px; }
+  .ware .foot { grid-column:2; grid-row:1 / span 3; align-self:center; display:flex; }
+  details.fold > summary { list-style:none; cursor:pointer; display:flex; align-items:center; gap:8px; font-weight:700; font-size:15px; }
+  details.fold > summary::-webkit-details-marker { display:none; }
+  details.fold > summary .ms { transition:transform .15s; color:var(--ink-3); }
+  details.fold[open] > summary .chev { transform:rotate(180deg); }
+  .led { display:grid; grid-template-columns:auto 1fr auto auto; gap:6px 14px; font-size:13px; margin-top:12px; align-items:baseline; }
+  .plus { color:var(--ok); text-align:right; font-weight:700; } .minus { color:var(--bad); text-align:right; font-weight:700; }
+
+  /* ---------- PvP ---------- */
+  .rating { display:flex; align-items:flex-end; gap:16px; flex-wrap:wrap; }
+  .rating .big { font-size:44px; font-weight:800; letter-spacing:-.04em; line-height:1; }
+  .empty { display:flex; flex-direction:column; align-items:center; text-align:center; gap:8px; padding:28px 12px; }
+  .empty .ms { font-size:36px; color:var(--ink-3); width:auto; }
+
+  /* ---------- 모듈 ---------- */
+  .mod-ico { width:40px; height:40px; border-radius:12px; display:grid; place-items:center; background:var(--acc-soft); color:var(--acc); flex:none; }
+  .opts { display:grid; grid-template-columns:auto 1fr; gap:10px 14px; align-items:center; margin:4px 0 4px 52px; font-size:14px; }
+  .opts select, .opts .keybtn { width:auto; justify-self:start; }
+  .keybtn { height:34px; padding:0 12px; border-radius:9px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink); font-weight:600; cursor:pointer; }
+  .keybtn.wait { border-color:var(--acc); color:var(--acc); }
+  @media (max-width:520px) { .opts { margin-left:0; } }
+  .toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .search { position:relative; flex:1 1 180px; }
+  .search .ms { position:absolute; left:10px; top:50%; transform:translateY(-50%); color:var(--ink-3); font-size:19px; }
+  .search input { padding-left:36px; height:38px; }
+  .ghost-select { position:relative; display:inline-flex; align-items:center; }
+  .ghost-select select { appearance:none; -webkit-appearance:none; background:transparent; border:0; height:38px; padding:0 28px 0 10px;
+    font-weight:650; color:var(--ink-2); cursor:pointer; width:auto; }
+  .ghost-select select:hover { background:var(--surface-2); color:var(--ink); }
+  .ghost-select .ms { position:absolute; right:6px; pointer-events:none; color:var(--ink-3); }
+  .catalog-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr)); gap:12px; }
+  .release { display:flex; flex-direction:column; gap:6px; padding:16px; border-radius:var(--r-lg); border:1px solid var(--line); background:var(--surface); min-width:0; }
+  .release h3 { font-size:15px; font-weight:750; }
+  .release .row { gap:8px; }
+  .release .tag { font-size:11px; font-weight:700; padding:1px 7px; border-radius:8px; background:var(--surface-2); color:var(--ink-2); }
+  .release p { margin:2px 0; font-size:14px; color:var(--ink-2); }
+  .release details summary { cursor:pointer; color:var(--acc); font-size:13px; font-weight:600; }
+  .release .actions { margin-top:auto; padding-top:8px; display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .release button, .release .button { display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 12px; border-radius:9px; border:1px solid var(--line);
+    background:var(--surface); color:var(--ink); font-size:13px; font-weight:650; cursor:pointer; text-decoration:none; }
+  .release button.p { background:var(--acc); color:var(--acc-ink); border-color:transparent; }
+  .release button:disabled { opacity:.45; cursor:default; }
+  .release output { min-width:40px; font-weight:800; text-align:center; }
+  .release-list { margin:6px 0 0; padding:0 0 0 18px; font-size:13px; }
+  .release-list small { display:block; color:var(--ink-3); overflow-wrap:anywhere; }
+  .here { color:var(--ok); font-weight:700; font-size:13px; }
+  #catalogNote:empty { display:none; }
   .fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
-  .field { display:flex; flex-direction:column; gap:5px; font-weight:600; }
+  .field { display:flex; flex-direction:column; gap:6px; font-weight:650; font-size:13px; color:var(--ink-2); }
   .field.full { grid-column:1/-1; }
-  input:not([type="checkbox"]), textarea, .action-row select, .field select { font:inherit; color:var(--ink); background:var(--bg); width:100%; border:1px solid var(--line); border-radius:8px; padding:9px 10px; }
-  textarea { resize:vertical; } fieldset { border:1px solid var(--line); border-radius:12px; margin:14px 0; padding:12px; min-width:0; }
-  legend { font-weight:650; padding:0 5px; } .action-row { display:grid; grid-template-columns:minmax(90px,.8fr) minmax(0,1fr) minmax(0,1.5fr) auto; gap:8px; align-items:end; margin:8px 0; }
-  .foot { margin:20px 0 0; }
+  fieldset { border:1px solid var(--line); border-radius:var(--r-md); margin:14px 0; padding:12px; min-width:0; }
+  legend { font-weight:700; padding:0 6px; font-size:14px; }
+  .action-row { display:grid; grid-template-columns:minmax(90px,.8fr) minmax(0,1fr) minmax(0,1.5fr) auto; gap:8px; align-items:end; margin:8px 0; }
+  .action-row button, #addAction, #cancelPublish { height:38px; padding:0 12px; border-radius:10px; border:1px solid var(--line); background:var(--surface); font-weight:650; cursor:pointer; }
   @media (max-width:650px) {
-    .panel-grid,.fields { grid-template-columns:1fr; }
+    .fields { grid-template-columns:1fr; }
     .action-row { grid-template-columns:1fr auto; border-bottom:1px solid var(--line); padding-bottom:12px; }
     .action-row .field { grid-column:1; }
     .action-row button { grid-column:2; grid-row:3; }
-    .led { gap:2px 6px; font-size:12px; }
   }
+
+  /* ---------- 설정 ---------- */
+  .sizes { display:grid; grid-template-columns:repeat(5,1fr); gap:4px; padding:4px; border-radius:14px; background:var(--surface-2); }
+  .sizes button { height:64px; border:0; border-radius:11px; background:transparent; color:var(--ink-3); cursor:pointer; display:flex; flex-direction:column;
+    align-items:center; justify-content:flex-end; gap:4px; padding:0 0 8px; font-size:11px; font-weight:650; transition:background .12s, color .12s; }
+  .sizes button .ms { width:auto; }
+  .sizes button:hover { color:var(--ink); }
+  .sizes button[aria-pressed="true"] { background:var(--surface); color:var(--acc); box-shadow:var(--shadow); }
+  .sizes button[aria-pressed="true"] .ms { font-variation-settings:"FILL" 1,"wght" 500,"opsz" 24; }
+  .set-row { display:flex; align-items:center; gap:12px; padding:12px 0; }
+  .set-row .grow { flex:1; min-width:0; }
+  .menu { margin-top:8px; display:flex; flex-direction:column; gap:2px; }
+  .menu button { text-align:left; display:flex; justify-content:space-between; gap:8px; align-items:center; min-height:36px; padding:6px 10px;
+    border:0; border-radius:9px; background:transparent; cursor:pointer; font-size:14px; }
+  .menu button:hover:not(:disabled) { background:var(--surface-2); }
+  .menu button:disabled { opacity:.45; cursor:default; }
+  .menu .chk::before { content:"✓ "; color:var(--acc); font-weight:800; }
+  .menu .sub { margin-left:12px; display:flex; flex-direction:column; gap:2px; }
+  .menu .subt { font-size:12px; color:var(--ink-3); margin:6px 0 2px 10px; font-weight:650; }
+  .menu hr { border:0; border-top:1px solid var(--line); width:100%; margin:4px 0; }
+  .accel { color:var(--ink-3); font-size:12px; }
+  details.devmenu > summary { cursor:pointer; color:var(--acc); font-size:13px; font-weight:650; margin:4px 0 0 48px; list-style:none; display:inline-flex; align-items:center; gap:2px; }
+  details.devmenu > summary::-webkit-details-marker { display:none; }
+  details.devmenu .menu { margin-left:40px; }
+
+  /* ---------- login, skeleton, toast, dialog ---------- */
+  .login { max-width:400px; margin:12vh auto 0; text-align:center; padding:32px 24px; }
+  .login .brand { justify-content:center; font-size:28px; margin-bottom:10px; }
+  .login .btn { height:44px; padding:0 20px; margin-top:16px; font-size:15px; }
+  .skel { background:linear-gradient(90deg, var(--surface-2) 25%, color-mix(in srgb, var(--surface-2) 55%, var(--surface)) 50%, var(--surface-2) 75%);
+    background-size:300% 100%; animation:shimmer 1.3s infinite linear; border-radius:10px; }
+  @keyframes shimmer { from { background-position:100% 0; } to { background-position:-50% 0; } }
+  #msg { position:fixed; left:50%; bottom:24px; transform:translate(-50%, 16px); z-index:50; max-width:min(92vw,460px); padding:11px 16px;
+    border-radius:14px; background:#16181d; color:#f3f4f6; font-size:14px; font-weight:550; box-shadow:0 10px 30px -10px rgba(0,0,0,.5);
+    opacity:0; pointer-events:none; transition:opacity .18s, transform .18s; }
+  #msg.show { opacity:1; transform:translate(-50%, 0); }
+  @media (prefers-color-scheme: dark) { #msg { background:#f1f3f6; color:#101216; } }
+  @media (max-width:759px) { #msg { bottom:calc(var(--tabbar) + 14px + env(safe-area-inset-bottom)); } }
+  dialog { border:0; border-radius:20px; background:var(--surface); color:var(--ink); padding:22px; width:min(92vw,400px); box-shadow:0 24px 60px -20px rgba(0,0,0,.45); }
+  dialog::backdrop { background:rgba(8,9,12,.5); backdrop-filter:blur(2px); }
+  dialog h3 { font-size:18px; margin-bottom:12px; }
+  dialog label { display:block; font-size:13px; font-weight:650; color:var(--ink-2); margin:12px 0 6px; }
+  dialog .err { color:var(--bad); font-size:13px; min-height:1.2em; margin-top:6px; }
+  dialog .btns { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }
+  @media (max-width:520px) {
+    dialog { width:100vw; max-width:100vw; margin:auto 0 0; border-radius:22px 22px 0 0; padding-bottom:calc(22px + env(safe-area-inset-bottom)); }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before { animation:none !important; transition:none !important; } }
 </style>
 </head>
 <body>
-<main>
-  <h1>Aimon <small id="who"></small></h1>
-  <div id="msg" role="status" aria-live="polite"></div>
-  <section id="login" class="card" hidden>
-    <h2>내 Aimon과 만나기</h2>
-    <p>Google 계정으로 로그인하면 웹에서 바로 모듈을 만들고 사용할 수 있어요. 앱을 연결할 때도 같은 계정을 사용하세요.</p>
-    <p><a class="button p" id="loginLink" href="<?= loginUrl ?>?w=1" target="_top">Google 계정으로 로그인</a></p>
-  </section>
-  <div id="app" hidden>
-    <nav aria-label="Aimon 웹">
-      <button data-view="home" aria-current="page">내 Aimon</button>
-      <button data-view="community">모듈 커뮤니티</button>
-      <button data-view="settings">개인 설정</button>
+<header class="top">
+  <div class="top-in">
+    <div class="brand"><span class="dot"></span>아이몬</div>
+    <nav class="tabs" aria-label="아이몬 웹" id="tabs" hidden>
+      <button data-view="home" aria-current="page"><span class="ms">pets</span><span>내 아이몬</span></button>
+      <button data-view="shop"><span class="ms">storefront</span><span>상점</span></button>
+      <button data-view="pvp"><span class="ms">swords</span><span>PvP</span></button>
+      <button data-view="community"><span class="ms">extension</span><span>모듈</span></button>
+      <button data-view="settings"><span class="ms">settings</span><span>설정</span></button>
     </nav>
-    <section id="home" aria-labelledby="homeTitle">
-      <h2 class="page-title" tabindex="-1" id="homeTitle">내 Aimon</h2>
-      <div class="card hero">
-        <div class="hero-content">
-          <div class="row"><strong class="big" id="pet">Aimon</strong><span class="tag" id="lv"></span></div>
-          <span class="mute" id="power"></span>
-          <div class="bar"><i id="expbar" style="width:0"></i></div><span class="mute" id="exptext"></span>
+    <span class="spacer"></span>
+    <button class="pill" data-view="shop" id="coinPill" hidden aria-label="코인, 상점 열기"><span class="ms fill">toll</span><span class="num" id="coinTop">0</span></button>
+  </div>
+</header>
+<div id="msg" role="status" aria-live="polite"></div>
+<main>
+  <section id="login" class="card login" hidden>
+    <div class="brand"><span class="dot"></span>아이몬</div>
+    <p class="mute">Google 계정으로 로그인하면 내 아이몬의 상태를 보고, 상점과 모듈, 기기 설정을 바로 쓸 수 있어요. 앱과 같은 계정으로 로그인하세요.</p>
+    <a class="btn p" id="loginLink" href="<?= loginUrl ?>?w=1" target="_top">Google 계정으로 로그인</a>
+  </section>
+
+  <section id="boot" aria-hidden="true">
+    <div class="card"><div class="pet"><div class="pic skel"></div><div><div class="skel" style="height:28px;width:55%"></div>
+      <div class="skel" style="height:22px;width:40%;margin:12px 0"></div><div class="skel" style="height:6px"></div></div></div></div>
+    <div class="grid2" style="margin-top:12px"><div class="card"><div class="skel" style="height:120px"></div></div><div class="card"><div class="skel" style="height:120px"></div></div></div>
+  </section>
+
+  <div id="app" hidden>
+    <!-- 내 아이몬 -->
+    <section id="home" class="view" aria-labelledby="homeTitle">
+      <h1 class="page-title" tabindex="-1" id="homeTitle">내 아이몬</h1>
+      <div class="stack">
+        <div class="card">
+          <div class="pet">
+            <div class="pic skel" id="heroPic"></div>
+            <div style="min-width:0">
+              <div class="name ellipsis" id="pet">아이몬</div>
+              <div class="mute" id="petMeta"></div>
+              <div class="chips"><span class="chip acc" id="lv"></span><span class="chip"><span class="ms">bolt</span><span id="power"></span></span></div>
+              <div class="bar"><i id="expbar" style="width:0"></i></div>
+              <div class="expline"><span class="faint num" id="exptext"></span><span class="faint num" id="expnext"></span></div>
+            </div>
+          </div>
         </div>
-        <img id="heroImg" src="https://raw.githubusercontent.com/kiiwoom8/aimon/14c371807c5320c433c68c6e92009c0e52d91ec6/assets/species/nyamo/art/nyamo/hubs/sit%404x.png" width="160" height="160" alt="">
-      </div>
-      <section class="card" id="aimonCard">
-        <div class="section-head"><h2>내 아이몬</h2><span class="tag" id="aimonCount"></span></div>
-        <div id="aimons"></div>
-        <div id="aimonAdmin" hidden></div>
-      </section>
-      <div class="panel-grid">
-        <section class="card"><h2>지금 있는 곳</h2><div id="where"></div><p><button data-view="settings">기기 관리 및 소환</button></p></section>
-        <section class="card"><div class="row"><h2>능력치</h2><span class="tag" id="points"></span></div><div class="stats" id="stats"></div></section>
-        <section class="card" id="shopCard">
-          <div class="section-head"><h2>상점</h2><span class="tag" id="coins"></span></div>
-          <div class="mute" id="coinNote"></div><div id="items"></div>
-          <details><summary>코인 내역</summary><div class="led" id="ledger"></div></details>
-          <p class="mute">코인은 내 Aimon에서만 사용할 수 있어요. 현금 교환과 계정 간 이전은 지원하지 않아요.</p>
+        <div class="grid2">
+          <section class="card">
+            <div class="card-head"><h2>지금 있는 곳</h2></div>
+            <div class="where"><span class="live" id="liveDot"></span><span class="grow" id="where"></span></div>
+            <div class="list" id="quickDevices"></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><h2>능력치</h2><span class="grow"></span><span class="chip" id="points"></span></div>
+            <div class="stats" id="stats"></div>
+          </section>
+        </div>
+        <section class="card" id="aimonCard">
+          <div class="card-head"><h2>내 아이몬</h2><span class="grow"></span><span class="chip" id="aimonCount"></span></div>
+          <div class="list" id="aimons"><div class="item"><div class="thumb skel"></div><div class="grow"><div class="skel" style="height:14px;width:40%"></div></div></div></div>
+          <div id="aimonAdmin" class="admin" hidden></div>
         </section>
-        <section class="card"><div class="section-head"><h2>PvP</h2><span class="tag">준비 중</span></div>
-          <div class="row"><span>레이팅 <b id="rating"></b></span><span class="mute" id="record"></span></div></section>
       </div>
     </section>
-    <section id="community" hidden aria-labelledby="communityTitle">
-      <h2 class="page-title" tabindex="-1" id="communityTitle">모듈 커뮤니티</h2>
-      <section class="card">
-        <div class="section-head"><h3>공개 모듈</h3><div class="actions"><button type="button" id="catalogRefresh">새로고침</button><button class="p" type="button" id="createModule">모듈 만들기</button></div></div>
-        <p class="mute">제작자가 공개한 바로가기, 타이머, 카운터를 내 Aimon에 설치하세요.</p>
-        <div class="fields">
-          <label class="field" for="catalogSearch">모듈 검색 <input id="catalogSearch" type="search" placeholder="이름, 설명 또는 제작자"></label>
-          <label class="field" for="catalogSort">정렬 <select id="catalogSort"><option value="new">최신순</option><option value="popular">인기순</option><option value="mine">내가 만든 모듈</option></select></label>
+
+    <!-- 상점 -->
+    <section id="shop" class="view" hidden aria-labelledby="shopTitle">
+      <h1 class="page-title" tabindex="-1" id="shopTitle">상점</h1>
+      <div class="stack">
+        <div class="card" id="shopCard">
+          <div class="balance"><div class="coin"><span class="ms fill">toll</span></div>
+            <div><div class="big num" id="coins">-</div><div class="mute" id="coinNote"></div></div></div>
         </div>
-        <p id="catalogNote" class="mute" role="status"></p><div id="catalog" class="catalog-grid"></div>
-      </section>
-      <form id="publisher" class="card" hidden>
-        <div class="section-head"><h3 id="publishTitle">모듈 만들기</h3><button type="button" id="cancelPublish">닫기</button></div>
-        <p class="mute">출시하면 이름, 설명, 제작자명과 모듈 기능이 다른 사용자에게 공개돼요.</p>
-        <div class="fields">
-          <label class="field">모듈 이름<input id="moduleName" maxlength="48" required></label>
-          <label class="field">공개 제작자명<input id="moduleAlias" maxlength="24" required placeholder="예: 냐모 연구소"></label>
-          <label class="field full">설명<textarea id="moduleDesc" rows="2" maxlength="240" required></textarea></label>
+        <div class="shop-grid" id="items"><div class="ware"><div class="skel" style="height:90px"></div></div><div class="ware"><div class="skel" style="height:90px"></div></div></div>
+        <details class="card fold"><summary><span class="ms">history</span>코인 내역<span class="grow" style="flex:1"></span><span class="ms chev">expand_more</span></summary>
+          <div class="led" id="ledger"></div></details>
+        <p class="faint" style="margin:0 4px">코인은 내 아이몬에서만 쓸 수 있어요. 현금 교환과 계정 간 이전은 지원하지 않아요.</p>
+      </div>
+    </section>
+
+    <!-- PvP -->
+    <section id="pvp" class="view" hidden aria-labelledby="pvpTitle">
+      <h1 class="page-title" tabindex="-1" id="pvpTitle">PvP</h1>
+      <div class="stack">
+        <div class="card">
+          <div class="rating"><div><div class="mute">레이팅</div><div class="big num" id="rating">-</div></div>
+            <div style="padding-bottom:4px"><span class="chip num" id="record"></span></div></div>
         </div>
-        <fieldset><legend>모듈 기능</legend><div id="actionRows"></div><button type="button" id="addAction">기능 추가</button></fieldset>
-        <button class="p" type="submit" id="publishModule">공개 출시</button>
-      </form>
+        <div class="card empty"><span class="ms">emoji_events</span><h2 style="font-size:17px">배틀은 준비 중이에요</h2>
+          <p class="mute" style="max-width:340px">레이팅과 전적은 지금부터 기록돼요. 배틀이 열리면 여기서 상대를 찾고 결과를 볼 수 있어요.</p></div>
+      </div>
     </section>
-    <section id="settings" hidden aria-labelledby="settingsTitle">
-      <h2 class="page-title" tabindex="-1" id="settingsTitle">개인 설정</h2>
-      <section class="card"><div class="section-head"><h3>설치한 커뮤니티 모듈</h3><button data-view="community">모듈 찾기</button></div>
-        <div id="installed" class="catalog-grid"></div></section>
-      <section class="card" id="modCard"><div class="section-head"><h3>기본 모듈</h3><span class="tag">PC</span></div>
-        <div id="mods"></div><p class="mute">이 계정으로 연결한 모든 PC에 적용돼요.</p></section>
-      <section class="card"><h3>내 기기</h3><p class="mute">기기를 골라 소환하거나 해당 기기의 메뉴를 실행하세요.</p><div id="devices"></div></section>
-      <button id="logout">로그아웃</button>
+
+    <!-- 모듈 -->
+    <section id="community" class="view" hidden aria-labelledby="communityTitle">
+      <h1 class="page-title" tabindex="-1" id="communityTitle">모듈</h1>
+      <div class="stack">
+        <section class="card" id="modCard">
+          <div class="card-head"><h2>기본 모듈</h2><span class="grow"></span><span class="chip"><span class="ms">computer</span>PC · 폰</span></div>
+          <div class="list" id="mods"></div>
+          <p class="faint" style="margin:10px 0 0">이 계정으로 연결한 모든 기기에 적용돼요.</p>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>설치한 모듈</h2></div>
+          <div id="installed" class="catalog-grid"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>커뮤니티</h2><span class="grow"></span>
+            <button class="btn sm p" type="button" id="createModule"><span class="ms">add</span>만들기</button></div>
+          <div class="toolbar">
+            <label class="search"><span class="ms">search</span><input id="catalogSearch" type="search" placeholder="이름, 설명, 제작자" aria-label="모듈 검색"></label>
+            <span class="ghost-select"><select id="catalogSort" aria-label="정렬"><option value="new">최신</option><option value="popular">인기</option><option value="mine">내가 만든 모듈</option></select><span class="ms">expand_more</span></span>
+            <button class="btn ghost icon" type="button" id="catalogRefresh" aria-label="새로고침"><span class="ms">refresh</span></button>
+          </div>
+          <p id="catalogNote" class="faint" role="status" style="margin:10px 2px"></p>
+          <div id="catalog" class="catalog-grid" style="margin-top:10px"></div>
+        </section>
+        <form id="publisher" class="card" hidden>
+          <div class="card-head"><h2 id="publishTitle">모듈 만들기</h2><span class="grow"></span><button type="button" id="cancelPublish">닫기</button></div>
+          <p class="mute">출시하면 이름, 설명, 제작자명과 모듈 기능이 다른 사용자에게 공개돼요.</p>
+          <div class="fields">
+            <label class="field">모듈 이름<input id="moduleName" maxlength="48" required></label>
+            <label class="field">공개 제작자명<input id="moduleAlias" maxlength="24" required placeholder="예: 냐모 연구소"></label>
+            <label class="field full">설명<textarea id="moduleDesc" rows="2" maxlength="240" required></textarea></label>
+          </div>
+          <fieldset><legend>모듈 기능</legend><div id="actionRows"></div><button type="button" id="addAction">기능 추가</button></fieldset>
+          <button class="btn p" type="submit" id="publishModule">공개 출시</button>
+        </form>
+      </div>
     </section>
-    <div class="foot mute"><span id="updated"></span></div>
+
+    <!-- 설정 -->
+    <section id="settings" class="view" hidden aria-labelledby="settingsTitle">
+      <h1 class="page-title" tabindex="-1" id="settingsTitle">설정</h1>
+      <div class="stack">
+        <section class="card">
+          <div class="card-head"><h2>아이몬</h2><span class="grow"></span><span class="chip" id="sizeNow"></span></div>
+          <div class="mute" style="margin:0 2px 8px">크기 · 모든 PC와 폰에 같이 적용돼요</div>
+          <div class="sizes" id="sizes" role="group" aria-label="아이몬 크기"></div>
+          <div class="list" style="margin-top:6px">
+            <div class="set-row"><span class="ms" style="color:var(--ink-2)">directions_walk</span><div class="grow"><b>자유 이동</b><div class="mute">끄면 지금 자리에 머물러요</div></div><span id="swRoam"></span></div>
+            <div class="set-row"><span class="ms" style="color:var(--ink-2)">sports_esports</span><div class="grow"><b>놀이</b><div class="mute">탐험, 뛰어놀기, 포인터와 놀기</div></div><span id="swPlay"></span></div>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>내 기기</h2></div>
+          <p class="mute" style="margin:-6px 0 8px">기기를 골라 소환하거나 그 기기의 메뉴를 실행해요.</p>
+          <div class="list" id="devices"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>계정</h2></div>
+          <div class="row"><span class="ms" style="color:var(--ink-2)">account_circle</span><span class="grow ellipsis" id="who"></span>
+            <button class="btn sm" id="logout"><span class="ms">logout</span>로그아웃</button></div>
+        </section>
+        <div class="faint" style="margin:0 4px"><span id="updated"></span></div>
+      </div>
+    </section>
   </div>
 </main>
 <dialog id="nameDlg" aria-labelledby="ndTitle">
@@ -223,9 +453,9 @@
     <div id="ndPetRow" hidden><label for="ndPet">아이몬</label><select id="ndPet"></select></div>
     <label for="ndInput">이름</label>
     <input id="ndInput" maxlength="12">
-    <div class="hint mute" id="ndHint"></div>
+    <div class="faint" id="ndHint" style="margin-top:8px"></div>
     <div class="err" id="ndErr" role="alert"></div>
-    <div class="btns"><button type="button" id="ndCancel">취소</button><button type="submit" class="p" id="ndOk">확인</button></div>
+    <div class="btns"><button type="button" class="btn ghost" id="ndCancel">취소</button><button type="submit" class="btn p" id="ndOk">확인</button></div>
   </form>
 </dialog>
 <script>
@@ -249,8 +479,24 @@ function stableHtml(id, html) {
   }
 }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
-function say(t) { $('msg').textContent = t || ''; }
+function icon(name, cls) { return '<span class="ms' + (cls ? ' ' + cls : '') + '" aria-hidden="true">' + name + '</span>'; }
+/* the toast: a finished message hides after 3 s; a progress message ("…중…") stays until the next one, at most 15 s,
+   so no message can stay on screen (it once stayed on 데려오는 중… for good) */
+var toastTimer = null;
+function say(t) {
+  var m = $('msg');
+  clearTimeout(toastTimer);
+  if (!t) { m.classList.remove('show'); return; }
+  m.textContent = t;
+  m.classList.add('show');
+  toastTimer = setTimeout(function () { m.classList.remove('show'); }, /…$/.test(t) ? 15000 : 3000);
+}
 function ago(ms) { var m = Math.floor(ms / 60000); if (m < 1) return '방금'; if (m < 60) return m + '분 전'; if (m < 2880) return Math.floor(m / 60) + '시간 전'; return Math.floor(m / 1440) + '일 전'; }
+(function () {   // icons show once their font is in (the ligature names never flash as text)
+  function on() { document.documentElement.classList.add('icons'); }
+  try { document.fonts.load('24px "Material Symbols Rounded"', 'pets').then(function (f) { if (f && f.length) on(); }); } catch (e) {}
+  setTimeout(function () { try { if (document.fonts.check('24px "Material Symbols Rounded"', 'pets')) on(); } catch (e) {} }, 2500);
+})();
 
 /* A lost response can leave a mutation committed. Its caller can keep the same retry key. */
 function call(fn, args, done, refused, lost) {
@@ -271,10 +517,11 @@ function call(fn, args, done, refused, lost) {
 }
 
 function showLogin() {
-  $('app').hidden = true; $('login').hidden = false; $('who').textContent = '';
-  clearInterval(timer); timer = null; busy = false; modBusy = false; keyWait = false;
+  $('app').hidden = true; $('boot').hidden = true; $('tabs').hidden = true; $('coinPill').hidden = true; $('login').hidden = false;
+  $('who').textContent = '';
+  clearInterval(timer); timer = null; busy = false; modBusy = false; petBusy = false; keyWait = false;
   shop = null; shopKey = ''; pendingReq = {}; last = null; openMenus = {};
-  ['devices','mods','items','ledger'].forEach(function (id) { $(id).replaceChildren(); });
+  ['devices','quickDevices','mods','items','ledger'].forEach(function (id) { $(id).replaceChildren(); $(id)._rendered = null; });
   aimonsKey = ''; aimons = null;
   clearCommunity();
 }
@@ -289,69 +536,111 @@ function refresh() {
   call('status', [], render);
 }
 
+var STAGES = ['알', '아기', '파트너'];
 function render(s) {
   var first = !last; last = s;
   if (first) { say(''); selectView(selectedView, false); }
-  $('login').hidden = true; $('app').hidden = false;
+  $('login').hidden = true; $('boot').hidden = true; $('app').hidden = false; $('tabs').hidden = false; $('coinPill').hidden = false;
   $('who').textContent = s.email;
-  $('pet').textContent = (s.aimon && s.aimon.name) || s.pet;
-  heroImage(s.aimon);
+  var a = s.aimon;
+  $('pet').textContent = (a && a.name) || s.pet;
+  heroImage(a);
   $('lv').textContent = 'Lv. ' + s.level;
   $('power').textContent = '전투력 ' + s.power;
   $('expbar').style.width = Math.min(100, Math.round(100 * s.into / Math.max(1, s.need))) + '%';
-  $('exptext').textContent = 'EXP ' + s.exp + '  (다음 레벨까지 ' + (s.need - s.into) + ')';
+  $('exptext').textContent = 'EXP ' + s.exp.toLocaleString();
+  $('expnext').textContent = '다음 레벨까지 ' + (s.need - s.into).toLocaleString();
   $('points').textContent = '남은 포인트 ' + s.points;
-  $('coins').textContent = s.coins + ' 코인';
+  $('coins').textContent = s.coins.toLocaleString();
+  $('coinTop').textContent = s.coins.toLocaleString();
   var key = s.coins + ':' + ['str', 'agi', 'int', 'vit'].map(function (k) { return s.stats[k] || 0; }).join(',');
   if (key !== shopKey) { shopKey = key; loadShop(); }   // new coins or other stats: the shop's answer changed
   var html = '';
   ['str', 'agi', 'int', 'vit'].filter(function (k) { return k in s.statNames; }).forEach(function (k) {
-    html += '<div class="stat"><span>' + esc(s.statNames[k]) + ' <b>' + s.stats[k] + '</b></span>' +
-      '<button data-stat="' + k + '"' + (s.points > 0 ? '' : ' disabled') + '>+1</button></div>';
+    html += '<div class="stat"><div class="grow"><div class="k">' + esc(s.statNames[k]) + '</div><div class="v">' + s.stats[k] + '</div></div>' +
+      '<button class="btn sm icon" data-stat="' + k + '" aria-label="' + esc(s.statNames[k]) + ' +1"' + (s.points > 0 ? '' : ' disabled') + '>' + icon('add') + '</button></div>';
   });
   stableHtml('stats', html);
   $('rating').textContent = s.pvp.rating;
   $('record').textContent = s.pvp.wins + '승 ' + s.pvp.losses + '패';
-  var p = s.presence, w;
-  if (!p.owner) w = '<span class="mute">아직 소환된 기기가 없어요.</span>';
-  else w = '<span class="here">' + (p.kind === 'pc' ? 'PC ' : '폰 ') + esc(p.name) + '</span>' +
-    (p.parked ? ' <span class="mute">(쉬는 중: 다음에 켜는 기기로 와요)</span>' : p.shown ? '' : ' <span class="mute">(이동 중)</span>');
+  var p = s.presence, w, dot = 'live';
+  if (!p.owner) w = '<span class="mute">아직 소환된 기기가 없어요</span>';
+  else {
+    w = '<b>' + (p.kind === 'pc' ? 'PC ' : '폰 ') + esc(p.name) + '</b>' +
+      (p.parked ? ' <span class="mute">· 쉬는 중 (다음에 켜는 기기로 와요)</span>' : p.shown ? '' : ' <span class="mute">· 이동 중</span>');
+    dot += p.parked ? ' rest' : ' on';
+  }
   $('where').innerHTML = w;
-  html = '';
-  // Running devices first; a summon to one that is off is refused (it would take her off every screen), and two
-  // devices of one name (a second copy of Aimon on one PC) get their id's end so the right one can be picked.
-  var names = {};
-  s.devices.forEach(function (d) { names[d.name] = (names[d.name] || 0) + 1; });
-  s.devices.sort(function (a, b) { return (b.online !== false) - (a.online !== false) || b.seen - a.seen; }).forEach(function (d) {
-    var here = p.owner === d.device, on = d.online !== false;
-    html += '<div class="dev"><div class="row"><span class="tag">' + (d.kind === 'pc' ? 'PC' : '폰') + '</span><b>' + esc(d.name) + '</b>' +
-      (names[d.name] > 1 ? '<span class="mute">#' + esc(d.device.slice(-4)) + '</span>' : '') +
-      '<span class="mute">' + (on ? '켜짐' : '꺼짐 · ' + ago(s.now - d.seen)) + '</span>' +
-      (here ? '<span class="here" style="margin-left:auto">지금 여기</span>'
-            : '<button class="p" style="margin-left:auto" data-summon="' + esc(d.device) + '"' +
-              (on ? '' : ' disabled title="' + (d.kind === 'pc' ? '그 PC에서 Aimon을 켜면 소환할 수 있어요' : '폰 화면을 켜면 그쪽으로 와요') + '"') +
-              '>여기로 소환</button>') + '</div>';
-    if (d.menu && d.menu.items && d.menu.items.length)
-      html += '<details' + (openMenus[d.device] ? ' open' : '') + ' data-dev="' + esc(d.device) + '"><summary>' +
-        (d.kind === 'pc' ? 'PC 메뉴' : '앱 메뉴') + '</summary><div class="menu">' + menu(d.device, d.menu.items) + '</div></details>';
-    html += '</div>';
-  });
-  if (!html) html = '<p class="mute">아직 연결한 기기가 없어요. PC 또는 휴대폰에서 같은 Google 계정으로 로그인하세요.</p>';
-  stableHtml('devices', html);
+  $('liveDot').className = dot;
+  renderDevices(s);
   $('modCard').hidden = !s.modules;   // a server from before the modules
   renderModules(s.modules);
+  renderPetSettings(s.petSettings);
   loadAimons();
   $('updated').textContent = '갱신 ' + new Date(s.now).toLocaleTimeString();
 }
 
-/* Aimon's modules (the account document `modules`; every PC merges it into [modules] of its settings) */
+/* devices: 지금 있는 곳 lists them with 소환; 설정 → 내 기기 adds each device's published menu. Running devices first;
+   a summon to one that is off is refused (it would take her off every screen), and two devices of one name (a second
+   copy of 아이몬 on one PC) get their id's end so the right one can be picked. */
+function renderDevices(s) {
+  var p = s.presence, names = {}, quick = '', full = '';
+  s.devices.forEach(function (d) { names[d.name] = (names[d.name] || 0) + 1; });
+  s.devices.sort(function (a, b) { return (b.online !== false) - (a.online !== false) || b.seen - a.seen; }).forEach(function (d) {
+    var here = p.owner === d.device, on = d.online !== false;
+    var row = '<div class="dev-ico">' + icon(d.kind === 'pc' ? 'computer' : 'smartphone') + '</div>' +
+      '<div class="grow"><b class="ellipsis" style="display:block">' + esc(d.name) +
+      (names[d.name] > 1 ? ' <span class="faint">#' + esc(d.device.slice(-4)) + '</span>' : '') + '</b>' +
+      '<div class="faint">' + (d.kind === 'pc' ? 'PC' : '폰') + ' · ' + (on ? '켜짐' : '꺼짐 · ' + ago(s.now - d.seen)) + '</div></div>' +
+      (here ? '<span class="chip acc">' + icon('check_circle', 'fill') + '여기 있어요</span>'
+            : '<button class="btn sm' + (on ? ' p' : '') + '" data-summon="' + esc(d.device) + '"' +
+              (on ? '' : ' disabled title="' + (d.kind === 'pc' ? '그 PC에서 아이몬을 켜면 소환할 수 있어요' : '폰 화면을 켜면 그쪽으로 와요') + '"') +
+              '>' + icon('near_me') + '소환</button>');
+    quick += '<div class="item">' + row + '</div>';
+    full += '<div><div class="item">' + row + '</div>';
+    if (d.menu && d.menu.items && d.menu.items.length)
+      full += '<details class="devmenu"' + (openMenus[d.device] ? ' open' : '') + ' data-dev="' + esc(d.device) + '"><summary>' +
+        (d.kind === 'pc' ? 'PC 메뉴' : '앱 메뉴') + icon('expand_more') + '</summary><div class="menu">' + menu(d.device, d.menu.items) + '</div></details>';
+    full += '</div>';
+  });
+  var none = '<p class="mute">아직 연결한 기기가 없어요. PC나 폰에서 같은 Google 계정으로 로그인하세요.</p>';
+  stableHtml('quickDevices', quick || none);
+  stableHtml('devices', full || none);
+}
+
+/* 설정 → 아이몬: the account's `pet` size (1-5) and the roam / play switches; every PC and phone follows (server setPet) */
+var SIZES = [{ n: 1, t: '아주 작게', pct: 60, px: 14 }, { n: 2, t: '작게', pct: 80, px: 17 }, { n: 3, t: '보통', pct: 100, px: 21 },
+  { n: 4, t: '크게', pct: 125, px: 25 }, { n: 5, t: '아주 크게', pct: 150, px: 30 }];
+var petBusy = false;
+function renderPetSettings(ps) {
+  if (!ps || petBusy) return;
+  var cur = Number(ps.size) || 3, h = '';
+  SIZES.forEach(function (z) {
+    h += '<button type="button" data-size="' + z.n + '" aria-pressed="' + (z.n === cur) + '" aria-label="' + z.t + ' (' + z.pct + '%)">' +
+      '<span class="ms" style="font-size:' + z.px + 'px">pets</span>' + z.t + '</button>';
+  });
+  stableHtml('sizes', h);
+  SIZES.forEach(function (z) { if (z.n === cur) $('sizeNow').textContent = z.t + ' · ' + z.pct + '%'; });
+  stableHtml('swRoam', petSwitch('roam', ps.roam, '자유 이동'));
+  stableHtml('swPlay', petSwitch('play', ps.play, '놀이'));
+}
+function petSwitch(k, on, label) {
+  return '<label class="sw"><input type="checkbox" aria-label="' + label + '" data-pet="' + k + '"' + (on ? ' checked' : '') + '><span></span></label>';
+}
+function setPet(patch, done) {
+  petBusy = true; busy = true;
+  call('setPet', [patch], function (s) { petBusy = false; busy = false; render(s); say(done); },
+    function () { petBusy = false; busy = false; if (last) renderPetSettings(last.petSettings); refresh(); });
+}
+
+/* 아이몬's modules (the account document `modules`; every PC merges it into [modules] of its settings, the phone reads it) */
 var MODS = [
-  { k: 'vim', name: 'Vim', desc: '키보드로 마우스 조작: 클릭 힌트, 스크롤, 마우스 모드, 텍스트 단축키' },
-  { k: 'record', name: '화면 녹화', desc: '화면, 창 하나, Aimon만 골라서 MP4로 녹화 (소리 포함)' }
+  { k: 'vim', name: 'Vim', icon: 'keyboard', desc: 'PC 키보드로 마우스 조작: 클릭 힌트, 스크롤, 마우스 모드, 텍스트 단축키' },
+  { k: 'record', name: '화면 녹화', icon: 'videocam', desc: '화면, 창 하나, 아이몬만 골라 MP4로 녹화 (소리 포함). 폰은 말풍선의 화면 녹화' }
 ];
-var MODES = { ask: '매번 묻기', screen: '화면 (포인터가 있는 모니터)', window: '앞에 있는 창', aimon: 'Aimon만 (초록 배경)' };
+var MODES = { ask: '매번 묻기', screen: '화면 (포인터가 있는 모니터)', window: '앞에 있는 창', aimon: '아이몬만 (초록 배경)' };
 var mods = null, keyWait = false;
-var modLabels = {vim:'Vim 사용', record:'화면 녹화 사용', record_audio:'PC 소리 녹음', record_cursor:'포인터 녹화'};
+var modLabels = {vim:'Vim 사용', record:'화면 녹화 사용', record_audio:'기기 소리 녹음', record_cursor:'포인터 녹화'};
 function onoff(k, on, dis) {
   return '<label class="sw"><input type="checkbox" aria-label="' + modLabels[k] + '" data-mod="' + k + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + '><span></span></label>';
 }
@@ -361,17 +650,17 @@ function renderModules(m) {
   mods = m;
   var h = '';
   MODS.forEach(function (d) {
-    h += '<div class="mod"><div class="head"><div class="what"><b>' + d.name + '</b><div class="mute">' + d.desc + '</div></div>' +
+    h += '<div><div class="item"><div class="mod-ico">' + icon(d.icon) + '</div><div class="grow"><b>' + d.name + '</b><div class="mute">' + d.desc + '</div></div>' +
       onoff(d.k, m[d.k]) + '</div>';
     if (d.k === 'record' && m.record) {
-      h += '<div class="opts"><span>단축키</span><button class="keybtn" id="recKey">' + esc(showKey(m.record_hotkey)) + '</button>' +
-        '<span>녹화 대상</span><select aria-label="녹화 대상" data-mod="record_mode">' + Object.keys(MODES).map(function (x) {
+      h += '<div class="opts"><span class="mute">단축키 (PC)</span><button class="keybtn" id="recKey">' + esc(showKey(m.record_hotkey)) + '</button>' +
+        '<span class="mute">녹화 대상</span><select aria-label="녹화 대상" data-mod="record_mode">' + Object.keys(MODES).map(function (x) {
           return '<option value="' + x + '"' + (m.record_mode === x ? ' selected' : '') + '>' + MODES[x] + '</option>'; }).join('') + '</select>' +
-        '<span>초당 프레임</span><select aria-label="초당 프레임" data-mod="record_fps">' + [15, 24, 30, 60].map(function (x) {
+        '<span class="mute">초당 프레임</span><select aria-label="초당 프레임" data-mod="record_fps">' + [15, 24, 30, 60].map(function (x) {
           return '<option value="' + x + '"' + (Number(m.record_fps) === x ? ' selected' : '') + '>' + x + '</option>'; }).join('') +
           ([15, 24, 30, 60].indexOf(Number(m.record_fps)) < 0 ? '<option selected value="' + m.record_fps + '">' + m.record_fps + '</option>' : '') + '</select>' +
-        '<span>PC 소리</span>' + onoff('record_audio', m.record_audio) +
-        '<span>포인터</span>' + onoff('record_cursor', m.record_cursor) + '</div>';
+        '<span class="mute">기기 소리</span>' + onoff('record_audio', m.record_audio) +
+        '<span class="mute">포인터 (PC)</span>' + onoff('record_cursor', m.record_cursor) + '</div>';
     }
     h += '</div>';
   });
@@ -380,11 +669,16 @@ function renderModules(m) {
 var modBusy = false;
 function setModule(patch) {
   modBusy = true; busy = true; say('저장하는 중…');
-  call('setModules', [patch], function (s) { modBusy = false; busy = false; render(s); say('저장했어요. PC에 곧 적용돼요.'); },
+  call('setModules', [patch], function (s) { modBusy = false; busy = false; render(s); say('저장했어요. 모든 기기에 곧 적용돼요.'); },
     function () { modBusy = false; busy = false; refresh(); });
 }
 document.addEventListener('change', function (e) {
   var t = e.target, k = t && t.dataset && t.dataset.mod, p = {};
+  if (t && t.dataset && t.dataset.pet) {
+    p[t.dataset.pet] = t.checked ? 1 : 0;
+    setPet(p, t.dataset.pet === 'roam' ? (t.checked ? '자유롭게 돌아다녀요.' : '지금 자리에 머물러요.') : (t.checked ? '놀이를 켰어요.' : '놀이를 껐어요.'));
+    return;
+  }
   if (!k) return;
   p[k] = t.type === 'checkbox' ? (t.checked ? 1 : 0) : (k === 'record_fps' ? Number(t.value) : t.value);
   setModule(p);
@@ -420,12 +714,43 @@ document.addEventListener('click', function (e) {
 
 function loadShop() { call('shop', [], renderShop, function () { shopKey = ''; }); }
 
-/* 내 아이몬: every Aimon the account owns, the active one marked; eggs show a hatch countdown */
+/* 내 아이몬: every 아이몬 the account owns, the active one marked; eggs show a hatch countdown */
 function loadAimons() { call('aimons', [], renderAimons); }
-function stageTag(stage) { return ['알', '아기', '파트너'][stage] || ''; }
+function stageTag(stage) { return STAGES[stage] || ''; }
+/* "담콩 · 담비 · 아기": the form when the pet has its own name, the line unless it says the same, the stage */
+function petLine(a) {
+  var parts = [];
+  if (a.name && a.formName) parts.push(a.formName);
+  if (a.lineName && parts.indexOf(a.lineName) < 0 && a.lineName !== (a.name ? '' : a.displayName)) parts.push(a.lineName);
+  parts.push(stageTag(a.stage));
+  return parts.filter(Boolean).join(' · ');
+}
+/* a pet's picture: its sit pose, else its reference; an egg (no sit pose) or a missing picture shows an icon */
+var RAW = 'https://raw.githubusercontent.com/kiiwoom8/aimon/master/assets/species/';
+function petUrls(a) {
+  if (!a || !a.line || !a.form) return [];
+  var base = RAW + encodeURIComponent(a.line) + '/art/' + encodeURIComponent(a.form);
+  return (a.stage === 0 ? [] : [base + '/hubs/sit%404x.png']).concat([base + '/reference%404x.png']);
+}
+function petImg(a) {
+  var u = petUrls(a);
+  if (!u.length) return icon(a && a.stage === 0 ? 'egg' : 'pets');
+  return '<img alt="" loading="lazy" src="' + esc(u[0]) + '" data-next="' + esc(u.slice(1).join(' ')) + '" data-icon="' + (a.stage === 0 ? 'egg' : 'pets') + '">';
+}
+/* a picture that does not load tries the next address, then becomes the icon */
+document.addEventListener('error', function (e) {
+  var img = e.target;
+  if (!img || img.tagName !== 'IMG' || !img.dataset.icon) return;
+  var rest = (img.dataset.next || '').split(' ').filter(Boolean);
+  if (rest.length) { img.dataset.next = rest.slice(1).join(' '); img.src = rest[0]; }
+  else img.outerHTML = icon(img.dataset.icon);
+}, true);
 function renderAimons(v) {
   aimons = v;
-  $('aimonCount').textContent = v.list.length + ' / ' + v.max + '마리';
+  $('aimonCount').textContent = v.list.length + ' / ' + v.max;
+  v.list.forEach(function (a) {   // the line under the name at the top: form (when named) · line · stage
+    if (a.id === v.active) $('petMeta').textContent = petLine(a);
+  });
   var sig = JSON.stringify([v.active, v.list.map(function (a) {
     return [a.id, a.form, a.stage, a.level, a.exp, a.hatchLeft, a.fixed, a.name]; })]);
   if (sig === aimonsKey) return;   // nothing changed: leave the open dropdowns alone (the page refreshes every 5 s)
@@ -433,23 +758,20 @@ function renderAimons(v) {
   var h = '';
   v.list.forEach(function (a) {
     var here = a.id === v.active;
-    h += '<div class="aim' + (here ? ' here' : '') + '"><div class="top"><div class="what"><b>' + esc(a.displayName || a.formName) + '</b> ' +
-      '<span class="mute">' + (a.name ? esc(a.formName) + ' · ' : '') + esc(a.lineName) + ' · ' + esc(stageTag(a.stage)) + '</span>' +
-      (here ? ' <span class="tag">지금 함께</span>' : '') + '</div>' +
-      (here ? '' : '<button class="p" data-select="' + esc(a.id) + '">데려오기</button>') + '</div>';
-    if (a.stage === 0) {
-      h += '<div class="row2"><span class="mute">부화까지 ' + a.hatchLeft + '분 (화면에 켜 두면 줄어요)</span></div>';
-    } else {
-      h += '<div class="row2"><span class="mute">Lv. ' + a.level + '</span><div class="bar"><i style="width:' +
-        Math.min(100, Math.round(100 * a.into / Math.max(1, a.need))) + '%"></i></div>' +
-        '<span class="mute">EXP ' + a.exp + '</span></div>';
-    }
-    h += '<div class="acts">' + (a.name
-      ? '<button data-rename="' + esc(a.id) + '">이름 바꾸기</button>'
-      : '<button data-name="' + esc(a.id) + '">이름 짓기</button>') + '</div>';
-    h += '</div>';
+    h += '<div class="item aim' + (here ? ' cur' : '') + '"><div class="thumb">' + petImg(a) + '</div><div class="grow">' +
+      '<div class="row" style="gap:6px"><b class="ellipsis">' + esc(a.displayName || a.formName) + '</b>' +
+      (here ? '<span class="chip acc">함께하는 중</span>' : '') + '</div>' +
+      '<div class="faint ellipsis">' + esc(petLine(a)) + '</div>' +
+      (a.stage === 0
+        ? '<div class="mini faint">' + icon('egg') + '부화까지 ' + a.hatchLeft + '분 · 화면에 켜 두면 줄어요</div>'
+        : '<div class="mini"><span class="faint num">Lv. ' + a.level + '</span><div class="bar"><i style="width:' +
+          Math.min(100, Math.round(100 * a.into / Math.max(1, a.need))) + '%"></i></div></div>') +
+      '</div><div class="row" style="gap:4px">' +
+      (a.name ? '<button class="btn sm ghost icon" data-rename="' + esc(a.id) + '" aria-label="이름 바꾸기">' + icon('edit') + '</button>'
+              : '<button class="btn sm ghost" data-name="' + esc(a.id) + '">이름 짓기</button>') +
+      (here ? '' : '<button class="btn sm p" data-select="' + esc(a.id) + '">데려오기</button>') + '</div></div>';
   });
-  $('aimons').innerHTML = h || '<span class="mute">아직 아이몬이 없어요.</span>';
+  $('aimons').innerHTML = h || '<p class="mute">아직 아이몬이 없어요.</p>';
   renderAimonAdmin(v);
 }
 
@@ -467,47 +789,48 @@ function lineForms(line) {
 function renderAimonAdmin(v) {
   if (!v.admin || !v.lines) { $('aimonAdmin').hidden = true; return; }
   $('aimonAdmin').hidden = false;
-  var h = '<div class="mute" style="margin-top:10px">관리자: 모습을 골라 바로 바꿔요.</div>';
+  var h = '<div class="faint" style="margin-bottom:6px">관리자 · 모습을 골라 바로 바꿔요</div><div class="list">';
   v.list.forEach(function (a) {
-    h += '<div class="aim"><div class="top"><div class="what"><b>' + esc(a.displayName || a.formName) + '</b> <span class="mute">' +
+    h += '<div class="item"><div class="grow"><b>' + esc(a.displayName || a.formName) + '</b> <span class="faint">' +
       esc(a.lineName) + ' · ' + esc(stageTag(a.stage)) + '</span></div>' +
-      '<select data-fix="' + esc(a.id) + '">' + formOptions(lineForms(a.line), a.fixed || '') + '</select></div></div>';
+      '<select data-fix="' + esc(a.id) + '">' + formOptions(lineForms(a.line), a.fixed || '') + '</select></div>';
   });
   var lines = Object.keys(v.lines), first = lines[0] || '';
-  h += '<div class="addrow"><span>아이몬 추가</span><select id="addLine">' + lines.map(function (l) {
+  h += '</div><div class="addrow"><select id="addLine" aria-label="계열">' + lines.map(function (l) {
     return '<option value="' + esc(l) + '">' + esc(v.lines[l].name) + '</option>'; }).join('') + '</select>' +
-    '<select id="addForm">' + formOptions(lineForms(first), '') + '</select>' +
+    '<select id="addForm" aria-label="모습">' + formOptions(lineForms(first), '') + '</select>' +
     '<input id="addName" maxlength="12" placeholder="이름 (선택)" aria-label="새 아이몬의 이름 (선택)">' +
-    '<button class="p" id="addAimon">추가</button></div>';
+    '<button class="btn sm p" id="addAimon">' + icon('add') + '추가</button></div>';
   $('aimonAdmin').innerHTML = h;
   var ln = $('addLine');
   if (ln) ln.addEventListener('change', function () { $('addForm').innerHTML = formOptions(lineForms(ln.value), ''); });
 }
-function adminRefresh(v) { renderAimons(v); say('바꿨어요.'); }
+function adminRefresh(v) { aimonsKey = ''; renderAimons(v); say('바꿨어요.'); refresh(); }
 
 var KINDS = { play: '플레이', buy: '구매', grant: '지급', pvp: 'PvP', paid: '코인 구매' };
 function renderShop(v) {
   shop = v;
-  $('coins').textContent = v.coins + ' ' + v.currency;
-  $('coinNote').textContent = '화면에 나와 있는 ' + v.coinExp + '분(EXP ' + v.coinExp + ')마다 1코인. 다음 코인까지 EXP ' + v.nextCoin + '.';
+  $('coins').textContent = v.coins.toLocaleString();
+  $('coinTop').textContent = v.coins.toLocaleString();
+  $('coinNote').textContent = '화면에 나와 있는 ' + v.coinExp + '분마다 1코인 · 다음 코인까지 EXP ' + v.nextCoin;
   var h = '';
   v.items.forEach(function (it) {
-    h += '<div class="item"><div class="what"><b>' + esc(it.name) + '</b><div class="mute">' + esc(it.desc) + '</div>' +
-      (it.why ? '<div class="why">' + esc(it.why) + '</div>' : '') + '</div>' +
-      (it.on ? '<button class="p" data-buy="' + esc(it.id) + '"' + (it.can ? '' : ' disabled') + '>' + it.price + ' 코인</button>'
-             : '<span class="tag">준비 중</span>') + '</div>';
+    h += '<div class="ware"><b>' + esc(it.name) + '</b><div class="mute">' + esc(it.desc) + '</div>' +
+      (it.why ? '<div class="why">' + esc(it.why) + '</div>' : '') + '<div class="foot">' +
+      (it.on ? '<button class="btn sm p" data-buy="' + esc(it.id) + '"' + (it.can ? '' : ' disabled') + '>' + icon('toll', 'fill') + it.price + '</button>'
+             : '<span class="chip">' + icon('lock') + '준비 중</span>') + '</div></div>';
   });
-  $('items').innerHTML = h;
+  stableHtml('items', h || '<p class="mute">지금은 파는 물건이 없어요.</p>');
   h = '';
   v.ledger.forEach(function (e) {
     var it = null;
     v.items.forEach(function (x) { if (x.id === e.item) it = x; });
-    h += '<span class="mute">' + new Date(e.at).toLocaleString() + '</span><span>' + esc(KINDS[e.kind] || e.kind) +
-      (it ? ' · ' + esc(it.name) : e.note ? ' · ' + esc(e.note) : '') + '</span><span class="' + (e.delta < 0 ? 'minus' : 'plus') + '">' +
-      (e.delta > 0 ? '+' : '') + e.delta + '</span><span class="mute">' + e.bal + '</span>';
+    h += '<span class="faint">' + new Date(e.at).toLocaleString() + '</span><span>' + esc(KINDS[e.kind] || e.kind) +
+      (it ? ' · ' + esc(it.name) : e.note ? ' · ' + esc(e.note) : '') + '</span><span class="num ' + (e.delta < 0 ? 'minus' : 'plus') + '">' +
+      (e.delta > 0 ? '+' : '') + e.delta + '</span><span class="faint num">' + e.bal + '</span>';
   });
-  $('ledger').innerHTML = h || '<span class="mute">아직 내역이 없어요.</span>';
-  if (wantShop) { wantShop = false; $('shopCard').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  $('ledger').innerHTML = h || '<span class="mute" style="grid-column:1/-1">아직 내역이 없어요.</span>';
+  if (wantShop) { wantShop = false; selectView('shop', true); }
 }
 
 /* a new purchase gets a request id; it is kept until the server answers, so a retry after a lost connection is the
@@ -554,7 +877,7 @@ function doBuy(it, opts, fail, done) {
   call('buy', [it.id, pendingReq[key], it.price, opts], function (v) {
     delete pendingReq[key];
     renderShop(v);
-    say(v.repeat ? '이미 산 거예요. 코인은 한 번만 나갔어요.' : it.name + ' 완료. 남은 코인 ' + v.coins + '.');
+    say(v.repeat ? '이미 산 거예요. 코인은 한 번만 나갔어요.' : it.name + ' 완료 · 남은 코인 ' + v.coins);
     shopKey = ''; aimonsKey = ''; refresh(); loadAimons();   // an egg or a new name shows up in 내 아이몬
     done();
   }, function (e) { delete pendingReq[key]; loadShop(); fail(e); }, function () { loadShop(); fail('lost'); });
@@ -607,20 +930,18 @@ function askFirstName(petId) {
     } });
 }
 
-/* the hero picture follows the active pet: sit pose (an egg has none: its reference still), then Nyamo */
-var heroKey = '', HERO_FALLBACK = 'https://raw.githubusercontent.com/kiiwoom8/aimon/14c371807c5320c433c68c6e92009c0e52d91ec6/assets/species/nyamo/art/nyamo/hubs/sit%404x.png';
+/* the hero picture follows the active pet: sit pose (an egg has none: its reference still), else an icon */
+var heroKey = '';
 function heroImage(a) {
-  var img = $('heroImg');
+  var box = $('heroPic');
   if (!a || !a.line || !a.form) return;
-  img.alt = a.name || '';
   var key = a.line + '/' + a.form + '/' + a.stage;
   if (key === heroKey) return;
   heroKey = key;
-  var base = 'https://raw.githubusercontent.com/kiiwoom8/aimon/master/assets/species/' + encodeURIComponent(a.line) + '/art/' + encodeURIComponent(a.form);
-  var urls = (a.stage === 0 ? [] : [base + '/hubs/sit%404x.png']).concat([base + '/reference%404x.png', HERO_FALLBACK]);
-  var i = 0;
-  img.onerror = function () { i++; if (i < urls.length) img.src = urls[i]; else img.onerror = null; };
-  img.src = urls[0];
+  box.classList.remove('skel');
+  box.innerHTML = petImg(a);
+  var img = box.querySelector('img');
+  if (img) img.alt = a.name || '';
 }
 
 var openMenus = {};
@@ -642,7 +963,21 @@ document.addEventListener('click', function (e) {
   if (b.dataset.buy) { buy(b.dataset.buy); }
   else if (b.dataset.name) { askFirstName(b.dataset.name); }
   else if (b.dataset.rename) { askRename(b.dataset.rename, true); }
-  else if (b.dataset.select) { b.disabled = true; say('데려오는 중…'); call('select', [b.dataset.select], renderAimons, function () { b.disabled = false; }); }
+  else if (b.dataset.select) {
+    // 데려오기: the server switches the active pet; every device swaps her form on its next read (a few seconds)
+    b.disabled = true; say('데려오는 중…');
+    call('select', [b.dataset.select], function (v) {
+      aimonsKey = ''; renderAimons(v); heroKey = ''; refresh();
+      say('데려왔어요. 곧 화면에 나타나요.');
+    }, function () { b.disabled = false; });
+  }
+  else if (b.dataset.size) {
+    var n = Number(b.dataset.size);
+    if (last && last.petSettings && Number(last.petSettings.size) === n) return;
+    $('sizes').querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+    SIZES.forEach(function (z) { if (z.n === n) $('sizeNow').textContent = z.t + ' · ' + z.pct + '%'; });
+    setPet({ size: n }, '크기를 바꿨어요. 모든 기기에 곧 적용돼요.');
+  }
   else if (b.id === 'addAimon') {
     var ln = $('addLine').value, fm = $('addForm').value, nm = $('addName').value;
     b.disabled = true; say('추가하는 중…');
@@ -677,9 +1012,9 @@ google.script.url.getLocation(function (loc) {
   h.replace(/^#/, '').split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) q[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); });
   if (h) { try { google.script.history.replace(null, {}, ''); } catch (e) {} }
   wantShop = q.p === 'shop';   // the apps' 상점 button: <page>#c=<code>&p=shop
-  if (q.p === 'community' || q.p === 'settings') selectedView = q.p;
-  if (q.c) { say('들어가는 중…'); call('code', [q.c], signedIn, showLogin); return; }
-  if (q.g) { say('들어가는 중…'); call('google', [q.g, q.ts, q.s], signedIn, showLogin); return; }
+  if (VIEWS.indexOf(q.p) >= 0) selectedView = q.p;
+  if (q.c) { call('code', [q.c], signedIn, showLogin); return; }
+  if (q.g) { call('google', [q.g, q.ts, q.s], signedIn, showLogin); return; }
   token = stored();
   if (token) { call('status', [], function (s) { render(s); timer = setInterval(refresh, 5000); }, function () { showLogin(); }); }
   else showLogin();

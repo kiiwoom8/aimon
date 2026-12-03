@@ -36,7 +36,7 @@ public final class MainActivity extends Activity {
         int pad = (int)(24 * getResources().getDisplayMetrics().density);
         panel.setPadding(pad, pad, pad, pad);
         scroll.addView(panel); setContentView(scroll);
-        text(panel, "Aimon", 32);
+        text(panel, "아이몬", 32);
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         panel.addView(tabs);
@@ -87,7 +87,7 @@ public final class MainActivity extends Activity {
         button(accountTab, "새로고침", v -> run(() -> { account(); return ""; }));
         // the shop is the web page's (server/web.html), so the PC (Aimon 계정 -> 상점) and the phone show the same one
         shop = button(accountTab, "상점", v -> openWeb("shop"));
-        text(accountTab, "Aimon은 Google 계정으로만 써요. PC와 폰에서 같은 Google 계정으로 로그인하면 펫, 경험치, 바로가기를 "
+        text(accountTab, "아이몬은 Google 계정으로만 써요. PC와 폰에서 같은 Google 계정으로 로그인하면 펫, 경험치, 바로가기를 "
                 + "함께 쓰고, 펫은 한 번에 한 화면에만 나타나요. 로그인하기 전에는 펫이 나오지 않아요.", 15);
         // the pet bubble's Aimon 계정 opens 계정; not signed in, the app opens there too
         show(getIntent().getBooleanExtra("account", false) || !Account.signedIn(this));

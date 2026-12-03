@@ -327,7 +327,7 @@ static void build_tooltip(WCHAR *dst, int cch)
     }
     if (recorder_running()) {
         DWORD sec = recorder_elapsed_ms() / 1000;
-        _snwprintf(text, 255, L"Aimon - \ub179\ud654 \uc911 %lu:%02lu%s", (unsigned long)(sec / 60),
+        _snwprintf(text, 255, L"\uc544\uc774\ubaac - \ub179\ud654 \uc911 %lu:%02lu%s", (unsigned long)(sec / 60),
                    (unsigned long)(sec % 60), off);
     } else if (!input_vim_on())
         _snwprintf(text, 255, L"Aimon (Vim off)%s", off);
@@ -711,7 +711,7 @@ static void append_record_menu(HMENU menu, const WCHAR *hk)
     append_item(sub, IDM_REC_WINDOW, text, NULL, FALSE);
     if (!front)
         EnableMenuItem(sub, IDM_REC_WINDOW, MF_BYCOMMAND | MF_GRAYED);
-    append_item(sub, IDM_REC_AIMON, L"Aimon\ub9cc (\ucd08\ub85d \ubc30\uacbd)", NULL, FALSE);
+    append_item(sub, IDM_REC_AIMON, L"\uc544\uc774\ubaac\ub9cc (\ucd08\ub85d \ubc30\uacbd)", NULL, FALSE);
     AppendMenuW(sub, MF_SEPARATOR, 0, NULL);
     append_item(sub, IDM_REC_FOLDER, L"\ub179\ud654 \ud3f4\ub354 \uc5f4\uae30", NULL, FALSE);
     if (hk && hk[0] && wcscmp(hk, L"none") != 0)
@@ -797,13 +797,13 @@ static HMENU build_settings_menu(void)
     if (update_running())
         EnableMenuItem(menu, IDM_UPDATE, MF_BYCOMMAND | MF_GRAYED);
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    append_item(menu, IDM_SUMMON, L"Tailmon 이 PC로 소환", NULL, FALSE);
+    append_item(menu, IDM_SUMMON, L"아이몬을 이 PC로 소환", NULL, FALSE);
     if (!tailmon_presence_can_summon())
         EnableMenuItem(menu, IDM_SUMMON, MF_BYCOMMAND | MF_GRAYED);
     append_item(menu, IDM_SEND_PHONE, L"\ud3f0\uc73c\ub85c \ubcf4\ub0b4\uae30", NULL, FALSE);
     if (!tailmon_presence_can_send())
         EnableMenuItem(menu, IDM_SEND_PHONE, MF_BYCOMMAND | MF_GRAYED);
-    append_item(menu, IDM_WEB, L"Aimon 웹 (상태, 능력치, 기기 메뉴)...", NULL, FALSE);
+    append_item(menu, IDM_WEB, L"아이몬 웹 (상태, 능력치, 기기 메뉴)...", NULL, FALSE);
     if (!aimon_signed_in())
         EnableMenuItem(menu, IDM_WEB, MF_BYCOMMAND | MF_GRAYED);
     {
@@ -824,13 +824,13 @@ static HMENU build_settings_menu(void)
         if (aimon_login_running())
             EnableMenuItem(menu, IDM_LOGIN, MF_BYCOMMAND | MF_GRAYED);
         if (exp >= 0) {
-            _snwprintf(who, 220, L"Tailmon EXP %d", exp);
+            _snwprintf(who, 220, L"아이몬 EXP %d", exp);
             who[219] = 0;
             append_item(menu, IDM_EXP, who, NULL, FALSE);
             EnableMenuItem(menu, IDM_EXP, MF_BYCOMMAND | MF_GRAYED);
         }
     }
-    append_item(menu, IDM_PAIR, L"Aimon 계정 (로그인, EXP, 기기)...", NULL, FALSE);
+    append_item(menu, IDM_PAIR, L"아이몬 계정 (로그인, EXP, 기기)...", NULL, FALSE);
     append_shutdown_menu(menu);
     append_item(menu, IDM_QUIT, L"Quit", NULL, FALSE);
     return menu;
@@ -854,11 +854,11 @@ void tray_show_menu(POINT pt)
     menu = CreatePopupMenu();
     if (!menu)
         return;
-    append_item(menu, IDM_SUMMON, L"Aimon 이 PC로 소환", NULL, FALSE);
+    append_item(menu, IDM_SUMMON, L"아이몬을 이 PC로 소환", NULL, FALSE);
     if (!tailmon_presence_can_summon())
         EnableMenuItem(menu, IDM_SUMMON, MF_BYCOMMAND | MF_GRAYED);
     // Also available on first launch: aimon_web_open offers Google sign-in for this PC.
-    append_item(menu, IDM_WEB, L"Aimon 웹 열기", NULL, FALSE);
+    append_item(menu, IDM_WEB, L"아이몬 웹 열기", NULL, FALSE);
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     append_item(menu, IDM_QUIT, L"종료", NULL, FALSE);
 
@@ -1342,11 +1342,13 @@ static void build_help_rows(void)
         help_add_row(L"1-9 / Esc", L"Open a full-screen shortcut / close the bubble");
         help_add_row(L"Tab / Shift+Tab", L"Move between bubble actions and use Enter to select");
         help_add_row(L"Right-click", L"Summon Aimon, open Aimon Web or quit");
+        help_add_row(L"Summon widget", L"Press: summon her here; long press or right-click: the same menu as the tray");
+        help_add_row(L"[secretary] size", L"1-5: 60, 80, 100 (3), 125 or 150 percent; Aimon Web -> 설정 changes it on every device");
         help_add_row(L"[secretary] enabled", L"Set to 0 in the settings file to hide the secretary");
         help_add_row(L"[secretary] play", L"Set to 0 to stop exploring, scampers and play with the pointer");
         help_add_row(L"[secretary] smooth", L"Set to 0 to hold each drawing instead of easing every display refresh");
-        help_add_row(L"Tray: Tailmon 이 PC로 소환", L"Bring Tailmon to this PC; she walks off the phone or other PC first, never on two screens");
-    help_add_row(L"Tray: Aimon 웹", L"The web page: level, stat points, PvP, where she is, and every device's menu to use remotely");
+        help_add_row(L"Tray: 아이몬을 이 PC로 소환", L"Bring her to this PC; she teleports off the phone or other PC first, never on two screens");
+    help_add_row(L"Tray: 아이몬 웹", L"The web page: level, stat points, PvP, where she is, and every device's menu to use remotely");
     }
 
     // The grid opens with hint_mode = grid or the grid key.

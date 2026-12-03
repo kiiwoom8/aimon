@@ -61,7 +61,7 @@ var A = {
 function doGet(e) {
   var p = (e && e.parameter) || {}, text;
   if (p.ln) {   // the sign-in page's fallback link (a plain navigation instead of its fetch)
-    try { API_.loginDone(null, p.ln, p.e, p.ts, p.s); text = '로그인됐어요. 이 창을 닫고 Aimon으로 돌아가세요.'; }
+    try { API_.loginDone(null, p.ln, p.e, p.ts, p.s); text = '로그인됐어요. 이 창을 닫고 아이몬으로 돌아가세요.'; }
     catch (err) { text = '로그인하지 못했어요: ' + String(err && err.message || err); }
     return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.TEXT);
   }
@@ -69,7 +69,7 @@ function doGet(e) {
   // The web page: the pet's status, stats and PvP, where she is, and every device's menu (web.html).
   var t = HtmlService.createTemplateFromFile('web');
   t.loginUrl = A.LOGIN_URL;
-  return t.evaluate().setTitle('Aimon').addMetaTag('viewport', 'width=device-width, initial-scale=1')
+  return t.evaluate().setTitle('아이몬').addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
 
@@ -1244,6 +1244,35 @@ function modules_(aid) {
   return out;
 }
 
+/* ------------------------------------------------------------------ pet settings */
+
+/* The account document `pet` (docs/SERVER.md): the pet's switches every device merges per key (PC zsync.c, phone
+   TailmonService). The web page changes size (1-5: 60/80/100/125/150 %, Kim 2026-12-03: "add setting of aimon's size
+   with 5 stages"), roam and play through setPet; the other keys (smooth, react, animate, shift_tap) stay the PCs'. */
+var PET_DEFAULTS_ = { size: 3, roam: 1, play: 1 };
+
+function petValue_(k, v) {
+  if (k === 'size') {
+    var n = Math.floor(Number(v));
+    if (n >= 1 && n <= 5) return n;
+  } else if (k === 'roam' || k === 'play') {
+    if (v === true || v === 1 || v === '1') return 1;
+    if (v === false || v === 0 || v === '0') return 0;
+  } else {
+    throw new Error('invalid_argument: unknown pet setting ' + k);
+  }
+  throw new Error('invalid_argument: bad value for ' + k);
+}
+
+/* the web page's pet settings with the defaults filled in */
+function petSettings_(aid) {
+  var d = read_(docKey_(aid, 'pet')), v = (d && d.value && typeof d.value === 'object') ? d.value : {}, out = {};
+  Object.keys(PET_DEFAULTS_).forEach(function (k) {
+    try { out[k] = v[k] === undefined || v[k] === null ? PET_DEFAULTS_[k] : petValue_(k, v[k]); } catch (e) { out[k] = PET_DEFAULTS_[k]; }
+  });
+  return out;
+}
+
 function status_(aid) {
   var now = Date.now(), acct = read_('a:' + aid), pres = presence_(aid), exp = Number(pres.exp) || 0, lv = level_(exp);
   var st = read_(docKey_(aid, 'stats')), sv = (st && st.value) || {}, stats = {}, spent = 0;
@@ -1255,7 +1284,7 @@ function status_(aid) {
       online: online_(id, now) };
   });
   return {
-    now: now, email: acct.email || '', pet: 'Tailmon', exp: exp, level: lv.level, into: lv.into, need: lv.need,
+    now: now, email: acct.email || '', pet: '아이몬', exp: exp, level: lv.level, into: lv.into, need: lv.need,
     coins: coinsNow_(aid), coinExp: A.COIN_EXP,
     stats: stats, statNames: A.STATS, points: Math.max(0, (lv.level - 1) * A.POINTS_PER_LEVEL - spent),
     power: lv.level * 10 + stats.str * 3 + stats.agi * 2 + stats.int * 2 + stats.vit * 3,
@@ -1263,6 +1292,7 @@ function status_(aid) {
     presence: { owner: pres.owner, name: pres.name || '', kind: pres.kind || '', shown: !!pres.owner && clear_(pres, now) &&
       Number(pres.lease) > now, parked: !!pres.parked },
     modules: modules_(aid),
+    petSettings: petSettings_(aid),
     aimon: activePet_(aid),
     devices: devices
   };
@@ -1272,7 +1302,7 @@ var WEB_ = {
   /* a device's one-time code -> a session */
   code: function (token, a) {
     var k = 'wc:' + hash_(String(a[0] || '')), s = cache_().get(k);
-    if (!s) throw new Error('auth: 이 링크는 만료됐어요. Aimon 앱에서 다시 여세요');
+    if (!s) throw new Error('auth: 이 링크는 만료됐어요. 아이몬 앱에서 다시 여세요');
     cache_().remove(k);
     var c = JSON.parse(s);
     if (!read_('a:' + c.a)) throw new Error('auth: 이 계정은 없어요');
@@ -1345,7 +1375,7 @@ var WEB_ = {
       if (!acct.devs[to]) throw new Error('not_found: 이 계정에 그 기기가 없어요');
       if (!online_(to, now))
         throw new Error('offline: ' + acct.devs[to].name + '이(가) 지금 꺼져 있어요. ' +
-                        (acct.devs[to].kind === 'android' ? '폰 화면을 켜면 그쪽으로 와요' : '그 PC에서 Aimon을 켜 주세요'));
+                        (acct.devs[to].kind === 'android' ? '폰 화면을 켜면 그쪽으로 와요' : '그 PC에서 아이몬을 켜 주세요'));
       if (handTo_(d, now, acct, to, 'summon')) { write_(docKey_(s.a, 'presence'), d); bump_(s.a); }
     });
     return status_(s.a);
@@ -1366,6 +1396,25 @@ var WEB_ = {
       val.by = 'web';
       var n = bump_(s.a);
       write_(docKey_(s.a, 'modules'), { seq: n, value: val, at: Date.now(), by: 'web' });
+    });
+    return status_(s.a);
+  },
+
+  /* changes pet settings (size, roam, play; PET_DEFAULTS_); every PC and phone of the account follows within seconds.
+     Only the keys sent change: the PCs' own keys in the document stay as they are. */
+  setPet: function (token, a) {
+    var s = webSession_(token), patch = a[0], clean = {};
+    if (!patch || typeof patch !== 'object' || !Object.keys(patch).length) throw new Error('invalid_argument: nothing to change');
+    Object.keys(patch).forEach(function (k) {
+      if (!Object.prototype.hasOwnProperty.call(PET_DEFAULTS_, k)) throw new Error('invalid_argument: unknown pet setting ' + k);
+      clean[k] = petValue_(k, patch[k]);
+    });
+    locked_(function () {
+      var cur = read_(docKey_(s.a, 'pet')), val = (cur && cur.value && typeof cur.value === 'object') ? cur.value : {};
+      Object.keys(clean).forEach(function (k) { val[k] = clean[k]; });
+      val.by = 'web';
+      var n = bump_(s.a);
+      write_(docKey_(s.a, 'pet'), { seq: n, value: val, at: Date.now(), by: 'web' });
     });
     return status_(s.a);
   },

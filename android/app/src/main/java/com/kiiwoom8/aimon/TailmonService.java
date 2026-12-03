@@ -145,8 +145,8 @@ public class TailmonService extends Service {
         me = Account.device(this);
         density = getResources().getDisplayMetrics().density;
         NotificationManager nm = getSystemService(NotificationManager.class);
-        NotificationChannel ch = new NotificationChannel(CHANNEL, "Tailmon", NotificationManager.IMPORTANCE_LOW);
-        ch.setDescription("Tailmon이 이 폰에 있는 동안 켜져 있어요");
+        NotificationChannel ch = new NotificationChannel(CHANNEL, "아이몬", NotificationManager.IMPORTANCE_LOW);
+        ch.setDescription("아이몬이 이 폰에 있는 동안 켜져 있어요");
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
         if (Build.VERSION.SDK_INT >= 34) startForeground(NOTE_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
@@ -157,11 +157,26 @@ public class TailmonService extends Service {
         net = new Handler(netThread.getLooper());
         wm = getSystemService(WindowManager.class);
         Rect s = screenBounds(), w = workArea();
-        int h = Math.round(CAT_DP * density);
-        brain = new TailmonBrain(this, h, w, s, homeX(), homeY());
+        petSize = petSize();
+        brain = new TailmonBrain(this, catPx(petSize), w, s, homeX(), homeY());
         brain.flags(roaming(), playing());
         bubble = new PetBubble(this, wm, bubbleHost);
-        widget = new SummonWidget(this, wm, prefs(this), this::summonHere);
+        widget = new SummonWidget(this, wm, prefs(this), new SummonWidget.Host() {
+            @Override public void summon() { summonHere(); }
+            @Override public void openWeb() {
+                startActivity(new Intent(TailmonService.this, WebActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            }
+            @Override public void quit() { turnOff(TailmonService.this); }
+        });
+        // the 화면 녹화 module's 아이몬만 mode draws her where she stands, on green (ScreenRecorder)
+        ScreenRecorder.setPetPainter(c -> {
+            if (!attached || !present || brain == null || !brain.visible()) return false;
+            c.save();
+            c.translate(lp.x, lp.y);
+            brain.draw(c, brain.width(), brain.height());
+            c.restore();
+            return true;
+        });
 
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_SCREEN_OFF);
@@ -187,12 +202,12 @@ public class TailmonService extends Service {
             return START_NOT_STICKY;
         }
         if (!Settings.canDrawOverlays(this)) {
-            problem = "Aimon 설정에서 '다른 앱 위에 표시'를 허용해 주세요";
+            problem = "아이몬 설정에서 '다른 앱 위에 표시'를 허용해 주세요";
             refreshNotification();
             return START_STICKY;
         }
         if (!Account.signedIn(this)) {   // Google only: no pet before the sign-in
-            problem = "Aimon 앱에서 Google 계정으로 로그인하세요";
+            problem = "아이몬 앱에서 Google 계정으로 로그인하세요";
             present = false;
             hide();
             refreshNotification();
@@ -216,6 +231,7 @@ public class TailmonService extends Service {
         try { unregisterReceiver(screen); } catch (Exception ignored) {}
         try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(network); } catch (Exception ignored) {}
         stopLoop();
+        ScreenRecorder.setPetPainter(null);
         bubble.dismiss(false);
         widget.dismiss();
         if (attached) { try { wm.removeView(view); } catch (Exception ignored) {} attached = false; }
@@ -540,6 +556,7 @@ public class TailmonService extends Service {
                 JSONObject docs = v.optJSONObject("docs");
                 JSONObject slots = docs == null ? null : docs.optJSONObject("slots");
                 JSONObject pet = docs == null ? null : docs.optJSONObject("pet");   // settings: the boot read applies too
+                JSONObject modules = docs == null ? null : docs.optJSONObject("modules");   // 화면 녹화 and its settings
                 JSONObject cmd = boot || docs == null ? null : docs.optJSONObject("c-" + id.device.replace(':', '-'));
                 boolean aimonsChanged = !boot && docs != null && docs.optJSONObject("aimons") != null;
                 main.post(() -> {
@@ -547,6 +564,7 @@ public class TailmonService extends Service {
                     me = id.device;
                     if (slots != null) Account.storeSlots(this, id, slots);
                     if (pet != null && Account.storePet(this, id, pet)) applyPet();
+                    if (modules != null) Account.storeModules(this, id, modules);
                     if (presence != null) { problem = ""; apply(presence, sent); }
                     if (cmd != null && cmd.optJSONObject("value") != null) command(cmd.optJSONObject("value").optInt("item"));
                     if (aimonsChanged) refreshForm();   // a purchase, a switch, a hatch or an admin form
@@ -798,10 +816,25 @@ public class TailmonService extends Service {
     /** the account's `pet` play (PC [secretary] play): exploring, scampers and pointer play */
     private boolean playing() { return Account.pet(this).optInt("play", 1) != 0; }
 
+    /** the account's pet `size`, 1-5 (3 = 보통): the PC's [secretary] size, same table as common.h SECRETARY_SIZE_PCT
+     *  (Kim 2026-12-03: "add setting of aimon's size with 5 stages"); set on 아이몬 웹 → 개인 설정 */
+    private static final int[] SIZE_PCT = {60, 80, 100, 125, 150};
+    private int petSize = 3;
+
+    private int petSize() { return Math.max(1, Math.min(5, Account.pet(this).optInt("size", 3))); }
+
+    /** her window height for a partner's canvas at size s */
+    private int catPx(int s) { return Math.round(CAT_DP * density * SIZE_PCT[s - 1] / 100f); }
+
     /** the account's pet switches changed (another device, the web page, or the boot read): follow them */
     private void applyPet() {
         if (destroyed) return;
         brain.flags(roaming(), playing());
+        int s = petSize();
+        if (s != petSize) {   // her size: the same pack drawn larger or smaller, feet kept in place
+            petSize = s;
+            if (brain.resize(this, catPx(s))) formChanged();
+        }
         startLoop();
         publishMenu(true);
     }
@@ -834,15 +867,20 @@ public class TailmonService extends Service {
         return prefs(this).getInt("y", w.top + (w.height() * 2 / 3));
     }
 
+    /** PC로 보내기 (the notification and the web page's 앱 메뉴; no longer in the bubble): only while this phone holds
+     *  her and the account has a PC */
+    private boolean canSend() {
+        if (doc == null || !me.equals(doc.optString("owner"))) return false;
+        String pc = doc.optString("lastPc", "");
+        return !pc.isEmpty() && !pc.equals(me);
+    }
+
     private final PetBubble.Host bubbleHost = new PetBubble.Host() {
         @Override public boolean roaming() { return TailmonService.this.roaming(); }
 
-        /* the PC offers 폰으로 보내기 only while it holds her and the account has a phone; here the same for a PC */
-        @Override public boolean canSend() {
-            if (doc == null || !me.equals(doc.optString("owner"))) return false;
-            String pc = doc.optString("lastPc", "");
-            return !pc.isEmpty() && !pc.equals(me);
-        }
+        @Override public boolean recordOn() { return Account.modules(TailmonService.this).optInt("record", 1) != 0; }
+
+        @Override public boolean recording() { return ScreenRecorder.recording(); }
 
         @Override public void open(int slot, Uri url) { ShortcutsActivity.open(TailmonService.this, slot, url); }
 
@@ -870,8 +908,12 @@ public class TailmonService extends Service {
                 case PetBubble.WEB:
                     startActivity(new Intent(TailmonService.this, WebActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                     break;
-                case PetBubble.SEND:
-                    send();
+                case PetBubble.RECORD:   // 화면 녹화 / 녹화 중지 (the PC's record hotkey and bubble item)
+                    if (ScreenRecorder.recording()) ScreenRecorder.stop(TailmonService.this);
+                    else ScreenRecorder.toggle(TailmonService.this, Account.modules(TailmonService.this));
+                    break;
+                case PetBubble.EXIT:     // 아이몬 종료: the pet off on this phone (the app turns her on again)
+                    turnOff(TailmonService.this);
                     break;
                 case PetBubble.ACCOUNT:
                     startActivity(new Intent(TailmonService.this, MainActivity.class).putExtra("account", true)
@@ -896,7 +938,7 @@ public class TailmonService extends Service {
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), imm);
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_tailmon)
-                .setContentTitle("Tailmon")
+                .setContentTitle("아이몬")
                 .setContentText(text)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
@@ -929,7 +971,7 @@ public class TailmonService extends Service {
         try {
             JSONArray items = new JSONArray()
                     .put(new JSONObject().put("id", M_SUMMON).put("t", "이 폰으로 소환").put("d", mine && present))
-                    .put(new JSONObject().put("id", M_SEND).put("t", "PC로 보내기").put("d", !bubbleHost.canSend()))
+                    .put(new JSONObject().put("id", M_SEND).put("t", "PC로 보내기").put("d", !canSend()))
                     .put(new JSONObject().put("id", M_ROAM).put("t", roaming() ? "이동 멈춤" : "자유 이동"))
                     .put(new JSONObject().put("s", 1))
                     .put(new JSONObject().put("id", M_UPDATE).put("t", "업데이트 확인"))
@@ -948,7 +990,7 @@ public class TailmonService extends Service {
             case M_OFF: turnOff(this); return;
             case M_ROAM: bubbleHost.action(PetBubble.ROAM); break;
             case M_SUMMON: summonHere(); break;
-            case M_SEND: if (bubbleHost.canSend()) send(); break;
+            case M_SEND: if (canSend()) send(); break;
             case M_UPDATE: net.post(() -> Updater.check(TailmonService.this, true)); break;
             default: return;
         }

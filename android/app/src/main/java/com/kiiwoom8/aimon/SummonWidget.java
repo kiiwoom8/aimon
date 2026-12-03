@@ -26,9 +26,15 @@ import android.view.animation.DecelerateInterpolator;
    stays on the screen's edge. A tap summons her to this phone (a ring goes outwards); a drag moves it and it settles
    on the nearer side edge (its place is kept per phone). When it appears, the label "이 폰으로 소환" slides out for a
    moment. Kim 2026-12-03: "leave small modern designed widget on the screen when not on the screen, then pressing
-   them to summon aimon both on pc and mobile". Main thread only; TailmonService decides when it shows. */
+   them to summon aimon both on pc and mobile". A long press opens the PC tray's menu (이 폰으로 소환, 아이몬 웹 열기,
+   아이몬 종료) as a small card beside the orb (Kim 2026-12-03: "long press of circle widget (aimon is on another device)
+   equals to right clicking tray"). Main thread only; TailmonService decides when it shows. */
 final class SummonWidget {
-    interface Host { void summon(); }
+    interface Host {
+        void summon();
+        void openWeb();
+        void quit();
+    }
 
     private static final int ORB = 50, PAD = 8, PILL_W = 120, PILL_H = 30, GAP = 8, EDGE = 10;
     private static final long FADE_MS = 180, LABEL_MS = 2600, PULSE_MS = 520;
@@ -98,8 +104,99 @@ final class SummonWidget {
 
     void dismiss() {
         wanted = false;
+        closeMenu();
         if (fade != null) fade.cancel();
         if (attached) { try { wm.removeView(view); } catch (RuntimeException ignored) {} attached = false; }
+    }
+
+    /* ------------------------------------------------------------ the long-press menu (the PC tray's right-click) */
+
+    private android.widget.LinearLayout menu;
+
+    private void closeMenu() {
+        if (menu == null) return;
+        try { wm.removeView(menu); } catch (RuntimeException ignored) {}
+        menu = null;
+    }
+
+    private void openMenu() {
+        closeMenu();
+        final android.widget.LinearLayout card = new android.widget.LinearLayout(context) {
+            @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {   // Back closes it
+                if (e.getKeyCode() == android.view.KeyEvent.KEYCODE_BACK) {
+                    if (e.getAction() == android.view.KeyEvent.ACTION_UP) closeMenu();
+                    return true;
+                }
+                return super.dispatchKeyEvent(e);
+            }
+        };
+        card.setOrientation(android.widget.LinearLayout.VERTICAL);
+        card.setPadding(dp(6), dp(6), dp(6), dp(6));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xf0181626);
+        bg.setCornerRadius(dp(16));
+        bg.setStroke(Math.max(1, dp(1)), 0x33ffffff);
+        card.setBackground(bg);
+        card.setElevation(dp(8));
+        addMenuItem(card, "이 폰으로 소환", 0xffffffff, () -> host.summon());
+        addMenuItem(card, "아이몬 웹 열기", 0xffffffff, () -> host.openWeb());
+        View line = new View(context);
+        line.setBackgroundColor(0x26ffffff);
+        android.widget.LinearLayout.LayoutParams lineLp = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
+        lineLp.setMargins(dp(10), dp(4), dp(10), dp(4));
+        card.addView(line, lineLp);
+        addMenuItem(card, "아이몬 종료", 0xffffb4c0, () -> host.quit());
+        int width = dp(176);
+        card.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int height = card.getMeasuredHeight(), r = dp(ORB) / 2;
+        WindowManager.LayoutParams mlp = new WindowManager.LayoutParams(width, WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        mlp.gravity = Gravity.TOP | Gravity.START;
+        mlp.setTitle("아이몬 메뉴");
+        // beside the orb, toward the middle of the screen, inside the usable screen
+        mlp.x = left ? cx + r + dp(GAP) : cx - r - dp(GAP) - width;
+        mlp.y = Math.max(work.top + dp(EDGE), Math.min(cy - height / 2, work.bottom - dp(EDGE) - height));
+        card.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() != MotionEvent.ACTION_OUTSIDE) return false;
+            closeMenu();
+            return true;
+        });
+        card.setAlpha(0f);
+        card.setScaleX(0.94f);
+        card.setScaleY(0.94f);
+        card.setPivotX(left ? 0 : width);
+        card.setPivotY(height / 2f);
+        try { wm.addView(card, mlp); } catch (RuntimeException e) { return; }
+        menu = card;
+        card.setFocusableInTouchMode(true);
+        card.requestFocus();
+        card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140).setInterpolator(new DecelerateInterpolator()).start();
+    }
+
+    private void addMenuItem(android.widget.LinearLayout card, String label, int color, Runnable run) {
+        android.widget.TextView t = new android.widget.TextView(context);
+        t.setText(label);
+        t.setTextColor(color);
+        t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setPadding(dp(14), 0, dp(14), 0);
+        android.graphics.drawable.GradientDrawable pressedBg = new android.graphics.drawable.GradientDrawable();
+        pressedBg.setColor(0x2effffff);
+        pressedBg.setCornerRadius(dp(10));
+        android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_pressed}, pressedBg);
+        states.addState(new int[0], new android.graphics.drawable.ColorDrawable(0));
+        t.setBackground(states);
+        t.setClickable(true);
+        t.setOnClickListener(v -> { closeMenu(); run.run(); });
+        card.addView(t, new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, dp(42)));
     }
 
     private void foldLabel() {
@@ -135,7 +232,7 @@ final class SummonWidget {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.START;
-        lp.setTitle("Aimon 소환");
+        lp.setTitle("아이몬 소환");
         cx = prefs.getInt("wx", Integer.MIN_VALUE);
         cy = prefs.getInt("wy", Integer.MIN_VALUE);
     }
@@ -164,10 +261,18 @@ final class SummonWidget {
         private float downX, downY;
         private int startCx, startCy;
         private boolean pressed, dragging;
+        /* held without dragging for the long-press time: the menu, and the release that follows does nothing */
+        private final Runnable longPress = () -> {
+            if (!pressed || dragging) return;
+            pressed = false;
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            invalidate();
+            openMenu();
+        };
 
         Orb(Context c) {
             super(c);
-            setContentDescription("Aimon 이 폰으로 소환");
+            setContentDescription("아이몬을 이 폰으로 소환 (길게 누르면 메뉴)");
             setClickable(true);
             slop = ViewConfiguration.get(c).getScaledTouchSlop();
             text.setColor(0xffffffff);
@@ -260,12 +365,18 @@ final class SummonWidget {
                     downY = e.getRawY();
                     startCx = cx;
                     startCy = cy;
+                    closeMenu();
+                    removeCallbacks(longPress);
+                    postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
                     invalidate();
                     return true;
                 }
                 case MotionEvent.ACTION_MOVE:
                     if (!pressed) return false;
-                    if (!dragging && (Math.abs(e.getRawX() - downX) > slop || Math.abs(e.getRawY() - downY) > slop)) dragging = true;
+                    if (!dragging && (Math.abs(e.getRawX() - downX) > slop || Math.abs(e.getRawY() - downY) > slop)) {
+                        dragging = true;
+                        removeCallbacks(longPress);   // a drag is not a long press
+                    }
                     if (dragging) {
                         cx = startCx + Math.round(e.getRawX() - downX);
                         cy = startCy + Math.round(e.getRawY() - downY);
@@ -277,7 +388,8 @@ final class SummonWidget {
                     return true;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
-                    if (!pressed) return false;
+                    removeCallbacks(longPress);
+                    if (!pressed) return true;   // the long press took it (or it began off the orb)
                     pressed = false;
                     if (dragging) {
                         dragging = false;

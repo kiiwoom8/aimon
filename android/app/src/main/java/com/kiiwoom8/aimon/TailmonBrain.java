@@ -48,8 +48,9 @@ final class TailmonBrain {
     private int pressX, pressY, startX, startY;
     private String form = "nyamo";
     /* her height for a partner's 160 px canvas; an egg (112) or a baby (128) is drawn smaller by the same ratio, as
-       the PC scales its cell with the form's canvas (secretary.c form_canvas) */
-    private final int baseH;
+       the PC scales its cell with the form's canvas (secretary.c form_canvas). The pet `size` setting changes it
+       (resize). */
+    private int baseH;
     private int[] pivot;                  // the shown form's ground point on its 1x canvas (clip table "pivot x y")
     private int[] canvasSize;             // the shown form's 1x canvas
     private Pack pending;                 // a form switch waiting for her teleport out (beginSwap / stepSwap)
@@ -204,6 +205,21 @@ final class TailmonBrain {
     }
 
     boolean swapPending() { return pending != null; }
+
+    /** The pet `size` setting changed: her partner-canvas height is now heightPx. The form showing is re-read and
+     *  swapped in at the new size (the brain stays, her feet stay put); a switch still waiting takes the new size when
+     *  it lands. True when her size on screen changed now. */
+    boolean resize(Context c, int heightPx) {
+        if (heightPx <= 0 || heightPx == baseH) return false;
+        baseH = heightPx;
+        if (core == 0) {   // the still picture
+            h = heightPx;
+            w = Math.max(1, Math.round(h * picture.getWidth() / (float) picture.getHeight()));
+            return true;
+        }
+        Pack pack = Pack.open(c, form);
+        return pack != null && pack.size != null && swapNow(pack, form);
+    }
 
     /** the shown form's standing drawing at her size, for the summon widget; null without the core */
     Bitmap still() {

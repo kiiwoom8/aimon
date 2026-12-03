@@ -3398,6 +3398,60 @@ mid-swing (drawings 3-4, 14-15, 19, 32: 10-14 %); drawn halfway poses from ChatG
 RIFE fill both halves cleanly. The art's smeared paws (grab_start drawing 3, skill drawing 3, stretch drawing 2,
 happy drawing 12: 22-30 % in the art itself) need ChatGPT redraws.
 
+### Ten requests: bubble exit, widget menu, size, phone recording, 아이몬, the web page (2026-12-03)
+
+Kim, in one message: "1. implement exit aimon on bubble chat 2. long press of circle widget (aimon is on another
+device) equals to right clicking tray 3. add setting of aimon's size with 5 stages 4. remove pc로 보내기 and 모바일로
+보내기 from bubble chat 5. equalize width of menus of bubble chat (currently left side is longer) 6. implement screen
+recording on mobile just like on pc 7. separate 상점 and pvp tab from 내 aimon 8. in korean environment, translate
+Aimon into 아이몬 9. in aimon web, i see 데려오는 중... and stuck on this phrase. fix 10. modernize aimon web ui. it's
+too ai slop".
+- **Bubble** (`secretary.c`, `PetBubble.java`): 아이몬 종료 (PC: `WM_APP_QUIT`, her farewell first; phone: the pet
+  off, as 끄기) and, for parity with the phone, 화면 녹화 / 녹화 중지 on the PC too while the module is on (the window
+  in front when the bubble opened is the one a window recording takes). 폰으로 보내기 / PC로 보내기 left the bubble (the
+  tray's full menu, the notification and the web page's device menus keep them).
+- **"Left side is longer"**: both bubbles had five buttons (PC: 편집, 이동, 폰으로 보내기, 웹, 계정 on one monitor; phone:
+  편집, 이동, PC로 보내기, 웹, 계정), so the left column had one more. The widths were already equal (100 + 6 + 100 in a
+  206 content box). Now an odd last button spans the row (`action_rect`, the phone's `alone`) and labels are centred.
+- **Widget long press** (`aimon_widget.c`, `SummonWidget.java`): held 500 ms without dragging (the phone: the system
+  long-press time) opens the tray's three items; the release that follows does nothing. PC: also a right-click; the
+  menu runs through `WM_APP_SECRETARY_MENU` like a right-click on her. Phone: a small card beside the orb in the orb's
+  colours (이 폰으로 소환, 아이몬 웹 열기, 아이몬 종료), closed by a tap outside or Back.
+- **Size** (`[secretary] size`, account `pet.size`, 1-5 = 60/80/100/125/150 %): the PC scales the species cell in
+  `draw_sprite` and `resize_pet` redraws it live with the ground point kept (as a form swap does); the phone's
+  `TailmonBrain.resize` swaps the same pack in at the new height. `zsync.c` got a seventh key: `pet_value` reads 1-5 for
+  it, `pet_parse_list` accepts the six-value base records written before, and a key missing from the base record takes
+  the account's value (else a PC updated after the web page set a size would push its default 3 back).
+  `secretary_save_flag` now writes the number. Web: 설정 → 아이몬 → 크기 (five steps), with 자유 이동 and 놀이, through the
+  new `setPet` (only the keys given; the PCs' own keys stay) and `status.petSettings`.
+- **Phone recording** (`ScreenRecorder.java`, `RecordActivity.java`, written by a Sonnet worker, reviewed): the bubble's
+  화면 녹화 reads the account's `modules` (now stored from the long poll, `Account.storeModules`). Screen: consent, then
+  MediaProjection into H.264; 아이몬만: her drawing on #00FF00 at her screen position, painted by `TailmonService` at
+  `record_fps` (no consent unless sound is on); sound: AudioPlaybackCapture into AAC; MP4 into Movies/Aimon through
+  MediaStore. Review fixes before shipping: an empty `modules` document read as "module off" (the server default is on);
+  the muxer's descriptor opened write-only (`rw` now: the MP4 writer seeks back); a capture that delivers nothing while
+  nothing plays would never start the muxer (no audio format) and lose the whole video, and a blocking read could hold
+  the stop past the 5 s join, which deletes the file: reads are non-blocking now and a gap over 100 ms is filled with
+  silence, so the sound track always runs in step with the picture.
+- **아이몬**: every Korean string that said Aimon says 아이몬 (PC menus, balloons, the pair window, the phone's screens,
+  notifications and updater, the server's Korean errors, the sign-in page, the web page). Names the system shows follow
+  the phone's language (`values/strings.xml` Aimon, `values-ko` 아이몬: launcher, web screen, share target, widget);
+  English text (the PC help window, `Aimon.ini` comments, file names, Movies/Aimon) keeps Aimon.
+- **데려오는 중…**: `select` succeeded, but its handler only redrew the list and never replaced the message, so the
+  status line kept saying 데려오는 중… for good. Messages are now a toast that hides after 3 s (a "…" progress message
+  after 15 s at most), and 데려오기 ends with "데려왔어요. 곧 화면에 나타나요." and a status refresh.
+- **Web page** (`server/web.html`, `server/community.html`): five tabs (내 아이몬, 상점, PvP, 모듈, 설정; `#p=<tab>`), a
+  bottom tab bar under 760 px, neutral surfaces with one teal accent instead of the purple gradient hero, Pretendard and
+  Material Symbols icons, a shimmer while loading instead of "불러오는 중" text, devices with 소환 on 내 아이몬 and their
+  menus on 설정, the community and the built-in modules together on 모듈, each pet's own picture in the list. Checked
+  with a local harness (mocked `google.script.run`) at 375 px and desktop, dark and light, no console errors. One bug
+  found that way: the header's `backdrop-filter` made it the containing block of the fixed tab bar, which then sat at the
+  top on phones; the header is plain below 760 px.
+- Lessons: a progress message needs an end on every path; one with no timeout is a stuck screen waiting to happen. A
+  "fixed" element inside a parent with `backdrop-filter` (or `transform`, `filter`) is fixed to that parent. Adding a key
+  to a three-way merge needs a rule for base records that predate it. A capture source that may deliver nothing (system
+  sound while silent) must not gate a muxer that waits for every track.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3606,6 +3660,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 167 | This commit | 12-03 | Aimon | Nyamong and Nyamo's egg: ChatGPT designs (Kim's picks) fitted as references; identity blocks, hubs and `egg_hatch` in `briefs.py` follow them | Kim: "1 and 1" |
 | 168 | This commit | 12-03 | Aimon | Dambi and Damkong lose `preview`: hub loops laid on their hub drawing (`place`, `seams`), `place --force-ends`, same-pose eye test 0.75-1.33, `aimon_head_steady.py` smoothing, nudge and `--force`, `aimon_sheet_clean.py`; the core no longer routes through the battle stance and shows a walk cycle's closing drawing once before the bridge; Dambi lie_down/get_up/walk_start/walk_stop and Damkong walk_start redrawn (ChatGPT image tool), `--seed` for `species_sim` | Task: remove `preview` by fixing the art |
 | 169 | This commit | 12-03 | Aimon | `paw_blur` (`aimon_anim_check.py`): the RIFE filter (`aimon_dense_motion.py`) and the release (`aimon_playback_check.py`, `checks.paw_blur_margin` 0.13, walk and run cycles fail) refuse faded paws; a dropped in-between shows the nearest drawing; Nyamo repacked; the PC shows a species pack as drawn (`secretary.c` `tween_step`) | Kim: "why is nyamo's walking animation broken", "look at that blurred foot" |
+| 170 | This commit | 12-03 | Aimon | Bubble: 아이몬 종료 and 화면 녹화 in, 폰/PC로 보내기 out, an odd last button spans the row, centred labels (PC and phone); widget long press / right-click = the tray menu (`aimon_widget.c` HOLD_TIMER, `SummonWidget` card); `[secretary] size` 1-5 synced as `pet.size` (`zsync.c` PET_SIZE, `resize_pet`, `TailmonBrain.resize`, server `setPet` / `petSettings`, `tools/pet_settings_test.mjs`); phone screen recording (`ScreenRecorder.java`, `RecordActivity.java`, `Account.modules`); 아이몬 in Korean text (`values-ko`); web page rebuilt with 5 tabs and toasts (데려오는 중… cleared) | Kim's ten requests of 2026-12-03 (below) |
 
 ## 5. Lessons learned: rules not to break
 
@@ -4992,7 +5047,7 @@ indicator: `indicator_update`, `indicator_moved`. The magnet (phase 16):
 ### Add or change a pet bubble item
 
 `secretary.c`: a `BUBBLE_*` kind, its label in `action_label`, when it shows in `open_bubble`, what it does in
-`run_bubble_action`. **Then the phone, in the same commit** (Kim, 2026-11-30): the item in `PetBubble.java`
+`run_bubble_action` (two to a row; an odd last one spans the row by itself, `action_rect`). **Then the phone, in the same commit** (Kim, 2026-11-30): the item in `PetBubble.java`
 (`label`, the `kinds` list, same label and order) and its action in `TailmonService.bubbleHost`; a core call
 goes through `tailmon_jni.c` and `TailmonBrain`. A PC-only item gets a line in `PetBubble`'s header saying why.
 README and `docs/ANDROID.md` describe both.
@@ -5001,8 +5056,11 @@ README and `docs/ANDROID.md` describe both.
 
 A switch the user can change is shared by every device of the account (Kim, 2026-12-01: "always sync everything
 between environment"). `config.c` (default, parse, template), `zsync.c` (`pet_key`/`pet_wkey`, `format_pet`,
-`PET_KEYS`), the phone (`TailmonService.applyPet`/`putPet`, `Account.pet`), docs/SERVER.md (`pet` document),
-README. A new key keeps old values readable: a client that does not know a key leaves it in the document.
+`PET_KEYS`, `pet_value` and `pet_parse_list` for a value that is not 0/1), the phone (`TailmonService.applyPet`/`putPet`,
+`Account.pet`), docs/SERVER.md (`pet` document), README. A new key keeps old values readable: a client that does not
+know a key leaves it in the document, and a base record from before the key makes the account's value win for it. One
+the web page sets: `PET_DEFAULTS_` / `petValue_` in `server/Code.js` (`setPet`, `status.petSettings`), the 설정 tab
+of `server/web.html`, `tools/pet_settings_test.mjs`.
 
 ### Add or change a shop item
 

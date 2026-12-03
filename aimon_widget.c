@@ -7,6 +7,9 @@
 // secretary_still_picture: no drawn art), a soft shadow; hovering lights the ring and slides out a pill with
 // "이 PC로 소환"; a press shrinks it a little and sends a ring outwards. It fades in and out.
 //
+// A long press (held 500 ms without dragging) or a right-click opens the tray's menu (아이몬을 이 PC로 소환, 아이몬 웹
+// 열기, 종료; Kim 2026-12-03: "long press of circle widget ... equals to right clicking tray").
+//
 // One layered top-most tool window of its own (no activation, left out of screen captures); a 400 ms timer decides
 // whether it shows (tailmon_presence_elsewhere, no full-screen window in front) and a 15 ms timer runs while it
 // animates. Its place is stored per PC (registry, next to the pet's), as the orb's centre. UI thread only.
@@ -24,6 +27,8 @@
 #define WIDGET_KEY     L"Software\\vim mouse\\Secretary"
 #define CHECK_TIMER    1
 #define ANIM_TIMER     2
+#define HOLD_TIMER     3
+#define HOLD_MS        500    // a press held this long without dragging is a long press: the tray menu
 #define CHECK_MS       400
 #define ANIM_MS        15
 #define ORB            50     // the orb's diameter (96-dpi px)
@@ -65,7 +70,7 @@ static BOOL g_left;              // on the left edge: the label opens to the rig
 static BOOL g_want;              // it should show (the check timer's last answer)
 static double g_alpha;           // 0..1 fade
 static double g_hover_t;         // 0..1 hover
-static BOOL g_hover, g_pressed, g_dragging, g_tracking;
+static BOOL g_hover, g_pressed, g_dragging, g_tracking, g_held;
 static POINT g_press_at, g_press_center;
 static DWORD g_last_anim, g_pulse_at;
 static BOOL g_animating;
@@ -465,12 +470,33 @@ static BOOL on_orb(LPARAM lp)
     return dx * dx + dy * dy <= r * r;
 }
 
+// The tray's right-click menu at the pointer (main.c runs it on its own window, as for a right-click on her).
+static void open_menu(void)
+{
+    POINT p;
+    GetCursorPos(&p);
+    app_log(L"aimon widget: menu");
+    PostMessageW(g_main_wnd, WM_APP_SECRETARY_MENU, (WPARAM)p.x, (LPARAM)p.y);
+}
+
 static LRESULT CALLBACK widget_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
     case WM_TIMER:
         if (wp == CHECK_TIMER) check();
         else if (wp == ANIM_TIMER) step();
+        else if (wp == HOLD_TIMER) {
+            KillTimer(hwnd, HOLD_TIMER);
+            if (g_pressed && !g_dragging) {   // a long press: the menu, and the release that follows does nothing
+                g_held = TRUE;
+                g_pressed = FALSE;
+                g_hover = FALSE;
+                if (GetCapture() == hwnd) ReleaseCapture();
+                animate(TRUE);
+                render();
+                open_menu();
+            }
+        }
         return 0;
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
@@ -486,8 +512,10 @@ static LRESULT CALLBACK widget_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         if (g_pressed) {
             GetCursorPos(&p);
-            if (!g_dragging && (abs(p.x - g_press_at.x) > wpx(DRAG_SLOP) || abs(p.y - g_press_at.y) > wpx(DRAG_SLOP)))
+            if (!g_dragging && (abs(p.x - g_press_at.x) > wpx(DRAG_SLOP) || abs(p.y - g_press_at.y) > wpx(DRAG_SLOP))) {
                 g_dragging = TRUE;
+                KillTimer(hwnd, HOLD_TIMER);   // a drag is not a long press
+            }
             if (g_dragging) {
                 g_center.x = g_press_center.x + p.x - g_press_at.x;
                 g_center.y = g_press_center.y + p.y - g_press_at.y;
@@ -508,13 +536,20 @@ static LRESULT CALLBACK widget_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (!on_orb(lp)) return 0;
         g_pressed = TRUE;
         g_dragging = FALSE;
+        g_held = FALSE;
         GetCursorPos(&g_press_at);
         g_press_center = g_center;
         SetCapture(hwnd);
+        SetTimer(hwnd, HOLD_TIMER, HOLD_MS, NULL);
         animate(TRUE);
         render();
         return 0;
+    case WM_RBUTTONUP:
+        if (on_orb(lp) && !g_pressed) open_menu();
+        return 0;
     case WM_LBUTTONUP:
+        KillTimer(hwnd, HOLD_TIMER);
+        if (g_held) { g_held = FALSE; return 0; }
         if (!g_pressed) return 0;
         g_pressed = FALSE;
         if (GetCapture() == hwnd) ReleaseCapture();
@@ -532,6 +567,7 @@ static LRESULT CALLBACK widget_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_CAPTURECHANGED:
         if (g_pressed && (HWND)lp != hwnd) {
+            KillTimer(hwnd, HOLD_TIMER);
             g_pressed = g_dragging = FALSE;
             settle();
             animate(TRUE);
@@ -562,7 +598,7 @@ void aimon_widget_init(void)
     cls.lpszClassName = WIDGET_CLASS;
     RegisterClassW(&cls);
     g_wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, WIDGET_CLASS,
-                            L"Aimon 소환", WS_POPUP, 0, 0, 1, 1, NULL, NULL, g_hinst, NULL);
+                            L"아이몬 소환", WS_POPUP, 0, 0, 1, 1, NULL, NULL, g_hinst, NULL);
     if (!g_wnd) { app_log(L"aimon widget: no window (%lu)", GetLastError()); return; }
     {   // a desktop control, not content: left out of screen recordings and captures (Windows 10 2004+)
         typedef BOOL (WINAPI *Affinity)(HWND, DWORD);
@@ -578,6 +614,7 @@ void aimon_widget_shutdown(void)
     if (g_wnd) {
         KillTimer(g_wnd, CHECK_TIMER);
         KillTimer(g_wnd, ANIM_TIMER);
+        KillTimer(g_wnd, HOLD_TIMER);
         DestroyWindow(g_wnd);
         g_wnd = NULL;
     }
