@@ -25,18 +25,11 @@ var ENGAGE_ = {
   ACHV_SYNC_MS: 60000            // the read-time check of achievements runs at most this often per account (cache)
 };
 
-/* Every user-facing string of this file, in one table so a later translation worker finds them. */
-var ENGAGE_TEXT_ = {
-  focusNone: '집중을 시작한 기록이 없어요',
-  focusEarly: '아직 집중 시간이 다 지나지 않았어요',
-  focusDone: '집중 {min}분을 마쳤어요',
-  focusExp: ' · 경험치 +{exp}',
-  focusCap: ' · 오늘 경험치는 다 받았어요',
-  focusStreak: ' · {n}일째 이어가고 있어요',
-  focusLen: '집중 시간은 15, 25, 50분 중에서 골라요',
-  tourWhich: '알 수 없는 안내예요',
-  achvTitle: '새 업적'
-};
+/* Every user-facing string of this file (ko, en, ja in I18n.js, ids 'eng.<key>'). */
+var ENGAGE_TEXT_ = (function (o) {   // reads I18n.js's table in the request's language
+  ['focusNone', 'focusEarly', 'focusDone', 'focusExp', 'focusCap', 'focusStreak', 'focusLen', 'tourWhich', 'achvTitle'].forEach(function (k) { Object.defineProperty(o, k, { enumerable: true, get: function () { return T_('eng.' + k); } }); });
+  return o;
+})({});   // the table is in I18n.js
 
 function engageT_(key, vars) {
   var s = ENGAGE_TEXT_[key] || '';
@@ -255,7 +248,7 @@ function achvSync_(aid, force) {
 function achvView_(aid) {
   var doc = achvDoc_(aid);
   return { list: ACHV_.map(function (a) {
-    return { id: a.id, icon: a.icon, name: a.name, desc: a.desc, coins: a.coins, at: doc.list[a.id] || 0 };
+    return { id: a.id, icon: a.icon, name: T_('achv.' + a.id + '.name'), desc: T_('achv.' + a.id + '.desc'), coins: a.coins, at: doc.list[a.id] || 0 };
   }), pending: doc.pending.slice(), title: ENGAGE_TEXT_.achvTitle };
 }
 
@@ -264,7 +257,7 @@ function achvView_(aid) {
 function achvPending_(aid) {
   var doc = achvDoc_(aid), items = [];
   doc.pending.forEach(function (id) {
-    ACHV_.forEach(function (a) { if (a.id === id && items.length < 3) items.push({ id: a.id, name: a.name, desc: a.desc, coins: a.coins }); });
+    ACHV_.forEach(function (a) { if (a.id === id && items.length < 3) items.push({ id: a.id, name: T_('achv.' + a.id + '.name'), desc: T_('achv.' + a.id + '.desc'), coins: a.coins }); });
   });
   return { items: items, more: Math.max(0, doc.pending.length - items.length) };
 }

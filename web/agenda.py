@@ -85,6 +85,63 @@ class Bad(Exception):
         self.text = text
 
 
+# ------------------------------------------------------------------ languages (docs/I18N.md)
+# Korean is the source text. A client names its language in the body (`l`: ko, en, ja; the callback page uses the browser's
+# Accept-Language); an error keeps its kind prefix ("unavailable: ...") and only the words after it change.
+TEXTS = {
+    "외부 서비스에 연결할 수 없어요": ("Could not reach the outside service", "外部サービスに接続できません"),
+    "일정 알림은 아직 준비 중이에요": ("Agenda alerts are not ready yet", "予定の通知はまだ準備中です"),
+    "잠시 뒤에 다시 해 주세요": ("Please try again in a moment", "しばらくしてからもう一度お試しください"),
+    "구글 캘린더를 연결해 주세요": ("Please connect Google Calendar", "Googleカレンダーを接続してください"),
+    "구글 캘린더 연결이 풀렸어요. 다시 연결해 주세요": ("The Google Calendar connection was lost. Please connect again", "Googleカレンダーの接続が切れました。もう一度接続してください"),
+    "Google 캘린더를 읽지 못했어요": ("Could not read Google Calendar", "Googleカレンダーを読み込めませんでした"),
+    "날씨를 가져오지 못했어요": ("Could not get the weather", "天気を取得できませんでした"),
+    "도시를 찾지 못했어요": ("City not found", "都市が見つかりませんでした"),
+    "도시 이름은 1~40자로 써 주세요": ("City names are 1 to 40 characters", "都市名は1〜40文字で入力してください"),
+    "(제목 없음)": ("(no title)", "（タイトルなし）"),
+    "맑음": ("Clear", "晴れ"), "구름 많음": ("Mostly cloudy", "くもり時々晴れ"), "흐림": ("Cloudy", "くもり"),
+    "안개": ("Fog", "霧"), "이슬비": ("Drizzle", "霧雨"), "비": ("Rain", "雨"), "눈": ("Snow", "雪"), "뇌우": ("Thunderstorm", "雷雨"),
+}
+PAGES = {
+    "링크가 만료됐어요": ("The link expired", "リンクの有効期限が切れました"),
+    "아이몬 웹의 모듈 탭에서 다시 연결해 주세요.": ("Connect again from the Modules tab of Aimon web.", "アイモン ウェブのモジュールタブからもう一度接続してください。"),
+    "연결하지 않았어요": ("Not connected", "接続しませんでした"),
+    "일정 알림은 꺼진 채로 있어요. 아이몬 웹으로 돌아가세요.": ("Agenda alerts stay off. Go back to Aimon web.", "予定の通知はオフのままです。アイモン ウェブに戻ってください。"),
+    "준비 중이에요": ("Not ready yet", "準備中です"),
+    "잠시 뒤에 다시 해 주세요.": ("Please try again in a moment.", "しばらくしてからもう一度お試しください。"),
+    "연결하지 못했어요": ("Could not connect", "接続できませんでした"),
+    "Google에 연결할 수 없어요. 잠시 뒤에 다시 해 주세요.": ("Could not reach Google. Please try again in a moment.", "Googleに接続できません。しばらくしてからもう一度お試しください。"),
+    "Google이 허락을 주지 않았어요. 아이몬 웹에서 다시 해 주세요.": ("Google did not allow it. Please try again from Aimon web.", "Googleが許可しませんでした。アイモン ウェブからもう一度お試しください。"),
+    "일정을 볼 수 있는 권한이 없어요": ("No permission to see events", "予定を見る権限がありません"),
+    "캘린더 읽기 권한을 허용해야 해요.": ("Calendar read access must be allowed.", "カレンダーの読み取り権限を許可する必要があります。"),
+    "연결했어요": ("Connected", "接続しました"),
+    "이 창을 닫고 아이몬 웹으로 돌아가세요.": ("Close this window and go back to Aimon web.", "このウィンドウを閉じてアイモン ウェブに戻ってください。"),
+}
+LANGS = ("ko", "en", "ja")
+
+
+def lang_of(v):
+    """a language code from the body's `l` or an Accept-Language header: ko when nothing fits"""
+    for part in str(v or "").split(","):
+        c = part.strip().lower()[:2]
+        if c in LANGS:
+            return c
+    return "ko"
+
+
+def tr(text, lang, table=TEXTS):
+    row = table.get(text)
+    if not row or lang == "ko":
+        return text
+    return row[LANGS.index(lang) - 1]
+
+
+def tr_err(text, lang):
+    """"kind: 한국어" -> the same kind with the text in `lang`"""
+    head, sep, rest = text.partition(": ")
+    return head + sep + tr(rest, lang) if sep else text
+
+
 def now_ms():
     return int(time.time() * 1000)
 
@@ -259,14 +316,15 @@ def do_connect(body):
     return {"ok": True, "url": OAUTH_AUTH + "?" + urllib.parse.urlencode(q)}
 
 
-def page(title, text, good):
-    return ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+def page(title, text, good, lang="ko"):
+    title, text = tr(title, lang, PAGES), tr(text, lang, PAGES)
+    return ("<!doctype html><html lang=%s><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
             "<title>%s</title><body style=\"font:16px system-ui,'Malgun Gothic',sans-serif;max-width:26em;margin:15vh auto;"
             "padding:0 1.2em;color:#101216\"><h2 style='color:%s'>%s</h2><p>%s</p>"
-            % (html.escape(title), "#0b8f80" if good else "#c2410c", html.escape(title), html.escape(text)))
+            % (lang, html.escape(title), "#0b8f80" if good else "#c2410c", html.escape(title), html.escape(text)))
 
 
-def do_callback(query):
+def do_callback(query, lang="ko"):
     """Google's redirect: -> (status, html)"""
     q = urllib.parse.parse_qs(query)
     state, code, err = (q.get(k, [""])[0] for k in ("state", "code", "error"))
@@ -274,29 +332,29 @@ def do_callback(query):
     with lock:
         ent = pending.pop(state, None)
     if not ent or ent[1] < t:
-        return 400, page("링크가 만료됐어요", "아이몬 웹의 모듈 탭에서 다시 연결해 주세요.", False)
+        return 400, page("링크가 만료됐어요", "아이몬 웹의 모듈 탭에서 다시 연결해 주세요.", False, lang)
     if err or not code:
-        return 200, page("연결하지 않았어요", "일정 알림은 꺼진 채로 있어요. 아이몬 웹으로 돌아가세요.", False)
+        return 200, page("연결하지 않았어요", "일정 알림은 꺼진 채로 있어요. 아이몬 웹으로 돌아가세요.", False, lang)
     c = conf()
     if not c:
-        return 503, page("준비 중이에요", "잠시 뒤에 다시 해 주세요.", False)
+        return 503, page("준비 중이에요", "잠시 뒤에 다시 해 주세요.", False, lang)
     try:
         status, d = post_form(OAUTH_TOKEN, {"code": code, "client_id": c["client_id"], "client_secret": c["client_secret"],
                                             "redirect_uri": c["redirect_uri"], "grant_type": "authorization_code"})
     except Bad:
-        return 503, page("연결하지 못했어요", "Google에 연결할 수 없어요. 잠시 뒤에 다시 해 주세요.", False)
+        return 503, page("연결하지 못했어요", "Google에 연결할 수 없어요. 잠시 뒤에 다시 해 주세요.", False, lang)
     rt = d.get("refresh_token") if isinstance(d, dict) else None
     if status != 200 or not isinstance(rt, str) or not rt:
-        return 400, page("연결하지 못했어요", "Google이 허락을 주지 않았어요. 아이몬 웹에서 다시 해 주세요.", False)
+        return 400, page("연결하지 못했어요", "Google이 허락을 주지 않았어요. 아이몬 웹에서 다시 해 주세요.", False, lang)
     if SCOPE not in str(d.get("scope", "")).split():
-        return 400, page("일정을 볼 수 있는 권한이 없어요", "캘린더 읽기 권한을 허용해야 해요.", False)
+        return 400, page("일정을 볼 수 있는 권한이 없어요", "캘린더 읽기 권한을 허용해야 해요.", False, lang)
     with lock:
         tokens[ent[0]] = rt
         used[ent[0]] = time.time()
         access.pop(ent[0], None)
         events_cache.pop(ent[0], None)
         save_tokens()
-    return 200, page("연결했어요", "이 창을 닫고 아이몬 웹으로 돌아가세요.", True)
+    return 200, page("연결했어요", "이 창을 닫고 아이몬 웹으로 돌아가세요.", True, lang)
 
 
 def access_token(h):
@@ -382,6 +440,7 @@ def read_events(h):
 
 
 def do_events(body):
+    lang = lang_of(body.get("l"))
     h = check_ch(body)
     ack = body.get("ack")
     t = time.monotonic()
@@ -406,7 +465,7 @@ def do_events(body):
     with lock:
         lst = list(seen.get(h, []))
     return {"ok": True, "now": now_ms(), "events": [
-        {"id": e["id"], "title": e["title"], "start": e["start"], "seen": ("%s@%d" % (e["id"], e["start"])) in lst}
+        {"id": e["id"], "title": tr(e["title"], lang), "start": e["start"], "seen": ("%s@%d" % (e["id"], e["start"])) in lst}
         for e in evs]}
 
 
@@ -489,7 +548,16 @@ def geocode(city, key):
     return g
 
 
+def weather_out(out, lang):
+    """the cached answer (the Korean words under `_w`) with its `text` in `lang`"""
+    o = {k: v for k, v in out.items() if k != "_w"}
+    o["now"] = now_ms()
+    o["text"] = "%s %d°" % (tr(out["_w"], lang), out["temp"])
+    return o
+
+
 def do_weather(body):
+    lang = lang_of(body.get("l"))
     check_ch(body)
     city = body.get("city")
     if not isinstance(city, str):
@@ -502,9 +570,7 @@ def do_weather(body):
     with lock:
         c = weather_cache.get(key)
     if c and t - c[0] < WEATHER_TTL:
-        out = dict(c[1])
-        out["now"] = now_ms()
-        return out
+        return weather_out(c[1], lang)
     lat, lon, name = geocode(city, key)
     q = {"latitude": "%.4f" % lat, "longitude": "%.4f" % lon, "current": "temperature_2m,weather_code,is_day",
          "timezone": "auto"}
@@ -519,13 +585,12 @@ def do_weather(body):
     kind, words = classify(code)
     mood = "rain" if kind in ("rain", "storm") else "clear" if kind == "clear" and day else ""
     t_round = int(round(temp))
-    out = {"ok": True, "now": now_ms(), "name": name, "temp": t_round, "kind": kind, "mood": mood,
-           "text": "%s %d\u00b0" % (words, t_round)}
+    out = {"ok": True, "now": now_ms(), "name": name, "temp": t_round, "kind": kind, "mood": mood, "_w": words}
     with lock:
         if len(weather_cache) >= WEATHER_MAX:
             weather_cache.clear()
         weather_cache[key] = (t, out)
-    return out
+    return weather_out(out, lang)
 
 
 ROUTES = {"/agenda/state": do_state, "/agenda/connect": do_connect, "/agenda/disconnect": do_disconnect,
@@ -566,22 +631,24 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path, _, query = self.path.partition("?")
+        lang = lang_of(self.headers.get("Accept-Language"))
         try:
             if path == "/agenda/ping":
                 self.reply(200, {"ok": True})
             elif path == "/agenda/callback":
-                status, doc = do_callback(query)
+                status, doc = do_callback(query, lang)
                 self.send(status, doc, "text/html; charset=utf-8")
             else:
                 raise Bad(404, "not_found: no such path")
         except Bad as e:
-            self.reply(e.status, {"ok": False, "error": e.text})
+            self.reply(e.status, {"ok": False, "error": tr_err(e.text, lang)})
         except Exception as e:
             print("agenda: internal %s" % type(e).__name__, file=sys.stderr, flush=True)
             self.reply(500, {"ok": False, "error": "internal: error"})
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
+        lang = "ko"
         try:
             try:
                 n = int(self.headers.get("Content-Length", "-1"))
@@ -600,9 +667,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise Bad(400, "invalid_argument: body is not JSON")
             if not isinstance(body, dict):
                 raise Bad(400, "invalid_argument: body must be an object")
+            lang = lang_of(body.get("l"))
             self.reply(200, fn(body))
         except Bad as e:
-            self.reply(e.status, {"ok": False, "error": e.text})
+            self.reply(e.status, {"ok": False, "error": tr_err(e.text, lang)})
         except Exception as e:   # never takes the server down; the text carries no channel or token
             print("agenda: internal %s" % type(e).__name__, file=sys.stderr, flush=True)
             self.reply(500, {"ok": False, "error": "internal: error"})

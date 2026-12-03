@@ -753,6 +753,26 @@ file). The server decides every number; no call carries an amount, a time or a c
 - **Page toast with undo (no server part):** the page restores a reversible change through the same calls (`setSlots` with
   the `baseSeq` it holds, `setModules`, `setPet`); see the web page section.
 
+## Languages (since 2026-12-04)
+
+docs/I18N.md is the full picture; the server's part:
+- **Setting:** the pet setting `lang` (`ko`, `en`, `ja`, `''` = not chosen; `PET_DEFAULTS_`, validated by `petValue_`, kept by `petKeep_` when
+  an old PC omits it). `setPet` takes it like the other pet settings; `status.petSettings.lang` shows it.
+- **Which language:** `setLang_(aid, hint)` runs for every request: the account's `lang`, else the client's hint (`l` in the body, `webApi`'s
+  4th argument, the `hl` parameter of the sign-in fallback link), else Korean. `doPost` sets the hint first and the account's once the device
+  is known.
+- **Texts:** `server/I18n.js` `MSG_ROWS_` `[id, ko, en, ja]`; `T_(id, vars)` renders a row, `trErr_` turns an error's Korean text into the
+  row's text (the kind prefix, and a second `word:` prefix such as `offline:`, never change; Korean stays byte-identical). Food and battle
+  texts, rate-limit labels, focus and achievement texts, shop names and descriptions (`catalogLocal_`), species lines and forms
+  (`lineName_`, `formName_`), stat and stage names, friend notes and nicknames (`notesOut_` rebuilds a note in the reader's language when it is
+  read) all come from it. `Battle.js` moves, `Species.js` and `species.json` carry `name.ja`.
+- **Delete-account phrase:** the server accepts 계정 삭제, Delete account or アカウント削除; the error names the account language's phrase.
+- **Clients:** nothing matches a Korean error text any more; they read the `kind` prefix.
+- **VM:** `web/agenda.py` answers errors and the weather words in the body's `l`; its consent pages follow `Accept-Language`. The sign-in
+  page (`server-login/Code.js`) and `loginStart`'s `url` carry `hl`.
+- **Tests:** `node tools/i18n_test.mjs` (tables, placeholders, coverage of every Korean text at a `throw` site and in the web sources),
+  `pet_settings_test.mjs` (the setting and the error text per language), `agenda_test.py` (the VM).
+
 ## Limits and the formal service
 
 Script Properties hold 500 KB (9 KB per value): enough for the owner and a few hundred accounts. Apps Script

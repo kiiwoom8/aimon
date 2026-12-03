@@ -451,6 +451,14 @@ second live pet). **밥 선물** moves 1-3 food items (never coins), at most 3 a
 Kim approves it, then it is listed publicly with a report button (3 accounts hide it). An idea never becomes a playable pet by itself.
 Details, limits and privacy: docs/SERVER.md "Friends, visits, gifts and ideas".
 
+## Languages
+
+Aimon speaks Korean (the default), English and Japanese on the PC, the phone and the web page. Settings → 언어 (Aimon web, the same
+account setting for every device): Auto follows each device's own language (Windows display language, Android language, the browser),
+or pick 한국어, English or 日本語. The bubble, the tray menu, cards, balloons and dialogs, the app, the web page, the server's messages and
+the sign-in page follow it. English and Japanese texts are machine translations pending review; the glossary, how to fix a text and
+what stays untranslated: [docs/I18N.md](docs/I18N.md).
+
 ## Screen recording
 
 `Ctrl+Alt+R` (`record_hotkey`, change it on the web page or in `Aimon.ini`) starts a recording; press it again, or

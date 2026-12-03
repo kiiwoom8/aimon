@@ -120,8 +120,8 @@ function feedPet_(aid, by, petId) {
     commit_(aid, null, [], { aimons: doc, inventory: { items: items } }, by);
     var view = aimonsView_(aid), pv = null;
     view.list.forEach(function (x) { if (x.id === p.id) pv = x; });
-    var text = recovered ? '밥을 먹고 기운을 되찾았어요! 원래 모습으로 돌아왔어요'
-      : wasDegen ? '냠냠! 밥 ' + Math.min(D.MEALS, deg.meals) + '/' + D.MEALS : '냠냠! 잘 먹었어요';
+    var text = recovered ? T_('feed.recovered')
+      : wasDegen ? T_('feed.meals', { n: Math.min(D.MEALS, deg.meals), m: D.MEALS }) : T_('feed.ok');
     return { fed: p.id, text: text, recovered: recovered, food: items.food || 0, pet: pv, aimons: view };
   });
 }
@@ -137,7 +137,8 @@ function rateLimit_(kind, aid, device) {
     var w = spec.windows[i], ca = count_(kind + ':a:' + aid, w.ms), cd = count_(kind + ':d:' + aid + ':' + dev, w.ms);
     if (ca.n >= w.acct || cd.n >= w.dev) {
       var wait = w.ms - (Date.now() % w.ms), secs = Math.ceil(wait / 1000);
-      throw new Error('busy: ' + spec.label + ' 요청이 너무 잦아요. ' + (secs > 90 ? Math.ceil(secs / 60) + '분' : secs + '초') + ' 뒤에 다시 해 주세요');
+      throw new Error('busy: ' + (secs > 90 ? T_('e.rateMin', { label: T_('rate.' + kind), n: Math.ceil(secs / 60) })
+        : T_('e.rateSec', { label: T_('rate.' + kind), n: secs })));
     }
     counters.push(ca, cd);
   }
@@ -250,7 +251,7 @@ function battle_(aid, by, petId, req, claims) {
   return locked_(function () {
     var now = Date.now(), pv = pvpDoc_(aid);
     if (pv.last && pv.last.req === req) return battleAnswer_(aid, pv.last, true);
-    if (pv.reqs.indexOf(req) >= 0) return { repeat: true, text: '이미 끝난 배틀이에요', pvp: pvpView_(pv) };
+    if (pv.reqs.indexOf(req) >= 0) return { repeat: true, text: T_('battle.repeat'), pvp: pvpView_(pv) };
     var gap = pv.at + PVP_.BATTLE_GAP_MS - now;   // the durable gap first: it needs no cache and a refusal uses no window slot
     if (gap > 0) throw new Error('busy: 배틀 요청이 너무 잦아요. ' + Math.ceil(gap / 1000) + '초 뒤에 다시 해 주세요');
     rateLimit_('battle', aid, by);
@@ -302,8 +303,8 @@ function battleAnswer_(aid, rec, repeat, result) {
   }
   var view = aimonsView_(aid), pet = null;
   view.list.forEach(function (x) { if (x.id === rec.pet) pet = x; });
-  var text = rec.won ? '이겼어요!' : (rec.winner === 'b' ? '졌어요' : '비겼어요');
-  if (rec.became) text += ' 큰 진화로 힘을 다 써서 아기로 돌아왔어요';
+  var text = rec.won ? T_('battle.won') : (rec.winner === 'b' ? T_('battle.lost') : T_('battle.draw'));
+  if (rec.became) text += T_('battle.became');
   var ans = { result: result, won: !!rec.won, rating: rec.rating, ratingDelta: rec.ratingDelta, coins: rec.coins,
     degenerated: !!rec.became, text: text, pet: pet, pvp: pvpView_(pvpDoc_(aid)) };
   if (repeat) ans.repeat = true;

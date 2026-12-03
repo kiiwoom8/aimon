@@ -91,15 +91,15 @@ function actionUrl(raw) {
   } catch (e) { return null; }
 }
 function actionSummary(a) {
-  if (actionType(a) === 'timer') return Math.round(a.seconds) + '초 타이머';
+  if (actionType(a) === 'timer') return t('{n}초 타이머', { n: Math.round(a.seconds) });
   if (actionType(a) === 'counter') return '카운터';
   var u = actionUrl(a.url);
   return u ? u.href : '지원하지 않는 주소';
 }
 function releaseHeader(m) {
   return '<div class="row"><h3>' + esc(m.name) + '</h3><span class="tag">v' + Number(m.version) + '</span></div>' +
-    '<span class="mute">' + esc(m.alias) + ' · ' + esc(new Date(m.publishedAt).toLocaleDateString('ko-KR')) +
-    (m.installs !== undefined ? ' · 설치 ' + Number(m.installs) : '') + '</span><p>' + esc(m.description) + '</p>';
+    '<span class="mute">' + esc(m.alias) + ' · ' + esc(new Date(m.publishedAt).toLocaleDateString(LOC[LANG])) +
+    (m.installs !== undefined ? ' · ' + esc(t('설치 {n}', { n: Number(m.installs) })) : '') + '</span><p>' + esc(m.description) + '</p>';
 }
 function moduleButton(action, m, text, primary) {
   return '<button type="button"' + (primary ? ' class="p"' : '') + ' data-module-action="' + action +
@@ -108,9 +108,9 @@ function moduleButton(action, m, text, primary) {
 function catalogCard(m) {
   var pin = library.installed.find(function (x) { return x.id === m.id; });
   var preview = m.actions.map(function (a) { return '<li>' + esc(a.label) + '<small>' + esc(actionSummary(a)) + '</small></li>'; }).join('');
-  return '<article class="release">' + releaseHeader(m) + '<details><summary>기능 ' + m.actions.length +
-    '개 미리보기</summary><ul class="release-list">' + preview + '</ul></details><div class="actions">' +
-    (!pin || pin.version !== m.version ? moduleButton('install', m, pin ? 'v' + Number(m.version) + ' 업데이트' : '설치', true) : '<span class="here">설치됨</span>') +
+  return '<article class="release">' + releaseHeader(m) + '<details><summary>' + esc(t('기능 {n}개 미리보기', { n: m.actions.length })) +
+    '</summary><ul class="release-list">' + preview + '</ul></details><div class="actions">' +
+    (!pin || pin.version !== m.version ? moduleButton('install', m, pin ? t('v{n} 업데이트', { n: Number(m.version) }) : t('설치'), true) : '<span class="here">설치됨</span>') +
     (m.mine ? moduleButton('edit', m, '새 버전 만들기') : '') + '</div></article>';
 }
 function opButton(m, index, op, label) {
@@ -138,7 +138,7 @@ function drawCountdowns() {
   $('installed').querySelectorAll('[data-deadline]').forEach(function (clock) {
     var deadline = Number(clock.dataset.deadline);
     var seconds = deadline ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) : Number(clock.dataset.duration);
-    var display = deadline && !seconds ? '완료' : Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0');
+    var display = deadline && !seconds ? t('완료') : Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0');
     if (clock.textContent !== display) clock.textContent = display;
   });
 }
@@ -149,7 +149,7 @@ function drawCatalog() {
   var order = $('catalogSort').value;
   if (order === 'popular') matches.sort(function (a, b) { return (b.installs || 0) - (a.installs || 0) || b.publishedAt - a.publishedAt; });
   else if (order === 'mine') matches = matches.filter(function (m) { return m.mine; });
-  $('catalogNote').textContent = matches.length ? '모듈 ' + matches.length + '개' :
+  $('catalogNote').textContent = matches.length ? t('모듈 {n}개', { n: matches.length }) :
     term ? '검색 결과가 없어요.' : order === 'mine' ? '아직 출시한 모듈이 없어요.' : '아직 공개된 모듈이 없어요. 첫 모듈을 출시해 보세요.';
   stableHtml('catalog', matches.map(catalogCard).join(''));
 }
@@ -195,7 +195,7 @@ function updateRowButtons() {
 function openPublisher(module) {
   draftId = module ? module.id : requestId();
   baseVersion = module ? module.version : 0;
-  $('publishTitle').textContent = module ? '새 버전 만들기 · v' + (baseVersion + 1) : '모듈 만들기';
+  $('publishTitle').textContent = module ? t('새 버전 만들기 · v{n}', { n: baseVersion + 1 }) : t('모듈 만들기');
   $('publisher').reset();
   $('moduleName').value = module ? module.name : '';
   $('moduleAlias').value = module ? module.alias : '';

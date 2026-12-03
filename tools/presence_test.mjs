@@ -33,7 +33,7 @@ const env = vm.createContext({
     newBlob: text => ({ getBytes: () => Buffer.from(text) }), sleep() {}, getUuid: () => randomUUID()
   }
 });
-for (const file of ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Engage', 'Social'])
+for (const file of ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Engage', 'Social', 'I18n'])
   vm.runInContext(readFileSync(new URL('../server/' + file + '.js', import.meta.url), 'utf8'), env);
 
 const account = 'acct-test';

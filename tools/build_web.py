@@ -52,6 +52,8 @@ def build(out: pathlib.Path) -> pathlib.Path:
         return text.replace(old, new)
 
     page = fill(page, "<?= loginUrl ?>", html.escape(login, quote=True))
+    i18n = (ROOT / "server" / "i18n.html").read_text(encoding="utf-8")
+    page = fill(page, "<?!= HtmlService.createHtmlOutputFromFile('i18n').getContent() ?>", i18n)
     page = fill(page, "<?!= HtmlService.createHtmlOutputFromFile('community').getContent() ?>", community)
     page = fill(page, "<?!= HtmlService.createHtmlOutputFromFile('social').getContent() ?>", social)
     head = ('<meta charset="utf-8">\n'
@@ -83,10 +85,11 @@ def build(out: pathlib.Path) -> pathlib.Path:
             sys.exit("web/static/status.html: expected one __AIMON_API__")
         status.write_text(text.replace("__AIMON_API__", api), encoding="utf-8", newline="\n")
     (out / "index.html").write_text(page, encoding="utf-8", newline="\n")
-    policy = (ROOT / "web" / "privacy.html").read_text(encoding="utf-8")
-    if policy.count("{{CONTACT}}") != 1:
-        sys.exit("web/privacy.html: expected one {{CONTACT}}")
-    (out / "privacy.html").write_text(policy.replace("{{CONTACT}}", html.escape(contact())), encoding="utf-8", newline="\n")
+    for name in ("privacy.html", "privacy.en.html", "privacy.ja.html"):   # the policy in Korean (the original), English, Japanese
+        policy = (ROOT / "web" / name).read_text(encoding="utf-8")
+        if policy.count("{{CONTACT}}") != 1:
+            sys.exit("web/%s: expected one {{CONTACT}}" % name)
+        (out / name).write_text(policy.replace("{{CONTACT}}", html.escape(contact())), encoding="utf-8", newline="\n")
     return out / "index.html"
 
 

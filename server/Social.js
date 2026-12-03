@@ -30,47 +30,11 @@ var SOCIAL_ = {
   CODE_ALPHABET: 'ABCDEFGHJKMNPQRSTVWXYZ23456789'
 };
 
-var SOCIAL_TEXT_ = {
-  nickNeeded: '먼저 친구들에게 보일 닉네임을 정해 주세요',
-  nickBad: '닉네임은 2~12자로 지어 주세요. @와 줄바꿈은 쓸 수 없어요',
-  nickSaved: '닉네임을 바꿨어요',
-  inviteLimit: '초대 코드는 한 번에 3개까지 만들 수 있어요. 쓰지 않은 코드가 만료되면 다시 만들어요',
-  inviteGone: '초대 코드가 없거나 만료됐어요',
-  inviteSelf: '내 초대 코드예요. 친구에게 보내 주세요',
-  friendsFull: '친구는 20명까지 사귈 수 있어요',
-  friendsFullOther: '상대방의 친구가 가득 찼어요',
-  alreadyFriends: '이미 친구예요',
-  noFriend: '그런 친구는 없어요',
-  blockedMax: '차단 목록이 가득 찼어요',
-  joined: '친구가 됐어요',
-  joinedNote: '님이 친구가 됐어요',
-  visitEgg: '알은 놀러 갈 수 없어요. 부화하면 보내 주세요',
-  visitDay: '오늘은 놀러 보낼 수 있는 횟수를 다 썼어요 (하루 3번)',
-  visitThere: '아직 그 친구네에서 놀고 있어요',
-  visitBusy: '친구네가 지금 북적여요. 조금 있다가 다시 보내 주세요',
-  visitSent: '놀러 보냈어요. 10분 동안 놀다 와요',
-  waveNone: '이미 끝난 방문이에요',
-  waveDone: '이미 인사했어요',
-  waveNote: '이(가) 손을 흔들었어요',
-  giftNeedReq: '선물에는 요청 번호가 필요해요',
-  giftCount: '밥은 한 번에 1~3개를 보낼 수 있어요',
-  giftDay: '오늘은 밥을 더 보낼 수 없어요 (하루 3개)',
-  giftNone: '보낼 밥이 없어요. 상점에서 밥을 사 오세요',
-  giftFull: '받는 친구의 밥 창고가 가득해요',
-  giftSent: '밥을 보냈어요',
-  giftNote: '이(가) 밥을 보냈어요',
-  ideaText: '이름, 설명, 성격의 글자 수나 문자를 확인하세요',
-  ideaImages: '그림은 3장까지 올릴 수 있어요',
-  ideaWeek: '아이디어는 일주일에 3개까지 낼 수 있어요',
-  ideaPending: '검토를 기다리는 아이디어가 너무 많아요. 결과가 나온 뒤에 내 주세요',
-  ideaFull: '지금은 아이디어를 더 받을 수 없어요',
-  ideaGone: '그런 아이디어는 없어요',
-  ideaOwn: '내 아이디어에는 신고할 수 없어요',
-  ideaReported: '신고했어요. 여러 명이 신고하면 목록에서 숨겨져요',
-  ideaVerdict: '승인, 거절, 복구, 삭제 중 하나여야 해요',
-  ideaReason: '거절하는 이유를 적어 주세요',
-  adminOnly: '관리자만 할 수 있어요'
-};
+/* the table is in I18n.js (ids 'soc.<key>'): the Korean text, English and Japanese */
+var SOCIAL_TEXT_ = (function (o) {   // reads I18n.js's table in the request's language
+  ['nickNeeded', 'nickBad', 'nickSaved', 'inviteLimit', 'inviteGone', 'inviteSelf', 'friendsFull', 'friendsFullOther', 'alreadyFriends', 'noFriend', 'blockedMax', 'joined', 'joinedNote', 'visitEgg', 'visitDay', 'visitThere', 'visitBusy', 'visitSent', 'waveNone', 'waveDone', 'waveNote', 'giftNeedReq', 'giftCount', 'giftDay', 'giftNone', 'giftFull', 'giftSent', 'giftNote', 'ideaText', 'ideaImages', 'ideaWeek', 'ideaPending', 'ideaFull', 'ideaGone', 'ideaOwn', 'ideaReported', 'ideaVerdict', 'ideaReason', 'adminOnly'].forEach(function (k) { Object.defineProperty(o, k, { enumerable: true, get: function () { return T_('soc.' + k); } }); });
+  return o;
+})({});
 
 function socialErr_(kind, key) { return new Error(kind + ': ' + SOCIAL_TEXT_[key]); }
 
@@ -155,6 +119,18 @@ function socialSave_(aid, soc, inbox, by) {
   commit_(aid, null, [], docs, by || 'social');
 }
 
+/* a note as the reader sees it: the text and a default nick in the reader's language (a note stores the sender's) */
+function notesOut_(notes) {
+  return notes.map(function (n) {
+    var o = {};
+    Object.keys(n).forEach(function (k) { o[k] = n[k]; });
+    var nick = n.nick === '친구' ? T_('soc.friend') : n.nick, key = { friend: 'joinedNote', wave: 'waveNote', gift: 'giftNote' }[n.kind];
+    o.nick = nick;
+    if (key) o.text = nick + T_('soc.' + key) + (n.kind === 'gift' && n.n ? T_('soc.giftN', { n: n.n }) : '');
+    return o;
+  });
+}
+
 function addNote_(inbox, kind, nick, text, extra) {
   var n = { id: random_().slice(0, 12), kind: kind, nick: nick, text: text, at: Date.now() };
   Object.keys(extra || {}).forEach(function (k) { n[k] = extra[k]; });
@@ -168,7 +144,7 @@ function friendsView_(aid) {
   soc.friends.forEach(function (f) {
     if (!read_('a:' + f.a)) return;   // an account that was deleted
     var theirs = socialOf_(f.a);
-    friends.push({ fid: fid_(aid, f.a), nick: theirs.nick || '친구', pet: pubPet_(f.a), online: anyOnline_(f.a, now), since: f.at });
+    friends.push({ fid: fid_(aid, f.a), nick: theirs.nick || T_('soc.friend'), pet: pubPet_(f.a), online: anyOnline_(f.a, now), since: f.at });
   });
   var items = ((docValue_(aid, 'inventory') || {}).items) || {};
   var left = function (n, max) { return Math.max(0, max - n); };
@@ -178,7 +154,7 @@ function friendsView_(aid) {
     invites: soc.inv.filter(function (x) { return Number(x[1]) > now; }).map(function (x) { return { exp: x[1] }; }),
     visitsLeft: left(soc.vn, SOCIAL_.VISITS_PER_DAY), visitMs: SOCIAL_.VISIT_MS,
     giftsLeft: left(soc.gn, SOCIAL_.GIFT_PER_DAY), food: foodCount_(aid), foodMax: PVP_.FOOD_MAX,
-    pet: pubPet_(aid), visits: inbox.visits, notes: inbox.notes
+    pet: pubPet_(aid), visits: inbox.visits, notes: notesOut_(inbox.notes)
   };
 }
 
@@ -186,7 +162,7 @@ function friendsView_(aid) {
 function socialInbox_(aid, by) {
   rateLimit_('social', aid, by);
   var now = Date.now(), inbox = inboxOf_(aid, now);
-  return { now: now, visits: inbox.visits, notes: inbox.notes };
+  return { now: now, visits: inbox.visits, notes: notesOut_(inbox.notes) };
 }
 
 /* ---------------------------------------------------------------- nickname and invites */
@@ -343,7 +319,7 @@ function visitWave_(aid, by, visitId) {
       socialSave_(f.a, null, ti, by);
     }
     socialSave_(aid, null, inbox, by);
-    return { waved: true, visits: inbox.visits, notes: inbox.notes, now: now };
+    return { waved: true, visits: inbox.visits, notes: notesOut_(inbox.notes), now: now };
   });
 }
 
@@ -354,7 +330,7 @@ function noteAck_(aid, by, id) {
     var now = Date.now(), inbox = inboxOf_(aid, now), n = inbox.notes.length;
     inbox.notes = inbox.notes.filter(function (x) { return x.id !== String(id || ''); });
     if (inbox.notes.length !== n) socialSave_(aid, null, inbox, by);
-    return { visits: inbox.visits, notes: inbox.notes, now: now };
+    return { visits: inbox.visits, notes: notesOut_(inbox.notes), now: now };
   });
 }
 
@@ -490,7 +466,7 @@ function ideaFinish_(aid, id, count) {
 function ideaPub_(r, me, ttl) {
   var imgs = [];
   for (var i = 0; i < r.n; i++) imgs.push(imgUrl_(r.id, i, ttl || SOCIAL_.IMG_TTL));
-  return { id: r.id, nick: r.nick || '익명', name: r.name, desc: r.desc, temper: r.temper, imgs: imgs, at: r.at,
+  return { id: r.id, nick: r.nick || T_('soc.anon'), name: r.name, desc: r.desc, temper: r.temper, imgs: imgs, at: r.at,
     mine: r.by === me, reported: r.rep.indexOf(repHash_(me)) >= 0 };
 }
 

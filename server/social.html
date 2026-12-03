@@ -133,16 +133,16 @@ var SOCIAL_STRINGS = {
   errHost: '서버에 연결하지 못했어요. 잠시 후 다시 시도하세요.'
 };
 function S(key) {
-  var t = SOCIAL_STRINGS[key], a = arguments;
-  if (t === undefined) return key;
-  return t.replace(/\{(\d)\}/g, function (m, i) { return a[+i + 1] === undefined ? '' : a[+i + 1]; });
+  var s = SOCIAL_STRINGS[key], a = arguments;
+  if (s === undefined) return key;
+  return t(s).replace(/\{(\d)\}/g, function (m, i) { return a[+i + 1] === undefined ? '' : a[+i + 1]; });
 }
 
 var so = null, soKey = '', soInvite = null, idea = null, ideaKey = '', ideaAdmin = null, ideaAdminKey = '', soTimer = null;
 var SOCIAL_HOST = GAS ? 'https://aimon-132-145-120-208.sslip.io' : '';   // pictures live on the VM; the old Apps Script page has no /social/
 var ideaFiles = [];
 function pad2(n) { return n < 10 ? '0' + n : '' + n; }
-function dateShort(ms) { var d = new Date(ms); return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+function dateShort(ms) { return new Intl.DateTimeFormat(LOC[LANG], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ms)); }
 
 /* ---- a small dialog for confirmations and one choice (a native confirm() does nothing in the phone app's web view) */
 var soAction = null;
@@ -195,7 +195,7 @@ $('soDlgForm').addEventListener('submit', function (e) {
 function petOf(f) { return f.pet ? { line: f.pet.line, form: f.pet.form, stage: f.pet.stage } : null; }
 function petText(f) {
   if (!f.pet) return S('friendNoPet');
-  return [f.pet.name, f.pet.formName && f.pet.formName !== f.pet.name ? f.pet.formName : '', f.pet.stage === 0 ? '알' : 'Lv. ' + f.pet.level].filter(Boolean).join(' · ');
+  return [f.pet.name, f.pet.formName && f.pet.formName !== f.pet.name ? f.pet.formName : '', f.pet.stage === 0 ? t('알') : 'Lv. ' + f.pet.level].filter(Boolean).join(' · ');
 }
 function renderFriends(v) {
   so = v;

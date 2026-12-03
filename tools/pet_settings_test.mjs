@@ -35,7 +35,7 @@ const env = vm.createContext({
     newBlob: text => ({ getBytes: () => Buffer.from(text) }), sleep() {}
   }
 });
-for (const file of ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Engage', 'Social'])
+for (const file of ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Engage', 'Social', 'I18n'])
   vm.runInContext(readFileSync(new URL('../server/' + file + '.js', import.meta.url), 'utf8'), env);
 
 const account = 'acct-pet';
@@ -49,16 +49,16 @@ const eq = (a, b, msg) => { assert.deepEqual(a, b, msg); checks++; };
 const ok = (cond, msg) => { assert.ok(cond, msg); checks++; };
 
 // no document yet: the defaults
-eq(web('status').petSettings, { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0, focus: 25 }, 'defaults');
+eq(web('status').petSettings, { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0, focus: 25, lang: '' }, 'defaults');
 
 // a PC wrote its switches (zsync.c put): the page shows roam/play from it
 env.API_.put(me, 'pet', { roam: 0, play: 1, smooth: 1, react: 1, animate: -1, shift_tap: 1, by: 'PC' });
-eq(web('status').petSettings, { roam: 0, play: 1, sound: 0, accent: 0, tsize: 0, focus: 25 }, 'from the PC document');
+eq(web('status').petSettings, { roam: 0, play: 1, sound: 0, accent: 0, tsize: 0, focus: 25, lang: '' }, 'from the PC document');
 
 // setPet play: only that key changes, the PC's keys stay, the account is bumped (devices hear it)
 const seqBefore = env.seq_(account);
 let s = web('setPet', { play: 0 });
-eq(s.petSettings, { roam: 0, play: 0, sound: 0, accent: 0, tsize: 0, focus: 25 }, 'play set');
+eq(s.petSettings, { roam: 0, play: 0, sound: 0, accent: 0, tsize: 0, focus: 25, lang: '' }, 'play set');
 const doc = env.read_(env.docKey_(account, 'pet'));
 eq(doc.value.play, 0); eq(doc.value.smooth, 1); eq(doc.value.animate, -1); eq(doc.value.roam, 0); eq(doc.value.by, 'web');
 ok(env.seq_(account) > seqBefore, 'the account was not bumped');
@@ -66,14 +66,14 @@ ok(doc.seq > 0, 'the document has no seq');
 
 // roam and play from the page
 s = web('setPet', { roam: 1, play: 0 });
-eq(s.petSettings, { roam: 1, play: 0, sound: 0, accent: 0, tsize: 0, focus: 25 });
+eq(s.petSettings, { roam: 1, play: 0, sound: 0, accent: 0, tsize: 0, focus: 25, lang: '' });
 
 // bad values and keys are refused and change nothing; size is no account setting any more (each device's own)
 for (const bad of [{ size: 3 }, { size: 6 }, { roam: 2 }, { smooth: 0 }, {}]) {
   const r = page('setPet', bad);
   ok(!r.ok && /^invalid_argument:/.test(r.error), 'accepted ' + JSON.stringify(bad));
 }
-eq(web('status').petSettings, { roam: 1, play: 0, sound: 0, accent: 0, tsize: 0, focus: 25 }, 'a refusal changed something');
+eq(web('status').petSettings, { roam: 1, play: 0, sound: 0, accent: 0, tsize: 0, focus: 25, lang: '' }, 'a refusal changed something');
 ok(!('size' in env.read_(env.docKey_(account, 'pet')).value), 'a refused size reached the document');
 
 // a device's long poll sees the document
@@ -128,7 +128,28 @@ eq([m.vim, m.calendar, m.calendar_lead, m.weather_city, m.weather_line], [1, 0, 
 
 // the bubble's look (2026-12-04): sound 0/1, accent 0-5, tsize 0-2, shared by every device
 s = web('setPet', { sound: 1, accent: 3, tsize: 2, focus: 25 });
-eq(s.petSettings, { roam: 1, play: 0, sound: 1, accent: 3, tsize: 2, focus: 25 }, 'bubble look set');
+eq(s.petSettings, { roam: 1, play: 0, sound: 1, accent: 3, tsize: 2, focus: 25, lang: '' }, 'bubble look set');
 ok(!page('setPet', { accent: 6 }).ok && !page('setPet', { tsize: 3, focus: 25 }).ok && !page('setPet', { accent: '' }).ok, 'a value out of range was taken');
 
 console.log('pet settings test: ' + checks + ' checks passed');
+
+// language (docs/I18N.md): `lang` is ko, en or ja; '' = not chosen (each client uses its own system language); a PC from before
+// the language writes the document without it and the stored one stays; the account's language picks the texts of errors
+s = web('setPet', { lang: 'ja' });
+eq(s.petSettings.lang, 'ja', 'lang set');
+for (const bad of ['fr', 'KO', 'jp', 5]) ok(!page('setPet', { lang: bad }).ok, 'accepted lang ' + bad);
+env.API_.put(me, 'pet', { roam: 1, play: 1, smooth: 1, animate: -1 });
+eq(web('status').petSettings.lang, 'ja', 'an old PC wiped lang');
+s = web('setPet', { lang: 'en' });
+eq(s.petSettings.lang, 'en');
+const nameErr = () => { try { env.petName_(''); } catch (e) { return env.errText_(e); } };
+page('status');   // the language is read when a request starts
+eq(nameErr(), 'invalid_argument: Names are 1 to 12 characters long', 'an English account got another language');
+s = web('setPet', { lang: '' });
+eq(s.petSettings.lang, '', 'lang cleared');
+web('setPet', { lang: '' }); page('status');
+eq(nameErr(), 'invalid_argument: 이름은 1~12자로 지어 주세요', 'no language set: the Korean text, byte for byte');
+env.setLang_(null, 'ja');
+eq(nameErr(), 'invalid_argument: 名前は1〜12文字にしてください', 'the client hint is used while the account has not chosen');
+env.setLang_(null, 'xx');
+eq(nameErr(), 'invalid_argument: 이름은 1~12자로 지어 주세요', 'an unknown hint falls back to Korean');

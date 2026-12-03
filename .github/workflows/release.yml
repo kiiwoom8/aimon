@@ -88,6 +88,7 @@ jobs:
           node tools/pvp_test.mjs
           node tools/engage_test.mjs
           node tools/social_test.mjs
+          node tools/i18n_test.mjs
           python3 -X utf8 tools/relay_test.py
           python3 -X utf8 tools/ops_vm_test.py
           python3 -X utf8 tools/social_vm_test.py

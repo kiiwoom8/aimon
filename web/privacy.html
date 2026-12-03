@@ -4,6 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<script>
+/* docs/I18N.md: the page for the browser's language (or the one chosen on the web page); ?hl=ko keeps this Korean original */
+(function () {
+  var m = /[?&]hl=(ko|en|ja)/.exec(location.search), l = m ? m[1] : '';
+  if (!l) { try { l = localStorage.getItem('aimonLang') || ''; } catch (e) {} }
+  if (!l) l = String(navigator.language || '').slice(0, 2);
+  if (l === 'en' || l === 'ja') location.replace('/privacy.' + l + '.html');
+})();
+</script>
 <title>아이몬 개인정보 처리방침</title>
 <link rel="icon" href="/favicon.png" type="image/png">
 <style>
@@ -31,7 +40,7 @@
 </head>
 <body>
 <main>
-  <div class="top"><a href="/">아이몬으로 돌아가기</a></div>
+  <div class="top"><a href="/">아이몬으로 돌아가기</a> <span class="small" style="float:right"><a href="/privacy.html?hl=ko" lang="ko">한국어</a> · <a href="/privacy.en.html" lang="en">English</a> · <a href="/privacy.ja.html" lang="ja">日本語</a></span></div>
   <h1>개인정보 처리방침</h1>
   <p class="small">아이몬 (PC, 안드로이드 앱, 웹 페이지) 에 적용돼요. 아이몬은 개인이 만든 서비스이고, 필요한 정보만 아이몬 자신의 서버에 저장해요. 광고, 분석, 외부 추적 도구는 쓰지 않고 정보를 팔거나 다른 곳에 넘기지 않아요.</p>
 

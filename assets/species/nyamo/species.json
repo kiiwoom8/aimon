@@ -3,7 +3,8 @@
   "id": "nyamo",
   "name": {
     "ko": "냐모",
-    "en": "Nyamo"
+    "en": "Nyamo",
+    "ja": "ニャモ"
   },
   "original": true,
   "status": "concept",
@@ -15,7 +16,8 @@
       "stage": 0,
       "name": {
         "ko": "냐모 알",
-        "en": "Nyamo Egg"
+        "en": "Nyamo Egg",
+        "ja": "ニャモのたまご"
       },
       "canvas": [
         112,
@@ -53,7 +55,8 @@
       "stage": 1,
       "name": {
         "ko": "냐몽",
-        "en": "Nyamong"
+        "en": "Nyamong",
+        "ja": "ニャモン"
       },
       "canvas": [
         128,
@@ -92,7 +95,8 @@
       "stage": 2,
       "name": {
         "ko": "냐모",
-        "en": "Nyamo"
+        "en": "Nyamo",
+        "ja": "ニャモ"
       },
       "canvas": [
         160,
@@ -214,7 +218,8 @@
       "stage": 3,
       "name": {
         "ko": "달마루",
-        "en": "Dalmaru"
+        "en": "Dalmaru",
+        "ja": "ダルマル"
       },
       "canvas": [
         176,
@@ -273,7 +278,8 @@
       "stage": 3,
       "name": {
         "ko": "별냥",
-        "en": "Byeolnyang"
+        "en": "Byeolnyang",
+        "ja": "ビョルニャン"
       },
       "canvas": [
         176,
@@ -332,7 +338,8 @@
       "stage": 4,
       "name": {
         "ko": "달바위",
-        "en": "Dalbawi"
+        "en": "Dalbawi",
+        "ja": "ダルバウィ"
       },
       "canvas": [
         208,
@@ -393,7 +400,8 @@
       "stage": 4,
       "name": {
         "ko": "은하냥",
-        "en": "Eunhanyang"
+        "en": "Eunhanyang",
+        "ja": "ウンハニャン"
       },
       "canvas": [
         208,
@@ -454,7 +462,8 @@
       "stage": 5,
       "name": {
         "ko": "월궁",
-        "en": "Wolgung"
+        "en": "Wolgung",
+        "ja": "ウォルグン"
       },
       "canvas": [
         240,
@@ -510,7 +519,8 @@
       "stage": 5,
       "name": {
         "ko": "별바다",
-        "en": "Byeolbada"
+        "en": "Byeolbada",
+        "ja": "ビョルバダ"
       },
       "canvas": [
         240,

@@ -68,9 +68,10 @@ var A = {
 
 function doGet(e) {
   var p = (e && e.parameter) || {}, text;
-  if (p.ln) {   // the sign-in page's fallback link (a plain navigation instead of its fetch)
-    try { API_.loginDone(null, p.ln, p.e, p.ts, p.s); text = '로그인됐어요. 이 창을 닫고 아이몬으로 돌아가세요.'; }
-    catch (err) { text = '로그인하지 못했어요: ' + String(err && err.message || err); }
+  if (p.ln) {   // the sign-in page's fallback link (a plain navigation instead of its fetch); `hl` is its language
+    setLang_(null, p.hl);
+    try { API_.loginDone(null, p.ln, p.e, p.ts, p.s); text = T_('login.done'); }
+    catch (err) { text = T_('login.fail', { msg: String(err && err.message || err) }); }
     return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.TEXT);
   }
   if (p.hello) return ContentService.createTextOutput('Aimon server ' + A.VERSION).setMimeType(ContentService.MimeType.TEXT);
@@ -96,16 +97,18 @@ function doPost(e) {
   try {
     var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var fn = String(body.fn || ''), args = Array.isArray(body.args) ? body.args : [];
+    setLang_(null, body.l);   // the client's language hint; the account's own choice replaces it once the device is known
     // the web page served from its own host (web/, no google.script.run there): {fn: 'web', args: [session token,
     // web function, its args]} -> webApi's answer as it is; the token in the body is the only credential
     if (fn === 'web') {
-      return ContentService.createTextOutput(JSON.stringify(webApi(args[0] == null ? null : String(args[0]), String(args[1] || ''), args[2])))
+      return ContentService.createTextOutput(JSON.stringify(webApi(args[0] == null ? null : String(args[0]), String(args[1] || ''), args[2], args[3])))
         .setMimeType(ContentService.MimeType.JSON);
     }
     if (GONE_[fn]) throw new Error('login: Aimon uses Google sign-in only; sign in with Google');
     if (!PUBLIC_[fn] && !AUTHED_[fn]) throw new Error('not_found: no function ' + fn);
     var me = body.t ? device_(String(body.t)) : null;
     if (AUTHED_[fn] && !me) throw new Error(body.t ? 'auth: this device is not known; sign in again' : 'auth: no device key');
+    if (me) setLang_(me.account, body.l);
     if (AUTHED_[fn] && !me.email && !UNSIGNED_OK_[fn]) throw new Error('login: sign in with Google first');
     out = { ok: true, v: API_[fn].apply(null, [me].concat(args)) };
   } catch (err) {
@@ -117,7 +120,7 @@ function doPost(e) {
 function errText_(err) {
   var msg = String(err && err.message || err);
   if (!/^(auth|login|invalid_argument|not_found|busy|internal):/.test(msg)) msg = 'internal: ' + msg;
-  return msg;
+  return trErr_(msg);   // I18n.js: the Korean text in the account's language; the kind prefix never changes
 }
 
 /* ------------------------------------------------------------------ storage helpers */
@@ -439,7 +442,7 @@ var API_ = {
     var nonce = random_(), now = Date.now();
     loginPut_(nonce, { k: kind, n: name, f: me ? me.account : null, st: 0, exp: now + A.LOGIN_TTL });
     return { nonce: nonce, expires: now + A.LOGIN_TTL, now: now,
-      url: A.LOGIN_URL + '?n=' + nonce + '&k=' + kind + '&d=' + encodeURIComponent(name) };
+      url: A.LOGIN_URL + '?n=' + nonce + '&k=' + kind + '&d=' + encodeURIComponent(name) + '&hl=' + LANG_NOW_ };
   },
 
   /* from the sign-in page: the signed Google address for a started sign-in */
@@ -513,7 +516,7 @@ var API_ = {
   get: function (me, path) {
     path = checkPath_(path);
     if (path === 'presence') return { seq: seq_(me.account), value: presenceOut_(presence_(me.account), Date.now()) };
-    if (path === 'catalog') return { seq: CATALOG_.ver, value: CATALOG_, at: 0, by: 'server' };
+    if (path === 'catalog') return { seq: CATALOG_.ver, value: catalogLocal_(), at: 0, by: 'server' };
     if (path === 'social') throw new Error('invalid_argument: social names other accounts; use socialInbox');
     var d = read_(docKey_(me.account, path));
     return d ? { seq: d.seq, value: d.value, at: d.at, by: d.by } : { seq: 0, value: null };
@@ -838,9 +841,28 @@ var PVP_COINS_ = { win: 5, loss: 1, daily: 10 };   // per match, for at most `da
 
 function docValue_(aid, path) { var d = read_(docKey_(aid, path)); return d ? d.value : null; }
 
+/* the price list in the request's language (the table above stays the Korean source) */
+function catalogLocal_() {
+  var c = JSON.parse(JSON.stringify(CATALOG_));
+  c.currency = T_('shop.currency');
+  c.items.forEach(function (it) {
+    it.name = T_('shop.' + it.id + '.name');
+    it.desc = T_('shop.' + it.id + '.desc');
+    if (it.soon) it.soon = T_('shop.' + it.id + '.soon');
+  });
+  return c;
+}
+
 function catalogItem_(id) {
   for (var i = 0; i < CATALOG_.items.length; i++) if (CATALOG_.items[i].id === id) return CATALOG_.items[i];
   return null;
+}
+
+/* the stat names in the request's language ({str, agi, int, vit}) */
+function statNames_() {
+  var o = {};
+  Object.keys(A.STATS).forEach(function (k) { o[k] = T_('stat.' + k); });
+  return o;
 }
 
 function statSpent_(v) {
@@ -885,6 +907,10 @@ function petDisplay_(aid, p) {
   return petView_(p, Number(presence_(aid).exp) || 0, Date.now()).displayName;
 }
 
+/* names in the request's language (the table above has the Korean ones; I18n.js the rest) */
+function lineName_(line) { var L = LINES_[String(line || '')]; return L ? T_('line.' + line) : String(line || ''); }
+function formName_(f) { return T_('form.' + f.id); }
+
 function lineOf_(line) { return LINES_[String(line || '')] || null; }
 
 /* a form of a line's stages 0-2, or null */
@@ -926,8 +952,8 @@ function petView_(p, presExp, now) {
   // a degenerated partner shows her line's baby (server/Pvp.js) until she has eaten and rested
   var deg = nat >= 2 ? degenOf_(p, now) : null, stage = deg ? 1 : nat, form = stageForm_(p.line, stage);
   var o = {
-    id: p.id, line: p.line, lineName: (lineOf_(p.line) || {}).name || p.line,
-    form: form ? form.id : '', formName: form ? form.name : '', stage: stage, stageName: AIMON_STAGE_NAMES_[stage] || '',
+    id: p.id, line: p.line, lineName: lineName_(p.line),
+    form: form ? form.id : '', formName: form ? formName_(form) : '', stage: stage, stageName: AIMON_STAGE_NAMES_[stage] ? T_('stage.' + stage) : '',
     exp: own, level: lv.level, into: lv.into, need: lv.need, name: p.name || ''
   };
   o.displayName = o.name || o.formName || o.lineName;
@@ -936,7 +962,7 @@ function petView_(p, presExp, now) {
     var nf = stageForm_(p.line, nat);
     o.degen = degenView_(deg, now);
     o.degen.form = nf ? nf.id : '';
-    o.degen.formName = nf ? nf.name : '';
+    o.degen.formName = nf ? formName_(nf) : '';
   }
   o.fond = fondNow_(p, now);
   o.canFeedAt = (Number(p.fedAt) || 0) + AimonBattle.DEGEN.MEAL_GAP_MS;
@@ -954,7 +980,7 @@ function aimonsView_(aid) {
     out.lines = {};
     Object.keys(LINES_).forEach(function (line) {
       var L = LINES_[line];
-      out.lines[line] = { name: L.name, forms: L.stages.map(function (f, i) { return { id: f.id, name: f.name, stage: i }; }) };
+      out.lines[line] = { name: lineName_(line), forms: L.stages.map(function (f, i) { return { id: f.id, name: formName_(f), stage: i }; }) };
     });
   }
   return out;
@@ -1123,7 +1149,7 @@ function settle_(aid, w, entries) {
 
 /* why item `it` cannot be bought now with `coins`, or '' */
 function blocked_(aid, it, coins, opts) {
-  if (!it.on) return it.soon || '아직 팔지 않는 상품이에요';
+  if (!it.on) return it.soon ? T_('shop.' + it.id + '.soon') : '아직 팔지 않는 상품이에요';
   var fx = EFFECTS_[it.id], why = fx && fx.check ? fx.check(aid, opts) : '';
   if (why) return why;
   if (coins < it.price) return '코인이 모자라요 (' + it.price + ' 코인 필요, 지금 ' + coins + ' 코인)';
@@ -1135,11 +1161,11 @@ function shopView_(aid, w) {
   var exp = Number(presence_(aid).exp) || 0, coins = w.coins + playCoins_(w, exp);
   var ledger = (docValue_(aid, 'ledger') || {}).entries || [];
   return {
-    now: Date.now(), currency: CATALOG_.currency, catalog: CATALOG_.ver, coins: coins, paid: w.paid,
+    now: Date.now(), currency: T_('shop.currency'), catalog: CATALOG_.ver, coins: coins, paid: w.paid,
     coinExp: A.COIN_EXP, nextCoin: A.COIN_EXP - (Math.max(0, exp - w.expPaid) % A.COIN_EXP), paidOpen: A.PAID_ON,
-    items: CATALOG_.items.map(function (it) {
-      var o = JSON.parse(JSON.stringify(it));
-      o.why = blocked_(aid, it, coins);
+    items: catalogLocal_().items.map(function (loc) {
+      var it = catalogItem_(loc.id), o = loc;
+      o.why = trKo_(blocked_(aid, it, coins));
       o.can = !o.why;
       return o;
     }),
@@ -1475,7 +1501,7 @@ function modules_(aid) {
    shift_tap) stay the PCs'. Her size is not here: each PC and phone keeps its own (Kim 2026-12-03: "set aimon's size
    change into the device's setting, rather than whole"); a PC's menu document carries it (`size: {now, cmd}`) and the
    page's 설정 → 이 PC runs its 크기 item, the phone's page sets it through the app. */
-var PET_DEFAULTS_ = { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0, focus: 25 };   // focus = the 집중 session's minutes (15, 25 or 50; Engage.js)
+var PET_DEFAULTS_ = { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0, focus: 25, lang: '' };   // focus = the 집중 session's minutes (15, 25 or 50; Engage.js)
 
 function petValue_(k, v) {
   if (k === 'roam' || k === 'play' || k === 'sound') {
@@ -1486,6 +1512,9 @@ function petValue_(k, v) {
     if (n >= 0 && n <= (k === 'accent' ? 5 : 2) && String(v).trim() !== '') return n;
   } else if (k === 'focus') {
     return focusLenValue_(v);
+  } else if (k === 'lang') {   /* the account's language (ko, en, ja); '' = not chosen: every client uses its own system language */
+    if (v === '' || v === null) return '';
+    if (langOk_(String(v))) return String(v);
   } else {
     throw new Error('invalid_argument: unknown pet setting ' + k);
   }
@@ -1498,6 +1527,7 @@ function petKeep_(cur, val) {
   var old = (cur && cur.value && typeof cur.value === 'object') ? cur.value : {};
   if (!val || typeof val !== 'object' || Array.isArray(val)) return val;
   if (val.focus === undefined && old.focus !== undefined) val.focus = old.focus;
+  if (val.lang === undefined && old.lang !== undefined) val.lang = old.lang;   /* a build from before the language leaves it out */
   return val;
 }
 
@@ -1540,9 +1570,9 @@ function status_(aid) {
       online: online_(id, now) };
   });
   return {
-    now: now, email: acct.email || '', pet: '아이몬', exp: exp, level: lv.level, into: lv.into, need: lv.need,
+    now: now, email: acct.email || '', pet: T_('pet.aimon'), exp: exp, level: lv.level, into: lv.into, need: lv.need,
     coins: coinsNow_(aid), coinExp: A.COIN_EXP,
-    stats: stats, statNames: A.STATS, points: Math.max(0, (lv.level - 1) * A.POINTS_PER_LEVEL - spent),
+    stats: stats, statNames: statNames_(), points: Math.max(0, (lv.level - 1) * A.POINTS_PER_LEVEL - spent),
     power: lv.level * 10 + stats.str * 3 + stats.agi * 2 + stats.int * 2 + stats.vit * 3,
     pvp: { open: false, rating: Number(pv.rating) || 1000, wins: Number(pv.wins) || 0, losses: Number(pv.losses) || 0,
       draws: Number(pv.draws) || 0, n: Number(pv.n) || 0 },
@@ -1790,8 +1820,10 @@ var WEB_ = {
 };
 
 /* google.script.run entry: {ok, v} or {ok: false, error} like the device API */
-function webApi(token, fn, args) {
+function webApi(token, fn, args, langHint) {
   try {
+    var ws = /^ws1\.[0-9a-f]{64}$/.test(String(token || '')) ? read_('w:' + hash_(String(token))) : null;
+    setLang_(ws && ws.x >= Date.now() ? ws.a : null, langHint);
     if (!Object.prototype.hasOwnProperty.call(WEB_, fn)) throw new Error('not_found: no function ' + fn);
     return { ok: true, v: WEB_[fn](token, Array.isArray(args) ? args : []) };
   } catch (err) {

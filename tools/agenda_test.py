@@ -106,8 +106,8 @@ class Client:
         r = self.c.getresponse()
         return r.status, json.loads(r.read())
 
-    def get(self, path):
-        self.c.request("GET", path)
+    def get(self, path, headers=None):
+        self.c.request("GET", path, headers=headers or {})
         r = self.c.getresponse()
         return r.status, r.read().decode("utf-8")
 
@@ -154,6 +154,8 @@ def main():
 
         s, page = c.get("/agenda/callback?code=x&state=" + "0" * 48)
         check("an unknown state is refused", s == 400, page)
+        s, page = c.get("/agenda/callback?code=x&state=" + "0" * 48, {"Accept-Language": "ja,en;q=0.8"})
+        check("the callback page follows Accept-Language", s == 400 and "リンクの有効期限が切れました" in page and "lang=ja" in page, page)
         s, page = c.get("/agenda/callback?error=access_denied&state=" + state_nonce)
         check("a refused consent connects nothing", s == 200 and "연결하지 않았어요" in page, page)
         s, d = c.post("/agenda/state", {"ch": CH})
@@ -214,6 +216,14 @@ def main():
         s, d = c.post("/agenda/weather", {"ch": CH, "city": "seoul"})
         check("weather is cached an hour per city (any spelling of the case)", d["kind"] == "rain" and hits["geo"] == g
               and hits["forecast"] == f, (d, hits))
+        s, d = c.post("/agenda/weather", {"ch": CH, "city": "seoul", "l": "en"})
+        check("the cached weather speaks the client's language", d["text"] == "Rain 12°" and d["kind"] == "rain" and "_w" not in d, d)
+        s, d = c.post("/agenda/weather", {"ch": CH, "city": "seoul", "l": "ja"})
+        check("... in Japanese too", d["text"] == "雨 12°", d)
+        s, d = c.post("/agenda/weather", {"ch": CH, "city": "Nowhere", "l": "en"})
+        check("an error keeps its kind and takes the language", s == 404 and d["error"] == "not_found: City not found", (s, d))
+        s, d = c.post("/agenda/weather", {"ch": CH, "city": "", "l": "ja"})
+        check("... and the Japanese one", s == 400 and d["error"].startswith("invalid_argument:"), (s, d))
         s, d = c.post("/agenda/weather", {"ch": CH, "city": "Seoul Station"})
         check("a new city: clear in the day is the clear mood", d["kind"] == "clear" and d["mood"] == "clear"
               and d["text"] == "맑음 12°", d)

@@ -49,7 +49,7 @@
   .top { position:sticky; top:0; z-index:20; background:color-mix(in srgb, var(--bg) 82%, transparent);
     backdrop-filter:saturate(1.4) blur(14px); -webkit-backdrop-filter:saturate(1.4) blur(14px); border-bottom:1px solid var(--line); }
   .top-in { max-width:880px; margin:0 auto; height:56px; padding:0 16px; display:flex; align-items:center; gap:12px; }
-  .brand { font-size:18px; font-weight:800; letter-spacing:-.03em; display:flex; align-items:center; gap:7px; }
+  .brand { font-size:18px; font-weight:800; letter-spacing:-.03em; display:flex; align-items:center; gap:7px; white-space:nowrap; flex:none; }
   .brand .dot { width:10px; height:10px; border-radius:50%; background:var(--acc); }
   .top .spacer { flex:1; }
   .pill { display:inline-flex; align-items:center; gap:5px; height:32px; padding:0 12px 0 9px; border-radius:16px; border:1px solid var(--line);
@@ -57,7 +57,7 @@
   .pill .ms { font-size:18px; color:var(--gold); }
   nav.tabs { display:flex; gap:2px; }
   nav.tabs button { display:flex; align-items:center; gap:6px; height:36px; padding:0 12px; border:0; border-radius:10px; background:transparent;
-    color:var(--ink-2); font:inherit; font-size:14px; font-weight:600; cursor:pointer; }
+    color:var(--ink-2); font:inherit; font-size:14px; font-weight:600; cursor:pointer; white-space:nowrap; }
   nav.tabs button:hover { color:var(--ink); background:var(--surface-2); }
   nav.tabs button[aria-current="page"] { color:var(--ink); background:var(--surface-2); }
   nav.tabs button[aria-current="page"] .ms { color:var(--acc); font-variation-settings:"FILL" 1,"wght" 500,"opsz" 24; }
@@ -67,7 +67,7 @@
     nav.tabs { position:fixed; left:0; right:0; bottom:0; z-index:30; height:calc(var(--tabbar) + env(safe-area-inset-bottom));
       padding:6px 6px env(safe-area-inset-bottom); background:color-mix(in srgb, var(--surface) 92%, transparent);
       backdrop-filter:saturate(1.4) blur(16px); -webkit-backdrop-filter:saturate(1.4) blur(16px); border-top:1px solid var(--line); gap:0; }
-    nav.tabs button { flex:1; flex-direction:column; justify-content:center; gap:2px; height:52px; padding:0; font-size:11px; border-radius:12px; }
+    nav.tabs button { flex:1; flex-direction:column; justify-content:center; gap:2px; height:52px; padding:0 1px; min-width:0; font-size:10.5px; border-radius:12px; overflow:hidden; text-overflow:ellipsis; }
     nav.tabs button:hover, nav.tabs button[aria-current="page"] { background:transparent; }
     nav.tabs button .ms { font-size:24px; }
     main { padding-bottom:calc(var(--tabbar) + 28px + env(safe-area-inset-bottom)) !important; }
@@ -198,8 +198,8 @@
 
   /* ---------- 모듈 ---------- */
   .mod-ico { width:40px; height:40px; border-radius:12px; display:grid; place-items:center; background:var(--acc-soft); color:var(--acc); flex:none; }
-  .opts { display:grid; grid-template-columns:auto 1fr; gap:10px 14px; align-items:center; margin:4px 0 4px 52px; font-size:14px; }
-  .opts select, .opts .keybtn { width:auto; justify-self:start; }
+  .opts { display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px 14px; align-items:center; margin:4px 0 4px 52px; font-size:14px; }
+  .opts select, .opts .keybtn { width:auto; justify-self:start; max-width:100%; min-width:0; }
   .opts input[type="text"] { width:150px; }
   .keybtn { height:34px; padding:0 12px; border-radius:9px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink); font-weight:600; cursor:pointer; }
   .keybtn.wait { border-color:var(--acc); color:var(--acc); }
@@ -255,6 +255,7 @@
   .set-row { display:flex; align-items:center; gap:12px; padding:12px 0; }
   .set-row > .ms { color:var(--ink-2); }
   .set-row .grow { flex:1; min-width:0; }
+  @media (max-width:520px) { .set-row { flex-wrap:wrap; } .set-row .grow { flex:1 1 150px; } }
   .menu { margin-top:8px; display:flex; flex-direction:column; gap:2px; }
   .menu button { text-align:left; display:flex; justify-content:space-between; gap:8px; align-items:center; min-height:36px; padding:6px 10px;
     border:0; border-radius:9px; background:transparent; cursor:pointer; font-size:14px; }
@@ -389,7 +390,7 @@
   <div class="top-in">
     <div class="brand"><span class="dot"></span>아이몬</div>
     <nav class="tabs" aria-label="아이몬 웹" id="tabs" hidden>
-      <button data-view="home" aria-current="page"><span class="ms">pets</span><span>내 아이몬</span></button>
+      <button data-view="home" aria-current="page"><span class="ms">pets</span><span data-ja="ホーム">내 아이몬</span></button>
       <button data-view="shop"><span class="ms">storefront</span><span>상점</span></button>
       <button data-view="pvp"><span class="ms">swords</span><span>PvP</span></button>
       <button data-view="friends"><span class="ms">group</span><span>친구</span></button>
@@ -623,6 +624,7 @@
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">palette</span><div class="grow"><b>강조 색</b><div class="mute">말풍선과 이 페이지에 써요</div></div><span id="swAccent"></span></div>
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">format_size</span><div class="grow"><b>말풍선 글자 크기</b><div class="mute">PC와 폰의 말풍선</div></div><span id="swTsize"></span></div>
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">timer</span><div class="grow"><b>집중 시간</b><div class="mute">집중 한 번의 길이 · PC와 폰의 말풍선도 따라요</div></div><span id="swFocus"></span></div>
+            <div class="set-row"><span class="ms" style="color:var(--ink-2)">language</span><div class="grow"><b>언어</b><div class="mute">PC, 폰, 이 페이지에 같이 적용돼요</div></div><span id="swLang"></span></div>
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">tour</span><div class="grow"><b>처음 안내</b><div class="mute">탭마다 하는 일을 짧게 보여줘요</div></div><button class="btn sm" type="button" id="tourReplay">다시 보기</button></div>
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">volume_up</span><div class="grow"><b>말풍선 소리</b><div class="mute">열고 닫고 누를 때 작은 소리</div></div><span id="swSound"></span></div>
           </div>
@@ -688,7 +690,7 @@
   <form id="delForm" autocomplete="off">
     <h3 id="deldTitle">계정 삭제</h3>
     <p class="mute">이 계정의 아이몬, 코인과 기록, 바로가기, 설정, 연결한 모든 기기가 서버에서 지워지고 모든 기기가 로그아웃돼요. 되돌릴 수 없어요. 먼저 내 데이터 받기로 내려받아 두세요.</p>
-    <label for="delInput">확인하려면 <b>계정 삭제</b> 라고 입력하세요</label>
+    <label for="delInput" id="delAsk"></label>
     <input id="delInput" autocomplete="off" autocapitalize="off" spellcheck="false">
     <div class="err" id="delErr" role="alert"></div>
     <div class="btns"><button type="button" class="btn ghost" id="delCancel">취소</button><button type="submit" class="btn p bad" id="delOk" disabled>삭제</button></div>
@@ -726,6 +728,7 @@
     <button type="button" class="btn ghost sm" id="tourPrev"></button>
     <button type="button" class="btn p sm" id="tourNext"></button></div>
 </div>
+<?!= HtmlService.createHtmlOutputFromFile('i18n').getContent() ?>
 <script>
 var KEY = 'aimonWebToken', token = null, last = null, timer = null, busy = false;
 var shop = null, shopKey = '', wantShop = false, pendingReq = {};
@@ -755,28 +758,32 @@ function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function
 function icon(name, cls) { return '<span class="ms' + (cls ? ' ' + cls : '') + '" aria-hidden="true">' + name + '</span>'; }
 /* Every user-facing string of the undo toast, the first-run tour, 집중 and the achievements, in one table (a later
    translation worker finds them here; the page's older strings stay where they are). */
-var T = {
-  undo: '되돌리기', undone: '되돌렸어요.', undoMs: 6000,
-  scAdded: '바로가기를 추가했어요.', scEdited: '바로가기를 고쳤어요.', scDeleted: '삭제했어요.', scMoved: '순서를 바꿨어요.',
-  scPinned: '말풍선 맨 위에 고정했어요.', scUnpinned: '고정을 풀었어요.',
-  saved: '저장했어요. 모든 기기에 곧 적용돼요.', sent: '보냈어요. 기기에서 곧 실행돼요.',
-  focusSet: '집중 시간을 바꿨어요.',
-  tourSkip: '건너뛰기', tourPrev: '이전', tourNext: '다음', tourDone: '시작하기', tourOf: ' / ',
+function mkT() { return {
+  undo: t('되돌리기'), undone: t('되돌렸어요.'), undoMs: 6000,
+  scAdded: t('바로가기를 추가했어요.'), scEdited: t('바로가기를 고쳤어요.'), scDeleted: t('삭제했어요.'), scMoved: t('순서를 바꿨어요.'),
+  scPinned: t('말풍선 맨 위에 고정했어요.'), scUnpinned: t('고정을 풀었어요.'),
+  saved: t('저장했어요. 모든 기기에 곧 적용돼요.'), sent: t('보냈어요. 기기에서 곧 실행돼요.'),
+  focusSet: t('집중 시간을 바꿨어요.'),
+  tourSkip: t('건너뛰기'), tourPrev: t('이전'), tourNext: t('다음'), tourDone: t('시작하기'), tourOf: ' / ',
   tour: [
-    { view: 'home', t: '내 아이몬', d: '아이몬의 레벨과 능력치, 집중 시간, 업적을 보는 곳이에요.' },
-    { view: 'shop', t: '상점', d: '코인으로 알과 밥을 사요. 코인은 아이몬이 화면에 있는 동안 쌓여요.' },
-    { view: 'pvp', t: 'PvP', d: '연습 배틀로 아이몬의 실력을 겨뤄 봐요. 결과는 서버가 정해요.' },
-    { view: 'friends', t: '친구', d: '초대 코드로 친구를 만들어요. 아이몬을 놀러 보내거나 밥을 선물할 수 있어요. 주소는 서로 보이지 않아요.' },
-    { view: 'community', t: '모듈', d: 'Vim, 화면 녹화, 일정 알림 같은 기능을 켜고 꺼요.' },
-    { view: 'settings', t: '설정', d: '바로가기 편집, 내 기기, 아이몬 설정이 여기 있어요. 이 안내는 설정에서 다시 볼 수 있어요.' }
+    { view: 'home', t: t('내 아이몬'), d: t('아이몬의 레벨과 능력치, 집중 시간, 업적을 보는 곳이에요.') },
+    { view: 'shop', t: t('상점'), d: t('코인으로 알과 밥을 사요. 코인은 아이몬이 화면에 있는 동안 쌓여요.') },
+    { view: 'pvp', t: 'PvP', d: t('연습 배틀로 아이몬의 실력을 겨뤄 봐요. 결과는 서버가 정해요.') },
+    { view: 'friends', t: t('친구'), d: t('초대 코드로 친구를 만들어요. 아이몬을 놀러 보내거나 밥을 선물할 수 있어요. 주소는 서로 보이지 않아요.') },
+    { view: 'community', t: t('모듈'), d: t('Vim, 화면 녹화, 일정 알림 같은 기능을 켜고 꺼요.') },
+    { view: 'settings', t: t('설정'), d: t('바로가기 편집, 내 기기, 아이몬 설정이 여기 있어요. 이 안내는 설정에서 다시 볼 수 있어요.') }
   ],
-  focusIdle: '분 동안 집중해요. 끝나면 경험치를 받아요.',
-  focusRun: '집중하는 중이에요. 중간에 그만둬도 괜찮아요.',
-  focusStart: '집중 시작', focusStop: '그만하기', focusStarted: '집중을 시작했어요.', focusStopped: '괜찮아요. 다음에 또 해요.',
-  focusNoteTitle: '집중을 마쳤어요', focusClose: '닫기',
-  streak: '일 연속', streakNone: '오늘 시작해요', today: '오늘 ', min: '분', best: '최고 ',
-  achvNew: '새로', achvNote: '새 업적: ', achvLocked: '아직 못 얻었어요', coin: ' 코인'
-};
+  mins: function (n) { return t('{n}분', { n: n }); },
+  focusIdleN: function (n) { return t('{n}분 동안 집중해요. 끝나면 경험치를 받아요.', { n: n }); },
+  focusRun: t('집중하는 중이에요. 중간에 그만둬도 괜찮아요.'),
+  focusStart: t('집중 시작'), focusStop: t('그만하기'), focusStarted: t('집중을 시작했어요.'), focusStopped: t('괜찮아요. 다음에 또 해요.'),
+  focusNoteTitle: t('집중을 마쳤어요'), focusClose: t('닫기'),
+  streakN: function (n) { return t('{n}일 연속', { n: n }); }, streakNone: t('오늘 시작해요'),
+  todayN: function (n) { return t('오늘 {n}분', { n: n }); }, bestN: function (n) { return t('최고 {n}일 연속', { n: n }); },
+  achvNew: t('새로'), achvNote: function (names) { return t('새 업적: {names}', { names: names }); }, achvLocked: t('아직 못 얻었어요'),
+  coinN: function (n) { return t('+{n} 코인', { n: n }); }
+}; }
+var T = mkT();
 
 /* the toast: a finished message hides after 3 s; a progress message ("…중…") stays until the next one, at most 15 s,
    so no message can stay on screen (it once stayed on 데려오는 중… for good) */
@@ -820,7 +827,7 @@ document.addEventListener('keydown', function (e) {
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
   e.preventDefault(); doUndo();
 });
-function ago(ms) { var m = Math.floor(ms / 60000); if (m < 1) return '방금'; if (m < 60) return m + '분 전'; if (m < 2880) return Math.floor(m / 60) + '시간 전'; return Math.floor(m / 1440) + '일 전'; }
+function ago(ms) { var m = Math.floor(ms / 60000); if (m < 1) return t('방금'); if (m < 60) return t('{n}분 전', { n: m }); if (m < 2880) return t('{n}시간 전', { n: Math.floor(m / 60) }); return t('{n}일 전', { n: Math.floor(m / 1440) }); }
 (function () {   // icons show once their font is in (the ligature names never flash as text)
   function on() { document.documentElement.classList.add('icons'); }
   try { document.fonts.load('24px "Material Symbols Rounded"', 'pets').then(function (f) { if (f && f.length) on(); }); } catch (e) {}
@@ -834,11 +841,11 @@ function ago(ms) { var m = Math.floor(ms / 60000); if (m < 1) return '방금'; i
 var GAS = !!(window.google && google.script && google.script.run);
 var API = window.AIMON_API || '';
 function rpc(t, fn, args, ok, fail) {
-  if (GAS) { google.script.run.withSuccessHandler(ok).withFailureHandler(fail).webApi(t, fn, args); return; }
+  if (GAS) { google.script.run.withSuccessHandler(ok).withFailureHandler(fail).webApi(t, fn, args, LANG); return; }
   var ctl = window.AbortController ? new AbortController() : null;
   var stop = setTimeout(function () { if (ctl) ctl.abort(); }, 60000);
   fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, credentials: 'omit',
-    body: JSON.stringify({ fn: 'web', args: [t, fn, args] }), signal: ctl ? ctl.signal : undefined })
+    body: JSON.stringify({ fn: 'web', args: [t, fn, args, LANG] }), signal: ctl ? ctl.signal : undefined })
     .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(function (v) { clearTimeout(stop); ok(v); }, function (e) { clearTimeout(stop); fail(e); });
 }
@@ -849,13 +856,13 @@ function call(fn, args, done, refused, lost) {
   rpc(token, fn, args || [], function (r) {
     if (token !== requestToken) return;
     if (r && r.ok) { done(r.v); return; }
-    var e = (r && r.error) || 'internal: 응답 없음';
+    var e = (r && r.error) || t('internal: 응답 없음');
     if (/^auth:/.test(e)) { token = null; store(null); showLogin(); }
     say(e.replace(/^[a-z_]+:\s*/, ''));
     if (refused) refused(e);
   }, function (e) {
     if (token !== requestToken) return;
-    say('서버에 연결하지 못했어요. 잠시 후 다시 시도하세요.');
+    say(t('서버에 연결하지 못했어요. 잠시 후 다시 시도하세요.'));
     if (lost) lost(e); else if (refused) refused(e);
   });
 }
@@ -888,8 +895,8 @@ var PHONE = (function () {
   return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
 })();
 var HERE = PHONE ? 'android' : 'pc';
-$('modKind').innerHTML = icon(PHONE ? 'smartphone' : 'computer') + (PHONE ? '폰 설정' : 'PC 설정');
-if (PHONE) $('modNote').textContent = '이 계정으로 연결한 모든 기기에 적용돼요. Vim, 단축키, 포인터 같은 PC 설정은 PC에서 바꿀 수 있어요.';
+$('modKind').innerHTML = icon(PHONE ? 'smartphone' : 'computer') + (PHONE ? t('폰 설정') : t('PC 설정'));
+if (PHONE) $('modNote').textContent = t('이 계정으로 연결한 모든 기기에 적용돼요. Vim, 단축키, 포인터 같은 PC 설정은 PC에서 바꿀 수 있어요.');
 function appState() { try { return JSON.parse(APP.state()); } catch (e) { return null; } }
 function appTick() {
   var st = appState();
@@ -911,20 +918,20 @@ function renderPhone(st) {
   appKey = k;
   $('phoneCard').hidden = false;
   $('acctCard').hidden = true;   // the app's own account row below replaces the web session's 로그아웃
-  $('appVer').textContent = '앱 ' + st.version;
+  $('appVer').textContent = t('앱 {v}', { v: st.version });
   var on = st.pet && st.canDraw;
   stableHtml('phone',
-    '<div class="set-row">' + icon('smartphone') + '<div class="grow"><b>다른 앱 위에 펫 표시</b><div class="mute">' +
-      (st.canDraw ? (on ? '켜져 있어요' : '꺼져 있어요') : '켜면 Android 권한 화면이 열려요') + '</div></div>' +
-      '<label class="sw"><input type="checkbox" aria-label="다른 앱 위에 펫 표시" data-app-pet="1"' + (on ? ' checked' : '') + '><span></span></label></div>' +
+    '<div class="set-row">' + icon('smartphone') + '<div class="grow"><b>' + t('다른 앱 위에 펫 표시') + '</b><div class="mute">' +
+      (st.canDraw ? (on ? t('켜져 있어요') : t('꺼져 있어요')) : t('켜면 Android 권한 화면이 열려요')) + '</div></div>' +
+      '<label class="sw"><input type="checkbox" aria-label="' + t('다른 앱 위에 펫 표시') + '" data-app-pet="1"' + (on ? ' checked' : '') + '><span></span></label></div>' +
     (st.size && typeof APP.setSize === 'function' ? sizeRow('app', Number(st.size), 0) : '') +   // an app from before 2026-12-03 has none
-    (typeof APP.setBoot === 'function' ? bootRow('app', st.boot !== false, false, '폰을 켜면 자동 실행') : '') +
+    (typeof APP.setBoot === 'function' ? bootRow('app', st.boot !== false, false, t('폰을 켜면 자동 실행')) : '') +
     (typeof APP.setBatterySaver === 'function' ? saverRow(st.saver !== false) : '') +
-    '<div class="set-row">' + icon('refresh') + '<div class="grow"><b>앱 ' + esc(st.version) + '</b><div class="mute">' +
-      esc(st.update || '새 버전이 나오면 스스로 업데이트해요') + '</div></div><button class="btn sm" data-app="update">업데이트 확인</button></div>' +
-    '<div class="set-row">' + icon('account_circle') + '<div class="grow"><b class="ellipsis" style="display:block">' + esc(st.email || '로그인 전') +
-      '</b><div class="mute">Google 계정</div></div><button class="btn sm" data-app="login"' + (st.busy ? ' disabled' : '') + '>' +
-      (st.busy ? '로그인 중…' : '다른 계정') + '</button></div>');
+    '<div class="set-row">' + icon('refresh') + '<div class="grow"><b>' + esc(t('앱 {v}', { v: st.version })) + '</b><div class="mute">' +
+      esc(st.update || t('새 버전이 나오면 스스로 업데이트해요')) + '</div></div><button class="btn sm" data-app="update">' + t('업데이트 확인') + '</button></div>' +
+    '<div class="set-row">' + icon('account_circle') + '<div class="grow"><b class="ellipsis" style="display:block">' + esc(st.email || t('로그인 전')) +
+      '</b><div class="mute">' + t('Google 계정') + '</div></div><button class="btn sm" data-app="login"' + (st.busy ? ' disabled' : '') + '>' +
+      (st.busy ? t('로그인 중…') : t('다른 계정')) + '</button></div>');
 }
 /* the session ended inside the app: the app opens the page again with a fresh one-time code (twice at most per tab) */
 function appReauth() {
@@ -970,13 +977,13 @@ function render(s) {
   $('pet').textContent = (a && a.name) || s.pet;
   heroImage(a);
   $('lv').textContent = 'Lv. ' + s.level;
-  $('power').textContent = '전투력 ' + s.power;
+  $('power').textContent = t('전투력 {n}', { n: s.power });
   $('expbar').style.width = Math.min(100, Math.round(100 * s.into / Math.max(1, s.need))) + '%';
-  $('exptext').textContent = 'EXP ' + s.exp.toLocaleString();
-  $('expnext').textContent = '다음 레벨까지 ' + (s.need - s.into).toLocaleString();
-  $('points').textContent = '남은 포인트 ' + s.points;
-  $('coins').textContent = s.coins.toLocaleString();
-  $('coinTop').textContent = s.coins.toLocaleString();
+  $('exptext').textContent = 'EXP ' + num(s.exp);
+  $('expnext').textContent = t('다음 레벨까지 {n}', { n: num(s.need - s.into) });
+  $('points').textContent = t('남은 포인트 {n}', { n: s.points });
+  $('coins').textContent = num(s.coins);
+  $('coinTop').textContent = num(s.coins);
   var key = s.coins + ':' + ['str', 'agi', 'int', 'vit'].map(function (k) { return s.stats[k] || 0; }).join(',');
   if (key !== shopKey) { shopKey = key; loadShop(); }   // new coins or other stats: the shop's answer changed
   var html = '';
@@ -986,7 +993,7 @@ function render(s) {
   });
   stableHtml('stats', html);
   $('rating').textContent = s.pvp.rating;
-  $('record').textContent = s.pvp.wins + '승 ' + s.pvp.losses + '패' + (s.pvp.draws ? ' ' + s.pvp.draws + '무' : '');
+  $('record').textContent = t('{w}승 {l}패', { w: s.pvp.wins, l: s.pvp.losses }) + (s.pvp.draws ? ' ' + t('{n}무', { n: s.pvp.draws }) : '');
   renderDevices(s);
   renderPc(s);
   $('modCard').hidden = !s.modules;   // a server from before the modules
@@ -996,7 +1003,7 @@ function render(s) {
   renderEngage(s, first);
   scSeen(s.slotsSeq);
   loadAimons();
-  $('updated').textContent = '갱신 ' + new Date(s.now).toLocaleTimeString();
+  $('updated').textContent = t('갱신 {time}', { time: new Date(s.now).toLocaleTimeString(LOC[LANG]) });
 }
 
 /* 설정 → 내 기기: every device with 소환, and the published menu of each device of this page's kind (a phone gets no
@@ -1011,27 +1018,26 @@ function renderDevices(s) {
     var row = '<div class="dev-ico">' + icon(d.kind === 'pc' ? 'computer' : 'smartphone') + '</div>' +
       '<div class="grow"><b class="ellipsis" style="display:block">' + esc(d.name) +
       (names[d.name] > 1 ? ' <span class="faint">#' + esc(d.device.slice(-4)) + '</span>' : '') + '</b>' +
-      '<div class="faint">' + (d.device === hereDev() ? '이 ' : '') + (d.kind === 'pc' ? 'PC' : '폰') + ' · ' +
-      (on ? '켜짐' : '꺼짐 · ' + ago(s.now - d.seen)) +
-      (d.menu && d.menu.app && d.menu.app.build ? ' · ' + esc(builtAt(d.menu.app.build)) + ' 빌드' : '') + '</div></div>' +
-      (here ? '<span class="chip acc">' + icon('check_circle', 'fill') + '여기 있어요</span>'
+      '<div class="faint">' + (d.device === hereDev() ? (d.kind === 'pc' ? t('이 PC') : t('이 폰')) : (d.kind === 'pc' ? 'PC' : t('폰'))) + ' · ' +
+      (on ? t('켜짐') : t('꺼짐 · {when}', { when: ago(s.now - d.seen) })) +
+      (d.menu && d.menu.app && d.menu.app.build ? ' · ' + esc(t('{when} 빌드', { when: builtAt(d.menu.app.build) })) : '') + '</div></div>' +
+      (here ? '<span class="chip acc">' + icon('check_circle', 'fill') + t('여기 있어요') + '</span>'
             : '<button class="btn sm' + (on ? ' p' : '') + '" data-summon="' + esc(d.device) + '"' +
-              (on ? '' : ' disabled title="' + (d.kind === 'pc' ? '그 PC에서 아이몬을 켜면 소환할 수 있어요' : '폰 화면을 켜면 그쪽으로 와요') + '"') +
-              '>' + icon('near_me') + '소환</button>');
+              (on ? '' : ' disabled title="' + (d.kind === 'pc' ? t('그 PC에서 아이몬을 켜면 소환할 수 있어요') : t('폰 화면을 켜면 그쪽으로 와요')) + '"') +
+              '>' + icon('near_me') + t('소환') + '</button>');
     full += '<div><div class="item">' + row + '</div>';
     if (d.kind === HERE && d.menu && d.menu.items && d.menu.items.length)
       full += '<details class="devmenu"' + (openMenus[d.device] ? ' open' : '') + ' data-dev="' + esc(d.device) + '"><summary>' +
-        (d.kind === 'pc' ? 'PC 메뉴' : '앱 메뉴') + icon('expand_more') + '</summary><div class="menu">' + menu(d.device, d.menu.items) + '</div></details>';
+        (d.kind === 'pc' ? t('PC 메뉴') : t('앱 메뉴')) + icon('expand_more') + '</summary><div class="menu">' + menu(d.device, d.menu.items) + '</div></details>';
     full += '</div>';
   });
-  var none = '<p class="mute">아직 연결한 기기가 없어요. PC나 폰에서 같은 Google 계정으로 로그인하세요.</p>';
+  var none = '<p class="mute">' + t('아직 연결한 기기가 없어요. PC나 폰에서 같은 Google 계정으로 로그인하세요.') + '</p>';
   stableHtml('devices', full || none);
 }
 
 /* a build's commit time (update.c "build", seconds) as "12월 3일 13:10" */
 function builtAt(sec) {
-  var t = new Date(sec * 1000), p = function (n) { return (n < 10 ? '0' : '') + n; };
-  return (t.getMonth() + 1) + '월 ' + t.getDate() + '일 ' + p(t.getHours()) + ':' + p(t.getMinutes());
+  return new Intl.DateTimeFormat(LOC[LANG], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(sec * 1000));
 }
 
 /* 설정 → 이 PC (2026-12-03, as the phone's 이 폰; Kim: "implement auto update and update panel on pc too just like
@@ -1050,7 +1056,7 @@ function renderPc(s) {
   var line = !on ? '이 PC의 아이몬이 꺼져 있어요. 켜면 스스로 업데이트를 확인해요'
     : !app ? '업데이트 확인을 누르면 최신 버전을 받아요'
     : (app.upd || '새 버전이 나오면 스스로 업데이트해요');
-  var when = on && app && app.chk && !working ? ' · ' + ago(Math.max(0, s.now - app.chk * 1000)) + ' 확인' : '';
+  var when = on && app && app.chk && !working ? ' · ' + t('{when} 확인', { when: ago(Math.max(0, s.now - app.chk * 1000)) }) : '';
   var size = d.menu && d.menu.size, cur = size ? Number(size.now) : 0;
   if (sizeWant && sizeWant.dev === d.device) {   // a size on its way: shown until the PC's menu says so (15 s at most)
     if (cur === sizeWant.n || Date.now() > sizeWant.until) sizeWant = null; else cur = sizeWant.n;
@@ -1062,9 +1068,9 @@ function renderPc(s) {
   stableHtml('pc',
     (size && size.cmd ? sizeRow(d.device, cur, Number(size.cmd), !on) : '') +   // a PC build from before 2026-12-03 has none
     (boot && boot.cmd ? bootRow(d.device, bootOn, !on, 'Windows 시작 시 자동 실행', Number(boot.cmd)) : '') +
-    '<div class="set-row">' + icon('refresh') + '<div class="grow"><b>아이몬 ' + esc((app && app.ver) || 'PC') +
-      (app && app.build ? ' <span class="faint">' + esc(builtAt(app.build)) + ' 빌드</span>' : '') + '</b><div class="mute">' +
-      esc(line) + esc(when) + '</div></div><button class="btn sm" data-pc-update="' + esc(d.device) + '" data-cmd="' +
+    '<div class="set-row">' + icon('refresh') + '<div class="grow"><b>' + esc(t('아이몬 {v}', { v: (app && app.ver) || 'PC' })) +
+      (app && app.build ? ' <span class="faint">' + esc(t('{when} 빌드', { when: builtAt(app.build) })) + '</span>' : '') + '</b><div class="mute">' +
+      esc(t(line)) + esc(when) + '</div></div><button class="btn sm" data-pc-update="' + esc(d.device) + '" data-cmd="' +
       esc((app && app.cmd) || 1011) + '"' + (on && !working && st !== 'store' ? '' : ' disabled') + '>' +
       (working ? '확인 중…' : st === 'ready' ? '지금 설치' : '업데이트 확인') + '</button></div>');
 }
@@ -1094,19 +1100,19 @@ function bootRow(dev, on, off, title, cmd) {
 var SIZES = [{ n: 1, t: '아주 작게', pct: 60, px: 14 }, { n: 2, t: '작게', pct: 80, px: 17 }, { n: 3, t: '보통', pct: 100, px: 21 },
   { n: 4, t: '크게', pct: 125, px: 25 }, { n: 5, t: '아주 크게', pct: 150, px: 30 }];
 var sizeWant = null;   // {dev, n, until}: a PC's size on its way
-function sizeName(n) { var t = ''; SIZES.forEach(function (z) { if (z.n === n) t = z.t + ' · ' + z.pct + '%'; }); return t; }
+function sizeName(n) { var s = ''; SIZES.forEach(function (z) { if (z.n === n) s = t(z.t) + ' · ' + z.pct + '%'; }); return s; }
 /* dev: 'app' (this phone) or a PC's device id; cmd: that PC's 크기 item for size 1; off: the PC's 아이몬 is off */
 function sizeRow(dev, cur, cmd, off) {
   var h = '';
   SIZES.forEach(function (z) {
     h += '<button type="button" data-size="' + z.n + '" data-size-dev="' + esc(dev) + '"' + (cmd ? ' data-cmd="' + (cmd + z.n - 1) + '"' : '') +
-      ' aria-pressed="' + (z.n === cur) + '" aria-label="' + z.t + ' (' + z.pct + '%)"' + (off ? ' disabled' : '') + '>' +
-      '<span class="ms" style="font-size:' + z.px + 'px">pets</span>' + z.t + '</button>';
+      ' aria-pressed="' + (z.n === cur) + '" aria-label="' + esc(t(z.t)) + ' (' + z.pct + '%)"' + (off ? ' disabled' : '') + '>' +
+      '<span class="ms" style="font-size:' + z.px + 'px">pets</span>' + esc(t(z.t)) + '</button>';
   });
   var here = dev === 'app' ? '이 폰' : '이 PC';
   return '<div class="set-row" style="padding-bottom:8px">' + icon('aspect_ratio') + '<div class="grow"><b>아이몬 크기</b><div class="mute">' +
-      (off ? '이 PC의 아이몬이 꺼져 있어요' : here + '에만 적용돼요') + '</div></div><span class="chip">' + esc(sizeName(cur)) + '</span></div>' +
-    '<div class="sizes" role="group" aria-label="' + here + '의 아이몬 크기" style="margin-bottom:6px">' + h + '</div>';
+      (off ? t('이 PC의 아이몬이 꺼져 있어요') : t('{here}에만 적용돼요', { here: t(here) })) + '</div></div><span class="chip">' + esc(sizeName(cur)) + '</span></div>' +
+    '<div class="sizes" role="group" aria-label="' + esc(t('{here}의 아이몬 크기', { here: t(here) })) + '" style="margin-bottom:6px">' + h + '</div>';
 }
 function setSize(b) {
   var n = Number(b.dataset.size), dev = b.dataset.sizeDev, group = b.parentNode;
@@ -1114,13 +1120,13 @@ function setSize(b) {
   var chip = group.previousElementSibling && group.previousElementSibling.querySelector('.chip');
   if (chip) chip.textContent = sizeName(n);
   if (dev === 'app') {
-    if (APP && typeof APP.setSize === 'function' && APP.setSize(n)) { say('이 폰의 아이몬 크기: ' + sizeName(n)); appKey = ''; setTimeout(appTick, 150); }
+    if (APP && typeof APP.setSize === 'function' && APP.setSize(n)) { say(t('이 폰의 아이몬 크기: {size}', { size: sizeName(n) })); appKey = ''; setTimeout(appTick, 150); }
     else { say('앱을 업데이트하면 이 폰의 크기를 바꿀 수 있어요.'); appKey = ''; }
     return;
   }
   sizeWant = { dev: dev, n: n, until: Date.now() + 15000 };
   call('command', [dev, Number(b.dataset.cmd)], function () {
-    say('이 PC의 아이몬 크기: ' + sizeName(n));
+    say(t('이 PC의 아이몬 크기: {size}', { size: sizeName(n) }));
     setTimeout(refresh, 3500); setTimeout(refresh, 8000);
   }, function () { sizeWant = null; if (last) renderPc(last); });
 }
@@ -1139,9 +1145,13 @@ function renderPetSettings(ps) {
     return '<button type="button" data-tsize="' + i + '" aria-pressed="' + (i === (ps.tsize | 0)) + '">' + n + '%</button>';
   }).join('') + '</span>');
   stableHtml('swFocus', '<span class="segc" role="group" aria-label="집중 시간">' + [15, 25, 50].map(function (n) {
-    return '<button type="button" data-focus="' + n + '" aria-pressed="' + (n === (ps.focus | 0 || 25)) + '">' + n + T.min + '</button>';
+    return '<button type="button" data-focus="' + n + '" aria-pressed="' + (n === (ps.focus | 0 || 25)) + '">' + T.mins(n) + '</button>';
+  }).join('') + '</span>');
+  stableHtml('swLang', '<span class="segc" role="group" aria-label="언어">' + [['', t('자동')], ['ko', '한국어'], ['en', 'English'], ['ja', '日本語']].map(function (o) {
+    return '<button type="button" data-lang="' + o[0] + '" aria-pressed="' + (o[0] === (ps.lang || '')) + '">' + o[1] + '</button>';
   }).join('') + '</span>');
   applyAccent(ps.accent | 0);
+  if (ps.lang !== undefined) langLearn(ps.lang);   // the account's language differs from the page's: start over in it
 }
 /* the bubble's accent colours (secretary.c bubble_accents, PetBubble.java ACCENTS): [light, dark, ink on the light accent,
    ink on the dark one]; 0 is the page's own teal */
@@ -1218,21 +1228,21 @@ function scRow(it, i) {
   for (var k = 0; k < it.label.length; k++) hue = (hue * 31 + it.label.charCodeAt(k)) % 360;
   var shown = it.target.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
   return '<li class="sc-row" data-id="' + it.id + '">' +
-    '<button class="sc-main" data-sc-edit="' + it.id + '" aria-label="' + esc(it.label) + ' 고치기">' +
+    '<button class="sc-main" data-sc-edit="' + it.id + '" aria-label="' + esc(t('{name} 고치기', { name: it.label })) + '">' +
       '<span class="sc-ico"><span class="sc-av" style="background:hsl(' + hue + ' 42% 44%)">' + esc(ch.toUpperCase()) + '</span>' +
         (host ? '<img class="sc-fav" alt="" width="26" height="26" decoding="async" referrerpolicy="no-referrer" src="https://www.google.com/s2/favicons?domain=' +
           encodeURIComponent(host) + '&sz=64">' : '') +
-        (i < 9 ? '<span class="sc-badge" title="PC에서 숫자 키 ' + (i + 1) + '">' + (i + 1) + '</span>' : '') + '</span>' +
+        (i < 9 ? '<span class="sc-badge" title="' + esc(t('PC에서 숫자 키 {n}', { n: i + 1 })) + '">' + (i + 1) + '</span>' : '') + '</span>' +
       '<span class="sc-t"><b>' + esc(it.label) + '</b><span>' + esc(shown) + '</span></span></button>' +
-    '<button class="sc-pin' + (it.p ? ' on' : '') + '" data-sc-pin="' + it.id + '" aria-pressed="' + (it.p ? 'true' : 'false') + '" aria-label="' + esc(it.label) +
-      ' 맨 위에 고정" title="' + (it.p ? '고정 풀기' : '말풍선 맨 위에 고정') + '">' + icon('push_pin', it.p ? 'fill' : '') + '</button>' +
-    '<button class="sc-grip" data-sc-grip="' + it.id + '" aria-label="' + esc(it.label) + ' 순서 바꾸기 (위아래 화살표 키)" title="끌어서 순서 바꾸기">' + icon('drag_indicator') + '</button></li>';
+    '<button class="sc-pin' + (it.p ? ' on' : '') + '" data-sc-pin="' + it.id + '" aria-pressed="' + (it.p ? 'true' : 'false') + '" aria-label="' + esc(t('{name} 맨 위에 고정', { name: it.label })) +
+      '" title="' + (it.p ? t('고정 풀기') : t('말풍선 맨 위에 고정')) + '">' + icon('push_pin', it.p ? 'fill' : '') + '</button>' +
+    '<button class="sc-grip" data-sc-grip="' + it.id + '" aria-label="' + esc(t('{name} 순서 바꾸기 (위아래 화살표 키)', { name: it.label })) + '" title="' + t('끌어서 순서 바꾸기') + '">' + icon('drag_indicator') + '</button></li>';
 }
 function renderSc() {
   var n = sc.items.length, list = $('scList');
   $('scCount').textContent = n + ' / ' + SC_MAX;
   $('scAdd').disabled = !sc.loaded || n >= SC_MAX;
-  $('scAdd').title = n >= SC_MAX ? '바로가기는 ' + SC_MAX + '개까지예요' : '';
+  $('scAdd').title = n >= SC_MAX ? t('바로가기는 {n}개까지예요', { n: SC_MAX }) : '';
   var html;
   if (!sc.loaded) {
     html = sc.failed ? '<li class="sc-empty mute">바로가기를 불러오지 못했어요. <button class="btn sm" data-sc-reload>다시 불러오기</button></li>'
@@ -1245,8 +1255,8 @@ function renderSc() {
   list.classList.remove('sorting');
   list.innerHTML = html;
   var len = scDocLen(sc.items), left = SC_DOC_MAX - len, pct = Math.min(100, Math.round(100 * len / SC_DOC_MAX));
-  $('scRoomText').textContent = sc.loaded ? '공간 ' + len.toLocaleString() + ' / ' + SC_DOC_MAX.toLocaleString() + '자' +
-    (left < 600 ? ' · ' + Math.max(0, left).toLocaleString() + '자 남음' : '') : '';
+  $('scRoomText').textContent = sc.loaded ? t('공간 {len} / {max}자', { len: num(len), max: num(SC_DOC_MAX) }) +
+    (left < 600 ? ' · ' + t('{n}자 남음', { n: num(Math.max(0, left)) }) : '') : '';
   $('scRoomBar').style.width = (sc.loaded ? pct : 0) + '%';
   $('scRoom').className = 'sc-room' + (pct >= 100 ? ' bad' : pct >= 90 ? ' warn' : '');
   var st = $('scState');
@@ -1346,7 +1356,7 @@ function scDlgMode() {
 }
 function scOpen(id) {
   var it = id ? sc.items.filter(function (x) { return x.id === id; })[0] : null;
-  if (!it && sc.items.length >= SC_MAX) { say('바로가기는 ' + SC_MAX + '개까지예요.'); return; }
+  if (!it && sc.items.length >= SC_MAX) { say(t('바로가기는 {n}개까지예요.', { n: SC_MAX })); return; }
   sc.dlg = { id: it ? it.id : null, orig: it ? { label: it.label, target: it.target } : null };
   scDlgMode();
   $('scdLabel').value = it ? it.label : '';
@@ -1384,8 +1394,8 @@ function scTrial() {   // the list as it would be if the dialog were confirmed n
 }
 function scdHint() {
   var left = SC_DOC_MAX - scDocLen(scTrial());
-  $('scdHint').textContent = left < 0 ? '공간이 ' + (-left).toLocaleString() + '자 모자라요. 다른 바로가기를 줄이거나 지워 주세요.'
-    : '웹 주소(https://…)나 claude(Claude 앱)를 적어요. 남은 공간 ' + left.toLocaleString() + '자';
+  $('scdHint').textContent = left < 0 ? t('공간이 {n}자 모자라요. 다른 바로가기를 줄이거나 지워 주세요.', { n: num(-left) })
+    : t('웹 주소(https://…)나 claude(Claude 앱)를 적어요. 남은 공간 {n}자', { n: num(left) });
   $('scdHint').style.color = left < 0 ? 'var(--bad)' : '';
 }
 $('scdLabel').addEventListener('input', scdHint);
@@ -1398,9 +1408,9 @@ $('scdForm').addEventListener('submit', function (e) {
   var p = scParse($('scdLabel').value, $('scdTarget').value);
   if (p.err) { $('scdErr').textContent = p.err; return; }
   var items = sc.items.slice(), at = sc.dlg.id ? items.map(function (x) { return x.id; }).indexOf(sc.dlg.id) : -1;
-  if (at < 0 && items.length >= SC_MAX) { $('scdErr').textContent = '바로가기는 ' + SC_MAX + '개까지예요.'; return; }
+  if (at < 0 && items.length >= SC_MAX) { $('scdErr').textContent = t('바로가기는 {n}개까지예요.', { n: SC_MAX }); return; }
   if (at >= 0) items[at] = { id: items[at].id, label: p.label, target: p.target, p: items[at].p, u: items[at].u }; else items.push({ id: ++sc.uid, label: p.label, target: p.target, p: 0, u: 0 });
-  if (SC_DOC_MAX < scDocLen(items)) { $('scdErr').textContent = '공간이 모자라요. 바로가기는 모두 합쳐 ' + SC_DOC_MAX.toLocaleString() + '자까지예요. 다른 바로가기를 줄이거나 지워 주세요.'; return; }
+  if (SC_DOC_MAX < scDocLen(items)) { $('scdErr').textContent = t('공간이 모자라요. 바로가기는 모두 합쳐 {n}자까지예요. 다른 바로가기를 줄이거나 지워 주세요.', { n: num(SC_DOC_MAX) }); return; }
   var changed = at < 0 || items[at].label !== sc.items[at].label || items[at].target !== sc.items[at].target;
   var prevItems = scSnap();
   sc.items = items;
@@ -1421,10 +1431,11 @@ $('scdDel').addEventListener('click', function () {
   scUndoable(T.scDeleted, prevDel);
 });
 document.addEventListener('click', function (e) {
-  var b = e.target.closest && e.target.closest('[data-accent],[data-tsize],[data-focus]');
+  var b = e.target.closest && e.target.closest('[data-accent],[data-tsize],[data-focus],[data-lang]');
   if (!b) return;
   if (b.dataset.accent !== undefined) { applyAccent(Number(b.dataset.accent)); setPet({ accent: Number(b.dataset.accent) }, '강조 색을 바꿨어요.'); }
   else if (b.dataset.focus !== undefined) setPet({ focus: Number(b.dataset.focus) }, T.focusSet);
+  else if (b.dataset.lang !== undefined) setPet({ lang: b.dataset.lang }, t('언어를 바꿨어요.'), true);
   else setPet({ tsize: Number(b.dataset.tsize) }, '말풍선 글자 크기를 바꿨어요.');
 });
 $('scAdd').addEventListener('click', function () { scOpen(null); });
@@ -1576,7 +1587,7 @@ function renderModules(m) {
     if (d.k === 'calendar' && (m.calendar || ag.waiting)) {
       h += '<div class="opts"><span class="mute">알리는 시점</span><select aria-label="알리는 시점" data-mod="calendar_lead">' +
         [5, 10, 15, 30].map(function (x) {
-          return '<option value="' + x + '"' + (Number(m.calendar_lead) === x ? ' selected' : '') + '>' + x + '분 전</option>'; }).join('') + '</select>' +
+          return '<option value="' + x + '"' + (Number(m.calendar_lead) === x ? ' selected' : '') + '>' + esc(t('{n}분 전', { n: x })) + '</option>'; }).join('') + '</select>' +
         '<span class="mute">구글 캘린더</span><span>' + (ag.waiting ? '연결하는 중… 열린 창에서 허용해 주세요' : ag.connected ? '연결됨 ' +
           '<button class="btn sm" data-ag="disconnect">연결 끊기</button>' : '연결 안 됨 <button class="btn sm" data-ag="connect">연결</button>') + '</span>' +
         (ag.configured ? '' : '<span class="mute"></span><span class="faint">서버에 구글 연결 정보가 아직 없어요. 곧 쓸 수 있어요.</span>') + '</div>';
@@ -1604,7 +1615,7 @@ var ag = { ready: false, loading: false, connected: false, configured: true, wai
 function agendaCall(path, body, done, fail) {
   var ch = last && last.relay;
   if (!window.fetch || !/^[0-9a-f]{64}$/.test(ch || '')) { if (fail) fail('이 기능은 아이몬 웹 주소에서 쓸 수 있어요.'); return; }
-  body.ch = ch;
+  body.ch = ch; body.l = LANG;
   fetch((GAS ? AGENDA_HOST : '') + '/agenda/' + path, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     credentials: 'omit', body: JSON.stringify(body) })
     .then(function (r) { return r.json(); })
@@ -1713,7 +1724,7 @@ function loadShop() { call('shop', [], renderShop, function () { shopKey = ''; }
 
 /* 내 아이몬: every 아이몬 the account owns, the active one marked; eggs show a hatch countdown */
 function loadAimons() { call('aimons', [], renderAimons); }
-function stageTag(stage) { return STAGES[stage] || ''; }
+function stageTag(stage) { return t(STAGES[stage] || ''); }
 /* "담콩 · 담비 · 아기": the form when the pet has its own name, the line unless it says the same, the stage */
 function petLine(a) {
   var parts = [];
@@ -1786,15 +1797,16 @@ function hoursText(ms) { return String(Math.round(ms / 360000) / 10); }
 function degenBlock(a) {
   var d = a.degen;
   if (!d) return '';
-  return '<div class="degen"><b>힘을 다 써서 아기로 돌아왔어요</b><div class="steps"><span>밥 ' + d.meals + '/' + d.mealsNeed + '</span><span>휴식 ' +
-    hoursText(d.restMs) + '/' + hoursText(d.restNeedMs) + '시간</span></div><div class="faint">밥을 주고 쉬게 해 주세요 (돌아올 모습: ' +
-    esc(d.formName) + '). 배틀을 하면 휴식이 처음부터예요.</div></div>';
+  return '<div class="degen"><b>' + t('힘을 다 써서 아기로 돌아왔어요') + '</b><div class="steps"><span>' +
+    esc(t('밥 {a}/{b}', { a: d.meals, b: d.mealsNeed })) + '</span><span>' +
+    esc(t('휴식 {a}/{b}시간', { a: hoursText(d.restMs), b: hoursText(d.restNeedMs) })) + '</span></div><div class="faint">' +
+    esc(t('밥을 주고 쉬게 해 주세요 (돌아올 모습: {form}). 배틀을 하면 휴식이 처음부터예요.', { form: d.formName })) + '</div></div>';
 }
 /* 밥 주기: one meal of the account's stock; waits for the pet to be hungry again (a meal counts every 20 minutes) */
 function feedButton(a, v) {
   if (a.stage === 0) return '';
   var wait = Math.ceil(Math.max(0, a.canFeedAt - v.now) / 60000);
-  return '<button class="btn sm" data-feed="' + esc(a.id) + '"' + (wait ? ' disabled title="' + wait + '분 뒤에 다시 줄 수 있어요"' : '') + '>' +
+  return '<button class="btn sm" data-feed="' + esc(a.id) + '"' + (wait ? ' disabled title="' + esc(t('{n}분 뒤에 다시 줄 수 있어요', { n: wait })) + '"' : '') + '>' +
     icon('restaurant') + '밥 주기 <span class="faint num">' + v.food + '</span></button>';
 }
 function renderAimons(v) {
@@ -1817,7 +1829,7 @@ function renderAimons(v) {
       '<div class="faint ellipsis">' + esc(petLine(a)) + '</div>' +
       degenBlock(a) +
       (a.stage === 0
-        ? '<div class="mini faint">' + icon('egg') + '부화까지 ' + a.hatchLeft + '분 · 화면에 켜 두면 줄어요</div>'
+        ? '<div class="mini faint">' + icon('egg') + esc(t('부화까지 {n}분 · 화면에 켜 두면 줄어요', { n: a.hatchLeft })) + '</div>'
         : '<div class="mini"><span class="faint num">Lv. ' + a.level + '</span><div class="bar"><i style="width:' +
           Math.min(100, Math.round(100 * a.into / Math.max(1, a.need))) + '%"></i></div></div>') +
       '</div><div class="row" style="gap:4px">' +
@@ -1866,13 +1878,13 @@ function adminRefresh(v) { aimonsKey = ''; renderAimons(v); say('바꿨어요.')
 var KINDS = { play: '플레이', buy: '구매', grant: '지급', pvp: 'PvP', paid: '코인 구매' };
 function renderShop(v) {
   shop = v;
-  $('coins').textContent = v.coins.toLocaleString();
-  $('coinTop').textContent = v.coins.toLocaleString();
-  $('coinNote').textContent = '화면에 나와 있는 ' + v.coinExp + '분마다 1코인 · 다음 코인까지 EXP ' + v.nextCoin;
+  $('coins').textContent = num(v.coins);
+  $('coinTop').textContent = num(v.coins);
+  $('coinNote').textContent = t('화면에 나와 있는 {min}분마다 1코인 · 다음 코인까지 EXP {n}', { min: v.coinExp, n: v.nextCoin });
   var h = '';
   v.items.forEach(function (it) {
     h += '<div class="ware"><b>' + esc(it.name) + '</b><div class="mute">' + esc(it.desc) + '</div>' +
-      (it.id === 'food' ? '<div class="faint">가진 밥 ' + ((v.inventory && v.inventory.food) || 0) + '개</div>' : '') +
+      (it.id === 'food' ? '<div class="faint">' + esc(t('가진 밥 {n}개', { n: (v.inventory && v.inventory.food) || 0 })) + '</div>' : '') +
       (it.why ? '<div class="why">' + esc(it.why) + '</div>' : '') + '<div class="foot">' +
       (it.on ? '<button class="btn sm p" data-buy="' + esc(it.id) + '"' + (it.can ? '' : ' disabled') + '>' + icon('toll', 'fill') + it.price + '</button>'
              : '<span class="chip">' + icon('lock') + '준비 중</span>') + '</div></div>';
@@ -1882,7 +1894,7 @@ function renderShop(v) {
   v.ledger.forEach(function (e) {
     var it = null;
     v.items.forEach(function (x) { if (x.id === e.item) it = x; });
-    h += '<span class="faint">' + new Date(e.at).toLocaleString() + '</span><span>' + esc(KINDS[e.kind] || e.kind) +
+    h += '<span class="faint">' + new Date(e.at).toLocaleString(LOC[LANG]) + '</span><span>' + esc(t(KINDS[e.kind] || e.kind)) +
       (it ? ' · ' + esc(it.name) : e.note ? ' · ' + esc(e.note) : '') + '</span><span class="num ' + (e.delta < 0 ? 'minus' : 'plus') + '">' +
       (e.delta > 0 ? '+' : '') + e.delta + '</span><span class="faint num">' + e.bal + '</span>';
   });
@@ -1898,17 +1910,17 @@ function shopItem(id) {
   if (shop) shop.items.forEach(function (x) { if (x.id === id) it = x; });
   return it;
 }
-function coinNote(it) { return it.price + ' 코인' + (shop ? ' · 지금 ' + shop.coins + ' 코인' : ''); }
+function coinNote(it) { return t('{n} 코인', { n: it.price }) + (shop ? ' · ' + t('지금 {n} 코인', { n: shop.coins }) : ''); }
 function buy(id) {
   var it = shopItem(id);
   if (!it) return;
   if (it.kind === 'egg') {
-    nameDialog({ title: '새 아이몬의 이름을 지어 주세요', value: it.name.replace(/ 알$/, ''),
-      hint: '1~12자 · 비워 두면 이름 없이 키워요 · ' + it.name + ' ' + coinNote(it), blankOk: true,
+    nameDialog({ title: '새 아이몬의 이름을 지어 주세요', value: it.name.replace(/ 알$| Egg$|のたまご$/, ''),
+      hint: t('1~12자 · 비워 두면 이름 없이 키워요 · {name} {price}', { name: it.name, price: coinNote(it) }), blankOk: true,
       go: function (name, pet, fail, done) { doBuy(it, { name: name }, fail, done); } });
   } else if (it.id === 'rename') {
     askRename(aimons && aimons.active, false);
-  } else if (confirm(it.name + '을(를) ' + it.price + ' 코인에 살까요?\n' + it.desc)) {
+  } else if (confirm(t('{name}을(를) {price} 코인에 살까요?', { name: it.name, price: it.price }) + '\n' + it.desc)) {
     doBuy(it, {}, function () {}, function () {});
   }
 }
@@ -1920,7 +1932,7 @@ function askRename(petId, fixed) {
   var cur = pets[0];
   pets.forEach(function (x) { if (x.id === petId) cur = x; });
   nameDialog({ title: '이름 바꾸기', value: cur.name, pets: fixed ? null : pets, pet: cur.id,
-    hint: '1~12자 · 이름 변경권 ' + coinNote(it),
+    hint: t('1~12자 · 이름 변경권 {price}', { price: coinNote(it) }),
     go: function (name, pet, fail, done) { doBuy(it, { pet: pet || cur.id, name: name }, fail, done); } });
 }
 function doBuy(it, opts, fail, done) {
@@ -1934,7 +1946,7 @@ function doBuy(it, opts, fail, done) {
   call('buy', [it.id, pendingReq[key], it.price, opts], function (v) {
     delete pendingReq[key];
     renderShop(v);
-    say(v.repeat ? '이미 산 거예요. 코인은 한 번만 나갔어요.' : it.name + ' 완료 · 남은 코인 ' + v.coins);
+    say(v.repeat ? t('이미 산 거예요. 코인은 한 번만 나갔어요.') : t('{name} 완료 · 남은 코인 {n}', { name: it.name, n: v.coins }));
     shopKey = ''; aimonsKey = ''; refresh(); loadAimons();   // an egg or a new name shows up in 내 아이몬
     done();
   }, function (e) { delete pendingReq[key]; loadShop(); fail(e); }, function () { loadShop(); fail('lost'); });
@@ -2028,9 +2040,9 @@ function fight(b) {
     fightReq = ''; b.disabled = false;
     var evo = 0, hp = v.result.hp.a;
     v.result.events.forEach(function (e) { if (e[2] === 'evolve_in' && e[1] === 'a') evo++; });
-    $('fightOut').innerHTML = '<div class="res">' + esc(v.text.split(' 큰 진화')[0]) + '</div>' +
-      '<div>' + (v.result.ms / 1000).toFixed(1) + '초 · 남은 체력 ' + hp[0] + '/' + hp[1] + (evo ? ' · 큰 진화 ' + evo + '번' : '') + '</div>' +
-      '<div>레이팅 ' + v.rating + ' (' + (v.ratingDelta >= 0 ? '+' : '') + v.ratingDelta + ')' + (v.coins ? ' · 코인 +' + v.coins : '') + '</div>' +
+    $('fightOut').innerHTML = '<div class="res">' + esc(v.won ? t('이겼어요!') : (v.result.winner === 'b' ? t('졌어요') : t('비겼어요'))) + '</div>' +
+      '<div>' + esc(t('{s}초 · 남은 체력 {a}/{b}', { s: (v.result.ms / 1000).toFixed(1), a: hp[0], b: hp[1] }) + (evo ? ' · ' + t('큰 진화 {n}번', { n: evo }) : '')) + '</div>' +
+      '<div>' + esc(t('레이팅 {n}', { n: v.rating }) + ' (' + (v.ratingDelta >= 0 ? '+' : '') + v.ratingDelta + ')' + (v.coins ? ' · ' + t('코인 +{n}', { n: v.coins }) : '')) + '</div>' +
       (v.degenerated ? '<div class="degen"><b>힘을 다 써서 아기로 돌아왔어요</b><div class="faint">내 아이몬에서 밥 주기와 휴식 진행을 볼 수 있어요.</div></div>' : '');
     say(v.text);
     aimonsKey = ''; shopKey = ''; refresh(); loadAimons(); loadShop();
@@ -2088,7 +2100,7 @@ document.addEventListener('click', function (e) {
   else if (b.dataset.stat) { busy = true; b.disabled = true; call('allocate', [b.dataset.stat, 1], function (s) { busy = false; b.disabled = false; render(s); }, function () { busy = false; b.disabled = false; refresh(); }); }
   else if (b.dataset.summon) { b.disabled = true; say('소환하는 중…'); call('summon', [b.dataset.summon], function (s) { b.disabled = false; render(s); relaySummon(s, b.dataset.summon); say('곧 나타나요.'); }, function () { b.disabled = false; }); }
   else if (b.dataset.item) {
-    if (b.dataset.confirm && !confirm('"' + b.textContent + '" 을(를) 실행할까요?')) return;
+    if (b.dataset.confirm && !confirm(t('"{name}" 을(를) 실행할까요?', { name: b.textContent }))) return;
     var cmdDev = b.dataset.dev, cmdItem = Number(b.dataset.item), wasOn = !!b.querySelector('.chk');
     b.disabled = true; say('보내는 중…');
     call('command', [cmdDev, cmdItem], function () {
@@ -2165,6 +2177,7 @@ document.addEventListener('visibilitychange', refresh);
 /* 개인정보 처리방침 (web/privacy.html, beside this page on its own host; the old Apps Script page links to that host) */
 var PRIVACY = (API ? '' : 'https://aimon-132-145-120-208.sslip.io') + '/privacy.html';
 Array.prototype.forEach.call(document.querySelectorAll('a[data-privacy]'), function (a) { a.href = PRIVACY; });
+$('loginLink').href += '&hl=' + LANG;   // the sign-in page speaks the page's language (server-login/Code.js)
 
 /* 설정 → 진단 보고서: the opt-in switch (document `reports`, docs/SERVER.md "Operations"); asked once, in a dialog */
 var repBusy = false, repAsking = false;
@@ -2210,9 +2223,10 @@ $('exportData').addEventListener('click', function () {
 });
 
 /* 계정 삭제: the typed phrase; the server removes the account and every device is signed out */
+$('delAsk').innerHTML = t('확인하려면 <b>{phrase}</b> 라고 입력하세요', { phrase: t('계정 삭제') });
 $('deleteAcct').addEventListener('click', function () { $('delInput').value = ''; $('delOk').disabled = true; $('delErr').textContent = ''; $('delDlg').showModal(); });
 $('delCancel').addEventListener('click', function () { $('delDlg').close(); });
-$('delInput').addEventListener('input', function () { $('delOk').disabled = $('delInput').value.trim() !== '계정 삭제'; });
+$('delInput').addEventListener('input', function () { $('delOk').disabled = $('delInput').value.trim() !== t('계정 삭제'); });
 $('delForm').addEventListener('submit', function (e) {
   e.preventDefault();
   $('delOk').disabled = true;
@@ -2236,37 +2250,37 @@ function loadOps() {
   opsAt = Date.now();
   call('adminOps', [], renderOps, function () { opsAt = 0; });
 }
-function opsWhen(ms) { return ms ? ago(Date.now() - ms) : '없음'; }
+function opsWhen(ms) { return ms ? ago(Date.now() - ms) : t('없음'); }
 function renderOps(v) {
   $('opsCard').hidden = false;
   var st = v.ops && v.ops.status, h = '', n = (v.reports || []).length;
-  $('opsCount').textContent = '계정 ' + v.accounts + ' · 저장 ' + v.properties;
+  $('opsCount').textContent = t('계정 {a} · 저장 {b}', { a: v.accounts, b: v.properties });
   if (!st) h += '<div class="mute">VM이 아직 상태를 보내지 않았어요.</div>';
   else {
     var names = { api: 'API', web: '웹 페이지', relay: '릴레이' };
     Object.keys(names).forEach(function (k) {
       var c = (st.checks || {})[k];
       if (!c) return;
-      h += '<div class="ops-line"><b>' + names[k] + '</b><span class="' + (c.ok ? 'ok' : 'no') + '">' + (c.ok ? '정상' : '실패') + '</span><span class="faint">' +
-        (c.ms != null ? c.ms + 'ms · ' : '') + opsWhen(c.at) + (c.ok ? '' : ' · 연속 ' + (c.fails || 1) + '회 · ' + esc(c.err || '')) + '</span></div>';
+      h += '<div class="ops-line"><b>' + names[k] + '</b><span class="' + (c.ok ? 'ok' : 'no') + '">' + (c.ok ? t('정상') : t('실패')) + '</span><span class="faint">' +
+        (c.ms != null ? c.ms + 'ms · ' : '') + opsWhen(c.at) + (c.ok ? '' : ' · ' + esc(t('연속 {n}회', { n: c.fails || 1 })) + ' · ' + esc(c.err || '')) + '</span></div>';
     });
     var b = st.backup;
-    h += '<div class="ops-line"><b>백업</b>' + (b ? '<span class="' + (b.ok ? 'ok' : 'no') + '">' + (b.ok ? '정상' : '실패') + '</span><span class="faint">' +
-      opsWhen(b.at) + (b.ok ? ' · 계정 ' + b.accounts + ' · ' + Math.round(b.bytes / 1024) + 'KB' : ' · ' + esc(b.error || '')) +
-      (st.backups ? ' · 일별 ' + st.backups.daily + ' 주별 ' + st.backups.weekly : '') + '</span>' : '<span class="faint">아직 없어요</span>') + '</div>';
-    if (st.disk) h += '<div class="ops-line"><b>디스크</b><span class="faint">남은 공간 ' + st.disk.freeMb + 'MB</span></div>';
-    h += '<div class="ops-line faint">VM 확인 ' + opsWhen(st.at) + ' · 서버가 받은 때 ' + opsWhen(v.ops.at) + '</div>';
+    h += '<div class="ops-line"><b>백업</b>' + (b ? '<span class="' + (b.ok ? 'ok' : 'no') + '">' + (b.ok ? t('정상') : t('실패')) + '</span><span class="faint">' +
+      opsWhen(b.at) + (b.ok ? ' · ' + esc(t('계정 {n}', { n: b.accounts })) + ' · ' + Math.round(b.bytes / 1024) + 'KB' : ' · ' + esc(b.error || '')) +
+      (st.backups ? ' · ' + esc(t('일별 {a} 주별 {b}', { a: st.backups.daily, b: st.backups.weekly })) : '') + '</span>' : '<span class="faint">아직 없어요</span>') + '</div>';
+    if (st.disk) h += '<div class="ops-line"><b>디스크</b><span class="faint">' + esc(t('남은 공간 {n}MB', { n: st.disk.freeMb })) + '</span></div>';
+    h += '<div class="ops-line faint">' + esc(t('VM 확인 {a} · 서버가 받은 때 {b}', { a: opsWhen(st.at), b: opsWhen(v.ops.at) })) + '</div>';
   }
-  h += '<div class="card-head" style="margin-top:10px"><h2 style="font-size:15px">진단 보고서</h2><span class="chip">' + n + '개 기기</span></div>';
+  h += '<div class="card-head" style="margin-top:10px"><h2 style="font-size:15px">진단 보고서</h2><span class="chip">' + esc(t('{n}개 기기', { n: n })) + '</span></div>';
   if (!n) h += '<div class="mute">받은 보고서가 없어요.</div>';
   (v.reports || []).forEach(function (r) {
-    h += '<div class="ops-rep"><b>' + esc(r.name) + '</b> <span class="faint">' + esc(r.kind) + ' · 계정 ' + esc(r.account) + '</span>';
+    h += '<div class="ops-rep"><b>' + esc(r.name) + '</b> <span class="faint">' + esc(r.kind) + ' · ' + esc(t('계정 {n}', { n: r.account })) + '</span>';
     r.items.slice(-5).reverse().forEach(function (it) {
-      h += '<pre>' + esc(new Date(it.at).toLocaleString() + ' ' + it.t + ' ' + it.build + '\n' + it.text) + '</pre>';
+      h += '<pre>' + esc(new Date(it.at).toLocaleString(LOC[LANG]) + ' ' + it.t + ' ' + it.build + '\n' + it.text) + '</pre>';
     });
     h += '</div>';
   });
-  if (v.contact) h += '<div class="faint" style="margin-top:8px">개인정보 문의: ' + esc(v.contact) + '</div>';
+  if (v.contact) h += '<div class="faint" style="margin-top:8px">' + esc(t('개인정보 문의: {mail}', { mail: v.contact })) + '</div>';
   stableHtml('ops', h);
 }
 
@@ -2294,18 +2308,18 @@ function focusRender() {
   $('focusCard').hidden = !f;
   if (!f) return;
   var len = focusRun ? focusRun.len : f.len, left = focusRun ? focusRun.end - Date.now() : len * 60000;
-  $('focusLen').textContent = len + T.min;
+  $('focusLen').textContent = T.mins(len);
   $('focusClock').textContent = clockText(left);
   $('focusBarBox').hidden = !focusRun;
   if (focusRun) $('focusBar').style.width = Math.max(0, Math.min(100, Math.round(100 * (1 - left / (len * 60000))))) + '%';
-  $('focusHint').textContent = focusRun ? T.focusRun : len + T.focusIdle;
+  $('focusHint').textContent = focusRun ? T.focusRun : T.focusIdleN(len);
   $('focusGoText').textContent = focusRun ? T.focusStop : T.focusStart;
   $('focusGo').classList.toggle('p', !focusRun);
   $('focusGo').firstChild.textContent = focusRun ? 'close' : 'timer';
   stableHtml('focusStats',
-    '<span class="chip' + (f.streak ? ' acc' : '') + '">' + icon('local_fire_department') + (f.streak ? f.streak + T.streak : T.streakNone) + '</span>' +
-    '<span class="chip">' + icon('timer') + T.today + f.todayMin + T.min + '</span>' +
-    (f.best > 1 ? '<span class="chip">' + icon('whatshot') + T.best + f.best + T.streak + '</span>' : ''));
+    '<span class="chip' + (f.streak ? ' acc' : '') + '">' + icon('local_fire_department') + (f.streak ? T.streakN(f.streak) : T.streakNone) + '</span>' +
+    '<span class="chip">' + icon('timer') + T.todayN(f.todayMin) + '</span>' +
+    (f.best > 1 ? '<span class="chip">' + icon('whatshot') + T.bestN(f.best) + '</span>' : ''));
 }
 function focusTick() {
   focusRender();
@@ -2327,10 +2341,10 @@ function focusFinish() {
 function focusNote(r) {
   var names = [];
   if (r.achv && r.achv.length && r.status && r.status.engage) {
-    r.status.engage.achv.list.forEach(function (a) { if (r.achv.indexOf(a.id) >= 0) names.push(a.name + ' (+' + a.coins + T.coin + ')'); });
+    r.status.engage.achv.list.forEach(function (a) { if (r.achv.indexOf(a.id) >= 0) names.push(a.name + ' (' + T.coinN(a.coins) + ')'); });
   }
   $('focusNote').innerHTML = '<div class="note-card">' + icon('check_circle', 'fill') + '<div class="grow"><b>' + T.focusNoteTitle + '</b>' + esc(r.text) +
-    (names.length ? '<div>' + esc(T.achvNote + names.join(', ')) + '</div>' : '') + '</div>' +
+    (names.length ? '<div>' + esc(T.achvNote(names.join(', '))) + '</div>' : '') + '</div>' +
     '<button class="btn ghost sm" type="button" data-focus-close="1">' + T.focusClose + '</button></div>';
 }
 $('focusNote').addEventListener('click', function (e) {
@@ -2362,11 +2376,11 @@ function renderAchv(a) {
   $('achvCount').textContent = got + ' / ' + a.list.length;
   var order = a.list.slice().sort(function (x, y) { return (y.at > 0) - (x.at > 0) || y.at - x.at; });
   stableHtml('achvList', order.map(function (x) {
-    var on = x.at > 0, day = on ? new Date(x.at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' }) : '';
+    var on = x.at > 0, day = on ? new Date(x.at).toLocaleDateString(LOC[LANG], { month: 'numeric', day: 'numeric' }) : '';
     return '<li class="achv ' + (on ? 'on' : 'off') + '"><span class="ico">' + icon(on ? x.icon : 'lock', on ? 'fill' : '') + '</span>' +
       '<div class="grow"><b>' + esc(x.name) + (on && a.pending.indexOf(x.id) >= 0 ? ' <span class="chip acc">' + T.achvNew + '</span>' : '') + '</b>' +
       '<div class="mute">' + esc(x.desc) + (on ? '' : '<span class="sr"> ' + T.achvLocked + '</span>') + '</div></div>' +
-      '<span class="chip">' + (on ? day : '+' + x.coins + T.coin) + '</span></li>';
+      '<span class="chip">' + (on ? day : T.coinN(x.coins)) + '</span></li>';
   }).join(''));
 }
 function renderEngage(s, first) {

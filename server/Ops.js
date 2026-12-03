@@ -229,7 +229,10 @@ function accountExport_(aid) {
 var DELETE_PHRASE_ = '계정 삭제';
 
 function accountDelete_(aid, confirm) {
-  if (String(confirm || '').trim() !== DELETE_PHRASE_) throw new Error('invalid_argument: "' + DELETE_PHRASE_ + '"을(를) 정확히 입력하세요');
+  /* the phrase of any language is accepted (the page shows the one of its own language); the error names the account's */
+  var typed = String(confirm || '').trim();
+  if (typed !== DELETE_PHRASE_ && typed !== MSG_.en['phrase.delete'] && typed !== MSG_.ja['phrase.delete'])
+    throw new Error('invalid_argument: ' + T_('e.deletePhrase', { phrase: T_('phrase.delete') }));
   return locked_(function () {
     var p = props_(), acct = read_('a:' + aid);
     if (!acct) throw new Error('not_found: no such account');

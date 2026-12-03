@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Aimon privacy policy</title>
+<link rel="icon" href="/favicon.png" type="image/png">
+<style>
+  :root { color-scheme: light dark; --bg:#f4f5f7; --card:#fff; --ink:#15171c; --ink2:#4b5160; --line:#e3e5ea; --acc:#3b6df0; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0b0c0f; --card:#14161b; --ink:#eceef2; --ink2:#a4aab7; --line:#262a33; --acc:#8fb0ff; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.65 system-ui,-apple-system,"Segoe UI","Malgun Gothic",sans-serif; }
+  main { max-width:720px; margin:0 auto; padding:28px 18px 60px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:22px 22px 8px; margin-top:16px; }
+  h1 { font-size:26px; margin:6px 0 4px; }
+  h2 { font-size:18px; margin:22px 0 6px; }
+  h2:first-child { margin-top:0; }
+  p, li { color:var(--ink2); }
+  p { margin:6px 0 12px; }
+  ul { padding-left:20px; margin:6px 0 14px; }
+  li { margin:4px 0; }
+  b { color:var(--ink); }
+  a { color:var(--acc); }
+  .top a { text-decoration:none; font-weight:650; }
+  table { border-collapse:collapse; width:100%; margin:6px 0 16px; font-size:14.5px; }
+  th, td { text-align:left; vertical-align:top; padding:8px 10px 8px 0; border-bottom:1px solid var(--line); color:var(--ink2); }
+  th { color:var(--ink); white-space:nowrap; }
+  .small { font-size:13px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><a href="/">Back to Aimon</a> <span class="small" style="float:right"><a href="/privacy.html?hl=ko" lang="ko">한국어</a> · <a href="/privacy.en.html" lang="en">English</a> · <a href="/privacy.ja.html" lang="ja">日本語</a></span></div>
+  <h1>Privacy policy</h1>
+  <p class="small">This applies to Aimon (PC, Android app and web page). Aimon is a service made by an individual and stores only what it needs on Aimon's own server. It uses no ads, analytics or outside tracking tools, and does not sell or pass on your information. This is a machine translation for convenience. If it differs from the Korean original, the Korean original applies.</p>
+
+  <div class="card">
+    <h2>What is stored</h2>
+    <table>
+      <tr><th>Google address</th><td>The email address of the Google account you sign in with. It is used to tell accounts apart and to link the devices of one account. Your Google password never reaches Aimon.</td></tr>
+      <tr><th>Devices</th><td>The name and type of each linked PC and phone, the time it last connected, and a hash of its sign-in key (the key itself is not stored).</td></tr>
+      <tr><th>Aimons</th><td>The species, name, experience, stats and current device of each Aimon you own, and your PvP record.</td></tr>
+      <tr><th>Coins</th><td>Your coin balance, a short history of recent changes (up to 30 entries) and what you bought in the shop.</td></tr>
+      <tr><th>Settings</th><td>Shortcuts (names and addresses), module settings, pet settings including the language, whether diagnostic reports are on, and the module library.</td></tr>
+      <tr><th>Agenda alerts<br>(optional)</th><td>Off by default. Only if you turn the module on and connect Google Calendar, the Aimon server keeps a refresh key with read-only calendar access (calendar.readonly) and reads the title and start time of your next event to show it on your devices. Event contents are not stored; they stay in memory for 2 minutes. It ends when you disconnect the module or revoke access in your Google account. Deleting your account also deletes the key and revokes it at Google, and a key unused for 30 days is deleted automatically.</td></tr>
+      <tr><th>Weather mood<br>(optional)</th><td>Off by default. Only if you turn it on and enter a city name on the web page, the Aimon server sends that city name to the weather service Open-Meteo (open-meteo.com) to get its location and weather. Your own location is not read.</td></tr>
+      <tr><th>Friends<br>(optional)</th><td>Stored only if you set a nickname and make friends: the nickname, the friend list (account identifiers), the block list, received visits and gift notices, and daily counters. Friends only see the <b>nickname, your Aimon's name, form and level, and whether you are online</b> that you chose; your email address is never shown. People cannot be found by email, and friends are made only with a one-time invite code. Only food (an item) moves between friends, never coins.</td></tr>
+      <tr><th>Community ideas<br>(optional)</th><td>Only if you submit an idea on the web page: the name, description, personality and pictures (up to 3, 1 MB each, PNG or JPEG) are stored. Pictures are kept on an Oracle Cloud server in Tokyo, and extra information in photos, including location data (EXIF), is removed on upload. Until the admin approves it, only you and the admin can see it; once approved it is shown to everyone with your chosen nickname ("Anonymous" if none). Your email address is not shown. You can delete your ideas any time.</td></tr>
+      <tr><th>Web sign-in</th><td>When you sign in to the web page, a sign-in marker for this browser is kept on the server for 30 days.</td></tr>
+      <tr><th>Diagnostic reports<br>(optional)</th><td>Off by default. Only if you turn them on in Settings, performance numbers such as where it froze and frame times, the app version and the device name are sent. Names, addresses, screens and typed text are not sent. Each device keeps a small record that is deleted after 30 days.</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Why it is stored</h2>
+    <p>It is stored so one pet can continue across several devices, and so coins, the shop, modules and shortcuts stay in step between devices. Diagnostic reports are used only to fix errors and slowdowns on the devices of people who turned them on, and for nothing else.</p>
+    <h2>Where it is stored</h2>
+    <ul>
+      <li>Account data: a Google Apps Script server running under the developer's Google account.</li>
+      <li>The web page, fast device switching and backups: an Oracle Cloud server in Tokyo. Fast switching stores nothing (only short signals that disappear within a minute pass through).</li>
+      <li>Google (sign-in, running the server), Oracle (server rental), sslip.io (address name) and Let's Encrypt (security certificate) are used to run the service.</li>
+    </ul>
+    <h2>How long it is kept</h2>
+    <ul>
+      <li>Account data: until you delete the account.</li>
+      <li>Diagnostic reports: 30 days. Removing a device from the account also deletes its reports.</li>
+      <li>Web sign-in marker: 30 days, or right away when you sign out.</li>
+      <li>Backups: as a precaution against failures, server data is copied daily and 14 days and 8 weeks of copies are kept. Deleting an account leaves it in backups already made until the oldest backup is deleted (about 8 weeks at most). Only the developer can open backups.</li>
+      <li>Friend data and ideas: until you delete the account. Deleting the account removes you from your friends' lists and deletes your invite codes, ideas and pictures (pictures disappear from the server within 10 minutes). An unused invite code expires after 48 hours.</li>
+      <li>A module published to the module library is public content and stays after you delete your account. It is shown only with an identifier made from the account, not your email address.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>Getting and deleting your data</h2>
+    <ul>
+      <li><b>Download my data</b>: in the web page's Settings → Account → Download my data you can download everything the server holds about this account as a JSON file. (Secret values such as the sign-in key are left out.)</li>
+      <li><b>Delete account</b>: in Settings → Account → Delete account, after you type the confirmation phrase, the documents, Aimons, coin history, devices, reports and sign-ins of this account are deleted from the server and every device is signed out. This cannot be undone.</li>
+      <li>You can turn diagnostic reports off any time in Settings → Diagnostic reports.</li>
+    </ul>
+    <h2>Contact</h2>
+    <p>For privacy questions, corrections or deletion requests, write to <b>{{CONTACT}}</b>.</p>
+
+    <p class="small">If this policy changes, this page is updated.</p>
+  </div>
+</main>
+</body>
+</html>

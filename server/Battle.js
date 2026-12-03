@@ -43,28 +43,28 @@ var AimonBattle = (function () {
   // for effect.ms; buff multiplies effect.stat for effect.ms. The cooldown starts
   // at the action start; windup_ms = action start -> impact frame (docs/SPECIES.md).
   var MOVES = {
-    tackle:      { id: 'tackle',      name: { ko: '몸통박치기', en: 'Tackle' },        kind: 'physical', power: 5,  accuracy: 0.95, cooldown_ms: 1500, clip: 'attack_light', windup_ms: 450 },
-    pebble_toss: { id: 'pebble_toss', name: { ko: '조약돌 던지기', en: 'Pebble Toss' }, kind: 'special',  power: 8,  accuracy: 0.95, cooldown_ms: 2200, clip: 'attack_light', windup_ms: 500 },
-    rock_slam:   { id: 'rock_slam',   name: { ko: '바위 내려치기', en: 'Rock Slam' },   kind: 'physical', power: 11, accuracy: 0.85, cooldown_ms: 5000, clip: 'attack_heavy', windup_ms: 800 },
-    quake_stomp: { id: 'quake_stomp', name: { ko: '지진 발구르기', en: 'Quake Stomp' }, kind: 'physical', power: 9,  accuracy: 0.9,  cooldown_ms: 4000, clip: 'skill',        windup_ms: 1000 },
-    prism_dart:  { id: 'prism_dart',  name: { ko: '프리즘 다트', en: 'Prism Dart' },   kind: 'special',  power: 14, accuracy: 0.9,  cooldown_ms: 3500, clip: 'skill',        windup_ms: 900 },
-    harden:      { id: 'harden',      name: { ko: '단단해지기', en: 'Harden' },        kind: 'guard',    power: 0,  accuracy: 1,    cooldown_ms: 7000, clip: 'guard',        windup_ms: 300, effect: { stat: 'vit', mult: 0.5, ms: 2500 } },
-    glint_veil:  { id: 'glint_veil',  name: { ko: '반짝 장막', en: 'Glint Veil' },     kind: 'buff',     power: 0,  accuracy: 1,    cooldown_ms: 9000, clip: 'skill',        windup_ms: 800, effect: { stat: 'agi', mult: 1.5, ms: 4000 } },
+    tackle:      { id: 'tackle',      name: { ko: '몸통박치기', en: 'Tackle', ja: 'たいあたり' },        kind: 'physical', power: 5,  accuracy: 0.95, cooldown_ms: 1500, clip: 'attack_light', windup_ms: 450 },
+    pebble_toss: { id: 'pebble_toss', name: { ko: '조약돌 던지기', en: 'Pebble Toss', ja: 'こいしなげ' }, kind: 'special',  power: 8,  accuracy: 0.95, cooldown_ms: 2200, clip: 'attack_light', windup_ms: 500 },
+    rock_slam:   { id: 'rock_slam',   name: { ko: '바위 내려치기', en: 'Rock Slam', ja: 'いわたたき' },   kind: 'physical', power: 11, accuracy: 0.85, cooldown_ms: 5000, clip: 'attack_heavy', windup_ms: 800 },
+    quake_stomp: { id: 'quake_stomp', name: { ko: '지진 발구르기', en: 'Quake Stomp', ja: 'じしんふみ' }, kind: 'physical', power: 9,  accuracy: 0.9,  cooldown_ms: 4000, clip: 'skill',        windup_ms: 1000 },
+    prism_dart:  { id: 'prism_dart',  name: { ko: '프리즘 다트', en: 'Prism Dart', ja: 'プリズムダート' },   kind: 'special',  power: 14, accuracy: 0.9,  cooldown_ms: 3500, clip: 'skill',        windup_ms: 900 },
+    harden:      { id: 'harden',      name: { ko: '단단해지기', en: 'Harden', ja: 'かたくなる' },        kind: 'guard',    power: 0,  accuracy: 1,    cooldown_ms: 7000, clip: 'guard',        windup_ms: 300, effect: { stat: 'vit', mult: 0.5, ms: 2500 } },
+    glint_veil:  { id: 'glint_veil',  name: { ko: '반짝 장막', en: 'Glint Veil', ja: 'きらめくベール' },     kind: 'buff',     power: 0,  accuracy: 1,    cooldown_ms: 9000, clip: 'skill',        windup_ms: 800, effect: { stat: 'agi', mult: 1.5, ms: 4000 } },
 
     // The Nyamo line (assets/species/nyamo): moon-kitten moves. Dalmaru's branch hits physically, Byeolnyang's
     // with int; stage 3-4 moves are stronger but slower (longer cooldowns). Special powers tuned 2026-12-01 so the
     // two branches of every stage win 44-58 % against each other (even points, 2,000 seeds; docs/SPECIES.md 7).
-    paw_swipe:       { id: 'paw_swipe',       name: { ko: '앞발 휘두르기', en: 'Paw Swipe' },       kind: 'physical', power: 5,  accuracy: 0.95, cooldown_ms: 1500, clip: 'attack_light', windup_ms: 450 },
-    moon_spark:      { id: 'moon_spark',      name: { ko: '달빛 불꽃', en: 'Moon Spark' },          kind: 'special',  power: 9,  accuracy: 0.95, cooldown_ms: 2200, clip: 'attack_light', windup_ms: 500 },
-    curl_up:         { id: 'curl_up',         name: { ko: '동그랗게 말기', en: 'Curl Up' },         kind: 'guard',    power: 0,  accuracy: 1,    cooldown_ms: 7000, clip: 'guard',        windup_ms: 300, effect: { stat: 'vit', mult: 0.5, ms: 2500 } },
-    crescent_claw:   { id: 'crescent_claw',   name: { ko: '초승달 할퀴기', en: 'Crescent Claw' },   kind: 'physical', power: 11, accuracy: 0.85, cooldown_ms: 5000, clip: 'attack_heavy', windup_ms: 800 },
-    ridge_charge:    { id: 'ridge_charge',    name: { ko: '능선 돌진', en: 'Ridge Charge' },        kind: 'physical', power: 9,  accuracy: 0.9,  cooldown_ms: 4000, clip: 'skill',        windup_ms: 1000 },
-    star_flicker:    { id: 'star_flicker',    name: { ko: '별빛 깜빡임', en: 'Star Flicker' },      kind: 'special',  power: 15, accuracy: 0.9,  cooldown_ms: 3500, clip: 'skill',        windup_ms: 900 },
-    dusk_step:       { id: 'dusk_step',       name: { ko: '황혼 걸음', en: 'Dusk Step' },           kind: 'buff',     power: 0,  accuracy: 1,    cooldown_ms: 9000, clip: 'skill',        windup_ms: 800, effect: { stat: 'agi', mult: 1.5, ms: 4000 } },
-    moonstone_slam:  { id: 'moonstone_slam',  name: { ko: '월장석 내려찍기', en: 'Moonstone Slam' }, kind: 'physical', power: 15, accuracy: 0.85, cooldown_ms: 6000, clip: 'attack_heavy', windup_ms: 900 },
-    comet_tail:      { id: 'comet_tail',      name: { ko: '혜성 꼬리', en: 'Comet Tail' },          kind: 'special',  power: 18, accuracy: 0.85, cooldown_ms: 6000, clip: 'attack_heavy', windup_ms: 850 },
-    full_moon_quake: { id: 'full_moon_quake', name: { ko: '보름달 진동', en: 'Full Moon Quake' },   kind: 'physical', power: 20, accuracy: 0.85, cooldown_ms: 8000, clip: 'skill',        windup_ms: 1200 },
-    starfall:        { id: 'starfall',        name: { ko: '별똥비', en: 'Starfall' },               kind: 'special',  power: 24, accuracy: 0.85, cooldown_ms: 8000, clip: 'skill',        windup_ms: 1200 }
+    paw_swipe:       { id: 'paw_swipe',       name: { ko: '앞발 휘두르기', en: 'Paw Swipe', ja: 'まえあしひっかき' },       kind: 'physical', power: 5,  accuracy: 0.95, cooldown_ms: 1500, clip: 'attack_light', windup_ms: 450 },
+    moon_spark:      { id: 'moon_spark',      name: { ko: '달빛 불꽃', en: 'Moon Spark', ja: 'ムーンスパーク' },          kind: 'special',  power: 9,  accuracy: 0.95, cooldown_ms: 2200, clip: 'attack_light', windup_ms: 500 },
+    curl_up:         { id: 'curl_up',         name: { ko: '동그랗게 말기', en: 'Curl Up', ja: 'まるくなる' },         kind: 'guard',    power: 0,  accuracy: 1,    cooldown_ms: 7000, clip: 'guard',        windup_ms: 300, effect: { stat: 'vit', mult: 0.5, ms: 2500 } },
+    crescent_claw:   { id: 'crescent_claw',   name: { ko: '초승달 할퀴기', en: 'Crescent Claw', ja: 'クレセントクロー' },   kind: 'physical', power: 11, accuracy: 0.85, cooldown_ms: 5000, clip: 'attack_heavy', windup_ms: 800 },
+    ridge_charge:    { id: 'ridge_charge',    name: { ko: '능선 돌진', en: 'Ridge Charge', ja: 'りょうせんとっしん' },        kind: 'physical', power: 9,  accuracy: 0.9,  cooldown_ms: 4000, clip: 'skill',        windup_ms: 1000 },
+    star_flicker:    { id: 'star_flicker',    name: { ko: '별빛 깜빡임', en: 'Star Flicker', ja: 'スターフリッカー' },      kind: 'special',  power: 15, accuracy: 0.9,  cooldown_ms: 3500, clip: 'skill',        windup_ms: 900 },
+    dusk_step:       { id: 'dusk_step',       name: { ko: '황혼 걸음', en: 'Dusk Step', ja: 'たそがれステップ' },           kind: 'buff',     power: 0,  accuracy: 1,    cooldown_ms: 9000, clip: 'skill',        windup_ms: 800, effect: { stat: 'agi', mult: 1.5, ms: 4000 } },
+    moonstone_slam:  { id: 'moonstone_slam',  name: { ko: '월장석 내려찍기', en: 'Moonstone Slam', ja: 'ムーンストーンスラム' }, kind: 'physical', power: 15, accuracy: 0.85, cooldown_ms: 6000, clip: 'attack_heavy', windup_ms: 900 },
+    comet_tail:      { id: 'comet_tail',      name: { ko: '혜성 꼬리', en: 'Comet Tail', ja: 'コメットテール' },          kind: 'special',  power: 18, accuracy: 0.85, cooldown_ms: 6000, clip: 'attack_heavy', windup_ms: 850 },
+    full_moon_quake: { id: 'full_moon_quake', name: { ko: '보름달 진동', en: 'Full Moon Quake', ja: 'まんげつしんどう' },   kind: 'physical', power: 20, accuracy: 0.85, cooldown_ms: 8000, clip: 'skill',        windup_ms: 1200 },
+    starfall:        { id: 'starfall',        name: { ko: '별똥비', en: 'Starfall', ja: 'ながれぼしのあめ' },               kind: 'special',  power: 24, accuracy: 0.85, cooldown_ms: 8000, clip: 'skill',        windup_ms: 1200 }
   };
 
   function bad(msg) { throw new Error('invalid_argument: ' + msg); }

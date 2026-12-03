@@ -3900,6 +3900,23 @@ Kim 2026-12-04: "implement all" (the social ideas). Docs/SERVER.md "Friends, vis
 - Lesson: anything an account gives another account goes through one server function that names the other side by a per-viewer
   hash, never by account id or address, and a number a client could send is never read.
 
+### English and Japanese (2026-12-04)
+
+Kim 2026-12-04: "implement all" (languages). Korean stays the default and the source; docs/I18N.md has the glossary, the review notes and
+what is not translated.
+- **One account setting:** the pet setting `lang` (`ko`/`en`/`ja`, `''` = follow each device's language), synced like `accent`; chosen in the
+  web page's 설정 → 언어. The server keeps it when an old PC writes the setting without it.
+- **Server:** `server/I18n.js` (rows `[id, ko, en, ja]`, `T_`, `trErr_`); errors keep their `kind:` prefix and Korean stays byte-identical;
+  friend notes are rebuilt in the reader's language when read; the delete-account phrase is accepted in all three. `web/agenda.py`
+  and the sign-in page (`server-login/Code.js`, `hl`) follow a language hint. `species.json` and the 18 moves carry `ja`.
+- **Web page:** one table per language (`server/i18n.html`) keyed by the Korean text; a DOM walker translates fixed texts, `t()` the ones
+  with a part that changes, `Intl` the dates and numbers, `<html lang>` follows. Privacy policy in three files.
+- **Checked:** `tools/i18n_test.mjs` (new, in CI), all ten offline node tests, the four VM python tests; the web page in a browser at 360 and
+  1280 px in English and Japanese on a local mock (every tab: no Korean left, no horizontal overflow; a battle, the shop and friends ran).
+  Not checked: the Apps Script and VM deploys, the real sign-in page, the PC and the phone (their own commits).
+- Lesson: a Korean text a client matches on is a protocol; matching moved to the `kind` prefix. A page that translates by walking the DOM
+  needs a layout that survives a text twice as long (`white-space: nowrap` on the brand and tabs, `minmax(0,1fr)` grids, wrapping rows).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4153,6 +4170,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 211 | This commit | 12-04 | Aimon | The web page's 친구 and 아이디어 tabs (`server/social.html`, built into the page by `tools/build_web.py`): nickname, invite code and link (kept through the sign-in), friend list with pet name, form, level and online, 놀러 보내기, 밥 선물, remove and block, news cards (visits with the still picture and 손 흔들기, gift and wave notes), idea form with up to 3 pictures to the VM, my ideas, the public 커뮤니티 아이디어 list with 신고, the admin review (approve, reject with reason, restore, delete); every string in `SOCIAL_STRINGS` | Kim: "implement all" |
 | 212 | This commit | 12-04 | Aimon | The card beside the pet for friends on the PC and the phone: a visit (the visiting pet's still picture from the public mirror, "<닉네임>의 <이름>", "놀러 왔어요", the minutes left, a 손 흔들기 button that calls `socialWave`) and a note from a friend (gift, wave, new friend; closing it calls `socialAck`); `socialInbox` polled about every 30 s by the holder, the schedule card first. PC: `secretary.c` (`SECRETARY_CARD_*`, `petpic_*`, `format_wrap`), `tailmon_presence.c` (`social_worker`, `social_ui`), `common.h`, `tools/bubble_preview.c` shots; phone: `PetBubble.showCard`, `TailmonService.social()`, new `Social.java`. Built with MinGW `-Werror`; the phone code is not compiled here (CI) | the card and the worker follow the agenda card's pattern, so the two share the one note window |
 | 213 | This commit | 12-04 | Aimon | Social after the engage rebase: one card order beside the pet (schedule, a friend's visit, then hint / focus / achievement notes), a 친구 step in the tour, `exportData` gives a `social` summary instead of the raw `social` and `inbox` documents (they name other accounts), CI and `deploy_server.sh` run the social tests; the live `server_test.py` counts achievement coins in a new wallet (a PC and a phone earn 두 기기 at once) | Lead's review of the rebase; the engage deploy's live test |
+| 214 | This commit | 12-04 | Aimon | English and Japanese, server and web: the `lang` pet setting, `server/I18n.js` (error texts by the account's language with the kind prefix kept, shop, battle, achievement and friend texts), `server/i18n.html` (the web page's tables, `t()`, a DOM translator, a language row in 설정), privacy policy in three languages, `web/agenda.py` and the sign-in page by language hint, `ja` names in `species.json`, `tools/i18n_test.mjs` in CI, docs/I18N.md with the glossary |
 
 ## 5. Lessons learned: rules not to break
 
