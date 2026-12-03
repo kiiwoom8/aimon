@@ -108,6 +108,7 @@ static int     g_help_hint_y;
 
 static void help_close(void);
 static void startup_repair(void);
+static void startup_default(void);
 static void pause_label(WCHAR *buf, int cch);
 
 // ---------------------------------------------------------------------------
@@ -126,125 +127,67 @@ static void truncate_wstr(WCHAR *dst, int cch, const WCHAR *src)
 }
 
 // ---------------------------------------------------------------------------
-// Icon drawing: a rounded square with a white mouse pointer, 32-bit alpha.
+// Tray icons: the app's own icon (vim.ico, made by tools/aimon_icons.py from the same picture as the phone's
+// launcher icon; Kim 2026-12-03: "change pc and its tray icon as same with mobile icon") at the tray's size.
+// Mouse mode adds a blue dot with a white ring in the lower right corner; pause and the keyboard lock show the
+// icon grey and faded. Nothing is drawn but the dot: the picture itself is only read and recoloured.
 
-static void blend_px(RGBA *px, int r, int g, int b, int a)
+enum { TRAY_ICON_NORMAL, TRAY_ICON_MOUSE, TRAY_ICON_PAUSED };
+
+// Straight (not premultiplied) alpha, the way icon bitmaps hold it: src over dst with coverage `cov` (0-1).
+static void over_px(RGBA *px, int r, int g, int b, double cov)
 {
-    int out_a, out_r, out_g, out_b;
+    double sa = cov, da = px->a / 255.0, oa = sa + da * (1.0 - sa);
 
-    if (a <= 0)
+    if (sa <= 0.0)
         return;
-    if (a >= 255) {
-        px->r = (BYTE)r;
-        px->g = (BYTE)g;
-        px->b = (BYTE)b;
-        px->a = 255;
-        return;
-    }
-
-    out_a = a + px->a * (255 - a) / 255;
-    if (out_a <= 0) {
+    if (oa <= 0.0) {
         px->a = 0;
         return;
     }
-    out_r = (r * a + px->r * px->a * (255 - a) / 255) / out_a;
-    out_g = (g * a + px->g * px->a * (255 - a) / 255) / out_a;
-    out_b = (b * a + px->b * px->a * (255 - a) / 255) / out_a;
-    px->r = (BYTE)out_r;
-    px->g = (BYTE)out_g;
-    px->b = (BYTE)out_b;
-    px->a = (BYTE)out_a;
+    px->r = (BYTE)((r * sa + px->r * da * (1.0 - sa)) / oa + 0.5);
+    px->g = (BYTE)((g * sa + px->g * da * (1.0 - sa)) / oa + 0.5);
+    px->b = (BYTE)((b * sa + px->b * da * (1.0 - sa)) / oa + 0.5);
+    px->a = (BYTE)(oa * 255.0 + 0.5);
 }
 
-static void fill_round_rect(RGBA *px, int size, int radius,
-                            int r, int g, int b, int a)
+// Share of the pixel (x, y) inside the circle, 4 x 4 samples for smooth edges.
+static double disc_cover(int x, int y, double cx, double cy, double rad)
 {
-    int x, y;
+    int i, j, in = 0;
 
-    for (y = 0; y < size; y++) {
-        for (x = 0; x < size; x++) {
-            int dx = 0, dy = 0;
-            if (x < radius)
-                dx = radius - x;
-            else if (x >= size - radius)
-                dx = x - (size - radius) + 1;
-            if (y < radius)
-                dy = radius - y;
-            else if (y >= size - radius)
-                dy = y - (size - radius) + 1;
-            if (dx == 0 && dy == 0)
-                blend_px(&px[y * size + x], r, g, b, a);
-            else if (dx * dx + dy * dy <= radius * radius)
-                blend_px(&px[y * size + x], r, g, b, a);
+    for (j = 0; j < 4; j++)
+        for (i = 0; i < 4; i++) {
+            double dx = x + (i + 0.5) / 4.0 - cx, dy = y + (j + 0.5) / 4.0 - cy;
+            if (dx * dx + dy * dy <= rad * rad)
+                in++;
         }
-    }
+    return in / 16.0;
 }
 
-static int point_in_poly(double x, double y, const double *pts, int n)
+static HICON create_icon(int variant)
 {
-    int i, j, inside = 0;
-
-    for (i = 0, j = n - 1; i < n; j = i++) {
-        double xi = pts[2 * i], yi = pts[2 * i + 1];
-        double xj = pts[2 * j], yj = pts[2 * j + 1];
-        if (((yi > y) != (yj > y)) &&
-            (x < (xj - xi) * (y - yi) / (yj - yi) + xi))
-            inside = !inside;
-    }
-    return inside;
-}
-
-static void fill_pointer(RGBA *px, int size)
-{
-    static const double pts[] = {
-        0.34, 0.18,
-        0.34, 0.82,
-        0.46, 0.68,
-        0.55, 0.90,
-        0.64, 0.86,
-        0.55, 0.64,
-        0.72, 0.61
-    };
-    int x, y;
-
-    for (y = 0; y < size; y++) {
-        for (x = 0; x < size; x++) {
-            double fx = ((double)x + 0.5) / (double)size;
-            double fy = ((double)y + 0.5) / (double)size;
-            if (point_in_poly(fx, fy, pts, 7))
-                blend_px(&px[y * size + x], 255, 255, 255, 255);
-        }
-    }
-}
-
-static HICON create_icon(int r, int g, int b, int alpha)
-{
-    int       size = GetSystemMetrics(SM_CXSMICON);
-    int       radius;
-    RGBA     *px;
+    int        size = GetSystemMetrics(SM_CXSMICON), x, y, i;
+    HICON      base, icon = NULL;
+    ICONINFO   ii, out;
     BITMAPINFO bi;
-    void     *bits = NULL;
-    HBITMAP   color_bmp, mask_bmp;
-    ICONINFO  ii;
-    HICON     icon;
-    DWORD    *dst;
-    int       i;
+    HBITMAP    color = NULL;
+    HDC        dc;
+    RGBA      *px = NULL;
+    void      *bits = NULL;
+    BOOL       read = FALSE;
 
     if (size <= 0)
         size = 16;
     if (GetSystemMetrics(SM_CYSMICON) > size)
         size = GetSystemMetrics(SM_CYSMICON);
+    base = app_load_icon(size, size);
+    if (!base || variant == TRAY_ICON_NORMAL)
+        return base;
 
-    px = (RGBA *)calloc((size_t)size * (size_t)size, sizeof(RGBA));
-    if (!px)
-        return NULL;
-
-    radius = size / 4;
-    if (radius < 1)
-        radius = 1;
-    fill_round_rect(px, size, radius, r, g, b, alpha);
-    fill_pointer(px, size);
-
+    ZeroMemory(&ii, sizeof(ii));
+    if (!GetIconInfo(base, &ii))
+        return base;
     ZeroMemory(&bi, sizeof(bi));
     bi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
     bi.bmiHeader.biWidth       = size;
@@ -252,44 +195,54 @@ static HICON create_icon(int r, int g, int b, int alpha)
     bi.bmiHeader.biPlanes      = 1;
     bi.bmiHeader.biBitCount    = 32;
     bi.bmiHeader.biCompression = BI_RGB;
+    px = (RGBA *)calloc((size_t)size * (size_t)size, sizeof(RGBA));
+    dc = GetDC(NULL);
+    if (px && ii.hbmColor && dc)
+        read = GetDIBits(dc, ii.hbmColor, 0, (UINT)size, px, &bi, DIB_RGB_COLORS) == size;
+    if (dc)
+        ReleaseDC(NULL, dc);
+    if (!read)
+        goto done;
 
-    color_bmp = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
-    if (!color_bmp || !bits) {
-        free(px);
-        return NULL;
-    }
-
-    // Premultiplied alpha, BGRA in memory on little-endian Windows.
-    dst = (DWORD *)bits;
-    for (i = 0; i < size * size; i++) {
-        unsigned a = px[i].a;
-        unsigned rr = (unsigned)px[i].r * a / 255;
-        unsigned gg = (unsigned)px[i].g * a / 255;
-        unsigned bb = (unsigned)px[i].b * a / 255;
-        dst[i] = (a << 24) | (rr << 16) | (gg << 8) | bb;
-    }
-    free(px);
-
-    mask_bmp = CreateBitmap(size, size, 1, 1, NULL);
-    if (mask_bmp) {
-        int stride = ((size + 31) / 32) * 4;
-        BYTE *mask_bits = (BYTE *)calloc((size_t)stride, (size_t)size);
-        if (mask_bits) {
-            SetBitmapBits(mask_bmp, (LONG)((size_t)stride * (size_t)size),
-                          mask_bits);
-            free(mask_bits);
+    // GetDIBits fills B, G, R, A in memory: RGBA's r holds blue and b holds red. Both edits below treat the
+    // channels alike except the dot's colour, which is written in that order.
+    if (variant == TRAY_ICON_PAUSED) {
+        for (i = 0; i < size * size; i++) {
+            int lum = (px[i].b * 30 + px[i].g * 59 + px[i].r * 11) / 100;
+            lum = 70 + lum * 150 / 255;                       // lighter grey
+            px[i].r = px[i].g = px[i].b = (BYTE)lum;
+            px[i].a = (BYTE)(px[i].a * 55 / 100);             // faded
         }
+    } else {
+        double rad = size * 0.24, cx = size - rad - size * 0.02, cy = cx;
+        for (y = 0; y < size; y++)
+            for (x = 0; x < size; x++) {
+                over_px(&px[y * size + x], 255, 255, 255, disc_cover(x, y, cx, cy, rad));
+                over_px(&px[y * size + x], 249, 127, 45, disc_cover(x, y, cx, cy, rad - size * 0.075)); // #2D7FF9
+            }
     }
 
-    ZeroMemory(&ii, sizeof(ii));
-    ii.fIcon    = TRUE;
-    ii.hbmColor = color_bmp;
-    ii.hbmMask  = mask_bmp;
-    icon = CreateIconIndirect(&ii);
+    color = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+    if (!color || !bits)
+        goto done;
+    memcpy(bits, px, (size_t)size * (size_t)size * sizeof(RGBA));
+    ZeroMemory(&out, sizeof(out));
+    out.fIcon    = TRUE;
+    out.hbmColor = color;
+    out.hbmMask  = ii.hbmMask;
+    icon = CreateIconIndirect(&out);
 
-    DeleteObject(color_bmp);
-    if (mask_bmp)
-        DeleteObject(mask_bmp);
+done:
+    if (color)
+        DeleteObject(color);
+    if (ii.hbmColor)
+        DeleteObject(ii.hbmColor);
+    if (ii.hbmMask)
+        DeleteObject(ii.hbmMask);
+    free(px);
+    if (!icon)
+        return base;
+    DestroyIcon(base);
     return icon;
 }
 
@@ -378,10 +331,11 @@ static void tray_add(void)
 void tray_init(HWND main_wnd)
 {
     g_tray_wnd = main_wnd;
-    g_icons[0] = create_icon(58, 58, 60, 255);     // normal, dark grey
-    g_icons[1] = create_icon(45, 127, 249, 255);   // mouse mode, blue
-    g_icons[2] = create_icon(138, 138, 138, 255);  // paused, faded grey
+    g_icons[0] = create_icon(TRAY_ICON_NORMAL);
+    g_icons[1] = create_icon(TRAY_ICON_MOUSE);     // a blue dot in the corner
+    g_icons[2] = create_icon(TRAY_ICON_PAUSED);    // grey and faded
     startup_repair();
+    startup_default();
     tray_add();
 }
 
@@ -486,9 +440,15 @@ void tray_balloon(const WCHAR *title, const WCHAR *text)
 }
 
 // ---------------------------------------------------------------------------
-// Start with Windows
+// Start with Windows: on by default (Kim 2026-12-03: "on both pc and phone, implement as start app"). Aimon.exe
+// writes its Run value at start unless the user turned it off: in Aimon (the web page's 이 PC card or its device
+// menu: StartupOff = 1 under HKCU\Software\vim mouse) or in Task Manager / Settings > Apps > Startup (Windows
+// keeps that in StartupApproved\Run; its first byte is odd when disabled). Turning it on here clears both.
 
 #define RUN_VALUE_MAX 2048
+#define STARTUP_PREFS_KEY    L"Software\\" APP_NAME
+#define STARTUP_OFF_VALUE    L"StartupOff"
+#define STARTUP_APPROVED_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run"
 
 static BOOL current_exe(WCHAR *buf, int cch)
 {
@@ -537,7 +497,50 @@ static BOOL run_value_path(const WCHAR *value, WCHAR *path, int cch)
     return TRUE;
 }
 
-static BOOL startup_enabled(void)
+// Windows' own switch for our Run value (Task Manager, Settings > Apps > Startup) says disabled.
+static BOOL startup_disabled_by_windows(void)
+{
+    HKEY  key;
+    BYTE  data[16];
+    DWORD type = 0, size = sizeof(data);
+    LONG  rc;
+
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, STARTUP_APPROVED_KEY, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS)
+        return FALSE;
+    rc = RegQueryValueExW(key, APP_NAME, NULL, &type, data, &size);
+    RegCloseKey(key);
+    return rc == ERROR_SUCCESS && type == REG_BINARY && size >= 1 && (data[0] & 1);
+}
+
+static BOOL startup_user_off(void)
+{
+    HKEY  key;
+    DWORD v = 0, type = 0, size = sizeof(v);
+    LONG  rc;
+
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, STARTUP_PREFS_KEY, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS)
+        return FALSE;
+    rc = RegQueryValueExW(key, STARTUP_OFF_VALUE, NULL, &type, (BYTE *)&v, &size);
+    RegCloseKey(key);
+    return rc == ERROR_SUCCESS && type == REG_DWORD && v != 0;
+}
+
+static void startup_set_user_off(BOOL off)
+{
+    HKEY  key;
+    DWORD one = 1;
+
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, STARTUP_PREFS_KEY, 0, NULL, 0, KEY_SET_VALUE, NULL, &key, NULL) !=
+        ERROR_SUCCESS)
+        return;
+    if (off)
+        RegSetValueExW(key, STARTUP_OFF_VALUE, 0, REG_DWORD, (const BYTE *)&one, sizeof(one));
+    else
+        RegDeleteValueW(key, STARTUP_OFF_VALUE);
+    RegCloseKey(key);
+}
+
+static BOOL startup_registered(void)
 {
     HKEY    key;
     WCHAR   exe[MAX_PATH];
@@ -559,6 +562,12 @@ static BOOL startup_enabled(void)
     if (!run_value_path(got, path, RUN_VALUE_MAX))
         return FALSE;
     return lstrcmpiW(path, exe) == 0;
+}
+
+// Windows will start this exe at login: our Run value, not switched off in Task Manager.
+static BOOL startup_enabled(void)
+{
+    return startup_registered() && !startup_disabled_by_windows();
 }
 
 // A moved vim.exe leaves the Run value pointing at a file that no longer
@@ -598,7 +607,7 @@ static void startup_repair(void)
             rc);
 }
 
-static void toggle_startup(void)
+static void startup_set(BOOL on)
 {
     HKEY  key;
     WCHAR want[MAX_PATH + 4];
@@ -612,8 +621,7 @@ static void toggle_startup(void)
         app_log(L"startup: cannot open Run key");
         return;
     }
-
-    if (startup_enabled()) {
+    if (!on) {
         rc = RegDeleteValueW(key, APP_NAME);
         app_log(L"startup: disabled (%ld)", rc);
     } else {
@@ -622,6 +630,41 @@ static void toggle_startup(void)
         app_log(L"startup: enabled (%ld)", rc);
     }
     RegCloseKey(key);
+    startup_set_user_off(!on);
+    if (on && RegOpenKeyExW(HKEY_CURRENT_USER, STARTUP_APPROVED_KEY, 0, KEY_SET_VALUE, &key) == ERROR_SUCCESS) {
+        RegDeleteValueW(key, APP_NAME);   // a Task Manager "disabled" would keep Windows from starting it
+        RegCloseKey(key);
+    }
+}
+
+static void toggle_startup(void)
+{
+    startup_set(!startup_enabled());
+}
+
+// At start: Aimon.exe (not a test build or a vim.exe on its way to the new name) registers itself unless the user
+// turned it off in Aimon or in Windows, or another copy's Run value is there (startup_repair handles a moved one).
+static void startup_default(void)
+{
+    HKEY        key;
+    WCHAR       exe[MAX_PATH];
+    const WCHAR *base;
+    DWORD       type = 0;
+    LONG        rc;
+
+    if (!current_exe(exe, MAX_PATH))
+        return;
+    base = wcsrchr(exe, L'\\');
+    if (lstrcmpiW(base ? base + 1 : exe, L"Aimon.exe") != 0 || startup_user_off() || startup_disabled_by_windows())
+        return;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, 0, KEY_QUERY_VALUE, &key) == ERROR_SUCCESS) {
+        rc = RegQueryValueExW(key, APP_NAME, NULL, &type, NULL, NULL);
+        RegCloseKey(key);
+        if (rc == ERROR_SUCCESS)
+            return;
+    }
+    startup_set(TRUE);
+    app_log(L"startup: on by default");
 }
 
 static void edit_settings(void)
@@ -817,8 +860,8 @@ static HMENU build_settings_menu(void)
     }
     append_item(menu, IDM_EDIT, L"Edit settings...", NULL, FALSE);
     append_item(menu, IDM_RELOAD, L"Reload settings", NULL, FALSE);
-    append_item(menu, IDM_STARTUP, L"Start with Windows", NULL,
-                startup_enabled());
+    append_item(menu, IDM_STARTUP, L"Windows \uc2dc\uc791 \uc2dc \uc790\ub3d9 \uc2e4\ud589", NULL,
+                startup_enabled());   // Windows 시작 시 자동 실행
     // 업데이트 확인, as on the phone; the web page's 이 PC card runs this item (update_menu_json gives its id)
     append_item(menu, IDM_UPDATE,
                 update_busy() ? L"업데이트 확인 중..."
@@ -960,6 +1003,11 @@ void tray_menu_json(AimonBuf *out)
     aimon_buf_str(out, "{\"kind\":\"pc\",\"items\":");
     menu_level_json(menu, out, 0);
     update_menu_json(out, IDM_UPDATE);   // "app": the build and the update state (설정 → 이 PC)
+    {                                    // "boot": start with Windows and its toggle item (설정 → 이 PC)
+        char num[64];
+        snprintf(num, sizeof(num), ",\"boot\":{\"on\":%d,\"cmd\":%d}", startup_enabled() ? 1 : 0, IDM_STARTUP);
+        aimon_buf_str(out, num);
+    }
     if (g_cfg.secretary_enabled) {       // "size": her size on this PC and the 크기 item of size 1 (설정 → 이 PC)
         char num[64];
         snprintf(num, sizeof(num), ",\"size\":{\"now\":%d,\"cmd\":%d}", g_cfg.secretary_size, IDM_SIZE_1);

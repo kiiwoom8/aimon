@@ -165,8 +165,9 @@ public final class MainActivity extends Activity {
     /** Called by the page on WebView's bridge thread; everything that touches the app goes to the UI thread. Public:
      *  WebView finds and calls the methods by reflection. */
     public final class Bridge {
-        /** {app, version, signedIn, email, pet, canDraw, update, busy, size, view, message}: size is her size on this
-         *  phone (1-5); view and message are handed over once (the page selects that tab / shows that line) */
+        /** {app, version, signedIn, email, pet, canDraw, update, busy, size, boot, view, message}: size is her size on
+         *  this phone (1-5), boot whether she starts with the phone; view and message are handed over once (the page
+         *  selects that tab / shows that line) */
         @JavascriptInterface public String state() {
             try {
                 JSONObject o = new JSONObject()
@@ -179,6 +180,7 @@ public final class MainActivity extends Activity {
                         .put("update", updateLine)
                         .put("busy", loggingIn)
                         .put("size", TailmonService.size(MainActivity.this))
+                        .put("boot", TailmonService.bootStart(MainActivity.this))
                         .put("view", wantView)
                         .put("message", message);
                 wantView = "";
@@ -222,6 +224,12 @@ public final class MainActivity extends Activity {
 
         @JavascriptInterface public void editShortcuts() {
             runOnUiThread(() -> startActivity(new Intent(MainActivity.this, ShortcutsEditActivity.class)));
+        }
+
+        /** 폰을 켜면 자동 실행 on or off (TailmonBoot reads it) */
+        @JavascriptInterface public boolean setBoot(boolean on) {
+            TailmonService.setBootStart(MainActivity.this, on);
+            return true;
         }
 
         @JavascriptInterface public void checkUpdate() { runOnUiThread(() -> MainActivity.this.checkUpdate(true)); }

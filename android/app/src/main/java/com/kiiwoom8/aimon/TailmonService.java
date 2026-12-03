@@ -118,6 +118,12 @@ public class TailmonService extends Service {
      *  starter also needs the overlay permission and the sign-in (TailmonBoot, MainActivity.onResume, onStartCommand). */
     static boolean enabled(Context c) { return prefs(c).getBoolean("on", true); }
 
+    /** Start with the phone (TailmonBoot): on unless the user turned it off in 설정 → 이 폰 (Kim 2026-12-03: "on both pc
+     *  and phone, implement as start app"). Each phone's own, like her size. */
+    static boolean bootStart(Context c) { return prefs(c).getBoolean("boot", true); }
+
+    static void setBootStart(Context c, boolean on) { prefs(c).edit().putBoolean("boot", on).apply(); }
+
     static void start(Context c, String action) {
         ContextCompat.startForegroundService(c, new Intent(c, TailmonService.class).setAction(action));
     }

@@ -22,8 +22,10 @@ is read-only), and reloads that file as soon as you save it.
    [aimon-windows.zip](https://github.com/kiiwoom8/aimon-releases/releases/latest/download/aimon-windows.zip)
    with `build.bat` and this README). To build from source instead, install
    MinGW (32-bit) and double-click `build.bat` (or run `mingw32-make`).
-2. Run `Aimon.exe`. Look for the mouse icon in the notification area (it may be
-   hidden under the "^" arrow).
+2. Run `Aimon.exe`. Look for the Aimon icon (the same picture as the phone app's) in the notification area (it may
+   be hidden under the "^" arrow): a blue dot in its corner means mouse mode, grey and faded means paused or the
+   keyboard locked. Aimon starts with Windows from then on (아이몬 웹 → 설정 → 이 PC → **Windows 시작 시 자동 실행**
+   turns that off).
 3. The first run creates `Aimon.ini` next to `Aimon.exe`, or in
    `%APPDATA%\vim mouse` when that folder is read-only (for example under
    `C:\Program Files`). Edit it, save, and the changes apply immediately.
@@ -1005,7 +1007,7 @@ Open **아이몬 웹 → 설정 → 내 기기** and open the PC's menu to use i
   [text shortcuts](#text-shortcuts))
 - Edit settings... (opens the settings file in use, falling back to Notepad)
 - Reload settings
-- Start with Windows (checked when enabled)
+- Windows 시작 시 자동 실행 (checked when on; on by default since 2026-12-03, also the switch on 설정 → 이 PC)
 - 업데이트 확인 (see [Updating](#updating); 업데이트 확인 중... while it runs, 새 버전 지금 설치 when one waits)
 - 아이몬을 이 PC로 소환 (bring her here; she teleports from the previous device first; if she is already here but off every monitor, she reappears on screen)
 - 아이몬 웹 (the web page: level, stat points, coins and the shop, PvP, where she is, every device's menu)
@@ -1254,8 +1256,12 @@ user's store.
   between (a shutdown chosen in the private PC settings is not saved), or an app with
   unsaved work asked to save it: answer it, or set `shutdown_force = 1`. With
   `log = 1`, `Aimon.log` has a "shutdown:" line for each step.
-- **Start automatically at login.** Tick "Start with Windows" in the private PC settings
-  (it writes a value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
+- **Start automatically at login.** On by default since 2026-12-03: `Aimon.exe` writes the value `vim mouse` under
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` at start unless you turned it off, either with
+  **Windows 시작 시 자동 실행** (아이몬 웹 → 설정 → 이 PC, or the PC's menu in 내 기기; off is remembered as
+  `StartupOff = 1` under `HKCU\Software\vim mouse`) or in Task Manager / Settings → Apps → Startup (Windows keeps
+  that switch itself; Aimon respects it, and turning it on in Aimon clears it). A copy named other than `Aimon.exe`
+  (a test build) never registers itself.
 - **Something is wrong.** Set `log = 1` in `Aimon.ini` and read `Aimon.log` in the
   same folder as the settings file.
 

@@ -3577,6 +3577,32 @@ Kim: "1. add effect on aimon size change 2. set aimon's size change into the dev
 - Going private is safe only once every PC and phone runs a build with the fallback: an older build knows only this
   repository's URLs. Going private also moves Actions to the plan's private-repository minutes.
 
+### The Aimon icon in the tray, start with the device (2026-12-03)
+
+Kim: "change pc and its tray icon as same with mobile icon"; "on both pc and phone, implement as start app".
+- **Tray icon** (`tray.c` `create_icon`): the code-drawn rounded square with a white mouse pointer (three colours by
+  state) is gone. The tray shows the exe's own icon (`vim.ico`, the ChatGPT picture `assets/icon/aimon-icon.png`
+  through `tools/aimon_icons.py`, the same picture as the Android launcher icon) at the small-icon size. The state is
+  read from the picture, not drawn over it: mouse mode adds a blue dot (#2D7FF9) with a white ring in the lower right
+  corner; pause and the keyboard lock make it grey (luminance, lightened) at 55 % opacity. The bitmap comes from
+  `GetIconInfo` + `GetDIBits` (straight alpha, BGRA in memory) and goes back through `CreateIconIndirect` with the
+  icon's own mask; any failure falls back to the plain icon.
+- **Start with Windows on by default** (`startup_default` in `tray_init`): `Aimon.exe` (only that file name, so test
+  builds never register) writes its Run value (`vim mouse`) at start unless the user turned it off: in Aimon
+  (`StartupOff = 1` under `HKCU\Software\vim mouse`, written by the toggle) or in Task Manager / Settings → Apps →
+  Startup (`Explorer\StartupApproved\Run`, first byte odd = disabled), or another copy's Run value is there.
+  `startup_enabled` now also reads Windows' own switch, so the item is unchecked when Task Manager disabled it, and
+  turning it on in Aimon deletes that entry. The item is **Windows 시작 시 자동 실행**; the menu document carries
+  `boot: {on, cmd}` (`tray_menu_json`) and the page's 설정 → 이 PC shows it as a switch (`bootRow`, `command` with
+  `boot.cmd`, the switch held until the PC's menu says so, 15 s at most).
+- **Phone**: prefs `boot` (default on, `TailmonService.bootStart`), `TailmonBoot` skips `BOOT_COMPLETED` when it is
+  off (an update's `MY_PACKAGE_REPLACED` still restarts her); `AimonApp.setBoot` and `state().boot`; 설정 → 이 폰 →
+  **폰을 켜면 자동 실행**. An app without `setBoot` shows no row.
+- Also: the page's icon font lacked `aspect_ratio` (the size row's icon showed as a clipped word); added with
+  `power_settings_new`.
+- Checked: the PC build with `-Wall -Wextra` (MinGW.org GCC 6.3), no warnings; the page's inline script `node --check`.
+  Not checked here: the tray icon's look on a real taskbar (the running copy was not replaced), Java (CI compiles it).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3797,6 +3823,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 178 | This commit | 12-03 | Aimon | `KeyboardWatch`: `FLAG_ALT_FOCUSABLE_IM` puts the column behind the keyboard (above it, an overlay gets no keyboard insets or resize); `KeyboardTest` also checks the field keeps the keyboard's input; Android CI: `timeout 60` on the failure dump, `timeout-minutes: 40` | CI run 54 on cb6a7fe: "the watch saw the keyboard come" failed, then the job hung on "waiting for device" |
 | 179 | This commit | 12-03 | Aimon | Public release mirror kiiwoom8/aimon-releases: `tools/mirror_release.sh` in `release.yml` and `android.yml` (secret `RELEASES_TOKEN`, skipped with a warning without it), pet pictures into its `main`; PC (`AIMON_RELEASE_BASES`: `update.c`, `aimon_packs.c`), phone (`Updater.BASES`, `AimonPacks.BASES`) and web page (`RAWS`) read it first and fall back to kiiwoom8/aimon | Kim: "is it okay to change aimon repo into private? if update is fine, change" (it was not: every download is anonymous from this repository) |
 | 180 | This commit | 12-03 | Aimon | Download links (README, docs/ANDROID.md, docs/SPECIES.md, build.bat, release notes) point at kiiwoom8/aimon-releases now that the mirror is live (secret `RELEASES_TOKEN` added, every file 200 without a login); `AIMON_RELEASE_BASES` back on two lines | Kim: "Do it in Chrome" (the token) |
+| 181 | This commit | 12-03 | Aimon | Tray icon = the app icon (blue dot for mouse mode, grey and faded for pause / lock); start with Windows on by default (`startup_default`, `StartupOff`, Task Manager's `StartupApproved` respected), 설정 → 이 PC / 이 폰 자동 실행 switches (`boot` in the menu document, prefs `boot`, `AimonApp.setBoot`) | Kim: "change pc and its tray icon as same with mobile icon", "on both pc and phone, implement as start app" |
 
 ## 5. Lessons learned: rules not to break
 
