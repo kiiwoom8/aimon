@@ -439,6 +439,18 @@ Tailmon herself, Shift twice for the shortcuts bubble, and scheduled shutdown ar
 switches live in `[modules]` of `Aimon.ini` too (`vim = 1`, `lock = 1`, `record = 1`, `calendar = 0`, `weather = 0`, `calendar_lead = 10`, `weather_line = 1`; the city is the account's, kept in `weather_city`); a settings file from before 2026-12-02
 gets the section the first time one is switched.
 
+## Friends
+
+The web page's 친구 and 아이디어 tabs (the account's nickname, one-time invite codes, ideas for new Aimons). A friend is added with
+an invite code or link that works once for 48 hours; there is no search by address, and nobody ever sees another account's address,
+only the nickname, the pet's name, form and level, and whether a device is online. Either side can remove or block. **놀러 보내기**
+sends the active Aimon to a friend for 10 minutes (a few a day): on the friend's device that holds her, a card beside her says
+"<닉네임>의 <이름>이(가) 놀러 왔어요" with the visitor's still picture and a 손 흔들기 button (PC and phone; it is a card, not a
+second live pet). **밥 선물** moves 1-3 food items (never coins), at most 3 a day, from your stock to the friend's, with a note card.
+아이디어: a signed-in user sends a species idea (name, short description, temperament, up to 3 reference images); it is private until
+Kim approves it, then it is listed publicly with a report button (3 accounts hide it). An idea never becomes a playable pet by itself.
+Details, limits and privacy: docs/SERVER.md "Friends, visits, gifts and ideas".
+
 ## Screen recording
 
 `Ctrl+Alt+R` (`record_hotkey`, change it on the web page or in `Aimon.ini`) starts a recording; press it again, or

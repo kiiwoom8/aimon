@@ -135,6 +135,52 @@ static void shot(const WCHAR *folder, const WCHAR *what)
     save(folder, name);
 }
 
+// A friend's card (visit, note) and the schedule card, drawn as the note window draws them (no window): saved over a grey desktop.
+static void note_shot(const WCHAR *folder, const WCHAR *name, BOOL dark, int kind, BOOL done)
+{
+    static const CLSID png = {0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
+    WCHAR path[MAX_PATH], file[96];
+    Canvas out = {0};
+    int w, h;
+    build_theme(dark, FALSE);
+    bt = &theme_now;
+    note_kind = kind;
+    note_pic = NULL;
+    note_button_done = done;
+    note_hover = FALSE;
+    if (kind == SECRETARY_CARD_VISIT) {
+        lstrcpynW(note_when, L"놀러 왔어요", 24);
+        lstrcpynW(note_title, L"마루의 보리", 128);
+        lstrcpynW(note_sub, L"Lv. 5 · 8분 더 있어요", 64);
+        lstrcpynW(note_button, done ? L"인사했어요" : L"손 흔들기", 16);
+    } else if (kind == SECRETARY_CARD_NOTE) {
+        lstrcpynW(note_when, L"친구 소식", 24);
+        lstrcpynW(note_title, L"마루가 밥을 보냈어요 (2개)", 128);
+        note_button[0] = 0;
+    } else {
+        lstrcpynW(note_when, L"10분 뒤", 24);
+        lstrcpynW(note_title, L"팀 회의", 128);
+        note_button[0] = 0;
+    }
+    note_left = TRUE;
+    pet_at.x = 400; pet_at.y = 200;
+    note_at.x = 100; note_at.y = 150 + px(CARD_Y - 4);
+    w = px(BUBBLE_W); h = px(CARD_Y + note_height() + SHADOW_PAD);
+    if (!make_canvas(&note_canvas, w, h)) return;
+    draw_note();
+    if (!make_canvas(&out, w, h)) return;
+    GdipGraphicsClear(out.graphics, dark ? 0xff3a3f4a : 0xffc9ced6);
+    GdipDrawImageRectI(out.graphics, (GpImage *)note_canvas.bitmap, 0, 0, w, h);
+    GdipFlush(out.graphics, FlushIntentionSync);
+    _snwprintf(file, 96, L"%ls-%d", name, (int)dpi);
+    _snwprintf(path, MAX_PATH, L"%ls\\%ls.png", folder, file);
+    path[MAX_PATH - 1] = 0;
+    GdipSaveImageToFile((GpImage *)out.bitmap, path, &png, NULL);
+    free_canvas(&out);
+    free_canvas(&note_canvas);
+    note_canvas.graphics = NULL;
+}
+
 int main(void)
 {
     GdiplusStartupInput input = {1, NULL, FALSE, FALSE};
@@ -277,6 +323,11 @@ int main(void)
         shot(folder, L"weather-11-rows");
         weather_text[0] = 0;
         g_cfg.module_weather = g_cfg.weather_line = 0;
+        note_shot(folder, L"card-schedule-light", FALSE, 0, FALSE);
+        note_shot(folder, L"card-visit-light", FALSE, SECRETARY_CARD_VISIT, FALSE);
+        note_shot(folder, L"card-visit-done-dark", TRUE, SECRETARY_CARD_VISIT, TRUE);
+        note_shot(folder, L"card-note-light", FALSE, SECRETARY_CARD_NOTE, FALSE);
+        note_shot(folder, L"card-note-dark", TRUE, SECRETARY_CARD_NOTE, FALSE);
         card_shot(folder, L"card-tray-light", FALSE, TRUE, 1);
         card_shot(folder, L"card-tray-dark", TRUE, TRUE, 2);
         card_shot(folder, L"card-record-dark", TRUE, FALSE, 4);

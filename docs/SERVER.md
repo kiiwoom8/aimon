@@ -572,10 +572,23 @@ API, health outage and recovery, restore dry run and apply with the pre-restore 
 
 Kim 2026-12-04: "implement all" for the social ideas. Code: `server/Social.js` (one scope with `Code.js`, `Pvp.js`, `Ops.js`),
 `web/social.py` (the VM, pictures only), the web page's 친구 and 아이디어 tabs, and the card beside the pet on the PC
-(`secretary.c`, `tailmon_presence.c`, `aimon_social.c`) and the phone (`PetBubble.java`, `TailmonService.java`). **The server
+(`secretary.c`, `tailmon_presence.c`) and the phone (`PetBubble.java`, `TailmonService.java`). **The server
 decides everything that crosses accounts**: a client names a friend by an opaque `fid` (a hash that differs for each viewer, never an
 account id or an address) and never sends an amount, a pet, a level or a time. Every sentence a user sees is in `SOCIAL_TEXT_`
-(`Social.js`), `SOCIAL_STRINGS` (`web.html`), `Social.java` and the `SOCIAL_` table of `aimon_social.c`, one table per file.
+(`Social.js`), `SOCIAL_STRINGS` (`web.html`), `Social.java` and `SO_TEXT` of `tailmon_presence.c`, one table per file.
+
+### The card beside the pet (PC and phone)
+
+The device that holds her asks `socialInbox` (`{now, visits, notes}`) about every 30 s (5 minutes after a failure, so an old server
+only costs one call; PC: `social_worker` and `social_ui` in `tailmon_presence.c`; phone: `TailmonService.social()`). A visit card is
+the bubble's note card (`secretary.c` `draw_note` kind `SECRETARY_CARD_VISIT`, `PetBubble.showCard`) with the visiting pet's **still
+picture** in a box, "<닉네임>의 <이름>", "놀러 왔어요", "Lv. N · M분 더 있어요" (counted down in place) and a 손 흔들기 button; the button
+calls `socialWave` (the visitor's owner gets a note, once per visit) and turns quiet. The picture is the public mirror's
+`species/<line>/art/<form>/hubs/sit@4x.png` (the web page's `petUrls`; the source repository's `reference@4x.png` is the fallback),
+saved as `pet-<line>-<form>.png` in the PC's `icons` folder and as `petpics/<line>-<form>.png` on the phone, fetched off the UI
+thread; the line and form from the server pass `[a-z0-9_-]` before they reach a path or an address. It is not a second live pet. A
+note card (a gift, a wave, a new friend) shows the server's sentence over two lines; closing it sends `socialAck`. A tap anywhere
+else on a card closes it; a closed visit is not shown again here. The schedule card has priority: a friend's card waits for it.
 
 ### Privacy rules
 

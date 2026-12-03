@@ -147,7 +147,9 @@ final class PetBubble {
     private WindowManager.LayoutParams lp;
     private Card note;                    // the 일정 알림 card (its own window; the bubble's is `card`)
     private WindowManager.LayoutParams noteLp;
-    private TextView noteWhen, noteTitle;
+    private TextView noteWhen, noteTitle, noteSub, noteBtn;
+    private ImageView notePic;
+    private int noteKind;   // 0 the schedule card, 1 a friend's visit, 2 a friend's note (Social)
     private boolean noteAttached, noteLeft;
     private boolean open, attached, left;
     private long closedAt;
@@ -370,6 +372,7 @@ final class PetBubble {
      *  place. pet: her window on the screen; work: the screen without system bars. A tap on it dismisses it. */
     void showNote(Rect pet, Rect work, String when, String title) {
         if (open) return;   // the bubble is on screen
+        if (noteAttached && noteKind != 0) hideNote();   // the schedule card replaces a friend's card
         if (noteAttached && noteWhen.getText().toString().equals(when) && noteTitle.getText().toString().equals(title)) return;
         if (noteAttached) {   // the minutes count down in place
             noteWhen.setText(when);
@@ -385,6 +388,10 @@ final class PetBubble {
         W = CARD_X + CARD_W + CARD_X;
         still = Settings.Global.getFloat(context.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
         note = new Card(context);
+        noteKind = 0;
+        noteSub = null;
+        noteBtn = null;
+        notePic = null;
         noteLeft = pet.left - px(CARD_X + CARD_W + TAIL_LEN - 3) >= work.left - px(CARD_X) || pet.centerX() > work.centerX();
         note.setSide(noteLeft);
         note.setPadding(px(ITEM_X), px(CARD_Y + 8), px(W - ITEM_X - ITEM_W), px(8 + SHADOW_PAD));   // a short card
@@ -451,6 +458,169 @@ final class PetBubble {
         target.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(OPEN_MS).setInterpolator(new OvershootInterpolator(1.2f)).start();
     }
 
+    /* ------------------------------------------------------------ a friend's card (secretary.c draw_note, SECRETARY_CARD_VISIT / _NOTE) */
+
+    /** A friend's visit (kind 1: her still picture in a box, "<닉네임>의 <이름>", "놀러 왔어요", "Lv. 5 · 8분 더 있어요" and a
+     *  손 흔들기 button) or a note from a friend (kind 2: its sentence over two lines). `wave` runs on the button's tap.
+     *  The same content only stays; a changed text (the minutes) is set in place. A tap anywhere else dismisses it. */
+    void showCard(Rect pet, Rect work, int kind, String when, String title, String sub, String button, boolean done, Runnable wave) {
+        if (open) return;   // the bubble is on screen
+        if (noteAttached && noteKind == kind) {   // the same card: only the texts and the button change, in place
+            if (!noteWhen.getText().toString().equals(when)) noteWhen.setText(when);
+            if (!noteTitle.getText().toString().equals(title)) noteTitle.setText(title);
+            if (noteSub != null && !noteSub.getText().toString().equals(sub)) noteSub.setText(sub);
+            if (noteBtn != null) styleWave(noteBtn, button, done);
+            return;
+        }
+        if (noteAttached) hideNote();
+        boolean night = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        t = theme(night, host.setting("accent"));
+        ts = 1f + 0.15f * Math.max(0, Math.min(2, host.setting("tsize")));
+        CARD_W = Math.round(232 * ts);
+        ITEM_W = CARD_W - 12;
+        W = CARD_X + CARD_W + CARD_X;
+        still = Settings.Global.getFloat(context.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
+        note = new Card(context);
+        noteKind = kind;
+        noteLeft = pet.left - px(CARD_X + CARD_W + TAIL_LEN - 3) >= work.left - px(CARD_X) || pet.centerX() > work.centerX();
+        note.setSide(noteLeft);
+        note.setPadding(px(ITEM_X), px(CARD_Y + 8), px(W - ITEM_X - ITEM_W), px(8 + SHADOW_PAD));
+        noteSub = null;
+        noteBtn = null;
+        notePic = null;
+        if (kind == 1) {
+            LinearLayout top = new LinearLayout(context);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            FrameLayout box = new FrameLayout(context);
+            box.setBackground(round(t.surface2, 14));
+            notePic = new ImageView(context);
+            notePic.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            box.addView(notePic, new FrameLayout.LayoutParams(px(48), px(48), Gravity.CENTER));
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(px(52), px(52));
+            bp.leftMargin = px(6);
+            top.addView(box, bp);
+            LinearLayout col = new LinearLayout(context);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setPadding(px(8), 0, 0, 0);
+            noteTitle = text(title, 14, t.ink, true);
+            noteWhen = text(when, 13, t.acc, true);
+            noteSub = text(sub, 12, t.ink3, false);
+            col.addView(noteTitle, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(20)));
+            col.addView(noteWhen, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(20)));
+            col.addView(noteSub, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(18)));
+            top.addView(col, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            note.addView(top, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(52)));
+            LinearLayout row = new LinearLayout(context);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            noteBtn = text(button, 12, t.accInk, false);
+            noteBtn.setGravity(Gravity.CENTER);
+            styleWave(noteBtn, button, done);
+            final Runnable onWave = wave;
+            noteBtn.setOnClickListener(v -> {
+                if (noteBtn == null || !noteBtn.isEnabled()) return;
+                v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
+                styleWave(noteBtn, Social.WAVED, true);
+                if (onWave != null) onWave.run();
+            });
+            LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(px(100), px(22));
+            wp.leftMargin = px(6);
+            row.addView(noteBtn, wp);
+            View gap = new View(context);
+            row.addView(gap, new LinearLayout.LayoutParams(0, 1, 1));
+            TextView close = text(Social.CLOSE, 12, t.ink3, false);
+            close.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(px(46), px(22));
+            cp.rightMargin = px(6);
+            row.addView(close, cp);
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(22));
+            rp.topMargin = px(6);
+            note.addView(row, rp);
+        } else {
+            LinearLayout head = new LinearLayout(context);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            noteWhen = text(when, 13, t.acc, true);
+            noteWhen.setPadding(px(6), 0, 0, 0);
+            head.addView(noteWhen, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
+            TextView close = text(Social.CLOSE, 12, t.ink3, false);
+            close.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(px(46), LinearLayout.LayoutParams.MATCH_PARENT);
+            cp.rightMargin = px(6);
+            head.addView(close, cp);
+            note.addView(head, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(22)));
+            noteTitle = text(title, 14, t.ink, false);
+            noteTitle.setSingleLine(false);
+            noteTitle.setMaxLines(2);
+            noteTitle.setPadding(px(6), 0, px(6), 0);
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(40));
+            tp.topMargin = px(2);
+            note.addView(noteTitle, tp);
+        }
+        int width = px(W);
+        note.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int height = note.getMeasuredHeight();
+        int reach = px(CARD_X + CARD_W + TAIL_LEN - 3);
+        int x = noteLeft ? pet.left - reach : pet.right - px(CARD_X - TAIL_LEN + 3);
+        x = Math.max(work.left - px(CARD_X - 2), Math.min(x, work.right - width + px(CARD_X - 2)));
+        int y = Math.max(work.top - px(CARD_Y - 4),
+                Math.min(pet.centerY() - height / 2, work.bottom - height + px(SHADOW_PAD - 4)));
+        note.tailY = (pet.centerY() - y) / d;
+        noteLp = new WindowManager.LayoutParams(width, WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        noteLp.gravity = Gravity.TOP | Gravity.START;
+        noteLp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        noteLp.setTitle("Tailmon 친구");
+        noteLp.x = x;
+        noteLp.y = y;
+        note.setAlpha(still ? 1f : 0f);
+        note.setClickable(true);
+        note.setContentDescription(title + " " + when + (sub == null || sub.isEmpty() ? "" : " " + sub) + Social.TAP_TO_CLOSE);
+        note.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
+            hideNote();
+        });
+        try {
+            wm.addView(note, noteLp);
+        } catch (RuntimeException e) {
+            note = null;
+            noteBtn = null;
+            notePic = null;
+            noteSub = null;
+            return;
+        }
+        noteAttached = true;
+        final Card target = note;
+        target.setPivotX(px(noteLeft ? CARD_X + CARD_W + TAIL_LEN : CARD_X - TAIL_LEN));
+        target.setPivotY(target.tailY * d);
+        if (still) return;
+        target.setScaleX(0.9f);
+        target.setScaleY(0.9f);
+        target.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(OPEN_MS).setInterpolator(new OvershootInterpolator(1.2f)).start();
+    }
+
+    /* the 손 흔들기 button: the accent when it can be pressed, quiet once pressed */
+    private void styleWave(TextView b, String label, boolean done) {
+        b.setText(label);
+        b.setEnabled(!done);
+        b.setTextColor(done ? t.ink3 : t.accInk);
+        b.setBackground(round(done ? t.surface2 : t.acc, 8));
+    }
+
+    /** the visiting pet's picture arrived: into the box of the visit card on screen */
+    void setCardPicture(Bitmap pic) {
+        if (notePic != null && noteKind == 1) notePic.setImageBitmap(pic);
+    }
+
+    /** kind of the card on screen: 0 the schedule card, 1 a visit, 2 a note (-1 none) */
+    int cardKind() { return noteAttached ? noteKind : -1; }
+
     /** she moved: the card keeps beside her */
     void followNote(int dx, int dy) {
         if (!noteAttached || noteLp == null || (dx == 0 && dy == 0)) return;
@@ -464,6 +634,9 @@ final class PetBubble {
         noteAttached = false;
         final Card gone = note;
         note = null;
+        noteSub = null;
+        noteBtn = null;
+        notePic = null;
         gone.animate().cancel();
         try { wm.removeView(gone); } catch (RuntimeException ignored) {}
     }
