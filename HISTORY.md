@@ -3620,6 +3620,32 @@ the menus) no longer belongs to Vim.
 - Checked: PC build `-Wall -Wextra` clean; `node --check` of `Code.js` and the page; `tools/build_web.py`;
   `tools/pet_settings_test.mjs` (27 checks). Not checked: real keyboard behaviour with Vim off or paused.
 
+### 30 shortcuts, scrolling lists, one modern editor on the web page (2026-12-03)
+
+Kim: "modernize edit shortcut menu"; "increase shortcuts limit. let the list scrollable".
+- **30 slots** everywhere (`SECRETARY_SLOTS` 30), still one `slots` document with keys "1".."30"; the PC bubble's 1-9
+  keys open the first nine. `Config` grew to about 200 KB, so every copy of it is static or global, never on the
+  stack (`app_reload_config`, `build_default_ini`, tests). The Drive-folder copy writes `format = 2`; a copy without it
+  keeps this PC's slots 10-30.
+- **Old builds cannot wipe 10-30**: new clients write `v: 2`; the server's `put` on `slots` without it keeps the stored
+  keys 10-30 (then checks the 8,000-character limit again). The PC checks the size before sending; a server refusal is
+  logged once with a Korean balloon, the local slots stay, and it retries only after the slots change (FNV hash).
+- **Scrolling**: the PC bubble shows 8 rows (`SECRETARY_BUBBLE_ROWS`) and scrolls with the wheel, a mouse or finger
+  drag (WM_POINTER), arrows / Home / End / PgUp / PgDn (input.c passes them to the bubble), eased, clipped, a slim bar;
+  the phone bubble puts more than 8 rows into a ScrollView 8 rows high.
+- **One editor** (`server/web.html`, 설정 → 바로가기): favicon or letter avatar, name, target, a pointer-event drag
+  handle (also Up / Down keys), 1-9 badges, a dialog (이름, 주소, 삭제 with a second press), + 추가, n / 30 and the room
+  left in the 8,000 characters; lazy saving (shown at once, sent after 400 ms with 저장 중…; a baseSeq refusal reloads
+  and says so, an open dialog keeps its text). Server `webApi` `slots` / `setSlots` (labels <= 79 without `|`,
+  targets `claude` or http(s) <= 2,047), `status.slotsSeq`. The PC (`aimon_web_open_at`) and the phone
+  (`openApp("settings", "shortcuts")`, the `section` hand-off) open that card from their bubbles' 바로가기 편집.
+  `secretary_editor.c` and `ShortcutsEditActivity` are gone (with input.c's pass-through for the PC editor window).
+  The first web save numbers the list 1..n, so a gap (slots 1, 3, 5) closes up.
+- Checked: PC build `-Wall -Wextra -Werror` clean; `tools/slots_test.c` (33), `tools/shutdown_test.c` (95),
+  `tools/shortcuts_test.mjs` (60), `tools/pet_settings_test.mjs` (27); the built page against the real `Code.js` in
+  memory in a browser: the card, editing a name, dragging a row (both saved with `v: 2`), no console errors.
+  Not checked here: the PC bubble's scrolling on screen, the phone (Java compiles in CI).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3842,6 +3868,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 180 | This commit | 12-03 | Aimon | Download links (README, docs/ANDROID.md, docs/SPECIES.md, build.bat, release notes) point at kiiwoom8/aimon-releases now that the mirror is live (secret `RELEASES_TOKEN` added, every file 200 without a login); `AIMON_RELEASE_BASES` back on two lines | Kim: "Do it in Chrome" (the token) |
 | 181 | This commit | 12-03 | Aimon | Tray icon = the app icon (blue dot for mouse mode, grey and faded for pause / lock); start with Windows on by default (`startup_default`, `StartupOff`, Task Manager's `StartupApproved` respected), 설정 → 이 PC / 이 폰 자동 실행 switches (`boot` in the menu document, prefs `boot`, `AimonApp.setBoot`) | Kim: "change pc and its tray icon as same with mobile icon", "on both pc and phone, implement as start app" |
 | 182 | 3c33bcf | 12-03 | Aimon | 키보드 잠금 is its own module (`[modules] lock`, `modules.lock`, `MOD_KEYS` 8, `IDM_MOD_LOCK`): its hotkey works with Vim off or paused; off = the hotkey passes and nothing locks | Kim: "separate vim and keyboard lock module" |
+| 183 | cf80b64 | 12-03 | Aimon | 30 shortcut slots (`v: 2`, the server keeps 10-30 from old builds), PC and phone bubbles scroll after 8 rows, one editor on the web page (설정 → 바로가기: drag to reorder, favicons, lazy saving; `slots` / `setSlots`); `secretary_editor.c` and `ShortcutsEditActivity` removed | Kim: "modernize edit shortcut menu", "increase shortcuts limit. let the list scrollable" |
 
 ## 5. Lessons learned: rules not to break
 
