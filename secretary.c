@@ -1765,6 +1765,87 @@ static int monitor_order(const void *a, const void *b)
     return (ma->area.top > mb->area.top) - (ma->area.top < mb->area.top);
 }
 
+// Across monitors (roaming): the screen beside the one she is on, in a direction (-1 left, 1 right): the one whose
+// work area lies beyond that edge, the closest with the most vertical overlap. FALSE when there is none.
+static BOOL neighbor_screen(int dir, RECT *out)
+{
+    PetMonitors list = {0};
+    HMONITOR current = pet ? MonitorFromWindow(pet, MONITOR_DEFAULTTONEAREST) : NULL;
+    RECT here = {0};
+    BOOL found = FALSE;
+    long best = 0;
+    int i;
+    EnumDisplayMonitors(NULL, NULL, collect_monitors, (LPARAM)&list);
+    if (list.count < 2) return FALSE;
+    for (i = 0; i < list.count; ++i)
+        if (list.items[i].handle == current) here = list.items[i].area;
+    if (here.right <= here.left) return FALSE;
+    for (i = 0; i < list.count; ++i) {
+        const RECT *a = &list.items[i].area;
+        long gap = dir > 0 ? a->left - here.right : here.left - a->right;
+        long overlap = min(a->bottom, here.bottom) - max(a->top, here.top);
+        long score;
+        if (list.items[i].handle == current || gap < -px(8) || overlap <= 0) continue;
+        score = overlap * 4 - (gap > 0 ? gap : 0);
+        if (!found || score > best) { found = TRUE; best = score; *out = *a; }
+    }
+    return found;
+}
+
+// Host half of the brain's walk to a screen's edge (tm_core_set_neighbors / tm_core_take_cross): the teleport plays
+// where she stands, then she comes in at the next screen's edge, on the same fraction of its height.
+static int cross_pending;       // -1 / 1 while she is teleporting over
+static DWORD cross_started;
+static RECT cross_from;         // the work area she leaves
+
+static void move_to_neighbor(int dir)
+{
+    RECT area;
+    long fraction;
+    POINT center;
+    if (!neighbor_screen(dir, &area)) { tm_core_arrive(pet_core, -1); return; }
+    fraction = (cross_from.bottom - cross_from.top) > 0 ?
+               (anchor.y - cross_from.top) * 1000 / (cross_from.bottom - cross_from.top) : 500;
+    center = (POINT){(area.left + area.right) / 2, (area.top + area.bottom) / 2};
+    if (!update_monitor(center)) { tm_core_arrive(pet_core, -1); return; }
+    anchor.y = work.top + (work.bottom - work.top) * fraction / 1000;
+    anchor.x = dir > 0 ? work.left : work.right - sprite.size.cx;
+    clamp_anchor();
+    home = anchor;
+    tm_core_set_position(pet_core, anchor.x, anchor.y);
+    tm_core_arrive(pet_core, dir > 0 ? 0 : 1);
+    moved = TRUE;
+    store_position();
+    app_log(L"tailmon: walked over to the %ls screen", dir > 0 ? L"next" : L"previous");
+}
+
+static void monitor_step(DWORD now, BOOL visible)
+{
+    static DWORD checked;
+    if (cross_pending) {
+        if (!visible && now - cross_started >= TM_TELEPORT_FX_MS) {   // gone: set her down on the other screen
+            int dir = cross_pending;
+            cross_pending = 0;
+            move_to_neighbor(dir);
+        }
+        return;
+    }
+    if (now - checked >= 1000) {
+        RECT area;
+        checked = now;
+        tm_core_set_neighbors(pet_core, (neighbor_screen(-1, &area) ? 1 : 0) | (neighbor_screen(1, &area) ? 2 : 0));
+    }
+    if (visible && !presence_hidden && !pressed && !opened) {
+        int dir = tm_core_take_cross(pet_core);
+        if (dir) {
+            cross_pending = dir;
+            cross_started = now;
+            cross_from = work;
+            tm_core_leave(pet_core);
+        }
+    }
+}
+
 static BOOL next_screen(void)
 {
     PetMonitors list = {0};
@@ -2787,6 +2868,27 @@ static void start_resize(void)
 }
 
 // frame(), before the core's step: the effect's time is up; a shrink redraws the cell at the new size now.
+// The user is away after this long without input (locked or display off count at once); back on the first input.
+#define AWAY_IDLE_MS (5 * 60 * 1000)
+
+static void user_away_step(DWORD now)
+{
+    static DWORD checked;
+    static BOOL away;
+    LASTINPUTINFO lii;
+    BOOL now_away;
+    if (now - checked < 500) return;
+    checked = now;
+    ZeroMemory(&lii, sizeof(lii));
+    lii.cbSize = sizeof(lii);
+    now_away = input_session_away() || !input_screen_on() ||
+               (GetLastInputInfo(&lii) && GetTickCount() - lii.dwTime >= AWAY_IDLE_MS);
+    if (now_away == away) return;
+    away = now_away;
+    tm_core_user_away(pet_core, away);
+    app_log(away ? L"tailmon: user away, she settles to sleep" : L"tailmon: user back, she wakes and greets");
+}
+
 static void resize_fx_finish(DWORD now)
 {
     BOOL shrink = resize_fx_shrink;
@@ -2956,9 +3058,11 @@ static void frame(void)
     }
     resize_fx_finish(now);
     swap_step();
+    user_away_step(now);
     ZeroMemory(&tf, sizeof(tf));
     tf.frame2 = -1;
     tm_core_tick(pet_core, &tf);
+    monitor_step(now, tf.visible);
     core_sync_view();
     // Off screen while another device holds her: the window stays hidden.
     if (!tf.visible) {

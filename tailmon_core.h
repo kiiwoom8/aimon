@@ -353,7 +353,23 @@ int tm_core_pose_key(TmCore *core, int pose);
  * state change). Safe to call every frame. */
 void tm_core_prepare_cue(TmCore *core, const TmCue *cue);
 
+/* Across monitors: the host tells which screens lie beside the one she is on (bit 0 left, bit 1 right; 0 none, the
+ * default and the phone). With roaming on she sometimes walks to the edge facing one; tm_core_take_cross() then
+ * returns -1 / 1 once (0 otherwise): the host plays the teleport (tm_core_leave), moves her onto that screen's
+ * work area when she is gone and calls tm_core_arrive(core, 0) after a 1 (she walked off the right edge: in at the new screen's left edge) or
+ * tm_core_arrive(core, 1) after a -1. */
+void tm_core_set_neighbors(TmCore *core, int mask);
+int tm_core_take_cross(TmCore *core);
+
 /* Events. */
+/* The user is away (no input for a while, screen locked, display off) or back. Away: she settles and sleeps (a nap
+ * that does not end while it lasts). Back: she wakes (or gets up) and greets once with the happy reaction. */
+void tm_core_user_away(TmCore *core, int away);
+/* For a host that does not tick while the user is away (the phone with its screen off): the user is back after
+ * away_ms. Under 30 s nothing happens; from 2 minutes she is found in deep sleep; then she wakes and greets once. */
+void tm_core_user_back(TmCore *core, uint32_t away_ms);
+/* Nonzero while she lies asleep or resting (the phone's widget says so). */
+int tm_core_sleeping(const TmCore *core);
 void tm_core_command(TmCore *core, int command, uint32_t posted_tick);
 void tm_core_react(TmCore *core, int reaction);
 void tm_core_press(TmCore *core, int32_t x, int32_t y, int routed);

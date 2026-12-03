@@ -48,6 +48,12 @@ jobs:
           set -o pipefail
           ./core_sim --touch | tail -2 && ./core_sim --touch --face-right | tail -2
 
+      # Away and back (she sleeps while the user is away, greets once on return) and the walk to a screen's edge (tools/away_sim.c).
+      - name: Away and monitors test
+        run: |
+          gcc -std=gnu11 -O1 -I. -o away_sim tools/away_sim.c tailmon_core.c -lz -lm
+          ./away_sim
+
       # Every shipped pack (assets/species/packs.list) in species mode (docs/SPECIES.md 8): 3 simulated hours with holds
       # and taps, every clip played in order, no pose pops, every hub reached (tools/species_sim.c, the zlib pack).
       - name: Species brain test

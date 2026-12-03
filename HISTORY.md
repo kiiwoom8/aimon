@@ -3719,6 +3719,29 @@ it landed, and it stayed light on Kim's dark desktop.
 - Lesson: a pressable item needs four states drawn apart (rest, hover, pressed, keyboard focus), and a click fires
   only on a release over the item the press started on.
 
+### Away, back and across monitors (2026-12-04)
+
+Kim asked for an ideas list to be implemented ("implement all"); this is the pet-behaviour part.
+
+- **Away and back (PC and phone)**: the core has `tm_core_user_away(away)`. Away: the next behaviour choice is a nap
+  (`pick_behaviour` forces `DO_NAP`, `wait_to_roam` shortens its pause to 1.5 s, the nap and the rest do not end by
+  themselves, `PET_NAP` ends only on the user's return). Back: the nap wakes at its next breath seam (a rest gets up), and
+  `greet_now` plays the menu reaction (species `happy`, the clip a tap on the menu uses) once; a greeting not shown within
+  20 s is dropped. The PC (`secretary.c user_away_step`, every 500 ms on the UI thread) calls it for a locked session
+  (`input_session_away`), a display that is off (`input_screen_on`) and 5 minutes without input (`GetLastInputInfo`, the
+  presence code's `TP_IDLE_CLAIM_MS`); no hook is involved.
+- **Across monitors**: `tm_core_set_neighbors(mask)` (the PC updates it every second from the monitor layout:
+  `neighbor_screen`, the work area beyond that edge with the most vertical overlap) lets roaming pick `DO_CROSS` (weight 4): a
+  walk (kind 5) to the edge facing the neighbour; `arrive` then reports it (`tm_core_take_cross`, only with roaming on) and
+  `secretary.c monitor_step` plays the teleport (`tm_core_leave`), sets her down on the other screen at the same fraction of
+  its height (`move_to_neighbor`, `tm_core_arrive(0 or 1)`, DPI change handled by `update_monitor`). Screens that touch and
+  screens that do not take the same path (the teleport effect). The phone has no neighbours.
+- **Checked**: MinGW.org GCC 6.3 `-Werror`; `tools/away_sim.c` (12 seeds: asleep within 2 minutes of going away and still
+  asleep after 20, woke and greeted exactly once on return; 6 seeds walked to an edge within 2 hours, none without
+  neighbours); `species_sim` and `core_sim` still pass. Not seen live on a second monitor: this PC has one.
+- Design note: the core must not guess "away" from the pointer alone (the pointer stays still while someone reads); the host
+  says it, and the greeting waits for the nap's breath seam instead of cutting the lying drawing.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3947,6 +3970,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 186 | 119de5a | 12-03 | Aimon | Android CI streams the emulator's logcat to a file during the tests (kept as an artifact on a failure) and prints the host's memory and out-of-memory kills: runs 57 and 58 lost the emulator in `PairingTest`, right after `KeyboardTest` had a keyboard up, with nothing in any log | Android CI runs 57-58 |
 | 187 | 85658e1 | 12-03 | Aimon | `AGENTS.md` (agent rules: the keyboard hook, UI Automation, builds, Git) committed as another session left it | Kim: "if new files were created it's from another session. always apply those too" |
 | 188 | This commit | 12-04 | Aimon | A modern bubble on PC and phone (the web page's look, dark mode, a tail in the outline, letter avatars, hover / press / focus states, pop from the tail, flick, haptics); menus follow dark mode; `tools/bubble_preview.c` | Kim: "modernize chat bubble and it's behavior", "improve every ui reactions and styles" |
+| 189 | This commit | 12-04 | Aimon | Away and back: `tm_core_user_away`, she sleeps while the user is away (locked, display off, 5 min idle) and greets once on return; across monitors: roaming sometimes walks her to the edge and teleports her onto the next screen (`tm_core_set_neighbors` / `tm_core_take_cross`, `monitor_step`); `tools/away_sim.c` | Kim: "implement all" (pet behaviour ideas) |
 
 ## 5. Lessons learned: rules not to break
 

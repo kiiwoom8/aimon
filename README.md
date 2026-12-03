@@ -571,6 +571,7 @@ her tail before lying down, and may shake her head after scratching or being
 carried. A pointer darting near her makes her watch it and, when she is
 playful, crouch, wiggle her hindquarters and pounce. She may chatter at a
 pointer above her. A pointer resting nearby gets a slow blink or a roll.
+When you go away she settles and sleeps: five minutes without input, a locked session or the display going off (the phone: its screen off for a while) is away, and she lies down and sleeps until you are back. The first input, the unlock or the screen turning on wakes her and she greets you once with her happy reaction. With more than one monitor and roaming on, she sometimes walks to the edge of her screen that has another beside it and teleports in at that screen's near edge (**이동 멈춤** stops it; the bubble's **다음 화면** stays).
 She can pivot while seated to face a pointer behind her, or walk up to one
 that has rested a while, stop short and rub her cheek. Looking,
 sniffing and grooming stay more common than hops and tricks. A stretch or

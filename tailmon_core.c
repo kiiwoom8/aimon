@@ -104,7 +104,7 @@ enum { REACT_NONE, REACT_CLICK, REACT_MENU, REACT_LAND };
 enum { PET_WAIT, PET_TURN, PET_WALK, PET_SETTLE, PET_NAP, PET_GROOM, PET_STRETCH, PET_YAWN,
        PET_REST, PET_WAKE, PET_LOOK, PET_RISE };
 enum { DO_WALK, DO_GROOM, DO_REST, DO_NAP, DO_LOOK, DO_STRETCH, DO_YAWN, DO_STILL,
-       DO_EXPLORE, DO_SCAMPER, DO_APPROACH, DO_FACE, DO_COUNT };
+       DO_EXPLORE, DO_SCAMPER, DO_APPROACH, DO_FACE, DO_CROSS, DO_COUNT };
 
 typedef struct {
     unsigned first, count;
@@ -231,6 +231,12 @@ struct TmCore {
     DWORD command_started;
     DWORD last_yawn;
     DWORD last_activity;
+    int neighbors;       // bit 0: a screen to the left of this one, bit 1: to the right (host sets it)
+    int cross_want;      // the edge she is walking to (-1 left, 1 right)
+    int cross_dir;       // she reached that edge: the host moves her over (tm_core_take_cross)
+    BOOL away;           // the user is away (idle, locked, display off): she settles and sleeps
+    BOOL greet;          // the user came back: wake, then greet once
+    DWORD greet_until;   // a greeting not yet shown by then is dropped
     int interest, last_behaviour;
     DWORD ignore_until, last_reacted, last_nap_end;
     int planned_behaviour;
@@ -1349,7 +1355,16 @@ static BOOL finishing_idle_gesture(TmCore *c, DWORD now)
 static void wait_to_roam(TmCore *c, DWORD now, DWORD delay)
 {
     c->pet_motion.state = PET_WAIT;
+    if (c->away && delay > 1500) delay = 1500;   // the user left: go and sleep soon
     c->pet_motion.next = now + delay;
+}
+
+// The user is back: the one greeting, the drawn "happy" reaction (menu reaction), once she is free.
+static void greet_now(TmCore *c, DWORD now)
+{
+    c->greet = FALSE;
+    wait_to_roam(c, now, 3000);
+    react(c, REACT_MENU);
 }
 
 static void start_state(TmCore *c, DWORD now, int state)
@@ -1458,12 +1473,17 @@ static void start_walk(TmCore *c, DWORD now)
     int top = c->work.top + (c->work.bottom - c->work.top) * 2 / 5;
     int bottom = c->work.bottom - tm_layout_height(c) - margin;
     int direction = random_below(c, 2) ? 1 : -1;
-    int x = clamp(c->anchor.x + direction * distance, left, right);
+    int x;
     BOOL stay_low = random_below(c, 3) != 0;
     int y_drift = (int)random_below(c, stay_low ? 111 : 271) - (stay_low ? 55 : 135);
     BOOL approach = c->pet_motion.walk_kind == 3 && c->mood.known;
     int dy;
 
+    if (c->pet_motion.walk_kind == 5) {   // to the edge of the screen the next one lies beyond
+        direction = c->cross_want;
+        distance = tm_px(c, 100000);
+    }
+    x = clamp(c->anchor.x + direction * distance, left, right);
     if (approach) {
         // Walk up to a resting pointer and sit a little short of it, on her
         // own side, so it never ends up over her (and a click there still
@@ -1471,7 +1491,7 @@ static void start_walk(TmCore *c, DWORD now)
         POINT pc = pet_center(c);
         int side = c->mood.pointer.x < pc.x ? 1 : -1;
         x = clamp(c->mood.pointer.x + side * tm_px(c, 170) - c->sprite.size.cx / 2, left, right);
-    } else if (abs(x - c->anchor.x) < tm_px(c, 55))
+    } else if (c->pet_motion.walk_kind != 5 && abs(x - c->anchor.x) < tm_px(c, 55))
         x = clamp(c->anchor.x - direction * distance, left, right);
     int rise = abs(x - c->anchor.x) / 4;
     dy = approach ? clamp(c->mood.pointer.y - tm_layout_height(c) * 3 / 5 - c->anchor.y, -rise, rise)
@@ -1569,6 +1589,11 @@ static void arrive(TmCore *c, DWORD now)
     c->pet_motion.then_look = FALSE;
     c->pet_motion.then_routine = c->pet_motion.then_after = 0;
     c->pet_motion.walk_kind = 0;
+    if (kind == 5) {   // at the screen's edge: the host takes her over to the next screen
+        if (c->g_cfg.secretary_roam && (c->neighbors & (c->cross_want > 0 ? 2 : 1))) c->cross_dir = c->cross_want;
+        wait_to_roam(c, now, idle_pause(c));
+        return;
+    }
     if (!routine && kind != 4) {
         switch (kind) {
         case 0: routine = roll < 15 ? RT_NOSE_SNIFF : roll < 22 ? RT_EAR_RADAR : roll < 26 ? RT_STARGAZE : 0; break;
@@ -1595,6 +1620,7 @@ static void arrive(TmCore *c, DWORD now)
 static void after_wake(TmCore *c, DWORD now)
 {
     unsigned roll = random_below(c, 100);
+    if (c->greet) { greet_now(c, now); return; }
     drive(c, &c->mood.groom, 30);
     drive(c, &c->mood.curiosity, 15);
     if (roll < 70) stretch_now(c, now, TRUE);
@@ -1764,10 +1790,12 @@ static void pick_behaviour(TmCore *c, DWORD now, BOOL hovered)
     DWORD user_idle = now - c->last_activity;
     BOOL slept_lately = c->last_nap_end && now - c->last_nap_end < 240000;
     BOOL roam = c->g_cfg.secretary_roam && c->extra_ready[SECRETARY_MOVEMENT];
-    BOOL planned = c->planned_behaviour >= 0 && c->planned_behaviour < DO_COUNT;
+    BOOL planned;
     double sleepy = sleepiness(c), w[DO_COUNT] = {0};
     int i, pick = DO_STILL;
 
+    if (c->away) c->planned_behaviour = DO_NAP;   // the user is away: settle and sleep
+    planned = c->planned_behaviour >= 0 && c->planned_behaviour < DO_COUNT;
     if (planned) {
         pick = c->planned_behaviour;
     } else {
@@ -1781,6 +1809,7 @@ static void pick_behaviour(TmCore *c, DWORD now, BOOL hovered)
             if (c->mood.energy > 40) w[DO_SCAMPER] = 2 + c->mood.play * c->mood.energy * c->mood.activity / 2500;
             if (approach_ok(c, now, user_idle)) w[DO_APPROACH] = 10 + c->mood.curiosity / 8 + c->mood.social / 8;
         }
+        if (roam && !hovered && c->neighbors && c->mood.energy > 25 && !c->cross_dir) w[DO_CROSS] = 4;
         if (c->g_cfg.secretary_play && face_ok(c, now, hovered)) w[DO_FACE] = 6 + c->mood.social / 8 + c->mood.curiosity / 20;
         if (c->extra_ready[SECRETARY_REST]) {
             w[DO_GROOM] = 7 + c->mood.groom / 7;
@@ -1824,6 +1853,16 @@ static void pick_behaviour(TmCore *c, DWORD now, BOOL hovered)
         } else
             drive(c, &c->mood.curiosity, pick == DO_WALK ? -25 : -20);
         if (pick == DO_APPROACH) drive(c, &c->mood.social, -10);
+        start_walk(c, now);
+        break;
+    case DO_CROSS:
+        if (!roam || !c->neighbors) {
+            wait_to_roam(c, now, idle_pause(c));
+            break;
+        }
+        c->cross_want = c->neighbors == 3 ? (random_below(c, 2) ? 1 : -1) : c->neighbors == 2 ? 1 : -1;
+        c->pet_motion.walk_kind = 5;
+        drive(c, &c->mood.curiosity, -20);
         start_walk(c, now);
         break;
     case DO_FACE:
@@ -1928,9 +1967,9 @@ static void advance_pet(TmCore *c, DWORD now, POINT pointer)
             c->pet_motion.then_routine = watch_routine(c);
             return;
         }
-        if (elapsed >= c->pet_motion.duration) {
-            // The sleepier she is, the likelier the loaf becomes a nap.
-            if (random_below(c, 100) < 35 + 50 * sleepiness(c)) start_nap(c, now, TRUE);
+        if (elapsed >= c->pet_motion.duration || (c->greet && elapsed > groom_at)) {
+            // The sleepier she is, the likelier the loaf becomes a nap; one who got up for the user's return rises.
+            if (c->away || (!c->greet && random_below(c, 100) < 35 + 50 * sleepiness(c))) start_nap(c, now, TRUE);
             else start_state(c, now, PET_RISE);
         }
         return;
@@ -1940,13 +1979,15 @@ static void advance_pet(TmCore *c, DWORD now, POINT pointer)
             unsigned watch = c->pet_motion.then_routine;
             c->pet_motion.then_routine = 0;
             // Up to watch something, or the stretch cats give on getting up.
+            if (c->greet) { greet_now(c, now); return; }
             if (watch && idle_then(c, now, watch, -1)) return;
             if (random_below(c, 100) < 35) stretch_now(c, now, FALSE);
             else wait_to_roam(c, now, idle_pause(c));
         }
         return;
     case PET_NAP:
-        if (elapsed >= c->pet_motion.duration && (elapsed - c->pet_motion.clip_ms) % SLEEP_BREATH_MS < 100) {
+        if (((elapsed >= c->pet_motion.duration && !c->away) || (c->greet && elapsed >= c->pet_motion.clip_ms)) &&
+            (elapsed - c->pet_motion.clip_ms) % SLEEP_BREATH_MS < 100) {
             start_state(c, now, PET_WAKE);
             c->last_nap_end = now;
         } else if ((LONG)(now - (c->pet_motion.twitch_at + SLEEP_BREATH_MS)) >= 0) {
@@ -1976,6 +2017,8 @@ static void advance_pet(TmCore *c, DWORD now, POINT pointer)
         if ((LONG)(now - c->pet_motion.next) >= 0) c->pet_motion.next = now + 1500;
         return;
     }
+    if (c->greet && (LONG)(now - c->greet_until) >= 0) c->greet = FALSE;
+    if (c->greet && !c->away && !finishing_idle_gesture(c, now)) { greet_now(c, now); return; }
     if (finishing_idle_gesture(c, now) || respond_to_pointer(c, now, hovered)) return;
     if ((LONG)(now - c->pet_motion.next) < 0) return;
     pick_behaviour(c, now, hovered);
@@ -3089,6 +3132,51 @@ void tm_core_command(TmCore *c, int command, uint32_t posted_tick)
 {
     (void)posted_tick;
     tm_post_command(c, command);
+}
+
+void tm_core_set_neighbors(TmCore *c, int mask)
+{
+    c->neighbors = mask & 3;
+}
+
+int tm_core_take_cross(TmCore *c)
+{
+    int dir = c->cross_dir;
+    c->cross_dir = 0;
+    return dir;
+}
+
+void tm_core_user_away(TmCore *c, int away)
+{
+    DWORD now = tm_animation_now(c);
+    if (!away == !c->away) return;
+    c->away = away ? TRUE : FALSE;
+    if (away) {
+        c->greet = FALSE;
+        if (c->pet_motion.state == PET_WAIT) c->pet_motion.next = now;   // choose at once (a nap, see pick_behaviour)
+    } else {
+        c->greet = TRUE;
+        c->greet_until = now + 20000;
+        c->last_activity = now;
+    }
+}
+
+void tm_core_user_back(TmCore *c, uint32_t away_ms)
+{
+    DWORD now = tm_animation_now(c);
+    if (away_ms < 30000) return;   // a glance away: no greeting
+    if (away_ms >= 120000 && c->pet_motion.state != PET_NAP && !c->saying_goodbye) {
+        // she slept while the host did not tick: in deep sleep already (the lying-down clip is over)
+        start_nap(c, now, FALSE);
+        c->pet_motion.started = now - c->pet_motion.clip_ms - 1000;
+    }
+    c->away = TRUE;
+    tm_core_user_away(c, 0);
+}
+
+int tm_core_sleeping(const TmCore *c)
+{
+    return c && (c->pet_motion.state == PET_NAP || c->pet_motion.state == PET_REST);
 }
 
 void tm_core_react(TmCore *c, int reaction)
