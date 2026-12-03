@@ -23,8 +23,8 @@ import java.util.ArrayList;
 
 /* Sending a file from this phone (docs/SERVER.md "Parcels"): Android's share sheet (Share -> 아이몬으로 보내기: one or
    several files) and the bubble's 파일 보내기 (the system picker; a service cannot get a result, so this activity asks).
-   It collects up to ten files, asks `whoami` for the other devices of the account (none: a toast; one: it goes to that one;
-   several: a list), then hands the files to TailmonService, which sends them one after another with the pet carrying the
+   It collects up to ten files, asks `whoami` for the other devices of the account (none: a toast; one from the bubble's picker:
+   it goes to that one; otherwise a list, so a share started by another app never sends without a tap), then hands the files to TailmonService, which sends them one after another with the pet carrying the
    last one. The files go to the service in a ClipData with the read grant, so the service may read them after this
    activity has finished. Only content addresses are taken (a file: address could be this app's own files). */
 public final class ParcelActivity extends Activity {
@@ -33,6 +33,7 @@ public final class ParcelActivity extends Activity {
 
     private final ArrayList<Uri> uris = new ArrayList<>();
     private boolean tooMany;
+    private boolean picked;   // the bubble's picker (this app's own way in): one other device takes the files without asking
     private AlertDialog dialog;
 
     /** the bubble's 파일 보내기: the system picker, then the same way on as a share */
@@ -51,6 +52,7 @@ public final class ParcelActivity extends Activity {
         Intent in = getIntent();
         String action = in == null ? null : in.getAction();
         if (PICK.equals(action)) {
+            picked = true;
             if (state != null) return;   // recreated while the picker was up: its result still comes
             Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
                     .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
@@ -142,8 +144,8 @@ public final class ParcelActivity extends Activity {
                 if (isFinishing() || isDestroyed()) return;
                 if (error != null) { Toast.makeText(app, error, Toast.LENGTH_LONG).show(); finish(); }
                 else if (others.isEmpty()) { Toast.makeText(app, Tx.t("P_NO_DEVICE"), Toast.LENGTH_LONG).show(); finish(); }
-                else if (others.size() == 1) send(others.get(0)[0]);
-                else choose(others);
+                else if (others.size() == 1 && picked) send(others.get(0)[0]);
+                else choose(others);   // a share always asks, even with one device: another app may start this activity
             });
         }, "aimon-parcel-who").start();
     }
