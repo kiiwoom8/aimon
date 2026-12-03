@@ -33,7 +33,7 @@ const env = vm.createContext({
     newBlob: text => ({ getBytes: () => Buffer.from(text) })
   }
 });
-for (const file of ['Code', 'Community'])
+for (const file of ['Code', 'Community', 'Ops'])
   vm.runInContext(readFileSync(new URL('../server/' + file + '.js', import.meta.url), 'utf8'), env);
 
 function session(account, email, ch) {

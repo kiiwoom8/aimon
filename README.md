@@ -783,10 +783,17 @@ signed in with Google) has five tabs, a bottom tab bar on a phone: **내 아이�
 전투력, stat points, every pet the account owns with 데려오기 and naming), **상점** (coins, items, 코인 내역), **PvP** (rating and
 record; battles open later), **모듈** (the built-in modules, the installed community modules and the community
 directory) and **설정** (아이몬: 크기, 자유 이동, 놀이; 내 기기 with 소환 for every device and the menus of this kind of device; the
-account). It shows only what the device it runs on can use: on a phone no PC menus and no PC-only module settings (Vim, 키보드 잠금,
+account: 진단 보고서, 내 데이터 받기, 계정 삭제, and 운영 for the owner). It shows only what the device it runs on can use: on a phone no PC menus and no PC-only module settings (Vim, 키보드 잠금,
 the record hotkey, the pointer), on a PC no phone menus. Messages show as a
 short notice at the bottom that goes away by itself. In Korean the app and its pages say **아이몬**; the Android app's
 name follows the phone's language (아이몬 in Korean, Aimon otherwise).
+
+**진단 보고서** (설정): off by default and asked once. When it is on, a crash (where it happened) and a summary of how long
+frames took go from the PC and the phone to Aimon's own server, a few KB per device, deleted after 30 days; no names, addresses,
+screens or typed text. **내 데이터 받기** downloads everything the server keeps for the account as a JSON file; **계정 삭제**
+(type 계정 삭제) removes the account, its Aimons, coins, devices and sign-ins from the server and signs every device out.
+The privacy policy is at https://aimon-132-145-120-208.sslip.io/privacy.html, linked from the sign-in screen and 설정.
+[Server: operations](docs/SERVER.md#operations-since-2026-12-04)
 
 ### Coins and the shop
 

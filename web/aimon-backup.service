@@ -1,0 +1,17 @@
+# Aimon backup (web/aimon-ops.py backup, docs/SERVER.md "Operations"): one signed dump of every account document and the
+# coin ledger from the Apps Script server into /var/backups/aimon. Installed by web/vm_setup.sh and tools/deploy_web.sh.
+[Unit]
+Description=Aimon backup of the account documents
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+ExecStart=/usr/bin/python3 /opt/aimon/aimon-ops.py backup
+TimeoutStartSec=600
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/backups/aimon /var/lib/aimon

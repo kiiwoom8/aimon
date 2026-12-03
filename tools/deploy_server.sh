@@ -44,6 +44,21 @@ for line in open(sys.argv[1], encoding="utf-8"):
     if e: hs.append(hashlib.sha256(e.encode("utf-8")).hexdigest())
 print(json.dumps(hs))' "$ADMINS_FILE")
 fi
+# The VM's backup secret (Ops.js, docs/SERVER.md "Operations"): made once, kept in ~/.config/aimon/backup-secret, written
+# into server/secret.js as BACKUP_SECRET and installed on the VM by tools/deploy_web.sh. Never in git. The owner's address
+# (the first line of the admins file) is the contact the admin view and the privacy page show: CONTACT_EMAIL.
+BACKUP_FILE="$HOME/.config/aimon/backup-secret"
+if [ ! -s "$BACKUP_FILE" ]; then
+  "$PY" -c 'import secrets; print(secrets.token_hex(32))' > "$BACKUP_FILE"
+  chmod 600 "$BACKUP_FILE" 2>/dev/null || true
+  echo "made $BACKUP_FILE (the VM gets it from tools/deploy_web.sh)"
+fi
+BACKUP_SECRET=$(tr -d ' 
+' < "$BACKUP_FILE")
+[[ "$BACKUP_SECRET" =~ ^[0-9a-f]{64}$ ]] || { echo "$BACKUP_FILE: expected 64 hex digits" >&2; exit 1; }
+CONTACT=""
+[ -s "$ADMINS_FILE" ] && CONTACT=$(grep -v '^[[:space:]]*$' "$ADMINS_FILE" | head -1 | tr -d ' 
+' | tr 'A-Z' 'a-z')
 # the API uses only PropertiesService, CacheService, LockService, Utilities, ContentService and HtmlService
 if grep -nE '\b(UrlFetchApp|SpreadsheetApp|DriveApp|GmailApp|MailApp|DocumentApp|SlidesApp|FormApp|CalendarApp|ContactsApp|ScriptApp|Session|Jdbc|BigQuery|Drive)\b' \
      "$ROOT"/server/*.js "$ROOT"/server/*.html; then
@@ -55,13 +70,18 @@ fi
 node "$ROOT/tools/presence_test.mjs"
 node "$ROOT/tools/community_test.mjs"
 node "$ROOT/tools/aimon_name_test.mjs"
+node "$ROOT/tools/ops_test.mjs"
 node "$ROOT/tools/pet_settings_test.mjs"
 node "$ROOT/tools/relay_rules_test.mjs" 200
 "$PY" -X utf8 "$ROOT/tools/relay_test.py"
 node "$ROOT/tools/battle_test.mjs"
 for d in server-login server; do
   echo "var LOGIN_SECRET = '$SECRET';" > "$ROOT/$d/secret.js"
-  if [ "$d" = server ]; then echo "var ADMIN_HASHES = $ADMIN_HASHES;" >> "$ROOT/$d/secret.js"; fi
+  if [ "$d" = server ]; then
+    echo "var ADMIN_HASHES = $ADMIN_HASHES;" >> "$ROOT/$d/secret.js"
+    echo "var BACKUP_SECRET = '$BACKUP_SECRET';" >> "$ROOT/$d/secret.js"
+    echo "var CONTACT_EMAIL = '$CONTACT';" >> "$ROOT/$d/secret.js"
+  fi
   (cd "$ROOT/$d" && $CLASP push --force)
 done
 (cd "$ROOT/server-login" && $CLASP deploy --deploymentId "$LOGIN_DEPLOYMENT" --description "$DESC")

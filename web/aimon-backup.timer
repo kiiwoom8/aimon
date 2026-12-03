@@ -1,0 +1,11 @@
+# Daily at 19:10 UTC (04:10 in Korea); a run missed while the VM was off happens at the next start.
+[Unit]
+Description=Daily Aimon backup
+
+[Timer]
+OnCalendar=*-*-* 19:10:00 UTC
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

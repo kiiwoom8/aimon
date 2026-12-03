@@ -80,10 +80,11 @@ function doGet(e) {
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
 
-var PUBLIC_ = { hello: 1, loginStart: 1, loginDone: 1, loginPoll: 1, grant: 1 };   // grant: signed with the secret
+var PUBLIC_ = { hello: 1, loginStart: 1, loginDone: 1, loginPoll: 1, grant: 1,   // grant: signed with the secret
+                backupDump: 1, backupRestore: 1, opsStatus: 1 };   // signed with BACKUP_SECRET (Ops.js): the VM's backups
 var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim: 1, send: 1, renew: 1, presence: 1,
                 release: 1, summon: 1, webCode: 1, shop: 1, buy: 1, allocate: 1,
-                aimons: 1, select: 1, name: 1, adminSet: 1, adminAdd: 1 };
+                aimons: 1, select: 1, name: 1, adminSet: 1, adminAdd: 1, report: 1 };
 var UNSIGNED_OK_ = { whoami: 1, forget: 1 };   // a device of an account without a Google address may only do these
 var GONE_ = { register: 1, pairJoin: 1, pairCode: 1 };
 
@@ -202,11 +203,12 @@ function dropDevice_(aid, id) {
   var acct = read_('a:' + aid);
   if (!acct || !acct.devs[id]) return;
   props_().deleteProperty('d:' + acct.devs[id].k);
+  props_().deleteProperty(reportKey_(aid, id));
   delete acct.devs[id];
   if (!Object.keys(acct.devs).length) {   // the last device left: the account and its documents go
     var p = props_();
     p.getKeys().forEach(function (k) {
-      if (k === 'a:' + aid || k === 'q:' + aid || k === 'pc:' + aid || k.indexOf('o:' + aid + ':') === 0) p.deleteProperty(k);
+      if (k === 'a:' + aid || k === 'q:' + aid || k === 'pc:' + aid || k.indexOf('o:' + aid + ':') === 0 || k.indexOf('r:' + aid + ':') === 0) p.deleteProperty(k);
     });
     if (acct.email && p.getProperty(googleKey_(acct.email)) === aid) p.deleteProperty(googleKey_(acct.email));
     return;
@@ -398,6 +400,21 @@ function presenceWrite_(me, change) {
 
 var API_ = {
   hello: function () { return { server: 'aimon', version: A.VERSION, now: Date.now() }; },
+
+  /* ---- operations (Ops.js): the VM's signed backup, restore and status; a device's opt-in report ---- */
+  backupDump: function (me, ts, sig) { opsVerify_(['backup', String(ts)], ts, sig); return backupDump_(); },
+  backupRestore: function (me, ts, aid, propsJson, sig) {
+    aid = String(aid || ''); propsJson = String(propsJson || '');
+    if (propsJson.length > OPS_.RESTORE_MAX) throw new Error('invalid_argument: too large');
+    opsVerify_(['restore', String(ts), aid, opsDigest_(propsJson)], ts, sig);
+    return backupRestore_(aid, propsJson);
+  },
+  opsStatus: function (me, ts, text, sig) {
+    text = String(text || '');
+    opsVerify_(['status', String(ts), opsDigest_(text)], ts, sig);
+    return opsStatusPut_(text);
+  },
+  report: function (me, t, build, text) { return reportAdd_(me, String(t || ''), build, text); },
 
   /* ---- Google sign-in: loginStart -> the device opens `url` in a browser -> the sign-in page (running as the
      Google user) signs the address -> loginDone -> the device's loginPoll gets its key for that Google account ---- */
@@ -684,7 +701,7 @@ var API_ = {
  * (Script Properties are small; the formal service keeps all of them). Clients and the web page only ask: put
  * refuses wallet, ledger, inventory and catalog, and stats change only through allocate and the shop. */
 
-var SERVER_DOCS_ = { wallet: 1, ledger: 1, inventory: 1, catalog: 1, aimons: 1 };
+var SERVER_DOCS_ = { wallet: 1, ledger: 1, inventory: 1, catalog: 1, aimons: 1, reports: 1 };
 
 /* The Aimons a player owns (docs/SPECIES.md 3, 4.1): a starter Nyamo for every account plus pets bought as eggs in the
    shop, and the admin's own additions. Data lives in assets/species/<line>/species.json; this table is only the
@@ -1405,6 +1422,7 @@ function status_(aid) {
     modules: modules_(aid),
     petSettings: petSettings_(aid),
     slotsSeq: slotsSeq_(aid),
+    reports: reportsState_(aid),
     aimon: activePet_(aid),
     devices: devices
   };
@@ -1531,6 +1549,36 @@ var WEB_ = {
     });
     return status_(s.a);
   },
+
+  /* the opt-in crash and performance reports (document `reports`, Ops.js): on = 0/1, asked = the page asked once */
+  setReports: function (token, a) {
+    var s = webSession_(token), on = Number(a[0]) === 1 ? 1 : 0;
+    locked_(function () {
+      var n = bump_(s.a);
+      write_(docKey_(s.a, 'reports'), { seq: n, value: { on: on, asked: 1 }, at: Date.now(), by: 'web' });
+    });
+    return status_(s.a);
+  },
+
+  /* the page asked once and the user closed it without choosing: keeps reports off, does not ask again */
+  reportsAsked: function (token) {
+    var s = webSession_(token), cur = reportsState_(s.a);
+    if (cur.asked) return status_(s.a);
+    locked_(function () {
+      var n = bump_(s.a);
+      write_(docKey_(s.a, 'reports'), { seq: n, value: { on: cur.on, asked: 1 }, at: Date.now(), by: 'web' });
+    });
+    return status_(s.a);
+  },
+
+  /* 내 데이터 받기: everything the server keeps for the account */
+  exportData: function (token) { return accountExport_(webSession_(token).a); },
+
+  /* 계정 삭제: the typed phrase, then the account, its documents, devices and sessions go */
+  deleteAccount: function (token, a) { return accountDelete_(webSession_(token).a, a[0]); },
+
+  /* admin only: the VM's status and the reports (docs/SERVER.md "Operations") */
+  adminOps: function (token) { return adminOpsView_(webSession_(token).a); },
 
   /* the 바로가기 document for the page's editor: {seq, value: {slots, updated, by, v} | null} */
   slots: function (token) {

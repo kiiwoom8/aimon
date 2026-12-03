@@ -3,8 +3,9 @@
 # Caddy from Ubuntu's archive, ports 80 and 443 open in the VM's own firewall (OCI images reject everything but SSH
 # in iptables; the VCN security list needs the same two ingress rules), /var/www/aimon owned by ubuntu so
 # tools/deploy_web.sh can copy into it, web/Caddyfile, and the relay (web/relay.py as /opt/aimon/relay.py, run by the
-# systemd unit web/aimon-relay.service; docs/SERVER.md "Relay"). Run on the VM, with the three files copied beside each
-# other: bash vm_setup.sh /path/to/Caddyfile   (relay.py and aimon-relay.service are taken from the Caddyfile's folder)
+# systemd unit web/aimon-relay.service; docs/SERVER.md "Relay"), and the operations (aimon-ops.py, the backup and health
+# units and timers). Run on the VM, with the files of web/ copied beside each other: bash vm_setup.sh /path/to/Caddyfile
+# (everything else is taken from the Caddyfile's folder)
 set -euo pipefail
 CADDYFILE=${1:?usage: vm_setup.sh Caddyfile}
 HERE=$(cd "$(dirname "$CADDYFILE")" && pwd)
@@ -24,6 +25,16 @@ cmp -s "$HERE/relay.py" /opt/aimon/relay.py || { sudo install -o ubuntu -g ubunt
 cmp -s "$HERE/aimon-relay.service" /etc/systemd/system/aimon-relay.service ||
   { sudo install -m 644 "$HERE/aimon-relay.service" /etc/systemd/system/aimon-relay.service; sudo systemctl daemon-reload; changed=1; }
 sudo systemctl enable aimon-relay >/dev/null 2>&1
+# operations (web/aimon-ops.py, docs/SERVER.md "Operations"): the program, its folders, the backup and health timers.
+# The backup secret (/etc/aimon/backup-secret, 64 hex, mode 600) comes from tools/deploy_web.sh.
+sudo install -d -o ubuntu -g ubuntu -m 700 /var/backups/aimon /var/lib/aimon
+sudo install -d -m 755 /etc/aimon
+sudo install -o ubuntu -g ubuntu -m 755 "$HERE/aimon-ops.py" /opt/aimon/aimon-ops.py
+for u in aimon-backup.service aimon-backup.timer aimon-health.service aimon-health.timer; do
+  sudo install -m 644 "$HERE/$u" /etc/systemd/system/$u
+done
+sudo systemctl daemon-reload
+sudo systemctl enable --now aimon-backup.timer aimon-health.timer >/dev/null 2>&1
 if [ "$changed" = 1 ] || ! systemctl is-active --quiet aimon-relay; then sudo systemctl restart aimon-relay; fi
 sudo install -m 644 "$CADDYFILE" /etc/caddy/Caddyfile
 sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile

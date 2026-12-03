@@ -3,7 +3,9 @@
 # page"), then checks the live page answers with this build. tools/deploy_server.sh runs it after the API deploy, so the
 # page never calls a server function that is not live yet; run it alone for a page-only change. It also installs the
 # relay (web/relay.py, web/aimon-relay.service, web/Caddyfile; docs/SERVER.md "Relay") and restarts or reloads each only
-# when it changed, then checks https://.../relay/ping. The first time on a VM without the relay, run web/vm_setup.sh.
+# when it changed, then checks https://.../relay/ping. The same run installs the VM's operations (web/aimon-ops.py and its backup
+# and health timers, the backup secret from ~/.config/aimon/backup-secret; docs/SERVER.md "Operations"). The first time
+# on a VM without the relay, run web/vm_setup.sh.
 #   AIMON_VM      ssh target (default ubuntu@132.145.120.208)
 #   AIMON_VM_KEY  ssh key (default: the first of ~/.ssh/me_usage_oci, ~/.ssh/me_usage_oci_book)
 set -euo pipefail
@@ -31,8 +33,11 @@ scp -q -i "$KEY" -o BatchMode=yes -r "$OUT"/. "$VM:/var/www/aimon/.next/"
   mv -f index.html ../index.html; cd ..; rm -rf .next'
 # the relay and its Caddy route: copied, installed and restarted / reloaded only when different from what runs
 # (line ends: a Windows checkout has CRLF, which a systemd unit and Caddy must not get)
-for f in relay.py aimon-relay.service Caddyfile; do tr -d '\r' < "$ROOT/web/$f" > "$RT/$f"; done
-scp -q -i "$KEY" -o BatchMode=yes "$RT/relay.py" "$RT/aimon-relay.service" "$RT/Caddyfile" "$VM:/tmp/"
+OPS_FILES="aimon-ops.py aimon-backup.service aimon-backup.timer aimon-health.service aimon-health.timer"
+for f in relay.py aimon-relay.service Caddyfile $OPS_FILES; do tr -d '\r' < "$ROOT/web/$f" > "$RT/$f"; done
+SECRET="$HOME/.config/aimon/backup-secret"
+if [ -s "$SECRET" ]; then tr -d ' \r\n' < "$SECRET" > "$RT/backup-secret"; else echo "WARNING: $SECRET is missing: backups on the VM will fail until deploy_server.sh makes it" >&2; fi
+scp -q -i "$KEY" -o BatchMode=yes "$RT"/* "$VM:/tmp/"
 "${SSH[@]}" "$VM" 'set -e; cd /tmp
   sudo install -d -o ubuntu -g ubuntu -m 755 /opt/aimon
   unit=0; prog=0; caddy=0
@@ -44,12 +49,28 @@ scp -q -i "$KEY" -o BatchMode=yes "$RT/relay.py" "$RT/aimon-relay.service" "$RT/
   cmp -s Caddyfile /etc/caddy/Caddyfile || { sudo caddy validate --config Caddyfile --adapter caddyfile >/dev/null
     sudo install -m 644 Caddyfile /etc/caddy/Caddyfile; caddy=1; }
   [ $caddy = 1 ] && sudo systemctl reload caddy
-  rm -f relay.py aimon-relay.service Caddyfile
+  # operations: the program, the backup secret (only ubuntu reads it), the backup and health timers
+  sudo install -d -o ubuntu -g ubuntu -m 755 /opt/aimon
+  sudo install -d -o ubuntu -g ubuntu -m 700 /var/backups/aimon /var/lib/aimon
+  sudo install -d -m 755 /etc/aimon
+  cmp -s aimon-ops.py /opt/aimon/aimon-ops.py || sudo install -o ubuntu -g ubuntu -m 755 aimon-ops.py /opt/aimon/aimon-ops.py
+  if [ -s backup-secret ]; then cmp -s backup-secret /etc/aimon/backup-secret || sudo install -o ubuntu -g ubuntu -m 600 backup-secret /etc/aimon/backup-secret; fi
+  reload=0
+  for u in aimon-backup.service aimon-backup.timer aimon-health.service aimon-health.timer; do
+    cmp -s $u /etc/systemd/system/$u || { sudo install -m 644 $u /etc/systemd/system/$u; reload=1; }
+  done
+  [ $reload = 1 ] && sudo systemctl daemon-reload
+  sudo systemctl enable --now aimon-backup.timer aimon-health.timer >/dev/null 2>&1
+  rm -f relay.py aimon-relay.service Caddyfile aimon-ops.py aimon-backup.service aimon-backup.timer aimon-health.service aimon-health.timer backup-secret
   for i in 1 2 3 4 5 6; do curl -fsS http://127.0.0.1:8787/relay/ping >/dev/null && break || sleep 1; done
   curl -fsS http://127.0.0.1:8787/relay/ping >/dev/null'
 for i in 1 2 3 4 5; do curl -fsS "${PAGE}relay/ping" 2>/dev/null | grep -q '"ok":true' && break; sleep 1; done
 curl -fsS "${PAGE}relay/ping" | grep -q '"ok":true' || { echo "the relay does not answer at ${PAGE}relay/ping" >&2; exit 1; }
 echo "relay live: ${PAGE}relay/ping"
+curl -fsS "${PAGE}privacy.html" | grep -q '<title>' || { echo "the privacy page does not answer at ${PAGE}privacy.html" >&2; exit 1; }
+"${SSH[@]}" "$VM" 'systemctl is-enabled aimon-backup.timer aimon-health.timer >/dev/null && python3 /opt/aimon/aimon-ops.py status >/dev/null' ||
+  { echo "the VM's backup and health timers are not installed" >&2; exit 1; }
+echo "operations installed on the VM (backup and health timers)"
 want=$(sha256sum "$OUT/index.html" | cut -c1-64)
 got=$(curl -fsS "$PAGE" | sha256sum | cut -c1-64) || got=none
 [ "$want" = "$got" ] || { echo "the live page differs from this build ($PAGE)" >&2; exit 1; }

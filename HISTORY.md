@@ -3761,6 +3761,29 @@ Kim asked for an ideas list to be implemented ("implement all"); this is the pet
   the long poll's presence document, the same level formula as `level_`. `SummonWidget` (the orb) is unchanged.
 - **Checked**: not built here (no Android SDK; CI builds it and runs the emulator tests on this push); the JavaScript of
   `web.html` and `Code.js` parse; `away_sim` covers `tm_core_user_back`.
+### Operations: backups, health, opt-in reports, export and deletion, a privacy page (2026-12-04)
+
+Kim: "implement all" for the operations ideas. Server `server/Ops.js`, VM `web/aimon-ops.py` + four systemd units,
+`aimon_report.c` (PC), `Reports.java` (phone), the web page's 설정 and `web/privacy.html`; the design is in docs/SERVER.md
+"Operations".
+
+- **Backups**: a daily signed dump of every account document, the ledger and the records around them from the Apps Script
+  authority to the VM's disk (14 daily, 8 weekly), a restore with a dry run (`--apply` saves the live state first) that
+  writes one account's own keys only (the server checks every key again), a 5-minute health check of the API, the web
+  page and the relay with 3 tries each, and a status file pushed to the server for the admin view. A secret of its own
+  (`BACKUP_SECRET`), so the VM cannot grant coins or sign anyone in.
+- **Reports**: the account document `reports` (`on`, `asked`), written only by the web page; the PC's crash line from the
+  run record and its frame-time buckets, the phone's uncaught exception (class and top frames, never the message) and its
+  Choreographer intervals go to `report` only while it is on; 900 characters an item, 4,200 a device, 30 days.
+- **Account**: 내 데이터 받기 (one JSON, no credentials) and 계정 삭제 (typed phrase; every key of the account, its
+  sessions and device records go, every device's next call is `auth:`, which both clients already handle).
+- **Privacy page** beside the web page, contact from the admin config at build time.
+- Checked: `tools/ops_test.mjs` (41 checks, server code in memory), `tools/ops_vm_test.py` (the VM program against a fake
+  signed server), `server_test.py` live checks, MinGW GCC 6.3 `-Werror`; the phone code was reasoned from source (no Android
+  SDK on this PC; CI builds it).
+- Lesson: a setting the PC does not know must not live in a document the PC writes whole. `put pet` from `zsync.c` replaces the
+  document, so a `reports` key in `pet` would have been erased on the PC's next sync; `reports` is a document of its own
+  (found by reading `zsync.c` before writing the server side, not shipped broken).
 
 ## 4. Complete commit log (non-merge, oldest first)
 
@@ -3992,6 +4015,9 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 188 | This commit | 12-04 | Aimon | A modern bubble on PC and phone (the web page's look, dark mode, a tail in the outline, letter avatars, hover / press / focus states, pop from the tail, flick, haptics); menus follow dark mode; `tools/bubble_preview.c` | Kim: "modernize chat bubble and it's behavior", "improve every ui reactions and styles" |
 | 189 | This commit | 12-04 | Aimon | Away and back: `tm_core_user_away`, she sleeps while the user is away (locked, display off, 5 min idle) and greets once on return; across monitors: roaming sometimes walks her to the edge and teleports her onto the next screen (`tm_core_set_neighbors` / `tm_core_take_cross`, `monitor_step`); `tools/away_sim.c` | Kim: "implement all" (pet behaviour ideas) |
 | 190 | This commit | 12-04 | Aimon | Phone: battery mode (about 30 fps on battery saver or under 20 % unplugged, 설정 → 이 폰 switch), away and back (`tm_core_user_back` after a dark screen), home-screen widget with name, level, EXP bar and where she is / what she does; `activePet_` sends exp, into, need | Kim: "implement all" (pet behaviour ideas) |
+| 191 | This commit | 12-04 | Aimon | Operations on the server and the VM: `server/Ops.js` (signed `backupDump` / `backupRestore` / `opsStatus` with `BACKUP_SECRET`, opt-in `report` and the `reports` document, `exportData`, `deleteAccount`, `adminOps`), `web/aimon-ops.py` with backup / health timers (14 daily, 8 weekly, 5-minute checks, status file), restore with a dry run, installed by `vm_setup.sh` and `deploy_web.sh`; `tools/ops_test.mjs`, `tools/ops_vm_test.py`, live checks in `server_test.py` | Kim: "implement all" |
+| 192 | This commit | 12-04 | Aimon | The web page's 설정: 진단 보고서 switch (asked once), 계정 → 내 데이터 받기 and 계정 삭제 (typed phrase), the admin-only 운영 card; `web/privacy.html` built beside the page (contact from the admin config) and linked from both sign-in screens | Kim: "implement all" |
+| 193 | This commit | 12-04 | Aimon | Opt-in reports on the clients: `aimon_report.c` (crash line from the run record, frame-time buckets) and `Reports.java` (uncaught exception, Choreographer intervals), sent only while `reports` is on | Kim: "implement all" |
 
 ## 5. Lessons learned: rules not to break
 

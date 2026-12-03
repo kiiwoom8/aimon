@@ -257,6 +257,49 @@ def main() -> int:
         gone = call("whoami", key=phone["key"])
         check("forgotten key refused", not gone.get("ok") and gone["error"].startswith("auth"))
         keys.remove(phone["key"])
+        # Operations (server/Ops.js, docs/SERVER.md "Operations"): reports are opt-in, the account can be exported and deleted
+        def web(token, fn, *args):
+            return call("web", token, fn, list(args))
+
+        wc2 = ok("webCode", key=pc["key"])
+        sess = web(None, "code", wc2["code"])
+        check("the web page signs in with the device's code", sess.get("ok") and sess["v"]["token"].startswith("ws1."), str(sess)[:200])
+        tok = sess["v"]["token"]
+        check("status says reports are off and not asked", sess["v"]["status"]["reports"] == {"on": 0, "asked": 0}, str(sess["v"]["status"].get("reports")))
+        r = call("report", "crash", "1.1.0", "exception C0000005", key=pc["key"])
+        check("a report is refused while reports are off", not r.get("ok") and "reports are off" in r["error"], str(r))
+        put = call("put", "reports", {"on": 1}, key=pc["key"])
+        check("a device cannot turn reports on", not put.get("ok") and "server only" in put["error"], str(put))
+        on = web(tok, "setReports", 1)
+        check("the web page turns reports on", on.get("ok") and on["v"]["reports"] == {"on": 1, "asked": 1}, str(on)[:200])
+        check("the device reads the setting", ok("get", "reports", key=pc["key"])["value"]["on"] == 1)
+        r = ok("report", "perf", "1.1.0", "frames=3000 p50<=17ms p95<=20ms", key=pc["key"])
+        check("a report is stored while on", r.get("stored") is True and r.get("kept") == 1, str(r))
+        adm = web(tok, "adminOps")
+        check("the admin view is refused for a non-admin", not adm.get("ok") and adm["error"].startswith("auth"), str(adm)[:200])
+        bk = call("backupDump", str(int(time.time() * 1000)), "0" * 64)
+        check("a forged backup request is refused", not bk.get("ok") and bk["error"].startswith("auth"), str(bk)[:200])
+        bsecret = os.path.expanduser("~/.config/aimon/backup-secret")
+        if os.path.exists(bsecret):
+            bs = open(bsecret, encoding="ascii").read().strip()
+            ts = str(int(time.time() * 1000))
+            dump = call("backupDump", ts, hmac.new(bs.encode(), f"backup\n{ts}".encode(), hashlib.sha256).hexdigest())
+            check("a signed backup holds this account's documents and the ledger", dump.get("ok") and dump["v"]["accounts"] >= 1 and
+                  f"o:{pc['account']}:ledger" in dump["v"]["props"] and not any(k.startswith("w:") for k in dump["v"]["props"]), str(dump)[:200])
+        exp = web(tok, "exportData")
+        check("export gives the account's documents without credentials", exp.get("ok") and exp["v"]["account"]["email"] == email and
+              "wallet" in exp["v"]["documents"] and len(exp["v"]["devices"]) == 1 and "ak1." not in json.dumps(exp["v"]), str(exp)[:200])
+        bad = web(tok, "deleteAccount", "delete")
+        check("deleting needs the typed phrase", not bad.get("ok") and bad["error"].startswith("invalid_argument"), str(bad)[:200])
+        check("the account is still there after a wrong phrase", call("whoami", key=pc["key"]).get("ok"))
+        gone_all = web(tok, "deleteAccount", "계정 삭제")
+        check("deleting the account answers", gone_all.get("ok") and gone_all["v"]["deleted"] is True, str(gone_all)[:200])
+        for who_key, nm in ((pc["key"], "pc"),):
+            w = call("whoami", key=who_key)
+            check(f"the {nm} is signed out after the account is deleted", not w.get("ok") and w["error"].startswith("auth"), str(w)[:200])
+        check("the web session is gone too", not web(tok, "status").get("ok"))
+        keys.clear()
+
     except Exception as exc:  # noqa: BLE001
         failures.append(f"exception: {exc}")
         print("FAIL exception:", exc)

@@ -1,0 +1,17 @@
+# Aimon health check (web/aimon-ops.py health, docs/SERVER.md "Operations"): the API, the web page and the relay, three tries
+# each; failures go to /var/lib/aimon/ops.log and status.json, which the web page admin view shows.
+[Unit]
+Description=Aimon health check
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+ExecStart=/usr/bin/python3 /opt/aimon/aimon-ops.py health
+TimeoutStartSec=300
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/backups/aimon /var/lib/aimon

@@ -26,6 +26,8 @@ no machine to run.
   `select`, the admin functions refused for a non-admin) and the shop (a signed grant, buying with and without enough
   coins, a double submit, `put` refused on the shop documents; about 65 checks, ~3 minutes), and removes them again. It
   posts `text/plain` with its own User-Agent, like the clients.
+- Operations (backups, health, reports, export and deletion, the privacy page): section "Operations". `tools/deploy_server.sh`
+  also makes `~/.config/aimon/backup-secret` once and writes `BACKUP_SECRET` and `CONTACT_EMAIL` into `server/secret.js`.
 - Inspect the current Windows pet with `python tools/tailmon_call.py get`. The diagnostic reads the locally registered Aimon identity.
 
 ## Accounts and devices
@@ -92,6 +94,8 @@ Apps Script answers the POST with a redirect to `script.googleusercontent.com`; 
 | `adminSet` | id, form | admin only: set (null/'' clears) a pet's fixed form; the aimons view |
 | `name` | id, name | free first name of a pet never named; the aimons view |
 | `adminAdd` | line, form, name? | admin only: add a pet with a fixed form (or an egg), make it active, free; the aimons view |
+| `report` | kind, build, text | `{stored, kept}`: an opt-in crash / perf report; refused while `reports` is off (section Operations) |
+| `backupDump`, `backupRestore`, `opsStatus` | ts, ..., sig | the VM's signed backup, restore and status calls (section Operations) |
 | `grant` | email, coins, exp, note, ts, sig | `{coins, exp}`; no key: signed by the owner (support, tests; section Shop) |
 
 Documents are per account, 1-32 characters of `a-z 0-9 _ -`, at most 8,000 characters of JSON. In use: `slots`
@@ -113,8 +117,8 @@ reads it from the long poll for its bubble's 화면 녹화 (record, record_mode,
 k = submenu; the PC publishes its private command menu as it is when it changes and every 10 minutes); `c-<kind>-<id>` (a web
 command for that device: `{item, at, n}`; the device runs it from its long poll, never from the first read after a
 start, and only when the item is in its menu and enabled). `stats` changes only through `allocate` and the shop's
-respec, `pvp` only on the server; `wallet`, `ledger`, `inventory`, `catalog` and `aimons` are written by the server only
-(`buy`, `shop`, `grant`, `select`, the admin's `adminSet` / `adminAdd`): `put` refuses all of them, and devices read
+respec, `pvp` only on the server; `wallet`, `ledger`, `inventory`, `catalog`, `aimons` and `reports` are written by the server only
+(`buy`, `shop`, `grant`, `select`, the admin's `adminSet` / `adminAdd`, the web page's `setReports`): `put` refuses all of them, and devices read
 them with `get` or hear of them in `wait`.
 
 ### Aimons (since 2026-12-02)
@@ -224,7 +228,8 @@ ones are removed when a new one starts) kept in the page's storage. The page cal
 keys are written, so a key no PC wrote yet stays each PC's own), `slots` (-> `{seq, value}`) and `setSlots` (a map of keys "1".."30" to "label | target", baseSeq; writes `v: 2`; `{stored: false, seq, value}` when the document changed since baseSeq; refuses a document over 8,000 characters), `setPet` (an object of `roam`, `play` 0/1: checked
 one by one, only the given keys are written into `pet`, the PCs' own keys stay; `size` is refused, each device keeps its
 own), `aimons` (the account's Aimons), `select` (id),
-`adminSet` (id, form) and `name` (id, name), `adminAdd` (line, form, name) for an admin, `logout`. `status` also gives `slotsSeq`, `modules`, the
+`adminSet` (id, form) and `name` (id, name), `adminAdd` (line, form, name) for an admin, `setReports` (0/1) and `reportsAsked`,
+`exportData`, `deleteAccount` (phrase), `adminOps` for an admin (section Operations), `logout`. `status` also gives `slotsSeq`, `modules`, the
 document with the defaults filled in, `petSettings` (`{roam, play}` of `pet` with the defaults), and `aimon`, the active pet.
 The page has five tabs (2026-12-03): 내 아이몬 (`home`), 상점 (`shop`), PvP (`pvp`), 모듈 (`community`), 설정 (`settings`);
 `#p=<tab>` opens one, so `#c=<code>&p=shop` opens the shop (the PC's 아이몬 계정 -> 상점). The Android app shows this page as its only screen (docs/ANDROID.md) and adds 설정 -> 이 폰 through its AimonApp bridge.
@@ -357,6 +362,98 @@ decided on the server, the shop on the web page (both apps open it there), and a
   The store also has to leave Script Properties first: payment records are kept 5 years (전자상거래법 시행령
   제6조), and deleting an account (`forget` of its last device) must not delete paid records or an unused paid
   balance. Legal steps: docs/SPECIES.md 9.
+
+## Operations (since 2026-12-04)
+
+Kim 2026-12-04: "implement all" for the operations ideas: backups and health on the Oracle VM, opt-in reports, the
+account's own data export and deletion, a privacy page. Everything stays on Aimon's own server and the VM: no third-party
+monitoring, alerting, analytics or crash service, and no alert channel (an external one needs Kim; the status is a file
+and the admin view). Code: `server/Ops.js` (the server), `web/aimon-ops.py` (the VM), `aimon_report.c` (PC),
+`Reports.java` (phone).
+
+### Backups, restore and health (the VM)
+
+- **Secret.** `BACKUP_SECRET` in `server/secret.js` (never in git): 64 hex from `~/.config/aimon/backup-secret`, which
+  `tools/deploy_server.sh` makes once and `tools/deploy_web.sh` installs on the VM as `/etc/aimon/backup-secret` (mode 600,
+  owner `ubuntu`). It is not the sign-in secret: the VM can read and restore documents, not grant coins or sign anyone in.
+  `CONTACT_EMAIL` (the first address of `~/.config/aimon/admins`) goes into `secret.js` the same way, for the admin view.
+- **Signed calls** (public, HMAC-SHA256 over lines, `ts` within 5 minutes, each signature once): `backupDump(ts, sig)`
+  with `sig` of `backup\n<ts>` -> `{v, at, count, accounts, props}` (every property of `a:` accounts, `o:` documents
+  including `wallet`, `ledger`, `aimons`, `g:` address index, `d:` device-key hashes, `q:`, `pc:`, `pay:`, `cm:`; not web
+  sessions `w:` and not reports `r:`); `backupRestore(ts, account, propsJson, sig)` with `sig` of `restore\n<ts>\n<account>\n
+  <sha256(propsJson)>` writes only that account's own keys (the server re-checks every key: `a:`, `q:`, `pc:`, `o:<id>:*`,
+  `g:` pointing at it, `d:` of its devices), under the script lock, and bumps its change number so devices hear it;
+  `opsStatus(ts, text, sig)` with `sig` of `status\n<ts>\n<sha256(text)>` stores the VM's status text (<= 6,000
+  characters, JSON) in the property `ops:status`.
+- **Program** `web/aimon-ops.py` (Python standard library, `/opt/aimon/aimon-ops.py`), run by systemd timers installed by
+  `web/vm_setup.sh` and `tools/deploy_web.sh`: `aimon-backup.timer` daily at 19:10 UTC (04:10 Korea, `Persistent`) runs
+  `backup` (3 tries; `/var/backups/aimon/daily/aimon-YYYY-MM-DD.json.gz`, mode 600, plus the week's first as
+  `weekly/aimon-YYYY-Www.json.gz`; rotation keeps 14 daily and 8 weekly); `aimon-health.timer` every 5 minutes runs
+  `health` (API `hello`, the web page and `privacy.html`, the relay ping; 3 tries 5 s apart each; a failure is logged to
+  `/var/lib/aimon/ops.log` with its count of consecutive failures, a recovery is logged too).
+- **Status.** Both write `/var/lib/aimon/status.json` (`checks`, `backup`, `backups`, `disk`, `at`) and push it to the
+  server with `opsStatus`; the web page's admin view (설정 -> 운영, shown only for an admin) reads it with `adminOps`.
+  A failing API cannot receive the push, so the file stays the truth on the VM: `python3 /opt/aimon/aimon-ops.py status`.
+- **Restore.** `aimon-ops.py restore --list`; `restore FILE` is a dry run (what the file holds per account: address,
+  devices, documents, coins, ledger entries, and how the live server differs); `restore FILE --account ID` (still a dry
+  run) and `--apply` write that account (`--all` for every account in the file). `--apply` first saves the live state as
+  `pre-restore/pre-restore-*.json.gz`. It overwrites the documents the backup has and leaves the others.
+- **Not covered.** The backups sit on the same VM as the web page: a lost instance loses them (copy `/var/backups/aimon` off the
+  VM by hand when it matters). Backups of a deleted account stay until they rotate out (at most 8 weeks): the privacy page says so.
+
+### Opt-in reports
+
+- **Setting.** The document `reports` `{on: 0|1, asked: 0|1}`: written only by the server for the web page's `setReports(on)`
+  (which also marks it asked) and `reportsAsked` (the page's one-time question closed without a yes: stays off); `put` of it
+  from a device is refused. It is a document of its own, not a key of `pet`, because the PC writes the whole `pet` document
+  and would erase an unknown key. Devices read it with `get reports` (`status` of the web page carries `reports`).
+  Default off. The web page asks once in a dialog with a plain explanation (설정 -> 진단 보고서 changes it any time).
+- **Report.** `report(kind, build, text)` from a device (authed): refused unless `on` is 1; `kind` is `crash` or `perf`;
+  `text` <= 900 characters; stored in the property `r:<account>:<device>` as `{device, kind, name, items: [{at, t, build,
+  text}]}`, at most 4,200 characters per device (oldest items go first), at most 150 devices hold reports, 12 reports per
+  device per hour, items older than 30 days dropped (on every write, and by an hourly purge). `forget` of a device and
+  the account's deletion remove them.
+- **What is sent.** PC (`aimon_report.c`): the exception code and place of a crash the run record found at the next start
+  (`crash=exception C0000005 at Aimon.exe+0x1234`), kept in `<settings>.report` until the account says yes (dropped unsent when
+  it says off), and every 6 hours a frame-time summary from the pet's frame callback (`frames`, `p50`, `p95`, `p99`,
+  `over25ms`, `over50ms`, `max`, `gaps`; intervals of 250 ms or more are rests, not slow frames; at least 3,000 frames).
+  Phone (`Reports.java`): an uncaught exception's class and the top 6 stack frames (never its message), queued in the app's
+  preferences, and the Choreographer's frame intervals the same way. The worker looks at `get reports` 90 s after start and
+  every 6 hours; off or unknown sends nothing. No names, addresses, paths, screens or typed text.
+- **Admin view.** `adminOps` (admin only) gives `{ops, reports, accounts, properties, contact, now}`; reports show the
+  device name and kind and a six-character account prefix, not an address.
+
+### Export and deletion
+
+- `exportData` (web session) -> everything the server keeps for the account as one object: `account` (id, address,
+  created), `devices` (id, kind, name, created, seen), every document under `documents` (`{seq, value, at, by}`: presence,
+  slots, pet, modules, stats, wallet, ledger, inventory, aimons, reports, device menus...), `reports`, `webSessions` (a count).
+  Device keys and the relay channel are credentials and are left out. The page downloads it as `aimon-my-data-<date>.json`.
+- `deleteAccount(phrase)` (web session): the typed phrase must be `계정 삭제`. Under the script lock it removes `a:`, `q:`, `pc:`,
+  every `o:<id>:*` document (including the owned Aimons, wallet and ledger), the reports, every device-key record `d:`, every
+  web session of the account and the address index `g:`. Every device's next call answers `auth:` (the PC drops its identity
+  and asks to sign in again, the phone clears its key and email: both existed for a `forget` of the last device), and the
+  long polls end. Left on purpose: `pay:` payment records (retention, "Paid coins"; none exist while paid coins are off)
+  and published community modules (public content, shown by a hash of the address, not the address).
+- The page's 설정 -> 계정 has 내 데이터 받기 and 계정 삭제 (a dialog that enables 삭제 only after the phrase is typed).
+
+### Privacy page
+
+`web/privacy.html` (Korean, plain) is built by `tools/build_web.py` into `privacy.html` beside the page
+(`https://aimon-132-145-120-208.sslip.io/privacy.html`, served by the same Caddy; linked from the sign-in screens of the page and of
+the Google sign-in app, from the one-time reports question and from 설정 -> 계정). Its contact is the admin config's address
+(`AIMON_CONTACT` or the first line of `~/.config/aimon/admins`, filled in at build time, never in git); without one it says the
+address is not set. It lists what is stored (address, devices, pets, coins, settings, sessions, optional reports), why, where,
+how long, export and deletion.
+
+### Tests
+
+`tools/ops_test.mjs` (the server code in memory: signed dump, replay and forgery refused, restore of one account only,
+reports off / on / cap / limit / expiry, admin-only view, export without credentials, deletion and the other accounts kept),
+`tools/ops_vm_test.py` (the VM program against a fake server that checks the signatures: backup, rotation 14 / 8, a failing
+API, health outage and recovery, restore dry run and apply with the pre-restore backup), and the live checks at the end of
+`tools/server_test.py` (reports, export, deletion with a throwaway account, a forged backup refused, a signed dump when
+`backup-secret` is on the PC). `deploy_server.sh` runs the first two.
 
 ## Limits and the formal service
 
