@@ -4626,6 +4626,14 @@ last ten are all `worktree-agent-*` into `element-hints`.
   adding a worker, a prescan or a cache, test cold start several times and
   test cancelled paths.
 - **Ignore agent worktrees** (`.claude/worktrees/`, `4dcbc6f`).
+- **Work in `C:\Users\kiiwo\v` and pull it first, every time** (Kim's rule; Kim 2026-12-03: "haven't you pull repo
+  first before modifying?"). On 2026-12-03 its `git pull --rebase` refused because another session had left 45
+  uncommitted files there, and the session worked in a side worktree cut from a fresh `origin/master` instead. The code
+  was current (fast-forward push), but `v` stayed 20 commits behind and Kim was not told. When `v` has uncommitted work
+  from another session: say so at once, `git stash push -u -m "<whose work, when>"` (never drop it), pull, and work
+  there; never a second checkout. That stash (`stash@{0}`, the Damkong run clips and clip edits of 2026-12-02 21:45) is
+  still in `v`: made on art from before `c1b848d`, so it must not be applied as a whole; the run / run_start /
+  run_stop clips in it can be redone from their committed sheets (HANDOFF.md).
 - **Write the symptom and root cause in the commit body.** The best commits
   here (`56c6e10`, `348a968`, `729e682`, `27e5efe`) state what was measured,
   why it happened and what changed. Keep doing that; this file depends on it.
