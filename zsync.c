@@ -54,12 +54,13 @@ typedef struct { int v[PET_KEYS]; } PetSet;
 // numbers: the hotkey as mods << 16 | vk (0 = none), the mode as REC_MODE_*; in the document the
 // hotkey and the mode are their names ("Ctrl+Alt+R", "ask"). record_folder is a path on this PC and
 // stays out of it.
-#define MOD_KEYS 7
-enum { MK_VIM, MK_RECORD, MK_HOTKEY, MK_MODE, MK_AUDIO, MK_FPS, MK_CURSOR };
+// `lock` (the keyboard lock module) was added last, so a base record of seven numbers is still read.
+#define MOD_KEYS 8
+enum { MK_VIM, MK_RECORD, MK_HOTKEY, MK_MODE, MK_AUDIO, MK_FPS, MK_CURSOR, MK_LOCK };
 static const char *const mod_key[MOD_KEYS] = {"vim", "record", "record_hotkey", "record_mode", "record_audio",
-                                              "record_fps", "record_cursor"};
+                                              "record_fps", "record_cursor", "lock"};
 static const WCHAR *const mod_wkey[MOD_KEYS] = {L"vim", L"record", L"record_hotkey", L"record_mode",
-                                                L"record_audio", L"record_fps", L"record_cursor"};
+                                                L"record_audio", L"record_fps", L"record_cursor", L"lock"};
 typedef struct { int v[MOD_KEYS]; } ModSet;
 
 typedef struct {
@@ -295,6 +296,7 @@ static void format_mods(ModSet *out)
     out->v[MK_AUDIO] = g_cfg.record_audio ? 1 : 0;
     out->v[MK_FPS] = g_cfg.record_fps;
     out->v[MK_CURSOR] = g_cfg.record_cursor ? 1 : 0;
+    out->v[MK_LOCK] = g_cfg.module_lock ? 1 : 0;
 }
 
 static BOOL mods_equal(const ModSet *a, const ModSet *b)
@@ -531,7 +533,9 @@ static BOOL read_mods_base(ModSet *base, const char *account)
             RegQueryValueExW(k, L"modules", NULL, &type, (BYTE *)w, &wn) == ERROR_SUCCESS && type == REG_SZ) {
             w[wn / sizeof(WCHAR)] = 0;
             ok = WideCharToMultiByte(CP_UTF8, 0, w, -1, list, sizeof(list), NULL, NULL) > 0 &&
-                 parse_int_list(list, base->v, MOD_KEYS);
+                 (parse_int_list(list, base->v, MOD_KEYS) ||
+                  // written before `lock` existed: that key has no base, the account's value wins for it
+                  (parse_int_list(list, base->v, MOD_KEYS - 1) && (base->v[MK_LOCK] = PET_UNSET, TRUE)));
         }
     }
     RegCloseKey(k);
@@ -741,7 +745,8 @@ static DWORD WINAPI zsync_worker(LPVOID param)
         }
         for (i = 0; i < MOD_KEYS; ++i) {
             int lo = j->mod_local.v[i], re = remote_mod.v[i];
-            int m = re == PET_UNSET ? lo : j->mod_seeded && lo != j->mod_base.v[i] ? lo : re;
+            int m = re == PET_UNSET ? lo
+                  : j->mod_seeded && j->mod_base.v[i] != PET_UNSET && lo != j->mod_base.v[i] ? lo : re;
             j->mod_merged.v[i] = m;
             if (m != re) mod_differ = TRUE;
         }

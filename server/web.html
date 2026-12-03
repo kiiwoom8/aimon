@@ -771,13 +771,14 @@ function setPet(patch, done) {
 /* pc: a PC-only module (a phone page leaves it out); the record settings marked (PC) below are PC-only too */
 var MODS = [
   { k: 'vim', name: 'Vim', icon: 'keyboard', pc: true, desc: 'PC 키보드로 마우스 조작: 클릭 힌트, 스크롤, 마우스 모드, 텍스트 단축키' },
+  { k: 'lock', name: '키보드 잠금', icon: 'lock', pc: true, desc: '단축키(기본 Ctrl+Alt+L)로 PC 키보드를 잠그고 풀어요. Vim을 꺼도 쓸 수 있어요' },
   { k: 'record', name: '화면 녹화', icon: 'videocam', desc: '화면, 창 하나, 아이몬만 골라 MP4로 녹화 (소리 포함)',
     phone: '말풍선의 화면 녹화: 화면 전체나 아이몬만 골라 MP4로 녹화 (소리 포함)' }
 ];
 var MODES = { ask: '매번 묻기', screen: '화면 (포인터가 있는 모니터)', window: '앞에 있는 창', aimon: '아이몬만 (초록 배경)' };
 var PHONE_MODES = { ask: '매번 묻기', screen: '화면 전체', aimon: '아이몬만 (초록 배경)' };   // the phone has no windows
 var mods = null, keyWait = false;
-var modLabels = {vim:'Vim 사용', record:'화면 녹화 사용', record_audio:'기기 소리 녹음', record_cursor:'포인터 녹화'};
+var modLabels = {vim:'Vim 사용', lock:'키보드 잠금 사용', record:'화면 녹화 사용', record_audio:'기기 소리 녹음', record_cursor:'포인터 녹화'};
 function onoff(k, on, dis) {
   return '<label class="sw"><input type="checkbox" aria-label="' + modLabels[k] + '" data-mod="' + k + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + '><span></span></label>';
 }

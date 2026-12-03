@@ -295,8 +295,9 @@ enum { OWN_NONE = 0, OWN_PASS, OWN_SWALLOW, OWN_MOVE, OWN_LEFT, OWN_CAPS, OWN_AL
 static volatile LONG s_paused = 0;
 // [modules] vim = 0: the Vim module is off. Every Vim feature behaves as while paused
 // (keys pass, the pointer shows, the touchpad and CapsLock are left alone), and the
-// pause, lock, quit, touchpad and hint hotkeys do nothing; record_hotkey and the pet's
-// Shift twice still work. Set from g_cfg on the input thread (input_vim_apply).
+// pause, quit, touchpad and hint hotkeys do nothing; record_hotkey, lock_hotkey (the
+// keyboard lock is its own module, [modules] lock) and the pet's Shift twice still work.
+// Set from g_cfg on the input thread (input_vim_apply).
 static volatile LONG s_vim_off = 0;
 static volatile LONG s_locked = 0;
 static volatile LONG s_mouse_mode = 0;
@@ -1705,14 +1706,16 @@ static BOOL handle_hotkeys(UINT vk, UINT mods, BOOL send_mask)
         post_main(WM_APP_RECORD_HOTKEY, 0, (LPARAM)GetForegroundWindow());
         return TRUE;
     }
-    if (flag_get(&s_vim_off))
-        return FALSE;
-    if (hotkey_match(&g_cfg.lock_hotkey, vk, mods)) {
+    // The keyboard lock is a module of its own too: it works while Vim is paused or off, and
+    // with the module off the hotkey is an ordinary key.
+    if (g_cfg.module_lock && hotkey_match(&g_cfg.lock_hotkey, vk, mods)) {
         if (send_mask && (mods & (KMOD_ALT | KMOD_WIN)))
             send_mask_key();
         apply_locked(TRUE);
         return TRUE;
     }
+    if (flag_get(&s_vim_off))
+        return FALSE;
     if (hotkey_match(&g_cfg.quit_hotkey, vk, mods)) {
         if (send_mask && (mods & (KMOD_ALT | KMOD_WIN)))
             send_mask_key();
@@ -2282,7 +2285,7 @@ static void ahead_key_passed(void)
 static BOOL alt_hotkey_configured(void)
 {
     return (g_cfg.hint_hotkey.mods & KMOD_ALT) ||
-           (g_cfg.lock_hotkey.mods & KMOD_ALT) ||
+           (g_cfg.module_lock && (g_cfg.lock_hotkey.mods & KMOD_ALT)) ||
            (g_cfg.quit_hotkey.mods & KMOD_ALT) ||
            (g_cfg.pause_hotkey.mods & KMOD_ALT) ||
            (g_cfg.touchpad_hotkey.mods & KMOD_ALT);
@@ -5395,16 +5398,17 @@ static DWORD WINAPI input_thread_proc(LPVOID param)
     return 0;
 }
 
-// Input thread (and input_start, before it runs): [modules] vim on or off. Turning it off
-// ends what Vim was doing, like a pause, and unlocks the keyboard.
+// Input thread (and input_start, before it runs): [modules] vim on or off, and lock off. Turning
+// Vim off ends what Vim was doing, like a pause; turning the lock module off unlocks the keyboard.
 static void input_vim_apply(void)
 {
     LONG off = g_cfg.module_vim ? 0 : 1;
 
+    if (!g_cfg.module_lock)
+        apply_locked(FALSE);
     if (InterlockedExchange(&s_vim_off, off) == off)
         return;
     if (off) {
-        apply_locked(FALSE);
         leave_mouse_mode();
         prescan_cancel();
         reset_key_state();
@@ -5511,6 +5515,8 @@ BOOL input_vim_on(void)
 
 void input_set_locked(BOOL locked)
 {
+    if (locked && !g_cfg.module_lock)
+        return;   // the keyboard lock module is off: nothing locks the keyboard
     if (s_input_tid && GetCurrentThreadId() != s_input_tid)
         PostThreadMessageW(s_input_tid, WM_INPUT_SET_LOCKED, locked ? 1 : 0, 0);
     else

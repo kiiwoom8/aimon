@@ -1239,13 +1239,13 @@ function menuHas_(items, id) {
 
 /* Aimon's modules (docs/SERVER.md "Modules"): the account document `modules`, which every PC merges per key into
    [modules] of its settings file. The web page changes one key at a time through setModules. */
-var MODULE_DEFAULTS_ = { vim: 1, record: 1, record_hotkey: 'Ctrl+Alt+R', record_mode: 'ask', record_audio: 1,
+var MODULE_DEFAULTS_ = { vim: 1, lock: 1, record: 1, record_hotkey: 'Ctrl+Alt+R', record_mode: 'ask', record_audio: 1,
   record_fps: 30, record_cursor: 1 };
 var RECORD_MODES_ = { ask: 1, screen: 1, window: 1, aimon: 1 };
 
 /* a clean value for module key k, or an invalid_argument error */
 function moduleValue_(k, v) {
-  if (k === 'vim' || k === 'record' || k === 'record_audio' || k === 'record_cursor') {
+  if (k === 'vim' || k === 'lock' || k === 'record' || k === 'record_audio' || k === 'record_cursor') {
     if (v === true || v === 1 || v === '1') return 1;
     if (v === false || v === 0 || v === '0') return 0;
   } else if (k === 'record_fps') {

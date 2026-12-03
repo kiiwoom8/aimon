@@ -37,10 +37,10 @@ Rules that past bugs keep coming back to:
   device's setting, rather than whole"): PC `[secretary] size`, phone prefs,
   set on the web page's 이 PC / 이 폰 card.
 - Aimon is a pet plus modules (Kim 2026-12-02: "set vim as a module of aimon. in aimon web, i can
-  activate/deactivate modules freely"): Vim and 화면 녹화 (`recorder.c`) so far. A module's switch and settings
+  activate/deactivate modules freely"): Vim, 키보드 잠금 (`lock`, `input.c`) and 화면 녹화 (`recorder.c`) so far. A module's switch and settings
   live in `[modules]` and the account document `modules`; a new module or module setting touches `config.c`,
   `zsync.c` (`MOD_KEYS`), `server/Code.js` (`MODULE_DEFAULTS_`), `server/web.html` (`MODS`) and the private PC command menu's 모듈
-  submenu (HISTORY section 8, "Add a module"). A module's hotkey works while Vim is off or paused.
+  submenu (HISTORY section 8, "Add a module"). A module's hotkey works while Vim is off or paused (the keyboard lock too).
 - Species, evolution forms and PvP: docs/SPECIES.md and docs/ANIMATION.md. A skeletal rig (docs/RIG.md) was
   built and rejected (Kim 2026-12-03: "terrible").
   Public species are original designs only. Every clip passes
