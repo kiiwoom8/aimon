@@ -410,6 +410,8 @@ void tray_on_taskbar_created(void)
 
 // A click on the last balloon opens the recordings folder only when that balloon said a video was saved.
 static BOOL g_balloon_record;
+// ... and shows the last received file (aimon_parcel.c) only when that balloon said a file arrived.
+static BOOL g_balloon_folder;
 
 void tray_balloon_record(const WCHAR *title, const WCHAR *text)
 {
@@ -417,11 +419,18 @@ void tray_balloon_record(const WCHAR *title, const WCHAR *text)
     g_balloon_record = TRUE;
 }
 
+void tray_balloon_folder(const WCHAR *title, const WCHAR *text)
+{
+    tray_balloon(title, text);
+    g_balloon_folder = TRUE;
+}
+
 void tray_balloon(const WCHAR *title, const WCHAR *text)
 {
     NOTIFYICONDATAW nid;
 
     g_balloon_record = FALSE;
+    g_balloon_folder = FALSE;
     if (!g_tray_wnd)
         return;
     if (!g_icon_added)
@@ -1200,6 +1209,9 @@ void tray_on_message(WPARAM wp, LPARAM lp)
         if (g_balloon_record) {
             g_balloon_record = FALSE;
             recorder_open_folder();
+        } else if (g_balloon_folder) {
+            g_balloon_folder = FALSE;
+            parcel_open_folder();
         }
         break;
     default:

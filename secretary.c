@@ -98,7 +98,7 @@ enum { PET_WAIT, PET_TURN, PET_WALK, PET_SETTLE, PET_NAP, PET_GROOM, PET_STRETCH
 // on (the phone records from its bubble, so the PC has the same item; the hotkey stays). 아이몬 계정 left it 2026-12-04
 // (Kim: "it's duplicate to 아이몬 웹"; the tray's account window stays) and 집중 the same day (Kim: "remove 집중 from aimon entirely").
 enum { BUBBLE_ADD_PAGE, BUBBLE_EDIT, BUBBLE_ROAM, BUBBLE_SCREEN, BUBBLE_RECORD, BUBBLE_WEB, BUBBLE_QUIT,
-       BUBBLE_FEED, BUBBLE_KINDS };
+       BUBBLE_FEED, BUBBLE_FILE, BUBBLE_KINDS };
 
 typedef struct {
     HWND window;
@@ -1863,6 +1863,7 @@ static const WCHAR *action_label(int kind)
     case BUBBLE_WEB: return TX(T_B_WEB);
     case BUBBLE_QUIT: return TX(T_B_QUIT);
     case BUBBLE_FEED: return TX(T_B_FEED);
+    case BUBBLE_FILE: return TX(T_B_FILE);
     default: return TX(T_B_NEXT);
     }
 }
@@ -2469,7 +2470,7 @@ static int note_prog = -1;                  // the line's length (of 64) as last
 
 BOOL secretary_note_shown(void) { return note_on; }
 
-static int note_height(void) { return note_kind == SECRETARY_CARD_VISIT ? NOTE_H_VISIT : note_kind == SECRETARY_CARD_NOTE ? NOTE_H_NOTE : NOTE_H; }
+static int note_height(void) { return note_kind == SECRETARY_CARD_VISIT || note_kind == SECRETARY_CARD_FILE ? NOTE_H_VISIT : note_kind == SECRETARY_CARD_NOTE ? NOTE_H_NOTE : NOTE_H; }
 
 // The button of a visit card, in 96-dpi card coordinates.
 static RECT note_button_rect(void) { return (RECT){ITEM_X + 6, CARD_Y + 72, ITEM_X + 6 + 100, CARD_Y + 94}; }
@@ -2511,12 +2512,13 @@ static void draw_note(void)
     GdipSetSolidFillColor(brush, bt->surface);
     GdipFillPath(g, (GpBrush *)brush, card);
     if (GdipCreatePen1(bt->line, pxf(bt->hc ? 2 : 1), UnitPixel, &pen) == Ok) GdipDrawPath(g, pen, card);
-    if (note_kind == SECRETARY_CARD_VISIT) {
-        int tx = ITEM_X + 6 + 60, tw = right - 10 - tx;
+    if (note_kind == SECRETARY_CARD_VISIT || note_kind == SECRETARY_CARD_FILE) {
+        BOOL file = note_kind == SECRETARY_CARD_FILE;   // a received file: the same rows without her picture
+        int tx = file ? ITEM_X + 6 : ITEM_X + 6 + 60, tw = right - 10 - tx;
         RECT b = note_button_rect();
         // her picture in a quiet rounded box, the pet's owner and name, "놀러 왔어요", the small line
-        fill96(g, brush, ITEM_X + 6, CARD_Y + 10, ITEM_X + 6 + 52, CARD_Y + 10 + 52, 14, bt->surface2);
-        if (note_pic) {
+        if (!file) fill96(g, brush, ITEM_X + 6, CARD_Y + 10, ITEM_X + 6 + 52, CARD_Y + 10 + 52, 14, bt->surface2);
+        if (note_pic && !file) {
             GdipSetInterpolationMode(g, InterpolationModeHighQualityBicubic);
             GdipDrawImageRectI(g, (GpImage *)note_pic, px(ITEM_X + 6 + 2), px(CARD_Y + 10 + 2), px(48), px(48));
         }
@@ -2622,7 +2624,7 @@ void secretary_card_show(const SecretaryCard *card)
            note_button_done == card->button_done && strcmp(note_line, card->pic_line) == 0 && strcmp(note_form, card->pic_form) == 0;
     if (same) return;
     fresh = !note_on || note_kind != card->kind || wcscmp(note_title, card->title) != 0;
-    if (fresh) note_arm(card->kind == SECRETARY_CARD_VISIT ? SECRETARY_NOTE_ACTION_MS : SECRETARY_NOTE_MS);
+    if (fresh) note_arm(card->kind == SECRETARY_CARD_VISIT || card->kind == SECRETARY_CARD_FILE ? SECRETARY_NOTE_ACTION_MS : SECRETARY_NOTE_MS);
     if (!(note_on && note_kind == card->kind && strcmp(note_line, card->pic_line) == 0 && strcmp(note_form, card->pic_form) == 0))
         note_pic = NULL;
     note_kind = card->kind;
@@ -2773,6 +2775,8 @@ static void open_bubble(BOOL keyboard)
     bubble_front = front;
     // 밥 주기: one meal from the account's stock (aimon_feed; also brings back a degenerated Aimon, docs/SPECIES.md 4.3)
     actions[action_count++] = BUBBLE_FEED;
+    // 파일 보내기: a file to another device of the account, carried by her (aimon_parcel.c); only while she is shown here and signed in
+    if (parcel_can_send()) actions[action_count++] = BUBBLE_FILE;
     // The web page: her level, stats, PvP, where she is, every device's menu (aimon_web_open).
     actions[action_count++] = BUBBLE_WEB;
     // Quit Aimon, as the tray's 종료 (her farewell first).
@@ -2971,6 +2975,9 @@ static void run_bubble_action(int action)
         break;
     case BUBBLE_FEED:
         aimon_feed();
+        break;
+    case BUBBLE_FILE:
+        parcel_pick();   // the file dialog opens from the main window's message loop, after this click has unwound
         break;
     case BUBBLE_WEB:
         aimon_web_open();
@@ -3257,6 +3264,7 @@ typedef struct { IDropTargetVtbl *lpVtbl; } PetDrop;
 static PetDrop pet_drop;
 static BOOL drop_registered, drop_ole;
 static BOOL drop_ok;     // what is being dragged over her holds a web address
+static BOOL drop_files;  // ... or files (a parcel: aimon_parcel.c)
 
 static BOOL drop_link(IDataObject *data, WCHAR *url, int cch, BOOL *file_only)
 {
@@ -3315,19 +3323,23 @@ static HRESULT STDMETHODCALLTYPE drop_enter(IDropTarget *self, IDataObject *data
 {
     WCHAR url[SECRETARY_TARGET_MAX];
     (void)self; (void)keys; (void)at;
-    drop_ok = drop_link(data, url, SECRETARY_TARGET_MAX, NULL);
-    *effect = drop_ok && free_slot() >= 0 ? DROPEFFECT_LINK : DROPEFFECT_NONE;
+    BOOL file_only = FALSE;
+    drop_ok = drop_link(data, url, SECRETARY_TARGET_MAX, &file_only);
+    drop_files = !drop_ok && file_only;
+    *effect = drop_files ? DROPEFFECT_COPY   // dropped while she is away, the drop says why it is refused (parcel_drop)
+                         : drop_ok && free_slot() >= 0 ? DROPEFFECT_LINK : DROPEFFECT_NONE;
     return S_OK;
 }
 
 static HRESULT STDMETHODCALLTYPE drop_over(IDropTarget *self, DWORD keys, POINTL at, DWORD *effect)
 {
     (void)self; (void)keys; (void)at;
-    *effect = drop_ok && free_slot() >= 0 ? DROPEFFECT_LINK : DROPEFFECT_NONE;
+    *effect = drop_files ? DROPEFFECT_COPY   // dropped while she is away, the drop says why it is refused (parcel_drop)
+                         : drop_ok && free_slot() >= 0 ? DROPEFFECT_LINK : DROPEFFECT_NONE;
     return S_OK;
 }
 
-static HRESULT STDMETHODCALLTYPE drop_leave(IDropTarget *self) { (void)self; drop_ok = FALSE; return S_OK; }
+static HRESULT STDMETHODCALLTYPE drop_leave(IDropTarget *self) { (void)self; drop_ok = drop_files = FALSE; return S_OK; }
 
 static HRESULT STDMETHODCALLTYPE drop_drop(IDropTarget *self, IDataObject *data, DWORD keys, POINTL at, DWORD *effect)
 {
@@ -3338,8 +3350,17 @@ static HRESULT STDMETHODCALLTYPE drop_drop(IDropTarget *self, IDataObject *data,
     int i, slot;
     (void)self; (void)keys; (void)at;
     *effect = DROPEFFECT_NONE;
-    drop_ok = FALSE;
+    drop_ok = drop_files = FALSE;
     if (!drop_link(data, url, SECRETARY_TARGET_MAX, &file_only)) {
+        if (file_only) {   // files: a parcel for another device of the account (the paths are copied before this returns)
+            FORMATETC fmt = {CF_HDROP, NULL, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+            STGMEDIUM med;
+            if (SUCCEEDED(data->lpVtbl->GetData(data, &fmt, &med))) {
+                if (parcel_drop((HDROP)med.hGlobal)) *effect = DROPEFFECT_COPY;
+                ReleaseStgMedium(&med);
+                return S_OK;
+            }
+        }
         tray_balloon(TX(T_SEC_TITLE), file_only ? TX(T_SEC_FILE_ONLY)
                                                       : TX(T_SEC_DROP_LINK));
         return S_OK;
@@ -3385,6 +3406,17 @@ static void drop_register(void)
     }
     pet_drop.lpVtbl = &drop_vtbl;
     drop_registered = drop_ole && SUCCEEDED(RegisterDragDrop(pet, (IDropTarget *)&pet_drop));
+    {   // a UIAccess build is above the programs files come from: let the drop's messages through (user32 may lack it: old Windows)
+        typedef BOOL (WINAPI *FilterEx)(HWND, UINT, DWORD, void *);
+        HMODULE user = GetModuleHandleW(L"user32.dll");
+        FilterEx filter = user ? (FilterEx)(void *)GetProcAddress(user, "ChangeWindowMessageFilterEx") : NULL;
+        if (filter) {
+            filter(pet, WM_DROPFILES, 1 /* MSGFLT_ALLOW */, NULL);
+            filter(pet, WM_COPYDATA, 1, NULL);
+            filter(pet, 0x0049 /* WM_COPYGLOBALDATA */, 1, NULL);
+        }
+    }
+    if (!drop_registered) DragAcceptFiles(pet, TRUE);   // no OLE on this thread: the plain WM_DROPFILES path
 }
 
 static void drop_revoke(void)
@@ -4826,10 +4858,15 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_MOUSEACTIVATE:
             return MA_NOACTIVATE;
         case WM_LBUTTONUP:
-            if (note_kind == SECRETARY_CARD_VISIT && note_button[0]) {   // the button waves back; the card stays
+            if ((note_kind == SECRETARY_CARD_VISIT || note_kind == SECRETARY_CARD_FILE) && note_button[0]) {   // the button waves back; the card stays
                 RECT b = note_button_rect();
                 int mx = MulDiv((int)(short)LOWORD(lp), 96, (int)dpi), my = MulDiv((int)(short)HIWORD(lp), 96, (int)dpi);
                 if (mx >= b.left && mx < b.right && my >= b.top && my < b.bottom) {
+                    if (note_kind == SECRETARY_CARD_FILE) {   // a received file: Explorer shows it in its folder, nothing opens it
+                        secretary_note_hide();
+                        parcel_open_folder();
+                        return 0;
+                    }
                     if (!note_button_done) {
                         note_button_done = TRUE;
                         draw_note();
@@ -5086,6 +5123,10 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     } else if (wnd == pet) {
         switch (msg) {
         case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+        case WM_DROPFILES:   // only without the OLE drop target (drop_register)
+            parcel_drop((HDROP)wp);
+            DragFinish((HDROP)wp);
+            return 0;
         case WM_SECRETARY_PASS:
             frame();   // applies the click-through the wheel asked for
             return 0;
@@ -5769,6 +5810,29 @@ int secretary_presence_state(char *buf, int cap)
 BOOL secretary_presence_hidden(void)
 {
     return presence_hidden;
+}
+
+// Parcels: the core's bag (tailmon_core.h tm_core_parcel). Nothing while she is not shown.
+void secretary_parcel(int phase)
+{
+    if (!pet_core || (presence_hidden && phase != 0)) return;
+    tm_core_parcel(pet_core, phase);
+    core_sync_view();
+}
+
+int secretary_parcel_state(void)
+{
+    return pet_core && !presence_hidden ? tm_core_parcel_state(pet_core) : 0;
+}
+
+// A point just beside her, where a menu for her opens (the file's device choice).
+BOOL secretary_pet_anchor(POINT *at)
+{
+    if (!pet_core || presence_hidden || offscreen || !pet || !IsWindowVisible(pet)) return FALSE;
+    ensure_measured();
+    at->x = pet_at.x + sprite_bounds.right;
+    at->y = pet_at.y + layout_height() / 2;
+    return TRUE;
 }
 
 // ---------------------------------------------------------------------------
