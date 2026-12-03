@@ -145,8 +145,8 @@ public final class MainActivity extends Activity {
             try {
                 JSONObject code = Account.request(this, Account.ensure(this), "webCode", new JSONArray(), 30000);
                 // `web` = the page on its own host (a server since 2026-12-03), else the old Apps Script page
-                String page = code.optString("web", "");
-                url = page.startsWith(getString(R.string.web_url)) ? page : code.getString("url");
+                String link = code.optString("web", "");
+                url = link.startsWith(getString(R.string.web_url)) ? link : code.getString("url");
                 if (!url.startsWith(getString(R.string.web_url)) && !url.startsWith("https://script.google.com/")) {
                     url = null; error = "아이몬 서버 주소가 이상해요.";
                 }
