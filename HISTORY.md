@@ -3452,6 +3452,35 @@ too ai slop".
   to a three-way merge needs a rule for base records that predate it. A capture source that may deliver nothing (system
   sound while silent) must not gate a muxer that waits for every track.
 
+### The app is the web page; the notification loses its buttons (2026-12-03)
+
+Kim: "aimon has same size even when i set the size the smallest in the setting in a mobile", then "also combine aimon
+app and web", "make the web is the only display when i open the app", "also remove notification (containing pc 로
+보내기 and 종료), as widget will replace that".
+- **The size**: the PC applied it (`Aimon.ini` `size = 1` a minute after the web change, her window 110 x 110 =
+  60 % of 184); the phone still ran the APK from before the size setting (`Updater` looks hourly but downloads at most
+  every 6 h), so it had nothing to apply. 업데이트 확인 in the app forces the check.
+- **App = web** (`MainActivity`): the 펫 / 계정 / 웹 screens and `WebActivity` are gone; the activity is one WebView
+  (`singleTask`, so the launcher, bubble, widget and notification reach the same page) showing the web page signed
+  in with a `webCode` code, or its sign-in card when signed out. A small page of the app's own covers the load and a
+  failure (다시 시도). The bridge `AimonApp` (`MainActivity.Bridge`, `@JavascriptInterface`, public for WebView's
+  reflection): `state()`, `login()`, `setPet(on)`, `summon()`, `editShortcuts()`, `checkUpdate()`, `retry()`. The page
+  (`server/web.html`) shows 설정 → 이 폰 from it and hides the web session's 로그아웃 card; its sign-in card's button
+  calls `login()` (Google sign-in cannot run inside a WebView); a session the server refuses is renewed with
+  `retry()` (twice per tab at most, then the sign-in card).
+- **One-way calls**: Apps Script serves the page inside cross-origin frames (`*.googleusercontent.com` in
+  `script.google.com`), and `evaluateJavascript` reaches only the top frame, so the app never calls the page: the page
+  reads `state()` every second, and a tab to open (`view`) or a line to show (`message`) is handed over once there.
+- **Notification**: Android requires one for the pet's foreground service; it now has no actions (PC로 보내기, 폰으로
+  소환 and 끄기 went to the widget and the bubble) and lives in a new channel `pet` at IMPORTANCE_MIN (a channel's
+  importance cannot be lowered after it exists, so `tailmon` is deleted), silent, `FOREGROUND_SERVICE_DEFERRED`.
+- **Tests**: `PairingTest` (live, emulator) checks the bridge instead of native buttons: signed out, the pet switch is
+  refused, no pet shows, and `login()` sends the live server's sign-in page to the browser. The page's app mode was
+  checked in the local harness with a fake `AimonApp` (설정 → 이 폰, the switch, update, 편집, tab hand-off, messages;
+  a browser without the bridge still shows the 계정 card), no console errors.
+- Lessons: an app shell around an Apps Script page can only be called from the page (cross-origin frames); design the
+  bridge as page-polled state plus one-shot hand-offs. Lowering a notification's importance needs a new channel id.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3661,6 +3690,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 168 | This commit | 12-03 | Aimon | Dambi and Damkong lose `preview`: hub loops laid on their hub drawing (`place`, `seams`), `place --force-ends`, same-pose eye test 0.75-1.33, `aimon_head_steady.py` smoothing, nudge and `--force`, `aimon_sheet_clean.py`; the core no longer routes through the battle stance and shows a walk cycle's closing drawing once before the bridge; Dambi lie_down/get_up/walk_start/walk_stop and Damkong walk_start redrawn (ChatGPT image tool), `--seed` for `species_sim` | Task: remove `preview` by fixing the art |
 | 169 | This commit | 12-03 | Aimon | `paw_blur` (`aimon_anim_check.py`): the RIFE filter (`aimon_dense_motion.py`) and the release (`aimon_playback_check.py`, `checks.paw_blur_margin` 0.13, walk and run cycles fail) refuse faded paws; a dropped in-between shows the nearest drawing; Nyamo repacked; the PC shows a species pack as drawn (`secretary.c` `tween_step`) | Kim: "why is nyamo's walking animation broken", "look at that blurred foot" |
 | 170 | This commit | 12-03 | Aimon | Bubble: 아이몬 종료 and 화면 녹화 in, 폰/PC로 보내기 out, an odd last button spans the row, centred labels (PC and phone); widget long press / right-click = the tray menu (`aimon_widget.c` HOLD_TIMER, `SummonWidget` card); `[secretary] size` 1-5 synced as `pet.size` (`zsync.c` PET_SIZE, `resize_pet`, `TailmonBrain.resize`, server `setPet` / `petSettings`, `tools/pet_settings_test.mjs`); phone screen recording (`ScreenRecorder.java`, `RecordActivity.java`, `Account.modules`); 아이몬 in Korean text (`values-ko`); web page rebuilt with 5 tabs and toasts (데려오는 중… cleared) | Kim's ten requests of 2026-12-03 (below) |
+| 171 | This commit | 12-03 | Aimon | The Android app is the web page: `MainActivity` = one WebView + the `AimonApp` bridge (설정 → 이 폰: overlay, 바로가기 편집, update, account), sign-in through the page's card, `WebActivity` removed, theme `AimonWeb` (DayNight); the pet notification without buttons in the silent `pet` channel (IMPORTANCE_MIN); `PairingTest` drives the bridge | Kim: "combine aimon app and web", "make the web is the only display when i open the app", "remove notification (containing pc 로 보내기 and 종료)" |
 
 ## 5. Lessons learned: rules not to break
 

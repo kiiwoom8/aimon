@@ -1,0 +1,8 @@
+<resources>
+    <!-- MainActivity (the web page): follows the phone's light or dark mode, so the WebView reports the matching
+         prefers-color-scheme to the page; no title bar -->
+    <style name="AimonWeb" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>

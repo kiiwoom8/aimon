@@ -18,12 +18,12 @@
     </queries>
     <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="false">
-        <activity android:name=".MainActivity" android:exported="true">
+        <!-- the app is the 아이몬 web page (MainActivity, a WebView); one instance takes every entry (launcher, bubble,
+             widget, notification); day/night so the page's dark mode follows the phone's -->
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
+            android:theme="@style/AimonWeb" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
-        <!-- the Aimon web page (status, stats, PvP, every device's menu), signed in with a one-time code -->
-        <activity android:name=".WebActivity" android:exported="false" android:label="@string/web_name"
-            android:configChanges="orientation|screenSize|keyboardHidden"/>
         <activity android:name=".ShortcutsActivity" android:exported="false" android:excludeFromRecents="true"
             android:taskAffinity="com.kiiwoom8.aimon.shortcuts" android:theme="@android:style/Theme.Material.Light.Dialog.Alert"/>
         <activity android:name=".ShortcutsEditActivity" android:exported="false" android:excludeFromRecents="true"

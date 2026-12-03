@@ -2,7 +2,6 @@
     <!-- System-visible names: English by default, Korean in values-ko (Kim 2026-12-03: "in korean environment,
          translate Aimon into 아이몬"). The app's own screens are Korean and say 아이몬 directly. -->
     <string name="app_name">Aimon</string>
-    <string name="web_name">Aimon Web</string>
     <string name="share_name">Add to Aimon shortcuts</string>
     <string name="summon_name">Summon Aimon</string>
     <string name="home_widget_description">Aimon: tap to summon her to this phone</string>

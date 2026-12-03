@@ -196,7 +196,7 @@ keys are written, so a key no PC wrote yet stays each PC's own), `setPet` (an ob
 `adminSet` (id, form) and `name` (id, name), `adminAdd` (line, form, name) for an admin, `logout`. `status` also gives `modules`, the
 document with the defaults filled in, `petSettings` (`{size, roam, play}` of `pet` with the defaults), and `aimon`, the active pet.
 The page has five tabs (2026-12-03): 내 아이몬 (`home`), 상점 (`shop`), PvP (`pvp`), 모듈 (`community`), 설정 (`settings`);
-`#p=<tab>` opens one, so `#c=<code>&p=shop` opens the shop (the PC's 아이몬 계정 -> 상점, the phone's 계정 -> 상점). Levels: from level L to L+1 takes 30 x L exp; each
+`#p=<tab>` opens one, so `#c=<code>&p=shop` opens the shop (the PC's 아이몬 계정 -> 상점). The Android app shows this page as its only screen (docs/ANDROID.md) and adds 설정 -> 이 폰 through its AimonApp bridge. Levels: from level L to L+1 takes 30 x L exp; each
 level gives 3 stat points (힘 str, 민첩 agi, 지능 int, 체력 vit); power = 10 x level + 3 str + 2 agi + 2 int + 3 vit.
 PvP shows a rating (1000) and record; matches are the next step (docs/ROADMAP.md if present).
 

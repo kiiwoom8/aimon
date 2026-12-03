@@ -248,6 +248,7 @@
   .sizes button[aria-pressed="true"] { background:var(--surface); color:var(--acc); box-shadow:var(--shadow); }
   .sizes button[aria-pressed="true"] .ms { font-variation-settings:"FILL" 1,"wght" 500,"opsz" 24; }
   .set-row { display:flex; align-items:center; gap:12px; padding:12px 0; }
+  .set-row > .ms { color:var(--ink-2); }
   .set-row .grow { flex:1; min-width:0; }
   .menu { margin-top:8px; display:flex; flex-direction:column; gap:2px; }
   .menu button { text-align:left; display:flex; justify-content:space-between; gap:8px; align-items:center; min-height:36px; padding:6px 10px;
@@ -423,6 +424,10 @@
     <section id="settings" class="view" hidden aria-labelledby="settingsTitle">
       <h1 class="page-title" tabindex="-1" id="settingsTitle">설정</h1>
       <div class="stack">
+        <section class="card" id="phoneCard" hidden>
+          <div class="card-head"><h2>이 폰</h2><span class="grow"></span><span class="chip" id="appVer"></span></div>
+          <div class="list" id="phone"></div>
+        </section>
         <section class="card">
           <div class="card-head"><h2>아이몬</h2><span class="grow"></span><span class="chip" id="sizeNow"></span></div>
           <div class="mute" style="margin:0 2px 8px">크기 · 모든 PC와 폰에 같이 적용돼요</div>
@@ -437,7 +442,7 @@
           <p class="mute" style="margin:-6px 0 8px">기기를 골라 소환하거나 그 기기의 메뉴를 실행해요.</p>
           <div class="list" id="devices"></div>
         </section>
-        <section class="card">
+        <section class="card" id="acctCard">
           <div class="card-head"><h2>계정</h2></div>
           <div class="row"><span class="ms" style="color:var(--ink-2)">account_circle</span><span class="grow ellipsis" id="who"></span>
             <button class="btn sm" id="logout"><span class="ms">logout</span>로그아웃</button></div>
@@ -516,7 +521,51 @@ function call(fn, args, done, refused, lost) {
     .webApi(token, fn, args || []);
 }
 
+/* Inside the 아이몬 app (Android MainActivity) the page is the whole app, and window.AimonApp does what a page cannot:
+   the pet overlay, 바로가기 편집, updates, the Google sign-in (in the browser: Google refuses sign-in inside an app's
+   web view) and a fresh session. The app cannot call into this frame, so the page reads AimonApp.state() every second. */
+var APP = null, appKey = '';
+try { if (window.AimonApp && typeof window.AimonApp.state === 'function') APP = window.AimonApp; } catch (e) {}
+function appState() { try { return JSON.parse(APP.state()); } catch (e) { return null; } }
+function appTick() {
+  var st = appState();
+  if (!st) return;
+  if (st.message) say(st.message);
+  if (st.view) { if (last) selectView(st.view, true); else selectedView = st.view; }
+  renderPhone(st);
+}
+function renderPhone(st) {
+  var k = JSON.stringify([st.version, st.signedIn, st.email, st.pet, st.canDraw, st.update, st.busy]);
+  if (k === appKey) return;
+  appKey = k;
+  $('phoneCard').hidden = false;
+  $('acctCard').hidden = true;   // the app's own account row below replaces the web session's 로그아웃
+  $('appVer').textContent = '앱 ' + st.version;
+  var on = st.pet && st.canDraw;
+  stableHtml('phone',
+    '<div class="set-row">' + icon('smartphone') + '<div class="grow"><b>다른 앱 위에 펫 표시</b><div class="mute">' +
+      (st.canDraw ? (on ? '켜져 있어요' : '꺼져 있어요') : '켜면 Android 권한 화면이 열려요') + '</div></div>' +
+      '<label class="sw"><input type="checkbox" aria-label="다른 앱 위에 펫 표시" data-app-pet="1"' + (on ? ' checked' : '') + '><span></span></label></div>' +
+    '<div class="set-row">' + icon('edit') + '<div class="grow"><b>바로가기 편집</b><div class="mute">말풍선의 1~9번 바로가기</div></div>' +
+      '<button class="btn sm" data-app="shortcuts">편집</button></div>' +
+    '<div class="set-row">' + icon('refresh') + '<div class="grow"><b>앱 ' + esc(st.version) + '</b><div class="mute">' +
+      esc(st.update || '새 버전이 나오면 스스로 업데이트해요') + '</div></div><button class="btn sm" data-app="update">업데이트 확인</button></div>' +
+    '<div class="set-row">' + icon('account_circle') + '<div class="grow"><b class="ellipsis" style="display:block">' + esc(st.email || '로그인 전') +
+      '</b><div class="mute">Google 계정</div></div><button class="btn sm" data-app="login"' + (st.busy ? ' disabled' : '') + '>' +
+      (st.busy ? '로그인 중…' : '다른 계정') + '</button></div>');
+}
+/* the session ended inside the app: the app opens the page again with a fresh one-time code (twice at most per tab) */
+function appReauth() {
+  var st = APP && appState(), n = 0;
+  if (!st || !st.signedIn) return false;
+  try { n = Number(sessionStorage.getItem('aimonReauth')) || 0; sessionStorage.setItem('aimonReauth', String(n + 1)); } catch (e) {}
+  if (n >= 2) return false;
+  APP.retry();
+  return true;
+}
+
 function showLogin() {
+  if (appReauth()) return;
   $('app').hidden = true; $('boot').hidden = true; $('tabs').hidden = true; $('coinPill').hidden = true; $('login').hidden = false;
   $('who').textContent = '';
   clearInterval(timer); timer = null; busy = false; modBusy = false; petBusy = false; keyWait = false;
@@ -990,7 +1039,30 @@ document.addEventListener('click', function (e) {
     b.disabled = true; say('보내는 중…');
     call('command', [b.dataset.dev, Number(b.dataset.item)], function () { b.disabled = false; say('보냈어요. 기기에서 곧 실행돼요.'); setTimeout(refresh, 2500); }, function () { b.disabled = false; });
   } else if (b.id === 'logout') { call('logout', [], function () {}); token = null; store(null); showLogin(); }
+  else if (b.dataset.app && APP) {   // 설정 → 이 폰 (the app)
+    if (b.dataset.app === 'shortcuts') APP.editShortcuts();
+    else if (b.dataset.app === 'update') { APP.checkUpdate(); appKey = ''; setTimeout(appTick, 150); }
+    else if (b.dataset.app === 'login') { APP.login(); appKey = ''; say('브라우저에서 Google 로그인을 마치면 바로 돌아와요…'); }
+  }
 });
+document.addEventListener('change', function (e) {
+  var t = e.target;
+  if (!t || !t.dataset || !t.dataset.appPet || !APP) return;
+  if (!APP.setPet(t.checked)) { t.checked = false; say('먼저 Google 계정으로 로그인하세요.'); return; }
+  appKey = '';
+  say(t.checked ? '펫을 켜는 중…' : '펫을 껐어요.');
+  setTimeout(appTick, 600);
+});
+if (APP) {
+  // the sign-in card's button runs the app's Google sign-in (the browser), not a page inside the app
+  $('loginLink').addEventListener('click', function (e) {
+    e.preventDefault();
+    APP.login();
+    say('브라우저에서 Google 로그인을 마치면 바로 돌아와요…');
+  });
+  appTick();
+  setInterval(appTick, 1000);
+}
 document.addEventListener('toggle', function (e) {
   if (e.target.tagName === 'DETAILS' && e.target.dataset.dev) openMenus[e.target.dataset.dev] = e.target.open;
 }, true);

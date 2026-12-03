@@ -50,7 +50,7 @@ public class TailmonService extends Service {
     static final String ON = "com.kiiwoom8.aimon.TAILMON_ON", SEND = "com.kiiwoom8.aimon.TAILMON_SEND",
             CALL = "com.kiiwoom8.aimon.TAILMON_CALL", OFF = "com.kiiwoom8.aimon.TAILMON_OFF", START = "com.kiiwoom8.aimon.TAILMON_START",
             SUMMON = "com.kiiwoom8.aimon.TAILMON_SUMMON";
-    private static final String CHANNEL = "tailmon";
+    private static final String CHANNEL = "pet";   // "tailmon" until 2026-12-03 (deleted in onCreate)
     private static final int NOTE_ID = 7301;
     private static final long RENEW_MS = 30000, MARGIN_MS = 30000, CHECK_MS = 5 * 60000, PENDING_MS = 5000,
             MENU_BEAT_MS = 10 * 60000;
@@ -144,10 +144,17 @@ public class TailmonService extends Service {
         instance = this;
         me = Account.device(this);
         density = getResources().getDisplayMetrics().density;
+        // Android needs a notification while the pet runs. Since 2026-12-03 (Kim: "remove notification (containing pc 로
+        // 보내기 and 종료), as widget will replace that") it has no buttons and sits in a minimized, silent channel with no
+        // status-bar icon; the widget and the bubble do 소환 and 종료. A channel's importance cannot be lowered once
+        // made, so the old "tailmon" channel is deleted and "pet" replaces it; the user may switch "pet" off entirely.
         NotificationManager nm = getSystemService(NotificationManager.class);
-        NotificationChannel ch = new NotificationChannel(CHANNEL, "아이몬", NotificationManager.IMPORTANCE_LOW);
-        ch.setDescription("아이몬이 이 폰에 있는 동안 켜져 있어요");
+        nm.deleteNotificationChannel("tailmon");
+        NotificationChannel ch = new NotificationChannel(CHANNEL, "아이몬 실행 중", NotificationManager.IMPORTANCE_MIN);
+        ch.setDescription("아이몬이 켜져 있는 동안 Android가 요구하는 알림이에요. 꺼도 아이몬은 그대로 움직여요.");
         ch.setShowBadge(false);
+        ch.setSound(null, null);
+        ch.enableVibration(false);
         nm.createNotificationChannel(ch);
         if (Build.VERSION.SDK_INT >= 34) startForeground(NOTE_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(NOTE_ID, notification());
@@ -163,9 +170,7 @@ public class TailmonService extends Service {
         bubble = new PetBubble(this, wm, bubbleHost);
         widget = new SummonWidget(this, wm, prefs(this), new SummonWidget.Host() {
             @Override public void summon() { summonHere(); }
-            @Override public void openWeb() {
-                startActivity(new Intent(TailmonService.this, WebActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            }
+            @Override public void openWeb() { openApp(""); }
             @Override public void quit() { turnOff(TailmonService.this); }
         });
         // the 화면 녹화 module's 아이몬만 mode draws her where she stands, on green (ScreenRecorder)
@@ -906,7 +911,7 @@ public class TailmonService extends Service {
                     break;
                 }
                 case PetBubble.WEB:
-                    startActivity(new Intent(TailmonService.this, WebActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    openApp("");
                     break;
                 case PetBubble.RECORD:   // 화면 녹화 / 녹화 중지 (the PC's record hotkey and bubble item)
                     if (ScreenRecorder.recording()) ScreenRecorder.stop(TailmonService.this);
@@ -916,17 +921,22 @@ public class TailmonService extends Service {
                     turnOff(TailmonService.this);
                     break;
                 case PetBubble.ACCOUNT:
-                    startActivity(new Intent(TailmonService.this, MainActivity.class).putExtra("account", true)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+                    openApp("settings");
                     break;
             }
         }
     };
 
+    /** the app (the web page) at a tab: "" 내 아이몬, "settings" 설정 (the bubble's 아이몬 계정), ... */
+    private void openApp(String page) {
+        startActivity(new Intent(this, MainActivity.class).putExtra("page", page)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+    }
+
     /* ------------------------------------------------------------ notification */
 
     private Notification notification() {
-        boolean mine = doc != null && me.equals(doc.optString("owner"));
+        boolean mine = doc != null && me.equals(doc.optString("owner"));   // the line says where she is
         String text;
         if (!problem.isEmpty()) text = problem;
         else if (doc == null || doc.isNull("owner") || doc.optString("owner").isEmpty()) text = "아직 어느 기기에도 없어요";
@@ -936,6 +946,7 @@ public class TailmonService extends Service {
         if (problem.isEmpty() && doc != null && doc.has("exp")) text += " · EXP " + doc.optLong("exp");
         int imm = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), imm);
+        // no buttons (PC로 보내기 / 폰으로 소환 / 끄기 until 2026-12-03): the widget and the bubble do that; a tap opens the app
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_tailmon)
                 .setContentTitle("아이몬")
@@ -944,13 +955,7 @@ public class TailmonService extends Service {
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .setContentIntent(open);
-        if (mine) b.addAction(new Notification.Action.Builder(null, "PC로 보내기",
-                PendingIntent.getService(this, 1, new Intent(this, TailmonService.class).setAction(SEND), imm)).build());
-        else if (Account.signedIn(this)) b.addAction(new Notification.Action.Builder(null, "폰으로 소환",
-                PendingIntent.getService(this, 3, new Intent(this, TailmonService.class).setAction(CALL), imm)).build());
-        b.addAction(new Notification.Action.Builder(null, "끄기",
-                PendingIntent.getService(this, 2, new Intent(this, TailmonService.class).setAction(OFF), imm)).build());
-        if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED);
         return b.build();
     }
 

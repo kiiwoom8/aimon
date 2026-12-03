@@ -7,10 +7,9 @@ import android.content.Intent;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.uiautomator.By;
-import androidx.test.uiautomator.Direction;
 import androidx.test.uiautomator.UiDevice;
-import androidx.test.uiautomator.UiObject2;
 import androidx.test.uiautomator.Until;
+import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import java.util.concurrent.CountDownLatch;
@@ -18,9 +17,11 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.Assert.*;
 import static org.junit.Assume.assumeTrue;
 
-/* Aimon is Google-only since 2026-11-30 (no link codes, no unsigned accounts). On a fresh emulator: the app opens
-   on 계정, the pet switch is locked, the overlay never shows a pet without a sign-in, and "Google 계정으로 로그인"
-   gets a sign-in page from the live server (loginStart without a key) and hands it to the browser. */
+/* Aimon is Google-only since 2026-11-30 (no link codes, no unsigned accounts). On a fresh emulator: the app (the web
+   page since 2026-12-03, MainActivity) reports itself signed out, the pet switch is refused, the overlay never shows a
+   pet without a sign-in, and the page's "Google 계정으로 로그인" (the bridge's login()) gets a sign-in page from the
+   live server (loginStart without a key) and hands it to the browser. The page itself is not driven: it is the live
+   server's, inside Apps Script's cross-origin frames. */
 @RunWith(AndroidJUnit4.class)
 public class PairingTest {
     @Test public void googleOnlyGateAndSignInPage() throws Exception {
@@ -49,14 +50,15 @@ public class PairingTest {
             // The overlay may be switched on, but no pet comes before the sign-in.
             TailmonService.turnOn(c);
             activity = test.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            assertTrue("opens on 계정 before the sign-in", screen.wait(Until.hasObject(By.text("로그인 전")), 20000));
-            UiObject2 petSwitch = screen.findObject(By.textStartsWith("다른 앱 위"));
-            assertTrue("pet switch locked before the sign-in", petSwitch == null || !petSwitch.isEnabled());
+            MainActivity.Bridge app = ((MainActivity) activity).bridge();
+            JSONObject state = new JSONObject(app.state());
+            assertTrue("the page knows it runs in the app", state.optBoolean("app"));
+            assertFalse("signed out on a fresh emulator", state.optBoolean("signedIn"));
+            assertFalse("pet switch refused before the sign-in", app.setPet(true));
             assertFalse("no pet without a Google sign-in", screen.wait(Until.hasObject(By.desc("Tailmon 바로가기")), 5000));
-            assertFalse("no link codes any more", screen.hasObject(By.textContains("코드")));
             test.addMonitor(browser);
             monitoring = true;
-            tap(screen, "계정으로 로그인");   // Material buttons show "GOOGLE 계정으로 로그인" (all caps)
+            app.login();   // the page's 로그인 button
             assertTrue("the sign-in page from the live server went to the browser", opened.await(45, TimeUnit.SECONDS));
         } finally {
             if (monitoring) test.removeMonitor(browser);
@@ -66,14 +68,4 @@ public class PairingTest {
         }
     }
 
-    private static void tap(UiDevice screen, String label) {
-        UiObject2 button = screen.wait(Until.findObject(By.textContains(label).enabled(true)), 15000);
-        UiObject2 page = button == null ? screen.findObject(By.scrollable(true)) : null;
-        if (page != null) {   // below the fold on a small screen
-            page.scrollUntil(Direction.DOWN, Until.findObject(By.textContains(label)));
-            button = screen.wait(Until.findObject(By.textContains(label).enabled(true)), 30000);
-        }
-        assertNotNull(label, button);
-        button.click();
-    }
 }
