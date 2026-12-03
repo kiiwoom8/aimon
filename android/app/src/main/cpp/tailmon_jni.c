@@ -377,6 +377,22 @@ Java_com_kiiwoom8_aimon_TailmonBrain_nSleeping(JNIEnv *env, jclass cls, jlong pt
     return tm_core_sleeping(((Host *)(intptr_t)ptr)->core) ? JNI_TRUE : JNI_FALSE;
 }
 
+/* A file delivery (tailmon_core.h tm_core_parcel; docs/SERVER.md "Parcels"): phase 1 she puts the bag on and holds still,
+   2 she takes it off, 0 ends the phase. nParcelState: 0 no phase, 1 its clip plays, 2 it has played. */
+JNIEXPORT void JNICALL
+Java_com_kiiwoom8_aimon_TailmonBrain_nParcel(JNIEnv *env, jclass cls, jlong ptr, jint phase)
+{
+    (void)env; (void)cls;
+    tm_core_parcel(((Host *)(intptr_t)ptr)->core, phase);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_kiiwoom8_aimon_TailmonBrain_nParcelState(JNIEnv *env, jclass cls, jlong ptr)
+{
+    (void)env; (void)cls;
+    return tm_core_parcel_state(((Host *)(intptr_t)ptr)->core);
+}
+
 /* The 날씨 기분 module's mood (docs/SERVER.md "Modules"): 0 none, 1 a clear day, 2 rain. Only reweights what she already does. */
 JNIEXPORT void JNICALL
 Java_com_kiiwoom8_aimon_TailmonBrain_nWeather(JNIEnv *env, jclass cls, jlong ptr, jint kind)

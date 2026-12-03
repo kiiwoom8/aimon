@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.ClipData;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -59,7 +60,7 @@ import org.json.JSONObject;
 public class TailmonService extends Service {
     static final String ON = "com.kiiwoom8.aimon.TAILMON_ON", SEND = "com.kiiwoom8.aimon.TAILMON_SEND",
             CALL = "com.kiiwoom8.aimon.TAILMON_CALL", OFF = "com.kiiwoom8.aimon.TAILMON_OFF", START = "com.kiiwoom8.aimon.TAILMON_START",
-            SUMMON = "com.kiiwoom8.aimon.TAILMON_SUMMON";
+            SUMMON = "com.kiiwoom8.aimon.TAILMON_SUMMON", PARCEL = "com.kiiwoom8.aimon.TAILMON_PARCEL";
     private static final String CHANNEL = "pet";   // "tailmon" until 2026-12-03 (deleted in onCreate)
     private static final int NOTE_ID = 7301;
     private static final long RENEW_MS = 30000, MARGIN_MS = 30000, CHECK_MS = 5 * 60000, PENDING_MS = 5000,
@@ -75,7 +76,7 @@ public class TailmonService extends Service {
     private Thread poller;
     private volatile boolean polling, screenOn = true;
     private volatile int pollGen;         // a long-poll thread stops when a newer one starts
-    private boolean destroyed;
+    private volatile boolean destroyed;
 
     private String me;
     private JSONObject doc;               // the newest tailmon/presence seen (main thread)
@@ -227,6 +228,12 @@ public class TailmonService extends Service {
         relayNet = new HandlerThread("tailmon-relay");
         relayNet.start();
         relaySender = new Handler(relayNet.getLooper());
+        parcelUp = new HandlerThread("tailmon-parcel-up");
+        parcelUp.start();
+        parcelSender = new Handler(parcelUp.getLooper());
+        parcelDown = new HandlerThread("tailmon-parcel-down");
+        parcelDown.start();
+        parcelReceiver = new Handler(parcelDown.getLooper());
         relayChan = Account.cache(this).getString("relay", "");
         wm = getSystemService(WindowManager.class);
         Rect s = screenBounds(), w = workArea();
@@ -303,6 +310,7 @@ public class TailmonService extends Service {
         if (SUMMON.equals(action) || CALL.equals(action)) summonHere();
         else if (ON.equals(action)) claim("input");
         else if (SEND.equals(action)) send();
+        else if (PARCEL.equals(action)) parcelSend(intent);
         else get();
         online();
         return START_STICKY;
@@ -329,6 +337,9 @@ public class TailmonService extends Service {
         if (relayPoller != null) relayPoller.interrupt();
         relayNet.quitSafely();
         netThread.quitSafely();
+        parcelUp.quitSafely();     // a transfer in flight stops at its next block (`destroyed`)
+        parcelDown.quitSafely();
+        pcQueue.clear();
         brain.close();
         super.onDestroy();
     }
@@ -430,6 +441,7 @@ public class TailmonService extends Service {
         present = false;
         releaseDue = false;
         menuSent = "";
+        pcArrival = "";
         form = brain.form();   // the brain keeps its pack across an account switch; refreshForm swaps if needed
         hide();
         if (screenOn && Account.signedIn(this)) { claim("input"); online(); refreshForm(); }
@@ -588,6 +600,7 @@ public class TailmonService extends Service {
         public void run() {
             long now = android.os.SystemClock.elapsedRealtime(), dt = shownAt == 0 ? 0 : now - shownAt;
             shownAt = now;
+            parcelPhaseTick();   // the loop does not run on a dark screen
             if (dt > 0 && dt <= 5000 && screenOn && present && attached && brain.visible()) shownMs += dt;
             // renew early when the confirmed time runs short (a slow or lost renew), as the PC does: one lost renew
             // used to walk her off and back (Kim 2026-12-01)
@@ -798,6 +811,7 @@ public class TailmonService extends Service {
                 JSONObject modules = docs == null ? null : docs.optJSONObject("modules");   // 화면 녹화 and its settings
                 JSONObject cmd = boot || docs == null ? null : docs.optJSONObject("c-" + id.device.replace(':', '-'));
                 boolean aimonsChanged = !boot && docs != null && docs.optJSONObject("aimons") != null;
+                boolean parcelsChanged = docs != null && docs.optJSONObject("parcels") != null;   // also at the first answer: what came while this phone was off
                 main.post(() -> {
                     if (destroyed || gen != pollGen || !id.device.equals(Account.device(this))) return;
                     me = id.device;
@@ -807,6 +821,7 @@ public class TailmonService extends Service {
                     if (presence != null) { problem = ""; apply(presence, sent); }
                     if (cmd != null && cmd.optJSONObject("value") != null) command(cmd.optJSONObject("value").optInt("item"));
                     if (aimonsChanged) refreshForm();   // a purchase, a switch, a hatch or an admin form
+                    if (parcelsChanged) parcelInbox();   // a file may be waiting for this phone
                 });
                 backoff = 2000;
             } catch (Exception e) {
@@ -1011,6 +1026,13 @@ public class TailmonService extends Service {
         doc = stored;
         Account.cache(this).edit().putString("doc", stored.toString()).apply();
         boolean mine = !me.isEmpty() && me.equals(d.optString("owner"));
+        {   // she was handed over with a parcel (`parcel`, the id; the next hand-over removes it): the bag comes off when she shows here
+            String pid = mine && sent > 0 ? str(d, "parcel") : "";
+            if (!pid.isEmpty() && !pid.equals(prefs(this).getString("pcSeen", ""))) {
+                prefs(this).edit().putString("pcSeen", pid).apply();
+                if (!present) pcArrival = pid;
+            }
+        }
         boolean free = d.optString("owner").isEmpty() || d.optBoolean("parked") || d.optLong("lease") <= d.optLong("now");
         freeElsewhere = !mine && free;
         {   // for the home-screen widget: who has her (a parked PC's pet sleeps there), nothing when no live holder
@@ -1093,6 +1115,10 @@ public class TailmonService extends Service {
         if (brain.stepSwap()) formChanged();   // a switch made while she was away goes in before she shows
         if (resume && !fromDark) brain.resumeHere(); else brain.arrive(state);
         fromDark = false;
+        if (!pcArrival.isEmpty()) {   // she brought a parcel: she takes the bag off
+            pcArrival = "";
+            if (pcBatches == 0) parcelPhase(2);
+        }
         ensureView();
         lp.width = brain.width();
         lp.height = brain.height();
@@ -1111,6 +1137,7 @@ public class TailmonService extends Service {
     /* Release after the last visible frame. A dark screen needs no animation. */
     private void leave() {
         present = false;
+        pcPhase = 0;   // the core ends a delivery phase when she leaves
         bubble.dismiss(true);
         bubble.hideNote();
         brain.leave();
@@ -1121,6 +1148,7 @@ public class TailmonService extends Service {
 
     private void hide() {
         prov = false;
+        pcPhase = 0;
         parkedHere = false;
         pendingUntil = 0;
         brain.vanish();
@@ -1215,6 +1243,7 @@ public class TailmonService extends Service {
         if (!attached) { stopLoop(); return; }
         if (brain.stepSwap()) formChanged();
         boolean changed = brain.tick();
+        parcelPhaseTick();
         if (brain.takeResized()) formChanged();   // a shrink's end: her window takes the smaller size
         if (!brain.visible()) {   // teleport complete
             if (!present) hide();
@@ -1500,6 +1529,7 @@ public class TailmonService extends Service {
             if (destroyed) return;
             try { agenda(); } catch (RuntimeException ignored) { /* a module never takes the pet down */ }
             try { social(); } catch (RuntimeException ignored) { /* nor do the friends */ }
+            try { parcelCards(); } catch (RuntimeException ignored) { /* nor a received file */ }
             main.postDelayed(this, 3000);
         }
     };
@@ -1637,6 +1667,277 @@ public class TailmonService extends Service {
             bubble.showNote(petRect(), workArea(), agendaWhen(left, lead), e.title, PetBubble.NOTE_ACTION_MS);
             break;
         }
+    }
+
+    /* ------------------------------------------------------------ parcels (docs/SERVER.md "Parcels"; Kim 2026-12-04:
+       "nyamo delivers that to the device with bag on her")
+       Sending: ParcelActivity hands the files and the receiving device over (PARCEL); one after another each is described,
+       announced (`parcelSend`), streamed to the VM (Parcels.upload) and made takeable (`parcelReady`); only the last carries her:
+       she puts the bag on when the sending starts (the core's parcel phase 1), and the answer `moved` is applied like a send's,
+       so she teleports out with it; a failure, `offline` and `kept` take the bag off (phase 2). Receiving: a change of the
+       `parcels` document (the long poll), the service start and a retry every few minutes after a failure ask `parcelInbox`;
+       each file is downloaded into Download/Aimon (Parcels.save), the VM's bytes dropped, `parcelGot` told, and a card beside
+       her (kind 3) or, when she is not shown here, a notification says it came. A presence document naming a new parcel makes
+       her take the bag off when she arrives. Transfers run on their own two threads, the calls and the cards on `main`. */
+
+    private static final long PC_RETRY_MS = 3 * 60000, PC_PHASE_MS = 6000;
+    private HandlerThread parcelUp, parcelDown;   // sending and receiving files, apart from the presence calls
+    private Handler parcelSender, parcelReceiver;
+    private int pcBatches;                         // sends queued or running (main)
+    private int pcPhase;                           // the core's phase this service set: 0 none, 1 bag on, 2 bag off (main)
+    private long pcPhaseAt;
+    private String pcArrival = "";                 // the parcel her arrival here brings (main)
+    private boolean pcBusy, pcAgain;               // the inbox is being read / asked for again meanwhile (main)
+    private int pcNoteN;
+    private Parcels.Arrival pcCard;                // the received files whose card is up (main)
+    private final java.util.ArrayList<Parcels.Arrival> pcQueue = new java.util.ArrayList<>();
+    private final java.util.LinkedHashSet<String> pcDone = new java.util.LinkedHashSet<>();     // the receiving thread's: saved or refused
+    private final java.util.LinkedHashSet<String> pcNoGot = new java.util.LinkedHashSet<>();    // saved, `parcelGot` not told yet
+    private final java.util.LinkedHashSet<String> pcToasted = new java.util.LinkedHashSet<>();  // a failure already said
+
+    private final Runnable pcRetry = new Runnable() {
+        @Override public void run() { parcelInbox(); }
+    };
+
+    private static void remember(java.util.LinkedHashSet<String> set, String id) {
+        set.add(id);
+        if (set.size() > 64) {
+            java.util.Iterator<String> it = set.iterator();
+            it.next();
+            it.remove();
+        }
+    }
+
+    /** the core's delivery phase (1 bag on and held, 2 bag off) */
+    private void parcelPhase(int phase) {
+        brain.parcel(phase);
+        pcPhase = phase;
+        pcPhaseAt = SystemClock.elapsedRealtime();
+        startLoop();
+    }
+
+    /** the bag-off clip has played (or there is none to play): the phase ends */
+    private void parcelPhaseTick() {
+        if (pcPhase != 2) return;
+        if (brain.parcelState() != 1 || SystemClock.elapsedRealtime() - pcPhaseAt >= PC_PHASE_MS) {
+            brain.parcel(0);
+            pcPhase = 0;
+        }
+    }
+
+    /** files from ParcelActivity (ClipData with the read grant) for the device `to` */
+    private void parcelSend(Intent intent) {
+        final String to = intent.getStringExtra("to");
+        ClipData clip = intent.getClipData();
+        final java.util.ArrayList<Uri> uris = new java.util.ArrayList<>();
+        for (int i = 0; clip != null && i < clip.getItemCount() && uris.size() < Parcels.MAX_FILES; i++) {
+            Uri u = clip.getItemAt(i).getUri();
+            if (Parcels.readable(u)) uris.add(u);
+        }
+        if (to == null || to.isEmpty() || to.length() > 80 || uris.isEmpty()) return;
+        if (pcBatches == 0 && present && attached && screenOn && brain.visible() && !typing) parcelPhase(1);   // she puts the bag on
+        pcBatches++;
+        parcelSender.post(() -> parcelSendBatch(to, uris));
+    }
+
+    /** the sending thread: every file in turn; ends by telling main how it went */
+    private void parcelSendBatch(String to, java.util.List<Uri> uris) {
+        String failure = null, delivery = "";
+        int sent = 0;
+        try {
+            Account.Id id = Account.ensure(this);
+            java.util.List<Parcels.Item> items = Parcels.describe(this, uris);   // refuses a file over 50 MB before any call
+            for (int i = 0; i < items.size() && !destroyed; i++) {
+                Parcels.Item it = items.get(i);
+                JSONObject a = Account.request(this, id, "parcelSend",
+                        new JSONArray().put(to).put(it.name).put(it.size).put(it.mime), 30000);
+                String pid = a.getString("id");
+                try {
+                    Parcels.upload(this, it.uri, a.getString("up"), it.size, () -> destroyed);
+                } catch (Exception e) {
+                    try { Account.request(this, id, "parcelCancel", new JSONArray().put(pid), 15000); } catch (Exception ignored) { /* it expires */ }
+                    throw e;
+                }
+                delivery = parcelReady(id, pid, i == items.size() - 1);
+                sent++;
+            }
+        } catch (Exception e) {
+            failure = Parcels.reason(e);
+        }
+        final String fail = failure, how = delivery;
+        final int n = sent;
+        main.post(() -> {
+            if (destroyed) return;
+            pcBatches = Math.max(0, pcBatches - 1);
+            if (fail != null) Toast.makeText(this, fail, Toast.LENGTH_LONG).show();
+            else if ("offline".equals(how)) Toast.makeText(this, Tx.t("P_WAITS"), Toast.LENGTH_LONG).show();
+            else if (!"moved".equals(how)) Toast.makeText(this, n == 1 ? Tx.t("P_SENT") : Tx.t("P_SENT_N", n), Toast.LENGTH_SHORT).show();
+            if (pcBatches == 0 && pcPhase == 1) parcelPhase(2);   // she was not taken away (a `moved` answer made her leave): the bag comes off
+        });
+    }
+
+    /** `parcelReady` of one uploaded file; the last one asks to carry her when she is still shown here. Returns the delivery. */
+    private String parcelReady(Account.Id id, String pid, boolean last) throws Exception {
+        final boolean[] carry = new boolean[1];
+        final String[] state = {""};
+        final long[] shown = new long[1];
+        if (last) {
+            final java.util.concurrent.CountDownLatch got = new java.util.concurrent.CountDownLatch(1);
+            main.post(() -> {
+                if (!destroyed && present && attached && brain.visible() && !typing) {
+                    carry[0] = true;
+                    state[0] = brain.state();   // what a send hands on, with the lit time
+                    shown[0] = takeShown();
+                }
+                got.countDown();
+            });
+            if (!got.await(5, java.util.concurrent.TimeUnit.SECONDS)) carry[0] = false;
+        }
+        final long sentAt = SystemClock.elapsedRealtime();
+        final JSONObject v = Account.request(this, id, "parcelReady",
+                new JSONArray().put(pid).put(carry[0]).put(state[0]).put(shown[0]), 30000);
+        final String delivery = v.optString("delivery", "");
+        main.post(() -> {
+            if (destroyed || !id.device.equals(Account.device(this))) return;
+            if (!"moved".equals(delivery) && shown[0] > 0) shownMs += shown[0];   // not credited by the server: counted again
+            if (v.has("seq")) {
+                me = id.device;
+                apply(v, sentAt, true);   // `moved`: she is the receiver's now and teleports out with the bag
+            }
+        });
+        return delivery;
+    }
+
+    /** ask the server for the files waiting for this phone (main); one reading at a time */
+    private void parcelInbox() {
+        if (destroyed || !Account.signedIn(this)) return;
+        main.removeCallbacks(pcRetry);
+        if (pcBusy) { pcAgain = true; return; }
+        pcBusy = true;
+        parcelReceiver.post(this::parcelReceive);
+    }
+
+    /** the receiving thread: inbox, then for each file not done: link, download, drop on the VM, `parcelGot` */
+    private void parcelReceive() {
+        final java.util.ArrayList<Parcels.Saved> saved = new java.util.ArrayList<>();
+        boolean failed = false;
+        String say = null;
+        try {
+            Account.Id id = Account.ensure(this);
+            JSONObject box = Account.request(this, id, "parcelInbox", new JSONArray(), 30000);
+            JSONArray list = box.optJSONArray("list");
+            for (int i = 0; list != null && i < list.length() && i < 12 && !destroyed; i++) {
+                JSONObject p = list.optJSONObject(i);
+                String pid = p == null ? "" : p.optString("id");
+                if (pid.isEmpty()) continue;
+                if (pcDone.contains(pid)) {   // saved already (or refused): only a `parcelGot` that did not get through is left
+                    if (pcNoGot.contains(pid)) {
+                        if (parcelAck(id, pid)) pcNoGot.remove(pid); else failed = true;
+                    }
+                    continue;
+                }
+                try {
+                    JSONObject g = Account.request(this, id, "parcelGet", new JSONArray().put(pid), 30000);
+                    String url = g.getString("url");
+                    Parcels.Saved s = new Parcels.Saved();
+                    s.name = Parcels.safeName(g.optString("name"));
+                    s.mime = g.optString("mime");
+                    s.uri = Parcels.save(this, url, s.name, s.mime, g.getLong("size"), () -> destroyed);
+                    String type = getContentResolver().getType(s.uri);
+                    if (type != null && !type.isEmpty()) s.mime = type;
+                    Parcels.drop(this, url);
+                    saved.add(s);
+                    remember(pcDone, pid);
+                    if (!parcelAck(id, pid)) { remember(pcNoGot, pid); failed = true; }
+                } catch (Exception e) {
+                    if (destroyed) break;
+                    boolean gone = e instanceof Parcels.Failure && ((Parcels.Failure) e).gone;
+                    if (gone || Parcels.refused(e)) {   // asking again would give the same answer
+                        remember(pcDone, pid);
+                        if (gone) parcelAck(id, pid);   // clears it from the list
+                    } else {
+                        failed = true;
+                    }
+                    if (say == null && !pcToasted.contains(pid)) {
+                        remember(pcToasted, pid);
+                        say = Parcels.reason(e);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            failed = true;   // offline: the next change or the retry asks again
+        }
+        final boolean retry = failed;
+        final String message = say;
+        main.post(() -> {
+            pcBusy = false;
+            if (destroyed) return;
+            if (message != null) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+            if (!saved.isEmpty()) parcelArrived(saved);
+            if (pcAgain) { pcAgain = false; parcelInbox(); }
+            else if (retry) main.postDelayed(pcRetry, PC_RETRY_MS);
+        });
+    }
+
+    private boolean parcelAck(Account.Id id, String pid) {
+        try {
+            Account.request(this, id, "parcelGot", new JSONArray().put(pid), 30000);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** files were saved (main): the card beside her, or a notification when she is not shown here */
+    private void parcelArrived(java.util.List<Parcels.Saved> files) {
+        Parcels.Arrival a = Parcels.arrival(files);
+        if (pcQueue.size() < 6) pcQueue.add(a); else parcelNotify(a);
+        parcelCards();
+    }
+
+    /** a notification (the pet's own channel, silent) whose tap opens the file */
+    private void parcelNotify(Parcels.Arrival a) {
+        int slot = pcNoteN++ % 50;
+        PendingIntent tap = PendingIntent.getActivity(this, 100 + slot, a.open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification n = new Notification.Builder(this, CHANNEL)
+                .setSmallIcon(R.drawable.ic_tailmon)
+                .setContentTitle(a.when)
+                .setContentText(a.title)
+                .setContentIntent(tap)
+                .setAutoCancel(true)
+                .build();
+        getSystemService(NotificationManager.class).notify(NOTE_ID + 1 + slot, n);
+    }
+
+    private void parcelOpen(Parcels.Arrival a) {
+        try {
+            startActivity(a.open);
+        } catch (RuntimeException e) {   // no app for this kind of file
+            Toast.makeText(this, Tx.t("P_NOAPP"), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** every 3 s (and when files arrive): one card at a time beside her, after the schedule and the friends' cards;
+     *  while she is not shown here the waiting ones become notifications */
+    private void parcelCards() {
+        boolean holder = attached && present && screenOn && brain != null && brain.visible() && !typing && Account.signedIn(this);
+        if (!holder) {
+            if (pcCard != null) { pcQueue.add(0, pcCard); pcCard = null; }   // she left: it was not read
+            for (Parcels.Arrival a : pcQueue) parcelNotify(a);
+            pcQueue.clear();
+            return;
+        }
+        if (pcCard != null) {
+            int kind = bubble.cardKind();
+            if (kind == 0) { pcQueue.add(0, pcCard); pcCard = null; }   // the schedule card took its place: it comes back
+            else if (kind < 0 && !bubble.isOpen()) pcCard = null;        // read, closed, or its time ran out
+            else return;
+        }
+        if (pcQueue.isEmpty() || !agCard.isEmpty() || !soCard.isEmpty() || typing || bubble.isOpen() || bubble.noteShown()) return;
+        final Parcels.Arrival a = pcQueue.remove(0);
+        pcCard = a;
+        bubble.showCard(petRect(), workArea(), 3, a.when, a.title, "", a.openable ? Tx.t("P_OPEN") : "", false,
+                a.openable ? () -> parcelOpen(a) : null);
     }
 
     /* ------------------------------------------------------------ friends (docs/SERVER.md "Friends, visits, gifts and ideas")
@@ -1894,6 +2195,9 @@ public class TailmonService extends Service {
                 }
                 case PetBubble.FEED:   // 밥 주기: one meal from the stock (server feed, docs/SPECIES.md 4.3); the answer says what happened
                     feed();
+                    break;
+                case PetBubble.PARCEL:   // 파일 보내기: the system picker (an activity, as a service gets no result), then ParcelActivity sends
+                    ParcelActivity.pick(TailmonService.this);
                     break;
                 case PetBubble.WEB:
                     openApp("");

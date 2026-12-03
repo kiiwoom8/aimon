@@ -32,6 +32,15 @@
             android:taskAffinity="com.kiiwoom8.aimon.share" android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
         </activity>
+        <!-- Share → 아이몬으로 보내기 and the bubble's 파일 보내기: a file to another device of the account, the pet carrying it
+             (docs/SERVER.md "Parcels"). Not noHistory: the system file picker answers this activity. -->
+        <activity android:name=".ParcelActivity" android:exported="true" android:excludeFromRecents="true"
+            android:label="@string/parcel_name" android:taskAffinity="com.kiiwoom8.aimon.parcel"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter>
+            <intent-filter><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter>
+        </activity>
         <service android:name=".TailmonService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-enabled interactive pet drawn over other apps"/>
         </service>
