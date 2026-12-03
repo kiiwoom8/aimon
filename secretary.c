@@ -684,6 +684,8 @@ static BOOL CALLBACK add_dialog_control(HWND control, LPARAM lp)
 // Click hints skip Vim's own process (UI Automation must not query it), so the
 // dialogs publish their controls here. Generic: every control of every open
 // dialog, whether the pointer is hidden, keyboard-driven or the real mouse.
+static int bubble_targets(const RECT *monitor, ClickTarget *out, int room);
+
 int secretary_dialog_targets(const RECT *monitor, ClickTarget *out, int room)
 {
     DialogTargets targets = {monitor, out, room, 0};
@@ -693,6 +695,8 @@ int secretary_dialog_targets(const RECT *monitor, ClickTarget *out, int room)
         if (dialog && IsWindowVisible(dialog) && !IsIconic(dialog))
             EnumChildWindows(dialog, add_dialog_control, (LPARAM)&targets);
     }
+    if (targets.count < room)   // the open bubble's rows, quick settings and buttons are hint targets too
+        targets.count += bubble_targets(monitor, out + targets.count, room - targets.count);
     return targets.count;
 }
 
@@ -4171,6 +4175,38 @@ static int bubble_item_at(int x, int y)
         }
     }
     return -1;
+}
+
+// Click hints (Alt+F) on the open bubble: UI Automation skips this process, so the bubble hands over what it shows, in
+// the order it is drawn (rows, the open row's menu, the quick settings, the buttons, 실행 취소), every box clipped to the
+// list's window and the monitor. The same boxes are what a click hits (bubble_item_at).
+static int bubble_targets(const RECT *monitor, ClickTarget *out, int room)
+{
+    int n = 0, i, k, list_top = LIST_Y, list_bottom = LIST_Y + list_slots * ROW_PITCH;
+    RECT box[80];
+    int boxes = 0;
+    if (!opened || !bubble || !IsWindowVisible(bubble)) return 0;
+    for (i = 0; i < row_count && boxes < 70; ++i) {
+        RECT r = row_rect(i);
+        if (r.top < list_top || r.bottom > list_bottom) continue;   // scrolled out of the list's window
+        if (i == row_menu) {
+            for (k = 0; k < 3; ++k) box[boxes++] = rm_rect(i, k);
+        } else {
+            box[boxes++] = r;
+        }
+    }
+    for (i = 0; i < QUICK_N && boxes < 78; ++i) box[boxes++] = quick_rect(i);
+    for (i = 0; i < action_count && boxes < 79; ++i) box[boxes++] = action_rect(i);
+    if (undo_until && boxes < 80) box[boxes++] = undo_rect();
+    for (i = 0; i < boxes && n < room; ++i) {
+        RECT r = {bubble_at.x + px(box[i].left), bubble_at.y + px(box[i].top),
+                  bubble_at.x + px(box[i].right), bubble_at.y + px(box[i].bottom)};
+        if (!IntersectRect(&out[n].rc, &r, monitor)) continue;
+        out[n].click.x = (out[n].rc.left + out[n].rc.right) / 2;
+        out[n].click.y = (out[n].rc.top + out[n].rc.bottom) / 2;
+        ++n;
+    }
+    return n;
 }
 
 // The list's speed while a finger or the mouse drags it, for the glide after a flick (96-dpi px per 16 ms).
