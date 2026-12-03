@@ -19,6 +19,14 @@ aimon-132-145-120-208.sslip.io {
 	handle /agenda/* {
 		reverse_proxy 127.0.0.1:8788
 	}
+	# the social uploads (web/social.py, docs/SERVER.md "Friends, visits, gifts and ideas"): reference pictures of community
+	# species ideas, one picture of at most 1 MB per request; a picture is shown only through a link the server signed
+	handle /social/* {
+		request_body {
+			max_size 1100KB
+		}
+		reverse_proxy 127.0.0.1:8789
+	}
 	handle {
 		root * /var/www/aimon
 		encode zstd gzip
@@ -36,6 +44,6 @@ aimon-132-145-120-208.sslip.io {
 	}
 	@page path / /index.html /status.html /status.json
 	header @page Cache-Control "no-cache"
-	@assets not path / /index.html /status.html /status.json /relay/* /agenda/*
+	@assets not path / /index.html /status.html /status.json /relay/* /agenda/* /social/*
 	header @assets Cache-Control "public, max-age=86400"
 }

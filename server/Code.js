@@ -82,11 +82,12 @@ function doGet(e) {
 }
 
 var PUBLIC_ = { hello: 1, loginStart: 1, loginDone: 1, loginPoll: 1, grant: 1,   // grant: signed with the secret
-                backupDump: 1, backupRestore: 1, opsStatus: 1 };   // signed with BACKUP_SECRET (Ops.js): the VM's backups
+                backupDump: 1, backupRestore: 1, opsStatus: 1, socialSync: 1 };   // signed with BACKUP_SECRET (Ops.js): the VM's backups
 var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim: 1, send: 1, renew: 1, presence: 1,
                 release: 1, summon: 1, webCode: 1, shop: 1, buy: 1, allocate: 1,
                 aimons: 1, select: 1, name: 1, adminSet: 1, adminAdd: 1, report: 1, feed: 1, battle: 1,
-                focusStart: 1, focusStop: 1, focusDone: 1, tourDone: 1, achvSeen: 1, achvPending: 1 };
+                focusStart: 1, focusStop: 1, focusDone: 1, tourDone: 1, achvSeen: 1, achvPending: 1,
+                socialInbox: 1, socialWave: 1, socialAck: 1 };
 var UNSIGNED_OK_ = { whoami: 1, forget: 1 };   // a device of an account without a Google address may only do these
 var GONE_ = { register: 1, pairJoin: 1, pairCode: 1 };
 
@@ -209,6 +210,7 @@ function dropDevice_(aid, id) {
   delete acct.devs[id];
   if (!Object.keys(acct.devs).length) {   // the last device left: the account and its documents go
     var p = props_();
+    socialPurge_(aid);
     p.getKeys().forEach(function (k) {
       if (k === 'a:' + aid || k === 'q:' + aid || k === 'pc:' + aid || k.indexOf('o:' + aid + ':') === 0 || k.indexOf('r:' + aid + ':') === 0) p.deleteProperty(k);
     });
@@ -417,6 +419,12 @@ var API_ = {
     return opsStatusPut_(text);
   },
   report: function (me, t, build, text) { return reportAdd_(me, String(t || ''), build, text); },
+  socialSync: function (me, ts, sig) { return socialSync_(ts, sig); },
+
+  /* ---- friends (Social.js): what the devices show beside the pet (visits, gift and wave notes) ---- */
+  socialInbox: function (me) { return socialInbox_(me.account, me.device); },
+  socialWave: function (me, id) { return visitWave_(me.account, me.device, id); },
+  socialAck: function (me, id) { return noteAck_(me.account, me.device, id); },
 
   /* ---- Google sign-in: loginStart -> the device opens `url` in a browser -> the sign-in page (running as the
      Google user) signs the address -> loginDone -> the device's loginPoll gets its key for that Google account ---- */
@@ -506,6 +514,7 @@ var API_ = {
     path = checkPath_(path);
     if (path === 'presence') return { seq: seq_(me.account), value: presenceOut_(presence_(me.account), Date.now()) };
     if (path === 'catalog') return { seq: CATALOG_.ver, value: CATALOG_, at: 0, by: 'server' };
+    if (path === 'social') throw new Error('invalid_argument: social names other accounts; use socialInbox');
     var d = read_(docKey_(me.account, path));
     return d ? { seq: d.seq, value: d.value, at: d.at, by: d.by } : { seq: 0, value: null };
   },
@@ -550,7 +559,7 @@ var API_ = {
     if (n <= since) return { seq: n, presence: null, docs: {}, devices: 0 };
     var docs = {}, prefix = docKey_(me.account, ''), all = props_().getProperties();
     Object.keys(all).forEach(function (k) {
-      if (k.indexOf(prefix) !== 0 || k === prefix + 'presence') return;
+      if (k.indexOf(prefix) !== 0 || k === prefix + 'presence' || k === prefix + 'social') return;
       var d = JSON.parse(all[k]);
       if (d.seq > since) docs[k.slice(prefix.length)] = { seq: d.seq, value: d.value, at: d.at, by: d.by };
     });
@@ -727,7 +736,7 @@ var API_ = {
  * (Script Properties are small; the formal service keeps all of them). Clients and the web page only ask: put
  * refuses wallet, ledger, inventory and catalog, and stats change only through allocate and the shop. */
 
-var SERVER_DOCS_ = { wallet: 1, ledger: 1, inventory: 1, catalog: 1, aimons: 1, reports: 1, focus: 1, achv: 1, tour: 1 };
+var SERVER_DOCS_ = { wallet: 1, ledger: 1, inventory: 1, catalog: 1, aimons: 1, reports: 1, focus: 1, achv: 1, tour: 1, social: 1, inbox: 1 };
 
 /* The Aimons a player owns (docs/SPECIES.md 3, 4.1): a starter Nyamo for every account plus pets bought as eggs in the
    shop, and the admin's own additions. Data lives in assets/species/<line>/species.json; this table is only the
@@ -1577,6 +1586,26 @@ var WEB_ = {
   },
 
   status: function (token) { return status_(webSession_(token).a); },
+
+  /* friends, visits, gifts and species ideas (Social.js) */
+  friends: function (token) { return friendsView_(webSession_(token).a); },
+  setNick: function (token, a) { return setNick_(webSession_(token).a, 'web', a[0]); },
+  friendInvite: function (token) { return inviteNew_(webSession_(token).a, 'web'); },
+  friendJoin: function (token, a) { return friendJoin_(webSession_(token).a, 'web', a[0]); },
+  friendRemove: function (token, a) { return friendRemove_(webSession_(token).a, 'web', a[0], false); },
+  friendBlock: function (token, a) { return friendRemove_(webSession_(token).a, 'web', a[0], true); },
+  friendUnblock: function (token, a) { return friendUnblock_(webSession_(token).a, 'web', a[0]); },
+  visitSend: function (token, a) { return visitSend_(webSession_(token).a, 'web', a[0]); },
+  visitWave: function (token, a) { return visitWave_(webSession_(token).a, 'web', a[0]); },
+  noteAck: function (token, a) { return noteAck_(webSession_(token).a, 'web', a[0]); },
+  giftSend: function (token, a) { return giftSend_(webSession_(token).a, 'web', a[0], a[1], a[2]); },
+  ideaList: function (token) { return ideaList_(webSession_(token).a); },
+  ideaCreate: function (token, a) { return ideaCreate_(webSession_(token).a, 'web', a[0]); },
+  ideaFinish: function (token, a) { return ideaFinish_(webSession_(token).a, a[0], a[1]); },
+  ideaReport: function (token, a) { return ideaReport_(webSession_(token).a, 'web', a[0]); },
+  ideaDelete: function (token, a) { return ideaDelete_(webSession_(token).a, a[0]); },
+  ideaAdmin: function (token) { return ideaAdmin_(webSession_(token).a); },
+  ideaReview: function (token, a) { return ideaReview_(webSession_(token).a, a[0], a[1], a[2]); },
 
   communityList: function (token) { return communityView_(communityIdentity_(token)); },
   communityPublish: function (token, a) { return communityPublish_(communityIdentity_(token), a[0]); },

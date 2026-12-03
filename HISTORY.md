@@ -3883,6 +3883,22 @@ Kim 2026-12-04 approved two modules, off by default, switched on from the web pa
 - Lesson: a module that needs an outside service goes on the VM, never into Apps Script's scopes; the default is off and the
   scope is asked only at the switch.
 
+### Friends, visits, gifts and community ideas (2026-12-04)
+
+Kim 2026-12-04: "implement all" (the social ideas). Docs/SERVER.md "Friends, visits, gifts and ideas".
+- **Server:** `server/Social.js` (one scope with the other server files; every offline test now loads it). Documents `social` and
+  `inbox` are server-only (`SERVER_DOCS_`; `get` and `wait` never hand out `social`); a friend is named by an opaque per-viewer `fid`;
+  nicknames refuse `@`; invites are one-time codes of 48 hours (no search by address); a block looks like a dead code; visits (active pet,
+  10 minutes, 3 a day, a card with her name, form and level and her still picture), gifts (food only, 3 a day, within the 20 cap, both
+  inventories through `commit_`, a request id makes a retry the same gift, no coin ever moves), ideas (3 a week, review, reports hide at
+  3 accounts). `deleteAccount` and the last device's `forget` call `socialPurge_`; `exportData` lists `ideas`.
+- **VM:** `web/social.py` (port 8789, Caddy `/social/*`, `aimon-social.service`) takes the pictures: HMAC tickets from the server,
+  PNG and JPEG recognised from bytes and rebuilt without metadata (EXIF and GPS gone), 1 MB, 4096 px, 3 per idea, 150 MB, a signed
+  sync deletes the pictures of removed ideas. Installed by `web/vm_setup.sh` and `tools/deploy_web.sh`.
+- **Checked:** `social_test.mjs` (141), `social_vm_test.py`, the other nine offline server tests with `Social.js` loaded.
+- Lesson: anything an account gives another account goes through one server function that names the other side by a per-viewer
+  hash, never by account id or address, and a number a client could send is never read.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4128,9 +4144,13 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 203 | This commit | 12-04 | Aimon | Drop a link on the pet to add it as a shortcut (OLE drop target on the pet window) | Kim: "implement all" (drop a link or file onto the pet to add it to the first free slot) |
 | 204 | This commit | 12-04 | Aimon | Phone bubble: favicons, search, pins and use order, long-press menu with undo, quick settings, sounds, accent, text size, no animation when Android's scale is off | Kim: "implement all" and the rule that every PC option has its phone counterpart in the same change |
 | 205 | This commit | 12-04 | Aimon | Click hints (Alt+F) label the open bubble's rows, row menu, quick settings, buttons and 실행 취소 | Kim: "implement all" (vim click hints on the bubble items) |
+<<<<<<< HEAD
 | 206 | This commit | 12-04 | Aimon | Server: focus sessions with a streak, achievements with ledger coins, the tour's done mark (`Engage.js`) | Kim: "implement all" (focus sessions, achievements) |
 | 207 | This commit | 12-04 | Aimon | Web page: undo toast, first-run tour, 집중 card with streak, achievements list | Kim: "implement all" (undo, tour) |
 | 208 | This commit | 12-04 | Aimon | PC and phone: 집중 item with a header timer, first-summon hint card, achievement note cards | Kim: "implement all" (focus on every device) |
+=======
+| 206 | This commit | 12-04 | Aimon | Friends, visits, gifts and community ideas on the server: `server/Social.js` (nickname, one-time invites, friends, remove and block, 10-minute visits and waves, food gifts, ideas with review and reports), `social` / `inbox` server-only documents, rate limits, export and deletion; `web/social.py` + `aimon-social.service` + Caddy `/social/*` for the pictures (validated, metadata stripped, 1 MB); `social_test.mjs`, `social_vm_test.py`; privacy page | Kim: "implement all" (friends, visits, gifts, species ideas) |
+>>>>>>> 438f32c (Friends, visits, gifts and community ideas: server and VM)
 
 ## 5. Lessons learned: rules not to break
 

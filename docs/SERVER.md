@@ -98,6 +98,10 @@ Apps Script answers the POST with a redirect to `script.googleusercontent.com`; 
 | `backupDump`, `backupRestore`, `opsStatus` | ts, ..., sig | the VM's signed backup, restore and status calls (section Operations) |
 | `feed` | id? | a meal for pet id (empty = the active one): `{fed, text, recovered, food, pet, aimons}`; costs one 밥 of the stock |
 | `battle` | id?, req, claims? | a PvP battle for pet id against a sparring partner: `{result, won, rating, ratingDelta, coins, degenerated, text, pet, pvp}`; `req` a new id of 8-64 of `A-Z a-z 0-9 _ -` per battle (a repeat is answered from the stored battle, never fought again); `claims` must be empty |
+| `socialInbox` | | `{now, visits, notes}`: what friends left for this account (visits to show beside the pet, gift and wave notes; section "Friends, visits, gifts and ideas") |
+| `socialWave` | visit id | the host waves back at a visiting pet: `{waved, visits, notes, now}` |
+| `socialAck` | note id | closes a note card: `{visits, notes, now}` |
+| `socialSync` | ts, sig | the VM's signed list of live idea ids, so it can delete the pictures of removed ones |
 | `grant` | email, coins, exp, note, ts, sig | `{coins, exp}`; no key: signed by the owner (support, tests; section Shop) |
 
 Documents are per account, 1-32 characters of `a-z 0-9 _ -`, at most 8,000 characters of JSON. In use: `slots`
@@ -119,7 +123,11 @@ reads it from the long poll for its bubble's 화면 녹화 (record, record_mode,
 k = submenu; the PC publishes its private command menu as it is when it changes and every 10 minutes); `c-<kind>-<id>` (a web
 command for that device: `{item, at, n}`; the device runs it from its long poll, never from the first read after a
 start, and only when the item is in its menu and enabled). `stats` changes only through `allocate` and the shop's
+<<<<<<< HEAD
 respec, `pvp` only on the server; `wallet`, `ledger`, `inventory`, `catalog`, `aimons`, `reports`, `focus`, `achv` and `tour` are written by the server only
+=======
+respec, `pvp` only on the server; `wallet`, `ledger`, `inventory`, `catalog`, `aimons`, `reports`, `social` and `inbox` are written by the server only
+>>>>>>> 438f32c (Friends, visits, gifts and community ideas: server and VM)
 (`buy`, `shop`, `grant`, `select`, the admin's `adminSet` / `adminAdd`, the web page's `setReports`): `put` refuses all of them, and devices read
 them with `get` or hear of them in `wait`.
 
@@ -231,7 +239,9 @@ keys are written, so a key no PC wrote yet stays each PC's own), `slots` (-> `{s
 one by one, only the given keys are written into `pet`, the PCs' own keys stay; `size` is refused, each device keeps its
 own), `aimons` (the account's Aimons), `select` (id),
 `adminSet` (id, form) and `name` (id, name), `adminAdd` (line, form, name) for an admin, `setReports` (0/1) and `reportsAsked`,
-`exportData`, `deleteAccount` (phrase), `adminOps` for an admin (section Operations), `logout`. `status` also gives `slotsSeq`, `modules`, the
+`exportData`, `deleteAccount` (phrase), `adminOps` for an admin (section Operations), `logout`; the social calls `friends`, `setNick`, `friendInvite`, `friendJoin`,
+`friendRemove`, `friendBlock`, `friendUnblock`, `visitSend`, `visitWave`, `noteAck`, `giftSend`, `ideaList`, `ideaCreate`, `ideaFinish`, `ideaReport`, `ideaDelete` and, for an admin,
+`ideaAdmin` and `ideaReview` (section "Friends, visits, gifts and ideas"). `status` also gives `slotsSeq`, `modules`, the
 document with the defaults filled in, `petSettings` (`{roam, play, sound, accent, tsize}` of `pet` with the defaults), and `aimon`, the active pet.
 The page has five tabs (2026-12-03): 내 아이몬 (`home`), 상점 (`shop`), PvP (`pvp`), 모듈 (`community`), 설정 (`settings`);
 `#p=<tab>` opens one, so `#c=<code>&p=shop` opens the shop (the PC's 아이몬 계정 -> 상점). The Android app shows this page as its only screen (docs/ANDROID.md) and adds 설정 -> 이 폰 through its AimonApp bridge.
@@ -557,6 +567,109 @@ reports off / on / cap / limit / expiry, admin-only view, export without credent
 API, health outage and recovery, restore dry run and apply with the pre-restore backup), and the live checks at the end of
 `tools/server_test.py` (reports, export, deletion with a throwaway account, a forged backup refused, a signed dump when
 `backup-secret` is on the PC). `deploy_server.sh` runs the first two.
+
+## Friends, visits, gifts and ideas (since 2026-12-04)
+
+Kim 2026-12-04: "implement all" for the social ideas. Code: `server/Social.js` (one scope with `Code.js`, `Pvp.js`, `Ops.js`),
+`web/social.py` (the VM, pictures only), the web page's 친구 and 아이디어 tabs, and the card beside the pet on the PC
+(`secretary.c`, `tailmon_presence.c`, `aimon_social.c`) and the phone (`PetBubble.java`, `TailmonService.java`). **The server
+decides everything that crosses accounts**: a client names a friend by an opaque `fid` (a hash that differs for each viewer, never an
+account id or an address) and never sends an amount, a pet, a level or a time. Every sentence a user sees is in `SOCIAL_TEXT_`
+(`Social.js`), `SOCIAL_STRINGS` (`web.html`), `Social.java` and the `SOCIAL_` table of `aimon_social.c`, one table per file.
+
+### Privacy rules
+
+- Another account never sees an email address. A friend sees the **nickname** the user picked (2-12 characters, `@` refused so an
+  address cannot be typed in), their active pet's **name, form and level**, and whether any of their devices is online.
+- **No search for people.** Friends join only by a one-time invite code or link; either side can remove or block. A block is never
+  revealed: an invite of someone who blocked you (or that you blocked) answers like a dead code.
+- A deleted account leaves its friends' lists, its invites and its ideas (`socialPurge_`, called by `deleteAccount` and by the last
+  device's `forget`); the VM drops the pictures at its next sync.
+- `exportData` lists the account's `social` and `inbox` documents (they are account documents) and `ideas` (its own submissions with
+  day-long links to their pictures); `web/privacy.html` says what is stored. `get` and `wait` never hand out `social` (it names other
+  accounts), and `put` refuses `social` and `inbox` like the shop's documents.
+
+### Documents and properties
+
+- `social` (server only): `{nick, friends: [{a, at}], blocked: [{a, nick}], inv: [[key, exp]], vday, vn, gday, gn, sub: [ms], reqs, log}`.
+  `vn` and `gn` count the Korea day's visits and gifted food; `sub` the idea submissions of the last 7 days; `reqs` the last gift request
+  ids; `log` the last 8 item changes (`gift-out`, `gift-in`).
+- `inbox` (server only; devices read it with `socialInbox`): `{visits: [{id, fid, nick, pet, line, form, stage, level, at, until, wave}],
+  notes: [{id, kind: friend | wave | gift, nick, text, at, n?}]}`: at most 6 visits (expired ones dropped on read) and 8 notes (7 days).
+- `si:<sha256(code)>` `{a, exp}`: one invite. `sg:<id>`: one idea `{id, by, nick, name, desc, temper, n, st, ready, at, rev?, rep}`
+  (`st` pending / approved / rejected; `rep` = 10-hex hashes of the accounts that reported it). Both are in the VM's backups.
+
+### Friends
+
+- `setNick(nick)` first: a nickname is needed to invite, join or submit under a name. `friendInvite` -> `{code: "ABCD-EFGH-JKMN",
+  exp}`: 12 characters of a 30-letter alphabet without look-alikes, valid 48 hours, **once**, at most 3 unused at a time; the page
+  shows it with a link `<page>#f=<code>` that asks to confirm. `friendJoin(code)` makes the friendship on both sides (20 friends at
+  most each), deletes the code and leaves the inviter a note. Rate limits `friendinvite`, `friendjoin` (a code cannot be guessed:
+  12 characters, 6 tries a minute).
+- `friends` -> `{nick, friends: [{fid, nick, pet: {name, line, form, formName, stage, level}, online, since}], blocked, invites: [{exp}],
+  visitsLeft, giftsLeft, food, foodMax, pet, visits, notes}`. `friendRemove(fid)` removes both sides (and the visits between them);
+  `friendBlock(fid)` does that and adds the account to the blocker's list (30 at most); `friendUnblock(fid)`.
+
+### Visits (놀러 보내기)
+
+`visitSend(fid)`: the sender's **active pet** (an egg cannot go) visits for **10 minutes**, at most **3 a day** (Korea day), one at a
+time per friend, at most 6 visitors at once in the host's inbox. The host's devices show a card beside their pet: "<닉네임>의 <이름>이(가) 놀러
+왔어요" with the visitor's still picture (the public mirror's `species/<line>/art/<form>/hubs/sit@4x.png`, as the web page's `petUrls`:
+`tools/mirror_release.sh pictures`) and 손 흔들기. It is not a second live pet: it is a card and a picture. Only the device that holds the
+pet shows it (the PC polls `socialInbox` every 30 s, the phone the same; `visits` have `until`, so a missed poll costs nothing).
+`visitWave` / `socialWave(id)` marks the visit waved once and leaves the visitor's owner a note card "<닉네임>이(가) 손을 흔들었어요".
+`noteAck` / `socialAck` closes a note.
+
+### Gifts of food (밥 선물)
+
+`giftSend(fid, n, req)`: 1-3 food (`n`) from the sender's `inventory` to a friend's, **at most 3 a day over all friends**, only within the
+receiver's cap (`PVP_.FOOD_MAX` = 20: a gift is cut to what fits and the sender pays only for that; a full receiver refuses it).
+`req` (8-64 of `A-Z a-z 0-9 _ -`) makes a retry the same gift. Both inventories change through `commit_` under the script lock, the
+sender first (a failure between loses food, never makes it), the receiver gets a note card "<닉네임>이(가) 밥을 보냈어요 (n개)", and
+both `social` documents log it. **No coin ever moves between accounts** (anti-laundering): there is no coin gift, the coin ledger and
+wallet are not touched, and `tools/social_test.mjs` checks that a gift leaves both unchanged.
+
+### Community species ideas (커뮤니티 아이디어)
+
+A signed-in user submits a species idea on the web page: name (24), description (300), temperament (40, optional), up to 3 reference
+pictures (PNG or JPEG, **1 MB each**). Nothing here becomes a playable pet: Kim may later turn one into a real species with ChatGPT
+art, and the page says so.
+- **Flow.** `ideaCreate({name, desc, temper, images})` checks the text, the limits and makes the record (`ready: false`), and answers
+  `{id, uploads: [{i, e, s}], maxBytes}`: a ticket per picture, `s` = HMAC-SHA256 under `BACKUP_SECRET` of `idea-up\n<id>\n<i>\n<e>`
+  (20 minutes). The page POSTs each picture to the VM (`/social/upload?id=&i=&e=&s=`), then `ideaFinish(id, count)` makes the idea
+  ready. An idea that was never finished is dropped after an hour. **3 submissions a week per account** (a rolling 7 days; deleting
+  one does not give it back), 6 waiting for review per account, 120 ideas in all.
+- **Private until approved.** Only the author and the admin see a pending idea. `ideaAdmin` / `ideaReview(id, approve | reject |
+  restore | delete, reason)` are the admin's (the web page's 아이디어 tab, `isAdmin_`); a rejection needs a reason the author sees; an
+  author can delete their own idea. Approved ideas appear in the public 커뮤니티 아이디어 list under the author's nickname (or 익명).
+- **Reports.** `ideaReport(id)`: one per account (not your own); **3 distinct accounts hide** the idea from the public list (the
+  author and the admin still see it, marked hidden); the admin can `restore` (clears the reports) or `delete`.
+- **Pictures** are never public links: `ideaList` / `ideaAdmin` / `exportData` hand out `/social/img/<id>/<i>?e=&s=` links the server
+  signed (HMAC of `idea-img\n<id>\n<i>\n<e>`; an hour, a day in the export), for approved ideas, the author's own and the admin's.
+- **The VM** (`web/social.py`, port 8789, Caddy `/social/*` with a 1.1 MB body cap, unit `web/aimon-social.service`, files in
+  `/var/lib/aimon-social/ideas/<id>/<slot>.png|jpg`, mode 700): checks the ticket, takes only a PNG or JPEG **recognised from its bytes**,
+  and rebuilds it: a PNG from IHDR, PLTE, tRNS, IDAT, IEND and the colour chunks only (every CRC checked, the image data inflated
+  against the size the header promises, so a bomb or a fake is refused), a JPEG from its table, frame and scan segments only, so **EXIF
+  (GPS included), XMP, comments and every other application segment are dropped**. At most 4096 x 4096, 1 MB, 3 pictures per idea,
+  400 ideas, 150 MB in all, 60 uploads a minute, 12 per idea. It is not decoded or re-compressed (no image library on the VM): the
+  picture is the user's, minus its metadata. Pictures are served with `nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`
+  and `Cache-Control: private`. Every 10 minutes the VM asks `socialSync` (signed with the same secret) which ids are live and deletes
+  the folders of the others (a folder under 30 minutes old stays); a failing server removes nothing. Uploads work from the page's own
+  host only (the old Apps Script page cannot reach `/social/`).
+- **Admin picture review** shows the pictures through the same signed links.
+
+### Limits (anti-abuse)
+
+`rateLimit_` kinds (`PVP_.LIMITS`): `social` 30 a minute (12 per device; the devices' polls), `socialset`, `friendinvite`, `friendjoin`,
+`visit` 3 a minute and 12 an hour, `wave`, `gift` 3 a minute and 12 an hour, `idea`, `ideareport`. The durable caps are in the
+documents: visits and gifts a Korea day, ideas a week. Errors are Korean (`busy:` for limits, `invalid_argument:` for the rest).
+
+### Tests
+
+`tools/social_test.mjs` (the real server code in memory, every file of `server/` loaded: nicknames, invites (once, 48 hours, three,
+own), friends, privacy (no address, account id or key reaches another account), remove and block, visits, waves, gifts (caps, retries,
+no coins), ideas (limits, review, reports, deletion, tickets), export and deletion), `tools/social_vm_test.py` (the VM program over real
+HTTP: tickets, PNG and JPEG cleaning, refusals, caps, signed reads, the sync). The other offline tests load `Social.js` too.
 
 ## Battles, degeneration and food (since 2026-12-04)
 

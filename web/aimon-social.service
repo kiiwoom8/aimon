@@ -1,0 +1,23 @@
+# The Aimon social uploads service (web/social.py, docs/SERVER.md "Friends, visits, gifts and ideas"): installed as
+# /etc/systemd/system/aimon-social.service by web/vm_setup.sh and tools/deploy_web.sh. Python 3 standard library only,
+# listens on 127.0.0.1:8789; Caddy forwards /social/* to it. Keeps the reference pictures of community species ideas
+# in /var/lib/aimon-social (mode 700) and reads the shared secret from /etc/aimon/backup-secret.
+[Unit]
+Description=Aimon social uploads (reference pictures of community species ideas)
+After=network.target
+
+[Service]
+User=ubuntu
+ExecStart=/usr/bin/python3 /opt/aimon/social.py
+Restart=always
+RestartSec=2
+MemoryMax=96M
+StateDirectory=aimon-social
+StateDirectoryMode=0700
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

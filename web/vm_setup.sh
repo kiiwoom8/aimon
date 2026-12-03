@@ -4,7 +4,7 @@
 # in iptables; the VCN security list needs the same two ingress rules), /var/www/aimon owned by ubuntu so
 # tools/deploy_web.sh can copy into it, web/Caddyfile, and the relay (web/relay.py as /opt/aimon/relay.py, run by the
 # systemd unit web/aimon-relay.service; docs/SERVER.md "Relay"), the agenda service (web/agenda.py, aimon-agenda.service;
-# docs/SERVER.md "Modules") and the operations (aimon-ops.py, the backup and health units and timers). Run on the VM, with the
+# docs/SERVER.md "Modules"), the social uploads (web/social.py, aimon-social.service; docs/SERVER.md "Friends, visits, gifts and ideas") and the operations (aimon-ops.py, the backup and health units and timers). Run on the VM, with the
 # files of web/ copied beside each other: bash vm_setup.sh /path/to/Caddyfile (everything else is taken from the Caddyfile's folder)
 set -euo pipefail
 CADDYFILE=${1:?usage: vm_setup.sh Caddyfile}
@@ -45,6 +45,13 @@ cmp -s "$HERE/aimon-agenda.service" /etc/systemd/system/aimon-agenda.service ||
   { sudo install -m 644 "$HERE/aimon-agenda.service" /etc/systemd/system/aimon-agenda.service; sudo systemctl daemon-reload; changed=1; }
 sudo systemctl enable aimon-agenda >/dev/null 2>&1
 if [ "$changed" = 1 ] || ! systemctl is-active --quiet aimon-agenda; then sudo systemctl restart aimon-agenda; fi
+# the social uploads (web/social.py, docs/SERVER.md "Friends, visits, gifts and ideas"): needs /etc/aimon/backup-secret
+changed=0
+cmp -s "$HERE/social.py" /opt/aimon/social.py || { sudo install -o ubuntu -g ubuntu -m 644 "$HERE/social.py" /opt/aimon/social.py; changed=1; }
+cmp -s "$HERE/aimon-social.service" /etc/systemd/system/aimon-social.service ||
+  { sudo install -m 644 "$HERE/aimon-social.service" /etc/systemd/system/aimon-social.service; sudo systemctl daemon-reload; changed=1; }
+sudo systemctl enable aimon-social >/dev/null 2>&1
+if [ "$changed" = 1 ] || ! systemctl is-active --quiet aimon-social; then sudo systemctl restart aimon-social; fi
 sudo install -m 644 "$CADDYFILE" /etc/caddy/Caddyfile
 sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 sudo systemctl enable --now caddy
@@ -53,4 +60,6 @@ for i in 1 2 3 4 5; do curl -fsS http://127.0.0.1:8787/relay/ping >/dev/null && 
 curl -fsS http://127.0.0.1:8787/relay/ping >/dev/null || { echo "the relay does not answer on 127.0.0.1:8787" >&2; exit 1; }
 for i in 1 2 3 4 5; do curl -fsS http://127.0.0.1:8788/agenda/ping >/dev/null && break || sleep 1; done
 curl -fsS http://127.0.0.1:8788/agenda/ping >/dev/null || { echo "the agenda service does not answer on 127.0.0.1:8788" >&2; exit 1; }
-echo "ok: relay, agenda, caddy $(caddy version | cut -d' ' -f1), /var/www/aimon"
+for i in 1 2 3 4 5; do curl -fsS http://127.0.0.1:8789/social/ping >/dev/null && break || sleep 1; done
+curl -fsS http://127.0.0.1:8789/social/ping >/dev/null || { echo "the social service does not answer on 127.0.0.1:8789" >&2; exit 1; }
+echo "ok: relay, agenda, social, caddy $(caddy version | cut -d' ' -f1), /var/www/aimon"

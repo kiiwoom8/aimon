@@ -16,7 +16,7 @@ var OPS_ = {
   REPORT_DAYS: 30,          // reports expire after 30 days
   REPORT_DEVICES: 150,      // devices that may hold reports at once (Script Properties are shared with everything)
   REPORT_PER_HOUR: 12,      // reports one device may send per hour
-  BACKUP_PREFIXES: ['a:', 'o:', 'g:', 'd:', 'q:', 'pc:', 'pay:', 'cm:']   // not web sessions (w:), reports (r:), status
+  BACKUP_PREFIXES: ['a:', 'o:', 'g:', 'd:', 'q:', 'pc:', 'pay:', 'cm:', 'si:', 'sg:']   // not web sessions (w:), reports (r:), status
 };
 
 function opsSecret_() {
@@ -214,6 +214,7 @@ function accountExport_(aid) {
     }),
     documents: docs,
     reports: reports,
+    ideas: socialIdeasExport_(aid),
     webSessions: sessions,
     notes: ['Device keys and the relay channel secret are credentials and are not included; the server stores only a hash of each key.',
             'Documents are stored as {seq, value, at, by}; `value` is what the app wrote.']
@@ -232,6 +233,8 @@ function accountDelete_(aid, confirm) {
     if (!acct) throw new Error('not_found: no such account');
     var all = p.getProperties(), gone = 0;
     var drop = {};
+    socialPurge_(aid);   // out of its friends' lists, its invites and ideas (Social.js)
+    all = p.getProperties();
     Object.keys(acct.devs).forEach(function (id) { drop['d:' + acct.devs[id].k] = 1; });
     Object.keys(all).forEach(function (k) {
       if (k === 'a:' + aid || k === 'q:' + aid || k === 'pc:' + aid || k.indexOf('o:' + aid + ':') === 0 ||
