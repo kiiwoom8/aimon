@@ -38,7 +38,9 @@
 #define SLOT_MAX (80 * 3 + 3 + SECRETARY_TARGET_MAX * 3 + 1) // UTF-8 "label | target"
 #define SLOTS_DOC_MAX 8000   // A.DOC_MAX of server/Code.js: one document, as JSON text (UTF-16 units)
 
-typedef struct { char s[SECRETARY_SLOTS][SLOT_MAX]; } Slots;
+// m: each slot's meta as config.c keeps it (use count in the low 16 bits, the pin in bit 16): the document's `meta`.
+#define META_PIN 0x10000u
+typedef struct { char s[SECRETARY_SLOTS][SLOT_MAX]; DWORD m[SECRETARY_SLOTS]; } Slots;
 
 // The pet's switches every device of the account shares (document `pet`, docs/SERVER.md):
 // [secretary] roam, play, smooth, react, animate (-1 = follow Windows), shift_tap.
@@ -48,10 +50,11 @@ typedef struct { char s[SECRETARY_SLOTS][SLOT_MAX]; } Slots;
 // wins, as on a first sync. `size` was a seventh key from 2026-12-03 until the same day's
 // "set aimon's size change into the device's setting, rather than whole" (Kim): each PC keeps its
 // own [secretary] size now; a base record written with it has a seventh number, which is ignored.
-#define PET_KEYS 6
+#define PET_KEYS 9
 #define PET_UNSET (-100)
-static const char *const pet_key[PET_KEYS] = {"roam", "play", "smooth", "react", "animate", "shift_tap"};
-static const WCHAR *const pet_wkey[PET_KEYS] = {L"roam", L"play", L"smooth", L"react", L"animate", L"shift_tap"};
+// sound, accent (0-5) and tsize (0-2, "text_size" in vim.ini) joined the bubble on 2026-12-04; they are numbers, not flags.
+static const char *const pet_key[PET_KEYS] = {"roam", "play", "smooth", "react", "animate", "shift_tap", "sound", "accent", "tsize"};
+static const WCHAR *const pet_wkey[PET_KEYS] = {L"roam", L"play", L"smooth", L"react", L"animate", L"shift_tap", L"sound", L"accent", L"text_size"};
 typedef struct { int v[PET_KEYS]; } PetSet;
 
 // [modules] (document `modules`, docs/SERVER.md): merged per key like the pet switches. Kept here as
@@ -261,14 +264,15 @@ static void format_slots(Slots *out)
         n = WideCharToMultiByte(CP_UTF8, 0, s->target, -1, out->s[i] + strlen(out->s[i]),
                                 (int)(SLOT_MAX - strlen(out->s[i])), NULL, NULL);
         if (n <= 0) out->s[i][0] = 0;
+        else out->m[i] = (DWORD)slotmeta_uses(i) | (slotmeta_pinned(i) ? META_PIN : 0);
     }
 }
 
 static BOOL slots_equal(const Slots *a, const Slots *b)
 {
     int i;
-    for (i = 0; i < SECRETARY_SLOTS; ++i)
-        if (strcmp(a->s[i], b->s[i]) != 0) return FALSE;
+    for (i = 0; i < SECRETARY_SLOTS; ++i)   // a pin counts (it syncs soon); the use counts ride on the next sync
+        if (strcmp(a->s[i], b->s[i]) != 0 || ((a->m[i] ^ b->m[i]) & META_PIN)) return FALSE;
     return TRUE;
 }
 
@@ -293,6 +297,9 @@ static void format_pet(PetSet *out)
     out->v[3] = g_cfg.secretary_react ? 1 : 0;
     out->v[4] = g_cfg.secretary_animate < 0 ? -1 : g_cfg.secretary_animate ? 1 : 0;
     out->v[5] = g_cfg.secretary_shift_tap ? 1 : 0;
+    out->v[6] = g_cfg.secretary_sound ? 1 : 0;
+    out->v[7] = g_cfg.secretary_accent;
+    out->v[8] = g_cfg.secretary_tsize;
 }
 
 static BOOL pet_equal(const PetSet *a, const PetSet *b)
@@ -312,6 +319,8 @@ static int pet_value(const char *p, int key)
     n = strtol(p, &end, 10);
     if (end == p) return PET_UNSET;
     if (n < 0) return key == 4 ? -1 : PET_UNSET;   // only animate has "system"
+    if (key == 7) return n > 5 ? PET_UNSET : (int)n;   // accent: 0-5
+    if (key == 8) return n > 2 ? PET_UNSET : (int)n;   // text size: 0-2
     return n ? 1 : 0;
 }
 
@@ -416,7 +425,7 @@ static BOOL pet_parse_list(const char *s, PetSet *out)
     for (i = 0; i < PET_KEYS; ++i) out->v[i] = PET_UNSET;
     for (i = 0; i < PET_KEYS; ++i) {
         long n = strtol(s, &end, 10);
-        if (end == s || n < -1 || n > 1) return FALSE;
+        if (end == s || n < -1 || n > 5) return FALSE;
         out->v[i] = (int)n;
         s = end;
         if (!*s) return i >= 5;   // at least the six keys of the first record
@@ -455,12 +464,15 @@ static BOOL parse_slot(const char *s, SecretaryShortcut *e)
 static BOOL read_base(Slots *base, const char *account)
 {
     HKEY k;
-    DWORD seeded = 0, n = sizeof(seeded), type = 0, an;
+    DWORD seeded = 0, n = sizeof(seeded), type = 0, an, pins = 0, pn = sizeof(pins);
     WCHAR name[4], *w, acct[64], want[64];
     int i;
     ZeroMemory(base, sizeof(*base));
     if (RegOpenKeyExW(HKEY_CURRENT_USER, ZSYNC_REG, 0, KEY_READ, &k) != ERROR_SUCCESS) return FALSE;
     RegQueryValueExW(k, L"seeded", NULL, NULL, (BYTE *)&seeded, &n);
+    if (RegQueryValueExW(k, L"pins", NULL, NULL, (BYTE *)&pins, &pn) != ERROR_SUCCESS) pins = 0;
+    for (i = 0; i < SECRETARY_SLOTS; ++i)
+        if (pins & (1u << i)) base->m[i] = META_PIN;
     an = sizeof(acct) - sizeof(WCHAR);
     if (RegQueryValueExW(k, L"account", NULL, &type, (BYTE *)acct, &an) == ERROR_SUCCESS && type == REG_SZ)
         acct[an / sizeof(WCHAR)] = 0;
@@ -491,8 +503,12 @@ static void write_base(const Slots *s, const char *account)
     DWORD one = 1;
     WCHAR name[4], *w = (WCHAR *)malloc(SLOT_MAX * sizeof(WCHAR)), acct[64];
     int i;
+    DWORD pins = 0;
     if (!w) return;
+    for (i = 0; i < SECRETARY_SLOTS; ++i)
+        if (s->s[i][0] && (s->m[i] & META_PIN)) pins |= 1u << i;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, ZSYNC_REG, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL) == ERROR_SUCCESS) {
+        RegSetValueExW(k, L"pins", 0, REG_DWORD, (const BYTE *)&pins, sizeof(pins));
         for (i = 0; i < SECRETARY_SLOTS; ++i) {
             _snwprintf(name, 4, L"%d", i + 1);
             name[3] = 0;
@@ -679,12 +695,32 @@ static DWORD WINAPI zsync_worker(LPVOID param)
                 if ((s = jfind(slots, name)) != NULL && *s == '"' && jstr(s, &val) && val.len < SLOT_MAX)
                     strcpy(remote->s[i], val.p);
             }
+        if ((slots = jfind(v, "meta")) != NULL && *slots == '{')   // {"3": [pin, uses]}
+            for (i = 0; i < SECRETARY_SLOTS; ++i) {
+                const char *s;
+                snprintf(name, sizeof(name), "%d", i + 1);
+                if (remote->s[i][0] && (s = jfind(slots, name)) != NULL && *s == '[') {
+                    char *end;
+                    long pin = strtol(s + 1, &end, 10), uses = *end == ',' ? strtol(end + 1, &end, 10) : 0;
+                    remote->m[i] = (DWORD)(uses < 0 ? 0 : uses > 9999 ? 9999 : uses) | (pin ? META_PIN : 0);
+                }
+            }
     }
     for (i = 0; i < SECRETARY_SLOTS; ++i) {
         const char *lo = j->local.s[i], *re = remote->s[i], *ba = j->base.s[i];
         const char *m = j->seeded ? (strcmp(lo, ba) != 0 ? lo : re) : (lo[0] ? lo : re);
+        DWORD lm = j->local.m[i], rm = remote->m[i], bm = j->base.m[i], mm;
         strcpy(j->merged.s[i], m);
         if (strcmp(m, re) != 0) differ = TRUE;
+        // the meta follows the slot's content: the same shortcut on both sides merges (use counts only grow, a pin
+        // changed here since the last sync wins), else it is the winner's own
+        if (!m[0]) mm = 0;
+        else if (strcmp(m, lo) == 0 && strcmp(m, re) == 0) {
+            DWORD pin = j->seeded ? (((lm ^ bm) & META_PIN) ? (lm & META_PIN) : (rm & META_PIN)) : ((lm | rm) & META_PIN);
+            mm = ((lm & 0xFFFF) > (rm & 0xFFFF) ? (lm & 0xFFFF) : (rm & 0xFFFF)) | pin;
+        } else mm = strcmp(m, lo) == 0 ? lm : rm;
+        j->merged.m[i] = mm;
+        if (m[0] && mm != rm) differ = TRUE;
     }
     if (differ || !have_doc) {
         buf_str(&ops, "{\"slots\":{");
@@ -707,11 +743,20 @@ static DWORD WINAPI zsync_worker(LPVOID param)
             do { *--d = (char)('0' + (int)(t % 10)); t /= 10; } while (t && d > num);
             memmove(num, d, strlen(d) + 1);
         }
+        buf_str(&ops, "},\"meta\":{");
+        for (i = 0, differ = FALSE; i < SECRETARY_SLOTS; ++i) {
+            char pair[24];
+            if (!j->merged.s[i][0] || !j->merged.m[i]) continue;
+            snprintf(pair, sizeof(pair), "\"%d\":[%d,%d]", i + 1, (j->merged.m[i] & META_PIN) ? 1 : 0, (int)(j->merged.m[i] & 0xFFFF));
+            if (differ) buf_str(&ops, ",");
+            buf_str(&ops, pair);
+            differ = TRUE;
+        }
         buf_str(&ops, "},\"updated\":");
         buf_str(&ops, num);
         buf_str(&ops, ",\"by\":");
         buf_json(&ops, host);
-        buf_str(&ops, ",\"v\":2}");
+        buf_str(&ops, ",\"v\":3}");
         if (ops.failed) { snprintf(j->why, sizeof(j->why), "out of memory"); goto done; }
         j->merged_hash = slots_hash(&j->merged);
         if ((DWORD)g_refused == j->merged_hash) {
@@ -978,6 +1023,11 @@ void zsync_on_done(LPARAM lp)
                     if (parse_slot(j->merged.s[i], &e) && secretary_save_setting(i, &e, 0)) ++saved;
                 }
                 g_applying = FALSE;
+                for (i = 0; i < SECRETARY_SLOTS; ++i) {   // the meta; counts used while the worker ran are kept
+                    int uses = (int)(j->merged.m[i] & 0xFFFF);
+                    if (strcmp(j->merged.s[i], j->local.s[i]) == 0 && slotmeta_uses(i) > uses) uses = slotmeta_uses(i);
+                    slotmeta_set(i, (j->merged.m[i] & META_PIN) != 0, j->merged.s[i][0] ? uses : 0);
+                }
                 write_base(&j->merged, j->account);
                 if (saved) app_log(L"zsync: %d shortcut slot(s) from the Aimon account", saved);
             }

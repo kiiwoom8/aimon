@@ -3718,6 +3718,11 @@ it landed, and it stayed light on Kim's dark desktop.
   builds it; no Android SDK on the PC) were reasoned from source.
 - Lesson: a pressable item needs four states drawn apart (rest, hover, pressed, keyboard focus), and a click fires
   only on a release over the item the press started on.
+### The bubble grows up (2026-12-04)
+
+Kim: "implement all" for the ideas list after the modern bubble. Work of one batch; geometry and look as in the section
+above. Per commit:
+- **Data** (`config.c`, `zsync.c`, `server/Code.js`, `server/web.html`): the `slots` document gains `meta` `{"3": [pin, uses]}` (`v: 3`; `slotsKeep_` keeps it for older writers), written with the slots because the web editor renumbers the list; the PC keeps them in the registry (`SlotMeta`, `slotmeta_*`) and merges per slot against the content (use counts only grow, a pin changed here wins). `pet` gains `sound`, `accent`, `tsize` (nine keys; an older base record lacks them, so the account wins on a first sync). The web page applies the accent through CSS custom properties and has a pin toggle per row; `&e=<slot>` opens a slot's dialog. `tools/shortcuts_test.mjs`, `tools/pet_settings_test.mjs` extended.
 
 ### Away, back and across monitors (2026-12-04)
 
@@ -4092,6 +4097,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 197 | This commit | 12-04 | Aimon | 밥 주기 in the PC and phone bubble (`BUBBLE_FEED` -> `aimon_feed` worker + balloon, `PetBubble.FEED` -> `TailmonService.feed` toast; one line each in the bubble code); a same-pet stage drop now plays the on-screen evolution too (degeneration), PC and phone | Kim's degeneration rule; food fed from the bubble |
 | 198 | This commit | 12-04 | Aimon | Dambi's four Korean names in `species.json` decoded from double-encoded UTF-8 (`Species.js` regenerated); `deploy_server.sh` reads the backup secret and contact with `tr -d ' \r\n'` | Found while reviewing the PvP branch; the ops worker's deploy stopped at the secret |
 | 199 | This commit | 12-04 | Aimon | 일정 알림 (Google Calendar, `calendar.readonly` asked at the switch) and 날씨 기분 (Open-Meteo, city typed on the web page) modules, off by default: `web/agenda.py` + `/agenda/*` on the VM, `modules` keys + `modulesKeep_`, PC card / header line / tray items, phone card / header line / `TailmonBrain.weather`, shared `tm_core_set_weather`, web 모듈 tab options | Kim: two approved modules; Apps Script has no new scope |
+| 203 | This commit | 12-04 | Aimon | Synced bubble data: pins and use counts per slot (`slots` document `meta`, `v: 3`; PC `slotmeta_*` in config.c, merged in zsync.c; the web editor gets a pin toggle and opens a slot from `&e=<n>`), and the bubble look in the `pet` document (`sound`, `accent` 0-5, `tsize` 0-2: ini keys `sound`, `accent`, `text_size`; the page's 설정 → 아이몬 gets accent swatches, a text-size control and a sound switch) | Kim: "implement all" (ideas list: pinned and most used first, accent colour, text size, sounds) |
 
 ## 5. Lessons learned: rules not to break
 

@@ -59,7 +59,7 @@ const all = {};
 for (let i = 1; i <= 30; i++) all[i] = `Site ${i} | https://example.com/${i}`;
 let r = web('setSlots', all, 0);
 ok(r.stored && r.seq > 0, 'stored');
-eq(r.value.v, 2); eq(r.value.by, 'web'); eq(Object.keys(r.value.slots).length, 30, 'thirty slots');
+eq(r.value.v, 3); eq(r.value.by, 'web'); eq(Object.keys(r.value.slots).length, 30, 'thirty slots');
 eq(web('slots').value.slots['30'], 'Site 30 | https://example.com/30');
 eq(web('status').slotsSeq, r.seq, 'status carries the change number');
 
@@ -138,5 +138,19 @@ ok(w.docs.slots && w.docs.slots.value.slots['1'] === 'Heard | https://heard.exam
 // a clear all
 r = web('setSlots', {}, base());
 eq(r.value.slots, {}, 'cleared');
+
+// pins and use counts (2026-12-04, `v: 3`): the page writes them with the slots; a writer before v 3 keeps them
+r = web('setSlots', { 1: 'A | https://a.example/', 2: 'B | https://b.example/', 3: 'C | https://c.example/' }, base(),
+        { 2: [1, 5], 3: [0, 12], 9: [1, 1], 1: [0, 0] });
+ok(r.stored, 'meta stored');
+eq(r.value.meta, { 2: [1, 5], 3: [0, 12] }, 'meta keeps only the slots that exist and are not default');
+p = api('put', 'slots', { slots: { 1: 'A | https://a.example/' }, updated: 9, by: 'old PC', v: 2 }, base());
+eq(web('slots').value.meta, { 2: [1, 5], 3: [0, 12] }, 'a v 2 writer wiped the meta');
+p = api('put', 'slots', { slots: { 1: 'A | https://a.example/' }, updated: 10, by: 'new PC', v: 3, meta: { 1: [1, 2] } }, base());
+eq(web('slots').value.meta, { 1: [1, 2] }, 'a v 3 writer is the truth');
+r = web('setSlots', { 1: 'A | https://a.example/' }, base());
+eq(r.value.meta, { 1: [1, 2] }, 'a page without meta keeps it');
+r = web('setSlots', { 1: 'A | https://a.example/' }, base(), {});
+ok(!r.value.meta, 'an empty meta clears it');
 
 console.log(`shortcuts_test: ${checks} checks passed`);

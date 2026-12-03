@@ -562,6 +562,9 @@ void config_set_defaults(Config *c)
     c->secretary_smooth = 1;
     c->secretary_shift_tap = 1;
     c->secretary_size = SECRETARY_SIZE_DEFAULT;
+    c->secretary_sound = 0;
+    c->secretary_accent = 0;
+    c->secretary_tsize = 0;
     c->secretary_cross_device = 1;
 
     parse_hotkey(L"Alt+F", &c->hint_hotkey);
@@ -941,6 +944,22 @@ static void process_secretary(Config *c, int line, const WCHAR *key, WCHAR *val)
     }
     if (_wcsicmp(key, L"shift_tap") == 0) {
         apply_bool(&c->secretary_shift_tap, line, key, val);
+        return;
+    }
+    if (_wcsicmp(key, L"sound") == 0) {
+        apply_bool(&c->secretary_sound, line, key, val);
+        return;
+    }
+    if (_wcsicmp(key, L"accent") == 0 || _wcsicmp(key, L"text_size") == 0) {
+        BOOL accent = _wcsicmp(key, L"accent") == 0;
+        WCHAR *end = NULL;
+        long n = wcstol(val, &end, 10), top = accent ? 5 : 2;
+        if (end == val || *end || n < 0 || n > top)
+            warn_add(line, L"%ls \"%ls\" must be 0 to %ld; kept the old value", key, val, top);
+        else if (accent)
+            c->secretary_accent = (int)n;
+        else
+            c->secretary_tsize = (int)n;
         return;
     }
     if (_wcsicmp(key, L"size") == 0) {
@@ -1906,6 +1925,9 @@ static void build_default_ini(WCHAR *buf, size_t cch)
             L"; Her size on this PC, 1 to 5: 60, 80, 100 (3, normal), 125 or 150 percent. Each PC and phone\r\n"
             L"; keeps its own; Aimon Web -> settings -> this PC changes it too.\r\n"
             L"size = 3\r\n"
+            L"; The bubble, shared with your phone through your Aimon account: soft sounds (0 = off), the accent\r\n"
+            L"; colour (0 teal, 1 blue, 2 violet, 3 pink, 4 orange, 5 green) and the text size (0, 1, 2 = 100, 115, 130 percent).\r\n"
+            L"sound = 0\r\naccent = 0\r\ntext_size = 0\r\n"
                         L"; Numbered shortcuts 1 to 30 as label | claude or label | https://address, e.g. 10 = Docs | https://...\r\n"
             L"; Aimon Web -> settings -> shortcuts edits them (the bubble shows 8 rows and scrolls; keys 1 to 9 open the first nine).\r\n"
             L"; Shortcuts are shared with your PCs and phone through your Aimon Google account and a Google\r\n"
@@ -2891,6 +2913,66 @@ BOOL secretary_save_flag(const WCHAR *key, int value)
     _snwprintf(num, 15, L"%d", value);
     num[15] = 0;
     return save_secretary_line(key, value < 0 ? L"system" : num);
+}
+
+// ---------------------------------------------------------------------------
+// Pins and use counts of the shortcut slots (common.h slotmeta_*): one REG_BINARY of a DWORD per slot,
+// uses in the low 16 bits and the pin in bit 16. A slot's meta follows its number (the web page writes the
+// slots and their meta together, server/Code.js metaClean_).
+#define SLOTMETA_KEY L"Software\\vim mouse\\SlotMeta"
+static DWORD slotmeta[SECRETARY_SLOTS];
+static BOOL slotmeta_loaded;
+
+static void slotmeta_load(void)
+{
+    HKEY k;
+    DWORD size = sizeof(slotmeta), type = 0;
+    if (slotmeta_loaded) return;
+    slotmeta_loaded = TRUE;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, SLOTMETA_KEY, 0, KEY_READ, &k) != ERROR_SUCCESS) return;
+    if (RegQueryValueExW(k, L"m", NULL, &type, (BYTE *)slotmeta, &size) != ERROR_SUCCESS || type != REG_BINARY)
+        ZeroMemory(slotmeta, sizeof(slotmeta));
+    RegCloseKey(k);
+}
+
+static void slotmeta_store(void)
+{
+    HKEY k;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, SLOTMETA_KEY, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL) != ERROR_SUCCESS) return;
+    RegSetValueExW(k, L"m", 0, REG_BINARY, (const BYTE *)slotmeta, sizeof(slotmeta));
+    RegCloseKey(k);
+}
+
+int slotmeta_uses(int slot)
+{
+    slotmeta_load();
+    return slot >= 0 && slot < SECRETARY_SLOTS ? (int)(slotmeta[slot] & 0xFFFF) : 0;
+}
+
+BOOL slotmeta_pinned(int slot)
+{
+    slotmeta_load();
+    return slot >= 0 && slot < SECRETARY_SLOTS && (slotmeta[slot] & 0x10000) != 0;
+}
+
+void slotmeta_set(int slot, BOOL pin, int uses)
+{
+    DWORD v = (DWORD)(uses < 0 ? 0 : uses > 9999 ? 9999 : uses) | (pin ? 0x10000u : 0);
+    slotmeta_load();
+    if (slot < 0 || slot >= SECRETARY_SLOTS || slotmeta[slot] == v) return;
+    slotmeta[slot] = v;
+    slotmeta_store();
+}
+
+void slotmeta_used(int slot)
+{
+    slotmeta_set(slot, slotmeta_pinned(slot), slotmeta_uses(slot) + 1);
+}
+
+void slotmeta_toggle_pin(int slot)
+{
+    slotmeta_set(slot, !slotmeta_pinned(slot), slotmeta_uses(slot));
+    zsync_config_changed();   // a pin syncs soon; the counts ride on the next sync
 }
 
 // ---------------------------------------------------------------------------

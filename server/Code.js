@@ -6,8 +6,9 @@
  *   presence  which device holds the pet (one at a time, handed over only after the last holder let her go), the
  *             core's state blob handed between devices, and the pet's exp (1 per 60 s the holder reports her on a lit
  *             screen)
- *   slots     the 바로가기 shortcut slots {slots: {"1": "label | target", ... "30"}, updated, by, v: 2}; a writer
- *             without v >= 2 knows only 1-9, so put keeps the stored 10-30 (slotsKeep_)
+ *   slots     the 바로가기 shortcut slots {slots: {"1": "label | target", ... "30"}, meta: {"3": [pin, uses]}, updated,
+ *             by, v: 3}; a writer without v >= 2 knows only 1-9, so put keeps the stored 10-30, one without v >= 3
+ *             keeps the stored meta (slotsKeep_)
  *   stats     points spent on the pet's stats; pvp the PvP record (the web page, web.html)
  *   wallet, ledger, inventory  the shop's coins, every change of them, and kept items: written by this server only
  *             (section "shop"); catalog is the shop's price list, the same for everyone (CATALOG_)
@@ -1310,9 +1311,17 @@ function menuHas_(items, id) {
    stored keys 10-30 along, or an old PC's sync would wipe them. A writer that knows 30 slots (the PC since then, the
    phone's Share, the web page's setSlots) writes `v: 2` and its keys are the truth: a cleared slot stays cleared. */
 function slotsKeep_(cur, val) {
-  if (!val || typeof val !== 'object' || Array.isArray(val) || Number(val.v) >= 2) return val;
-  var old = cur && cur.value && typeof cur.value === 'object' && cur.value.slots && typeof cur.value.slots === 'object' ? cur.value.slots : null;
-  if (!old) return val;
+  if (!val || typeof val !== 'object' || Array.isArray(val) || Number(val.v) >= 3) return val;
+  var curv = cur && cur.value && typeof cur.value === 'object' ? cur.value : null;
+  var old = curv && curv.slots && typeof curv.slots === 'object' ? curv.slots : null;
+  /* `v: 3` (2026-12-04) marks a writer that also knows `meta` (pins and use counts, below); an older one must not wipe it */
+  if (!val.meta && curv && curv.meta && typeof curv.meta === 'object' && !Array.isArray(curv.meta)) {
+    var kept = {};
+    Object.keys(val).forEach(function (k) { kept[k] = val[k]; });
+    kept.meta = curv.meta;
+    val = kept;
+  }
+  if (Number(val.v) >= 2 || !old) return val;
   var slots = val.slots && typeof val.slots === 'object' && !Array.isArray(val.slots) ? val.slots : {}, out = {};
   Object.keys(val).forEach(function (k) { out[k] = val[k]; });
   out.slots = {};
@@ -1341,6 +1350,21 @@ function slotLine_(n, raw) {
   if (!/^claude$/i.test(target) && !/^https?:\/\/[^\s"\\\x00-\x20]+$/i.test(target))
     throw new Error('invalid_argument: ' + n + '번 주소는 https:// 로 시작하는 웹 주소(또는 claude)여야 해요');
   return label + ' | ' + target;
+}
+
+/* `meta` of the slots document (2026-12-04, `v: 3`): {"3": [pin, uses]} for the slots that are pinned (1) or were used
+   (uses 1-9999); the bubbles list pinned shortcuts first, then the most used. Keyed by the slot's number, so a writer that
+   renumbers the list (the web page) writes the slots and their meta in one document. Only slots that exist are kept. */
+function metaClean_(meta, slots) {
+  var out = {};
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return out;
+  Object.keys(meta).forEach(function (k) {
+    if (!/^([1-9]|[12][0-9]|30)$/.test(k) || !slots[k]) return;
+    var m = meta[k], pin = Array.isArray(m) && (m[0] === 1 || m[0] === true || m[0] === '1') ? 1 : 0;
+    var uses = Array.isArray(m) ? Math.max(0, Math.min(9999, Math.floor(Number(m[1])) || 0)) : 0;
+    if (pin || uses) out[k] = [pin, uses];
+  });
+  return out;
 }
 
 /* a clean `slots` map from the page's {"1": "label | target"} (or a whole document value with a `slots` map) */
@@ -1428,12 +1452,15 @@ function modules_(aid) {
    shift_tap) stay the PCs'. Her size is not here: each PC and phone keeps its own (Kim 2026-12-03: "set aimon's size
    change into the device's setting, rather than whole"); a PC's menu document carries it (`size: {now, cmd}`) and the
    page's 설정 → 이 PC runs its 크기 item, the phone's page sets it through the app. */
-var PET_DEFAULTS_ = { roam: 1, play: 1 };
+var PET_DEFAULTS_ = { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0 };
 
 function petValue_(k, v) {
-  if (k === 'roam' || k === 'play') {
+  if (k === 'roam' || k === 'play' || k === 'sound') {
     if (v === true || v === 1 || v === '1') return 1;
     if (v === false || v === 0 || v === '0') return 0;
+  } else if (k === 'accent' || k === 'tsize') {   /* the bubble's accent colour 0-5 and text size 0-2 (100 / 115 / 130 %) */
+    var n = Math.floor(Number(v));
+    if (n >= 0 && n <= (k === 'accent' ? 5 : 2) && String(v).trim() !== '') return n;
   } else {
     throw new Error('invalid_argument: unknown pet setting ' + k);
   }
@@ -1605,7 +1632,7 @@ var WEB_ = {
     return status_(s.a);
   },
 
-  /* changes pet settings (roam, play; PET_DEFAULTS_); every PC and phone of the account follows within seconds.
+  /* changes pet settings (roam, play, sound, accent, tsize; PET_DEFAULTS_); every PC and phone of the account follows within seconds.
      Only the keys sent change: the PCs' own keys in the document stay as they are. */
   setPet: function (token, a) {
     var s = webSession_(token), patch = a[0], clean = {};
@@ -1664,7 +1691,14 @@ var WEB_ = {
      since baseSeq (else stored: false and the current document, like put); every device hears it through `wait`. */
   setSlots: function (token, a) {
     var s = webSession_(token), slots = slotsClean_(a[0]), base = a[1];
-    var value = { slots: slots, updated: Date.now(), by: 'web', v: 2 };
+    var value = { slots: slots, updated: Date.now(), by: 'web', v: 3 };
+    if (a[2] !== undefined && a[2] !== null) {
+      var meta = metaClean_(a[2], slots);
+      if (Object.keys(meta).length) value.meta = meta;
+    } else {   /* a caller without meta (an older page) keeps the stored one */
+      var had = read_(docKey_(s.a, 'slots')), hv = had && had.value && typeof had.value === 'object' ? had.value : null;
+      if (hv && hv.meta && typeof hv.meta === 'object') value.meta = metaClean_(hv.meta, slots);
+    }
     if (JSON.stringify(value).length > A.DOC_MAX)
       throw new Error('invalid_argument: 바로가기가 너무 길어요. 일부를 지우거나 줄여 주세요 (문서 ' + A.DOC_MAX + '자까지)');
     return locked_(function () {

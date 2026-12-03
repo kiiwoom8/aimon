@@ -199,6 +199,9 @@ typedef struct {
     int secretary_smooth;     // sub-pixel walking; eases between drawings only for the old sheets (a species pack is drawn per refresh)
     int secretary_shift_tap;  // Shift twice (Alt + Shift twice in a text field) opens the bubble
     int secretary_size;       // her size, 1-5 (default 3 = 보통): SECRETARY_SIZE_PCT; this PC only
+    int secretary_sound;      // soft open / close / tap sounds in the bubble (synced, default 0)
+    int secretary_accent;     // the bubble's accent colour, 0-5 (BUBBLE_ACCENTS; synced, default 0 = teal)
+    int secretary_tsize;      // the bubble's text size, 0-2 = 100 / 115 / 130 % (synced, default 0)
     WCHAR secretary_image[MAX_PATH];
     WCHAR secretary_sprite_sheet[MAX_PATH]; // custom 4x4 atlas, empty with image for bundled Tailmon
     WCHAR secretary_extra[SECRETARY_EXTRA_SHEETS][MAX_PATH];
@@ -580,6 +583,13 @@ void secretary_hint_reaction(void);     // UI thread, immediately before opening
 BOOL secretary_farewell(void);          // play a wave before a normal user quit
 BOOL secretary_shortcut_valid(const SecretaryShortcut *slot);
 BOOL secretary_save_setting(int slot, const SecretaryShortcut *entry, int roam);
+// Pins and use counts of the shortcut slots (the bubble lists pinned first, then the most used; synced in the `slots`
+// document's `meta`, zsync.c). Kept in the registry, not the settings file: they change on every click.
+int  slotmeta_uses(int slot);
+BOOL slotmeta_pinned(int slot);
+void slotmeta_used(int slot);                     // a shortcut was opened
+void slotmeta_toggle_pin(int slot);
+void slotmeta_set(int slot, BOOL pin, int uses);  // from the account (zsync.c); no sync is scheduled
 BOOL secretary_save_flag(const WCHAR *key, int value); // [secretary] key = 0/1 (-1 = system)
 // Writes `key = value` once into [section] of the settings file (the section is added at the
 // end when missing; older copies of the key there are dropped). UI thread.
