@@ -52,6 +52,13 @@ cmp -s "$HERE/aimon-social.service" /etc/systemd/system/aimon-social.service ||
   { sudo install -m 644 "$HERE/aimon-social.service" /etc/systemd/system/aimon-social.service; sudo systemctl daemon-reload; changed=1; }
 sudo systemctl enable aimon-social >/dev/null 2>&1
 if [ "$changed" = 1 ] || ! systemctl is-active --quiet aimon-social; then sudo systemctl restart aimon-social; fi
+# the parcels (web/parcel.py, docs/SERVER.md "Parcels"): needs /etc/aimon/backup-secret
+changed=0
+cmp -s "$HERE/parcel.py" /opt/aimon/parcel.py || { sudo install -o ubuntu -g ubuntu -m 644 "$HERE/parcel.py" /opt/aimon/parcel.py; changed=1; }
+cmp -s "$HERE/aimon-parcel.service" /etc/systemd/system/aimon-parcel.service ||
+  { sudo install -m 644 "$HERE/aimon-parcel.service" /etc/systemd/system/aimon-parcel.service; sudo systemctl daemon-reload; changed=1; }
+sudo systemctl enable aimon-parcel >/dev/null 2>&1
+if [ "$changed" = 1 ] || ! systemctl is-active --quiet aimon-parcel; then sudo systemctl restart aimon-parcel; fi
 sudo install -m 644 "$CADDYFILE" /etc/caddy/Caddyfile
 sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 sudo systemctl enable --now caddy
@@ -62,4 +69,6 @@ for i in 1 2 3 4 5; do curl -fsS http://127.0.0.1:8788/agenda/ping >/dev/null &&
 curl -fsS http://127.0.0.1:8788/agenda/ping >/dev/null || { echo "the agenda service does not answer on 127.0.0.1:8788" >&2; exit 1; }
 for i in 1 2 3 4 5; do curl -fsS http://127.0.0.1:8789/social/ping >/dev/null && break || sleep 1; done
 curl -fsS http://127.0.0.1:8789/social/ping >/dev/null || { echo "the social service does not answer on 127.0.0.1:8789" >&2; exit 1; }
-echo "ok: relay, agenda, social, caddy $(caddy version | cut -d' ' -f1), /var/www/aimon"
+for i in 1 2 3 4 5; do curl -fsS http://127.0.0.1:8790/parcel/ping >/dev/null && break || sleep 1; done
+curl -fsS http://127.0.0.1:8790/parcel/ping >/dev/null || { echo "the parcel service does not answer on 127.0.0.1:8790" >&2; exit 1; }
+echo "ok: relay, agenda, social, parcel, caddy $(caddy version | cut -d' ' -f1), /var/www/aimon"

@@ -132,6 +132,7 @@ var MSG_ROWS_ = [
   ['rate.gift', '선물', 'gift', 'プレゼント'],
   ['rate.idea', '아이디어 내기', 'idea', 'アイデア投稿'],
   ['rate.ideareport', '신고', 'report', '通報'],
+  ['rate.parcel', '파일 보내기', 'sending files', 'ファイル送信'],
 
   /* ---- Engage.js ---- */
   ['eng.focusNone', '집중을 시작한 기록이 없어요', 'There is no focus session started', '集中を始めた記録がありません'],
@@ -262,6 +263,18 @@ var MSG_ROWS_ = [
   ['e.pickRename', '바꿀 아이몬을 골라 주세요', 'Pick the Aimon to rename', '名前を変えるアイモンを選んでください'],
   ['e.noAimons', '아이몬이 없어요', 'There are no Aimons', 'アイモンがいません'],
   ['e.foodMax', '밥은 {n}개까지 가질 수 있어요', 'You can hold up to {n} Food', 'ごはんは{n}個まで持てます'],
+
+  /* ---- parcels (Parcel.js PARCEL_TEXT_) ---- */
+  ['parcel.device', '보낼 기기를 찾지 못했어요', 'The device to send to was not found', '送り先の機器が見つかりません'],
+  ['parcel.self', '이 기기로는 보낼 수 없어요', 'You cannot send to this same device', 'この機器には送れません'],
+  ['parcel.size', '파일은 50MB까지 보낼 수 있어요', 'Files can be up to 50 MB', 'ファイルは50MBまで送れます'],
+  ['parcel.empty', '빈 파일은 보낼 수 없어요', 'An empty file cannot be sent', '空のファイルは送れません'],
+  ['parcel.day', '오늘은 파일을 더 보낼 수 없어요. 내일 다시 보내 주세요', 'No more files can be sent today. Please try again tomorrow', '今日はこれ以上ファイルを送れません。明日もう一度送ってください'],
+  ['parcel.none', '그 파일을 찾지 못했어요', 'That file was not found', 'そのファイルが見つかりません'],
+  ['parcel.notYours', '이 기기가 보낸 파일이 아니에요', 'This device did not send that file', 'この機器が送ったファイルではありません'],
+  ['parcel.notForYou', '이 기기로 온 파일이 아니에요', 'That file was not sent to this device', 'この機器に届いたファイルではありません'],
+  ['parcel.notReady', '아직 올리는 중인 파일이에요', 'That file is still uploading', 'そのファイルはまだアップロード中です'],
+  ['parcel.setup', '파일 보내기가 아직 준비되지 않았어요', 'Sending files is not set up yet', 'ファイル送信はまだ準備できていません'],
 ];
 
 /* the three tables, built from the rows */

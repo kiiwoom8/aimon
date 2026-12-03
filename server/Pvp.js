@@ -31,7 +31,8 @@ var PVP_ = {
     wave:         { label: '손 흔들기', windows: [{ ms: 60000, acct: 6, dev: 6 }, { ms: 3600000, acct: 30, dev: 30 }] },
     gift:         { label: '선물', windows: [{ ms: 60000, acct: 3, dev: 3 }, { ms: 3600000, acct: 12, dev: 12 }] },
     idea:         { label: '아이디어 내기', windows: [{ ms: 3600000, acct: 6, dev: 6 }] },
-    ideareport:   { label: '신고', windows: [{ ms: 3600000, acct: 10, dev: 10 }] }
+    ideareport:   { label: '신고', windows: [{ ms: 3600000, acct: 10, dev: 10 }] },
+    parcel:       { label: '파일 보내기', windows: [{ ms: 60000, acct: 10, dev: 6 }, { ms: 3600000, acct: 60, dev: 40 }] }
   },
   BATTLE_GAP_MS: 15000,        // the least time between two battle starts of one account (kept in the pvp document)
   BATTLE_PER_DAY: 60,          // battles one account may start a day (Korea time), coins or not

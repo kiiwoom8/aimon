@@ -1,0 +1,23 @@
+# The Aimon parcels service (web/parcel.py, docs/SERVER.md "Parcels"): installed as /etc/systemd/system/aimon-parcel.service
+# by web/vm_setup.sh and tools/deploy_web.sh. Python 3 standard library only, listens on 127.0.0.1:8790; Caddy forwards
+# /parcel/* to it. Keeps the bytes of files sent between one account's devices for a day in /var/lib/aimon-parcel
+# (mode 700) and reads the shared secret from /etc/aimon/backup-secret.
+[Unit]
+Description=Aimon parcels (files between one account's devices, kept a day)
+After=network.target
+
+[Service]
+User=ubuntu
+ExecStart=/usr/bin/python3 /opt/aimon/parcel.py
+Restart=always
+RestartSec=2
+MemoryMax=96M
+StateDirectory=aimon-parcel
+StateDirectoryMode=0700
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

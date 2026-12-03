@@ -775,6 +775,41 @@ docs/I18N.md is the full picture; the server's part:
 - **Tests:** `node tools/i18n_test.mjs` (tables, placeholders, coverage of every Korean text at a `throw` site and in the web sources),
   `pet_settings_test.mjs` (the setting and the error text per language), `agenda_test.py` (the VM).
 
+## Parcels (since 2026-12-04)
+
+Kim 2026-12-04: "aimon is synced with any device. using this feature, i want to implement file transfer module (for ex load up
+an image to nyamo then send to wanted device, then nyamo delivers that to the device with bag on her)". A file goes from one
+device of an account to another, and the pet carries it there. Code: `server/Parcel.js` (one scope with `Code.js`), `web/parcel.py`
+(the VM, the bytes), the devices (PC `aimon_parcel.c`, phone `Parcels.java` / `TailmonService`), the core's `tm_core_parcel`.
+- **The bytes never pass through Apps Script.** `parcelSend(to, name, size, mime)` (device API) checks the receiving device (another
+  device of the account), the size (1 byte to 50 MB), the Korea day's 40 parcels / 1 GB and the rate limit `parcel`, cleans the name
+  (no path, no `<>:"/\|?*` or control characters, no leading or trailing dots or spaces, no Windows device names, 120 characters
+  with the extension kept) and the type, and answers `{id, up, exp, max}`: `up` is the VM's `/parcel/up/<id>?n=<size>&e=&s=` with a
+  ticket `HMAC(BACKUP_SECRET, "parcel-up\n<id>\n<size>\n<exp>")` that lasts 30 minutes and binds the size. The device POSTs exactly
+  that many bytes. `parcelCancel(id)` drops one whose upload failed.
+- **`parcelReady(id, carry, stateJson, shownMs)`** (the sender) makes it takeable and answers the presence document plus `delivery`:
+  `moved` when `carry` is set, the sender holds her (not parked) and the receiver runs (`online_`, as `summon`): she is handed to it
+  (`handTo_` reason `parcel`, exp credited, the core state handed on) and the presence document names the parcel (`parcel: <id>`;
+  the next hand-over removes it); `offline` when the receiver is not running (the parcel waits for it, she stays); `kept` otherwise.
+  The sender then shows her walking off with the bag (it is no longer the owner), the receiver shows her arriving with it, and the
+  never-on-two-screens rules are the ones of every hand-over (section "Presence").
+- **The receiver** hears of a parcel through `wait` (the `parcels` document changed) and asks `parcelInbox` (ready parcels for this
+  device), `parcelGet(id)` (`{url, name, size, mime, from, exp}`: `/parcel/get/<id>?e=&s=`, a ticket
+  `HMAC(BACKUP_SECRET, "parcel-get\n<id>\n<exp>")` of an hour) and, once the file is saved, `parcelGot(id)`; it then POSTs the same
+  ticket to `/parcel/del/<id>` so the VM deletes the bytes at once.
+- **`parcels` document** (server only; `put` refuses it, `wait` and `get` hand it out like any document of the account):
+  `{list: [{id, from, fromName, fromKind, to, toName, name, size, mime, at, exp, st: up | ready | got, ready?, got?}], day, dayN,
+  dayBytes}`; at most 12 entries (a waiting one is dropped last), purged on every write: past `exp` (24 hours), an upload never
+  confirmed after an hour, a taken one after an hour.
+- **The VM** (`web/parcel.py`, 127.0.0.1:8790 behind Caddy `/parcel/*`, `max_size 51MB`, systemd `aimon-parcel`, `/var/lib/aimon-parcel`
+  mode 700): keeps bytes under the random id only (the name and type stay with Apps Script), serves them as an
+  `application/octet-stream` attachment with `nosniff`, `no-store` and a sandboxing content security policy, so nothing uploaded
+  runs as a page on this host. Limits: 50 MB a file, 2 GB in all and 2 GB of the disk left free, 30 uploads a minute and 4 at once.
+  A sweep every 10 minutes deletes files a day old and uploads that never finished after an hour. No backups (a day's bytes).
+- **Tests:** `tools/parcel_test.mjs` (the server code offline: tickets, carried and not, offline receiver, who may do what, names,
+  limits, expiry) and `tools/parcel_vm_test.py` (the VM service over HTTP: tickets, exact size, once, download headers, delete,
+  limits, sweep); both run in `release.yml`.
+
 ## Limits and the formal service
 
 Script Properties hold 500 KB (9 KB per value): enough for the owner and a few hundred accounts. Apps Script

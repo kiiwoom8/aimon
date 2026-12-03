@@ -88,7 +88,8 @@ var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim:
                 release: 1, summon: 1, webCode: 1, shop: 1, buy: 1, allocate: 1,
                 aimons: 1, select: 1, name: 1, adminSet: 1, adminAdd: 1, report: 1, feed: 1, battle: 1,
                 focusStart: 1, focusStop: 1, focusDone: 1, tourDone: 1, achvSeen: 1, achvPending: 1,
-                socialInbox: 1, socialWave: 1, socialAck: 1 };
+                socialInbox: 1, socialWave: 1, socialAck: 1,
+                parcelSend: 1, parcelReady: 1, parcelCancel: 1, parcelInbox: 1, parcelGet: 1, parcelGot: 1 };
 var UNSIGNED_OK_ = { whoami: 1, forget: 1 };   // a device of an account without a Google address may only do these
 var GONE_ = { register: 1, pairJoin: 1, pairCode: 1 };
 
@@ -365,6 +366,7 @@ function handTo_(d, now, acct, to, reason) {
   // else: the owner never showed her; `from` (still on a screen) stays the one to wait for
   d.released = false;
   d.parked = false;
+  delete d.parcel;   // a parcel rides one hand-over only (Parcel.js parcelReady_ sets it after this)
   var dev = acct.devs[to];
   d.owner = to; d.kind = dev.kind; d.name = dev.name;
   d.seq = (Number(d.seq) || 0) + 1; d.reason = held ? reason : 'first'; d.at = now; d.credAt = now;
@@ -428,6 +430,14 @@ var API_ = {
   socialInbox: function (me) { return socialInbox_(me.account, me.device); },
   socialWave: function (me, id) { return visitWave_(me.account, me.device, id); },
   socialAck: function (me, id) { return noteAck_(me.account, me.device, id); },
+
+  /* ---- parcels (Parcel.js): a file to another device of the account, carried by the pet (docs/SERVER.md "Parcels") ---- */
+  parcelSend: function (me, to, name, size, mime) { return parcelSend_(me, to, name, size, mime); },
+  parcelReady: function (me, id, carry, stateJson, shownMs) { return parcelReady_(me, id, !!carry, stateJson, shownMs); },
+  parcelCancel: function (me, id) { return parcelCancel_(me, id); },
+  parcelInbox: function (me) { return parcelInbox_(me); },
+  parcelGet: function (me, id) { return parcelGet_(me, id); },
+  parcelGot: function (me, id) { return parcelGot_(me, id); },
 
   /* ---- Google sign-in: loginStart -> the device opens `url` in a browser -> the sign-in page (running as the
      Google user) signs the address -> loginDone -> the device's loginPoll gets its key for that Google account ---- */
@@ -739,7 +749,7 @@ var API_ = {
  * (Script Properties are small; the formal service keeps all of them). Clients and the web page only ask: put
  * refuses wallet, ledger, inventory and catalog, and stats change only through allocate and the shop. */
 
-var SERVER_DOCS_ = { wallet: 1, ledger: 1, inventory: 1, catalog: 1, aimons: 1, reports: 1, focus: 1, achv: 1, tour: 1, social: 1, inbox: 1 };
+var SERVER_DOCS_ = { wallet: 1, ledger: 1, inventory: 1, catalog: 1, aimons: 1, reports: 1, focus: 1, achv: 1, tour: 1, social: 1, inbox: 1, parcels: 1 };
 
 /* The Aimons a player owns (docs/SPECIES.md 3, 4.1): a starter Nyamo for every account plus pets bought as eggs in the
    shop, and the admin's own additions. Data lives in assets/species/<line>/species.json; this table is only the
