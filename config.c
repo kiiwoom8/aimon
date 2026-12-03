@@ -886,9 +886,22 @@ static void migrate_wiki_url(SecretaryShortcut *slot)
         wcscpy(slot->target, DEFAULT_WIKI_URL);
 }
 
+// A slot key of [secretary], "1" to "30" (no sign, no leading zero): the slot's index, or -1.
+static int slot_key(const WCHAR *key)
+{
+    int n = 0;
+    if (key[0] < L'1' || key[0] > L'9') return -1;
+    for (; *key; ++key) {
+        if (*key < L'0' || *key > L'9' || n > SECRETARY_SLOTS) return -1;
+        n = n * 10 + (*key - L'0');
+    }
+    return n >= 1 && n <= SECRETARY_SLOTS ? n - 1 : -1;
+}
+
 static void process_secretary(Config *c, int line, const WCHAR *key, WCHAR *val)
 {
     SecretaryShortcut *slot;
+    int index;
     SecretaryShortcut entry = {L"", L""};
     WCHAR *target;
     WCHAR *path = NULL;
@@ -955,11 +968,12 @@ static void process_secretary(Config *c, int line, const WCHAR *key, WCHAR *val)
             wcscpy(path, val);
         return;
     }
-    if (key[0] < L'1' || key[0] > L'9' || key[1]) {
+    index = slot_key(key);
+    if (index < 0) {
         warn_add(line, L"unknown key \"%ls\" in [secretary]", key);
         return;
     }
-    slot = &c->secretary_shortcuts[key[0] - L'1'];
+    slot = &c->secretary_shortcuts[index];
     if (!*val) {
         ZeroMemory(slot, sizeof(*slot));
         return;
@@ -1707,7 +1721,7 @@ static void add_key_line(WCHAR *buf, size_t cch, const WCHAR *comment,
 
 static void build_default_ini(WCHAR *buf, size_t cch)
 {
-    Config d;
+    static Config d;   // Config is 200 KB with 30 shortcut slots: static, never on the stack (UI thread only)
     WCHAR key[64];
     WCHAR num[64];
 
@@ -1853,7 +1867,8 @@ static void build_default_ini(WCHAR *buf, size_t cch)
             L"; Her size on this PC, 1 to 5: 60, 80, 100 (3, normal), 125 or 150 percent. Each PC and phone\r\n"
             L"; keeps its own; Aimon Web -> settings -> this PC changes it too.\r\n"
             L"size = 3\r\n"
-                        L"; Set slots 1 to 9 as label | claude or label | https://address.\r\n"
+                        L"; Numbered shortcuts 1 to 30 as label | claude or label | https://address, e.g. 10 = Docs | https://...\r\n"
+            L"; Aimon Web -> settings -> shortcuts edits them (the bubble shows 8 rows and scrolls; keys 1 to 9 open the first nine).\r\n"
             L"; Shortcuts are shared with your PCs and phone through your Aimon Google account and a Google\r\n"
             L"; Drive folder (Drive for desktop). sync_folder = a folder, or off (no sharing).\r\n"
             L"sync_folder =\r\n"
@@ -2501,7 +2516,7 @@ static BOOL assignment_is(const WCHAR *first, const WCHAR *end, const WCHAR *key
 }
 
 // ---------------------------------------------------------------------------
-// Shortcut sync: a copy of slots 1-9 in a folder that Google Drive for desktop
+// Shortcut sync: a copy of slots 1-30 in a folder that Google Drive for desktop
 // (or any synced folder) shares between PCs. The newer of the copy and
 // vim.ini wins at start; every save writes the copy.
 
@@ -2555,13 +2570,16 @@ static BOOL file_mtime(const WCHAR *path, FILETIME *ft)
 static void sync_write(const WCHAR *path, const SecretaryShortcut *slots)
 {
     WBuf out = {0};
-    WCHAR key[2] = L"1";
+    WCHAR key[8];
     int i;
 
     wbuf_str(&out, L"; vim mouse (Tailmon) shortcuts, shared through this folder. Edit them in Tailmon.\r\n");
+    // 30 slots from 2026-12-03; a copy without this line comes from a build that knew nine (sync_pull)
+    wbuf_str(&out, L"format = 2\r\n");
     for (i = 0; i < SECRETARY_SLOTS; ++i) {
         if (!slots[i].target[0]) continue;
-        key[0] = (WCHAR)(L'1' + i);
+        _snwprintf(key, sizeof(key) / sizeof(key[0]), L"%d", i + 1);
+        key[sizeof(key) / sizeof(key[0]) - 1] = 0;
         wbuf_str(&out, key);
         wbuf_str(&out, L" = ");
         wbuf_str(&out, slots[i].label);
@@ -2578,7 +2596,8 @@ static void sync_pull(Config *c, const WCHAR *ini_path)
 {
     WCHAR path[MAX_PATH], *text = NULL, *p;
     FILETIME a, b;
-    SecretaryShortcut fresh[SECRETARY_SLOTS];
+    SecretaryShortcut *fresh;
+    BOOL nine = TRUE;   // a copy written by a build that knew nine slots says nothing about 10-30
     int n = 0;
 
     if (!sync_file_path(c, path, MAX_PATH)) return;
@@ -2588,17 +2607,22 @@ static void sync_pull(Config *c, const WCHAR *ini_path)
         return;
     }
     if (read_text_file(path, &text, FALSE) != READ_OK) return;
-    ZeroMemory(fresh, sizeof(fresh));
+    fresh = (SecretaryShortcut *)calloc(SECRETARY_SLOTS, sizeof(*fresh));   // 130 KB: never on the stack
+    if (!fresh) { free(text); return; }
     for (p = text; *p;) {
-        WCHAR *line = p, *e = p;
+        WCHAR *line = p, *e = p, *k;
+        int slot = 0;
         while (*e && *e != L'\r' && *e != L'\n') ++e;
         if (*e == L'\r') { *e++ = 0; if (*e == L'\n') ++e; }
         else if (*e == L'\n') *e++ = 0;
-        if (*line >= L'1' && *line <= L'9') {
-            WCHAR *eq = wcschr(line, L'='), *bar = eq ? wcschr(eq, L'|') : NULL;
+        if (_wcsnicmp(line, L"format", 6) == 0 && wcsstr(line, L"= 2")) nine = FALSE;
+        for (k = line; *k >= L'0' && *k <= L'9' && slot <= SECRETARY_SLOTS; ++k) slot = slot * 10 + (*k - L'0');
+        while (*k == L' ' || *k == L'\t') ++k;
+        if (k > line && *k == L'=' && slot >= 1 && slot <= SECRETARY_SLOTS) {
+            WCHAR *bar = wcschr(k, L'|');
             if (bar) {
                 SecretaryShortcut s;
-                WCHAR *label = eq + 1, *target = bar + 1;
+                WCHAR *label = k + 1, *target = bar + 1;
                 ZeroMemory(&s, sizeof(s));
                 *bar = 0;
                 trim(&label); trim(&target);
@@ -2607,7 +2631,7 @@ static void sync_pull(Config *c, const WCHAR *ini_path)
                     wcscpy(s.label, label);
                     wcscpy(s.target, target);
                     migrate_wiki_url(&s);
-                    if (secretary_shortcut_valid(&s)) { fresh[*line - L'1'] = s; ++n; }
+                    if (secretary_shortcut_valid(&s)) { fresh[slot - 1] = s; ++n; }
                 }
             }
         }
@@ -2616,28 +2640,119 @@ static void sync_pull(Config *c, const WCHAR *ini_path)
     free(text);
     if (n > 0) {
         int i;
-        CopyMemory(c->secretary_shortcuts, fresh, sizeof(fresh));
+        if (nine)
+            CopyMemory(fresh + 9, c->secretary_shortcuts + 9, (SECRETARY_SLOTS - 9) * sizeof(*fresh));
+        CopyMemory(c->secretary_shortcuts, fresh, SECRETARY_SLOTS * sizeof(*fresh));
         // vim.ini must say the same, or it would look newer next start and win.
         g_sync_quiet = TRUE;
         for (i = 0; i < SECRETARY_SLOTS; ++i)
             secretary_save_setting(i, &c->secretary_shortcuts[i], 0);
         g_sync_quiet = FALSE;
     }
+    free(fresh);
 }
 
 static void sync_push(int slot, const SecretaryShortcut *entry)
 {
     WCHAR path[MAX_PATH];
-    SecretaryShortcut slots[SECRETARY_SLOTS];
+    SecretaryShortcut *slots;
 
     if (!sync_file_path(&g_cfg, path, MAX_PATH)) return;
-    CopyMemory(slots, g_cfg.secretary_shortcuts, sizeof(slots));
+    slots = (SecretaryShortcut *)malloc(SECRETARY_SLOTS * sizeof(*slots));   // 130 KB: never on the stack
+    if (!slots) return;
+    CopyMemory(slots, g_cfg.secretary_shortcuts, SECRETARY_SLOTS * sizeof(*slots));
     slots[slot] = *entry;
     sync_write(path, slots);
+    free(slots);
 }
 
-// Writes `key = value` once into [secretary] (slot >= 0: the shortcut line; else `key` with `value`).
-static BOOL save_secretary_line(int slot, const SecretaryShortcut *entry, const WCHAR *name, const WCHAR *value)
+// The number of an assignment line `N = ...` (1 to SECRETARY_SLOTS), 0 when it is not one.
+static int line_slot(const WCHAR *first, const WCHAR *end)
+{
+    int n = 0;
+    while (first < end && is_space(*first)) ++first;
+    if (first >= end || *first < L'1' || *first > L'9') return 0;
+    while (first < end && *first >= L'0' && *first <= L'9' && n <= SECRETARY_SLOTS) n = n * 10 + (*first++ - L'0');
+    while (first < end && is_space(*first)) ++first;
+    return first < end && *first == L'=' && n >= 1 && n <= SECRETARY_SLOTS ? n : 0;
+}
+
+static void slot_line(WBuf *out, int slot, const SecretaryShortcut *entry)
+{
+    WCHAR key[8];
+    if (!entry->target[0]) return;   // an empty slot has no line
+    if (out->len && out->s[out->len - 1] != L'\n') wbuf_str(out, L"\r\n");
+    _snwprintf(key, sizeof(key) / sizeof(key[0]), L"%d", slot + 1);
+    key[sizeof(key) / sizeof(key[0]) - 1] = 0;
+    wbuf_str(out, key);
+    wbuf_str(out, L" = ");
+    wbuf_str(out, entry->label);
+    wbuf_str(out, L" | ");
+    wbuf_str(out, entry->target);
+    wbuf_str(out, L"\r\n");
+}
+
+// Writes slot `slot`'s line into [secretary]: where it already is, else among the numbered lines in order, else
+// right under the header. An empty slot loses its line (a missing number is an empty slot).
+static BOOL save_slot_line(int slot, const SecretaryShortcut *entry)
+{
+    const WCHAR *path = config_path(), *p, *own = NULL, *before = NULL, *after = NULL, *header_next = NULL, *at;
+    WCHAR *text = NULL;
+    WBuf out = {0};
+    BOOL in_secretary = FALSE, first_done = FALSE, placed = FALSE, ok;
+
+    if (slot < 0 || slot >= SECRETARY_SLOTS || !entry || !secretary_shortcut_valid(entry)) return FALSE;
+    if (read_text_file(path, &text, FALSE) != READ_OK) return FALSE;
+    // first pass: the first [secretary] section decides the place
+    for (p = text; *p;) {
+        const WCHAR *end = p, *next;
+        while (*end && *end != L'\r' && *end != L'\n') ++end;
+        next = end;
+        if (*next == L'\r') ++next;
+        if (*next == L'\n') ++next;
+        if (is_section_header(p, (size_t)(end - p))) {
+            if (first_done) break;
+            in_secretary = is_named_section(p, (size_t)(end - p), L"secretary");
+            if (in_secretary) { first_done = TRUE; header_next = next; }
+        } else if (in_secretary) {
+            int n = line_slot(p, end);
+            if (n == slot + 1) { if (!own) own = p; }
+            else if (n > slot + 1) { if (!before) before = p; }
+            else if (n) after = next;
+        }
+        p = next;
+    }
+    if (!header_next) {   // no [secretary] section: nothing to write into, nothing to clear
+        free(text);
+        return !entry->target[0];
+    }
+    at = own ? own : before ? before : after ? after : header_next;
+    in_secretary = FALSE;
+    for (p = text; *p;) {
+        const WCHAR *end = p, *next;
+        while (*end && *end != L'\r' && *end != L'\n') ++end;
+        next = end;
+        if (*next == L'\r') ++next;
+        if (*next == L'\n') ++next;
+        if (!placed && p == at) { slot_line(&out, slot, entry); placed = TRUE; }
+        if (is_section_header(p, (size_t)(end - p))) {
+            in_secretary = is_named_section(p, (size_t)(end - p), L"secretary");
+            wbuf_add(&out, p, (size_t)(next - p));
+        } else if (!in_secretary || line_slot(p, end) != slot + 1) {
+            wbuf_add(&out, p, (size_t)(next - p));
+        }   // else: the slot's old line (or a copy in a later section) is dropped
+        p = next;
+    }
+    if (!placed) slot_line(&out, slot, entry);   // the header was the last line
+    free(text);
+    ok = replace_settings_file(path, &out);
+    free(out.s);
+    if (ok && !g_sync_quiet) sync_push(slot, entry);
+    return ok;
+}
+
+// Writes `key = value` once into [secretary] (a setting other than the numbered shortcuts).
+static BOOL save_secretary_line(const WCHAR *name, const WCHAR *value)
 {
     WCHAR key[16];
     const WCHAR *path = config_path(), *p;
@@ -2645,14 +2760,8 @@ static BOOL save_secretary_line(int slot, const SecretaryShortcut *entry, const 
     WBuf out = {0};
     BOOL in_secretary = FALSE, seen = FALSE, ok;
 
-    if (slot >= 0) {
-        if (slot >= SECRETARY_SLOTS || !entry || !secretary_shortcut_valid(entry)) return FALSE;
-        key[0] = (WCHAR)(L'1' + slot);
-        key[1] = 0;
-    } else {
-        if (!name || !value || wcslen(name) >= sizeof(key) / sizeof(key[0])) return FALSE;
-        wcscpy(key, name);
-    }
+    if (!name || !value || wcslen(name) >= sizeof(key) / sizeof(key[0])) return FALSE;
+    wcscpy(key, name);
     if (read_text_file(path, &text, FALSE) != READ_OK) return FALSE;
     for (p = text; *p;) {
         const WCHAR *end = p, *next;
@@ -2668,12 +2777,7 @@ static BOOL save_secretary_line(int slot, const SecretaryShortcut *entry, const 
                 if (end == next) wbuf_str(&out, L"\r\n");
                 wbuf_str(&out, key);
                 wbuf_str(&out, L" = ");
-                if (slot < 0) wbuf_str(&out, value);
-                else if (entry->target[0]) {
-                    wbuf_str(&out, entry->label);
-                    wbuf_str(&out, L" | ");
-                    wbuf_str(&out, entry->target);
-                }
+                wbuf_str(&out, value);
                 wbuf_str(&out, L"\r\n");
                 seen = TRUE;
             }
@@ -2685,14 +2789,13 @@ static BOOL save_secretary_line(int slot, const SecretaryShortcut *entry, const 
     free(text);
     ok = seen && replace_settings_file(path, &out);
     free(out.s);
-    if (ok && slot >= 0 && !g_sync_quiet) sync_push(slot, entry);
     return ok;
 }
 
 BOOL secretary_save_setting(int slot, const SecretaryShortcut *entry, int roam)
 {
-    return slot >= 0 ? save_secretary_line(slot, entry, NULL, NULL)
-                     : save_secretary_line(-1, NULL, L"roam", roam ? L"1" : L"0");
+    return slot >= 0 ? save_slot_line(slot, entry)
+                     : save_secretary_line(L"roam", roam ? L"1" : L"0");
 }
 
 BOOL config_save_value(const WCHAR *section, const WCHAR *key, const WCHAR *value)
@@ -2748,7 +2851,7 @@ BOOL secretary_save_flag(const WCHAR *key, int value)
     WCHAR num[16];
     _snwprintf(num, 15, L"%d", value);
     num[15] = 0;
-    return save_secretary_line(-1, NULL, key, value < 0 ? L"system" : num);
+    return save_secretary_line(key, value < 0 ? L"system" : num);
 }
 
 // ---------------------------------------------------------------------------

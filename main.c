@@ -772,7 +772,7 @@ static void sticky_keys_off(void)
 
 void app_reload_config(BOOL notify)
 {
-    Config tmp;
+    static Config tmp;   // 200 KB with 30 shortcut slots: static, never on the stack (UI thread only)
     BOOL   created = FALSE;
 
     if (!config_load(&tmp, &created)) {
@@ -980,7 +980,6 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
         recorder_shutdown();
         stop_watch_thread();
         snippet_editor_close();
-        secretary_editor_close();
         shutdown_stop();
         hint_shutdown();
         // Stop input first: its movement thread calls into UIA until joined.
@@ -1140,7 +1139,6 @@ int main(void)
 
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
         if (snippet_editor_dialog_message(&msg) ||
-            secretary_editor_message(&msg) ||
             aimon_pair_message(&msg) ||
             shutdown_dialog_message(&msg))
             continue;

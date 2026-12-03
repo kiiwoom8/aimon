@@ -182,6 +182,13 @@ static BOOL bubble_dirty;
 static BYTE bubble_opacity;
 static POINT bubble_painted_at;
 static int rows[SECRETARY_SLOTS], row_count, armed_key, focus_item, selected = -1;
+// The shortcut list shows SECRETARY_BUBBLE_ROWS rows and scrolls (wheel, a drag of a finger or the mouse, the arrow
+// keys). list_off is the scroll position in 96-dpi pixels as drawn, list_goal where it is heading (eased in render_bubble).
+static int list_off, list_goal, wheel_rest;
+static BOOL list_down, list_drag, list_touch;
+static POINT list_from;
+static int list_from_off;
+static UINT32 list_touch_id;
 static int actions[BUBBLE_KINDS], action_count;
 static HWND bubble_front;   // the window in front when the bubble opened (화면 녹화's window recording)
 static HWND page_browser; // the browser in front when the bubble opened
@@ -287,7 +294,6 @@ static int core_held_motion(void *user) { (void)user; return input_secretary_mot
 static int core_input_locked(void *user) { (void)user; return input_is_locked(); }
 static int core_bubble_open(void *user) { (void)user; return opened; }
 static int core_hint_open(void *user) { (void)user; return hint_is_open(); }
-static int core_editor_visible(void *user) { (void)user; return secretary_editor_visible(); }
 
 static TmPlatform core_platform(void)
 {
@@ -303,7 +309,6 @@ static TmPlatform core_platform(void)
     p.input_locked = core_input_locked;
     p.bubble_open = core_bubble_open;
     p.hint_open = core_hint_open;
-    p.editor_visible = core_editor_visible;
     return p;
 }
 
@@ -1163,7 +1168,12 @@ static void write_text(GpSolidFill *brush, GpFont *font, GpStringFormat *format,
     GdipDrawString(speech.graphics, text, -1, font, &rect, format, (GpBrush *)brush);
 }
 
-static int actions_y(void) { return 49 + 37 * (row_count ? row_count : 1); }
+#define ROW_PITCH 37   // a row is 33 high with 4 between, in 96-dpi pixels
+static int visible_rows(void) { return row_count < SECRETARY_BUBBLE_ROWS ? row_count : SECRETARY_BUBBLE_ROWS; }
+static int list_height(void) { return visible_rows() ? ROW_PITCH * visible_rows() - 4 : 0; }
+static int list_max(void) { return (row_count - visible_rows()) * ROW_PITCH; }
+static int list_clamp(int off) { int m = list_max(); return off < 0 ? 0 : off > m ? m : off; }
+static int actions_y(void) { return 49 + ROW_PITCH * (visible_rows() ? visible_rows() : 1); }
 static int footer_y(void) { return actions_y() + (action_count + 1) / 2 * 34 + 7; }
 static int bubble_height(void) { return footer_y() + 33; }
 
@@ -1240,16 +1250,31 @@ static void draw_bubble(void)
     GdipSetStringFormatTrimming(center, StringTrimmingEllipsisCharacter);
     GdipSetStringFormatAlign(center, StringAlignmentCenter);   // the buttons' labels, centred like the phone's
     write_text(brush, bold, format, L"\xbc14\xb85c\xac00\xae30", x + 13, 16, 190, 25, 0xff302040);
-    for (i = 0; i < row_count; ++i) {
-        int slot = rows[i], y = 42 + 37 * i;
-        WCHAR key[] = {(WCHAR)(L'1' + slot), 0};
-        bubble_focus_box(g, brush, (RECT){x + 10, y, right - 10, y + 33},
-                         i == focus_item, slot == selected ? 0xffded0f7 : 0xfff1eaf9);
-        rounded(g, brush, (RECT){px(x + 16), px(y + 5), px(x + 39), px(y + 28)},
-                px(6), slot == selected ? 0xff57368b : 0xff7149a4);
-        write_text(brush, bold, format, key, x + 22, y + 7, 16, 22, 0xffffffff);
-        write_text(brush, regular, format, g_cfg.secretary_shortcuts[slot].label,
-                   x + 48, y + 7, 160, 22, 0xff362447);
+    if (row_count) {
+        int view = list_height();
+        // only the rows inside the list's window are drawn, clipped to it (a half-shown row at its edge)
+        GdipSetClipRectI(g, px(x + 10), px(42), px(206), px(view), CombineModeReplace);
+        for (i = 0; i < row_count; ++i) {
+            int slot = rows[i], y = 42 + ROW_PITCH * i - list_off;
+            WCHAR key[8];
+            if (y + 33 <= 42 || y >= 42 + view) continue;
+            _snwprintf(key, 8, L"%d", slot + 1);
+            key[7] = 0;
+            bubble_focus_box(g, brush, (RECT){x + 10, y, right - 10, y + 33},
+                             i == focus_item, slot == selected ? 0xffded0f7 : 0xfff1eaf9);
+            rounded(g, brush, (RECT){px(x + 16), px(y + 5), px(x + 39), px(y + 28)},
+                    px(6), slot == selected ? 0xff57368b : 0xff7149a4);
+            write_text(brush, bold, center, key, x + 16, y + 7, 23, 22, 0xffffffff);
+            write_text(brush, regular, format, g_cfg.secretary_shortcuts[slot].label,
+                       x + 48, y + 7, 160, 22, 0xff362447);
+        }
+        GdipResetClip(g);
+        if (list_max() > 0) {   // a slim scroll bar in the card's margin, only while the list scrolls
+            int total = ROW_PITCH * row_count - 4, thumb = clamp(view * view / total, 28, view);
+            int at = MulDiv(list_off, view - thumb, list_max());
+            rounded(g, brush, (RECT){px(right - 8), px(42), px(right - 5), px(42 + view)}, px(1), 0x30a98bd3);
+            rounded(g, brush, (RECT){px(right - 8), px(42 + at), px(right - 5), px(42 + at + thumb)}, px(1), 0xb07149a4);
+        }
     }
     if (!row_count)
         write_text(brush, regular, format, L"\xc124\xc815\xc5d0\xc11c \xbc14\xb85c\xac00\xae30\xb97c \xcd94\xac00\xd558\xc138\xc694",
@@ -1282,6 +1307,13 @@ static void render_bubble(DWORD now)
     if (!opened && (!animate || elapsed >= BUBBLE_MS)) {
         ShowWindow(bubble, SW_HIDE);
         return;
+    }
+    if (opened && list_off != list_goal) {   // the list glides to where the wheel or a key sent it
+        int step = (list_goal - list_off) * 2 / 5;
+        if (!animate) step = list_goal - list_off;
+        else if (!step) step = list_goal > list_off ? 1 : -1;
+        list_off += step;
+        draw_bubble();
     }
     if (animate && elapsed < BUBBLE_MS) {
         int progress = (int)(elapsed * 255 / BUBBLE_MS);
@@ -1383,6 +1415,8 @@ static void open_bubble(void)
     bubble_at.y = clamp(pet_at.y + layout_height() / 2 - px(45), work.top, work.bottom - height);
     selected = -1;
     focus_item = 0;
+    list_off = list_goal = wheel_rest = 0;
+    list_down = list_drag = list_touch = FALSE;
     bubble_shift_alone = bubble_shift_first = FALSE;
     draw_bubble();
     opened = TRUE;
@@ -1458,8 +1492,8 @@ static void run_bubble_action(int action)
     case BUBBLE_ADD_PAGE:
         add_current_page();
         break;
-    case BUBBLE_EDIT:
-        secretary_editor_open();
+    case BUBBLE_EDIT:   // one editor for PC and phone: 아이몬 웹 → 설정 → 바로가기 (web.html reads #c=<code>&p=settings&s=shortcuts)
+        aimon_web_open_at("settings&s=shortcuts");
         break;
     case BUBBLE_SCREEN:
         next_screen();
@@ -2753,6 +2787,85 @@ static void update_animation(void)
     if (pet && animate != previous) start_frame_timer();
 }
 
+// ---- the bubble's list: focus, scrolling, clicks (client pixels in, 96-dpi pixels inside)
+
+// Scroll the list so row `item` is wholly in view.
+static void reveal_row(int item)
+{
+    int top = ROW_PITCH * item, view = list_height();
+    if (item < 0 || item >= row_count) return;
+    if (top < list_goal) list_goal = top;
+    else if (top + 33 > list_goal + view) list_goal = top + 33 - view;
+    list_goal = list_clamp(list_goal);
+}
+
+static void focus_to(int item)
+{
+    focus_item = item;
+    armed_key = 0;
+    reveal_row(item);
+    draw_bubble();
+    render_bubble(animation_now());
+}
+
+// Over the rows' column, inside the list's window (px of the bubble's client).
+static BOOL list_at(int x, int y)
+{
+    int left = px(bubble_left ? 16 : 30);
+    return row_count && x >= left && x < left + px(206) && y >= px(42) && y < px(42 + list_height());
+}
+
+static void list_press(int x, int y, BOOL finger, UINT32 id)
+{
+    list_down = TRUE;
+    list_drag = FALSE;
+    list_touch = finger;
+    list_touch_id = id;
+    list_from = (POINT){x, y};
+    list_from_off = list_off;
+}
+
+// The list follows a finger or the mouse once it has moved a few pixels; what it moved is not a click.
+static void list_move(int y)
+{
+    if (!list_down || list_max() <= 0) return;
+    if (!list_drag) {
+        if (abs(y - list_from.y) < px(6)) return;
+        list_drag = TRUE;
+        list_from.y = y;
+        list_from_off = list_off;
+    }
+    list_goal = list_off = list_clamp(list_from_off + MulDiv(list_from.y - y, 96, (int)dpi));
+    draw_bubble();
+    render_bubble(animation_now());
+}
+
+// TRUE when the press was a drag of the list (so it is not a click).
+static BOOL list_release(void)
+{
+    BOOL drag = list_drag;
+    list_down = list_drag = list_touch = FALSE;
+    return drag;
+}
+
+static void bubble_click(int x, int y)
+{
+    POINT logical = {MulDiv(x, 96, (int)dpi), MulDiv(y, 96, (int)dpi)};
+    int action;
+    if (!opened) return;
+    for (action = 0; action < action_count; ++action) {
+        RECT box = action_rect(action);
+        if (PtInRect(&box, logical)) {
+            run_bubble_action(actions[action]);
+            return;
+        }
+    }
+    if (list_at(x, y)) {
+        int index = (logical.y - 42 + list_off) / ROW_PITCH;
+        if (index >= 0 && index < row_count) select_slot(rows[index]);
+    }
+}
+
 static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     POINT point;
@@ -2774,10 +2887,20 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             if (wp == VK_TAB && !(lp & (1L << 30))) {
                 int count = row_count + action_count;
                 int offset = GetKeyState(VK_SHIFT) < 0 ? -1 : 1;
-                focus_item = (focus_item + count + offset) % count;
-                armed_key = 0;
-                draw_bubble();
-                render_bubble(animation_now());
+                focus_to((focus_item + count + offset) % count);
+                return 0;
+            }
+            if ((wp == VK_UP || wp == VK_DOWN || wp == VK_HOME || wp == VK_END || wp == VK_PRIOR || wp == VK_NEXT) &&
+                !secretary_modifiers_down()) {   // held keys repeat; the focus stops at the ends
+                int count = row_count + action_count, to = focus_item, page = visible_rows() ? visible_rows() : 1;
+                if (wp == VK_DOWN) to = focus_item + 1;
+                else if (wp == VK_UP) to = focus_item - 1;
+                else if (wp == VK_HOME) to = 0;
+                else if (wp == VK_END) to = row_count ? row_count - 1 : count - 1;
+                else if (wp == VK_NEXT) to = focus_item < row_count ? focus_item + page : focus_item;
+                else to = focus_item < row_count ? focus_item - page : focus_item;
+                if (wp == VK_NEXT && focus_item < row_count && to >= row_count) to = row_count - 1;
+                if (count > 0) focus_to(to < 0 ? 0 : to >= count ? count - 1 : to);
                 return 0;
             }
             if (!(lp & (1L << 30)) && !secretary_modifiers_down()) armed_key = (int)wp;
@@ -2808,22 +2931,54 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             else if (wp >= '1' && wp <= '9') select_slot((int)wp - '1');
             else if (wp >= VK_NUMPAD1 && wp <= VK_NUMPAD9) select_slot((int)wp - VK_NUMPAD1);
             return 0;
-        case WM_LBUTTONUP: {
-            int row = GET_Y_LPARAM(lp) - px(42);
-            int x = GET_X_LPARAM(lp), left = px(bubble_left ? 16 : 30);
-            POINT logical = {MulDiv(x, 96, dpi), MulDiv(GET_Y_LPARAM(lp), 96, dpi)};
-            int index = row / px(37);
-            int action;
-            if (!opened) return 0;
-            for (action = 0; action < action_count; ++action) {
-                RECT box = action_rect(action);
-                if (PtInRect(&box, logical)) {
-                    run_bubble_action(actions[action]);
-                    return 0;
-                }
+        case WM_LBUTTONDOWN:   // a press on a scrolling list may become a drag of it
+            if (opened && list_max() > 0 && list_at(GET_X_LPARAM(lp), GET_Y_LPARAM(lp))) {
+                list_press(GET_X_LPARAM(lp), GET_Y_LPARAM(lp), FALSE, 0);
+                SetCapture(bubble);
             }
-            if (row >= 0 && index < row_count && x >= left && x < left + px(206))
-                select_slot(rows[index]);
+            return 0;
+        case WM_MOUSEMOVE:
+            if (list_down && !list_touch) list_move(GET_Y_LPARAM(lp));
+            return 0;
+        case WM_CAPTURECHANGED:
+            if (!list_touch) list_down = list_drag = FALSE;
+            return 0;
+        case WM_MOUSEWHEEL:   // one notch is one row; a smooth wheel sends smaller steps
+            if (opened && list_max() > 0) {
+                wheel_rest += GET_WHEEL_DELTA_WPARAM(wp) * ROW_PITCH;
+                list_goal = list_clamp(list_goal - wheel_rest / WHEEL_DELTA);
+                wheel_rest %= WHEEL_DELTA;
+            }
+            return 0;
+        case WM_LBUTTONUP: {
+            BOOL drag = FALSE;
+            if (list_down && !list_touch) drag = list_release();
+            if (GetCapture() == bubble) ReleaseCapture();
+            if (!drag) bubble_click(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+            return 0;
+        }
+        case WM_POINTERDOWN:   // a finger or a pen: taps and drags are handled here (Windows then makes no mouse messages)
+        case WM_POINTERUPDATE:
+        case WM_POINTERUP:
+        case WM_POINTERCAPTURECHANGED: {
+            DWORD type = 0;
+            UINT32 id = LOWORD(wp);
+            BOOL finger = get_pointer_type && get_pointer_type(id, &type) &&
+                          (type == TOUCH_PT_TOUCH || type == TOUCH_PT_PEN);
+            if (!finger && !(msg == WM_POINTERCAPTURECHANGED && list_touch && id == list_touch_id)) break;
+            point = (POINT){GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            ScreenToClient(bubble, &point);
+            if (msg == WM_POINTERDOWN) {
+                if (opened && !list_down) list_press(point.x, point.y, TRUE, id);
+            } else if (!list_down || !list_touch || id != list_touch_id) {
+                return 0;
+            } else if (msg == WM_POINTERUPDATE) {
+                list_move(point.y);
+            } else if (msg == WM_POINTERUP) {
+                if (!list_release()) bubble_click(point.x, point.y);
+            } else {   // the system took the contact (a gesture): nothing was tapped
+                list_release();
+            }
             return 0;
         }
         }

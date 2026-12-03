@@ -1385,6 +1385,7 @@ static void build_help_rows(void)
             help_add_row(L"Shift twice", L"Open or close the shortcuts (in a text field too)");
         help_add_row(L"1-9 / Esc", L"Open a full-screen shortcut / close the bubble");
         help_add_row(L"Tab / Shift+Tab", L"Move between bubble actions and use Enter to select");
+        help_add_row(L"Up / Down / wheel", L"Scroll the shortcut list (8 rows show, up to 30 shortcuts; a finger can drag it)");
         help_add_row(L"Right-click", L"Summon Aimon, open Aimon Web or quit");
         help_add_row(L"Summon widget", L"Press: summon her here; long press or right-click: the same menu as the tray");
         help_add_row(L"[secretary] size", L"1-5: 60, 80, 100 (3), 125 or 150 percent, this PC only; Aimon Web -> 설정 -> 이 PC changes it");
