@@ -3847,7 +3847,8 @@ Kim 2026-12-04 approved two modules, off by default, switched on from the web pa
 - **Checked:** `agenda_test.py` (37), `pet_settings_test.mjs` (41), PC build `-Werror`, `species_sim` rain and clear, `core_sim`,
   `shutdown_test`, `slots_test`, `bubble-preview` builds. Not checked: real Google consent (needs Kim's OAuth client), the VM
   install, the phone (Java: CI only), the card on screen.
-- **Kim's steps:** the OAuth client and `/etc/aimon/google-oauth.json`; Google's OAuth verification of `calendar.readonly` before a
+- **Token hygiene:** 계정 삭제 on the web page calls `/agenda/disconnect` first (revokes at Google); `agenda.py` drops and revokes tokens unused for 30 days (hourly); `deploy_web.sh` installs `~/.config/aimon/google-oauth.json` on the VM like `backup-secret`.
+- **Kim's steps:** make the OAuth client and save `~/.config/aimon/google-oauth.json` on the PC (docs/SERVER.md "Modules"); Google's OAuth verification of `calendar.readonly` before a
   public launch (docs/SERVER.md "Modules").
 - Lesson: a module that needs an outside service goes on the VM, never into Apps Script's scopes; the default is off and the
   scope is asked only at the switch.

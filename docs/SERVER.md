@@ -366,11 +366,23 @@ so a small program on the web page's VM does the two outside calls, beside the r
   position is never read. With 일정 알림 on, the Aimon server keeps your Google refresh token (read-only calendar) and reads your next
   events' titles and start times to hand them to your own devices; titles are not stored, only cached for 2 minutes in memory.
   연결 해제 on the 모듈 tab (or revoking Aimon in your Google account) ends it.
-- **Setup (Kim's steps):** create a Google Cloud OAuth client of type *Web application* with the redirect URI
-  `https://aimon-132-145-120-208.sslip.io/agenda/callback`, enable the Google Calendar API, and write
-  `/etc/aimon/google-oauth.json` on the VM as `{"client_id": "...", "client_secret": "...", "redirect_uri": "..."}` (mode 640,
-  readable by `ubuntu`). Without it the module's 연결 button says it is not set up yet and the weather works anyway. `web/vm_setup.sh`
-  installs the program and unit; `tools/deploy_web.sh` copies them on every web deploy and pings `/agenda/ping`.
+  계정 삭제 on the web page calls `/agenda/disconnect` first (best effort, never blocks the deletion), which also revokes the token at
+  Google; as a backstop `agenda.py` drops and revokes any token not used for 30 days (`used` times in `tokens.json.used`; checked at
+  start and every hour).
+- **Setup (Kim's steps; the program reads the file again on every call, no restart):**
+  1. Open https://console.cloud.google.com/ with the Google account that owns Aimon, create (or pick) a project named Aimon.
+  2. *APIs & Services -> Library*: enable **Google Calendar API**.
+  3. *APIs & Services -> OAuth consent screen* (Google Auth Platform -> Branding / Audience): user type **External**, publishing status
+     **Testing**, app name Aimon, support and developer e-mail = Kim's; add the scope `.../auth/calendar.readonly` (Data access); under
+     *Test users* add Kim's own Google address (and any tester, <= 100).
+  4. *APIs & Services -> Credentials -> Create credentials -> OAuth client ID*: type **Web application**, name Aimon agenda,
+     *Authorized redirect URIs* `https://aimon-132-145-120-208.sslip.io/agenda/callback` (exactly). Copy the client ID and secret.
+  5. Save them on the PC as `%USERPROFILE%\.configimon\google-oauth.json` (never commit it):
+     `{"client_id": "...apps.googleusercontent.com", "client_secret": "...", "redirect_uri": "https://aimon-132-145-120-208.sslip.io/agenda/callback"}`.
+  6. Run `tools/deploy_web.sh`: it checks the file and installs it as `/etc/aimon/google-oauth.json` (mode 600, owner `ubuntu`, the
+     way `backup-secret` goes). Then 모듈 -> 일정 알림 -> 연결 on the web page. Without the file the 연결 button says it is
+     not set up yet and the weather works anyway. `web/vm_setup.sh` installs the program and unit on a new VM;
+     `tools/deploy_web.sh` copies them on every web deploy and pings `/agenda/ping`.
 - **Google verification:** `calendar.readonly` is a *sensitive* scope. While the OAuth consent screen is in Testing only listed test
   users (<= 100) can connect, and their grant expires after 7 days. **A public launch needs Google's OAuth verification for this
   scope** (brand, privacy policy and a demo video; Kim's step), and a domain of Aimon's own rather than the sslip.io host is

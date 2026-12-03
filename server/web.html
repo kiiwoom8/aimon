@@ -1907,9 +1907,17 @@ $('delInput').addEventListener('input', function () { $('delOk').disabled = $('d
 $('delForm').addEventListener('submit', function (e) {
   e.preventDefault();
   $('delOk').disabled = true;
-  call('deleteAccount', [$('delInput').value], function () {
-    $('delDlg').close(); token = null; store(null); storeHere(null); showLogin(); say('계정을 삭제했어요.');
-  }, function (err) { $('delErr').textContent = String(err || '').replace(/^[a-z_]+:\s*/, ''); $('delOk').disabled = false; });
+  var phrase = $('delInput').value, went = false;
+  // the Google Calendar token on the VM goes first (agenda.py revokes it at Google); best effort, never blocks the deletion
+  function remove() {
+    if (went) return;
+    went = true;
+    call('deleteAccount', [phrase], function () {
+      $('delDlg').close(); token = null; store(null); storeHere(null); showLogin(); say('계정을 삭제했어요.');
+    }, function (err) { $('delErr').textContent = String(err || '').replace(/^[a-z_]+:\s*/, ''); $('delOk').disabled = false; });
+  }
+  setTimeout(remove, 4000);
+  agendaCall('disconnect', {}, remove, remove);
 });
 
 /* 운영 (admin only): the Oracle VM's checks and backups, and the opt-in reports, from the server's `adminOps` */

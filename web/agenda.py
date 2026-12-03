@@ -61,10 +61,13 @@ CALLS_PER_MIN = 40          # per channel
 SEEN_KEEP = 64
 STATE_TTL = 600.0           # a consent link is good for 10 minutes
 HORIZON_S = 24 * 3600
+IDLE_S = float(os.environ.get("AIMON_AGENDA_IDLE_S", 30 * 86400))   # a token unused this long is revoked and dropped
+PRUNE_S = float(os.environ.get("AIMON_AGENDA_PRUNE_S", 3600))       # how often that is checked (and once at start)
 CH_RE = re.compile(r"^[0-9a-f]{64}$")
 
 lock = threading.RLock()
 tokens = {}                 # sha256(ch) -> refresh token
+used = {}                   # sha256(ch) -> unix time of its last connect or events read (kept in STATE + ".used")
 access = {}                 # sha256(ch) -> (access token, expires monotonic)
 events_cache = {}           # sha256(ch) -> (monotonic, [events])
 seen = {}                   # sha256(ch) -> [keys]
@@ -119,6 +122,66 @@ def load_tokens():
             tokens.update({k: v for k, v in d.items() if isinstance(k, str) and isinstance(v, str)})
     except (OSError, ValueError):
         pass
+
+
+def used_path():
+    return STATE + ".used"
+
+
+def load_used():
+    try:
+        with open(used_path(), "r", encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, dict):
+            used.update({k: float(v) for k, v in d.items() if isinstance(k, str) and isinstance(v, (int, float))})
+    except (OSError, ValueError):
+        pass
+
+
+def save_used():
+    tmp = used_path() + ".tmp"
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({k: v for k, v in used.items() if k in tokens}, f)
+        os.replace(tmp, used_path())
+    except OSError:
+        pass
+
+
+def prune_idle():
+    """a refresh token nobody has used for IDLE_S (an account deleted, devices gone) is revoked at Google and forgotten"""
+    now = time.time()
+    with lock:
+        for h in tokens:
+            used.setdefault(h, now)   # a token from before this list: its clock starts now
+        gone = [(h, tokens[h]) for h in list(tokens) if now - used.get(h, now) > IDLE_S]
+        for h, _ in gone:
+            tokens.pop(h, None)
+            used.pop(h, None)
+            access.pop(h, None)
+            events_cache.pop(h, None)
+            seen.pop(h, None)
+        if gone:
+            save_tokens()
+        for h in list(used):
+            if h not in tokens:
+                used.pop(h, None)
+        save_used()
+    for _, rt in gone:
+        try:
+            post_form(OAUTH_REVOKE, {"token": rt})
+        except Bad:
+            pass
+
+
+def prune_loop():
+    while True:
+        try:
+            prune_idle()
+        except Exception as e:   # never ends the loop
+            print("agenda: prune %s" % type(e).__name__, file=sys.stderr, flush=True)
+        time.sleep(PRUNE_S)
 
 
 def save_tokens():
@@ -229,6 +292,7 @@ def do_callback(query):
         return 400, page("일정을 볼 수 있는 권한이 없어요", "캘린더 읽기 권한을 허용해야 해요.", False)
     with lock:
         tokens[ent[0]] = rt
+        used[ent[0]] = time.time()
         access.pop(ent[0], None)
         events_cache.pop(ent[0], None)
         save_tokens()
@@ -322,6 +386,8 @@ def do_events(body):
     ack = body.get("ack")
     t = time.monotonic()
     with lock:
+        if h in tokens:
+            used[h] = time.time()
         if isinstance(ack, str) and 0 < len(ack) <= 120:
             lst = seen.setdefault(h, [])
             if ack not in lst:
@@ -348,6 +414,7 @@ def do_disconnect(body):
     h = check_ch(body)
     with lock:
         rt = tokens.pop(h, None)
+        used.pop(h, None)
         access.pop(h, None)
         events_cache.pop(h, None)
         seen.pop(h, None)
@@ -544,6 +611,8 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else PORT
     load_tokens()
+    load_used()
+    threading.Thread(target=prune_loop, daemon=True).start()
     srv = ThreadingHTTPServer((HOST, port), Handler)
     srv.daemon_threads = True
     print("agenda: listening on %s:%d" % (HOST, srv.server_address[1]), flush=True)

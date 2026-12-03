@@ -246,6 +246,30 @@ def main():
         stub_state["grant"] = "revoked"
         s, d = c.post("/agenda/events", {"ch": CH})
         check("a grant revoked at Google forgets the token", s == 401 and "rt1" not in pathlib.Path(state).read_text(), (s, d))
+
+        # the backstop: a token unused for the idle limit is revoked and dropped (a deleted account's web page also
+        # calls /agenda/disconnect first; both leave no token)
+        proc.terminate()
+        proc.wait()
+        stub_state["grant"] = "good"
+        env["AIMON_AGENDA_IDLE_S"] = "3"
+        env["AIMON_AGENDA_PRUNE_S"] = "1"
+        proc, c = start()
+        s, d = c.post("/agenda/connect", {"ch": CH2})
+        nonce = urllib.parse.parse_qs(urllib.parse.urlparse(d["url"]).query)["state"][0]
+        c.get("/agenda/callback?code=good&state=" + nonce)
+        s, d = c.post("/agenda/state", {"ch": CH2})
+        check("a fresh token is kept", d.get("connected") is True, d)
+        revoked = hits["revoke"]
+        time.sleep(1.5)
+        c.post("/agenda/events", {"ch": CH2})   # a read counts as use
+        time.sleep(1.8)
+        s, d = c.post("/agenda/state", {"ch": CH2})
+        check("a token in use survives the idle limit", d.get("connected") is True, d)
+        time.sleep(4.5)
+        s, d = c.post("/agenda/state", {"ch": CH2})
+        check("an idle token is dropped", d.get("connected") is False and hits["revoke"] == revoked + 1, (d, hits))
+        check("and gone from the file", "rt1" not in pathlib.Path(state).read_text())
     finally:
         proc.terminate()
         stub.shutdown()
