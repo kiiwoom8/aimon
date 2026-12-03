@@ -33,6 +33,18 @@ const note = m => problems.push(m);
     ok(holes(r[1]) === holes(r[2]) && holes(r[1]) === holes(r[3]), 'server ' + r[0] + ': placeholders differ: ' + holes(r[1]) + ' | ' + holes(r[2]) + ' | ' + holes(r[3]));
   }
   for (const l of ['ko', 'en', 'ja']) ok(Object.keys(MSG_[l]).length === MSG_ROWS_.length, 'server table ' + l + ' size');
+  // every name the server shows from a table of Code.js has its rows (Tor_ keeps the Korean one until it does)
+  {
+    const code = read('server/Code.js');
+    const lines = code.slice(code.indexOf('var LINES_ = {'), code.indexOf('var AIMON_STAGE_NAMES_'));
+    for (const m of lines.matchAll(/^\s*([a-z]+): \{ name:/gm)) ok(MSG_.ko['line.' + m[1]] !== undefined, 'server: line ' + m[1] + ' has no line.' + m[1] + ' row');
+    for (const m of lines.matchAll(/\bid: '([^']+)'/g)) ok(MSG_.ko['form.' + m[1]] !== undefined, 'server: form ' + m[1] + ' has no form.' + m[1] + ' row');
+    const catAt = code.indexOf('var CATALOG_ = {'), cat = code.slice(catAt, code.indexOf('\n};', catAt));
+    for (const item of cat.split(/\{ id: '/).slice(1)) {
+      const id = item.slice(0, item.indexOf("'"));
+      for (const k of ['name', 'desc'].concat(/\bsoon: '/.test(item) ? ['soon'] : [])) ok(MSG_.ko['shop.' + id + '.' + k] !== undefined, 'server: shop item ' + id + ' has no shop.' + id + '.' + k + ' row');
+    }
+  }
   // a Korean throw text turns into the same text in the account's language, and stays itself in Korean
   const T = env.__t;
   T.setLangNow('en');

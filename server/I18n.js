@@ -280,6 +280,9 @@ function T_(id, vars) {
   return s;
 }
 
+/* a name with no row yet (a new form, line or shop item) keeps its Korean source text instead of showing the id */
+function Tor_(id, ko) { return MSG_.ko[id] === undefined ? String(ko == null ? '' : ko) : T_(id); }
+
 var KO_RE_ = null;
 function koTemplates_() {
   if (KO_RE_) return KO_RE_;

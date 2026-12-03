@@ -846,9 +846,9 @@ function catalogLocal_() {
   var c = JSON.parse(JSON.stringify(CATALOG_));
   c.currency = T_('shop.currency');
   c.items.forEach(function (it) {
-    it.name = T_('shop.' + it.id + '.name');
-    it.desc = T_('shop.' + it.id + '.desc');
-    if (it.soon) it.soon = T_('shop.' + it.id + '.soon');
+    it.name = Tor_('shop.' + it.id + '.name', it.name);
+    it.desc = Tor_('shop.' + it.id + '.desc', it.desc);
+    if (it.soon) it.soon = Tor_('shop.' + it.id + '.soon', it.soon);
   });
   return c;
 }
@@ -908,8 +908,8 @@ function petDisplay_(aid, p) {
 }
 
 /* names in the request's language (the table above has the Korean ones; I18n.js the rest) */
-function lineName_(line) { var L = LINES_[String(line || '')]; return L ? T_('line.' + line) : String(line || ''); }
-function formName_(f) { return T_('form.' + f.id); }
+function lineName_(line) { var L = LINES_[String(line || '')]; return L ? Tor_('line.' + line, L.name) : String(line || ''); }
+function formName_(f) { return Tor_('form.' + f.id, f.name || f.id); }
 
 function lineOf_(line) { return LINES_[String(line || '')] || null; }
 
@@ -1149,7 +1149,7 @@ function settle_(aid, w, entries) {
 
 /* why item `it` cannot be bought now with `coins`, or '' */
 function blocked_(aid, it, coins, opts) {
-  if (!it.on) return it.soon ? T_('shop.' + it.id + '.soon') : '아직 팔지 않는 상품이에요';
+  if (!it.on) return it.soon ? Tor_('shop.' + it.id + '.soon', it.soon) : '아직 팔지 않는 상품이에요';
   var fx = EFFECTS_[it.id], why = fx && fx.check ? fx.check(aid, opts) : '';
   if (why) return why;
   if (coins < it.price) return '코인이 모자라요 (' + it.price + ' 코인 필요, 지금 ' + coins + ' 코인)';

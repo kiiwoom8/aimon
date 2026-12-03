@@ -3908,7 +3908,8 @@ what is not translated.
   web page's 설정 → 언어. The server keeps it when an old PC writes the setting without it.
 - **Server:** `server/I18n.js` (rows `[id, ko, en, ja]`, `T_`, `trErr_`); errors keep their `kind:` prefix and Korean stays byte-identical;
   friend notes are rebuilt in the reader's language when read; the delete-account phrase is accepted in all three. `web/agenda.py`
-  and the sign-in page (`server-login/Code.js`, `hl`) follow a language hint. `species.json` and the 18 moves carry `ja`.
+  and the sign-in page (`server-login/Code.js`, `hl`) follow a language hint. `species.json` and the 18 moves carry `ja`. A form, line or shop item with no row
+  yet keeps its Korean name (`Tor_`), never its id; `i18n_test.mjs` checks every one in `LINES_` and `CATALOG_` has its rows (lead's review).
 - **Web page:** one table per language (`server/i18n.html`) keyed by the Korean text; a DOM walker translates fixed texts, `t()` the ones
   with a part that changes, `Intl` the dates and numbers, `<html lang>` follows. Privacy policy in three files.
 - **Checked:** `tools/i18n_test.mjs` (new, in CI), all ten offline node tests, the four VM python tests; the web page in a browser at 360 and
