@@ -104,8 +104,8 @@ the phone uses roam and play, writes a key it changes and keeps the others; the 
 for a few hours on 2026-12-03, then became each device's own (Kim: "set aimon's size change into the device's setting,
 rather than whole"): a PC's `[secretary] size`, published in its menu document as `size: {now, cmd}` and changed from
 the page with `command` (`cmd` + n - 1, the PC's 크기 items), the phone's prefs through the app; an old `size` left in
-the document is ignored); `modules` (since 2026-12-02: `{vim, record, record_hotkey, record_mode, record_audio, record_fps, record_cursor,
-by}`, Aimon's modules and the screen recorder's settings: 0/1 switches, the hotkey as text such as `"Ctrl+Alt+R"`,
+the document is ignored); `modules` (since 2026-12-02: `{vim, lock, record, record_hotkey, record_mode, record_audio, record_fps, record_cursor,
+by}`, Aimon's modules and the screen recorder's settings (`lock` = the PC's keyboard lock module, since 2026-12-03, default 1, PC-only: the phone ignores it): 0/1 switches, the hotkey as text such as `"Ctrl+Alt+R"`,
 the mode `ask` / `screen` / `window` / `aimon`, fps 10-60; every PC merges it per key, three-way, into `[modules]` of
 its settings file like `pet`, and the web page's 모듈 tab changes one key at a time through `setModules`; the phone
 reads it from the long poll for its bubble's 화면 녹화 (record, record_mode, record_fps, record_audio)); `m-<kind>-<id>` (a device's menu for the web page: `{kind, items: [{id, t, a?, c?, d?, x?} |

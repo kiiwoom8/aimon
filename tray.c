@@ -53,6 +53,7 @@ static const WCHAR HELP_TITLE[] =
 #define IDM_REC_AIMON  1028   // 화면 녹화: only Tailmon
 #define IDM_REC_STOP   1029   // 녹화 중지
 #define IDM_REC_FOLDER 1030   // 녹화 폴더 열기
+#define IDM_MOD_LOCK   1036   // 모듈: the keyboard lock module on / off ([modules] lock)
 #define IDM_SIZE_1     1031   // 크기: [secretary] size 1 (아주 작게) ... IDM_SIZE_1 + 4 = size 5 (아주 크게)
 
 #define HELP_MAX_ROWS  69
@@ -284,7 +285,7 @@ static void build_tooltip(WCHAR *dst, int cch)
         _snwprintf(text, 255, L"\uc544\uc774\ubaac - \ub179\ud654 \uc911 %lu:%02lu%s", (unsigned long)(sec / 60),
                    (unsigned long)(sec % 60), off);
     } else if (!input_vim_on())
-        _snwprintf(text, 255, L"Aimon (Vim off)%s", off);
+        _snwprintf(text, 255, L"Aimon (Vim off%s)%s", input_is_locked() ? L", keyboard locked" : L"", off);
     else
         _snwprintf(text, 255, L"Aimon - %s hints, %s mouse mode%s%s",
                    hint, mode,
@@ -773,6 +774,7 @@ static void append_module_menu(HMENU menu)
     if (!sub)
         return;
     append_item(sub, IDM_MOD_VIM, L"Vim (\ud0a4\ubcf4\ub4dc \ub9c8\uc6b0\uc2a4)", NULL, g_cfg.module_vim != 0);
+    append_item(sub, IDM_MOD_LOCK, L"\ud0a4\ubcf4\ub4dc \uc7a0\uae08", NULL, g_cfg.module_lock != 0);
     append_item(sub, IDM_MOD_REC, L"\ud654\uba74 \ub179\ud654", NULL, g_cfg.module_record != 0);
     AppendMenuW(menu, MF_STRING | MF_POPUP, (UINT_PTR)sub, L"\ubaa8\ub4c8");
 }
@@ -832,11 +834,14 @@ static HMENU build_settings_menu(void)
 
         pause_label(hk, 64);
         append_item(menu, IDM_PAUSE, L"Pause", hk, input_is_paused());
-
+    }
+    // The keyboard lock is a module of its own: its item stays while Vim is off.
+    if (g_cfg.module_lock) {
         format_hotkey(&g_cfg.lock_hotkey, hk, 64);
         append_item(menu, IDM_LOCK, L"Lock keyboard", hk, input_is_locked());
-        AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     }
+    if (input_vim_on() || g_cfg.module_lock)
+        AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     if (g_cfg.module_record) {
         format_hotkey(&g_cfg.record_hotkey, hk, 64);
         if (recorder_running()) {
@@ -1073,7 +1078,8 @@ BOOL tray_on_command(WORD id)
         snippet_editor_open();
         return TRUE;
     case IDM_LOCK:
-        input_set_locked(!input_is_locked());
+        if (g_cfg.module_lock)
+            input_set_locked(!input_is_locked());
         return TRUE;
     case IDM_EDIT:
         edit_settings();
@@ -1122,6 +1128,9 @@ BOOL tray_on_command(WORD id)
         return TRUE;
     case IDM_MOD_VIM:
         toggle_module(L"vim", g_cfg.module_vim);
+        return TRUE;
+    case IDM_MOD_LOCK:
+        toggle_module(L"lock", g_cfg.module_lock);
         return TRUE;
     case IDM_MOD_REC:
         toggle_module(L"record", g_cfg.module_record);
@@ -1252,6 +1261,11 @@ static void build_help_rows(void)
                             ? L"Record the screen, a window or only Tailmon (a menu asks); again = stop and save"
                             : L"Start recording (record_mode); again = stop and save to Videos\\Aimon");
     }
+    if (g_cfg.module_lock && g_cfg.lock_hotkey.vk && !g_cfg.module_vim) {
+        help_add_header(L"Keyboard lock");
+        help_add_hotkey(&g_cfg.lock_hotkey,
+                        L"Lock / unlock the keyboard (all keys ignored)");
+    }
     if (!g_cfg.module_vim) {
         help_add_header(L"Vim module");
         help_add_row(L"Off", L"Turn it on in private settings on Aimon Web");
@@ -1309,7 +1323,7 @@ static void build_help_rows(void)
         help_add_row(buf, L"Leave it like Esc (the letter is taken back) and scroll");
     }
     help_add_hotkey(&g_cfg.quit_hotkey, L"Quit Aimon");
-    if (g_cfg.lock_hotkey.vk)
+    if (g_cfg.module_lock && g_cfg.lock_hotkey.vk)
         help_add_hotkey(&g_cfg.lock_hotkey,
                         L"Lock / unlock the keyboard (all keys ignored)");
     if (g_cfg.pause_hotkey.vk) {

@@ -51,7 +51,7 @@ is read-only), and reloads that file as soon as you save it.
 | `CapsLock` hold + keys | Mouse mode only while held (release returns to normal) |
 | `Shift+CapsLock` | Nothing: the CapsLock state stays off (with `capslock_off = 0`, the real CapsLock) |
 | `Ctrl+Alt+Q` | Quit |
-| `Ctrl+Alt+L` | Lock the keyboard: every key is ignored until `Ctrl+Alt+L` is pressed again |
+| `Ctrl+Alt+L` | Lock the keyboard: every key is ignored until `Ctrl+Alt+L` is pressed again (the 키보드 잠금 [module](#modules): works while Vim is off or paused) |
 | `Alt+p p` | Pause / resume vim mouse (two quick taps): while paused every key passes through, except this and `Ctrl+Alt+Q` |
 | `Alt+t` | Touchpad on while vim mouse runs; again for off (`touchpad_hotkey`) |
 
@@ -223,7 +223,7 @@ picked with the hints, and a field the hints clicked into keeps the focus
 (they type into the field), `Alt + h` / `l` (back and forward) and the
 pause, lock and quit hotkeys leave nothing. `alt_unfocus = 0` turns it off.
 
-While the keyboard is locked (for cleaning it, or with a cat around) the tray
+While the keyboard is locked (for cleaning it, or with a cat around; the 키보드 잠금 module, on by default) the tray
 icon turns grey and a balloon says how to unlock; the private PC settings’ **Lock
 keyboard** item also unlocks it with the mouse. Windows still handles
 `Ctrl+Alt+Del` itself, and the mouse keeps working, the touchpad too: with
@@ -423,17 +423,18 @@ step.
 
 ## Modules
 
-On **아이몬 웹 → 모듈**, switch the two built-in modules on or off. Every PC and phone signed in to the account follows within seconds.
+On **아이몬 웹 → 모듈**, switch the three built-in modules on or off. Every PC and phone signed in to the account follows within seconds.
 
 The same tab holds the installed community modules and the community directory, which also works in a browser with just a Google account. Create a module from named actions such as a countdown, a counter or an HTTPS link, give it a public creator name and publish a version. Other users can install that version and run it there. A creator can publish another release. Each user chooses when to update.
 
 | Module | What it is | Off means |
 |---|---|---|
-| Vim (`vim`) | The keyboard mouse: everything in [Keys](#keys), [Text shortcuts](#text-shortcuts), the hidden pointer, the touchpad and CapsLock handling, the touchscreen-top block | Every key reaches the apps as if Vim were paused, the pause, lock, quit, touchpad and hint hotkeys do nothing, the pointer shows, the touchpad and CapsLock are left alone. Private device settings hide Vim's items |
+| Vim (`vim`) | The keyboard mouse: everything in [Keys](#keys), [Text shortcuts](#text-shortcuts), the hidden pointer, the touchpad and CapsLock handling, the touchscreen-top block | Every key reaches the apps as if Vim were paused, the pause, quit, touchpad and hint hotkeys do nothing, the pointer shows, the touchpad and CapsLock are left alone. Private device settings hide Vim's items |
+| 키보드 잠금 (`lock`) | The keyboard lock: `Ctrl+Alt+L` (`lock_hotkey`) or the private PC settings' Lock keyboard item ignores every key until it is pressed again; PC only | The hotkey reaches the apps like any key and nothing can lock the keyboard; switching it off while locked unlocks at once. It works whether Vim is on, paused or off |
 | 화면 녹화 (`record`) | [Screen recording](#screen-recording) with `Ctrl+Alt+R` or the bubble's 화면 녹화; on the phone the bubble's 화면 녹화 (the whole screen, or only 아이몬 on green; the phone's own sound with `record_audio`; MP4 in Movies/Aimon) | The hotkey reaches the apps; the bubble has no 화면 녹화; nothing records |
 
 Tailmon herself, Shift twice for the shortcuts bubble, and scheduled shutdown are not modules: they always run. The
-switches live in `[modules]` of `Aimon.ini` too (`vim = 1`, `record = 1`); a settings file from before 2026-12-02
+switches live in `[modules]` of `Aimon.ini` too (`vim = 1`, `lock = 1`, `record = 1`); a settings file from before 2026-12-02
 gets the section the first time one is switched.
 
 ## Screen recording
@@ -770,7 +771,7 @@ signed in with Google) has five tabs, a bottom tab bar on a phone: **내 아이�
 전투력, stat points, every pet the account owns with 데려오기 and naming), **상점** (coins, items, 코인 내역), **PvP** (rating and
 record; battles open later), **모듈** (the built-in modules, the installed community modules and the community
 directory) and **설정** (아이몬: 크기, 자유 이동, 놀이; 내 기기 with 소환 for every device and the menus of this kind of device; the
-account). It shows only what the device it runs on can use: on a phone no PC menus and no PC-only module settings (Vim,
+account). It shows only what the device it runs on can use: on a phone no PC menus and no PC-only module settings (Vim, 키보드 잠금,
 the record hotkey, the pointer), on a PC no phone menus. Messages show as a
 short notice at the bottom that goes away by itself. In Korean the app and its pages say **아이몬**; the Android app's
 name follows the phone's language (아이몬 in Korean, Aimon otherwise).
@@ -817,7 +818,7 @@ the settings automatically (a balloon confirms, or shows any problems). The file
 created on first run documents every option with a comment. The most useful
 ones:
 
-- `[modules]`: `vim` and `record` (1 = on, the [Modules](#modules)), `record_hotkey` (default `Ctrl+Alt+R`),
+- `[modules]`: `vim`, `lock` and `record` (1 = on, the [Modules](#modules)), `record_hotkey` (default `Ctrl+Alt+R`),
   `record_mode` (`ask`, `screen`, `window` or `aimon`), `record_audio`, `record_fps` (10-60, default 30),
   `record_cursor`, `record_folder` (empty = `Videos\Aimon`); all but `record_folder` are shared by every PC of
   the account ([Screen recording](#screen-recording))
@@ -998,10 +999,10 @@ Open **아이몬 웹 → 설정 → 내 기기** and open the PC's menu to use i
 - Show click hints (with the configured hotkey)
 - Mouse mode (checked when on)
 - Pause (checked when paused)
-- Lock keyboard (checked while locked; click to unlock)
+- Lock keyboard (checked while locked; click to unlock; shown while the 키보드 잠금 module is on, also with Vim off)
 - 화면 녹화 (`Ctrl+Alt+R`): 화면, 창 (the window that was in front of the menu), Aimon만, 녹화 폴더 열기; while
   recording, 녹화 중지 with the time instead
-- 모듈: Vim (키보드 마우스) and 화면 녹화, checked when on ([Modules](#modules))
+- 모듈: Vim (키보드 마우스), 키보드 잠금 and 화면 녹화, checked when on ([Modules](#modules))
 - Keyboard shortcuts...
 - Text shortcuts... (add, change, delete, import or export
   [text shortcuts](#text-shortcuts))

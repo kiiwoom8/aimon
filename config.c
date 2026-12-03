@@ -666,6 +666,7 @@ void config_set_defaults(Config *c)
     c->labels_apart = 1;
     c->browser_first = 1;
     c->module_vim = 1;
+    c->module_lock = 1;
     c->module_record = 1;
     parse_hotkey(L"Ctrl+Alt+R", &c->record_hotkey);
     c->record_mode = REC_MODE_ASK;
@@ -988,6 +989,8 @@ static void process_modules(Config *c, int line, const WCHAR *key, const WCHAR *
 {
     if (_wcsicmp(key, L"vim") == 0)
         apply_bool(&c->module_vim, line, key, val);
+    else if (_wcsicmp(key, L"lock") == 0)
+        apply_bool(&c->module_lock, line, key, val);
     else if (_wcsicmp(key, L"record") == 0)
         apply_bool(&c->module_record, line, key, val);
     else if (_wcsicmp(key, L"record_hotkey") == 0)
@@ -1729,6 +1732,9 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"; switch them too, and every PC of your Aimon account follows.\r\n");
     appendf(buf, cch, L"; vim = the keyboard mouse ([general], [mouse], [hints], [shortcuts]).\r\n");
     appendf(buf, cch, L"vim = %d\r\n", d.module_vim ? 1 : 0);
+    appendf(buf, cch, L"; lock = the keyboard lock: lock_hotkey ([shortcuts]) locks and unlocks the\r\n");
+    appendf(buf, cch, L"; keyboard, also while vim is off or paused.\r\n");
+    appendf(buf, cch, L"lock = %d\r\n", d.module_lock ? 1 : 0);
     appendf(buf, cch, L"; record = screen recording: record_hotkey starts and stops it.\r\n");
     appendf(buf, cch, L"record = %d\r\n", d.module_record ? 1 : 0);
     format_hotkey(&d.record_hotkey, key, (int)(sizeof(key) / sizeof(key[0])));
@@ -1762,7 +1768,8 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"; resumes (Alt+P P), so one stray press does nothing; 0 = one press.\r\n");
     appendf(buf, cch, L"pause_tap_ms = %d\r\n", d.pause_tap_ms);
     appendf(buf, cch, L"; Hotkey that locks the keyboard (every key is ignored) and, pressed\r\n");
-    appendf(buf, cch, L"; again, unlocks it. Aimon Web can unlock it too. none = disabled.\r\n");
+    appendf(buf, cch, L"; again, unlocks it. Aimon Web can unlock it too. none = disabled. The\r\n");
+    appendf(buf, cch, L"; [modules] lock switch turns the whole keyboard lock off.\r\n");
     format_hotkey(&d.lock_hotkey, key, (int)(sizeof(key) / sizeof(key[0])));
     appendf(buf, cch, L"lock_hotkey = %ls\r\n", key);
     appendf(buf, cch, L"; The key that toggles mouse mode: tap toggles, hold for momentary.\r\n");

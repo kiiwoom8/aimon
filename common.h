@@ -390,6 +390,9 @@ typedef struct {
                                // touchpad and touch feature above; 0 = all of it off (every key
                                // passes, as if paused, and the pause hotkey does nothing).
                                // Default 1.
+    int   module_lock;         // 1 = the keyboard lock module (lock_hotkey); default 1. Works while
+                               // Vim is paused or off; 0 = the hotkey is an ordinary key and the
+                               // keyboard cannot be locked (switching it off unlocks at once)
     int   module_record;       // 1 = the screen recording module (record_hotkey); default 1
     Hotkey record_hotkey;      // default Ctrl+Alt+R: start a recording (asks what, see
                                // record_mode) or stop the running one; works while Vim is
