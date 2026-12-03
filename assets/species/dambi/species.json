@@ -3,7 +3,8 @@
   "id": "dambi",
   "name": {
     "ko": "담비",
-    "en": "Dambi"
+    "en": "Dambi",
+    "ja": "ダンビ"
   },
   "original": true,
   "status": "concept",
@@ -15,7 +16,8 @@
       "stage": 0,
       "name": {
         "ko": "담비 알",
-        "en": "Dambi Egg"
+        "en": "Dambi Egg",
+        "ja": "ダンビのたまご"
       },
       "canvas": [
         112,
@@ -57,7 +59,8 @@
       "stage": 1,
       "name": {
         "ko": "담콩",
-        "en": "Damkong"
+        "en": "Damkong",
+        "ja": "ダムコン"
       },
       "canvas": [
         128,
@@ -142,7 +145,8 @@
       "stage": 2,
       "name": {
         "ko": "담비",
-        "en": "Dambi"
+        "en": "Dambi",
+        "ja": "ダンビ"
       },
       "canvas": [
         160,
