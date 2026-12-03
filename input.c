@@ -5080,7 +5080,7 @@ static LRESULT CALLBACK power_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
         return 0;
     case WM_POWERBROADCAST:
         if (wp == PBT_APMSUSPEND) {
-            tailmon_session_event(TP_EV_AWAY);   // first: the park is posted before the network goes
+            tailmon_session_event(TP_EV_SUSPEND);   // first: the park is posted before the network goes
             suspend_input();
         }
         else if (wp == PBT_APMRESUMESUSPEND || wp == PBT_APMRESUMEAUTOMATIC) {

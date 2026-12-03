@@ -2595,9 +2595,30 @@ void tailmon_presence_config_changed(void)
     refresh_active();
 }
 
+// Parked here and still drawn, but this PC no longer hears the account (it slept, standby froze it, the network is
+// gone): another device may have taken her meanwhile, and she showed on two screens at the next screen on until an
+// answer came (Kim 2026-12-04: the laptop opened with her asleep on it while she was on the phone, "strictly take only
+// 1 aimon on one device"). She vanishes in the dark or on the wake; the claim's answer brings her back (teleporting in)
+// only when nobody took her. A PC that keeps hearing (display off or locked, online) keeps her drawn, as before.
+static BOOL parked_unheard(void)
+{
+    return g_active && g_owner && g_parked && !secretary_presence_hidden() &&
+           GetTickCount() - (DWORD)InterlockedCompareExchange(&g_wait_ok, 0, 0) >= TP_FRESH_MS;
+}
+
+static void hide_parked(const wchar_t *why)
+{
+    app_log(L"tailmon: parked here and %ls: hidden until an answer confirms her", why);
+    g_pending_until = GetTickCount();
+    g_lease_hidden = FALSE;   // back on the claim's answer with the teleport, not a pop in place
+    secretary_presence_leave(FALSE);
+    tailmon_presence_menu_changed();
+}
+
 void tailmon_presence_event(int ev)
 {
     if (!g_inited) return;
+    if (ev != TP_EV_AWAY && ev != TP_EV_SUSPEND && parked_unheard()) hide_parked(L"waking without word from the account");
     switch (ev) {
     case TP_EV_ON:
         refresh_active();
@@ -2629,6 +2650,7 @@ void tailmon_presence_event(int ev)
         }
         break;
     case TP_EV_AWAY:
+    case TP_EV_SUSPEND:
         // Going to sleep, locked or the display went off: park her (give up the lease), so a phone that
         // wakes takes her at once (Kim 2026-12-02: "as soon as the pc goes sleep and i turn on the mobile screen,
         // aimon transfers to the mobile"). A claim from this PC (unlock, resume, input, summon) takes her back.
@@ -2643,6 +2665,9 @@ void tailmon_presence_event(int ev)
             if (!enqueue(TP_CMD_PARK, "", 0)) g_parked = FALSE;
             else relay_send(TP_RM_GONE, "", TRUE, NULL, NULL);   // best effort: a device in use takes her before this server's answer
         }
+        // asleep, this PC cannot hear another device take her: she is not left drawn for the wake (parked_unheard)
+        if (ev == TP_EV_SUSPEND && g_active && g_owner && g_parked && !secretary_presence_hidden())
+            hide_parked(L"the PC goes to sleep");
         break;
     default:
         break;
@@ -2667,6 +2692,7 @@ void tailmon_presence_on_timer(void)
             g_shown_ms += dt;
     }
     if (!g_active) { if (g_ag_card[0] || g_so_card[0]) { secretary_note_hide(); g_ag_card[0] = 0; g_so_card[0] = 0; } return; }
+    if (parked_unheard()) hide_parked(L"no word from the account for 35 s");   // in the dark, before any wake
     agenda_ui();
     social_ui();
     // An egg hatches after 30 lit minutes and a baby evolves at level 5, as exp grows: re-read the form when the exp

@@ -4063,13 +4063,27 @@ to nyamo then send to wanted device, then nyamo delivers that to the device with
   pack in packs.list as release.yml does (no argument is Nyamo alone), and check the return type of every chained Android
   call when no compiler is at hand.
 
-### Names on a phone's 내 아이몬; Nyamo's bag clips (2026-12-04)
+### Names on a phone's 내 아이몬; one Aimon after a sleep; Nyamo's bag clips (2026-12-04)
 
-Kim: "on mobile, aimon's names are not displayed properly" (a phone showed "N..." and "D." with Lv. and 5 on two lines) and
-"when file transfer, add animation of wearing bag, taking down bag".
+Kim: "on mobile, aimon's names are not displayed properly" (a phone showed "N..." and "D." with Lv. and 5 on two lines),
+"when file transfer, add animation of wearing bag, taking down bag", and "my pc was asleep. i was using my phone with aimon
+summoned. when i opened my laptop, aimon was asleep on pc while she was still on my phone. of course right after some sec
+disappeared on pc but it's not immersive. if possible, strictly take only 1 aimon on one device".
 - **Web page** (`server/web.html`, 내 아이몬): a pet's row lets its buttons (밥 주기, 이름 짓기, 데려오기) wrap to a line of
   their own, right-aligned, when they would leave the name and level less than 150 px; a wide card keeps one line. Checked
   with the page's CSS and the row's markup at 360 px (the names whole) and 900 px (unchanged).
+- **One Aimon after a sleep** (`tailmon_presence.c` `parked_unheard` / `hide_parked`, `input.c` `TP_EV_SUSPEND`,
+  `TailmonService`): a parked device kept her drawn in the dark (2026-12-03) and learned only from its long poll that
+  another device took her; a sleeping PC hears nothing, so the opened laptop showed her asleep until the wake claim's
+  refusal sent her out. She now stays drawn in the dark only while the device hears the account: a PC going to sleep
+  (`PBT_APMSUSPEND`) parks and hides her at once, and a parked device whose long poll has not answered for 35 s
+  (`TP_FRESH_MS` / `FRESH_MS`: Modern Standby freezing the PC, Doze, no network) hides her in the dark (the PC's 3 s
+  timer, the phone's 1 s count) or on the first event of the wake, before the claim. The claim's answer brings her back
+  with the teleport when nobody took her. Display off and lock with the network up keep her drawn as before.
+  Checked: `tailmon_presence.c` and `input.c` with `-Werror` (MinGW.org GCC 6.3); the Java read, not built (CI builds it).
+  Not checked: a real sleep and wake with the phone holding her.
+- Lesson: a device may keep showing her on a dark screen only while it can still be told she left; tie every
+  "stays drawn" to the channel that would remove her (the long poll's last answer), not to the screen state.
 
 ## 4. Complete commit log (non-merge, oldest first)
 

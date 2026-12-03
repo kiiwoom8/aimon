@@ -388,6 +388,10 @@ public class TailmonService extends Service {
                 screenOn = true;
                 long now = android.os.SystemClock.elapsedRealtime();
                 boolean signedIn = Account.signedIn(TailmonService.this);
+                // parked here but the long poll went quiet in the dark (Doze, no network): another device may have her,
+                // so she is not shown on the word of an old answer (Kim 2026-12-04: "strictly take only 1 aimon on one
+                // device"); the `wake` below brings her back with the teleport when nobody took her
+                if (present && parkedHere && now - pollOkAt >= FRESH_MS) expireLease();
                 if (present && parkedHere && signedIn) {
                     // she stayed on the dark screen: she carries on where she is at once, and the `wake` below takes
                     // the lease back (an answer that another device has her sends her out: apply)
@@ -612,6 +616,9 @@ public class TailmonService extends Service {
             // fail closed: no confirmed lease (offline), no pet; an offline holder leaves before anyone else may show her.
             // Spared: parked here on the dark screen, and shown ahead of a claim's answer (AHEAD_MS).
             if (present && now >= validUntil && now >= pendingUntil && !(parkedHere && !screenOn)) expireLease();
+            // parked on the dark screen and no word from the account for FRESH_MS: gone in the dark, not shown at the
+            // next screen on until an answer says nobody took her (the PC does the same: parked_unheard)
+            else if (present && parkedHere && !screenOn && now - pollOkAt >= FRESH_MS) expireLease();
             publishMenu(false);
             if (present && !destroyed) refreshHomeWidget();   // asleep / awake changes the home-screen widget's line
             if (!destroyed) main.postDelayed(this, 1000);
