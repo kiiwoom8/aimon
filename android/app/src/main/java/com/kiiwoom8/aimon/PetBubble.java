@@ -57,7 +57,7 @@ import java.util.Locale;
    (server/web.html :root): a neutral card with one accent (teal by default), light or dark as the phone is set, a soft
    shadow and a curved tail that is part of the card's outline; the 바로가기 title; one row per shortcut with its icon
    (the site's favicon, fetched in the background by FavIcons; the web editor's letter avatar until it is there) and the
-   row's number in a keycap; then the quick settings (자유 이동 and 놀이 as switch chips, her 크기 as five steps); the
+   slot's number in a keycap; then the quick settings (자유 이동 and 놀이 as switch chips, her 크기 as five steps); the
    action buttons two to a row (an odd last one spans the row, labels centred; 아이몬 종료 in the warning colour;
    바로가기 편집 the accent button while the list is empty; a dot that breathes beside 녹화 중지). Touch: a ripple, the
    item sinks a little while pressed, a haptic tick on the tap. It pops out of the tail with a little overshoot (200 ms)
@@ -672,17 +672,17 @@ final class PetBubble {
         TextView label = text(s.label, 14, t.ink, false);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
         tp.leftMargin = px(8);
-        tp.rightMargin = px(pos < 9 ? 6 : 10);
+        tp.rightMargin = px(s.slot <= 9 ? 6 : 10);
         row.addView(label, tp);
         if (s.pin) {   // a pin mark: the system's own pin emoji
             TextView pin = text("📌", 11, t.ink3, false);
             pin.setContentDescription("고정됨");
             LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            pp.rightMargin = px(pos < 9 ? 6 : 8);
+            pp.rightMargin = px(s.slot <= 9 ? 6 : 8);
             row.addView(pin, pp);
         }
-        if (pos < 9) {   // the PC's keys 1-9 open the rows in the order they are drawn; the same number here
-            TextView number = text(Integer.toString(pos + 1), 10.5f, t.ink3, true);
+        if (s.slot <= 9) {   // the PC's keys 1-9 open that slot, whatever the order of the rows; the same number here
+            TextView number = text(Integer.toString(s.slot), 10.5f, t.ink3, true);
             number.setGravity(Gravity.CENTER);
             number.setBackground(outline(fade(t.ink3, 0.5f), 5));
             LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(px(18), px(18));
