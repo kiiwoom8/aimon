@@ -608,7 +608,7 @@ void aimon_feed(void)
     if (th) CloseHandle(th);
 }
 
-// 집중, the tour's hint card and the achievement cards (aimon_engage.c): one device-API call `fn` with a small JSON argument
+// The tour's hint card and the achievement cards (aimon_engage.c): one device-API call `fn` with a small JSON argument
 // list, answered on the UI thread as AIMON_RES_ENGAGE (stage = op, lines = the whole answer, why = the error text).
 typedef struct { int op; char fn[24]; char args[96]; } EngageCall;
 
@@ -820,7 +820,7 @@ void aimon_on_done(LPARAM lp)
         break;
     }
     case AIMON_RES_ENGAGE:
-        engage_on_result(r->stage, r->ok, r->lines, r->why);
+        engage_on_result(r->stage, r->ok, r->lines);
         break;
     case AIMON_RES_FORM:
         if (r->ok) {

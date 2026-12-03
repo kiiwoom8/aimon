@@ -35,7 +35,7 @@ MODULES
 - Vim module (Windows): move and click the mouse from the keyboard. CapsLock for mouse mode, Alt+F for click hints, Alt+J/K to scroll.
 - Keyboard lock (Windows): one hotkey ignores every key, so a cat on the keyboard does no harm.
 - Screen recording: record the screen, or only Aimon, to an MP4. You choose whether sound is included.
-Every module can be switched on and off on the Aimon web page.
+Every module can be switched on and off on the Aimon menu page.
 
 PRIVACY
 - Keystrokes and screen contents are handled on your device only and never sent to a server.
@@ -77,4 +77,4 @@ No violence beyond cute battles without blood, no direct chat between users, no 
 
 ## Screenshots
 
-4 to 6 PC screenshots (the pet and her bubble, click hints, the Aimon web page's My Aimon and Shop tabs, settings) and 4 phone screenshots (the overlay, the bubble, the Aimon web page). Only the ChatGPT icon and real screen captures; nothing drawn in code.
+4 to 6 PC screenshots (the pet and her bubble, click hints, the Aimon menu page's My Aimon and Shop tabs, settings) and 4 phone screenshots (the overlay, the bubble, the Aimon menu page). Only the ChatGPT icon and real screen captures; nothing drawn in code.

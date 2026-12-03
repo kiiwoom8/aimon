@@ -1,6 +1,6 @@
 // aimon_pair.c - "Aimon 계정": this PC's place on the Aimon server (docs/SERVER.md, accounts).
 //
-// One window (tray "Aimon 계정...", bubble "Aimon 계정", and at start while this PC is not signed in): the account
+// One window (tray "Aimon 계정...", and at start while this PC is not signed in): the account
 // as the server has it (Google address, the pet's EXP, every device of the account), Google sign-in or switching
 // accounts, 소환 (bring Tailmon to this PC), the web page and its shop (상점; the phone's 계정 tab has the same
 // button). Aimon works only with a Google account (2026-11-30: the 6-digit link codes are gone). Network calls run

@@ -168,9 +168,8 @@ const note = m => problems.push(m);
     if (!/[぀-ヿ一-鿿]/.test(r.t[2])) note('PC ' + r.id + ': the Japanese text has no Japanese');
     if (!srcFiles.some(([, c]) => new RegExp('\\b' + r.id + '\\b').test(c))) note('PC ' + r.id + ': used nowhere');
   }
-  // every Korean text a PC source shows goes through TX(): what is left is the help window's English rows and one Korean
-  // comment of the settings template (the allowed counts)
-  const allowed = { 'tray.c': 3, 'config.c': 1 };
+  // every Korean text a PC source shows goes through TX(): what is left is the help window's English rows (the allowed counts)
+  const allowed = { 'tray.c': 3 };
   for (const [f, c] of srcFiles) {
     let n = 0;
     for (const line of c.split('\n')) {

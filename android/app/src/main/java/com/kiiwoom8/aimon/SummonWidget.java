@@ -26,7 +26,7 @@ import android.view.animation.DecelerateInterpolator;
    stays on the screen's edge. A tap summons her to this phone (a ring goes outwards); a drag moves it and it settles
    on the nearer side edge (its place is kept per phone). When it appears, the label "이 폰으로 소환" slides out for a
    moment. Kim 2026-12-03: "leave small modern designed widget on the screen when not on the screen, then pressing
-   them to summon aimon both on pc and mobile". A long press opens the PC tray's menu (이 폰으로 소환, 아이몬 웹 열기,
+   them to summon aimon both on pc and mobile". A long press opens the PC tray's menu (이 폰으로 소환, 아이몬 메뉴 열기,
    아이몬 종료) as a small card beside the orb (Kim 2026-12-03: "long press of circle widget (aimon is on another device)
    equals to right clicking tray"). Main thread only; TailmonService decides when it shows. */
 final class SummonWidget {

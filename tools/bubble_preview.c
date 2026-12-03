@@ -7,7 +7,6 @@
 // live in the registry: it saves this PC's and puts them back at the end.
 #include "../secretary.c"
 
-void engage_preview_set(int secs);
 HWND g_main_wnd;
 HINSTANCE g_hinst;
 Config g_cfg;
@@ -63,7 +62,6 @@ static void state(int n, BOOL dark, BOOL left_side)
     actions[action_count++] = BUBBLE_ADD_PAGE;
     actions[action_count++] = BUBBLE_EDIT;
     actions[action_count++] = BUBBLE_WEB;
-    actions[action_count++] = BUBBLE_PAIR;
     actions[action_count++] = BUBBLE_QUIT;
     build_theme(dark, FALSE);
     bubble_left = left_side;
@@ -106,7 +104,7 @@ static void card_shot(const WCHAR *folder, const WCHAR *what, BOOL dark, BOOL tr
     POINT at = {40, 40};
     if (tray) {
         AppendMenuW(menu, MF_STRING, 1, L"아이몬을 이 PC로 소환");
-        AppendMenuW(menu, MF_STRING, 2, L"아이몬 웹 열기");
+        AppendMenuW(menu, MF_STRING, 2, L"아이몬 메뉴 열기");
         AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
         AppendMenuW(menu, MF_STRING, 3, L"종료");
     } else {
@@ -147,8 +145,8 @@ static void note_shot(const WCHAR *folder, const WCHAR *name, BOOL dark, int kin
     bt = &theme_now;
     note_kind = kind;
     note_pic = NULL;
-    note_button_done = done;
-    note_hover = FALSE;
+    note_button_done = done; note_hover = FALSE;
+    note_life = SECRETARY_NOTE_ACTION_MS; note_rest = note_life * 2 / 3;   // the progress line, two thirds left
     if (kind == SECRETARY_CARD_VISIT) {
         lstrcpynW(note_when, L"놀러 왔어요", 24);
         lstrcpynW(note_title, L"마루의 보리", 128);
@@ -207,7 +205,7 @@ int main(void)
         g_cfg.secretary_accent = g_cfg.secretary_tsize = 0;
         for (i = 0; i < ICON_MAX; ++i) icons[i].state = 3;   // no network in the preview: the letter avatars show
         icon_count = ICON_MAX;
-        // light: hover on row 2, a press on 아이몬 웹
+        // light: hover on row 2, a press on 아이몬 메뉴
         state(5, FALSE, TRUE);
         hover_item = 1; relight(); lit_since -= 1000;
         press_item = act_base() + 2; press_in = TRUE;
@@ -219,11 +217,11 @@ int main(void)
         // dark: eleven shortcuts scrolled to the middle, the mouse on 아이몬 종료
         state(11, TRUE, TRUE);
         list_off = list_goal = 60;
-        hover_item = act_base() + 4; relight(); lit_since -= 1000;
+        hover_item = act_base() + 3; relight(); lit_since -= 1000;
         shot(folder, L"dark-scrolled");
         // light: no shortcuts yet
         state(0, FALSE, TRUE);
-        actions[0] = BUBBLE_EDIT; actions[1] = BUBBLE_WEB; actions[2] = BUBBLE_PAIR; actions[3] = BUBBLE_QUIT; action_count = 4;
+        actions[0] = BUBBLE_EDIT; actions[1] = BUBBLE_WEB; actions[2] = BUBBLE_QUIT; action_count = 3;   // odd: the last button spans the row
         make_canvas(&speech, px(BUBBLE_W), px(bubble_height()));
         shot(folder, L"light-empty");
         // the opening animation's first frame (scale 0.86 about the tail's tip)
@@ -254,16 +252,12 @@ int main(void)
         lstrcpynW(filter, L"zz", 40); filter_len = 2; lstrcpynW(comp, L"ㅂ", 16);
         build_rows();
         shot(folder, L"dark-filter-none");
-        // 집중 runs: the time left in the header (accent), the item reads 집중 끝내기
+        // the action list as the bubble builds it with the 화면 녹화 module on: 바로가기 편집, 화면 녹화, 밥 주기, 아이몬 메뉴, 아이몬 종료
+        // (five: the odd last button spans the row)
         state(5, FALSE, TRUE);
-        engage_preview_set(17 * 60 + 42);
-        actions[0] = BUBBLE_FOCUS; actions[1] = BUBBLE_EDIT; actions[2] = BUBBLE_WEB; actions[3] = BUBBLE_QUIT; action_count = 4;
+        actions[0] = BUBBLE_EDIT; actions[1] = BUBBLE_RECORD; actions[2] = BUBBLE_FEED; actions[3] = BUBBLE_WEB; actions[4] = BUBBLE_QUIT; action_count = 5;
         make_canvas(&speech, px(BUBBLE_W), px(bubble_height()));
-        shot(folder, L"light-focus");
-        state(5, TRUE, TRUE);
-        engage_preview_set(17 * 60 + 42);
-        shot(folder, L"dark-focus-timer");
-        engage_preview_set(0);
+        shot(folder, L"light-five-actions");
         // a row's inline menu (right-click) with the mouse on 삭제, then the undo note after a deletion
         state(5, FALSE, TRUE);
         row_menu = 2;

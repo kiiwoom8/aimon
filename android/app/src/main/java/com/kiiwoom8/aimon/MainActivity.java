@@ -319,7 +319,7 @@ public final class MainActivity extends Activity {
         setIntent(intent);
         if (intent.getBooleanExtra("update", false)) { pendingUpdate = true; askedInstall = false; }
         String page = pageOf(intent);
-        if (!page.isEmpty()) wantView = page;   // the page picks it up from state() (the bubble's 아이몬 계정, 상점)
+        if (!page.isEmpty()) wantView = page;   // the page picks it up from state() (상점, 설정, ...)
         wantSection = sectionOf(intent);        // 바로가기 편집: settings -> 바로가기
         wantEdit = editOf(intent);
     }

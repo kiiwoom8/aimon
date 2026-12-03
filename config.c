@@ -564,7 +564,6 @@ void config_set_defaults(Config *c)
     c->secretary_size = SECRETARY_SIZE_DEFAULT;
     c->secretary_sound = 0;
     c->secretary_accent = 0;
-    c->secretary_focus = 25;
     c->secretary_lang = 0;
     c->secretary_tsize = 0;
     c->secretary_cross_device = 1;
@@ -972,15 +971,7 @@ static void process_secretary(Config *c, int line, const WCHAR *key, WCHAR *val)
         else warn_add(line, L"lang \"%ls\" must be auto, ko, en or ja; kept the old value", val);
         return;
     }
-    if (_wcsicmp(key, L"focus_min") == 0) {
-        WCHAR *end = NULL;
-        long n = wcstol(val, &end, 10);
-        if (end == val || *end || (n != 15 && n != 25 && n != 50))
-            warn_add(line, L"focus_min \"%ls\" must be 15, 25 or 50; kept the old value", val);
-        else
-            c->secretary_focus = (int)n;
-        return;
-    }
+    if (_wcsicmp(key, L"focus_min") == 0) return;   // the removed 집중 length (2026-12-04): an old vim.ini still has it, no warning
     if (_wcsicmp(key, L"size") == 0) {
         WCHAR *end = NULL;
         long n = wcstol(val, &end, 10);
@@ -1730,7 +1721,7 @@ static const WCHAR SHORTCUTS_COMMENT[] =
     L"; Text shortcuts: hold Alt, type the abbreviation, release Alt to\r\n"
     L"; type the text. abbreviation = text; abbreviations are 1-31 letters\r\n"
     L"; or digits. In the text \\n is a new line, \\t a tab, \\s a space (for\r\n"
-    L"; leading/trailing spaces) and \\\\ is a backslash. Private settings on Aimon Web:\r\n"
+    L"; leading/trailing spaces) and \\\\ is a backslash. Private settings on Aimon menu:\r\n"
     L"; \"Text shortcuts...\" rewrites this section.\r\n";
 
 static void appendf(WCHAR *buf, size_t cch, const WCHAR *fmt, ...)
@@ -1802,7 +1793,7 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"; name such as CapsLock, Space, Enter, F13, Comma. Ranges are clamped.\r\n");
 
     appendf(buf, cch, L"\r\n[modules]\r\n");
-    appendf(buf, cch, L"; Aimon's modules: 1 = on, 0 = off. Private settings on Aimon Web\r\n");
+    appendf(buf, cch, L"; Aimon's modules: 1 = on, 0 = off. Private settings on Aimon menu\r\n");
     appendf(buf, cch, L"; switch them too, and every PC of your Aimon account follows.\r\n");
     appendf(buf, cch, L"; vim = the keyboard mouse ([general], [mouse], [hints], [shortcuts]).\r\n");
     appendf(buf, cch, L"vim = %d\r\n", d.module_vim ? 1 : 0);
@@ -1830,7 +1821,7 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"; Web first (the module tab).\r\n");
     appendf(buf, cch, L"calendar = %d\r\n", d.module_calendar ? 1 : 0);
     appendf(buf, cch, L"calendar_lead = %d\r\n", d.calendar_lead);
-    appendf(buf, cch, L"; weather = her mood follows the weather of weather_city (set on Aimon Web; the\r\n");
+    appendf(buf, cch, L"; weather = her mood follows the weather of weather_city (set on Aimon menu; the\r\n");
     appendf(buf, cch, L"; city is sent to Open-Meteo). weather_line = 1 shows it in the bubble's header.\r\n");
     appendf(buf, cch, L"weather = %d\r\n", d.module_weather ? 1 : 0);
     appendf(buf, cch, L"weather_city =\r\n");
@@ -1852,7 +1843,7 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"; resumes (Alt+P P), so one stray press does nothing; 0 = one press.\r\n");
     appendf(buf, cch, L"pause_tap_ms = %d\r\n", d.pause_tap_ms);
     appendf(buf, cch, L"; Hotkey that locks the keyboard (every key is ignored) and, pressed\r\n");
-    appendf(buf, cch, L"; again, unlocks it. Aimon Web can unlock it too. none = disabled. The\r\n");
+    appendf(buf, cch, L"; again, unlocks it. Aimon menu can unlock it too. none = disabled. The\r\n");
     appendf(buf, cch, L"; [modules] lock switch turns the whole keyboard lock off.\r\n");
     format_hotkey(&d.lock_hotkey, key, (int)(sizeof(key) / sizeof(key[0])));
     appendf(buf, cch, L"lock_hotkey = %ls\r\n", key);
@@ -1908,7 +1899,7 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"; or type (key by key, for apps that block pasting).\r\n");
     appendf(buf, cch, L"shortcut_method = %ls\r\n", d.shortcut_paste ? L"paste" : L"type");
     appendf(buf, cch, L"; Turn the computer off every day at this time (24-hour clock, such\r\n");
-    appendf(buf, cch, L"; as 23:30). Private settings on Aimon Web: \"Schedule shutdown\" can cancel one day's\r\n");
+    appendf(buf, cch, L"; as 23:30). Private settings on Aimon menu: \"Schedule shutdown\" can cancel one day's\r\n");
     appendf(buf, cch, L"; and also shuts down once, in a while or at a time. none = only that.\r\n");
     if (d.shutdown_at >= 0)
         appendf(buf, cch, L"shutdown_at = %d:%02d\r\n", d.shutdown_at / 60,
@@ -1942,17 +1933,15 @@ static void build_default_ini(WCHAR *buf, size_t cch)
             L"; Shift twice opens the shortcuts, in a text field too; 0 = off.\r\n"
             L"shift_tap = 1\r\n"
             L"; Her size on this PC, 1 to 5: 60, 80, 100 (3, normal), 125 or 150 percent. Each PC and phone\r\n"
-            L"; keeps its own; Aimon Web -> settings -> this PC changes it too.\r\n"
+            L"; keeps its own; Aimon menu -> settings -> this PC changes it too.\r\n"
             L"size = 3\r\n"
             L"; The bubble, shared with your phone through your Aimon account: soft sounds (0 = off), the accent\r\n"
             L"; colour (0 teal, 1 blue, 2 violet, 3 pink, 4 orange, 5 green) and the text size (0, 1, 2 = 100, 115, 130 percent).\r\n"
             L"sound = 0\r\naccent = 0\r\ntext_size = 0\r\n"
-            L"; The 집중 timer's length in minutes (15, 25 or 50), also shared through your Aimon account.\r\n"
-            L"focus_min = 25\r\n"
             L"; The language of the texts: auto (the Windows display language), ko, en or ja; also shared through your Aimon account.\r\n"
             L"lang = auto\r\n"
                         L"; Numbered shortcuts 1 to 30 as label | claude or label | https://address, e.g. 10 = Docs | https://...\r\n"
-            L"; Aimon Web -> settings -> shortcuts edits them (the bubble shows 8 rows and scrolls; keys 1 to 9 open the first nine).\r\n"
+            L"; Aimon menu -> settings -> shortcuts edits them (the bubble shows 8 rows and scrolls; keys 1 to 9 open the first nine).\r\n"
             L"; Shortcuts are shared with your PCs and phone through your Aimon Google account and a Google\r\n"
             L"; Drive folder (Drive for desktop). sync_folder = a folder, or off (no sharing).\r\n"
             L"sync_folder =\r\n"

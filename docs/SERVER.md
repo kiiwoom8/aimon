@@ -106,7 +106,7 @@ Apps Script answers the POST with a redirect to `script.googleusercontent.com`; 
 
 Documents are per account, 1-32 characters of `a-z 0-9 _ -`, at most 8,000 characters of JSON. In use: `slots`
 (`{slots: {"1": "label | target", ... "30": ...}, meta: {"3": [pin, uses]}, updated, by, v}`, the 바로가기, keys 1-30; `v: 2` marks a writer that knows 10-30: a `put` of `slots` without `v >= 2` keeps the stored 10-30, so an old build cannot erase them; `meta` (2026-12-04, `v: 3`) holds each slot's pin flag and use count for the bubbles' order (pinned first, then most used), and a `put` without `v >= 3` keeps the stored `meta`; Windows merges per slot, three-way, against
-what it last synced; the meta follows the slot's content: use counts only grow, a pin changed on this side wins); `pet` (since 2026-11-30: `{roam, play, smooth, react, animate, shift_tap, sound, accent, tsize, focus, by}`, `focus` = the 집중 session's minutes 15 / 25 / 50, default 25; the last three, 2026-12-04, are the bubble's soft sounds 0/1, accent colour 0-5 and text size 0-2 = 100 / 115 / 130 %, the pet's
+what it last synced; the meta follows the slot's content: use counts only grow, a pin changed on this side wins); `pet` (since 2026-11-30: `{roam, play, smooth, react, animate, shift_tap, sound, accent, tsize, lang, by}`; `sound`, `accent` and `tsize` (2026-12-04) are the bubble's soft sounds 0/1, accent colour 0-5 and text size 0-2 = 100 / 115 / 130 %, the pet's
 switches every device follows: 0/1, `animate` also -1 = follow Windows; the PC merges per key, three-way, and on its
 first sync with an account takes the account's values (a key its base record lacks also takes the account's value);
 the phone uses roam and play, writes a key it changes and keeps the others; the web page changes roam and play through
@@ -124,7 +124,7 @@ k = submenu; the PC publishes its private command menu as it is when it changes 
 command for that device: `{item, at, n}`; the device runs it from its long poll, never from the first read after a
 start, and only when the item is in its menu and enabled). `stats` changes only through `allocate` and the shop's
 <<<<<<< HEAD
-respec, `pvp` only on the server; `wallet`, `ledger`, `inventory`, `catalog`, `aimons`, `reports`, `focus`, `achv` and `tour` are written by the server only
+respec, `pvp` only on the server; `wallet`, `ledger`, `inventory`, `catalog`, `aimons`, `reports`, `achv` and `tour` are written by the server only
 =======
 respec, `pvp` only on the server; `wallet`, `ledger`, `inventory`, `catalog`, `aimons`, `reports`, `social` and `inbox` are written by the server only
 >>>>>>> 438f32c (Friends, visits, gifts and community ideas: server and VM)
@@ -253,14 +253,13 @@ drawing and centred in their squares (`fitPet`, a canvas; the selection ring is 
 level gives 3 stat points (힘 str, 민첩 agi, 지능 int, 체력 vit); power = 10 x level + 3 str + 2 agi + 2 int + 3 vit.
 PvP shows a rating (1000) and record; matches are the next step (docs/ROADMAP.md if present).
 
-**Undo, 집중, 업적 and the first-run tour (2026-12-04).** A reversible change shows a toast for 6 s with 되돌리기 (`sayUndo`,
+**Undo, 업적 and the first-run tour (2026-12-04).** A reversible change shows a toast for 6 s with 되돌리기 (`sayUndo`,
 a polite live region; the button follows the tabs in the tab order and Ctrl+Z / Cmd+Z outside a text field presses it): a
 바로가기 added, edited, deleted, pinned or moved (restored through `setSlots` with the `baseSeq` the page holds), a module or pet
 switch, select or hotkey (`setModules` / `setPet` with the previous value), 자동 실행, and a device menu item that was checked
 (the same command once more). A purchase, an account deletion and a battle keep their confirm step and have no undo. The home
-tab has the 집중 card (start / 그만하기, a countdown, 스트릭 and today's minutes, a note card when a session ends) and the 업적 list
-(text and icon glyphs, earned ones with their day, 새로 while no device has shown one); 설정 has the 집중 시간 choice (15 / 25 / 50)
-and 처음 안내 (replays the tour). The tour (5 coach marks, one per tab, skippable with Esc or 건너뛰기) starts the first time an
+tab has the 업적 list
+(text and icon glyphs, earned ones with their day, 새로 while no device has shown one); 설정 has 처음 안내 (replays the tour). The tour (5 coach marks, one per tab, skippable with Esc or 건너뛰기) starts the first time an
 account opens the page, after any dialog is answered, and writes `tourDone('web')` when it ends. Every new string of these
 features is in the `T` table at the top of the page's script. `scAdopt` and `scSend` now set `sc.known`, so a saved list is
 not reloaded in a loop until the next status.
@@ -579,6 +578,16 @@ account id or an address) and never sends an amount, a pet, a level or a time. E
 
 ### The card beside the pet (PC and phone)
 
+**Every card closes by itself** (Kim 2026-12-04: "when achievement alert or other alert appears, it never closes until i click 닫기.
+set time limit so after that close automatically"): a note (achievement, hint, a friend's note) after 8 s, a card with an action
+button (a friend's visit with 손 흔들기, the 일정 알림 schedule card) after 20 s (PC `SECRETARY_NOTE_MS` /
+`SECRETARY_NOTE_ACTION_MS` in `common.h`, phone `PetBubble.NOTE_MS` / `NOTE_ACTION_MS`). The countdown runs while she and the card are
+on screen and stops while the pointer is over the card (PC); a touch of the card starts it again (phone). A thin accent line along the
+card's bottom edge shrinks with the time left. Closing by time is closing by 닫기: the card is gone, so `social_ui` / `social()` mark the
+visit seen and send `socialAck` for a note, the schedule card is not shown again for that event, and the next waiting card shows.
+The page's 친구 tab closes a friend's note after 8 s on screen the same way (its 닫기 button is pressed; paused while the pointer or
+focus is on the note or the tab is hidden); a visit there has its 손 흔들기 button and stays until it ends.
+
 The device that holds her asks `socialInbox` (`{now, visits, notes}`) about every 30 s (5 minutes after a failure, so an old server
 only costs one call; PC: `social_worker` and `social_ui` in `tailmon_presence.c`; phone: `TailmonService.social()`). A visit card is
 the bubble's note card (`secretary.c` `draw_note` kind `SECRETARY_CARD_VISIT`, `PetBubble.showCard`) with the visiting pet's **still
@@ -588,7 +597,7 @@ calls `socialWave` (the visitor's owner gets a note, once per visit) and turns q
 saved as `pet-<line>-<form>.png` in the PC's `icons` folder and as `petpics/<line>-<form>.png` on the phone, fetched off the UI
 thread; the line and form from the server pass `[a-z0-9_-]` before they reach a path or an address. It is not a second live pet. A
 note card (a gift, a wave, a new friend) shows the server's sentence over two lines; closing it sends `socialAck`. A tap anywhere
-else on a card closes it; a closed visit is not shown again here. All the cards (schedule, friend's visit, hint, focus and achievement notes) use the one note window and never overlap: the schedule card goes first and replaces whatever is up, a waiting visit goes before the hint, focus and achievement notes (`tailmon_social_visit_waiting`, `soVisitWaiting()`), and a note waits while any card is up.
+else on a card closes it; a closed visit is not shown again here. All the cards (schedule, friend's visit, hint and achievement notes) use the one note window and never overlap: the schedule card goes first and replaces whatever is up, a waiting visit goes before the hint and achievement notes (`tailmon_social_visit_waiting`, `soVisitWaiting()`), and a note waits while any card is up.
 
 ### Privacy rules
 
@@ -718,37 +727,32 @@ out of date) because Apps Script cannot read the repository.
   and coins, no negative) runs before a purchase, a coin conversion or a battle; a failure refuses with "코인 기록을 확인하고
   있어요" and moves no coins. Errors are Korean, kinds `busy:` (limits) and `invalid_argument:`.
 
-## Focus, achievements and the first-run tour (since 2026-12-04)
+## Achievements and the first-run tour (since 2026-12-04)
 
 `server/Engage.js` (one scope with `Code.js` and `Pvp.js`; `tools/engage_test.mjs` is the offline test and loads every server
 file). The server decides every number; no call carries an amount, a time or a count.
-- **Focus (집중).** The account's pet setting `focus` is the length, 15, 25 (default) or 50 minutes (`setPet`, so every PC
-  and phone follows). `focusStart` (device API, the page's `focusStart`) records the server's own start time and the length
-  for that device in `focus.starts`; the page is the device `web`. `focusDone` is accepted only when that device's start is
-  at least the length old (3 s slack for a clock), once per start; a start older than 3 hours is forgotten. It awards
-  `floor(length x 0.4)` exp (25 minutes = 10) to the active pet's `bank`, at most 60 exp per Korean day (the session still
-  counts for minutes and the streak), and keeps the streak: consecutive Korean days (UTC+9, no daylight saving) with at
-  least one finished session. A streak shows while its last day is today or yesterday, else 0; `best` stays. `focusStop`
-  (leaving early) clears the start and changes nothing else: no failure, no penalty. Answer of `focusDone`:
-  `{min, exp, capped, streak, best, todayMin, todayExp, total, text, achv}` (`text` is the note card's line, Korean, in
-  `ENGAGE_TEXT_`); the page's answer also carries `status`. Limits (`rateLimit_` kind `focus`): 6 calls a minute, 40 an hour
-  per account. `status.engage.focus` = `{len, lens, streak, best, total, todayMin, todayN, todayExp, expDay, mins}`.
-- **Achievements.** `ACHV_` in `Engage.js` (18: first hatch, first evolution, Lv. 5 / 10, first battle, first win, 10 and 50
-  battles, first meal, 30 meals, back from degeneration, first and 10th focus session, 3- and 7-day focus streaks, first
+- **집중 (focus sessions) was removed on 2026-12-04** (Kim: "remove 집중 from aimon entirely"). Gone: `focusStart`, `focusStop`
+  and `focusDone` (device and page API: an old client gets the normal `not_found: no function ...` answer), the `focus` pet
+  setting, the `focus` document, `rateLimit_` kind `focus` and `status.engage.focus`. A PC from before that still puts the `pet`
+  document with `focus`: `petKeep_` drops the key, the put succeeds. A stored `focus` document is simply never read.
+- **Achievements.** `ACHV_` in `Engage.js` (14: first hatch, first evolution, Lv. 5 / 10, first battle, first win, 10 and 50
+  battles, first meal, 30 meals, back from degeneration, first
   module (일정 알림 or 날씨 기분), first purchase, PC and phone on one account), each with an icon glyph name, a
   Korean name and text, and a small coin reward. They are computed from documents the server already keeps (`aimons`,
-  `pvp`, `wallet`, `focus`, `modules`, the account's devices; `back` on an owned pet counts recoveries from degeneration, kept
-  by `Pvp.js`). `achvSync_` runs after a battle, a meal, a focus session and `setModules`, and at most once a minute per
+  `pvp`, `wallet`, `modules`, the account's devices; `back` on an owned pet counts recoveries from degeneration, kept
+  by `Pvp.js`). `achvSync_` runs after a battle, a meal and `setModules`, and at most once a minute per
   account from `status` and the holder's `renew` (hatching and evolving come with time). It stores the time of each new
   one in `achv` (`{list: {id: ms}, pending: [id]}`) and pays its coins through `entry_` / `commit_` as a `achv` ledger
   entry (note = the id) in the same commit, after `ledgerGuard_`; an earned one is never paid again. `pending` holds the
-  ids no device has shown yet: the device that holds her shows a one-time note card and calls `achvSeen(ids)`.
+  ids no device has shown yet: the device that holds her shows a one-time note card and calls `achvSeen(ids)`. An id stored for
+  an achievement that no longer exists (the four 집중 ones: first and 10th session, 3- and 7-day streak) is skipped silently:
+  `achvDoc_` drops it from `pending`, `achvView_` lists `ACHV_` only.
   `status.engage.achv` = `{list: [{id, icon, name, desc, coins, at}], pending}`.
 - **Tour.** `tour` = `{web, hint}` (times): `web` the page's tab tour, `hint` the card beside her on a device's first
   summon ("눌러서 바로가기를 열어요 · 끌어서 옮겨요"). `tourDone(which)` (device API and the page's `tourDone`) sets one once per
   account. The page replays its tour from 설정 → 처음 안내 다시 보기 without touching the mark. `status.engage.tour`.
-- **Documents.** `focus`, `achv` and `tour` are written by the server only (`put` refuses them); devices read them with `get`
-  or hear of them in `wait`. PC (`aimon_engage.c`: bubble item 집중, header and tray timer, `focus_min` in `vim.ini` = the pet doc's `focus`, a one-second WM_TIMER `ENGAGE_TIMER`) and phone (`TailmonService` "집중" section, `PetBubble` item and header) use it the same way: a first-summon hint card (asked once she has been on screen six seconds: `get tour`, shown if `hint` is unset, then `tourDone("hint")`) and a poll of `achvPending` every 45 s on the device that holds her (the card, then `achvSeen`). Device API: `focusStart`, `focusStop`, `focusDone`, `tourDone(which)`, `achvPending` (up to 3 `{id, name, desc, coins}` to show, `more`) and `achvSeen(ids)`.
+- **Documents.** `achv` and `tour` are written by the server only (`put` refuses them); devices read them with `get`
+  or hear of them in `wait`. PC (`aimon_engage.c`, a one-second WM_TIMER `ENGAGE_TIMER`) and phone (`TailmonService`, `PetBubble`) use it the same way: a first-summon hint card (asked once she has been on screen six seconds: `get tour`, shown if `hint` is unset, then `tourDone("hint")`) and a poll of `achvPending` every 45 s on the device that holds her (the card, then `achvSeen`). Device API: `tourDone(which)`, `achvPending` (up to 3 `{id, name, desc, coins}` to show, `more`) and `achvSeen(ids)`.
   Page API: the same names (`tourDone` takes `[which]`, `achvSeen` `[ids]`).
 - **Page toast with undo (no server part):** the page restores a reversible change through the same calls (`setSlots` with
   the `baseSeq` it holds, `setModules`, `setPet`); see the web page section.
@@ -763,7 +767,7 @@ docs/I18N.md is the full picture; the server's part:
   is known.
 - **Texts:** `server/I18n.js` `MSG_ROWS_` `[id, ko, en, ja]`; `T_(id, vars)` renders a row, `trErr_` turns an error's Korean text into the
   row's text (the kind prefix, and a second `word:` prefix such as `offline:`, never change; Korean stays byte-identical). Food and battle
-  texts, rate-limit labels, focus and achievement texts, shop names and descriptions (`catalogLocal_`), species lines and forms
+  texts, rate-limit labels, achievement texts, shop names and descriptions (`catalogLocal_`), species lines and forms
   (`lineName_`, `formName_`), stat and stage names, friend notes and nicknames (`notesOut_` rebuilds a note in the reader's language when it is
   read) all come from it. `Battle.js` moves, `Species.js` and `species.json` carry `name.ja`.
 - **Delete-account phrase:** the server accepts 계정 삭제, Delete account or アカウント削除; the error names the account language's phrase.

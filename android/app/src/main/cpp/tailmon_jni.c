@@ -385,14 +385,6 @@ Java_com_kiiwoom8_aimon_TailmonBrain_nWeather(JNIEnv *env, jclass cls, jlong ptr
     tm_core_set_weather(((Host *)(intptr_t)ptr)->core, kind);
 }
 
-/* A 집중 session runs (tm_core_set_focus): she stays and rests; only reweights what she already does. */
-JNIEXPORT void JNICALL
-Java_com_kiiwoom8_aimon_TailmonBrain_nFocus(JNIEnv *env, jclass cls, jlong ptr, jboolean on)
-{
-    (void)env; (void)cls;
-    tm_core_set_focus(((Host *)(intptr_t)ptr)->core, on ? 1 : 0);
-}
-
 /* The bubble opened or closed beside her: while it is open she stops (a walk brakes to its stride seam) and starts
    nothing new, as on the PC (Kim 2026-12-02: "when menu is opened (chat bubble), don't let aimon move around") */
 JNIEXPORT void JNICALL

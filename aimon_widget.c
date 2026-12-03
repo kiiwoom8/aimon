@@ -7,7 +7,7 @@
 // secretary_still_picture: no drawn art), a soft shadow; hovering lights the ring and slides out a pill with
 // "이 PC로 소환"; a press shrinks it a little and sends a ring outwards. It fades in and out.
 //
-// A long press (held 500 ms without dragging) or a right-click opens the tray's menu (아이몬을 이 PC로 소환, 아이몬 웹
+// A long press (held 500 ms without dragging) or a right-click opens the tray's menu (아이몬을 이 PC로 소환, 아이몬 메뉴
 // 열기, 종료; Kim 2026-12-03: "long press of circle widget ... equals to right clicking tray").
 //
 // One layered top-most tool window of its own (no activation, left out of screen captures); a 400 ms timer decides

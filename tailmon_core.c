@@ -203,7 +203,6 @@ struct TmCore {
     struct TmSpecies *species;   /* species mode (docs/SPECIES.md 8): pictures from a form's clips */
     int species_egg;             /* that form is an egg: it never roams (tm_core_set_art keeps it so) */
     int weather;                 /* TM_WEATHER_*: the weather module's mood (tm_core_set_weather); 0 = no effect */
-    int focus;                   /* 1 while a 집중 session runs (tm_core_set_focus): she settles, sits and rests, walks and plays little */
     TmPlatform platform;
     TmConfig g_cfg;
     TmPack pack;
@@ -1110,12 +1109,6 @@ static unsigned role_weight(TmCore *c, unsigned role)
         if (role == R_HUNT || role == R_FRISK) w *= 1.35;
         else if (role == R_GROOM) w *= 0.9;
     }
-    // 집중 (existing routines only): she settles and washes calmly, and hunts and frisks far less
-    if (c->focus) {
-        if (role == R_SETTLE) w *= 2.5;
-        else if (role == R_GROOM) w *= 1.2;
-        else if (role == R_HUNT || role == R_FRISK || role == R_ROLL || role == R_STARTLE) w *= 0.15;
-    }
     for (i = 0; i < IDLE_BRIDGE_ROUTINE_COUNT; ++i) size += routine_role[i] == role;
     return size ? (unsigned)(w * 100.0 / size) : 0;
 }
@@ -1862,11 +1855,6 @@ static void pick_behaviour(TmCore *c, DWORD now, BOOL hovered)
         } else if (c->weather == TM_WEATHER_CLEAR) {
             w[DO_WALK] *= 1.15; w[DO_EXPLORE] *= 1.2; w[DO_SCAMPER] *= 1.5;
         }
-        // 집중: she stays where she is and rests, sits and naps (the choices she already has); no walks, dashes or exploring
-        if (c->focus) {
-            w[DO_WALK] *= 0.04; w[DO_EXPLORE] *= 0.04; w[DO_SCAMPER] *= 0.0;
-            w[DO_REST] *= 3.0; w[DO_STILL] *= 2.0; w[DO_NAP] *= 1.3;
-        }
         for (i = 0; i < DO_COUNT; ++i) weight[i] = (unsigned)(w[i] * 10);
         if (c->last_behaviour >= 0 && weight[c->last_behaviour] > 30) weight[c->last_behaviour] /= 3;
         for (i = 0; i < DO_COUNT; ++i) total += weight[i];
@@ -2480,12 +2468,6 @@ void tm_core_set_weather(TmCore *c, int weather)
 {
     c->weather = weather == TM_WEATHER_CLEAR || weather == TM_WEATHER_RAIN ? weather : TM_WEATHER_NONE;
     c->mood.activity = 0;   // the next tick reads the day's activity again with it
-}
-
-void tm_core_set_focus(TmCore *c, int on)
-{
-    c->focus = on ? 1 : 0;
-    c->mood.activity = 0;
 }
 
 void tm_core_set_metrics(TmCore *c, int sprite_w, int sprite_h, int dpi, uint32_t refresh_us)

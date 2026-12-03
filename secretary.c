@@ -95,9 +95,10 @@ enum { PET_WAIT, PET_TURN, PET_WALK, PET_SETTLE, PET_NAP, PET_GROOM, PET_STRETCH
 // 제자리로 (BUBBLE_HOME) was removed 2026-11-30 (Kim); 다음 화면 stays. 폰으로 보내기 left the bubble
 // 2026-12-03 (Kim: "remove pc로 보내기 and 모바일로 보내기 from bubble chat"; 소환 on the other device does it);
 // 종료 joined it the same day ("implement exit aimon on bubble chat"), and 화면 녹화 / 녹화 중지 while the module is
-// on (the phone records from its bubble, so the PC has the same item; the hotkey stays).
-enum { BUBBLE_ADD_PAGE, BUBBLE_EDIT, BUBBLE_ROAM, BUBBLE_SCREEN, BUBBLE_RECORD, BUBBLE_WEB, BUBBLE_PAIR, BUBBLE_QUIT,
-       BUBBLE_FEED, BUBBLE_FOCUS, BUBBLE_KINDS };
+// on (the phone records from its bubble, so the PC has the same item; the hotkey stays). 아이몬 계정 left it 2026-12-04
+// (Kim: "it's duplicate to 아이몬 웹"; the tray's account window stays) and 집중 the same day (Kim: "remove 집중 from aimon entirely").
+enum { BUBBLE_ADD_PAGE, BUBBLE_EDIT, BUBBLE_ROAM, BUBBLE_SCREEN, BUBBLE_RECORD, BUBBLE_WEB, BUBBLE_QUIT,
+       BUBBLE_FEED, BUBBLE_KINDS };
 
 typedef struct {
     HWND window;
@@ -1220,7 +1221,6 @@ static int tail_y = 45;        // the tail's height in the window (96-dpi), from
 static double bubble_scale = 1.0;       // as last presented
 static Canvas speech_frame;    // the bubble scaled about the tail's tip while it opens or closes
 static int weather_mood;       // 날씨 기분: TM_WEATHER_* (secretary_set_weather)
-static BOOL focus_mood;        // 집중 runs (secretary_set_focus)
 static WCHAR weather_text[96]; // "서울 · 맑음 12°" for the bubble's header; empty = none
 static DWORD pulse_drawn;      // the recording dot's last redraw
 static GpFontFamily *bubble_family;
@@ -1861,10 +1861,8 @@ static const WCHAR *action_label(int kind)
     case BUBBLE_ROAM: return g_cfg.secretary_roam ? TX(T_B_ROAM_OFF) : TX(T_B_ROAM_ON);
     case BUBBLE_RECORD: return recorder_running() ? TX(T_B_REC_STOP) : TX(T_B_REC);
     case BUBBLE_WEB: return TX(T_B_WEB);
-    case BUBBLE_PAIR: return TX(T_B_PAIR);
     case BUBBLE_QUIT: return TX(T_B_QUIT);
     case BUBBLE_FEED: return TX(T_B_FEED);
-    case BUBBLE_FOCUS: return engage_focus_running() ? TX(T_B_FOCUS_END) : TX(T_B_FOCUS);   // 집중: aimon_engage.c (the server times the session)
     default: return TX(T_B_NEXT);
     }
 }
@@ -2169,7 +2167,6 @@ static void draw_row(GpGraphics *g, GpSolidFill *brush, int i, double glow)
 
 static void draw_bubble(void)
 {
-    WCHAR focus_head[24];
     GpGraphics *g = speech.graphics;
     GpSolidFill *brush = NULL;
     GpPath *card = NULL;
@@ -2196,10 +2193,8 @@ static void draw_bubble(void)
 
     {   // the title takes the header's room the right-hand text leaves (English and Japanese titles run longer)
         double title_w = 90, right_w = 0;
-        WCHAR fh[24];
         if (!(filter_len || comp[0])) {
-            if (engage_focus_text(fh, 24)) right_w = text_width96(g, font_small, fh) + 10;
-            else if (g_cfg.module_weather && g_cfg.weather_line && weather_text[0]) right_w = (text_width96(g, font_small, weather_text) > 112 ? 112 : text_width96(g, font_small, weather_text)) + 10;
+            if (g_cfg.module_weather && g_cfg.weather_line && weather_text[0]) right_w = (text_width96(g, font_small, weather_text) > 112 ? 112 : text_width96(g, font_small, weather_text)) + 10;
             else if (base_count > 3) right_w = 96;
             if (ITEM_W - 12 - right_w > title_w) title_w = ITEM_W - 12 - right_w;
         }
@@ -2216,9 +2211,6 @@ static void draw_bubble(void)
         text96(g, brush, font_row, format_left, shown, textx, CARD_Y + 11, room, 26, bt->ink);
         w = text_width96(g, font_row, shown);
         if (w < room - 2) fill96(g, brush, textx + w + 1, CARD_Y + 15, textx + w + 2.5, CARD_Y + 33, 0.7, bt->acc);
-    } else if (engage_focus_text(focus_head, 24)) {   // 집중 runs: the time left at the header's right, in the accent (the typed filter takes the room)
-        double w = text_width96(g, font_small, focus_head);
-        text96(g, brush, font_small, format_left, focus_head, ITEM_X + ITEM_W - 6 - w - 2, CARD_Y + 9, w + 4, 30, bt->acc);
     } else if (g_cfg.module_weather && g_cfg.weather_line && weather_text[0]) {   // 날씨 기분: the weather at the header's right (the typed filter takes the room)
         double w = text_width96(g, font_small, weather_text);
         if (w > 112) w = 112;
@@ -2449,7 +2441,9 @@ static BOOL windows_dark(void)
 // a note from a friend (gift, wave, new friend; kind NOTE) shows its sentence over two lines. It has its own window (never
 // the shortcut bubble's: that one is a menu and the card must not take the keyboard), follows her while she walks, is
 // hidden while she is off screen, fades in, and goes away on a click anywhere on it (the button excepted). The minutes
-// count down in place.
+// count down in place. It closes by itself (SECRETARY_NOTE_MS / SECRETARY_NOTE_ACTION_MS, common.h): the countdown runs while
+// she and the card are on screen, stops while the pointer is over the card, and a thin accent line along the bottom edge
+// shrinks with it.
 #define NOTE_H 62            // the card's height, 96-dpi pixels (the window adds the shadow's room)
 #define NOTE_H_VISIT 100
 #define NOTE_H_NOTE 78
@@ -2469,6 +2463,9 @@ static DWORD note_tick;
 static POINT note_at, note_painted_at;
 static BYTE note_opacity;
 static UINT note_dpi;
+static int note_life, note_rest;            // ms: how long this card stays, and what is left of it
+static DWORD note_last;                     // the last frame the countdown ran
+static int note_prog = -1;                  // the line's length (of 64) as last drawn
 
 BOOL secretary_note_shown(void) { return note_on; }
 
@@ -2545,6 +2542,10 @@ static void draw_note(void)
         else
             text96(g, brush, font_row, format_left, note_title, ITEM_X + 6, CARD_Y + 32, ITEM_W - 12, 22, bt->ink);
     }
+    if (note_life > 0 && note_rest > 0) {   // the time left: a thin accent line along the bottom edge, shrinking from the right
+        double w = (ITEM_W - 12) * (double)note_rest / note_life;
+        fill96(g, brush, ITEM_X + 6, bottom - 4, ITEM_X + 6 + w, bottom - 2, 1, bt->acc);
+    }
 done:
     bubble_left = was_left;
     tail_y = was_tail;
@@ -2588,11 +2589,22 @@ static void note_open(BOOL redraw)
     if (redraw) draw_note();
 }
 
-// A card for an event ("10분 뒤", its title); with the same text it only stays. Another card replaces it.
-void secretary_note_show(const WCHAR *when, const WCHAR *title)
+// A new card starts its time (note_life ms); the same card with new text (the minutes counting down) keeps what is left.
+static void note_arm(int life_ms)
 {
+    note_life = note_rest = life_ms;
+    note_last = animation_now();
+    note_prog = -1;
+}
+
+// A card for an event ("10분 뒤", its title) or a note, living life_ms; with the same text it only stays. Another card replaces it.
+void secretary_note_show(const WCHAR *when, const WCHAR *title, int life_ms)
+{
+    BOOL fresh;
     if (!note || !pet) return;
     if (note_on && note_kind == 0 && wcscmp(note_when, when) == 0 && wcscmp(note_title, title) == 0) return;
+    fresh = !note_on || note_kind != 0 || wcscmp(note_title, title) != 0;
+    if (fresh) note_arm(life_ms);
     note_kind = 0;
     note_pic = NULL;
     lstrcpynW(note_when, when, 24);
@@ -2603,12 +2615,14 @@ void secretary_note_show(const WCHAR *when, const WCHAR *title)
 // A friend's visit or note. The same card (kind, texts, picture, button state) only stays; a changed text redraws in place.
 void secretary_card_show(const SecretaryCard *card)
 {
-    BOOL same;
+    BOOL same, fresh;
     if (!note || !pet || !card) return;
     same = note_on && note_kind == card->kind && wcscmp(note_when, card->when) == 0 && wcscmp(note_title, card->title) == 0 &&
            wcscmp(note_sub, card->sub) == 0 && wcscmp(note_button, card->button) == 0 &&
            note_button_done == card->button_done && strcmp(note_line, card->pic_line) == 0 && strcmp(note_form, card->pic_form) == 0;
     if (same) return;
+    fresh = !note_on || note_kind != card->kind || wcscmp(note_title, card->title) != 0;
+    if (fresh) note_arm(card->kind == SECRETARY_CARD_VISIT ? SECRETARY_NOTE_ACTION_MS : SECRETARY_NOTE_MS);
     if (!(note_on && note_kind == card->kind && strcmp(note_line, card->pic_line) == 0 && strcmp(note_form, card->pic_form) == 0))
         note_pic = NULL;
     note_kind = card->kind;
@@ -2631,7 +2645,17 @@ static void render_note(DWORD now)
     if (!note) return;
     if (!note_on || offscreen || presence_hidden || !IsWindowVisible(pet) || opened) {
         note_hide_window();
+        note_last = now;   // the time runs only while she and the card are on screen
         return;
+    }
+    {   // the card's time: stops while the pointer is over it; at the end it closes as 닫기 does
+        DWORD dt = now - note_last;
+        int prog;
+        note_last = now;
+        if (!note_hover) note_rest -= (int)(dt > 250 ? 250 : dt);
+        if (note_rest <= 0) { secretary_note_hide(); return; }
+        prog = (int)((long long)note_rest * 64 / (note_life > 0 ? note_life : 1));
+        if (prog != note_prog) { note_prog = prog; draw_note(); }
     }
     if (note_kind == SECRETARY_CARD_VISIT && !note_pic && note_line[0]) {   // her picture may have landed
         note_pic = petpic_for(note_line, note_form);
@@ -2659,19 +2683,6 @@ void secretary_set_weather(const char *mood, const WCHAR *line)
     lstrcpynW(weather_text, line ? line : L"", 96);
     if (pet_core) tm_core_set_weather(pet_core, m);
     if (header && opened) draw_bubble();
-}
-
-// 집중: a session runs or ended (aimon_engage.c). She settles (tailmon_core.c tm_core_set_focus: sits and rests, walks and plays
-// little); the open bubble's header shows the time left.
-void secretary_set_focus(BOOL on)
-{
-    focus_mood = on;
-    if (pet_core) tm_core_set_focus(pet_core, on ? 1 : 0);
-}
-
-void secretary_focus_changed(void)
-{
-    if (opened) bubble_redraw();
 }
 
 // The accent presets (web.html ACCENTS): teal (the default), blue, violet, pink, orange, green; light and dark.
@@ -2761,12 +2772,9 @@ static void open_bubble(BOOL keyboard)
     if (g_cfg.module_record || recorder_running()) actions[action_count++] = BUBBLE_RECORD;
     bubble_front = front;
     // 밥 주기: one meal from the account's stock (aimon_feed; also brings back a degenerated Aimon, docs/SPECIES.md 4.3)
-    actions[action_count++] = BUBBLE_FOCUS;   // 집중: a timer session; she settles near the window while it runs (aimon_engage.c)
     actions[action_count++] = BUBBLE_FEED;
     // The web page: her level, stats, PvP, where she is, every device's menu (aimon_web_open).
     actions[action_count++] = BUBBLE_WEB;
-    // The account on the Aimon server: Google sign-in, EXP, devices, link codes (aimon_pair.c).
-    actions[action_count++] = BUBBLE_PAIR;
     // Quit Aimon, as the tray's 종료 (her farewell first).
     actions[action_count++] = BUBBLE_QUIT;
     width = px(BUBBLE_W);
@@ -2951,7 +2959,7 @@ static void run_bubble_action(int action)
     case BUBBLE_ADD_PAGE:
         add_current_page();
         break;
-    case BUBBLE_EDIT:   // one editor for PC and phone: 아이몬 웹 → 설정 → 바로가기 (web.html reads #c=<code>&p=settings&s=shortcuts)
+    case BUBBLE_EDIT:   // one editor for PC and phone: 아이몬 메뉴 → 설정 → 바로가기 (web.html reads #c=<code>&p=settings&s=shortcuts)
         aimon_web_open_at("settings&s=shortcuts");
         break;
     case BUBBLE_SCREEN:
@@ -2964,14 +2972,8 @@ static void run_bubble_action(int action)
     case BUBBLE_FEED:
         aimon_feed();
         break;
-    case BUBBLE_FOCUS:
-        engage_focus_toggle();
-        break;
     case BUBBLE_WEB:
         aimon_web_open();
-        break;
-    case BUBBLE_PAIR:
-        aimon_pair_open();
         break;
     case BUBBLE_RECORD:   // the window in front before the bubble opened is the one a window recording takes
         recorder_hotkey(bubble_front && IsWindow(bubble_front) ? bubble_front : GetForegroundWindow());
@@ -5445,7 +5447,6 @@ void secretary_config_changed(void)
     tm_core_start(pet_core, born, anchor.x, anchor.y);
     tm_core_set_seed(pet_core, (born ^ GetCurrentProcessId() ^ GetCurrentThreadId()) | 1);
     tm_core_set_weather(pet_core, weather_mood);
-    tm_core_set_focus(pet_core, focus_mood ? 1 : 0);
     core_sync_view();
     if (presence_hidden) { tm_core_vanish(pet_core); core_sync_view(); }   // rebuilt while away, or not hers yet
     offscreen = presence_hidden;
