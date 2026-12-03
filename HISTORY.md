@@ -4063,6 +4063,14 @@ to nyamo then send to wanted device, then nyamo delivers that to the device with
   pack in packs.list as release.yml does (no argument is Nyamo alone), and check the return type of every chained Android
   call when no compiler is at hand.
 
+### Names on a phone's 내 아이몬; Nyamo's bag clips (2026-12-04)
+
+Kim: "on mobile, aimon's names are not displayed properly" (a phone showed "N..." and "D." with Lv. and 5 on two lines) and
+"when file transfer, add animation of wearing bag, taking down bag".
+- **Web page** (`server/web.html`, 내 아이몬): a pet's row lets its buttons (밥 주기, 이름 짓기, 데려오기) wrap to a line of
+  their own, right-aligned, when they would leave the name and level less than 150 px; a wide card keeps one line. Checked
+  with the page's CSS and the row's markup at 360 px (the names whole) and 900 px (unchanged).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
