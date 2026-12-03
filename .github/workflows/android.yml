@@ -50,9 +50,21 @@ jobs:
           arch: x86_64
           working-directory: android
           # on a failure: the app's crash, the test runner's lines and the JUnit results (the Gradle log only says
-          # "Test run failed to complete"; 2026-12-03)
-          # the dump has a time limit: with the emulator gone, adb waits "for device" for good (run 54, 2026-12-03)
-          script: gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.livePairing=true || (timeout 60 adb logcat -d -v brief -b crash -b main | grep -iE 'FATAL|AndroidRuntime|kiiwoom8|TestRunner|System.err|chromium|Process.*died|ANR' | tail -200; find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 6000 {} \; ; exit 1)
+          # "Test run failed to complete"; 2026-12-03). The logcat is streamed to a file while the tests run, since the
+          # emulator sometimes dies mid-test (nothing in its own output) and `adb logcat -d` then has no device; the
+          # host's kernel log says whether the out-of-memory killer took it (runs 57-58, 2026-12-03).
+          script: |
+            adb logcat -c
+            adb logcat -v threadtime -b main -b crash -b system < /dev/null > "$RUNNER_TEMP/logcat.txt" 2>&1 &
+            gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.livePairing=true || (grep -iE 'FATAL|AndroidRuntime|kiiwoom8|TestRunner|System.err|chromium|Process.*died|ANR|lowmemorykiller|lmkd|watchdog' "$RUNNER_TEMP/logcat.txt" | tail -250; echo "--- logcat tail"; tail -n 60 "$RUNNER_TEMP/logcat.txt"; echo "--- host"; free -m; sudo dmesg | grep -iE 'oom|killed process|qemu|segfault' | tail -20; ps aux | grep -c '[q]emu-system'; find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 6000 {} \; ; exit 1)
+      - name: Keep the emulator's logcat
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logcat
+          path: ${{ runner.temp }}/logcat.txt
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Sign and verify the release APK
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}

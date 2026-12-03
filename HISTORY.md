@@ -3911,7 +3911,8 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 182 | 3c33bcf | 12-03 | Aimon | 키보드 잠금 is its own module (`[modules] lock`, `modules.lock`, `MOD_KEYS` 8, `IDM_MOD_LOCK`): its hotkey works with Vim off or paused; off = the hotkey passes and nothing locks | Kim: "separate vim and keyboard lock module" |
 | 183 | cf80b64 | 12-03 | Aimon | 30 shortcut slots (`v: 2`, the server keeps 10-30 from old builds), PC and phone bubbles scroll after 8 rows, one editor on the web page (설정 → 바로가기: drag to reorder, favicons, lazy saving; `slots` / `setSlots`); `secretary_editor.c` and `ShortcutsEditActivity` removed | Kim: "modernize edit shortcut menu", "increase shortcuts limit. let the list scrollable" |
 | 184 | e55e892 | 12-03 | Aimon | Fast device switching: relay on the Oracle VM (`web/relay.py`, `/relay/*`, per-account secret `relay`), holder leaves on the relay `summon`, target arrives on `gone`; Apps Script stays the authority; simulation `relay_rules_test.mjs` | Kim: "increase switching speed between devices (if it feels like immediate, the best)" |
-| 185 | This commit | 12-03 | Aimon | `KeyboardTest`'s field activity moved to the debug source set (`TestFieldActivity`), so the instrumentation test can launch it | Android CI failure after the relay merge |
+| 185 | 1c3e367 | 12-03 | Aimon | `KeyboardTest`'s field activity moved to the debug source set (`TestFieldActivity`), so the instrumentation test can launch it | Android CI failure after the relay merge |
+| 186 | This commit | 12-03 | Aimon | Android CI streams the emulator's logcat to a file during the tests (kept as an artifact on a failure) and prints the host's memory and out-of-memory kills: runs 57 and 58 lost the emulator in `PairingTest`, right after `KeyboardTest` had a keyboard up, with nothing in any log | Android CI runs 57-58 |
 
 ## 5. Lessons learned: rules not to break
 
