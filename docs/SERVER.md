@@ -377,7 +377,7 @@ so a small program on the web page's VM does the two outside calls, beside the r
      *Test users* add Kim's own Google address (and any tester, <= 100).
   4. *APIs & Services -> Credentials -> Create credentials -> OAuth client ID*: type **Web application**, name Aimon agenda,
      *Authorized redirect URIs* `https://aimon-132-145-120-208.sslip.io/agenda/callback` (exactly). Copy the client ID and secret.
-  5. Save them on the PC as `%USERPROFILE%\.configimon\google-oauth.json` (never commit it):
+  5. Save them on the PC as `%USERPROFILE%\.config\aimon\google-oauth.json` (never commit it):
      `{"client_id": "...apps.googleusercontent.com", "client_secret": "...", "redirect_uri": "https://aimon-132-145-120-208.sslip.io/agenda/callback"}`.
   6. Run `tools/deploy_web.sh`: it checks the file and installs it as `/etc/aimon/google-oauth.json` (mode 600, owner `ubuntu`, the
      way `backup-secret` goes). Then 모듈 -> 일정 알림 -> 연결 on the web page. Without the file the 연결 button says it is
