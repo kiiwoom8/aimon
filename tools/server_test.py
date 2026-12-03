@@ -215,7 +215,10 @@ def main() -> int:
         bad = call("grant", email, 999, 0, "forged", str(int(time.time() * 1000)), "0" * 64)
         check("forged grant refused", not bad.get("ok") and bad["error"].startswith("auth"), str(bad))
         sh = ok("shop", key=pc["key"])
-        check("a new wallet: coins from exp only", sh["coins"] == r2["exp"] // sh["coinExp"] and sh["paidOpen"] is False, str(sh)[:200])
+        # achievements (server/Engage.js) also give coins: a PC and a phone on one account earn 두 기기 at once
+        led = (ok("get", "ledger", key=pc["key"]).get("value") or {}).get("entries") or []
+        achv = sum(e.get("delta", 0) for e in led if e.get("kind") == "achv")
+        check("a new wallet: coins from exp and achievements only", sh["coins"] == r2["exp"] // sh["coinExp"] + achv and sh["paidOpen"] is False, f"{str(sh)[:160]} achv={achv}")
         first = call("buy", "respec", req(), price, key=pc["key"])
         check("respec refused with nothing to reset", not first.get("ok") and first["error"].startswith("invalid_argument"), str(first))
         g = grant(0, 35, "server_test exp")
