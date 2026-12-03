@@ -124,7 +124,11 @@ function write_(k, v) { if (v === null) props_().deleteProperty(k); else props_(
 function locked_(fn) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) throw new Error('busy: the server is busy, try again');
-  try { return fn(); } finally { lock.releaseLock(); }
+  LOCKED_++;
+  try { return fn(); } finally {
+    LOCKED_--;
+    try { if (!LOCKED_) publish_(); } finally { lock.releaseLock(); }
+  }
 }
 
 function hash_(s) {
@@ -161,12 +165,27 @@ function device_(key) {
 }
 
 /* account change number: properties are the truth, the cache lets `wait` poll cheaply */
-function seq_(aid) { return Number(props_().getProperty('q:' + aid)) || 0; }
+/* The account's change number. bump_ hands out the next one at once, but it is published (the property and the long
+   poll's cache signal) only when the script lock is let go, after every document written under it: a wait that wakes
+   on a number always finds that number's documents. Until 2026-12-03 bump_ published first and its callers wrote the
+   document after; a wait that woke in between answered without the document and then waited past it, so that device
+   never got it (server_test "wait wakes on the other device's write", once `wait` checked every 150 ms). */
+var PENDING_ = {}, LOCKED_ = 0;
+function seq_(aid) { return PENDING_[aid] || Number(props_().getProperty('q:' + aid)) || 0; }
 function bump_(aid) {
   var n = seq_(aid) + 1;
-  props_().setProperty('q:' + aid, String(n));
-  cache_().put('q:' + aid, String(n), 21600);
+  PENDING_[aid] = n;
+  if (!LOCKED_) publish_();
   return n;
+}
+function publish_() {
+  var p = props_(), pending = PENDING_;
+  PENDING_ = {};
+  Object.keys(pending).forEach(function (aid) {
+    if (!p.getProperty('a:' + aid)) return;   // the account went in the same lock
+    p.setProperty('q:' + aid, String(pending[aid]));
+    cache_().put('q:' + aid, String(pending[aid]), 21600);
+  });
 }
 
 function newDevice_(acct, kind, name) {
@@ -998,6 +1017,7 @@ function commit_(aid, w, entries, docs, by) {
   });
   batch['q:' + aid] = String(n);
   props_().setProperties(batch);
+  delete PENDING_[aid];   // n is past any number bumped earlier in this lock, and the documents are written
   cache_().put('q:' + aid, String(n), 21600);
   return n;
 }
