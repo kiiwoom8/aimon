@@ -98,6 +98,9 @@ def main() -> int:
         who = ok("whoami", key=pc["key"])
         check("whoami lists both devices and the address", sorted(d["kind"] for d in who["devices"]) == ["android", "pc"] and who["email"] == email)
         check("whoami names the active Aimon", (who.get("aimon") or {}).get("stage") == 2, str(who.get("aimon")))
+        import re as _re
+        check("whoami gives the account's relay secret (64 hex), the same on both devices",
+              bool(_re.fullmatch(r"[0-9a-f]{64}", who.get("relay") or "")) and ok("whoami", key=phone["key"]).get("relay") == who["relay"])
 
         # Aimons: a fresh account owns one Nyamo at stage 2 (its exp = the account's presence exp); select keeps it
         aim = ok("aimons", key=pc["key"])

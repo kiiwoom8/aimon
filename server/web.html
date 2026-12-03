@@ -596,6 +596,20 @@ function call(fn, args, done, refused, lost) {
   });
 }
 
+/* The relay (web/relay.py, docs/SERVER.md "Relay"): once the server has agreed to a summon (the answer carries the
+   account's relay channel and the presence seq), the page tells the devices through the fast lane too, so the one that
+   shows her walks off now instead of when its long poll hears the server. The page is not the target, so it sends only
+   after the server said yes; on its own host only (the old Apps Script page has no /relay/). Failures are silent. */
+function relaySummon(s, to) {
+  try {
+    if (GAS || !API || !s || !/^[0-9a-f]{64}$/.test(s.relay || '') || !window.fetch) return;
+    var m = { t: 'summon', to: to, by: 'web', k: Math.random().toString(16).slice(2) + Date.now().toString(16),
+      seq: (s.presence && s.presence.seq) || 0 };
+    fetch('/relay/send', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, credentials: 'omit',
+      keepalive: true, body: JSON.stringify({ ch: s.relay, m: m }) }).catch(function () {});
+  } catch (e) {}
+}
+
 /* Inside the 아이몬 app (Android MainActivity) the page is the whole app, and window.AimonApp does what a page cannot:
    the pet overlay, 바로가기 편집, updates, the Google sign-in (in the browser: Google refuses sign-in inside an app's
    web view) and a fresh session. The app cannot call into this frame, so the page reads AimonApp.state() every second. */
@@ -1570,7 +1584,7 @@ document.addEventListener('click', function (e) {
     call('adminAdd', [ln, fm, nm], adminRefresh, function () { b.disabled = false; });
   }
   else if (b.dataset.stat) { busy = true; b.disabled = true; call('allocate', [b.dataset.stat, 1], function (s) { busy = false; b.disabled = false; render(s); }, function () { busy = false; b.disabled = false; refresh(); }); }
-  else if (b.dataset.summon) { b.disabled = true; say('소환하는 중…'); call('summon', [b.dataset.summon], function (s) { b.disabled = false; render(s); say('곧 나타나요.'); }, function () { b.disabled = false; }); }
+  else if (b.dataset.summon) { b.disabled = true; say('소환하는 중…'); call('summon', [b.dataset.summon], function (s) { b.disabled = false; render(s); relaySummon(s, b.dataset.summon); say('곧 나타나요.'); }, function () { b.disabled = false; }); }
   else if (b.dataset.item) {
     if (b.dataset.confirm && !confirm('"' + b.textContent + '" 을(를) 실행할까요?')) return;
     b.disabled = true; say('보내는 중…');

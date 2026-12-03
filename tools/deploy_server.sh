@@ -56,6 +56,8 @@ node "$ROOT/tools/presence_test.mjs"
 node "$ROOT/tools/community_test.mjs"
 node "$ROOT/tools/aimon_name_test.mjs"
 node "$ROOT/tools/pet_settings_test.mjs"
+node "$ROOT/tools/relay_rules_test.mjs" 200
+"$PY" -X utf8 "$ROOT/tools/relay_test.py"
 node "$ROOT/tools/battle_test.mjs"
 for d in server-login server; do
   echo "var LOGIN_SECRET = '$SECRET';" > "$ROOT/$d/secret.js"

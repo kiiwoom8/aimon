@@ -4,7 +4,7 @@
 //
 //     node tools/presence_test.mjs
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
@@ -30,7 +30,7 @@ const env = vm.createContext({
   Utilities: {
     DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
     computeDigest: (algo, text) => [...createHash(algo).update(text).digest()],
-    newBlob: text => ({ getBytes: () => Buffer.from(text) }), sleep() {}
+    newBlob: text => ({ getBytes: () => Buffer.from(text) }), sleep() {}, getUuid: () => randomUUID()
   }
 });
 for (const file of ['Code', 'Community'])
@@ -90,3 +90,16 @@ assert.equal(d.owner, 'android:1'); assert.equal(d.clear, false); assert.equal(d
 tick(66_000);
 assert.equal(api(phone, 'presence').clear, true, 'the lapsed PC lease never cleared');
 console.log('PASS  presence: park hands her on at once, wake never takes her from a live holder, parked renews refused');
+
+// The relay channel (docs/SERVER.md "Relay"): one random secret per account, made on first use, the same on every
+// device (`whoami`) and on the web page's `status`, with the presence seq the page puts in its relay summon.
+const who1 = api(pc, 'whoami'), who2 = api(phone, 'whoami');
+assert.match(who1.relay, /^[0-9a-f]{64}$/);
+assert.equal(who2.relay, who1.relay, 'the devices of one account share the relay channel');
+assert.equal(api(pc, 'whoami').relay, who1.relay, 'the channel changed between calls');
+const st = JSON.parse(JSON.stringify(env.status_(account)));
+assert.equal(st.relay, who1.relay);
+assert.equal(typeof st.presence.seq, 'number'); assert.equal(st.presence.seq, api(pc, 'presence').seq);
+env.write_('a:other', { email: 'o@example.com', devs: { 'pc:9': { kind: 'pc', name: 'PC' } } });
+assert.notEqual(env.relaySecret_('other'), who1.relay, 'two accounts share a relay channel');
+console.log('PASS  relay: a 64-hex channel per account, shared by its devices and the web status, status carries the presence seq');

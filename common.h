@@ -588,6 +588,8 @@ void recorder_pet_frame(HWND wnd, const void *pixels, int w, int h, POINT at, BY
 #define AIMON_PATH L"/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec"
 // the web page's own host (the Oracle VM, web/Caddyfile); webCode's `web` link must start with it
 #define AIMON_WEB_PAGE "https://aimon-132-145-120-208.sslip.io/"
+// the relay (web/relay.py, docs/SERVER.md "Relay") is on the same host, under /relay/ (tailmon_presence.c)
+#define AIMON_WEB_HOST L"aimon-132-145-120-208.sslip.io"
 typedef struct { char key[96]; char device[48]; char account[48]; char email[128]; } AimonId;  // email: "" before Google sign-in
 typedef struct { char *p; size_t len, cap; BOOL failed; } AimonBuf;
 enum { AIMON_RES_LOGIN = 1, AIMON_RES_WHO, AIMON_RES_WEB, AIMON_RES_FORM };

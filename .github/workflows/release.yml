@@ -63,13 +63,16 @@ jobs:
       - name: Battle test
         run: node tools/battle_test.mjs
 
-      # The presence handoff (park / wake, docs/SERVER.md "Presence") and the module community, offline.
+      # The presence handoff (park / wake, docs/SERVER.md "Presence"), the relay (its client rules against the real server
+      # code, never on two screens; the relay program itself) and the module community, offline.
       - name: Server logic tests
         run: |
           node tools/presence_test.mjs
           node tools/community_test.mjs
           node tools/aimon_name_test.mjs
           node tools/pet_settings_test.mjs
+          node tools/relay_rules_test.mjs 300
+          python3 -X utf8 tools/relay_test.py
 
       # Every Aimon species meets the animation standard (docs/ANIMATION.md 9); the template is skipped.
       - name: Species animation check

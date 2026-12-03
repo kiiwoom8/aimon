@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Builds the Aimon web page (tools/build_web.py) and copies it to its host, the Oracle VM (docs/SERVER.md "The web
 # page"), then checks the live page answers with this build. tools/deploy_server.sh runs it after the API deploy, so the
-# page never calls a server function that is not live yet; run it alone for a page-only change.
+# page never calls a server function that is not live yet; run it alone for a page-only change. It also installs the
+# relay (web/relay.py, web/aimon-relay.service, web/Caddyfile; docs/SERVER.md "Relay") and restarts or reloads each only
+# when it changed, then checks https://.../relay/ping. The first time on a VM without the relay, run web/vm_setup.sh.
 #   AIMON_VM      ssh target (default ubuntu@132.145.120.208)
 #   AIMON_VM_KEY  ssh key (default: the first of ~/.ssh/me_usage_oci, ~/.ssh/me_usage_oci_book)
 set -euo pipefail
@@ -15,7 +17,8 @@ if [ -z "$KEY" ]; then
 fi
 [ -n "$KEY" ] || { echo "no ssh key for the VM (AIMON_VM_KEY, ~/.ssh/me_usage_oci): see docs/SERVER.md" >&2; exit 1; }
 OUT=$(mktemp -d)
-trap 'rm -rf "$OUT"' EXIT
+RT=$(mktemp -d)
+trap 'rm -rf "$OUT" "$RT"' EXIT
 "$PY" -X utf8 "$ROOT/tools/build_web.py" "$OUT" >/dev/null
 SSH=(ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=15)
 # upload beside the live files (.next, hidden by the Caddyfile), move the assets in, index.html last by one rename:
@@ -26,6 +29,27 @@ scp -q -i "$KEY" -o BatchMode=yes -r "$OUT"/. "$VM:/var/www/aimon/.next/"
   find . -mindepth 1 -type d -exec mkdir -p ../{} \;
   find . -type f ! -path ./index.html -exec mv -f {} ../{} \;
   mv -f index.html ../index.html; cd ..; rm -rf .next'
+# the relay and its Caddy route: copied, installed and restarted / reloaded only when different from what runs
+# (line ends: a Windows checkout has CRLF, which a systemd unit and Caddy must not get)
+for f in relay.py aimon-relay.service Caddyfile; do tr -d '\r' < "$ROOT/web/$f" > "$RT/$f"; done
+scp -q -i "$KEY" -o BatchMode=yes "$RT/relay.py" "$RT/aimon-relay.service" "$RT/Caddyfile" "$VM:/tmp/"
+"${SSH[@]}" "$VM" 'set -e; cd /tmp
+  sudo install -d -o ubuntu -g ubuntu -m 755 /opt/aimon
+  unit=0; prog=0; caddy=0
+  cmp -s relay.py /opt/aimon/relay.py || { sudo install -o ubuntu -g ubuntu -m 644 relay.py /opt/aimon/relay.py; prog=1; }
+  cmp -s aimon-relay.service /etc/systemd/system/aimon-relay.service ||
+    { sudo install -m 644 aimon-relay.service /etc/systemd/system/aimon-relay.service; sudo systemctl daemon-reload; unit=1; }
+  sudo systemctl enable aimon-relay >/dev/null 2>&1
+  if [ $prog = 1 ] || [ $unit = 1 ] || ! systemctl is-active --quiet aimon-relay; then sudo systemctl restart aimon-relay; fi
+  cmp -s Caddyfile /etc/caddy/Caddyfile || { sudo caddy validate --config Caddyfile --adapter caddyfile >/dev/null
+    sudo install -m 644 Caddyfile /etc/caddy/Caddyfile; caddy=1; }
+  [ $caddy = 1 ] && sudo systemctl reload caddy
+  rm -f relay.py aimon-relay.service Caddyfile
+  for i in 1 2 3 4 5 6; do curl -fsS http://127.0.0.1:8787/relay/ping >/dev/null && break || sleep 1; done
+  curl -fsS http://127.0.0.1:8787/relay/ping >/dev/null'
+for i in 1 2 3 4 5; do curl -fsS "${PAGE}relay/ping" 2>/dev/null | grep -q '"ok":true' && break; sleep 1; done
+curl -fsS "${PAGE}relay/ping" | grep -q '"ok":true' || { echo "the relay does not answer at ${PAGE}relay/ping" >&2; exit 1; }
+echo "relay live: ${PAGE}relay/ping"
 want=$(sha256sum "$OUT/index.html" | cut -c1-64)
 got=$(curl -fsS "$PAGE" | sha256sum | cut -c1-64) || got=none
 [ "$want" = "$got" ] || { echo "the live page differs from this build ($PAGE)" >&2; exit 1; }

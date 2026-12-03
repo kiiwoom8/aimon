@@ -455,6 +455,7 @@ var API_ = {
     var pres = presence_(me.account);
     return { account: me.account, device: me.device, kind: me.kind, name: me.name, now: Date.now(),
       email: acct.email || '', exp: Number(pres.exp) || 0, coins: coinsNow_(me.account), aimon: activePet_(me.account),
+      relay: relaySecret_(me.account),
       devices: Object.keys(acct.devs).map(function (id) {
         var d = acct.devs[id];
         return { device: id, kind: d.kind, name: d.name, seen: d.s || 0, me: id === me.device };
@@ -1367,6 +1368,21 @@ function petSettings_(aid) {
 /* the change number of the account's slots document (the web page reloads its list when it moves) */
 function slotsSeq_(aid) { var d = read_(docKey_(aid, 'slots')); return d ? Number(d.seq) || 0 : 0; }
 
+/* The account's relay channel (docs/SERVER.md "Relay"): 64 random hex digits made on first use, kept in the account record.
+   web/relay.py knows nothing of accounts: the string is the bearer secret of the account's fast lane between its devices,
+   so only a signed-in device (`whoami`) and a web session (`status`) are given it. A lost one costs nothing: every
+   device falls back to this server's own long poll. */
+function relaySecret_(aid) {
+  var acct = read_('a:' + aid);
+  if (acct && /^[0-9a-f]{64}$/.test(acct.relay || '')) return acct.relay;
+  return locked_(function () {
+    var a = read_('a:' + aid);
+    if (!a) return '';
+    if (!/^[0-9a-f]{64}$/.test(a.relay || '')) { a.relay = random_(); write_('a:' + aid, a); }
+    return a.relay;
+  });
+}
+
 function status_(aid) {
   var now = Date.now(), acct = read_('a:' + aid), pres = presence_(aid), exp = Number(pres.exp) || 0, lv = level_(exp);
   var st = read_(docKey_(aid, 'stats')), sv = (st && st.value) || {}, stats = {}, spent = 0;
@@ -1384,7 +1400,8 @@ function status_(aid) {
     power: lv.level * 10 + stats.str * 3 + stats.agi * 2 + stats.int * 2 + stats.vit * 3,
     pvp: { open: false, rating: Number(pv.rating) || 1000, wins: Number(pv.wins) || 0, losses: Number(pv.losses) || 0 },
     presence: { owner: pres.owner, name: pres.name || '', kind: pres.kind || '', shown: !!pres.owner && clear_(pres, now) &&
-      Number(pres.lease) > now, parked: !!pres.parked },
+      Number(pres.lease) > now, parked: !!pres.parked, seq: Number(pres.seq) || 0 },
+    relay: relaySecret_(aid),
     modules: modules_(aid),
     petSettings: petSettings_(aid),
     slotsSeq: slotsSeq_(aid),

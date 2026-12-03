@@ -747,6 +747,14 @@ Tailmon moves among the devices signed in with the same Google account (**Aimon 
 
 If Windows loses confirmation that it still holds Nyamo, she hides in place. She reappears there when the server confirms the same ownership.
 
+**Switching is fast** (2026-12-03): when both devices are online, she changes device in well under a second. The Aimon
+server answers each call in a second or two from Korea, so the devices also talk through a small relay on the web page's
+host: the one that shows her walks off the moment you ask for her somewhere else, and the other shows her right then;
+the server's answers only confirm. Putting a device to sleep, locking it or turning its screen off hands her to the one in
+use the same way. It changes nothing about the rules: she is still never on two screens, the server still decides who
+has her, and without the relay (offline relay, an older app on the other device) switching works as before, in a few
+seconds.
+
 **Summon widget** (2026-12-03): while she is not on this device (another device holds her, she is parked, or nobody
 does), a small orb stays on the screen's side edge: a dark glass circle with a violet-to-teal ring and the active
 Aimon's own standing picture. Hover it on the PC and **이 PC로 소환** slides out (on the phone **이 폰으로 소환** shows for

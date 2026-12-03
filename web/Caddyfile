@@ -3,10 +3,19 @@
 # sslip.io: a new IP needs a new name here, in server/Code.js A.WEB_PAGE, server-login/Code.js AIMON_PAGE and
 # android strings.xml web_url.
 aimon-132-145-120-208.sslip.io {
-	root * /var/www/aimon
-	encode zstd gzip
-	file_server {
-		hide .next
+	# the relay (web/relay.py, docs/SERVER.md "Relay"): the fast lane between one account's devices, on this host so
+	# clients need no new address or port; a long poll waits up to 25 s, the proxy's own timeouts are longer
+	handle /relay/* {
+		reverse_proxy 127.0.0.1:8787 {
+			flush_interval -1
+		}
+	}
+	handle {
+		root * /var/www/aimon
+		encode zstd gzip
+		file_server {
+			hide .next
+		}
 	}
 	header {
 		Strict-Transport-Security "max-age=31536000"
@@ -18,6 +27,6 @@ aimon-132-145-120-208.sslip.io {
 	}
 	@page path / /index.html
 	header @page Cache-Control "no-cache"
-	@assets not path / /index.html
+	@assets not path / /index.html /relay/*
 	header @assets Cache-Control "public, max-age=86400"
 }
