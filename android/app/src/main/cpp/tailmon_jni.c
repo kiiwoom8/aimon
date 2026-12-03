@@ -361,6 +361,22 @@ Java_com_kiiwoom8_aimon_TailmonBrain_nFlags(JNIEnv *env, jclass cls, jlong ptr, 
     tm_core_set_flags(((Host *)(intptr_t)ptr)->core, 1, 1, roam ? 1 : 0, play ? 1 : 0, 1, 1);
 }
 
+/* The screen came on after being dark for `ms` (the loop does not run meanwhile): she sleeps through a long dark
+   spell, then wakes and greets once (tm_core_user_back). */
+JNIEXPORT void JNICALL
+Java_com_kiiwoom8_aimon_TailmonBrain_nBack(JNIEnv *env, jclass cls, jlong ptr, jlong ms)
+{
+    (void)env; (void)cls;
+    tm_core_user_back(((Host *)(intptr_t)ptr)->core, ms < 0 ? 0u : ms > 0x7fffffffL ? 0x7fffffffu : (uint32_t)ms);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_kiiwoom8_aimon_TailmonBrain_nSleeping(JNIEnv *env, jclass cls, jlong ptr)
+{
+    (void)env; (void)cls;
+    return tm_core_sleeping(((Host *)(intptr_t)ptr)->core) ? JNI_TRUE : JNI_FALSE;
+}
+
 /* The bubble opened or closed beside her: while it is open she stops (a walk brakes to its stride seam) and starts
    nothing new, as on the PC (Kim 2026-12-02: "when menu is opened (chat bubble), don't let aimon move around") */
 JNIEXPORT void JNICALL

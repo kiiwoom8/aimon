@@ -187,6 +187,7 @@ public final class MainActivity extends Activity {
                         .put("busy", loggingIn)
                         .put("size", TailmonService.size(MainActivity.this))
                         .put("boot", TailmonService.bootStart(MainActivity.this))
+                        .put("saver", TailmonService.batterySaver(MainActivity.this))
                         .put("view", wantView)
                         .put("section", wantSection)
                         .put("message", message);
@@ -227,6 +228,12 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public boolean setSize(int size) {
             if (size < 1 || size > 5) return false;
             runOnUiThread(() -> TailmonService.setSize(MainActivity.this, size));
+            return true;
+        }
+
+        /** 설정 → 이 폰 → 배터리 절약 모드: on battery saver or under 20 % unplugged she draws at about 30 fps */
+        @JavascriptInterface public boolean setBatterySaver(boolean on) {
+            TailmonService.setBatterySaver(MainActivity.this, on);
             return true;
         }
 

@@ -18,6 +18,7 @@ import android.graphics.Rect;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.Uri;
+import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -93,6 +94,14 @@ public class TailmonService extends Service {
     private boolean attached, present;    // present: she should be here (this phone owns her)
     private boolean looping;
     private long lastFrame;
+    private boolean savingPower;          // battery mode is on now (updatePower): about 30 fps
+    private static final long FRAME_NS = 16_000_000L, FRAME_SAVER_NS = 30_000_000L;
+    // the home-screen widget's name, level and EXP bar: whoami's active pet (refreshForm) moved on by the account exp the
+    // long poll brings (apply), so the bar grows as she earns
+    private String petName = "";
+    private long petExp = -1;             // the pet's own exp when last read (+ what the long poll added since), -1 = unknown
+    private long petExpPres;              // the account's exp at that read (the presence document's)
+    private int petLevelRead;             // whoami's level, for a server that does not send the exp
     private long shownMs, shownAt;        // exp: ms she was on the lit screen since the last report
     private long validUntil;              // elapsedRealtime until which a reply confirmed her lease here
     private long hiddenLeaseSeq = -1;     // a local deadline hid her during this ownership
@@ -105,6 +114,7 @@ public class TailmonService extends Service {
     private volatile long darkSince;      // elapsedRealtime of the last screen off
     private volatile long pollOkAt;       // elapsedRealtime of the last long-poll answer
     private boolean freeElsewhere;        // the last doc: another device parked her, its lease lapsed, or nobody has her
+    private String homeWhere = "";          // the last doc: where she is when not here ("PC 집에 있어요"), "" = nowhere known
     private long docNow;                  // server time of the last applied doc: an older answer arriving late is dropped
     private static final long DARK_POLL_MS = 10 * 60000L, FRESH_MS = 35000, AHEAD_MS = 10000;
     // the relay (see the class comment); main thread unless noted
@@ -146,6 +156,17 @@ public class TailmonService extends Service {
     static boolean bootStart(Context c) { return prefs(c).getBoolean("boot", true); }
 
     static void setBootStart(Context c, boolean on) { prefs(c).edit().putBoolean("boot", on).apply(); }
+
+    /** Battery mode (Kim 2026-12-04, pet ideas): on battery saver, or under 20 % and not charging, she draws at about
+     *  30 frames a second instead of every refresh; plugged in, she is back to normal. On unless the user turned it
+     *  off in 설정 → 이 폰, each phone's own (a battery is a device's, like her size). */
+    static boolean batterySaver(Context c) { return prefs(c).getBoolean("saver", true); }
+
+    static void setBatterySaver(Context c, boolean on) {
+        prefs(c).edit().putBoolean("saver", on).apply();
+        TailmonService s = instance;
+        if (s != null) s.main.post(s::updatePower);
+    }
 
     static void start(Context c, String action) {
         ContextCompat.startForegroundService(c, new Intent(c, TailmonService.class).setAction(action));
@@ -230,6 +251,13 @@ public class TailmonService extends Service {
         f.addAction(Intent.ACTION_SCREEN_ON);
         f.addAction(Intent.ACTION_USER_PRESENT);
         ContextCompat.registerReceiver(this, screen, f, ContextCompat.RECEIVER_NOT_EXPORTED);
+        IntentFilter pf = new IntentFilter();
+        pf.addAction(Intent.ACTION_BATTERY_CHANGED);
+        pf.addAction(Intent.ACTION_POWER_CONNECTED);
+        pf.addAction(Intent.ACTION_POWER_DISCONNECTED);
+        pf.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
+        ContextCompat.registerReceiver(this, power, pf, ContextCompat.RECEIVER_NOT_EXPORTED);
+        updatePower();
         getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(network);
         screenOn = getSystemService(PowerManager.class).isInteractive();
         main.post(count);
@@ -277,6 +305,7 @@ public class TailmonService extends Service {
         polling = false;
         main.removeCallbacksAndMessages(null);
         try { unregisterReceiver(screen); } catch (Exception ignored) {}
+        try { unregisterReceiver(power); } catch (Exception ignored) {}
         try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(network); } catch (Exception ignored) {}
         stopLoop();
         ScreenRecorder.setPetPainter(null);
@@ -294,6 +323,24 @@ public class TailmonService extends Service {
 
     @Override
     public IBinder onBind(Intent intent) { return null; }
+
+    private final BroadcastReceiver power = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) { if (!destroyed) updatePower(); }
+    };
+
+    /** battery mode: on (and the setting allows it) while on battery saver or under 20 % and not plugged in */
+    private void updatePower() {
+        boolean low = false, plugged = false;
+        Intent b = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (b != null) {
+            int level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), scale = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+            plugged = b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+            low = level >= 0 && scale > 0 && level * 100 < 20 * scale;
+        }
+        boolean saver = getSystemService(PowerManager.class).isPowerSaveMode();
+        savingPower = batterySaver(this) && !plugged && (saver || low);
+    }
 
     private final BroadcastReceiver screen = new BroadcastReceiver() {
         @Override
@@ -323,6 +370,8 @@ public class TailmonService extends Service {
                     // the lease back (an answer that another device has her sends her out: apply)
                     pendingUntil = now + AHEAD_MS;
                     brain.resumeHere();
+                    // a long dark spell is time away: she slept and wakes with one greeting (the loop did not run)
+                    if (darkSince > 0) brain.back(now - darkSince);
                 } else {
                     // no confirmed lease while the screen was off: gone at once, back when a reply confirms her
                     if (present && now >= validUntil && now >= pendingUntil) expireLease();
@@ -539,6 +588,7 @@ public class TailmonService extends Service {
             // Spared: parked here on the dark screen, and shown ahead of a claim's answer (AHEAD_MS).
             if (present && now >= validUntil && now >= pendingUntil && !(parkedHere && !screenOn)) expireLease();
             publishMenu(false);
+            if (present && !destroyed) refreshHomeWidget();   // asleep / awake changes the home-screen widget's line
             if (!destroyed) main.postDelayed(this, 1000);
         }
     };
@@ -578,6 +628,10 @@ public class TailmonService extends Service {
                 final String line = a == null ? "" : a.optString("line", "");
                 final int stage = a == null ? 2 : a.optInt("stage", 2);
                 final String pet = a == null ? "" : a.optString("id", "");
+                final String pname = a == null ? "" : a.optString("name", "");
+                final long pexp = a == null ? -1 : a.optLong("exp", -1), ppres = v.optLong("exp", 0);
+                final int plevel = a == null ? 0 : a.optInt("level", 0);
+                main.post(() -> notePetStats(pname, pexp, ppres, plevel));
                 if (form.equals("nyamo")) { main.post(() -> { notePet(pet, stage); swapTo("nyamo"); }); return; }
                 final String chosen = AimonPacks.ensure(TailmonService.this, form, line, stage);
                 main.post(() -> { notePet(pet, stage); swapTo(chosen); });
@@ -592,6 +646,17 @@ public class TailmonService extends Service {
     private String activePet = "";
     private int activeStage = -1;
     private boolean evolveNext;
+
+    /** whoami's active pet for the home-screen widget: her name, own exp (-1: this server does not send it), the account's
+     *  exp at that moment and her level */
+    private void notePetStats(String name, long exp, long presExp, int level) {
+        if (destroyed) return;
+        petName = name;
+        petExp = exp;
+        petExpPres = presExp;
+        petLevelRead = level;
+        refreshWidget();
+    }
 
     private void notePet(String pet, int stage) {
         if (!pet.equals(activePet)) evolveNext = false;   // another pet: a switch, not growth
@@ -902,12 +967,22 @@ public class TailmonService extends Service {
         boolean mine = !me.isEmpty() && me.equals(d.optString("owner"));
         boolean free = d.optString("owner").isEmpty() || d.optBoolean("parked") || d.optLong("lease") <= d.optLong("now");
         freeElsewhere = !mine && free;
+        {   // for the home-screen widget: who has her (a parked PC's pet sleeps there), nothing when no live holder
+            String kind = d.optString("kind"), nm = d.optString("name"), owner = d.optString("owner");
+            String at = "pc".equals(kind) ? "PC " + nm : nm;
+            homeWhere = owner.isEmpty() || mine || nm.isEmpty() || (!d.optBoolean("parked") && d.optLong("lease") <= d.optLong("now"))
+                    ? "" : d.optBoolean("parked") ? at + "에서 자고 있어요" : at + "에 있어요";
+        }
         knownDev = mine ? (d.optBoolean("clear") ? "" : str(d, "from")) : str(d, "owner");
         knownFree = !mine && free;
         releaseDue = !mine && me.equals(d.optString("from")) && !d.optBoolean("released");
         // An egg hatches after 30 lit minutes and a baby evolves at level 5 as exp grows (docs/SPECIES.md 3, 4.1):
         // re-read the form when the exp the server reports moves, not on every presence update.
         if (d.has("exp")) {
+            if (petExp >= 0) {   // the bar grows with the account's exp from the read on
+                petExp += Math.max(0, d.optLong("exp") - petExpPres);
+                petExpPres = d.optLong("exp");
+            }
             if (lastExp >= 0 && d.optLong("exp") != lastExp && android.os.SystemClock.elapsedRealtime() - formChecked >= 60000)
                 refreshForm();
             lastExp = d.optLong("exp");
@@ -1025,11 +1100,31 @@ public class TailmonService extends Service {
                 && (problem.isEmpty() || summoning) && !typing;   // the orb fades out while the keyboard is up
         if (want && widget.needsPicture(brain.form())) widget.picture(brain.still(), brain.form());
         widget.show(want, workArea());
-        // the home-screen widget (HomeWidget): 여기 있어요 while she is here, else 이 폰으로 소환
+        refreshHomeWidget();
+    }
+
+    /** the home-screen widget (HomeWidget): her name, level and EXP bar and where she is and what she does */
+    private void refreshHomeWidget() {
+        if (destroyed) return;
         try {
             String f = brain.form();
-            HomeWidget.refresh(this, present, HomeWidget.wants(f) ? brain.still() : null, f);
+            long exp = Math.max(0, petExp);
+            int level = 1;
+            while (15L * (level + 1) * level <= exp && level < 999) level++;
+            long base = 15L * level * (level - 1), need = 15L * (level + 1) * level - base;
+            boolean bar = petExp >= 0;
+            if (!bar && petLevelRead > 0) level = petLevelRead;
+            HomeWidget.refresh(this, homeState(), petName, bar || petLevelRead > 0 ? level : 0, bar ? (int) (exp - base) : -1,
+                    (int) need, HomeWidget.wants(f) ? brain.still() : null, f);
         } catch (Exception ignored) { /* no widget host: nothing to update */ }
+    }
+
+    /** the home-screen widget's line: where she is and what she does (여기 있어요 / 자고 있어요 / PC ... 에 있어요); a
+     *  second line says a tap summons her when she is elsewhere */
+    private String homeState() {
+        if (present) return brain.sleeping() ? "자고 있어요" : "여기 있어요";
+        String where = homeWhere;
+        return where.isEmpty() ? "이 폰으로 소환" : where + "\n눌러서 소환";
     }
 
     private void ensureView() {
@@ -1057,7 +1152,8 @@ public class TailmonService extends Service {
         @Override
         public void doFrame(long nanos) {
             if (!looping) return;
-            if (lastFrame == 0 || nanos - lastFrame >= 16_000_000L) {
+            if (!screenOn) { stopLoop(); return; }   // nothing is drawn on a dark screen
+            if (lastFrame == 0 || nanos - lastFrame >= (savingPower ? FRAME_SAVER_NS : FRAME_NS)) {
                 lastFrame = nanos;
                 tick();
             }

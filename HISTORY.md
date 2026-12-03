@@ -3742,6 +3742,26 @@ Kim asked for an ideas list to be implemented ("implement all"); this is the pet
 - Design note: the core must not guess "away" from the pointer alone (the pointer stays still while someone reads); the host
   says it, and the greeting waits for the nap's breath seam instead of cutting the lying drawing.
 
+### The phone: battery mode, away and back, and the widget (2026-12-04)
+
+- **Battery mode**: `TailmonService.updatePower` (battery, plug and saver broadcasts, read again when the setting changes)
+  sets `savingPower` while the setting is on, no charger is plugged in and the phone is on battery saver or under 20 %; the
+  Choreographer callback then draws every 30 ms (about 30 fps) instead of every 16 ms. The setting is the phone's own pref
+  `saver` (default on), shown in 설정 → 이 폰 (`saverRow` in `web.html`, `Bridge.setBatterySaver`, `state().saver`; the
+  Material Symbols subset gained `battery_saver`). A dark screen already stopped the loop; `doFrame` now also stops it.
+- **Away and back**: the loop is off while the screen is dark, so the core cannot nap meanwhile: `tm_core_user_back(ms)`
+  (JNI `nBack`) is told the dark time on screen-on when she is parked here: under 30 s nothing, then one greeting, from
+  2 minutes she is put into deep sleep first (`start_nap` with its lying-down clip already played) and wakes at the next
+  breath seam. `away_sim` covers it.
+- **Home-screen widget**: `HomeWidget.refresh(state, name, level, into, need, ...)`; layout with name, `ProgressBar`
+  (`aimon_exp_bar.xml`, shapes only) and a two-line state label. State from `TailmonService.homeState` (present: 여기 있어요 /
+  자고 있어요 from `tm_core_sleeping`; elsewhere: the presence doc's holder, `homeWhere`), refreshed on the one-second beat
+  while she is here (the key is compared first, so an unchanged line costs nothing). Level and bar: whoami `aimon.exp`
+  (`activePet_` in `server/Code.js` now returns `exp`, `into`, `need`; deploy the server for the bar) plus the exp delta of
+  the long poll's presence document, the same level formula as `level_`. `SummonWidget` (the orb) is unchanged.
+- **Checked**: not built here (no Android SDK; CI builds it and runs the emulator tests on this push); the JavaScript of
+  `web.html` and `Code.js` parse; `away_sim` covers `tm_core_user_back`.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3971,6 +3991,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 187 | 85658e1 | 12-03 | Aimon | `AGENTS.md` (agent rules: the keyboard hook, UI Automation, builds, Git) committed as another session left it | Kim: "if new files were created it's from another session. always apply those too" |
 | 188 | This commit | 12-04 | Aimon | A modern bubble on PC and phone (the web page's look, dark mode, a tail in the outline, letter avatars, hover / press / focus states, pop from the tail, flick, haptics); menus follow dark mode; `tools/bubble_preview.c` | Kim: "modernize chat bubble and it's behavior", "improve every ui reactions and styles" |
 | 189 | This commit | 12-04 | Aimon | Away and back: `tm_core_user_away`, she sleeps while the user is away (locked, display off, 5 min idle) and greets once on return; across monitors: roaming sometimes walks her to the edge and teleports her onto the next screen (`tm_core_set_neighbors` / `tm_core_take_cross`, `monitor_step`); `tools/away_sim.c` | Kim: "implement all" (pet behaviour ideas) |
+| 190 | This commit | 12-04 | Aimon | Phone: battery mode (about 30 fps on battery saver or under 20 % unplugged, 설정 → 이 폰 switch), away and back (`tm_core_user_back` after a dark screen), home-screen widget with name, level, EXP bar and where she is / what she does; `activePet_` sends exp, into, need | Kim: "implement all" (pet behaviour ideas) |
 
 ## 5. Lessons learned: rules not to break
 

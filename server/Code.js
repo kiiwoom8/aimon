@@ -906,7 +906,7 @@ function activePet_(aid) {
   doc.list.forEach(function (x) { if (x.id === doc.active) p = x; });
   if (!p) return null;
   var v = petView_(p, presExp, Date.now());
-  return { id: v.id, line: v.line, form: v.form, stage: v.stage, level: v.level, name: v.displayName };
+  return { id: v.id, line: v.line, form: v.form, stage: v.stage, level: v.level, name: v.displayName, exp: v.exp, into: v.into, need: v.need };
 }
 
 function isAdmin_(aid) {

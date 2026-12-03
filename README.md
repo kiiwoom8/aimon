@@ -763,6 +763,8 @@ use the same way. It changes nothing about the rules: she is still never on two 
 has her, and without the relay (offline relay, an older app on the other device) switching works as before, in a few
 seconds.
 
+**Battery mode** (phone, 설정 → 이 폰 → 배터리 절약 모드, on by default): on battery saver, or under 20 % without a charger, she moves at about 30 frames a second; plugged in she is back to normal; nothing is drawn while the screen is off. **Home-screen widget** (the launcher's widget list, **Aimon 소환**): her picture, name, level and EXP bar and a line for where she is (여기 있어요, 자고 있어요, PC 이름에 있어요); a tap summons her to the phone.
+
 **Summon widget** (2026-12-03): while she is not on this device (another device holds her, she is parked, or nobody
 does), a small orb stays on the screen's side edge: a dark glass circle with a violet-to-teal ring and the active
 Aimon's own standing picture. Hover it on the PC and **이 PC로 소환** slides out (on the phone **이 폰으로 소환** shows for

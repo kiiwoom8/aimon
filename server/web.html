@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0&icon_names=account_circle,add,add_link,aspect_ratio,bolt,check_circle,close,computer,delete,directions_walk,drag_indicator,edit,egg,emoji_events,expand_more,extension,history,keyboard,lock,logout,near_me,open_in_new,pets,power_settings_new,refresh,search,settings,smartphone,sports_esports,storefront,swords,toll,videocam&display=block">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0&icon_names=account_circle,add,add_link,aspect_ratio,battery_saver,bolt,check_circle,close,computer,delete,directions_walk,drag_indicator,edit,egg,emoji_events,expand_more,extension,history,keyboard,lock,logout,near_me,open_in_new,pets,power_settings_new,refresh,search,settings,smartphone,sports_esports,storefront,swords,toll,videocam&display=block">
 <style>
   /* 아이몬 웹 (2026-12-03 redesign, Kim: "modernize aimon web ui. it's too ai slop"): neutral surfaces, one teal
      accent, no gradients or glow, compact type (Pretendard), icons from Material Symbols, bottom tab bar on phones. */
@@ -636,7 +636,7 @@ function appTick() {
   renderPhone(st);
 }
 function renderPhone(st) {
-  var k = JSON.stringify([st.version, st.signedIn, st.email, st.pet, st.canDraw, st.update, st.busy, st.size, st.boot]);
+  var k = JSON.stringify([st.version, st.signedIn, st.email, st.pet, st.canDraw, st.update, st.busy, st.size, st.boot, st.saver]);
   if (k === appKey) return;
   appKey = k;
   $('phoneCard').hidden = false;
@@ -649,6 +649,7 @@ function renderPhone(st) {
       '<label class="sw"><input type="checkbox" aria-label="다른 앱 위에 펫 표시" data-app-pet="1"' + (on ? ' checked' : '') + '><span></span></label></div>' +
     (st.size && typeof APP.setSize === 'function' ? sizeRow('app', Number(st.size), 0) : '') +   // an app from before 2026-12-03 has none
     (typeof APP.setBoot === 'function' ? bootRow('app', st.boot !== false, false, '폰을 켜면 자동 실행') : '') +
+    (typeof APP.setBatterySaver === 'function' ? saverRow(st.saver !== false) : '') +
     '<div class="set-row">' + icon('refresh') + '<div class="grow"><b>앱 ' + esc(st.version) + '</b><div class="mute">' +
       esc(st.update || '새 버전이 나오면 스스로 업데이트해요') + '</div></div><button class="btn sm" data-app="update">업데이트 확인</button></div>' +
     '<div class="set-row">' + icon('account_circle') + '<div class="grow"><b class="ellipsis" style="display:block">' + esc(st.email || '로그인 전') +
@@ -800,6 +801,13 @@ function renderPc(s) {
    default: 설정 → 이 폰 through the app (AimonApp.setBoot), 설정 → 이 PC through that PC's toggle item (`command` with
    boot.cmd; its menu document says boot.on). */
 var bootWant = null;   // {dev, on, until}: a PC's switch on its way
+/* Battery mode (Kim 2026-12-04, pet ideas), the phone's own: on battery saver or under 20 % without a charger she moves at
+   about 30 frames a second; plugged in she is back to normal (AimonApp.setBatterySaver). */
+function saverRow(on) {
+  return '<div class="set-row">' + icon('battery_saver') + '<div class="grow"><b>배터리 절약 모드</b><div class="mute">' +
+    (on ? '절전 모드이거나 배터리 20% 미만이면 움직임을 줄여요 (충전하면 원래대로)' : '꺼져 있어요') + '</div></div>' +
+    '<label class="sw"><input type="checkbox" aria-label="배터리 절약 모드" data-saver="1"' + (on ? ' checked' : '') + '><span></span></label></div>';
+}
 function bootRow(dev, on, off, title, cmd) {
   return '<div class="set-row">' + icon('power_settings_new') + '<div class="grow"><b>' + esc(title) + '</b><div class="mute">' +
     (off ? '이 PC의 아이몬이 꺼져 있어요' : on ? '기기를 켜면 아이몬이 바로 나타나요' : '꺼져 있어요') + '</div></div>' +
@@ -1597,6 +1605,12 @@ document.addEventListener('click', function (e) {
 });
 document.addEventListener('change', function (e) {   // 설정 → 이 폰 / 이 PC: 자동 실행
   var t = e.target, dev = t && t.dataset && t.dataset.bootDev, want = !!(t && t.checked);
+  if (t && t.dataset && t.dataset.saver) {   // 설정 → 이 폰: 배터리 절약 모드
+    if (APP && typeof APP.setBatterySaver === 'function' && APP.setBatterySaver(want)) say(want ? '배터리가 부족하면 아이몬이 움직임을 줄여요.' : '배터리가 부족해도 아이몬은 그대로 움직여요.');
+    else t.checked = !want;
+    appKey = ''; setTimeout(appTick, 150);
+    return;
+  }
   if (!dev) return;
   if (dev === 'app') {
     if (APP && typeof APP.setBoot === 'function' && APP.setBoot(want)) say(want ? '폰을 켜면 아이몬이 나타나요.' : '폰을 켜도 아이몬이 자동으로 나타나지 않아요.');

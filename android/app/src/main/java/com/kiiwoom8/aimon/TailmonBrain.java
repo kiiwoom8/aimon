@@ -487,6 +487,12 @@ final class TailmonBrain {
     /** the bubble is open beside her: she stops where she is and starts nothing new until it closes */
     void bubble(boolean open) { if (core != 0) nBubble(core, open); }
 
+    /** the screen came on after ms of dark: she slept through a long one, wakes and greets once */
+    void back(long ms) { if (core != 0) nBack(core, ms); }
+
+    /** she lies asleep or resting now (the home-screen widget's state) */
+    boolean sleeping() { return core != 0 && nSleeping(core); }
+
     /** 제자리로: put her at (px, py), clamped to the usable screen, and make it her home */
     void place(int px, int py) {
         if (core != 0) nPlace(core, px, py);
@@ -561,6 +567,8 @@ final class TailmonBrain {
     private static native void nArrive(long core, boolean teleport);
     private static native void nFlags(long core, boolean roam, boolean play);
     private static native void nBubble(long core, boolean open);
+    private static native void nBack(long core, long ms);
+    private static native boolean nSleeping(long core);
     private static native void nPlace(long core, int x, int y);
     private static native void nMove(long core, int x, int y);
     private static native boolean nStill(long core, Bitmap bitmap);

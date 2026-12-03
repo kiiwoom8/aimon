@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The home-screen widget (HomeWidget.java): her standing drawing on the summon orb's dark glass, the label below. -->
+<!-- The home-screen widget (HomeWidget.java): her standing drawing on the summon orb's dark glass, her name and level, the
+     EXP bar and the line saying where she is (여기 있어요 / 자고 있어요 / PC ... 에 있어요). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/home_widget_root"
     android:layout_width="match_parent"
@@ -19,13 +20,38 @@
         android:scaleType="fitCenter" />
 
     <TextView
+        android:id="@+id/home_widget_name"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="아이몬"
+        android:textColor="#FFFFFFFF"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+
+    <ProgressBar
+        android:id="@+id/home_widget_exp"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="5dp"
+        android:layout_marginStart="6dp"
+        android:layout_marginTop="2dp"
+        android:layout_marginEnd="6dp"
+        android:max="100"
+        android:progress="0"
+        android:progressDrawable="@drawable/aimon_exp_bar" />
+
+    <TextView
         android:id="@+id/home_widget_label"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:maxLines="1"
+        android:layout_marginTop="3dp"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="2"
         android:text="이 폰으로 소환"
-        android:textColor="#FFFFFFFF"
-        android:textSize="12sp"
-        android:textStyle="bold" />
+        android:textColor="#D9FFFFFF"
+        android:textSize="11sp" />
 </LinearLayout>
