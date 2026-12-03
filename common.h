@@ -125,7 +125,8 @@ enum { INDICATOR_CURSOR = 0, INDICATOR_CORNER = 1, INDICATOR_OFF = 2 };
 enum { HINT_MODE_ELEMENTS = 0, HINT_MODE_GRID = 1 };
 enum { SCAN_MONITOR = 0, SCAN_WINDOW = 1 };
 
-#define SECRETARY_SLOTS 9
+#define SECRETARY_SLOTS 30            // numbered 바로가기 slots (nine until 2026-12-03); keys 1-9 of the bubble open the first nine
+#define SECRETARY_BUBBLE_ROWS 8      // rows of the bubble's list on screen at once; more scroll
 #define SECRETARY_TARGET_MAX 2048
 #define SECRETARY_BROWSER_WINDOWS 8 // browser windows a shortcut looks through for its tab
 #define SHIFT_TAP_MS 400              // [secretary] shift_tap: a tap, and the gap to the second
@@ -665,13 +666,8 @@ BOOL input_screen_on(void);                 // input.c: display lit and session 
 BOOL input_session_away(void);              // input.c: the session is locked or disconnected (any thread)
 void tailmon_presence_on_done(LPARAM lp);   // WM_APP_TAILMON_DONE
 void tailmon_presence_identity_changed(void); // registered or joined another account: start over
-void secretary_editor_open(void);
-void secretary_editor_close(void);
-BOOL secretary_editor_message(MSG *message);
-BOOL secretary_editor_visible(void);
-BOOL secretary_editor_has_focus(void);
-// Vim's own dialogs (the slot editor). Keep them reachable by mouse, mouse
-// mode and click hints. While a dialog is active, it stays above the pet, the
+// Vim's own dialogs (none open now: the slot editor went 2026-12-03, 바로가기 are edited on the web page). Keep
+// them reachable by mouse, mouse mode and click hints. While a dialog is active, it stays above the pet, the
 // pet does not take clicks inside it, and the pointer stays visible.
 enum { SECRETARY_DIALOG_EDITOR = 0, SECRETARY_DIALOGS = 1 };
 void secretary_dialog_state(int which, HWND dialog, BOOL active); // UI thread

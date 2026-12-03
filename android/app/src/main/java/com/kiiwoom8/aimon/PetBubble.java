@@ -21,6 +21,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.List;
@@ -184,11 +185,16 @@ final class PetBubble {
 
     /* ------------------------------------------------------------ contents (PC geometry, 1 PC pixel = 1 dp) */
 
+    private static final int ROWS_SHOWN = 8;
+
     private void build(List<ShortcutsActivity.Slot> slots) {
         TextView title = text("바로가기", 15, 0xff302040, true);
         title.setPadding(px(3), 0, 0, 0);
         title.setGravity(Gravity.CENTER_VERTICAL);
         card.addView(title, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(29)));
+        // the rows: up to ROWS_SHOWN at once, a longer list scrolls (the PC bubble's rule); rows are 33 dp + 4 dp gap
+        LinearLayout rows = new LinearLayout(context);
+        rows.setOrientation(LinearLayout.VERTICAL);
         for (ShortcutsActivity.Slot s : slots) {
             LinearLayout row = new LinearLayout(context);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -196,7 +202,7 @@ final class PetBubble {
             row.setBackground(states(0xfff1eaf9, 0xffded0f7));
             row.setClickable(true);
             row.setContentDescription(s.label);
-            TextView key = text(Integer.toString(s.slot), 15, 0xffffffff, true);
+            TextView key = text(Integer.toString(s.slot), s.slot > 9 ? 13 : 15, 0xffffffff, true);
             key.setGravity(Gravity.CENTER);
             key.setBackground(round(0xff7149a4, 6));
             LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(px(23), px(23));
@@ -212,7 +218,18 @@ final class PetBubble {
             row.setOnClickListener(v -> { dismiss(true); host.open(slot, url); });
             LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(33));
             rp.bottomMargin = px(4);
-            card.addView(row, rp);
+            rows.addView(row, rp);
+        }
+        if (slots.size() > ROWS_SHOWN) {
+            ScrollView scroll = new ScrollView(context);
+            scroll.setVerticalScrollBarEnabled(true);
+            scroll.setScrollbarFadingEnabled(true);
+            scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            scroll.setSmoothScrollingEnabled(true);
+            scroll.addView(rows, new ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+            card.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(ROWS_SHOWN * 37 - 4)));
+        } else {
+            card.addView(rows, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         }
         int gap = 7;
         if (slots.isEmpty()) {

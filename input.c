@@ -2299,7 +2299,6 @@ static BOOL alt_should_withhold(void)
     // and the overlay still needs Alt hidden so its keys arrive intact.
     if (flag_get(&s_capture))
         return TRUE;
-    if (secretary_editor_has_focus()) return FALSE;
     return !vim_idle() && popup_open(FALSE, NULL);
 }
 
@@ -2446,19 +2445,11 @@ static BOOL handle_down(UINT vk)
         s_owner[vk] = OWN_SWALLOW;
         return TRUE;
     }
-    // Vim's own text windows receive typing, but mouse mode stays available:
-    // the mouse-mode key and every mouse-mode key keep working there, so the
-    // window's controls can be reached with a hidden or keyboard-driven pointer.
-    if (!flag_get(&s_capture) && !flag_get(&s_mouse_mode) &&
-        !(g_cfg.mouse_mode_key != 0 && vk == g_cfg.mouse_mode_key &&
-          !(mods & (KMOD_CTRL | KMOD_ALT | KMOD_WIN | KMOD_SHIFT))) &&
-        (secretary_editor_has_focus())) {
-        s_owner[vk] = OWN_PASS;
-        return FALSE;
-    }
     if (((vk == VK_TAB && !(mods & ~KMOD_SHIFT)) ||
          (mods == 0 && (vk == VK_ESCAPE || vk == VK_RETURN || vk == VK_SPACE ||
-                        (vk >= '1' && vk <= '9') || (vk >= VK_NUMPAD1 && vk <= VK_NUMPAD9)))) &&
+                        (vk >= '1' && vk <= '9') || (vk >= VK_NUMPAD1 && vk <= VK_NUMPAD9) ||
+                        vk == VK_UP || vk == VK_DOWN || vk == VK_PRIOR || vk == VK_NEXT ||
+                        vk == VK_HOME || vk == VK_END))) &&   // the bubble's list scrolls with them
         secretary_has_focus()) {
         s_owner[vk] = OWN_PASS;
         return FALSE;

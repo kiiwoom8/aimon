@@ -1,8 +1,11 @@
-// zsync.c - the pet's 바로가기 slots (1-9) shared by every device of this PC's
+// zsync.c - the pet's 바로가기 slots (1-30; nine until 2026-12-03) shared by every device of this PC's
 // Aimon account (docs/SERVER.md; until 2026-11-30 through the owner's z server).
 //
 // The slots live in the account's document `slots` ({slots: {"1": "label |
-// target"}, updated, by}); this module merges per slot, three-way, against what
+// target"}, updated, by, v: 2}); `v: 2` tells the server this writer knows 30 slots (a value without it takes
+// the stored 10-30 along, server/Code.js slotsKeep_). A put the server refuses (the document is at most 8,000
+// characters) is not retried: this PC keeps its slots, logs it once and tries again only when the slots change.
+// This module merges per slot, three-way, against what
 // this PC last synced with that account (the registry key ZSYNC_REG, which
 // also holds the account id):
 //   changed only here -> pushed; changed only on the server -> saved into the
@@ -33,6 +36,7 @@
 #define ZSYNC_PERIOD_MS (5 * 60 * 1000)
 #define ZSYNC_KEY_MAX 512
 #define SLOT_MAX (80 * 3 + 3 + SECRETARY_TARGET_MAX * 3 + 1) // UTF-8 "label | target"
+#define SLOTS_DOC_MAX 8000   // A.DOC_MAX of server/Code.js: one document, as JSON text (UTF-16 units)
 
 typedef struct { char s[SECRETARY_SLOTS][SLOT_MAX]; } Slots;
 
@@ -65,6 +69,8 @@ typedef struct { int v[MOD_KEYS]; } ModSet;
 
 typedef struct {
     Slots local, base, merged;
+    int refused;             // 1: the slots were not put (too big, or the server said no); 2: the same slots as last time, not tried
+    DWORD merged_hash;
     PetSet pet_local, pet_base, pet_merged;
     BOOL pet_seeded, pet_ok;
     ModSet mod_local, mod_base, mod_merged;
@@ -76,6 +82,7 @@ typedef struct {
 } Job;
 
 static BOOL g_busy, g_again, g_applying;
+static volatile LONG g_refused;   // hash of the merged slots the server refused (0 = none): not sent again until they change
 
 // SecureZeroMemory is missing from MinGW.org; volatile keeps the stores.
 static void wipe(void *p, size_t n)
@@ -257,6 +264,19 @@ static BOOL slots_equal(const Slots *a, const Slots *b)
     return TRUE;
 }
 
+// FNV-1a over every slot and its number, never 0.
+static DWORD slots_hash(const Slots *s)
+{
+    DWORD h = 2166136261u;
+    int i;
+    const char *p;
+    for (i = 0; i < SECRETARY_SLOTS; ++i) {
+        h = (h ^ (DWORD)(i + 1)) * 16777619u;
+        for (p = s->s[i]; *p; ++p) h = (h ^ (unsigned char)*p) * 16777619u;
+    }
+    return h ? h : 1;
+}
+
 static void format_pet(PetSet *out)
 {
     out->v[0] = g_cfg.secretary_roam ? 1 : 0;
@@ -419,7 +439,7 @@ static BOOL read_base(Slots *base, const char *account)
 {
     HKEY k;
     DWORD seeded = 0, n = sizeof(seeded), type = 0, an;
-    WCHAR name[2] = L"1", *w, acct[64], want[64];
+    WCHAR name[4], *w, acct[64], want[64];
     int i;
     ZeroMemory(base, sizeof(*base));
     if (RegOpenKeyExW(HKEY_CURRENT_USER, ZSYNC_REG, 0, KEY_READ, &k) != ERROR_SUCCESS) return FALSE;
@@ -435,7 +455,8 @@ static BOOL read_base(Slots *base, const char *account)
     w = (WCHAR *)malloc(SLOT_MAX * sizeof(WCHAR));
     for (i = 0; w && i < SECRETARY_SLOTS; ++i) {
         DWORD type = 0, size = (SLOT_MAX - 1) * sizeof(WCHAR);
-        name[0] = (WCHAR)(L'1' + i);
+        _snwprintf(name, 4, L"%d", i + 1);
+        name[3] = 0;
         if (RegQueryValueExW(k, name, NULL, &type, (BYTE *)w, &size) == ERROR_SUCCESS && type == REG_SZ) {
             w[size / sizeof(WCHAR)] = 0;
             if (WideCharToMultiByte(CP_UTF8, 0, w, -1, base->s[i], SLOT_MAX, NULL, NULL) <= 0)
@@ -451,12 +472,13 @@ static void write_base(const Slots *s, const char *account)
 {
     HKEY k;
     DWORD one = 1;
-    WCHAR name[2] = L"1", *w = (WCHAR *)malloc(SLOT_MAX * sizeof(WCHAR)), acct[64];
+    WCHAR name[4], *w = (WCHAR *)malloc(SLOT_MAX * sizeof(WCHAR)), acct[64];
     int i;
     if (!w) return;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, ZSYNC_REG, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL) == ERROR_SUCCESS) {
         for (i = 0; i < SECRETARY_SLOTS; ++i) {
-            name[0] = (WCHAR)(L'1' + i);
+            _snwprintf(name, 4, L"%d", i + 1);
+            name[3] = 0;
             if (!s->s[i][0] || MultiByteToWideChar(CP_UTF8, 0, s->s[i], -1, w, SLOT_MAX) <= 0) {
                 RegDeleteValueW(k, name);
                 continue;
@@ -607,7 +629,7 @@ static DWORD WINAPI zsync_worker(LPVOID param)
     Job *j = (Job *)param;
     Slots *remote = (Slots *)calloc(1, sizeof(Slots));
     Buf body = {0}, val = {0}, ops = {0};
-    char *resp = NULL, name[2] = "1", num[32], host[MAX_COMPUTERNAME_LENGTH + 1] = "PC";
+    char *resp = NULL, name[4], num[32], host[MAX_COMPUTERNAME_LENGTH + 1] = "PC";
     const char *v, *slots;
     BOOL have_doc = FALSE, differ = FALSE;
     DWORD hn = sizeof(host);
@@ -626,7 +648,7 @@ static DWORD WINAPI zsync_worker(LPVOID param)
         if ((slots = jfind(v, "slots")) != NULL)
             for (i = 0; i < SECRETARY_SLOTS; ++i) {
                 const char *s;
-                name[0] = (char)('1' + i);
+                snprintf(name, sizeof(name), "%d", i + 1);
                 if ((s = jfind(slots, name)) != NULL && *s == '"' && jstr(s, &val) && val.len < SLOT_MAX)
                     strcpy(remote->s[i], val.p);
             }
@@ -642,7 +664,7 @@ static DWORD WINAPI zsync_worker(LPVOID param)
         for (i = 0, differ = FALSE; i < SECRETARY_SLOTS; ++i) {
             if (!j->merged.s[i][0]) continue;
             if (differ) buf_str(&ops, ",");
-            name[0] = (char)('1' + i);
+            snprintf(name, sizeof(name), "%d", i + 1);
             buf_json(&ops, name);
             buf_str(&ops, ":");
             buf_json(&ops, j->merged.s[i]);
@@ -662,16 +684,34 @@ static DWORD WINAPI zsync_worker(LPVOID param)
         buf_str(&ops, num);
         buf_str(&ops, ",\"by\":");
         buf_json(&ops, host);
-        buf_str(&ops, "}");
-        body.len = 0;
-        buf_str(&body, "{\"fn\":\"put\",\"args\":[\"slots\",");
-        if (!ops.failed) buf_str(&body, ops.p);
-        buf_str(&body, "],\"t\":");
-        buf_json(&body, j->key);
-        buf_str(&body, "}");
-        free(resp);
-        if (ops.failed || body.failed || !(resp = aimon_post(body.p, j->why, sizeof(j->why)))) goto done;
-        if (!zresult(resp, j->why, sizeof(j->why))) goto done;
+        buf_str(&ops, ",\"v\":2}");
+        if (ops.failed) { snprintf(j->why, sizeof(j->why), "out of memory"); goto done; }
+        j->merged_hash = slots_hash(&j->merged);
+        if ((DWORD)g_refused == j->merged_hash) {
+            j->refused = 2;   // the server refused exactly these slots: not again until they change
+        } else {
+            int units = MultiByteToWideChar(CP_UTF8, 0, ops.p, -1, NULL, 0) - 1;   // the server counts UTF-16 units
+            if (units > SLOTS_DOC_MAX) {
+                j->refused = 1;
+                snprintf(j->why, sizeof(j->why), "the shortcuts take %d of %d characters", units, SLOTS_DOC_MAX);
+            }
+        }
+        if (!j->refused) {
+            body.len = 0;
+            buf_str(&body, "{\"fn\":\"put\",\"args\":[\"slots\",");
+            buf_str(&body, ops.p);
+            buf_str(&body, "],\"t\":");
+            buf_json(&body, j->key);
+            buf_str(&body, "}");
+            free(resp);
+            resp = NULL;
+            if (body.failed || !(resp = aimon_post(body.p, j->why, sizeof(j->why)))) goto done;
+            // the server said no because of the document itself (too big, bad slot): keep ours, say so once
+            if (!zresult(resp, j->why, sizeof(j->why))) {
+                if (!strstr(j->why, "invalid_argument")) goto done;
+                j->refused = 1;
+            }
+        }
     }
     j->ok = TRUE;
 
@@ -882,15 +922,26 @@ void zsync_on_done(LPARAM lp)
             !mods_equal(&mod_now, &j->mod_local)) {
             g_again = TRUE;   // edited while the worker ran: merge again with the new slots
         } else {
-            g_applying = TRUE;
-            for (i = 0; i < SECRETARY_SLOTS; ++i) {
-                SecretaryShortcut e;
-                if (strcmp(j->merged.s[i], now->s[i]) == 0) continue;
-                if (parse_slot(j->merged.s[i], &e) && secretary_save_setting(i, &e, 0)) ++saved;
+            if (j->refused) {   // not stored: this PC keeps its slots and the base stays; once per set of slots
+                if ((DWORD)g_refused != j->merged_hash) {
+                    app_log(L"zsync: shortcuts not saved to the Aimon account: %hs", j->why);
+                    tray_balloon(L"\xC544\xC774\xBAAC",
+                                 L"\xBC14\xB85C\xAC00\xAE30\xAC00 \xB108\xBB34 \xAE38\xC5B4 \xACC4\xC815\xC5D0 \xC800\xC7A5\xD558\xC9C0 "
+                                 L"\xBABB\xD588\xC5B4\xC694. \xC77C\xBD80\xB97C \xC904\xC5EC \xC8FC\xC138\xC694.");
+                    InterlockedExchange(&g_refused, (LONG)j->merged_hash);
+                }
+            } else {
+                InterlockedExchange(&g_refused, 0);
+                g_applying = TRUE;
+                for (i = 0; i < SECRETARY_SLOTS; ++i) {
+                    SecretaryShortcut e;
+                    if (strcmp(j->merged.s[i], now->s[i]) == 0) continue;
+                    if (parse_slot(j->merged.s[i], &e) && secretary_save_setting(i, &e, 0)) ++saved;
+                }
+                g_applying = FALSE;
+                write_base(&j->merged, j->account);
+                if (saved) app_log(L"zsync: %d shortcut slot(s) from the Aimon account", saved);
             }
-            g_applying = FALSE;
-            write_base(&j->merged, j->account);
-            if (saved) app_log(L"zsync: %d shortcut slot(s) from the Aimon account", saved);
             if (j->pet_ok) {
                 int changed = 0;
                 write_pet_base(&j->pet_merged);

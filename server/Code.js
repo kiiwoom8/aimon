@@ -6,7 +6,8 @@
  *   presence  which device holds the pet (one at a time, handed over only after the last holder let her go), the
  *             core's state blob handed between devices, and the pet's exp (1 per 60 s the holder reports her on a lit
  *             screen)
- *   slots     the 바로가기 shortcut slots {slots: {"1": "label | target", ...}, updated, by}
+ *   slots     the 바로가기 shortcut slots {slots: {"1": "label | target", ... "30"}, updated, by, v: 2}; a writer
+ *             without v >= 2 knows only 1-9, so put keeps the stored 10-30 (slotsKeep_)
  *   stats     points spent on the pet's stats; pvp the PvP record (the web page, web.html)
  *   wallet, ledger, inventory  the shop's coins, every change of them, and kept items: written by this server only
  *             (section "shop"); catalog is the shop's price list, the same for everyone (CATALOG_)
@@ -30,6 +31,7 @@ var A = {
   ONLINE_MS: 90000,         // a running device calls the server (`wait`) at least every 25 s; silent longer = off
   STATE_MAX: 4096,          // the core's state JSON (tailmon_core.h TM_STATE_MAX)
   DOC_MAX: 8000,            // one stored document, as JSON text
+  SLOTS_MAX: 30,            // 바로가기 slots ("1".."30"; nine until 2026-12-03, `v: 2` marks a writer that knows 30)
   WAIT_MAX: 25000,
   WAIT_STEP: 150,           // wait's check of the change number (cache only): 400 until 2026-12-03, a hand-over is heard sooner
   LOGIN_STEP: 800,          // loginPoll's check
@@ -501,8 +503,13 @@ var API_ = {
       var cur = read_(docKey_(me.account, path));
       if (baseSeq !== undefined && baseSeq !== null && Number(baseSeq) !== Number(cur ? cur.seq : 0))
         return { stored: false, seq: cur ? cur.seq : 0, value: cur ? cur.value : null, at: cur ? cur.at : 0, by: cur ? cur.by : null };
+      var val = JSON.parse(text);
+      if (path === 'slots') {   // a build from before 30 slots writes 1-9 only: it must not wipe 10-30
+        val = slotsKeep_(cur, val);
+        if (JSON.stringify(val).length > A.DOC_MAX) throw new Error('invalid_argument: a document is at most 8,000 characters');
+      }
       var n = bump_(me.account);
-      var doc = { seq: n, value: JSON.parse(text), at: Date.now(), by: me.device };
+      var doc = { seq: n, value: val, at: Date.now(), by: me.device };
       write_(docKey_(me.account, path), doc);
       return { stored: true, seq: n, value: doc.value, at: doc.at, by: doc.by };
     });
@@ -1235,6 +1242,59 @@ function menuHas_(items, id) {
   return false;
 }
 
+/* ------------------------------------------------------------------ slots */
+
+/* The 바로가기 document `slots` ({slots: {"1": "label | target", ... "30"}, updated, by, v: 2}). Builds from before
+   2026-12-03 know nine slots and PUT the whole value with keys 1-9 only; a value without `v` >= 2 therefore takes the
+   stored keys 10-30 along, or an old PC's sync would wipe them. A writer that knows 30 slots (the PC since then, the
+   phone's Share, the web page's setSlots) writes `v: 2` and its keys are the truth: a cleared slot stays cleared. */
+function slotsKeep_(cur, val) {
+  if (!val || typeof val !== 'object' || Array.isArray(val) || Number(val.v) >= 2) return val;
+  var old = cur && cur.value && typeof cur.value === 'object' && cur.value.slots && typeof cur.value.slots === 'object' ? cur.value.slots : null;
+  if (!old) return val;
+  var slots = val.slots && typeof val.slots === 'object' && !Array.isArray(val.slots) ? val.slots : {}, out = {};
+  Object.keys(val).forEach(function (k) { out[k] = val[k]; });
+  out.slots = {};
+  Object.keys(slots).forEach(function (k) { out.slots[k] = slots[k]; });
+  for (var i = 10; i <= A.SLOTS_MAX; i++) {
+    var k = String(i);
+    if (typeof old[k] === 'string' && old[k] && !Object.prototype.hasOwnProperty.call(out.slots, k)) out.slots[k] = old[k];
+  }
+  return out;
+}
+
+/* "label | target" for slot `n` as the PCs and phones read it, or an invalid_argument error; '' = empty */
+function slotLine_(n, raw) {
+  if (raw === null || raw === undefined || raw === '') return '';
+  if (typeof raw !== 'string') throw new Error('invalid_argument: ' + n + '번 바로가기가 올바르지 않아요');
+  var bar = raw.indexOf('|');
+  if (bar < 0) throw new Error('invalid_argument: ' + n + '번 바로가기는 "이름 | 주소" 모양이어야 해요');
+  var label = raw.slice(0, bar).trim(), target = raw.slice(bar + 1).trim();
+  if (!label && !target) return '';
+  if (!label) throw new Error('invalid_argument: ' + n + '번 바로가기의 이름을 적어 주세요');
+  if (!target) throw new Error('invalid_argument: ' + n + '번 바로가기의 주소를 적어 주세요');
+  if (label.length > 79 || /[|\r\n]/.test(label)) throw new Error('invalid_argument: ' + n + '번 이름은 79자까지, | 없이 적어 주세요');
+  if (target.length > 2047) throw new Error('invalid_argument: ' + n + '번 주소는 2,047자까지예요');
+  /* what the PC accepts (config.c secretary_shortcut_valid): the Claude app, or an http(s) address without spaces,
+     quotes or backslashes */
+  if (!/^claude$/i.test(target) && !/^https?:\/\/[^\s"\\\x00-\x20]+$/i.test(target))
+    throw new Error('invalid_argument: ' + n + '번 주소는 https:// 로 시작하는 웹 주소(또는 claude)여야 해요');
+  return label + ' | ' + target;
+}
+
+/* a clean `slots` map from the page's {"1": "label | target"} (or a whole document value with a `slots` map) */
+function slotsClean_(value) {
+  var map = value && typeof value === 'object' && value.slots && typeof value.slots === 'object' ? value.slots : value;
+  if (!map || typeof map !== 'object' || Array.isArray(map)) throw new Error('invalid_argument: 바로가기 목록이 올바르지 않아요');
+  var out = {};
+  Object.keys(map).forEach(function (k) {
+    if (!/^([1-9]|[12][0-9]|30)$/.test(k)) throw new Error('invalid_argument: 바로가기는 1~' + A.SLOTS_MAX + '번까지예요');
+    var line = slotLine_(k, map[k]);
+    if (line) out[k] = line;
+  });
+  return out;
+}
+
 /* ------------------------------------------------------------------ modules */
 
 /* Aimon's modules (docs/SERVER.md "Modules"): the account document `modules`, which every PC merges per key into
@@ -1304,6 +1364,9 @@ function petSettings_(aid) {
   return out;
 }
 
+/* the change number of the account's slots document (the web page reloads its list when it moves) */
+function slotsSeq_(aid) { var d = read_(docKey_(aid, 'slots')); return d ? Number(d.seq) || 0 : 0; }
+
 function status_(aid) {
   var now = Date.now(), acct = read_('a:' + aid), pres = presence_(aid), exp = Number(pres.exp) || 0, lv = level_(exp);
   var st = read_(docKey_(aid, 'stats')), sv = (st && st.value) || {}, stats = {}, spent = 0;
@@ -1324,6 +1387,7 @@ function status_(aid) {
       Number(pres.lease) > now, parked: !!pres.parked },
     modules: modules_(aid),
     petSettings: petSettings_(aid),
+    slotsSeq: slotsSeq_(aid),
     aimon: activePet_(aid),
     devices: devices
   };
@@ -1449,6 +1513,29 @@ var WEB_ = {
       write_(docKey_(s.a, 'pet'), { seq: n, value: val, at: Date.now(), by: 'web' });
     });
     return status_(s.a);
+  },
+
+  /* the 바로가기 document for the page's editor: {seq, value: {slots, updated, by, v} | null} */
+  slots: function (token) {
+    var d = read_(docKey_(webSession_(token).a, 'slots'));
+    return { seq: d ? Number(d.seq) || 0 : 0, value: d && d.value && typeof d.value === 'object' ? d.value : null };
+  },
+
+  /* writes the whole list: a = [slots map {"1": "label | target", ...}, baseSeq]. Only when nobody wrote the document
+     since baseSeq (else stored: false and the current document, like put); every device hears it through `wait`. */
+  setSlots: function (token, a) {
+    var s = webSession_(token), slots = slotsClean_(a[0]), base = a[1];
+    var value = { slots: slots, updated: Date.now(), by: 'web', v: 2 };
+    if (JSON.stringify(value).length > A.DOC_MAX)
+      throw new Error('invalid_argument: 바로가기가 너무 길어요. 일부를 지우거나 줄여 주세요 (문서 ' + A.DOC_MAX + '자까지)');
+    return locked_(function () {
+      var cur = read_(docKey_(s.a, 'slots'));
+      if (base !== undefined && base !== null && Number(base) !== Number(cur ? cur.seq : 0))
+        return { stored: false, seq: cur ? Number(cur.seq) || 0 : 0, value: cur && cur.value ? cur.value : null };
+      var n = bump_(s.a);
+      write_(docKey_(s.a, 'slots'), { seq: n, value: value, at: Date.now(), by: 'web' });
+      return { stored: true, seq: n, value: value };
+    });
   },
 
   /* runs item `id` of a device's published menu on that device (it long-polls and finds c-<device>) */

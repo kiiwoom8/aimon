@@ -603,13 +603,13 @@ typing capitals never triggers it. Set
 `shift_tap = 0` to turn this off. Drag the picture with the mouse or with mouse mode's left button (`a`
 held down, or `v` to grab and release). The grabbed pose keeps the character
 at its idle size. Click hints (`Alt+F` by default) also
-label the picture. Use `1`–`9` for a numbered shortcut. `Tab` and `Shift+Tab`
-move the visible selection through every shortcut and button. `Enter` or
+label the picture. Use `1`–`9` for the first nine shortcuts. The bubble shows eight rows at a time; a longer list (up to 30)
+scrolls with the mouse wheel, a finger or pen drag, or the arrow, `Page Up/Down`, `Home` and `End` keys, with a slim bar at the
+right. `Tab` and `Shift+Tab` move the visible selection through every shortcut and button (the list follows it). `Enter` or
 `Space` activates the selection, and `Esc` closes the bubble. `F11` leaves
 full screen in Claude.
 
-The bubble can add the page you are on as a shortcut, edit a numbered
-shortcut, pause or resume roaming, start or stop a screen recording, open 아이몬 웹 or 아이몬 계정, or quit.
+The bubble can add the page you are on as a shortcut, edit the shortcuts (**바로가기 편집** opens 아이몬 웹 → 설정 → 바로가기), pause or resume roaming, start or stop a screen recording, open 아이몬 웹 or 아이몬 계정, or quit.
 **이 페이지 추가** (add this page) appears when Chrome or
 Edge was in front and a slot is free: the page's address and the start of its
 title go into the first free slot. With more than one monitor, **다음 화면**
@@ -642,12 +642,6 @@ Sometimes she covers her eyes with a paw. She may
 stretch or groom after waking. Clicks, hints and Vim activity leave it asleep,
 and picking it up wakes it.
 It waves briefly when you quit Vim from the tray or the quit hotkey.
-
-The shortcut editor takes typing, but the mouse-mode key and the hint hotkey
-still work there: click hints label every control, so it can be reached with
-a hidden or keyboard-driven pointer. While it is active it stays above the
-character, a click inside it never lands on the character, and the pointer is
-not hidden.
 
 Open **Edit settings** from private PC settings and add or edit this section in `Aimon.ini`.
 To supply custom art, use an absolute path or a path relative to the INI.
@@ -701,7 +695,7 @@ sync_folder =
 2 = Wiki | https://z-app-514306.web.app/
 ```
 
-**Shared shortcuts.** Paired Aimon devices use the same nine slots. A PC keeps existing local slots on its first sync and fills empty slots from the account. Later edits, additions and removals sync per slot. An Android phone opens a shortcut in the app that owns its link when one is installed (YouTube, Claude...), bringing it forward, and otherwise in its browser, in the tab that shortcut opened last time instead of a new one.
+**Shared shortcuts.** Paired Aimon devices use the same 30 slots (the first nine open with `1`-`9` on the PC); edit them on **아이몬 웹 → 설정 → 바로가기** (the bubble's 바로가기 편집 opens it): a list with each site's icon, a handle to drag the order, a dialog for 이름 and 주소, and "n / 30" with the room left (all slots together must fit the server's 8,000-character document; the editor refuses a longer list with a message, and a PC whose merged slots the server refuses keeps its own, logs it once and tries again only after the slots change). A build that still writes only nine slots does not erase 10-30 (documents written by the new builds carry `v: 2`). A PC keeps existing local slots on its first sync and fills empty slots from the account. Later edits, additions and removals sync per slot. An Android phone opens a shortcut in the app that owns its link when one is installed (YouTube, Claude...), bringing it forward, and otherwise in its browser, in the tab that shortcut opened last time instead of a new one.
 
 **Shared pet settings.** `roam`, `play`, `smooth`, `react`, `animate` and `shift_tap` are the same on every device of the Aimon account: a change on one PC or phone (the bubble's 이동 멈춤 / 자유 이동, 아이몬 웹 → 설정, or `Aimon.ini`) reaches the others within seconds. A device that signs in to an account takes the account's settings.
 
@@ -715,7 +709,7 @@ when animation is off or she is not on screen).
 every touch goes through to the app below; when the keyboard goes she comes back with a small bounce (0.36 s). The
 summon orb fades out and back the same way.
 
-In addition, slots 1-9 are mirrored to `vim mouse shortcuts.ini` in
+In addition, slots 1-30 are mirrored to `vim mouse shortcuts.ini` in
 your Google Drive folder (Drive for desktop: `X:\My Drive`, `X:\내 드라이브` or
 `%USERPROFILE%\Google Drive`), so every PC with the same Google account has the
 same shortcuts, also after a reinstall or a fresh `Aimon.ini`. The newer of that
@@ -724,7 +718,7 @@ another synced folder (OneDrive, Dropbox); `off` turns it off. The Aimon server 
 current one. A `Aimon.ini` that still says `key_center = Enter` (the first
 default) is read as `0`.
 
-The slot number and label are editable. A target is `claude` for the Windows
+A target is `claude` for the Windows
 Claude app or an HTTP(S) URL. A web shortcut switches to the tab of the open
 Chrome or Edge that already shows its page, without typing into the browser:
 the active tab is recognised by its address, any other tab by the title it had
@@ -994,7 +988,7 @@ ones:
 
 Right-click Aimon or click the tray icon (or long-press the summon widget) for **아이몬을 이 PC로 소환**, **아이몬 웹 열기**, and **종료**. On an unsigned PC, opening the web entry offers device sign-in.
 
-Open **아이몬 웹 → 설정 → 내 기기** and open the PC's menu to use its device commands. The Vim controls and shortcut editors appear when Vim is enabled.
+Open **아이몬 웹 → 설정 → 내 기기** and open the PC's menu to use its device commands. The Vim controls and the text shortcut editor appear when Vim is enabled. The 바로가기 editor is on **설정 → 바로가기**.
 
 - Show click hints (with the configured hotkey)
 - Mouse mode (checked when on)
@@ -1296,6 +1290,7 @@ in Common Controls v6, per-monitor DPI and the supported Windows versions) and
 the version info. Regenerate the icon with `mingw32-make icon` after changing
 its drawing code. A GitHub Actions build check (`build.yml`) compiles 32-bit and
 64-bit with `-Werror` on every branch except `master` and on pull requests.
+`mingw32-make slots-test` builds `tools\slots_test.exe`, which checks the 30-slot config reading, in-place line saving and the Drive copy's `format = 2`.
 `mingw32-make shutdown-test` builds `tools\shutdown_test.exe`, which checks the
 scheduled shutdown's timing against a fake clock and never shuts down.
 `mingw32-make uiaccess` builds `vim-uiaccess.exe`, the UIAccess build (see

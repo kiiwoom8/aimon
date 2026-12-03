@@ -1044,8 +1044,7 @@ public class TailmonService extends Service {
         @Override public void action(int kind) {
             switch (kind) {
                 case PetBubble.EDIT:
-                    startActivity(new Intent(TailmonService.this, ShortcutsEditActivity.class)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+                    openApp("settings", "shortcuts");   // the editor is on the web page: 설정 -> 바로가기
                     break;
                 case PetBubble.ROAM: {
                     boolean on = !roaming();
@@ -1075,8 +1074,10 @@ public class TailmonService extends Service {
     };
 
     /** the app (the web page) at a tab: "" 내 아이몬, "settings" 설정 (the bubble's 아이몬 계정), ... */
-    private void openApp(String page) {
-        startActivity(new Intent(this, MainActivity.class).putExtra("page", page)
+    private void openApp(String page) { openApp(page, ""); }
+
+    private void openApp(String page, String section) {
+        startActivity(new Intent(this, MainActivity.class).putExtra("page", page).putExtra("section", section)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
     }
 

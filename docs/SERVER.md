@@ -95,7 +95,7 @@ Apps Script answers the POST with a redirect to `script.googleusercontent.com`; 
 | `grant` | email, coins, exp, note, ts, sig | `{coins, exp}`; no key: signed by the owner (support, tests; section Shop) |
 
 Documents are per account, 1-32 characters of `a-z 0-9 _ -`, at most 8,000 characters of JSON. In use: `slots`
-(`{slots: {"1": "label | target", ...}, updated, by}`, the 바로가기; Windows merges per slot, three-way, against
+(`{slots: {"1": "label | target", ... "30": ...}, updated, by, v}`, the 바로가기, keys 1-30; `v: 2` marks a writer that knows 10-30: a `put` of `slots` without `v >= 2` keeps the stored 10-30, so an old build cannot erase them; Windows merges per slot, three-way, against
 what it last synced); `pet` (since 2026-11-30: `{roam, play, smooth, react, animate, shift_tap, by}`, the pet's
 switches every device follows: 0/1, `animate` also -1 = follow Windows; the PC merges per key, three-way, and on its
 first sync with an account takes the account's values (a key its base record lacks also takes the account's value);
@@ -221,10 +221,10 @@ ones are removed when a new one starts) kept in the page's storage. The page cal
 `google.script.run`: `status` (level, EXP, coins, stats, points, power, PvP, presence, devices with their menus),
 `allocate` (stat, n), `shop`, `buy` (item, request id, price), `summon` (device), `command` (device, item),
 `setModules` (an object of `modules` keys: checked one by one, a hotkey must hold Ctrl, Alt or Win, only the given
-keys are written, so a key no PC wrote yet stays each PC's own), `setPet` (an object of `roam`, `play` 0/1: checked
+keys are written, so a key no PC wrote yet stays each PC's own), `slots` (-> `{seq, value}`) and `setSlots` (a map of keys "1".."30" to "label | target", baseSeq; writes `v: 2`; `{stored: false, seq, value}` when the document changed since baseSeq; refuses a document over 8,000 characters), `setPet` (an object of `roam`, `play` 0/1: checked
 one by one, only the given keys are written into `pet`, the PCs' own keys stay; `size` is refused, each device keeps its
 own), `aimons` (the account's Aimons), `select` (id),
-`adminSet` (id, form) and `name` (id, name), `adminAdd` (line, form, name) for an admin, `logout`. `status` also gives `modules`, the
+`adminSet` (id, form) and `name` (id, name), `adminAdd` (line, form, name) for an admin, `logout`. `status` also gives `slotsSeq`, `modules`, the
 document with the defaults filled in, `petSettings` (`{roam, play}` of `pet` with the defaults), and `aimon`, the active pet.
 The page has five tabs (2026-12-03): 내 아이몬 (`home`), 상점 (`shop`), PvP (`pvp`), 모듈 (`community`), 설정 (`settings`);
 `#p=<tab>` opens one, so `#c=<code>&p=shop` opens the shop (the PC's 아이몬 계정 -> 상점). The Android app shows this page as its only screen (docs/ANDROID.md) and adds 설정 -> 이 폰 through its AimonApp bridge.

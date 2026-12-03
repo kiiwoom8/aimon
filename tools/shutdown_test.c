@@ -173,7 +173,7 @@ static void test_parsing(void)
 
     wprintf(L"vim.ini settings\n");
     {
-        Config c;
+        static Config c;   // 200 KB: never on the stack
         int    sec = SEC_GENERAL;
         WCHAR  l1[] = L"shutdown_at = 23:30";
         WCHAR  l2[] = L"shutdown_warning = 900";

@@ -28,10 +28,6 @@ public class PetTest {
     }
 
     @Test public void slotsAreWrittenAsThePcReadsThem() {
-        assertEquals("Mail | https://mail.google.com/", ShortcutsEditActivity.slotValue(" Mail ", " https://mail.google.com/ "));
-        assertEquals("a b | x", ShortcutsEditActivity.slotValue("a|b", "x"));
-        assertEquals("", ShortcutsEditActivity.slotValue(" ", ""));
-        assertNull(ShortcutsEditActivity.slotValue("Mail", ""));
         assertEquals("example.org", ShareActivity.label(null, android.net.Uri.parse("https://www.example.org/a")));
         assertEquals("A B", ShareActivity.label(" A |  B ", android.net.Uri.parse("https://example.org/")));
     }
