@@ -44,8 +44,9 @@
 #define INTERNET_FLAG_NO_UI 0x00000200
 #endif
 
-#define UPDATE_URL    L"https://github.com/kiiwoom8/aimon/releases/latest/download/Aimon.exe"
-#define STAMP_URL     L"https://github.com/kiiwoom8/aimon/releases/latest/download/Aimon.exe.sha256"
+// The stamp and the exe come from the same host: the first of AIMON_RELEASE_BASES (common.h) whose stamp answers.
+static const WCHAR *const g_hosts[AIMON_RELEASE_HOSTS] = AIMON_RELEASE_BASES;
+static volatile LONG g_host;        // the host whose stamp the last check read; download() fetches its Aimon.exe
 #ifndef AIMON_BUILD_TIME
 #define AIMON_BUILD_TIME 0    // the build's commit time (Makefile); 0 = unknown: any other release is newer
 #endif
@@ -213,7 +214,11 @@ static BOOL download(void)
     DWORD     status = 0, expected = 0, total = 0, len;
     WCHAR     why[256];
     BYTE      buf[16384];
+    WCHAR     exe_url[256];
     BOOL      ok = FALSE;
+
+    _snwprintf(exe_url, 255, L"%lsAimon.exe", g_hosts[InterlockedCompareExchange(&g_host, 0, 0)]);
+    exe_url[255] = 0;
 
     net = InternetOpenW(L"Aimon/" VIM_VERSION_STR,
                         INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
@@ -230,7 +235,7 @@ static BOOL download(void)
                        sizeof(timeout));
 
     // GitHub redirects to its download host; WinINet follows that itself.
-    url = InternetOpenUrlW(net, UPDATE_URL, NULL, 0,
+    url = InternetOpenUrlW(net, exe_url, NULL, 0,
                            INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE |
                                INTERNET_FLAG_PRAGMA_NOCACHE |
                                INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI,
@@ -359,17 +364,30 @@ static int stamp_check(char sha[65])
     }
     InternetSetOptionW(net, INTERNET_OPTION_CONNECT_TIMEOUT, &timeout, sizeof(timeout));
     InternetSetOptionW(net, INTERNET_OPTION_RECEIVE_TIMEOUT, &timeout, sizeof(timeout));
-    url = InternetOpenUrlW(net, STAMP_URL, NULL, 0, INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE |
-                           INTERNET_FLAG_PRAGMA_NOCACHE | INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI, 0);
-    if (!url) {
-        error_text(GetLastError(), why, 256);
-        set_error(L"GitHub에 연결하지 못했어요: %s", why);
-        goto done;
-    }
-    if (!HttpQueryInfoW(url, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &status, &len, NULL) || status != 200) {
+    for (i = 0; i < AIMON_RELEASE_HOSTS; ++i) {     // the first host that answers; the last one's failure is shown
+        WCHAR stamp_url[256];
+        _snwprintf(stamp_url, 255, L"%lsAimon.exe.sha256", g_hosts[i]);
+        stamp_url[255] = 0;
+        status = 0;
+        len = sizeof(status);
+        url = InternetOpenUrlW(net, stamp_url, NULL, 0, INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE |
+                               INTERNET_FLAG_PRAGMA_NOCACHE | INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI, 0);
+        if (!url) {
+            error_text(GetLastError(), why, 256);
+            set_error(L"GitHub에 연결하지 못했어요: %s", why);
+            continue;
+        }
+        if (HttpQueryInfoW(url, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &status, &len, NULL) && status == 200)
+            break;
         set_error(L"GitHub이 릴리스 정보 대신 %lu로 답했어요", status);
-        goto done;
+        InternetCloseHandle(url);
+        url = NULL;
     }
+    if (!url)
+        goto done;
+    InterlockedExchange(&g_host, i);
+    if (i > 0)
+        app_log(L"update: %s answered", g_hosts[i]);
     while (n < sizeof(text) - 1 && InternetReadFile(url, text + n, (DWORD)(sizeof(text) - 1 - n), &got) && got) n += got;
     text[n] = 0;
     for (i = 0; i < 64; ++i) {
@@ -626,7 +644,7 @@ void update_start(void)
         return;
     }
     g_error[0] = L'\0';
-    app_log(L"update: checking %s", STAMP_URL);
+    app_log(L"update: checking %s", g_hosts[0]);
     set_state(UST_CHECKING);
     thread = CreateThread(NULL, 0, update_worker, NULL, 0, NULL);
     if (!thread) {

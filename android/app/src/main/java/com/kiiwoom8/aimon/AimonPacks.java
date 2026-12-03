@@ -20,7 +20,8 @@ import java.util.Iterator;
 
 /* A form's animation pack, fetched on demand from the rolling `latest` release (docs/SPECIES.md 8).
    Nyamo's pack stays bundled in the APK; any other form's is downloaded once:
-     https://github.com/kiiwoom8/aimon/releases/latest/download/<file>
+     https://github.com/kiiwoom8/aimon-releases/releases/latest/download/<file>
+   (BASES: that host first, then kiiwoom8/aimon, which can then go private; 2026-12-03)
    where <file> is <form>-z.vtm and <form>.clips (the phone's zlib pack) plus packs.json =
    {form: {line, stage, vtm, z, clips, bytes}} written by tools/aimon_packs_manifest.py. The pack is cached in
    filesDir/packs, verified against packs.json's sha256, written to a temp file and renamed. A form with no pack
@@ -29,7 +30,9 @@ import java.util.Iterator;
 final class AimonPacks {
     private AimonPacks() {}
 
-    static final String BASE = "https://github.com/kiiwoom8/aimon/releases/latest/download/";
+    static final String[] BASES = {
+            "https://github.com/kiiwoom8/aimon-releases/releases/latest/download/",
+            "https://github.com/kiiwoom8/aimon/releases/latest/download/"};
     private static final String TAG = "AimonPacks";
     private static final long MAX_BYTES = 96L * 1024 * 1024;
 
@@ -82,7 +85,7 @@ final class AimonPacks {
     private static JSONObject manifest(Context c) {
         File file = new File(dir(c), "packs.json");
         try {
-            byte[] fresh = get(BASE + "packs.json", 2 * 1024 * 1024);
+            byte[] fresh = release("packs.json", 2 * 1024 * 1024);
             writeAtomic(file, fresh);
             return new JSONObject(new String(fresh, StandardCharsets.UTF_8));
         } catch (Exception e) {
@@ -114,10 +117,19 @@ final class AimonPacks {
         File out = new File(dir(c), name);
         if (out.exists() && (sha.isEmpty() || sha.equalsIgnoreCase(sha256(out)))) return;   // cached and good
         if (sha.isEmpty()) throw new IOException("no hash for " + name);
-        byte[] data = get(BASE + name, MAX_BYTES);
+        byte[] data = release(name, MAX_BYTES);
         String got = shaHex(data);
         if (!sha.equalsIgnoreCase(got)) throw new IOException(name + " sha256 mismatch");
         writeAtomic(out, data);
+    }
+
+    /** A release file from the first host in BASES that has it (packs are checked against packs.json's sha256). */
+    private static byte[] release(String name, long max) throws IOException {
+        IOException last = null;
+        for (String b : BASES) {
+            try { return get(b + name, max); } catch (IOException e) { last = e; }
+        }
+        throw last;
     }
 
     private static byte[] get(String url, long max) throws IOException {

@@ -3556,6 +3556,26 @@ Kim: "1. add effect on aimon size change 2. set aimon's size change into the dev
   cancelled by hand: the dump has `timeout 60` and the job `timeout-minutes: 40`. Lesson: a platform behaviour Claude
   cannot run here (no Android SDK on the PC) gets a real-device test in the same push, and the test is what decides.
 
+### The public release mirror, so this repository can go private (2026-12-03)
+
+- Kim asked to make kiiwoom8/aimon private. Every download is anonymous from this repository's Releases (the PC's
+  silent update, the phone's update, the form packs on both, the web page's pet pictures from raw.githubusercontent
+  and the install links), and a private repository's release files need a GitHub login, so going private now would
+  stop every installed copy from updating, for good.
+- The public repository kiiwoom8/aimon-releases (created 2026-12-03) now gets every release: `tools/mirror_release.sh`
+  runs at the end of `release.yml` (`latest` or the `v*` tag: Aimon.exe, its stamp, build.bat, the zip, the packs;
+  not vim.exe, whose updaters know only this repository) and `android.yml` (`android-latest`: Aimon.apk,
+  version.json), and copies the web page's pet pictures (`species/<line>/art/<form>/hubs/sit@4x.png`,
+  `reference@4x.png`) into its `main`. It needs the Actions secret `RELEASES_TOKEN` (a fine-grained token for
+  aimon-releases only, Contents read and write); without it the step warns and skips, with it a failure fails the run.
+- Clients read aimon-releases first and fall back to this repository: `AIMON_RELEASE_BASES` in `common.h` (`update.c`
+  reads the stamp from the first host that answers and the exe from the same host; `aimon_packs.c` `release_get`),
+  `Updater.BASES` (version.json and Aimon.apk from the same host) and `AimonPacks.BASES` on the phone, `RAWS` in
+  `server/web.html` (`petUrls` lists the new pictures first). Every file is checked against its sha256, so a stale
+  mirror cannot install the wrong file.
+- Going private is safe only once every PC and phone runs a build with the fallback: an older build knows only this
+  repository's URLs. Going private also moves Actions to the plan's private-repository minutes.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3774,6 +3794,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 176 | This commit | 12-03 | Aimon | The PC's update panel: 설정 → 이 PC on the web page (build, last check, 업데이트 확인 / 지금 설치) from the menu document's `app` (`update_menu_json`); `code` answers `here`; 업데이트 확인 checks the stamp first and installs at once, no message boxes, Korean texts; silent check hourly | Kim: "implement auto update and update panel on pc too just like mobile" |
 | 177 | This commit | 12-03 | Aimon | Her size is each device's own: `pet.size` gone (`zsync.c` six keys, `PET_DEFAULTS_` roam/play, `setPet` refuses size), PC 크기 menu (`IDM_SIZE_1`) + `size` in `tray_menu_json`, phone prefs + `AimonApp.setSize`, the page's 이 PC / 이 폰 rows; size-change effect (ease-out-back about her feet, white pulse; `secretary.c` `start_resize`, `TailmonBrain.resize`); phone: `KeyboardWatch` hides her while typing (shrink + fade, pass-through, bounce back), the orb too; `PetTest.sizeChangeAndTypingPlayTheirEffects`, `KeyboardTest` | Kim: "add effect on aimon size change", "set aimon's size change into the device's setting, rather than whole", "on mobile, disable aimon with effect on typing" |
 | 178 | This commit | 12-03 | Aimon | `KeyboardWatch`: `FLAG_ALT_FOCUSABLE_IM` puts the column behind the keyboard (above it, an overlay gets no keyboard insets or resize); `KeyboardTest` also checks the field keeps the keyboard's input; Android CI: `timeout 60` on the failure dump, `timeout-minutes: 40` | CI run 54 on cb6a7fe: "the watch saw the keyboard come" failed, then the job hung on "waiting for device" |
+| 179 | This commit | 12-03 | Aimon | Public release mirror kiiwoom8/aimon-releases: `tools/mirror_release.sh` in `release.yml` and `android.yml` (secret `RELEASES_TOKEN`, skipped with a warning without it), pet pictures into its `main`; PC (`AIMON_RELEASE_BASES`: `update.c`, `aimon_packs.c`), phone (`Updater.BASES`, `AimonPacks.BASES`) and web page (`RAWS`) read it first and fall back to kiiwoom8/aimon | Kim: "is it okay to change aimon repo into private? if update is fine, change" (it was not: every download is anonymous from this repository) |
 
 ## 5. Lessons learned: rules not to break
 
@@ -5252,8 +5273,9 @@ fakes, so it reaches the statics and never shuts down.
 
 ### Self-update
 
-`update.c`: the download URL (`UPDATE_URL`, the rolling `latest` release that
-`release.yml` publishes), the stamp (`STAMP_URL`, `stamp_check`), the worker
+`update.c`: the release hosts (`AIMON_RELEASE_BASES` in `common.h`: the public mirror
+kiiwoom8/aimon-releases, then this repository; `release.yml` publishes to both through
+`tools/mirror_release.sh`), the stamp (`stamp_check`, which also picks the host `download` uses), the worker
 (`update_worker`: stamp, then `download`, `check_download`, the hash), and the
 swap and restart on the main thread (`install_and_restart`). Every outcome sets
 the state (`UST_*`, `state_line`) that `update_menu_json` publishes for the web

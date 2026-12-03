@@ -1273,6 +1273,16 @@ and falls back to calling `gcc` directly. Every push to `master` rebuilds
 [latest release](https://github.com/kiiwoom8/aimon/releases/latest); pushing a `v*`
 tag publishes a versioned release.
 
+### Releases and the public mirror
+
+Every release is also published to the public repository
+[kiiwoom8/aimon-releases](https://github.com/kiiwoom8/aimon-releases) (`tools/mirror_release.sh`, at the end of
+`release.yml` and `android.yml`), with the web page's pet pictures in its `main`. The PC, the phone and the web page
+read it first and fall back to this repository, so this repository can become private once every installed copy has
+updated past 2026-12-03. The mirror needs the Actions secret `RELEASES_TOKEN`: a fine-grained personal access token
+for kiiwoom8/aimon-releases only with Contents read and write. Without it the release still publishes here and the
+mirror step only warns.
+
 The build uses `-std=gnu11` and `-mwindows`. The version lives in `version.h`;
 `vim.rc` embeds the icon (`vim.ico`), the manifest (`vim.manifest`, which brings
 in Common Controls v6, per-monitor DPI and the supported Windows versions) and

@@ -94,3 +94,8 @@ jobs:
           else
             gh release create android-latest Aimon.apk version.json --target "$GITHUB_SHA" --title "Aimon Android 1.$GITHUB_RUN_NUMBER" --notes "$notes" --latest=false
           fi
+      # The public mirror the app reads first (Updater.java BASES, tools/mirror_release.sh)
+      - name: Mirror to kiiwoom8/aimon-releases
+        env:
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: bash tools/mirror_release.sh release android-latest "Aimon Android 1.$GITHUB_RUN_NUMBER" false Aimon.apk version.json

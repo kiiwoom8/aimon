@@ -864,11 +864,18 @@ function petLine(a) {
   return parts.filter(Boolean).join(' · ');
 }
 /* a pet's picture: its sit pose, else its reference; an egg (no sit pose) or a missing picture shows an icon */
-var RAW = 'https://raw.githubusercontent.com/kiiwoom8/aimon/master/assets/species/';
+/* kiiwoom8/aimon-releases (public; release.yml mirrors these pictures there) first, then kiiwoom8/aimon (2026-12-03) */
+var RAWS = ['https://raw.githubusercontent.com/kiiwoom8/aimon-releases/main/species/',
+            'https://raw.githubusercontent.com/kiiwoom8/aimon/master/assets/species/'];
 function petUrls(a) {
   if (!a || !a.line || !a.form) return [];
-  var base = RAW + encodeURIComponent(a.line) + '/art/' + encodeURIComponent(a.form);
-  return (a.stage === 0 ? [] : [base + '/hubs/sit%404x.png']).concat([base + '/reference%404x.png']);
+  var urls = [];
+  RAWS.forEach(function (raw) {
+    var base = raw + encodeURIComponent(a.line) + '/art/' + encodeURIComponent(a.form);
+    if (a.stage !== 0) urls.push(base + '/hubs/sit%404x.png');
+    urls.push(base + '/reference%404x.png');
+  });
+  return urls;
 }
 function petImg(a) {
   var u = petUrls(a);

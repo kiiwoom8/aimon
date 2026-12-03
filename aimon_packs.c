@@ -1,7 +1,8 @@
 // aimon_packs.c - a form's animation pack fetched from the rolling `latest` release on demand (docs/SPECIES.md 8).
 //
 // Nyamo's pack stays in the exe (rim.rc). Any other form's pack is downloaded once:
-//   https://github.com/kiiwoom8/aimon/releases/latest/download/<file>
+//   https://github.com/kiiwoom8/aimon-releases/releases/latest/download/<file>
+// (AIMON_RELEASE_BASES in common.h: that host first, then kiiwoom8/aimon; 2026-12-03)
 // where <file> is <form>.vtm and <form>.clips (PC; the phone takes <form>-z.vtm), plus packs.json =
 // {form: {line, stage, vtm: sha256, z: sha256, clips: sha256, bytes}} written by tools/aimon_packs_manifest.py.
 // The pack is cached in %APPDATA%\Aimon\packs, verified against packs.json's sha256, written to a temp file and
@@ -21,7 +22,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define PACKS_BASE     L"https://github.com/kiiwoom8/aimon/releases/latest/download/"
 #define PACKS_TIMEOUT  30000
 #define PACKS_RETRY_MS (10 * 60 * 1000)   // a failed download is tried again this soon, at most
 #define PACKS_RECHECK_MS (30 * 60 * 1000) // a form shown as its line's fallback looks for its own pack again this often
@@ -416,6 +416,20 @@ static BOOL http_get(const WCHAR *url, void **out, size_t *out_len, size_t max)
     return TRUE;
 }
 
+// A release file (`name`, e.g. packs.json) from the first host in AIMON_RELEASE_BASES that has it.
+static BOOL release_get(const WCHAR *name, void **out, size_t *out_len, size_t max)
+{
+    static const WCHAR *const bases[AIMON_RELEASE_HOSTS] = AIMON_RELEASE_BASES;
+    WCHAR url[512];
+    int i;
+    for (i = 0; i < AIMON_RELEASE_HOSTS; ++i) {
+        _snwprintf(url, 512, L"%ls%ls", bases[i], name);
+        url[511] = 0;
+        if (http_get(url, out, out_len, max)) return TRUE;
+    }
+    return FALSE;
+}
+
 // ---------------------------------------------------------------------------
 // Worker: resolve the form, then read or download and verify its pack
 
@@ -445,7 +459,7 @@ static void *cached_verified(const char *name, const char *sha, size_t *len)
 // Downloads `name` from the release, verifies it against `sha`, caches it, returns the bytes.
 static void *fetch_verified(const char *name, const char *sha, size_t *len, char *why, int cch)
 {
-    WCHAR url[512], path[MAX_PATH], wname[128];
+    WCHAR path[MAX_PATH], wname[128];
     void *buf = NULL;
     size_t n = 0;
     char hex[65];
@@ -453,9 +467,7 @@ static void *fetch_verified(const char *name, const char *sha, size_t *len, char
     buf = cached_verified(name, sha, len);
     if (buf) return buf;
     if (MultiByteToWideChar(CP_UTF8, 0, name, -1, wname, 128) <= 0) return NULL;
-    _snwprintf(url, 512, L"%ls%ls", PACKS_BASE, wname);
-    url[511] = 0;
-    if (!http_get(url, &buf, &n, PACKS_MAX_BYTES)) {
+    if (!release_get(wname, &buf, &n, PACKS_MAX_BYTES)) {
         snprintf(why, cch, "download %s failed", name);
         return NULL;
     }
@@ -497,12 +509,10 @@ static DWORD WINAPI pack_worker(LPVOID param)
 
     // packs.json is small and changes when a line is released: fetch it, fall back to the cached copy.
     {
-        WCHAR url[512], path[MAX_PATH];
+        WCHAR path[MAX_PATH];
         void *fresh = NULL;
         size_t fresh_len = 0;
-        _snwprintf(url, 512, L"%lspacks.json", PACKS_BASE);
-        url[511] = 0;
-        if (http_get(url, &fresh, &fresh_len, MANIFEST_MAX_BYTES)) {
+        if (release_get(L"packs.json", &fresh, &fresh_len, MANIFEST_MAX_BYTES)) {
             man = fresh;
             man_len = fresh_len;
             if (cache_path("packs.json", path, MAX_PATH)) write_atomic(path, man, man_len);

@@ -27,7 +27,7 @@ import java.net.URL;
 import java.security.MessageDigest;
 
 /* Self-update (docs/ANDROID.md, Updates). CI publishes Aimon.apk and version.json {versionCode, sha256, size} on the
-   public android-latest release. check() reads version.json; a higher versionCode is downloaded to the cache,
+   public android-latest release (BASES). check() reads version.json; a higher versionCode is downloaded to the cache,
    checked (SHA-256, package name, version) and handed to Android's PackageInstaller. The first update asks once
    for "install unknown apps" for Aimon; on Android 12+ every update after that installs without a dialog, because
    Aimon updates itself and declares UPDATE_PACKAGES_WITHOUT_USER_ACTION (without that permission Android asks
@@ -37,7 +37,11 @@ import java.security.MessageDigest;
 final class Updater {
     private Updater() {}
 
-    static final String BASE = "https://github.com/kiiwoom8/aimon/releases/download/android-latest/";
+    /* the public kiiwoom8/aimon-releases first, then kiiwoom8/aimon, which can then go private (an old app knows
+       only the second; 2026-12-03). version.json and Aimon.apk come from the same host. */
+    static final String[] BASES = {
+            "https://github.com/kiiwoom8/aimon-releases/releases/download/android-latest/",
+            "https://github.com/kiiwoom8/aimon/releases/download/android-latest/"};
     private static final String CHANNEL = "update";
     private static final int NOTE_ID = 7302;
     static final long EVERY_MS = 6 * 3600_000L;
@@ -56,12 +60,18 @@ final class Updater {
         if (!force && now - prefs(c).getLong("checked", 0) < EVERY_MS) return "";
         prefs(c).edit().putLong("checked", now).apply();
         try {
-            JSONObject v = new JSONObject(new String(get(BASE + "version.json", 64 * 1024), "UTF-8"));
+            String base = null;
+            byte[] json = null;
+            for (String b : BASES) {
+                try { json = get(b + "version.json", 64 * 1024); base = b; break; }
+                catch (IOException e) { if (b.equals(BASES[BASES.length - 1])) throw e; }
+            }
+            JSONObject v = new JSONObject(new String(json, "UTF-8"));
             long latest = v.getLong("versionCode"), mine = installed(c);
             if (latest <= mine) return "최신 버전이에요 (1." + mine + ")";
             String sha = v.getString("sha256").toLowerCase();
             File f = file(c);
-            if (!(f.exists() && sha.equals(sha256(f)))) download(BASE + "Aimon.apk", f, v.optLong("size", 0));
+            if (!(f.exists() && sha.equals(sha256(f)))) download(base + "Aimon.apk", f, v.optLong("size", 0));
             if (!sha.equals(sha256(f))) { f.delete(); return "업데이트 파일이 손상됐어요. 나중에 다시 시도해요."; }
             return install(c, latest);
         } catch (Exception e) {
