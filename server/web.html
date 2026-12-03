@@ -160,6 +160,12 @@
   .aim.cur .thumb::after { content:""; position:absolute; inset:0; border-radius:inherit; box-shadow:inset 0 0 0 2px var(--acc); pointer-events:none; }
   .aim .mini { display:flex; align-items:center; gap:8px; margin-top:4px; }
   .aim .mini .bar { flex:1; max-width:160px; height:4px; }
+  /* a degenerated Aimon (docs/SPECIES.md 4.3): what happened, the progress and what to do */
+  .degen { margin-top:8px; padding:8px 10px; border-radius:10px; background:color-mix(in srgb, var(--gold) 14%, transparent); font-size:13px; }
+  .degen b { display:block; }
+  .degen .steps { display:flex; gap:12px; margin-top:2px; font-variant-numeric:tabular-nums; }
+  .fight { margin-top:12px; font-size:14px; line-height:1.6; }
+  .fight .res { font-size:18px; font-weight:800; }
   .admin { margin-top:14px; padding-top:12px; border-top:1px dashed var(--line); }
   .admin select { width:auto; padding:6px 10px; }
   .addrow { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:10px; }
@@ -415,8 +421,12 @@
           <div class="rating"><div><div class="mute">레이팅</div><div class="big num" id="rating">-</div></div>
             <div style="padding-bottom:4px"><span class="chip num" id="record"></span></div></div>
         </div>
-        <div class="card empty"><span class="ms">emoji_events</span><h2 style="font-size:17px">배틀은 준비 중이에요</h2>
-          <p class="mute" style="max-width:340px">레이팅과 전적은 지금부터 기록돼요. 배틀이 열리면 여기서 상대를 찾고 결과를 볼 수 있어요.</p></div>
+        <section class="card" id="pvpCard">
+          <div class="card-head"><h2>연습 배틀</h2></div>
+          <p class="mute" style="margin:0 0 12px">나와 같은 레벨의 연습 상대와 싸워요. 승패와 진화는 서버가 정해요. 배틀 중 큰 진화를 하면 힘을 다 써서 아기로 돌아와요. 밥 3번과 4시간 휴식으로 돌아와요.</p>
+          <div class="toolbar"><button class="btn p" id="fightBtn">배틀 시작</button></div>
+          <div class="fight" id="fightOut" aria-live="polite"></div>
+        </section>
       </div>
     </section>
 
@@ -756,7 +766,7 @@ function render(s) {
   });
   stableHtml('stats', html);
   $('rating').textContent = s.pvp.rating;
-  $('record').textContent = s.pvp.wins + '승 ' + s.pvp.losses + '패';
+  $('record').textContent = s.pvp.wins + '승 ' + s.pvp.losses + '패' + (s.pvp.draws ? ' ' + s.pvp.draws + '무' : '');
   renderDevices(s);
   renderPc(s);
   $('modCard').hidden = !s.modules;   // a server from before the modules
@@ -1390,6 +1400,22 @@ document.addEventListener('error', function (e) {
   if (rest.length) { img.dataset.next = rest.slice(1).join(' '); img.src = rest[0]; }
   else img.outerHTML = icon(img.dataset.icon);
 }, true);
+/* 힘을 다 써서 아기로 돌아왔어요: the meals and the rest so far, and what to do (server: petView_ degen) */
+function hoursText(ms) { return String(Math.round(ms / 360000) / 10); }
+function degenBlock(a) {
+  var d = a.degen;
+  if (!d) return '';
+  return '<div class="degen"><b>힘을 다 써서 아기로 돌아왔어요</b><div class="steps"><span>밥 ' + d.meals + '/' + d.mealsNeed + '</span><span>휴식 ' +
+    hoursText(d.restMs) + '/' + hoursText(d.restNeedMs) + '시간</span></div><div class="faint">밥을 주고 쉬게 해 주세요 (돌아올 모습: ' +
+    esc(d.formName) + '). 배틀을 하면 휴식이 처음부터예요.</div></div>';
+}
+/* 밥 주기: one meal of the account's stock; waits for the pet to be hungry again (a meal counts every 20 minutes) */
+function feedButton(a, v) {
+  if (a.stage === 0) return '';
+  var wait = Math.ceil(Math.max(0, a.canFeedAt - v.now) / 60000);
+  return '<button class="btn sm" data-feed="' + esc(a.id) + '"' + (wait ? ' disabled title="' + wait + '분 뒤에 다시 줄 수 있어요"' : '') + '>' +
+    icon('restaurant') + '밥 주기 <span class="faint num">' + v.food + '</span></button>';
+}
 function renderAimons(v) {
   aimons = v;
   $('aimonCount').textContent = v.list.length + ' / ' + v.max;
@@ -1397,7 +1423,8 @@ function renderAimons(v) {
     if (a.id === v.active) $('petMeta').textContent = petLine(a);
   });
   var sig = JSON.stringify([v.active, v.list.map(function (a) {
-    return [a.id, a.form, a.stage, a.level, a.exp, a.hatchLeft, a.fixed, a.name]; })]);
+    return [a.id, a.form, a.stage, a.level, a.exp, a.hatchLeft, a.fixed, a.name, a.degen && [a.degen.meals, Math.floor(a.degen.restMs / 360000)],
+      Math.ceil(Math.max(0, a.canFeedAt - v.now) / 60000), a.fond]; }), v.food]);
   if (sig === aimonsKey) return;   // nothing changed: leave the open dropdowns alone (the page refreshes every 5 s)
   aimonsKey = sig;
   var h = '';
@@ -1407,11 +1434,13 @@ function renderAimons(v) {
       '<div class="row" style="gap:6px"><b class="ellipsis">' + esc(a.displayName || a.formName) + '</b>' +
       (here ? '<span class="chip acc">함께하는 중</span>' : '') + '</div>' +
       '<div class="faint ellipsis">' + esc(petLine(a)) + '</div>' +
+      degenBlock(a) +
       (a.stage === 0
         ? '<div class="mini faint">' + icon('egg') + '부화까지 ' + a.hatchLeft + '분 · 화면에 켜 두면 줄어요</div>'
         : '<div class="mini"><span class="faint num">Lv. ' + a.level + '</span><div class="bar"><i style="width:' +
           Math.min(100, Math.round(100 * a.into / Math.max(1, a.need))) + '%"></i></div></div>') +
       '</div><div class="row" style="gap:4px">' +
+      feedButton(a, v) +
       (a.name ? '<button class="btn sm ghost icon" data-rename="' + esc(a.id) + '" aria-label="이름 바꾸기">' + icon('edit') + '</button>'
               : '<button class="btn sm ghost" data-name="' + esc(a.id) + '">이름 짓기</button>') +
       (here ? '' : '<button class="btn sm p" data-select="' + esc(a.id) + '">데려오기</button>') + '</div></div>';
@@ -1462,6 +1491,7 @@ function renderShop(v) {
   var h = '';
   v.items.forEach(function (it) {
     h += '<div class="ware"><b>' + esc(it.name) + '</b><div class="mute">' + esc(it.desc) + '</div>' +
+      (it.id === 'food' ? '<div class="faint">가진 밥 ' + ((v.inventory && v.inventory.food) || 0) + '개</div>' : '') +
       (it.why ? '<div class="why">' + esc(it.why) + '</div>' : '') + '<div class="foot">' +
       (it.on ? '<button class="btn sm p" data-buy="' + esc(it.id) + '"' + (it.can ? '' : ' disabled') + '>' + icon('toll', 'fill') + it.price + '</button>'
              : '<span class="chip">' + icon('lock') + '준비 중</span>') + '</div></div>';
@@ -1603,6 +1633,29 @@ function menu(dev, items) {
   return h;
 }
 
+/* 연습 배틀: a new request id per battle, kept until the server answers (a retry after a lost connection is the same
+   battle, answered from the stored one); only the pet is sent, the server decides everything (server/Pvp.js battle_) */
+var fightReq = '';
+function fight(b) {
+  if (!fightReq) {
+    var r = new Uint8Array(12);
+    crypto.getRandomValues(r);
+    fightReq = 'w' + Array.prototype.map.call(r, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+  }
+  b.disabled = true; say('배틀 중…');
+  call('battle', ['', fightReq], function (v) {
+    fightReq = ''; b.disabled = false;
+    var evo = 0, hp = v.result.hp.a;
+    v.result.events.forEach(function (e) { if (e[2] === 'evolve_in' && e[1] === 'a') evo++; });
+    $('fightOut').innerHTML = '<div class="res">' + esc(v.text.split(' 큰 진화')[0]) + '</div>' +
+      '<div>' + (v.result.ms / 1000).toFixed(1) + '초 · 남은 체력 ' + hp[0] + '/' + hp[1] + (evo ? ' · 큰 진화 ' + evo + '번' : '') + '</div>' +
+      '<div>레이팅 ' + v.rating + ' (' + (v.ratingDelta >= 0 ? '+' : '') + v.ratingDelta + ')' + (v.coins ? ' · 코인 +' + v.coins : '') + '</div>' +
+      (v.degenerated ? '<div class="degen"><b>힘을 다 써서 아기로 돌아왔어요</b><div class="faint">내 아이몬에서 밥 주기와 휴식 진행을 볼 수 있어요.</div></div>' : '');
+    say(v.text);
+    aimonsKey = ''; shopKey = ''; refresh(); loadAimons(); loadShop();
+  }, function (e) { fightReq = ''; b.disabled = false; });
+}
+
 document.addEventListener('click', function (e) {
   var b = e.target.closest('button');
   if (!b || b.disabled) return;
@@ -1614,6 +1667,15 @@ document.addEventListener('click', function (e) {
       setTimeout(refresh, 2500); setTimeout(refresh, 8000);
     }, function () { b.disabled = false; });
   }
+  else if (b.dataset.feed) {
+    if (aimons && aimons.food < 1) { say('밥이 없어요. 상점에서 밥을 사 오세요.'); selectView('shop', true); return; }
+    b.disabled = true; say('밥을 주는 중…');
+    call('feed', [b.dataset.feed], function (v) {
+      aimonsKey = ''; renderAimons(v.aimons); heroKey = ''; refresh(); shopKey = ''; loadShop();
+      say(v.text);
+    }, function () { b.disabled = false; });
+  }
+  else if (b.id === 'fightBtn') { fight(b); }
   else if (b.dataset.name) { askFirstName(b.dataset.name); }
   else if (b.dataset.rename) { askRename(b.dataset.rename, true); }
   else if (b.dataset.select) {

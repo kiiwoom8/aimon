@@ -30,6 +30,6 @@ export function build() {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const file = path.join(root, 'server/Species.js'), text = build();
   if (process.argv.includes('--check')) {
-    if (!existsSync(file) || readFileSync(file, 'utf8') !== text) { console.error('server/Species.js is out of date: node tools/species_server.mjs'); process.exit(1); }
+    if (!existsSync(file) || readFileSync(file, 'utf8').split('\r\n').join('\n') !== text) { console.error('server/Species.js is out of date: node tools/species_server.mjs'); process.exit(1); }
   } else writeFileSync(file, text);
 }

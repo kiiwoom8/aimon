@@ -59,7 +59,7 @@ const fails = (fn, re, msg) => {
 const HOUR = 3600e3, MIN = 60e3;
 
 // ---------------------------------------------------------------- 0. the generated species file is current
-ok(build() === readFileSync(new URL('../server/Species.js', import.meta.url), 'utf8'), 'server/Species.js is out of date: node tools/species_server.mjs');
+ok(build() === readFileSync(new URL('../server/Species.js', import.meta.url), 'utf8').split('\r\n').join('\n'),'server/Species.js is out of date: node tools/species_server.mjs');
 
 // ---------------------------------------------------------------- 1. Battle.js: the baby fighter and the evolution count
 {
