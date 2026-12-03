@@ -4030,6 +4030,34 @@ other alert appears, it never closes until i click 닫기. set time limit so aft
   words say 아이몬 웹) and so the comments and scripts that say "web page". A card that waits for 닫기 forever is a bug in the card:
   its owners already watch "is it still shown", so closing by time needs no new message.
 
+### Parcels: Nyamo carries a file to another device (2026-12-04)
+
+Kim: "aimon is synced with any device. using this feature, i want to impelement file transfer module (for ex load up an image
+to nyamo then send to wanted device, then nyamo delivers that to the device with bag on her which means need new animations)".
+- **Server** (`server/Parcel.js`, docs/SERVER.md "Parcels"): `parcelSend`, `parcelReady`, `parcelCancel`, `parcelInbox`,
+  `parcelGet`, `parcelGot`; the `parcels` document (server only); rate limit `parcel`; 50 MB a file, 40 files and 1 GB a Korea
+  day, a day to take it. `parcelReady` with `carry` hands her to the receiving device (`handTo_` reason `parcel`, the presence
+  document names the parcel) when it runs; otherwise the file waits for it.
+- **VM** (`web/parcel.py`, `aimon-parcel.service`, Caddy `/parcel/*`): the bytes, under signed tickets from the server, kept
+  until taken or a day; served only as downloads. Deployed by `tools/deploy_web.sh`.
+- **Core**: `tm_core_parcel` phase 1 (she stops, puts the bag on and holds it; the leave teleports her out with it) and phase 2
+  on arrival (she takes it off). A form without `bag_on` / `bag_off` clips plays happy (an egg egg_wobble): no form has the
+  clips yet, so Nyamo is happy for now. `tools/species_sim.c` checks both phases.
+- **PC** (`aimon_parcel.c`): drop files on her or the bubble's 파일 보내기 (a picker, up to 10 files); one other device takes
+  them at once, several are a menu beside her. Received files go to Downloads\Aimon (never overwriting, marked as downloaded,
+  never opened), a card says so with 폴더에서 보기, or a tray balloon when she is elsewhere.
+- **Phone** (`Parcels.java`, `ParcelActivity.java`, `TailmonService`): the share sheet (아이몬으로 보내기; a share always asks
+  for the device, since any app may start the activity) and the bubble's 파일 보내기; received files go to Download/Aimon with
+  a card (열기) or a notification; an installer is only saved.
+- Privacy pages (three languages): sent files and how long they stay.
+- Checked: `tools/parcel_test.mjs` (58) and `tools/parcel_vm_test.py` (both in release.yml), every server test, i18n 3,388,
+  every PC source with `-Werror` (MinGW.org GCC 6.3) and the link, `species_sim` PASSED, the bubble preview (the new item and
+  the file card). Not checked: mingw-w64 (CI builds it), the Java (CI builds it), a real transfer between two devices.
+- Art: a design of Nyamo with a brown satchel and a gold star clasp was drawn in ChatGPT for Kim to approve (the identity
+  block allows no props, so the bag is Kim's call); the `bag_on` / `bag_off` clips follow from it through the ruler sheets.
+- Lesson: bulk bytes never go through Apps Script (6 MB requests, 30 executions): the server signs short tickets and the VM
+  holds the bytes. An exported share target must not act without a tap: any app can start it.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)

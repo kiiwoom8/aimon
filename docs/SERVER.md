@@ -784,7 +784,8 @@ docs/I18N.md is the full picture; the server's part:
 Kim 2026-12-04: "aimon is synced with any device. using this feature, i want to implement file transfer module (for ex load up
 an image to nyamo then send to wanted device, then nyamo delivers that to the device with bag on her)". A file goes from one
 device of an account to another, and the pet carries it there. Code: `server/Parcel.js` (one scope with `Code.js`), `web/parcel.py`
-(the VM, the bytes), the devices (PC `aimon_parcel.c`, phone `Parcels.java` / `TailmonService`), the core's `tm_core_parcel`.
+(the VM, the bytes), the devices (PC `aimon_parcel.c` with `tailmon_presence.c`'s `parcelReady` command; phone `Parcels.java`,
+`ParcelActivity.java` and `TailmonService`; README "파일 보내기", docs/ANDROID.md "Parcels"), the core's `tm_core_parcel`.
 - **The bytes never pass through Apps Script.** `parcelSend(to, name, size, mime)` (device API) checks the receiving device (another
   device of the account), the size (1 byte to 50 MB), the Korea day's 40 parcels / 1 GB and the rate limit `parcel`, cleans the name
   (no path, no `<>:"/\|?*` or control characters, no leading or trailing dots or spaces, no Windows device names, 120 characters
