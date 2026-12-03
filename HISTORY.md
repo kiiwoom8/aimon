@@ -3603,6 +3603,23 @@ Kim: "change pc and its tray icon as same with mobile icon"; "on both pc and pho
 - Checked: the PC build with `-Wall -Wextra` (MinGW.org GCC 6.3), no warnings; the page's inline script `node --check`.
   Not checked here: the tray icon's look on a real taskbar (the running copy was not replaced), Java (CI compiles it).
 
+### 키보드 잠금, a module of its own (2026-12-03)
+
+Kim: "separate vim and keyboard lock module". The keyboard lock (`lock_hotkey`, default Ctrl+Alt+L, Lock keyboard in
+the menus) no longer belongs to Vim.
+- `[modules] lock` (default 1, so nothing changes for current users) is its own switch: a key of the account document
+  `modules` (`zsync.c` `MOD_KEYS` 8 with `lock` last; a base record of seven numbers still reads, and the account's
+  value wins for the new key: `mod_base` `PET_UNSET` skips the local-change rule), `MODULE_DEFAULTS_` and
+  `moduleValue_` in `server/Code.js`, the web page's 모듈 tab (`MODS`, PC-only, hidden on a phone) and the PC's 모듈
+  submenu (`IDM_MOD_LOCK` 1036).
+- On: the hotkey locks and unlocks whether Vim is on, paused or off (`handle_hotkeys` checks it before the Vim-off
+  return, as the record hotkey). Off: the hotkey reaches the apps, `input_set_locked(TRUE)` is refused (tray, web
+  commands), and switching it off while locked unlocks at once (`input_vim_apply`, run on every settings reload).
+  Switching Vim off no longer unlocks. The menu's Lock keyboard item, the help window's row and the Alt-withhold rule
+  (`alt_hotkey_configured`) follow the module, not Vim. The phone ignores the key.
+- Checked: PC build `-Wall -Wextra` clean; `node --check` of `Code.js` and the page; `tools/build_web.py`;
+  `tools/pet_settings_test.mjs` (27 checks). Not checked: real keyboard behaviour with Vim off or paused.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3824,6 +3841,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 179 | This commit | 12-03 | Aimon | Public release mirror kiiwoom8/aimon-releases: `tools/mirror_release.sh` in `release.yml` and `android.yml` (secret `RELEASES_TOKEN`, skipped with a warning without it), pet pictures into its `main`; PC (`AIMON_RELEASE_BASES`: `update.c`, `aimon_packs.c`), phone (`Updater.BASES`, `AimonPacks.BASES`) and web page (`RAWS`) read it first and fall back to kiiwoom8/aimon | Kim: "is it okay to change aimon repo into private? if update is fine, change" (it was not: every download is anonymous from this repository) |
 | 180 | This commit | 12-03 | Aimon | Download links (README, docs/ANDROID.md, docs/SPECIES.md, build.bat, release notes) point at kiiwoom8/aimon-releases now that the mirror is live (secret `RELEASES_TOKEN` added, every file 200 without a login); `AIMON_RELEASE_BASES` back on two lines | Kim: "Do it in Chrome" (the token) |
 | 181 | This commit | 12-03 | Aimon | Tray icon = the app icon (blue dot for mouse mode, grey and faded for pause / lock); start with Windows on by default (`startup_default`, `StartupOff`, Task Manager's `StartupApproved` respected), 설정 → 이 PC / 이 폰 자동 실행 switches (`boot` in the menu document, prefs `boot`, `AimonApp.setBoot`) | Kim: "change pc and its tray icon as same with mobile icon", "on both pc and phone, implement as start app" |
+| 182 | 3c33bcf | 12-03 | Aimon | 키보드 잠금 is its own module (`[modules] lock`, `modules.lock`, `MOD_KEYS` 8, `IDM_MOD_LOCK`): its hotkey works with Vim off or paused; off = the hotkey passes and nothing locks | Kim: "separate vim and keyboard lock module" |
 
 ## 5. Lessons learned: rules not to break
 

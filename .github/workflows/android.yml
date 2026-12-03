@@ -74,6 +74,7 @@ jobs:
           unzip -p Aimon.apk assets/nyamo-z.vtm | cmp - assets/species/nyamo/pack/nyamo-z.vtm
           unzip -p Aimon.apk assets/nyamo.clips | cmp - assets/species/nyamo/pack/nyamo.clips
       - name: Publish Android without changing the Windows latest release
+        if: github.ref == 'refs/heads/master'   # a run on another branch only builds and tests
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -96,6 +97,7 @@ jobs:
           fi
       # The public mirror the app reads first (Updater.java BASES, tools/mirror_release.sh)
       - name: Mirror to kiiwoom8/aimon-releases
+        if: github.ref == 'refs/heads/master'   # a run on another branch only builds and tests
         env:
           RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: bash tools/mirror_release.sh release android-latest "Aimon Android 1.$GITHUB_RUN_NUMBER" false Aimon.apk version.json
