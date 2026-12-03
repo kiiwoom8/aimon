@@ -3677,6 +3677,16 @@ target's `summon`, the holder hearing it and calling `release`, the target heari
 - Lesson: the simulation found two races review had missed (a late `gone` after a failed summon, a stale `gone` after
   `cancel`): rules between devices get a randomized simulation against the real server code before they ship.
 
+### Android CI: the keyboard test's field launches again (2026-12-03)
+
+- The `Aimon Android` run after the relay merge failed only in `KeyboardTest.watchSeesTheKeyboardComeAndGo`: "Could
+  not launch activity". Its text-field activity was declared in `src/androidTest/AndroidManifest.xml`, which merges
+  into the test APK, while the test started it in the app's own process. It is now `TestFieldActivity` in
+  `android/app/src/debug/` (its own manifest, not exported), so it ships only in the debug APK the tests run against
+  and never in a release; the androidTest manifest is gone.
+- Lesson: an activity a test starts in the app under test belongs to the app's `debug` source set, not the androidTest
+  manifest.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3901,6 +3911,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 182 | 3c33bcf | 12-03 | Aimon | 키보드 잠금 is its own module (`[modules] lock`, `modules.lock`, `MOD_KEYS` 8, `IDM_MOD_LOCK`): its hotkey works with Vim off or paused; off = the hotkey passes and nothing locks | Kim: "separate vim and keyboard lock module" |
 | 183 | cf80b64 | 12-03 | Aimon | 30 shortcut slots (`v: 2`, the server keeps 10-30 from old builds), PC and phone bubbles scroll after 8 rows, one editor on the web page (설정 → 바로가기: drag to reorder, favicons, lazy saving; `slots` / `setSlots`); `secretary_editor.c` and `ShortcutsEditActivity` removed | Kim: "modernize edit shortcut menu", "increase shortcuts limit. let the list scrollable" |
 | 184 | e55e892 | 12-03 | Aimon | Fast device switching: relay on the Oracle VM (`web/relay.py`, `/relay/*`, per-account secret `relay`), holder leaves on the relay `summon`, target arrives on `gone`; Apps Script stays the authority; simulation `relay_rules_test.mjs` | Kim: "increase switching speed between devices (if it feels like immediate, the best)" |
+| 185 | This commit | 12-03 | Aimon | `KeyboardTest`'s field activity moved to the debug source set (`TestFieldActivity`), so the instrumentation test can launch it | Android CI failure after the relay merge |
 
 ## 5. Lessons learned: rules not to break
 

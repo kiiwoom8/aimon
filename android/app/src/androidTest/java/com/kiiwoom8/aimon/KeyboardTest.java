@@ -27,7 +27,7 @@ import static org.junit.Assume.assumeTrue;
 
 /* KeyboardWatch (2026-12-03: the pet steps aside while the user types) on a real Android: an app's text field takes
    the focus and shows the keyboard, the watch's overlay column must say "typing", and "done" when the keyboard goes.
-   The activity is the app's 바로가기 편집 (any app's field is the same to the watch: it never has the focus). When the
+   The activity is the debug build's TestFieldActivity (any app's field is the same to the watch: it never has the focus). When the
    emulator shows no on-screen keyboard at all (a hardware keyboard configured), the test is skipped, not failed. */
 @RunWith(AndroidJUnit4.class)
 public class KeyboardTest {
@@ -45,7 +45,7 @@ public class KeyboardTest {
         });
         Activity activity = null;
         try {
-            activity = test.startActivitySync(new Intent(test.getContext(), FieldActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            activity = test.startActivitySync(new Intent(c, TestFieldActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             Activity a = activity;
             test.waitForIdleSync();
             assertFalse("no keyboard yet", typing.get());
@@ -73,14 +73,6 @@ public class KeyboardTest {
         }
     }
 
-    /** a screen with one text field to type into (declared in the androidTest manifest; it stood in as the old shortcut editor) */
-    public static final class FieldActivity extends Activity {
-        @Override public void onCreate(android.os.Bundle state) {
-            super.onCreate(state);
-            getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-            setContentView(new EditText(this));
-        }
-    }
 
     private interface Check { boolean ok(); }
 

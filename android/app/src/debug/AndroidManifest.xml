@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug build only (the APK the emulator tests run against; the release APK has none of this): KeyboardTest's screen
+     with one text field. Instrumentation.startActivitySync starts only activities of the app under test, so it lives
+     here and not in the androidTest manifest (CI 2026-12-03: "Could not launch activity"). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name="com.kiiwoom8.aimon.TestFieldActivity" android:exported="false"/>
+    </application>
+</manifest>
