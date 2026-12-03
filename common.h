@@ -568,6 +568,7 @@ void aimon_packs_on_done(LPARAM lp);
 void aimon_packs_on_timer(void);               // PACK_TIMER: a retry after a failed download
 void secretary_dismiss(void);
 BOOL secretary_has_focus(void);
+UINT secretary_card_menu(HMENU menu, POINT at, HWND owner);   // a menu as a bubble-style card; returns the command or 0
 #define SECRETARY_PET_CLASS L"VimMouseSecretary"
 BOOL secretary_modifiers_down(void);   // actual Windows key state, outside hooks
 BOOL secretary_hint_target(const RECT *monitor, ClickTarget *target);

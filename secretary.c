@@ -5254,3 +5254,423 @@ BOOL secretary_presence_hidden(void)
 {
     return presence_hidden;
 }
+
+// ---------------------------------------------------------------------------
+// Card menus: the tray menu and the recorder's choice menu drawn like the bubble (a rounded card with a soft shadow, the
+// bubble's theme: dark or light, accent, High Contrast), instead of TrackPopupMenu. It walks an HMENU (text, "\taccel",
+// checked, grayed, separators, submenus), so any menu built for TrackPopupMenu can be shown. Modal: it runs its own
+// message loop (the pet and the hooks go on) and returns the chosen command id, or 0.
+#define CM_MAX 24
+#define CM_ITEM_H 34
+#define CM_SEP_H 9
+#define CM_PAD 6
+#define CM_SIDE 14           // the window's room for the shadow
+#define CM_TOP 8
+#define CM_BOTTOM 18
+#define CM_R 14
+
+typedef struct {
+    UINT id;
+    WCHAR text[96], accel[24];
+    WCHAR key;               // the "&x" mnemonic, upper case, 0 none
+    BOOL sep, off, checked;
+    HMENU sub;
+    int top, h;              // 96-dpi, inside the card
+} CardItem;
+
+typedef struct {
+    CardItem it[CM_MAX];
+    int n, w, h;             // card width and the list's height (96-dpi)
+    HWND wnd;
+    Canvas canvas;
+    UINT dpi;
+    int hover, focus, down;
+    BOOL focus_vis, done, quit, motion;
+    UINT result;
+    DWORD born;
+    POINT at;                // the window's origin (screen px)
+    HWND front;              // the foreground window when it opened
+} CardMenu;
+
+static void (*card_shot_hook)(CardMenu *);   // bubble_preview: draw and leave without showing
+static BOOL card_everything_closed;   // an outside click or Esc at the top: every open level goes
+#define CARD_CLASS L"AimonCardMenu"
+
+static void card_load(CardMenu *m, HMENU menu)
+{
+    int i, count = GetMenuItemCount(menu);
+    m->n = 0;
+    for (i = 0; i < count && m->n < CM_MAX; ++i) {
+        MENUITEMINFOW mii;
+        WCHAR raw[160], *tab, *from, *to;
+        CardItem *c = &m->it[m->n];
+        ZeroMemory(&mii, sizeof(mii));
+        mii.cbSize = sizeof(mii);
+        mii.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_ID | MIIM_SUBMENU | MIIM_STRING;
+        mii.dwTypeData = raw;
+        mii.cch = 159;
+        raw[0] = 0;
+        if (!GetMenuItemInfoW(menu, (UINT)i, TRUE, &mii)) continue;
+        ZeroMemory(c, sizeof(*c));
+        if (mii.fType & MFT_SEPARATOR) {
+            if (m->n == 0) continue;
+            c->sep = TRUE;
+            ++m->n;
+            continue;
+        }
+        raw[159] = 0;
+        tab = wcschr(raw, L'\t');
+        if (tab) { *tab++ = 0; lstrcpynW(c->accel, tab, 24); }
+        for (from = to = raw; *from; ++from) {   // "&x" marks the mnemonic, "&&" is an ampersand
+            if (*from == L'&' && from[1]) {
+                ++from;
+                if (*from != L'&' && !c->key) c->key = (WCHAR)towupper(*from);
+            }
+            *to++ = *from;
+        }
+        *to = 0;
+        lstrcpynW(c->text, raw, 96);
+        c->id = mii.wID;
+        c->sub = mii.hSubMenu;
+        c->off = (mii.fState & (MFS_GRAYED | MFS_DISABLED)) != 0;
+        c->checked = (mii.fState & MFS_CHECKED) != 0;
+        ++m->n;
+    }
+    while (m->n && m->it[m->n - 1].sep) --m->n;
+}
+
+static BOOL card_pickable(const CardMenu *m, int i)
+{
+    return i >= 0 && i < m->n && !m->it[i].sep && !m->it[i].off;
+}
+
+static void card_paint(CardMenu *m, BYTE opacity)
+{
+    GpGraphics *g = m->canvas.graphics;
+    GpSolidFill *brush;
+    UINT saved = dpi;
+    int i, right = CM_SIDE + m->w, bottom = CM_TOP + m->h + 2 * CM_PAD;
+    POINT at = m->at;
+    dpi = m->dpi;
+    GdipGraphicsClear(g, 0);
+    if (!bubble_fonts() || GdipCreateSolidFill(bt->surface, &brush) != Ok) goto done;
+    for (i = 10; i >= 1; --i)
+        fill96(g, brush, CM_SIDE - i * 0.8, CM_TOP + 3 - i * 0.4, right + i * 0.8, bottom + 2 + i * 1.0, CM_R + i * 0.8,
+               (ARGB)bt->shadow << 24);
+    fill96(g, brush, CM_SIDE, CM_TOP, right, bottom, CM_R, bt->surface);
+    stroke96(g, CM_SIDE, CM_TOP, right, bottom, CM_R, bt->hc ? 2 : 1, bt->line);
+    for (i = 0; i < m->n; ++i) {
+        const CardItem *c = &m->it[i];
+        double t = CM_TOP + CM_PAD + c->top, l = CM_SIDE + CM_PAD, r = right - CM_PAD, b = t + c->h;
+        BOOL lit = !c->sep && !c->off && (i == m->hover || (m->focus_vis && i == m->focus));
+        BOOL pressed = lit && i == m->down;
+        ARGB ink = c->off ? bt->ink3 : bt->ink;
+        if (c->sep) {
+            fill96(g, brush, l + 8, t + c->h / 2.0, r - 8, t + c->h / 2.0 + 1, 0.5, bt->line);
+            continue;
+        }
+        if (lit) {
+            fill96(g, brush, l, t + 1, r, b - 1, 9, bt->hc ? bt->acc : pressed ? bt->acc_soft : bt->press);
+            if (bt->hc) ink = bt->acc_ink;
+            if (m->focus_vis && i == m->focus) stroke96(g, l, t + 1, r, b - 1, 9, bt->hc ? 3 : 2, bt->hc ? bt->acc_ink : bt->acc);
+        }
+        if (c->checked) {
+            if (font_icon) text96(g, brush, font_icon, format_center, L"\xE73E", l + 4, t, 24, c->h, lit && bt->hc ? bt->acc_ink : bt->acc);
+            else text96(g, brush, font_strong, format_center, L"v", l + 4, t, 24, c->h, bt->acc);
+        }
+        text96(g, brush, font_row, format_left, c->text, l + 30, t, r - l - 30 - (c->accel[0] ? 70 : 0) - (c->sub ? 22 : 8), c->h, ink);
+        if (c->accel[0] && !c->sub)
+            text96(g, brush, font_small, format_left, c->accel, r - 8 - 62, t, 62, c->h, lit && bt->hc ? ink : bt->ink3);
+        if (c->sub) {
+            if (font_icon) text96(g, brush, font_icon, format_center, L"\xE76C", r - 26, t, 20, c->h, ink);
+            else text96(g, brush, font_strong, format_center, L">", r - 26, t, 20, c->h, ink);
+        }
+    }
+    GdipDeleteBrush((GpBrush *)brush);
+done:
+    dpi = saved;
+    present(m->wnd, &m->canvas, at, opacity);
+}
+
+static int card_item_at(const CardMenu *m, int x, int y)   // client px
+{
+    int i;
+    double sx = (double)x * 96.0 / m->dpi - CM_SIDE, sy = (double)y * 96.0 / m->dpi - CM_TOP - CM_PAD;
+    if (sx < CM_PAD || sx > m->w - CM_PAD) return -1;
+    for (i = 0; i < m->n; ++i)
+        if (sy >= m->it[i].top && sy < m->it[i].top + m->it[i].h) return card_pickable(m, i) ? i : -1;
+    return -1;
+}
+
+static UINT card_run(HMENU menu, POINT at, HWND owner, BOOL submenu, int level);
+
+// Choose item i: a command ends the menu; a submenu opens beside the card and returns what was chosen there.
+static void card_choose(CardMenu *m, int i, int level)
+{
+    CardItem *c = &m->it[i];
+    if (!card_pickable(m, i)) return;
+    if (c->sub) {
+        POINT sub_at = {m->at.x + MulDiv(CM_SIDE + m->w - 6, (int)m->dpi, 96),
+                        m->at.y + MulDiv(CM_TOP + CM_PAD + c->top - CM_PAD, (int)m->dpi, 96)};
+        UINT cmd;
+        m->focus_vis = TRUE;
+        card_paint(m, 255);
+        cmd = card_run(c->sub, sub_at, NULL, TRUE, level + 1);
+        SetCapture(m->wnd);
+        if (cmd || card_everything_closed) { m->result = cmd; m->done = TRUE; }
+        else card_paint(m, 255);
+        return;
+    }
+    bubble_sound(TONE_TAP);
+    m->result = c->id;
+    m->done = TRUE;
+}
+
+static void card_move(CardMenu *m, int step)
+{
+    int i = m->focus, tries;
+    for (tries = 0; tries < m->n; ++tries) {
+        i += step;
+        if (i < 0) i = m->n - 1;
+        if (i >= m->n) i = 0;
+        if (card_pickable(m, i)) { m->focus = i; break; }
+    }
+    m->focus_vis = TRUE;
+    m->hover = -1;
+    card_paint(m, 255);
+}
+
+static LRESULT CALLBACK card_proc(HWND wnd, UINT message, WPARAM wp, LPARAM lp)
+{
+    CardMenu *m = (CardMenu *)GetWindowLongPtrW(wnd, GWLP_USERDATA);
+    if (!m) return DefWindowProcW(wnd, message, wp, lp);
+    switch (message) {
+    case WM_NCHITTEST: return HTCLIENT;
+    case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+    case WM_MOUSEMOVE: {
+        int over = card_item_at(m, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+        if (over != m->hover) {
+            m->hover = over;
+            if (over >= 0) { m->focus = over; m->focus_vis = FALSE; }
+            card_paint(m, 255);
+        }
+        return 0;
+    }
+    case WM_LBUTTONDOWN:
+    case WM_RBUTTONDOWN: {
+        int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp), over = card_item_at(m, x, y);
+        RECT cr;
+        GetClientRect(wnd, &cr);
+        if (x < 0 || y < 0 || x >= cr.right || y >= cr.bottom) {   // outside: close everything
+            card_everything_closed = TRUE;
+            m->done = TRUE;
+            return 0;
+        }
+        m->down = over;
+        card_paint(m, 255);
+        return 0;
+    }
+    case WM_LBUTTONUP:
+    case WM_RBUTTONUP: {
+        int over = card_item_at(m, GET_X_LPARAM(lp), GET_Y_LPARAM(lp)), was = m->down;
+        m->down = -1;
+        if (over >= 0 && over == was) card_choose(m, over, 0);
+        else card_paint(m, 255);
+        return 0;
+    }
+    case WM_MOUSEWHEEL: return 0;
+    case WM_CANCELMODE:
+    case WM_CAPTURECHANGED: return 0;
+    case WM_TIMER:
+        if (wp == 1) {   // the opening fade
+            DWORD age = GetTickCount() - m->born;
+            BYTE opacity = age >= 90 ? 255 : (BYTE)(60 + 195 * age / 90);
+            card_paint(m, opacity);
+            if (age >= 90) KillTimer(wnd, 1);
+        } else if (wp == 2) {   // a click or Alt+Tab elsewhere, or Esc while another window has the keys
+            HWND fg = GetForegroundWindow();
+            if ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) && GetTickCount() - m->born > 200) {
+                card_everything_closed = TRUE;
+                m->done = TRUE;
+            } else if (fg && fg != m->front && fg != wnd && GetWindowThreadProcessId(fg, NULL) != GetCurrentThreadId() &&
+                       GetTickCount() - m->born > 300) {
+                card_everything_closed = TRUE;
+                m->done = TRUE;
+            }
+        }
+        return 0;
+    }
+    return DefWindowProcW(wnd, message, wp, lp);
+}
+
+static BOOL card_key(CardMenu *m, WPARAM vk, int level)
+{
+    int i;
+    switch (vk) {
+    case VK_ESCAPE:
+        if (level == 0) card_everything_closed = TRUE;
+        m->done = TRUE;
+        return TRUE;
+    case VK_LEFT:
+        if (level > 0) { m->done = TRUE; return TRUE; }
+        return TRUE;
+    case VK_UP: card_move(m, -1); return TRUE;
+    case VK_DOWN:
+    case VK_TAB: card_move(m, 1); return TRUE;
+    case VK_HOME: m->focus = m->n; card_move(m, 1); return TRUE;
+    case VK_END: m->focus = -1; card_move(m, -1); return TRUE;
+    case VK_RIGHT:
+        if (card_pickable(m, m->focus) && m->it[m->focus].sub) card_choose(m, m->focus, level);
+        return TRUE;
+    case VK_RETURN:
+    case VK_SPACE:
+        if (card_pickable(m, m->focus)) card_choose(m, m->focus, level);
+        return TRUE;
+    }
+    for (i = 0; i < m->n; ++i)
+        if (m->it[i].key && m->it[i].key == (WCHAR)vk && card_pickable(m, i)) {
+            card_choose(m, i, level);
+            return TRUE;
+        }
+    return FALSE;
+}
+
+static UINT card_run(HMENU menu, POINT at, HWND owner, BOOL submenu, int level)
+{
+    static BOOL registered;
+    CardMenu *m = (CardMenu *)calloc(1, sizeof(CardMenu));
+    HMONITOR mon = MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info = {sizeof(info), {0}, {0}, 0};
+    GpGraphics *measure = NULL;
+    Canvas scratch = {0};
+    UINT result = 0;
+    UINT saved = dpi;
+    int i, y = 0, width, height, win_w, win_h;
+    (void)owner;
+    if (!m) return 0;
+    if (!registered) {
+        WNDCLASSW cls = {0};
+        cls.hInstance = g_hinst;
+        cls.lpfnWndProc = card_proc;
+        cls.hCursor = LoadCursorW(NULL, IDC_ARROW);
+        cls.lpszClassName = CARD_CLASS;
+        if (!RegisterClassW(&cls) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) { free(m); return 0; }
+        registered = TRUE;
+    }
+    m->dpi = dpi_for_monitor(mon);
+    if (GetMonitorInfoW(mon, &info) == 0) SystemParametersInfoW(SPI_GETWORKAREA, 0, &info.rcWork, 0);
+    card_load(m, menu);
+    if (!m->n) { free(m); return 0; }
+    if (!submenu && !card_shot_hook) make_theme();
+    // measure the labels with the menu's own dpi
+    dpi = m->dpi;
+    if (!make_canvas(&scratch, 8, 8) || !bubble_fonts()) { dpi = saved; free_canvas(&scratch); free(m); return 0; }
+    measure = scratch.graphics;
+    width = 200;
+    for (i = 0; i < m->n; ++i) {
+        CardItem *c = &m->it[i];
+        c->top = y;
+        c->h = c->sep ? CM_SEP_H : CM_ITEM_H;
+        y += c->h;
+        if (!c->sep) {
+            int need = 30 + (int)text_width96(measure, font_row, c->text) + (c->accel[0] ? 70 : 0) + (c->sub ? 30 : 22);
+            if (need > width) width = need;
+        }
+    }
+    free_canvas(&scratch);
+    dpi = saved;
+    if (width > 420) width = 420;
+    height = y;
+    m->w = width + 2 * CM_PAD;
+    m->h = height;
+    win_w = MulDiv(m->w + 2 * CM_SIDE, (int)m->dpi, 96);
+    win_h = MulDiv(CM_TOP + height + 2 * CM_PAD + CM_BOTTOM, (int)m->dpi, 96);
+    // the card's corner at the point (the window has the shadow's room); flip when it would leave the work area
+    m->at.x = at.x - MulDiv(CM_SIDE, (int)m->dpi, 96);
+    m->at.y = at.y - MulDiv(CM_TOP, (int)m->dpi, 96);
+    if (m->at.x + win_w > info.rcWork.right + MulDiv(CM_SIDE, (int)m->dpi, 96))
+        m->at.x = submenu ? at.x - MulDiv(6 + m->w, (int)m->dpi, 96) - MulDiv(CM_SIDE, (int)m->dpi, 96)
+                          : info.rcWork.right - win_w + MulDiv(CM_SIDE, (int)m->dpi, 96);
+    if (m->at.y + win_h > info.rcWork.bottom + MulDiv(CM_BOTTOM, (int)m->dpi, 96))
+        m->at.y = submenu ? info.rcWork.bottom - win_h + MulDiv(CM_BOTTOM, (int)m->dpi, 96)
+                          : at.y - win_h + MulDiv(CM_BOTTOM + CM_TOP, (int)m->dpi, 96);
+    if (m->at.x < info.rcWork.left - MulDiv(CM_SIDE, (int)m->dpi, 96)) m->at.x = info.rcWork.left - MulDiv(CM_SIDE, (int)m->dpi, 96);
+    if (m->at.y < info.rcWork.top - MulDiv(CM_TOP, (int)m->dpi, 96)) m->at.y = info.rcWork.top - MulDiv(CM_TOP, (int)m->dpi, 96);
+    if (!make_canvas(&m->canvas, win_w, win_h)) { free(m); return 0; }
+    m->wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, CARD_CLASS, L"Aimon menu",
+                             WS_POPUP, m->at.x, m->at.y, win_w, win_h, NULL, NULL, g_hinst, NULL);
+    if (!m->wnd) { free_canvas(&m->canvas); free(m); return 0; }
+    SetWindowLongPtrW(m->wnd, GWLP_USERDATA, (LONG_PTR)m);
+    m->hover = m->down = -1;
+    m->focus = -1;
+    m->front = GetForegroundWindow();
+    m->born = GetTickCount();
+    {   // reduced motion: no opening fade while Windows' animation effects are off
+        BOOL fx = TRUE;
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &fx, 0);
+        m->motion = fx;
+    }
+    if (!submenu) card_everything_closed = FALSE;
+    m->focus_vis = FALSE;
+    {   // the first item is the keyboard's start (shown once a key moves it)
+        int first;
+        for (first = 0; first < m->n && !card_pickable(m, first); ++first) {}
+        m->focus = first < m->n ? first : -1;
+    }
+    card_paint(m, m->motion ? 60 : 255);
+    if (card_shot_hook) {
+        card_shot_hook(m);
+        m->done = TRUE;
+    } else {
+        ShowWindow(m->wnd, SW_SHOWNOACTIVATE);
+        SetCapture(m->wnd);
+    }
+    if (m->motion && !card_shot_hook) SetTimer(m->wnd, 1, 15, NULL);
+    if (!card_shot_hook) SetTimer(m->wnd, 2, 50, NULL);
+    if (!submenu && !card_shot_hook) bubble_sound(TONE_OPEN);
+    while (!m->done) {
+        MSG msg;
+        if (!GetMessageW(&msg, NULL, 0, 0)) {   // WM_QUIT: leave and pass it on
+            PostQuitMessage((int)msg.wParam);
+            card_everything_closed = TRUE;
+            break;
+        }
+        if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) {
+            if (card_key(m, msg.wParam, level)) continue;
+        } else if (msg.message == WM_KEYUP || msg.message == WM_SYSKEYUP || msg.message == WM_CHAR || msg.message == WM_SYSCHAR) {
+            continue;
+        }
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    result = m->result;
+    KillTimer(m->wnd, 1);
+    KillTimer(m->wnd, 2);
+    if (GetCapture() == m->wnd) ReleaseCapture();
+    DestroyWindow(m->wnd);
+    free_canvas(&m->canvas);
+    free(m);
+    return result;
+}
+
+// Show a menu as a card at a screen point and return the chosen command, or 0 (like TrackPopupMenu with TPM_RETURNCMD).
+// The caller destroys the HMENU. Without GDI+ running (the pet is off) it is started for the moment.
+UINT secretary_card_menu(HMENU menu, POINT at, HWND owner)
+{
+    ULONG_PTR own = 0;
+    GdiplusStartupInput input = {1, NULL, FALSE, TRUE};
+    UINT cmd;
+    if (!gdiplus) {
+        input.SuppressBackgroundThread = FALSE;
+        if (GdiplusStartup(&own, &input, NULL) != Ok) {
+            if (owner) SetForegroundWindow(owner);
+            return (UINT)TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, 0, owner, NULL);
+        }
+    }
+    cmd = card_run(menu, at, owner, FALSE, 0);
+    if (own) {
+        bubble_free_fonts();
+        GdiplusShutdown(own);
+    }
+    return cmd;
+}

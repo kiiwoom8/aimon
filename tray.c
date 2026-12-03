@@ -952,10 +952,7 @@ void tray_show_menu(POINT pt)
     append_item(menu, IDM_QUIT, L"종료", NULL, FALSE);
 
     SetForegroundWindow(g_tray_wnd);
-    cmd = (UINT)TrackPopupMenu(menu,
-                               TPM_RIGHTBUTTON | TPM_RETURNCMD |
-                                   TPM_NONOTIFY,
-                               pt.x, pt.y, 0, g_tray_wnd, NULL);
+    cmd = secretary_card_menu(menu, pt, g_tray_wnd);
     DestroyMenu(menu);
     PostMessageW(g_tray_wnd, WM_NULL, 0, 0);
 

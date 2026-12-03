@@ -77,6 +77,54 @@ static void state(int n, BOOL dark, BOOL left_side)
     lit_since = animation_now() - 1000;
 }
 
+// The card menus: the tray's three items and the recorder's choice menu (a checked item, a grayed one, a submenu).
+static const WCHAR *card_folder, *card_name;
+static int card_hover;
+static void card_hook(CardMenu *m)
+{
+    m->hover = card_hover;
+    m->focus = card_hover;
+    m->focus_vis = card_hover >= 0 && card_hover == 2;
+    card_paint(m, 255);
+    {
+        WCHAR name[64];
+        Canvas keep = speech;
+        speech = m->canvas;
+        _snwprintf(name, 64, L"%ls-%d", card_name, (int)dpi);
+        name[63] = 0;
+        theme_now.surface = bt->surface;
+        save(card_folder, name);
+        speech = keep;
+    }
+}
+
+static void card_shot(const WCHAR *folder, const WCHAR *what, BOOL dark, BOOL tray, int hover)
+{
+    HMENU menu = CreatePopupMenu(), sub = CreatePopupMenu();
+    POINT at = {40, 40};
+    if (tray) {
+        AppendMenuW(menu, MF_STRING, 1, L"아이몬을 이 PC로 소환");
+        AppendMenuW(menu, MF_STRING, 2, L"아이몬 웹 열기");
+        AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+        AppendMenuW(menu, MF_STRING, 3, L"종료");
+    } else {
+        AppendMenuW(sub, MF_STRING, 10, L"30분 뒤");
+        AppendMenuW(menu, MF_STRING, 4, L"&1  화면 녹화 (이 모니터)");
+        AppendMenuW(menu, MF_STRING | MF_GRAYED, 5, L"&2  창 녹화: 없음");
+        AppendMenuW(menu, MF_STRING | MF_CHECKED, 6, L"&3  아이몬만 녹화 (초록 배경)	Ctrl+R");
+        AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+        AppendMenuW(menu, MF_STRING | MF_POPUP, (UINT_PTR)sub, L"종료 예약");
+        AppendMenuW(menu, MF_STRING, 7, L"녹화 폴더 열기");
+    }
+    card_folder = folder; card_name = what; card_hover = hover;
+    card_shot_hook = card_hook;
+    build_theme(dark, FALSE);
+    card_run(menu, at, NULL, FALSE, 0);
+    card_shot_hook = NULL;
+    DestroyMenu(menu);
+    DestroyMenu(sub);
+}
+
 static void shot(const WCHAR *folder, const WCHAR *what)
 {
     WCHAR name[64];
@@ -189,6 +237,11 @@ int main(void)
         build_theme(FALSE, TRUE);
         hover_item = 1; relight(); lit_since -= 1000;
         shot(folder, L"high-contrast");
+        bubble_free_fonts();
+        card_shot(folder, L"card-tray-light", FALSE, TRUE, 1);
+        card_shot(folder, L"card-tray-dark", TRUE, TRUE, 2);
+        card_shot(folder, L"card-record-dark", TRUE, FALSE, 4);
+        card_shot(folder, L"card-record-light", FALSE, FALSE, 3);
         bubble_free_fonts();
     }
     GdiplusShutdown(gdiplus);

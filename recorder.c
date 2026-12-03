@@ -1529,7 +1529,7 @@ void recorder_hotkey(HWND front)
     AppendMenuW(m, MF_STRING, RM_FOLDER, L"녹화 폴더 열기");                  // 녹화 폴더 열기
     GetCursorPos(&pt);
     SetForegroundWindow(g_main_wnd);
-    cmd = (UINT)TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, pt.x, pt.y, 0, g_main_wnd, NULL);
+    cmd = secretary_card_menu(m, pt, g_main_wnd);
     DestroyMenu(m);
     PostMessageW(g_main_wnd, WM_NULL, 0, 0);
     // Give the front back before the first frame, so a window recording starts on the window itself.
