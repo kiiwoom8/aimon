@@ -45,7 +45,14 @@ import org.json.JSONObject;
    Google, owns her, the presence says `clear` (the last holder disappeared and released her, or its lease ran out) and
    a reply confirmed the lease less than lease - 30 s ago, counted from when that request was sent. A handoff fades
    her out; once she is off screen the phone releases her to the next holder. The phone also publishes its menu
-   (m-android-<id>) for the web page and runs the commands the page sends (c-android-<id>). */
+   (m-android-<id>) for the web page and runs the commands the page sends (c-android-<id>).
+   The relay (web/relay.py, docs/SERVER.md "Relay"; the rules are in tailmon_presence.c): the devices also tell each
+   other what they do through a fast lane on the web page's host, so a hand-over need not wait for the server's
+   answers (1.2-1.7 s each from Korea). `summon` (someone asked for her at device `to`): the holder walks off at once
+   and says `gone`; `gone`: the device she was shown on has just hidden her, and the target shows her at once, ahead of
+   the server, which only confirms; `cancel`: the server refused the summon. The server stays the authority: a relay
+   message never shows her without a `gone` from the device last known as her holder (or a presence that said nobody
+   has her), and a device that hid for a summon shows her again only after HOLD_MS and through its own renew. */
 public class TailmonService extends Service {
     static final String ON = "com.kiiwoom8.aimon.TAILMON_ON", SEND = "com.kiiwoom8.aimon.TAILMON_SEND",
             CALL = "com.kiiwoom8.aimon.TAILMON_CALL", OFF = "com.kiiwoom8.aimon.TAILMON_OFF", START = "com.kiiwoom8.aimon.TAILMON_START",
@@ -100,6 +107,22 @@ public class TailmonService extends Service {
     private boolean freeElsewhere;        // the last doc: another device parked her, its lease lapsed, or nobody has her
     private long docNow;                  // server time of the last applied doc: an older answer arriving late is dropped
     private static final long DARK_POLL_MS = 10 * 60000L, FRESH_MS = 35000, AHEAD_MS = 10000;
+    // the relay (see the class comment); main thread unless noted
+    private static final long HOLD_MS = 15000;   // hidden for a relay summon: no arrival from a renew before this is over
+    private HandlerThread relayNet;               // relay sends, apart from the server calls
+    private Handler relaySender;
+    private Thread relayPoller;                   // the relay's long poll, with the server's (pollGen, pollAllowed)
+    private volatile String relayChan = "";       // the account's relay channel (64 hex), "" = not known yet
+    private String knownDev = "";                 // the last doc: the device that may still show her (its owner, or `from` while this phone is named and not clear)
+    private boolean knownFree;                    // ... and the last doc said nobody shows her
+    private boolean prov;                         // shown on a relay `gone` ahead of the server, until a doc confirms her or pendingUntil
+    private long provBase;                        // the presence seq she was shown on: a long-poll doc that is not newer is stale
+    private String provFrom = "";                 // the device whose `gone` showed her
+    private long holdUntil;                       // elapsedRealtime until which she stays hidden for a relay summon, 0 = none
+    private String holdTo = "", holdRe = "";    // ... for this device, answering the summon with this nonce
+    private String summonK = "";                  // the nonce of this phone's last relay summon (`gone` and `cancel` answer it)
+    private final java.util.ArrayDeque<String> cancelled = new java.util.ArrayDeque<>();   // its summons that failed: a late `gone` for one is ignored
+    private final java.util.ArrayDeque<String> relaySeen = new java.util.ArrayDeque<>();   // accepted messages: sender/nonce
     private long lastRenew;               // elapsedRealtime of the last renew sent
     private static final long RENEW_SOON_MS = 20000, RENEW_RETRY_MS = 5000;   // as tailmon_presence.c
     private boolean releaseDue;           // the presence names this phone as `from`, not released yet
@@ -170,6 +193,10 @@ public class TailmonService extends Service {
         netThread = new HandlerThread("tailmon-net");
         netThread.start();
         net = new Handler(netThread.getLooper());
+        relayNet = new HandlerThread("tailmon-relay");
+        relayNet.start();
+        relaySender = new Handler(relayNet.getLooper());
+        relayChan = Account.cache(this).getString("relay", "");
         wm = getSystemService(WindowManager.class);
         Rect s = screenBounds(), w = workArea();
         petSize = size(this);
@@ -252,6 +279,8 @@ public class TailmonService extends Service {
         widget.dismiss();
         if (attached) { try { wm.removeView(view); } catch (Exception ignored) {} attached = false; }
         if (poller != null) poller.interrupt();
+        if (relayPoller != null) relayPoller.interrupt();
+        relayNet.quitSafely();
         netThread.quitSafely();
         brain.close();
         super.onDestroy();
@@ -319,7 +348,13 @@ public class TailmonService extends Service {
         ++pollGen;
         polling = false;
         if (poller != null) poller.interrupt();
+        if (relayPoller != null) relayPoller.interrupt();
         me = Account.device(this);
+        relayChan = Account.cache(this).getString("relay", "");   // the new account's channel (or "": read from whoami)
+        prov = false;
+        holdUntil = 0;
+        knownDev = "";
+        knownFree = false;
         doc = null;
         docNow = 0;
         freeElsewhere = false;
@@ -347,13 +382,13 @@ public class TailmonService extends Service {
                     me = id.device;
                     problem = "";
                     if ("put".equals(fn)) return;
-                    apply(v, sent);
+                    apply(v, sent, !"presence".equals(fn));
                 });
             } catch (Exception e) {
                 main.post(() -> {
                     if (destroyed || !requestedBy.equals(Account.device(this))) return;
                     problem = Account.message(e);
-                    if ("summon".equals(fn)) failSummon(summonReason(e));
+                    if ("summon".equals(fn)) { failSummon(summonReason(e)); relayCancel(); }
                     refreshNotification();
                 });
             }
@@ -366,7 +401,11 @@ public class TailmonService extends Service {
 
     private void summonHere() {
         if (summonAt != 0) return;   // on her way already: a second tap does nothing
+        holdUntil = 0;               // asked for again after hiding for another's summon: this phone wants her now
         if (!present) beginSummon();
+        // the relay and the server in parallel: the holder hears the relay in ~0.1 s and walks off at once; the
+        // server's answer (and the holder's release through it) only confirms
+        summonK = present ? "" : relaySend("summon", me, false, "");
         call("summon", new JSONArray().put(""));
     }
 
@@ -442,6 +481,7 @@ public class TailmonService extends Service {
     /** the screen goes off while she is here: give up the lease (`park`), keep her drawn on the dark screen */
     private void park() {
         call("park", new JSONArray().put(brain.state()).put(takeShown()));
+        relaySend("gone", "", true, "");   // best effort: a device in use takes her before the server's answer
         hiddenLeaseSeq = -1;
         parkedHere = true;
         validUntil = 0;
@@ -526,6 +566,7 @@ public class TailmonService extends Service {
                 Account.Id id = Account.ensure(TailmonService.this);
                 if (!requestedBy.isEmpty() && !id.device.equals(requestedBy)) return;
                 JSONObject v = Account.request(TailmonService.this, id, "whoami", new JSONArray(), 30000);
+                noteRelay(id, v.optString("relay"));
                 JSONObject a = v.optJSONObject("aimon");
                 final String form = a == null ? "nyamo" : a.optString("form", "nyamo");
                 final String line = a == null ? "" : a.optString("line", "");
@@ -618,6 +659,8 @@ public class TailmonService extends Service {
         final int gen = ++pollGen;
         poller = new Thread(() -> poll(gen), "tailmon-wait");
         poller.start();
+        relayPoller = new Thread(() -> relayPoll(gen), "tailmon-relay-wait");
+        relayPoller.start();
     }
 
     private void poll(int gen) {
@@ -656,15 +699,193 @@ public class TailmonService extends Service {
         }
     }
 
+    /* ------------------------------------------------------------ the relay */
+
+    private static String str(JSONObject o, String key) { return o.isNull(key) ? "" : o.optString(key); }
+
+    private long docSeq() { return doc == null ? 0 : doc.optLong("seq"); }
+
+    private boolean holdActive() {
+        if (holdUntil == 0) return false;
+        if (android.os.SystemClock.elapsedRealtime() >= holdUntil) { holdUntil = 0; return false; }
+        return true;
+    }
+
+    /** the channel from whoami (any thread); kept in the account's cache so a restart has it offline */
+    private void noteRelay(Account.Id id, String chan) {
+        if (!chan.matches("[0-9a-f]{64}") || chan.equals(relayChan) || !id.device.equals(Account.device(this))) return;
+        relayChan = chan;
+        Account.cache(this).edit().putString("relay", chan).apply();
+    }
+
+    /** queues one message for the relay: {t, to?, by = this phone, k = a nonce, seq = the presence seq it knows, re? = the
+     *  nonce of the summon a `gone` / `cancel` answers, parked?}; returns its nonce, "" when nothing was queued.
+     *  Dropped quietly without a channel; a failed send is not retried (the server's own answers carry the summon). */
+    private String relaySend(String t, String to, boolean parked, String re) {
+        final String chan = relayChan;
+        if (chan.isEmpty() || destroyed || me.isEmpty()) return "";
+        try {
+            String k = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+            JSONObject m = new JSONObject().put("t", t).put("by", me).put("k", k).put("seq", docSeq());
+            if (!to.isEmpty()) m.put("to", to);
+            if (!re.isEmpty()) m.put("re", re);
+            if (parked) m.put("parked", true);
+            final JSONObject body = new JSONObject().put("ch", chan).put("m", m);
+            relaySender.post(() -> {
+                try { Relay.post(this, "send", body, 6000); } catch (Exception ignored) { /* no fast lane now */ }
+            });
+            return k;
+        } catch (Exception ignored) { /* never happens: plain strings and numbers */ }
+        return "";
+    }
+
+    /** the summon failed at the server: tell the others, and take back what was shown ahead of it */
+    private void relayCancel() {
+        if (!summonK.isEmpty()) { cancelled.add(summonK); if (cancelled.size() > 4) cancelled.poll(); }
+        relaySend("cancel", me, false, summonK);
+        if (prov && present && doc != null && !me.equals(str(doc, "owner"))) {
+            prov = false;
+            pendingUntil = 0;
+            leave();
+        }
+    }
+
+    /** the relay's long poll, beside the server's: a message in ~0.1 s instead of the server's 1.2-1.7 s. `after` -1 only
+     *  asks for the channel's latest id. Reconnects with a growing pause (1, 2, 4 ... 30 s) while it fails. */
+    private void relayPoll(int gen) {
+        long after = -1, backoff = 1000;
+        while (polling && gen == pollGen && pollAllowed()) {
+            try {
+                Account.Id id = Account.ensure(this);
+                String chan = relayChan;
+                if (chan.isEmpty()) {
+                    JSONObject who = Account.request(this, id, "whoami", new JSONArray(), 30000);
+                    noteRelay(id, who.optString("relay"));
+                    chan = relayChan;
+                    if (chan.isEmpty()) {   // an old server without it: try again later
+                        Thread.sleep(backoff);
+                        backoff = Math.min(backoff * 2, 30000);
+                        continue;
+                    }
+                }
+                JSONObject v = Relay.post(this, "wait", new JSONObject().put("ch", chan).put("after", after)
+                        .put("ms", after < 0 ? 0 : 25000), 35000);
+                if (!polling || !pollAllowed() || gen != pollGen || !id.device.equals(Account.device(this))) break;
+                if (!chan.equals(relayChan)) { after = -1; continue; }   // another account meanwhile
+                after = v.getLong("last");
+                backoff = 1000;
+                long now = v.optLong("now");
+                JSONArray msgs = v.optJSONArray("msgs");
+                for (int i = 0; msgs != null && i < msgs.length(); i++) {
+                    final JSONObject m = msgs.getJSONObject(i);
+                    if (now > 0 && m.optLong("at") > 0 && now - m.optLong("at") > 30000) continue;   // older than 30 s: ignored
+                    final String from = chan;
+                    main.post(() -> {
+                        if (destroyed || gen != pollGen || !from.equals(relayChan)) return;
+                        relayMessage(m);
+                    });
+                }
+            } catch (Exception e) {
+                after = -1;
+                try { Thread.sleep(backoff); } catch (InterruptedException done) { break; }
+                backoff = Math.min(backoff * 2, 30000);
+            }
+        }
+    }
+
+    /** a message from the relay (main thread); each is accepted once and only about the presence this phone knows */
+    private void relayMessage(JSONObject m) {
+        String t = m.optString("t"), by = m.optString("by"), to = m.optString("to"), k = m.optString("k");
+        long seq = m.optLong("seq");
+        if (doc == null || !answered || me.isEmpty() || by.isEmpty() || k.isEmpty() || by.equals(me)
+                || !Account.signedIn(this)) return;
+        String key = by + "/" + k;
+        if (relaySeen.contains(key)) return;
+        relaySeen.add(key);
+        if (relaySeen.size() > 32) relaySeen.poll();
+        boolean mine = me.equals(str(doc, "owner"));
+        long mySeq = docSeq();
+        if ("summon".equals(t)) {
+            // she is shown here and someone asked for her at another device of the account: walk off now, tell the
+            // target, and stay hidden until the server moves her (its answer reaches the long poll) or HOLD_MS is over
+            if (!mine || !present || to.isEmpty() || to.equals(me) || seq < mySeq) return;
+            holdUntil = android.os.SystemClock.elapsedRealtime() + HOLD_MS;
+            holdTo = to;
+            holdRe = k;
+            pendingUntil = 0;
+            prov = false;
+            main.removeCallbacks(holdEnd);
+            main.postDelayed(holdEnd, HOLD_MS + 300);
+            leave();
+            relaySend("gone", to, false, k);
+        } else if ("gone".equals(t)) {
+            // only the device last known as her holder (or anyone when she was nobody's) may say she is gone, and not about
+            // a presence older than this phone knows (one older when this phone is already named: the summon that named it
+            // made the next seq)
+            boolean fromKnown = !knownDev.isEmpty() && knownDev.equals(by), freeKnown = !mine && knownFree;
+            if (present || !screenOn || seq < mySeq - (mine ? 1 : 0) || !(fromKnown || freeKnown)) return;
+            if (m.optBoolean("parked")) {
+                // a holder went dark (sleep, lock, display off, screen off): this phone in use takes her at once, and the
+                // `wake` claim confirms or sends her back
+                if (mine) return;
+                freeElsewhere = true;
+                relayShow(by);
+                lastWake = android.os.SystemClock.elapsedRealtime();
+                call("claim", new JSONArray().put("wake").put(""));
+            } else if (to.equals(me) && !cancelled.contains(m.optString("re"))) {
+                relayShow(by);
+            }
+        } else if ("cancel".equals(t)) {
+            // the summon failed at the server: shown again through the normal path, a renew that confirms her
+            if (holdUntil != 0 && (m.optString("re").isEmpty() ? to.equals(holdTo) : m.optString("re").equals(holdRe))) {
+                holdUntil = 0;
+                if (mine && screenOn && !parkedHere) {
+                    lastRenew = android.os.SystemClock.elapsedRealtime();
+                    call("renew", new JSONArray().put(doc.optLong("seq")).put(brain.state()).put(takeShown()));
+                }
+            }
+        }
+    }
+
+    /** the hold is over (HOLD_MS): read the presence, so a renew-confirmed own seq shows her again */
+    private final Runnable holdEnd = new Runnable() {
+        @Override
+        public void run() {
+            if (destroyed || holdUntil == 0 || holdActive()) return;
+            get();
+        }
+    };
+
+    /** she shows here at once on the holder's word (`gone`), continuing from the last known state, ahead of the server's
+     *  answer. It becomes normal when a presence names this phone and says clear; a stale answer (provBase) is ignored
+     *  meanwhile, and without a confirmation the fail-closed check hides her after AHEAD_MS. */
+    private void relayShow(String from) {
+        if (present || !screenOn || doc == null || !Settings.canDrawOverlays(this)) return;
+        prov = true;
+        provBase = docSeq();
+        provFrom = from;
+        pendingUntil = android.os.SystemClock.elapsedRealtime() + AHEAD_MS;
+        holdUntil = 0;
+        arrive(doc.opt("state"), false);
+    }
+
     /* ------------------------------------------------------------ who holds her */
 
     /** a presence document from the server; sent: elapsedRealtime when its request went out (0: cached, never valid) */
-    private void apply(JSONObject d, long sent) {
+    private void apply(JSONObject d, long sent) { apply(d, sent, false); }
+
+    /** answer: the reply to a call this phone made (claim, summon, renew, ...), as against a long-poll or presence read */
+    private void apply(JSONObject d, long sent, boolean answer) {
         // An answer the server wrote before the last applied one (a long poll and a call crossing) is old news. By
         // the server's clock: comparing leases dropped every park (its lease is now, earlier than the renew's), so a
         // PC that parked her stayed live here and the screen-on `wake` never came.
         long dnow = d.optLong("now", 0);
         if (dnow > 0 && dnow < docNow) return;
+        // shown on a relay word ahead of the server: a long-poll or presence answer that is not newer than the presence
+        // she was shown on and still names the holder is older than the summon, not a refusal
+        if (prov && android.os.SystemClock.elapsedRealtime() >= pendingUntil) prov = false;
+        if (prov && !answer && !me.equals(str(d, "owner")) && (d.optLong("seq") < provBase || (d.optLong("seq") == provBase
+                && !(str(d, "owner").isEmpty() || d.optBoolean("parked") || d.optLong("lease") <= d.optLong("now"))))) return;
         if (dnow > 0) docNow = dnow;
         else if (doc != null && d.optLong("seq") < doc.optLong("seq")) return;   // a cached doc (no `now`)
         if (sent > 0) answered = true;
@@ -675,6 +896,8 @@ public class TailmonService extends Service {
         boolean mine = !me.isEmpty() && me.equals(d.optString("owner"));
         boolean free = d.optString("owner").isEmpty() || d.optBoolean("parked") || d.optLong("lease") <= d.optLong("now");
         freeElsewhere = !mine && free;
+        knownDev = mine ? (d.optBoolean("clear") ? "" : str(d, "from")) : str(d, "owner");
+        knownFree = !mine && free;
         releaseDue = !mine && me.equals(d.optString("from")) && !d.optBoolean("released");
         // An egg hatches after 30 lit minutes and a baby evolves at level 5 as exp grows (docs/SPECIES.md 3, 4.1):
         // re-read the form when the exp the server reports moves, not on every presence update.
@@ -688,7 +911,20 @@ public class TailmonService extends Service {
             if (sent > 0 && left > 0) validUntil = sent + left;
             boolean valid = android.os.SystemClock.elapsedRealtime() < validUntil;
             if (valid && screenOn && !d.optBoolean("parked")) { parkedHere = false; pendingUntil = 0; }   // confirmed here
-            if (d.optBoolean("clear") && valid && !present && screenOn && Account.signedIn(this)) {
+            if (prov && d.optLong("seq") > provBase) {
+                if (d.optBoolean("clear")) {
+                    prov = false;   // confirmed: the holder released her
+                } else if (present && !str(d, "from").isEmpty() && !str(d, "from").equals(provFrom)) {
+                    // shown on the word of one device while the server waits for another to let her go
+                    prov = false;
+                    pendingUntil = 0;
+                    leave();
+                    refreshNotification();
+                    refreshWidget();
+                    return;
+                }
+            }
+            if (d.optBoolean("clear") && valid && !present && screenOn && Account.signedIn(this) && !holdActive()) {
                 arrive(d.opt("state"), d.optLong("seq") == hiddenLeaseSeq);
                 hiddenLeaseSeq = -1;
             }
@@ -697,7 +933,8 @@ public class TailmonService extends Service {
             boolean pending = android.os.SystemClock.elapsedRealtime() < pendingUntil && free;
             validUntil = 0;
             hiddenLeaseSeq = -1;
-            if (present && !pending) leave();
+            holdUntil = 0;   // the server moved her: the hold is served
+            if (present && !pending) { prov = false; leave(); }
             releaseIfDue();
             // nobody holds her and the phone is in use: take her (she shows at once)
             if (pending) { /* the claim is on its way */ }
@@ -755,6 +992,7 @@ public class TailmonService extends Service {
     }
 
     private void hide() {
+        prov = false;
         parkedHere = false;
         pendingUntil = 0;
         brain.vanish();
