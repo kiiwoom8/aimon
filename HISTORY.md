@@ -3891,7 +3891,7 @@ Kim 2026-12-04: "implement all" (the social ideas). Docs/SERVER.md "Friends, vis
   nicknames refuse `@`; invites are one-time codes of 48 hours (no search by address); a block looks like a dead code; visits (active pet,
   10 minutes, 3 a day, a card with her name, form and level and her still picture), gifts (food only, 3 a day, within the 20 cap, both
   inventories through `commit_`, a request id makes a retry the same gift, no coin ever moves), ideas (3 a week, review, reports hide at
-  3 accounts). `deleteAccount` and the last device's `forget` call `socialPurge_`; `exportData` lists `ideas`.
+  3 accounts). `deleteAccount` and the last device's `forget` call `socialPurge_`; `exportData` lists `ideas` and a `social` summary (nicknames and counts; the raw `social` and `inbox` documents name other accounts and are left out).
 - **VM:** `web/social.py` (port 8789, Caddy `/social/*`, `aimon-social.service`) takes the pictures: HMAC tickets from the server,
   PNG and JPEG recognised from bytes and rebuilt without metadata (EXIF and GPS gone), 1 MB, 4096 px, 3 per idea, 150 MB, a signed
   sync deletes the pictures of removed ideas. Installed by `web/vm_setup.sh` and `tools/deploy_web.sh`.

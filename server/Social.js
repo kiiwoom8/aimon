@@ -587,6 +587,14 @@ function socialSync_(ts, sig) {
   return { now: Date.now(), ids: Object.keys(all) };
 }
 
+/* the friends side of the data export: what this account gave and what its friends see of it. The raw `social` and `inbox`
+   documents name other accounts, so the export leaves them out and lists only nicknames and counts. */
+function socialExport_(aid) {
+  var soc = socialOf_(aid, true), v = friendsView_(aid), inbox = inboxOf_(aid, Date.now());
+  return { nick: soc.nick, friends: (v.friends || []).map(function (f) { return { nick: f.nick, pet: f.pet ? f.pet.name : '', since: f.since }; }),
+    blocked: soc.blocked.length, openInvites: soc.inv.length, notes: inbox.notes.map(function (n) { return { text: n.text, at: n.at }; }) };
+}
+
 /* an account's own ideas for the data export, with image links good for a day */
 function socialIdeasExport_(aid) {
   var all = ideasAll_(), out = [];

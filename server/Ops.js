@@ -200,6 +200,7 @@ function accountExport_(aid) {
     if (k.indexOf(prefix) === 0) { try { docs[k.slice(prefix.length)] = JSON.parse(all[k]); } catch (e) {} }
     else if (k.indexOf('r:' + aid + ':') === 0) { try { reports.push(JSON.parse(all[k])); } catch (e) {} }
   });
+  delete docs.social; delete docs.inbox;   // they name other accounts: `social` below says what the account may see
   var sessions = 0, now = Date.now();
   Object.keys(all).forEach(function (k) {
     if (k.indexOf('w:') !== 0) return;
@@ -214,6 +215,7 @@ function accountExport_(aid) {
     }),
     documents: docs,
     reports: reports,
+    social: socialExport_(aid),
     ideas: socialIdeasExport_(aid),
     webSessions: sessions,
     notes: ['Device keys and the relay channel secret are credentials and are not included; the server stores only a hash of each key.',

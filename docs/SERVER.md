@@ -588,7 +588,7 @@ calls `socialWave` (the visitor's owner gets a note, once per visit) and turns q
 saved as `pet-<line>-<form>.png` in the PC's `icons` folder and as `petpics/<line>-<form>.png` on the phone, fetched off the UI
 thread; the line and form from the server pass `[a-z0-9_-]` before they reach a path or an address. It is not a second live pet. A
 note card (a gift, a wave, a new friend) shows the server's sentence over two lines; closing it sends `socialAck`. A tap anywhere
-else on a card closes it; a closed visit is not shown again here. The schedule card has priority: a friend's card waits for it.
+else on a card closes it; a closed visit is not shown again here. All the cards (schedule, friend's visit, hint, focus and achievement notes) use the one note window and never overlap: the schedule card goes first and replaces whatever is up, a waiting visit goes before the hint, focus and achievement notes (`tailmon_social_visit_waiting`, `soVisitWaiting()`), and a note waits while any card is up.
 
 ### Privacy rules
 
@@ -598,7 +598,7 @@ else on a card closes it; a closed visit is not shown again here. The schedule c
   revealed: an invite of someone who blocked you (or that you blocked) answers like a dead code.
 - A deleted account leaves its friends' lists, its invites and its ideas (`socialPurge_`, called by `deleteAccount` and by the last
   device's `forget`); the VM drops the pictures at its next sync.
-- `exportData` lists the account's `social` and `inbox` documents (they are account documents) and `ideas` (its own submissions with
+- `exportData` leaves out the raw `social` and `inbox` documents (they name other accounts) and lists a `social` summary (nickname, friends' nicknames and pet names, counts) and `ideas` (its own submissions with
   day-long links to their pictures); `web/privacy.html` says what is stored. `get` and `wait` never hand out `social` (it names other
   accounts), and `put` refuses `social` and `inbox` like the shop's documents.
 

@@ -1611,6 +1611,14 @@ public class TailmonService extends Service {
         soSeenN = (soSeenN + 1) % SO_SEEN;
     }
 
+    /** a friend's visit is waiting for the card (a visit goes before the other notes; the schedule card before both) */
+    private boolean soVisitWaiting() {
+        if (soSrvOffset == 0) return false;
+        long srvNow = SystemClock.elapsedRealtime() + soSrvOffset;
+        for (Social.Visit x : soVisits) if (x.until > srvNow && !soIsSeen(x.id)) return true;
+        return false;
+    }
+
     private void social() {
         boolean holder = attached && present && screenOn && brain != null && brain.visible() && !typing && Account.signedIn(this);
         long now = SystemClock.elapsedRealtime();
@@ -2051,11 +2059,12 @@ public class TailmonService extends Service {
             });
         }
         // one card at a time, beside her, when no other card is up and the bubble is closed (it is a menu)
-        if (engNoteAt != 0 && (!bubble.noteShown() || now - engNoteAt >= NOTE_SHOW_MS)) {
+        if (engNoteAt != 0 && bubble.cardKind() > 0) engNoteAt = 0;   // a friend's card took the place: it is not this one's to hide
+        else if (engNoteAt != 0 && (!bubble.noteShown() || now - engNoteAt >= NOTE_SHOW_MS)) {
             if (bubble.noteShown()) bubble.hideNote();
             engNoteAt = 0;
         }
-        if (engNoteAt == 0 && !engNotes.isEmpty() && agCard.isEmpty() && !typing && !bubble.isOpen() && !bubble.noteShown()) {
+        if (engNoteAt == 0 && !engNotes.isEmpty() && agCard.isEmpty() && !soVisitWaiting() && !typing && !bubble.isOpen() && !bubble.noteShown()) {
             String[] n = engNotes.remove(0);
             bubble.showNote(petRect(), workArea(), n[0], n[1]);
             if (bubble.noteShown()) engNoteAt = now;

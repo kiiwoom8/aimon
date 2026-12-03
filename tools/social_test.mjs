@@ -41,10 +41,10 @@ const env = vm.createContext({
   }
 });
 // every server file, the way Apps Script loads them (one scope)
-for (const file of ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Social'])
+for (const file of ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Engage', 'Social'])
   vm.runInContext(readFileSync(new URL('../server/' + file + '.js', import.meta.url), 'utf8'), env);
 const loaded = readdirSync(new URL('../server/', import.meta.url)).filter(f => f.endsWith('.js')).map(f => f.slice(0, -3));
-for (const f of loaded) assert.ok(['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Social'].includes(f), 'server/' + f + '.js is not loaded by this test');
+for (const f of loaded) assert.ok(['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Engage', 'Social'].includes(f), 'server/' + f + '.js is not loaded by this test');
 
 let checks = 0;
 const eq = (a, b, msg) => { assert.deepEqual(JSON.parse(JSON.stringify(a)), b, msg); checks++; };
@@ -326,7 +326,7 @@ refuses(() => env.API_.socialSync(null, clock, 'f'.repeat(64)), /auth:/, 'a forg
 
 // ---- export and deletion cover everything, other accounts keep working
 const ex = web(kim, 'exportData');
-ok(ex.documents.social && ex.documents.inbox && ex.documents.inventory, 'export lacks the social documents');
+ok(!ex.documents.social && !ex.documents.inbox && ex.social && ex.social.nick && ex.documents.inventory, 'export social summary');
 eq(ex.ideas.length >= 1, true);
 ok(ex.ideas.every(i => i.images.every(u => /^\/social\/img\//.test(u))), 'export image links');
 const exText = JSON.stringify(web(mia, 'exportData'));

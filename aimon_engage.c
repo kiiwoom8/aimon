@@ -104,7 +104,7 @@ static void queue_note(const WCHAR *when, const WCHAR *text)
 static void pump_notes(void)
 {
     int i;
-    if (!g.queued || secretary_note_shown() || secretary_bubble_open() || secretary_presence_hidden()) return;
+    if (!g.queued || tailmon_social_visit_waiting() || secretary_note_shown() || secretary_bubble_open() || secretary_presence_hidden()) return;
     secretary_note_show(g.queue[0].when, g.queue[0].text);
     for (i = 1; i < g.queued; ++i) g.queue[i - 1] = g.queue[i];
     --g.queued;

@@ -685,6 +685,7 @@ typedef struct {
     char pic_line[40], pic_form[48];   // a visit's pet picture: species line and form id ("" = none)
 } SecretaryCard;
 void secretary_card_show(const SecretaryCard *card);
+BOOL tailmon_social_visit_waiting(void);   // a visit waits for the card: the other notes wait for it
 void tailmon_social_wave(void);        // the visit card's button (UI thread): a worker tells the server, the visitor's owner gets a note
 void secretary_set_weather(const char *mood, const WCHAR *line); // 날씨 기분: mood "rain" / "clear" / "" for her routines, line for the bubble's header
 BOOL secretary_presence_offscreen(void);        // hidden and the walk off is over: nothing of her is on screen

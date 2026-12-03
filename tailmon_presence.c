@@ -1700,6 +1700,21 @@ static DWORD WINAPI social_worker(LPVOID param)
     return 0;
 }
 
+// A friend's visit waits for the card (aimon_engage.c's notes wait for it: schedule, then visit, then the others).
+BOOL tailmon_social_visit_waiting(void)
+{
+    BOOL waiting = FALSE;
+    int i;
+    long long now;
+    if (!g_so_ev) return FALSE;
+    EnterCriticalSection(&g_so_cs);
+    now = g_so.srv_now + (long long)(GetTickCount() - g_so.srv_tick);
+    for (i = 0; g_so.srv_now && i < g_so.nvisit; ++i)
+        if (g_so.visit[i].until > now && !so_seen(g_so.visit[i].id)) waiting = TRUE;
+    LeaveCriticalSection(&g_so_cs);
+    return waiting;
+}
+
 // The visit card's button (UI thread): the worker tells the server; the card's button turns quiet at once.
 void tailmon_social_wave(void)
 {
