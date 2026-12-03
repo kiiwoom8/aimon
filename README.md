@@ -603,10 +603,17 @@ typing capitals never triggers it. Set
 `shift_tap = 0` to turn this off. Drag the picture with the mouse or with mouse mode's left button (`a`
 held down, or `v` to grab and release). The grabbed pose keeps the character
 at its idle size. Click hints (`Alt+F` by default) also
-label the picture. Use `1`–`9` for the first nine shortcuts. The bubble shows eight rows at a time; a longer list (up to 30)
-scrolls with the mouse wheel, a finger or pen drag, or the arrow, `Page Up/Down`, `Home` and `End` keys, with a slim bar at the
-right. `Tab` and `Shift+Tab` move the visible selection through every shortcut and button (the list follows it). `Enter` or
-`Space` activates the selection, and `Esc` closes the bubble. `F11` leaves
+label the picture. Use `1`–`9` for the first nine shortcuts. The bubble has the web page's look and follows Windows'
+app colour mode (light or dark): a card with a curved tail pointing at her, a letter avatar per shortcut (the web
+editor's colours), a keycap with the number of keys 1–9, and it pops out of the tail and shrinks back into it. The
+item under the mouse lights up; a press shows until the release and opens the item only when released over it. The
+bubble shows eight rows at a time; a longer list (up to 30) scrolls with the mouse wheel, a finger or pen drag (a
+flick glides on), or the arrow, `Page Up/Down`, `Home` and `End` keys, with a slim bar at the right and fading edges
+where rows go on. `Tab` and `Shift+Tab` move the focus ring (shown only after a key, as on the web page; Shift twice
+opens the bubble with it on the first item) through every shortcut and button (the list follows it). `Enter` or
+`Space` opens the highlighted item (with nothing highlighted, the first press only shows the focus), and `Esc`
+closes the bubble. With no shortcuts yet, **바로가기 편집** is the accent button. Aimon's right-click and tray menus
+follow Windows' dark or light mode too (Windows 10 1903 and later). `F11` leaves
 full screen in Claude.
 
 The bubble can add the page you are on as a shortcut, edit the shortcuts (**바로가기 편집** opens 아이몬 웹 → 설정 → 바로가기), pause or resume roaming, start or stop a screen recording, open 아이몬 웹 or 아이몬 계정, or quit.

@@ -1003,6 +1003,38 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+// The popup menus (the tray's, a right-click on her, the recorder's choice) follow Windows' app mode, dark or light
+// (Kim 2026-12-03: "improve every ui reactions and styles"; they were always light on a dark desktop). uxtheme's
+// SetPreferredAppMode (ordinal 135, AllowDark) and FlushMenuThemes (136) are what Explorer and Notepad++ use; they
+// have no name export, so only Windows 10 1903 (build 18362) and later get the call.
+#ifndef LOAD_LIBRARY_SEARCH_SYSTEM32
+#define LOAD_LIBRARY_SEARCH_SYSTEM32 0x00000800
+#endif
+static void allow_dark_menus(void)
+{
+    typedef LONG (WINAPI *RtlGetVersionFn)(OSVERSIONINFOW *);
+    typedef int (WINAPI *SetModeFn)(int);
+    typedef void (WINAPI *FlushFn)(void);
+    OSVERSIONINFOW version = {sizeof(version), 0, 0, 0, 0, {0}};
+    FARPROC fn = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion");
+    RtlGetVersionFn get_version;
+    HMODULE theme;
+    SetModeFn set_mode;
+    FlushFn flush;
+    CopyMemory(&get_version, &fn, sizeof(get_version));
+    if (!get_version || get_version(&version) != 0 || version.dwMajorVersion < 10 || version.dwBuildNumber < 18362)
+        return;
+    theme = LoadLibraryExW(L"uxtheme.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!theme) return;
+    fn = GetProcAddress(theme, MAKEINTRESOURCEA(135));
+    CopyMemory(&set_mode, &fn, sizeof(set_mode));
+    fn = GetProcAddress(theme, MAKEINTRESOURCEA(136));
+    CopyMemory(&flush, &fn, sizeof(flush));
+    if (!set_mode || !flush) return;
+    set_mode(1);   // AllowDark: dark exactly when Windows' apps are
+    flush();
+}
+
 int main(void)
 {
     MSG           msg;
@@ -1036,6 +1068,7 @@ int main(void)
     }
 
     set_dpi_awareness();
+    allow_dark_menus();
 
     // Pick the settings folder once, before any worker thread can ask for it.
     config_path();

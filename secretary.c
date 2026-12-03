@@ -39,7 +39,8 @@
 #define TOUCH_PT_PEN 3
 #define MAX_ATLAS_SIZE 512
 #define PIXEL_UNIT 256
-#define BUBBLE_MS 165
+#define BUBBLE_OPEN_MS 200    // the bubble pops out of its tail
+#define BUBBLE_CLOSE_MS 130   // and shrinks back into it (a shortcut starts after it)
 #define POSES_PER_ROW 4
 #define POSES_PER_SHEET (POSES_PER_ROW * POSES_PER_ROW)
 #define POSE_COUNT ((1 + SECRETARY_EXTRA_SHEETS) * POSES_PER_SHEET)
@@ -1145,47 +1146,198 @@ static void store_position(void)
     }
 }
 
-static void rounded(GpGraphics *g, GpSolidFill *brush, RECT r, int radius, ARGB colour)
+// ---- the bubble (Kim 2026-12-03: "modernize chat bubble and it's behavior"). The web page's look (web.html
+// :root): a neutral card with one teal accent, light or dark as Windows apps are set, a soft shadow and a curved tail
+// that is part of the card's outline (the border runs round it); rows with the web editor's letter avatar and a
+// keycap for keys 1-9; hover, press and keyboard focus each have their own state (the focus ring only after a key,
+// as :focus-visible; a press shows until the release and fires only on the item it started on); it pops out of the
+// tail and shrinks back into it. Geometry in 96-dpi pixels of the window; PetBubble.java draws the same in dp.
+#define CARD_X 14            // the card's left edge: room for the shadow, and for the tail on her side
+#define CARD_W 232
+#define CARD_Y 10
+#define CARD_R 16
+#define TAIL_LEN 12          // how far the tail's tip stands out of the card
+#define TAIL_HALF 10         // half the tail's base
+#define BUBBLE_W (CARD_X + CARD_W + CARD_X)
+#define ITEM_X (CARD_X + 6)  // rows and buttons span ITEM_X .. ITEM_X + ITEM_W
+#define ITEM_W (CARD_W - 12)
+#define LIST_Y 50
+#define ROW_H 38
+#define ROW_PITCH 40         // a row and the 2 px between rows
+#define BTN_H 34
+#define BTN_PITCH 38
+#define EMPTY_H 60           // the note shown instead of rows while there are none
+#define SHADOW_PAD 18        // below the card
+#define HOVER_MS 110         // a highlight fades in over this
+
+typedef struct {
+    ARGB surface, surface2, press, ink, ink2, ink3, line, acc, acc_hover, acc_ink, acc_soft, bad, bad_soft;
+    BYTE shadow;             // alpha of each of the shadow's ten rings
+} BubbleTheme;
+// web.html's colours, and its prefers-color-scheme: dark block
+static const BubbleTheme bubble_light = {
+    0xffffffff, 0xffeef0f3, 0xffe2e5ea, 0xff101216, 0xff5b6270, 0xff8a909b, 0x17101216,
+    0xff0b8f80, 0xff0a7d71, 0xffffffff, 0x1f0b8f80, 0xffc2410c, 0x1cc2410c, 5};
+static const BubbleTheme bubble_dark = {
+    0xff15171c, 0xff1d2027, 0xff292d36, 0xfff1f3f6, 0xffa2a9b5, 0xff6f7682, 0x1affffff,
+    0xff3fd3c0, 0xff68ddcd, 0xff04201c, 0x2b3fd3c0, 0xfffb923c, 0x26fb923c, 13};
+static const BubbleTheme *bt = &bubble_light;
+
+static int hover_item = -1;    // the item under the mouse (rows, then row_count + button), -1 none
+static int press_item = -1;    // the item a press started on; it fires only if released on it
+static BOOL press_in;          // the press is still over press_item (drawn pressed)
+static int lit_item = -1;      // the highlighted item (hover, else the keyboard focus while it shows)
+static DWORD lit_since;        // when lit_item changed: its highlight fades in over HOVER_MS
+static BOOL glow_full;         // the last drawing had the highlight fully in
+static BOOL focus_visible;     // a key moved the focus since the mouse last did: draw the focus ring
+static BOOL leave_tracked;     // WM_MOUSELEAVE is requested
+static POINT bubble_mouse = {-1, -1};   // the mouse over the bubble (client px): the hover follows a scroll
+static int tail_y = 45;        // the tail's height in the window (96-dpi), from draw_bubble
+static double bubble_scale = 1.0;       // as last presented
+static Canvas speech_frame;    // the bubble scaled about the tail's tip while it opens or closes
+static DWORD pulse_drawn;      // the recording dot's last redraw
+static GpFontFamily *bubble_family;
+static GpFont *font_title, *font_row, *font_letter, *font_button, *font_strong, *font_small, *font_cap;
+static GpStringFormat *format_left, *format_center;
+static UINT bubble_font_dpi;
+
+static REAL pxf(double n) { return (REAL)(n * (double)dpi / 96.0); }
+
+static void bubble_free_fonts(void)
+{
+    GpFont **fonts[] = {&font_title, &font_row, &font_letter, &font_button, &font_strong, &font_small, &font_cap};
+    size_t i;
+    for (i = 0; i < sizeof(fonts) / sizeof(fonts[0]); ++i)
+        if (*fonts[i]) { GdipDeleteFont(*fonts[i]); *fonts[i] = NULL; }
+    if (format_left) GdipDeleteStringFormat(format_left);
+    if (format_center) GdipDeleteStringFormat(format_center);
+    if (bubble_family) GdipDeleteFontFamily(bubble_family);
+    format_left = format_center = NULL;
+    bubble_family = NULL;
+    bubble_font_dpi = 0;
+}
+
+static BOOL bubble_font(double size, int style, GpFont **font)
+{
+    return GdipCreateFont(bubble_family, pxf(size), style, UnitPixel, font) == Ok;
+}
+
+// The fonts at this dpi, made once (the bubble redraws while a highlight fades in).
+static BOOL bubble_fonts(void)
+{
+    if (bubble_font_dpi == dpi && font_cap) return TRUE;
+    bubble_free_fonts();
+    if (GdipCreateFontFamilyFromName(L"Malgun Gothic", NULL, &bubble_family) != Ok &&
+        GdipCreateFontFamilyFromName(L"Segoe UI", NULL, &bubble_family) != Ok)
+        return FALSE;
+    if (!bubble_font(15, FontStyleBold, &font_title) || !bubble_font(14, FontStyleRegular, &font_row) ||
+        !bubble_font(13, FontStyleBold, &font_letter) || !bubble_font(12.5, FontStyleRegular, &font_button) ||
+        !bubble_font(13, FontStyleBold, &font_strong) || !bubble_font(12, FontStyleRegular, &font_small) ||
+        !bubble_font(10.5, FontStyleBold, &font_cap) ||
+        GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &format_left) != Ok ||
+        GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &format_center) != Ok) {
+        bubble_free_fonts();
+        return FALSE;
+    }
+    GdipSetStringFormatTrimming(format_left, StringTrimmingEllipsisCharacter);
+    GdipSetStringFormatTrimming(format_center, StringTrimmingEllipsisCharacter);
+    GdipSetStringFormatLineAlign(format_left, StringAlignmentCenter);
+    GdipSetStringFormatLineAlign(format_center, StringAlignmentCenter);
+    GdipSetStringFormatAlign(format_center, StringAlignmentCenter);
+    bubble_font_dpi = dpi;
+    return TRUE;
+}
+
+static ARGB fade(ARGB colour, double k)
+{
+    return ((ARGB)((double)(colour >> 24) * k + 0.5) << 24) | (colour & 0xffffff);
+}
+
+static void round_path(GpPath *path, REAL l, REAL t, REAL r, REAL b, REAL radius)
+{
+    REAL d = radius * 2;
+    GdipAddPathArc(path, l, t, d, d, 180, 90);
+    GdipAddPathArc(path, r - d, t, d, d, 270, 90);
+    GdipAddPathArc(path, r - d, b - d, d, d, 0, 90);
+    GdipAddPathArc(path, l, b - d, d, d, 90, 90);
+    GdipClosePathFigure(path);
+}
+
+// A rounded box in 96-dpi pixels.
+static void fill96(GpGraphics *g, GpSolidFill *brush, double l, double t, double r, double b, double radius, ARGB colour)
 {
     GpPath *path;
-    int d = radius * 2;
-    if (GdipCreatePath(FillModeAlternate, &path) != Ok) return;
-    GdipAddPathArcI(path, r.left, r.top, d, d, 180, 90);
-    GdipAddPathArcI(path, r.right - d, r.top, d, d, 270, 90);
-    GdipAddPathArcI(path, r.right - d, r.bottom - d, d, d, 0, 90);
-    GdipAddPathArcI(path, r.left, r.bottom - d, d, d, 90, 90);
-    GdipClosePathFigure(path);
+    if (!(colour >> 24) || GdipCreatePath(FillModeAlternate, &path) != Ok) return;
+    round_path(path, pxf(l), pxf(t), pxf(r), pxf(b), pxf(radius));
     GdipSetSolidFillColor(brush, colour);
     GdipFillPath(g, (GpBrush *)brush, path);
     GdipDeletePath(path);
 }
 
-static void write_text(GpSolidFill *brush, GpFont *font, GpStringFormat *format,
-                       const WCHAR *text, int x, int y, int width, int height, ARGB colour)
+// A rounded outline in 96-dpi pixels, the pen inside the box.
+static void stroke96(GpGraphics *g, double l, double t, double r, double b, double radius, double width, ARGB colour)
 {
-    RectF rect = {(REAL)px(x), (REAL)px(y), (REAL)px(width), (REAL)px(height)};
-    GdipSetSolidFillColor(brush, colour);
-    GdipDrawString(speech.graphics, text, -1, font, &rect, format, (GpBrush *)brush);
+    GpPath *path;
+    GpPen *pen;
+    REAL half = pxf(width) / 2;
+    if (GdipCreatePath(FillModeAlternate, &path) != Ok) return;
+    round_path(path, pxf(l) + half, pxf(t) + half, pxf(r) - half, pxf(b) - half, pxf(radius) - half);
+    if (GdipCreatePen1(colour, pxf(width), UnitPixel, &pen) == Ok) {
+        GdipDrawPath(g, pen, path);
+        GdipDeletePen(pen);
+    }
+    GdipDeletePath(path);
 }
 
-#define ROW_PITCH 37   // a row is 33 high with 4 between, in 96-dpi pixels
+static void text96(GpGraphics *g, GpSolidFill *brush, GpFont *font, GpStringFormat *format, const WCHAR *text,
+                   double x, double y, double width, double height, ARGB colour)
+{
+    RectF rect = {pxf(x), pxf(y), pxf(width), pxf(height)};
+    GdipSetSolidFillColor(brush, colour);
+    GdipDrawString(g, text, -1, font, &rect, format, (GpBrush *)brush);
+}
+
+// A text's width in 96-dpi pixels.
+static double text_width96(GpGraphics *g, GpFont *font, const WCHAR *text)
+{
+    RectF layout = {0, 0, 4000, 400}, box = {0, 0, 0, 0};
+    GdipMeasureString(g, text, -1, font, &layout, format_left, &box, NULL, NULL);
+    return box.Width * 96.0 / (double)dpi;
+}
+
+// The web editor's avatar colour for a shortcut (web.html: hue from the label, hsl(hue 42% 44%)).
+static ARGB avatar_colour(const WCHAR *label)
+{
+    unsigned hue = 0;
+    double s = 0.42, l = 0.44, c = (1 - fabs(2 * l - 1)) * s, h, x, m, r = 0, g = 0, b = 0;
+    for (; *label; ++label) hue = (hue * 31 + *label) % 360;
+    h = hue / 60.0;
+    x = c * (1 - fabs(fmod(h, 2) - 1));
+    if (h < 1) { r = c; g = x; } else if (h < 2) { r = x; g = c; } else if (h < 3) { g = c; b = x; }
+    else if (h < 4) { g = x; b = c; } else if (h < 5) { r = x; b = c; } else { r = c; b = x; }
+    m = l - c / 2;
+    return 0xff000000 | (ARGB)((r + m) * 255 + 0.5) << 16 | (ARGB)((g + m) * 255 + 0.5) << 8 | (ARGB)((b + m) * 255 + 0.5);
+}
+
 static int visible_rows(void) { return row_count < SECRETARY_BUBBLE_ROWS ? row_count : SECRETARY_BUBBLE_ROWS; }
-static int list_height(void) { return visible_rows() ? ROW_PITCH * visible_rows() - 4 : 0; }
+static int list_height(void) { return visible_rows() ? ROW_PITCH * visible_rows() - (ROW_PITCH - ROW_H) : 0; }
 static int list_max(void) { return (row_count - visible_rows()) * ROW_PITCH; }
 static int list_clamp(int off) { int m = list_max(); return off < 0 ? 0 : off > m ? m : off; }
-static int actions_y(void) { return 49 + ROW_PITCH * (visible_rows() ? visible_rows() : 1); }
-static int footer_y(void) { return actions_y() + (action_count + 1) / 2 * 34 + 7; }
-static int bubble_height(void) { return footer_y() + 33; }
+static int divider_y(void) { return LIST_Y + (row_count ? list_height() : EMPTY_H) + 9; }
+static int actions_y(void) { return divider_y() + 10; }
+static int footer_y(void) { return actions_y() + (action_count + 1) / 2 * BTN_PITCH - (BTN_PITCH - BTN_H) + 11; }
+static int card_bottom(void) { return footer_y() + 18 + 11; }
+static int bubble_height(void) { return card_bottom() + SHADOW_PAD; }
 
 // The i-th listed button, two to a row; an odd last one spans the row, so both columns end together
 // (Kim 2026-12-03: "equalize width of menus of bubble chat (currently left side is longer)").
 static RECT action_rect(int i)
 {
-    int left = bubble_left ? 16 : 30;
-    int x = left + (i % 2) * 106;
-    int y = actions_y() + (i / 2) * 34;
-    if (i == action_count - 1 && i % 2 == 0) return (RECT){left, y, left + 206, y + 29};
-    return (RECT){x, y, x + 100, y + 29};
+    int half = (ITEM_W - 6) / 2;
+    int x = ITEM_X + (i % 2) * (ITEM_W - half);
+    int y = actions_y() + (i / 2) * BTN_PITCH;
+    if (i == action_count - 1 && i % 2 == 0) return (RECT){ITEM_X, y, ITEM_X + ITEM_W, y + BTN_H};
+    return (RECT){x, y, x + half, y + BTN_H};
 }
 
 static const WCHAR *action_label(int kind)
@@ -1202,13 +1354,82 @@ static const WCHAR *action_label(int kind)
     }
 }
 
-static void bubble_focus_box(GpGraphics *g, GpSolidFill *brush, RECT r, BOOL focused, ARGB fill)
+// The highlighted item: the one under the mouse, else the keyboard focus while its ring shows.
+static int lit(void) { return hover_item >= 0 ? hover_item : focus_visible ? focus_item : -1; }
+
+static void relight(void)
 {
-    RECT box = {px(r.left), px(r.top), px(r.right), px(r.bottom)};
-    rounded(g, brush, box, px(8), focused ? 0xff7149a4 : fill);
-    if (focused) {
-        InflateRect(&box, -px(2), -px(2));
-        rounded(g, brush, box, px(6), fill);
+    int now_lit = lit();
+    if (now_lit == lit_item) return;
+    lit_item = now_lit;
+    lit_since = animation_now();
+    glow_full = FALSE;
+}
+
+// The card's outline with the tail on her side in one figure, so the fill and the border include the tail.
+static GpPath *card_outline(int bottom)
+{
+    GpPath *path;
+    REAL l = pxf(CARD_X) + 0.5f, t = pxf(CARD_Y) + 0.5f, r = pxf(CARD_X + CARD_W) - 0.5f, b = pxf(bottom) - 0.5f;
+    REAL d = pxf(CARD_R * 2), y = pxf(tail_y), h = pxf(TAIL_HALF), n = pxf(TAIL_LEN);
+    if (GdipCreatePath(FillModeWinding, &path) != Ok) return NULL;
+    GdipAddPathArc(path, l, t, d, d, 180, 90);
+    GdipAddPathArc(path, r - d, t, d, d, 270, 90);
+    if (bubble_left) {   // on the right edge, the tip at her: concave sides that meet in a soft point
+        GdipAddPathBezier(path, r, y - h, r + n * 0.38f, y - h * 0.58f, r + n * 0.78f, y - h * 0.2f, r + n, y);
+        GdipAddPathBezier(path, r + n, y, r + n * 0.78f, y + h * 0.2f, r + n * 0.38f, y + h * 0.58f, r, y + h);
+    }
+    GdipAddPathArc(path, r - d, b - d, d, d, 0, 90);
+    GdipAddPathArc(path, l, b - d, d, d, 90, 90);
+    if (!bubble_left) {
+        GdipAddPathBezier(path, l, y + h, l - n * 0.38f, y + h * 0.58f, l - n * 0.78f, y + h * 0.2f, l - n, y);
+        GdipAddPathBezier(path, l - n, y, l - n * 0.78f, y - h * 0.2f, l - n * 0.38f, y - h * 0.58f, l, y - h);
+    }
+    GdipClosePathFigure(path);
+    return path;
+}
+
+// One button of the grid: its fill (base, the highlight fading in, a press), focus ring and label.
+static void draw_button(GpGraphics *g, GpSolidFill *brush, int i, double glow)
+{
+    RECT box = action_rect(i);
+    int item = row_count + i, kind = actions[i];
+    BOOL primary = kind == BUBBLE_EDIT && !row_count;   // with no shortcuts yet, 바로가기 편집 is the way on
+    BOOL danger = kind == BUBBLE_QUIT;
+    BOOL down = item == press_item && press_in;
+    double in = down ? 1.5 : 0, l = box.left + in, t = box.top + in, r = box.right - in, b = box.bottom - in;
+    ARGB ink = primary ? bt->acc_ink : danger ? bt->bad : bt->ink;
+    const WCHAR *label = action_label(kind);
+
+    fill96(g, brush, l, t, r, b, 10, primary ? bt->acc : bt->surface2);
+    if (item == lit_item) fill96(g, brush, l, t, r, b, 10, fade(primary ? bt->acc_hover : danger ? bt->bad_soft : bt->press, glow));
+    if (down) fill96(g, brush, l, t, r, b, 10, primary ? fade(bt->ink, 0.16) : danger ? bt->bad_soft : bt->acc_soft);
+    if (focus_visible && item == focus_item) stroke96(g, l, t, r, b, 10, 2, primary ? bt->acc_ink : bt->acc);
+    if (kind == BUBBLE_RECORD && recorder_running()) {   // a dot that breathes while the recording runs
+        double w = text_width96(g, font_button, label), cx = (l + r) / 2 - w / 2 - 3, cy = (t + b) / 2;
+        double k = 0.55 + 0.45 * sin((double)animation_now() / 260.0);
+        fill96(g, brush, cx - 4, cy - 4, cx + 4, cy + 4, 4, fade(0xffef4444, k));
+        text96(g, brush, font_button, format_center, label, l + 12, t, r - l - 12, b - t, ink);
+        pulse_drawn = animation_now();
+        return;
+    }
+    text96(g, brush, font_button, format_center, label, l + 6, t, r - l - 12, b - t, ink);
+}
+
+// Keys as small keycaps, then what they do: the footer's "Tab 이동  Enter 선택  Esc 닫기".
+static void draw_footer(GpGraphics *g, GpSolidFill *brush)
+{
+    static const WCHAR *const keys[3] = {L"Tab", L"Enter", L"Esc"}, *const does[3] = {L"이동", L"선택", L"닫기"};
+    double x = ITEM_X + 4, y = footer_y();
+    int k;
+    for (k = 0; k < 3; ++k) {
+        double w = text_width96(g, font_cap, keys[k]) + 2;
+        stroke96(g, x, y + 1, x + w, y + 17, 4, 1, fade(bt->ink3, 0.5));
+        text96(g, brush, font_cap, format_center, keys[k], x, y + 1, w, 16, bt->ink2);
+        x += w + 4;
+        w = text_width96(g, font_small, does[k]);
+        text96(g, brush, font_small, format_left, does[k], x, y, w + 4, 18, bt->ink3);
+        x += w + 12;
     }
 }
 
@@ -1216,124 +1437,190 @@ static void draw_bubble(void)
 {
     GpGraphics *g = speech.graphics;
     GpSolidFill *brush = NULL;
-    GpFontFamily *family = NULL;
-    GpFont *regular = NULL, *bold = NULL, *footer_font = NULL;
-    GpStringFormat *format = NULL, *center = NULL;
-    int shift = bubble_left ? 0 : 14;
-    int x = 6 + shift, right = x + 226, bottom = bubble_height() - 8;
-    int tip_x = bubble_left ? right + 11 : x - 11;
-    int tail_y = clamp(MulDiv(pet_at.y + layout_height() / 2 - bubble_at.y,
-                             96, dpi), 24, bottom - 18);
-    int edge = bubble_left ? right - 2 : x + 2;
-    GpPoint tail[3] = {{px(edge), px(tail_y - 8)}, {px(tip_x), px(tail_y)},
-                      {px(edge), px(tail_y + 8)}};
-    int i;
+    GpPath *card = NULL;
+    GpPen *pen = NULL;
+    DWORD now = animation_now();
+    double glow = lit_item < 0 ? 0 : now - lit_since >= HOVER_MS ? 1.0 : (double)(now - lit_since) / HOVER_MS;
+    int bottom = card_bottom(), right = CARD_X + CARD_W, i;
 
     bubble_dirty = TRUE;
+    glow_full = glow >= 1.0;
     GdipGraphicsClear(g, 0);
-    if (GdipCreateSolidFill(0xfffdfaff, &brush) != Ok) return;
-    rounded(g, brush, (RECT){px(x), px(7), px(right), px(bottom + 5)}, px(18), 0x503a2354);
-    rounded(g, brush, (RECT){px(x), px(3), px(right), px(bottom)}, px(18), 0xffd8c9ea);
-    rounded(g, brush, (RECT){px(x + 1), px(4), px(right - 1), px(bottom - 1)}, px(17), 0xfffdfaff);
-    GdipSetSolidFillColor(brush, 0xfffdfaff);
-    GdipFillPolygonI(g, (GpBrush *)brush, tail, 3, FillModeAlternate);
-    if (GdipCreateFontFamilyFromName(L"Malgun Gothic", NULL, &family) != Ok &&
-        GdipCreateFontFamilyFromName(L"Segoe UI", NULL, &family) != Ok)
-        goto done;
-    if (GdipCreateFont(family, (REAL)px(14), FontStyleRegular, UnitPixel, &regular) != Ok ||
-        GdipCreateFont(family, (REAL)px(15), FontStyleBold, UnitPixel, &bold) != Ok ||
-        GdipCreateFont(family, (REAL)px(12), FontStyleRegular, UnitPixel, &footer_font) != Ok ||
-        GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &format) != Ok ||
-        GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &center) != Ok)
-        goto done;
-    GdipSetStringFormatTrimming(format, StringTrimmingEllipsisCharacter);
-    GdipSetStringFormatTrimming(center, StringTrimmingEllipsisCharacter);
-    GdipSetStringFormatAlign(center, StringAlignmentCenter);   // the buttons' labels, centred like the phone's
-    write_text(brush, bold, format, L"\xbc14\xb85c\xac00\xae30", x + 13, 16, 190, 25, 0xff302040);
+    if (!bubble_fonts() || GdipCreateSolidFill(bt->surface, &brush) != Ok) goto done;
+    tail_y = clamp(MulDiv(pet_at.y + layout_height() / 2 - bubble_at.y, 96, (int)dpi),
+                   CARD_Y + CARD_R + TAIL_HALF, bottom - CARD_R - TAIL_HALF);
+    // the shadow: ten rings that fade outwards, a few pixels below the card (web.html --shadow)
+    for (i = 10; i >= 1; --i)
+        fill96(g, brush, CARD_X - i * 0.8, CARD_Y + 3 - i * 0.4, right + i * 0.8, bottom + 2 + i * 1.0,
+               CARD_R + i * 0.8, (ARGB)bt->shadow << 24);
+    card = card_outline(bottom);
+    if (!card) goto done;
+    GdipSetSolidFillColor(brush, bt->surface);
+    GdipFillPath(g, (GpBrush *)brush, card);
+    if (GdipCreatePen1(bt->line, pxf(1), UnitPixel, &pen) == Ok) GdipDrawPath(g, pen, card);
+
+    text96(g, brush, font_title, format_left, L"바로가기", ITEM_X + 6, CARD_Y + 9, 150, 30, bt->ink);
     if (row_count) {
         int view = list_height();
         // only the rows inside the list's window are drawn, clipped to it (a half-shown row at its edge)
-        GdipSetClipRectI(g, px(x + 10), px(42), px(206), px(view), CombineModeReplace);
+        GdipSetClipRectI(g, px(ITEM_X), px(LIST_Y), px(ITEM_W), px(view), CombineModeReplace);
         for (i = 0; i < row_count; ++i) {
-            int slot = rows[i], y = 42 + ROW_PITCH * i - list_off;
-            WCHAR key[8];
-            if (y + 33 <= 42 || y >= 42 + view) continue;
-            _snwprintf(key, 8, L"%d", slot + 1);
-            key[7] = 0;
-            bubble_focus_box(g, brush, (RECT){x + 10, y, right - 10, y + 33},
-                             i == focus_item, slot == selected ? 0xffded0f7 : 0xfff1eaf9);
-            rounded(g, brush, (RECT){px(x + 16), px(y + 5), px(x + 39), px(y + 28)},
-                    px(6), slot == selected ? 0xff57368b : 0xff7149a4);
-            write_text(brush, bold, center, key, x + 16, y + 7, 23, 22, 0xffffffff);
-            write_text(brush, regular, format, g_cfg.secretary_shortcuts[slot].label,
-                       x + 48, y + 7, 160, 22, 0xff362447);
+            int slot = rows[i], y = LIST_Y + ROW_PITCH * i - list_off;
+            const WCHAR *label = g_cfg.secretary_shortcuts[slot].label;
+            BOOL down = i == press_item && press_in;
+            double in = down ? 1.5 : 0;
+            WCHAR letter[3] = {label[0] ? label[0] : L'?', 0, 0}, key[4];
+            if (y + ROW_H <= LIST_Y || y >= LIST_Y + view) continue;
+            if (letter[0] >= 0xd800 && letter[0] < 0xdc00 && label[1] >= 0xdc00 && label[1] < 0xe000) letter[1] = label[1];
+            CharUpperBuffW(letter, (DWORD)wcslen(letter));
+            if (slot == selected) fill96(g, brush, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, 10, bt->acc_soft);
+            else if (i == lit_item) fill96(g, brush, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, 10, fade(bt->surface2, glow));
+            if (down) fill96(g, brush, ITEM_X + in, y + in, ITEM_X + ITEM_W - in, y + ROW_H - in, 10, bt->acc_soft);
+            if (focus_visible && i == focus_item) stroke96(g, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, 10, 2, bt->acc);
+            fill96(g, brush, ITEM_X + 7 + in, y + 6 + in, ITEM_X + 33 - in, y + 32 - in, 8, avatar_colour(label));
+            text96(g, brush, font_letter, format_center, letter, ITEM_X + 7, y + 6, 26, 26, 0xffffffff);
+            text96(g, brush, font_row, format_left, label, ITEM_X + 41, y, ITEM_W - 41 - (slot < 9 ? 34 : 10), ROW_H,
+                   slot == selected ? bt->acc : bt->ink);
+            if (slot < 9) {   // keys 1-9 open the first nine
+                _snwprintf(key, 4, L"%d", slot + 1);
+                key[3] = 0;
+                stroke96(g, ITEM_X + ITEM_W - 28, y + 10, ITEM_X + ITEM_W - 10, y + 28, 5, 1, fade(bt->ink3, 0.5));
+                text96(g, brush, font_cap, format_center, key, ITEM_X + ITEM_W - 28, y + 10, 18, 18, bt->ink3);
+            }
+        }
+        if (list_max() > 0) {   // fades where rows go on past the edge, and a slim bar while the list scrolls
+            int total = ROW_PITCH * row_count - (ROW_PITCH - ROW_H), thumb = clamp(view * view / total, 28, view);
+            int at = MulDiv(list_off, view - thumb, list_max());
+            GpLineGradient *edge;
+            GpPointF a, b;
+            if (list_off > 0) {
+                a = (GpPointF){0, pxf(LIST_Y)};
+                b = (GpPointF){0, pxf(LIST_Y + 18)};
+                if (GdipCreateLineBrush(&a, &b, bt->surface, bt->surface & 0xffffff, WrapModeTileFlipXY, &edge) == Ok) {
+                    GdipFillRectangle(g, (GpBrush *)edge, pxf(ITEM_X), pxf(LIST_Y), pxf(ITEM_W), pxf(18));
+                    GdipDeleteBrush((GpBrush *)edge);
+                }
+            }
+            if (list_off < list_max()) {
+                a = (GpPointF){0, pxf(LIST_Y + view - 18)};
+                b = (GpPointF){0, pxf(LIST_Y + view)};
+                if (GdipCreateLineBrush(&a, &b, bt->surface & 0xffffff, bt->surface, WrapModeTileFlipXY, &edge) == Ok) {
+                    GdipFillRectangle(g, (GpBrush *)edge, pxf(ITEM_X), pxf(LIST_Y + view - 18), pxf(ITEM_W), pxf(18));
+                    GdipDeleteBrush((GpBrush *)edge);
+                }
+            }
+            GdipResetClip(g);
+            fill96(g, brush, right - 7, LIST_Y + at + 2, right - 4, LIST_Y + at + thumb - 2, 1.5, fade(bt->ink3, 0.6));
         }
         GdipResetClip(g);
-        if (list_max() > 0) {   // a slim scroll bar in the card's margin, only while the list scrolls
-            int total = ROW_PITCH * row_count - 4, thumb = clamp(view * view / total, 28, view);
-            int at = MulDiv(list_off, view - thumb, list_max());
-            rounded(g, brush, (RECT){px(right - 8), px(42), px(right - 5), px(42 + view)}, px(1), 0x30a98bd3);
-            rounded(g, brush, (RECT){px(right - 8), px(42 + at), px(right - 5), px(42 + at + thumb)}, px(1), 0xb07149a4);
-        }
+    } else {   // nothing to list yet
+        fill96(g, brush, ITEM_X, LIST_Y, ITEM_X + ITEM_W, LIST_Y + EMPTY_H, 12, bt->surface2);
+        text96(g, brush, font_strong, format_center, L"아직 바로가기가 없어요", ITEM_X, LIST_Y + 9, ITEM_W, 22, bt->ink);
+        text96(g, brush, font_small, format_center, L"바로가기 편집에서 추가해 보세요", ITEM_X, LIST_Y + 31, ITEM_W, 20,
+               bt->ink2);
     }
-    if (!row_count)
-        write_text(brush, regular, format, L"\xc124\xc815\xc5d0\xc11c \xbc14\xb85c\xac00\xae30\xb97c \xcd94\xac00\xd558\xc138\xc694",
-                   x + 13, 50, 200, 24, 0xff554765);
-    for (i = 0; i < action_count; ++i) {
-        RECT box = action_rect(i);
-        bubble_focus_box(g, brush, box, row_count + i == focus_item, 0xffece1f6);
-        write_text(brush, footer_font, center, action_label(actions[i]), box.left + 4, box.top + 6,
-                   box.right - box.left - 8, 20, 0xff47305c);
-    }
-    write_text(brush, footer_font, format, L"Tab 이동   Enter 선택   Esc 닫기",
-               x + 13, footer_y(), 205, 18, 0xff685678);
+    GdipSetSolidFillColor(brush, bt->line);
+    GdipFillRectangleI(g, (GpBrush *)brush, px(ITEM_X + 6), px(divider_y()), px(ITEM_W - 12), px(1) > 0 ? px(1) : 1);
+    for (i = 0; i < action_count; ++i) draw_button(g, brush, i, glow);
+    draw_footer(g, brush);
 done:
-    if (center) GdipDeleteStringFormat(center);
-    if (format) GdipDeleteStringFormat(format);
-    if (footer_font) GdipDeleteFont(footer_font);
-    if (bold) GdipDeleteFont(bold);
-    if (regular) GdipDeleteFont(regular);
-    if (family) GdipDeleteFontFamily(family);
-    GdipDeleteBrush((GpBrush *)brush);
+    if (pen) GdipDeletePen(pen);
+    if (card) GdipDeletePath(card);
+    if (brush) GdipDeleteBrush((GpBrush *)brush);
     GdipFlush(g, FlushIntentionSync);
+}
+
+static double bubble_ease_out(double t) { double u = 1.0 - t; return 1.0 - u * u * u; }
+static double bubble_ease_back(double t) { double u = t - 1.0; return 1.0 + 2.2 * u * u * u + 1.2 * u * u; }
+
+// The bubble as shown: scaled about the tail's tip while it opens or closes (1 = as drawn).
+static const Canvas *bubble_picture(double scale)
+{
+    GpGraphics *g;
+    REAL x = pxf(bubble_left ? CARD_X + CARD_W + TAIL_LEN : CARD_X - TAIL_LEN), y = pxf(tail_y);
+    if (scale > 0.999 && scale < 1.001) return &speech;
+    if ((speech_frame.size.cx != speech.size.cx || speech_frame.size.cy != speech.size.cy || !speech_frame.graphics) &&
+        !make_canvas(&speech_frame, speech.size.cx, speech.size.cy))
+        return &speech;
+    g = speech_frame.graphics;
+    GdipGraphicsClear(g, 0);
+    GdipSetInterpolationMode(g, InterpolationModeBilinear);
+    GdipResetWorldTransform(g);
+    GdipTranslateWorldTransform(g, -x, -y, MatrixOrderAppend);
+    GdipScaleWorldTransform(g, (REAL)scale, (REAL)scale, MatrixOrderAppend);
+    GdipTranslateWorldTransform(g, x, y, MatrixOrderAppend);
+    GdipDrawImageRectI(g, (GpImage *)speech.bitmap, 0, 0, speech.size.cx, speech.size.cy);
+    GdipResetWorldTransform(g);
+    GdipFlush(g, FlushIntentionSync);
+    return &speech_frame;
+}
+
+// The item under the mouse after the list moved under it.
+static int bubble_item_at(int x, int y);
+static void bubble_hover_at(POINT client)
+{
+    int item = client.x < 0 ? -1 : bubble_item_at(client.x, client.y);
+    if (item == hover_item) return;
+    hover_item = item;
+    if (item >= 0) focus_item = item;   // the keys go on from where the mouse was
+    if (press_item >= 0 && !list_touch) press_in = item == press_item;
+    relight();
 }
 
 static void render_bubble(DWORD now)
 {
     POINT at = bubble_at;
-    unsigned elapsed = now - bubble_tick;
+    unsigned elapsed = now - bubble_tick, span = opened ? BUBBLE_OPEN_MS : BUBBLE_CLOSE_MS;
+    double scale = 1.0;
     BYTE opacity = 255;
     if (!IsWindowVisible(bubble)) return;
-    if (!opened && (!animate || elapsed >= BUBBLE_MS)) {
+    if (!opened && (!animate || elapsed >= span)) {
         ShowWindow(bubble, SW_HIDE);
         return;
     }
-    if (opened && list_off != list_goal) {   // the list glides to where the wheel or a key sent it
-        int step = (list_goal - list_off) * 2 / 5;
-        if (!animate) step = list_goal - list_off;
-        else if (!step) step = list_goal > list_off ? 1 : -1;
-        list_off += step;
-        draw_bubble();
+    if (opened) {
+        BOOL redraw = FALSE;
+        if (list_off != list_goal) {   // the list glides to where the wheel, a key or a flick sent it
+            int step = (list_goal - list_off) * 2 / 7;
+            if (!animate) step = list_goal - list_off;
+            else if (!step) step = list_goal > list_off ? 1 : -1;
+            list_off += step;
+            if (!list_touch) bubble_hover_at(bubble_mouse);
+            redraw = TRUE;
+        }
+        if (lit_item >= 0 && !glow_full) redraw = TRUE;   // a highlight fading in
+        if (recorder_running() && now - pulse_drawn >= 40) {
+            int i;
+            for (i = 0; i < action_count; ++i)
+                if (actions[i] == BUBBLE_RECORD) redraw = TRUE;
+        }
+        if (redraw) draw_bubble();
     }
-    if (animate && elapsed < BUBBLE_MS) {
-        int progress = (int)(elapsed * 255 / BUBBLE_MS);
-        opacity = opened ? (BYTE)(75 + progress * 180 / 255) : (BYTE)(255 - progress);
-        at.x += (bubble_left ? 1 : -1) * px(8) * (255 - opacity) / 255;
+    if (animate && elapsed < span) {
+        double t = (double)elapsed / span;
+        if (opened) {   // out of the tail with a little overshoot; fully opaque two thirds of the way
+            scale = 0.86 + 0.14 * bubble_ease_back(t);
+            opacity = (BYTE)(255 * bubble_ease_out(t < 0.66 ? t / 0.66 : 1.0));
+        } else {        // back into it, faster
+            scale = 1.0 - 0.07 * t * t;
+            opacity = (BYTE)(255 * (1.0 - bubble_ease_out(t)));
+        }
     }
-    if (bubble_dirty || bubble_opacity != opacity ||
+    if (bubble_dirty || bubble_opacity != opacity || bubble_scale != scale ||
         bubble_painted_at.x != at.x || bubble_painted_at.y != at.y) {
-        present(bubble, &speech, at, opacity);
+        present(bubble, bubble_picture(scale), at, opacity);
         bubble_dirty = FALSE;
         bubble_opacity = opacity;
+        bubble_scale = scale;
         bubble_painted_at = at;
     }
 }
 
-static void open_bubble(void);
+static void open_bubble(BOOL keyboard);
 
 BOOL secretary_bubble_open(void) { return opened; }
 
-// Shift twice (input.c): the same as clicking her.
+// Shift twice (input.c): the same as clicking her, with the keyboard focus showing on the first item.
 void secretary_toggle_bubble(void)
 {
     if (!pet || !IsWindowVisible(pet) || pressed || dragging) return;
@@ -1342,7 +1629,7 @@ void secretary_toggle_bubble(void)
         return;
     }
     react(REACT_CLICK);
-    open_bubble();
+    open_bubble(TRUE);
 }
 
 void secretary_dismiss(void)
@@ -1350,6 +1637,8 @@ void secretary_dismiss(void)
     if (!opened) return;
     opened = FALSE;
     armed_key = 0;
+    press_item = hover_item = -1;
+    press_in = FALSE;
     bubble_tick = animation_now();
     if (!animate) ShowWindow(bubble, SW_HIDE);
 }
@@ -1376,10 +1665,22 @@ static void take_foreground(HWND wnd)
     }
 }
 
-static void open_bubble(void)
+static BOOL read_registry(HKEY root, const WCHAR *subkey, const WCHAR *value,
+                          DWORD expected, void *data, DWORD *size);
+
+// Windows' app mode (Settings > Personalisation > Colours): the bubble is dark when apps are.
+static BOOL windows_dark(void)
 {
-    int i, width, height, left, right;
+    DWORD light = 1, bytes = sizeof(light);
+    return read_registry(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                         L"AppsUseLightTheme", REG_DWORD, &light, &bytes) && !light;
+}
+
+static void open_bubble(BOOL keyboard)
+{
+    int i, width, height, left, right, reach;
     HWND front = GetForegroundWindow();
+    POINT cursor;
     if (input_is_locked() || hint_is_open() || pending_slot >= 0) return;
     ensure_measured();
     left = pet_at.x + sprite_bounds.left;
@@ -1405,23 +1706,36 @@ static void open_bubble(void)
     actions[action_count++] = BUBBLE_PAIR;
     // Quit Aimon, as the tray's 종료 (her farewell first).
     actions[action_count++] = BUBBLE_QUIT;
-    width = px(252);
+    width = px(BUBBLE_W);
     height = px(bubble_height());
     if (!make_canvas(&speech, width, height)) return;
-    bubble_left = left - width + px(10) >= work.left ||
-                  pet_at.x > (work.left + work.right) / 2;
-    bubble_at.x = bubble_left ? left - width + px(12) : right - px(12);
-    bubble_at.x = clamp(bubble_at.x, work.left, work.right - width);
-    bubble_at.y = clamp(pet_at.y + layout_height() / 2 - px(45), work.top, work.bottom - height);
+    bt = windows_dark() ? &bubble_dark : &bubble_light;
+    // the tail's tip 3 px inside her drawing's edge; the window's shadow margins may leave the work area
+    reach = px(CARD_X + CARD_W + TAIL_LEN - 3);
+    bubble_left = left - reach >= work.left - px(CARD_X) || pet_at.x > (work.left + work.right) / 2;
+    bubble_at.x = bubble_left ? left - reach : right - px(CARD_X - TAIL_LEN + 3);
+    bubble_at.x = clamp(bubble_at.x, work.left - px(CARD_X - 2), work.right - width + px(CARD_X - 2));
+    bubble_at.y = clamp(pet_at.y + layout_height() / 2 - px(CARD_Y + 38), work.top - px(CARD_Y - 4),
+                        work.bottom - height + px(SHADOW_PAD - 4));
     selected = -1;
     focus_item = 0;
+    focus_visible = keyboard;   // Shift twice: the ring on the first item; a click: none until a key
+    hover_item = press_item = lit_item = -1;
+    press_in = leave_tracked = FALSE;
+    bubble_mouse = (POINT){-1, -1};
+    if (GetCursorPos(&cursor)) bubble_mouse = (POINT){cursor.x - bubble_at.x, cursor.y - bubble_at.y};
     list_off = list_goal = wheel_rest = 0;
     list_down = list_drag = list_touch = FALSE;
     bubble_shift_alone = bubble_shift_first = FALSE;
+    relight();
     draw_bubble();
     opened = TRUE;
     bubble_tick = animation_now();
-    present(bubble, &speech, bubble_at, animate ? 75 : 255);
+    bubble_scale = animate ? 0.86 : 1.0;
+    bubble_opacity = animate ? 0 : 255;
+    bubble_painted_at = bubble_at;
+    present(bubble, bubble_picture(bubble_scale), bubble_at, bubble_opacity);
+    bubble_dirty = FALSE;
     activating_bubble = TRUE;
     ShowWindow(bubble, SW_SHOW);
     take_foreground(bubble);
@@ -1869,7 +2183,7 @@ static void release_pet(POINT pointer)
         store_position();
     } else {
         if (opened) secretary_dismiss();
-        else open_bubble();
+        else open_bubble(FALSE);
     }
 }
 
@@ -2623,7 +2937,7 @@ static void frame(void)
             SetWindowLongW(pet, GWL_EXSTYLE, pass ? style | WS_EX_TRANSPARENT : style & ~WS_EX_TRANSPARENT);
         InterlockedExchange(&pet_passing, pass);
     }
-    if (pending_slot >= 0 && (!animate || now - bubble_tick >= BUBBLE_MS)) {
+    if (pending_slot >= 0 && (!animate || now - bubble_tick >= BUBBLE_CLOSE_MS)) {
         int slot = pending_slot;
         pending_slot = -1;
         ShowWindow(bubble, SW_HIDE);
@@ -2799,21 +3113,50 @@ static void reveal_row(int item)
     list_goal = list_clamp(list_goal);
 }
 
+static void bubble_redraw(void)
+{
+    draw_bubble();
+    render_bubble(animation_now());
+}
+
+// A key moved the focus: the ring shows and the mouse's highlight gives way until the mouse moves again.
 static void focus_to(int item)
 {
     focus_item = item;
+    focus_visible = TRUE;
+    hover_item = -1;
     armed_key = 0;
     reveal_row(item);
-    draw_bubble();
-    render_bubble(animation_now());
+    relight();
+    bubble_redraw();
 }
 
 // Over the rows' column, inside the list's window (px of the bubble's client).
 static BOOL list_at(int x, int y)
 {
-    int left = px(bubble_left ? 16 : 30);
-    return row_count && x >= left && x < left + px(206) && y >= px(42) && y < px(42 + list_height());
+    POINT p = {MulDiv(x, 96, (int)dpi), MulDiv(y, 96, (int)dpi)};
+    return row_count && p.x >= ITEM_X && p.x < ITEM_X + ITEM_W && p.y >= LIST_Y && p.y < LIST_Y + list_height();
 }
+
+// The item at a point of the bubble's client (px): a row, row_count + a button, or -1 (a gap, the header).
+static int bubble_item_at(int x, int y)
+{
+    POINT p = {MulDiv(x, 96, (int)dpi), MulDiv(y, 96, (int)dpi)};
+    int i;
+    for (i = 0; i < action_count; ++i) {
+        RECT box = action_rect(i);
+        if (PtInRect(&box, p)) return row_count + i;
+    }
+    if (list_at(x, y)) {
+        int at = p.y - LIST_Y + list_off, index = at / ROW_PITCH;
+        if (index >= 0 && index < row_count && at % ROW_PITCH < ROW_H) return index;
+    }
+    return -1;
+}
+
+// The list's speed while a finger or the mouse drags it, for the glide after a flick (96-dpi px per 16 ms).
+static int list_speed;
+static DWORD list_moved_at;
 
 static void list_press(int x, int y, BOOL finger, UINT32 id)
 {
@@ -2823,47 +3166,62 @@ static void list_press(int x, int y, BOOL finger, UINT32 id)
     list_touch_id = id;
     list_from = (POINT){x, y};
     list_from_off = list_off;
+    list_speed = 0;
+    list_moved_at = animation_now();
 }
 
 // The list follows a finger or the mouse once it has moved a few pixels; what it moved is not a click.
 static void list_move(int y)
 {
+    int was = list_off;
+    DWORD now = animation_now(), dt = now - list_moved_at;
     if (!list_down || list_max() <= 0) return;
     if (!list_drag) {
         if (abs(y - list_from.y) < px(6)) return;
         list_drag = TRUE;
         list_from.y = y;
         list_from_off = list_off;
+        press_in = FALSE;   // a drag is not a tap: the row it started on lets go
     }
     list_goal = list_off = list_clamp(list_from_off + MulDiv(list_from.y - y, 96, (int)dpi));
-    draw_bubble();
-    render_bubble(animation_now());
+    if (dt > 0) list_speed = (list_speed + (list_off - was) * 16 / (int)(dt < 64 ? dt : 64)) / 2;
+    list_moved_at = now;
+    bubble_redraw();
 }
 
-// TRUE when the press was a drag of the list (so it is not a click).
+// TRUE when the press was a drag of the list (so it is not a click). A flick glides on.
 static BOOL list_release(void)
 {
     BOOL drag = list_drag;
+    if (drag && animate && animation_now() - list_moved_at < 90 && abs(list_speed) >= 3)
+        list_goal = list_clamp(list_off + list_speed * 9);
     list_down = list_drag = list_touch = FALSE;
     return drag;
 }
 
-static void bubble_click(int x, int y)
+// A row or a button chosen (a click, a tap, Enter or Space).
+static void activate_item(int item)
 {
-    POINT logical = {MulDiv(x, 96, (int)dpi), MulDiv(y, 96, (int)dpi)};
-    int action;
-    if (!opened) return;
-    for (action = 0; action < action_count; ++action) {
-        RECT box = action_rect(action);
-        if (PtInRect(&box, logical)) {
-            run_bubble_action(actions[action]);
-            return;
-        }
-    }
-    if (list_at(x, y)) {
-        int index = (logical.y - 42 + list_off) / ROW_PITCH;
-        if (index >= 0 && index < row_count) select_slot(rows[index]);
-    }
+    if (!opened || item < 0) return;
+    if (item < row_count) select_slot(rows[item]);
+    else if (item - row_count < action_count) run_bubble_action(actions[item - row_count]);
+}
+
+// A press starts on an item and shows pressed while it stays there; it fires on a release over the same item.
+static void bubble_press(int x, int y)
+{
+    press_item = opened ? bubble_item_at(x, y) : -1;
+    press_in = press_item >= 0;
+    bubble_redraw();
+}
+
+static void bubble_release(int x, int y, BOOL drag)
+{
+    int item = press_item, over = bubble_item_at(x, y);
+    press_item = -1;
+    press_in = FALSE;
+    if (!drag && item >= 0 && over == item) activate_item(item);
+    else if (opened) bubble_redraw();
 }
 
 static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -2884,6 +3242,21 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                 return 0;
             }
             bubble_shift_alone = bubble_shift_first = FALSE;
+            if ((wp == VK_RETURN || wp == VK_SPACE) && !(lp & (1L << 30)) && !secretary_modifiers_down()) {
+                // the highlighted item shows pressed until the key comes up; with nothing highlighted, the first
+                // press only shows where the keyboard focus is
+                int target = lit();
+                armed_key = 0;
+                if (target < 0) {
+                    focus_to(focus_item);
+                } else {
+                    press_item = target;
+                    press_in = TRUE;
+                    armed_key = (int)wp;
+                    bubble_redraw();
+                }
+                return 0;
+            }
             if (wp == VK_TAB && !(lp & (1L << 30))) {
                 int count = row_count + action_count;
                 int offset = GetKeyState(VK_SHIFT) < 0 ? -1 : 1;
@@ -2925,23 +3298,51 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             armed_key = 0;
             if (wp == VK_ESCAPE) secretary_dismiss();
             else if (wp == VK_RETURN || wp == VK_SPACE) {
-                if (focus_item < row_count) select_slot(rows[focus_item]);
-                else if (focus_item - row_count < action_count) run_bubble_action(actions[focus_item - row_count]);
+                int item = press_item;
+                press_item = -1;
+                press_in = FALSE;
+                activate_item(item);
             }
             else if (wp >= '1' && wp <= '9') select_slot((int)wp - '1');
             else if (wp >= VK_NUMPAD1 && wp <= VK_NUMPAD9) select_slot((int)wp - VK_NUMPAD1);
             return 0;
         case WM_LBUTTONDOWN:   // a press on a scrolling list may become a drag of it
-            if (opened && list_max() > 0 && list_at(GET_X_LPARAM(lp), GET_Y_LPARAM(lp))) {
+            SetCapture(bubble);
+            if (opened && list_max() > 0 && list_at(GET_X_LPARAM(lp), GET_Y_LPARAM(lp)))
                 list_press(GET_X_LPARAM(lp), GET_Y_LPARAM(lp), FALSE, 0);
-                SetCapture(bubble);
-            }
+            bubble_press(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
             return 0;
-        case WM_MOUSEMOVE:
-            if (list_down && !list_touch) list_move(GET_Y_LPARAM(lp));
+        case WM_MOUSEMOVE: {
+            POINT at = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            int was_lit = lit_item;
+            BOOL was_in = press_in, ring = focus_visible;
+            if (list_down && !list_touch) list_move(at.y);
+            if (at.x == bubble_mouse.x && at.y == bubble_mouse.y) return 0;   // shown under a still pointer
+            bubble_mouse = at;
+            if (!leave_tracked) {
+                TRACKMOUSEEVENT track = {sizeof(track), TME_LEAVE, bubble, 0};
+                leave_tracked = TrackMouseEvent(&track);
+            }
+            focus_visible = FALSE;   // the mouse took over: no focus ring until a key
+            bubble_hover_at(at);
+            relight();
+            if (opened && (ring || lit_item != was_lit || press_in != was_in)) bubble_redraw();
+            return 0;
+        }
+        case WM_MOUSELEAVE:
+            leave_tracked = FALSE;
+            if (GetCapture() == bubble) return 0;   // still pressed: the release decides
+            bubble_mouse = (POINT){-1, -1};
+            bubble_hover_at(bubble_mouse);
+            if (opened) bubble_redraw();
             return 0;
         case WM_CAPTURECHANGED:
             if (!list_touch) list_down = list_drag = FALSE;
+            if (!list_touch && press_item >= 0 && (HWND)lp != bubble) {   // taken away mid-press: nothing fires
+                press_item = -1;
+                press_in = FALSE;
+                if (opened) bubble_redraw();
+            }
             return 0;
         case WM_MOUSEWHEEL:   // one notch is one row; a smooth wheel sends smaller steps
             if (opened && list_max() > 0) {
@@ -2952,9 +3353,12 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         case WM_LBUTTONUP: {
             BOOL drag = FALSE;
+            int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp), item = press_item;
             if (list_down && !list_touch) drag = list_release();
+            press_item = -1;   // ReleaseCapture below must not cancel this press
             if (GetCapture() == bubble) ReleaseCapture();
-            if (!drag) bubble_click(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+            press_item = item;
+            bubble_release(x, y, drag);
             return 0;
         }
         case WM_POINTERDOWN:   // a finger or a pen: taps and drags are handled here (Windows then makes no mouse messages)
@@ -2969,15 +3373,19 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             point = (POINT){GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             ScreenToClient(bubble, &point);
             if (msg == WM_POINTERDOWN) {
-                if (opened && !list_down) list_press(point.x, point.y, TRUE, id);
+                if (opened && !list_down) {
+                    list_press(point.x, point.y, TRUE, id);
+                    bubble_press(point.x, point.y);
+                }
             } else if (!list_down || !list_touch || id != list_touch_id) {
                 return 0;
             } else if (msg == WM_POINTERUPDATE) {
                 list_move(point.y);
             } else if (msg == WM_POINTERUP) {
-                if (!list_release()) bubble_click(point.x, point.y);
+                bubble_release(point.x, point.y, list_release());
             } else {   // the system took the contact (a gesture): nothing was tapped
                 list_release();
+                bubble_release(-1, -1, TRUE);
             }
             return 0;
         }
@@ -3104,6 +3512,8 @@ void secretary_shutdown(void)
     if (bubble) DestroyWindow(bubble);
     pet = bubble = NULL;
     free_canvas(&speech);
+    free_canvas(&speech_frame);
+    bubble_free_fonts();
     tween_free();
     free_canvas(&sprite);
     secretary_motion_close();

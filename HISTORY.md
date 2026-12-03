@@ -3687,6 +3687,38 @@ target's `summon`, the holder hearing it and calling `release`, the target heari
 - Lesson: an activity a test starts in the app under test belongs to the app's `debug` source set, not the androidTest
   manifest.
 
+### A modern bubble, and menus that follow dark mode (2026-12-04)
+
+Kim: "1. modernize chat bubble and it's behavior 2. improve every ui reactions and styles". The bubble was a lavender
+card with a hard offset shadow, a flat triangle tail outside the border, purple number badges and one state for
+everything (the keyboard focus box, drawn on the first row even after a click); a click fired on the button-up wherever
+it landed, and it stayed light on Kim's dark desktop.
+- **Look** (`secretary.c` draw_bubble, `PetBubble.java`, same geometry: 96-dpi px on the PC = dp on the phone): the web
+  page's colours (`server/web.html` :root and its dark block), light or dark as Windows apps are
+  (`AppsUseLightTheme`) or the phone's night mode; a ten-ring soft shadow (phone: `setShadowLayer`); the card and a
+  curved tail drawn as one outline, so the 1 px border runs round the tail; rows with the web editor's letter avatar
+  (same hue formula, `hsl(hue 42% 44%)`) and a keycap with the number for slots 1-9; a divider; buttons as neutral
+  chips, 아이몬 종료 in the warning colour, 바로가기 편집 the accent button while the list is empty, a breathing red dot
+  beside 녹화 중지; an empty-state panel; on the PC a footer of keycaps (Tab 이동, Enter 선택, Esc 닫기).
+- **Behaviour (PC)**: hover lights the item under the mouse (fading in over 110 ms) and moves the keyboard's starting
+  point there; a press shows (the item sinks 1.5 px, accent tint) and fires only when released over the same item; the
+  focus ring shows only after a key (`:focus-visible`; Shift twice opens with it on the first item); Enter/Space press
+  the highlighted item visibly and fire on key-up (with nothing highlighted, the first press only shows the focus); a
+  flick of the list glides on; the list's edges fade where rows go on; the bubble pops out of the tail's tip (scale
+  0.86 -> 1 with a small overshoot, 200 ms) and shrinks back into it (130 ms; a shortcut starts after it,
+  `BUBBLE_CLOSE_MS`). Fonts are made once per dpi (the bubble redraws while a highlight fades in).
+- **Behaviour (phone)**: the same pop and shrink curves; a ripple in the accent colour, the item sinks to 97 % while
+  pressed and springs back, a haptic tick on the tap; the scrolling list fades at its edges with a slim thumb.
+- **Menus**: the tray, right-click and recorder menus follow Windows' dark or light mode: `main.c` allow_dark_menus
+  calls uxtheme's SetPreferredAppMode(AllowDark) and FlushMenuThemes (ordinals 135/136, Windows 10 1903+).
+- **Checked**: MinGW.org GCC 6.3 with `-Werror`; `tools/bubble_preview.c` (`mingw32-make bubble-preview`) includes
+  `secretary.c` and draws the bubble's states to PNGs (light hover and press, dark focus, a scrolled list of 11, the
+  empty list, the opening frame; 96 and 144 dpi): checked by eye. Not seen live: she was on the phone and presence did
+  not bring her to the PC during the test, so hover and press on screen, the dark menus and the phone bubble (CI
+  builds it; no Android SDK on the PC) were reasoned from source.
+- Lesson: a pressable item needs four states drawn apart (rest, hover, pressed, keyboard focus), and a click fires
+  only on a release over the item the press started on.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3913,7 +3945,8 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 184 | e55e892 | 12-03 | Aimon | Fast device switching: relay on the Oracle VM (`web/relay.py`, `/relay/*`, per-account secret `relay`), holder leaves on the relay `summon`, target arrives on `gone`; Apps Script stays the authority; simulation `relay_rules_test.mjs` | Kim: "increase switching speed between devices (if it feels like immediate, the best)" |
 | 185 | 1c3e367 | 12-03 | Aimon | `KeyboardTest`'s field activity moved to the debug source set (`TestFieldActivity`), so the instrumentation test can launch it | Android CI failure after the relay merge |
 | 186 | 119de5a | 12-03 | Aimon | Android CI streams the emulator's logcat to a file during the tests (kept as an artifact on a failure) and prints the host's memory and out-of-memory kills: runs 57 and 58 lost the emulator in `PairingTest`, right after `KeyboardTest` had a keyboard up, with nothing in any log | Android CI runs 57-58 |
-| 187 | This commit | 12-03 | Aimon | `AGENTS.md` (agent rules: the keyboard hook, UI Automation, builds, Git) committed as another session left it | Kim: "if new files were created it's from another session. always apply those too" |
+| 187 | 85658e1 | 12-03 | Aimon | `AGENTS.md` (agent rules: the keyboard hook, UI Automation, builds, Git) committed as another session left it | Kim: "if new files were created it's from another session. always apply those too" |
+| 188 | This commit | 12-04 | Aimon | A modern bubble on PC and phone (the web page's look, dark mode, a tail in the outline, letter avatars, hover / press / focus states, pop from the tail, flick, haptics); menus follow dark mode; `tools/bubble_preview.c` | Kim: "modernize chat bubble and it's behavior", "improve every ui reactions and styles" |
 
 ## 5. Lessons learned: rules not to break
 
@@ -5311,7 +5344,8 @@ indicator: `indicator_update`, `indicator_moved`. The magnet (phase 16):
 `run_bubble_action` (two to a row; an odd last one spans the row by itself, `action_rect`). **Then the phone, in the same commit** (Kim, 2026-11-30): the item in `PetBubble.java`
 (`label`, the `kinds` list, same label and order) and its action in `TailmonService.bubbleHost`; a core call
 goes through `tailmon_jni.c` and `TailmonBrain`. A PC-only item gets a line in `PetBubble`'s header saying why.
-README and `docs/ANDROID.md` describe both.
+README and `docs/ANDROID.md` describe both. A styled item (accent, warning colour, a status dot) is set in
+`draw_button` and `PetBubble.build`; look at every state with `mingw32-make bubble-preview` (`tools/bubble_preview.c`).
 
 ### Add or change a pet setting (synced)
 

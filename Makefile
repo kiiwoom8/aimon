@@ -111,6 +111,14 @@ slots-test: tools/slots_test.exe
 tools/slots_test.exe: tools/slots_test.c config.c common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/slots_test.c -luser32 -lgdi32 -ladvapi32
 
+# The pet's bubble in its states (light, dark, focus, hover, press, empty, scrolled, opening) as PNGs, drawn by
+# secretary.c's own code without showing her: tools/bubble_preview.exe <folder>
+BUBBLE_PREVIEW_OBJS = $(filter-out main.o secretary.o,$(OBJS))
+bubble-preview: tools/bubble_preview.exe
+
+tools/bubble_preview.exe: tools/bubble_preview.c secretary.c $(BUBBLE_PREVIEW_OBJS) common.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/bubble_preview.c $(BUBBLE_PREVIEW_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
+
 # Console tool that runs zoom.c's pinch without the keyboard hook (zoom_probe in|out [hold_ms] [x y])
 zoomprobe: tools/zoom_probe.exe
 
@@ -150,4 +158,4 @@ clean:
 	-@del /Q tools\key_probe.exe 2>nul || true
 	-@del /Q tools\tailmon_pose_export.exe tools\tailmon_export_main.o 2>nul || true
 
-.PHONY: all clean probe check icon shutdown-test slots-test flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
+.PHONY: all clean probe check icon bubble-preview shutdown-test slots-test flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
