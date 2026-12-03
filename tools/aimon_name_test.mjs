@@ -34,21 +34,22 @@ const env = vm.createContext({
     newBlob: text => ({ getBytes: () => Buffer.from(text) }), sleep() {}
   }
 });
-for (const file of ['Code', 'Community', 'Ops'])
+for (const file of ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops'])
   vm.runInContext(readFileSync(new URL('../server/' + file + '.js', import.meta.url), 'utf8'), env);
 
 const account = 'acct-name';
 env.write_('a:' + account, { email, devs: { 'pc:1': { kind: 'pc', name: 'PC' } } });
 const me = { account, device: 'pc:1', kind: 'pc', name: 'PC' };
-const api = (fn, ...args) => JSON.parse(JSON.stringify(env.API_[fn](me, ...args)));
-const fails = (fn, re, ...args) => assert.throws(() => env.API_[fn](me, ...args), re);
+const api = (fn, ...args) => { for (const k of [...cache.keys()]) if (k.startsWith('rl:')) cache.delete(k); return JSON.parse(JSON.stringify(env.API_[fn](me, ...args))); };   // the rate limits are tested in pvp_test.mjs
+const fails = (fn, re, ...args) => { for (const k of [...cache.keys()]) if (k.startsWith('rl:')) cache.delete(k); assert.throws(() => env.API_[fn](me, ...args), re); };
 let checks = 0;
 const ok = (cond, msg) => { assert.ok(cond, msg); checks++; };
 const eq = (a, b, msg) => { assert.equal(a, b, msg); checks++; };
 
 const w = env.walletOf_(account);
-w.coins = 200;
-env.commit_(account, w, [], {}, 'test');
+const entry = env.entry_(w, "grant", 200, { note: "test" });   // a balance needs its ledger entry (the ledger check)
+w.granted += 200;
+env.commit_(account, w, [entry], {}, "test");
 const coins = () => api('shop').coins;
 const item = (v, id) => v.items.find(i => i.id === id);
 let n = 0;
@@ -60,7 +61,7 @@ eq(v.list.length, 1); eq(v.list[0].displayName, '냐모'); eq(v.list[0].name, ''
 
 // shop listing: rename can be bought with coins and a pet; no opts needed
 v = api('shop');
-eq(item(v, 'rename').can, true, 'rename not listed as buyable'); eq(item(v, 'rename').price, 20); eq(v.catalog, 3);
+eq(item(v, 'rename').can, true, 'rename not listed as buyable'); eq(item(v, 'rename').price, 20); eq(v.catalog, 4);
 
 // an egg bought with a name
 let r = req();

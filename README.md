@@ -806,6 +806,17 @@ decided on the server, and is charged once even if the button is pressed twice o
 history (코인 내역) lists every change. Coins stay in the account: they cannot be cashed out or given to another
 account. Paid coins are not sold yet. [Server: the shop](docs/SERVER.md#shop)
 
+### Battles, degeneration and food
+
+**내 아이몬** can start a PvP battle against a sparring partner of your level (the server decides everything; the page,
+the PC and the phone only watch). If your Aimon evolves into a battle form during it, she spends her power: afterwards,
+win or lose, she is her line's baby again (**힘을 다 써서 아기로 돌아왔어요**). A baby can still battle, with baby stats and
+without evolving. She returns to her usual form after **밥 3번** (a meal counts every 20 minutes at most) and **휴식 4시간**
+without a battle (a battle restarts the rest); the page shows 밥 1/3 and the hours left. **밥** costs 3 coins in the shop
+(20 at most); **밥 주기** is on the page's 내 아이몬 card and in the PC and phone bubble. A meal also grows her a little and
+makes her fonder (친밀도 never goes below 30 and never asks for anything). Battles and coin calls are rate-limited and the
+coin history is checked for tampering. [Server: battles](docs/SERVER.md#battles-degeneration-and-food-since-2026-12-04)
+
 ### Several Aimons
 
 You can own up to 8 Aimons. Every account starts with one Nyamo at its partner form. Buying an egg (담비 알, 냐모 알)

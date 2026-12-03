@@ -96,6 +96,8 @@ Apps Script answers the POST with a redirect to `script.googleusercontent.com`; 
 | `adminAdd` | line, form, name? | admin only: add a pet with a fixed form (or an egg), make it active, free; the aimons view |
 | `report` | kind, build, text | `{stored, kept}`: an opt-in crash / perf report; refused while `reports` is off (section Operations) |
 | `backupDump`, `backupRestore`, `opsStatus` | ts, ..., sig | the VM's signed backup, restore and status calls (section Operations) |
+| `feed` | id? | a meal for pet id (empty = the active one): `{fed, text, recovered, food, pet, aimons}`; costs one 밥 of the stock |
+| `battle` | id?, req, claims? | a PvP battle for pet id against a sparring partner: `{result, won, rating, ratingDelta, coins, degenerated, text, pet, pvp}`; `req` a new id of 8-64 of `A-Z a-z 0-9 _ -` per battle (a repeat is answered from the stored battle, never fought again); `claims` must be empty |
 | `grant` | email, coins, exp, note, ts, sig | `{coins, exp}`; no key: signed by the owner (support, tests; section Shop) |
 
 Documents are per account, 1-32 characters of `a-z 0-9 _ -`, at most 8,000 characters of JSON. In use: `slots`
@@ -482,6 +484,40 @@ reports off / on / cap / limit / expiry, admin-only view, export without credent
 API, health outage and recovery, restore dry run and apply with the pre-restore backup), and the live checks at the end of
 `tools/server_test.py` (reports, export, deletion with a throwaway account, a forged backup refused, a signed dump when
 `backup-secret` is on the PC). `deploy_server.sh` runs the first two.
+
+## Battles, degeneration and food (since 2026-12-04)
+
+`server/Pvp.js` (with `Battle.js` and `Species.js`, all one scope in Apps Script; `tools/pvp_test.mjs` is the offline test).
+`server/Species.js` is generated from the species files (`node tools/species_server.mjs`; the test fails when it is
+out of date) because Apps Script cannot read the repository.
+- **`battle(id, req, claims)`** (and the page's `battle`): the server takes the pet from its own `aimons` document and
+  builds the fighter from its exp (level), the account's stat points and its `pvp` record; draws the seed; fights a
+  sparring partner (same level, same points spread evenly); and writes the outcome (`pvp`, `aimons`, a `pvp` ledger
+  entry through `pvpCoins_`) in one commit. `pvp` = `{rating, wins, losses, draws, n, day, dayN, at, reqs, last}`: `last`
+  holds the inputs and seed of the last battle, so a repeated request is re-run exactly (the engine is deterministic) and
+  any battle can be verified. Elo K 32 against `1000 + 10 x level`. Refused: a result, seed, level, points or form
+  from the client ("배틀의 결과와 능력치는 서버가 정해요"), an egg or baby ("파트너가 되어야 배틀할 수 있어요"), a line the
+  engine has no moves for yet (Dambi), and impossible server data (stat points above what the levels gave, a record above
+  the battles counted).
+- **Degeneration** (docs/SPECIES.md 4.3): a battle whose `evolved.a` is above 0 sets `deg: {at, rest, meals, fedAt}` on the
+  pet; `petView_` then shows her line's baby (`form`, `stage` 1, `aimon.degen: 1` in `whoami` / `status`) and a `degen`
+  object `{meals, mealsNeed, restMs, restNeedMs, restLeftMs, at, form, formName}` (the natural form she returns to). `degenOf_`
+  reads it lazily: it is null as soon as `meals >= 3` and `now - rest >= 4 h`, so no timer is needed and every
+  device's next read shows the default form; `degenClean_` deletes the stored state at the next write. A battle sets
+  `rest = now`. The numbers are `AimonBattle.DEGEN`.
+- **Food**: the `food` item (밥, 3 coins, kind `food`, up to 20 in the `inventory`; catalog ver 4). `feed(id)` uses one: a
+  meal needs 20 minutes since the pet's last (`DEGEN.MEAL_GAP_MS`; a refusal keeps the food), adds 5 to the pet's own exp
+  (`bank`), +5 affection (`fond`: 0-100, starts at 50, falls a point a day, never below 30, never prompts), and counts
+  toward a degeneration. Eggs do not eat. The `aimons` view carries `food`, `foodMax`, `mealGapMs`, `now` and per pet
+  `fond`, `meals`, `canFeedAt`.
+- **Anti-cheat**: (1) a client never sends an outcome; (2) `rateLimit_` (`PVP_.LIMITS`, cache counters): battle 3 a minute /
+  20 an hour per account and 3 / 12 per device, meals 6 / 30 and 6 / 20, coin conversions (`shop` that settles exp) 30 a
+  minute, purchases 12 / 120 and 10 / 80; the page is the device `web`; (3) battle also keeps a durable gap of 15 s and 60
+  battles a Korean day in `pvp` (the cache cannot reset them), and PvP coins stay 10 matches a day; (4) the coin ledger is
+  append-only: `commit_` refuses new entries that do not continue the stored ones (number +1, balance + delta), and
+  `ledgerCheck_` (numbers consecutive, each balance the one before plus its change, the last equal to the wallet's number
+  and coins, no negative) runs before a purchase, a coin conversion or a battle; a failure refuses with "코인 기록을 확인하고
+  있어요" and moves no coins. Errors are Korean, kinds `busy:` (limits) and `invalid_argument:`.
 
 ## Limits and the formal service
 

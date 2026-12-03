@@ -3798,6 +3798,27 @@ Kim approved code signing, Microsoft Store / Google Play / winget listings, a pu
 - Not tried: the MSIX under the Store, the Play bundle build (no Android SDK on the PC), the signing steps (no certificate yet). Open: target API 36 and `StartupTask` in the Store build (account deletion and the privacy page came with the operations commits; the store answers link them) (`docs/LAUNCH.md` 7).
 - Lesson: a CI step that needs a secret must be skipped by a condition on the secret (job-level `env`, step `if`), never fail; and anything that signs must verify what it signed.
 
+### PvP degeneration, food and battle anti-cheat (2026-12-04)
+
+Kim: "when it comes to pvp, when aimon performs huge evolution during battle for power up, it consumes aimon's power so it
+returns to baby just like digimon. after degeneration, after enough eating and rest return to the default form." No match
+function existed yet (only `pvpCoins_` waiting for one), so the batch built the server's `battle` call first.
+- **Server** (`server/Pvp.js`, `Species.js`, `Battle.js`, `Code.js`; docs/SERVER.md "Battles, degeneration and food",
+  docs/SPECIES.md 4.3): `battle(id, req, claims)` takes only a pet and a request id, builds the fighter from the server's
+  own documents, draws the seed, fights a sparring partner and writes the outcome; `Battle.js` counts battle evolutions
+  (`result.evolved`) and builds a degenerated fighter as the baby (`partner(..., degenerated)`, numbers in `DEGEN`). A pet
+  that evolved is `deg` on the owned Aimon and shows the line's baby until 3 meals and 4 hours without a battle (read
+  lazily, no timer). `food` (밥, 3 coins) is stock in the inventory and `feed` eats one (exp, affection with a floor).
+  `Species.js` is generated from the species files because Apps Script cannot read the repository.
+- **Anti-cheat**: a result, seed, level, points or form from a client is refused; `rateLimit_` per account and device for
+  battles, meals, coin conversions and purchases, plus a durable gap and day count for battles; `commit_` refuses ledger
+  entries that do not continue the stored ones, `ledgerCheck_` runs before coins move. `tools/pvp_test.mjs` (171+ checks)
+  covers each; the six other offline server tests load the new files too, and `aimon_name_test.mjs` now gives its coins a
+  ledger entry (the check found its direct wallet edit, as it should).
+- Lesson: a rule that holds on the server needs the server to own every input. The first draft of "rate limits" counted
+  refused calls against the window and a refused battle (too soon) used up a slot; the durable gap is now checked before
+  the window, so a refusal costs nothing.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4032,6 +4053,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 192 | This commit | 12-04 | Aimon | The web page's 설정: 진단 보고서 switch (asked once), 계정 → 내 데이터 받기 and 계정 삭제 (typed phrase), the admin-only 운영 card; `web/privacy.html` built beside the page (contact from the admin config) and linked from both sign-in screens | Kim: "implement all" |
 | 193 | This commit | 12-04 | Aimon | Opt-in reports on the clients: `aimon_report.c` (crash line from the run record, frame-time buckets) and `Reports.java` (uncaught exception, Choreographer intervals), sent only while `reports` is on | Kim: "implement all" |
 | 194 | This commit | 12-04 | Aimon | Launch packaging: release.yml in three jobs with Windows signing (Azure Artifact Signing or SSL.com eSigner, skipped without secrets), Store flavour `AIMON_STORE` (no self-update) and MSIX (`packaging/msix/`), Play `play` build type + signed AAB, `tools/winget_manifest.py`, `packaging/store/` listings and privacy answers, `docs/LAUNCH.md`, public `status.html` and `server-monitor/` mail alerts | Kim: approved signing, Store, Play, winget listings, a status page and server alerts |
+| 195 | This commit | 12-04 | Aimon | PvP degeneration on the server: `battle` call (the server builds both fighters, draws the seed, refuses client-sent results), `deg` state on the owned Aimon (baby until 3 meals + 4 h without a battle), `Battle.js` baby fighter and `evolved` count, `Species.js` generated; food item and `feed`; rate limits, durable battle gap and day count, append-only ledger and `ledgerCheck_`; `tools/pvp_test.mjs` | Kim: "when aimon performs huge evolution during battle for power up ... it returns to baby just like digimon" |
 
 ## 5. Lessons learned: rules not to break
 

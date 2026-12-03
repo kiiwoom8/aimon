@@ -84,7 +84,7 @@ var PUBLIC_ = { hello: 1, loginStart: 1, loginDone: 1, loginPoll: 1, grant: 1,  
                 backupDump: 1, backupRestore: 1, opsStatus: 1 };   // signed with BACKUP_SECRET (Ops.js): the VM's backups
 var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim: 1, send: 1, renew: 1, presence: 1,
                 release: 1, summon: 1, webCode: 1, shop: 1, buy: 1, allocate: 1,
-                aimons: 1, select: 1, name: 1, adminSet: 1, adminAdd: 1, report: 1 };
+                aimons: 1, select: 1, name: 1, adminSet: 1, adminAdd: 1, report: 1, feed: 1, battle: 1 };
 var UNSIGNED_OK_ = { whoami: 1, forget: 1 };   // a device of an account without a Google address may only do these
 var GONE_ = { register: 1, pairJoin: 1, pairCode: 1 };
 
@@ -676,6 +676,16 @@ var API_ = {
   /* the first name of a pet that was never named (free); a later change is the shop's rename item */
   name: function (me, id, name) { return nameAimon_(me.account, id, name, me.device); },
 
+  /* a meal (costs one 밥 of the account's stock; counts toward a degenerated pet's recovery); id = a pet, empty = the
+     active one; answers {fed, text, recovered, food, pet, aimons} */
+  feed: function (me, id) { return feedPet_(me.account, me.device, id); },
+
+  /* a PvP battle for pet id (empty = the active one) against a sparring partner, decided only on the server
+     (server/Pvp.js battle_, server/Battle.js); req = a new request id per battle (8-64 of A-Z a-z 0-9 _ -), a repeat
+     is answered from the stored battle; claims must be empty. Answers {result, won, rating, ratingDelta, coins,
+     degenerated, text, pet, pvp} */
+  battle: function (me, id, req, claims) { return battle_(me.account, me.device, id, req, claims); },
+
   /* admin: set (or with null/'' clear) a pet's fixed form */
   adminSet: function (me, id, form) { return adminSet_(me.account, id, form, me.device); },
 
@@ -716,7 +726,7 @@ var AIMON_STAGE_NAMES_ = ['알', '아기', '파트너'];
    catalog` and `shop` serve it. kind: instant (the effect happens at purchase, EFFECTS_) or timed (planned: kept in
    the inventory until `hours` pass). on: false = shown as coming, never sold. */
 var CATALOG_ = {
-  ver: 3,
+  ver: 4,
   currency: '코인',
   items: [
     { id: 'respec', name: '능력치 초기화', price: 30, kind: 'instant', on: true,
@@ -727,6 +737,9 @@ var CATALOG_ = {
       desc: '새 아이몬 담비를 알부터 키워요. 30분 화면에 켜 두면 부화하고, 레벨 5에 담비로 자라요.' },
     { id: 'egg-nyamo', name: '냐모 알', price: 60, kind: 'egg', line: 'nyamo', on: true,
       desc: '새 아이몬 냐모를 알부터 키워요. 30분 화면에 켜 두면 부화하고, 레벨 5에 냐모로 자라요.' },
+    // Food (2026-12-04): kept in the inventory (inventory.items.food), eaten through `feed` (server/Pvp.js feedPet_).
+    { id: 'food', name: '밥', price: 3, kind: 'food', on: true,
+      desc: '아이몬에게 밥을 한 번 줘요. 조금 자라고 친해져요. 배틀에서 큰 진화로 아기가 됐다면 밥 3번과 4시간 휴식이면 원래대로 돌아와요. 20개까지 가질 수 있어요.' },
     // Kim 2026-12-01: an item that keeps a battle form (evo3+) on the screen. Design: docs/SPECIES.md 4.2 and 9 (the
     // server keeps display {form, until} in the pet's state; battle forms then need their life clips).
     { id: 'battle-form', name: '배틀 모습 유지', price: null, kind: 'timed', hours: 24, on: false,
@@ -759,6 +772,15 @@ var EFFECTS_ = {
       p.name = petName_(opts.name);
       p.named = true;
       docs.aimons = doc;
+    }
+  },
+  /* food goes to the stock; the meal itself is feedPet_ */
+  food: {
+    check: function (aid, opts) { return foodCount_(aid) >= PVP_.FOOD_MAX ? '밥은 ' + PVP_.FOOD_MAX + '개까지 가질 수 있어요' : ''; },
+    apply: function (aid, docs, opts) {
+      var items = JSON.parse(JSON.stringify(((docValue_(aid, 'inventory') || {}).items) || {}));
+      items.food = foodCount_(aid) + 1;
+      docs.inventory = { items: items };
     }
   },
   'egg-nyamo': eggEffect_('nyamo'),
@@ -875,7 +897,9 @@ function petStage_(p, ownExp) {
 
 /* one pet as the view shows it (an egg also carries its minutes left to hatch) */
 function petView_(p, presExp, now) {
-  var own = petExp_(p, presExp), stage = petStage_(p, own), lv = level_(own), form = stageForm_(p.line, stage);
+  var own = petExp_(p, presExp), nat = petStage_(p, own), lv = level_(own);
+  // a degenerated partner shows her line's baby (server/Pvp.js) until she has eaten and rested
+  var deg = nat >= 2 ? degenOf_(p, now) : null, stage = deg ? 1 : nat, form = stageForm_(p.line, stage);
   var o = {
     id: p.id, line: p.line, lineName: (lineOf_(p.line) || {}).name || p.line,
     form: form ? form.id : '', formName: form ? form.name : '', stage: stage, stageName: AIMON_STAGE_NAMES_[stage] || '',
@@ -883,6 +907,15 @@ function petView_(p, presExp, now) {
   };
   o.displayName = o.name || o.formName || o.lineName;
   if (stage === 0) o.hatchLeft = Math.max(0, Math.ceil((A.AIMON_HATCH - own)));
+  if (deg) {
+    var nf = stageForm_(p.line, nat);
+    o.degen = degenView_(deg, now);
+    o.degen.form = nf ? nf.id : '';
+    o.degen.formName = nf ? nf.name : '';
+  }
+  o.fond = fondNow_(p, now);
+  o.canFeedAt = (Number(p.fedAt) || 0) + AimonBattle.DEGEN.MEAL_GAP_MS;
+  o.meals = Number(p.meals) || 0;
   if (p.fixed) o.fixed = p.fixed;
   return o;
 }
@@ -890,7 +923,8 @@ function petView_(p, presExp, now) {
 /* the whole `aimons` view {active, admin, max, list, lines?}; `lines` (admin only) lists each line's stages 0-2 */
 function aimonsView_(aid) {
   var doc = aimonsOf_(aid), presExp = Number(presence_(aid).exp) || 0, now = Date.now(), admin = isAdmin_(aid);
-  var out = { active: doc.active, admin: admin, max: A.AIMON_MAX, list: doc.list.map(function (p) { return petView_(p, presExp, now); }) };
+  var out = { active: doc.active, admin: admin, max: A.AIMON_MAX, food: foodCount_(aid), foodMax: PVP_.FOOD_MAX,
+    mealGapMs: AimonBattle.DEGEN.MEAL_GAP_MS, now: now, list: doc.list.map(function (p) { return petView_(p, presExp, now); }) };
   if (admin) {
     out.lines = {};
     Object.keys(LINES_).forEach(function (line) {
@@ -923,7 +957,9 @@ function activePet_(aid) {
   doc.list.forEach(function (x) { if (x.id === doc.active) p = x; });
   if (!p) return null;
   var v = petView_(p, presExp, Date.now());
-  return { id: v.id, line: v.line, form: v.form, stage: v.stage, level: v.level, name: v.displayName, exp: v.exp, into: v.into, need: v.need };
+  var out = { id: v.id, line: v.line, form: v.form, stage: v.stage, level: v.level, name: v.displayName, exp: v.exp, into: v.into, need: v.need };
+  if (v.degen) out.degen = 1;   // a baby again until she has eaten and rested (clients may ignore it)
+  return out;
 }
 
 function isAdmin_(aid) {
@@ -1032,7 +1068,9 @@ function entry_(w, kind, delta, extra) {
 function commit_(aid, w, entries, docs, by) {
   var now = Date.now(), n = seq_(aid) + 1, batch = {};
   if (entries.length) {
-    var list = ((docValue_(aid, 'ledger') || {}).entries || []).concat(entries);
+    var stored = (docValue_(aid, 'ledger') || {}).entries || [];
+    if (!ledgerAppendOk_(stored, entries)) throw new Error('internal: 코인 기록이 이어지지 않아 저장하지 않았어요');   // append-only
+    var list = stored.concat(entries);
     while (list.length > A.LEDGER_KEEP) list.shift();
     docs.ledger = { entries: list };
   }
@@ -1088,7 +1126,9 @@ function shopView_(aid, w) {
 function shop_(aid, by) {
   var w = walletOf_(aid);
   if (playCoins_(w, presence_(aid).exp) > 0) {
+    rateLimit_('coins', aid, by);
     w = locked_(function () {
+      ledgerGuard_(aid);
       var x = walletOf_(aid), entries = [];
       if (settle_(aid, x, entries)) commit_(aid, x, entries, {}, by);
       return x;
@@ -1104,7 +1144,9 @@ function buy_(aid, by, itemId, req, price, opts) {
   if (!/^[0-9A-Za-z_-]{8,64}$/.test(req)) throw new Error('invalid_argument: a purchase needs a request id (8-64 of A-Z a-z 0-9 _ -)');
   var it = catalogItem_(itemId);
   if (!it) throw new Error('not_found: 그런 상품은 없어요');
+  rateLimit_('buy', aid, by);
   return locked_(function () {
+    ledgerGuard_(aid);
     var w = walletOf_(aid), entries = [], docs = {}, view;
     for (var i = 0; i < w.reqs.length; i++) {
       if (w.reqs[i][0] !== req) continue;   // the same purchase sent again (a double click, a retried request)
@@ -1116,7 +1158,7 @@ function buy_(aid, by, itemId, req, price, opts) {
       throw new Error('invalid_argument: 가격이 바뀌었어요 (지금 ' + it.price + ' 코인). 다시 확인하세요');
     var why = blocked_(aid, it, w.coins + playCoins_(w, presence_(aid).exp), opts);
     if (why) throw new Error('invalid_argument: ' + why);
-    if ((it.kind !== 'instant' && it.kind !== 'egg') || !EFFECTS_[it.id]) throw new Error('internal: ' + it.id + ' cannot be delivered yet');
+    if ((it.kind !== 'instant' && it.kind !== 'egg' && it.kind !== 'food') || !EFFECTS_[it.id]) throw new Error('internal: ' + it.id + ' cannot be delivered yet');
     settle_(aid, w, entries);
     var fromPaid = Math.max(0, it.price - (w.coins - w.paid));   // free coins go first; paid ones stay refundable
     w.paid -= fromPaid;
@@ -1415,7 +1457,8 @@ function status_(aid) {
     coins: coinsNow_(aid), coinExp: A.COIN_EXP,
     stats: stats, statNames: A.STATS, points: Math.max(0, (lv.level - 1) * A.POINTS_PER_LEVEL - spent),
     power: lv.level * 10 + stats.str * 3 + stats.agi * 2 + stats.int * 2 + stats.vit * 3,
-    pvp: { open: false, rating: Number(pv.rating) || 1000, wins: Number(pv.wins) || 0, losses: Number(pv.losses) || 0 },
+    pvp: { open: false, rating: Number(pv.rating) || 1000, wins: Number(pv.wins) || 0, losses: Number(pv.losses) || 0,
+      draws: Number(pv.draws) || 0, n: Number(pv.n) || 0 },
     presence: { owner: pres.owner, name: pres.name || '', kind: pres.kind || '', shown: !!pres.owner && clear_(pres, now) &&
       Number(pres.lease) > now, parked: !!pres.parked, seq: Number(pres.seq) || 0 },
     relay: relaySecret_(aid),
@@ -1482,6 +1525,12 @@ var WEB_ = {
 
   /* item, request id, the price shown; answers the shop after the purchase (`repeat` for a request already done) */
   buy: function (token, a) { return buy_(webSession_(token).a, 'web', a[0], a[1], a[2], a[3]); },
+
+  /* a meal (pet id, empty = the active one) */
+  feed: function (token, a) { return feedPet_(webSession_(token).a, 'web', a[0]); },
+
+  /* a PvP battle (pet id, request id): see API_.battle */
+  battle: function (token, a) { return battle_(webSession_(token).a, 'web', a[0], a[1], a[2]); },
 
   /* the Aimons this account owns, the active one, and (admin) each line's forms */
   aimons: function (token) { return aimonsView_(webSession_(token).a); },

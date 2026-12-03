@@ -22,6 +22,15 @@ var AimonBattle = (function () {
   // and taken (relative to its own); full = 100. The clock pauses for evolve_out + evolve_in.
   var GAUGE_DEAL = 130, GAUGE_TAKE = 170, GAUGE_FULL = 100;
   var EVOLVE_OUT_MS = 800, EVOLVE_IN_MS = 800, EVOLVE_HEAL = 0.1;
+  // Degeneration (Kim 2026-12-04: "when aimon performs huge evolution during battle for power up, it consumes aimon's
+  // power so it returns to baby just like digimon. after degeneration, after enough eating and rest return to the
+  // default form"). Every number of the rule is here and nowhere else; the server (server/Pvp.js) keeps the state.
+  //   STAT_MULT    a degenerated Aimon fights as the baby: her partner form's base and growth hp and stats x this
+  //   MOVES        and only the first MOVES moves of that form
+  //   MEALS        meals eaten since the degeneration that recovery needs
+  //   REST_MS      real time without a battle since the degeneration (a battle restarts it) that recovery needs
+  //   MEAL_GAP_MS  a meal counts only this long after the last one (so three meals are three real meals)
+  var DEGEN = { STAT_MULT: 0.5, MOVES: 2, MEALS: 3, REST_MS: 4 * 3600 * 1000, MEAL_GAP_MS: 20 * 60 * 1000 };
   var STATS = ['str', 'agi', 'int', 'vit'];
   var MAX_EVENTS = 2000;    // hard cap against runaway loops
   // Tuned constants (see docs/SPECIES.md). The first draft used 2 / 1 / 4; with those a
@@ -138,8 +147,28 @@ var AimonBattle = (function () {
     return null;
   }
 
+  // The baby a degenerated Aimon fights as: her line's stage-1 form (id, stage 1) with her stage-2 partner form's stats
+  // and moves cut down by DEGEN (a baby has no stats of its own in species.json).
+  function babyForm(line, form) {
+    var baby = null, i, k, base = {}, growth = {};
+    for (i = 0; i < line.forms.length; i++) if ((line.forms[i].stage | 0) === 1) { baby = line.forms[i]; break; }
+    if (!baby) bad('line has no baby form');
+    if (!form || !form.base || !form.growth || !form.moves) bad('form');
+    var keys = ['hp', 'str', 'agi', 'int', 'vit'];
+    for (i = 0; i < keys.length; i++) {
+      k = keys[i];
+      base[k] = form.base[k] * DEGEN.STAT_MULT;
+      growth[k] = form.growth[k] * DEGEN.STAT_MULT;
+    }
+    var moves = form.moves.slice(0, DEGEN.MOVES), dmg = false;
+    for (i = 0; i < moves.length; i++) if (MOVES[moves[i]] && isDamaging(MOVES[moves[i]])) dmg = true;
+    if (!dmg) moves = [form.moves.filter(function (m) { return MOVES[m] && isDamaging(MOVES[m]); })[0]];
+    return { id: baby.id, stage: 1, base: base, growth: growth, moves: moves };
+  }
+
   // line: a species.json object; formId: the form on screen (stage >= 2, normally the stage-2 partner).
-  function partner(line, formId, level, points, wins) {
+  // degenerated: she fights as the baby of her line with the cut-down stats and cannot evolve in this battle.
+  function partner(line, formId, level, points, wins, degenerated) {
     if (!line || !line.forms || !line.forms.length) bad('line');
     var forms = {}, i;
     for (i = 0; i < line.forms.length; i++) forms[line.forms[i].id] = line.forms[i];
@@ -147,6 +176,12 @@ var AimonBattle = (function () {
     if (!form) bad('form ' + formId);
     if ((form.stage | 0) < 2) bad('only a stage-2 form or later battles');
     if (wins != null && (!isNum(wins) || wins < 0)) bad('wins');
+    if (degenerated) {
+      var b = fighter(babyForm(line, form), level, points);
+      b.wins = wins | 0;
+      b.degenerated = true;
+      return b;   // no forms: nextForm() is null, she cannot evolve
+    }
     var f = fighter(form, level, points);
     f.forms = forms;
     f.wins = wins | 0;
@@ -238,8 +273,8 @@ var AimonBattle = (function () {
     var maxMs = options && isNum(options.max_ms) ? options.max_ms : 90000;
     var rng = mulberry32(seed);
     var sides = {
-      a: { side: 'a', f: a, hp: a.maxHp, cd: {}, buffs: {}, guardUntil: 0, next: 0, gauge: 0 },
-      b: { side: 'b', f: b, hp: b.maxHp, cd: {}, buffs: {}, guardUntil: 0, next: 0, gauge: 0 }
+      a: { side: 'a', f: a, hp: a.maxHp, cd: {}, buffs: {}, guardUntil: 0, next: 0, gauge: 0, evolved: 0 },
+      b: { side: 'b', f: b, hp: b.maxHp, cd: {}, buffs: {}, guardUntil: 0, next: 0, gauge: 0, evolved: 0 }
     };
     var i, j, order = ['a', 'b'];
     for (i = 0; i < 2; i++) {
@@ -307,6 +342,7 @@ var AimonBattle = (function () {
       var pause = EVOLVE_OUT_MS + EVOLVE_IN_MS, foe = sides[other(st.side)], k, n;
       emit(t, st.side, 'evolve_out', st.f.id, null, null, '');
       emit(t + EVOLVE_OUT_MS, st.side, 'evolve_in', to.id, null, null, '');
+      st.evolved++;
       var nf = fighter(to, st.f.level, st.f.points);
       nf.forms = st.f.forms;
       nf.wins = st.f.wins;
@@ -371,6 +407,7 @@ var AimonBattle = (function () {
       v: VERSION, seed: seed >>> 0, winner: winner, ms: end,
       hp: { a: [sides.a.hp, sides.a.f.maxHp], b: [sides.b.hp, sides.b.f.maxHp] },
       forms: { a: sides.a.f.id, b: sides.b.f.id },
+      evolved: { a: sides.a.evolved, b: sides.b.evolved },   // battle evolutions each side went through (the degeneration rule)
       events: idx.map(function (x) { return x[0]; })
     };
   }
@@ -385,7 +422,8 @@ var AimonBattle = (function () {
     };
   }
 
-  return { VERSION: VERSION, MOVES: MOVES, CLIP_MS: CLIP_MS, fighter: fighter, partner: partner, dominant: dominant,
+  return { VERSION: VERSION, MOVES: MOVES, CLIP_MS: CLIP_MS, DEGEN: DEGEN, fighter: fighter, partner: partner,
+           babyForm: babyForm, dominant: dominant,
            simulate: simulate, rating: rating };
 })();
 

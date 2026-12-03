@@ -78,12 +78,32 @@ starts at stage 0 and grows up from there (30 lit minutes to hatch, level 5 to t
   attack in flight is dropped. It continues as the new form with that form's stats, moves and speed, keeping its
   HP fraction plus 10 % of the new maximum, and the gauge starts again from 0. Evolution can run evo2 -> 3 -> 4 -> 5
   in one battle.
-- After the battle the pet is the partner again on screen. Planned (owner, not now): a paid item that keeps evo3+
+- After the battle the pet is the partner again on screen, unless she evolved in it: then she is degenerated (4.3).
+  Planned (owner, not now): a paid item that keeps evo3+
   on screen for a while; the server would keep `display: {form, until}` in the pet's state, and battle forms would
   then need the `life` clips.
 - Numbers (Nyamo line, 2,000 seeds, level 60, 10 wins): about 71 % of fighters reach evo5, the rest stop at evo4;
   the moon branch (str/vit) beats the star branch (agi/int) 47-56 % depending on level; at level 14 nobody
   evolves. A level-60 log stays under 6,600 characters.
+
+### 4.3 Degeneration (Kim 2026-12-04)
+
+Kim: "when it comes to pvp, when aimon performs huge evolution during battle for power up, it consumes aimon's power
+so it returns to baby just like digimon. after degeneration, after enough eating and rest return to the default form."
+- **Trigger.** A PvP battle in which the pet evolved above her own form (to a battle-only stage, evo3-5): the result's
+  `evolved` count for her side is above 0. After that battle, win or lose, the owned Aimon is **degenerated**: her shown
+  form is her line's baby (stage 1; Nyamo: Nyamong, Dambi: Damkong). The state is `deg` on the owned pet in the server's
+  `aimons` document (docs/SERVER.md "Battles, degeneration and food"); only the server decides it.
+- **While degenerated** she can battle, as the baby: her partner form's base and growth (hp and stats) x 0.5, the first
+  two moves, no evolution (`AimonBattle.partner(..., degenerated)`; the result's `forms.a` is the baby). A battle does
+  not make her degenerate again; it restarts the rest clock.
+- **Recovery** needs both: 3 meals since the degeneration (a meal counts at most every 20 minutes, so they are three
+  real meals) and 4 hours of real time since the degeneration or her last battle. When both hold the default form is
+  back (read lazily: the next form read of every device shows it; the meal that completes it is heard at once). The
+  PC and the phone play their on-screen evolution for the return and for the drop (the form-swap effect; a dedicated
+  reversed effect is art still to make).
+- **Numbers** live in one place, `AimonBattle.DEGEN` (`server/Battle.js`): `STAT_MULT` 0.5, `MOVES` 2, `MEALS` 3,
+  `REST_MS` 4 h, `MEAL_GAP_MS` 20 min.
 
 ## 5. Stats
 
@@ -124,7 +144,11 @@ starts at stage 0 and grows up from there (30 lit minutes to hatch, level 5 to t
   (move and target null, damage and flags on it); a miss is flag `m` on the attacker's action; `c` crit, `g`
   guarded. Moves (power, accuracy, cooldown, clip, windup, effect) are `AimonBattle.MOVES`; every windup lies inside
   its clip's length from clips.json (the test checks it).
-- Next steps (not built yet): matchmaking by rating on the server, a `pvp` match document per account with the
+- **Built 2026-12-04**: the `battle` call (docs/SERVER.md "Battles, degeneration and food"): the server builds the pet's
+  fighter from its own data, draws the seed, fights a sparring partner of the same level (a Nyamo with the same points
+  spread evenly; rating = 1000 + 10 x level), updates the `pvp` record, pays `PVP_COINS_` and applies degeneration (4.3).
+  A client sends only a pet id and a request id; any result, seed, level, points or form is refused.
+- Next steps (not built yet): matchmaking against other accounts, a `pvp` match document per account with the
   last results, and the replay view on the web page and in the phone app.
 
 ## 7. Adding a species
