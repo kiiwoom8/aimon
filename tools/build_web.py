@@ -7,6 +7,7 @@ web app manifest; plus everything in web/static/. Standard library only.
     python tools/build_web.py [out_dir]        (default build/web)
 """
 import html
+import os
 import pathlib
 import re
 import shutil
@@ -20,6 +21,22 @@ def const(code: str, name: str) -> str:
     if not m:
         sys.exit("server/Code.js: no %s" % name)
     return m.group(1)
+
+
+def contact() -> str:
+    """The privacy page's contact: the owner's account address (the admin config, never in git): AIMON_CONTACT, else
+    the first address of ~/.config/aimon/admins (the file deploy_server.sh reads)."""
+    mail = os.environ.get("AIMON_CONTACT", "").strip()
+    if not mail:
+        f = pathlib.Path.home() / ".config" / "aimon" / "admins"
+        if f.is_file():
+            for line in f.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    mail = line.strip()
+                    break
+    if not re.fullmatch(r"[^@\s<>&\"']+@[^@\s<>&\"']+", mail):
+        return "아이몬 관리자 (이메일을 아직 정하지 않았어요)"
+    return mail.lower()
 
 
 def build(out: pathlib.Path) -> pathlib.Path:
@@ -57,6 +74,10 @@ def build(out: pathlib.Path) -> pathlib.Path:
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(f, dest)
     (out / "index.html").write_text(page, encoding="utf-8", newline="\n")
+    policy = (ROOT / "web" / "privacy.html").read_text(encoding="utf-8")
+    if policy.count("{{CONTACT}}") != 1:
+        sys.exit("web/privacy.html: expected one {{CONTACT}}")
+    (out / "privacy.html").write_text(policy.replace("{{CONTACT}}", html.escape(contact())), encoding="utf-8", newline="\n")
     return out / "index.html"
 
 

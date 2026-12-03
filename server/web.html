@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0&icon_names=account_circle,add,add_link,aspect_ratio,battery_saver,bolt,check_circle,close,computer,delete,directions_walk,drag_indicator,edit,egg,emoji_events,expand_more,extension,history,keyboard,lock,logout,near_me,open_in_new,pets,power_settings_new,refresh,search,settings,smartphone,sports_esports,storefront,swords,toll,videocam&display=block">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0&icon_names=account_circle,add,add_link,aspect_ratio,battery_saver,bolt,check_circle,close,computer,delete,directions_walk,download,drag_indicator,edit,egg,emoji_events,expand_more,extension,history,keyboard,lock,logout,near_me,open_in_new,pets,policy,power_settings_new,refresh,search,settings,smartphone,sports_esports,storefront,swords,toll,videocam&display=block">
 <style>
   /* 아이몬 웹 (2026-12-03 redesign, Kim: "modernize aimon web ui. it's too ai slop"): neutral surfaces, one teal
      accent, no gradients or glow, compact type (Pretendard), icons from Material Symbols, bottom tab bar on phones. */
@@ -300,6 +300,13 @@
   .sc-state.bad { color:var(--bad); }
   @keyframes scpulse { from { opacity:.25; } to { opacity:1; } }
   dialog .btns .sc-del { margin-right:auto; color:var(--bad); }
+  .btn.bad { color:var(--bad); }
+  .legal { margin-top:10px; font-size:13px; }
+  .legal a { color:var(--ink-2); }
+  .ops-line { display:flex; gap:8px; align-items:baseline; padding:4px 0; font-size:13px; flex-wrap:wrap; }
+  .ops-line .ok { color:var(--acc); font-weight:650; } .ops-line .no { color:var(--bad); font-weight:650; }
+  .ops-rep { border-top:1px dashed var(--line); padding:8px 0; font-size:12px; }
+  .ops-rep pre { white-space:pre-wrap; word-break:break-word; margin:4px 0 0; color:var(--ink-2); font:12px/1.4 ui-monospace,Consolas,monospace; }
 
   /* ---------- login, skeleton, toast, dialog ---------- */
   .login { max-width:400px; margin:12vh auto 0; text-align:center; padding:32px 24px; }
@@ -347,6 +354,7 @@
     <div class="brand"><span class="dot"></span>아이몬</div>
     <p class="mute">Google 계정으로 로그인하면 내 아이몬의 상태를 보고, 상점과 모듈, 기기 설정을 바로 쓸 수 있어요. 앱과 같은 계정으로 로그인하세요.</p>
     <a class="btn p" id="loginLink" href="<?= loginUrl ?>?w=1" target="_top">Google 계정으로 로그인</a>
+    <p class="legal"><a data-privacy href="#" target="_blank" rel="noopener">개인정보 처리방침</a></p>
   </section>
 
   <section id="boot" aria-hidden="true">
@@ -484,10 +492,24 @@
           <p class="mute" style="margin:-6px 0 8px">기기를 골라 소환하거나 그 기기의 메뉴를 실행해요.</p>
           <div class="list" id="devices"></div>
         </section>
+        <section class="card" id="repCard">
+          <div class="card-head"><h2>진단 보고서</h2></div>
+          <div class="mute" style="margin:-6px 2px 2px">아이몬이 멈추거나 느려지면 그 기록(오류가 난 위치, 프레임 시간)을 아이몬 서버로 보내요. 이름, 주소, 화면, 입력한 글은 보내지 않아요. 기기마다 작게 저장하고 30일 뒤에 지워요.</div>
+          <div class="list"><div class="set-row"><span class="ms" style="color:var(--ink-2)">policy</span><div class="grow"><b>진단 보고서 보내기</b><div class="mute">끄면 아무것도 보내지 않아요</div></div><span id="swReports"></span></div></div>
+        </section>
         <section class="card" id="acctCard">
           <div class="card-head"><h2>계정</h2></div>
           <div class="row"><span class="ms" style="color:var(--ink-2)">account_circle</span><span class="grow ellipsis" id="who"></span>
             <button class="btn sm" id="logout"><span class="ms">logout</span>로그아웃</button></div>
+          <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px">
+            <button class="btn sm" id="exportData"><span class="ms">download</span>내 데이터 받기</button>
+            <button class="btn sm bad" id="deleteAcct"><span class="ms">delete</span>계정 삭제</button>
+          </div>
+          <p class="legal"><a data-privacy href="#" target="_blank" rel="noopener">개인정보 처리방침</a></p>
+        </section>
+        <section class="card" id="opsCard" hidden>
+          <div class="card-head"><h2>운영</h2><span class="grow"></span><span class="chip" id="opsCount"></span></div>
+          <div id="ops"></div>
         </section>
         <div class="faint" style="margin:0 4px"><span id="updated"></span></div>
       </div>
@@ -503,6 +525,24 @@
     <div class="faint" id="ndHint" style="margin-top:8px"></div>
     <div class="err" id="ndErr" role="alert"></div>
     <div class="btns"><button type="button" class="btn ghost" id="ndCancel">취소</button><button type="submit" class="btn p" id="ndOk">확인</button></div>
+  </form>
+</dialog>
+<dialog id="repDlg" aria-labelledby="repdTitle">
+  <form method="dialog">
+    <h3 id="repdTitle">진단 보고서를 보낼까요?</h3>
+    <p class="mute">아이몬이 멈추거나 느려지면 그 기록(오류가 난 위치, 프레임 시간)을 아이몬 서버로 보내요. 이름, 주소, 화면, 입력한 글은 보내지 않아요. 기기마다 작게 저장하고 30일 뒤에 지워요. 설정 → 진단 보고서에서 언제든 바꿀 수 있어요.</p>
+    <p class="legal"><a data-privacy href="#" target="_blank" rel="noopener">개인정보 처리방침</a></p>
+    <div class="btns"><button value="no" class="btn ghost" id="repNo">보내지 않을래요</button><button value="yes" class="btn p" id="repYes">보낼게요</button></div>
+  </form>
+</dialog>
+<dialog id="delDlg" aria-labelledby="deldTitle">
+  <form id="delForm" autocomplete="off">
+    <h3 id="deldTitle">계정 삭제</h3>
+    <p class="mute">이 계정의 아이몬, 코인과 기록, 바로가기, 설정, 연결한 모든 기기가 서버에서 지워지고 모든 기기가 로그아웃돼요. 되돌릴 수 없어요. 먼저 내 데이터 받기로 내려받아 두세요.</p>
+    <label for="delInput">확인하려면 <b>계정 삭제</b> 라고 입력하세요</label>
+    <input id="delInput" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="err" id="delErr" role="alert"></div>
+    <div class="btns"><button type="button" class="btn ghost" id="delCancel">취소</button><button type="submit" class="btn p bad" id="delOk" disabled>삭제</button></div>
   </form>
 </dialog>
 <dialog id="scDlg" aria-labelledby="scdTitle">
@@ -722,6 +762,7 @@ function render(s) {
   $('modCard').hidden = !s.modules;   // a server from before the modules
   renderModules(s.modules);
   renderPetSettings(s.petSettings);
+  renderReports(s.reports);
   scSeen(s.slotsSeq);
   loadAimons();
   $('updated').textContent = '갱신 ' + new Date(s.now).toLocaleTimeString();
@@ -1391,6 +1432,7 @@ function lineForms(line) {
   return (aimons && aimons.lines && aimons.lines[line] && aimons.lines[line].forms) || [];
 }
 function renderAimonAdmin(v) {
+  if (v.admin) loadOps(); else $('opsCard').hidden = true;
   if (!v.admin || !v.lines) { $('aimonAdmin').hidden = true; return; }
   $('aimonAdmin').hidden = false;
   var h = '<div class="faint" style="margin-bottom:6px">관리자 · 모습을 골라 바로 바꿔요</div><div class="list">';
@@ -1654,6 +1696,106 @@ document.addEventListener('change', function (e) {
   }
 });
 document.addEventListener('visibilitychange', refresh);
+
+/* 개인정보 처리방침 (web/privacy.html, beside this page on its own host; the old Apps Script page links to that host) */
+var PRIVACY = (API ? '' : 'https://aimon-132-145-120-208.sslip.io') + '/privacy.html';
+Array.prototype.forEach.call(document.querySelectorAll('a[data-privacy]'), function (a) { a.href = PRIVACY; });
+
+/* 설정 → 진단 보고서: the opt-in switch (document `reports`, docs/SERVER.md "Operations"); asked once, in a dialog */
+var repBusy = false, repAsking = false;
+function renderReports(r) {
+  if (!r || repBusy) return;
+  stableHtml('swReports', '<label class="sw"><input type="checkbox" aria-label="진단 보고서 보내기" data-reports' + (r.on ? ' checked' : '') + '><span></span></label>');
+  if (!r.asked && !repAsking && !otherDialogOpen()) {
+    repAsking = true;
+    var d = $('repDlg');
+    if (d.showModal && !d.open) d.showModal();
+  }
+}
+function otherDialogOpen() { return !!$('scDlg').open || !!$('nameDlg').open || !!$('delDlg').open; }
+function setReports(on) {
+  repBusy = true; busy = true;
+  call('setReports', [on ? 1 : 0], function (s) { repBusy = false; busy = false; render(s); say(on ? '진단 보고서를 보내요.' : '진단 보고서를 보내지 않아요.'); },
+    function () { repBusy = false; busy = false; refresh(); });
+}
+document.addEventListener('change', function (e) {
+  var t = e.target;
+  if (t && t.dataset && t.dataset.reports !== undefined) setReports(t.checked);
+});
+$('repDlg').addEventListener('close', function () {
+  var d = $('repDlg'), yes = d.returnValue === 'yes';
+  if (yes) setReports(true);
+  else { busy = true; call('reportsAsked', [], function (s) { busy = false; render(s); }, function () { busy = false; }); }
+});
+
+/* 계정 → 내 데이터 받기: everything the server keeps, as a JSON file */
+$('exportData').addEventListener('click', function () {
+  var b = $('exportData'); b.disabled = true; say('모으는 중…');
+  call('exportData', [], function (v) {
+    b.disabled = false;
+    try {
+      var blob = new Blob([JSON.stringify(v, null, 2)], { type: 'application/json' }), a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'aimon-my-data-' + new Date().toISOString().slice(0, 10) + '.json';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+      say('내 데이터를 내려받았어요.');
+    } catch (e) { say('파일을 만들지 못했어요.'); }
+  }, function () { b.disabled = false; });
+});
+
+/* 계정 삭제: the typed phrase; the server removes the account and every device is signed out */
+$('deleteAcct').addEventListener('click', function () { $('delInput').value = ''; $('delOk').disabled = true; $('delErr').textContent = ''; $('delDlg').showModal(); });
+$('delCancel').addEventListener('click', function () { $('delDlg').close(); });
+$('delInput').addEventListener('input', function () { $('delOk').disabled = $('delInput').value.trim() !== '계정 삭제'; });
+$('delForm').addEventListener('submit', function (e) {
+  e.preventDefault();
+  $('delOk').disabled = true;
+  call('deleteAccount', [$('delInput').value], function () {
+    $('delDlg').close(); token = null; store(null); storeHere(null); showLogin(); say('계정을 삭제했어요.');
+  }, function (err) { $('delErr').textContent = String(err || '').replace(/^[a-z_]+:\s*/, ''); $('delOk').disabled = false; });
+});
+
+/* 운영 (admin only): the Oracle VM's checks and backups, and the opt-in reports, from the server's `adminOps` */
+var opsAt = 0;
+function loadOps() {
+  if (Date.now() - opsAt < 30000) return;
+  opsAt = Date.now();
+  call('adminOps', [], renderOps, function () { opsAt = 0; });
+}
+function opsWhen(ms) { return ms ? ago(Date.now() - ms) : '없음'; }
+function renderOps(v) {
+  $('opsCard').hidden = false;
+  var st = v.ops && v.ops.status, h = '', n = (v.reports || []).length;
+  $('opsCount').textContent = '계정 ' + v.accounts + ' · 저장 ' + v.properties;
+  if (!st) h += '<div class="mute">VM이 아직 상태를 보내지 않았어요.</div>';
+  else {
+    var names = { api: 'API', web: '웹 페이지', relay: '릴레이' };
+    Object.keys(names).forEach(function (k) {
+      var c = (st.checks || {})[k];
+      if (!c) return;
+      h += '<div class="ops-line"><b>' + names[k] + '</b><span class="' + (c.ok ? 'ok' : 'no') + '">' + (c.ok ? '정상' : '실패') + '</span><span class="faint">' +
+        (c.ms != null ? c.ms + 'ms · ' : '') + opsWhen(c.at) + (c.ok ? '' : ' · 연속 ' + (c.fails || 1) + '회 · ' + esc(c.err || '')) + '</span></div>';
+    });
+    var b = st.backup;
+    h += '<div class="ops-line"><b>백업</b>' + (b ? '<span class="' + (b.ok ? 'ok' : 'no') + '">' + (b.ok ? '정상' : '실패') + '</span><span class="faint">' +
+      opsWhen(b.at) + (b.ok ? ' · 계정 ' + b.accounts + ' · ' + Math.round(b.bytes / 1024) + 'KB' : ' · ' + esc(b.error || '')) +
+      (st.backups ? ' · 일별 ' + st.backups.daily + ' 주별 ' + st.backups.weekly : '') + '</span>' : '<span class="faint">아직 없어요</span>') + '</div>';
+    if (st.disk) h += '<div class="ops-line"><b>디스크</b><span class="faint">남은 공간 ' + st.disk.freeMb + 'MB</span></div>';
+    h += '<div class="ops-line faint">VM 확인 ' + opsWhen(st.at) + ' · 서버가 받은 때 ' + opsWhen(v.ops.at) + '</div>';
+  }
+  h += '<div class="card-head" style="margin-top:10px"><h2 style="font-size:15px">진단 보고서</h2><span class="chip">' + n + '개 기기</span></div>';
+  if (!n) h += '<div class="mute">받은 보고서가 없어요.</div>';
+  (v.reports || []).forEach(function (r) {
+    h += '<div class="ops-rep"><b>' + esc(r.name) + '</b> <span class="faint">' + esc(r.kind) + ' · 계정 ' + esc(r.account) + '</span>';
+    r.items.slice(-5).reverse().forEach(function (it) {
+      h += '<pre>' + esc(new Date(it.at).toLocaleString() + ' ' + it.t + ' ' + it.build + '\n' + it.text) + '</pre>';
+    });
+    h += '</div>';
+  });
+  if (v.contact) h += '<div class="faint" style="margin-top:8px">개인정보 문의: ' + esc(v.contact) + '</div>';
+  stableHtml('ops', h);
+}
 
 </script>
 <?!= HtmlService.createHtmlOutputFromFile('community').getContent() ?>

@@ -68,7 +68,9 @@ function doGet(e) {
     'h1{font-size:22px}.who{font-weight:600;font-size:18px}.warn{color:#a33;font-size:14px}' +
     'button{font-size:18px;padding:10px 28px;border-radius:8px;border:0;background:#1a73e8;color:#fff;cursor:pointer}' +
     'button:disabled{opacity:.5}#alt{font-size:13px;margin-left:12px;color:#666}#msg{margin-top:16px}' +
-    '</style></head><body>' + body + '</body></html>';
+    '.legal{margin-top:28px;font-size:13px}.legal a{color:#666}' +
+    '</style></head><body>' + body +
+    '<p class="legal"><a href="' + esc_(AIMON_PAGE + 'privacy.html') + '" target="_blank" rel="noopener">개인정보 처리방침</a></p></body></html>';
   return HtmlService.createHtmlOutput(html).setTitle('아이몬 로그인')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
