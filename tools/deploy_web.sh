@@ -17,7 +17,8 @@ if [ -z "$KEY" ]; then
 fi
 [ -n "$KEY" ] || { echo "no ssh key for the VM (AIMON_VM_KEY, ~/.ssh/me_usage_oci): see docs/SERVER.md" >&2; exit 1; }
 OUT=$(mktemp -d)
-trap 'rm -rf "$OUT"' EXIT
+RT=$(mktemp -d)
+trap 'rm -rf "$OUT" "$RT"' EXIT
 "$PY" -X utf8 "$ROOT/tools/build_web.py" "$OUT" >/dev/null
 SSH=(ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=15)
 # upload beside the live files (.next, hidden by the Caddyfile), move the assets in, index.html last by one rename:
@@ -29,7 +30,9 @@ scp -q -i "$KEY" -o BatchMode=yes -r "$OUT"/. "$VM:/var/www/aimon/.next/"
   find . -type f ! -path ./index.html -exec mv -f {} ../{} \;
   mv -f index.html ../index.html; cd ..; rm -rf .next'
 # the relay and its Caddy route: copied, installed and restarted / reloaded only when different from what runs
-scp -q -i "$KEY" -o BatchMode=yes "$ROOT/web/relay.py" "$ROOT/web/aimon-relay.service" "$ROOT/web/Caddyfile" "$VM:/tmp/"
+# (line ends: a Windows checkout has CRLF, which a systemd unit and Caddy must not get)
+for f in relay.py aimon-relay.service Caddyfile; do tr -d '\r' < "$ROOT/web/$f" > "$RT/$f"; done
+scp -q -i "$KEY" -o BatchMode=yes "$RT/relay.py" "$RT/aimon-relay.service" "$RT/Caddyfile" "$VM:/tmp/"
 "${SSH[@]}" "$VM" 'set -e; cd /tmp
   sudo install -d -o ubuntu -g ubuntu -m 755 /opt/aimon
   unit=0; prog=0; caddy=0
