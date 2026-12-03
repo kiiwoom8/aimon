@@ -790,11 +790,13 @@ static HMENU build_settings_menu(void)
     append_item(menu, IDM_RELOAD, L"Reload settings", NULL, FALSE);
     append_item(menu, IDM_STARTUP, L"Start with Windows", NULL,
                 startup_enabled());
+    // 업데이트 확인, as on the phone; the web page's 이 PC card runs this item (update_menu_json gives its id)
     append_item(menu, IDM_UPDATE,
-                update_running() ? L"Downloading update..."
-                                 : L"Update to latest version",
+                update_busy() ? L"업데이트 확인 중..."
+                : update_ready() ? L"새 버전 지금 설치"
+                                 : L"업데이트 확인",
                 NULL, FALSE);
-    if (update_running())
+    if (update_busy())
         EnableMenuItem(menu, IDM_UPDATE, MF_BYCOMMAND | MF_GRAYED);
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     append_item(menu, IDM_SUMMON, L"아이몬을 이 PC로 소환", NULL, FALSE);
@@ -928,6 +930,7 @@ void tray_menu_json(AimonBuf *out)
     if (!menu) { out->failed = TRUE; return; }
     aimon_buf_str(out, "{\"kind\":\"pc\",\"items\":");
     menu_level_json(menu, out, 0);
+    update_menu_json(out, IDM_UPDATE);   // "app": the build and the update state (설정 → 이 PC)
     aimon_buf_str(out, "}");
     DestroyMenu(menu);
 }

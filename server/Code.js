@@ -1331,14 +1331,15 @@ function status_(aid) {
 }
 
 var WEB_ = {
-  /* a device's one-time code -> a session */
+  /* a device's one-time code -> a session; `here` = the device that asked for the code (the page runs on it: 설정 →
+     이 PC shows that PC's build and update state, 내 기기 marks it) */
   code: function (token, a) {
     var k = 'wc:' + hash_(String(a[0] || '')), s = cache_().get(k);
     if (!s) throw new Error('auth: 이 링크는 만료됐어요. 아이몬 앱에서 다시 여세요');
     cache_().remove(k);
     var c = JSON.parse(s);
     if (!read_('a:' + c.a)) throw new Error('auth: 이 계정은 없어요');
-    return { token: newWebSession_(c.a), status: status_(c.a) };
+    return { token: newWebSession_(c.a), status: status_(c.a), here: String(c.d || '') };
   },
 
   /* the sign-in page's signed address -> a session */

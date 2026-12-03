@@ -3487,6 +3487,32 @@ app and web", "make the web is the only display when i open the app", "also remo
   bridge as page-polled state plus one-shot hand-offs. Lowering a notification's importance needs a new channel id.
   Window insets and bar appearance need the decor view: set them after `setContentView`.
 
+### The PC's update panel: 설정 → 이 PC (2026-12-03)
+
+Kim: "implement auto update and update panel on pc too just like mobile". The PC already updated itself (silent
+update, earlier the same day) but nothing showed it: the phone has 설정 → 이 폰 (version, what the updater found,
+업데이트 확인), the PC only an English "Update to latest version" in its private menu that downloaded the whole exe
+to compare it and opened a message box on failure.
+- **State** (`update.c`): every check leaves a state (`checking`, `downloading`, `ready`, `current`, `local` = a local
+  build newer than the release, `nocheck`, `failed`, `updated` after a restart, `uiaccess`), its time and a Korean line;
+  `update_menu_json` appends them as `app` {ver, build, chk, cmd, st, upd} to the menu document the PC already
+  publishes (`tray_menu_json`, compared every 3 s), so the web page sees a change within seconds.
+- **업데이트 확인** (the menu item, was "Update to latest version"): the same stamp check as the silent one, now; a newer
+  release is downloaded, verified against the stamp's hash and installed at once, a silent update waiting for idle
+  installs at once (**새 버전 지금 설치**), a press during a silent check takes that check over. Up to date = no
+  download (the old item fetched 16 MB to find that out). Failures are a balloon and the card's line, never a modal box
+  (the item can now be run from another device). Error texts are Korean.
+- **Hourly**: the silent check runs every hour (3 h before), as the phone looks hourly; it reads an ~80-byte stamp.
+- **The page** (`server/web.html`): 설정 → 이 PC for the PC the page was opened from: the server's `code` answers
+  `here`, the device whose `webCode` code it was (`webCode` already stored it); the page keeps it in `aimonWebHere`.
+  The card: 아이몬 <ver> with the build time, the line and "N분 전 확인", 업데이트 확인 / 지금 설치 (greyed while the PC
+  checks, or when its Aimon is off). 내 기기 marks 이 PC / 이 폰 and shows each PC's build time. A PC build from before
+  this publishes no `app`; its item 1011 still updates it from the card.
+- Checked: `update.c`, `tray.c`, `main.c`, `tailmon_presence.c` compile with `-Wall -Wextra -Werror` (MinGW.org GCC
+  6.3); the built page against a local fake API: the card, 업데이트 확인 -> `command ['pc:…', 1011]`, 확인 중… greyed,
+  then 최신 버전이에요 · 방금 확인; 내 기기 marks 이 PC and the builds; no console errors.
+  `tools/pet_settings_test.mjs` checks `code` -> `here`, the `app` object through `status`, and the 1011 command.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3701,6 +3727,8 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 173 | This commit | 12-03 | Aimon | Android build: `MainActivity.load` declared a local `page` beside its parameter `page` (javac: already defined; no Java compiler on the PC, CI caught it); renamed `link`. Lesson: with no local javac, check every new lambda local against the enclosing method's names before pushing | CI failure on b87b168 |
 | 174 | This commit | 12-03 | Aimon | Change numbers are published when the script lock is let go (`bump_` -> `PENDING_`, `publish_` in `locked_`; `commit_` clears its own): `put` and the other bump-then-write callers let a `wait` wake on the number before its document was stored, answer without it and wait past it, so that device never got the change (live server_test failed once `wait` checked every 150 ms). `tools/tailmon_call.py webcode` opens the web page signed in for checks. Lesson: a change signal goes out only after everything it announces is stored | server_test "wait wakes on the other device's write" |
 | 175 | 1bbd513 | 12-03 | Aimon | Android CI prints the crash log, the test runner's lines and the JUnit results when the emulator tests fail: two runs of d66682d stopped after the first test with the emulator gone ("Expected 5 tests, received 0", nothing else in the log); the same app code passed on the next run, so the cause was the emulator | CI failures on d66682d |
+
+| 176 | This commit | 12-03 | Aimon | The PC's update panel: 설정 → 이 PC on the web page (build, last check, 업데이트 확인 / 지금 설치) from the menu document's `app` (`update_menu_json`); `code` answers `here`; 업데이트 확인 checks the stamp first and installs at once, no message boxes, Korean texts; silent check hourly | Kim: "implement auto update and update panel on pc too just like mobile" |
 
 ## 5. Lessons learned: rules not to break
 
@@ -5178,8 +5206,12 @@ fakes, so it reaches the statics and never shuts down.
 ### Self-update
 
 `update.c`: the download URL (`UPDATE_URL`, the rolling `latest` release that
-`release.yml` publishes), the worker (`download`, `check_download`), and the
-swap and restart on the main thread (`install_and_restart`). `main.c` calls
+`release.yml` publishes), the stamp (`STAMP_URL`, `stamp_check`), the worker
+(`update_worker`: stamp, then `download`, `check_download`, the hash), and the
+swap and restart on the main thread (`install_and_restart`). Every outcome sets
+the state (`UST_*`, `state_line`) that `update_menu_json` publishes for the web
+page's 설정 → 이 PC card (`server/web.html` `renderPc`); a new state needs a name in
+`g_state_names` and a line in `state_line`. `main.c` calls
 `update_wait_for_old` when the instance mutex already exists and
 `update_cleanup` after loading the settings. Renaming the release asset or the
 repository breaks updates of every copy already installed, so keep

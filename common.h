@@ -904,8 +904,13 @@ void snippet_insert(const WCHAR *text);
 // is up to date, reports the error, or swaps the exe in and restarts: the
 // running exe is renamed to "<exe>.old", the download takes its name, and the
 // new process starts with --updated, then this one quits.
-void update_start(void);
-void update_auto_start(void);   // the silent update: first check 2 min after start, then every 3 h (UPDATE_TIMER)
+void update_start(void);        // 업데이트 확인: the release stamp now; newer = download, verify, install at once
+void update_auto_start(void);   // the silent update: first check 2 min after start, then every hour (UPDATE_TIMER)
+BOOL update_busy(void);         // 업데이트 확인 is checking or downloading (its menu item is greyed)
+BOOL update_ready(void);        // a silent update is downloaded and waits for an idle minute
+// Appends ,"app":{"ver","build","chk","cmd","st","upd"} to the menu document (tray_menu_json): this build, the last
+// check's time, the 업데이트 확인 item's id, the state and its line for the web page's 설정 → 이 PC card.
+void update_menu_json(AimonBuf *out, int command);
 void update_on_timer(void);     // UPDATE_TIMER
 void aimon_sha256_hex(const void *data, size_t n, char out[65]); // aimon_packs.c: lowercase hex
 void update_on_done(WPARAM result);     // WM_APP_UPDATE_DONE

@@ -1131,7 +1131,7 @@ int main(void)
         tray_balloon(L"Aimon is running", text);
     }
     if (update_restarted())
-        tray_balloon(L"Aimon updated", L"Now running the latest version.");
+        tray_balloon(L"아이몬 업데이트", L"새 버전으로 업데이트했어요.");
     if (config_warnings()[0])
         tray_balloon(L"Settings problem", config_warnings());
 

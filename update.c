@@ -9,11 +9,16 @@
 // new process starts with --updated. It waits for this instance's mutex
 // (main.c) and deletes "<exe>.old" once this process has gone.
 //
-// Silent update (2026-12-03, push = live on the PC as on the phone): 2 minutes after start and every 3 hours the
-// release's Aimon.exe.sha256 ("<sha256> <commit time>", written by release.yml) is read. When it names another exe
-// than this one and a newer commit than this build's (AIMON_BUILD_TIME, from the Makefile; 0 = unknown), the exe is
-// downloaded and verified against that hash, and installed once the PC has been idle for a minute (not while a
-// recording runs). Nothing is shown unless it fails twice in a row (then a log line only).
+// Silent update (2026-12-03, push = live on the PC as on the phone): 2 minutes after start and every hour (3 hours
+// until the update card, 2026-12-03; the phone also looks hourly) the release's Aimon.exe.sha256 ("<sha256> <commit
+// time>", written by release.yml) is read. When it names another exe than this one and a newer commit than this
+// build's (AIMON_BUILD_TIME, from the Makefile; 0 = unknown), the exe is downloaded and verified against that hash, and
+// installed once the PC has been idle for a minute (not while a recording runs). Nothing pops up.
+//
+// 업데이트 확인 (the private PC menu, the web page's 설정 → 이 PC card; 2026-12-03, as the phone's 이 폰 card): the
+// same stamp check, now; a newer release is downloaded, verified and installed at once, a silent update that is
+// already downloaded installs at once. Every check leaves a state (update_menu_json) that the menu document
+// m-<device> carries to the web page: the build, the last check's time and a line such as "최신 버전이에요".
 
 #include "common.h"
 #include "version.h"
@@ -28,6 +33,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <wchar.h>
 #include <wininet.h>
 
@@ -44,10 +50,9 @@
 #define AIMON_BUILD_TIME 0    // the build's commit time (Makefile); 0 = unknown: any other release is newer
 #endif
 #define AUTO_FIRST_MS   (2 * 60 * 1000)
-#define AUTO_EVERY_MS   (3 * 60 * 60 * 1000)
+#define AUTO_EVERY_MS   (60 * 60 * 1000)   // a check reads the ~80-byte stamp; the exe is fetched only when newer
 #define AUTO_IDLE_MS    (60 * 1000)    // install only after this long without input
 #define AUTO_RETRY_MS   (30 * 1000)    // a ready update looks for idle this often
-#define RELEASE_PAGE  L"https://github.com/kiiwoom8/aimon/releases/latest"
 #define NEW_EXE_NAME  L"Aimon.exe"
 #define OLD_EXE_NAME  L"vim.exe"
 #define RUN_KEY_PATH  L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
@@ -63,9 +68,21 @@
 #define OLD_DELETE_WAIT_MS  100
 
 enum { UPDATE_FAILED = 0, UPDATE_SAME = 1, UPDATE_READY = 2 };
+// The release stamp against this build (stamp_check).
+enum { STAMP_ERROR = -1, STAMP_SAME = 0, STAMP_OLDER = 1, STAMP_NEWER = 2 };
+// What the web page's 이 PC card shows (update_menu_json); the names go out as "st".
+enum { UST_IDLE, UST_CHECKING, UST_DOWNLOADING, UST_READY, UST_CURRENT, UST_LOCAL, UST_NO_CHECK, UST_FAILED,
+       UST_UPDATED, UST_UIACCESS, UST_COUNT };
+static const char *const g_state_names[UST_COUNT] = {
+    "idle", "checking", "downloading", "ready", "current", "local", "nocheck", "failed", "updated", "uiaccess"};
 
-static volatile LONG g_running;     // a download is in progress
-static volatile LONG g_quiet;       // the running check is the silent one (no balloons, no dialog)
+static volatile LONG g_running;     // a check or download is in progress
+static volatile LONG g_quiet;       // the running check is the silent one (no balloons; a 업데이트 확인 clears it)
+static volatile LONG g_state;       // UST_*: the worker sets CHECKING/DOWNLOADING, the UI thread the rest
+static volatile LONG g_stamp;       // STAMP_*: the worker's last answer, read after WM_APP_UPDATE_DONE
+static LONG          g_before;      // the state a silent check started from (kept when it fails once)
+static long          g_checked;     // UI thread: time() of the last finished check, 0 = none yet
+static WCHAR         g_fail[600];   // UI thread: the failure the card shows (UST_FAILED)
 static BOOL          g_ready_quiet; // a silent update is downloaded and waits for an idle minute
 static char          g_want_sha[65];// the release's hash the silent download must match
 static int           g_restarted = -1;  // -1 = command line not parsed yet
@@ -202,7 +219,7 @@ static BOOL download(void)
                         INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
     if (!net) {
         error_text(GetLastError(), why, 256);
-        set_error(L"Could not start the download: %s.", why);
+        set_error(L"다운로드를 시작하지 못했어요: %s", why);
         goto done;
     }
     InternetSetOptionW(net, INTERNET_OPTION_CONNECT_TIMEOUT, &timeout,
@@ -220,7 +237,7 @@ static BOOL download(void)
                            0);
     if (!url) {
         error_text(GetLastError(), why, 256);
-        set_error(L"Could not connect to GitHub: %s.", why);
+        set_error(L"GitHub에 연결하지 못했어요: %s", why);
         goto done;
     }
     len = sizeof(status);
@@ -228,7 +245,7 @@ static BOOL download(void)
                         &status, &len, NULL))
         status = 0;
     if (status != 200) {
-        set_error(L"GitHub answered %lu instead of the file.", status);
+        set_error(L"GitHub이 파일 대신 %lu로 답했어요", status);
         goto done;
     }
     len = sizeof(expected);
@@ -237,7 +254,7 @@ static BOOL download(void)
                         &expected, &len, NULL))
         expected = 0;
     if (expected > UPDATE_MAX_BYTES) {
-        set_error(L"The download is too large (%lu bytes).", expected);
+        set_error(L"받을 파일이 너무 커요 (%lu바이트)", expected);
         goto done;
     }
 
@@ -247,9 +264,9 @@ static BOOL download(void)
         DWORD err = GetLastError();
         error_text(err, why, 256);
         set_error(err == ERROR_ACCESS_DENIED
-                      ? L"Could not write %s: %s. The folder may be "
-                        L"read-only (for example under Program Files)."
-                      : L"Could not write %s: %s.",
+                      ? L"%s에 쓰지 못했어요: %s. 폴더가 읽기 전용일 수 있어요 "
+                        L"(Program Files 등)"
+                      : L"%s에 쓰지 못했어요: %s",
                   g_new_path, why);
         goto done;
     }
@@ -259,25 +276,24 @@ static BOOL download(void)
 
         if (!InternetReadFile(url, buf, sizeof(buf), &got)) {
             error_text(GetLastError(), why, 256);
-            set_error(L"The download stopped: %s.", why);
+            set_error(L"다운로드가 끊겼어요: %s", why);
             goto done;
         }
         if (got == 0)
             break;
         total += got;
         if (total > UPDATE_MAX_BYTES) {
-            set_error(L"The download is too large.");
+            set_error(L"받을 파일이 너무 커요");
             goto done;
         }
         if (!WriteFile(out, buf, got, &wrote, NULL) || wrote != got) {
             error_text(GetLastError(), why, 256);
-            set_error(L"Could not write %s: %s.", g_new_path, why);
+            set_error(L"%s에 쓰지 못했어요: %s", g_new_path, why);
             goto done;
         }
     }
     if (expected != 0 && total != expected) {
-        set_error(L"The download is incomplete (%lu of %lu bytes).", total,
-                  expected);
+        set_error(L"다운로드가 덜 됐어요 (%lu / %lu바이트)", total, expected);
         goto done;
     }
     app_log(L"update: downloaded %lu bytes", total);
@@ -301,12 +317,12 @@ static int check_download(void)
 
     fresh = read_all(g_new_path, &fresh_n);
     if (!fresh) {
-        set_error(L"Could not read the downloaded file back.");
+        set_error(L"받은 파일을 다시 읽지 못했어요");
         return UPDATE_FAILED;
     }
     if (!looks_like_exe(fresh, fresh_n)) {
         free(fresh);
-        set_error(L"The download is not a Windows program.");
+        set_error(L"받은 파일이 Windows 프로그램이 아니에요");
         return UPDATE_FAILED;
     }
     // Unreadable running exe: install anyway, the user asked for the latest.
@@ -319,8 +335,10 @@ static int check_download(void)
     return result;
 }
 
-// The release's stamp ("<sha256 hex> <commit time>"): TRUE when it names a newer build than this one.
-static BOOL stamp_newer(char sha[65])
+// The release's stamp ("<sha256 hex> <commit time>") against this build: STAMP_NEWER (sha = the exe to install),
+// STAMP_SAME (the release is this exe), STAMP_OLDER (a local build from the same or a newer commit: kept) or
+// STAMP_ERROR (g_error says why).
+static int stamp_check(char sha[65])
 {
     HINTERNET net = NULL, url = NULL;
     DWORD timeout = UPDATE_TIMEOUT_MS, status = 0, len = sizeof(status), got = 0, n = 0;
@@ -329,65 +347,90 @@ static BOOL stamp_newer(char sha[65])
     BYTE *mine;
     DWORD mine_n = 0;
     char own[65];
-    BOOL newer = FALSE;
-    int i;
+    WCHAR why[256];
+    int result = STAMP_ERROR, i;
 
     sha[0] = 0;
     net = InternetOpenW(L"Aimon/" VIM_VERSION_STR, INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
-    if (!net) return FALSE;
+    if (!net) {
+        error_text(GetLastError(), why, 256);
+        set_error(L"인터넷을 쓸 수 없어요: %s", why);
+        return STAMP_ERROR;
+    }
     InternetSetOptionW(net, INTERNET_OPTION_CONNECT_TIMEOUT, &timeout, sizeof(timeout));
     InternetSetOptionW(net, INTERNET_OPTION_RECEIVE_TIMEOUT, &timeout, sizeof(timeout));
     url = InternetOpenUrlW(net, STAMP_URL, NULL, 0, INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE |
                            INTERNET_FLAG_PRAGMA_NOCACHE | INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI, 0);
-    if (!url || !HttpQueryInfoW(url, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &status, &len, NULL) ||
-        status != 200)
+    if (!url) {
+        error_text(GetLastError(), why, 256);
+        set_error(L"GitHub에 연결하지 못했어요: %s", why);
         goto done;
+    }
+    if (!HttpQueryInfoW(url, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &status, &len, NULL) || status != 200) {
+        set_error(L"GitHub이 릴리스 정보 대신 %lu로 답했어요", status);
+        goto done;
+    }
     while (n < sizeof(text) - 1 && InternetReadFile(url, text + n, (DWORD)(sizeof(text) - 1 - n), &got) && got) n += got;
     text[n] = 0;
     for (i = 0; i < 64; ++i) {
         char c = text[i];
-        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) goto done;
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
+            set_error(L"릴리스 정보를 읽지 못했어요");
+            goto done;
+        }
         sha[i] = c;
     }
     sha[64] = 0;
     when = _atoi64(text + 64);
     mine = read_all(g_exe_path, &mine_n);
-    if (!mine) goto done;
+    if (!mine) {
+        set_error(L"실행 중인 프로그램을 읽지 못했어요");
+        goto done;
+    }
     aimon_sha256_hex(mine, mine_n, own);
     free(mine);
-    if (strcmp(own, sha) == 0) goto done;                       // the release is this exe
-    if (AIMON_BUILD_TIME && when <= (long long)AIMON_BUILD_TIME) {
+    if (strcmp(own, sha) == 0) {                                 // the release is this exe
+        result = STAMP_SAME;
+    } else if (AIMON_BUILD_TIME && when <= (long long)AIMON_BUILD_TIME) {
         app_log(L"update: the release (%ld) is not newer than this build (%ld); kept", (long)when, (long)AIMON_BUILD_TIME);
-        goto done;                                               // a local build from the same or a newer commit
+        result = STAMP_OLDER;                                    // a local build from the same or a newer commit
+    } else {
+        result = STAMP_NEWER;
     }
-    newer = TRUE;
 done:
     if (url) InternetCloseHandle(url);
     if (net) InternetCloseHandle(net);
-    if (!newer) sha[0] = 0;
-    return newer;
+    if (result != STAMP_NEWER) sha[0] = 0;
+    return result;
 }
 
+// Both the silent check and 업데이트 확인: the stamp first, the exe only when it names a newer one, and only the exe
+// it names (its sha256) is installed.
 static DWORD WINAPI update_worker(LPVOID param)
 {
-    int result = UPDATE_FAILED;
+    int result = UPDATE_FAILED, stamp;
 
     (void)param;
-    if (InterlockedCompareExchange(&g_quiet, 0, 0) && !stamp_newer(g_want_sha)) {
+    stamp = stamp_check(g_want_sha);
+    InterlockedExchange(&g_stamp, stamp);
+    if (stamp == STAMP_SAME || stamp == STAMP_OLDER) {
         result = UPDATE_SAME;   // nothing newer: no download at all
-    } else if (download()) {
-        result = check_download();
-        if (result == UPDATE_READY && g_want_sha[0]) {   // the silent one installs only the exe the stamp names
-            DWORD n = 0;
-            BYTE *fresh = read_all(g_new_path, &n);
-            char got[65];
-            if (!fresh) result = UPDATE_FAILED;
-            else {
-                aimon_sha256_hex(fresh, n, got);
-                free(fresh);
-                if (strcmp(got, g_want_sha) != 0) {
-                    set_error(L"The download does not match the release's hash.");
-                    result = UPDATE_FAILED;
+    } else if (stamp == STAMP_NEWER) {
+        InterlockedExchange(&g_state, UST_DOWNLOADING);
+        if (download()) {
+            result = check_download();
+            if (result == UPDATE_READY) {
+                DWORD n = 0;
+                BYTE *fresh = read_all(g_new_path, &n);
+                char got[65];
+                if (!fresh) result = UPDATE_FAILED;
+                else {
+                    aimon_sha256_hex(fresh, n, got);
+                    free(fresh);
+                    if (strcmp(got, g_want_sha) != 0) {
+                        set_error(L"받은 파일이 릴리스의 해시와 달라요");
+                        result = UPDATE_FAILED;
+                    }
                 }
             }
         }
@@ -419,19 +462,19 @@ static BOOL install_and_restart(void)
     DWORD               err;
 
     if (wcslen(g_exe_path) + wcslen(UPDATED_ARG) + 4 > APP_PATH_MAX) {
-        set_error(L"The program's path is too long to restart it.");
+        set_error(L"프로그램 경로가 너무 길어 다시 시작할 수 없어요");
         DeleteFileW(g_new_path);
         return FALSE;
     }
     if (!MoveFileExW(g_exe_path, g_old_path, MOVEFILE_REPLACE_EXISTING)) {
         error_text(GetLastError(), why, 256);
-        set_error(L"Could not rename %s: %s.", g_exe_path, why);
+        set_error(L"%s의 이름을 바꾸지 못했어요: %s", g_exe_path, why);
         DeleteFileW(g_new_path);
         return FALSE;
     }
     if (!MoveFileExW(g_new_path, g_exe_path, MOVEFILE_REPLACE_EXISTING)) {
         error_text(GetLastError(), why, 256);
-        set_error(L"Could not put the new version in place: %s.", why);
+        set_error(L"새 버전을 제자리에 두지 못했어요: %s", why);
         MoveFileExW(g_old_path, g_exe_path, 0);
         DeleteFileW(g_new_path);
         return FALSE;
@@ -456,7 +499,7 @@ static BOOL install_and_restart(void)
         MoveFileExW(g_old_path, g_exe_path, 0);
         DeleteFileW(g_new_path);
         error_text(err, why, 256);
-        set_error(L"Could not start the new version: %s.", why);
+        set_error(L"새 버전을 시작하지 못했어요: %s", why);
         return FALSE;
     }
     CloseHandle(pi.hThread);
@@ -467,6 +510,65 @@ static BOOL install_and_restart(void)
 }
 
 // ---------------------------------------------------------------------------
+// The state the web page shows (UI thread)
+
+static void set_state(LONG st)
+{
+    InterlockedExchange(&g_state, st);
+}
+
+// A check finished: the time, and the state its answer leaves.
+static void checked(LONG st)
+{
+    g_checked = (long)time(NULL);
+    set_state(st);
+}
+
+static void failed(const WCHAR *why)
+{
+    lstrcpynW(g_fail, why && why[0] ? why : L"알 수 없는 오류", 600);
+    checked(UST_FAILED);
+}
+
+// The 이 PC card's line (server/web.html renderPc); "" = the page's own "새 버전이 나오면 스스로 업데이트해요".
+static void state_line(WCHAR *out, int cch)
+{
+    switch (g_state) {
+    case UST_CHECKING:    lstrcpynW(out, L"업데이트 확인 중…", cch); break;
+    case UST_DOWNLOADING: lstrcpynW(out, L"새 버전을 받는 중…", cch); break;
+    case UST_READY:       lstrcpynW(out, L"새 버전을 받았어요. PC를 1분 쓰지 않으면 설치돼요", cch); break;
+    case UST_CURRENT:     lstrcpynW(out, L"최신 버전이에요", cch); break;
+    case UST_LOCAL:       lstrcpynW(out, L"최신 버전이에요 (이 PC의 빌드가 릴리스보다 새로워요)", cch); break;
+    case UST_NO_CHECK:    lstrcpynW(out, L"업데이트를 확인하지 못했어요. 다음 확인 때 다시 시도해요", cch); break;
+    case UST_UPDATED:     lstrcpynW(out, L"방금 새 버전으로 업데이트했어요", cch); break;
+    case UST_UIACCESS:    lstrcpynW(out, L"UIAccess 설치는 스스로 업데이트하지 않아요. 새로 빌드해서 설치하세요", cch); break;
+    case UST_FAILED:
+        _snwprintf(out, cch - 1, L"업데이트하지 못했어요: %s", g_fail);
+        out[cch - 1] = 0;
+        break;
+    default: out[0] = 0;
+    }
+}
+
+void update_menu_json(AimonBuf *out, int command)
+{
+    WCHAR line[700];
+    char utf[2100], num[96];
+    LONG st = g_state;
+    state_line(line, 700);
+    if (WideCharToMultiByte(CP_UTF8, 0, line, -1, utf, sizeof(utf), NULL, NULL) <= 0) utf[0] = 0;
+    aimon_buf_str(out, ",\"app\":{\"ver\":");
+    aimon_buf_json(out, VIM_VERSION_RC_STR);
+    snprintf(num, sizeof(num), ",\"build\":%ld,\"chk\":%ld,\"cmd\":%d,\"st\":", (long)AIMON_BUILD_TIME, g_checked,
+             command);
+    aimon_buf_str(out, num);
+    aimon_buf_json(out, g_state_names[st >= 0 && st < UST_COUNT ? st : UST_IDLE]);
+    aimon_buf_str(out, ",\"upd\":");
+    aimon_buf_json(out, utf);
+    aimon_buf_str(out, "}");
+}
+
+// ---------------------------------------------------------------------------
 // Public
 
 BOOL update_running(void)
@@ -474,6 +576,19 @@ BOOL update_running(void)
     return g_running != 0;
 }
 
+// 업데이트 확인 runs: a check of the user's own (a silent one in progress counts, it is turned into this).
+BOOL update_busy(void)
+{
+    return g_running != 0 && !g_quiet && !g_ready_quiet;
+}
+
+BOOL update_ready(void)
+{
+    return g_ready_quiet;
+}
+
+// 업데이트 확인: the stamp check now; a newer release is downloaded and installed at once, a downloaded silent update
+// installs at once. The state goes to the web page; balloons on this PC say the outcome.
 void update_start(void)
 {
     HANDLE thread;
@@ -484,9 +599,13 @@ void update_start(void)
             KillTimer(g_main_wnd, UPDATE_TIMER);
             if (install_and_restart()) return;
             InterlockedExchange(&g_running, 0);
+            failed(g_error);
+            tray_balloon(L"아이몬 업데이트", g_fail);
+            SetTimer(g_main_wnd, UPDATE_TIMER, AUTO_EVERY_MS, NULL);
             return;
         }
-        tray_balloon(L"Updating", L"Already downloading the update.");
+        // A silent check is running: its answer is now this one's (installs at once, says the outcome).
+        if (InterlockedExchange(&g_quiet, 0) && g_state != UST_DOWNLOADING) set_state(UST_CHECKING);
         return;
     }
     g_want_sha[0] = 0;
@@ -495,32 +614,29 @@ void update_start(void)
     // swap in Program Files needs administrator rights anyway).
     if (app_has_uiaccess()) {
         InterlockedExchange(&g_running, 0);
-        MessageBoxW(NULL, L"This is the signed UIAccess install, which the "
-                          L"downloaded release would replace with an "
-                          L"ordinary one. To update it, build the new "
-                          L"version (mingw32-make uiaccess) and run "
-                          L"tools\\uiaccess_setup.ps1 again.",
-                    APP_NAME, MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+        checked(UST_UIACCESS);
+        tray_balloon(L"아이몬 업데이트", L"UIAccess 설치는 스스로 업데이트하지 않아요. 새 버전을 빌드하고 "
+                                         L"(mingw32-make uiaccess) tools\\uiaccess_setup.ps1을 다시 실행하세요.");
         return;
     }
     if (!init_paths()) {
         InterlockedExchange(&g_running, 0);
-        MessageBoxW(NULL, L"The program's own path could not be read, so it "
-                          L"cannot be updated.",
-                    APP_NAME, MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+        failed(L"프로그램 경로를 읽지 못했어요");
+        tray_balloon(L"아이몬 업데이트", g_fail);
         return;
     }
     g_error[0] = L'\0';
-    app_log(L"update: downloading %s", UPDATE_URL);
+    app_log(L"update: checking %s", STAMP_URL);
+    set_state(UST_CHECKING);
     thread = CreateThread(NULL, 0, update_worker, NULL, 0, NULL);
     if (!thread) {
         InterlockedExchange(&g_running, 0);
         app_log(L"update: CreateThread failed (%lu)", GetLastError());
-        tray_balloon(L"Update failed", L"Could not start the download.");
+        failed(L"확인을 시작하지 못했어요");
+        tray_balloon(L"아이몬 업데이트", g_fail);
         return;
     }
     CloseHandle(thread);
-    tray_balloon(L"Updating", L"Downloading the latest version...");
 }
 
 // The silent update's answer (UI thread): install when the PC has been idle a minute, else wait for that.
@@ -539,17 +655,31 @@ static void quiet_done(WPARAM result)
     if (result == UPDATE_READY) {
         failures = 0;
         g_ready_quiet = TRUE;
+        checked(UST_READY);
         app_log(L"update: a newer release is downloaded; installing when the PC is idle");
         if (g_main_wnd) SetTimer(g_main_wnd, UPDATE_TIMER, idle_long_enough() ? 10 : AUTO_RETRY_MS, NULL);
         return;
     }
     InterlockedExchange(&g_running, 0);
-    if (result == UPDATE_FAILED && ++failures >= 2)
+    if (result == UPDATE_SAME) {
+        failures = 0;
+        checked(g_stamp == STAMP_OLDER ? UST_LOCAL : UST_CURRENT);
+        return;
+    }
+    // A failure shows from the second in a row (a dropped connection once is not news); until then the card keeps
+    // what it showed before this check.
+    if (++failures >= 2) {
         app_log(L"update: the silent update failed twice: %s", g_error[0] ? g_error : L"unknown");
+        if (g_stamp == STAMP_ERROR) checked(UST_NO_CHECK);
+        else failed(g_error);
+    } else {
+        set_state(g_before);
+    }
 }
 
 void update_auto_start(void)
 {
+    if (update_restarted()) checked(UST_UPDATED);
     if (g_main_wnd) SetTimer(g_main_wnd, UPDATE_TIMER, AUTO_FIRST_MS, NULL);
 }
 
@@ -566,13 +696,16 @@ void update_on_timer(void)
         if (install_and_restart()) return;
         InterlockedExchange(&g_running, 0);
         app_log(L"update: the silent install failed: %s", g_error[0] ? g_error : L"unknown");
+        failed(g_error);
         SetTimer(g_main_wnd, UPDATE_TIMER, AUTO_EVERY_MS, NULL);
         return;
     }
     SetTimer(g_main_wnd, UPDATE_TIMER, AUTO_EVERY_MS, NULL);
-    if (app_has_uiaccess() || recorder_running() || !init_paths()) return;
+    if (app_has_uiaccess()) { if (g_state == UST_IDLE) set_state(UST_UIACCESS); return; }
+    if (recorder_running() || !init_paths()) return;
     if (InterlockedCompareExchange(&g_running, 1, 0) != 0) return;
     InterlockedExchange(&g_quiet, 1);
+    g_before = g_state;
     g_error[0] = L'\0';
     g_want_sha[0] = 0;
     thread = CreateThread(NULL, 0, update_worker, NULL, 0, NULL);
@@ -586,25 +719,29 @@ void update_on_timer(void)
 
 void update_on_done(WPARAM result)
 {
-    WCHAR msg[1400];
+    WCHAR msg[700];
 
     if (InterlockedCompareExchange(&g_quiet, 0, 0)) { quiet_done(result); return; }
+    if (result == UPDATE_READY) {
+        set_state(UST_READY);
+        if (install_and_restart()) return;   // g_running stays set: this process is quitting
+    }
     InterlockedExchange(&g_running, 0);
     if (result == UPDATE_SAME) {
-        tray_balloon(L"Up to date", L"You already have the latest version.");
+        checked(g_stamp == STAMP_OLDER ? UST_LOCAL : UST_CURRENT);
+        state_line(msg, 700);
+        tray_balloon(L"아이몬 업데이트", msg);
         return;
     }
-    if (result == UPDATE_READY && install_and_restart())
-        return;
-
-    _snwprintf(msg, 1399,
-               L"The update did not work.\n\n%s\n\nOpen the download page to "
-               L"get Aimon.exe yourself?",
-               g_error[0] ? g_error : L"Unknown error.");
-    msg[1399] = L'\0';
-    if (MessageBoxW(NULL, msg, APP_NAME,
-                    MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND) == IDYES)
-        ShellExecuteW(NULL, L"open", RELEASE_PAGE, NULL, NULL, SW_SHOWNORMAL);
+    if (result == UPDATE_FAILED && g_stamp == STAMP_ERROR) {
+        checked(UST_NO_CHECK);
+        _snwprintf(msg, 699, L"업데이트를 확인하지 못했어요: %s", g_error[0] ? g_error : L"알 수 없는 오류");
+    } else {
+        failed(g_error);
+        _snwprintf(msg, 699, L"업데이트하지 못했어요: %s\n최신 Aimon.exe는 GitHub 릴리스 페이지에 있어요.", g_fail);
+    }
+    msg[699] = L'\0';
+    tray_balloon(L"아이몬 업데이트", msg);
 }
 
 BOOL update_restarted(void)

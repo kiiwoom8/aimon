@@ -1000,7 +1000,7 @@ Open **아이몬 웹 → 설정 → 내 기기** and open the PC's menu to use i
 - Edit settings... (opens the settings file in use, falling back to Notepad)
 - Reload settings
 - Start with Windows (checked when enabled)
-- Update to latest version (see [Updating](#updating))
+- 업데이트 확인 (see [Updating](#updating); 업데이트 확인 중... while it runs, 새 버전 지금 설치 when one waits)
 - 아이몬을 이 PC로 소환 (bring her here; she teleports from the previous device first; if she is already here but off every monitor, she reappears on screen)
 - 아이몬 웹 (the web page: level, stat points, coins and the shop, PvP, where she is, every device's menu)
 - 아이몬 계정 (Google sign-in, EXP, coins, the account's devices, 상점)
@@ -1013,29 +1013,31 @@ Open **아이몬 웹 → 설정 → 내 기기** and open the PC's menu to use i
 
 ## Updating
 
-Aimon updates itself (2026-12-03): two minutes after it starts and every three hours it reads the release's
-`Aimon.exe.sha256` (the exe's hash and its commit time). When the release is a newer commit than the running build,
-it downloads `Aimon.exe` quietly, checks it against that hash, and installs it once the PC has had no input for a
-minute and no recording runs; Aimon restarts and the pet stays where she was. A local build from the same or a newer
-commit is never replaced. "Update to latest version" (below) still works at any time and installs a waiting update at
-once.
+Aimon updates itself, like the phone app: two minutes after it starts and then every hour (every three hours until
+2026-12-03) it reads the release's `Aimon.exe.sha256` (the exe's hash and its commit time). When the release is a
+newer commit than the running build, it downloads `Aimon.exe` quietly, checks it against that hash, and installs it
+once the PC has had no input for a minute and no recording runs; Aimon restarts and the pet stays where she was. A
+local build from the same or a newer commit is never replaced.
 
-"Update to latest version" in the private PC settings downloads `Aimon.exe` from the
-[latest release](https://github.com/kiiwoom8/aimon/releases/latest) and compares
-it with the running program. If they are the same, a balloon says you are up
-to date. Otherwise the new `Aimon.exe` replaces the old one in the same folder
-and vim mouse restarts; a balloon confirms it. `Aimon.ini`, your text shortcuts
-and "Start with Windows" are kept, since the program keeps its name and
-folder.
+**설정 → 이 PC** on the web page (open it from this PC: **아이몬 웹 열기**) is the PC's update panel, as 설정 → 이 폰
+is the phone's: the version and build time, what the last check found ("최신 버전이에요", "새 버전을 받았어요. PC를 1분
+쓰지 않으면 설치돼요", a failure and why) and when, and **업데이트 확인**: it checks the release now and, when it is
+newer, downloads, verifies and installs it at once (a downloaded update waiting for an idle minute installs at once:
+the button then says **지금 설치**). The same item, **업데이트 확인**, is in every PC's menu under 설정 → 내 기기, which
+also shows each PC's build time. A balloon on the PC says the outcome. The card shows the PC the page was opened from;
+a browser signed in with Google alone shows it only if this PC opened the page in that browser before.
+
+`Aimon.ini`, your text shortcuts and "Start with Windows" are kept, since the program keeps its name and folder.
 
 Windows cannot overwrite a running program, so the old one is first renamed
 to `Aimon.exe.old` and deleted when the new one starts. The download goes to
 `Aimon.exe.new` next to it, so the folder must be writable: in
-`C:\Program Files` the update fails and offers to open the download page, and
-you replace `Aimon.exe` yourself after quitting vim mouse. The same happens
-when GitHub cannot be reached. The UIAccess install (next section) is not
-updated this way at all: the release's exe is not signed, so the menu item
-says to build and run the setup script again.
+`C:\Program Files` the update fails (the card and a balloon say the folder may be
+read-only), and you replace `Aimon.exe` from the
+[latest release](https://github.com/kiiwoom8/aimon/releases/latest) yourself after quitting Aimon. When GitHub
+cannot be reached the card says the check failed and the next one tries again. The UIAccess install (next section)
+is not updated this way at all: the release's exe is not signed, so the card and the balloon say to build and run the
+setup script again.
 
 ## Hints on the Start menu and notifications
 
@@ -1290,7 +1292,7 @@ Source layout:
   text-field detection for bare keys
 - `tray.c` - tray icon and menu, help window, start with Windows
 - `snippet.c` - text shortcut editor window
-- `update.c` - update to the latest release from the private PC settings
+- `update.c` - self-update: the hourly silent check, 업데이트 확인, the state for the web page's 이 PC card
 - `shutdown.c` - scheduled shutdown: the schedule, the countdown window,
   turning the computer off
 - `common.h` - shared contract between modules

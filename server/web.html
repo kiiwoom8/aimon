@@ -419,6 +419,10 @@
           <div class="card-head"><h2>이 폰</h2><span class="grow"></span><span class="chip" id="appVer"></span></div>
           <div class="list" id="phone"></div>
         </section>
+        <section class="card" id="pcCard" hidden>
+          <div class="card-head"><h2>이 PC</h2><span class="grow"></span><span class="chip" id="pcVer"></span></div>
+          <div class="list" id="pc"></div>
+        </section>
         <section class="card">
           <div class="card-head"><h2>아이몬</h2><span class="grow"></span><span class="chip" id="sizeNow"></span></div>
           <div class="mute" style="margin:0 2px 8px">크기 · 모든 PC와 폰에 같이 적용돼요</div>
@@ -460,6 +464,11 @@ var shop = null, shopKey = '', wantShop = false, pendingReq = {};
 var aimons = null, aimonsKey = '';
 function store(v) { try { if (v) localStorage.setItem(KEY, v); else localStorage.removeItem(KEY); } catch (e) {} }
 function stored() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
+/* the device this page runs on: the one whose one-time code opened it (server WEB_.code `here`); a page signed in
+   through Google alone keeps the last one this browser was opened from */
+var HERE_KEY = 'aimonWebHere';
+function storeHere(v) { try { if (v) localStorage.setItem(HERE_KEY, v); else localStorage.removeItem(HERE_KEY); } catch (e) {} }
+function hereDev() { try { return localStorage.getItem(HERE_KEY) || ''; } catch (e) { return ''; } }
 function $(id) { return document.getElementById(id); }
 function stableHtml(id, html) {
   var box = $(id);
@@ -593,6 +602,7 @@ function showLogin() {
 }
 
 function signedIn(v) {
+  if (v.here) storeHere(v.here);
   token = v.token; store(token); render(v.status);
   if (!timer) timer = setInterval(refresh, 5000);
 }
@@ -630,6 +640,7 @@ function render(s) {
   $('rating').textContent = s.pvp.rating;
   $('record').textContent = s.pvp.wins + '승 ' + s.pvp.losses + '패';
   renderDevices(s);
+  renderPc(s);
   $('modCard').hidden = !s.modules;   // a server from before the modules
   renderModules(s.modules);
   renderPetSettings(s.petSettings);
@@ -649,7 +660,9 @@ function renderDevices(s) {
     var row = '<div class="dev-ico">' + icon(d.kind === 'pc' ? 'computer' : 'smartphone') + '</div>' +
       '<div class="grow"><b class="ellipsis" style="display:block">' + esc(d.name) +
       (names[d.name] > 1 ? ' <span class="faint">#' + esc(d.device.slice(-4)) + '</span>' : '') + '</b>' +
-      '<div class="faint">' + (d.kind === 'pc' ? 'PC' : '폰') + ' · ' + (on ? '켜짐' : '꺼짐 · ' + ago(s.now - d.seen)) + '</div></div>' +
+      '<div class="faint">' + (d.device === hereDev() ? '이 ' : '') + (d.kind === 'pc' ? 'PC' : '폰') + ' · ' +
+      (on ? '켜짐' : '꺼짐 · ' + ago(s.now - d.seen)) +
+      (d.menu && d.menu.app && d.menu.app.build ? ' · ' + esc(builtAt(d.menu.app.build)) + ' 빌드' : '') + '</div></div>' +
       (here ? '<span class="chip acc">' + icon('check_circle', 'fill') + '여기 있어요</span>'
             : '<button class="btn sm' + (on ? ' p' : '') + '" data-summon="' + esc(d.device) + '"' +
               (on ? '' : ' disabled title="' + (d.kind === 'pc' ? '그 PC에서 아이몬을 켜면 소환할 수 있어요' : '폰 화면을 켜면 그쪽으로 와요') + '"') +
@@ -662,6 +675,37 @@ function renderDevices(s) {
   });
   var none = '<p class="mute">아직 연결한 기기가 없어요. PC나 폰에서 같은 Google 계정으로 로그인하세요.</p>';
   stableHtml('devices', full || none);
+}
+
+/* a build's commit time (update.c "build", seconds) as "12월 3일 13:10" */
+function builtAt(sec) {
+  var t = new Date(sec * 1000), p = function (n) { return (n < 10 ? '0' : '') + n; };
+  return (t.getMonth() + 1) + '월 ' + t.getDate() + '일 ' + p(t.getHours()) + ':' + p(t.getMinutes());
+}
+
+/* 설정 → 이 PC (2026-12-03, as the phone's 이 폰; Kim: "implement auto update and update panel on pc too just like
+   mobile"): the PC that opened this page (`here`) shows its build and its update state from its menu document
+   (update.c update_menu_json: ver, build, chk, cmd, st, upd); 업데이트 확인 runs that PC's update item (`cmd`), which
+   checks the release now and installs a newer one at once. The PC updates itself every hour anyway. A PC build from
+   before the card publishes no `app`: its item 1011 ("Update to latest version") still updates it. */
+function renderPc(s) {
+  var id = PHONE ? '' : hereDev(), d = null;
+  if (id) s.devices.forEach(function (x) { if (x.device === id && x.kind === 'pc') d = x; });
+  $('pcCard').hidden = !d;
+  if (!d) { stableHtml('pc', ''); return; }
+  var app = (d.menu && d.menu.app) || null, on = d.online !== false, st = app ? app.st : '';
+  var working = st === 'checking' || st === 'downloading';
+  $('pcVer').textContent = 'PC ' + ((app && app.ver) || '');
+  var line = !on ? '이 PC의 아이몬이 꺼져 있어요. 켜면 스스로 업데이트를 확인해요'
+    : !app ? '업데이트 확인을 누르면 최신 버전을 받아요'
+    : (app.upd || '새 버전이 나오면 스스로 업데이트해요');
+  var when = on && app && app.chk && !working ? ' · ' + ago(Math.max(0, s.now - app.chk * 1000)) + ' 확인' : '';
+  stableHtml('pc',
+    '<div class="set-row">' + icon('refresh') + '<div class="grow"><b>아이몬 ' + esc((app && app.ver) || 'PC') +
+      (app && app.build ? ' <span class="faint">' + esc(builtAt(app.build)) + ' 빌드</span>' : '') + '</b><div class="mute">' +
+      esc(line) + esc(when) + '</div></div><button class="btn sm" data-pc-update="' + esc(d.device) + '" data-cmd="' +
+      esc((app && app.cmd) || 1011) + '"' + (on && !working ? '' : ' disabled') + '>' +
+      (working ? '확인 중…' : st === 'ready' ? '지금 설치' : '업데이트 확인') + '</button></div>');
 }
 
 /* 설정 → 아이몬: the account's `pet` size (1-5) and the roam / play switches; every PC and phone follows (server setPet) */
@@ -1053,6 +1097,13 @@ document.addEventListener('click', function (e) {
   var b = e.target.closest('button');
   if (!b || b.disabled) return;
   if (b.dataset.buy) { buy(b.dataset.buy); }
+  else if (b.dataset.pcUpdate) {   // 설정 → 이 PC: that PC checks the release now (update.c update_start)
+    b.disabled = true; say('업데이트를 확인하는 중…');
+    call('command', [b.dataset.pcUpdate, Number(b.dataset.cmd)], function () {
+      say('PC가 업데이트를 확인해요. 새 버전이면 받아서 바로 설치해요.');
+      setTimeout(refresh, 2500); setTimeout(refresh, 8000);
+    }, function () { b.disabled = false; });
+  }
   else if (b.dataset.name) { askFirstName(b.dataset.name); }
   else if (b.dataset.rename) { askRename(b.dataset.rename, true); }
   else if (b.dataset.select) {
@@ -1081,7 +1132,7 @@ document.addEventListener('click', function (e) {
     if (b.dataset.confirm && !confirm('"' + b.textContent + '" 을(를) 실행할까요?')) return;
     b.disabled = true; say('보내는 중…');
     call('command', [b.dataset.dev, Number(b.dataset.item)], function () { b.disabled = false; say('보냈어요. 기기에서 곧 실행돼요.'); setTimeout(refresh, 2500); }, function () { b.disabled = false; });
-  } else if (b.id === 'logout') { call('logout', [], function () {}); token = null; store(null); showLogin(); }
+  } else if (b.id === 'logout') { call('logout', [], function () {}); token = null; store(null); storeHere(null); showLogin(); }
   else if (b.dataset.app && APP) {   // 설정 → 이 폰 (the app)
     if (b.dataset.app === 'shortcuts') APP.editShortcuts();
     else if (b.dataset.app === 'update') { APP.checkUpdate(); appKey = ''; setTimeout(appTick, 150); }

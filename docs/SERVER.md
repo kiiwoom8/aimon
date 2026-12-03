@@ -196,7 +196,10 @@ Let's Encrypt that Caddy renews itself. No Google banner, no Apps Script frame, 
   CORS request) to the API; `doPost` answers with `webApi`'s `{ok, v}` or `{ok: false, error}`. On the old Apps Script
   page `google.script.run` still calls `webApi`, and the page reads the address through `google.script.url`.
 - **Links:** `webCode` gives `web` (the VM page) beside `url` (the Apps Script page, which apps from before 2026-12-03
-  still open); the PC (`AIMON_WEB_PAGE`, `aimon_net.c`) and the phone (`R.string.web_url`) open `web`. The sign-in
+  still open); the page's `code` call answers `here` too, the device that asked for the code: the page keeps it
+  (`aimonWebHere`) and shows that PC's 설정 → 이 PC card (its build and update state, from the `app` object of its menu
+  document `m-<device>`, written by `update.c` `update_menu_json`; 업데이트 확인 = `command` with `app.cmd`) and marks it
+  in 내 기기; the PC (`AIMON_WEB_PAGE`, `aimon_net.c`) and the phone (`R.string.web_url`) open `web`. The sign-in
   page's `?w=1` sends the signed address to the VM page (`server-login` `AIMON_PAGE`).
 - **VM setup** (once, idempotent): `web/vm_setup.sh web/Caddyfile` on the VM (Caddy, iptables 80/443 saved with
   `netfilter-persistent`, `/var/www/aimon` owned by `ubuntu`). The VCN's default security list needs an ingress rule

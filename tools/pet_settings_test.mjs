@@ -78,4 +78,15 @@ eq(web('status').petSettings, { size: 5, roam: 1, play: 0 }, 'a refusal changed 
 const w = env.API_.wait(me, 0, 0);
 eq(w.docs.pet.value.size, 5, 'wait does not carry size');
 
+// 설정 → 이 PC (2026-12-03): the page opened with a PC's one-time code learns which PC it runs on (`here`), and that PC's
+// menu document carries its build and update state (`app`); 업데이트 확인 is a `command` with app.cmd
+const code = env.API_.webCode(me).code;
+const opened = JSON.parse(JSON.stringify(env.WEB_.code(null, [code])));
+eq(opened.here, 'pc:1', 'code does not say which device opened the page');
+const app = { ver: '1.1.0', build: 1796271015, chk: 1796271100, cmd: 1011, st: 'current', upd: '최신 버전이에요' };
+env.API_.put(me, 'm-pc-1', { kind: 'pc', items: [{ t: '업데이트 확인', id: 1011 }], app });
+eq(web('status').devices.find(d => d.device === 'pc:1').menu.app, app, 'status lost the PC\'s update state');
+eq(web('command', 'pc:1', 1011), { sent: true }, '업데이트 확인 refused');
+eq(env.read_(env.docKey_(account, 'c-pc-1')).value.item, 1011, 'the PC got no command');
+
 console.log('pet settings test: ' + checks + ' checks passed');

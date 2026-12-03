@@ -58,7 +58,8 @@ Rules that past bugs keep coming back to:
   It shows only the options of the device it runs on (`PHONE`; Kim 2026-12-03). App icons (launcher, `vim.ico`, web)
   come from the ChatGPT picture `assets/icon/aimon-icon.png` through `tools/aimon_icons.py` (`make icon`).
 - Push = live on both platforms: the phone and (since 2026-12-03) the PC update themselves from the release
-  (`update.c` silent update: the release's `Aimon.exe.sha256`, newer commit only, installed when idle).
+  (`update.c` silent update every hour: the release's `Aimon.exe.sha256`, newer commit only, installed when idle).
+  The PC's update panel is the web page's 설정 → 이 PC (build, last check, 업데이트 확인), as 설정 → 이 폰 is the phone's.
 - Images (characters, sprites, icons, concept art) come only from ChatGPT
   and Gemini, never drawn in code or SVG (Kim 2026-12-01), not even as guides (the Nyamo
   line's code-drawn guides were removed 2026-12-03 as "mess art").
