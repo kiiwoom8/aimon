@@ -25,7 +25,12 @@ public final class ShortcutsActivity extends Activity {
         final int slot;
         final String label;
         final Uri url;
-        Slot(int slot, String label, Uri url) { this.slot = slot; this.label = label; this.url = url; }
+        final String raw;      // "label | target" as stored
+        final boolean pin;     // pinned: listed first (the slots document's meta)
+        final int uses;        // how often it was opened, on any device
+        Slot(int slot, String label, Uri url, String raw, boolean pin, int uses) {
+            this.slot = slot; this.label = label; this.url = url; this.raw = raw; this.pin = pin; this.uses = uses;
+        }
     }
 
     @Override public void onCreate(Bundle state) {
@@ -57,20 +62,38 @@ public final class ShortcutsActivity extends Activity {
                 && uri.getHost() != null && !uri.getHost().isEmpty() ? uri.normalizeScheme() : null;
     }
 
-    /** the cached slots ("label | target", as the PC writes them) the phone can open, in slot order */
+    /** the cached slots ("label | target", as the PC writes them) the phone can open: pinned first, then the most used,
+     *  then in slot order (the PC bubble's order, secretary.c build_rows) */
     static List<Slot> slots(Context c) {
         ArrayList<Slot> out = new ArrayList<>();
         JSONObject slots;
         try { slots = new JSONObject(Account.cache(c).getString("slots", "{}")); } catch (Exception e) { return out; }
+        JSONObject meta = Account.slotsMeta(c);
         for (int i = 1; i <= SLOTS; i++) {
             String value = slots.optString(Integer.toString(i), "");
             int sep = value.indexOf('|');
             if (sep < 0) continue;
             String label = value.substring(0, sep).trim();
             Uri url = target(value.substring(sep + 1));
-            if (url != null && !label.isEmpty()) out.add(new Slot(i, label, url));
+            if (url == null || label.isEmpty()) continue;
+            JSONArray m = meta.optJSONArray(Integer.toString(i));
+            out.add(new Slot(i, label, url, value, m != null && m.optInt(0) != 0, m == null ? 0 : Math.max(0, m.optInt(1))));
         }
+        Collections.sort(out, (a, b) -> a.pin != b.pin ? (a.pin ? -1 : 1) : a.uses != b.uses ? b.uses - a.uses : a.slot - b.slot);
         return out;
+    }
+
+    /** the position of a slot among the filled ones, 1-based: what the web editor's `&e=` (and the state's `edit`) counts */
+    static int rank(Context c, int slot) {
+        JSONObject slots;
+        try { slots = new JSONObject(Account.cache(c).getString("slots", "{}")); } catch (Exception e) { return 0; }
+        int n = 0;
+        for (int i = 1; i <= slot; i++) {
+            String value = slots.optString(Integer.toString(i), "");
+            int sep = value.indexOf('|');
+            if (sep >= 0 && !value.substring(0, sep).trim().isEmpty() && !value.substring(sep + 1).trim().isEmpty()) n++;
+        }
+        return n;
     }
 
     private void render(String empty) {

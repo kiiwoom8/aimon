@@ -1222,6 +1222,7 @@ public class TailmonService extends Service {
      *  closes; the orb fades out and back the same way (refreshWidget). */
     private void typingChanged(boolean on) {
         if (destroyed || on == typing) return;
+        if (on && bubble.searching()) return;   // the bubble's own search field has the keyboard: she stays
         typing = on;
         if (on) { bubble.dismiss(false); bubble.hideNote(); }
         brain.typing(on);
@@ -1569,6 +1570,62 @@ public class TailmonService extends Service {
 
         @Override public boolean roaming() { return TailmonService.this.roaming(); }
 
+        @Override public boolean playing() { return TailmonService.this.playing(); }
+
+        @Override public int size() { return TailmonService.size(TailmonService.this); }
+
+        /** the account's `pet` sound (0, off by default), accent (0-5) and tsize (0-2): the same three on every PC and phone */
+        @Override public int setting(String key) { return Account.pet(TailmonService.this).optInt(key, 0); }
+
+        @Override public void togglePlay() {   // 놀이 chip (the PC's quick setting)
+            boolean on = !playing();
+            putPet("play", on ? 1 : 0);
+            brain.flags(roaming(), on);
+            startLoop();
+            publishMenu(true);
+        }
+
+        @Override public void setSize(int step) { TailmonService.setSize(TailmonService.this, step); }
+
+        @Override public void used(int slot) {   // a use: the count of the slots document's meta goes up, on every device
+            Account.editSlots(TailmonService.this, (slots, meta) -> {
+                String key = Integer.toString(slot);
+                if (slots.optString(key, "").isEmpty()) return;
+                JSONArray m = meta.optJSONArray(key);
+                meta.put(key, new JSONArray().put(m == null ? 0 : m.optInt(0)).put(Math.min(9999, (m == null ? 0 : m.optInt(1)) + 1)));
+            });
+        }
+
+        @Override public void pin(int slot, boolean on) {
+            Account.editSlots(TailmonService.this, (slots, meta) -> {
+                String key = Integer.toString(slot);
+                if (slots.optString(key, "").isEmpty()) return;
+                JSONArray m = meta.optJSONArray(key);
+                int uses = m == null ? 0 : m.optInt(1);
+                if (on || uses > 0) meta.put(key, new JSONArray().put(on ? 1 : 0).put(uses)); else meta.remove(key);
+            });
+        }
+
+        @Override public void remove(int slot) {
+            Account.editSlots(TailmonService.this, (slots, meta) -> {
+                slots.remove(Integer.toString(slot));
+                meta.remove(Integer.toString(slot));
+            });
+        }
+
+        @Override public void restore(int slot, String raw, boolean pin, int uses) {   // 실행 취소
+            Account.editSlots(TailmonService.this, (slots, meta) -> {
+                String key = Integer.toString(slot);
+                if (!slots.optString(key, "").isEmpty()) return;   // the slot was taken meanwhile: not overwritten
+                slots.put(key, raw);
+                if (pin || uses > 0) meta.put(key, new JSONArray().put(pin ? 1 : 0).put(uses));
+            });
+        }
+
+        @Override public void edit(int slot) {   // the web editor opens that shortcut (`&e=<position>`)
+            openApp("settings", "shortcuts", ShortcutsActivity.rank(TailmonService.this, slot));
+        }
+
         @Override public boolean recordOn() { return Account.modules(TailmonService.this).optInt("record", 1) != 0; }
 
         @Override public boolean recording() { return ScreenRecorder.recording(); }
@@ -1618,8 +1675,10 @@ public class TailmonService extends Service {
     /** the app (the web page) at a tab: "" 내 아이몬, "settings" 설정 (the bubble's 아이몬 계정), ... */
     private void openApp(String page) { openApp(page, ""); }
 
-    private void openApp(String page, String section) {
-        startActivity(new Intent(this, MainActivity.class).putExtra("page", page).putExtra("section", section)
+    private void openApp(String page, String section) { openApp(page, section, 0); }
+
+    private void openApp(String page, String section, int edit) {
+        startActivity(new Intent(this, MainActivity.class).putExtra("page", page).putExtra("section", section).putExtra("edit", edit)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
     }
 

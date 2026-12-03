@@ -7,6 +7,7 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -16,10 +17,20 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioTrack;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.Settings;
+import android.text.Editable;
+import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -29,37 +40,61 @@ import android.view.View;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /* The bubble beside her when she is tapped: the PC bubble (secretary.c draw_bubble, open_bubble) on the phone, with
    the PC's 96-dpi pixels as dp. Kim 2026-12-03: "modernize chat bubble and it's behavior". The web page's look
-   (server/web.html :root): a neutral card with one teal accent, light or dark as the phone is set, a soft shadow and
-   a curved tail that is part of the card's outline; the 바로가기 title; one row per shortcut with the web editor's
-   letter avatar and the slot's number in a keycap; the action buttons two to a row (an odd last one spans the row,
-   labels centred; 아이몬 종료 in the warning colour; 바로가기 편집 the accent button while the list is empty; a dot that
-   breathes beside 녹화 중지). Touch: a ripple, the item sinks a little while pressed, a haptic tick on the tap. It pops
-   out of the tail with a little overshoot (200 ms) and shrinks back into it (130 ms), the PC's curves. Same items in
-   the PC's order: 바로가기 편집, 이동 멈춤 / 자유 이동, 화면 녹화 / 녹화 중지 (while the 화면 녹화 module is on), 밥 주기, 아이몬
-   웹, 아이몬 계정, 아이몬 종료. The PC's 이 페이지 추가 is Share -> 아이몬 on the phone (ShareActivity); 다음 화면
-   needs a second monitor; the PC footer (Tab / Enter / Esc keycaps) is keyboard-only. PC로 보내기 left 2026-12-03
-   (Kim: "remove pc로 보내기 and 모바일로 보내기 from bubble chat"). Rule (owner, 2026-11-30): every PC pet option has
-   its phone counterpart, same label and look, in the same change.
+   (server/web.html :root): a neutral card with one accent (teal by default), light or dark as the phone is set, a soft
+   shadow and a curved tail that is part of the card's outline; the 바로가기 title; one row per shortcut with its icon
+   (the site's favicon, fetched in the background by FavIcons; the web editor's letter avatar until it is there) and the
+   row's number in a keycap; then the quick settings (자유 이동 and 놀이 as switch chips, her 크기 as five steps); the
+   action buttons two to a row (an odd last one spans the row, labels centred; 아이몬 종료 in the warning colour;
+   바로가기 편집 the accent button while the list is empty; a dot that breathes beside 녹화 중지). Touch: a ripple, the
+   item sinks a little while pressed, a haptic tick on the tap. It pops out of the tail with a little overshoot (200 ms)
+   and shrinks back into it (130 ms), the PC's curves. Items in the PC's order: 바로가기 편집, 화면 녹화 / 녹화 중지
+   (while the 화면 녹화 module is on), 밥 주기, 아이몬 웹, 아이몬 계정, 아이몬 종료. The PC's 이 페이지 추가 is Share -> 아이몬 on
+   the phone (ShareActivity); 다음 화면 needs a second monitor; the PC footer (Tab / Enter / Esc keycaps) is
+   keyboard-only. PC로 보내기 left 2026-12-03 (Kim: "remove pc로 보내기 and 모바일로 보내기 from bubble chat").
+   Kim 2026-12-04 ("implement all"), the PC's extras: rows listed pinned first, then the most used (the `slots`
+   document's meta, shared with every PC); a search field above eight shortcuts; a long press on a row for 편집 / 고정 /
+   삭제 with 실행 취소 for eight seconds; the quick settings row; soft open / close / tap sounds (setting `sound`, off
+   by default); the accent colour (`accent`) and the text size 100 / 115 / 130 % (`tsize`), all three of the account's
+   `pet` document; no animation while Android's animation scale is off. Dropping a link on her and the card menus are
+   PC-only (a phone has no pointer; the notification and the widget's menus are Android's). Rule (owner, 2026-11-30):
+   every PC pet option has its phone counterpart, same label and look, in the same change.
    Two more things in the bubble's style (Kim 2026-12-04, the 일정 알림 and 날씨 기분 modules; secretary.c draw_note,
-   draw_bubble): the weather line at the right of the 바로가기 header (the module's 말풍선에 날씨 표시), and a small
-   schedule card beside her ("10분 뒤" in the accent colour, the event's title, 닫기), which a tap dismisses. */
+   draw_bubble): the weather line at the right of the 바로가기 header (the module's 말풍선에 날씨 표시; the search field
+   takes that room on a long list), and a small schedule card beside her ("10분 뒤" in the accent colour, the event's
+   title, 닫기), which a tap dismisses; both follow the accent, the text size and the animation scale. */
 final class PetBubble {
-    static final int EDIT = 1, ROAM = 2, WEB = 3, RECORD = 4, ACCOUNT = 5, EXIT = 6, FEED = 7;   // 제자리로 removed 2026-11-30
+    static final int EDIT = 1, ROAM = 2, WEB = 3, RECORD = 4, ACCOUNT = 5, EXIT = 6, FEED = 7;   // ROAM: the widget's menu; here it is a chip
 
     interface Host {
         boolean roaming();
+        boolean playing();              // the account's `pet` play
+        int size();                     // her size on this phone, 1-5
         boolean recordOn();             // the 화면 녹화 module is on for this account
         boolean recording();            // a recording runs now (ScreenRecorder)
+        int setting(String key);        // the account's `pet` document: sound (0 / 1), accent (0-5), tsize (0-2)
         void action(int kind);
+        void togglePlay();              // 놀이 chip
+        void setSize(int step);         // 크기: she grows or shrinks, the bubble closes
         void open(int slot, Uri url);   // ShortcutsActivity.open: the owning app, else this slot's own tab
+        void used(int slot);            // a row opened: its use count goes up (the `slots` document's meta)
+        void pin(int slot, boolean on);
+        void remove(int slot);
+        void restore(int slot, String raw, boolean pin, int uses);   // 실행 취소
+        void edit(int slot);            // 편집: the web editor at that shortcut
         void shown(boolean open);       // the bubble opened / closed: she holds still while it is open
         String weatherLine();           // 날씨 기분: "서울 · 맑음 12°" for the header, "" = none
     }
@@ -68,8 +103,10 @@ final class PetBubble {
     private static final int W = 260, CARD_X = 14, CARD_W = 232, CARD_Y = 10, CARD_R = 16, TAIL_LEN = 12, TAIL_HALF = 10;
     private static final int ITEM_X = 20, ITEM_W = 220, ROW_H = 38, ROW_GAP = 2, BTN_H = 34, BTN_GAP = 4, EMPTY_H = 60;
     private static final int SHADOW_PAD = 18, CARD_BOTTOM_PAD = 14, OPEN_MS = 200, CLOSE_MS = 130, ROWS_SHOWN = 8;
+    private static final int QUICK_ROW_H = 30, QUICK_LABEL_W = 40, UNDO_MS = 8000;
+    private static final int TONE_OPEN = 0, TONE_CLOSE = 1, TONE_TAP = 2;
 
-    /* web.html's colours and its dark block (secretary.c bubble_light / bubble_dark) */
+    /* web.html's colours and its dark block (secretary.c bubble_light / bubble_dark, build_theme) */
     private static final class Theme {
         final int surface, surface2, ink, ink2, ink3, line, acc, accInk, accSoft, bad, ripple, shadow;
         Theme(int surface, int surface2, int ink, int ink2, int ink3, int line, int acc, int accInk, int accSoft, int bad,
@@ -79,16 +116,30 @@ final class PetBubble {
             this.ripple = ripple; this.shadow = shadow;
         }
     }
-    private static final Theme LIGHT = new Theme(0xffffffff, 0xffeef0f3, 0xff101216, 0xff5b6270, 0xff8a909b, 0x17101216,
-            0xff0b8f80, 0xffffffff, 0x1f0b8f80, 0xffc2410c, 0x330b8f80, 0x38101216);
-    private static final Theme DARK = new Theme(0xff15171c, 0xff1d2027, 0xfff1f3f6, 0xffa2a9b5, 0xff6f7682, 0x1affffff,
-            0xff3fd3c0, 0xff04201c, 0x2b3fd3c0, 0xfffb923c, 0x403fd3c0, 0x99000000);
+    /* the accent presets (web.html ACCENTS, secretary.c accent_light / accent_dark): teal, blue, violet, pink, orange, green */
+    private static final int[] ACCENT_LIGHT = {0xff0b8f80, 0xff2563eb, 0xff7c3aed, 0xffdb2777, 0xffc2610c, 0xff15803d};
+    private static final int[] ACCENT_DARK = {0xff3fd3c0, 0xff7aa7ff, 0xffb392ff, 0xffff8ac0, 0xffffb454, 0xff5fdc86};
+
+    private static Theme theme(boolean night, int accent) {
+        accent = Math.max(0, Math.min(5, accent));
+        int ac = night ? ACCENT_DARK[accent] : ACCENT_LIGHT[accent], rgb = ac & 0xffffff;
+        int ink = accent == 0 && night ? 0xff04201c : night ? 0xff06100f : 0xffffffff;
+        if (night) return new Theme(0xff15171c, 0xff1d2027, 0xfff1f3f6, 0xffa2a9b5, 0xff6f7682, 0x1affffff,
+                ac, ink, 0x2b000000 | rgb, 0xfffb923c, 0x40000000 | rgb, 0x99000000);
+        return new Theme(0xffffffff, 0xffeef0f3, 0xff101216, 0xff5b6270, 0xff8a909b, 0x17101216,
+                ac, ink, 0x1f000000 | rgb, 0xffc2410c, 0x33000000 | rgb, 0x38101216);
+    }
+
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static short[][] tones;
 
     private final Context context;
     private final WindowManager wm;
     private final Host host;
     private final float d;
-    private Theme t = LIGHT;
+    private Theme t = theme(false, 0);
+    private float ts = 1f;               // the text size: 1, 1.15 or 1.3
+    private boolean still;               // Android's animation scale is off: nothing animates
     private Card card;
     private WindowManager.LayoutParams lp;
     private Card note;                    // the 일정 알림 card (its own window; the bubble's is `card`)
@@ -100,6 +151,16 @@ final class PetBubble {
     private ValueAnimator anim;
     private ObjectAnimator pulse;
 
+    // the list: what is typed, the row whose menu is open, the last deletion (for 실행 취소)
+    private LinearLayout rows;
+    private EditText search;
+    private String filter = "";
+    private int total;                   // shortcuts there are (the filter hides some rows)
+    private int menuSlot;                // the slot whose inline menu is open, 0 none
+    private ShortcutsActivity.Slot undone;
+    private int undonePos;
+    private Runnable undoExpiry;
+
     PetBubble(Context context, WindowManager wm, Host host) {
         this.context = context;
         this.wm = wm;
@@ -108,6 +169,9 @@ final class PetBubble {
     }
 
     boolean isOpen() { return open; }
+
+    /** the search field has the keyboard: TailmonService must not take that for typing in another app (she would hide) */
+    boolean searching() { return open && search != null && search.hasFocus(); }
 
     /** the tap that closed it (a touch outside, on her) must not open it again */
     boolean justClosed() { return SystemClock.uptimeMillis() - closedAt < 400; }
@@ -120,9 +184,14 @@ final class PetBubble {
         remove();
         boolean night = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
-        t = night ? DARK : LIGHT;
+        t = theme(night, host.setting("accent"));
+        ts = 1f + 0.15f * Math.max(0, Math.min(2, host.setting("tsize")));
+        still = Settings.Global.getFloat(context.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
+        filter = "";
+        menuSlot = 0;
+        undone = null;
         card = new Card(context);
-        build(ShortcutsActivity.slots(context));
+        build();
         int width = px(W);
         // the tail's tip 3 dp inside her edge, on the side with room (the PC's rule)
         int reach = px(CARD_X + CARD_W + TAIL_LEN - 3);
@@ -139,16 +208,18 @@ final class PetBubble {
         lp = new WindowManager.LayoutParams(width, WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 // focusable so the Back button reaches it (Kim 2026-12-02: "enable closing bubble using back button
-                // on mobile"); NOT_TOUCH_MODAL keeps touches outside going to the app below (and closing it)
+                // on mobile") and the search field can take the keyboard; NOT_TOUCH_MODAL keeps touches outside going
+                // to the app below (and closing it)
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.START;
         lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN;
         lp.setTitle("Tailmon 바로가기");
         lp.x = x;
         lp.y = y;
-        card.setAlpha(0f);   // the opening's first frame, so it never flashes fully drawn
+        card.setAlpha(still ? 1f : 0f);   // the opening's first frame, so it never flashes fully drawn
         card.setOnTouchListener((v, e) -> {
             if (e.getActionMasked() != MotionEvent.ACTION_OUTSIDE) return false;
             dismiss(true);
@@ -165,7 +236,8 @@ final class PetBubble {
         card.setFocusableInTouchMode(true);
         card.requestFocus();
         host.shown(true);
-        animate(true);
+        sound(TONE_OPEN);
+        if (!still) animate(true);
     }
 
     /** she moved while it is open (the core stops her on the spot, so only a screen change does): the bubble keeps beside her */
@@ -184,18 +256,23 @@ final class PetBubble {
         open = false;
         closedAt = SystemClock.uptimeMillis();
         host.shown(false);
-        if (animated && attached) animate(false);
+        sound(TONE_CLOSE);
+        if (animated && attached && !still) animate(false);
         else remove();
     }
 
     private void remove() {
         stopAnimation();
         if (pulse != null) { pulse.cancel(); pulse = null; }
+        if (undoExpiry != null && card != null) card.removeCallbacks(undoExpiry);
+        undoExpiry = null;
         if (attached) { try { wm.removeView(card); } catch (RuntimeException ignored) {} }
         attached = false;
         if (open) host.shown(false);
         open = false;
         card = null;
+        rows = null;
+        search = null;
     }
 
     private void stopAnimation() {
@@ -237,6 +314,38 @@ final class PetBubble {
         anim.start();
     }
 
+    /* ------------------------------------------------------------ sounds (secretary.c bubble_sound: three soft generated tones) */
+
+    private static short[] tone(int f0, int f1, int ms, double gain) {
+        final int rate = 22050;
+        int n = rate * ms / 1000;
+        short[] out = new short[n];
+        double phase = 0;
+        for (int i = 0; i < n; i++) {
+            double p = i / (double) n, f = f0 + (f1 - f0) * p;
+            phase += 2 * Math.PI * f / rate;
+            double env = Math.min(1.0, i / (rate * 0.008)) * Math.pow(1 - p, 1.5);
+            out[i] = (short) Math.round(Math.sin(phase) * env * gain * 32767);
+        }
+        return out;
+    }
+
+    private void sound(int kind) {
+        if (host.setting("sound") == 0) return;
+        try {
+            if (tones == null) tones = new short[][]{tone(520, 780, 90, 0.17), tone(720, 470, 70, 0.14), tone(900, 900, 38, 0.12)};
+            short[] pcm = tones[kind];
+            final AudioTrack track = new AudioTrack.Builder()
+                    .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                    .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(22050).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                    .setBufferSizeInBytes(pcm.length * 2).setTransferMode(AudioTrack.MODE_STATIC).build();
+            track.write(pcm, 0, pcm.length);
+            track.play();
+            MAIN.postDelayed(track::release, 400);
+        } catch (RuntimeException ignored) {}   // no sound is better than a crash
+    }
 
     /* ------------------------------------------------------------ the 일정 알림 card (secretary.c draw_note) */
 
@@ -246,15 +355,17 @@ final class PetBubble {
      *  place. pet: her window on the screen; work: the screen without system bars. A tap on it dismisses it. */
     void showNote(Rect pet, Rect work, String when, String title) {
         if (open) return;   // the bubble is on screen
-        boolean night = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
         if (noteAttached && noteWhen.getText().toString().equals(when) && noteTitle.getText().toString().equals(title)) return;
         if (noteAttached) {   // the minutes count down in place
             noteWhen.setText(when);
             noteTitle.setText(title);
             return;
         }
-        t = night ? DARK : LIGHT;
+        boolean night = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        t = theme(night, host.setting("accent"));   // the bubble's accent, text size and reduced motion
+        ts = 1f + 0.15f * Math.max(0, Math.min(2, host.setting("tsize")));
+        still = Settings.Global.getFloat(context.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
         note = new Card(context);
         noteLeft = pet.left - px(CARD_X + CARD_W + TAIL_LEN - 3) >= work.left - px(CARD_X) || pet.centerX() > work.centerX();
         note.setSide(noteLeft);
@@ -299,7 +410,7 @@ final class PetBubble {
         noteLp.setTitle("Tailmon 일정 알림");
         noteLp.x = x;
         noteLp.y = y;
-        note.setAlpha(0f);
+        note.setAlpha(still ? 1f : 0f);
         note.setClickable(true);
         note.setContentDescription(when + " " + title + ", 눌러서 닫기");
         note.setOnClickListener(v -> {
@@ -316,6 +427,7 @@ final class PetBubble {
         final Card target = note;
         target.setPivotX(px(noteLeft ? CARD_X + CARD_W + TAIL_LEN : CARD_X - TAIL_LEN));
         target.setPivotY(target.tailY * d);
+        if (still) return;
         target.setScaleX(0.9f);
         target.setScaleY(0.9f);
         target.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(OPEN_MS).setInterpolator(new OvershootInterpolator(1.2f)).start();
@@ -340,62 +452,56 @@ final class PetBubble {
 
     /* ------------------------------------------------------------ contents (secretary.c geometry, 1 PC pixel = 1 dp) */
 
-    private void build(List<ShortcutsActivity.Slot> slots) {
+    private void build() {
+        total = ShortcutsActivity.slots(context).size();
+        LinearLayout head = new LinearLayout(context);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = text("바로가기", 15, t.ink, true);
         title.setPadding(px(6), 0, 0, 0);
         title.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(title, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT));
         String weather = host.weatherLine();
-        if (weather == null || weather.isEmpty()) {
-            card.addView(title, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(31)));
-        } else {   // 날씨 기분: the weather at the header's right (secretary.c draw_bubble)
-            LinearLayout head = new LinearLayout(context);
-            head.setOrientation(LinearLayout.HORIZONTAL);
-            head.setGravity(Gravity.CENTER_VERTICAL);
-            head.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
+        if (total <= ROWS_SHOWN && weather != null && !weather.isEmpty()) {   // 날씨 기분: the weather at the header's right
+            View gap = new View(context);
+            head.addView(gap, new LinearLayout.LayoutParams(0, 1, 1));
             TextView w = text(weather, 12, t.ink3, false);
             w.setMaxWidth(px(112));
             w.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT);
             wp.rightMargin = px(6);
             head.addView(w, wp);
-            card.addView(head, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(31)));
         }
-        LinearLayout rows = new LinearLayout(context);
+        if (total > ROWS_SHOWN) {   // a longer list has a search field (it takes the weather's room) (on the PC the typed letters narrow the rows)
+            search = new EditText(context);
+            search.setHint("검색");
+            search.setHintTextColor(t.ink3);
+            search.setTextColor(t.ink);
+            search.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f * ts);
+            search.setSingleLine(true);
+            search.setInputType(InputType.TYPE_CLASS_TEXT);
+            search.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+            search.setIncludeFontPadding(false);
+            search.setPadding(px(10), 0, px(10), 0);
+            search.setBackground(round(t.surface2, 10));
+            search.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+                @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+                @Override public void afterTextChanged(Editable s) {
+                    filter = s.toString().trim().toLowerCase(Locale.getDefault());
+                    menuSlot = 0;
+                    renderRows();
+                }
+            });
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, px(28), 1);
+            sp.leftMargin = px(8);
+            sp.rightMargin = px(2);
+            head.addView(search, sp);
+        }
+        card.addView(head, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(31)));
+        rows = new LinearLayout(context);
         rows.setOrientation(LinearLayout.VERTICAL);
-        for (int i = 0; i < slots.size(); i++) {
-            ShortcutsActivity.Slot s = slots.get(i);
-            LinearLayout row = new LinearLayout(context);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setBackground(ripple(0, 10));
-            row.setContentDescription(s.label);
-            TextView avatar = text(letter(s.label), 13, 0xffffffff, true);
-            avatar.setGravity(Gravity.CENTER);
-            avatar.setBackground(round(avatarColour(s.label), 8));
-            LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(px(26), px(26));
-            ap.leftMargin = px(7);
-            row.addView(avatar, ap);
-            TextView label = text(s.label, 14, t.ink, false);
-            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
-            tp.leftMargin = px(8);
-            tp.rightMargin = px(s.slot <= 9 ? 6 : 10);
-            row.addView(label, tp);
-            if (s.slot <= 9) {   // the PC's keys 1-9; the same number here
-                TextView key = text(Integer.toString(s.slot), 10.5f, t.ink3, true);
-                key.setGravity(Gravity.CENTER);
-                key.setBackground(outline(fade(t.ink3, 0.5f), 5));
-                LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(px(18), px(18));
-                kp.rightMargin = px(10);
-                row.addView(key, kp);
-            }
-            final Uri url = s.url;
-            final int slot = s.slot;
-            tappable(row, () -> host.open(slot, url));
-            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(ROW_H));
-            if (i < slots.size() - 1) rp.bottomMargin = px(ROW_GAP);
-            rows.addView(row, rp);
-        }
-        if (slots.size() > ROWS_SHOWN) {   // a longer list scrolls (the PC's rule), its edges fade where rows go on
+        if (total > ROWS_SHOWN) {   // a longer list scrolls (the PC's rule), its edges fade where rows go on
             ScrollView scroll = new ScrollView(context);
             scroll.setVerticalScrollBarEnabled(true);
             scroll.setScrollbarFadingEnabled(true);
@@ -407,30 +513,21 @@ final class PetBubble {
             scroll.setSmoothScrollingEnabled(true);
             scroll.addView(rows, new ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
             card.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-                    px(ROWS_SHOWN * (ROW_H + ROW_GAP) - ROW_GAP)));
-        } else if (!slots.isEmpty()) {
+                    px(ROWS_SHOWN * (ROW_H + ROW_GAP) - ROW_GAP)));   // the room stays whatever the filter leaves
+        } else {
             card.addView(rows, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        } else {   // nothing to list yet
-            LinearLayout empty = new LinearLayout(context);
-            empty.setOrientation(LinearLayout.VERTICAL);
-            empty.setGravity(Gravity.CENTER);
-            empty.setBackground(round(t.surface2, 12));
-            empty.addView(text("아직 바로가기가 없어요", 13, t.ink, true));
-            TextView hint = text("바로가기 편집에서 추가해 보세요", 12, t.ink2, false);
-            LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            hp.topMargin = px(5);
-            empty.addView(hint, hp);
-            card.addView(empty, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(EMPTY_H)));
         }
+        renderRows();
         View divider = new View(context);
         divider.setBackgroundColor(t.line);
         LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, px(1)));
         dp.topMargin = px(9);
         dp.leftMargin = dp.rightMargin = px(6);
         card.addView(divider, dp);
+        buildQuick();
 
         boolean recordShown = host.recordOn() || host.recording();
-        int[] kinds = recordShown ? new int[]{EDIT, ROAM, RECORD, FEED, WEB, ACCOUNT, EXIT} : new int[]{EDIT, ROAM, FEED, WEB, ACCOUNT, EXIT};
+        int[] kinds = recordShown ? new int[]{EDIT, RECORD, FEED, WEB, ACCOUNT, EXIT} : new int[]{EDIT, FEED, WEB, ACCOUNT, EXIT};
         LinearLayout line = null;
         int half = (ITEM_W - 6) / 2;
         for (int i = 0; i < kinds.length; i++) {
@@ -442,7 +539,7 @@ final class PetBubble {
                 card.addView(line, lpp);
             }
             final int kind = kinds[i];
-            boolean primary = kind == EDIT && slots.isEmpty();   // with no shortcuts yet, 바로가기 편집 is the way on
+            boolean primary = kind == EDIT && total == 0;   // with no shortcuts yet, 바로가기 편집 is the way on
             boolean danger = kind == EXIT;
             LinearLayout b = new LinearLayout(context);
             b.setOrientation(LinearLayout.HORIZONTAL);
@@ -459,12 +556,14 @@ final class PetBubble {
                 LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(px(8), px(8));
                 op.rightMargin = px(6);
                 b.addView(dot, op);
-                pulse = ObjectAnimator.ofFloat(dot, View.ALPHA, 1f, 0.15f);
-                pulse.setDuration(820);
-                pulse.setRepeatCount(ValueAnimator.INFINITE);
-                pulse.setRepeatMode(ValueAnimator.REVERSE);
-                pulse.setInterpolator(new DecelerateInterpolator());
-                pulse.start();
+                if (!still) {
+                    pulse = ObjectAnimator.ofFloat(dot, View.ALPHA, 1f, 0.15f);
+                    pulse.setDuration(820);
+                    pulse.setRepeatCount(ValueAnimator.INFINITE);
+                    pulse.setRepeatMode(ValueAnimator.REVERSE);
+                    pulse.setInterpolator(new DecelerateInterpolator());
+                    pulse.start();
+                }
             }
             b.addView(text(label(kind), 12.5f, primary ? t.accInk : danger ? t.bad : t.ink, false));
             tappable(b, () -> host.action(kind));
@@ -477,11 +576,259 @@ final class PetBubble {
         }
     }
 
+    /* the rows again: pinned first, then the most used (ShortcutsActivity.slots), narrowed by the search, one row's menu
+       or the undo note in place */
+    private void renderRows() {
+        if (rows == null || card == null) return;
+        List<ShortcutsActivity.Slot> all = ShortcutsActivity.slots(context), shown = new ArrayList<>();
+        for (ShortcutsActivity.Slot s : all)
+            if (filter.isEmpty() || s.label.toLowerCase(Locale.getDefault()).contains(filter)) shown.add(s);
+        rows.removeAllViews();
+        int pos = 0;
+        if (undone != null && shown.size() < undonePos) undonePos = shown.size();
+        for (int i = 0; i <= shown.size(); i++) {
+            if (undone != null && i == undonePos) addUndo(pos++);
+            if (i < shown.size()) addRow(shown.get(i), i, pos++);
+        }
+        if (all.isEmpty() && undone == null) {   // nothing to list yet
+            LinearLayout empty = new LinearLayout(context);
+            empty.setOrientation(LinearLayout.VERTICAL);
+            empty.setGravity(Gravity.CENTER);
+            empty.setBackground(round(t.surface2, 12));
+            empty.addView(text("아직 바로가기가 없어요", 13, t.ink, true));
+            TextView hint = text("바로가기 편집에서 추가해 보세요", 12, t.ink2, false);
+            LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            hp.topMargin = px(5);
+            empty.addView(hint, hp);
+            rows.addView(empty, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(EMPTY_H)));
+        } else if (shown.isEmpty() && undone == null) {   // the search matches nothing
+            TextView none = text("맞는 바로가기가 없어요", 13, t.ink2, false);
+            none.setGravity(Gravity.CENTER);
+            rows.addView(none, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(EMPTY_H)));
+        }
+    }
+
+    private LinearLayout.LayoutParams rowParams() {
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(ROW_H));
+        rp.bottomMargin = px(ROW_GAP);
+        return rp;
+    }
+
+    private void addRow(final ShortcutsActivity.Slot s, final int index, int pos) {
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        if (menuSlot == s.slot) {   // the long press: 편집 / 고정 / 삭제 in the row
+            row.setBackground(round(t.surface2, 10));
+            row.setPadding(px(4), px(4), px(4), px(4));
+            addMenuButton(row, "편집", t.ink, () -> { dismiss(true); host.edit(s.slot); });
+            addMenuButton(row, s.pin ? "고정 해제" : "고정", t.ink, () -> {
+                host.pin(s.slot, !s.pin);
+                menuSlot = 0;
+                renderRows();
+            });
+            addMenuButton(row, "삭제", t.bad, () -> {
+                undone = s;
+                undonePos = index;
+                menuSlot = 0;
+                host.remove(s.slot);
+                renderRows();
+                if (undoExpiry != null) card.removeCallbacks(undoExpiry);
+                undoExpiry = () -> { undone = null; renderRows(); };
+                card.postDelayed(undoExpiry, UNDO_MS);
+            });
+            rows.addView(row, rowParams());
+            return;
+        }
+        row.setBackground(ripple(0, 10));
+        row.setContentDescription(s.label);
+        final FrameLayout avatar = new FrameLayout(context);
+        TextView letter = text(letter(s.label), 13, 0xffffffff, true);
+        letter.setGravity(Gravity.CENTER);
+        letter.setBackground(round(avatarColour(s.label), 8));
+        avatar.addView(letter, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        final String key = FavIcons.key(s.url);
+        if (key != null) {   // the site's own icon replaces the letter once it is there
+            final ImageView image = new ImageView(context);
+            image.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            image.setPadding(px(4), px(4), px(4), px(4));
+            image.setBackground(round(0xffffffff, 8));
+            Bitmap have = FavIcons.cached(key);
+            if (have != null) {
+                image.setImageBitmap(have);
+                avatar.addView(image, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            } else {
+                FavIcons.load(context, key, icon -> {
+                    if (card == null) return;
+                    image.setImageBitmap(icon);
+                    if (image.getParent() == null)
+                        avatar.addView(image, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                });
+            }
+        }
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(px(26), px(26));
+        ap.leftMargin = px(7);
+        row.addView(avatar, ap);
+        TextView label = text(s.label, 14, t.ink, false);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+        tp.leftMargin = px(8);
+        tp.rightMargin = px(pos < 9 ? 6 : 10);
+        row.addView(label, tp);
+        if (s.pin) {   // a pin mark: the system's own pin emoji
+            TextView pin = text("📌", 11, t.ink3, false);
+            pin.setContentDescription("고정됨");
+            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            pp.rightMargin = px(pos < 9 ? 6 : 8);
+            row.addView(pin, pp);
+        }
+        if (pos < 9) {   // the PC's keys 1-9 open the rows in the order they are drawn; the same number here
+            TextView number = text(Integer.toString(pos + 1), 10.5f, t.ink3, true);
+            number.setGravity(Gravity.CENTER);
+            number.setBackground(outline(fade(t.ink3, 0.5f), 5));
+            LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(px(18), px(18));
+            kp.rightMargin = px(10);
+            row.addView(number, kp);
+        }
+        final Uri url = s.url;
+        tappable(row, () -> { host.used(s.slot); host.open(s.slot, url); });
+        row.setOnLongClickListener(v -> {   // the PC's right-click or half-second hold
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            menuSlot = s.slot;
+            renderRows();
+            return true;
+        });
+        rows.addView(row, rowParams());
+    }
+
+    private void addMenuButton(LinearLayout row, String label, int ink, final Runnable run) {
+        TextView b = text(label, 12.5f, ink, true);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(ripple(t.surface, 8));
+        b.setClickable(true);
+        b.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
+            sound(TONE_TAP);
+            run.run();
+        });
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1);
+        bp.leftMargin = px(2);
+        bp.rightMargin = px(2);
+        row.addView(b, bp);
+    }
+
+    /* the note that takes the deleted row's place for eight seconds: 삭제했어요 and 실행 취소 */
+    private void addUndo(int pos) {
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(px(10), 0, px(6), 0);
+        row.addView(text("삭제했어요", 13, t.ink2, false), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        TextView b = text("실행 취소", 12.5f, t.acc, true);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(ripple(t.accSoft, 9));
+        b.setClickable(true);
+        final ShortcutsActivity.Slot s = undone;
+        b.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
+            sound(TONE_TAP);
+            if (undoExpiry != null && card != null) card.removeCallbacks(undoExpiry);
+            undoExpiry = null;
+            undone = null;
+            host.restore(s.slot, s.raw, s.pin, s.uses);
+            renderRows();
+        });
+        row.addView(b, new LinearLayout.LayoutParams(px(78), px(26)));
+        rows.addView(row, rowParams());
+    }
+
+    /* the quick settings: 자유 이동 and 놀이 as switch chips, her 크기 as five steps (secretary.c draw_quick) */
+    private void buildQuick() {
+        int half = (ITEM_W - 6) / 2;
+        LinearLayout chips = new LinearLayout(context);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(QUICK_ROW_H));
+        cp.topMargin = px(10);
+        card.addView(chips, cp);
+        for (int q = 0; q < 2; q++) {
+            final boolean roam = q == 0;
+            final LinearLayout chip = new LinearLayout(context);
+            chip.setOrientation(LinearLayout.HORIZONTAL);
+            chip.setGravity(Gravity.CENTER_VERTICAL);
+            chip.setPadding(px(10), 0, px(9), 0);
+            chip.setBackground(ripple(t.surface2, 10));
+            chip.addView(text(roam ? "자유 이동" : "놀이", 12.5f, t.ink, false), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            final FrameLayout track = new FrameLayout(context);
+            final View knob = new View(context);
+            track.addView(knob, new FrameLayout.LayoutParams(px(12), px(12), Gravity.CENTER_VERTICAL));
+            chip.addView(track, new LinearLayout.LayoutParams(px(26), px(16)));
+            switchLook(track, knob, roam ? host.roaming() : host.playing());
+            chip.setContentDescription(roam ? "자유 이동" : "놀이");
+            chip.setClickable(true);
+            chip.setOnClickListener(v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
+                sound(TONE_TAP);
+                if (roam) host.action(ROAM); else host.togglePlay();
+                switchLook(track, knob, roam ? host.roaming() : host.playing());   // stays open: the switch is the answer
+            });
+            LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(px(half), px(QUICK_ROW_H));
+            if (!roam) chipParams.leftMargin = px(ITEM_W - 2 * half);
+            chips.addView(chip, chipParams);
+        }
+        LinearLayout sizeRow = new LinearLayout(context);
+        sizeRow.setOrientation(LinearLayout.HORIZONTAL);
+        sizeRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(QUICK_ROW_H));
+        sp.topMargin = px(4);
+        card.addView(sizeRow, sp);
+        TextView sizeLabel = text("크기", 12.5f, t.ink2, false);
+        sizeLabel.setPadding(px(4), 0, 0, 0);
+        sizeRow.addView(sizeLabel, new LinearLayout.LayoutParams(px(QUICK_LABEL_W), LinearLayout.LayoutParams.WRAP_CONTENT));
+        LinearLayout steps = new LinearLayout(context);
+        steps.setOrientation(LinearLayout.HORIZONTAL);
+        steps.setBackground(round(t.surface2, 10));
+        sizeRow.addView(steps, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
+        final int now = host.size();
+        for (int k = 1; k <= 5; k++) {
+            final int step = k;
+            boolean selected = k == now;
+            FrameLayout cell = new FrameLayout(context);
+            if (selected) cell.setBackground(new InsetDrawable(round(t.acc, 8), px(2)));
+            else cell.setBackground(ripple(0, 8));
+            View dot = new View(context);
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL);
+            g.setColor(selected ? t.accInk : t.ink2);
+            dot.setBackground(g);
+            int size = 6 + 2 * (k - 1);
+            cell.addView(dot, new FrameLayout.LayoutParams(px(size), px(size), Gravity.CENTER));
+            cell.setClickable(true);
+            cell.setContentDescription("크기 " + k);
+            cell.setOnClickListener(v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
+                dismiss(true);   // she changes size: the bubble would no longer be beside her
+                host.setSize(step);
+            });
+            steps.addView(cell, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
+        }
+    }
+
+    private void switchLook(FrameLayout track, View knob, boolean on) {
+        track.setBackground(round(on ? t.acc : fade(t.ink3, 0.55f), 8));
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(on ? t.accInk : t.surface);
+        knob.setBackground(g);
+        FrameLayout.LayoutParams kp = (FrameLayout.LayoutParams) knob.getLayoutParams();
+        kp.leftMargin = px(on ? 12 : 2);
+        knob.setLayoutParams(kp);
+    }
+
     /* a tap: the ripple, the item sinks a little while pressed, a haptic tick, then the bubble closes and it runs */
-    private void tappable(View v, Runnable run) {
+    private void tappable(View v, final Runnable run) {
         v.setClickable(true);
         v.setHapticFeedbackEnabled(true);
         v.setOnTouchListener((view, e) -> {
+            if (still) return false;
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     view.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90).setInterpolator(new DecelerateInterpolator()).start();
@@ -496,7 +843,13 @@ final class PetBubble {
             return false;   // the click and the ripple go on as usual
         });
         v.setOnClickListener(view -> {
+            if (menuSlot != 0) {   // a tap elsewhere only closes a row's menu
+                menuSlot = 0;
+                renderRows();
+                return;
+            }
             view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
+            sound(TONE_TAP);
             dismiss(true);
             run.run();
         });
@@ -537,7 +890,7 @@ final class PetBubble {
     private TextView text(String s, float size, int color, boolean bold) {
         TextView v = new TextView(context);
         v.setText(s);
-        v.setTextSize(TypedValue.COMPLEX_UNIT_DIP, size);
+        v.setTextSize(TypedValue.COMPLEX_UNIT_DIP, size * ts);   // the synced text size; the geometry stays, long labels trim
         v.setTextColor(color);
         v.setSingleLine(true);
         v.setEllipsize(TextUtils.TruncateAt.END);
@@ -585,10 +938,15 @@ final class PetBubble {
             setSide(true);
         }
 
-        /* Back closes the bubble (the app's targetSdk 34 has no predictive back opt-in, so the key arrives here) */
+        /* Back closes the bubble (the app's targetSdk 34 has no predictive back opt-in, so the key arrives here);
+           first what was typed, then a row's menu, as Esc on the PC */
         @Override public boolean dispatchKeyEvent(KeyEvent e) {
             if (e.getKeyCode() == KeyEvent.KEYCODE_BACK || e.getKeyCode() == KeyEvent.KEYCODE_ESCAPE) {
-                if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) dismiss(true);
+                if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) {
+                    if (search != null && search.getText().length() > 0) search.setText("");
+                    else if (menuSlot != 0) { menuSlot = 0; renderRows(); }
+                    else dismiss(true);
+                }
                 return true;
             }
             return super.dispatchKeyEvent(e);

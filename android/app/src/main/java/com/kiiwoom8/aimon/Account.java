@@ -140,7 +140,54 @@ final class Account {
         if (doc.optLong("seq") < cache.getLong("slotsSeq", 0)) return;
         JSONObject value = doc.optJSONObject("value");
         JSONObject slots = value == null ? null : value.optJSONObject("slots");
+        JSONObject meta = value == null ? null : value.optJSONObject("meta");
         cache.edit().putString("slots", slots == null ? "{}" : slots.toString())
+                .putString("slotsMeta", meta == null ? "{}" : meta.toString())
                 .putLong("slotsSeq", doc.optLong("seq")).apply();
+    }
+
+    /** The pins and use counts of the slots document (`meta`, {"3": [pin, uses]}; docs/SERVER.md), as the last answer
+     *  had them: the bubbles list pinned shortcuts first, then the most used. */
+    static JSONObject slotsMeta(Context c) {
+        try { return new JSONObject(cache(c).getString("slotsMeta", "{}")); } catch (Exception e) { return new JSONObject(); }
+    }
+
+    /** a change to the shortcut list: slots is {"1": "label | target", ...}, meta {"3": [pin, uses]}; both edited in place */
+    interface SlotsEdit { void apply(JSONObject slots, JSONObject meta) throws Exception; }
+
+    private static final java.util.concurrent.ExecutorService SLOT_WRITER = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    private static synchronized void applyEdit(Context c, SlotsEdit edit) throws Exception {
+        SharedPreferences cache = cache(c);
+        JSONObject slots = new JSONObject(cache.getString("slots", "{}")), meta = slotsMeta(c);
+        edit.apply(slots, meta);
+        cache.edit().putString("slots", slots.toString()).putString("slotsMeta", meta.toString()).apply();
+    }
+
+    /** Changes the list the way the PC's bubble does (a use, a pin, a deletion and its undo): the cached list at once
+     *  (the bubble shows it), then the account's `slots` document in the background, written with the seq the phone
+     *  last had; when another device wrote first, its list is taken and the change applied on top (twice at most). */
+    static void editSlots(Context c, SlotsEdit edit) {
+        final Context app = c.getApplicationContext();
+        try { applyEdit(app, edit); } catch (Exception e) { return; }
+        SLOT_WRITER.execute(() -> {
+            try {
+                Id id = ensure(app);
+                for (int attempt = 0; attempt < 3; attempt++) {
+                    SharedPreferences cache = cache(app);
+                    JSONObject slots = new JSONObject(cache.getString("slots", "{}")), meta = slotsMeta(app);
+                    long seq = cache.getLong("slotsSeq", 0);
+                    JSONObject value = new JSONObject().put("slots", slots).put("updated", System.currentTimeMillis())
+                            .put("by", name(app)).put("v", 3);
+                    if (meta.length() > 0) value.put("meta", meta);
+                    JSONObject r = request(app, id, "put", new JSONArray().put("slots").put(value).put(seq), 30000);
+                    storeSlots(app, id, r);   // ours when stored, the other device's when not
+                    if (r.optBoolean("stored")) return;
+                    applyEdit(app, edit);
+                }
+            } catch (Exception e) {
+                android.util.Log.w("Aimon", "shortcuts not saved: " + e.getMessage());
+            }
+        });
     }
 }

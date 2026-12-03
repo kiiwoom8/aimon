@@ -697,7 +697,13 @@ function appTick() {
   if (!st) return;
   if (st.message) say(st.message);
   if (st.view) { if (last) selectView(st.view, true); else selectedView = st.view; }
-  if (st.section) showSection(st.section);   // the phone bubble's 바로가기 편집: 설정 → 바로가기
+  if (st.section) {   // the phone bubble's 바로가기 편집: 설정 → 바로가기 (and a row's 편집: that shortcut's dialog)
+    showSection(st.section);
+    if (st.edit) {
+      if (sc.loaded) { var want = sc.items[st.edit - 1]; if (want) setTimeout(function () { scOpen(want.id); }, 350); }
+      else wantEdit = st.edit;
+    }
+  }
   renderPhone(st);
 }
 function renderPhone(st) {

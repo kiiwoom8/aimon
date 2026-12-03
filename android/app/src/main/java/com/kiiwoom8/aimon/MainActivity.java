@@ -46,13 +46,15 @@ public final class MainActivity extends Activity {
     private volatile boolean loggingIn;
     private int loadGen;
     private volatile String wantView = "", wantSection = "", message = "", updateLine = "";
+    private volatile int wantEdit;   // with the section: the shortcut (its position among the filled ones) the web editor opens
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         pendingOverlay = state != null && state.getBoolean("overlay");
         pendingUpdate = getIntent().getBooleanExtra("update", false);
         String first = pageOf(getIntent());
-        if (!sectionOf(getIntent()).isEmpty()) first = "settings&s=" + sectionOf(getIntent());   // the URL's #p=settings&s=shortcuts
+        if (!sectionOf(getIntent()).isEmpty()) first = "settings&s=" + sectionOf(getIntent())   // the URL's #p=settings&s=shortcuts[&e=3]
+                + (editOf(getIntent()) > 0 ? "&e=" + editOf(getIntent()) : "");
         boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         int bg = night ? 0xff0b0c0f : 0xfff4f5f7;   // the page's --bg, so nothing flashes before it draws
         getWindow().setBackgroundDrawable(new ColorDrawable(bg));
@@ -107,6 +109,10 @@ public final class MainActivity extends Activity {
 
     /** the test's handle on the bridge (androidTest PairingTest) */
     Bridge bridge() { return bridge; }
+
+    private static int editOf(Intent i) {
+        return i == null || !"shortcuts".equals(i.getStringExtra("section")) ? 0 : Math.max(0, Math.min(30, i.getIntExtra("edit", 0)));
+    }
 
     private static String sectionOf(Intent i) {
         return i != null && "shortcuts".equals(i.getStringExtra("section")) ? "shortcuts" : "";
@@ -190,9 +196,11 @@ public final class MainActivity extends Activity {
                         .put("saver", TailmonService.batterySaver(MainActivity.this))
                         .put("view", wantView)
                         .put("section", wantSection)
+                        .put("edit", wantEdit)
                         .put("message", message);
                 wantView = "";
                 wantSection = "";
+                wantEdit = 0;
                 message = "";
                 return o.toString();
             } catch (Exception e) {
@@ -308,6 +316,7 @@ public final class MainActivity extends Activity {
         String page = pageOf(intent);
         if (!page.isEmpty()) wantView = page;   // the page picks it up from state() (the bubble's 아이몬 계정, 상점)
         wantSection = sectionOf(intent);        // 바로가기 편집: settings -> 바로가기
+        wantEdit = editOf(intent);
     }
 
     /* the update notification asked for Android's "install unknown apps" switch for 아이몬 (once) */
