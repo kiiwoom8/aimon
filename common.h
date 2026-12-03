@@ -130,7 +130,8 @@ enum { SCAN_MONITOR = 0, SCAN_WINDOW = 1 };
 #define SECRETARY_BROWSER_WINDOWS 8 // browser windows a shortcut looks through for its tab
 #define SHIFT_TAP_MS 400              // [secretary] shift_tap: a tap, and the gap to the second
 // [secretary] size 1-5 -> her drawn size in percent of 보통 (Kim 2026-12-03: "add setting of aimon's size with 5
-// stages"); the phone uses the same table (TailmonService.SIZE_PCT)
+// stages"); the phone uses the same table (TailmonService.SIZE_PCT). Each device keeps its own (Kim 2026-12-03:
+// "set aimon's size change into the device's setting, rather than whole"): not in the account's `pet` document.
 #define SECRETARY_SIZE_MIN 1
 #define SECRETARY_SIZE_MAX 5
 #define SECRETARY_SIZE_DEFAULT 3
@@ -196,7 +197,7 @@ typedef struct {
     int secretary_play;       // occasional exploring and playful scampers
     int secretary_smooth;     // sub-pixel walking; eases between drawings only for the old sheets (a species pack is drawn per refresh)
     int secretary_shift_tap;  // Shift twice (Alt + Shift twice in a text field) opens the bubble
-    int secretary_size;       // her size, 1-5 (default 3 = 보통): SECRETARY_SIZE_PCT; synced (pet `size`)
+    int secretary_size;       // her size, 1-5 (default 3 = 보통): SECRETARY_SIZE_PCT; this PC only
     WCHAR secretary_image[MAX_PATH];
     WCHAR secretary_sprite_sheet[MAX_PATH]; // custom 4x4 atlas, empty with image for bundled Tailmon
     WCHAR secretary_extra[SECRETARY_EXTRA_SHEETS][MAX_PATH];

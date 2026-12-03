@@ -9,6 +9,8 @@ import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.RectF;
+import android.os.SystemClock;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -41,9 +43,33 @@ final class TailmonBrain {
     private int fx = -1;                  // the effect drawing over her now, -1 none
     private int fxSheet;                  // which strip fx is from (TmFrame.fx_sheet)
     private int white;                    // 0..255: her body tinted toward a white silhouette (evolution)
+    private int whiteShown;               // the tint the paint has now (white or the size change's pulse)
+    private int alpha = 255;              // the core's opacity (teleports)
     private int scale = 1000, scaleOx = 500, scaleOy = 1000;   // her body's size in 1/1000 and its origin (ground)
     private final Paint fxPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
-    private final Rect bodyDst = new Rect();
+    private final RectF bodyDst = new RectF();
+    /* The size change (Kim 2026-12-03: "add effect on aimon size change"), as on the PC (secretary.c start_resize): her
+       body grows or shrinks about her feet with a small overshoot (ease-out-back) under a short white pulse. Growing
+       swaps the pack in at the new size first and starts the body at the size it showed; shrinking plays inside the
+       old, larger window and swaps the smaller pack in when the body has reached it, so she never leaves her window. */
+    private static final long RESIZE_MS = 460, RESIZE_WHITE_MS = 320;
+    private static final int RESIZE_WHITE = 120;
+    private static final float RESIZE_BACK = 2.2f;
+    private boolean resizing;
+    private long resizeAt;
+    private float resizeFrom = 1f, resizeTo = 1f;   // the body's scale in her window, start and end
+    private Pack resizePack;              // a shrink's pack, swapped in at resizeH when it ends
+    private int resizeH;
+    private boolean resized;              // her window changed size inside tick (the service takes it: takeResized)
+    /* Typing (Kim 2026-12-03: "on mobile, disable aimon with effect on typing, reappear with termination of typing.
+       make this smoothly"): while the keyboard is up she shrinks toward her feet and fades out (200 ms), and comes
+       back with a small bounce (360 ms). From wherever she was when it turned. */
+    private static final long TYPE_OUT_MS = 200, TYPE_IN_MS = 360;
+    private static final float TYPE_SMALL = 0.55f, TYPE_BACK = 1.7f;
+    private boolean typingHide;
+    private long typingAt = -1_000_000L;
+    private float typeAlphaFrom = 1f, typeScaleFrom = 1f;
+    private boolean effectLast;           // the last tick drew an effect frame
     private final Rect work = new Rect(), screen = new Rect();
     private int pressX, pressY, startX, startY;
     private String form = "nyamo";
@@ -206,19 +232,113 @@ final class TailmonBrain {
 
     boolean swapPending() { return pending != null; }
 
-    /** The pet `size` setting changed: her partner-canvas height is now heightPx. The form showing is re-read and
+    /** This phone's size setting changed: her partner-canvas height is now heightPx. The form showing is re-read and
      *  swapped in at the new size (the brain stays, her feet stay put); a switch still waiting takes the new size when
-     *  it lands. True when her size on screen changed now. */
-    boolean resize(Context c, int heightPx) {
-        if (heightPx <= 0 || heightPx == baseH) return false;
-        baseH = heightPx;
+     *  it lands. animate: on screen, with the size change's effect (a shrink swaps when it ends: takeResized). True
+     *  when her window changed size now. */
+    boolean resize(Context c, int heightPx, boolean animate) {
+        if (heightPx <= 0) return false;
+        long now = SystemClock.uptimeMillis();
+        int going = resizing && resizeH > 0 ? resizeH : baseH;   // where she is, or is on her way to
+        if (heightPx == going) return false;
         if (core == 0) {   // the still picture
+            stopResize();
+            baseH = heightPx;
             h = heightPx;
             w = Math.max(1, Math.round(h * picture.getWidth() / (float) picture.getHeight()));
             return true;
         }
+        float shown = baseH * resizeScale(now);   // her height on screen now (partner canvas)
         Pack pack = Pack.open(c, form);
-        return pack != null && pack.size != null && swapNow(pack, form);
+        if (pack == null || pack.size == null) return false;
+        if (!animate) {
+            stopResize();
+            if (heightPx == baseH) return false;
+            baseH = heightPx;
+            return swapNow(pack, form);
+        }
+        if (heightPx > baseH) {   // larger than her window: the window grows first, the body from what showed
+            int old = baseH;
+            stopResize();
+            baseH = heightPx;
+            if (!swapNow(pack, form)) { baseH = old; return false; }
+            startResize(now, shown / heightPx, 1f, null, 0);
+            return true;
+        }
+        // inside her window now; a smaller one follows when the body is there
+        startResize(now, shown / baseH, heightPx / (float) baseH, heightPx < baseH ? pack : null, heightPx < baseH ? heightPx : 0);
+        return false;
+    }
+
+    private void startResize(long now, float from, float to, Pack pack, int height) {
+        resizing = true;
+        resizeAt = now;
+        resizeFrom = Math.max(0.1f, from);
+        resizeTo = to;
+        resizePack = pack;
+        resizeH = height;
+    }
+
+    private void stopResize() {
+        resizing = false;
+        resizeFrom = resizeTo = 1f;
+        resizePack = null;
+        resizeH = 0;
+    }
+
+    /** the body's scale in her window now (the size change), 1 = none */
+    private float resizeScale(long now) {
+        if (!resizing) return 1f;
+        long t = now - resizeAt;
+        if (t >= RESIZE_MS) return resizeTo;
+        return resizeFrom + (resizeTo - resizeFrom) * backOut(Math.max(0f, t / (float) RESIZE_MS), RESIZE_BACK);
+    }
+
+    /** ease-out-back: passes 1 by a little and settles */
+    private static float backOut(float p, float k) {
+        float u = p - 1f;
+        return 1f + (k + 1f) * u * u * u + k * u * u;
+    }
+
+    /** her window took another size during tick (a shrink's end): the service lays it out again */
+    boolean takeResized() {
+        boolean r = resized;
+        resized = false;
+        return r;
+    }
+
+    /** the size change is playing */
+    boolean resizing() { return resizing; }
+
+    /** The keyboard came up (true) or went (false): she shrinks away and fades, or comes back with a small bounce. */
+    void typing(boolean on) {
+        if (on == typingHide) return;
+        long now = SystemClock.uptimeMillis();
+        typeAlphaFrom = typingAlpha(now);
+        typeScaleFrom = typingScale(now);
+        typingHide = on;
+        typingAt = now;
+    }
+
+    /** hidden for the keyboard and faded all the way */
+    boolean typingGone() { return typingHide && typingP(SystemClock.uptimeMillis()) >= 1f; }
+
+    private float typingP(long now) {
+        long d = typingHide ? TYPE_OUT_MS : TYPE_IN_MS, t = now - typingAt;
+        return t >= d ? 1f : Math.max(0f, t / (float) d);
+    }
+
+    private float typingAlpha(long now) {
+        float p = typingP(now);
+        if (typingHide) return typeAlphaFrom * (1f - p);
+        float q = 1f - p;
+        return typeAlphaFrom + (1f - typeAlphaFrom) * (1f - q * q * q);
+    }
+
+    private float typingScale(long now) {
+        float p = typingP(now);
+        if (typingHide) return typeScaleFrom + (TYPE_SMALL - typeScaleFrom) * p * p;
+        return typeScaleFrom + (1f - typeScaleFrom) * backOut(p, TYPE_BACK);
     }
 
     /** the shown form's standing drawing at her size, for the summon widget; null without the core */
@@ -245,6 +365,10 @@ final class TailmonBrain {
 
     /** the pack in place: the brain stays; the window takes the form's size and moves so her feet stay put */
     private boolean swapNow(Pack pack, String to) {
+        if (resizeH > 0 && pack != resizePack) {   // a form switch during a shrink: the new form takes the new size
+            baseH = resizeH;
+            stopResize();
+        }
         int nh = Math.max(1, Math.round(baseH * pack.size[1] / (float) PARTNER_CANVAS));
         int nw = Math.max(1, Math.round(nh * pack.size[0] / (float) pack.size[1]));
         int dpi = Math.max(24, Math.round(96f * nh / pack.size[1]));
@@ -276,12 +400,25 @@ final class TailmonBrain {
     /** one refresh: updates visible/x/y; true when the picture changed */
     boolean tick() {
         if (core == 0) return false;
-        boolean changed = nTick(core, picture, out) != 0;
+        long now = SystemClock.uptimeMillis();
+        boolean effect = resizing || typingP(now) < 1f;   // a frame of an effect: drawn again (and once after its end)
+        boolean drawAgain = effect || effectLast;
+        effectLast = effect;
+        if (resizing && now - resizeAt >= RESIZE_MS) {     // the size change ends; a shrink takes the smaller pack now
+            Pack p = resizePack;
+            int nh = resizeH;
+            stopResize();
+            if (p != null && nh > 0) {
+                baseH = nh;
+                if (swapNow(p, form)) resized = true;
+            }
+        }
+        boolean changed = nTick(core, picture, out) != 0 || drawAgain;
         visible = out[0] != 0;
         x = out[1];
         y = out[2];
-        if (paint.getAlpha() != out[3]) {
-            paint.setAlpha(out[3]);
+        if (alpha != out[3]) {
+            alpha = out[3];
             changed = true;
         }
         if (fx != out[4] || fxSheet != out[5] || white != out[6] || scale != out[7]) {
@@ -289,19 +426,21 @@ final class TailmonBrain {
             fxSheet = out[5];
             changed = true;
         }
-        if (white != out[6]) {
-            white = out[6];
-            if (white <= 0) paint.setColorFilter(null);
-            else {   // rgb toward 255, alpha kept: the drawing turns into a white silhouette
-                float k = white / 255f, keep = 1f - k, add = 255f * k;
-                paint.setColorFilter(new ColorMatrixColorFilter(new ColorMatrix(new float[]{
-                        keep, 0, 0, 0, add, 0, keep, 0, 0, add, 0, 0, keep, 0, add, 0, 0, 0, 1, 0})));
-            }
-        }
+        white = out[6];
         scale = out[7] > 0 ? out[7] : 1000;
         scaleOx = out[8];
         scaleOy = out[9];
         return changed;
+    }
+
+    /** rgb toward 255, alpha kept: the drawing turns into a white silhouette (evolution, the size change's pulse) */
+    private void tint(int level) {
+        if (level == whiteShown) return;
+        whiteShown = level;
+        if (level <= 0) { paint.setColorFilter(null); return; }
+        float k = level / 255f, keep = 1f - k, add = 255f * k;
+        paint.setColorFilter(new ColorMatrixColorFilter(new ColorMatrix(new float[]{
+                keep, 0, 0, 0, add, 0, keep, 0, 0, add, 0, 0, keep, 0, add, 0, 0, 0, 1, 0})));
     }
 
     /** finger in screen coordinates: 0 down, 1 move, 2 up or cancel */
@@ -362,12 +501,24 @@ final class TailmonBrain {
 
     void draw(Canvas canvas, int cw, int ch) {
         if (picture != null) {
-            if (scale >= 1000) bodyDst.set(0, 0, cw, ch);
-            else {   // an evolving form grows from her ground point (TmFrame.scale_ox / scale_oy)
-                float k = scale / 1000f, ox = cw * scaleOx / 1000f, oy = ch * scaleOy / 1000f;
-                bodyDst.set(Math.round(ox - ox * k), Math.round(oy - oy * k),
-                        Math.round(ox + (cw - ox) * k), Math.round(oy + (ch - oy) * k));
+            long now = SystemClock.uptimeMillis();
+            // the core's scale (an evolving form grows), the size change and typing, all about her ground point
+            float k = (scale < 1000 ? scale / 1000f : 1f) * resizeScale(now) * typingScale(now);
+            float fx0 = scaleOx / 1000f, fy0 = scaleOy / 1000f;
+            if (scale >= 1000 && pivot != null && canvasSize != null) {
+                fx0 = pivot[0] / (float) canvasSize[0];
+                fy0 = pivot[1] / (float) canvasSize[1];
             }
+            if (Math.abs(k - 1f) < 0.0005f) bodyDst.set(0, 0, cw, ch);
+            else {
+                float ox = cw * fx0, oy = ch * fy0;
+                bodyDst.set(ox - ox * k, oy - oy * k, ox + (cw - ox) * k, oy + (ch - oy) * k);
+            }
+            int pulse = 0;
+            if (resizing && now - resizeAt < RESIZE_WHITE_MS)
+                pulse = Math.round(RESIZE_WHITE * (1f - (now - resizeAt) / (float) RESIZE_WHITE_MS));
+            tint(Math.max(white, pulse));
+            paint.setAlpha(Math.round(alpha * typingAlpha(now)));
             canvas.drawBitmap(picture, null, bodyDst, paint);
         }
         Bitmap sheet = fx >= 0 ? effectSheet(fxSheet) : null;

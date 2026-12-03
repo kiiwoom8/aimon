@@ -37,16 +37,17 @@
 typedef struct { char s[SECRETARY_SLOTS][SLOT_MAX]; } Slots;
 
 // The pet's switches every device of the account shares (document `pet`, docs/SERVER.md):
-// [secretary] roam, play, smooth, react, animate (-1 = follow Windows), shift_tap, size (1-5).
+// [secretary] roam, play, smooth, react, animate (-1 = follow Windows), shift_tap.
 // Merged per key, three-way, like the slots; the first sync with an account takes the
 // account's values (a new device gets the owner's choices), or pushes these when it has none.
-// A key added later (size, 2026-12-03) is missing from an older base record: for that key the
-// account's value wins, as on a first sync.
-#define PET_KEYS 7
-#define PET_SIZE 6
+// A key added later is missing from an older base record: for that key the account's value
+// wins, as on a first sync. `size` was a seventh key from 2026-12-03 until the same day's
+// "set aimon's size change into the device's setting, rather than whole" (Kim): each PC keeps its
+// own [secretary] size now; a base record written with it has a seventh number, which is ignored.
+#define PET_KEYS 6
 #define PET_UNSET (-100)
-static const char *const pet_key[PET_KEYS] = {"roam", "play", "smooth", "react", "animate", "shift_tap", "size"};
-static const WCHAR *const pet_wkey[PET_KEYS] = {L"roam", L"play", L"smooth", L"react", L"animate", L"shift_tap", L"size"};
+static const char *const pet_key[PET_KEYS] = {"roam", "play", "smooth", "react", "animate", "shift_tap"};
+static const WCHAR *const pet_wkey[PET_KEYS] = {L"roam", L"play", L"smooth", L"react", L"animate", L"shift_tap"};
 typedef struct { int v[PET_KEYS]; } PetSet;
 
 // [modules] (document `modules`, docs/SERVER.md): merged per key like the pet switches. Kept here as
@@ -263,7 +264,6 @@ static void format_pet(PetSet *out)
     out->v[3] = g_cfg.secretary_react ? 1 : 0;
     out->v[4] = g_cfg.secretary_animate < 0 ? -1 : g_cfg.secretary_animate ? 1 : 0;
     out->v[5] = g_cfg.secretary_shift_tap ? 1 : 0;
-    out->v[PET_SIZE] = g_cfg.secretary_size;
 }
 
 static BOOL pet_equal(const PetSet *a, const PetSet *b)
@@ -271,18 +271,13 @@ static BOOL pet_equal(const PetSet *a, const PetSet *b)
     return memcmp(a->v, b->v, sizeof(a->v)) == 0;
 }
 
-// A JSON number or true/false -> -1/0/1 (size: 1-5), else PET_UNSET.
+// A JSON number or true/false -> -1/0/1, else PET_UNSET.
 static int pet_value(const char *p, int key)
 {
     long n;
     char *end;
     p = jws(p);
     if (!p) return PET_UNSET;
-    if (key == PET_SIZE) {
-        n = strtol(p, &end, 10);
-        if (end == p || n < SECRETARY_SIZE_MIN || n > SECRETARY_SIZE_MAX) return PET_UNSET;
-        return (int)n;
-    }
     if (strncmp(p, "true", 4) == 0) return 1;
     if (strncmp(p, "false", 5) == 0) return 0;
     n = strtol(p, &end, 10);
@@ -372,8 +367,9 @@ static BOOL mods_save(int k, int v)
     return config_save_value(L"modules", mod_wkey[k], w);
 }
 
-// "1,1,1,1,-1,1,3" (the registry record) -> PetSet. A record written before a key existed
-// is shorter: the keys it lacks are PET_UNSET (the account's value wins for them).
+// "1,1,1,1,-1,1" (the registry record) -> PetSet. A record written before a key existed
+// is shorter: the keys it lacks are PET_UNSET (the account's value wins for them). One written
+// while size was synced (2026-12-03) has a seventh number, the size: ignored.
 static BOOL pet_parse_list(const char *s, PetSet *out)
 {
     int i;
@@ -381,14 +377,14 @@ static BOOL pet_parse_list(const char *s, PetSet *out)
     for (i = 0; i < PET_KEYS; ++i) out->v[i] = PET_UNSET;
     for (i = 0; i < PET_KEYS; ++i) {
         long n = strtol(s, &end, 10);
-        if (end == s || n < -1 || n > (i == PET_SIZE ? SECRETARY_SIZE_MAX : 1)) return FALSE;
+        if (end == s || n < -1 || n > 1) return FALSE;
         out->v[i] = (int)n;
         s = end;
         if (!*s) return i >= 5;   // at least the six keys of the first record
         if (*s != ',') return FALSE;
         ++s;
     }
-    return TRUE;
+    return TRUE;   // a size record's seventh number is left unread
 }
 
 // "label | target" -> entry; FALSE if it is not a valid shortcut here.

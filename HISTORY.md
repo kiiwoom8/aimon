@@ -3513,6 +3513,41 @@ to compare it and opened a message box on failure.
   then 최신 버전이에요 · 방금 확인; 내 기기 marks 이 PC and the builds; no console errors.
   `tools/pet_settings_test.mjs` checks `code` -> `here`, the `app` object through `status`, and the 1011 command.
 
+### Size per device, a size-change effect, out of the way while typing (2026-12-03)
+
+Kim: "1. add effect on aimon size change 2. set aimon's size change into the device's setting, rather than whole
+3. on mobile, disable aimon with effect on typing, reappear with termination of typing. make this smoothly".
+- **Per device**: the size (1-5) left the account's `pet` document, where it had gone the same morning. PC:
+  `[secretary] size` only (`zsync.c` back to six keys; a base record written with the seventh number still parses and
+  ignores it), a 크기 submenu in the private PC menu (`IDM_SIZE_1`..+4, `set_size` writes the file and reloads), and
+  `size: {now, cmd}` in the menu document (`tray_menu_json`). Phone: prefs `size` (`TailmonService.size`, seeded once
+  from the account's old `pet.size` so nobody's pet jumps), `setSize` from the bridge (`AimonApp.setSize`, `state().size`).
+  Server: `PET_DEFAULTS_` is roam and play; `setPet` refuses `size`. Page: 아이몬 크기 moved from the account-wide
+  아이몬 card into 설정 → 이 PC (a `command` with `size.cmd` + n - 1; the choice stays pressed until the PC's menu
+  document says so, 15 s at most; greyed while that PC's Aimon is off) and 설정 → 이 폰 (the bridge, at once). Builds
+  from before publish no `size` / have no `setSize`: no row.
+- **Effect** (`secretary.c` `start_resize`, `resize_fx_*`; `TailmonBrain.resize`): the body grows or shrinks about her
+  ground point with ease-out-back (constant 2.2, about 15 % of the change past the target) over 460 ms under a white
+  pulse (120 -> 0 over 320 ms). Growing redraws the cell / swaps the pack at the new size first and starts the body at
+  the size it showed; shrinking plays inside the old, larger cell and redraws it smaller when the body is there, so the
+  body never leaves its window and the effect's last frame is the new cell's first. A change during the effect starts
+  from the size on screen. The PC's `compose_effect` takes scales up to 1300 for the overshoot. Animation off or off
+  screen: at once.
+- **Typing** (`KeyboardWatch.java`, `TailmonBrain.typing`, `TailmonService.typingChanged` / `passThrough`): the
+  service gets the keyboard from an invisible overlay column of its own (insets on Android 11+, the frame shrinking on
+  every version, measured against its own tallest so it fails toward "not typing"). She shrinks to 55 % and fades
+  (200 ms), then her window takes no touches and has window alpha 0, and her frames stop; back with a bounce (360 ms).
+  The bubble closes, the orb fades out and back, the recording painter skips her, and a leave while hidden ends at once.
+- Checked: `secretary.c`, `tray.c`, `zsync.c`, `config.c` with `-Wall -Wextra -Werror` (MinGW.org GCC 6.3) and a full
+  link; `tools/pet_settings_test.mjs` (27 checks: `size` refused, the PC's `size` object through `status`, the 크기
+  command, an item the PC does not offer refused) and the other server tests; the page against stubs in a local
+  browser (이 PC row and command 1035, the pending choice, greyed when off, no row without `size`, 이 폰 through the
+  bridge). Android has no local compiler: CI builds it and runs `PetTest.sizeChangeAndTypingPlayTheirEffects` and
+  `KeyboardTest` (the watch against a real keyboard on the API 34 emulator).
+- Lessons: a setting that depends on the screen (size) belongs to the device even under "sync everything"; ask which
+  kind a new setting is before putting it in an account document. An overlay that should let touches through needs
+  window alpha at most 0.8 as well as `FLAG_NOT_TOUCHABLE` on Android 12+, or the touch is dropped.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -3729,6 +3764,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 175 | 1bbd513 | 12-03 | Aimon | Android CI prints the crash log, the test runner's lines and the JUnit results when the emulator tests fail: two runs of d66682d stopped after the first test with the emulator gone ("Expected 5 tests, received 0", nothing else in the log); the same app code passed on the next run, so the cause was the emulator | CI failures on d66682d |
 
 | 176 | This commit | 12-03 | Aimon | The PC's update panel: 설정 → 이 PC on the web page (build, last check, 업데이트 확인 / 지금 설치) from the menu document's `app` (`update_menu_json`); `code` answers `here`; 업데이트 확인 checks the stamp first and installs at once, no message boxes, Korean texts; silent check hourly | Kim: "implement auto update and update panel on pc too just like mobile" |
+| 177 | This commit | 12-03 | Aimon | Her size is each device's own: `pet.size` gone (`zsync.c` six keys, `PET_DEFAULTS_` roam/play, `setPet` refuses size), PC 크기 menu (`IDM_SIZE_1`) + `size` in `tray_menu_json`, phone prefs + `AimonApp.setSize`, the page's 이 PC / 이 폰 rows; size-change effect (ease-out-back about her feet, white pulse; `secretary.c` `start_resize`, `TailmonBrain.resize`); phone: `KeyboardWatch` hides her while typing (shrink + fade, pass-through, bounce back), the orb too; `PetTest.sizeChangeAndTypingPlayTheirEffects`, `KeyboardTest` | Kim: "add effect on aimon size change", "set aimon's size change into the device's setting, rather than whole", "on mobile, disable aimon with effect on typing" |
 
 ## 5. Lessons learned: rules not to break
 
@@ -5131,7 +5167,9 @@ README and `docs/ANDROID.md` describe both.
 ### Add or change a pet setting (synced)
 
 A switch the user can change is shared by every device of the account (Kim, 2026-12-01: "always sync everything
-between environment"). `config.c` (default, parse, template), `zsync.c` (`pet_key`/`pet_wkey`, `format_pet`,
+between environment"); a setting that depends on the screen stays on the device (her size, Kim 2026-12-03: PC
+`[secretary] size` + the 크기 menu + `size` in `tray_menu_json`, phone prefs + `AimonApp.setSize`, the page's 이 PC /
+이 폰 card). `config.c` (default, parse, template), `zsync.c` (`pet_key`/`pet_wkey`, `format_pet`,
 `PET_KEYS`, `pet_value` and `pet_parse_list` for a value that is not 0/1), the phone (`TailmonService.applyPet`/`putPet`,
 `Account.pet`), docs/SERVER.md (`pet` document), README. A new key keeps old values readable: a client that does not
 know a key leaves it in the document, and a base record from before the key makes the account's value win for it. One

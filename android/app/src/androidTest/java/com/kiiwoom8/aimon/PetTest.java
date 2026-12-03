@@ -51,6 +51,44 @@ public class PetTest {
         } finally { brain.close(); }
     }
 
+    /* the size change (2026-12-03): growing swaps the larger pack in at once and plays the effect inside it; shrinking
+       plays inside the old window and swaps the smaller pack in when the effect ends; without the effect, at once.
+       Typing: she fades out in 200 ms and is back at once when it ends. */
+    @Test public void sizeChangeAndTypingPlayTheirEffects() throws Exception {
+        Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Rect r = new Rect(0, 0, 900, 1600);
+        TailmonBrain brain = new TailmonBrain(c, 160, r, r, 300, 400);
+        try {
+            brain.arrive(null);
+            brain.tick();
+            int w0 = brain.width();
+            assertTrue("growing swaps the larger pack in at once", brain.resize(c, 200, true));
+            int w1 = brain.width();
+            assertTrue("larger window", w1 > w0);
+            assertTrue("the effect plays", brain.resizing());
+            assertFalse("same size again is no change", brain.resize(c, 200, true));
+            Thread.sleep(520);
+            brain.tick();
+            assertFalse("the effect ended", brain.resizing());
+            assertFalse("growing never resizes in tick", brain.takeResized());
+            assertFalse("shrinking waits for the effect", brain.resize(c, 120, true));
+            assertEquals("the window stays while she shrinks inside it", w1, brain.width());
+            Thread.sleep(520);
+            brain.tick();
+            assertTrue("the smaller pack goes in when the effect ends", brain.takeResized());
+            assertTrue("smaller window", brain.width() < w0);
+            assertTrue("without the effect: at once", brain.resize(c, 160, false));
+            assertEquals(w0, brain.width());
+            assertFalse(brain.resizing());
+            brain.typing(true);
+            assertFalse("fading, not gone yet", brain.typingGone());
+            Thread.sleep(260);
+            assertTrue("gone after the fade", brain.typingGone());
+            brain.typing(false);
+            assertFalse("back when the keyboard goes", brain.typingGone());
+        } finally { brain.close(); }
+    }
+
     @Test public void phoneTargetsAreWebAddresses() {
         assertEquals("https://claude.ai/", ShortcutsActivity.target(" Claude ").toString());
         assertEquals("https://example.org/a?b=2", ShortcutsActivity.target("https://example.org/a?b=2").toString());

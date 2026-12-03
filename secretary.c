@@ -2372,10 +2372,111 @@ static void tween_settle(void)
     present(pet, place_subpixel(&shown, placed_x, placed_y), pet_at, painted_opacity);
 }
 
+// The size change (Kim 2026-12-03: "add effect on aimon size change"): her body grows or shrinks to the new size
+// about her ground point with a small overshoot (ease-out-back) under a short white pulse. Growing redraws the cell
+// at the new size first and starts the body at the size it showed inside it; shrinking plays inside the old, larger
+// cell and redraws the cell at the new size once the body has reached it, so the body never leaves its window and
+// the last frame of the effect is the first of the new cell. Animation off or off screen: the size changes at once.
+#define RESIZE_FX_MS 460
+#define RESIZE_WHITE_MS 320
+#define RESIZE_WHITE 120          // the pulse's start (TmFrame.white, 0-255)
+#define RESIZE_BACK 2.2           // ease-out-back constant: the body passes the target by about 15 % of the change
+#define RESIZE_SCALE_MAX 1300     // a growing body's overshoot (at most 1090 for 60 -> 150 %), drawn about her feet
+static void resize_pet(void);
+static BOOL resize_fx_on;         // the effect is playing
+static DWORD resize_fx_at;        // animation_now() when it started
+static int resize_fx_from = 1000, resize_fx_to = 1000;   // the body's scale in 1/1000 of the cell, start and end
+static int resize_fx_size;        // the [secretary] size it plays towards
+static BOOL resize_fx_shrink;     // the cell is redrawn smaller when it ends
+
+static double ease_out_back(double t)
+{
+    double u = t - 1.0;
+    return 1.0 + (RESIZE_BACK + 1.0) * u * u * u + RESIZE_BACK * u * u;
+}
+
+// The body's scale now, in 1/1000 of the cell drawn now.
+static int resize_fx_scale(DWORD now)
+{
+    DWORD t = now - resize_fx_at;
+    if (!resize_fx_on || t >= RESIZE_FX_MS) return resize_fx_on ? resize_fx_to : 1000;
+    return resize_fx_from + (int)((resize_fx_to - resize_fx_from) * ease_out_back(t / (double)RESIZE_FX_MS));
+}
+
+static void resize_fx_stop(void)
+{
+    resize_fx_on = resize_fx_shrink = FALSE;
+    resize_fx_from = resize_fx_to = 1000;
+}
+
+// [secretary] size changed (secretary_config_changed): the cell, the window and the effect.
+static void start_resize(void)
+{
+    DWORD now = animation_now();
+    int want = g_cfg.secretary_size, cell = SECRETARY_SIZE_PCT(drawn_size), target = SECRETARY_SIZE_PCT(want);
+    int shown = MulDiv(cell, resize_fx_scale(now), 1000);   // her size on screen now, in percent
+    if (resize_fx_on && resize_fx_size == want) return;      // already on its way there
+    if (!animate || offscreen || !pet || !IsWindowVisible(pet)) {
+        resize_fx_stop();
+        if (drawn_size != want) resize_pet();
+        return;
+    }
+    if (target > cell) {   // larger than the cell drawn now: the cell grows first, the body from what showed
+        resize_pet();
+        if (drawn_size != want) { resize_fx_stop(); return; }   // could not draw it: no effect
+        resize_fx_from = clamp(MulDiv(shown, 1000, target), 100, 1000);
+        resize_fx_to = 1000;
+        resize_fx_shrink = FALSE;
+    } else {               // inside the cell drawn now; a smaller cell follows when the body is there
+        resize_fx_from = clamp(MulDiv(shown, 1000, cell), 100, RESIZE_SCALE_MAX);
+        resize_fx_to = MulDiv(target, 1000, cell);
+        resize_fx_shrink = target < cell;
+    }
+    resize_fx_size = want;
+    resize_fx_at = now;
+    resize_fx_on = TRUE;
+    app_log(L"secretary: size %d -> %d with the effect", drawn_size, want);
+}
+
+// frame(), before the core's step: the effect's time is up; a shrink redraws the cell at the new size now.
+static void resize_fx_finish(DWORD now)
+{
+    BOOL shrink = resize_fx_shrink;
+    if (!resize_fx_on || now - resize_fx_at < RESIZE_FX_MS) return;
+    resize_fx_stop();
+    if (shrink && drawn_size != g_cfg.secretary_size) resize_pet();
+}
+
+// frame(): the effect's scale and white pulse over the core's frame (an evolving form keeps its own origin).
+static void resize_fx_apply(TmFrame *tf, DWORD now)
+{
+    DWORD t = now - resize_fx_at;
+    int k, cw = 0, ch = 0, gx = 0, gy = 0;
+    if (!resize_fx_on) return;
+    if (resize_fx_shrink && drawn_size == resize_fx_size) {   // a form swap drew the new cell already
+        resize_fx_stop();
+        return;
+    }
+    k = resize_fx_scale(now);
+    if (tf->scale <= 0 || tf->scale == 1000) {
+        tf->scale = 1000;
+        if (tm_core_species_info(pet_core, &cw, &ch, &gx, &gy, NULL, NULL) && cw > 0 && ch > 0) {
+            tf->scale_ox = clamp(gx * 1000 / cw, 0, 1000);
+            tf->scale_oy = clamp(gy * 1000 / ch, 0, 1000);
+        }
+    }
+    tf->scale = clamp(MulDiv(tf->scale, k, 1000), 1, RESIZE_SCALE_MAX);
+    if (t < RESIZE_WHITE_MS) {
+        int white = MulDiv(RESIZE_WHITE, (int)(RESIZE_WHITE_MS - t), RESIZE_WHITE_MS);
+        if (white > tf->white) tf->white = white;
+    }
+}
+
 // The device effects (docs/ANIMATION.md 6 and 7): the teleport and evolution light sheets (assets/effects/teleport,
 // assets/effects/evolve), one strip each, drawn over her picture. The body is first faded, tinted toward a white
-// silhouette (TmFrame.white, evolution) and scaled about her ground point (TmFrame.scale, the new form growing) into
-// fx_canvas, so the window is presented at full opacity and the light stays bright while she fades under it.
+// silhouette (TmFrame.white, evolution and the size change) and scaled about her ground point (TmFrame.scale, the new
+// form growing, the size change) into fx_canvas, so the window is presented at full opacity and the light stays
+// bright while she fades under it.
 static BOOL load_tailmon_sheet(const WCHAR *name, GpImage **sheet, IStream **backing);
 typedef struct {
     const WCHAR *name;
@@ -2399,7 +2500,7 @@ static const Canvas *compose_effect(const Canvas *body, BYTE opacity, const TmFr
     UINT sw = 0, sh = 0;
     int fw = 0, w = body->size.cx, h = body->size.cy;
     int white = tf->white < 0 ? 0 : tf->white > 255 ? 255 : tf->white;
-    int scale = tf->scale > 0 && tf->scale < 1000 ? tf->scale : 1000;
+    int scale = tf->scale > 0 && tf->scale <= RESIZE_SCALE_MAX ? tf->scale : 1000;
     size_t i, n = (size_t)w * h;
     FxSheet *fs = tf->fx >= 0 && tf->fx_sheet >= 0 && tf->fx_sheet < 2 ? &fx_sheets[tf->fx_sheet] : NULL;
     GpImage *sheet = NULL;
@@ -2432,7 +2533,7 @@ static const Canvas *compose_effect(const Canvas *body, BYTE opacity, const TmFr
         dst->pixels[i] = ((a * opacity / 255) << 24) | ((r * opacity / 255) << 16) | ((g * opacity / 255) << 8) |
                          (b * opacity / 255);
     }
-    if (scale != 1000) {   // the new form grows from her ground point (scale_ox, scale_oy of the cell)
+    if (scale != 1000) {   // the new form grows, or her size changes, about her ground point (scale_ox, scale_oy)
         int ox = MulDiv(w, tf->scale_ox, 1000), oy = MulDiv(h, tf->scale_oy, 1000);
         int dw = MulDiv(w, scale, 1000), dh = MulDiv(h, scale, 1000);
         ZeroMemory(fx_canvas.pixels, n * sizeof(DWORD));
@@ -2505,6 +2606,7 @@ static void frame(void)
         LONG posted = InterlockedCompareExchange(&core_pending_tick, 0, 0);
         if (pending) tm_core_command(pet_core, (int)pending, (uint32_t)posted);
     }
+    resize_fx_finish(now);
     swap_step();
     ZeroMemory(&tf, sizeof(tf));
     tf.frame2 = -1;
@@ -2575,6 +2677,7 @@ static void frame(void)
         changed = TRUE;
     }
     opacity = (BYTE)((opacity * tf.opacity + 127) / 255);
+    resize_fx_apply(&tf, now);
     if (!changed && painted_opacity == opacity && painted_fx == tf.fx && painted_fx_sheet == tf.fx_sheet &&
         painted_white == tf.white && painted_scale == tf.scale && pet_at.x == at.x && pet_at.y == at.y) return;
     painted_opacity = opacity;
@@ -2840,6 +2943,7 @@ void secretary_shutdown(void)
     launch.exe = NULL;
     uia_cancel_browser_tab();
     stop_frame_timer();
+    resize_fx_stop();
     watch_topmost(FALSE);
     if (pet) DestroyWindow(pet);
     if (bubble) DestroyWindow(bubble);
@@ -3001,7 +3105,9 @@ void secretary_config_changed(void)
     update_animation();
     if (pet && use_atlas == atlas && _wcsicmp(image_path, path) == 0 &&
         memcmp(extra_settings, g_cfg.secretary_extra, sizeof(extra_settings)) == 0) {
-        if (species && drawn_size != g_cfg.secretary_size) resize_pet();
+        if (species && (drawn_size != g_cfg.secretary_size ||
+                        (resize_fx_on && resize_fx_size != g_cfg.secretary_size)))
+            start_resize();
         return;
     }
     secretary_shutdown();

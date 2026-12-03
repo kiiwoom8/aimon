@@ -424,10 +424,9 @@
           <div class="list" id="pc"></div>
         </section>
         <section class="card">
-          <div class="card-head"><h2>아이몬</h2><span class="grow"></span><span class="chip" id="sizeNow"></span></div>
-          <div class="mute" style="margin:0 2px 8px">크기 · 모든 PC와 폰에 같이 적용돼요</div>
-          <div class="sizes" id="sizes" role="group" aria-label="아이몬 크기"></div>
-          <div class="list" style="margin-top:6px">
+          <div class="card-head"><h2>아이몬</h2></div>
+          <div class="mute" style="margin:-6px 2px 2px">모든 PC와 폰에 같이 적용돼요. 크기는 기기마다 따로 정해요 (이 PC · 이 폰).</div>
+          <div class="list">
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">directions_walk</span><div class="grow"><b>자유 이동</b><div class="mute">끄면 지금 자리에 머물러요</div></div><span id="swRoam"></span></div>
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">sports_esports</span><div class="grow"><b>놀이</b><div class="mute">탐험, 뛰어놀기, 포인터와 놀기</div></div><span id="swPlay"></span></div>
           </div>
@@ -561,7 +560,7 @@ function appTick() {
   renderPhone(st);
 }
 function renderPhone(st) {
-  var k = JSON.stringify([st.version, st.signedIn, st.email, st.pet, st.canDraw, st.update, st.busy]);
+  var k = JSON.stringify([st.version, st.signedIn, st.email, st.pet, st.canDraw, st.update, st.busy, st.size]);
   if (k === appKey) return;
   appKey = k;
   $('phoneCard').hidden = false;
@@ -572,6 +571,7 @@ function renderPhone(st) {
     '<div class="set-row">' + icon('smartphone') + '<div class="grow"><b>다른 앱 위에 펫 표시</b><div class="mute">' +
       (st.canDraw ? (on ? '켜져 있어요' : '꺼져 있어요') : '켜면 Android 권한 화면이 열려요') + '</div></div>' +
       '<label class="sw"><input type="checkbox" aria-label="다른 앱 위에 펫 표시" data-app-pet="1"' + (on ? ' checked' : '') + '><span></span></label></div>' +
+    (st.size && typeof APP.setSize === 'function' ? sizeRow('app', Number(st.size), 0) : '') +   // an app from before 2026-12-03 has none
     '<div class="set-row">' + icon('edit') + '<div class="grow"><b>바로가기 편집</b><div class="mute">말풍선의 1~9번 바로가기</div></div>' +
       '<button class="btn sm" data-app="shortcuts">편집</button></div>' +
     '<div class="set-row">' + icon('refresh') + '<div class="grow"><b>앱 ' + esc(st.version) + '</b><div class="mute">' +
@@ -700,7 +700,12 @@ function renderPc(s) {
     : !app ? '업데이트 확인을 누르면 최신 버전을 받아요'
     : (app.upd || '새 버전이 나오면 스스로 업데이트해요');
   var when = on && app && app.chk && !working ? ' · ' + ago(Math.max(0, s.now - app.chk * 1000)) + ' 확인' : '';
+  var size = d.menu && d.menu.size, cur = size ? Number(size.now) : 0;
+  if (sizeWant && sizeWant.dev === d.device) {   // a size on its way: shown until the PC's menu says so (15 s at most)
+    if (cur === sizeWant.n || Date.now() > sizeWant.until) sizeWant = null; else cur = sizeWant.n;
+  }
   stableHtml('pc',
+    (size && size.cmd ? sizeRow(d.device, cur, Number(size.cmd), !on) : '') +   // a PC build from before 2026-12-03 has none
     '<div class="set-row">' + icon('refresh') + '<div class="grow"><b>아이몬 ' + esc((app && app.ver) || 'PC') +
       (app && app.build ? ' <span class="faint">' + esc(builtAt(app.build)) + ' 빌드</span>' : '') + '</b><div class="mute">' +
       esc(line) + esc(when) + '</div></div><button class="btn sm" data-pc-update="' + esc(d.device) + '" data-cmd="' +
@@ -708,19 +713,48 @@ function renderPc(s) {
       (working ? '확인 중…' : st === 'ready' ? '지금 설치' : '업데이트 확인') + '</button></div>');
 }
 
-/* 설정 → 아이몬: the account's `pet` size (1-5) and the roam / play switches; every PC and phone follows (server setPet) */
+/* Her size, 1-5, is each device's own (Kim 2026-12-03: "set aimon's size change into the device's setting, rather than
+   whole"): 설정 → 이 폰 sets this phone's through the app (AimonApp.setSize), 설정 → 이 PC that PC's through its 크기 menu
+   item (`command` with size.cmd + n - 1; the PC's menu document says the size it has). The device grows or shrinks her
+   with an effect. */
 var SIZES = [{ n: 1, t: '아주 작게', pct: 60, px: 14 }, { n: 2, t: '작게', pct: 80, px: 17 }, { n: 3, t: '보통', pct: 100, px: 21 },
   { n: 4, t: '크게', pct: 125, px: 25 }, { n: 5, t: '아주 크게', pct: 150, px: 30 }];
+var sizeWant = null;   // {dev, n, until}: a PC's size on its way
+function sizeName(n) { var t = ''; SIZES.forEach(function (z) { if (z.n === n) t = z.t + ' · ' + z.pct + '%'; }); return t; }
+/* dev: 'app' (this phone) or a PC's device id; cmd: that PC's 크기 item for size 1; off: the PC's 아이몬 is off */
+function sizeRow(dev, cur, cmd, off) {
+  var h = '';
+  SIZES.forEach(function (z) {
+    h += '<button type="button" data-size="' + z.n + '" data-size-dev="' + esc(dev) + '"' + (cmd ? ' data-cmd="' + (cmd + z.n - 1) + '"' : '') +
+      ' aria-pressed="' + (z.n === cur) + '" aria-label="' + z.t + ' (' + z.pct + '%)"' + (off ? ' disabled' : '') + '>' +
+      '<span class="ms" style="font-size:' + z.px + 'px">pets</span>' + z.t + '</button>';
+  });
+  var here = dev === 'app' ? '이 폰' : '이 PC';
+  return '<div class="set-row" style="padding-bottom:8px">' + icon('aspect_ratio') + '<div class="grow"><b>아이몬 크기</b><div class="mute">' +
+      (off ? '이 PC의 아이몬이 꺼져 있어요' : here + '에만 적용돼요') + '</div></div><span class="chip">' + esc(sizeName(cur)) + '</span></div>' +
+    '<div class="sizes" role="group" aria-label="' + here + '의 아이몬 크기" style="margin-bottom:6px">' + h + '</div>';
+}
+function setSize(b) {
+  var n = Number(b.dataset.size), dev = b.dataset.sizeDev, group = b.parentNode;
+  group.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+  var chip = group.previousElementSibling && group.previousElementSibling.querySelector('.chip');
+  if (chip) chip.textContent = sizeName(n);
+  if (dev === 'app') {
+    if (APP && typeof APP.setSize === 'function' && APP.setSize(n)) { say('이 폰의 아이몬 크기: ' + sizeName(n)); appKey = ''; setTimeout(appTick, 150); }
+    else { say('앱을 업데이트하면 이 폰의 크기를 바꿀 수 있어요.'); appKey = ''; }
+    return;
+  }
+  sizeWant = { dev: dev, n: n, until: Date.now() + 15000 };
+  call('command', [dev, Number(b.dataset.cmd)], function () {
+    say('이 PC의 아이몬 크기: ' + sizeName(n));
+    setTimeout(refresh, 3500); setTimeout(refresh, 8000);
+  }, function () { sizeWant = null; if (last) renderPc(last); });
+}
+
+/* 설정 → 아이몬: the account's roam / play switches; every PC and phone follows (server setPet) */
 var petBusy = false;
 function renderPetSettings(ps) {
   if (!ps || petBusy) return;
-  var cur = Number(ps.size) || 3, h = '';
-  SIZES.forEach(function (z) {
-    h += '<button type="button" data-size="' + z.n + '" aria-pressed="' + (z.n === cur) + '" aria-label="' + z.t + ' (' + z.pct + '%)">' +
-      '<span class="ms" style="font-size:' + z.px + 'px">pets</span>' + z.t + '</button>';
-  });
-  stableHtml('sizes', h);
-  SIZES.forEach(function (z) { if (z.n === cur) $('sizeNow').textContent = z.t + ' · ' + z.pct + '%'; });
   stableHtml('swRoam', petSwitch('roam', ps.roam, '자유 이동'));
   stableHtml('swPlay', petSwitch('play', ps.play, '놀이'));
 }
@@ -1114,12 +1148,9 @@ document.addEventListener('click', function (e) {
       say('데려왔어요. 곧 화면에 나타나요.');
     }, function () { b.disabled = false; });
   }
-  else if (b.dataset.size) {
-    var n = Number(b.dataset.size);
-    if (last && last.petSettings && Number(last.petSettings.size) === n) return;
-    $('sizes').querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
-    SIZES.forEach(function (z) { if (z.n === n) $('sizeNow').textContent = z.t + ' · ' + z.pct + '%'; });
-    setPet({ size: n }, '크기를 바꿨어요. 모든 기기에 곧 적용돼요.');
+  else if (b.dataset.size) {   // 설정 → 이 폰 / 이 PC: her size on that device only
+    if (b.getAttribute('aria-pressed') === 'true') return;
+    setSize(b);
   }
   else if (b.id === 'addAimon') {
     var ln = $('addLine').value, fm = $('addForm').value, nm = $('addName').value;

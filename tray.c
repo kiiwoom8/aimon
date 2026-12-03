@@ -53,6 +53,7 @@ static const WCHAR HELP_TITLE[] =
 #define IDM_REC_AIMON  1028   // 화면 녹화: only Tailmon
 #define IDM_REC_STOP   1029   // 녹화 중지
 #define IDM_REC_FOLDER 1030   // 녹화 폴더 열기
+#define IDM_SIZE_1     1031   // 크기: [secretary] size 1 (아주 작게) ... IDM_SIZE_1 + 4 = size 5 (아주 크게)
 
 #define HELP_MAX_ROWS  69
 #define HELP_INF       0x3fffffff
@@ -733,6 +734,32 @@ static void append_module_menu(HMENU menu)
     AppendMenuW(menu, MF_STRING | MF_POPUP, (UINT_PTR)sub, L"\ubaa8\ub4c8");
 }
 
+// "크기" submenu: her size on this PC (Kim 2026-12-03: "set aimon's size change into the device's setting, rather than
+// whole"). The web page's 설정 → 이 PC runs these items (tray_menu_json gives "size": the size now and IDM_SIZE_1).
+static const WCHAR *const SIZE_NAMES[SECRETARY_SIZE_MAX] = {
+    L"아주 작게 (60%)", L"작게 (80%)", L"보통 (100%)", L"크게 (125%)", L"아주 크게 (150%)"};
+static void append_size_menu(HMENU menu)
+{
+    HMENU sub = CreatePopupMenu();
+    int n;
+    if (!sub)
+        return;
+    for (n = SECRETARY_SIZE_MIN; n <= SECRETARY_SIZE_MAX; ++n)
+        append_item(sub, IDM_SIZE_1 + n - 1, SIZE_NAMES[n - 1], NULL, g_cfg.secretary_size == n);
+    AppendMenuW(menu, MF_STRING | MF_POPUP, (UINT_PTR)sub, L"크기");   // 크기
+}
+
+// [secretary] size on this PC only: the settings file, then the reload resizes her (secretary_config_changed).
+static void set_size(int n)
+{
+    if (n == g_cfg.secretary_size)
+        return;
+    if (secretary_save_flag(L"size", n))
+        app_config_written();
+    else
+        tray_balloon(L"Settings problem", L"Could not write the settings file.");
+}
+
 // One [modules] switch from the private device menu; the sync takes it to the account.
 static void toggle_module(const WCHAR *key, int now)
 {
@@ -781,6 +808,8 @@ static HMENU build_settings_menu(void)
         }
         AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     }
+    if (g_cfg.secretary_enabled)
+        append_size_menu(menu);
     append_module_menu(menu);
     if (input_vim_on()) {
         append_item(menu, IDM_SHORTCUTS, L"Keyboard shortcuts...", NULL, FALSE);
@@ -931,6 +960,11 @@ void tray_menu_json(AimonBuf *out)
     aimon_buf_str(out, "{\"kind\":\"pc\",\"items\":");
     menu_level_json(menu, out, 0);
     update_menu_json(out, IDM_UPDATE);   // "app": the build and the update state (설정 → 이 PC)
+    if (g_cfg.secretary_enabled) {       // "size": her size on this PC and the 크기 item of size 1 (설정 → 이 PC)
+        char num[64];
+        snprintf(num, sizeof(num), ",\"size\":{\"now\":%d,\"cmd\":%d}", g_cfg.secretary_size, IDM_SIZE_1);
+        aimon_buf_str(out, num);
+    }
     aimon_buf_str(out, "}");
     DestroyMenu(menu);
 }
@@ -1043,6 +1077,13 @@ BOOL tray_on_command(WORD id)
         return TRUE;
     case IDM_MOD_REC:
         toggle_module(L"record", g_cfg.module_record);
+        return TRUE;
+    case IDM_SIZE_1:
+    case IDM_SIZE_1 + 1:
+    case IDM_SIZE_1 + 2:
+    case IDM_SIZE_1 + 3:
+    case IDM_SIZE_1 + 4:
+        set_size(id - IDM_SIZE_1 + 1);
         return TRUE;
     case IDM_REC_SCREEN:
         recorder_start(REC_MODE_SCREEN, NULL);
@@ -1346,7 +1387,7 @@ static void build_help_rows(void)
         help_add_row(L"Tab / Shift+Tab", L"Move between bubble actions and use Enter to select");
         help_add_row(L"Right-click", L"Summon Aimon, open Aimon Web or quit");
         help_add_row(L"Summon widget", L"Press: summon her here; long press or right-click: the same menu as the tray");
-        help_add_row(L"[secretary] size", L"1-5: 60, 80, 100 (3), 125 or 150 percent; Aimon Web -> 설정 changes it on every device");
+        help_add_row(L"[secretary] size", L"1-5: 60, 80, 100 (3), 125 or 150 percent, this PC only; Aimon Web -> 설정 -> 이 PC changes it");
         help_add_row(L"[secretary] enabled", L"Set to 0 in the settings file to hide the secretary");
         help_add_row(L"[secretary] play", L"Set to 0 to stop exploring, scampers and play with the pointer");
         help_add_row(L"[secretary] smooth", L"Set to 0 to hold each drawing instead of easing every display refresh");

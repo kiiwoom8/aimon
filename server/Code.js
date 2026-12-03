@@ -1279,15 +1279,14 @@ function modules_(aid) {
 /* ------------------------------------------------------------------ pet settings */
 
 /* The account document `pet` (docs/SERVER.md): the pet's switches every device merges per key (PC zsync.c, phone
-   TailmonService). The web page changes size (1-5: 60/80/100/125/150 %, Kim 2026-12-03: "add setting of aimon's size
-   with 5 stages"), roam and play through setPet; the other keys (smooth, react, animate, shift_tap) stay the PCs'. */
-var PET_DEFAULTS_ = { size: 3, roam: 1, play: 1 };
+   TailmonService). The web page changes roam and play through setPet; the other keys (smooth, react, animate,
+   shift_tap) stay the PCs'. Her size is not here: each PC and phone keeps its own (Kim 2026-12-03: "set aimon's size
+   change into the device's setting, rather than whole"); a PC's menu document carries it (`size: {now, cmd}`) and the
+   page's 설정 → 이 PC runs its 크기 item, the phone's page sets it through the app. */
+var PET_DEFAULTS_ = { roam: 1, play: 1 };
 
 function petValue_(k, v) {
-  if (k === 'size') {
-    var n = Math.floor(Number(v));
-    if (n >= 1 && n <= 5) return n;
-  } else if (k === 'roam' || k === 'play') {
+  if (k === 'roam' || k === 'play') {
     if (v === true || v === 1 || v === '1') return 1;
     if (v === false || v === 0 || v === '0') return 0;
   } else {
@@ -1433,7 +1432,7 @@ var WEB_ = {
     return status_(s.a);
   },
 
-  /* changes pet settings (size, roam, play; PET_DEFAULTS_); every PC and phone of the account follows within seconds.
+  /* changes pet settings (roam, play; PET_DEFAULTS_); every PC and phone of the account follows within seconds.
      Only the keys sent change: the PCs' own keys in the document stay as they are. */
   setPet: function (token, a) {
     var s = webSession_(token), patch = a[0], clean = {};

@@ -96,12 +96,15 @@ Apps Script answers the POST with a redirect to `script.googleusercontent.com`; 
 
 Documents are per account, 1-32 characters of `a-z 0-9 _ -`, at most 8,000 characters of JSON. In use: `slots`
 (`{slots: {"1": "label | target", ...}, updated, by}`, the 바로가기; Windows merges per slot, three-way, against
-what it last synced); `pet` (since 2026-11-30: `{roam, play, smooth, react, animate, shift_tap, size, by}`, the pet's
-switches every device follows: 0/1, `animate` also -1 = follow Windows, `size` 1-5 (since 2026-12-03: 60/80/100/125/150 %,
-default 3); the PC merges per key, three-way, and on its first sync with an account takes the account's values (a key
-its base record lacks, like `size` on a PC that synced before it existed, also takes the account's value); the phone
-uses roam, play and size, writes a key it changes and keeps the others; the web page changes size, roam and play
-through `setPet`; owner: "always sync everything between environment (pc, moble)"); `modules` (since 2026-12-02: `{vim, record, record_hotkey, record_mode, record_audio, record_fps, record_cursor,
+what it last synced); `pet` (since 2026-11-30: `{roam, play, smooth, react, animate, shift_tap, by}`, the pet's
+switches every device follows: 0/1, `animate` also -1 = follow Windows; the PC merges per key, three-way, and on its
+first sync with an account takes the account's values (a key its base record lacks also takes the account's value);
+the phone uses roam and play, writes a key it changes and keeps the others; the web page changes roam and play through
+`setPet`; owner: "always sync everything between environment (pc, moble)". Her size is not in it: it was `size` 1-5
+for a few hours on 2026-12-03, then became each device's own (Kim: "set aimon's size change into the device's setting,
+rather than whole"): a PC's `[secretary] size`, published in its menu document as `size: {now, cmd}` and changed from
+the page with `command` (`cmd` + n - 1, the PC's 크기 items), the phone's prefs through the app; an old `size` left in
+the document is ignored); `modules` (since 2026-12-02: `{vim, record, record_hotkey, record_mode, record_audio, record_fps, record_cursor,
 by}`, Aimon's modules and the screen recorder's settings: 0/1 switches, the hotkey as text such as `"Ctrl+Alt+R"`,
 the mode `ask` / `screen` / `window` / `aimon`, fps 10-60; every PC merges it per key, three-way, into `[modules]` of
 its settings file like `pet`, and the web page's 모듈 tab changes one key at a time through `setModules`; the phone
@@ -198,7 +201,8 @@ Let's Encrypt that Caddy renews itself. No Google banner, no Apps Script frame, 
 - **Links:** `webCode` gives `web` (the VM page) beside `url` (the Apps Script page, which apps from before 2026-12-03
   still open); the page's `code` call answers `here` too, the device that asked for the code: the page keeps it
   (`aimonWebHere`) and shows that PC's 설정 → 이 PC card (its build and update state, from the `app` object of its menu
-  document `m-<device>`, written by `update.c` `update_menu_json`; 업데이트 확인 = `command` with `app.cmd`) and marks it
+  document `m-<device>`, written by `update.c` `update_menu_json`; 업데이트 확인 = `command` with `app.cmd`; 아이몬 크기 from
+  its `size` object, a step = `command` with `size.cmd` + n - 1) and marks it
   in 내 기기; the PC (`AIMON_WEB_PAGE`, `aimon_net.c`) and the phone (`R.string.web_url`) open `web`. The sign-in
   page's `?w=1` sends the signed address to the VM page (`server-login` `AIMON_PAGE`).
 - **VM setup** (once, idempotent): `web/vm_setup.sh web/Caddyfile` on the VM (Caddy, iptables 80/443 saved with
@@ -217,10 +221,11 @@ ones are removed when a new one starts) kept in the page's storage. The page cal
 `google.script.run`: `status` (level, EXP, coins, stats, points, power, PvP, presence, devices with their menus),
 `allocate` (stat, n), `shop`, `buy` (item, request id, price), `summon` (device), `command` (device, item),
 `setModules` (an object of `modules` keys: checked one by one, a hotkey must hold Ctrl, Alt or Win, only the given
-keys are written, so a key no PC wrote yet stays each PC's own), `setPet` (an object of `size` 1-5, `roam`, `play`
-0/1: checked one by one, only the given keys are written into `pet`, the PCs' own keys stay), `aimons` (the account's Aimons), `select` (id),
+keys are written, so a key no PC wrote yet stays each PC's own), `setPet` (an object of `roam`, `play` 0/1: checked
+one by one, only the given keys are written into `pet`, the PCs' own keys stay; `size` is refused, each device keeps its
+own), `aimons` (the account's Aimons), `select` (id),
 `adminSet` (id, form) and `name` (id, name), `adminAdd` (line, form, name) for an admin, `logout`. `status` also gives `modules`, the
-document with the defaults filled in, `petSettings` (`{size, roam, play}` of `pet` with the defaults), and `aimon`, the active pet.
+document with the defaults filled in, `petSettings` (`{roam, play}` of `pet` with the defaults), and `aimon`, the active pet.
 The page has five tabs (2026-12-03): 내 아이몬 (`home`), 상점 (`shop`), PvP (`pvp`), 모듈 (`community`), 설정 (`settings`);
 `#p=<tab>` opens one, so `#c=<code>&p=shop` opens the shop (the PC's 아이몬 계정 -> 상점). The Android app shows this page as its only screen (docs/ANDROID.md) and adds 설정 -> 이 폰 through its AimonApp bridge.
 The page shows what the device it runs on can use (Kim 2026-12-03: "on mobile, disable pc options on the aimon web and vice

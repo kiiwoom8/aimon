@@ -700,11 +700,17 @@ sync_folder =
 
 **Shared shortcuts.** Paired Aimon devices use the same nine slots. A PC keeps existing local slots on its first sync and fills empty slots from the account. Later edits, additions and removals sync per slot. An Android phone opens a shortcut in the app that owns its link when one is installed (YouTube, Claude...), bringing it forward, and otherwise in its browser, in the tab that shortcut opened last time instead of a new one.
 
-**Shared pet settings.** `roam`, `play`, `smooth`, `react`, `animate`, `shift_tap` and `size` are the same on every device of the Aimon account: a change on one PC or phone (the bubble's 이동 멈춤 / 자유 이동, 아이몬 웹 → 설정, or `Aimon.ini`) reaches the others within seconds. A device that signs in to an account takes the account's settings.
+**Shared pet settings.** `roam`, `play`, `smooth`, `react`, `animate` and `shift_tap` are the same on every device of the Aimon account: a change on one PC or phone (the bubble's 이동 멈춤 / 자유 이동, 아이몬 웹 → 설정, or `Aimon.ini`) reaches the others within seconds. A device that signs in to an account takes the account's settings.
 
-**Size.** `size` is 1 to 5: 60, 80, 100 (3, the default), 125 or 150 percent of her normal size, on the PC and the
-phone alike. Change it on 아이몬 웹 → 설정 → 아이몬 → 크기 (five steps); she is redrawn at once with her feet where they
-were.
+**Size.** `size` is 1 to 5: 60, 80, 100 (3, the default), 125 or 150 percent of her normal size, and each PC and phone
+keeps its own (a small phone screen and a large monitor want different sizes). Change it on 아이몬 웹 → 설정 → **이 PC**
+or **이 폰** → 아이몬 크기 (five steps; the page opened from that device), in the PC's 크기 menu, or as `[secretary] size` in
+`Aimon.ini`. She grows or shrinks to the new size about her feet with a small bounce under a short white glow (at once
+when animation is off or she is not on screen).
+
+**Typing on the phone.** While the on-screen keyboard is up she shrinks toward her feet and fades away (0.2 s), and
+every touch goes through to the app below; when the keyboard goes she comes back with a small bounce (0.36 s). The
+summon orb fades out and back the same way.
 
 In addition, slots 1-9 are mirrored to `vim mouse shortcuts.ini` in
 your Google Drive folder (Drive for desktop: `X:\My Drive`, `X:\내 드라이브` or

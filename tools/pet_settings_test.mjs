@@ -1,7 +1,8 @@
 // Offline test of the web page's pet settings in server/Code.js (docs/SERVER.md "pet" and the web API): `status`
 // carries `petSettings` with the defaults, `setPet` writes only the keys it is given into the `pet` document (a PC's
-// own keys stay), checks each value, and bumps the account so every device's long poll hears it. In-memory storage;
-// no live server is touched.
+// own keys stay), checks each value, and bumps the account so every device's long poll hears it. Her size is each
+// device's own since 2026-12-03: not a pet setting; a PC's menu document carries it and its 크기 items run as
+// commands. In-memory storage; no live server is touched.
 //
 //     node tools/pet_settings_test.mjs
 import assert from 'node:assert/strict';
@@ -48,35 +49,36 @@ const eq = (a, b, msg) => { assert.deepEqual(a, b, msg); checks++; };
 const ok = (cond, msg) => { assert.ok(cond, msg); checks++; };
 
 // no document yet: the defaults
-eq(web('status').petSettings, { size: 3, roam: 1, play: 1 }, 'defaults');
+eq(web('status').petSettings, { roam: 1, play: 1 }, 'defaults');
 
-// a PC wrote its switches (zsync.c put): the page shows roam/play from it, size still the default
+// a PC wrote its switches (zsync.c put): the page shows roam/play from it
 env.API_.put(me, 'pet', { roam: 0, play: 1, smooth: 1, react: 1, animate: -1, shift_tap: 1, by: 'PC' });
-eq(web('status').petSettings, { size: 3, roam: 0, play: 1 }, 'from the PC document');
+eq(web('status').petSettings, { roam: 0, play: 1 }, 'from the PC document');
 
-// setPet size: only that key changes, the PC's keys stay, the account is bumped (devices hear it)
+// setPet play: only that key changes, the PC's keys stay, the account is bumped (devices hear it)
 const seqBefore = env.seq_(account);
-let s = web('setPet', { size: 5 });
-eq(s.petSettings.size, 5, 'size set');
+let s = web('setPet', { play: 0 });
+eq(s.petSettings, { roam: 0, play: 0 }, 'play set');
 const doc = env.read_(env.docKey_(account, 'pet'));
-eq(doc.value.size, 5); eq(doc.value.smooth, 1); eq(doc.value.animate, -1); eq(doc.value.roam, 0); eq(doc.value.by, 'web');
+eq(doc.value.play, 0); eq(doc.value.smooth, 1); eq(doc.value.animate, -1); eq(doc.value.roam, 0); eq(doc.value.by, 'web');
 ok(env.seq_(account) > seqBefore, 'the account was not bumped');
 ok(doc.seq > 0, 'the document has no seq');
 
 // roam and play from the page
 s = web('setPet', { roam: 1, play: 0 });
-eq(s.petSettings, { size: 5, roam: 1, play: 0 });
+eq(s.petSettings, { roam: 1, play: 0 });
 
-// bad values and keys are refused and change nothing
-for (const bad of [{ size: 0 }, { size: 6 }, { size: 'big' }, { roam: 2 }, { smooth: 0 }, {}]) {
+// bad values and keys are refused and change nothing; size is no account setting any more (each device's own)
+for (const bad of [{ size: 3 }, { size: 6 }, { roam: 2 }, { smooth: 0 }, {}]) {
   const r = page('setPet', bad);
   ok(!r.ok && /^invalid_argument:/.test(r.error), 'accepted ' + JSON.stringify(bad));
 }
-eq(web('status').petSettings, { size: 5, roam: 1, play: 0 }, 'a refusal changed something');
+eq(web('status').petSettings, { roam: 1, play: 0 }, 'a refusal changed something');
+ok(!('size' in env.read_(env.docKey_(account, 'pet')).value), 'a refused size reached the document');
 
-// a device's long poll sees the document with size
+// a device's long poll sees the document
 const w = env.API_.wait(me, 0, 0);
-eq(w.docs.pet.value.size, 5, 'wait does not carry size');
+eq(w.docs.pet.value.play, 0, 'wait does not carry the pet document');
 
 // 설정 → 이 PC (2026-12-03): the page opened with a PC's one-time code learns which PC it runs on (`here`), and that PC's
 // menu document carries its build and update state (`app`); 업데이트 확인 is a `command` with app.cmd
@@ -84,9 +86,18 @@ const code = env.API_.webCode(me).code;
 const opened = JSON.parse(JSON.stringify(env.WEB_.code(null, [code])));
 eq(opened.here, 'pc:1', 'code does not say which device opened the page');
 const app = { ver: '1.1.0', build: 1796271015, chk: 1796271100, cmd: 1011, st: 'current', upd: '최신 버전이에요' };
-env.API_.put(me, 'm-pc-1', { kind: 'pc', items: [{ t: '업데이트 확인', id: 1011 }], app });
+const sizeItems = [1, 2, 3, 4, 5].map(n => ({ t: 'size ' + n, id: 1030 + n, c: n === 2 }));
+env.API_.put(me, 'm-pc-1', { kind: 'pc', items: [{ t: '크기', k: sizeItems }, { t: '업데이트 확인', id: 1011 }], app,
+  size: { now: 2, cmd: 1031 } });
 eq(web('status').devices.find(d => d.device === 'pc:1').menu.app, app, 'status lost the PC\'s update state');
 eq(web('command', 'pc:1', 1011), { sent: true }, '업데이트 확인 refused');
 eq(env.read_(env.docKey_(account, 'c-pc-1')).value.item, 1011, 'the PC got no command');
+
+// 설정 → 이 PC → 아이몬 크기 (2026-12-03, each device's own): the PC's menu document says its size and the item of size
+// 1; the page sends size.cmd + n - 1 as a command; an item the PC does not offer is refused
+eq(web('status').devices.find(d => d.device === 'pc:1').menu.size, { now: 2, cmd: 1031 }, 'status lost the PC\'s size');
+eq(web('command', 'pc:1', 1031 + 5 - 1), { sent: true }, '크기 5 refused');
+eq(env.read_(env.docKey_(account, 'c-pc-1')).value.item, 1035, 'the PC got no size command');
+ok(!page('command', 'pc:1', 1036).ok, 'a size the PC does not offer was sent');
 
 console.log('pet settings test: ' + checks + ' checks passed');

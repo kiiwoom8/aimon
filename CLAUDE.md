@@ -32,7 +32,10 @@ Rules that past bugs keep coming back to:
 - Sync everything between PC and phone (Kim 2026-12-01): every setting or
   state a user can change lives in an account document (`slots`, `pet`,
   presence), merged per key, never only in one device's preferences
-  (HISTORY section 8, "Add or change a pet setting").
+  (HISTORY section 8, "Add or change a pet setting"). The one exception is her
+  size, each device's own (Kim 2026-12-03: "set aimon's size change into the
+  device's setting, rather than whole"): PC `[secretary] size`, phone prefs,
+  set on the web page's 이 PC / 이 폰 card.
 - Aimon is a pet plus modules (Kim 2026-12-02: "set vim as a module of aimon. in aimon web, i can
   activate/deactivate modules freely"): Vim and 화면 녹화 (`recorder.c`) so far. A module's switch and settings
   live in `[modules]` and the account document `modules`; a new module or module setting touches `config.c`,

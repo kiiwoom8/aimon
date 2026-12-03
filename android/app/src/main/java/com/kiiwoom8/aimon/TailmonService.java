@@ -75,6 +75,8 @@ public class TailmonService extends Service {
     private CatView view;
     private PetBubble bubble;             // the PC bubble on the phone (tap her)
     private SummonWidget widget;          // the orb on screen while she is elsewhere (tap: 이 폰으로 소환)
+    private KeyboardWatch keyboard;       // the on-screen keyboard: she (and the orb) step aside while it is up
+    private boolean typing;               // the keyboard is up (KeyboardWatch)
     private boolean answered;             // the server answered since this service started (the widget waits for it)
     /* the orb's feedback after a tap (as aimon_widget.c): 소환 중… until she shows here (15 s at most), else the reason */
     private static final long SUMMON_MS = 15000, SUMMON_FAIL_MS = 2600, SUMMON_POLL_MS = 1000;
@@ -170,7 +172,7 @@ public class TailmonService extends Service {
         net = new Handler(netThread.getLooper());
         wm = getSystemService(WindowManager.class);
         Rect s = screenBounds(), w = workArea();
-        petSize = petSize();
+        petSize = size(this);
         brain = new TailmonBrain(this, catPx(petSize), w, s, homeX(), homeY());
         brain.flags(roaming(), playing());
         bubble = new PetBubble(this, wm, bubbleHost);
@@ -179,9 +181,10 @@ public class TailmonService extends Service {
             @Override public void openWeb() { openApp(""); }
             @Override public void quit() { turnOff(TailmonService.this); }
         });
+        keyboard = new KeyboardWatch(this, wm, this::typingChanged);
         // the 화면 녹화 module's 아이몬만 mode draws her where she stands, on green (ScreenRecorder)
         ScreenRecorder.setPetPainter(c -> {
-            if (!attached || !present || brain == null || !brain.visible()) return false;
+            if (!attached || !present || brain == null || !brain.visible() || brain.typingGone()) return false;
             c.save();
             c.translate(lp.x, lp.y);
             brain.draw(c, brain.width(), brain.height());
@@ -225,6 +228,7 @@ public class TailmonService extends Service {
             return START_STICKY;
         }
         problem = "";
+        keyboard.start();   // once; it needs the overlay permission checked above
         if (SUMMON.equals(action) || CALL.equals(action)) summonHere();
         else if (ON.equals(action)) claim("input");
         else if (SEND.equals(action)) send();
@@ -243,6 +247,7 @@ public class TailmonService extends Service {
         try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(network); } catch (Exception ignored) {}
         stopLoop();
         ScreenRecorder.setPetPainter(null);
+        keyboard.stop();
         bubble.dismiss(false);
         widget.dismiss();
         if (attached) { try { wm.removeView(view); } catch (Exception ignored) {} attached = false; }
@@ -729,6 +734,7 @@ public class TailmonService extends Service {
         lp.height = brain.height();
         lp.x = brain.x();
         lp.y = brain.y();
+        passThrough(typing && (brain.typingGone() || !brain.live()));   // arriving while the keyboard is up: hidden
         refreshWidget();
         if (!attached) {
             wm.addView(view, lp);
@@ -743,7 +749,8 @@ public class TailmonService extends Service {
         present = false;
         bubble.dismiss(true);
         brain.leave();
-        if (attached && screenOn && brain.live()) startLoop(); else hide();
+        // hidden for the keyboard, she has nothing to show: gone at once, so the next device gets her now
+        if (attached && screenOn && brain.live() && !brain.typingGone()) startLoop(); else hide();
         refreshWidget();
     }
 
@@ -771,7 +778,7 @@ public class TailmonService extends Service {
         boolean elsewhere = answered && doc != null && !present && !(attached && brain.visible())
                 && (!me.equals(doc.optString("owner")) || doc.optBoolean("parked") || !screenOn || summoning);
         boolean want = elsewhere && enabled(this) && Account.signedIn(this) && Settings.canDrawOverlays(this)
-                && (problem.isEmpty() || summoning);
+                && (problem.isEmpty() || summoning) && !typing;   // the orb fades out while the keyboard is up
         if (want && widget.needsPicture(brain.form())) widget.picture(brain.still(), brain.form());
         widget.show(want, workArea());
         // the home-screen widget (HomeWidget): 여기 있어요 while she is here, else 이 폰으로 소환
@@ -818,6 +825,7 @@ public class TailmonService extends Service {
         if (!attached) { stopLoop(); return; }
         if (brain.stepSwap()) formChanged();
         boolean changed = brain.tick();
+        if (brain.takeResized()) formChanged();   // a shrink's end: her window takes the smaller size
         if (!brain.visible()) {   // teleport complete
             if (!present) hide();
             return;
@@ -829,7 +837,45 @@ public class TailmonService extends Service {
             wm.updateViewLayout(view, lp);
         }
         if (changed) view.invalidate();
+        if (typing && brain.typingGone()) {   // faded out for the keyboard: touches go through, nothing to draw
+            passThrough(true);
+            if (present) stopLoop();
+            return;
+        }
         if (!brain.live()) stopLoop();
+    }
+
+    /* ------------------------------------------------------------ typing (Kim 2026-12-03: "on mobile, disable aimon
+       with effect on typing, reappear with termination of typing. make this smoothly") */
+
+    /** KeyboardWatch: the keyboard came up or went. She shrinks toward her feet and fades out (TailmonBrain.typing),
+     *  then lets every touch through until the keyboard goes; then she comes back with a small bounce. The bubble
+     *  closes; the orb fades out and back the same way (refreshWidget). */
+    private void typingChanged(boolean on) {
+        if (destroyed || on == typing) return;
+        typing = on;
+        if (on) bubble.dismiss(false);
+        brain.typing(on);
+        if (!on) passThrough(false);
+        else if (!brain.live()) passThrough(true);   // the still picture has no frames to fade with
+        if (attached) {
+            view.invalidate();
+            startLoop();
+        }
+        refreshWidget();
+    }
+
+    /** her window lets touches through and is fully transparent to Android (Android 12+ drops a touch that passes
+     *  through another app's overlay drawn above 0.8 opacity), or takes them and shows again */
+    private void passThrough(boolean on) {
+        if (lp == null) return;
+        int flags = on ? lp.flags | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                : lp.flags & ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        float a = on ? 0f : 1f;
+        if (flags == lp.flags && a == lp.alpha) return;
+        lp.flags = flags;
+        lp.alpha = a;
+        if (attached) wm.updateViewLayout(view, lp);
     }
 
     private void startLoop() {
@@ -893,12 +939,40 @@ public class TailmonService extends Service {
     /** the account's `pet` play (PC [secretary] play): exploring, scampers and pointer play */
     private boolean playing() { return Account.pet(this).optInt("play", 1) != 0; }
 
-    /** the account's pet `size`, 1-5 (3 = 보통): the PC's [secretary] size, same table as common.h SECRETARY_SIZE_PCT
-     *  (Kim 2026-12-03: "add setting of aimon's size with 5 stages"); set on 아이몬 웹 → 개인 설정 */
+    /** her size on this phone, 1-5 (3 = 보통): the PC's [secretary] size table, common.h SECRETARY_SIZE_PCT (Kim
+     *  2026-12-03: "add setting of aimon's size with 5 stages"). Each device keeps its own (Kim 2026-12-03: "set aimon's
+     *  size change into the device's setting, rather than whole"): prefs "size", set on 아이몬 웹 → 설정 → 이 폰
+     *  (MainActivity.Bridge.setSize). A phone that followed the account's size before keeps the one it had. */
     private static final int[] SIZE_PCT = {60, 80, 100, 125, 150};
     private int petSize = 3;
 
-    private int petSize() { return Math.max(1, Math.min(5, Account.pet(this).optInt("size", 3))); }
+    static int size(Context c) {
+        SharedPreferences p = prefs(c);
+        if (!p.contains("size")) {
+            int s = Math.max(1, Math.min(5, Account.pet(c).optInt("size", 3)));
+            p.edit().putInt("size", s).apply();
+            return s;
+        }
+        return Math.max(1, Math.min(5, p.getInt("size", 3)));
+    }
+
+    /** 설정 → 이 폰 → 아이몬 크기: this phone only; she grows or shrinks on screen with the effect */
+    static void setSize(Context c, int s) {
+        prefs(c).edit().putInt("size", Math.max(1, Math.min(5, s))).apply();
+        TailmonService t = instance;
+        if (t != null) t.main.post(t::applySize);
+    }
+
+    private void applySize() {
+        if (destroyed) return;
+        int s = size(this);
+        if (s == petSize) return;
+        petSize = s;
+        // the same pack drawn larger or smaller, feet kept in place; on screen with the effect
+        boolean shown = attached && screenOn && present && brain.visible() && !brain.typingGone();
+        if (brain.resize(this, catPx(s), shown)) formChanged();
+        startLoop();
+    }
 
     /** her window height for a partner's canvas at size s */
     private int catPx(int s) { return Math.round(CAT_DP * density * SIZE_PCT[s - 1] / 100f); }
@@ -907,11 +981,6 @@ public class TailmonService extends Service {
     private void applyPet() {
         if (destroyed) return;
         brain.flags(roaming(), playing());
-        int s = petSize();
-        if (s != petSize) {   // her size: the same pack drawn larger or smaller, feet kept in place
-            petSize = s;
-            if (brain.resize(this, catPx(s))) formChanged();
-        }
         startLoop();
         publishMenu(true);
     }

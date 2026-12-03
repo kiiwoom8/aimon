@@ -165,8 +165,8 @@ public final class MainActivity extends Activity {
     /** Called by the page on WebView's bridge thread; everything that touches the app goes to the UI thread. Public:
      *  WebView finds and calls the methods by reflection. */
     public final class Bridge {
-        /** {app, version, signedIn, email, pet, canDraw, update, busy, view, message}: view and message are handed
-         *  over once (the page selects that tab / shows that line) */
+        /** {app, version, signedIn, email, pet, canDraw, update, busy, size, view, message}: size is her size on this
+         *  phone (1-5); view and message are handed over once (the page selects that tab / shows that line) */
         @JavascriptInterface public String state() {
             try {
                 JSONObject o = new JSONObject()
@@ -178,6 +178,7 @@ public final class MainActivity extends Activity {
                         .put("canDraw", Settings.canDrawOverlays(MainActivity.this))
                         .put("update", updateLine)
                         .put("busy", loggingIn)
+                        .put("size", TailmonService.size(MainActivity.this))
                         .put("view", wantView)
                         .put("message", message);
                 wantView = "";
@@ -209,6 +210,14 @@ public final class MainActivity extends Activity {
                 if (!Settings.canDrawOverlays(MainActivity.this)) { askOverlay(); return; }
                 TailmonService.summon(MainActivity.this);
             });
+        }
+
+        /** 설정 → 이 폰 → 아이몬 크기 (1-5): her size on this phone only (Kim 2026-12-03: "set aimon's size change into
+         *  the device's setting, rather than whole"); a pet on screen grows or shrinks with the effect */
+        @JavascriptInterface public boolean setSize(int size) {
+            if (size < 1 || size > 5) return false;
+            runOnUiThread(() -> TailmonService.setSize(MainActivity.this, size));
+            return true;
         }
 
         @JavascriptInterface public void editShortcuts() {

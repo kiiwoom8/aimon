@@ -1850,8 +1850,8 @@ static void build_default_ini(WCHAR *buf, size_t cch)
             L"smooth = 1\r\n"
             L"; Shift twice opens the shortcuts, in a text field too; 0 = off.\r\n"
             L"shift_tap = 1\r\n"
-            L"; Her size, 1 to 5: 60, 80, 100 (3, normal), 125 or 150 percent. Shared with every device of the\r\n"
-            L"; account; Aimon Web -> settings changes it too.\r\n"
+            L"; Her size on this PC, 1 to 5: 60, 80, 100 (3, normal), 125 or 150 percent. Each PC and phone\r\n"
+            L"; keeps its own; Aimon Web -> settings -> this PC changes it too.\r\n"
             L"size = 3\r\n"
                         L"; Set slots 1 to 9 as label | claude or label | https://address.\r\n"
             L"; Shortcuts are shared with your PCs and phone through your Aimon Google account and a Google\r\n"
@@ -2742,7 +2742,7 @@ BOOL config_save_value(const WCHAR *section, const WCHAR *key, const WCHAR *valu
     return ok;
 }
 
-// One [secretary] value the account syncs (zsync.c "pet"): 0/1, animate also -1 = system, size 1-5.
+// One [secretary] value: 0/1 (synced, zsync.c "pet"), animate also -1 = system; size 1-5 (this PC only).
 BOOL secretary_save_flag(const WCHAR *key, int value)
 {
     WCHAR num[16];
