@@ -900,7 +900,8 @@ void snippet_insert(const WCHAR *text);
 // ---------------------------------------------------------------------------
 // Release downloads (2026-12-03): the public kiiwoom8/aimon-releases first, then kiiwoom8/aimon, which can then go
 // private (an old build knows only the second). CI publishes every release to both (.github/workflows).
-#define AIMON_RELEASE_BASES { L"https://github.com/kiiwoom8/aimon-releases/releases/latest/download/",                               L"https://github.com/kiiwoom8/aimon/releases/latest/download/" }
+#define AIMON_RELEASE_BASES { L"https://github.com/kiiwoom8/aimon-releases/releases/latest/download/", \
+                              L"https://github.com/kiiwoom8/aimon/releases/latest/download/" }
 #define AIMON_RELEASE_HOSTS 2
 
 // Self-update (update.c). Main/UI thread; the download runs on a worker.

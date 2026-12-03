@@ -27,7 +27,7 @@ if not errorlevel 1 (
 
 echo MinGW was not found. Install 32-bit MinGW (C:\MinGW) or MSYS2 (C:\msys64),
 echo or download a ready-built Aimon.exe from:
-echo   https://github.com/kiiwoom8/aimon/releases/latest
+echo   https://github.com/kiiwoom8/aimon-releases/releases/latest
 set "RC=1"
 goto finish
 

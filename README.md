@@ -2,7 +2,7 @@
 
 Aimon is a cross-platform pet. Tailmon moves between your Windows PC and Android phone and carries your 바로가기 with her.
 
-[Download Aimon for Windows](https://github.com/kiiwoom8/aimon/releases/latest/download/Aimon.exe) · [Download Aimon for Android](https://github.com/kiiwoom8/aimon/releases/download/android-latest/Aimon.apk)
+[Download Aimon for Windows](https://github.com/kiiwoom8/aimon-releases/releases/latest/download/Aimon.exe) · [Download Aimon for Android](https://github.com/kiiwoom8/aimon-releases/releases/download/android-latest/Aimon.apk)
 
 Aimon works only signed in with a Google account: until you sign in (right-click **Aimon 웹 열기** or select **Aimon 계정** in the bubble), Tailmon does not appear. On Android, sign in on the **계정** tab with the same Google account, then open **다른 앱 위에 펫 표시** and grant the overlay permission. The pet, her EXP (1 per minute on a lit screen), stat points and the shortcuts belong to the account; she is never on two screens at once. **이 PC로 소환** (tray, account window, web) and **이 폰으로 소환** (app, notification, web) bring her over: she teleports (a column of light gathers, she fades under it and it bursts; 360 ms each way) out of the previous device and into the destination. When the PC sleeps, locks or turns its display off it lets her go at once, so turning the phone screen on brings her there within a second or two, and the other way round when the phone screen goes off and the PC is in use or wakes. While she is on another device, every PC and phone keeps a small **summon widget** on its screen edge (a dark glass orb with her picture): press it to bring her there, drag it to move it. The phone app and the PC program update themselves. Tap Tailmon (or touch her on a touchscreen PC) for the bubble (shortcuts, 바로가기 편집, 이동 멈춤, 폰으로 보내기 / PC로 보내기, **Aimon 웹**, Aimon 계정), or drag to pick her up. **Aimon 웹** opens the web page: her level, EXP, stat points, coins and the shop (상점), PvP (coming), where she is with 소환 for every device, the module community, and private settings for the account’s PCs and phones. The PC's 아이몬 계정 window shows the coins and opens the shop (**상점**); the Android app is this web page itself; see [Coins and the shop](#coins-and-the-shop). The Aimon you have active shows on every device: every form's animation is fetched once when it is needed, so a newly bought pet, an egg that hatches and a pet that evolves all appear on your PC and phone without an update. [Android setup and releases](docs/ANDROID.md) · [Server and web page](docs/SERVER.md)
 
@@ -17,9 +17,9 @@ is read-only), and reloads that file as soon as you save it.
 
 ## Windows quick start
 
-1. Download [Aimon.exe](https://github.com/kiiwoom8/aimon/releases/latest/download/Aimon.exe)
+1. Download [Aimon.exe](https://github.com/kiiwoom8/aimon-releases/releases/latest/download/Aimon.exe)
    from the latest release (or
-   [aimon-windows.zip](https://github.com/kiiwoom8/aimon/releases/latest/download/aimon-windows.zip)
+   [aimon-windows.zip](https://github.com/kiiwoom8/aimon-releases/releases/latest/download/aimon-windows.zip)
    with `build.bat` and this README). To build from source instead, install
    MinGW (32-bit) and double-click `build.bat` (or run `mingw32-make`).
 2. Run `Aimon.exe`. Look for the mouse icon in the notification area (it may be
@@ -1040,7 +1040,7 @@ to `Aimon.exe.old` and deleted when the new one starts. The download goes to
 `Aimon.exe.new` next to it, so the folder must be writable: in
 `C:\Program Files` the update fails (the card and a balloon say the folder may be
 read-only), and you replace `Aimon.exe` from the
-[latest release](https://github.com/kiiwoom8/aimon/releases/latest) yourself after quitting Aimon. When GitHub
+[latest release](https://github.com/kiiwoom8/aimon-releases/releases/latest) yourself after quitting Aimon. When GitHub
 cannot be reached the card says the check failed and the next one tries again. The UIAccess install (next section)
 is not updated this way at all: the release's exe is not signed, so the card and the balloon say to build and run the
 setup script again.

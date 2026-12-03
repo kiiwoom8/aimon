@@ -162,7 +162,7 @@ starts at stage 0 and grows up from there (30 lit minutes to hatch, level 5 to t
   hears it) when the player buys an egg, switches pets, an egg hatches (a form change as exp grows, re-read on
   every exp and presence update) or the admin sets a form. Each device shows that form. Nyamo's pack stays bundled;
   any other form's pack is downloaded once from the rolling `latest` release of `kiiwoom8/aimon`,
-  `https://github.com/kiiwoom8/aimon/releases/latest/download/<file>`, where file is `<form>.vtm` and `<form>.clips`
+  `https://github.com/kiiwoom8/aimon-releases/releases/latest/download/<file>` (then https://github.com/kiiwoom8/aimon/releases/latest/download/, the fallback), where file is `<form>.vtm` and `<form>.clips`
   (PC) or `<form>-z.vtm` and `<form>.clips` (phone), plus `packs.json` = `{form: {line, stage, vtm: sha256, z: sha256,
   clips: sha256, bytes}}` written by `tools/aimon_packs_manifest.py` from `assets/species/packs.list`. Each file is
   checked against its sha256, written to a temp file and renamed; on a failure the current pet stays and the

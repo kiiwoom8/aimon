@@ -147,7 +147,7 @@ jobs:
           body: |
             Built from ${{ github.sha }}.
 
-            Download [Aimon.exe](https://github.com/${{ github.repository }}/releases/latest/download/Aimon.exe) and run it, or get `aimon-windows.zip` (exe, `build.bat`, README). `vim.exe` is the same program for updaters from before 2026-11-30. The executable contains Tailmon's animation sheets.
+            Download [Aimon.exe](https://github.com/kiiwoom8/aimon-releases/releases/latest/download/Aimon.exe) and run it, or get `aimon-windows.zip` (exe, `build.bat`, README). `vim.exe` is the same program for updaters from before 2026-11-30. The executable contains Tailmon's animation sheets.
           prerelease: false
           make_latest: true
           files: |
