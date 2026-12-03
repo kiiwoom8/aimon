@@ -336,6 +336,61 @@ static int check_bubble(TmCore *core)
     return 1;
 }
 
+/* A file delivery (tm_core_parcel, docs/SERVER.md "Parcels"): on the sending screen she stops, plays the bag clip (or
+   her happy hop) once and then holds its last drawing, still, until she leaves; the teleport out shows that drawing (the
+   bag goes with her). On the receiving screen she arrives and plays the bag-off clip once, then life goes on. */
+static int check_parcel(TmCore *core)
+{
+    TmFrame f, last;
+    long t;
+    int state = 0, held = 0;
+    uint32_t hold_frame = 0;
+    int32_t x0, y0;
+    tm_core_tick(core, &f);
+    tm_core_set_pet_at(core, f.walk_at_x, f.walk_at_y);
+    tm_core_parcel(core, 1);
+    for (t = 0; t < 20 * SIM_FPS && (state = tm_core_parcel_state(core)) == 1; ++t) {
+        sim_now += 1000 / SIM_FPS;
+        tm_core_tick(core, &f);
+        if (f.visible) tm_core_set_pet_at(core, f.walk_at_x, f.walk_at_y);
+    }
+    if (state != 2) { printf("FAIL: parcel: the bag clip never finished (state %d)\n", state); return 0; }
+    tm_core_tick(core, &f);
+    hold_frame = f.frame;
+    x0 = f.walk_at_x; y0 = f.walk_at_y;
+    for (t = 0; t < 5 * SIM_FPS; ++t) {   /* the upload takes a while: she holds the bag, still */
+        sim_now += 1000 / SIM_FPS;
+        tm_core_tick(core, &f);
+        if (f.frame != hold_frame || f.walk_at_x != x0 || f.walk_at_y != y0) {
+            printf("FAIL: parcel: holding the bag, drawing %u -> %u at %d,%d -> %d,%d\n", hold_frame, f.frame, (int)x0,
+                   (int)y0, (int)f.walk_at_x, (int)f.walk_at_y);
+            return 0;
+        }
+        ++held;
+    }
+    last = f;
+    tm_core_leave(core);
+    for (t = 0; t < TM_TELEPORT_FX_MS / 16 + 4; ++t) {
+        sim_now += 1000 / SIM_FPS;
+        tm_core_tick(core, &f);
+        if (f.visible && f.frame != last.frame) { printf("FAIL: parcel: the teleport out lost the bag drawing\n"); return 0; }
+    }
+    if (tm_core_parcel_state(core) != 0) { puts("FAIL: parcel: leaving did not end the delivery"); return 0; }
+    tm_core_arrive(core, -1);
+    tm_core_parcel(core, 2);
+    for (t = 0; t < 20 * SIM_FPS && (state = tm_core_parcel_state(core)) == 1; ++t) {
+        sim_now += 1000 / SIM_FPS;
+        tm_core_tick(core, &f);
+        if (f.visible) tm_core_set_pet_at(core, f.walk_at_x, f.walk_at_y);
+    }
+    if (state != 2) { printf("FAIL: parcel: the bag-off clip never finished (state %d)\n", state); return 0; }
+    tm_core_parcel(core, 0);
+    for (t = 0; t < 2 * SIM_FPS; ++t) { sim_now += 1000 / SIM_FPS; tm_core_tick(core, &f); }
+    if (!f.visible) { puts("FAIL: parcel: she is not shown after the delivery"); return 0; }
+    printf("parcel: bag on, held still %d ticks, teleported out with it, bag off after arriving\n", held);
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     const char *base = "assets/species/nyamo/pack/nyamo";
@@ -475,6 +530,7 @@ int main(int argc, char **argv)
         if (!walk || !check_handoff(core, w, h)) ++failures;
         if (walk && !check_bubble(core)) ++failures;
     }
+    if (!check_parcel(core)) ++failures;
     if (!check_morph(core, clips_text, csize)) ++failures;
     if (!check_evolve(core, clips_text, csize)) ++failures;
     if (trace) fclose(trace);

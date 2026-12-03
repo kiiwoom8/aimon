@@ -268,6 +268,12 @@ struct TmCore {
 
     BOOL saying_goodbye;
 
+    /* a file delivery (tm_core_parcel, docs/SERVER.md "Parcels"): 1 she puts the bag on and holds that drawing until she
+       leaves, 2 she takes it off; the brain stands still meanwhile */
+    int parcel;
+    DWORD parcel_started;
+    int parcel_done;   /* the phase's clip has played */
+
     /* device handoff */
     int teleport;    /* -1 teleporting out, +1 teleporting in, 0 at rest */
     DWORD teleport_started;
@@ -2822,6 +2828,18 @@ static int sp_loop_for(const struct TmSpecies *s, int hub, int fast)
     return k;
 }
 
+/* A delivery's clip (tm_core_parcel): bag_on / bag_off, drawn for the form; a form without them hops happily instead
+   (an egg wobbles), so the delivery works for every Aimon before its bag clips exist. */
+static int sp_parcel_clip(const TmCore *c, const struct TmSpecies *s)
+{
+    int k = sp_find(s, c->parcel == 1 ? "bag_on" : "bag_off");
+    if (k < 0 && !s->egg) k = sp_find(s, "happy");
+    if (k < 0) k = sp_find(s, s->egg ? "egg_wobble" : "wave");
+    return k;
+}
+
+static unsigned sp_parcel_key(const TmCore *c) { return 0x20000000u | ((unsigned)c->parcel << 27) | (c->parcel_started & 0x07FFFFFFu); }
+
 /* What the brain wants: the hub to be at, and an activity clip to play there once (-1 none). */
 static void sp_desire(TmCore *c, const struct TmSpecies *s, DWORD now, int *hub, int *act, unsigned *key)
 {
@@ -2833,6 +2851,12 @@ static void sp_desire(TmCore *c, const struct TmSpecies *s, DWORD now, int *hub,
         *act = sp_find(s, "wave");
         *hub = *act >= 0 ? s->clip[*act].from : HUB_STAND;
         *key = 0x40000000u;
+        return;
+    }
+    if (c->parcel) {   /* a file delivery: the bag on (held until she leaves), or off after she arrived */
+        *act = sp_parcel_clip(c, s);
+        *hub = *act >= 0 ? s->clip[*act].from : HUB_STAND;
+        *key = sp_parcel_key(c);
         return;
     }
     if ((c->reaction == REACT_CLICK || c->reaction == REACT_MENU) && c->pet_motion.state == PET_WALK) {
@@ -3025,6 +3049,12 @@ static void tm_species_picture(TmCore *c, DWORD now, int pinned, TmFrame *out)
         } else {
             s->hub = k->to;
             if (s->act_key && s->cur == act) s->done_key = key;
+            /* a delivery's clip has played; putting the bag on holds its last drawing (the bag on her back) until she
+               leaves, so the teleport takes her away with it */
+            if (c->parcel && s->cur == act && key == s->done_key && key == sp_parcel_key(c)) {
+                c->parcel_done = 1;
+                if (c->parcel == 1) break;
+            }
         }
         /* choose the next clip: a turn when she stands facing the other way than the brain wants, else the way to
            the hub, the activity, else the hub's loop */
@@ -3111,7 +3141,7 @@ static void tm_life_frame(TmCore *c, TmFrame *out)
             out->state = c->pet_motion.state;
             return;
         }
-    } else if (!c->saying_goodbye && !c->teleport) {
+    } else if (!c->saying_goodbye && !c->teleport && !c->parcel) {   /* a delivery: she stands for the bag */
         receive_command(c, now);
         advance_pet(c, now, pointer);
     }
@@ -3594,6 +3624,27 @@ static void cancel_transfer_input(TmCore *c)
     c->pet_motion.distance = 0.0;
     c->pressed = c->dragging = c->routed_press = c->grab_playing = FALSE;
     c->saying_goodbye = FALSE;
+    c->parcel = c->parcel_done = 0;   /* the teleport out shows the last picture: the bag goes with her */
+}
+
+void tm_core_parcel(TmCore *c, int phase)
+{
+    tm_ensure_started(c);
+    if (phase < 0 || phase > 2) phase = 0;
+    if (!c->species || (phase && c->gone)) phase = 0;   /* nothing drawn to play, or not on this screen */
+    c->parcel = phase;
+    c->parcel_done = 0;
+    c->parcel_started = tm_animation_now(c) | 1u;
+    if (phase) c->reaction = REACT_NONE;   /* a tap's reaction waits; a held pet hangs first and plays it when let go */
+}
+
+int tm_core_parcel_state(TmCore *c)
+{
+    if (!c->parcel) return 0;
+    if (c->parcel_done) return 2;
+    /* an activity the hubs cannot reach is skipped (sp_desire's caller marks it done without playing it) */
+    if (c->species && c->species->done_key == sp_parcel_key(c) && c->species->cur != sp_parcel_clip(c, c->species)) return 2;
+    return 1;
 }
 
 void tm_core_leave(TmCore *c)

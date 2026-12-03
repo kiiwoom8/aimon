@@ -390,6 +390,15 @@ int tm_core_hint_begin(TmCore *core, int32_t *keys, int cap);
 void tm_core_hint_hit(TmCore *core, int32_t x, int32_t y, int ok);
 /* Farewell: returns nonzero if she will wave, and primes the pose. */
 int tm_core_farewell(TmCore *core);
+/* A file delivery (docs/SERVER.md "Parcels"; Kim 2026-12-04: "nyamo delivers that to the device with bag on her"). Phase 1
+   on the sending device: she stops, puts the bag on (clip bag_on) and holds that last drawing; the host then hands her
+   over and tm_core_leave teleports her out with the bag. Phase 2 on the receiving device, right after tm_core_arrive:
+   she takes it off (bag_off). A form without those clips plays happy instead (an egg egg_wobble). 0 ends a phase (phase
+   1 without leaving: the delivery failed; play phase 2 first so the bag comes off). The brain stands still while a
+   phase is set; tm_core_leave and tm_core_vanish clear it. Nothing happens without a species pack or off screen. */
+void tm_core_parcel(TmCore *core, int phase);
+/* 0 no phase, 1 its clip plays, 2 it has played (phase 1: she holds the bag; phase 2: the host ends it with 0) */
+int tm_core_parcel_state(TmCore *core);
 /* Tell the core the real window top-left (sub-pixel walk correction). */
 void tm_core_set_pet_at(TmCore *core, int32_t x, int32_t y);
 /* Place her: set the anchor (window top-left) and make it her home. Pass the
