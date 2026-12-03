@@ -100,8 +100,9 @@ final class PetBubble {
     }
 
     // secretary.c's geometry, in dp
-    private static final int W = 260, CARD_X = 14, CARD_W = 232, CARD_Y = 10, CARD_R = 16, TAIL_LEN = 12, TAIL_HALF = 10;
-    private static final int ITEM_X = 20, ITEM_W = 220, ROW_H = 38, ROW_GAP = 2, BTN_H = 34, BTN_GAP = 4, EMPTY_H = 60;
+    private static final int CARD_X = 14, CARD_Y = 10, CARD_R = 16, TAIL_LEN = 12, TAIL_HALF = 10;
+    private int W = 260, CARD_W = 232, ITEM_W = 220;   // widen with the text size (setTextSize), so no fixed label truncates
+    private static final int ITEM_X = 20, ROW_H = 38, ROW_GAP = 2, BTN_H = 34, BTN_GAP = 4, EMPTY_H = 60;
     private static final int SHADOW_PAD = 18, CARD_BOTTOM_PAD = 14, OPEN_MS = 200, CLOSE_MS = 130, ROWS_SHOWN = 8;
     private static final int QUICK_ROW_H = 30, QUICK_LABEL_W = 40, UNDO_MS = 8000;
     private static final int TONE_OPEN = 0, TONE_CLOSE = 1, TONE_TAP = 2;
@@ -186,6 +187,9 @@ final class PetBubble {
                 == Configuration.UI_MODE_NIGHT_YES;
         t = theme(night, host.setting("accent"));
         ts = 1f + 0.15f * Math.max(0, Math.min(2, host.setting("tsize")));
+        CARD_W = Math.round(232 * ts);
+        ITEM_W = CARD_W - 12;
+        W = CARD_X + CARD_W + CARD_X;
         still = Settings.Global.getFloat(context.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
         filter = "";
         menuSlot = 0;
@@ -365,6 +369,9 @@ final class PetBubble {
                 == Configuration.UI_MODE_NIGHT_YES;
         t = theme(night, host.setting("accent"));   // the bubble's accent, text size and reduced motion
         ts = 1f + 0.15f * Math.max(0, Math.min(2, host.setting("tsize")));
+        CARD_W = Math.round(232 * ts);
+        ITEM_W = CARD_W - 12;
+        W = CARD_X + CARD_W + CARD_X;
         still = Settings.Global.getFloat(context.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
         note = new Card(context);
         noteLeft = pet.left - px(CARD_X + CARD_W + TAIL_LEN - 3) >= work.left - px(CARD_X) || pet.centerX() > work.centerX();

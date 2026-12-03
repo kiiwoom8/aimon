@@ -1173,7 +1173,7 @@ static void store_position(void)
 // as :focus-visible; a press shows until the release and fires only on the item it started on); it pops out of the
 // tail and shrinks back into it. Geometry in 96-dpi pixels of the window; PetBubble.java draws the same in dp.
 #define CARD_X 14            // the card's left edge: room for the shadow, and for the tail on her side
-#define CARD_W 232
+#define CARD_W (232 + MulDiv(232, 15 * clamp(g_cfg.secretary_tsize, 0, 2), 100))   // widens with the text size (115 %: 267, 130 %: 302)
 #define CARD_Y 10
 #define CARD_R 16
 #define TAIL_LEN 12          // how far the tail's tip stands out of the card

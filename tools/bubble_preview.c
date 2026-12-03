@@ -252,6 +252,10 @@ int main(void)
         lstrcpynW(filter, L"gm", 40); filter_len = 2;
         build_rows();
         shot(folder, L"weather-filter");
+        g_cfg.secretary_tsize = 1;
+        bubble_free_fonts();
+        state(5, FALSE, TRUE);
+        shot(folder, L"weather-text-size-1");
         g_cfg.secretary_tsize = 2;
         bubble_free_fonts();
         state(5, FALSE, TRUE);
