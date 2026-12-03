@@ -81,7 +81,7 @@ enum { PET_WAIT, PET_TURN, PET_WALK, PET_SETTLE, PET_NAP, PET_GROOM, PET_STRETCH
 // 종료 joined it the same day ("implement exit aimon on bubble chat"), and 화면 녹화 / 녹화 중지 while the module is
 // on (the phone records from its bubble, so the PC has the same item; the hotkey stays).
 enum { BUBBLE_ADD_PAGE, BUBBLE_EDIT, BUBBLE_ROAM, BUBBLE_SCREEN, BUBBLE_RECORD, BUBBLE_WEB, BUBBLE_PAIR, BUBBLE_QUIT,
-       BUBBLE_KINDS };
+       BUBBLE_FEED, BUBBLE_KINDS };
 
 typedef struct {
     HWND window;
@@ -1350,6 +1350,7 @@ static const WCHAR *action_label(int kind)
     case BUBBLE_WEB: return L"아이몬 웹";
     case BUBBLE_PAIR: return L"아이몬 계정";
     case BUBBLE_QUIT: return L"아이몬 종료";
+    case BUBBLE_FEED: return L"밥 주기";
     default: return L"다음 화면";
     }
 }
@@ -1700,6 +1701,8 @@ static void open_bubble(BOOL keyboard)
     // The 화면 녹화 module: start (record_mode, or its choice menu) or stop, as its hotkey does.
     if (g_cfg.module_record || recorder_running()) actions[action_count++] = BUBBLE_RECORD;
     bubble_front = front;
+    // 밥 주기: one meal from the account's stock (aimon_feed; also brings back a degenerated Aimon, docs/SPECIES.md 4.3)
+    actions[action_count++] = BUBBLE_FEED;
     // The web page: her level, stats, PvP, where she is, every device's menu (aimon_web_open).
     actions[action_count++] = BUBBLE_WEB;
     // The account on the Aimon server: Google sign-in, EXP, devices, link codes (aimon_pair.c).
@@ -1896,6 +1899,9 @@ static void run_bubble_action(int action)
     case BUBBLE_ROAM:
         if (secretary_save_setting(-1, NULL, !g_cfg.secretary_roam)) app_config_written();
         else tray_balloon(L"Desktop secretary", L"Could not save the roaming setting.");
+        break;
+    case BUBBLE_FEED:
+        aimon_feed();
         break;
     case BUBBLE_WEB:
         aimon_web_open();
@@ -3894,7 +3900,7 @@ void secretary_set_active_form(const char *form, const char *line, int stage, co
     if (!pet) pet = "";
     if (strcmp(pet, active_pet) != 0) evolve_next = FALSE;                     // another pet: a switch, not growth
     else if (*pet && active_stage >= 0 && stage > active_stage) evolve_next = TRUE;
-    else if (stage < active_stage) evolve_next = FALSE;
+    else if (*pet && active_stage >= 0 && stage < active_stage) evolve_next = TRUE;   // degenerated after a battle (docs/SPECIES.md 4.3): the same effect for the drop
     snprintf(active_pet, sizeof(active_pet), "%s", pet);
     active_stage = stage;
     snprintf(requested_form, sizeof(requested_form), "%s", form);

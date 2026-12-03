@@ -622,9 +622,10 @@ The bubble can add the page you are on as a shortcut, edit the shortcuts (**바�
 Edge was in front and a slot is free: the page's address and the start of its
 title go into the first free slot. With more than one monitor, **다음 화면**
 moves the secretary to the next one. **화면 녹화** / **녹화 중지** shows while the 화면 녹화 module is on (the same as its
-hotkey). **아이몬 종료** quits Aimon (her farewell first), as the tray's 종료. The buttons sit two to a row with their
+hotkey). **밥 주기** gives the active Aimon one 밥 from the shop's stock (a balloon says what happened; it counts toward
+a degenerated Aimon's recovery). **아이몬 종료** quits Aimon (her farewell first), as the tray's 종료. The buttons sit two to a row with their
 labels centred; an odd last one spans the row, so both columns end together. On Android, tapping her opens the same
-bubble with the same items (바로가기 편집, 이동 멈춤 / 자유 이동, 화면 녹화 / 녹화 중지, 아이몬 웹, 아이몬 계정,
+bubble with the same items (바로가기 편집, 이동 멈춤 / 자유 이동, 화면 녹화 / 녹화 중지, 밥 주기, 아이몬 웹, 아이몬 계정,
 아이몬 종료, which turns the pet off on the phone); Share → **아이몬 바로가기에 추가** is the phone's
 이 페이지 추가 ([docs/ANDROID.md](docs/ANDROID.md)). 폰으로 보내기 and PC로 보내기 left the bubble on 2026-12-03: 소환 on
 the other device (its widget, tray or the web page) brings her over. The character reacts to Vim commands such as scrolling, clicks,

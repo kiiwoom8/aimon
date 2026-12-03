@@ -554,6 +554,47 @@ void aimon_form_refresh(void)
     if (th) CloseHandle(th);
 }
 
+// 밥 주기 (the bubble item; the web page's button does the same): the server's `feed` uses one 밥 of the stock and says in
+// `text` what happened; a refusal ("밥이 없어요 ...") comes as the error text. r->why carries either, UTF-8.
+static DWORD WINAPI feed_worker(LPVOID param)
+{
+    AimonResult *r = (AimonResult *)calloc(1, sizeof(AimonResult));
+    AimonBuf body = {0};
+    AimonId id;
+    char *resp = NULL;
+    (void)param;
+    if (!r) return 0;
+    r->kind = AIMON_RES_FEED;
+    if (!aimon_identity(&id) || !id.email[0]) {
+        snprintf(r->why, sizeof(r->why), "not signed in");
+    } else {
+        aimon_buf_str(&body, "{\"fn\":\"feed\",\"args\":[\"\"],\"t\":");
+        aimon_buf_json(&body, id.key);
+        aimon_buf_str(&body, "}");
+        resp = body.failed ? NULL : aimon_post(body.p, r->why, sizeof(r->why));
+        if (resp && aimon_ok(resp, r->why, sizeof(r->why))) {
+            r->why[0] = 0;
+            if (!jget(resp, "text", r->why, sizeof(r->why))) snprintf(r->why, sizeof(r->why), "냠냠!");
+            r->ok = TRUE;
+        }
+    }
+    if (body.p) wipe(body.p, body.len);
+    free(body.p);
+    if (resp) wipe(resp, strlen(resp));
+    free(resp);
+    wipe(&id, sizeof(id));
+    post_result(r);
+    return 0;
+}
+
+void aimon_feed(void)
+{
+    HANDLE th;
+    if (!aimon_signed_in()) { aimon_pair_open(); return; }
+    th = CreateThread(NULL, 0, feed_worker, NULL, 0, NULL);
+    if (th) CloseHandle(th);
+}
+
 void aimon_login_start(void)
 {
     HANDLE th;
@@ -697,6 +738,20 @@ void aimon_on_done(LPARAM lp)
     case AIMON_RES_WHO:
         aimon_pair_show_account(r->ok, r->email, r->exp, r->coins, r->devices, r->lines, r->why);
         break;
+    case AIMON_RES_FEED: {
+        WCHAR text[300];
+        const char *msg = r->why;
+        const char *sep;
+        if (!r->ok) {   // "aimon: invalid_argument: 밥이 없어요..." -> the part a person reads
+            sep = strstr(msg, ": ");
+            if (sep) { sep = strstr(sep + 2, ": "); if (sep) msg = sep + 2; }
+        }
+        if (MultiByteToWideChar(CP_UTF8, 0, msg, -1, text, 300) <= 0) wcscpy(text, L"밥 주기를 하지 못했어요");
+        text[299] = 0;
+        tray_balloon(L"아이몬", text);
+        aimon_form_refresh();   // a meal can bring her back at once
+        break;
+    }
     case AIMON_RES_FORM:
         if (r->ok) {
             if (r->form[0]) secretary_set_active_form(r->form, r->line, r->stage, r->pet);

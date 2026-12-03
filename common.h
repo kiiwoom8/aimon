@@ -592,7 +592,7 @@ void recorder_pet_frame(HWND wnd, const void *pixels, int w, int h, POINT at, BY
 #define AIMON_WEB_HOST L"aimon-132-145-120-208.sslip.io"
 typedef struct { char key[96]; char device[48]; char account[48]; char email[128]; } AimonId;  // email: "" before Google sign-in
 typedef struct { char *p; size_t len, cap; BOOL failed; } AimonBuf;
-enum { AIMON_RES_LOGIN = 1, AIMON_RES_WHO, AIMON_RES_WEB, AIMON_RES_FORM };
+enum { AIMON_RES_LOGIN = 1, AIMON_RES_WHO, AIMON_RES_WEB, AIMON_RES_FORM, AIMON_RES_FEED };
 BOOL  aimon_identity(AimonId *out);               // any thread; FALSE when this PC never signed in
 BOOL  aimon_signed_in(void);                      // any thread: an identity with a Google address (Aimon needs it)
 void  aimon_net_start(void);                      // UI thread, at start: not signed in -> the account window asks
@@ -606,6 +606,7 @@ void  aimon_on_done(LPARAM lp);                   // WM_APP_AIMON_DONE
 void  aimon_login_start(void);                    // UI thread: Google sign-in in the browser; -> balloon
 BOOL  aimon_login_running(void);
 void  aimon_who_refresh(void);                    // reads the account (whoami); -> aimon_pair_show_account
+void  aimon_feed(void);                           // UI thread: one meal for the active Aimon (server `feed`); -> balloon, form refresh
 void  aimon_form_refresh(void);                   // reads the active Aimon's form (whoami `aimon`); -> aimon_packs_want
 void  aimon_web_open(void);                       // UI thread: the Aimon web page, signed in, in an app window
 void  aimon_web_open_at(const char *page);        // the same at a part of it ("shop"; a string that stays valid)

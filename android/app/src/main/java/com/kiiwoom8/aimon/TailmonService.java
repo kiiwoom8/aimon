@@ -613,6 +613,29 @@ public class TailmonService extends Service {
         }
     };
 
+    /** 밥 주기 (the PC's bubble item): the server's `feed` for the active Aimon on the net thread; its `text` (or the refusal)
+     *  comes back as a toast, and a meal that brings a degenerated Aimon back shows her form at once */
+    private void feed() {
+        net.post(() -> {
+            String text;
+            try {
+                Account.Id id = Account.ensure(TailmonService.this);
+                JSONObject v = Account.request(TailmonService.this, id, "feed", new JSONArray().put(""), 30000);
+                text = v.optString("text", "냠냠!");
+            } catch (Exception e) {
+                String m = String.valueOf(e.getMessage());
+                int at = m.indexOf(": ");
+                text = at >= 0 ? m.substring(at + 2) : "밥 주기를 하지 못했어요";   // "invalid_argument: 밥이 없어요 ..."
+            }
+            final String shown = text;
+            main.post(() -> {
+                if (destroyed) return;
+                Toast.makeText(TailmonService.this, shown, Toast.LENGTH_LONG).show();
+                refreshForm();
+            });
+        });
+    }
+
     /** reads whoami's `aimon` on the net thread, then fetches its pack and swaps the pet in place on the main thread */
     private void refreshForm() {
         final String requestedBy = Account.device(this);
@@ -660,7 +683,7 @@ public class TailmonService extends Service {
 
     private void notePet(String pet, int stage) {
         if (!pet.equals(activePet)) evolveNext = false;   // another pet: a switch, not growth
-        else if (!pet.isEmpty() && activeStage >= 0 && stage > activeStage) evolveNext = true;
+        else if (!pet.isEmpty() && activeStage >= 0 && stage != activeStage) evolveNext = true;   // up: grew; down: degenerated after a battle (docs/SPECIES.md 4.3)
         activePet = pet;
         activeStage = stage;
     }
@@ -1390,6 +1413,9 @@ public class TailmonService extends Service {
                     Toast.makeText(TailmonService.this, on ? "자유롭게 돌아다녀요" : "이 자리에 있어요", Toast.LENGTH_SHORT).show();
                     break;
                 }
+                case PetBubble.FEED:   // 밥 주기: one meal from the stock (server feed, docs/SPECIES.md 4.3); the answer says what happened
+                    feed();
+                    break;
                 case PetBubble.WEB:
                     openApp("");
                     break;

@@ -100,8 +100,10 @@ so it returns to baby just like digimon. after degeneration, after enough eating
 - **Recovery** needs both: 3 meals since the degeneration (a meal counts at most every 20 minutes, so they are three
   real meals) and 4 hours of real time since the degeneration or her last battle. When both hold the default form is
   back (read lazily: the next form read of every device shows it; the meal that completes it is heard at once). The
-  PC and the phone play their on-screen evolution for the return and for the drop (the form-swap effect; a dedicated
-  reversed effect is art still to make).
+  PC and the phone play their on-screen evolution for the return and for the drop (`secretary_set_active_form` /
+  `notePet` now treat any stage change of the same pet that way; a dedicated reversed effect is art still to make). The
+  bubble's **밥 주기** (PC `aimon_feed`, phone `TailmonService.feed`) and the web page's button call `feed`. A line
+  whose baby has no pack yet (Nyamong) shows the nearest form with one (docs/SPECIES.md 8 "Fallback").
 - **Numbers** live in one place, `AimonBattle.DEGEN` (`server/Battle.js`): `STAT_MULT` 0.5, `MOVES` 2, `MEALS` 3,
   `REST_MS` 4 h, `MEAL_GAP_MS` 20 min.
 

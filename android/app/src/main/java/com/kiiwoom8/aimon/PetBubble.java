@@ -43,13 +43,13 @@ import java.util.List;
    labels centred; 아이몬 종료 in the warning colour; 바로가기 편집 the accent button while the list is empty; a dot that
    breathes beside 녹화 중지). Touch: a ripple, the item sinks a little while pressed, a haptic tick on the tap. It pops
    out of the tail with a little overshoot (200 ms) and shrinks back into it (130 ms), the PC's curves. Same items in
-   the PC's order: 바로가기 편집, 이동 멈춤 / 자유 이동, 화면 녹화 / 녹화 중지 (while the 화면 녹화 module is on), 아이몬
+   the PC's order: 바로가기 편집, 이동 멈춤 / 자유 이동, 화면 녹화 / 녹화 중지 (while the 화면 녹화 module is on), 밥 주기, 아이몬
    웹, 아이몬 계정, 아이몬 종료. The PC's 이 페이지 추가 is Share -> 아이몬 on the phone (ShareActivity); 다음 화면
    needs a second monitor; the PC footer (Tab / Enter / Esc keycaps) is keyboard-only. PC로 보내기 left 2026-12-03
    (Kim: "remove pc로 보내기 and 모바일로 보내기 from bubble chat"). Rule (owner, 2026-11-30): every PC pet option has
    its phone counterpart, same label and look, in the same change. */
 final class PetBubble {
-    static final int EDIT = 1, ROAM = 2, WEB = 3, RECORD = 4, ACCOUNT = 5, EXIT = 6;   // 제자리로 removed 2026-11-30
+    static final int EDIT = 1, ROAM = 2, WEB = 3, RECORD = 4, ACCOUNT = 5, EXIT = 6, FEED = 7;   // 제자리로 removed 2026-11-30
 
     interface Host {
         boolean roaming();
@@ -305,7 +305,7 @@ final class PetBubble {
         card.addView(divider, dp);
 
         boolean recordShown = host.recordOn() || host.recording();
-        int[] kinds = recordShown ? new int[]{EDIT, ROAM, RECORD, WEB, ACCOUNT, EXIT} : new int[]{EDIT, ROAM, WEB, ACCOUNT, EXIT};
+        int[] kinds = recordShown ? new int[]{EDIT, ROAM, RECORD, FEED, WEB, ACCOUNT, EXIT} : new int[]{EDIT, ROAM, FEED, WEB, ACCOUNT, EXIT};
         LinearLayout line = null;
         int half = (ITEM_W - 6) / 2;
         for (int i = 0; i < kinds.length; i++) {
@@ -382,6 +382,7 @@ final class PetBubble {
             case EDIT: return "바로가기 편집";
             case ROAM: return host.roaming() ? "이동 멈춤" : "자유 이동";
             case RECORD: return host.recording() ? "녹화 중지" : "화면 녹화";
+            case FEED: return "밥 주기";
             case WEB: return "아이몬 웹";
             case EXIT: return "아이몬 종료";
             default: return "아이몬 계정";
