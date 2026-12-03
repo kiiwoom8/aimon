@@ -2925,6 +2925,150 @@ void secretary_page_result(UINT request, BrowserPage *page)
     free(page);
 }
 
+// ---- drop a link on her: an OLE drop target on the pet window. A link (the browser's address bar or a link, text that is a
+// web address, or an internet shortcut .url file) becomes a shortcut in the first free slot, labelled with the site's name.
+// Shortcuts are web addresses or Claude (config.c secretary_shortcut_valid, the account's slots document), so any other
+// file gets a note instead.
+typedef struct { IDropTargetVtbl *lpVtbl; } PetDrop;
+static PetDrop pet_drop;
+static BOOL drop_registered, drop_ole;
+static BOOL drop_ok;     // what is being dragged over her holds a web address
+
+static BOOL drop_link(IDataObject *data, WCHAR *url, int cch, BOOL *file_only)
+{
+    static UINT url_format;
+    FORMATETC fmt = {0, NULL, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    STGMEDIUM med;
+    BOOL found = FALSE;
+    WCHAR *p;
+    url[0] = 0;
+    if (file_only) *file_only = FALSE;
+    if (!url_format) url_format = RegisterClipboardFormatW(L"UniformResourceLocatorW");
+    fmt.cfFormat = (CLIPFORMAT)url_format;
+    if (url_format && SUCCEEDED(data->lpVtbl->GetData(data, &fmt, &med))) {
+        const WCHAR *w = (const WCHAR *)GlobalLock(med.hGlobal);
+        if (w) { lstrcpynW(url, w, cch); GlobalUnlock(med.hGlobal); }
+        ReleaseStgMedium(&med);
+    }
+    if (!url[0]) {
+        fmt.cfFormat = CF_UNICODETEXT;
+        if (SUCCEEDED(data->lpVtbl->GetData(data, &fmt, &med))) {
+            const WCHAR *w = (const WCHAR *)GlobalLock(med.hGlobal);
+            if (w) { lstrcpynW(url, w, cch); GlobalUnlock(med.hGlobal); }
+            ReleaseStgMedium(&med);
+        }
+    }
+    if (!url[0]) {
+        fmt.cfFormat = CF_HDROP;
+        if (SUCCEEDED(data->lpVtbl->GetData(data, &fmt, &med))) {
+            WCHAR file[MAX_PATH];
+            if (DragQueryFileW((HDROP)med.hGlobal, 0, file, MAX_PATH)) {
+                size_t n = wcslen(file);
+                if (n > 4 && _wcsicmp(file + n - 4, L".url") == 0)
+                    GetPrivateProfileStringW(L"InternetShortcut", L"URL", L"", url, cch, file);
+                else if (file_only) *file_only = TRUE;
+            }
+            ReleaseStgMedium(&med);
+        }
+    }
+    for (p = url; *p == L' ' || *p == L'\t' || *p == L'\r' || *p == L'\n'; ++p) {}
+    if (p != url) MoveMemory(url, p, (wcslen(p) + 1) * sizeof(WCHAR));
+    url[wcscspn(url, L" \t\r\n\"")] = 0;
+    found = (_wcsnicmp(url, L"https://", 8) == 0 && url[8]) || (_wcsnicmp(url, L"http://", 7) == 0 && url[7]);
+    return found;
+}
+
+static HRESULT STDMETHODCALLTYPE drop_query(IDropTarget *self, REFIID riid, void **out)
+{
+    if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_IDropTarget)) { *out = self; return S_OK; }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE drop_addref(IDropTarget *self) { (void)self; return 2; }
+static ULONG STDMETHODCALLTYPE drop_release(IDropTarget *self) { (void)self; return 1; }
+
+static HRESULT STDMETHODCALLTYPE drop_enter(IDropTarget *self, IDataObject *data, DWORD keys, POINTL at, DWORD *effect)
+{
+    WCHAR url[SECRETARY_TARGET_MAX];
+    (void)self; (void)keys; (void)at;
+    drop_ok = drop_link(data, url, SECRETARY_TARGET_MAX, NULL);
+    *effect = drop_ok && free_slot() >= 0 ? DROPEFFECT_LINK : DROPEFFECT_NONE;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE drop_over(IDropTarget *self, DWORD keys, POINTL at, DWORD *effect)
+{
+    (void)self; (void)keys; (void)at;
+    *effect = drop_ok && free_slot() >= 0 ? DROPEFFECT_LINK : DROPEFFECT_NONE;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE drop_leave(IDropTarget *self) { (void)self; drop_ok = FALSE; return S_OK; }
+
+static HRESULT STDMETHODCALLTYPE drop_drop(IDropTarget *self, IDataObject *data, DWORD keys, POINTL at, DWORD *effect)
+{
+    WCHAR url[SECRETARY_TARGET_MAX], message[200];
+    BrowserPage page;
+    SecretaryShortcut entry;
+    BOOL file_only = FALSE;
+    int i, slot;
+    (void)self; (void)keys; (void)at;
+    *effect = DROPEFFECT_NONE;
+    drop_ok = FALSE;
+    if (!drop_link(data, url, SECRETARY_TARGET_MAX, &file_only)) {
+        tray_balloon(L"Desktop secretary", file_only ? L"Shortcuts are web addresses (and Claude), not files. Drop a link."
+                                                      : L"Drop a web address (a link) to make a shortcut.");
+        return S_OK;
+    }
+    for (i = 0; i < SECRETARY_SLOTS; ++i)
+        if (_wcsicmp(g_cfg.secretary_shortcuts[i].target, url) == 0) {
+            _snwprintf(message, 200, L"This link is already shortcut %d.", i + 1);
+            message[199] = 0;
+            tray_balloon(L"Desktop secretary", message);
+            return S_OK;
+        }
+    ZeroMemory(&page, sizeof(page));
+    lstrcpynW(page.url, url, SECRETARY_TARGET_MAX);
+    ZeroMemory(&entry, sizeof(entry));
+    page_label(&page, entry.label, (int)(sizeof(entry.label) / sizeof(entry.label[0])));
+    lstrcpynW(entry.target, url, SECRETARY_TARGET_MAX);
+    slot = free_slot();
+    if (slot < 0) {
+        tray_balloon(L"Desktop secretary", L"All shortcut slots are full.");
+        return S_OK;
+    }
+    if (!secretary_shortcut_valid(&entry) || !secretary_save_setting(slot, &entry, 0)) {
+        tray_balloon(L"Desktop secretary", L"Could not add the shortcut.");
+        return S_OK;
+    }
+    app_config_written();
+    bubble_sound(TONE_TAP);
+    _snwprintf(message, 200, L"Added \"%ls\" as shortcut %d.", entry.label, slot + 1);
+    message[199] = 0;
+    tray_balloon(L"Desktop secretary", message);
+    *effect = DROPEFFECT_LINK;
+    return S_OK;
+}
+
+static IDropTargetVtbl drop_vtbl = {drop_query, drop_addref, drop_release, drop_enter, drop_over, drop_leave, drop_drop};
+
+static void drop_register(void)
+{
+    if (!pet || drop_registered) return;
+    if (!drop_ole) {
+        HRESULT hr = OleInitialize(NULL);
+        drop_ole = SUCCEEDED(hr);   // RPC_E_CHANGED_MODE: the thread is already something else, no drop then
+    }
+    pet_drop.lpVtbl = &drop_vtbl;
+    drop_registered = drop_ole && SUCCEEDED(RegisterDragDrop(pet, (IDropTarget *)&pet_drop));
+}
+
+static void drop_revoke(void)
+{
+    if (drop_registered && pet) RevokeDragDrop(pet);
+    drop_registered = FALSE;
+}
+
 static void finish_launch(DWORD now)
 {
     HWND foreground;
@@ -4689,6 +4833,7 @@ void secretary_shutdown(void)
     stop_frame_timer();
     resize_fx_stop();
     watch_topmost(FALSE);
+    drop_revoke();
     if (pet) DestroyWindow(pet);
     if (bubble) DestroyWindow(bubble);
     if (note) DestroyWindow(note);
@@ -4936,6 +5081,7 @@ void secretary_config_changed(void)
     if (presence_hidden) { tm_core_vanish(pet_core); core_sync_view(); }   // rebuilt while away, or not hers yet
     offscreen = presence_hidden;
     frame();
+    drop_register();
     if (!presence_hidden) ShowWindow(pet, SW_SHOWNOACTIVATE);
     start_frame_timer();
     watch_topmost(TRUE);
