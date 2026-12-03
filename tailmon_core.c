@@ -2974,6 +2974,13 @@ static void tm_species_picture(TmCore *c, DWORD now, int pinned, TmFrame *out)
         s->cur_start += 0;
         return;
     }
+    /* holding the bag (tm_core_parcel phase 1 played): the drawing on screen stays until she leaves, also when the clip
+       could not be played from where she was (an egg resting on its lie hub has no way to stand) and a loop runs on */
+    if (c->parcel == 1 && c->parcel_done && !c->dragging && !c->pressed) {
+        out->frame = s->last_frame;
+        out->mirrored = s->cur_mirror;
+        return;
+    }
     sp_desire(c, s, now, &hub, &act, &key);
     /* picked up: straight into the lift, whatever she was doing */
     if (hub == HUB_HANG && s->hub != HUB_HANG && strcmp(s->clip[s->cur].id, "grab_start")) {
@@ -3049,7 +3056,10 @@ static void tm_species_picture(TmCore *c, DWORD now, int pinned, TmFrame *out)
             s->act_key = key;
         } else {
             next = sp_loop_for(s, s->hub, sp_wants_run(c));
-            if (act >= 0 && key != s->done_key) s->done_key = key;   /* unreachable activity: skip it */
+            if (act >= 0 && key != s->done_key) {   /* unreachable activity: skip it */
+                s->done_key = key;
+                if (c->parcel && key == sp_parcel_key(c)) c->parcel_done = 1;   /* a delivery's clip counts as played */
+            }
         }
         if (next < 0) break;
         next = sp_bridge(s, next);

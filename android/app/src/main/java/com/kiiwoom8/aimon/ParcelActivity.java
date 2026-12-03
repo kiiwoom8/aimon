@@ -166,7 +166,8 @@ public final class ParcelActivity extends Activity {
         ClipData clip = ClipData.newRawUri("", uris.get(0));
         for (int i = 1; i < uris.size(); i++) clip.addItem(new ClipData.Item(uris.get(i)));
         Intent go = new Intent(this, TailmonService.class).setAction(TailmonService.PARCEL)
-                .putExtra("to", device).setClipData(clip).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                .putExtra("to", device).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        go.setClipData(clip);   // returns void: not in the chain
         ContextCompat.startForegroundService(this, go);
         finish();
     }

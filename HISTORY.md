@@ -4057,6 +4057,11 @@ to nyamo then send to wanted device, then nyamo delivers that to the device with
   block allows no props, so the bag is Kim's call); the `bag_on` / `bag_off` clips follow from it through the ruler sheets.
 - Lesson: bulk bytes never go through Apps Script (6 MB requests, 30 executions): the server signs short tickets and the VM
   holds the bytes. An exported share target must not act without a tap: any app can start it.
+- First push failed CI twice: `species_sim` with the egg pack (the egg rested on its lie hub, which has no way to stand, so the
+  core skipped the bag clip and the idle loop ran on: a skipped delivery clip now counts as played and the picture holds while
+  the bag is on), and `Intent.setClipData` chained in ParcelActivity (it returns void). Lesson: run `species_sim` on every
+  pack in packs.list as release.yml does (no argument is Nyamo alone), and check the return type of every chained Android
+  call when no compiler is at hand.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
