@@ -660,6 +660,12 @@ BOOL secretary_presence_offscreen(void);        // hidden and the walk off is ov
 void secretary_presence_recall(void);          // hers and shown, but nothing of her on a monitor: walk her back in
 DWORD *secretary_still_picture(int *width, int *height); // the shown form's standing drawing (malloc'd BGRA), or NULL
 
+// aimon_report.c: opt-in crash and performance reports to Aimon's own server (docs/SERVER.md "Operations"), sent only
+// while the account's `reports` setting is on.
+void report_start(void);                       // after zsync_start: the worker looks at the setting in 90 s, then every 6 hours
+void report_frame(void);                       // UI thread, once per painted frame (counts frame times)
+void report_queue_crash(const char *text);     // UI thread, at start: the last run crashed (kept until the account says yes)
+
 // aimon_widget.c: the summon widget, a small orb on screen while she is on another device; a press summons her here
 // (Kim 2026-12-03: "leave small modern designed widget on the screen when not on the screen"). UI thread.
 void aimon_widget_init(void);       // after secretary_init and tailmon_presence_start

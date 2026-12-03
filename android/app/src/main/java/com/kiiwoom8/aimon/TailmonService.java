@@ -264,6 +264,8 @@ public class TailmonService extends Service {
         main.post(count);
         main.postDelayed(updateCheck, 60000);
         main.postDelayed(agendaTick, 4000);
+        Reports.install(this);   // opt-in crash and frame-pacing reports: sent only while the account's reports setting is on
+        main.postDelayed(reportCheck, 90000);
 
         String last = Account.cache(this).getString("doc", null);   // offline: who had her (she shows only after a reply)
         if (last != null) try { apply(new JSONObject(last), 0); } catch (Exception ignored) {}
@@ -603,6 +605,16 @@ public class TailmonService extends Service {
             if (destroyed) return;
             net.post(() -> Updater.check(TailmonService.this, false));
             main.postDelayed(this, 3600_000L);
+        }
+    };
+
+    /** the opt-in reports (Reports.java): looks at the account's setting 90 s after start, then every 6 hours */
+    private final Runnable reportCheck = new Runnable() {
+        @Override
+        public void run() {
+            if (destroyed) return;
+            net.post(() -> Reports.send(TailmonService.this));
+            main.postDelayed(this, 6 * 3600_000L);
         }
     };
 
@@ -1181,6 +1193,7 @@ public class TailmonService extends Service {
         public void doFrame(long nanos) {
             if (!looping) return;
             if (!screenOn) { stopLoop(); return; }   // nothing is drawn on a dark screen
+            Reports.frame(nanos);   // frame pacing for the opt-in report (counts only; docs/SERVER.md "Operations")
             if (lastFrame == 0 || nanos - lastFrame >= (savingPower ? FRAME_SAVER_NS : FRAME_NS)) {
                 lastFrame = nanos;
                 tick();
@@ -1252,11 +1265,13 @@ public class TailmonService extends Service {
         if (destroyed || looping || !screenOn) return;
         looping = true;
         lastFrame = 0;
+        Reports.frameReset();
         Choreographer.getInstance().postFrameCallback(frame);
     }
 
     private void stopLoop() {
         looping = false;
+        Reports.frameReset();
         Choreographer.getInstance().removeFrameCallback(frame);
     }
 

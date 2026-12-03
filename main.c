@@ -428,6 +428,7 @@ static void run_record_start(void)
                            L"to the settings file.", crash);
                 text[255] = L'\0';
                 tray_balloon(L"Aimon crashed last time", text);
+                report_queue_crash(crash);   // sent only if the account's reports setting is on
             } else if (apart <= 30) {
                 log_always(L"main: the last run (since %hs) was ended from "
                            L"outside: it did not quit and did not crash",
@@ -1139,6 +1140,7 @@ int main(void)
     aimon_packs_start();  // the active Aimon's form, fetched on demand (docs/SPECIES.md 8)
     aimon_net_start();   // not signed in with Google: the account window asks (docs/SERVER.md)
     zsync_start();
+    report_start();       // opt-in crash and frame-time reports (aimon_report.c; off unless the account turned them on)
     tailmon_presence_start();
     aimon_widget_init();  // the summon widget while she is on another device
     update_auto_start();  // push = live: the release replaces this exe by itself when it is newer

@@ -4816,9 +4816,11 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         case WM_SECRETARY_FRAME:
             InterlockedExchange(&frame_posted, 0);
+            report_frame();
             frame();
             return 0;
         case WM_TIMER:
+            report_frame();
             frame();
             return 0;
         case WM_DISPLAYCHANGE:

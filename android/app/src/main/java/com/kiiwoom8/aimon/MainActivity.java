@@ -50,6 +50,8 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        Reports.install(this);            // opt-in crash reports (Reports.java): queued here, sent only while the account says on
+        Reports.sendLater(this, 20000);
         pendingOverlay = state != null && state.getBoolean("overlay");
         pendingUpdate = getIntent().getBooleanExtra("update", false);
         String first = pageOf(getIntent());
