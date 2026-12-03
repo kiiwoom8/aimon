@@ -311,13 +311,14 @@
             },
             "hubs": {
               "type": "object",
-              "description": "Approved hub pose drawings (tools/aimon_fit_reference.py --hub): sit, lie, hang, ready -> PNG at 1x; the stand is `reference`.",
+              "description": "Approved hub pose drawings (tools/aimon_fit_reference.py --hub): sit, lie, hang, ready, bag (standing with the courier satchel on, held during a file delivery) -> PNG at 1x; the stand is `reference`.",
               "propertyNames": {
                 "enum": [
                   "sit",
                   "lie",
                   "hang",
-                  "ready"
+                  "ready",
+                  "bag"
                 ]
               },
               "additionalProperties": {

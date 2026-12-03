@@ -58,6 +58,12 @@ class Lzms:
         self.lib.CloseCompressor(self.h)
 
 
+
+# The core's clip graph has six hubs (tailmon_core.c sp_hub); a pose that exists only in the art is packed as the hub
+# it stands on: `bag` (bag_on ends there, bag_off starts there) is the stand with the satchel, and the core holds
+# bag_on's last drawing itself until she leaves (tm_core_parcel). An older core skips a clip with an unknown hub.
+CORE_HUB = {"bag": "stand"}
+
 def premultiplied_bgra(rgba):
     a = rgba[..., 3:4].astype(np.uint16)
     rgb = (rgba[..., :3].astype(np.uint16) * a + 127) // 255
@@ -133,7 +139,8 @@ def main():
             from aimon_dense_motion import grid_ms, grid_slots
             ms = grid_ms(grid_slots(ms))   # on the refresh grid even without in-betweens
         frames.extend(premultiplied_bgra(f) for f in prepared)
-        clips.append((cid, 1 if spec["loop"] else 0, spec["from"], spec["to"], first, len(prepared), ms))
+        clips.append((cid, 1 if spec["loop"] else 0, CORE_HUB.get(spec["from"], spec["from"]),
+                      CORE_HUB.get(spec["to"], spec["to"]), first, len(prepared), ms))
     if not clips:
         sys.exit("no clip passes the checker")
     distinct = len({image_key(frame) for frame in frames})

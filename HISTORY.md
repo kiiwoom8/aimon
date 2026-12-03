@@ -4084,6 +4084,16 @@ disappeared on pc but it's not immersive. if possible, strictly take only 1 aimo
   Not checked: a real sleep and wake with the phone holding her.
 - Lesson: a device may keep showing her on a dark screen only while it can still be told she left; tie every
   "stays drawn" to the channel that would remove her (the long poll's last answer), not to the screen state.
+- **Bag clips, prepared** (docs/ANIMATION.md 5.5): clips.json gains the optional category `parcel` with `bag_on`
+  (stand -> `bag`) and `bag_off` (`bag` -> stand) and the hub pose `bag`; the schema and `aimon_fit_reference.py --hub`
+  accept it; `aimon_pack_species.py` packs `bag` as `stand` (`CORE_HUB`; the core's graph has six hubs and an older core
+  skips a clip with an unknown hub). Nyamo's plan has both 5x2 sheet prompts and her brief the `bag` pose prompt. The
+  satchel design Kim approved by asking for the clips is kept as `source/bag-design.png`; it is not the hub, because it
+  drew a larger head for its body (height / eye 6.64 against the stand's 7.25: fitted by the eyes, 8.5 % shorter, she
+  would shrink when the bag goes on), so the hub is to be a ChatGPT edit of the stand. Not done: the ChatGPT drawings
+  (this session's permission check refused uploading the drawings to chatgpt.com), so no form has the clips yet and
+  Nyamo still hops at a delivery. Checked: `aimon_anim_check.py` on both lines PASSED with the new clip standard (no form
+  is asked for the optional clips).
 
 ## 4. Complete commit log (non-merge, oldest first)
 

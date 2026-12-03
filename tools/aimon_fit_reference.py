@@ -1,7 +1,7 @@
 """Make an approved ChatGPT / Gemini render a form's reference (docs/ANIMATION.md 2, 8).
 
   python tools/aimon_fit_reference.py <render.png> assets/species/<line>/species.json <form> [--source-name NAME]
-  python tools/aimon_fit_reference.py <render.png> <species.json> <form> --hub sit|lie|hang|ready [--stand NAME]
+  python tools/aimon_fit_reference.py <render.png> <species.json> <form> --hub sit|lie|hang|ready|bag [--stand NAME]
                                      [--like OLD_HUB@4x.png]
 
 Keeps the render unchanged as art/<form>/source/<NAME>.png and writes
@@ -64,7 +64,7 @@ def main():
     ap.add_argument("species")
     ap.add_argument("form")
     ap.add_argument("--source-name", default="stand")
-    ap.add_argument("--hub", choices=["sit", "lie", "hang", "ready"])
+    ap.add_argument("--hub", choices=["sit", "lie", "hang", "ready", "bag"])
     ap.add_argument("--stand", default=None, help="the stand render's name in source/ (default: the only *stand*.png)")
     ap.add_argument("--like", default=None, help="an earlier approved 4x drawing of this hub that the render edits")
     args = ap.parse_args()

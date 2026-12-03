@@ -15,7 +15,8 @@
   "sit": "assets/species/nyamo/art/nyamo/source/sit.png",
   "lie": "assets/species/nyamo/art/nyamo/source/lie.png",
   "hang": "assets/species/nyamo/art/nyamo/source/hang.png",
-  "ready": "assets/species/nyamo/art/nyamo/source/ready.png"
+  "ready": "assets/species/nyamo/art/nyamo/source/ready.png",
+  "bag": "assets/species/nyamo/art/nyamo/source/bag.png"
  },
  "derived": {
   "idle_breath": "--breath (stand)",
@@ -435,6 +436,36 @@
    "ms": "60",
    "action": "SLOWING FROM A RUN TO A WALK (in place, no forward travel)",
    "detail": "1 exactly as cell 1: the gathered gallop pose. 2 the front paws land and brace, the body rises and slows, ears coming up. 3 a long walking step, the hind paw coming through under the body. 4 exactly as the last cell: a walking contact pose."
+  },
+  {
+   "id": "bag_on",
+   "grid": "5x2",
+   "attach": [
+    "stand",
+    "bag"
+   ],
+   "first": "stand",
+   "last": "bag",
+   "anchor": "front",
+   "scale": "ruler",
+   "ms": "110",
+   "action": "PUTTING ON HER COURIER SATCHEL (the satchel and strap of the second attached picture)",
+   "detail": "1 exactly as the first picture. 2 she glances back over her far shoulder; the satchel lies on the ground behind her, hidden by her body. 3 she reaches back and catches the strap in her mouth; only the strap and the top of the satchel show behind her back. 4 she lifts the satchel, swinging the strap up over her head. 5 the strap drops over her head onto the cream ruff. 6 the satchel swings onto her far hip. 7 she gives a little shake and the satchel bounces into place. 8 she straightens up, proud and cheerful. 9 almost still. 10 exactly as the second picture. All four paws stay planted where they are; nothing else is added."
+  },
+  {
+   "id": "bag_off",
+   "grid": "5x2",
+   "attach": [
+    "bag",
+    "stand"
+   ],
+   "first": "bag",
+   "last": "stand",
+   "anchor": "front",
+   "scale": "ruler",
+   "ms": "110",
+   "action": "TAKING OFF HER COURIER SATCHEL after delivering a file (the satchel and strap of the first attached picture)",
+   "detail": "1 exactly as the first picture. 2 she ducks her head and takes the strap in her mouth. 3 she lifts the strap over her ears, the satchel rising off her hip. 4 she swings the satchel around behind her back. 5 she sets it down on the ground behind her, hidden by her body; only the top of the strap shows. 6 she glances back at it with a happy smile. 7 she turns her head forward again; nothing of the satchel shows any more. 8 a small proud nod. 9 settling. 10 exactly as the second picture. All four paws stay planted where they are; nothing else is added."
   }
  ],
  "derived_commands": {

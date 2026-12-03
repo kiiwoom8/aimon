@@ -24,7 +24,8 @@
   "sit": "Seated, rear contact planted; the resting hub.",
   "lie": "Lying down (loaf or curled); the sleeping hub.",
   "hang": "Lifted by the scruff/hand point, feet off the ground; the held hub.",
-  "ready": "Battle stance facing the opponent; the PvP hub."
+  "ready": "Battle stance facing the opponent; the PvP hub.",
+  "bag": "Standing with the courier satchel on (a file delivery, tm_core_parcel): bag_on ends and bag_off starts here. A pose of the art, not of the core's graph: packed as stand (tools/aimon_pack_species.py CORE_HUB); the core holds bag_on's last drawing until she leaves."
  },
  "contact_modes": {
   "planted": "Every drawing keeps the pivot (ground contact) within the planted tolerance: sits, grooming, idle, reactions in place.",
@@ -37,7 +38,8 @@
   "egg": "The egg (stage 0): sits, wobbles when touched or held, hatches.",
   "life": "The pet on screen (PC and phone): the baby (stage 1) and the partner (stage 2). Battle forms need it only when they may stay on screen (the planned display item).",
   "battle": "PvP: the partner (stage 2) and every battle form (stages 3-5).",
-  "evolve": "Every form that evolves or is evolved into (the egg hatches with egg_hatch instead of evolve_out)."
+  "evolve": "Every form that evolves or is evolved into (the egg hatches with egg_hatch instead of evolve_out).",
+  "parcel": "A file delivery (docs/SERVER.md \"Parcels\"): bag_on and bag_off. Optional, in no stage's roles: a form without them hops happily (tailmon_core.c sp_parcel_clip)."
  },
  "clips": [
   {
@@ -745,6 +747,40 @@
     1600
    ],
    "note": "The new form grows out of the silhouette; pivot shared with evolve_out."
+  },
+  {
+   "id": "bag_on",
+   "category": "parcel",
+   "loop": false,
+   "from": "stand",
+   "to": "bag",
+   "contact": "planted",
+   "drawings": [
+    8,
+    24
+   ],
+   "ms": [
+    900,
+    2200
+   ],
+   "note": "She puts the courier satchel on before she carries a file to another device; the core holds the last drawing until she teleports out with it."
+  },
+  {
+   "id": "bag_off",
+   "category": "parcel",
+   "loop": false,
+   "from": "bag",
+   "to": "stand",
+   "contact": "planted",
+   "drawings": [
+    8,
+    24
+   ],
+   "ms": [
+    900,
+    2200
+   ],
+   "note": "She arrives with the satchel and takes it off: the file is delivered."
   }
  ],
  "checks": {

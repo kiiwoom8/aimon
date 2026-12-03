@@ -221,6 +221,17 @@ stop anywhere else (a different float result on another platform, a tap), the cy
 seam first; only a grab cuts in at once. Before the
 fix, a walk could end mid-stride, and the body jumped 9-15 % of its height into `walk_stop`.
 
+### 5.5 Delivery: the satchel
+
+A file delivery (docs/SERVER.md "Parcels", `tm_core_parcel`) plays `bag_on` on the sending screen and `bag_off` after
+she arrives (clips.json category `parcel`, optional: a form without them hops happily). They meet on the `bag` pose,
+the stand with the courier satchel on (`art/<form>/hubs/bag.png`, fitted with `aimon_fit_reference.py --hub bag`). The
+pose belongs to the art only: the tools treat it as a hub (head fit, seams), the pack writes it as `stand`
+(`aimon_pack_species.py` `CORE_HUB`), and the core holds `bag_on`'s last drawing until the teleport out takes her
+away with it; on arrival `bag_off` starts with the teleport in. The `bag` drawing is a ChatGPT edit of the stand (the
+satchel added, nothing else changed): a separately generated satchel design drew a larger head for its body and,
+fitted by the eyes, stood 8.5 % shorter (Nyamo's brief, hub 6).
+
 ## 6. Effects layer (battle and evolution)
 
 Effects (hit sparks, skill trails, glow) are separate sprites drawn above or below the body, aligned to the pivot,
