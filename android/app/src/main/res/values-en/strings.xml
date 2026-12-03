@@ -1,7 +1,0 @@
-<resources>
-    <string name="app_name">Aimon</string>
-    <string name="share_name">Add to Aimon shortcuts</string>
-    <string name="summon_name">Summon Aimon</string>
-    <string name="home_widget_description">Aimon: tap to summon her to this phone</string>
-    <string name="home_widget_summon">Summon to this phone</string>
-</resources>

@@ -207,18 +207,18 @@ const note = m => problems.push(m);
   }
   // the resource strings: the same names in values (ko), values-en and values-ja
   const names = p => [...read(dir + 'res/' + p + '/strings.xml').matchAll(/<string name="([a-z_]+)"(?![^>]*translatable="false")[^>]*>([^<]*)</g)].map(m => [m[1], m[2]]);
-  const ko = names('values'), en = names('values-en'), ja = names('values-ja');
-  const trans = ko.filter(([n]) => !/^(api_url|web_url)$/.test(n));
+  const en = names('values'), ko = names('values-ko'), ja = names('values-ja');
+  const trans = en.filter(([n]) => !/^(api_url|web_url)$/.test(n));
   checks++;
   for (const [n, v] of trans) {
-    const e = en.find(x => x[0] === n), j = ja.find(x => x[0] === n);
-    if (!e) note('phone res: ' + n + ' missing in values-en');
-    else if (HANGUL.test(e[1])) note('phone res: Hangul in values-en ' + n);
+    const k = ko.find(x => x[0] === n), j = ja.find(x => x[0] === n);
+    if (HANGUL.test(v)) note('phone res: Hangul in values (English) ' + n);
+    if (!k) note('phone res: ' + n + ' missing in values-ko');
+    else if (!HANGUL.test(k[1])) note('phone res: ' + n + ' in values-ko should be Korean');
     if (!j) note('phone res: ' + n + ' missing in values-ja');
-    else if (HANGUL.test(j[1])) note('phone res: Hangul in values-ja ' + n);
-    if (!HANGUL.test(v)) note('phone res: ' + n + ' in values should be Korean');
+    else if (HANGUL.test(j[1]) || !/[぀-ヿ一-鿿]/.test(j[1])) note('phone res: ' + n + ' in values-ja should be Japanese');
   }
-  for (const [n] of [...en, ...ja]) if (!ko.some(x => x[0] === n)) note('phone res: ' + n + ' only in a translation');
+  for (const [n] of [...ko, ...ja]) if (!en.some(x => x[0] === n)) note('phone res: ' + n + ' only in a translation');
   if (read(dir + 'res/layout/aimon_home_widget.xml').replace(/<!--[\s\S]*?-->/g, '').match(/android:text="[^"@][^"]*[가-힣]/)) note('phone res: Korean text left in the widget layout');
   console.log('phone rows: ' + rows.length);
 }

@@ -1,11 +1,11 @@
 <resources>
-    <!-- System-visible names (the launcher, the share sheet, the widget picker) follow the phone's language: Korean here (the default),
-         English in values-en, Japanese in values-ja. The app's own texts follow the account's language instead (Tx.java, docs/I18N.md). -->
-    <string name="app_name">아이몬</string>
-    <string name="share_name">아이몬 바로가기에 추가</string>
-    <string name="summon_name">아이몬 소환</string>
-    <string name="home_widget_description">아이몬: 탭하면 이 폰으로 소환</string>
-    <string name="home_widget_summon">이 폰으로 소환</string>
+    <!-- System-visible names (the launcher, the share sheet, the widget picker) follow the phone's language: English here (the default, also for any other language),
+         Korean in values-ko, Japanese in values-ja. The app's own texts follow the account's language instead (Tx.java, docs/I18N.md). -->
+    <string name="app_name">Aimon</string>
+    <string name="share_name">Add to Aimon shortcuts</string>
+    <string name="summon_name">Summon Aimon</string>
+    <string name="home_widget_description">Aimon: tap to summon her to this phone</string>
+    <string name="home_widget_summon">Summon to this phone</string>
     <string name="api_url" translatable="false">https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec</string>
     <!-- the web page on its own host (the Oracle VM, docs/SERVER.md "The web page"); the app shows it -->
     <string name="web_url" translatable="false">https://aimon-132-145-120-208.sslip.io/</string>

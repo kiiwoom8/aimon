@@ -44,6 +44,8 @@ Config    g_cfg;
 HWND      g_main_wnd;
 HINSTANCE g_hinst;
 
+void zsync_config_changed(void) {}
+
 void app_log(const WCHAR *fmt, ...)
 {
     WCHAR   buf[1024];

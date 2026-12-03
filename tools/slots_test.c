@@ -20,6 +20,7 @@ HINSTANCE g_hinst;
 void app_log(const WCHAR *fmt, ...) { (void)fmt; }
 void tray_balloon(const WCHAR *title, const WCHAR *text) { (void)title; (void)text; }
 void tray_update(void) {}
+void zsync_config_changed(void) {}
 UINT dpi_for_monitor(HMONITOR mon) { (void)mon; return 96; }
 HICON app_load_icon(int cx, int cy) { (void)cx; (void)cy; return NULL; }
 
