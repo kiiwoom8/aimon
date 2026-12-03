@@ -25,10 +25,19 @@
 // document m-<device> when it changes (and every 10 minutes), and a web command
 // arrives as c-<device> through the long poll and runs as tray_remote_command.
 //
+// The relay (web/relay.py, docs/SERVER.md "Relay", 2026-12-03): a fast lane beside this server. Every call here takes
+// 1.2-1.7 s from Korea, and a summon chains about three of them, so the devices also tell each other what they do
+// through the relay, on the same host as the web page: `summon` (someone asked for her at device `to`), `gone` (the
+// holder has just hidden her) and `cancel`. The holder walks off at once on a `summon`, the target shows her at once on
+// the holder's `gone`, and this server's answers only confirm. This server stays the authority: the relay never makes a
+// device show her without a `gone` from the device it knew as her holder (or a presence that said nobody has her), and
+// a device that hid for a summon shows her again only through its own renew after TP_HOLD_MS. No secret yet, relay
+// down, an old build on the other side: everything works as before, through this server alone.
+//
 // Threads: a command worker (claims, renews, sends, gets) with a small queue, a
-// `wait` long-poll thread (aborted at shutdown by closing its WinINet handles) and
-// an input poll thread (GetLastInputInfo once a second). HTTP never runs on the UI
-// thread; results come back as WM_APP_TAILMON_DONE and every secretary_presence_*
+// `wait` long-poll thread (aborted at shutdown by closing its WinINet handles), a relay `wait` thread and a relay send
+// thread (each with its own kept-alive connection) and an input poll thread (GetLastInputInfo once a second). HTTP never
+// runs on the UI thread; results come back as WM_APP_TAILMON_DONE and every secretary_presence_*
 // call happens there. Every error degrades to hiding her (fail closed).
 #include "common.h"
 #include "version.h"
@@ -62,11 +71,20 @@
 #define TP_MENU_BEAT_MS (10 * 60 * 1000) // and published at least this often (the web's "seen")
 #define TP_FORM_MS      (5 * 60 * 1000)  // re-read the active form this often (an egg hatches or a baby evolves as exp grows)
 #define TP_QUEUE        16
+#define TP_RELAY_WAIT_MS   25000   // the relay's longest wait
+#define TP_RELAY_HTTP_MS   35000   // HTTP timeout of a relay `wait`
+#define TP_RELAY_SEND_MS   6000    // HTTP timeout of a relay send
+#define TP_RELAY_MAX_AGE   30000   // a relay message older than this (by the relay's clock) is ignored
+#define TP_RELAY_WARM_MS   50000   // the send connection is kept warm this often (the relay closes an idle one after 5 min)
+#define TP_RELAY_Q         8
+#define TP_HOLD_MS         15000   // hidden for a relay `summon`: shown again only through a renew after this long
+#define TP_RELAY_SEEN      32
 
 
 enum { TP_CMD_CLAIM = 1, TP_CMD_RENEW, TP_CMD_SEND, TP_CMD_GET, TP_CMD_SUMMON, TP_CMD_RELEASE, TP_CMD_PUT, TP_CMD_PARK };
 enum { TP_RES_GET = 1, TP_RES_CLAIM, TP_RES_RENEW, TP_RES_SEND, TP_RES_TICK, TP_RES_SLOTS, TP_RES_SUMMON,
-       TP_RES_RELEASE, TP_RES_PUT, TP_RES_COMMAND, TP_RES_FORM, TP_RES_PARK };
+       TP_RES_RELEASE, TP_RES_PUT, TP_RES_COMMAND, TP_RES_FORM, TP_RES_PARK, TP_RES_RELAY };
+enum { TP_RM_SUMMON = 1, TP_RM_GONE, TP_RM_CANCEL };
 // TP_RES_TICK carries no document; the UI thread answers it with `presence`.
 // TP_RES_SLOTS: the account's 바로가기 changed on the server; zsync_kick.
 // TP_RES_PUT: the menu document was stored (or not); TP_RES_COMMAND: a web command (item).
@@ -87,6 +105,9 @@ typedef struct {
     BOOL released, clear, parked;
     DWORD sent;             // GetTickCount when the request went out (the lease counts from there)
     int item;               // TP_RES_COMMAND
+    int rt;                 // TP_RES_RELAY: TP_RM_*; seq = the presence seq the sender knew
+    BOOL rparked;
+    char rby[TP_OWNER_MAX], rto[TP_OWNER_MAX], rk[40], rre[40];   // sender, target, nonce, the summon's nonce a gone / cancel answers
 } TpResult;
 
 typedef struct {
@@ -159,6 +180,22 @@ static long long  g_doc_now = 0;           // server time of the last applied do
 static char       g_doc_state[TP_STATE_MAX + 1]; // the last doc's state (an arrival ahead of the claim continues from it)
 static BOOL       g_doc_has_state;
 
+// The relay (see the top). All UI thread unless noted.
+static char       g_known_dev[TP_OWNER_MAX];   // the last doc: the device that may still show her (its owner, or `from` when it is this PC)
+static BOOL       g_known_free;            // ... and the last doc said nobody shows her (nobody's, parked, or a lapsed lease)
+static BOOL       g_prov;                  // shown on a relay `gone` ahead of the server: until a doc confirms her or g_pending_until
+static long long  g_prov_base;             // the presence seq she was shown on: a long-poll doc that is not newer is stale
+static char       g_prov_from[TP_OWNER_MAX]; // the device whose `gone` showed her
+static DWORD      g_hold_until;            // hidden for a relay `summon` until this tick (0 = none): no arrival from a renew meanwhile
+static char       g_hold_to[TP_OWNER_MAX]; // ... for this device
+static char       g_seen[TP_RELAY_SEEN][96]; // relay messages already accepted (sender/nonce), a ring
+static int        g_seen_n;
+static char       g_sum_k[40];             // the nonce of this PC's last relay summon (a `gone` and a `cancel` answer it)
+static char       g_cancelled[4][40];      // summons of this PC that failed: a `gone` that answers one arrived too late and is ignored
+static int        g_cancelled_n;
+static char       g_hold_re[40];           // the summon this PC is hidden for
+static char       g_relay[65];             // the account's relay channel (the bearer secret), guarded by g_key_cs; "" = not known
+
 // Worker wake-ups and the shared key (written by the UI thread only).
 static CRITICAL_SECTION g_key_cs;
 static BOOL       g_shared_active;
@@ -172,12 +209,19 @@ static HANDLE     g_cmd_ev;                // auto-reset: a command is queued
 static HANDLE     g_stop_ev;               // manual-reset: shutting down
 static volatile LONG g_stopping;
 
-static HANDLE     g_cmd_thread, g_wait_thread, g_poll_thread;
+static HANDLE     g_cmd_thread, g_wait_thread, g_poll_thread, g_rwait_thread, g_rsend_thread;
+
+// The relay's send queue: ready JSON bodies (they hold the secret: wiped after use).
+static CRITICAL_SECTION g_rq_cs;
+static char      *g_rq[TP_RELAY_Q];
+static int        g_rqhead, g_rqtail, g_rqcount;
+static HANDLE     g_rs_ev;                 // auto-reset: a relay message is queued
 
 // WinINet handles that a shutdown may close from another thread to abort.
 static CRITICAL_SECTION g_h_cs;
 static BOOL       g_h_stop;
 static TpHandles  g_ch, g_wh;
+static TpHandles  g_rwh, g_rsh, g_rzh;     // relay wait connection, relay send connection, the relay thread's whoami
 
 static void wipe(void *p, size_t n)
 {
@@ -430,6 +474,7 @@ static BOOL read_key(char *out, int cch)
 static void set_shared(BOOL active, const char *key)
 {
     EnterCriticalSection(&g_key_cs);
+    if (!active || !key || strcmp(g_shared_key, key) != 0) wipe(g_relay, sizeof(g_relay));   // another account: another channel
     if (active && key) {
         char *colon;
         snprintf(g_shared_key, sizeof(g_shared_key), "%s", key);
@@ -871,6 +916,309 @@ static DWORD WINAPI wait_worker(LPVOID param)
 }
 
 // ---------------------------------------------------------------------------
+// The relay: kept-alive HTTPS connections to /relay/ on the web page's host (web/relay.py). Two connections: the long
+// `wait` (one thread) and the sends (another), so a send never queues behind a poll. Both are aborted at shutdown
+// like the others; every failure is quiet and means only "no fast lane now".
+
+static void rdrop(TpHandles *h)
+{
+    HINTERNET net, con;
+    EnterCriticalSection(&g_h_cs);
+    net = h->net;
+    con = h->con;
+    h->net = h->con = NULL;
+    LeaveCriticalSection(&g_h_cs);
+    if (con) InternetCloseHandle(con);
+    if (net) InternetCloseHandle(net);
+}
+
+static BOOL rconnect(TpHandles *h, int timeout_ms, HINTERNET *pcon, char *why, int cch)
+{
+    DWORD timeout = (DWORD)timeout_ms;
+    HINTERNET net = InternetOpenW(L"Aimon/" VIM_VERSION_STR, INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0), con;
+
+    if (!net) { snprintf(why, cch, "InternetOpen %lu", GetLastError()); return FALSE; }
+    if (!h_reg(h, 0, net)) { snprintf(why, cch, "stopping"); return FALSE; }
+    InternetSetOptionW(net, INTERNET_OPTION_CONNECT_TIMEOUT, &timeout, sizeof(timeout));
+    InternetSetOptionW(net, INTERNET_OPTION_SEND_TIMEOUT, &timeout, sizeof(timeout));
+    InternetSetOptionW(net, INTERNET_OPTION_RECEIVE_TIMEOUT, &timeout, sizeof(timeout));
+    con = InternetConnectW(net, AIMON_WEB_HOST, INTERNET_DEFAULT_HTTPS_PORT, NULL, NULL, INTERNET_SERVICE_HTTP, 0, 0);
+    if (!con) {
+        snprintf(why, cch, "connect %lu", GetLastError());
+        h_unreg(h, 0, net);
+        return FALSE;
+    }
+    if (!h_reg(h, 1, con)) { snprintf(why, cch, "stopping"); h_unreg(h, 0, net); return FALSE; }
+    *pcon = con;
+    return TRUE;
+}
+
+// One POST to the relay on the connection `h` keeps (opened on first use, kept for the next call: no new TLS handshake).
+// A reused connection the other side closed meanwhile is opened again once at once. Returns the malloc'd answer or NULL.
+static char *rpost(TpHandles *h, int timeout_ms, const WCHAR *path, const char *body, char *why, int cch)
+{
+    int attempt;
+
+    for (attempt = 0; attempt < 2; ++attempt) {
+        HINTERNET con = NULL, req = NULL;
+        DWORD status = 0, len = sizeof(status);
+        BOOL reused;
+        Buf out = {0};
+        char chunk[4096];
+
+        why[0] = 0;
+        EnterCriticalSection(&g_h_cs);
+        con = h->net ? h->con : NULL;
+        LeaveCriticalSection(&g_h_cs);
+        reused = con != NULL;
+        if (!reused) {
+            rdrop(h);
+            if (!rconnect(h, timeout_ms, &con, why, cch)) return NULL;
+        }
+        req = HttpOpenRequestW(con, L"POST", path, NULL, NULL, NULL,
+                               INTERNET_FLAG_SECURE | INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE |
+                                   INTERNET_FLAG_PRAGMA_NOCACHE | INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI |
+                                   INTERNET_FLAG_KEEP_CONNECTION,
+                               0);
+        if (!req) {
+            snprintf(why, cch, "request %lu", GetLastError());
+        } else if (!h_reg(h, 2, req)) {
+            snprintf(why, cch, "stopping");
+            req = NULL;
+        } else if (!HttpSendRequestW(req, L"Content-Type: text/plain;charset=utf-8\r\n", (DWORD)-1,
+                                     (LPVOID)body, (DWORD)strlen(body))) {
+            snprintf(why, cch, "send %lu", GetLastError());
+        } else {
+            if (!HttpQueryInfoW(req, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &status, &len, NULL)) status = 0;
+            if (status != 200) {
+                snprintf(why, cch, "HTTP %lu", status);
+            } else {
+                for (;;) {
+                    DWORD got = 0;
+                    if (!InternetReadFile(req, chunk, sizeof(chunk), &got)) { snprintf(why, cch, "read %lu", GetLastError()); break; }
+                    if (got == 0) break;
+                    if (out.len + got > 65536) { snprintf(why, cch, "answer too large"); break; }
+                    buf_add(&out, chunk, got);
+                }
+            }
+        }
+        h_unreg(h, 2, req);
+        if (!why[0] && !out.failed && out.p) return out.p;
+        free(out.p);
+        rdrop(h);   // whatever went wrong, the next call starts a fresh connection
+        if (!reused || stopping()) return NULL;
+        // the kept connection was stale: once more on a new one
+    }
+    return NULL;
+}
+
+static BOOL relay_secret_get(char *out)   // out[65]
+{
+    BOOL ok;
+    EnterCriticalSection(&g_key_cs);
+    ok = g_shared_active && g_relay[0] != 0;
+    snprintf(out, 65, "%s", ok ? g_relay : "");
+    LeaveCriticalSection(&g_key_cs);
+    return ok;
+}
+
+static BOOL is_hex64(const char *s)
+{
+    int i;
+    if (!s || strlen(s) != 64) return FALSE;
+    for (i = 0; i < 64; ++i)
+        if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f'))) return FALSE;
+    return TRUE;
+}
+
+// The channel comes from `whoami` (`relay`). FALSE: not now (offline, an old server without it).
+static BOOL relay_fetch_secret(void)
+{
+    char key[TP_KEY_MAX], why[192], chan[80], *resp;
+    Buf body = {0}, tmp = {0};
+    const char *v, *p;
+    BOOL ok = FALSE;
+
+    if (!get_shared(key, sizeof(key))) { wipe(key, sizeof(key)); return FALSE; }
+    buf_str(&body, "{\"fn\":\"whoami\",\"args\":[],\"t\":");
+    buf_json(&body, key);
+    buf_str(&body, "}");
+    wipe(key, sizeof(key));
+    resp = body.failed ? NULL : zpost(body.p, TP_CMD_TIMEOUT, &g_rzh, why, sizeof(why));
+    if (body.p) wipe(body.p, body.len);
+    free(body.p);
+    if (!resp) return FALSE;
+    v = zresult(resp, why, sizeof(why));
+    p = v ? jfind(v, "relay") : NULL;
+    if (p && *p == '"' && jstr(p, &tmp) && tmp.p && is_hex64(tmp.p)) {
+        snprintf(chan, sizeof(chan), "%s", tmp.p);
+        EnterCriticalSection(&g_key_cs);
+        if (g_shared_active) { snprintf(g_relay, sizeof(g_relay), "%s", chan); ok = TRUE; }
+        LeaveCriticalSection(&g_key_cs);
+        wipe(chan, sizeof(chan));
+    }
+    wipe(resp, strlen(resp));
+    free(resp);
+    if (tmp.p) wipe(tmp.p, tmp.len);
+    free(tmp.p);
+    return ok;
+}
+
+static BOOL jget_str(const char *obj, const char *key, char *out, int cch)
+{
+    Buf tmp = {0};
+    const char *p = jfind(obj, key);
+    BOOL ok = FALSE;
+    out[0] = 0;
+    if (p && *p == '"' && jstr(p, &tmp) && tmp.p) { snprintf(out, cch, "%s", tmp.p); ok = TRUE; }
+    free(tmp.p);
+    return ok;
+}
+
+// One relay answer's messages go to the UI thread, one result each. Returns the answer's `last` (-1: bad answer).
+static long long relay_read(const char *resp)
+{
+    const char *p = jfind(resp, "msgs"), *ok = jfind(resp, "ok");
+    long long last = parse_ll(jfind(resp, "last")), now = parse_ll(jfind(resp, "now"));
+
+    if (!ok || strncmp(ok, "true", 4) != 0 || !jfind(resp, "last")) return -1;
+    if (!p || *p != '[') return last;
+    for (p = jws(p + 1); p && *p == '{'; p = jws(p)) {
+        const char *next = jskip(p);
+        char t[16];
+        TpResult *r;
+        long long at = parse_ll(jfind(p, "at"));
+
+        if (!next) break;
+        if (jget_str(p, "t", t, sizeof(t)) && (!now || !at || now - at <= TP_RELAY_MAX_AGE) &&
+            (r = (TpResult *)calloc(1, sizeof(TpResult))) != NULL) {
+            const char *pk = jfind(p, "parked");
+            r->kind = TP_RES_RELAY;
+            r->ok = TRUE;
+            r->rt = strcmp(t, "summon") == 0 ? TP_RM_SUMMON : strcmp(t, "gone") == 0 ? TP_RM_GONE :
+                    strcmp(t, "cancel") == 0 ? TP_RM_CANCEL : 0;
+            jget_str(p, "by", r->rby, sizeof(r->rby));
+            jget_str(p, "to", r->rto, sizeof(r->rto));
+            jget_str(p, "k", r->rk, sizeof(r->rk));
+            jget_str(p, "re", r->rre, sizeof(r->rre));
+            r->seq = parse_ll(jfind(p, "seq"));
+            r->rparked = pk && strncmp(pk, "true", 4) == 0;
+            if (r->rt == 0 || !r->rby[0] || !r->rk[0] || !g_main_wnd || !PostMessageW(g_main_wnd, WM_APP_TAILMON_DONE, 0, (LPARAM)r))
+                free(r);
+        }
+        p = jws(next);
+        if (p && *p == ',') p = jws(p + 1);
+    }
+    return last;
+}
+
+// The relay's long poll. `after` -1 asks only for the channel's latest id; then each answer carries what came after the
+// last one seen. Reconnects with a growing pause (1, 2, 4 ... 30 s) while the relay or the network fails.
+static DWORD WINAPI relay_wait_worker(LPVOID param)
+{
+    long long after = -1;
+    DWORD backoff = 1000;
+    (void)param;
+
+    while (!stopping()) {
+        char key[TP_KEY_MAX], chan[65], now_chan[65], why[192], *resp;
+        Buf body = {0};
+        long long last;
+        BOOL fail = FALSE, same;
+
+        if (!get_shared(key, sizeof(key))) {
+            wipe(key, sizeof(key));
+            WaitForSingleObject(g_stop_ev, 3000);
+            after = -1;
+            continue;
+        }
+        wipe(key, sizeof(key));
+        if (!relay_secret_get(chan)) {
+            if (relay_fetch_secret()) { backoff = 1000; }
+            else {
+                if (stopping()) break;
+                WaitForSingleObject(g_stop_ev, backoff);
+                backoff = backoff >= 30000 ? 30000 : backoff * 2;
+            }
+            after = -1;
+            continue;
+        }
+        buf_str(&body, "{\"ch\":");
+        buf_json(&body, chan);
+        buf_str(&body, ",\"after\":");
+        buf_num(&body, after);
+        buf_str(&body, ",\"ms\":");
+        buf_num(&body, after < 0 ? 0 : TP_RELAY_WAIT_MS);
+        buf_str(&body, "}");
+        resp = body.failed ? NULL : rpost(&g_rwh, TP_RELAY_HTTP_MS, L"/relay/wait", body.p, why, sizeof(why));
+        if (body.p) wipe(body.p, body.len);
+        free(body.p);
+        if (stopping()) { free(resp); break; }
+        same = relay_secret_get(now_chan) && strcmp(now_chan, chan) == 0;
+        if (resp && !same) {
+            after = -1;   // the account changed under the poll: its answer is not ours
+        } else if (resp && (last = relay_read(resp)) >= 0) {
+            after = last;
+            backoff = 1000;
+        } else {
+            fail = TRUE;
+        }
+        wipe(chan, sizeof(chan));
+        wipe(now_chan, sizeof(now_chan));
+        free(resp);
+        if (fail) {
+            after = -1;
+            WaitForSingleObject(g_stop_ev, backoff);
+            backoff = backoff >= 30000 ? 30000 : backoff * 2;
+        }
+    }
+    return 0;
+}
+
+// Sends: bodies queued by the UI thread, posted here. The connection is opened before the first message is needed and
+// asked a harmless `wait` (after -1) now and then, so a summon never pays for a TLS handshake. A failed send is not
+// retried (the message would be stale): the server's own answers carry the summon anyway.
+static DWORD WINAPI relay_send_worker(LPVOID param)
+{
+    DWORD gap = 1500;   // until the next warm-up: 1.5 s at first, 50 s while it works, longer while it fails
+    (void)param;
+
+    while (!stopping()) {
+        char *body = NULL, chan[65], why[192], *resp;
+
+        EnterCriticalSection(&g_rq_cs);
+        if (g_rqcount > 0) {
+            body = g_rq[g_rqhead];
+            g_rq[g_rqhead] = NULL;
+            g_rqhead = (g_rqhead + 1) % TP_RELAY_Q;
+            --g_rqcount;
+        }
+        LeaveCriticalSection(&g_rq_cs);
+        if (!body) {
+            Buf warm = {0};
+            if (WaitForSingleObject(g_rs_ev, gap) != WAIT_TIMEOUT || stopping()) continue;
+            if (!relay_secret_get(chan)) { gap = 1500; continue; }
+            buf_str(&warm, "{\"ch\":");
+            buf_json(&warm, chan);
+            buf_str(&warm, ",\"after\":-1}");
+            wipe(chan, sizeof(chan));
+            resp = warm.failed ? NULL : rpost(&g_rsh, TP_RELAY_SEND_MS, L"/relay/wait", warm.p, why, sizeof(why));
+            if (warm.p) wipe(warm.p, warm.len);
+            free(warm.p);
+            gap = resp ? TP_RELAY_WARM_MS : gap >= 30000 ? 30000 : gap * 2;
+            free(resp);
+            continue;
+        }
+        resp = rpost(&g_rsh, TP_RELAY_SEND_MS, L"/relay/send", body, why, sizeof(why));
+        wipe(body, strlen(body));
+        free(body);
+        if (resp) gap = TP_RELAY_WARM_MS;
+        free(resp);
+    }
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
 // Input poll: the first real input after >= 5 minutes idle
 
 static DWORD WINAPI poll_worker(LPVOID param)
@@ -958,6 +1306,173 @@ static void show_ahead(BOOL fresh)
     tailmon_presence_menu_changed();
 }
 
+// ---------------------------------------------------------------------------
+// The relay, UI thread (see the top of this file)
+
+static const char *const RELAY_T[] = {"", "summon", "gone", "cancel"};
+
+static void relay_nonce(char *out, int cch)
+{
+    static LONG ctr;
+    LARGE_INTEGER q;
+    QueryPerformanceCounter(&q);
+    snprintf(out, cch, "%08lx%08lx%04lx", (unsigned long)q.LowPart, (unsigned long)GetTickCount(),
+             (unsigned long)InterlockedIncrement(&ctr) & 0xFFFFul);
+}
+
+// Queues one message for the relay: {t, to?, by = this PC, k = a nonce (also given back in kout), seq = the presence seq this
+// PC knows, re? = the nonce of the summon a `gone` / `cancel` answers, parked?}.
+// Dropped quietly without a channel secret (not known yet, an old server) or a full queue.
+static void relay_send(int type, const char *to, BOOL parked, const char *re, char *kout)
+{
+    char chan[65], k[40];
+    Buf b = {0};
+    BOOL queued = FALSE;
+
+    if (kout) kout[0] = 0;
+    if (!g_inited || !g_active || type < TP_RM_SUMMON || type > TP_RM_CANCEL || !relay_secret_get(chan)) return;
+    relay_nonce(k, sizeof(k));
+    if (kout) snprintf(kout, 40, "%s", k);
+    buf_str(&b, "{\"ch\":");
+    buf_json(&b, chan);
+    buf_str(&b, ",\"m\":{\"t\":");
+    buf_json(&b, RELAY_T[type]);
+    if (to && to[0]) { buf_str(&b, ",\"to\":"); buf_json(&b, to); }
+    buf_str(&b, ",\"by\":");
+    buf_json(&b, g_me);
+    buf_str(&b, ",\"k\":");
+    buf_json(&b, k);
+    buf_str(&b, ",\"seq\":");
+    buf_num(&b, g_seq);
+    if (re && re[0]) { buf_str(&b, ",\"re\":"); buf_json(&b, re); }
+    if (parked) buf_str(&b, ",\"parked\":true");
+    buf_str(&b, "}}");
+    wipe(chan, sizeof(chan));
+    if (!b.failed && b.p) {
+        EnterCriticalSection(&g_rq_cs);
+        if (g_rqcount < TP_RELAY_Q) {
+            g_rq[g_rqtail] = b.p;
+            g_rqtail = (g_rqtail + 1) % TP_RELAY_Q;
+            ++g_rqcount;
+            queued = TRUE;
+        }
+        LeaveCriticalSection(&g_rq_cs);
+    }
+    if (queued) { if (g_rs_ev) SetEvent(g_rs_ev); }
+    else if (b.p) { wipe(b.p, b.len); free(b.p); }
+}
+
+// Hidden for a relay `summon` and waiting for this server to move her: no arrival from a renew until TP_HOLD_MS is over.
+static BOOL hold_active(void)
+{
+    if (!g_hold_until) return FALSE;
+    if ((long)(GetTickCount() - g_hold_until) >= 0) { g_hold_until = 0; return FALSE; }
+    return TRUE;
+}
+
+// A relay message is accepted once: its sender and nonce go into a ring of the last TP_RELAY_SEEN.
+static BOOL relay_seen_add(const TpResult *r)
+{
+    char id[96];
+    int i;
+    snprintf(id, sizeof(id), "%s/%s", r->rby, r->rk);
+    for (i = 0; i < TP_RELAY_SEEN; ++i)
+        if (strcmp(g_seen[i], id) == 0) return FALSE;
+    snprintf(g_seen[g_seen_n], sizeof(g_seen[0]), "%s", id);
+    g_seen_n = (g_seen_n + 1) % TP_RELAY_SEEN;
+    return TRUE;
+}
+
+// She shows here at once on the holder's word (`gone`), continuing from the last known state, ahead of this server's
+// answer. It becomes normal when a presence names this PC and says clear; a stale answer (g_prov_base) is ignored
+// meanwhile and a missing confirmation hides her again after TP_PENDING_MS (the timer: no confirmed lease).
+static void relay_show(const char *from)
+{
+    if (!secretary_presence_hidden()) return;
+    g_prov = TRUE;
+    g_prov_base = g_seq;
+    snprintf(g_prov_from, sizeof(g_prov_from), "%s", from);
+    g_pending_until = GetTickCount() + TP_PENDING_MS;
+    g_hold_until = 0;
+    app_log(L"tailmon: %hs says she is gone, showing her ahead of the server", from);
+    secretary_presence_arrive(g_doc_has_state ? g_doc_state : NULL, TRUE);
+    tailmon_presence_menu_changed();
+}
+
+// A summon of this PC that failed at the server: its `gone`, if it is still on its way, must not show her.
+static BOOL summon_cancelled(const char *re)
+{
+    int i;
+    for (i = 0; re && re[0] && i < 4; ++i)
+        if (strcmp(g_cancelled[i], re) == 0) return TRUE;
+    return FALSE;
+}
+
+static void relay_cancel_own(void)
+{
+    if (g_sum_k[0]) {
+        snprintf(g_cancelled[g_cancelled_n], sizeof(g_cancelled[0]), "%s", g_sum_k);
+        g_cancelled_n = (g_cancelled_n + 1) % 4;
+    }
+    relay_send(TP_RM_CANCEL, g_me, FALSE, g_sum_k, NULL);
+}
+
+static void relay_on_msg(const TpResult *r)
+{
+    BOOL from_known, free_known;
+    LASTINPUTINFO lii = {sizeof(lii), 0};
+
+    if (!g_active || !g_got_reply || !r->rby[0] || strcmp(r->rby, g_me) == 0) return;
+    if (!relay_seen_add(r)) return;
+    switch (r->rt) {
+    case TP_RM_SUMMON:
+        // She is shown here and someone asked for her at another device of the account: walk off now, tell the target,
+        // and stay hidden until this server moves her (its answer reaches this PC's long poll) or TP_HOLD_MS is over.
+        if (!g_owner || secretary_presence_hidden() || !r->rto[0] || strcmp(r->rto, g_me) == 0 || r->seq < g_seq) break;
+        app_log(L"tailmon: %hs asked for her at %hs, leaving now", r->rby, r->rto);
+        g_hold_until = (GetTickCount() + TP_HOLD_MS) | 1;
+        snprintf(g_hold_to, sizeof(g_hold_to), "%s", r->rto);
+        snprintf(g_hold_re, sizeof(g_hold_re), "%s", r->rk);
+        g_pending_until = GetTickCount();
+        g_prov = FALSE;
+        secretary_presence_leave(TRUE);
+        tailmon_presence_menu_changed();
+        relay_send(TP_RM_GONE, r->rto, FALSE, r->rk, NULL);
+        break;
+    case TP_RM_GONE:
+        // Only the device last known as her holder (or anyone when she was nobody's) may say she is gone, and not
+        // about a presence older than the one this PC knows (one older when this PC is already named: the summon
+        // that named it made the next seq).
+        from_known = g_known_dev[0] && strcmp(g_known_dev, r->rby) == 0;
+        free_known = !g_owner && g_known_free;
+        if (!secretary_presence_hidden() || r->seq < g_seq - (g_owner ? 1 : 0) || !(from_known || free_known)) break;
+        if (r->rparked) {
+            // a holder went dark (sleep, lock, display off, phone screen off): a PC in use takes her at once, as it
+            // does for a parked holder it learns of from the server (the `wake` claim confirms or sends her back)
+            if (g_owner || input_session_away() || !GetLastInputInfo(&lii) || GetTickCount() - lii.dwTime >= 60000) break;
+            InterlockedExchange(&g_takeable, 1);
+            relay_show(r->rby);
+            enqueue(TP_CMD_CLAIM, "wake", 0);
+        } else if (r->rto[0] && strcmp(r->rto, g_me) == 0 && !summon_cancelled(r->rre)) {
+            relay_show(r->rby);
+        }
+        break;
+    case TP_RM_CANCEL:
+        // the summon failed at the server: shown again through the normal path, a renew that confirms her
+        if (g_hold_until && (r->rre[0] ? strcmp(r->rre, g_hold_re) == 0 : strcmp(r->rto, g_hold_to) == 0)) {
+            g_hold_until = 0;
+            app_log(L"tailmon: the summon was cancelled, confirming her here");
+            if (g_owner && !g_parked && !g_renew_busy && enqueue(TP_CMD_RENEW, "", g_seq)) {
+                g_renew_busy = TRUE;
+                g_last_renew = GetTickCount();
+            }
+        }
+        break;
+    default:
+        break;
+    }
+}
+
 static void apply_doc(TpResult *r, const char *where)
 {
     BOOL owner_me = r->has_owner && strcmp(r->owner, g_me) == 0;
@@ -970,6 +1485,10 @@ static void apply_doc(TpResult *r, const char *where)
 
     // an answer the server wrote before the last applied one (a long poll and a claim crossing) is old news
     if (r->nowms > 0 && r->nowms < g_doc_now) return;
+    // shown on a relay word ahead of the server: a long-poll answer that is not newer than the presence she was shown
+    // on and still names the holder is older than the summon, not a refusal
+    if (g_prov && (long)(GetTickCount() - g_pending_until) >= 0) g_prov = FALSE;
+    if (g_prov && r->kind == TP_RES_GET && !owner_me && (r->seq < g_prov_base || (r->seq == g_prov_base && !free_doc))) return;
     if (r->nowms > 0) g_doc_now = r->nowms;
     InterlockedExchange(&g_takeable, g_active && (owner_me ? r->parked : free_doc));
     if (!owner_me) {
@@ -977,6 +1496,13 @@ static void apply_doc(TpResult *r, const char *where)
         if (r->has_state) memcpy(g_doc_state, r->state, sizeof(g_doc_state));
     }
     g_got_reply = TRUE;
+    if (owner_me) {   // the device that may still show her: from while she is not clear, else the owner (the relay's `gone` is believed from it)
+        snprintf(g_known_dev, sizeof(g_known_dev), "%s", r->has_from && !r->clear ? r->from : "");
+        g_known_free = FALSE;
+    } else {
+        snprintf(g_known_dev, sizeof(g_known_dev), "%s", r->has_owner ? r->owner : "");
+        g_known_free = free_doc;
+    }
     if (g_boot_pending) g_boot_pending = FALSE;
     g_last_ok = GetTickCount();
     if (r->kind == TP_RES_CLAIM || r->kind == TP_RES_SEND || r->kind == TP_RES_SUMMON) g_last_renew = g_last_ok;
@@ -1010,11 +1536,24 @@ static void apply_doc(TpResult *r, const char *where)
         g_other_known = FALSE;
         g_other_expire = 0;
         g_clear = r->clear;
+        if (g_prov && r->seq > g_prov_base) {
+            if (r->clear) {
+                g_prov = FALSE;   // confirmed: the holder released her
+            } else if (!secretary_presence_hidden() && r->has_from && strcmp(r->from, g_prov_from) != 0) {
+                // she was shown on the word of one device while this server waits for another to let her go
+                app_log(L"tailmon: shown on %hs's word, but the server waits for %hs: hiding", g_prov_from, r->from);
+                g_prov = FALSE;
+                g_pending_until = GetTickCount();
+                secretary_presence_leave(TRUE);
+                tailmon_presence_menu_changed();
+                return;
+            }
+        }
         if (left > 0) {
             g_valid = TRUE;
             g_valid_until = r->sent + (DWORD)(left > 0x7FFFFFFF ? 0x7FFFFFFF : left);
         }
-        if (g_clear && g_valid && (long)(GetTickCount() - g_valid_until) < 0 && secretary_presence_hidden()) {
+        if (g_clear && g_valid && (long)(GetTickCount() - g_valid_until) < 0 && secretary_presence_hidden() && !hold_active()) {
             app_log(g_lease_hidden ? L"tailmon: lease confirmed, resuming in place (%hs)"
                                    : L"tailmon: arrive from %hs", where);
             secretary_presence_arrive(r->has_state ? r->state : NULL, !g_lease_hidden);
@@ -1027,12 +1566,14 @@ static void apply_doc(TpResult *r, const char *where)
     }
     if (g_owner) app_log(L"tailmon: %hs holds her now (%hs)", r->has_owner ? r->owner : "nobody", where);
     g_owner = FALSE;
+    g_hold_until = 0;   // the server moved her: the hold is served
     g_parked = FALSE;
     g_clear = FALSE;
     g_valid = FALSE;
     // Shown ahead of this PC's claim: a doc that still says she is free is older than the claim; keep her.
     if (!secretary_presence_hidden() && !(pending && free_doc)) {
         app_log(L"tailmon: leave");
+        g_prov = FALSE;
         g_pending_until = GetTickCount();
         secretary_presence_leave(TRUE);
         tailmon_presence_menu_changed();
@@ -1073,6 +1614,18 @@ void tailmon_presence_on_done(LPARAM lp)
         if (r->kind == TP_RES_RENEW) g_last_renew = GetTickCount() - TP_RENEW_MS + TP_RENEW_RETRY_MS;
         if (r->kind == TP_RES_PUT) { g_menu_pending = FALSE; free(g_menu_last); g_menu_last = NULL; }
         if (r->kind == TP_RES_RELEASE) g_release_due = TRUE;   // the next answer or offscreen tries again
+        if (r->kind == TP_RES_SUMMON) {
+            // the server refused (or never answered) the summon the relay already announced: tell the others and take
+            // back what was shown ahead of it, unless a presence has named this PC meanwhile
+            relay_cancel_own();
+            if (g_prov && !g_owner && !secretary_presence_hidden()) {
+                app_log(L"tailmon: the summon failed, hiding what was shown ahead");
+                g_prov = FALSE;
+                g_pending_until = GetTickCount();
+                secretary_presence_leave(TRUE);
+                tailmon_presence_menu_changed();
+            }
+        }
         if (g_sum_at && (r->kind == TP_RES_SUMMON || r->kind == TP_RES_CLAIM)) {   // the widget says why
             summon_fail(strstr(r->why, "offline") ? L"기기가 꺼져 있어요" :
                         strstr(r->why, "auth:") || strstr(r->why, "login:") ? L"로그인이 필요해요" :
@@ -1109,6 +1662,9 @@ void tailmon_presence_on_done(LPARAM lp)
         break;
     case TP_RES_PUT:
         g_menu_pending = FALSE;
+        break;
+    case TP_RES_RELAY:
+        relay_on_msg(r);
         break;
     case TP_RES_COMMAND:
         app_log(L"aimon: web command %d", r->item);
@@ -1164,6 +1720,8 @@ static void refresh_active(void)
     if (changed) {
         app_log(L"tailmon: %hs", want ? "on" : present ? "off" : "off (not signed in with Google)");
         g_owner = g_clear = g_valid = g_lease_hidden = FALSE;
+        g_prov = FALSE;
+        g_hold_until = 0;
         free(g_menu_last);
         g_menu_last = NULL;
         if (!want) secretary_presence_leave(FALSE);   // not signed in: she is not shown at all
@@ -1182,8 +1740,23 @@ void tailmon_presence_start(void)
     InitializeCriticalSection(&g_key_cs);
     InitializeCriticalSection(&g_cmd_cs);
     InitializeCriticalSection(&g_h_cs);
+    InitializeCriticalSection(&g_rq_cs);
     ZeroMemory(&g_ch, sizeof(g_ch));
     ZeroMemory(&g_wh, sizeof(g_wh));
+    ZeroMemory(&g_rwh, sizeof(g_rwh));
+    ZeroMemory(&g_rsh, sizeof(g_rsh));
+    ZeroMemory(&g_rzh, sizeof(g_rzh));
+    g_rqhead = g_rqtail = g_rqcount = 0;
+    g_rs_ev = CreateEventW(NULL, FALSE, FALSE, NULL);
+    g_prov = FALSE;
+    g_hold_until = 0;
+    g_known_dev[0] = 0;
+    g_known_free = FALSE;
+    g_sum_k[0] = 0;
+    g_cancelled_n = 0;
+    ZeroMemory(g_cancelled, sizeof(g_cancelled));
+    g_seen_n = 0;
+    ZeroMemory(g_seen, sizeof(g_seen));
     g_stopping = 0;
     g_h_stop = FALSE;
     g_qhead = g_qtail = g_qcount = 0;
@@ -1195,6 +1768,10 @@ void tailmon_presence_start(void)
         g_cmd_thread = CreateThread(NULL, 0, cmd_worker, NULL, 0, NULL);
         g_wait_thread = CreateThread(NULL, 0, wait_worker, NULL, 0, NULL);
         g_poll_thread = CreateThread(NULL, 0, poll_worker, NULL, 0, NULL);
+        if (g_rs_ev) {
+            g_rwait_thread = CreateThread(NULL, 0, relay_wait_worker, NULL, 0, NULL);
+            g_rsend_thread = CreateThread(NULL, 0, relay_send_worker, NULL, 0, NULL);
+        }
     }
 
     g_last_ok = GetTickCount();
@@ -1216,14 +1793,25 @@ void tailmon_presence_stop(void)
     InterlockedExchange(&g_stopping, 1);
     if (g_stop_ev) SetEvent(g_stop_ev);
     if (g_cmd_ev) SetEvent(g_cmd_ev);
+    if (g_rs_ev) SetEvent(g_rs_ev);
     EnterCriticalSection(&g_h_cs);
     g_h_stop = TRUE;
     close_all_locked(&g_ch);
     close_all_locked(&g_wh);
+    close_all_locked(&g_rwh);
+    close_all_locked(&g_rsh);
+    close_all_locked(&g_rzh);
     LeaveCriticalSection(&g_h_cs);
     if (g_cmd_thread) { WaitForSingleObject(g_cmd_thread, 3000); CloseHandle(g_cmd_thread); g_cmd_thread = NULL; }
     if (g_wait_thread) { WaitForSingleObject(g_wait_thread, 3500); CloseHandle(g_wait_thread); g_wait_thread = NULL; }
     if (g_poll_thread) { WaitForSingleObject(g_poll_thread, 2000); CloseHandle(g_poll_thread); g_poll_thread = NULL; }
+    if (g_rwait_thread) { WaitForSingleObject(g_rwait_thread, 2500); CloseHandle(g_rwait_thread); g_rwait_thread = NULL; }
+    if (g_rsend_thread) { WaitForSingleObject(g_rsend_thread, 2500); CloseHandle(g_rsend_thread); g_rsend_thread = NULL; }
+    for (g_rqhead = 0; g_rqhead < TP_RELAY_Q; ++g_rqhead)
+        if (g_rq[g_rqhead]) { wipe(g_rq[g_rqhead], strlen(g_rq[g_rqhead])); free(g_rq[g_rqhead]); g_rq[g_rqhead] = NULL; }
+    g_rqhead = g_rqtail = g_rqcount = 0;
+    g_prov = FALSE;
+    g_hold_until = 0;
     set_shared(FALSE, "");
     wipe(g_key, sizeof(g_key));
     g_key_present = FALSE;
@@ -1240,9 +1828,11 @@ void tailmon_presence_stop(void)
     g_seq = 0;
     if (g_cmd_ev) { CloseHandle(g_cmd_ev); g_cmd_ev = NULL; }
     if (g_stop_ev) { CloseHandle(g_stop_ev); g_stop_ev = NULL; }
+    if (g_rs_ev) { CloseHandle(g_rs_ev); g_rs_ev = NULL; }
     DeleteCriticalSection(&g_key_cs);
     DeleteCriticalSection(&g_cmd_cs);
     DeleteCriticalSection(&g_h_cs);
+    DeleteCriticalSection(&g_rq_cs);
     g_inited = FALSE;
     app_log(L"tailmon: stopped");
 }
@@ -1299,6 +1889,7 @@ void tailmon_presence_event(int ev)
             g_lease_hidden = FALSE;
             g_pending_until = GetTickCount();
             if (!enqueue(TP_CMD_PARK, "", 0)) g_parked = FALSE;
+            else relay_send(TP_RM_GONE, "", TRUE, NULL, NULL);   // best effort: a device in use takes her before this server's answer
         }
         break;
     default:
@@ -1345,6 +1936,7 @@ void tailmon_presence_on_timer(void)
         !(g_owner && g_parked && (input_session_away() || !input_screen_on())) &&
         (!g_owner || !g_valid || (long)(now - g_valid_until) >= 0)) {
         app_log(L"tailmon: no confirmed lease, hiding in place");
+        g_prov = FALSE;
         g_lease_hidden = g_owner;
         g_valid = FALSE;
         secretary_presence_leave(FALSE);
@@ -1354,6 +1946,7 @@ void tailmon_presence_on_timer(void)
         enqueue_get();
     }
     release_if_due();
+    if (g_hold_until && !hold_active()) enqueue_get();   // hidden for a summon that never came: a renew-confirmed own seq shows her again
     if ((long)(now - g_menu_check) >= TP_MENU_CHECK_MS && !g_menu_pending) {
         AimonBuf menu = {0};
         g_menu_check = now;
@@ -1404,7 +1997,14 @@ void tailmon_presence_summon(void)
     app_log(L"tailmon: summoned to this PC");
     g_sum_fail_at = 0;
     g_sum_at = GetTickCount() | 1;
-    if (!enqueue(TP_CMD_SUMMON, "summon", 0)) summon_fail(L"소환하지 못했어요");
+    g_hold_until = 0;   // asked for again after being hidden for another's summon: this PC wants her now
+    // the relay and this server in parallel: the holder hears the relay in ~0.1 s and walks off at once; this server's
+    // answer (and the holder's release through it) only confirms
+    relay_send(TP_RM_SUMMON, g_me, FALSE, NULL, g_sum_k);
+    if (!enqueue(TP_CMD_SUMMON, "summon", 0)) {
+        relay_cancel_own();
+        summon_fail(L"소환하지 못했어요");
+    }
 }
 
 // The widget's feedback (see TP_SUMMON_MS): 1 while she is on her way, 2 with msg for a moment after a failure.
@@ -1470,6 +2070,9 @@ void tailmon_presence_identity_changed(void)
     g_got_reply = FALSE;
     g_boot_pending = TRUE;
     g_owner = g_clear = g_valid = g_release_due = g_lease_hidden = FALSE;
+    g_prov = FALSE;
+    g_hold_until = 0;
+    g_known_dev[0] = 0;
     g_other_known = FALSE;
     g_seq = 0;
     g_exp = -1;
