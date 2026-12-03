@@ -6,6 +6,7 @@
 // live in the registry: it saves this PC's and puts them back at the end.
 #include "../secretary.c"
 
+void engage_preview_set(int secs);
 HWND g_main_wnd;
 HINSTANCE g_hinst;
 Config g_cfg;
@@ -204,6 +205,16 @@ int main(void)
         lstrcpynW(filter, L"zz", 40); filter_len = 2; lstrcpynW(comp, L"ㅂ", 16);
         build_rows();
         shot(folder, L"dark-filter-none");
+        // 집중 runs: the time left in the header (accent), the item reads 집중 끝내기
+        state(5, FALSE, TRUE);
+        engage_preview_set(17 * 60 + 42);
+        actions[0] = BUBBLE_FOCUS; actions[1] = BUBBLE_EDIT; actions[2] = BUBBLE_WEB; actions[3] = BUBBLE_QUIT; action_count = 4;
+        make_canvas(&speech, px(BUBBLE_W), px(bubble_height()));
+        shot(folder, L"light-focus");
+        state(5, TRUE, TRUE);
+        engage_preview_set(17 * 60 + 42);
+        shot(folder, L"dark-focus-timer");
+        engage_preview_set(0);
         // a row's inline menu (right-click) with the mouse on 삭제, then the undo note after a deletion
         state(5, FALSE, TRUE);
         row_menu = 2;

@@ -886,6 +886,10 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
             zsync_on_timer();
             return 0;
         }
+        if (wp == ENGAGE_TIMER) {
+            engage_on_timer();
+            return 0;
+        }
         if (wp == TAILMON_TIMER) {
             tailmon_presence_on_timer();
             return 0;
@@ -1141,6 +1145,7 @@ int main(void)
     aimon_net_start();   // not signed in with Google: the account window asks (docs/SERVER.md)
     zsync_start();
     report_start();       // opt-in crash and frame-time reports (aimon_report.c; off unless the account turned them on)
+    engage_start();
     tailmon_presence_start();
     aimon_widget_init();  // the summon widget while she is on another device
     update_auto_start();  // push = live: the release replaces this exe by itself when it is newer

@@ -50,11 +50,12 @@ typedef struct { char s[SECRETARY_SLOTS][SLOT_MAX]; DWORD m[SECRETARY_SLOTS]; } 
 // wins, as on a first sync. `size` was a seventh key from 2026-12-03 until the same day's
 // "set aimon's size change into the device's setting, rather than whole" (Kim): each PC keeps its
 // own [secretary] size now; a base record written with it has a seventh number, which is ignored.
-#define PET_KEYS 9
+#define PET_KEYS 10
 #define PET_UNSET (-100)
 // sound, accent (0-5) and tsize (0-2, "text_size" in vim.ini) joined the bubble on 2026-12-04; they are numbers, not flags.
-static const char *const pet_key[PET_KEYS] = {"roam", "play", "smooth", "react", "animate", "shift_tap", "sound", "accent", "tsize"};
-static const WCHAR *const pet_wkey[PET_KEYS] = {L"roam", L"play", L"smooth", L"react", L"animate", L"shift_tap", L"sound", L"accent", L"text_size"};
+// focus (15, 25 or 50 minutes, "focus_min" in vim.ini) is the 집중 session's length, also from 2026-12-04.
+static const char *const pet_key[PET_KEYS] = {"roam", "play", "smooth", "react", "animate", "shift_tap", "sound", "accent", "tsize", "focus"};
+static const WCHAR *const pet_wkey[PET_KEYS] = {L"roam", L"play", L"smooth", L"react", L"animate", L"shift_tap", L"sound", L"accent", L"text_size", L"focus_min"};
 typedef struct { int v[PET_KEYS]; } PetSet;
 
 // [modules] (document `modules`, docs/SERVER.md): merged per key like the pet switches. Kept here as
@@ -300,6 +301,7 @@ static void format_pet(PetSet *out)
     out->v[6] = g_cfg.secretary_sound ? 1 : 0;
     out->v[7] = g_cfg.secretary_accent;
     out->v[8] = g_cfg.secretary_tsize;
+    out->v[9] = g_cfg.secretary_focus;
 }
 
 static BOOL pet_equal(const PetSet *a, const PetSet *b)
@@ -321,6 +323,7 @@ static int pet_value(const char *p, int key)
     if (n < 0) return key == 4 ? -1 : PET_UNSET;   // only animate has "system"
     if (key == 7) return n > 5 ? PET_UNSET : (int)n;   // accent: 0-5
     if (key == 8) return n > 2 ? PET_UNSET : (int)n;   // text size: 0-2
+    if (key == 9) return n == 15 || n == 25 || n == 50 ? (int)n : PET_UNSET;   // 집중 minutes
     return n ? 1 : 0;
 }
 
@@ -425,7 +428,7 @@ static BOOL pet_parse_list(const char *s, PetSet *out)
     for (i = 0; i < PET_KEYS; ++i) out->v[i] = PET_UNSET;
     for (i = 0; i < PET_KEYS; ++i) {
         long n = strtol(s, &end, 10);
-        if (end == s || n < -1 || n > 5) return FALSE;
+        if (end == s || n < -1 || n > 60) return FALSE;   // 60: the 집중 minutes (the other keys stay 0-5)
         out->v[i] = (int)n;
         s = end;
         if (!*s) return i >= 5;   // at least the six keys of the first record

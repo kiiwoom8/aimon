@@ -622,7 +622,7 @@ file). The server decides every number; no call carries an amount, a time or a c
   summon ("눌러서 바로가기를 열어요 · 끌어서 옮겨요"). `tourDone(which)` (device API and the page's `tourDone`) sets one once per
   account. The page replays its tour from 설정 → 처음 안내 다시 보기 without touching the mark. `status.engage.tour`.
 - **Documents.** `focus`, `achv` and `tour` are written by the server only (`put` refuses them); devices read them with `get`
-  or hear of them in `wait`. Device API: `focusStart`, `focusStop`, `focusDone`, `tourDone(which)`, `achvSeen(ids)`.
+  or hear of them in `wait`. Device API: `focusStart`, `focusStop`, `focusDone`, `tourDone(which)`, `achvPending` (up to 3 `{id, name, desc, coins}` to show, `more`) and `achvSeen(ids)`.
   Page API: the same names (`tourDone` takes `[which]`, `achvSeen` `[ids]`).
 - **Page toast with undo (no server part):** the page restores a reversible change through the same calls (`setSlots` with
   the `baseSeq` it holds, `setModules`, `setPet`); see the web page section.

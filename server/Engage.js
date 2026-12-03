@@ -259,6 +259,16 @@ function achvView_(aid) {
   }), pending: doc.pending.slice(), title: ENGAGE_TEXT_.achvTitle };
 }
 
+/* what a device shows as a note card: up to 3 earned achievements no device has shown yet, with their texts (the device
+   then calls achvSeen with the ids; the first device to ask shows them) */
+function achvPending_(aid) {
+  var doc = achvDoc_(aid), items = [];
+  doc.pending.forEach(function (id) {
+    ACHV_.forEach(function (a) { if (a.id === id && items.length < 3) items.push({ id: a.id, name: a.name, desc: a.desc, coins: a.coins }); });
+  });
+  return { items: items, more: Math.max(0, doc.pending.length - items.length) };
+}
+
 /* a device showed the note card for these ids: they are no longer pending (the first id when none is given) */
 function achvSeen_(aid, by, ids) {
   rateLimit_('tour', aid, by);

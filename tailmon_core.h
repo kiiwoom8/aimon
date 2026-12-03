@@ -279,6 +279,9 @@ void tm_core_set_seed(TmCore *core, uint32_t seed);
  * TM_WEATHER_NONE (the default). It only reweights the routines and pauses she already has; no new clip. */
 enum { TM_WEATHER_NONE = 0, TM_WEATHER_CLEAR = 1, TM_WEATHER_RAIN = 2 };
 void tm_core_set_weather(TmCore *core, int weather);
+/* A 집중 session is running (the focus feature, docs/SERVER.md "Focus"): she stays where she is and rests, sits and naps; walks,
+ * dashes and play are nearly off. Only reweights the routines and pauses she already has; no new clip. */
+void tm_core_set_focus(TmCore *core, int on);
 void tm_core_set_metrics(TmCore *core, int sprite_w, int sprite_h, int dpi,
                          uint32_t refresh_us);
 /* ready_mask: bit (1<<sheet) for each extra sheet drawn; bit 0 = poses sheet.

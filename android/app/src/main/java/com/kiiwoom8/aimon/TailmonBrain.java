@@ -490,6 +490,9 @@ final class TailmonBrain {
         if (core != 0) nWeather(core, "rain".equals(mood) ? 2 : "clear".equals(mood) ? 1 : 0);
     }
 
+    /** 집중: a focus session runs; she settles (sits and rests, walks and plays little; tailmon_core.c tm_core_set_focus) */
+    void focus(boolean on) { if (core != 0) nFocus(core, on); }
+
     /** the bubble is open beside her: she stops where she is and starts nothing new until it closes */
     void bubble(boolean open) { if (core != 0) nBubble(core, open); }
 
@@ -573,6 +576,7 @@ final class TailmonBrain {
     private static native void nArrive(long core, boolean teleport);
     private static native void nFlags(long core, boolean roam, boolean play);
     private static native void nWeather(long core, int kind);
+    private static native void nFocus(long core, boolean on);
     private static native void nBubble(long core, boolean open);
     private static native void nBack(long core, long ms);
     private static native boolean nSleeping(long core);

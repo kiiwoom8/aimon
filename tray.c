@@ -273,7 +273,7 @@ static void nid_init(NOTIFYICONDATAW *nid, DWORD flags)
 
 static void build_tooltip(WCHAR *dst, int cch)
 {
-    WCHAR hint[64], mode[64], at[96], off[128], text[256];
+    WCHAR hint[64], mode[64], at[96], off[128], text[256], focus[24];
 
     format_hotkey(&g_cfg.hint_hotkey, hint, 64);
     format_key(g_cfg.mouse_mode_key, mode, 64);
@@ -282,7 +282,10 @@ static void build_tooltip(WCHAR *dst, int cch)
         _snwprintf(off, 127, L"\nShutdown at %s", at);
         off[127] = L'\0';
     }
-    if (recorder_running()) {
+    if (engage_focus_text(focus, 24)) {   // 집중 runs (aimon_engage.c)
+        _snwprintf(text, 255, L"%ls%s", L"아이몬 - ", focus);
+        text[255] = 0;
+    } else if (recorder_running()) {
         DWORD sec = recorder_elapsed_ms() / 1000;
         _snwprintf(text, 255, L"\uc544\uc774\ubaac - \ub179\ud654 \uc911 %lu:%02lu%s", (unsigned long)(sec / 60),
                    (unsigned long)(sec % 60), off);

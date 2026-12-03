@@ -96,7 +96,7 @@ enum { PET_WAIT, PET_TURN, PET_WALK, PET_SETTLE, PET_NAP, PET_GROOM, PET_STRETCH
 // 종료 joined it the same day ("implement exit aimon on bubble chat"), and 화면 녹화 / 녹화 중지 while the module is
 // on (the phone records from its bubble, so the PC has the same item; the hotkey stays).
 enum { BUBBLE_ADD_PAGE, BUBBLE_EDIT, BUBBLE_ROAM, BUBBLE_SCREEN, BUBBLE_RECORD, BUBBLE_WEB, BUBBLE_PAIR, BUBBLE_QUIT,
-       BUBBLE_FEED, BUBBLE_KINDS };
+       BUBBLE_FEED, BUBBLE_FOCUS, BUBBLE_KINDS };
 
 typedef struct {
     HWND window;
@@ -1219,6 +1219,7 @@ static int tail_y = 45;        // the tail's height in the window (96-dpi), from
 static double bubble_scale = 1.0;       // as last presented
 static Canvas speech_frame;    // the bubble scaled about the tail's tip while it opens or closes
 static int weather_mood;       // 날씨 기분: TM_WEATHER_* (secretary_set_weather)
+static BOOL focus_mood;        // 집중 runs (secretary_set_focus)
 static WCHAR weather_text[96]; // "서울 · 맑음 12°" for the bubble's header; empty = none
 static DWORD pulse_drawn;      // the recording dot's last redraw
 static GpFontFamily *bubble_family;
@@ -1668,6 +1669,7 @@ static const WCHAR *action_label(int kind)
     case BUBBLE_PAIR: return L"아이몬 계정";
     case BUBBLE_QUIT: return L"아이몬 종료";
     case BUBBLE_FEED: return L"밥 주기";
+    case BUBBLE_FOCUS: return engage_focus_running() ? L"집중 끝내기" : L"집중";   // 집중: aimon_engage.c (the server times the session)
     default: return L"다음 화면";
     }
 }
@@ -1960,6 +1962,7 @@ static void draw_row(GpGraphics *g, GpSolidFill *brush, int i, double glow)
 
 static void draw_bubble(void)
 {
+    WCHAR focus_head[24];
     GpGraphics *g = speech.graphics;
     GpSolidFill *brush = NULL;
     GpPath *card = NULL;
@@ -1996,6 +1999,9 @@ static void draw_bubble(void)
         text96(g, brush, font_row, format_left, shown, textx, CARD_Y + 11, room, 26, bt->ink);
         w = text_width96(g, font_row, shown);
         if (w < room - 2) fill96(g, brush, textx + w + 1, CARD_Y + 15, textx + w + 2.5, CARD_Y + 33, 0.7, bt->acc);
+    } else if (engage_focus_text(focus_head, 24)) {   // 집중 runs: the time left at the header's right, in the accent (the typed filter takes the room)
+        double w = text_width96(g, font_small, focus_head);
+        text96(g, brush, font_small, format_left, focus_head, ITEM_X + ITEM_W - 6 - w - 2, CARD_Y + 9, w + 4, 30, bt->acc);
     } else if (g_cfg.module_weather && g_cfg.weather_line && weather_text[0]) {   // 날씨 기분: the weather at the header's right (the typed filter takes the room)
         double w = text_width96(g, font_small, weather_text);
         if (w > 112) w = 112;
@@ -2360,6 +2366,19 @@ void secretary_set_weather(const char *mood, const WCHAR *line)
     if (header && opened) draw_bubble();
 }
 
+// 집중: a session runs or ended (aimon_engage.c). She settles (tailmon_core.c tm_core_set_focus: sits and rests, walks and plays
+// little); the open bubble's header shows the time left.
+void secretary_set_focus(BOOL on)
+{
+    focus_mood = on;
+    if (pet_core) tm_core_set_focus(pet_core, on ? 1 : 0);
+}
+
+void secretary_focus_changed(void)
+{
+    if (opened) bubble_redraw();
+}
+
 // The accent presets (web.html ACCENTS): teal (the default), blue, violet, pink, orange, green; light and dark.
 static const ARGB accent_light[6] = {0xff0b8f80, 0xff2563eb, 0xff7c3aed, 0xffdb2777, 0xffc2610c, 0xff15803d};
 static const ARGB accent_dark[6] = {0xff3fd3c0, 0xff7aa7ff, 0xffb392ff, 0xffff8ac0, 0xffffb454, 0xff5fdc86};
@@ -2447,6 +2466,7 @@ static void open_bubble(BOOL keyboard)
     if (g_cfg.module_record || recorder_running()) actions[action_count++] = BUBBLE_RECORD;
     bubble_front = front;
     // 밥 주기: one meal from the account's stock (aimon_feed; also brings back a degenerated Aimon, docs/SPECIES.md 4.3)
+    actions[action_count++] = BUBBLE_FOCUS;   // 집중: a timer session; she settles near the window while it runs (aimon_engage.c)
     actions[action_count++] = BUBBLE_FEED;
     // The web page: her level, stats, PvP, where she is, every device's menu (aimon_web_open).
     actions[action_count++] = BUBBLE_WEB;
@@ -2648,6 +2668,9 @@ static void run_bubble_action(int action)
         break;
     case BUBBLE_FEED:
         aimon_feed();
+        break;
+    case BUBBLE_FOCUS:
+        engage_focus_toggle();
         break;
     case BUBBLE_WEB:
         aimon_web_open();
@@ -5115,6 +5138,7 @@ void secretary_config_changed(void)
     tm_core_start(pet_core, born, anchor.x, anchor.y);
     tm_core_set_seed(pet_core, (born ^ GetCurrentProcessId() ^ GetCurrentThreadId()) | 1);
     tm_core_set_weather(pet_core, weather_mood);
+    tm_core_set_focus(pet_core, focus_mood ? 1 : 0);
     core_sync_view();
     if (presence_hidden) { tm_core_vanish(pet_core); core_sync_view(); }   // rebuilt while away, or not hers yet
     offscreen = presence_hidden;

@@ -86,7 +86,7 @@ var PUBLIC_ = { hello: 1, loginStart: 1, loginDone: 1, loginPoll: 1, grant: 1,  
 var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim: 1, send: 1, renew: 1, presence: 1,
                 release: 1, summon: 1, webCode: 1, shop: 1, buy: 1, allocate: 1,
                 aimons: 1, select: 1, name: 1, adminSet: 1, adminAdd: 1, report: 1, feed: 1, battle: 1,
-                focusStart: 1, focusStop: 1, focusDone: 1, tourDone: 1, achvSeen: 1 };
+                focusStart: 1, focusStop: 1, focusDone: 1, tourDone: 1, achvSeen: 1, achvPending: 1 };
 var UNSIGNED_OK_ = { whoami: 1, forget: 1 };   // a device of an account without a Google address may only do these
 var GONE_ = { register: 1, pairJoin: 1, pairCode: 1 };
 
@@ -528,6 +528,7 @@ var API_ = {
         val = slotsKeep_(cur, val);
         if (JSON.stringify(val).length > A.DOC_MAX) throw new Error('invalid_argument: a document is at most 8,000 characters');
       }
+      if (path === 'pet') val = petKeep_(cur, val);   // a PC from before 집중 writes the document without `focus`: the stored length stays
       if (path === 'modules') val = modulesKeep_(cur, val);   // a build from before 일정 알림 / 날씨 기분 must not wipe their keys
       var n = bump_(me.account);
       var doc = { seq: n, value: val, at: Date.now(), by: me.device };
@@ -692,6 +693,7 @@ var API_ = {
   focusStop: function (me) { return focusStop_(me.account, me.device); },
   focusDone: function (me) { return focusDone_(me.account, me.device); },
   tourDone: function (me, which) { return tourDone_(me.account, me.device, which); },
+  achvPending: function (me) { return achvPending_(me.account); },
   achvSeen: function (me, ids) { return achvSeen_(me.account, me.device, ids); },
 
   /* a PvP battle for pet id (empty = the active one) against a sparring partner, decided only on the server
@@ -1479,6 +1481,15 @@ function petValue_(k, v) {
     throw new Error('invalid_argument: unknown pet setting ' + k);
   }
   throw new Error('invalid_argument: bad value for ' + k);
+}
+
+/* A device's `put` of `pet` (every PC writes the whole document): a build that does not know a key leaves it out, so the
+   stored value of `focus` stays; a PC that knows it sends its own (merged with the account's on its side). */
+function petKeep_(cur, val) {
+  var old = (cur && cur.value && typeof cur.value === 'object') ? cur.value : {};
+  if (!val || typeof val !== 'object' || Array.isArray(val)) return val;
+  if (val.focus === undefined && old.focus !== undefined) val.focus = old.focus;
+  return val;
 }
 
 /* the web page's pet settings with the defaults filled in */

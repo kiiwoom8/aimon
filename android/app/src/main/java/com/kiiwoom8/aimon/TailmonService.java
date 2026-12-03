@@ -266,6 +266,7 @@ public class TailmonService extends Service {
         main.postDelayed(agendaTick, 4000);
         Reports.install(this);   // opt-in crash and frame-pacing reports: sent only while the account's reports setting is on
         main.postDelayed(reportCheck, 90000);
+        main.postDelayed(engageTick, 5000);
 
         String last = Account.cache(this).getString("doc", null);   // offline: who had her (she shows only after a reply)
         if (last != null) try { apply(new JSONObject(last), 0); } catch (Exception ignored) {}
@@ -1583,6 +1584,10 @@ public class TailmonService extends Service {
     private final PetBubble.Host bubbleHost = new PetBubble.Host() {
         @Override public String weatherLine() { return agWeatherLine; }
 
+        @Override public boolean focusing() { return TailmonService.this.focusing(); }
+
+        @Override public String focusText() { return TailmonService.this.focusText(); }
+
         @Override public boolean roaming() { return TailmonService.this.roaming(); }
 
         @Override public boolean playing() { return TailmonService.this.playing(); }
@@ -1667,6 +1672,9 @@ public class TailmonService extends Service {
                     Toast.makeText(TailmonService.this, on ? "자유롭게 돌아다녀요" : "이 자리에 있어요", Toast.LENGTH_SHORT).show();
                     break;
                 }
+                case PetBubble.FOCUS:   // 집중 / 집중 끝내기
+                    focusToggle();
+                    break;
                 case PetBubble.FEED:   // 밥 주기: one meal from the stock (server feed, docs/SPECIES.md 4.3); the answer says what happened
                     feed();
                     break;
@@ -1698,6 +1706,204 @@ public class TailmonService extends Service {
     }
 
     /* ------------------------------------------------------------ notification */
+
+    /* ------------------------------------------------------------ 집중, the first-summon hint and the achievement cards
+       (docs/SERVER.md "Focus, achievements and the first-run tour"; the PC does the same in aimon_engage.c)
+       The server decides every number: focusStart records this phone's start, focusDone checks that the length has
+       passed and awards the exp (capped per Korean day) and the streak, achvPending lists new achievements. This only asks
+       and shows: the countdown in the bubble header, her settling (TailmonBrain.focus), the cards beside her (the 일정 알림
+       card: PetBubble.showNote). Leaving early (집중 끝내기) tells the server and nothing else happens. A session does not
+       survive the service stopping. */
+
+    /** every user-facing string of this section, in one place */
+    private static final class Say {
+        static final String FOCUS_HEAD = "집중 %d:%02d";
+        static final String DONE_WHEN = "집중 %d분을 마쳤어요";
+        static final String DONE_EXP = "경험치 +%d";
+        static final String DONE_STREAK = "%d일째 이어가고 있어요";
+        static final String DONE_PLAIN = "수고했어요";
+        static final String DONE_CAP = "오늘 경험치는 다 받았어요";
+        static final String HINT_WHEN = "이렇게 써요";
+        static final String HINT_TEXT = "눌러서 바로가기를 열어요 · 끌어서 옮겨요";
+        static final String ACHV_WHEN = "새 업적 · +%d 코인";
+        static final String START_FAIL = "집중을 시작하지 못했어요";
+    }
+
+    private static final long ENGAGE_BEAT_MS = 1000, ACHV_POLL_MS = 45000, HINT_DELAY_MS = 6000, NOTE_SHOW_MS = 14000;
+    private long focusEnd;                       // elapsedRealtime when the session's length has passed, 0 = none
+    private boolean focusStarting, focusFinishing;
+    private long focusRetry;                     // finishing again after a refusal for a few seconds of clock difference
+    private int focusLen = 25;
+    private long engSeen, engAchvNext, engNoteAt;
+    private boolean engTourAsked, engTourBusy, engAchvBusy;
+    private String engDevice = "";
+    private final java.util.ArrayList<String[]> engNotes = new java.util.ArrayList<>();
+
+    private boolean focusing() { return focusEnd != 0; }
+
+    private String focusText() {
+        if (focusEnd == 0) return "";
+        long sec = Math.max(0, (focusEnd - SystemClock.elapsedRealtime() + 999) / 1000);
+        return String.format(java.util.Locale.KOREA, Say.FOCUS_HEAD, sec / 60, sec % 60);
+    }
+
+    /** the bubble's 집중 item: leave early (silent) or start */
+    private void focusToggle() {
+        if (!Account.signedIn(this)) { openApp("settings"); return; }
+        if (focusStarting || focusFinishing) return;
+        if (focusEnd != 0) {
+            focusEnd = 0;
+            brain.focus(false);
+            net.post(() -> { try { Account.request(this, Account.ensure(this), "focusStop", new JSONArray(), 30000); } catch (Exception ignored) {} });
+            return;
+        }
+        focusStarting = true;
+        net.post(() -> {
+            long len = 0;
+            String err = null;
+            try {
+                JSONObject v = Account.request(this, Account.ensure(this), "focusStart", new JSONArray(), 30000);
+                len = v.optInt("len", 25);
+            } catch (Exception e) {
+                String m = String.valueOf(e.getMessage());
+                int at = m.indexOf(": ");
+                err = at >= 0 && m.matches("^[a-z_]+: .*") ? m.substring(at + 2) : Say.START_FAIL;
+            }
+            final long minutes = len;
+            final String problemText = err;
+            main.post(() -> {
+                focusStarting = false;
+                if (destroyed) return;
+                if (problemText != null) { Toast.makeText(this, problemText, Toast.LENGTH_LONG).show(); return; }
+                focusLen = (int) (minutes == 15 || minutes == 50 ? minutes : 25);
+                focusEnd = SystemClock.elapsedRealtime() + focusLen * 60000L;
+                focusRetry = 0;
+                brain.focus(true);
+                startLoop();
+            });
+        });
+    }
+
+    private void focusFinish() {
+        focusFinishing = true;
+        net.post(() -> {
+            JSONObject v = null;
+            String err = "";
+            try { v = Account.request(this, Account.ensure(this), "focusDone", new JSONArray(), 30000); }
+            catch (Exception e) { err = String.valueOf(e.getMessage()); }
+            final JSONObject done = v;
+            final String why = err;
+            main.post(() -> {
+                focusFinishing = false;
+                if (destroyed) return;
+                if (done == null) {
+                    // a few seconds of clock difference: the server says it has not run its length yet; ask again shortly
+                    if (why.startsWith("invalid_argument")) { focusRetry = SystemClock.elapsedRealtime() + 4000; return; }
+                    focusEnd = 0;
+                    brain.focus(false);
+                    return;
+                }
+                int exp = done.optInt("exp", 0), streak = done.optInt("streak", 0), min = done.optInt("min", focusLen);
+                String text = "";
+                if (exp > 0) text = String.format(java.util.Locale.KOREA, Say.DONE_EXP, exp);
+                else if (done.optBoolean("capped")) text = Say.DONE_CAP;
+                if (streak >= 2) {
+                    String part = String.format(java.util.Locale.KOREA, Say.DONE_STREAK, streak);
+                    text = text.isEmpty() ? part : text + " · " + part;
+                }
+                if (text.isEmpty()) text = Say.DONE_PLAIN;
+                queueNote(String.format(java.util.Locale.KOREA, Say.DONE_WHEN, min), text);
+                focusEnd = 0;
+                brain.focus(false);
+                engAchvNext = SystemClock.elapsedRealtime();   // an achievement earned with it shows right after
+            });
+        });
+    }
+
+    private void queueNote(String when, String text) {
+        if (engNotes.size() < 6) engNotes.add(new String[]{when, text});
+    }
+
+    /** once a second: the countdown, the end of a session, the hint, the achievements and one card at a time */
+    private final Runnable engageTick = new Runnable() {
+        @Override
+        public void run() {
+            if (destroyed) return;
+            try { engage(); } catch (RuntimeException ignored) { /* never takes the pet down */ }
+            main.postDelayed(this, ENGAGE_BEAT_MS);
+        }
+    };
+
+    private void engage() {
+        long now = SystemClock.elapsedRealtime();
+        String dev = Account.device(this);
+        if (!dev.equals(engDevice)) {   // another sign-in: the hint is asked again for that account, an old session is gone
+            engDevice = dev;
+            engTourAsked = engTourBusy = engAchvBusy = false;
+            engSeen = 0;
+            engNotes.clear();
+            if (focusEnd != 0) { focusEnd = 0; brain.focus(false); }
+            engAchvNext = now;
+        }
+        if (focusEnd != 0 && !focusStarting) {
+            bubble.tickFocus();
+            if (now >= focusEnd && !focusFinishing && now >= focusRetry) { focusRetry = 0; focusFinish(); }
+        }
+        boolean onScreen = attached && present && screenOn && brain != null && brain.visible();
+        if (!Account.signedIn(this) || !onScreen) { engSeen = 0; return; }
+        if (engSeen == 0) engSeen = now;
+        if (!engTourAsked && !engTourBusy && now - engSeen >= HINT_DELAY_MS) {   // asked once she has been on screen a few seconds
+            engTourBusy = true;
+            net.post(() -> {
+                JSONObject v = null;
+                try { v = Account.request(this, Account.ensure(this), "get", new JSONArray().put("tour"), 30000); } catch (Exception ignored) {}
+                final JSONObject got = v;
+                main.post(() -> {
+                    engTourBusy = false;
+                    if (destroyed || got == null) return;   // asked again at the next beat
+                    engTourAsked = true;
+                    JSONObject val = got.optJSONObject("value");
+                    if ((val == null ? got : val).optLong("hint", 0) > 0) return;   // already shown on some device of this account
+                    queueNote(Say.HINT_WHEN, Say.HINT_TEXT);
+                    net.post(() -> { try { Account.request(this, Account.ensure(this), "tourDone", new JSONArray().put("hint"), 30000); } catch (Exception ignored) {} });
+                });
+            });
+        }
+        if (!engAchvBusy && engTourAsked && now >= engAchvNext) {   // the device that holds her shows what was earned
+            engAchvBusy = true;
+            engAchvNext = now + ACHV_POLL_MS;
+            net.post(() -> {
+                JSONObject v = null;
+                try { v = Account.request(this, Account.ensure(this), "achvPending", new JSONArray(), 30000); } catch (Exception ignored) {}
+                final JSONObject got = v;
+                main.post(() -> {
+                    engAchvBusy = false;
+                    if (destroyed || got == null) return;
+                    JSONArray items = got.optJSONArray("items");
+                    if (items == null || items.length() == 0) return;
+                    JSONArray ids = new JSONArray();
+                    for (int i = 0; i < items.length() && i < 3; i++) {
+                        JSONObject it = items.optJSONObject(i);
+                        if (it == null) continue;
+                        String name = it.optString("name", "");
+                        if (!name.isEmpty()) queueNote(String.format(java.util.Locale.KOREA, Say.ACHV_WHEN, it.optInt("coins", 0)), name);
+                        ids.put(it.optString("id", ""));
+                    }
+                    net.post(() -> { try { Account.request(this, Account.ensure(this), "achvSeen", new JSONArray().put(ids), 30000); } catch (Exception ignored) {} });
+                });
+            });
+        }
+        // one card at a time, beside her, when no other card is up and the bubble is closed (it is a menu)
+        if (engNoteAt != 0 && (!bubble.noteShown() || now - engNoteAt >= NOTE_SHOW_MS)) {
+            if (bubble.noteShown()) bubble.hideNote();
+            engNoteAt = 0;
+        }
+        if (engNoteAt == 0 && !engNotes.isEmpty() && agCard.isEmpty() && !typing && !bubble.isOpen() && !bubble.noteShown()) {
+            String[] n = engNotes.remove(0);
+            bubble.showNote(petRect(), workArea(), n[0], n[1]);
+            if (bubble.noteShown()) engNoteAt = now;
+        }
+    }
 
     private Notification notification() {
         boolean mine = doc != null && me.equals(doc.optString("owner"));   // the line says where she is

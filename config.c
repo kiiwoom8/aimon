@@ -564,6 +564,7 @@ void config_set_defaults(Config *c)
     c->secretary_size = SECRETARY_SIZE_DEFAULT;
     c->secretary_sound = 0;
     c->secretary_accent = 0;
+    c->secretary_focus = 25;
     c->secretary_tsize = 0;
     c->secretary_cross_device = 1;
 
@@ -960,6 +961,15 @@ static void process_secretary(Config *c, int line, const WCHAR *key, WCHAR *val)
             c->secretary_accent = (int)n;
         else
             c->secretary_tsize = (int)n;
+        return;
+    }
+    if (_wcsicmp(key, L"focus_min") == 0) {
+        WCHAR *end = NULL;
+        long n = wcstol(val, &end, 10);
+        if (end == val || *end || (n != 15 && n != 25 && n != 50))
+            warn_add(line, L"focus_min \"%ls\" must be 15, 25 or 50; kept the old value", val);
+        else
+            c->secretary_focus = (int)n;
         return;
     }
     if (_wcsicmp(key, L"size") == 0) {
@@ -1928,6 +1938,8 @@ static void build_default_ini(WCHAR *buf, size_t cch)
             L"; The bubble, shared with your phone through your Aimon account: soft sounds (0 = off), the accent\r\n"
             L"; colour (0 teal, 1 blue, 2 violet, 3 pink, 4 orange, 5 green) and the text size (0, 1, 2 = 100, 115, 130 percent).\r\n"
             L"sound = 0\r\naccent = 0\r\ntext_size = 0\r\n"
+            L"; The 집중 timer's length in minutes (15, 25 or 50), also shared through your Aimon account.\r\n"
+            L"focus_min = 25\r\n"
                         L"; Numbered shortcuts 1 to 30 as label | claude or label | https://address, e.g. 10 = Docs | https://...\r\n"
             L"; Aimon Web -> settings -> shortcuts edits them (the bubble shows 8 rows and scrolls; keys 1 to 9 open the first nine).\r\n"
             L"; Shortcuts are shared with your PCs and phone through your Aimon Google account and a Google\r\n"

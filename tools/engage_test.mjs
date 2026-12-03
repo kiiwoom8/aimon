@@ -88,6 +88,13 @@ const bank = a => env.petExp_(env.findPet_(env.aimonsOf_(a.aid), 'a1'), 0);
   // a device may put the pet document with its own keys: the length stays valid or defaults
   env.API_.put(a.me, 'pet', { roam: 1, play: 1, focus: 99 });
   eq(st(a).petSettings.focus, 25, 'an out-of-range stored length reads as the default');
+  // a PC from before 집중 puts the pet document without `focus`: the length the page set stays
+  web(a, 'setPet', { focus: 50 });
+  env.API_.put(a.me, 'pet', { roam: 0, play: 1, smooth: 1, react: 1, animate: -1, shift_tap: 1, sound: 0, accent: 0, tsize: 0, by: 'PC' });
+  eq(st(a).petSettings.focus, 50, 'an old PC did not wipe the length');
+  env.API_.put(a.me, 'pet', { roam: 0, focus: 15, by: 'PC' });
+  eq(st(a).petSettings.focus, 15, 'a PC that knows the key sets it');
+  web(a, 'setPet', { focus: 25 });
 }
 
 // ---------------------------------------------------------------- 2. a focus session, the server's own clock
@@ -181,8 +188,12 @@ const bank = a => env.petExp_(env.findPet_(env.aimonsOf_(a.aid), 'a1'), 0);
   eq(coins0, env.ACHV_.find(x => x.id === 'devices2').coins, 'the coins went through the wallet');
   eq(env.ledgerCheck_(a.aid).ok, true, 'the ledger chains');
   eq(s.engage.achv.pending, ['devices2'], 'earned and not yet shown on a device');
-  // a device shows the card and says so
+  // a device asks what to show, shows it and says so
+  const pend = API(a, 'achvPending');
+  eq(pend.items.map(x => x.id), ['devices2'], 'the card to show');
+  ok(pend.items[0].name && pend.items[0].coins > 0, 'with its text');
   eq(API(a, 'achvSeen', ['devices2']).pending, [], 'shown');
+  eq(API(a, 'achvPending').items, [], 'nothing left to show');
   eq(st(a).engage.achv.pending, [], 'no longer pending');
   // paid once
   for (let i = 0; i < 3; i++) { cache.clear(); st(a); }
