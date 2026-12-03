@@ -17,8 +17,10 @@ import java.util.*;
    the cached slots and opening one in a browser. */
 public final class ShortcutsActivity extends Activity {
     private LinearLayout list;
+    /** the account's slots 1..SLOTS (the web page's 설정 -> 바로가기 edits them); label and target limits as on the PC */
+    static final int SLOTS = 30, LABEL_MAX = 79, TARGET_MAX = 2047;
 
-    /** one filled slot (1-9) whose target the phone can open */
+    /** one filled slot (1-30) whose target the phone can open */
     static final class Slot {
         final int slot;
         final String label;
@@ -60,7 +62,7 @@ public final class ShortcutsActivity extends Activity {
         ArrayList<Slot> out = new ArrayList<>();
         JSONObject slots;
         try { slots = new JSONObject(Account.cache(c).getString("slots", "{}")); } catch (Exception e) { return out; }
-        for (int i = 1; i <= 9; i++) {
+        for (int i = 1; i <= SLOTS; i++) {
             String value = slots.optString(Integer.toString(i), "");
             int sep = value.indexOf('|');
             if (sep < 0) continue;
@@ -81,7 +83,8 @@ public final class ShortcutsActivity extends Activity {
             TextView info = new TextView(this); info.setText(empty); list.addView(info);
         }
         Button edit = new Button(this); edit.setAllCaps(false); edit.setText("바로가기 편집");
-        edit.setOnClickListener(v -> { startActivity(new Intent(this, ShortcutsEditActivity.class)); finish(); });
+        edit.setOnClickListener(v -> { startActivity(new Intent(this, MainActivity.class).putExtra("page", "settings")
+                .putExtra("section", "shortcuts")); finish(); });
         list.addView(edit);
     }
 

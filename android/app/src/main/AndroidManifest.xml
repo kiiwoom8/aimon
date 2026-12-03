@@ -26,8 +26,6 @@
         </activity>
         <activity android:name=".ShortcutsActivity" android:exported="false" android:excludeFromRecents="true"
             android:taskAffinity="com.kiiwoom8.aimon.shortcuts" android:theme="@android:style/Theme.Material.Light.Dialog.Alert"/>
-        <activity android:name=".ShortcutsEditActivity" android:exported="false" android:excludeFromRecents="true"
-            android:taskAffinity="com.kiiwoom8.aimon.shortcuts" android:windowSoftInputMode="adjustResize"/>
         <!-- Share → Aimon: the PC bubble's 이 페이지 추가 on the phone -->
         <activity android:name=".ShareActivity" android:exported="true" android:excludeFromRecents="true"
             android:label="@string/share_name" android:noHistory="true"

@@ -45,7 +45,7 @@ public class KeyboardTest {
         });
         Activity activity = null;
         try {
-            activity = test.startActivitySync(new Intent(c, ShortcutsEditActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            activity = test.startActivitySync(new Intent(test.getContext(), FieldActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             Activity a = activity;
             test.waitForIdleSync();
             assertFalse("no keyboard yet", typing.get());
@@ -70,6 +70,15 @@ public class KeyboardTest {
         } finally {
             if (activity != null) activity.finish();
             test.runOnMainSync(() -> { if (watch.get() != null) watch.get().stop(); });
+        }
+    }
+
+    /** a screen with one text field to type into (declared in the androidTest manifest; it stood in as the old shortcut editor) */
+    public static final class FieldActivity extends Activity {
+        @Override public void onCreate(android.os.Bundle state) {
+            super.onCreate(state);
+            getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            setContentView(new EditText(this));
         }
     }
 

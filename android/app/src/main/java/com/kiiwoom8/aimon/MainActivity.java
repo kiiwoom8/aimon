@@ -28,12 +28,13 @@ import java.util.concurrent.Executors;
    "make the web is the only display when i open the app"). Signed in, the page opens with a one-time code (webCode);
    signed out, it shows its own sign-in card, whose button runs the app's Google sign-in in the browser. What a page
    cannot do itself goes through the `AimonApp` bridge (Bridge below): the pet overlay and its permission, 이 폰으로
-   소환, 바로가기 편집, updates and switching the Google account; the page shows them as 설정 → 이 폰. The bridge
+   소환, updates and switching the Google account; the page shows them as 설정 → 이 폰. The bridge
    answers through state(), which the page reads every second (written when Apps Script served the page in a
    cross-origin iframe; since 2026-12-03 the page has its own host, R.string.web_url on the Oracle VM, and the app opens
    the `web` address webCode gives). Links that leave the page's host and Google's Apps Script hosts open in the
    browser. Extras: "page" (home, shop, pvp, community, settings), "account" (= settings), "update" (the update
-   notification). The pet over other apps is on by default: the first time the app runs signed in without the overlay
+   notification), "section" ("shortcuts" with page settings: the page scrolls to 설정 → 바로가기, the bubble's 바로가기 편집).
+   The pet over other apps is on by default: the first time the app runs signed in without the overlay
    permission it opens Android's permission screen once (Kim 2026-12-03: "default to 다른 앱 위에 표시"). */
 public final class MainActivity extends Activity {
     private static final String[] PAGES = {"home", "shop", "pvp", "community", "settings"};
@@ -44,13 +45,14 @@ public final class MainActivity extends Activity {
     private boolean pendingOverlay, pendingUpdate, askedInstall;
     private volatile boolean loggingIn;
     private int loadGen;
-    private volatile String wantView = "", message = "", updateLine = "";
+    private volatile String wantView = "", wantSection = "", message = "", updateLine = "";
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         pendingOverlay = state != null && state.getBoolean("overlay");
         pendingUpdate = getIntent().getBooleanExtra("update", false);
         String first = pageOf(getIntent());
+        if (!sectionOf(getIntent()).isEmpty()) first = "settings&s=" + sectionOf(getIntent());   // the URL's #p=settings&s=shortcuts
         boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         int bg = night ? 0xff0b0c0f : 0xfff4f5f7;   // the page's --bg, so nothing flashes before it draws
         getWindow().setBackgroundDrawable(new ColorDrawable(bg));
@@ -105,6 +107,10 @@ public final class MainActivity extends Activity {
 
     /** the test's handle on the bridge (androidTest PairingTest) */
     Bridge bridge() { return bridge; }
+
+    private static String sectionOf(Intent i) {
+        return i != null && "shortcuts".equals(i.getStringExtra("section")) ? "shortcuts" : "";
+    }
 
     private static String pageOf(Intent i) {
         if (i == null) return "";
@@ -165,8 +171,9 @@ public final class MainActivity extends Activity {
     /** Called by the page on WebView's bridge thread; everything that touches the app goes to the UI thread. Public:
      *  WebView finds and calls the methods by reflection. */
     public final class Bridge {
-        /** {app, version, signedIn, email, pet, canDraw, update, busy, size, view, message}: size is her size on this
-         *  phone (1-5); view and message are handed over once (the page selects that tab / shows that line) */
+        /** {app, version, signedIn, email, pet, canDraw, update, busy, size, view, section, message}: size is her
+         *  size on this phone (1-5); view, section and message are handed over once (the page selects that tab / scrolls to
+         *  that card / shows that line) */
         @JavascriptInterface public String state() {
             try {
                 JSONObject o = new JSONObject()
@@ -180,8 +187,10 @@ public final class MainActivity extends Activity {
                         .put("busy", loggingIn)
                         .put("size", TailmonService.size(MainActivity.this))
                         .put("view", wantView)
+                        .put("section", wantSection)
                         .put("message", message);
                 wantView = "";
+                wantSection = "";
                 message = "";
                 return o.toString();
             } catch (Exception e) {
@@ -218,10 +227,6 @@ public final class MainActivity extends Activity {
             if (size < 1 || size > 5) return false;
             runOnUiThread(() -> TailmonService.setSize(MainActivity.this, size));
             return true;
-        }
-
-        @JavascriptInterface public void editShortcuts() {
-            runOnUiThread(() -> startActivity(new Intent(MainActivity.this, ShortcutsEditActivity.class)));
         }
 
         @JavascriptInterface public void checkUpdate() { runOnUiThread(() -> MainActivity.this.checkUpdate(true)); }
@@ -288,6 +293,7 @@ public final class MainActivity extends Activity {
         if (intent.getBooleanExtra("update", false)) { pendingUpdate = true; askedInstall = false; }
         String page = pageOf(intent);
         if (!page.isEmpty()) wantView = page;   // the page picks it up from state() (the bubble's 아이몬 계정, 상점)
+        wantSection = sectionOf(intent);        // 바로가기 편집: settings -> 바로가기
     }
 
     /* the update notification asked for Android's "install unknown apps" switch for 아이몬 (once) */
