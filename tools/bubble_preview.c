@@ -152,6 +152,11 @@ static void note_shot(const WCHAR *folder, const WCHAR *name, BOOL dark, int kin
         lstrcpynW(note_title, L"마루의 보리", 128);
         lstrcpynW(note_sub, L"Lv. 5 · 8분 더 있어요", 64);
         lstrcpynW(note_button, done ? L"인사했어요" : L"손 흔들기", 16);
+    } else if (kind == SECRETARY_CARD_FILE) {
+        lstrcpynW(note_when, L"파일이 왔어요", 24);
+        lstrcpynW(note_title, L"여행 사진 모음 아주 긴 이름의 파일.zip", 128);
+        lstrcpynW(note_sub, L"폰 Pixel 8에서", 64);
+        lstrcpynW(note_button, L"폴더에서 보기", 16);
     } else if (kind == SECRETARY_CARD_NOTE) {
         lstrcpynW(note_when, L"친구 소식", 24);
         lstrcpynW(note_title, L"마루가 밥을 보냈어요 (2개)", 128);
@@ -258,6 +263,15 @@ int main(void)
         actions[0] = BUBBLE_EDIT; actions[1] = BUBBLE_RECORD; actions[2] = BUBBLE_FEED; actions[3] = BUBBLE_WEB; actions[4] = BUBBLE_QUIT; action_count = 5;
         make_canvas(&speech, px(BUBBLE_W), px(bubble_height()));
         shot(folder, L"light-five-actions");
+        // with 파일 보내기 (she is shown here and signed in): six buttons, three rows of two
+        state(5, FALSE, TRUE);
+        actions[0] = BUBBLE_EDIT; actions[1] = BUBBLE_RECORD; actions[2] = BUBBLE_FEED; actions[3] = BUBBLE_FILE; actions[4] = BUBBLE_WEB; actions[5] = BUBBLE_QUIT; action_count = 6;
+        make_canvas(&speech, px(BUBBLE_W), px(bubble_height()));
+        shot(folder, L"light-six-actions");
+        state(5, TRUE, TRUE);
+        actions[0] = BUBBLE_EDIT; actions[1] = BUBBLE_FEED; actions[2] = BUBBLE_FILE; actions[3] = BUBBLE_WEB; actions[4] = BUBBLE_QUIT; action_count = 5;   // odd: the last spans the row
+        make_canvas(&speech, px(BUBBLE_W), px(bubble_height()));
+        shot(folder, L"dark-five-actions-file");
         // a row's inline menu (right-click) with the mouse on 삭제, then the undo note after a deletion
         state(5, FALSE, TRUE);
         row_menu = 2;
@@ -323,6 +337,8 @@ int main(void)
         note_shot(folder, L"card-schedule-light", FALSE, 0, FALSE);
         note_shot(folder, L"card-visit-light", FALSE, SECRETARY_CARD_VISIT, FALSE);
         note_shot(folder, L"card-visit-done-dark", TRUE, SECRETARY_CARD_VISIT, TRUE);
+        note_shot(folder, L"card-file-light", FALSE, SECRETARY_CARD_FILE, FALSE);
+        note_shot(folder, L"card-file-dark", TRUE, SECRETARY_CARD_FILE, FALSE);
         note_shot(folder, L"card-note-light", FALSE, SECRETARY_CARD_NOTE, FALSE);
         note_shot(folder, L"card-note-dark", TRUE, SECRETARY_CARD_NOTE, FALSE);
         card_shot(folder, L"card-tray-light", FALSE, TRUE, 1);

@@ -224,6 +224,23 @@ typedef enum {
     T_Z_SLOTS_TOO_LONG,
     T_SEC_NO_MAX,
     T_SEC_NO_FULL,
+    T_B_FILE,
+    T_PC_NOT_HERE,
+    T_PC_NO_DEVICE,
+    T_PC_TOO_BIG,
+    T_PC_EMPTY,
+    T_PC_NOT_FILE,
+    T_PC_TOO_MANY,
+    T_PC_BUSY,
+    T_PC_UPLOADING,
+    T_PC_UP_FAIL,
+    T_PC_SENT,
+    T_PC_OFFLINE,
+    T_PC_ALL_FILES,
+    T_PC_ARRIVED,
+    T_PC_MANY,
+    T_PC_FROM,
+    T_PC_SHOW,
     T__COUNT
 } TextId;
 

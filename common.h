@@ -97,6 +97,7 @@
                                               // -> recorder_hotkey
 #define WM_APP_RECORD_DONE      (WM_APP + 38) // lParam = malloc'd recorder result; -> recorder_on_done
 #define WM_APP_PACK_DONE        (WM_APP + 39) // lParam = malloc'd pack download result; -> aimon_packs_on_done
+#define WM_APP_PARCEL_DONE      (WM_APP + 40) // wParam = PARCEL_OP_*, lParam = malloc'd result of aimon_parcel.c; -> parcel_on_done
 #define SECRETARY_FAREWELL_TIMER  201 // on g_main_wnd, for user-requested quit
 #define ZSYNC_TIMER               202 // on g_main_wnd: next shortcut sync with z (zsync.c)
 #define TAILMON_TIMER             203 // on g_main_wnd: renew and periodic checks (tailmon_presence.c)
@@ -104,6 +105,7 @@
 #define PACK_TIMER                205 // on g_main_wnd: a retry after a failed pack download (aimon_packs.c)
 #define UPDATE_TIMER              206 // on g_main_wnd: the silent update check (update.c update_auto_check)
 #define ENGAGE_TIMER              207 // on g_main_wnd, 1 s: the hint and achievement cards (aimon_engage.c)
+#define PARCEL_TIMER              208 // on g_main_wnd, 0.4 s while a bag phase or a received-file card waits (aimon_parcel.c)
 
 // ---------------------------------------------------------------------------
 // Keys
@@ -676,7 +678,8 @@ void engage_identity_changed(void);               // this PC signed in again or 
 BOOL secretary_note_shown(void);                // the card is up (a click or its time dismisses it)
 // Friends (docs/SERVER.md "Friends, visits, gifts and ideas"): the same card for a friend's visiting pet (her still picture
 // from the public mirror, "<닉네임>의 <이름>이(가) 놀러 왔어요", a 손 흔들기 button) or a note from a friend; identical content only stays.
-enum { SECRETARY_CARD_VISIT = 1, SECRETARY_CARD_NOTE = 2 };
+// SECRETARY_CARD_FILE: a received file (aimon_parcel.c): title = the name, when = "a file arrived", sub = who sent it, a button that shows the folder.
+enum { SECRETARY_CARD_VISIT = 1, SECRETARY_CARD_NOTE = 2, SECRETARY_CARD_FILE = 3 };
 typedef struct {
     int kind;                          // SECRETARY_CARD_*
     WCHAR when[24];                    // the accent line (a visit: "놀러 왔어요"; a note: "친구 소식")
@@ -691,6 +694,11 @@ BOOL tailmon_social_visit_waiting(void);   // a visit waits for the card: the ot
 void tailmon_social_wave(void);        // the visit card's button (UI thread): a worker tells the server, the visitor's owner gets a note
 void secretary_set_weather(const char *mood, const WCHAR *line); // 날씨 기분: mood "rain" / "clear" / "" for her routines, line for the bubble's header
 BOOL secretary_presence_offscreen(void);        // hidden and the walk off is over: nothing of her is on screen
+// Parcels (docs/SERVER.md "Parcels"; aimon_parcel.c). The core's bag: phase 1 puts it on and holds, 2 takes it off, 0 ends a phase.
+// No-ops while she is not shown here.
+void secretary_parcel(int phase);               // tm_core_parcel on the shown core
+int  secretary_parcel_state(void);              // tm_core_parcel_state: 0 none, 1 the clip plays, 2 it has played; 0 when not shown
+BOOL secretary_pet_anchor(POINT *at);           // a screen point beside her (where a menu for her opens); FALSE when she is not on screen
 void secretary_presence_recall(void);          // hers and shown, but nothing of her on a monitor: walk her back in
 DWORD *secretary_still_picture(int *width, int *height); // the shown form's standing drawing (malloc'd BGRA), or NULL
 
@@ -727,11 +735,37 @@ void tailmon_presence_summon_poll(void);    // while summoning: read the presenc
 void tailmon_presence_offscreen(void);      // secretary.c: the walk off ended (release her to the next holder)
 void tailmon_presence_menu_changed(void);   // the tray menu's state changed: publish it soon
 BOOL tailmon_presence_can_send(void);       // active and this PC owns her
+BOOL tailmon_presence_holds(void);          // active, this PC owns her, not parked and she is shown (not hidden by a leave)
+BOOL tailmon_shared_active(void);           // any thread: signed in, presence running (the key the workers use is there)
+// Calls for aimon_parcel.c's workers (any thread; `slot` 0-2 is the caller's own connection, never shared by two threads at once).
+// A device-API call: args_json is the text between the brackets of "args". Returns the answer's `v` as a malloc'd JSON text, or NULL
+// with `why` set ("aimon: <code>: <sentence>" for a server error). The calls abort at quit (tailmon_presence_stop closes their handles).
+char *tailmon_call(const char *fn, const char *args_json, int slot, char *why, int cch);
+const char *tailmon_jfind(const char *obj, const char *key);   // the value of a key of the object at obj, or NULL
+const char *tailmon_jskip(const char *value);                  // the end of the value
+const char *tailmon_jstr(const char *value, AimonBuf *out);    // decodes a string value into out (UTF-8); NULL when it is none
+long long   tailmon_jnum(const char *value);
+BOOL tailmon_parcel_ready(const char *id, BOOL last);          // UI thread: parcelReady for an uploaded file (only the last carries her)
+void tray_balloon_folder(const WCHAR *title, const WCHAR *text); // like tray_balloon; a click on it shows the last received file (parcel_open_folder)
 int  tailmon_presence_exp(void);            // the pet's exp from the last presence answer, -1 = not known
 BOOL input_screen_on(void);                 // input.c: display lit and session in front (any thread)
 BOOL input_session_away(void);              // input.c: the session is locked or disconnected (any thread)
 void tailmon_presence_on_done(LPARAM lp);   // WM_APP_TAILMON_DONE
 void tailmon_presence_identity_changed(void); // registered or joined another account: start over
+// aimon_parcel.c: sending a file to another device of the account with the pet carrying it, and receiving one (docs/SERVER.md
+// "Parcels"). UI thread unless noted; the workers post WM_APP_PARCEL_DONE.
+enum { PARCEL_OP_FILES = 1, PARCEL_OP_PICK, PARCEL_OP_DEVICES, PARCEL_OP_READY, PARCEL_OP_FAIL, PARCEL_OP_RECEIVED };
+void parcel_start(void);                       // end of tailmon_presence_start: the receiving worker
+void parcel_stop(void);                        // tailmon_presence_stop, before the presence handles go: workers end, nothing is written after
+void parcel_on_done(WPARAM op, LPARAM lp);     // WM_APP_PARCEL_DONE
+void parcel_on_timer(void);                    // PARCEL_TIMER
+BOOL parcel_can_send(void);                    // she is shown here and this PC is signed in: the bubble offers 파일 보내기
+void parcel_pick(void);                        // the bubble's item: the file dialog, then the same as a drop
+BOOL parcel_drop(void *hdrop);                  // files dropped on her (an HDROP: the pet window's drop target or WM_DROPFILES); FALSE = not accepted
+void parcel_inbox_wake(void);                  // any thread: the account's `parcels` document changed
+void parcel_arrival(const char *id);           // she arrived here with the bag of this parcel: take it off, read the inbox
+void parcel_delivery(const char *how, BOOL failed, const char *why); // the answer of parcelReady for the last file: "moved", "offline", "kept"
+void parcel_open_folder(void);                 // show the last received file in Explorer (never opens the file)
 // Vim's own dialogs (none open now: the slot editor went 2026-12-03, 바로가기 are edited on the web page). Keep
 // them reachable by mouse, mouse mode and click hints. While a dialog is active, it stays above the pet, the
 // pet does not take clicks inside it, and the pointer stays visible.

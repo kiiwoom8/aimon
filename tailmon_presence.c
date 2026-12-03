@@ -82,9 +82,10 @@
 #define TP_RELAY_SEEN      32
 
 
-enum { TP_CMD_CLAIM = 1, TP_CMD_RENEW, TP_CMD_SEND, TP_CMD_GET, TP_CMD_SUMMON, TP_CMD_RELEASE, TP_CMD_PUT, TP_CMD_PARK };
+enum { TP_CMD_CLAIM = 1, TP_CMD_RENEW, TP_CMD_SEND, TP_CMD_GET, TP_CMD_SUMMON, TP_CMD_RELEASE, TP_CMD_PUT, TP_CMD_PARK,
+       TP_CMD_PARCEL };   // TP_CMD_PARCEL: parcelReady (reason = the parcel id), the answer of `send` plus `delivery`
 enum { TP_RES_GET = 1, TP_RES_CLAIM, TP_RES_RENEW, TP_RES_SEND, TP_RES_TICK, TP_RES_SLOTS, TP_RES_SUMMON,
-       TP_RES_RELEASE, TP_RES_PUT, TP_RES_COMMAND, TP_RES_FORM, TP_RES_PARK, TP_RES_RELAY };
+       TP_RES_RELEASE, TP_RES_PUT, TP_RES_COMMAND, TP_RES_FORM, TP_RES_PARK, TP_RES_RELAY, TP_RES_PARCEL };
 enum { TP_RM_SUMMON = 1, TP_RM_GONE, TP_RM_CANCEL };
 // TP_RES_TICK carries no document; the UI thread answers it with `presence`.
 // TP_RES_SLOTS: the account's 바로가기 changed on the server; zsync_kick.
@@ -109,6 +110,9 @@ typedef struct {
     int rt;                 // TP_RES_RELAY: TP_RM_*; seq = the presence seq the sender knew
     BOOL rparked;
     char rby[TP_OWNER_MAX], rto[TP_OWNER_MAX], rk[40], rre[40];   // sender, target, nonce, the summon's nonce a gone / cancel answers
+    char parcel[24];        // the document's `parcel`: the file the pet was handed over with ("" = none)
+    char delivery[12];      // parcelReady's answer: moved, offline or kept
+    BOOL plast;             // TP_RES_PARCEL: the answer for the last file of a batch (it ends the delivery)
 } TpResult;
 
 typedef struct {
@@ -119,6 +123,7 @@ typedef struct {
     BOOL has_state;
     char state[TP_STATE_MAX + 1];
     char *text;             // TP_CMD_PUT: malloc'd JSON value, freed by the worker
+    BOOL carry, plast;      // TP_CMD_PARCEL: she goes with it (this PC holds her), the last file of the batch
 } TpCmd;
 
 typedef struct { HINTERNET net, con, req; } TpHandles;
@@ -225,6 +230,9 @@ static TpHandles  g_ch, g_wh;
 static TpHandles  g_rwh, g_rsh, g_rzh;     // relay wait connection, relay send connection, the relay thread's whoami
 static TpHandles  g_azh;                   // the agenda worker's connection (일정 알림, 날씨 기분)
 static TpHandles  g_szh;                   // the friends worker's connection (visits, notes)
+#define TP_PARCEL_SLOTS 3
+static TpHandles  g_pzh[TP_PARCEL_SLOTS];  // aimon_parcel.c's workers (devices, upload, inbox), one connection each
+static BOOL       g_pc_carry, g_pc_last;   // UI thread: what the next TP_CMD_PARCEL carries (tailmon_parcel_ready)
 
 static void wipe(void *p, size_t n)
 {
@@ -235,7 +243,7 @@ static void wipe(void *p, size_t n)
 // ---------------------------------------------------------------------------
 // A growing UTF-8 buffer and a small JSON reader / writer (as in zsync.c)
 
-typedef struct { char *p; size_t len, cap; BOOL failed; } Buf;
+typedef AimonBuf Buf;   // common.h: the same growing buffer (aimon_parcel.c reads answers with tailmon_jstr)
 
 static void buf_add(Buf *b, const char *s, size_t n)
 {
@@ -406,6 +414,7 @@ static void parse_doc(const char *v, TpResult *r)
     r->ok = FALSE;
     r->has_owner = FALSE;
     r->has_state = FALSE;
+    r->parcel[0] = r->delivery[0] = 0;
     if (!v) return;
     if (strncmp(v, "null", 4) == 0) { r->ok = TRUE; return; }
     if (*v != '{') return;
@@ -429,6 +438,10 @@ static void parse_doc(const char *v, TpResult *r)
     r->clear = p && strncmp(p, "true", 4) == 0;
     p = jfind(v, "parked");
     r->parked = p && strncmp(p, "true", 4) == 0;
+    p = jfind(v, "parcel");
+    if (p && *p == '"' && jstr(p, &tmp) && tmp.p && strlen(tmp.p) < sizeof(r->parcel)) snprintf(r->parcel, sizeof(r->parcel), "%s", tmp.p);
+    p = jfind(v, "delivery");
+    if (p && *p == '"' && jstr(p, &tmp) && tmp.p && strlen(tmp.p) < sizeof(r->delivery)) snprintf(r->delivery, sizeof(r->delivery), "%s", tmp.p);
     r->seq = parse_ll(jfind(v, "seq"));
     r->lease = parse_ll(jfind(v, "lease"));
     r->nowms = parse_ll(jfind(v, "now"));
@@ -623,10 +636,12 @@ static BOOL enqueue(int kind, const char *reason, long long seq)
     c.seq = seq;
     c.has_state = FALSE;
     c.shown = 0;
-    if (kind == TP_CMD_RENEW || kind == TP_CMD_SEND || kind == TP_CMD_PARK)   // the server credits it as exp
+    c.carry = c.plast = FALSE;
+    if (kind == TP_CMD_PARCEL) { c.carry = g_pc_carry; c.plast = g_pc_last; }
+    if (kind == TP_CMD_RENEW || kind == TP_CMD_SEND || kind == TP_CMD_PARK || (kind == TP_CMD_PARCEL && c.carry))   // the server credits it as exp
         c.shown = g_shown_ms;
     if (kind == TP_CMD_CLAIM || kind == TP_CMD_RENEW || kind == TP_CMD_SEND || kind == TP_CMD_SUMMON ||
-        kind == TP_CMD_PARK) {
+        kind == TP_CMD_PARK || kind == TP_CMD_PARCEL) {
         int n = secretary_presence_state(c.state, TP_STATE_MAX + 1);
         if (n < 0 || n > TP_STATE_MAX) n = 0;
         c.state[n] = 0;
@@ -642,7 +657,7 @@ static BOOL enqueue(int kind, const char *reason, long long seq)
     g_qtail = (g_qtail + 1) % TP_QUEUE;
     ++g_qcount;
     LeaveCriticalSection(&g_cmd_cs);
-    if (kind == TP_CMD_RENEW || kind == TP_CMD_SEND || kind == TP_CMD_PARK) g_shown_ms = 0;
+    if (kind == TP_CMD_RENEW || kind == TP_CMD_SEND || kind == TP_CMD_PARK || (kind == TP_CMD_PARCEL && c.carry)) g_shown_ms = 0;
     if (g_cmd_ev) SetEvent(g_cmd_ev);
     return TRUE;
 }
@@ -696,6 +711,7 @@ static void build_body(Buf *b, const TpCmd *c, const char *key)
     case TP_CMD_RELEASE: buf_str(b, "release"); break;
     case TP_CMD_PARK:  buf_str(b, "park"); break;
     case TP_CMD_PUT:   buf_str(b, "put"); break;
+    case TP_CMD_PARCEL: buf_str(b, "parcelReady"); break;
     default:           buf_str(b, "presence"); break;
     }
     buf_str(b, "\",\"args\":[");
@@ -716,6 +732,12 @@ static void build_body(Buf *b, const TpCmd *c, const char *key)
         buf_str(b, ",");
         buf_num(b, c->shown);
     } else if (c->kind == TP_CMD_PARK) {
+        if (c->has_state) buf_json(b, c->state); else buf_json(b, "");
+        buf_str(b, ",");
+        buf_num(b, c->shown);
+    } else if (c->kind == TP_CMD_PARCEL) {
+        buf_json(b, c->reason);
+        buf_str(b, c->carry ? ",true," : ",false,");
         if (c->has_state) buf_json(b, c->state); else buf_json(b, "");
         buf_str(b, ",");
         buf_num(b, c->shown);
@@ -756,7 +778,9 @@ static DWORD WINAPI cmd_worker(LPVOID param)
                   c.kind == TP_CMD_SUMMON ? TP_RES_SUMMON :
                   c.kind == TP_CMD_RELEASE ? TP_RES_RELEASE :
                   c.kind == TP_CMD_PARK ? TP_RES_PARK :
+                  c.kind == TP_CMD_PARCEL ? TP_RES_PARCEL :
                   c.kind == TP_CMD_PUT ? TP_RES_PUT : TP_RES_GET;
+        r->plast = c.plast;
         build_body(&body, &c, key);
         wipe(key, sizeof(key));
         free(c.text);
@@ -846,6 +870,8 @@ static BOOL wait_post(long long *since, char *why, int cch)
             if (jfind(p, "slots") || jfind(p, "pet") || jfind(p, "modules")) post_kind(TP_RES_SLOTS);
             // The active Aimon changed (a purchase, a switch, a hatch, an admin form): re-read its form from whoami.
             if (jfind(p, "aimons")) post_kind(TP_RES_FORM);
+            // A file for this device (or one it sent was taken): the receiving worker reads its inbox.
+            if (jfind(p, "parcels")) parcel_inbox_wake();
         }
         // A command from the web page for this PC (never on the boot read: an old one must not run again).
         if (!boot && p && *p == '{' && cmd_doc[0]) {
@@ -2170,7 +2196,10 @@ static void apply_doc(TpResult *r, const char *where)
         if (g_clear && g_valid && (long)(GetTickCount() - g_valid_until) < 0 && secretary_presence_hidden() && !hold_active()) {
             app_log(g_lease_hidden ? L"tailmon: lease confirmed, resuming in place (%hs)"
                                    : L"tailmon: arrive from %hs", where);
-            secretary_presence_arrive(r->has_state ? r->state : NULL, !g_lease_hidden);
+            BOOL teleport = !g_lease_hidden;
+            secretary_presence_arrive(r->has_state ? r->state : NULL, teleport);
+            // handed over with a file (docs/SERVER.md "Parcels"): she takes the bag off, and the file is read now
+            if (teleport && r->parcel[0] && !secretary_presence_hidden()) parcel_arrival(r->parcel);
             g_lease_hidden = FALSE;
             tailmon_presence_menu_changed();
         } else if (!g_clear && secretary_presence_hidden()) {
@@ -2216,6 +2245,76 @@ static void apply_doc(TpResult *r, const char *where)
     }
 }
 
+// ---------------------------------------------------------------------------
+// For aimon_parcel.c: calls on the workers' own connections, the JSON reader, parcelReady
+
+BOOL tailmon_presence_holds(void)
+{
+    return g_active && g_owner && !g_parked && !secretary_presence_hidden();
+}
+
+BOOL tailmon_shared_active(void)
+{
+    BOOL active;
+    EnterCriticalSection(&g_key_cs);
+    active = g_shared_active;
+    LeaveCriticalSection(&g_key_cs);
+    return active;
+}
+
+const char *tailmon_jfind(const char *obj, const char *key) { return jfind(obj, key); }
+const char *tailmon_jskip(const char *value) { return jskip(value); }
+const char *tailmon_jstr(const char *value, AimonBuf *out) { return jstr(value, out); }
+long long tailmon_jnum(const char *value) { return parse_ll(value); }
+
+char *tailmon_call(const char *fn, const char *args_json, int slot, char *why, int cch)
+{
+    char key[TP_KEY_MAX], *resp, *out = NULL;
+    const char *v, *e;
+    Buf body = {0};
+
+    why[0] = 0;
+    if (!g_inited || stopping() || slot < 0 || slot >= TP_PARCEL_SLOTS) { snprintf(why, cch, "stopping"); return NULL; }
+    if (!get_shared(key, sizeof(key))) { wipe(key, sizeof(key)); snprintf(why, cch, "no key"); return NULL; }
+    buf_str(&body, "{\"l\":\"");
+    buf_str(&body, text_lang_code());
+    buf_str(&body, "\",\"fn\":");
+    buf_json(&body, fn);
+    buf_str(&body, ",\"args\":[");
+    buf_str(&body, args_json ? args_json : "");
+    buf_str(&body, "],\"t\":");
+    buf_json(&body, key);
+    buf_str(&body, "}");
+    wipe(key, sizeof(key));
+    if (body.failed) { if (body.p) wipe(body.p, body.len); free(body.p); snprintf(why, cch, "out of memory"); return NULL; }
+    resp = zpost(body.p, TP_CMD_TIMEOUT, &g_pzh[slot], why, cch);
+    wipe(body.p, body.len);
+    free(body.p);
+    if (!resp) { if (!why[0]) snprintf(why, cch, "no answer"); return NULL; }
+    v = zresult(resp, why, cch);
+    if (v && (e = jskip(v)) != NULL && e > v) {
+        out = (char *)malloc((size_t)(e - v) + 1);
+        if (out) { memcpy(out, v, (size_t)(e - v)); out[e - v] = 0; }
+        else snprintf(why, cch, "out of memory");
+    } else if (!why[0]) {
+        snprintf(why, cch, "bad answer");
+    }
+    free(resp);
+    return out;
+}
+
+// parcelReady for an uploaded file; only the last file of a batch carries her, and only while this PC still holds her.
+BOOL tailmon_parcel_ready(const char *id, BOOL last)
+{
+    BOOL ok;
+    if (!g_active || !id || strlen(id) >= sizeof(((TpCmd *)0)->reason)) return FALSE;
+    g_pc_last = last;
+    g_pc_carry = last && tailmon_presence_holds();
+    ok = enqueue(TP_CMD_PARCEL, id, 0);
+    g_pc_last = g_pc_carry = FALSE;
+    return ok;
+}
+
 void tailmon_presence_on_done(LPARAM lp)
 {
     TpResult *r = (TpResult *)lp;
@@ -2227,6 +2326,7 @@ void tailmon_presence_on_done(LPARAM lp)
         // a lost renew is tried again in TP_RENEW_RETRY_MS, not at the next 30 s turn
         if (r->kind == TP_RES_RENEW) g_last_renew = GetTickCount() - TP_RENEW_MS + TP_RENEW_RETRY_MS;
         if (r->kind == TP_RES_PUT) { g_menu_pending = FALSE; free(g_menu_last); g_menu_last = NULL; }
+        if (r->kind == TP_RES_PARCEL && r->plast) parcel_delivery("", TRUE, r->why);
         if (r->kind == TP_RES_RELEASE) g_release_due = TRUE;   // the next answer or offscreen tries again
         if (r->kind == TP_RES_SUMMON) {
             // the server refused (or never answered) the summon the relay already announced: tell the others and take
@@ -2265,6 +2365,12 @@ void tailmon_presence_on_done(LPARAM lp)
         break;
     case TP_RES_SUMMON:
         apply_doc(r, "summon");
+        break;
+    case TP_RES_PARCEL:
+        // moved: she is the receiver's now, apply_doc walks her out (the core keeps the bag through the leave); offline and
+        // kept leave the presence as it was
+        apply_doc(r, "parcel");
+        if (r->plast) parcel_delivery(r->delivery, FALSE, "");
         break;
     case TP_RES_RELEASE:
         apply_doc(r, "release");
@@ -2404,6 +2510,7 @@ void tailmon_presence_start(void)
         if (g_ag_ev) g_ag_thread = CreateThread(NULL, 0, agenda_worker, NULL, 0, NULL);
         if (g_so_ev) g_so_thread = CreateThread(NULL, 0, social_worker, NULL, 0, NULL);
     }
+    parcel_start();
 
     g_last_ok = GetTickCount();
     g_last_get = GetTickCount();
@@ -2436,6 +2543,7 @@ void tailmon_presence_stop(void)
     close_all_locked(&g_rzh);
     close_all_locked(&g_azh);
     close_all_locked(&g_szh);
+    { int i; for (i = 0; i < TP_PARCEL_SLOTS; ++i) close_all_locked(&g_pzh[i]); }
     LeaveCriticalSection(&g_h_cs);
     if (g_cmd_thread) { WaitForSingleObject(g_cmd_thread, 3000); CloseHandle(g_cmd_thread); g_cmd_thread = NULL; }
     if (g_wait_thread) { WaitForSingleObject(g_wait_thread, 3500); CloseHandle(g_wait_thread); g_wait_thread = NULL; }
@@ -2446,6 +2554,7 @@ void tailmon_presence_stop(void)
     if (g_ag_ev) { CloseHandle(g_ag_ev); g_ag_ev = NULL; }
     if (g_so_thread) { WaitForSingleObject(g_so_thread, 2500); CloseHandle(g_so_thread); g_so_thread = NULL; }
     if (g_so_ev) { CloseHandle(g_so_ev); g_so_ev = NULL; }
+    parcel_stop();   // after the handles above are closed (its calls on g_pzh end with them): joins its threads
     g_so_card[0] = 0;
     secretary_note_hide();
     secretary_set_weather("", NULL);

@@ -903,6 +903,10 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
             aimon_packs_on_timer();
             return 0;
         }
+        if (wp == PARCEL_TIMER) {
+            parcel_on_timer();
+            return 0;
+        }
         if (wp == UPDATE_TIMER) {
             update_on_timer();
             return 0;
@@ -963,6 +967,9 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
         return 0;
     case WM_APP_PACK_DONE:
         aimon_packs_on_done(lp);
+        return 0;
+    case WM_APP_PARCEL_DONE:
+        parcel_on_done(wp, lp);
         return 0;
     case WM_TIMECHANGE:
         shutdown_time_changed();
