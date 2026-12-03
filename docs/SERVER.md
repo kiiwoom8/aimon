@@ -102,7 +102,7 @@ Apps Script answers the POST with a redirect to `script.googleusercontent.com`; 
 
 Documents are per account, 1-32 characters of `a-z 0-9 _ -`, at most 8,000 characters of JSON. In use: `slots`
 (`{slots: {"1": "label | target", ... "30": ...}, meta: {"3": [pin, uses]}, updated, by, v}`, the 바로가기, keys 1-30; `v: 2` marks a writer that knows 10-30: a `put` of `slots` without `v >= 2` keeps the stored 10-30, so an old build cannot erase them; `meta` (2026-12-04, `v: 3`) holds each slot's pin flag and use count for the bubbles' order (pinned first, then most used), and a `put` without `v >= 3` keeps the stored `meta`; Windows merges per slot, three-way, against
-what it last synced; the meta follows the slot's content: use counts only grow, a pin changed on this side wins); `pet` (since 2026-11-30: `{roam, play, smooth, react, animate, shift_tap, sound, accent, tsize, by}`; the last three, 2026-12-04, are the bubble's soft sounds 0/1, accent colour 0-5 and text size 0-2 = 100 / 115 / 130 %, the pet's
+what it last synced; the meta follows the slot's content: use counts only grow, a pin changed on this side wins); `pet` (since 2026-11-30: `{roam, play, smooth, react, animate, shift_tap, sound, accent, tsize, focus, by}`, `focus` = the 집중 session's minutes 15 / 25 / 50, default 25; the last three, 2026-12-04, are the bubble's soft sounds 0/1, accent colour 0-5 and text size 0-2 = 100 / 115 / 130 %, the pet's
 switches every device follows: 0/1, `animate` also -1 = follow Windows; the PC merges per key, three-way, and on its
 first sync with an account takes the account's values (a key its base record lacks also takes the account's value);
 the phone uses roam and play, writes a key it changes and keeps the others; the web page changes roam and play through
@@ -119,7 +119,7 @@ reads it from the long poll for its bubble's 화면 녹화 (record, record_mode,
 k = submenu; the PC publishes its private command menu as it is when it changes and every 10 minutes); `c-<kind>-<id>` (a web
 command for that device: `{item, at, n}`; the device runs it from its long poll, never from the first read after a
 start, and only when the item is in its menu and enabled). `stats` changes only through `allocate` and the shop's
-respec, `pvp` only on the server; `wallet`, `ledger`, `inventory`, `catalog`, `aimons` and `reports` are written by the server only
+respec, `pvp` only on the server; `wallet`, `ledger`, `inventory`, `catalog`, `aimons`, `reports`, `focus`, `achv` and `tour` are written by the server only
 (`buy`, `shop`, `grant`, `select`, the admin's `adminSet` / `adminAdd`, the web page's `setReports`): `put` refuses all of them, and devices read
 them with `get` or hear of them in `wait`.
 
@@ -579,6 +579,41 @@ out of date) because Apps Script cannot read the repository.
   `ledgerCheck_` (numbers consecutive, each balance the one before plus its change, the last equal to the wallet's number
   and coins, no negative) runs before a purchase, a coin conversion or a battle; a failure refuses with "코인 기록을 확인하고
   있어요" and moves no coins. Errors are Korean, kinds `busy:` (limits) and `invalid_argument:`.
+
+## Focus, achievements and the first-run tour (since 2026-12-04)
+
+`server/Engage.js` (one scope with `Code.js` and `Pvp.js`; `tools/engage_test.mjs` is the offline test and loads every server
+file). The server decides every number; no call carries an amount, a time or a count.
+- **Focus (집중).** The account's pet setting `focus` is the length, 15, 25 (default) or 50 minutes (`setPet`, so every PC
+  and phone follows). `focusStart` (device API, the page's `focusStart`) records the server's own start time and the length
+  for that device in `focus.starts`; the page is the device `web`. `focusDone` is accepted only when that device's start is
+  at least the length old (3 s slack for a clock), once per start; a start older than 3 hours is forgotten. It awards
+  `floor(length x 0.4)` exp (25 minutes = 10) to the active pet's `bank`, at most 60 exp per Korean day (the session still
+  counts for minutes and the streak), and keeps the streak: consecutive Korean days (UTC+9, no daylight saving) with at
+  least one finished session. A streak shows while its last day is today or yesterday, else 0; `best` stays. `focusStop`
+  (leaving early) clears the start and changes nothing else: no failure, no penalty. Answer of `focusDone`:
+  `{min, exp, capped, streak, best, todayMin, todayExp, total, text, achv}` (`text` is the note card's line, Korean, in
+  `ENGAGE_TEXT_`); the page's answer also carries `status`. Limits (`rateLimit_` kind `focus`): 6 calls a minute, 40 an hour
+  per account. `status.engage.focus` = `{len, lens, streak, best, total, todayMin, todayN, todayExp, expDay, mins}`.
+- **Achievements.** `ACHV_` in `Engage.js` (18: first hatch, first evolution, Lv. 5 / 10, first battle, first win, 10 and 50
+  battles, first meal, 30 meals, back from degeneration, first and 10th focus session, 3- and 7-day focus streaks, first
+  module (일정 알림 or 날씨 기분), first purchase, PC and phone on one account), each with an icon glyph name, a
+  Korean name and text, and a small coin reward. They are computed from documents the server already keeps (`aimons`,
+  `pvp`, `wallet`, `focus`, `modules`, the account's devices; `back` on an owned pet counts recoveries from degeneration, kept
+  by `Pvp.js`). `achvSync_` runs after a battle, a meal, a focus session and `setModules`, and at most once a minute per
+  account from `status` and the holder's `renew` (hatching and evolving come with time). It stores the time of each new
+  one in `achv` (`{list: {id: ms}, pending: [id]}`) and pays its coins through `entry_` / `commit_` as a `achv` ledger
+  entry (note = the id) in the same commit, after `ledgerGuard_`; an earned one is never paid again. `pending` holds the
+  ids no device has shown yet: the device that holds her shows a one-time note card and calls `achvSeen(ids)`.
+  `status.engage.achv` = `{list: [{id, icon, name, desc, coins, at}], pending}`.
+- **Tour.** `tour` = `{web, hint}` (times): `web` the page's tab tour, `hint` the card beside her on a device's first
+  summon ("눌러서 바로가기를 열어요 · 끌어서 옮겨요"). `tourDone(which)` (device API and the page's `tourDone`) sets one once per
+  account; `tourReset` (page only, 설정 → 처음 안내 다시 보기) clears `web` only. `status.engage.tour`.
+- **Documents.** `focus`, `achv` and `tour` are written by the server only (`put` refuses them); devices read them with `get`
+  or hear of them in `wait`. Device API: `focusStart`, `focusStop`, `focusDone`, `tourDone(which)`, `achvSeen(ids)`.
+  Page API: the same names (`tourDone` takes `[which]`, `achvSeen` `[ids]`) and `tourReset`.
+- **Page toast with undo (no server part):** the page restores a reversible change through the same calls (`setSlots` with
+  the `baseSeq` it holds, `setModules`, `setPet`); see the web page section.
 
 ## Limits and the formal service
 

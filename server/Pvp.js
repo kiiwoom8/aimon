@@ -19,7 +19,9 @@ var PVP_ = {
     battle: { label: '배틀', windows: [{ ms: 60000, acct: 3, dev: 3 }, { ms: 3600000, acct: 20, dev: 12 }] },
     feed:   { label: '밥 주기', windows: [{ ms: 60000, acct: 6, dev: 6 }, { ms: 3600000, acct: 30, dev: 20 }] },
     coins:  { label: '코인 확인', windows: [{ ms: 60000, acct: 30, dev: 20 }] },
-    buy:    { label: '구매', windows: [{ ms: 60000, acct: 12, dev: 10 }, { ms: 3600000, acct: 120, dev: 80 }] }
+    buy:    { label: '구매', windows: [{ ms: 60000, acct: 12, dev: 10 }, { ms: 3600000, acct: 120, dev: 80 }] },
+    focus:  { label: '집중', windows: [{ ms: 60000, acct: 6, dev: 6 }, { ms: 3600000, acct: 40, dev: 30 }] },
+    tour:   { label: '안내', windows: [{ ms: 60000, acct: 12, dev: 10 }] }
   },
   BATTLE_GAP_MS: 15000,        // the least time between two battle starts of one account (kept in the pvp document)
   BATTLE_PER_DAY: 60,          // battles one account may start a day (Korea time), coins or not
@@ -46,7 +48,7 @@ function degenOf_(p, now) {
 /* removes the degeneration of every recovered pet of doc (in place); true when something changed */
 function degenClean_(doc, now) {
   var changed = false;
-  doc.list.forEach(function (p) { if (p.deg && degenRecovered_(p.deg, now)) { delete p.deg; changed = true; } });
+  doc.list.forEach(function (p) { if (p.deg && degenRecovered_(p.deg, now)) { delete p.deg; p.back = (Number(p.back) || 0) + 1; changed = true; } });
   return changed;
 }
 
@@ -61,6 +63,7 @@ function degenView_(deg, now) {
    one that already is (she fought as the baby). Returns true when she became degenerated just now. */
 function degenAfter_(p, evolved, now) {
   if (p.deg && !degenRecovered_(p.deg, now)) { p.deg.rest = now; return false; }
+  if (p.deg) p.back = (Number(p.back) || 0) + 1;   // she had recovered by time before this battle (achievement 'back')
   delete p.deg;
   if (evolved > 0) { p.deg = { at: now, rest: now, meals: 0, fedAt: 0 }; return true; }
   return false;
@@ -99,7 +102,7 @@ function feedPet_(aid, by, petId) {
     if (deg) {
       deg.meals = (Number(deg.meals) || 0) + 1;
       deg.fedAt = now;
-      if (degenRecovered_(deg, now)) { delete p.deg; recovered = true; }
+      if (degenRecovered_(deg, now)) { delete p.deg; p.back = (Number(p.back) || 0) + 1; recovered = true; }
     }
     var items = ((docValue_(aid, 'inventory') || {}).items) || {};
     items.food = stock - 1;
@@ -194,7 +197,7 @@ function pvpDoc_(aid) {
   };
 }
 
-function koreaDay_(now) { return Utilities.formatDate(new Date(now), 'Asia/Seoul', 'yyyy-MM-dd'); }
+function koreaDay_(now) { return new Date(Number(now) + 9 * 3600000).toISOString().slice(0, 10); }   // Korea has no daylight saving: UTC+9
 
 /* The fighter's inputs from the server's own data, checked for possibility: a hatched partner (or a degenerated
    one), a level the exp reaches, stat points within what the levels gave, a record that fits the battles counted. */

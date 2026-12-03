@@ -35,7 +35,7 @@ const env = vm.createContext({
     newBlob: text => ({ getBytes: () => Buffer.from(text) }), sleep() {}
   }
 });
-for (const file of ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops'])
+for (const file of ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Engage'])
   vm.runInContext(readFileSync(new URL('../server/' + file + '.js', import.meta.url), 'utf8'), env);
 
 const account = 'acct-pet';
@@ -49,16 +49,16 @@ const eq = (a, b, msg) => { assert.deepEqual(a, b, msg); checks++; };
 const ok = (cond, msg) => { assert.ok(cond, msg); checks++; };
 
 // no document yet: the defaults
-eq(web('status').petSettings, { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0 }, 'defaults');
+eq(web('status').petSettings, { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0, focus: 25 }, 'defaults');
 
 // a PC wrote its switches (zsync.c put): the page shows roam/play from it
 env.API_.put(me, 'pet', { roam: 0, play: 1, smooth: 1, react: 1, animate: -1, shift_tap: 1, by: 'PC' });
-eq(web('status').petSettings, { roam: 0, play: 1, sound: 0, accent: 0, tsize: 0 }, 'from the PC document');
+eq(web('status').petSettings, { roam: 0, play: 1, sound: 0, accent: 0, tsize: 0, focus: 25 }, 'from the PC document');
 
 // setPet play: only that key changes, the PC's keys stay, the account is bumped (devices hear it)
 const seqBefore = env.seq_(account);
 let s = web('setPet', { play: 0 });
-eq(s.petSettings, { roam: 0, play: 0, sound: 0, accent: 0, tsize: 0 }, 'play set');
+eq(s.petSettings, { roam: 0, play: 0, sound: 0, accent: 0, tsize: 0, focus: 25 }, 'play set');
 const doc = env.read_(env.docKey_(account, 'pet'));
 eq(doc.value.play, 0); eq(doc.value.smooth, 1); eq(doc.value.animate, -1); eq(doc.value.roam, 0); eq(doc.value.by, 'web');
 ok(env.seq_(account) > seqBefore, 'the account was not bumped');
@@ -66,14 +66,14 @@ ok(doc.seq > 0, 'the document has no seq');
 
 // roam and play from the page
 s = web('setPet', { roam: 1, play: 0 });
-eq(s.petSettings, { roam: 1, play: 0, sound: 0, accent: 0, tsize: 0 });
+eq(s.petSettings, { roam: 1, play: 0, sound: 0, accent: 0, tsize: 0, focus: 25 });
 
 // bad values and keys are refused and change nothing; size is no account setting any more (each device's own)
 for (const bad of [{ size: 3 }, { size: 6 }, { roam: 2 }, { smooth: 0 }, {}]) {
   const r = page('setPet', bad);
   ok(!r.ok && /^invalid_argument:/.test(r.error), 'accepted ' + JSON.stringify(bad));
 }
-eq(web('status').petSettings, { roam: 1, play: 0, sound: 0, accent: 0, tsize: 0 }, 'a refusal changed something');
+eq(web('status').petSettings, { roam: 1, play: 0, sound: 0, accent: 0, tsize: 0, focus: 25 }, 'a refusal changed something');
 ok(!('size' in env.read_(env.docKey_(account, 'pet')).value), 'a refused size reached the document');
 
 // a device's long poll sees the document
@@ -127,8 +127,8 @@ m = web('status').modules;
 eq([m.vim, m.calendar, m.calendar_lead, m.weather_city, m.weather_line], [1, 0, 30, 'Busan', 1], 'a new PC could not switch calendar off');
 
 // the bubble's look (2026-12-04): sound 0/1, accent 0-5, tsize 0-2, shared by every device
-s = web('setPet', { sound: 1, accent: 3, tsize: 2 });
-eq(s.petSettings, { roam: 1, play: 0, sound: 1, accent: 3, tsize: 2 }, 'bubble look set');
-ok(!page('setPet', { accent: 6 }).ok && !page('setPet', { tsize: 3 }).ok && !page('setPet', { accent: '' }).ok, 'a value out of range was taken');
+s = web('setPet', { sound: 1, accent: 3, tsize: 2, focus: 25 });
+eq(s.petSettings, { roam: 1, play: 0, sound: 1, accent: 3, tsize: 2, focus: 25 }, 'bubble look set');
+ok(!page('setPet', { accent: 6 }).ok && !page('setPet', { tsize: 3, focus: 25 }).ok && !page('setPet', { accent: '' }).ok, 'a value out of range was taken');
 
 console.log('pet settings test: ' + checks + ' checks passed');

@@ -85,7 +85,8 @@ var PUBLIC_ = { hello: 1, loginStart: 1, loginDone: 1, loginPoll: 1, grant: 1,  
                 backupDump: 1, backupRestore: 1, opsStatus: 1 };   // signed with BACKUP_SECRET (Ops.js): the VM's backups
 var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim: 1, send: 1, renew: 1, presence: 1,
                 release: 1, summon: 1, webCode: 1, shop: 1, buy: 1, allocate: 1,
-                aimons: 1, select: 1, name: 1, adminSet: 1, adminAdd: 1, report: 1, feed: 1, battle: 1 };
+                aimons: 1, select: 1, name: 1, adminSet: 1, adminAdd: 1, report: 1, feed: 1, battle: 1,
+                focusStart: 1, focusStop: 1, focusDone: 1, tourDone: 1, achvSeen: 1 };
 var UNSIGNED_OK_ = { whoami: 1, forget: 1 };   // a device of an account without a Google address may only do these
 var GONE_ = { register: 1, pairJoin: 1, pairCode: 1 };
 
@@ -647,13 +648,15 @@ var API_ = {
      really passed, so exp is at most 1 per minute whatever a client sends */
   renew: function (me, seq, stateJson, shownMs) {
     var st = state_(stateJson);
-    return presenceWrite_(me, function (d, now) {
+    var out = presenceWrite_(me, function (d, now) {
       if (d.owner !== me.device || Number(seq) !== Number(d.seq) || d.parked) return null;
       credit_(d, shownMs, now);
       d.lease = now + A.LEASE;
       if (st.set) d.state = st.value;
       return d;
     });
+    achvSync_(me.account, false);   // hatching and evolving come with time: the holder's renew notices them (once a minute)
+    return out;
   },
 
   presence: function (me) { return presenceOut_(presence_(me.account), Date.now()); },
@@ -680,13 +683,22 @@ var API_ = {
 
   /* a meal (costs one 밥 of the account's stock; counts toward a degenerated pet's recovery); id = a pet, empty = the
      active one; answers {fed, text, recovered, food, pet, aimons} */
-  feed: function (me, id) { return feedPet_(me.account, me.device, id); },
+  feed: function (me, id) { var r = feedPet_(me.account, me.device, id); achvSync_(me.account, true); return r; },
+
+  /* 집중 (Engage.js): the device starts a session, later says it is done (the server checks its own start time and decides
+     the exp and the streak; no call carries an amount) or stops it early (no penalty); the first-run tour's done mark
+     (which = 'hint' for the card beside her) and the achievements a device has shown */
+  focusStart: function (me) { return focusStart_(me.account, me.device); },
+  focusStop: function (me) { return focusStop_(me.account, me.device); },
+  focusDone: function (me) { return focusDone_(me.account, me.device); },
+  tourDone: function (me, which) { return tourDone_(me.account, me.device, which); },
+  achvSeen: function (me, ids) { return achvSeen_(me.account, me.device, ids); },
 
   /* a PvP battle for pet id (empty = the active one) against a sparring partner, decided only on the server
      (server/Pvp.js battle_, server/Battle.js); req = a new request id per battle (8-64 of A-Z a-z 0-9 _ -), a repeat
      is answered from the stored battle; claims must be empty. Answers {result, won, rating, ratingDelta, coins,
      degenerated, text, pet, pvp} */
-  battle: function (me, id, req, claims) { return battle_(me.account, me.device, id, req, claims); },
+  battle: function (me, id, req, claims) { var r = battle_(me.account, me.device, id, req, claims); achvSync_(me.account, true); return r; },
 
   /* admin: set (or with null/'' clear) a pet's fixed form */
   adminSet: function (me, id, form) { return adminSet_(me.account, id, form, me.device); },
@@ -713,7 +725,7 @@ var API_ = {
  * (Script Properties are small; the formal service keeps all of them). Clients and the web page only ask: put
  * refuses wallet, ledger, inventory and catalog, and stats change only through allocate and the shop. */
 
-var SERVER_DOCS_ = { wallet: 1, ledger: 1, inventory: 1, catalog: 1, aimons: 1, reports: 1 };
+var SERVER_DOCS_ = { wallet: 1, ledger: 1, inventory: 1, catalog: 1, aimons: 1, reports: 1, focus: 1, achv: 1, tour: 1 };
 
 /* The Aimons a player owns (docs/SPECIES.md 3, 4.1): a starter Nyamo for every account plus pets bought as eggs in the
    shop, and the admin's own additions. Data lives in assets/species/<line>/species.json; this table is only the
@@ -1452,7 +1464,7 @@ function modules_(aid) {
    shift_tap) stay the PCs'. Her size is not here: each PC and phone keeps its own (Kim 2026-12-03: "set aimon's size
    change into the device's setting, rather than whole"); a PC's menu document carries it (`size: {now, cmd}`) and the
    page's 설정 → 이 PC runs its 크기 item, the phone's page sets it through the app. */
-var PET_DEFAULTS_ = { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0 };
+var PET_DEFAULTS_ = { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0, focus: 25 };   // focus = the 집중 session's minutes (15, 25 or 50; Engage.js)
 
 function petValue_(k, v) {
   if (k === 'roam' || k === 'play' || k === 'sound') {
@@ -1461,6 +1473,8 @@ function petValue_(k, v) {
   } else if (k === 'accent' || k === 'tsize') {   /* the bubble's accent colour 0-5 and text size 0-2 (100 / 115 / 130 %) */
     var n = Math.floor(Number(v));
     if (n >= 0 && n <= (k === 'accent' ? 5 : 2) && String(v).trim() !== '') return n;
+  } else if (k === 'focus') {
+    return focusLenValue_(v);
   } else {
     throw new Error('invalid_argument: unknown pet setting ' + k);
   }
@@ -1495,6 +1509,7 @@ function relaySecret_(aid) {
 }
 
 function status_(aid) {
+  achvSync_(aid, false);
   var now = Date.now(), acct = read_('a:' + aid), pres = presence_(aid), exp = Number(pres.exp) || 0, lv = level_(exp);
   var st = read_(docKey_(aid, 'stats')), sv = (st && st.value) || {}, stats = {}, spent = 0;
   Object.keys(A.STATS).forEach(function (k) { stats[k] = Math.max(0, Number(sv[k]) || 0); spent += stats[k]; });
@@ -1519,6 +1534,7 @@ function status_(aid) {
     slotsSeq: slotsSeq_(aid),
     reports: reportsState_(aid),
     aimon: activePet_(aid),
+    engage: engageView_(aid, now),
     devices: devices
   };
 }
@@ -1579,10 +1595,18 @@ var WEB_ = {
   buy: function (token, a) { return buy_(webSession_(token).a, 'web', a[0], a[1], a[2], a[3]); },
 
   /* a meal (pet id, empty = the active one) */
-  feed: function (token, a) { return feedPet_(webSession_(token).a, 'web', a[0]); },
+  feed: function (token, a) { var s = webSession_(token), r = feedPet_(s.a, 'web', a[0]); achvSync_(s.a, true); return r; },
+
+  /* 집중 on the page, the tour and the achievements (Engage.js) */
+  focusStart: function (token) { return focusStart_(webSession_(token).a, 'web'); },
+  focusStop: function (token) { return focusStop_(webSession_(token).a, 'web'); },
+  focusDone: function (token) { var s = webSession_(token), r = focusDone_(s.a, 'web'); r.status = status_(s.a); return r; },
+  tourDone: function (token, a) { var s = webSession_(token); tourDone_(s.a, 'web', a[0] || 'web'); return status_(s.a); },
+  tourReset: function (token) { var s = webSession_(token); tourReset_(s.a, 'web'); return status_(s.a); },
+  achvSeen: function (token, a) { return achvSeen_(webSession_(token).a, 'web', a[0]); },
 
   /* a PvP battle (pet id, request id): see API_.battle */
-  battle: function (token, a) { return battle_(webSession_(token).a, 'web', a[0], a[1], a[2]); },
+  battle: function (token, a) { var s = webSession_(token), r = battle_(s.a, 'web', a[0], a[1], a[2]); achvSync_(s.a, true); return r; },
 
   /* the Aimons this account owns, the active one, and (admin) each line's forms */
   aimons: function (token) { return aimonsView_(webSession_(token).a); },
@@ -1629,6 +1653,7 @@ var WEB_ = {
       var n = bump_(s.a);
       write_(docKey_(s.a, 'modules'), { seq: n, value: val, at: Date.now(), by: 'web' });
     });
+    achvSync_(s.a, true);
     return status_(s.a);
   },
 
