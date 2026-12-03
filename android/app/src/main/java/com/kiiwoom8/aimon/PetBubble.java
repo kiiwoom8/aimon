@@ -82,7 +82,8 @@ final class PetBubble {
     interface Host {
         boolean roaming();
         boolean playing();              // the account's `pet` play
-        int size();                     // her size on this phone, 1-5
+        int size();                     // her size on this phone, 1-5 (as shown: at most sizeMax)
+        int sizeMax();                  // the largest step this phone's screen takes (TailmonService.sizeMax)
         boolean recordOn();             // the 화면 녹화 module is on for this account
         boolean recording();            // a recording runs now (ScreenRecorder)
         int setting(String key);        // the account's `pet` document: sound (0 / 1), accent (0-5), tsize (0-2)
@@ -988,7 +989,8 @@ final class PetBubble {
         steps.setBackground(round(t.surface2, 10));
         sizeRow.addView(steps, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
         final int now = host.size();
-        for (int k = 1; k <= 5; k++) {
+        final int most = Math.max(1, Math.min(5, host.sizeMax()));   // steps too large for this screen are not offered
+        for (int k = 1; k <= most; k++) {
             final int step = k;
             boolean selected = k == now;
             FrameLayout cell = new FrameLayout(context);

@@ -194,7 +194,8 @@ public final class MainActivity extends Activity {
                         .put("canDraw", Settings.canDrawOverlays(MainActivity.this))
                         .put("update", updateLine)
                         .put("busy", loggingIn)
-                        .put("size", TailmonService.size(MainActivity.this))
+                        .put("size", TailmonService.shownSize(MainActivity.this))
+                        .put("sizeMax", TailmonService.sizeMax(MainActivity.this))
                         .put("boot", TailmonService.bootStart(MainActivity.this))
                         .put("saver", TailmonService.batterySaver(MainActivity.this))
                         .put("view", wantView)
@@ -235,11 +236,12 @@ public final class MainActivity extends Activity {
         }
 
         /** 설정 → 이 폰 → 아이몬 크기 (1-5): her size on this phone only (Kim 2026-12-03: "set aimon's size change into
-         *  the device's setting, rather than whole"); a pet on screen grows or shrinks with the effect */
+         *  the device's setting, rather than whole"); a pet on screen grows or shrinks with the effect. False for a step
+         *  this screen cannot take (the app shows a toast; state().sizeMax keeps the page from offering it) */
         @JavascriptInterface public boolean setSize(int size) {
             if (size < 1 || size > 5) return false;
             runOnUiThread(() -> TailmonService.setSize(MainActivity.this, size));
-            return true;
+            return size <= TailmonService.sizeMax(MainActivity.this);
         }
 
         /** 설정 → 이 폰 → 배터리 절약 모드: on battery saver or under 20 % unplugged she draws at about 30 fps */

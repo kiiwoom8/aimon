@@ -3976,7 +3976,27 @@ Damkong's head turns the body's way, so Damkong is unchanged.
   sheet's faces before cutting it: the template's head rule did not stop two of 26 sheets turning the face. And a
   metric that passed can rest on a flaw: the old walk's loop seam passed only because its twisted head moved.
 
-## 4. Complete commit log (non-merge, oldest first)
+#### 아주 크게 on the phone did nothing (2026-12-04)
+
+Kim: "on mobile, when i choose the biggest size of aimon, nothing happens. we need a fix for this. if exceeds the limit, need
+feedback and at least the option should not be there. do it smart".
+- **Cause:** the shared core refuses a frame side over `MAX_FRAME_SIDE` (640 px). The phone's window is 170 dp x the step's
+  percent: 670 px at 150 % on a 2.625x screen (1080p), 765 px at 3x. `nSwap` failed, `TailmonBrain.resize` gave up silently,
+  and the stored 5 made the next start's `nCreate` fail too, so she came back as the still picture. The PC clamps its cell to
+  512 px (`MAX_ATLAS_SIZE`) and never hit it.
+- **Fix:** `MAX_FRAME_SIDE` 1024 (`TailmonBrain.MAX_SIDE` mirrors it; the PC's own clamp is unchanged). `TailmonBrain.window`
+  never asks the core for more. `TailmonService.sizeMax` = the largest step whose window fits 1024 px and 80 % of the
+  screen's short side for the form showing (measured at start, on a form change and on a configuration change, e.g. a
+  foldable's other screen); the bubble's 크기 row and the page's 설정 → 이 폰 (`state().sizeMax`) offer only those steps
+  ("이 화면에 맞는 크기만 보여요" when some are hidden); a stored larger step shows at `sizeMax` and stays stored; `setSize`
+  of a larger step is refused with a toast naming the largest ("이 화면에는 너무 커요. 크기 N까지 고를 수 있어요."), and the
+  page then says so instead of "update the app".
+- Checked: `tailmon_core.c` with `-Wall -Wextra -Werror` (GCC 6.3), `tools/i18n_test.mjs`. Not checked here: the Java (no
+  Android compiler on this PC; CI builds it), a real phone.
+- Lesson: a limit deep in shared code must reach the UI that offers the choice; a refused change must say so, never
+  silently keep the old state while storing the new one.
+
+# 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
 

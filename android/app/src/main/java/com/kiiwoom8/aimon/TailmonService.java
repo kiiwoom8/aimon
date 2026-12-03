@@ -230,8 +230,10 @@ public class TailmonService extends Service {
         relayChan = Account.cache(this).getString("relay", "");
         wm = getSystemService(WindowManager.class);
         Rect s = screenBounds(), w = workArea();
-        petSize = size(this);
+        sizeLimit = stepsThatFit(density, Math.min(s.width(), s.height()), null);
+        petSize = Math.min(size(this), sizeLimit);
         brain = new TailmonBrain(this, catPx(petSize), w, s, homeX(), homeY());
+        measureSizeMax();   // the form showing may be smaller than the partner canvas
         brain.flags(roaming(), playing());
         bubble = new PetBubble(this, wm, bubbleHost);
         widget = new SummonWidget(this, wm, prefs(this), new SummonWidget.Host() {
@@ -309,6 +311,7 @@ public class TailmonService extends Service {
     @Override
     public void onDestroy() {
         instance = null;
+        sizeLimit = 0;
         destroyed = true;
         polling = false;
         main.removeCallbacksAndMessages(null);
@@ -723,6 +726,7 @@ public class TailmonService extends Service {
     /** the brain shows another form now: her window takes its size and place */
     private void formChanged() {
         form = brain.form();
+        measureSizeMax();   // another form, another canvas
         if (attached) {
             lp.width = brain.width();
             lp.height = brain.height();
@@ -1188,6 +1192,7 @@ public class TailmonService extends Service {
         super.onConfigurationChanged(c);
         brain.area(workArea(), screenBounds());
         widget.area(workArea());
+        applySize();   // another screen (a foldable's cover or inner screen) may take fewer or more steps
     }
 
     /* ------------------------------------------------------------ drawing: up to 60 fps while shown and the screen is on */
@@ -1335,6 +1340,41 @@ public class TailmonService extends Service {
     private static final int[] SIZE_PCT = {60, 80, 100, 125, 150};
     private int petSize = 3;
 
+    /* Steps too large for this phone (Kim 2026-12-04: "on mobile, when i choose the biggest size of aimon, nothing
+       happens ... if exceeds the limit, need feedback and at least the option should not be there"): her window may be
+       at most the core's frame side (TailmonBrain.MAX_SIDE) and SIZE_SCREEN_SHARE of the screen's short side (a larger
+       pet has no room to walk or to show the bubble beside her). sizeMax is the largest step that fits for the form
+       showing; the bubble and 설정 → 이 폰 offer only those, a stored step above it shows at sizeMax (the stored one is
+       kept, so a larger screen or form brings it back), and asking for more shows a toast with the largest. */
+    private static final float SIZE_SCREEN_SHARE = 0.8f;
+    private static volatile int sizeLimit;   // sizeMax of the running service, measured on the main thread; 0 = none runs
+
+    /** the largest size step (1-5) that fits this phone */
+    static int sizeMax(Context c) {
+        int k = sizeLimit;
+        if (k > 0) return k;
+        DisplayMetrics m = c.getResources().getDisplayMetrics();
+        return stepsThatFit(m.density, Math.min(m.widthPixels, m.heightPixels), null);
+    }
+
+    /** the largest step whose window fits: b.sideAt for the form showing, or the partner canvas when b is null */
+    private static int stepsThatFit(float density, int shortSide, TailmonBrain b) {
+        int limit = Math.min(TailmonBrain.MAX_SIDE, Math.round(shortSide * SIZE_SCREEN_SHARE));
+        for (int s = SIZE_PCT.length; s > 1; s--) {
+            int h = Math.round(CAT_DP * density * SIZE_PCT[s - 1] / 100f);
+            if ((b == null ? h : b.sideAt(h)) <= limit) return s;
+        }
+        return 1;
+    }
+
+    private void measureSizeMax() {
+        Rect s = screenBounds();
+        sizeLimit = stepsThatFit(density, Math.min(s.width(), s.height()), brain);
+    }
+
+    /** the step she shows at on this phone: the stored one, at most sizeMax */
+    static int shownSize(Context c) { return Math.min(size(c), sizeMax(c)); }
+
     static int size(Context c) {
         SharedPreferences p = prefs(c);
         if (!p.contains("size")) {
@@ -1345,16 +1385,24 @@ public class TailmonService extends Service {
         return Math.max(1, Math.min(5, p.getInt("size", 3)));
     }
 
-    /** 설정 → 이 폰 → 아이몬 크기: this phone only; she grows or shrinks on screen with the effect */
-    static void setSize(Context c, int s) {
+    /** 설정 → 이 폰 → 아이몬 크기 and the bubble's 크기 (main thread): this phone only; she grows or shrinks on screen with
+     *  the effect. A step larger than this phone takes is not stored: a toast names the largest that fits; false */
+    static boolean setSize(Context c, int s) {
+        int max = sizeMax(c);
+        if (s > max) {
+            Toast.makeText(c.getApplicationContext(), Tx.t("TOAST_SIZE_MAX", max), Toast.LENGTH_LONG).show();
+            return false;
+        }
         prefs(c).edit().putInt("size", Math.max(1, Math.min(5, s))).apply();
         TailmonService t = instance;
         if (t != null) t.main.post(t::applySize);
+        return true;
     }
 
     private void applySize() {
         if (destroyed) return;
-        int s = size(this);
+        measureSizeMax();
+        int s = Math.min(size(this), sizeLimit);
         if (s == petSize) return;
         petSize = s;
         // the same pack drawn larger or smaller, feet kept in place; on screen with the effect
@@ -1767,7 +1815,8 @@ public class TailmonService extends Service {
 
         @Override public boolean playing() { return TailmonService.this.playing(); }
 
-        @Override public int size() { return TailmonService.size(TailmonService.this); }
+        @Override public int size() { return TailmonService.shownSize(TailmonService.this); }
+        @Override public int sizeMax() { return TailmonService.sizeMax(TailmonService.this); }
 
         /** the account's `pet` sound (0, off by default), accent (0-5) and tsize (0-2): the same three on every PC and phone */
         @Override public int setting(String key) { return Account.pet(TailmonService.this).optInt(key, 0); }

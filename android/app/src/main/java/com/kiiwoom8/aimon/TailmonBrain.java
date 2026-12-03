@@ -82,6 +82,9 @@ final class TailmonBrain {
     private Pack pending;                 // a form switch waiting for her teleport out (beginSwap / stepSwap)
     private String pendingForm;
     static final int PARTNER_CANVAS = 160;
+    /** the core's largest frame side (tailmon_core.c MAX_FRAME_SIDE): a larger window is refused by nCreate / nSwap, so
+     *  window() never asks for one (until 2026-12-04 it was 640 and 아주 크게 did nothing on most phones) */
+    static final int MAX_SIDE = 1024;
 
     private static boolean load() {
         try {
@@ -103,10 +106,11 @@ final class TailmonBrain {
         Pack pack = Pack.open(c, "nyamo");
         int[] size = pack == null ? null : pack.size;
         if (LIB && pack != null && size != null) {
-            h = Math.max(1, Math.round(baseH * size[1] / (float) PARTNER_CANVAS));
+            int[] win = window(baseH, size);
+            w = win[0];
+            h = win[1];
             pivot = pack.pivot;
             canvasSize = size;
-            w = Math.max(1, Math.round(h * size[0] / (float) size[1]));
             /* the core measures in 96-dpi pixels; this dpi keeps its distances in proportion to her size, as on a PC
                where the pack is drawn at its own size */
             int dpi = Math.max(24, Math.round(96f * h / size[1]));
@@ -148,6 +152,28 @@ final class TailmonBrain {
                 return null;
             }
         }
+    }
+
+    /** her window {w, h} for a partner-canvas height and a form's 1x canvas, inside the core's frame limit (MAX_SIDE): a
+     *  size too large for the core is drawn at the largest it takes instead of being refused */
+    private static int[] window(int heightPx, int[] canvas) {
+        int nh = Math.max(1, Math.round(heightPx * canvas[1] / (float) PARTNER_CANVAS));
+        int nw = Math.max(1, Math.round(nh * canvas[0] / (float) canvas[1]));
+        int side = Math.max(nw, nh);
+        if (side > MAX_SIDE) {
+            nh = Math.max(1, nh * MAX_SIDE / side);
+            nw = Math.max(1, nw * MAX_SIDE / side);
+        }
+        return new int[] {nw, nh};
+    }
+
+    /** the larger side of her window at a partner-canvas height for the form showing, before the frame limit
+     *  (TailmonService.sizeMax offers only the steps that fit) */
+    int sideAt(int heightPx) {
+        if (core != 0 && canvasSize != null)
+            return Math.round(heightPx * Math.max(canvasSize[0], canvasSize[1]) / (float) PARTNER_CANVAS);
+        if (picture == null || picture.getHeight() <= 0) return heightPx;
+        return Math.round(heightPx * Math.max(1f, picture.getWidth() / (float) picture.getHeight()));
     }
 
     /** The form's 1x canvas from its clip table ("form <id> canvas <w> <h> ..."; the pack is drawn at 2x). */
@@ -369,8 +395,8 @@ final class TailmonBrain {
             baseH = resizeH;
             stopResize();
         }
-        int nh = Math.max(1, Math.round(baseH * pack.size[1] / (float) PARTNER_CANVAS));
-        int nw = Math.max(1, Math.round(nh * pack.size[0] / (float) pack.size[1]));
+        int[] win = window(baseH, pack.size);
+        int nw = win[0], nh = win[1];
         int dpi = Math.max(24, Math.round(96f * nh / pack.size[1]));
         int ox = x, oy = y, ow = w, oh = h;
         if (nSwap(core, pack.pack, pack.clips, nw, nh, dpi, 16667) == 0) return false;

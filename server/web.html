@@ -913,7 +913,7 @@ function appTick() {
   renderPhone(st);
 }
 function renderPhone(st) {
-  var k = JSON.stringify([st.version, st.signedIn, st.email, st.pet, st.canDraw, st.update, st.busy, st.size, st.boot, st.saver]);
+  var k = JSON.stringify([st.version, st.signedIn, st.email, st.pet, st.canDraw, st.update, st.busy, st.size, st.sizeMax, st.boot, st.saver]);
   if (k === appKey) return;
   appKey = k;
   $('phoneCard').hidden = false;
@@ -924,7 +924,7 @@ function renderPhone(st) {
     '<div class="set-row">' + icon('smartphone') + '<div class="grow"><b>' + t('다른 앱 위에 펫 표시') + '</b><div class="mute">' +
       (st.canDraw ? (on ? t('켜져 있어요') : t('꺼져 있어요')) : t('켜면 Android 권한 화면이 열려요')) + '</div></div>' +
       '<label class="sw"><input type="checkbox" aria-label="' + t('다른 앱 위에 펫 표시') + '" data-app-pet="1"' + (on ? ' checked' : '') + '><span></span></label></div>' +
-    (st.size && typeof APP.setSize === 'function' ? sizeRow('app', Number(st.size), 0) : '') +   // an app from before 2026-12-03 has none
+    (st.size && typeof APP.setSize === 'function' ? sizeRow('app', Number(st.size), 0, false, Number(st.sizeMax)) : '') +   // an app from before 2026-12-03 has none
     (typeof APP.setBoot === 'function' ? bootRow('app', st.boot !== false, false, t('폰을 켜면 자동 실행')) : '') +
     (typeof APP.setBatterySaver === 'function' ? saverRow(st.saver !== false) : '') +
     '<div class="set-row">' + icon('refresh') + '<div class="grow"><b>' + esc(t('앱 {v}', { v: st.version })) + '</b><div class="mute">' +
@@ -1101,17 +1101,21 @@ var SIZES = [{ n: 1, t: '아주 작게', pct: 60, px: 14 }, { n: 2, t: '작게',
   { n: 4, t: '크게', pct: 125, px: 25 }, { n: 5, t: '아주 크게', pct: 150, px: 30 }];
 var sizeWant = null;   // {dev, n, until}: a PC's size on its way
 function sizeName(n) { var s = ''; SIZES.forEach(function (z) { if (z.n === n) s = t(z.t) + ' · ' + z.pct + '%'; }); return s; }
-/* dev: 'app' (this phone) or a PC's device id; cmd: that PC's 크기 item for size 1; off: the PC's 아이몬 is off */
-function sizeRow(dev, cur, cmd, off) {
-  var h = '';
+/* dev: 'app' (this phone) or a PC's device id; cmd: that PC's 크기 item for size 1; off: the PC's 아이몬 is off; max: the
+   largest step that device's screen takes (the app's state().sizeMax, 2026-12-04; 5 when it does not say): larger
+   steps are not offered */
+function sizeRow(dev, cur, cmd, off, max) {
+  var h = '', most = max >= 1 && max <= 5 ? max : 5;
   SIZES.forEach(function (z) {
+    if (z.n > most) return;
     h += '<button type="button" data-size="' + z.n + '" data-size-dev="' + esc(dev) + '"' + (cmd ? ' data-cmd="' + (cmd + z.n - 1) + '"' : '') +
       ' aria-pressed="' + (z.n === cur) + '" aria-label="' + esc(t(z.t)) + ' (' + z.pct + '%)"' + (off ? ' disabled' : '') + '>' +
       '<span class="ms" style="font-size:' + z.px + 'px">pets</span>' + esc(t(z.t)) + '</button>';
   });
   var here = dev === 'app' ? '이 폰' : '이 PC';
   return '<div class="set-row" style="padding-bottom:8px">' + icon('aspect_ratio') + '<div class="grow"><b>아이몬 크기</b><div class="mute">' +
-      (off ? t('이 PC의 아이몬이 꺼져 있어요') : t('{here}에만 적용돼요', { here: t(here) })) + '</div></div><span class="chip">' + esc(sizeName(cur)) + '</span></div>' +
+      (off ? t('이 PC의 아이몬이 꺼져 있어요') : t('{here}에만 적용돼요', { here: t(here) }) +
+        (most < 5 ? ' · ' + t('이 화면에 맞는 크기만 보여요') : '')) + '</div></div><span class="chip">' + esc(sizeName(cur)) + '</span></div>' +
     '<div class="sizes" role="group" aria-label="' + esc(t('{here}의 아이몬 크기', { here: t(here) })) + '" style="margin-bottom:6px">' + h + '</div>';
 }
 function setSize(b) {
@@ -1121,6 +1125,7 @@ function setSize(b) {
   if (chip) chip.textContent = sizeName(n);
   if (dev === 'app') {
     if (APP && typeof APP.setSize === 'function' && APP.setSize(n)) { say(t('이 폰의 아이몬 크기: {size}', { size: sizeName(n) })); appKey = ''; setTimeout(appTick, 150); }
+    else if (APP && typeof APP.setSize === 'function') { say(t('이 폰 화면에는 너무 커요.')); appKey = ''; setTimeout(appTick, 150); }   // the app refused a step its screen cannot take
     else { say('앱을 업데이트하면 이 폰의 크기를 바꿀 수 있어요.'); appKey = ''; }
     return;
   }

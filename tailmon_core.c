@@ -46,7 +46,8 @@ typedef unsigned UINT;
 
 #define PIXEL_UNIT 256
 #define FRAMES_PER_BLOCK 12
-#define MAX_FRAME_SIDE 640
+#define MAX_FRAME_SIDE 1024   // 640 until 2026-12-04: the phone's 아주 크게 (170 dp x 150 % = 670 px at 2.625x) was refused
+                              // and did nothing; TailmonBrain.MAX_SIDE mirrors it
 #define PALETTE_BYTES (256 * 4)
 #define ROUTINE_MARKER 0xffffu
 #define BRIDGE_ROUTINE_MARKER 0xfffeu
