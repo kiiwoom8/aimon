@@ -53,12 +53,10 @@ if [ ! -s "$BACKUP_FILE" ]; then
   chmod 600 "$BACKUP_FILE" 2>/dev/null || true
   echo "made $BACKUP_FILE (the VM gets it from tools/deploy_web.sh)"
 fi
-BACKUP_SECRET=$(tr -d ' 
-' < "$BACKUP_FILE")
+BACKUP_SECRET=$(tr -d ' \r\n' < "$BACKUP_FILE")
 [[ "$BACKUP_SECRET" =~ ^[0-9a-f]{64}$ ]] || { echo "$BACKUP_FILE: expected 64 hex digits" >&2; exit 1; }
 CONTACT=""
-[ -s "$ADMINS_FILE" ] && CONTACT=$(grep -v '^[[:space:]]*$' "$ADMINS_FILE" | head -1 | tr -d ' 
-' | tr 'A-Z' 'a-z')
+[ -s "$ADMINS_FILE" ] && CONTACT=$(grep -v '^[[:space:]]*$' "$ADMINS_FILE" | head -1 | tr -d ' \r\n' | tr 'A-Z' 'a-z')
 # the API uses only PropertiesService, CacheService, LockService, Utilities, ContentService and HtmlService
 if grep -nE '\b(UrlFetchApp|SpreadsheetApp|DriveApp|GmailApp|MailApp|DocumentApp|SlidesApp|FormApp|CalendarApp|ContactsApp|ScriptApp|Session|Jdbc|BigQuery|Drive)\b' \
      "$ROOT"/server/*.js "$ROOT"/server/*.html; then
@@ -75,6 +73,7 @@ node "$ROOT/tools/pet_settings_test.mjs"
 node "$ROOT/tools/relay_rules_test.mjs" 200
 "$PY" -X utf8 "$ROOT/tools/relay_test.py"
 node "$ROOT/tools/battle_test.mjs"
+node "$ROOT/tools/pvp_test.mjs"   # also fails when server/Species.js is out of date
 for d in server-login server; do
   echo "var LOGIN_SECRET = '$SECRET';" > "$ROOT/$d/secret.js"
   if [ "$d" = server ]; then

@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "dambi",
   "name": {
-    "ko": "ë‹´ë¹„",
+    "ko": "담비",
     "en": "Dambi"
   },
   "original": true,
@@ -14,7 +14,7 @@
       "id": "dambi-egg",
       "stage": 0,
       "name": {
-        "ko": "ë‹´ë¹„ ì•Œ",
+        "ko": "담비 알",
         "en": "Dambi Egg"
       },
       "canvas": [
@@ -56,7 +56,7 @@
       "id": "damkong",
       "stage": 1,
       "name": {
-        "ko": "ë‹´ì½©",
+        "ko": "담콩",
         "en": "Damkong"
       },
       "canvas": [
@@ -141,7 +141,7 @@
       "id": "dambi",
       "stage": 2,
       "name": {
-        "ko": "ë‹´ë¹„",
+        "ko": "담비",
         "en": "Dambi"
       },
       "canvas": [

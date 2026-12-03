@@ -3819,6 +3819,17 @@ function existed yet (only `pvpCoins_` waiting for one), so the batch built the 
   refused calls against the window and a refused battle (too soon) used up a slot; the durable gap is now checked before
   the window, so a refusal costs nothing.
 
+### Dambi's Korean names, and the server deploy's secret line (2026-12-04)
+
+- `assets/species/dambi/species.json` held her four Korean names double-encoded (UTF-8 read as Windows-1252 and saved
+  again: "담비" stored as "ë‹´ë¹„"); the PvP work's generated `server/Species.js` copied them. Decoded back; `git grep` finds
+  no other text like it.
+- `tools/deploy_server.sh`: the `tr -d` sets for the backup secret and the admin contact had a literal line break in them
+  and failed with "expected 64 hex digits" before any upload; now the escapes `' \r\n'`.
+- `tools/pvp_test.mjs` and `tools/ops_test.mjs` load every server file (each branch's test lacked the other's file once both were on `master`); CI's server tests now run them and `tools/ops_vm_test.py`, and `deploy_server.sh` runs `pvp_test`.
+- Lesson: a file written by a tool on Windows is checked for mojibake (`git grep -n "ë‹\|ì•"`) before it is committed;
+  Korean text that reads as Latin letters with accents is the sign.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4056,6 +4067,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 195 | This commit | 12-04 | Aimon | PvP degeneration on the server: `battle` call (the server builds both fighters, draws the seed, refuses client-sent results), `deg` state on the owned Aimon (baby until 3 meals + 4 h without a battle), `Battle.js` baby fighter and `evolved` count, `Species.js` generated; food item and `feed`; rate limits, durable battle gap and day count, append-only ledger and `ledgerCheck_`; `tools/pvp_test.mjs` | Kim: "when aimon performs huge evolution during battle for power up ... it returns to baby just like digimon" |
 | 196 | This commit | 12-04 | Aimon | The web page: 내 아이몬 shows a degenerated Aimon ("힘을 다 써서 아기로 돌아왔어요", 밥 n/3, 휴식 h/4시간, what to do), 밥 주기 per Aimon with the stock, the shop shows the stock, PvP tab has 연습 배틀 (request id kept until answered); checked on a local host that runs the real server scripts | Kim's degeneration rule |
 | 197 | This commit | 12-04 | Aimon | 밥 주기 in the PC and phone bubble (`BUBBLE_FEED` -> `aimon_feed` worker + balloon, `PetBubble.FEED` -> `TailmonService.feed` toast; one line each in the bubble code); a same-pet stage drop now plays the on-screen evolution too (degeneration), PC and phone | Kim's degeneration rule; food fed from the bubble |
+| 198 | This commit | 12-04 | Aimon | Dambi's four Korean names in `species.json` decoded from double-encoded UTF-8 (`Species.js` regenerated); `deploy_server.sh` reads the backup secret and contact with `tr -d ' \r\n'` | Found while reviewing the PvP branch; the ops worker's deploy stopped at the secret |
 | 200 | This commit | 12-04 | Aimon | The web page: 내 아이몬 shows a degenerated Aimon ("힘을 다 써서 아기로 돌아왔어요", 밥 n/3, 휴식 h/4시간, what to do), 밥 주기 per Aimon with the stock, the shop shows the stock, PvP tab has 연습 배틀 (request id kept until answered); checked on a local host that runs the real server scripts | Kim's degeneration rule |
 | 201 | This commit | 12-04 | Aimon | 밥 주기 in the PC and phone bubble (`BUBBLE_FEED` -> `aimon_feed` worker + balloon, `PetBubble.FEED` -> `TailmonService.feed` toast; one line each in the bubble code); a same-pet stage drop now plays the on-screen evolution too (degeneration), PC and phone | Kim's degeneration rule; food fed from the bubble |
 

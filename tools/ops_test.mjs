@@ -37,7 +37,7 @@ const env = vm.createContext({
     getUuid: () => randomUUID(), sleep() {}
   }
 });
-for (const file of ['Code', 'Community', 'Ops'])
+for (const file of ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops'])
   vm.runInContext(readFileSync(new URL('../server/' + file + '.js', import.meta.url), 'utf8'), env);
 
 let checks = 0;
