@@ -38,6 +38,12 @@
 #include <wchar.h>
 #include <wininet.h>
 
+#ifdef AIMON_STORE
+// Only the Store flavour carries this marker; release.yml's tools/check_store_build.py looks for it. (Its update line used
+// to be the marker, but that text now sits in aimon_text.c's table, which both flavours compile.)
+__attribute__((used)) static const char g_store_marker[] = "AIMON-STORE-FLAVOUR: no self-update";
+#endif
+
 #ifndef INTERNET_FLAG_PRAGMA_NOCACHE
 #define INTERNET_FLAG_PRAGMA_NOCACHE 0x00000100
 #endif

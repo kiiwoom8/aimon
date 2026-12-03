@@ -3923,6 +3923,12 @@ what is not translated.
 - **Phone:** `res/values` English (the fallback) with `values-ko` and `values-ja` (names, share, widget); every other text a row of `Tx.java` (`Tx.t`), the language from the account's cached `lang` (`Tx.init`, also on `storePet` / `applyPet`, which rebuild the notification and widget), the hint `l` in `AimonApi` and `Relay.agenda`; `PetBubble.fit` shrinks labels. 148 rows. Checked: `i18n_test.mjs` (rows, format parts, no Hangul in the Java sources, the resource files); nothing compiled or run: no Android SDK here, CI builds it.
 - Lesson: a Korean text a client matches on is a protocol; matching moved to the `kind` prefix. A page that translates by walking the DOM
   needs a layout that survives a text twice as long (`white-space: nowrap` on the brand and tabs, `minmax(0,1fr)` grids, wrapping rows).
+- **The release broke once:** `tools/check_store_build.py` told the Store flavour by its update line, and that line moved into
+  `aimon_text.c`, which both flavours compile, so the check failed the normal build (run 47180754017; nothing was published). Now `update.c`
+  has a marker of its own under `#ifdef AIMON_STORE` (`g_store_marker`) and the check looks for it; both flavours built with `-Werror` and
+  checked locally, also the other way round.
+- Lesson: a check that recognises a build by a user-facing text breaks when that text moves; mark a build flavour with a string that
+  exists only for the check. A branch that changes C sources gets both flavours built before it lands, not only the normal one.
 
 ### Dambi's neck straightened (2026-12-04)
 
@@ -4228,6 +4234,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 216 | This commit | 12-04 | Aimon | English and Japanese on the phone: `Tx.java` (148 texts, `Tx.t`, the account's `lang` via `Tx.init`), `res/values` English with `values-ko` / `values-ja`, the `l` hint in `AimonApi` and `Relay.agenda`, every Activity, service, widget, bubble, recorder and updater text through the table, `PetBubble.fit`, `PairingTest` language-independent, the phone checks in `tools/i18n_test.mjs`, docs/ANDROID.md and docs/I18N.md "The phone" |
 | 217 | This commit | 12-04 | Aimon | Dambi's neck straightened: new stand, sit, lie and hang with the head facing the body's way, every clip sheet that shows them redrawn, walk 9 drawings with a drawn seam in-between, `--hub-ends` from `clips.json` with eased hooves, `head_ruler.pin`, `--holes`, `--like`, `--seam`, repacked | Kim: "dambi's neck is always twisted, not straight to the front. it's uncomfortable to see. fix all" |
 | 218 | This commit | 12-04 | Aimon | Dambi's `ja` names in `species.json` (ダンビ, ダンビのたまご, ダムコン), `server/Species.js` regenerated; docs/I18N.md. Before it, untabled: 1d402ca (the phone's resource fallback English, `shutdown-test` / `slots-test` link) and d3290be (`Tor_`: a name with no row keeps its Korean text; `i18n_test.mjs` checks `LINES_` and `CATALOG_`) | The i18n worker left Dambi's folder to the redraw; lead's review |
+| 219 | This commit | 12-04 | Aimon | The Store-flavour check keys on `g_store_marker` (`update.c`, only under `AIMON_STORE`) instead of the update line, which `aimon_text.c` now compiles into both flavours | Release run 47180754017 failed at "Build the Microsoft Store flavour" |
 
 ## 5. Lessons learned: rules not to break
 
