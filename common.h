@@ -103,7 +103,7 @@
 #define RECORD_TIMER              204 // on g_main_wnd: the recording indicator's clock (recorder.c)
 #define PACK_TIMER                205 // on g_main_wnd: a retry after a failed pack download (aimon_packs.c)
 #define UPDATE_TIMER              206 // on g_main_wnd: the silent update check (update.c update_auto_check)
-#define ENGAGE_TIMER              207 // on g_main_wnd, 1 s: the 집중 countdown, the hint and achievement cards (aimon_engage.c)
+#define ENGAGE_TIMER              207 // on g_main_wnd, 1 s: the hint and achievement cards (aimon_engage.c)
 
 // ---------------------------------------------------------------------------
 // Keys
@@ -204,7 +204,6 @@ typedef struct {
     int secretary_accent;     // the bubble's accent colour, 0-5 (BUBBLE_ACCENTS; synced, default 0 = teal)
     int secretary_tsize;      // the bubble's text size, 0-2 = 100 / 115 / 130 % (synced, default 0)
     int secretary_lang;       // language of the texts: 0 auto (the Windows display language), 1 ko, 2 en, 3 ja (`lang`; synced, default auto)
-    int secretary_focus;      // 집중 session length in minutes, 15 / 25 / 50 (`focus_min`; synced, default 25)
     WCHAR secretary_image[MAX_PATH];
     WCHAR secretary_sprite_sheet[MAX_PATH]; // custom 4x4 atlas, empty with image for bundled Tailmon
     WCHAR secretary_extra[SECRETARY_EXTRA_SHEETS][MAX_PATH];
@@ -658,20 +657,14 @@ int  secretary_presence_state(char *buf, int cap);      // length of a JSON obje
 BOOL secretary_presence_hidden(void);           // she is hidden by a leave (or was never shown)
 void secretary_note_show(const WCHAR *when, const WCHAR *title); // 일정 알림: the card beside her ("10분 뒤", the title); same text = stays
 void secretary_note_hide(void);                 // the card goes (dismissed, or the module is off)
-void secretary_set_focus(BOOL on);              // 집중 runs: she settles (tm_core_set_focus); the header shows the timer while the bubble is open
 BOOL secretary_save_lang(int lang);                 // writes [secretary] lang (0 auto, 1 ko, 2 en, 3 ja)
-void secretary_focus_changed(void);             // the timer text changed: redraw the open bubble's header
 
-// aimon_engage.c: 집중 sessions, the first-summon hint card and the achievement note cards (docs/SERVER.md "Focus,
-// achievements and the first-run tour"). The server decides everything (the exp, the streak, the coins, what was earned);
-// this file asks and shows. UI thread.
+// aimon_engage.c: the first-summon hint card and the achievement note cards (docs/SERVER.md "Achievements and the first-run
+// tour"). The server decides everything (the coins, what was earned); this file asks and shows. UI thread.
 void engage_start(void);                          // after zsync_start: the 1 s timer
 void engage_stop(void);                           // at quit
 void engage_on_timer(void);                       // ENGAGE_TIMER
-void engage_focus_toggle(void);                   // the bubble's 집중 item: start, or leave early (no penalty, no message)
-BOOL engage_focus_running(void);
-BOOL engage_focus_text(WCHAR *out, int cch);      // "집중 23:41" while a session runs (header, tray tip); else FALSE
-void engage_on_result(int op, BOOL ok, const char *json, const char *why);   // aimon_net.c: an answer of aimon_engage_call
+void engage_on_result(int op, BOOL ok, const char *json);   // aimon_net.c: an answer of aimon_engage_call
 void engage_identity_changed(void);               // this PC signed in again or into another account
 BOOL secretary_note_shown(void);                // the card is up (a click dismisses it)
 // Friends (docs/SERVER.md "Friends, visits, gifts and ideas"): the same card for a friend's visiting pet (her still picture

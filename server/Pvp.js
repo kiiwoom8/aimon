@@ -20,7 +20,6 @@ var PVP_ = {
     feed:   { label: '밥 주기', windows: [{ ms: 60000, acct: 6, dev: 6 }, { ms: 3600000, acct: 30, dev: 20 }] },
     coins:  { label: '코인 확인', windows: [{ ms: 60000, acct: 30, dev: 20 }] },
     buy:    { label: '구매', windows: [{ ms: 60000, acct: 12, dev: 10 }, { ms: 3600000, acct: 120, dev: 80 }] },
-    focus:  { label: '집중', windows: [{ ms: 60000, acct: 6, dev: 6 }, { ms: 3600000, acct: 40, dev: 30 }] },
     tour:   { label: '안내', windows: [{ ms: 60000, acct: 12, dev: 10 }] },
     // friends, visits, gifts and ideas (Social.js); the daily and weekly caps there are durable, these are bursts
     social:       { label: '친구 정보', windows: [{ ms: 60000, acct: 30, dev: 12 }] },

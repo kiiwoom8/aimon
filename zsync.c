@@ -51,12 +51,15 @@ typedef struct { char s[SECRETARY_SLOTS][SLOT_MAX]; DWORD m[SECRETARY_SLOTS]; } 
 // wins, as on a first sync. `size` was a seventh key from 2026-12-03 until the same day's
 // "set aimon's size change into the device's setting, rather than whole" (Kim): each PC keeps its
 // own [secretary] size now; a base record written with it has a seventh number, which is ignored.
-#define PET_KEYS 11
+#define PET_KEYS 10
 #define PET_UNSET (-100)
 // sound, accent (0-5) and tsize (0-2, "text_size" in vim.ini) joined the bubble on 2026-12-04; they are numbers, not flags.
-// focus (15, 25 or 50 minutes, "focus_min" in vim.ini) is the 집중 session's length, also from 2026-12-04.
-static const char *const pet_key[PET_KEYS] = {"roam", "play", "smooth", "react", "animate", "shift_tap", "sound", "accent", "tsize", "focus", "lang"};
-static const WCHAR *const pet_wkey[PET_KEYS] = {L"roam", L"play", L"smooth", L"react", L"animate", L"shift_tap", L"sound", L"accent", L"text_size", L"focus_min", L"lang"};
+// A `focus` key (the 집중 length, 15 / 25 / 50, "focus_min" in vim.ini) existed from 2026-12-04 until 집중 was removed the same
+// day: an account document that still has it is read without error (its key is not in this table, so it is never looked at)
+// and a base record written with it is read by pet_parse_list. The server drops the key from a document it is sent.
+static const char *const pet_key[PET_KEYS] = {"roam", "play", "smooth", "react", "animate", "shift_tap", "sound", "accent", "tsize", "lang"};
+static const WCHAR *const pet_wkey[PET_KEYS] = {L"roam", L"play", L"smooth", L"react", L"animate", L"shift_tap", L"sound", L"accent", L"text_size", L"lang"};
+#define PK_LANG 9   // the last key: text on the wire (0..3 here)
 typedef struct { int v[PET_KEYS]; } PetSet;
 
 // [modules] (document `modules`, docs/SERVER.md): merged per key like the pet switches. Kept here as
@@ -302,8 +305,7 @@ static void format_pet(PetSet *out)
     out->v[6] = g_cfg.secretary_sound ? 1 : 0;
     out->v[7] = g_cfg.secretary_accent;
     out->v[8] = g_cfg.secretary_tsize;
-    out->v[9] = g_cfg.secretary_focus;
-    out->v[10] = g_cfg.secretary_lang;
+    out->v[PK_LANG] = g_cfg.secretary_lang;
 }
 
 static BOOL pet_equal(const PetSet *a, const PetSet *b)
@@ -318,7 +320,7 @@ static int pet_value(const char *p, int key)
     char *end;
     p = jws(p);
     if (!p) return PET_UNSET;
-    if (key == 10) {   // lang: "" (auto), "ko", "en" or "ja" -> 0..3
+    if (key == PK_LANG) {   // lang: "" (auto), "ko", "en" or "ja" -> 0..3
         if (strncmp(p, "\"\"", 2) == 0) return 0;
         if (strncmp(p, "\"ko\"", 4) == 0) return 1;
         if (strncmp(p, "\"en\"", 4) == 0) return 2;
@@ -332,7 +334,6 @@ static int pet_value(const char *p, int key)
     if (n < 0) return key == 4 ? -1 : PET_UNSET;   // only animate has "system"
     if (key == 7) return n > 5 ? PET_UNSET : (int)n;   // accent: 0-5
     if (key == 8) return n > 2 ? PET_UNSET : (int)n;   // text size: 0-2
-    if (key == 9) return n == 15 || n == 25 || n == 50 ? (int)n : PET_UNSET;   // 집중 minutes
     return n ? 1 : 0;
 }
 
@@ -429,22 +430,30 @@ static BOOL mods_save(int k, int v)
 
 // "1,1,1,1,-1,1" (the registry record) -> PetSet. A record written before a key existed
 // is shorter: the keys it lacks are PET_UNSET (the account's value wins for them). One written
-// while size was synced (2026-12-03) has a seventh number, the size: ignored.
+// while size was synced (2026-12-03) has a seventh number, the size: ignored. One written
+// while 집중 existed (2026-12-04) has the focus minutes (15, 25 or 50) before the language: dropped, so
+// a number above 3 in the language's place marks that layout (a language is 0-3) and the language is the next one.
 static BOOL pet_parse_list(const char *s, PetSet *out)
 {
-    int i;
+    int i, n = 0, v[PET_KEYS + 1];
     char *end;
     for (i = 0; i < PET_KEYS; ++i) out->v[i] = PET_UNSET;
-    for (i = 0; i < PET_KEYS; ++i) {
-        long n = strtol(s, &end, 10);
-        if (end == s || n < -1 || n > 60) return FALSE;   // 60: the 집중 minutes (the other keys stay 0-5)
-        out->v[i] = (int)n;
+    for (;;) {
+        long x = strtol(s, &end, 10);
+        if (end == s || x < -1 || x > 60) return FALSE;   // 60: an old record's 집중 minutes (the other keys stay 0-5)
+        v[n++] = (int)x;
         s = end;
-        if (!*s) return i >= 5;   // at least the six keys of the first record
+        if (!*s) break;
         if (*s != ',') return FALSE;
+        if (n == PET_KEYS + 1) break;   // a size record's seventh number is left unread
         ++s;
     }
-    return TRUE;   // a size record's seventh number is left unread
+    if (n < 6) return FALSE;   // at least the six keys of the first record
+    if (n > PK_LANG && v[PK_LANG] > 3) {   // the focus minutes: skip them
+        if (n > PK_LANG + 1) v[PK_LANG] = v[PK_LANG + 1]; else n = PK_LANG;
+    }
+    for (i = 0; i < PET_KEYS && i < n; ++i) out->v[i] = v[i];
+    return TRUE;
 }
 
 // "label | target" -> entry; FALSE if it is not a valid shortcut here.
@@ -829,7 +838,7 @@ static DWORD WINAPI zsync_worker(LPVOID param)
             buf_str(&ops, "{");
             for (i = 0; i < PET_KEYS; ++i) {
                 buf_json(&ops, pet_key[i]);
-                if (i == 10) {   // lang is text on the wire
+                if (i == PK_LANG) {   // lang is text on the wire
                     static const char *const code[4] = {":\"\",", ":\"ko\",", ":\"en\",", ":\"ja\","};
                     int lv = j->pet_merged.v[i];
                     buf_str(&ops, code[lv < 0 || lv > 3 ? 0 : lv]);
@@ -1053,7 +1062,7 @@ void zsync_on_done(LPARAM lp)
                 write_pet_base(&j->pet_merged);
                 g_applying = TRUE;
                 for (i = 0; i < PET_KEYS; ++i)
-                    if (j->pet_merged.v[i] != pet_now.v[i] && (i == 10 ? secretary_save_lang(j->pet_merged.v[i]) : secretary_save_flag(pet_wkey[i], j->pet_merged.v[i])))
+                    if (j->pet_merged.v[i] != pet_now.v[i] && (i == PK_LANG ? secretary_save_lang(j->pet_merged.v[i]) : secretary_save_flag(pet_wkey[i], j->pet_merged.v[i])))
                         ++changed;
                 if (changed) {
                     app_log(L"zsync: %d pet setting(s) from the Aimon account", changed);

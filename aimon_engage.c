@@ -1,12 +1,9 @@
-// aimon_engage.c - 집중 sessions, the first-summon hint card and the achievement note cards on this PC (docs/SERVER.md
-// "Focus, achievements and the first-run tour"; the phone does the same in TailmonService).
+// aimon_engage.c - the first-summon hint card and the achievement note cards on this PC (docs/SERVER.md "Achievements and the
+// first-run tour"; the phone does the same in TailmonService).
 //
-// The server decides every number: it records this PC's focusStart, checks at focusDone that the session's length has really
-// passed, awards the exp (capped per Korean day), keeps the streak, and says which achievements were earned. This file only
-// asks and shows: the countdown (bubble header, tray tip), her settling while a session runs (tm_core_set_focus through
-// secretary_set_focus), and the cards beside her (the 일정 알림 card's window: secretary_note_show). Leaving early is no failure:
-// 집중 끝내기 tells the server (focusStop) and nothing else happens, no card, no message. A session does not survive a restart.
-// All on the UI thread; the server calls run on the workers of aimon_net.c (aimon_engage_call).
+// The server decides everything: which achievements were earned and whether the hint was shown on some device of the account.
+// This file only asks and shows the cards beside her (the 일정 알림 card's window: secretary_note_show). All on the UI thread; the
+// server calls run on the workers of aimon_net.c (aimon_engage_call).
 #include "common.h"
 #include "aimon_text.h"
 #include <stdio.h>
@@ -14,18 +11,11 @@
 #include <string.h>
 
 // ---- every user-facing string of this file, in one place (a later translation worker finds them here) ----
-#define TXT_FOCUS_TIP   TX(T_E_FOCUS_TIP)       // the tray's tooltip while a session runs
-#define TXT_FOCUS_HEAD  TX(T_E_FOCUS_HEAD)                // the bubble header's right side
-#define TXT_DONE_WHEN   TX(T_E_DONE_WHEN)         // the note card's accent line
-#define TXT_DONE_EXP    TX(T_E_DONE_EXP)
-#define TXT_DONE_STREAK TX(T_E_DONE_STREAK)
-#define TXT_DONE_PLAIN  TX(T_E_DONE_PLAIN)
-#define TXT_DONE_CAP    TX(T_E_DONE_CAP)
 #define TXT_HINT_WHEN   TX(T_E_HINT_WHEN)
 #define TXT_HINT_TEXT   TX(T_E_HINT_TEXT)
 #define TXT_ACHV_WHEN   TX(T_E_ACHV_WHEN)
 
-enum { OP_START = 1, OP_DONE, OP_STOP, OP_ACHV, OP_SEEN, OP_TOUR_GET, OP_TOUR_DONE };
+enum { OP_ACHV = 1, OP_SEEN, OP_TOUR_GET, OP_TOUR_DONE };
 
 #define NOTE_QUEUE 6
 #define ACHV_POLL_MS 45000
@@ -35,12 +25,6 @@ typedef struct { WCHAR when[24], text[128]; } Note;
 
 static struct {
     BOOL timer_on;
-    BOOL running, starting, finishing, stopping;
-    DWORD end_tick;       // GetTickCount() at which the session's length has passed (compared wrap-safe)
-    DWORD retry_tick;     // finishing again after a refusal for a few seconds of clock difference
-    int len;              // minutes
-    int shown_sec;        // the seconds last drawn (a redraw only when it changes)
-    int shown_min;        // the minutes last put in the tray tip
     BOOL tour_asked, tour_busy;
     DWORD seen_since;     // when she was first seen on screen (tick), 0 = not yet
     DWORD achv_next;      // the next achievement poll (tick)
@@ -111,104 +95,6 @@ static void pump_notes(void)
     --g.queued;
 }
 
-// ---- the countdown ----
-
-static int left_ms(void) { return (int)(g.end_tick - GetTickCount()); }
-
-BOOL engage_focus_running(void) { return g.running; }
-
-BOOL engage_focus_text(WCHAR *out, int cch)
-{
-    int left, sec;
-    if (!g.running) return FALSE;
-    left = left_ms();
-    sec = left > 0 ? (left + 999) / 1000 : 0;
-    _snwprintf(out, (size_t)cch, TXT_FOCUS_HEAD, sec / 60, sec % 60);
-    out[cch - 1] = 0;
-    return TRUE;
-}
-
-static void focus_ended(void)
-{
-    g.running = g.starting = g.finishing = g.stopping = FALSE;
-    g.shown_sec = g.shown_min = -1;
-    secretary_set_focus(FALSE);
-    secretary_focus_changed();
-    tray_update();
-}
-
-void engage_focus_toggle(void)
-{
-    if (!aimon_signed_in()) { aimon_pair_open(); return; }
-    if (g.starting || g.finishing || g.stopping) return;
-    if (g.running) {   // leaving early: the server forgets the start; nothing is awarded, counted against anyone, or said
-        g.stopping = TRUE;
-        aimon_engage_call(OP_STOP, "focusStop", "[]");
-        focus_ended();   // at once on screen; the answer changes nothing
-        g.stopping = FALSE;
-        return;
-    }
-    g.starting = TRUE;
-    aimon_engage_call(OP_START, "focusStart", "[]");
-}
-
-// ---- the server's answers ----
-
-static void on_start(BOOL ok, const char *json, const char *why)
-{
-    int len;
-    g.starting = FALSE;
-    if (!ok) {   // a refusal ("집중 요청이 너무 잦아요...") is shown as a balloon, the way a meal's is
-        const char *msg = why, *sep = strstr(why, ": ");
-        WCHAR text[300];
-        if (sep) { sep = strstr(sep + 2, ": "); if (sep) msg = sep + 2; }
-        if (MultiByteToWideChar(CP_UTF8, 0, msg, -1, text, 300) <= 0) wcscpy(text, TX(T_E_START_FAIL));
-        text[299] = 0;
-        tray_balloon(TX(T_AIMON), text);
-        return;
-    }
-    len = (int)jnum(json, "len", 25);
-    if (len != 15 && len != 25 && len != 50) len = 25;
-    g.len = len;
-    g.end_tick = GetTickCount() + (DWORD)len * 60000u;
-    g.running = TRUE;
-    g.shown_sec = g.shown_min = -1;
-    secretary_set_focus(TRUE);
-    secretary_focus_changed();
-    tray_update();
-}
-
-static void on_done(BOOL ok, const char *json, const char *why)
-{
-    g.finishing = FALSE;
-    if (!ok) {
-        // a few seconds of clock difference: the server says the session has not run its length yet; ask again shortly
-        if (strstr(why, "invalid_argument")) { g.retry_tick = GetTickCount() + 4000; return; }
-        focus_ended();   // not_found (the start is gone) and anything else: the session is over here
-        return;
-    }
-    {
-        WCHAR when[24], text[128], part[64];
-        long long exp = jnum(json, "exp", 0), streak = jnum(json, "streak", 0), min = jnum(json, "min", g.len);
-        BOOL capped = strstr(json, "\"capped\":true") != NULL;
-        _snwprintf(when, 24, TXT_DONE_WHEN, (int)min);
-        when[23] = 0;
-        text[0] = 0;
-        if (exp > 0) { _snwprintf(text, 128, TXT_DONE_EXP, (int)exp); text[127] = 0; }
-        else if (capped) lstrcpynW(text, TXT_DONE_CAP, 128);
-        if (streak >= 2) {
-            _snwprintf(part, 64, TXT_DONE_STREAK, (int)streak);
-            part[63] = 0;
-            if (text[0] && wcslen(text) + wcslen(part) + 4 < 128) { wcscat(text, L" · "); wcscat(text, part); }
-            else if (!text[0]) lstrcpynW(text, part, 128);
-        }
-        if (!text[0]) lstrcpynW(text, TXT_DONE_PLAIN, 128);
-        queue_note(when, text);
-    }
-    focus_ended();
-    g.achv_next = GetTickCount();   // an achievement earned with it shows right after
-}
-
 static void on_achv(BOOL ok, const char *json)
 {
     const char *items, *p;
@@ -219,7 +105,7 @@ static void on_achv(BOOL ok, const char *json)
     items = jkey(json, "items");
     if (!items || *items != '[') return;
     ids[0] = 0;
-    for (p = items; (p = strstr(p, "{\"id\":")) != NULL; ) {   // each item {"id":"focus1","name":"첫 집중","desc":"...","coins":5}
+    for (p = items; (p = strstr(p, "{\"id\":")) != NULL; ) {   // each item {"id":"hatch","name":"첫 부화","desc":"...","coins":5}
         char id[40];
         WCHAR name[96], when[24];
         const char *q = p + 6, *end;
@@ -263,14 +149,12 @@ static void on_tour_get(BOOL ok, const char *json)
     aimon_engage_call(OP_TOUR_DONE, "tourDone", "[\"hint\"]");   // once per account: marked as soon as it is queued
 }
 
-void engage_on_result(int op, BOOL ok, const char *json, const char *why)
+void engage_on_result(int op, BOOL ok, const char *json)
 {
     switch (op) {
-    case OP_START: on_start(ok, json, why); break;
-    case OP_DONE: on_done(ok, json, why); break;
     case OP_ACHV: on_achv(ok, json); break;
     case OP_TOUR_GET: on_tour_get(ok, json); break;
-    default: break;   // OP_STOP, OP_SEEN, OP_TOUR_DONE: nothing to do with the answer
+    default: break;   // OP_SEEN, OP_TOUR_DONE: nothing to do with the answer
     }
 }
 
@@ -279,19 +163,6 @@ void engage_on_result(int op, BOOL ok, const char *json, const char *why)
 void engage_on_timer(void)
 {
     DWORD now = GetTickCount();
-    if (g.running && !g.starting) {
-        int left = left_ms(), sec = left > 0 ? (left + 999) / 1000 : 0;
-        if (sec != g.shown_sec) {
-            g.shown_sec = sec;
-            secretary_focus_changed();
-            if (sec / 60 != g.shown_min) { g.shown_min = sec / 60; tray_update(); }
-        }
-        if (left <= 0 && !g.finishing && (!g.retry_tick || (int)(now - g.retry_tick) >= 0)) {
-            g.finishing = TRUE;
-            g.retry_tick = 0;
-            aimon_engage_call(OP_DONE, "focusDone", "[]");
-        }
-    }
     if (!aimon_signed_in() || secretary_presence_hidden()) { g.seen_since = 0; pump_notes(); return; }
     if (!g.seen_since) g.seen_since = now ? now : 1;
     // the first-summon hint card: asked once she has been on screen a few seconds; shown once per account
@@ -311,7 +182,6 @@ void engage_on_timer(void)
 void engage_start(void)
 {
     if (g.timer_on || !g_main_wnd) return;
-    g.shown_sec = g.shown_min = -1;
     g.achv_next = GetTickCount();
     if (SetTimer(g_main_wnd, ENGAGE_TIMER, 1000, NULL)) g.timer_on = TRUE;
 }
@@ -322,20 +192,12 @@ void engage_stop(void)
     g.timer_on = FALSE;
 }
 
-// A new sign-in: the session of the old account is gone, and the hint is asked again for the new one.
+// A new sign-in: the hint is asked again for the new account.
 void engage_identity_changed(void)
 {
-    if (g.running) focus_ended();
     g.tour_asked = g.tour_busy = FALSE;
     g.seen_since = 0;
     g.queued = 0;
     g.achv_busy = FALSE;
     g.achv_next = GetTickCount();
-}
-
-// tools/bubble_preview.c: shows the header timer without a server (secs left; 0 = off).
-void engage_preview_set(int secs)
-{
-    g.running = secs > 0;
-    g.end_tick = GetTickCount() + (DWORD)secs * 1000 + 500;
 }

@@ -648,17 +648,14 @@ The bubble can add the page you are on as a shortcut, edit the shortcuts (**바�
 Edge was in front and a slot is free: the page's address and the start of its
 title go into the first free slot. With more than one monitor, **다음 화면**
 moves the secretary to the next one. **화면 녹화** / **녹화 중지** shows while the 화면 녹화 module is on (the same as its
-hotkey). **집중** (**집중 끝내기** while it runs) starts a 15, 25 or 50 minute focus session (`focus_min`, default 25, also the
-web page's 설정 → 집중 시간): she settles (sits and rests, walks and plays little), a small timer shows in the bubble header and
-the tray tip, and when the time is up the server (which timed it) awards a little exp, capped per Korean day, keeps a streak and
-a note card appears beside her. Leaving early is no failure and says nothing. The first time she is summoned a hint card says how
-the bubble works (once per account). Achievements (about 18, computed by the server, with small coin rewards) show as a note card
+hotkey). The first time she is summoned a hint card says how
+the bubble works (once per account). Achievements (14, computed by the server, with small coin rewards) show as a note card
 beside her on the device that holds her and as a list on the web page; the web page also has an undo toast for shortcut,
-module and pet changes and a first-run tour (replayable from 설정) ([docs/SERVER.md](docs/SERVER.md) "Focus, achievements and the
+module and pet changes and a first-run tour (replayable from 설정) ([docs/SERVER.md](docs/SERVER.md) "Achievements and the
 first-run tour"). **밥 주기** gives the active Aimon one 밥 from the shop's stock (a balloon says what happened; it counts toward
 a degenerated Aimon's recovery). **아이몬 종료** quits Aimon (her farewell first), as the tray's 종료. The buttons sit two to a row with their
 labels centred; an odd last one spans the row, so both columns end together. On Android, tapping her opens the same
-bubble with the same items (바로가기 편집, 이동 멈춤 / 자유 이동, 화면 녹화 / 녹화 중지, 집중 / 집중 끝내기, 밥 주기, 아이몬 웹, 아이몬 계정,
+bubble with the same items (바로가기 편집, 이동 멈춤 / 자유 이동, 화면 녹화 / 녹화 중지, 밥 주기, 아이몬 웹, 아이몬 계정,
 아이몬 종료, which turns the pet off on the phone); Share → **아이몬 바로가기에 추가** is the phone's
 이 페이지 추가 ([docs/ANDROID.md](docs/ANDROID.md)). 폰으로 보내기 and PC로 보내기 left the bubble on 2026-12-03: 소환 on
 the other device (its widget, tray or the web page) brings her over. The character reacts to Vim commands such as scrolling, clicks,

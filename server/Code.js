@@ -87,7 +87,7 @@ var PUBLIC_ = { hello: 1, loginStart: 1, loginDone: 1, loginPoll: 1, grant: 1,  
 var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim: 1, send: 1, renew: 1, presence: 1,
                 release: 1, summon: 1, webCode: 1, shop: 1, buy: 1, allocate: 1,
                 aimons: 1, select: 1, name: 1, adminSet: 1, adminAdd: 1, report: 1, feed: 1, battle: 1,
-                focusStart: 1, focusStop: 1, focusDone: 1, tourDone: 1, achvSeen: 1, achvPending: 1,
+                tourDone: 1, achvSeen: 1, achvPending: 1,
                 socialInbox: 1, socialWave: 1, socialAck: 1 };
 var UNSIGNED_OK_ = { whoami: 1, forget: 1 };   // a device of an account without a Google address may only do these
 var GONE_ = { register: 1, pairJoin: 1, pairCode: 1 };
@@ -540,7 +540,7 @@ var API_ = {
         val = slotsKeep_(cur, val);
         if (JSON.stringify(val).length > A.DOC_MAX) throw new Error('invalid_argument: a document is at most 8,000 characters');
       }
-      if (path === 'pet') val = petKeep_(cur, val);   // a PC from before 집중 writes the document without `focus`: the stored length stays
+      if (path === 'pet') val = petKeep_(cur, val);   // a PC from before a key was added writes the document without it: the stored value stays
       if (path === 'modules') val = modulesKeep_(cur, val);   // a build from before 일정 알림 / 날씨 기분 must not wipe their keys
       var n = bump_(me.account);
       var doc = { seq: n, value: val, at: Date.now(), by: me.device };
@@ -698,12 +698,7 @@ var API_ = {
      active one; answers {fed, text, recovered, food, pet, aimons} */
   feed: function (me, id) { var r = feedPet_(me.account, me.device, id); achvSync_(me.account, true); return r; },
 
-  /* 집중 (Engage.js): the device starts a session, later says it is done (the server checks its own start time and decides
-     the exp and the streak; no call carries an amount) or stops it early (no penalty); the first-run tour's done mark
-     (which = 'hint' for the card beside her) and the achievements a device has shown */
-  focusStart: function (me) { return focusStart_(me.account, me.device); },
-  focusStop: function (me) { return focusStop_(me.account, me.device); },
-  focusDone: function (me) { return focusDone_(me.account, me.device); },
+  /* the first-run tour's done mark (which = 'hint' for the card beside her) and the achievements a device has shown (Engage.js) */
   tourDone: function (me, which) { return tourDone_(me.account, me.device, which); },
   achvPending: function (me) { return achvPending_(me.account); },
   achvSeen: function (me, ids) { return achvSeen_(me.account, me.device, ids); },
@@ -739,7 +734,7 @@ var API_ = {
  * (Script Properties are small; the formal service keeps all of them). Clients and the web page only ask: put
  * refuses wallet, ledger, inventory and catalog, and stats change only through allocate and the shop. */
 
-var SERVER_DOCS_ = { wallet: 1, ledger: 1, inventory: 1, catalog: 1, aimons: 1, reports: 1, focus: 1, achv: 1, tour: 1, social: 1, inbox: 1 };
+var SERVER_DOCS_ = { wallet: 1, ledger: 1, inventory: 1, catalog: 1, aimons: 1, reports: 1, achv: 1, tour: 1, social: 1, inbox: 1 };
 
 /* The Aimons a player owns (docs/SPECIES.md 3, 4.1): a starter Nyamo for every account plus pets bought as eggs in the
    shop, and the admin's own additions. Data lives in assets/species/<line>/species.json; this table is only the
@@ -1501,7 +1496,7 @@ function modules_(aid) {
    shift_tap) stay the PCs'. Her size is not here: each PC and phone keeps its own (Kim 2026-12-03: "set aimon's size
    change into the device's setting, rather than whole"); a PC's menu document carries it (`size: {now, cmd}`) and the
    page's 설정 → 이 PC runs its 크기 item, the phone's page sets it through the app. */
-var PET_DEFAULTS_ = { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0, focus: 25, lang: '' };   // focus = the 집중 session's minutes (15, 25 or 50; Engage.js)
+var PET_DEFAULTS_ = { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0, lang: '' };   // a PC from before 2026-12-04 may still send `focus` (the removed 집중 length): petKeep_ drops it
 
 function petValue_(k, v) {
   if (k === 'roam' || k === 'play' || k === 'sound') {
@@ -1510,8 +1505,6 @@ function petValue_(k, v) {
   } else if (k === 'accent' || k === 'tsize') {   /* the bubble's accent colour 0-5 and text size 0-2 (100 / 115 / 130 %) */
     var n = Math.floor(Number(v));
     if (n >= 0 && n <= (k === 'accent' ? 5 : 2) && String(v).trim() !== '') return n;
-  } else if (k === 'focus') {
-    return focusLenValue_(v);
   } else if (k === 'lang') {   /* the account's language (ko, en, ja); '' = not chosen: every client uses its own system language */
     if (v === '' || v === null) return '';
     if (langOk_(String(v))) return String(v);
@@ -1522,11 +1515,11 @@ function petValue_(k, v) {
 }
 
 /* A device's `put` of `pet` (every PC writes the whole document): a build that does not know a key leaves it out, so the
-   stored value of `focus` stays; a PC that knows it sends its own (merged with the account's on its side). */
+   stored value stays (lang); one that still sends the removed `focus` key (집중 length) is dropped from the document. */
 function petKeep_(cur, val) {
   var old = (cur && cur.value && typeof cur.value === 'object') ? cur.value : {};
   if (!val || typeof val !== 'object' || Array.isArray(val)) return val;
-  if (val.focus === undefined && old.focus !== undefined) val.focus = old.focus;
+  delete val.focus;   // the 집중 length, removed 2026-12-04: an older PC may still write it; nothing reads it
   if (val.lang === undefined && old.lang !== undefined) val.lang = old.lang;   /* a build from before the language leaves it out */
   return val;
 }
@@ -1667,10 +1660,7 @@ var WEB_ = {
   /* a meal (pet id, empty = the active one) */
   feed: function (token, a) { var s = webSession_(token), r = feedPet_(s.a, 'web', a[0]); achvSync_(s.a, true); return r; },
 
-  /* 집중 on the page, the tour and the achievements (Engage.js) */
-  focusStart: function (token) { return focusStart_(webSession_(token).a, 'web'); },
-  focusStop: function (token) { return focusStop_(webSession_(token).a, 'web'); },
-  focusDone: function (token) { var s = webSession_(token), r = focusDone_(s.a, 'web'); r.status = status_(s.a); return r; },
+  /* the tour and the achievements (Engage.js) */
   tourDone: function (token, a) { var s = webSession_(token); tourDone_(s.a, 'web', a[0] || 'web'); return status_(s.a); },
   achvSeen: function (token, a) { return achvSeen_(webSession_(token).a, 'web', a[0]); },
 

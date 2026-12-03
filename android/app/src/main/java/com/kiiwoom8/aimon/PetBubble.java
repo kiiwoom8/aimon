@@ -62,7 +62,7 @@ import java.util.Locale;
    바로가기 편집 the accent button while the list is empty; a dot that breathes beside 녹화 중지). Touch: a ripple, the
    item sinks a little while pressed, a haptic tick on the tap. It pops out of the tail with a little overshoot (200 ms)
    and shrinks back into it (130 ms), the PC's curves. Items in the PC's order: 바로가기 편집, 화면 녹화 / 녹화 중지
-   (while the 화면 녹화 module is on), 집중 / 집중 끝내기 (a timer in the header while it runs), 밥 주기, 아이몬 웹, 아이몬 계정, 아이몬 종료. The PC's 이 페이지 추가 is Share -> 아이몬 on
+   (while the 화면 녹화 module is on), 밥 주기, 아이몬 웹, 아이몬 종료 (집중 and 아이몬 계정 left 2026-12-04). The PC's 이 페이지 추가 is Share -> 아이몬 on
    the phone (ShareActivity); 다음 화면 needs a second monitor; the PC footer (Tab / Enter / Esc keycaps) is
    keyboard-only. PC로 보내기 left 2026-12-03 (Kim: "remove pc로 보내기 and 모바일로 보내기 from bubble chat").
    Kim 2026-12-04 ("implement all"), the PC's extras: rows listed pinned first, then the most used (the `slots`
@@ -77,7 +77,7 @@ import java.util.Locale;
    takes that room on a long list), and a small schedule card beside her ("10분 뒤" in the accent colour, the event's
    title, 닫기), which a tap dismisses; both follow the accent, the text size and the animation scale. */
 final class PetBubble {
-    static final int EDIT = 1, ROAM = 2, WEB = 3, RECORD = 4, ACCOUNT = 5, EXIT = 6, FEED = 7, FOCUS = 8;   // ROAM: the widget's menu; here it is a chip
+    static final int EDIT = 1, ROAM = 2, WEB = 3, RECORD = 4, EXIT = 6, FEED = 7;   // ROAM: the widget's menu; here it is a chip
 
     interface Host {
         boolean roaming();
@@ -97,8 +97,6 @@ final class PetBubble {
         void edit(int slot);            // 편집: the web editor at that shortcut
         void shown(boolean open);       // the bubble opened / closed: she holds still while it is open
         String weatherLine();           // 날씨 기분: "서울 · 맑음 12°" for the header, "" = none
-        boolean focusing();             // 집중 runs (TailmonService, the server times it)
-        String focusText();             // "집중 17:42" for the header while it runs, "" = none
     }
 
     // secretary.c's geometry, in dp
@@ -358,15 +356,6 @@ final class PetBubble {
     /* ------------------------------------------------------------ the 일정 알림 card (secretary.c draw_note) */
 
     boolean noteShown() { return noteAttached; }
-
-    private TextView focusView;   // the header's 집중 timer while the bubble is open (null when it has none)
-
-    /** once a second while 집중 runs: the open bubble's header shows the time left */
-    void tickFocus() {
-        if (focusView == null || !open) return;
-        String s = host.focusText();
-        if (s != null && !s.isEmpty() && !s.contentEquals(focusView.getText())) focusView.setText(s);
-    }
 
     /** The card beside her: `when` ("10분 뒤"), `title`; with the same text it only stays, with new text it is redrawn in
      *  place. pet: her window on the screen; work: the screen without system bars. A tap on it dismisses it. */
@@ -652,17 +641,8 @@ final class PetBubble {
         title.setPadding(px(6), 0, 0, 0);
         title.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(title, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT));
-        String weather = host.weatherLine(), focusNow = host.focusText();
-        focusView = null;
-        if (focusNow != null && !focusNow.isEmpty()) {   // 집중 runs: the time left in the accent, ahead of the weather (secretary.c draw_bubble)
-            View gap = new View(context);
-            head.addView(gap, new LinearLayout.LayoutParams(0, 1, 1));
-            focusView = text(focusNow, 12, t.acc, true);
-            focusView.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT);
-            fp.rightMargin = px(6);
-            head.addView(focusView, fp);
-        } else if (total <= ROWS_SHOWN && weather != null && !weather.isEmpty()) {   // 날씨 기분: the weather at the header's right
+        String weather = host.weatherLine();
+        if (total <= ROWS_SHOWN && weather != null && !weather.isEmpty()) {   // 날씨 기분: the weather at the header's right
             View gap = new View(context);
             head.addView(gap, new LinearLayout.LayoutParams(0, 1, 1));
             TextView w = text(weather, 12, t.ink3, false);
@@ -727,7 +707,7 @@ final class PetBubble {
         buildQuick();
 
         boolean recordShown = host.recordOn() || host.recording();
-        int[] kinds = recordShown ? new int[]{EDIT, RECORD, FOCUS, FEED, WEB, ACCOUNT, EXIT} : new int[]{EDIT, FOCUS, FEED, WEB, ACCOUNT, EXIT};
+        int[] kinds = recordShown ? new int[]{EDIT, RECORD, FEED, WEB, EXIT} : new int[]{EDIT, FEED, WEB, EXIT};
         LinearLayout line = null;
         int half = (ITEM_W - 6) / 2;
         for (int i = 0; i < kinds.length; i++) {
@@ -1061,10 +1041,9 @@ final class PetBubble {
             case ROAM: return host.roaming() ? Tx.t("MENU_ROAM_OFF") : Tx.t("MENU_ROAM_ON");
             case RECORD: return host.recording() ? Tx.t("B_REC_STOP") : Tx.t("B_REC");
             case FEED: return Tx.t("B_FEED");
-            case FOCUS: return host.focusing() ? Tx.t("B_FOCUS_END") : Tx.t("B_FOCUS");
             case WEB: return Tx.t("B_WEB");
             case EXIT: return Tx.t("B_EXIT");
-            default: return Tx.t("B_ACCOUNT");
+            default: return "";
         }
     }
 

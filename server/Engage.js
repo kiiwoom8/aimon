@@ -1,153 +1,25 @@
-/* Engagement on the server (docs/SERVER.md "Focus, achievements and the first-run tour"): focus sessions with a streak,
- * achievements, and the done-state of the first-run tour. Shares Apps Script's one global scope with Code.js and Pvp.js
+/* Engagement on the server (docs/SERVER.md "Achievements and the first-run tour"): achievements and the done-state of
+ * the first-run tour. Shares Apps Script's one global scope with Code.js and Pvp.js
  * (rateLimit_, koreaDay_, commit_, entry_); the Node tests load every server file in one context.
  *
- * Nothing here trusts a client. A device or the page says "focus start" and later "focus done" and nothing else: the
- * server keeps its own start time per device (`focus` document, `starts`), checks that the session's length has really
- * passed, decides the exp (capped per Korean day), the streak and the coins of an achievement. No call carries an amount.
- * Leaving early is no failure: a stopped or forgotten start just stays unused and is pruned; nothing is lost or counted.
+ * Nothing here trusts a client: the server decides the coins of an achievement; no call carries an amount. An id stored
+ * for an achievement that no longer exists (the four 집중 ones, removed 2026-12-04) is skipped wherever the list is read.
  *
  * Documents (written by this server only, SERVER_DOCS_):
- *   focus {starts: {device: {at, len}}, days: {"yyyy-mm-dd": {min, exp, n}}, streak, best, last, total, mins}
  *   achv  {list: {id: earnedAtMs}, pending: [id]}   pending = earned but not yet shown on a device (achvSeen)
  *   tour  {web: ms, hint: ms}                        the first-run tour and the first-summon hint card, once per account
  */
 
 var ENGAGE_ = {
-  FOCUS_LENS: [15, 25, 50],      // minutes; the account's pet setting `focus` (default 25)
-  FOCUS_DEFAULT: 25,
-  FOCUS_SLACK_MS: 3000,          // a device's clock and network: done is accepted this much before the length has passed
-  FOCUS_EXP_PER_MIN: 0.4,        // pet exp per focused minute (25 minutes = 10 exp); the screen's own 1 exp a minute is separate
-  FOCUS_EXP_DAY: 60,             // the most focus exp one Korean day gives (150 minutes)
-  START_KEEP_MS: 3 * 3600000,    // an unused start is forgotten after this long
-  DAYS_KEEP: 14,                 // days kept in `focus` (the streak is a number of its own)
   TOUR: { web: 1, hint: 1 },
   ACHV_SYNC_MS: 60000            // the read-time check of achievements runs at most this often per account (cache)
 };
 
 /* Every user-facing string of this file (ko, en, ja in I18n.js, ids 'eng.<key>'). */
 var ENGAGE_TEXT_ = (function (o) {   // reads I18n.js's table in the request's language
-  ['focusNone', 'focusEarly', 'focusDone', 'focusExp', 'focusCap', 'focusStreak', 'focusLen', 'tourWhich', 'achvTitle'].forEach(function (k) { Object.defineProperty(o, k, { enumerable: true, get: function () { return T_('eng.' + k); } }); });
+  ['tourWhich', 'achvTitle'].forEach(function (k) { Object.defineProperty(o, k, { enumerable: true, get: function () { return T_('eng.' + k); } }); });
   return o;
 })({});   // the table is in I18n.js
-
-function engageT_(key, vars) {
-  var s = ENGAGE_TEXT_[key] || '';
-  Object.keys(vars || {}).forEach(function (k) { s = s.split('{' + k + '}').join(String(vars[k])); });
-  return s;
-}
-
-/* ---------------------------------------------------------------- the pet setting: focus length */
-
-function focusLenValue_(v) {
-  var n = Number(v);
-  if (String(v).trim() !== '' && ENGAGE_.FOCUS_LENS.indexOf(n) >= 0) return n;
-  throw new Error('invalid_argument: ' + ENGAGE_TEXT_.focusLen);
-}
-
-/* ---------------------------------------------------------------- focus */
-
-function focusDoc_(aid) {
-  var v = docValue_(aid, 'focus') || {}, out = { starts: {}, days: {}, streak: 0, best: 0, last: '', total: 0, mins: 0 };
-  if (v.starts && typeof v.starts === 'object')
-    Object.keys(v.starts).forEach(function (k) {
-      var s = v.starts[k];
-      if (s && Number(s.at) > 0 && ENGAGE_.FOCUS_LENS.indexOf(Number(s.len)) >= 0) out.starts[k] = { at: Number(s.at), len: Number(s.len) };
-    });
-  if (v.days && typeof v.days === 'object')
-    Object.keys(v.days).forEach(function (k) {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(k) && v.days[k]) out.days[k] = { min: Math.max(0, Math.floor(Number(v.days[k].min) || 0)),
-        exp: Math.max(0, Math.floor(Number(v.days[k].exp) || 0)), n: Math.max(0, Math.floor(Number(v.days[k].n) || 0)) };
-    });
-  ['streak', 'best', 'total', 'mins'].forEach(function (k) { out[k] = Math.max(0, Math.floor(Number(v[k]) || 0)); });
-  out.last = /^\d{4}-\d{2}-\d{2}$/.test(String(v.last || '')) ? String(v.last) : '';
-  return out;
-}
-
-/* the streak as it stands now: it counts while the last finished day is today or yesterday, else it is over (shown as 0,
-   never as a loss) */
-function focusStreakNow_(f, now) {
-  if (f.last && (f.last === koreaDay_(now) || f.last === koreaDay_(now - 86400000))) return f.streak;
-  return 0;
-}
-
-function focusPrune_(f, now) {
-  Object.keys(f.starts).forEach(function (k) { if (now - f.starts[k].at > ENGAGE_.START_KEEP_MS) delete f.starts[k]; });
-  var keys = Object.keys(f.days).sort();
-  while (keys.length > ENGAGE_.DAYS_KEEP) delete f.days[keys.shift()];
-}
-
-function focusStore_(f) {
-  return { starts: f.starts, days: f.days, streak: f.streak, best: f.best, last: f.last, total: f.total, mins: f.mins };
-}
-
-/* what the web page and the devices show of focus */
-function focusView_(aid, now) {
-  var f = focusDoc_(aid), today = f.days[koreaDay_(now)] || { min: 0, exp: 0, n: 0 };
-  return { len: petSettings_(aid).focus, lens: ENGAGE_.FOCUS_LENS, streak: focusStreakNow_(f, now), best: f.best, total: f.total,
-    todayMin: today.min, todayN: today.n, todayExp: today.exp, expDay: ENGAGE_.FOCUS_EXP_DAY, mins: f.mins };
-}
-
-/* a session starts: the server notes the time and the length (the account's setting) for this device */
-function focusStart_(aid, by) {
-  rateLimit_('focus', aid, by);
-  return locked_(function () {
-    var now = Date.now(), f = focusDoc_(aid), len = petSettings_(aid).focus;
-    focusPrune_(f, now);
-    f.starts[String(by)] = { at: now, len: len };
-    commit_(aid, null, [], { focus: focusStore_(f) }, by);
-    return { started: true, len: len, at: now, now: now };
-  });
-}
-
-/* the user leaves the session early: nothing is awarded, nothing is counted against anyone */
-function focusStop_(aid, by) {
-  return locked_(function () {
-    var f = focusDoc_(aid), had = !!f.starts[String(by)];
-    if (had) {
-      delete f.starts[String(by)];
-      commit_(aid, null, [], { focus: focusStore_(f) }, by);
-    }
-    return { stopped: had };
-  });
-}
-
-/* the device says the session is over: valid only when the server's own start for this device is at least the session's
-   length old. Awards exp to the active pet (capped per Korean day) and keeps the streak. */
-function focusDone_(aid, by) {
-  rateLimit_('focus', aid, by);
-  var res = locked_(function () {
-    var now = Date.now(), f = focusDoc_(aid);
-    focusPrune_(f, now);   // a start older than START_KEEP_MS is forgotten: a session is finished in its own time
-    var st = f.starts[String(by)];
-    if (!st) throw new Error('not_found: ' + ENGAGE_TEXT_.focusNone);
-    if (now - st.at < st.len * 60000 - ENGAGE_.FOCUS_SLACK_MS) throw new Error('invalid_argument: ' + ENGAGE_TEXT_.focusEarly);
-    delete f.starts[String(by)];
-    focusPrune_(f, now);
-    var day = koreaDay_(now), d = f.days[day] || { min: 0, exp: 0, n: 0 };
-    var want = Math.floor(st.len * ENGAGE_.FOCUS_EXP_PER_MIN), gain = Math.max(0, Math.min(want, ENGAGE_.FOCUS_EXP_DAY - d.exp));
-    d.min += st.len; d.exp += gain; d.n += 1;
-    f.days[day] = d;
-    if (f.last !== day) {
-      f.streak = f.last === koreaDay_(now - 86400000) ? f.streak + 1 : 1;
-      f.last = day;
-    }
-    f.best = Math.max(f.best, f.streak);
-    f.total += 1; f.mins += st.len;
-    var docs = { focus: focusStore_(f) };
-    if (gain > 0) {
-      var doc = aimonsOf_(aid), p = findPet_(doc, doc.active);
-      if (p) { p.bank = (Number(p.bank) || 0) + gain; docs.aimons = doc; }
-    }
-    commit_(aid, null, [], docs, by);
-    return { min: st.len, exp: gain, capped: gain < want, streak: f.streak, best: f.best, todayMin: d.min, todayExp: d.exp, total: f.total };
-  });
-  var fresh = achvSync_(aid, true);
-  res.text = engageT_('focusDone', { min: res.min }) + (res.exp ? engageT_('focusExp', { exp: res.exp }) : '') +
-    (res.capped ? engageT_('focusCap') : '') + (res.streak >= 2 ? engageT_('focusStreak', { n: res.streak }) : '');
-  res.achv = fresh;
-  return res;
-}
 
 /* ---------------------------------------------------------------- the first-run tour */
 
@@ -185,10 +57,6 @@ var ACHV_ = [
   { id: 'meal1', icon: 'restaurant', name: '첫 식사', desc: '처음 밥을 먹였어요', coins: 5, test: function (c) { return c.meals >= 1; } },
   { id: 'meal30', icon: 'lunch_dining', name: '식사 30번', desc: '밥을 30번 먹였어요', coins: 15, test: function (c) { return c.meals >= 30; } },
   { id: 'back', icon: 'healing', name: '기운을 되찾았어요', desc: '힘을 다 써서 아기가 된 뒤 원래 모습으로 돌아왔어요', coins: 10, test: function (c) { return c.back; } },
-  { id: 'focus1', icon: 'timer', name: '첫 집중', desc: '집중 시간을 한 번 마쳤어요', coins: 5, test: function (c) { return c.focus.total >= 1; } },
-  { id: 'focus10', icon: 'self_improvement', name: '집중 10번', desc: '집중 시간을 10번 마쳤어요', coins: 10, test: function (c) { return c.focus.total >= 10; } },
-  { id: 'streak3', icon: 'local_fire_department', name: '3일 연속 집중', desc: '3일 연속으로 집중했어요', coins: 10, test: function (c) { return c.focus.best >= 3; } },
-  { id: 'streak7', icon: 'whatshot', name: '7일 연속 집중', desc: '7일 연속으로 집중했어요', coins: 20, test: function (c) { return c.focus.best >= 7; } },
   { id: 'module', icon: 'extension', name: '첫 모듈', desc: '일정 알림이나 날씨 기분을 켰어요', coins: 5, test: function (c) { return !!(c.mods.calendar || c.mods.weather); } },
   { id: 'shop1', icon: 'storefront', name: '첫 구매', desc: '상점에서 처음 물건을 샀어요', coins: 5, test: function (c) { return c.wallet.bought >= 1; } },
   { id: 'devices2', icon: 'devices', name: '두 기기', desc: 'PC와 폰을 한 계정으로 이었어요', coins: 5, test: function (c) { return c.pcs >= 1 && c.phones >= 1; } }
@@ -205,20 +73,19 @@ function achvContext_(aid, now) {
   });
   var pcs = 0, phones = 0;
   Object.keys(acct.devs || {}).forEach(function (id) { if (acct.devs[id].kind === 'pc') pcs++; else if (acct.devs[id].kind === 'android') phones++; });
-  var f = focusDoc_(aid);
   return { pets: pets, level: level_(presExp).level, meals: meals, back: back, pvp: pvpDoc_(aid), wallet: walletOf_(aid),
-    focus: { total: f.total, best: f.best }, mods: modules_(aid), pcs: pcs, phones: phones };
+    mods: modules_(aid), pcs: pcs, phones: phones };
 }
 
 function achvDoc_(aid) {
   var v = docValue_(aid, 'achv') || {}, out = { list: {}, pending: [] };
   if (v.list && typeof v.list === 'object') Object.keys(v.list).forEach(function (k) { if (Number(v.list[k]) > 0) out.list[k] = Number(v.list[k]); });
-  if (Array.isArray(v.pending)) out.pending = v.pending.filter(function (id) { return !!out.list[id]; }).slice(0, 40);
+  if (Array.isArray(v.pending)) out.pending = v.pending.filter(function (id) { return !!out.list[id] && ACHV_.some(function (a) { return a.id === id; }); }).slice(0, 40);
   return out;
 }
 
 /* Earns every achievement whose test now holds and that is not earned yet; writes them with the coins in one commit.
-   Called after a battle, a meal, a focus session and a module change (force), and from status / renew at most once a
+   Called after a battle, a meal and a module change (force), and from status / renew at most once a
    minute per account (the cache). Never called under the script lock. Returns the ids earned just now. */
 function achvSync_(aid, force) {
   try {
@@ -275,5 +142,5 @@ function achvSeen_(aid, by, ids) {
 
 /* what status shows of all of this */
 function engageView_(aid, now) {
-  return { focus: focusView_(aid, now), tour: tourOf_(aid), achv: achvView_(aid) };
+  return { tour: tourOf_(aid), achv: achvView_(aid) };
 }

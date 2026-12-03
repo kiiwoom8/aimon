@@ -7,7 +7,6 @@
 // live in the registry: it saves this PC's and puts them back at the end.
 #include "../secretary.c"
 
-void engage_preview_set(int secs);
 HWND g_main_wnd;
 HINSTANCE g_hinst;
 Config g_cfg;
@@ -63,7 +62,6 @@ static void state(int n, BOOL dark, BOOL left_side)
     actions[action_count++] = BUBBLE_ADD_PAGE;
     actions[action_count++] = BUBBLE_EDIT;
     actions[action_count++] = BUBBLE_WEB;
-    actions[action_count++] = BUBBLE_PAIR;
     actions[action_count++] = BUBBLE_QUIT;
     build_theme(dark, FALSE);
     bubble_left = left_side;
@@ -219,11 +217,11 @@ int main(void)
         // dark: eleven shortcuts scrolled to the middle, the mouse on 아이몬 종료
         state(11, TRUE, TRUE);
         list_off = list_goal = 60;
-        hover_item = act_base() + 4; relight(); lit_since -= 1000;
+        hover_item = act_base() + 3; relight(); lit_since -= 1000;
         shot(folder, L"dark-scrolled");
         // light: no shortcuts yet
         state(0, FALSE, TRUE);
-        actions[0] = BUBBLE_EDIT; actions[1] = BUBBLE_WEB; actions[2] = BUBBLE_PAIR; actions[3] = BUBBLE_QUIT; action_count = 4;
+        actions[0] = BUBBLE_EDIT; actions[1] = BUBBLE_WEB; actions[2] = BUBBLE_QUIT; action_count = 3;   // odd: the last button spans the row
         make_canvas(&speech, px(BUBBLE_W), px(bubble_height()));
         shot(folder, L"light-empty");
         // the opening animation's first frame (scale 0.86 about the tail's tip)
@@ -254,16 +252,12 @@ int main(void)
         lstrcpynW(filter, L"zz", 40); filter_len = 2; lstrcpynW(comp, L"ㅂ", 16);
         build_rows();
         shot(folder, L"dark-filter-none");
-        // 집중 runs: the time left in the header (accent), the item reads 집중 끝내기
+        // the action list as the bubble builds it with the 화면 녹화 module on: 바로가기 편집, 화면 녹화, 밥 주기, 아이몬 메뉴, 아이몬 종료
+        // (five: the odd last button spans the row)
         state(5, FALSE, TRUE);
-        engage_preview_set(17 * 60 + 42);
-        actions[0] = BUBBLE_FOCUS; actions[1] = BUBBLE_EDIT; actions[2] = BUBBLE_WEB; actions[3] = BUBBLE_QUIT; action_count = 4;
+        actions[0] = BUBBLE_EDIT; actions[1] = BUBBLE_RECORD; actions[2] = BUBBLE_FEED; actions[3] = BUBBLE_WEB; actions[4] = BUBBLE_QUIT; action_count = 5;
         make_canvas(&speech, px(BUBBLE_W), px(bubble_height()));
-        shot(folder, L"light-focus");
-        state(5, TRUE, TRUE);
-        engage_preview_set(17 * 60 + 42);
-        shot(folder, L"dark-focus-timer");
-        engage_preview_set(0);
+        shot(folder, L"light-five-actions");
         // a row's inline menu (right-click) with the mouse on 삭제, then the undo note after a deletion
         state(5, FALSE, TRUE);
         row_menu = 2;

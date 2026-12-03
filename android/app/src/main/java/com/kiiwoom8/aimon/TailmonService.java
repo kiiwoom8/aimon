@@ -1759,10 +1759,6 @@ public class TailmonService extends Service {
     private final PetBubble.Host bubbleHost = new PetBubble.Host() {
         @Override public String weatherLine() { return agWeatherLine; }
 
-        @Override public boolean focusing() { return TailmonService.this.focusing(); }
-
-        @Override public String focusText() { return TailmonService.this.focusText(); }
-
         @Override public boolean roaming() { return TailmonService.this.roaming(); }
 
         @Override public boolean playing() { return TailmonService.this.playing(); }
@@ -1847,9 +1843,6 @@ public class TailmonService extends Service {
                     Toast.makeText(TailmonService.this, on ? Tx.t("TOAST_ROAM") : Tx.t("TOAST_STAY"), Toast.LENGTH_SHORT).show();
                     break;
                 }
-                case PetBubble.FOCUS:   // 집중 / 집중 끝내기
-                    focusToggle();
-                    break;
                 case PetBubble.FEED:   // 밥 주기: one meal from the stock (server feed, docs/SPECIES.md 4.3); the answer says what happened
                     feed();
                     break;
@@ -1863,14 +1856,11 @@ public class TailmonService extends Service {
                 case PetBubble.EXIT:     // 아이몬 종료: the pet off on this phone (the app turns her on again)
                     turnOff(TailmonService.this);
                     break;
-                case PetBubble.ACCOUNT:
-                    openApp("settings");
-                    break;
             }
         }
     };
 
-    /** the app (the web page) at a tab: "" 내 아이몬, "settings" 설정 (the bubble's 아이몬 계정), ... */
+    /** the app (the web page) at a tab: "" 내 아이몬, "settings" 설정, ... */
     private void openApp(String page) { openApp(page, ""); }
 
     private void openApp(String page, String section) { openApp(page, section, 0); }
@@ -1882,111 +1872,22 @@ public class TailmonService extends Service {
 
     /* ------------------------------------------------------------ notification */
 
-    /* ------------------------------------------------------------ 집중, the first-summon hint and the achievement cards
-       (docs/SERVER.md "Focus, achievements and the first-run tour"; the PC does the same in aimon_engage.c)
-       The server decides every number: focusStart records this phone's start, focusDone checks that the length has
-       passed and awards the exp (capped per Korean day) and the streak, achvPending lists new achievements. This only asks
-       and shows: the countdown in the bubble header, her settling (TailmonBrain.focus), the cards beside her (the 일정 알림
-       card: PetBubble.showNote). Leaving early (집중 끝내기) tells the server and nothing else happens. A session does not
-       survive the service stopping. */
-
+    /* ------------------------------------------------------------ the first-summon hint and the achievement cards
+       (docs/SERVER.md "Achievements and the first-run tour"; the PC does the same in aimon_engage.c)
+       The server decides what was earned and whether the hint was shown: achvPending lists new achievements. This only asks
+       and shows the cards beside her (the 일정 알림 card: PetBubble.showNote). */
 
     private static final long ENGAGE_BEAT_MS = 1000, ACHV_POLL_MS = 45000, HINT_DELAY_MS = 6000, NOTE_SHOW_MS = 14000;
-    private long focusEnd;                       // elapsedRealtime when the session's length has passed, 0 = none
-    private boolean focusStarting, focusFinishing;
-    private long focusRetry;                     // finishing again after a refusal for a few seconds of clock difference
-    private int focusLen = 25;
     private long engSeen, engAchvNext, engNoteAt;
     private boolean engTourAsked, engTourBusy, engAchvBusy;
     private String engDevice = "";
     private final java.util.ArrayList<String[]> engNotes = new java.util.ArrayList<>();
 
-    private boolean focusing() { return focusEnd != 0; }
-
-    private String focusText() {
-        if (focusEnd == 0) return "";
-        long sec = Math.max(0, (focusEnd - SystemClock.elapsedRealtime() + 999) / 1000);
-        return Tx.t("F_HEAD", sec / 60, sec % 60);
-    }
-
-    /** the bubble's 집중 item: leave early (silent) or start */
-    private void focusToggle() {
-        if (!Account.signedIn(this)) { openApp("settings"); return; }
-        if (focusStarting || focusFinishing) return;
-        if (focusEnd != 0) {
-            focusEnd = 0;
-            brain.focus(false);
-            net.post(() -> { try { Account.request(this, Account.ensure(this), "focusStop", new JSONArray(), 30000); } catch (Exception ignored) {} });
-            return;
-        }
-        focusStarting = true;
-        net.post(() -> {
-            long len = 0;
-            String err = null;
-            try {
-                JSONObject v = Account.request(this, Account.ensure(this), "focusStart", new JSONArray(), 30000);
-                len = v.optInt("len", 25);
-            } catch (Exception e) {
-                String m = String.valueOf(e.getMessage());
-                int at = m.indexOf(": ");
-                err = at >= 0 && m.matches("^[a-z_]+: .*") ? m.substring(at + 2) : Tx.t("F_START_FAIL");
-            }
-            final long minutes = len;
-            final String problemText = err;
-            main.post(() -> {
-                focusStarting = false;
-                if (destroyed) return;
-                if (problemText != null) { Toast.makeText(this, problemText, Toast.LENGTH_LONG).show(); return; }
-                focusLen = (int) (minutes == 15 || minutes == 50 ? minutes : 25);
-                focusEnd = SystemClock.elapsedRealtime() + focusLen * 60000L;
-                focusRetry = 0;
-                brain.focus(true);
-                startLoop();
-            });
-        });
-    }
-
-    private void focusFinish() {
-        focusFinishing = true;
-        net.post(() -> {
-            JSONObject v = null;
-            String err = "";
-            try { v = Account.request(this, Account.ensure(this), "focusDone", new JSONArray(), 30000); }
-            catch (Exception e) { err = String.valueOf(e.getMessage()); }
-            final JSONObject done = v;
-            final String why = err;
-            main.post(() -> {
-                focusFinishing = false;
-                if (destroyed) return;
-                if (done == null) {
-                    // a few seconds of clock difference: the server says it has not run its length yet; ask again shortly
-                    if (why.startsWith("invalid_argument")) { focusRetry = SystemClock.elapsedRealtime() + 4000; return; }
-                    focusEnd = 0;
-                    brain.focus(false);
-                    return;
-                }
-                int exp = done.optInt("exp", 0), streak = done.optInt("streak", 0), min = done.optInt("min", focusLen);
-                String text = "";
-                if (exp > 0) text = Tx.t("F_DONE_EXP", exp);
-                else if (done.optBoolean("capped")) text = Tx.t("F_DONE_CAP");
-                if (streak >= 2) {
-                    String part = Tx.t("F_DONE_STREAK", streak);
-                    text = text.isEmpty() ? part : text + " · " + part;
-                }
-                if (text.isEmpty()) text = Tx.t("F_DONE_PLAIN");
-                queueNote(Tx.t("F_DONE_WHEN", min), text);
-                focusEnd = 0;
-                brain.focus(false);
-                engAchvNext = SystemClock.elapsedRealtime();   // an achievement earned with it shows right after
-            });
-        });
-    }
-
     private void queueNote(String when, String text) {
         if (engNotes.size() < 6) engNotes.add(new String[]{when, text});
     }
 
-    /** once a second: the countdown, the end of a session, the hint, the achievements and one card at a time */
+    /** once a second: the hint, the achievements and one card at a time */
     private final Runnable engageTick = new Runnable() {
         @Override
         public void run() {
@@ -1999,17 +1900,12 @@ public class TailmonService extends Service {
     private void engage() {
         long now = SystemClock.elapsedRealtime();
         String dev = Account.device(this);
-        if (!dev.equals(engDevice)) {   // another sign-in: the hint is asked again for that account, an old session is gone
+        if (!dev.equals(engDevice)) {   // another sign-in: the hint is asked again for that account
             engDevice = dev;
             engTourAsked = engTourBusy = engAchvBusy = false;
             engSeen = 0;
             engNotes.clear();
-            if (focusEnd != 0) { focusEnd = 0; brain.focus(false); }
             engAchvNext = now;
-        }
-        if (focusEnd != 0 && !focusStarting) {
-            bubble.tickFocus();
-            if (now >= focusEnd && !focusFinishing && now >= focusRetry) { focusRetry = 0; focusFinish(); }
         }
         boolean onScreen = attached && present && screenOn && brain != null && brain.visible();
         if (!Account.signedIn(this) || !onScreen) { engSeen = 0; return; }

@@ -564,7 +564,6 @@ void config_set_defaults(Config *c)
     c->secretary_size = SECRETARY_SIZE_DEFAULT;
     c->secretary_sound = 0;
     c->secretary_accent = 0;
-    c->secretary_focus = 25;
     c->secretary_lang = 0;
     c->secretary_tsize = 0;
     c->secretary_cross_device = 1;
@@ -972,15 +971,7 @@ static void process_secretary(Config *c, int line, const WCHAR *key, WCHAR *val)
         else warn_add(line, L"lang \"%ls\" must be auto, ko, en or ja; kept the old value", val);
         return;
     }
-    if (_wcsicmp(key, L"focus_min") == 0) {
-        WCHAR *end = NULL;
-        long n = wcstol(val, &end, 10);
-        if (end == val || *end || (n != 15 && n != 25 && n != 50))
-            warn_add(line, L"focus_min \"%ls\" must be 15, 25 or 50; kept the old value", val);
-        else
-            c->secretary_focus = (int)n;
-        return;
-    }
+    if (_wcsicmp(key, L"focus_min") == 0) return;   // the removed 집중 length (2026-12-04): an old vim.ini still has it, no warning
     if (_wcsicmp(key, L"size") == 0) {
         WCHAR *end = NULL;
         long n = wcstol(val, &end, 10);
@@ -1947,8 +1938,6 @@ static void build_default_ini(WCHAR *buf, size_t cch)
             L"; The bubble, shared with your phone through your Aimon account: soft sounds (0 = off), the accent\r\n"
             L"; colour (0 teal, 1 blue, 2 violet, 3 pink, 4 orange, 5 green) and the text size (0, 1, 2 = 100, 115, 130 percent).\r\n"
             L"sound = 0\r\naccent = 0\r\ntext_size = 0\r\n"
-            L"; The 집중 timer's length in minutes (15, 25 or 50), also shared through your Aimon account.\r\n"
-            L"focus_min = 25\r\n"
             L"; The language of the texts: auto (the Windows display language), ko, en or ja; also shared through your Aimon account.\r\n"
             L"lang = auto\r\n"
                         L"; Numbered shortcuts 1 to 30 as label | claude or label | https://address, e.g. 10 = Docs | https://...\r\n"
