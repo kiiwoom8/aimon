@@ -135,6 +135,42 @@ const note = m => problems.push(m);
   console.log('web rows: ' + kk.length);
 }
 
+// ---- the PC: aimon_text.c ---------------------------------------------------------------------------------------
+{
+  const text = read('aimon_text.c'), head = read('aimon_text.h');
+  const unesc = x => x.replace(/\\(.)/g, (m, c) => c === 'n' ? '\n' : c === 't' ? '\t' : c);
+  const rowRe = /\/\* (T_[A-Z0-9_]+) \*\/ \{\{L"((?:[^"\\]|\\.)*)",\s*L"((?:[^"\\]|\\.)*)",\s*L"((?:[^"\\]|\\.)*)"\}\},/g;
+  const spec = x => (x.match(/%[-+ #0]*\d*(?:\.\d+)?(?:hh|h|ll|l|I64|I32|z)?[sdiuxXcp]|%%/g) || []).sort().join(' ');
+  const rows = [...text.matchAll(rowRe)].map(m => ({ id: m[1], t: [unesc(m[2]), unesc(m[3]), unesc(m[4])] }));
+  const enumIds = [...head.matchAll(/^\s+(T_[A-Z0-9_]+),$/gm)].map(m => m[1]).filter(x => x !== 'T__COUNT');
+  checks++;
+  if (rows.length !== enumIds.length || rows.some((r, i) => r.id !== enumIds[i])) note('PC: aimon_text.c rows and the TextId enum differ (' + rows.length + ' rows, ' + enumIds.length + ' ids)');
+  const srcFiles = readdirSync(new URL('.', root)).filter(f => /\.c$/.test(f) && f !== 'aimon_text.c').map(f => [f, read(f)]);
+  for (const r of rows) {
+    checks++;
+    for (let i = 0; i < 3; i++) if (!r.t[i]) note('PC ' + r.id + ': empty ' + ['ko', 'en', 'ja'][i]);
+    if (spec(r.t[0]) !== spec(r.t[1]) || spec(r.t[0]) !== spec(r.t[2])) note('PC ' + r.id + ': printf parts differ: ' + spec(r.t[0]) + ' | ' + spec(r.t[1]) + ' | ' + spec(r.t[2]));
+    if (!HANGUL.test(r.t[0]) && r.t[0] !== r.t[1]) note('PC ' + r.id + ': an English source text must equal en');
+    if (HANGUL.test(r.t[1])) note('PC ' + r.id + ': Hangul in the English text');
+    if (HANGUL.test(r.t[2])) note('PC ' + r.id + ': Hangul in the Japanese text');
+    if (!/[぀-ヿ一-鿿]/.test(r.t[2])) note('PC ' + r.id + ': the Japanese text has no Japanese');
+    if (!srcFiles.some(([, c]) => new RegExp('\\b' + r.id + '\\b').test(c))) note('PC ' + r.id + ': used nowhere');
+  }
+  // every Korean text a PC source shows goes through TX(): what is left is the help window's English rows and one Korean
+  // comment of the settings template (the allowed counts)
+  const allowed = { 'tray.c': 3, 'config.c': 1 };
+  for (const [f, c] of srcFiles) {
+    let n = 0;
+    for (const line of c.split('\n')) {
+      const code = line.replace(/\/\/.*$/, '');
+      for (const m of code.matchAll(/L?"((?:[^"\\]|\\.)*)"/g)) if (HANGUL.test(m[1])) n++;
+    }
+    checks++;
+    if (n !== (allowed[f] || 0)) note('PC ' + f + ': ' + n + ' string literal(s) with Hangul, expected ' + (allowed[f] || 0) + ' (use TX(id))');
+  }
+  console.log('PC rows: ' + rows.length);
+}
+
 if (problems.length) {
   console.error(problems.length + ' problems:\n' + problems.slice(0, process.env.I18N_ALL ? 1e6 : 400).join('\n'));
   process.exit(1);

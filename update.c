@@ -21,6 +21,7 @@
 // m-<device> carries to the web page: the build, the last check's time and a line such as "최신 버전이에요".
 
 #include "common.h"
+#include "aimon_text.h"
 #include "version.h"
 
 #include <basetyps.h>
@@ -224,7 +225,7 @@ static BOOL download(void)
                         INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
     if (!net) {
         error_text(GetLastError(), why, 256);
-        set_error(L"다운로드를 시작하지 못했어요: %s", why);
+        set_error(TX(T_U_START_FAIL), why);
         goto done;
     }
     InternetSetOptionW(net, INTERNET_OPTION_CONNECT_TIMEOUT, &timeout,
@@ -242,7 +243,7 @@ static BOOL download(void)
                            0);
     if (!url) {
         error_text(GetLastError(), why, 256);
-        set_error(L"GitHub에 연결하지 못했어요: %s", why);
+        set_error(TX(T_U_GH_CONNECT), why);
         goto done;
     }
     len = sizeof(status);
@@ -250,7 +251,7 @@ static BOOL download(void)
                         &status, &len, NULL))
         status = 0;
     if (status != 200) {
-        set_error(L"GitHub이 파일 대신 %lu로 답했어요", status);
+        set_error(TX(T_U_GH_STATUS), status);
         goto done;
     }
     len = sizeof(expected);
@@ -259,7 +260,7 @@ static BOOL download(void)
                         &expected, &len, NULL))
         expected = 0;
     if (expected > UPDATE_MAX_BYTES) {
-        set_error(L"받을 파일이 너무 커요 (%lu바이트)", expected);
+        set_error(TX(T_U_TOO_BIG_N), expected);
         goto done;
     }
 
@@ -269,9 +270,8 @@ static BOOL download(void)
         DWORD err = GetLastError();
         error_text(err, why, 256);
         set_error(err == ERROR_ACCESS_DENIED
-                      ? L"%s에 쓰지 못했어요: %s. 폴더가 읽기 전용일 수 있어요 "
-                        L"(Program Files 등)"
-                      : L"%s에 쓰지 못했어요: %s",
+                      ? TX(T_U_WRITE_RO)
+                      : TX(T_U_WRITE),
                   g_new_path, why);
         goto done;
     }
@@ -281,24 +281,24 @@ static BOOL download(void)
 
         if (!InternetReadFile(url, buf, sizeof(buf), &got)) {
             error_text(GetLastError(), why, 256);
-            set_error(L"다운로드가 끊겼어요: %s", why);
+            set_error(TX(T_U_CUT), why);
             goto done;
         }
         if (got == 0)
             break;
         total += got;
         if (total > UPDATE_MAX_BYTES) {
-            set_error(L"받을 파일이 너무 커요");
+            set_error(TX(T_U_TOO_BIG));
             goto done;
         }
         if (!WriteFile(out, buf, got, &wrote, NULL) || wrote != got) {
             error_text(GetLastError(), why, 256);
-            set_error(L"%s에 쓰지 못했어요: %s", g_new_path, why);
+            set_error(TX(T_U_WRITE), g_new_path, why);
             goto done;
         }
     }
     if (expected != 0 && total != expected) {
-        set_error(L"다운로드가 덜 됐어요 (%lu / %lu바이트)", total, expected);
+        set_error(TX(T_U_INCOMPLETE), total, expected);
         goto done;
     }
     app_log(L"update: downloaded %lu bytes", total);
@@ -322,12 +322,12 @@ static int check_download(void)
 
     fresh = read_all(g_new_path, &fresh_n);
     if (!fresh) {
-        set_error(L"받은 파일을 다시 읽지 못했어요");
+        set_error(TX(T_U_REREAD));
         return UPDATE_FAILED;
     }
     if (!looks_like_exe(fresh, fresh_n)) {
         free(fresh);
-        set_error(L"받은 파일이 Windows 프로그램이 아니에요");
+        set_error(TX(T_U_NOT_EXE));
         return UPDATE_FAILED;
     }
     // Unreadable running exe: install anyway, the user asked for the latest.
@@ -359,7 +359,7 @@ static int stamp_check(char sha[65])
     net = InternetOpenW(L"Aimon/" VIM_VERSION_STR, INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
     if (!net) {
         error_text(GetLastError(), why, 256);
-        set_error(L"인터넷을 쓸 수 없어요: %s", why);
+        set_error(TX(T_U_NO_NET), why);
         return STAMP_ERROR;
     }
     InternetSetOptionW(net, INTERNET_OPTION_CONNECT_TIMEOUT, &timeout, sizeof(timeout));
@@ -374,12 +374,12 @@ static int stamp_check(char sha[65])
                                INTERNET_FLAG_PRAGMA_NOCACHE | INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI, 0);
         if (!url) {
             error_text(GetLastError(), why, 256);
-            set_error(L"GitHub에 연결하지 못했어요: %s", why);
+            set_error(TX(T_U_GH_CONNECT), why);
             continue;
         }
         if (HttpQueryInfoW(url, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &status, &len, NULL) && status == 200)
             break;
-        set_error(L"GitHub이 릴리스 정보 대신 %lu로 답했어요", status);
+        set_error(TX(T_U_REL_STATUS), status);
         InternetCloseHandle(url);
         url = NULL;
     }
@@ -393,7 +393,7 @@ static int stamp_check(char sha[65])
     for (i = 0; i < 64; ++i) {
         char c = text[i];
         if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
-            set_error(L"릴리스 정보를 읽지 못했어요");
+            set_error(TX(T_U_REL_READ));
             goto done;
         }
         sha[i] = c;
@@ -402,7 +402,7 @@ static int stamp_check(char sha[65])
     when = _atoi64(text + 64);
     mine = read_all(g_exe_path, &mine_n);
     if (!mine) {
-        set_error(L"실행 중인 프로그램을 읽지 못했어요");
+        set_error(TX(T_U_EXE_READ));
         goto done;
     }
     aimon_sha256_hex(mine, mine_n, own);
@@ -446,7 +446,7 @@ static DWORD WINAPI update_worker(LPVOID param)
                     aimon_sha256_hex(fresh, n, got);
                     free(fresh);
                     if (strcmp(got, g_want_sha) != 0) {
-                        set_error(L"받은 파일이 릴리스의 해시와 달라요");
+                        set_error(TX(T_U_HASH));
                         result = UPDATE_FAILED;
                     }
                 }
@@ -480,19 +480,19 @@ static BOOL install_and_restart(void)
     DWORD               err;
 
     if (wcslen(g_exe_path) + wcslen(UPDATED_ARG) + 4 > APP_PATH_MAX) {
-        set_error(L"프로그램 경로가 너무 길어 다시 시작할 수 없어요");
+        set_error(TX(T_U_PATH_LONG));
         DeleteFileW(g_new_path);
         return FALSE;
     }
     if (!MoveFileExW(g_exe_path, g_old_path, MOVEFILE_REPLACE_EXISTING)) {
         error_text(GetLastError(), why, 256);
-        set_error(L"%s의 이름을 바꾸지 못했어요: %s", g_exe_path, why);
+        set_error(TX(T_U_RENAME), g_exe_path, why);
         DeleteFileW(g_new_path);
         return FALSE;
     }
     if (!MoveFileExW(g_new_path, g_exe_path, MOVEFILE_REPLACE_EXISTING)) {
         error_text(GetLastError(), why, 256);
-        set_error(L"새 버전을 제자리에 두지 못했어요: %s", why);
+        set_error(TX(T_U_PLACE), why);
         MoveFileExW(g_old_path, g_exe_path, 0);
         DeleteFileW(g_new_path);
         return FALSE;
@@ -517,7 +517,7 @@ static BOOL install_and_restart(void)
         MoveFileExW(g_old_path, g_exe_path, 0);
         DeleteFileW(g_new_path);
         error_text(err, why, 256);
-        set_error(L"새 버전을 시작하지 못했어요: %s", why);
+        set_error(TX(T_U_LAUNCH), why);
         return FALSE;
     }
     CloseHandle(pi.hThread);
@@ -544,7 +544,7 @@ static void checked(LONG st)
 
 static void failed(const WCHAR *why)
 {
-    lstrcpynW(g_fail, why && why[0] ? why : L"알 수 없는 오류", 600);
+    lstrcpynW(g_fail, why && why[0] ? why : TX(T_U_UNKNOWN), 600);
     checked(UST_FAILED);
 }
 
@@ -552,19 +552,19 @@ static void failed(const WCHAR *why)
 static void state_line(WCHAR *out, int cch)
 {
     switch (g_state) {
-    case UST_CHECKING:    lstrcpynW(out, L"업데이트 확인 중…", cch); break;
-    case UST_DOWNLOADING: lstrcpynW(out, L"새 버전을 받는 중…", cch); break;
-    case UST_READY:       lstrcpynW(out, L"새 버전을 받았어요. PC를 1분 쓰지 않으면 설치돼요", cch); break;
-    case UST_CURRENT:     lstrcpynW(out, L"최신 버전이에요", cch); break;
-    case UST_LOCAL:       lstrcpynW(out, L"최신 버전이에요 (이 PC의 빌드가 릴리스보다 새로워요)", cch); break;
-    case UST_NO_CHECK:    lstrcpynW(out, L"업데이트를 확인하지 못했어요. 다음 확인 때 다시 시도해요", cch); break;
-    case UST_UPDATED:     lstrcpynW(out, L"방금 새 버전으로 업데이트했어요", cch); break;
+    case UST_CHECKING:    lstrcpynW(out, TX(T_U_ST_CHECKING), cch); break;
+    case UST_DOWNLOADING: lstrcpynW(out, TX(T_U_ST_DOWNLOADING), cch); break;
+    case UST_READY:       lstrcpynW(out, TX(T_U_ST_READY), cch); break;
+    case UST_CURRENT:     lstrcpynW(out, TX(T_U_ST_CURRENT), cch); break;
+    case UST_LOCAL:       lstrcpynW(out, TX(T_U_ST_LOCAL), cch); break;
+    case UST_NO_CHECK:    lstrcpynW(out, TX(T_U_ST_NOCHECK), cch); break;
+    case UST_UPDATED:     lstrcpynW(out, TX(T_U_ST_UPDATED), cch); break;
 #ifdef AIMON_STORE
-    case UST_STORE:       lstrcpynW(out, L"Microsoft Store가 업데이트해요", cch); break;
+    case UST_STORE:       lstrcpynW(out, TX(T_U_ST_STORE), cch); break;
 #endif
-    case UST_UIACCESS:    lstrcpynW(out, L"UIAccess 설치는 스스로 업데이트하지 않아요. 새로 빌드해서 설치하세요", cch); break;
+    case UST_UIACCESS:    lstrcpynW(out, TX(T_U_ST_UIACCESS), cch); break;
     case UST_FAILED:
-        _snwprintf(out, cch - 1, L"업데이트하지 못했어요: %s", g_fail);
+        _snwprintf(out, cch - 1, TX(T_U_ST_FAIL), g_fail);
         out[cch - 1] = 0;
         break;
     default: out[0] = 0;
@@ -616,7 +616,7 @@ void update_start(void)
 #ifdef AIMON_STORE
     // The Microsoft Store build never fetches or installs a program of its own (Store policy; docs/LAUNCH.md 2)
     set_state(UST_STORE);
-    tray_balloon(L"아이몬 업데이트", L"Microsoft Store가 아이몬을 업데이트해요. Store 앱의 다운로드 > 업데이트 받기를 누르세요.");
+    tray_balloon(TX(T_UPD_TITLE), TX(T_U_STORE_BALLOON));
     return;
 #endif
 
@@ -627,7 +627,7 @@ void update_start(void)
             if (install_and_restart()) return;
             InterlockedExchange(&g_running, 0);
             failed(g_error);
-            tray_balloon(L"아이몬 업데이트", g_fail);
+            tray_balloon(TX(T_UPD_TITLE), g_fail);
             SetTimer(g_main_wnd, UPDATE_TIMER, AUTO_EVERY_MS, NULL);
             return;
         }
@@ -642,14 +642,13 @@ void update_start(void)
     if (app_has_uiaccess()) {
         InterlockedExchange(&g_running, 0);
         checked(UST_UIACCESS);
-        tray_balloon(L"아이몬 업데이트", L"UIAccess 설치는 스스로 업데이트하지 않아요. 새 버전을 빌드하고 "
-                                         L"(mingw32-make uiaccess) tools\\uiaccess_setup.ps1을 다시 실행하세요.");
+        tray_balloon(TX(T_UPD_TITLE), TX(T_U_UIACCESS_BALLOON));
         return;
     }
     if (!init_paths()) {
         InterlockedExchange(&g_running, 0);
-        failed(L"프로그램 경로를 읽지 못했어요");
-        tray_balloon(L"아이몬 업데이트", g_fail);
+        failed(TX(T_U_EXE_PATH));
+        tray_balloon(TX(T_UPD_TITLE), g_fail);
         return;
     }
     g_error[0] = L'\0';
@@ -659,8 +658,8 @@ void update_start(void)
     if (!thread) {
         InterlockedExchange(&g_running, 0);
         app_log(L"update: CreateThread failed (%lu)", GetLastError());
-        failed(L"확인을 시작하지 못했어요");
-        tray_balloon(L"아이몬 업데이트", g_fail);
+        failed(TX(T_U_CHECK_START));
+        tray_balloon(TX(T_UPD_TITLE), g_fail);
         return;
     }
     CloseHandle(thread);
@@ -764,18 +763,18 @@ void update_on_done(WPARAM result)
     if (result == UPDATE_SAME) {
         checked(g_stamp == STAMP_OLDER ? UST_LOCAL : UST_CURRENT);
         state_line(msg, 700);
-        tray_balloon(L"아이몬 업데이트", msg);
+        tray_balloon(TX(T_UPD_TITLE), msg);
         return;
     }
     if (result == UPDATE_FAILED && g_stamp == STAMP_ERROR) {
         checked(UST_NO_CHECK);
-        _snwprintf(msg, 699, L"업데이트를 확인하지 못했어요: %s", g_error[0] ? g_error : L"알 수 없는 오류");
+        _snwprintf(msg, 699, TX(T_U_BAL_CHECK_FAIL), g_error[0] ? g_error : TX(T_U_UNKNOWN));
     } else {
         failed(g_error);
-        _snwprintf(msg, 699, L"업데이트하지 못했어요: %s\n최신 Aimon.exe는 GitHub 릴리스 페이지에 있어요.", g_fail);
+        _snwprintf(msg, 699, TX(T_U_BAL_FAIL), g_fail);
     }
     msg[699] = L'\0';
-    tray_balloon(L"아이몬 업데이트", msg);
+    tray_balloon(TX(T_UPD_TITLE), msg);
 }
 
 BOOL update_restarted(void)

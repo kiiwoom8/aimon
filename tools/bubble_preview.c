@@ -1,7 +1,8 @@
 // tools/bubble_preview.c - draws the pet's bubble (secretary.c draw_bubble) in its states to PNG files, without
 // showing her: light and dark, the keyboard focus, hover, a press, the empty list and a scrolled long list, pinned
 // rows, a typed filter, a row's inline menu, the undo note, the accents, the text sizes, High Contrast.
-// Build and run: mingw32-make bubble-preview, then `tools/bubble_preview.exe <out-folder>` (one PNG per state).
+// Build and run: mingw32-make bubble-preview, then `tools/bubble_preview.exe <out-folder> [ko|en|ja]` (one PNG per state;
+// the language is Korean unless given).
 // It includes secretary.c to reach its static drawing code and links every module but main.c. The pins and use counts
 // live in the registry: it saves this PC's and puts them back at the end.
 #include "../secretary.c"
@@ -187,6 +188,7 @@ int main(void)
     int argc = 0, i, scale;
     WCHAR **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     const WCHAR *folder = argv && argc > 1 ? argv[1] : L".";
+    const WCHAR *lang = argv && argc > 2 ? argv[2] : L"ko";
     int kept_uses[SECRETARY_SLOTS];
     BOOL kept_pin[SECRETARY_SLOTS];
     for (i = 0; i < SECRETARY_SLOTS; ++i) {
@@ -194,6 +196,7 @@ int main(void)
         kept_pin[i] = slotmeta_pinned(i);
         slotmeta_set(i, FALSE, 0);
     }
+    g_cfg.secretary_lang = _wcsicmp(lang, L"en") == 0 ? 2 : _wcsicmp(lang, L"ja") == 0 ? 3 : 1;
     GdiplusStartup(&gdiplus, &input, NULL);
     QueryPerformanceFrequency(&animation_frequency);
     for (scale = 0; scale < 2; ++scale) {

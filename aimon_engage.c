@@ -8,21 +8,22 @@
 // 집중 끝내기 tells the server (focusStop) and nothing else happens, no card, no message. A session does not survive a restart.
 // All on the UI thread; the server calls run on the workers of aimon_net.c (aimon_engage_call).
 #include "common.h"
+#include "aimon_text.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 // ---- every user-facing string of this file, in one place (a later translation worker finds them here) ----
-#define TXT_FOCUS_TIP   L"아이몬 - 집중 %d:%02d"       // the tray's tooltip while a session runs
-#define TXT_FOCUS_HEAD  L"집중 %d:%02d"                // the bubble header's right side
-#define TXT_DONE_WHEN   L"집중 %d분을 마쳤어요"         // the note card's accent line
-#define TXT_DONE_EXP    L"경험치 +%d"
-#define TXT_DONE_STREAK L"%d일째 이어가고 있어요"
-#define TXT_DONE_PLAIN  L"수고했어요"
-#define TXT_DONE_CAP    L"오늘 경험치는 다 받았어요"
-#define TXT_HINT_WHEN   L"이렇게 써요"
-#define TXT_HINT_TEXT   L"눌러서 바로가기를 열어요 · 끌어서 옮겨요"
-#define TXT_ACHV_WHEN   L"새 업적 · +%d 코인"
+#define TXT_FOCUS_TIP   TX(T_E_FOCUS_TIP)       // the tray's tooltip while a session runs
+#define TXT_FOCUS_HEAD  TX(T_E_FOCUS_HEAD)                // the bubble header's right side
+#define TXT_DONE_WHEN   TX(T_E_DONE_WHEN)         // the note card's accent line
+#define TXT_DONE_EXP    TX(T_E_DONE_EXP)
+#define TXT_DONE_STREAK TX(T_E_DONE_STREAK)
+#define TXT_DONE_PLAIN  TX(T_E_DONE_PLAIN)
+#define TXT_DONE_CAP    TX(T_E_DONE_CAP)
+#define TXT_HINT_WHEN   TX(T_E_HINT_WHEN)
+#define TXT_HINT_TEXT   TX(T_E_HINT_TEXT)
+#define TXT_ACHV_WHEN   TX(T_E_ACHV_WHEN)
 
 enum { OP_START = 1, OP_DONE, OP_STOP, OP_ACHV, OP_SEEN, OP_TOUR_GET, OP_TOUR_DONE };
 
@@ -161,9 +162,9 @@ static void on_start(BOOL ok, const char *json, const char *why)
         const char *msg = why, *sep = strstr(why, ": ");
         WCHAR text[300];
         if (sep) { sep = strstr(sep + 2, ": "); if (sep) msg = sep + 2; }
-        if (MultiByteToWideChar(CP_UTF8, 0, msg, -1, text, 300) <= 0) wcscpy(text, L"집중을 시작하지 못했어요");
+        if (MultiByteToWideChar(CP_UTF8, 0, msg, -1, text, 300) <= 0) wcscpy(text, TX(T_E_START_FAIL));
         text[299] = 0;
-        tray_balloon(L"아이몬", text);
+        tray_balloon(TX(T_AIMON), text);
         return;
     }
     len = (int)jnum(json, "len", 25);

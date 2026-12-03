@@ -768,6 +768,8 @@ docs/I18N.md is the full picture; the server's part:
   read) all come from it. `Battle.js` moves, `Species.js` and `species.json` carry `name.ja`.
 - **Delete-account phrase:** the server accepts 계정 삭제, Delete account or アカウント削除; the error names the account language's phrase.
 - **Clients:** nothing matches a Korean error text any more; they read the `kind` prefix.
+- **PC:** `[secretary] lang` (`auto`, `ko`, `en`, `ja`) is the pet key `lang` (`zsync.c` pet key 10, 0 to 3 in the registry record, text on the wire);
+  `aimon_post` adds `"l"` to every call and the agenda bodies carry it; the texts are `aimon_text.c`.
 - **VM:** `web/agenda.py` answers errors and the weather words in the body's `l`; its consent pages follow `Accept-Language`. The sign-in
   page (`server-login/Code.js`) and `loginStart`'s `url` carry `hl`.
 - **Tests:** `node tools/i18n_test.mjs` (tables, placeholders, coverage of every Korean text at a `throw` site and in the web sources),

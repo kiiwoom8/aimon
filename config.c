@@ -565,6 +565,7 @@ void config_set_defaults(Config *c)
     c->secretary_sound = 0;
     c->secretary_accent = 0;
     c->secretary_focus = 25;
+    c->secretary_lang = 0;
     c->secretary_tsize = 0;
     c->secretary_cross_device = 1;
 
@@ -961,6 +962,14 @@ static void process_secretary(Config *c, int line, const WCHAR *key, WCHAR *val)
             c->secretary_accent = (int)n;
         else
             c->secretary_tsize = (int)n;
+        return;
+    }
+    if (_wcsicmp(key, L"lang") == 0) {
+        if (_wcsicmp(val, L"auto") == 0) c->secretary_lang = 0;
+        else if (_wcsicmp(val, L"ko") == 0) c->secretary_lang = 1;
+        else if (_wcsicmp(val, L"en") == 0) c->secretary_lang = 2;
+        else if (_wcsicmp(val, L"ja") == 0) c->secretary_lang = 3;
+        else warn_add(line, L"lang \"%ls\" must be auto, ko, en or ja; kept the old value", val);
         return;
     }
     if (_wcsicmp(key, L"focus_min") == 0) {
@@ -1940,6 +1949,8 @@ static void build_default_ini(WCHAR *buf, size_t cch)
             L"sound = 0\r\naccent = 0\r\ntext_size = 0\r\n"
             L"; The 집중 timer's length in minutes (15, 25 or 50), also shared through your Aimon account.\r\n"
             L"focus_min = 25\r\n"
+            L"; The language of the texts: auto (the Windows display language), ko, en or ja; also shared through your Aimon account.\r\n"
+            L"lang = auto\r\n"
                         L"; Numbered shortcuts 1 to 30 as label | claude or label | https://address, e.g. 10 = Docs | https://...\r\n"
             L"; Aimon Web -> settings -> shortcuts edits them (the bubble shows 8 rows and scrolls; keys 1 to 9 open the first nine).\r\n"
             L"; Shortcuts are shared with your PCs and phone through your Aimon Google account and a Google\r\n"
@@ -2925,6 +2936,13 @@ BOOL secretary_save_flag(const WCHAR *key, int value)
     _snwprintf(num, 15, L"%d", value);
     num[15] = 0;
     return save_secretary_line(key, value < 0 ? L"system" : num);
+}
+
+// [secretary] lang: 0 auto, 1 ko, 2 en, 3 ja (synced, zsync.c "pet").
+BOOL secretary_save_lang(int lang)
+{
+    static const WCHAR *const name[4] = {L"auto", L"ko", L"en", L"ja"};
+    return save_secretary_line(L"lang", name[lang < 0 || lang > 3 ? 0 : lang]);
 }
 
 // ---------------------------------------------------------------------------

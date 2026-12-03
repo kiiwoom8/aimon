@@ -5,6 +5,7 @@
 #define _WIN32_IE 0x0601
 #endif
 #include "common.h"
+#include "aimon_text.h"
 
 #include <basetyps.h>
 #include <shellapi.h>
@@ -780,7 +781,7 @@ void app_reload_config(BOOL notify)
         const WCHAR *w = config_warnings();
         app_log(L"config: reload failed");
         if (notify)
-            tray_balloon(L"Settings problem",
+            tray_balloon(TX(T_SETTINGS_PROBLEM),
                          (w && w[0]) ? w
                                      : L"Could not read the settings file.");
         return;
@@ -802,7 +803,7 @@ void app_reload_config(BOOL notify)
     if (notify) {
         const WCHAR *w = config_warnings();
         if (w && w[0])
-            tray_balloon(L"Settings problem", w);
+            tray_balloon(TX(T_SETTINGS_PROBLEM), w);
         else
             tray_balloon(L"Settings reloaded", L"Changes apply immediately.");
     }
@@ -927,9 +928,8 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
             return 0;
         break;
     case WM_APP_ALREADY_RUNNING:
-        tray_balloon(L"Already running",
-                     L"Aimon is already running.\n"
-                     L"Right-click the tray icon for the menu.");
+        tray_balloon(TX(T_ALREADY_TITLE),
+                     TX(T_ALREADY_TEXT));
         help_toggle();
         return 0;
     case WM_APP_RELOAD_CONFIG:
@@ -1163,16 +1163,15 @@ int main(void)
         format_hotkey(&g_cfg.hint_hotkey, hint, 64);
         format_key(g_cfg.mouse_mode_key, mode, 64);
         _snwprintf(text, 511,
-                   L"%s: click hints \u00b7 %s: mouse mode \u00b7 "
-                   L"Right-click this icon for settings",
+                   TX(T_RUNNING_TEXT),
                    hint, mode);
         text[511] = L'\0';
-        tray_balloon(L"Aimon is running", text);
+        tray_balloon(TX(T_RUNNING_TITLE), text);
     }
     if (update_restarted())
-        tray_balloon(L"아이몬 업데이트", L"새 버전으로 업데이트했어요.");
+        tray_balloon(TX(T_UPD_TITLE), TX(T_UPD_DONE));
     if (config_warnings()[0])
-        tray_balloon(L"Settings problem", config_warnings());
+        tray_balloon(TX(T_SETTINGS_PROBLEM), config_warnings());
 
     // Which build is running (also in the help window's title).
     app_log(L"main: started, built " __DATE__ L" " __TIME__);

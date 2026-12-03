@@ -14,6 +14,7 @@
 // whether it shows (tailmon_presence_elsewhere, no full-screen window in front) and a 15 ms timer runs while it
 // animates. Its place is stored per PC (registry, next to the pet's), as the orb's centre. UI thread only.
 #include "common.h"
+#include "aimon_text.h"
 #include <objbase.h> // COM property types for the MinGW-w64 GDI+ headers
 #include <gdiplus.h>
 #include <math.h>
@@ -396,7 +397,7 @@ static void render(void)
     {
         double lab = hover > ease_out(g_mode_t) ? hover : ease_out(g_mode_t);
         if (lab > 0.01 && !g_dragging)
-            draw_label(g, cx, cy, r, lab, g_mode_t <= 0.01 ? L"이 PC로 소환" : g_mode_kind == 1 ? L"소환 중…" : g_note);
+            draw_label(g, cx, cy, r, lab, g_mode_t <= 0.01 ? TX(T_W_SUMMON) : g_mode_kind == 1 ? TX(T_W_SUMMONING) : g_note);
     }
     GdipFlush(g, FlushIntentionSync);
 
@@ -655,7 +656,7 @@ void aimon_widget_init(void)
     cls.lpszClassName = WIDGET_CLASS;
     RegisterClassW(&cls);
     g_wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, WIDGET_CLASS,
-                            L"아이몬 소환", WS_POPUP, 0, 0, 1, 1, NULL, NULL, g_hinst, NULL);
+                            TX(T_W_TITLE), WS_POPUP, 0, 0, 1, 1, NULL, NULL, g_hinst, NULL);
     if (!g_wnd) { app_log(L"aimon widget: no window (%lu)", GetLastError()); return; }
     {   // a desktop control, not content: left out of screen recordings and captures (Windows 10 2004+)
         typedef BOOL (WINAPI *Affinity)(HWND, DWORD);

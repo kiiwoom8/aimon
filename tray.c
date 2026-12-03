@@ -4,6 +4,7 @@
 #define _WIN32_IE 0x0601
 #endif
 #include "common.h"
+#include "aimon_text.h"
 #include "version.h"
 
 #include <basetyps.h>
@@ -283,11 +284,11 @@ static void build_tooltip(WCHAR *dst, int cch)
         off[127] = L'\0';
     }
     if (engage_focus_text(focus, 24)) {   // 집중 runs (aimon_engage.c)
-        _snwprintf(text, 255, L"%ls%s", L"아이몬 - ", focus);
+        _snwprintf(text, 255, L"%ls%s", TX(T_TRAY_FOCUS_TIP), focus);
         text[255] = 0;
     } else if (recorder_running()) {
         DWORD sec = recorder_elapsed_ms() / 1000;
-        _snwprintf(text, 255, L"\uc544\uc774\ubaac - \ub179\ud654 \uc911 %lu:%02lu%s", (unsigned long)(sec / 60),
+        _snwprintf(text, 255, TX(T_TRAY_REC_TIP), (unsigned long)(sec / 60),
                    (unsigned long)(sec % 60), off);
     } else if (!input_vim_on())
         _snwprintf(text, 255, L"Aimon (Vim off%s)%s", input_is_locked() ? L", keyboard locked" : L"", off);
@@ -386,12 +387,11 @@ void tray_update(void)
             was_locked = locked;
             format_hotkey(&g_cfg.lock_hotkey, hk, 64);
             if (locked)
-                _snwprintf(text, 159, L"Press %s again (or use private PC settings on Aimon Web) "
-                           L"to unlock.", hk);
+                _snwprintf(text, 159, TX(T_LOCKED_TEXT), hk);
             else
-                _snwprintf(text, 159, L"Typing works again.");
+                _snwprintf(text, 159, TX(T_UNLOCKED_TEXT));
             text[159] = L'\0';
-            tray_balloon(locked ? L"Keyboard locked" : L"Keyboard unlocked",
+            tray_balloon(locked ? TX(T_LOCKED_TITLE) : TX(T_UNLOCKED_TITLE),
                          text);
         }
     }
@@ -719,23 +719,23 @@ static void append_shutdown_menu(HMENU menu)
     if (!sub)
         return;
     pending = shutdown_next(at, 96, left, 48);
-    append_item(sub, IDM_SD_15, L"In 15 minutes", NULL, FALSE);
-    append_item(sub, IDM_SD_30, L"In 30 minutes", NULL, FALSE);
-    append_item(sub, IDM_SD_60, L"In 1 hour", NULL, FALSE);
-    append_item(sub, IDM_SD_120, L"In 2 hours", NULL, FALSE);
-    append_item(sub, IDM_SD_AT, L"At a time or after...", NULL, FALSE);
+    append_item(sub, IDM_SD_15, TX(T_SD_15), NULL, FALSE);
+    append_item(sub, IDM_SD_30, TX(T_SD_30), NULL, FALSE);
+    append_item(sub, IDM_SD_60, TX(T_SD_60), NULL, FALSE);
+    append_item(sub, IDM_SD_120, TX(T_SD_120), NULL, FALSE);
+    append_item(sub, IDM_SD_AT, TX(T_SD_AT), NULL, FALSE);
     AppendMenuW(sub, MF_SEPARATOR, 0, NULL);
     if (pending) {
-        _snwprintf(text, 191, L"Cancel shutdown at %s (%s)", at, left);
+        _snwprintf(text, 191, TX(T_SD_CANCEL_AT), at, left);
         text[191] = L'\0';
         append_item(sub, IDM_SD_CANCEL, text, NULL, FALSE);
-        _snwprintf(text, 191, L"Shutdown at %s", at);
+        _snwprintf(text, 191, TX(T_SD_AT_LABEL), at);
         text[191] = L'\0';
     } else {
-        append_item(sub, IDM_SD_CANCEL, L"Cancel scheduled shutdown", NULL,
+        append_item(sub, IDM_SD_CANCEL, TX(T_SD_CANCEL), NULL,
                     FALSE);
         EnableMenuItem(sub, IDM_SD_CANCEL, MF_BYCOMMAND | MF_GRAYED);
-        copy_wstr(text, 192, L"Schedule shutdown");
+        copy_wstr(text, 192, TX(T_SD_SCHEDULE));
     }
     AppendMenuW(menu, MF_STRING | MF_POPUP | (pending ? MF_CHECKED : 0),
                 (UINT_PTR)sub, text);
@@ -750,24 +750,24 @@ static void append_record_menu(HMENU menu, const WCHAR *hk)
 
     if (!sub)
         return;
-    append_item(sub, IDM_REC_SCREEN, L"\ud654\uba74 (\ud3ec\uc778\ud130\uac00 \uc788\ub294 \ubaa8\ub2c8\ud130)", NULL, FALSE);
+    append_item(sub, IDM_REC_SCREEN, TX(T_REC_SCREEN_MON), NULL, FALSE);
     title[0] = 0;
     if (front)
         GetWindowTextW(front, title, 40);
     if (wcslen(title) >= 39)
         wcscpy(title + 36, L"...");
-    _snwprintf(text, 159, L"\ucc3d: %ls", front ? (title[0] ? title : L"(\uc81c\ubaa9 \uc5c6\uc74c)") : L"\uc5c6\uc74c");
+    _snwprintf(text, 159, TX(T_REC_WINDOW_ITEM), front ? (title[0] ? title : TX(T_NO_TITLE)) : TX(T_NONE));
     text[159] = 0;
     append_item(sub, IDM_REC_WINDOW, text, NULL, FALSE);
     if (!front)
         EnableMenuItem(sub, IDM_REC_WINDOW, MF_BYCOMMAND | MF_GRAYED);
-    append_item(sub, IDM_REC_AIMON, L"\uc544\uc774\ubaac\ub9cc (\ucd08\ub85d \ubc30\uacbd)", NULL, FALSE);
+    append_item(sub, IDM_REC_AIMON, TX(T_REC_AIMON_ITEM), NULL, FALSE);
     AppendMenuW(sub, MF_SEPARATOR, 0, NULL);
-    append_item(sub, IDM_REC_FOLDER, L"\ub179\ud654 \ud3f4\ub354 \uc5f4\uae30", NULL, FALSE);
+    append_item(sub, IDM_REC_FOLDER, TX(T_REC_FOLDER_ITEM), NULL, FALSE);
     if (hk && hk[0] && wcscmp(hk, L"none") != 0)
-        _snwprintf(label, 95, L"\ud654\uba74 \ub179\ud654\t%ls", hk);   // 화면 녹화 <hotkey>
+        _snwprintf(label, 95, L"%ls\t%ls", TX(T_REC_TITLE), hk);   // 화면 녹화 <hotkey>
     else
-        _snwprintf(label, 95, L"\ud654\uba74 \ub179\ud654");
+        _snwprintf(label, 95, TX(T_REC_TITLE));
     label[95] = 0;
     AppendMenuW(menu, MF_STRING | MF_POPUP, (UINT_PTR)sub, label);
 }
@@ -778,18 +778,21 @@ static void append_module_menu(HMENU menu)
     HMENU sub = CreatePopupMenu();
     if (!sub)
         return;
-    append_item(sub, IDM_MOD_VIM, L"Vim (\ud0a4\ubcf4\ub4dc \ub9c8\uc6b0\uc2a4)", NULL, g_cfg.module_vim != 0);
-    append_item(sub, IDM_MOD_LOCK, L"\ud0a4\ubcf4\ub4dc \uc7a0\uae08", NULL, g_cfg.module_lock != 0);
-    append_item(sub, IDM_MOD_REC, L"\ud654\uba74 \ub179\ud654", NULL, g_cfg.module_record != 0);
-    append_item(sub, IDM_MOD_CAL, L"\uc77c\uc815 \uc54c\ub9bc", NULL, g_cfg.module_calendar != 0);        // 일정 알림
-    append_item(sub, IDM_MOD_WEATHER, L"\ub0a0\uc528 \uae30\ubd84", NULL, g_cfg.module_weather != 0);   // 날씨 기분
-    AppendMenuW(menu, MF_STRING | MF_POPUP, (UINT_PTR)sub, L"\ubaa8\ub4c8");
+    append_item(sub, IDM_MOD_VIM, TX(T_MOD_VIM), NULL, g_cfg.module_vim != 0);
+    append_item(sub, IDM_MOD_LOCK, TX(T_MOD_LOCK), NULL, g_cfg.module_lock != 0);
+    append_item(sub, IDM_MOD_REC, TX(T_REC_TITLE), NULL, g_cfg.module_record != 0);
+    append_item(sub, IDM_MOD_CAL, TX(T_MOD_CAL), NULL, g_cfg.module_calendar != 0);        // 일정 알림
+    append_item(sub, IDM_MOD_WEATHER, TX(T_MOD_WEATHER), NULL, g_cfg.module_weather != 0);   // 날씨 기분
+    AppendMenuW(menu, MF_STRING | MF_POPUP, (UINT_PTR)sub, TX(T_MODULES));
 }
 
 // "크기" submenu: her size on this PC (Kim 2026-12-03: "set aimon's size change into the device's setting, rather than
 // whole"). The web page's 설정 → 이 PC runs these items (tray_menu_json gives "size": the size now and IDM_SIZE_1).
-static const WCHAR *const SIZE_NAMES[SECRETARY_SIZE_MAX] = {
-    L"아주 작게 (60%)", L"작게 (80%)", L"보통 (100%)", L"크게 (125%)", L"아주 크게 (150%)"};
+static const WCHAR *size_name(int n)
+{
+    static const TextId id[SECRETARY_SIZE_MAX] = {T_SIZE_1, T_SIZE_2, T_SIZE_3, T_SIZE_4, T_SIZE_5};
+    return TX(id[n - 1]);
+}
 static void append_size_menu(HMENU menu)
 {
     HMENU sub = CreatePopupMenu();
@@ -797,8 +800,8 @@ static void append_size_menu(HMENU menu)
     if (!sub)
         return;
     for (n = SECRETARY_SIZE_MIN; n <= SECRETARY_SIZE_MAX; ++n)
-        append_item(sub, IDM_SIZE_1 + n - 1, SIZE_NAMES[n - 1], NULL, g_cfg.secretary_size == n);
-    AppendMenuW(menu, MF_STRING | MF_POPUP, (UINT_PTR)sub, L"크기");   // 크기
+        append_item(sub, IDM_SIZE_1 + n - 1, size_name(n), NULL, g_cfg.secretary_size == n);
+    AppendMenuW(menu, MF_STRING | MF_POPUP, (UINT_PTR)sub, TX(T_B_SIZE));   // 크기
 }
 
 // [secretary] size on this PC only: the settings file, then the reload resizes her (secretary_config_changed).
@@ -809,7 +812,7 @@ static void set_size(int n)
     if (secretary_save_flag(L"size", n))
         app_config_written();
     else
-        tray_balloon(L"Settings problem", L"Could not write the settings file.");
+        tray_balloon(TX(T_SETTINGS_PROBLEM), TX(T_SETTINGS_WRITE_FAIL));
 }
 
 // The bubble's size control (secretary.c quick_action): the same as the 크기 menu.
@@ -824,7 +827,7 @@ static void toggle_module(const WCHAR *key, int now)
     if (config_save_value(L"modules", key, now ? L"0" : L"1"))
         app_config_written();
     else
-        tray_balloon(L"Settings problem", L"Could not write the settings file.");
+        tray_balloon(TX(T_SETTINGS_PROBLEM), TX(T_SETTINGS_WRITE_FAIL));
 }
 
 // Published only to this account's private web settings. The same live menu validates commands.
@@ -839,19 +842,19 @@ static HMENU build_settings_menu(void)
 
     if (input_vim_on()) {
         format_hotkey(&g_cfg.hint_hotkey, hk, 64);
-        append_item(menu, IDM_HINTS, L"Show click hints", hk, FALSE);
+        append_item(menu, IDM_HINTS, TX(T_MENU_HINTS), hk, FALSE);
 
         format_key(g_cfg.mouse_mode_key, hk, 64);
-        append_item(menu, IDM_MOUSE, L"Mouse mode", hk,
+        append_item(menu, IDM_MOUSE, TX(T_MENU_MOUSE), hk,
                     input_mouse_mode_active());
 
         pause_label(hk, 64);
-        append_item(menu, IDM_PAUSE, L"Pause", hk, input_is_paused());
+        append_item(menu, IDM_PAUSE, TX(T_MENU_PAUSE), hk, input_is_paused());
     }
     // The keyboard lock is a module of its own: its item stays while Vim is off.
     if (g_cfg.module_lock) {
         format_hotkey(&g_cfg.lock_hotkey, hk, 64);
-        append_item(menu, IDM_LOCK, L"Lock keyboard", hk, input_is_locked());
+        append_item(menu, IDM_LOCK, TX(T_MENU_LOCK), hk, input_is_locked());
     }
     if (input_vim_on() || g_cfg.module_lock)
         AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
@@ -860,7 +863,7 @@ static HMENU build_settings_menu(void)
         if (recorder_running()) {
             WCHAR stop[96];
             DWORD sec = recorder_elapsed_ms() / 1000;
-            _snwprintf(stop, 95, L"\ub179\ud654 \uc911\uc9c0 (%lu:%02lu)", (unsigned long)(sec / 60),
+            _snwprintf(stop, 95, TX(T_REC_STOP_ITEM), (unsigned long)(sec / 60),
                        (unsigned long)(sec % 60));   // 녹화 중지 (m:ss)
             stop[95] = 0;
             append_item(menu, IDM_REC_STOP, stop, hk, TRUE);
@@ -873,29 +876,29 @@ static HMENU build_settings_menu(void)
         append_size_menu(menu);
     append_module_menu(menu);
     if (input_vim_on()) {
-        append_item(menu, IDM_SHORTCUTS, L"Keyboard shortcuts...", NULL, FALSE);
-        append_item(menu, IDM_TEXT, L"Text shortcuts...", NULL, FALSE);
+        append_item(menu, IDM_SHORTCUTS, TX(T_MENU_SHORTCUTS), NULL, FALSE);
+        append_item(menu, IDM_TEXT, TX(T_MENU_TEXT), NULL, FALSE);
     }
-    append_item(menu, IDM_EDIT, L"Edit settings...", NULL, FALSE);
-    append_item(menu, IDM_RELOAD, L"Reload settings", NULL, FALSE);
-    append_item(menu, IDM_STARTUP, L"Windows \uc2dc\uc791 \uc2dc \uc790\ub3d9 \uc2e4\ud589", NULL,
+    append_item(menu, IDM_EDIT, TX(T_MENU_EDIT), NULL, FALSE);
+    append_item(menu, IDM_RELOAD, TX(T_MENU_RELOAD), NULL, FALSE);
+    append_item(menu, IDM_STARTUP, TX(T_START_WITH_WINDOWS), NULL,
                 startup_enabled());   // Windows 시작 시 자동 실행
     // 업데이트 확인, as on the phone; the web page's 이 PC card runs this item (update_menu_json gives its id)
     append_item(menu, IDM_UPDATE,
-                update_busy() ? L"업데이트 확인 중..."
-                : update_ready() ? L"새 버전 지금 설치"
-                                 : L"업데이트 확인",
+                update_busy() ? TX(T_UPD_CHECKING)
+                : update_ready() ? TX(T_UPD_INSTALL)
+                                 : TX(T_UPD_CHECK),
                 NULL, FALSE);
     if (update_busy())
         EnableMenuItem(menu, IDM_UPDATE, MF_BYCOMMAND | MF_GRAYED);
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    append_item(menu, IDM_SUMMON, L"아이몬을 이 PC로 소환", NULL, FALSE);
+    append_item(menu, IDM_SUMMON, TX(T_SUMMON_HERE), NULL, FALSE);
     if (!tailmon_presence_can_summon())
         EnableMenuItem(menu, IDM_SUMMON, MF_BYCOMMAND | MF_GRAYED);
-    append_item(menu, IDM_SEND_PHONE, L"\ud3f0\uc73c\ub85c \ubcf4\ub0b4\uae30", NULL, FALSE);
+    append_item(menu, IDM_SEND_PHONE, TX(T_SEND_PHONE), NULL, FALSE);
     if (!tailmon_presence_can_send())
         EnableMenuItem(menu, IDM_SEND_PHONE, MF_BYCOMMAND | MF_GRAYED);
-    append_item(menu, IDM_WEB, L"아이몬 웹 (상태, 능력치, 기기 메뉴)...", NULL, FALSE);
+    append_item(menu, IDM_WEB, TX(T_WEB_STATUS), NULL, FALSE);
     if (!aimon_signed_in())
         EnableMenuItem(menu, IDM_WEB, MF_BYCOMMAND | MF_GRAYED);
     {
@@ -904,27 +907,27 @@ static HMENU build_settings_menu(void)
         int exp = tailmon_presence_exp();
         BOOL have = aimon_identity(&id);
         if (aimon_login_running())
-            lstrcpynW(who, L"Google 로그인 중... (브라우저에서 계속)", 220);
+            lstrcpynW(who, TX(T_LOGIN_RUNNING), 220);
         else if (have && id.email[0] &&
                  MultiByteToWideChar(CP_UTF8, 0, id.email, -1, mail, 130) > 0)
-            _snwprintf(who, 220, L"Google 계정: %ls (바꾸기...)", mail);
+            _snwprintf(who, 220, TX(T_LOGIN_AS), mail);
         else
-            lstrcpynW(who, L"Google 계정으로 로그인...", 220);
+            lstrcpynW(who, TX(T_LOGIN_ITEM), 220);
         who[219] = 0;
         ZeroMemory(&id, sizeof(id));
         append_item(menu, IDM_LOGIN, who, NULL, FALSE);
         if (aimon_login_running())
             EnableMenuItem(menu, IDM_LOGIN, MF_BYCOMMAND | MF_GRAYED);
         if (exp >= 0) {
-            _snwprintf(who, 220, L"아이몬 EXP %d", exp);
+            _snwprintf(who, 220, TX(T_EXP_ITEM), exp);
             who[219] = 0;
             append_item(menu, IDM_EXP, who, NULL, FALSE);
             EnableMenuItem(menu, IDM_EXP, MF_BYCOMMAND | MF_GRAYED);
         }
     }
-    append_item(menu, IDM_PAIR, L"아이몬 계정 (로그인, EXP, 기기)...", NULL, FALSE);
+    append_item(menu, IDM_PAIR, TX(T_PAIR_ITEM), NULL, FALSE);
     append_shutdown_menu(menu);
-    append_item(menu, IDM_QUIT, L"Quit", NULL, FALSE);
+    append_item(menu, IDM_QUIT, TX(T_MENU_QUIT), NULL, FALSE);
     return menu;
 }
 
@@ -946,13 +949,13 @@ void tray_show_menu(POINT pt)
     menu = CreatePopupMenu();
     if (!menu)
         return;
-    append_item(menu, IDM_SUMMON, L"아이몬을 이 PC로 소환", NULL, FALSE);
+    append_item(menu, IDM_SUMMON, TX(T_SUMMON_HERE), NULL, FALSE);
     if (!tailmon_presence_can_summon())
         EnableMenuItem(menu, IDM_SUMMON, MF_BYCOMMAND | MF_GRAYED);
     // Also available on first launch: aimon_web_open offers Google sign-in for this PC.
-    append_item(menu, IDM_WEB, L"아이몬 웹 열기", NULL, FALSE);
+    append_item(menu, IDM_WEB, TX(T_WEB_OPEN), NULL, FALSE);
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    append_item(menu, IDM_QUIT, L"종료", NULL, FALSE);
+    append_item(menu, IDM_QUIT, TX(T_QUIT_KO), NULL, FALSE);
 
     SetForegroundWindow(g_tray_wnd);
     cmd = secretary_card_menu(menu, pt, g_tray_wnd);

@@ -459,6 +459,8 @@ or pick 한국어, English or 日本語. The bubble, the tray menu, cards, ballo
 the sign-in page follow it. English and Japanese texts are machine translations pending review; the glossary, how to fix a text and
 what stays untranslated: [docs/I18N.md](docs/I18N.md).
 
+On the PC the language is also `[secretary] lang = auto | ko | en | ja` in `Aimon.ini` (synced with the account's setting like `accent`).
+
 ## Screen recording
 
 `Ctrl+Alt+R` (`record_hotkey`, change it on the web page or in `Aimon.ini`) starts a recording; press it again, or

@@ -40,6 +40,7 @@
 // runs on the UI thread; results come back as WM_APP_TAILMON_DONE and every secretary_presence_*
 // call happens there. Every error degrades to hiding her (fail closed).
 #include "common.h"
+#include "aimon_text.h"
 #include "version.h"
 
 #include <wininet.h>
@@ -1346,7 +1347,9 @@ static DWORD WINAPI agenda_worker(LPVOID param)
             if (!cal_was) { cal_was = TRUE; cal_due = now; }   // she just arrived or it was just switched on
             if (ack[0] || (long)(now - cal_due) >= 0) {
                 body.len = 0;
-                buf_str(&body, "{\"ch\":");
+                buf_str(&body, "{\"l\":\"");
+                buf_str(&body, text_lang_code());
+                buf_str(&body, "\",\"ch\":");
                 buf_json(&body, chan);
                 if (ack[0]) { buf_str(&body, ",\"ack\":"); buf_json(&body, ack); }
                 buf_str(&body, "}");
@@ -1369,7 +1372,9 @@ static DWORD WINAPI agenda_worker(LPVOID param)
             if ((long)(now - weather_due) >= 0) {
                 snprintf(last_city, sizeof(last_city), "%s", city);
                 body.len = 0;
-                buf_str(&body, "{\"ch\":");
+                buf_str(&body, "{\"l\":\"");
+                buf_str(&body, text_lang_code());
+                buf_str(&body, "\",\"ch\":");
                 buf_json(&body, chan);
                 buf_str(&body, ",\"city\":");
                 buf_json(&body, city);
@@ -1411,11 +1416,11 @@ static BOOL agenda_shown_before(const char *key)
 // "10분 뒤" (rounded up to a whole minute), or "지금" once it has begun.
 static void agenda_when(long long left_ms, int lead, WCHAR *out, int cch)
 {
-    if (left_ms <= 0) { lstrcpynW(out, L"\xC9C0\xAE08", cch); return; }
+    if (left_ms <= 0) { lstrcpynW(out, TX(T_PR_NOW), cch); return; }
     {
         long long m = (left_ms + 59999) / 60000;
         if (m > lead) m = lead;
-        _snwprintf(out, (size_t)cch - 1, L"%d\xBD84 \xB4A4", (int)m);   // N분 뒤
+        _snwprintf(out, (size_t)cch - 1, TX(T_PR_IN_MIN), (int)m);   // N분 뒤
         out[cch - 1] = 0;
     }
 }
@@ -1536,12 +1541,11 @@ static void agenda_ui(void)
 #define TP_SO_MAX       3
 #define TP_SO_SEEN      24       // visit ids already closed here, a ring
 
-static const WCHAR *const SO_TEXT[] = {
-    L"\xB180\xB7EC \xC654\xC5B4\xC694",                    // 0: 놀러 왔어요
-    L"\xCE5C\xAD6C \xC18C\xC2DD",                          // 1: 친구 소식
-    L"\xC190 \xD754\xB4E4\xAE30",                          // 2: 손 흔들기
-    L"\xC778\xC0AC\xD588\xC5B4\xC694",                     // 3: 인사했어요
-};
+static const WCHAR *so_text(int i)
+{
+    static const TextId id[4] = {T_SO_VISIT, T_SO_NOTE, T_SO_WAVE, T_SO_WAVED};   // 0 visit, 1 news, 2 wave, 3 waved
+    return TX(id[i]);
+}
 // 4: "<닉네임>의 <이름>" + 이(가) + " 놀러 왔어요" is drawn as title + when; the small line is "Lv. N" and the minutes left.
 
 typedef struct { char id[40], nick[64], pet[64], line[40], form[48]; int level; long long until; BOOL wave; } SoVisit;
@@ -1798,13 +1802,13 @@ static void social_ui(void)
         if (MultiByteToWideChar(CP_UTF8, 0, visit[i].nick, -1, nick, 64) <= 0) nick[0] = 0;
         if (MultiByteToWideChar(CP_UTF8, 0, visit[i].pet, -1, pet, 64) <= 0) pet[0] = 0;
         nick[63] = pet[63] = 0;
-        lstrcpynW(c.when, SO_TEXT[0], 24);
-        _snwprintf(c.title, 128, L"%ls\xC758 %ls", nick, pet);   // <닉네임>의 <이름>
+        lstrcpynW(c.when, so_text(0), 24);
+        _snwprintf(c.title, 128, TX(T_SO_OWNER_PET), nick, pet);   // <닉네임>의 <이름>
         c.title[127] = 0;
-        _snwprintf(c.sub, 64, L"Lv. %d \xB7 %I64d\xBD84 \xB354 \xC788\xC5B4\xC694", visit[i].level, mins);   // Lv. 5 · 8분 더 있어요
+        _snwprintf(c.sub, 64, TX(T_SO_SUB), visit[i].level, mins);   // Lv. 5 · 8분 더 있어요
         c.sub[63] = 0;
         c.button_done = visit[i].wave || (current && g_so_waved);
-        lstrcpynW(c.button, SO_TEXT[c.button_done ? 3 : 2], 16);
+        lstrcpynW(c.button, so_text(c.button_done ? 3 : 2), 16);
         snprintf(c.pic_line, sizeof(c.pic_line), "%s", visit[i].line);
         snprintf(c.pic_form, sizeof(c.pic_form), "%s", visit[i].form);
         if (!current) g_so_waved = FALSE;
@@ -1818,7 +1822,7 @@ static void social_ui(void)
         if (so_seen(note[i].id)) continue;
         ZeroMemory(&c, sizeof(c));
         c.kind = SECRETARY_CARD_NOTE;
-        lstrcpynW(c.when, SO_TEXT[1], 24);
+        lstrcpynW(c.when, so_text(1), 24);
         if (MultiByteToWideChar(CP_UTF8, 0, note[i].text, -1, c.title, 128) <= 0) c.title[0] = 0;
         c.title[127] = 0;
         snprintf(g_so_card, sizeof(g_so_card), "%s", note[i].id);
@@ -2237,9 +2241,9 @@ void tailmon_presence_on_done(LPARAM lp)
             }
         }
         if (g_sum_at && (r->kind == TP_RES_SUMMON || r->kind == TP_RES_CLAIM)) {   // the widget says why
-            summon_fail(strstr(r->why, "offline") ? L"기기가 꺼져 있어요" :
-                        strstr(r->why, "auth:") || strstr(r->why, "login:") ? L"로그인이 필요해요" :
-                        L"연결하지 못했어요");
+            summon_fail(strstr(r->why, "offline") ? TX(T_PR_OFFLINE) :
+                        strstr(r->why, "auth:") || strstr(r->why, "login:") ? TX(T_PR_NEED_LOGIN) :
+                        TX(T_PR_NO_CONNECT));
         }
         free(r);
         return;
@@ -2254,9 +2258,8 @@ void tailmon_presence_on_done(LPARAM lp)
     case TP_RES_SEND:
         if (r->has_owner && strcmp(r->owner, g_me) == 0) {
             app_log(L"tailmon: no phone to send her to");
-            tray_balloon(L"폰으로 보내기",
-                         L"아직 이 아이몬을 받은 폰이 없어요.\n"
-                         L"폰의 아이몬 앱에서 같은 Google 계정으로 로그인하고 펫을 켜 두면 그다음부터 보낼 수 있어요.");
+            tray_balloon(TX(T_PR_SEND_TITLE),
+                         TX(T_PR_NO_PHONE));
         }
         apply_doc(r, "send");
         break;
@@ -2645,7 +2648,7 @@ void tailmon_presence_summon(void)
     relay_send(TP_RM_SUMMON, g_me, FALSE, NULL, g_sum_k);
     if (!enqueue(TP_CMD_SUMMON, "summon", 0)) {
         relay_cancel_own();
-        summon_fail(L"소환하지 못했어요");
+        summon_fail(TX(T_PR_SUMMON_FAIL));
     }
 }
 
@@ -2655,7 +2658,7 @@ int tailmon_presence_summon_state(WCHAR *msg, int cch)
     DWORD now = GetTickCount();
     if (g_sum_at) {
         if (!g_inited || !secretary_presence_hidden()) g_sum_at = 0;   // she is here (shown ahead of the claim's answer too)
-        else if (now - g_sum_at >= TP_SUMMON_MS) summon_fail(L"소환하지 못했어요");
+        else if (now - g_sum_at >= TP_SUMMON_MS) summon_fail(TX(T_PR_SUMMON_FAIL));
         else return 1;
     }
     if (g_sum_fail_at && now - g_sum_fail_at < TP_SUMMON_FAIL_MS) {

@@ -12,6 +12,7 @@
 // Threads: aimon_post blocks and runs on workers only; identity reads take a lock; results reach the UI
 // thread as WM_APP_AIMON_DONE (lParam = malloc'd AimonResult, freed by aimon_on_done).
 #include "common.h"
+#include "aimon_text.h"
 #include "version.h"
 
 #include <wininet.h>
@@ -228,7 +229,18 @@ char *aimon_post(const char *body, char *why, int cch)
     AimonBuf out = {0};
     char chunk[8192];
 
+    char *tagged = NULL;
     why[0] = 0;
+    // The language hint `l` rides in every call: the server answers in the account's language, else in this one.
+    if (body[0] == '{' && body[1] != '}') {
+        size_t bl = strlen(body);
+        tagged = (char *)malloc(bl + 16);
+        if (tagged) {
+            snprintf(tagged, bl + 16, "{\"l\":\"%s\",", text_lang_code());
+            strcpy(tagged + strlen(tagged), body + 1);
+            body = tagged;
+        }
+    }
     net = InternetOpenW(L"Aimon/" VIM_VERSION_STR, INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
     if (!net) { snprintf(why, cch, "InternetOpen %lu", GetLastError()); goto done; }
     InternetSetOptionW(net, INTERNET_OPTION_CONNECT_TIMEOUT, &timeout, sizeof(timeout));
@@ -260,6 +272,7 @@ done:
     if (req) InternetCloseHandle(req);
     if (con) InternetCloseHandle(con);
     if (net) InternetCloseHandle(net);
+    free(tagged);
     if (why[0] || out.failed || !out.p) { free(out.p); return NULL; }
     return out.p;
 }
@@ -334,7 +347,7 @@ void aimon_net_start(void)
     if (asked || aimon_signed_in()) return;
     asked = TRUE;
     app_log(L"aimon: not signed in with Google; Tailmon waits for the sign-in");
-    tray_balloon(L"아이몬", L"아이몬은 Google 계정으로 로그인해야 써요. 로그인하면 펫, EXP, 바로가기가 PC와 폰에서 함께 이어져요.");
+    tray_balloon(TX(T_AIMON), TX(T_N_SIGN_IN_ASK));
     aimon_pair_open();
 }
 
@@ -430,10 +443,10 @@ static const char *obj_end(const char *p)
 static void ago(long long ms, char *out, int cch)
 {
     long long m = ms / 60000;
-    if (ms < 0 || m < 1) snprintf(out, cch, "방금");
-    else if (m < 60) snprintf(out, cch, "%d분 전", (int)m);
-    else if (m < 48 * 60) snprintf(out, cch, "%d시간 전", (int)(m / 60));
-    else snprintf(out, cch, "%d일 전", (int)(m / 1440));
+    if (ms < 0 || m < 1) snprintf(out, cch, TX8(T_N_JUST_NOW));
+    else if (m < 60) snprintf(out, cch, TX8(T_N_MIN_AGO), (int)m);
+    else if (m < 48 * 60) snprintf(out, cch, TX8(T_N_H_AGO), (int)(m / 60));
+    else snprintf(out, cch, TX8(T_N_D_AGO), (int)(m / 1440));
 }
 
 static DWORD WINAPI who_worker(LPVOID param)
@@ -477,8 +490,8 @@ static DWORD WINAPI who_worker(LPVOID param)
                 ago(s ? now - _atoi64(s + 7) : -1, when, sizeof(when));
                 ++r->devices;
                 used += snprintf(r->lines + used, sizeof(r->lines) - used, "%s   %s   %s\n",
-                                 strcmp(kind, "pc") == 0 ? "PC" : "폰", name,
-                                 strstr(obj, "\"me\":true") ? "(이 기기)" : when);
+                                 strcmp(kind, "pc") == 0 ? "PC" : TX8(T_N_PHONE), name,
+                                 strstr(obj, "\"me\":true") ? TX8(T_N_THIS_DEVICE) : when);
                 if (used >= (int)sizeof(r->lines) - 1) break;
             }
             r->ok = TRUE;
@@ -574,7 +587,7 @@ static DWORD WINAPI feed_worker(LPVOID param)
         resp = body.failed ? NULL : aimon_post(body.p, r->why, sizeof(r->why));
         if (resp && aimon_ok(resp, r->why, sizeof(r->why))) {
             r->why[0] = 0;
-            if (!jget(resp, "text", r->why, sizeof(r->why))) snprintf(r->why, sizeof(r->why), "냠냠!");
+            if (!jget(resp, "text", r->why, sizeof(r->why))) snprintf(r->why, sizeof(r->why), TX8(T_N_YUM));
             r->ok = TRUE;
         }
     }
@@ -768,24 +781,24 @@ void aimon_on_done(LPARAM lp)
         if (!r->ok) {
             WCHAR text[260];
             app_log(L"aimon: web page: %hs", r->why);
-            _snwprintf(text, 260, L"아이몬 웹을 열지 못했어요: %hs", r->why);
+            _snwprintf(text, 260, TX(T_N_WEB_FAIL), r->why);
             text[259] = 0;
-            tray_balloon(L"아이몬", text);
+            tray_balloon(TX(T_AIMON), text);
         }
         break;
     case AIMON_RES_LOGIN: {
         WCHAR text[300];
         if (r->ok) {
             app_log(L"aimon: signed in as %hs", r->email);
-            _snwprintf(text, 300, L"%hs 계정으로 로그인됐어요. 같은 계정의 PC와 폰이 펫, 경험치, 바로가기를 함께 써요.",
+            _snwprintf(text, 300, TX(T_N_LOGIN_OK),
                        r->email[0] ? r->email : "Google");
             aimon_identity_changed(r->new_account);
         } else {
             app_log(L"aimon: sign-in failed: %hs", r->why);
-            _snwprintf(text, 300, L"로그인하지 못했어요: %hs", r->why);
+            _snwprintf(text, 300, TX(T_N_LOGIN_FAIL), r->why);
         }
         text[299] = 0;
-        tray_balloon(L"아이몬", text);
+        tray_balloon(TX(T_AIMON), text);
         aimon_pair_logged_in(r->ok, text);
         break;
     }
@@ -800,9 +813,9 @@ void aimon_on_done(LPARAM lp)
             sep = strstr(msg, ": ");
             if (sep) { sep = strstr(sep + 2, ": "); if (sep) msg = sep + 2; }
         }
-        if (MultiByteToWideChar(CP_UTF8, 0, msg, -1, text, 300) <= 0) wcscpy(text, L"밥 주기를 하지 못했어요");
+        if (MultiByteToWideChar(CP_UTF8, 0, msg, -1, text, 300) <= 0) wcscpy(text, TX(T_N_FEED_FAIL));
         text[299] = 0;
-        tray_balloon(L"아이몬", text);
+        tray_balloon(TX(T_AIMON), text);
         aimon_form_refresh();   // a meal can bring her back at once
         break;
     }

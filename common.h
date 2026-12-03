@@ -203,6 +203,7 @@ typedef struct {
     int secretary_sound;      // soft open / close / tap sounds in the bubble (synced, default 0)
     int secretary_accent;     // the bubble's accent colour, 0-5 (BUBBLE_ACCENTS; synced, default 0 = teal)
     int secretary_tsize;      // the bubble's text size, 0-2 = 100 / 115 / 130 % (synced, default 0)
+    int secretary_lang;       // language of the texts: 0 auto (the Windows display language), 1 ko, 2 en, 3 ja (`lang`; synced, default auto)
     int secretary_focus;      // 집중 session length in minutes, 15 / 25 / 50 (`focus_min`; synced, default 25)
     WCHAR secretary_image[MAX_PATH];
     WCHAR secretary_sprite_sheet[MAX_PATH]; // custom 4x4 atlas, empty with image for bundled Tailmon
@@ -658,6 +659,7 @@ BOOL secretary_presence_hidden(void);           // she is hidden by a leave (or 
 void secretary_note_show(const WCHAR *when, const WCHAR *title); // 일정 알림: the card beside her ("10분 뒤", the title); same text = stays
 void secretary_note_hide(void);                 // the card goes (dismissed, or the module is off)
 void secretary_set_focus(BOOL on);              // 집중 runs: she settles (tm_core_set_focus); the header shows the timer while the bubble is open
+BOOL secretary_save_lang(int lang);                 // writes [secretary] lang (0 auto, 1 ko, 2 en, 3 ja)
 void secretary_focus_changed(void);             // the timer text changed: redraw the open bubble's header
 
 // aimon_engage.c: 집중 sessions, the first-summon hint card and the achievement note cards (docs/SERVER.md "Focus,

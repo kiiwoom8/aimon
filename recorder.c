@@ -19,6 +19,7 @@
 // the loopback stream and writes the audio samples (the writer is shared under a lock). The pet's
 // pictures arrive on the UI thread under their own lock. One recording at a time.
 #include "common.h"
+#include "aimon_text.h"
 
 #include <objbase.h>
 #include <mmsystem.h>
@@ -1122,7 +1123,7 @@ static void indicator_text(WCHAR *buf, int cch)
     DWORD s = recorder_elapsed_ms() / 1000;
     WCHAR hk[64];
     format_hotkey(&g_cfg.record_hotkey, hk, 64);
-    _snwprintf(buf, (size_t)cch, L"● REC %lu:%02lu   %ls 중지", (unsigned long)(s / 60),
+    _snwprintf(buf, (size_t)cch, TX(T_REC_STATUS), (unsigned long)(s / 60),
                (unsigned long)(s % 60), hk);
     buf[cch - 1] = 0;
 }
@@ -1289,9 +1290,9 @@ static void monitor_rect(HMONITOR mon, RECT *out)
 static const WCHAR *mode_label(int mode)
 {
     switch (mode) {
-    case REC_MODE_WINDOW: return L"창";              // 창
+    case REC_MODE_WINDOW: return TX(T_REC_MODE_WINDOW);              // 창
     case REC_MODE_AIMON:  return L"Aimon";
-    default:              return L"화면";        // 화면
+    default:              return TX(T_REC_MODE_SCREEN);        // 화면
     }
 }
 
@@ -1316,8 +1317,7 @@ void recorder_start(int mode, HWND window)
 
     if (g_rec || !g_cfg.module_record) return;
     if (mode == REC_MODE_WINDOW && !(window = recordable(window))) {
-        tray_balloon(L"화면 녹화", L"녹화할 창을 찾지 못해서 "
-                     L"화면을 녹화해요.");   // 녹화할 창을 찾지 못해서 화면을 녹화해요.
+        tray_balloon(TX(T_REC_TITLE), TX(T_REC_NO_WINDOW));   // 녹화할 창을 찾지 못해서 화면을 녹화해요.
         mode = REC_MODE_SCREEN;
     }
     r = (Rec *)calloc(1, sizeof(*r));
@@ -1338,7 +1338,7 @@ void recorder_start(int mode, HWND window)
     r->src_w = (r->src.right - r->src.left) & ~1;
     r->src_h = (r->src.bottom - r->src.top) & ~1;
     if (r->src_w < 32 || r->src_h < 32) {
-        tray_balloon(L"화면 녹화", L"너무 작아서 녹화할 수 없어요.");
+        tray_balloon(TX(T_REC_TITLE), TX(T_REC_TOO_SMALL));
         free(r);
         return;
     }
@@ -1347,8 +1347,7 @@ void recorder_start(int mode, HWND window)
     r->w = ((int)(r->src_w * f)) & ~1;
     r->h = ((int)(r->src_h * f)) & ~1;
     if (!video_folder(folder, MAX_PATH)) {
-        tray_balloon(L"화면 녹화", L"녹화 폴더를 만들 수 없어요 "
-                     L"(record_folder).");
+        tray_balloon(TX(T_REC_TITLE), TX(T_REC_NO_FOLDER));
         free(r);
         return;
     }
@@ -1366,7 +1365,7 @@ void recorder_start(int mode, HWND window)
         InterlockedExchange(&g_pet_wanted, 0);
         if (r->stop_event) CloseHandle(r->stop_event);
         free(r);
-        tray_balloon(L"화면 녹화", L"녹화를 시작하지 못했어요.");
+        tray_balloon(TX(T_REC_TITLE), TX(T_REC_START_FAIL));
         return;
     }
     if (mode == REC_MODE_WINDOW) pet_affinity(TRUE);
@@ -1426,17 +1425,17 @@ void recorder_on_done(LPARAM lp)
         const WCHAR *name = wcsrchr(res->path, L'\\');
         long s = (long)(res->duration / 10000000);
         wcscpy(g_last_file, res->path);
-        _snwprintf(text, 299, L"%ls (%ld:%02ld%ls)%ls\n클릭하면 폴더가 열려요.",
-                   name ? name + 1 : res->path, s / 60, s % 60, res->audio ? L"" : L", 소리 없음",
-                   res->window_gone ? L"\n창이 닫혀서 끝냈어요." : L"");
+        _snwprintf(text, 299, TX(T_REC_SAVED_TEXT),
+                   name ? name + 1 : res->path, s / 60, s % 60, res->audio ? L"" : TX(T_REC_NO_SOUND),
+                   res->window_gone ? TX(T_REC_WINDOW_GONE) : L"");
         text[299] = 0;
-        tray_balloon_record(L"녹화 저장됨", text);   // 녹화 저장됨 ... 클릭하면 폴더가 열려요.
+        tray_balloon_record(TX(T_REC_SAVED), text);   // 녹화 저장됨 ... 클릭하면 폴더가 열려요.
         app_log(L"record: saved %ld frames, %ld s: %ls", res->frames, s, res->path);
     } else {
         WCHAR text[300];
-        _snwprintf(text, 299, L"녹화하지 못했어요: %hs", res->why[0] ? res->why : "unknown");
+        _snwprintf(text, 299, TX(T_REC_FAILED), res->why[0] ? res->why : "unknown");
         text[299] = 0;
-        tray_balloon(L"화면 녹화", text);
+        tray_balloon(TX(T_REC_TITLE), text);
         app_log(L"record: failed: %hs", res->why);
         DeleteFileW(res->path);
     }
@@ -1517,16 +1516,16 @@ void recorder_hotkey(HWND front)
     }
     m = CreatePopupMenu();
     if (!m) return;
-    AppendMenuW(m, MF_STRING, RM_SCREEN, L"&1  화면 녹화 (이 모니터)");   // 화면 녹화 (이 모니터)
+    AppendMenuW(m, MF_STRING, RM_SCREEN, TX(T_REC_MENU_SCREEN));   // 화면 녹화 (이 모니터)
     title[0] = 0;
     if (win) GetWindowTextW(win, title, 48);
     if (wcslen(title) >= 47) wcscpy(title + 44, L"...");
-    _snwprintf(text, 199, L"&2  창 녹화: %ls", win ? (title[0] ? title : L"(제목 없음)") : L"없음");
+    _snwprintf(text, 199, TX(T_REC_MENU_WINDOW), win ? (title[0] ? title : TX(T_NO_TITLE)) : TX(T_NONE));
     text[199] = 0;
     AppendMenuW(m, MF_STRING | (win ? 0 : MF_GRAYED), RM_WINDOW, text);
-    AppendMenuW(m, MF_STRING, RM_AIMON, L"&3  아이몬만 녹화 (초록 배경)");   // 아이몬만 녹화 (초록 배경)
+    AppendMenuW(m, MF_STRING, RM_AIMON, TX(T_REC_MENU_AIMON));   // 아이몬만 녹화 (초록 배경)
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(m, MF_STRING, RM_FOLDER, L"녹화 폴더 열기");                  // 녹화 폴더 열기
+    AppendMenuW(m, MF_STRING, RM_FOLDER, TX(T_REC_MENU_FOLDER));                  // 녹화 폴더 열기
     GetCursorPos(&pt);
     SetForegroundWindow(g_main_wnd);
     cmd = secretary_card_menu(m, pt, g_main_wnd);

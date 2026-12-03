@@ -22,6 +22,7 @@
 // compares and saves. Runs 3 s after start, 2 s after the slots change on disk or
 // on the server (the presence long poll reports it), else every 5 minutes.
 #include "common.h"
+#include "aimon_text.h"
 #include "version.h"
 
 #include <stdio.h>
@@ -50,12 +51,12 @@ typedef struct { char s[SECRETARY_SLOTS][SLOT_MAX]; DWORD m[SECRETARY_SLOTS]; } 
 // wins, as on a first sync. `size` was a seventh key from 2026-12-03 until the same day's
 // "set aimon's size change into the device's setting, rather than whole" (Kim): each PC keeps its
 // own [secretary] size now; a base record written with it has a seventh number, which is ignored.
-#define PET_KEYS 10
+#define PET_KEYS 11
 #define PET_UNSET (-100)
 // sound, accent (0-5) and tsize (0-2, "text_size" in vim.ini) joined the bubble on 2026-12-04; they are numbers, not flags.
 // focus (15, 25 or 50 minutes, "focus_min" in vim.ini) is the 집중 session's length, also from 2026-12-04.
-static const char *const pet_key[PET_KEYS] = {"roam", "play", "smooth", "react", "animate", "shift_tap", "sound", "accent", "tsize", "focus"};
-static const WCHAR *const pet_wkey[PET_KEYS] = {L"roam", L"play", L"smooth", L"react", L"animate", L"shift_tap", L"sound", L"accent", L"text_size", L"focus_min"};
+static const char *const pet_key[PET_KEYS] = {"roam", "play", "smooth", "react", "animate", "shift_tap", "sound", "accent", "tsize", "focus", "lang"};
+static const WCHAR *const pet_wkey[PET_KEYS] = {L"roam", L"play", L"smooth", L"react", L"animate", L"shift_tap", L"sound", L"accent", L"text_size", L"focus_min", L"lang"};
 typedef struct { int v[PET_KEYS]; } PetSet;
 
 // [modules] (document `modules`, docs/SERVER.md): merged per key like the pet switches. Kept here as
@@ -302,6 +303,7 @@ static void format_pet(PetSet *out)
     out->v[7] = g_cfg.secretary_accent;
     out->v[8] = g_cfg.secretary_tsize;
     out->v[9] = g_cfg.secretary_focus;
+    out->v[10] = g_cfg.secretary_lang;
 }
 
 static BOOL pet_equal(const PetSet *a, const PetSet *b)
@@ -316,6 +318,13 @@ static int pet_value(const char *p, int key)
     char *end;
     p = jws(p);
     if (!p) return PET_UNSET;
+    if (key == 10) {   // lang: "" (auto), "ko", "en" or "ja" -> 0..3
+        if (strncmp(p, "\"\"", 2) == 0) return 0;
+        if (strncmp(p, "\"ko\"", 4) == 0) return 1;
+        if (strncmp(p, "\"en\"", 4) == 0) return 2;
+        if (strncmp(p, "\"ja\"", 4) == 0) return 3;
+        return PET_UNSET;
+    }
     if (strncmp(p, "true", 4) == 0) return 1;
     if (strncmp(p, "false", 5) == 0) return 0;
     n = strtol(p, &end, 10);
@@ -820,6 +829,12 @@ static DWORD WINAPI zsync_worker(LPVOID param)
             buf_str(&ops, "{");
             for (i = 0; i < PET_KEYS; ++i) {
                 buf_json(&ops, pet_key[i]);
+                if (i == 10) {   // lang is text on the wire
+                    static const char *const code[4] = {":\"\",", ":\"ko\",", ":\"en\",", ":\"ja\","};
+                    int lv = j->pet_merged.v[i];
+                    buf_str(&ops, code[lv < 0 || lv > 3 ? 0 : lv]);
+                    continue;
+                }
                 snprintf(num, sizeof(num), ":%d,", j->pet_merged.v[i]);
                 buf_str(&ops, num);
             }
@@ -1012,9 +1027,8 @@ void zsync_on_done(LPARAM lp)
             if (j->refused) {   // not stored: this PC keeps its slots and the base stays; once per set of slots
                 if ((DWORD)g_refused != j->merged_hash) {
                     app_log(L"zsync: shortcuts not saved to the Aimon account: %hs", j->why);
-                    tray_balloon(L"\xC544\xC774\xBAAC",
-                                 L"\xBC14\xB85C\xAC00\xAE30\xAC00 \xB108\xBB34 \xAE38\xC5B4 \xACC4\xC815\xC5D0 \xC800\xC7A5\xD558\xC9C0 "
-                                 L"\xBABB\xD588\xC5B4\xC694. \xC77C\xBD80\xB97C \xC904\xC5EC \xC8FC\xC138\xC694.");
+                    tray_balloon(TX(T_AIMON),
+                                 TX(T_Z_SLOTS_TOO_LONG));
                     InterlockedExchange(&g_refused, (LONG)j->merged_hash);
                 }
             } else {
@@ -1039,7 +1053,7 @@ void zsync_on_done(LPARAM lp)
                 write_pet_base(&j->pet_merged);
                 g_applying = TRUE;
                 for (i = 0; i < PET_KEYS; ++i)
-                    if (j->pet_merged.v[i] != pet_now.v[i] && secretary_save_flag(pet_wkey[i], j->pet_merged.v[i]))
+                    if (j->pet_merged.v[i] != pet_now.v[i] && (i == 10 ? secretary_save_lang(j->pet_merged.v[i]) : secretary_save_flag(pet_wkey[i], j->pet_merged.v[i])))
                         ++changed;
                 if (changed) {
                     app_log(L"zsync: %d pet setting(s) from the Aimon account", changed);

@@ -3913,7 +3913,12 @@ what is not translated.
   with a part that changes, `Intl` the dates and numbers, `<html lang>` follows. Privacy policy in three files.
 - **Checked:** `tools/i18n_test.mjs` (new, in CI), all ten offline node tests, the four VM python tests; the web page in a browser at 360 and
   1280 px in English and Japanese on a local mock (every tab: no Korean left, no horizontal overflow; a battle, the shop and friends ran).
-  Not checked: the Apps Script and VM deploys, the real sign-in page, the PC and the phone (their own commits).
+  Not checked: the Apps Script and VM deploys, the real sign-in page, the phone (its own commit).
+- **PC:** `aimon_text.c` (one table `[id][ko, en, ja]`, `TX` / `TX8`), `[secretary] lang` and pet key `lang` (`zsync.c`, text on the wire),
+  the `l` hint in every server and agenda call; the bubble, tray, cards, balloons, update, recording, account dialog and widget use it.
+  `text96_fit` shrinks a label that does not fit (down to 66 %) before it trims; the header title and the footer keys adapt.
+  Checked: `-Werror` build, `bubble-preview` at ko / en / ja, light and dark, text sizes 0 and 2, 100 and 150 % (PNGs viewed), `i18n_test.mjs` (231 rows, printf parts, no Hangul left in the sources). Not checked: the live tray and dialogs on a screen.
+  `shutdown-test` and `slots-test` do not link on master already (`zsync_config_changed`), unrelated.
 - Lesson: a Korean text a client matches on is a protocol; matching moved to the `kind` prefix. A page that translates by walking the DOM
   needs a layout that survives a text twice as long (`white-space: nowrap` on the brand and tabs, `minmax(0,1fr)` grids, wrapping rows).
 
@@ -4171,6 +4176,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 212 | This commit | 12-04 | Aimon | The card beside the pet for friends on the PC and the phone: a visit (the visiting pet's still picture from the public mirror, "<닉네임>의 <이름>", "놀러 왔어요", the minutes left, a 손 흔들기 button that calls `socialWave`) and a note from a friend (gift, wave, new friend; closing it calls `socialAck`); `socialInbox` polled about every 30 s by the holder, the schedule card first. PC: `secretary.c` (`SECRETARY_CARD_*`, `petpic_*`, `format_wrap`), `tailmon_presence.c` (`social_worker`, `social_ui`), `common.h`, `tools/bubble_preview.c` shots; phone: `PetBubble.showCard`, `TailmonService.social()`, new `Social.java`. Built with MinGW `-Werror`; the phone code is not compiled here (CI) | the card and the worker follow the agenda card's pattern, so the two share the one note window |
 | 213 | This commit | 12-04 | Aimon | Social after the engage rebase: one card order beside the pet (schedule, a friend's visit, then hint / focus / achievement notes), a 친구 step in the tour, `exportData` gives a `social` summary instead of the raw `social` and `inbox` documents (they name other accounts), CI and `deploy_server.sh` run the social tests; the live `server_test.py` counts achievement coins in a new wallet (a PC and a phone earn 두 기기 at once) | Lead's review of the rebase; the engage deploy's live test |
 | 214 | This commit | 12-04 | Aimon | English and Japanese, server and web: the `lang` pet setting, `server/I18n.js` (error texts by the account's language with the kind prefix kept, shop, battle, achievement and friend texts), `server/i18n.html` (the web page's tables, `t()`, a DOM translator, a language row in 설정), privacy policy in three languages, `web/agenda.py` and the sign-in page by language hint, `ja` names in `species.json`, `tools/i18n_test.mjs` in CI, docs/I18N.md with the glossary |
+| 215 | This commit | 12-04 | Aimon | English and Japanese on the PC: `aimon_text.c` / `.h` (231 texts in ko, en, ja; `TX`, `TX8`), `[secretary] lang` and the pet key `lang` in `config.c` / `zsync.c`, the `l` hint in `aimon_post` and the agenda calls, every bubble, tray, card, balloon, update, recording, account and widget text through the table, `text96_fit` and the adaptive header and footer in `secretary.c`, a language argument for `tools/bubble_preview.c`, the PC checks in `tools/i18n_test.mjs`, docs/I18N.md "The PC" |
 
 ## 5. Lessons learned: rules not to break
 

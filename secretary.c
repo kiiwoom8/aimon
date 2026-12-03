@@ -1,5 +1,6 @@
 // A layered desktop secretary: touchable, click-through only for the wheel of Vim's scroll keys.
 #include "common.h"
+#include "aimon_text.h"
 #include "secretary_motion.h"
 #include "tailmon_core.h"
 #include <objbase.h> // COM property types for the MinGW-w64 GDI+ headers
@@ -1339,12 +1340,37 @@ static void text96(GpGraphics *g, GpSolidFill *brush, GpFont *font, GpStringForm
     GdipDrawString(g, text, -1, font, &rect, format, (GpBrush *)brush);
 }
 
+// text96 for a label in a fixed box: a longer text (English, Japanese, a large text size) is drawn smaller, down to
+// 66 %, before it is trimmed with an ellipsis.
+static void text96_fit(GpGraphics *g, GpSolidFill *brush, GpFont *font, GpStringFormat *format, const WCHAR *text,
+                       double x, double y, double width, double height, ARGB colour);
+
 // A text's width in 96-dpi pixels.
 static double text_width96(GpGraphics *g, GpFont *font, const WCHAR *text)
 {
     RectF layout = {0, 0, 4000, 400}, box = {0, 0, 0, 0};
     GdipMeasureString(g, text, -1, font, &layout, format_left, &box, NULL, NULL);
     return box.Width * 96.0 / (double)dpi;
+}
+
+static void text96_fit(GpGraphics *g, GpSolidFill *brush, GpFont *font, GpStringFormat *format, const WCHAR *text,
+                       double x, double y, double width, double height, ARGB colour)
+{
+    double tw = text_width96(g, font, text);
+    if (width > 8 && tw > width - 2 && bubble_family) {
+        double f = (width - 2) / tw;
+        REAL size = 0;
+        INT style = 0;
+        GpFont *shrunk = NULL;
+        if (f < 0.66) f = 0.66;
+        if (GdipGetFontSize(font, &size) == Ok && GdipGetFontStyle(font, &style) == Ok &&
+            GdipCreateFont(bubble_family, size * (REAL)f, style, UnitPixel, &shrunk) == Ok) {
+            text96(g, brush, shrunk, format, text, x, y, width, height, colour);
+            GdipDeleteFont(shrunk);
+            return;
+        }
+    }
+    text96(g, brush, font, format, text, x, y, width, height, colour);
 }
 
 // The web editor's avatar colour for a shortcut (web.html: hue from the label, hsl(hue 42% 44%)).
@@ -1830,16 +1856,16 @@ static RECT action_rect(int i)
 static const WCHAR *action_label(int kind)
 {
     switch (kind) {
-    case BUBBLE_ADD_PAGE: return L"이 페이지 추가";
-    case BUBBLE_EDIT: return L"바로가기 편집";
-    case BUBBLE_ROAM: return g_cfg.secretary_roam ? L"이동 멈춤" : L"자유 이동";
-    case BUBBLE_RECORD: return recorder_running() ? L"녹화 중지" : L"화면 녹화";
-    case BUBBLE_WEB: return L"아이몬 웹";
-    case BUBBLE_PAIR: return L"아이몬 계정";
-    case BUBBLE_QUIT: return L"아이몬 종료";
-    case BUBBLE_FEED: return L"밥 주기";
-    case BUBBLE_FOCUS: return engage_focus_running() ? L"집중 끝내기" : L"집중";   // 집중: aimon_engage.c (the server times the session)
-    default: return L"다음 화면";
+    case BUBBLE_ADD_PAGE: return TX(T_B_ADD_PAGE);
+    case BUBBLE_EDIT: return TX(T_B_EDIT);
+    case BUBBLE_ROAM: return g_cfg.secretary_roam ? TX(T_B_ROAM_OFF) : TX(T_B_ROAM_ON);
+    case BUBBLE_RECORD: return recorder_running() ? TX(T_B_REC_STOP) : TX(T_B_REC);
+    case BUBBLE_WEB: return TX(T_B_WEB);
+    case BUBBLE_PAIR: return TX(T_B_PAIR);
+    case BUBBLE_QUIT: return TX(T_B_QUIT);
+    case BUBBLE_FEED: return TX(T_B_FEED);
+    case BUBBLE_FOCUS: return engage_focus_running() ? TX(T_B_FOCUS_END) : TX(T_B_FOCUS);   // 집중: aimon_engage.c (the server times the session)
+    default: return TX(T_B_NEXT);
     }
 }
 
@@ -1987,11 +2013,11 @@ static void draw_button(GpGraphics *g, GpSolidFill *brush, int i, double glow)
         double w = text_width96(g, font_button, label), cx = (l + r) / 2 - w / 2 - 3, cy = (t + b) / 2;
         double k = bubble_motion ? 0.55 + 0.45 * sin((double)animation_now() / 260.0) : 1.0;
         fill96(g, brush, cx - 4, cy - 4, cx + 4, cy + 4, 4, fade(0xffef4444, k));
-        text96(g, brush, font_button, format_center, label, l + 12, t, r - l - 12, b - t, ink);
+        text96_fit(g, brush, font_button, format_center, label, l + 12, t, r - l - 12, b - t, ink);
         pulse_drawn = animation_now();
         return;
     }
-    text96(g, brush, font_button, format_center, label, l + 6, t, r - l - 12, b - t, ink);
+    text96_fit(g, brush, font_button, format_center, label, l + 6, t, r - l - 12, b - t, ink);
 }
 
 // The quick settings: 자유 이동 and 놀이 as switch chips, her size as five steps (a dot that grows with the size).
@@ -1999,7 +2025,7 @@ static void draw_quick(GpGraphics *g, GpSolidFill *brush, double glow)
 {
     RECT first = quick_rect(Q_SIZE1), last = quick_rect(Q_SIZE5);
     int q;
-    text96(g, brush, font_button, format_left, L"크기", ITEM_X + 4, first.top, QUICK_LABEL_W, QUICK_ROW_H, bt->ink2);
+    text96_fit(g, brush, font_button, format_left, TX(T_B_SIZE), ITEM_X + 4, first.top, QUICK_LABEL_W, QUICK_ROW_H, bt->ink2);
     fill96(g, brush, first.left, first.top, last.right, first.bottom, 10, bt->surface2);
     if (bt->hc) stroke96(g, first.left, first.top, last.right, first.bottom, 10, 1, bt->line);
     for (q = 0; q < QUICK_N; ++q) {
@@ -2015,7 +2041,7 @@ static void draw_quick(GpGraphics *g, GpSolidFill *brush, double glow)
             if (item == lit_item) lit_overlay(g, brush, l, t, r, b, 10, bt->press, glow);
             if (down) fill96(g, brush, l, t, r, b, 10, bt->acc_soft);
             if (focus_visible && item == focus_item) stroke96(g, l, t, r, b, 10, bt->hc ? 3 : 2, bt->acc);
-            text96(g, brush, font_button, format_left, q == Q_ROAM ? L"자유 이동" : L"놀이", l + 10, t, r - l - 44, b - t, bt->ink);
+            text96_fit(g, brush, font_button, format_left, q == Q_ROAM ? TX(T_B_ROAM_ON) : TX(T_B_PLAY), l + 10, t, r - l - 44, b - t, bt->ink);
             fill96(g, brush, tl, tc - 8, tl + 26, tc + 8, 8, on ? bt->acc : fade(bt->ink3, 0.55));
             if (bt->hc && !on) stroke96(g, tl, tc - 8, tl + 26, tc + 8, 8, 1.5, bt->ink);
             fill96(g, brush, kx, tc - 6, kx + 12, tc + 6, 6, on ? bt->acc_ink : bt->surface);
@@ -2035,31 +2061,43 @@ static void draw_quick(GpGraphics *g, GpSolidFill *brush, double glow)
 // the note and 실행 취소 instead.
 static void draw_footer(GpGraphics *g, GpSolidFill *brush, double glow)
 {
-    static const WCHAR *const keys[3] = {L"Tab", L"Enter", L"Esc"}, *const does[3] = {L"이동", L"선택", L"닫기"};
+    static const WCHAR *const keys[3] = {L"Tab", L"Enter", L"Esc"};
+    const WCHAR *const does[3] = {TX(T_B_KEY_MOVE), TX(T_B_KEY_PICK), TX(T_B_KEY_CLOSE)};
     double x = ITEM_X + 4, y = footer_y();
     int k;
     if (undo_until) {
         RECT box = undo_rect();
         int item = undo_item();
         BOOL down = item == press_item && press_in;
-        text96(g, brush, font_small, format_left, L"삭제했어요", x, y, 120, 18, bt->ink2);
+        text96_fit(g, brush, font_small, format_left, TX(T_B_DELETED), x, y, 120, 18, bt->ink2);
         fill96(g, brush, box.left, box.top, box.right, box.bottom, 9, bt->acc_soft);
         if (bt->hc) stroke96(g, box.left, box.top, box.right, box.bottom, 9, 1, bt->line);
         if (item == lit_item) lit_overlay(g, brush, box.left, box.top, box.right, box.bottom, 9, bt->acc_soft, glow);
         if (down) fill96(g, brush, box.left, box.top, box.right, box.bottom, 9, bt->acc_soft);
         if (focus_visible && item == focus_item) stroke96(g, box.left, box.top, box.right, box.bottom, 9, 2, bt->acc);
-        text96(g, brush, font_button, format_center, L"실행 취소", box.left, box.top, box.right - box.left, box.bottom - box.top,
+        text96_fit(g, brush, font_button, format_center, TX(T_B_UNDO), box.left, box.top, box.right - box.left, box.bottom - box.top,
                bt->acc);
         return;
     }
-    for (k = 0; k < 3; ++k) {
-        double w = text_width96(g, font_foot, keys[k]) + 6;
-        stroke96(g, x, y + 1, x + w, y + 17, 4, 1, fade(bt->ink3, 0.5));
-        text96(g, brush, font_foot, format_center, keys[k], x, y + 1, w, 16, bt->ink2);
-        x += w + 4;
-        w = text_width96(g, font_foot, does[k]);
-        text96(g, brush, font_foot, format_left, does[k], x, y, w + 4, 18, bt->ink3);
-        x += w + 12;
+    {   // the hints in a row; a longer language (English) draws them a little smaller to stay inside the card
+        GpFont *foot = font_foot, *own = NULL;
+        double need = 0, room = ITEM_W - 8;
+        for (k = 0; k < 3; ++k) need += text_width96(g, font_foot, keys[k]) + 6 + 4 + text_width96(g, font_foot, does[k]) + (k < 2 ? 12 : 0);
+        if (need > room && bubble_family) {
+            double f = room / need;
+            if (f < 0.7) f = 0.7;
+            if (GdipCreateFont(bubble_family, pxf(12) * (REAL)f, FontStyleRegular, UnitPixel, &own) == Ok) foot = own;
+        }
+        for (k = 0; k < 3; ++k) {
+            double w = text_width96(g, foot, keys[k]) + 6;
+            stroke96(g, x, y + 1, x + w, y + 17, 4, 1, fade(bt->ink3, 0.5));
+            text96(g, brush, foot, format_center, keys[k], x, y + 1, w, 16, bt->ink2);
+            x += w + 4;
+            w = text_width96(g, foot, does[k]);
+            text96(g, brush, foot, format_left, does[k], x, y, w + 4, 18, bt->ink3);
+            x += w + 12;
+        }
+        if (own) GdipDeleteFont(own);
     }
 }
 
@@ -2096,7 +2134,7 @@ static void draw_row(GpGraphics *g, GpSolidFill *brush, int i, double glow)
             if (item == lit_item) lit_overlay(g, brush, b.left, b.top, b.right, b.bottom, 8, k == 2 ? bt->bad_soft : bt->press, glow);
             if (pressed) fill96(g, brush, b.left, b.top, b.right, b.bottom, 8, k == 2 ? bt->bad_soft : bt->acc_soft);
             if (focus_visible && item == focus_item) stroke96(g, b.left, b.top, b.right, b.bottom, 8, bt->hc ? 3 : 2, bt->acc);
-            text96(g, brush, font_button, format_center, k == 0 ? L"편집" : k == 1 ? (pinned ? L"고정 해제" : L"고정") : L"삭제",
+            text96_fit(g, brush, font_button, format_center, k == 0 ? TX(T_B_ROW_EDIT) : k == 1 ? (pinned ? TX(T_B_UNPIN) : TX(T_B_PIN)) : TX(T_B_ROW_DELETE),
                    b.left + 2, b.top, b.right - b.left - 4, b.bottom - b.top, ink);
         }
         return;
@@ -2156,7 +2194,17 @@ static void draw_bubble(void)
     GdipFillPath(g, (GpBrush *)brush, card);
     if (GdipCreatePen1(bt->line, pxf(bt->hc ? 2 : 1), UnitPixel, &pen) == Ok) GdipDrawPath(g, pen, card);
 
-    text96(g, brush, font_title, format_left, L"바로가기", ITEM_X + 6, CARD_Y + 9, 90, 30, bt->ink);
+    {   // the title takes the header's room the right-hand text leaves (English and Japanese titles run longer)
+        double title_w = 90, right_w = 0;
+        WCHAR fh[24];
+        if (!(filter_len || comp[0])) {
+            if (engage_focus_text(fh, 24)) right_w = text_width96(g, font_small, fh) + 10;
+            else if (g_cfg.module_weather && g_cfg.weather_line && weather_text[0]) right_w = (text_width96(g, font_small, weather_text) > 112 ? 112 : text_width96(g, font_small, weather_text)) + 10;
+            else if (base_count > 3) right_w = 96;
+            if (ITEM_W - 12 - right_w > title_w) title_w = ITEM_W - 12 - right_w;
+        }
+        text96_fit(g, brush, font_title, format_left, TX(T_B_SHORTCUTS), ITEM_X + 6, CARD_Y + 9, title_w, 30, bt->ink);
+    }
     if (filter_len || comp[0]) {   // what is typed: a search chip in the header (letters filter, Backspace edits, Esc clears)
         WCHAR shown[64];
         double w, x0 = ITEM_X + 100, textx = x0 + 24, room = ITEM_X + ITEM_W - textx - 8;
@@ -2176,7 +2224,7 @@ static void draw_bubble(void)
         if (w > 112) w = 112;
         text96(g, brush, font_small, format_left, weather_text, ITEM_X + ITEM_W - 6 - w - 2, CARD_Y + 9, w + 4, 30, bt->ink3);
     } else if (base_count > 3 && !(g_cfg.module_weather && g_cfg.weather_line && weather_text[0])) {   // the hint that typing searches
-        text96(g, brush, font_small, format_left, L"입력해서 찾기", ITEM_X + ITEM_W - 96, CARD_Y + 9, 96, 30, bt->ink3);
+        text96_fit(g, brush, font_small, format_left, TX(T_B_FILTER), ITEM_X + ITEM_W - 96, CARD_Y + 9, 96, 30, bt->ink3);
     }
     if (row_count) {
         int view = list_height();
@@ -2217,16 +2265,16 @@ static void draw_bubble(void)
         fill96(g, brush, ITEM_X, LIST_Y, ITEM_X + ITEM_W, LIST_Y + h, 12, bt->surface2);
         if (bt->hc) stroke96(g, ITEM_X, LIST_Y, ITEM_X + ITEM_W, LIST_Y + h, 12, 1, bt->line);
         if (h >= EMPTY_H) {
-            text96(g, brush, font_strong, format_center, L"찾는 바로가기가 없어요", ITEM_X, LIST_Y + 9, ITEM_W, 22, bt->ink);
-            text96(g, brush, font_small, format_center, L"Backspace로 지우거나 Esc를 눌러 보세요", ITEM_X, LIST_Y + 31, ITEM_W, 20, bt->ink2);
+            text96_fit(g, brush, font_strong, format_center, TX(T_B_NO_MATCH), ITEM_X, LIST_Y + 9, ITEM_W, 22, bt->ink);
+            text96_fit(g, brush, font_small, format_center, TX(T_B_NO_MATCH_HINT), ITEM_X, LIST_Y + 31, ITEM_W, 20, bt->ink2);
         } else {
-            text96(g, brush, font_small, format_center, L"찾는 바로가기가 없어요", ITEM_X, LIST_Y, ITEM_W, h, bt->ink);
+            text96_fit(g, brush, font_small, format_center, TX(T_B_NO_MATCH), ITEM_X, LIST_Y, ITEM_W, h, bt->ink);
         }
     } else {   // nothing to list yet
         fill96(g, brush, ITEM_X, LIST_Y, ITEM_X + ITEM_W, LIST_Y + EMPTY_H, 12, bt->surface2);
         if (bt->hc) stroke96(g, ITEM_X, LIST_Y, ITEM_X + ITEM_W, LIST_Y + EMPTY_H, 12, 1, bt->line);
-        text96(g, brush, font_strong, format_center, L"아직 바로가기가 없어요", ITEM_X, LIST_Y + 9, ITEM_W, 22, bt->ink);
-        text96(g, brush, font_small, format_center, L"바로가기 편집에서 추가해 보세요", ITEM_X, LIST_Y + 31, ITEM_W, 20,
+        text96_fit(g, brush, font_strong, format_center, TX(T_B_EMPTY), ITEM_X, LIST_Y + 9, ITEM_W, 22, bt->ink);
+        text96_fit(g, brush, font_small, format_center, TX(T_B_EMPTY_HINT), ITEM_X, LIST_Y + 31, ITEM_W, 20,
                bt->ink2);
     }
     GdipSetSolidFillColor(brush, bt->line);
@@ -2487,11 +2535,11 @@ static void draw_note(void)
                 text96(g, brush, font_small, format_center, note_button, b.left, b.top, b.right - b.left, b.bottom - b.top, bt->acc_ink);
             }
         }
-        text96(g, brush, font_small, format_center, L"\xB2EB\xAE30", right - 6 - 46, CARD_Y + 72, 46, 22, bt->ink3);   // 닫기
+        text96_fit(g, brush, font_small, format_center, TX(T_CLOSE), right - 6 - 46, CARD_Y + 72, 46, 22, bt->ink3);   // 닫기
     } else {
         if (note_hover) fill96(g, brush, right - 6 - 46, CARD_Y + 8, right - 6, CARD_Y + 30, 8, bt->surface2);
         text96(g, brush, font_strong, format_left, note_when, ITEM_X + 6, CARD_Y + 8, 140, 22, bt->acc);
-        text96(g, brush, font_small, format_center, L"\xB2EB\xAE30", right - 6 - 46, CARD_Y + 8, 46, 22, bt->ink3);   // 닫기
+        text96_fit(g, brush, font_small, format_center, TX(T_CLOSE), right - 6 - 46, CARD_Y + 8, 46, 22, bt->ink3);   // 닫기
         if (note_kind == SECRETARY_CARD_NOTE)
             text96(g, brush, font_row, format_wrap, note_title, ITEM_X + 6, CARD_Y + 32, ITEM_W - 12, 40, bt->ink);
         else
@@ -2892,7 +2940,7 @@ static void add_current_page(void)
     if (!page_browser || !IsWindow(page_browser)) return;
     page_request = ++next_browser_request;
     if (!uia_read_browser_page(page_browser, page_request))
-        tray_balloon(L"Desktop secretary", L"Could not read the page.");
+        tray_balloon(TX(T_SEC_TITLE), TX(T_SEC_READ_FAIL));
 }
 
 static void run_bubble_action(int action)
@@ -2911,7 +2959,7 @@ static void run_bubble_action(int action)
         break;
     case BUBBLE_ROAM:
         if (secretary_save_setting(-1, NULL, !g_cfg.secretary_roam)) app_config_written();
-        else tray_balloon(L"Desktop secretary", L"Could not save the roaming setting.");
+        else tray_balloon(TX(T_SEC_TITLE), TX(T_SEC_ROAM_SAVE_FAIL));
         break;
     case BUBBLE_FEED:
         aimon_feed();
@@ -3010,7 +3058,7 @@ static void launch_error(const WCHAR *message)
     launch.exe = NULL;
     launch.looking = FALSE;
     app_log(L"secretary: %ls", message);
-    tray_balloon(L"Desktop secretary", message);
+    tray_balloon(TX(T_SEC_TITLE), message);
 }
 
 static BOOL read_registry(HKEY root, const WCHAR *subkey, const WCHAR *value,
@@ -3066,7 +3114,7 @@ static void open_browser_url(DWORD now)
     app_log(L"secretary: opening a browser tab");
     _snwprintf(command, sizeof(command) / sizeof(*command), L"\"%ls\"", launch.url);
     result = ShellExecuteW(NULL, L"open", launch.browser_path, command, NULL, SW_SHOWNORMAL);
-    if ((INT_PTR)result <= 32) launch_error(L"Windows could not open this shortcut.");
+    if ((INT_PTR)result <= 32) launch_error(TX(T_SEC_OPEN_FAIL));
 }
 
 static void start_target(const WCHAR *target, DWORD now)
@@ -3083,14 +3131,14 @@ static void start_target(const WCHAR *target, DWORD now)
         if (app_window(foreground, launch.exe)) return;
         result = ShellExecuteW(NULL, L"open", L"shell:AppsFolder\\Claude_pzs8sxrjxfjjc!Claude",
                                NULL, NULL, SW_SHOWNORMAL);
-        if ((INT_PTR)result <= 32) launch_error(L"Windows could not open Claude.");
+        if ((INT_PTR)result <= 32) launch_error(TX(T_SEC_CLAUDE_FAIL));
         return;
     }
     launch.exe = app_window(foreground, L"msedge.exe") ? L"msedge.exe" : L"chrome.exe";
     if (!browser_path(launch.exe, launch.browser_path)) {
         launch.exe = L"msedge.exe";
         if (!browser_path(launch.exe, launch.browser_path)) {
-            launch_error(L"Install Chrome or Edge for web shortcuts.");
+            launch_error(TX(T_SEC_NEED_BROWSER));
             return;
         }
     }
@@ -3172,14 +3220,14 @@ void secretary_page_result(UINT request, BrowserPage *page)
     }
     page_request = 0;
     if (!page) {
-        tray_balloon(L"Desktop secretary", L"This page cannot be a shortcut.");
+        tray_balloon(TX(T_SEC_TITLE), TX(T_SEC_NOT_SHORTCUT));
         return;
     }
     for (i = 0; i < SECRETARY_SLOTS; ++i) {
         if (_wcsicmp(g_cfg.secretary_shortcuts[i].target, page->url) == 0) {
-            _snwprintf(message, 200, L"This page is already shortcut %d.", i + 1);
+            _snwprintf(message, 200, TX(T_SEC_PAGE_DUP), i + 1);
             message[199] = 0;
-            tray_balloon(L"Desktop secretary", message);
+            tray_balloon(TX(T_SEC_TITLE), message);
             free(page);
             return;
         }
@@ -3189,12 +3237,12 @@ void secretary_page_result(UINT request, BrowserPage *page)
     lstrcpynW(entry.target, page->url, SECRETARY_TARGET_MAX);
     slot = free_slot();
     if (slot < 0 || !secretary_save_setting(slot, &entry, 0)) {
-        tray_balloon(L"Desktop secretary", L"Could not add the shortcut.");
+        tray_balloon(TX(T_SEC_TITLE), TX(T_SEC_ADD_FAIL));
     } else {
         app_config_written();
-        _snwprintf(message, 200, L"Added \"%ls\" as shortcut %d.", entry.label, slot + 1);
+        _snwprintf(message, 200, TX(T_SEC_ADDED), entry.label, slot + 1);
         message[199] = 0;
-        tray_balloon(L"Desktop secretary", message);
+        tray_balloon(TX(T_SEC_TITLE), message);
     }
     free(page);
 }
@@ -3290,15 +3338,15 @@ static HRESULT STDMETHODCALLTYPE drop_drop(IDropTarget *self, IDataObject *data,
     *effect = DROPEFFECT_NONE;
     drop_ok = FALSE;
     if (!drop_link(data, url, SECRETARY_TARGET_MAX, &file_only)) {
-        tray_balloon(L"Desktop secretary", file_only ? L"Shortcuts are web addresses (and Claude), not files. Drop a link."
-                                                      : L"Drop a web address (a link) to make a shortcut.");
+        tray_balloon(TX(T_SEC_TITLE), file_only ? TX(T_SEC_FILE_ONLY)
+                                                      : TX(T_SEC_DROP_LINK));
         return S_OK;
     }
     for (i = 0; i < SECRETARY_SLOTS; ++i)
         if (_wcsicmp(g_cfg.secretary_shortcuts[i].target, url) == 0) {
-            _snwprintf(message, 200, L"This link is already shortcut %d.", i + 1);
+            _snwprintf(message, 200, TX(T_SEC_LINK_DUP), i + 1);
             message[199] = 0;
-            tray_balloon(L"Desktop secretary", message);
+            tray_balloon(TX(T_SEC_TITLE), message);
             return S_OK;
         }
     ZeroMemory(&page, sizeof(page));
@@ -3308,18 +3356,18 @@ static HRESULT STDMETHODCALLTYPE drop_drop(IDropTarget *self, IDataObject *data,
     lstrcpynW(entry.target, url, SECRETARY_TARGET_MAX);
     slot = free_slot();
     if (slot < 0) {
-        tray_balloon(L"Desktop secretary", L"All shortcut slots are full.");
+        tray_balloon(TX(T_SEC_TITLE), TX(T_SEC_FULL));
         return S_OK;
     }
     if (!secretary_shortcut_valid(&entry) || !secretary_save_setting(slot, &entry, 0)) {
-        tray_balloon(L"Desktop secretary", L"Could not add the shortcut.");
+        tray_balloon(TX(T_SEC_TITLE), TX(T_SEC_ADD_FAIL));
         return S_OK;
     }
     app_config_written();
     bubble_sound(TONE_TAP);
-    _snwprintf(message, 200, L"Added \"%ls\" as shortcut %d.", entry.label, slot + 1);
+    _snwprintf(message, 200, TX(T_SEC_ADDED), entry.label, slot + 1);
     message[199] = 0;
-    tray_balloon(L"Desktop secretary", message);
+    tray_balloon(TX(T_SEC_TITLE), message);
     *effect = DROPEFFECT_LINK;
     return S_OK;
 }
@@ -3354,8 +3402,8 @@ static void finish_launch(DWORD now)
     }
     foreground = GetForegroundWindow();
     if (now - launch.began >= 10000 || (launch.sent && now - launch.sent >= 2500)) {
-        launch_error(web ? L"The browser window did not maximize."
-                         : L"The shortcut did not enter full screen. Try F11 in the opened window.");
+        launch_error(web ? TX(T_SEC_NO_MAX)
+                         : TX(T_SEC_NO_FULL));
         return;
     }
     if (!launch.target) {
@@ -4589,7 +4637,7 @@ static void delete_slot(int slot)
     undo_pin = slotmeta_pinned(slot);
     undo_uses = slotmeta_uses(slot);
     if (!secretary_save_setting(slot, &empty, 0)) {
-        tray_balloon(L"Desktop secretary", L"Could not delete the shortcut.");
+        tray_balloon(TX(T_SEC_TITLE), TX(T_SEC_DEL_FAIL));
         return;
     }
     slotmeta_set(slot, FALSE, 0);
@@ -4666,7 +4714,7 @@ static void quick_action(int q)
         tray_set_size(q - Q_SIZE1 + 1);
         return;
     }
-    if (!ok) tray_balloon(L"Desktop secretary", L"Could not save the setting.");
+    if (!ok) tray_balloon(TX(T_SEC_TITLE), TX(T_SEC_SAVE_FAIL));
     if (opened) bubble_redraw();
 }
 
@@ -5409,7 +5457,7 @@ void secretary_config_changed(void)
     return;
 fail:
     secretary_shutdown();
-    launch_error(L"Could not show the desktop secretary. Check the image or sprite sheet in [secretary].");
+    launch_error(TX(T_SEC_NO_SHOW));
 }
 
 void secretary_init(void)

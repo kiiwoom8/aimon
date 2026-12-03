@@ -6,6 +6,7 @@
 // button). Aimon works only with a Google account (2026-11-30: the 6-digit link codes are gone). Network calls run
 // in aimon_net.c's workers.
 #include "common.h"
+#include "aimon_text.h"
 #include <wchar.h>
 
 #define PAIR_CLASS L"AimonPairWindow"
@@ -32,8 +33,8 @@ static void set_buttons(void)
 {
     BOOL signed_in = aimon_signed_in();
     if (!login_btn) return;
-    SetWindowTextW(login_btn, aimon_login_running() ? L"브라우저에서 로그인 중..."
-                              : signed_in ? L"다른 Google 계정으로 바꾸기" : L"Google 계정으로 로그인");
+    SetWindowTextW(login_btn, aimon_login_running() ? TX(T_P_LOGIN_RUNNING)
+                              : signed_in ? TX(T_P_LOGIN_SWITCH) : TX(T_P_LOGIN));
     EnableWindow(login_btn, !aimon_login_running());
     EnableWindow(web_btn, signed_in);
     EnableWindow(shop_btn, signed_in);
@@ -55,22 +56,21 @@ static LRESULT CALLBACK pair_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         lf.lfHeight = -px(17);
         lf.lfWeight = FW_BOLD;
         mid_font = CreateFontIndirectW(&lf);
-        control(hwnd, L"STATIC", L"Google 계정", 0, 0, 20, 14, 400, 22, font);
-        who_text = control(hwnd, L"STATIC", L"서버에서 읽는 중...", SS_ENDELLIPSIS, PAIR_WHO, 20, 36, 400, 26, mid_font);
+        control(hwnd, L"STATIC", TX(T_P_GOOGLE), 0, 0, 20, 14, 400, 22, font);
+        who_text = control(hwnd, L"STATIC", TX(T_P_READING), SS_ENDELLIPSIS, PAIR_WHO, 20, 36, 400, 26, mid_font);
         exp_text = control(hwnd, L"STATIC", L"", 0, PAIR_EXP, 20, 64, 400, 22, font);
         dev_list = control(hwnd, L"LISTBOX", L"", WS_VSCROLL | LBS_NOSEL | LBS_NOINTEGRALHEIGHT, PAIR_LIST,
                            20, 90, 400, 92, font);
         login_btn = control(hwnd, L"BUTTON", L"", WS_TABSTOP | BS_DEFPUSHBUTTON, PAIR_LOGIN, 20, 190, 250, 30, font);
-        control(hwnd, L"BUTTON", L"새로고침", WS_TABSTOP | BS_PUSHBUTTON, PAIR_REFRESH, 330, 190, 90, 30, font);
-        summon_btn = control(hwnd, L"BUTTON", L"이 PC로 소환", WS_TABSTOP | BS_PUSHBUTTON, PAIR_SUMMON, 20, 228, 128, 30, font);
-        web_btn = control(hwnd, L"BUTTON", L"아이몬 웹 열기", WS_TABSTOP | BS_PUSHBUTTON, PAIR_WEB, 156, 228, 128, 30, font);
-        shop_btn = control(hwnd, L"BUTTON", L"상점", WS_TABSTOP | BS_PUSHBUTTON, PAIR_SHOP, 292, 228, 128, 30, font);
+        control(hwnd, L"BUTTON", TX(T_P_REFRESH), WS_TABSTOP | BS_PUSHBUTTON, PAIR_REFRESH, 330, 190, 90, 30, font);
+        summon_btn = control(hwnd, L"BUTTON", TX(T_P_SUMMON), WS_TABSTOP | BS_PUSHBUTTON, PAIR_SUMMON, 20, 228, 128, 30, font);
+        web_btn = control(hwnd, L"BUTTON", TX(T_P_WEB), WS_TABSTOP | BS_PUSHBUTTON, PAIR_WEB, 156, 228, 128, 30, font);
+        shop_btn = control(hwnd, L"BUTTON", TX(T_P_SHOP), WS_TABSTOP | BS_PUSHBUTTON, PAIR_SHOP, 292, 228, 128, 30, font);
         control(hwnd, L"STATIC",
-                L"아이몬은 Google 계정으로만 써요. 같은 계정으로 로그인한 PC와 폰이 펫, EXP, 바로가기를 함께 쓰고, "
-                L"펫은 한 번에 한 화면에만 나타나요. 로그인하기 전에는 펫이 나오지 않아요.",
+                TX(T_P_INFO),
                 0, 0, 20, 268, 400, 58, font);
         status_text = control(hwnd, L"STATIC", L"", 0, PAIR_STATUS, 20, 330, 400, 40, font);
-        control(hwnd, L"BUTTON", L"닫기", WS_TABSTOP | BS_PUSHBUTTON, IDCANCEL, 340, 374, 80, 28, font);
+        control(hwnd, L"BUTTON", TX(T_P_CLOSE), WS_TABSTOP | BS_PUSHBUTTON, IDCANCEL, 340, 374, 80, 28, font);
         set_buttons();
         SetTimer(hwnd, 1, 1000, NULL);
         return 0;
@@ -84,23 +84,23 @@ static LRESULT CALLBACK pair_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case PAIR_LOGIN:
             aimon_login_start();
             set_buttons();
-            SetWindowTextW(status_text, L"브라우저에서 Google 계정을 고르고 '연결'을 누르세요.");
+            SetWindowTextW(status_text, TX(T_P_PICK));
             return 0;
         case PAIR_REFRESH:
-            SetWindowTextW(who_text, L"서버에서 읽는 중...");
+            SetWindowTextW(who_text, TX(T_P_READING));
             aimon_who_refresh();
             return 0;
         case PAIR_WEB:
             aimon_web_open();
-            SetWindowTextW(status_text, L"아이몬 웹을 여는 중...");
+            SetWindowTextW(status_text, TX(T_P_OPENING_WEB));
             return 0;
         case PAIR_SHOP:   // the web page's shop (server/web.html), the same one the phone opens
             aimon_web_open_at("shop");
-            SetWindowTextW(status_text, L"아이몬 상점을 여는 중...");
+            SetWindowTextW(status_text, TX(T_P_OPENING_SHOP));
             return 0;
         case PAIR_SUMMON:
             tailmon_presence_summon();
-            SetWindowTextW(status_text, L"Tailmon을 이 PC로 부르는 중... 다른 화면에서 걸어 나간 뒤 들어와요.");
+            SetWindowTextW(status_text, TX(T_P_SUMMONING));
             return 0;
         case IDCANCEL:
             DestroyWindow(hwnd);
@@ -146,7 +146,7 @@ void aimon_pair_open(void)
     top = (mi.rcWork.top + mi.rcWork.bottom - h) / 2;
     if (top < mi.rcWork.top) top = mi.rcWork.top;
     pair_wnd = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT | WS_EX_TOPMOST, PAIR_CLASS,
-                               L"아이몬 계정", style, (mi.rcWork.left + mi.rcWork.right - w) / 2, top,
+                               TX(T_P_TITLE), style, (mi.rcWork.left + mi.rcWork.right - w) / 2, top,
                                w, h, g_main_wnd, NULL, g_hinst, NULL);
     if (!pair_wnd) return;
     ShowWindow(pair_wnd, SW_SHOW);
@@ -175,14 +175,14 @@ void aimon_pair_show_account(BOOL ok, const char *email, long long exp, long lon
     SendMessageW(dev_list, LB_RESETCONTENT, 0, 0);
     if (!ok) {
         BOOL none = why && strstr(why, "not registered");
-        SetWindowTextW(who_text, none ? L"로그인 전" : L"서버에 연결하지 못했어요");
-        SetWindowTextW(exp_text, none ? L"아래 버튼으로 Google 계정에 로그인하세요."
-                                      : L"인터넷 연결을 확인하고 '새로고침'을 누르세요.");
+        SetWindowTextW(who_text, none ? TX(T_P_NOT_SIGNED) : TX(T_P_NO_SERVER));
+        SetWindowTextW(exp_text, none ? TX(T_P_SIGN_BELOW)
+                                      : TX(T_P_CHECK_NET));
         return;
     }
     if (email && email[0]) set_utf8(who_text, email);
-    else SetWindowTextW(who_text, L"로그인 전 (Google 계정으로 로그인하세요)");
-    _snwprintf(text, 200, L"Tailmon EXP %I64d   ·   %I64d 코인   ·   기기 %d대", exp, coins, devices);
+    else SetWindowTextW(who_text, TX(T_P_NOT_SIGNED_LONG));
+    _snwprintf(text, 200, TX(T_P_EXP_LINE), exp, coins, devices);
     text[199] = 0;
     SetWindowTextW(exp_text, text);
     for (p = lines; p && *p;) {
