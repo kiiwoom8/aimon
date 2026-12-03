@@ -90,7 +90,7 @@ static void pump_notes(void)
 {
     int i;
     if (!g.queued || tailmon_social_visit_waiting() || secretary_note_shown() || secretary_bubble_open() || secretary_presence_hidden()) return;
-    secretary_note_show(g.queue[0].when, g.queue[0].text);
+    secretary_note_show(g.queue[0].when, g.queue[0].text, SECRETARY_NOTE_MS);
     for (i = 1; i < g.queued; ++i) g.queue[i - 1] = g.queue[i];
     --g.queued;
 }

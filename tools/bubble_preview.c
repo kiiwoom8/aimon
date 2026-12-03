@@ -145,8 +145,8 @@ static void note_shot(const WCHAR *folder, const WCHAR *name, BOOL dark, int kin
     bt = &theme_now;
     note_kind = kind;
     note_pic = NULL;
-    note_button_done = done;
-    note_hover = FALSE;
+    note_button_done = done; note_hover = FALSE;
+    note_life = SECRETARY_NOTE_ACTION_MS; note_rest = note_life * 2 / 3;   // the progress line, two thirds left
     if (kind == SECRETARY_CARD_VISIT) {
         lstrcpynW(note_when, L"놀러 왔어요", 24);
         lstrcpynW(note_title, L"마루의 보리", 128);

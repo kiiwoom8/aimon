@@ -103,6 +103,13 @@ final class PetBubble {
     private static final int CARD_X = 14, CARD_Y = 10, CARD_R = 16, TAIL_LEN = 12, TAIL_HALF = 10;
     private int W = 260, CARD_W = 232, ITEM_W = 220;   // widen with the text size (setTextSize), so no fixed label truncates
     private static final int ITEM_X = 20, ROW_H = 38, ROW_GAP = 2, BTN_H = 34, BTN_GAP = 4, EMPTY_H = 60;
+    /** How long a card stays (Kim 2026-12-04: "when achievement alert or other alert appears, it never closes until i click 닫기. set time
+     *  limit so after that close automatically"): a note (achievement, hint, a friend's note) NOTE_MS, a card with an action button (a
+     *  friend's visit with 손 흔들기, the 일정 알림 schedule card) NOTE_ACTION_MS. A touch of the card starts the time again; when it
+     *  runs out the card closes as a tap on it does (hideNote), so the owners in TailmonService see it gone. The PC's
+     *  SECRETARY_NOTE_MS / SECRETARY_NOTE_ACTION_MS (common.h) are the same two numbers. */
+    static final long NOTE_MS = 8000, NOTE_ACTION_MS = 20000;
+    private static final long NOTE_BEAT_MS = 100;
     private static final int SHADOW_PAD = 18, CARD_BOTTOM_PAD = 14, OPEN_MS = 200, CLOSE_MS = 130, ROWS_SHOWN = 8;
     private static final int QUICK_ROW_H = 30, QUICK_LABEL_W = 40, UNDO_MS = 8000;
     private static final int TONE_OPEN = 0, TONE_CLOSE = 1, TONE_TAP = 2;
@@ -149,6 +156,7 @@ final class PetBubble {
     private ImageView notePic;
     private int noteKind;   // 0 the schedule card, 1 a friend's visit, 2 a friend's note (Social)
     private boolean noteAttached, noteLeft;
+    private long noteLife, noteRest, noteLast;   // ms: how long this card stays, what is left, the last beat (uptime)
     private boolean open, attached, left;
     private long closedAt;
     private ValueAnimator anim;
@@ -357,15 +365,46 @@ final class PetBubble {
 
     boolean noteShown() { return noteAttached; }
 
-    /** The card beside her: `when` ("10분 뒤"), `title`; with the same text it only stays, with new text it is redrawn in
-     *  place. pet: her window on the screen; work: the screen without system bars. A tap on it dismisses it. */
-    void showNote(Rect pet, Rect work, String when, String title) {
+    /* the card's time: a thin accent line along its bottom edge shrinks with it; a touch of the card starts it again */
+    private void noteArm(long life) {
+        noteLife = noteRest = life;
+        noteLast = SystemClock.uptimeMillis();
+        MAIN.removeCallbacks(noteBeat);
+        if (note != null) note.setLife(1f);
+        MAIN.postDelayed(noteBeat, NOTE_BEAT_MS);
+    }
+
+    private void noteTouched() {
+        if (!noteAttached || noteLife <= 0) return;
+        noteRest = noteLife;
+        noteLast = SystemClock.uptimeMillis();
+        if (note != null) note.setLife(1f);
+    }
+
+    private final Runnable noteBeat = new Runnable() {
+        @Override public void run() {
+            if (!noteAttached || note == null) return;
+            long now = SystemClock.uptimeMillis();
+            noteRest -= Math.min(now - noteLast, 500);   // a stalled main thread does not eat the whole time
+            noteLast = now;
+            if (noteRest <= 0) { hideNote(); return; }
+            note.setLife((float) noteRest / noteLife);
+            MAIN.postDelayed(this, NOTE_BEAT_MS);
+        }
+    };
+
+    /** The card beside her: `when` ("10분 뒤"), `title`, staying lifeMs; with the same text it only stays, with new text it is
+     *  redrawn in place. pet: her window on the screen; work: the screen without system bars. A tap on it dismisses it, and so
+     *  does its time. */
+    void showNote(Rect pet, Rect work, String when, String title, long lifeMs) {
         if (open) return;   // the bubble is on screen
         if (noteAttached && noteKind != 0) hideNote();   // the schedule card replaces a friend's card
         if (noteAttached && noteWhen.getText().toString().equals(when) && noteTitle.getText().toString().equals(title)) return;
         if (noteAttached) {   // the minutes count down in place
+            boolean other = !noteTitle.getText().toString().equals(title);   // another card: its own time
             noteWhen.setText(when);
             noteTitle.setText(title);
+            if (other) noteArm(lifeMs);
             return;
         }
         boolean night = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
@@ -438,6 +477,8 @@ final class PetBubble {
             return;
         }
         noteAttached = true;
+        note.touched = this::noteTouched;
+        noteArm(lifeMs);
         final Card target = note;
         target.setPivotX(px(noteLeft ? CARD_X + CARD_W + TAIL_LEN : CARD_X - TAIL_LEN));
         target.setPivotY(target.tailY * d);
@@ -585,6 +626,8 @@ final class PetBubble {
             return;
         }
         noteAttached = true;
+        note.touched = this::noteTouched;
+        noteArm(kind == 1 ? NOTE_ACTION_MS : NOTE_MS);
         final Card target = note;
         target.setPivotX(px(noteLeft ? CARD_X + CARD_W + TAIL_LEN : CARD_X - TAIL_LEN));
         target.setPivotY(target.tailY * d);
@@ -621,6 +664,7 @@ final class PetBubble {
     void hideNote() {
         if (!noteAttached) return;
         noteAttached = false;
+        MAIN.removeCallbacks(noteBeat);
         final Card gone = note;
         note = null;
         noteSub = null;
@@ -1117,6 +1161,9 @@ final class PetBubble {
     /* the card: a soft shadow, the 1 dp border and 16 dp corners, the tail pointing at her, one outline */
     private final class Card extends LinearLayout {
         float tailY = 45;
+        Runnable touched;                    // a note card: a touch starts its time again
+        private float life = -1;             // a note card: the part of its time left (0-1); -1 = no line
+        private final Paint bar = new Paint(Paint.ANTI_ALIAS_FLAG);
         private boolean bubbleLeft;
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint border = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1145,6 +1192,16 @@ final class PetBubble {
                 return true;
             }
             return super.dispatchKeyEvent(e);
+        }
+
+        @Override public boolean dispatchTouchEvent(MotionEvent e) {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN && touched != null) touched.run();
+            return super.dispatchTouchEvent(e);
+        }
+
+        void setLife(float left) {
+            life = left;
+            invalidate();
         }
 
         void setSide(boolean leftOfHer) {
@@ -1189,6 +1246,11 @@ final class PetBubble {
             border.setColor(t.line);
             border.setStrokeWidth(Math.max(1, px(1)));
             canvas.drawPath(outline, border);
+            if (life >= 0) {   // the time left of a note card: a thin accent line along the bottom edge (secretary.c draw_note)
+                bar.setColor(t.acc);
+                float x0 = px(ITEM_X + 6), y1 = b - px(4);
+                canvas.drawRoundRect(x0, y1 - px(2), x0 + px(ITEM_W - 12) * life, y1, px(1), px(1), bar);
+            }
         }
     }
 }

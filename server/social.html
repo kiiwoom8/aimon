@@ -332,6 +332,23 @@ document.addEventListener('click', function (e) {
   else if (d.soAck) { b.disabled = true; call('noteAck', [d.soAck], function () { socialLoad(true); }, function () { b.disabled = false; }); }
 });
 
+/* A friend's note closes itself (Kim 2026-12-04: "when achievement alert or other alert appears, it never closes until i click 닫기. set
+   time limit so after that close automatically"): after SO_NOTE_MS on screen it is closed as its 닫기 button closes it (the button is
+   pressed, so the note is acknowledged the same way). The time runs while the note can be seen and read: the tab is shown, the pointer
+   is not over the note and the focus is not in it. A visit with its 손 흔들기 button is not a note and stays until it ends. */
+var SO_NOTE_MS = 8000, soNoteSeen = {};
+setInterval(function () {
+  var seen = {};
+  document.querySelectorAll('#soNewsList [data-so-ack]').forEach(function (b) {
+    var id = b.dataset.soAck, row = b.closest('.so-news');
+    seen[id] = soNoteSeen[id] || 0;
+    if (document.hidden || !b.offsetParent || b.disabled || (row && (row.matches(':hover') || row.contains(document.activeElement)))) return;
+    seen[id] += 1000;
+    if (seen[id] >= SO_NOTE_MS) b.click();
+  });
+  soNoteSeen = seen;
+}, 1000);
+
 function giftAsk(fid) {
   if (!so) return;
   var max = Math.min(3, so.giftsLeft, so.food);

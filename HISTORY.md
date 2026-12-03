@@ -3976,6 +3976,40 @@ Damkong's head turns the body's way, so Damkong is unchanged.
   sheet's faces before cutting it: the template's head rule did not stop two of 26 sheets turning the face. And a
   metric that passed can rest on a flaw: the old walk's loop seam passed only because its twisted head moved.
 
+### 집중 removed, 아이몬 메뉴, cards close by themselves (2026-12-04)
+
+Three requests of Kim's in one go. "remove 집중 from aimon entirely. i don't know the usefulness of this"; "remove 아이몬 계정
+from bubble chat. it's duplicate to 아이몬 웹. also, change the name from 아이몬 웹 to 아이몬 메뉴"; "when achievement alert or
+other alert appears, it never closes until i click 닫기. set time limit so after that close automatically".
+- **집중 gone** (the day-old focus sessions): the bubble item, header and tray timer, `focus_mood`, `focus_min`, the pet key
+  `focus` (`zsync.c` has 10 pet keys again), `tm_core_set_focus` and its weights with the JNI call, `PetBubble` kind and header timer,
+  the `TailmonService` section, the server's `focusStart` / `focusStop` / `focusDone` in both APIs, the `focus` document, the pet
+  setting, `rateLimit_` kind `focus`, `status.engage.focus`, the four focus achievements (14 left), the web page's 집중 card and 설정
+  row, every string in the three languages; the hint and achievement cards stay. Old traces stay harmless: a PC from before still
+  `put`s `pet` with `focus` (`petKeep_` drops it, the put succeeds), an old `vim.ini` line `focus_min` is ignored without a warning,
+  an old registry base record of the pet keys (the focus minutes sat before `lang`) is read by value (a number above 3 where the
+  language goes is the focus minutes), a stored achievement id that no longer exists is skipped in `achvDoc_` / pending / list,
+  and old clients calling `focusStart` get the normal `not_found: no function` answer.
+- **Bubble:** 아이몬 계정 left it on both platforms (the tray's account window stays); the odd last button still spans the row.
+  Every user-visible 아이몬 웹 is 아이몬 메뉴 now (English "Aimon menu", Japanese "アイモンメニュー", particles fixed): bubble,
+  tray, widget, pair window, balloons, phone strings, web page, agenda pages, status page, store listing, ini comments.
+  Code comments may still say "web page".
+- **Cards close by themselves:** a note (achievement, hint, friend's note) after 8 s, a card with a button (visit, schedule) after
+  20 s; named constants `SECRETARY_NOTE_MS` / `SECRETARY_NOTE_ACTION_MS` (`common.h`) and `PetBubble.NOTE_MS` /
+  `NOTE_ACTION_MS`. The PC counts only while she and the card are on screen and stops while the pointer is over the card; the phone
+  starts again on a touch. A thin accent line along the bottom edge shrinks. The end is `secretary_note_hide()` / `hideNote()`, what
+  a click does, so the owners (`social_ui`, the agenda card, the engage queue) see the card gone: visit not shown again, `socialAck`,
+  the next card. The phone's old 14 s engage-only timer (`engNoteAt`) went. The page's 친구 tab presses a note's 닫기 after 8 s
+  on screen (not while hovered, focused or the tab is hidden).
+- **Checked:** every `tools/*_test.mjs` (engage 83 checks now covers the removed calls, an old `pet` put with `focus` and a stored
+  removed achievement; i18n 3,215); PC objects with `-Werror` (MinGW.org 6.3); `mingw32-make bubble-preview` (the odd five-button
+  list and the cards with the line looked at); the Android Java was read twice, not built (no compiler here; CI builds it).
+- Lesson: when a synced setting is removed, the documents and records written before it are still read by every older
+  build: drop the key where it is written (the server's put), read old records by what they hold, and skip stored ids that no
+  longer exist wherever a list is read. A bulk rename of a label must leave quoted requests alone (Kim's
+  words say 아이몬 웹) and so the comments and scripts that say "web page". A card that waits for 닫기 forever is a bug in the card:
+  its owners already watch "is it still shown", so closing by time needs no new message.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)

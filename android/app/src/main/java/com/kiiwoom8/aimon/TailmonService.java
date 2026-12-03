@@ -1570,7 +1570,7 @@ public class TailmonService extends Service {
             if (left < -5 * 60000L) { bubble.hideNote(); agCard = ""; return; }
             for (AgEvent e : agEvents) {
                 if (e.key().equals(agCard)) {
-                    bubble.showNote(petRect(), workArea(), agendaWhen(left, lead), e.title);   // same text: no redraw
+                    bubble.showNote(petRect(), workArea(), agendaWhen(left, lead), e.title, PetBubble.NOTE_ACTION_MS);   // same text: no redraw
                     break;
                 }
             }
@@ -1586,7 +1586,7 @@ public class TailmonService extends Service {
             agCardStart = e.start;
             agAck = e.key();
             agEventsDue = 0;   // tell the service now
-            bubble.showNote(petRect(), workArea(), agendaWhen(left, lead), e.title);
+            bubble.showNote(petRect(), workArea(), agendaWhen(left, lead), e.title, PetBubble.NOTE_ACTION_MS);
             break;
         }
     }
@@ -1877,8 +1877,8 @@ public class TailmonService extends Service {
        The server decides what was earned and whether the hint was shown: achvPending lists new achievements. This only asks
        and shows the cards beside her (the 일정 알림 card: PetBubble.showNote). */
 
-    private static final long ENGAGE_BEAT_MS = 1000, ACHV_POLL_MS = 45000, HINT_DELAY_MS = 6000, NOTE_SHOW_MS = 14000;
-    private long engSeen, engAchvNext, engNoteAt;
+    private static final long ENGAGE_BEAT_MS = 1000, ACHV_POLL_MS = 45000, HINT_DELAY_MS = 6000;
+    private long engSeen, engAchvNext;
     private boolean engTourAsked, engTourBusy, engAchvBusy;
     private String engDevice = "";
     private final java.util.ArrayList<String[]> engNotes = new java.util.ArrayList<>();
@@ -1952,15 +1952,10 @@ public class TailmonService extends Service {
             });
         }
         // one card at a time, beside her, when no other card is up and the bubble is closed (it is a menu)
-        if (engNoteAt != 0 && bubble.cardKind() > 0) engNoteAt = 0;   // a friend's card took the place: it is not this one's to hide
-        else if (engNoteAt != 0 && (!bubble.noteShown() || now - engNoteAt >= NOTE_SHOW_MS)) {
-            if (bubble.noteShown()) bubble.hideNote();
-            engNoteAt = 0;
-        }
-        if (engNoteAt == 0 && !engNotes.isEmpty() && agCard.isEmpty() && !soVisitWaiting() && !typing && !bubble.isOpen() && !bubble.noteShown()) {
+        // (the card closes itself: PetBubble.NOTE_MS, by touch or time)
+        if (!engNotes.isEmpty() && agCard.isEmpty() && !soVisitWaiting() && !typing && !bubble.isOpen() && !bubble.noteShown()) {
             String[] n = engNotes.remove(0);
-            bubble.showNote(petRect(), workArea(), n[0], n[1]);
-            if (bubble.noteShown()) engNoteAt = now;
+            bubble.showNote(petRect(), workArea(), n[0], n[1], PetBubble.NOTE_MS);
         }
     }
 

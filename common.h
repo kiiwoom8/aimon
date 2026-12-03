@@ -655,7 +655,14 @@ void secretary_presence_leave(BOOL teleport);       // teleport out (or vanish a
 void secretary_presence_arrive(const char *state_json, BOOL teleport); // teleport in or resume here
 int  secretary_presence_state(char *buf, int cap);      // length of a JSON object <= cap, 0 if none
 BOOL secretary_presence_hidden(void);           // she is hidden by a leave (or was never shown)
-void secretary_note_show(const WCHAR *when, const WCHAR *title); // 일정 알림: the card beside her ("10분 뒤", the title); same text = stays
+// How long a card stays (Kim 2026-12-04: "when achievement alert or other alert appears, it never closes until i click 닫기. set time
+// limit so after that close automatically"): a note (achievement, hint, a friend's note) closes after SECRETARY_NOTE_MS, a card with
+// an action button (a friend's visit with 손 흔들기, the 일정 알림 schedule card) after SECRETARY_NOTE_ACTION_MS. The countdown
+// pauses while the pointer is over the card; closing by time is closing by 닫기 (the owners see the card gone). The phone's
+// PetBubble.NOTE_MS / NOTE_ACTION_MS are the same two numbers.
+#define SECRETARY_NOTE_MS         8000
+#define SECRETARY_NOTE_ACTION_MS  20000
+void secretary_note_show(const WCHAR *when, const WCHAR *title, int life_ms); // the card beside her ("10분 뒤", the title); same card = stays, its countdown goes on
 void secretary_note_hide(void);                 // the card goes (dismissed, or the module is off)
 BOOL secretary_save_lang(int lang);                 // writes [secretary] lang (0 auto, 1 ko, 2 en, 3 ja)
 
@@ -666,7 +673,7 @@ void engage_stop(void);                           // at quit
 void engage_on_timer(void);                       // ENGAGE_TIMER
 void engage_on_result(int op, BOOL ok, const char *json);   // aimon_net.c: an answer of aimon_engage_call
 void engage_identity_changed(void);               // this PC signed in again or into another account
-BOOL secretary_note_shown(void);                // the card is up (a click dismisses it)
+BOOL secretary_note_shown(void);                // the card is up (a click or its time dismisses it)
 // Friends (docs/SERVER.md "Friends, visits, gifts and ideas"): the same card for a friend's visiting pet (her still picture
 // from the public mirror, "<닉네임>의 <이름>이(가) 놀러 왔어요", a 손 흔들기 button) or a note from a friend; identical content only stays.
 enum { SECRETARY_CARD_VISIT = 1, SECRETARY_CARD_NOTE = 2 };

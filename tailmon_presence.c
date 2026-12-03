@@ -1501,7 +1501,7 @@ static void agenda_ui(void)
                         agenda_when(left, lead, when, 24);
                         MultiByteToWideChar(CP_UTF8, 0, ev[i].title, -1, title, 128);
                         title[127] = 0;
-                        secretary_note_show(when, title);   // same text: no redraw
+                        secretary_note_show(when, title, SECRETARY_NOTE_ACTION_MS);   // same text: no redraw
                         break;
                     }
                 }
@@ -1520,7 +1520,7 @@ static void agenda_ui(void)
             g_ag_shown_n = (g_ag_shown_n + 1) % TP_AG_SHOWN;
             snprintf(g_ag_card, sizeof(g_ag_card), "%s", key);
             g_ag_card_start = ev[i].start;
-            secretary_note_show(when, title);
+            secretary_note_show(when, title, SECRETARY_NOTE_ACTION_MS);
             EnterCriticalSection(&g_ag_cs);
             snprintf(g_ag.ack, sizeof(g_ag.ack), "%s", key);
             LeaveCriticalSection(&g_ag_cs);

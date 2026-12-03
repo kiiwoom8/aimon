@@ -2441,7 +2441,9 @@ static BOOL windows_dark(void)
 // a note from a friend (gift, wave, new friend; kind NOTE) shows its sentence over two lines. It has its own window (never
 // the shortcut bubble's: that one is a menu and the card must not take the keyboard), follows her while she walks, is
 // hidden while she is off screen, fades in, and goes away on a click anywhere on it (the button excepted). The minutes
-// count down in place.
+// count down in place. It closes by itself (SECRETARY_NOTE_MS / SECRETARY_NOTE_ACTION_MS, common.h): the countdown runs while
+// she and the card are on screen, stops while the pointer is over the card, and a thin accent line along the bottom edge
+// shrinks with it.
 #define NOTE_H 62            // the card's height, 96-dpi pixels (the window adds the shadow's room)
 #define NOTE_H_VISIT 100
 #define NOTE_H_NOTE 78
@@ -2461,6 +2463,9 @@ static DWORD note_tick;
 static POINT note_at, note_painted_at;
 static BYTE note_opacity;
 static UINT note_dpi;
+static int note_life, note_rest;            // ms: how long this card stays, and what is left of it
+static DWORD note_last;                     // the last frame the countdown ran
+static int note_prog = -1;                  // the line's length (of 64) as last drawn
 
 BOOL secretary_note_shown(void) { return note_on; }
 
@@ -2537,6 +2542,10 @@ static void draw_note(void)
         else
             text96(g, brush, font_row, format_left, note_title, ITEM_X + 6, CARD_Y + 32, ITEM_W - 12, 22, bt->ink);
     }
+    if (note_life > 0 && note_rest > 0) {   // the time left: a thin accent line along the bottom edge, shrinking from the right
+        double w = (ITEM_W - 12) * (double)note_rest / note_life;
+        fill96(g, brush, ITEM_X + 6, bottom - 4, ITEM_X + 6 + w, bottom - 2, 1, bt->acc);
+    }
 done:
     bubble_left = was_left;
     tail_y = was_tail;
@@ -2580,11 +2589,22 @@ static void note_open(BOOL redraw)
     if (redraw) draw_note();
 }
 
-// A card for an event ("10분 뒤", its title); with the same text it only stays. Another card replaces it.
-void secretary_note_show(const WCHAR *when, const WCHAR *title)
+// A new card starts its time (note_life ms); the same card with new text (the minutes counting down) keeps what is left.
+static void note_arm(int life_ms)
 {
+    note_life = note_rest = life_ms;
+    note_last = animation_now();
+    note_prog = -1;
+}
+
+// A card for an event ("10분 뒤", its title) or a note, living life_ms; with the same text it only stays. Another card replaces it.
+void secretary_note_show(const WCHAR *when, const WCHAR *title, int life_ms)
+{
+    BOOL fresh;
     if (!note || !pet) return;
     if (note_on && note_kind == 0 && wcscmp(note_when, when) == 0 && wcscmp(note_title, title) == 0) return;
+    fresh = !note_on || note_kind != 0 || wcscmp(note_title, title) != 0;
+    if (fresh) note_arm(life_ms);
     note_kind = 0;
     note_pic = NULL;
     lstrcpynW(note_when, when, 24);
@@ -2595,12 +2615,14 @@ void secretary_note_show(const WCHAR *when, const WCHAR *title)
 // A friend's visit or note. The same card (kind, texts, picture, button state) only stays; a changed text redraws in place.
 void secretary_card_show(const SecretaryCard *card)
 {
-    BOOL same;
+    BOOL same, fresh;
     if (!note || !pet || !card) return;
     same = note_on && note_kind == card->kind && wcscmp(note_when, card->when) == 0 && wcscmp(note_title, card->title) == 0 &&
            wcscmp(note_sub, card->sub) == 0 && wcscmp(note_button, card->button) == 0 &&
            note_button_done == card->button_done && strcmp(note_line, card->pic_line) == 0 && strcmp(note_form, card->pic_form) == 0;
     if (same) return;
+    fresh = !note_on || note_kind != card->kind || wcscmp(note_title, card->title) != 0;
+    if (fresh) note_arm(card->kind == SECRETARY_CARD_VISIT ? SECRETARY_NOTE_ACTION_MS : SECRETARY_NOTE_MS);
     if (!(note_on && note_kind == card->kind && strcmp(note_line, card->pic_line) == 0 && strcmp(note_form, card->pic_form) == 0))
         note_pic = NULL;
     note_kind = card->kind;
@@ -2623,7 +2645,17 @@ static void render_note(DWORD now)
     if (!note) return;
     if (!note_on || offscreen || presence_hidden || !IsWindowVisible(pet) || opened) {
         note_hide_window();
+        note_last = now;   // the time runs only while she and the card are on screen
         return;
+    }
+    {   // the card's time: stops while the pointer is over it; at the end it closes as 닫기 does
+        DWORD dt = now - note_last;
+        int prog;
+        note_last = now;
+        if (!note_hover) note_rest -= (int)(dt > 250 ? 250 : dt);
+        if (note_rest <= 0) { secretary_note_hide(); return; }
+        prog = (int)((long long)note_rest * 64 / (note_life > 0 ? note_life : 1));
+        if (prog != note_prog) { note_prog = prog; draw_note(); }
     }
     if (note_kind == SECRETARY_CARD_VISIT && !note_pic && note_line[0]) {   // her picture may have landed
         note_pic = petpic_for(note_line, note_form);

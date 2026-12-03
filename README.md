@@ -652,7 +652,7 @@ hotkey). The first time she is summoned a hint card says how
 the bubble works (once per account). Achievements (14, computed by the server, with small coin rewards) show as a note card
 beside her on the device that holds her and as a list on the web page; the web page also has an undo toast for shortcut,
 module and pet changes and a first-run tour (replayable from 설정) ([docs/SERVER.md](docs/SERVER.md) "Achievements and the
-first-run tour"). **밥 주기** gives the active Aimon one 밥 from the shop's stock (a balloon says what happened; it counts toward
+first-run tour"). Every card beside her closes by itself: a note after 8 seconds, a card with a button (a friend's visit, a schedule alert) after 20; the time stops while the pointer is over the card (on the phone a touch starts it again), and a thin line along its bottom edge shows what is left. **밥 주기** gives the active Aimon one 밥 from the shop's stock (a balloon says what happened; it counts toward
 a degenerated Aimon's recovery). **아이몬 종료** quits Aimon (her farewell first), as the tray's 종료. The buttons sit two to a row with their
 labels centred; an odd last one spans the row, so both columns end together. On Android, tapping her opens the same
 bubble with the same items (바로가기 편집, 이동 멈춤 / 자유 이동, 화면 녹화 / 녹화 중지, 밥 주기, 아이몬 메뉴,

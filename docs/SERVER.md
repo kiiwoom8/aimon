@@ -578,6 +578,16 @@ account id or an address) and never sends an amount, a pet, a level or a time. E
 
 ### The card beside the pet (PC and phone)
 
+**Every card closes by itself** (Kim 2026-12-04: "when achievement alert or other alert appears, it never closes until i click 닫기.
+set time limit so after that close automatically"): a note (achievement, hint, a friend's note) after 8 s, a card with an action
+button (a friend's visit with 손 흔들기, the 일정 알림 schedule card) after 20 s (PC `SECRETARY_NOTE_MS` /
+`SECRETARY_NOTE_ACTION_MS` in `common.h`, phone `PetBubble.NOTE_MS` / `NOTE_ACTION_MS`). The countdown runs while she and the card are
+on screen and stops while the pointer is over the card (PC); a touch of the card starts it again (phone). A thin accent line along the
+card's bottom edge shrinks with the time left. Closing by time is closing by 닫기: the card is gone, so `social_ui` / `social()` mark the
+visit seen and send `socialAck` for a note, the schedule card is not shown again for that event, and the next waiting card shows.
+The page's 친구 tab closes a friend's note after 8 s on screen the same way (its 닫기 button is pressed; paused while the pointer or
+focus is on the note or the tab is hidden); a visit there has its 손 흔들기 button and stays until it ends.
+
 The device that holds her asks `socialInbox` (`{now, visits, notes}`) about every 30 s (5 minutes after a failure, so an old server
 only costs one call; PC: `social_worker` and `social_ui` in `tailmon_presence.c`; phone: `TailmonService.social()`). A visit card is
 the bubble's note card (`secretary.c` `draw_note` kind `SECRETARY_CARD_VISIT`, `PetBubble.showCard`) with the visiting pet's **still
@@ -587,7 +597,7 @@ calls `socialWave` (the visitor's owner gets a note, once per visit) and turns q
 saved as `pet-<line>-<form>.png` in the PC's `icons` folder and as `petpics/<line>-<form>.png` on the phone, fetched off the UI
 thread; the line and form from the server pass `[a-z0-9_-]` before they reach a path or an address. It is not a second live pet. A
 note card (a gift, a wave, a new friend) shows the server's sentence over two lines; closing it sends `socialAck`. A tap anywhere
-else on a card closes it; a closed visit is not shown again here. All the cards (schedule, friend's visit, hint and achievement notes) use the one note window and never overlap: the schedule card goes first and replaces whatever is up, a waiting visit goes before the hint, focus and achievement notes (`tailmon_social_visit_waiting`, `soVisitWaiting()`), and a note waits while any card is up.
+else on a card closes it; a closed visit is not shown again here. All the cards (schedule, friend's visit, hint and achievement notes) use the one note window and never overlap: the schedule card goes first and replaces whatever is up, a waiting visit goes before the hint and achievement notes (`tailmon_social_visit_waiting`, `soVisitWaiting()`), and a note waits while any card is up.
 
 ### Privacy rules
 
