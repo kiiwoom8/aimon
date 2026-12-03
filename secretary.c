@@ -6,6 +6,9 @@
 #include <gdiplus.h>
 #include <ole2.h>
 #include <shellapi.h>
+#include <shlobj.h>
+#include <mmsystem.h>
+#include <wininet.h>
 #include <windowsx.h>
 #include <limits.h>
 #include <math.h>
@@ -14,6 +17,17 @@
 #include <string.h>
 #include <wchar.h>
 
+#ifndef SHGFP_TYPE_CURRENT
+#define SHGFP_TYPE_CURRENT 0
+#endif
+#ifndef LOAD_LIBRARY_SEARCH_SYSTEM32
+#define LOAD_LIBRARY_SEARCH_SYSTEM32 0x00000800
+#endif
+#ifndef WM_IME_STARTCOMPOSITION
+#define WM_IME_STARTCOMPOSITION 0x010D
+#define WM_IME_ENDCOMPOSITION 0x010E
+#define WM_IME_COMPOSITION 0x010F
+#endif
 #ifndef SPI_GETCLIENTAREAANIMATION
 #define SPI_GETCLIENTAREAANIMATION 0x1042
 #endif
@@ -24,6 +38,7 @@
 #define FALLBACK_FRAME_MS 16
 #define WM_SECRETARY_FRAME (WM_APP + 1)
 #define WM_SECRETARY_BUTTON (WM_APP + 2)
+#define WM_SECRETARY_ICON (WM_APP + 4)   // an icon thread saved a favicon
 #define WM_SECRETARY_PASS (WM_APP + 3)   // the movement thread is about to inject a wheel over her
 
 // Touch and pen reach her as pointer messages (Windows 8+); older MinGW headers lack them.
@@ -203,6 +218,7 @@ static BOOL measured;
 static BOOL bubble_shift_alone, bubble_shift_first;
 static DWORD bubble_shift_down_at, bubble_shift_up_at;
 static int pending_slot = -1;
+static BOOL bubble_writes;   // the bubble is saving a setting itself (a quick switch, 삭제, 실행 취소): its reload keeps it open
 static int command_pose;
 static DWORD command_started, attention_started;
 static POINT hint_hit;
@@ -1173,15 +1189,18 @@ static void store_position(void)
 typedef struct {
     ARGB surface, surface2, press, ink, ink2, ink3, line, acc, acc_hover, acc_ink, acc_soft, bad, bad_soft;
     BYTE shadow;             // alpha of each of the shadow's ten rings
+    BOOL hc;                 // Windows' High Contrast is on: the system colours, outlines instead of tints
 } BubbleTheme;
 // web.html's colours, and its prefers-color-scheme: dark block
 static const BubbleTheme bubble_light = {
     0xffffffff, 0xffeef0f3, 0xffe2e5ea, 0xff101216, 0xff5b6270, 0xff8a909b, 0x17101216,
-    0xff0b8f80, 0xff0a7d71, 0xffffffff, 0x1f0b8f80, 0xffc2410c, 0x1cc2410c, 5};
+    0xff0b8f80, 0xff0a7d71, 0xffffffff, 0x1f0b8f80, 0xffc2410c, 0x1cc2410c, 5, FALSE};
 static const BubbleTheme bubble_dark = {
     0xff15171c, 0xff1d2027, 0xff292d36, 0xfff1f3f6, 0xffa2a9b5, 0xff6f7682, 0x1affffff,
-    0xff3fd3c0, 0xff68ddcd, 0xff04201c, 0x2b3fd3c0, 0xfffb923c, 0x26fb923c, 13};
+    0xff3fd3c0, 0xff68ddcd, 0xff04201c, 0x2b3fd3c0, 0xfffb923c, 0x26fb923c, 13, FALSE};
+static BubbleTheme theme_now;   // the theme as made for this opening (make_theme: dark / light, accent, High Contrast)
 static const BubbleTheme *bt = &bubble_light;
+static BOOL bubble_motion = TRUE;   // the bubble's own animations: the pet's animate setting and Windows' client-area animations
 
 static int hover_item = -1;    // the item under the mouse (rows, then row_count + button), -1 none
 static int press_item = -1;    // the item a press started on; it fires only if released on it
@@ -1199,7 +1218,9 @@ static int weather_mood;       // 날씨 기분: TM_WEATHER_* (secretary_set_wea
 static WCHAR weather_text[96]; // "서울 · 맑음 12°" for the bubble's header; empty = none
 static DWORD pulse_drawn;      // the recording dot's last redraw
 static GpFontFamily *bubble_family;
-static GpFont *font_title, *font_row, *font_letter, *font_button, *font_strong, *font_small, *font_cap;
+static GpFont *font_title, *font_row, *font_letter, *font_button, *font_strong, *font_small, *font_cap, *font_icon, *font_foot;
+static GpFontFamily *icon_family;   // Segoe Fluent Icons / Segoe MDL2 Assets: the pin and search glyphs (system icon fonts)
+static int bubble_font_ts = -1;     // the text size the fonts were made for
 static GpStringFormat *format_left, *format_center;
 static UINT bubble_font_dpi;
 
@@ -1207,27 +1228,31 @@ static REAL pxf(double n) { return (REAL)(n * (double)dpi / 96.0); }
 
 static void bubble_free_fonts(void)
 {
-    GpFont **fonts[] = {&font_title, &font_row, &font_letter, &font_button, &font_strong, &font_small, &font_cap};
+    GpFont **fonts[] = {&font_title, &font_row, &font_letter, &font_button, &font_strong, &font_small, &font_cap, &font_icon, &font_foot};
     size_t i;
     for (i = 0; i < sizeof(fonts) / sizeof(fonts[0]); ++i)
         if (*fonts[i]) { GdipDeleteFont(*fonts[i]); *fonts[i] = NULL; }
     if (format_left) GdipDeleteStringFormat(format_left);
     if (format_center) GdipDeleteStringFormat(format_center);
     if (bubble_family) GdipDeleteFontFamily(bubble_family);
+    if (icon_family) GdipDeleteFontFamily(icon_family);
     format_left = format_center = NULL;
-    bubble_family = NULL;
+    bubble_family = icon_family = NULL;
     bubble_font_dpi = 0;
+    bubble_font_ts = -1;
 }
 
+// The bubble's text size is 100, 115 or 130 % (g_cfg.secretary_tsize, synced); the geometry stays, long labels trim.
 static BOOL bubble_font(double size, int style, GpFont **font)
 {
-    return GdipCreateFont(bubble_family, pxf(size), style, UnitPixel, font) == Ok;
+    return GdipCreateFont(bubble_family, pxf(size * (1.0 + 0.15 * clamp(g_cfg.secretary_tsize, 0, 2))), style, UnitPixel,
+                          font) == Ok;
 }
 
 // The fonts at this dpi, made once (the bubble redraws while a highlight fades in).
 static BOOL bubble_fonts(void)
 {
-    if (bubble_font_dpi == dpi && font_cap) return TRUE;
+    if (bubble_font_dpi == dpi && bubble_font_ts == g_cfg.secretary_tsize && font_cap) return TRUE;
     bubble_free_fonts();
     if (GdipCreateFontFamilyFromName(L"Malgun Gothic", NULL, &bubble_family) != Ok &&
         GdipCreateFontFamilyFromName(L"Segoe UI", NULL, &bubble_family) != Ok)
@@ -1236,6 +1261,7 @@ static BOOL bubble_fonts(void)
         !bubble_font(13, FontStyleBold, &font_letter) || !bubble_font(12.5, FontStyleRegular, &font_button) ||
         !bubble_font(13, FontStyleBold, &font_strong) || !bubble_font(12, FontStyleRegular, &font_small) ||
         !bubble_font(10.5, FontStyleBold, &font_cap) ||
+        GdipCreateFont(bubble_family, pxf(12), FontStyleRegular, UnitPixel, &font_foot) != Ok ||
         GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &format_left) != Ok ||
         GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &format_center) != Ok) {
         bubble_free_fonts();
@@ -1246,7 +1272,13 @@ static BOOL bubble_fonts(void)
     GdipSetStringFormatLineAlign(format_left, StringAlignmentCenter);
     GdipSetStringFormatLineAlign(format_center, StringAlignmentCenter);
     GdipSetStringFormatAlign(format_center, StringAlignmentCenter);
+    if (GdipCreateFontFamilyFromName(L"Segoe Fluent Icons", NULL, &icon_family) != Ok &&
+        GdipCreateFontFamilyFromName(L"Segoe MDL2 Assets", NULL, &icon_family) != Ok)
+        icon_family = NULL;
+    if (icon_family && GdipCreateFont(icon_family, pxf(13), FontStyleRegular, UnitPixel, &font_icon) != Ok)
+        font_icon = NULL;
     bubble_font_dpi = dpi;
+    bubble_font_ts = g_cfg.secretary_tsize;
     return TRUE;
 }
 
@@ -1321,15 +1353,294 @@ static ARGB avatar_colour(const WCHAR *label)
     return 0xff000000 | (ARGB)((r + m) * 255 + 0.5) << 16 | (ARGB)((g + m) * 255 + 0.5) << 8 | (ARGB)((b + m) * 255 + 0.5);
 }
 
-static int visible_rows(void) { return row_count < SECRETARY_BUBBLE_ROWS ? row_count : SECRETARY_BUBBLE_ROWS; }
+// list_slots: the rows the list has room for, fixed while the bubble is open (so typing a filter, deleting a row or
+// pinning one never resizes the window); the filter shows fewer rows in the same room.
+static int list_slots;
+static int visible_rows(void) { return row_count < list_slots ? row_count : list_slots; }
 static int list_height(void) { return visible_rows() ? ROW_PITCH * visible_rows() - (ROW_PITCH - ROW_H) : 0; }
+static int list_area(void) { return list_slots ? ROW_PITCH * list_slots - (ROW_PITCH - ROW_H) : EMPTY_H; }
 static int list_max(void) { return (row_count - visible_rows()) * ROW_PITCH; }
 static int list_clamp(int off) { int m = list_max(); return off < 0 ? 0 : off > m ? m : off; }
-static int divider_y(void) { return LIST_Y + (row_count ? list_height() : EMPTY_H) + 9; }
-static int actions_y(void) { return divider_y() + 10; }
+static int divider_y(void) { return LIST_Y + list_area() + 9; }
+// The quick settings under the list: two switch chips (자유 이동, 놀이) and her size as a 5-step segmented control.
+#define QUICK_ROW_H 30
+#define QUICK_LABEL_W 40
+#define QUICK_H (2 * QUICK_ROW_H + 4)
+enum { Q_ROAM, Q_PLAY, Q_SIZE1, Q_SIZE2, Q_SIZE3, Q_SIZE4, Q_SIZE5, QUICK_N };
+static int quick_y(void) { return divider_y() + 10; }
+static int actions_y(void) { return quick_y() + QUICK_H + 9; }
 static int footer_y(void) { return actions_y() + (action_count + 1) / 2 * BTN_PITCH - (BTN_PITCH - BTN_H) + 11; }
 static int card_bottom(void) { return footer_y() + 18 + 11; }
 static int bubble_height(void) { return card_bottom() + SHADOW_PAD; }
+
+// Item numbers, in the order of the picture: the rows, the quick settings, the action buttons, then the three buttons
+// of a row's inline menu (편집, 고정, 삭제), then 실행 취소.
+static int quick_base(void) { return row_count; }
+static int act_base(void) { return row_count + QUICK_N; }
+static int rm_base(void) { return act_base() + action_count; }
+static int undo_item(void) { return rm_base() + 3; }
+static int row_menu = -1;          // the row whose inline menu is open (right-click or a 500 ms hold), -1 none
+static int undo_slot = -1;         // the shortcut the last 삭제 removed, kept for 실행 취소
+static SecretaryShortcut undo_entry;
+static BOOL undo_pin;
+static int undo_uses;
+static DWORD undo_until;
+static int base_count;             // the shortcuts there are (the filter hides some rows)
+
+static RECT quick_rect(int q)
+{
+    int half = (ITEM_W - 6) / 2, y = quick_y();
+    if (q < 2) {
+        int x = ITEM_X + q * (ITEM_W - half);
+        return (RECT){x, y, x + half, y + QUICK_ROW_H};
+    } else {
+        int cell = (ITEM_W - QUICK_LABEL_W) / 5, k = q - Q_SIZE1, x = ITEM_X + QUICK_LABEL_W + k * cell;
+        return (RECT){x, y + QUICK_ROW_H + 4, k == 4 ? ITEM_X + ITEM_W : x + cell, y + 2 * QUICK_ROW_H + 4};
+    }
+}
+
+static RECT undo_rect(void) { return (RECT){ITEM_X + ITEM_W - 78, footer_y() - 4, ITEM_X + ITEM_W, footer_y() + 22}; }
+
+// The i-th row's box in the bubble, 96-dpi px (the list scrolls under its window).
+static RECT row_rect(int i)
+{
+    int y = LIST_Y + ROW_PITCH * i - list_off;
+    return (RECT){ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H};
+}
+
+// The k-th button of the open row's inline menu.
+static RECT rm_rect(int i, int k)
+{
+    RECT row = row_rect(i);
+    int w = (ITEM_W - 8 - 8) / 3, x = ITEM_X + 4 + k * (w + 4);
+    return (RECT){x, row.top + 4, x + w, row.bottom - 4};
+}
+
+// ---- soft sounds (a synced setting, default off): three tiny generated tones played from memory, never a file
+#define TONE_RATE 22050
+enum { TONE_OPEN, TONE_CLOSE, TONE_TAP };
+static BYTE *tones[3];
+
+static void put32(BYTE *p, DWORD v) { p[0] = (BYTE)v; p[1] = (BYTE)(v >> 8); p[2] = (BYTE)(v >> 16); p[3] = (BYTE)(v >> 24); }
+static void put16(BYTE *p, unsigned v) { p[0] = (BYTE)v; p[1] = (BYTE)(v >> 8); }
+
+// A WAV of `ms` milliseconds: a sine gliding from f0 to f1 Hz under a smooth swell, `gain` of full scale.
+static BYTE *make_tone(double f0, double f1, int ms, double gain)
+{
+    int n = TONE_RATE * ms / 1000, i;
+    DWORD data = (DWORD)n * 2;
+    BYTE *wav = (BYTE *)malloc(44 + data);
+    double phase = 0;
+    if (!wav) return NULL;
+    memcpy(wav, "RIFF", 4);
+    put32(wav + 4, 36 + data);
+    memcpy(wav + 8, "WAVEfmt ", 8);
+    put32(wav + 16, 16);
+    put16(wav + 20, 1);
+    put16(wav + 22, 1);
+    put32(wav + 24, TONE_RATE);
+    put32(wav + 28, TONE_RATE * 2);
+    put16(wav + 32, 2);
+    put16(wav + 34, 16);
+    memcpy(wav + 36, "data", 4);
+    put32(wav + 40, data);
+    for (i = 0; i < n; ++i) {
+        double t = (double)i / n, env = sin(3.14159265358979 * t);
+        int v;
+        phase += 2 * 3.14159265358979 * (f0 + (f1 - f0) * t) / TONE_RATE;
+        v = (int)(sin(phase) * env * env * gain * 32767.0);
+        put16(wav + 44 + 2 * i, (unsigned)(v & 0xffff));
+    }
+    return wav;
+}
+
+static void bubble_sound(int kind)
+{
+    if (!g_cfg.secretary_sound || kind < 0 || kind > TONE_TAP) return;
+    if (!tones[0]) {
+        tones[TONE_OPEN] = make_tone(520, 780, 90, 0.17);
+        tones[TONE_CLOSE] = make_tone(720, 470, 70, 0.14);
+        tones[TONE_TAP] = make_tone(900, 900, 38, 0.12);
+    }
+    if (tones[kind]) PlaySoundW((LPCWSTR)tones[kind], NULL, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+}
+
+// ---- icons in the rows: Claude's own icon from the shell, a web shortcut's favicon the way the web editor gets it
+// (.sc-fav in web.html: Google's favicon service for the host), saved as %APPDATA%\Aimon\icons\<host>.png and fetched off
+// the UI thread; until it is there (or when there is none) the row keeps its letter avatar.
+#define ICON_MAX 48
+typedef struct {
+    WCHAR key[96];
+    GpBitmap *bmp;
+    volatile LONG state;   // 0 new, 1 being fetched, 2 ready, 3 none, 4 saved by the thread (the UI thread loads it)
+} IconEntry;
+static IconEntry icons[ICON_MAX];
+static int icon_count;
+
+static BOOL icon_key(const WCHAR *target, WCHAR *key, int cch, BOOL *program)
+{
+    const WCHAR *p, *end;
+    int n, i;
+    *program = FALSE;
+    if (_wcsicmp(target, L"claude") == 0) {
+        lstrcpynW(key, L"claude", cch);
+        *program = TRUE;
+        return TRUE;
+    }
+    p = wcsstr(target, L"://");
+    if (!p) return FALSE;
+    p += 3;
+    end = p + wcscspn(p, L"/?#:@");
+    n = (int)(end - p);
+    if (n <= 0 || n >= cch) return FALSE;
+    lstrcpynW(key, p, n + 1);
+    CharLowerBuffW(key, (DWORD)n);
+    for (i = 0; i < n; ++i)
+        if (!((key[i] >= L'a' && key[i] <= L'z') || (key[i] >= L'0' && key[i] <= L'9') || key[i] == L'.' || key[i] == L'-'))
+            return FALSE;
+    return TRUE;
+}
+
+static BOOL icon_path(const WCHAR *key, WCHAR *path)
+{
+    WCHAR dir[MAX_PATH];
+    if (FAILED(SHGetFolderPathW(NULL, CSIDL_APPDATA, NULL, SHGFP_TYPE_CURRENT, dir))) return FALSE;
+    _snwprintf(path, MAX_PATH, L"%ls\\Aimon", dir);
+    path[MAX_PATH - 1] = 0;
+    CreateDirectoryW(path, NULL);
+    _snwprintf(path, MAX_PATH, L"%ls\\Aimon\\icons", dir);
+    path[MAX_PATH - 1] = 0;
+    CreateDirectoryW(path, NULL);
+    _snwprintf(path, MAX_PATH, L"%ls\\Aimon\\icons\\%ls.png", dir, key);
+    path[MAX_PATH - 1] = 0;
+    return TRUE;
+}
+
+// A premultiplied copy that owns its pixels (the file is not kept open).
+static GpBitmap *icon_copy(GpBitmap *src)
+{
+    GpBitmap *copy = NULL;
+    UINT w = 0, h = 0;
+    GdipGetImageWidth((GpImage *)src, &w);
+    GdipGetImageHeight((GpImage *)src, &h);
+    if (w < 2 || h < 2 || GdipCloneBitmapAreaI(0, 0, (INT)w, (INT)h, PixelFormat32bppPARGB, src, &copy) != Ok) copy = NULL;
+    return copy;
+}
+
+static GpBitmap *icon_load(const WCHAR *path)
+{
+    GpBitmap *src = NULL, *copy;
+    if (GdipCreateBitmapFromFile(path, &src) != Ok) return NULL;
+    copy = icon_copy(src);
+    GdipDisposeImage((GpImage *)src);
+    return copy;
+}
+
+// Claude's icon: its start-menu entry's icon through the shell (SHGetFileInfo on the AppsFolder item).
+static GpBitmap *program_icon(void)
+{
+    typedef HRESULT (WINAPI *ParseFn)(PCWSTR, void *, LPITEMIDLIST *, SFGAOF, SFGAOF *);
+    ParseFn parse;
+    FARPROC fn = GetProcAddress(GetModuleHandleW(L"shell32.dll"), "SHParseDisplayName");
+    LPITEMIDLIST pidl = NULL;
+    SHFILEINFOW info;
+    GpBitmap *src = NULL, *copy = NULL;
+    CopyMemory(&parse, &fn, sizeof(parse));
+    if (!parse || FAILED(parse(L"shell:AppsFolder\\Claude_pzs8sxrjxfjjc!Claude", NULL, &pidl, 0, NULL)) || !pidl) return NULL;
+    ZeroMemory(&info, sizeof(info));
+    if (SHGetFileInfoW((LPCWSTR)pidl, 0, &info, sizeof(info), SHGFI_PIDL | SHGFI_ICON | SHGFI_LARGEICON) && info.hIcon) {
+        if (GdipCreateBitmapFromHICON(info.hIcon, &src) == Ok) {
+            copy = icon_copy(src);
+            GdipDisposeImage((GpImage *)src);
+        }
+        DestroyIcon(info.hIcon);
+    }
+    CoTaskMemFree(pidl);
+    return copy;
+}
+
+static DWORD WINAPI icon_thread(LPVOID param)
+{
+    IconEntry *e = (IconEntry *)param;
+    WCHAR url[160], path[MAX_PATH];
+    HINTERNET net, file;
+    BYTE *data = (BYTE *)malloc(131072);
+    DWORD got = 0, n = 0, wait = 6000;
+    LONG result = 3;
+    if (data && icon_path(e->key, path)) {
+        _snwprintf(url, 160, L"https://www.google.com/s2/favicons?domain=%ls&sz=64", e->key);
+        url[159] = 0;
+        net = InternetOpenW(L"Aimon", INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
+        if (net) {
+            InternetSetOptionW(net, INTERNET_OPTION_CONNECT_TIMEOUT, &wait, sizeof(wait));
+            InternetSetOptionW(net, INTERNET_OPTION_RECEIVE_TIMEOUT, &wait, sizeof(wait));
+            file = InternetOpenUrlW(net, url, NULL, 0,
+                                    INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI, 0);
+            if (file) {
+                while (got < 131072 && InternetReadFile(file, data + got, 131072 - got, &n) && n) got += n;
+                InternetCloseHandle(file);
+            }
+            InternetCloseHandle(net);
+        }
+        if (got > 100 && data[0] == 0x89 && data[1] == 'P' && data[2] == 'N' && data[3] == 'G') {
+            HANDLE out = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+            if (out != INVALID_HANDLE_VALUE) {
+                DWORD written = 0;
+                if (WriteFile(out, data, got, &written, NULL) && written == got) result = 4;
+                CloseHandle(out);
+            }
+        }
+    }
+    free(data);
+    InterlockedExchange(&e->state, result);
+    if (bubble) PostMessageW(bubble, WM_SECRETARY_ICON, 0, 0);
+    return 0;
+}
+
+// The picture for a shortcut's row, or NULL (the letter avatar stays): loaded from memory, from the disk cache, or
+// the fetch is started and the bubble redraws when it lands.
+static GpBitmap *icon_for(int slot)
+{
+    WCHAR key[96], path[MAX_PATH];
+    BOOL program;
+    IconEntry *e = NULL;
+    int i;
+    if (!icon_key(g_cfg.secretary_shortcuts[slot].target, key, 96, &program)) return NULL;
+    for (i = 0; i < icon_count; ++i)
+        if (wcscmp(icons[i].key, key) == 0) { e = &icons[i]; break; }
+    if (!e) {
+        if (icon_count >= ICON_MAX) return NULL;
+        e = &icons[icon_count++];
+        lstrcpynW(e->key, key, 96);
+        e->state = 0;
+    }
+    if (e->state == 2) return e->bmp;
+    if (e->state == 4 && icon_path(key, path)) {
+        e->bmp = icon_load(path);
+        e->state = e->bmp ? 2 : 3;
+        return e->bmp;
+    }
+    if (e->state == 0) {
+        if (program) {
+            e->bmp = program_icon();
+            e->state = e->bmp ? 2 : 3;
+            return e->bmp;
+        }
+        if (!icon_path(key, path)) { e->state = 3; return NULL; }
+        if (GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) {
+            e->bmp = icon_load(path);
+            e->state = e->bmp ? 2 : 3;
+            return e->bmp;
+        }
+        e->state = 1;
+        {
+            HANDLE th = CreateThread(NULL, 0, icon_thread, e, 0, NULL);
+            if (th) CloseHandle(th);
+            else e->state = 3;
+        }
+    }
+    return NULL;
+}
 
 // The i-th listed button, two to a row; an odd last one spans the row, so both columns end together
 // (Kim 2026-12-03: "equalize width of menus of bubble chat (currently left side is longer)").
@@ -1369,6 +1680,86 @@ static void relight(void)
     glow_full = FALSE;
 }
 
+// ---- the rows: pinned first, then the most used (the slot's number breaks ties), narrowed by what is typed
+// (Kim's ideas list 2026-12-04: "type to filter"). The filter is a case-blind part of the label; what an IME is still
+// composing (Korean) counts and shows too.
+static WCHAR filter[40], comp[16];
+static int filter_len;
+static void bubble_redraw(void);
+
+static int row_order(const void *a, const void *b)
+{
+    int x = *(const int *)a, y = *(const int *)b, px = slotmeta_pinned(x), py = slotmeta_pinned(y), ux, uy;
+    if (px != py) return py - px;
+    ux = slotmeta_uses(x);
+    uy = slotmeta_uses(y);
+    return ux != uy ? uy - ux : x - y;
+}
+
+static BOOL label_matches(const WCHAR *label, const WCHAR *query)
+{
+    WCHAR a[96], b[64];
+    if (!query[0]) return TRUE;
+    lstrcpynW(a, label, 96);
+    lstrcpynW(b, query, 64);
+    CharLowerBuffW(a, (DWORD)wcslen(a));
+    CharLowerBuffW(b, (DWORD)wcslen(b));
+    return wcsstr(a, b) != NULL;
+}
+
+static void build_rows(void)
+{
+    WCHAR query[64];
+    int i;
+    _snwprintf(query, 64, L"%ls%ls", filter, comp);
+    query[63] = 0;
+    row_count = 0;
+    for (i = 0; i < SECRETARY_SLOTS; ++i)
+        if (g_cfg.secretary_shortcuts[i].target[0] && label_matches(g_cfg.secretary_shortcuts[i].label, query))
+            rows[row_count++] = i;
+    qsort(rows, (size_t)row_count, sizeof(rows[0]), row_order);
+}
+
+static void filter_changed(void)
+{
+    build_rows();
+    list_off = list_goal = 0;
+    row_menu = -1;
+    focus_item = 0;            // Enter opens the first match
+    focus_visible = TRUE;
+    hover_item = press_item = -1;
+    press_in = FALSE;
+    relight();
+    bubble_redraw();
+}
+
+static void filter_add(const WCHAR *text)
+{
+    int n = (int)wcslen(text), room = (int)(sizeof(filter) / sizeof(filter[0])) - 1 - filter_len;
+    if (n > room) n = room;
+    if (n <= 0) return;
+    CopyMemory(filter + filter_len, text, (size_t)n * sizeof(WCHAR));
+    filter_len += n;
+    filter[filter_len] = 0;
+    filter_changed();
+}
+
+static void filter_back(void)
+{
+    if (!filter_len) return;
+    --filter_len;
+    if (filter_len > 0 && filter[filter_len] >= 0xdc00 && filter[filter_len] < 0xe000) --filter_len;
+    filter[filter_len] = 0;
+    filter_changed();
+}
+
+static void filter_clear(void)
+{
+    filter[0] = comp[0] = 0;
+    filter_len = 0;
+    filter_changed();
+}
+
 // The card's outline with the tail on her side in one figure, so the fill and the border include the tail.
 static GpPath *card_outline(int bottom)
 {
@@ -1392,12 +1783,20 @@ static GpPath *card_outline(int bottom)
     return path;
 }
 
+// A highlight on a button or a chip: its tint fading in, or in High Contrast an outline (the system colours have no tints).
+static void lit_overlay(GpGraphics *g, GpSolidFill *brush, double l, double t, double r, double b, double radius, ARGB tint,
+                        double glow)
+{
+    if (bt->hc) stroke96(g, l, t, r, b, radius, 2, bt->acc);
+    else fill96(g, brush, l, t, r, b, radius, fade(tint, glow));
+}
+
 // One button of the grid: its fill (base, the highlight fading in, a press), focus ring and label.
 static void draw_button(GpGraphics *g, GpSolidFill *brush, int i, double glow)
 {
     RECT box = action_rect(i);
-    int item = row_count + i, kind = actions[i];
-    BOOL primary = kind == BUBBLE_EDIT && !row_count;   // with no shortcuts yet, 바로가기 편집 is the way on
+    int item = act_base() + i, kind = actions[i];
+    BOOL primary = kind == BUBBLE_EDIT && !base_count;   // with no shortcuts yet, 바로가기 편집 is the way on
     BOOL danger = kind == BUBBLE_QUIT;
     BOOL down = item == press_item && press_in;
     double in = down ? 1.5 : 0, l = box.left + in, t = box.top + in, r = box.right - in, b = box.bottom - in;
@@ -1405,12 +1804,13 @@ static void draw_button(GpGraphics *g, GpSolidFill *brush, int i, double glow)
     const WCHAR *label = action_label(kind);
 
     fill96(g, brush, l, t, r, b, 10, primary ? bt->acc : bt->surface2);
-    if (item == lit_item) fill96(g, brush, l, t, r, b, 10, fade(primary ? bt->acc_hover : danger ? bt->bad_soft : bt->press, glow));
+    if (bt->hc && !primary) stroke96(g, l, t, r, b, 10, 1, bt->line);
+    if (item == lit_item) lit_overlay(g, brush, l, t, r, b, 10, primary ? bt->acc_hover : danger ? bt->bad_soft : bt->press, glow);
     if (down) fill96(g, brush, l, t, r, b, 10, primary ? fade(bt->ink, 0.16) : danger ? bt->bad_soft : bt->acc_soft);
-    if (focus_visible && item == focus_item) stroke96(g, l, t, r, b, 10, 2, primary ? bt->acc_ink : bt->acc);
+    if (focus_visible && item == focus_item) stroke96(g, l, t, r, b, 10, bt->hc ? 3 : 2, primary ? bt->acc_ink : bt->acc);
     if (kind == BUBBLE_RECORD && recorder_running()) {   // a dot that breathes while the recording runs
         double w = text_width96(g, font_button, label), cx = (l + r) / 2 - w / 2 - 3, cy = (t + b) / 2;
-        double k = 0.55 + 0.45 * sin((double)animation_now() / 260.0);
+        double k = bubble_motion ? 0.55 + 0.45 * sin((double)animation_now() / 260.0) : 1.0;
         fill96(g, brush, cx - 4, cy - 4, cx + 4, cy + 4, 4, fade(0xffef4444, k));
         text96(g, brush, font_button, format_center, label, l + 12, t, r - l - 12, b - t, ink);
         pulse_drawn = animation_now();
@@ -1419,20 +1819,138 @@ static void draw_button(GpGraphics *g, GpSolidFill *brush, int i, double glow)
     text96(g, brush, font_button, format_center, label, l + 6, t, r - l - 12, b - t, ink);
 }
 
-// Keys as small keycaps, then what they do: the footer's "Tab 이동  Enter 선택  Esc 닫기".
-static void draw_footer(GpGraphics *g, GpSolidFill *brush)
+// The quick settings: 자유 이동 and 놀이 as switch chips, her size as five steps (a dot that grows with the size).
+static void draw_quick(GpGraphics *g, GpSolidFill *brush, double glow)
+{
+    RECT first = quick_rect(Q_SIZE1), last = quick_rect(Q_SIZE5);
+    int q;
+    text96(g, brush, font_button, format_left, L"크기", ITEM_X + 4, first.top, QUICK_LABEL_W, QUICK_ROW_H, bt->ink2);
+    fill96(g, brush, first.left, first.top, last.right, first.bottom, 10, bt->surface2);
+    if (bt->hc) stroke96(g, first.left, first.top, last.right, first.bottom, 10, 1, bt->line);
+    for (q = 0; q < QUICK_N; ++q) {
+        RECT box = quick_rect(q);
+        int item = quick_base() + q;
+        BOOL down = item == press_item && press_in;
+        double in = down ? 1.0 : 0, l = box.left + in, t = box.top + in, r = box.right - in, b = box.bottom - in;
+        if (q < 2) {   // a switch chip
+            BOOL on = q == Q_ROAM ? g_cfg.secretary_roam != 0 : g_cfg.secretary_play != 0;
+            double tl = r - 9 - 26, tc = (t + b) / 2, kx = on ? tl + 26 - 13 : tl + 2;
+            fill96(g, brush, l, t, r, b, 10, bt->surface2);
+            if (bt->hc) stroke96(g, l, t, r, b, 10, 1, bt->line);
+            if (item == lit_item) lit_overlay(g, brush, l, t, r, b, 10, bt->press, glow);
+            if (down) fill96(g, brush, l, t, r, b, 10, bt->acc_soft);
+            if (focus_visible && item == focus_item) stroke96(g, l, t, r, b, 10, bt->hc ? 3 : 2, bt->acc);
+            text96(g, brush, font_button, format_left, q == Q_ROAM ? L"자유 이동" : L"놀이", l + 10, t, r - l - 44, b - t, bt->ink);
+            fill96(g, brush, tl, tc - 8, tl + 26, tc + 8, 8, on ? bt->acc : fade(bt->ink3, 0.55));
+            if (bt->hc && !on) stroke96(g, tl, tc - 8, tl + 26, tc + 8, 8, 1.5, bt->ink);
+            fill96(g, brush, kx, tc - 6, kx + 12, tc + 6, 6, on ? bt->acc_ink : bt->surface);
+        } else {       // a step of the size control
+            BOOL selected = g_cfg.secretary_size == q - Q_SIZE1 + 1;
+            double d = 6 + 2 * (q - Q_SIZE1), cx = (l + r) / 2, cy = (t + b) / 2;
+            if (selected) fill96(g, brush, l + 2, t + 2, r - 2, b - 2, 8, bt->acc);
+            else if (item == lit_item) lit_overlay(g, brush, l + 2, t + 2, r - 2, b - 2, 8, bt->press, glow);
+            if (down) fill96(g, brush, l + 2, t + 2, r - 2, b - 2, 8, selected ? fade(bt->ink, 0.16) : bt->acc_soft);
+            if (focus_visible && item == focus_item) stroke96(g, l + 1, t + 1, r - 1, b - 1, 9, bt->hc ? 3 : 2, bt->acc);
+            fill96(g, brush, cx - d / 2, cy - d / 2, cx + d / 2, cy + d / 2, d / 2, selected ? bt->acc_ink : bt->ink2);
+        }
+    }
+}
+
+// Keys as small keycaps, then what they do: the footer's "Tab 이동  Enter 선택  Esc 닫기"; right after a 삭제 it holds
+// the note and 실행 취소 instead.
+static void draw_footer(GpGraphics *g, GpSolidFill *brush, double glow)
 {
     static const WCHAR *const keys[3] = {L"Tab", L"Enter", L"Esc"}, *const does[3] = {L"이동", L"선택", L"닫기"};
     double x = ITEM_X + 4, y = footer_y();
     int k;
+    if (undo_until) {
+        RECT box = undo_rect();
+        int item = undo_item();
+        BOOL down = item == press_item && press_in;
+        text96(g, brush, font_small, format_left, L"삭제했어요", x, y, 120, 18, bt->ink2);
+        fill96(g, brush, box.left, box.top, box.right, box.bottom, 9, bt->acc_soft);
+        if (bt->hc) stroke96(g, box.left, box.top, box.right, box.bottom, 9, 1, bt->line);
+        if (item == lit_item) lit_overlay(g, brush, box.left, box.top, box.right, box.bottom, 9, bt->acc_soft, glow);
+        if (down) fill96(g, brush, box.left, box.top, box.right, box.bottom, 9, bt->acc_soft);
+        if (focus_visible && item == focus_item) stroke96(g, box.left, box.top, box.right, box.bottom, 9, 2, bt->acc);
+        text96(g, brush, font_button, format_center, L"실행 취소", box.left, box.top, box.right - box.left, box.bottom - box.top,
+               bt->acc);
+        return;
+    }
     for (k = 0; k < 3; ++k) {
-        double w = text_width96(g, font_cap, keys[k]) + 2;
+        double w = text_width96(g, font_foot, keys[k]) + 6;
         stroke96(g, x, y + 1, x + w, y + 17, 4, 1, fade(bt->ink3, 0.5));
-        text96(g, brush, font_cap, format_center, keys[k], x, y + 1, w, 16, bt->ink2);
+        text96(g, brush, font_foot, format_center, keys[k], x, y + 1, w, 16, bt->ink2);
         x += w + 4;
-        w = text_width96(g, font_small, does[k]);
-        text96(g, brush, font_small, format_left, does[k], x, y, w + 4, 18, bt->ink3);
+        w = text_width96(g, font_foot, does[k]);
+        text96(g, brush, font_foot, format_left, does[k], x, y, w + 4, 18, bt->ink3);
         x += w + 12;
+    }
+}
+
+// The pin mark of a pinned row (a glyph of the system's icon font; a small dot where that font is missing).
+static void draw_pin(GpGraphics *g, GpSolidFill *brush, double right, double y, ARGB colour)
+{
+    if (font_icon) text96(g, brush, font_icon, format_center, L"\xE718", right - 16, y + 9, 16, 20, colour);
+    else fill96(g, brush, right - 11, y + 16, right - 5, y + 22, 3, colour);
+}
+
+// A row: icon (or letter avatar), label, pin, keycap; or, while its inline menu is open, 편집 / 고정 / 삭제.
+static void draw_row(GpGraphics *g, GpSolidFill *brush, int i, double glow)
+{
+    RECT box = row_rect(i);
+    int slot = rows[i], k;
+    double y = box.top;
+    const WCHAR *label = g_cfg.secretary_shortcuts[slot].label;
+    BOOL down = i == press_item && press_in, pinned = slotmeta_pinned(slot);
+    double in = down ? 1.5 : 0;
+    WCHAR letter[3] = {label[0] ? label[0] : L'?', 0, 0}, key[4];
+    GpBitmap *icon;
+
+    if (i == row_menu) {
+        fill96(g, brush, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, 10, bt->surface2);
+        if (bt->hc) stroke96(g, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, 10, 2, bt->line);
+        for (k = 0; k < 3; ++k) {
+            RECT b = rm_rect(i, k);
+            int item = rm_base() + k;
+            BOOL pressed = item == press_item && press_in;
+            ARGB ink = k == 2 ? bt->bad : bt->ink;
+            double inset = pressed ? 1.0 : 0;
+            fill96(g, brush, b.left + inset, b.top + inset, b.right - inset, b.bottom - inset, 8, bt->surface);
+            if (bt->hc) stroke96(g, b.left, b.top, b.right, b.bottom, 8, 1, bt->line);
+            if (item == lit_item) lit_overlay(g, brush, b.left, b.top, b.right, b.bottom, 8, k == 2 ? bt->bad_soft : bt->press, glow);
+            if (pressed) fill96(g, brush, b.left, b.top, b.right, b.bottom, 8, k == 2 ? bt->bad_soft : bt->acc_soft);
+            if (focus_visible && item == focus_item) stroke96(g, b.left, b.top, b.right, b.bottom, 8, bt->hc ? 3 : 2, bt->acc);
+            text96(g, brush, font_button, format_center, k == 0 ? L"편집" : k == 1 ? (pinned ? L"고정 해제" : L"고정") : L"삭제",
+                   b.left + 2, b.top, b.right - b.left - 4, b.bottom - b.top, ink);
+        }
+        return;
+    }
+    if (letter[0] >= 0xd800 && letter[0] < 0xdc00 && label[1] >= 0xdc00 && label[1] < 0xe000) letter[1] = label[1];
+    CharUpperBuffW(letter, (DWORD)wcslen(letter));
+    if (slot == selected) fill96(g, brush, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, 10, bt->acc_soft);
+    else if (i == lit_item) lit_overlay(g, brush, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, 10, bt->surface2, glow);
+    if (bt->hc && slot == selected) stroke96(g, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, 10, 2, bt->acc);
+    if (down) fill96(g, brush, ITEM_X + in, y + in, ITEM_X + ITEM_W - in, y + ROW_H - in, 10, bt->acc_soft);
+    if (focus_visible && i == focus_item) stroke96(g, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, 10, bt->hc ? 3 : 2, bt->acc);
+    icon = icon_for(slot);
+    if (icon) {   // the web editor's .sc-ico.has: a soft tile with the picture inside
+        fill96(g, brush, ITEM_X + 7 + in, y + 6 + in, ITEM_X + 33 - in, y + 32 - in, 8, bt->surface2);
+        if (bt->hc) stroke96(g, ITEM_X + 7 + in, y + 6 + in, ITEM_X + 33 - in, y + 32 - in, 8, 1, bt->line);
+        GdipSetInterpolationMode(g, InterpolationModeHighQualityBicubic);
+        GdipDrawImageRectI(g, (GpImage *)icon, px(ITEM_X + 11 + in), px(y + 10 + in), px(18 - 2 * in), px(18 - 2 * in));
+    } else {
+        fill96(g, brush, ITEM_X + 7 + in, y + 6 + in, ITEM_X + 33 - in, y + 32 - in, 8, bt->hc ? bt->acc : avatar_colour(label));
+        text96(g, brush, font_letter, format_center, letter, ITEM_X + 7, y + 6, 26, 26, bt->hc ? bt->acc_ink : 0xffffffff);
+    }
+    text96(g, brush, font_row, format_left, label, ITEM_X + 41, y, ITEM_W - 41 - (slot < 9 ? 34 : 10) - (pinned ? 16 : 0), ROW_H,
+           slot == selected ? bt->acc : bt->ink);
+    if (pinned) draw_pin(g, brush, ITEM_X + ITEM_W - (slot < 9 ? 30 : 6), y, bt->acc);
+    if (slot < 9) {   // keys 1-9 open the first nine (by slot number)
+        _snwprintf(key, 4, L"%d", slot + 1);
+        key[3] = 0;
+        stroke96(g, ITEM_X + ITEM_W - 28, y + 10, ITEM_X + ITEM_W - 10, y + 28, 5, 1, fade(bt->ink3, 0.5));
+        text96(g, brush, font_cap, format_center, key, ITEM_X + ITEM_W - 28, y + 10, 18, 18, bt->ink3);
     }
 }
 
@@ -1443,7 +1961,7 @@ static void draw_bubble(void)
     GpPath *card = NULL;
     GpPen *pen = NULL;
     DWORD now = animation_now();
-    double glow = lit_item < 0 ? 0 : now - lit_since >= HOVER_MS ? 1.0 : (double)(now - lit_since) / HOVER_MS;
+    double glow = lit_item < 0 ? 0 : !bubble_motion || now - lit_since >= HOVER_MS ? 1.0 : (double)(now - lit_since) / HOVER_MS;
     int bottom = card_bottom(), right = CARD_X + CARD_W, i;
 
     bubble_dirty = TRUE;
@@ -1460,41 +1978,35 @@ static void draw_bubble(void)
     if (!card) goto done;
     GdipSetSolidFillColor(brush, bt->surface);
     GdipFillPath(g, (GpBrush *)brush, card);
-    if (GdipCreatePen1(bt->line, pxf(1), UnitPixel, &pen) == Ok) GdipDrawPath(g, pen, card);
+    if (GdipCreatePen1(bt->line, pxf(bt->hc ? 2 : 1), UnitPixel, &pen) == Ok) GdipDrawPath(g, pen, card);
 
-    text96(g, brush, font_title, format_left, L"바로가기", ITEM_X + 6, CARD_Y + 9, 150, 30, bt->ink);
-    if (g_cfg.module_weather && g_cfg.weather_line && weather_text[0]) {   // 날씨 기분: the weather at the header's right
+    text96(g, brush, font_title, format_left, L"바로가기", ITEM_X + 6, CARD_Y + 9, 90, 30, bt->ink);
+    if (filter_len || comp[0]) {   // what is typed: a search chip in the header (letters filter, Backspace edits, Esc clears)
+        WCHAR shown[64];
+        double w, x0 = ITEM_X + 100, textx = x0 + 24, room = ITEM_X + ITEM_W - textx - 8;
+        _snwprintf(shown, 64, L"%ls%ls", filter, comp);
+        shown[63] = 0;
+        fill96(g, brush, x0, CARD_Y + 11, ITEM_X + ITEM_W, CARD_Y + 37, 9, bt->surface2);
+        if (bt->hc) stroke96(g, x0, CARD_Y + 11, ITEM_X + ITEM_W, CARD_Y + 37, 9, 1, bt->line);
+        if (font_icon) text96(g, brush, font_icon, format_center, L"\xE721", x0 + 4, CARD_Y + 11, 20, 26, bt->ink3);
+        text96(g, brush, font_row, format_left, shown, textx, CARD_Y + 11, room, 26, bt->ink);
+        w = text_width96(g, font_row, shown);
+        if (w < room - 2) fill96(g, brush, textx + w + 1, CARD_Y + 15, textx + w + 2.5, CARD_Y + 33, 0.7, bt->acc);
+    } else if (g_cfg.module_weather && g_cfg.weather_line && weather_text[0]) {   // 날씨 기분: the weather at the header's right (the typed filter takes the room)
         double w = text_width96(g, font_small, weather_text);
         if (w > 112) w = 112;
         text96(g, brush, font_small, format_left, weather_text, ITEM_X + ITEM_W - 6 - w - 2, CARD_Y + 9, w + 4, 30, bt->ink3);
+    } else if (base_count > 3 && !(g_cfg.module_weather && g_cfg.weather_line && weather_text[0])) {   // the hint that typing searches
+        text96(g, brush, font_small, format_left, L"입력해서 찾기", ITEM_X + ITEM_W - 96, CARD_Y + 9, 96, 30, bt->ink3);
     }
     if (row_count) {
         int view = list_height();
         // only the rows inside the list's window are drawn, clipped to it (a half-shown row at its edge)
         GdipSetClipRectI(g, px(ITEM_X), px(LIST_Y), px(ITEM_W), px(view), CombineModeReplace);
         for (i = 0; i < row_count; ++i) {
-            int slot = rows[i], y = LIST_Y + ROW_PITCH * i - list_off;
-            const WCHAR *label = g_cfg.secretary_shortcuts[slot].label;
-            BOOL down = i == press_item && press_in;
-            double in = down ? 1.5 : 0;
-            WCHAR letter[3] = {label[0] ? label[0] : L'?', 0, 0}, key[4];
-            if (y + ROW_H <= LIST_Y || y >= LIST_Y + view) continue;
-            if (letter[0] >= 0xd800 && letter[0] < 0xdc00 && label[1] >= 0xdc00 && label[1] < 0xe000) letter[1] = label[1];
-            CharUpperBuffW(letter, (DWORD)wcslen(letter));
-            if (slot == selected) fill96(g, brush, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, 10, bt->acc_soft);
-            else if (i == lit_item) fill96(g, brush, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, 10, fade(bt->surface2, glow));
-            if (down) fill96(g, brush, ITEM_X + in, y + in, ITEM_X + ITEM_W - in, y + ROW_H - in, 10, bt->acc_soft);
-            if (focus_visible && i == focus_item) stroke96(g, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, 10, 2, bt->acc);
-            fill96(g, brush, ITEM_X + 7 + in, y + 6 + in, ITEM_X + 33 - in, y + 32 - in, 8, avatar_colour(label));
-            text96(g, brush, font_letter, format_center, letter, ITEM_X + 7, y + 6, 26, 26, 0xffffffff);
-            text96(g, brush, font_row, format_left, label, ITEM_X + 41, y, ITEM_W - 41 - (slot < 9 ? 34 : 10), ROW_H,
-                   slot == selected ? bt->acc : bt->ink);
-            if (slot < 9) {   // keys 1-9 open the first nine
-                _snwprintf(key, 4, L"%d", slot + 1);
-                key[3] = 0;
-                stroke96(g, ITEM_X + ITEM_W - 28, y + 10, ITEM_X + ITEM_W - 10, y + 28, 5, 1, fade(bt->ink3, 0.5));
-                text96(g, brush, font_cap, format_center, key, ITEM_X + ITEM_W - 28, y + 10, 18, 18, bt->ink3);
-            }
+            RECT box = row_rect(i);
+            if (box.bottom <= LIST_Y || box.top >= LIST_Y + view) continue;
+            draw_row(g, brush, i, glow);
         }
         if (list_max() > 0) {   // fades where rows go on past the edge, and a slim bar while the list scrolls
             int total = ROW_PITCH * row_count - (ROW_PITCH - ROW_H), thumb = clamp(view * view / total, 28, view);
@@ -1521,16 +2033,28 @@ static void draw_bubble(void)
             fill96(g, brush, right - 7, LIST_Y + at + 2, right - 4, LIST_Y + at + thumb - 2, 1.5, fade(bt->ink3, 0.6));
         }
         GdipResetClip(g);
+    } else if (base_count) {   // the filter matches nothing
+        int h = list_area() < EMPTY_H ? list_area() : EMPTY_H;
+        fill96(g, brush, ITEM_X, LIST_Y, ITEM_X + ITEM_W, LIST_Y + h, 12, bt->surface2);
+        if (bt->hc) stroke96(g, ITEM_X, LIST_Y, ITEM_X + ITEM_W, LIST_Y + h, 12, 1, bt->line);
+        if (h >= EMPTY_H) {
+            text96(g, brush, font_strong, format_center, L"찾는 바로가기가 없어요", ITEM_X, LIST_Y + 9, ITEM_W, 22, bt->ink);
+            text96(g, brush, font_small, format_center, L"Backspace로 지우거나 Esc를 눌러 보세요", ITEM_X, LIST_Y + 31, ITEM_W, 20, bt->ink2);
+        } else {
+            text96(g, brush, font_small, format_center, L"찾는 바로가기가 없어요", ITEM_X, LIST_Y, ITEM_W, h, bt->ink);
+        }
     } else {   // nothing to list yet
         fill96(g, brush, ITEM_X, LIST_Y, ITEM_X + ITEM_W, LIST_Y + EMPTY_H, 12, bt->surface2);
+        if (bt->hc) stroke96(g, ITEM_X, LIST_Y, ITEM_X + ITEM_W, LIST_Y + EMPTY_H, 12, 1, bt->line);
         text96(g, brush, font_strong, format_center, L"아직 바로가기가 없어요", ITEM_X, LIST_Y + 9, ITEM_W, 22, bt->ink);
         text96(g, brush, font_small, format_center, L"바로가기 편집에서 추가해 보세요", ITEM_X, LIST_Y + 31, ITEM_W, 20,
                bt->ink2);
     }
     GdipSetSolidFillColor(brush, bt->line);
     GdipFillRectangleI(g, (GpBrush *)brush, px(ITEM_X + 6), px(divider_y()), px(ITEM_W - 12), px(1) > 0 ? px(1) : 1);
+    draw_quick(g, brush, glow);
     for (i = 0; i < action_count; ++i) draw_button(g, brush, i, glow);
-    draw_footer(g, brush);
+    draw_footer(g, brush, glow);
 done:
     if (pen) GdipDeletePen(pen);
     if (card) GdipDeletePath(card);
@@ -1582,7 +2106,7 @@ static void render_bubble(DWORD now)
     double scale = 1.0;
     BYTE opacity = 255;
     if (!IsWindowVisible(bubble)) return;
-    if (!opened && (!animate || elapsed >= span)) {
+    if (!opened && (!bubble_motion || elapsed >= span)) {
         ShowWindow(bubble, SW_HIDE);
         return;
     }
@@ -1590,21 +2114,26 @@ static void render_bubble(DWORD now)
         BOOL redraw = FALSE;
         if (list_off != list_goal) {   // the list glides to where the wheel, a key or a flick sent it
             int step = (list_goal - list_off) * 2 / 7;
-            if (!animate) step = list_goal - list_off;
+            if (!bubble_motion) step = list_goal - list_off;
             else if (!step) step = list_goal > list_off ? 1 : -1;
             list_off += step;
             if (!list_touch) bubble_hover_at(bubble_mouse);
             redraw = TRUE;
         }
         if (lit_item >= 0 && !glow_full) redraw = TRUE;   // a highlight fading in
-        if (recorder_running() && now - pulse_drawn >= 40) {
+        if (undo_until && now >= undo_until) {   // 실행 취소 is gone
+            undo_until = 0;
+            bubble_hover_at(bubble_mouse);
+            redraw = TRUE;
+        }
+        if (recorder_running() && bubble_motion && now - pulse_drawn >= 40) {
             int i;
             for (i = 0; i < action_count; ++i)
                 if (actions[i] == BUBBLE_RECORD) redraw = TRUE;
         }
         if (redraw) draw_bubble();
     }
-    if (animate && elapsed < span) {
+    if (bubble_motion && elapsed < span) {
         double t = (double)elapsed / span;
         if (opened) {   // out of the tail with a little overshoot; fully opaque two thirds of the way
             scale = 0.86 + 0.14 * bubble_ease_back(t);
@@ -1647,8 +2176,11 @@ void secretary_dismiss(void)
     armed_key = 0;
     press_item = hover_item = -1;
     press_in = FALSE;
+    row_menu = -1;
+    KillTimer(bubble, 77);   // HOLD_TIMER: a held row
+    bubble_sound(TONE_CLOSE);
     bubble_tick = animation_now();
-    if (!animate) ShowWindow(bubble, SW_HIDE);
+    if (!bubble_motion) ShowWindow(bubble, SW_HIDE);
 }
 
 static int free_slot(void)
@@ -1690,6 +2222,8 @@ static BOOL windows_dark(void)
 // hidden while she is off screen, fades in, and goes away on a click anywhere on it. The minutes count down in place.
 #define NOTE_H 62            // the card's height, 96-dpi pixels (the window adds the shadow's room)
 #define NOTE_FADE_MS 180
+static BOOL note_motion = TRUE;
+static void make_theme(void);
 static HWND note;
 static Canvas note_canvas;
 static WCHAR note_when[24], note_title[128];
@@ -1737,7 +2271,7 @@ static void draw_note(void)
     if (!card) goto done;
     GdipSetSolidFillColor(brush, bt->surface);
     GdipFillPath(g, (GpBrush *)brush, card);
-    if (GdipCreatePen1(bt->line, pxf(1), UnitPixel, &pen) == Ok) GdipDrawPath(g, pen, card);
+    if (GdipCreatePen1(bt->line, pxf(bt->hc ? 2 : 1), UnitPixel, &pen) == Ok) GdipDrawPath(g, pen, card);
     if (note_hover) fill96(g, brush, right - 6 - 46, CARD_Y + 8, right - 6, CARD_Y + 30, 8, bt->surface2);
     text96(g, brush, font_strong, format_left, note_when, ITEM_X + 6, CARD_Y + 8, 140, 22, bt->acc);
     text96(g, brush, font_small, format_center, L"\xB2EB\xAE30", right - 6 - 46, CARD_Y + 8, 46, 22, bt->ink3);   // 닫기
@@ -1771,7 +2305,13 @@ void secretary_note_show(const WCHAR *when, const WCHAR *title)
     if (note_on && wcscmp(note_when, when) == 0 && wcscmp(note_title, title) == 0) return;
     lstrcpynW(note_when, when, 24);
     lstrcpynW(note_title, title, 128);
-    bt = windows_dark() ? &bubble_dark : &bubble_light;
+    make_theme();   // the bubble's theme: accent, High Contrast
+    note_motion = animate;
+    {
+        BOOL fx = TRUE;
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &fx, 0);
+        if (!fx) note_motion = FALSE;   // reduced motion
+    }
     if (!note_on) note_tick = animation_now();
     note_on = TRUE;
     if (!note_canvas.graphics || note_dpi != dpi) {
@@ -1794,7 +2334,7 @@ static void render_note(DWORD now)
     }
     note_geometry();
     if (note_at.x != was.x || note_at.y != was.y || !IsWindowVisible(note)) draw_note();   // the tail follows her
-    if (animate && now - note_tick < NOTE_FADE_MS) opacity = (BYTE)(255 * bubble_ease_out((double)(now - note_tick) / NOTE_FADE_MS));
+    if (note_motion && now - note_tick < NOTE_FADE_MS) opacity = (BYTE)(255 * bubble_ease_out((double)(now - note_tick) / NOTE_FADE_MS));
     if (note_dirty || note_opacity != opacity || note_painted_at.x != note_at.x || note_painted_at.y != note_at.y ||
         !IsWindowVisible(note)) {
         present(note, &note_canvas, note_at, opacity);
@@ -1816,9 +2356,62 @@ void secretary_set_weather(const char *mood, const WCHAR *line)
     if (header && opened) draw_bubble();
 }
 
+// The accent presets (web.html ACCENTS): teal (the default), blue, violet, pink, orange, green; light and dark.
+static const ARGB accent_light[6] = {0xff0b8f80, 0xff2563eb, 0xff7c3aed, 0xffdb2777, 0xffc2610c, 0xff15803d};
+static const ARGB accent_dark[6] = {0xff3fd3c0, 0xff7aa7ff, 0xffb392ff, 0xffff8ac0, 0xffffb454, 0xff5fdc86};
+
+static ARGB system_colour(int index)
+{
+    DWORD c = GetSysColor(index);
+    return 0xff000000 | (ARGB)GetRValue(c) << 16 | (ARGB)GetGValue(c) << 8 | (ARGB)GetBValue(c);
+}
+
+static ARGB mix_to(ARGB from, ARGB to, double k)
+{
+    ARGB out = 0xff000000;
+    int shift;
+    for (shift = 0; shift <= 16; shift += 8)
+        out |= (ARGB)((double)((from >> shift) & 0xff) * (1 - k) + (double)((to >> shift) & 0xff) * k + 0.5) << shift;
+    return out;
+}
+
+#ifndef HCF_HIGHCONTRASTON
+#define HCF_HIGHCONTRASTON 0x00000001
+#endif
+
+// The theme for this opening: light or dark as Windows' apps are, the synced accent, or while Windows' High Contrast is
+// on the system's own colours with outlines instead of tints.
+static void build_theme(BOOL dark, BOOL high_contrast)
+{
+    int accent = clamp(g_cfg.secretary_accent, 0, 5);
+    theme_now = dark ? bubble_dark : bubble_light;
+    if (high_contrast) {
+        ARGB window = system_colour(COLOR_WINDOW), text = system_colour(COLOR_WINDOWTEXT);
+        ARGB highlight = system_colour(COLOR_HIGHLIGHT), on_highlight = system_colour(COLOR_HIGHLIGHTTEXT);
+        theme_now = (BubbleTheme){window, window, window, text, text, text, text, highlight, highlight, on_highlight,
+                                  window, text, window, 0, TRUE};
+    } else if (accent) {
+        ARGB ac = dark ? accent_dark[accent] : accent_light[accent];
+        theme_now.acc = ac;
+        theme_now.acc_ink = dark ? 0xff06100f : 0xffffffff;
+        theme_now.acc_hover = mix_to(ac, dark ? 0xffffffff : 0xff000000, 0.14);
+        theme_now.acc_soft = (ARGB)(dark ? 0x2b : 0x1f) << 24 | (ac & 0xffffff);
+    }
+    bt = &theme_now;
+}
+
+static void make_theme(void)
+{
+    HIGHCONTRASTW contrast = {sizeof(contrast), 0, NULL};
+    BOOL on = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
+              (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0;
+    build_theme(windows_dark(), on);
+}
+
 static void open_bubble(BOOL keyboard)
 {
     int i, width, height, left, right, reach;
+    BOOL client_animation = TRUE;
     HWND front = GetForegroundWindow();
     POINT cursor;
     if (input_is_locked() || hint_is_open() || pending_slot >= 0) return;
@@ -1826,17 +2419,25 @@ static void open_bubble(BOOL keyboard)
     ensure_measured();
     left = pet_at.x + sprite_bounds.left;
     right = pet_at.x + sprite_bounds.right;
-    row_count = 0;
+    // reduced motion: the bubble's own animations follow the pet's animate setting and Windows' client-area animations
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &client_animation, 0);
+    bubble_motion = animate && client_animation;
+    filter[0] = comp[0] = 0;
+    filter_len = 0;
+    row_menu = -1;
+    undo_until = 0;
+    base_count = 0;
     for (i = 0; i < SECRETARY_SLOTS; ++i)
-        if (g_cfg.secretary_shortcuts[i].target[0]) rows[row_count++] = i;
+        if (g_cfg.secretary_shortcuts[i].target[0]) ++base_count;
+    list_slots = base_count < SECRETARY_BUBBLE_ROWS ? base_count : SECRETARY_BUBBLE_ROWS;
+    build_rows();
     action_count = 0;
     page_browser = NULL;
     if (free_slot() >= 0 && (app_window(front, L"chrome.exe") || app_window(front, L"msedge.exe"))) {
         page_browser = front;
         actions[action_count++] = BUBBLE_ADD_PAGE;
     }
-    actions[action_count++] = BUBBLE_EDIT;
-    actions[action_count++] = BUBBLE_ROAM;
+    actions[action_count++] = BUBBLE_EDIT;   // 자유 이동 is a chip of the quick settings now
     if (GetSystemMetrics(SM_CMONITORS) > 1) actions[action_count++] = BUBBLE_SCREEN;
     // The 화면 녹화 module: start (record_mode, or its choice menu) or stop, as its hotkey does.
     if (g_cfg.module_record || recorder_running()) actions[action_count++] = BUBBLE_RECORD;
@@ -1852,7 +2453,7 @@ static void open_bubble(BOOL keyboard)
     width = px(BUBBLE_W);
     height = px(bubble_height());
     if (!make_canvas(&speech, width, height)) return;
-    bt = windows_dark() ? &bubble_dark : &bubble_light;
+    make_theme();
     // the tail's tip 3 px inside her drawing's edge; the window's shadow margins may leave the work area
     reach = px(CARD_X + CARD_W + TAIL_LEN - 3);
     bubble_left = left - reach >= work.left - px(CARD_X) || pet_at.x > (work.left + work.right) / 2;
@@ -1874,8 +2475,8 @@ static void open_bubble(BOOL keyboard)
     draw_bubble();
     opened = TRUE;
     bubble_tick = animation_now();
-    bubble_scale = animate ? 0.86 : 1.0;
-    bubble_opacity = animate ? 0 : 255;
+    bubble_scale = bubble_motion ? 0.86 : 1.0;
+    bubble_opacity = bubble_motion ? 0 : 255;
     bubble_painted_at = bubble_at;
     present(bubble, bubble_picture(bubble_scale), bubble_at, bubble_opacity);
     bubble_dirty = FALSE;
@@ -1884,6 +2485,7 @@ static void open_bubble(BOOL keyboard)
     take_foreground(bubble);
     activating_bubble = FALSE;
     input_own_window_front();
+    bubble_sound(TONE_OPEN);
 }
 
 
@@ -2063,6 +2665,7 @@ static void select_slot(int slot)
     if (!opened || slot < 0 || slot >= SECRETARY_SLOTS ||
         !g_cfg.secretary_shortcuts[slot].target[0] || pending_slot >= 0) return;
     selected = slot;
+    slotmeta_used(slot);   // the order of the next opening: pinned, then the most used
     draw_bubble();
     pending_slot = slot;
     react(REACT_CLICK);
@@ -3185,7 +3788,7 @@ static void frame(void)
             SetWindowLongW(pet, GWL_EXSTYLE, pass ? style | WS_EX_TRANSPARENT : style & ~WS_EX_TRANSPARENT);
         InterlockedExchange(&pet_passing, pass);
     }
-    if (pending_slot >= 0 && (!animate || now - bubble_tick >= BUBBLE_CLOSE_MS)) {
+    if (pending_slot >= 0 && (!bubble_motion || now - bubble_tick >= BUBBLE_CLOSE_MS)) {
         int slot = pending_slot;
         pending_slot = -1;
         ShowWindow(bubble, SW_HIDE);
@@ -3370,6 +3973,10 @@ static void bubble_redraw(void)
     render_bubble(animation_now());
 }
 
+// The items the keys walk: all of them, or, while a row's inline menu is open, its three buttons.
+static int nav_first(void) { return row_menu >= 0 ? rm_base() : 0; }
+static int nav_count(void) { return row_menu >= 0 ? 3 : row_count + QUICK_N + action_count; }
+
 // A key moved the focus: the ring shows and the mouse's highlight gives way until the mouse moves again.
 static void focus_to(int item)
 {
@@ -3396,11 +4003,28 @@ static int bubble_item_at(int x, int y)
     int i;
     for (i = 0; i < action_count; ++i) {
         RECT box = action_rect(i);
-        if (PtInRect(&box, p)) return row_count + i;
+        if (PtInRect(&box, p)) return act_base() + i;
+    }
+    for (i = 0; i < QUICK_N; ++i) {
+        RECT box = quick_rect(i);
+        if (PtInRect(&box, p)) return quick_base() + i;
+    }
+    if (undo_until) {
+        RECT box = undo_rect();
+        if (PtInRect(&box, p)) return undo_item();
     }
     if (list_at(x, y)) {
         int at = p.y - LIST_Y + list_off, index = at / ROW_PITCH;
-        if (index >= 0 && index < row_count && at % ROW_PITCH < ROW_H) return index;
+        if (index >= 0 && index < row_count && at % ROW_PITCH < ROW_H) {
+            if (index == row_menu) {   // the inline menu's three buttons; its gaps are nothing
+                for (i = 0; i < 3; ++i) {
+                    RECT box = rm_rect(index, i);
+                    if (PtInRect(&box, p)) return rm_base() + i;
+                }
+                return -1;
+            }
+            return index;
+        }
     }
     return -1;
 }
@@ -3408,6 +4032,8 @@ static int bubble_item_at(int x, int y)
 // The list's speed while a finger or the mouse drags it, for the glide after a flick (96-dpi px per 16 ms).
 static int list_speed;
 static DWORD list_moved_at;
+
+static void hold_cancel(void);
 
 static void list_press(int x, int y, BOOL finger, UINT32 id)
 {
@@ -3430,6 +4056,7 @@ static void list_move(int y)
     if (!list_drag) {
         if (abs(y - list_from.y) < px(6)) return;
         list_drag = TRUE;
+        hold_cancel();
         list_from.y = y;
         list_from_off = list_off;
         press_in = FALSE;   // a drag is not a tap: the row it started on lets go
@@ -3444,35 +4071,250 @@ static void list_move(int y)
 static BOOL list_release(void)
 {
     BOOL drag = list_drag;
-    if (drag && animate && animation_now() - list_moved_at < 90 && abs(list_speed) >= 3)
+    if (drag && bubble_motion && animation_now() - list_moved_at < 90 && abs(list_speed) >= 3)
         list_goal = list_clamp(list_off + list_speed * 9);
     list_down = list_drag = list_touch = FALSE;
     return drag;
+}
+
+// ---- a row's inline menu (right-click, 500 ms hold, the menu key): 편집, 고정, 삭제 and then 실행 취소
+#define HOLD_TIMER 77
+#define HOLD_MS 500
+static int hold_item = -1;
+static BOOL hold_fired;   // the hold opened the menu: the release that follows is not a click
+
+static void hold_cancel(void)
+{
+    if (hold_item >= 0) KillTimer(bubble, HOLD_TIMER);
+    hold_item = -1;
+}
+
+static void hold_begin(int item)
+{
+    hold_cancel();
+    if (item < 0 || item >= row_count || row_menu >= 0) return;
+    hold_item = item;
+    SetTimer(bubble, HOLD_TIMER, HOLD_MS, NULL);
+}
+
+static void open_row_menu(int item, BOOL keyboard)
+{
+    if (!opened || item < 0 || item >= row_count) return;
+    hold_cancel();
+    row_menu = item;
+    press_item = -1;
+    press_in = FALSE;
+    list_down = list_drag = FALSE;
+    reveal_row(item);
+    focus_item = rm_base();   // the keys start at 편집
+    focus_visible = keyboard;
+    hover_item = -1;
+    bubble_sound(TONE_TAP);
+    relight();
+    bubble_redraw();
+}
+
+// The editor's number for a slot: its place among the shortcuts (the web page lists them without gaps).
+static int editor_position(int slot)
+{
+    int i, n = 0;
+    for (i = 0; i <= slot && i < SECRETARY_SLOTS; ++i)
+        if (g_cfg.secretary_shortcuts[i].target[0]) ++n;
+    return n;
+}
+
+static void write_done(void)
+{
+    bubble_writes = TRUE;
+    app_config_written();
+    bubble_writes = FALSE;
+}
+
+static void delete_slot(int slot)
+{
+    SecretaryShortcut empty;
+    ZeroMemory(&empty, sizeof(empty));
+    undo_entry = g_cfg.secretary_shortcuts[slot];
+    undo_slot = slot;
+    undo_pin = slotmeta_pinned(slot);
+    undo_uses = slotmeta_uses(slot);
+    if (!secretary_save_setting(slot, &empty, 0)) {
+        tray_balloon(L"Desktop secretary", L"Could not delete the shortcut.");
+        return;
+    }
+    slotmeta_set(slot, FALSE, 0);
+    write_done();
+    --base_count;
+    undo_until = animation_now() + 8000;
+    row_menu = -1;
+    build_rows();
+    list_goal = list_clamp(list_goal);
+    list_off = list_clamp(list_off);
+    focus_item = 0;
+    hover_item = -1;
+    relight();
+    bubble_redraw();
+}
+
+static void undo_delete(void)
+{
+    if (undo_slot < 0 || !undo_until) return;
+    if (!g_cfg.secretary_shortcuts[undo_slot].target[0] && secretary_save_setting(undo_slot, &undo_entry, 0)) {
+        slotmeta_set(undo_slot, undo_pin, undo_uses);
+        write_done();
+        ++base_count;
+    }
+    undo_until = 0;
+    undo_slot = -1;
+    build_rows();
+    hover_item = -1;
+    relight();
+    bubble_redraw();
+}
+
+// 편집 (k 0) opens the web editor at the shortcut, 고정 (1) pins or unpins it, 삭제 (2) removes it for 실행 취소.
+static void row_menu_action(int k)
+{
+    int item = row_menu, slot;
+    static char page[48];
+    if (item < 0 || item >= row_count) return;
+    slot = rows[item];
+    if (k == 0) {
+        _snprintf(page, sizeof(page), "settings&s=shortcuts&e=%d", editor_position(slot));
+        page[sizeof(page) - 1] = 0;
+        secretary_dismiss();
+        react(REACT_CLICK);
+        aimon_web_open_at(page);
+    } else if (k == 1) {
+        slotmeta_toggle_pin(slot);
+        row_menu = -1;
+        build_rows();
+        hover_item = -1;
+        relight();
+        bubble_redraw();
+    } else {
+        delete_slot(slot);
+    }
+}
+
+// A quick setting: the switches and the size change at once and the bubble stays (a size change closes it: she resizes).
+static void quick_action(int q)
+{
+    BOOL ok = TRUE;
+    if (q == Q_ROAM) {
+        bubble_writes = TRUE;
+        ok = secretary_save_setting(-1, NULL, !g_cfg.secretary_roam);
+        if (ok) app_config_written();
+        bubble_writes = FALSE;
+    } else if (q == Q_PLAY) {
+        bubble_writes = TRUE;
+        ok = secretary_save_flag(L"play", !g_cfg.secretary_play);
+        if (ok) app_config_written();
+        bubble_writes = FALSE;
+    } else {
+        secretary_dismiss();
+        tray_set_size(q - Q_SIZE1 + 1);
+        return;
+    }
+    if (!ok) tray_balloon(L"Desktop secretary", L"Could not save the setting.");
+    if (opened) bubble_redraw();
 }
 
 // A row or a button chosen (a click, a tap, Enter or Space).
 static void activate_item(int item)
 {
     if (!opened || item < 0) return;
+    if (item != undo_item() || undo_until) bubble_sound(TONE_TAP);
     if (item < row_count) select_slot(rows[item]);
-    else if (item - row_count < action_count) run_bubble_action(actions[item - row_count]);
+    else if (item < act_base()) quick_action(item - quick_base());
+    else if (item < rm_base()) run_bubble_action(actions[item - act_base()]);
+    else if (item < undo_item()) row_menu_action(item - rm_base());
+    else if (item == undo_item()) undo_delete();
 }
 
 // A press starts on an item and shows pressed while it stays there; it fires on a release over the same item.
 static void bubble_press(int x, int y)
 {
+    hold_fired = FALSE;
     press_item = opened ? bubble_item_at(x, y) : -1;
+    if (row_menu >= 0 && (press_item < rm_base() || press_item >= rm_base() + 3)) {   // a press elsewhere only closes the menu
+        row_menu = -1;
+        press_item = -1;
+        hover_item = -1;
+        relight();
+    }
     press_in = press_item >= 0;
+    if (press_item >= 0 && press_item < row_count) hold_begin(press_item);
     bubble_redraw();
 }
 
 static void bubble_release(int x, int y, BOOL drag)
 {
     int item = press_item, over = bubble_item_at(x, y);
+    BOOL fired = hold_fired;
+    hold_cancel();
+    hold_fired = FALSE;
     press_item = -1;
     press_in = FALSE;
+    if (fired) {   // the hold opened a row's menu: this release is not a click
+        if (opened) bubble_redraw();
+        return;
+    }
     if (!drag && item >= 0 && over == item) activate_item(item);
     else if (opened) bubble_redraw();
+}
+
+// What an IME composes (Korean) goes to the filter and shows in the header: imm32 is loaded when first needed.
+#ifndef GCS_COMPSTR
+#define GCS_COMPSTR 0x0008
+#endif
+#ifndef GCS_RESULTSTR
+#define GCS_RESULTSTR 0x0800
+#endif
+static void ime_compose(LPARAM flags)
+{
+    typedef HANDLE (WINAPI *GetContextFn)(HWND);
+    typedef LONG (WINAPI *GetStringFn)(HANDLE, DWORD, LPVOID, DWORD);
+    typedef BOOL (WINAPI *ReleaseFn)(HWND, HANDLE);
+    static GetContextFn get_context;
+    static GetStringFn get_string;
+    static ReleaseFn release;
+    static BOOL tried;
+    HANDLE imc;
+    WCHAR text[32];
+    LONG bytes;
+    if (!tried) {
+        HMODULE imm = LoadLibraryExW(L"imm32.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        FARPROC a = imm ? GetProcAddress(imm, "ImmGetContext") : NULL;
+        FARPROC b = imm ? GetProcAddress(imm, "ImmGetCompositionStringW") : NULL;
+        FARPROC c = imm ? GetProcAddress(imm, "ImmReleaseContext") : NULL;
+        tried = TRUE;
+        CopyMemory(&get_context, &a, sizeof(a));
+        CopyMemory(&get_string, &b, sizeof(b));
+        CopyMemory(&release, &c, sizeof(c));
+    }
+    if (!opened || !get_context || !get_string || !release) return;
+    imc = get_context(bubble);
+    if (!imc) return;
+    if (flags & GCS_RESULTSTR) {
+        bytes = get_string(imc, GCS_RESULTSTR, text, sizeof(text) - sizeof(WCHAR));
+        if (bytes > 0) {
+            text[bytes / (LONG)sizeof(WCHAR)] = 0;
+            comp[0] = 0;
+            filter_add(text);
+        }
+    }
+    if (flags & GCS_COMPSTR) {
+        bytes = get_string(imc, GCS_COMPSTR, text, sizeof(text) - sizeof(WCHAR));
+        if (bytes > 0) {
+            text[bytes / (LONG)sizeof(WCHAR)] = 0;
+            lstrcpynW(comp, text, (int)(sizeof(comp) / sizeof(comp[0])));
+        } else {
+            comp[0] = 0;
+        }
+        filter_changed();
+    }
+    release(bubble, imc);
 }
 
 static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -3517,7 +4359,17 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                 return 0;
             }
             bubble_shift_alone = bubble_shift_first = FALSE;
-            if ((wp == VK_RETURN || wp == VK_SPACE) && !(lp & (1L << 30)) && !secretary_modifiers_down()) {
+            if (wp == VK_BACK && !secretary_modifiers_down()) {   // edits what is typed
+                if (!comp[0]) filter_back();
+                return 0;
+            }
+            if (wp == VK_APPS || (wp == VK_F10 && GetKeyState(VK_SHIFT) < 0)) {   // the menu key: this row's menu
+                int target = lit() >= 0 ? lit() : focus_item;
+                if (target >= 0 && target < row_count) open_row_menu(target, TRUE);
+                return 0;
+            }
+            if ((wp == VK_RETURN || (wp == VK_SPACE && !filter_len && !comp[0])) && !(lp & (1L << 30)) &&
+                !secretary_modifiers_down()) {
                 // the highlighted item shows pressed until the key comes up; with nothing highlighted, the first
                 // press only shows where the keyboard focus is
                 int target = lit();
@@ -3533,22 +4385,28 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                 return 0;
             }
             if (wp == VK_TAB && !(lp & (1L << 30))) {
-                int count = row_count + action_count;
+                int count = nav_count(), first = nav_first(), at = focus_item - first;
                 int offset = GetKeyState(VK_SHIFT) < 0 ? -1 : 1;
-                focus_to((focus_item + count + offset) % count);
+                if (count <= 0) return 0;
+                if (at < 0 || at >= count) at = offset > 0 ? count - 1 : 0;
+                focus_to(first + (at + count + offset) % count);
                 return 0;
             }
-            if ((wp == VK_UP || wp == VK_DOWN || wp == VK_HOME || wp == VK_END || wp == VK_PRIOR || wp == VK_NEXT) &&
-                !secretary_modifiers_down()) {   // held keys repeat; the focus stops at the ends
-                int count = row_count + action_count, to = focus_item, page = visible_rows() ? visible_rows() : 1;
-                if (wp == VK_DOWN) to = focus_item + 1;
-                else if (wp == VK_UP) to = focus_item - 1;
+            if ((wp == VK_UP || wp == VK_DOWN || wp == VK_HOME || wp == VK_END || wp == VK_PRIOR || wp == VK_NEXT ||
+                 wp == VK_LEFT || wp == VK_RIGHT) && !secretary_modifiers_down()) {   // held keys repeat; the focus stops at the ends
+                int count = nav_count(), first = nav_first(), at = focus_item - first, to = at;
+                int page = visible_rows() ? visible_rows() : 1, in_rows = row_menu < 0 && focus_item < row_count;
+                if (count <= 0) return 0;
+                if (at < 0 || at >= count) at = to = 0;
+                if ((wp == VK_LEFT || wp == VK_RIGHT) && row_menu < 0 && in_rows) return 0;   // a row has nothing to its sides
+                if (wp == VK_DOWN || wp == VK_RIGHT) to = at + 1;
+                else if (wp == VK_UP || wp == VK_LEFT) to = at - 1;
                 else if (wp == VK_HOME) to = 0;
-                else if (wp == VK_END) to = row_count ? row_count - 1 : count - 1;
-                else if (wp == VK_NEXT) to = focus_item < row_count ? focus_item + page : focus_item;
-                else to = focus_item < row_count ? focus_item - page : focus_item;
-                if (wp == VK_NEXT && focus_item < row_count && to >= row_count) to = row_count - 1;
-                if (count > 0) focus_to(to < 0 ? 0 : to >= count ? count - 1 : to);
+                else if (wp == VK_END) to = row_menu < 0 && row_count ? row_count - 1 : count - 1;
+                else if (wp == VK_NEXT) to = in_rows ? at + page : at;
+                else to = in_rows ? at - page : at;
+                if (wp == VK_NEXT && in_rows && to >= row_count) to = row_count - 1;
+                focus_to(first + (to < 0 ? 0 : to >= count ? count - 1 : to));
                 return 0;
             }
             if (!(lp & (1L << 30)) && !secretary_modifiers_down()) armed_key = (int)wp;
@@ -3571,7 +4429,18 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             if ((int)wp != armed_key) return 0;
             armed_key = 0;
-            if (wp == VK_ESCAPE) secretary_dismiss();
+            if (wp == VK_ESCAPE) {   // the menu, then what is typed, then the bubble itself
+                if (row_menu >= 0) {
+                    row_menu = -1;
+                    focus_item = 0;
+                    relight();
+                    bubble_redraw();
+                } else if (filter_len || comp[0]) {
+                    filter_clear();
+                } else {
+                    secretary_dismiss();
+                }
+            }
             else if (wp == VK_RETURN || wp == VK_SPACE) {
                 int item = press_item;
                 press_item = -1;
@@ -3581,7 +4450,44 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             else if (wp >= '1' && wp <= '9') select_slot((int)wp - '1');
             else if (wp >= VK_NUMPAD1 && wp <= VK_NUMPAD9) select_slot((int)wp - VK_NUMPAD1);
             return 0;
+        case WM_CHAR:   // typing narrows the list; the digits 1-9 open slots (WM_KEYUP) and a first space is no letter
+            if (opened && wp >= 0x20 && wp != 0x7f && GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_MENU) >= 0 &&
+                !(wp >= L'1' && wp <= L'9') && !(wp == L' ' && !filter_len)) {
+                WCHAR c[2] = {(WCHAR)wp, 0};
+                filter_add(c);
+            }
+            return 0;
+        case WM_IME_STARTCOMPOSITION:   // the bubble shows the composition itself, in its header
+            return 0;
+        case WM_IME_COMPOSITION:
+            ime_compose(lp);
+            return 0;
+        case WM_IME_ENDCOMPOSITION:
+            if (comp[0]) {
+                comp[0] = 0;
+                if (opened) filter_changed();
+            }
+            return 0;
+        case WM_SECRETARY_ICON:   // an icon thread saved a favicon
+            if (opened) bubble_redraw();
+            return 0;
+        case WM_TIMER:
+            if (wp == HOLD_TIMER) {   // a row held for HOLD_MS: its menu
+                int item = hold_item;
+                hold_cancel();
+                if (opened && item >= 0 && item == press_item && press_in && !list_drag) {
+                    hold_fired = TRUE;
+                    open_row_menu(item, FALSE);
+                }
+            }
+            return 0;
+        case WM_RBUTTONUP: {   // right-click on a row: its menu
+            int item = opened ? bubble_item_at(GET_X_LPARAM(lp), GET_Y_LPARAM(lp)) : -1;
+            if (item >= 0 && item < row_count) open_row_menu(item, FALSE);
+            return 0;
+        }
         case WM_LBUTTONDOWN:   // a press on a scrolling list may become a drag of it
+            hold_fired = FALSE;
             SetCapture(bubble);
             if (opened && list_max() > 0 && list_at(GET_X_LPARAM(lp), GET_Y_LPARAM(lp)))
                 list_press(GET_X_LPARAM(lp), GET_Y_LPARAM(lp), FALSE, 0);
@@ -3943,8 +4849,10 @@ void secretary_config_changed(void)
         return;
     }
     if (!tailmon) resolve_art_path(path, art);
-    pending_slot = -1;
-    secretary_dismiss();
+    if (!bubble_writes) {   // a change from elsewhere closes the bubble; the bubble's own quick settings keep it open
+        pending_slot = -1;
+        secretary_dismiss();
+    }
     update_animation();
     if (pet && use_atlas == atlas && _wcsicmp(image_path, path) == 0 &&
         memcmp(extra_settings, g_cfg.secretary_extra, sizeof(extra_settings)) == 0) {

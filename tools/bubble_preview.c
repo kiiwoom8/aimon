@@ -1,7 +1,9 @@
 // tools/bubble_preview.c - draws the pet's bubble (secretary.c draw_bubble) in its states to PNG files, without
-// showing her: light and dark, the keyboard focus, hover, a press, the empty list and a scrolled long list.
+// showing her: light and dark, the keyboard focus, hover, a press, the empty list and a scrolled long list, pinned
+// rows, a typed filter, a row's inline menu, the undo note, the accents, the text sizes, High Contrast.
 // Build and run: mingw32-make bubble-preview, then `tools/bubble_preview.exe <out-folder>` (one PNG per state).
-// It includes secretary.c to reach its static drawing code and links every module but main.c.
+// It includes secretary.c to reach its static drawing code and links every module but main.c. The pins and use counts
+// live in the registry: it saves this PC's and puts them back at the end.
 #include "../secretary.c"
 
 HWND g_main_wnd;
@@ -24,7 +26,7 @@ static void shortcuts(int n)
     ZeroMemory(g_cfg.secretary_shortcuts, sizeof(g_cfg.secretary_shortcuts));
     for (i = 0; i < n; ++i) {
         lstrcpynW(g_cfg.secretary_shortcuts[i].label, names[i % 11], 64);
-        lstrcpynW(g_cfg.secretary_shortcuts[i].target, L"https://example.com", 64);
+        lstrcpynW(g_cfg.secretary_shortcuts[i].target, i == 3 ? L"claude" : L"https://example.com", 64);
     }
 }
 
@@ -35,7 +37,7 @@ static void save(const WCHAR *folder, const WCHAR *name)
     Canvas out = {0};
     // the bubble over a mid-grey desktop, as on screen (its shadow and edges show)
     if (!make_canvas(&out, speech.size.cx, speech.size.cy)) return;
-    GdipGraphicsClear(out.graphics, bt == &bubble_dark ? 0xff3a3f4a : 0xffc9ced6);
+    GdipGraphicsClear(out.graphics, theme_now.surface == 0xff15171c ? 0xff3a3f4a : 0xffc9ced6);
     GdipDrawImageRectI(out.graphics, (GpImage *)speech.bitmap, 0, 0, speech.size.cx, speech.size.cy);
     GdipFlush(out.graphics, FlushIntentionSync);
     _snwprintf(path, MAX_PATH, L"%ls\\%ls.png", folder, name);
@@ -44,22 +46,24 @@ static void save(const WCHAR *folder, const WCHAR *name)
     free_canvas(&out);
 }
 
-// One state: n shortcuts, the theme, the pet's side; then the item states.
+// One state: n shortcuts, the theme, the pet's side; then the item states. Rows are built as open_bubble builds them.
 static void state(int n, BOOL dark, BOOL left_side)
 {
-    int i;
     shortcuts(n);
-    row_count = 0;
-    for (i = 0; i < SECRETARY_SLOTS; ++i)
-        if (g_cfg.secretary_shortcuts[i].target[0]) rows[row_count++] = i;
+    base_count = n;
+    list_slots = n < SECRETARY_BUBBLE_ROWS ? n : SECRETARY_BUBBLE_ROWS;
+    filter[0] = comp[0] = 0;
+    filter_len = 0;
+    row_menu = -1;
+    undo_until = 0;
+    build_rows();
     action_count = 0;
     actions[action_count++] = BUBBLE_ADD_PAGE;
     actions[action_count++] = BUBBLE_EDIT;
-    actions[action_count++] = BUBBLE_ROAM;
     actions[action_count++] = BUBBLE_WEB;
     actions[action_count++] = BUBBLE_PAIR;
     actions[action_count++] = BUBBLE_QUIT;
-    bt = dark ? &bubble_dark : &bubble_light;
+    build_theme(dark, FALSE);
     bubble_left = left_side;
     make_canvas(&speech, px(BUBBLE_W), px(bubble_height()));
     bubble_at = (POINT){0, 0};
@@ -69,52 +73,125 @@ static void state(int n, BOOL dark, BOOL left_side)
     list_off = list_goal = 0;
     selected = -1;
     focus_item = 0;
+    bubble_motion = FALSE;
     lit_since = animation_now() - 1000;
+}
+
+static void shot(const WCHAR *folder, const WCHAR *what)
+{
+    WCHAR name[64];
+    draw_bubble();
+    _snwprintf(name, 64, L"%ls-%d", what, (int)dpi);
+    name[63] = 0;
+    save(folder, name);
 }
 
 int main(void)
 {
     GdiplusStartupInput input = {1, NULL, FALSE, FALSE};
-    int argc = 0;
+    int argc = 0, i, scale;
     WCHAR **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     const WCHAR *folder = argv && argc > 1 ? argv[1] : L".";
-    int scale;
+    int kept_uses[SECRETARY_SLOTS];
+    BOOL kept_pin[SECRETARY_SLOTS];
+    for (i = 0; i < SECRETARY_SLOTS; ++i) {
+        kept_uses[i] = slotmeta_uses(i);
+        kept_pin[i] = slotmeta_pinned(i);
+        slotmeta_set(i, FALSE, 0);
+    }
     GdiplusStartup(&gdiplus, &input, NULL);
     QueryPerformanceFrequency(&animation_frequency);
     for (scale = 0; scale < 2; ++scale) {
-        WCHAR name[64];
         dpi = scale ? 144 : 96;
         g_cfg.secretary_roam = 1;
+        g_cfg.secretary_play = 0;
+        g_cfg.secretary_size = 4;
+        g_cfg.secretary_accent = g_cfg.secretary_tsize = 0;
+        for (i = 0; i < ICON_MAX; ++i) icons[i].state = 3;   // no network in the preview: the letter avatars show
+        icon_count = ICON_MAX;
         // light: hover on row 2, a press on 아이몬 웹
         state(5, FALSE, TRUE);
         hover_item = 1; relight(); lit_since -= 1000;
-        press_item = 5 + 3; press_in = TRUE;
-        draw_bubble();
-        _snwprintf(name, 64, L"light-hover-press-%d", dpi); save(folder, name);
+        press_item = act_base() + 2; press_in = TRUE;
+        shot(folder, L"light-hover-press");
         // dark: the keyboard focus on 바로가기 편집, the bubble right of her
         state(5, TRUE, FALSE);
-        focus_visible = TRUE; focus_item = 5 + 1; relight(); lit_since -= 1000;
-        draw_bubble();
-        _snwprintf(name, 64, L"dark-focus-%d", dpi); save(folder, name);
+        focus_visible = TRUE; focus_item = act_base() + 1; relight(); lit_since -= 1000;
+        shot(folder, L"dark-focus");
         // dark: eleven shortcuts scrolled to the middle, the mouse on 아이몬 종료
         state(11, TRUE, TRUE);
         list_off = list_goal = 60;
-        hover_item = 11 + 5; relight(); lit_since -= 1000;
-        draw_bubble();
-        _snwprintf(name, 64, L"dark-scrolled-%d", dpi); save(folder, name);
+        hover_item = act_base() + 4; relight(); lit_since -= 1000;
+        shot(folder, L"dark-scrolled");
         // light: no shortcuts yet
         state(0, FALSE, TRUE);
-        actions[0] = BUBBLE_EDIT; actions[1] = BUBBLE_ROAM; actions[2] = BUBBLE_WEB; actions[3] = BUBBLE_PAIR;
-        actions[4] = BUBBLE_QUIT; action_count = 5;
+        actions[0] = BUBBLE_EDIT; actions[1] = BUBBLE_WEB; actions[2] = BUBBLE_PAIR; actions[3] = BUBBLE_QUIT; action_count = 4;
         make_canvas(&speech, px(BUBBLE_W), px(bubble_height()));
-        draw_bubble();
-        _snwprintf(name, 64, L"light-empty-%d", dpi); save(folder, name);
+        shot(folder, L"light-empty");
         // the opening animation's first frame (scale 0.86 about the tail's tip)
         state(5, TRUE, TRUE);
         draw_bubble();
-        { const Canvas *c = bubble_picture(0.9); Canvas keep = speech; speech = *c; _snwprintf(name, 64, L"dark-opening-%d", dpi); save(folder, name); speech = keep; }
+        {
+            const Canvas *c = bubble_picture(0.9);
+            Canvas keep = speech;
+            WCHAR name[64];
+            speech = *c;
+            _snwprintf(name, 64, L"dark-opening-%d", (int)dpi);
+            save(folder, name);
+            speech = keep;
+        }
+        // pinned and most used first (row 6 pinned, row 2 used nine times), then typed "g": the header shows it, the
+        // list narrows in the same room, the first match has the focus
+        state(11, FALSE, TRUE);
+        slotmeta_set(5, TRUE, 3);
+        slotmeta_set(1, FALSE, 9);
+        build_rows();
+        shot(folder, L"light-pinned-first");
+        filter[0] = L'g'; filter[1] = 0; filter_len = 1;
+        build_rows();
+        focus_visible = TRUE; focus_item = 0; relight(); lit_since -= 1000;
+        shot(folder, L"light-filter");
+        // a filter that matches nothing, a Korean composition in the header
+        state(8, TRUE, TRUE);
+        lstrcpynW(filter, L"zz", 40); filter_len = 2; lstrcpynW(comp, L"ㅂ", 16);
+        build_rows();
+        shot(folder, L"dark-filter-none");
+        // a row's inline menu (right-click) with the mouse on 삭제, then the undo note after a deletion
+        state(5, FALSE, TRUE);
+        row_menu = 2;
+        hover_item = rm_base() + 2; relight(); lit_since -= 1000;
+        shot(folder, L"light-row-menu");
+        state(5, TRUE, TRUE);
+        undo_until = animation_now() + 5000;
+        hover_item = undo_item(); relight(); lit_since -= 1000;
+        shot(folder, L"dark-undo");
+        // the accents (light and dark), the text sizes, High Contrast
+        for (i = 1; i < 6; i += 2) {
+            WCHAR name[32];
+            g_cfg.secretary_accent = i;
+            state(5, i == 3, TRUE);
+            focus_visible = TRUE; focus_item = quick_base(); relight(); lit_since -= 1000;
+            _snwprintf(name, 32, L"accent-%d", i);
+            shot(folder, name);
+        }
+        g_cfg.secretary_accent = 0;
+        for (i = 1; i < 3; ++i) {
+            WCHAR name[32];
+            g_cfg.secretary_tsize = i;
+            bubble_free_fonts();
+            state(5, FALSE, TRUE);
+            _snwprintf(name, 32, L"text-size-%d", i);
+            shot(folder, name);
+        }
+        g_cfg.secretary_tsize = 0;
+        bubble_free_fonts();
+        state(5, FALSE, TRUE);
+        build_theme(FALSE, TRUE);
+        hover_item = 1; relight(); lit_since -= 1000;
+        shot(folder, L"high-contrast");
         bubble_free_fonts();
     }
     GdiplusShutdown(gdiplus);
+    for (i = 0; i < SECRETARY_SLOTS; ++i) slotmeta_set(i, kept_pin[i], kept_uses[i]);
     return 0;
 }

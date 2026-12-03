@@ -873,6 +873,7 @@ void tray_shutdown(void);
 void tray_update(void);                 // refresh icon, tooltip (mouse mode / paused)
 void tray_on_message(WPARAM wp, LPARAM lp);    // WM_APP_TRAY
 void tray_show_menu(POINT at);
+void tray_set_size(int n);             // her size 1-5 on this PC (the bubble's size control)
 BOOL tray_on_command(WORD id);          // WM_COMMAND from the tray menu; TRUE if handled
 void tray_menu_json(AimonBuf *out);     // UI thread: the tray menu as JSON for the web page (m-<device>)
 BOOL tray_remote_command(int id);       // UI thread: a web page command; only an enabled item of the menu

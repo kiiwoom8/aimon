@@ -809,6 +809,12 @@ static void set_size(int n)
         tray_balloon(L"Settings problem", L"Could not write the settings file.");
 }
 
+// The bubble's size control (secretary.c quick_action): the same as the 크기 menu.
+void tray_set_size(int n)
+{
+    set_size(n);
+}
+
 // One [modules] switch from the private device menu; the sync takes it to the account.
 static void toggle_module(const WCHAR *key, int now)
 {
