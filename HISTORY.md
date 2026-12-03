@@ -3976,7 +3976,7 @@ Damkong's head turns the body's way, so Damkong is unchanged.
   sheet's faces before cutting it: the template's head rule did not stop two of 26 sheets turning the face. And a
   metric that passed can rest on a flaw: the old walk's loop seam passed only because its twisted head moved.
 
-#### 아주 크게 on the phone did nothing (2026-12-04)
+### 아주 크게 on the phone did nothing (2026-12-04)
 
 Kim: "on mobile, when i choose the biggest size of aimon, nothing happens. we need a fix for this. if exceeds the limit, need
 feedback and at least the option should not be there. do it smart".
@@ -3996,7 +3996,7 @@ feedback and at least the option should not be there. do it smart".
 - Lesson: a limit deep in shared code must reach the UI that offers the choice; a refused change must say so, never
   silently keep the old state while storing the new one.
 
-# 4. Complete commit log (non-merge, oldest first)
+## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
 
