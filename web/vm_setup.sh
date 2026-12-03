@@ -28,6 +28,7 @@ sudo systemctl enable aimon-relay >/dev/null 2>&1
 # operations (web/aimon-ops.py, docs/SERVER.md "Operations"): the program, its folders, the backup and health timers.
 # The backup secret (/etc/aimon/backup-secret, 64 hex, mode 600) comes from tools/deploy_web.sh.
 sudo install -d -o ubuntu -g ubuntu -m 700 /var/backups/aimon /var/lib/aimon
+sudo install -d -o ubuntu -g ubuntu -m 755 /var/lib/aimon-public
 sudo install -d -m 755 /etc/aimon
 sudo install -o ubuntu -g ubuntu -m 755 "$HERE/aimon-ops.py" /opt/aimon/aimon-ops.py
 for u in aimon-backup.service aimon-backup.timer aimon-health.service aimon-health.timer; do

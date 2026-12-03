@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- The Google Play build (`gradle bundlePlay`, docs/LAUNCH.md 3): Play updates it, so it never installs packages
+         and does not hold the permissions the GitHub APK's self-update (Updater.java) needs. BuildConfig.SELF_UPDATE
+         is false there, so Updater.check returns before it would use them. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove"/>
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" tools:node="remove"/>
+</manifest>

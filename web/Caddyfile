@@ -10,6 +10,11 @@ aimon-132-145-120-208.sslip.io {
 			flush_interval -1
 		}
 	}
+	# the status page's /status.json: the public summary web/aimon-ops.py writes (times and up/down, no account data)
+	handle /status.json {
+		root * /var/lib/aimon-public
+		file_server
+	}
 	handle {
 		root * /var/www/aimon
 		encode zstd gzip
@@ -25,8 +30,8 @@ aimon-132-145-120-208.sslip.io {
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		-Server
 	}
-	@page path / /index.html
+	@page path / /index.html /status.html /status.json
 	header @page Cache-Control "no-cache"
-	@assets not path / /index.html /relay/*
+	@assets not path / /index.html /status.html /status.json /relay/*
 	header @assets Cache-Control "public, max-age=86400"
 }

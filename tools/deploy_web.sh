@@ -52,6 +52,7 @@ scp -q -i "$KEY" -o BatchMode=yes "$RT"/* "$VM:/tmp/"
   # operations: the program, the backup secret (only ubuntu reads it), the backup and health timers
   sudo install -d -o ubuntu -g ubuntu -m 755 /opt/aimon
   sudo install -d -o ubuntu -g ubuntu -m 700 /var/backups/aimon /var/lib/aimon
+  sudo install -d -o ubuntu -g ubuntu -m 755 /var/lib/aimon-public
   sudo install -d -m 755 /etc/aimon
   cmp -s aimon-ops.py /opt/aimon/aimon-ops.py || sudo install -o ubuntu -g ubuntu -m 755 aimon-ops.py /opt/aimon/aimon-ops.py
   if [ -s backup-secret ]; then cmp -s backup-secret /etc/aimon/backup-secret || sudo install -o ubuntu -g ubuntu -m 600 backup-secret /etc/aimon/backup-secret; fi

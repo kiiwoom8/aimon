@@ -6,6 +6,11 @@ name: Release
 # Direct download: https://github.com/kiiwoom8/aimon-releases/releases/latest/download/Aimon.exe
 # Every release is mirrored to the public kiiwoom8/aimon-releases (tools/mirror_release.sh, secret RELEASES_TOKEN),
 # which the PC, the phone and the web page read first, so this repository can go private.
+#
+# Three jobs (docs/LAUNCH.md): build (Linux: tests, Aimon.exe, the Microsoft Store flavour, the packs) -> sign (Windows:
+# Authenticode signing of Aimon.exe and the Store MSIX; every step is skipped while its secrets or variables are
+# missing, so an unsigned release is exactly what shipped before) -> publish (Linux: the update stamp is computed on the
+# signed exe, the release, the mirror, the winget manifest of a v* tag).
 
 on:
   push:
@@ -78,6 +83,7 @@ jobs:
           node tools/aimon_name_test.mjs
           node tools/pet_settings_test.mjs
           node tools/relay_rules_test.mjs 300
+          node tools/monitor_test.mjs
           python3 -X utf8 tools/relay_test.py
 
       # Every Aimon species meets the animation standard (docs/ANIMATION.md 9); the template is skipped.
@@ -111,21 +117,18 @@ jobs:
           make CC=i686-w64-mingw32-gcc WINDRES=i686-w64-mingw32-windres
           i686-w64-mingw32-strip --strip-all Aimon.exe
           test -f Aimon.exe
-          # Updaters before 2026-11-30 download vim.exe; the same program renames itself to Aimon.exe.
-          cp Aimon.exe vim.exe
-          # Builds before 2026-11-30 cap tray updates at 32 MiB (now 64 MiB,
-          # update.c UPDATE_MAX_BYTES). Raise this check to 64 MiB once every PC
-          # has updated past that.
-          if (( $(stat -c %s Aimon.exe) > 32 * 1024 * 1024 )); then
-            echo "Aimon.exe exceeds the installed updater's 32 MiB limit" >&2
-            exit 1
-          fi
-          # the silent update's stamp (update.c): the exe's sha256 and this commit's time
-          echo "$(sha256sum Aimon.exe | cut -d' ' -f1) $(git log -1 --format=%ct)" > Aimon.exe.sha256
-          cat Aimon.exe.sha256
+          mkdir -p dist
+          cp Aimon.exe dist/Aimon.exe
 
-      - name: Package
-        run: zip aimon-windows.zip Aimon.exe build.bat README.md
+      # The Microsoft Store flavour (docs/LAUNCH.md 2): the same program with -DAIMON_STORE, which turns the self-update
+      # off (update.c). It is only the input of the Store MSIX (the sign job); it is never released.
+      - name: Build the Microsoft Store flavour
+        run: |
+          rm -f *.o Aimon.exe
+          make CC=i686-w64-mingw32-gcc WINDRES=i686-w64-mingw32-windres EXTRA_CFLAGS=-DAIMON_STORE
+          i686-w64-mingw32-strip --strip-all Aimon.exe
+          cp Aimon.exe dist/Aimon-store.exe
+          python3 tools/check_store_build.py dist/Aimon.exe dist/Aimon-store.exe
 
       # Packs on demand (docs/SPECIES.md 8): packs.json lists every form's vtm/z/clips sha256 and stage. The pack
       # files are committed artefacts; stage them flat so clients can fetch <form>.vtm, <form>-z.vtm, <form>.clips.
@@ -139,6 +142,193 @@ jobs:
             cp "$base/$form.vtm" "$base/$form-z.vtm" "$base/$form.clips" release-packs/
           done < assets/species/packs.list
           ls -l release-packs
+
+      - name: Keep the build for the sign and publish jobs
+        uses: actions/upload-artifact@v4
+        with:
+          name: aimon-unsigned
+          path: |
+            dist/Aimon.exe
+            dist/Aimon-store.exe
+            build.bat
+            README.md
+            release-packs
+          retention-days: 3
+
+  # Windows: the Azure action and the Windows SDK's makeappx only run here. Nothing below fails a release while its
+  # secrets are missing (docs/LAUNCH.md 1.4 lists them).
+  sign:
+    needs: build
+    # Only once signing or the Store is set up (docs/LAUNCH.md 1.4): until then a Windows runner would add minutes to
+    # every release for nothing. Job conditions cannot read secrets, so eSigner also needs the variable ESIGNER=1.
+    if: ${{ vars.AZURE_SIGN_ACCOUNT != '' || vars.ESIGNER == '1' || vars.STORE_IDENTITY_NAME != '' }}
+    runs-on: windows-latest
+    permissions:
+      id-token: write   # Azure sign-in without a stored secret (federated credential)
+      contents: read
+    env:
+      # Azure Artifact Signing (organisations only for Korea; docs/LAUNCH.md 1.1)
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      AZURE_SIGN_ENDPOINT: ${{ vars.AZURE_SIGN_ENDPOINT }}
+      AZURE_SIGN_ACCOUNT: ${{ vars.AZURE_SIGN_ACCOUNT }}
+      AZURE_SIGN_PROFILE: ${{ vars.AZURE_SIGN_PROFILE }}
+      # SSL.com eSigner (a personal IV or OV certificate in the cloud; docs/LAUNCH.md 1.2)
+      ES_USERNAME: ${{ secrets.ES_USERNAME }}
+      ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
+      ES_CREDENTIAL_ID: ${{ secrets.ES_CREDENTIAL_ID }}
+      ES_TOTP_SECRET: ${{ secrets.ES_TOTP_SECRET }}
+      # the Microsoft Store identity from Partner Center (docs/LAUNCH.md 2)
+      STORE_IDENTITY_NAME: ${{ vars.STORE_IDENTITY_NAME }}
+      STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
+      STORE_PUBLISHER_DISPLAY: ${{ vars.STORE_PUBLISHER_DISPLAY }}
+    steps:
+      # only what the MSIX step reads (the whole tree is ~600 MB)
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            version.h
+            packaging/
+            assets/icon/
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: aimon-unsigned
+          path: in
+
+      - name: Azure login
+        if: ${{ env.AZURE_CLIENT_ID != '' && env.AZURE_SIGN_ACCOUNT != '' }}
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign Aimon.exe (Azure Artifact Signing)
+        if: ${{ env.AZURE_CLIENT_ID != '' && env.AZURE_SIGN_ACCOUNT != '' }}
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ env.AZURE_SIGN_ENDPOINT }}
+          signing-account-name: ${{ env.AZURE_SIGN_ACCOUNT }}
+          certificate-profile-name: ${{ env.AZURE_SIGN_PROFILE }}
+          files: ${{ github.workspace }}\in\dist\Aimon.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Sign Aimon.exe (SSL.com eSigner)
+        if: ${{ env.AZURE_SIGN_ACCOUNT == '' && env.ES_USERNAME != '' && env.ES_CREDENTIAL_ID != '' && env.ES_TOTP_SECRET != '' }}
+        uses: sslcom/esigner-codesign@develop
+        with:
+          command: sign
+          username: ${{ secrets.ES_USERNAME }}
+          password: ${{ secrets.ES_PASSWORD }}
+          credential_id: ${{ secrets.ES_CREDENTIAL_ID }}
+          totp_secret: ${{ secrets.ES_TOTP_SECRET }}
+          file_path: ${{ github.workspace }}\in\dist\Aimon.exe
+          override: true
+          malware_block: false
+          clean_logs: true
+
+      # a signing step that ran must have produced a valid, timestamped signature; one that did not run changes nothing
+      - name: Verify the signature
+        shell: pwsh
+        run: |
+          $sig = Get-AuthenticodeSignature in\dist\Aimon.exe
+          $azure = ($env:AZURE_CLIENT_ID -and $env:AZURE_SIGN_ACCOUNT)
+          $es = (-not $env:AZURE_SIGN_ACCOUNT -and $env:ES_USERNAME -and $env:ES_CREDENTIAL_ID -and $env:ES_TOTP_SECRET)
+          if ($azure -or $es) {
+            $sig | Format-List Status, StatusMessage, SignerCertificate, TimeStamperCertificate
+            if ($sig.Status -ne 'Valid') { throw "Aimon.exe signature: $($sig.Status) $($sig.StatusMessage)" }
+            if (-not $sig.TimeStamperCertificate) { throw 'Aimon.exe signature has no timestamp' }
+          } else {
+            Write-Host "::warning::no Windows signing secrets: Aimon.exe is released unsigned (docs/LAUNCH.md 1.4)"
+          }
+
+      # The Store package: unsigned on purpose, Microsoft Store signs it after certification (docs/LAUNCH.md 2).
+      - name: Build the Microsoft Store MSIX
+        if: ${{ env.STORE_IDENTITY_NAME != '' && env.STORE_PUBLISHER != '' }}
+        shell: pwsh
+        run: |
+          python -m pip install --quiet pillow
+          $m = (Select-String -Path version.h -Pattern 'VIM_VERSION_RC_STR\s+"(\d+)\.(\d+)\.(\d+)"').Matches[0].Groups
+          # Store versions are major.minor.build.0 (the last part must be 0) and must rise with every submission
+          $version = "$($m[1].Value).$($m[2].Value).$env:GITHUB_RUN_NUMBER.0"
+          $display = if ($env:STORE_PUBLISHER_DISPLAY) { $env:STORE_PUBLISHER_DISPLAY } else { 'Aimon' }
+          ./packaging/msix/make_msix.ps1 -Exe in\dist\Aimon-store.exe -Out aimon-store.msix -IdentityName $env:STORE_IDENTITY_NAME -Publisher $env:STORE_PUBLISHER -PublisherDisplayName $display -Version $version
+
+      - name: Keep the signed Aimon.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: aimon-signed
+          path: in/dist/Aimon.exe
+          retention-days: 3
+
+      - name: Keep the Store MSIX (upload it in Partner Center)
+        if: ${{ hashFiles('aimon-store.msix') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: aimon-store-msix
+          path: aimon-store.msix
+          retention-days: 30
+
+  publish:
+    needs: [build, sign]
+    # after a signed build, or straight after the build while signing is not set up (sign skipped); never after a
+    # failed signing
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.sign.result == 'success' || needs.sign.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+      # only what the steps below read: the tools and the web page's pet pictures (the whole tree is ~600 MB)
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            tools/
+            assets/species/*/art/*/hubs/sit@4x.png
+            assets/species/*/art/*/reference@4x.png
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: aimon-unsigned
+          path: unsigned
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.sign.result == 'success' }}
+        with:
+          name: aimon-signed
+          path: signed
+
+      - name: Assemble the release files
+        run: |
+          if [ -f signed/Aimon.exe ]; then cp signed/Aimon.exe Aimon.exe; else cp unsigned/dist/Aimon.exe Aimon.exe; fi
+          cp unsigned/build.bat unsigned/README.md .
+          cp -r unsigned/release-packs release-packs
+          # Updaters before 2026-11-30 download vim.exe; the same program renames itself to Aimon.exe.
+          cp Aimon.exe vim.exe
+          # Builds before 2026-11-30 cap tray updates at 32 MiB (now 64 MiB,
+          # update.c UPDATE_MAX_BYTES). Raise this check to 64 MiB once every PC
+          # has updated past that.
+          if (( $(stat -c %s Aimon.exe) > 32 * 1024 * 1024 )); then
+            echo "Aimon.exe exceeds the installed updater's 32 MiB limit" >&2
+            exit 1
+          fi
+          # the silent update's stamp (update.c): the exe's sha256 (of the SIGNED file) and this commit's time
+          echo "$(sha256sum Aimon.exe | cut -d' ' -f1) $(git log -1 --format=%ct)" > Aimon.exe.sha256
+          cat Aimon.exe.sha256
+          zip aimon-windows.zip Aimon.exe build.bat README.md
+
+      # winget (docs/LAUNCH.md 4): the manifest of a tagged release, ready for the PR to microsoft/winget-pkgs
+      - name: winget manifest
+        if: ${{ startsWith(github.ref, 'refs/tags/') }}
+        run: python3 tools/winget_manifest.py --tag "${{ github.ref_name }}" --exe Aimon.exe --out winget-manifest
+
+      - name: Keep the winget manifest
+        if: ${{ startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: winget-manifest
+          path: winget-manifest
+          retention-days: 90
 
       - name: Move the latest tag to this commit
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}

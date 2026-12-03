@@ -23,6 +23,20 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    buildFeatures { buildConfig = true }
+    buildTypes {
+        // BuildConfig.SELF_UPDATE: the APK on GitHub updates itself (Updater.java); the Google Play build never does
+        // (Play policy: no installing apps, no code from outside Play; docs/LAUNCH.md 3).
+        getByName("release") { buildConfigField("boolean", "SELF_UPDATE", "true") }
+        getByName("debug") { buildConfigField("boolean", "SELF_UPDATE", "true") }
+        // `gradle bundlePlay` -> app/build/outputs/bundle/play/app-play.aab; src/play/AndroidManifest.xml drops the
+        // install permissions. Signed with the upload key by CI (android.yml), never by Gradle.
+        create("play") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            buildConfigField("boolean", "SELF_UPDATE", "false")
+        }
+    }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/motionAssets"))
     androidResources { noCompress += listOf("bin", "vtm") }

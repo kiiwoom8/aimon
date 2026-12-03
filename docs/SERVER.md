@@ -300,6 +300,33 @@ page's VM, and act before Apps Script's answers arrive. **This server stays the 
   random latencies, lost and late messages and failed calls: never on two screens), `tools/presence_test.mjs` (the channel),
   `tools/server_test.py` (`whoami` gives it).
 
+### Status page and alerts (since 2026-12-04)
+
+Public launch (docs/LAUNCH.md 6). Two parts, neither holds account data.
+- **Status page:** `web/static/status.html`, `https://aimon-132-145-120-208.sslip.io/status.html` (built by
+  `tools/build_web.py`, which fills the API address; Caddy serves it and `/status.json` with `no-cache`). The visitor's
+  browser checks the web host (it served the page), `/relay/ping`, the API (`POST {fn: 'hello'}`) and `/status.json`, once a
+  minute, and shows up / down per piece, and the backup's age.
+- **`/status.json`** is the public summary `web/aimon-ops.py` writes with every backup and health run
+  (`public_status`): `{"checked": <unix s>, "backup": {"last": <unix s of the last good backup>, "ok": true|false}}`, no
+  file names, counts, errors or account data. It lives in `/var/lib/aimon-public` (mode 755, the one folder the ops units
+  may write besides their own), and the Caddyfile serves that folder for this one path; the private `/var/lib/aimon` stays
+  700. Missing or unreadable = the backup row says "unknown" and nothing alerts. A backup older than 36 hours or
+  `ok: false` is down.
+- **Alerts:** `server-monitor/Code.js`, its own Apps Script project (so the API project keeps its scopes: `UrlFetchApp`,
+  `MailApp` and `ScriptApp` are new OAuth scopes). A time trigger (`setupMonitor`, every 5 minutes) probes `?hello=1` of
+  the API, the web page, `/relay/ping` and `/status.json`. A probe is down after two failed runs in a row and up after one
+  good run; `MailApp` mails the admin only when the stable state differs from the last mailed one, at most one mail per 30
+  minutes and 12 a day (a change that waits is mailed in the next allowed run, with the state of that time). The address is
+  Script Property `ADMIN_EMAIL`, else the account that owns the script (the owner is the admin). `tools/monitor_test.mjs`
+  checks the logic offline (`step_`; release.yml).
+- **Setup (once, by the owner):** `cd server-monitor && npx @google/clasp@2.4.2 create --type standalone --title "Aimon monitor"`
+  (writes `.clasp.json` with the script id; commit it like the other two projects'), `clasp push`, open the project in the Apps Script editor, run `testMail`, then
+  `setupMonitor`, and approve the scopes. Nothing in `tools/deploy_server.sh` touches it. A change to the probes is a
+  `clasp push` of that folder.
+- The VM's own health check (`aimon-health.timer`, section "Operations") runs beside this: it logs on the VM and feeds
+  the admin view and `/status.json`; the monitor is what mails, from outside the VM, so it still mails when the VM is down.
+
 ### Exp
 
 `exp` (with `expMs`, the remainder, and `credAt`) lives in the presence document. The holder reports `shownMs`, how
@@ -391,7 +418,8 @@ and the admin view). Code: `server/Ops.js` (the server), `web/aimon-ops.py` (the
   `weekly/aimon-YYYY-Www.json.gz`; rotation keeps 14 daily and 8 weekly); `aimon-health.timer` every 5 minutes runs
   `health` (API `hello`, the web page and `privacy.html`, the relay ping; 3 tries 5 s apart each; a failure is logged to
   `/var/lib/aimon/ops.log` with its count of consecutive failures, a recovery is logged too).
-- **Status.** Both write `/var/lib/aimon/status.json` (`checks`, `backup`, `backups`, `disk`, `at`) and push it to the
+- **Status.** Both write `/var/lib/aimon/status.json` (`checks`, `backup`, `backups`, `disk`, `at`; its public summary goes
+  to `/var/lib/aimon-public/status.json`, section "Status page and alerts") and push it to the
   server with `opsStatus`; the web page's admin view (설정 -> 운영, shown only for an admin) reads it with `adminOps`.
   A failing API cannot receive the push, so the file stays the truth on the VM: `python3 /opt/aimon/aimon-ops.py status`.
 - **Restore.** `aimon-ops.py restore --list`; `restore FILE` is a dry run (what the file holds per account: address,

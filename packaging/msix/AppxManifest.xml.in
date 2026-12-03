@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Microsoft Store package of Aimon (docs/LAUNCH.md 2). packaging/msix/make_msix.ps1 fills the @...@ fields:
+     Identity and publisher come from Partner Center (Product identity), the version from version.h + the CI run
+     number. The package is submitted unsigned; the Store signs it after certification. -->
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap desktop rescap">
+  <Identity Name="@IDENTITY_NAME@" Publisher="@PUBLISHER@" Version="@VERSION@" ProcessorArchitecture="x86"/>
+  <Properties>
+    <DisplayName>@DISPLAY_NAME@</DisplayName>
+    <PublisherDisplayName>@PUBLISHER_DISPLAY@</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0"/>
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-us"/>
+    <Resource Language="ko-kr"/>
+  </Resources>
+  <Applications>
+    <Application Id="Aimon" Executable="Aimon.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="@DISPLAY_NAME@" Description="Aimon, a cyber pet for your desktop and your phone"
+                          BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png"
+                          Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png"/>
+      </uap:VisualElements>
+      <Extensions>
+        <!-- start with Windows: a packaged app's HKCU Run value is virtualised away, so the Store build starts through
+             a StartupTask (the user switches it in Task Manager > Startup apps). TODO in main.c/tray.c: request it
+             through StartupTask.RequestEnableAsync when the Store build's 자동 실행 switch is turned on. -->
+        <desktop:Extension Category="windows.startupTask" Executable="Aimon.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="AimonStartup" Enabled="false" DisplayName="@DISPLAY_NAME@"/>
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <Capability Name="internetClient"/>
+    <rescap:Capability Name="runFullTrust"/>
+  </Capabilities>
+</Package>

@@ -14,4 +14,4 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/var/backups/aimon /var/lib/aimon
+ReadWritePaths=/var/backups/aimon /var/lib/aimon -/var/lib/aimon-public

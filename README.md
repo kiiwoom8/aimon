@@ -1067,6 +1067,11 @@ cannot be reached the card says the check failed and the next one tries again. T
 is not updated this way at all: the release's exe is not signed, so the card and the balloon say to build and run the
 setup script again.
 
+**Store builds do not update themselves.** The Microsoft Store flavour (`make EXTRA_CFLAGS=-DAIMON_STORE`, packaged as an MSIX by
+`release.yml`) and the Google Play build never check, download or install anything: the Store updates them, and the 이 PC
+card says "Microsoft Store가 업데이트해요". The GitHub `Aimon.exe` and APK keep the self-update above. Launch steps, signing and
+listings: [`docs/LAUNCH.md`](docs/LAUNCH.md); the public status page is `/status.html` on the web page's host.
+
 ## Hints on the Start menu and notifications
 
 The Start menu, Search, the notification centre, Quick Settings and

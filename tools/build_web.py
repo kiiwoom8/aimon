@@ -73,6 +73,13 @@ def build(out: pathlib.Path) -> pathlib.Path:
                 dest = out / f.relative_to(static)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(f, dest)
+    # the public status page asks the API itself (docs/SERVER.md "Status page and alerts")
+    status = out / "status.html"
+    if status.is_file():
+        text = status.read_text(encoding="utf-8")
+        if text.count("__AIMON_API__") != 1:
+            sys.exit("web/static/status.html: expected one __AIMON_API__")
+        status.write_text(text.replace("__AIMON_API__", api), encoding="utf-8", newline="\n")
     (out / "index.html").write_text(page, encoding="utf-8", newline="\n")
     policy = (ROOT / "web" / "privacy.html").read_text(encoding="utf-8")
     if policy.count("{{CONTACT}}") != 1:

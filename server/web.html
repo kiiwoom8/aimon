@@ -834,7 +834,7 @@ function renderPc(s) {
     '<div class="set-row">' + icon('refresh') + '<div class="grow"><b>아이몬 ' + esc((app && app.ver) || 'PC') +
       (app && app.build ? ' <span class="faint">' + esc(builtAt(app.build)) + ' 빌드</span>' : '') + '</b><div class="mute">' +
       esc(line) + esc(when) + '</div></div><button class="btn sm" data-pc-update="' + esc(d.device) + '" data-cmd="' +
-      esc((app && app.cmd) || 1011) + '"' + (on && !working ? '' : ' disabled') + '>' +
+      esc((app && app.cmd) || 1011) + '"' + (on && !working && st !== 'store' ? '' : ' disabled') + '>' +
       (working ? '확인 중…' : st === 'ready' ? '지금 설치' : '업데이트 확인') + '</button></div>');
 }
 

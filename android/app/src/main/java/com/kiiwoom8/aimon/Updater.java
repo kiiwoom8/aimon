@@ -56,6 +56,7 @@ final class Updater {
 
     /** At most once per EVERY_MS unless forced. Returns a line for the UI (worker thread). */
     static synchronized String check(Context c, boolean force) {
+        if (!BuildConfig.SELF_UPDATE) return "Google Play가 업데이트해요";   // the Play build never installs anything itself
         long now = System.currentTimeMillis();
         if (!force && now - prefs(c).getLong("checked", 0) < EVERY_MS) return "";
         prefs(c).edit().putLong("checked", now).apply();

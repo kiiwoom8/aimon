@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>아이몬 상태 · Aimon status</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.png" type="image/png">
+<!-- The public status page (docs/SERVER.md "Status page and alerts"). Static: the browser asks the API, the relay and
+     status.json itself, so it shows what a visitor would meet. No sign-in, no account data. status.json is the public summary
+     web/aimon-ops.py writes on the VM ({"checked": unix s, "backup": {"last": unix s, "ok": true}}). tools/build_web.py fills the API address
+     in below. -->
+<style>
+  :root { color-scheme: light dark; --bg: #f4f5f7; --card: #fff; --fg: #15171a; --mute: #6a7078; --ok: #1a8f4c; --bad: #d33b3b; --unk: #8a9099; --line: #e2e5ea; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0b0c0f; --card: #15171b; --fg: #eef0f3; --mute: #9aa1ab; --ok: #3ccf7a; --bad: #ff6b6b; --unk: #7d8590; --line: #262a30; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+  main { max-width: 560px; margin: 0 auto; padding: 32px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--mute); margin: 0 0 20px; }
+  .banner { border-radius: 14px; padding: 14px 16px; margin-bottom: 16px; font-weight: 600; background: var(--card); border: 1px solid var(--line); }
+  .banner.ok { border-color: var(--ok); } .banner.bad { border-color: var(--bad); }
+  ul { list-style: none; padding: 0; margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+  li { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-top: 1px solid var(--line); }
+  li:first-child { border-top: 0; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--unk); flex: none; }
+  .ok .dot, li.ok .dot { background: var(--ok); } li.bad .dot { background: var(--bad); }
+  .name { flex: 1; } .name small { display: block; color: var(--mute); font-size: 13px; }
+  .state { font-weight: 600; font-size: 14px; } li.ok .state { color: var(--ok); } li.bad .state { color: var(--bad); } li .state { color: var(--unk); }
+  footer { color: var(--mute); font-size: 13px; margin-top: 16px; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <h1>아이몬 상태 <span style="font-weight:400;color:var(--mute)">Aimon status</span></h1>
+  <p class="sub" id="when">확인하는 중… / Checking…</p>
+  <div class="banner" id="banner">확인하는 중… / Checking…</div>
+  <ul id="list"></ul>
+  <footer>
+    계정 정보는 표시하지 않아요. 문제가 생기면 관리자에게 메일이 가요. No account data is shown here; the admin is emailed when something goes down.<br>
+    <a href="/">아이몬 웹 / Aimon web</a>
+  </footer>
+</main>
+<script>
+(function () {
+  var API = "__AIMON_API__", BACKUP_MAX_S = 36 * 3600;
+  var rows = [
+    { id: 'web', name: '웹 페이지', en: 'Web page' },
+    { id: 'api', name: 'API', en: 'Sync server (Apps Script)' },
+    { id: 'relay', name: '릴레이', en: 'Relay (fast device switching)' },
+    { id: 'backup', name: '백업', en: 'Backup' }
+  ];
+  var res = {}, list = document.getElementById('list');
+
+  function timeout(ms) { var c = new AbortController(); setTimeout(function () { c.abort(); }, ms); return c.signal; }
+  function get(url) { return fetch(url, { cache: 'no-store', signal: timeout(10000) }); }
+
+  function ago(s) {
+    if (s < 90) return '방금 / just now';
+    if (s < 5400) return Math.round(s / 60) + '분 전 / ' + Math.round(s / 60) + ' min ago';
+    if (s < 172800) return Math.round(s / 3600) + '시간 전 / ' + Math.round(s / 3600) + ' h ago';
+    return Math.round(s / 86400) + '일 전 / ' + Math.round(s / 86400) + ' d ago';
+  }
+
+  function render() {
+    list.innerHTML = '';
+    var bad = 0, unk = 0;
+    rows.forEach(function (r) {
+      var v = res[r.id] || { ok: null, note: '' };
+      if (v.ok === false) bad++; else if (v.ok === null) unk++;
+      var li = document.createElement('li');
+      li.className = v.ok === true ? 'ok' : v.ok === false ? 'bad' : '';
+      li.innerHTML = '<span class="dot"></span><span class="name"></span><span class="state"></span>';
+      li.children[1].textContent = r.name + ' ';
+      var small = document.createElement('small'); small.textContent = r.en + (v.note ? ' · ' + v.note : '');
+      li.children[1].appendChild(small);
+      li.children[2].textContent = v.ok === true ? '정상 / up' : v.ok === false ? '중단 / down' : '알 수 없음 / unknown';
+      list.appendChild(li);
+    });
+    var b = document.getElementById('banner');
+    b.className = 'banner ' + (bad ? 'bad' : 'ok');
+    b.textContent = bad ? '일부 서비스가 중단됐어요 / Some services are down' : '모든 서비스가 정상이에요 / All systems operational';
+    document.getElementById('when').textContent = '확인 ' + new Date().toLocaleTimeString() + ' · Checked';
+  }
+
+  function run() {
+    res = { web: { ok: true } };   // this page came from the web host
+    render();
+    get('/relay/ping').then(function (r) { return r.json(); }).then(function (j) { res.relay = { ok: !!(j && j.ok) }; }, function () { res.relay = { ok: false }; }).then(render);
+    fetch(API, { method: 'POST', body: JSON.stringify({ fn: 'hello' }), headers: { 'Content-Type': 'text/plain' }, signal: timeout(15000) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { res.api = { ok: !!(j && j.ok) }; }, function () { res.api = { ok: false }; }).then(render);
+    get('/status.json').then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (j) {
+      var last = j && j.backup && Number(j.backup.last);
+      if (!last) { res.backup = { ok: null }; return; }
+      var age = Date.now() / 1000 - last;
+      res.backup = { ok: age <= BACKUP_MAX_S && j.backup.ok !== false, note: ago(age) };
+    }).catch(function () { res.backup = { ok: null }; }).then(render);
+  }
+  run();
+  setInterval(run, 60000);
+})();
+</script>
+</body>
+</html>

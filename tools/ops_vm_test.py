@@ -99,8 +99,9 @@ base = f"http://127.0.0.1:{srv.server_port}"
 tmp = tempfile.mkdtemp()
 secret_file = os.path.join(tmp, "backup-secret")
 open(secret_file, "w").write(SECRET)
+os.makedirs(os.path.join(tmp, "public"))
 env = dict(os.environ, AIMON_API=base + "/api", AIMON_PAGE=base + "/", AIMON_RELAY=base + "/relay/ping", AIMON_SECRET_FILE=secret_file,
-           AIMON_BACKUPS=os.path.join(tmp, "backups"), AIMON_STATE=os.path.join(tmp, "state"), AIMON_FAST="1", PYTHONUTF8="1")
+           AIMON_BACKUPS=os.path.join(tmp, "backups"), AIMON_STATE=os.path.join(tmp, "state"), AIMON_PUBLIC=os.path.join(tmp, "public"), AIMON_FAST="1", PYTHONUTF8="1")
 fails = []
 
 
@@ -118,6 +119,10 @@ def status():
     return json.load(open(os.path.join(tmp, "state", "status.json"), encoding="utf-8"))
 
 
+def public():
+    return json.load(open(os.path.join(tmp, "public", "status.json"), encoding="utf-8"))
+
+
 # the fake's API path: urllib posts to /api (any path answers)
 r = run("backup")
 check("backup runs", r.returncode == 0, r.stderr[-300:])
@@ -127,6 +132,9 @@ check("one daily and one weekly file", len(daily) == 1 and len(weekly) == 1, f"{
 d = json.load(gzip.open(os.path.join(tmp, "backups", "daily", daily[0]), "rt", encoding="utf-8"))
 check("the backup holds every property", d["props"] == props and d["accounts"] == 2)
 check("status says backup ok and was pushed", status()["backup"]["ok"] and state["pushed"] and state["pushed"]["backup"]["accounts"] == 2)
+pub = public()
+check("the public status has the backup's time and nothing else", set(pub) == {"checked", "backup"} and set(pub["backup"]) == {"last", "ok"}
+      and pub["backup"]["ok"] is True and abs(pub["backup"]["last"] - status()["backup"]["at"] // 1000) <= 1, str(pub))
 if os.name == "posix":
     check("the file is private", oct(os.stat(os.path.join(tmp, "backups", "daily", daily[0])).st_mode & 0o777) == "0o600")
 
@@ -139,12 +147,15 @@ run("backup")
 nd, nw = len(os.listdir(os.path.join(tmp, "backups", "daily"))), len(os.listdir(os.path.join(tmp, "backups", "weekly")))
 check("rotation keeps 14 daily and 8 weekly", nd == 14 and nw == 8, f"{nd} {nw}")
 check("today's backup survives the rotation", daily[0] in os.listdir(os.path.join(tmp, "backups", "daily")))
+pub = public()   # the last good backup is now this one
 
 # a failing API: logged, retried, status says so, the old backups stay
 state["api_down"] = True
 r = run("backup")
 check("a failed backup exits 1", r.returncode == 1)
 check("status says the backup failed", status()["backup"]["ok"] is False and "error" in status()["backup"])
+check("the public status keeps the last good backup's time, without the error",
+      public()["backup"]["ok"] is False and public()["backup"]["last"] == pub["backup"]["last"] and "error" not in json.dumps(public()), str(public()))
 log = open(os.path.join(tmp, "state", "ops.log"), encoding="utf-8").read()
 check("the failure is logged with its 3 tries", log.count("backup: try") >= 3 and "backup: FAILED" in log)
 check("the old backups stay", len(os.listdir(os.path.join(tmp, "backups", "daily"))) == 14)

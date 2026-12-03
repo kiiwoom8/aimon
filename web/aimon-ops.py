@@ -35,6 +35,8 @@ RELAY = os.environ.get("AIMON_RELAY", "http://127.0.0.1:8787/relay/ping")
 SECRET_FILE = os.environ.get("AIMON_SECRET_FILE", "/etc/aimon/backup-secret")
 BACKUPS = os.environ.get("AIMON_BACKUPS", "/var/backups/aimon")
 STATE = os.environ.get("AIMON_STATE", "/var/lib/aimon")
+# the public status page's /status.json (Caddy serves this folder for that one path): times and up/down only
+PUBLIC = os.environ.get("AIMON_PUBLIC", "/var/lib/aimon-public")
 KEEP_DAILY, KEEP_WEEKLY = 14, 8
 UA = "aimon-ops"
 STATUS_MAX = 5500
@@ -123,12 +125,33 @@ def save_status(st: dict, push: bool = True) -> None:
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(text)
     os.replace(tmp, os.path.join(STATE, "status.json"))
+    save_public(st)
     if push and len(text) <= STATUS_MAX:
         try:   # for the web page's admin view; fails quietly when the API is the thing that is down
             ts = str(now_ms())
             api("opsStatus", ts, text, sign("status", ts, sha(text)), timeout=40)
         except Exception as e:   # noqa: BLE001
             log(f"status: not sent to the server: {e}")
+
+
+def public_status(st: dict) -> dict:
+    """What anyone may read (web/static/status.html): when the VM last checked and the last good backup's time, no
+    file names, counts, errors or account data."""
+    b = st.get("backup") or {}
+    last = b.get("at") if b.get("ok") else b.get("lastOk")
+    return {"checked": int(st.get("at") or now_ms()) // 1000,
+            "backup": {"last": int(last or 0) // 1000, "ok": bool(b.get("ok")) if b else None}}
+
+
+def save_public(st: dict) -> None:
+    try:
+        tmp = os.path.join(PUBLIC, "status.json.tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(public_status(st), f, separators=(",", ":"))
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, os.path.join(PUBLIC, "status.json"))
+    except OSError as e:   # the public page then says "unknown"; the private status above is what counts
+        log(f"status: public copy not written: {e}")
 
 
 # ------------------------------------------------------------------ backup

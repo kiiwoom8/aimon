@@ -336,7 +336,7 @@ public final class MainActivity extends Activity {
         } else {
             askOverlayOnce();
         }
-        if (pendingUpdate) {   // asks for the switch once; back with it on, the update installs
+        if (BuildConfig.SELF_UPDATE && pendingUpdate) {   // asks for the switch once; back with it on, the update installs
             if (getPackageManager().canRequestPackageInstalls()) { checkUpdate(true); pendingUpdate = false; }
             else if (!askedInstall) { askedInstall = true; askInstallPermission(); }
             else pendingUpdate = false;

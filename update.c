@@ -73,9 +73,9 @@ enum { UPDATE_FAILED = 0, UPDATE_SAME = 1, UPDATE_READY = 2 };
 enum { STAMP_ERROR = -1, STAMP_SAME = 0, STAMP_OLDER = 1, STAMP_NEWER = 2 };
 // What the web page's 이 PC card shows (update_menu_json); the names go out as "st".
 enum { UST_IDLE, UST_CHECKING, UST_DOWNLOADING, UST_READY, UST_CURRENT, UST_LOCAL, UST_NO_CHECK, UST_FAILED,
-       UST_UPDATED, UST_UIACCESS, UST_COUNT };
+       UST_UPDATED, UST_UIACCESS, UST_STORE, UST_COUNT };
 static const char *const g_state_names[UST_COUNT] = {
-    "idle", "checking", "downloading", "ready", "current", "local", "nocheck", "failed", "updated", "uiaccess"};
+    "idle", "checking", "downloading", "ready", "current", "local", "nocheck", "failed", "updated", "uiaccess", "store"};
 
 static volatile LONG g_running;     // a check or download is in progress
 static volatile LONG g_quiet;       // the running check is the silent one (no balloons; a 업데이트 확인 clears it)
@@ -559,6 +559,9 @@ static void state_line(WCHAR *out, int cch)
     case UST_LOCAL:       lstrcpynW(out, L"최신 버전이에요 (이 PC의 빌드가 릴리스보다 새로워요)", cch); break;
     case UST_NO_CHECK:    lstrcpynW(out, L"업데이트를 확인하지 못했어요. 다음 확인 때 다시 시도해요", cch); break;
     case UST_UPDATED:     lstrcpynW(out, L"방금 새 버전으로 업데이트했어요", cch); break;
+#ifdef AIMON_STORE
+    case UST_STORE:       lstrcpynW(out, L"Microsoft Store가 업데이트해요", cch); break;
+#endif
     case UST_UIACCESS:    lstrcpynW(out, L"UIAccess 설치는 스스로 업데이트하지 않아요. 새로 빌드해서 설치하세요", cch); break;
     case UST_FAILED:
         _snwprintf(out, cch - 1, L"업데이트하지 못했어요: %s", g_fail);
@@ -610,6 +613,12 @@ BOOL update_ready(void)
 void update_start(void)
 {
     HANDLE thread;
+#ifdef AIMON_STORE
+    // The Microsoft Store build never fetches or installs a program of its own (Store policy; docs/LAUNCH.md 2)
+    set_state(UST_STORE);
+    tray_balloon(L"아이몬 업데이트", L"Microsoft Store가 아이몬을 업데이트해요. Store 앱의 다운로드 > 업데이트 받기를 누르세요.");
+    return;
+#endif
 
     if (InterlockedCompareExchange(&g_running, 1, 0) != 0) {
         if (g_ready_quiet && g_main_wnd) {   // the silent update is ready: install it now, as asked
@@ -697,6 +706,10 @@ static void quiet_done(WPARAM result)
 
 void update_auto_start(void)
 {
+#ifdef AIMON_STORE
+    set_state(UST_STORE);   // no timer: the Store build is updated by the Store only
+    return;
+#endif
     if (update_restarted()) checked(UST_UPDATED);
     if (g_main_wnd) SetTimer(g_main_wnd, UPDATE_TIMER, AUTO_FIRST_MS, NULL);
 }
@@ -705,6 +718,9 @@ void update_auto_start(void)
 void update_on_timer(void)
 {
     HANDLE thread;
+#ifdef AIMON_STORE
+    return;
+#endif
     if (!g_main_wnd) return;
     KillTimer(g_main_wnd, UPDATE_TIMER);
     if (g_ready_quiet) {

@@ -113,3 +113,42 @@ jobs:
         env:
           RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: bash tools/mirror_release.sh release android-latest "Aimon Android 1.$GITHUB_RUN_NUMBER" false Aimon.apk version.json
+      # The Google Play build (docs/LAUNCH.md 3): `play` build type = no self-update (BuildConfig.SELF_UPDATE false) and no
+      # install permissions (src/play/AndroidManifest.xml), as an AAB. After the release above, so a problem here never
+      # holds back the APK the phones update from. Signed with the UPLOAD key (Play re-signs with its own app signing key);
+      # skipped without the secrets. The artifact is what Kim uploads in Play Console.
+      - name: Build the Play bundle
+        working-directory: android
+        run: gradle --no-daemon bundlePlay
+      - name: Sign the Play bundle with the upload key
+        env:
+          UP_B64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_B64 }}
+          UP_PW: ${{ secrets.PLAY_UPLOAD_KEYSTORE_PW }}
+          UP_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          aab=android/app/build/outputs/bundle/play/app-play.aab
+          test -f "$aab"
+          if unzip -p "$aab" base/manifest/AndroidManifest.xml | grep -qa REQUEST_INSTALL_PACKAGES; then
+            echo "the Play bundle still asks for REQUEST_INSTALL_PACKAGES" >&2
+            exit 1
+          fi
+          if [ -z "$UP_B64" ] || [ -z "$UP_PW" ] || [ -z "$UP_ALIAS" ]; then
+            echo "::warning::PLAY_UPLOAD_KEYSTORE_B64 / _PW / PLAY_UPLOAD_KEY_ALIAS are not set: no signed Play bundle (docs/LAUNCH.md 3.4)"
+            exit 0
+          fi
+          umask 077
+          ks="$RUNNER_TEMP/upload.p12"
+          trap 'rm -f "$ks"' EXIT
+          printf %s "$UP_B64" | base64 -d > "$ks"
+          cp "$aab" "$RUNNER_TEMP/Aimon-play.aab"
+          jarsigner -keystore "$ks" -storetype PKCS12 -storepass:env UP_PW -sigalg SHA256withRSA -digestalg SHA-256 "$RUNNER_TEMP/Aimon-play.aab" "$UP_ALIAS"
+          jarsigner -verify "$RUNNER_TEMP/Aimon-play.aab"
+          echo "PLAY_AAB=$RUNNER_TEMP/Aimon-play.aab" >> "$GITHUB_ENV"
+      - name: Keep the signed Play bundle
+        if: ${{ env.PLAY_AAB != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: aimon-play-aab
+          path: ${{ env.PLAY_AAB }}
+          retention-days: 30
