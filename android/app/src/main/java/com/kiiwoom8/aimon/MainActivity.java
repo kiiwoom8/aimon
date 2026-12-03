@@ -53,16 +53,6 @@ public final class MainActivity extends Activity {
         getWindow().setBackgroundDrawable(new ColorDrawable(bg));
         getWindow().setStatusBarColor(bg);
         getWindow().setNavigationBarColor(bg);
-        if (!night) {
-            if (Build.VERSION.SDK_INT >= 30) {
-                WindowInsetsController c = getWindow().getInsetsController();
-                if (c != null) c.setSystemBarsAppearance(WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
-            } else {
-                getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-            }
-        }
         web = new WebView(this);
         web.setBackgroundColor(bg);
         WebSettings s = web.getSettings();
@@ -86,6 +76,18 @@ public final class MainActivity extends Activity {
         bridge = new Bridge();
         web.addJavascriptInterface(bridge, "AimonApp");
         setContentView(web);
+        // dark icons on the light bars; only once the window has its view (before setContentView the decor view is
+        // null and getInsetsController() throws: the first build of this crashed at launch, caught by PairingTest)
+        if (!night) {
+            if (Build.VERSION.SDK_INT >= 30) {
+                WindowInsetsController c = getWindow().getDecorView().getWindowInsetsController();
+                if (c != null) c.setSystemBarsAppearance(WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+            } else {
+                getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+            }
+        }
         local("");
         load(first);
         checkUpdate(false);

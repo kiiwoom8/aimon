@@ -3478,8 +3478,13 @@ app and web", "make the web is the only display when i open the app", "also remo
   refused, no pet shows, and `login()` sends the live server's sign-in page to the browser. The page's app mode was
   checked in the local harness with a fake `AimonApp` (설정 → 이 폰, the switch, update, 편집, tab hand-off, messages;
   a browser without the bridge still shows the 계정 card), no console errors.
+- **Crash caught by CI** (`483e4de`): `MainActivity` asked `getWindow().getInsetsController()` for dark bar icons
+  before `setContentView`, when the decor view does not exist yet: a NullPointerException at every launch.
+  `PairingTest` failed on it, so the release step never published that APK. The bar style is now set after
+  `setContentView` through the decor view.
 - Lessons: an app shell around an Apps Script page can only be called from the page (cross-origin frames); design the
   bridge as page-polled state plus one-shot hand-offs. Lowering a notification's importance needs a new channel id.
+  Window insets and bar appearance need the decor view: set them after `setContentView`.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
