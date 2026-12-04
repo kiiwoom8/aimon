@@ -4243,6 +4243,31 @@ Kim: "implement them all" (the 30 ideas of the previous entry's reply). Six work
 - Lesson: release run 269 failed `api_vm_test`'s "woken promptly" check: it timed 50 waiters from the first of 50 fsynced
   writes, so a slow CI disk counted against them. Time a check from the event it is about (each wait from its own write).
 
+### Porong ships; Cogi's clips in progress (2026-12-04)
+
+The partners' art for Kim's two new Aimons (section "Porong and Cogi: the third and fourth lines").
+- **Production**: every partner sheet came from Kim's ChatGPT in one afternoon: two Sonnet browser workers, one
+  chatgpt.com tab each, 31 jobs each from `tools/aimon_sheet_jobs.py` (ruler sheet, attached hubs, the plan's prompt),
+  images saved through `tools/aimon_image_inbox.py` (a localhost receiver; chatgpt.com's CSP blocks fetches to
+  localhost, so a popup on the receiver's origin carries each image). 62 sheets in about 50 minutes; then ChatGPT Plus
+  stopped ("You're out of image creations for now. Try again tomorrow at 8:15 AM") after about 75 images that day,
+  before both blink edits.
+- **Porong**: 31 clips pass and ship in `packs.list` (1,698 distinct images; 3-hour replay PASSED; playback OK with the
+  two gait-change warnings Dambi had before her bridges). Held back for redraws: react_tap (the hop 22.9 px in one step,
+  limit 10.4), wave (8.2 px, limit 7.0), sleep_shift (the cells put the paws 15 px apart), skill (13.6 px at a pose
+  change), guard (10.5 px); not drawn yet: blink, run_start, run_stop. Fixes that passed: RIFE steps (lie_down,
+  battle_enter 0.03; grab_start 0.08; happy 0.05), skipped cells (walk_start 1,3,4; walk_stop 1,2,4), attack_heavy
+  anchored by centroid (its head fit had left the canvas, which also blocked every seam placement), run without RIFE
+  (its seam in-betweens smeared the paws: 23-25 % see-through against 6.5 %), wake on its hub's own end drawings (2.6 %
+  size pop against the sleeping loop).
+- **Cogi**: the sit hub moved 4 px left (whole pixels) so its front wheel meets the stand's (sit_down slid 7 px);
+  stretch is 158 px long and does not fit the 160 px canvas (a compact redraw is queued); the rest is being fixed.
+- **Eggs and babies**: designs from ChatGPT fitted as references (`art/<egg>/source/chatgpt-stand.png`, the babies'
+  head rulers copied from their partners'); plans written; their sheets wait for ChatGPT's daily limit.
+- Lesson: Python in the Claude desktop sandbox cannot see `%LOCALAPPDATA%ife-ncnn-vulkan`, so every `--refine` step
+  failed quietly inside the builds until a finisher noticed; set `RIFE` to a copy it can read and check that a build
+  prints "in-between(s) added by RIFE".
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4509,6 +4534,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 224 | This commit | 12-04 | Aimon | Achievements, the first-run tour and the hint card, and friends (visits, waves, gifts, notes, invites) removed from the server, the web page, the PC and the phone; the nickname moved to the 아이디어 tab; old device calls answer empty; old friend links cleaned on deletion | Kim: "remove achievement system, first run tour and friends system from aimon which is unneeded" |
 | 225 | This commit | 12-04 | Aimon | Android CI in four jobs (sparse checkout, x86_64-only debug build, emulator snapshot cache, release and sprite checks in parallel, publish last, older runs cancelled); the phone checks for updates every 15 min on Wi-Fi | Kim: "android build seems to take so long. find the fastest way of building and running on github" |
 | 226 | This commit | 12-04 | Aimon | Porong and Cogi: two new lines (data, stats, battle moves, server lines, eggs listed as coming, names), Cogi's reference | Kim: "here are new aimons. implement them" |
+| 227 | This commit | 12-04 | Aimon | Porong's partner ships (31 clips, 1,698 images); batch sheet tools (`aimon_sheet_jobs.py`, `aimon_image_inbox.py`); egg and baby designs and plans for both lines | Kim: "here are new aimons. implement them" |
 | 227 | This commit | 12-04 | Aimon | The 30 service ideas: the API on the VM (proxy / local, cutover tool), relay update push and staged rollout, a 5 MB APK, crash-free table, PC <-> phone modules, notes, tips, daily record, idea of the month, offline exp, odds guard, Plus plumbing, pet awareness and themes, /welcome, the browser extension, macOS | Kim: "implement them all" |
 
 ## 5. Lessons learned: rules not to break

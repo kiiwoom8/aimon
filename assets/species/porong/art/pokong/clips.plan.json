@@ -1,0 +1,370 @@
+{
+ "about": "How Pokong's (stage 1, the baby) clips are produced: as the partner's plan, life and evolve clips only (Damkong's set).",
+ "template": "Edit the attached ruler sheet into a {shape} sprite sheet. Its cell 1 (and its last cell, when filled) already holds an approved drawing of my ORIGINAL character Pokong (a baby fairy mouse) at the exact final size: keep those cells as they are and draw every empty cell at exactly that size, head and eyes the same size as in cell 1, on the same ground line. The other attached picture(s) are approved poses ({attached}). Make a sprite sheet of {n} drawings of exactly this character {action}, in a grid of {cols} columns x {rows} rows, read left to right then top to bottom. Every cell the same size with clear empty gutters; the character at the same scale and on the same ground line in every cell, in three-quarter view facing the viewer's LEFT{facing_note}. Her head always faces the same way as her body (muzzle toward where the chest points), upright and level, the eyes looking where the body faces; never a head turned toward the viewer's right or twisted against the body. {detail} Its two tiny rounded wing buds stay upright on its back with their exact shape and size in every cell; the very big round ears keep their size and the tiny blossom stays on its ear. The ears and the short curled tail lag a drawing behind body moves. Same colours, proportions, line art and cel shading as the references. Transparent background. No floor, no shadow, no glow, no effects, no text, no numbers, no borders.",
+ "shapes": {
+  "2x2": "SQUARE",
+  "3x2": "LANDSCAPE (3:2)",
+  "4x2": "LANDSCAPE (3:2)",
+  "5x2": "LANDSCAPE (3:2)",
+  "4x3": "LANDSCAPE (3:2)",
+  "4x4": "SQUARE",
+  "3x3": "SQUARE"
+ },
+ "sources": {
+  "stand": "assets/species/porong/art/pokong/source/chatgpt-stand.png",
+  "sit": "assets/species/porong/art/pokong/source/sit.png",
+  "lie": "assets/species/porong/art/pokong/source/lie.png",
+  "hang": "assets/species/porong/art/pokong/source/hang.png"
+ },
+ "derived": {
+  "idle_breath": "--breath (stand)",
+  "idle_sit": "--breath --hub sit --as idle_sit",
+  "sleep_loop": "--breath --hub lie --ms-breath 400 --amount 0.02 --as sleep_loop",
+  "battle_idle": "--breath --hub ready --drawings 10 --ms-breath 110 --amount 0.02",
+  "hang_loop": "--sway --as hang_loop --drawings 12 --ms-breath 110 (1320 ms; the default 12x200=2400 ms is over the 800-1600 clip range)",
+  "stand_up": "--reverse sit_down --ms 80 (640 ms)",
+  "get_up": "--reverse lie_down (after lie_down exists), 40 ms a drawing (880 ms)",
+  "blink": "tools/aimon_eye_edit.py source/blink-sheet.png (ChatGPT edit of the reference: half-closed and closed eyes) --cells 2 --order hub,1,2,1,hub"
+ },
+ "done": [],
+ "clips": [
+  {
+   "id": "sit_down",
+   "grid": "3x2",
+   "attach": [
+    "stand",
+    "sit"
+   ],
+   "first": "stand",
+   "last": "sit",
+   "anchor": "front",
+   "scale": "ruler",
+   "ms": "83",
+   "action": "SITTING DOWN from standing",
+   "detail": "1 exactly as cell 1: standing. 2 the weight shifts back, the head rises a little (anticipation). 3 the hips lower halfway, front legs straight. 4 the hips touch the ground, the chest fluff bounces up. 5 the chest fluff settles, the tail tucks. 6 exactly as the last cell: sitting. The front paws never move.",
+   "hub_ends": true
+  },
+  {
+   "id": "look_around",
+   "grid": "5x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "last": "stand",
+   "anchor": "front",
+   "scale": "ruler",
+   "ms": "120",
+   "action": "LOOKING AROUND curiously",
+   "detail": "1 exactly as the reference. 2-3 the head turns a little toward the viewer (never past a front view of the face), the body follows a little later. 4-5 looking up, ears and wings perked, held. 6-7 the head comes back. 8-9 a quick glance down to the left. 10 back to the reference pose. The paws never move.",
+   "hub_ends": true
+  },
+  {
+   "id": "turn",
+   "grid": "3x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "anchor": "contact",
+   "scale": "ruler",
+   "ms": "70",
+   "action": "TURNING AROUND on the spot to face the other way",
+   "facing_note": " at the start, and facing the viewer's RIGHT at the end",
+   "detail": "1 exactly as the reference, facing left. 2 the head turns toward the viewer first. 3 the shoulders follow, front view of the face. 4 the hips swing round, the tail sweeps. 5 nearly facing right. 6 the exact mirror image of the reference, three-quarter view facing the viewer's RIGHT.",
+   "hub_ends": true
+  },
+  {
+   "id": "run",
+   "grid": "3x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "walk",
+   "anchor": "gait",
+   "scale": "area",
+   "ms": "75",
+   "action": "RUNNING (one full gallop cycle, in place, no forward travel)",
+   "detail": "1 gathered: all four paws under the body. 2 the hind legs push, front legs reach forward. 3 fully extended, a short moment of flight. 4 the front paws land. 5 the hind legs swing forward under the body. 6 gathered again, ready to repeat. Ears back a little, the tail streaming behind.",
+   "refine_seam": true
+  },
+  {
+   "id": "walk_start",
+   "grid": "2x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "anchor": "sheet",
+   "scale": "ruler",
+   "ms": "50",
+   "action": "STARTING TO WALK",
+   "detail": "1 exactly as cell 1: standing. 2 the weight shifts forward onto the front legs, the head leans a little forward. 3 the near front paw lifts for the first step, the body leaning into it. 4 exactly as the last cell: the first step has landed, a walking contact pose (near front leg forward, far hind leg back).",
+   "last": "walk",
+   "hub_ends": true,
+   "no_refine": true
+  },
+  {
+   "id": "walk_stop",
+   "grid": "2x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "walk",
+   "anchor": "sheet",
+   "scale": "ruler",
+   "ms": "60",
+   "action": "STOPPING FROM A WALK",
+   "detail": "1 exactly as cell 1: a walking contact pose (near front leg forward, far hind leg back). 2 the back leg comes forward, the body slows, the head rises a little. 3 standing, head and tail still swinging a little past the stop. 4 exactly as the last cell: standing.",
+   "last": "stand",
+   "hub_ends": true
+  },
+  {
+   "id": "lie_down",
+   "grid": "4x2",
+   "attach": [
+    "sit",
+    "lie"
+   ],
+   "first": "sit",
+   "anchor": "front",
+   "scale": "ruler",
+   "ms": "90",
+   "action": "LYING DOWN from sitting to a sleepy loaf",
+   "detail": "1 exactly as cell 1: sitting. 2 the front paws slide forward a little. 3 the chest lowers. 4 the elbows fold, the chest touches down. 5 the hips settle. 6 the paws tuck under. 7 the chin sinks onto the front paws, eyes closing. 8 exactly as the last cell: lying, eyes closed. The front paws stay where they are in cell 1 until they slide in drawing 2, and end exactly where they are in the last cell. Her wings stay folded upright over her back the whole time.",
+   "last": "lie",
+   "hub_ends": true,
+   "refine_max_step": 0.03
+  },
+  {
+   "id": "sleep_shift",
+   "grid": "4x2",
+   "attach": [
+    "lie"
+   ],
+   "first": "lie",
+   "anchor": "centroid",
+   "scale": "ruler",
+   "ms": "270",
+   "action": "SHIFTING IN HER SLEEP",
+   "detail": "Asleep the whole time, eyes closed. 1 exactly as the reference. 2 an ear twitches. 3 the near front paw stretches out a little. 4 the paw curls back in. 5 the head nuzzles deeper onto the paws. 6 the tail tip flicks, the wings flutter once. 7 the tail and wings settle. 8 exactly as the reference.",
+   "refine_max_step": 0.03,
+   "order": "1,2,3,4,6,7"
+  },
+  {
+   "id": "wake",
+   "grid": "4x2",
+   "attach": [
+    "lie"
+   ],
+   "first": "lie",
+   "anchor": "front",
+   "scale": "ruler",
+   "ms": "130",
+   "action": "STIRRING IN HER SLEEP while lying down (a sleepy stir, then back to sleep)",
+   "detail": "1 exactly as cell 1: asleep. 2 an ear twitches. 3 the eyes flutter half open, sleepy. 4 the head lifts a little off the paws, eyes half open. 5 a slow sleepy blink. 6 the head sinks back onto the paws, eyes closing. 7 settling, a small sigh. 8 exactly as the last cell: asleep. The body, paws, wings and tail stay where they are in cell 1 the whole time; only the head, ears and eyes move.",
+   "last": "lie"
+  },
+  {
+   "id": "yawn",
+   "grid": "5x2",
+   "attach": [
+    "sit"
+   ],
+   "first": "sit",
+   "anchor": "front",
+   "scale": "ruler",
+   "ms": "130",
+   "action": "YAWNING while sitting",
+   "detail": "1 exactly as the reference. 2 the eyes squint, the head tilts back. 3 the mouth opens. 4 a big wide yawn, eyes shut, ears and wings back. 5 hold the widest yawn. 6 the mouth closing. 7 a little smack of the lips. 8 a slow blink. 9 settling. 10 exactly as the reference.",
+   "hub_ends": true
+  },
+  {
+   "id": "stretch",
+   "grid": "4x3",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "last": "stand",
+   "anchor": "sheet",
+   "scale": "ruler",
+   "ms": "140",
+   "action": "STRETCHING like a kitten waking up",
+   "detail": "1 exactly as the reference. 2-4 the front legs step forward and the chest lowers into a long front stretch, rump high, tail up. 5 hold the front stretch, eyes closed. 6-8 the body rocks forward into a back-leg stretch, one hind leg extended behind. 9 hold. 10-11 the hind leg comes back, the body rises. 12 exactly as the reference.",
+   "hub_ends": true
+  },
+  {
+   "id": "groom",
+   "grid": "4x3",
+   "attach": [
+    "sit"
+   ],
+   "first": "sit",
+   "last": "sit",
+   "anchor": "front",
+   "scale": "ruler",
+   "ms": "150",
+   "action": "GROOMING while sitting: licking her chest fluff and nuzzling a foreleg",
+   "detail": "1 exactly as the reference. 2 the head turns down toward the chest. 3-4 licking the chest fluff, eyes closed. 5-7 nuzzling the near foreleg twice. 8 licking the chest again. 9 the head comes up. 10 a little head shake, the wings and ears wobbling. 11 settling. 12 exactly as the reference. The paws never move.",
+   "hub_ends": true
+  },
+  {
+   "id": "react_tap",
+   "grid": "4x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "anchor": "sheet",
+   "scale": "ruler",
+   "ms": "70",
+   "action": "BEING TAPPED: a tiny surprise, then a curious look at the viewer",
+   "detail": "1 exactly as the reference. 2 eyes wide, ears and wings up, a tiny flinch. 3 a small hop up in place. 4 landing. 5 the head turns to look at the viewer. 6 a curious head tilt. 7 the head comes back. 8 exactly as the reference.",
+   "refine_max_step": 0.07
+  },
+  {
+   "id": "happy",
+   "grid": "5x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "last": "stand",
+   "anchor": "sheet",
+   "scale": "ruler",
+   "ms": "80",
+   "action": "HOPPING WITH JOY (a happy little jump in place)",
+   "detail": "1 exactly as the reference. 2 a crouch to jump, eyes happy. 3 pushing off. 4 in the air, legs tucked, a big smile. 5 the top of the hop. 6 coming down. 7 landing, a soft squash. 8 recovering, tail wagging. 9 settling. 10 exactly as the reference. Draw the hop's height: the feet leave the ground line in 4-6.",
+   "hub_ends": true,
+   "refine_max_step": 0.05
+  },
+  {
+   "id": "wave",
+   "grid": "5x2",
+   "attach": [
+    "sit"
+   ],
+   "first": "sit",
+   "anchor": "front",
+   "scale": "ruler",
+   "ms": "100",
+   "action": "NODDING HELLO while sitting: a happy bow and a raised front paw",
+   "detail": "1 exactly as the reference. 2 the near front paw lifts a little. 3 the paw raised beside the chest, a smile. 4 the head bows to the left. 5 back up. 6 bows again. 7 back up, the wings bouncing. 8 the paw lowers. 9 almost down. 10 exactly as the reference. The far front paw stays planted.",
+   "refine_max_step": 0.02,
+   "order": "1,2,3,5,7,8,9,10"
+  },
+  {
+   "id": "grab_start",
+   "grid": "2x2",
+   "attach": [
+    "stand",
+    "hang"
+   ],
+   "first": "stand",
+   "anchor": "top",
+   "scale": "ruler",
+   "ms": "45",
+   "action": "BEING PICKED UP by the scruff (do NOT draw any hand or person)",
+   "detail": "1 standing exactly as the first picture. 2 lifted slightly, front paws just leaving the ground, surprised. 3 lifted higher, the legs starting to dangle. 4 hanging exactly as the second picture.",
+   "last": "hang",
+   "refine_max_step": 0.08
+  },
+  {
+   "id": "land",
+   "grid": "3x2",
+   "attach": [
+    "hang",
+    "stand"
+   ],
+   "first": "hang",
+   "anchor": "top",
+   "scale": "ruler",
+   "ms": "60",
+   "action": "BEING PUT DOWN and landing (do NOT draw any hand or person)",
+   "detail": "1 hanging exactly as the first picture. 2 lowered, the paws reaching for the ground. 3 the paws touch down. 4 a soft squash on landing. 5 recovering. 6 standing exactly as the second picture.",
+   "last": "stand"
+  },
+  {
+   "id": "evolve_out",
+   "grid": "5x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "anchor": "sheet",
+   "scale": "ruler",
+   "ms": "100",
+   "action": "BEGINNING TO EVOLVE: her body turns into a smooth solid white-gold silhouette",
+   "detail": "1 exactly as the reference. 2 eyes closed, the body still. 3-4 her colours begin to fade toward pale gold from the paws up. 5-6 most of her is pale gold, the line art fading. 7-8 an almost even white-gold silhouette of her shape. 9-10 a plain solid white-gold silhouette of exactly her shape. Every drawing fully opaque: no transparency, no glow, no particles."
+  },
+  {
+   "id": "evolve_in",
+   "grid": "5x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "anchor": "sheet",
+   "scale": "median",
+   "ms": "100",
+   "action": "FINISHING HATCHING into this baby form",
+   "detail": "1 a plain solid white-gold silhouette of a small round egg shape. 2-4 the silhouette grows little legs and ears and tiny wing buds and reshapes into its shape. 5-6 a solid white-gold silhouette of exactly its shape. 7-8 its colours and line art fill in from the head down. 9 nearly complete. 10 exactly as the reference, eyes open. Every drawing fully opaque: no transparency, no glow, no particles."
+  },
+  {
+   "id": "walk",
+   "grid": "3x3",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "anchor": "gait",
+   "scale": "median",
+   "ms": "89",
+   "action": "WALKING (one full walk cycle IN PLACE, no forward travel: the body stays over the same spot and the paws on the ground slide backwards under it)",
+   "detail": "1 exactly as cell 1: contact, near front paw reaching forward and touching down, far hind paw far back. 2 down: weight lands on the near front paw, body a little lower. 3 passing: the far hind paw swings forward under the belly. 4 up: body at its highest, pushing off the near hind paw. 5 the opposite contact: far front paw reaching forward and touching down, near hind paw far back. 6 down. 7 passing: the near hind paw swings forward. 8 up. 9 halfway between 8 and 1: the near front leg swinging forward, leading back into drawing 1. Every paw that touches the ground moves backwards by the same small distance from one drawing to the next and never jumps; a paw in the air swings forward smoothly. The head stays level with only a slight bob, the tail sways gently. Same size, ground line and head height in all 9 drawings.",
+   "no_refine": true,
+   "note": "first walk: drawn from the stand with no ruler sheet (a cycle has no hub drawing to put in cell 1), so cut at the cells' median height; aimon_head_scale.py fit then sizes it by eye"
+  },
+  {
+   "id": "run_start",
+   "grid": "3x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "walk",
+   "last": "run",
+   "anchor": "gait",
+   "scale": "ruler",
+   "ms": "45",
+   "action": "BREAKING FROM A WALK INTO A RUN (in place, no forward travel)",
+   "detail": "1 exactly as cell 1: a walking contact pose. 2 the body lowers and stretches forward, the ears and wings start to fold back, the stride lengthens. 3 the hind legs push off, the front legs reach forward. 4 a low, short bound: all paws just off the ground, body only a little above the ground line. 5 the front paws land under the chest, the hind legs swing forward. 6 exactly as the last cell: the gathered gallop pose, all four paws under the body. The body travels smoothly between neighbouring drawings: no drawing jumps higher or further than its neighbours.",
+   "hub_ends": true,
+   "no_refine": true
+  },
+  {
+   "id": "run_stop",
+   "grid": "2x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "run",
+   "last": "walk",
+   "anchor": "gait",
+   "scale": "ruler",
+   "ms": "60",
+   "action": "SLOWING FROM A RUN TO A WALK (in place, no forward travel)",
+   "detail": "1 exactly as cell 1: the gathered gallop pose. 2 the front paws land and brace, the body rises and slows, ears and wings coming up. 3 a long walking step, the hind paw coming through under the body. 4 exactly as the last cell: a walking contact pose.",
+   "hub_ends": true
+  }
+ ],
+ "derived_commands": {
+  "idle_breath": "--breath",
+  "idle_sit": "--breath --hub sit --as idle_sit",
+  "sleep_loop": "--breath --hub lie --ms-breath 400 --amount 0.02 --as sleep_loop",
+  "hang_loop": "--sway --as hang_loop --drawings 12 --ms-breath 110",
+  "get_up": "--reverse lie_down --as get_up --ms 50",
+  "stand_up": "--reverse sit_down --as stand_up --ms 80"
+ },
+ "align_front": []
+}

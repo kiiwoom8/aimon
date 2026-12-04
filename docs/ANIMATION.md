@@ -377,6 +377,15 @@ mostly forbid commercial use, and Google Vids clips are for use only within Vids
    (`paw_blur`, rule 8), clipping, scale or registration jumps, or a drifting ground line are dropped. Blink and evolution clips retain their
    authored drawings.
 
+**Batch requests** (2026-12-04, Porong and Cogi: 62 sheets in about 50 minutes, two Sonnet browser workers with one
+chatgpt.com tab each): `tools/aimon_sheet_jobs.py` writes one job folder per clip (ruler sheet, the attached hubs, the
+filled-in prompt, the file name to save under); a worker uploads the pictures into a new chat, pastes the prompt and
+saves the image through `tools/aimon_image_inbox.py` (chatgpt.com cannot fetch localhost, so a popup on the inbox's
+origin carries it). Sheets still come back with ChatGPT's glow: `aimon_sheet_clean.py` before cutting. A first walk
+has no cycle drawing for its ruler sheet: request it from the stand alone and cut it with `--scale median`. ChatGPT
+Plus stopped making images after about 75 in a day ("Try again tomorrow"). Python in the Claude desktop sandbox
+cannot see `%LOCALAPPDATA%ife-ncnn-vulkan`: set `RIFE` to a copy it can read, or every `--refine` step fails.
+
 ## 9. Quality gate
 
 ### 9.1 Automatic: `tools/aimon_anim_check.py`

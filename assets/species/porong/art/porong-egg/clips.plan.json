@@ -1,0 +1,68 @@
+{
+ "about": "How Porong Egg's (stage 0) clips are produced: one ChatGPT sprite sheet per clip, edited from the ruler sheet (tools/aimon_sheet_canvas.py), cut with --scale ruler (docs/ANIMATION.md 8).",
+ "template": "Edit the attached ruler sheet into a {shape} sprite sheet. Its cell 1 (and its last cell, when filled) already holds an approved drawing of my ORIGINAL character Porong's EGG at the exact final size: keep those cells as they are and draw every empty cell at exactly that size, the egg the same size as in cell 1, on the same ground line. The other attached picture(s) are approved poses ({attached}). Make a sprite sheet of {n} drawings of exactly this character {action}, in a grid of {cols} columns x {rows} rows, read left to right then top to bottom. Every cell the same size with clear empty gutters; the character at the same scale and on the same ground line in every cell{facing_note}. {detail} The tiny white blossom on the band keeps its shape and stays on the band. Same colours, proportions, line art and flat cel shading as the references. Transparent background. No floor, no shadow, no glow, no effects, no text, no numbers, no borders.",
+ "shapes": {
+  "2x2": "SQUARE",
+  "3x2": "LANDSCAPE (3:2)",
+  "4x2": "LANDSCAPE (3:2)",
+  "5x2": "LANDSCAPE (3:2)",
+  "4x3": "LANDSCAPE (3:2)",
+  "4x4": "SQUARE",
+  "3x3": "SQUARE"
+ },
+ "sources": {
+  "stand": "assets/species/porong/art/porong-egg/source/chatgpt-stand.png"
+ },
+ "derived": {},
+ "done": [],
+ "clips": [
+  {
+   "id": "egg_idle",
+   "grid": "3x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "last": "stand",
+   "anchor": "contact",
+   "scale": "ruler",
+   "ms": "400",
+   "action": "ROCKING GENTLY on its base (a slow idle rock)",
+   "detail": "1 exactly as cell 1, upright. 2 tilted 1 degree to the left about the bottom point. 3 tilted 2 degrees to the left. 4 upright again. 5 tilted 2 degrees to the right. 6 exactly as the last cell, upright. The base never leaves the ground; the white highlight stays in the same place on the shell."
+  },
+  {
+   "id": "egg_wobble",
+   "grid": "4x2",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "last": "stand",
+   "anchor": "contact",
+   "scale": "ruler",
+   "ms": "100",
+   "action": "WOBBLING (something moves inside)",
+   "detail": "1 exactly as cell 1, upright. 2 tipped 8 degrees to the left about the bottom point. 3 tipped 6 degrees to the right. 4 tipped 5 degrees to the left. 5 tipped 3 degrees to the right. 6 tipped 2 degrees to the left. 7 tipped 1 degree to the right. 8 exactly as the last cell, upright. The base never leaves the ground."
+  },
+  {
+   "id": "egg_hatch",
+   "grid": "4x3",
+   "attach": [
+    "stand"
+   ],
+   "first": "stand",
+   "anchor": "sheet",
+   "scale": "ruler",
+   "ms": "200",
+   "action": "HATCHING (cute, gentle)",
+   "detail": "1 exactly as cell 1. 2 a small crack appears along the wavy band. 3 a shake to the left. 4 a shake to the right, the crack longer. 5 the crack runs all round the band. 6 a soft light shows through the crack (drawn as flat pale colour on the shell, no glow outside it). 7 the top half lifts a little. 8 the top half lifts higher and tilts back. 9 the top half tips away to the right. 10 the top half falls aside; the open bottom half alone, pale light inside. 11 the bottom half alone, the light brighter. 12 the bottom half alone with a pale silhouette of a tiny round baby mouse with big round ears rising from it (a solid white-gold shape, no glow).",
+   "refine_max_step": 0.2,
+   "note": "RIFE at 0.2: the burst cell 12 jumps in size; finer steps make the pop worse"
+  }
+ ],
+ "note_grids": "ChatGPT returns at most 12 drawings in a 3:2 image (asked 4x4 / 3x3 square, it drew 4x3 / 3x2): plan sheets as 2x2, 3x2 or 4x3.",
+ "align_front": [
+  "egg_idle",
+  "egg_wobble"
+ ]
+}

@@ -88,6 +88,24 @@
         "reference": "art/pokong/reference.png",
         "brief": "art/pokong/brief.md",
         "clips": {}
+      },
+      "head_ruler": {
+        "about": "as porong's (the same eyes): Porong's rainbow irises take every hue, so the band is any bright, saturated colour (the brown line art is darker, val ~0.49; the pastel wings and pink ears are paler, sat < 0.35). drop_hue: a region whose median hue is yellow-green is the blossom on her ear (heart and leaves, median hue 54-59), not an eye (irises 221-279). hang is an expression hub: she is drawn wide-eyed there, the eye 16 % taller than in the stand at the same head size",
+        "hue": [
+          0,
+          360
+        ],
+        "sat": 0.35,
+        "val": 0.55,
+        "min_fraction": 0.0006,
+        "drop_hue": [
+          30,
+          120
+        ],
+        "expression_hubs": [
+          "hang"
+        ],
+        "pin": []
       }
     },
     {
@@ -148,7 +166,33 @@
           "idle_sit": "art/porong/clips/idle_sit.png",
           "sleep_loop": "art/porong/clips/sleep_loop.png",
           "battle_idle": "art/porong/clips/battle_idle.png",
-          "hang_loop": "art/porong/clips/hang_loop.png"
+          "hang_loop": "art/porong/clips/hang_loop.png",
+          "walk": "art/porong/clips/walk.png",
+          "sit_down": "art/porong/clips/sit_down.png",
+          "look_around": "art/porong/clips/look_around.png",
+          "turn": "art/porong/clips/turn.png",
+          "lie_down": "art/porong/clips/lie_down.png",
+          "wake": "art/porong/clips/wake.png",
+          "get_up": "art/porong/clips/get_up.png",
+          "stand_up": "art/porong/clips/stand_up.png",
+          "yawn": "art/porong/clips/yawn.png",
+          "stretch": "art/porong/clips/stretch.png",
+          "groom": "art/porong/clips/groom.png",
+          "happy": "art/porong/clips/happy.png",
+          "grab_start": "art/porong/clips/grab_start.png",
+          "land": "art/porong/clips/land.png",
+          "battle_enter": "art/porong/clips/battle_enter.png",
+          "run": "art/porong/clips/run.png",
+          "walk_start": "art/porong/clips/walk_start.png",
+          "walk_stop": "art/porong/clips/walk_stop.png",
+          "attack_light": "art/porong/clips/attack_light.png",
+          "attack_heavy": "art/porong/clips/attack_heavy.png",
+          "hit_light": "art/porong/clips/hit_light.png",
+          "hit_heavy": "art/porong/clips/hit_heavy.png",
+          "faint": "art/porong/clips/faint.png",
+          "victory": "art/porong/clips/victory.png",
+          "evolve_out": "art/porong/clips/evolve_out.png",
+          "evolve_in": "art/porong/clips/evolve_in.png"
         },
         "hubs": {
           "sit": "art/porong/hubs/sit.png",
