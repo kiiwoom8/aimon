@@ -86,7 +86,9 @@ public class TailmonService extends Service {
     private PetBubble bubble;             // the PC bubble on the phone (tap her)
     private SummonWidget widget;          // the orb on screen while she is elsewhere (tap: 이 폰으로 소환)
     private KeyboardWatch keyboard;       // the on-screen keyboard: she (and the orb) step aside while it is up
-    private boolean typing;               // the keyboard is up (KeyboardWatch)
+    private boolean typing;               // she is faded out: the keyboard is up (KeyboardWatch) or another app is in immersive full screen (Aware)
+    private boolean kbUp, fullscreen;     // the two reasons
+    private Aware awareness;              // full screen, music, the night, hunger (the PC's aimon_aware.c)
     private boolean answered;             // the server answered since this service started (the widget waits for it)
     /* the orb's feedback after a tap (as aimon_widget.c): 소환 중… until she shows here (15 s at most), else the reason */
     private static final long SUMMON_MS = 15000, SUMMON_FAIL_MS = 2600, SUMMON_POLL_MS = 1000;
@@ -247,7 +249,18 @@ public class TailmonService extends Service {
             @Override public void openWeb() { openApp(""); }
             @Override public void quit() { turnOff(TailmonService.this); }
         });
-        keyboard = new KeyboardWatch(this, wm, this::typingChanged);
+        keyboard = new KeyboardWatch(this, wm, on -> { kbUp = on; typingChanged(kbUp || fullscreen); });
+        awareness = new Aware(this, wm, new Aware.Host() {
+            @Override public boolean active() { return attached && screenOn && present; }
+            @Override public void immersive(boolean on) { fullscreen = on; typingChanged(kbUp || fullscreen); }   // 전체 화면에서 숨기: faded out like for the keyboard
+            @Override public void repaint() { if (attached && view != null) view.invalidate(); }
+            @Override public boolean say(String when, String title) {   // 배고픔: the one line a day
+                if (destroyed || !attached || !present || typing || !brain.visible() || bubble.isOpen() || bubble.noteShown()) return false;
+                bubble.showNote(petRect(), workArea(), when, title, PetBubble.NOTE_MS);
+                return true;
+            }
+        });
+        awareness.brain(brain);
         // the 화면 녹화 module's 아이몬만 mode draws her where she stands, on green (ScreenRecorder)
         ScreenRecorder.setPetPainter(c -> {
             if (!attached || !present || brain == null || !brain.visible() || brain.typingGone()) return false;
@@ -305,6 +318,7 @@ public class TailmonService extends Service {
         }
         problem = "";
         keyboard.start();   // once; it needs the overlay permission checked above
+        awareness.start();
         if (SUMMON.equals(action) || CALL.equals(action)) summonHere();
         else if (ON.equals(action)) claim("input");
         else if (SEND.equals(action)) send();
@@ -327,6 +341,7 @@ public class TailmonService extends Service {
         stopLoop();
         ScreenRecorder.setPetPainter(null);
         keyboard.stop();
+        awareness.stop();
         bubble.dismiss(false);
         bubble.hideNote();
         widget.dismiss();
@@ -695,6 +710,8 @@ public class TailmonService extends Service {
                 final long pexp = a == null ? -1 : a.optLong("exp", -1), ppres = v.optLong("exp", 0);
                 final int plevel = a == null ? 0 : a.optInt("level", 0);
                 main.post(() -> notePetStats(pname, pexp, ppres, plevel));
+                final boolean hungry = a != null && a.optInt("hungry", 0) == 1;   // 배고픔 is on and she has not eaten for a day
+                main.post(() -> { if (!destroyed && awareness != null) awareness.hungry(hungry); });
                 if (form.equals("nyamo")) { main.post(() -> { notePet(pet, stage); swapTo("nyamo"); }); return; }
                 final String chosen = AimonPacks.ensure(TailmonService.this, form, line, stage);
                 main.post(() -> { notePet(pet, stage); swapTo(chosen); });
@@ -1460,6 +1477,7 @@ public class TailmonService extends Service {
             refreshHomeWidget();
         }
         brain.flags(roaming(), playing());
+        if (awareness != null) awareness.settingsChanged();   // hidefs, aware, night, hungry
         startLoop();
         publishMenu(true);
     }
@@ -1957,7 +1975,10 @@ public class TailmonService extends Service {
         @Override public int sizeMax() { return TailmonService.sizeMax(TailmonService.this); }
 
         /** the account's `pet` sound (0, off by default), accent (0-5) and tsize (0-2): the same three on every PC and phone */
-        @Override public int setting(String key) { return Account.pet(TailmonService.this).optInt(key, 0); }
+        @Override public int setting(String key) {
+            JSONObject p = Account.pet(TailmonService.this);
+            return "theme".equals(key) ? Aware.themeIndex(p.optString("theme", "default")) : p.optInt(key, 0);   // 말풍선 테마: its index (Aware.THEME_IDS)
+        }
 
         @Override public void togglePlay() {   // 놀이 chip (the PC's quick setting)
             boolean on = !playing();

@@ -401,6 +401,14 @@ Java_com_kiiwoom8_aimon_TailmonBrain_nWeather(JNIEnv *env, jclass cls, jlong ptr
     tm_core_set_weather(((Host *)(intptr_t)ptr)->core, kind);
 }
 
+/* The surroundings (tailmon_core.h TM_AMB_*): 1 music, 4 night mode, 8 hungry. Only reweights what she already does. */
+JNIEXPORT void JNICALL
+Java_com_kiiwoom8_aimon_TailmonBrain_nAmbient(JNIEnv *env, jclass cls, jlong ptr, jint mask)
+{
+    (void)env; (void)cls;
+    tm_core_set_ambient(((Host *)(intptr_t)ptr)->core, (unsigned)mask);
+}
+
 /* The bubble opened or closed beside her: while it is open she stops (a walk brakes to its stride seam) and starts
    nothing new, as on the PC (Kim 2026-12-02: "when menu is opened (chat bubble), don't let aimon move around") */
 JNIEXPORT void JNICALL

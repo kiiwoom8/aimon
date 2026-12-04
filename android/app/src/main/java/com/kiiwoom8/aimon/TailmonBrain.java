@@ -43,7 +43,8 @@ final class TailmonBrain {
     private int fx = -1;                  // the effect drawing over her now, -1 none
     private int fxSheet;                  // which strip fx is from (TmFrame.fx_sheet)
     private int white;                    // 0..255: her body tinted toward a white silhouette (evolution)
-    private int whiteShown;               // the tint the paint has now (white or the size change's pulse)
+    private int whiteShown;               // the tint the paint has now (white or the size change's pulse, with the night's step)
+    private int night;                    // 밤에는 어둡게: the tint step 0..16 (Aware.nightNow), 0 = none
     private int alpha = 255;              // the core's opacity (teleports)
     private int scale = 1000, scaleOx = 500, scaleOy = 1000;   // her body's size in 1/1000 and its origin (ground)
     private final Paint fxPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -461,13 +462,21 @@ final class TailmonBrain {
 
     /** rgb toward 255, alpha kept: the drawing turns into a white silhouette (evolution, the size change's pulse) */
     private void tint(int level) {
-        if (level == whiteShown) return;
-        whiteShown = level;
-        if (level <= 0) { paint.setColorFilter(null); return; }
+        int key = level | (night << 9);   // the white level is 0..255
+        if (key == whiteShown) return;
+        whiteShown = key;
+        if (level <= 0 && night <= 0) { paint.setColorFilter(null); return; }
         float k = level / 255f, keep = 1f - k, add = 255f * k;
+        float[] f = Aware.nightFactors(night);   // a little darker and warmer after dark, under the white pulse
         paint.setColorFilter(new ColorMatrixColorFilter(new ColorMatrix(new float[]{
-                keep, 0, 0, 0, add, 0, keep, 0, 0, add, 0, 0, keep, 0, add, 0, 0, 0, 1, 0})));
+                keep * f[0], 0, 0, 0, add, 0, keep * f[1], 0, 0, add, 0, 0, keep * f[2], 0, add, 0, 0, 0, 1, 0})));
     }
+
+    /** 밤에는 어둡게: the tint step 0..16 she is drawn with (Aware); the drawing follows on the next frame */
+    void night(int step) { night = Math.max(0, Math.min(16, step)); }
+
+    /** the surroundings she reacts to: a mask of the core's TM_AMB_* (1 music, 4 the night mode's yawns, 8 hungry) */
+    void ambient(int mask) { if (core != 0) nAmbient(core, mask); }
 
     /** finger in screen coordinates: 0 down, 1 move, 2 up or cancel */
     boolean touch(int what, int fx, int fy) {
@@ -605,6 +614,7 @@ final class TailmonBrain {
     private static native void nArrive(long core, boolean teleport);
     private static native void nFlags(long core, boolean roam, boolean play);
     private static native void nWeather(long core, int kind);
+    private static native void nAmbient(long core, int mask);
     private static native void nBubble(long core, boolean open);
     private static native void nBack(long core, long ms);
     private static native boolean nSleeping(long core);

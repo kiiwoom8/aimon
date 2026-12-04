@@ -129,6 +129,19 @@ final class PetBubble {
     private static final int[] ACCENT_LIGHT = {0xff0b8f80, 0xff2563eb, 0xff7c3aed, 0xffdb2777, 0xffc2610c, 0xff15803d};
     private static final int[] ACCENT_DARK = {0xff3fd3c0, 0xff7aa7ff, 0xffb392ff, 0xffff8ac0, 0xffffb454, 0xff5fdc86};
 
+    /* 말풍선 테마 (Aware.THEME_IDS 1-4: night sky, cherry blossom, mint, mono; secretary.c bubble_themes, web.html THEME_ACC): a
+       palette replaces the light / dark pair and the accent. Colours only. */
+    private static final Theme[] THEMES = {
+        new Theme(0xff141a33, 0xff1c2444, 0xffe8ecff, 0xffaab3dd, 0xff7580ad, 0x1affffff, 0xff9db4ff, 0xff0d1230, 0x2b9db4ff, 0xffff9d7a, 0x409db4ff, 0x99000000),
+        new Theme(0xfffff5f8, 0xffffe8ef, 0xff3d2230, 0xff7d5266, 0xffa98494, 0x1a7a3350, 0xffd6457f, 0xffffffff, 0x1fd6457f, 0xffc2410c, 0x33d6457f, 0x38101216),
+        new Theme(0xfff3fcf9, 0xffe1f6ef, 0xff0f2a26, 0xff436a62, 0xff7a9a93, 0x17103a33, 0xff0f9d8a, 0xffffffff, 0x1f0f9d8a, 0xffc2410c, 0x330f9d8a, 0x38101216),
+        new Theme(0xffffffff, 0xfff0f0f0, 0xff111111, 0xff555555, 0xff8a8a8a, 0x1a000000, 0xff3c3c3c, 0xffffffff, 0x1f3c3c3c, 0xff4a4a4a, 0x333c3c3c, 0x38101216)};
+
+    private static Theme theme(boolean night, int accent, int bought) {
+        if (bought > 0 && bought <= THEMES.length) return THEMES[bought - 1];
+        return theme(night, accent);
+    }
+
     private static Theme theme(boolean night, int accent) {
         accent = Math.max(0, Math.min(5, accent));
         int ac = night ? ACCENT_DARK[accent] : ACCENT_LIGHT[accent], rgb = ac & 0xffffff;
@@ -195,7 +208,7 @@ final class PetBubble {
         remove();
         boolean night = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
-        t = theme(night, host.setting("accent"));
+        t = theme(night, host.setting("accent"), host.setting("theme"));
         ts = 1f + 0.15f * Math.max(0, Math.min(2, host.setting("tsize")));
         CARD_W = Math.round(232 * ts);
         ITEM_W = CARD_W - 12;
@@ -409,7 +422,7 @@ final class PetBubble {
         }
         boolean night = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
-        t = theme(night, host.setting("accent"));   // the bubble's accent, text size and reduced motion
+        t = theme(night, host.setting("accent"), host.setting("theme"));   // the bubble's accent, text size and reduced motion
         ts = 1f + 0.15f * Math.max(0, Math.min(2, host.setting("tsize")));
         CARD_W = Math.round(232 * ts);
         ITEM_W = CARD_W - 12;
@@ -500,7 +513,7 @@ final class PetBubble {
         if (noteAttached) hideNote();
         boolean night = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
-        t = theme(night, host.setting("accent"));
+        t = theme(night, host.setting("accent"), host.setting("theme"));
         ts = 1f + 0.15f * Math.max(0, Math.min(2, host.setting("tsize")));
         CARD_W = Math.round(232 * ts);
         ITEM_W = CARD_W - 12;
