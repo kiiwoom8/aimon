@@ -566,6 +566,13 @@ void config_set_defaults(Config *c)
     c->secretary_accent = 0;
     c->secretary_lang = 0;
     c->secretary_tsize = 0;
+    c->secretary_hidefs = 1;
+    c->secretary_dodge = 1;
+    c->secretary_aware = 1;
+    c->secretary_night = 1;
+    c->secretary_hungry = 0;
+    c->secretary_theme = 0;
+    c->secretary_share[0] = 0;
     c->secretary_cross_device = 1;
 
     parse_hotkey(L"Alt+F", &c->hint_hotkey);
@@ -949,6 +956,39 @@ static void process_secretary(Config *c, int line, const WCHAR *key, WCHAR *val)
     }
     if (_wcsicmp(key, L"sound") == 0) {
         apply_bool(&c->secretary_sound, line, key, val);
+        return;
+    }
+    if (_wcsicmp(key, L"hide_fullscreen") == 0) {
+        apply_bool(&c->secretary_hidefs, line, key, val);
+        return;
+    }
+    if (_wcsicmp(key, L"dodge_caret") == 0) {
+        apply_bool(&c->secretary_dodge, line, key, val);
+        return;
+    }
+    if (_wcsicmp(key, L"aware") == 0) {
+        apply_bool(&c->secretary_aware, line, key, val);
+        return;
+    }
+    if (_wcsicmp(key, L"night_tint") == 0) {
+        apply_bool(&c->secretary_night, line, key, val);
+        return;
+    }
+    if (_wcsicmp(key, L"hungry_mood") == 0) {
+        apply_bool(&c->secretary_hungry, line, key, val);
+        return;
+    }
+    if (_wcsicmp(key, L"theme") == 0) {
+        WCHAR *end = NULL;
+        long n = wcstol(val, &end, 10);
+        if (end == val || *end || n < 0 || n >= BUBBLE_THEMES)
+            warn_add(line, L"theme \"%ls\" must be 0 to %d; kept the old value", val, BUBBLE_THEMES - 1);
+        else
+            c->secretary_theme = (int)n;
+        return;
+    }
+    if (_wcsicmp(key, L"share_windows") == 0) {
+        lstrcpynW(c->secretary_share, val, (int)(sizeof(c->secretary_share) / sizeof(WCHAR)));
         return;
     }
     if (_wcsicmp(key, L"accent") == 0 || _wcsicmp(key, L"text_size") == 0) {
@@ -1940,6 +1980,13 @@ static void build_default_ini(WCHAR *buf, size_t cch)
             L"sound = 0\r\naccent = 0\r\ntext_size = 0\r\n"
             L"; The language of the texts: auto (the Windows display language), ko, en or ja; also shared through your Aimon account.\r\n"
             L"lang = auto\r\n"
+            L"; Also shared through your Aimon account: hide in full screen, games, presentations and screen sharing (hide_fullscreen),\r\n"
+            L"; step aside when the text cursor comes near (dodge_caret), react to music, a busy PC and finished downloads (aware),\r\n"
+            L"; a darker, warmer look at night (night_tint), look hungry after a day without a meal (hungry_mood, 0 = off), and\r\n"
+            L"; the bubble theme (theme: 0 default, 1 night sky, 2 cherry blossom, 3 mint, 4 mono; the others are bought in the shop).\r\n"
+            L"hide_fullscreen = 1\r\ndodge_caret = 1\r\naware = 1\r\nnight_tint = 1\r\nhungry_mood = 0\r\ntheme = 0\r\n"
+            L"; This PC only: more windows that mean a screen is being shared, class:WindowClassName or title:text, separated by |.\r\n"
+            L"share_windows =\r\n"
                         L"; Numbered shortcuts 1 to 30 as label | claude or label | https://address, e.g. 10 = Docs | https://...\r\n"
             L"; Aimon menu -> settings -> shortcuts edits them (the bubble shows 8 rows and scrolls; keys 1 to 9 open the first nine).\r\n"
             L"; Shortcuts are shared with your PCs and phone through your Aimon Google account and a Google\r\n"

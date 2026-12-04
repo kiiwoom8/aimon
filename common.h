@@ -205,6 +205,13 @@ typedef struct {
     int secretary_accent;     // the bubble's accent colour, 0-5 (BUBBLE_ACCENTS; synced, default 0 = teal)
     int secretary_tsize;      // the bubble's text size, 0-2 = 100 / 115 / 130 % (synced, default 0)
     int secretary_lang;       // language of the texts: 0 auto (the Windows display language), 1 ko, 2 en, 3 ja (`lang`; synced, default auto)
+    int secretary_hidefs;     // 전체 화면에서 숨기 (`hide_fullscreen`; synced `hidefs`, default 1): hidden while a full-screen window, a presentation or a screen share covers her (aimon_aware.c)
+    int secretary_dodge;      // 커서 피하기 (`dodge_caret`; synced `dodge`, default 1): she teleports aside when the text caret comes within about 100 px
+    int secretary_aware;      // 주변에 반응 (`aware`; synced, default 1): music, a busy CPU, a finished download
+    int secretary_night;      // 밤에는 어둡게 (`night_tint`; synced `night`, default 1): the 21:00-06:00 tint and the yawns after midnight
+    int secretary_hungry;     // 배고픔 (`hungry_mood`; synced `hungry`, default 0): she looks hungry after a day without a meal (mood only)
+    int secretary_theme;      // 말풍선 테마 (`theme`; synced, default 0): 0 default, 1 night sky, 2 cherry blossom, 3 mint, 4 mono (BUBBLE_THEMES; the account checks that it is bought)
+    WCHAR secretary_share[384]; // this PC only: more screen-share windows for 전체 화면에서 숨기, `class:Name|title:text|...` (aimon_aware.c adds them to its own list)
     WCHAR secretary_image[MAX_PATH];
     WCHAR secretary_sprite_sheet[MAX_PATH]; // custom 4x4 atlas, empty with image for bundled Tailmon
     WCHAR secretary_extra[SECRETARY_EXTRA_SHEETS][MAX_PATH];
@@ -665,10 +672,11 @@ BOOL secretary_presence_hidden(void);           // she is hidden by a leave (or 
 void secretary_note_show(const WCHAR *when, const WCHAR *title, int life_ms); // the card beside her ("10분 뒤", the title); same card = stays, its countdown goes on
 void secretary_note_hide(void);                 // the card goes (dismissed, or the module is off)
 BOOL secretary_save_lang(int lang);                 // writes [secretary] lang (0 auto, 1 ko, 2 en, 3 ja)
+#define BUBBLE_THEMES 5   // 말풍선 테마: the number of themes, 0 = the default (secretary.c bubble_themes; the names are THEMES_ in server/Code.js)
 
 BOOL secretary_note_shown(void);                // the card is up (a click or its time dismisses it)
 // A received file's card (aimon_parcel.c): title = the name, when = "a file arrived", sub = who sent it, a button that shows the folder.
-enum { SECRETARY_CARD_FILE = 1 };
+enum { SECRETARY_CARD_FILE = 1, SECRETARY_CARD_DOWNLOAD = 2 };   // DOWNLOAD (aimon_aware.c): the same card, its button shows the finished download
 typedef struct {
     int kind;                          // SECRETARY_CARD_*
     WCHAR when[24];                    // the accent line

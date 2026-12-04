@@ -13,6 +13,7 @@
 // thread as WM_APP_AIMON_DONE (lParam = malloc'd AimonResult, freed by aimon_on_done).
 #include "common.h"
 #include "aimon_text.h"
+#include "aimon_aware.h"
 #include "version.h"
 
 #include <wininet.h>
@@ -309,6 +310,7 @@ typedef struct {
     char form[40], line[40];  // form: the active Aimon's form and line (docs/SPECIES.md 8)
     char pet[24];             // form: the active Aimon's id (the same id at a higher stage = it evolved)
     int stage;                // form: its stage (0-2 on screen)
+    int hungry;               // form: whoami's `hungry` (배고픔 is on and she has not eaten for a day; secretary_set_hungry)
 } AimonResult;
 
 static void pc_name(char *out, int cch)
@@ -529,6 +531,7 @@ static void read_aimon(const char *resp, AimonResult *r)
     if (!jget(p, "line", r->line, sizeof(r->line))) r->line[0] = 0;
     if (!jget(p, "id", r->pet, sizeof(r->pet))) r->pet[0] = 0;
     r->stage = (int)(strstr(p, "\"stage\":") ? _atoi64(strstr(p, "\"stage\":") + 8) : 2);
+    r->hungry = strstr(p, "\"hungry\":1") != NULL;
 }
 
 static DWORD WINAPI form_worker(LPVOID param)
@@ -769,6 +772,7 @@ void aimon_on_done(LPARAM lp)
         if (r->ok) {
             if (r->form[0]) secretary_set_active_form(r->form, r->line, r->stage, r->pet);
             else secretary_set_active_form("nyamo", "nyamo", 2, "");   // no active pet: the bundled Nyamo
+            secretary_set_hungry(r->hungry);
         } else if (r->why[0] && strcmp(r->why, "not signed in") != 0) {
             app_log(L"aimon: the active form: %hs", r->why);
         }

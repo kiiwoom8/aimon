@@ -51,15 +51,21 @@ typedef struct { char s[SECRETARY_SLOTS][SLOT_MAX]; DWORD m[SECRETARY_SLOTS]; } 
 // wins, as on a first sync. `size` was a seventh key from 2026-12-03 until the same day's
 // "set aimon's size change into the device's setting, rather than whole" (Kim): each PC keeps its
 // own [secretary] size now; a base record written with it has a seventh number, which is ignored.
-#define PET_KEYS 10
+#define PET_KEYS 16
 #define PET_UNSET (-100)
 // sound, accent (0-5) and tsize (0-2, "text_size" in vim.ini) joined the bubble on 2026-12-04; they are numbers, not flags.
 // A `focus` key (the 집중 length, 15 / 25 / 50, "focus_min" in vim.ini) existed from 2026-12-04 until 집중 was removed the same
 // day: an account document that still has it is read without error (its key is not in this table, so it is never looked at)
 // and a base record written with it is read by pet_parse_list. The server drops the key from a document it is sent.
-static const char *const pet_key[PET_KEYS] = {"roam", "play", "smooth", "react", "animate", "shift_tap", "sound", "accent", "tsize", "lang"};
-static const WCHAR *const pet_wkey[PET_KEYS] = {L"roam", L"play", L"smooth", L"react", L"animate", L"shift_tap", L"sound", L"accent", L"text_size", L"lang"};
-#define PK_LANG 9   // the last key: text on the wire (0..3 here)
+// hidefs, dodge, aware, night, hungry (switches) and theme (text on the wire, 0..BUBBLE_THEMES-1 here) joined on 2026-12-04 after the language:
+// a base record of ten numbers or fewer has them unset (the account's value wins); the server keeps what an older build leaves out.
+static const char *const pet_key[PET_KEYS] = {"roam", "play", "smooth", "react", "animate", "shift_tap", "sound", "accent", "tsize", "lang",
+                                              "hidefs", "dodge", "aware", "night", "hungry", "theme"};
+static const WCHAR *const pet_wkey[PET_KEYS] = {L"roam", L"play", L"smooth", L"react", L"animate", L"shift_tap", L"sound", L"accent", L"text_size", L"lang",
+                                                L"hide_fullscreen", L"dodge_caret", L"aware", L"night_tint", L"hungry_mood", L"theme"};
+#define PK_LANG 9   // text on the wire (0..3 here)
+#define PK_THEME 15 // text on the wire, the theme's id (THEME_IDS)
+static const char *const THEME_IDS[BUBBLE_THEMES] = {"default", "night", "sakura", "mint", "mono"};
 typedef struct { int v[PET_KEYS]; } PetSet;
 
 // [modules] (document `modules`, docs/SERVER.md): merged per key like the pet switches. Kept here as
@@ -306,6 +312,12 @@ static void format_pet(PetSet *out)
     out->v[7] = g_cfg.secretary_accent;
     out->v[8] = g_cfg.secretary_tsize;
     out->v[PK_LANG] = g_cfg.secretary_lang;
+    out->v[10] = g_cfg.secretary_hidefs ? 1 : 0;
+    out->v[11] = g_cfg.secretary_dodge ? 1 : 0;
+    out->v[12] = g_cfg.secretary_aware ? 1 : 0;
+    out->v[13] = g_cfg.secretary_night ? 1 : 0;
+    out->v[14] = g_cfg.secretary_hungry ? 1 : 0;
+    out->v[PK_THEME] = g_cfg.secretary_theme;
 }
 
 static BOOL pet_equal(const PetSet *a, const PetSet *b)
@@ -325,6 +337,15 @@ static int pet_value(const char *p, int key)
         if (strncmp(p, "\"ko\"", 4) == 0) return 1;
         if (strncmp(p, "\"en\"", 4) == 0) return 2;
         if (strncmp(p, "\"ja\"", 4) == 0) return 3;
+        return PET_UNSET;
+    }
+    if (key == PK_THEME) {   // theme: the id string -> 0..BUBBLE_THEMES-1
+        int t;
+        for (t = 0; t < BUBBLE_THEMES; ++t) {
+            char quoted[24];
+            snprintf(quoted, sizeof(quoted), "\"%s\"", THEME_IDS[t]);
+            if (strncmp(p, quoted, strlen(quoted)) == 0) return t;
+        }
         return PET_UNSET;
     }
     if (strncmp(p, "true", 4) == 0) return 1;
@@ -450,7 +471,7 @@ static BOOL pet_parse_list(const char *s, PetSet *out)
     }
     if (n < 6) return FALSE;   // at least the six keys of the first record
     if (n > PK_LANG && v[PK_LANG] > 3) {   // the focus minutes: skip them
-        if (n > PK_LANG + 1) v[PK_LANG] = v[PK_LANG + 1]; else n = PK_LANG;
+        if (n > PK_LANG + 1) { v[PK_LANG] = v[PK_LANG + 1]; n = PK_LANG + 1; } else n = PK_LANG;
     }
     for (i = 0; i < PET_KEYS && i < n; ++i) out->v[i] = v[i];
     return TRUE;
@@ -552,9 +573,9 @@ static void write_base(const Slots *s, const char *account)
 static BOOL read_pet_base(PetSet *base, const char *account)
 {
     HKEY k;
-    WCHAR acct[64], want[64], w[64];
+    WCHAR acct[64], want[64], w[96];
     DWORD type = 0, an = sizeof(acct) - sizeof(WCHAR), wn = sizeof(w) - sizeof(WCHAR);
-    char list[64];
+    char list[96];
     BOOL ok = FALSE;
     ZeroMemory(base, sizeof(*base));
     if (!account[0] || RegOpenKeyExW(HKEY_CURRENT_USER, ZSYNC_REG, 0, KEY_READ, &k) != ERROR_SUCCESS) return FALSE;
@@ -648,13 +669,13 @@ static void write_mods_base(const ModSet *m)
 static void write_pet_base(const PetSet *p)
 {
     HKEY k;
-    char list[64];
-    WCHAR w[64];
+    char list[96];
+    WCHAR w[96];
     int i, n = 0;
     for (i = 0; i < PET_KEYS; ++i)
         n += snprintf(list + n, sizeof(list) - (size_t)n, i ? ",%d" : "%d", p->v[i]);
-    MultiByteToWideChar(CP_UTF8, 0, list, -1, w, 64);
-    w[63] = 0;
+    MultiByteToWideChar(CP_UTF8, 0, list, -1, w, 96);
+    w[95] = 0;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, ZSYNC_REG, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL) == ERROR_SUCCESS) {
         RegSetValueExW(k, L"pet", 0, REG_SZ, (const BYTE *)w, (DWORD)((wcslen(w) + 1) * sizeof(WCHAR)));
         RegCloseKey(k);
@@ -842,6 +863,12 @@ static DWORD WINAPI zsync_worker(LPVOID param)
                     static const char *const code[4] = {":\"\",", ":\"ko\",", ":\"en\",", ":\"ja\","};
                     int lv = j->pet_merged.v[i];
                     buf_str(&ops, code[lv < 0 || lv > 3 ? 0 : lv]);
+                    continue;
+                }
+                if (i == PK_THEME) {   // theme is text on the wire too
+                    int tv = j->pet_merged.v[i];
+                    snprintf(num, sizeof(num), ":\"%s\",", THEME_IDS[tv < 0 || tv >= BUBBLE_THEMES ? 0 : tv]);
+                    buf_str(&ops, num);
                     continue;
                 }
                 snprintf(num, sizeof(num), ":%d,", j->pet_merged.v[i]);

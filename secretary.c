@@ -3,6 +3,7 @@
 #include "aimon_text.h"
 #include "secretary_motion.h"
 #include "tailmon_core.h"
+#include "aimon_aware.h"
 #include <objbase.h> // COM property types for the MinGW-w64 GDI+ headers
 #include <gdiplus.h>
 #include <ole2.h>
@@ -12,6 +13,7 @@
 #include <wininet.h>
 #include <windowsx.h>
 #include <limits.h>
+#include <time.h>
 #include <math.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -560,9 +562,39 @@ fail:
     return FALSE;
 }
 
+// 밤에는 어둡게: 0..16 for the local time, 0 when the setting is off (aimon_aware.c aware_night_level)
+static int night_level_now(void)
+{
+    SYSTEMTIME st;
+    if (!g_cfg.secretary_night) return 0;
+    GetLocalTime(&st);
+    return aware_night_level(st.wHour * 60 + st.wMinute) * 16 / 256;
+}
+
+static Canvas tint_canvas;
+
+// A copy of her picture a little darker and warmer (premultiplied, so every channel scales alike); the window and the
+// recorder both take the copy
+static const Canvas *night_tinted(const Canvas *c, int level)
+{
+    int fr, fg, fb, w = c->size.cx, h = c->size.cy;
+    size_t i, n = (size_t)w * h;
+    if (level <= 0 || !c->pixels) return c;
+    if ((tint_canvas.size.cx != w || tint_canvas.size.cy != h || !tint_canvas.pixels) && !make_canvas(&tint_canvas, w, h)) return c;
+    aware_night_factors(level * 16, &fr, &fg, &fb);
+    for (i = 0; i < n; ++i) {
+        DWORD p = c->pixels[i];
+        if (!p) { tint_canvas.pixels[i] = 0; continue; }
+        tint_canvas.pixels[i] = (p & 0xff000000u) | ((((p >> 16) & 255) * (DWORD)fr >> 8) << 16) |
+                                ((((p >> 8) & 255) * (DWORD)fg >> 8) << 8) | (((p & 255) * (DWORD)fb >> 8));
+    }
+    return &tint_canvas;
+}
+
 static BOOL present(HWND wnd, const Canvas *c, POINT at, BYTE opacity)
 {
     POINT source = {0, 0};
+    if (wnd == pet) c = night_tinted(c, night_level_now());
     SIZE size = c->size;
     BLENDFUNCTION blend = {AC_SRC_OVER, 0, opacity, AC_SRC_ALPHA};
     // The screen recorder's "only Aimon" takes her own picture, not the screen behind her.
@@ -1146,6 +1178,8 @@ static BOOL update_monitor(POINT point)
 // secretary_presence_arrive. Hidden from the start: she shows only once the presence says so (fail closed).
 static BOOL presence_hidden = TRUE;
 static BOOL offscreen = TRUE;   // the last frame drew nothing of her
+static BOOL aware_hidden;       // she is out because a full screen, a presentation or a share covers her (frame's hide_step); the presence module's arrival waits until it is gone
+static BOOL dodge_pending;      // the teleport aside is playing; she is put down at dodge_to when it has hidden her
 
 static void clamp_anchor(void)
 {
@@ -1204,6 +1238,17 @@ static const BubbleTheme bubble_light = {
 static const BubbleTheme bubble_dark = {
     0xff15171c, 0xff1d2027, 0xff292d36, 0xfff1f3f6, 0xffa2a9b5, 0xff6f7682, 0x1affffff,
     0xff3fd3c0, 0xff68ddcd, 0xff04201c, 0x2b3fd3c0, 0xfffb923c, 0x26fb923c, 13, FALSE};
+// 말풍선 테마 (colours only; the web page's THEME_ACC and PetBubble.java THEMES hold the same palettes): night sky, cherry
+// blossom, mint and mono replace the light / dark pair and the accent while one is chosen (g_cfg.secretary_theme 1-4)
+static const BubbleTheme bubble_themes[BUBBLE_THEMES - 1] = {
+    {0xff141a33, 0xff1c2444, 0xff262f57, 0xffe8ecff, 0xffaab3dd, 0xff7580ad, 0x1affffff,
+     0xff9db4ff, 0xffb9c9ff, 0xff0d1230, 0x2b9db4ff, 0xffff9d7a, 0x26ff9d7a, 13, FALSE},
+    {0xfffff5f8, 0xffffe8ef, 0xfffcd9e4, 0xff3d2230, 0xff7d5266, 0xffa98494, 0x1a7a3350,
+     0xffd6457f, 0xffbf3a70, 0xffffffff, 0x1fd6457f, 0xffc2410c, 0x1cc2410c, 5, FALSE},
+    {0xfff3fcf9, 0xffe1f6ef, 0xffcdeee3, 0xff0f2a26, 0xff436a62, 0xff7a9a93, 0x17103a33,
+     0xff0f9d8a, 0xff0c8574, 0xffffffff, 0x1f0f9d8a, 0xffc2410c, 0x1cc2410c, 5, FALSE},
+    {0xffffffff, 0xfff0f0f0, 0xffe0e0e0, 0xff111111, 0xff555555, 0xff8a8a8a, 0x1a000000,
+     0xff3c3c3c, 0xff222222, 0xffffffff, 0x1f3c3c3c, 0xff4a4a4a, 0x1c4a4a4a, 5, FALSE}};
 static BubbleTheme theme_now;   // the theme as made for this opening (make_theme: dark / light, accent, High Contrast)
 static const BubbleTheme *bt = &bubble_light;
 static BOOL bubble_motion = TRUE;   // the bubble's own animations: the pet's animate setting and Windows' client-area animations
@@ -2299,7 +2344,7 @@ static int note_prog = -1;                  // the line's length (of 64) as last
 
 BOOL secretary_note_shown(void) { return note_on; }
 
-static int note_height(void) { return note_kind == SECRETARY_CARD_FILE ? NOTE_H_FILE : NOTE_H; }
+static int note_height(void) { return note_kind ? NOTE_H_FILE : NOTE_H; }   // a received file's card and a finished download's
 
 // The button of a file card, in 96-dpi card coordinates.
 static RECT note_button_rect(void) { return (RECT){ITEM_X + 6, CARD_Y + 72, ITEM_X + 6 + 100, CARD_Y + 94}; }
@@ -2341,7 +2386,7 @@ static void draw_note(void)
     GdipSetSolidFillColor(brush, bt->surface);
     GdipFillPath(g, (GpBrush *)brush, card);
     if (GdipCreatePen1(bt->line, pxf(bt->hc ? 2 : 1), UnitPixel, &pen) == Ok) GdipDrawPath(g, pen, card);
-    if (note_kind == SECRETARY_CARD_FILE) {   // a received file: its name, who sent it, a button that shows the folder
+    if (note_kind) {   // a received file or a finished download: its name, who sent it, a button that shows the folder
         int tx = ITEM_X + 6, tw = right - 10 - tx;
         RECT b = note_button_rect();
         text96(g, brush, font_strong, format_left, note_title, tx, CARD_Y + 8, tw, 20, bt->ink);
@@ -2516,13 +2561,15 @@ static ARGB mix_to(ARGB from, ARGB to, double k)
 // on the system's own colours with outlines instead of tints.
 static void build_theme(BOOL dark, BOOL high_contrast)
 {
-    int accent = clamp(g_cfg.secretary_accent, 0, 5);
+    int accent = clamp(g_cfg.secretary_accent, 0, 5), theme = clamp(g_cfg.secretary_theme, 0, BUBBLE_THEMES - 1);
     theme_now = dark ? bubble_dark : bubble_light;
     if (high_contrast) {
         ARGB window = system_colour(COLOR_WINDOW), text = system_colour(COLOR_WINDOWTEXT);
         ARGB highlight = system_colour(COLOR_HIGHLIGHT), on_highlight = system_colour(COLOR_HIGHLIGHTTEXT);
         theme_now = (BubbleTheme){window, window, window, text, text, text, text, highlight, highlight, on_highlight,
                                   window, text, window, 0, TRUE};
+    } else if (theme > 0) {   // a bought theme: its own palette, accent included
+        theme_now = bubble_themes[theme - 1];
     } else if (accent) {
         ARGB ac = dark ? accent_dark[accent] : accent_light[accent];
         theme_now.acc = ac;
@@ -2547,7 +2594,7 @@ static void open_bubble(BOOL keyboard)
     BOOL client_animation = TRUE;
     HWND front = GetForegroundWindow();
     POINT cursor;
-    if (input_is_locked() || hint_is_open() || pending_slot >= 0) return;
+    if (input_is_locked() || hint_is_open() || pending_slot >= 0 || aware_hidden) return;
     secretary_note_hide();   // the card and the menu never show together (the card is a message, the menu what she was asked)
     ensure_measured();
     left = pet_at.x + sprite_bounds.left;
@@ -2713,7 +2760,7 @@ static void monitor_step(DWORD now, BOOL visible)
         checked = now;
         tm_core_set_neighbors(pet_core, (neighbor_screen(-1, &area) ? 1 : 0) | (neighbor_screen(1, &area) ? 2 : 0));
     }
-    if (visible && !presence_hidden && !pressed && !opened) {
+    if (visible && !presence_hidden && !pressed && !opened && !dodge_pending && !aware_hidden) {
         int dir = tm_core_take_cross(pet_core);
         if (dir) {
             cross_pending = dir;
@@ -3989,7 +4036,7 @@ typedef struct {
 static FxSheet fx_sheets[2] = {{L"TELEPORT_FX", TM_TELEPORT_FX_FRAMES, NULL, NULL, FALSE},
                                {L"EVOLVE_FX", TM_EVOLVE_FX_FRAMES, NULL, NULL, FALSE}};
 static Canvas fx_canvas, fx_body;
-static int painted_fx = -1, painted_fx_sheet, painted_white, painted_scale = 1000;
+static int painted_fx = -1, painted_fx_sheet, painted_white, painted_scale = 1000, painted_tint;
 
 static BOOL fx_needed(const TmFrame *tf)
 {
@@ -4047,6 +4094,130 @@ static const Canvas *compose_effect(const Canvas *body, BYTE opacity, const TmFr
                                         UnitPixel, NULL, NULL, NULL) != Ok) return NULL;
     GdipFlush(fx_canvas.graphics, FlushIntentionSync);
     return &fx_canvas;
+}
+
+// ---- what is around her (aimon_aware.c reads the desktop on its own thread; this is the pet's side, in every frame):
+// 전체 화면에서 숨기 (she teleports out while a full-screen window, a presentation or a screen share covers her, and
+// back in when it is gone), 커서 피하기 (she teleports aside when the text caret comes within 100 px), 주변에 반응
+// (music, a busy CPU, a finished download: the core's ambient mask and one happy hop) and 배고픔 (the account's word that
+// she has not eaten for a day, mood only).
+static TmCore *ambient_core;        // the core the ambient mask was last given to
+static unsigned ambient_mask;
+static BOOL hungry_flag;            // whoami says: a day without a meal (secretary_set_hungry)
+static DWORD dodge_started, dodge_checked, dodge_last;
+static POINT dodge_to;
+static int dodge_seen;
+
+static void dodge_cancel(void) { dodge_pending = FALSE; dodge_seen = 0; }
+
+static void hide_step(void)
+{
+    POINT mid = {pet_at.x + sprite.size.cx / 2, pet_at.y + sprite.size.cy / 2};
+    BOOL want = g_cfg.secretary_hidefs && aware_hide_wanted(&mid);
+    if (want == aware_hidden) return;
+    if (want) {
+        if (pressed || dragging) return;   // put down first
+        aware_hidden = TRUE;
+        dodge_cancel();
+        if (!presence_hidden) {
+            secretary_dismiss();
+            secretary_note_hide();
+            tm_core_leave(pet_core);
+            core_sync_view();
+            app_log(L"aware: a full screen, a presentation or a screen share covers her: out");
+        }
+    } else {
+        aware_hidden = FALSE;
+        if (!presence_hidden) {
+            tm_core_arrive(pet_core, -1);   // her teleport effect brings her back where she was
+            core_sync_view();
+            app_log(L"aware: uncovered: back");
+        }
+    }
+}
+
+static void ambient_step(BOOL visible)
+{
+    unsigned mask = 0;
+    WCHAR name[128], path[MAX_PATH];
+    if (g_cfg.secretary_aware) {
+        if (aware_music()) mask |= TM_AMB_MUSIC;
+        if (aware_tired()) mask |= TM_AMB_TIRED;
+    }
+    if (g_cfg.secretary_night) mask |= TM_AMB_NIGHT;
+    if (g_cfg.secretary_hungry && hungry_flag) mask |= TM_AMB_HUNGRY;
+    if (mask != ambient_mask || ambient_core != pet_core) {
+        ambient_mask = mask;
+        ambient_core = pet_core;
+        tm_core_set_ambient(pet_core, mask);
+    }
+    // a finished download: one hop and a card with 열기 (only while she is there to show it)
+    if (aware_take_download(name, 128, path, MAX_PATH) && g_cfg.secretary_aware && visible && !presence_hidden && !aware_hidden && !opened) {
+        SecretaryCard card;
+        ZeroMemory(&card, sizeof(card));
+        card.kind = SECRETARY_CARD_DOWNLOAD;
+        lstrcpynW(card.when, TX(T_AW_DL_DONE), 24);
+        lstrcpynW(card.title, name, 128);
+        if (wcslen(name) > 44) { card.title[43] = 0x2026; card.title[44] = 0; }
+        lstrcpynW(card.button, TX(T_AW_DL_OPEN), 16);
+        tm_core_cheer(pet_core);
+        secretary_card_show(&card);
+    }
+}
+
+// 커서 피하기: at most 4 looks a second; the caret has to be near her on two looks in a row, and she moves at most once
+// in 6 s. The teleport is the brain's own (tm_core_leave / tm_core_arrive, as for a walk to the next screen).
+static void dodge_step(DWORD now, BOOL visible)
+{
+    RECT caret, box;
+    POINT shift;
+    if (dodge_pending) {
+        if (!visible && now - dodge_started >= TM_TELEPORT_FX_MS) {
+            dodge_pending = FALSE;
+            dodge_last = now;
+            anchor.x = dodge_to.x;
+            anchor.y = dodge_to.y;
+            clamp_anchor();
+            home = anchor;
+            tm_core_set_position(pet_core, anchor.x, anchor.y);
+            if (!aware_hidden && !presence_hidden) tm_core_arrive(pet_core, -1);
+            moved = TRUE;
+            store_position();
+        }
+        return;
+    }
+    if (!g_cfg.secretary_dodge || !visible || presence_hidden || aware_hidden || pressed || dragging || opened || cross_pending ||
+        swap_pending || hint_is_open() || touch_press || tm_core_morphing(pet_core) || note_on)
+        return;
+    if (now - dodge_checked < 250 || now - dodge_last < 6000) return;
+    dodge_checked = now;
+    if (!aware_caret(&caret)) { dodge_seen = 0; return; }
+    ensure_measured();
+    box = (RECT){pet_at.x + sprite_bounds.left, pet_at.y + sprite_bounds.top, pet_at.x + sprite_bounds.right, pet_at.y + sprite_bounds.bottom};
+    if (!aware_dodge_target(&box, &caret, px(100), &work, px(10), &shift)) { dodge_seen = 0; return; }
+    if (++dodge_seen < 2) return;
+    dodge_seen = 0;
+    dodge_to = (POINT){anchor.x + shift.x, anchor.y + shift.y};
+    dodge_pending = TRUE;
+    dodge_started = now;
+    tm_core_leave(pet_core);
+    core_sync_view();
+}
+
+// 배고픔 (aimon_net.c, from whoami): the mood while she has not eaten for a day, and one line a day ("배고파요… 밥을 주세요")
+// while she is on screen
+void secretary_set_hungry(BOOL hungry)
+{
+    DWORD last = 0, bytes = sizeof(last), today = (DWORD)(time(NULL) / 86400);
+    HKEY key;
+    hungry_flag = hungry != 0;
+    if (!hungry || !g_cfg.secretary_hungry || !pet_core || presence_hidden || aware_hidden || offscreen || opened) return;
+    if (read_registry(HKEY_CURRENT_USER, POSITION_KEY, L"HungrySaid", REG_DWORD, &last, &bytes) && last == today) return;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, POSITION_KEY, 0, NULL, 0, KEY_SET_VALUE, NULL, &key, NULL) == ERROR_SUCCESS) {
+        RegSetValueExW(key, L"HungrySaid", 0, REG_DWORD, (BYTE *)&today, sizeof(today));
+        RegCloseKey(key);
+    }
+    secretary_note_show(TX(T_AW_HUNGRY), TX(T_AW_HUNGRY2), SECRETARY_NOTE_MS);
 }
 
 static void frame(void)
@@ -4111,9 +4282,12 @@ static void frame(void)
     resize_fx_finish(now);
     swap_step();
     user_away_step(now);
+    hide_step();
     ZeroMemory(&tf, sizeof(tf));
     tf.frame2 = -1;
     tm_core_tick(pet_core, &tf);
+    ambient_step(tf.visible);
+    dodge_step(now, tf.visible);
     monitor_step(now, tf.visible);
     core_sync_view();
     // Off screen while another device holds her: the window stays hidden.
@@ -4183,7 +4357,9 @@ static void frame(void)
     opacity = (BYTE)((opacity * tf.opacity + 127) / 255);
     resize_fx_apply(&tf, now);
     if (!changed && painted_opacity == opacity && painted_fx == tf.fx && painted_fx_sheet == tf.fx_sheet &&
-        painted_white == tf.white && painted_scale == tf.scale && pet_at.x == at.x && pet_at.y == at.y) return;
+        painted_white == tf.white && painted_scale == tf.scale && pet_at.x == at.x && pet_at.y == at.y &&
+        painted_tint == night_level_now()) return;
+    painted_tint = night_level_now();
     painted_opacity = opacity;
     painted_fx = tf.fx;
     painted_fx_sheet = tf.fx_sheet;
@@ -4660,12 +4836,13 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_MOUSEACTIVATE:
             return MA_NOACTIVATE;
         case WM_LBUTTONUP:
-            if (note_kind == SECRETARY_CARD_FILE && note_button[0]) {   // the button shows the file's folder
+            if (note_kind && note_button[0]) {   // the button shows the file's folder
                 RECT b = note_button_rect();
                 int mx = MulDiv((int)(short)LOWORD(lp), 96, (int)dpi), my = MulDiv((int)(short)HIWORD(lp), 96, (int)dpi);
                 if (mx >= b.left && mx < b.right && my >= b.top && my < b.bottom) {
                     secretary_note_hide();   // Explorer shows the file in its folder, nothing opens it
-                    parcel_open_folder();
+                    if (note_kind == SECRETARY_CARD_DOWNLOAD) aware_open_download();
+                    else parcel_open_folder();
                     return 0;
                 }
             }
@@ -5027,6 +5204,8 @@ BOOL secretary_hint_target(const RECT *monitor, ClickTarget *target)
 void secretary_shutdown(void)
 {
     int extra;
+    aware_stop();
+    aware_hidden = dodge_pending = FALSE;
     opened = pressed = dragging = routed_press = route_mouse = FALSE;
     clear_hit_map();
     free(hit_maps[0].mask);
@@ -5198,6 +5377,7 @@ void secretary_config_changed(void)
         secretary_shutdown();
         return;
     }
+    aware_start();
     if (!tailmon) resolve_art_path(path, art);
     if (!bubble_writes) {   // a change from elsewhere closes the bubble; the bubble's own quick settings keep it open
         pending_slot = -1;
@@ -5588,8 +5768,8 @@ void secretary_presence_arrive(const char *state_json, BOOL teleport)
     if (!pet_core) return;
     if (teleport) {
         if (state_json && *state_json) tm_core_load_state(pet_core, state_json);
-        tm_core_arrive(pet_core, -1);
-    } else {
+        if (!aware_hidden) tm_core_arrive(pet_core, -1);   // covered by a full screen: hide_step brings her in when it is gone
+    } else if (!aware_hidden) {
         tm_core_resume_here(pet_core);
     }
     core_sync_view();
