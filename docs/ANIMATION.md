@@ -110,7 +110,9 @@ the dangling paws and tail. Lift and landing use the same endpoint drawings as t
     more than 3 % off (`head_scale_drift`). Each factor is measured where the comparison is valid:
     - The standing reference is the truth.
     - Hubs with open, neutral eyes (`sit`, `hang`) and cycles with a pose of their own (`walk`, and `run`, marked
-      `own_pose`) are fitted by eye height.
+      `own_pose`) are fitted by eye height. A gait travels (the window moves), so a walk or run that cannot grow about the ground pivot
+      without leaving the canvas grows about its own horizontal middle instead (Cogi, whose stand sits 3 px from the
+      left edge); `place` lays its seams afterwards.
     - Hubs without neutral eyes (`lie`, always: closed; `ready`: a squint; `head_ruler.expression_hubs`) are fitted
       through the clips that join them to a fitted hub (`lie_down`, `get_up`, `battle_enter`). A clip is one
       generation at one scale, so its far end takes the factor its measured end needs. (Dambi's new lie, 2026-12-04:
@@ -238,6 +240,8 @@ A prop near the head can read as an eye (4.10): the satchel's brown lies inside 
 ruler measured the satchel (an "eye" of 171 px where hers is 150) until `head_ruler.prop` set it aside. A colour shape
 wider than `aspect` times its height and at least `min_height` of the drawing tall is a prop, not an eye (an eye is
 taller than wide); a form whose prop shares the iris colour gets a `prop` entry.
+
+An iris of every colour (Porong's rainbow eyes) needs a band of every hue (`hue: [0, 360]`, bright and saturated); another bright part of the head then measures as an eye. `head_ruler.drop_hue: [lo, hi]` sets aside a region whose median hue lies in that range: Porong's ear blossom (heart and leaves, median hue 54-59) against her irises (221-279). A hub drawn with another expression (Porong's wide-eyed hang: the eye 16 % taller at the same head size) goes into `expression_hubs` and is sized through its clips.
 
 ## 6. Effects layer (battle and evolution)
 

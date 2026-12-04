@@ -45,6 +45,7 @@ SOLID = 100
 EYE_ALPHA = 200
 UNCHANGED = 0.004           # factors closer to 1 than this are not resampled (idempotent re-runs)
 AIRBORNE_HUBS = ("hang",)    # held poses: not on the ground pivot
+CYCLE_HUBS = ("walk", "run")  # gaits: they travel, so they may grow about their own middle to stay on the canvas
 DEFAULT_RULER = {"hue": [18, 37], "sat": 0.55, "val": 0.25, "min_fraction": 0.001, "expression_hubs": ["ready"]}
 
 
@@ -212,6 +213,17 @@ def plan(hubs, clips, specs, ruler, pivot, margin, grow=1.0, pin=()):
         if wanted > fit_limit(drawings, pivot, shape, margin) and hub in AIRBORNE_HUBS:
             ys = np.concatenate([np.nonzero(d[..., 3] >= SOLID)[0] for d in drawings])
             centre = (pivot[0], (ys.min() + ys.max() + 1) / 2)
+            k = min(wanted, fit_limit(drawings, centre, shape, margin))
+            if k < wanted:
+                warns.append(f"hub {hub}: needs {wanted - 1:+.1%} but the canvas allows {k - 1:+.1%} "
+                             f"({wanted / k - 1:.1%} short)")
+        elif wanted > fit_limit(drawings, pivot, shape, margin) and hub in CYCLE_HUBS:
+            # A gait travels (the window moves), so it has no planted foot on the pivot: it may grow about its own
+            # horizontal middle, still on the ground line, and `place` lays its seams afterwards. Cogi's stand is
+            # off-centre (his head and far ear 3 px from the left edge, the wheels on the pivot), and his walk, grown
+            # 4 % about the pivot, left the canvas (2026-12-04).
+            xs = np.concatenate([np.nonzero(d[..., 3] >= SOLID)[1] for d in drawings])
+            centre = ((xs.min() + xs.max() + 1) / 2, pivot[1])
             k = min(wanted, fit_limit(drawings, centre, shape, margin))
             if k < wanted:
                 warns.append(f"hub {hub}: needs {wanted - 1:+.1%} but the canvas allows {k - 1:+.1%} "
