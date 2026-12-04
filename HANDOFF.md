@@ -1,20 +1,23 @@
 # Handoff (2026-12-04): Porong and Cogi, the third and fourth lines
 
-**Done:** data, stats, battle moves, server lines (deployed), eggs listed as coming, names; both partners' stand, hubs
-(sit, lie, hang, ready), head rulers, briefs, clip plans, the five hub loops and the walk (HISTORY.md "Porong and Cogi").
+**Done:** data, stats, battle moves, server lines (deployed), eggs listed as coming, names; both partners packed and in
+`assets/species/packs.list` (Porong 31 clips, Cogi 30; HISTORY.md "Porong ships" and "Cogi ships"); egg and baby
+designs fitted as references, their plans written.
 
-In progress (2026-12-04 session): Sonnet browser workers generate every partner sheet in Kim's ChatGPT (one job folder
-per sheet: ruler canvas, attached hubs, prompt from `clips.plan.json`; images reach disk through a localhost receiver and
-a popup bridge), Sonnet finishers cut and fix the clips with `tools/aimon_build_plan.py`. Uncommitted art fails the
-checker until a form passes: commit only a passing form (the release runs the checker on every species.json).
-
-Open, in order:
-1. Partner clips passing (`tools/aimon_anim_check.py`); redraws for poses too wide for the canvas (Cogi's stretch).
-2. Pack both partners (`aimon_pack_species.py --rife-cache`), `aimon_pack_count.py`, `aimon_pack_scale.py`, the replay
-   (`tools/species_sim.exe <pack> --hours 3 --trace`, built without zlib on Windows) and `aimon_playback_check.py`; add
-   them to `assets/species/packs.list`; set the eggs `on: true` in `server/Code.js`; deploy.
-3. Eggs: plans written (`art/<egg>/clips.plan.json`, from Dambi's egg); designs from ChatGPT, then 3 sheets each.
-4. Babies (pokong, kokong): designs, hubs and clips as for Damkong.
+Next (ChatGPT Plus allows about 75 images a day, resetting at 8:15 AM): job folders come from
+`py -3 -X utf8 tools/aimon_sheet_jobs.py assets/species/<line>/species.json <form> <out dir> [clip ...]`; a Sonnet
+browser worker uploads each folder into a new chatgpt.com chat and saves the image through
+`tools/aimon_image_inbox.py`; `tools/aimon_sheet_clean.py`, then `tools/aimon_build_plan.py <species> <form> <clip>`.
+Set `RIFE` to a copy of `%LOCALAPPDATA%\rife-ncnn-vulkan` that Python can read (the desktop sandbox hides the original)
+and check that builds print "in-between(s) added by RIFE".
+1. Redraws of the held-back partner clips; each clip's plan `detail` already ends with the fix sentence:
+   Porong react_tap, wave, sleep_shift, skill, guard; Cogi stretch, wave, faint, attack_light, skill, guard. Add each
+   to the form's `art.clips` in species.json once it passes the checker, then repack.
+2. Blink for both partners (a 2-cell edit of the stand, cut by `tools/aimon_eye_edit.py`, see the plans' `derived`),
+   then run_start and run_stop (jobs from `aimon_sheet_jobs.py`, the run clip exists).
+3. Eggs: 3 sheets each (`art/<egg>/clips.plan.json`); pack; then set the eggs `on: true` in `server/Code.js` and
+   deploy (`PY=py tools/deploy_server.sh`).
+4. Babies (pokong, kokong): hubs from their references, then their 22 clips as for Damkong.
 
 # Handoff (2026-12-04): Dambi's twisted neck
 

@@ -153,7 +153,7 @@
    "scale": "ruler",
    "ms": "250",
    "action": "SHIFTING IN HER SLEEP",
-   "detail": "Asleep the whole time, eyes closed. 1 exactly as the reference. 2 an ear twitches. 3 the near front paw stretches out a little. 4 the paw curls back in. 5 the head nuzzles deeper onto the paws. 6 the tail tip flicks, the wings flutter once. 7 the tail and wings settle. 8 exactly as the reference.",
+   "detail": "Asleep the whole time, eyes closed. 1 exactly as the reference. 2 an ear twitches. 3 the near front paw stretches out a little. 4 the paw curls back in. 5 the head nuzzles deeper onto the paws. 6 the tail tip flicks, the wings flutter once. 7 the tail and wings settle. 8 exactly as the reference. Keep her whole body and all four paws in exactly the same place and at the same size in every drawing, as in cell 1: only the head, ears, wings and tail shift a little.",
    "refine_max_step": 0.03,
    "order": "1,2,3,4,5,6,7,8"
   },
@@ -227,7 +227,7 @@
    "scale": "ruler",
    "ms": "70",
    "action": "BEING TAPPED: a tiny surprise, then a curious look at the viewer",
-   "detail": "1 exactly as the reference. 2 eyes wide, ears and wings up, a tiny flinch. 3 a small hop up in place. 4 landing. 5 the head turns to look at the viewer. 6 a curious head tilt. 7 the head comes back. 8 exactly as the reference.",
+   "detail": "1 exactly as the reference. 2 eyes wide, ears and wings up, a tiny flinch. 3 a small hop up in place. 4 landing. 5 the head turns to look at the viewer. 6 a curious head tilt. 7 the head comes back. 8 exactly as the reference. Keep the hop SMALL: the paws leave the ground by only a little, and each drawing moves only a little from the one before.",
    "refine_max_step": 0.07
   },
   {
@@ -257,7 +257,7 @@
    "scale": "ruler",
    "ms": "100",
    "action": "NODDING HELLO while sitting: a happy bow and a raised front paw",
-   "detail": "1 exactly as the reference. 2 the near front paw lifts a little. 3 the paw raised beside the chest, a smile. 4 the head bows to the left. 5 back up. 6 bows again. 7 back up, the wings bouncing. 8 the paw lowers. 9 almost down. 10 exactly as the reference. The far front paw stays planted.",
+   "detail": "1 exactly as the reference. 2 the near front paw lifts a little. 3 the paw raised beside the chest, a smile. 4 the head bows to the left. 5 back up. 6 bows again. 7 back up, the wings bouncing. 8 the paw lowers. 9 almost down. 10 exactly as the reference. The far front paw stays planted. Keep her sitting body and both hind legs and paws exactly in place in every drawing, as in cell 1: only the head, one raised arm, ears, wings and tail move, and each drawing moves only a little from the one before.",
    "refine_max_step": 0.025,
    "order": "1,2,3,5,7,8,9,10"
   },
@@ -344,7 +344,7 @@
    "scale": "first",
    "ms": "120",
    "action": "using a SPECIAL MOVE (body pose only; the magic effect is drawn separately, so draw NO effect, sparkle or light)",
-   "detail": "1 exactly as the reference. 2-3 rising onto the hind legs, eyes closed in focus. 4-5 the wings flutter up high (still folded upright, never spread sideways), front paws tucked at the chest. 6 a deep breath. 7 the eyes open. 8 IMPACT: dropping forward and flicking the wings toward the left, as if scattering dust. 9 holding the cast. 10-11 settling back onto all fours. 12 exactly as the reference.",
+   "detail": "1 exactly as the reference. 2-3 rising onto the hind legs, eyes closed in focus. 4-5 the wings flutter up high (still folded upright, never spread sideways), front paws tucked at the chest. 6 a deep breath. 7 the eyes open. 8 IMPACT: dropping forward and flicking the wings toward the left, as if scattering dust. 9 holding the cast. 10-11 settling back onto all fours. 12 exactly as the reference. Keep every drawing close to the one before it: the body moves only a little between drawings, with no sudden jump in height or position, and the pose changes gradually.",
    "refine_max_step": 0.025
   },
   {
@@ -358,7 +358,7 @@
    "scale": "first",
    "ms": "80",
    "action": "GUARDING by folding down and shielding herself with her wings",
-   "detail": "1 exactly as the reference. 2 ducking the head a little. 3 the head lower, ears flattening. 4 folding: chest down, legs tucking. 5 folded into a tight bundle, the wings drawn down and forward around her like a shield, eyes shut. 6 holding. 7 starting to unfold, head lifting. 8 almost back in stance. 9 exactly as the reference. Consecutive drawings differ only a little; she stays exactly the same size and on the same ground line in every drawing.",
+   "detail": "1 exactly as the reference. 2 ducking the head a little. 3 the head lower, ears flattening. 4 folding: chest down, legs tucking. 5 folded into a tight bundle, the wings drawn down and forward around her like a shield, eyes shut. 6 holding. 7 starting to unfold, head lifting. 8 almost back in stance. 9 exactly as the reference. Consecutive drawings differ only a little; she stays exactly the same size and on the same ground line in every drawing. Keep her four paws planted on exactly the same spots on the ground in every drawing, and the body moves only a little between drawings.",
    "no_refine": false,
    "refine_max_step": 0.04
   },

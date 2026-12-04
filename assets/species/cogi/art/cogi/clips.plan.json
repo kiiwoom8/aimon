@@ -73,7 +73,9 @@
    "action": "TURNING AROUND on the spot to face the other way",
    "facing_note": " at the start, and facing the viewer's RIGHT at the end",
    "detail": "1 exactly as the reference, facing left. 2 the head turns toward the viewer first. 3 the shoulders follow, front view of the face. 4 the hips swing round, the tail sweeps. 5 nearly facing right. 6 the exact mirror image of the reference, three-quarter view facing the viewer's RIGHT.",
-   "hub_ends": true
+   "hub_ends": true,
+   "refine_max_step": 0.03,
+   "order": "1,2,4,5,6"
   },
   {
    "id": "run",
@@ -87,7 +89,8 @@
    "ms": "75",
    "action": "ROLLING FAST (one full cycle in place, no forward travel)",
    "detail": "1 gathered: low, leaning forward, all four wheels on the ground. 2 the body rises a little, the wheels spinning fast (hubcap slashes rotate a quarter turn per drawing). 3 a tiny bounce over a bump, the wheels just off the ground. 4 landing on the front wheels. 5 the back wheels land. 6 gathered again, ready to repeat. Ears streaming back, the wind-up key turning fast.",
-   "refine_seam": true
+   "refine_seam": true,
+   "refine_max_step": 0.06
   },
   {
    "id": "walk_start",
@@ -96,13 +99,14 @@
     "stand"
    ],
    "first": "stand",
-   "anchor": "sheet",
+   "anchor": "contact",
    "scale": "ruler",
-   "ms": "50",
+   "ms": "90",
    "action": "STARTING TO ROLL",
    "detail": "1 exactly as cell 1: standing. 2 the wind-up key gives a turn, the body leans forward a little. 3 the wheels start to turn, the body dips. 4 exactly as the last cell: rolling (the first drawing of the roll).",
    "last": "walk",
    "hub_ends": true,
+   "order": "1,4",
    "no_refine": true
   },
   {
@@ -112,13 +116,14 @@
     "stand"
    ],
    "first": "walk",
-   "anchor": "sheet",
+   "anchor": "contact",
    "scale": "ruler",
    "ms": "60",
    "action": "STOPPING FROM A ROLL",
    "detail": "1 exactly as cell 1: rolling. 2 the wheels slow, the body tips forward a little as it brakes, the ears swing forward. 3 the body rocks back, the ears and tail still swinging. 4 exactly as the last cell: standing.",
    "last": "stand",
-   "hub_ends": true
+   "hub_ends": true,
+   "order": "1,3,4"
   },
   {
    "id": "lie_down",
@@ -128,13 +133,15 @@
     "lie"
    ],
    "first": "sit",
-   "anchor": "front",
+   "anchor": "centroid",
    "scale": "ruler",
    "ms": "90",
    "action": "LYING DOWN from sitting to a sleepy loaf",
    "detail": "1 exactly as cell 1: sitting. 2 the front wheels roll forward a little. 3 the chest lowers. 4 the front legs fold, the chest touches down. 5 the hips settle. 6 the wheels tuck under. 7 the chin sinks onto the front legs, the eyes closing to two curved lines. 8 exactly as the last cell: lying, eyes closed. The wind-up key stays upright on its back.",
    "last": "lie",
-   "hub_ends": true
+   "hub_ends": true,
+   "order": "1,2,3,4,5,6,8",
+   "refine_max_step": 0.03
   },
   {
    "id": "sleep_shift",
@@ -185,11 +192,11 @@
    ],
    "first": "stand",
    "last": "stand",
-   "anchor": "sheet",
+   "anchor": "contact",
    "scale": "ruler",
    "ms": "140",
    "action": "STRETCHING like a puppy waking up",
-   "detail": "1 exactly as the reference. 2-4 the front legs step forward and the chest lowers into a long front stretch, rump high, tail up. 5 hold the front stretch, eyes closed. 6-8 the body rocks forward into a back-leg stretch, one hind leg extended behind. 9 hold. 10-11 the hind leg comes back, the body rises. 12 exactly as the reference.",
+   "detail": "1 exactly as the reference. 2-4 the front legs step forward and the chest lowers into a long front stretch, rump high, tail up. 5 hold the front stretch, eyes closed. 6-8 the body rocks forward into a back-leg stretch, one hind leg extended behind. 9 hold. 10-11 the hind leg comes back, the body rises. 12 exactly as the reference. Keep the whole pose COMPACT inside the cell: the stretch is shown by lowering the chest and raising the rump, never by making the body longer or wider than the standing pose, and no drawing is longer than the standing pose.",
    "hub_ends": true
   },
   {
@@ -200,12 +207,13 @@
    ],
    "first": "sit",
    "last": "sit",
-   "anchor": "front",
+   "anchor": "centroid",
    "scale": "ruler",
    "ms": "150",
    "action": "GROOMING while sitting: polishing its chest plate and rubbing a front leg",
    "detail": "1 exactly as the reference. 2 the head turns down toward the chest. 3-4 polishing the chest plate with its tongue, eyes closed. 5-7 rubbing its cheek on the near front leg twice. 8 polishing the chest again. 9 the head comes up. 10 a little head shake, the ears wobbling. 11 settling. 12 exactly as the reference. The wheels never move.",
-   "hub_ends": true
+   "hub_ends": true,
+   "order": "1,2,3,4,5,6,7,8,9,11,12"
   },
   {
    "id": "react_tap",
@@ -214,11 +222,15 @@
     "stand"
    ],
    "first": "stand",
-   "anchor": "sheet",
+   "anchor": "centroid",
    "scale": "ruler",
    "ms": "70",
    "action": "BEING TAPPED: a tiny surprise, then a curious look at the viewer",
-   "detail": "1 exactly as the reference. 2 eyes wide, ears up, a tiny flinch. 3 a small hop up in place. 4 landing. 5 the head turns to look at the viewer. 6 a curious head tilt. 7 the head comes back. 8 exactly as the reference."
+   "detail": "1 exactly as the reference. 2 eyes wide, ears up, a tiny flinch. 3 a small hop up in place. 4 landing. 5 the head turns to look at the viewer. 6 a curious head tilt. 7 the head comes back. 8 exactly as the reference.",
+   "refine_max_step": 0.025,
+   "order": "1,2,3,4,8",
+   "hub_ends": true,
+   "last": "stand"
   },
   {
    "id": "happy",
@@ -228,12 +240,14 @@
    ],
    "first": "stand",
    "last": "stand",
-   "anchor": "sheet",
+   "anchor": "centroid",
    "scale": "ruler",
    "ms": "80",
    "action": "HOPPING WITH JOY (a happy little jump in place)",
    "detail": "1 exactly as the reference. 2 a crouch to jump, eyes happy. 3 pushing off. 4 in the air, legs tucked, a big smile. 5 the top of the hop. 6 coming down. 7 landing, a soft squash. 8 recovering, tail wagging. 9 settling. 10 exactly as the reference. Draw the hop's height: the feet leave the ground line in 4-6.",
-   "hub_ends": true
+   "hub_ends": true,
+   "refine_max_step": 0.03,
+   "order": "1,3,4,5,6,7,8,9,10"
   },
   {
    "id": "wave",
@@ -246,7 +260,10 @@
    "scale": "ruler",
    "ms": "100",
    "action": "NODDING HELLO while sitting: a happy bow and a raised front leg",
-   "detail": "1 exactly as the reference. 2 the near front wheel lifts a little. 3 the wheel raised beside the chest, a smile. 4 the head bows to the left. 5 back up. 6 bows again. 7 back up, the ears bouncing. 8 the wheel lowers. 9 almost down. 10 exactly as the reference. The far front wheel stays planted."
+   "detail": "1 exactly as the reference. 2 the near front wheel lifts a little. 3 the wheel raised beside the chest, a smile. 4 the head bows to the left. 5 back up. 6 bows again. 7 back up, the ears bouncing. 8 the wheel lowers. 9 almost down. 10 exactly as the reference. The far front wheel stays planted. Keep the whole pose COMPACT inside the cell and sitting exactly where the sitting reference sits: the body stays planted and never shifts or leans further forward to the left than the sitting pose, only the raised front wheel and the head move.",
+   "hub_ends": true,
+   "last": "sit",
+   "refine_max_step": 0.03
   },
   {
    "id": "grab_start",
@@ -286,11 +303,13 @@
     "ready"
    ],
    "first": "stand",
-   "anchor": "sheet",
+   "anchor": "contact",
    "scale": "ruler",
    "ms": "100",
    "action": "GETTING READY TO BATTLE",
-   "detail": "1 standing exactly as the first picture. 2 ears perk up, eyes narrow. 3 the body lowers. 4 the weight moves forward. 5 the tail rises into an S. 6 the battle stance exactly as the second picture."
+   "detail": "1 standing exactly as the first picture. 2 ears perk up, eyes narrow. 3 the body lowers. 4 the weight moves forward. 5 the tail rises into an S. 6 the battle stance exactly as the second picture.",
+   "hub_ends": true,
+   "last": "ready"
   },
   {
    "id": "attack_light",
@@ -299,11 +318,12 @@
     "ready"
    ],
    "first": "ready",
-   "anchor": "sheet",
+   "anchor": "contact",
    "scale": "first",
    "ms": "80",
    "action": "doing a QUICK HEADBUTT (a bolt bump) toward the left",
-   "detail": "1 exactly as the reference. 2 crouching lower (wind-up), the key turning. 3 the head drawn back. 4 rolling forward to the left. 5 IMPACT: a quick headbutt with its riveted forehead fully forward, eyes narrowed. 6 holding the bump. 7 rolling back. 8 exactly as the reference."
+   "detail": "1 exactly as the reference. 2 crouching lower (wind-up), the key turning. 3 the head drawn back. 4 rolling forward to the left. 5 IMPACT: a quick headbutt with its riveted forehead fully forward, eyes narrowed. 6 holding the bump. 7 rolling back. 8 exactly as the reference. Keep the whole pose COMPACT inside the cell: in every drawing the body is no longer and no wider than in the first reference picture and the head never reaches further forward (to the left) than there; show the movement with the pose, never by stretching the body longer or wider.",
+   "order": "1,2,3,4,5,6,7,8"
   },
   {
    "id": "attack_heavy",
@@ -312,7 +332,7 @@
     "ready"
    ],
    "first": "ready",
-   "anchor": "sheet",
+   "anchor": "centroid",
    "scale": "first",
    "ms": "85",
    "action": "doing a HEAVY LEAPING BODY SLAM toward the left",
@@ -325,11 +345,12 @@
     "ready"
    ],
    "first": "ready",
-   "anchor": "sheet",
+   "anchor": "contact",
    "scale": "first",
    "ms": "120",
    "action": "using a SPECIAL MOVE (body pose only; the magic effect is drawn separately, so draw NO effect, sparkle or light)",
-   "detail": "1 exactly as the reference. 2-3 rearing up onto the back wheels, eyes glowing brighter. 4-5 the wind-up key spins fast, front wheels raised. 6 a deep wind-up. 7 the body coils. 8 IMPACT: dropping forward and flicking the head to the left, as if tossing something. 9 holding the throw. 10-11 settling back onto all four wheels. 12 exactly as the reference."
+   "detail": "1 exactly as the reference. 2-3 rearing up onto the back wheels, eyes glowing brighter. 4-5 the wind-up key spins fast, front wheels raised. 6 a deep wind-up. 7 the body coils. 8 IMPACT: dropping forward and flicking the head to the left, as if tossing something. 9 holding the throw. 10-11 settling back onto all four wheels. 12 exactly as the reference. Keep the whole pose COMPACT inside the cell: in every drawing the body is no longer and no wider than in the first reference picture and the head never reaches further forward (to the left) than there; show the movement with the pose, never by stretching the body longer or wider. Each drawing moves only a little from the one before.",
+   "order": "1,2,3,4,5,6,7,8,9,10,11,12"
   },
   {
    "id": "guard",
@@ -342,8 +363,9 @@
    "scale": "first",
    "ms": "80",
    "action": "GUARDING by tucking into a tight tin shell",
-   "detail": "1 exactly as the reference. 2 ducking the head a little. 3 the head lower, ears flattening. 4 folding: chest down, wheels tucking. 5 tucked into a tight tin shell, the long ears drawn down over the face like shields, eyes shut. 6 holding. 7 starting to unfold, head lifting. 8 almost back in stance. 9 exactly as the reference. Consecutive drawings differ only a little; it stays exactly the same size and on the same ground line in every drawing.",
-   "no_refine": true
+   "detail": "1 exactly as the reference. 2 ducking the head a little. 3 the head lower, ears flattening. 4 folding: chest down, wheels tucking. 5 tucked into a tight tin shell, the long ears drawn down over the face like shields, eyes shut. 6 holding. 7 starting to unfold, head lifting. 8 almost back in stance. 9 exactly as the reference. Consecutive drawings differ only a little; it stays exactly the same size and on the same ground line in every drawing. Keep the whole pose COMPACT inside the cell: in every drawing the body is no longer and no wider than in the first reference picture and the head never reaches further forward (to the left) than there; show the movement with the pose, never by stretching the body longer or wider. The last drawing is exactly the same size as the battle stance in the reference picture.",
+   "no_refine": true,
+   "order": "1,2,3,4,5,6"
   },
   {
    "id": "hit_light",
@@ -365,7 +387,7 @@
     "ready"
    ],
    "first": "ready",
-   "anchor": "sheet",
+   "anchor": "centroid",
    "scale": "first",
    "ms": "45",
    "action": "TAKING A HEAVY HIT from the left",
@@ -383,7 +405,7 @@
    "scale": "ruler",
    "ms": "70",
    "action": "FAINTING after losing a battle (cute, not violent)",
-   "detail": "1 the battle stance exactly as the first picture. 2 wobbling. 3 eyes going dizzy. 4 swaying back. 5 swaying forward. 6 the legs start to give way. 7 the rump sinks. 8 sitting down heavily. 9 leaning to one side. 10 tipping over. 11 half on its side. 12 on its side. 13 the tail flops down. 14 the head settles, eyes closed. 15 lying still. 16 lying on its side, eyes closed, still. Consecutive drawings differ only a little; it stays exactly the same size and on the same ground line in every drawing."
+   "detail": "1 the battle stance exactly as the first picture. 2 wobbling. 3 eyes going dizzy. 4 swaying back. 5 swaying forward. 6 the legs start to give way. 7 the rump sinks. 8 sitting down heavily. 9 leaning to one side. 10 tipping over. 11 half on its side. 12 on its side. 13 the tail flops down. 14 the head settles, eyes closed. 15 lying still. 16 lying on its side, eyes closed, still. Consecutive drawings differ only a little; it stays exactly the same size and on the same ground line in every drawing. The last drawing is exactly the lying reference picture: the same loaf shape, size and length, never smaller; the fainting body stays no longer than the battle stance until it settles into that lying pose. The background must be fully transparent (alpha 0) around the drawings, and every drawing completely opaque and solid, never see-through or washed out."
   },
   {
    "id": "victory",
@@ -433,13 +455,14 @@
    "attach": [
     "stand"
    ],
-   "first": "walk",
-   "anchor": "gait",
-   "scale": "ruler",
+   "first": "stand",
+   "anchor": "centroid",
+   "scale": "median",
    "ms": "89",
    "action": "ROLLING ALONG on its wheels (one full cycle IN PLACE, no forward travel: the body stays over the same spot)",
    "detail": "1 exactly as cell 1. 2-8 the puppy ROLLS along on its four wheels: every wheel turns forward a little from one drawing to the next (the slash on each gold hubcap rotates by the same small angle each drawing), the body bobs gently up and down in a smooth wave, the legs make small stepping motions above the wheels, the wind-up key on the back turns a little each drawing, the ears bounce with a lag, the tail wags. 9 halfway between 8 and 1, leading back into drawing 1. All four wheels stay on the ground line in every drawing. Same size, ground line and head height in all 9 drawings.",
-   "no_refine": true
+   "no_refine": true,
+   "note": "first walk: drawn from the stand with no ruler sheet (a cycle has no hub drawing to put in cell 1), so cut at the cells' median height; aimon_head_scale.py fit then sizes it by eye; anchor centroid: Cogi rolls (no planted foot), and gait left his ears 4 px from the canvas edge once the head fit grew the walk 4 %"
   },
   {
    "id": "run_start",
@@ -479,8 +502,11 @@
   "sleep_loop": "--breath --hub lie --ms-breath 400 --amount 0.02 --as sleep_loop",
   "battle_idle": "--breath --hub ready --drawings 10 --ms-breath 110 --amount 0.02 --as battle_idle",
   "hang_loop": "--sway --as hang_loop --drawings 12 --ms-breath 110",
-  "get_up": "--reverse lie_down --as get_up --ms 40",
+  "get_up": "--reverse lie_down --as get_up --ms 50",
   "stand_up": "--reverse sit_down --as stand_up --ms 80"
  },
- "align_front": []
+ "align_front": [
+  "groom",
+  "wave"
+ ]
 }

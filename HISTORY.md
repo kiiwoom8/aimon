@@ -4264,9 +4264,37 @@ The partners' art for Kim's two new Aimons (section "Porong and Cogi: the third 
   stretch is 158 px long and does not fit the 160 px canvas (a compact redraw is queued); the rest is being fixed.
 - **Eggs and babies**: designs from ChatGPT fitted as references (`art/<egg>/source/chatgpt-stand.png`, the babies'
   head rulers copied from their partners'); plans written; their sheets wait for ChatGPT's daily limit.
-- Lesson: Python in the Claude desktop sandbox cannot see `%LOCALAPPDATA%ife-ncnn-vulkan`, so every `--refine` step
+- Lesson: Python in the Claude desktop sandbox cannot see `%LOCALAPPDATA%\rife-ncnn-vulkan`, so every `--refine` step
   failed quietly inside the builds until a finisher noticed; set `RIFE` to a copy it can read and check that a build
   prints "in-between(s) added by RIFE".
+
+### Cogi ships (2026-12-04)
+
+Cogi's partner joins `packs.list`: 30 clips, 1,646 distinct images; 3-hour replay PASSED (0 jumps, 0 pops), playback
+OK (worst jump 1.8 % outside gait changes; the two run gait-change warnings Porong and Dambi have), head steps and
+pack scale OK.
+- **Fixes that passed** (a Sonnet finisher, all through the plan and the tools):
+  - Skipped cells:
+    - turn 1,2,4,5,6 (the narrow front view jumped 16 % in area)
+    - lie_down 1-6,8 (the long chin-down drawing touched the edge); get_up follows
+    - groom without cell 10 (the head shake touched the edge)
+    - happy without its crouch cell
+    - react_tap 1,2,3,4,8 (the head-turn cells touched the left margin once laid on the hubs)
+    - walk_start 1,4 (90 ms, no RIFE); walk_stop 1,3,4
+  - Anchors:
+    - centroid: groom, happy, hit_heavy, attack_heavy, lie_down
+    - contact: walk_start, walk_stop, battle_enter
+  - `align_front` for groom.
+  - battle_enter ends on its hubs (its seam was 7.9 % off).
+  - run takes RIFE steps of 0.06 (14 drawings against 6-13).
+- **Held back for redraws** (each clip's plan `detail` now ends with the fix sentence, so `tools/aimon_sheet_jobs.py`
+  writes the redraw prompt):
+  - stretch is 158 px long in a 160 px canvas.
+  - wave: the bow touches the left edge, and the centre jumps 13 px.
+  - faint: the sheet came back washed out, alpha 135 over a light ground; its last drawing is 64 % see-through.
+  - attack_light, skill and guard lunge wider than the cell. Their files stay out of `art/cogi/clips`: left in,
+    they stop `place` for the whole form.
+- **Not drawn yet:** blink, run_start and run_stop. Porong's held-back clips got the same plan sentences.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
@@ -4536,6 +4564,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 226 | This commit | 12-04 | Aimon | Porong and Cogi: two new lines (data, stats, battle moves, server lines, eggs listed as coming, names), Cogi's reference | Kim: "here are new aimons. implement them" |
 | 227 | This commit | 12-04 | Aimon | Porong's partner ships (31 clips, 1,698 images); batch sheet tools (`aimon_sheet_jobs.py`, `aimon_image_inbox.py`); egg and baby designs and plans for both lines | Kim: "here are new aimons. implement them" |
 | 227 | This commit | 12-04 | Aimon | The 30 service ideas: the API on the VM (proxy / local, cutover tool), relay update push and staged rollout, a 5 MB APK, crash-free table, PC <-> phone modules, notes, tips, daily record, idea of the month, offline exp, odds guard, Plus plumbing, pet awareness and themes, /welcome, the browser extension, macOS | Kim: "implement them all" |
+| 228 | This commit | 12-04 | Aimon | Cogi's partner ships (30 clips, 1,646 images); redraw notes for the held-back clips of both partners in their plans; Cogi's egg and baby designs and plans | Kim: "here are new aimons. implement them" |
 
 ## 5. Lessons learned: rules not to break
 
