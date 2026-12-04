@@ -5,7 +5,6 @@ on:
     paths:
       - 'android/**'
       - 'tailmon_core.*'
-      - 'assets/species/nyamo/pack/**'
       - 'assets/tailmon/handoffs/table.h'
       - '.github/workflows/android.yml'
   workflow_dispatch:
@@ -25,8 +24,8 @@ jobs:
       group: aimon-android-test-${{ github.ref }}
       cancel-in-progress: true
     steps:
-      # only what the Gradle build reads (android/, the root C core, Nyamo's pack, the effect strips, the handoff table):
-      # about 45 MB instead of the whole repository's 650
+      # only what the Gradle build reads (android/, the root C core, Nyamo's pack for the debug build only, the effect
+      # strips, the handoff table): about 45 MB instead of the whole repository's 650
       - uses: actions/checkout@v7
         with:
           sparse-checkout: |
@@ -102,11 +101,12 @@ jobs:
       group: aimon-android-release-${{ github.ref }}
       cancel-in-progress: true
     steps:
+      # no Nyamo pack here on purpose: the release APK and the Play bundle download it (docs/SPECIES.md 8), so a build
+      # that still needed it from the checkout would fail
       - uses: actions/checkout@v7
         with:
           sparse-checkout: |
             android
-            assets/species/nyamo/pack
             assets/effects
             assets/tailmon/handoffs
       - uses: actions/setup-java@v5
@@ -138,9 +138,15 @@ jobs:
           "$bt/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias aimon --ks-pass env:KS_PW --out Aimon.apk "$RUNNER_TEMP/aligned.apk"
           "$bt/apksigner" verify --verbose --print-certs Aimon.apk
           for abi in arm64-v8a armeabi-v7a x86_64; do unzip -tq Aimon.apk "lib/$abi/libtailmon.so"; done
-          # Nyamo's pack and clip table travel unchanged (docs/SPECIES.md 8)
-          unzip -p Aimon.apk assets/nyamo-z.vtm | cmp - assets/species/nyamo/pack/nyamo-z.vtm
-          unzip -p Aimon.apk assets/nyamo.clips | cmp - assets/species/nyamo/pack/nyamo.clips
+          # Nyamo's pack is downloaded on first run, not bundled (docs/SPECIES.md 8): none of her files may be in the
+          # release APK, and the APK stays small (21.3 MB with the pack, about 5.5 MB without)
+          if unzip -Z1 Aimon.apk | grep -E '^assets/nyamo'; then
+            echo "the release APK still carries Nyamo's pack" >&2
+            exit 1
+          fi
+          size=$(stat -c %s Aimon.apk)
+          echo "Aimon.apk is $size bytes"
+          test "$size" -lt 6000000
       - name: Keep the signed APK for the publish job
         uses: actions/upload-artifact@v4
         with:
@@ -161,6 +167,10 @@ jobs:
           test -f "$aab"
           if unzip -p "$aab" base/manifest/AndroidManifest.xml | grep -qa REQUEST_INSTALL_PACKAGES; then
             echo "the Play bundle still asks for REQUEST_INSTALL_PACKAGES" >&2
+            exit 1
+          fi
+          if unzip -Z1 "$aab" | grep -E 'assets/nyamo'; then
+            echo "the Play bundle still carries Nyamo's pack" >&2
             exit 1
           fi
           if [ -z "$UP_B64" ] || [ -z "$UP_PW" ] || [ -z "$UP_ALIAS" ]; then
@@ -224,7 +234,10 @@ jobs:
           # The app's self-update (Updater.java) reads this next to Aimon.apk.
           sha=$(sha256sum Aimon.apk | cut -d' ' -f1)
           size=$(stat -c %s Aimon.apk)
-          echo "{\"versionCode\":$GITHUB_RUN_NUMBER,\"versionName\":\"1.$GITHUB_RUN_NUMBER\",\"sha256\":\"$sha\",\"size\":$size}" > version.json
+          # `published` (ms, staged rollout 2026-12-04): a phone installs the build an hour after it, unless its owner
+          # turned 먼저 받기 on (Updater.java); phones from before it ignore the key
+          published=$(date +%s%3N)
+          echo "{\"versionCode\":$GITHUB_RUN_NUMBER,\"versionName\":\"1.$GITHUB_RUN_NUMBER\",\"sha256\":\"$sha\",\"size\":$size,\"published\":$published}" > version.json
           cat version.json
           notes="Aimon.apk 설치 → 다른 앱 위에 펫 표시 → 계정 탭에서 Google 로그인 (PC와 같은 계정). 펫을 탭하면 바로가기가 열립니다. 이후 업데이트는 앱이 스스로 받아요."
           if ! gh release view "$tag" >/dev/null 2>&1; then

@@ -140,6 +140,7 @@ function run(seed, relayWorks, clean = false) {
     showAhead() { this.pendingUntil = T + PENDING; if (!this.shown) this.show(); }
 
     onRelay(m) {
+      if (m.t === 'update') { this.updates = (this.updates || 0) + 1; return; }   // the release watcher's broadcast: no `by`, no `k`; only an update check, never presence
       if (!this.got || m.by === this.id || T - m.at > 30000) return;
       const id = m.by + '/' + m.k; if (this.seen.has(id)) return; this.seen.add(id);
       if (m.t === 'summon') {
@@ -219,6 +220,8 @@ function run(seed, relayWorks, clean = false) {
     });
     else at(when - T, () => { for (const d of [pc, ph]) d.park(); });
   }
+  // the release watcher (web/relay.py) broadcasts {t: 'update'} to every live channel now and then: it must change nothing here
+  for (let i = 0; i < 6; i++) at(between(5000, when), () => { for (const d of Object.values(devs)) d.onRelay({ t: 'update', os: i % 2 ? 'pc' : 'android', v: i + 1, at: T }); });
   const end = when + quiet;
   for (let g = 30000; g < end - 15000; g += 30000) for (const d of [pc, ph]) at(g, () => d.get());
   for (let t = 3000; t < end + 20000; t += 3000) at(t, () => { for (const d of Object.values(devs)) d.tick(); });

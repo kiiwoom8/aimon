@@ -4,13 +4,19 @@ val buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
 // CI's emulator job builds only the ABI it runs on (-Paimon.abi=x86_64, android.yml); every other build has all three
 val onlyAbi: String? = providers.gradleProperty("aimon.abi").orNull
 val motionAssets = tasks.register<Sync>("stageMotionPack") {
-    // Nyamo (docs/SPECIES.md 8): the pack (zlib blocks) and its clip table, written by tools/aimon_pack_species.py
-    from(rootProject.file("../assets/species/nyamo/pack")) { include("nyamo-z.vtm", "nyamo.clips") }
     // the teleport effect strip every form shares (docs/ANIMATION.md 6, tools/aimon_fx_sheet.py)
     from(rootProject.file("../assets/effects/teleport")) { include("teleport.png") }
     // the evolution effect strip (docs/ANIMATION.md 7)
     from(rootProject.file("../assets/effects/evolve")) { include("evolve.png") }
     into(layout.buildDirectory.dir("generated/motionAssets"))
+}
+// Nyamo's pack (docs/SPECIES.md 8): the zlib blocks and the clip table, written by tools/aimon_pack_species.py. Only the
+// DEBUG build carries it (src/debug assets below): the release APK and the Play bundle download it on first run like every
+// other form (AimonPacks.java), which took the APK from 21 MB to about 5 MB; the instrumentation tests run the debug build
+// and need her pack at once, with no network.
+val nyamoPack = tasks.register<Sync>("stageNyamoPack") {
+    from(rootProject.file("../assets/species/nyamo/pack")) { include("nyamo-z.vtm", "nyamo.clips") }
+    into(layout.buildDirectory.dir("generated/nyamoPack"))
 }
 
 android {
@@ -41,6 +47,7 @@ android {
     }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/motionAssets"))
+    sourceSets["debug"].assets.srcDir(layout.buildDirectory.dir("generated/nyamoPack"))
     androidResources { noCompress += listOf("bin", "vtm") }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -48,6 +55,7 @@ android {
     }
 }
 tasks.named("preBuild") { dependsOn(motionAssets) }
+tasks.matching { it.name == "preDebugBuild" }.configureEach { dependsOn(nyamoPack) }
 
 dependencies {
     implementation("androidx.core:core:1.13.1")

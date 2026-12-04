@@ -4,7 +4,9 @@
     python -X utf8 tools/relay_test.py
 """
 import http.client
+import http.server
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -56,8 +58,106 @@ def main():
             proc.kill()
             out, err = proc.communicate()
         check("the relay logs no channel secret", "ab" * 32 not in (out or "") + (err or ""))
+    watch_test()
     print("%d failed" % fails if fails else "all passed")
     sys.exit(1 if fails else 0)
+
+
+def watch_test():
+    """the release watcher: a fake release host, the relay told to look every 0.5 s"""
+    state = {"android": b'{"versionCode":7,"sha256":"x","size":1}', "pc": ("a" * 64 + " 1733000000 1733000000000\n").encode(),
+             "hits": 0, "inm": 0, "broken": False}
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            state["hits"] += 1
+            key = "android" if "android" in self.path else "pc"
+            body = state[key]
+            tag = '"%d"' % hash(body)
+            if self.headers.get("If-None-Match") == tag:
+                state["inm"] += 1
+                self.send_response(304)
+                self.end_headers()
+                return
+            if state["broken"]:
+                self.send_response(500)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("ETag", tag)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = "http://127.0.0.1:%d" % srv.server_address[1]
+    env = dict(os.environ, AIMON_RELAY_WATCH_S="0.5",
+               AIMON_RELAY_WATCH=json.dumps({"android": base + "/android/version.json", "pc": base + "/pc/Aimon.exe.sha256"}))
+    proc = subprocess.Popen([sys.executable, "-X", "utf8", str(ROOT / "web" / "relay.py"), "0"], env=env,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        port = int(proc.stdout.readline().strip().rsplit(":", 1)[1])
+        ch1, ch2, idle = "a1" * 32, "b2" * 32, "c3" * 32
+        a, b, c = Client(port), Client(port), Client(port)
+        res = {}
+
+        def wait(name, cl, ch, after):
+            res[name] = cl.post("/relay/wait", {"ch": ch, "after": after, "ms": 9000})[1]
+
+        la = a.post("/relay/wait", {"ch": ch1, "after": -1})[1]["last"]
+        lb = b.post("/relay/wait", {"ch": ch2, "after": -1})[1]["last"]
+        c.post("/relay/send", {"ch": idle, "m": {"t": "x", "k": "k"}})   # a channel with a message but no waiter is live too
+        time.sleep(1.6)   # the first looks only learn the builds
+        check("the first look learns the build and tells nobody", a.post("/relay/wait", {"ch": ch1, "after": la, "ms": 0})[1]["msgs"] == [])
+        check("an unchanged file is asked with If-None-Match and answers 304", state["inm"] > 0, state)
+        ths = [threading.Thread(target=wait, args=("a", a, ch1, la)), threading.Thread(target=wait, args=("b", b, ch2, lb))]
+        for t in ths:
+            t.start()
+        time.sleep(0.3)
+        t0 = time.time()
+        state["android"] = b'{"versionCode":8,"sha256":"y","size":2}'
+        for t in ths:
+            t.join(12)
+        dt = time.time() - t0
+        ma, mb = res.get("a", {}).get("msgs", []), res.get("b", {}).get("msgs", [])
+        want = {"t": "update", "os": "android", "v": 8}
+        check("a new phone build reaches every waiting channel within the poll pause",
+              len(ma) == 1 and len(mb) == 1 and all({k: m[k] for k in want} == want for m in (ma[0], mb[0])) and dt < 4, (res, dt))
+        check("the broadcast carries no sender and no nonce (old builds ignore it)", "by" not in ma[0] and "k" not in ma[0], ma)
+        check("the same id in every channel, above the last", ma[0]["id"] == mb[0]["id"] > max(la, lb), (ma, mb))
+        got = c.post("/relay/wait", {"ch": idle, "after": 0, "ms": 0})[1]["msgs"]
+        check("a live channel without a waiter keeps it too", [m.get("t") for m in got] == ["x", "update"], got)
+        n_after = a.post("/relay/wait", {"ch": ch1, "after": ma[0]["id"], "ms": 1500})[1]["msgs"]
+        check("it is sent once per change", n_after == [], n_after)
+        state["pc"] = ("b" * 64 + " 1733000100 1733000100000\n").encode()
+        r = a.post("/relay/wait", {"ch": ch1, "after": ma[0]["id"], "ms": 5000})[1]["msgs"]
+        check("a new PC build is announced as os pc", len(r) == 1 and r[0]["t"] == "update" and r[0]["os"] == "pc" and r[0]["v"] == "b" * 16, r)
+        state["broken"] = True
+        state["android"] = b'{"versionCode":9}'
+        time.sleep(1.5)
+        r = a.post("/relay/wait", {"ch": ch1, "after": r[0]["id"], "ms": 0})[1]["msgs"]
+        check("a failing release host tells nobody and does not stop the relay", r == [] and proc.poll() is None, r)
+        state["broken"] = False
+        state["android"] = b"not json"
+        time.sleep(1.2)
+        check("a file that is not a release is ignored", a.post("/relay/wait", {"ch": ch1, "after": 0, "ms": 0})[1]["msgs"][-1]["os"] == "pc")
+        state["android"] = b'{"versionCode":9}'
+        r = a.post("/relay/wait", {"ch": ch1, "after": a.post("/relay/wait", {"ch": ch1, "after": -1})[1]["last"], "ms": 5000})[1]["msgs"]
+        check("it recovers after the host is back", len(r) == 1 and r[0]["os"] == "android" and r[0]["v"] == 9, r)
+        out = ""
+    finally:
+        proc.terminate()
+        try:
+            out, err = proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            out, err = proc.communicate()
+        srv.shutdown()
+    check("the watcher logs no channel secret", not any(x * 32 in (out or "") + (err or "") for x in ("a1", "b2", "c3")))
 
 
 def run(port):

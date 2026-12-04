@@ -328,6 +328,9 @@
   .legal a { color:var(--ink-2); }
   .ops-line { display:flex; gap:8px; align-items:baseline; padding:4px 0; font-size:13px; flex-wrap:wrap; }
   .ops-line .ok { color:var(--acc); font-weight:650; } .ops-line .no { color:var(--bad); font-weight:650; }
+  .ops-tab { width:100%; border-collapse:collapse; font-size:12px; margin:2px 0 8px; font-variant-numeric:tabular-nums; }
+  .ops-tab th, .ops-tab td { text-align:right; padding:3px 6px; border-bottom:1px solid var(--line); } .ops-tab th:first-child, .ops-tab td:first-child { text-align:left; }
+  .ops-tab th { color:var(--ink-2); font-weight:600; } .ops-tab .bad { color:var(--bad); font-weight:650; }
   .ops-rep { border-top:1px dashed var(--line); padding:8px 0; font-size:12px; }
   .ops-rep pre { white-space:pre-wrap; word-break:break-word; margin:4px 0 0; color:var(--ink-2); font:12px/1.4 ui-monospace,Consolas,monospace; }
 
@@ -816,7 +819,7 @@ function appTick() {
   renderPhone(st);
 }
 function renderPhone(st) {
-  var k = JSON.stringify([st.version, st.signedIn, st.email, st.pet, st.canDraw, st.update, st.busy, st.size, st.sizeMax, st.boot, st.saver]);
+  var k = JSON.stringify([st.version, st.signedIn, st.email, st.pet, st.canDraw, st.update, st.busy, st.size, st.sizeMax, st.boot, st.saver, st.early]);
   if (k === appKey) return;
   appKey = k;
   $('phoneCard').hidden = false;
@@ -830,6 +833,7 @@ function renderPhone(st) {
     (st.size && typeof APP.setSize === 'function' ? sizeRow('app', Number(st.size), 0, false, Number(st.sizeMax)) : '') +   // an app from before 2026-12-03 has none
     (typeof APP.setBoot === 'function' ? bootRow('app', st.boot !== false, false, t('폰을 켜면 자동 실행')) : '') +
     (typeof APP.setBatterySaver === 'function' ? saverRow(st.saver !== false) : '') +
+    (typeof APP.setEarly === 'function' ? earlyRow('app', !!st.early, false, 0) : '') +   // an app from before 2026-12-04 has none
     '<div class="set-row">' + icon('refresh') + '<div class="grow"><b>' + esc(t('앱 {v}', { v: st.version })) + '</b><div class="mute">' +
       esc(st.update || t('새 버전이 나오면 스스로 업데이트해요')) + '</div></div><button class="btn sm" data-app="update">' + t('업데이트 확인') + '</button></div>' +
     '<div class="set-row">' + icon('account_circle') + '<div class="grow"><b class="ellipsis" style="display:block">' + esc(st.email || t('로그인 전')) +
@@ -967,9 +971,14 @@ function renderPc(s) {
   if (bootWant && bootWant.dev === d.device) {   // a switch on its way: shown until the PC's menu says so (15 s at most)
     if (bootOn === bootWant.on || Date.now() > bootWant.until) bootWant = null; else bootOn = bootWant.on;
   }
+  var early = d.menu && d.menu.early, earlyOn = !!(early && early.on);
+  if (earlyWant && earlyWant.dev === d.device) {   // a switch on its way: shown until the PC's menu says so (15 s at most)
+    if (earlyOn === earlyWant.on || Date.now() > earlyWant.until) earlyWant = null; else earlyOn = earlyWant.on;
+  }
   stableHtml('pc',
     (size && size.cmd ? sizeRow(d.device, cur, Number(size.cmd), !on) : '') +   // a PC build from before 2026-12-03 has none
     (boot && boot.cmd ? bootRow(d.device, bootOn, !on, 'Windows 시작 시 자동 실행', Number(boot.cmd)) : '') +
+    (early && early.cmd ? earlyRow(d.device, earlyOn, !on, Number(early.cmd)) : '') +   // a PC build from before 2026-12-04 has none
     '<div class="set-row">' + icon('refresh') + '<div class="grow"><b>' + esc(t('아이몬 {v}', { v: (app && app.ver) || 'PC' })) +
       (app && app.build ? ' <span class="faint">' + esc(t('{when} 빌드', { when: builtAt(app.build) })) + '</span>' : '') + '</b><div class="mute">' +
       esc(t(line)) + esc(when) + '</div></div><button class="btn sm" data-pc-update="' + esc(d.device) + '" data-cmd="' +
@@ -981,6 +990,17 @@ function renderPc(s) {
    default: 설정 → 이 폰 through the app (AimonApp.setBoot), 설정 → 이 PC through that PC's toggle item (`command` with
    boot.cmd; its menu document says boot.on). */
 var bootWant = null;   // {dev, on, until}: a PC's switch on its way
+/* 먼저 받기 (staged rollout, 2026-12-04), each device's own and off by default: a new build installs an hour after its
+   publish, so a broken one can be pulled first; with this on the device installs it about a minute after (the relay tells
+   it at once). 설정 → 이 폰 through the app (AimonApp.setEarly), 설정 → 이 PC through that PC's menu item (`command` with
+   early.cmd; its menu document says early.on). 업데이트 확인 never waits. */
+var earlyWant = null;   // {dev, on, until}: a PC's switch on its way
+function earlyRow(dev, on, off, cmd) {
+  return '<div class="set-row">' + icon('bolt') + '<div class="grow"><b>' + t('먼저 받기') + '</b><div class="mute">' +
+    (off ? t('이 PC의 아이몬이 꺼져 있어요') : on ? t('새 버전이 나오면 바로 받아요') : t('새 버전을 한 시간쯤 지켜본 뒤 받아요')) + '</div></div>' +
+    '<label class="sw"><input type="checkbox" aria-label="' + t('먼저 받기') + '" data-early-dev="' + esc(dev) + '"' +
+    (cmd ? ' data-cmd="' + cmd + '"' : '') + (on ? ' checked' : '') + (off ? ' disabled' : '') + '><span></span></label></div>';
+}
 /* Battery mode (Kim 2026-12-04, pet ideas), the phone's own: on battery saver or under 20 % without a charger she moves at
    about 30 frames a second; plugged in she is back to normal (AimonApp.setBatterySaver). */
 function saverRow(on) {
@@ -2021,6 +2041,18 @@ document.addEventListener('click', function (e) {
 });
 document.addEventListener('change', function (e) {   // 설정 → 이 폰 / 이 PC: 자동 실행
   var t = e.target, dev = t && t.dataset && t.dataset.bootDev, want = !!(t && t.checked);
+  if (t && t.dataset && t.dataset.earlyDev) {   // 설정 → 이 폰 / 이 PC: 먼저 받기
+    var edev = t.dataset.earlyDev, say1 = want ? '새 버전이 나오면 바로 받아요.' : '새 버전은 한 시간쯤 지켜본 뒤 받아요.';
+    if (edev === 'app') {
+      if (APP && typeof APP.setEarly === 'function' && APP.setEarly(want)) say(say1); else t.checked = !want;
+      appKey = ''; setTimeout(appTick, 150);
+      return;
+    }
+    earlyWant = { dev: edev, on: want, until: Date.now() + 15000 };
+    call('command', [edev, Number(t.dataset.cmd)], function () { say(say1); setTimeout(refresh, 3500); setTimeout(refresh, 8000); },
+      function () { earlyWant = null; if (last) renderPc(last); });
+    return;
+  }
   if (t && t.dataset && t.dataset.saver) {   // 설정 → 이 폰: 배터리 절약 모드
     if (APP && typeof APP.setBatterySaver === 'function' && APP.setBatterySaver(want)) say(want ? '배터리가 부족하면 아이몬이 움직임을 줄여요.' : '배터리가 부족해도 아이몬은 그대로 움직여요.');
     else t.checked = !want;
@@ -2154,6 +2186,24 @@ function loadOps() {
   call('adminOps', [], renderOps, function () { opsAt = 0; });
 }
 function opsWhen(ms) { return ms ? ago(Date.now() - ms) : t('없음'); }
+/* the crash-free table (admin only; server/Ops.js reportBuildStats_): per platform the last 10 builds that opted-in devices
+   reported, with the devices, the sessions (one per program start), the crashes and the share of sessions without one; the
+   last 30 days. A PC build is named 1.1.0+<its commit time>, a phone build 1.N. */
+function opsBuilds(b) {
+  var h = '<div class="card-head" style="margin-top:10px"><h2 style="font-size:15px">빌드별 안정성</h2><span class="chip">30일</span></div>';
+  [['pc', 'PC'], ['android', '폰']].forEach(function (p) {
+    var rows = (b && b[p[0]]) || [];
+    h += '<div class="mute" style="margin-top:4px"><b>' + p[1] + '</b></div>';
+    if (!rows.length) { h += '<div class="faint" style="font-size:12px">아직 보고가 없어요 (진단 보고서를 켠 기기만 보내요)</div>'; return; }
+    h += '<table class="ops-tab"><tr><th>빌드</th><th>기기</th><th>세션</th><th>충돌</th><th>충돌 없는 세션</th></tr>';
+    rows.forEach(function (r) {
+      h += '<tr><td>' + esc(r.build) + '</td><td>' + r.devices + '</td><td>' + r.sessions + '</td><td>' + r.crashes + '</td><td' +
+        (r.free != null && r.free < 99 ? ' class="bad"' : '') + '>' + (r.free == null ? '–' : r.free + '%') + '</td></tr>';
+    });
+    h += '</table>';
+  });
+  return h;
+}
 function renderOps(v) {
   $('opsCard').hidden = false;
   var st = v.ops && v.ops.status, h = '', n = (v.reports || []).length;
@@ -2174,6 +2224,7 @@ function renderOps(v) {
     if (st.disk) h += '<div class="ops-line"><b>디스크</b><span class="faint">' + esc(t('남은 공간 {n}MB', { n: st.disk.freeMb })) + '</span></div>';
     h += '<div class="ops-line faint">' + esc(t('VM 확인 {a} · 서버가 받은 때 {b}', { a: opsWhen(st.at), b: opsWhen(v.ops.at) })) + '</div>';
   }
+  h += opsBuilds(v.builds);
   h += '<div class="card-head" style="margin-top:10px"><h2 style="font-size:15px">진단 보고서</h2><span class="chip">' + esc(t('{n}개 기기', { n: n })) + '</span></div>';
   if (!n) h += '<div class="mute">받은 보고서가 없어요.</div>';
   (v.reports || []).forEach(function (r) {

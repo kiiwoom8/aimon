@@ -144,6 +144,8 @@ jobs:
         run: |
           mkdir -p release-packs
           python3 tools/aimon_packs_manifest.py assets/species/packs.list release-packs/packs.json
+          # the phone downloads Nyamo's pack like any other since 2026-12-04 (its APK has none): she must be listed
+          python3 -c "import json; e = json.load(open('release-packs/packs.json'))['nyamo']; assert e['z'] and e['clips']"
           while read -r species form flag; do
             case "$species" in ""|"#"*) continue;; esac
             base=$(dirname "$species")/pack
@@ -320,8 +322,11 @@ jobs:
             echo "Aimon.exe exceeds the installed updater's 32 MiB limit" >&2
             exit 1
           fi
-          # the silent update's stamp (update.c): the exe's sha256 (of the SIGNED file) and this commit's time
-          echo "$(sha256sum Aimon.exe | cut -d' ' -f1) $(git log -1 --format=%ct)" > Aimon.exe.sha256
+          # the silent update's stamp (update.c): the exe's sha256 (of the SIGNED file), this commit's time and (staged
+          # rollout, 2026-12-04) the moment of publishing in ms: a PC installs the release an hour after it, unless its
+          # owner turned 먼저 받기 on. PCs from before the third word read the first two and ignore it.
+          echo "$(sha256sum Aimon.exe | cut -d' ' -f1) $(git log -1 --format=%ct) $(date +%s%3N)" > Aimon.exe.sha256
+          grep -Eq '^[0-9a-f]{64} [0-9]+ [0-9]{13}$' Aimon.exe.sha256
           cat Aimon.exe.sha256
           zip aimon-windows.zip Aimon.exe build.bat README.md
 

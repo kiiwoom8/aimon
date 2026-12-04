@@ -241,6 +241,7 @@ public class TailmonService extends Service {
         brain = new TailmonBrain(this, catPx(petSize), w, s, homeX(), homeY());
         measureSizeMax();   // the form showing may be smaller than the partner canvas
         brain.flags(roaming(), playing());
+        if (!brain.live()) firstPack();   // the release APK has no pack: she is the still picture until the first download
         bubble = new PetBubble(this, wm, bubbleHost);
         widget = new SummonWidget(this, wm, prefs(this), new SummonWidget.Host() {
             @Override public void summon() { summonHere(); }
@@ -623,12 +624,13 @@ public class TailmonService extends Service {
         }
     };
 
-    /** self-update (Updater.java): looks every 15 minutes; Updater checks that often on Wi-Fi, every 6 h on mobile data */
+    /** self-update (Updater.java): looks every 15 minutes; Updater checks that often on Wi-Fi, every hour on mobile data */
     private final Runnable updateCheck = new Runnable() {
         @Override
         public void run() {
             if (destroyed) return;
             net.post(() -> Updater.check(TailmonService.this, false));
+            if (!brain.live()) firstPack();
             main.postDelayed(this, Updater.UNMETERED_MS);
         }
     };
@@ -676,6 +678,15 @@ public class TailmonService extends Service {
         });
     }
 
+    /** no pack on the phone yet (the release APK has none, 2026-12-04): fetches Nyamo's, or the shown form's, whoever is
+     *  signed in or not, and starts the core with it (swapTo); tried at the start and every 15 minutes (updateCheck) */
+    private void firstPack() {
+        net.post(() -> {
+            final String chosen = AimonPacks.ensure(TailmonService.this, "nyamo", "nyamo", 2);
+            if (!chosen.isEmpty()) main.post(() -> swapTo(chosen));
+        });
+    }
+
     /** reads whoami's `aimon` on the net thread, then fetches its pack and swaps the pet in place on the main thread */
     private void refreshForm() {
         final String requestedBy = Account.device(this);
@@ -695,9 +706,8 @@ public class TailmonService extends Service {
                 final long pexp = a == null ? -1 : a.optLong("exp", -1), ppres = v.optLong("exp", 0);
                 final int plevel = a == null ? 0 : a.optInt("level", 0);
                 main.post(() -> notePetStats(pname, pexp, ppres, plevel));
-                if (form.equals("nyamo")) { main.post(() -> { notePet(pet, stage); swapTo("nyamo"); }); return; }
-                final String chosen = AimonPacks.ensure(TailmonService.this, form, line, stage);
-                main.post(() -> { notePet(pet, stage); swapTo(chosen); });
+                final String chosen = AimonPacks.ensure(TailmonService.this, form, line, stage);   // "" = no pack on the phone yet
+                main.post(() -> { notePet(pet, stage); if (!chosen.isEmpty()) swapTo(chosen); });
             } catch (Exception e) {
                 // offline or signed out: keep the pet showing now, retry on the next beat
             }
@@ -732,6 +742,13 @@ public class TailmonService extends Service {
      *  and the new form teleports in where she stood, or evolves into it (tick -> brain.stepSwap) */
     private void swapTo(String to) {
         if (destroyed || to == null) return;
+        if (!brain.live()) {   // the still picture (no pack was on the phone at start): the first pack to arrive starts the core
+            if (!brain.revive(this, to)) return;
+            brain.flags(roaming(), playing());
+            formChanged();
+            if (attached && screenOn) startLoop();
+            return;
+        }
         if (to.equals(form) && !brain.swapPending()) return;
         boolean onScreen = attached && present && screenOn && brain.visible();
         if (onScreen) bubble.dismiss(true);
@@ -916,6 +933,10 @@ public class TailmonService extends Service {
                 for (int i = 0; msgs != null && i < msgs.length(); i++) {
                     final JSONObject m = msgs.getJSONObject(i);
                     if (now > 0 && m.optLong("at") > 0 && now - m.optLong("at") > 30000) continue;   // older than 30 s: ignored
+                    if ("update".equals(m.optString("t"))) {   // the release watcher (web/relay.py): a new build is out; no sender, no presence
+                        if ("android".equals(m.optString("os"))) net.post(() -> Updater.hinted(TailmonService.this));
+                        continue;
+                    }
                     final String from = chan;
                     main.post(() -> {
                         if (destroyed || gen != pollGen || !from.equals(relayChan)) return;

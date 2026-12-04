@@ -562,6 +562,7 @@ void config_set_defaults(Config *c)
     c->secretary_smooth = 1;
     c->secretary_shift_tap = 1;
     c->secretary_size = SECRETARY_SIZE_DEFAULT;
+    c->secretary_early_update = 0;
     c->secretary_sound = 0;
     c->secretary_accent = 0;
     c->secretary_lang = 0;
@@ -979,6 +980,10 @@ static void process_secretary(Config *c, int line, const WCHAR *key, WCHAR *val)
             warn_add(line, L"size \"%ls\" must be 1 to 5 (3 = normal); kept %d", val, c->secretary_size);
         else
             c->secretary_size = (int)n;
+        return;
+    }
+    if (_wcsicmp(key, L"early_update") == 0) {
+        apply_bool(&c->secretary_early_update, line, key, val);
         return;
     }
     if (_wcsicmp(key, L"cross_device") == 0) {
@@ -1935,6 +1940,9 @@ static void build_default_ini(WCHAR *buf, size_t cch)
             L"; Her size on this PC, 1 to 5: 60, 80, 100 (3, normal), 125 or 150 percent. Each PC and phone\r\n"
             L"; keeps its own; Aimon menu -> settings -> this PC changes it too.\r\n"
             L"size = 3\r\n"
+            L"; 1 = install a new release about a minute after it comes out; 0 = about an hour after (a new build waits that\r\n"
+            L"; hour so a broken one can be pulled; Check for updates never waits). Each PC and phone keeps its own.\r\n"
+            L"early_update = 0\r\n"
             L"; The bubble, shared with your phone through your Aimon account: soft sounds (0 = off), the accent\r\n"
             L"; colour (0 teal, 1 blue, 2 violet, 3 pink, 4 orange, 5 green) and the text size (0, 1, 2 = 100, 115, 130 percent).\r\n"
             L"sound = 0\r\naccent = 0\r\ntext_size = 0\r\n"

@@ -19,13 +19,15 @@ import java.security.MessageDigest;
 import java.util.Iterator;
 
 /* A form's animation pack, fetched on demand from the rolling `latest` release (docs/SPECIES.md 8).
-   Nyamo's pack stays bundled in the APK; any other form's is downloaded once:
+   Every form's pack, Nyamo's too since 2026-12-04 (the release APK is about 5 MB instead of 21), is downloaded once; only
+   the debug build still carries Nyamo's in its assets (build.gradle.kts stageNyamoPack), for the instrumentation tests:
      https://github.com/kiiwoom8/aimon-releases/releases/latest/download/<file>
    (BASES: that host first, then kiiwoom8/aimon, which can then go private; 2026-12-03)
    where <file> is <form>-z.vtm and <form>.clips (the phone's zlib pack) plus packs.json =
    {form: {line, stage, vtm, z, clips, bytes}} written by tools/aimon_packs_manifest.py. The pack is cached in
    filesDir/packs, verified against packs.json's sha256, written to a temp file and renamed. A form with no pack
-   falls back to the nearest form of its line at or below stage 2 that has one, else Nyamo.
+   falls back to the nearest form of its line at or below stage 2 that has one, else Nyamo; with no pack at all (the first
+   run, offline) ensure() answers "" and the pet is the still picture until one arrives (TailmonBrain.revive).
    Network on the caller's worker thread only; TailmonService swaps the pet on the main thread. */
 final class AimonPacks {
     private AimonPacks() {}
@@ -35,6 +37,9 @@ final class AimonPacks {
             "https://github.com/kiiwoom8/aimon/releases/latest/download/"};
     private static final String TAG = "AimonPacks";
     private static final long MAX_BYTES = 96L * 1024 * 1024;
+    /* a form whose files are cached is looked up in packs.json again only this often (a changed pack, a new line) */
+    private static final long RECHECK_MS = 3600_000L;
+    private static final java.util.HashMap<String, Long> verified = new java.util.HashMap<>();
 
     static File dir(Context c) {
         File d = new File(c.getFilesDir(), "packs");
@@ -42,11 +47,22 @@ final class AimonPacks {
         return d;
     }
 
-    /** Fetch `form`'s pack (worker thread). Returns the form to show: `form`, a fallback of its line, or "nyamo". */
+    /** Nyamo's pack is in this build's assets (the debug build only) */
+    static boolean bundled(Context c, String form) {
+        if (!"nyamo".equals(form)) return false;
+        try (InputStream in = c.getAssets().open("nyamo-z.vtm")) { return true; } catch (IOException e) { return false; }
+    }
+
+    /** Fetch `form`'s pack (worker thread). Returns the form to show: `form`, a fallback of its line, "nyamo", or "" when
+     *  no pack is on the phone and none could be fetched (the caller keeps what shows now). */
     static synchronized String ensure(Context c, String form, String line, int stage) {
-        if (form == null || form.isEmpty() || "nyamo".equals(form)) return "nyamo";
+        if (form == null || form.isEmpty()) form = "nyamo";
+        if (bundled(c, form)) return form;
+        long now = android.os.SystemClock.elapsedRealtime();
+        Long at = verified.get(form);
+        if (at != null && now - at < RECHECK_MS && cached(c, form, null)) return form;   // good a short while ago: no request
         JSONObject man = manifest(c);
-        if (man == null) return "nyamo";
+        if (man == null) return cached(c, form, null) ? form : fallbackCached(c);
         JSONObject entry = man.optJSONObject(form);
         if (entry == null && line != null && !line.isEmpty()) {
             // The nearest form of its line at or below stage 2 that has a pack (the higher stage wins).
@@ -68,17 +84,25 @@ final class AimonPacks {
         }
         if (entry == null) {
             Log.i(TAG, "no " + form + " pack and no " + line + " form at or below stage 2; showing Nyamo");
-            return "nyamo";
+            return "nyamo".equals(form) ? "" : ensure(c, "nyamo", "nyamo", 2);
         }
-        if ("nyamo".equals(form)) return "nyamo";
         try {
             download(c, form + "-z.vtm", entry.optString("z"));
             download(c, form + ".clips", entry.optString("clips"));
-            if (cached(c, form, null)) return form;
+            if (cached(c, form, null)) {
+                verified.put(form, now);
+                return form;
+            }
         } catch (Exception e) {
             Log.w(TAG, "pack for " + form + " not ready: " + e.getMessage());
         }
-        return "nyamo";
+        if (cached(c, form, null)) return form;   // an update of it failed: the copy it has stays
+        return "nyamo".equals(form) ? "" : fallbackCached(c);
+    }
+
+    /** the form to show when its own pack is not there: Nyamo's, if it is on the phone, else "" */
+    private static String fallbackCached(Context c) {
+        return bundled(c, "nyamo") || cached(c, "nyamo", null) ? "nyamo" : "";
     }
 
     /** packs.json: fetch it fresh (it changes when a line is released), else the cached copy. */

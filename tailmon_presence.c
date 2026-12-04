@@ -86,7 +86,7 @@ enum { TP_CMD_CLAIM = 1, TP_CMD_RENEW, TP_CMD_SEND, TP_CMD_GET, TP_CMD_SUMMON, T
        TP_CMD_PARCEL };   // TP_CMD_PARCEL: parcelReady (reason = the parcel id), the answer of `send` plus `delivery`
 enum { TP_RES_GET = 1, TP_RES_CLAIM, TP_RES_RENEW, TP_RES_SEND, TP_RES_TICK, TP_RES_SLOTS, TP_RES_SUMMON,
        TP_RES_RELEASE, TP_RES_PUT, TP_RES_COMMAND, TP_RES_FORM, TP_RES_PARK, TP_RES_RELAY, TP_RES_PARCEL };
-enum { TP_RM_SUMMON = 1, TP_RM_GONE, TP_RM_CANCEL };
+enum { TP_RM_SUMMON = 1, TP_RM_GONE, TP_RM_CANCEL, TP_RM_UPDATE };   // TP_RM_UPDATE: the relay's release watcher (no sender, no nonce)
 // TP_RES_TICK carries no document; the UI thread answers it with `presence`.
 // TP_RES_SLOTS: the account's 바로가기 changed on the server; zsync_kick.
 // TP_RES_PUT: the menu document was stored (or not); TP_RES_COMMAND: a web command (item).
@@ -1113,11 +1113,24 @@ static long long relay_read(const char *resp)
     if (!p || *p != '[') return last;
     for (p = jws(p + 1); p && *p == '{'; p = jws(p)) {
         const char *next = jskip(p);
-        char t[16];
+        char t[16], os[8];
         TpResult *r;
         long long at = parse_ll(jfind(p, "at"));
 
         if (!next) break;
+        // {"t":"update","os":"pc"}: the release watcher (web/relay.py): a new PC build is out, look now. Older builds
+        // do not know the type and drop it (rt 0 below); other OSes' news is not ours.
+        if (jget_str(p, "t", t, sizeof(t)) && strcmp(t, "update") == 0 && jget_str(p, "os", os, sizeof(os)) &&
+            strcmp(os, "pc") == 0 && (!now || !at || now - at <= TP_RELAY_MAX_AGE) &&
+            (r = (TpResult *)calloc(1, sizeof(TpResult))) != NULL) {
+            r->kind = TP_RES_RELAY;
+            r->ok = TRUE;
+            r->rt = TP_RM_UPDATE;
+            if (!g_main_wnd || !PostMessageW(g_main_wnd, WM_APP_TAILMON_DONE, 0, (LPARAM)r)) free(r);
+            p = jws(next);
+            if (p && *p == ',') p = jws(p + 1);
+            continue;
+        }
         if (jget_str(p, "t", t, sizeof(t)) && (!now || !at || now - at <= TP_RELAY_MAX_AGE) &&
             (r = (TpResult *)calloc(1, sizeof(TpResult))) != NULL) {
             const char *pk = jfind(p, "parked");
@@ -1759,6 +1772,7 @@ static void relay_on_msg(const TpResult *r)
     BOOL from_known, free_known;
     LASTINPUTINFO lii = {sizeof(lii), 0};
 
+    if (r->rt == TP_RM_UPDATE) { update_relay_hint(); return; }   // a new PC build is out (not presence: no sender, nothing to accept once)
     if (!g_active || !g_got_reply || !r->rby[0] || strcmp(r->rby, g_me) == 0) return;
     if (!relay_seen_add(r)) return;
     switch (r->rt) {

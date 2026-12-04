@@ -197,6 +197,7 @@ public final class MainActivity extends Activity {
                         .put("size", TailmonService.shownSize(MainActivity.this))
                         .put("sizeMax", TailmonService.sizeMax(MainActivity.this))
                         .put("boot", TailmonService.bootStart(MainActivity.this))
+                        .put("early", Updater.early(MainActivity.this))
                         .put("saver", TailmonService.batterySaver(MainActivity.this))
                         .put("view", wantView)
                         .put("section", wantSection)
@@ -253,6 +254,12 @@ public final class MainActivity extends Activity {
         /** 폰을 켜면 자동 실행 on or off (TailmonBoot reads it) */
         @JavascriptInterface public boolean setBoot(boolean on) {
             TailmonService.setBootStart(MainActivity.this, on);
+            return true;
+        }
+
+        /** 설정 → 이 폰 → 먼저 받기: a new build installs at once, not an hour after its publish (Updater.early) */
+        @JavascriptInterface public boolean setEarly(boolean on) {
+            Updater.setEarly(MainActivity.this, on);
             return true;
         }
 

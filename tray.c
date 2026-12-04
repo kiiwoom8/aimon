@@ -57,6 +57,7 @@ static const WCHAR HELP_TITLE[] =
 #define IDM_MOD_LOCK   1036   // 모듈: the keyboard lock module on / off ([modules] lock)
 #define IDM_MOD_CAL    1037   // 모듈: 일정 알림 on / off ([modules] calendar; Google Calendar is connected on the web page)
 #define IDM_MOD_WEATHER 1038  // 모듈: 날씨 기분 on / off ([modules] weather; the city is typed on the web page)
+#define IDM_EARLY      1090   // 먼저 받기: [secretary] early_update (a new release installs at once, not an hour after its publish)
 #define IDM_SIZE_1     1031   // 크기: [secretary] size 1 (아주 작게) ... IDM_SIZE_1 + 4 = size 5 (아주 크게)
 
 #define HELP_MAX_ROWS  69
@@ -889,6 +890,7 @@ static HMENU build_settings_menu(void)
     append_item(menu, IDM_RELOAD, TX(T_MENU_RELOAD), NULL, FALSE);
     append_item(menu, IDM_STARTUP, TX(T_START_WITH_WINDOWS), NULL,
                 startup_enabled());   // Windows 시작 시 자동 실행
+    append_item(menu, IDM_EARLY, TX(T_EARLY_UPDATE), NULL, g_cfg.secretary_early_update != 0);   // 먼저 받기
     // 업데이트 확인, as on the phone; the web page's 이 PC card runs this item (update_menu_json gives its id)
     append_item(menu, IDM_UPDATE,
                 update_busy() ? TX(T_UPD_CHECKING)
@@ -1032,6 +1034,11 @@ void tray_menu_json(AimonBuf *out)
         snprintf(num, sizeof(num), ",\"boot\":{\"on\":%d,\"cmd\":%d}", startup_enabled() ? 1 : 0, IDM_STARTUP);
         aimon_buf_str(out, num);
     }
+    {                                    // "early": 먼저 받기 and its toggle item (설정 → 이 PC)
+        char num[64];
+        snprintf(num, sizeof(num), ",\"early\":{\"on\":%d,\"cmd\":%d}", g_cfg.secretary_early_update ? 1 : 0, IDM_EARLY);
+        aimon_buf_str(out, num);
+    }
     if (g_cfg.secretary_enabled) {       // "size": her size on this PC and the 크기 item of size 1 (설정 → 이 PC)
         char num[64];
         snprintf(num, sizeof(num), ",\"size\":{\"now\":%d,\"cmd\":%d}", g_cfg.secretary_size, IDM_SIZE_1);
@@ -1108,6 +1115,10 @@ BOOL tray_on_command(WORD id)
         return TRUE;
     case IDM_STARTUP:
         toggle_startup();
+        return TRUE;
+    case IDM_EARLY:   // this PC's own, in vim.ini; update.c reads it at the next check
+        if (secretary_save_flag(L"early_update", !g_cfg.secretary_early_update)) app_config_written();
+        else tray_balloon(TX(T_SETTINGS_PROBLEM), TX(T_SETTINGS_WRITE_FAIL));
         return TRUE;
     case IDM_UPDATE:
         update_start();

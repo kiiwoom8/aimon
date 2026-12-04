@@ -23,6 +23,8 @@ final class Reports {
     private static final AtomicLongArray BUCKET = new AtomicLongArray(EDGE_US.length);
     private static final AtomicLong GAPS = new AtomicLong(), MAX_US = new AtomicLong();
     private static boolean installed;
+    private static volatile boolean startSent;   // this process counted its session (`start`, the admin view's crash-free table)
+    private static boolean checkedOnce;          // sendLater's hourly pause does not apply to a process's first call
     private static long lastFrameNanos;
 
     private static SharedPreferences prefs(Context c) {
@@ -81,6 +83,10 @@ final class Reports {
             boolean on = value != null && value.optInt("on") == 1;
             SharedPreferences p = prefs(c);
             if (!on) { p.edit().remove("queue").apply(); drain(); return; }
+            if (!startSent) {   // one session of this build (the server counts sessions and crashes per build)
+                post(c, id, "start", "");
+                startSent = true;
+            }
             String queue = p.getString("queue", "");
             boolean all = true;
             for (String line : queue.split("\n")) {
@@ -134,7 +140,10 @@ final class Reports {
         final Context app = c.getApplicationContext();
         SharedPreferences p = prefs(app);
         long now = System.currentTimeMillis();
-        if (now - p.getLong("checked_at", 0) < 3600000L) return;
+        synchronized (Reports.class) {
+            if (checkedOnce && now - p.getLong("checked_at", 0) < 3600000L) return;
+            checkedOnce = true;
+        }
         p.edit().putLong("checked_at", now).apply();
         Thread t = new Thread(() -> {
             try { Thread.sleep(delayMs); } catch (InterruptedException e) { return; }
