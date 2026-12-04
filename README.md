@@ -30,6 +30,27 @@ is read-only), and reloads that file as soon as you save it.
    `%APPDATA%\vim mouse` when that folder is read-only (for example under
    `C:\Program Files`). Edit it, save, and the changes apply immediately.
 
+## Landing page, browser extension and macOS
+
+- **Landing page:** `https://aimon-132-145-120-208.sslip.io/welcome/` (Korean, English and Japanese): what Aimon is, the downloads
+  from the public mirror, a privacy link, and a 15-second demo video shown only when `/welcome/demo.mp4` exists on the host.
+  Source `web/welcome/`, built by `tools/build_web.py`, published by `tools/deploy_web.sh` ([docs/LAUNCH.md](docs/LAUNCH.md) 10.1).
+- **Chrome / Edge extension** (`extension/`, Manifest V3): the toolbar popup shows your active Aimon animated (the pet core
+  built to WebAssembly, her pack from the public mirror), her name, level and EXP, **소환** (bring her to a device of the
+  account) and **메뉴** (opens the web page). It signs in through the web page's own Google sign-in and keeps that
+  session token in its private storage; permissions are `storage`, `scripting` (only on the web page's host) and the API,
+  web page and mirror hosts, with no content scripts. Download `Aimon-extension.zip` from the
+  [latest release](https://github.com/kiiwoom8/aimon-releases/releases/latest/download/Aimon-extension.zip), unzip,
+  `chrome://extensions` -> *Developer mode* -> *Load unpacked* (a store listing is prepared in `extension/STORE.md`).
+- **macOS (minimal)** (`macos/`, Objective-C, `make`): a menu-bar app with the pet in a transparent always-on-top window
+  (click-through except over her), roaming along the bottom of the main screen, Google sign-in like the PC, and the same
+  presence (summon here, send to the phone, one screen at a time). Menu: 소환, 폰으로 보내기, 메뉴 (the web page), 종료.
+  **Scope, honestly:** no Vim module, no screen recorder, no parcels (files between devices), no shortcut bubble, one screen,
+  and no teleport light effect (she fades). Download
+  [Aimon-mac.zip](https://github.com/kiiwoom8/aimon-releases/releases/latest/download/Aimon-mac.zip); it is **not notarized**
+  yet, so the first time right-click `Aimon.app` -> *Open* (notarization needs an Apple Developer account:
+  [docs/LAUNCH.md](docs/LAUNCH.md) 10.3). To sign out, quit it and delete `~/Library/Application Support/Aimon/device`.
+
 ## Keys
 
 ### Global
