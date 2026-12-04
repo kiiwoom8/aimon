@@ -8,8 +8,9 @@
 //
 //   Windows (LZMS pack):  gcc -std=gnu11 -O1 -I. -o tools/species_sim.exe tools/species_sim.c tailmon_core.c
 //   Linux / CI (zlib):     gcc -std=gnu11 -O1 -I. -o species_sim tools/species_sim.c tailmon_core.c -lz -lm
-//   species_sim [assets/species/nyamo/pack/nyamo] [--hours 3] [--seed 4242] [--weather rain|clear] [--trace trace.txt]
+//   species_sim [assets/species/nyamo/pack/nyamo] [--hours 3] [--seed 4242] [--weather rain|clear] [--ambient music,tired,night,hungry] [--trace trace.txt]
 //     --weather sets the 날씨 기분 module's mood (tm_core_set_weather): rain = more grooming and resting, clear = more play
+//     --ambient sets tm_core_set_ambient (주변에 반응, 밤에는 어둡게, 배고픔): a comma list; every check still has to pass
 //     reads <base>.vtm or <base>-z.vtm and <base>.clips; --trace writes every refresh (tick visible frame frame2 x y
 //     mirrored) for tools/aimon_playback_check.py, which judges the playback a viewer sees.
 #ifdef _WIN32
@@ -397,6 +398,7 @@ int main(int argc, char **argv)
     double hours = 3;
     unsigned seed = 4242u;
     int weather = TM_WEATHER_NONE;
+    unsigned ambient = 0;
     char path[512], *clips_text, *line;
     size_t size, csize;
     unsigned char *pack;
@@ -420,6 +422,13 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--weather") && i + 1 < argc) {
             const char *w = argv[++i];
             weather = !strcmp(w, "rain") ? TM_WEATHER_RAIN : !strcmp(w, "clear") ? TM_WEATHER_CLEAR : TM_WEATHER_NONE;
+        }
+        else if (!strcmp(argv[i], "--ambient") && i + 1 < argc) {
+            const char *a = argv[++i];
+            if (strstr(a, "music")) ambient |= TM_AMB_MUSIC;
+            if (strstr(a, "tired")) ambient |= TM_AMB_TIRED;
+            if (strstr(a, "night")) ambient |= TM_AMB_NIGHT;
+            if (strstr(a, "hungry")) ambient |= TM_AMB_HUNGRY;
         }
         else base = argv[i];
     }
@@ -461,6 +470,7 @@ int main(int argc, char **argv)
     tm_core_start(core, sim_now, 900, 600);
     tm_core_set_seed(core, seed);
     tm_core_set_weather(core, weather);
+    tm_core_set_ambient(core, ambient);
     pixels = (uint32_t *)malloc((size_t)w * h * 4);
     for (i = 0; (unsigned)i < frames; ++i) {
         if (!tm_motion_paint(core, (unsigned)i, 0, pixels, w, h)) {
