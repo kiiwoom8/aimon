@@ -95,7 +95,7 @@ export function startApi(cfg = CFG) {
   const gv = expr => vm.runInContext(expr, ctx);
   const BACKUP = gv("typeof BACKUP_SECRET === 'undefined' ? '' : String(BACKUP_SECRET)");
   const LOGIN = gv("typeof LOGIN_SECRET === 'undefined' ? '' : String(LOGIN_SECRET)");
-  const CLIENT_ID = String(cfg.googleClient || gv("A.GOOGLE_CLIENT_ID || ''"));
+  const clientId = () => String(cfg.googleClient || gv("A.GOOGLE_CLIENT_ID || ''"));   // read per call, as loginUrl_() does
   const WAIT_MAX = Number(gv('A.WAIT_MAX')), VERSION = gv('A.VERSION'), WEB_PAGE = gv('A.WEB_PAGE');
   let mode = readMode(cfg.modeFile), draining = false;
   const used = new Map();   // signature -> expiry, one use each
@@ -165,6 +165,7 @@ export function startApi(cfg = CFG) {
   // ---- Google sign-in (web/login.html): Google's ID token in, the signed address the server already takes out
   const tokensUsed = new Map();   // sha256(ID token) -> its expiry: a web sign-in takes each token once
   async function idToken(token, nonce) {
+    const CLIENT_ID = clientId();
     if (!CLIENT_ID || !LOGIN) throw new Error('unavailable: Google sign-in is not set up on this server');
     token = String(token || '');
     if (token.length > 4096 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) throw new Error('invalid_argument: not a Google ID token');

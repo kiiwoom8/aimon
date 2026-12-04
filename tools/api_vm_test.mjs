@@ -528,6 +528,9 @@ else {
 
   const off = await service({ tokeninfo });
   const offCall = caller(off.url), A = off.env.ctx.A;
+  ok(/\.apps\.googleusercontent\.com$/.test(A.GOOGLE_CLIENT_ID), 'server/Code.js holds a Google client id: ' + A.GOOGLE_CLIENT_ID);
+  ok((await okc(offCall, 'loginStart', ['pc', 'x'])).url.startsWith(A.WEB_PAGE + 'login.html?n='), 'with it: the VM\'s sign-in page');
+  A.GOOGLE_CLIENT_ID = '';   // as before it was set (or to switch back)
   ok((await okc(offCall, 'loginStart', ['pc', 'x'])).url.startsWith(A.LOGIN_URL + '?n='), 'without a client id: the Apps Script sign-in page');
   const n0 = (await okc(offCall, 'loginStart', ['pc', 'x'])).nonce;
   const o0 = await offCall('loginToken', [n0, idTok(claims(n0))]);

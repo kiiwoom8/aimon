@@ -4374,6 +4374,20 @@ static page on the VM in 0.15-0.34 s (measured from Kim's PC).
   got its key), the web flow (lands on `/#g=..&ts=..&s=..`), a refused token (Sign in again), a cancelled Google sign-in.
 - **Not checked:** the real Google redirect (needs the client id), a phone's browser.
 
+### The sign-in page switched to the VM (2026-12-05)
+
+Kim: "you do the thing or open the page for that", then "Yes, agree" (Google's API Services User Data Policy, on his
+account). Claude made the Google client in Kim's Chrome: project `aimon-516716`, app 아이몬 (External, In production),
+authorized domain `sslip.io` (accepted, the risk the plan named did not happen), Web client "aimon web" with the VM's origin
+and `login.html` as its redirect URI.
+
+- **`A.GOOGLE_CLIENT_ID` set** in `server/Code.js`: `loginStart` and the web page's 로그인 link give the VM's `login.html`.
+  The Apps Script page stays deployed for links of the last 15 minutes and as the way back (an empty id).
+- **The host reads the client id per call** (`aimon-api.mjs` `clientId()`), as `loginUrl_()` does: a test that empties it
+  sees both sides at once.
+- **Checked:** `tools/api_vm_test.mjs` 178 checks (section 7: `loginStart` gives the VM's page with the id, the Apps Script
+  page without it).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4647,6 +4661,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 231 | This commit | 12-04 | Aimon | 오늘의 기록 removed; web speed: fonts and fitted pet pictures on the VM, the first status from `<head>`, `poll` instead of the 5 s status, no Apps Script branches; API answers compressed; `deploy_server.sh` VM-only | Kim: "remove today's log from aimon which is not needed", "maximize aimon's app and its web's speed" |
 | 230 | This commit | 12-04 | Aimon | API cutover: the data moved from Apps Script to the VM store (128 properties, 7 accounts), the VM in `local` mode, Apps Script frozen; docs say so | Kim: "Yes, after update" |
 | 232 | This commit | 12-05 | Aimon | The Google sign-in page on the VM (`web/login.html`, the host checks Google's ID token: `loginToken` / `webToken`), off until `A.GOOGLE_CLIENT_ID` is set | Kim: "if any apps of mine use google script, get rid of that then choose the fastest way", "Go" |
+| 233 | This commit | 12-05 | Aimon | The Google client made (project `aimon-516716`, app 아이몬, In production, `sslip.io` accepted) and `A.GOOGLE_CLIENT_ID` set: every sign-in goes through the VM's `login.html`; the host reads the client id per call | Kim: "you do the thing or open the page for that", "Yes, agree" |
 
 ## 5. Lessons learned: rules not to break
 

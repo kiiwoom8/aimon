@@ -55,10 +55,10 @@ var A = {
   GRANT_MAX: 100000,        // coins or exp in one signed grant (support, compensation, tests)
   GRANT_TTL: 300000,
   PAID_ON: false,           // paid coins: off until the payment provider and the legal steps are done (docs/SPECIES.md 9)
-  // Google sign-in (docs/SERVER.md "Google sign-in"): with GOOGLE_CLIENT_ID (Google Cloud project aimon, Web client; a
-  // public value) the sign-in page is web/login.html on the VM (WEB_PAGE + 'login.html') and the VM host checks Google's
-  // ID token (web/api/aimon-api.mjs loginToken / webToken); without it, the old Apps Script page LOGIN_URL (server-login/)
-  GOOGLE_CLIENT_ID: '',
+  // Google sign-in (docs/SERVER.md "Google sign-in"): with GOOGLE_CLIENT_ID (Google Cloud project aimon-516716, Web client
+  // "aimon web"; a public value) the sign-in page is web/login.html on the VM (WEB_PAGE + 'login.html') and the VM host checks
+  // Google's ID token (web/api/aimon-api.mjs loginToken / webToken); '' = the old Apps Script page LOGIN_URL (server-login/)
+  GOOGLE_CLIENT_ID: '1006533935048-j5s1he79r9i9s9qnnoacm9tfb4gp70rj.apps.googleusercontent.com',
   LOGIN_URL: 'https://script.google.com/macros/s/AKfycbytKLFDVf8lfg4mc7qAu3tL1iOmQvhRdsbRYBREpnzQ49c4QyjrSDIiNywo9SsYWzMg/exec',
   WEB_URL: 'https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec',
   // the web page's own address since 2026-12-03 (web/, the Oracle VM; docs/SERVER.md "The web page"): webCode gives

@@ -18,8 +18,9 @@ no machine to run.
   sign-in calls needs a device key of a Google-signed account (a key of an older unsigned account may only call
   `whoami` and `forget`, and signs in to keep its pet). It runs as the owner, uses only Script Properties, the script
   cache and the script lock, and needs no OAuth consent.
-- Sign-in page: `https://aimon-132-145-120-208.sslip.io/login.html` (`web/login.html`) once `A.GOOGLE_CLIENT_ID` is set,
-  until then the Apps Script page (runs as the Google user who opens it, any Google account, scope `userinfo.email` only):
+- Sign-in page: `https://aimon-132-145-120-208.sslip.io/login.html` (`web/login.html`; `A.GOOGLE_CLIENT_ID` set since
+  2026-12-05). The old Apps Script page (runs as the Google user who opens it, scope `userinfo.email` only) stays deployed
+  for links already handed out and as the way back (`A.GOOGLE_CLIENT_ID: ''`):
   `https://script.google.com/macros/s/AKfycbytKLFDVf8lfg4mc7qAu3tL1iOmQvhRdsbRYBREpnzQ49c4QyjrSDIiNywo9SsYWzMg/exec`
   (section "Google sign-in").
 - Deploy: `tools/deploy_server.sh`: the offline tests, `~/.config/aimon/api-secret.js`, then `tools/deploy_web.sh` (the server
@@ -70,14 +71,15 @@ rule. No client holds the address, so setting the client id moves every client a
   `LOGIN_SECRET` and runs `loginDone` (a device) or answers `{g, ts, s}` signed `web \n address \n time` (the web page,
   each ID token once). Refusals: `auth:` (any check), `invalid_argument:` (not a token, a bad nonce), `unavailable:` (no
   client id, Google down). Tests: `tools/api_vm_test.mjs` section 7 (a stand-in of tokeninfo).
-- **The Google client** (Kim's account): Google Cloud project `aimon`, Google Auth Platform app 아이몬, audience External,
-  In production (basic scopes only, so no review); home page `https://aimon-132-145-120-208.sslip.io/`, privacy page
-  `.../privacy.html`, authorized domain `sslip.io`; client "aimon web" (Web application), JavaScript origin
-  `https://aimon-132-145-120-208.sslip.io`, redirect URI `https://aimon-132-145-120-208.sslip.io/login.html`. Its id goes
-  into `A.GOOGLE_CLIENT_ID` (public; the client secret is not used). sslip.io is not on the Public Suffix List: if Google
-  refuses it, the page can live on GitHub Pages (`kiiwoom8.github.io`, already authorized for kiiwoom8/chwisik), with
-  `loginUrl_()`, `build_web.py` and the client's redirect URI changed to match.
-- **The Apps Script page** (`server-login/`, the fallback until the client id is set): it reads the address
+- **The Google client** (Kim's account, made 2026-12-05): Google Cloud project `aimon-516716` ("aimon"), Google Auth
+  Platform app 아이몬, audience External, In production (basic scopes only, so no review); home page
+  `https://aimon-132-145-120-208.sslip.io/`, privacy page `.../privacy.html`, authorized domain `sslip.io` (Google took it
+  although sslip.io is not on the Public Suffix List); client "aimon web" (Web application), JavaScript origin
+  `https://aimon-132-145-120-208.sslip.io`, redirect URI `https://aimon-132-145-120-208.sslip.io/login.html`. Its id is
+  `A.GOOGLE_CLIENT_ID` (public; the client secret is not used and kept nowhere). Should Google ever refuse the domain,
+  the page can live on GitHub Pages (`kiiwoom8.github.io`, already authorized for kiiwoom8/chwisik), with `loginUrl_()`,
+  `build_web.py` and the client's redirect URI changed to match.
+- **The Apps Script page** (`server-login/`, the old page; back in use if `A.GOOGLE_CLIENT_ID` is emptied): it reads the address
   (`Session.getActiveUser`) and posts the signed `loginDone` itself; a fallback link does the same through the server's
   `doGet` (`?ln=`); `?w=1` signs `web \n address \n time` and links to the web page. It keeps working after the switch
   (links from a `loginStart` of the last 15 minutes).
@@ -973,8 +975,8 @@ it. So the API moves to the Oracle VM, with the same code: **`web/api/aimon-api.
 server files (`server/*.js`, never `secret.js`) in a `node:vm` context, as the offline tests do, over a durable store. The clients'
 address is `https://aimon-132-145-120-208.sslip.io/api` (`A.API_URL`; PC `AIMON_HOST`/`AIMON_PATH`, phone `api_url`, the
 extension's `API` (`extension/config.mjs`), the Mac's `kAimonAPI`, the web page's `window.AIMON_API`, `web/aimon-ops.py`, `web/social.py`, `tools/server_test.py`, `server-login`, `server-monitor`). The
-Google sign-in page moves to the VM as well (`web/login.html`) once `A.GOOGLE_CLIENT_ID` is set; until then it is the Apps Script
-project `server-login/` (`LOGIN_URL`; section "Google sign-in").
+Google sign-in page is on the VM as well since 2026-12-05 (`web/login.html`, `A.GOOGLE_CLIENT_ID`); the Apps Script project
+`server-login/` (`LOGIN_URL`) is only the way back (section "Google sign-in").
 
 - **Files.** `web/api/aimon-api.mjs` (HTTP, modes, long polls, signed host calls), `store.mjs` (the store), `gas-env.mjs` (the Apps
   Script services the server files call), `web/aimon-api.service` (systemd: `MemoryMax=160M`, `ProtectSystem=strict`, own
