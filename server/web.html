@@ -21,7 +21,7 @@ window.AIMON_FIRST = (function () {
 <meta name="color-scheme" content="light dark">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0&icon_names=account_circle,add,add_link,aspect_ratio,battery_charging_full,battery_saver,block,bolt,card_giftcard,check,check_circle,close,computer,content_copy,delete,devices,directions_walk,download,drag_indicator,edit,egg,emoji_events,event,expand_more,extension,flag,group,healing,history,image,keyboard,lightbulb,local_fire_department,lock,logout,lunch_dining,military_tech,near_me,notifications,open_in_new,partly_cloudy_day,person_add,pets,phonelink_ring,policy,power_settings_new,push_pin,refresh,restaurant,screenshot_monitor,search,self_improvement,send,settings,shield,smartphone,sports_esports,storefront,swords,timer,toll,tour,trending_up,undo,upgrade,videocam,waving_hand,whatshot&display=block">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0&icon_names=account_circle,add,add_link,aspect_ratio,battery_charging_full,battery_saver,bedtime,block,bolt,bookmark_add,card_giftcard,check,check_circle,close,computer,content_copy,delete,desktop_windows,devices,directions_walk,download,drag_indicator,edit,egg,emoji_events,event,expand_more,extension,flag,format_size,fullscreen,graphic_eq,group,healing,history,image,keyboard,language,lightbulb,local_fire_department,lock,logout,lunch_dining,military_tech,near_me,notifications,open_in_new,palette,partly_cloudy_day,person_add,pets,phonelink_ring,policy,power_settings_new,push_pin,refresh,restart_alt,restaurant,screenshot_monitor,search,self_improvement,send,settings,shield,smartphone,sports_esports,sticky_note_2,storefront,style,swords,text_cursor,timer,toll,tour,trending_up,tune,undo,upgrade,upload_file,videocam,volume_up,waving_hand,whatshot&display=block">
 <style>
   /* 아이몬 메뉴 (2026-12-03 redesign, Kim: "modernize aimon web ui. it's too ai slop"): neutral surfaces, one teal
      accent, no gradients or glow, compact type (Pretendard), icons from Material Symbols, bottom tab bar on phones. */
@@ -327,6 +327,49 @@ window.AIMON_FIRST = (function () {
   .sc-list.sorting .sc-row:not(.lift) { transition:transform .16s ease; }
   .sc-row.lift { z-index:2; border-radius:12px; box-shadow:0 12px 28px -10px rgba(0,0,0,.4); cursor:grabbing; }
   .sc-row.lift + .sc-row { border-top-color:transparent; }
+  /* ---------- 설정 → 말풍선 구성: the bubble's buttons (the list) beside a picture of the bubble they make ---------- */
+  #bbCard { scroll-margin-top:72px; transition:box-shadow .3s; }
+  #bbCard.hl { box-shadow:0 0 0 2px var(--acc), var(--shadow); }
+  .bb-body { display:flex; gap:20px; align-items:flex-start; flex-wrap:wrap; }
+  .bb-edit { flex:1 1 300px; min-width:0; }
+  .bb-ico { width:40px; height:40px; border-radius:12px; flex:none; display:grid; place-items:center; background:var(--surface-2); color:var(--ink-2); transition:opacity .15s; }
+  .bb-row { gap:10px; }
+  .bb-row .sc-t { flex:1; padding:9px 0; }
+  .bb-row .sc-t b { transition:opacity .15s; }
+  .bb-row.off .bb-ico, .bb-row.off .sc-t b { opacity:.45; }
+  .bb-row .sw { margin-right:2px; }
+  .bb-quick { padding:9px 0; border-bottom:1px solid var(--line); }
+  .bb-sub { display:flex; align-items:center; gap:6px; margin:14px 2px 2px; font-size:12px; font-weight:650; color:var(--ink-3); }
+  .bb-fixed .bb-ico { color:var(--ink-3); }
+  .bb-fixed .bb-lock { flex:none; width:40px; height:44px; display:grid; place-items:center; color:var(--ink-3); }
+  .bb-fixed .bb-lock .ms { font-size:18px; }
+  .bb-fixed { border-top:1px solid var(--line); }
+  .bb-prev { flex:0 1 230px; min-width:200px; margin:0 auto; position:sticky; top:84px; }
+  .bb-prev .segc { display:flex; margin:0 auto 10px; width:max-content; }
+  .bb-mock { border:1px solid var(--line); border-radius:18px; background:var(--surface); box-shadow:var(--shadow); padding:12px; font-size:12px; }
+  .bb-mock .mh { font-weight:750; font-size:13px; margin:0 2px 8px; }
+  .bb-mock .ln { display:flex; align-items:center; gap:8px; margin:7px 2px; }
+  .bb-mock .ln i { width:18px; height:18px; border-radius:6px; background:var(--surface-2); flex:none; }
+  .bb-mock .ln s { height:8px; border-radius:4px; background:var(--surface-2); flex:1; text-decoration:none; }
+  .bb-mock hr { border:0; border-top:1px solid var(--line); margin:10px 0; }
+  .bb-q { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .bb-q span { display:flex; align-items:center; gap:4px; padding:6px 7px; border-radius:9px; background:var(--surface-2); min-width:0; }
+  .bb-q u { flex:1; min-width:0; text-decoration:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bb-q b { flex:none; width:18px; height:10px; border-radius:5px; background:var(--line); position:relative; }
+  .bb-q b::after { content:""; position:absolute; left:1px; top:1px; width:8px; height:8px; border-radius:50%; background:#fff; }
+  .bb-q b.on { background:var(--acc); }
+  .bb-q b.on::after { left:9px; }
+  .bb-size { display:flex; align-items:center; margin:2px 0 8px; padding:0 4px; color:var(--ink-2); }
+  .bb-size u { flex:none; text-decoration:none; margin-right:6px; }
+  .bb-size i { flex:1; height:18px; display:grid; place-items:center; }
+  .bb-size i::before { content:""; width:var(--d); height:var(--d); border-radius:50%; background:var(--ink-3); }
+  .bb-size i.on::before { background:var(--acc); }
+  .bb-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .bb-grid span { padding:7px 4px; border-radius:9px; background:var(--surface-2); text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  .bb-grid span.wide { grid-column:1 / -1; }
+  .bb-grid span.quit { color:var(--bad); }
+  .bb-cap { margin:8px 4px 0; text-align:center; }
+  @media (max-width:620px) { .bb-prev { position:static; flex-basis:100%; max-width:280px; } }
   .sc-empty { padding:22px 8px; text-align:center; }
   .sc-foot { display:flex; align-items:center; gap:12px; margin-top:12px; }
   .sc-room { flex:1; min-width:0; }
@@ -609,6 +652,29 @@ window.AIMON_FIRST = (function () {
           <ul class="sc-list" id="scList" aria-label="바로가기 목록"></ul>
           <div class="sc-foot"><div class="sc-room" id="scRoom"><span class="faint" id="scRoomText"></span><div class="bar"><i id="scRoomBar" style="width:0"></i></div></div>
             <span class="sc-state" id="scState" role="status" aria-live="polite"></span></div>
+        </section>
+        <section class="card" id="bbCard" aria-labelledby="bbTitle" hidden>
+          <div class="card-head"><h2 id="bbTitle">말풍선 구성</h2><span class="grow"></span>
+            <button class="btn sm ghost" type="button" id="bbReset" disabled><span class="ms">restart_alt</span>기본값으로</button></div>
+          <div class="mute" style="margin:-6px 2px 8px">아이몬을 누르면 열리는 말풍선의 버튼이에요. 모든 PC와 폰에 같이 적용돼요. 스위치로 보이거나 숨기고, 손잡이를 끌어 순서를 바꿔요.</div>
+          <div class="bb-body">
+            <div class="bb-edit">
+              <div class="set-row bb-quick"><span class="bb-ico"><span class="ms">tune</span></span><div class="grow"><b>빠른 설정</b><div class="mute">자유 이동 · 놀이 · 크기</div></div><span id="bbQuick"></span></div>
+              <div class="bb-sub" id="bbListTitle">버튼</div>
+              <ul class="sc-list" id="bbList" aria-labelledby="bbListTitle"></ul>
+              <ul class="sc-list bb-fixed" aria-label="항상 맨 아래에 있는 버튼">
+                <li class="sc-row bb-row"><span class="bb-ico"><span class="ms">pets</span></span><span class="sc-t"><b>아이몬 메뉴</b><span>항상 맨 아래에 있어요</span></span>
+                  <span class="bb-lock" title="바꿀 수 없어요"><span class="ms">lock</span></span></li>
+                <li class="sc-row bb-row"><span class="bb-ico"><span class="ms">power_settings_new</span></span><span class="sc-t"><b>아이몬 종료</b><span>항상 맨 아래에 있어요</span></span>
+                  <span class="bb-lock" title="바꿀 수 없어요"><span class="ms">lock</span></span></li>
+              </ul>
+            </div>
+            <div class="bb-prev">
+              <span class="segc" role="group" aria-label="미리보기 기기"><button type="button" data-bb-dev="pc">PC</button><button type="button" data-bb-dev="phone">폰</button></span>
+              <div id="bbPrev" role="img" aria-label="말풍선 미리보기"></div>
+              <div class="faint bb-cap">버튼은 쓸 수 있을 때만 나와요</div>
+            </div>
+          </div>
         </section>
         <section class="card">
           <div class="card-head"><h2>내 기기</h2></div>
@@ -1168,6 +1234,7 @@ function renderPetSettings(ps) {
     return '<button type="button" data-lang="' + o[0] + '" aria-pressed="' + (o[0] === (ps.lang || '')) + '">' + o[1] + '</button>';
   }).join('') + '</span>');
   applyAccent(ps.accent | 0, ps.theme);
+  renderBb(ps.bubble);
   if (ps.lang !== undefined) langLearn(ps.lang);   // the account's language differs from the page's: start over in it
 }
 /* the bubble's accent colours (secretary.c bubble_accents, PetBubble.java ACCENTS): [light, dark, ink on the light accent,
@@ -1515,6 +1582,12 @@ $('scList').addEventListener('pointerdown', function (e) {
 function scDragTick() {
   var d = sc.drag;
   if (!d) return;
+  dragFrame(d);
+  d.raf = requestAnimationFrame(scDragTick);
+}
+/* one frame of a list drag (the shortcut list, the bubble's buttons): d = {el, rows, idx, to, n, pitch, y0, y}; the row
+   follows the pointer within the list, the rows it passes make room, the page scrolls near the top or bottom of the screen */
+function dragFrame(d) {
   var vh = window.innerHeight, edge = 72, v = 0;
   if (d.y < edge) v = -Math.ceil((edge - d.y) / edge * 18);
   else if (d.y > vh - edge) v = Math.ceil((d.y - (vh - edge)) / edge * 18);
@@ -1531,7 +1604,6 @@ function scDragTick() {
       r.style.transform = shift ? 'translateY(' + shift + 'px)' : '';
     });
   }
-  d.raf = requestAnimationFrame(scDragTick);
 }
 $('scList').addEventListener('pointermove', function (e) {
   if (sc.drag && e.pointerId === sc.drag.pid) sc.drag.y = e.clientY;
@@ -1557,13 +1629,204 @@ $('scList').addEventListener('pointercancel', function (e) { scDrop(e, true); })
 $('scList').addEventListener('lostpointercapture', function (e) { if (sc.drag && e.pointerId === sc.drag.pid) scDrop(e, true); });
 $('scList').addEventListener('contextmenu', function (e) { if (sc.drag) e.preventDefault(); });
 
-/* ?s=shortcuts (an app or the PC bubble's 바로가기 편집 opened the page): the 설정 tab at this card */
+/* 설정 → 말풍선 구성 (Kim 2026-12-05: "let user edit aimon's bubble chat except aimon menu and quit aimon"): which buttons the
+   bubble beside her shows, in what order, and whether its quick settings row shows. It is the account's `bubble` (setPet;
+   server/Code.js BUBBLE_ITEMS_ has the format), so every PC and phone follows within seconds. 아이몬 메뉴 and 아이몬 종료 are
+   not in it: always the last two, so every bubble keeps a way back here and a way out. A change shows at once and goes to
+   the server in the background, one at a time (a newer one waits for the one on its way and replaces any other waiting),
+   with 되돌리기. bbParse reads the text as the PC (secretary.c bubble_layout) and the phone (PetBubble.layoutOrder) do. */
+var BB = {
+  page: { name: '이 페이지 추가', icon: 'bookmark_add', pc: 1, when: 'Chrome이나 Edge가 앞에 있을 때' },
+  edit: { name: '바로가기 편집', icon: 'edit' },
+  screen: { name: '다음 화면', icon: 'desktop_windows', pc: 1, when: '모니터가 둘 이상일 때' },
+  record: { name: '화면 녹화', icon: 'videocam', when: '화면 녹화 모듈이 켜져 있을 때', stays: '녹화 중에는 녹화 중지로 나와요' },
+  feed: { name: '밥 주기', icon: 'lunch_dining' },
+  file: { name: '파일 보내기', icon: 'upload_file' },
+  clip: { name: '클립보드 보내기', icon: 'content_copy', when: '클립보드 보내기 모듈이 켜져 있을 때' },
+  find: { name: '폰 찾기', icon: 'phonelink_ring', pc: 1, when: '폰 찾기 모듈이 켜져 있고 폰이 연결돼 있을 때', stays: '폰이 울리는 동안에는 나와요' },
+  note: { name: '메모', icon: 'sticky_note_2' }
+};
+var BB_IDS = ['page', 'edit', 'screen', 'record', 'feed', 'file', 'clip', 'find', 'note'];   // the default order (BUBBLE_ITEMS_ without quick)
+var bb = { st: null, sending: false, want: null, drag: null, settling: false, dev: PHONE ? 'phone' : 'pc' };
+/* {order: every id of BB_IDS, off: {id: true} for a hidden one, quick}; unknown words and repeats are skipped, an id the text
+   leaves out follows the listed ones in the default order */
+function bbParse(text) {
+  var st = { order: [], off: {}, quick: true }, quickSeen = false;
+  String(text == null ? '' : text).split(',').forEach(function (w) {
+    var tok = w.trim(), minus = tok.charAt(0) === '-', id = (minus ? tok.slice(1) : tok).trim().toLowerCase();
+    if (id === 'quick') { if (!quickSeen) st.quick = !minus; quickSeen = true; return; }
+    if (BB_IDS.indexOf(id) < 0 || st.order.indexOf(id) >= 0) return;
+    st.order.push(id);
+    if (minus) st.off[id] = true;
+  });
+  BB_IDS.forEach(function (id) { if (st.order.indexOf(id) < 0) st.order.push(id); });
+  return st;
+}
+function bbText(st) {   // '' for the default, so a later item shows by itself
+  if (st.quick && !Object.keys(st.off).length && st.order.join(',') === BB_IDS.join(',')) return '';
+  return st.order.map(function (id) { return (st.off[id] ? '-' : '') + id; }).concat(st.quick ? [] : ['-quick']).join(',');
+}
+function bbCopy(st) { return { order: st.order.slice(), off: Object.assign({}, st.off), quick: st.quick }; }
+function renderBb(text) {
+  if (text === undefined) return;   // a server without 말풍선 구성: the card stays hidden
+  $('bbCard').hidden = false;
+  if (!bb || bb.sending || bb.want !== null || bb.drag || bb.settling) return;   // the page's own change is newer
+  bb.st = bbParse(text);
+  bbDraw();
+}
+function bbSub(id, off) {
+  var d = BB[id];
+  if (off) return [t('숨김')].concat(d.stays ? [t(d.stays)] : []).join(' · ');
+  return [t(d.pc ? 'PC에서만' : 'PC와 폰')].concat(d.when ? [t(d.when)] : []).join(' · ');
+}
+function bbRow(id) {
+  var d = BB[id], off = !!bb.st.off[id], name = t(d.name);
+  return '<li class="sc-row bb-row' + (off ? ' off' : '') + '" data-bb="' + id + '">' +
+    '<span class="bb-ico">' + icon(d.icon) + '</span>' +
+    '<span class="sc-t"><b>' + esc(name) + '</b><span>' + esc(bbSub(id, off)) + '</span></span>' +
+    '<label class="sw"><input type="checkbox" data-bb-sw="' + id + '" aria-label="' + esc(t('{name} 보이기', { name: name })) + '"' + (off ? '' : ' checked') + '><span></span></label>' +
+    '<button type="button" class="sc-grip" data-bb-grip="' + id + '" aria-label="' + esc(t('{name} 순서 바꾸기 (위아래 화살표 키)', { name: name })) +
+      '" title="' + esc(t('끌어서 순서 바꾸기')) + '">' + icon('drag_indicator') + '</button></li>';
+}
+/* the bubble these settings make on a PC or a phone (the phone has no 이 페이지 추가, 다음 화면, 폰 찾기): two buttons a row,
+   an odd last one across, as both draw it; every button as if it could work now */
+function bbPreview(st) {
+  var phone = bb.dev === 'phone', names = st.order.filter(function (id) { return !st.off[id] && !(phone && BB[id].pc); })
+    .map(function (id) { return BB[id].name; }).concat(['아이몬 메뉴', '아이몬 종료']);
+  return '<div class="bb-mock"><div class="mh">' + esc(t('바로가기')) + '</div>' +
+    '<div class="ln"><i></i><s></s></div><div class="ln"><i></i><s style="flex:.7"></s></div><div class="ln"><i></i><s style="flex:.85"></s></div><hr>' +
+    (st.quick ? bbQuickMock() : '') +
+    '<div class="bb-grid">' + names.map(function (n, i) {
+      var lastOne = i === names.length - 1;
+      return '<span class="' + (lastOne ? 'quit' : '') + (lastOne && names.length % 2 ? ' wide' : '') + '">' + esc(t(n)) + '</span>';
+    }).join('') + '</div></div>';
+}
+/* the quick settings as both bubbles draw them: 자유 이동 and 놀이 with their switches (the account's), 크기 with its five steps */
+function bbQuickMock() {
+  var ps = (last && last.petSettings) || {}, dots = '';
+  for (var k = 1; k <= 5; k++) dots += '<i style="--d:' + (4 + 2 * k) + 'px"' + (k === 3 ? ' class="on"' : '') + '></i>';
+  return '<div class="bb-q"><span><u>' + esc(t('자유 이동')) + '</u><b' + (ps.roam !== 0 ? ' class="on"' : '') + '></b></span>' +
+    '<span><u>' + esc(t('놀이')) + '</u><b' + (ps.play !== 0 ? ' class="on"' : '') + '></b></span></div>' +
+    '<div class="bb-size"><u>' + esc(t('크기')) + '</u>' + dots + '</div>';
+}
+function bbDraw() {
+  var st = bb.st;
+  if (!st) return;
+  $('bbReset').disabled = bbText(st) === '';
+  stableHtml('bbQuick', '<label class="sw"><input type="checkbox" data-bb-sw="quick" aria-label="' + esc(t('{name} 보이기', { name: t('빠른 설정') })) + '"' +
+    (st.quick ? ' checked' : '') + '><span></span></label>');
+  stableHtml('bbList', st.order.map(bbRow).join(''));
+  stableHtml('bbPrev', bbPreview(st));
+  document.querySelectorAll('[data-bb-dev]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.bbDev === bb.dev)); });
+}
+/* a change: drawn now, sent in the background, 되돌리기 puts back what was shown before it */
+function bbSet(next, done) {
+  var prev = bb.st;
+  if (!prev || bbText(next) === bbText(prev)) { bbDraw(); return; }
+  bb.st = next;
+  bbDraw();
+  bbSend(bbText(next));
+  sayUndo(done, function () {
+    if (bb.drag || bb.settling) return;
+    bb.st = prev; bbDraw(); bbSend(bbText(prev)); say(T.undone);
+  });
+}
+function bbSend(text) { bb.want = text; bbPush(); }
+function bbPush() {
+  if (bb.sending || bb.want === null) return;
+  var text = bb.want;
+  bb.want = null; bb.sending = true; busy = true;
+  call('setPet', [{ bubble: text }], function (s) {
+    bb.sending = false; busy = false;
+    bbPush();   // a newer change waited for this one
+    render(s);
+  }, function () {   // refused or lost (the toast says why): the page shows the account's layout again
+    bb.sending = false; bb.want = null; busy = false;
+    if (last && last.petSettings) renderBb(last.petSettings.bubble);
+    refresh();
+  });
+}
+function bbMove(from, to) {
+  if (!bb.st || to < 0 || to >= bb.st.order.length || from === to) return;
+  var next = bbCopy(bb.st);
+  next.order.splice(to, 0, next.order.splice(from, 1)[0]);
+  bbSet(next, T.scMoved);
+}
+$('bbCard').addEventListener('change', function (e) {
+  var id = e.target.dataset && e.target.dataset.bbSw;
+  if (!id || !bb.st) return;
+  var next = bbCopy(bb.st), on = e.target.checked;
+  if (id === 'quick') next.quick = on;
+  else if (on) delete next.off[id];
+  else next.off[id] = true;
+  bbSet(next, t(on ? '{name}: 말풍선에 보여요.' : '{name}: 말풍선에서 숨겼어요.', { name: t(id === 'quick' ? '빠른 설정' : BB[id].name) }));
+});
+$('bbCard').addEventListener('click', function (e) {
+  var dev = e.target.closest && e.target.closest('[data-bb-dev]');
+  if (dev) { bb.dev = dev.dataset.bbDev; bbDraw(); return; }
+  if (e.target.closest && e.target.closest('#bbReset') && bb.st) bbSet(bbParse(''), t('말풍선을 기본 구성으로 되돌렸어요.'));
+});
+$('bbList').addEventListener('keydown', function (e) {
+  var g = e.target.closest && e.target.closest('.sc-grip');
+  if (!g || !bb.st || bb.drag || bb.settling || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  e.preventDefault();
+  var id = g.dataset.bbGrip, at = bb.st.order.indexOf(id);
+  bbMove(at, at + (e.key === 'ArrowUp' ? -1 : 1));
+  var again = $('bbList').querySelector('[data-bb-grip="' + id + '"]');
+  if (again) again.focus({ preventScroll: false });
+});
+$('bbList').addEventListener('pointerdown', function (e) {
+  var g = e.target.closest && e.target.closest('.sc-grip');
+  if (!g || !bb.st || (e.pointerType === 'mouse' && e.button !== 0) || bb.drag || bb.settling) return;
+  e.preventDefault();
+  var li = g.closest('.sc-row'), rows = Array.prototype.slice.call($('bbList').children), idx = rows.indexOf(li);
+  if (idx < 0 || rows.length < 2) return;
+  var tops = rows.map(function (r) { return r.getBoundingClientRect().top; });
+  bb.drag = { el: li, rows: rows, idx: idx, to: idx, n: rows.length, pitch: tops[1] - tops[0], y0: e.clientY + window.scrollY, y: e.clientY, pid: e.pointerId, raf: 0 };
+  try { g.setPointerCapture(e.pointerId); } catch (x) {}
+  li.classList.add('lift');
+  $('bbList').classList.add('sorting');
+  bbDragTick();
+});
+function bbDragTick() {
+  var d = bb.drag;
+  if (!d) return;
+  dragFrame(d);
+  d.raf = requestAnimationFrame(bbDragTick);
+}
+$('bbList').addEventListener('pointermove', function (e) {
+  if (bb.drag && e.pointerId === bb.drag.pid) bb.drag.y = e.clientY;
+});
+function bbDrop(e, cancel) {
+  var d = bb.drag;
+  if (!d || e.pointerId !== d.pid) return;
+  bb.drag = null; bb.settling = true;
+  cancelAnimationFrame(d.raf);
+  var to = cancel ? d.idx : d.to;
+  d.el.style.transition = 'transform .16s ease';   // the row glides into its place, then the list is drawn again
+  d.el.style.transform = 'translateY(' + (to - d.idx) * d.pitch + 'px)';
+  if (cancel) d.rows.forEach(function (r) { if (r !== d.el) r.style.transform = ''; });
+  setTimeout(function () {
+    bb.settling = false;
+    $('bbList').classList.remove('sorting');
+    d.rows.forEach(function (r) { r.style.transform = ''; r.style.transition = ''; r.classList.remove('lift'); });
+    $('bbList')._rendered = null;   // drawn again even when nothing moved (the rows kept their drag styles)
+    if (to !== d.idx) bbMove(d.idx, to); else bbDraw();
+    if (last && last.petSettings && !bb.sending && bb.want === null) renderBb(last.petSettings.bubble);   // a status that came during the drag
+  }, 180);
+}
+$('bbList').addEventListener('pointerup', function (e) { bbDrop(e, false); });
+$('bbList').addEventListener('pointercancel', function (e) { bbDrop(e, true); });
+$('bbList').addEventListener('lostpointercapture', function (e) { if (bb.drag && e.pointerId === bb.drag.pid) bbDrop(e, true); });
+$('bbList').addEventListener('contextmenu', function (e) { if (bb.drag) e.preventDefault(); });
+
+/* ?s=shortcuts (an app or the PC bubble's 바로가기 편집 opened the page): the 설정 tab at this card; ?s=bubble: at 말풍선 구성 */
 function showSection(name) {
-  if (name !== 'shortcuts') return;
+  if (name !== 'shortcuts' && name !== 'bubble') return;
   if (!last) { wantSection = name; return; }
   selectView('settings', false);
   setTimeout(function () {
-    var c = $('scCard');
+    var c = $(name === 'bubble' ? 'bbCard' : 'scCard');
     c.scrollIntoView({ behavior: 'smooth', block: 'start' });
     c.classList.add('hl');
     setTimeout(function () { c.classList.remove('hl'); }, 1800);
@@ -2404,6 +2667,7 @@ function start(hash, clearHash) {
   wantShop = q.p === 'shop';   // the apps' 상점 button: <page>#c=<code>&p=shop
   if (VIEWS.indexOf(q.p) >= 0) selectedView = q.p;
   if (q.s === 'shortcuts') { selectedView = 'settings'; wantSection = q.s; wantEdit = Math.floor(Number(q.e)) || 0; }   // <page>#c=<code>&p=settings&s=shortcuts
+  if (q.s === 'bubble') { selectedView = 'settings'; wantSection = q.s; }   // <page>#c=<code>&p=settings&s=bubble: 말풍선 구성
   if (q.c) { call('code', [q.c], signedIn, showLogin); return; }
   if (q.g) { call('google', [q.g, q.ts, q.s], signedIn, showLogin); return; }
   token = stored();

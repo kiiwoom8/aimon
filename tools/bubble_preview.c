@@ -17,6 +17,7 @@ void app_reload_config(BOOL notify) { (void)notify; }
 void app_config_written(void) {}
 void app_quit(void) {}
 BOOL app_has_uiaccess(void) { return FALSE; }
+void app_run_note_touchpad(BOOL off) { (void)off; }   // main.c's run record (touchpad.c tells it)
 
 static const WCHAR *const names[] = {L"Gmail", L"YouTube", L"네이버 카페", L"Claude", L"쿠팡 장바구니 아주 긴 이름의 바로가기",
                                      L"GitHub", L"z wiki", L"ChatGPT", L"Notion", L"카카오맵", L"Figma"};
@@ -280,6 +281,30 @@ int main(void)
         actions[0] = BUBBLE_EDIT; actions[1] = BUBBLE_FEED; actions[2] = BUBBLE_FILE; actions[3] = BUBBLE_WEB; actions[4] = BUBBLE_QUIT; action_count = 5;   // odd: the last spans the row
         make_canvas(&speech, px(BUBBLE_W), px(bubble_height()));
         shot(folder, L"dark-five-actions-file");
+        // 말풍선 구성 (bubble_layout): the layout's order without its hidden buttons, then 아이몬 메뉴 and 아이몬 종료; with the
+        // quick settings hidden (and the keyboard on the first button), and with every editable item hidden (dark)
+        {
+            static const WCHAR *const layouts[2] = {L"note,feed,-page,edit,-screen,-record,file,-clip,-find,-quick",
+                                                     L"-page,-edit,-screen,-record,-feed,-file,-clip,-find,-note,-quick"};
+            static const WCHAR *const shots[2] = {L"layout-custom", L"layout-only-fixed-dark"};
+            int kinds[BUBBLE_ITEMS], n, k, v;
+            BOOL off[BUBBLE_ITEMS];
+            for (v = 0; v < 2; ++v) {
+                lstrcpynW(g_cfg.secretary_bubble, layouts[v], 256);
+                state(5, v == 1, TRUE);
+                n = bubble_layout(g_cfg.secretary_bubble, kinds, off, &quick_shown);
+                action_count = 0;
+                for (k = 0; k < n; ++k)
+                    if (!off[k]) actions[action_count++] = kinds[k];
+                actions[action_count++] = BUBBLE_WEB;
+                actions[action_count++] = BUBBLE_QUIT;
+                make_canvas(&speech, px(BUBBLE_W), px(bubble_height()));
+                focus_visible = TRUE; focus_item = act_base(); relight(); lit_since -= 1000;
+                shot(folder, shots[v]);
+            }
+            g_cfg.secretary_bubble[0] = 0;
+            quick_shown = TRUE;
+        }
         // a row's inline menu (right-click) with the mouse on 삭제, then the undo note after a deletion
         state(5, FALSE, TRUE);
         row_menu = 2;

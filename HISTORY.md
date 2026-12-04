@@ -4443,6 +4443,30 @@ Four reports from Kim on one day.
   found the `CreateProcess` wait); `--probe` 52.8 s on a new exe, 0.0 s after. Not checked: the menu and typing keys
   (the hook ignores injected keys, so only real typing tests them) and the phone's sort (CI only).
 
+### 말풍선 구성: the bubble's buttons in the user's order (2026-12-05)
+
+Kim: "let user edit aimon's bubble chat except aimon menu and quit aimon. implement this professionally".
+
+- **The setting:** the account's `pet` key `bubble` (`server/Code.js` `BUBBLE_ITEMS_`, `bubbleLayout_`): the items in
+  order, comma-separated, `-` = hidden, `''` = the default; `quick` is the quick settings row. 아이몬 메뉴 and 아이몬 종료
+  are not in it and always come last. Only `setPet` writes it; `petKeep_` keeps it through a PC's whole-document `put`.
+  An item the text leaves out follows the listed ones in the default order, so an item added later shows by itself.
+- **PC:** `zsync.c` mirrors it into `[secretary] bubble` (like `weather_city`, never pushed); `secretary.c`
+  `bubble_layout` reads it and `bubble_button_now` holds the old availability rules, plus a hidden 녹화 중지 / 폰 찾기 still
+  showing while a recording runs or the phone rings; `quick_shown` drops the quick settings row from the drawing, the
+  item numbering and the click hints. `tools/bubble_preview.c` renders a custom layout and an all-hidden one.
+- **Phone:** `PetBubble.layoutOrder` / `kinds` (`Host.layout`, from `Account.pet`); PC-only items skipped.
+- **Web:** 설정 → 말풍선 구성 (`#bbCard`): switches, drag handles (pointer, and Up / Down on a handle; the drag frame is
+  shared with the shortcut list, `dragFrame`), locked 아이몬 메뉴 / 아이몬 종료 rows, 기본값으로, a picture of the bubble on a PC
+  or a phone, 되돌리기; changes are drawn at once and sent one at a time (the newest waits and replaces any other waiting).
+  `?s=bubble` opens it. The icon font's subset also lacked nine icons the 아이몬 card used (palette, language, ...): added.
+- **Checked:** `pet_settings_test` (107, with set, trim, refusals, a PC `put` without it, a bad and a good device copy,
+  reset), `i18n_test` (3,405), `shortcuts_test` (66); `-Werror` build of `secretary.c`, `config.c`, `zsync.c` and
+  `Aimon.exe`; the preview tool's renders; the built page in a browser with the server call stubbed (Korean and English,
+  light and dark, 1100 px and 390 px: toggles, two changes in a row sent as one after the first, Up / Down, a mouse drag,
+  되돌리기, 기본값으로, the phone picture). Not checked: the server on the VM (not deployed in this session: the deploy
+  was held for Kim), the PC reading the account's value, and the phone (CI only).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4723,6 +4747,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 236 | This commit | 12-05 | Aimon | Phone: the web page no longer reloads when a keyboard or navigation device changes (`MainActivity` handles `keyboard` and `navigation` itself), and a page call queued as the activity goes (로그인, load, update check) no longer crashes on the shut-down executors | The Android CI's PairingTest crash (the tint fix's APK) |
 | 238 | This commit | 12-05 | Aimon | Shortcut bubble order = the web editor's (pinned, then slot); mouse mode off and the pointer shown under an administrator window; the input watchdog (`--recover`); the guard per run puts the cursors and the touchpad back and starts a killed, crashed or hung Aimon again (`--revived`); the update starts a download once (`--probe`) off the UI thread; in mouse mode unbound typing keys type and a menu gets its keys | Kim: "on shortcut wiki is on the first, not second", "mouse text appeare ... i had to reboot", "sometimes aimon disappears from pc", "disable capslock when i type" |
 | 237 | This commit | 12-05 | Aimon | Device sign-in (연결) on the PC, the phone and the Mac accepts the VM's `login.html`: since `A.GOOGLE_CLIENT_ID` was set every client refused `loginStart`'s new page ("invalid sign-in page" / "bad answer") | Found by the Android CI's PairingTest while shipping the tint fix |
+| 239 | This commit | 12-05 | Aimon | 말풍선 구성: the account's `pet` `bubble` (order and shown buttons, the quick settings row; 아이몬 메뉴 and 아이몬 종료 fixed last) on the PC, the phone and the web page's 설정 card; the icon font subset gets the 아이몬 card's missing icons | Kim: "let user edit aimon's bubble chat except aimon menu and quit aimon" |
 ## 5. Lessons learned: rules not to break
 
 ### Keyboard hook and input
@@ -5779,11 +5804,18 @@ last ten are all `worktree-agent-*` into `element-hints`.
   list read differently on the PC and the page. A list the user arranges in one place is shown in that order everywhere.
 - **`vim.log` keeps the `log_always` lines with `log = 0`**, and the Application event log keeps Aimon's crashes and
   hangs ("Application Error" 1000, "Application Hang" 1002): read both before guessing why she was gone.
+- **A tool that links the modules without `main.c` needs a stub for each new `main.c` function they call.**
+  `tools/bubble_preview.c` stopped linking when `touchpad.c` began calling `app_run_note_touchpad` (2026-12-05), and no
+  CI job builds it, so nobody saw. Build `make bubble-preview` after a change that adds a call into `main.c`.
+- **The web page's icon font is a fixed subset (`icon_names` in the stylesheet address, alphabetical).** An icon not in
+  it does not draw: nine icons of 설정 → 아이몬 never drew. A new `icon('...')` or `<span class="ms">` name goes into
+  that list in the same change.
 
 ## 6. Behaviour changed on purpose: do not revert
 
 | Current behaviour | Set by | Replaced |
 |---|---|---|
+| The bubble's buttons (and its quick settings row) follow the account's 말풍선 구성: order and shown, the same on every PC and phone; 아이몬 메뉴 and 아이몬 종료 always last and never hidden | 2026-12-05 (Kim: "let user edit aimon's bubble chat except aimon menu and quit aimon") | A fixed set in a fixed order |
 | The shortcut bubble (PC, phone) lists pinned slots first, then slot order, as the web editor does | 2026-12-05 (Kim: "on shortcut wiki is on the first, not second") | Pinned first, then the most used |
 | In mouse mode a typing key it does not use ends mouse mode and types; with a menu open every typing key goes to the menu and ends it (`Esc` closes the menu, mouse mode stays) | 2026-12-05 (Kim: "disable capslock when i type") | Unbound typing keys swallowed; `v` started a drag in a context menu |
 | A run that ends without quitting is started again by its guard 3 s later (at most 3 times in a row for runs under 10 minutes); only quitting keeps Aimon down | 2026-12-05 (Kim: "sometimes aimon disappears from pc") | Gone until started by hand |

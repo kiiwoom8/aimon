@@ -1416,8 +1416,12 @@ static int divider_y(void) { return LIST_Y + list_area() + 9; }
 #define QUICK_LABEL_W 40
 #define QUICK_H (2 * QUICK_ROW_H + 4)
 enum { Q_ROAM, Q_PLAY, Q_SIZE1, Q_SIZE2, Q_SIZE3, Q_SIZE4, Q_SIZE5, QUICK_N };
+// 말풍선 구성 can hide the quick settings (bubble_layout, set when the bubble opens): then they take no room, no item
+// number, no click, no hint and no stop of the keys.
+static BOOL quick_shown = TRUE;
+static int quick_n(void) { return quick_shown ? QUICK_N : 0; }
 static int quick_y(void) { return divider_y() + 10; }
-static int actions_y(void) { return quick_y() + QUICK_H + 9; }
+static int actions_y(void) { return quick_shown ? quick_y() + QUICK_H + 9 : quick_y(); }
 static int footer_y(void) { return actions_y() + (action_count + 1) / 2 * BTN_PITCH - (BTN_PITCH - BTN_H) + 11; }
 static int card_bottom(void) { return footer_y() + 18 + 11; }
 static int bubble_height(void) { return card_bottom() + SHADOW_PAD; }
@@ -1425,7 +1429,7 @@ static int bubble_height(void) { return card_bottom() + SHADOW_PAD; }
 // Item numbers, in the order of the picture: the rows, the quick settings, the action buttons, then the three buttons
 // of a row's inline menu (편집, 고정, 삭제), then 실행 취소.
 static int quick_base(void) { return row_count; }
-static int act_base(void) { return row_count + QUICK_N; }
+static int act_base(void) { return row_count + quick_n(); }
 static int rm_base(void) { return act_base() + action_count; }
 static int undo_item(void) { return rm_base() + 3; }
 static int row_menu = -1;          // the row whose inline menu is open (right-click or a 500 ms hold), -1 none
@@ -2123,7 +2127,7 @@ static void draw_bubble(void)
     }
     GdipSetSolidFillColor(brush, bt->line);
     GdipFillRectangleI(g, (GpBrush *)brush, px(ITEM_X + 6), px(divider_y()), px(ITEM_W - 12), px(1) > 0 ? px(1) : 1);
-    draw_quick(g, brush, glow);
+    if (quick_shown) draw_quick(g, brush, glow);
     for (i = 0; i < action_count; ++i) draw_button(g, brush, i, glow);
     draw_footer(g, brush, glow);
 done:
@@ -2564,6 +2568,84 @@ static void make_theme(void)
     build_theme(windows_dark(), on);
 }
 
+// 말풍선 구성 (Kim 2026-12-05: "let user edit aimon's bubble chat except aimon menu and quit aimon"): [secretary] bubble, the
+// account's `bubble`, set on the web page (설정 → 말풍선 구성; the format is server/Code.js BUBBLE_ITEMS_, the phone's parser
+// PetBubble.layout, the page's bbParse). The buttons in the order it lists them, a hidden one ('-') left out, one it does not
+// list after the listed ones in the default order; `quick` is the quick settings row. 아이몬 메뉴 and 아이몬 종료 are not
+// in it: open_bubble always adds them last, so the bubble keeps a way to the editor and a way out.
+static const struct { const WCHAR *id; int kind; } bubble_items[] = {
+    {L"page", BUBBLE_ADD_PAGE}, {L"edit", BUBBLE_EDIT}, {L"screen", BUBBLE_SCREEN}, {L"record", BUBBLE_RECORD},
+    {L"feed", BUBBLE_FEED}, {L"file", BUBBLE_FILE}, {L"clip", BUBBLE_CLIP}, {L"find", BUBBLE_FIND}, {L"note", BUBBLE_NOTE},
+    {L"quick", -1}};
+#define BUBBLE_ITEMS ((int)(sizeof(bubble_items) / sizeof(bubble_items[0])))
+
+// kinds[] gets every button in the layout's order and off[] whether it is hidden; returns how many (BUBBLE_ITEMS - 1).
+// *quick: the quick settings row shows. Unknown words and a second mention are skipped.
+static int bubble_layout(const WCHAR *text, int *kinds, BOOL *off, BOOL *quick)
+{
+    BOOL listed[BUBBLE_ITEMS] = {0}, hidden[BUBBLE_ITEMS] = {0};
+    int seq[BUBBLE_ITEMS], n = 0, out = 0, i;
+    const WCHAR *p = text;
+
+    while (p && *p) {
+        WCHAR word[16];
+        int len = 0;
+        BOOL minus = FALSE;
+        while (*p == L' ' || *p == L',') ++p;
+        if (*p == L'-') { minus = TRUE; ++p; }
+        while (*p && *p != L',') {
+            if (len < 15) word[len++] = *p;
+            ++p;
+        }
+        while (len && word[len - 1] == L' ') --len;
+        word[len] = 0;
+        for (i = 0; i < BUBBLE_ITEMS; ++i)
+            if (!listed[i] && _wcsicmp(word, bubble_items[i].id) == 0) {
+                listed[i] = TRUE;
+                hidden[i] = minus;
+                seq[n++] = i;
+                break;
+            }
+    }
+    for (i = 0; i < BUBBLE_ITEMS; ++i)
+        if (!listed[i]) seq[n++] = i;
+    *quick = TRUE;
+    for (i = 0; i < n; ++i) {
+        int k = seq[i];
+        if (bubble_items[k].kind < 0) {
+            *quick = !hidden[k];
+            continue;
+        }
+        kinds[out] = bubble_items[k].kind;
+        off[out++] = hidden[k];
+    }
+    return out;
+}
+
+// Whether a button of the layout shows now: where it can work, and not hidden; a hidden one still shows while what it
+// stops runs (녹화 중지 while a recording runs, 폰 찾기 while the phone rings), so the bubble can always stop it.
+static BOOL bubble_button_now(int kind, BOOL off, HWND front)
+{
+    BOOL running = (kind == BUBBLE_RECORD && recorder_running()) || (kind == BUBBLE_FIND && handoff_find_active());
+    if (off && !running) return FALSE;
+    switch (kind) {
+    case BUBBLE_ADD_PAGE: return free_slot() >= 0 && (app_window(front, L"chrome.exe") || app_window(front, L"msedge.exe"));
+    case BUBBLE_SCREEN: return GetSystemMetrics(SM_CMONITORS) > 1;
+    // The 화면 녹화 module: start (record_mode, or its choice menu) or stop, as its hotkey does.
+    case BUBBLE_RECORD: return g_cfg.module_record || running;
+    // 파일 보내기: a file to another device of the account, carried by her (aimon_parcel.c); only while she is shown here and signed in
+    case BUBBLE_FILE: return parcel_can_send();
+    // 클립보드 보내기 and 폰 찾기 (aimon_handoff.c): the clipboard to the phone; the phone rings while a phone of the account is online
+    case BUBBLE_CLIP: return handoff_clip_ready();
+    case BUBBLE_FIND: return handoff_find_ready() || running;
+    // 메모: a short note or to-do (aimon_notes.c; the account's `notes`, a card beside her when its time comes); signed in only
+    case BUBBLE_NOTE: return notes_can_open();
+    // 밥 주기: one meal from the account's stock (aimon_feed; also brings back a degenerated Aimon, docs/SPECIES.md 4.3);
+    // 바로가기 편집: the web editor (with no shortcuts yet, the accent button)
+    default: return TRUE;
+    }
+}
+
 static void open_bubble(BOOL keyboard)
 {
     int i, width, height, left, right, reach;
@@ -2589,25 +2671,18 @@ static void open_bubble(BOOL keyboard)
     build_rows();
     action_count = 0;
     page_browser = NULL;
-    if (free_slot() >= 0 && (app_window(front, L"chrome.exe") || app_window(front, L"msedge.exe"))) {
-        page_browser = front;
-        actions[action_count++] = BUBBLE_ADD_PAGE;
-    }
-    actions[action_count++] = BUBBLE_EDIT;   // 자유 이동 is a chip of the quick settings now
-    if (GetSystemMetrics(SM_CMONITORS) > 1) actions[action_count++] = BUBBLE_SCREEN;
-    // The 화면 녹화 module: start (record_mode, or its choice menu) or stop, as its hotkey does.
-    if (g_cfg.module_record || recorder_running()) actions[action_count++] = BUBBLE_RECORD;
     bubble_front = front;
-    // 밥 주기: one meal from the account's stock (aimon_feed; also brings back a degenerated Aimon, docs/SPECIES.md 4.3)
-    actions[action_count++] = BUBBLE_FEED;
-    // 파일 보내기: a file to another device of the account, carried by her (aimon_parcel.c); only while she is shown here and signed in
-    if (parcel_can_send()) actions[action_count++] = BUBBLE_FILE;
-    // 클립보드 보내기 and 폰 찾기 (aimon_handoff.c): the clipboard to the phone; the phone rings while a phone of the account is online
-    if (handoff_clip_ready()) actions[action_count++] = BUBBLE_CLIP;
-    if (handoff_find_ready()) actions[action_count++] = BUBBLE_FIND;
-    // 메모: a short note or to-do (aimon_notes.c; the account's `notes`, a card beside her when its time comes); signed in only
-    if (notes_can_open()) actions[action_count++] = BUBBLE_NOTE;
-    // The web page: her level, stats, PvP, where she is, every device's menu (aimon_web_open).
+    {   // the buttons of 말풍선 구성 (자유 이동 is a chip of the quick settings, which it can hide too)
+        int kinds[BUBBLE_ITEMS], n, k;
+        BOOL off[BUBBLE_ITEMS];
+        n = bubble_layout(g_cfg.secretary_bubble, kinds, off, &quick_shown);
+        for (k = 0; k < n; ++k) {
+            if (!bubble_button_now(kinds[k], off[k], front)) continue;
+            if (kinds[k] == BUBBLE_ADD_PAGE) page_browser = front;
+            actions[action_count++] = kinds[k];
+        }
+    }
+    // The web page: her level, stats, PvP, where she is, every device's menu (aimon_web_open). Never hidden or moved.
     actions[action_count++] = BUBBLE_WEB;
     // Quit Aimon, as the tray's 종료 (her farewell first).
     actions[action_count++] = BUBBLE_QUIT;
@@ -4441,7 +4516,7 @@ static void bubble_redraw(void)
 
 // The items the keys walk: all of them, or, while a row's inline menu is open, its three buttons.
 static int nav_first(void) { return row_menu >= 0 ? rm_base() : 0; }
-static int nav_count(void) { return row_menu >= 0 ? 3 : row_count + QUICK_N + action_count; }
+static int nav_count(void) { return row_menu >= 0 ? 3 : row_count + quick_n() + action_count; }
 
 // A key moved the focus: the ring shows and the mouse's highlight gives way until the mouse moves again.
 static void focus_to(int item)
@@ -4471,7 +4546,7 @@ static int bubble_item_at(int x, int y)
         RECT box = action_rect(i);
         if (PtInRect(&box, p)) return act_base() + i;
     }
-    for (i = 0; i < QUICK_N; ++i) {
+    for (i = 0; i < quick_n(); ++i) {
         RECT box = quick_rect(i);
         if (PtInRect(&box, p)) return quick_base() + i;
     }
@@ -4513,7 +4588,7 @@ static int bubble_targets(const RECT *monitor, ClickTarget *out, int room)
             box[boxes++] = r;
         }
     }
-    for (i = 0; i < QUICK_N && boxes < 78; ++i) box[boxes++] = quick_rect(i);
+    for (i = 0; i < quick_n() && boxes < 78; ++i) box[boxes++] = quick_rect(i);
     for (i = 0; i < action_count && boxes < 79; ++i) box[boxes++] = action_rect(i);
     if (undo_until && boxes < 80) box[boxes++] = undo_rect();
     for (i = 0; i < boxes && n < room; ++i) {

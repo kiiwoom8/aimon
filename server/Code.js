@@ -1641,7 +1641,29 @@ function modules_(aid) {
    shift_tap) stay the PCs'. Her size is not here: each PC and phone keeps its own (Kim 2026-12-03: "set aimon's size
    change into the device's setting, rather than whole"); a PC's menu document carries it (`size: {now, cmd}`) and the
    page's 설정 → 이 PC runs its 크기 item, the phone's page sets it through the app. */
-var PET_DEFAULTS_ = { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0, lang: '', hidefs: 1, dodge: 1, aware: 1, night: 1, hungry: 0, theme: 'default' };   // a PC from before 2026-12-04 may still send `focus` (the removed 집중 length): petKeep_ drops it
+var PET_DEFAULTS_ = { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0, lang: '', hidefs: 1, dodge: 1, aware: 1, night: 1, hungry: 0, theme: 'default', bubble: '' };
+
+/* The bubble's layout (`bubble`, Kim 2026-12-05: "let user edit aimon's bubble chat except aimon menu and quit aimon"): what
+   the bubble beside her shows and in what order, the same on every PC and phone. Text: the items in order, comma-separated,
+   a hidden one written with a leading '-'; '' = the default (all of them, in BUBBLE_ITEMS_'s order). The buttons are
+   page (이 페이지 추가, PC), edit (바로가기 편집), screen (다음 화면, PC), record (화면 녹화), feed (밥 주기), file (파일 보내기),
+   clip (클립보드 보내기), find (폰 찾기, PC) and note (메모); quick is the quick settings row (자유 이동, 놀이, 크기), whose
+   place in the text does not matter. 아이몬 메뉴 and 아이몬 종료 are never in it: they are always the last two buttons. An
+   item the text leaves out shows after the listed ones, in this order (an item added later appears by itself). Only the
+   web page sets it (setPet); a PC mirrors it into [secretary] bubble and never writes it back (petKeep_ keeps it). The
+   parsers: secretary.c bubble_layout, PetBubble.layout, web.html bbParse. */
+var BUBBLE_ITEMS_ = ['page', 'edit', 'screen', 'record', 'feed', 'file', 'clip', 'find', 'note', 'quick'];
+function bubbleLayout_(v) {
+  var s = String(v == null ? '' : v).trim(), seen = {};
+  if (s === '') return '';
+  if (s.length > 200) throw new Error('invalid_argument: bad value for bubble');
+  return s.split(',').map(function (w) {
+    var tok = w.trim(), id = tok.charAt(0) === '-' ? tok.slice(1) : tok;
+    if (BUBBLE_ITEMS_.indexOf(id) < 0 || seen[id]) throw new Error('invalid_argument: bad value for bubble');
+    seen[id] = true;
+    return tok;
+  }).join(',');
+}   // a PC from before 2026-12-04 may still send `focus` (the removed 집중 length): petKeep_ drops it
 
 function petValue_(k, v) {
   if (k === 'roam' || k === 'play' || k === 'sound' || k === 'hidefs' || k === 'dodge' || k === 'aware' || k === 'night' || k === 'hungry') {
@@ -1652,6 +1674,8 @@ function petValue_(k, v) {
     if (n >= 0 && n <= (k === 'accent' ? 5 : 2) && String(v).trim() !== '') return n;
   } else if (k === 'theme') {   /* the bubble theme (THEMES_); a PC or phone that never heard of it sends nothing */
     if (THEMES_.indexOf(String(v)) >= 0) return String(v);
+  } else if (k === 'bubble') {   /* the bubble's layout (BUBBLE_ITEMS_): text, '' = the default */
+    if (typeof v === 'string') return bubbleLayout_(v);
   } else if (k === 'lang') {   /* the account's language (ko, en, ja); '' = not chosen: every client uses its own system language */
     if (v === '' || v === null) return '';
     if (langOk_(String(v))) return String(v);
@@ -1668,8 +1692,9 @@ function petKeep_(cur, val, aid) {
   if (!val || typeof val !== 'object' || Array.isArray(val)) return val;
   delete val.focus;   // the 집중 length, removed 2026-12-04: an older PC may still write it; nothing reads it
   if (val.lang === undefined && old.lang !== undefined) val.lang = old.lang;   /* a build from before the language leaves it out */
-  /* the keys of 2026-12-04 (hidefs, dodge, aware, night, hungry, theme): an older build leaves them out, the stored value stays */
-  ['hidefs', 'dodge', 'aware', 'night', 'hungry', 'theme'].forEach(function (k) {
+  /* the keys of 2026-12-04 (hidefs, dodge, aware, night, hungry, theme): an older build leaves them out, the stored value stays;
+     so does `bubble` (2026-12-05), which only the web page writes: a PC never sends it, a phone sends back the copy it read */
+  ['hidefs', 'dodge', 'aware', 'night', 'hungry', 'theme', 'bubble'].forEach(function (k) {
     if (val[k] === undefined && old[k] !== undefined) val[k] = old[k];
     else if (val[k] !== undefined) { try { val[k] = petValue_(k, val[k]); } catch (e) { if (old[k] !== undefined) val[k] = old[k]; else delete val[k]; } }
   });
@@ -1868,7 +1893,7 @@ var WEB_ = {
     return status_(s.a);
   },
 
-  /* changes pet settings (roam, play, sound, accent, tsize, hidefs, dodge, aware, night, hungry, theme; PET_DEFAULTS_); every PC and phone of the account follows within seconds.
+  /* changes pet settings (roam, play, sound, accent, tsize, hidefs, dodge, aware, night, hungry, theme, bubble; PET_DEFAULTS_); every PC and phone of the account follows within seconds.
      Only the keys sent change: the PCs' own keys in the document stay as they are. */
   setPet: function (token, a) {
     var s = webSession_(token), patch = a[0], clean = {};

@@ -216,6 +216,8 @@ typedef struct {
     int secretary_hungry;     // 배고픔 (`hungry_mood`; synced `hungry`, default 0): she looks hungry after a day without a meal (mood only)
     int secretary_theme;      // 말풍선 테마 (`theme`; synced, default 0): 0 default, 1 night sky, 2 cherry blossom, 3 mint, 4 mono (BUBBLE_THEMES; the account checks that it is bought)
     WCHAR secretary_share[384]; // this PC only: more screen-share windows for 전체 화면에서 숨기, `class:Name|title:text|...` (aimon_aware.c adds them to its own list)
+    WCHAR secretary_bubble[256]; // 말풍선 구성 (`bubble`): the bubble's items in order, '-' = hidden, empty = the default; the account's, set on the
+                                 // web page, mirrored here by zsync.c and never pushed (format: server/Code.js BUBBLE_ITEMS_; secretary.c bubble_layout)
     WCHAR secretary_image[MAX_PATH];
     WCHAR secretary_sprite_sheet[MAX_PATH]; // custom 4x4 atlas, empty with image for bundled Tailmon
     WCHAR secretary_extra[SECRETARY_EXTRA_SHEETS][MAX_PATH];

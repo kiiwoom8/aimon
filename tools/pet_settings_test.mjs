@@ -47,7 +47,7 @@ const page = (fn, ...args) => env.webApi(token, fn, args);   // the page's own e
 let checks = 0;
 const eq = (a, b, msg) => { assert.deepEqual(a, b, msg); checks++; };
 const ok = (cond, msg) => { assert.ok(cond, msg); checks++; };
-const NEW = { hidefs: 1, dodge: 1, aware: 1, night: 1, hungry: 0, theme: 'default' };   // the keys of 2026-12-04 and their defaults
+const NEW = { hidefs: 1, dodge: 1, aware: 1, night: 1, hungry: 0, theme: 'default', bubble: '' };   // the keys of 2026-12-04 and 12-05 and their defaults
 
 // no document yet: the defaults
 eq(web('status').petSettings, { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0, lang: '', ...NEW }, 'defaults');
@@ -220,6 +220,23 @@ eq(s.petSettings.theme, 'default', 'back to 기본');
   env.write_(env.docKey_(account, 'aimons'), { seq: 2, value: { active: 'a1', n: 1, list: [{ id: 'a1', line: 'nyamo', start: 2, bank: 0, since: 0, born: now - 30 * h, fedAt: now - h }] }, at: 1, by: 'test' });
   ok(!env.activePet_(account).hungry, 'a meal did not end it');
 }
+
+// the bubble's layout (2026-12-05): the items in order, '-' = hidden, '' = the default; only the web page writes it
+s = web('setPet', { bubble: 'edit,-feed,note,page,quick' });
+eq(s.petSettings.bubble, 'edit,-feed,note,page,quick', 'bubble set');
+s = web('setPet', { bubble: ' feed , -quick,record ' });
+eq(s.petSettings.bubble, 'feed,-quick,record', 'bubble not trimmed');
+for (const bad of ['web', 'quit', 'edit,edit', 'edit,-edit', 'edit,,feed', '-', 'Edit', 'edit;feed', 5, null, 'edit,'.repeat(60)])
+  ok(!page('setPet', { bubble: bad }).ok, 'accepted bubble ' + JSON.stringify(bad));
+eq(web('status').petSettings.bubble, 'feed,-quick,record', 'a refused layout changed it');
+env.API_.put(me, 'pet', { roam: 1, play: 1, smooth: 1, animate: -1 });   // a PC never sends it: the stored one stays
+eq(web('status').petSettings.bubble, 'feed,-quick,record', 'a PC wiped the layout');
+env.API_.put(me, 'pet', { roam: 1, play: 1, bubble: 'nope' });   // a bad copy from a device: the stored one stays
+eq(web('status').petSettings.bubble, 'feed,-quick,record', 'a bad device copy replaced the layout');
+env.API_.put(me, 'pet', { roam: 1, play: 1, bubble: 'note,feed' });   // a phone sends back the copy it read
+eq(web('status').petSettings.bubble, 'note,feed', 'a device copy was not kept');
+s = web('setPet', { bubble: '' });
+eq(s.petSettings.bubble, '', 'back to the default');
 
 console.log('pet settings test: ' + checks + ' checks passed');
 

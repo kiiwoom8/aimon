@@ -105,6 +105,8 @@ typedef struct {
     BOOL mod_seeded, mod_ok;
     WCHAR city[48];          // the account's weather_city (UTF-16) when it has one
     BOOL city_have;
+    WCHAR bubble[256];       // the account's 말풍선 구성 (`bubble` of the pet document, UTF-16) when it has one, "" included
+    BOOL bubble_have;
     BOOL seeded, ok;
     char key[ZSYNC_KEY_MAX];
     char account[48];
@@ -861,6 +863,19 @@ static DWORD WINAPI zsync_worker(LPVOID param)
         if (body.failed || !(resp = aimon_post(body.p, j->why, sizeof(j->why)))) goto done;
         if (!(v = zresult(resp, j->why, sizeof(j->why)))) goto done;
         v = jfind(v, "value");
+        {   // 말풍선 구성: a text only the web page sets, mirrored into [secretary] bubble and never pushed (the server keeps
+            // it when this PC's put leaves it out); "" (the default again) is mirrored too
+            const char *f = v && *v == '{' ? jfind(v, "bubble") : NULL;
+            Buf bb = {0};
+            j->bubble[0] = 0;
+            j->bubble_have = FALSE;
+            if (f && *f == '"' && jstr(f, &bb) && bb.p && bb.len < 250 &&
+                MultiByteToWideChar(CP_UTF8, 0, bb.p, -1, j->bubble, 256) > 0) {
+                j->bubble[255] = 0;
+                j->bubble_have = TRUE;
+            }
+            free(bb.p);
+        }
         for (i = 0; i < PET_KEYS; ++i) {
             const char *f = v && *v == '{' ? jfind(v, pet_key[i]) : NULL;
             remote_pet.v[i] = f ? pet_value(f, i) : PET_UNSET;
@@ -1110,6 +1125,9 @@ void zsync_on_done(LPARAM lp)
                 for (i = 0; i < PET_KEYS; ++i)
                     if (j->pet_merged.v[i] != pet_now.v[i] && (i == PK_LANG ? secretary_save_lang(j->pet_merged.v[i]) : secretary_save_flag(pet_wkey[i], j->pet_merged.v[i])))
                         ++changed;
+                if (j->bubble_have && wcscmp(j->bubble, g_cfg.secretary_bubble) != 0 &&
+                    config_save_value(L"secretary", L"bubble", j->bubble))
+                    ++changed;
                 if (changed) {
                     app_log(L"zsync: %d pet setting(s) from the Aimon account", changed);
                     app_config_written();   // reloads; zsync_config_changed sees g_applying

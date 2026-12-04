@@ -2110,6 +2110,9 @@ public class TailmonService extends Service {
     private final PetBubble.Host bubbleHost = new PetBubble.Host() {
         @Override public String weatherLine() { return agWeatherLine; }
 
+        /** 말풍선 구성: the account's `bubble` (only the web page sets it; putPet sends back the copy it read) */
+        @Override public String layout() { return Account.pet(TailmonService.this).optString("bubble", ""); }
+
         @Override public boolean roaming() { return TailmonService.this.roaming(); }
 
         @Override public boolean playing() { return TailmonService.this.playing(); }

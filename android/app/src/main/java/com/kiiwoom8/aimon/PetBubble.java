@@ -62,7 +62,8 @@ import java.util.Locale;
    바로가기 편집 the accent button while the list is empty; a dot that breathes beside 녹화 중지). Touch: a ripple, the
    item sinks a little while pressed, a haptic tick on the tap. It pops out of the tail with a little overshoot (200 ms)
    and shrinks back into it (130 ms), the PC's curves. Items in the PC's order: 바로가기 편집, 화면 녹화 / 녹화 중지
-   (while the 화면 녹화 module is on), 밥 주기, 아이몬 메뉴, 아이몬 종료 (집중 and 아이몬 계정 left 2026-12-04). The PC's 이 페이지 추가 is Share -> 아이몬 on
+   (while the 화면 녹화 module is on), 밥 주기, 아이몬 메뉴, 아이몬 종료 (집중 and 아이몬 계정 left 2026-12-04); 말풍선 구성 (the
+   account's `bubble`, kinds / layoutOrder) reorders and hides them and the quick settings, all but the last two. The PC's 이 페이지 추가 is Share -> 아이몬 on
    the phone (ShareActivity); 다음 화면 needs a second monitor; the PC footer (Tab / Enter / Esc keycaps) is
    keyboard-only. PC로 보내기 left 2026-12-03 (Kim: "remove pc로 보내기 and 모바일로 보내기 from bubble chat").
    Kim 2026-12-04 ("implement all"), the PC's extras: rows listed pinned first (the `slots`
@@ -99,6 +100,7 @@ final class PetBubble {
         void edit(int slot);            // 편집: the web editor at that shortcut
         void shown(boolean open);       // the bubble opened / closed: she holds still while it is open
         String weatherLine();           // 날씨 기분: "서울 · 맑음 12°" for the header, "" = none
+        String layout();                // 말풍선 구성: the account's `bubble` (the pet document), "" = the default (layoutOrder)
     }
 
     // secretary.c's geometry, in dp
@@ -702,10 +704,9 @@ final class PetBubble {
         dp.topMargin = px(9);
         dp.leftMargin = dp.rightMargin = px(6);
         card.addView(divider, dp);
-        buildQuick();
-
-        boolean recordShown = host.recordOn() || host.recording();
-        int[] kinds = kinds(recordShown, host.clipOn());
+        boolean[] quick = {true};
+        int[] kinds = kinds(host.layout(), host.recordOn(), host.recording(), host.clipOn(), quick);
+        if (quick[0]) buildQuick();   // 말풍선 구성 can hide the quick settings
         LinearLayout line = null;
         int half = (ITEM_W - 6) / 2;
         for (int i = 0; i < kinds.length; i++) {
@@ -1036,14 +1037,49 @@ final class PetBubble {
 
     /** the items in the PC's order (secretary.c open_bubble): 화면 녹화 and 클립보드 보내기 only while their modules are on.
      *  The PC's 폰 찾기 item is PC-only: it rings this phone, so the phone has nothing to press (Handoff.startFind). */
-    private static int[] kinds(boolean record, boolean clip) {
+    /* 말풍선 구성 (Kim 2026-12-05: "let user edit aimon's bubble chat except aimon menu and quit aimon"): the account's `bubble`,
+       set on the web page (설정 → 말풍선 구성; server/Code.js BUBBLE_ITEMS_ has the format; secretary.c bubble_layout is the PC's
+       parser, web.html bbParse the page's). The buttons in its order, a hidden one ('-') left out, one it does not list after
+       the listed ones in the default order; `quick` is the quick settings row. page (이 페이지 추가), screen (다음 화면) and
+       find (폰 찾기) are the PC's. 아이몬 메뉴 and 아이몬 종료 are not in it: always the last two, so the bubble keeps a way to
+       the editor and a way out. A hidden 화면 녹화 still shows while a recording runs (녹화 중지), as on the PC. */
+    static final String[] ITEMS = {"page", "edit", "screen", "record", "feed", "file", "clip", "find", "note", "quick"};
+
+    /** every item of ITEMS in the layout's order; hidden gets the ones written with '-'. Unknown words and repeats are skipped. */
+    static List<String> layoutOrder(String text, java.util.Set<String> hidden) {
+        java.util.LinkedHashSet<String> order = new java.util.LinkedHashSet<>();
+        List<String> known = java.util.Arrays.asList(ITEMS);
+        if (text != null) {
+            for (String word : text.split(",")) {
+                String tok = word.trim();
+                boolean minus = tok.startsWith("-");
+                String id = (minus ? tok.substring(1) : tok).trim().toLowerCase(Locale.ROOT);
+                if (!known.contains(id) || order.contains(id)) continue;
+                order.add(id);
+                if (minus) hidden.add(id);
+            }
+        }
+        order.addAll(known);   // the ones it does not list, in the default order (a set keeps the first place)
+        return new ArrayList<>(order);
+    }
+
+    /** the buttons of this bubble in order, 아이몬 메뉴 and 아이몬 종료 last; quick[0]: the quick settings row shows */
+    private static int[] kinds(String layout, boolean record, boolean recording, boolean clip, boolean[] quick) {
+        java.util.Set<String> hidden = new java.util.HashSet<>();
         ArrayList<Integer> k = new ArrayList<>();
-        k.add(EDIT);
-        if (record) k.add(RECORD);
-        k.add(FEED);
-        k.add(PARCEL);
-        if (clip) k.add(CLIP);
-        k.add(NOTE);
+        for (String id : layoutOrder(layout, hidden)) {
+            boolean on = !hidden.contains(id);
+            switch (id) {
+                case "edit": if (on) k.add(EDIT); break;
+                case "record": if ((on && record) || recording) k.add(RECORD); break;
+                case "feed": if (on) k.add(FEED); break;
+                case "file": if (on) k.add(PARCEL); break;
+                case "clip": if (on && clip) k.add(CLIP); break;
+                case "note": if (on) k.add(NOTE); break;
+                case "quick": quick[0] = on; break;
+                default: break;   // page, screen, find: the PC's
+            }
+        }
         k.add(WEB);
         k.add(EXIT);
         int[] out = new int[k.size()];

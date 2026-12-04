@@ -574,6 +574,7 @@ void config_set_defaults(Config *c)
     c->secretary_hungry = 0;
     c->secretary_theme = 0;
     c->secretary_share[0] = 0;
+    c->secretary_bubble[0] = 0;
     c->secretary_cross_device = 1;
 
     parse_hotkey(L"Alt+F", &c->hint_hotkey);
@@ -999,6 +1000,14 @@ static void process_secretary(Config *c, int line, const WCHAR *key, WCHAR *val)
     }
     if (_wcsicmp(key, L"share_windows") == 0) {
         lstrcpynW(c->secretary_share, val, (int)(sizeof(c->secretary_share) / sizeof(WCHAR)));
+        return;
+    }
+    if (_wcsicmp(key, L"bubble") == 0) {   // 말풍선 구성: secretary.c bubble_layout reads it (unknown items are skipped there)
+        if (wcslen(val) >= sizeof(c->secretary_bubble) / sizeof(WCHAR))
+            warn_add(line, L"[secretary] bubble is too long (%d characters at most); kept the old value",
+                     (int)(sizeof(c->secretary_bubble) / sizeof(WCHAR)) - 1);
+        else
+            wcscpy(c->secretary_bubble, val);
         return;
     }
     if (_wcsicmp(key, L"accent") == 0 || _wcsicmp(key, L"text_size") == 0) {
@@ -2040,6 +2049,11 @@ static void build_default_ini(WCHAR *buf, size_t cch)
             L"; yawn and nap more from midnight to 5 am (night_tint), look hungry after a day without a meal (hungry_mood, 0 = off), and\r\n"
             L"; the bubble theme (theme: 0 default, 1 night sky, 2 cherry blossom, 3 mint, 4 mono; the others are bought in the shop).\r\n"
             L"hide_fullscreen = 1\r\ndodge_caret = 1\r\naware = 1\r\nnight_tint = 1\r\nhungry_mood = 0\r\ntheme = 0\r\n"
+            L"; What the bubble shows, in order: set on Aimon menu -> settings -> bubble layout and copied here from your Aimon\r\n"
+            L"; account (a value typed here is replaced by the account's). The items, separated by commas, a leading - hiding one:\r\n"
+            L"; page, edit, screen, record, feed, file, clip, find, note, and quick (the quick settings). Empty = all of them.\r\n"
+            L"; Aimon menu and Quit Aimon always end the bubble.\r\n"
+            L"bubble =\r\n"
             L"; This PC only: more windows that mean a screen is being shared, class:WindowClassName or title:text, separated by |.\r\n"
             L"share_windows =\r\n"
                         L"; Numbered shortcuts 1 to 30 as label | claude or label | https://address, e.g. 10 = Docs | https://...\r\n"
