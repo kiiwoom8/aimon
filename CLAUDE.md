@@ -60,6 +60,10 @@ Rules that past bugs keep coming back to:
   Apps Script page (`google.script.run`); `tools/deploy_server.sh` deploys the API, then the page (`tools/deploy_web.sh`).
   It shows only the options of the device it runs on (`PHONE`; Kim 2026-12-03). App icons (launcher, `vim.ico`, web)
   come from the ChatGPT picture `assets/icon/aimon-icon.png` through `tools/aimon_icons.py` (`make icon`).
+- The API is on the VM since 2026-12-04 (`web/api/aimon-api.mjs` runs `server/*.js` over a durable store; `proxy` mode forwards to Apps
+  Script, `local` serves the store; docs/SERVER.md "The API on the VM"): clients use `https://aimon-132-145-120-208.sslip.io/api`, only the
+  Google sign-in page stays on Apps Script. Server code stays Apps Script style and sleep-free in its waits; `tools/api_cutover.py`
+  moves the data and back; `node tools/api_vm_test.mjs` is part of the release tests.
 - Push = live on both platforms: the phone and (since 2026-12-03) the PC update themselves from the release
   (`update.c` silent update every hour: the release's `Aimon.exe.sha256`, newer commit only, installed when idle).
   The PC's update panel is the web page's 설정 → 이 PC (build, last check, 업데이트 확인), as 설정 → 이 폰 is the phone's.

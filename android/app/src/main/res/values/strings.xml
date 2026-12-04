@@ -7,7 +7,7 @@
     <string name="summon_name">Summon Aimon</string>
     <string name="home_widget_description">Aimon: tap to summon her to this phone</string>
     <string name="home_widget_summon">Summon to this phone</string>
-    <string name="api_url" translatable="false">https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec</string>
+    <string name="api_url" translatable="false">https://aimon-132-145-120-208.sslip.io/api</string>
     <!-- the web page on its own host (the Oracle VM, docs/SERVER.md "The web page"); the app shows it -->
     <string name="web_url" translatable="false">https://aimon-132-145-120-208.sslip.io/</string>
 </resources>

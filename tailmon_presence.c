@@ -2053,6 +2053,7 @@ void tailmon_presence_on_done(LPARAM lp)
         }
         if (g_sum_at && (r->kind == TP_RES_SUMMON || r->kind == TP_RES_CLAIM)) {   // the widget says why
             summon_fail(strstr(r->why, "offline") ? TX(T_PR_OFFLINE) :
+                        strstr(r->why, "moved:") ? TX(T_PR_MOVED) :   // Apps Script is frozen for the move to the VM: no sign-out, the next call retries
                         strstr(r->why, "auth:") || strstr(r->why, "login:") ? TX(T_PR_NEED_LOGIN) :
                         TX(T_PR_NO_CONNECT));
         }

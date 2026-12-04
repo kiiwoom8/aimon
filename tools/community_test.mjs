@@ -24,6 +24,7 @@ const env = vm.createContext({
     releaseLock() { assert.equal(locked, true); locked = false; }
   }) },
   CacheService: { getScriptCache: () => ({
+    get: k => cache.get(k) ?? null, put: (k, v) => cache.set(k, v), remove: k => cache.delete(k),   // webApi reads the `moved` flag through the cache
     getAll: keys => Object.fromEntries(keys.filter(k => cache.has(k)).map(k => [k, cache.get(k)])),
     putAll: values => Object.entries(values).forEach(([k, v]) => cache.set(k, v))
   }) },

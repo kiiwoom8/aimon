@@ -10,7 +10,9 @@ only static files, and the server must keep accounts, count exp and long-poll; A
 no machine to run.
 
 - Address (one deployment, moved to each new version, so clients never change):
-  `https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec`
+  `https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec`.
+  **The clients' address is the VM's `https://aimon-132-145-120-208.sslip.io/api`** (section "The API on the VM"): the same calls,
+  answered by the same files; the Apps Script address is the VM's upstream until the cutover, and answers `moved:` after it.
 - Access: anyone, anonymous (the owner approved making it public on 2026-11-30); every call except `hello` and the
   sign-in calls needs a device key of a Google-signed account (a key of an older unsigned account may only call
   `whoami` and `forget`, and signs in to keep its pet). It runs as the owner, uses only Script Properties, the script
@@ -779,6 +781,91 @@ device of an account to another, and the pet carries it there. Code: `server/Par
 - **Tests:** `tools/parcel_test.mjs` (the server code offline: tickets, carried and not, offline receiver, who may do what, names,
   limits, expiry) and `tools/parcel_vm_test.py` (the VM service over HTTP: tickets, exact size, once, download headers, delete,
   limits, sweep); both run in `release.yml`.
+
+## The API on the VM (since 2026-12-04)
+
+Apps Script keeps every account document in Script Properties. Its limits (developers.google.com/apps-script/guides/services/quotas):
+500 KB for the whole store, 9 KB a value, 50,000 property reads and writes a day on a consumer account: a few hundred users fill
+it. So the API moves to the Oracle VM, with the same code: **`web/api/aimon-api.mjs`** (Node 18, standard library only) runs the
+server files (`server/*.js`, never `secret.js`) in a `node:vm` context, as the offline tests do, over a durable store. The clients'
+address is `https://aimon-132-145-120-208.sslip.io/api` (`A.API_URL`; PC `AIMON_HOST`/`AIMON_PATH`, phone `api_url`, the web
+page's `window.AIMON_API`, `web/aimon-ops.py`, `web/social.py`, `tools/server_test.py`, `server-login`, `server-monitor`). The
+Google sign-in page stays an Apps Script project (`LOGIN_URL`), so the clients still open `script.google.com` to sign in.
+
+- **Files.** `web/api/aimon-api.mjs` (HTTP, modes, long polls, signed host calls), `store.mjs` (the store), `gas-env.mjs` (the Apps
+  Script services the server files call), `web/aimon-api.service` (systemd: `MemoryMax=160M`, `ProtectSystem=strict`, own
+  `StateDirectory`), `web/Caddyfile` (`/api` -> `127.0.0.1:8791`, bodies up to 1 MB). `tools/deploy_web.sh` installs it (program,
+  `server/*.js` into `/opt/aimon/server`, unit, secrets) and restarts it only when something changed; `web/vm_setup.sh` does the same on
+  a new VM. `ping`: `GET /api/ping` -> `{"ok":true,"mode":...}`.
+- **Secrets.** `/etc/aimon/api-secret.js` (mode 600): `LOGIN_SECRET`, `ADMIN_HASHES`, `BACKUP_SECRET`, `CONTACT_EMAIL`, the same text
+  `tools/deploy_server.sh` builds for `server/secret.js`. The deploy writes it to `~/.config/aimon/api-secret.js` and
+  `deploy_web.sh` copies it (like the backup secret). Without it the service is not installed.
+- **Modes**, in `/etc/aimon/api-mode` (`proxy` or `local`; anything else reads as `proxy`):
+  - `proxy` (the first deploy): every request goes unchanged (same body, `text/plain`) to the Apps Script address, its 302 followed
+    like the clients do, the answer returned (upstream trouble: HTTP 502 with `{"ok":false,"error":"internal: ..."}`). Clients can
+    move to the VM address before any data moves.
+  - `local`: served from the store. The store is empty until the cutover loads it.
+  The mode file is written only by the signed `apiMode` call (below), never by a deploy (`deploy_web.sh` makes it `proxy` once).
+- **Answers.** `POST /api` takes the body of Apps Script's `doPost` and answers its text (`application/json`, CORS `*`; the sign-in
+  page posts from `script.google.com`); `GET /api?hello=1` and `?ln=` (the sign-in page's fallback link) as `doGet`; any other GET
+  redirects to the web page. Body at most 1 MB (64 KB except a load), a bucket of 150 requests per IP refilled at 40 a second
+  (429 `busy:`), keep-alive 65 s. One server call runs at a time (the code is synchronous), so the script lock is a no-op.
+- **Store** (`/var/lib/aimon-api`, mode 700): Script Properties as a Map in memory (9 KB a value kept, the 500 KB cap dropped),
+  `log.jsonl` (one JSON line per write; a `setProperties` batch is one line, so a commit is atomic; `deleteAllOthers` is one
+  `replace` line) and `snapshot.json`. Every line is written as the server code writes; **one fsync after each server call, before the
+  answer leaves**, so an answered write is on disk (fewer fsyncs than one per property; the bytes a client saw acknowledged are the
+  same). The log is folded into the snapshot (temp file, fsync, rename, then the log is emptied) past 8 MB, at start and on
+  SIGTERM. Recovery: snapshot, then the log; a torn last line is ignored and cut off; a corrupt line anywhere else stops the start
+  (restore from a backup). A crash between the rename and the emptying is harmless (the lines are absolute, so replaying them over
+  the new snapshot gives the same state). The CacheService is a TTL map in memory: sign-ins in progress, rate counters and the "online"
+  marks are lost on a restart, as Apps Script may lose them any time.
+- **Long polls.** `wait` and `loginPoll` sleep in a loop in Apps Script. Here the host runs the call with a wait of 0 (the "nothing
+  yet" answer comes at once) and waits itself for a change of that account's change number (`q:<account>`, property or cache) or of
+  the sign-in's cache entry, at most the time left (re-checked every 10 s), then asks again: the same answers, no thread blocked;
+  a write wakes only the waiters of its account. `Utilities.sleep` is a counted no-op (the test asserts none happens). Limits: 20,000
+  waiters, 400 per IP; on shutdown every waiter is answered at once.
+- **Host calls**, signed with `BACKUP_SECRET` like `server/Ops.js` (HMAC-SHA-256 over the lines joined by `\n`, valid 5 minutes, once),
+  answered in both modes: `apiStatus [ts, sig]` (`{mode, keys, accounts, digest, loaded, logBytes, waiters, ...}`; the digest is the
+  SHA-256 over the keys sorted by UTF-8 bytes of `key NUL value LF`), `storeLoad [ts, propsJson, sig]` (replaces the store; only in
+  `proxy` mode, never a live store; drops `moved`; clears the cache; lines `storeLoad, ts, sha256(propsJson)`),
+  `apiMode [ts, mode, force, sig]` (`local` is refused until a `storeLoad` was made, unless `force`; lines `apiMode, ts, mode, 0|1`).
+  The server code has the matching signed calls on both Apps Script and the VM (Ops.js "the move"): `moved [ts, url, sig]`,
+  `propsDump [ts, sig]` (every property but `moved`) and `propsLoad [ts, propsJson, sig]` (refused unless frozen; replaces every
+  property but `moved` in one write).
+- **Frozen server.** Script Property `moved` (an address) makes every call but the signed `backupDump`, `backupRestore`,
+  `opsStatus`, `propsDump`, `propsLoad`, `moved` answer `{"ok":false,"error":"moved: <address>"}` (`doPost`, `webApi`, which the old
+  Apps Script page calls directly, and a GET except `?hello=1`). The flag is read through the cache (one cache read a call).
+  Clients: PC and phone treat `moved:` as a failed call with a kind message (no sign-out; only `auth:` signs out), try again
+  and, being old builds, update themselves (PC hourly, phone every 15 minutes on Wi-Fi) to the new address.
+- **Backups** (`web/aimon-ops.py`): the daily signed dump goes through the same API (`backupDump`) in either mode, and each backup now
+  also copies `snapshot.json` + `log.jsonl` as `/var/backups/aimon/api-store/aimon-api-<date>.tar.gz` (14 kept; the pair is read again
+  if the snapshot was replaced meanwhile). Restore of a store: stop `aimon-api`, untar into `/var/lib/aimon-api`, start it.
+- **Synthetic monitor** (`aimon-ops.py health`, every 5 minutes): an API round trip (`hello` through the public address) and a relay
+  round trip (`send`, then `wait` on a throwaway random 64-hex channel through `/relay`), both with their latency in
+  `/var/lib/aimon/status.json` (`synthetic`). Alerts: the API failed 3 runs in a row, or the relay round trip failed or took over
+  2 s: `health: ALERT ...` in the log (journal), `synthetic.alert` in the status (also pushed to the admin view), `probes.ok: false`
+  in the public `/status.json`, which `server-monitor/Code.js` (probe `synthetic`) mails on like the other probes (needs a `clasp
+  push` of that folder).
+- **Deploy, proxy mode (the first time).** `tools/deploy_server.sh` (tests, Apps Script with the `moved` code, `api-secret.js`, then
+  `deploy_web.sh`: Caddy, `aimon-api`, `/api/ping`; its last test goes through `/api`). Clients with the new address work at once
+  through the proxy. Check: `curl https://aimon-132-145-120-208.sslip.io/api/ping` says `"mode":"proxy"`.
+- **Cutover**, when every client build with the new address is out (`tools/api_cutover.py`, `~/.config/aimon/backup-secret`):
+  `python -X utf8 tools/api_cutover.py status`, then `... cutover`. Steps: freeze Apps Script (`moved`), wait 4 s, `propsDump` (saved
+  to `~/.config/aimon/api-cutover-dump-<time>.json`, mode 600, keep it), `storeLoad` on the VM, compare key count and digest, `apiMode
+  local`, check `hello` and that every account is there. A failure before the switch lifts the freeze again and changes nothing.
+  Apps Script keeps answering `?hello=1` and the signed calls (the VM's backups, `propsDump`) after the move.
+- **Rollback** (`... rollback`): freezes the VM (`moved`, address = Apps Script), dumps it, loads it into Apps Script (`propsLoad`:
+  writes made on the VM since the cutover come back), checks it, switches the VM to `proxy`, unfreezes Apps Script. It needs the store
+  to fit Apps Script (600,000 characters of JSON, 500 KB of properties): later on only a forward fix is possible. By hand, if the
+  tool is gone: `moved` with an empty address on Apps Script lifts its freeze (its data is the state at the cutover), `apiMode proxy` on
+  the VM (writes made on the VM are then not in Apps Script; keep the VM's `snapshot.json` + `log.jsonl`).
+- **Not covered / risks.** One VM, one disk: the backups are on it too (copy `/var/backups/aimon` off the VM by hand). The in-memory
+  cache and rate counters reset on a restart; a restart is a second or two (a deploy that changes the API restarts it).
+- **Tests.** `node tools/api_vm_test.mjs` (release.yml, `deploy_server.sh`): the answers of a scenario of ~40 device and web calls equal the
+  in-memory server's; SIGKILL, torn and corrupt log, compaction, the crash between rename and truncate; 100 long polls (answered
+  within a second of their write, only the writer's account wakes, the event loop stays free); proxy mode against a local stand-in with a
+  302; the limits, the signed host calls; the cutover and rollback end to end against a stand-in Apps Script and the service.
+  `tools/server_test.py URL` runs the live checks against any address, e.g. a local service with test secrets.
 
 ## Limits and the formal service
 

@@ -10,6 +10,17 @@ aimon-132-145-120-208.sslip.io {
 			flush_interval -1
 		}
 	}
+	# the API (web/api/aimon-api.mjs, docs/SERVER.md "The API on the VM"): the same POST body and answer as Apps Script's web
+	# app, from the server files on this host; a long poll waits up to 25 s. Requests are at most 1 MB (a move's load).
+	@api path /api /api/*
+	handle @api {
+		request_body {
+			max_size 1100KB
+		}
+		reverse_proxy 127.0.0.1:8791 {
+			flush_interval -1
+		}
+	}
 	# the status page's /status.json: the public summary web/aimon-ops.py writes (times and up/down, no account data)
 	handle /status.json {
 		root * /var/lib/aimon-public
@@ -56,6 +67,6 @@ aimon-132-145-120-208.sslip.io {
 	}
 	@page path / /index.html /status.html /status.json /welcome /welcome/ /welcome/en.html /welcome/ja.html
 	header @page Cache-Control "no-cache"
-	@assets not path / /index.html /status.html /status.json /welcome /welcome/ /welcome/en.html /welcome/ja.html /relay/* /agenda/* /social/* /parcel/*
+	@assets not path / /index.html /status.html /status.json /welcome /welcome/ /welcome/en.html /welcome/ja.html /api /api/* /relay/* /agenda/* /social/* /parcel/*
 	header @assets Cache-Control "public, max-age=86400"
 }

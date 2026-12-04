@@ -100,6 +100,7 @@ final class Account {
         if (text.startsWith("login:")) return Tx.t("A_LOGIN");
         if (text.startsWith("not_found:")) return Tx.t("A_EXPIRED");
         if (text.startsWith("busy:")) return Tx.t("A_BUSY");
+        if (text.startsWith("moved:")) return Tx.t("A_MOVED");   // a build that still knows only the frozen Apps Script address: no sign-out, it retries and self-updates
         if (text.startsWith("auth:")) return Tx.t("A_AUTH");
         return Tx.t("A_NET");
     }

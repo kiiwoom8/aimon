@@ -43,7 +43,7 @@ HOST = "127.0.0.1"
 PORT = 8789
 ROOT = os.environ.get("AIMON_SOCIAL_ROOT", "/var/lib/aimon-social")
 SECRET_FILE = os.environ.get("AIMON_SECRET_FILE", "/etc/aimon/backup-secret")
-API = os.environ.get("AIMON_API", "https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec")
+API = os.environ.get("AIMON_API", "https://aimon-132-145-120-208.sslip.io/api")
 SYNC_EVERY = float(os.environ.get("AIMON_SOCIAL_SYNC", "600"))
 SYNC_GRACE = float(os.environ.get("AIMON_SOCIAL_GRACE", "1800"))   # a folder younger than this is never removed by a sync
 

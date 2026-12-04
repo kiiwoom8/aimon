@@ -21,14 +21,14 @@
  */
 
 var CFG = {
-  API: 'https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec',
+  API: 'https://aimon-132-145-120-208.sslip.io/api',   // the VM's API (web/api/aimon-api.mjs); GET ?hello=1 is answered in both modes
   WEB: 'https://aimon-132-145-120-208.sslip.io/',
   EVERY_MIN: 5,
   FAILS_TO_DOWN: 2,
   MAIL_GAP_MS: 30 * 60000,
   MAX_MAILS_PER_DAY: 12,
   BACKUP_MAX_AGE_S: 36 * 3600,
-  NAMES: { api: 'API (Apps Script)', web: '웹 페이지', relay: '릴레이', backup: '백업' }
+  NAMES: { api: 'API', web: '웹 페이지', relay: '릴레이', backup: '백업', synthetic: 'API·릴레이 왕복' }
 };
 
 /* ------------------------------------------------------------------ pure logic (tools/monitor_test.mjs) */
@@ -82,11 +82,13 @@ function probes_() {
   r = fetch_(CFG.WEB + 'relay/ping');
   out.relay = !!r && r.getResponseCode() === 200 && /"ok"\s*:\s*true/.test(r.getContentText());
   out.backup = null;   // unknown unless the VM wrote status.json
+  out.synthetic = null;
   r = fetch_(CFG.WEB + 'status.json');
   if (r && r.getResponseCode() === 200) {
     try {
       var j = JSON.parse(r.getContentText());
       if (j && j.backup && Number(j.backup.last) > 0) out.backup = (Date.now() / 1000 - Number(j.backup.last)) <= CFG.BACKUP_MAX_AGE_S && j.backup.ok !== false;
+      if (j && j.probes) out.synthetic = j.probes.ok !== false;   // the VM's synthetic API and relay round trips (web/aimon-ops.py)
     } catch (e) { /* unreadable: unknown */ }
   }
   return out;

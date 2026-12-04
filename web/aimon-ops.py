@@ -5,14 +5,16 @@ standard library only. Run by the systemd timers web/aimon-backup.timer and web/
 /opt/aimon/aimon-ops.py by web/vm_setup.sh and tools/deploy_web.sh.
 
     aimon-ops.py backup                      one backup now (daily file; also the week's file; rotation)
-    aimon-ops.py health                      check API, web page and relay (3 tries each), log failures, write status
+    aimon-ops.py health                      check API, web page and relay (3 tries each), the synthetic API and relay
+                                             round trips; log failures and alerts, write status
     aimon-ops.py status                      print the status file
     aimon-ops.py restore --list              the backups on disk
     aimon-ops.py restore FILE                DRY RUN: what the file holds and how it differs from the live server
     aimon-ops.py restore FILE --account ID [--apply]    one account (a dry run unless --apply)
     aimon-ops.py restore FILE --all [--apply]           every account in the file
 
-The server (Apps Script) stays the authority. Backup, restore and status calls are signed with the secret in
+The API is the VM's own (web/api/aimon-api.mjs: `local` mode serves its store, `proxy` mode forwards to Apps Script, which
+then stays the authority); a backup also keeps the store's snapshot and log (/var/lib/aimon-api) as api-store/*.tar.gz. Backup, restore and status calls are signed with the secret in
 /etc/aimon/backup-secret (HMAC-SHA256; the same secret is BACKUP_SECRET in the server's secret.js). There is no alert
 channel: failures go to the log and the status file, and the status is pushed to the server so the web page's admin
 view shows it. A restore first saves a fresh backup of the live server as pre-restore-*.json.gz.
@@ -22,16 +24,23 @@ import gzip
 import hashlib
 import hmac
 import json
+import io
 import os
+import secrets as _secrets
 import shutil
 import sys
+import tarfile
 import time
 import urllib.request
 from datetime import datetime, timezone
 
-API = os.environ.get("AIMON_API", "https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec")
+API = os.environ.get("AIMON_API", "https://aimon-132-145-120-208.sslip.io/api")
 PAGE = os.environ.get("AIMON_PAGE", "https://aimon-132-145-120-208.sslip.io/")
 RELAY = os.environ.get("AIMON_RELAY", "http://127.0.0.1:8787/relay/ping")
+RELAY_BASE = os.environ.get("AIMON_RELAY_BASE") or RELAY.rsplit("/", 1)[0]   # .../relay: send and wait of the synthetic probe
+API_STORE = os.environ.get("AIMON_API_DATA", "/var/lib/aimon-api")           # the API's snapshot and log (web/api/store.mjs)
+API_ALERT_FAILS = 3        # consecutive health runs whose API round trip failed
+RELAY_ALERT_MS = int(os.environ.get("AIMON_RELAY_ALERT_MS", "2000"))   # a relay send + wait slower than this alerts
 SECRET_FILE = os.environ.get("AIMON_SECRET_FILE", "/etc/aimon/backup-secret")
 BACKUPS = os.environ.get("AIMON_BACKUPS", "/var/backups/aimon")
 STATE = os.environ.get("AIMON_STATE", "/var/lib/aimon")
@@ -139,8 +148,11 @@ def public_status(st: dict) -> dict:
     file names, counts, errors or account data."""
     b = st.get("backup") or {}
     last = b.get("at") if b.get("ok") else b.get("lastOk")
-    return {"checked": int(st.get("at") or now_ms()) // 1000,
-            "backup": {"last": int(last or 0) // 1000, "ok": bool(b.get("ok")) if b else None}}
+    out = {"checked": int(st.get("at") or now_ms()) // 1000,
+           "backup": {"last": int(last or 0) // 1000, "ok": bool(b.get("ok")) if b else None}}
+    if st.get("synthetic"):   # the synthetic round trips: only whether any alerts (server-monitor/Code.js mails on it)
+        out["probes"] = {"ok": not st["synthetic"].get("alert")}
+    return out
 
 
 def save_public(st: dict) -> None:
@@ -189,6 +201,56 @@ def fetch_dump() -> dict:
     return dump
 
 
+def backup_api_store(st: dict) -> None:
+    """The API's snapshot and log as one tar.gz a day (14 kept). A consistent pair: the snapshot is replaced by a rename when the
+    service folds its log in, so the pair is read again until the snapshot did not change meanwhile; a torn last log line is
+    ignored by the service's recovery. Nothing to do while the store is empty (proxy mode)."""
+    snap, logf = os.path.join(API_STORE, "snapshot.json"), os.path.join(API_STORE, "log.jsonl")
+    if not os.path.isdir(API_STORE):
+        return
+    try:
+        for _ in range(6):
+            def sig():
+                try:
+                    x = os.stat(snap)
+                    return (x.st_ino, x.st_mtime_ns, x.st_size)
+                except OSError:
+                    return None
+            before = sig()
+            data = {}
+            for path in (snap, logf):
+                try:
+                    with open(path, "rb") as f:
+                        data[os.path.basename(path)] = f.read()
+                except FileNotFoundError:
+                    pass
+            if sig() == before:
+                break
+        else:
+            raise RuntimeError("the store kept compacting during the copy")
+        if not any(data.values()):
+            st["apiStore"] = {"ok": True, "empty": True, "at": now_ms()}
+            return
+        d = os.path.join(BACKUPS, "api-store")
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        name = f"aimon-api-{datetime.now(timezone.utc):%Y-%m-%d}.tar.gz"
+        tmp = os.path.join(d, name + ".tmp")
+        with tarfile.open(tmp, "w:gz", compresslevel=9) as tf:
+            for fname, blob in data.items():
+                ti = tarfile.TarInfo(fname)
+                ti.size, ti.mtime, ti.mode = len(blob), int(time.time()), 0o600
+                tf.addfile(ti, io.BytesIO(blob))
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, os.path.join(d, name))
+        for old in sorted(f for f in os.listdir(d) if f.endswith(".tar.gz"))[:-KEEP_DAILY]:
+            os.remove(os.path.join(d, old))
+        st["apiStore"] = {"ok": True, "at": now_ms(), "file": name, "bytes": os.path.getsize(os.path.join(d, name))}
+        log(f"backup: {name} (the API store's snapshot and log) {st['apiStore']['bytes']} bytes")
+    except Exception as e:   # noqa: BLE001
+        st["apiStore"] = {"ok": False, "at": now_ms(), "error": str(e)[:200]}
+        log(f"backup: the API store was not copied: {e}")
+
+
 def cmd_backup(args) -> int:
     st = load_status()
     try:
@@ -211,6 +273,7 @@ def cmd_backup(args) -> int:
         st["backup"] = {"ok": False, "at": now_ms(), "error": str(e)[:200], "lastOk": prev.get("lastOk") or (prev.get("at") if prev.get("ok") else 0)}
         log(f"backup: FAILED: {e}")
         rc = 1
+    backup_api_store(st)
     st["backups"] = {"daily": len(files("daily")), "weekly": len(files("weekly"))}
     save_status(st)
     return rc
@@ -245,6 +308,67 @@ def check_relay():
         raise RuntimeError(f"relay HTTP {code}")
 
 
+def probe_api() -> int:
+    """One `hello` through the public address (Caddy, the service, and Apps Script in proxy mode): ms"""
+    t0 = time.time()
+    v = api("hello", timeout=20)
+    if v.get("server") != "aimon":
+        raise RuntimeError("unexpected hello")
+    return int((time.time() - t0) * 1000)
+
+
+def relay_post(path: str, obj: dict, timeout: int = 8) -> dict:
+    req = urllib.request.Request(f"{RELAY_BASE}/{path}", data=json.dumps(obj).encode("utf-8"),
+                                 headers={"Content-Type": "text/plain;charset=utf-8", "User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        out = json.loads(r.read().decode("utf-8"))
+    if not out.get("ok"):
+        raise RuntimeError(str(out.get("error")))
+    return out
+
+
+def probe_relay() -> int:
+    """send, then wait, on a throwaway 64-hex channel nobody else knows: ms from the send to the message in hand"""
+    ch = _secrets.token_hex(32)
+    last = relay_post("wait", {"ch": ch, "after": -1, "ms": 0})["last"]
+    t0 = time.time()
+    relay_post("send", {"ch": ch, "m": {"t": "probe"}})
+    got = relay_post("wait", {"ch": ch, "after": last, "ms": 3000}, timeout=10)
+    ms = int((time.time() - t0) * 1000)
+    if not got.get("msgs"):
+        raise RuntimeError("the probe message did not come back")
+    return ms
+
+
+def synthetic(st: dict) -> int:
+    """The synthetic monitor (docs/SERVER.md "Status page and alerts"): an API round trip and a relay round trip every run, with
+    latency, in status.json. Alert (log line, status `synthetic.alert`, the public status's `probes.ok`, which the
+    server-monitor mails on): the API failed API_ALERT_FAILS runs in a row, or the relay round trip failed or took over
+    RELAY_ALERT_MS."""
+    syn = st.get("synthetic") or {}
+    alert = []
+    for name, fn in (("api", probe_api), ("relay", probe_relay)):
+        prev, t0 = syn.get(name) or {}, time.time()
+        try:
+            ms, err = fn(), None
+        except Exception as e:   # noqa: BLE001
+            ms, err = int((time.time() - t0) * 1000), str(e)[:160]
+        e = {"ok": err is None, "ms": ms, "at": now_ms(), "fails": 0 if err is None else int(prev.get("fails") or 0) + 1}
+        if err:
+            e["err"] = err
+        syn[name] = e
+        bad = (e["fails"] >= API_ALERT_FAILS) if name == "api" else (err is not None or ms > RELAY_ALERT_MS)
+        if bad:
+            alert.append(name)
+            log(f"health: ALERT {name} round trip {'failed ' + str(e['fails']) + ' run(s) in a row: ' + err if err else 'took ' + str(ms) + ' ms'}")
+        elif prev.get("alert"):
+            log(f"health: {name} round trip is back ({ms} ms)")
+        e["alert"] = bad
+    syn["alert"] = alert
+    st["synthetic"] = syn
+    return 1 if alert else 0
+
+
 def cmd_health(args) -> int:
     st = load_status()
     checks = st.get("checks") or {}
@@ -272,6 +396,7 @@ def cmd_health(args) -> int:
             checks[name] = {"ok": False, "ms": ms, "at": now_ms(), "err": err, "fails": int(prev.get("fails") or 0) + 1}
             log(f"health: {name} FAILED (3 tries): {err}")
     st["checks"] = checks
+    failed += synthetic(st)
     st["host"] = os.uname().nodename if hasattr(os, "uname") else "vm"
     try:
         st["disk"] = {"freeMb": shutil.disk_usage(BACKUPS if os.path.isdir(BACKUPS) else "/").free // (1 << 20)}

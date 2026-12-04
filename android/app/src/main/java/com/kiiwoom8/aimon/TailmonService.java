@@ -560,6 +560,7 @@ public class TailmonService extends Service {
     private static String summonReason(Exception e) {
         String text = String.valueOf(e.getMessage());
         if (text.startsWith("offline:")) return Tx.t("E_OFFLINE");
+        if (text.startsWith("moved:")) return Tx.t("E_MOVED");
         if (text.startsWith("login:") || text.startsWith("auth:") || text.startsWith("not_found:")) return Tx.t("E_LOGIN");
         return Tx.t("E_CONNECT");
     }
