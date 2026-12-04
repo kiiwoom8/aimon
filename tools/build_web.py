@@ -41,7 +41,7 @@ def contact() -> str:
 
 def build(out: pathlib.Path) -> pathlib.Path:
     code = (ROOT / "server" / "Code.js").read_text(encoding="utf-8")
-    api, login = const(code, "WEB_URL"), const(code, "LOGIN_URL")
+    api, login = const(code, "API_URL"), const(code, "LOGIN_URL")   # the API on the VM (docs/SERVER.md "The API on the VM")
     page = (ROOT / "server" / "web.html").read_text(encoding="utf-8")
     community = (ROOT / "server" / "community.html").read_text(encoding="utf-8")
     social = (ROOT / "server" / "social.html").read_text(encoding="utf-8")

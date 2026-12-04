@@ -22,7 +22,7 @@ import threading
 import time
 import urllib.request
 
-URL = "https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec"
+URL = "https://aimon-132-145-120-208.sslip.io/api"   # the VM answers in both modes (proxy to Apps Script, or local)
 
 
 def call(fn, *args, key=None, timeout=60):

@@ -34,7 +34,8 @@ props = {
     f"a:{A2}": json.dumps({"email": "b@example.com", "devs": {}}),
     f"o:{A2}:wallet": json.dumps({"seq": 1, "value": {"coins": 9}}),
 }
-state = {"props": dict(props), "api_down": False, "page_down": False, "used": set(), "pushed": None, "restored": []}
+state = {"relay_down": False, "relay_delay": 0.0, "relay": {}, "relay_id": 100}
+state.update({"props": dict(props), "api_down": False, "page_down": False, "used": set(), "pushed": None, "restored": []})
 
 
 class H(BaseHTTPRequestHandler):
@@ -58,7 +59,22 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, "<html>window.AIMON_API</html>", "text/html")
         self.send(404, "no")
 
+    def relay(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])).decode("utf-8"))
+        if state["relay_down"]:
+            return self.send(500, "down")
+        time.sleep(state["relay_delay"])
+        msgs = state["relay"].setdefault(body["ch"], [])
+        if self.path == "/relay/send":
+            state["relay_id"] += 1
+            msgs.append({"id": state["relay_id"], **body["m"]})
+            return self.send(200, json.dumps({"ok": True, "id": state["relay_id"]}))
+        last = msgs[-1]["id"] if msgs else state["relay_id"]
+        return self.send(200, json.dumps({"ok": True, "last": last, "msgs": [m for m in msgs if m["id"] > body["after"]]}))
+
     def do_POST(self):
+        if self.path.startswith("/relay/"):
+            return self.relay()
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])).decode("utf-8"))
         if state["api_down"]:
             return self.send(500, "down")
@@ -101,7 +117,8 @@ secret_file = os.path.join(tmp, "backup-secret")
 open(secret_file, "w").write(SECRET)
 os.makedirs(os.path.join(tmp, "public"))
 env = dict(os.environ, AIMON_API=base + "/api", AIMON_PAGE=base + "/", AIMON_RELAY=base + "/relay/ping", AIMON_SECRET_FILE=secret_file,
-           AIMON_BACKUPS=os.path.join(tmp, "backups"), AIMON_STATE=os.path.join(tmp, "state"), AIMON_PUBLIC=os.path.join(tmp, "public"), AIMON_FAST="1", PYTHONUTF8="1")
+           AIMON_BACKUPS=os.path.join(tmp, "backups"), AIMON_STATE=os.path.join(tmp, "state"), AIMON_PUBLIC=os.path.join(tmp, "public"), AIMON_FAST="1", PYTHONUTF8="1",
+           AIMON_RELAY_ALERT_MS="150", AIMON_API_DATA=os.path.join(tmp, "api-store"))
 fails = []
 
 
@@ -176,6 +193,47 @@ state["page_down"] = False; state["api_down"] = False
 r = run("health")
 check("recovery is noticed", r.returncode == 0 and status()["checks"]["web"]["fails"] == 0 and "health: web is back" in open(os.path.join(tmp, "state", "ops.log"), encoding="utf-8").read())
 check("the admin view gets the status", state["pushed"] and state["pushed"]["checks"]["api"]["ok"])
+
+# the synthetic monitor: an API and a relay round trip each run, with latency
+syn = status()["synthetic"]
+check("health records the API and relay round trips", syn["api"]["ok"] and syn["relay"]["ok"] and isinstance(syn["api"]["ms"], int) and syn["alert"] == [], str(syn))
+check("a probe channel is throwaway and 64 hex", all(len(c) == 64 for c in state["relay"]) and len(state["relay"]) >= 1)
+check("the public status says the probes are fine", public().get("probes") == {"ok": True}, str(public()))
+state["api_down"] = True
+codes = [run("health").returncode for _ in range(3)]
+syn = status()["synthetic"]
+log = open(os.path.join(tmp, "state", "ops.log"), encoding="utf-8").read()
+check("the API fails 3 runs in a row: alert", syn["api"]["fails"] == 3 and syn["alert"] == ["api"] and "ALERT api" in log, str(syn))
+check("the alert reaches the public status and the admin view", public()["probes"] == {"ok": False} and state["pushed"] is not None)
+state["api_down"] = False
+run("health")
+check("the API probe recovers", status()["synthetic"]["alert"] == [] and public()["probes"] == {"ok": True} and "api round trip is back" in open(os.path.join(tmp, "state", "ops.log"), encoding="utf-8").read())
+state["api_down"] = True
+codes = [run("health").returncode for _ in range(2)]
+check("two API failures in a row do not alert yet", status()["synthetic"]["api"]["fails"] == 2 and status()["synthetic"]["alert"] == [])
+state["api_down"] = False
+state["relay_delay"] = 0.2
+r = run("health")
+check("a relay round trip over the limit alerts at once", r.returncode == 1 and status()["synthetic"]["alert"] == ["relay"] and status()["synthetic"]["relay"]["ms"] > 150, str(status()["synthetic"]))
+state["relay_delay"] = 0.0
+state["relay_down"] = True
+run("health")
+check("a failing relay probe alerts", status()["synthetic"]["alert"] == ["relay"] and status()["synthetic"]["relay"]["err"])
+state["relay_down"] = False
+run("health")
+check("the relay probe recovers", status()["synthetic"]["alert"] == [])
+
+# the API store's snapshot and log are in the backup
+api_store = os.path.join(tmp, "api-store"); os.makedirs(api_store)
+open(os.path.join(api_store, "snapshot.json"), "w").write('{"v":1,"props":{"a":"1"}}')
+open(os.path.join(api_store, "log.jsonl"), "wb").write(b'{"s":{"b":"2"}}\n')
+import tarfile
+r = run("backup")
+tars = os.listdir(os.path.join(tmp, "backups", "api-store")) if os.path.isdir(os.path.join(tmp, "backups", "api-store")) else []
+check("the backup keeps the API store's snapshot and log", r.returncode == 0 and len(tars) == 1 and status()["apiStore"]["ok"], r.stderr[-300:])
+with tarfile.open(os.path.join(tmp, "backups", "api-store", tars[0])) as tf:
+    check("the tar holds both files", sorted(tf.getnames()) == ["log.jsonl", "snapshot.json"] and tf.extractfile("log.jsonl").read() == b'{"s":{"b":"2"}}\n')
+os.remove(os.path.join(api_store, "snapshot.json")); os.remove(os.path.join(api_store, "log.jsonl"))
 
 # restore: dry run writes nothing; one account; the pre-restore backup
 backup_name = daily[0]

@@ -1,0 +1,35 @@
+# The Aimon API (web/api/aimon-api.mjs, docs/SERVER.md "The API on the VM"): installed as /etc/systemd/system/aimon-api.service
+# by web/vm_setup.sh and tools/deploy_web.sh. Node 18 standard library only (Ubuntu 24.04's nodejs), listens on
+# 127.0.0.1:8791; Caddy forwards /api to it. The server files (server/*.js) are in /opt/aimon/server, the secrets in
+# /etc/aimon/api-secret.js (mode 600), the mode (proxy | local) in /etc/aimon/api-mode, the data (snapshot + log, mode 700)
+# in /var/lib/aimon-api. SIGTERM answers every waiting device, folds the log into the snapshot and exits.
+[Unit]
+Description=Aimon API (the Apps Script server's files on the VM)
+After=network.target
+
+[Service]
+User=ubuntu
+ExecStart=/usr/bin/node /opt/aimon/api/aimon-api.mjs
+Environment=NODE_OPTIONS=--max-old-space-size=110
+Restart=always
+RestartSec=2
+TimeoutStopSec=20
+MemoryMax=160M
+LimitNOFILE=65536
+StateDirectory=aimon-api
+StateDirectoryMode=0700
+ReadWritePaths=/etc/aimon/api-mode
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

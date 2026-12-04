@@ -12,7 +12,8 @@
  * Scope: userinfo.email only (appsscript.json).
  */
 
-var AIMON_API = 'https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec';
+// the API on the VM (docs/SERVER.md "The API on the VM"): in proxy mode it forwards to Apps Script, so this works before and after the move
+var AIMON_API = 'https://aimon-132-145-120-208.sslip.io/api';
 // the web page on its own host (server/Code.js A.WEB_PAGE, web/): ?w=1 sends the signed address there
 var AIMON_PAGE = 'https://aimon-132-145-120-208.sslip.io/';
 

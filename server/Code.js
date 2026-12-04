@@ -60,6 +60,9 @@ var A = {
   // the web page's own address since 2026-12-03 (web/, the Oracle VM; docs/SERVER.md "The web page"): webCode gives
   // it as `web` beside the old Apps Script `url`, which clients from before that day still open
   WEB_PAGE: 'https://aimon-132-145-120-208.sslip.io/',
+  // the API's address on the VM (web/api/aimon-api.mjs, docs/SERVER.md "The API on the VM"): the clients' address since
+  // the move off Apps Script; the web page's window.AIMON_API (tools/build_web.py)
+  API_URL: 'https://aimon-132-145-120-208.sslip.io/api',
   REASONS: { input: 1, unlock: 1, send: 1, lease: 1, first: 1, start: 1, login: 1, summon: 1, wake: 1 },
   KINDS: { pc: 1, android: 1 }
 };
@@ -68,6 +71,8 @@ var A = {
 
 function doGet(e) {
   var p = (e && e.parameter) || {}, text;
+  var mv = movedTo_();
+  if (mv && !p.hello) return ContentService.createTextOutput('moved: ' + mv).setMimeType(ContentService.MimeType.TEXT);
   if (p.ln) {   // the sign-in page's fallback link (a plain navigation instead of its fetch); `hl` is its language
     setLang_(null, p.hl);
     try { API_.loginDone(null, p.ln, p.e, p.ts, p.s); text = T_('login.done'); }
@@ -83,7 +88,9 @@ function doGet(e) {
 }
 
 var PUBLIC_ = { hello: 1, loginStart: 1, loginDone: 1, loginPoll: 1, grant: 1,   // grant: signed with the secret
-                backupDump: 1, backupRestore: 1, opsStatus: 1, socialSync: 1 };   // signed with BACKUP_SECRET (Ops.js): the VM's backups
+                backupDump: 1, backupRestore: 1, opsStatus: 1, socialSync: 1,   // signed with BACKUP_SECRET (Ops.js): the VM's backups
+                propsDump: 1, propsLoad: 1, moved: 1 };   // and the move to the VM (Ops.js "the move"): freeze, full dump, load
+var MOVED_OK_ = { backupDump: 1, backupRestore: 1, opsStatus: 1, propsDump: 1, propsLoad: 1, moved: 1 };   // the only calls a moved server still answers
 var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim: 1, send: 1, renew: 1, presence: 1,
                 release: 1, summon: 1, webCode: 1, shop: 1, buy: 1, allocate: 1,
                 aimons: 1, select: 1, name: 1, adminSet: 1, adminAdd: 1, report: 1, feed: 1, battle: 1,
@@ -98,6 +105,10 @@ function doPost(e) {
   try {
     var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var fn = String(body.fn || ''), args = Array.isArray(body.args) ? body.args : [];
+    var mv = movedTo_();   // frozen for the move to the VM: everything but the signed operations answers `moved`
+    if (mv && !MOVED_OK_[fn]) {
+      return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'moved: ' + mv })).setMimeType(ContentService.MimeType.JSON);
+    }
     setLang_(null, body.l);   // the client's language hint; the account's own choice replaces it once the device is known
     // the web page served from its own host (web/, no google.script.run there): {fn: 'web', args: [session token,
     // web function, its args]} -> webApi's answer as it is; the token in the body is the only credential
@@ -422,6 +433,19 @@ var API_ = {
     text = String(text || '');
     opsVerify_(['status', String(ts), opsDigest_(text)], ts, sig);
     return opsStatusPut_(text);
+  },
+  /* the move to the VM (Ops.js "the move"), signed with BACKUP_SECRET */
+  moved: function (me, ts, url, sig) {
+    url = String(url || '');
+    opsVerify_(['moved', String(ts), url], ts, sig);
+    return movedSet_(url);
+  },
+  propsDump: function (me, ts, sig) { opsVerify_(['propsDump', String(ts)], ts, sig); return propsDump_(); },
+  propsLoad: function (me, ts, propsJson, sig) {
+    propsJson = String(propsJson || '');
+    if (propsJson.length > OPS_.LOAD_MAX) throw new Error('invalid_argument: too large');
+    opsVerify_(['propsLoad', String(ts), opsDigest_(propsJson)], ts, sig);
+    return propsLoad_(propsJson);
   },
   report: function (me, t, build, text) { return reportAdd_(me, String(t || ''), build, text); },
   socialSync: function (me, ts, sig) { return socialSync_(ts, sig); },
@@ -1804,6 +1828,8 @@ var WEB_ = {
 /* google.script.run entry: {ok, v} or {ok: false, error} like the device API */
 function webApi(token, fn, args, langHint) {
   try {
+    var mv = movedTo_();   // the old Apps Script page calls this directly (google.script.run), not through doPost
+    if (mv) return { ok: false, error: 'moved: ' + mv };
     var ws = /^ws1\.[0-9a-f]{64}$/.test(String(token || '')) ? read_('w:' + hash_(String(token))) : null;
     setLang_(ws && ws.x >= Date.now() ? ws.a : null, langHint);
     if (!Object.prototype.hasOwnProperty.call(WEB_, fn)) throw new Error('not_found: no function ' + fn);

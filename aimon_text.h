@@ -209,6 +209,7 @@ typedef enum {
     T_PR_OFFLINE,
     T_PR_NEED_LOGIN,
     T_PR_NO_CONNECT,
+    T_PR_MOVED,
     T_PR_SEND_TITLE,
     T_PR_NO_PHONE,
     T_PR_SUMMON_FAIL,

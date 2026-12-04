@@ -285,6 +285,7 @@ BOOL aimon_ok(const char *resp, char *why, int cch)
     if (ok && strncmp(jws(ok + 5), "true", 4) == 0) return TRUE;
     if (!jget(resp, "error", err, sizeof(err))) snprintf(err, sizeof(err), "unexpected answer");
     snprintf(why, cch, "aimon: %s", err);
+    if (strncmp(err, "moved:", 6) == 0) app_log(L"aimon: this server address has moved (an old build; the update brings the new one); trying again later");
     if (strncmp(err, "auth:", 5) == 0) {
         drop_identity();
         app_log(L"aimon: the server no longer knows this PC; it registers again at the next start");

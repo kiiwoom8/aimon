@@ -606,8 +606,10 @@ int  record_mode_parse(const WCHAR *s);    // the same back; -1 if unknown
 void recorder_pet_frame(HWND wnd, const void *pixels, int w, int h, POINT at, BYTE opacity);
 
 // aimon_net.c: this PC on the Aimon server (docs/SERVER.md). Identity in %APPDATA%\Aimon\device.
-#define AIMON_HOST L"script.google.com"
-#define AIMON_PATH L"/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec"
+// The API is on the VM since the move off Apps Script (web/api/aimon-api.mjs, docs/SERVER.md "The API on the VM"); the Google
+// sign-in page (server-login) stays on script.google.com, and an answer "moved:" from a frozen Apps Script is only a failed call.
+#define AIMON_HOST L"aimon-132-145-120-208.sslip.io"
+#define AIMON_PATH L"/api"
 // the web page's own host (the Oracle VM, web/Caddyfile); webCode's `web` link must start with it
 #define AIMON_WEB_PAGE "https://aimon-132-145-120-208.sslip.io/"
 // the relay (web/relay.py, docs/SERVER.md "Relay") is on the same host, under /relay/ (tailmon_presence.c)

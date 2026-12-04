@@ -59,6 +59,19 @@ cmp -s "$HERE/aimon-parcel.service" /etc/systemd/system/aimon-parcel.service ||
   { sudo install -m 644 "$HERE/aimon-parcel.service" /etc/systemd/system/aimon-parcel.service; sudo systemctl daemon-reload; changed=1; }
 sudo systemctl enable aimon-parcel >/dev/null 2>&1
 if [ "$changed" = 1 ] || ! systemctl is-active --quiet aimon-parcel; then sudo systemctl restart aimon-parcel; fi
+# the API (web/api/*.mjs, the server files in server/, aimon-api.service; docs/SERVER.md "The API on the VM"): node 18 from the Ubuntu
+# archive, mode `proxy` until tools/api_cutover.py says otherwise. It needs /etc/aimon/api-secret.js (tools/deploy_server.sh makes
+# ~/.config/aimon/api-secret.js, tools/deploy_web.sh installs it); without it the unit is installed but not started.
+command -v node >/dev/null || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs >/dev/null
+sudo install -d -o ubuntu -g ubuntu -m 755 /opt/aimon/api /opt/aimon/server
+[ -f /etc/aimon/api-mode ] || { echo proxy | sudo tee /etc/aimon/api-mode >/dev/null; sudo chown ubuntu:ubuntu /etc/aimon/api-mode; sudo chmod 644 /etc/aimon/api-mode; }
+[ -f "$HERE/api-secret.js" ] && sudo install -o ubuntu -g ubuntu -m 600 "$HERE/api-secret.js" /etc/aimon/api-secret.js
+for f in "$HERE"/api/*.mjs; do sudo install -o ubuntu -g ubuntu -m 644 "$f" /opt/aimon/api/; done
+for f in "$HERE"/server/*.js; do [ "$(basename "$f")" = secret.js ] || sudo install -o ubuntu -g ubuntu -m 644 "$f" /opt/aimon/server/; done
+sudo install -m 644 "$HERE/aimon-api.service" /etc/systemd/system/aimon-api.service
+sudo systemctl daemon-reload
+sudo systemctl enable aimon-api >/dev/null 2>&1
+if [ -s /etc/aimon/api-secret.js ]; then sudo systemctl restart aimon-api; else echo "note: /etc/aimon/api-secret.js is missing: aimon-api is not started (run tools/deploy_server.sh, then tools/deploy_web.sh)"; fi
 sudo install -m 644 "$CADDYFILE" /etc/caddy/Caddyfile
 sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 sudo systemctl enable --now caddy
@@ -71,4 +84,8 @@ for i in 1 2 3 4 5; do curl -fsS http://127.0.0.1:8789/social/ping >/dev/null &&
 curl -fsS http://127.0.0.1:8789/social/ping >/dev/null || { echo "the social service does not answer on 127.0.0.1:8789" >&2; exit 1; }
 for i in 1 2 3 4 5; do curl -fsS http://127.0.0.1:8790/parcel/ping >/dev/null && break || sleep 1; done
 curl -fsS http://127.0.0.1:8790/parcel/ping >/dev/null || { echo "the parcel service does not answer on 127.0.0.1:8790" >&2; exit 1; }
-echo "ok: relay, agenda, social, parcel, caddy $(caddy version | cut -d' ' -f1), /var/www/aimon"
+if [ -s /etc/aimon/api-secret.js ]; then
+  for i in 1 2 3 4 5; do curl -fsS http://127.0.0.1:8791/api/ping >/dev/null && break || sleep 1; done
+  curl -fsS http://127.0.0.1:8791/api/ping >/dev/null || { echo "the API does not answer on 127.0.0.1:8791" >&2; exit 1; }
+fi
+echo "ok: relay, agenda, social, parcel, api, caddy $(caddy version | cut -d' ' -f1), /var/www/aimon"

@@ -16,6 +16,7 @@ var OPS_ = {
   REPORT_DAYS: 30,          // reports expire after 30 days
   REPORT_DEVICES: 150,      // devices that may hold reports at once (Script Properties are shared with everything)
   REPORT_PER_HOUR: 12,      // reports one device may send per hour
+  LOAD_MAX: 600000,         // the whole store in a propsLoad (Script Properties hold 500 KB)
   BACKUP_PREFIXES: ['a:', 'o:', 'g:', 'd:', 'q:', 'pc:', 'pay:', 'cm:', 'si:', 'sg:']   // not web sessions (w:), reports (r:), status
 };
 
@@ -84,6 +85,51 @@ function backupRestore_(aid, propsJson) {
     cache_().put('q:' + aid, String(now), 21600);
   });
   return { restored: n, skipped: skipped, account: aid };
+}
+
+/* ------------------------------------------------------------------ the move to the VM (tools/api_cutover.py) */
+
+/* The address this server moved to (Script Property `moved`, '' = not moved). Every call but the signed operations
+   (MOVED_OK_ in Code.js) answers `moved: <address>`; clients show it kindly and try again. Read through the cache: one
+   cache read per call, the property once a minute. */
+function movedTo_() {
+  var c = cache_(), v = c.get('mv');
+  if (v === null || v === undefined) { v = props_().getProperty('moved') || '-'; c.put('mv', v, 60); }
+  return v === '-' ? '' : String(v);
+}
+
+function movedSet_(url) {
+  url = String(url || '');
+  if (url && !/^https?:\/\/[A-Za-z0-9._~:\/?#%&=+-]{4,200}$/.test(url)) throw new Error('invalid_argument: not an address');
+  locked_(function () {
+    if (url) props_().setProperty('moved', url); else props_().deleteProperty('moved');
+    cache_().put('mv', url || '-', 60);
+  });
+  return { moved: url };
+}
+
+/* every property but the freeze flag: {v, at, count, props}; web sessions, reports and the status text come along (the
+   backup leaves them out, a move must not log everyone out) */
+function propsDump_() {
+  var all = props_().getProperties(), out = {}, n = 0;
+  Object.keys(all).forEach(function (k) { if (k !== 'moved') { out[k] = all[k]; n++; } });
+  return { v: 1, at: Date.now(), count: n, props: out };
+}
+
+/* replaces every property but `moved` with the dump's; only on a frozen server (nothing writes meanwhile), in one write */
+function propsLoad_(propsJson) {
+  if (!movedTo_()) throw new Error('invalid_argument: freeze this server first (moved)');
+  var props = JSON.parse(propsJson), batch = {}, n = 0;
+  if (!props || typeof props !== 'object' || Array.isArray(props)) throw new Error('invalid_argument: no properties');
+  Object.keys(props).forEach(function (k) {
+    if (k === 'moved') return;
+    if (typeof props[k] !== 'string') throw new Error('invalid_argument: ' + k + ' is not text');
+    batch[k] = props[k]; n++;
+  });
+  var keep = props_().getProperty('moved');
+  if (keep) batch.moved = keep;
+  locked_(function () { props_().setProperties(batch, true); });
+  return { loaded: n };
 }
 
 /* ------------------------------------------------------------------ the VM's status (for the admin view) */
