@@ -50,7 +50,7 @@
 // ---------------------------------------------------------------------------
 // Messages between the workers and the UI thread (flat: free() releases them)
 
-typedef struct { int n; WCHAR path[PC_FILES][MAX_PATH]; } FileList;
+typedef struct { int n; WCHAR path[PC_FILES][MAX_PATH]; BOOL phone_only; } FileList;   // phone_only: aimon_handoff.c / aimon_snap.c send to a phone, never to a PC
 typedef struct { char id[48]; char name[96]; int phone; } Dev;
 typedef struct {
     FileList files;
@@ -539,6 +539,12 @@ static void on_devices(DevResult *r)
         else say(TX(T_PC_NO_DEVICE));
         return;
     }
+    if (r->files.phone_only) {   // the clipboard and screen modules: phones only
+        int i, k = 0;
+        for (i = 0; i < r->ndev; ++i) if (r->dev[i].phone) r->dev[k++] = r->dev[i];
+        r->ndev = k;
+        if (k == 0) { g_busy = FALSE; say(TX(T_HO_NO_PHONE)); return; }
+    }
     if (r->ndev > 1) pick = choose_device(r->dev, r->ndev);
     if (pick < 0) { g_busy = FALSE; return; }
     if (!parcel_can_send()) { g_busy = FALSE; say(TX(T_PC_NOT_HERE)); return; }   // she left meanwhile
@@ -651,6 +657,22 @@ static void do_pick(void)
 void parcel_pick(void)
 {
     if (g_main_wnd) PostMessageW(g_main_wnd, WM_APP_PARCEL_DONE, PARCEL_OP_PICK, 0);
+}
+
+// A file of ours (a long clipboard text, a screenshot: aimon_handoff.c, aimon_snap.c) as a parcel to a phone of the account; the same
+// path as a drop (the menu asks when there are several phones). The file stays: the caller deletes it when this returns FALSE.
+BOOL parcel_send_path(const WCHAR *path, BOOL phone_only)
+{
+    FileList *fl;
+    if (!g_inited || !path || !path[0]) return FALSE;
+    if (!parcel_can_send()) { tray_balloon(TX(T_B_FILE), TX(T_PC_NOT_HERE)); return FALSE; }
+    if (g_busy) { say(TX(T_PC_BUSY)); return FALSE; }
+    fl = (FileList *)calloc(1, sizeof(FileList));
+    if (!fl) return FALSE;
+    collect(fl, NULL, path);
+    fl->phone_only = phone_only;
+    if (!g_main_wnd || !PostMessageW(g_main_wnd, WM_APP_PARCEL_DONE, PARCEL_OP_FILES, (LPARAM)fl)) { free(fl); return FALSE; }
+    return TRUE;
 }
 
 // Files dropped on her. The paths are copied now; the work goes on from the main window's loop (the drag source waits for us).
@@ -992,6 +1014,7 @@ static void on_received(const RecvMsg *m)
     WCHAR title[128], sub[64], from[64];
 
     if (m->n <= 0) return;
+    if (m->n == 1 && handoff_parcel_received(m->it[0].path, m->it[0].name)) return;   // a clipboard text or image from the phone: into the clipboard
     lstrcpynW(g_last_path, m->it[m->n - 1].path, MAX_PATH);
     if (m->n == 1) {
         lstrcpynW(title, m->it[0].name, 128);

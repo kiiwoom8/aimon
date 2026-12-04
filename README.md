@@ -444,7 +444,7 @@ step.
 
 ## Modules
 
-On **아이몬 메뉴 → 모듈**, switch the five built-in modules on or off (the last two are off until you switch them on). Every PC and phone signed in to the account follows within seconds.
+On **아이몬 메뉴 → 모듈**, switch the ten built-in modules on or off (일정 알림, 날씨 기분 and the five PC <-> phone tools are off until you switch them on). Every PC and phone signed in to the account follows within seconds.
 
 The same tab holds the installed community modules and the community directory, which also works in a browser with just a Google account. Create a module from named actions such as a countdown, a counter or an HTTPS link, give it a public creator name and publish a version. Other users can install that version and run it there. A creator can publish another release. Each user chooses when to update.
 
@@ -454,10 +454,15 @@ The same tab holds the installed community modules and the community directory, 
 | 키보드 잠금 (`lock`) | The keyboard lock: `Ctrl+Alt+L` (`lock_hotkey`) or the private PC settings' Lock keyboard item ignores every key until it is pressed again; PC only | The hotkey reaches the apps like any key and nothing can lock the keyboard; switching it off while locked unlocks at once. It works whether Vim is on, paused or off |
 | 일정 알림 (`calendar`) | Google Calendar: switching it on asks Google for read-only access to your calendar (`calendar.readonly`, only now). `calendar_lead` (5, 10, 15 or 30 minutes, default 10) before an event a small card beside her says "10분 뒤" and the event's title; a tap dismisses it. Once per event, on the device that shows her; PC and phone. The service reads the next events only and keeps the refresh token on the Aimon server; 연결 해제 deletes it | No calendar is read; no card |
 | 날씨 기분 (`weather`) | Open-Meteo weather (free, no key) for the city you type on the web page (no automatic location; the city name goes to Open-Meteo, not your position): in the rain she washes, loafs and naps more and roams less, on a clear day she walks and dashes more (the clips she already has); `weather_line` (default on) puts a small weather line at the right of the bubble's 바로가기 title; PC and phone | No weather read; her choices are as before |
+| 클립보드 보내기 (`clip`) | Send what you copied to the other device, only when you ask: the bubble's 클립보드 보내기 or `clip_hotkey` (default none; Ctrl, Alt or Win must be in it) on the PC, the bubble's item or Share → 클립보드로 보내기 on the phone (Android 10+ lets only an app in front read the clipboard, so a transparent window opens for a moment). Text up to 400 bytes goes by the relay, longer text or a picture as a file (parcel). The other device puts it into its clipboard and a card says 클립보드에 넣었어요 with the first 40 characters. A text that is one http(s) address opens in the default browser at once on the PC (`clip_link`, 링크는 바로 열기, default on); on the phone the card has an 열기 button. Nothing is sent on every copy. Short text passes through the Aimon relay unencrypted for up to a minute | The bubble has no item, the hotkey is an ordinary key, nothing received goes into the clipboard |
+| 알림 보기 (`notif`) | The phone's notifications as a card beside her on the PC for 8 seconds (app, title, the start of the text). On the phone, 아이몬 메뉴 → 모듈 → 알림 보기 first shows what is read and where it goes, then Android's notification access screen, then the apps to send: only the apps chosen there (none chosen: nothing). Ongoing notifications (music, downloads), Aimon's own, secret ones and what the lock screen hides are never sent. Passes through the Aimon relay unencrypted for up to a minute | Nothing is read or sent |
+| 폰 찾기 (`find`) | While a phone of the account is online the PC's bubble has 폰 찾기: the phone rings up to 30 seconds on the alarm stream at full volume (restored after), also on silent, with vibration and a heads-up notification whose 찾았어요 button (or a tap on her) stops it | No bubble item; the phone ignores the signal |
+| 폰 배터리 (`battery`) | The phone publishes its battery % and whether it charges (a change of 5 points or plugging, at most every 5 minutes); the PC shows it in the account window's device list and the web page's device list, and one card at 15 % or less unplugged | Nothing is published or shown |
+| 화면 보내기 (`snap`) | PC only: `Alt+Shift+S` (`snap_hotkey`) starts Windows' snipping tool; the snip is saved as a PNG and goes to the phone as a file, the pet carrying it as she carries any parcel | The hotkey reaches the apps |
 | 화면 녹화 (`record`) | [Screen recording](#screen-recording) with `Ctrl+Alt+R` or the bubble's 화면 녹화; on the phone the bubble's 화면 녹화 (the whole screen, or only 아이몬 on green; the phone's own sound with `record_audio`; MP4 in Movies/Aimon) | The hotkey reaches the apps; the bubble has no 화면 녹화; nothing records |
 
 Tailmon herself, Shift twice for the shortcuts bubble, and scheduled shutdown are not modules: they always run. The
-switches live in `[modules]` of `Aimon.ini` too (`vim = 1`, `lock = 1`, `record = 1`, `calendar = 0`, `weather = 0`, `calendar_lead = 10`, `weather_line = 1`; the city is the account's, kept in `weather_city`); a settings file from before 2026-12-02
+switches live in `[modules]` of `Aimon.ini` too (`vim = 1`, `lock = 1`, `record = 1`, `calendar = 0`, `weather = 0`, `calendar_lead = 10`, `weather_line = 1`, `clip = 0`, `clip_hotkey = none`, `clip_link = 1`, `notif = 0`, `find = 0`, `battery = 0`, `snap = 0`, `snap_hotkey = Alt+Shift+S`; the city is the account's, kept in `weather_city`); a settings file from before 2026-12-02
 gets the section the first time one is switched.
 
 ## Species ideas
@@ -894,7 +899,7 @@ the settings automatically (a balloon confirms, or shows any problems). The file
 created on first run documents every option with a comment. The most useful
 ones:
 
-- `[modules]`: `vim`, `lock`, `record`, `calendar` and `weather` (1 = on, the [Modules](#modules); `calendar_lead` 5/10/15/30 and `weather_line` are shared too), `record_hotkey` (default `Ctrl+Alt+R`),
+- `[modules]`: `vim`, `lock`, `record`, `calendar`, `weather`, `clip`, `notif`, `find`, `battery` and `snap` (1 = on, the PC <-> phone tools also `clip_hotkey` (default none), `clip_link` (default 1) and `snap_hotkey` (default `Alt+Shift+S`), the [Modules](#modules); `calendar_lead` 5/10/15/30 and `weather_line` are shared too), `record_hotkey` (default `Ctrl+Alt+R`),
   `record_mode` (`ask`, `screen`, `window` or `aimon`), `record_audio`, `record_fps` (10-60, default 30),
   `record_cursor`, `record_folder` (empty = `Videos\Aimon`); all but `record_folder` are shared by every PC of
   the account ([Screen recording](#screen-recording))
@@ -1078,7 +1083,7 @@ Open **아이몬 메뉴 → 설정 → 내 기기** and open the PC's menu to us
 - Lock keyboard (checked while locked; click to unlock; shown while the 키보드 잠금 module is on, also with Vim off)
 - 화면 녹화 (`Ctrl+Alt+R`): 화면, 창 (the window that was in front of the menu), Aimon만, 녹화 폴더 열기; while
   recording, 녹화 중지 with the time instead
-- 모듈: Vim (키보드 마우스), 키보드 잠금, 화면 녹화, 일정 알림 and 날씨 기분, checked when on ([Modules](#modules))
+- 모듈: Vim (키보드 마우스), 키보드 잠금, 화면 녹화, 일정 알림, 날씨 기분, 클립보드 보내기, 알림 보기, 폰 찾기, 폰 배터리 and 화면 보내기, checked when on ([Modules](#modules))
 - Keyboard shortcuts...
 - Text shortcuts... (add, change, delete, import or export
   [text shortcuts](#text-shortcuts))

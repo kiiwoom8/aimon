@@ -58,6 +58,11 @@ static const WCHAR HELP_TITLE[] =
 #define IDM_MOD_CAL    1037   // 모듈: 일정 알림 on / off ([modules] calendar; Google Calendar is connected on the web page)
 #define IDM_MOD_WEATHER 1038  // 모듈: 날씨 기분 on / off ([modules] weather; the city is typed on the web page)
 #define IDM_EARLY      1090   // 먼저 받기: [secretary] early_update (a new release installs at once, not an hour after its publish)
+#define IDM_MOD_CLIP   1091   // 모듈: 클립보드 보내기 on / off ([modules] clip; aimon_handoff.c)
+#define IDM_MOD_NOTIF  1092   // 모듈: 알림 보기 ([modules] notif)
+#define IDM_MOD_FIND   1093   // 모듈: 폰 찾기 ([modules] find)
+#define IDM_MOD_BATTERY 1094  // 모듈: 폰 배터리 ([modules] battery)
+#define IDM_MOD_SNAP   1095   // 모듈: 화면 보내기 ([modules] snap; aimon_snap.c)
 #define IDM_SIZE_1     1031   // 크기: [secretary] size 1 (아주 작게) ... IDM_SIZE_1 + 4 = size 5 (아주 크게)
 
 #define HELP_MAX_ROWS  69
@@ -790,6 +795,11 @@ static void append_module_menu(HMENU menu)
     append_item(sub, IDM_MOD_REC, TX(T_REC_TITLE), NULL, g_cfg.module_record != 0);
     append_item(sub, IDM_MOD_CAL, TX(T_MOD_CAL), NULL, g_cfg.module_calendar != 0);        // 일정 알림
     append_item(sub, IDM_MOD_WEATHER, TX(T_MOD_WEATHER), NULL, g_cfg.module_weather != 0);   // 날씨 기분
+    append_item(sub, IDM_MOD_CLIP, TX(T_MOD_CLIP), NULL, g_cfg.module_clip != 0);            // 클립보드 보내기
+    append_item(sub, IDM_MOD_NOTIF, TX(T_MOD_NOTIF), NULL, g_cfg.module_notif != 0);         // 알림 보기
+    append_item(sub, IDM_MOD_FIND, TX(T_MOD_FIND), NULL, g_cfg.module_find != 0);            // 폰 찾기
+    append_item(sub, IDM_MOD_BATTERY, TX(T_MOD_BATTERY), NULL, g_cfg.module_battery != 0);   // 폰 배터리
+    append_item(sub, IDM_MOD_SNAP, TX(T_MOD_SNAP), NULL, g_cfg.module_snap != 0);            // 화면 보내기
     AppendMenuW(menu, MF_STRING | MF_POPUP, (UINT_PTR)sub, TX(T_MODULES));
 }
 
@@ -1171,6 +1181,21 @@ BOOL tray_on_command(WORD id)
     case IDM_MOD_WEATHER:
         toggle_module(L"weather", g_cfg.module_weather);
         return TRUE;
+    case IDM_MOD_CLIP:
+        toggle_module(L"clip", g_cfg.module_clip);
+        return TRUE;
+    case IDM_MOD_NOTIF:
+        toggle_module(L"notif", g_cfg.module_notif);
+        return TRUE;
+    case IDM_MOD_FIND:
+        toggle_module(L"find", g_cfg.module_find);
+        return TRUE;
+    case IDM_MOD_BATTERY:
+        toggle_module(L"battery", g_cfg.module_battery);
+        return TRUE;
+    case IDM_MOD_SNAP:
+        toggle_module(L"snap", g_cfg.module_snap);
+        return TRUE;
     case IDM_SIZE_1:
     case IDM_SIZE_1 + 1:
     case IDM_SIZE_1 + 2:
@@ -1299,6 +1324,14 @@ static void build_help_rows(void)
                         g_cfg.record_mode == REC_MODE_ASK
                             ? L"Record the screen, a window or only Tailmon (a menu asks); again = stop and save"
                             : L"Start recording (record_mode); again = stop and save to Videos\\Aimon");
+    }
+    if (g_cfg.module_clip && g_cfg.clip_hotkey.vk) {
+        help_add_header(L"Send clipboard");
+        help_add_hotkey(&g_cfg.clip_hotkey, L"Send the clipboard text (or image) to your phone");
+    }
+    if (g_cfg.module_snap && g_cfg.snap_hotkey.vk) {
+        help_add_header(L"Send screen");
+        help_add_hotkey(&g_cfg.snap_hotkey, L"Snip part of the screen with Windows' tool; the picture goes to your phone");
     }
     if (g_cfg.module_lock && g_cfg.lock_hotkey.vk && !g_cfg.module_vim) {
         help_add_header(L"Keyboard lock");

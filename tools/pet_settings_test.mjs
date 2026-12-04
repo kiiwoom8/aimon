@@ -127,6 +127,31 @@ env.API_.put(me, 'modules', { vim: 1, calendar: 0, weather_line: 1, by: 'PC' });
 m = web('status').modules;
 eq([m.vim, m.calendar, m.calendar_lead, m.weather_city, m.weather_line], [1, 0, 30, 'Busan', 1], 'a new PC could not switch calendar off');
 
+// PC <-> phone tools (clip, notif, find, battery, snap): off by default, the hotkeys checked, an old PC's put keeps them
+m = web('status').modules;
+eq([m.clip, m.clip_hotkey, m.clip_link, m.notif, m.find, m.battery, m.snap, m.snap_hotkey], [0, 'none', 1, 0, 0, 0, 0, 'Alt+Shift+S'], 'handoff module defaults');
+m = web('setModules', { clip: 1, clip_hotkey: 'Ctrl+Alt+V', snap: 1, snap_hotkey: 'Alt+Shift+D', clip_link: 0 }).modules;
+eq([m.clip, m.clip_hotkey, m.snap, m.snap_hotkey, m.clip_link], [1, 'Ctrl+Alt+V', 1, 'Alt+Shift+D', 0], 'setModules handoff');
+for (const bad of [{ clip_hotkey: 'V' }, { snap_hotkey: 'Shift+S' }, { clip: 2 }, { notif: 'x' }, { find: 3 }, { battery: -1 }, { snap_hotkey: '' }]) {
+  const r = page('setModules', bad);
+  ok(!r.ok && /^invalid_argument:/.test(r.error), 'accepted ' + JSON.stringify(bad));
+}
+m = web('setModules', { clip_hotkey: 'none', notif: 1, find: 1, battery: 1 }).modules;
+eq([m.clip_hotkey, m.notif, m.find, m.battery], ['none', 1, 1, 1], 'setModules handoff 2');
+env.API_.put(me, 'modules', { vim: 1, lock: 1, record: 1, record_hotkey: 'Ctrl+Alt+R', record_mode: 'ask', record_audio: 1, record_fps: 30,
+  record_cursor: 1, by: 'PC' });
+m = web('status').modules;
+eq([m.clip, m.clip_hotkey, m.notif, m.find, m.battery, m.snap, m.snap_hotkey], [1, 'none', 1, 1, 1, 1, 'Alt+Shift+D'], 'an old PC wiped the handoff keys');
+
+// whoami: every device with `online` and, from its menu document, `bat` (the phone's battery {p, c}; the PC lists it)
+env.write_('a:' + account, { email: 'kim@example.com', devs: { 'pc:1': { kind: 'pc', name: 'PC' }, 'android:abc': { kind: 'android', name: 'Phone' } } });
+env.API_.put({ account, device: 'android:abc', kind: 'android', name: 'Phone' }, 'm-android-abc', { kind: 'android', items: [], bat: { p: 14, c: 0 } });
+let who = JSON.parse(JSON.stringify(env.API_.whoami(me))).devices;
+eq(who.find(d => d.device === 'android:abc').bat, { p: 14, c: 0 }, 'whoami lacks the phone battery');
+eq(who.find(d => d.device === 'pc:1').bat, null, 'a PC has a battery in whoami');
+ok(who.every(d => typeof d.online === 'boolean'), 'whoami lacks online');
+eq(web('status').devices.find(d => d.device === 'android:abc').menu.bat, { p: 14, c: 0 }, 'the web page lacks the phone battery');
+
 // the bubble's look (2026-12-04): sound 0/1, accent 0-5, tsize 0-2, shared by every device
 s = web('setPet', { sound: 1, accent: 3, tsize: 2 });
 eq(s.petSettings, { roam: 1, play: 0, sound: 1, accent: 3, tsize: 2, lang: '', ...NEW }, 'bubble look set');

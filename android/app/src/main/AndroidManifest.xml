@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- 폰 찾기 (Handoff): the alarm vibrates -->
+    <uses-permission android:name="android.permission.VIBRATE"/>
     <!-- self-update (Updater.java): install a newer Aimon. On Android 12+ an update needs no dialog only when Aimon
          also holds UPDATE_PACKAGES_WITHOUT_USER_ACTION (normal permission, granted at install); without it Android
          asks every time (setRequireUserAction is ignored) -->
@@ -15,6 +17,8 @@
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
     <queries>
         <intent><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="https"/></intent>
+        <!-- 알림 보기: NotifyActivity lists the apps with a launcher icon, for the apps whose notifications go to the PC -->
+        <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
     </queries>
     <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="false">
@@ -41,6 +45,24 @@
             <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter>
             <intent-filter><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter>
         </activity>
+        <!-- 클립보드 보내기 (Handoff): the bubble's item starts it to read the clipboard while it has the focus (Android 10+), and
+             the share sheet's 클립보드로 sends the shared text; both to the PC. Transparent, finishes when the sending is done. -->
+        <activity android:name=".ClipActivity" android:exported="true" android:excludeFromRecents="true"
+            android:label="@string/clip_name" android:taskAffinity="com.kiiwoom8.aimon.clip"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
+        </activity>
+        <!-- 알림 보기: the disclosure, Android's notification access screen, the apps whose notifications go to the PC; NotifyMirror is
+             the listener Android binds once the user grants the access there -->
+        <activity android:name=".NotifyActivity" android:exported="false" android:excludeFromRecents="true"
+            android:taskAffinity="com.kiiwoom8.aimon.notify" android:theme="@android:style/Theme.Material.Light"/>
+        <service android:name=".NotifyMirror" android:exported="true" android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+        </service>
+        <!-- 폰 찾기: the heads-up notification's 찾았어요 button stops the alarm -->
+        <receiver android:name=".Handoff$Stop" android:exported="false"/>
         <service android:name=".TailmonService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-enabled interactive pet drawn over other apps"/>
         </service>

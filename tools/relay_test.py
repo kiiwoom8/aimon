@@ -260,6 +260,15 @@ def run(port):
         check("a body over 4 KB is refused", st == 400, v)
     except (http.client.HTTPException, ConnectionError, OSError) as e:
         check("a body over 4 KB is refused", True, e)
+    # a message's size is its UTF-8 bytes (a Korean letter is 3, not the 6 of a \u escape): the clip text of 400 bytes passes
+    hc = "c" * 64
+    head = {"t": "clip", "to": "android:0123456789ab", "by": "pc:0123456789ab", "k": "0123456789abcdef"}
+    st, v, _ = Client(port).post("/relay/send", {"ch": hc, "m": dict(head, x="가" * 133)})   # 399 bytes of text
+    check("a message with 400 bytes of Korean text is accepted", st == 200 and v["ok"], v)
+    st, v, _ = Client(port).post("/relay/send", {"ch": hc, "m": dict(head, x="가" * 200)})   # 600 bytes
+    check("a message over 512 UTF-8 bytes is refused", st == 400 and "512" in v["error"], v)
+    st, v, _ = Client(port).post("/relay/wait", {"ch": hc, "after": 0, "ms": 0})
+    check("the Korean text comes back whole", st == 200 and v["msgs"] and v["msgs"][0]["x"] == "가" * 133, v)
     st, v, _ = Client(port).post("/relay/nothing", {})
     check("an unknown path is 404", st == 404, v)
 

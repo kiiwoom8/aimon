@@ -199,6 +199,9 @@ public final class MainActivity extends Activity {
                         .put("boot", TailmonService.bootStart(MainActivity.this))
                         .put("early", Updater.early(MainActivity.this))
                         .put("saver", TailmonService.batterySaver(MainActivity.this))
+                        .put("notifAccess", NotifyMirror.access(MainActivity.this))   // 알림 보기: Android's notification access is on
+                        .put("notifApps", NotifyMirror.apps(MainActivity.this).size())
+                        .put("notifReady", NotifyMirror.ready(MainActivity.this))      // the disclosure accepted and the access granted
                         .put("view", wantView)
                         .put("section", wantSection)
                         .put("edit", wantEdit)
@@ -261,6 +264,11 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public boolean setEarly(boolean on) {
             Updater.setEarly(MainActivity.this, on);
             return true;
+        }
+
+        /** 알림 보기: the disclosure, then Android's notification access screen, then the apps to send (NotifyActivity) */
+        @JavascriptInterface public void notifSetup() {
+            runOnUiThread(() -> startActivity(new Intent(MainActivity.this, NotifyActivity.class)));
         }
 
         @JavascriptInterface public void checkUpdate() { runOnUiThread(() -> MainActivity.this.checkUpdate(true)); }

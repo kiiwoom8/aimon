@@ -86,7 +86,8 @@ enum { TP_CMD_CLAIM = 1, TP_CMD_RENEW, TP_CMD_SEND, TP_CMD_GET, TP_CMD_SUMMON, T
        TP_CMD_PARCEL };   // TP_CMD_PARCEL: parcelReady (reason = the parcel id), the answer of `send` plus `delivery`
 enum { TP_RES_GET = 1, TP_RES_CLAIM, TP_RES_RENEW, TP_RES_SEND, TP_RES_TICK, TP_RES_SLOTS, TP_RES_SUMMON,
        TP_RES_RELEASE, TP_RES_PUT, TP_RES_COMMAND, TP_RES_FORM, TP_RES_PARK, TP_RES_RELAY, TP_RES_PARCEL };
-enum { TP_RM_SUMMON = 1, TP_RM_GONE, TP_RM_CANCEL, TP_RM_UPDATE };   // TP_RM_UPDATE: the relay's release watcher (no sender, no nonce)
+enum { TP_RM_SUMMON = 1, TP_RM_GONE, TP_RM_CANCEL, TP_RM_UPDATE, TP_RM_APP };   // TP_RM_UPDATE: the relay's release watcher (no sender, no nonce); TP_RM_APP: a type of aimon_handoff.c (clip, notif, find ...), raw in TpResult
+#define TP_APP_MAX 508   // bytes of an app message m (the relay's limit is 512)
 // TP_RES_TICK carries no document; the UI thread answers it with `presence`.
 // TP_RES_SLOTS: the account's 바로가기 changed on the server; zsync_kick.
 // TP_RES_PUT: the menu document was stored (or not); TP_RES_COMMAND: a web command (item).
@@ -112,6 +113,7 @@ typedef struct {
     char rby[TP_OWNER_MAX], rto[TP_OWNER_MAX], rk[40], rre[40];   // sender, target, nonce, the summon's nonce a gone / cancel answers
     char parcel[24];        // the document's `parcel`: the file the pet was handed over with ("" = none)
     char delivery[12];      // parcelReady's answer: moved, offline or kept
+    char raw[640];          // TP_RM_APP: the relay message object (UTF-8 JSON) for aimon_handoff.c
     BOOL plast;             // TP_RES_PARCEL: the answer for the last file of a batch (it ends the delivery)
 } TpResult;
 
@@ -229,7 +231,7 @@ static BOOL       g_h_stop;
 static TpHandles  g_ch, g_wh;
 static TpHandles  g_rwh, g_rsh, g_rzh;     // relay wait connection, relay send connection, the relay thread's whoami
 static TpHandles  g_azh;                   // the agenda worker's connection (일정 알림, 날씨 기분)
-#define TP_PARCEL_SLOTS 3
+#define TP_PARCEL_SLOTS 4   // 0-2 aimon_parcel.c's workers, 3 aimon_handoff.c's phone state
 static TpHandles  g_pzh[TP_PARCEL_SLOTS];  // aimon_parcel.c's workers (devices, upload, inbox), one connection each
 static BOOL       g_pc_carry, g_pc_last;   // UI thread: what the next TP_CMD_PARCEL carries (tailmon_parcel_ready)
 
@@ -871,6 +873,8 @@ static BOOL wait_post(long long *since, char *why, int cch)
             if (jfind(p, "aimons")) post_kind(TP_RES_FORM);
             // A file for this device (or one it sent was taken): the receiving worker reads its inbox.
             if (jfind(p, "parcels")) parcel_inbox_wake();
+            // A phone of the account changed its menu document (its battery): aimon_handoff.c asks whoami again.
+            if (strstr(p, "\"m-android-")) handoff_phones_changed();
         }
         // A command from the web page for this PC (never on the boot read: an old one must not run again).
         if (!boot && p && *p == '{' && cmd_doc[0]) {
@@ -1137,7 +1141,11 @@ static long long relay_read(const char *resp)
             r->kind = TP_RES_RELAY;
             r->ok = TRUE;
             r->rt = strcmp(t, "summon") == 0 ? TP_RM_SUMMON : strcmp(t, "gone") == 0 ? TP_RM_GONE :
-                    strcmp(t, "cancel") == 0 ? TP_RM_CANCEL : 0;
+                    strcmp(t, "cancel") == 0 ? TP_RM_CANCEL : handoff_is_type(t) ? TP_RM_APP : 0;
+            if (r->rt == TP_RM_APP) {   // the whole object goes on to aimon_handoff.c
+                size_t n = (size_t)(next - p);
+                if (n < sizeof(r->raw)) { memcpy(r->raw, p, n); r->raw[n] = 0; } else r->rt = 0;
+            }
             jget_str(p, "by", r->rby, sizeof(r->rby));
             jget_str(p, "to", r->rto, sizeof(r->rto));
             jget_str(p, "k", r->rk, sizeof(r->rk));
@@ -1712,6 +1720,52 @@ static void relay_send(int type, const char *to, BOOL parked, const char *re, ch
     else if (b.p) { wipe(b.p, b.len); free(b.p); }
 }
 
+// An app message (aimon_handoff.c): m = {fields..., to?, by = this PC, k = a nonce}. `fields` are JSON members without the braces
+// (`"t":"clip","x":"..."`); at most TP_APP_MAX bytes in all. FALSE: no channel, not signed in, a full queue or too long (the caller
+// sends a parcel instead). Queued like relay_send: the send worker posts it; a failed send is not retried.
+BOOL tailmon_relay_app(const char *to, const char *fields)
+{
+    char chan[65], k[40];
+    Buf b = {0}, m = {0};
+    BOOL queued = FALSE;
+
+    if (!g_inited || !g_active || !fields || !fields[0] || !relay_secret_get(chan)) return FALSE;
+    relay_nonce(k, sizeof(k));
+    buf_str(&m, "{");
+    buf_str(&m, fields);
+    if (to && to[0]) { buf_str(&m, ",\"to\":"); buf_json(&m, to); }
+    buf_str(&m, ",\"by\":");
+    buf_json(&m, g_me);
+    buf_str(&m, ",\"k\":");
+    buf_json(&m, k);
+    buf_str(&m, "}");
+    if (m.failed || !m.p || m.len > TP_APP_MAX) {
+        wipe(chan, sizeof(chan));
+        if (m.p) free(m.p);
+        return FALSE;
+    }
+    buf_str(&b, "{\"ch\":");
+    buf_json(&b, chan);
+    buf_str(&b, ",\"m\":");
+    buf_str(&b, m.p);
+    buf_str(&b, "}");
+    free(m.p);
+    wipe(chan, sizeof(chan));
+    if (!b.failed && b.p) {
+        EnterCriticalSection(&g_rq_cs);
+        if (g_rqcount < TP_RELAY_Q) {
+            g_rq[g_rqtail] = b.p;
+            g_rqtail = (g_rqtail + 1) % TP_RELAY_Q;
+            ++g_rqcount;
+            queued = TRUE;
+        }
+        LeaveCriticalSection(&g_rq_cs);
+    }
+    if (queued) { if (g_rs_ev) SetEvent(g_rs_ev); }
+    else if (b.p) { wipe(b.p, b.len); free(b.p); }
+    return queued;
+}
+
 // Hidden for a relay `summon` and waiting for this server to move her: no arrival from a renew until TP_HOLD_MS is over.
 static BOOL hold_active(void)
 {
@@ -1807,6 +1861,10 @@ static void relay_on_msg(const TpResult *r)
         } else if (r->rto[0] && strcmp(r->rto, g_me) == 0 && !summon_cancelled(r->rre)) {
             relay_show(r->rby);
         }
+        break;
+    case TP_RM_APP:
+        // clip, notif, find ...: for this PC (`to`, or nobody in particular), acted on by aimon_handoff.c
+        if (!r->rto[0] || strcmp(r->rto, g_me) == 0) handoff_relay_msg(r->raw);
         break;
     case TP_RM_CANCEL:
         // the summon failed at the server: shown again through the normal path, a renew that confirms her
@@ -2214,6 +2272,7 @@ void tailmon_presence_start(void)
         if (g_ag_ev) g_ag_thread = CreateThread(NULL, 0, agenda_worker, NULL, 0, NULL);
     }
     parcel_start();
+    handoff_start();
 
     g_last_ok = GetTickCount();
     g_last_get = GetTickCount();
@@ -2254,6 +2313,7 @@ void tailmon_presence_stop(void)
     if (g_ag_thread) { WaitForSingleObject(g_ag_thread, 2500); CloseHandle(g_ag_thread); g_ag_thread = NULL; }
     if (g_ag_ev) { CloseHandle(g_ag_ev); g_ag_ev = NULL; }
     parcel_stop();   // after the handles above are closed (its calls on g_pzh end with them): joins its threads
+    handoff_stop();  // likewise (its phone-state call is on g_pzh[3]); aimon_snap.c's wait ends with it
     secretary_note_hide();
     secretary_set_weather("", NULL);
     g_ag_card[0] = 0;
@@ -2291,6 +2351,7 @@ void tailmon_presence_config_changed(void)
 {
     if (!g_inited) return;
     refresh_active();
+    handoff_config_changed();
 }
 
 // Parked here and still drawn, but this PC no longer hears the account (it slept, standby froze it, the network is
@@ -2392,6 +2453,7 @@ void tailmon_presence_on_timer(void)
     if (!g_active) { if (g_ag_card[0]) { secretary_note_hide(); g_ag_card[0] = 0; } return; }
     if (parked_unheard()) hide_parked(L"no word from the account for 35 s");   // in the dark, before any wake
     agenda_ui();
+    handoff_on_timer();   // after the schedule card: it has the card slot first
     // An egg hatches after 30 lit minutes and a baby evolves at level 5, as exp grows: re-read the form when the exp
     // the server reports changes, else on a slow beat. aimon_packs.c swaps the pet in place when the new pack is ready.
     if ((long)(now - g_last_form) >= TP_FORM_MS ||

@@ -478,7 +478,7 @@ static DWORD WINAPI who_worker(LPVOID param)
             r->coins = c ? _atoi64(c + 8) : 0;
             for (d = d ? strchr(d, '[') + 1 : NULL; d && (d = strchr(d, '{')) != NULL;) {
                 const char *end = obj_end(d);
-                char obj[512], kind[16], name[200], when[32];
+                char obj[512], kind[16], name[200], when[96];
                 const char *s;
                 size_t len;
                 if (!end) break;
@@ -491,6 +491,19 @@ static DWORD WINAPI who_worker(LPVOID param)
                 if (!jget(obj, "name", name, sizeof(name))) name[0] = 0;
                 s = strstr(obj, "\"seen\":");
                 ago(s ? now - _atoi64(s + 7) : -1, when, sizeof(when));
+                if (g_cfg.module_battery && strcmp(kind, "pc") != 0 && (s = strstr(obj, "\"bat\":{")) != NULL && strstr(s, "\"p\":")) {
+                    // 폰 배터리: the phone's battery from its menu document (whoami `bat`: {p: percent, c: 1 while charging})
+                    size_t at = strlen(when);
+                    int pct = (int)_atoi64(strstr(s, "\"p\":") + 4);
+                    const char *c = strstr(s, "\"c\":");
+                    snprintf(when + at, sizeof(when) - at, "   ");
+                    at = strlen(when);
+                    snprintf(when + at, sizeof(when) - at, TX8(T_HO_BAT_LINE), pct);
+                    if (c && c[4] == '1') {
+                        at = strlen(when);
+                        snprintf(when + at, sizeof(when) - at, " %s", TX8(T_HO_BAT_CHG));
+                    }
+                }
                 ++r->devices;
                 used += snprintf(r->lines + used, sizeof(r->lines) - used, "%s   %s   %s\n",
                                  strcmp(kind, "pc") == 0 ? "PC" : TX8(T_N_PHONE), name,

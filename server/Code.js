@@ -525,8 +525,10 @@ var API_ = {
       email: acct.email || '', exp: Number(pres.exp) || 0, coins: coinsNow_(me.account), aimon: activePet_(me.account),
       relay: relaySecret_(me.account),
       devices: Object.keys(acct.devs).map(function (id) {
-        var d = acct.devs[id];
-        return { device: id, kind: d.kind, name: d.name, seen: d.s || 0, me: id === me.device };
+        var d = acct.devs[id], m = read_(docKey_(me.account, 'm-' + devPath_(id))), b = m && m.value && m.value.bat;
+        /* online: the device called lately (a phone with its screen off does not); bat: its battery {p, c} when it published one (module 폰 배터리) */
+        return { device: id, kind: d.kind, name: d.name, seen: d.s || 0, me: id === me.device, online: online_(id, Date.now()),
+          bat: b && typeof b === 'object' ? { p: Number(b.p) || 0, c: b.c ? 1 : 0 } : null };
       }) };
   },
 
@@ -1510,13 +1512,18 @@ var MODULE_DEFAULTS_ = { vim: 1, lock: 1, record: 1, record_hotkey: 'Ctrl+Alt+R'
   record_fps: 30, record_cursor: 1,
   /* 일정 알림 and 날씨 기분 (web/agenda.py serves their data; off until switched on): calendar_lead = minutes before an
      event, weather_city = the city the user typed (no automatic location), weather_line = the weather in the bubble's header */
-  calendar: 0, calendar_lead: 10, weather: 0, weather_city: '', weather_line: 1 };
+  calendar: 0, calendar_lead: 10, weather: 0, weather_city: '', weather_line: 1,
+  /* PC <-> phone tools carried by the relay and the parcels (docs/SERVER.md "Handoff"; all off until switched on): clip =
+     클립보드 보내기 (clip_hotkey, clip_link = 링크는 바로 열기), notif = 알림 보기, find = 폰 찾기, battery = 폰 배터리,
+     snap = 화면 보내기 (snap_hotkey) */
+  clip: 0, clip_hotkey: 'none', clip_link: 1, notif: 0, find: 0, battery: 0, snap: 0, snap_hotkey: 'Alt+Shift+S' };
 var RECORD_MODES_ = { ask: 1, screen: 1, window: 1, aimon: 1 };
 
 /* a clean value for module key k, or an invalid_argument error */
 function moduleValue_(k, v) {
   if (k === 'vim' || k === 'lock' || k === 'record' || k === 'record_audio' || k === 'record_cursor' || k === 'calendar' ||
-      k === 'weather' || k === 'weather_line') {
+      k === 'weather' || k === 'weather_line' || k === 'clip' || k === 'clip_link' || k === 'notif' || k === 'find' ||
+      k === 'battery' || k === 'snap') {
     if (v === true || v === 1 || v === '1') return 1;
     if (v === false || v === 0 || v === '0') return 0;
   } else if (k === 'record_fps') {
@@ -1531,7 +1538,7 @@ function moduleValue_(k, v) {
     if (city.length <= 40 && !/[\u0000-\u001f\u007f<>]/.test(city)) return city;
   } else if (k === 'record_mode') {
     if (RECORD_MODES_[String(v)]) return String(v);
-  } else if (k === 'record_hotkey') {
+  } else if (k === 'record_hotkey' || k === 'clip_hotkey' || k === 'snap_hotkey') {
     var t = String(v || '').trim();
     if (t === 'none') return t;
     /* Ctrl, Alt or Win must be in it: a bare key or Shift + key would take that letter away from typing */
@@ -1549,7 +1556,8 @@ function moduleValue_(k, v) {
 function modulesKeep_(cur, val) {
   var old = (cur && cur.value && typeof cur.value === 'object') ? cur.value : {};
   if (!val || typeof val !== 'object' || Array.isArray(val)) return val;
-  ['calendar', 'calendar_lead', 'weather', 'weather_line'].forEach(function (k) {
+  ['calendar', 'calendar_lead', 'weather', 'weather_line', 'clip', 'clip_hotkey', 'clip_link', 'notif', 'find', 'battery', 'snap',
+    'snap_hotkey'].forEach(function (k) {
     if (val[k] === undefined && old[k] !== undefined) val[k] = old[k];
   });
   if (old.weather_city !== undefined) val.weather_city = old.weather_city; else delete val.weather_city;

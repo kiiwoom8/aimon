@@ -94,6 +94,7 @@ jobs:
           python3 -X utf8 tools/ops_vm_test.py
           python3 -X utf8 tools/social_vm_test.py
           python3 -X utf8 tools/parcel_vm_test.py
+          gcc -Wall -Wextra -Werror -std=gnu11 -I. -o handoff_test tools/handoff_test.c && ./handoff_test
 
       # The web host's files build (the page, the privacy pages, the landing page /welcome/ in three languages, each under
       # 100 KB: docs/LAUNCH.md 10.1).

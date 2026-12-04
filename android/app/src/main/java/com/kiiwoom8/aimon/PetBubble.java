@@ -77,7 +77,7 @@ import java.util.Locale;
    takes that room on a long list), and a small schedule card beside her ("10분 뒤" in the accent colour, the event's
    title, 닫기), which a tap dismisses; both follow the accent, the text size and the animation scale. */
 final class PetBubble {
-    static final int EDIT = 1, ROAM = 2, WEB = 3, RECORD = 4, EXIT = 6, FEED = 7, PARCEL = 8;   // ROAM: the widget's menu; here it is a chip
+    static final int EDIT = 1, ROAM = 2, WEB = 3, RECORD = 4, EXIT = 6, FEED = 7, PARCEL = 8, CLIP = 9;   // ROAM: the widget's menu; here it is a chip
 
     interface Host {
         boolean roaming();
@@ -85,6 +85,7 @@ final class PetBubble {
         int size();                     // her size on this phone, 1-5 (as shown: at most sizeMax)
         int sizeMax();                  // the largest step this phone's screen takes (TailmonService.sizeMax)
         boolean recordOn();             // the 화면 녹화 module is on for this account
+        boolean clipOn();               // the 클립보드 보내기 module is on for this account (Handoff, ClipActivity)
         boolean recording();            // a recording runs now (ScreenRecorder)
         int setting(String key);        // the account's `pet` document: sound (0 / 1), accent (0-5), tsize (0-2)
         void action(int kind);
@@ -704,7 +705,7 @@ final class PetBubble {
         buildQuick();
 
         boolean recordShown = host.recordOn() || host.recording();
-        int[] kinds = recordShown ? new int[]{EDIT, RECORD, FEED, PARCEL, WEB, EXIT} : new int[]{EDIT, FEED, PARCEL, WEB, EXIT};
+        int[] kinds = kinds(recordShown, host.clipOn());
         LinearLayout line = null;
         int half = (ITEM_W - 6) / 2;
         for (int i = 0; i < kinds.length; i++) {
@@ -1033,6 +1034,22 @@ final class PetBubble {
         });
     }
 
+    /** the items in the PC's order (secretary.c open_bubble): 화면 녹화 and 클립보드 보내기 only while their modules are on.
+     *  The PC's 폰 찾기 item is PC-only: it rings this phone, so the phone has nothing to press (Handoff.startFind). */
+    private static int[] kinds(boolean record, boolean clip) {
+        ArrayList<Integer> k = new ArrayList<>();
+        k.add(EDIT);
+        if (record) k.add(RECORD);
+        k.add(FEED);
+        k.add(PARCEL);
+        if (clip) k.add(CLIP);
+        k.add(WEB);
+        k.add(EXIT);
+        int[] out = new int[k.size()];
+        for (int i = 0; i < out.length; i++) out[i] = k.get(i);
+        return out;
+    }
+
     private String label(int kind) {
         switch (kind) {
             case EDIT: return Tx.t("B_EDIT");
@@ -1040,6 +1057,7 @@ final class PetBubble {
             case RECORD: return host.recording() ? Tx.t("B_REC_STOP") : Tx.t("B_REC");
             case FEED: return Tx.t("B_FEED");
             case PARCEL: return Tx.t("B_PARCEL");
+            case CLIP: return Tx.t("B_CLIP");
             case WEB: return Tx.t("B_WEB");
             case EXIT: return Tx.t("B_EXIT");
             default: return "";

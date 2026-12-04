@@ -690,6 +690,14 @@ void config_set_defaults(Config *c)
     c->module_weather = 0;
     c->weather_city[0] = 0;
     c->weather_line = 1;
+    c->module_clip = 0;
+    parse_hotkey(L"none", &c->clip_hotkey);
+    c->clip_link = 1;
+    c->module_notif = 0;
+    c->module_find = 0;
+    c->module_battery = 0;
+    c->module_snap = 0;
+    parse_hotkey(L"Alt+Shift+S", &c->snap_hotkey);
 }
 
 const WCHAR *record_mode_name(int mode)
@@ -1118,6 +1126,22 @@ static void process_modules(Config *c, int line, const WCHAR *key, const WCHAR *
             warn_add(line, L"[modules] weather_city is too long (47 characters at most)");
     } else if (_wcsicmp(key, L"weather_line") == 0)
         apply_bool(&c->weather_line, line, key, val);
+    else if (_wcsicmp(key, L"clip") == 0)
+        apply_bool(&c->module_clip, line, key, val);
+    else if (_wcsicmp(key, L"clip_hotkey") == 0)
+        apply_hotkey(&c->clip_hotkey, line, key, val);
+    else if (_wcsicmp(key, L"clip_link") == 0)
+        apply_bool(&c->clip_link, line, key, val);
+    else if (_wcsicmp(key, L"notif") == 0)
+        apply_bool(&c->module_notif, line, key, val);
+    else if (_wcsicmp(key, L"find") == 0)
+        apply_bool(&c->module_find, line, key, val);
+    else if (_wcsicmp(key, L"battery") == 0)
+        apply_bool(&c->module_battery, line, key, val);
+    else if (_wcsicmp(key, L"snap") == 0)
+        apply_bool(&c->module_snap, line, key, val);
+    else if (_wcsicmp(key, L"snap_hotkey") == 0)
+        apply_hotkey(&c->snap_hotkey, line, key, val);
     else if (_wcsicmp(key, L"record_folder") == 0) {
         if (wcslen(val) < MAX_PATH)
             wcscpy(c->record_folder, val);
@@ -1871,6 +1895,23 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"weather = %d\r\n", d.module_weather ? 1 : 0);
     appendf(buf, cch, L"weather_city =\r\n");
     appendf(buf, cch, L"weather_line = %d\r\n", d.weather_line ? 1 : 0);
+    appendf(buf, cch, L"; clip = send the clipboard to your phone (the pet's bubble, or clip_hotkey; none = no hotkey).\r\n");
+    appendf(buf, cch, L"; Text from the phone goes into this clipboard. clip_link = 1 opens a received web address\r\n");
+    appendf(buf, cch, L"; at once. The text passes through Aimon's relay server unencrypted for up to a minute.\r\n");
+    appendf(buf, cch, L"clip = %d\r\n", d.module_clip ? 1 : 0);
+    format_hotkey(&d.clip_hotkey, key, (int)(sizeof(key) / sizeof(key[0])));
+    appendf(buf, cch, L"clip_hotkey = %ls\r\n", key);
+    appendf(buf, cch, L"clip_link = %d\r\n", d.clip_link ? 1 : 0);
+    appendf(buf, cch, L"; notif = the notifications of the apps chosen on your phone show as cards beside her.\r\n");
+    appendf(buf, cch, L"notif = %d\r\n", d.module_notif ? 1 : 0);
+    appendf(buf, cch, L"; find = a bubble item that makes your phone ring; battery = the phone's battery in the device\r\n");
+    appendf(buf, cch, L"; list and a card when it is at 15 %% unplugged.\r\n");
+    appendf(buf, cch, L"find = %d\r\n", d.module_find ? 1 : 0);
+    appendf(buf, cch, L"battery = %d\r\n", d.module_battery ? 1 : 0);
+    appendf(buf, cch, L"; snap = snap_hotkey starts Windows' snipping tool; the picture goes to your phone as a file.\r\n");
+    appendf(buf, cch, L"snap = %d\r\n", d.module_snap ? 1 : 0);
+    format_hotkey(&d.snap_hotkey, key, (int)(sizeof(key) / sizeof(key[0])));
+    appendf(buf, cch, L"snap_hotkey = %ls\r\n", key);
 
     appendf(buf, cch, L"\r\n[general]\r\n");
     appendf(buf, cch, L"; Hotkey that opens or closes the click hints. Modifiers: Ctrl\r\n");
