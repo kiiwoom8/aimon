@@ -6,6 +6,7 @@
 // made-up pet picture moving across the monitor), waits for the saved file and prints the
 // result. Check the file with ffprobe. Nothing is typed or clicked.
 #include "../common.h"
+#include "../aimon_text.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +30,8 @@ void tray_balloon(const WCHAR *title, const WCHAR *text) { app_log(L"[balloon] %
 void tray_balloon_record(const WCHAR *title, const WCHAR *text) { tray_balloon(title, text); }
 void tray_update(void) {}
 void tailmon_presence_menu_changed(void) {}
+const WCHAR *TX(TextId id) { (void)id; return L"%lu:%02lu"; }   // aimon_text.c is not linked: a format that fits every use
+UINT secretary_card_menu(HMENU menu, POINT at, HWND owner) { (void)menu; (void)at; (void)owner; return 0; }   // no menu in a console test
 UINT dpi_for_monitor(HMONITOR mon) { (void)mon; return 96; }
 void format_hotkey(const Hotkey *hk, WCHAR *buf, int cch) { (void)hk; lstrcpynW(buf, L"Ctrl+Alt+R", cch); }
 const WCHAR *record_mode_name(int mode)
