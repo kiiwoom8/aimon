@@ -1,17 +1,20 @@
 # Handoff (2026-12-04): Porong and Cogi, the third and fourth lines
 
-**Done:** data, stats, battle moves, server lines, eggs listed as coming, names, Cogi's reference (HISTORY.md "Porong and
-Cogi: the third and fourth lines").
+**Done:** data, stats, battle moves, server lines (deployed), eggs listed as coming, names; both partners' stand, hubs
+(sit, lie, hang, ready), head rulers, briefs, clip plans, the five hub loops and the walk (HISTORY.md "Porong and Cogi").
 
-Open, in order (art from chatgpt.com in Kim's Chrome, never drawn by an agent; pipeline docs/ANIMATION.md 8):
-1. Porong's stand: ChatGPT edit of `art/porong/source/kim-sit.png` (Kim's drawing, sitting) standing on all four paws,
-   same everything else -> `aimon_fit_reference.py`, then her `head_ruler` (`aimon_head_scale.py ruler`; rainbow irises:
-   pick a band that measures one eye the same at three scales), then `kim-sit.png` as the `sit` hub (`--hub sit`).
-2. Hubs (ChatGPT edits of the stand): Porong lie, hang, ready; Cogi sit, lie, hang, ready. Cogi rolls on wheels: his
-   sit lowers the rear onto the back wheels, the lie rests the belly between the wheels.
-3. `art/<form>/brief.md` and `clips.plan.json` for porong and cogi (from Dambi's, rewritten), then every sheet.
-4. Pack both partners, add them to `assets/species/packs.list`, set the eggs `on: true` in `server/Code.js`, deploy.
-5. Eggs (porong-egg, cogi-egg) and babies (pokong, kokong): designs, hubs and clips as for Dambi's line.
+In progress (2026-12-04 session): Sonnet browser workers generate every partner sheet in Kim's ChatGPT (one job folder
+per sheet: ruler canvas, attached hubs, prompt from `clips.plan.json`; images reach disk through a localhost receiver and
+a popup bridge), Sonnet finishers cut and fix the clips with `tools/aimon_build_plan.py`. Uncommitted art fails the
+checker until a form passes: commit only a passing form (the release runs the checker on every species.json).
+
+Open, in order:
+1. Partner clips passing (`tools/aimon_anim_check.py`); redraws for poses too wide for the canvas (Cogi's stretch).
+2. Pack both partners (`aimon_pack_species.py --rife-cache`), `aimon_pack_count.py`, `aimon_pack_scale.py`, the replay
+   (`tools/species_sim.exe <pack> --hours 3 --trace`, built without zlib on Windows) and `aimon_playback_check.py`; add
+   them to `assets/species/packs.list`; set the eggs `on: true` in `server/Code.js`; deploy.
+3. Eggs: plans written (`art/<egg>/clips.plan.json`, from Dambi's egg); designs from ChatGPT, then 3 sheets each.
+4. Babies (pokong, kokong): designs, hubs and clips as for Damkong.
 
 # Handoff (2026-12-04): Dambi's twisted neck
 
