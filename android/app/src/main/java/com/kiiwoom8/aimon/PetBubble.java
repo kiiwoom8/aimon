@@ -65,8 +65,8 @@ import java.util.Locale;
    (while the 화면 녹화 module is on), 밥 주기, 아이몬 메뉴, 아이몬 종료 (집중 and 아이몬 계정 left 2026-12-04). The PC's 이 페이지 추가 is Share -> 아이몬 on
    the phone (ShareActivity); 다음 화면 needs a second monitor; the PC footer (Tab / Enter / Esc keycaps) is
    keyboard-only. PC로 보내기 left 2026-12-03 (Kim: "remove pc로 보내기 and 모바일로 보내기 from bubble chat").
-   Kim 2026-12-04 ("implement all"), the PC's extras: rows listed pinned first, then the most used (the `slots`
-   document's meta, shared with every PC); a search field above eight shortcuts; a long press on a row for 편집 / 고정 /
+   Kim 2026-12-04 ("implement all"), the PC's extras: rows listed pinned first (the `slots`
+   document's meta, shared with every PC), then in the web editor's slot order; a search field above eight shortcuts; a long press on a row for 편집 / 고정 /
    삭제 with 실행 취소 for eight seconds; the quick settings row; soft open / close / tap sounds (setting `sound`, off
    by default); the accent colour (`accent`) and the text size 100 / 115 / 130 % (`tsize`), all three of the account's
    `pet` document; no animation while Android's animation scale is off. Dropping a link on her and the card menus are
@@ -754,7 +754,7 @@ final class PetBubble {
         }
     }
 
-    /* the rows again: pinned first, then the most used (ShortcutsActivity.slots), narrowed by the search, one row's menu
+    /* the rows again: pinned first, then in slot order (ShortcutsActivity.slots), narrowed by the search, one row's menu
        or the undo note in place */
     private void renderRows() {
         if (rows == null || card == null) return;

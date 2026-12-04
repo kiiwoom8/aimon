@@ -467,6 +467,51 @@ done:
     return result;
 }
 
+// Windows checks a program it has never seen before it lets it start: 38-42 s on Kim's PC for every release
+// (measured 2026-12-05 with never-seen copies; the same bytes again, renamed too, 0.1 s). install_and_restart starts
+// the new exe on the main thread, so that check froze the pet for 40 s, long enough for Windows to call her hung
+// and close her when she was clicked ("sometimes aimon disappears from pc", Kim 2026-12-05). Started once here
+// ("--probe" ends at once), the download takes the check on this thread instead, and shows it starts at all.
+#define PROBE_WAIT_MS 120000
+
+static BOOL probe_new_exe(void)
+{
+    static WCHAR        cmd[APP_PATH_MAX + 16];
+    STARTUPINFOW        si;
+    PROCESS_INFORMATION pi;
+    WCHAR why[256];
+    DWORD code = 1, w, t0 = GetTickCount();
+
+    _snwprintf(cmd, APP_PATH_MAX + 15, L"\"%ls\" " PROBE_ARG, g_new_path);
+    cmd[APP_PATH_MAX + 15] = L'\0';
+    ZeroMemory(&si, sizeof(si));
+    si.cb = sizeof(si);
+    ZeroMemory(&pi, sizeof(pi));
+    if (!CreateProcessW(g_new_path, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        error_text(GetLastError(), why, 256);
+        set_error(TX(T_U_LAUNCH), why);
+        return FALSE;
+    }
+    CloseHandle(pi.hThread);
+    w = WaitForSingleObject(pi.hProcess, PROBE_WAIT_MS);
+    if (w == WAIT_OBJECT_0)
+        GetExitCodeProcess(pi.hProcess, &code);
+    else
+        TerminateProcess(pi.hProcess, 1);
+    CloseHandle(pi.hProcess);
+    app_log(L"update: the new version's first start took %lu ms (exit code %lu)", GetTickCount() - t0, code);
+    if (w != WAIT_OBJECT_0 || code != 0) {
+        if (w != WAIT_OBJECT_0)
+            lstrcpynW(why, L"--probe did not end", 256);
+        else
+            _snwprintf(why, 255, L"--probe ended with %lu", code);
+        why[255] = L'\0';
+        set_error(TX(T_U_LAUNCH), why);
+        return FALSE;
+    }
+    return TRUE;
+}
+
 // Both the silent check and 업데이트 확인: the stamp first, the exe only when it names a newer one, and only the exe
 // it names (its sha256) is installed.
 static DWORD WINAPI update_worker(LPVOID param)
@@ -496,6 +541,8 @@ static DWORD WINAPI update_worker(LPVOID param)
                     }
                 }
             }
+            if (result == UPDATE_READY && !probe_new_exe())
+                result = UPDATE_FAILED;
         }
     }
     if (result != UPDATE_READY)

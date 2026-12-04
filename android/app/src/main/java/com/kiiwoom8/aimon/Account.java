@@ -151,7 +151,7 @@ final class Account {
     }
 
     /** The pins and use counts of the slots document (`meta`, {"3": [pin, uses]}; docs/SERVER.md), as the last answer
-     *  had them: the bubbles list pinned shortcuts first, then the most used. */
+     *  had them: the bubbles list pinned shortcuts first, then in slot order (the counts do not reorder). */
     static JSONObject slotsMeta(Context c) {
         try { return new JSONObject(cache(c).getString("slotsMeta", "{}")); } catch (Exception e) { return new JSONObject(); }
     }

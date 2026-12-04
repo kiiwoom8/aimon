@@ -63,8 +63,8 @@ public final class ShortcutsActivity extends Activity {
                 && uri.getHost() != null && !uri.getHost().isEmpty() ? uri.normalizeScheme() : null;
     }
 
-    /** the cached slots ("label | target", as the PC writes them) the phone can open: pinned first, then the most used,
-     *  then in slot order (the PC bubble's order, secretary.c build_rows) */
+    /** the cached slots ("label | target", as the PC writes them) the phone can open: pinned first, then in slot order,
+     *  the web editor's order (the PC bubble's order, secretary.c row_order; not by use count, Kim 2026-12-05) */
     static List<Slot> slots(Context c) {
         ArrayList<Slot> out = new ArrayList<>();
         JSONObject slots;
@@ -80,7 +80,7 @@ public final class ShortcutsActivity extends Activity {
             JSONArray m = meta.optJSONArray(Integer.toString(i));
             out.add(new Slot(i, label, url, value, m != null && m.optInt(0) != 0, m == null ? 0 : Math.max(0, m.optInt(1))));
         }
-        Collections.sort(out, (a, b) -> a.pin != b.pin ? (a.pin ? -1 : 1) : a.uses != b.uses ? b.uses - a.uses : a.slot - b.slot);
+        Collections.sort(out, (a, b) -> a.pin != b.pin ? (a.pin ? -1 : 1) : a.slot - b.slot);
         return out;
     }
 

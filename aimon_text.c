@@ -832,6 +832,18 @@ static const TextRow rows[T__COUNT] = {
     /* T_TIP_FULL */ {{L"바로가기가 가득 차서 넣지 못했어요",
         L"Your shortcuts are full",
         L"ショートカットがいっぱいで追加できませんでした"}},
+    /* T_ADMIN_TITLE */ {{L"관리자 권한 창이 앞에 있어요",
+        L"An administrator window is in front",
+        L"管理者権限のウィンドウが前面にあります"}},
+    /* T_ADMIN_TEXT */ {{L"아이몬의 키가 이 창에는 닿지 않아서 마우스 모드를 껐어요. 이 창이 앞에 있는 동안은 Windows가 터치패드 켜기도 막아요. Alt+Tab이나 Windows 키로 다른 창을 고르면 아이몬 키가 다시 돼요.",
+        L"Aimon's keys cannot reach this window, so mouse mode is off. While it is in front, Windows also blocks turning the touchpad on. Pick another window with Alt+Tab or the Windows key to use Aimon's keys again.",
+        L"アイモンのキーはこのウィンドウに届かないため、マウスモードをオフにしました。前面にある間は Windows がタッチパッドのオンも止めます。Alt+Tab か Windows キーで別のウィンドウを選ぶと、アイモンのキーがまた使えます。"}},
+    /* T_STALL_TITLE */ {{L"아이몬을 다시 시작했어요",
+        L"Aimon restarted",
+        L"アイモンを再起動しました"}},
+    /* T_STALL_TEXT */ {{L"키 입력을 받는 부분이 멈춰서 (%lu초) 아이몬이 스스로 다시 시작했어요. 포인터와 터치패드는 원래대로예요.",
+        L"The part that takes the keys stopped (%lu s), so Aimon restarted itself. The pointer and the touchpad are back as they were.",
+        L"キー入力を受ける部分が止まったため (%lu 秒)、アイモンが自動で再起動しました。ポインターとタッチパッドは元どおりです。"}},
 };
 
 static int auto_lang(void)

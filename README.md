@@ -273,10 +273,22 @@ full). `alt_scroll_auto = 0` always scrolls what is under the pointer.
 ### Mouse mode
 
 While mouse mode is on, a small `MOUSE` pill follows the cursor (`DRAG` while
-the left button is held). Unbound typing keys are swallowed; Enter, Tab,
-Backspace, Delete, arrows, Home/End/PgUp/PgDn and F-keys pass through, and any
-key with Ctrl, Alt or Win passes through (so Ctrl+C still works). Shift is not
-a pass-through modifier.
+the left button is held). A typing key the table below does not use ends mouse
+mode and types, so you can just start typing. With a menu open (after `s`, say),
+every typing key goes to the menu and ends mouse mode: `v` picks "Save image as"
+there instead of starting a drag; `Esc` closes the menu and mouse mode stays.
+Keys pressed while CapsLock is held never type. Enter, Tab, Backspace, Delete,
+arrows, Home/End/PgUp/PgDn and F-keys pass through, and any key with Ctrl, Alt
+or Win passes through (so Ctrl+C still works). Shift is not a pass-through
+modifier.
+
+With a window running as administrator in front (Task Manager, an installer),
+Windows keeps Aimon's keys from it, so mouse mode turns off and the pointer shows
+until another window is in front; a balloon says so once per run. `Alt+Tab` or
+the Windows key to another window brings the keys back. If the part of Aimon that
+reads the keys (and draws the pill) stops answering for 6 seconds, Aimon starts
+itself again and says so in a balloon, instead of leaving the pill stuck with
+nothing steering the pointer.
 
 | Key | Action |
 |---|---|
@@ -669,7 +681,7 @@ opens the bubble with it on the first item) through every shortcut and button (t
 `Space` opens the highlighted item (with nothing highlighted, the first press only shows the focus), and `Esc`
 closes the bubble (first its row menu, then what you typed). With no shortcuts yet, **바로가기 편집** is the accent button.
 
-**The bubble's extras (PC).** Each row shows its own icon: Claude's from Windows, a web shortcut's favicon (fetched like the web editor's, saved in `%APPDATA%\Aimon\icons`, never on the UI thread); the letter avatar stays until it is there or when there is none. **Type to filter**: letters (Korean too) narrow the rows by label, shown in the header; `1`–`9` still open slots, `Backspace` edits, `Esc` clears the filter first and then closes; the list keeps its size. Rows are ordered **pinned first, then the most used** (a pin mark; the pin is toggled in the row's menu or on the web editor, use counts are kept per slot and synced in the `slots` document). **Right-click a row, hold it for half a second (or press the menu key)** for an inline menu: **편집** (opens the web editor at that shortcut), **고정** / **고정 해제**, **삭제** (with **실행 취소** for eight seconds). A row of quick settings sits under the list: **자유 이동** and **놀이** as switch chips and her **크기** as a five-step control (the size stays this PC's own, as in the tray). Settings shared with the phone through the account (아이몬 메뉴 → 설정 → 아이몬 or `Aimon.ini` `[secretary]`): `sound` (soft open / close / tap sounds, generated tones, off by default), `accent` (0 teal, 1 blue, 2 violet, 3 pink, 4 orange, 5 green; the web page uses it too) and `text_size` (0, 1, 2 = 100, 115, 130 %). **On the phone** the same bubble has the same extras (favicons, search above eight shortcuts, long-press a row for 편집 / 고정 / 삭제 with 실행 취소, the quick settings, tones, accent and text size from the account); dropping a link and the card menus are PC-only. **Click hints** (`Alt+F`) label the open bubble's rows, the row menu, the quick settings, the buttons and 실행 취소 too. **Drop a link on her** (from the address bar, a link, or an internet shortcut file) to add it to the first free slot; files are not shortcuts, so they get a note. The tray menu and the screen recorder's choice menu are drawn as the same kind of card (hover, press and keyboard focus, submenus as a second card; Esc, an outside click or another window closes it). The bubble's own animations stop while Windows' animation effects are off, and while Windows' High Contrast is on it draws in the system colours with outlines. Aimon's right-click and tray menus
+**The bubble's extras (PC).** Each row shows its own icon: Claude's from Windows, a web shortcut's favicon (fetched like the web editor's, saved in `%APPDATA%\Aimon\icons`, never on the UI thread); the letter avatar stays until it is there or when there is none. **Type to filter**: letters (Korean too) narrow the rows by label, shown in the header; `1`–`9` still open slots, `Backspace` edits, `Esc` clears the filter first and then closes; the list keeps its size. Rows are ordered **pinned first, then in the web editor's order** (slot 1, 2, 3, ...; a pin mark; the pin is toggled in the row's menu or on the web editor; use counts are still kept per slot and synced in the `slots` document but do not reorder the list). **Right-click a row, hold it for half a second (or press the menu key)** for an inline menu: **편집** (opens the web editor at that shortcut), **고정** / **고정 해제**, **삭제** (with **실행 취소** for eight seconds). A row of quick settings sits under the list: **자유 이동** and **놀이** as switch chips and her **크기** as a five-step control (the size stays this PC's own, as in the tray). Settings shared with the phone through the account (아이몬 메뉴 → 설정 → 아이몬 or `Aimon.ini` `[secretary]`): `sound` (soft open / close / tap sounds, generated tones, off by default), `accent` (0 teal, 1 blue, 2 violet, 3 pink, 4 orange, 5 green; the web page uses it too) and `text_size` (0, 1, 2 = 100, 115, 130 %). **On the phone** the same bubble has the same extras (favicons, search above eight shortcuts, long-press a row for 편집 / 고정 / 삭제 with 실행 취소, the quick settings, tones, accent and text size from the account); dropping a link and the card menus are PC-only. **Click hints** (`Alt+F`) label the open bubble's rows, the row menu, the quick settings, the buttons and 실행 취소 too. **Drop a link on her** (from the address bar, a link, or an internet shortcut file) to add it to the first free slot; files are not shortcuts, so they get a note. The tray menu and the screen recorder's choice menu are drawn as the same kind of card (hover, press and keyboard focus, submenus as a second card; Esc, an outside click or another window closes it). The bubble's own animations stop while Windows' animation effects are off, and while Windows' High Contrast is on it draws in the system colours with outlines. Aimon's right-click and tray menus
 follow Windows' dark or light mode too (Windows 10 1903 and later). `F11` leaves
 full screen in Claude.
 
@@ -1135,6 +1147,12 @@ a browser signed in with Google alone shows it only if this PC opened the page i
 
 `Aimon.ini`, your text shortcuts and "Start with Windows" are kept, since the program keeps its name and folder.
 
+Before it installs a download, Aimon starts it once in the background
+(`Aimon.exe.new --probe`, which ends at once). Windows checks a program it has never
+seen before letting it start, for up to a minute on some PCs; that wait used to
+freeze her at the restart, long enough for Windows to call her hung. A download
+that does not start is not installed.
+
 Windows cannot overwrite a running program, so the old one is first renamed
 to `Aimon.exe.old` and deleted when the new one starts. The download goes to
 `Aimon.exe.new` next to it, so the folder must be writable: in
@@ -1194,13 +1212,19 @@ user's store.
   editor, the Claude desktop app) may end everything it started when it
   closes, restarts or updates itself; vim mouse now starts itself again out
   of such a program's reach (the process list then shows `Aimon.exe --nojob`;
-  start it with `--nojob` yourself to keep it where it is). Whenever a run
-  ends without quitting, the next start says so in a balloon and in
-  `Aimon.log`, whatever `log` is: "ended last time" for an end from outside
-  (Task Manager's End task too), "crashed last time" with the exception and
-  where it happened for a crash, which also puts the mouse pointer back at
-  once. `Aimon.run` next to the settings file is how it knows; it is there
-  while vim mouse runs.
+  start it with `--nojob` yourself to keep it where it is). Each run also starts
+  a guard, a second `Aimon.exe` with no window (`--guard`). When the run ends
+  without quitting (Task Manager's End task, a crash, Windows closing it as hung),
+  the guard puts the mouse pointer and the touchpad back and starts Aimon again
+  3 seconds later (`--revived`), unless Windows is shutting down, a new Aimon
+  is already starting, or it already did so 3 times in a row for runs shorter
+  than 10 minutes. To stop Aimon, quit it (tray menu or `Ctrl+Alt+Q`): then
+  nothing starts it again. Whenever a run ends without quitting, the next start
+  says so in a balloon and in `Aimon.log`, whatever `log` is: "ended last time"
+  for an end from outside, with the guard's line (the exit code: 1 for End task,
+  0xCFFFFFFF closed as hung, 0xC00000FD a stack overflow), "crashed last time"
+  with the exception and where it happened for a crash. `Aimon.run` next to the
+  settings file is how it knows; it is there while vim mouse runs.
 - **No labels on the Start menu, Search, the notification centre, Quick
   Settings or a notification banner.** Without the UIAccess install (previous
   section) the labels are drawn under them. `log = 2` lists those windows
@@ -1335,10 +1359,10 @@ user's store.
 - **The touchpad does not work.** vim mouse turns it off while it runs
   (`touchpad_off`). Press `Alt+t`, pause vim mouse (`Alt+p p`), lock the keyboard
   (`Ctrl+Alt+L`), quit it, or set
-  `touchpad_off = 0`. If vim mouse was killed, crashed or Windows shut down
-  while the touchpad was off, it stays off (like the Settings toggle): start
-  vim mouse and pause or quit it, press the laptop's touchpad key, or turn
-  it on in Settings, Bluetooth & devices, Touchpad. With an administrator
+  `touchpad_off = 0`. If vim mouse was killed or crashed, its guard switches
+  the touchpad back on. If Windows shut down while it was off, it stays off
+  (like the Settings toggle): start vim mouse and pause or quit it, press the
+  laptop's touchpad key, or turn it on in Settings, Bluetooth & devices, Touchpad. With an administrator
   window in front, Windows drops the shortcut; `Aimon.log` says so with
   `log = 1`, and the next pause or resume tries again.
 - **The touchpad works after waking from sleep.** vim mouse switches it on

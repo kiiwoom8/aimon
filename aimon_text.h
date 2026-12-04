@@ -280,6 +280,10 @@ typedef enum {
     T_TIP_NO,
     T_TIP_ADDED,
     T_TIP_FULL,
+    T_ADMIN_TITLE,
+    T_ADMIN_TEXT,
+    T_STALL_TITLE,
+    T_STALL_TEXT,
     T__COUNT
 } TextId;
 

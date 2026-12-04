@@ -75,7 +75,7 @@ enum { GOAL_NONE = 0, GOAL_OFF = 1, GOAL_ON = 2 };
 
 static int      s_goal = GOAL_NONE;  // what we are bringing about (or brought about)
 static BOOL     s_busy = FALSE;      // the timer runs until s_goal holds or we give up
-static BOOL     s_ours = FALSE;      // the touchpad is off because touchpad_off is on
+static BOOL     s_ours = FALSE;      // the touchpad is off because touchpad_off is on (ours_set)
 static UINT_PTR s_timer = 0;
 static DWORD    s_start = 0;         // when the current goal was set
 static DWORD    s_pressed = 0;       // when we last pressed the shortcut (0 = not yet)
@@ -163,6 +163,16 @@ static void stop_timer(void)
 
 static void restart(int goal);
 
+// s_ours, and the run record's line for the guard process (main.c): if Aimon is ended while the touchpad is off by
+// us, the guard turns it back on, as quitting would.
+static void ours_set(BOOL ours)
+{
+    if (s_ours == ours)
+        return;
+    s_ours = ours;
+    app_run_note_touchpad(ours);
+}
+
 // One step towards s_goal. Returns FALSE once there is nothing more to do.
 static BOOL step(void)
 {
@@ -179,7 +189,7 @@ static BOOL step(void)
         return FALSE;
     }
     if (state == want) {
-        s_ours = s_goal == GOAL_OFF;
+        ours_set(s_goal == GOAL_OFF);
         if (g_cfg.log && s_presses > 0)
             app_log(L"touchpad: %s", want ? L"on" : L"off");
         if (want && InterlockedCompareExchange(&s_ptr_shown, 0, 0))
@@ -287,6 +297,8 @@ void touchpad_update(void)
     int goal;
     LONG shown;
 
+    // Not while an administrator window is in front (input_admin_front): Windows drops our Ctrl+Win+F24 there
+    // (measured 2026-12-05 with Task Manager: "did not turn it on"), so the touchpad stays as it is.
     if (want_off())
         goal = (input_is_paused() || input_is_locked()) ? GOAL_ON : GOAL_OFF;
     else
@@ -392,5 +404,25 @@ void touchpad_stop(void)
         }
         Sleep(20);
     }
-    s_ours = FALSE;
+    ours_set(FALSE);
+}
+
+// The guard process (main.c guard_run): Aimon ended without quitting while the touchpad was off by it. On, as
+// touchpad_stop would have done, with the same wait for the modifiers (no hook in this process: GetAsyncKeyState).
+BOOL touchpad_force_on(void)
+{
+    DWORD start = GetTickCount();
+
+    if (tp_state() != 0)
+        return tp_state() == 1;
+    s_goal = GOAL_ON;
+    s_start = start;
+    s_pressed = 0;
+    s_presses = 0;
+    while (step()) {
+        if (GetTickCount() - start > TP_WAIT_MAX_MS + TP_CONFIRM_MS)
+            break;
+        Sleep(20);
+    }
+    return tp_state() == 1;
 }

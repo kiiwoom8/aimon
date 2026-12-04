@@ -54,6 +54,8 @@
 #define PRODUCT_NAME    L"Aimon"
 #define MAIN_WND_CLASS  L"VimMouseMainWindow"
 #define INSTANCE_MUTEX  L"Local\\vim_mouse_single_instance"
+// "<exe> --probe" ends at once with 0: the update starts a downloaded exe so before it installs it (update.c probe_new_exe).
+#define PROBE_ARG       L"--probe"
 #define APP_ICON_ID     1   // vim.rc: the LoadImageW resource, not the tray icon
 
 // Settings paths can be longer than MAX_PATH (config.c keeps a 32768 buffer).
@@ -105,6 +107,7 @@
 #define PACK_TIMER                205 // on g_main_wnd: a retry after a failed pack download (aimon_packs.c)
 #define UPDATE_TIMER              206 // on g_main_wnd: the silent update check (update.c update_auto_check)
 #define PARCEL_TIMER              208 // on g_main_wnd, 0.4 s while a bag phase or a received-file card waits (aimon_parcel.c)
+#define INPUT_WATCH_TIMER         209 // on g_main_wnd, every second: the input thread must answer a ping (input_watchdog_tick)
 
 // ---------------------------------------------------------------------------
 // Keys
@@ -524,6 +527,12 @@ void input_set_key_capture(BOOL on);
 void input_config_changed(void);
 void input_own_window_front(void);    // UI thread: one of our windows took the foreground
 void input_pointer_refresh(void);      // any thread: decide again whether the pointer hides        // g_cfg was reloaded
+// An administrator window has the foreground and this build has no UIAccess, so none of its keys reach the hook
+// and Windows drops our injected input (the touchpad switch too): mouse mode is off and the pointer shown meanwhile.
+BOOL input_admin_front(void);
+// UI thread, INPUT_WATCH_TIMER (1 s): pings the input thread; TRUE once it has not answered for INPUT_STALL_MS of
+// waking time (silent_ms = how long). The hook, the MOUSE pill and the CapsLock check all live on that thread.
+BOOL input_watchdog_tick(DWORD *silent_ms);
 // Types text into the focused window (KEYEVENTF_UNICODE; \n = Enter, \t = Tab).
 // Text shortcuts use it only with shortcut_method = type (see snippet_insert).
 void input_type_text(const WCHAR *text);
@@ -792,6 +801,7 @@ BOOL parcel_send_path(const WCHAR *path, BOOL phone_only);   // UI thread: a fil
 // PC <-> phone tools (docs/SERVER.md "Handoff"): aimon_handoff.c (clipboard, links, phone notifications, find my phone, phone
 // battery) and aimon_snap.c (screen send). Messages of the relay with an app type go to handoff_relay_msg (UI thread).
 #define WM_APP_HANDOFF          (WM_APP + 70) // wParam = HO_OP_*, lParam = malloc'd result (workers) or 0; -> handoff_on_msg
+#define WM_APP_ADMIN_FRONT      (WM_APP + 71) // input.c: an administrator window took the keys from mouse mode; a balloon, once a run
 enum { HO_OP_PHONES = 1, HO_OP_CLIP_KEY, HO_OP_SNAP_KEY, HO_OP_SNAP_DONE };
 void handoff_start(void);                       // tailmon_presence_start: the phone-state worker
 void handoff_stop(void);                        // tailmon_presence_stop: joins it
@@ -1030,6 +1040,7 @@ HWND recorder_front(void);              // that window, NULL if none (or it clos
 void touchpad_update(void);             // after start, pause / resume and reload: off while active
 void touchpad_stop(void);               // at quit: back on if we turned it off (may wait 2 s)
 void touchpad_wake(void);               // WM_APP_TOUCHPAD_WAKE: after a wake, on and off again (2 s later)
+BOOL touchpad_force_on(void);           // the guard process (main.c): on now, waiting for the modifiers; TRUE = reads on
 void touchpad_toggle(void);             // WM_APP_TOUCHPAD_TOGGLE: touchpad_hotkey flips touchpad_off
 BOOL touchpad_shows_pointer(void);      // any thread: the hotkey has the touchpad on, so hide_pointer waits
 
@@ -1120,6 +1131,7 @@ void app_log(const WCHAR *fmt, ...);          // vim.log if g_cfg.log, OutputDeb
 void app_reload_config(BOOL notify);          // reload g_cfg, notify modules, balloon on warnings
 void app_config_written(void);                // we rewrote vim.ini: reload quietly
 void app_quit(void);
+void app_run_note_touchpad(BOOL off);         // touchpad.c: the touchpad is off by us (the run record tells the guard)
 BOOL app_has_uiaccess(void);                  // the signed UIAccess install (README): the overlay
                                               // may be drawn above the Start menu and banners
 

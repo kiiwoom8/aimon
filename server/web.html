@@ -1234,7 +1234,7 @@ function scUndoable(text, prev) {
   sayUndo(text, function () { if (sc.drag || sc.settling) return; sc.items = prev; scChanged(); say(T.undone); });
 }
 function scMap(items) { var m = {}; items.forEach(function (it, i) { m[i + 1] = it.label + ' | ' + it.target; }); return m; }
-/* pins and use counts (the document's `meta`, {"3": [pin, uses]}): the bubbles list pinned shortcuts first, then the most used */
+/* pins and use counts (the document's `meta`, {"3": [pin, uses]}): the bubbles list pinned shortcuts first, then in this list's order */
 function scMeta(items) {
   var m = {};
   items.forEach(function (it, i) { if (it.p || it.u) m[i + 1] = [it.p ? 1 : 0, it.u || 0]; });

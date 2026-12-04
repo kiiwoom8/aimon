@@ -1732,20 +1732,19 @@ static void relight(void)
     glow_full = FALSE;
 }
 
-// ---- the rows: pinned first, then the most used (the slot's number breaks ties), narrowed by what is typed
+// ---- the rows: pinned first, then in slot order (the web editor's order), narrowed by what is typed
 // (Kim's ideas list 2026-12-04: "type to filter"). The filter is a case-blind part of the label; what an IME is still
 // composing (Korean) counts and shows too.
 static WCHAR filter[40], comp[16];
 static int filter_len;
 static void bubble_redraw(void);
 
+// Pinned first, then the slot order the web editor shows (its drag order). Not by use count: a slot used more
+// than the one above it jumped ahead of it here while the web page kept it second (Kim 2026-12-05).
 static int row_order(const void *a, const void *b)
 {
-    int x = *(const int *)a, y = *(const int *)b, px = slotmeta_pinned(x), py = slotmeta_pinned(y), ux, uy;
-    if (px != py) return py - px;
-    ux = slotmeta_uses(x);
-    uy = slotmeta_uses(y);
-    return ux != uy ? uy - ux : x - y;
+    int x = *(const int *)a, y = *(const int *)b, px = slotmeta_pinned(x), py = slotmeta_pinned(y);
+    return px != py ? py - px : x - y;
 }
 
 static BOOL label_matches(const WCHAR *label, const WCHAR *query)
@@ -2836,7 +2835,7 @@ static void select_slot(int slot)
     if (!opened || slot < 0 || slot >= SECRETARY_SLOTS ||
         !g_cfg.secretary_shortcuts[slot].target[0] || pending_slot >= 0) return;
     selected = slot;
-    slotmeta_used(slot);   // the order of the next opening: pinned, then the most used
+    slotmeta_used(slot);   // counted and synced (the slots document's meta); the order is pinned, then slot
     draw_bubble();
     pending_slot = slot;
     react(REACT_CLICK);

@@ -4406,6 +4406,43 @@ to red 95 %, green 87 %, blue 76 % (`secretary.c` `night_tinted`) and the phone 
 - **Checked:** `-Werror` build of the changed C files, `Aimon.exe`, `aware_test` (34 checks; the night ones removed), the
   web page built and `i18n_test` (3,337 checks). The phone's Java is checked by CI only (no Android SDK on the PCs).
 
+### Shortcut order, typing in mouse mode, and an Aimon that comes back (2026-12-05)
+
+Four reports from Kim on one day.
+
+- **Bubble order** ("on shortcut wiki is on the first, not second, though in aimon web it's placed in second"): the PC
+  bubble and the phone sorted pinned first, then by use count (`slotmeta_used`), so a shortcut used more than the one
+  above it jumped ahead while the web editor kept its drag order. Now pinned first, then slot order, on the PC
+  (`secretary.c` `row_order`), the phone (`ShortcutsActivity`) and the web page; use counts are still kept and synced.
+- **The stuck MOUSE pill** ("mouse text appeare (capslock on) but i couldn't move anything and even after terminating
+  aimon, it the text remained so i had to reboot"). No log existed; two causes fit and both are handled. (1) A window
+  running as administrator in front: Windows keeps a normal process's hook from seeing keys there and drops its injected
+  ones. The input thread now reads the foreground's integrity level (`admin_front_follow`): mouse mode off, the pointer
+  shown, the hook not counted as lost, one balloon (`T_ADMIN_*`). (2) A wedged input thread (it owns the hook, the pill
+  and the CapsLock check): the main thread pings it every second (`input_watchdog_tick`); 6 s without an answer starts
+  `Aimon.exe --recover <s>` and quits (`input_stalled`), ended after 15 s if the stuck thread holds the quit up. What
+  outlives a killed Aimon (`hide_pointer`'s blank system cursors, `touchpad_off`) is put back by a guard process per run
+  (`--guard`, started through `--guard-launch` so it is outside Aimon's process tree), which the run record tells whether
+  the touchpad was off by us (`touchpad=1`, `pid=`).
+- **Aimon disappearing** ("sometimes aimon disappears from pc"): the log had three ends from outside (12-02, 12-03) and
+  the event log a stack overflow (12-02 05:18, a build no longer at hand) and Windows closing her as hung (12-02 05:51).
+  The guard now starts her again (`--revived <n>`, at most 3 in a row for runs under 10 minutes, not while Windows shuts
+  down, not when a new Aimon is starting) and records the exit code. One hang cause found: Windows checks a never-seen
+  exe 38-53 s inside `CreateProcess` on Kim's PC (every release is one), and `install_and_restart` made that call on the
+  main thread, freezing her. The download thread now starts the new exe once (`--probe`, `probe_new_exe`); the install's
+  start is then instant, and a download that does not start is not installed.
+- **Typing in mouse mode** ("while capslock is opened, i cannot type. when i right click something using capslock on and
+  then press v for save image, not works. disable capslock when i type"): mouse mode swallowed every unbound typing key,
+  and `v` is the drag toggle. Now a typing key mouse mode does not use ends it and types, and with a menu open
+  (`popup_open`) every typing key goes to the menu and ends mouse mode; `Esc` closes the menu and keeps it. Held
+  CapsLock keeps the old swallow.
+- **Checked:** `-Werror` build of the changed C files and `Aimon.exe`; `i18n_test` (3,341), `shortcuts_test` (66).
+  Live: the admin case with an elevated Task Manager (pill hidden, balloon; Ctrl+Win+F24 refused there, so no touchpad
+  goal); End task on Aimon: cursors and touchpad back, Aimon again 3 s later with `revived=1` and the exit code in the log;
+  the input thread suspended: the watchdog at 6 s, the new Aimon up 5 s later (a minute when the exe was never seen, which
+  found the `CreateProcess` wait); `--probe` 52.8 s on a new exe, 0.0 s after. Not checked: the menu and typing keys
+  (the hook ignores injected keys, so only real typing tests them) and the phone's sort (CI only).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4684,6 +4721,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 234 | This commit | 12-05 | Aimon | No colour tint on the pet: the night tint removed on the PC and the phone; the `night` switch (밤에는 졸려요) keeps only the yawns after midnight | Kim: "aimons got yellowish from the screen both on mobile and pc. fix this" |
 | 235 | This commit | 12-05 | Aimon | Android CI: the instrumented tests run once more only when Android killed the app for a dying Play services process (its self-restart about 2 min after the snapshot boots); the tint fix's APK was held twice by it | Kim: "aimons got yellowish ... fix this" (the phone build) |
 | 236 | This commit | 12-05 | Aimon | Phone: the web page no longer reloads when a keyboard or navigation device changes (`MainActivity` handles `keyboard` and `navigation` itself), and a page call queued as the activity goes (로그인, load, update check) no longer crashes on the shut-down executors | The Android CI's PairingTest crash (the tint fix's APK) |
+| 238 | This commit | 12-05 | Aimon | Shortcut bubble order = the web editor's (pinned, then slot); mouse mode off and the pointer shown under an administrator window; the input watchdog (`--recover`); the guard per run puts the cursors and the touchpad back and starts a killed, crashed or hung Aimon again (`--revived`); the update starts a download once (`--probe`) off the UI thread; in mouse mode unbound typing keys type and a menu gets its keys | Kim: "on shortcut wiki is on the first, not second", "mouse text appeare ... i had to reboot", "sometimes aimon disappears from pc", "disable capslock when i type" |
 | 237 | This commit | 12-05 | Aimon | Device sign-in (연결) on the PC, the phone and the Mac accepts the VM's `login.html`: since `A.GOOGLE_CLIENT_ID` was set every client refused `loginStart`'s new page ("invalid sign-in page" / "bad answer") | Found by the Android CI's PairingTest while shipping the tint fix |
 ## 5. Lessons learned: rules not to break
 
@@ -5726,10 +5764,30 @@ last ten are all `worktree-agent-*` into `element-hints`.
   found it. Grep the clients for the old value before changing an answer they validate, and say "not checked" until a
   client's sign-in ran.
 
+- **Never start a fresh exe on the UI thread.** Windows checks a program it has never seen inside `CreateProcess`: 38 to
+  53 s on Kim's PC (2026-12-05, never-seen copies; the same bytes again, renamed too, 0.1 s). Every release and every
+  local build is one. The update froze her that long at each install, enough for Windows to call her hung and close
+  her on a click. Start a new exe once on a worker thread first (`--probe`), and expect the first start of a new build
+  in a live test to take a minute (the stall test looked broken for that reason).
+- **Under an administrator window, nothing we inject arrives.** Ctrl+Win+F24 (the touchpad) did not reach Windows with
+  an elevated Task Manager in front, and `ShowWindowAsync` on it is refused (error 5). A fix for that state can only stop
+  doing things (mouse mode off, the pointer shown), not try to steer it.
+- **What outlives the process needs a second process to undo it.** Blank system cursors (`SetSystemCursor`) and the
+  touchpad toggle stay after a kill; only the guard (or the next start) can put them back. Anything new of that kind
+  gets a line in the run record and a step in `guard_run`.
+- **One order on every surface.** The bubble sorted by use count while the web editor showed slot order, so the same
+  list read differently on the PC and the page. A list the user arranges in one place is shown in that order everywhere.
+- **`vim.log` keeps the `log_always` lines with `log = 0`**, and the Application event log keeps Aimon's crashes and
+  hangs ("Application Error" 1000, "Application Hang" 1002): read both before guessing why she was gone.
+
 ## 6. Behaviour changed on purpose: do not revert
 
 | Current behaviour | Set by | Replaced |
 |---|---|---|
+| The shortcut bubble (PC, phone) lists pinned slots first, then slot order, as the web editor does | 2026-12-05 (Kim: "on shortcut wiki is on the first, not second") | Pinned first, then the most used |
+| In mouse mode a typing key it does not use ends mouse mode and types; with a menu open every typing key goes to the menu and ends it (`Esc` closes the menu, mouse mode stays) | 2026-12-05 (Kim: "disable capslock when i type") | Unbound typing keys swallowed; `v` started a drag in a context menu |
+| A run that ends without quitting is started again by its guard 3 s later (at most 3 times in a row for runs under 10 minutes); only quitting keeps Aimon down | 2026-12-05 (Kim: "sometimes aimon disappears from pc") | Gone until started by hand |
+| An administrator window in front turns mouse mode off and shows the pointer until another window is in front | 2026-12-05 (Kim: the stuck MOUSE pill) | Mouse mode stayed on while its keys could not reach that window |
 | She is drawn in her pack's own colours at every hour, on the PC and the phone; 밤에는 졸려요 (`night`) only adds yawns and naps from midnight to 5 am | 2026-12-05 (Kim: "aimons got yellowish from the screen both on mobile and pc. fix this") | 밤에는 어둡게: from 21:00 to 06:00 red 95 %, green 87 %, blue 76 % |
 | The web page waits on `poll` (answered when the account's change number moves) and reads the status then, plus every 20 s; fonts and pet pictures come from its own host; no Apps Script code path | 2026-12-04 (Kim: "maximize aimon's ... web's speed") | The whole status every 5 s; fonts from jsDelivr and Google Fonts, pictures from GitHub cropped in the page; `google.script.run` |
 | No 오늘의 기록 (day log) | 2026-12-04 (Kim: "remove today's log") | A 7-day table on 내 아이몬 from the `days` document |

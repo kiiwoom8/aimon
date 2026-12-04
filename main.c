@@ -182,9 +182,30 @@ static void log_always(const WCHAR *fmt, ...)
 #endif
 
 #define NOJOB_ARG L"--nojob"
+// The guard process (guard_main) and the restart after the input thread stopped answering (input_stalled).
+#define GUARD_ARG        L"--guard"
+#define GUARD_LAUNCH_ARG L"--guard-launch"
+#define RECOVER_ARG      L"--recover"
+#define REVIVE_ARG       L"--revived"
 
 // MinGW.org's kernel32 import library has no IsProcessInJob.
 typedef BOOL (WINAPI *InJobFn)(HANDLE, HANDLE, PBOOL);
+
+// The number after an argument ("--revived 2"), 0 without one.
+static unsigned long arg_number(const WCHAR *name)
+{
+    int     argc = 0, i;
+    LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    unsigned long n = 0;
+
+    if (!argv)
+        return 0;
+    for (i = 1; i + 1 < argc; i++)
+        if (lstrcmpiW(argv[i], name) == 0)
+            n = wcstoul(argv[i + 1], NULL, 10);
+    LocalFree(argv);
+    return n;
+}
 
 static BOOL has_arg(const WCHAR *arg)
 {
@@ -313,6 +334,7 @@ static BOOL leave_starters_job(void)
 static WCHAR g_run_path[APP_PATH_MAX];
 static char  g_run_text[512];        // what the record holds for this run
 static int   g_run_len;
+static BOOL  g_run_touchpad;         // "touchpad=1": the touchpad is off by us (app_run_note_touchpad)
 static LPTOP_LEVEL_EXCEPTION_FILTER g_prev_filter;
 static volatile LONG g_crash_once;
 
@@ -368,6 +390,8 @@ static void run_record_write(const char *crash)
     if (f == INVALID_HANDLE_VALUE)
         return;
     WriteFile(f, g_run_text, (DWORD)g_run_len, &wrote, NULL);
+    if (g_run_touchpad)
+        WriteFile(f, "touchpad=1\r\n", 12, &wrote, NULL);
     if (crash)
         WriteFile(f, crash, (DWORD)strlen(crash), &wrote, NULL);
     CloseHandle(f);
@@ -377,6 +401,15 @@ static void run_record_clear(void)
 {
     if (g_run_path[0])
         DeleteFileW(g_run_path);
+}
+
+void app_run_note_touchpad(BOOL off)
+{
+    if (g_run_touchpad == (off != FALSE))
+        return;
+    g_run_touchpad = off != FALSE;
+    if (g_run_len > 0)
+        run_record_write(NULL);
 }
 
 // The value of "key=" in the record's text, up to the end of its line.
@@ -399,7 +432,7 @@ static BOOL run_value(const char *text, const char *key, char *out, int cch)
 static void run_record_start(void)
 {
     char       old[512];
-    char       boot[32], since[64], crash[200];
+    char       boot[32], since[64], crash[200], guard[96];
     WCHAR      text[256];
     HANDLE     f;
     DWORD      got = 0;
@@ -422,7 +455,15 @@ static void run_record_start(void)
             unsigned long now = boot_seconds();
             unsigned long apart = then > now ? then - now : now - then;
 
-            if (apart <= 30 && run_value(old, "crash=", crash, 200)) {
+            if (!run_value(old, "guard=", guard, 96))
+                guard[0] = '\0';
+            // Not quit: hide_pointer's blank cursors may still be the system's (the guard puts them back too).
+            if (apart <= 30)
+                SystemParametersInfoW(SPI_SETCURSORS, 0, NULL, 0);
+            if (apart <= 30 && has_arg(RECOVER_ARG)) {
+                // Our own restart after the input thread stopped (input_stalled): the balloon says that instead.
+                log_always(L"main: restarted after the last run's input thread stopped answering");
+            } else if (apart <= 30 && run_value(old, "crash=", crash, 200)) {
                 log_always(L"main: the last run (since %hs) crashed: %hs",
                            since, crash);
                 _snwprintf(text, 255, L"%hs. The line is in Aimon.log, next "
@@ -432,12 +473,13 @@ static void run_record_start(void)
                 report_queue_crash(crash);   // sent only if the account's reports setting is on
             } else if (apart <= 30) {
                 log_always(L"main: the last run (since %hs) was ended from "
-                           L"outside: it did not quit and did not crash",
-                           since);
+                           L"outside: it did not quit and did not crash%hs%hs",
+                           since, guard[0] ? "; its guard: " : "", guard);
                 _snwprintf(text, 255, L"It was running since %hs and did "
                            L"not quit or crash: Windows or another program "
-                           L"ended it. The pointer and the touchpad are as "
-                           L"they should be again.", since);
+                           L"ended it.%ls The pointer and the touchpad are as "
+                           L"they should be again.", since,
+                           has_arg(REVIVE_ARG) ? L" Its guard started it again." : L"");
                 text[255] = L'\0';
                 tray_balloon(L"Aimon was ended last time", text);
             }
@@ -446,11 +488,16 @@ static void run_record_start(void)
 
     GetLocalTime(&st);
     g_run_len = _snprintf(g_run_text, sizeof(g_run_text) - 1,
-                          "boot=%lu\r\nsince=%02d:%02d on %04d-%02d-%02d\r\n",
+                          "boot=%lu\r\nsince=%02d:%02d on %04d-%02d-%02d\r\npid=%lu\r\n",
                           boot_seconds(), (int)st.wHour, (int)st.wMinute,
-                          (int)st.wYear, (int)st.wMonth, (int)st.wDay);
+                          (int)st.wYear, (int)st.wMonth, (int)st.wDay,
+                          (unsigned long)GetCurrentProcessId());
     if (g_run_len < 0)
         g_run_len = 0;
+    // Started again by the last run's guard: how many times in a row (guard_run stops after REVIVE_MAX).
+    if (arg_number(REVIVE_ARG) > 0 && g_run_len < (int)sizeof(g_run_text) - 32)
+        g_run_len += _snprintf(g_run_text + g_run_len, sizeof(g_run_text) - 1 - g_run_len, "revived=%lu\r\n",
+                               arg_number(REVIVE_ARG));
     g_run_text[g_run_len] = '\0';
     run_record_write(NULL);
 }
@@ -520,6 +567,285 @@ static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep)
         }
     }
     return g_prev_filter ? g_prev_filter(ep) : EXCEPTION_CONTINUE_SEARCH;
+}
+
+// ---------------------------------------------------------------------------
+// The guard: what only Aimon puts back, put back when Aimon is gone without quitting
+//
+// Kim 2026-12-05: the MOUSE pill stayed, nothing moved, and "even after terminating aimon" the PC needed a
+// reboot. Killed (Task Manager), crashed or wedged, Aimon cannot undo what lasts beyond it: hide_pointer's
+// blank system cursors and the touchpad it switched off (touchpad_off persists like the Settings toggle).
+// So each run starts a guard, a second copy of this exe with no window: "--guard <pid> <run record>". It is
+// started through a launcher copy that exits at once (GUARD_LAUNCH_ARG), so it is not in our process tree and
+// Task Manager's End task on Aimon leaves it. It waits for this process. A run that quit removed its record;
+// a record still there with our pid means it did not quit. Unless a new Aimon already runs (it sets both
+// itself), the guard restores the user's cursors and, when the record says the touchpad was off by us
+// ("touchpad=1"), switches it back on (touchpad_force_on, the same Ctrl+Win+F24 as quitting), and adds a
+// "guard=" line the next start logs.
+//
+// Then it starts Aimon again (Kim 2026-12-05: "sometimes aimon disappears from pc"). Windows closing her as hung,
+// a crash, End task, or a program that ends its children with itself all left no Aimon until Kim noticed (the
+// log has three such ends on 2026-12-02 and 12-03, and a stack overflow). Not while Windows shuts down, not when a
+// new Aimon already runs (REVIVE_DELAY_MS gives a restart by hand the time to get there first), and not after
+// REVIVE_MAX starts in a row that each ended within REVIVE_CALM_S (a crash at every start stays down). Quitting
+// (the tray, the quit hotkey) removes the record, so nothing starts her again.
+#define REVIVE_MAX      3
+#define REVIVE_CALM_S   600
+#define REVIVE_DELAY_MS 3000
+#ifndef SM_SHUTTINGDOWN
+#define SM_SHUTTINGDOWN 0x2000
+#endif
+#ifndef PROCESS_QUERY_LIMITED_INFORMATION
+#define PROCESS_QUERY_LIMITED_INFORMATION 0x1000
+#endif
+
+static BOOL instance_running(void)
+{
+    HANDLE m = OpenMutexW(SYNCHRONIZE, FALSE, INSTANCE_MUTEX);
+
+    if (!m)
+        return FALSE;
+    CloseHandle(m);
+    return TRUE;
+}
+
+// How long an ended process ran, in seconds.
+static unsigned long process_lived_s(HANDLE p)
+{
+    FILETIME  made, ended, k, u;
+    ULONGLONG a, b;
+
+    if (!GetProcessTimes(p, &made, &ended, &k, &u))
+        return 0;
+    a = ((ULONGLONG)made.dwHighDateTime << 32) | made.dwLowDateTime;
+    b = ((ULONGLONG)ended.dwHighDateTime << 32) | ended.dwLowDateTime;
+    return b > a ? (unsigned long)((b - a) / 10000000ULL) : 0;
+}
+
+static void guard_note(const WCHAR *run_path, const char *line)
+{
+    HANDLE f = CreateFileW(run_path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD  wrote = 0;
+
+    if (f == INVALID_HANDLE_VALUE)
+        return;
+    WriteFile(f, line, (DWORD)strlen(line), &wrote, NULL);
+    CloseHandle(f);
+}
+
+static int guard_run(DWORD pid, const WCHAR *run_path)
+{
+    static WCHAR        exe[APP_PATH_MAX], cmd[APP_PATH_MAX + 48];
+    STARTUPINFOW        si;
+    PROCESS_INFORMATION pi;
+    HANDLE p = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    HANDLE f;
+    char   text[600], want[32], got[32], how[48], line[240];
+    const char *tp, *again = NULL;
+    DWORD  n = 0, code = 0;
+    unsigned long lived, revived;
+
+    if (!p)
+        return 0;
+    WaitForSingleObject(p, INFINITE);
+    if (!GetExitCodeProcess(p, &code))
+        code = 0;
+    lived = process_lived_s(p);
+    CloseHandle(p);
+    f = CreateFileW(run_path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE)
+        return 0;   // it quit: nothing left to put back
+    if (!ReadFile(f, text, sizeof(text) - 1, &n, NULL))
+        n = 0;
+    CloseHandle(f);
+    text[n] = '\0';
+    _snprintf(want, sizeof(want) - 1, "%lu", (unsigned long)pid);
+    want[sizeof(want) - 1] = '\0';
+    if (!run_value(text, "pid=", got, (int)sizeof(got)) || strcmp(got, want) != 0)
+        return 0;   // a newer run's record (an update started the next one at once)
+    if (instance_running())
+        return 0;   // a new Aimon runs and sets the pointer and the touchpad itself
+    SystemParametersInfoW(SPI_SETCURSORS, 0, NULL, 0);
+    tp = !strstr(text, "touchpad=1") ? "" : touchpad_force_on() ? ", touchpad on" : ", the touchpad did not come on";
+    // 1 = End task or taskkill, 0xCFFFFFFF = closed by Windows as hung, 0xC00000FD = a stack overflow
+    _snprintf(how, sizeof(how) - 1, code > 0xFFFF ? "exit code 0x%08lX" : "exit code %lu", (unsigned long)code);
+    how[sizeof(how) - 1] = '\0';
+    revived = run_value(text, "revived=", got, (int)sizeof(got)) ? strtoul(got, NULL, 10) : 0;
+    revived = lived >= REVIVE_CALM_S ? 1 : revived + 1;
+    if (GetSystemMetrics(SM_SHUTTINGDOWN))
+        again = "not started again: Windows is shutting down";
+    else if (revived > REVIVE_MAX)
+        again = "not started again: it ended 3 times in a row within 10 minutes";
+    else {
+        Sleep(REVIVE_DELAY_MS);
+        if (instance_running())
+            again = "a new Aimon was already starting";
+    }
+    if (!again) {
+        n = GetModuleFileNameW(NULL, exe, APP_PATH_MAX);
+        _snwprintf(cmd, APP_PATH_MAX + 47, L"\"%ls\" " REVIVE_ARG L" %lu", exe, revived);
+        cmd[APP_PATH_MAX + 47] = L'\0';
+        ZeroMemory(&si, sizeof(si));
+        si.cb = sizeof(si);
+        ZeroMemory(&pi, sizeof(pi));
+        // Suspended until the note is in the record, which the new run reads at its start.
+        if (n > 0 && n < APP_PATH_MAX &&
+            CreateProcessW(exe, cmd, NULL, NULL, FALSE, CREATE_SUSPENDED, NULL, NULL, &si, &pi)) {
+            _snprintf(line, sizeof(line) - 1, "guard=%s after %lu s; cursors back%s; started Aimon again\r\n",
+                      how, lived, tp);
+            line[sizeof(line) - 1] = '\0';
+            guard_note(run_path, line);
+            ResumeThread(pi.hThread);
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+            return 0;
+        }
+        again = "could not start Aimon again";
+    }
+    _snprintf(line, sizeof(line) - 1, "guard=%s after %lu s; cursors back%s; %s\r\n", how, lived, tp, again);
+    line[sizeof(line) - 1] = '\0';
+    guard_note(run_path, line);
+    return 0;
+}
+
+// The command line of a guard or its launcher: TRUE (and *code) when this process is one and is done.
+static BOOL guard_main(int *code)
+{
+    static WCHAR exe[APP_PATH_MAX], cmd[APP_PATH_MAX * 2 + 64];
+    int     argc = 0;
+    LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    BOOL    launch, guard;
+
+    *code = 0;
+    if (!argv)
+        return FALSE;
+    if (argc >= 2 && lstrcmpiW(argv[1], PROBE_ARG) == 0) {
+        LocalFree(argv);
+        return TRUE;   // the update's first start of a download (update.c probe_new_exe)
+    }
+    launch = argc >= 4 && lstrcmpiW(argv[1], GUARD_LAUNCH_ARG) == 0;
+    guard = argc >= 4 && lstrcmpiW(argv[1], GUARD_ARG) == 0;
+    if (guard) {
+        *code = guard_run((DWORD)wcstoul(argv[2], NULL, 10), argv[3]);
+    } else if (launch) {
+        STARTUPINFOW        si;
+        PROCESS_INFORMATION pi;
+        DWORD n = GetModuleFileNameW(NULL, exe, APP_PATH_MAX);
+
+        if (n > 0 && n < APP_PATH_MAX) {
+            _snwprintf(cmd, APP_PATH_MAX * 2 + 63, L"\"%ls\" " GUARD_ARG L" %ls \"%ls\"", exe, argv[2], argv[3]);
+            cmd[APP_PATH_MAX * 2 + 63] = L'\0';
+            ZeroMemory(&si, sizeof(si));
+            si.cb = sizeof(si);
+            ZeroMemory(&pi, sizeof(pi));
+            if (CreateProcessW(exe, cmd, NULL, NULL, FALSE, CREATE_BREAKAWAY_FROM_JOB, NULL, NULL, &si, &pi) ||
+                CreateProcessW(exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+                CloseHandle(pi.hThread);
+                CloseHandle(pi.hProcess);
+            }
+        }
+    }
+    LocalFree(argv);
+    return guard || launch;
+}
+
+// Startup, once the run record exists: the guard for this run (through its launcher, see above).
+static void guard_start(void)
+{
+    static WCHAR exe[APP_PATH_MAX], cmd[APP_PATH_MAX * 2 + 64];
+    STARTUPINFOW        si;
+    PROCESS_INFORMATION pi;
+    DWORD n;
+
+    if (!g_run_path[0])
+        return;
+    n = GetModuleFileNameW(NULL, exe, APP_PATH_MAX);
+    if (n == 0 || n >= APP_PATH_MAX)
+        return;
+    _snwprintf(cmd, APP_PATH_MAX * 2 + 63, L"\"%ls\" " GUARD_LAUNCH_ARG L" %lu \"%ls\"", exe,
+               (unsigned long)GetCurrentProcessId(), g_run_path);
+    cmd[APP_PATH_MAX * 2 + 63] = L'\0';
+    ZeroMemory(&si, sizeof(si));
+    si.cb = sizeof(si);
+    ZeroMemory(&pi, sizeof(pi));
+    if (!CreateProcessW(exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        app_log(L"main: the guard could not start (%lu)", GetLastError());
+        return;
+    }
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+}
+
+// The input thread stopped answering (input_watchdog_tick): Windows has dropped its hook, the MOUSE pill hangs
+// where it was, CapsLock is no longer kept off and the touchpad stays off, so nothing steers the pointer. A
+// fresh Aimon ("--recover <s>", which waits for this one like an update) takes over; this one quits as
+// usual, which puts the touchpad and the cursors back, and is ended after RECOVER_QUIT_MS if the stuck thread
+// holds the quit up (the guard and the new run then put them back).
+#define RECOVER_QUIT_MS 15000
+static BOOL g_input_stalled;
+
+static DWORD WINAPI recover_deadline(LPVOID param)
+{
+    (void)param;
+    Sleep(RECOVER_QUIT_MS);
+    TerminateProcess(GetCurrentProcess(), 3);
+    return 0;
+}
+
+// The new Aimon of input_stalled: it waits for this one's quit (or the deadline's end) like an update's.
+static BOOL recover_wait_for_old(HANDLE mutex)
+{
+    DWORD w;
+
+    if (!has_arg(RECOVER_ARG))
+        return FALSE;
+    w = WaitForSingleObject(mutex, RECOVER_QUIT_MS + 15000);
+    return w == WAIT_OBJECT_0 || w == WAIT_ABANDONED;
+}
+
+// "--recover <s>": how long the last run's input thread was silent.
+static unsigned long recover_seconds(void)
+{
+    return arg_number(RECOVER_ARG);
+}
+
+static void input_stalled(DWORD silent_ms)
+{
+    static WCHAR exe[APP_PATH_MAX], cmd[APP_PATH_MAX + 64];
+    STARTUPINFOW        si;
+    PROCESS_INFORMATION pi;
+    HANDLE t;
+    DWORD  n;
+    BOOL   started = FALSE;
+
+    if (g_input_stalled)
+        return;
+    g_input_stalled = TRUE;
+    KillTimer(g_main_wnd, INPUT_WATCH_TIMER);
+    log_always(L"main: the input thread has not answered for %lu s (the hook, the MOUSE pill and the CapsLock "
+               L"check live there); starting a new Aimon", (unsigned long)(silent_ms / 1000));
+    n = GetModuleFileNameW(NULL, exe, APP_PATH_MAX);
+    if (n > 0 && n < APP_PATH_MAX) {
+        _snwprintf(cmd, APP_PATH_MAX + 63, L"\"%ls\" " RECOVER_ARG L" %lu " NOJOB_ARG, exe,
+                   (unsigned long)(silent_ms / 1000));
+        cmd[APP_PATH_MAX + 63] = L'\0';
+        ZeroMemory(&si, sizeof(si));
+        si.cb = sizeof(si);
+        ZeroMemory(&pi, sizeof(pi));
+        started = CreateProcessW(exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
+        if (started) {
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+        } else {
+            log_always(L"main: the new Aimon did not start (%lu); quitting", GetLastError());
+        }
+    }
+    t = CreateThread(NULL, 0, recover_deadline, NULL, 0, NULL);
+    if (t)
+        CloseHandle(t);
+    app_quit();
 }
 
 // ---------------------------------------------------------------------------
@@ -907,7 +1233,16 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
             update_on_timer();
             return 0;
         }
+        if (wp == INPUT_WATCH_TIMER) {
+            DWORD silent = 0;
+            if (input_watchdog_tick(&silent))
+                input_stalled(silent);
+            return 0;
+        }
         break;
+    case WM_APP_ADMIN_FRONT:
+        tray_balloon(TX(T_ADMIN_TITLE), TX(T_ADMIN_TEXT));
+        return 0;
     case WM_APP_TRAY:
         tray_on_message(wp, lp);
         return 0;
@@ -987,6 +1322,7 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
         }
         return 0;
     case WM_DESTROY:
+        KillTimer(hwnd, INPUT_WATCH_TIMER);
         // First: a running recording is finished and saved while every window it records still exists.
         recorder_shutdown();
         stop_watch_thread();
@@ -995,6 +1331,9 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
         hint_shutdown();
         // Stop input first: its movement thread calls into UIA until joined.
         input_stop();
+        // A stuck input thread never ran its cleanup: the pointer thread did not put the cursors back.
+        if (g_input_stalled)
+            SystemParametersInfoW(SPI_SETCURSORS, 0, NULL, 0);
         // Before the secretary shuts down: its presence helpers are still live,
         // and no UI Automation runs while Tailmon is moved off.
         aimon_widget_shutdown();
@@ -1056,6 +1395,13 @@ int main(void)
 
     g_hinst = GetModuleHandleW(NULL);
 
+    // A guard (or its launcher) for another run: nothing else of the program runs here.
+    {
+        int code;
+        if (guard_main(&code))
+            return code;
+    }
+
     // Started inside the job of a program that ends its children with
     // itself: the copy outside it carries on, this one is done.
     if (leave_starters_job())
@@ -1070,7 +1416,7 @@ int main(void)
     // quitting; update_wait_for_old waits for it to let go of the mutex.
     mutex = CreateMutexW(NULL, TRUE, INSTANCE_MUTEX);
     if (mutex && GetLastError() == ERROR_ALREADY_EXISTS &&
-        !update_wait_for_old(mutex)) {
+        !update_wait_for_old(mutex) && !recover_wait_for_old(mutex)) {
         existing = FindWindowW(MAIN_WND_CLASS, NULL);
         if (existing)
             PostMessageW(existing, WM_APP_ALREADY_RUNNING, 0, 0);
@@ -1133,6 +1479,7 @@ int main(void)
     sticky_keys_off();
     // After the tray: how the last run ended may need a balloon.
     run_record_start();
+    guard_start();
 
     if (!input_start()) {
         MessageBoxW(NULL,
@@ -1146,6 +1493,8 @@ int main(void)
             CloseHandle(mutex);
         return 1;
     }
+    // The input thread must keep answering (input_watchdog_tick); a stuck one restarts Aimon (input_stalled).
+    SetTimer(g_main_wnd, INPUT_WATCH_TIMER, 1000, NULL);
     secretary_init();
     aimon_packs_start();  // the active Aimon's form, fetched on demand (docs/SPECIES.md 8)
     aimon_net_start();   // not signed in with Google: the account window asks (docs/SERVER.md)
@@ -1175,6 +1524,12 @@ int main(void)
     }
     if (update_restarted())
         tray_balloon(TX(T_UPD_TITLE), TX(T_UPD_DONE));
+    if (has_arg(RECOVER_ARG)) {
+        WCHAR text[400];
+        _snwprintf(text, 399, TX(T_STALL_TEXT), (unsigned long)recover_seconds());
+        text[399] = L'\0';
+        tray_balloon(TX(T_STALL_TITLE), text);
+    }
     if (config_warnings()[0])
         tray_balloon(TX(T_SETTINGS_PROBLEM), config_warnings());
 

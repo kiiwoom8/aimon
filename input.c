@@ -195,6 +195,7 @@ UINT WINAPI timeEndPeriod(UINT uPeriod);
 #define WM_INPUT_TOUCH_EDGE  (WM_APP + 30)  // mouse_proc: a touch at the top was blocked
 #define WM_INPUT_FG_CHECK    (WM_APP + 34)  // input_own_window_front: look at the foreground now
 #define WM_INPUT_TAB_MOVE    (WM_APP + 35)  // > > / < <: wParam 1 = right, 0 = left; lParam = window
+#define WM_INPUT_PING        (WM_APP + 41)  // input_watchdog_tick: wParam = the ping's number, stored as the answer
                                             // (wParam 1) or one began elsewhere (0, log);
                                             // lParam = its point (MAKELPARAM)
 
@@ -430,6 +431,20 @@ static volatile LONG s_ind_posted = 0;   // a WM_INPUT_IND_UPDATE from a move is
 static volatile LONG s_kb_calls = 0;
 static LONG  s_kb_calls_seen = 0;
 static int   s_hook_misses = 0;
+// input_admin_front: the foreground window belongs to a process above our integrity level (an administrator
+// window) and we have no UIAccess. Its keys never reach kb_proc and Windows drops what we inject there, so
+// mouse mode left on showed the MOUSE pill over a pointer nothing could move, CapsLock toggled for real and
+// the touchpad stayed off, which Windows does not let us switch on under such a window either (Kim
+// 2026-12-05). Now mouse mode ends, the pointer shows and a balloon says how out: Alt+Tab or the Windows key.
+// Input thread writes; any thread reads.
+static volatile LONG s_admin_front = 0;
+static HWND  s_admin_fg = NULL;      // the foreground window it was decided for
+static BOOL  s_admin_told = FALSE;   // the balloon, once a run
+// input_watchdog_tick (UI thread) and the input thread's answer to WM_INPUT_PING.
+#define INPUT_STALL_MS 6000
+static volatile LONG s_ping_answer = 0;
+static LONG      s_ping_sent = 0;    // UI thread only
+static ULONGLONG s_ping_ok_ms = 0;   // UI thread only: waking time of the last answer
 static DWORD s_hook_replace_tick = 0;
 static BOOL  s_raw_kb_on = FALSE;
 static BOOL  s_raw_kb_wanted = FALSE;   // registered at start (raw_keyboard_follow)
@@ -2549,6 +2564,21 @@ static BOOL handle_down(UINT vk)
             ahead_key_passed();
             return FALSE;
         }
+        // Kim 2026-12-05: "disable capslock when i type". A menu is open (our right click opens one): its keys
+        // win, so v picks Save image there instead of starting a drag. Esc closes the menu and mouse mode stays;
+        // a typing key ends mouse mode and goes on to the menu (and to the dialog it opens). With CapsLock held a
+        // key is part of the chord, not typing.
+        if (!s_caps_held && (vk == VK_ESCAPE || is_typing_key(vk)) && popup_open(TRUE, NULL)) {
+            if (vk != VK_ESCAPE) {
+                leave_mouse_mode();
+                if (g_cfg.log)
+                    app_log(L"mouse mode: off, a key went to the open menu");
+            }
+            s_owner[vk] = OWN_PASS;
+            focus_key_passed(vk, mods);
+            ahead_key_passed();
+            return FALSE;
+        }
         if (vk == VK_ESCAPE) {
             s_owner[vk] = OWN_SWALLOW;
             mark_caps_used();
@@ -2579,12 +2609,19 @@ static BOOL handle_down(UINT vk)
             apply_action_down(act);
             return TRUE;
         }
-        if (is_typing_key(vk)) {
+        if (is_typing_key(vk) && (s_caps_held || center_key_is(vk))) {
             // A typing key as key_center still counts, swallowed or not.
             center_key_down(vk, mods, center_tap);
             s_owner[vk] = OWN_SWALLOW;
             mark_caps_used();
             return TRUE;
+        }
+        // Any other typing key, one mouse mode has no use for, ends mouse mode and types (it was swallowed:
+        // "while capslock is opened, i cannot type", Kim 2026-12-05). It goes on below like any key.
+        if (is_typing_key(vk)) {
+            leave_mouse_mode();
+            if (g_cfg.log)
+                app_log(L"mouse mode: off, a key it has no use for typed");
         }
     }
     // A lone g types here when the focus is not known yet (right after a
@@ -3369,7 +3406,7 @@ static void ptr_update(void)
 
     InterlockedExchange(&s_ptr_posted, 0);
     if (s_ptr_thread && g_cfg.hide_pointer > 0 && !s_ptr_away &&
-        !vim_idle() && !flag_get(&s_mouse_mode) &&
+        !vim_idle() && !flag_get(&s_mouse_mode) && !flag_get(&s_admin_front) &&
         !touchpad_shows_pointer() && !secretary_dialog_foreground()) {
         DWORD last = (DWORD)InterlockedCompareExchange(&s_ptr_phys_tick, 0, 0);
         DWORD idle = GetTickCount() - last;
@@ -4874,11 +4911,95 @@ static BOOL register_raw_keyboard(HWND target, BOOL on)
 // dialogs got no Vim keys, and the check took the silence for a dead hook. So
 // the registration is dropped while our own window is in front and made again
 // when another program's window is.
+// The integrity level of a process (its mandatory label's RID: 0x2000 medium, 0x3000 high = elevated, 0x4000
+// system); 0 when it cannot be read (*denied: its token refused us). TokenIntegrityLevel is 25 in
+// TOKEN_INFORMATION_CLASS (old MinGW headers).
+static DWORD process_integrity(HANDLE process, BOOL *denied)
+{
+    HANDLE token;
+    union { BYTE raw[96]; SID_AND_ATTRIBUTES label; } buf;   // TOKEN_MANDATORY_LABEL and its SID
+    DWORD  size = 0, rid = 0;
+
+    if (denied)
+        *denied = FALSE;
+    if (!OpenProcessToken(process, TOKEN_QUERY, &token)) {
+        if (denied)
+            *denied = GetLastError() == ERROR_ACCESS_DENIED;
+        return 0;
+    }
+    if (GetTokenInformation(token, (TOKEN_INFORMATION_CLASS)25, &buf, sizeof(buf), &size)) {
+        PSID sid = buf.label.Sid;
+        UCHAR n = *GetSidSubAuthorityCount(sid);
+        if (n > 0)
+            rid = *GetSidSubAuthority(sid, (DWORD)(n - 1));
+    }
+    CloseHandle(token);
+    return rid;
+}
+
+// The window's process runs above ours, so UIPI keeps its keys from our hook and our input from it. A process
+// whose token we may not read at all (another user, SYSTEM) is above us too; one we cannot open is left alone.
+static BOOL window_above_us(HWND hwnd, DWORD *pid_out)
+{
+    static DWORD own_rid = 0;
+    DWORD  pid = 0, rid;
+    BOOL   denied = FALSE;
+    HANDLE p;
+
+    if (!hwnd || !GetWindowThreadProcessId(hwnd, &pid) || pid == GetCurrentProcessId())
+        return FALSE;
+    if (pid_out)
+        *pid_out = pid;
+    if (!own_rid)
+        own_rid = process_integrity(GetCurrentProcess(), NULL);
+    if (!own_rid)
+        return FALSE;
+    p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!p)
+        return FALSE;
+    rid = process_integrity(p, &denied);
+    if (!rid && denied)
+        rid = 0x3000;
+    CloseHandle(p);
+    return rid > own_rid;
+}
+
+// Input thread, at every look at the foreground (the WinEvent, RAW_FG_TIMER, WM_INPUT_FG_CHECK).
+static void admin_front_follow(HWND fg)
+{
+    DWORD pid = 0;
+    BOOL  above;
+
+    if (fg == s_admin_fg)
+        return;
+    s_admin_fg = fg;
+    above = !app_has_uiaccess() && window_above_us(fg, &pid);
+    if (above == flag_get(&s_admin_front))
+        return;
+    flag_set(&s_admin_front, above);
+    if (above) {
+        BOOL was_mouse = flag_get(&s_mouse_mode);   // (paused, the Vim module off: no keys were expected)
+        // Its key-ups go to that window, never to the hook: nothing held may stay held.
+        leave_mouse_mode();
+        reset_key_state();
+        app_log(L"input: an administrator window is in front (pid %lu): our keys cannot reach it; "
+                L"mouse mode off, pointer shown until another window is", (unsigned long)pid);
+        if ((was_mouse || !vim_idle()) && !s_admin_told) {
+            s_admin_told = TRUE;
+            post_main(WM_APP_ADMIN_FRONT, 0, 0);
+        }
+    } else {
+        app_log(L"input: no administrator window in front any more");
+    }
+    notify_state();   // the touchpad switch and the pointer decide again
+}
+
 static void raw_keyboard_follow(HWND fg)
 {
     DWORD pid = 0;
     BOOL own;
 
+    admin_front_follow(fg);
     if (!s_raw_kb_wanted || !s_power_wnd)
         return;
     if (fg)
@@ -5001,6 +5122,12 @@ static void raw_input_check(HRAWINPUT raw)
     if (input.header.dwType != RIM_TYPEKEYBOARD)
         return;
     calls = InterlockedCompareExchange(&s_kb_calls, 0, 0);
+    if (flag_get(&s_admin_front)) {
+        // UIPI keeps an administrator window's keys from the hook, not from raw input: no hook was lost.
+        s_kb_calls_seen = calls;
+        s_hook_misses = 0;
+        return;
+    }
     if (calls != s_kb_calls_seen) {
         s_kb_calls_seen = calls;
         s_hook_misses = 0;
@@ -5345,6 +5472,10 @@ static DWORD WINAPI input_thread_proc(LPVOID param)
                 raw_keyboard_follow(GetForegroundWindow());
                 continue;
             }
+            if (msg.message == WM_INPUT_PING) {
+                InterlockedExchange(&s_ping_answer, (LONG)msg.wParam);
+                continue;
+            }
             if (msg.message == WM_INPUT_CONFIG) {
                 input_vim_apply();
                 focus_hooks_update();
@@ -5532,6 +5663,58 @@ void input_set_locked(BOOL locked)
 BOOL input_is_locked(void)
 {
     return flag_get(&s_locked);
+}
+
+BOOL input_admin_front(void)
+{
+    return flag_get(&s_admin_front);
+}
+
+// Waking time in ms (sleep and hibernation left out, so a night asleep is no silence).
+static ULONGLONG waking_ms(void)
+{
+    typedef BOOL (WINAPI *UnbiasedFn)(PULONGLONG);
+    static UnbiasedFn fn;
+    static BOOL looked;
+    ULONGLONG t;
+
+    if (!looked) {
+        looked = TRUE;
+        fn = (UnbiasedFn)(void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "QueryUnbiasedInterruptTime");
+    }
+    if (fn && fn(&t))
+        return t / 10000ULL;
+    return (ULONGLONG)GetTickCount();
+}
+
+// The input thread runs the hook, the MOUSE pill and the CapsLock check. If it stops taking messages, Windows
+// drops the hook (keys pass, CapsLock toggles) while the pill stays where it was: Aimon looks on and steers
+// nothing. One ping in flight at a time; it is answered at the top of the thread's loop.
+BOOL input_watchdog_tick(DWORD *silent_ms)
+{
+    ULONGLONG now = waking_ms();
+    BOOL answered;
+
+    if (silent_ms)
+        *silent_ms = 0;
+    if (!s_input_thread || !s_input_tid) {
+        s_ping_ok_ms = 0;
+        return FALSE;
+    }
+    answered = InterlockedCompareExchange(&s_ping_answer, 0, 0) == s_ping_sent;
+    if (answered || s_ping_ok_ms == 0)
+        s_ping_ok_ms = now;
+    if (silent_ms)
+        *silent_ms = (DWORD)(now - s_ping_ok_ms);
+    if (now - s_ping_ok_ms >= INPUT_STALL_MS)
+        return TRUE;
+    if (answered) {
+        ++s_ping_sent;
+        if (!PostThreadMessageW(s_input_tid, WM_INPUT_PING, (WPARAM)s_ping_sent, 0) &&
+            GetLastError() == ERROR_INVALID_THREAD_ID)
+            --s_ping_sent;   // the thread is gone (quitting): nothing to wait for
+    }
+    return FALSE;
 }
 
 BOOL input_modifier_held(void)
