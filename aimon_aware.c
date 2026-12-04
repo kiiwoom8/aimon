@@ -307,10 +307,12 @@ static BOOL CALLBACK share_enum(HWND wnd, LPARAM lp)
     if (!IsWindowVisible(wnd) || !GetWindowRect(wnd, &r)) return TRUE;
     GetWindowThreadProcessId(wnd, &pid);
     if (pid == GetCurrentProcessId()) return TRUE;
+    WCHAR extra[384];
     cls[0] = title[0] = 0;
     GetClassNameW(wnd, cls, 96);
     GetWindowTextW(wnd, title, 160);
-    if (aware_share_window(cls, title, (int)(r.right - r.left), (int)(r.bottom - r.top), g_cfg.secretary_share)) {
+    lstrcpynW(extra, g_cfg.secretary_share, 384);   // a copy: a config reload may be rewriting it
+    if (aware_share_window(cls, title, (int)(r.right - r.left), (int)(r.bottom - r.top), extra)) {
         *(BOOL *)lp = TRUE;
         return FALSE;
     }
