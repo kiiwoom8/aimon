@@ -40,10 +40,10 @@ const env = vm.createContext({
   }
 });
 // every server file, the way Apps Script loads them (one scope)
-for (const file of ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Social', 'Parcel', 'I18n'])
+for (const file of ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Social', 'Parcel', 'Notes', 'Plus', 'I18n'])
   vm.runInContext(readFileSync(new URL('../server/' + file + '.js', import.meta.url), 'utf8'), env);
 const loaded = readdirSync(new URL('../server/', import.meta.url)).filter(f => f.endsWith('.js')).map(f => f.slice(0, -3));
-for (const f of loaded) assert.ok(['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Social', 'Parcel', 'I18n'].includes(f), 'server/' + f + '.js is not loaded by this test');
+for (const f of loaded) assert.ok(['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Social', 'Parcel', 'Notes', 'Plus', 'I18n'].includes(f), 'server/' + f + '.js is not loaded by this test');
 
 let checks = 0;
 const eq = (a, b, msg) => { assert.deepEqual(JSON.parse(JSON.stringify(a)), b, msg); checks++; };
@@ -181,6 +181,41 @@ eq(web(owner, 'ideaAdmin').ideas[0].reports, 3);
 eq(web(owner, 'ideaAdmin').ideas[0].hidden, true);
 web(owner, 'ideaReview', c1.id, 'restore');
 eq(web(egg, 'ideaList').pub.length, 1, 'restore shows it again');
+// 이달의 아이디어: the admin marks one approved idea per Korea month; everyone sees it; the admin gets the brief for ChatGPT
+{
+  eq(web(zed, 'ideaList').month.idea, null, 'no pick yet'); eq(web(zed, 'ideaList').month.ym, env.koreaDay_(clock).slice(0, 7));
+  ok(!('ideaMonth' in env.API_), 'the pick is a web call');
+  webErr(kim, 'ideaMonth', /관리자만/, c1.id);
+  webErr(owner, 'ideaMonth', /그런 아이디어는 없어요/, 'f'.repeat(16));
+  const pend = web(zed, 'ideaCreate', mk(0)); web(zed, 'ideaFinish', pend.id, 0);
+  webErr(owner, 'ideaMonth', /승인된 아이디어만/, pend.id);
+  const am = web(owner, 'ideaMonth', c1.id);
+  eq(am.month.idea.id, c1.id); eq(am.ideas.find(i => i.id === c1.id).pick, true); eq(am.ideas.find(i => i.id === pend.id).pick, false);
+  eq(web(zed, 'ideaList').month.idea.name, '구름이', 'everyone sees the pick of the month');
+  eq(web(zed, 'ideaList').pub[0].pick, true, 'and it is marked in the list');
+  ok(!('brief' in web(zed, 'ideaList').month), 'the brief is for the admin only');
+  const br = am.month.brief;
+  eq(br.credit, '키위', 'the submitter nickname is the credit'); eq(br.name, '구름이');
+  for (const need of ['Name: 구름이', 'Description: 구름을 닮은 포근한 친구', 'Temper: 느긋해요', 'Reference pictures from the player (2)', '/social/img/' + c1.id + '/1?e=',
+    'original design', 'aimon_sheet_canvas.py', 'Nyamo and Dambi', 'Credit: 키위'])
+    ok(br.text.includes(need), 'the brief has: ' + need);
+  ok(!br.text.includes('kim@') && !br.text.includes(kim.aid), 'the brief names no address or account id');
+  // one pick per month: marking another replaces it
+  web(owner, 'ideaReview', pend.id, 'approve');
+  eq(web(owner, 'ideaMonth', pend.id).month.idea.id, pend.id, 'a second mark replaces the first');
+  eq(web(zed, 'ideaList').pub.filter(i => i.pick).length, 1, 'only one pick');
+  // a reported (hidden) pick is not shown; taking the mark back clears it; a new month starts empty
+  web(owner, 'ideaMonth', c1.id);
+  for (const a of [zed, mia, egg]) web(a, 'ideaReport', c1.id);
+  eq(web(zed, 'ideaList').month.idea, null, 'a hidden idea is not the pick');
+  web(owner, 'ideaReview', c1.id, 'restore');
+  eq(web(zed, 'ideaList').month.idea.id, c1.id, 'restored: the pick is back');
+  eq(web(owner, 'ideaMonth', '').month.idea, null, 'taking the mark back');
+  web(owner, 'ideaMonth', c1.id);
+  ok(env.ideaMonthKey_(clock) !== env.ideaMonthKey_(clock + 32 * 86400000), 'the key is the Korea month');
+  eq(env.ideaMonthRec_(clock + 32 * 86400000), null, 'a new month has no pick');
+  web(zed, 'ideaDelete', pend.id);
+}
 // weekly limit: 3 per account, deleting does not give one back; 7 days later it frees
 const c2 = web(kim, 'ideaCreate', mk(0)); web(kim, 'ideaFinish', c2.id, 0);
 const c3 = web(kim, 'ideaCreate', mk(1));

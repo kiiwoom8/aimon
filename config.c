@@ -698,6 +698,7 @@ void config_set_defaults(Config *c)
     c->module_battery = 0;
     c->module_snap = 0;
     parse_hotkey(L"Alt+Shift+S", &c->snap_hotkey);
+    c->module_tips = 1;
 }
 
 const WCHAR *record_mode_name(int mode)
@@ -1142,6 +1143,8 @@ static void process_modules(Config *c, int line, const WCHAR *key, const WCHAR *
         apply_bool(&c->module_snap, line, key, val);
     else if (_wcsicmp(key, L"snap_hotkey") == 0)
         apply_hotkey(&c->snap_hotkey, line, key, val);
+    else if (_wcsicmp(key, L"shortcut_tips") == 0)
+        apply_bool(&c->module_tips, line, key, val);
     else if (_wcsicmp(key, L"record_folder") == 0) {
         if (wcslen(val) < MAX_PATH)
             wcscpy(c->record_folder, val);
@@ -1912,6 +1915,9 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"snap = %d\r\n", d.module_snap ? 1 : 0);
     format_hotkey(&d.snap_hotkey, key, (int)(sizeof(key) / sizeof(key[0])));
     appendf(buf, cch, L"snap_hotkey = %ls\r\n", key);
+    appendf(buf, cch, L"; shortcut_tips = once a week at most a card offers a shortcut for an app you used on 5 of the last 7 days\r\n");
+    appendf(buf, cch, L"; (Slack, Spotify, Claude and a few others that have a web address). The count stays on this PC.\r\n");
+    appendf(buf, cch, L"shortcut_tips = %d\r\n", d.module_tips ? 1 : 0);
 
     appendf(buf, cch, L"\r\n[general]\r\n");
     appendf(buf, cch, L"; Hotkey that opens or closes the click hints. Modifiers: Ctrl\r\n");

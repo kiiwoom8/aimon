@@ -125,6 +125,7 @@ var MSG_ROWS_ = [
   ['rate.idea', '아이디어 내기', 'idea', 'アイデア投稿'],
   ['rate.ideareport', '신고', 'report', '通報'],
   ['rate.parcel', '파일 보내기', 'sending files', 'ファイル送信'],
+  ['rate.note', '메모', 'notes', 'メモ'],
 
   /* ---- Social.js ---- */
   ['soc.nickBad', '닉네임은 2~12자로 지어 주세요. @와 줄바꿈은 쓸 수 없어요', 'Nicknames are 2 to 12 characters. @ and line breaks are not allowed', 'ニックネームは2〜12文字にしてください。@と改行は使えません'],
@@ -139,6 +140,7 @@ var MSG_ROWS_ = [
   ['soc.ideaReason', '거절하는 이유를 적어 주세요', 'Write the reason for rejecting', '却下する理由を入力してください'],
   ['soc.adminOnly', '관리자만 할 수 있어요', 'Only the admin can do this', '管理者だけができます'],
   ['soc.anon', '익명', 'Anonymous', '匿名'],
+  ['soc.monthNotApproved', '승인된 아이디어만 이달의 아이디어로 고를 수 있어요', 'Only an approved idea can be the idea of the month', '承認済みのアイデアだけを今月のアイデアにできます'],
 
   /* ---- names the clients show ---- */
   ['pet.aimon', '아이몬', 'Aimon', 'アイモン'],
@@ -200,6 +202,17 @@ var MSG_ROWS_ = [
   ['parcel.notForYou', '이 기기로 온 파일이 아니에요', 'That file was not sent to this device', 'この機器に届いたファイルではありません'],
   ['parcel.notReady', '아직 올리는 중인 파일이에요', 'That file is still uploading', 'そのファイルはまだアップロード中です'],
   ['parcel.setup', '파일 보내기가 아직 준비되지 않았어요', 'Sending files is not set up yet', 'ファイル送信はまだ準備できていません'],
+  ['parcel.sizePlus', '파일은 1GB까지 보낼 수 있어요', 'Files can be up to 1 GB', 'ファイルは1GBまで送れます'],
+
+  /* ---- Notes.js (메모) and Plus.js (아이몬 플러스) ---- */
+  ['notes.text', '메모는 1~{c}자로 적어 주세요', 'A note is 1 to {c} characters', 'メモは1〜{c}文字で入力してください'],
+  ['notes.full', '메모는 {n}개까지 둘 수 있어요. 끝낸 메모를 지워 주세요', 'You can keep up to {n} notes. Delete a finished one', 'メモは{n}件まで保存できます。終わったメモを削除してください'],
+  ['notes.bytes', '메모 공간이 가득 찼어요. 긴 메모나 끝낸 메모를 지워 주세요', 'The notes are full. Delete a long or finished note', 'メモの容量がいっぱいです。長いメモや終わったメモを削除してください'],
+  ['notes.none', '그 메모를 찾지 못했어요', 'That note was not found', 'そのメモが見つかりません'],
+  ['notes.req', '메모에는 요청 번호가 필요해요 (영문·숫자 8~64자)', 'A note change needs a request id (8-64 of A-Z a-z 0-9 _ -)', 'メモの変更にはリクエスト番号が必要です（英数字8〜64文字）'],
+  ['notes.due', '메모 시간이 올바르지 않아요', 'The note time is not valid', 'メモの時刻が正しくありません'],
+  ['notes.patch', '바꿀 내용이 없어요', 'There is nothing to change', '変更する内容がありません'],
+  ['plus.days', '기간은 0~{n}일이에요', 'The period is 0 to {n} days', '期間は0〜{n}日です'],
 ];
 
 /* the three tables, built from the rows */

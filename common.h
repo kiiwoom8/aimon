@@ -436,6 +436,8 @@ typedef struct {
     int   module_battery;      // 1 = 폰 배터리: the phone's battery in the device list and a card at 15 % unplugged
     int   module_snap;         // 1 = 화면 보내기: snap_hotkey snips the screen and sends the picture to the phone
     Hotkey snap_hotkey;        // default Alt+Shift+S
+    int   module_tips;         // 1 = 바로가기 추천 (aimon_notes.c): a card, at most one a week, offers a shortcut for an app used
+                               // on 5 of the last 7 days; default 1 ([modules] shortcut_tips; PC only, nothing is uploaded)
 } Config;
 
 enum { REC_MODE_ASK = 0, REC_MODE_SCREEN = 1, REC_MODE_WINDOW = 2, REC_MODE_AIMON = 3 };
@@ -689,16 +691,26 @@ BOOL secretary_save_lang(int lang);                 // writes [secretary] lang (
 
 BOOL secretary_note_shown(void);                // the card is up (a click or its time dismisses it)
 // A received file's card (aimon_parcel.c): title = the name, when = "a file arrived", sub = who sent it, a button that shows the folder.
-enum { SECRETARY_CARD_FILE = 1, SECRETARY_CARD_DOWNLOAD = 2, SECRETARY_CARD_LINK = 3, SECRETARY_CARD_TEXT = 4 };   // DOWNLOAD (aimon_aware.c): its button shows the finished download; LINK / TEXT: aimon_handoff.c (the button of LINK opens the address)
+// The same card is a note's (aimon_notes.c: the note's text, 완료) and a shortcut tip's (넣기, and 괜찮아요 = never again).
+enum { SECRETARY_CARD_FILE = 1, SECRETARY_CARD_DOWNLOAD = 2, SECRETARY_CARD_LINK = 3, SECRETARY_CARD_TEXT = 4, SECRETARY_CARD_NOTE = 5, SECRETARY_CARD_TIP = 6 };   // DOWNLOAD (aimon_aware.c): its button shows the finished download; LINK / TEXT: aimon_handoff.c (the button of LINK opens the address); NOTE / TIP: aimon_notes.c
 typedef struct {
     int kind;                          // SECRETARY_CARD_*
     int life_ms;                       // how long it stays; 0 = SECRETARY_NOTE_ACTION_MS
+    WCHAR close[16];                   // the small label at the right ("" = 닫기); a click on it is notes_card_click(kind, 1)
     WCHAR when[24];                    // the accent line
     WCHAR title[128];                  // the main text
     WCHAR sub[64];                     // the small line
     WCHAR button[16];                  // the button label ("" = none)
 } SecretaryCard;
 void secretary_card_show(const SecretaryCard *card);
+// aimon_notes.c: 메모 and 바로가기 추천 (docs/SERVER.md "메모"; the tip is PC only and stays on this PC)
+void notes_start(void);                         // end of tailmon_presence_start: the worker
+void notes_stop(void);                          // tailmon_presence_stop: the worker ends, nothing is written after
+void notes_on_timer(void);                      // tailmon_presence_on_timer, every 3 s: the due note's card, the tip, the foreground app's day
+void notes_wake(void);                          // any thread: the account's `notes` document changed
+BOOL notes_can_open(void);                      // signed in with Google: the bubble offers 메모
+void notes_open(void);                          // the bubble's 메모: a small window with the note and its time
+void notes_card_click(int kind, int which);     // secretary.c: a note card's 완료 / a tip card's 넣기 (which 0) or 괜찮아요 (1)
 void secretary_set_weather(const char *mood, const WCHAR *line); // 날씨 기분: mood "rain" / "clear" / "" for her routines, line for the bubble's header
 BOOL secretary_presence_offscreen(void);        // hidden and the walk off is over: nothing of her is on screen
 // Parcels (docs/SERVER.md "Parcels"; aimon_parcel.c). The core's bag: phase 1 puts it on and holds, 2 takes it off, 0 ends a phase.

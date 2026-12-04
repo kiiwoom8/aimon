@@ -75,6 +75,8 @@ node "$ROOT/tools/relay_rules_test.mjs" 200
 "$PY" -X utf8 "$ROOT/tools/agenda_test.py"
 node "$ROOT/tools/battle_test.mjs"
 node "$ROOT/tools/social_test.mjs"
+node "$ROOT/tools/notes_test.mjs"
+node "$ROOT/tools/plus_test.mjs"
 node "$ROOT/tools/pvp_test.mjs"   # also fails when server/Species.js is out of date
 node "$ROOT/tools/api_vm_test.mjs"   # the API on the VM, the same server files over a durable store, and the cutover tool
 # the API on the VM (web/api/aimon-api.mjs) runs the same server files with the same secrets: the same text as server/secret.js,

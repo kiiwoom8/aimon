@@ -31,6 +31,11 @@
       "type": "string",
       "description": "Who designed it and how the art was made (tool, prompts folder)."
     },
+    "credit": {
+      "type": "string",
+      "maxLength": 12,
+      "description": "The nickname of the player whose idea (the idea of the month, docs/SERVER.md) this line came from; the web page shows it in the species' info."
+    },
     "starter": {
       "type": "boolean",
       "description": "Offered as a first pet."

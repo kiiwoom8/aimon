@@ -63,6 +63,7 @@ static const WCHAR HELP_TITLE[] =
 #define IDM_MOD_FIND   1093   // 모듈: 폰 찾기 ([modules] find)
 #define IDM_MOD_BATTERY 1094  // 모듈: 폰 배터리 ([modules] battery)
 #define IDM_MOD_SNAP   1095   // 모듈: 화면 보내기 ([modules] snap; aimon_snap.c)
+#define IDM_MOD_TIPS   1039   // 모듈: 바로가기 추천 on / off ([modules] shortcut_tips; aimon_notes.c)
 #define IDM_SIZE_1     1031   // 크기: [secretary] size 1 (아주 작게) ... IDM_SIZE_1 + 4 = size 5 (아주 크게)
 
 #define HELP_MAX_ROWS  69
@@ -800,6 +801,7 @@ static void append_module_menu(HMENU menu)
     append_item(sub, IDM_MOD_FIND, TX(T_MOD_FIND), NULL, g_cfg.module_find != 0);            // 폰 찾기
     append_item(sub, IDM_MOD_BATTERY, TX(T_MOD_BATTERY), NULL, g_cfg.module_battery != 0);   // 폰 배터리
     append_item(sub, IDM_MOD_SNAP, TX(T_MOD_SNAP), NULL, g_cfg.module_snap != 0);            // 화면 보내기
+    append_item(sub, IDM_MOD_TIPS, TX(T_MOD_TIPS), NULL, g_cfg.module_tips != 0);            // 바로가기 추천
     AppendMenuW(menu, MF_STRING | MF_POPUP, (UINT_PTR)sub, TX(T_MODULES));
 }
 
@@ -1195,6 +1197,9 @@ BOOL tray_on_command(WORD id)
         return TRUE;
     case IDM_MOD_SNAP:
         toggle_module(L"snap", g_cfg.module_snap);
+        return TRUE;
+    case IDM_MOD_TIPS:
+        toggle_module(L"shortcut_tips", g_cfg.module_tips);
         return TRUE;
     case IDM_SIZE_1:
     case IDM_SIZE_1 + 1:

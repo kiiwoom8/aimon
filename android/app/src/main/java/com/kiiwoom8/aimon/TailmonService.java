@@ -107,6 +107,9 @@ public class TailmonService extends Service {
     private long petExpPres;              // the account's exp at that read (the presence document's)
     private int petLevelRead;             // whoami's level, for a server that does not send the exp
     private long shownMs, shownAt;        // exp: ms she was on the lit screen since the last report
+    /** at most a day of lit time the server did not get is kept (docs/SERVER.md "Exp"): a renew, park or send that failed gives
+     *  its time back, and a restart reads what was kept. The server credits only the time that really passed and 1 exp a minute. */
+    private static final long SHOWN_KEEP_MS = 24L * 3600000;
     private long validUntil;              // elapsedRealtime until which a reply confirmed her lease here
     private long hiddenLeaseSeq = -1;     // a local deadline hid her during this ownership
     private boolean fromDark;             // the screen went off since she was last shown: the next showing teleports in
@@ -208,6 +211,7 @@ public class TailmonService extends Service {
         shownLang = Tx.lang();
         instance = this;
         me = Account.device(this);
+        loadShown();
         density = getResources().getDisplayMetrics().density;
         // Android needs a notification while the pet runs. Since 2026-12-03 (Kim: "remove notification (containing pc 로
         // 보내기 and 종료), as widget will replace that") it has no buttons and sits in a minimized, silent channel with no
@@ -348,6 +352,7 @@ public class TailmonService extends Service {
         sizeLimit = 0;
         destroyed = true;
         polling = false;
+        if (shownMs > 0) saveShown();   // not sent yet: the next start sends it
         main.removeCallbacksAndMessages(null);
         try { unregisterReceiver(screen); } catch (Exception ignored) {}
         try { unregisterReceiver(power); } catch (Exception ignored) {}
@@ -499,6 +504,7 @@ public class TailmonService extends Service {
                 main.post(() -> {
                     if (destroyed || !requestedBy.equals(Account.device(this))) return;
                     problem = Account.message(e);
+                    if ("renew".equals(fn) || "park".equals(fn) || "send".equals(fn)) keepShown(args.optLong(args.length() - 1));   // the last argument is the lit time
                     if ("summon".equals(fn)) { failSummon(summonReason(e)); relayCancel(); }
                     refreshNotification();
                 });
@@ -634,7 +640,7 @@ public class TailmonService extends Service {
             long now = android.os.SystemClock.elapsedRealtime(), dt = shownAt == 0 ? 0 : now - shownAt;
             shownAt = now;
             parcelPhaseTick();   // the loop does not run on a dark screen
-            if (dt > 0 && dt <= 5000 && screenOn && present && attached && brain.visible()) shownMs += dt;
+            if (dt > 0 && dt <= 5000 && screenOn && present && attached && brain.visible() && shownMs + dt <= SHOWN_KEEP_MS) shownMs += dt;
             // renew early when the confirmed time runs short (a slow or lost renew), as the PC does: one lost renew
             // used to walk her off and back (Kim 2026-12-01)
             if (present && !parkedHere && doc != null && me.equals(doc.optString("owner")) && screenOn
@@ -810,6 +816,27 @@ public class TailmonService extends Service {
 
     private long takeShown() { long ms = shownMs; shownMs = 0; return ms; }
 
+    /** the lit time a failed call carried comes back, and is written down so a restart still has it */
+    private void keepShown(long ms) {
+        if (ms <= 0) return;
+        shownMs = Math.min(SHOWN_KEEP_MS, shownMs + ms);
+        saveShown();
+    }
+
+    private void saveShown() {
+        try { Account.cache(this).edit().putLong("shownMs", shownMs).putLong("shownAt", System.currentTimeMillis()).apply(); } catch (RuntimeException ignored) {}
+    }
+
+    /** at the service start: what a failure or the last stop kept (less than a day old); read once */
+    private void loadShown() {
+        try {
+            android.content.SharedPreferences p = Account.cache(this);
+            long ms = p.getLong("shownMs", 0), at = p.getLong("shownAt", 0), now = System.currentTimeMillis();
+            if (ms > 0 && at > 0 && now >= at && now - at < SHOWN_KEEP_MS) shownMs = Math.min(SHOWN_KEEP_MS, shownMs + ms);
+            p.edit().remove("shownMs").remove("shownAt").apply();
+        } catch (RuntimeException ignored) {}
+    }
+
     private void get() { call("presence", new JSONArray()); }
 
     private final Runnable renew = new Runnable() {
@@ -865,6 +892,7 @@ public class TailmonService extends Service {
                 JSONObject modules = docs == null ? null : docs.optJSONObject("modules");   // 화면 녹화 and its settings
                 JSONObject cmd = boot || docs == null ? null : docs.optJSONObject("c-" + id.device.replace(':', '-'));
                 boolean aimonsChanged = !boot && docs != null && docs.optJSONObject("aimons") != null;
+                JSONObject notes = docs == null ? null : docs.optJSONObject("notes");   // 메모: a change on another device or the web page
                 boolean parcelsChanged = docs != null && docs.optJSONObject("parcels") != null;   // also at the first answer: what came while this phone was off
                 main.post(() -> {
                     if (destroyed || gen != pollGen || !id.device.equals(Account.device(this))) return;
@@ -876,6 +904,10 @@ public class TailmonService extends Service {
                     if (cmd != null && cmd.optJSONObject("value") != null) command(cmd.optJSONObject("value").optInt("item"));
                     if (aimonsChanged) refreshForm();   // a purchase, a switch, a hatch or an admin form
                     if (parcelsChanged) parcelInbox();   // a file may be waiting for this phone
+                    if (notes != null && notes.optJSONObject("value") != null) {
+                        ntItems = Notes.items(notes.optJSONObject("value").optJSONArray("items"));
+                        ntLoaded = true;
+                    }
                 });
                 backoff = 2000;
             } catch (Exception e) {
@@ -1589,6 +1621,7 @@ public class TailmonService extends Service {
             if (destroyed) return;
             try { agenda(); } catch (RuntimeException ignored) { /* a module never takes the pet down */ }
             try { parcelCards(); } catch (RuntimeException ignored) { /* nor a received file */ }
+            try { notesCards(); } catch (RuntimeException ignored) { /* nor a note */ }
             main.postDelayed(this, 3000);
         }
     };
@@ -2000,6 +2033,79 @@ public class TailmonService extends Service {
                 a.openable ? () -> parcelOpen(a) : null);
     }
 
+    /* ------------------------------------------------------------ 메모 (docs/SERVER.md "메모")
+       The account's notes (Notes.java; document `notes`, which the long poll hands over whenever it changes) and the card of a
+       note whose time has come: only on the device that shows her (as the PC: aimon_notes.c), in the schedule card's place
+       (`PetBubble.showFile`: the note's text, 완료, 닫기). The card tells the server it was shown (`seen`), so the PC and the web
+       page do not show it again; 완료 ticks the note off. The server's clock (every read carries `now`) decides when a note is
+       due. Everything here is the main thread except the calls, which run on `net`. */
+
+    private static final long NT_POLL_MS = 5 * 60000, NT_RETRY_MS = 60000, NT_LATE_MS = 12L * 3600000;
+    private static final int NT_SHOWN = 24;
+    private java.util.List<Notes.Item> ntItems = new java.util.ArrayList<>();
+    private boolean ntLoaded, ntBusy;
+    private long ntDue;                  // elapsedRealtime of the next read
+    private long ntOffset;               // the server's clock minus this phone's (ms), from the last read
+    private String ntCard = "";          // the note whose card is up ("" none)
+    private final String[] ntShown = new String[NT_SHOWN];
+    private int ntShownN;
+
+    private boolean ntWas(String id) {
+        for (String k : ntShown) if (id.equals(k)) return true;
+        return false;
+    }
+
+    /** a notes answer ({now, items}) from any thread: the items and the clock, on the main thread */
+    private void applyNotes(JSONObject v) {
+        final java.util.List<Notes.Item> items = Notes.items(v.optJSONArray("items"));
+        final long off = v.optLong("now") > 0 ? v.optLong("now") - System.currentTimeMillis() : 0;
+        main.post(() -> {
+            if (destroyed) return;
+            ntItems = items;
+            ntLoaded = true;
+            if (off != 0) ntOffset = off;
+        });
+    }
+
+    private void noteSet(final String id, final String what) {
+        net.post(() -> {
+            try { applyNotes(Notes.set(this, Notes.newRequest(), id, new JSONObject().put(what, 1))); }
+            catch (Exception ignored) { /* the document's next change brings the list right */ }
+        });
+    }
+
+    private void notesCards() {
+        boolean holder = attached && present && screenOn && brain != null && brain.visible() && !typing && Account.signedIn(this);
+        if (!ntCard.isEmpty()) {   // the card on screen: it is gone once closed, or when the schedule card took its place
+            if (bubble.cardKind() != 3) ntCard = "";
+            return;
+        }
+        if (!holder) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now >= ntDue && !ntBusy) {   // read the notes (and the server's clock) now and every few minutes
+            ntBusy = true;
+            ntDue = now + NT_RETRY_MS;
+            net.post(() -> {
+                boolean ok = false;
+                try { applyNotes(Notes.view(this)); ok = true; } catch (Exception ignored) { /* tried again in a minute */ }
+                final boolean read = ok;
+                main.post(() -> { ntBusy = false; if (read) ntDue = SystemClock.elapsedRealtime() + NT_POLL_MS; });
+            });
+        }
+        if (!ntLoaded || !agCard.isEmpty() || pcCard != null || typing || bubble.isOpen() || bubble.noteShown()) return;
+        long srvNow = System.currentTimeMillis() + ntOffset;
+        for (Notes.Item it : ntItems) {
+            if (it.due <= 0 || it.due > srvNow || srvNow - it.due > NT_LATE_MS || it.done != 0 || it.seen != 0 || ntWas(it.id)) continue;
+            final String id = it.id;
+            ntShown[ntShownN] = id;
+            ntShownN = (ntShownN + 1) % NT_SHOWN;
+            ntCard = id;
+            bubble.showFile(petRect(), workArea(), Tx.t("N_TITLE"), it.text, Tx.t("N_DONE"), () -> noteSet(id, "done"));
+            noteSet(id, "seen");
+            break;
+        }
+    }
+
     private Rect petRect() { return new Rect(lp.x, lp.y, lp.x + brain.width(), lp.y + brain.height()); }
 
     private final PetBubble.Host bubbleHost = new PetBubble.Host() {
@@ -2103,6 +2209,9 @@ public class TailmonService extends Service {
                     break;
                 case PetBubble.PARCEL:   // 파일 보내기: the system picker (an activity, as a service gets no result), then ParcelActivity sends
                     ParcelActivity.pick(TailmonService.this);
+                    break;
+                case PetBubble.NOTE:     // 메모: the small input (an activity: a service cannot show a keyboard)
+                    NoteActivity.open(TailmonService.this);
                     break;
                 case PetBubble.WEB:
                     openApp("");

@@ -100,7 +100,7 @@ enum { PET_WAIT, PET_TURN, PET_WALK, PET_SETTLE, PET_NAP, PET_GROOM, PET_STRETCH
 // on (the phone records from its bubble, so the PC has the same item; the hotkey stays). 아이몬 계정 left it 2026-12-04
 // (Kim: "it's duplicate to 아이몬 웹"; the tray's account window stays) and 집중 the same day (Kim: "remove 집중 from aimon entirely").
 enum { BUBBLE_ADD_PAGE, BUBBLE_EDIT, BUBBLE_ROAM, BUBBLE_SCREEN, BUBBLE_RECORD, BUBBLE_WEB, BUBBLE_QUIT,
-       BUBBLE_FEED, BUBBLE_FILE, BUBBLE_CLIP, BUBBLE_FIND, BUBBLE_KINDS };
+       BUBBLE_FEED, BUBBLE_FILE, BUBBLE_CLIP, BUBBLE_FIND, BUBBLE_NOTE, BUBBLE_KINDS };
 
 typedef struct {
     HWND window;
@@ -1745,6 +1745,7 @@ static const WCHAR *action_label(int kind)
     case BUBBLE_FILE: return TX(T_B_FILE);
     case BUBBLE_CLIP: return TX(T_MOD_CLIP);
     case BUBBLE_FIND: return handoff_find_active() ? TX(T_HO_FIND_STOP) : TX(T_MOD_FIND);
+    case BUBBLE_NOTE: return TX(T_B_NOTE);
     default: return TX(T_B_NEXT);
     }
 }
@@ -2332,8 +2333,8 @@ static BOOL note_motion = TRUE;
 static void make_theme(void);
 static HWND note;
 static Canvas note_canvas;
-static WCHAR note_when[24], note_title[128], note_sub[64], note_button[16];
-static int note_kind;                       // 0 the schedule card, SECRETARY_CARD_FILE
+static WCHAR note_when[24], note_title[128], note_sub[64], note_button[16], note_close[16];
+static int note_kind;                       // 0 the schedule card, SECRETARY_CARD_FILE, _NOTE, _TIP
 static int note_canvas_h;
 static BOOL note_on, note_dirty, note_left, note_hover;
 static DWORD note_tick;
@@ -2346,7 +2347,9 @@ static int note_prog = -1;                  // the line's length (of 64) as last
 
 BOOL secretary_note_shown(void) { return note_on; }
 
-static int note_height(void) { return note_kind != 0 ? NOTE_H_FILE : NOTE_H; }   // a received file, a finished download and the handoff cards
+static int note_height(void) { return note_kind != 0 ? NOTE_H_FILE : NOTE_H; }   // a received file, a finished download, the handoff, note and tip cards
+// The card's own words for its close label (a tip says 괜찮아요: that one means "never again"); 닫기 by default.
+static int note_close_w(void) { return note_close[0] ? 72 : 46; }
 
 // The button of a file card, in 96-dpi card coordinates.
 static RECT note_button_rect(void) { return (RECT){ITEM_X + 6, CARD_Y + 72, ITEM_X + 6 + 100, CARD_Y + 94}; }
@@ -2388,7 +2391,7 @@ static void draw_note(void)
     GdipSetSolidFillColor(brush, bt->surface);
     GdipFillPath(g, (GpBrush *)brush, card);
     if (GdipCreatePen1(bt->line, pxf(bt->hc ? 2 : 1), UnitPixel, &pen) == Ok) GdipDrawPath(g, pen, card);
-    if (note_kind != 0) {   // a received file, a finished download or a handoff card: its name, who sent it, a button
+    if (note_kind != 0) {   // a received file, a finished download, a handoff card, a note or a shortcut tip: its text, a small line, a button (and a close label)
         int tx = ITEM_X + 6, tw = right - 10 - tx;
         RECT b = note_button_rect();
         text96(g, brush, font_strong, format_left, note_title, tx, CARD_Y + 8, tw, 20, bt->ink);
@@ -2398,7 +2401,7 @@ static void draw_note(void)
             fill96(g, brush, b.left, b.top, b.right, b.bottom, 8, note_hover ? bt->acc_hover : bt->acc);
             text96(g, brush, font_small, format_center, note_button, b.left, b.top, b.right - b.left, b.bottom - b.top, bt->acc_ink);
         }
-        text96_fit(g, brush, font_small, format_center, TX(T_CLOSE), right - 6 - 46, CARD_Y + 72, 46, 22, bt->ink3);   // 닫기
+        text96_fit(g, brush, font_small, format_center, note_close[0] ? note_close : TX(T_CLOSE), right - 6 - note_close_w(), CARD_Y + 72, note_close_w(), 22, bt->ink3);   // 닫기
     } else {
         if (note_hover) fill96(g, brush, right - 6 - 46, CARD_Y + 8, right - 6, CARD_Y + 30, 8, bt->surface2);
         text96(g, brush, font_strong, format_left, note_when, ITEM_X + 6, CARD_Y + 8, 140, 22, bt->acc);
@@ -2469,6 +2472,7 @@ void secretary_note_show(const WCHAR *when, const WCHAR *title, int life_ms)
     fresh = !note_on || note_kind != 0 || wcscmp(note_title, title) != 0;
     if (fresh) note_arm(life_ms);
     note_kind = 0;
+    note_close[0] = 0;
     lstrcpynW(note_when, when, 24);
     lstrcpynW(note_title, title, 128);
     note_open(TRUE);
@@ -2480,7 +2484,7 @@ void secretary_card_show(const SecretaryCard *card)
     BOOL same, fresh;
     if (!note || !pet || !card) return;
     same = note_on && note_kind == card->kind && wcscmp(note_when, card->when) == 0 && wcscmp(note_title, card->title) == 0 &&
-           wcscmp(note_sub, card->sub) == 0 && wcscmp(note_button, card->button) == 0;
+           wcscmp(note_sub, card->sub) == 0 && wcscmp(note_button, card->button) == 0 && wcscmp(note_close, card->close) == 0;
     if (same) return;
     fresh = !note_on || note_kind != card->kind || wcscmp(note_title, card->title) != 0;
     if (fresh) note_arm(card->life_ms > 0 ? card->life_ms : SECRETARY_NOTE_ACTION_MS);
@@ -2489,6 +2493,7 @@ void secretary_card_show(const SecretaryCard *card)
     lstrcpynW(note_title, card->title, 128);
     lstrcpynW(note_sub, card->sub, 64);
     lstrcpynW(note_button, card->button, 16);
+    lstrcpynW(note_close, card->close, 16);
     note_open(TRUE);
 }
 
@@ -2631,6 +2636,8 @@ static void open_bubble(BOOL keyboard)
     // 클립보드 보내기 and 폰 찾기 (aimon_handoff.c): the clipboard to the phone; the phone rings while a phone of the account is online
     if (handoff_clip_ready()) actions[action_count++] = BUBBLE_CLIP;
     if (handoff_find_ready()) actions[action_count++] = BUBBLE_FIND;
+    // 메모: a short note or to-do (aimon_notes.c; the account's `notes`, a card beside her when its time comes); signed in only
+    if (notes_can_open()) actions[action_count++] = BUBBLE_NOTE;
     // The web page: her level, stats, PvP, where she is, every device's menu (aimon_web_open).
     actions[action_count++] = BUBBLE_WEB;
     // Quit Aimon, as the tray's 종료 (her farewell first).
@@ -2838,6 +2845,9 @@ static void run_bubble_action(int action)
         break;
     case BUBBLE_FIND:
         handoff_find_toggle();
+        break;
+    case BUBBLE_NOTE:
+        notes_open();
         break;
     case BUBBLE_WEB:
         aimon_web_open();
@@ -4847,7 +4857,7 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_MOUSEACTIVATE:
             return MA_NOACTIVATE;
         case WM_LBUTTONUP:
-            if (note_kind != 0 && note_button[0]) {   // the button: a file card shows the folder, a download card its file, a link card opens the address
+            if (note_kind != 0 && note_button[0]) {   // the button: a file card shows the folder, a download card its file, a link card opens the address, 완료 of a note, 넣기 of a tip
                 RECT b = note_button_rect();
                 int mx = MulDiv((int)(short)LOWORD(lp), 96, (int)dpi), my = MulDiv((int)(short)HIWORD(lp), 96, (int)dpi);
                 if (mx >= b.left && mx < b.right && my >= b.top && my < b.bottom) {
@@ -4855,7 +4865,15 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                     secretary_note_hide();   // Explorer shows the file in its folder, nothing opens it
                     if (kind == SECRETARY_CARD_FILE) parcel_open_folder();
                     else if (kind == SECRETARY_CARD_DOWNLOAD) aware_open_download();
+                    else if (kind == SECRETARY_CARD_NOTE || kind == SECRETARY_CARD_TIP) notes_card_click(kind, 0);
                     else handoff_card_button(kind);
+                    return 0;
+                }
+                // the close label of a tip says 괜찮아요: that is "never again"; a click elsewhere on any card only closes it
+                if (note_close[0] && mx >= CARD_X + CARD_W - 6 - note_close_w() && my >= CARD_Y + 66) {
+                    int kind = note_kind;
+                    secretary_note_hide();
+                    notes_card_click(kind, 1);
                     return 0;
                 }
             }

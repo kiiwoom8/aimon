@@ -59,6 +59,12 @@ jobs:
           gcc -std=gnu11 -O1 -I. -o away_sim tools/away_sim.c tailmon_core.c -lz -lm
           ./away_sim
 
+      # The logic of aimon_notes.c that needs no Windows call: the typed note time, Korea days, 바로가기 추천 (tools/notes_core_test.c).
+      - name: Notes logic test
+        run: |
+          gcc -Wall -Wextra -Werror -O1 -std=gnu11 -I. -o notes_core_test tools/notes_core_test.c
+          ./notes_core_test
+
       # Every shipped pack (assets/species/packs.list) in species mode (docs/SPECIES.md 8): 3 simulated hours with holds
       # and taps, every clip played in order, no pose pops, every hub reached (tools/species_sim.c, the zlib pack).
       - name: Species brain test
@@ -89,6 +95,8 @@ jobs:
           node tools/social_test.mjs
           node tools/parcel_test.mjs
           node tools/api_vm_test.mjs
+          node tools/notes_test.mjs
+          node tools/plus_test.mjs
           node tools/i18n_test.mjs
           python3 -X utf8 tools/relay_test.py
           python3 -X utf8 tools/ops_vm_test.py

@@ -459,10 +459,11 @@ The same tab holds the installed community modules and the community directory, 
 | 폰 찾기 (`find`) | While a phone of the account is online the PC's bubble has 폰 찾기: the phone rings up to 30 seconds on the alarm stream at full volume (restored after), also on silent, with vibration and a heads-up notification whose 찾았어요 button (or a tap on her) stops it | No bubble item; the phone ignores the signal |
 | 폰 배터리 (`battery`) | The phone publishes its battery % and whether it charges (a change of 5 points or plugging, at most every 5 minutes); the PC shows it in the account window's device list and the web page's device list, and one card at 15 % or less unplugged | Nothing is published or shown |
 | 화면 보내기 (`snap`) | PC only: `Alt+Shift+S` (`snap_hotkey`) starts Windows' snipping tool; the snip is saved as a PNG and goes to the phone as a file, the pet carrying it as she carries any parcel | The hotkey reaches the apps |
+| 바로가기 추천 (`shortcut_tips`, default on; PC only) | Once a week at most a card asks "<앱>을(를) 바로가기에 넣을까요?" for an app you used on 5 of the last 7 days that is not among your shortcuts: **넣기** puts it in the first free slot, **괜찮아요** never asks about that app again. Shortcuts are web addresses (or Claude), so only apps that have one are counted (Slack, Discord, Spotify, Notion, Telegram, Teams, Outlook, Word, Excel, PowerPoint, VS Code, Figma, Zoom, WhatsApp, ChatGPT, Claude), by exe file name and once a day; the count stays in `Aimon.apps` beside your settings file and is never sent anywhere | No app is counted; no card |
 | 화면 녹화 (`record`) | [Screen recording](#screen-recording) with `Ctrl+Alt+R` or the bubble's 화면 녹화; on the phone the bubble's 화면 녹화 (the whole screen, or only 아이몬 on green; the phone's own sound with `record_audio`; MP4 in Movies/Aimon) | The hotkey reaches the apps; the bubble has no 화면 녹화; nothing records |
 
 Tailmon herself, Shift twice for the shortcuts bubble, and scheduled shutdown are not modules: they always run. The
-switches live in `[modules]` of `Aimon.ini` too (`vim = 1`, `lock = 1`, `record = 1`, `calendar = 0`, `weather = 0`, `calendar_lead = 10`, `weather_line = 1`, `clip = 0`, `clip_hotkey = none`, `clip_link = 1`, `notif = 0`, `find = 0`, `battery = 0`, `snap = 0`, `snap_hotkey = Alt+Shift+S`; the city is the account's, kept in `weather_city`); a settings file from before 2026-12-02
+switches live in `[modules]` of `Aimon.ini` too (`vim = 1`, `lock = 1`, `record = 1`, `shortcut_tips = 1`, `calendar = 0`, `weather = 0`, `calendar_lead = 10`, `weather_line = 1`, `clip = 0`, `clip_hotkey = none`, `clip_link = 1`, `notif = 0`, `find = 0`, `battery = 0`, `snap = 0`, `snap_hotkey = Alt+Shift+S`; the city is the account's, kept in `weather_city`); a settings file from before 2026-12-02
 gets the section the first time one is switched.
 
 ## Species ideas
@@ -470,7 +471,16 @@ gets the section the first time one is switched.
 The web page's 아이디어 tab: a small 내 닉네임 card at the top names the account's ideas (the nickname is all anyone else ever sees; never the address).
 A signed-in user sends a species idea (name, short description, temperament, up to 3 reference images); it is private until
 Kim approves it, then it is listed publicly with a report button (3 accounts hide it). An idea never becomes a playable pet by itself.
+The admin marks one approved idea a month as **이달의 아이디어** (everyone sees the month's pick) and gets a ready-to-paste English brief for ChatGPT
+(the idea, the art rules, the nickname for credit); a species made from it may carry `credit` (the nickname) in its `species.json`, shown in the pet's info on the web page.
 Details, limits and privacy: docs/SERVER.md "Species ideas".
+
+## 오늘의 기록, 메모 and 아이몬 플러스
+
+**오늘의 기록** (내 아이몬 on the web page): the last 7 Korea days, per day the minutes she was shown on a lit screen, meals, battles (and wins), files delivered and exp. No badges, no rewards.
+**아이몬 플러스** (설정): for now granted by the admin only (no purchase while payments are off): files up to 1 GB instead of 50 MB, 60 shortcuts instead of 30 in the web editor. It never touches PvP or coins.
+Time shown while the server cannot be reached is kept (at most 24 hours, also across a restart) and sent with the next renew; the server still credits only the time that really passed, at most 1 exp a minute.
+Details: docs/SERVER.md "메모, 오늘의 기록 and 아이몬 플러스".
 
 ## Languages
 
@@ -671,7 +681,7 @@ title go into the first free slot. With more than one monitor, **다음 화면**
 moves the secretary to the next one. **화면 녹화** / **녹화 중지** shows while the 화면 녹화 module is on (the same as its
 hotkey). The web page also has an undo toast for shortcut,
 module and pet changes. Every card beside her closes by itself: a note after 8 seconds, a card with a button (a schedule alert, a received file) after 20; the time stops while the pointer is over the card (on the phone a touch starts it again), and a thin line along its bottom edge shows what is left. **밥 주기** gives the active Aimon one 밥 from the shop's stock (a balloon says what happened; it counts toward
-a degenerated Aimon's recovery). **파일 보내기** (PC; shown while she is on this PC and you are signed in) sends files (up to 10, 50 MB each) to another device of the account: pick them in the file dialog, or drop them on her. With one other device they go to it, with several a small menu beside her asks which. She puts her courier satchel on, carries them over (she walks out as in a hand-over) and takes it off when she arrives; if that device is off, the files wait up to a day and arrive when it starts, and she stays. The bytes go through Aimon's own server, never through Apps Script, and are deleted as soon as the other device has saved them. A PC saves what it receives in `Downloads\Aimon` (never overwriting a file, never opening it) and a card beside her says it arrived, with **폴더에서 보기** (a tray balloon when she is elsewhere). **아이몬 종료** quits Aimon (her farewell first), as the tray's 종료. The buttons sit two to a row with their
+a degenerated Aimon's recovery). **파일 보내기** (PC; shown while she is on this PC and you are signed in) sends files (up to 10, 50 MB each; 1 GB each with 아이몬 플러스) to another device of the account: pick them in the file dialog, or drop them on her. With one other device they go to it, with several a small menu beside her asks which. She puts her courier satchel on, carries them over (she walks out as in a hand-over) and takes it off when she arrives; if that device is off, the files wait up to a day and arrive when it starts, and she stays. The bytes go through Aimon's own server, never through Apps Script, and are deleted as soon as the other device has saved them. A PC saves what it receives in `Downloads\Aimon` (never overwriting a file, never opening it) and a card beside her says it arrived, with **폴더에서 보기** (a tray balloon when she is elsewhere). **메모** (PC and phone; signed in) opens a small input for a short note or to-do and, if you like, its time ("15:30" or "30분 뒤"): it goes into the account's notes, which the 내 아이몬 page of the web page shows too (add, tick off, delete, set a time). When a note's time comes a card beside her on the device that has her shows it with **완료** and **닫기**, once for all devices. **아이몬 종료** quits Aimon (her farewell first), as the tray's 종료. The buttons sit two to a row with their
 labels centred; an odd last one spans the row, so both columns end together. On Android, tapping her opens the same
 bubble with the same items (바로가기 편집, 이동 멈춤 / 자유 이동, 화면 녹화 / 녹화 중지, 밥 주기, 아이몬 메뉴,
 아이몬 종료, which turns the pet off on the phone); Share → **아이몬 바로가기에 추가** is the phone's

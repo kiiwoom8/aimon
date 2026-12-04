@@ -15,6 +15,7 @@ export function build() {
     const s = JSON.parse(readFileSync(path.join(root, 'assets/species', line, 'species.json'), 'utf8'));
     out[line] = {
       id: s.id, name: s.name,
+      ...(typeof s.credit === 'string' && s.credit.trim() ? { credit: s.credit.trim() } : {}),   // a nickname: the web page shows it in the species' info
       forms: s.forms.map(f => {
         const o = { id: f.id, stage: f.stage };
         for (const k of ['base', 'growth', 'moves', 'evolves']) if (f[k] !== undefined) o[k] = f[k];

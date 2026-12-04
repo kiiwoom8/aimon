@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Builds the Aimon web page for its own host (docs/SERVER.md "The web page"): server/web.html with the Apps Script
-template parts filled in (the sign-in address, server/community.html, server/social.html), the page's address of the API
+template parts filled in (the sign-in address, server/community.html, server/social.html, server/notes.html), the page's address of the API
 (window.AIMON_API, so the page posts {fn: 'web'} instead of google.script.run), a title, the viewport, the icons and the
 web app manifest; plus everything in web/static/. Standard library only.
 
@@ -46,6 +46,7 @@ def build(out: pathlib.Path) -> pathlib.Path:
     page = (ROOT / "server" / "web.html").read_text(encoding="utf-8")
     community = (ROOT / "server" / "community.html").read_text(encoding="utf-8")
     social = (ROOT / "server" / "social.html").read_text(encoding="utf-8")
+    notes = (ROOT / "server" / "notes.html").read_text(encoding="utf-8")
 
     def fill(text: str, old: str, new: str) -> str:
         if text.count(old) != 1:
@@ -57,6 +58,7 @@ def build(out: pathlib.Path) -> pathlib.Path:
     page = fill(page, "<?!= HtmlService.createHtmlOutputFromFile('i18n').getContent() ?>", i18n)
     page = fill(page, "<?!= HtmlService.createHtmlOutputFromFile('community').getContent() ?>", community)
     page = fill(page, "<?!= HtmlService.createHtmlOutputFromFile('social').getContent() ?>", social)
+    page = fill(page, "<?!= HtmlService.createHtmlOutputFromFile('notes').getContent() ?>", notes)
     head = ('<meta charset="utf-8">\n'
             '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
             '<title>아이몬</title>\n'

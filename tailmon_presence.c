@@ -47,6 +47,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 
 #define TP_KEY_MAX     512
@@ -112,6 +113,7 @@ typedef struct {
     BOOL rparked;
     char rby[TP_OWNER_MAX], rto[TP_OWNER_MAX], rk[40], rre[40];   // sender, target, nonce, the summon's nonce a gone / cancel answers
     char parcel[24];        // the document's `parcel`: the file the pet was handed over with ("" = none)
+    long long shown;        // the lit time the command carried (a failed renew gives it back: shown_keep)
     char delivery[12];      // parcelReady's answer: moved, offline or kept
     char raw[640];          // TP_RM_APP: the relay message object (UTF-8 JSON) for aimon_handoff.c
     BOOL plast;             // TP_RES_PARCEL: the answer for the last file of a batch (it ends the delivery)
@@ -231,8 +233,8 @@ static BOOL       g_h_stop;
 static TpHandles  g_ch, g_wh;
 static TpHandles  g_rwh, g_rsh, g_rzh;     // relay wait connection, relay send connection, the relay thread's whoami
 static TpHandles  g_azh;                   // the agenda worker's connection (일정 알림, 날씨 기분)
-#define TP_PARCEL_SLOTS 4   // 0-2 aimon_parcel.c's workers, 3 aimon_handoff.c's phone state
-static TpHandles  g_pzh[TP_PARCEL_SLOTS];  // aimon_parcel.c's workers (devices, upload, inbox), one connection each
+#define TP_PARCEL_SLOTS 5   // 0-2 aimon_parcel.c's workers, 3 aimon_handoff.c's phone state, 4 aimon_notes.c's worker
+static TpHandles  g_pzh[TP_PARCEL_SLOTS];  // tailmon_call's workers (parcels: devices, upload, inbox; handoff; notes), one connection each
 static BOOL       g_pc_carry, g_pc_last;   // UI thread: what the next TP_CMD_PARCEL carries (tailmon_parcel_ready)
 
 static void wipe(void *p, size_t n)
@@ -627,6 +629,71 @@ static void enqueue_get(void)
     enqueue(TP_CMD_GET, "", 0);
 }
 
+// Lit time the server did not get (docs/SERVER.md "Exp"): a renew, send, park or carrying parcel that failed gives its time
+// back, at most 24 hours of it are kept, and it is written to a small file beside the settings (`.shown`: this device, the
+// milliseconds, the time) when this PC quits, so a restart still sends it with its first renew. The server credits only what
+// really passed since the last credit and at most 1 exp a minute, so keeping it can never give more than the clock did.
+#define TP_SHOWN_KEEP_MS (24LL * 3600 * 1000)
+
+static BOOL shown_path(WCHAR *out, size_t cch)
+{
+    const WCHAR *ini = config_path(), *dot = wcsrchr(ini, L'.'), *slash = wcsrchr(ini, L'\\');
+    size_t stem = (dot && (!slash || dot > slash)) ? (size_t)(dot - ini) : wcslen(ini);
+    if (!stem || stem + 7 > cch) return FALSE;
+    memcpy(out, ini, stem * sizeof(WCHAR));
+    lstrcpynW(out + stem, L".shown", 7);
+    return TRUE;
+}
+
+static void shown_save(void)
+{
+    WCHAR path[APP_PATH_MAX];
+    char text[128];
+    HANDLE f;
+    DWORD wrote = 0;
+    if (!shown_path(path, APP_PATH_MAX)) return;
+    if (g_shown_ms < 1000 || !g_me[0]) { DeleteFileW(path); return; }
+    snprintf(text, sizeof(text), "%s %lu %lu", g_me, (unsigned long)(g_shown_ms > TP_SHOWN_KEEP_MS ? TP_SHOWN_KEEP_MS : g_shown_ms),
+             (unsigned long)time(NULL));
+    f = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return;
+    WriteFile(f, text, (DWORD)strlen(text), &wrote, NULL);
+    CloseHandle(f);
+}
+
+// At start, with this PC's device id known: what a quit or a failure kept. Read once, the file goes.
+static void shown_load(void)
+{
+    WCHAR path[APP_PATH_MAX];
+    char text[128], *sp, *end;
+    DWORD got = 0;
+    HANDLE f;
+    unsigned long ms, at;
+    if (!g_me[0] || !shown_path(path, APP_PATH_MAX)) return;
+    f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return;
+    if (!ReadFile(f, text, sizeof(text) - 1, &got, NULL)) got = 0;
+    CloseHandle(f);
+    DeleteFileW(path);
+    text[got] = 0;
+    sp = strchr(text, ' ');
+    if (!sp) return;
+    *sp = 0;
+    if (strcmp(text, g_me) != 0) return;   // another account or device: not ours
+    ms = strtoul(sp + 1, &end, 10);
+    at = strtoul(end, NULL, 10);
+    if (!ms || (unsigned long)time(NULL) - at > 24UL * 3600) return;   // too old to mean anything
+    g_shown_ms += ms > TP_SHOWN_KEEP_MS ? TP_SHOWN_KEEP_MS : (long long)ms;
+    if (g_shown_ms > TP_SHOWN_KEEP_MS) g_shown_ms = TP_SHOWN_KEEP_MS;
+}
+
+static void shown_keep(long long ms)
+{
+    g_shown_ms += ms;
+    if (g_shown_ms > TP_SHOWN_KEEP_MS) g_shown_ms = TP_SHOWN_KEEP_MS;
+    shown_save();
+}
+
 static BOOL enqueue(int kind, const char *reason, long long seq)
 {
     TpCmd c;
@@ -782,6 +849,7 @@ static DWORD WINAPI cmd_worker(LPVOID param)
                   c.kind == TP_CMD_PARCEL ? TP_RES_PARCEL :
                   c.kind == TP_CMD_PUT ? TP_RES_PUT : TP_RES_GET;
         r->plast = c.plast;
+        r->shown = c.shown;
         build_body(&body, &c, key);
         wipe(key, sizeof(key));
         free(c.text);
@@ -875,6 +943,8 @@ static BOOL wait_post(long long *since, char *why, int cch)
             if (jfind(p, "parcels")) parcel_inbox_wake();
             // A phone of the account changed its menu document (its battery): aimon_handoff.c asks whoami again.
             if (strstr(p, "\"m-android-")) handoff_phones_changed();
+            // A note was added, ticked or deleted on another device or on the web page: the note worker reads them again.
+            if (jfind(p, "notes")) notes_wake();
         }
         // A command from the web page for this PC (never on the boot read: an old one must not run again).
         if (!boot && p && *p == '{' && cmd_doc[0]) {
@@ -2092,6 +2162,7 @@ void tailmon_presence_on_done(LPARAM lp)
     if (r->kind == TP_RES_RENEW) g_renew_busy = FALSE;
     if (!r->ok) {
         app_log(L"tailmon: %hs", r->why[0] ? r->why : "failed");
+        if (r->shown > 0) shown_keep(r->shown);   // the server did not take it: it is sent with the next renew
         // a lost renew is tried again in TP_RENEW_RETRY_MS, not at the next 30 s turn
         if (r->kind == TP_RES_RENEW) g_last_renew = GetTickCount() - TP_RENEW_MS + TP_RENEW_RETRY_MS;
         if (r->kind == TP_RES_PUT) { g_menu_pending = FALSE; free(g_menu_last); g_menu_last = NULL; }
@@ -2281,9 +2352,11 @@ void tailmon_presence_start(void)
     g_shown_tick = GetTickCount();
     g_shown_ms = 0;
     refresh_active();
+    shown_load();   // lit time a failed renew or the last quit kept (g_me is known now)
     if (g_active) enqueue_get();
     if (g_active) refresh_form();
     if (g_main_wnd) SetTimer(g_main_wnd, TAILMON_TIMER, g_active ? 3000 : 10000, NULL);
+    notes_start();
 }
 
 void tailmon_presence_stop(void)
@@ -2314,6 +2387,8 @@ void tailmon_presence_stop(void)
     if (g_ag_ev) { CloseHandle(g_ag_ev); g_ag_ev = NULL; }
     parcel_stop();   // after the handles above are closed (its calls on g_pzh end with them): joins its threads
     handoff_stop();  // likewise (its phone-state call is on g_pzh[3]); aimon_snap.c's wait ends with it
+    notes_stop();    // its worker joins too; then the lit time not yet sent is written for the next start
+    shown_save();
     secretary_note_hide();
     secretary_set_weather("", NULL);
     g_ag_card[0] = 0;
@@ -2448,9 +2523,10 @@ void tailmon_presence_on_timer(void)
         DWORD dt = now - g_shown_tick;
         g_shown_tick = now;
         if (g_active && g_owner && !g_parked && dt <= 10000 && !secretary_presence_hidden() && input_screen_on())
-            g_shown_ms += dt;
+            if (g_shown_ms + dt <= TP_SHOWN_KEEP_MS) g_shown_ms += dt;   // at most a day is kept
     }
     if (!g_active) { if (g_ag_card[0]) { secretary_note_hide(); g_ag_card[0] = 0; } return; }
+    notes_on_timer();   // aimon_notes.c: a note whose time came, a shortcut tip
     if (parked_unheard()) hide_parked(L"no word from the account for 35 s");   // in the dark, before any wake
     agenda_ui();
     handoff_on_timer();   // after the schedule card: it has the card slot first

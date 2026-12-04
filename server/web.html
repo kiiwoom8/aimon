@@ -414,6 +414,21 @@
             </div>
           </div>
         </div>
+        <section class="card" id="noteCard">
+          <div class="card-head"><h2>메모</h2><span class="grow"></span><span class="chip" id="noteCount"></span></div>
+          <div class="mute" style="margin:-6px 2px 8px">PC와 폰, 이 페이지에 같이 보여요. 시간을 정하면 아이몬이 있는 기기에서 카드로 알려줘요.</div>
+          <form class="row nt-add" id="noteForm" autocomplete="off" style="flex-wrap:wrap">
+            <input id="noteText" maxlength="200" placeholder="할 일이나 메모를 적어요" aria-label="메모" style="flex:1 1 180px;min-width:0">
+            <input id="noteDue" type="datetime-local" aria-label="알림 시간 (선택)">
+            <button class="btn p" type="submit">추가</button>
+          </form>
+          <ul class="nt-list" id="noteList" aria-label="메모 목록"></ul>
+        </section>
+        <section class="card" id="daysCard">
+          <div class="card-head"><h2>오늘의 기록</h2></div>
+          <div class="mute" style="margin:-6px 2px 8px">최근 7일, 한국 시간 기준이에요.</div>
+          <div class="dy-table" id="daysTable"></div>
+        </section>
         <section class="card">
           <div class="card-head"><h2>능력치</h2><span class="grow"></span><span class="chip" id="points"></span></div>
           <div class="stats" id="stats"></div>
@@ -527,6 +542,11 @@
           <div class="card-head"><h2 id="idMineTitle"></h2></div>
           <div class="list" id="idMine"></div>
         </section>
+        <section class="card" id="idMonthCard">
+          <div class="card-head"><h2 id="idMonthTitle"></h2></div>
+          <p class="faint" id="idMonthNote" style="margin:0 0 10px"></p>
+          <div id="idMonth"></div>
+        </section>
         <section class="card">
           <div class="card-head"><h2 id="idPubTitle"></h2><span class="grow"></span>
             <button class="btn ghost icon" type="button" id="idRefresh" aria-label="새로고침"><span class="ms">refresh</span></button></div>
@@ -535,6 +555,7 @@
         </section>
         <section class="card" id="idAdminCard" hidden>
           <div class="card-head"><h2 id="idAdminTitle"></h2></div>
+          <div id="idAdminMonth"></div>
           <div class="list" id="idAdmin"></div>
         </section>
       </div>
@@ -588,6 +609,18 @@
           <div class="card-head"><h2>진단 보고서</h2></div>
           <div class="mute" style="margin:-6px 2px 2px">아이몬이 멈추거나 느려지면 그 기록(오류가 난 위치, 프레임 시간)을 아이몬 서버로 보내요. 이름, 주소, 화면, 입력한 글은 보내지 않아요. 기기마다 작게 저장하고 30일 뒤에 지워요.</div>
           <div class="list"><div class="set-row"><span class="ms" style="color:var(--ink-2)">policy</span><div class="grow"><b>진단 보고서 보내기</b><div class="mute">끄면 아무것도 보내지 않아요</div></div><span id="swReports"></span></div></div>
+        </section>
+        <section class="card" id="plusCard" hidden>
+          <div class="card-head"><h2>아이몬 플러스</h2><span class="chip" id="plusChip"></span></div>
+          <div class="set-row"><span class="ms" style="color:var(--ink-2)">upgrade</span><div class="grow"><b id="plusState"></b><div class="mute" id="plusList"></div>
+            <div class="mute" id="plusSoon">구매는 아직 열지 않았어요.</div></div></div>
+          <div id="plusAdmin" class="admin" hidden>
+            <form class="row" id="plusAdminForm" autocomplete="off" style="flex-wrap:wrap">
+              <input id="plusEmail" type="email" placeholder="받는 계정 이메일 (비우면 내 계정)" aria-label="받는 계정 이메일" style="flex:1 1 200px;min-width:0">
+              <input id="plusDays" type="number" min="0" max="3650" value="30" aria-label="일 수 (0이면 끝내요)" style="width:90px">
+              <button class="btn sm p" type="submit">기간 주기</button>
+            </form>
+          </div>
         </section>
         <section class="card" id="acctCard">
           <div class="card-head"><h2>계정</h2></div>
@@ -917,6 +950,7 @@ function render(s) {
   renderModules(s.modules);
   renderPetSettings(s.petSettings);
   renderReports(s.reports);
+  notesRender(s);   // notes.html: 메모, 오늘의 기록, 아이몬 플러스, the shortcut limit
   scSeen(s.slotsSeq);
   loadAimons();
   $('updated').textContent = t('갱신 {time}', { time: new Date(s.now).toLocaleTimeString(LOC[LANG]) });
@@ -1515,14 +1549,15 @@ var MODS = [
     phone: '고른 앱의 알림을 PC의 아이몬 카드로 보여줘요. 알림 접근을 허용하고 보낼 앱을 골라야 해요. 비공개 알림은 보내지 않아요' },
   { k: 'find', name: '폰 찾기', icon: 'phonelink_ring', desc: 'PC에서 아이몬 말풍선의 폰 찾기를 누르면 폰이 최대 30초 울려요. 무음이어도 울리고, 찾으면 폰에서 끌 수 있어요' },
   { k: 'battery', name: '폰 배터리', icon: 'battery_charging_full', desc: '폰의 배터리 잔량을 기기 목록에서 보여주고, 충전하지 않고 15% 이하가 되면 PC에서 한 번 알려줘요' },
-  { k: 'snap', name: '화면 보내기', icon: 'screenshot_monitor', pc: true, desc: '단축키(기본 Alt+Shift+S)로 Windows 캡처 도구를 열고, 찍은 그림을 아이몬이 폰으로 배달해요' }
+  { k: 'snap', name: '화면 보내기', icon: 'screenshot_monitor', pc: true, desc: '단축키(기본 Alt+Shift+S)로 Windows 캡처 도구를 열고, 찍은 그림을 아이몬이 폰으로 배달해요' },
+  { k: 'shortcut_tips', name: '바로가기 추천', icon: 'lightbulb', pc: true, desc: '최근 7일 중 5일 쓴 앱(Slack, Spotify, Claude처럼 웹 주소가 있는 앱)을 바로가기에 넣을지 일주일에 한 번까지 물어봐요. 어떤 앱을 썼는지는 이 PC에만 남아요' }
 ];
 var MODES = { ask: '매번 묻기', screen: '화면 (포인터가 있는 모니터)', window: '앞에 있는 창', aimon: '아이몬만 (초록 배경)' };
 var PHONE_MODES = { ask: '매번 묻기', screen: '화면 전체', aimon: '아이몬만 (초록 배경)' };   // the phone has no windows
 var mods = null, keyWait = false;
 var modLabels = {vim:'Vim 사용', lock:'키보드 잠금 사용', record:'화면 녹화 사용', record_audio:'기기 소리 녹음', record_cursor:'포인터 녹화',
   calendar:'일정 알림 사용', weather:'날씨 기분 사용', weather_line:'말풍선에 날씨 표시',
-  clip:'클립보드 보내기 사용', clip_link:'링크는 바로 열기', notif:'알림 보기 사용', find:'폰 찾기 사용', battery:'폰 배터리 사용', snap:'화면 보내기 사용'};
+  clip:'클립보드 보내기 사용', clip_link:'링크는 바로 열기', notif:'알림 보기 사용', find:'폰 찾기 사용', battery:'폰 배터리 사용', snap:'화면 보내기 사용', shortcut_tips:'바로가기 추천 사용'};
 var appSt = null, notifWant = false, notifKey = '';   // the app's last state (the phone page); the 알림 보기 switch waits for the phone's access
 function keyText(v) { return !v || v === 'none' ? t('없음') : showKey(v); }
 function onoff(k, on, dis) {
@@ -1815,7 +1850,7 @@ function renderAimons(v) {
   });
   var sig = JSON.stringify([v.active, v.list.map(function (a) {
     return [a.id, a.form, a.stage, a.level, a.exp, a.hatchLeft, a.fixed, a.name, a.degen && [a.degen.meals, Math.floor(a.degen.restMs / 360000)],
-      Math.ceil(Math.max(0, a.canFeedAt - v.now) / 60000), a.fond]; }), v.food]);
+      Math.ceil(Math.max(0, a.canFeedAt - v.now) / 60000), a.fond, a.credit]; }), v.food]);
   if (sig === aimonsKey) return;   // nothing changed: leave the open dropdowns alone (the page refreshes every 5 s)
   aimonsKey = sig;
   var h = '';
@@ -1825,6 +1860,7 @@ function renderAimons(v) {
       '<div class="row" style="gap:6px"><b class="ellipsis">' + esc(a.displayName || a.formName) + '</b>' +
       (here ? '<span class="chip acc">함께하는 중</span>' : '') + '</div>' +
       '<div class="faint ellipsis">' + esc(petLine(a)) + '</div>' +
+      (a.credit ? '<div class="faint ellipsis">' + esc(t('아이디어: {name}', { name: a.credit })) + '</div>' : '') +
       degenBlock(a) +
       (a.stage === 0
         ? '<div class="mini faint">' + icon('egg') + esc(t('부화까지 {n}분 · 화면에 켜 두면 줄어요', { n: a.hatchLeft })) + '</div>'
@@ -1883,7 +1919,7 @@ function renderShop(v) {
   v.items.forEach(function (it) {
     h += '<div class="ware"><b>' + esc(it.name) + '</b><div class="mute">' + esc(it.desc) + '</div>' +
       (it.id === 'food' ? '<div class="faint">' + esc(t('가진 밥 {n}개', { n: (v.inventory && v.inventory.food) || 0 })) + '</div>' : '') +
-      (it.why ? '<div class="why">' + esc(it.why) + '</div>' : '') + '<div class="foot">' +
+      oddsHtml(it) + (it.why ? '<div class="why">' + esc(it.why) + '</div>' : '') + '<div class="foot">' +
       (it.on ? '<button class="btn sm p" data-buy="' + esc(it.id) + '"' + (it.can ? '' : ' disabled') + '>' + icon('toll', 'fill') + it.price + '</button>'
              : '<span class="chip">' + icon('lock') + '준비 중</span>') + '</div></div>';
   });
@@ -2316,6 +2352,7 @@ function renderOps(v) {
 </script>
 <?!= HtmlService.createHtmlOutputFromFile('community').getContent() ?>
 <?!= HtmlService.createHtmlOutputFromFile('social').getContent() ?>
+<?!= HtmlService.createHtmlOutputFromFile('notes').getContent() ?>
 <script>
 /* start: #c=<one-time code> (an app or PC opened the page), #g=..&ts=..&s=.. (back from the Google sign-in page),
    #p=<tab>; the fragment leaves the address at once. On Apps Script the outer page's address is read through

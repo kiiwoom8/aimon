@@ -3,7 +3,7 @@
 // her"). The PC's side of it:
 //
 //  Sending. Files dropped on her or picked from her bubble (파일 보내기) -> a worker asks whoami for the account's other devices
-//  (and checks the files: 1 byte to 50 MB) -> none: a note, one: it, several: a menu beside her -> phase 1 of the core's bag, a
+//  (and checks the files: 1 byte to 1 GB; the server holds a free account to 50 MB) -> none: a note, one: it, several: a menu beside her -> phase 1 of the core's bag, a
 //  worker per batch: parcelSend, the bytes to the VM (WinINet, https, POST of exactly `size` bytes), parcelCancel when the upload
 //  failed -> each uploaded file goes back to the UI thread, which queues parcelReady through tailmon_presence.c (only the last
 //  file of a batch carries her, and only while this PC still holds her). Its answer comes back through apply_doc like a send
@@ -37,7 +37,7 @@
 
 #define PC_FILES        10                      // files at a time
 #define PC_DEVS         8
-#define PC_MAX_BYTES    (50ULL * 1024 * 1024)   // server/Parcel.js PARCEL_.MAX_BYTES
+#define PC_MAX_BYTES    (1024ULL * 1024 * 1024) // the most any account may send (server/Plus.js: 1 GB with 아이몬 플러스); the server refuses a file over the account's own limit (50 MB) before any byte goes
 #define PC_CHUNK        (64 * 1024)
 #define PC_HTTP_MS      30000
 #define PC_RECV_MAX     12                      // the server keeps 12 parcels
@@ -439,7 +439,7 @@ static DWORD WINAPI send_worker(LPVOID param)
         aimon_buf_json(&args, j->to.id);
         aimon_buf_str(&args, ",");
         aimon_buf_json(&args, utf);
-        snprintf(num, sizeof(num), ",%lu,", (unsigned long)j->size[i]);   // at most 50 MB: no 64-bit printf (two C runtimes)
+        snprintf(num, sizeof(num), ",%lu,", (unsigned long)j->size[i]);   // at most 1 GB, which an unsigned long holds: no 64-bit printf (two C runtimes)
         aimon_buf_str(&args, num);
         aimon_buf_json(&args, mime_of(name));
         v = args.failed ? NULL : tailmon_call("parcelSend", args.p, 1, why, sizeof(why));

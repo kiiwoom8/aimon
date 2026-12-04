@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
 final class Parcels {
     private Parcels() {}
 
-    static final long MAX_BYTES = 50L * 1024 * 1024;   // the server's and the VM's limit
+    static final long MAX_BYTES = 1024L * 1024 * 1024;   // the most any account may send (1 GB with 아이몬 플러스); the server refuses a file over the account's own limit (50 MB) before any byte goes
     static final int MAX_FILES = 10;                   // one send
 
     /** a failure with a sentence the user may read (a Tx text); gone: the file is not on the VM any more, asking again is useless */

@@ -102,6 +102,8 @@ Apps Script answers the POST with a redirect to `script.googleusercontent.com`; 
 | `battle` | id?, req, claims? | a PvP battle for pet id against a sparring partner: `{result, won, rating, ratingDelta, coins, degenerated, text, pet, pvp}`; `req` a new id of 8-64 of `A-Z a-z 0-9 _ -` per battle (a repeat is answered from the stored battle, never fought again); `claims` must be empty |
 | `socialInbox`, `socialWave`, `socialAck`, `achvPending`, `achvSeen`, `tourDone` | | stubs for old PC and phone builds: an empty answer (section "Species ideas", Removed features) |
 | `socialSync` | ts, sig | the VM's signed list of live idea ids, so it can delete the pictures of removed ones |
+| `notes`, `noteAdd`, `noteSet`, `noteDel` | req, text / id, due / patch | 메모 (section "메모"): the account's notes `{now, seq, max, items}`; every change names a request id; the answer is the whole view |
+| `plusGrant` | email, days, note, ts, sig | `{until}`; no key: signed by the owner (section "아이몬 플러스") |
 | `grant` | email, coins, exp, note, ts, sig | `{coins, exp}`; no key: signed by the owner (support, tests; section Shop) |
 
 Documents are per account, 1-32 characters of `a-z 0-9 _ -`, at most 8,000 characters of JSON. In use: `slots`
@@ -125,7 +127,9 @@ command for that device: `{item, at, n}`; the device runs it from its long poll,
 start, and only when the item is in its menu and enabled). `stats` changes only through `allocate` and the shop's
 respec, `pvp` only on the server; `wallet`, `ledger`, `inventory`, `catalog`, `aimons`, `reports` and `social` are written by the server only (`achv`, `tour` and `inbox` are refused the same way but nothing writes them any more)
 (`buy`, `shop`, `grant`, `select`, the admin's `adminSet` / `adminAdd`, the web page's `setReports`): `put` refuses all of them, and devices read
-them with `get` or hear of them in `wait`.
+them with `get` or hear of them in `wait`. Since 2026-12-04 `notes` (section "메모"), `days` (section "오늘의 기록", never heard in `wait`: seq 0) and `plus`
+(section "아이몬 플러스") are server documents too. `slots` takes keys 1-60 on an account with 아이몬 플러스 (`v: 4` marks a writer that knows 31-60; a
+`put` of anything older keeps the stored 31-60 and drops any above the account's limit; PC and phone know 1-30 today).
 
 ### Aimons (since 2026-12-02)
 
@@ -239,7 +243,7 @@ own), `aimons` (the account's Aimons), `select` (id),
 `exportData`, `deleteAccount` (phrase), `adminOps` for an admin (section Operations), `logout`; the species-idea calls `setNick`, `ideaList`, `ideaCreate`, `ideaFinish`, `ideaReport`, `ideaDelete` and, for an admin,
 `ideaAdmin` and `ideaReview` (section "Species ideas"). `status` also gives `slotsSeq`, `modules`, the
 document with the defaults filled in, `petSettings` (`{roam, play, sound, accent, tsize, lang, hidefs, dodge, aware, night, hungry, theme}` of `pet` with the defaults), `themesOwned` (the theme ids the picker enables) and `aimon`, the active pet (with `hungry: 1` while 배고픔 is on and she has not eaten for 24 hours).
-The page has six tabs: 내 아이몬 (`home`), 상점 (`shop`), PvP (`pvp`), 아이디어 (`ideas`; `server/social.html`, section "Species ideas"), 모듈 (`community`), 설정 (`settings`);
+The page has six tabs: 내 아이몬 (`home`; with `server/notes.html`: 메모, 오늘의 기록; the 플러스 row of 설정 and the shop's odds table are there too), 상점 (`shop`), PvP (`pvp`), 아이디어 (`ideas`; `server/social.html`, section "Species ideas"), 모듈 (`community`), 설정 (`settings`);
 `#p=<tab>` opens one, so `#c=<code>&p=shop` opens the shop (the PC's 아이몬 계정 -> 상점). The Android app shows this page as its only screen (docs/ANDROID.md) and adds 설정 -> 이 폰 through its AimonApp bridge.
 The page shows what the device it runs on can use (Kim 2026-12-03: "on mobile, disable pc options on the aimon web and vice
 versa"; `PHONE`: the app, else the browser's client hints, else its user agent): on a phone no PC menus (설정 → 내 기기), no
@@ -399,6 +403,11 @@ so a small program on the web page's VM does the two outside calls, beside the r
     so, and every device sees `seen: true` after (once per event across the PC and the phone).
   - `POST /agenda/weather {ch, city}` -> `{now, name, temp, kind, mood, text}`: Open-Meteo geocoding then current weather, cached an
     hour per city; `mood` is `rain` (rain, drizzle, snow showers, storm), `clear` (clear sky by day) or empty.
+- **바로가기 추천** (`modules.shortcut_tips`, default 1, PC only; `aimon_notes.c`). Shortcuts are web addresses or Claude, so the PC counts only the foreground
+  apps of a small table that have one (Slack, Discord, Spotify, Notion, Telegram, Teams, Outlook, Word, Excel, PowerPoint, VS Code, Figma, Zoom, WhatsApp, ChatGPT,
+  Claude), once per Korea day, by exe file name, every 3 seconds the same app is in front, in `<settings>.apps` beside the settings file (never uploaded; nothing about any
+  other app is kept). An app used on 5 of the last 7 days and not among the shortcuts gets one card at most a week: "<앱>을(를) 바로가기에 넣을까요?" with 넣기 (the first free slot
+  through the settings file, which `zsync.c` puts into `slots` as the bubble's "add this page" does) and 괜찮아요 (never again for that app).
 - **Account document `modules`** gains `calendar` 0/1, `calendar_lead` 5/10/15/30, `weather` 0/1, `weather_line` 0/1 (default 1) and
   `weather_city` (text, 1-40 characters). Only the web page sets `weather_city` (and the city is typed there only: no automatic
   location); `put modules` from a device keeps the server's value of `weather_city`, and an old client that sends a
@@ -493,7 +502,18 @@ long she was on its lit screen since its last report, with every `renew` and `se
 time that really passed since `credAt` and makes 1 exp of every 60,000 ms. Only the holder earns, so two devices never
 count the same minute. PC: counted on the 3-second presence timer while this PC holds her, she is not walked off,
 the display is on and the session is not locked (`input_screen_on`). Phone: counted every second while the screen
-is on and she is on it. A failed renew loses at most that minute.
+is on and she is on it. A failed renew used to lose that minute; since 2026-12-04 the device keeps it (below).
+
+**Lit time while the server cannot be reached.** The server was already right: `credit_` takes `min(shownMs, now - credAt)` and
+`expMs` gives 1 exp per 60,000 ms, so whatever a client reports, the exp never grows faster than the clock (tests: `tools/notes_test.mjs`
+"오프라인 경험치": 24 hours claimed after 2 hours credits 120 exp; 40 renews 7 s apart claiming an hour each stay at the clock's rate; 50 s kept
+and 90 s sent over 90 s of real time credit 1 exp and keep 30 s). The devices did lose the time of a failed renew, `park` or `send`
+(and a restart lost the rest), so now: the PC (`tailmon_presence.c` `shown_keep`) gives a failed command's `shown` back to its
+counter, keeps at most 24 hours of it, and writes the unsent part to `<settings>.shown` (device id, milliseconds, time) when it quits
+or a command fails; the next start reads it once if it is for this device and under 24 hours old. The phone (`TailmonService`
+`keepShown`, `loadShown`) does the same in its per-device cache (`shownMs`, `shownAt`). The time goes out with the next renew of the
+device that holds her again. The two devices are never offline-"on screen": she hides within a minute of losing the server (fail
+closed, section "Presence"), so what is kept is the lit time of the last, unconfirmed minute or two, plus what a quit left.
 
 ## Shop
 
@@ -549,6 +569,13 @@ decided on the server, the shop on the web page (both apps open it there), and a
   The store also has to leave Script Properties first: payment records are kept 5 years (전자상거래법 시행령
   제6조), and deleting an account (`forget` of its last device) must not delete paid records or an unused paid
   balance. Legal steps: docs/SPECIES.md 9.
+
+- **확률형 아이템 (odds).** Korean law (게임산업진흥에 관한 법률 제33조 제2항, 시행령 제19조의2, in force 2024-03-22) requires showing the
+  probability of every outcome of a paid item whose kind or effect is decided by chance. No item is random today (an egg's line is
+  fixed). A catalog item may carry `odds: [{label, pct}]` (the labels have `shop.<id>.odds.<n>` rows; `catalogLocal_` translates them)
+  and the web page shows them as a table under the item (`oddsHtml`, server/notes.html). `tools/notes_test.mjs` fails when an item
+  marked `random: true`, or whose `check` / `apply` calls `random_`, `Math.random` or `getRandomValues`, has no odds, odds that do not add
+  up to 100, or a row without a label or a probability. The rule stays when payments open: a random item is never sold without its table.
 
 ## Operations (since 2026-12-04)
 
@@ -650,6 +677,63 @@ API, health outage and recovery, restore dry run and apply with the pre-restore 
 `tools/server_test.py` (reports, export, deletion with a throwaway account, a forged backup refused, a signed dump when
 `backup-secret` is on the PC). `deploy_server.sh` runs the first two.
 
+## 메모, 오늘의 기록 and 아이몬 플러스 (since 2026-12-04)
+
+### 메모 (notes and to-dos)
+
+Server document `notes` `{items: [{id, text, due, done, seen, at}], reqs}` (server only: `put` refuses it; `get`, `wait` and the web page read it).
+`text` is 1-200 characters, `due` a time in ms or 0, `done` the time it was ticked or 0, `seen` the time a device showed its card or 0.
+At most 50 notes, and the stored JSON at most 8,500 bytes (one Script Property holds 9 KB and Korean is 3 bytes a character, so 50
+long notes do not fit: the one that would not fit is refused, "메모 공간이 가득 찼어요"). A done note goes three days after it was
+ticked. Code: `server/Notes.js`.
+- **Changes** go through `noteAdd(req, text, due)`, `noteSet(req, id, {text?, due?, done?, seen?})` and `noteDel(req, id)` (device API, and the
+  web calls of the same names with the session): `req` is a request id of 8-64 of `A-Z a-z 0-9 _ -`, kept (the last 20) in the document, so
+  a repeat answers `repeat: true` and changes nothing (a retry after a lost answer). The text, the time and the patch are checked here;
+  rate limit `note`. Merged per item: a call names one item, so a tick on the phone never undoes an edit on the PC. A new `due` clears
+  `seen`. Every answer is the whole view `{now, seq, max, items}` (open notes by time, no time last, then the done ones); `status` carries `notesSeq`.
+- **The card.** The device that shows her reads the notes (the PC once a minute and when `wait` hears the document change, the phone every 5
+  minutes and from `wait`) and, when a note's time has come (the server's clock, not the device's; not more than 12 hours late), not done and not
+  `seen`, shows a card beside her in the 일정 알림 card's place (PC `aimon_notes.c` with `secretary.c`'s card kinds NOTE; phone `TailmonService`
+  `notesCards` with `PetBubble.showFile`): the note's text, its time, 완료 (`done`) and 닫기. It tells the server `seen` at once, so the other device and the page
+  do not show it again. The bubble's 메모 item opens the input (PC: a small window with the note and "15:30" / "30분 뒤"; phone: `NoteActivity`).
+- **The web page** (내 아이몬, `server/notes.html`): a 메모 card to add (with an optional time), tick, set a time and delete; an open note whose time passed is marked.
+- Tests: `tools/notes_test.mjs`.
+
+### 오늘의 기록 (the day log)
+
+Server document `days` `{d: {"2026-12-04": {ms, meals, battles, wins, parcels, exp}}}`, the last 14 Korea days, written where those already happen
+(`dayAdd_`, one small property write, no change number and no cache write: `seq` 0, so `wait` never hands it out and nothing wakes for it): `ms` and
+`exp` from the difference of the presence document in `presenceWrite_` (the lit time `renew`, `park`, `send` and a carrying `parcelReady` credited),
+`meals` in `feedPet_`, `battles` and `wins` in `battle_`, `parcels` when the receiver says `parcelGot`. `status.days` gives the last 7 days (oldest first,
+zeros for a quiet day, minutes whole); the web page shows them as a compact list on 내 아이몬. No badges, no rewards. The export carries the document.
+
+### 아이몬 플러스 (entitlement plumbing, payments off)
+
+Server document `plus` `{until}` (server only; `wait` hands it to the devices). An account is Plus while `until` is in the future. Code:
+`server/Plus.js`. Nothing is sold: the admin grants time with `plusGrant(email, days, note, ts, sig)` (device API without a key; `sig` = HMAC-SHA256 of the
+lines `plus`, address, days, note, ts under the sign-in secret, as `grant`; 0-3650 days, adds to what is left, 0 ends it; each signature once) or
+the web call `adminPlus(email, days)` (admin only; empty address = the admin's own account). A paid path exists only as `plusPaid_`, which refuses
+while `A.PAID_ON` is false and books one order once like `paidCredit_` (the packs have no price yet). `status.plus` = `{on, until, paidOpen, slots,
+parcelMB, free: {...}, plus: {...}}`; the page's 설정 row shows the state and has no purchase button while `paidOpen` is false. Plus never touches
+PvP or coins (`tools/plus_test.mjs` reads `Battle.js`, `Pvp.js` and the wallet code for it).
+
+One table decides what Plus changes (`LIMITS_`, `limits_(aid)`):
+
+| | free | Plus |
+|---|---|---|
+| a parcel's size | 50 MB | 1 GB (`parcelBytes`) |
+| bytes of parcels a Korea day | 1 GB | 2 GB |
+| 바로가기 slots the web editor may fill | 30 | 60 |
+| a screen recording's length | no limit | no limit (`recMinutes`: neither recorder has a limit, so there is nothing to double; the field waits for one) |
+
+- **Parcels.** `parcelSend` refuses a file over the account's limit ("파일은 50MB까지 …" / "1GB까지"). For a file over 50 MB the ticket carries the
+  allowed size: `/parcel/up/<id>?n=&e=&m=<max>&s=` with `s` = HMAC of `parcel-up\n<id>\n<n>\n<e>\nmax\n<m>`. `web/parcel.py` takes `m` as the file's limit only
+  when it is signed and at most `AIMON_PARCEL_MAX_PLUS` (1 GB); a ticket without `m` keeps 50 MB; the Caddy route's `max_size` is 1025 MB. The PC and the phone check 1 GB
+  before asking; the server's answer is the real limit.
+- **Slots.** `setSlots` (the web editor) refuses keys over the account's limit; stored slots 31-60 stay when Plus lapses (only the editor is held to 30).
+  PC and phone still show 1-30: raising `SECRETARY_SLOTS` / `ShortcutsActivity.SLOTS` to 60 is the one client step left.
+- Tests: `tools/plus_test.mjs`, `tools/parcel_vm_test.py` (the VM's `m` handling).
+
 ## Species ideas (since 2026-12-04)
 
 Code: `server/Social.js` (one scope with `Code.js`, `Pvp.js`, `Ops.js`), `web/social.py` (the VM, pictures only) and the web page's
@@ -725,6 +809,13 @@ art, and the page says so.
   the folders of the others (a folder under 30 minutes old stays); a failing server removes nothing. Uploads work from the page's own
   host only (the old Apps Script page cannot reach `/social/`).
 - **Admin picture review** shows the pictures through the same signed links.
+- **이달의 아이디어** (idea of the month). The admin marks one approved, not hidden idea per Korea month (`ideaMonth(id)`, web call, admin only; an empty id takes the
+  mark back; the pick is the property `sgm:<yyyy-mm>`). `ideaList` gives everyone `month: {ym, idea}` (the idea as in the public list, with its nickname) and marks it
+  `pick: true` in `pub`; a pick that was reported into hiding, deleted or no longer approved shows nothing; a new month starts with none. `ideaAdmin` also gives the admin
+  `month.brief`: `{text, credit, id, name}`, an English brief to paste into ChatGPT (the idea's name, description, temper and picture links as references; the art rules:
+  an original design, drawn on the ruler sheet of `tools/aimon_sheet_canvas.py`, Nyamo and Dambi as the style references, nothing drawn in code) and the submitter's
+  nickname for credit. A species made from it may carry `credit` (a nickname, at most 12 characters) in its `species.json`; `tools/species_server.mjs` copies it into
+  `SPECIES_`, `petView_` gives it as `credit` and the web page shows "아이디어: <nickname>" under the pet's name. No address or account id is in the brief.
 
 ### Limits (anti-abuse)
 
@@ -734,7 +825,7 @@ art, and the page says so.
 ### Tests
 
 `tools/social_test.mjs` (the real server code in memory, every file of `server/` loaded: the nickname, ideas (limits, review, reports,
-deletion, tickets), the stubs for old clients, the cleanup of legacy friend fields, export and deletion), `tools/social_vm_test.py`
+deletion, tickets, the idea of the month and its brief), the stubs for old clients, the cleanup of legacy friend fields, export and deletion), `tools/social_vm_test.py`
 (the VM program over real HTTP: tickets, PNG and JPEG cleaning, refusals, caps, signed reads, the sync). The other offline tests load
 `Social.js` too.
 
@@ -801,7 +892,7 @@ device of an account to another, and the pet carries it there. Code: `server/Par
 (the VM, the bytes), the devices (PC `aimon_parcel.c` with `tailmon_presence.c`'s `parcelReady` command; phone `Parcels.java`,
 `ParcelActivity.java` and `TailmonService`; README "파일 보내기", docs/ANDROID.md "Parcels"), the core's `tm_core_parcel`.
 - **The bytes never pass through Apps Script.** `parcelSend(to, name, size, mime)` (device API) checks the receiving device (another
-  device of the account), the size (1 byte to 50 MB), the Korea day's 40 parcels / 1 GB and the rate limit `parcel`, cleans the name
+  device of the account), the size (1 byte to 50 MB, 1 GB with 아이몬 플러스), the Korea day's 40 parcels / 1 GB (2 GB) and the rate limit `parcel`, cleans the name
   (no path, no `<>:"/\|?*` or control characters, no leading or trailing dots or spaces, no Windows device names, 120 characters
   with the extension kept) and the type, and answers `{id, up, exp, max}`: `up` is the VM's `/parcel/up/<id>?n=<size>&e=&s=` with a
   ticket `HMAC(BACKUP_SECRET, "parcel-up\n<id>\n<size>\n<exp>")` that lasts 30 minutes and binds the size. The device POSTs exactly
@@ -820,10 +911,10 @@ device of an account to another, and the pet carries it there. Code: `server/Par
   `{list: [{id, from, fromName, fromKind, to, toName, name, size, mime, at, exp, st: up | ready | got, ready?, got?}], day, dayN,
   dayBytes}`; at most 12 entries (a waiting one is dropped last), purged on every write: past `exp` (24 hours), an upload never
   confirmed after an hour, a taken one after an hour.
-- **The VM** (`web/parcel.py`, 127.0.0.1:8790 behind Caddy `/parcel/*`, `max_size 51MB`, systemd `aimon-parcel`, `/var/lib/aimon-parcel`
+- **The VM** (`web/parcel.py`, 127.0.0.1:8790 behind Caddy `/parcel/*`, `max_size 1025MB`, systemd `aimon-parcel`, `/var/lib/aimon-parcel`
   mode 700): keeps bytes under the random id only (the name and type stay with Apps Script), serves them as an
   `application/octet-stream` attachment with `nosniff`, `no-store` and a sandboxing content security policy, so nothing uploaded
-  runs as a page on this host. Limits: 50 MB a file, 2 GB in all and 2 GB of the disk left free, 30 uploads a minute and 4 at once.
+  runs as a page on this host. Limits: 50 MB a file (a Plus ticket names up to 1 GB, section "아이몬 플러스"), 2 GB in all and 2 GB of the disk left free, 30 uploads a minute and 4 at once.
   A sweep every 10 minutes deletes files a day old and uploads that never finished after an hour. No backups (a day's bytes).
 - **Tests:** `tools/parcel_test.mjs` (the server code offline: tickets, carried and not, offline receiver, who may do what, names,
   limits, expiry) and `tools/parcel_vm_test.py` (the VM service over HTTP: tickets, exact size, once, download headers, delete,

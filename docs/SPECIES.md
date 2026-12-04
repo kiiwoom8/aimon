@@ -12,6 +12,8 @@ existing franchise (games, anime, toys), and no art is generated "in the style o
 `species.json` must say `"original": true` and name its designer in `credits`; the checker refuses a line without
 it. The bundled desktop cat predates this rule and is drawn after an existing franchise character: before a public
 launch it is replaced as the default pet by an original starter line, and its art is not shipped in public builds.
+A species made from a player's idea (the idea of the month, docs/SERVER.md "Species ideas") may also carry `credit`, the player's nickname (at most 12 characters),
+which the web page shows in the pet's info; the brief for its art is generated for the admin and follows the art rules of CLAUDE.md (an original design, the ruler sheet, Nyamo and Dambi as style references).
 
 ## 2. Data model
 
@@ -264,7 +266,8 @@ Checked 2026-12-01 against law.go.kr and the ministries' notices; check the curr
 7. **Random items** (확률형 아이템, 같은 법 제33조 제2항, 시행령 제19조의2, in force 2024-03-22): every item paid for
    directly or indirectly whose result is random shows its kinds and their probabilities in the game, on its website
    and in ads. Since 2025-08-01 (제33조의2) the operator owes damages for a missing or false disclosure unless it
-   proves no fault, up to 3 times for intent. There are no random items now; adding one means adding its table first.
+   proves no fault, up to 3 times for intent. There are no random items now; adding one means adding its table first: a catalog item carries `odds` (docs/SERVER.md "Shop"), the shop page
+   shows the table under it, and `tools/notes_test.mjs` fails a random item without a table that adds up to 100.
 8. **No cash-out**: coins never turn into money or move between accounts (running such an exchange as a business is
    prohibited, 같은 법 제32조 제1항 제7호, 시행령 제18조의3). Coins buy only Aimon's own items, so they are not a
    prepaid payment means under 전자금융거래법 제2조 제14호 (as amended, in force 2024-09-15: still only means used
