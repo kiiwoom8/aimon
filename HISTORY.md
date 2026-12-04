@@ -4386,7 +4386,11 @@ and `login.html` as its redirect URI.
 - **The host reads the client id per call** (`aimon-api.mjs` `clientId()`), as `loginUrl_()` does: a test that empties it
   sees both sides at once.
 - **Checked:** `tools/api_vm_test.mjs` 178 checks (section 7: `loginStart` gives the VM's page with the id, the Apps Script
-  page without it).
+  page without it); the deploy's `server_test.py` against the VM; the live `loginStart` gives `.../login.html` (0.16 s).
+  One real sign-in from Kim's PC (his "Yes, sign in"): `login.html?w=1` -> Google's chooser -> consent (the address only)
+  -> the web page signed in to his account. Google names the app "sslip.io" on its screens, not 아이몬: it shows the name
+  only after a brand verification.
+- **Not checked:** a phone's browser, and the device flow (연결) with the real Google.
 
 ## 4. Complete commit log (non-merge, oldest first)
 

@@ -76,7 +76,8 @@ rule. No client holds the address, so setting the client id moves every client a
   `https://aimon-132-145-120-208.sslip.io/`, privacy page `.../privacy.html`, authorized domain `sslip.io` (Google took it
   although sslip.io is not on the Public Suffix List); client "aimon web" (Web application), JavaScript origin
   `https://aimon-132-145-120-208.sslip.io`, redirect URI `https://aimon-132-145-120-208.sslip.io/login.html`. Its id is
-  `A.GOOGLE_CLIENT_ID` (public; the client secret is not used and kept nowhere). Should Google ever refuse the domain,
+  `A.GOOGLE_CLIENT_ID` (public; the client secret is not used and kept nowhere). Google's chooser and consent name the
+  app "sslip.io", not 아이몬, until a brand verification (Branding -> verify; optional). Should Google ever refuse the domain,
   the page can live on GitHub Pages (`kiiwoom8.github.io`, already authorized for kiiwoom8/chwisik), with `loginUrl_()`,
   `build_web.py` and the client's redirect URI changed to match.
 - **The Apps Script page** (`server-login/`, the old page; back in use if `A.GOOGLE_CLIENT_ID` is emptied): it reads the address
