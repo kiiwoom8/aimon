@@ -426,10 +426,14 @@ var API_ = {
   report: function (me, t, build, text) { return reportAdd_(me, String(t || ''), build, text); },
   socialSync: function (me, ts, sig) { return socialSync_(ts, sig); },
 
-  /* ---- friends (Social.js): what the devices show beside the pet (visits, gift and wave notes) ---- */
-  socialInbox: function (me) { return socialInbox_(me.account, me.device); },
-  socialWave: function (me, id) { return visitWave_(me.account, me.device, id); },
-  socialAck: function (me, id) { return noteAck_(me.account, me.device, id); },
+  /* ---- removed features (friends, achievements, the first-run tour; 2026-12-04): answers that show nothing, only for
+     PC and phone builds from before (they poll these). Clients since then never call them. ---- */
+  socialInbox: function (me) { return { now: Date.now(), visits: [], notes: [] }; },
+  socialWave: function (me, id) { return { waved: false, visits: [], notes: [], now: Date.now() }; },
+  socialAck: function (me, id) { return { visits: [], notes: [], now: Date.now() }; },
+  tourDone: function (me, which) { return { web: 1, hint: 1 }; },
+  achvPending: function (me) { return { items: [], more: 0 }; },
+  achvSeen: function (me, ids) { return { pending: [] }; },
 
   /* ---- parcels (Parcel.js): a file to another device of the account, carried by the pet (docs/SERVER.md "Parcels") ---- */
   parcelSend: function (me, to, name, size, mime) { return parcelSend_(me, to, name, size, mime); },
@@ -527,7 +531,7 @@ var API_ = {
     path = checkPath_(path);
     if (path === 'presence') return { seq: seq_(me.account), value: presenceOut_(presence_(me.account), Date.now()) };
     if (path === 'catalog') return { seq: CATALOG_.ver, value: catalogLocal_(), at: 0, by: 'server' };
-    if (path === 'social') throw new Error('invalid_argument: social names other accounts; use socialInbox');
+    if (path === 'social') throw new Error('invalid_argument: social names other accounts');
     var d = read_(docKey_(me.account, path));
     return d ? { seq: d.seq, value: d.value, at: d.at, by: d.by } : { seq: 0, value: null };
   },
@@ -678,7 +682,6 @@ var API_ = {
       if (st.set) d.state = st.value;
       return d;
     });
-    achvSync_(me.account, false);   // hatching and evolving come with time: the holder's renew notices them (once a minute)
     return out;
   },
 
@@ -706,18 +709,13 @@ var API_ = {
 
   /* a meal (costs one 밥 of the account's stock; counts toward a degenerated pet's recovery); id = a pet, empty = the
      active one; answers {fed, text, recovered, food, pet, aimons} */
-  feed: function (me, id) { var r = feedPet_(me.account, me.device, id); achvSync_(me.account, true); return r; },
-
-  /* the first-run tour's done mark (which = 'hint' for the card beside her) and the achievements a device has shown (Engage.js) */
-  tourDone: function (me, which) { return tourDone_(me.account, me.device, which); },
-  achvPending: function (me) { return achvPending_(me.account); },
-  achvSeen: function (me, ids) { return achvSeen_(me.account, me.device, ids); },
+  feed: function (me, id) { return feedPet_(me.account, me.device, id); },
 
   /* a PvP battle for pet id (empty = the active one) against a sparring partner, decided only on the server
      (server/Pvp.js battle_, server/Battle.js); req = a new request id per battle (8-64 of A-Z a-z 0-9 _ -), a repeat
      is answered from the stored battle; claims must be empty. Answers {result, won, rating, ratingDelta, coins,
      degenerated, text, pet, pvp} */
-  battle: function (me, id, req, claims) { var r = battle_(me.account, me.device, id, req, claims); achvSync_(me.account, true); return r; },
+  battle: function (me, id, req, claims) { return battle_(me.account, me.device, id, req, claims); },
 
   /* admin: set (or with null/'' clear) a pet's fixed form */
   adminSet: function (me, id, form) { return adminSet_(me.account, id, form, me.device); },
@@ -744,6 +742,7 @@ var API_ = {
  * (Script Properties are small; the formal service keeps all of them). Clients and the web page only ask: put
  * refuses wallet, ledger, inventory and catalog, and stats change only through allocate and the shop. */
 
+/* achv, tour and inbox belonged to the removed achievements, tour and friends (2026-12-04): no client writes them */
 var SERVER_DOCS_ = { wallet: 1, ledger: 1, inventory: 1, catalog: 1, aimons: 1, reports: 1, achv: 1, tour: 1, social: 1, inbox: 1, parcels: 1 };
 
 /* The Aimons a player owns (docs/SPECIES.md 3, 4.1): a starter Nyamo for every account plus pets bought as eggs in the
@@ -1562,7 +1561,6 @@ function relaySecret_(aid) {
 }
 
 function status_(aid) {
-  achvSync_(aid, false);
   var now = Date.now(), acct = read_('a:' + aid), pres = presence_(aid), exp = Number(pres.exp) || 0, lv = level_(exp);
   var st = read_(docKey_(aid, 'stats')), sv = (st && st.value) || {}, stats = {}, spent = 0;
   Object.keys(A.STATS).forEach(function (k) { stats[k] = Math.max(0, Number(sv[k]) || 0); spent += stats[k]; });
@@ -1587,7 +1585,6 @@ function status_(aid) {
     slotsSeq: slotsSeq_(aid),
     reports: reportsState_(aid),
     aimon: activePet_(aid),
-    engage: engageView_(aid, now),
     devices: devices
   };
 }
@@ -1620,18 +1617,8 @@ var WEB_ = {
 
   status: function (token) { return status_(webSession_(token).a); },
 
-  /* friends, visits, gifts and species ideas (Social.js) */
-  friends: function (token) { return friendsView_(webSession_(token).a); },
+  /* species ideas and the nickname shown on them (Social.js) */
   setNick: function (token, a) { return setNick_(webSession_(token).a, 'web', a[0]); },
-  friendInvite: function (token) { return inviteNew_(webSession_(token).a, 'web'); },
-  friendJoin: function (token, a) { return friendJoin_(webSession_(token).a, 'web', a[0]); },
-  friendRemove: function (token, a) { return friendRemove_(webSession_(token).a, 'web', a[0], false); },
-  friendBlock: function (token, a) { return friendRemove_(webSession_(token).a, 'web', a[0], true); },
-  friendUnblock: function (token, a) { return friendUnblock_(webSession_(token).a, 'web', a[0]); },
-  visitSend: function (token, a) { return visitSend_(webSession_(token).a, 'web', a[0]); },
-  visitWave: function (token, a) { return visitWave_(webSession_(token).a, 'web', a[0]); },
-  noteAck: function (token, a) { return noteAck_(webSession_(token).a, 'web', a[0]); },
-  giftSend: function (token, a) { return giftSend_(webSession_(token).a, 'web', a[0], a[1], a[2]); },
   ideaList: function (token) { return ideaList_(webSession_(token).a); },
   ideaCreate: function (token, a) { return ideaCreate_(webSession_(token).a, 'web', a[0]); },
   ideaFinish: function (token, a) { return ideaFinish_(webSession_(token).a, a[0], a[1]); },
@@ -1668,14 +1655,10 @@ var WEB_ = {
   buy: function (token, a) { return buy_(webSession_(token).a, 'web', a[0], a[1], a[2], a[3]); },
 
   /* a meal (pet id, empty = the active one) */
-  feed: function (token, a) { var s = webSession_(token), r = feedPet_(s.a, 'web', a[0]); achvSync_(s.a, true); return r; },
-
-  /* the tour and the achievements (Engage.js) */
-  tourDone: function (token, a) { var s = webSession_(token); tourDone_(s.a, 'web', a[0] || 'web'); return status_(s.a); },
-  achvSeen: function (token, a) { return achvSeen_(webSession_(token).a, 'web', a[0]); },
+  feed: function (token, a) { return feedPet_(webSession_(token).a, 'web', a[0]); },
 
   /* a PvP battle (pet id, request id): see API_.battle */
-  battle: function (token, a) { var s = webSession_(token), r = battle_(s.a, 'web', a[0], a[1], a[2]); achvSync_(s.a, true); return r; },
+  battle: function (token, a) { return battle_(webSession_(token).a, 'web', a[0], a[1], a[2]); },
 
   /* the Aimons this account owns, the active one, and (admin) each line's forms */
   aimons: function (token) { return aimonsView_(webSession_(token).a); },
@@ -1722,7 +1705,6 @@ var WEB_ = {
       var n = bump_(s.a);
       write_(docKey_(s.a, 'modules'), { seq: n, value: val, at: Date.now(), by: 'web' });
     });
-    achvSync_(s.a, true);
     return status_(s.a);
   },
 

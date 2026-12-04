@@ -215,7 +215,7 @@ static HANDLE     g_cmd_ev;                // auto-reset: a command is queued
 static HANDLE     g_stop_ev;               // manual-reset: shutting down
 static volatile LONG g_stopping;
 
-static HANDLE     g_cmd_thread, g_wait_thread, g_poll_thread, g_rwait_thread, g_rsend_thread, g_ag_thread, g_so_thread;
+static HANDLE     g_cmd_thread, g_wait_thread, g_poll_thread, g_rwait_thread, g_rsend_thread, g_ag_thread;
 
 // The relay's send queue: ready JSON bodies (they hold the secret: wiped after use).
 static CRITICAL_SECTION g_rq_cs;
@@ -229,7 +229,6 @@ static BOOL       g_h_stop;
 static TpHandles  g_ch, g_wh;
 static TpHandles  g_rwh, g_rsh, g_rzh;     // relay wait connection, relay send connection, the relay thread's whoami
 static TpHandles  g_azh;                   // the agenda worker's connection (일정 알림, 날씨 기분)
-static TpHandles  g_szh;                   // the friends worker's connection (visits, notes)
 #define TP_PARCEL_SLOTS 3
 static TpHandles  g_pzh[TP_PARCEL_SLOTS];  // aimon_parcel.c's workers (devices, upload, inbox), one connection each
 static BOOL       g_pc_carry, g_pc_last;   // UI thread: what the next TP_CMD_PARCEL carries (tailmon_parcel_ready)
@@ -1557,308 +1556,6 @@ static void agenda_ui(void)
 }
 
 // ---------------------------------------------------------------------------
-// Friends (docs/SERVER.md "Friends, visits, gifts and ideas"): a friend's visiting pet and notes from friends. One worker
-// thread asks the server's `socialInbox` about every 30 s while this PC holds her, waves back (`socialWave`) when the
-// visit card's button is pressed and acknowledges a note card the owner closed (`socialAck`). The UI thread (the 3 s
-// timer) turns what it found into the card beside her; the schedule card has priority and the social one waits for it.
-// The sentences are in one table (a later translation).
-#define TP_SO_POLL_MS   30000
-#define TP_SO_RETRY_MS  300000   // after a failure (an old server without the functions answers an error)
-#define TP_SO_MAX       3
-#define TP_SO_SEEN      24       // visit ids already closed here, a ring
-
-static const WCHAR *so_text(int i)
-{
-    static const TextId id[4] = {T_SO_VISIT, T_SO_NOTE, T_SO_WAVE, T_SO_WAVED};   // 0 visit, 1 news, 2 wave, 3 waved
-    return TX(id[i]);
-}
-// 4: "<닉네임>의 <이름>" + 이(가) + " 놀러 왔어요" is drawn as title + when; the small line is "Lv. N" and the minutes left.
-
-typedef struct { char id[40], nick[64], pet[64], line[40], form[48]; int level; long long until; BOOL wave; } SoVisit;
-typedef struct { char id[40], text[200]; } SoNote;
-
-static CRITICAL_SECTION g_so_cs;
-static HANDLE g_so_ev;              // auto-reset: the holder state changed, a wave or an acknowledgement is waiting
-static struct {
-    // UI -> worker
-    BOOL holder;
-    char wave[40];                  // a visit id to wave at (cleared once sent)
-    char ack[40];                   // a note id to acknowledge (cleared once sent)
-    // worker -> UI
-    SoVisit visit[TP_SO_MAX];
-    int nvisit;
-    SoNote note[TP_SO_MAX];
-    int nnote;
-    long long srv_now;
-    DWORD srv_tick;
-    LONG gen;
-} g_so;
-static char g_so_seen[TP_SO_SEEN][40];      // UI thread: visit ids the owner closed, and note ids already acknowledged
-static int g_so_seen_n;
-static char g_so_card[40];                  // the id of the card on screen ("" = none)
-static BOOL g_so_card_note;
-static BOOL g_so_waved;
-
-static BOOL so_seen(const char *id)
-{
-    int i;
-    for (i = 0; i < TP_SO_SEEN; ++i) if (strcmp(g_so_seen[i], id) == 0) return TRUE;
-    return FALSE;
-}
-
-static void so_mark(const char *id)
-{
-    snprintf(g_so_seen[g_so_seen_n], sizeof(g_so_seen[0]), "%s", id);
-    g_so_seen_n = (g_so_seen_n + 1) % TP_SO_SEEN;
-}
-
-static BOOL so_call(const char *fn, const char *arg, char **resp, char *why, int cch)
-{
-    char key[TP_KEY_MAX];
-    Buf body = {0};
-    *resp = NULL;
-    if (!get_shared(key, sizeof(key))) { wipe(key, sizeof(key)); snprintf(why, cch, "no key"); return FALSE; }
-    buf_str(&body, "{\"fn\":\"");
-    buf_str(&body, fn);
-    buf_str(&body, "\",\"args\":[");
-    if (arg) buf_json(&body, arg);
-    buf_str(&body, "],\"t\":");
-    buf_json(&body, key);
-    buf_str(&body, "}");
-    wipe(key, sizeof(key));
-    if (!body.failed) *resp = zpost(body.p, TP_CMD_TIMEOUT, &g_szh, why, cch);
-    if (body.p) wipe(body.p, body.len);
-    free(body.p);
-    return *resp != NULL;
-}
-
-// The inbox answer -> g_so. FALSE: not usable.
-static BOOL so_read(const char *resp, char *why, int cch)
-{
-    const char *v = zresult(resp, why, cch), *p;
-    SoVisit visit[TP_SO_MAX];
-    SoNote note[TP_SO_MAX];
-    int nv = 0, nn = 0;
-    long long now;
-
-    if (!v) return FALSE;
-    now = parse_ll(jfind(v, "now"));
-    if (!now) return FALSE;
-    p = jfind(v, "visits");
-    if (p && *p == '[')
-        for (p = jws(p + 1); p && *p == '{' && nv < TP_SO_MAX; p = jws(p)) {
-            const char *next = jskip(p), *w;
-            if (!next) break;
-            ZeroMemory(&visit[nv], sizeof(visit[nv]));
-            jget_str(p, "id", visit[nv].id, sizeof(visit[nv].id));
-            jget_str(p, "nick", visit[nv].nick, sizeof(visit[nv].nick));
-            jget_str(p, "pet", visit[nv].pet, sizeof(visit[nv].pet));
-            jget_str(p, "line", visit[nv].line, sizeof(visit[nv].line));
-            jget_str(p, "form", visit[nv].form, sizeof(visit[nv].form));
-            visit[nv].level = (int)parse_ll(jfind(p, "level"));
-            visit[nv].until = parse_ll(jfind(p, "until"));
-            w = jfind(p, "wave");
-            visit[nv].wave = w && *w != '0' && strncmp(w, "false", 5) != 0;
-            if (visit[nv].id[0] && visit[nv].until > 0) ++nv;
-            p = jws(next);
-            if (p && *p == ',') p = jws(p + 1);
-        }
-    p = jfind(v, "notes");
-    if (p && *p == '[')
-        for (p = jws(p + 1); p && *p == '{' && nn < TP_SO_MAX; p = jws(p)) {
-            const char *next = jskip(p);
-            if (!next) break;
-            ZeroMemory(&note[nn], sizeof(note[nn]));
-            jget_str(p, "id", note[nn].id, sizeof(note[nn].id));
-            jget_str(p, "text", note[nn].text, sizeof(note[nn].text));
-            if (note[nn].id[0] && note[nn].text[0]) ++nn;
-            p = jws(next);
-            if (p && *p == ',') p = jws(p + 1);
-        }
-    EnterCriticalSection(&g_so_cs);
-    memcpy(g_so.visit, visit, sizeof(visit[0]) * (size_t)nv);
-    g_so.nvisit = nv;
-    memcpy(g_so.note, note, sizeof(note[0]) * (size_t)nn);
-    g_so.nnote = nn;
-    g_so.srv_now = now;
-    g_so.srv_tick = GetTickCount();
-    ++g_so.gen;
-    LeaveCriticalSection(&g_so_cs);
-    return TRUE;
-}
-
-static DWORD WINAPI social_worker(LPVOID param)
-{
-    DWORD due = 0;
-    BOOL was = FALSE;
-    (void)param;
-
-    while (!stopping()) {
-        BOOL holder;
-        char wave[40], ack[40], why[192], *resp;
-        DWORD now;
-
-        if (WaitForSingleObject(g_so_ev, 5000) == WAIT_FAILED) break;
-        if (stopping()) break;
-        EnterCriticalSection(&g_so_cs);
-        holder = g_so.holder;
-        snprintf(wave, sizeof(wave), "%s", g_so.wave);
-        snprintf(ack, sizeof(ack), "%s", g_so.ack);
-        LeaveCriticalSection(&g_so_cs);
-        now = GetTickCount();
-        if (!holder) { was = FALSE; continue; }
-        if (!was) { was = TRUE; due = now; }   // she just arrived here
-        if (wave[0]) {
-            if (so_call("socialWave", wave, &resp, why, sizeof(why))) free(resp);
-            EnterCriticalSection(&g_so_cs);
-            if (strcmp(g_so.wave, wave) == 0) g_so.wave[0] = 0;
-            LeaveCriticalSection(&g_so_cs);
-            if (stopping()) break;
-        }
-        if (ack[0]) {
-            if (so_call("socialAck", ack, &resp, why, sizeof(why))) free(resp);
-            EnterCriticalSection(&g_so_cs);
-            if (strcmp(g_so.ack, ack) == 0) g_so.ack[0] = 0;
-            LeaveCriticalSection(&g_so_cs);
-            if (stopping()) break;
-        }
-        if ((long)(now - due) < 0) continue;
-        if (so_call("socialInbox", NULL, &resp, why, sizeof(why)) && so_read(resp, why, sizeof(why))) due = now + TP_SO_POLL_MS;
-        else due = now + TP_SO_RETRY_MS;
-        free(resp);
-    }
-    return 0;
-}
-
-// A friend's visit waits for the card (aimon_engage.c's notes wait for it: schedule, then visit, then the others).
-BOOL tailmon_social_visit_waiting(void)
-{
-    BOOL waiting = FALSE;
-    int i;
-    long long now;
-    if (!g_so_ev) return FALSE;
-    EnterCriticalSection(&g_so_cs);
-    now = g_so.srv_now + (long long)(GetTickCount() - g_so.srv_tick);
-    for (i = 0; g_so.srv_now && i < g_so.nvisit; ++i)
-        if (g_so.visit[i].until > now && !so_seen(g_so.visit[i].id)) waiting = TRUE;
-    LeaveCriticalSection(&g_so_cs);
-    return waiting;
-}
-
-// The visit card's button (UI thread): the worker tells the server; the card's button turns quiet at once.
-void tailmon_social_wave(void)
-{
-    if (!g_so_ev || !g_so_card[0] || g_so_card_note) return;
-    g_so_waved = TRUE;
-    EnterCriticalSection(&g_so_cs);
-    snprintf(g_so.wave, sizeof(g_so.wave), "%s", g_so_card);
-    LeaveCriticalSection(&g_so_cs);
-    SetEvent(g_so_ev);
-}
-
-// UI thread, every 3 s, after agenda_ui: hands the worker the holder state, closes what the owner closed, shows the next card.
-static void social_ui(void)
-{
-    BOOL holder = g_active && g_owner && !g_parked && !secretary_presence_hidden();
-    BOOL wake = FALSE, shown = secretary_note_shown();
-    SoVisit visit[TP_SO_MAX];
-    SoNote note[TP_SO_MAX];
-    int nv, nn, i;
-    long long left_ms;
-    DWORD tick;
-
-    if (!g_so_ev) return;
-    EnterCriticalSection(&g_so_cs);
-    if (g_so.holder != holder) wake = TRUE;
-    g_so.holder = holder;
-    LeaveCriticalSection(&g_so_cs);
-    if (wake) SetEvent(g_so_ev);
-
-    if (g_so_card[0]) {
-        if (g_ag_card[0]) {                 // the schedule card took her place: this one comes back later
-            g_so_card[0] = 0;
-            return;
-        }
-        if (!shown) {                       // the owner closed it
-            so_mark(g_so_card);
-            if (g_so_card_note) {
-                EnterCriticalSection(&g_so_cs);
-                snprintf(g_so.ack, sizeof(g_so.ack), "%s", g_so_card);
-                LeaveCriticalSection(&g_so_cs);
-                SetEvent(g_so_ev);
-            }
-            g_so_card[0] = 0;
-        }
-    }
-    if (!holder) {
-        if (g_so_card[0]) { secretary_note_hide(); g_so_card[0] = 0; }
-        return;
-    }
-    EnterCriticalSection(&g_so_cs);
-    nv = g_so.nvisit; nn = g_so.nnote;
-    memcpy(visit, g_so.visit, sizeof(visit[0]) * (size_t)nv);
-    memcpy(note, g_so.note, sizeof(note[0]) * (size_t)nn);
-    left_ms = g_so.srv_now;
-    tick = g_so.srv_tick;
-    LeaveCriticalSection(&g_so_cs);
-    if (!left_ms) return;
-    left_ms += (long long)(GetTickCount() - tick);   // the server's clock now
-
-    // a visit card: its minutes count down in place
-    if (g_so_card[0] && !g_so_card_note) {
-        for (i = 0; i < nv; ++i)
-            if (strcmp(visit[i].id, g_so_card) == 0) break;
-        if (i == nv || visit[i].until <= left_ms) {   // the visit is over
-            secretary_note_hide();
-            so_mark(g_so_card);
-            g_so_card[0] = 0;
-        }
-    }
-    if (g_so_card[0] && g_so_card_note) return;
-    if (g_ag_card[0] || (shown && !g_so_card[0])) return;   // another card is on screen
-    for (i = 0; i < nv; ++i) {
-        SecretaryCard c;
-        long long mins;
-        WCHAR nick[64], pet[64];
-        BOOL current = strcmp(visit[i].id, g_so_card) == 0;
-        if (visit[i].until <= left_ms || (!current && so_seen(visit[i].id))) continue;
-        mins = (visit[i].until - left_ms + 59999) / 60000;
-        ZeroMemory(&c, sizeof(c));
-        c.kind = SECRETARY_CARD_VISIT;
-        if (MultiByteToWideChar(CP_UTF8, 0, visit[i].nick, -1, nick, 64) <= 0) nick[0] = 0;
-        if (MultiByteToWideChar(CP_UTF8, 0, visit[i].pet, -1, pet, 64) <= 0) pet[0] = 0;
-        nick[63] = pet[63] = 0;
-        lstrcpynW(c.when, so_text(0), 24);
-        _snwprintf(c.title, 128, TX(T_SO_OWNER_PET), nick, pet);   // <닉네임>의 <이름>
-        c.title[127] = 0;
-        _snwprintf(c.sub, 64, TX(T_SO_SUB), visit[i].level, mins);   // Lv. 5 · 8분 더 있어요
-        c.sub[63] = 0;
-        c.button_done = visit[i].wave || (current && g_so_waved);
-        lstrcpynW(c.button, so_text(c.button_done ? 3 : 2), 16);
-        snprintf(c.pic_line, sizeof(c.pic_line), "%s", visit[i].line);
-        snprintf(c.pic_form, sizeof(c.pic_form), "%s", visit[i].form);
-        if (!current) g_so_waved = FALSE;
-        snprintf(g_so_card, sizeof(g_so_card), "%s", visit[i].id);
-        g_so_card_note = FALSE;
-        secretary_card_show(&c);
-        return;
-    }
-    for (i = 0; i < nn; ++i) {
-        SecretaryCard c;
-        if (so_seen(note[i].id)) continue;
-        ZeroMemory(&c, sizeof(c));
-        c.kind = SECRETARY_CARD_NOTE;
-        lstrcpynW(c.when, so_text(1), 24);
-        if (MultiByteToWideChar(CP_UTF8, 0, note[i].text, -1, c.title, 128) <= 0) c.title[0] = 0;
-        c.title[127] = 0;
-        snprintf(g_so_card, sizeof(g_so_card), "%s", note[i].id);
-        g_so_card_note = TRUE;
-        secretary_card_show(&c);
-        return;
-    }
-}
-
-// ---------------------------------------------------------------------------
 // Input poll: the first real input after >= 5 minutes idle
 
 static DWORD WINAPI poll_worker(LPVOID param)
@@ -2466,14 +2163,6 @@ void tailmon_presence_start(void)
     ZeroMemory(&g_rsh, sizeof(g_rsh));
     ZeroMemory(&g_rzh, sizeof(g_rzh));
     ZeroMemory(&g_azh, sizeof(g_azh));
-    ZeroMemory(&g_szh, sizeof(g_szh));
-    InitializeCriticalSection(&g_so_cs);
-    ZeroMemory(&g_so, sizeof(g_so));
-    ZeroMemory(g_so_seen, sizeof(g_so_seen));
-    g_so_seen_n = 0;
-    g_so_card[0] = 0;
-    g_so_waved = FALSE;
-    g_so_ev = CreateEventW(NULL, FALSE, FALSE, NULL);
     InitializeCriticalSection(&g_ag_cs);
     ZeroMemory(&g_ag, sizeof(g_ag));
     ZeroMemory(g_ag_shown, sizeof(g_ag_shown));
@@ -2508,7 +2197,6 @@ void tailmon_presence_start(void)
             g_rsend_thread = CreateThread(NULL, 0, relay_send_worker, NULL, 0, NULL);
         }
         if (g_ag_ev) g_ag_thread = CreateThread(NULL, 0, agenda_worker, NULL, 0, NULL);
-        if (g_so_ev) g_so_thread = CreateThread(NULL, 0, social_worker, NULL, 0, NULL);
     }
     parcel_start();
 
@@ -2533,7 +2221,6 @@ void tailmon_presence_stop(void)
     if (g_cmd_ev) SetEvent(g_cmd_ev);
     if (g_rs_ev) SetEvent(g_rs_ev);
     if (g_ag_ev) SetEvent(g_ag_ev);
-    if (g_so_ev) SetEvent(g_so_ev);
     EnterCriticalSection(&g_h_cs);
     g_h_stop = TRUE;
     close_all_locked(&g_ch);
@@ -2542,7 +2229,6 @@ void tailmon_presence_stop(void)
     close_all_locked(&g_rsh);
     close_all_locked(&g_rzh);
     close_all_locked(&g_azh);
-    close_all_locked(&g_szh);
     { int i; for (i = 0; i < TP_PARCEL_SLOTS; ++i) close_all_locked(&g_pzh[i]); }
     LeaveCriticalSection(&g_h_cs);
     if (g_cmd_thread) { WaitForSingleObject(g_cmd_thread, 3000); CloseHandle(g_cmd_thread); g_cmd_thread = NULL; }
@@ -2552,10 +2238,7 @@ void tailmon_presence_stop(void)
     if (g_rsend_thread) { WaitForSingleObject(g_rsend_thread, 2500); CloseHandle(g_rsend_thread); g_rsend_thread = NULL; }
     if (g_ag_thread) { WaitForSingleObject(g_ag_thread, 2500); CloseHandle(g_ag_thread); g_ag_thread = NULL; }
     if (g_ag_ev) { CloseHandle(g_ag_ev); g_ag_ev = NULL; }
-    if (g_so_thread) { WaitForSingleObject(g_so_thread, 2500); CloseHandle(g_so_thread); g_so_thread = NULL; }
-    if (g_so_ev) { CloseHandle(g_so_ev); g_so_ev = NULL; }
     parcel_stop();   // after the handles above are closed (its calls on g_pzh end with them): joins its threads
-    g_so_card[0] = 0;
     secretary_note_hide();
     secretary_set_weather("", NULL);
     g_ag_card[0] = 0;
@@ -2691,10 +2374,9 @@ void tailmon_presence_on_timer(void)
         if (g_active && g_owner && !g_parked && dt <= 10000 && !secretary_presence_hidden() && input_screen_on())
             g_shown_ms += dt;
     }
-    if (!g_active) { if (g_ag_card[0] || g_so_card[0]) { secretary_note_hide(); g_ag_card[0] = 0; g_so_card[0] = 0; } return; }
+    if (!g_active) { if (g_ag_card[0]) { secretary_note_hide(); g_ag_card[0] = 0; } return; }
     if (parked_unheard()) hide_parked(L"no word from the account for 35 s");   // in the dark, before any wake
     agenda_ui();
-    social_ui();
     // An egg hatches after 30 lit minutes and a baby evolves at level 5, as exp grows: re-read the form when the exp
     // the server reports changes, else on a slow beat. aimon_packs.c swaps the pet in place when the new pack is ready.
     if ((long)(now - g_last_form) >= TP_FORM_MS ||

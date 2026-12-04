@@ -105,8 +105,8 @@ final class PetBubble {
     private int W = 260, CARD_W = 232, ITEM_W = 220;   // widen with the text size (setTextSize), so no fixed label truncates
     private static final int ITEM_X = 20, ROW_H = 38, ROW_GAP = 2, BTN_H = 34, BTN_GAP = 4, EMPTY_H = 60;
     /** How long a card stays (Kim 2026-12-04: "when achievement alert or other alert appears, it never closes until i click 닫기. set time
-     *  limit so after that close automatically"): a note (achievement, hint, a friend's note) NOTE_MS, a card with an action button (a
-     *  friend's visit with 손 흔들기, the 일정 알림 schedule card) NOTE_ACTION_MS. A touch of the card starts the time again; when it
+     *  limit so after that close automatically"): a card without a button NOTE_MS, a card with an action button (a
+     *  received file with 열기, the 일정 알림 schedule card) NOTE_ACTION_MS. A touch of the card starts the time again; when it
      *  runs out the card closes as a tap on it does (hideNote), so the owners in TailmonService see it gone. The PC's
      *  SECRETARY_NOTE_MS / SECRETARY_NOTE_ACTION_MS (common.h) are the same two numbers. */
     static final long NOTE_MS = 8000, NOTE_ACTION_MS = 20000;
@@ -153,9 +153,8 @@ final class PetBubble {
     private WindowManager.LayoutParams lp;
     private Card note;                    // the 일정 알림 card (its own window; the bubble's is `card`)
     private WindowManager.LayoutParams noteLp;
-    private TextView noteWhen, noteTitle, noteSub, noteBtn;
-    private ImageView notePic;
-    private int noteKind;   // 0 the schedule card, 1 a friend's visit, 2 a friend's note (Social), 3 a received file (Parcels)
+    private TextView noteWhen, noteTitle, noteBtn;
+    private int noteKind;   // 0 the schedule card, 3 a received file (Parcels)
     private boolean noteAttached, noteLeft;
     private long noteLife, noteRest, noteLast;   // ms: how long this card stays, what is left, the last beat (uptime)
     private boolean open, attached, left;
@@ -399,7 +398,7 @@ final class PetBubble {
      *  does its time. */
     void showNote(Rect pet, Rect work, String when, String title, long lifeMs) {
         if (open) return;   // the bubble is on screen
-        if (noteAttached && noteKind != 0) hideNote();   // the schedule card replaces a friend's card
+        if (noteAttached && noteKind != 0) hideNote();   // the schedule card replaces a file card
         if (noteAttached && noteWhen.getText().toString().equals(when) && noteTitle.getText().toString().equals(title)) return;
         if (noteAttached) {   // the minutes count down in place
             boolean other = !noteTitle.getText().toString().equals(title);   // another card: its own time
@@ -418,9 +417,7 @@ final class PetBubble {
         still = Settings.Global.getFloat(context.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
         note = new Card(context);
         noteKind = 0;
-        noteSub = null;
         noteBtn = null;
-        notePic = null;
         noteLeft = pet.left - px(CARD_X + CARD_W + TAIL_LEN - 3) >= work.left - px(CARD_X) || pet.centerX() > work.centerX();
         note.setSide(noteLeft);
         note.setPadding(px(ITEM_X), px(CARD_Y + 8), px(W - ITEM_X - ITEM_W), px(8 + SHADOW_PAD));   // a short card
@@ -466,7 +463,7 @@ final class PetBubble {
         noteLp.y = y;
         note.setAlpha(still ? 1f : 0f);
         note.setClickable(true);
-        note.setContentDescription(when + " " + title + Tx.t("SO_TAP_CLOSE"));
+        note.setContentDescription(when + " " + title + Tx.t("CARD_TAP_CLOSE"));
         note.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
             hideNote();
@@ -489,19 +486,15 @@ final class PetBubble {
         target.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(OPEN_MS).setInterpolator(new OvershootInterpolator(1.2f)).start();
     }
 
-    /* ------------------------------------------------------------ a friend's card (secretary.c draw_note, SECRETARY_CARD_VISIT / _NOTE) */
+    /* ------------------------------------------------------------ the received-file card (secretary.c draw_note, SECRETARY_CARD_FILE) */
 
-    /** A received file (kind 3, docs/SERVER.md "Parcels": `when` "파일이 왔어요", the file name as the title, a button that opens it
-     *  and closes the card; `wave` runs on that tap; no button for an empty `button`). A friend's visit (kind 1: her still picture in a box, "<닉네임>의 <이름>", "놀러 왔어요", "Lv. 5 · 8분 더 있어요" and a
-     *  손 흔들기 button) or a note from a friend (kind 2: its sentence over two lines). `wave` runs on the button's tap.
-     *  The same content only stays; a changed text (the minutes) is set in place. A tap anywhere else dismisses it. */
-    void showCard(Rect pet, Rect work, int kind, String when, String title, String sub, String button, boolean done, Runnable wave) {
-        if (open) return;   // the bubble is on screen
-        if (noteAttached && noteKind == kind && !(kind == 3 && !noteTitle.getText().toString().equals(title))) {   // the same card: only the texts and the button change, in place
+    /** A received file (docs/SERVER.md "Parcels": `when` "파일이 왔어요", the file name as the title, a button that opens it
+     *  and closes the card; `open` runs on that tap; no button for an empty `button`). The same content only stays; a changed
+     *  title is a new card. A tap anywhere else dismisses it. */
+    void showFile(Rect pet, Rect work, String when, String title, String button, Runnable open) {
+        if (this.open) return;   // the bubble is on screen
+        if (noteAttached && noteKind == 3 && noteTitle.getText().toString().equals(title)) {   // the same card: only the text changes, in place
             if (!noteWhen.getText().toString().equals(when)) noteWhen.setText(when);
-            if (!noteTitle.getText().toString().equals(title)) noteTitle.setText(title);
-            if (noteSub != null && !noteSub.getText().toString().equals(sub)) noteSub.setText(sub);
-            if (noteBtn != null) styleWave(noteBtn, button, done);
             return;
         }
         if (noteAttached) hideNote();
@@ -514,98 +507,44 @@ final class PetBubble {
         W = CARD_X + CARD_W + CARD_X;
         still = Settings.Global.getFloat(context.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
         note = new Card(context);
-        noteKind = kind;
+        noteKind = 3;
         noteLeft = pet.left - px(CARD_X + CARD_W + TAIL_LEN - 3) >= work.left - px(CARD_X) || pet.centerX() > work.centerX();
         note.setSide(noteLeft);
         note.setPadding(px(ITEM_X), px(CARD_Y + 8), px(W - ITEM_X - ITEM_W), px(8 + SHADOW_PAD));
-        noteSub = null;
         noteBtn = null;
-        notePic = null;
-        if (kind == 1) {
-            LinearLayout top = new LinearLayout(context);
-            top.setOrientation(LinearLayout.HORIZONTAL);
-            top.setGravity(Gravity.CENTER_VERTICAL);
-            FrameLayout box = new FrameLayout(context);
-            box.setBackground(round(t.surface2, 14));
-            notePic = new ImageView(context);
-            notePic.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            box.addView(notePic, new FrameLayout.LayoutParams(px(48), px(48), Gravity.CENTER));
-            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(px(52), px(52));
-            bp.leftMargin = px(6);
-            top.addView(box, bp);
-            LinearLayout col = new LinearLayout(context);
-            col.setOrientation(LinearLayout.VERTICAL);
-            col.setPadding(px(8), 0, 0, 0);
-            noteTitle = text(title, 14, t.ink, true);
-            noteWhen = text(when, 13, t.acc, true);
-            noteSub = text(sub, 12, t.ink3, false);
-            col.addView(noteTitle, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(20)));
-            col.addView(noteWhen, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(20)));
-            col.addView(noteSub, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(18)));
-            top.addView(col, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-            note.addView(top, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(52)));
-            LinearLayout row = new LinearLayout(context);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout head = new LinearLayout(context);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        noteWhen = text(when, 13, t.acc, true);
+        noteWhen.setPadding(px(6), 0, 0, 0);
+        head.addView(noteWhen, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
+        TextView close = text(Tx.t("B_CLOSE"), 12, t.ink3, false);
+        close.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(px(46), LinearLayout.LayoutParams.MATCH_PARENT);
+        cp.rightMargin = px(6);
+        head.addView(close, cp);
+        note.addView(head, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(22)));
+        noteTitle = text(title, 14, t.ink, false);
+        noteTitle.setSingleLine(false);
+        noteTitle.setMaxLines(2);
+        noteTitle.setPadding(px(6), 0, px(6), 0);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(40));
+        tp.topMargin = px(2);
+        note.addView(noteTitle, tp);
+        if (button != null && !button.isEmpty()) {   // 열기 opens the file and the card goes
             noteBtn = text(button, 12, t.accInk, false);
             noteBtn.setGravity(Gravity.CENTER);
-            styleWave(noteBtn, button, done);
-            final Runnable onWave = wave;
+            noteBtn.setBackground(round(t.acc, 8));
             noteBtn.setOnClickListener(v -> {
-                if (noteBtn == null || !noteBtn.isEnabled()) return;
+                if (noteBtn == null) return;
                 v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
-                styleWave(noteBtn, Social.waved(), true);
-                if (onWave != null) onWave.run();
+                hideNote();
+                if (open != null) open.run();
             });
-            LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(px(100), px(22));
-            wp.leftMargin = px(6);
-            row.addView(noteBtn, wp);
-            View gap = new View(context);
-            row.addView(gap, new LinearLayout.LayoutParams(0, 1, 1));
-            TextView close = text(Social.close(), 12, t.ink3, false);
-            close.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(px(46), px(22));
-            cp.rightMargin = px(6);
-            row.addView(close, cp);
-            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(22));
-            rp.topMargin = px(6);
-            note.addView(row, rp);
-        } else {
-            LinearLayout head = new LinearLayout(context);
-            head.setOrientation(LinearLayout.HORIZONTAL);
-            head.setGravity(Gravity.CENTER_VERTICAL);
-            noteWhen = text(when, 13, t.acc, true);
-            noteWhen.setPadding(px(6), 0, 0, 0);
-            head.addView(noteWhen, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
-            TextView close = text(Social.close(), 12, t.ink3, false);
-            close.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(px(46), LinearLayout.LayoutParams.MATCH_PARENT);
-            cp.rightMargin = px(6);
-            head.addView(close, cp);
-            note.addView(head, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(22)));
-            noteTitle = text(title, 14, t.ink, false);
-            noteTitle.setSingleLine(false);
-            noteTitle.setMaxLines(2);
-            noteTitle.setPadding(px(6), 0, px(6), 0);
-            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(40));
-            tp.topMargin = px(2);
-            note.addView(noteTitle, tp);
-            if (kind == 3 && button != null && !button.isEmpty()) {   // a received file: 열기 opens it and the card goes
-                noteBtn = text(button, 12, t.accInk, false);
-                noteBtn.setGravity(Gravity.CENTER);
-                styleWave(noteBtn, button, false);
-                final Runnable onOpen = wave;
-                noteBtn.setOnClickListener(v -> {
-                    if (noteBtn == null) return;
-                    v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
-                    hideNote();
-                    if (onOpen != null) onOpen.run();
-                });
-                LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(px(100), px(24));
-                op.topMargin = px(4);
-                op.leftMargin = px(6);
-                note.addView(noteBtn, op);
-            }
+            LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(px(100), px(24));
+            op.topMargin = px(4);
+            op.leftMargin = px(6);
+            note.addView(noteBtn, op);
         }
         int width = px(W);
         note.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
@@ -624,12 +563,12 @@ final class PetBubble {
                 PixelFormat.TRANSLUCENT);
         noteLp.gravity = Gravity.TOP | Gravity.START;
         noteLp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-        noteLp.setTitle(Tx.t("NOTE_FRIEND"));
+        noteLp.setTitle(Tx.t("NOTE_FILE"));
         noteLp.x = x;
         noteLp.y = y;
         note.setAlpha(still ? 1f : 0f);
         note.setClickable(true);
-        note.setContentDescription(title + " " + when + (sub == null || sub.isEmpty() ? "" : " " + sub) + Social.tapToClose());
+        note.setContentDescription(title + " " + when + Tx.t("CARD_TAP_CLOSE"));
         note.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
             hideNote();
@@ -639,13 +578,11 @@ final class PetBubble {
         } catch (RuntimeException e) {
             note = null;
             noteBtn = null;
-            notePic = null;
-            noteSub = null;
             return;
         }
         noteAttached = true;
         note.touched = this::noteTouched;
-        noteArm(kind == 1 || (kind == 3 && noteBtn != null) ? NOTE_ACTION_MS : NOTE_MS);
+        noteArm(noteBtn != null ? NOTE_ACTION_MS : NOTE_MS);
         final Card target = note;
         target.setPivotX(px(noteLeft ? CARD_X + CARD_W + TAIL_LEN : CARD_X - TAIL_LEN));
         target.setPivotY(target.tailY * d);
@@ -655,20 +592,7 @@ final class PetBubble {
         target.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(OPEN_MS).setInterpolator(new OvershootInterpolator(1.2f)).start();
     }
 
-    /* the 손 흔들기 button: the accent when it can be pressed, quiet once pressed */
-    private void styleWave(TextView b, String label, boolean done) {
-        b.setText(label);
-        b.setEnabled(!done);
-        b.setTextColor(done ? t.ink3 : t.accInk);
-        b.setBackground(round(done ? t.surface2 : t.acc, 8));
-    }
-
-    /** the visiting pet's picture arrived: into the box of the visit card on screen */
-    void setCardPicture(Bitmap pic) {
-        if (notePic != null && noteKind == 1) notePic.setImageBitmap(pic);
-    }
-
-    /** kind of the card on screen: 0 the schedule card, 1 a visit, 2 a note, 3 a received file (-1 none) */
+    /** kind of the card on screen: 0 the schedule card, 3 a received file (-1 none) */
     int cardKind() { return noteAttached ? noteKind : -1; }
 
     /** she moved: the card keeps beside her */
@@ -685,9 +609,7 @@ final class PetBubble {
         MAIN.removeCallbacks(noteBeat);
         final Card gone = note;
         note = null;
-        noteSub = null;
         noteBtn = null;
-        notePic = null;
         gone.animate().cancel();
         try { wm.removeView(gone); } catch (RuntimeException ignored) {}
     }

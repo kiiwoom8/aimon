@@ -1,11 +1,4 @@
 <style>
-  .so-code { margin-top:12px; padding:12px 14px; border-radius:14px; background:var(--acc-soft); }
-  .so-code .code { font:700 22px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; letter-spacing:.06em; color:var(--acc); word-break:break-all; }
-  .so-code .row { margin-top:8px; flex-wrap:wrap; }
-  .so-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--ink-3); margin-right:5px; }
-  .so-dot.on { background:var(--good, #2e9e6a); }
-  .so-news { align-items:flex-start; }
-  .so-news .thumb { width:56px; height:56px; }
   .so-thumbs { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
   .so-thumbs img, .so-idea .pics img { width:84px; height:84px; object-fit:cover; border-radius:12px; background:var(--surface-2); border:1px solid var(--line, transparent); }
   .so-idea { border:1px solid var(--line, transparent); border-radius:16px; padding:14px; background:var(--surface); min-width:0; }
@@ -17,69 +10,14 @@
   #soDlgExtra select { width:100%; }
 </style>
 <script>
-/* 친구 and 아이디어 (docs/SERVER.md "Friends, visits, gifts and ideas"). Every sentence the page says about them is in this
-   table (SOCIAL_STRINGS), so a later translation finds them in one place; {0}, {1} are filled by S(). The server decides
-   everything: a friend is an opaque fid, and no amount, pet or time is ever sent from here. */
+/* 아이디어: the nickname shown on submitted ideas, the form, the lists and the admin review. Every sentence the
+   page says about them is in this table (SOCIAL_STRINGS), so a later translation finds them in one place; {0}, {1} are filled by S().
+   The server decides everything. */
 var SOCIAL_STRINGS = {
-  nickTitle: '내 닉네임',
-  nickNone: '친구에게 보일 이름을 먼저 정해요. 2~12자, 이메일 주소는 보이지 않아요. 친구에게는 닉네임, 아이몬의 이름과 모습과 레벨, 접속 중인지만 보여요.',
-  nickHave: '친구에게는 이 닉네임으로 보여요. 이메일 주소는 누구에게도 보이지 않아요.',
-  nickSave: '저장',
+  nickNone: '아이디어에 보일 이름을 정해요. 2~12자, 정하지 않으면 익명으로 보여요. 이메일 주소는 누구에게도 보이지 않아요.',
+  nickHave: '아이디어에 이 닉네임으로 보여요. 이메일 주소는 누구에게도 보이지 않아요.',
   nickPlaceholder: '닉네임 (2~12자)',
-  addNote: '친구는 일회용 초대 코드나 링크로만 사귈 수 있어요. 이메일로 사람을 찾을 수는 없어요. 코드는 48시간 안에 한 번만 쓸 수 있고, 친구는 언제든 삭제하거나 차단할 수 있어요.',
-  inviteMake: '초대 코드 만들기',
-  inviteWait: '초대 코드를 만드는 중…',
-  inviteCode: '초대 코드',
-  inviteLink: '초대 링크',
-  inviteCopy: '코드 복사',
-  inviteCopyLink: '링크 복사',
-  inviteCopied: '복사했어요',
-  inviteLife: '48시간 안에 한 번만 쓸 수 있어요 (만료 {0})',
-  invitesOpen: '쓰지 않은 초대 코드 {0}개',
-  joinPlaceholder: '친구에게 받은 초대 코드',
-  joinOk: '친구 추가',
-  joinWait: '확인하는 중…',
-  joinDone: '친구가 됐어요',
-  joinTitle: '친구 초대를 받았어요',
-  joinText: '이 초대 코드로 친구가 될까요? 친구는 내 닉네임, 아이몬의 이름과 모습과 레벨을 볼 수 있어요.',
-  joinYes: '친구가 될게요',
-  joinNo: '그만둘래요',
-  friendsTitle: '친구',
-  friendsEmpty: '아직 친구가 없어요. 초대 코드를 만들어 친구에게 보내 보세요.',
-  online: '접속 중',
-  offline: '접속 안 함',
-  friendNoPet: '아이몬이 없어요',
-  visitBtn: '놀러 보내기',
-  visitWait: '보내는 중…',
-  visitSent: '{0}에게 놀러 보냈어요. 10분 동안 놀다 와요',
-  giftBtn: '밥 선물',
-  moreBtn: '더 보기',
-  removeBtn: '친구 삭제',
-  blockBtn: '차단',
-  left: '오늘 놀러 보내기 {0}번, 밥 선물 {1}개 남았어요 · 내 밥 {2}개',
-  newsTitle: '받은 소식',
-  visitCard: '{0}의 {1}이(가) 놀러 왔어요',
-  visitUntil: '{0}분 더 놀다 가요',
-  waveBtn: '손 흔들기',
-  waved: '손을 흔들었어요',
-  closeBtn: '닫기',
-  giftTitle: '밥 선물',
-  giftText: '{0}에게 밥을 보내요. 하루에 3개까지, 친구의 밥 창고(20개)에 자리가 있을 때만 받을 수 있어요. 코인은 보낼 수 없어요.',
-  giftCount: '개수',
-  giftSend: '보내기',
-  giftSending: '보내는 중…',
-  giftNoFood: '보낼 밥이 없어요. 상점에서 밥을 사 오세요.',
-  giftNoLeft: '오늘은 더 보낼 수 없어요.',
-  giftGave: '밥 {0}개를 보냈어요',
-  confirmRemoveTitle: '친구를 삭제할까요?',
-  confirmRemoveText: '{0}과(와)의 친구 관계가 양쪽에서 사라져요. 다시 친구가 되려면 새 초대 코드가 필요해요.',
-  confirmBlockTitle: '차단할까요?',
-  confirmBlockText: '{0}이(가) 친구에서 사라지고, 서로 초대 코드를 쓸 수 없게 돼요. 상대에게는 알리지 않아요. 언제든 풀 수 있어요.',
-  removeYes: '삭제',
-  blockYes: '차단',
   cancel: '취소',
-  blockedTitle: '차단한 사람 {0}명',
-  unblock: '차단 해제',
   ideaIntroTitle: '새 아이몬 아이디어',
   ideaIntro: '어떤 아이몬이 있으면 좋을지 상상해서 보내 주세요. 이름, 짧은 설명, 성격과 참고 그림 (최대 3장, 장당 1MB, PNG 또는 JPEG, 사진 속 위치 정보는 올릴 때 지워져요)을 받아요. 운영자가 살펴보고 승인하면 아래 커뮤니티 아이디어에 공개돼요. 운영자가 마음에 든 아이디어를 나중에 ChatGPT 그림으로 진짜 종으로 만들 수도 있어요. 하지만 여기에 올린 것이 저절로 키울 수 있는 아이몬이 되지는 않아요.',
   ideaWeek: '이번 주 {0}/{1}',
@@ -138,10 +76,9 @@ function S(key) {
   return t(s).replace(/\{(\d)\}/g, function (m, i) { return a[+i + 1] === undefined ? '' : a[+i + 1]; });
 }
 
-var so = null, soKey = '', soInvite = null, idea = null, ideaKey = '', ideaAdmin = null, ideaAdminKey = '', soTimer = null;
+var idea = null, ideaKey = '', ideaAdmin = null, ideaAdminKey = '', soTimer = null;
 var SOCIAL_HOST = GAS ? 'https://aimon-132-145-120-208.sslip.io' : '';   // pictures live on the VM; the old Apps Script page has no /social/
 var ideaFiles = [];
-function pad2(n) { return n < 10 ? '0' + n : '' + n; }
 function dateShort(ms) { return new Intl.DateTimeFormat(LOC[LANG], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ms)); }
 
 /* ---- a small dialog for confirmations and one choice (a native confirm() does nothing in the phone app's web view) */
@@ -171,11 +108,6 @@ $('soDlgForm').addEventListener('submit', function (e) {
 /* ---- labels that never change */
 (function () {
   $('soNick').placeholder = S('nickPlaceholder');
-  $('soAddNote').textContent = S('addNote');
-  $('soInviteLabel').textContent = S('inviteMake');
-  $('soJoin').placeholder = S('joinPlaceholder');
-  $('soJoinOk').textContent = S('joinOk');
-  $('soFriendsTitle').textContent = S('friendsTitle');
   $('idIntroTitle').textContent = S('ideaIntroTitle');
   $('idIntro').textContent = S('ideaIntro');
   $('idNameL').firstElementChild.textContent = S('ideaName');
@@ -191,179 +123,16 @@ $('soDlgForm').addEventListener('submit', function (e) {
   if (GAS) $('idFiles').disabled = true;
 })();
 
-/* ---- 친구 */
-function petOf(f) { return f.pet ? { line: f.pet.line, form: f.pet.form, stage: f.pet.stage } : null; }
-function petText(f) {
-  if (!f.pet) return S('friendNoPet');
-  return [f.pet.name, f.pet.formName && f.pet.formName !== f.pet.name ? f.pet.formName : '', f.pet.stage === 0 ? t('알') : 'Lv. ' + f.pet.level].filter(Boolean).join(' · ');
-}
-function renderFriends(v) {
-  so = v;
-  var sig = JSON.stringify([v.nick, v.friends, v.blocked, v.invites, v.visitsLeft, v.giftsLeft, v.food, v.visits.map(function (x) { return [x.id, x.wave, Math.ceil((x.until - v.now) / 60000)]; }), v.notes, !!soInvite]);
-  if (sig === soKey) return;
-  soKey = sig;
+/* ---- 내 닉네임 (shown on the ideas this account submits) */
+function renderNick(v) {
   $('soNickNote').textContent = v.nick ? S('nickHave') : S('nickNone');
   if (document.activeElement !== $('soNick')) $('soNick').value = v.nick || '';
-  $('soCount').textContent = v.friends.length + ' / ' + v.max;
-  $('soInvite').disabled = !v.nick;
-  $('soJoinOk').disabled = !v.nick;
-  var h = '';
-  v.friends.forEach(function (f) {
-    var can = v.pet && v.pet.stage > 0;
-    h += '<div class="item"><div class="thumb">' + (petOf(f) ? petImg(petOf(f)) : icon('pets')) + '</div><div class="grow">' +
-      '<div class="row" style="gap:6px"><b class="ellipsis">' + esc(f.nick) + '</b><span class="chip"><span class="so-dot' + (f.online ? ' on' : '') + '"></span>' + esc(f.online ? S('online') : S('offline')) + '</span></div>' +
-      '<div class="faint ellipsis">' + esc(petText(f)) + '</div></div>' +
-      '<div class="row" style="gap:4px;flex-wrap:wrap;justify-content:flex-end">' +
-      '<button class="btn sm" data-so-visit="' + esc(f.fid) + '"' + (can && v.visitsLeft > 0 ? '' : ' disabled') + ' title="' + esc(S('left', v.visitsLeft, v.giftsLeft, v.food)) + '">' + icon('send') + esc(S('visitBtn')) + '</button>' +
-      '<button class="btn sm" data-so-gift="' + esc(f.fid) + '">' + icon('card_giftcard') + esc(S('giftBtn')) + '</button>' +
-      '<button class="btn sm ghost icon" data-so-remove="' + esc(f.fid) + '" aria-label="' + esc(S('removeBtn')) + '" title="' + esc(S('removeBtn')) + '">' + icon('delete') + '</button>' +
-      '<button class="btn sm ghost icon" data-so-block="' + esc(f.fid) + '" aria-label="' + esc(S('blockBtn')) + '" title="' + esc(S('blockBtn')) + '">' + icon('block') + '</button></div></div>';
-  });
-  stableHtml('soList', h || '<p class="mute">' + esc(S('friendsEmpty')) + '</p>');
-  $('soLeft').textContent = S('left', v.visitsLeft, v.giftsLeft, v.food);
-  $('soBlockedCard').hidden = !v.blocked.length;
-  $('soBlockedTitle').textContent = S('blockedTitle', v.blocked.length);
-  stableHtml('soBlocked', v.blocked.map(function (b) {
-    return '<div class="item"><div class="grow"><b class="ellipsis">' + esc(b.nick || '-') + '</b></div><button class="btn sm" data-so-unblock="' + esc(b.fid) + '">' + esc(S('unblock')) + '</button></div>';
-  }).join(''));
-  var n = '';
-  v.visits.forEach(function (x) {
-    var left = Math.max(1, Math.ceil((x.until - v.now) / 60000));
-    n += '<div class="item so-news"><div class="thumb">' + petImg({ line: x.line, form: x.form, stage: x.stage }) + '</div><div class="grow">' +
-      '<b>' + esc(S('visitCard', x.nick, x.pet)) + '</b><div class="faint">Lv. ' + x.level + ' · ' + esc(S('visitUntil', left)) + '</div></div>' +
-      '<button class="btn sm' + (x.wave ? '' : ' p') + '" data-so-wave="' + esc(x.id) + '"' + (x.wave ? ' disabled' : '') + '>' + icon('waving_hand') + esc(x.wave ? S('waved') : S('waveBtn')) + '</button></div>';
-  });
-  v.notes.forEach(function (x) {
-    n += '<div class="item so-news"><div class="thumb">' + icon(x.kind === 'gift' ? 'card_giftcard' : x.kind === 'wave' ? 'waving_hand' : 'person_add') + '</div><div class="grow"><b>' + esc(x.text) +
-      '</b><div class="faint">' + esc(ago(Date.now() - x.at)) + '</div></div><button class="btn sm ghost" data-so-ack="' + esc(x.id) + '">' + esc(S('closeBtn')) + '</button></div>';
-  });
-  $('soNews').hidden = !n;
-  stableHtml('soNewsList', n);
-  var open = v.invites.length;
-  $('soCode').hidden = !soInvite;
-  if (soInvite) {
-    var link = location.origin + location.pathname + '#f=' + soInvite.code.replace(/-/g, '');
-    if (GAS) link = '';
-    stableHtml('soCode', '<div class="faint">' + esc(S('inviteCode')) + '</div><div class="code" id="soCodeText">' + esc(soInvite.code) + '</div>' +
-      '<div class="faint" style="margin-top:4px">' + esc(S('inviteLife', dateShort(soInvite.exp))) + (open > 1 ? ' · ' + esc(S('invitesOpen', open)) : '') + '</div>' +
-      '<div class="row"><button class="btn sm" data-so-copy="' + esc(soInvite.code) + '">' + icon('content_copy') + esc(S('inviteCopy')) + '</button>' +
-      (link ? '<button class="btn sm" data-so-copy="' + esc(link) + '">' + icon('add_link') + esc(S('inviteCopyLink')) + '</button>' : '') + '</div>');
-  }
 }
-function socialLoad(force) {
-  if (!token) return;
-  call('friends', [], function (v) { if (force) soKey = ''; renderFriends(v); });
-}
-function soView(v) { soKey = ''; renderFriends(v); }
-function copyText(t) {
-  var done = function () { say(S('inviteCopied')); };
-  try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(t).then(done, function () { fallbackCopy(t, done); }); return; } } catch (e) {}
-  fallbackCopy(t, done);
-}
-function fallbackCopy(t, done) {
-  var a = document.createElement('textarea'); a.value = t; a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); a.select();
-  try { document.execCommand('copy'); done(); } catch (e) {}
-  document.body.removeChild(a);
-}
-function nickOfFid(fid) { var n = ''; if (so) so.friends.forEach(function (f) { if (f.fid === fid) n = f.nick; }); return n; }
-
 $('soNickForm').addEventListener('submit', function (e) {
   e.preventDefault();
   var b = $('soNickSave'); b.disabled = true;
-  call('setNick', [$('soNick').value], function (v) { b.disabled = false; soView(v); say(S('nickHave')); }, function () { b.disabled = false; });
+  call('setNick', [$('soNick').value], function (v) { b.disabled = false; ideaKey = ''; renderIdeas(v); say(S('nickHave')); }, function () { b.disabled = false; });
 });
-$('soInvite').addEventListener('click', function () {
-  var b = $('soInvite'); b.disabled = true; say(S('inviteWait'));
-  call('friendInvite', [], function (r) { b.disabled = false; soInvite = { code: r.code, exp: r.exp }; say(''); soView(r.view); }, function () { b.disabled = false; });
-});
-function soJoin(code, done) {
-  call('friendJoin', [code], function (v) { say(S('joinDone')); soInvite = null; soView(v); if (done) done(true); }, function () { if (done) done(false); });
-}
-$('soJoinForm').addEventListener('submit', function (e) {
-  e.preventDefault();
-  var code = $('soJoin').value.trim();
-  if (!code) return;
-  var b = $('soJoinOk'); b.disabled = true; b.textContent = S('joinWait');
-  soJoin(code, function (ok) { b.disabled = !so || !so.nick; b.textContent = S('joinOk'); if (ok) $('soJoin').value = ''; });
-});
-/* a link <page>#f=<code> is kept through the sign-in (the address loses its fragment at once) and asked about once */
-var INV_KEY = 'aimonInvite';
-function inviteKeep(code) { try { sessionStorage.setItem(INV_KEY, code); } catch (e) {} }
-function inviteTake() { var c = ''; try { c = sessionStorage.getItem(INV_KEY) || ''; sessionStorage.removeItem(INV_KEY); } catch (e) {} return c; }
-function inviteAsk() {
-  var code = inviteTake();
-  if (!code || !token) return;
-  selectView('friends', false);
-  call('friends', [], function (v) {
-    renderFriends(v);
-    if (!v.nick) { say(S('nickNone')); inviteKeep(code); $('soNick').focus({ preventScroll: true }); return; }
-    soAsk({ title: S('joinTitle'), text: S('joinText'), yes: S('joinYes'), no: S('joinNo'), onYes: function (close, err) {
-      call('friendJoin', [code], function (nv) { close(); say(S('joinDone')); soView(nv); }, function (e) { err(String(e).replace(/^[a-z_]+:\s*/, '')); });
-    } });
-  });
-}
-(function () {   // <page>#f=<code> (also from inside the apps, which open the page with a link)
-  var m = /[#&]f=([A-Za-z0-9-]{8,24})/.exec(location.hash || '');
-  if (m) inviteKeep(m[1]);
-})();
-
-document.addEventListener('click', function (e) {
-  var b = e.target.closest && e.target.closest('button');
-  if (!b || b.disabled) return;
-  var d = b.dataset;
-  if (d.soCopy) { copyText(d.soCopy); }
-  else if (d.soVisit) {
-    b.disabled = true; say(S('visitWait'));
-    call('visitSend', [d.soVisit], function (v) { say(S('visitSent', nickOfFid(d.soVisit))); soView(v); }, function () { b.disabled = false; });
-  }
-  else if (d.soGift) { giftAsk(d.soGift); }
-  else if (d.soRemove) {
-    soAsk({ title: S('confirmRemoveTitle'), text: S('confirmRemoveText', nickOfFid(d.soRemove)), yes: S('removeYes'), danger: true, onYes: function (close, err) {
-      call('friendRemove', [d.soRemove], function (v) { close(); soView(v); }, function (m) { err(String(m).replace(/^[a-z_]+:\s*/, '')); });
-    } });
-  }
-  else if (d.soBlock) {
-    soAsk({ title: S('confirmBlockTitle'), text: S('confirmBlockText', nickOfFid(d.soBlock)), yes: S('blockYes'), danger: true, onYes: function (close, err) {
-      call('friendBlock', [d.soBlock], function (v) { close(); soView(v); }, function (m) { err(String(m).replace(/^[a-z_]+:\s*/, '')); });
-    } });
-  }
-  else if (d.soUnblock) { b.disabled = true; call('friendUnblock', [d.soUnblock], soView, function () { b.disabled = false; }); }
-  else if (d.soWave) { b.disabled = true; call('visitWave', [d.soWave], function () { socialLoad(true); }, function () { b.disabled = false; }); }
-  else if (d.soAck) { b.disabled = true; call('noteAck', [d.soAck], function () { socialLoad(true); }, function () { b.disabled = false; }); }
-});
-
-/* A friend's note closes itself (Kim 2026-12-04: "when achievement alert or other alert appears, it never closes until i click 닫기. set
-   time limit so after that close automatically"): after SO_NOTE_MS on screen it is closed as its 닫기 button closes it (the button is
-   pressed, so the note is acknowledged the same way). The time runs while the note can be seen and read: the tab is shown, the pointer
-   is not over the note and the focus is not in it. A visit with its 손 흔들기 button is not a note and stays until it ends. */
-var SO_NOTE_MS = 8000, soNoteSeen = {};
-setInterval(function () {
-  var seen = {};
-  document.querySelectorAll('#soNewsList [data-so-ack]').forEach(function (b) {
-    var id = b.dataset.soAck, row = b.closest('.so-news');
-    seen[id] = soNoteSeen[id] || 0;
-    if (document.hidden || !b.offsetParent || b.disabled || (row && (row.matches(':hover') || row.contains(document.activeElement)))) return;
-    seen[id] += 1000;
-    if (seen[id] >= SO_NOTE_MS) b.click();
-  });
-  soNoteSeen = seen;
-}, 1000);
-
-function giftAsk(fid) {
-  if (!so) return;
-  var max = Math.min(3, so.giftsLeft, so.food);
-  if (so.food < 1) { say(S('giftNoFood')); return; }
-  if (so.giftsLeft < 1) { say(S('giftNoLeft')); return; }
-  var opts = '';
-  for (var i = 1; i <= max; i++) opts += '<option value="' + i + '">' + i + '</option>';
-  var req = 'g' + requestId();   // a retry after a lost answer is the same gift
-  soAsk({ title: S('giftTitle'), text: S('giftText', nickOfFid(fid)), yes: S('giftSend'),
-    extra: '<label for="soGiftN">' + esc(S('giftCount')) + '</label><select id="soGiftN">' + opts + '</select>',
-    onYes: function (close, err) {
-      var n = Number($('soGiftN').value) || 1;
-      call('giftSend', [fid, n, req], function (v) { close(); say(S('giftGave', v.gave || n)); soView(v); }, function (m) { err(String(m).replace(/^[a-z_]+:\s*/, '')); });
-    } });
-}
 
 /* ---- 아이디어 */
 function ideaUrl(u) { return SOCIAL_HOST + u; }
@@ -379,6 +148,7 @@ function ideaBody(m) {
 }
 function renderIdeas(v) {
   idea = v;
+  renderNick(v);
   if (aimons && aimons.admin) loadIdeaAdmin(false);   // the admin's list, whether or not the public one changed
   else $('idAdminCard').hidden = true;
   var sig = JSON.stringify([v.pub.map(function (m) { return [m.id, m.reported]; }), v.mine.map(function (m) { return [m.id, m.st, m.hidden, m.reason]; }), v.used, v.nick]);
@@ -497,14 +267,13 @@ document.addEventListener('click', function (e) {
 /* ---- when a tab opens, and while it stays open */
 function socialShow(view) {
   clearInterval(soTimer); soTimer = null;
-  if (view === 'friends') { socialLoad(); soTimer = setInterval(function () { if (!document.hidden && selectedView === 'friends') socialLoad(); }, 15000); }
-  else if (view === 'ideas') { ideasLoad(); soTimer = setInterval(function () { if (!document.hidden && selectedView === 'ideas') ideasLoad(); }, 30000); }
+  if (view === 'ideas') { ideasLoad(); soTimer = setInterval(function () { if (!document.hidden && selectedView === 'ideas') ideasLoad(); }, 30000); }
 }
 function socialClear() {
   clearInterval(soTimer); soTimer = null;
-  so = null; soKey = ''; soInvite = null; idea = null; ideaKey = ''; ideaAdmin = null; ideaAdminKey = ''; ideaFiles = [];
-  ['soList', 'soNewsList', 'soBlocked', 'idMine', 'idPub', 'idAdmin'].forEach(function (id) { $(id)._rendered = ''; $(id).replaceChildren(); });
-  $('idForm').reset(); $('idThumbs').innerHTML = '';
+  idea = null; ideaKey = ''; ideaAdmin = null; ideaAdminKey = ''; ideaFiles = [];
+  ['idMine', 'idPub', 'idAdmin'].forEach(function (id) { $(id)._rendered = ''; $(id).replaceChildren(); });
+  $('idForm').reset(); $('idThumbs').innerHTML = ''; $('soNick').value = '';
 }
 var communityClear = clearCommunity;
 clearCommunity = function () { communityClear(); socialClear(); };

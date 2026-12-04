@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks web/social.py (docs/SERVER.md "Friends, visits, gifts and ideas"): starts it on a free port with a temporary
+"""Checks web/social.py (docs/SERVER.md "Species ideas"): starts it on a free port with a temporary
 folder, a temporary secret and a stub of the server's `socialSync`, and walks the tickets, the PNG and JPEG validation
 (metadata stripped, bombs and fakes refused), the size and storage caps, the signed reads and the sync over real HTTP.
 

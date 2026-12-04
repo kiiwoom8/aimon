@@ -200,7 +200,7 @@ function accountExport_(aid) {
     if (k.indexOf(prefix) === 0) { try { docs[k.slice(prefix.length)] = JSON.parse(all[k]); } catch (e) {} }
     else if (k.indexOf('r:' + aid + ':') === 0) { try { reports.push(JSON.parse(all[k])); } catch (e) {} }
   });
-  delete docs.social; delete docs.inbox;   // they name other accounts: `social` below says what the account may see
+  delete docs.social; delete docs.inbox;   // from before the friends' removal they may name other accounts: `social` below is the nickname
   var sessions = 0, now = Date.now();
   Object.keys(all).forEach(function (k) {
     if (k.indexOf('w:') !== 0) return;
@@ -238,7 +238,7 @@ function accountDelete_(aid, confirm) {
     if (!acct) throw new Error('not_found: no such account');
     var all = p.getProperties(), gone = 0;
     var drop = {};
-    socialPurge_(aid);   // out of its friends' lists, its invites and ideas (Social.js)
+    socialPurge_(aid);   // its ideas and invite codes, and old friends' links to it (Social.js)
     all = p.getProperties();
     Object.keys(acct.devs).forEach(function (id) { drop['d:' + acct.devs[id].k] = 1; });
     Object.keys(all).forEach(function (k) {

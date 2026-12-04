@@ -11,7 +11,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import vm from 'node:vm';
 
 const BACKUP = 'cd'.repeat(32), SECRET = 'ab'.repeat(32);
-const FILES = ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Engage', 'Social', 'Parcel', 'I18n'];
+const FILES = ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Social', 'Parcel', 'I18n'];
 const data = new Map(), cache = new Map();
 const props = {
   getProperty: k => data.get(k) ?? null,

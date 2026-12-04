@@ -439,17 +439,12 @@ Tailmon herself, Shift twice for the shortcuts bubble, and scheduled shutdown ar
 switches live in `[modules]` of `Aimon.ini` too (`vim = 1`, `lock = 1`, `record = 1`, `calendar = 0`, `weather = 0`, `calendar_lead = 10`, `weather_line = 1`; the city is the account's, kept in `weather_city`); a settings file from before 2026-12-02
 gets the section the first time one is switched.
 
-## Friends
+## Species ideas
 
-The web page's 친구 and 아이디어 tabs (the account's nickname, one-time invite codes, ideas for new Aimons). A friend is added with
-an invite code or link that works once for 48 hours; there is no search by address, and nobody ever sees another account's address,
-only the nickname, the pet's name, form and level, and whether a device is online. Either side can remove or block. **놀러 보내기**
-sends the active Aimon to a friend for 10 minutes (a few a day): on the friend's device that holds her, a card beside her says
-"<닉네임>의 <이름>이(가) 놀러 왔어요" with the visitor's still picture and a 손 흔들기 button (PC and phone; it is a card, not a
-second live pet). **밥 선물** moves 1-3 food items (never coins), at most 3 a day, from your stock to the friend's, with a note card.
-아이디어: a signed-in user sends a species idea (name, short description, temperament, up to 3 reference images); it is private until
+The web page's 아이디어 tab: a small 내 닉네임 card at the top names the account's ideas (the nickname is all anyone else ever sees; never the address).
+A signed-in user sends a species idea (name, short description, temperament, up to 3 reference images); it is private until
 Kim approves it, then it is listed publicly with a report button (3 accounts hide it). An idea never becomes a playable pet by itself.
-Details, limits and privacy: docs/SERVER.md "Friends, visits, gifts and ideas".
+Details, limits and privacy: docs/SERVER.md "Species ideas".
 
 ## Languages
 
@@ -648,11 +643,8 @@ The bubble can add the page you are on as a shortcut, edit the shortcuts (**바�
 Edge was in front and a slot is free: the page's address and the start of its
 title go into the first free slot. With more than one monitor, **다음 화면**
 moves the secretary to the next one. **화면 녹화** / **녹화 중지** shows while the 화면 녹화 module is on (the same as its
-hotkey). The first time she is summoned a hint card says how
-the bubble works (once per account). Achievements (14, computed by the server, with small coin rewards) show as a note card
-beside her on the device that holds her and as a list on the web page; the web page also has an undo toast for shortcut,
-module and pet changes and a first-run tour (replayable from 설정) ([docs/SERVER.md](docs/SERVER.md) "Achievements and the
-first-run tour"). Every card beside her closes by itself: a note after 8 seconds, a card with a button (a friend's visit, a schedule alert) after 20; the time stops while the pointer is over the card (on the phone a touch starts it again), and a thin line along its bottom edge shows what is left. **밥 주기** gives the active Aimon one 밥 from the shop's stock (a balloon says what happened; it counts toward
+hotkey). The web page also has an undo toast for shortcut,
+module and pet changes. Every card beside her closes by itself: a note after 8 seconds, a card with a button (a schedule alert, a received file) after 20; the time stops while the pointer is over the card (on the phone a touch starts it again), and a thin line along its bottom edge shows what is left. **밥 주기** gives the active Aimon one 밥 from the shop's stock (a balloon says what happened; it counts toward
 a degenerated Aimon's recovery). **파일 보내기** (PC; shown while she is on this PC and you are signed in) sends files (up to 10, 50 MB each) to another device of the account: pick them in the file dialog, or drop them on her. With one other device they go to it, with several a small menu beside her asks which. She puts her courier satchel on, carries them over (she walks out as in a hand-over) and takes it off when she arrives; if that device is off, the files wait up to a day and arrive when it starts, and she stays. The bytes go through Aimon's own server, never through Apps Script, and are deleted as soon as the other device has saved them. A PC saves what it receives in `Downloads\Aimon` (never overwriting a file, never opening it) and a card beside her says it arrived, with **폴더에서 보기** (a tray balloon when she is elsewhere). **아이몬 종료** quits Aimon (her farewell first), as the tray's 종료. The buttons sit two to a row with their
 labels centred; an odd last one spans the row, so both columns end together. On Android, tapping her opens the same
 bubble with the same items (바로가기 편집, 이동 멈춤 / 자유 이동, 화면 녹화 / 녹화 중지, 밥 주기, 아이몬 메뉴,

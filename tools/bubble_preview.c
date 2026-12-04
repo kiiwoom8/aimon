@@ -134,8 +134,8 @@ static void shot(const WCHAR *folder, const WCHAR *what)
     save(folder, name);
 }
 
-// A friend's card (visit, note) and the schedule card, drawn as the note window draws them (no window): saved over a grey desktop.
-static void note_shot(const WCHAR *folder, const WCHAR *name, BOOL dark, int kind, BOOL done)
+// A received file's card and the schedule card, drawn as the note window draws them (no window): saved over a grey desktop.
+static void note_shot(const WCHAR *folder, const WCHAR *name, BOOL dark, int kind)
 {
     static const CLSID png = {0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
     WCHAR path[MAX_PATH], file[96];
@@ -144,23 +144,13 @@ static void note_shot(const WCHAR *folder, const WCHAR *name, BOOL dark, int kin
     build_theme(dark, FALSE);
     bt = &theme_now;
     note_kind = kind;
-    note_pic = NULL;
-    note_button_done = done; note_hover = FALSE;
+    note_hover = FALSE;
     note_life = SECRETARY_NOTE_ACTION_MS; note_rest = note_life * 2 / 3;   // the progress line, two thirds left
-    if (kind == SECRETARY_CARD_VISIT) {
-        lstrcpynW(note_when, L"놀러 왔어요", 24);
-        lstrcpynW(note_title, L"마루의 보리", 128);
-        lstrcpynW(note_sub, L"Lv. 5 · 8분 더 있어요", 64);
-        lstrcpynW(note_button, done ? L"인사했어요" : L"손 흔들기", 16);
-    } else if (kind == SECRETARY_CARD_FILE) {
+    if (kind == SECRETARY_CARD_FILE) {
         lstrcpynW(note_when, L"파일이 왔어요", 24);
         lstrcpynW(note_title, L"여행 사진 모음 아주 긴 이름의 파일.zip", 128);
         lstrcpynW(note_sub, L"폰 Pixel 8에서", 64);
         lstrcpynW(note_button, L"폴더에서 보기", 16);
-    } else if (kind == SECRETARY_CARD_NOTE) {
-        lstrcpynW(note_when, L"친구 소식", 24);
-        lstrcpynW(note_title, L"마루가 밥을 보냈어요 (2개)", 128);
-        note_button[0] = 0;
     } else {
         lstrcpynW(note_when, L"10분 뒤", 24);
         lstrcpynW(note_title, L"팀 회의", 128);
@@ -334,13 +324,9 @@ int main(void)
         shot(folder, L"weather-11-rows");
         weather_text[0] = 0;
         g_cfg.module_weather = g_cfg.weather_line = 0;
-        note_shot(folder, L"card-schedule-light", FALSE, 0, FALSE);
-        note_shot(folder, L"card-visit-light", FALSE, SECRETARY_CARD_VISIT, FALSE);
-        note_shot(folder, L"card-visit-done-dark", TRUE, SECRETARY_CARD_VISIT, TRUE);
-        note_shot(folder, L"card-file-light", FALSE, SECRETARY_CARD_FILE, FALSE);
-        note_shot(folder, L"card-file-dark", TRUE, SECRETARY_CARD_FILE, FALSE);
-        note_shot(folder, L"card-note-light", FALSE, SECRETARY_CARD_NOTE, FALSE);
-        note_shot(folder, L"card-note-dark", TRUE, SECRETARY_CARD_NOTE, FALSE);
+        note_shot(folder, L"card-schedule-light", FALSE, 0);
+        note_shot(folder, L"card-file-light", FALSE, SECRETARY_CARD_FILE);
+        note_shot(folder, L"card-file-dark", TRUE, SECRETARY_CARD_FILE);
         card_shot(folder, L"card-tray-light", FALSE, TRUE, 1);
         card_shot(folder, L"card-tray-dark", TRUE, TRUE, 2);
         card_shot(folder, L"card-record-dark", TRUE, FALSE, 4);

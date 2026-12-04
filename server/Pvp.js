@@ -20,15 +20,8 @@ var PVP_ = {
     feed:   { label: '밥 주기', windows: [{ ms: 60000, acct: 6, dev: 6 }, { ms: 3600000, acct: 30, dev: 20 }] },
     coins:  { label: '코인 확인', windows: [{ ms: 60000, acct: 30, dev: 20 }] },
     buy:    { label: '구매', windows: [{ ms: 60000, acct: 12, dev: 10 }, { ms: 3600000, acct: 120, dev: 80 }] },
-    tour:   { label: '안내', windows: [{ ms: 60000, acct: 12, dev: 10 }] },
-    // friends, visits, gifts and ideas (Social.js); the daily and weekly caps there are durable, these are bursts
-    social:       { label: '친구 정보', windows: [{ ms: 60000, acct: 30, dev: 12 }] },
+    // the nickname and ideas (Social.js); the weekly cap there is durable, these are bursts
     socialset:    { label: '닉네임 바꾸기', windows: [{ ms: 3600000, acct: 10, dev: 10 }] },
-    friendinvite: { label: '친구 초대', windows: [{ ms: 60000, acct: 6, dev: 6 }, { ms: 3600000, acct: 30, dev: 30 }] },
-    friendjoin:   { label: '초대 코드 입력', windows: [{ ms: 60000, acct: 6, dev: 6 }, { ms: 3600000, acct: 20, dev: 20 }] },
-    visit:        { label: '놀러 보내기', windows: [{ ms: 60000, acct: 3, dev: 3 }, { ms: 3600000, acct: 12, dev: 12 }] },
-    wave:         { label: '손 흔들기', windows: [{ ms: 60000, acct: 6, dev: 6 }, { ms: 3600000, acct: 30, dev: 30 }] },
-    gift:         { label: '선물', windows: [{ ms: 60000, acct: 3, dev: 3 }, { ms: 3600000, acct: 12, dev: 12 }] },
     idea:         { label: '아이디어 내기', windows: [{ ms: 3600000, acct: 6, dev: 6 }] },
     ideareport:   { label: '신고', windows: [{ ms: 3600000, acct: 10, dev: 10 }] },
     parcel:       { label: '파일 보내기', windows: [{ ms: 60000, acct: 10, dev: 6 }, { ms: 3600000, acct: 60, dev: 40 }] }

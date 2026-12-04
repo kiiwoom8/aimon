@@ -12,24 +12,28 @@ on:
 
 permissions:
   contents: write
-concurrency:
-  group: aimon-android
-  cancel-in-progress: false
 
+# Four jobs (2026-12-04, docs/ANDROID.md "CI"): `test` (debug build for the emulator's ABI + the emulator tests), `release`
+# (the signed APK and Play bundle) and `pack` (the sprite checks) run side by side; `publish` waits for all three. A newer
+# push cancels the build, test and pack jobs of an older run (the newer run holds its changes too); a publish already
+# running is never cancelled (job-level concurrency, so a cancel can never stop a half-written release).
 jobs:
-  build:
+  test:
     runs-on: ubuntu-latest
-    timeout-minutes: 40   # a normal run takes about 5; a hung one must not hold the queue (concurrency) for 6 h
+    timeout-minutes: 30   # a hung emulator must not hold the queue
+    concurrency:
+      group: aimon-android-test-${{ github.ref }}
+      cancel-in-progress: true
     steps:
+      # only what the Gradle build reads (android/, the root C core, Nyamo's pack, the effect strips, the handoff table):
+      # about 45 MB instead of the whole repository's 650
       - uses: actions/checkout@v7
-      - name: Check scale, image count and playback of the packaged sprites
-        run: |
-          python3 -m pip install --quiet numpy pillow
-          python3 tools/aimon_pack_scale.py assets/species/nyamo/pack/nyamo
-          python3 tools/aimon_pack_count.py assets/species
-          gcc -std=gnu11 -O1 -I. -o species_sim tools/species_sim.c tailmon_core.c -lz -lm
-          ./species_sim assets/species/nyamo/pack/nyamo --hours 1 --trace species_trace.txt | tail -1
-          python3 tools/aimon_playback_check.py assets/species/nyamo/pack/nyamo species_trace.txt
+        with:
+          sparse-checkout: |
+            android
+            assets/species/nyamo/pack
+            assets/effects
+            assets/tailmon/handoffs
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -37,26 +41,51 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build the release and instrumentation APKs
+      # x86_64 only (aimon.abi, app/build.gradle.kts): the emulator runs nothing else. The daemon stays up for the test step.
+      - name: Build the debug and instrumentation APKs
         working-directory: android
-        run: gradle --no-daemon assembleRelease assembleDebug assembleDebugAndroidTest
+        run: gradle assembleDebug assembleDebugAndroidTest -Paimon.abi=x86_64
       - name: Enable emulator acceleration
         run: sudo chmod a+rw /dev/kvm
+      # The emulator boots from a snapshot taken right after its first boot (cached; a run without the cache takes it once).
+      # Bump the key's last number to take a new one (another API level, image or emulator option).
+      - name: Restore the emulator snapshot
+        uses: actions/cache@v4
+        id: avd
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-34-google_apis-x86_64-1
+      - name: Take the emulator snapshot (only without the cache)
+        if: steps.avd.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: echo "snapshot taken"
       - name: Test touch and browser targets on Android
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           working-directory: android
           # on a failure: the app's crash, the test runner's lines and the JUnit results (the Gradle log only says
           # "Test run failed to complete"; 2026-12-03). The logcat is streamed to a file while the tests run, since the
           # emulator sometimes dies mid-test (nothing in its own output) and `adb logcat -d` then has no device; the
           # host's kernel log says whether the out-of-memory killer took it (runs 57-58, 2026-12-03).
+          # The same -Paimon.abi as the build step, or Gradle would build the other two ABIs here.
           script: |
             adb logcat -c
             adb logcat -v threadtime -b main -b crash -b system < /dev/null > "$RUNNER_TEMP/logcat.txt" 2>&1 &
-            gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.livePairing=true || (grep -iE 'FATAL|AndroidRuntime|kiiwoom8|TestRunner|System.err|chromium|Process.*died|ANR|lowmemorykiller|lmkd|watchdog' "$RUNNER_TEMP/logcat.txt" | tail -250; echo "--- logcat tail"; tail -n 60 "$RUNNER_TEMP/logcat.txt"; echo "--- host"; free -m; sudo dmesg | grep -iE 'oom|killed process|qemu|segfault' | tail -20; ps aux | grep -c '[q]emu-system'; find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 6000 {} \; ; exit 1)
+            gradle connectedDebugAndroidTest -Paimon.abi=x86_64 -Pandroid.testInstrumentationRunnerArguments.livePairing=true || (grep -iE 'FATAL|AndroidRuntime|kiiwoom8|TestRunner|System.err|chromium|Process.*died|ANR|lowmemorykiller|lmkd|watchdog' "$RUNNER_TEMP/logcat.txt" | tail -250; echo "--- logcat tail"; tail -n 60 "$RUNNER_TEMP/logcat.txt"; echo "--- host"; free -m; sudo dmesg | grep -iE 'oom|killed process|qemu|segfault' | tail -20; ps aux | grep -c '[q]emu-system'; find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 6000 {} \; ; exit 1)
       - name: Keep the emulator's logcat
         if: failure()
         uses: actions/upload-artifact@v4
@@ -65,6 +94,33 @@ jobs:
           path: ${{ runner.temp }}/logcat.txt
           if-no-files-found: ignore
           retention-days: 7
+
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: aimon-android-release-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            android
+            assets/species/nyamo/pack
+            assets/effects
+            assets/tailmon/handoffs
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      # One Gradle run for both: the `play` build type (docs/LAUNCH.md 3) = no self-update (BuildConfig.SELF_UPDATE false)
+      # and no install permissions (src/play/AndroidManifest.xml), as an AAB.
+      - name: Build the release APK and the Play bundle
+        working-directory: android
+        run: gradle assembleRelease bundlePlay
       - name: Sign and verify the release APK
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
@@ -85,41 +141,15 @@ jobs:
           # Nyamo's pack and clip table travel unchanged (docs/SPECIES.md 8)
           unzip -p Aimon.apk assets/nyamo-z.vtm | cmp - assets/species/nyamo/pack/nyamo-z.vtm
           unzip -p Aimon.apk assets/nyamo.clips | cmp - assets/species/nyamo/pack/nyamo.clips
-      - name: Publish Android without changing the Windows latest release
-        if: github.ref == 'refs/heads/master'   # a run on another branch only builds and tests
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="android-1.$GITHUB_RUN_NUMBER"
-          # The app's self-update (Updater.java) reads this next to Aimon.apk.
-          sha=$(sha256sum Aimon.apk | cut -d' ' -f1)
-          size=$(stat -c %s Aimon.apk)
-          echo "{\"versionCode\":$GITHUB_RUN_NUMBER,\"versionName\":\"1.$GITHUB_RUN_NUMBER\",\"sha256\":\"$sha\",\"size\":$size}" > version.json
-          cat version.json
-          notes="Aimon.apk 설치 → 다른 앱 위에 펫 표시 → 계정 탭에서 Google 로그인 (PC와 같은 계정). 펫을 탭하면 바로가기가 열립니다. 이후 업데이트는 앱이 스스로 받아요."
-          if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" Aimon.apk version.json --target "$GITHUB_SHA" --title "Aimon Android 1.$GITHUB_RUN_NUMBER" --notes "$notes" --latest=false
-          fi
-          if gh release view android-latest >/dev/null 2>&1; then
-            gh release upload android-latest Aimon.apk --clobber
-            gh release upload android-latest version.json --clobber
-            gh release edit android-latest --title "Aimon Android 1.$GITHUB_RUN_NUMBER" --notes "$notes" --latest=false
-          else
-            gh release create android-latest Aimon.apk version.json --target "$GITHUB_SHA" --title "Aimon Android 1.$GITHUB_RUN_NUMBER" --notes "$notes" --latest=false
-          fi
-      # The public mirror the app reads first (Updater.java BASES, tools/mirror_release.sh)
-      - name: Mirror to kiiwoom8/aimon-releases
-        if: github.ref == 'refs/heads/master'   # a run on another branch only builds and tests
-        env:
-          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-        run: bash tools/mirror_release.sh release android-latest "Aimon Android 1.$GITHUB_RUN_NUMBER" false Aimon.apk version.json
-      # The Google Play build (docs/LAUNCH.md 3): `play` build type = no self-update (BuildConfig.SELF_UPDATE false) and no
-      # install permissions (src/play/AndroidManifest.xml), as an AAB. After the release above, so a problem here never
-      # holds back the APK the phones update from. Signed with the UPLOAD key (Play re-signs with its own app signing key);
-      # skipped without the secrets. The artifact is what Kim uploads in Play Console.
-      - name: Build the Play bundle
-        working-directory: android
-        run: gradle --no-daemon bundlePlay
+      - name: Keep the signed APK for the publish job
+        uses: actions/upload-artifact@v4
+        with:
+          name: aimon-apk
+          path: Aimon.apk
+          retention-days: 1
+          compression-level: 0   # an APK is already compressed
+      # Signed with the UPLOAD key (Play re-signs with its own app signing key); skipped without the secrets. The artifact
+      # is what Kim uploads in Play Console.
       - name: Sign the Play bundle with the upload key
         env:
           UP_B64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_B64 }}
@@ -152,3 +182,63 @@ jobs:
           name: aimon-play-aab
           path: ${{ env.PLAY_AAB }}
           retention-days: 30
+
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: aimon-android-pack-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v7   # whole: aimon_pack_count.py counts every species
+      - name: Check scale, image count and playback of the packaged sprites
+        run: |
+          python3 -m pip install --quiet numpy pillow
+          python3 tools/aimon_pack_scale.py assets/species/nyamo/pack/nyamo
+          python3 tools/aimon_pack_count.py assets/species
+          gcc -std=gnu11 -O1 -I. -o species_sim tools/species_sim.c tailmon_core.c -lz -lm
+          ./species_sim assets/species/nyamo/pack/nyamo --hours 1 --trace species_trace.txt | tail -1
+          python3 tools/aimon_playback_check.py assets/species/nyamo/pack/nyamo species_trace.txt
+
+  publish:
+    needs: [test, release, pack]
+    if: github.ref == 'refs/heads/master'   # a run on another branch only builds and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: aimon-android-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: tools/mirror_release.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: aimon-apk
+      - name: Publish Android without changing the Windows latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="android-1.$GITHUB_RUN_NUMBER"
+          # The app's self-update (Updater.java) reads this next to Aimon.apk.
+          sha=$(sha256sum Aimon.apk | cut -d' ' -f1)
+          size=$(stat -c %s Aimon.apk)
+          echo "{\"versionCode\":$GITHUB_RUN_NUMBER,\"versionName\":\"1.$GITHUB_RUN_NUMBER\",\"sha256\":\"$sha\",\"size\":$size}" > version.json
+          cat version.json
+          notes="Aimon.apk 설치 → 다른 앱 위에 펫 표시 → 계정 탭에서 Google 로그인 (PC와 같은 계정). 펫을 탭하면 바로가기가 열립니다. 이후 업데이트는 앱이 스스로 받아요."
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" Aimon.apk version.json --target "$GITHUB_SHA" --title "Aimon Android 1.$GITHUB_RUN_NUMBER" --notes "$notes" --latest=false
+          fi
+          if gh release view android-latest >/dev/null 2>&1; then
+            gh release upload android-latest Aimon.apk --clobber
+            gh release upload android-latest version.json --clobber
+            gh release edit android-latest --title "Aimon Android 1.$GITHUB_RUN_NUMBER" --notes "$notes" --latest=false
+          else
+            gh release create android-latest Aimon.apk version.json --target "$GITHUB_SHA" --title "Aimon Android 1.$GITHUB_RUN_NUMBER" --notes "$notes" --latest=false
+          fi
+      # The public mirror the app reads first (Updater.java BASES, tools/mirror_release.sh)
+      - name: Mirror to kiiwoom8/aimon-releases
+        env:
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: bash tools/mirror_release.sh release android-latest "Aimon Android 1.$GITHUB_RUN_NUMBER" false Aimon.apk version.json

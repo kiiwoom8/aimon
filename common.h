@@ -104,7 +104,6 @@
 #define RECORD_TIMER              204 // on g_main_wnd: the recording indicator's clock (recorder.c)
 #define PACK_TIMER                205 // on g_main_wnd: a retry after a failed pack download (aimon_packs.c)
 #define UPDATE_TIMER              206 // on g_main_wnd: the silent update check (update.c update_auto_check)
-#define ENGAGE_TIMER              207 // on g_main_wnd, 1 s: the hint and achievement cards (aimon_engage.c)
 #define PARCEL_TIMER              208 // on g_main_wnd, 0.4 s while a bag phase or a received-file card waits (aimon_parcel.c)
 
 // ---------------------------------------------------------------------------
@@ -615,7 +614,7 @@ void recorder_pet_frame(HWND wnd, const void *pixels, int w, int h, POINT at, BY
 #define AIMON_WEB_HOST L"aimon-132-145-120-208.sslip.io"
 typedef struct { char key[96]; char device[48]; char account[48]; char email[128]; } AimonId;  // email: "" before Google sign-in
 typedef struct { char *p; size_t len, cap; BOOL failed; } AimonBuf;
-enum { AIMON_RES_LOGIN = 1, AIMON_RES_WHO, AIMON_RES_WEB, AIMON_RES_FORM, AIMON_RES_FEED, AIMON_RES_ENGAGE };
+enum { AIMON_RES_LOGIN = 1, AIMON_RES_WHO, AIMON_RES_WEB, AIMON_RES_FORM, AIMON_RES_FEED };
 BOOL  aimon_identity(AimonId *out);               // any thread; FALSE when this PC never signed in
 BOOL  aimon_signed_in(void);                      // any thread: an identity with a Google address (Aimon needs it)
 void  aimon_net_start(void);                      // UI thread, at start: not signed in -> the account window asks
@@ -631,7 +630,6 @@ BOOL  aimon_login_running(void);
 void  aimon_who_refresh(void);                    // reads the account (whoami); -> aimon_pair_show_account
 void  aimon_feed(void);                           // UI thread: one meal for the active Aimon (server `feed`); -> balloon, form refresh
 void  aimon_form_refresh(void);                   // reads the active Aimon's form (whoami `aimon`); -> aimon_packs_want
-void  aimon_engage_call(int op, const char *fn, const char *args);   // UI thread: a device-API call of aimon_engage.c; -> engage_on_result
 void  aimon_web_open(void);                       // UI thread: the Aimon web page, signed in, in an app window
 void  aimon_web_open_at(const char *page);        // the same at a part of it ("shop"; a string that stays valid)
 void  aimon_identity_changed(BOOL new_account);   // UI thread: restart sync and presence with the identity
@@ -658,8 +656,8 @@ void secretary_presence_arrive(const char *state_json, BOOL teleport); // telepo
 int  secretary_presence_state(char *buf, int cap);      // length of a JSON object <= cap, 0 if none
 BOOL secretary_presence_hidden(void);           // she is hidden by a leave (or was never shown)
 // How long a card stays (Kim 2026-12-04: "when achievement alert or other alert appears, it never closes until i click 닫기. set time
-// limit so after that close automatically"): a note (achievement, hint, a friend's note) closes after SECRETARY_NOTE_MS, a card with
-// an action button (a friend's visit with 손 흔들기, the 일정 알림 schedule card) after SECRETARY_NOTE_ACTION_MS. The countdown
+// limit so after that close automatically"): a plain note (a parcel's "file arrived" line) closes after SECRETARY_NOTE_MS, a card with
+// an action button (a received file, the 일정 알림 schedule card) after SECRETARY_NOTE_ACTION_MS. The countdown
 // pauses while the pointer is over the card; closing by time is closing by 닫기 (the owners see the card gone). The phone's
 // PetBubble.NOTE_MS / NOTE_ACTION_MS are the same two numbers.
 #define SECRETARY_NOTE_MS         8000
@@ -668,30 +666,17 @@ void secretary_note_show(const WCHAR *when, const WCHAR *title, int life_ms); //
 void secretary_note_hide(void);                 // the card goes (dismissed, or the module is off)
 BOOL secretary_save_lang(int lang);                 // writes [secretary] lang (0 auto, 1 ko, 2 en, 3 ja)
 
-// aimon_engage.c: the first-summon hint card and the achievement note cards (docs/SERVER.md "Achievements and the first-run
-// tour"). The server decides everything (the coins, what was earned); this file asks and shows. UI thread.
-void engage_start(void);                          // after zsync_start: the 1 s timer
-void engage_stop(void);                           // at quit
-void engage_on_timer(void);                       // ENGAGE_TIMER
-void engage_on_result(int op, BOOL ok, const char *json);   // aimon_net.c: an answer of aimon_engage_call
-void engage_identity_changed(void);               // this PC signed in again or into another account
 BOOL secretary_note_shown(void);                // the card is up (a click or its time dismisses it)
-// Friends (docs/SERVER.md "Friends, visits, gifts and ideas"): the same card for a friend's visiting pet (her still picture
-// from the public mirror, "<닉네임>의 <이름>이(가) 놀러 왔어요", a 손 흔들기 button) or a note from a friend; identical content only stays.
-// SECRETARY_CARD_FILE: a received file (aimon_parcel.c): title = the name, when = "a file arrived", sub = who sent it, a button that shows the folder.
-enum { SECRETARY_CARD_VISIT = 1, SECRETARY_CARD_NOTE = 2, SECRETARY_CARD_FILE = 3 };
+// A received file's card (aimon_parcel.c): title = the name, when = "a file arrived", sub = who sent it, a button that shows the folder.
+enum { SECRETARY_CARD_FILE = 1 };
 typedef struct {
     int kind;                          // SECRETARY_CARD_*
-    WCHAR when[24];                    // the accent line (a visit: "놀러 왔어요"; a note: "친구 소식")
-    WCHAR title[128];                  // the main text (a visit: "<닉네임>의 <이름>이(가)"; a note: its sentence)
-    WCHAR sub[64];                     // a visit's small line ("Lv. 5 · 8분 더 있어요")
-    WCHAR button[16];                  // a visit's button label ("" = none)
-    BOOL button_done;                  // the button was pressed: drawn quiet
-    char pic_line[40], pic_form[48];   // a visit's pet picture: species line and form id ("" = none)
+    WCHAR when[24];                    // the accent line
+    WCHAR title[128];                  // the main text
+    WCHAR sub[64];                     // the small line
+    WCHAR button[16];                  // the button label ("" = none)
 } SecretaryCard;
 void secretary_card_show(const SecretaryCard *card);
-BOOL tailmon_social_visit_waiting(void);   // a visit waits for the card: the other notes wait for it
-void tailmon_social_wave(void);        // the visit card's button (UI thread): a worker tells the server, the visitor's owner gets a note
 void secretary_set_weather(const char *mood, const WCHAR *line); // 날씨 기분: mood "rain" / "clear" / "" for her routines, line for the bubble's header
 BOOL secretary_presence_offscreen(void);        // hidden and the walk off is over: nothing of her is on screen
 // Parcels (docs/SERVER.md "Parcels"; aimon_parcel.c). The core's bag: phase 1 puts it on and holds, 2 takes it off, 0 ends a phase.

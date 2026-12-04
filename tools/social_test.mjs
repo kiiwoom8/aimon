@@ -1,8 +1,7 @@
-// Offline test of server/Social.js (docs/SERVER.md "Friends, visits, gifts and ideas") against the real server code, run
-// in memory like ops_test.mjs, with every server file loaded: nicknames, one-time invites (48 h), friends, remove and
-// block, visits (3 a day, 10 minutes, wave back), gifts of food (3 a day, the cap, the inventory, never coins), species
-// ideas (3 a week, review, reports hide after 3 accounts, delete), privacy (no address or account id reaches another
-// account), export and deletion. No live server is touched.
+// Offline test of server/Social.js (docs/SERVER.md "Species ideas") against the real server code, run in memory like
+// ops_test.mjs, with every server file loaded: the nickname, species ideas (3 a week, review, reports hide after 3
+// accounts, delete), privacy (no address or account id reaches another account), export and deletion, and what is left
+// of the removed friends: no web call, empty answers for old devices, old friend links dropped. No live server is touched.
 //
 //     node tools/social_test.mjs
 import assert from 'node:assert/strict';
@@ -41,10 +40,10 @@ const env = vm.createContext({
   }
 });
 // every server file, the way Apps Script loads them (one scope)
-for (const file of ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Engage', 'Social', 'Parcel', 'I18n'])
+for (const file of ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Social', 'Parcel', 'I18n'])
   vm.runInContext(readFileSync(new URL('../server/' + file + '.js', import.meta.url), 'utf8'), env);
 const loaded = readdirSync(new URL('../server/', import.meta.url)).filter(f => f.endsWith('.js')).map(f => f.slice(0, -3));
-for (const f of loaded) assert.ok(['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Engage', 'Social', 'Parcel', 'I18n'].includes(f), 'server/' + f + '.js is not loaded by this test');
+for (const f of loaded) assert.ok(['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Social', 'Parcel', 'I18n'].includes(f), 'server/' + f + '.js is not loaded by this test');
 
 let checks = 0;
 const eq = (a, b, msg) => { assert.deepEqual(JSON.parse(JSON.stringify(a)), b, msg); checks++; };
@@ -85,170 +84,51 @@ const kim = makeAccount('kim', 'kim@example.com', { food: 10 }), mia = makeAccou
 const zed = makeAccount('zed', 'zed@example.com'), owner = makeAccount('owner', 'owner@example.com');
 const egg = makeAccount('egg', 'egg@example.com', { egg: true });
 
-// ---- nickname: 2-12 characters, no @ (an address must not leak through it)
-webErr(kim, 'friendInvite', /먼저 친구들에게 보일 닉네임/);
+// ---- nickname: 2-12 characters, no @ (an address must not leak through it); it answers the ideas view
 webErr(kim, 'setNick', /닉네임은 2~12자/, 'a');
 webErr(kim, 'setNick', /닉네임은 2~12자/, 'kim@example.com');
 webErr(kim, 'setNick', /닉네임은 2~12자/, 'x'.repeat(13));
 webErr(kim, 'setNick', /닉네임은 2~12자/, 'a\nb');
-eq(web(kim, 'setNick', '  키위   새 ').nick, '키위 새');
+const nv = web(kim, 'setNick', '  키위   새 ');
+eq(nv.nick, '키위 새'); ok(Array.isArray(nv.pub) && Array.isArray(nv.mine), 'setNick answers the ideas view');
 web(kim, 'setNick', '키위');
 web(mia, 'setNick', '미아'); web(zed, 'setNick', '제드'); web(egg, 'setNick', '알이');
 
-// ---- invites: one time, 48 hours, at most three, never your own
-const inv = web(kim, 'friendInvite');
-ok(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(inv.code), 'code format ' + inv.code);
-eq(inv.exp - clock, 48 * 3600000, 'invite lives 48 h');
-webErr(kim, 'friendJoin', /내 초대 코드/, inv.code);
-webErr(mia, 'friendJoin', /초대 코드가 없거나 만료/, 'AAAA-BBBB-CCCC');
-webErr(mia, 'friendJoin', /초대 코드가 없거나 만료/, 'short');
-const joined = web(mia, 'friendJoin', inv.code.toLowerCase().replace(/-/g, ' '));
-eq(joined.joined, true); eq(joined.friends.length, 1); eq(joined.friends[0].nick, '키위');
-webErr(zed, 'friendJoin', /초대 코드가 없거나 만료/, inv.code);   // one time
-ok(!props.getProperty(env.codeKey_(inv.code.replace(/-/g, ''))), 'a used invite stayed');
-eq(web(kim, 'friends').friends.map(f => f.nick), ['미아'], 'friendship is mutual');
-// expiry
-const old = web(kim, 'friendInvite');
-later(48 * 3600000 + 1000);
-webErr(zed, 'friendJoin', /초대 코드가 없거나 만료/, old.code);
-// three at a time
-web(kim, 'friendInvite'); web(kim, 'friendInvite'); web(kim, 'friendInvite');
-webErr(kim, 'friendInvite', /3개까지/);
-later(48 * 3600000 + 1000);   // they expire; a new one works and the old properties are cleaned
-ok(web(kim, 'friendInvite').code, 'a new invite after expiry');
-ok(![...data.keys()].some(k => k.startsWith('si:') && JSON.parse(data.get(k)).exp < clock), 'an expired invite property stayed');
+// ---- the friends, the tour and the achievements are gone (2026-12-04)
+for (const fn of ['friends', 'friendInvite', 'friendJoin', 'friendRemove', 'friendBlock', 'friendUnblock', 'visitSend', 'visitWave',
+  'noteAck', 'giftSend', 'tourDone', 'achvSeen'])
+  ok(!(fn in env.WEB_), 'web call ' + fn + ' is still there');
+for (const fn of ['friendsView_', 'inviteNew_', 'friendJoin_', 'visitSend_', 'giftSend_', 'achvSync_', 'tourDone_', 'engageView_'])
+  ok(typeof env[fn] === 'undefined', fn + ' is still defined');
+// old PC and phone builds still poll these: they answer with nothing to show
+eq(J(env.API_.socialInbox(me(kim))).visits, []); eq(J(env.API_.socialInbox(me(kim))).notes, []);
+eq(J(env.API_.socialAck(me(kim), 'x')).notes, []);
+eq(J(env.API_.socialWave(me(kim), 'x')).waved, false);
+eq(J(env.API_.achvPending(me(kim))), { items: [], more: 0 });
+eq(J(env.API_.achvSeen(me(kim), ['hatch'])), { pending: [] });
+eq(J(env.API_.tourDone(me(kim), 'hint')), { web: 1, hint: 1 });
+ok(!('engage' in web(kim, 'status')), 'status still has engage');
+// a battle and a meal no longer write achievements
+ok(!env.docValue_(kim.aid, 'achv'), 'an achv document was written');
 
-// ---- privacy: what another account sees
-const seen = JSON.stringify(web(mia, 'friends'));
-ok(!seen.includes('kim@example.com') && !seen.includes(kim.aid) && !seen.includes(kim.key), 'address, account id or key leaked: ' + seen);
-const f0 = web(mia, 'friends').friends[0];
-ok(/^[0-9a-f]{16}$/.test(f0.fid) && f0.fid !== kim.aid, 'fid is opaque');
-ok(f0.fid !== web(zed, 'friends').friends[0]?.fid, 'fid differs per viewer');
-ok(f0.pet && f0.pet.name && f0.pet.level >= 1 && f0.pet.formName !== undefined, 'friend shows pet name, form, level');
-eq(typeof f0.online, 'boolean');
+// ---- privacy of the social document
 refuses(() => env.API_.get(me(kim), 'social'), /names other accounts/, 'get social');
-for (const d of ['social', 'inbox']) refuses(() => env.API_.put(me(kim), d, { friends: [{ a: zed.aid }] }), /server only/, 'put ' + d);
+for (const d of ['social', 'inbox', 'achv', 'tour']) refuses(() => env.API_.put(me(kim), d, { friends: [{ a: zed.aid }] }), /server only/, 'put ' + d);
 const w = env.API_.wait(me(kim), 0, 0);
 ok(!('social' in w.docs), 'wait handed out social');
 
-// ---- visits: 3 a day, 10 minutes, one at a time per friend, never an egg
-const mFid = web(kim, 'friends').friends[0].fid;
-const v1 = web(kim, 'visitSend', mFid);
-eq(v1.sent.until - clock, 10 * 60000);
-eq(v1.visitsLeft, 2);
-const inbox = J(env.API_.socialInbox(me(mia)));
-eq(inbox.visits.length, 1);
-const vis = inbox.visits[0];
-eq([vis.nick, vis.stage >= 1, vis.until - vis.at], ['키위', true, 600000]);
-ok(vis.pet && vis.line && vis.form, 'visit carries pet name, line, form');
-ok(!JSON.stringify(inbox).includes(kim.aid) && !JSON.stringify(inbox).includes('kim@'), 'visit leaks the sender');
-webErr(kim, 'visitSend', /아직 그 친구네에서 놀고/, mFid);
-// wave back: a note for the visitor, once
-const waved = J(env.API_.socialWave(me(mia), vis.id));
-eq(waved.waved, true);
-refuses(() => env.API_.socialWave(me(mia), vis.id), /이미 인사했어요/, 'second wave');
-const kn = J(env.API_.socialInbox(me(kim))).notes;
-eq(kn.map(n => n.kind), ['friend', 'wave']);   // the friend note from the invite, then the wave
-ok(kn[1].text.includes('미아') && kn[1].text.includes('손을 흔들었어요'), 'wave note ' + JSON.stringify(kn));
-eq(web(kim, 'noteAck', kn[1].id).notes.map(n => n.kind), ['friend']);
-eq(web(kim, 'noteAck', kn[0].id).notes, []);
-// expires after 10 minutes
-later(10 * 60000 + 1);
-eq(J(env.API_.socialInbox(me(mia))).visits.length, 0, 'visit expired');
-web(kim, 'visitSend', mFid);
-later(10 * 60000 + 1);
-web(kim, 'visitSend', mFid);
-later(10 * 60000 + 1);
-webErr(kim, 'visitSend', /하루 3번|너무 잦아요/, mFid);
-// a new Korea day resets the count
-later(24 * 3600000);
-ok(web(kim, 'visitSend', mFid).sent, 'visits reset the next day');
-webErr(kim, 'visitSend', /그런 친구는 없어요/, 'f'.repeat(16));
-webErr(egg, 'visitSend', /그런 친구는 없어요/, mFid);
-// an egg cannot visit
-const ei = web(egg, 'friendInvite'); web(zed, 'friendJoin', ei.code);
-webErr(egg, 'visitSend', /알은 놀러 갈 수 없어요/, web(egg, 'friends').friends[0].fid);
-
-// ---- gifts: food only, 3 a day, within the cap, request ids, no coins
-const kimCoins = coins(kim), miaCoins = coins(mia);
-const g1 = web(kim, 'giftSend', mFid, 1, 'gift-request-0001');
-eq([g1.gave, g1.giftsLeft, food(kim), food(mia)], [1, 2, 9, 20]);
-const again = web(kim, 'giftSend', mFid, 1, 'gift-request-0001');
-eq([again.repeat, food(kim), food(mia)], [true, 9, 20], 'a retried request is the same gift');
-webErr(kim, 'giftSend', /밥 창고가 가득/, mFid, 1, 'gift-request-0002');   // mia has 20 = the cap
-eq(food(kim), 9, 'a refused gift took food');
-webErr(kim, 'giftSend', /1~3개/, mFid, 4, 'gift-request-0003');
-webErr(kim, 'giftSend', /1~3개/, mFid, 0, 'gift-request-0003');
-webErr(kim, 'giftSend', /요청 번호/, mFid, 1, 'x');
-webErr(kim, 'giftSend', /그런 친구는 없어요/, 'f'.repeat(16), 1, 'gift-request-0004');
-// mia eats, so there is room again; the day's total is 3
-env.commit_(mia.aid, null, [], { inventory: { items: { food: 5 } } }, 'test');
-ok(web(kim, 'giftSend', mFid, 2, 'gift-request-0005').gave === 2, 'second gift');
-webErr(kim, 'giftSend', /하루 3개/, mFid, 1, 'gift-request-0006');
-eq([food(kim), food(mia)], [7, 7]);
-// the cap trims a gift to what fits and the sender pays only that
-env.commit_(mia.aid, null, [], { inventory: { items: { food: 19 } } }, 'test');
-later(24 * 3600000);
-const g3 = web(kim, 'giftSend', mFid, 3, 'gift-request-0007');
-eq([g3.gave, food(kim), food(mia)], [1, 6, 20], 'a gift is cut to the cap');
-// the note card and the log
-const notes = J(env.API_.socialInbox(me(mia))).notes.filter(n => n.kind === 'gift');
-ok(notes.length >= 1 && notes[notes.length - 1].text.includes('키위') && notes[notes.length - 1].n === 1, 'gift note');
-eq([coins(kim), coins(mia)], [kimCoins, miaCoins], 'a gift moved coins');
-eq(env.docValue_(kim.aid, 'ledger').entries.length, 1, 'the coin ledger changed');
-ok(env.docValue_(kim.aid, 'social').log.some(l => l.k === 'gift-out') && env.docValue_(mia.aid, 'social').log.some(l => l.k === 'gift-in'), 'item log');
-// no coin function between accounts exists
-ok(!Object.keys(env.WEB_).some(k => /coin|transfer|pay/i.test(k) && /gift|send|friend/i.test(k)), 'a coin transfer function');
-
-// ---- remove and block
-const zFid = web(zed, 'friends').friends.length;   // zed is friends with egg only
-eq(zFid, 1);
-const eFid = web(egg, 'friends').friends[0].fid;
-eq(web(egg, 'friendRemove', eFid).friends, []);
-eq(web(zed, 'friends').friends, [], 'removal is mutual');
-webErr(egg, 'friendRemove', /그런 친구는 없어요/, eFid);
-// block: the friend is removed, cannot be invited again, and the block is not revealed
-const z2 = web(mia, 'friendInvite'); web(zed, 'friendJoin', z2.code);
-const zFid2 = web(mia, 'friends').friends.find(f => f.nick === '제드').fid;
-const bl = web(mia, 'friendBlock', zFid2);
-eq(bl.blocked.map(b => b.nick), ['제드']);
-ok(!bl.friends.some(f => f.nick === '제드'), 'a blocked friend stayed');
-const z3 = web(zed, 'friendInvite');
-webErr(mia, 'friendJoin', /초대 코드가 없거나 만료/, z3.code);   // blocked: looks like a dead code
-const m4 = web(mia, 'friendInvite');
-webErr(zed, 'friendJoin', /초대 코드가 없거나 만료/, m4.code);    // they cannot join the blocker either
-eq(web(mia, 'friendUnblock', bl.blocked[0].fid).blocked, []);
-ok(web(zed, 'friendJoin', m4.code).joined, 'after unblock');
-// friends cap
+// ---- an account from before the removal: its friend fields are dropped at the next write
+env.commit_(mia.aid, null, [], { social: { nick: '미아', friends: [{ a: kim.aid, at: 1 }, { a: zed.aid, at: 1 }], blocked: [], inv: [['si:x', 1]], vday: '', vn: 2, gday: '', gn: 1, sub: [], reqs: ['r'], log: [{ k: 'gift-in' }] } }, 'test');
+env.commit_(zed.aid, null, [], { social: { nick: '제드', friends: [{ a: kim.aid, at: 1 }, { a: mia.aid, at: 1 }], sub: [] } }, 'test');
+env.commit_(kim.aid, null, [], { social: { nick: '키위', friends: [{ a: mia.aid, at: 1 }, { a: zed.aid, at: 1 }], sub: [] } }, 'test');
+web(mia, 'setNick', '미아야');
+eq(Object.keys(env.docValue_(mia.aid, 'social')).sort(), ['nick', 'sub'], 'old friend fields stayed after a write');
+// an expired invite code of the removed friends is deleted at the VM's next sync; a live one waits for its expiry
+env.write_('si:dead', { a: zed.aid, exp: clock - 1 }); env.write_('si:live', { a: zed.aid, exp: clock + 3600000 });
 {
-  const big = makeAccount('big', 'big@example.com'); web(big, 'setNick', '큰손');
-  for (let i = 0; i < 20; i++) {
-    const a = makeAccount('f' + i, 'f' + i + '@example.com'); web(a, 'setNick', '친구' + i);
-    web(a, 'friendJoin', web(big, 'friendInvite').code);
-    // invites are limited to three unused ones, each is used at once
-  }
-  const last = makeAccount('last', 'last@example.com'); web(last, 'setNick', '끝점');
-  webErr(last, 'friendJoin', /상대방의 친구가 가득/, web(big, 'friendInvite').code);
-  const l2 = makeAccount('last2', 'last2@example.com'); web(l2, 'setNick', '끝둘이');
-  webErr(big, 'friendJoin', /20명까지/, web(l2, 'friendInvite').code);
-}
-
-// ---- rate limits (bursts)
-{
-  const spam = makeAccount('spam', 'spam@example.com'); web(spam, 'setNick', '스팸');
-  let limited = 0;
-  bursts = true; fresh0();
-  for (let i = 0; i < 12; i++) { try { env.WEB_.friendJoin(spam.token, ['ABCD-EFGH-JKMN']); } catch (e) { if (/busy:/.test(e.message)) limited++; } }
-  ok(limited > 0, 'friendJoin is not rate limited');
-  // the same for visits and gifts: a burst is refused even while the daily caps allow it
-  const hFid = web(mia, 'friends').friends[0].fid;
-  let v = 0, g = 0;
-  for (let i = 0; i < 8; i++) {
-    try { env.WEB_.visitSend(mia.token, [hFid]); } catch (e) { if (/잦아요/.test(e.message)) v++; }
-    try { env.WEB_.giftSend(mia.token, [hFid, 1, 'burst-gift-' + i + 'xxxx']); } catch (e) { if (/잦아요/.test(e.message)) g++; }
-  }
-  ok(v > 0 && g > 0, 'visit or gift burst not limited: ' + v + ' ' + g);
-  bursts = false;
+  const ts0 = clock - 5;
+  env.API_.socialSync(null, ts0, createHmac('sha256', BACKUP).update('socialsync\n' + ts0).digest('hex'));
+  ok(!props.getProperty('si:dead') && props.getProperty('si:live'), 'expired invite codes after a sync');
 }
 
 // ---- ideas
@@ -326,29 +206,28 @@ refuses(() => env.API_.socialSync(null, clock, 'f'.repeat(64)), /auth:/, 'a forg
 
 // ---- export and deletion cover everything, other accounts keep working
 const ex = web(kim, 'exportData');
-ok(!ex.documents.social && !ex.documents.inbox && ex.social && ex.social.nick && ex.documents.inventory, 'export social summary');
+ok(!ex.documents.social && !ex.documents.inbox && ex.social && ex.social.nick === '키위' && ex.documents.inventory, 'export social summary');
+eq(Object.keys(ex.social), ['nick'], 'export names friends');
 eq(ex.ideas.length >= 1, true);
 ok(ex.ideas.every(i => i.images.every(u => /^\/social\/img\//.test(u))), 'export image links');
 const exText = JSON.stringify(web(mia, 'exportData'));
-ok(!exText.includes('kim@example.com') && !exText.includes(kim.key), 'export leaks another account');
-const before = web(mia, 'friends').friends.length;
-ok(before >= 1, 'mia has friends');
-web(kim, 'friendInvite');
+ok(!exText.includes('kim@example.com') && !exText.includes(kim.key) && !exText.includes(kim.aid), 'export leaks another account');
+env.write_('si:kim', { a: kim.aid, exp: clock + 3600000 });
 webErr(kim, 'deleteAccount', /정확히 입력/, 'x');
 web(kim, 'deleteAccount', '계정 삭제');
 ok(![...data.keys()].some(k => k.includes(kim.aid)), 'a key of the deleted account stayed');
 ok(![...data.keys()].some(k => k.startsWith('si:') && JSON.parse(data.get(k)).a === kim.aid), 'an invite stayed');
 ok(![...data.keys()].some(k => k.startsWith('sg:') && JSON.parse(data.get(k)).by === kim.aid), 'an idea stayed');
-eq(web(mia, 'friends').friends.length, before - 1, 'the deleted friend left the list');
 eq(web(mia, 'ideaList').pub, [], "a deleted account's idea is public");
-ok(JSON.stringify(env.docValue_(mia.aid, 'social')).includes(kim.aid) === false, "the friend's list still names the deleted account");
+ok(!JSON.stringify(env.docValue_(zed.aid, 'social')).includes(kim.aid), "an old friend's document still names the deleted account");
+eq(env.docValue_(zed.aid, 'social').nick, '제드', 'the old friend kept the nickname');
 // account removal through the last device leaving cleans too
 {
   const q = makeAccount('quit', 'quit@example.com'); web(q, 'setNick', '떠남');
-  web(mia, 'friendJoin', web(q, 'friendInvite').code);
-  const n = web(mia, 'friends').friends.length;
+  env.commit_(q.aid, null, [], { social: { nick: '떠남', friends: [{ a: mia.aid, at: 1 }], sub: [] } }, 'test');
+  env.commit_(mia.aid, null, [], { social: { nick: '미아야', friends: [{ a: q.aid, at: 1 }], sub: [] } }, 'test');
   env.API_.forget(me(q), '');
-  eq(web(mia, 'friends').friends.length, n - 1, 'forget of the last device');
+  ok(!JSON.stringify(env.docValue_(mia.aid, 'social')).includes(q.aid), 'forget of the last device left the old link');
 }
 
 console.log('social_test: ' + checks + ' checks passed');

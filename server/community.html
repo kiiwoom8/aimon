@@ -1,5 +1,5 @@
 <script>
-var VIEWS = ['home', 'shop', 'pvp', 'friends', 'ideas', 'community', 'settings'];   // the tabs: 내 아이몬, 상점, PvP, 친구, 아이디어, 모듈, 설정
+var VIEWS = ['home', 'shop', 'pvp', 'ideas', 'community', 'settings'];   // the tabs: 내 아이몬, 상점, PvP, 아이디어, 모듈, 설정
 var selectedView = 'home';
 var library = null, readSerial = 0, writing = false, fetching = false;
 var draftId = '', baseVersion = 0, pendingActions = {};
@@ -27,7 +27,7 @@ function selectView(view, focus) {
     window.scrollTo(0, 0);
   }
   if (view === 'community' && token && !writing) loadLibrary();
-  if (token && window.socialShow) socialShow(view);   // server/social.html: 친구 and 아이디어 read their data when opened
+  if (token && window.socialShow) socialShow(view);   // server/social.html: 아이디어 reads its data when opened
 }
 
 function requestId() {

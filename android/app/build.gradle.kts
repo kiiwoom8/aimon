@@ -1,6 +1,8 @@
 plugins { id("com.android.application") }
 
 val buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+// CI's emulator job builds only the ABI it runs on (-Paimon.abi=x86_64, android.yml); every other build has all three
+val onlyAbi: String? = providers.gradleProperty("aimon.abi").orNull
 val motionAssets = tasks.register<Sync>("stageMotionPack") {
     // Nyamo (docs/SPECIES.md 8): the pack (zlib blocks) and its clip table, written by tools/aimon_pack_species.py
     from(rootProject.file("../assets/species/nyamo/pack")) { include("nyamo-z.vtm", "nyamo.clips") }
@@ -20,7 +22,7 @@ android {
         targetSdk = 34
         versionCode = buildNumber
         versionName = "1.$buildNumber"
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        ndk { abiFilters += if (onlyAbi != null) listOf(onlyAbi) else listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { buildConfig = true }

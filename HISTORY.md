@@ -4119,6 +4119,46 @@ disappeared on pc but it's not immersive. if possible, strictly take only 1 aimo
 - Lesson: a sprite sheet can look right as a grid and still play wrong (a head that flips sides between two cells);
   ask ChatGPT to review every sheet as an animation, cell to cell, before building it.
 
+### Achievements, the first-run tour and friends removed; Android CI in parallel jobs (2026-12-04)
+
+Kim: "remove achievement system, first run tour and friends system from aimon which is unneeded" and "android build seems
+to take so long. find the fastest way of building and running on github".
+- **Removed:** achievements (`server/Engage.js`, `ACHV_`, `achvSync_` after battles, meals, module changes and renews, the
+  web page's 업적 card, the PC and phone note cards; `aimon_engage.c` deleted), the first-run tour (the page's five coach
+  marks, 설정 → 처음 안내, and the first-summon hint card on PC and phone), and friends (the 친구 tab, invite codes and
+  `#f=` links, remove and block, visits and waves, food gifts, friend notes, the visit card beside the pet with its
+  picture cache: `petpic_*` in `secretary.c`, `social_worker` in `tailmon_presence.c`, `Social.java`). The web page has
+  six tabs. The undo toast stays.
+- **Kept:** species ideas and the nickname on them; the nickname moved to a 내 닉네임 card on the 아이디어 tab (`setNick`
+  answers the ideas view). `server/Social.js` keeps only the nickname and ideas; `social` is `{nick, sub}`.
+- **Old builds and old data:** PCs update within an hour and phones within hours, so the device calls an old build polls
+  (`socialInbox`, `socialAck`, `socialWave`, `tourDone`, `achvPending`, `achvSeen`) stay in `API_` as answers with
+  nothing to show. The `achv`, `tour` and `inbox` documents and old friend fields in `social` are left where they are
+  (nothing reads them; deleting account data is the owner's call): `social` loses its friend fields the next time it is
+  written, an account deletion rewrites every other `social` that still names the deleted account (one scan of the
+  store in `socialPurge_`), and the VM's `socialSync` deletes expired invite codes. Coins already earned from
+  achievements stay in the wallets.
+- **Phone updates:** the service looks every 15 minutes; `Updater.check` reads `version.json` at most every 15 minutes
+  on an unmetered network and every 6 hours on mobile data (before: 6 hours always, so a push took up to 6 hours to
+  reach a phone on Wi-Fi). The PC already checks every hour.
+- **Android CI** (`android.yml`, docs/ANDROID.md "CI"): one serial job of about 5.5 minutes (run 74: checkout 36 s,
+  sprite checks 29 s, Gradle 65 s, emulator cold boot and tests 144 s, Play bundle 18 s, cache upload 12 s), 10 minutes
+  when a run waited for the one before it (`cancel-in-progress: false` on the whole workflow). Now four jobs: `test`
+  (sparse checkout, about 45 MB of the 650; debug and test APKs for x86_64 only, `-Paimon.abi`; the emulator boots from
+  a cached snapshot instead of a cold boot; the test step reuses the build's Gradle daemon), `release` (one Gradle run
+  for the APK and the Play bundle, both signed), `pack` (the sprite checks) side by side, then `publish`. A newer push
+  cancels the older run's build, test and pack jobs; a running publish is never cancelled (job-level concurrency).
+  Gradle's build cache is on.
+- **Checked:** the twelve offline server tests (`social_test.mjs` rewritten: nickname, ideas, the stubs, the removed web
+  calls, old friend fields dropped, the deletion scan, expired invite codes; 104 checks), `i18n_test.mjs` (2,698),
+  the PC build and `bubble-preview` with `-Werror` (MinGW.org GCC 6.3, 32 bit), the web page built with
+  `tools/build_web.py` and every inline script parsed, the workflows parsed as YAML. Not checked here: the Android build
+  (no SDK on this PC; CI builds it) and the new CI's timing (the first run after the push).
+- Lesson: a removed feature's device calls outlive it in every build that has not updated yet; keep them as empty
+  answers in `API_` and write down which builds still call them, instead of letting old clients log errors every poll.
+- Lesson: `docs/SERVER.md` carried a git conflict marker (`>>>>>>> 438f32c`) since the friends merge; check
+  `git diff --cached | grep -E '^\+(<<<<<<<|=======$|>>>>>>>)'` before every commit that followed a conflict.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4382,6 +4422,8 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 221 | 595b399 | 12-04 | Aimon | One Aimon after a sleep: a parked pet stays drawn in the dark only while the device hears the account (`parked_unheard`, `TP_EV_SUSPEND`, `TailmonService`) | Kim: "strictly take only 1 aimon on one device" |
 | 222 | e48be7f | 12-04 | Aimon | Bag clips prepared: the `parcel` category, the `bag` pose, Nyamo's sheet prompts, the packer's `CORE_HUB` | Kim: "when file transfer, add animation of wearing bag, taking down bag" |
 | 223 | This commit | 12-04 | Aimon | Nyamo's `bag` hub, `bag_on` (ChatGPT sheet) and `bag_off` (its reverse) packed; a prop is not an eye (`head_ruler.prop`); a named-clip build rewrites only those clips; the checker tests optional clips a form has | Same request; HISTORY "Names on a phone's 내 아이몬; one Aimon after a sleep; Nyamo's bag clips" |
+| 224 | This commit | 12-04 | Aimon | Achievements, the first-run tour and the hint card, and friends (visits, waves, gifts, notes, invites) removed from the server, the web page, the PC and the phone; the nickname moved to the 아이디어 tab; old device calls answer empty; old friend links cleaned on deletion | Kim: "remove achievement system, first run tour and friends system from aimon which is unneeded" |
+| 225 | This commit | 12-04 | Aimon | Android CI in four jobs (sparse checkout, x86_64-only debug build, emulator snapshot cache, release and sprite checks in parallel, publish last, older runs cancelled); the phone checks for updates every 15 min on Wi-Fi | Kim: "android build seems to take so long. find the fastest way of building and running on github" |
 
 ## 5. Lessons learned: rules not to break
 
@@ -5316,6 +5358,10 @@ last ten are all `worktree-agent-*` into `element-hints`.
   so the release moved to Ubuntu cross-compiling.
 - **`vim.ico` is committed.** CI uses it as is; regenerate with `make icon`
   after changing `tools/make_icon.c` (`394b361`, `8d7fcde`, `4114c5f`).
+- **Android CI runs in parallel jobs** (2026-12-04, docs/ANDROID.md "CI"): keep the emulator job's
+  `-Paimon.abi=x86_64` the same in its build and test steps (a different value rebuilds all three ABIs), bump the AVD
+  cache key after changing the API level, image or emulator options, and keep `publish` the only job that writes a
+  release, in its never-cancelled concurrency group.
 
 ### Server (Apps Script)
 
@@ -5334,6 +5380,9 @@ last ten are all `worktree-agent-*` into `element-hints`.
   PC; without it the deploy writes an empty list and the owner silently loses admin. The script warns.
 - **A device that leaves says so** (2026-12-02): sleep, lock, display off and phone screen off `park` her (lease given
   up at once); `wake` claims only from nobody. Never let a lease run out as the normal handoff.
+- **Retire a device call with an empty answer** (2026-12-04): a removed feature's calls keep coming from every PC and
+  phone that has not updated; keep each in `API_` answering "nothing to show" (Code.js, "removed features") rather than
+  removing it, and leave the data of the feature in place unless the owner says to delete it.
 
 ### Process (agents and vibe coding)
 
@@ -5393,6 +5442,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 |---|---|---|
 | `Alt+F` opens hints | `8f5d19c` | `Shift+F` |
 | Hotkeys are matched in the low-level hook | `fe00e2b`, `0ebf562` | `RegisterHotKey` in `vim.c` |
+| No achievements, no first-run tour or hint card, no friends (visits, gifts, invites); the nickname only names ideas | 2026-12-04 (Kim: "unneeded") | Achievements with coins, a five-step tour, friends (all 2026-12-04, earlier the same day) |
 | Outside mouse mode the pointer is hidden; the real mouse shows it for `hide_pointer` ms (2000; `hide_pointer = 0` restores); never while `Alt+T` has the touchpad on | phase 9, 2026-11-30 | Always visible |
 | A hint click puts the pointer back where it was, except in mouse mode (`click_return = 0` restores) | phase 9 | The pointer stayed on the clicked element |
 | CapsLock tap toggles mouse mode, hold is momentary | phase 1, `0bb6577` | CapsLock *state* meant mouse mode |

@@ -1676,172 +1676,6 @@ static GpBitmap *icon_for(int slot)
     return NULL;
 }
 
-// ---- the visiting friend's pet (docs/SERVER.md "Friends, visits, gifts and ideas"): her still picture from the public
-// mirror (kiiwoom8/aimon-releases, the web page's petUrls: species/<line>/art/<form>/hubs/sit@4x.png, else the source
-// repository), saved as %APPDATA%\Aimon\icons\pet-<line>-<form>.png and fetched off the UI thread like a favicon; the
-// card keeps an empty box until it is there. The line and form come from the server: only [a-z0-9_-] goes into a path or URL.
-#define PETPIC_MAX 8
-#define PETPIC_BYTES (1 << 20)
-typedef struct {
-    char line[40], form[48];
-    GpBitmap *bmp;
-    volatile LONG state;   // 0 new, 1 being fetched, 2 ready, 3 none, 4 saved by the thread (the UI thread loads it)
-} PetPic;
-static PetPic petpics[PETPIC_MAX];
-static int petpic_count;
-
-static BOOL petpic_name_ok(const char *s)
-{
-    size_t n = strlen(s), i;
-    if (n < 1 || n > 40) return FALSE;
-    for (i = 0; i < n; ++i)
-        if (!((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= '0' && s[i] <= '9') || s[i] == '_' || s[i] == '-')) return FALSE;
-    return TRUE;
-}
-
-static BOOL petpic_path(const char *line, const char *form, WCHAR *path)
-{
-    WCHAR key[100];
-    _snwprintf(key, 100, L"pet-%hs-%hs", line, form);
-    key[99] = 0;
-    return icon_path(key, path);
-}
-
-// The picture cut to the drawing (alpha above 24) and fitted into a 128-pixel square, premultiplied, owning its pixels.
-static GpBitmap *petpic_load(const WCHAR *path)
-{
-    GpBitmap *src = NULL, *out = NULL;
-    GpGraphics *g = NULL;
-    UINT w = 0, h = 0;
-    int x0, y0, x1, y1, x, y, cw, ch, side = 128, fit;
-    BitmapData data;
-    GpRect all;
-    BOOL locked = FALSE;
-
-    if (GdipCreateBitmapFromFile(path, &src) != Ok) return NULL;
-    GdipGetImageWidth((GpImage *)src, &w);
-    GdipGetImageHeight((GpImage *)src, &h);
-    if (w < 8 || h < 8 || w > 4096 || h > 4096) goto done;
-    all = (GpRect){0, 0, (INT)w, (INT)h};
-    x0 = (int)w; y0 = (int)h; x1 = y1 = -1;
-    if (GdipBitmapLockBits(src, &all, ImageLockModeRead, PixelFormat32bppARGB, &data) == Ok) {
-        locked = TRUE;
-        for (y = 0; y < (int)h; ++y) {
-            const BYTE *row = (const BYTE *)data.Scan0 + (size_t)y * (size_t)data.Stride;
-            for (x = 0; x < (int)w; ++x)
-                if (row[x * 4 + 3] > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-        }
-        GdipBitmapUnlockBits(src, &data);
-        locked = FALSE;
-    }
-    (void)locked;
-    if (x1 < 0) { x0 = 0; y0 = 0; x1 = (int)w - 1; y1 = (int)h - 1; }
-    cw = x1 - x0 + 1;
-    ch = y1 - y0 + 1;
-    if (GdipCreateBitmapFromScan0(side, side, 0, PixelFormat32bppPARGB, NULL, &out) != Ok) { out = NULL; goto done; }
-    if (GdipGetImageGraphicsContext((GpImage *)out, &g) != Ok) { GdipDisposeImage((GpImage *)out); out = NULL; goto done; }
-    GdipSetInterpolationMode(g, InterpolationModeHighQualityBicubic);
-    GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
-    fit = side - 8;   // a little air around the drawing
-    {
-        int dw = cw >= ch ? fit : MulDiv(cw, fit, ch), dh = cw >= ch ? MulDiv(ch, fit, cw) : fit;
-        GdipDrawImageRectRectI(g, (GpImage *)src, (side - dw) / 2, (side - dh) / 2, dw, dh, x0, y0, cw, ch, UnitPixel, NULL, NULL, NULL);
-    }
-done:
-    if (g) GdipDeleteGraphics(g);
-    GdipDisposeImage((GpImage *)src);
-    return out;
-}
-
-static BOOL petpic_fetch(HINTERNET net, const WCHAR *url, BYTE *data, DWORD *got)
-{
-    HINTERNET file = InternetOpenUrlW(net, url, NULL, 0, INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI, 0);
-    DWORD n = 0;
-    *got = 0;
-    if (!file) return FALSE;
-    while (*got < PETPIC_BYTES && InternetReadFile(file, data + *got, PETPIC_BYTES - *got, &n) && n) *got += n;
-    InternetCloseHandle(file);
-    return *got > 100 && data[0] == 0x89 && data[1] == 'P' && data[2] == 'N' && data[3] == 'G';
-}
-
-static DWORD WINAPI petpic_thread(LPVOID param)
-{
-    PetPic *e = (PetPic *)param;
-    static const WCHAR *const hosts[] = {L"https://raw.githubusercontent.com/kiiwoom8/aimon-releases/main/species/",
-                                         L"https://raw.githubusercontent.com/kiiwoom8/aimon/master/assets/species/"};
-    static const WCHAR *const files[] = {L"hubs/sit%404x.png", L"reference%404x.png"};
-    WCHAR url[260], path[MAX_PATH];
-    BYTE *data = (BYTE *)malloc(PETPIC_BYTES);
-    HINTERNET net;
-    DWORD got = 0, wait = 8000;
-    LONG result = 3;
-    int h, f;
-    if (data && petpic_path(e->line, e->form, path)) {
-        net = InternetOpenW(L"Aimon", INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
-        if (net) {
-            InternetSetOptionW(net, INTERNET_OPTION_CONNECT_TIMEOUT, &wait, sizeof(wait));
-            InternetSetOptionW(net, INTERNET_OPTION_RECEIVE_TIMEOUT, &wait, sizeof(wait));
-            for (h = 0; h < 2 && result != 4; ++h)
-                for (f = 0; f < 2 && result != 4; ++f) {
-                    _snwprintf(url, 260, L"%ls%hs/art/%hs/%ls", hosts[h], e->line, e->form, files[f]);
-                    url[259] = 0;
-                    if (petpic_fetch(net, url, data, &got)) {
-                        HANDLE out = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-                        if (out != INVALID_HANDLE_VALUE) {
-                            DWORD written = 0;
-                            if (WriteFile(out, data, got, &written, NULL) && written == got) result = 4;
-                            CloseHandle(out);
-                        }
-                    }
-                }
-            InternetCloseHandle(net);
-        }
-    }
-    free(data);
-    InterlockedExchange(&e->state, result);
-    return 0;
-}
-
-// The picture for a visiting pet, or NULL (the card shows an empty box): from memory, from the disk cache, or the fetch is
-// started and the card picks it up on a later frame.
-static GpBitmap *petpic_for(const char *line, const char *form)
-{
-    WCHAR path[MAX_PATH];
-    PetPic *e = NULL;
-    int i;
-    if (!petpic_name_ok(line) || !petpic_name_ok(form)) return NULL;
-    for (i = 0; i < petpic_count; ++i)
-        if (strcmp(petpics[i].line, line) == 0 && strcmp(petpics[i].form, form) == 0) { e = &petpics[i]; break; }
-    if (!e) {
-        if (petpic_count >= PETPIC_MAX) return NULL;
-        e = &petpics[petpic_count++];
-        snprintf(e->line, sizeof(e->line), "%s", line);
-        snprintf(e->form, sizeof(e->form), "%s", form);
-        e->state = 0;
-    }
-    if (e->state == 2) return e->bmp;
-    if (e->state == 4 && petpic_path(line, form, path)) {
-        e->bmp = petpic_load(path);
-        e->state = e->bmp ? 2 : 3;
-        return e->bmp;
-    }
-    if (e->state == 0) {
-        if (!petpic_path(line, form, path)) { e->state = 3; return NULL; }
-        if (GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) {
-            e->bmp = petpic_load(path);
-            e->state = e->bmp ? 2 : 3;
-            return e->bmp;
-        }
-        e->state = 1;
-        {
-            HANDLE th = CreateThread(NULL, 0, petpic_thread, e, 0, NULL);
-            if (th) CloseHandle(th);
-            else e->state = 3;
-        }
-    }
-    return NULL;
-}
-
 // The i-th listed button, two to a row; an odd last one spans the row, so both columns end together
 // (Kim 2026-12-03: "equalize width of menus of bubble chat (currently left side is longer)").
 static RECT action_rect(int i)
@@ -2436,28 +2270,23 @@ static BOOL windows_dark(void)
                          L"AppsUseLightTheme", REG_DWORD, &light, &bytes) && !light;
 }
 
-// ---- the card beside her (module `calendar`, tailmon_presence.c agenda_ui; friends, social_ui): a small card in the
+// ---- the card beside her (module `calendar`, tailmon_presence.c agenda_ui; received files, aimon_parcel.c): a small card in the
 // bubble's style. The 일정 알림 card is "10분 뒤" in the accent colour and the event's title under it, 닫기 at the right.
-// A friend's visit (kind VISIT) adds the visiting pet's picture, her owner and name, a small line and a 손 흔들기 button;
-// a note from a friend (gift, wave, new friend; kind NOTE) shows its sentence over two lines. It has its own window (never
+// A received file (kind FILE) is taller: its name, who sent it and a button that shows the folder. It has its own window (never
 // the shortcut bubble's: that one is a menu and the card must not take the keyboard), follows her while she walks, is
 // hidden while she is off screen, fades in, and goes away on a click anywhere on it (the button excepted). The minutes
 // count down in place. It closes by itself (SECRETARY_NOTE_MS / SECRETARY_NOTE_ACTION_MS, common.h): the countdown runs while
 // she and the card are on screen, stops while the pointer is over the card, and a thin accent line along the bottom edge
 // shrinks with it.
 #define NOTE_H 62            // the card's height, 96-dpi pixels (the window adds the shadow's room)
-#define NOTE_H_VISIT 100
-#define NOTE_H_NOTE 78
+#define NOTE_H_FILE 100
 #define NOTE_FADE_MS 180
 static BOOL note_motion = TRUE;
 static void make_theme(void);
 static HWND note;
 static Canvas note_canvas;
 static WCHAR note_when[24], note_title[128], note_sub[64], note_button[16];
-static int note_kind;                       // 0 the schedule card, SECRETARY_CARD_VISIT, SECRETARY_CARD_NOTE
-static char note_line[40], note_form[48];   // the visiting pet's picture
-static GpBitmap *note_pic;                  // owned by petpics
-static BOOL note_button_done;
+static int note_kind;                       // 0 the schedule card, SECRETARY_CARD_FILE
 static int note_canvas_h;
 static BOOL note_on, note_dirty, note_left, note_hover;
 static DWORD note_tick;
@@ -2470,9 +2299,9 @@ static int note_prog = -1;                  // the line's length (of 64) as last
 
 BOOL secretary_note_shown(void) { return note_on; }
 
-static int note_height(void) { return note_kind == SECRETARY_CARD_VISIT || note_kind == SECRETARY_CARD_FILE ? NOTE_H_VISIT : note_kind == SECRETARY_CARD_NOTE ? NOTE_H_NOTE : NOTE_H; }
+static int note_height(void) { return note_kind == SECRETARY_CARD_FILE ? NOTE_H_FILE : NOTE_H; }
 
-// The button of a visit card, in 96-dpi card coordinates.
+// The button of a file card, in 96-dpi card coordinates.
 static RECT note_button_rect(void) { return (RECT){ITEM_X + 6, CARD_Y + 72, ITEM_X + 6 + 100, CARD_Y + 94}; }
 
 static void note_geometry(void)
@@ -2512,37 +2341,22 @@ static void draw_note(void)
     GdipSetSolidFillColor(brush, bt->surface);
     GdipFillPath(g, (GpBrush *)brush, card);
     if (GdipCreatePen1(bt->line, pxf(bt->hc ? 2 : 1), UnitPixel, &pen) == Ok) GdipDrawPath(g, pen, card);
-    if (note_kind == SECRETARY_CARD_VISIT || note_kind == SECRETARY_CARD_FILE) {
-        BOOL file = note_kind == SECRETARY_CARD_FILE;   // a received file: the same rows without her picture
-        int tx = file ? ITEM_X + 6 : ITEM_X + 6 + 60, tw = right - 10 - tx;
+    if (note_kind == SECRETARY_CARD_FILE) {   // a received file: its name, who sent it, a button that shows the folder
+        int tx = ITEM_X + 6, tw = right - 10 - tx;
         RECT b = note_button_rect();
-        // her picture in a quiet rounded box, the pet's owner and name, "놀러 왔어요", the small line
-        if (!file) fill96(g, brush, ITEM_X + 6, CARD_Y + 10, ITEM_X + 6 + 52, CARD_Y + 10 + 52, 14, bt->surface2);
-        if (note_pic && !file) {
-            GdipSetInterpolationMode(g, InterpolationModeHighQualityBicubic);
-            GdipDrawImageRectI(g, (GpImage *)note_pic, px(ITEM_X + 6 + 2), px(CARD_Y + 10 + 2), px(48), px(48));
-        }
         text96(g, brush, font_strong, format_left, note_title, tx, CARD_Y + 8, tw, 20, bt->ink);
         text96(g, brush, font_strong, format_left, note_when, tx, CARD_Y + 28, tw, 20, bt->acc);
         text96(g, brush, font_small, format_left, note_sub, tx, CARD_Y + 48, tw, 18, bt->ink3);
         if (note_button[0]) {
-            if (note_button_done) {
-                fill96(g, brush, b.left, b.top, b.right, b.bottom, 8, bt->surface2);
-                text96(g, brush, font_small, format_center, note_button, b.left, b.top, b.right - b.left, b.bottom - b.top, bt->ink3);
-            } else {
-                fill96(g, brush, b.left, b.top, b.right, b.bottom, 8, note_hover ? bt->acc_hover : bt->acc);
-                text96(g, brush, font_small, format_center, note_button, b.left, b.top, b.right - b.left, b.bottom - b.top, bt->acc_ink);
-            }
+            fill96(g, brush, b.left, b.top, b.right, b.bottom, 8, note_hover ? bt->acc_hover : bt->acc);
+            text96(g, brush, font_small, format_center, note_button, b.left, b.top, b.right - b.left, b.bottom - b.top, bt->acc_ink);
         }
         text96_fit(g, brush, font_small, format_center, TX(T_CLOSE), right - 6 - 46, CARD_Y + 72, 46, 22, bt->ink3);   // 닫기
     } else {
         if (note_hover) fill96(g, brush, right - 6 - 46, CARD_Y + 8, right - 6, CARD_Y + 30, 8, bt->surface2);
         text96(g, brush, font_strong, format_left, note_when, ITEM_X + 6, CARD_Y + 8, 140, 22, bt->acc);
         text96_fit(g, brush, font_small, format_center, TX(T_CLOSE), right - 6 - 46, CARD_Y + 8, 46, 22, bt->ink3);   // 닫기
-        if (note_kind == SECRETARY_CARD_NOTE)
-            text96(g, brush, font_row, format_wrap, note_title, ITEM_X + 6, CARD_Y + 32, ITEM_W - 12, 40, bt->ink);
-        else
-            text96(g, brush, font_row, format_left, note_title, ITEM_X + 6, CARD_Y + 32, ITEM_W - 12, 22, bt->ink);
+        text96(g, brush, font_row, format_left, note_title, ITEM_X + 6, CARD_Y + 32, ITEM_W - 12, 22, bt->ink);
     }
     if (note_life > 0 && note_rest > 0) {   // the time left: a thin accent line along the bottom edge, shrinking from the right
         double w = (ITEM_W - 12) * (double)note_rest / note_life;
@@ -2599,7 +2413,7 @@ static void note_arm(int life_ms)
     note_prog = -1;
 }
 
-// A card for an event ("10분 뒤", its title) or a note, living life_ms; with the same text it only stays. Another card replaces it.
+// A card for an event ("10분 뒤", its title), living life_ms; with the same text it only stays. Another card replaces it.
 void secretary_note_show(const WCHAR *when, const WCHAR *title, int life_ms)
 {
     BOOL fresh;
@@ -2608,34 +2422,26 @@ void secretary_note_show(const WCHAR *when, const WCHAR *title, int life_ms)
     fresh = !note_on || note_kind != 0 || wcscmp(note_title, title) != 0;
     if (fresh) note_arm(life_ms);
     note_kind = 0;
-    note_pic = NULL;
     lstrcpynW(note_when, when, 24);
     lstrcpynW(note_title, title, 128);
     note_open(TRUE);
 }
 
-// A friend's visit or note. The same card (kind, texts, picture, button state) only stays; a changed text redraws in place.
+// A received file's card. The same card (texts) only stays; a changed text redraws in place.
 void secretary_card_show(const SecretaryCard *card)
 {
     BOOL same, fresh;
     if (!note || !pet || !card) return;
     same = note_on && note_kind == card->kind && wcscmp(note_when, card->when) == 0 && wcscmp(note_title, card->title) == 0 &&
-           wcscmp(note_sub, card->sub) == 0 && wcscmp(note_button, card->button) == 0 &&
-           note_button_done == card->button_done && strcmp(note_line, card->pic_line) == 0 && strcmp(note_form, card->pic_form) == 0;
+           wcscmp(note_sub, card->sub) == 0 && wcscmp(note_button, card->button) == 0;
     if (same) return;
     fresh = !note_on || note_kind != card->kind || wcscmp(note_title, card->title) != 0;
-    if (fresh) note_arm(card->kind == SECRETARY_CARD_VISIT || card->kind == SECRETARY_CARD_FILE ? SECRETARY_NOTE_ACTION_MS : SECRETARY_NOTE_MS);
-    if (!(note_on && note_kind == card->kind && strcmp(note_line, card->pic_line) == 0 && strcmp(note_form, card->pic_form) == 0))
-        note_pic = NULL;
+    if (fresh) note_arm(SECRETARY_NOTE_ACTION_MS);
     note_kind = card->kind;
     lstrcpynW(note_when, card->when, 24);
     lstrcpynW(note_title, card->title, 128);
     lstrcpynW(note_sub, card->sub, 64);
     lstrcpynW(note_button, card->button, 16);
-    snprintf(note_line, sizeof(note_line), "%s", card->pic_line);
-    snprintf(note_form, sizeof(note_form), "%s", card->pic_form);
-    note_button_done = card->button_done;
-    if (note_kind == SECRETARY_CARD_VISIT && !note_pic) note_pic = petpic_for(note_line, note_form);
     note_open(TRUE);
 }
 
@@ -2658,10 +2464,6 @@ static void render_note(DWORD now)
         if (note_rest <= 0) { secretary_note_hide(); return; }
         prog = (int)((long long)note_rest * 64 / (note_life > 0 ? note_life : 1));
         if (prog != note_prog) { note_prog = prog; draw_note(); }
-    }
-    if (note_kind == SECRETARY_CARD_VISIT && !note_pic && note_line[0]) {   // her picture may have landed
-        note_pic = petpic_for(note_line, note_form);
-        if (note_pic) draw_note();
     }
     note_geometry();
     if (note_at.x != was.x || note_at.y != was.y || !IsWindowVisible(note)) draw_note();   // the tail follows her
@@ -4858,20 +4660,12 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_MOUSEACTIVATE:
             return MA_NOACTIVATE;
         case WM_LBUTTONUP:
-            if ((note_kind == SECRETARY_CARD_VISIT || note_kind == SECRETARY_CARD_FILE) && note_button[0]) {   // the button waves back; the card stays
+            if (note_kind == SECRETARY_CARD_FILE && note_button[0]) {   // the button shows the file's folder
                 RECT b = note_button_rect();
                 int mx = MulDiv((int)(short)LOWORD(lp), 96, (int)dpi), my = MulDiv((int)(short)HIWORD(lp), 96, (int)dpi);
                 if (mx >= b.left && mx < b.right && my >= b.top && my < b.bottom) {
-                    if (note_kind == SECRETARY_CARD_FILE) {   // a received file: Explorer shows it in its folder, nothing opens it
-                        secretary_note_hide();
-                        parcel_open_folder();
-                        return 0;
-                    }
-                    if (!note_button_done) {
-                        note_button_done = TRUE;
-                        draw_note();
-                        tailmon_social_wave();
-                    }
+                    secretary_note_hide();   // Explorer shows the file in its folder, nothing opens it
+                    parcel_open_folder();
                     return 0;
                 }
             }

@@ -74,7 +74,6 @@ node "$ROOT/tools/relay_rules_test.mjs" 200
 "$PY" -X utf8 "$ROOT/tools/relay_test.py"
 "$PY" -X utf8 "$ROOT/tools/agenda_test.py"
 node "$ROOT/tools/battle_test.mjs"
-node "$ROOT/tools/engage_test.mjs"
 node "$ROOT/tools/social_test.mjs"
 node "$ROOT/tools/pvp_test.mjs"   # also fails when server/Species.js is out of date
 for d in server-login server; do

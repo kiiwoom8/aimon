@@ -13,7 +13,6 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.content.pm.ServiceInfo;
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
@@ -278,7 +277,6 @@ public class TailmonService extends Service {
         main.postDelayed(agendaTick, 4000);
         Reports.install(this);   // opt-in crash and frame-pacing reports: sent only while the account's reports setting is on
         main.postDelayed(reportCheck, 90000);
-        main.postDelayed(engageTick, 5000);
 
         String last = Account.cache(this).getString("doc", null);   // offline: who had her (she shows only after a reply)
         if (last != null) try { apply(new JSONObject(last), 0); } catch (Exception ignored) {}
@@ -625,13 +623,13 @@ public class TailmonService extends Service {
         }
     };
 
-    /** self-update (Updater.java): looks once an hour, downloads at most every 6 h */
+    /** self-update (Updater.java): looks every 15 minutes; Updater checks that often on Wi-Fi, every 6 h on mobile data */
     private final Runnable updateCheck = new Runnable() {
         @Override
         public void run() {
             if (destroyed) return;
             net.post(() -> Updater.check(TailmonService.this, false));
-            main.postDelayed(this, 3600_000L);
+            main.postDelayed(this, Updater.UNMETERED_MS);
         }
     };
 
@@ -1535,7 +1533,6 @@ public class TailmonService extends Service {
         public void run() {
             if (destroyed) return;
             try { agenda(); } catch (RuntimeException ignored) { /* a module never takes the pet down */ }
-            try { social(); } catch (RuntimeException ignored) { /* nor do the friends */ }
             try { parcelCards(); } catch (RuntimeException ignored) { /* nor a received file */ }
             main.postDelayed(this, 3000);
         }
@@ -1924,7 +1921,7 @@ public class TailmonService extends Service {
         }
     }
 
-    /** every 3 s (and when files arrive): one card at a time beside her, after the schedule and the friends' cards;
+    /** every 3 s (and when files arrive): one card at a time beside her, after the schedule card;
      *  while she is not shown here the waiting ones become notifications */
     private void parcelCards() {
         boolean holder = attached && present && screenOn && brain != null && brain.visible() && !typing && Account.signedIn(this);
@@ -1940,174 +1937,11 @@ public class TailmonService extends Service {
             else if (kind < 0 && !bubble.isOpen()) pcCard = null;        // read, closed, or its time ran out
             else return;
         }
-        if (pcQueue.isEmpty() || !agCard.isEmpty() || !soCard.isEmpty() || typing || bubble.isOpen() || bubble.noteShown()) return;
+        if (pcQueue.isEmpty() || !agCard.isEmpty() || typing || bubble.isOpen() || bubble.noteShown()) return;
         final Parcels.Arrival a = pcQueue.remove(0);
         pcCard = a;
-        bubble.showCard(petRect(), workArea(), 3, a.when, a.title, "", a.openable ? Tx.t("P_OPEN") : "", false,
+        bubble.showFile(petRect(), workArea(), a.when, a.title, a.openable ? Tx.t("P_OPEN") : "",
                 a.openable ? () -> parcelOpen(a) : null);
-    }
-
-    /* ------------------------------------------------------------ friends (docs/SERVER.md "Friends, visits, gifts and ideas")
-       A friend's visiting pet and notes from friends: `socialInbox` about every 30 s while this phone shows her (as the PC:
-       tailmon_presence.c social_ui), `socialWave` when the visit card's button is pressed, `socialAck` when a note card was
-       closed. One card at a time beside her; the schedule card has priority and a friend's card waits for it. Everything here
-       is the main thread except the calls, which run on `net`. */
-
-    private static final long SO_POLL_MS = 30000, SO_RETRY_MS = 300000;
-    private static final int SO_SEEN = 24;
-
-    private java.util.List<Social.Visit> soVisits = new java.util.ArrayList<>();
-    private java.util.List<Social.Note> soNotes = new java.util.ArrayList<>();
-    private long soSrvOffset;                // server now minus elapsedRealtime at the last read; 0: nothing read
-    private long soDue;                      // elapsedRealtime
-    private boolean soBusy, soWas;
-    private String soWave = "", soAck = "";  // a visit id to wave at, a note id to acknowledge (cleared once sent)
-    private String soCard = "";              // the id of the card on screen ("" none)
-    private boolean soCardNote, soWaved;
-    private final String[] soSeen = new String[SO_SEEN];   // visit and note ids already closed here
-    private int soSeenN;
-
-    private boolean soIsSeen(String id) {
-        for (String k : soSeen) if (id.equals(k)) return true;
-        return false;
-    }
-
-    private void soMark(String id) {
-        soSeen[soSeenN] = id;
-        soSeenN = (soSeenN + 1) % SO_SEEN;
-    }
-
-    /** a friend's visit is waiting for the card (a visit goes before the other notes; the schedule card before both) */
-    private boolean soVisitWaiting() {
-        if (soSrvOffset == 0) return false;
-        long srvNow = SystemClock.elapsedRealtime() + soSrvOffset;
-        for (Social.Visit x : soVisits) if (x.until > srvNow && !soIsSeen(x.id)) return true;
-        return false;
-    }
-
-    private void social() {
-        boolean holder = attached && present && screenOn && brain != null && brain.visible() && !typing && Account.signedIn(this);
-        long now = SystemClock.elapsedRealtime();
-
-        if (!holder) {   // she left this screen (the card went with her: it was not read, it comes back)
-            soWas = false;
-            if (!soCard.isEmpty()) { bubble.hideNote(); soCard = ""; }
-            return;
-        }
-        if (!soCard.isEmpty()) {
-            int kind = bubble.cardKind();
-            if (kind == 0) {   // the schedule card took her place: this one comes back later
-                soCard = "";
-            } else if (kind < 0 && !bubble.isOpen()) {   // the owner closed it
-                soMark(soCard);
-                if (soCardNote) { soAck = soCard; soDue = 0; }
-                soCard = "";
-            }
-        }
-        if (!soWas) { soWas = true; soDue = 0; }   // she just arrived here
-        if (!soBusy && (!soWave.isEmpty() || !soAck.isEmpty() || now >= soDue)) {
-            soBusy = true;
-            final String wave = soWave, ack = soAck;
-            net.post(() -> {
-                java.util.List<Social.Visit> visits = null;
-                java.util.List<Social.Note> notes = null;
-                long srv = 0;
-                try {
-                    Account.Id id = Account.ensure(this);
-                    if (!wave.isEmpty()) {
-                        try { Account.request(this, id, "socialWave", new JSONArray().put(wave), 30000); }
-                        catch (java.io.IOException ignored) { /* the visit ended, or it was answered already */ }
-                    }
-                    if (!ack.isEmpty()) {
-                        try { Account.request(this, id, "socialAck", new JSONArray().put(ack), 30000); }
-                        catch (java.io.IOException ignored) { /* the note is gone */ }
-                    }
-                    JSONObject v = Account.request(this, id, "socialInbox", new JSONArray(), 30000);
-                    srv = v.optLong("now");
-                    visits = new java.util.ArrayList<>();
-                    notes = new java.util.ArrayList<>();
-                    org.json.JSONArray a = v.optJSONArray("visits");
-                    for (int i = 0; a != null && i < a.length() && i < 3; i++) {
-                        JSONObject o = a.getJSONObject(i);
-                        Social.Visit x = new Social.Visit();
-                        x.id = o.optString("id");
-                        x.nick = o.optString("nick");
-                        x.pet = o.optString("pet");
-                        x.line = o.optString("line");
-                        x.form = o.optString("form");
-                        x.level = o.optInt("level");
-                        x.until = o.optLong("until");
-                        x.wave = o.optInt("wave", 0) != 0;
-                        if (!x.id.isEmpty() && x.until > 0) visits.add(x);
-                    }
-                    a = v.optJSONArray("notes");
-                    for (int i = 0; a != null && i < a.length() && i < 3; i++) {
-                        JSONObject o = a.getJSONObject(i);
-                        Social.Note x = new Social.Note();
-                        x.id = o.optString("id");
-                        x.text = o.optString("text");
-                        if (!x.id.isEmpty() && !x.text.isEmpty()) notes.add(x);
-                    }
-                } catch (Exception ignored) { /* the next try is later: an old server has no friends */ }
-                final java.util.List<Social.Visit> gotVisits = visits;
-                final java.util.List<Social.Note> gotNotes = notes;
-                final long srvNow = srv;
-                main.post(() -> {
-                    soBusy = false;
-                    if (destroyed) return;
-                    long t = SystemClock.elapsedRealtime();
-                    if (gotVisits == null || srvNow == 0) { soDue = t + SO_RETRY_MS; return; }
-                    soDue = t + SO_POLL_MS;
-                    soVisits = gotVisits;
-                    soNotes = gotNotes;
-                    soSrvOffset = srvNow - t;
-                    if (wave.equals(soWave)) soWave = "";
-                    if (ack.equals(soAck)) soAck = "";
-                });
-            });
-        }
-        if (soSrvOffset == 0) return;   // nothing read yet
-        long srvNow = SystemClock.elapsedRealtime() + soSrvOffset;
-
-        if (!soCard.isEmpty() && !soCardNote) {   // a visit card: its minutes count down in place; it goes when the visit is over
-            Social.Visit cur = null;
-            for (Social.Visit x : soVisits) if (x.id.equals(soCard)) cur = x;
-            if (cur == null || cur.until <= srvNow) {
-                bubble.hideNote();
-                soMark(soCard);
-                soCard = "";
-            } else {
-                long mins = (cur.until - srvNow + 59999) / 60000;
-                bubble.showCard(petRect(), workArea(), 1, Social.visitWhen(), Social.visitTitle(cur.nick, cur.pet),
-                        Social.visitSub(cur.level, mins), soWaved || cur.wave ? Social.waved() : Social.wave(), soWaved || cur.wave, null);
-            }
-        }
-        if (!soCard.isEmpty() || !agCard.isEmpty() || typing || bubble.isOpen() || bubble.noteShown()) return;   // another card is on screen
-        for (Social.Visit x : soVisits) {
-            if (x.until <= srvNow || soIsSeen(x.id)) continue;
-            long mins = (x.until - srvNow + 59999) / 60000;
-            soCard = x.id;
-            soCardNote = false;
-            soWaved = x.wave;
-            final String vid = x.id;
-            bubble.showCard(petRect(), workArea(), 1, Social.visitWhen(), Social.visitTitle(x.nick, x.pet),
-                    Social.visitSub(x.level, mins), x.wave ? Social.waved() : Social.wave(), x.wave, () -> {
-                        soWaved = true;
-                        soWave = vid;   // the server tells her owner; the card's button is already quiet
-                        soDue = 0;
-                    });
-            Bitmap have = Social.cached(x.line, x.form);
-            if (have != null) bubble.setCardPicture(have);
-            else Social.load(this, x.line, x.form, pic -> { if (vid.equals(soCard)) bubble.setCardPicture(pic); });
-            return;
-        }
-        for (Social.Note x : soNotes) {
-            if (soIsSeen(x.id)) continue;
-            soCard = x.id;
-            soCardNote = true;
-            bubble.showCard(petRect(), workArea(), 2, Social.noteWhen(), x.text, "", "", false, null);
-            return;
-        }
     }
 
     private Rect petRect() { return new Rect(lp.x, lp.y, lp.x + brain.width(), lp.y + brain.height()); }
@@ -2231,93 +2065,6 @@ public class TailmonService extends Service {
     }
 
     /* ------------------------------------------------------------ notification */
-
-    /* ------------------------------------------------------------ the first-summon hint and the achievement cards
-       (docs/SERVER.md "Achievements and the first-run tour"; the PC does the same in aimon_engage.c)
-       The server decides what was earned and whether the hint was shown: achvPending lists new achievements. This only asks
-       and shows the cards beside her (the 일정 알림 card: PetBubble.showNote). */
-
-    private static final long ENGAGE_BEAT_MS = 1000, ACHV_POLL_MS = 45000, HINT_DELAY_MS = 6000;
-    private long engSeen, engAchvNext;
-    private boolean engTourAsked, engTourBusy, engAchvBusy;
-    private String engDevice = "";
-    private final java.util.ArrayList<String[]> engNotes = new java.util.ArrayList<>();
-
-    private void queueNote(String when, String text) {
-        if (engNotes.size() < 6) engNotes.add(new String[]{when, text});
-    }
-
-    /** once a second: the hint, the achievements and one card at a time */
-    private final Runnable engageTick = new Runnable() {
-        @Override
-        public void run() {
-            if (destroyed) return;
-            try { engage(); } catch (RuntimeException ignored) { /* never takes the pet down */ }
-            main.postDelayed(this, ENGAGE_BEAT_MS);
-        }
-    };
-
-    private void engage() {
-        long now = SystemClock.elapsedRealtime();
-        String dev = Account.device(this);
-        if (!dev.equals(engDevice)) {   // another sign-in: the hint is asked again for that account
-            engDevice = dev;
-            engTourAsked = engTourBusy = engAchvBusy = false;
-            engSeen = 0;
-            engNotes.clear();
-            engAchvNext = now;
-        }
-        boolean onScreen = attached && present && screenOn && brain != null && brain.visible();
-        if (!Account.signedIn(this) || !onScreen) { engSeen = 0; return; }
-        if (engSeen == 0) engSeen = now;
-        if (!engTourAsked && !engTourBusy && now - engSeen >= HINT_DELAY_MS) {   // asked once she has been on screen a few seconds
-            engTourBusy = true;
-            net.post(() -> {
-                JSONObject v = null;
-                try { v = Account.request(this, Account.ensure(this), "get", new JSONArray().put("tour"), 30000); } catch (Exception ignored) {}
-                final JSONObject got = v;
-                main.post(() -> {
-                    engTourBusy = false;
-                    if (destroyed || got == null) return;   // asked again at the next beat
-                    engTourAsked = true;
-                    JSONObject val = got.optJSONObject("value");
-                    if ((val == null ? got : val).optLong("hint", 0) > 0) return;   // already shown on some device of this account
-                    queueNote(Tx.t("F_HINT_WHEN"), Tx.t("F_HINT_TEXT"));
-                    net.post(() -> { try { Account.request(this, Account.ensure(this), "tourDone", new JSONArray().put("hint"), 30000); } catch (Exception ignored) {} });
-                });
-            });
-        }
-        if (!engAchvBusy && engTourAsked && now >= engAchvNext) {   // the device that holds her shows what was earned
-            engAchvBusy = true;
-            engAchvNext = now + ACHV_POLL_MS;
-            net.post(() -> {
-                JSONObject v = null;
-                try { v = Account.request(this, Account.ensure(this), "achvPending", new JSONArray(), 30000); } catch (Exception ignored) {}
-                final JSONObject got = v;
-                main.post(() -> {
-                    engAchvBusy = false;
-                    if (destroyed || got == null) return;
-                    JSONArray items = got.optJSONArray("items");
-                    if (items == null || items.length() == 0) return;
-                    JSONArray ids = new JSONArray();
-                    for (int i = 0; i < items.length() && i < 3; i++) {
-                        JSONObject it = items.optJSONObject(i);
-                        if (it == null) continue;
-                        String name = it.optString("name", "");
-                        if (!name.isEmpty()) queueNote(Tx.t("F_ACHV_WHEN", it.optInt("coins", 0)), name);
-                        ids.put(it.optString("id", ""));
-                    }
-                    net.post(() -> { try { Account.request(this, Account.ensure(this), "achvSeen", new JSONArray().put(ids), 30000); } catch (Exception ignored) {} });
-                });
-            });
-        }
-        // one card at a time, beside her, when no other card is up and the bubble is closed (it is a menu)
-        // (the card closes itself: PetBubble.NOTE_MS, by touch or time)
-        if (!engNotes.isEmpty() && agCard.isEmpty() && !soVisitWaiting() && !typing && !bubble.isOpen() && !bubble.noteShown()) {
-            String[] n = engNotes.remove(0);
-            bubble.showNote(petRect(), workArea(), n[0], n[1], PetBubble.NOTE_MS);
-        }
-    }
 
     private Notification notification() {
         boolean mine = doc != null && me.equals(doc.optString("owner"));   // the line says where she is

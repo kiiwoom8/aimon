@@ -98,9 +98,7 @@ Apps Script answers the POST with a redirect to `script.googleusercontent.com`; 
 | `backupDump`, `backupRestore`, `opsStatus` | ts, ..., sig | the VM's signed backup, restore and status calls (section Operations) |
 | `feed` | id? | a meal for pet id (empty = the active one): `{fed, text, recovered, food, pet, aimons}`; costs one 밥 of the stock |
 | `battle` | id?, req, claims? | a PvP battle for pet id against a sparring partner: `{result, won, rating, ratingDelta, coins, degenerated, text, pet, pvp}`; `req` a new id of 8-64 of `A-Z a-z 0-9 _ -` per battle (a repeat is answered from the stored battle, never fought again); `claims` must be empty |
-| `socialInbox` | | `{now, visits, notes}`: what friends left for this account (visits to show beside the pet, gift and wave notes; section "Friends, visits, gifts and ideas") |
-| `socialWave` | visit id | the host waves back at a visiting pet: `{waved, visits, notes, now}` |
-| `socialAck` | note id | closes a note card: `{visits, notes, now}` |
+| `socialInbox`, `socialWave`, `socialAck`, `achvPending`, `achvSeen`, `tourDone` | | stubs for old PC and phone builds: an empty answer (section "Species ideas", Removed features) |
 | `socialSync` | ts, sig | the VM's signed list of live idea ids, so it can delete the pictures of removed ones |
 | `grant` | email, coins, exp, note, ts, sig | `{coins, exp}`; no key: signed by the owner (support, tests; section Shop) |
 
@@ -123,11 +121,7 @@ reads it from the long poll for its bubble's 화면 녹화 (record, record_mode,
 k = submenu; the PC publishes its private command menu as it is when it changes and every 10 minutes); `c-<kind>-<id>` (a web
 command for that device: `{item, at, n}`; the device runs it from its long poll, never from the first read after a
 start, and only when the item is in its menu and enabled). `stats` changes only through `allocate` and the shop's
-<<<<<<< HEAD
-respec, `pvp` only on the server; `wallet`, `ledger`, `inventory`, `catalog`, `aimons`, `reports`, `achv` and `tour` are written by the server only
-=======
-respec, `pvp` only on the server; `wallet`, `ledger`, `inventory`, `catalog`, `aimons`, `reports`, `social` and `inbox` are written by the server only
->>>>>>> 438f32c (Friends, visits, gifts and community ideas: server and VM)
+respec, `pvp` only on the server; `wallet`, `ledger`, `inventory`, `catalog`, `aimons`, `reports` and `social` are written by the server only (`achv`, `tour` and `inbox` are refused the same way but nothing writes them any more)
 (`buy`, `shop`, `grant`, `select`, the admin's `adminSet` / `adminAdd`, the web page's `setReports`): `put` refuses all of them, and devices read
 them with `get` or hear of them in `wait`.
 
@@ -240,11 +234,10 @@ keys are written, so a key no PC wrote yet stays each PC's own), `slots` (-> `{s
 one by one, only the given keys are written into `pet`, the PCs' own keys stay; `size` is refused, each device keeps its
 own), `aimons` (the account's Aimons), `select` (id),
 `adminSet` (id, form) and `name` (id, name), `adminAdd` (line, form, name) for an admin, `setReports` (0/1) and `reportsAsked`,
-`exportData`, `deleteAccount` (phrase), `adminOps` for an admin (section Operations), `logout`; the social calls `friends`, `setNick`, `friendInvite`, `friendJoin`,
-`friendRemove`, `friendBlock`, `friendUnblock`, `visitSend`, `visitWave`, `noteAck`, `giftSend`, `ideaList`, `ideaCreate`, `ideaFinish`, `ideaReport`, `ideaDelete` and, for an admin,
-`ideaAdmin` and `ideaReview` (section "Friends, visits, gifts and ideas"). `status` also gives `slotsSeq`, `modules`, the
+`exportData`, `deleteAccount` (phrase), `adminOps` for an admin (section Operations), `logout`; the species-idea calls `setNick`, `ideaList`, `ideaCreate`, `ideaFinish`, `ideaReport`, `ideaDelete` and, for an admin,
+`ideaAdmin` and `ideaReview` (section "Species ideas"). `status` also gives `slotsSeq`, `modules`, the
 document with the defaults filled in, `petSettings` (`{roam, play, sound, accent, tsize}` of `pet` with the defaults), and `aimon`, the active pet.
-The page has seven tabs (2026-12-04): 내 아이몬 (`home`), 상점 (`shop`), PvP (`pvp`), 친구 (`friends`), 아이디어 (`ideas`; both are `server/social.html`, section "Friends, visits, gifts and ideas"), 모듈 (`community`), 설정 (`settings`);
+The page has six tabs: 내 아이몬 (`home`), 상점 (`shop`), PvP (`pvp`), 아이디어 (`ideas`; `server/social.html`, section "Species ideas"), 모듈 (`community`), 설정 (`settings`);
 `#p=<tab>` opens one, so `#c=<code>&p=shop` opens the shop (the PC's 아이몬 계정 -> 상점). The Android app shows this page as its only screen (docs/ANDROID.md) and adds 설정 -> 이 폰 through its AimonApp bridge.
 The page shows what the device it runs on can use (Kim 2026-12-03: "on mobile, disable pc options on the aimon web and vice
 versa"; `PHONE`: the app, else the browser's client hints, else its user agent): on a phone no PC menus (설정 → 내 기기), no
@@ -254,15 +247,12 @@ drawing and centred in their squares (`fitPet`, a canvas; the selection ring is 
 level gives 3 stat points (힘 str, 민첩 agi, 지능 int, 체력 vit); power = 10 x level + 3 str + 2 agi + 2 int + 3 vit.
 PvP shows a rating (1000) and record; matches are the next step (docs/ROADMAP.md if present).
 
-**Undo, 업적 and the first-run tour (2026-12-04).** A reversible change shows a toast for 6 s with 되돌리기 (`sayUndo`,
+**Undo (2026-12-04).** A reversible change shows a toast for 6 s with 되돌리기 (`sayUndo`,
 a polite live region; the button follows the tabs in the tab order and Ctrl+Z / Cmd+Z outside a text field presses it): a
 바로가기 added, edited, deleted, pinned or moved (restored through `setSlots` with the `baseSeq` the page holds), a module or pet
 switch, select or hotkey (`setModules` / `setPet` with the previous value), 자동 실행, and a device menu item that was checked
-(the same command once more). A purchase, an account deletion and a battle keep their confirm step and have no undo. The home
-tab has the 업적 list
-(text and icon glyphs, earned ones with their day, 새로 while no device has shown one); 설정 has 처음 안내 (replays the tour). The tour (5 coach marks, one per tab, skippable with Esc or 건너뛰기) starts the first time an
-account opens the page, after any dialog is answered, and writes `tourDone('web')` when it ends. Every new string of these
-features is in the `T` table at the top of the page's script. `scAdopt` and `scSend` now set `sc.known`, so a saved list is
+(the same command once more). A purchase, an account deletion and a battle keep their confirm step and have no undo.
+Every new string of the page's features is in the `T` table at the top of its script. `scAdopt` and `scSend` set `sc.known`, so a saved list is
 not reloaded in a loop until the next status.
 
 ### Relay (since 2026-12-03)
@@ -568,91 +558,54 @@ API, health outage and recovery, restore dry run and apply with the pre-restore 
 `tools/server_test.py` (reports, export, deletion with a throwaway account, a forged backup refused, a signed dump when
 `backup-secret` is on the PC). `deploy_server.sh` runs the first two.
 
-## Friends, visits, gifts and ideas (since 2026-12-04)
+## Species ideas (since 2026-12-04)
 
-Kim 2026-12-04: "implement all" for the social ideas. Code: `server/Social.js` (one scope with `Code.js`, `Pvp.js`, `Ops.js`),
-`web/social.py` (the VM, pictures only), the web page's 친구 and 아이디어 tabs, and the card beside the pet on the PC
-(`secretary.c`, `tailmon_presence.c`) and the phone (`PetBubble.java`, `TailmonService.java`). **The server
-decides everything that crosses accounts**: a client names a friend by an opaque `fid` (a hash that differs for each viewer, never an
-account id or an address) and never sends an amount, a pet, a level or a time. Every sentence a user sees is in `SOCIAL_TEXT_`
-(`Social.js`), `SOCIAL_STRINGS` (`web.html`), `Social.java` and `SO_TEXT` of `tailmon_presence.c`, one table per file.
+Code: `server/Social.js` (one scope with `Code.js`, `Pvp.js`, `Ops.js`), `web/social.py` (the VM, pictures only) and the web page's
+아이디어 tab (`server/social.html`). The server decides everything that crosses accounts; a client never sends an amount, a pet or a
+time. Every sentence a user sees is in `SOCIAL_TEXT_` (`Social.js`) or `SOCIAL_STRINGS` (`web.html`).
+
+Friends, visits, gifts, achievements and the first-run tour were built on 2026-12-04 and removed the same day (Kim found them
+unneeded). What is left of the social part is the nickname and the ideas.
 
 ### The card beside the pet (PC and phone)
 
-**Every card closes by itself** (Kim 2026-12-04: "when achievement alert or other alert appears, it never closes until i click 닫기.
-set time limit so after that close automatically"): a note (achievement, hint, a friend's note) after 8 s, a card with an action
-button (a friend's visit with 손 흔들기, the 일정 알림 schedule card) after 20 s (PC `SECRETARY_NOTE_MS` /
+Two cards exist: the 일정 알림 schedule card and the received-file (parcel) card (section "Parcels"; PC
+`SECRETARY_CARD_FILE` in `secretary.c`, phone `PetBubble.showFile`). **Every card closes by itself** (Kim 2026-12-04: "set time limit so
+after that close automatically"): a note after 8 s, a card with a button after 20 s (PC `SECRETARY_NOTE_MS` /
 `SECRETARY_NOTE_ACTION_MS` in `common.h`, phone `PetBubble.NOTE_MS` / `NOTE_ACTION_MS`). The countdown runs while she and the card are
 on screen and stops while the pointer is over the card (PC); a touch of the card starts it again (phone). A thin accent line along the
-card's bottom edge shrinks with the time left. Closing by time is closing by 닫기: the card is gone, so `social_ui` / `social()` mark the
-visit seen and send `socialAck` for a note, the schedule card is not shown again for that event, and the next waiting card shows.
-The page's 친구 tab closes a friend's note after 8 s on screen the same way (its 닫기 button is pressed; paused while the pointer or
-focus is on the note or the tab is hidden); a visit there has its 손 흔들기 button and stays until it ends.
+card's bottom edge shrinks with the time left. Closing by time is closing by 닫기: the schedule card is not shown again for that event,
+and the next waiting card shows. A tap anywhere else on a card closes it. The cards use the one note window and never overlap: the
+schedule card goes first and replaces whatever is up, a file card waits while any card is up.
 
-The device that holds her asks `socialInbox` (`{now, visits, notes}`) about every 30 s (5 minutes after a failure, so an old server
-only costs one call; PC: `social_worker` and `social_ui` in `tailmon_presence.c`; phone: `TailmonService.social()`). A visit card is
-the bubble's note card (`secretary.c` `draw_note` kind `SECRETARY_CARD_VISIT`, `PetBubble.showCard`) with the visiting pet's **still
-picture** in a box, "<닉네임>의 <이름>", "놀러 왔어요", "Lv. N · M분 더 있어요" (counted down in place) and a 손 흔들기 button; the button
-calls `socialWave` (the visitor's owner gets a note, once per visit) and turns quiet. The picture is the public mirror's
-`species/<line>/art/<form>/hubs/sit@4x.png` (the web page's `petUrls`; the source repository's `reference@4x.png` is the fallback),
-saved as `pet-<line>-<form>.png` in the PC's `icons` folder and as `petpics/<line>-<form>.png` on the phone, fetched off the UI
-thread; the line and form from the server pass `[a-z0-9_-]` before they reach a path or an address. It is not a second live pet. A
-note card (a gift, a wave, a new friend) shows the server's sentence over two lines; closing it sends `socialAck`. A tap anywhere
-else on a card closes it; a closed visit is not shown again here. All the cards (schedule, friend's visit, hint and achievement notes) use the one note window and never overlap: the schedule card goes first and replaces whatever is up, a waiting visit goes before the hint and achievement notes (`tailmon_social_visit_waiting`, `soVisitWaiting()`), and a note waits while any card is up.
+### Nickname and privacy
 
-### Privacy rules
+- `setNick(nick)` (2-12 characters, `@` refused so an address cannot be typed in) answers the ideas view (the same shape as
+  `ideaList`). The page sets it in the small 내 닉네임 card at the top of the 아이디어 tab. It only names the account's ideas; an
+  idea shows under it (or 익명). Another account never sees an email address, an account id or a key.
+- `social` (server only): `{nick, sub: [ms]}`; `sub` is the idea submissions of the last 7 days. Fields an older account's document
+  still carries (friends, blocks, invites, counters) are never read and are dropped the next time the document is written.
+- `sg:<id>`: one idea `{id, by, nick, name, desc, temper, n, st, ready, at, rev?, rep}` (`st` pending / approved / rejected;
+  `rep` = 10-hex hashes of the accounts that reported it). It is in the VM's backups.
+- A deleted account leaves its ideas (`socialPurge_`, called by `deleteAccount` and by the last device's `forget`) and rewrites any
+  other account's `social` that still names it; the VM drops the pictures at its next sync. `socialSync_` (the VM's sync) also
+  deletes expired `si:` invite-code properties left from the removed friends system.
+- `exportData` leaves out the raw `social` document and lists `social` as `{nick}` and `ideas` (its own submissions with day-long links
+  to their pictures); `web/privacy.html` says what is stored. `get` and `wait` never hand out `social`, and `put` refuses `social`,
+  `achv`, `tour` and `inbox` like the shop's documents.
 
-- Another account never sees an email address. A friend sees the **nickname** the user picked (2-12 characters, `@` refused so an
-  address cannot be typed in), their active pet's **name, form and level**, and whether any of their devices is online.
-- **No search for people.** Friends join only by a one-time invite code or link; either side can remove or block. A block is never
-  revealed: an invite of someone who blocked you (or that you blocked) answers like a dead code.
-- A deleted account leaves its friends' lists, its invites and its ideas (`socialPurge_`, called by `deleteAccount` and by the last
-  device's `forget`); the VM drops the pictures at its next sync.
-- `exportData` leaves out the raw `social` and `inbox` documents (they name other accounts) and lists a `social` summary (nickname, friends' nicknames and pet names, counts) and `ideas` (its own submissions with
-  day-long links to their pictures); `web/privacy.html` says what is stored. `get` and `wait` never hand out `social` (it names other
-  accounts), and `put` refuses `social` and `inbox` like the shop's documents.
+### Removed features, old clients
 
-### Documents and properties
+Old PC and phone builds still poll removed device calls; the server answers them with empty results so they stay quiet:
+`socialInbox` -> `{now, visits: [], notes: []}`, `socialAck` -> `{visits: [], notes: [], now}`, `socialWave` -> `{waved: false, ...}`,
+`tourDone` -> `{web: 1, hint: 1}`, `achvPending` -> `{items: [], more: 0}`, `achvSeen` -> `{pending: []}`. These page calls are gone: `friends`,
+`friendInvite`, `friendJoin`, `friendRemove`, `friendBlock`, `friendUnblock`, `visitSend`, `visitWave`, `noteAck`, `giftSend`, `tourDone`
+and `achvSeen` (the normal `not_found: no function ...` answer), and `status` has no `engage` field. `achv`, `tour` and
+`inbox` stay in `SERVER_DOCS_` (so `put` refuses them) but nothing writes them. 집중 (focus sessions) was removed earlier the same
+day: `focusStart`, `focusStop` and `focusDone` are gone, `petKeep_` drops a `focus` key an old PC still puts, and a stored `focus`
+document is never read.
 
-- `social` (server only): `{nick, friends: [{a, at}], blocked: [{a, nick}], inv: [[key, exp]], vday, vn, gday, gn, sub: [ms], reqs, log}`.
-  `vn` and `gn` count the Korea day's visits and gifted food; `sub` the idea submissions of the last 7 days; `reqs` the last gift request
-  ids; `log` the last 8 item changes (`gift-out`, `gift-in`).
-- `inbox` (server only; devices read it with `socialInbox`): `{visits: [{id, fid, nick, pet, line, form, stage, level, at, until, wave}],
-  notes: [{id, kind: friend | wave | gift, nick, text, at, n?}]}`: at most 6 visits (expired ones dropped on read) and 8 notes (7 days).
-- `si:<sha256(code)>` `{a, exp}`: one invite. `sg:<id>`: one idea `{id, by, nick, name, desc, temper, n, st, ready, at, rev?, rep}`
-  (`st` pending / approved / rejected; `rep` = 10-hex hashes of the accounts that reported it). Both are in the VM's backups.
-
-### Friends
-
-- `setNick(nick)` first: a nickname is needed to invite, join or submit under a name. `friendInvite` -> `{code: "ABCD-EFGH-JKMN",
-  exp}`: 12 characters of a 30-letter alphabet without look-alikes, valid 48 hours, **once**, at most 3 unused at a time; the page
-  shows it with a link `<page>#f=<code>` that asks to confirm. `friendJoin(code)` makes the friendship on both sides (20 friends at
-  most each), deletes the code and leaves the inviter a note. Rate limits `friendinvite`, `friendjoin` (a code cannot be guessed:
-  12 characters, 6 tries a minute).
-- `friends` -> `{nick, friends: [{fid, nick, pet: {name, line, form, formName, stage, level}, online, since}], blocked, invites: [{exp}],
-  visitsLeft, giftsLeft, food, foodMax, pet, visits, notes}`. `friendRemove(fid)` removes both sides (and the visits between them);
-  `friendBlock(fid)` does that and adds the account to the blocker's list (30 at most); `friendUnblock(fid)`.
-
-### Visits (놀러 보내기)
-
-`visitSend(fid)`: the sender's **active pet** (an egg cannot go) visits for **10 minutes**, at most **3 a day** (Korea day), one at a
-time per friend, at most 6 visitors at once in the host's inbox. The host's devices show a card beside their pet: "<닉네임>의 <이름>이(가) 놀러
-왔어요" with the visitor's still picture (the public mirror's `species/<line>/art/<form>/hubs/sit@4x.png`, as the web page's `petUrls`:
-`tools/mirror_release.sh pictures`) and 손 흔들기. It is not a second live pet: it is a card and a picture. Only the device that holds the
-pet shows it (the PC polls `socialInbox` every 30 s, the phone the same; `visits` have `until`, so a missed poll costs nothing).
-`visitWave` / `socialWave(id)` marks the visit waved once and leaves the visitor's owner a note card "<닉네임>이(가) 손을 흔들었어요".
-`noteAck` / `socialAck` closes a note.
-
-### Gifts of food (밥 선물)
-
-`giftSend(fid, n, req)`: 1-3 food (`n`) from the sender's `inventory` to a friend's, **at most 3 a day over all friends**, only within the
-receiver's cap (`PVP_.FOOD_MAX` = 20: a gift is cut to what fits and the sender pays only for that; a full receiver refuses it).
-`req` (8-64 of `A-Z a-z 0-9 _ -`) makes a retry the same gift. Both inventories change through `commit_` under the script lock, the
-sender first (a failure between loses food, never makes it), the receiver gets a note card "<닉네임>이(가) 밥을 보냈어요 (n개)", and
-both `social` documents log it. **No coin ever moves between accounts** (anti-laundering): there is no coin gift, the coin ledger and
-wallet are not touched, and `tools/social_test.mjs` checks that a gift leaves both unchanged.
-
-### Community species ideas (커뮤니티 아이디어)
+### Ideas (커뮤니티 아이디어)
 
 A signed-in user submits a species idea on the web page: name (24), description (300), temperament (40, optional), up to 3 reference
 pictures (PNG or JPEG, **1 MB each**). Nothing here becomes a playable pet: Kim may later turn one into a real species with ChatGPT
@@ -683,16 +636,15 @@ art, and the page says so.
 
 ### Limits (anti-abuse)
 
-`rateLimit_` kinds (`PVP_.LIMITS`): `social` 30 a minute (12 per device; the devices' polls), `socialset`, `friendinvite`, `friendjoin`,
-`visit` 3 a minute and 12 an hour, `wave`, `gift` 3 a minute and 12 an hour, `idea`, `ideareport`. The durable caps are in the
-documents: visits and gifts a Korea day, ideas a week. Errors are Korean (`busy:` for limits, `invalid_argument:` for the rest).
+`rateLimit_` kinds (`PVP_.LIMITS`) that remain: `battle`, `feed`, `coins`, `buy`, `socialset` (the nickname), `idea`, `ideareport` and
+`parcel`. The durable cap is in the document: ideas a week. Errors are Korean (`busy:` for limits, `invalid_argument:` for the rest).
 
 ### Tests
 
-`tools/social_test.mjs` (the real server code in memory, every file of `server/` loaded: nicknames, invites (once, 48 hours, three,
-own), friends, privacy (no address, account id or key reaches another account), remove and block, visits, waves, gifts (caps, retries,
-no coins), ideas (limits, review, reports, deletion, tickets), export and deletion), `tools/social_vm_test.py` (the VM program over real
-HTTP: tickets, PNG and JPEG cleaning, refusals, caps, signed reads, the sync). The other offline tests load `Social.js` too.
+`tools/social_test.mjs` (the real server code in memory, every file of `server/` loaded: the nickname, ideas (limits, review, reports,
+deletion, tickets), the stubs for old clients, the cleanup of legacy friend fields, export and deletion), `tools/social_vm_test.py`
+(the VM program over real HTTP: tickets, PNG and JPEG cleaning, refusals, caps, signed reads, the sync). The other offline tests load
+`Social.js` too.
 
 ## Battles, degeneration and food (since 2026-12-04)
 
@@ -728,36 +680,6 @@ out of date) because Apps Script cannot read the repository.
   and coins, no negative) runs before a purchase, a coin conversion or a battle; a failure refuses with "코인 기록을 확인하고
   있어요" and moves no coins. Errors are Korean, kinds `busy:` (limits) and `invalid_argument:`.
 
-## Achievements and the first-run tour (since 2026-12-04)
-
-`server/Engage.js` (one scope with `Code.js` and `Pvp.js`; `tools/engage_test.mjs` is the offline test and loads every server
-file). The server decides every number; no call carries an amount, a time or a count.
-- **집중 (focus sessions) was removed on 2026-12-04** (Kim: "remove 집중 from aimon entirely"). Gone: `focusStart`, `focusStop`
-  and `focusDone` (device and page API: an old client gets the normal `not_found: no function ...` answer), the `focus` pet
-  setting, the `focus` document, `rateLimit_` kind `focus` and `status.engage.focus`. A PC from before that still puts the `pet`
-  document with `focus`: `petKeep_` drops the key, the put succeeds. A stored `focus` document is simply never read.
-- **Achievements.** `ACHV_` in `Engage.js` (14: first hatch, first evolution, Lv. 5 / 10, first battle, first win, 10 and 50
-  battles, first meal, 30 meals, back from degeneration, first
-  module (일정 알림 or 날씨 기분), first purchase, PC and phone on one account), each with an icon glyph name, a
-  Korean name and text, and a small coin reward. They are computed from documents the server already keeps (`aimons`,
-  `pvp`, `wallet`, `modules`, the account's devices; `back` on an owned pet counts recoveries from degeneration, kept
-  by `Pvp.js`). `achvSync_` runs after a battle, a meal and `setModules`, and at most once a minute per
-  account from `status` and the holder's `renew` (hatching and evolving come with time). It stores the time of each new
-  one in `achv` (`{list: {id: ms}, pending: [id]}`) and pays its coins through `entry_` / `commit_` as a `achv` ledger
-  entry (note = the id) in the same commit, after `ledgerGuard_`; an earned one is never paid again. `pending` holds the
-  ids no device has shown yet: the device that holds her shows a one-time note card and calls `achvSeen(ids)`. An id stored for
-  an achievement that no longer exists (the four 집중 ones: first and 10th session, 3- and 7-day streak) is skipped silently:
-  `achvDoc_` drops it from `pending`, `achvView_` lists `ACHV_` only.
-  `status.engage.achv` = `{list: [{id, icon, name, desc, coins, at}], pending}`.
-- **Tour.** `tour` = `{web, hint}` (times): `web` the page's tab tour, `hint` the card beside her on a device's first
-  summon ("눌러서 바로가기를 열어요 · 끌어서 옮겨요"). `tourDone(which)` (device API and the page's `tourDone`) sets one once per
-  account. The page replays its tour from 설정 → 처음 안내 다시 보기 without touching the mark. `status.engage.tour`.
-- **Documents.** `achv` and `tour` are written by the server only (`put` refuses them); devices read them with `get`
-  or hear of them in `wait`. PC (`aimon_engage.c`, a one-second WM_TIMER `ENGAGE_TIMER`) and phone (`TailmonService`, `PetBubble`) use it the same way: a first-summon hint card (asked once she has been on screen six seconds: `get tour`, shown if `hint` is unset, then `tourDone("hint")`) and a poll of `achvPending` every 45 s on the device that holds her (the card, then `achvSeen`). Device API: `tourDone(which)`, `achvPending` (up to 3 `{id, name, desc, coins}` to show, `more`) and `achvSeen(ids)`.
-  Page API: the same names (`tourDone` takes `[which]`, `achvSeen` `[ids]`).
-- **Page toast with undo (no server part):** the page restores a reversible change through the same calls (`setSlots` with
-  the `baseSeq` it holds, `setModules`, `setPet`); see the web page section.
-
 ## Languages (since 2026-12-04)
 
 docs/I18N.md is the full picture; the server's part:
@@ -768,9 +690,8 @@ docs/I18N.md is the full picture; the server's part:
   is known.
 - **Texts:** `server/I18n.js` `MSG_ROWS_` `[id, ko, en, ja]`; `T_(id, vars)` renders a row, `trErr_` turns an error's Korean text into the
   row's text (the kind prefix, and a second `word:` prefix such as `offline:`, never change; Korean stays byte-identical). Food and battle
-  texts, rate-limit labels, achievement texts, shop names and descriptions (`catalogLocal_`), species lines and forms
-  (`lineName_`, `formName_`), stat and stage names, friend notes and nicknames (`notesOut_` rebuilds a note in the reader's language when it is
-  read) all come from it. `Battle.js` moves, `Species.js` and `species.json` carry `name.ja`.
+  texts, rate-limit labels, shop names and descriptions (`catalogLocal_`), species lines and forms
+  (`lineName_`, `formName_`), stat and stage names) all come from it (idea texts and nicknames stay as written). `Battle.js` moves, `Species.js` and `species.json` carry `name.ja`.
 - **Delete-account phrase:** the server accepts 계정 삭제, Delete account or アカウント削除; the error names the account language's phrase.
 - **Clients:** nothing matches a Korean error text any more; they read the `kind` prefix.
 - **PC:** `[secretary] lang` (`auto`, `ko`, `en`, `ja`) is the pet key `lang` (`zsync.c` pet key 10, 0 to 3 in the registry record, text on the wire);

@@ -608,60 +608,6 @@ void aimon_feed(void)
     if (th) CloseHandle(th);
 }
 
-// The tour's hint card and the achievement cards (aimon_engage.c): one device-API call `fn` with a small JSON argument
-// list, answered on the UI thread as AIMON_RES_ENGAGE (stage = op, lines = the whole answer, why = the error text).
-typedef struct { int op; char fn[24]; char args[96]; } EngageCall;
-
-static DWORD WINAPI engage_worker(LPVOID param)
-{
-    EngageCall *c = (EngageCall *)param;
-    AimonResult *r = (AimonResult *)calloc(1, sizeof(AimonResult));
-    AimonBuf body = {0};
-    AimonId id;
-    char *resp = NULL;
-    if (!r) { free(c); return 0; }
-    r->kind = AIMON_RES_ENGAGE;
-    r->stage = c->op;
-    if (!aimon_identity(&id) || !id.email[0]) {
-        snprintf(r->why, sizeof(r->why), "not signed in");
-    } else {
-        aimon_buf_str(&body, "{\"fn\":");
-        aimon_buf_json(&body, c->fn);
-        aimon_buf_str(&body, ",\"args\":");
-        aimon_buf_str(&body, c->args);
-        aimon_buf_str(&body, ",\"t\":");
-        aimon_buf_json(&body, id.key);
-        aimon_buf_str(&body, "}");
-        resp = body.failed ? NULL : aimon_post(body.p, r->why, sizeof(r->why));
-        if (resp && aimon_ok(resp, r->why, sizeof(r->why))) {
-            r->why[0] = 0;
-            snprintf(r->lines, sizeof(r->lines), "%s", resp);
-            r->ok = TRUE;
-        }
-    }
-    if (body.p) wipe(body.p, body.len);
-    free(body.p);
-    if (resp) wipe(resp, strlen(resp));
-    free(resp);
-    wipe(&id, sizeof(id));
-    free(c);
-    post_result(r);
-    return 0;
-}
-
-void aimon_engage_call(int op, const char *fn, const char *args)
-{
-    EngageCall *c = (EngageCall *)calloc(1, sizeof(EngageCall));
-    HANDLE th;
-    if (!c) return;
-    c->op = op;
-    snprintf(c->fn, sizeof(c->fn), "%s", fn);
-    snprintf(c->args, sizeof(c->args), "%s", args && *args ? args : "[]");
-    th = CreateThread(NULL, 0, engage_worker, c, 0, NULL);
-    if (th) CloseHandle(th);
-    else free(c);
-}
-
 void aimon_login_start(void)
 {
     HANDLE th;
@@ -819,9 +765,6 @@ void aimon_on_done(LPARAM lp)
         aimon_form_refresh();   // a meal can bring her back at once
         break;
     }
-    case AIMON_RES_ENGAGE:
-        engage_on_result(r->stage, r->ok, r->lines);
-        break;
     case AIMON_RES_FORM:
         if (r->ok) {
             if (r->form[0]) secretary_set_active_form(r->form, r->line, r->stage, r->pet);
@@ -839,7 +782,6 @@ void aimon_on_done(LPARAM lp)
 // The identity changed (signed in, or switched Google accounts): the modules that use it start over.
 void aimon_identity_changed(BOOL new_account)
 {
-    engage_identity_changed();
     if (new_account) zsync_reset_base();   // the slots of the new account are unknown here
     tailmon_presence_identity_changed();
     zsync_config_changed();

@@ -44,21 +44,29 @@ final class Updater {
             "https://github.com/kiiwoom8/aimon/releases/download/android-latest/"};
     private static final String CHANNEL = "update";
     private static final int NOTE_ID = 7302;
-    static final long EVERY_MS = 6 * 3600_000L;
+    /* the least time between two unforced checks: 15 min on an unmetered network (Wi-Fi: a push reaches the phone within a
+       quarter of an hour, 2026-12-04), 6 h on mobile data (each new build is a download of the whole APK) */
+    static final long EVERY_MS = 6 * 3600_000L, UNMETERED_MS = 15 * 60_000L;
 
     private static File file(Context c) { return new File(c.getCacheDir(), "update.apk"); }
     private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("update", Context.MODE_PRIVATE); }
+
+    /** mobile data or no network known: the slow cadence */
+    private static boolean metered(Context c) {
+        android.net.ConnectivityManager cm = c.getSystemService(android.net.ConnectivityManager.class);
+        return cm == null || cm.isActiveNetworkMetered();
+    }
 
     static long installed(Context c) {
         try { return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).getLongVersionCode(); }
         catch (PackageManager.NameNotFoundException e) { return 0; }
     }
 
-    /** At most once per EVERY_MS unless forced. Returns a line for the UI (worker thread). */
+    /** At most once per UNMETERED_MS (EVERY_MS on a metered network) unless forced. Returns a line for the UI (worker thread). */
     static synchronized String check(Context c, boolean force) {
         if (!BuildConfig.SELF_UPDATE) return Tx.t("U_STORE");   // the Play build never installs anything itself
         long now = System.currentTimeMillis();
-        if (!force && now - prefs(c).getLong("checked", 0) < EVERY_MS) return "";
+        if (!force && now - prefs(c).getLong("checked", 0) < (metered(c) ? EVERY_MS : UNMETERED_MS) - 30_000L) return "";
         prefs(c).edit().putLong("checked", now).apply();
         try {
             String base = null;

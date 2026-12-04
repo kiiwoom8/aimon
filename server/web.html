@@ -353,31 +353,13 @@
   @media (max-width:520px) {
     dialog { width:100vw; max-width:100vw; margin:auto 0 0; border-radius:22px 22px 0 0; padding-bottom:calc(22px + env(safe-area-inset-bottom)); }
   }
-  /* undo toast, 업적, 처음 안내 (2026-12-04): same surfaces and accent as the rest of the page */
+  /* undo toast (2026-12-04): same surfaces and accent as the rest of the page */
   #msg.undo { pointer-events:auto; display:flex; align-items:center; gap:12px; }
   #msg .undo-btn { flex:none; height:30px; padding:0 12px; border:0; border-radius:9px; background:rgba(255,255,255,.16); color:inherit; font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
   #msg .undo-btn:hover { background:rgba(255,255,255,.26); }
   #msg .undo-btn:focus-visible { outline:2px solid #fff; outline-offset:2px; }
   @media (prefers-color-scheme: dark) { #msg .undo-btn { background:rgba(16,18,22,.12); } #msg .undo-btn:hover { background:rgba(16,18,22,.2); } #msg .undo-btn:focus-visible { outline-color:#101216; } }
-  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
-  .achv-list { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
-  @media (max-width:559px) { .achv-list { grid-template-columns:minmax(0,1fr); } }
-  .achv { display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:var(--r-md); background:var(--surface-2); min-width:0; }
-  .achv .ico { width:36px; height:36px; flex:none; border-radius:10px; display:grid; place-items:center; background:var(--surface); color:var(--ink-3); }
-  .achv.on .ico { background:var(--acc); color:var(--acc-ink); }
-  .achv .grow { flex:1; min-width:0; } .achv b { display:block; font-size:14px; } .achv .mute { font-size:12px; }
-  .achv.off b { color:var(--ink-2); }
-  #tourDim { position:fixed; inset:0; z-index:60; }
-  #tourSpot { position:fixed; z-index:61; border-radius:12px; box-shadow:0 0 0 9999px rgba(8,9,12,.55), 0 0 0 3px var(--acc); pointer-events:none; transition:left .2s, top .2s, width .2s, height .2s; }
-  #tourPop { position:fixed; z-index:62; width:min(86vw,320px); padding:16px; border-radius:var(--r-lg); background:var(--surface); color:var(--ink); box-shadow:0 18px 50px -12px rgba(0,0,0,.5); }
-  #tourPop h3 { font-size:16px; margin-bottom:6px; }
-  #tourPop p { font-size:14px; line-height:1.5; color:var(--ink-2); margin:0 0 14px; }
-  #tourPop .foot { display:flex; align-items:center; gap:8px; }
-  #tourPop .foot .grow { flex:1; font-size:12px; color:var(--ink-3); }
-  @media (forced-colors: active) {
-    #tourSpot { box-shadow:none; outline:3px solid Highlight; } #tourPop { border:2px solid CanvasText; }
-    .achv.on .ico { forced-color-adjust:none; background:Highlight; color:HighlightText; } #msg { border:1px solid CanvasText; }
-  }
+  @media (forced-colors: active) { #msg { border:1px solid CanvasText; } }
   @media (prefers-reduced-motion: reduce) { *, *::before { animation:none !important; transition:none !important; } }
 </style>
 </head>
@@ -389,7 +371,6 @@
       <button data-view="home" aria-current="page"><span class="ms">pets</span><span data-ja="ホーム">내 아이몬</span></button>
       <button data-view="shop"><span class="ms">storefront</span><span>상점</span></button>
       <button data-view="pvp"><span class="ms">swords</span><span>PvP</span></button>
-      <button data-view="friends"><span class="ms">group</span><span>친구</span></button>
       <button data-view="ideas"><span class="ms">lightbulb</span><span>아이디어</span></button>
       <button data-view="community"><span class="ms">extension</span><span>모듈</span></button>
       <button data-view="settings"><span class="ms">settings</span><span>설정</span></button>
@@ -438,10 +419,6 @@
           <div class="card-head"><h2>내 아이몬</h2><span class="grow"></span><span class="chip" id="aimonCount"></span></div>
           <div class="list" id="aimons"><div class="item"><div class="thumb skel"></div><div class="grow"><div class="skel" style="height:14px;width:40%"></div></div></div></div>
           <div id="aimonAdmin" class="admin" hidden></div>
-        </section>
-        <section class="card" id="achvCard" aria-labelledby="achvTitle" hidden>
-          <div class="card-head"><h2 id="achvTitle">업적</h2><span class="grow"></span><span class="chip" id="achvCount"></span></div>
-          <ul class="achv-list" id="achvList" aria-label="업적 목록"></ul>
         </section>
       </div>
     </section>
@@ -516,9 +493,9 @@
       </div>
     </section>
 
-    <!-- 친구 (the script is server/social.html) -->
-    <section id="friends" class="view" hidden aria-labelledby="friendsTitle">
-      <h1 class="page-title" tabindex="-1" id="friendsTitle">친구</h1>
+    <!-- 아이디어 (the script is server/social.html) -->
+    <section id="ideas" class="view" hidden aria-labelledby="ideasTitle">
+      <h1 class="page-title" tabindex="-1" id="ideasTitle">아이디어</h1>
       <div class="stack">
         <section class="card" id="soNickCard">
           <div class="card-head"><h2>내 닉네임</h2></div>
@@ -528,36 +505,6 @@
             <button class="btn p" type="submit" id="soNickSave">저장</button>
           </form>
         </section>
-        <section class="card" id="soNews" hidden>
-          <div class="card-head"><h2>받은 소식</h2></div>
-          <div class="list" id="soNewsList"></div>
-        </section>
-        <section class="card">
-          <div class="card-head"><h2>친구 추가</h2></div>
-          <p class="mute" style="margin:0 0 10px" id="soAddNote"></p>
-          <div class="toolbar"><button class="btn p" type="button" id="soInvite"><span class="ms">person_add</span><span id="soInviteLabel"></span></button></div>
-          <div id="soCode" class="so-code" hidden></div>
-          <form class="row" id="soJoinForm" autocomplete="off" style="margin-top:12px">
-            <input id="soJoin" maxlength="20" aria-label="초대 코드" autocapitalize="characters" spellcheck="false" style="flex:1;min-width:0">
-            <button class="btn" type="submit" id="soJoinOk"></button>
-          </form>
-        </section>
-        <section class="card">
-          <div class="card-head"><h2 id="soFriendsTitle">친구</h2><span class="grow"></span><span class="chip" id="soCount"></span></div>
-          <div class="list" id="soList"></div>
-          <p class="faint" style="margin:10px 0 0" id="soLeft"></p>
-        </section>
-        <section class="card" id="soBlockedCard" hidden>
-          <div class="card-head"><h2 id="soBlockedTitle"></h2></div>
-          <div class="list" id="soBlocked"></div>
-        </section>
-      </div>
-    </section>
-
-    <!-- 아이디어 (the script is server/social.html) -->
-    <section id="ideas" class="view" hidden aria-labelledby="ideasTitle">
-      <h1 class="page-title" tabindex="-1" id="ideasTitle">아이디어</h1>
-      <div class="stack">
         <section class="card">
           <div class="card-head"><h2 id="idIntroTitle"></h2><span class="grow"></span><span class="chip" id="idWeek"></span></div>
           <p class="mute" id="idIntro" style="margin:0 0 12px"></p>
@@ -611,7 +558,6 @@
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">palette</span><div class="grow"><b>강조 색</b><div class="mute">말풍선과 이 페이지에 써요</div></div><span id="swAccent"></span></div>
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">format_size</span><div class="grow"><b>말풍선 글자 크기</b><div class="mute">PC와 폰의 말풍선</div></div><span id="swTsize"></span></div>
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">language</span><div class="grow"><b>언어</b><div class="mute">PC, 폰, 이 페이지에 같이 적용돼요</div></div><span id="swLang"></span></div>
-            <div class="set-row"><span class="ms" style="color:var(--ink-2)">tour</span><div class="grow"><b>처음 안내</b><div class="mute">탭마다 하는 일을 짧게 보여줘요</div></div><button class="btn sm" type="button" id="tourReplay">다시 보기</button></div>
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">volume_up</span><div class="grow"><b>말풍선 소리</b><div class="mute">열고 닫고 누를 때 작은 소리</div></div><span id="swSound"></span></div>
           </div>
         </section>
@@ -704,16 +650,6 @@
       <button type="button" class="btn ghost" id="scdCancel">취소</button><button type="submit" class="btn p" id="scdOk">확인</button></div>
   </form>
 </dialog>
-<div id="tourDim" hidden></div>
-<div id="tourSpot" hidden></div>
-<div id="tourPop" role="dialog" aria-modal="true" aria-labelledby="tourT" aria-describedby="tourD" hidden>
-  <h3 id="tourT" tabindex="-1"></h3>
-  <p id="tourD"></p>
-  <div class="foot"><span class="grow num" id="tourStep"></span>
-    <button type="button" class="btn ghost sm" id="tourSkip"></button>
-    <button type="button" class="btn ghost sm" id="tourPrev"></button>
-    <button type="button" class="btn p sm" id="tourNext"></button></div>
-</div>
 <?!= HtmlService.createHtmlOutputFromFile('i18n').getContent() ?>
 <script>
 var KEY = 'aimonWebToken', token = null, last = null, timer = null, busy = false;
@@ -742,24 +678,13 @@ function stableHtml(id, html) {
 }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function icon(name, cls) { return '<span class="ms' + (cls ? ' ' + cls : '') + '" aria-hidden="true">' + name + '</span>'; }
-/* Every user-facing string of the undo toast, the first-run tour and the achievements, in one table (a later
-   translation worker finds them here; the page's older strings stay where they are). */
+/* Every user-facing string of the undo toast, in one table (a later translation worker finds them here; the
+   page's older strings stay where they are). */
 function mkT() { return {
   undo: t('되돌리기'), undone: t('되돌렸어요.'), undoMs: 6000,
   scAdded: t('바로가기를 추가했어요.'), scEdited: t('바로가기를 고쳤어요.'), scDeleted: t('삭제했어요.'), scMoved: t('순서를 바꿨어요.'),
   scPinned: t('말풍선 맨 위에 고정했어요.'), scUnpinned: t('고정을 풀었어요.'),
-  saved: t('저장했어요. 모든 기기에 곧 적용돼요.'), sent: t('보냈어요. 기기에서 곧 실행돼요.'),
-  tourSkip: t('건너뛰기'), tourPrev: t('이전'), tourNext: t('다음'), tourDone: t('시작하기'), tourOf: ' / ',
-  tour: [
-    { view: 'home', t: t('내 아이몬'), d: t('아이몬의 레벨과 능력치, 업적을 보는 곳이에요.') },
-    { view: 'shop', t: t('상점'), d: t('코인으로 알과 밥을 사요. 코인은 아이몬이 화면에 있는 동안 쌓여요.') },
-    { view: 'pvp', t: 'PvP', d: t('연습 배틀로 아이몬의 실력을 겨뤄 봐요. 결과는 서버가 정해요.') },
-    { view: 'friends', t: t('친구'), d: t('초대 코드로 친구를 만들어요. 아이몬을 놀러 보내거나 밥을 선물할 수 있어요. 주소는 서로 보이지 않아요.') },
-    { view: 'community', t: t('모듈'), d: t('Vim, 화면 녹화, 일정 알림 같은 기능을 켜고 꺼요.') },
-    { view: 'settings', t: t('설정'), d: t('바로가기 편집, 내 기기, 아이몬 설정이 여기 있어요. 이 안내는 설정에서 다시 볼 수 있어요.') }
-  ],
-  achvNew: t('새로'), achvLocked: t('아직 못 얻었어요'),
-  coinN: function (n) { return t('+{n} 코인', { n: n }); }
+  saved: t('저장했어요. 모든 기기에 곧 적용돼요.'), sent: t('보냈어요. 기기에서 곧 실행돼요.')
 }; }
 var T = mkT();
 
@@ -947,7 +872,7 @@ function refresh() {
 var STAGES = ['알', '아기', '파트너'];
 function render(s) {
   var first = !last; last = s;
-  if (first) { say(''); selectView(selectedView, false); if (window.inviteAsk) setTimeout(inviteAsk, 600); }
+  if (first) { say(''); selectView(selectedView, false); }
   if (wantSection) { var section = wantSection; wantSection = ''; showSection(section); }
   $('login').hidden = true; $('boot').hidden = true; $('app').hidden = false; $('tabs').hidden = false; $('coinPill').hidden = false;
   $('who').textContent = s.email;
@@ -978,7 +903,6 @@ function render(s) {
   renderModules(s.modules);
   renderPetSettings(s.petSettings);
   renderReports(s.reports);
-  renderEngage(s, first);
   scSeen(s.slotsSeq);
   loadAimons();
   $('updated').textContent = t('갱신 {time}', { time: new Date(s.now).toLocaleTimeString(LOC[LANG]) });
@@ -2262,101 +2186,6 @@ function renderOps(v) {
   if (v.contact) h += '<div class="faint" style="margin-top:8px">' + esc(t('개인정보 문의: {mail}', { mail: v.contact })) + '</div>';
   stableHtml('ops', h);
 }
-
-/* ---------------------------------------------------------------- 업적 and the first-run tour (2026-12-04)
-   The server decides everything (docs/SERVER.md "Achievements and the first-run tour"). */
-
-/* 업적: the server's list; earned ones carry their day, an earned one no device has shown yet is marked 새로 */
-function renderAchv(a) {
-  $('achvCard').hidden = !a;
-  if (!a) return;
-  var got = a.list.filter(function (x) { return x.at > 0; }).length;
-  $('achvCount').textContent = got + ' / ' + a.list.length;
-  var order = a.list.slice().sort(function (x, y) { return (y.at > 0) - (x.at > 0) || y.at - x.at; });
-  stableHtml('achvList', order.map(function (x) {
-    var on = x.at > 0, day = on ? new Date(x.at).toLocaleDateString(LOC[LANG], { month: 'numeric', day: 'numeric' }) : '';
-    return '<li class="achv ' + (on ? 'on' : 'off') + '"><span class="ico">' + icon(on ? x.icon : 'lock', on ? 'fill' : '') + '</span>' +
-      '<div class="grow"><b>' + esc(x.name) + (on && a.pending.indexOf(x.id) >= 0 ? ' <span class="chip acc">' + T.achvNew + '</span>' : '') + '</b>' +
-      '<div class="mute">' + esc(x.desc) + (on ? '' : '<span class="sr"> ' + T.achvLocked + '</span>') + '</div></div>' +
-      '<span class="chip">' + (on ? day : T.coinN(x.coins)) + '</span></li>';
-  }).join(''));
-}
-function renderEngage(s, first) {
-  var e = s.engage;
-  if (!e) { $('achvCard').hidden = true; return; }
-  renderAchv(e.achv);
-  if (first && !e.tour.web && !tour) tourWhenFree(25);
-}
-/* the tour waits for any dialog to be answered first (the one-time 진단 보고서 question), checking every 1.2 s for 30 s */
-function tourWhenFree(tries) {
-  setTimeout(function () {
-    if (tour || !last || !last.engage || last.engage.tour.web || !token) return;
-    if (document.querySelector('dialog[open]') || document.hidden) { if (tries > 0) tourWhenFree(tries - 1); return; }
-    tourStart();
-  }, 1200);
-}
-
-/* the first-run tour: once per account (the document `tour`, not per browser); a coach mark on each tab, skippable, replayed
-   from 설정. Skipping counts as done. Esc skips; Tab stays inside the card. */
-var tour = null;
-function tourEls() { return [$('tourSkip'), $('tourPrev'), $('tourNext')].filter(function (b) { return !b.hidden; }); }
-function tourPlace() {
-  if (!tour) return;
-  var st = T.tour[tour.i], btn = document.querySelector('nav.tabs [data-view="' + st.view + '"]');
-  if (!btn || !btn.getBoundingClientRect().width) return;
-  var r = btn.getBoundingClientRect(), pad = 5, vw = window.innerWidth, vh = window.innerHeight, pop = $('tourPop');
-  var sp = $('tourSpot');
-  sp.style.left = (r.left - pad) + 'px'; sp.style.top = (r.top - pad) + 'px';
-  sp.style.width = (r.width + 2 * pad) + 'px'; sp.style.height = (r.height + 2 * pad) + 'px';
-  var w = Math.min(320, vw * .86), left = Math.max(8, Math.min(vw - w - 8, r.left + r.width / 2 - w / 2));
-  pop.style.left = left + 'px';
-  if (r.top > vh / 2) { pop.style.top = 'auto'; pop.style.bottom = (vh - r.top + pad + 12) + 'px'; }
-  else { pop.style.bottom = 'auto'; pop.style.top = (r.bottom + pad + 12) + 'px'; }
-}
-function tourShow() {
-  var st = T.tour[tour.i], n = T.tour.length;
-  selectView(st.view, false);
-  $('tourT').textContent = st.t; $('tourD').textContent = st.d;
-  $('tourStep').textContent = (tour.i + 1) + T.tourOf + n;
-  $('tourSkip').textContent = T.tourSkip; $('tourPrev').textContent = T.tourPrev;
-  $('tourNext').textContent = tour.i === n - 1 ? T.tourDone : T.tourNext;
-  $('tourSkip').hidden = tour.i === n - 1; $('tourPrev').hidden = tour.i === 0;
-  tourPlace();
-  $('tourNext').focus({ preventScroll: true });
-}
-function tourStart() {
-  if (tour || !last) return;
-  tour = { i: 0, ret: document.activeElement, view: selectedView };
-  ['tourDim', 'tourSpot', 'tourPop'].forEach(function (id) { $(id).hidden = false; });
-  tourShow();
-}
-function tourEnd() {
-  if (!tour) return;
-  var ret = tour.ret, view = tour.view;
-  tour = null;
-  ['tourDim', 'tourSpot', 'tourPop'].forEach(function (id) { $(id).hidden = true; });
-  selectView(view, false);
-  if (ret && ret.focus && document.contains(ret)) { try { ret.focus({ preventScroll: true }); } catch (e) {} }
-  if (last && last.engage && !last.engage.tour.web) {   // the done mark is the account's: once, from any browser
-    call('tourDone', ['web'], function (s) { render(s); });
-  }
-}
-$('tourNext').addEventListener('click', function () { if (tour.i >= T.tour.length - 1) tourEnd(); else { tour.i++; tourShow(); } });
-$('tourPrev').addEventListener('click', function () { if (tour.i > 0) { tour.i--; tourShow(); } });
-$('tourSkip').addEventListener('click', tourEnd);
-$('tourReplay').addEventListener('click', function () { tourStart(); });
-window.addEventListener('resize', tourPlace);
-document.addEventListener('keydown', function (e) {
-  if (!tour) return;
-  if (e.key === 'Escape') { e.preventDefault(); tourEnd(); return; }
-  if (e.key === 'Tab') {
-    var els = tourEls(), at = els.indexOf(document.activeElement);
-    if (!els.length) return;
-    e.preventDefault();
-    els[(at + (e.shiftKey ? els.length - 1 : 1)) % els.length].focus();
-  }
-}, true);
-
 </script>
 <?!= HtmlService.createHtmlOutputFromFile('community').getContent() ?>
 <?!= HtmlService.createHtmlOutputFromFile('social').getContent() ?>
