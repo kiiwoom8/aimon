@@ -279,7 +279,7 @@ void tm_core_set_seed(TmCore *core, uint32_t seed);
  * TM_WEATHER_NONE (the default). It only reweights the routines and pauses she already has; no new clip. */
 enum { TM_WEATHER_NONE = 0, TM_WEATHER_CLEAR = 1, TM_WEATHER_RAIN = 2 };
 void tm_core_set_weather(TmCore *core, int weather);
-/* The surroundings she reacts to (주변에 반응, 밤에는 어둡게, 배고픔; the hosts' pet settings `aware`, `night`, `hungry`): a
+/* The surroundings she reacts to (주변에 반응, 밤에는 졸려요, 배고픔; the hosts' pet settings `aware`, `night`, `hungry`): a
  * mask of TM_AMB_*, set whenever it changes (0 = none). Only choices she already has get likelier, never new art:
  *   MUSIC   sound is playing: more happy hops (the drawn "happy" clip), dashes and play, less napping
  *   TIRED   the computer has been busy for a while: more yawns, loafing and napping, less dashing

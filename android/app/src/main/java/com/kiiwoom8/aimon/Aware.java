@@ -14,8 +14,6 @@ import android.view.WindowManager;
 
 import org.json.JSONObject;
 
-import java.util.TimeZone;
-
 /* What is around her on the phone (the PC's aimon_aware.c; the pet settings hidefs, aware, night, hungry and theme of the
    account's `pet` document, all read from Account.pet):
    - 전체 화면에서 숨기: another app is in immersive full screen (a video, a game): she fades out as for the keyboard
@@ -24,8 +22,8 @@ import java.util.TimeZone;
      system UI visibility (SYSTEM_UI_FLAG_FULLSCREEN). Looked at twice a second, two looks in a row.
    - 주변에 반응: music playing (AudioManager.isMusicActive, every 2 s) makes her happy more often (the core's ambient
      mask, tailmon_core.h TM_AMB_*).
-   - 밤에는 어둡게: 21:00-06:00 she is drawn a little darker and warmer (TailmonBrain.night; the same factors as the
-     PC) and, after midnight, yawns and sleeps more (the core's own clock).
+   - 밤에는 졸려요: after midnight she yawns and sleeps more (the core's own clock). She is always drawn in her pack's
+     colours: no tint at any hour (HISTORY section 6).
    - 배고픔 (off by default): whoami says she has not eaten for a day: a hungry mood (the ambient mask) and one line a
      day ("배고파요… 밥을 주세요") while she is on screen. Mood only.
    Main thread only. */
@@ -33,7 +31,6 @@ final class Aware {
     interface Host {
         boolean active();                      // she is on this screen: attached, the screen on
         void immersive(boolean on);            // another app is in immersive full screen (the setting is on)
-        void repaint();                        // the night's tint changed
         boolean say(String when, String title);   // a card beside her (the hungry line); false when it does not fit now (asked again later)
     }
 
@@ -47,28 +44,6 @@ final class Aware {
         return 0;
     }
 
-    /** 21:00-06:00, 0..256: grows over the hour from 21:00, holds, goes over the hour to 06:00 (aimon_aware.c aware_night_level) */
-    static int nightLevel(int minutes) {
-        minutes = ((minutes % 1440) + 1440) % 1440;
-        if (minutes >= 21 * 60) return minutes >= 22 * 60 ? 256 : (minutes - 21 * 60) * 256 / 60;
-        if (minutes < 5 * 60) return 256;
-        if (minutes < 6 * 60) return (6 * 60 - minutes) * 256 / 60;
-        return 0;
-    }
-
-    /** the tint now in steps 0..16 for the local time */
-    static int nightNow() {
-        long t = System.currentTimeMillis();
-        int minutes = (int) (((t + TimeZone.getDefault().getOffset(t)) / 60000L) % 1440L);
-        return nightLevel(minutes) * 16 / 256;
-    }
-
-    /** red, green, blue factors (0..1) of a tint step 0..16: 95 %, 87 % and 76 % at full (aware_night_factors) */
-    static float[] nightFactors(int step) {
-        int level = Math.max(0, Math.min(16, step)) * 16;
-        return new float[] {(256 - 13 * level / 256) / 256f, (256 - 33 * level / 256) / 256f, (256 - 62 * level / 256) / 256f};
-    }
-
     private final Context context;
     private final WindowManager wm;
     private final Host host;
@@ -77,7 +52,7 @@ final class Aware {
     private TailmonBrain brain;
     private boolean running, hungry, hidefs = true, aware = true, night = true, hungryOn;
     private boolean music, immersive, byInsets, bySystemUi, probeAdded;
-    private int votes, beats, nightShown = -1, mask = -1;
+    private int votes, beats, mask = -1;
     private View probe;
 
     Aware(Context c, WindowManager wm, Host host) {
@@ -90,7 +65,6 @@ final class Aware {
     void brain(TailmonBrain b) {
         brain = b;
         mask = -1;
-        nightShown = -1;
     }
 
     /** the beat (twice a second); safe to call again */
@@ -147,7 +121,7 @@ final class Aware {
         hungryOn = p.optInt("hungry", 0) != 0;
     }
 
-    // ---- the ambient mask and the night's tint
+    // ---- the ambient mask
     private void ambient(boolean active) {
         if (brain == null) return;
         music = aware && active && audio != null && audio.isMusicActive();
@@ -155,12 +129,6 @@ final class Aware {
         if (m != mask) {
             mask = m;
             brain.ambient(m);
-        }
-        int step = night ? nightNow() : 0;
-        if (step != nightShown) {
-            nightShown = step;
-            brain.night(step);
-            host.repaint();
         }
     }
 

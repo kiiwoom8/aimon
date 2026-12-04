@@ -10,7 +10,7 @@
 //   Linux / CI (zlib):     gcc -std=gnu11 -O1 -I. -o species_sim tools/species_sim.c tailmon_core.c -lz -lm
 //   species_sim [assets/species/nyamo/pack/nyamo] [--hours 3] [--seed 4242] [--weather rain|clear] [--ambient music,tired,night,hungry] [--trace trace.txt]
 //     --weather sets the 날씨 기분 module's mood (tm_core_set_weather): rain = more grooming and resting, clear = more play
-//     --ambient sets tm_core_set_ambient (주변에 반응, 밤에는 어둡게, 배고픔): a comma list; every check still has to pass
+//     --ambient sets tm_core_set_ambient (주변에 반응, 밤에는 졸려요, 배고픔): a comma list; every check still has to pass
 //     reads <base>.vtm or <base>-z.vtm and <base>.clips; --trace writes every refresh (tick visible frame frame2 x y
 //     mirrored) for tools/aimon_playback_check.py, which judges the playback a viewer sees.
 #ifdef _WIN32

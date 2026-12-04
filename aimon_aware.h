@@ -1,5 +1,5 @@
 // aimon_aware.h - what is around her (aimon_aware.c): full-screen windows, screen sharing, the text caret, music, a busy
-// CPU, finished downloads and the night's tint. The pet settings behind it: hide_fullscreen, dodge_caret, aware, night_tint.
+// CPU and finished downloads. The pet settings behind it: hide_fullscreen, dodge_caret, aware.
 #ifndef AIMON_AWARE_H
 #define AIMON_AWARE_H
 
@@ -22,10 +22,6 @@ BOOL aware_take_download(WCHAR *name, int name_cch, WCHAR *path, int path_cch);
 void aware_open_download(void);              // Explorer shows the last finished download
 
 // The pure parts (tools/aware_test.c)
-// 밤에는 어둡게: 0..256 for a local time in minutes of the day; 21:00-06:00, fading in over the hour from 21:00, out over the hour to 06:00
-int aware_night_level(int minutes);
-// the factors (out of 256) for the red, green and blue channel at a night level 0..256 (darker, warmer)
-void aware_night_factors(int level, int *r, int *g, int *b);
 // she stands in the caret's zone: the shift of her box that clears it (nearest side, inside the work area), FALSE if she is clear
 // or there is no room
 BOOL aware_dodge_target(const RECT *box, const RECT *caret, int zone, const RECT *work, int margin, POINT *shift);

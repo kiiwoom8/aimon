@@ -209,7 +209,7 @@ typedef struct {
     int secretary_hidefs;     // 전체 화면에서 숨기 (`hide_fullscreen`; synced `hidefs`, default 1): hidden while a full-screen window, a presentation or a screen share covers her (aimon_aware.c)
     int secretary_dodge;      // 커서 피하기 (`dodge_caret`; synced `dodge`, default 1): she teleports aside when the text caret comes within about 100 px
     int secretary_aware;      // 주변에 반응 (`aware`; synced, default 1): music, a busy CPU, a finished download
-    int secretary_night;      // 밤에는 어둡게 (`night_tint`; synced `night`, default 1): the 21:00-06:00 tint and the yawns after midnight
+    int secretary_night;      // 밤에는 졸려요 (`night_tint`; synced `night`, default 1): more yawns and naps from midnight to 5 am (no tint)
     int secretary_hungry;     // 배고픔 (`hungry_mood`; synced `hungry`, default 0): she looks hungry after a day without a meal (mood only)
     int secretary_theme;      // 말풍선 테마 (`theme`; synced, default 0): 0 default, 1 night sky, 2 cherry blossom, 3 mint, 4 mono (BUBBLE_THEMES; the account checks that it is bought)
     WCHAR secretary_share[384]; // this PC only: more screen-share windows for 전체 화면에서 숨기, `class:Name|title:text|...` (aimon_aware.c adds them to its own list)

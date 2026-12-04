@@ -271,7 +271,6 @@ public class TailmonService extends Service {
         awareness = new Aware(this, wm, new Aware.Host() {
             @Override public boolean active() { return attached && screenOn && present; }
             @Override public void immersive(boolean on) { fullscreen = on; typingChanged(kbUp || fullscreen); }   // 전체 화면에서 숨기: faded out like for the keyboard
-            @Override public void repaint() { if (attached && view != null) view.invalidate(); }
             @Override public boolean say(String when, String title) {   // 배고픔: the one line a day
                 if (destroyed || !attached || !present || typing || !brain.visible() || bubble.isOpen() || bubble.noteShown()) return false;
                 bubble.showNote(petRect(), workArea(), when, title, PetBubble.NOTE_MS);

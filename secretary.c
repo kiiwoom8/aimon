@@ -562,39 +562,9 @@ fail:
     return FALSE;
 }
 
-// 밤에는 어둡게: 0..16 for the local time, 0 when the setting is off (aimon_aware.c aware_night_level)
-static int night_level_now(void)
-{
-    SYSTEMTIME st;
-    if (!g_cfg.secretary_night) return 0;
-    GetLocalTime(&st);
-    return aware_night_level(st.wHour * 60 + st.wMinute) * 16 / 256;
-}
-
-static Canvas tint_canvas;
-
-// A copy of her picture a little darker and warmer (premultiplied, so every channel scales alike); the window and the
-// recorder both take the copy
-static const Canvas *night_tinted(const Canvas *c, int level)
-{
-    int fr, fg, fb, w = c->size.cx, h = c->size.cy;
-    size_t i, n = (size_t)w * h;
-    if (level <= 0 || !c->pixels) return c;
-    if ((tint_canvas.size.cx != w || tint_canvas.size.cy != h || !tint_canvas.pixels) && !make_canvas(&tint_canvas, w, h)) return c;
-    aware_night_factors(level * 16, &fr, &fg, &fb);
-    for (i = 0; i < n; ++i) {
-        DWORD p = c->pixels[i];
-        if (!p) { tint_canvas.pixels[i] = 0; continue; }
-        tint_canvas.pixels[i] = (p & 0xff000000u) | ((((p >> 16) & 255) * (DWORD)fr >> 8) << 16) |
-                                ((((p >> 8) & 255) * (DWORD)fg >> 8) << 8) | (((p & 255) * (DWORD)fb >> 8));
-    }
-    return &tint_canvas;
-}
-
 static BOOL present(HWND wnd, const Canvas *c, POINT at, BYTE opacity)
 {
     POINT source = {0, 0};
-    if (wnd == pet) c = night_tinted(c, night_level_now());
     SIZE size = c->size;
     BLENDFUNCTION blend = {AC_SRC_OVER, 0, opacity, AC_SRC_ALPHA};
     // The screen recorder's "only Aimon" takes her own picture, not the screen behind her.
@@ -4057,7 +4027,7 @@ typedef struct {
 static FxSheet fx_sheets[2] = {{L"TELEPORT_FX", TM_TELEPORT_FX_FRAMES, NULL, NULL, FALSE},
                                {L"EVOLVE_FX", TM_EVOLVE_FX_FRAMES, NULL, NULL, FALSE}};
 static Canvas fx_canvas, fx_body;
-static int painted_fx = -1, painted_fx_sheet, painted_white, painted_scale = 1000, painted_tint;
+static int painted_fx = -1, painted_fx_sheet, painted_white, painted_scale = 1000;
 
 static BOOL fx_needed(const TmFrame *tf)
 {
@@ -4165,7 +4135,7 @@ static void ambient_step(BOOL visible)
         if (aware_music()) mask |= TM_AMB_MUSIC;
         if (aware_tired()) mask |= TM_AMB_TIRED;
     }
-    if (g_cfg.secretary_night) mask |= TM_AMB_NIGHT;
+    if (g_cfg.secretary_night) mask |= TM_AMB_NIGHT;   // 밤에는 졸려요: yawns only; never a colour tint (HISTORY section 6)
     if (g_cfg.secretary_hungry && hungry_flag) mask |= TM_AMB_HUNGRY;
     if (mask != ambient_mask || ambient_core != pet_core) {
         ambient_mask = mask;
@@ -4378,9 +4348,7 @@ static void frame(void)
     opacity = (BYTE)((opacity * tf.opacity + 127) / 255);
     resize_fx_apply(&tf, now);
     if (!changed && painted_opacity == opacity && painted_fx == tf.fx && painted_fx_sheet == tf.fx_sheet &&
-        painted_white == tf.white && painted_scale == tf.scale && pet_at.x == at.x && pet_at.y == at.y &&
-        painted_tint == night_level_now()) return;
-    painted_tint = night_level_now();
+        painted_white == tf.white && painted_scale == tf.scale && pet_at.x == at.x && pet_at.y == at.y) return;
     painted_opacity = opacity;
     painted_fx = tf.fx;
     painted_fx_sheet = tf.fx_sheet;

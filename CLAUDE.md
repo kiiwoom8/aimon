@@ -77,6 +77,8 @@ Rules that past bugs keep coming back to:
   every 15 min on Wi-Fi / 1 h on mobile data, and at once when the relay's release watcher announces a build; a build
   installs an hour after its publish unless the device has 먼저 받기 on; the PC installs when idle).
   The PC's update panel is the web page's 설정 → 이 PC (build, last check, 업데이트 확인), as 설정 → 이 폰 is the phone's.
+- Her art shows in its own colours on every device and at every hour: no colour filter or tint over it
+  (Kim 2026-12-05: "aimons got yellowish"; the night tint was removed, HISTORY section 6).
 - Images (characters, sprites, icons, concept art) come only from ChatGPT
   and Gemini, never drawn in code or SVG (Kim 2026-12-01), not even as guides (the Nyamo
   line's code-drawn guides were removed 2026-12-03 as "mess art").

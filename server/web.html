@@ -597,7 +597,7 @@ window.AIMON_FIRST = (function () {
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">fullscreen</span><div class="grow"><b>전체 화면에서 숨기</b><div class="mute">게임, 영상, 화면 공유 중에는 숨었다가 끝나면 돌아와요</div></div><span id="swHidefs"></span></div>
             <div class="set-row" id="rowDodge"><span class="ms" style="color:var(--ink-2)">text_cursor</span><div class="grow"><b>커서 피하기</b><div class="mute">글자를 쓰는 자리 가까이에 있으면 비켜 줘요 (PC)</div></div><span id="swDodge"></span></div>
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">graphic_eq</span><div class="grow"><b>주변에 반응</b><div class="mute">음악이 나오면 신나 하고, 컴퓨터가 바쁘면 지쳐 보여요. PC에서는 다운로드가 끝나면 알려 줘요</div></div><span id="swAware"></span></div>
-            <div class="set-row"><span class="ms" style="color:var(--ink-2)">bedtime</span><div class="grow"><b>밤에는 어둡게</b><div class="mute">밤 9시부터 아침 6시까지 조금 어둡고 따뜻하게 보이고, 자정이 지나면 하품이 늘어요</div></div><span id="swNight"></span></div>
+            <div class="set-row"><span class="ms" style="color:var(--ink-2)">bedtime</span><div class="grow"><b>밤에는 졸려요</b><div class="mute">자정부터 새벽 5시까지 하품하고 더 자주 졸아요</div></div><span id="swNight"></span></div>
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">restaurant</span><div class="grow"><b>배고픔</b><div class="mute">하루 동안 밥을 못 먹으면 배고파 보여요. 기분만 바뀌고 경험치와 능력치, 배틀에는 영향이 없어요</div></div><span id="swHungry"></span></div>
           </div>
         </section>
@@ -1150,7 +1150,7 @@ function renderPetSettings(ps) {
   stableHtml('swHidefs', petSwitch('hidefs', ps.hidefs, '전체 화면에서 숨기'));
   stableHtml('swDodge', petSwitch('dodge', ps.dodge, '커서 피하기'));
   stableHtml('swAware', petSwitch('aware', ps.aware, '주변에 반응'));
-  stableHtml('swNight', petSwitch('night', ps.night, '밤에는 어둡게'));
+  stableHtml('swNight', petSwitch('night', ps.night, '밤에는 졸려요'));
   stableHtml('swHungry', petSwitch('hungry', ps.hungry, '배고픔'));
   $('rowDodge').style.display = PHONE ? 'none' : '';   // the phone already steps aside while the keyboard is up
   var owned = (last && last.themesOwned) || ['default'];

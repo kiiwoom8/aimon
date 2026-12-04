@@ -1,4 +1,4 @@
-// aware_test.c - the pure rules of aimon_aware.c (the night's tint, the dodge's target, the CPU rule, the download names,
+// aware_test.c - the pure rules of aimon_aware.c (the dodge's target, the CPU rule, the download names,
 // the screen-share windows), and one real call of each Windows probe it makes (the output's peak meter, the
 // notification state, the full-screen test), printed.
 //
@@ -28,23 +28,9 @@ static int g_fails, g_checks;
 
 int main(void)
 {
-    int r, g, b, i, last;
     POINT shift;
     AwareCpu cpu;
     RECT work = {0, 0, 1920, 1040}, caret, box;
-
-    // the night: nothing in the day, full from 22:00 to 05:00, a ramp of one hour at each end
-    CHECK(aware_night_level(12 * 60) == 0 && aware_night_level(6 * 60) == 0 && aware_night_level(20 * 60 + 59) == 0);
-    CHECK(aware_night_level(21 * 60) == 0 && aware_night_level(21 * 60 + 30) == 128 && aware_night_level(22 * 60) == 256);
-    CHECK(aware_night_level(23 * 60 + 59) == 256 && aware_night_level(0) == 256 && aware_night_level(4 * 60 + 59) == 256);
-    CHECK(aware_night_level(5 * 60) == 256 && aware_night_level(5 * 60 + 30) == 128 && aware_night_level(5 * 60 + 59) > 0);
-    last = -1;
-    for (i = 21 * 60; i <= 22 * 60; ++i) { int v = aware_night_level(i); CHECK(v >= last); last = v; }
-    aware_night_factors(0, &r, &g, &b);
-    CHECK(r == 256 && g == 256 && b == 256);
-    aware_night_factors(256, &r, &g, &b);
-    CHECK(r < 256 && g < r && b < g && b > 170);   // darker, and warmer: blue goes first
-    printf("night tint at full: red %d, green %d, blue %d of 256\n", r, g, b);
 
     // the dodge: clear when far, else the nearest side that fits
     box = (RECT){800, 500, 1040, 740};

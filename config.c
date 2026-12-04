@@ -2037,7 +2037,7 @@ static void build_default_ini(WCHAR *buf, size_t cch)
             L"lang = auto\r\n"
             L"; Also shared through your Aimon account: hide in full screen, games, presentations and screen sharing (hide_fullscreen),\r\n"
             L"; step aside when the text cursor comes near (dodge_caret), react to music, a busy PC and finished downloads (aware),\r\n"
-            L"; a darker, warmer look at night (night_tint), look hungry after a day without a meal (hungry_mood, 0 = off), and\r\n"
+            L"; yawn and nap more from midnight to 5 am (night_tint), look hungry after a day without a meal (hungry_mood, 0 = off), and\r\n"
             L"; the bubble theme (theme: 0 default, 1 night sky, 2 cherry blossom, 3 mint, 4 mono; the others are bought in the shop).\r\n"
             L"hide_fullscreen = 1\r\ndodge_caret = 1\r\naware = 1\r\nnight_tint = 1\r\nhungry_mood = 0\r\ntheme = 0\r\n"
             L"; This PC only: more windows that mean a screen is being shared, class:WindowClassName or title:text, separated by |.\r\n"

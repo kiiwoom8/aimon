@@ -9,7 +9,7 @@
 //     screen pixels (only apps that keep a system caret report one: not the browsers' pages);
 //   - 주변에 반응 (`aware`), every 2 s: the default output's peak meter (IAudioMeterInformation), the CPU load
 //     (GetSystemTimes: above 85 % for 30 s) and new, finished files in the Downloads folder.
-// The pure rules (the night's tint, the dodge's target, the CPU, the download names, the share windows) are plain
+// The pure rules (the dodge's target, the CPU, the download names, the share windows) are plain
 // functions: tools/aware_test.c.
 #include "common.h"
 #include "aimon_aware.h"
@@ -30,27 +30,6 @@
 
 // ---------------------------------------------------------------------------
 // The pure rules
-
-// 21:00-06:00; the tint grows over the hour from 21:00, holds, and goes over the hour to 06:00
-int aware_night_level(int minutes)
-{
-    if (minutes < 0) minutes = 0;
-    minutes %= 1440;
-    if (minutes >= 21 * 60) return minutes >= 22 * 60 ? 256 : (minutes - 21 * 60) * 256 / 60;
-    if (minutes < 5 * 60) return 256;
-    if (minutes < 6 * 60) return (6 * 60 - minutes) * 256 / 60;
-    return 0;
-}
-
-// at full strength: red 95 %, green 87 %, blue 76 % (a little darker and warmer; premultiplied pixels scale the same way)
-void aware_night_factors(int level, int *r, int *g, int *b)
-{
-    if (level < 0) level = 0;
-    if (level > 256) level = 256;
-    *r = 256 - (256 - 243) * level / 256;
-    *g = 256 - (256 - 223) * level / 256;
-    *b = 256 - (256 - 194) * level / 256;
-}
 
 static BOOL rects_meet(const RECT *a, const RECT *b)
 {

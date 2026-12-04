@@ -4392,6 +4392,20 @@ and `login.html` as its redirect URI.
   only after a brand verification.
 - **Not checked:** a phone's browser, and the device flow (연결) with the real Google.
 
+### No colour tint on the pet (2026-12-05)
+
+Kim: "aimons got yellowish from the screen both on mobile and pc. fix this". The cause was 밤에는 어둡게 (`night`, on by default, W5 of 2026-12-04): from 21:00 to 06:00 the PC scaled her pixels
+to red 95 %, green 87 %, blue 76 % (`secretary.c` `night_tinted`) and the phone put the same factors in the paint's
+`ColorMatrixColorFilter` (`TailmonBrain.tint`). Blue cut most reads as yellow on every art; Kim saw it at 2 am.
+
+- **The tint is gone on both platforms**: `night_tinted`, `night_level_now`, `aware_night_level`, `aware_night_factors`
+  (PC), `Aware.nightLevel` / `nightNow` / `nightFactors`, `TailmonBrain.night` and `Aware.Host.repaint` (phone). The phone's
+  colour filter is only the white pulse again. The Mac app and the extension never had one.
+- **The switch keeps its key and its yawns**: `night` / `night_tint` still sets `TM_AMB_NIGHT` (more yawns and naps from
+  midnight to 5 am); its label is 밤에는 졸려요 (en "Sleepy at night", ja "夜は眠たげに") on the web page, with the docs.
+- **Checked:** `-Werror` build of the changed C files, `Aimon.exe`, `aware_test` (34 checks; the night ones removed), the
+  web page built and `i18n_test` (3,337 checks). The phone's Java is checked by CI only (no Android SDK on the PCs).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4667,6 +4681,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 232 | This commit | 12-05 | Aimon | The Google sign-in page on the VM (`web/login.html`, the host checks Google's ID token: `loginToken` / `webToken`), off until `A.GOOGLE_CLIENT_ID` is set | Kim: "if any apps of mine use google script, get rid of that then choose the fastest way", "Go" |
 | 233 | This commit | 12-05 | Aimon | The Google client made (project `aimon-516716`, app 아이몬, In production, `sslip.io` accepted) and `A.GOOGLE_CLIENT_ID` set: every sign-in goes through the VM's `login.html`; the host reads the client id per call | Kim: "you do the thing or open the page for that", "Yes, agree" |
 
+| 234 | This commit | 12-05 | Aimon | No colour tint on the pet: the night tint removed on the PC and the phone; the `night` switch (밤에는 졸려요) keeps only the yawns after midnight | Kim: "aimons got yellowish from the screen both on mobile and pc. fix this" |
 ## 5. Lessons learned: rules not to break
 
 ### Keyboard hook and input
@@ -5688,10 +5703,15 @@ last ten are all `worktree-agent-*` into `element-hints`.
   stopped at a ReferenceError (2026-12-04, caught locally). Grep `server/*.html` (the page is web.html plus i18n, community,
   social and notes), and load `build/web/index.html` against a local API before pushing a page change.
 
+- **Never filter the colours of her art.** The night tint (2026-12-04) scaled blue more than red and green, and every
+  Aimon looked yellow on both screens after 21:00. The art's colours are ChatGPT's and Kim's pick: a mood or a time of
+  day may change what she does or her opacity, never her colours. Look at a new look-changing effect at the hour it is on.
+
 ## 6. Behaviour changed on purpose: do not revert
 
 | Current behaviour | Set by | Replaced |
 |---|---|---|
+| She is drawn in her pack's own colours at every hour, on the PC and the phone; 밤에는 졸려요 (`night`) only adds yawns and naps from midnight to 5 am | 2026-12-05 (Kim: "aimons got yellowish from the screen both on mobile and pc. fix this") | 밤에는 어둡게: from 21:00 to 06:00 red 95 %, green 87 %, blue 76 % |
 | The web page waits on `poll` (answered when the account's change number moves) and reads the status then, plus every 20 s; fonts and pet pictures come from its own host; no Apps Script code path | 2026-12-04 (Kim: "maximize aimon's ... web's speed") | The whole status every 5 s; fonts from jsDelivr and Google Fonts, pictures from GitHub cropped in the page; `google.script.run` |
 | No 오늘의 기록 (day log) | 2026-12-04 (Kim: "remove today's log") | A 7-day table on 내 아이몬 from the `days` document |
 | `Alt+F` opens hints | `8f5d19c` | `Shift+F` |
