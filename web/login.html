@@ -1,0 +1,175 @@
+<!doctype html>
+<!-- Aimon's Google sign-in page on the VM (docs/SERVER.md "Google sign-in"; replaces the Apps Script page server-login/).
+     tools/build_web.py fills the API address and the Google client id (server/Code.js A.API_URL, A.GOOGLE_CLIENT_ID).
+     A device: loginStart gives it login.html?n=<nonce>&k=<pc|android>&d=<name>&hl=<ko|en|ja>. The web page: ?w=1&hl=.
+     1. The page keeps those in sessionStorage and sends the tab to Google's account chooser (OpenID Connect,
+        response_type=id_token, scope openid email, nonce = the sign-in's nonce; no Google script, nothing from another
+        server before it draws).
+     2. Google comes back here with #id_token. The address leaves the URL at once.
+        A device: the page shows the Google address and the device, and only the [연결] click sends the token
+        (loginToken): a link someone else sent must not put their device into your account.
+        The web page: the token goes at once (webToken) and the page opens /#g=..&ts=..&s=.. as before.
+     The VM host checks the token with Google and signs the address (web/api/aimon-api.mjs). -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>아이몬 로그인</title>
+<link rel="icon" href="/favicon.png" type="image/png">
+<style>
+:root{color-scheme:light dark}
+body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:520px;margin:40px auto;padding:0 16px;color:#222;background:#fff}
+h1{font-size:22px}.who{font-weight:600;font-size:18px;overflow-wrap:anywhere}.warn{color:#a33;font-size:14px}
+button{font:inherit;font-size:18px;padding:10px 28px;border-radius:8px;border:0;background:#1a73e8;color:#fff;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}#msg{margin-top:16px;min-height:1.5em}
+.legal{margin-top:28px;font-size:13px}.legal a{color:#666}
+@media (prefers-color-scheme:dark){body{color:#e8e8ea;background:#0b0c0f}.warn{color:#f08a8a}.legal a{color:#9a9aa2}}
+</style>
+</head>
+<body>
+<main id="main"><h1>아이몬</h1><p id="msg">Google 로그인으로 가는 중…</p></main>
+<p class="legal"><a id="privacy" href="/privacy.html" target="_blank" rel="noopener">개인정보 처리방침</a></p>
+<noscript><p>JavaScript를 켜야 로그인할 수 있어요. / Turn on JavaScript to sign in.</p></noscript>
+<script>
+(function () {
+  "use strict";
+  var API = "__AIMON_API__", CLIENT = "__GOOGLE_CLIENT_ID__", KEY = "aimon.login";
+  /* the texts in Korean (the source), English and Japanese (docs/I18N.md); the language comes from the link's hl */
+  var TX = {
+    phone: ["폰", "phone", "スマホ"], pc: ["PC", "PC", "PC"],
+    title: ["아이몬 로그인", "Aimon sign-in", "アイモン ログイン"], brand: ["아이몬", "Aimon", "アイモン"],
+    toGoogle: ["Google 로그인으로 가는 중…", "Going to Google sign-in…", "Googleログインへ移動しています…"],
+    needApp: ["이 주소는 아이몬 앱에서 \"Google 계정으로 로그인\"을 눌러야 열려요.", "This address opens only after you press \"Sign in with Google\" in the Aimon app.", "このアドレスは、アイモンアプリで「Googleでログイン」を押すと開きます。"],
+    lost: ["이 로그인은 이 브라우저 탭에서 시작되지 않았어요. 아이몬에서 다시 시작하세요.", "This sign-in was not started in this browser tab. Start it again in Aimon.", "このログインはこのブラウザーのタブで始まっていません。アイモンでもう一度始めてください。"],
+    notReady: ["Google 로그인을 준비하는 중이에요. 잠시 뒤 아이몬에서 다시 시작하세요.", "Google sign-in is not ready yet. Start it again in Aimon later.", "Googleログインはまだ準備中です。しばらくしてからアイモンでもう一度始めてください。"],
+    cancelled: ["Google 로그인이 끝나지 않았어요.", "The Google sign-in did not finish.", "Googleログインが完了しませんでした。"],
+    again: ["다시 로그인", "Sign in again", "もう一度ログイン"],
+    link1: ["을(를) 이 Google 계정의 아이몬에 연결해요. ", " will be linked to the Aimon of this Google account. ", "をこのGoogleアカウントのアイモンに接続します。"],
+    link2: ["펫, 경험치, 바로가기가 이 계정에 저장되고 같은 계정의 PC와 폰이 함께 써요. 아이몬은 Google 계정으로만 써요.", "Your pet, experience and shortcuts are saved to this account and shared by the PCs and phones of the same account. Aimon works only with a Google account.", "ペット、経験値、ショートカットはこのアカウントに保存され、同じアカウントのPCとスマホで共有されます。アイモンはGoogleアカウントでのみ使えます。"],
+    warn: ["방금 아이몬에서 직접 로그인을 누른 게 아니라면 연결하지 마세요.", "Do not connect unless you just pressed sign-in in Aimon yourself.", "いまアイモンで自分でログインを押したのでなければ、接続しないでください。"],
+    go: ["연결", "Connect", "接続"],
+    busy: ["연결하는 중...", "Connecting...", "接続中..."],
+    webBusy: ["아이몬 페이지로 들어가는 중…", "Opening your Aimon page…", "アイモンのページを開いています…"],
+    done: ["로그인됐어요. 이 창을 닫고 아이몬으로 돌아가세요.", "Signed in. Close this window and go back to Aimon.", "ログインしました。このウィンドウを閉じてアイモンに戻ってください。"],
+    expired: ["이 로그인은 끝났어요. 아이몬에서 다시 시작하세요.", "This sign-in has ended. Start it again in Aimon.", "このログインは終了しました。アイモンでもう一度始めてください。"],
+    verify: ["Google 로그인을 확인하지 못했어요. 다시 로그인하세요.", "The Google sign-in could not be verified. Sign in again.", "Googleログインを確認できませんでした。もう一度ログインしてください。"],
+    failed: ["실패: ", "Failed: ", "失敗: "],
+    noNet: ["연결하지 못했어요. 다시 눌러 주세요.", "Could not connect. Press it again.", "接続できませんでした。もう一度押してください。"],
+    privacy: ["개인정보 처리방침", "Privacy policy", "プライバシーポリシー"]
+  };
+  function parse(s) {
+    var o = {};
+    String(s || "").split("&").forEach(function (kv) {
+      var i = kv.indexOf("=");
+      if (i > 0) try { o[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1).replace(/\+/g, " ")); } catch (e) { /* skip */ }
+    });
+    return o;
+  }
+  var q = parse(location.search.slice(1)), h = parse(location.hash.slice(1));
+  var back = !!(h.id_token || h.error), s = null;
+  try { s = JSON.parse(sessionStorage.getItem(KEY) || "null"); } catch (e) { s = null; }
+  if (back) try { history.replaceState(null, "", location.pathname); } catch (e) { /* the token leaves the address */ }
+  var hl = back ? (s && s.hl) : q.hl;
+  hl = hl === "en" || hl === "ja" ? hl : "ko";
+  var L = hl === "en" ? 1 : hl === "ja" ? 2 : 0, X = function (id) { return TX[id][L]; };
+  document.documentElement.lang = hl;
+  document.title = X("title");
+  var priv = document.getElementById("privacy");
+  priv.textContent = X("privacy");
+  priv.href = hl === "ko" ? "/privacy.html" : "/privacy." + hl + ".html";
+  var main = document.getElementById("main");
+
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function page(title, parts) {
+    main.textContent = "";
+    main.appendChild(el("h1", null, title));
+    (parts || []).forEach(function (p) { main.appendChild(p); });
+  }
+  function say(title, text, retry) {
+    var parts = [el("p", null, text)];
+    if (retry) { var b = el("button", null, X("again")); b.onclick = retry; parts.push(b); }
+    page(title, parts);
+  }
+  function hex(n) {
+    var a = new Uint8Array(n), out = "";
+    crypto.getRandomValues(a);
+    for (var i = 0; i < a.length; i++) out += ("0" + a[i].toString(16)).slice(-2);
+    return out;
+  }
+  /* to Google's account chooser; it comes back to this page with #id_token (or #error) */
+  function toGoogle(st) {
+    sessionStorage.setItem(KEY, JSON.stringify(st));
+    say(X("brand"), X("toGoogle"));
+    location.replace("https://accounts.google.com/o/oauth2/v2/auth?" + [
+      "client_id=" + encodeURIComponent(CLIENT),
+      "redirect_uri=" + encodeURIComponent(location.origin + location.pathname),
+      "response_type=id_token", "scope=" + encodeURIComponent("openid email"),
+      "nonce=" + st.n, "state=" + st.n, "prompt=select_account", "hl=" + hl].join("&"));
+  }
+  function restart(st) { return function () { toGoogle({ n: st.w ? hex(16) : st.n, w: st.w, k: st.k, d: st.d, hl: st.hl }); }; }
+  function post(fn, args) {
+    return fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ fn: fn, args: args }) })
+      .then(function (r) { return r.json(); });
+  }
+  function why(err) {
+    var e = String(err || "");
+    return /^auth:/.test(e) ? X("verify") : /^not_found:/.test(e) ? X("expired") : X("failed") + e;
+  }
+  /* the address in Google's answer, only to show it; the server checks the token itself */
+  function shownEmail(token) {
+    try {
+      var b = String(token).split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+      var bin = atob(b + "===".slice((b.length + 3) % 4)), bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return String(JSON.parse(new TextDecoder().decode(bytes)).email || "");
+    } catch (e) { return ""; }
+  }
+
+  if (!/\.apps\.googleusercontent\.com$/.test(CLIENT)) { say(X("brand"), X("notReady")); return; }
+
+  if (!back) {
+    var web = !!q.w, n = web ? hex(16) : String(q.n || "");
+    if (!web && !/^[0-9a-f]{64}$/.test(n)) { say(X("brand"), X("needApp")); return; }
+    var name = String(q.d || "").replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 60);
+    toGoogle({ n: n, w: web ? 1 : 0, k: q.k === "android" ? "android" : "pc", d: name, hl: hl });
+    return;
+  }
+
+  if (!s || h.state !== s.n) { say(X("brand"), X("lost")); return; }
+  if (h.error || !h.id_token) { say(X("brand"), X("cancelled"), restart(s)); return; }
+  var token = h.id_token;
+
+  if (s.w) {   // the web page: no question to ask; the page opens signed in
+    say(X("brand"), X("webBusy"));
+    post("webToken", [s.n, token]).then(function (o) {
+      if (!o.ok) { say(X("brand"), why(o.error), restart(s)); return; }
+      sessionStorage.removeItem(KEY);
+      location.replace("/#g=" + encodeURIComponent(o.v.g) + "&ts=" + encodeURIComponent(o.v.ts) + "&s=" + encodeURIComponent(o.v.s));
+    }, function () { say(X("brand"), X("noNet"), restart(s)); });
+    return;
+  }
+
+  /* a device: the address and the device, and the click that links them */
+  var kind = s.k === "android" ? X("phone") : X("pc"), text = el("p");
+  text.appendChild(document.createTextNode(kind));
+  if (s.d) { text.appendChild(document.createTextNode(" ")); text.appendChild(el("b", null, s.d)); }
+  text.appendChild(document.createTextNode(X("link1") + X("link2")));
+  var button = el("button", null, X("go")), msg = el("p");
+  msg.id = "msg";
+  page(X("title"), [el("p", "who", shownEmail(token)), text, el("p", "warn", X("warn")), button, msg]);
+  button.onclick = function () {
+    button.disabled = true;
+    msg.textContent = X("busy");
+    post("loginToken", [s.n, token]).then(function (o) {
+      if (o.ok) { sessionStorage.removeItem(KEY); button.style.display = "none"; msg.textContent = X("done"); return; }
+      if (/^auth:/.test(String(o.error))) { say(X("title"), why(o.error), restart(s)); return; }   // Google once more, same sign-in
+      msg.textContent = why(o.error);
+      if (/^not_found:/.test(String(o.error))) { button.style.display = "none"; return; }   // ended: only the app can start one
+      button.disabled = false;
+    }, function () { msg.textContent = X("noNet"); button.disabled = false; });
+  };
+})();
+</script>
+</body>
+</html>

@@ -37,7 +37,8 @@ public class PairingTest {
             @Override public Instrumentation.ActivityResult onStartActivity(Intent intent) {
                 String url = intent.getDataString();
                 if (Intent.ACTION_VIEW.equals(intent.getAction()) && url != null
-                        && url.startsWith("https://script.google.com/macros/s/") && url.contains("?n=") && url.contains("&k=android")) {
+                        && (url.startsWith("https://script.google.com/macros/s/") || url.contains("/login.html?n="))   // Apps Script or the VM's page
+                        && url.contains("?n=") && url.contains("&k=android")) {
                     opened.countDown();
                     return new Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null);   // no real browser needed
                 }

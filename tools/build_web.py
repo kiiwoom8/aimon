@@ -28,11 +28,25 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
-def const(code: str, name: str) -> str:
-    m = re.search(r"\b%s:\s*'([^']+)'" % name, code)
+def const(code: str, name: str, empty: bool = False) -> str:
+    m = re.search(r"\b%s:\s*'([^']%s)'" % (name, "*" if empty else "+"), code)
     if not m:
         sys.exit("server/Code.js: no %s" % name)
     return m.group(1)
+
+
+def sign_in_page(code: str, api: str, out: pathlib.Path) -> str:
+    """web/login.html -> <out>/login.html with the API address and the Google client id (A.GOOGLE_CLIENT_ID; empty = the
+    page says sign-in is not ready). Returns the address the clients open to sign in, as server/Code.js loginUrl_ does:
+    this page once the client id is set, else the Apps Script page (A.LOGIN_URL)."""
+    client = const(code, "GOOGLE_CLIENT_ID", empty=True)
+    page = (ROOT / "web" / "login.html").read_text(encoding="utf-8")
+    for key, value in (('"__AIMON_API__"', api), ('"__GOOGLE_CLIENT_ID__"', client)):
+        if page.count(key) != 1:
+            sys.exit("web/login.html: expected one %s" % key)
+        page = page.replace(key, _js(value))
+    (out / "login.html").write_text(page, encoding="utf-8", newline="\n")
+    return const(code, "WEB_PAGE") + "login.html" if client else const(code, "LOGIN_URL")
 
 
 def contact() -> str:
@@ -149,7 +163,9 @@ def pet_pictures(out: pathlib.Path) -> dict:
 
 def build(out: pathlib.Path) -> pathlib.Path:
     code = (ROOT / "server" / "Code.js").read_text(encoding="utf-8")
-    api, login = const(code, "API_URL"), const(code, "LOGIN_URL")   # the API on the VM (docs/SERVER.md "The API on the VM")
+    api = const(code, "API_URL")   # the API on the VM (docs/SERVER.md "The API on the VM")
+    out.mkdir(parents=True, exist_ok=True)
+    login = sign_in_page(code, api, out)   # the Google sign-in page (docs/SERVER.md "Google sign-in")
     page = (ROOT / "server" / "web.html").read_text(encoding="utf-8")
     community = (ROOT / "server" / "community.html").read_text(encoding="utf-8")
     social = (ROOT / "server" / "social.html").read_text(encoding="utf-8")

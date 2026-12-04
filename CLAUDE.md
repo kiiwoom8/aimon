@@ -69,8 +69,9 @@ Rules that past bugs keep coming back to:
 - The API is on the VM since 2026-12-04 (`web/api/aimon-api.mjs` runs `server/*.js` over a durable store; `proxy` mode forwards to Apps
   Script, `local` serves the store; docs/SERVER.md "The API on the VM"). It is `local` since the cutover of 2026-12-04: the data lives on
   the VM and Apps Script is frozen (`moved:`), so server code goes live through `deploy_web.sh` (run by `deploy_server.sh`). Every client
-  (PC, phone, extension, Mac, web page) uses `https://aimon-132-145-120-208.sslip.io/api`, only the
-  Google sign-in page stays on Apps Script. Server code stays Apps Script style and sleep-free in its waits; `tools/api_cutover.py`
+  (PC, phone, extension, Mac, web page) uses `https://aimon-132-145-120-208.sslip.io/api`. The Google sign-in page is the VM's
+  `web/login.html` once `server/Code.js` `A.GOOGLE_CLIENT_ID` is set (the host checks Google's token), until then the Apps Script
+  page `server-login/` (docs/SERVER.md "Google sign-in"). Server code stays Apps Script style and sleep-free in its waits; `tools/api_cutover.py`
   moves the data and back; `node tools/api_vm_test.mjs` is part of the release tests.
 - Push = live on both platforms: the phone and the PC update themselves from the release (`update.c` hourly, the phone
   every 15 min on Wi-Fi / 1 h on mobile data, and at once when the relay's release watcher announces a build; a build

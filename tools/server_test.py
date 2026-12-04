@@ -81,7 +81,9 @@ def main() -> int:
         check("pairing codes are gone", not pair.get("ok") and pair["error"].startswith("login:"), str(pair))
 
         st = ok("loginStart", "pc", "TEST-PC")
-        check("loginStart without a key gives the sign-in page", st["url"].startswith("https://script.google.com/macros/s/") and st["nonce"] in st["url"])
+        # the VM's own page once server/Code.js A.GOOGLE_CLIENT_ID is set, else the Apps Script page (docs/SERVER.md "Google sign-in")
+        check("loginStart without a key gives the sign-in page", (st["url"].startswith("https://script.google.com/macros/s/")
+              or "/login.html?n=" in st["url"]) and st["nonce"] in st["url"], st["url"])
         check("loginPoll pending before sign-in", ok("loginPoll", st["nonce"], 0).get("pending") is True)
         forged = signed(st["nonce"], email)
         forged[3] = "0" * 64

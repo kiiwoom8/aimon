@@ -4351,6 +4351,29 @@ script, never use that and choose the fastest option".
 - **Mistake:** the first build still had `GAS` in `server/social.html` (an included file), and the page stopped at a
   ReferenceError; the local run of the built page caught it before any commit. Lesson in section 5.
 
+### The Google sign-in page on the VM, waiting for its client id (2026-12-05)
+
+Kim 2026-12-05: "if any apps of mine use google script, get rid of that then choose the fastest way", then "Go" on the plan.
+The sign-in page was the last Apps Script page a user waits on: it answered in 1.2-1.5 s before Google's own sign-in, a
+static page on the VM in 0.15-0.34 s (measured from Kim's PC).
+
+- **`web/login.html`** (built by `tools/build_web.py` into `login.html` beside the web page): OpenID Connect redirect to
+  Google's account chooser (`response_type=id_token`, `nonce` = the sign-in's nonce), back with `#id_token`, which leaves the
+  address at once; a device sees the address, the device and [연결] as before; the web page's sign-in goes straight through.
+  Korean, English and Japanese, the old page's texts.
+- **The VM host checks the token** (`aimon-api.mjs` `loginToken` / `webToken`): Google's tokeninfo (client, issuer, verified
+  address, not expired, nonce), then it signs the address with `LOGIN_SECRET` exactly as the Apps Script page did, so
+  `loginDone`, `loginPoll` and the web page's `google` are unchanged.
+- **Off until the client id is set**: `server/Code.js` `loginUrl_()` gives the VM's page only with `A.GOOGLE_CLIENT_ID`;
+  until then every client still gets the Apps Script page. The client is Kim's to make (Google Cloud project `aimon`, docs/SERVER.md
+  "Google sign-in"); then one line and a deploy move every client, since none holds the address.
+- **Checked:** `tools/api_vm_test.mjs` 176 checks (section 7, 21 new: another client's token, a token for another sign-in, an
+  unverified address, expired, another issuer, a token Google refuses, not a token, a bad nonce, the good one waking
+  `loginPoll` at once, `webToken` signed like the old page and taken once, Google down, no client id). The built page in a
+  browser against a local host and a stand-in of Google: the device flow (address and device shown, 연결 -> the device's poll
+  got its key), the web flow (lands on `/#g=..&ts=..&s=..`), a refused token (Sign in again), a cancelled Google sign-in.
+- **Not checked:** the real Google redirect (needs the client id), a phone's browser.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4623,6 +4646,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 229 | 6754395 | 12-04 | Aimon | The extension and the Mac app call the VM's `/api` (`A.API_URL`), the extension's Apps Script host permissions dropped (1.0.1); `api_cutover.py cutover` refuses while a client source still holds the Apps Script address | Kim: "Yes, after update" (the API cutover) |
 | 231 | This commit | 12-04 | Aimon | 오늘의 기록 removed; web speed: fonts and fitted pet pictures on the VM, the first status from `<head>`, `poll` instead of the 5 s status, no Apps Script branches; API answers compressed; `deploy_server.sh` VM-only | Kim: "remove today's log from aimon which is not needed", "maximize aimon's app and its web's speed" |
 | 230 | This commit | 12-04 | Aimon | API cutover: the data moved from Apps Script to the VM store (128 properties, 7 accounts), the VM in `local` mode, Apps Script frozen; docs say so | Kim: "Yes, after update" |
+| 232 | This commit | 12-05 | Aimon | The Google sign-in page on the VM (`web/login.html`, the host checks Google's ID token: `loginToken` / `webToken`), off until `A.GOOGLE_CLIENT_ID` is set | Kim: "if any apps of mine use google script, get rid of that then choose the fastest way", "Go" |
 
 ## 5. Lessons learned: rules not to break
 

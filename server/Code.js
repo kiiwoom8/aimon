@@ -55,6 +55,10 @@ var A = {
   GRANT_MAX: 100000,        // coins or exp in one signed grant (support, compensation, tests)
   GRANT_TTL: 300000,
   PAID_ON: false,           // paid coins: off until the payment provider and the legal steps are done (docs/SPECIES.md 9)
+  // Google sign-in (docs/SERVER.md "Google sign-in"): with GOOGLE_CLIENT_ID (Google Cloud project aimon, Web client; a
+  // public value) the sign-in page is web/login.html on the VM (WEB_PAGE + 'login.html') and the VM host checks Google's
+  // ID token (web/api/aimon-api.mjs loginToken / webToken); without it, the old Apps Script page LOGIN_URL (server-login/)
+  GOOGLE_CLIENT_ID: '',
   LOGIN_URL: 'https://script.google.com/macros/s/AKfycbytKLFDVf8lfg4mc7qAu3tL1iOmQvhRdsbRYBREpnzQ49c4QyjrSDIiNywo9SsYWzMg/exec',
   WEB_URL: 'https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec',
   // the web page's own address since 2026-12-03 (web/, the Oracle VM; docs/SERVER.md "The web page"): webCode gives
@@ -82,7 +86,7 @@ function doGet(e) {
   if (p.hello) return ContentService.createTextOutput('Aimon server ' + A.VERSION).setMimeType(ContentService.MimeType.TEXT);
   // The web page: the pet's status, stats and PvP, where she is, and every device's menu (web.html).
   var t = HtmlService.createTemplateFromFile('web');
-  t.loginUrl = A.LOGIN_URL;
+  t.loginUrl = loginUrl_();
   return t.evaluate().setTitle('아이몬').addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
@@ -278,6 +282,12 @@ function sameHex_(a, b) {   // constant time for equal lengths
   var d = 0;
   for (var i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return d === 0;
+}
+
+/* the Google sign-in page the clients open (loginStart's url, the web page's 로그인 link): the VM's own page once
+   A.GOOGLE_CLIENT_ID is set, else the Apps Script page */
+function loginUrl_() {
+  return A.GOOGLE_CLIENT_ID ? A.WEB_PAGE + 'login.html' : A.LOGIN_URL;
 }
 
 function hmacHex_(text) {
@@ -490,7 +500,7 @@ var API_ = {
     var nonce = random_(), now = Date.now();
     loginPut_(nonce, { k: kind, n: name, f: me ? me.account : null, st: 0, exp: now + A.LOGIN_TTL });
     return { nonce: nonce, expires: now + A.LOGIN_TTL, now: now,
-      url: A.LOGIN_URL + '?n=' + nonce + '&k=' + kind + '&d=' + encodeURIComponent(name) + '&hl=' + LANG_NOW_ };
+      url: loginUrl_() + '?n=' + nonce + '&k=' + kind + '&d=' + encodeURIComponent(name) + '&hl=' + LANG_NOW_ };
   },
 
   /* from the sign-in page: the signed Google address for a started sign-in */

@@ -18,8 +18,10 @@ no machine to run.
   sign-in calls needs a device key of a Google-signed account (a key of an older unsigned account may only call
   `whoami` and `forget`, and signs in to keep its pet). It runs as the owner, uses only Script Properties, the script
   cache and the script lock, and needs no OAuth consent.
-- Sign-in page (runs as the Google user who opens it, any Google account, scope `userinfo.email` only):
+- Sign-in page: `https://aimon-132-145-120-208.sslip.io/login.html` (`web/login.html`) once `A.GOOGLE_CLIENT_ID` is set,
+  until then the Apps Script page (runs as the Google user who opens it, any Google account, scope `userinfo.email` only):
   `https://script.google.com/macros/s/AKfycbytKLFDVf8lfg4mc7qAu3tL1iOmQvhRdsbRYBREpnzQ49c4QyjrSDIiNywo9SsYWzMg/exec`
+  (section "Google sign-in").
 - Deploy: `tools/deploy_server.sh`: the offline tests, `~/.config/aimon/api-secret.js`, then `tools/deploy_web.sh` (the server
   files, the API host and the page on the VM) and `tools/server_test.py` against the VM. Nothing goes to Apps Script since
   2026-12-04; `AIMON_LOGIN_PUSH=1` also pushes the sign-in page (`server-login/`, clasp) when it changed. Needs `~/.config/aimon/login-secret` (64 hex, the HMAC secret shared by the two projects;
@@ -43,13 +45,42 @@ One Google address = one Aimon account: its pet (presence, state, exp) and its �
 
 1. The device calls `loginStart(kind, name)` (with its key if it has one) -> `{nonce, url, expires}`; the nonce (64
    hex, 15 minutes) is the device's secret.
-2. It opens `url` (the sign-in page, `?n=nonce&k=kind&d=name`) in the browser. Google signs the user in; the page
-   reads the address (`Session.getActiveUser`), shows it and the device's name, and on **연결** posts
-   `loginDone(nonce, email, ts, sig)` to the server, `sig` = HMAC-SHA256(secret, nonce \n email \n ts). The click
-   is there so a link someone else sends cannot put their device into your account. A fallback link does the same
-   through the server's `doGet` (`?ln=`).
+2. It opens `url` (the sign-in page, `?n=nonce&k=kind&d=name&hl=`) in the browser. Google signs the user in; the
+   page shows the address and the device's name, and on **연결** the server gets
+   `loginDone(nonce, email, ts, sig)`, `sig` = HMAC-SHA256(secret, nonce \n email \n ts). The click is there so a link
+   someone else sends cannot put their device into your account.
 3. The device long-polls `loginPoll(nonce, ms)` and gets `{key, account, device, name, email}`, or
    `{already: true, ...}` when its own account became the Google account's.
+
+The sign-in page (`url`) is `server/Code.js` `loginUrl_()`: the VM's own page when `A.GOOGLE_CLIENT_ID` is set, else
+the Apps Script page `A.LOGIN_URL`; the web page's 로그인 link (`?w=1`, built by `tools/build_web.py`) follows the same
+rule. No client holds the address, so setting the client id moves every client at the next `loginStart`.
+
+- **The VM's page** (`web/login.html`, built into `login.html` beside the web page with `A.API_URL` and
+  `A.GOOGLE_CLIENT_ID`; Kim 2026-12-05: "if any apps of mine use google script, get rid of that then choose the fastest
+  way"): it keeps `n`, `k`, `d`, `hl` in sessionStorage and sends the tab to Google's account chooser (OpenID Connect,
+  `response_type=id_token`, `scope=openid email`, `nonce` = `state` = the sign-in's nonce, `prompt=select_account`; no
+  Google script). Google comes back to `login.html#id_token=..&state=..`; the token leaves the address at once. A
+  device: the address (read from the token, only to show it), the device and [연결]; the click posts
+  `{fn: 'loginToken', args: [nonce, idToken]}`. The web page (`?w=1`): a random nonce of the page, the token goes at
+  once as `webToken` and the page opens `/#g=..&ts=..&s=..` as before. Texts in Korean, English and Japanese (`hl`).
+- **The VM host checks the token** (`web/api/aimon-api.mjs`, answered before the mode, so the server files stay as
+  they are): Google's tokeninfo (`https://oauth2.googleapis.com/tokeninfo`) must answer `aud` = the client id, issuer
+  `accounts.google.com`, `email_verified`, not expired, `nonce` = the given one; then the host signs the address with
+  `LOGIN_SECRET` and runs `loginDone` (a device) or answers `{g, ts, s}` signed `web \n address \n time` (the web page,
+  each ID token once). Refusals: `auth:` (any check), `invalid_argument:` (not a token, a bad nonce), `unavailable:` (no
+  client id, Google down). Tests: `tools/api_vm_test.mjs` section 7 (a stand-in of tokeninfo).
+- **The Google client** (Kim's account): Google Cloud project `aimon`, Google Auth Platform app 아이몬, audience External,
+  In production (basic scopes only, so no review); home page `https://aimon-132-145-120-208.sslip.io/`, privacy page
+  `.../privacy.html`, authorized domain `sslip.io`; client "aimon web" (Web application), JavaScript origin
+  `https://aimon-132-145-120-208.sslip.io`, redirect URI `https://aimon-132-145-120-208.sslip.io/login.html`. Its id goes
+  into `A.GOOGLE_CLIENT_ID` (public; the client secret is not used). sslip.io is not on the Public Suffix List: if Google
+  refuses it, the page can live on GitHub Pages (`kiiwoom8.github.io`, already authorized for kiiwoom8/chwisik), with
+  `loginUrl_()`, `build_web.py` and the client's redirect URI changed to match.
+- **The Apps Script page** (`server-login/`, the fallback until the client id is set): it reads the address
+  (`Session.getActiveUser`) and posts the signed `loginDone` itself; a fallback link does the same through the server's
+  `doGet` (`?ln=`); `?w=1` signs `web \n address \n time` and links to the web page. It keeps working after the switch
+  (links from a `loginStart` of the last 15 minutes).
 
 The first sign-in of an address keeps the device's unsigned account (pet, exp, shortcuts and paired devices come
 along). An address Aimon knows already: the device moves into that account; when its old account was unsigned and
@@ -942,7 +973,8 @@ it. So the API moves to the Oracle VM, with the same code: **`web/api/aimon-api.
 server files (`server/*.js`, never `secret.js`) in a `node:vm` context, as the offline tests do, over a durable store. The clients'
 address is `https://aimon-132-145-120-208.sslip.io/api` (`A.API_URL`; PC `AIMON_HOST`/`AIMON_PATH`, phone `api_url`, the
 extension's `API` (`extension/config.mjs`), the Mac's `kAimonAPI`, the web page's `window.AIMON_API`, `web/aimon-ops.py`, `web/social.py`, `tools/server_test.py`, `server-login`, `server-monitor`). The
-Google sign-in page stays an Apps Script project (`LOGIN_URL`), so the clients still open `script.google.com` to sign in.
+Google sign-in page moves to the VM as well (`web/login.html`) once `A.GOOGLE_CLIENT_ID` is set; until then it is the Apps Script
+project `server-login/` (`LOGIN_URL`; section "Google sign-in").
 
 - **Files.** `web/api/aimon-api.mjs` (HTTP, modes, long polls, signed host calls), `store.mjs` (the store), `gas-env.mjs` (the Apps
   Script services the server files call), `web/aimon-api.service` (systemd: `MemoryMax=160M`, `ProtectSystem=strict`, own
@@ -960,8 +992,9 @@ Google sign-in page stays an Apps Script project (`LOGIN_URL`), so the clients s
     2026-12-04**: a server change reaches the clients through `deploy_web.sh` (which `deploy_server.sh` runs), since Apps Script is
     frozen.
   The mode file is written only by the signed `apiMode` call (below), never by a deploy (`deploy_web.sh` makes it `proxy` once).
-- **Answers.** `POST /api` takes the body of Apps Script's `doPost` and answers its text (`application/json`, CORS `*`; the sign-in
-  page posts from `script.google.com`); `GET /api?hello=1` and `?ln=` (the sign-in page's fallback link) as `doGet`; any other GET
+- **Answers.** `POST /api` takes the body of Apps Script's `doPost` and answers its text (`application/json`, CORS `*`; the Apps Script sign-in
+  page posts from `script.google.com`); `loginToken` / `webToken` (the VM's sign-in page) are answered by the host itself
+  (section "Google sign-in"); `GET /api?hello=1` and `?ln=` (the sign-in page's fallback link) as `doGet`; any other GET
   redirects to the web page. Body at most 1 MB (64 KB except a load), a bucket of 150 requests per IP refilled at 40 a second
   (429 `busy:`), keep-alive 65 s. One server call runs at a time (the code is synchronous), so the script lock is a no-op.
 - **Store** (`/var/lib/aimon-api`, mode 700): Script Properties as a Map in memory (9 KB a value kept, the 500 KB cap dropped),

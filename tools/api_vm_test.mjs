@@ -507,6 +507,70 @@ else {
   eq(b.pc.key.length, 68, 'second account scenario ran');
 }
 
+// ---- 7. Google sign-in on the VM's own page (web/login.html): loginToken / webToken against a stand-in of Google's tokeninfo
+{
+  const CLIENT = 'test-client.apps.googleusercontent.com';
+  let googleDown = false;
+  const google = http.createServer((req, res) => {
+    const tok = new URL(req.url, 'http://x').searchParams.get('id_token') || '';
+    if (googleDown) { res.writeHead(503); res.end('{}'); return; }
+    let c = null;
+    try { c = JSON.parse(Buffer.from(tok.split('.')[1], 'base64url').toString('utf8')); } catch (e) { /* not one of ours */ }
+    res.writeHead(c && !c.bad ? 200 : 400, { 'Content-Type': 'application/json' });
+    res.end(c && !c.bad ? JSON.stringify(c) : '{"error":"invalid_token"}');
+  });
+  await new Promise(r => google.listen(0, '127.0.0.1', r));
+  cleanups.push(() => new Promise(x => google.close(x)));
+  const tokeninfo = `http://127.0.0.1:${google.address().port}/tokeninfo`;
+  const idTok = c => 'h.' + Buffer.from(JSON.stringify(c)).toString('base64url') + '.sig';
+  const claims = (nonce, over = {}) => ({ aud: CLIENT, iss: 'https://accounts.google.com', email: 'Signer@Example.com',
+    email_verified: 'true', exp: String(Math.floor(Date.now() / 1000) + 3600), nonce, ...over });
+
+  const off = await service({ tokeninfo });
+  const offCall = caller(off.url), A = off.env.ctx.A;
+  ok((await okc(offCall, 'loginStart', ['pc', 'x'])).url.startsWith(A.LOGIN_URL + '?n='), 'without a client id: the Apps Script sign-in page');
+  const n0 = (await okc(offCall, 'loginStart', ['pc', 'x'])).nonce;
+  const o0 = await offCall('loginToken', [n0, idTok(claims(n0))]);
+  ok(!o0.ok && /^unavailable:/.test(o0.error), 'without a client id the host signs no one in: ' + JSON.stringify(o0));
+
+  const api = await service({ tokeninfo, googleClient: CLIENT });
+  api.env.ctx.A.GOOGLE_CLIENT_ID = CLIENT;
+  const call = caller(api.url);
+  const st = await okc(call, 'loginStart', ['pc', 'TEST-PC']);
+  ok(st.url.startsWith(A.WEB_PAGE + 'login.html?n=' + st.nonce + '&k=pc&d=TEST-PC&hl='), 'with a client id: the VM\'s page: ' + st.url);
+  const bad = async (fn, args, kind, msg) => { const o = await call(fn, args); ok(!o.ok && o.error.startsWith(kind + ':'), msg + ': ' + JSON.stringify(o)); };
+  const exp = s => String(Math.floor(Date.now() / 1000) + s);
+  await bad('loginToken', [st.nonce, idTok(claims(st.nonce, { aud: 'other.apps.googleusercontent.com' }))], 'auth', 'another client\'s token');
+  await bad('loginToken', [st.nonce, idTok(claims('f'.repeat(64)))], 'auth', 'a token made for another sign-in');
+  await bad('loginToken', [st.nonce, idTok(claims(st.nonce, { email_verified: 'false' }))], 'auth', 'an unverified address');
+  await bad('loginToken', [st.nonce, idTok(claims(st.nonce, { exp: exp(-10) }))], 'auth', 'an expired token');
+  await bad('loginToken', [st.nonce, idTok(claims(st.nonce, { iss: 'https://accounts.example.com' }))], 'auth', 'another issuer');
+  await bad('loginToken', [st.nonce, idTok({ bad: 1 })], 'auth', 'a token Google refuses');
+  await bad('loginToken', [st.nonce, 'not a token'], 'invalid_argument', 'not a token');
+  await bad('loginToken', ['abc', idTok(claims('abc'))], 'invalid_argument', 'a bad sign-in id');
+  eq((await okc(call, 'loginPoll', [st.nonce, 0])).pending, true, 'no refused token signed anyone in');
+  const p0 = Date.now(), pp = call('loginPoll', [st.nonce, 15000]);
+  await sleep(300);
+  eq((await okc(call, 'loginToken', [st.nonce, idTok(claims(st.nonce))])).email, 'signer@example.com', 'a good token signs the address in, lower case');
+  const got = await pp;
+  ok(got.ok && got.v.key && got.v.email === 'signer@example.com' && Date.now() - p0 < 2000, 'the device\'s loginPoll got its key at once: ' + JSON.stringify(got));
+  const me = await okc(call, 'whoami', [], got.v.key);
+  eq(me.email, 'signer@example.com', 'the device is in the Google account');
+
+  const wn = 'a1'.repeat(16), wt = idTok(claims(wn));
+  const w = await okc(call, 'webToken', [wn, wt]);
+  ok(w.g === 'signer@example.com' && w.s === hmac(LOGIN, 'web\n' + w.g + '\n' + w.ts), 'webToken: the address signed like the Apps Script page did');
+  const sess = await call('web', [null, 'google', [w.g, w.ts, w.s], 'ko']);
+  ok(sess.ok && /^ws1\./.test(sess.v.token) && sess.v.status, 'the web page turns it into a session as before: ' + JSON.stringify(sess).slice(0, 120));
+  await bad('webToken', [wn, wt], 'auth', 'a web sign-in takes each token once');
+  await bad('webToken', ['b2'.repeat(16), idTok(claims(wn))], 'auth', 'a web token for another nonce');
+  googleDown = true;
+  const st2 = await okc(call, 'loginStart', ['android', 'Phone']);
+  await bad('loginToken', [st2.nonce, idTok(claims(st2.nonce))], 'unavailable', 'Google down: try again later, nothing signed');
+  googleDown = false;
+  eq((await okc(call, 'loginPoll', [st2.nonce, 0])).pending, true, 'and the sign-in still waits');
+}
+
 await done();
 console.log(`api_vm_test: ${checks} checks passed in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 process.exit(0);

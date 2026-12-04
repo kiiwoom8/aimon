@@ -18,6 +18,14 @@
 //   storeLoad [ts, propsJson, sig] replaces the whole store (proxy mode only); the cutover's step "load"
 //   apiMode   [ts, mode, force, sig]  switches the mode (to local only after a storeLoad, or with force)
 // signature lines: 'apiStatus\nts', 'storeLoad\nts\nsha256(propsJson)', 'apiMode\nts\nmode\nforce'.
+//
+// Google sign-in on the VM's own page (web/login.html, docs/SERVER.md "Google sign-in"; on once server/Code.js
+// A.GOOGLE_CLIENT_ID is set): the page sends Google's ID token, the host asks Google's tokeninfo whether it is ours
+// (aud = the client, issuer Google, a verified address, not expired, nonce = the sign-in's) and signs the address with
+// LOGIN_SECRET the way the Apps Script page did, so the server takes it as before:
+//   loginToken [nonce, idToken]  a device's sign-in (loginStart's nonce) -> the server's loginDone, its answer
+//   webToken   [nonce, idToken]  the web page's sign-in (a nonce of the page) -> {g, ts, s} for the page's #g=&ts=&s=
+//                                (each ID token once)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,6 +45,8 @@ export const CFG = {
   modeFile: E.AIMON_API_MODE || '/etc/aimon/api-mode',
   serverDir: E.AIMON_API_SERVER || path.join(HERE, '..', 'server'),
   upstream: E.AIMON_API_UPSTREAM || 'https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec',
+  tokeninfo: E.AIMON_TOKENINFO || 'https://oauth2.googleapis.com/tokeninfo',   // Google's ID token check (tests: a stand-in)
+  googleClient: E.AIMON_GOOGLE_CLIENT || '',   // tests only: else server/Code.js A.GOOGLE_CLIENT_ID
   bodyMax: Number(E.AIMON_API_BODY_MAX || 1000000),
   smallMax: 65536,                  // every call but storeLoad / propsLoad
   rateBurst: Number(E.AIMON_API_BURST || 150),
@@ -84,6 +94,8 @@ export function startApi(cfg = CFG) {
   const ctx = g.ctx;
   const gv = expr => vm.runInContext(expr, ctx);
   const BACKUP = gv("typeof BACKUP_SECRET === 'undefined' ? '' : String(BACKUP_SECRET)");
+  const LOGIN = gv("typeof LOGIN_SECRET === 'undefined' ? '' : String(LOGIN_SECRET)");
+  const CLIENT_ID = String(cfg.googleClient || gv("A.GOOGLE_CLIENT_ID || ''"));
   const WAIT_MAX = Number(gv('A.WAIT_MAX')), VERSION = gv('A.VERSION'), WEB_PAGE = gv('A.WEB_PAGE');
   let mode = readMode(cfg.modeFile), draining = false;
   const used = new Map();   // signature -> expiry, one use each
@@ -148,6 +160,44 @@ export function startApi(cfg = CFG) {
       return answer({ ok: true, v: { mode } });
     }
     return null;
+  }
+
+  // ---- Google sign-in (web/login.html): Google's ID token in, the signed address the server already takes out
+  const tokensUsed = new Map();   // sha256(ID token) -> its expiry: a web sign-in takes each token once
+  async function idToken(token, nonce) {
+    if (!CLIENT_ID || !LOGIN) throw new Error('unavailable: Google sign-in is not set up on this server');
+    token = String(token || '');
+    if (token.length > 4096 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) throw new Error('invalid_argument: not a Google ID token');
+    let r, t;
+    try {
+      r = await fetch(cfg.tokeninfo + '?id_token=' + encodeURIComponent(token), { signal: AbortSignal.timeout(10000), headers: { 'User-Agent': 'aimon-api' } });
+      t = await r.json();
+    } catch (e) { throw new Error('unavailable: Google did not answer; try again'); }
+    if (r.status >= 500) throw new Error('unavailable: Google did not answer; try again');
+    if (!t || typeof t !== 'object') t = {};
+    const email = String(t && t.email || '').trim().toLowerCase();
+    if (r.status !== 200 || t.aud !== CLIENT_ID || !/^(https:\/\/)?accounts\.google\.com$/.test(String(t.iss)) ||
+        !(t.email_verified === true || t.email_verified === 'true') || !(Number(t.exp) * 1000 > Date.now()) ||
+        String(t.nonce || '') !== nonce || !/^[^@\s]+@[^@\s]+$/.test(email))
+      throw new Error('auth: the Google sign-in could not be verified; sign in again');
+    return { email, exp: Number(t.exp) * 1000 };
+  }
+  async function googleFn(fn, args) {
+    const nonce = String(args[0] || ''), web = fn === 'webToken';
+    if (!(web ? /^[0-9a-f]{32,64}$/ : /^[0-9a-f]{64}$/).test(nonce)) return fail('invalid_argument', 'bad sign-in id');
+    let who;
+    try { who = await idToken(args[1], nonce); } catch (e) { return answer({ ok: false, error: String(e.message) }); }
+    const ts = String(Date.now()), sign = text => createHmac('sha256', LOGIN).update(text, 'utf8').digest('hex');
+    if (web) {
+      const h = createHash('sha256').update(String(args[1])).digest('hex'), now = Date.now();
+      for (const [k, x] of tokensUsed) if (x < now) tokensUsed.delete(k);
+      if (tokensUsed.has(h)) return fail('auth', 'this Google sign-in was already used; sign in again');
+      tokensUsed.set(h, who.exp);
+      return answer({ ok: true, v: { g: who.email, ts, s: sign('web\n' + who.email + '\n' + ts) } });
+    }
+    const text = JSON.stringify({ fn: 'loginDone', args: [nonce, who.email, ts, sign(nonce + '\n' + who.email + '\n' + ts)] });
+    if (mode === 'proxy') return (await forward('POST', '', text)).text;
+    return runLocal(text);
   }
 
   // ---- long polls
@@ -270,6 +320,7 @@ export function startApi(cfg = CFG) {
           const out = hostFn(fn, Array.isArray(body.args) ? body.args : []);
           send(res, 200, out, 'application/json; charset=utf-8'); return;
         }
+        if (body && (fn === 'loginToken' || fn === 'webToken')) { send(res, 200, await googleFn(fn, Array.isArray(body.args) ? body.args : [])); return; }
         if (mode === 'proxy') { const r = await forward('POST', '', text); send(res, r.status, r.text, r.type); return; }
         if (body && (fn === 'wait' || fn === 'loginPoll' || webPoll(body))) { send(res, 200, await longPoll(body, text, ip, () => closed)); return; }
         send(res, 200, runLocal(text));
