@@ -864,7 +864,7 @@ static void vm_delete(const char *get_url)
     http_close(&h);
 }
 
-typedef struct { char ids[24][24]; int n; } Seen;   // worker thread only
+typedef struct { char ids[24][40]; int n; } Seen;   // worker thread only (an id is under 40 bytes, as the callers' buffers)
 
 static BOOL seen_has(const Seen *s, const char *id)
 {

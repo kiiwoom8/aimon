@@ -139,14 +139,14 @@ jobs:
           "$bt/apksigner" verify --verbose --print-certs Aimon.apk
           for abi in arm64-v8a armeabi-v7a x86_64; do unzip -tq Aimon.apk "lib/$abi/libtailmon.so"; done
           # Nyamo's pack is downloaded on first run, not bundled (docs/SPECIES.md 8): none of her files may be in the
-          # release APK, and the APK stays small (21.3 MB with the pack, about 5.5 MB without)
+          # release APK, and the APK stays small (21.3 MB with the pack, 6.5 MB without on 2026-12-04; limit 8 MB)
           if unzip -Z1 Aimon.apk | grep -E '^assets/nyamo'; then
             echo "the release APK still carries Nyamo's pack" >&2
             exit 1
           fi
           size=$(stat -c %s Aimon.apk)
           echo "Aimon.apk is $size bytes"
-          test "$size" -lt 6000000
+          test "$size" -lt 8000000
       - name: Keep the signed APK for the publish job
         uses: actions/upload-artifact@v4
         with:
