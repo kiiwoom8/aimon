@@ -2154,6 +2154,23 @@ BOOL tailmon_parcel_ready(const char *id, BOOL last)
     return ok;
 }
 
+// The server call a result answers, for the log.
+static const char *res_name(int kind)
+{
+    switch (kind) {
+    case TP_RES_CLAIM: return "claim";
+    case TP_RES_RENEW: return "renew";
+    case TP_RES_SEND: return "send";
+    case TP_RES_SUMMON: return "summon";
+    case TP_RES_RELEASE: return "release";
+    case TP_RES_PARK: return "park";
+    case TP_RES_PUT: return "put";
+    case TP_RES_PARCEL: return "parcelReady";
+    case TP_RES_GET: return "presence";
+    default: return "call";
+    }
+}
+
 void tailmon_presence_on_done(LPARAM lp)
 {
     TpResult *r = (TpResult *)lp;
@@ -2161,7 +2178,7 @@ void tailmon_presence_on_done(LPARAM lp)
     if (!r) return;
     if (r->kind == TP_RES_RENEW) g_renew_busy = FALSE;
     if (!r->ok) {
-        app_log(L"tailmon: %hs", r->why[0] ? r->why : "failed");
+        app_log(L"tailmon: %hs failed: %hs", res_name(r->kind), r->why[0] ? r->why : "no reason");
         if (r->shown > 0) shown_keep(r->shown);   // the server did not take it: it is sent with the next renew
         // a lost renew is tried again in TP_RENEW_RETRY_MS, not at the next 30 s turn
         if (r->kind == TP_RES_RENEW) g_last_renew = GetTickCount() - TP_RENEW_MS + TP_RENEW_RETRY_MS;
@@ -2538,9 +2555,13 @@ void tailmon_presence_on_timer(void)
     // Renew every 30 s, and early when the confirmed time runs short (a slow or failed renew): she used to walk
     // off and back whenever one renew of the two in her 60 s window was lost (Kim 2026-12-01: "aimon frequently
     // walk ouside screen then return which is weird").
+    // Hers but hidden for want of a confirmed lease (a start after the last run's lease ran short, a renew lost): ask
+    // now, every TP_RENEW_RETRY_MS, not at the next 30 s turn; she used to come back only half a minute after a restart.
     if (g_owner && !g_parked && !g_renew_busy &&
         ((long)(now - g_last_renew) >= TP_RENEW_MS ||
-         (g_valid && (long)(g_valid_until - now) < TP_RENEW_SOON_MS && (long)(now - g_last_renew) >= TP_RENEW_RETRY_MS))) {
+         (g_valid && (long)(g_valid_until - now) < TP_RENEW_SOON_MS && (long)(now - g_last_renew) >= TP_RENEW_RETRY_MS) ||
+         (secretary_presence_hidden() && !hold_active() && (!g_valid || (long)(now - g_valid_until) >= 0) &&
+          (long)(now - g_last_renew) >= TP_RENEW_RETRY_MS))) {
         g_renew_busy = enqueue(TP_CMD_RENEW, "", g_seq);
         if (g_renew_busy) g_last_renew = now;
     }

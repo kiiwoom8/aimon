@@ -4467,6 +4467,42 @@ Kim: "let user edit aimon's bubble chat except aimon menu and quit aimon. implem
   되돌리기, 기본값으로, the phone picture). Not checked: the server on the VM (not deployed in this session: the deploy
   was held for Kim), the PC reading the account's value, and the phone (CI only).
 
+### The PC kept hiding her, and a working Aimon restarted itself (2026-12-05)
+
+Kim: "aimon is not stable on pc. crash, aimon not appears on screen etc. maximize stablility of the program".
+
+- **She hid in place every minute or two (the cause of "not on screen").** `vim.log` had `tailmon: send 12002` every
+  ~25 s and `no confirmed lease, hiding in place` between them, while the VM answered the same call in 47 ms from
+  another process. WinINet outside Internet Explorer allows 2 connections per HTTP/1.1 server for the whole process
+  (`INTERNET_OPTION_MAX_CONNS_PER_SERVER` read 2 on Kim's PC). Since the API cutover (2026-12-04) the presence `wait`
+  and the relay `wait` go to the same host as everything else and each holds its connection up to 25 s, so renew,
+  claim, the menu `put`, zsync and the module calls queued until their own 20 s timeout (ERROR_INTERNET_TIMEOUT); a
+  lost renew is retried 5 s later, hence the 25 s beat, and two lost renews end the confirmed lease. Before the
+  cutover `wait` went to Apps Script, a different host. Measured with a probe (two 8 s requests and a quick one in one
+  process): the quick one finished at 9.1 s with the default, 1.3 s with 16. `main.c` `net_raise_connection_cap` sets
+  16 (1.1 and 1.0 servers) before any thread opens a connection. A failed presence call now names itself in the log
+  (`tailmon: renew failed: send 12002`).
+- **Back in seconds after a start.** A start whose last run's lease had under 30 s left found her ours but unconfirmed
+  and showed her only at the first renew, 30 s later. While she is ours, hidden and unconfirmed (not parked, not held
+  for a summon), the renew now goes out at once and then every 5 s (`TP_RENEW_RETRY_MS`): she showed 6 s after a start.
+- **Input watchdog without false alarms.** It sent one ping and waited for that very answer; a thread message is
+  dropped by any modal loop on the thread, so one lost ping read as a 6 s stall and restarted a working Aimon. Now a
+  ping goes out every second and any change of the answer counts. A real stall logs where the input thread was
+  (`input_stall_where`: its instruction pointer as module+offset, read from the image's export name without the
+  loader lock, and the first 8 return addresses into Aimon.exe's code on a copy of its stack, taken while it is
+  suspended) and the build time, so the next one names the function (`nm -n Aimon.exe`).
+- **A hung Aimon is ended and started again.** Windows ends a hung program only when the user clicks it, so a stuck
+  UI thread left a frozen pet. The guard now asks the main window every 5 s (`WM_NULL`, `SMTO_ABORTIFHUNG`) and after
+  12 checks in a row without an answer (about 60 s; checks, so a sleep adds nothing) ends the run with `0xCFFFFFFE`
+  and starts her again as for any other end ("hung (no message taken for about 60 s), ended" in the next start's line).
+- **What the log's other ends were:** `exit code 1 after 18 s` (taskkill) and `0xFFFFFFFF after 1840 s` (PowerShell
+  `Stop-Process`) were sessions replacing a local build; the event log's stack overflow (12-02) was a `modules-rec`
+  worktree build.
+- **Checked:** `main.c`, `input.c`, `tailmon_presence.c` with `-Werror` and `Aimon.exe` (MinGW.org 6.3, 32 bit); the probe
+  above; Kim's PC with `log = 1`: before, `send 12002` every ~25 s and the pet window hidden while Aimon ran; on the new
+  builds (05:37-05:45) no failed call, the pet window visible, "arrive from renew" 6 s after a start. Not checked: the 64-bit mingw-w64 build (CI), a real input stall or UI
+  hang (none happened; the code paths were read, not run).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4748,6 +4784,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 238 | This commit | 12-05 | Aimon | Shortcut bubble order = the web editor's (pinned, then slot); mouse mode off and the pointer shown under an administrator window; the input watchdog (`--recover`); the guard per run puts the cursors and the touchpad back and starts a killed, crashed or hung Aimon again (`--revived`); the update starts a download once (`--probe`) off the UI thread; in mouse mode unbound typing keys type and a menu gets its keys | Kim: "on shortcut wiki is on the first, not second", "mouse text appeare ... i had to reboot", "sometimes aimon disappears from pc", "disable capslock when i type" |
 | 237 | This commit | 12-05 | Aimon | Device sign-in (연결) on the PC, the phone and the Mac accepts the VM's `login.html`: since `A.GOOGLE_CLIENT_ID` was set every client refused `loginStart`'s new page ("invalid sign-in page" / "bad answer") | Found by the Android CI's PairingTest while shipping the tint fix |
 | 239 | This commit | 12-05 | Aimon | 말풍선 구성: the account's `pet` `bubble` (order and shown buttons, the quick settings row; 아이몬 메뉴 and 아이몬 종료 fixed last) on the PC, the phone and the web page's 설정 card; the icon font subset gets the 아이몬 card's missing icons | Kim: "let user edit aimon's bubble chat except aimon menu and quit aimon" |
+| 240 | This commit | 12-05 | Aimon | PC stability: WinINet's 2-connections-per-server cap raised to 16 (the two long polls on the VM host queued every renew into a timeout, so she hid in place every minute or two); she shows within seconds of a start (renew at once while hers but unconfirmed); the input watchdog pings every second and logs where a stalled input thread is; the guard ends and restarts an Aimon hung for about 60 s; failed presence calls name themselves in the log | Kim: "aimon is not stable on pc. crash, aimon not appears on screen etc. maximize stablility of the program" |
 ## 5. Lessons learned: rules not to break
 
 ### Keyboard hook and input
@@ -5802,6 +5839,13 @@ last ten are all `worktree-agent-*` into `element-hints`.
   gets a line in the run record and a step in `guard_run`.
 - **One order on every surface.** The bubble sorted by use count while the web editor showed slot order, so the same
   list read differently on the PC and the page. A list the user arranges in one place is shown in that order everywhere.
+- **WinINet gives a process 2 connections per server.** Every `InternetOpen` handle in Aimon shares them, so two long
+  polls to one host (presence `wait`, relay `wait`) held up every other call to it until its timeout, and moving the
+  API onto the relay's host (2026-12-04) made the PC hide her every minute. A long poll needs the cap raised
+  (`net_raise_connection_cap`, 16) or a host of its own; a timeout on a fast server is a client queue first.
+- **A watchdog ping must survive a lost message.** Thread messages die in modal loops; wait for any answer to change,
+  never for one particular ping, and log where the watched thread is before acting on its silence.
+
 - **`vim.log` keeps the `log_always` lines with `log = 0`**, and the Application event log keeps Aimon's crashes and
   hangs ("Application Error" 1000, "Application Hang" 1002): read both before guessing why she was gone.
 - **A tool that links the modules without `main.c` needs a stub for each new `main.c` function they call.**

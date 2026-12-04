@@ -1221,16 +1221,25 @@ user's store.
   start it with `--nojob` yourself to keep it where it is). Each run also starts
   a guard, a second `Aimon.exe` with no window (`--guard`). When the run ends
   without quitting (Task Manager's End task, a crash, Windows closing it as hung),
-  the guard puts the mouse pointer and the touchpad back and starts Aimon again
+  or it stays hung (its window takes no message for about a minute; the guard
+  then ends it), the guard puts the mouse pointer and the touchpad back and starts Aimon again
   3 seconds later (`--revived`), unless Windows is shutting down, a new Aimon
   is already starting, or it already did so 3 times in a row for runs shorter
   than 10 minutes. To stop Aimon, quit it (tray menu or `Ctrl+Alt+Q`): then
   nothing starts it again. Whenever a run ends without quitting, the next start
   says so in a balloon and in `Aimon.log`, whatever `log` is: "ended last time"
   for an end from outside, with the guard's line (the exit code: 1 for End task,
-  0xCFFFFFFF closed as hung, 0xC00000FD a stack overflow), "crashed last time"
+  0xFFFFFFFF PowerShell's Stop-Process, 0xCFFFFFFF closed as hung, 0xC00000FD a
+  stack overflow, or "hung ..., ended" when the guard ended it), "crashed last time"
   with the exception and where it happened for a crash. `Aimon.run` next to the
-  settings file is how it knows; it is there while vim mouse runs.
+  settings file is how it knows; it is there while vim mouse runs. If the input
+  thread (keys, the MOUSE pill) stops for 6 s, Aimon starts a fresh copy and quits;
+  the log line says where that thread was stuck (`nm -n Aimon.exe` of the same build
+  names the function for the offsets).
+- **Aimon hid by herself again and again on the PC.** Fixed: WinINet's limit of
+  2 connections per server let her two long polls hold up every other server call
+  until it timed out (`tailmon: renew failed: send 12002` in the log with `log = 1`),
+  so her lease ran out. Aimon now allows 16.
 - **No labels on the Start menu, Search, the notification centre, Quick
   Settings or a notification banner.** Without the UIAccess install (previous
   section) the labels are drawn under them. `log = 2` lists those windows

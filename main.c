@@ -15,6 +15,7 @@
 #include <string.h>
 #include <tlhelp32.h>
 #include <wchar.h>
+#include <wininet.h>
 
 HWND      g_main_wnd;
 HINSTANCE g_hinst;
@@ -589,9 +590,18 @@ static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep)
 // new Aimon already runs (REVIVE_DELAY_MS gives a restart by hand the time to get there first), and not after
 // REVIVE_MAX starts in a row that each ended within REVIVE_CALM_S (a crash at every start stays down). Quitting
 // (the tray, the quit hotkey) removes the record, so nothing starts her again.
+//
+// A hung Aimon is ended by its guard too: Windows only closes a hung program when the user clicks it, so her UI
+// thread stuck (no messages taken) left a frozen pet on screen until then. The guard asks the main window every
+// GUARD_CHECK_MS (WM_NULL, aborted at once while Windows counts the window as hung: 5 s without taking a message)
+// and ends the run after GUARD_HUNG_CHECKS answers in a row did not come, then starts her again as above. Checks,
+// not clock time, so a sleep in between adds nothing.
 #define REVIVE_MAX      3
 #define REVIVE_CALM_S   600
 #define REVIVE_DELAY_MS 3000
+#define GUARD_CHECK_MS    5000
+#define GUARD_HUNG_CHECKS 12        // about 60 s
+#define GUARD_HUNG_CODE   0xCFFFFFFEu   // the exit code it gives the hung run (Windows' own is 0xCFFFFFFF)
 #ifndef SM_SHUTTINGDOWN
 #define SM_SHUTTINGDOWN 0x2000
 #endif
@@ -639,16 +649,35 @@ static int guard_run(DWORD pid, const WCHAR *run_path)
     static WCHAR        exe[APP_PATH_MAX], cmd[APP_PATH_MAX + 48];
     STARTUPINFOW        si;
     PROCESS_INFORMATION pi;
-    HANDLE p = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    HANDLE p = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, FALSE, pid);
     HANDLE f;
     char   text[600], want[32], got[32], how[48], line[240];
     const char *tp, *again = NULL;
     DWORD  n = 0, code = 0;
     unsigned long lived, revived;
+    int    hung = 0;
 
     if (!p)
+        p = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!p)
         return 0;
-    WaitForSingleObject(p, INFINITE);
+    while (WaitForSingleObject(p, GUARD_CHECK_MS) == WAIT_TIMEOUT) {
+        HWND      w = FindWindowW(MAIN_WND_CLASS, NULL);
+        DWORD     owner = 0;
+        DWORD_PTR res = 0;
+
+        if (w)
+            GetWindowThreadProcessId(w, &owner);
+        if (owner != pid || GetSystemMetrics(SM_SHUTTINGDOWN) ||
+            SendMessageTimeoutW(w, WM_NULL, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, GUARD_CHECK_MS, &res)) {
+            hung = 0;
+            continue;
+        }
+        if (++hung >= GUARD_HUNG_CHECKS && TerminateProcess(p, GUARD_HUNG_CODE)) {
+            WaitForSingleObject(p, 10000);
+            break;
+        }
+    }
     if (!GetExitCodeProcess(p, &code))
         code = 0;
     lived = process_lived_s(p);
@@ -669,8 +698,13 @@ static int guard_run(DWORD pid, const WCHAR *run_path)
         return 0;   // a new Aimon runs and sets the pointer and the touchpad itself
     SystemParametersInfoW(SPI_SETCURSORS, 0, NULL, 0);
     tp = !strstr(text, "touchpad=1") ? "" : touchpad_force_on() ? ", touchpad on" : ", the touchpad did not come on";
-    // 1 = End task or taskkill, 0xCFFFFFFF = closed by Windows as hung, 0xC00000FD = a stack overflow
-    _snprintf(how, sizeof(how) - 1, code > 0xFFFF ? "exit code 0x%08lX" : "exit code %lu", (unsigned long)code);
+    // 1 = End task or taskkill, 0xFFFFFFFF = PowerShell Stop-Process, 0xCFFFFFFF = closed by Windows as hung,
+    // 0xC00000FD = a stack overflow
+    if (code == GUARD_HUNG_CODE)
+        _snprintf(how, sizeof(how) - 1, "hung (no message taken for about %d s), ended",
+                  GUARD_HUNG_CHECKS * GUARD_CHECK_MS / 1000);
+    else
+        _snprintf(how, sizeof(how) - 1, code > 0xFFFF ? "exit code 0x%08lX" : "exit code %lu", (unsigned long)code);
     how[sizeof(how) - 1] = '\0';
     revived = run_value(text, "revived=", got, (int)sizeof(got)) ? strtoul(got, NULL, 10) : 0;
     revived = lived >= REVIVE_CALM_S ? 1 : revived + 1;
@@ -819,13 +853,16 @@ static void input_stalled(DWORD silent_ms)
     HANDLE t;
     DWORD  n;
     BOOL   started = FALSE;
+    WCHAR  where[200];
 
     if (g_input_stalled)
         return;
     g_input_stalled = TRUE;
     KillTimer(g_main_wnd, INPUT_WATCH_TIMER);
+    input_stall_where(where, 200);
     log_always(L"main: the input thread has not answered for %lu s (the hook, the MOUSE pill and the CapsLock "
-               L"check live there); starting a new Aimon", (unsigned long)(silent_ms / 1000));
+               L"check live there; %ls); starting a new Aimon, built " __DATE__ L" " __TIME__,
+               (unsigned long)(silent_ms / 1000), where);
     n = GetModuleFileNameW(NULL, exe, APP_PATH_MAX);
     if (n > 0 && n < APP_PATH_MAX) {
         _snwprintf(cmd, APP_PATH_MAX + 63, L"\"%ls\" " RECOVER_ARG L" %lu " NOJOB_ARG, exe,
@@ -846,6 +883,34 @@ static void input_stalled(DWORD silent_ms)
     if (t)
         CloseHandle(t);
     app_quit();
+}
+
+// ---------------------------------------------------------------------------
+// WinINet's connections per server
+//
+// Outside Internet Explorer WinINet opens at most 2 connections per HTTP/1.1 server for the whole process, and a
+// request beyond them waits for one to free up. Since the API moved to the VM (2026-12-04) the presence `wait` and
+// the relay `wait`, each held up to 25 s, go to the same host as every other call: they took both connections, and
+// renew, claim, the menu document and the module calls queued behind them until their own 20 s timeout ("tailmon:
+// send 12002" every ~25 s), so her lease ran out and she hid in place again and again (Kim 2026-12-05: "aimon not
+// appears on screen"). Measured: a third request behind two slow ones finished after 9 s at the default, after
+// 1.3 s at 16. Set once, before any thread opens a connection.
+#ifndef INTERNET_OPTION_MAX_CONNS_PER_SERVER
+#define INTERNET_OPTION_MAX_CONNS_PER_SERVER 73
+#endif
+#ifndef INTERNET_OPTION_MAX_CONNS_PER_1_0_SERVER
+#define INTERNET_OPTION_MAX_CONNS_PER_1_0_SERVER 74
+#endif
+#define NET_CONNS_PER_SERVER 16
+
+static void net_raise_connection_cap(void)
+{
+    DWORD n = NET_CONNS_PER_SERVER;
+
+    if (!InternetSetOptionW(NULL, INTERNET_OPTION_MAX_CONNS_PER_SERVER, &n, sizeof(n)) ||
+        !InternetSetOptionW(NULL, INTERNET_OPTION_MAX_CONNS_PER_1_0_SERVER, &n, sizeof(n)))
+        log_always(L"main: WinINet kept its 2 connections per server (%lu): server calls can wait behind the "
+                   L"long polls", GetLastError());
 }
 
 // ---------------------------------------------------------------------------
@@ -1406,6 +1471,9 @@ int main(void)
     // itself: the copy outside it carries on, this one is done.
     if (leave_starters_job())
         return 0;
+
+    // Before any thread opens a connection (see net_raise_connection_cap).
+    net_raise_connection_cap();
 
     // 2026-11-30: vim.exe is Aimon.exe now. Started under the old name, this copy moves the program, its
     // settings and Start with Windows to the new name, starts Aimon.exe and leaves.

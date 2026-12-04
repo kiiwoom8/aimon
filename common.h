@@ -535,6 +535,7 @@ BOOL input_admin_front(void);
 // UI thread, INPUT_WATCH_TIMER (1 s): pings the input thread; TRUE once it has not answered for INPUT_STALL_MS of
 // waking time (silent_ms = how long). The hook, the MOUSE pill and the CapsLock check all live on that thread.
 BOOL input_watchdog_tick(DWORD *silent_ms);
+void input_stall_where(WCHAR *out, int cch);   // the stuck input thread's place, for the stall line
 // Types text into the focused window (KEYEVENTF_UNICODE; \n = Enter, \t = Tab).
 // Text shortcuts use it only with shortcut_method = type (see snippet_insert).
 void input_type_text(const WCHAR *text);

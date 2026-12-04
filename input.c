@@ -2,6 +2,7 @@
 #include "common.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 #ifndef WM_WTSSESSION_CHANGE
@@ -444,7 +445,8 @@ static BOOL  s_admin_told = FALSE;   // the balloon, once a run
 #define INPUT_STALL_MS 6000
 static volatile LONG s_ping_answer = 0;
 static LONG      s_ping_sent = 0;    // UI thread only
-static ULONGLONG s_ping_ok_ms = 0;   // UI thread only: waking time of the last answer
+static LONG      s_ping_seen = 0;    // UI thread only: the answer it saw last
+static ULONGLONG s_ping_ok_ms = 0;   // UI thread only: waking time the answer last changed
 static DWORD s_hook_replace_tick = 0;
 static BOOL  s_raw_kb_on = FALSE;
 static BOOL  s_raw_kb_wanted = FALSE;   // registered at start (raw_keyboard_follow)
@@ -5689,11 +5691,13 @@ static ULONGLONG waking_ms(void)
 
 // The input thread runs the hook, the MOUSE pill and the CapsLock check. If it stops taking messages, Windows
 // drops the hook (keys pass, CapsLock toggles) while the pill stays where it was: Aimon looks on and steers
-// nothing. One ping in flight at a time; it is answered at the top of the thread's loop.
+// nothing. A ping goes out every tick, answered at the top of the thread's loop, and any change of the answer
+// counts: a thread message is dropped by every modal loop on the thread, and with one ping in flight a single
+// dropped ping looked like a 6 s stall and restarted a working Aimon.
 BOOL input_watchdog_tick(DWORD *silent_ms)
 {
     ULONGLONG now = waking_ms();
-    BOOL answered;
+    LONG answer;
 
     if (silent_ms)
         *silent_ms = 0;
@@ -5701,20 +5705,119 @@ BOOL input_watchdog_tick(DWORD *silent_ms)
         s_ping_ok_ms = 0;
         return FALSE;
     }
-    answered = InterlockedCompareExchange(&s_ping_answer, 0, 0) == s_ping_sent;
-    if (answered || s_ping_ok_ms == 0)
+    answer = InterlockedCompareExchange(&s_ping_answer, 0, 0);
+    if (answer != s_ping_seen || s_ping_ok_ms == 0) {
+        s_ping_seen = answer;
         s_ping_ok_ms = now;
+    }
     if (silent_ms)
         *silent_ms = (DWORD)(now - s_ping_ok_ms);
     if (now - s_ping_ok_ms >= INPUT_STALL_MS)
         return TRUE;
-    if (answered) {
+    ++s_ping_sent;
+    if (s_ping_sent == s_ping_seen)   // wrapped onto the last answer: it would not count as a change
         ++s_ping_sent;
-        if (!PostThreadMessageW(s_input_tid, WM_INPUT_PING, (WPARAM)s_ping_sent, 0) &&
-            GetLastError() == ERROR_INVALID_THREAD_ID)
-            --s_ping_sent;   // the thread is gone (quitting): nothing to wait for
-    }
+    PostThreadMessageW(s_input_tid, WM_INPUT_PING, (WPARAM)s_ping_sent, 0);
     return FALSE;
+}
+
+// The name a loaded image gives itself (its export directory), read from memory without the loader lock, which
+// the stuck thread may hold. "" when base is not an image.
+static void image_name(ULONG_PTR base, char *out, int cch)
+{
+    const IMAGE_DOS_HEADER *dos = (const IMAGE_DOS_HEADER *)base;
+    const IMAGE_NT_HEADERS *nt;
+    const IMAGE_DATA_DIRECTORY *dir;
+    MEMORY_BASIC_INFORMATION mbi;
+
+    out[0] = '\0';
+    if (!base || !VirtualQuery((LPCVOID)base, &mbi, sizeof(mbi)) || mbi.Type != MEM_IMAGE)
+        return;
+    if (base == (ULONG_PTR)GetModuleHandleW(NULL)) {
+        lstrcpynA(out, "Aimon.exe", cch);
+        return;
+    }
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE)
+        return;
+    nt = (const IMAGE_NT_HEADERS *)(base + (ULONG_PTR)dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE)
+        return;
+    dir = &nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
+    if (dir->VirtualAddress && dir->Size)
+        lstrcpynA(out, (const char *)(base + ((const IMAGE_EXPORT_DIRECTORY *)(base + dir->VirtualAddress))->Name), cch);
+}
+
+// For the stall line (main.c input_stalled): where the input thread is, as module+offset of its instruction
+// pointer and the first return addresses into Aimon.exe's code on its stack (`nm -n` of the same build names the
+// function). The thread is suspended only while its registers and a copy of its stack are taken; nothing that takes
+// a lock runs meanwhile.
+void input_stall_where(WCHAR *out, int cch)
+{
+    static ULONG_PTR stack[1024];
+    CONTEXT   ctx;
+    MEMORY_BASIC_INFORMATION mbi;
+    ULONG_PTR ip = 0, sp = 0, exe = (ULONG_PTR)GetModuleHandleW(NULL), code = 0, code_end = 0;
+    size_t    n = 0, i;
+    char      name[64], frames[160];
+    int       len = 0, found = 0;
+
+    out[0] = L'\0';
+    if (!s_input_thread || cch < 2)
+        return;
+    if (SuspendThread(s_input_thread) == (DWORD)-1)
+        return;
+    ZeroMemory(&ctx, sizeof(ctx));
+    ctx.ContextFlags = CONTEXT_CONTROL;
+    if (GetThreadContext(s_input_thread, &ctx)) {
+#ifdef _WIN64
+        ip = (ULONG_PTR)ctx.Rip;
+        sp = (ULONG_PTR)ctx.Rsp;
+#else
+        ip = (ULONG_PTR)ctx.Eip;
+        sp = (ULONG_PTR)ctx.Esp;
+#endif
+        if (sp && VirtualQuery((LPCVOID)sp, &mbi, sizeof(mbi)) && mbi.State == MEM_COMMIT) {
+            n = ((ULONG_PTR)mbi.BaseAddress + mbi.RegionSize - sp) / sizeof(ULONG_PTR);
+            if (n > sizeof(stack) / sizeof(stack[0]))
+                n = sizeof(stack) / sizeof(stack[0]);
+            memcpy(stack, (const void *)sp, n * sizeof(ULONG_PTR));
+        }
+    }
+    ResumeThread(s_input_thread);
+    if (!ip) {
+        lstrcpynW(out, L"its place could not be read", cch);
+        return;
+    }
+    {
+        const IMAGE_DOS_HEADER *dos = (const IMAGE_DOS_HEADER *)exe;
+        const IMAGE_NT_HEADERS *nt = (const IMAGE_NT_HEADERS *)(exe + (ULONG_PTR)dos->e_lfanew);
+        const IMAGE_SECTION_HEADER *sec = IMAGE_FIRST_SECTION(nt);
+        WORD k;
+
+        for (k = 0; k < nt->FileHeader.NumberOfSections; k++, sec++)
+            if (sec->Characteristics & IMAGE_SCN_MEM_EXECUTE) {
+                code = exe + sec->VirtualAddress;
+                code_end = code + sec->Misc.VirtualSize;
+                break;
+            }
+    }
+    frames[0] = '\0';
+    for (i = 0; i < n && found < 8 && len < (int)sizeof(frames) - 12; i++)
+        if (stack[i] >= code && stack[i] < code_end) {
+            int w = _snprintf(frames + len, sizeof(frames) - 1 - len, " 0x%lX", (unsigned long)(stack[i] - exe));
+            if (w <= 0)
+                break;
+            len += w;
+            found++;
+        }
+    frames[sizeof(frames) - 1] = '\0';
+    if (VirtualQuery((LPCVOID)ip, &mbi, sizeof(mbi)) && mbi.AllocationBase)
+        image_name((ULONG_PTR)mbi.AllocationBase, name, (int)sizeof(name));
+    else
+        name[0] = '\0';
+    _snwprintf(out, cch - 1, L"it was at %hs+0x%lX; Aimon.exe frames%hs", name[0] ? name : "?",
+               (unsigned long)(ip - (name[0] ? (ULONG_PTR)mbi.AllocationBase : 0)), found ? frames : " none");
+    out[cch - 1] = L'\0';
 }
 
 BOOL input_modifier_held(void)
