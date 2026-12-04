@@ -4682,6 +4682,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 233 | This commit | 12-05 | Aimon | The Google client made (project `aimon-516716`, app 아이몬, In production, `sslip.io` accepted) and `A.GOOGLE_CLIENT_ID` set: every sign-in goes through the VM's `login.html`; the host reads the client id per call | Kim: "you do the thing or open the page for that", "Yes, agree" |
 
 | 234 | This commit | 12-05 | Aimon | No colour tint on the pet: the night tint removed on the PC and the phone; the `night` switch (밤에는 졸려요) keeps only the yawns after midnight | Kim: "aimons got yellowish from the screen both on mobile and pc. fix this" |
+| 235 | This commit | 12-05 | Aimon | Android CI: the instrumented tests run once more only when Android killed the app for a dying Play services process (its self-restart about 2 min after the snapshot boots); the tint fix's APK was held twice by it | Kim: "aimons got yellowish ... fix this" (the phone build) |
 ## 5. Lessons learned: rules not to break
 
 ### Keyboard hook and input
@@ -5706,6 +5707,11 @@ last ten are all `worktree-agent-*` into `element-hints`.
 - **Never filter the colours of her art.** The night tint (2026-12-04) scaled blue more than red and green, and every
   Aimon looked yellow on both screens after 21:00. The art's colours are ChatGPT's and Kim's pick: a mood or a time of
   day may change what she does or her opacity, never her colours. Look at a new look-changing effect at the hour it is on.
+
+- **Read why the app process died before calling a CI failure a flake.** The tint fix's Android run failed twice on the
+  same test at the same second with an empty `<failure>`: logcat said Android killed the app because it "depends on
+  provider com.google.android.gms/.fonts.provider.FontsProvider in dying proc com.google.android.gms.persistent" (Play
+  services restarting itself after the snapshot boot). A blind rerun repeats it; the workflow now reruns only on that line.
 
 ## 6. Behaviour changed on purpose: do not revert
 

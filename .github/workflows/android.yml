@@ -81,10 +81,13 @@ jobs:
           # emulator sometimes dies mid-test (nothing in its own output) and `adb logcat -d` then has no device; the
           # host's kernel log says whether the out-of-memory killer took it (runs 57-58, 2026-12-03).
           # The same -Paimon.abi as the build step, or Gradle would build the other two ABIs here.
+          # Once more only when Android killed the app because Play services' persistent process died under it (about
+          # 2 min after the snapshot boots it restarts itself to load updated modules, and the app depends on its font
+          # provider through the WebView; runs 47384900734 twice, 2026-12-05): any other failure fails at once.
           script: |
             adb logcat -c
             adb logcat -v threadtime -b main -b crash -b system < /dev/null > "$RUNNER_TEMP/logcat.txt" 2>&1 &
-            gradle connectedDebugAndroidTest -Paimon.abi=x86_64 -Pandroid.testInstrumentationRunnerArguments.livePairing=true || (grep -iE 'FATAL|AndroidRuntime|kiiwoom8|TestRunner|System.err|chromium|Process.*died|ANR|lowmemorykiller|lmkd|watchdog' "$RUNNER_TEMP/logcat.txt" | tail -250; echo "--- logcat tail"; tail -n 60 "$RUNNER_TEMP/logcat.txt"; echo "--- host"; free -m; sudo dmesg | grep -iE 'oom|killed process|qemu|segfault' | tail -20; ps aux | grep -c '[q]emu-system'; find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 6000 {} \; ; exit 1)
+            gradle connectedDebugAndroidTest -Paimon.abi=x86_64 -Pandroid.testInstrumentationRunnerArguments.livePairing=true || (grep -q "depends on provider com.google.android.gms" "$RUNNER_TEMP/logcat.txt" && echo "--- Play services restarted under the app (not a test failure): once more in 30 s" && sleep 30 && gradle connectedDebugAndroidTest -Paimon.abi=x86_64 -Pandroid.testInstrumentationRunnerArguments.livePairing=true) || (grep -iE 'FATAL|AndroidRuntime|kiiwoom8|TestRunner|System.err|chromium|Process.*died|ANR|lowmemorykiller|lmkd|watchdog' "$RUNNER_TEMP/logcat.txt" | tail -250; echo "--- logcat tail"; tail -n 60 "$RUNNER_TEMP/logcat.txt"; echo "--- host"; free -m; sudo dmesg | grep -iE 'oom|killed process|qemu|segfault' | tail -20; ps aux | grep -c '[q]emu-system'; find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 6000 {} \; ; exit 1)
       - name: Keep the emulator's logcat
         if: failure()
         uses: actions/upload-artifact@v4
