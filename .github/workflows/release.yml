@@ -28,6 +28,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 60   # a normal build takes 5-15; run 270 hung 30 minutes in apt-get with no limit (2026-12-04)
     steps:
       - uses: actions/checkout@v7
         with:
@@ -36,9 +37,10 @@ jobs:
       # MSYS2 no longer ships the 32-bit MinGW toolchain, so cross-compile the
       # 32-bit vim.exe on Linux.
       - name: Install MinGW
+        timeout-minutes: 10   # a stuck mirror fails the run instead of holding the queue
         run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-mingw-w64-i686 zip zlib1g-dev
+          sudo apt-get update -o Acquire::Retries=3 -o Acquire::http::Timeout=30
+          sudo apt-get install -y -o Acquire::Retries=3 -o Acquire::http::Timeout=30 gcc-mingw-w64-i686 zip zlib1g-dev
 
       # motion-z.bin (zlib, for Aimon Android) must follow motion.bin.
       - name: Check the Android motion pack
