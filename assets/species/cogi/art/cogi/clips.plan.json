@@ -474,6 +474,11 @@
   }
  ],
  "derived_commands": {
+  "idle_breath": "--breath",
+  "idle_sit": "--breath --hub sit --as idle_sit",
+  "sleep_loop": "--breath --hub lie --ms-breath 400 --amount 0.02 --as sleep_loop",
+  "battle_idle": "--breath --hub ready --drawings 10 --ms-breath 110 --amount 0.02 --as battle_idle",
+  "hang_loop": "--sway --as hang_loop --drawings 12 --ms-breath 110",
   "get_up": "--reverse lie_down --as get_up --ms 40",
   "stand_up": "--reverse sit_down --as stand_up --ms 80"
  },

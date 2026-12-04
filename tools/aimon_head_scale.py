@@ -54,15 +54,33 @@ def ruler_of(form):
     return {**DEFAULT_RULER, **form["head_ruler"]}
 
 
-def eye_mask(rgba, ruler):
+def hue_of(rgba):
     rgb = rgba[..., :3].astype(np.float32)
     mx, mn = rgb.max(axis=2), rgb.min(axis=2)
     span = np.maximum(mx - mn, 1e-6)
     r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
-    hue = np.where(mx == r, (g - b) / span % 6, np.where(mx == g, (b - r) / span + 2, (r - g) / span + 4)) * 60
+    return np.where(mx == r, (g - b) / span % 6, np.where(mx == g, (b - r) / span + 2, (r - g) / span + 4)) * 60
+
+
+def eye_mask(rgba, ruler):
+    rgb = rgba[..., :3].astype(np.float32)
+    mx, mn = rgb.max(axis=2), rgb.min(axis=2)
+    hue = hue_of(rgba)
     sat = np.where(mx > 0, (mx - mn) / np.maximum(mx, 1e-6), 0)
     lo, hi = ruler["hue"]
     return (rgba[..., 3] >= EYE_ALPHA) & (hue >= lo) & (hue <= hi) & (sat >= ruler["sat"]) & (mx / 255 >= ruler["val"])
+
+
+def is_dropped_hue(rgba, ys, xs, ruler):
+    """A region whose median hue lies in head_ruler `drop_hue` [lo, hi] is not an eye. Porong's irises are rainbow
+    gradients, so her band takes every hue; the blossom on her ear (a yellow heart, green leaves) then forms a region
+    as large as an eye and was measured as one in her hanging pose (58 px against her eye's 50). Her irises are mostly
+    purple and blue, the blossom yellow-green."""
+    drop = ruler.get("drop_hue")
+    if not drop:
+        return False
+    h = float(np.median(hue_of(rgba[np.asarray(ys), np.asarray(xs)][None])))
+    return drop[0] <= h <= drop[1]
 
 
 def blobs(mask, min_px):
@@ -104,16 +122,16 @@ def eye_regions(rgba, ruler):
     """The eye mask's regions without the props, largest first: [(height, width, ys, xs)]."""
     h, w = rgba.shape[:2]
     found = blob_pixels(eye_mask(rgba, ruler), max(8, ruler["min_fraction"] * h * w))
-    return [b for b in found if not is_prop(b[0], b[1], (h, w), ruler)]
+    return [b for b in found if not is_prop(b[0], b[1], (h, w), ruler) and not is_dropped_hue(rgba, b[2], b[3], ruler)]
 
 
 def eye_mask_no_props(rgba, ruler):
-    """eye_mask with the props' regions cleared (the same mask when the ruler names no prop)."""
+    """eye_mask with the props' and dropped-hue regions cleared (the same mask when the ruler names neither)."""
     m = eye_mask(rgba, ruler)
-    if ruler.get("prop"):
+    if ruler.get("prop") or ruler.get("drop_hue"):
         h, w = m.shape
         for bh, bw, ys, xs in blob_pixels(m, max(8, ruler["min_fraction"] * h * w)):
-            if is_prop(bh, bw, (h, w), ruler):
+            if is_prop(bh, bw, (h, w), ruler) or is_dropped_hue(rgba, ys, xs, ruler):
                 m[ys, xs] = False
     return m
 
