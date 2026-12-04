@@ -1,0 +1,150 @@
+{
+  "schema": 1,
+  "id": "porong",
+  "name": {
+    "ko": "í¬ë¡±",
+    "en": "Porong",
+    "ja": "ãƒãƒ­ãƒ³"
+  },
+  "original": true,
+  "status": "concept",
+  "credits": "Original design for Aimon by Kim (2026-12-04): a cream fairy mouse with big pink round ears, rainbow eyes, iridescent pastel butterfly wings, a white blossom on one ear and at the tip of her long pink tail. Egg -> Pokong -> Porong (the pet on screen); battle forms later. Art: ChatGPT from Kim's drawing (art/porong/source/kim-sit.png, her sitting pose); briefs art/<form>/brief.md.",
+  "starter": true,
+  "forms": [
+    {
+      "id": "porong-egg",
+      "stage": 0,
+      "name": {
+        "ko": "í¬ë¡± ì•Œ",
+        "en": "Porong Egg",
+        "ja": "ãƒãƒ­ãƒ³ã®ãŸã¾ã”"
+      },
+      "canvas": [
+        112,
+        112
+      ],
+      "pivot": [
+        56,
+        104
+      ],
+      "body_height": 64,
+      "facing": "left",
+      "asymmetric": false,
+      "evolves": [
+        {
+          "to": "pokong",
+          "level": 1,
+          "min_minutes": 30
+        }
+      ],
+      "palette": [
+        "#fdf0e9",
+        "#fcbec3",
+        "#f1b6ce",
+        "#d5e8dd",
+        "#c9c3e8",
+        "#7e4e50"
+      ],
+      "art": {
+        "reference": "art/porong-egg/reference.png",
+        "brief": "art/porong-egg/brief.md",
+        "clips": {}
+      }
+    },
+    {
+      "id": "pokong",
+      "stage": 1,
+      "name": {
+        "ko": "í¬ì½©",
+        "en": "Pokong",
+        "ja": "ãƒã‚³ãƒ³"
+      },
+      "canvas": [
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        120
+      ],
+      "body_height": 80,
+      "facing": "left",
+      "asymmetric": false,
+      "evolves": [
+        {
+          "to": "porong",
+          "level": 5
+        }
+      ],
+      "palette": [
+        "#fdf0e9",
+        "#fcbec3",
+        "#f1b6ce",
+        "#d5e8dd",
+        "#c9c3e8",
+        "#7e4e50"
+      ],
+      "art": {
+        "reference": "art/pokong/reference.png",
+        "brief": "art/pokong/brief.md",
+        "clips": {}
+      }
+    },
+    {
+      "id": "porong",
+      "stage": 2,
+      "name": {
+        "ko": "í¬ë¡±",
+        "en": "Porong",
+        "ja": "ãƒãƒ­ãƒ³"
+      },
+      "canvas": [
+        160,
+        160
+      ],
+      "pivot": [
+        80,
+        152
+      ],
+      "body_height": 116,
+      "facing": "left",
+      "asymmetric": false,
+      "base": {
+        "hp": 36,
+        "str": 4,
+        "agi": 7,
+        "int": 7,
+        "vit": 4
+      },
+      "growth": {
+        "hp": 3.8,
+        "str": 0.6,
+        "agi": 0.9,
+        "int": 1.1,
+        "vit": 0.6
+      },
+      "moves": [
+        "petal_flick",
+        "rainbow_dust",
+        "wing_veil"
+      ],
+      "evolves": [],
+      "palette": [
+        "#fdf0e9",
+        "#fbcfcc",
+        "#fcbec3",
+        "#f1b6ce",
+        "#edced6",
+        "#d5e8dd",
+        "#cccdd3",
+        "#f8ecde",
+        "#7e4e50"
+      ],
+      "art": {
+        "reference": "art/porong/reference.png",
+        "brief": "art/porong/brief.md",
+        "clips": {}
+      }
+    }
+  ]
+}

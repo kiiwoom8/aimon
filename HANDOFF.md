@@ -1,3 +1,18 @@
+# Handoff (2026-12-04): Porong and Cogi, the third and fourth lines
+
+**Done:** data, stats, battle moves, server lines, eggs listed as coming, names, Cogi's reference (HISTORY.md "Porong and
+Cogi: the third and fourth lines").
+
+Open, in order (art from chatgpt.com in Kim's Chrome, never drawn by an agent; pipeline docs/ANIMATION.md 8):
+1. Porong's stand: ChatGPT edit of `art/porong/source/kim-sit.png` (Kim's drawing, sitting) standing on all four paws,
+   same everything else -> `aimon_fit_reference.py`, then her `head_ruler` (`aimon_head_scale.py ruler`; rainbow irises:
+   pick a band that measures one eye the same at three scales), then `kim-sit.png` as the `sit` hub (`--hub sit`).
+2. Hubs (ChatGPT edits of the stand): Porong lie, hang, ready; Cogi sit, lie, hang, ready. Cogi rolls on wheels: his
+   sit lowers the rear onto the back wheels, the lie rests the belly between the wheels.
+3. `art/<form>/brief.md` and `clips.plan.json` for porong and cogi (from Dambi's, rewritten), then every sheet.
+4. Pack both partners, add them to `assets/species/packs.list`, set the eggs `on: true` in `server/Code.js`, deploy.
+5. Eggs (porong-egg, cogi-egg) and babies (pokong, kokong): designs, hubs and clips as for Dambi's line.
+
 # Handoff (2026-12-04): Dambi's twisted neck
 
 **Done 2026-12-04:** Dambi's stand, sit, lie and hang face the body's way, every clip that shows them is redrawn and

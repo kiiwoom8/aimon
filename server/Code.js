@@ -750,7 +750,9 @@ var SERVER_DOCS_ = { wallet: 1, ledger: 1, inventory: 1, catalog: 1, aimons: 1, 
    stages 0-2 the screen uses (form ids are global). */
 var LINES_ = {
   nyamo: { name: '냐모', stages: [{ id: 'nyamo-egg', name: '냐모 알' }, { id: 'nyamong', name: '냐몽' }, { id: 'nyamo', name: '냐모' }] },
-  dambi: { name: '담비', stages: [{ id: 'dambi-egg', name: '담비 알' }, { id: 'damkong', name: '담콩' }, { id: 'dambi', name: '담비' }] }
+  dambi: { name: '담비', stages: [{ id: 'dambi-egg', name: '담비 알' }, { id: 'damkong', name: '담콩' }, { id: 'dambi', name: '담비' }] },
+  porong: { name: '포롱', stages: [{ id: 'porong-egg', name: '포롱 알' }, { id: 'pokong', name: '포콩' }, { id: 'porong', name: '포롱' }] },
+  cogi: { name: '코기', stages: [{ id: 'cogi-egg', name: '코기 알' }, { id: 'kokong', name: '코콩' }, { id: 'cogi', name: '코기' }] }
 };
 var AIMON_STAGE_NAMES_ = ['알', '아기', '파트너'];
 
@@ -758,7 +760,7 @@ var AIMON_STAGE_NAMES_ = ['알', '아기', '파트너'];
    catalog` and `shop` serve it. kind: instant (the effect happens at purchase, EFFECTS_) or timed (planned: kept in
    the inventory until `hours` pass). on: false = shown as coming, never sold. */
 var CATALOG_ = {
-  ver: 4,
+  ver: 5,
   currency: '코인',
   items: [
     { id: 'respec', name: '능력치 초기화', price: 30, kind: 'instant', on: true,
@@ -769,6 +771,12 @@ var CATALOG_ = {
       desc: '새 아이몬 담비를 알부터 키워요. 30분 화면에 켜 두면 부화하고, 레벨 5에 담비로 자라요.' },
     { id: 'egg-nyamo', name: '냐모 알', price: 60, kind: 'egg', line: 'nyamo', on: true,
       desc: '새 아이몬 냐모를 알부터 키워요. 30분 화면에 켜 두면 부화하고, 레벨 5에 냐모로 자라요.' },
+    // Porong and Cogi (2026-12-04): listed, on sale once the partner's pack ships (assets/species/packs.list); until
+    // then a bought egg would show Nyamo, the fallback for a line with no pack (docs/SPECIES.md 8).
+    { id: 'egg-porong', name: '포롱 알', price: 60, kind: 'egg', line: 'porong', on: false, soon: '그림이 완성되면 판매해요',
+      desc: '새 아이몬 포롱을 알부터 키워요. 30분 화면에 켜 두면 부화하고, 레벨 5에 포롱으로 자라요.' },
+    { id: 'egg-cogi', name: '코기 알', price: 60, kind: 'egg', line: 'cogi', on: false, soon: '그림이 완성되면 판매해요',
+      desc: '새 아이몬 코기를 알부터 키워요. 30분 화면에 켜 두면 부화하고, 레벨 5에 코기로 자라요.' },
     // Food (2026-12-04): kept in the inventory (inventory.items.food), eaten through `feed` (server/Pvp.js feedPet_).
     { id: 'food', name: '밥', price: 3, kind: 'food', on: true,
       desc: '아이몬에게 밥을 한 번 줘요. 조금 자라고 친해져요. 배틀에서 큰 진화로 아기가 됐다면 밥 3번과 4시간 휴식이면 원래대로 돌아와요. 20개까지 가질 수 있어요.' },
@@ -816,7 +824,9 @@ var EFFECTS_ = {
     }
   },
   'egg-nyamo': eggEffect_('nyamo'),
-  'egg-dambi': eggEffect_('dambi')
+  'egg-dambi': eggEffect_('dambi'),
+  'egg-porong': eggEffect_('porong'),
+  'egg-cogi': eggEffect_('cogi')
 };
 
 /* a shop egg: add a stage-0 pet of `line`, make it active (docs/SPECIES.md 3, 4.1) */

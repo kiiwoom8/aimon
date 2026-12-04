@@ -1,0 +1,162 @@
+{
+  "schema": 1,
+  "id": "cogi",
+  "name": {
+    "ko": "ì½”ê¸°",
+    "en": "Cogi",
+    "ja": "ã‚³ã‚®"
+  },
+  "original": true,
+  "status": "concept",
+  "credits": "Original design for Aimon by Kim (2026-12-04): a wind-up tin toy puppy of riveted silver-grey plates with teal ear tips and panels, glowing cyan square eyes, a cream muzzle, gold gears on the collar and hip, a gold wind-up key on the back and four teal wheels with gold hubcaps instead of paws. Egg -> Kokong -> Cogi (the pet on screen); battle forms later. Art: ChatGPT from Kim's drawing (art/cogi/source/kim-stand.png, the stand); briefs art/<form>/brief.md.",
+  "starter": true,
+  "forms": [
+    {
+      "id": "cogi-egg",
+      "stage": 0,
+      "name": {
+        "ko": "ì½”ê¸° ì•Œ",
+        "en": "Cogi Egg",
+        "ja": "ã‚³ã‚®ã®ãŸã¾ã”"
+      },
+      "canvas": [
+        112,
+        112
+      ],
+      "pivot": [
+        56,
+        104
+      ],
+      "body_height": 64,
+      "facing": "left",
+      "asymmetric": false,
+      "evolves": [
+        {
+          "to": "kokong",
+          "level": 1,
+          "min_minutes": 30
+        }
+      ],
+      "palette": [
+        "#d5c1bd",
+        "#67999c",
+        "#f3bd6c",
+        "#f9ead9",
+        "#4c2c22"
+      ],
+      "art": {
+        "reference": "art/cogi-egg/reference.png",
+        "brief": "art/cogi-egg/brief.md",
+        "clips": {}
+      }
+    },
+    {
+      "id": "kokong",
+      "stage": 1,
+      "name": {
+        "ko": "ì½”ì½©",
+        "en": "Kokong",
+        "ja": "ã‚³ã‚³ãƒ³"
+      },
+      "canvas": [
+        128,
+        128
+      ],
+      "pivot": [
+        64,
+        120
+      ],
+      "body_height": 80,
+      "facing": "left",
+      "asymmetric": false,
+      "evolves": [
+        {
+          "to": "cogi",
+          "level": 5
+        }
+      ],
+      "palette": [
+        "#d5c1bd",
+        "#67999c",
+        "#f3bd6c",
+        "#f9ead9",
+        "#989a9a",
+        "#4c2c22"
+      ],
+      "art": {
+        "reference": "art/kokong/reference.png",
+        "brief": "art/kokong/brief.md",
+        "clips": {}
+      }
+    },
+    {
+      "id": "cogi",
+      "stage": 2,
+      "name": {
+        "ko": "ì½”ê¸°",
+        "en": "Cogi",
+        "ja": "ã‚³ã‚®"
+      },
+      "canvas": [
+        160,
+        160
+      ],
+      "pivot": [
+        80,
+        152
+      ],
+      "body_height": 112,
+      "facing": "left",
+      "asymmetric": false,
+      "base": {
+        "hp": 44,
+        "str": 6,
+        "agi": 3,
+        "int": 4,
+        "vit": 5
+      },
+      "growth": {
+        "hp": 4.4,
+        "str": 1.0,
+        "agi": 0.5,
+        "int": 0.6,
+        "vit": 1.1
+      },
+      "moves": [
+        "bolt_bump",
+        "gear_toss",
+        "tin_guard"
+      ],
+      "evolves": [],
+      "palette": [
+        "#d5c1bd",
+        "#d9c8c5",
+        "#67999c",
+        "#f3bd6c",
+        "#f9ead9",
+        "#f7e2cf",
+        "#989a9a",
+        "#c1c3c3",
+        "#62534d",
+        "#4c2c22"
+      ],
+      "art": {
+        "reference": "art/cogi/reference.png",
+        "brief": "art/cogi/brief.md",
+        "clips": {}
+      },
+      "head_ruler": {
+        "about": "the glowing cyan square eyes (hue ~180, very light); the teal ear tips and panels share the hue but are darker (val ~0.6), so val 0.85 keeps them out",
+        "hue": [
+          172,
+          200
+        ],
+        "sat": 0.25,
+        "val": 0.85,
+        "min_fraction": 0.0004,
+        "expression_hubs": [],
+        "pin": []
+      }
+    }
+  ]
+}

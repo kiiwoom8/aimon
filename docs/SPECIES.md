@@ -24,7 +24,10 @@ launch it is replaced as the default pet by an original starter line, and its ar
   in the account's presence/stats documents. Screen evolution changes the screen form; battle evolution never does.
 - Ids: lower case `a-z 0-9 -`, 2-32 characters, unique across all lines (form ids are global).
 - First line: `assets/species/nyamo/` (Nyamo, a twilight moon kitten; only Nyamo has art so far). Second line: `assets/species/dambi/`
-  (Dambi, Kim's peach-pink fawn with ribbon-loop horns; egg 담비 알 -> baby 담콩 -> Dambi; battle forms later). Template:
+  (Dambi, Kim's peach-pink fawn with ribbon-loop horns; egg 담비 알 -> baby 담콩 -> Dambi; battle forms later). Third and
+  fourth (2026-12-04, Kim's drawings): `assets/species/porong/` (Porong 포롱, a fairy mouse with pastel butterfly wings;
+  포롱 알 -> 포콩 Pokong -> 포롱) and `assets/species/cogi/` (Cogi 코기, a wind-up tin puppy on wheels; 코기 알 -> 코콩
+  Kokong -> 코기); battle forms later, their partners battle with three moves of their own (section 7). Template:
   `assets/species/_template/` (an original placeholder, never shipped).
 
 ## 3. Stages

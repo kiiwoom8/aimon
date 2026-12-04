@@ -76,6 +76,14 @@ ok(build() === readFileSync(new URL('../server/Species.js', import.meta.url), 'u
   dambi.forms.find(f => f.id === 'dambi').moves = ['paw_swipe', 'moon_spark', 'curl_up'];
   eq(B.partner(dambi, 'dambi', 5, {}, 0, true).id, 'damkong', "Dambi's line degenerates to Damkong");
   fails(() => B.partner(S.dambi, 'dambi', 5, {}, 0, true), /invalid_argument/, 'Dambi has no battle data yet');
+  // Porong and Cogi battle with their own moves (no battle forms yet: they never evolve) and degenerate to their babies
+  for (const [line, babyId] of [['porong', 'pokong'], ['cogi', 'kokong']]) {
+    const me = B.partner(S[line], line, 15, { str: 4, agi: 4, int: 3, vit: 3 }, 0);
+    eq(me.moves, S[line].forms.find(f => f.id === line).moves, line + ' fights with its own moves');
+    const r = B.simulate(me, B.partner(S.nyamo, 'nyamo', 15, { str: 4, agi: 4, int: 3, vit: 3 }, 0), 3);
+    ok(r.winner && r.evolved.a === 0, line + ' battles and has no battle evolution yet');
+    eq(B.partner(S[line], line, 15, {}, 0, true).id, babyId, line + ' degenerates to ' + babyId);
+  }
   // evolution is counted, and a baby never evolves
   const foe = () => B.partner(S.nyamo, 'nyamo', 15, { str: 8, agi: 8, int: 8, vit: 8 }, 0);
   let evolved = 0, babyEvolved = 0;

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const LINES = ['nyamo', 'dambi'];   // the lines the server offers (Code.js LINES_)
+const LINES = ['nyamo', 'dambi', 'porong', 'cogi'];   // the lines the server offers (Code.js LINES_)
 
 export function build() {
   const out = {};

@@ -64,7 +64,17 @@ var AimonBattle = (function () {
     moonstone_slam:  { id: 'moonstone_slam',  name: { ko: '월장석 내려찍기', en: 'Moonstone Slam', ja: 'ムーンストーンスラム' }, kind: 'physical', power: 15, accuracy: 0.85, cooldown_ms: 6000, clip: 'attack_heavy', windup_ms: 900 },
     comet_tail:      { id: 'comet_tail',      name: { ko: '혜성 꼬리', en: 'Comet Tail', ja: 'コメットテール' },          kind: 'special',  power: 18, accuracy: 0.85, cooldown_ms: 6000, clip: 'attack_heavy', windup_ms: 850 },
     full_moon_quake: { id: 'full_moon_quake', name: { ko: '보름달 진동', en: 'Full Moon Quake', ja: 'まんげつしんどう' },   kind: 'physical', power: 20, accuracy: 0.85, cooldown_ms: 8000, clip: 'skill',        windup_ms: 1200 },
-    starfall:        { id: 'starfall',        name: { ko: '별똥비', en: 'Starfall', ja: 'ながれぼしのあめ' },               kind: 'special',  power: 24, accuracy: 0.85, cooldown_ms: 8000, clip: 'skill',        windup_ms: 1200 }
+    starfall:        { id: 'starfall',        name: { ko: '별똥비', en: 'Starfall', ja: 'ながれぼしのあめ' },               kind: 'special',  power: 24, accuracy: 0.85, cooldown_ms: 8000, clip: 'skill',        windup_ms: 1200 },
+
+    // The Porong line (assets/species/porong, a fairy mouse) and the Cogi line (assets/species/cogi, a wind-up tin
+    // puppy): their partners' three moves have the numbers of Nyamo's (light physical, light special, guard), so the
+    // lines differ only by their stats (docs/SPECIES.md 7).
+    petal_flick:     { id: 'petal_flick',     name: { ko: '꽃잎 튕기기', en: 'Petal Flick', ja: 'はなびらはじき' },          kind: 'physical', power: 5,  accuracy: 0.95, cooldown_ms: 1500, clip: 'attack_light', windup_ms: 450 },
+    rainbow_dust:    { id: 'rainbow_dust',    name: { ko: '무지개 가루', en: 'Rainbow Dust', ja: 'にじのりんぷん' },         kind: 'special',  power: 9,  accuracy: 0.95, cooldown_ms: 2200, clip: 'attack_light', windup_ms: 500 },
+    wing_veil:       { id: 'wing_veil',       name: { ko: '날개 감싸기', en: 'Wing Veil', ja: 'はねのベール' },             kind: 'guard',    power: 0,  accuracy: 1,    cooldown_ms: 7000, clip: 'guard',        windup_ms: 300, effect: { stat: 'vit', mult: 0.5, ms: 2500 } },
+    bolt_bump:       { id: 'bolt_bump',       name: { ko: '볼트 박치기', en: 'Bolt Bump', ja: 'ボルトずつき' },             kind: 'physical', power: 5,  accuracy: 0.95, cooldown_ms: 1500, clip: 'attack_light', windup_ms: 450 },
+    gear_toss:       { id: 'gear_toss',       name: { ko: '톱니 던지기', en: 'Gear Toss', ja: 'はぐるまなげ' },             kind: 'special',  power: 9,  accuracy: 0.95, cooldown_ms: 2200, clip: 'attack_light', windup_ms: 500 },
+    tin_guard:       { id: 'tin_guard',       name: { ko: '양철 방패', en: 'Tin Guard', ja: 'ブリキのたて' },               kind: 'guard',    power: 0,  accuracy: 1,    cooldown_ms: 7000, clip: 'guard',        windup_ms: 300, effect: { stat: 'vit', mult: 0.5, ms: 2500 } }
   };
 
   function bad(msg) { throw new Error('invalid_argument: ' + msg); }

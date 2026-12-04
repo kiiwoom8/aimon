@@ -824,7 +824,7 @@ Tailmon earns 1 coin for every 10 minutes on a lit screen (EXP 10), counted for 
 first minute (PvP results will add coins once matches open). The shop is on the web page (**상점**, also from the
 PC's 아이몬 계정 window; the Android app is the same page): it sells **능력치 초기화** (30 coins: every allocated stat point
 comes back to be spent again), **이름 변경권** (20 coins: renames one Aimon), **담비 알** and **냐모 알** (60 coins
-each: a new Aimon of that line that you raise from an egg, named when you buy it), and shows **배틀 모습 유지** (a battle form on the screen for 24 hours) as coming. A purchase asks first, is
+each: a new Aimon of that line that you raise from an egg, named when you buy it), and shows **배틀 모습 유지** (a battle form on the screen for 24 hours) and the eggs of the two newest Aimons, **포롱 알** and **코기 알**, as coming. A purchase asks first, is
 decided on the server, and is charged once even if the button is pressed twice or the connection drops; the coin
 history (코인 내역) lists every change. Coins stay in the account: they cannot be cashed out or given to another
 account. Paid coins are not sold yet. [Server: the shop](docs/SERVER.md#shop)
