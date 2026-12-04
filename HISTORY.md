@@ -4240,6 +4240,8 @@ Kim: "implement them all" (the 30 ideas of the previous entry's reply). Six work
   module keys to 21). When briefing parallel workers, give each its own id ranges and slots up front.
 - Lesson: one worker's test reached the live Apps Script through a proxy-mode default before it was fixed (only
   `hello` and a refused sign-in). A test's upstream must default to a dead local address, never a live URL.
+- Lesson: release run 269 failed `api_vm_test`'s "woken promptly" check: it timed 50 waiters from the first of 50 fsynced
+  writes, so a slow CI disk counted against them. Time a check from the event it is about (each wait from its own write).
 
 ## 4. Complete commit log (non-merge, oldest first)
 

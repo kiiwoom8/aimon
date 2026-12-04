@@ -264,19 +264,21 @@ async function child(dataDir, modeFile, extra = {}) {
   ok(res.every(r => r === null), 'nobody was answered while nothing was written');
   eq(api.status().waiters, N, 'every wait is held by the host');
   ok(lag < 150, 'the event loop stayed free with 100 waits held: max delay ' + lag.toFixed(0) + ' ms');
-  const w0 = Date.now();
-  await Promise.all(accts.slice(0, 50).map((a, i) => okc(call, 'put', ['slots', { slots: { 1: 'w' + i + ' | x' } }], a.key)));
+  // each wait is timed from its own write's answer: 50 writes with an fsync each take their own time on a slow CI disk
+  // (release run 269 failed a 700 ms bound measured from the first write), and that is not the waiters' delay
+  const done = new Array(N).fill(0);
+  await Promise.all(accts.slice(0, 50).map((a, i) => okc(call, 'put', ['slots', { slots: { 1: 'w' + i + ' | x' } }], a.key).then(() => { done[i] = Date.now() - t; })));
   await sleep(700);
   const woke = res.filter(r => r).length;
   eq(woke, 50, 'a write wakes its account only: ' + woke);
   ok(res.slice(0, 50).every(r => r.o.ok && r.o.v.docs.slots), 'the answers carry the written document');
-  ok(Math.max(...res.slice(0, 50).map(r => r.at)) - (w0 - t) < 700, 'woken promptly after the write');
-  const w1 = Date.now();
-  await Promise.all(accts.slice(50).map((a, i) => okc(call, 'put', ['slots', { slots: { 1: 'v' + i + ' | x' } }], a.key)));
+  const first = Math.max(...res.slice(0, 50).map((r, i) => r.at - done[i]));
+  ok(first < 700, 'woken promptly after its write: worst ' + first + ' ms');
+  await Promise.all(accts.slice(50).map((a, i) => okc(call, 'put', ['slots', { slots: { 1: 'v' + i + ' | x' } }], a.key).then(() => { done[50 + i] = Date.now() - t; })));
   await Promise.all(waits);
   ok(res.every(r => r.o.ok && r.o.v.docs.slots), 'all 100 answered');
-  const late = Math.max(...res.slice(50).map(r => r.at)) - (w1 - t);
-  ok(late < 1500, '100 waits all answered within ' + late + ' ms of the last write');
+  const late = Math.max(...res.slice(50).map((r, i) => r.at - done[50 + i]));
+  ok(late < 1500, '100 waits all answered within ' + late + ' ms of their writes');
   h.disable();
   eq(api.status().waiters, 0, 'no wait is left held');
   eq(api.env.stats.sleeps, 0, 'no sleep');
