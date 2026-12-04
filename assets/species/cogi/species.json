@@ -146,15 +146,17 @@
         "clips": {}
       },
       "head_ruler": {
-        "about": "the glowing cyan square eyes (hue ~180, very light); the teal ear tips and panels share the hue but are darker (val ~0.6), so val 0.85 keeps them out",
+        "about": "the glowing cyan square eyes (hue ~180, val ~0.98, sat 0.2-0.3); the teal ear tips, head stripe and panels share the hue but are darker (val 0.6-0.8), so val 0.9 keeps them out",
         "hue": [
           172,
           200
         ],
-        "sat": 0.25,
-        "val": 0.85,
+        "sat": 0.15,
+        "val": 0.9,
         "min_fraction": 0.0004,
-        "expression_hubs": [],
+        "expression_hubs": [
+          "ready"
+        ],
         "pin": []
       }
     }
