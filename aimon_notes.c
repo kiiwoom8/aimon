@@ -333,7 +333,7 @@ static int foreground_app(HWND wnd)
     HANDLE process;
     int app = -1;
 
-    if (!query) query = (QueryImageName)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "QueryFullProcessImageNameW");
+    if (!query) query = (QueryImageName)(void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "QueryFullProcessImageNameW");
     if (!query || !wnd) return -1;
     GetWindowThreadProcessId(wnd, &pid);
     if (!pid) return -1;

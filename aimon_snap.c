@@ -6,8 +6,8 @@
 #include "common.h"
 #include "aimon_text.h"
 
+#include <objbase.h> // COM property types (PROPID) before the MinGW-w64 GDI+ headers, as secretary.c
 #include <gdiplus.h>
-#include <objbase.h>
 #include <shellapi.h>
 #include <stdio.h>
 #include <stdlib.h>
