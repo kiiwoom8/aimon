@@ -2,6 +2,8 @@
 
   python tools/aimon_build_plan.py assets/species/<line>/species.json <form> [clip ...]
 
+Named clips are the only ones the head fit and the head steadying rewrite; with none named, the whole form.
+
 For each plan clip whose sheet is kept in art/<form>/source/<clip>-sheet.png: cut, scale and place it
 (tools/aimon_assemble_clip.py with the plan's grid, timing, scale, anchor and first hub), then let RIFE add
 in-betweens where the body jumps (--refine). Then the plan's derived clips, the head-size fit
@@ -57,11 +59,14 @@ def main():
     sp = json.loads(Path(species).read_text(encoding="utf-8"))
     # the egg has no eyes: no head ruler, so no head fit or seam placement (the checker skips the head test at stage 0)
     has_head = any(fm.get("id") == form and "head_ruler" in fm for fm in sp["forms"])
+    # clips named on the command line: fit and steady only those (a re-run over the whole form resamples settled
+    # clips by a pixel: a bag_on build rewrote 19 other clips)
+    scope = ["--only", *sorted(only)] if only else []
     if has_head:
-        for step in (("fit",), ("fit",), ("place",)):
-            if run("tools/aimon_head_scale.py", *step, species, form):
+        for step in ("fit", "fit", "place"):
+            if run("tools/aimon_head_scale.py", step, species, form, *(scope if step == "fit" else [])):
                 return 1
-        if run("tools/aimon_head_steady.py", "fix", species, form):   # one head size from drawing to drawing
+        if run("tools/aimon_head_steady.py", "fix", species, form, *scope):   # one head size from drawing to drawing
             return 1
         if run("tools/aimon_head_scale.py", "place", species, form):
             return 1

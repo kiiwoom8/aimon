@@ -229,8 +229,15 @@ the stand with the courier satchel on (`art/<form>/hubs/bag.png`, fitted with `a
 pose belongs to the art only: the tools treat it as a hub (head fit, seams), the pack writes it as `stand`
 (`aimon_pack_species.py` `CORE_HUB`), and the core holds `bag_on`'s last drawing until the teleport out takes her
 away with it; on arrival `bag_off` starts with the teleport in. The `bag` drawing is a ChatGPT edit of the stand (the
-satchel added, nothing else changed): a separately generated satchel design drew a larger head for its body and,
-fitted by the eyes, stood 8.5 % shorter (Nyamo's brief, hub 6).
+satchel added, nothing else changed), so outside the satchel it is the stand's own drawing (Nyamo's brief, hub 6).
+`bag_off` is `bag_on` played backwards (plan `derived_commands`): drawn as sheets of their own, taking the satchel off
+set it down in front of her paws and then dropped it from sight, and putting it on turned her head back over her
+shoulder; played backwards, the satchel leaves by the path it came, hidden behind her front legs.
+
+A prop near the head can read as an eye (4.10): the satchel's brown lies inside Nyamo's amber iris band, so the head
+ruler measured the satchel (an "eye" of 171 px where hers is 150) until `head_ruler.prop` set it aside. A colour shape
+wider than `aspect` times its height and at least `min_height` of the drawing tall is a prop, not an eye (an eye is
+taller than wide); a form whose prop shares the iris colour gets a `prop` entry.
 
 ## 6. Effects layer (battle and evolution)
 

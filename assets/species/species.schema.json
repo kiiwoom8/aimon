@@ -242,7 +242,8 @@
             "sat": {"type": "number", "minimum": 0, "maximum": 1, "description": "Least HSV saturation of an iris pixel (default 0.55)."},
             "val": {"type": "number", "minimum": 0, "maximum": 1, "description": "Least HSV value of an iris pixel (default 0.25)."},
             "min_fraction": {"type": "number", "minimum": 0, "description": "Smallest eye, as a share of the canvas area (default 0.001)."},
-            "expression_hubs": {"type": "array", "items": {"type": "string"}, "description": "Hubs whose eyes are not neutral (default [\"ready\"]): fitted through their clips by outline."}
+            "expression_hubs": {"type": "array", "items": {"type": "string"}, "description": "Hubs whose eyes are not neutral (default [\"ready\"]): fitted through their clips by outline."},
+            "prop": {"type": "object", "additionalProperties": false, "required": ["aspect", "min_height"], "description": "A prop drawn in the iris colour (Nyamo's satchel): a region wider than aspect x its height and taller than min_height of the canvas is not an eye (tools/aimon_head_scale.py is_prop).", "properties": {"about": {"type": "string"}, "aspect": {"type": "number", "minimum": 1}, "min_height": {"type": "number", "minimum": 0, "maximum": 1}}}
           }
         },
         "facing": {

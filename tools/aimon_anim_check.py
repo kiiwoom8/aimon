@@ -386,7 +386,8 @@ def check_species(path, only_form=None):
         roles = set(st["roles"])
         if "evolve" in roles and not (form.get("evolves") or form["id"] in evolves_into):
             roles.discard("evolve")
-        needed = [c for c in std["clips"] if c["category"] in roles]
+        # the stage's roles, plus an optional clip the form has drawn (the parcel's bag_on / bag_off): shipped, so checked
+        needed = [c for c in std["clips"] if c["category"] in roles or c["id"] in form["art"].get("clips", {})]
         plan_path = base / "art" / form["id"] / "clips.plan.json"
         video = json.loads(plan_path.read_text(encoding="utf-8")).get("video_clips", {}) if plan_path.exists() else {}
         vrule = std.get("video", {})

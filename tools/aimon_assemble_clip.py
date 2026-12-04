@@ -5,7 +5,7 @@
         [--hub-ends]
   python tools/aimon_assemble_clip.py --breath <species.json> <form> [--hub stand|sit|lie|ready] [--as CLIP]
         [--drawings 12 --ms-breath 200 --amount 0.015]
-  python tools/aimon_assemble_clip.py --reverse SRC <species.json> <form> --as CLIP --ms 100,83,...
+  python tools/aimon_assemble_clip.py --reverse SRC <species.json> <form> --as CLIP --ms 100,83,...   (or --ms same)
   python tools/aimon_assemble_clip.py --sway <species.json> <form> [--as hang_loop --drawings 10 --ms-breath 120]
   python tools/aimon_assemble_clip.py --refine CLIP <species.json> <form> [--max-step 0.045]
 
@@ -404,9 +404,12 @@ def hub_image(out, hub):
 
 
 def reverse_mode(args, form, out):
-    """A clip played backwards (stand_up from sit_down): the same approved drawings, its own timing."""
-    frames = load_apng(out / "clips" / f"{args.reverse}@4x.png")[::-1]
-    ms = [int(v) for v in args.ms.split(",")] if "," in args.ms else [int(args.ms)] * len(frames)
+    """A clip played backwards (stand_up from sit_down): the same approved drawings, its own timing
+    (--ms same: the source's durations reversed, which stay right when RIFE in-betweens change the drawing count)."""
+    frames, src_ms = load_apng_timed(out / "clips" / f"{args.reverse}@4x.png")
+    frames = frames[::-1]
+    ms = (src_ms[::-1] if args.ms == "same" else
+          [int(v) for v in args.ms.split(",")] if "," in args.ms else [int(args.ms)] * len(frames))
     if len(ms) != len(frames):
         sys.exit(f"{len(ms)} durations for {len(frames)} drawings")
     write_clip(frames, form, args.as_clip, out, ms)

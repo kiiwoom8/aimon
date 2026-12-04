@@ -159,7 +159,8 @@
           "sit": "art/nyamo/hubs/sit.png",
           "lie": "art/nyamo/hubs/lie.png",
           "hang": "art/nyamo/hubs/hang.png",
-          "ready": "art/nyamo/hubs/ready.png"
+          "ready": "art/nyamo/hubs/ready.png",
+          "bag": "art/nyamo/hubs/bag.png"
         },
         "brief": "art/nyamo/brief.md",
         "clips": {
@@ -196,7 +197,9 @@
           "evolve_in": "art/nyamo/clips/evolve_in.png",
           "get_up": "art/nyamo/clips/get_up.png",
           "run_start": "art/nyamo/clips/run_start.png",
-          "run_stop": "art/nyamo/clips/run_stop.png"
+          "run_stop": "art/nyamo/clips/run_stop.png",
+          "bag_on": "art/nyamo/clips/bag_on.png",
+          "bag_off": "art/nyamo/clips/bag_off.png"
         }
       },
       "head_ruler": {
@@ -210,7 +213,12 @@
         "min_fraction": 0.001,
         "expression_hubs": [
           "ready"
-        ]
+        ],
+        "prop": {
+          "about": "her courier satchel (a file delivery) is the iris's amber-brown: wider than an eye and tall, never measured as one",
+          "aspect": 1.3,
+          "min_height": 0.06
+        }
       }
     },
     {

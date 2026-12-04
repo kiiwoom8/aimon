@@ -4084,16 +4084,40 @@ disappeared on pc but it's not immersive. if possible, strictly take only 1 aimo
   Not checked: a real sleep and wake with the phone holding her.
 - Lesson: a device may keep showing her on a dark screen only while it can still be told she left; tie every
   "stays drawn" to the channel that would remove her (the long poll's last answer), not to the screen state.
-- **Bag clips, prepared** (docs/ANIMATION.md 5.5): clips.json gains the optional category `parcel` with `bag_on`
-  (stand -> `bag`) and `bag_off` (`bag` -> stand) and the hub pose `bag`; the schema and `aimon_fit_reference.py --hub`
-  accept it; `aimon_pack_species.py` packs `bag` as `stand` (`CORE_HUB`; the core's graph has six hubs and an older core
-  skips a clip with an unknown hub). Nyamo's plan has both 5x2 sheet prompts and her brief the `bag` pose prompt. The
-  satchel design Kim approved by asking for the clips is kept as `source/bag-design.png`; it is not the hub, because it
-  drew a larger head for its body (height / eye 6.64 against the stand's 7.25: fitted by the eyes, 8.5 % shorter, she
-  would shrink when the bag goes on), so the hub is to be a ChatGPT edit of the stand. Not done: the ChatGPT drawings
-  (this session's permission check refused uploading the drawings to chatgpt.com), so no form has the clips yet and
-  Nyamo still hops at a delivery. Checked: `aimon_anim_check.py` on both lines PASSED with the new clip standard (no form
-  is asked for the optional clips).
+- **Bag clips** (docs/ANIMATION.md 5.5): clips.json gains the optional category `parcel` with `bag_on` (stand -> `bag`)
+  and `bag_off` (`bag` -> stand) and the hub pose `bag`; the schema and `aimon_fit_reference.py --hub` accept it;
+  `aimon_pack_species.py` packs `bag` as `stand` (`CORE_HUB`; the core's graph has six hubs and an older core skips a
+  clip with an unknown hub). Nyamo has both clips, so a delivery shows her putting the satchel on before she leaves and
+  taking it off when she arrives instead of a hop. Her `bag` hub is a ChatGPT edit of her stand that adds the approved
+  satchel (`source/bag-design.png`) and nothing else. `bag_on` is one 5x2 ChatGPT sheet on the ruler canvas, played as
+  drawings 1-6, 9 and 10 at 120 ms (960 ms; ChatGPT drew motion lines into 7 and 8). `bag_off` is `bag_on` played
+  backwards (`aimon_assemble_clip.py --reverse ... --ms same`, new: the source's own durations reversed). Every sheet
+  went to ChatGPT for review before it was built: the first bag_on sheet turned her head back over her shoulder and
+  moved the satchel in jumps, and both drawn bag_off sheets failed (the first turned her head back too; the second set
+  the satchel down in front of her paws and then dropped it from sight). The prompts now keep her head facing left
+  throughout. Played backwards, the satchel leaves by the path it came, behind her front legs.
+- **A prop is not an eye** (`aimon_head_scale.py` `eye_regions`, used by `aimon_head_steady.py`; species.json
+  `head_ruler.prop`): the satchel's brown lies inside Nyamo's amber iris band, so the head ruler measured the satchel as
+  her larger eye (171 px where hers is 150). A colour shape wider than `aspect` times its height and at least
+  `min_height` of the drawing tall is now set aside (Nyamo: 1.3 and 0.06; an eye is taller than wide). Global
+  saturation cuts changed 132 existing drawings and a per-shape median cut 20, so neither was used; this rule changes
+  none of the 329 (eyes and head boxes measured the same).
+- **A build of named clips rewrites only those** (`aimon_build_plan.py` passes `--only` to the head fit and the head
+  steadying): a `bag_on` build had re-steadied the whole form and moved 19 settled clips by up to a few thousand pixels
+  a drawing (restored).
+- **The checker tests an optional clip a form has** (`aimon_anim_check.py`): `bag_on` and `bag_off` are in no stage's
+  roles, so the checker skipped them and only the packer would have dropped a failing one, silently.
+- Checked: `aimon_anim_check.py` PASSED on both lines (bag_on and bag_off ok); `aimon_head_scale.py check` and `seams`
+  OK; `aimon_head_steady.py check` (worst step 1.5 %); the pack (`--rife-cache`): 36 clips, 1,780 distinct images,
+  `aimon_pack_count.py` and `aimon_pack_scale.py` OK; `species_sim` 3 hours PASSED with its delivery (bag on, held still,
+  teleported out with it, bag off after arriving); `aimon_playback_check.py` OK (no blurred paw in the bag clips; the
+  grab_start and skill warnings are older). Not checked: a real delivery between Kim's PC and phone.
+- Lesson: this entry's first version and Nyamo's brief said the approved satchel design "drew a larger head for its
+  body" (height / eye 6.64 against the stand's 7.25). That was the satchel measured as an eye: with the prop rule the
+  design is 7.22. When a measurement disagrees with what the picture shows, look at what the ruler measured before
+  explaining it by the drawing.
+- Lesson: a sprite sheet can look right as a grid and still play wrong (a head that flips sides between two cells);
+  ask ChatGPT to review every sheet as an animation, cell to cell, before building it.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
@@ -4354,6 +4378,10 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 217 | This commit | 12-04 | Aimon | Dambi's neck straightened: new stand, sit, lie and hang with the head facing the body's way, every clip sheet that shows them redrawn, walk 9 drawings with a drawn seam in-between, `--hub-ends` from `clips.json` with eased hooves, `head_ruler.pin`, `--holes`, `--like`, `--seam`, repacked | Kim: "dambi's neck is always twisted, not straight to the front. it's uncomfortable to see. fix all" |
 | 218 | This commit | 12-04 | Aimon | Dambi's `ja` names in `species.json` (ダンビ, ダンビのたまご, ダムコン), `server/Species.js` regenerated; docs/I18N.md. Before it, untabled: 1d402ca (the phone's resource fallback English, `shutdown-test` / `slots-test` link) and d3290be (`Tor_`: a name with no row keeps its Korean text; `i18n_test.mjs` checks `LINES_` and `CATALOG_`) | The i18n worker left Dambi's folder to the redraw; lead's review |
 | 219 | This commit | 12-04 | Aimon | The Store-flavour check keys on `g_store_marker` (`update.c`, only under `AIMON_STORE`) instead of the update line, which `aimon_text.c` now compiles into both flavours | Release run 47180754017 failed at "Build the Microsoft Store flavour" |
+| 220 | 027b0e3 | 12-04 | Aimon | Web page: a pet's buttons wrap below its name on a phone | Kim: "on mobile, aimon's names are not displayed properly" |
+| 221 | 595b399 | 12-04 | Aimon | One Aimon after a sleep: a parked pet stays drawn in the dark only while the device hears the account (`parked_unheard`, `TP_EV_SUSPEND`, `TailmonService`) | Kim: "strictly take only 1 aimon on one device" |
+| 222 | e48be7f | 12-04 | Aimon | Bag clips prepared: the `parcel` category, the `bag` pose, Nyamo's sheet prompts, the packer's `CORE_HUB` | Kim: "when file transfer, add animation of wearing bag, taking down bag" |
+| 223 | This commit | 12-04 | Aimon | Nyamo's `bag` hub, `bag_on` (ChatGPT sheet) and `bag_off` (its reverse) packed; a prop is not an eye (`head_ruler.prop`); a named-clip build rewrites only those clips; the checker tests optional clips a form has | Same request; HISTORY "Names on a phone's 내 아이몬; one Aimon after a sleep; Nyamo's bag clips" |
 
 ## 5. Lessons learned: rules not to break
 

@@ -24,10 +24,9 @@ Canvas 160 x 160 px at 1x (draw at 4x), pivot 80,152, stand height 116 px.
 4. `hang` - held by the scruff behind the ears, legs dangling, tail hanging down, eyes wide.
 5. `ready` - battle stance: low, weight forward on the front legs, ears forward, eyes on the opponent (to the viewer's left), tail up in an S.
 6. `bag` - the stand with the courier satchel on (a file delivery; `bag_on` ends here, `bag_off` starts here). The satchel's
-   look is the approved design `source/bag-design.png` (Kim approved it 2026-12-04 by asking for the bag clips), but that
-   drawing is a separate generation with a larger head for its body (height / eye 6.64 against the stand's 7.25), so
-   fitted by the eyes it stood 8.5 % shorter. The hub is an EDIT of the stand instead. New chat, attach
-   `source/chatgpt-stand.png` first and `source/bag-design.png` second, then:
+   look is the approved design `source/bag-design.png` (Kim approved it 2026-12-04 by asking for the bag clips). The hub
+   is an EDIT of the stand, so that everything but the satchel stays the stand's own drawing and the clips meet it
+   without a jump. New chat, attach `source/chatgpt-stand.png` first and `source/bag-design.png` second, then:
 
    > Edit the FIRST attached picture, my approved drawing of my original character Nyamo, and add only one prop: the
    > courier satchel and its strap exactly as in the SECOND attached picture (a rounded warm-brown leather bag #8a5a3c,
@@ -38,7 +37,8 @@ Canvas 160 x 160 px at 1x (draw at 4x), pivot 80,152, stand height 116 px.
    > square transparent PNG the size of the first picture. No floor, shadow, glow, effects, text or border.
 
    Save it as `source/bag.png`, fit it with `python -X utf8 tools/aimon_fit_reference.py source/bag.png <species.json>
-   nyamo --hub bag`, and check that its height / eye is within 2 % of the stand's before using it.
+   nyamo --hub bag`, and check that its height / eye is within 2 % of the stand's before using it. The satchel's brown is
+   inside the iris band: `head_ruler.prop` in species.json keeps it from being measured as an eye.
 
 ## First three clips to approve (docs/ANIMATION.md 8, 9.2)
 

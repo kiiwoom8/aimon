@@ -28,7 +28,7 @@ from PIL import Image
 TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
 
-from aimon_head_scale import (SCALE, art_fails, eye_mask, read_frames, rescale, ruler_of,  # noqa: E402
+from aimon_head_scale import (SCALE, art_fails, eye_mask_no_props, read_frames, rescale, ruler_of,  # noqa: E402
                               write_apng)
 
 STEP = 2               # match at half the 4x size
@@ -45,7 +45,7 @@ def ink(rgba):
 
 
 def head_box(rgba, ruler, fallback):
-    m = eye_mask(rgba, ruler)
+    m = eye_mask_no_props(rgba, ruler)   # a prop in the iris colour (Nyamo's satchel) is not part of the head
     ys, xs = np.nonzero(m)
     if xs.size < 300:
         return fallback

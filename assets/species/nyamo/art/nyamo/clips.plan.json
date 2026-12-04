@@ -26,7 +26,8 @@
   "hang_loop": "--sway",
   "stand_up": "--reverse sit_down --ms 83,83,83,83,83,100",
   "get_up": "--reverse lie_down (after lie_down exists), retimed to 840 ms",
-  "blink": "tools/aimon_eye_edit.py source/blink-sheet.png (ChatGPT edit of the reference: half-closed and closed eyes) --cells 2 --order hub,1,2,1,hub"
+  "blink": "tools/aimon_eye_edit.py source/blink-sheet.png (ChatGPT edit of the reference: half-closed and closed eyes) --cells 2 --order hub,1,2,1,hub",
+  "bag_off": "--reverse bag_on: taking the satchel off retraces putting it on (two drawn bag_off sheets set it down in front of her paws, then dropped it from sight)"
  },
  "done": [
   "sit_down"
@@ -448,28 +449,15 @@
    "last": "bag",
    "anchor": "front",
    "scale": "ruler",
-   "ms": "110",
-   "action": "PUTTING ON HER COURIER SATCHEL (the satchel and strap of the second attached picture)",
-   "detail": "1 exactly as the first picture. 2 she glances back over her far shoulder; the satchel lies on the ground behind her, hidden by her body. 3 she reaches back and catches the strap in her mouth; only the strap and the top of the satchel show behind her back. 4 she lifts the satchel, swinging the strap up over her head. 5 the strap drops over her head onto the cream ruff. 6 the satchel swings onto her far hip. 7 she gives a little shake and the satchel bounces into place. 8 she straightens up, proud and cheerful. 9 almost still. 10 exactly as the second picture. All four paws stay planted where they are; nothing else is added."
-  },
-  {
-   "id": "bag_off",
-   "grid": "5x2",
-   "attach": [
-    "bag",
-    "stand"
-   ],
-   "first": "bag",
-   "last": "stand",
-   "anchor": "front",
-   "scale": "ruler",
-   "ms": "110",
-   "action": "TAKING OFF HER COURIER SATCHEL after delivering a file (the satchel and strap of the first attached picture)",
-   "detail": "1 exactly as the first picture. 2 she ducks her head and takes the strap in her mouth. 3 she lifts the strap over her ears, the satchel rising off her hip. 4 she swings the satchel around behind her back. 5 she sets it down on the ground behind her, hidden by her body; only the top of the strap shows. 6 she glances back at it with a happy smile. 7 she turns her head forward again; nothing of the satchel shows any more. 8 a small proud nod. 9 settling. 10 exactly as the second picture. All four paws stay planted where they are; nothing else is added."
+   "order": "1,2,3,4,5,6,9,10",
+   "ms": "120",
+   "action": "PUTTING ON HER COURIER SATCHEL (the satchel and strap of the attached bag pose)",
+   "detail": "1 exactly as the stand pose. 2 she lowers her head toward her front paws; the satchel lies on the ground just behind her front legs, only the top of its strap peeking out between them. 3 head low, she takes the strap in her mouth. 4 she raises her head a little, lifting the satchel off the ground in front of her chest by the strap. 5 she tosses her head up and the strap loop slips over her head and both ears. 6 the strap settles on the cream ruff and the satchel swings back toward her side. 7 the satchel lands against her side as in the bag pose and bounces a little. 8 she gives a little shake. 9 almost still. 10 exactly as the bag pose. Her head faces the viewer's left in every drawing, never turned back over her shoulder; all four paws stay planted where they are; the satchel moves only a little from one drawing to the next; nothing else is added."
   }
  ],
  "derived_commands": {
-  "get_up": "--reverse lie_down --as get_up --ms 70"
+  "get_up": "--reverse lie_down --as get_up --ms 70",
+  "bag_off": "--reverse bag_on --as bag_off --ms same"
  },
  "note_grids": "ChatGPT returns at most 12 drawings in a 3:2 image (asked 4x4 / 3x3 square, it drew 4x3 / 3x2): plan sheets as 2x2, 3x2 or 4x3."
 }

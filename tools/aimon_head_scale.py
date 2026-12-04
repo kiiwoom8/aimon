@@ -67,6 +67,11 @@ def eye_mask(rgba, ruler):
 
 def blobs(mask, min_px):
     """Connected 8-neighbour regions of a sparse mask -> [(height, width, pixels)], largest first."""
+    return [(h, w, len(ys)) for h, w, ys, xs in blob_pixels(mask, min_px)]
+
+
+def blob_pixels(mask, min_px):
+    """Connected 8-neighbour regions of a sparse mask -> [(height, width, ys, xs)], largest first."""
     pts = set(zip(*np.nonzero(mask)))
     found = []
     while pts:
@@ -83,14 +88,39 @@ def blobs(mask, min_px):
                         pts.remove(p)
                         queue.append(p)
         if len(ys) >= min_px:
-            found.append((max(ys) - min(ys) + 1, max(xs) - min(xs) + 1, len(ys)))
-    return sorted(found, key=lambda b: -b[2])
+            found.append((max(ys) - min(ys) + 1, max(xs) - min(xs) + 1, ys, xs))
+    return sorted(found, key=lambda b: -len(b[2]))
+
+
+def is_prop(bh, bw, shape, ruler):
+    """A region in the iris colour that is a prop, not an eye (head_ruler `prop`): wider than `aspect` times its height
+    and taller than `min_height` of the canvas. Nyamo's courier satchel is the iris's amber-brown and was measured as
+    her eye (171 px against 148 in the render); her eyes are taller than wide, and a squint is short."""
+    prop = ruler.get("prop")
+    return bool(prop) and bw > prop["aspect"] * bh and bh >= prop["min_height"] * shape[0]
+
+
+def eye_regions(rgba, ruler):
+    """The eye mask's regions without the props, largest first: [(height, width, ys, xs)]."""
+    h, w = rgba.shape[:2]
+    found = blob_pixels(eye_mask(rgba, ruler), max(8, ruler["min_fraction"] * h * w))
+    return [b for b in found if not is_prop(b[0], b[1], (h, w), ruler)]
+
+
+def eye_mask_no_props(rgba, ruler):
+    """eye_mask with the props' regions cleared (the same mask when the ruler names no prop)."""
+    m = eye_mask(rgba, ruler)
+    if ruler.get("prop"):
+        h, w = m.shape
+        for bh, bw, ys, xs in blob_pixels(m, max(8, ruler["min_fraction"] * h * w)):
+            if is_prop(bh, bw, (h, w), ruler):
+                m[ys, xs] = False
+    return m
 
 
 def eye_height(rgba, ruler):
     """Height of the larger eye in pixels, or None when no open eye is visible."""
-    h, w = rgba.shape[:2]
-    found = blobs(eye_mask(rgba, ruler), max(8, ruler["min_fraction"] * h * w))
+    found = eye_regions(rgba, ruler)
     return float(found[0][0]) if found else None
 
 
