@@ -25,7 +25,7 @@
         <!-- the app is the 아이몬 web page (MainActivity, a WebView); one instance takes every entry (launcher, bubble,
              widget, notification); day/night so the page's dark mode follows the phone's -->
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
-            android:theme="@style/AimonWeb" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize">
+            android:theme="@style/AimonWeb" android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|smallestScreenSize">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
         <activity android:name=".ShortcutsActivity" android:exported="false" android:excludeFromRecents="true"

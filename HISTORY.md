@@ -4683,6 +4683,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 
 | 234 | This commit | 12-05 | Aimon | No colour tint on the pet: the night tint removed on the PC and the phone; the `night` switch (밤에는 졸려요) keeps only the yawns after midnight | Kim: "aimons got yellowish from the screen both on mobile and pc. fix this" |
 | 235 | This commit | 12-05 | Aimon | Android CI: the instrumented tests run once more only when Android killed the app for a dying Play services process (its self-restart about 2 min after the snapshot boots); the tint fix's APK was held twice by it | Kim: "aimons got yellowish ... fix this" (the phone build) |
+| 236 | This commit | 12-05 | Aimon | Phone: the web page no longer reloads when a keyboard or navigation device changes (`MainActivity` handles `keyboard` and `navigation` itself), and a page call queued as the activity goes (로그인, load, update check) no longer crashes on the shut-down executors | The Android CI's PairingTest crash (the tint fix's APK) |
 ## 5. Lessons learned: rules not to break
 
 ### Keyboard hook and input
@@ -5712,6 +5713,10 @@ last ten are all `worktree-agent-*` into `element-hints`.
   same test at the same second with an empty `<failure>`: logcat said Android killed the app because it "depends on
   provider com.google.android.gms/.fonts.provider.FontsProvider in dying proc com.google.android.gms.persistent" (Play
   services restarting itself after the snapshot boot). A blind rerun repeats it; the workflow now reruns only on that line.
+  The third run failed differently: the emulator applied its keyboard layouts (`InputReader: ... KEYBOARD_LAYOUTS`),
+  Android relaunched `MainActivity` (it did not handle `keyboard` / `navigation`), and the test's 로그인 reached the old
+  activity's shut-down executor (`RejectedExecutionException`). Both were real app faults a phone could hit (a Bluetooth
+  keyboard reloading the page; a tap during a relaunch crashing): fix the app, not the test.
 
 ## 6. Behaviour changed on purpose: do not revert
 

@@ -149,6 +149,7 @@ public final class MainActivity extends Activity {
 
     /** the web page: signed in with a fresh one-time code, else its sign-in card; `page` = the tab to open, "" home */
     private void load(String page) {
+        if (worker.isShutdown()) return;   // the activity is gone (onDestroy); a page call that was already queued
         final int gen = ++loadGen;
         final String tab = page == null ? "" : page;
         if (!Account.signedIn(this)) {
@@ -294,7 +295,9 @@ public final class MainActivity extends Activity {
     }
 
     private void startLogin() {
-        if (loggingIn) return;
+        // a 로그인 tap queued just before the activity went away (a relaunch, onDestroy) found the worker shut down and
+        // crashed the app (RejectedExecutionException; the Android CI's PairingTest, 2026-12-05)
+        if (loggingIn || worker.isShutdown()) return;
         loggingIn = true;
         worker.execute(() -> {
             String done;
@@ -322,6 +325,7 @@ public final class MainActivity extends Activity {
     /* ------------------------------------------------------------ updates (Updater.java) */
 
     private void checkUpdate(boolean force) {
+        if (updates.isShutdown()) return;   // the activity is gone (onDestroy)
         if (force) updateLine = Tx.t("M_CHECKING");
         updates.execute(() -> {
             String line = Updater.check(this, force || pendingUpdate);
