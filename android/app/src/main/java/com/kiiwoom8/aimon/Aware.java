@@ -198,7 +198,7 @@ final class Aware {
         if (probeAdded || !Settings.canDrawOverlays(context)) return;
         probe = new View(context) {
             @Override @SuppressWarnings("deprecation")
-            protected void onWindowSystemUiVisibilityChanged(int visible) {
+            public void onWindowSystemUiVisibilityChanged(int visible) {
                 super.onWindowSystemUiVisibilityChanged(visible);
                 bySystemUi = (visible & View.SYSTEM_UI_FLAG_FULLSCREEN) != 0;
             }

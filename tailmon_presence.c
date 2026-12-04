@@ -198,7 +198,7 @@ static long long  g_prov_base;             // the presence seq she was shown on:
 static char       g_prov_from[TP_OWNER_MAX]; // the device whose `gone` showed her
 static DWORD      g_hold_until;            // hidden for a relay `summon` until this tick (0 = none): no arrival from a renew meanwhile
 static char       g_hold_to[TP_OWNER_MAX]; // ... for this device
-static char       g_seen[TP_RELAY_SEEN][96]; // relay messages already accepted (sender/nonce), a ring
+static char       g_seen[TP_RELAY_SEEN][TP_OWNER_MAX + 41]; // relay messages already accepted (sender/nonce), a ring
 static int        g_seen_n;
 static char       g_sum_k[40];             // the nonce of this PC's last relay summon (a `gone` and a `cancel` answer it)
 static char       g_cancelled[4][40];      // summons of this PC that failed: a `gone` that answers one arrived too late and is ignored
@@ -1136,7 +1136,7 @@ static BOOL is_hex64(const char *s)
 // The channel comes from `whoami` (`relay`). FALSE: not now (offline, an old server without it).
 static BOOL relay_fetch_secret(void)
 {
-    char key[TP_KEY_MAX], why[192], chan[80], *resp;
+    char key[TP_KEY_MAX], why[192], chan[65], *resp;   // chan: 64 hex (is_hex64) and the end
     Buf body = {0}, tmp = {0};
     const char *v, *p;
     BOOL ok = FALSE;
@@ -1847,7 +1847,7 @@ static BOOL hold_active(void)
 // A relay message is accepted once: its sender and nonce go into a ring of the last TP_RELAY_SEEN.
 static BOOL relay_seen_add(const TpResult *r)
 {
-    char id[96];
+    char id[TP_OWNER_MAX + 41];   // rby, "/" and rk whole (newer GCC checks the sizes: -Werror=format-truncation)
     int i;
     snprintf(id, sizeof(id), "%s/%s", r->rby, r->rk);
     for (i = 0; i < TP_RELAY_SEEN; ++i)
