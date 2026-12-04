@@ -33,7 +33,12 @@ import java.security.MessageDigest;
    Aimon updates itself and declares UPDATE_PACKAGES_WITHOUT_USER_ACTION (without that permission Android asks
    every time). Android raises the targetSdk this needs (API 34 target: silent through Android 16; Android 17
    needs 35+, see setRequireUserAction). Anything that needs the user becomes a
-   notification, since a background service may not open screens. Network on the caller's worker thread only. */
+   notification, since a background service may not open screens. Network on the caller's worker thread only.
+   Staged rollout (2026-12-04): CI writes `published` (ms) into version.json; an unforced check installs a newer build
+   only once it is an hour old (HOLD_MS), so a broken build can be pulled before it reaches every phone, unless this
+   phone has 먼저 받기 on (early) or the user pressed 업데이트 확인. The relay's {"t":"update","os":"android"} (web/relay.py
+   watches the release once a minute for every device; TailmonService.relayPoll) runs hinted(): a check now, outside the
+   cadence below; an early phone then installs about a minute after the publish. */
 final class Updater {
     private Updater() {}
 
@@ -45,8 +50,17 @@ final class Updater {
     private static final String CHANNEL = "update";
     private static final int NOTE_ID = 7302;
     /* the least time between two unforced checks: 15 min on an unmetered network (Wi-Fi: a push reaches the phone within a
-       quarter of an hour, 2026-12-04), 6 h on mobile data (each new build is a download of the whole APK) */
-    static final long EVERY_MS = 6 * 3600_000L, UNMETERED_MS = 15 * 60_000L;
+       quarter of an hour, 2026-12-04), 1 h on mobile data (6 h until Nyamo's pack left the APK on 2026-12-04: an update
+       is a download of about 5 MB now, not 21) */
+    static final long EVERY_MS = 3600_000L, UNMETERED_MS = 15 * 60_000L;
+    /* a build younger than this waits for a phone that is not early (staged rollout) */
+    static final long HOLD_MS = 60 * 60_000L;
+
+    /** 먼저 받기: this phone installs a new build at once, not an hour after its publish (the phone's own switch,
+     *  설정 → 이 폰; AimonApp.setEarly) */
+    static boolean early(Context c) { return prefs(c).getBoolean("early", false); }
+
+    static void setEarly(Context c, boolean on) { prefs(c).edit().putBoolean("early", on).apply(); }
 
     private static File file(Context c) { return new File(c.getCacheDir(), "update.apk"); }
     private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("update", Context.MODE_PRIVATE); }
@@ -63,10 +77,15 @@ final class Updater {
     }
 
     /** At most once per UNMETERED_MS (EVERY_MS on a metered network) unless forced. Returns a line for the UI (worker thread). */
-    static synchronized String check(Context c, boolean force) {
+    static String check(Context c, boolean force) { return run(c, force, false); }
+
+    /** the relay said a new build is out: a check now (an unforced one: a young build still waits unless 먼저 받기 is on) */
+    static String hinted(Context c) { return run(c, false, true); }
+
+    private static synchronized String run(Context c, boolean force, boolean hint) {
         if (!BuildConfig.SELF_UPDATE) return Tx.t("U_STORE");   // the Play build never installs anything itself
         long now = System.currentTimeMillis();
-        if (!force && now - prefs(c).getLong("checked", 0) < (metered(c) ? EVERY_MS : UNMETERED_MS) - 30_000L) return "";
+        if (!force && !hint && now - prefs(c).getLong("checked", 0) < (metered(c) ? EVERY_MS : UNMETERED_MS) - 30_000L) return "";
         prefs(c).edit().putLong("checked", now).apply();
         try {
             String base = null;
@@ -78,6 +97,9 @@ final class Updater {
             JSONObject v = new JSONObject(new String(json, "UTF-8"));
             long latest = v.getLong("versionCode"), mine = installed(c);
             if (latest <= mine) return Tx.t("U_LATEST", mine);
+            long published = v.optLong("published", 0);   // ms; builds from before the staged rollout have none: no hold
+            if (!force && published > 0 && !early(c) && now >= published - 5 * 60_000L && now < published + HOLD_MS)
+                return Tx.t("U_HELD");   // the next check after the hour installs it
             String sha = v.getString("sha256").toLowerCase();
             File f = file(c);
             if (!(f.exists() && sha.equals(sha256(f)))) download(base + "Aimon.apk", f, v.optLong("size", 0));

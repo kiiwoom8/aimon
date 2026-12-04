@@ -286,7 +286,7 @@ page's VM, and act before Apps Script's answers arrive. **This server stays the 
   sender knows):
   `{t: 'summon', to}` someone asked this server to bring her to device `to`; `{t: 'gone', to?, re?, parked?}` device `by` has
   just finished hiding her (departed for `to`, answering the summon with nonce `re`, or parked); `{t: 'cancel', to, re}` the
-  summon failed at this server.
+  summon failed at this server. The relay itself also sends `{t: 'update', os, v}` (no `by`, no `k`; "Instant updates" below).
 - **Rules** (docs/tailmon-presence.md; `tailmon_presence.c`, `TailmonService.java`, `server/web.html`):
   - A target-initiated summon (PC tray / orb, phone widget / bubble / app) sends the relay `summon` and the server's `summon`
     in parallel; a refused or lost server call sends `cancel` and undoes what was shown ahead. The web page sends its relay
@@ -313,6 +313,41 @@ page's VM, and act before Apps Script's answers arrive. **This server stays the 
   `tools/relay_rules_test.mjs` (the client rules of two devices and the web page against the real `server/Code.js`, with
   random latencies, lost and late messages and failed calls: never on two screens), `tools/presence_test.mjs` (the channel),
   `tools/server_test.py` (`whoami` gives it).
+
+### Instant updates and staged rollout (since 2026-12-04)
+
+Until now the phone looked for a new build every 15 minutes (Wi-Fi) or 6 hours and the PC every hour. Two changes:
+
+- **The relay watches the releases** (`web/relay.py`, a task inside the relay, so no new unit and `deploy_web.sh` installs it
+  with the relay). Once a minute, for everyone and never per device, it reads
+  `https://github.com/kiiwoom8/aimon-releases/releases/download/android-latest/version.json` and
+  `.../releases/latest/download/Aimon.exe.sha256` (the mirror the devices read first) with `If-None-Match`, in a thread so the
+  event loop never waits. The first look after a start only learns the builds; when one changes (the phone's `versionCode`,
+  the PC's sha256) it puts `{"t": "update", "os": "android" | "pc", "v": <versionCode | first 16 hex of the sha>}` into every
+  live channel (one with a waiter or a message still kept), outside the per-channel send limit, one id for all. A failing
+  GitHub, a file that is not a release and a slow answer change nothing; no channel string is logged. The message is about
+  60 bytes (the limit is 512). `AIMON_RELAY_WATCH` / `AIMON_RELAY_WATCH_S` replace the addresses and the pause in the tests.
+- **Old builds ignore it**, checked in code: the PC's `relay_read` turns an unknown `t` into `rt` 0 and frees it, the phone's
+  `relayMessage` returns on the empty `by`/`k`, and nothing else reads the message. A device that is not on its channel at
+  that moment finds it among the 32 messages kept for 60 s, else checks at its own timer as before.
+- **New devices act on it**: the phone (`TailmonService.relayPoll`) runs `Updater.hinted` on its worker thread (a check outside
+  the 15-minute / 1-hour cadence), the PC (`tailmon_presence.c` -> `update_relay_hint`) starts the silent check now. Messages
+  for the other OS and ones older than 30 s are ignored.
+- **Staged rollout**: CI writes the publish time in ms, `published` in the phone's `version.json` (`android.yml`) and as a third
+  word of the PC's `Aimon.exe.sha256` (`<sha256> <commit time> <published ms>`, `release.yml`; an old PC reads the first two).
+  An unforced check installs a newer build only once it is an hour old (`Updater.HOLD_MS`, `update.c HOLD_MS`), unless the
+  device has **먼저 받기** on or the user pressed 업데이트 확인. A build that waits shows "새 버전이 나왔어요. 한 시간쯤 뒤에
+  스스로 설치해요" on the PC card (`held`), and the PC's timer looks again when the hour is over (the phone's next 15-minute check).
+  A stamp without a publish time (an old release), a publish time more than 5 minutes ahead of the device's clock and an
+  early device never wait.
+- **먼저 받기** is the device's own option, default off: the PC's `[secretary] early_update` (tray item, command id 1090, the
+  menu document `m-<device>` carries `early: {on, cmd}`), the phone's `update` preference `early` (`AimonApp.setEarly`,
+  `state().early`); the web page's 설정 → 이 PC / 이 폰 cards show the switch. Early devices install about a minute after a
+  publish (the relay's poll plus the download), the others about an hour after.
+- **Tests:** `tools/relay_test.py` (a fake release host: baseline, `If-None-Match` 304, both OSes, every channel, one id,
+  idle channels, no repeat, failing host, junk file, recovery, no secret in the log), `tools/relay_rules_test.mjs` (an `update`
+  broadcast changes nothing in the presence rules). Not tested: the live GitHub (its `ETag` behaviour through the redirect to the
+  asset host), real devices.
 
 ### Status page and alerts (since 2026-12-04)
 
@@ -511,7 +546,7 @@ and the admin view). Code: `server/Ops.js` (the server), `web/aimon-ops.py` (the
   from a device is refused. It is a document of its own, not a key of `pet`, because the PC writes the whole `pet` document
   and would erase an unknown key. Devices read it with `get reports` (`status` of the web page carries `reports`).
   Default off. The web page asks once in a dialog with a plain explanation (설정 -> 진단 보고서 changes it any time).
-- **Report.** `report(kind, build, text)` from a device (authed): refused unless `on` is 1; `kind` is `crash` or `perf`;
+- **Report.** `report(kind, build, text)` from a device (authed): refused unless `on` is 1; `kind` is `crash`, `perf` or `start` (a session count, below);
   `text` <= 900 characters; stored in the property `r:<account>:<device>` as `{device, kind, name, items: [{at, t, build,
   text}]}`, at most 4,200 characters per device (oldest items go first), at most 150 devices hold reports, 12 reports per
   device per hour, items older than 30 days dropped (on every write, and by an hourly purge). `forget` of a device and
@@ -521,10 +556,17 @@ and the admin view). Code: `server/Ops.js` (the server), `web/aimon-ops.py` (the
   it says off), and every 6 hours a frame-time summary from the pet's frame callback (`frames`, `p50`, `p95`, `p99`,
   `over25ms`, `over50ms`, `max`, `gaps`; intervals of 250 ms or more are rests, not slow frames; at least 3,000 frames).
   Phone (`Reports.java`): an uncaught exception's class and the top 6 stack frames (never its message), queued in the app's
-  preferences, and the Choreographer's frame intervals the same way. The worker looks at `get reports` 90 s after start and
+  preferences, and the Choreographer's frame intervals the same way. Since 2026-12-04 each program start also sends one
+  `start` report (kind `start`, no text; the PC's build is named `1.1.0+<commit time>`, the phone's `1.N`): the server only
+  counts it, per build, in the device's record `b` = `{build: [sessions, crashes, last time]}` (newest 12 builds, 30 days;
+  a `crash` adds to the crashes of the build that sends it, normally the one that crashed). The worker looks at `get reports` 90 s after start and
   every 6 hours; off or unknown sends nothing. No names, addresses, paths, screens or typed text.
-- **Admin view.** `adminOps` (admin only) gives `{ops, reports, accounts, properties, contact, now}`; reports show the
-  device name and kind and a six-character account prefix, not an address.
+- **Admin view.** `adminOps` (admin only) gives `{ops, reports, builds, accounts, properties, contact, now}`; reports show the
+  device name and kind and a six-character account prefix, not an address. `builds` = `{pc: [...], android: [...]}`, computed
+  by `reportBuildStats_`: the last 10 builds per platform (ordered by the number the name ends in) with `devices` reporting,
+  `sessions`, `crashes` and `free` (crash-free sessions in %, null while a build has no sessions: builds from before the start
+  reports only send crashes). The web page's 운영 card shows them as a table per platform; an account or device never appears.
+  Only devices with 진단 보고서 on count, so the numbers describe those devices, not every user.
 
 ### Export and deletion
 

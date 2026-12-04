@@ -16,6 +16,8 @@ var OPS_ = {
   REPORT_DAYS: 30,          // reports expire after 30 days
   REPORT_DEVICES: 150,      // devices that may hold reports at once (Script Properties are shared with everything)
   REPORT_PER_HOUR: 12,      // reports one device may send per hour
+  REPORT_BUILDS: 12,        // builds one device keeps counters for (sessions and crashes per build, 30 days)
+  STATS_BUILDS: 10,         // builds per platform in the admin view's crash-free table
   BACKUP_PREFIXES: ['a:', 'o:', 'g:', 'd:', 'q:', 'pc:', 'pay:', 'cm:', 'si:', 'sg:']   // not web sessions (w:), reports (r:), status
 };
 
@@ -123,12 +125,58 @@ function reportClean_(s, max) {
   return String(s == null ? '' : s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ').slice(0, max);
 }
 
-/* drops the expired items of a record; null when nothing is left */
+/* drops the expired items and per-build counters of a record; null when nothing is left. `b` is {build: [sessions,
+   crashes, last time]}: what the admin view's crash-free table counts (kind `start` is one session, `crash` one crash) */
 function reportTrim_(rec, now) {
   var cut = now - OPS_.REPORT_DAYS * 86400000;
   rec.items = (rec.items || []).filter(function (it) { return it.at >= cut; });
+  var b = rec.b || {}, keys = Object.keys(b).filter(function (k) { return Array.isArray(b[k]) && b[k][2] >= cut; });
+  keys.sort(function (x, y) { return b[y][2] - b[x][2]; });
+  rec.b = {};
+  keys.slice(0, OPS_.REPORT_BUILDS).forEach(function (k) { rec.b[k] = b[k]; });
+  if (!keys.length) delete rec.b;
   while (rec.items.length && JSON.stringify(rec).length > OPS_.REPORT_DOC) rec.items.shift();
-  return rec.items.length ? rec : null;
+  return rec.items.length || rec.b ? rec : null;
+}
+
+/* one session (field 0) or crash (field 1) of `build` on this device's record */
+function reportBump_(rec, build, field, now) {
+  var k = reportClean_(build, 24) || '?', e = (rec.b = rec.b || {})[k] || [0, 0, now];
+  e[field]++;
+  e[2] = now;
+  rec.b[k] = e;
+}
+
+/* the crash-free table: for each platform the last STATS_BUILDS builds (by the number a build name ends in: the PC's
+   commit time, the phone's 1.N) with the devices that reported them, their sessions and crashes, and the share of
+   sessions that did not crash. `recs` are the stored records. A build whose devices sent no session count has
+   sessions 0 and no percentage (builds from before the start reports only send crashes). */
+function reportBuildStats_(recs, cut) {
+  var by = { pc: {}, android: {} };
+  recs.forEach(function (rec) {
+    var plat = by[rec.kind];
+    if (!plat || !rec.b) return;
+    Object.keys(rec.b).forEach(function (k) {
+      var e = rec.b[k];
+      if (!Array.isArray(e) || e[2] < cut) return;
+      var s = plat[k] || (plat[k] = { build: k, devices: 0, sessions: 0, crashes: 0, at: 0 });
+      s.devices++; s.sessions += e[0]; s.crashes += e[1]; s.at = Math.max(s.at, e[2]);
+    });
+  });
+  var out = {};
+  Object.keys(by).forEach(function (p) {
+    var rows = Object.keys(by[p]).map(function (k) {
+      var s = by[p][k], m = /(\d+)$/.exec(s.build);
+      s.order = m ? Number(m[1]) : 0;
+      s.free = s.sessions > 0 ? Math.round(Math.max(0, s.sessions - s.crashes) * 1000 / s.sessions) / 10 : null;
+      return s;
+    });
+    rows.sort(function (x, y) { return y.order - x.order || y.at - x.at; });
+    out[p] = rows.slice(0, OPS_.STATS_BUILDS).map(function (s) {
+      return { build: s.build, devices: s.devices, sessions: s.sessions, crashes: s.crashes, free: s.free };
+    });
+  });
+  return out;
 }
 
 /* removes every expired report (at most once an hour, from the write path and the admin view) */
@@ -145,10 +193,11 @@ function reportsPurge_(force) {
   });
 }
 
-/* a device's report: {t: 'crash' | 'perf', build, text}; refused unless the account turned reports on */
+/* a device's report: {t: 'crash' | 'perf' | 'start', build, text}; refused unless the account turned reports on. `start`
+   (a program start, no text) only counts a session of the build; `crash` also counts a crash (the build that sends it). */
 function reportAdd_(me, t, build, text) {
   if (!reportsOn_(me.account)) throw new Error('invalid_argument: reports are off for this account');
-  if (t !== 'crash' && t !== 'perf') throw new Error('invalid_argument: report kind is crash or perf');
+  if (t !== 'crash' && t !== 'perf' && t !== 'start') throw new Error('invalid_argument: report kind is crash or perf (or start)');
   var rl = count_('rp:' + me.device, 3600000);
   if (rl.n >= OPS_.REPORT_PER_HOUR) throw new Error('busy: too many reports from this device, try later');
   rl.add();
@@ -162,7 +211,11 @@ function reportAdd_(me, t, build, text) {
     }
     rec = rec || { device: me.device, kind: me.kind, name: me.name, items: [] };
     rec.name = me.name; rec.kind = me.kind;
-    rec.items.push({ at: now, t: t, build: reportClean_(build, 24), text: reportClean_(text, OPS_.REPORT_ITEM) });
+    if (t === 'start') reportBump_(rec, build, 0, now);
+    else {
+      if (t === 'crash') reportBump_(rec, build, 1, now);
+      rec.items.push({ at: now, t: t, build: reportClean_(build, 24), text: reportClean_(text, OPS_.REPORT_ITEM) });
+    }
     rec = reportTrim_(rec, now);
     if (!rec) throw new Error('invalid_argument: report too large');
     write_(key, rec);
@@ -175,10 +228,11 @@ function reportAdd_(me, t, build, text) {
 function adminOpsView_(aid) {
   if (!isAdmin_(aid)) throw new Error('auth: 관리자만 볼 수 있어요');
   reportsPurge_(false);
-  var all = props_().getProperties(), reports = [], now = Date.now(), cut = now - OPS_.REPORT_DAYS * 86400000;
+  var all = props_().getProperties(), reports = [], recs = [], now = Date.now(), cut = now - OPS_.REPORT_DAYS * 86400000;
   Object.keys(all).forEach(function (k) {
     if (k.indexOf('r:') !== 0) return;
     var rec; try { rec = JSON.parse(all[k]); } catch (e) { return; }
+    recs.push(rec);
     var items = (rec.items || []).filter(function (it) { return it.at >= cut; });
     if (items.length) reports.push({ account: k.split(':')[1].slice(0, 6), device: rec.device, kind: rec.kind, name: rec.name, items: items });
   });
@@ -186,7 +240,7 @@ function adminOpsView_(aid) {
   var accounts = 0, ks = Object.keys(all);
   ks.forEach(function (k) { if (k.indexOf('a:') === 0) accounts++; });
   var contact = (typeof CONTACT_EMAIL === 'undefined') ? '' : String(CONTACT_EMAIL);
-  return { ops: opsStatusGet_(), reports: reports, accounts: accounts, properties: ks.length, contact: contact, now: now };
+  return { ops: opsStatusGet_(), reports: reports, builds: reportBuildStats_(recs, cut), accounts: accounts, properties: ks.length, contact: contact, now: now };
 }
 
 /* ------------------------------------------------------------------ export and deletion of an account */

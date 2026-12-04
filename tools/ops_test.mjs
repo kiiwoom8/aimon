@@ -96,6 +96,7 @@ refuses(() => env.API_.put(meOf(A1), 'reports', { on: 1 }), /server only/, 'a de
 const r = env.API_.report(meOf(A1), 'crash', '1.1.0', 'exception C0000005 at Aimon.exe+0x1234');
 eq(r.kept, 1);
 refuses(() => env.API_.report(meOf(A1), 'weird', '1', 'x'), /crash or perf/, 'a bad kind');
+refuses(() => env.API_.report(meOf(A2), 'start', '1.1.0', ''), /reports are off/, 'a start while off');
 // size cap: long texts are cut and the record stays under the cap, oldest first out
 for (let i = 0; i < 4; i++) env.API_.report(meOf(A1, 1), 'perf', '1.1.0', ('p95=21ms ' + i + ' ').repeat(300));
 const rec = JSON.parse(props.getProperty('r:' + A1.aid + ':pc-alice1'));
@@ -108,6 +109,7 @@ ok(limited > 0, 'no per-hour limit');
 // expiry: the purge removes records whose items are all old
 const old = JSON.parse(props.getProperty('r:' + A1.aid + ':pc-alice0'));
 old.items[0].at = now() - 31 * 86400000;
+Object.values(old.b || {}).forEach(e => { e[2] = now() - 31 * 86400000; });   // the build counters of a crash expire too
 props.setProperty('r:' + A1.aid + ':pc-alice0', JSON.stringify(old));
 cache.delete('rp:purge'); env.reportsPurge_(true);
 ok(!props.getProperty('r:' + A1.aid + ':pc-alice0'), 'an expired report stayed');
@@ -119,6 +121,44 @@ const view = web(tO, 'adminOps');
 ok(view.reports.length >= 1 && view.reports[0].items[0].text, 'admin sees no reports');
 eq(view.contact, 'owner@example.com'); eq(view.ops, null);
 ok(!JSON.stringify(view).includes('alice@example.com'), 'an address in the admin view');
+
+// ---- crash-free sessions per build (the admin view's table; the clients send `start` once per program start)
+{
+  const C = makeAccount('carol', 'carol@example.com', 3);
+  web(tokenOf(C), 'setReports', 1);
+  const pc = i => meOf(C, i), phone = n => ({ account: C.aid, device: 'android:ph' + n, kind: 'android', name: 'Phone ' + n });
+  const rep = (me, kind, build, text = '') => env.API_.report(me, kind, build, text);
+  rep(pc(0), 'start', '1.1.0+2000'); rep(pc(0), 'start', '1.1.0+2000'); rep(pc(1), 'start', '1.1.0+2000');
+  rep(pc(1), 'crash', '1.1.0+2000', 'exception C0000005 at Aimon.exe+0x1');
+  rep(pc(2), 'start', '1.1.0+1000'); rep(pc(2), 'crash', '1.1.0', 'a build from before the start reports');
+  rep(phone(1), 'start', '1.10'); rep(phone(2), 'start', '1.10'); rep(phone(2), 'crash', '1.10', 'java.lang.Foo in main');
+  rep(phone(1), 'start', '1.9');
+  const startOnly = JSON.parse(props.getProperty('r:' + C.aid + ':' + env.devPath_('pc:carol0')));
+  eq(startOnly.items, [], 'a start left an item');
+  eq(startOnly.b['1.1.0+2000'].slice(0, 2), [2, 0], 'a device counts its own sessions');
+  let b = web(tO, 'adminOps').builds;
+  eq(b.pc.slice(0, 2), [{ build: '1.1.0+2000', devices: 2, sessions: 3, crashes: 1, free: 66.7 },
+                        { build: '1.1.0+1000', devices: 1, sessions: 1, crashes: 0, free: 100 }], 'pc rows');
+  ok(b.pc[2].build === '1.1.0' && b.pc[2].sessions === 0 && b.pc[2].crashes >= 1 && b.pc[2].free === null, 'a build with no sessions has no percentage');
+  eq(b.android, [{ build: '1.10', devices: 2, sessions: 2, crashes: 1, free: 50 }, { build: '1.9', devices: 1, sessions: 1, crashes: 0, free: 100 }], 'phone rows: 1.10 above 1.9');
+  const v = web(tO, 'adminOps');
+  ok(!v.reports.some(r => r.device === 'pc:carol0'), 'a start-only device is listed with reports');
+  ok(!JSON.stringify(v.builds).includes(C.aid.slice(0, 6)) && !JSON.stringify(v.builds).includes('carol'), 'an account or device in the table');
+  refuses(() => env.WEB_.adminOps(tA, []), /auth:/, 'a non-admin saw the table');
+  // 12 builds on one device are kept, the table shows the newest 10 per platform
+  for (let i = 0; i < 12; i++) rep(phone(3), 'start', 'b' + (100 + i));
+  b = web(tO, 'adminOps').builds;
+  eq(b.android.length, 10, 'ten builds at most');
+  eq(b.android[0].build, 'b111', 'newest first');
+  ok(Object.keys(JSON.parse(props.getProperty('r:' + C.aid + ':' + env.devPath_('android:ph3'))).b).length === 12, 'a device keeps 12 builds');
+  // 30 days: old counters go with the purge
+  const k = 'r:' + C.aid + ':' + env.devPath_('android:ph1'), rec1 = JSON.parse(props.getProperty(k));
+  rec1.b['1.9'][2] = now() - 31 * 86400000;
+  props.setProperty(k, JSON.stringify(rec1));
+  cache.delete('rp:purge'); env.reportsPurge_(true);
+  ok(!JSON.parse(props.getProperty(k)).b['1.9'] && JSON.parse(props.getProperty(k)).b['1.10'], 'an old build counter stayed or a new one went');
+  ok(!web(tO, 'adminOps').builds.android.some(r => r.build === '1.9'), 'an expired build in the table');
+}
 
 // ---- status from the VM
 ts = now(); const st = JSON.stringify({ checks: { api: { ok: true } } });

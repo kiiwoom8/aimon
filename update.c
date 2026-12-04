@@ -15,6 +15,13 @@
 // build's (AIMON_BUILD_TIME, from the Makefile; 0 = unknown), the exe is downloaded and verified against that hash, and
 // installed once the PC has been idle for a minute (not while a recording runs). Nothing pops up.
 //
+// Staged rollout (2026-12-04): the stamp may carry a third word, the release's publish time in ms ("<sha256> <commit
+// time> <published ms>", release.yml; an old PC reads the first two and ignores it). A silent check installs a newer
+// release only once it is an hour old, so a broken build can be pulled before it reaches every PC, unless this PC has
+// 먼저 받기 on ([secretary] early_update) or the user pressed 업데이트 확인. A release that waits shows as UST_HELD and the
+// timer looks again when the hour is over. A relay `update` message (web/relay.py watches the releases once a minute for
+// every device; tailmon_presence.c) starts the silent check now: an early PC installs about a minute after the publish.
+//
 // 업데이트 확인 (the private PC menu, the web page's 설정 → 이 PC card; 2026-12-03, as the phone's 이 폰 card): the
 // same stamp check, now; a newer release is downloaded, verified and installed at once, a silent update that is
 // already downloaded installs at once. Every check leaves a state (update_menu_json) that the menu document
@@ -77,17 +84,20 @@ static volatile LONG g_host;        // the host whose stamp the last check read;
 
 enum { UPDATE_FAILED = 0, UPDATE_SAME = 1, UPDATE_READY = 2 };
 // The release stamp against this build (stamp_check).
-enum { STAMP_ERROR = -1, STAMP_SAME = 0, STAMP_OLDER = 1, STAMP_NEWER = 2 };
+enum { STAMP_ERROR = -1, STAMP_SAME = 0, STAMP_OLDER = 1, STAMP_NEWER = 2, STAMP_HELD = 3 };
+#define HOLD_MS         (60 * 60 * 1000)   // a release this young waits (staged rollout), unless early or asked for
 // What the web page's 이 PC card shows (update_menu_json); the names go out as "st".
 enum { UST_IDLE, UST_CHECKING, UST_DOWNLOADING, UST_READY, UST_CURRENT, UST_LOCAL, UST_NO_CHECK, UST_FAILED,
-       UST_UPDATED, UST_UIACCESS, UST_STORE, UST_COUNT };
+       UST_UPDATED, UST_UIACCESS, UST_STORE, UST_HELD, UST_COUNT };
 static const char *const g_state_names[UST_COUNT] = {
-    "idle", "checking", "downloading", "ready", "current", "local", "nocheck", "failed", "updated", "uiaccess", "store"};
+    "idle", "checking", "downloading", "ready", "current", "local", "nocheck", "failed", "updated", "uiaccess", "store", "held"};
 
 static volatile LONG g_running;     // a check or download is in progress
 static volatile LONG g_quiet;       // the running check is the silent one (no balloons; a 업데이트 확인 clears it)
 static volatile LONG g_state;       // UST_*: the worker sets CHECKING/DOWNLOADING, the UI thread the rest
 static volatile LONG g_stamp;       // STAMP_*: the worker's last answer, read after WM_APP_UPDATE_DONE
+static volatile LONG g_forced;      // the running check is 업데이트 확인: a young release is not held back
+static volatile LONG g_hold;        // STAMP_HELD: ms until the held release is an hour old
 static LONG          g_before;      // the state a silent check started from (kept when it fails once)
 static long          g_checked;     // UI thread: time() of the last finished check, 0 = none yet
 static WCHAR         g_fail[600];   // UI thread: the failure the card shows (UST_FAILED)
@@ -346,6 +356,28 @@ static int check_download(void)
     return result;
 }
 
+// ms since 1970 (the stamp's publish time is on the same clock)
+static long long now_ms(void)
+{
+    FILETIME ft;
+    ULARGE_INTEGER u;
+
+    GetSystemTimeAsFileTime(&ft);
+    u.LowPart = ft.dwLowDateTime;
+    u.HighPart = ft.dwHighDateTime;
+    return (long long)(u.QuadPart / 10000ULL) - 11644473600000LL;
+}
+
+// The stamp's third word (after the 64 hex digits and the commit time): when the release was published, ms; 0 = none
+static long long stamp_published(const char *rest)
+{
+    const char *p = rest;
+    while (*p == ' ') p++;
+    while (*p >= '0' && *p <= '9') p++;
+    while (*p == ' ') p++;
+    return _atoi64(p);
+}
+
 // The release's stamp ("<sha256 hex> <commit time>") against this build: STAMP_NEWER (sha = the exe to install),
 // STAMP_SAME (the release is this exe), STAMP_OLDER (a local build from the same or a newer commit: kept) or
 // STAMP_ERROR (g_error says why).
@@ -419,7 +451,14 @@ static int stamp_check(char sha[65])
         app_log(L"update: the release (%ld) is not newer than this build (%ld); kept", (long)when, (long)AIMON_BUILD_TIME);
         result = STAMP_OLDER;                                    // a local build from the same or a newer commit
     } else {
-        result = STAMP_NEWER;
+        long long pub = stamp_published(text + 64), now = now_ms();
+        if (pub > 0 && !g_forced && !g_cfg.secretary_early_update && now >= pub - 5 * 60 * 1000 && now < pub + HOLD_MS) {
+            InterlockedExchange(&g_hold, (LONG)(pub + HOLD_MS - now));   // a clock far behind the release's does not hold it
+            app_log(L"update: a newer release is out, held %ld s (staged rollout)", (long)(g_hold / 1000));
+            result = STAMP_HELD;
+        } else {
+            result = STAMP_NEWER;
+        }
     }
 done:
     if (url) InternetCloseHandle(url);
@@ -437,8 +476,8 @@ static DWORD WINAPI update_worker(LPVOID param)
     (void)param;
     stamp = stamp_check(g_want_sha);
     InterlockedExchange(&g_stamp, stamp);
-    if (stamp == STAMP_SAME || stamp == STAMP_OLDER) {
-        result = UPDATE_SAME;   // nothing newer: no download at all
+    if (stamp == STAMP_SAME || stamp == STAMP_OLDER || stamp == STAMP_HELD) {
+        result = UPDATE_SAME;   // nothing newer (or not yet): no download at all
     } else if (stamp == STAMP_NEWER) {
         InterlockedExchange(&g_state, UST_DOWNLOADING);
         if (download()) {
@@ -569,6 +608,7 @@ static void state_line(WCHAR *out, int cch)
     case UST_STORE:       lstrcpynW(out, TX(T_U_ST_STORE), cch); break;
 #endif
     case UST_UIACCESS:    lstrcpynW(out, TX(T_U_ST_UIACCESS), cch); break;
+    case UST_HELD:        lstrcpynW(out, TX(T_U_ST_HELD), cch); break;
     case UST_FAILED:
         _snwprintf(out, cch - 1, TX(T_U_ST_FAIL), g_fail);
         out[cch - 1] = 0;
@@ -638,10 +678,12 @@ void update_start(void)
             return;
         }
         // A silent check is running: its answer is now this one's (installs at once, says the outcome).
+        InterlockedExchange(&g_forced, 1);
         if (InterlockedExchange(&g_quiet, 0) && g_state != UST_DOWNLOADING) set_state(UST_CHECKING);
         return;
     }
     g_want_sha[0] = 0;
+    InterlockedExchange(&g_forced, 1);   // asked for: never held back
     // The release's Aimon.exe is not signed and carries the plain manifest, so
     // it would turn the UIAccess install back into an ordinary one (and the
     // swap in Program Files needs administrator rights anyway).
@@ -695,6 +737,12 @@ static void quiet_done(WPARAM result)
     InterlockedExchange(&g_running, 0);
     if (result == UPDATE_SAME) {
         failures = 0;
+        if (g_stamp == STAMP_HELD && g_main_wnd) {   // look again when the release is an hour old
+            DWORD ms = (DWORD)g_hold + 5000;
+            checked(UST_HELD);
+            SetTimer(g_main_wnd, UPDATE_TIMER, ms < 30000 ? 30000 : ms > AUTO_EVERY_MS ? AUTO_EVERY_MS : ms, NULL);
+            return;
+        }
         checked(g_stamp == STAMP_OLDER ? UST_LOCAL : UST_CURRENT);
         return;
     }
@@ -719,10 +767,30 @@ void update_auto_start(void)
     if (g_main_wnd) SetTimer(g_main_wnd, UPDATE_TIMER, AUTO_FIRST_MS, NULL);
 }
 
+// The silent check (the timer's, or a relay hint's): a worker reads the stamp; the answer comes as WM_APP_UPDATE_DONE.
+static void start_quiet_check(void)
+{
+    HANDLE thread;
+    if (app_has_uiaccess()) { if (g_state == UST_IDLE) set_state(UST_UIACCESS); return; }
+    if (recorder_running() || !init_paths()) return;
+    if (InterlockedCompareExchange(&g_running, 1, 0) != 0) return;
+    InterlockedExchange(&g_quiet, 1);
+    InterlockedExchange(&g_forced, 0);
+    g_before = g_state;
+    g_error[0] = L'\0';
+    g_want_sha[0] = 0;
+    thread = CreateThread(NULL, 0, update_worker, NULL, 0, NULL);
+    if (!thread) {
+        InterlockedExchange(&g_quiet, 0);
+        InterlockedExchange(&g_running, 0);
+        return;
+    }
+    CloseHandle(thread);
+}
+
 // UPDATE_TIMER: the silent check, or the install of a downloaded update once the PC is idle.
 void update_on_timer(void)
 {
-    HANDLE thread;
 #ifdef AIMON_STORE
     return;
 #endif
@@ -740,20 +808,19 @@ void update_on_timer(void)
         return;
     }
     SetTimer(g_main_wnd, UPDATE_TIMER, AUTO_EVERY_MS, NULL);
-    if (app_has_uiaccess()) { if (g_state == UST_IDLE) set_state(UST_UIACCESS); return; }
-    if (recorder_running() || !init_paths()) return;
-    if (InterlockedCompareExchange(&g_running, 1, 0) != 0) return;
-    InterlockedExchange(&g_quiet, 1);
-    g_before = g_state;
-    g_error[0] = L'\0';
-    g_want_sha[0] = 0;
-    thread = CreateThread(NULL, 0, update_worker, NULL, 0, NULL);
-    if (!thread) {
-        InterlockedExchange(&g_quiet, 0);
-        InterlockedExchange(&g_running, 0);
-        return;
-    }
-    CloseHandle(thread);
+    start_quiet_check();
+}
+
+// A relay `update` message for the PC (web/relay.py): the silent check now, as the timer would have made it an hour later.
+// Nothing while a downloaded update waits for idle or a check runs.
+void update_relay_hint(void)
+{
+#ifdef AIMON_STORE
+    return;
+#endif
+    if (!g_main_wnd || g_ready_quiet) return;
+    app_log(L"update: the relay says a release is out; looking now");
+    start_quiet_check();
 }
 
 void update_on_done(WPARAM result)
@@ -766,6 +833,10 @@ void update_on_done(WPARAM result)
         if (install_and_restart()) return;   // g_running stays set: this process is quitting
     }
     InterlockedExchange(&g_running, 0);
+    if (result == UPDATE_SAME && g_stamp == STAMP_HELD) {   // the silent check held it before the user asked: ask again
+        update_start();
+        return;
+    }
     if (result == UPDATE_SAME) {
         checked(g_stamp == STAMP_OLDER ? UST_LOCAL : UST_CURRENT);
         state_line(msg, 700);
@@ -781,6 +852,12 @@ void update_on_done(WPARAM result)
     }
     msg[699] = L'\0';
     tray_balloon(TX(T_UPD_TITLE), msg);
+}
+
+// The build's commit time (0 = unknown): the PC's reports name the build 1.1.0+<this> (aimon_report.c)
+long update_build_time(void)
+{
+    return (long)AIMON_BUILD_TIME;
 }
 
 BOOL update_restarted(void)

@@ -31,6 +31,7 @@ static LONG g_window_min = 2;                    // worker only: minutes the cou
 static LARGE_INTEGER g_last, g_freq;
 static BOOL g_have_last;
 static volatile LONG g_started;
+static BOOL g_start_sent;                        // worker only: this run counted its session (`start`)
 
 // The UI thread, once per painted frame while she animates.
 void report_frame(void)
@@ -99,7 +100,7 @@ static BOOL send_report(const AimonId *id, const char *kind, const char *text, c
     char *resp;
     BOOL ok;
 
-    snprintf(build, sizeof(build), "%s", VIM_VERSION_RC_STR);
+    snprintf(build, sizeof(build), "%s+%ld", VIM_VERSION_RC_STR, update_build_time());   // the version alone is the same for every build
     aimon_buf_str(&body, "{\"fn\":\"report\",\"args\":[");
     aimon_buf_json(&body, kind);
     aimon_buf_str(&body, ",");
@@ -163,6 +164,7 @@ static void send_queue_and_perf(void)
     if (!aimon_identity(&id) || !id.email[0]) return;   // not signed in with Google yet
     on = reports_setting(&id);
     if (on < 0) return;                                  // no answer: the queue stays for next time
+    if (on == 1 && !g_start_sent && send_report(&id, "start", "", why, sizeof(why))) g_start_sent = TRUE;   // one session of this build
     if (queue_path(path, APP_PATH_MAX)) {
         f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
         if (f != INVALID_HANDLE_VALUE) {

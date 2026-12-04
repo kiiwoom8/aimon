@@ -201,6 +201,7 @@ typedef struct {
     int secretary_smooth;     // sub-pixel walking; eases between drawings only for the old sheets (a species pack is drawn per refresh)
     int secretary_shift_tap;  // Shift twice (Alt + Shift twice in a text field) opens the bubble
     int secretary_size;       // her size, 1-5 (default 3 = 보통): SECRETARY_SIZE_PCT; this PC only
+    int secretary_early_update; // 먼저 받기 (`early_update`, default 0; this PC only): installs a new release at once, not an hour after its publish (update.c)
     int secretary_sound;      // soft open / close / tap sounds in the bubble (synced, default 0)
     int secretary_accent;     // the bubble's accent colour, 0-5 (BUBBLE_ACCENTS; synced, default 0 = teal)
     int secretary_tsize;      // the bubble's text size, 0-2 = 100 / 115 / 130 % (synced, default 0)
@@ -998,6 +999,8 @@ void snippet_insert(const WCHAR *text);
 // is up to date, reports the error, or swaps the exe in and restarts: the
 // running exe is renamed to "<exe>.old", the download takes its name, and the
 // new process starts with --updated, then this one quits.
+long update_build_time(void);      // the build's commit time (0 = unknown)
+void update_relay_hint(void);   // a relay `update` for the PC (tailmon_presence.c): the silent check now, not at the hour
 void update_start(void);        // 업데이트 확인: the release stamp now; newer = download, verify, install at once
 void update_auto_start(void);   // the silent update: first check 2 min after start, then every hour (UPDATE_TIMER)
 BOOL update_busy(void);         // 업데이트 확인 is checking or downloading (its menu item is greyed)

@@ -182,12 +182,12 @@ so it returns to baby just like digimon. after degeneration, after enough eating
   `grab_start`. `tools/species_sim.c` runs it for hours (release step): no clip cut, no pose pop, every hub reached.
 - PC: `secretary.c` paints each frame from the active form's pack; Nyamo's is the `NYAMO_PACK` resource (a 184 px cell at 100 %); every other form's is downloaded on demand (below). The old cat's sheets and pack left the
   exe (32.8 MB; the exe is 5.4 MB stripped). Owner-made sheets (`[secretary] sprite_sheet`) still use
-  the atlas path. Phone: the APK carries Nyamo's `nyamo-z.vtm` and `nyamo.clips`; her window is square, 170 dp.
+  the atlas path. Phone: since 2026-12-04 the release APK carries no pack (it was 21.3 MB, 15.9 MB of it Nyamo's `nyamo-z.vtm`; now about 5 MB): she is downloaded like every other form (below), only the debug build bundles `nyamo-z.vtm` and `nyamo.clips` (`src/debug` assets staged by `stageNyamoPack`), because the instrumentation tests (`PetTest` and the rest run the debug build, offline, and need `brain.live()` at once; making them wait for a download would add network flakiness to CI). Her window is square, 170 dp.
 - **Packs on demand** (since 2026-12-02). The server says which Aimon is active: `whoami` and the web page's
   `status` return `aimon: {id, line, form, stage, level}`, and the `aimons` document changes (the `wait` long poll
   hears it) when the player buys an egg, switches pets, an egg hatches (a form change as exp grows, re-read on
-  every exp and presence update) or the admin sets a form. Each device shows that form. Nyamo's pack stays bundled;
-  any other form's pack is downloaded once from the rolling `latest` release of `kiiwoom8/aimon`,
+  every exp and presence update) or the admin sets a form. Each device shows that form. Nyamo's pack is a download too since 2026-12-04 (the PC's exe still bundles it);
+  every form's pack is downloaded once from the rolling `latest` release of `kiiwoom8/aimon`,
   `https://github.com/kiiwoom8/aimon-releases/releases/latest/download/<file>` (then https://github.com/kiiwoom8/aimon/releases/latest/download/, the fallback), where file is `<form>.vtm` and `<form>.clips`
   (PC) or `<form>-z.vtm` and `<form>.clips` (phone), plus `packs.json` = `{form: {line, stage, vtm: sha256, z: sha256,
   clips: sha256, bytes}}` written by `tools/aimon_packs_manifest.py` from `assets/species/packs.list`. Each file is
@@ -205,6 +205,10 @@ so it returns to baby just like digimon. after degeneration, after enough eating
   section 3 / docs/ANIMATION.md 2), on the phone too (her height follows the canvas: egg 112, baby 128, partner 160 of
   170 dp). Only the latest request lands: a download still running for a form the player has already switched away
   from is dropped (PC `aimon_packs.c`; Kim 2026-12-03: "switching aimon doesn't update to the selected aimon").
+  **Phone, no pack yet** (the first run or offline; since 2026-12-04): the still picture `tailmon_still` is shown (what the phone
+  shows without the native library) and `AimonPacks.ensure` answers "" instead of "nyamo" for a form it cannot fetch; the
+  core starts (`TailmonBrain.revive`) when the first pack, the active form's or Nyamo's, is on the phone. `release.yml` fails
+  if `packs.json` lacks Nyamo.
 - **Preview forms** (`packs.list` third word `preview`, 2026-12-03): a form ships while its playback seams or head
   steps still fail; `species_sim` and the art checks stay blocking, those two print as warnings. A selected Aimon
   must show; showing the line's egg instead was the bug. Take `preview` off once the seams pass (Dambi and Damkong

@@ -1081,6 +1081,13 @@ newer commit than the running build, it downloads `Aimon.exe` quietly, checks it
 once the PC has had no input for a minute and no recording runs; Aimon restarts and the pet stays where she was. A
 local build from the same or a newer commit is never replaced.
 
+**New releases arrive within a minute, staged** (2026-12-04): the relay on the web page's VM looks at the releases once a
+minute for everyone and tells every online device, so the PC checks as soon as a release is out instead of at the next
+hour. A new build then waits one hour before an ordinary PC or phone installs it (a broken build can be pulled first;
+the stamp's third word and the phone's `version.json` carry the publish time). **먼저 받기** (설정 → 이 PC / 이 폰, also
+in the PC's menu; `[secretary] early_update`, default off, each device's own) installs it about a minute after it is out;
+**업데이트 확인** never waits.
+
 **설정 → 이 PC** on the web page (open it from this PC: **아이몬 메뉴 열기**) is the PC's update panel, as 설정 → 이 폰
 is the phone's: the version and build time, what the last check found ("최신 버전이에요", "새 버전을 받았어요. PC를 1분
 쓰지 않으면 설치돼요", a failure and why) and when, and **업데이트 확인**: it checks the release now and, when it is

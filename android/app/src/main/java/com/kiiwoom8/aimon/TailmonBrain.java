@@ -20,7 +20,9 @@ import java.io.InputStream;
 
 /* Tailmon's look and behavior for the overlay: the portable core from Aimon (tailmon_core.c, built into
    libtailmon.so with cpp/tailmon_jni.c; contract in tailmon_core.h) with a form's motion pack (docs/SPECIES.md 8).
-   Nyamo's pack is the APK asset; any other form's is fetched on demand into filesDir/packs (AimonPacks.java). The
+   Every form's pack, Nyamo's too (since 2026-12-04; only the debug build still has hers in its assets), is fetched on
+   demand into filesDir/packs (AimonPacks.java); until the first one is there she is the still picture and revive() starts
+   the core when it arrives. The
    core decides where she is (the window follows x/y), what she does, the leave/arrive teleports and the state blob
    handed between devices. Main thread only.
    Without the library or a pack (a missing native asset) she is one still frame that can be dragged, shown and
@@ -126,19 +128,19 @@ final class TailmonBrain {
         }
     }
 
-    /** A form's pack bytes and 1x canvas, from the APK (Nyamo) or the downloaded cache. */
+    /** A form's pack bytes and 1x canvas, from the downloaded cache (Nyamo's, in the debug build only, also from the APK). */
     private static final class Pack {
         byte[] pack, clips;
         int[] size, pivot;
         static Pack open(Context c, String form) {
             try {
                 byte[] p, cl;
-                if ("nyamo".equals(form)) {
+                File dir = AimonPacks.dir(c);
+                if ("nyamo".equals(form) && !new File(dir, "nyamo-z.vtm").exists()) {   // not downloaded: the debug build's asset
                     AssetManager am = c.getAssets();
                     p = readAll(am.open("nyamo-z.vtm"));
                     cl = readAll(am.open("nyamo.clips"));
                 } else {
-                    File dir = AimonPacks.dir(c);
                     p = readAll(new FileInputStream(new File(dir, form + "-z.vtm")));
                     cl = readAll(new FileInputStream(new File(dir, form + ".clips")));
                 }
@@ -152,6 +154,28 @@ final class TailmonBrain {
                 return null;
             }
         }
+    }
+
+    /** A pet that started as the still picture (no pack yet) gets its core when a pack has arrived: `to`'s, at her window and
+     *  where she stands. Main thread. True when the core runs (also when it already did). */
+    boolean revive(Context c, String to) {
+        if (core != 0) return true;
+        if (!LIB) return false;
+        Pack pack = Pack.open(c, to);
+        if (pack == null || pack.size == null) return false;
+        int[] win = window(baseH, pack.size);
+        int dpi = Math.max(24, Math.round(96f * win[1] / pack.size[1]));
+        long k = nCreate(pack.pack, pack.clips, win[0], win[1], dpi, 16667, android.view.ViewConfiguration.get(c).getScaledTouchSlop(), rects(), x, y, (int) System.nanoTime());
+        if (k == 0) return false;
+        core = k;
+        w = win[0];
+        h = win[1];
+        pivot = pack.pivot;
+        canvasSize = pack.size;
+        form = to;
+        picture = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        if (visible) { nArrive(core, true); tick(); }   // she was showing: the core takes over where she stood
+        return true;
     }
 
     /** her window {w, h} for a partner-canvas height and a form's 1x canvas, inside the core's frame limit (MAX_SIDE): a

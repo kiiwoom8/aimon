@@ -159,6 +159,8 @@ typedef enum {
     T_U_ST_UPDATED,
     T_U_ST_STORE,
     T_U_ST_UIACCESS,
+    T_U_ST_HELD,
+    T_EARLY_UPDATE,
     T_U_ST_FAIL,
     T_U_STORE_BALLOON,
     T_U_UIACCESS_BALLOON,
