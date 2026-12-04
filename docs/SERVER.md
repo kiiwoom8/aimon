@@ -104,7 +104,7 @@ Apps Script answers the POST with a redirect to `script.googleusercontent.com`; 
 
 Documents are per account, 1-32 characters of `a-z 0-9 _ -`, at most 8,000 characters of JSON. In use: `slots`
 (`{slots: {"1": "label | target", ... "30": ...}, meta: {"3": [pin, uses]}, updated, by, v}`, the 바로가기, keys 1-30; `v: 2` marks a writer that knows 10-30: a `put` of `slots` without `v >= 2` keeps the stored 10-30, so an old build cannot erase them; `meta` (2026-12-04, `v: 3`) holds each slot's pin flag and use count for the bubbles' order (pinned first, then most used), and a `put` without `v >= 3` keeps the stored `meta`; Windows merges per slot, three-way, against
-what it last synced; the meta follows the slot's content: use counts only grow, a pin changed on this side wins); `pet` (since 2026-11-30: `{roam, play, smooth, react, animate, shift_tap, sound, accent, tsize, lang, by}`; `sound`, `accent` and `tsize` (2026-12-04) are the bubble's soft sounds 0/1, accent colour 0-5 and text size 0-2 = 100 / 115 / 130 %, the pet's
+what it last synced; the meta follows the slot's content: use counts only grow, a pin changed on this side wins); `pet` (since 2026-11-30: `{roam, play, smooth, react, animate, shift_tap, sound, accent, tsize, lang, hidefs, dodge, aware, night, hungry, theme, by}`; the six after `lang` (2026-12-04) are switches 0/1 (`hidefs` 전체 화면에서 숨기, `dodge` 커서 피하기, `aware` 주변에 반응, `night` 밤에는 어둡게: on by default; `hungry` 배고픔: off) and the bubble theme `theme` (`default`, `night`, `sakura`, `mint`, `mono`; a theme that is not in the inventory is refused by `setPet` and put back by a device's `put`); a device that does not know them leaves them out and the stored value stays; `sound`, `accent` and `tsize` (2026-12-04) are the bubble's soft sounds 0/1, accent colour 0-5 and text size 0-2 = 100 / 115 / 130 %, the pet's
 switches every device follows: 0/1, `animate` also -1 = follow Windows; the PC merges per key, three-way, and on its
 first sync with an account takes the account's values (a key its base record lacks also takes the account's value);
 the phone uses roam and play, writes a key it changes and keeps the others; the web page changes roam and play through
@@ -230,13 +230,13 @@ ones are removed when a new one starts) kept in the page's storage. The page cal
 `google.script.run`: `status` (level, EXP, coins, stats, points, power, PvP, presence with its `seq`, the relay channel `relay`, devices with their menus),
 `allocate` (stat, n), `shop`, `buy` (item, request id, price), `summon` (device; the page then sends the relay `summon`), `command` (device, item),
 `setModules` (an object of `modules` keys: checked one by one, a hotkey must hold Ctrl, Alt or Win, only the given
-keys are written, so a key no PC wrote yet stays each PC's own), `slots` (-> `{seq, value}`) and `setSlots` (a map of keys "1".."30" to "label | target", baseSeq; takes an optional third argument, the `meta` map, and writes `v: 3`; `{stored: false, seq, value}` when the document changed since baseSeq; refuses a document over 8,000 characters), `setPet` (an object of `roam`, `play`, `sound` 0/1, `accent` 0-5, `tsize` 0-2: checked
+keys are written, so a key no PC wrote yet stays each PC's own), `slots` (-> `{seq, value}`) and `setSlots` (a map of keys "1".."30" to "label | target", baseSeq; takes an optional third argument, the `meta` map, and writes `v: 3`; `{stored: false, seq, value}` when the document changed since baseSeq; refuses a document over 8,000 characters), `setPet` (an object of `roam`, `play`, `sound`, `hidefs`, `dodge`, `aware`, `night`, `hungry` 0/1, `accent` 0-5, `tsize` 0-2, `theme` (an owned one): checked
 one by one, only the given keys are written into `pet`, the PCs' own keys stay; `size` is refused, each device keeps its
 own), `aimons` (the account's Aimons), `select` (id),
 `adminSet` (id, form) and `name` (id, name), `adminAdd` (line, form, name) for an admin, `setReports` (0/1) and `reportsAsked`,
 `exportData`, `deleteAccount` (phrase), `adminOps` for an admin (section Operations), `logout`; the species-idea calls `setNick`, `ideaList`, `ideaCreate`, `ideaFinish`, `ideaReport`, `ideaDelete` and, for an admin,
 `ideaAdmin` and `ideaReview` (section "Species ideas"). `status` also gives `slotsSeq`, `modules`, the
-document with the defaults filled in, `petSettings` (`{roam, play, sound, accent, tsize}` of `pet` with the defaults), and `aimon`, the active pet.
+document with the defaults filled in, `petSettings` (`{roam, play, sound, accent, tsize, lang, hidefs, dodge, aware, night, hungry, theme}` of `pet` with the defaults), `themesOwned` (the theme ids the picker enables) and `aimon`, the active pet (with `hungry: 1` while 배고픔 is on and she has not eaten for 24 hours).
 The page has six tabs: 내 아이몬 (`home`), 상점 (`shop`), PvP (`pvp`), 아이디어 (`ideas`; `server/social.html`, section "Species ideas"), 모듈 (`community`), 설정 (`settings`);
 `#p=<tab>` opens one, so `#c=<code>&p=shop` opens the shop (the PC's 아이몬 계정 -> 상점). The Android app shows this page as its only screen (docs/ANDROID.md) and adds 설정 -> 이 폰 through its AimonApp bridge.
 The page shows what the device it runs on can use (Kim 2026-12-03: "on mobile, disable pc options on the aimon web and vice
@@ -461,7 +461,7 @@ decided on the server, the shop on the web page (both apps open it there), and a
     balance, numbered 1, 2, 3 ... per account, never edited; the last 30 are kept (Script Properties hold 9 KB a
     value), so a missing older number is a trimmed one. Kinds: `play` (coins from exp), `buy`, `grant`, later `pvp`
     and `paid`.
-  - `inventory` `{items: {}}`: kept items (none yet; the battle-form item will live here with its end time).
+  - `inventory` `{items: {}}`: kept items (`food`: a count; `theme-<id>`: 1 for a bought bubble theme; the battle-form item will live here with its end time).
   - `catalog` (`get catalog`): the price list, the same for every account, defined in `server/Code.js` (`CATALOG_`)
     so a price change is a reviewed commit deployed with the server.
 - **Earning**: 1 coin per 10 exp (`COIN_EXP`): 6 coins an hour on a lit screen, at most 144 a day, since exp is
@@ -469,6 +469,7 @@ decided on the server, the shop on the web page (both apps open it there), and a
   bought (one `play` entry per visit, not one a minute); `whoami` and the web page's `status` show the balance with
   what is not converted yet. A new wallet starts at exp 0, so exp earned before the shop counts. PvP will add 5 coins
   a win and 1 a loss for the first 10 matches a day, Korea time (`pvpCoins_`, for the match function).
+- **Bubble themes** (kind `theme`, 2026-12-04, colours only, no art): `theme-night` 밤하늘 and `theme-sakura` 벚꽃 40 coins, `theme-mint` 민트 and `theme-mono` 모노 30 coins, bought once (`THEMES_`, `themeOwned_`; 기본 is free). The chosen theme is the `pet` setting `theme`; the PC (`secretary.c` `bubble_themes`), the phone (`PetBubble.THEMES`) and the web page (`THEME_ACC`) each hold the palettes. 배고픔: `petView_` adds `fedAt` and `hungry` (`hungryNow_`: 24 hours since `fedAt`, since `born` before the first meal, never an egg); it changes nothing else.
 - **Items**: `respec` 능력치 초기화, 30 coins (5 hours on screen): every allocated stat point comes back; refused
   while none is allocated. `egg-dambi` 담비 알 and `egg-nyamo` 냐모 알, 60 coins each (kind `egg`): a new Aimon of that line
   that hatches after 30 lit minutes and grows to its partner at level 5 (section Aimons); refused at 8 Aimons

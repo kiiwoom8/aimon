@@ -279,6 +279,16 @@ void tm_core_set_seed(TmCore *core, uint32_t seed);
  * TM_WEATHER_NONE (the default). It only reweights the routines and pauses she already has; no new clip. */
 enum { TM_WEATHER_NONE = 0, TM_WEATHER_CLEAR = 1, TM_WEATHER_RAIN = 2 };
 void tm_core_set_weather(TmCore *core, int weather);
+/* The surroundings she reacts to (주변에 반응, 밤에는 어둡게, 배고픔; the hosts' pet settings `aware`, `night`, `hungry`): a
+ * mask of TM_AMB_*, set whenever it changes (0 = none). Only choices she already has get likelier, never new art:
+ *   MUSIC   sound is playing: more happy hops (the drawn "happy" clip), dashes and play, less napping
+ *   TIRED   the computer has been busy for a while: more yawns, loafing and napping, less dashing
+ *   NIGHT   the night mode is on: between midnight and 5 am more yawns, loafing and naps
+ *   HUNGRY  a day without a meal (mood only): more sitting about and yawning, less play
+ * tm_core_cheer() is one happy hop as soon as she is free (a finished download); it is dropped after 20 s. */
+enum { TM_AMB_MUSIC = 1, TM_AMB_TIRED = 2, TM_AMB_NIGHT = 4, TM_AMB_HUNGRY = 8 };
+void tm_core_set_ambient(TmCore *core, unsigned mask);
+void tm_core_cheer(TmCore *core);
 void tm_core_set_metrics(TmCore *core, int sprite_w, int sprite_h, int dpi,
                          uint32_t refresh_us);
 /* ready_mask: bit (1<<sheet) for each extra sheet drawn; bit 0 = poses sheet.

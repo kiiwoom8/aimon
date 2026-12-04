@@ -47,18 +47,19 @@ const page = (fn, ...args) => env.webApi(token, fn, args);   // the page's own e
 let checks = 0;
 const eq = (a, b, msg) => { assert.deepEqual(a, b, msg); checks++; };
 const ok = (cond, msg) => { assert.ok(cond, msg); checks++; };
+const NEW = { hidefs: 1, dodge: 1, aware: 1, night: 1, hungry: 0, theme: 'default' };   // the keys of 2026-12-04 and their defaults
 
 // no document yet: the defaults
-eq(web('status').petSettings, { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0, lang: '' }, 'defaults');
+eq(web('status').petSettings, { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0, lang: '', ...NEW }, 'defaults');
 
 // a PC wrote its switches (zsync.c put): the page shows roam/play from it
 env.API_.put(me, 'pet', { roam: 0, play: 1, smooth: 1, react: 1, animate: -1, shift_tap: 1, by: 'PC' });
-eq(web('status').petSettings, { roam: 0, play: 1, sound: 0, accent: 0, tsize: 0, lang: '' }, 'from the PC document');
+eq(web('status').petSettings, { roam: 0, play: 1, sound: 0, accent: 0, tsize: 0, lang: '', ...NEW }, 'from the PC document');
 
 // setPet play: only that key changes, the PC's keys stay, the account is bumped (devices hear it)
 const seqBefore = env.seq_(account);
 let s = web('setPet', { play: 0 });
-eq(s.petSettings, { roam: 0, play: 0, sound: 0, accent: 0, tsize: 0, lang: '' }, 'play set');
+eq(s.petSettings, { roam: 0, play: 0, sound: 0, accent: 0, tsize: 0, lang: '', ...NEW }, 'play set');
 const doc = env.read_(env.docKey_(account, 'pet'));
 eq(doc.value.play, 0); eq(doc.value.smooth, 1); eq(doc.value.animate, -1); eq(doc.value.roam, 0); eq(doc.value.by, 'web');
 ok(env.seq_(account) > seqBefore, 'the account was not bumped');
@@ -66,14 +67,14 @@ ok(doc.seq > 0, 'the document has no seq');
 
 // roam and play from the page
 s = web('setPet', { roam: 1, play: 0 });
-eq(s.petSettings, { roam: 1, play: 0, sound: 0, accent: 0, tsize: 0, lang: '' });
+eq(s.petSettings, { roam: 1, play: 0, sound: 0, accent: 0, tsize: 0, lang: '', ...NEW });
 
 // bad values and keys are refused and change nothing; size is no account setting any more (each device's own)
 for (const bad of [{ size: 3 }, { size: 6 }, { roam: 2 }, { smooth: 0 }, {}]) {
   const r = page('setPet', bad);
   ok(!r.ok && /^invalid_argument:/.test(r.error), 'accepted ' + JSON.stringify(bad));
 }
-eq(web('status').petSettings, { roam: 1, play: 0, sound: 0, accent: 0, tsize: 0, lang: '' }, 'a refusal changed something');
+eq(web('status').petSettings, { roam: 1, play: 0, sound: 0, accent: 0, tsize: 0, lang: '', ...NEW }, 'a refusal changed something');
 ok(!('size' in env.read_(env.docKey_(account, 'pet')).value), 'a refused size reached the document');
 
 // a device's long poll sees the document
@@ -128,13 +129,60 @@ eq([m.vim, m.calendar, m.calendar_lead, m.weather_city, m.weather_line], [1, 0, 
 
 // the bubble's look (2026-12-04): sound 0/1, accent 0-5, tsize 0-2, shared by every device
 s = web('setPet', { sound: 1, accent: 3, tsize: 2 });
-eq(s.petSettings, { roam: 1, play: 0, sound: 1, accent: 3, tsize: 2, lang: '' }, 'bubble look set');
+eq(s.petSettings, { roam: 1, play: 0, sound: 1, accent: 3, tsize: 2, lang: '', ...NEW }, 'bubble look set');
 ok(!page('setPet', { accent: 6 }).ok && !page('setPet', { tsize: 3 }).ok && !page('setPet', { accent: '' }).ok, 'a value out of range was taken');
 
 // 집中 removed (2026-12-04): a PC from before still writes `focus`: the put is accepted, the key is dropped, the page refuses it
 env.API_.put(me, 'pet', { roam: 1, play: 0, focus: 50 });
 ok(env.API_.get(me, 'pet').value.focus === undefined && web('status').petSettings.focus === undefined, 'focus was kept');
 ok(!page('setPet', { focus: 25 }).ok, 'the page took focus');
+
+// 전체 화면에서 숨기 / 커서 피하기 / 주변에 반응 / 밤에는 어둡게 (on by default), 배고픔 (off), 말풍선 테마 (2026-12-04)
+s = web('setPet', { hidefs: 0, dodge: false, aware: 1, night: 0, hungry: true });
+eq([s.petSettings.hidefs, s.petSettings.dodge, s.petSettings.aware, s.petSettings.night, s.petSettings.hungry], [0, 0, 1, 0, 1], 'new switches set');
+for (const bad of [{ hidefs: 2 }, { hungry: 'maybe' }, { theme: 'neon' }, { theme: 5 }]) ok(!page('setPet', bad).ok, 'accepted ' + JSON.stringify(bad));
+// an older PC writes the document without them: they stay
+env.API_.put(me, 'pet', { roam: 1, play: 1, smooth: 1, animate: -1 });
+s = web('status').petSettings;
+eq([s.hidefs, s.dodge, s.night, s.hungry], [0, 0, 0, 1], 'an old PC wiped the new keys');
+// a theme is bought first: refused until it is owned, then settable; a PC cannot set one that is not owned
+ok(!page('setPet', { theme: 'night' }).ok && /사지 않은 테마/.test(page('setPet', { theme: 'night' }).error), 'an unowned theme was taken');
+env.API_.put(me, 'pet', { roam: 1, play: 1, theme: 'sakura' });
+eq(web('status').petSettings.theme, 'default', 'a PC set a theme that is not owned');
+env.write_(env.docKey_(account, 'inventory'), { seq: 1, value: { items: { food: 2, 'theme-night': 1 } }, at: 1, by: 'test' });
+s = web('setPet', { theme: 'night' });
+eq(s.petSettings.theme, 'night', 'an owned theme');
+env.API_.put(me, 'pet', { roam: 1, play: 1 });
+eq(web('status').petSettings.theme, 'night', 'an old PC wiped the theme');
+s = web('setPet', { theme: 'default' });
+eq(s.petSettings.theme, 'default', 'back to 기본');
+// the shop sells themes: kind theme, 30-50 coins, bought once, kept next to the food
+{
+  const items = JSON.parse(JSON.stringify(env.catalogLocal_().items)).filter(i => i.kind === 'theme');
+  eq(items.map(i => i.theme).sort(), ['mint', 'mono', 'night', 'sakura'], 'theme items');
+  ok(items.every(i => i.price >= 30 && i.price <= 50 && i.on), 'theme prices');
+  ok(env.themeOwned_(account, 'night') && !env.themeOwned_(account, 'mint') && env.themeOwned_(account, 'default'), 'themeOwned_');
+  ok(env.blocked_(account, env.catalogItem_('theme-night'), 99) !== '', 'bought twice');
+  ok(env.blocked_(account, env.catalogItem_('theme-mint'), 99) === '' && env.blocked_(account, env.catalogItem_('theme-mint'), 10) !== '', 'theme price check');
+  const docs = {};
+  env.EFFECTS_['theme-mint'].apply(account, docs, {});
+  eq(JSON.parse(JSON.stringify(docs.inventory.items)), { food: 2, 'theme-night': 1, 'theme-mint': 1 }, 'a theme keeps the rest of the inventory');
+}
+// 배고픔: 24 hours without a meal (fedAt, else her birth); an egg does not; the status carries it only while the switch is on
+{
+  const now = Date.now(), h = 3600 * 1000;
+  ok(env.hungryNow_({ fedAt: now - 25 * h }, 2, now) && !env.hungryNow_({ fedAt: now - 23 * h }, 2, now), 'hunger needs 24 h');
+  ok(env.hungryNow_({ born: now - 30 * h }, 1, now) && !env.hungryNow_({ born: now - 30 * h, fedAt: now - h }, 1, now), 'hunger counts from the last meal');
+  ok(!env.hungryNow_({ born: now - 90 * h }, 0, now) && !env.hungryNow_({}, 2, now), 'an egg and an unknown birth are never hungry');
+  env.write_(env.docKey_(account, 'aimons'), { seq: 1, value: { active: 'a1', n: 1, list: [{ id: 'a1', line: 'nyamo', start: 2, bank: 0, since: 0, born: now - 30 * h, fedAt: 0 }] }, at: 1, by: 'test' });
+  ok(env.aimonsView_(account).list[0].hungry === true, 'aimons did not report hungry');
+  web('setPet', { hungry: 0 });
+  ok(!env.activePet_(account).hungry, 'status said hungry while the switch is off');
+  web('setPet', { hungry: 1 });
+  ok(env.activePet_(account).hungry === 1, 'status did not say hungry');
+  env.write_(env.docKey_(account, 'aimons'), { seq: 2, value: { active: 'a1', n: 1, list: [{ id: 'a1', line: 'nyamo', start: 2, bank: 0, since: 0, born: now - 30 * h, fedAt: now - h }] }, at: 1, by: 'test' });
+  ok(!env.activePet_(account).hungry, 'a meal did not end it');
+}
 
 console.log('pet settings test: ' + checks + ' checks passed');
 

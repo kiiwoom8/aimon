@@ -146,7 +146,12 @@ static void note_shot(const WCHAR *folder, const WCHAR *name, BOOL dark, int kin
     note_kind = kind;
     note_hover = FALSE;
     note_life = SECRETARY_NOTE_ACTION_MS; note_rest = note_life * 2 / 3;   // the progress line, two thirds left
-    if (kind == SECRETARY_CARD_FILE) {
+    if (kind == SECRETARY_CARD_DOWNLOAD) {   // aimon_aware.c: a finished download
+        lstrcpynW(note_when, L"다운로드 완료", 24);
+        lstrcpynW(note_title, L"report-final-v3.pdf", 128);
+        note_sub[0] = 0;
+        lstrcpynW(note_button, L"열기", 16);
+    } else if (kind == SECRETARY_CARD_FILE) {
         lstrcpynW(note_when, L"파일이 왔어요", 24);
         lstrcpynW(note_title, L"여행 사진 모음 아주 긴 이름의 파일.zip", 128);
         lstrcpynW(note_sub, L"폰 Pixel 8에서", 64);
@@ -290,6 +295,18 @@ int main(void)
             shot(folder, name);
         }
         g_cfg.secretary_tsize = 0;
+        // 말풍선 테마: night sky, cherry blossom, mint, mono (the bubble with the keyboard focus, and the download card)
+        for (i = 1; i < BUBBLE_THEMES; ++i) {
+            WCHAR name[32];
+            g_cfg.secretary_theme = i;
+            state(5, FALSE, TRUE);
+            focus_visible = TRUE; focus_item = quick_base(); relight(); lit_since -= 1000;
+            _snwprintf(name, 32, L"theme-%d", i);
+            shot(folder, name);
+            _snwprintf(name, 32, L"theme-%d-download", i);
+            note_shot(folder, name, FALSE, SECRETARY_CARD_DOWNLOAD);
+        }
+        g_cfg.secretary_theme = 0;
         bubble_free_fonts();
         state(5, FALSE, TRUE);
         build_theme(FALSE, TRUE);
@@ -327,6 +344,8 @@ int main(void)
         note_shot(folder, L"card-schedule-light", FALSE, 0);
         note_shot(folder, L"card-file-light", FALSE, SECRETARY_CARD_FILE);
         note_shot(folder, L"card-file-dark", TRUE, SECRETARY_CARD_FILE);
+        note_shot(folder, L"card-download-light", FALSE, SECRETARY_CARD_DOWNLOAD);
+        note_shot(folder, L"card-download-dark", TRUE, SECRETARY_CARD_DOWNLOAD);
         card_shot(folder, L"card-tray-light", FALSE, TRUE, 1);
         card_shot(folder, L"card-tray-dark", TRUE, TRUE, 2);
         card_shot(folder, L"card-record-dark", TRUE, FALSE, 4);

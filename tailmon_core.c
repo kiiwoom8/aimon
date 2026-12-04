@@ -105,7 +105,7 @@ enum { REACT_NONE, REACT_CLICK, REACT_MENU, REACT_LAND };
 enum { PET_WAIT, PET_TURN, PET_WALK, PET_SETTLE, PET_NAP, PET_GROOM, PET_STRETCH, PET_YAWN,
        PET_REST, PET_WAKE, PET_LOOK, PET_RISE };
 enum { DO_WALK, DO_GROOM, DO_REST, DO_NAP, DO_LOOK, DO_STRETCH, DO_YAWN, DO_STILL,
-       DO_EXPLORE, DO_SCAMPER, DO_APPROACH, DO_FACE, DO_CROSS, DO_COUNT };
+       DO_EXPLORE, DO_SCAMPER, DO_APPROACH, DO_FACE, DO_CROSS, DO_CHEER, DO_COUNT };
 
 typedef struct {
     unsigned first, count;
@@ -202,6 +202,10 @@ struct TmSpecies;
 struct TmCore {
     struct TmSpecies *species;   /* species mode (docs/SPECIES.md 8): pictures from a form's clips */
     int species_egg;             /* that form is an egg: it never roams (tm_core_set_art keeps it so) */
+    unsigned ambient;            /* TM_AMB_* (tm_core_set_ambient): what the host sees around her */
+    BOOL cheer;                  /* tm_core_cheer: one happy hop once she is free */
+    DWORD cheer_until;           /* a hop not shown by then is dropped */
+    DWORD last_cheer;
     int weather;                 /* TM_WEATHER_*: the weather module's mood (tm_core_set_weather); 0 = no effect */
     TmPlatform platform;
     TmConfig g_cfg;
@@ -966,6 +970,12 @@ static double day_activity(TmCore *c)
            (c->weather == TM_WEATHER_CLEAR ? 0.08 : c->weather == TM_WEATHER_RAIN ? -0.1 : 0.0);
 }
 
+// The night mode's small hours (00:00-05:00): the core's own clock, so the phone and the PC agree
+static BOOL small_hours(TmCore *c)
+{
+    return (c->ambient & TM_AMB_NIGHT) && tm_local_minutes(c) < 5 * 60;
+}
+
 // 0 wide awake .. 1.2 struggling to keep her eyes open.
 static double sleepiness(TmCore *c)
 {
@@ -1108,6 +1118,12 @@ static unsigned role_weight(TmCore *c, unsigned role)
     } else if (c->weather == TM_WEATHER_CLEAR) {
         if (role == R_HUNT || role == R_FRISK) w *= 1.35;
         else if (role == R_GROOM) w *= 0.9;
+    }
+    // 주변에 반응 / 배고픔 / 밤 (existing routines only): music, she plays; tired or hungry, she settles and plays less
+    if ((c->ambient & TM_AMB_MUSIC) && (role == R_FRISK || role == R_SOCIAL || role == R_HUNT)) w *= 1.4;
+    if ((c->ambient & (TM_AMB_TIRED | TM_AMB_HUNGRY)) || small_hours(c)) {
+        if (role == R_SETTLE) w *= 1.6;
+        else if (role == R_HUNT || role == R_FRISK) w *= 0.6;
     }
     for (i = 0; i < IDLE_BRIDGE_ROUTINE_COUNT; ++i) size += routine_role[i] == role;
     return size ? (unsigned)(w * 100.0 / size) : 0;
@@ -1376,6 +1392,18 @@ static void wait_to_roam(TmCore *c, DWORD now, DWORD delay)
     c->pet_motion.state = PET_WAIT;
     if (c->away && delay > 1500) delay = 1500;   // the user left: go and sleep soon
     c->pet_motion.next = now + delay;
+}
+
+// A happy hop (the drawn "happy" clip, the greeting's reaction) for the music or a finished download; the user's own
+// activity clock stays as it was.
+static void cheer_now(TmCore *c, DWORD now)
+{
+    DWORD kept = c->last_activity;
+    c->cheer = FALSE;
+    c->last_cheer = now ? now : 1;
+    wait_to_roam(c, now, 3000);
+    react(c, REACT_MENU);
+    c->last_activity = kept;
 }
 
 // The user is back: the one greeting, the drawn "happy" reaction (menu reaction), once she is free.
@@ -1847,6 +1875,25 @@ static void pick_behaviour(TmCore *c, DWORD now, BOOL hovered)
         if (c->extra_ready[SECRETARY_ATTENTION]) w[DO_LOOK] = 8 + c->mood.curiosity / 10 + c->mood.prey / 10;
         if (now - c->last_yawn >= 90000) w[DO_YAWN] = 3 + 6 * sleepy;
         w[DO_STILL] = 16;
+        // 주변에 반응 (the host's ambient mask; only the choices she already has): music, a happy hop now and then and
+        // more play; a busy computer or a day without a meal, yawns, loafing and less dashing; the small hours after
+        // midnight (night mode), yawns, loafing and naps
+        if ((c->ambient & TM_AMB_MUSIC) && !c->away && now - c->last_cheer >= 25000) {
+            w[DO_CHEER] = 26;
+            w[DO_SCAMPER] *= 1.4; w[DO_NAP] *= 0.4; w[DO_REST] *= 0.6;
+        }
+        if (c->ambient & TM_AMB_TIRED) {
+            w[DO_YAWN] *= 3; w[DO_REST] *= 2; w[DO_NAP] *= 1.5;
+            w[DO_WALK] *= 0.6; w[DO_EXPLORE] *= 0.5; w[DO_SCAMPER] *= 0.3;
+        }
+        if (c->ambient & TM_AMB_HUNGRY) {
+            w[DO_YAWN] *= 1.8; w[DO_REST] *= 1.5; w[DO_LOOK] *= 1.3;
+            w[DO_WALK] *= 0.8; w[DO_EXPLORE] *= 0.6; w[DO_SCAMPER] *= 0.4;
+        }
+        if (small_hours(c)) {
+            w[DO_YAWN] *= 2.5; w[DO_REST] *= 1.5; w[DO_NAP] *= 1.6;
+            w[DO_WALK] *= 0.8; w[DO_SCAMPER] *= 0.6;
+        }
         // 날씨 기분 (the module's mood; only the choices she already has): rain, she washes, loafs and naps more and
         // roams and dashes less; a clear day, she walks and dashes more
         if (c->weather == TM_WEATHER_RAIN) {
@@ -1901,6 +1948,9 @@ static void pick_behaviour(TmCore *c, DWORD now, BOOL hovered)
         break;
     case DO_GROOM:
         groom_now(c, now);
+        break;
+    case DO_CHEER:
+        cheer_now(c, now);
         break;
     case DO_STRETCH:
         stretch_now(c, now, FALSE);
@@ -2049,6 +2099,8 @@ static void advance_pet(TmCore *c, DWORD now, POINT pointer)
     }
     if (c->greet && (LONG)(now - c->greet_until) >= 0) c->greet = FALSE;
     if (c->greet && !c->away && !finishing_idle_gesture(c, now)) { greet_now(c, now); return; }
+    if (c->cheer && (LONG)(now - c->cheer_until) >= 0) c->cheer = FALSE;
+    if (c->cheer && !c->away && !finishing_idle_gesture(c, now)) { cheer_now(c, now); return; }
     if (finishing_idle_gesture(c, now) || respond_to_pointer(c, now, hovered)) return;
     if ((LONG)(now - c->pet_motion.next) < 0) return;
     pick_behaviour(c, now, hovered);
@@ -2463,6 +2515,17 @@ TmCore *tm_core_create(const TmPlatform *platform)
 }
 
 void tm_core_set_seed(TmCore *c, uint32_t seed) { c->pet_motion.seed = seed | 1u; }
+
+void tm_core_set_ambient(TmCore *c, unsigned mask)
+{
+    c->ambient = mask & (TM_AMB_MUSIC | TM_AMB_TIRED | TM_AMB_NIGHT | TM_AMB_HUNGRY);
+}
+
+void tm_core_cheer(TmCore *c)
+{
+    c->cheer = TRUE;
+    c->cheer_until = tm_animation_now(c) + 20000;
+}
 
 void tm_core_set_weather(TmCore *c, int weather)
 {

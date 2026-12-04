@@ -554,7 +554,7 @@ var API_ = {
         val = slotsKeep_(cur, val);
         if (JSON.stringify(val).length > A.DOC_MAX) throw new Error('invalid_argument: a document is at most 8,000 characters');
       }
-      if (path === 'pet') val = petKeep_(cur, val);   // a PC from before a key was added writes the document without it: the stored value stays
+      if (path === 'pet') val = petKeep_(cur, val, me.account);   // a PC from before a key was added writes the document without it: the stored value stays
       if (path === 'modules') val = modulesKeep_(cur, val);   // a build from before 일정 알림 / 날씨 기분 must not wipe their keys
       var n = bump_(me.account);
       var doc = { seq: n, value: val, at: Date.now(), by: me.device };
@@ -772,6 +772,16 @@ var CATALOG_ = {
     // Food (2026-12-04): kept in the inventory (inventory.items.food), eaten through `feed` (server/Pvp.js feedPet_).
     { id: 'food', name: '밥', price: 3, kind: 'food', on: true,
       desc: '아이몬에게 밥을 한 번 줘요. 조금 자라고 친해져요. 배틀에서 큰 진화로 아기가 됐다면 밥 3번과 4시간 휴식이면 원래대로 돌아와요. 20개까지 가질 수 있어요.' },
+    // Bubble themes (colours only, no art; THEMES_): kept for good as items['theme-<id>'] = 1 in the inventory; the chosen
+    // one is the pet setting `theme` (petValue_). 기본 is free and always owned.
+    { id: 'theme-night', name: '말풍선 테마: 밤하늘', price: 40, kind: 'theme', theme: 'night', on: true,
+      desc: '말풍선과 카드가 깊은 남색 밤하늘 빛이 돼요. 산 뒤 설정에서 골라요.' },
+    { id: 'theme-sakura', name: '말풍선 테마: 벚꽃', price: 40, kind: 'theme', theme: 'sakura', on: true,
+      desc: '말풍선과 카드가 연분홍 벚꽃 빛이 돼요. 산 뒤 설정에서 골라요.' },
+    { id: 'theme-mint', name: '말풍선 테마: 민트', price: 30, kind: 'theme', theme: 'mint', on: true,
+      desc: '말풍선과 카드가 시원한 민트 빛이 돼요. 산 뒤 설정에서 골라요.' },
+    { id: 'theme-mono', name: '말풍선 테마: 모노', price: 30, kind: 'theme', theme: 'mono', on: true,
+      desc: '말풍선과 카드가 흑백 모노톤이 돼요. 산 뒤 설정에서 골라요.' },
     // Kim 2026-12-01: an item that keeps a battle form (evo3+) on the screen. Design: docs/SPECIES.md 4.2 and 9 (the
     // server keeps display {form, until} in the pet's state; battle forms then need their life clips).
     { id: 'battle-form', name: '배틀 모습 유지', price: null, kind: 'timed', hours: 24, on: false,
@@ -816,8 +826,31 @@ var EFFECTS_ = {
     }
   },
   'egg-nyamo': eggEffect_('nyamo'),
-  'egg-dambi': eggEffect_('dambi')
+  'egg-dambi': eggEffect_('dambi'),
+  'theme-night': themeEffect_('night'),
+  'theme-sakura': themeEffect_('sakura'),
+  'theme-mint': themeEffect_('mint'),
+  'theme-mono': themeEffect_('mono')
 };
+
+/* a bubble theme goes into the inventory for good (items['theme-<id>'] = 1); buying it twice is refused */
+function themeEffect_(id) {
+  return {
+    check: function (aid, opts) { return themeOwned_(aid, id) ? '이미 가지고 있는 테마예요' : ''; },
+    apply: function (aid, docs, opts) {
+      var items = JSON.parse(JSON.stringify(((docValue_(aid, 'inventory') || {}).items) || {}));
+      items['theme-' + id] = 1;
+      docs.inventory = { items: items };
+    }
+  };
+}
+
+/* the bubble themes (colours only; PC secretary.c, phone PetBubble.java, web page): 기본 is free, the rest are bought */
+var THEMES_ = ['default', 'night', 'sakura', 'mint', 'mono'];
+
+function themeOwned_(aid, id) {
+  return id === 'default' || (THEMES_.indexOf(id) > 0 && Number((((docValue_(aid, 'inventory') || {}).items) || {})['theme-' + id]) === 1);
+}
 
 /* a shop egg: add a stage-0 pet of `line`, make it active (docs/SPECIES.md 3, 4.1) */
 function eggEffect_(line) {
@@ -950,6 +983,15 @@ function petStage_(p, ownExp) {
   return Math.max(start, s);
 }
 
+/* 배고픔 (mood only: never exp, stats, PvP or evolution): 24 hours without a meal; she was last fed at fedAt (feedPet_),
+   before her first meal she counts from her birth. An egg does not eat. */
+var HUNGER_MS_ = 24 * 3600 * 1000;
+function hungryNow_(p, stage, now) {
+  if (stage === 0) return false;
+  var last = Number(p.fedAt) || Number(p.born) || 0;
+  return !!last && now - last >= HUNGER_MS_;
+}
+
 /* one pet as the view shows it (an egg also carries its minutes left to hatch) */
 function petView_(p, presExp, now) {
   var own = petExp_(p, presExp), nat = petStage_(p, own), lv = level_(own);
@@ -970,6 +1012,8 @@ function petView_(p, presExp, now) {
   }
   o.fond = fondNow_(p, now);
   o.canFeedAt = (Number(p.fedAt) || 0) + AimonBattle.DEGEN.MEAL_GAP_MS;
+  o.fedAt = Number(p.fedAt) || 0;
+  o.hungry = hungryNow_(p, stage, now);
   o.meals = Number(p.meals) || 0;
   if (p.fixed) o.fixed = p.fixed;
   return o;
@@ -1013,6 +1057,7 @@ function activePet_(aid) {
   if (!p) return null;
   var v = petView_(p, presExp, Date.now());
   var out = { id: v.id, line: v.line, form: v.form, stage: v.stage, level: v.level, name: v.displayName, exp: v.exp, into: v.into, need: v.need };
+  if (v.hungry && petSettings_(aid).hungry === 1) out.hungry = 1;   // 배고픔 is on and she has not eaten for 24 hours: devices show the mood
   if (v.degen) out.degen = 1;   // a baby again until she has eaten and rested (clients may ignore it)
   return out;
 }
@@ -1213,7 +1258,7 @@ function buy_(aid, by, itemId, req, price, opts) {
       throw new Error('invalid_argument: 가격이 바뀌었어요 (지금 ' + it.price + ' 코인). 다시 확인하세요');
     var why = blocked_(aid, it, w.coins + playCoins_(w, presence_(aid).exp), opts);
     if (why) throw new Error('invalid_argument: ' + why);
-    if ((it.kind !== 'instant' && it.kind !== 'egg' && it.kind !== 'food') || !EFFECTS_[it.id]) throw new Error('internal: ' + it.id + ' cannot be delivered yet');
+    if ((it.kind !== 'instant' && it.kind !== 'egg' && it.kind !== 'food' && it.kind !== 'theme') || !EFFECTS_[it.id]) throw new Error('internal: ' + it.id + ' cannot be delivered yet');
     settle_(aid, w, entries);
     var fromPaid = Math.max(0, it.price - (w.coins - w.paid));   // free coins go first; paid ones stay refundable
     w.paid -= fromPaid;
@@ -1505,15 +1550,17 @@ function modules_(aid) {
    shift_tap) stay the PCs'. Her size is not here: each PC and phone keeps its own (Kim 2026-12-03: "set aimon's size
    change into the device's setting, rather than whole"); a PC's menu document carries it (`size: {now, cmd}`) and the
    page's 설정 → 이 PC runs its 크기 item, the phone's page sets it through the app. */
-var PET_DEFAULTS_ = { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0, lang: '' };   // a PC from before 2026-12-04 may still send `focus` (the removed 집중 length): petKeep_ drops it
+var PET_DEFAULTS_ = { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0, lang: '', hidefs: 1, dodge: 1, aware: 1, night: 1, hungry: 0, theme: 'default' };   // a PC from before 2026-12-04 may still send `focus` (the removed 집중 length): petKeep_ drops it
 
 function petValue_(k, v) {
-  if (k === 'roam' || k === 'play' || k === 'sound') {
+  if (k === 'roam' || k === 'play' || k === 'sound' || k === 'hidefs' || k === 'dodge' || k === 'aware' || k === 'night' || k === 'hungry') {
     if (v === true || v === 1 || v === '1') return 1;
     if (v === false || v === 0 || v === '0') return 0;
   } else if (k === 'accent' || k === 'tsize') {   /* the bubble's accent colour 0-5 and text size 0-2 (100 / 115 / 130 %) */
     var n = Math.floor(Number(v));
     if (n >= 0 && n <= (k === 'accent' ? 5 : 2) && String(v).trim() !== '') return n;
+  } else if (k === 'theme') {   /* the bubble theme (THEMES_); a PC or phone that never heard of it sends nothing */
+    if (THEMES_.indexOf(String(v)) >= 0) return String(v);
   } else if (k === 'lang') {   /* the account's language (ko, en, ja); '' = not chosen: every client uses its own system language */
     if (v === '' || v === null) return '';
     if (langOk_(String(v))) return String(v);
@@ -1525,11 +1572,18 @@ function petValue_(k, v) {
 
 /* A device's `put` of `pet` (every PC writes the whole document): a build that does not know a key leaves it out, so the
    stored value stays (lang); one that still sends the removed `focus` key (집중 length) is dropped from the document. */
-function petKeep_(cur, val) {
+function petKeep_(cur, val, aid) {
   var old = (cur && cur.value && typeof cur.value === 'object') ? cur.value : {};
   if (!val || typeof val !== 'object' || Array.isArray(val)) return val;
   delete val.focus;   // the 집중 length, removed 2026-12-04: an older PC may still write it; nothing reads it
   if (val.lang === undefined && old.lang !== undefined) val.lang = old.lang;   /* a build from before the language leaves it out */
+  /* the keys of 2026-12-04 (hidefs, dodge, aware, night, hungry, theme): an older build leaves them out, the stored value stays */
+  ['hidefs', 'dodge', 'aware', 'night', 'hungry', 'theme'].forEach(function (k) {
+    if (val[k] === undefined && old[k] !== undefined) val[k] = old[k];
+    else if (val[k] !== undefined) { try { val[k] = petValue_(k, val[k]); } catch (e) { if (old[k] !== undefined) val[k] = old[k]; else delete val[k]; } }
+  });
+  /* a theme that is not bought (a hand-edited vim.ini) does not stick: the stored one (or 기본) stays */
+  if (val.theme !== undefined && aid && !themeOwned_(aid, val.theme)) val.theme = old.theme !== undefined && themeOwned_(aid, old.theme) ? old.theme : 'default';
   return val;
 }
 
@@ -1582,6 +1636,7 @@ function status_(aid) {
     relay: relaySecret_(aid),
     modules: modules_(aid),
     petSettings: petSettings_(aid),
+    themesOwned: THEMES_.filter(function (id) { return themeOwned_(aid, id); }),   // the page's 말풍선 테마 picker enables these
     slotsSeq: slotsSeq_(aid),
     reports: reportsState_(aid),
     aimon: activePet_(aid),
@@ -1708,7 +1763,7 @@ var WEB_ = {
     return status_(s.a);
   },
 
-  /* changes pet settings (roam, play, sound, accent, tsize; PET_DEFAULTS_); every PC and phone of the account follows within seconds.
+  /* changes pet settings (roam, play, sound, accent, tsize, hidefs, dodge, aware, night, hungry, theme; PET_DEFAULTS_); every PC and phone of the account follows within seconds.
      Only the keys sent change: the PCs' own keys in the document stay as they are. */
   setPet: function (token, a) {
     var s = webSession_(token), patch = a[0], clean = {};
@@ -1717,6 +1772,7 @@ var WEB_ = {
       if (!Object.prototype.hasOwnProperty.call(PET_DEFAULTS_, k)) throw new Error('invalid_argument: unknown pet setting ' + k);
       clean[k] = petValue_(k, patch[k]);
     });
+    if (clean.theme !== undefined && !themeOwned_(s.a, clean.theme)) throw new Error('invalid_argument: 아직 사지 않은 테마예요. 상점에서 먼저 사 주세요');
     locked_(function () {
       var cur = read_(docKey_(s.a, 'pet')), val = (cur && cur.value && typeof cur.value === 'object') ? cur.value : {};
       Object.keys(clean).forEach(function (k) { val[k] = clean[k]; });

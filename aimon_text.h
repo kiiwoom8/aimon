@@ -234,6 +234,10 @@ typedef enum {
     T_PC_MANY,
     T_PC_FROM,
     T_PC_SHOW,
+    T_AW_DL_DONE,
+    T_AW_DL_OPEN,
+    T_AW_HUNGRY,
+    T_AW_HUNGRY2,
     T__COUNT
 } TextId;
 

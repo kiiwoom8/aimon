@@ -694,6 +694,18 @@ static const TextRow rows[T__COUNT] = {
     /* T_PC_SHOW */ {{L"폴더에서 보기",
         L"Show in folder",
         L"フォルダで表示"}},
+    /* T_AW_DL_DONE */ {{L"다운로드 완료",
+        L"Download finished",
+        L"ダウンロード完了"}},
+    /* T_AW_DL_OPEN */ {{L"열기",
+        L"Open",
+        L"開く"}},
+    /* T_AW_HUNGRY */ {{L"배고파요…",
+        L"I'm hungry...",
+        L"おなかがすいた…"}},
+    /* T_AW_HUNGRY2 */ {{L"밥을 주세요",
+        L"Please feed me",
+        L"ごはんをください"}},
 };
 
 static int auto_lang(void)

@@ -4,6 +4,7 @@ WINDRES ?= windres
 CFLAGS = -Wall -Wextra -O2 -std=gnu11 $(EXTRA_CFLAGS)
 LDFLAGS = -mwindows -lgdi32 -luser32 -lshell32 -ladvapi32 -lwtsapi32 -lwinmm -lole32 -loleaut32 -luuid -lcomdlg32 -lwininet -lgdiplus
 SRCS = main.c config.c input.c hint.c tray.c uia.c snippet.c update.c shutdown.c touchpad.c zoom.c secretary.c secretary_motion.c tailmon_core.c zsync.c tailmon_presence.c aimon_net.c aimon_pair.c recorder.c aimon_packs.c aimon_widget.c aimon_report.c aimon_parcel.c aimon_text.c
+SRCS += aimon_aware.c
 OBJS = $(SRCS:.c=.o)
 RESOBJ = vim.res.o
 TAILMON_ASSETS = assets/species/nyamo/pack/nyamo.vtm assets/species/nyamo/pack/nyamo.clips assets/effects/teleport/teleport.png assets/effects/evolve/evolve.png
@@ -32,6 +33,7 @@ FORCE:
 secretary.o secretary_motion.o tailmon_core.o: tailmon_core.h
 secretary.o secretary_motion.o: secretary_motion.h
 secretary.o: assets/tailmon/handoffs/table.h
+secretary.o aimon_aware.o: aimon_aware.h
 
 vim.res.o: vim.rc vim.manifest vim.ico version.h $(TAILMON_ASSETS)
 	$(WINDRES) -I. -O coff -i vim.rc -o $@
@@ -107,6 +109,12 @@ tools/shutdown_test.exe: tools/shutdown_test.c shutdown.c config.c common.h
 
 # Console check of the 바로가기 slots in config.c (keys 1-30, the order of the lines, the Drive copy); it writes
 # tools\slots_test.ini and a scratch folder beside the exe.
+# Console check of the pure rules of aimon_aware.c (night tint, dodge, CPU, download names, screen-share windows) and its real probes
+aware-test: tools/aware_test.exe
+
+tools/aware_test.exe: tools/aware_test.c aimon_aware.c aimon_aware.h common.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/aware_test.c -luser32 -lgdi32 -ladvapi32 -lole32 -luuid -lshell32
+
 slots-test: tools/slots_test.exe
 
 tools/slots_test.exe: tools/slots_test.c config.c common.h
@@ -159,4 +167,4 @@ clean:
 	-@del /Q tools\key_probe.exe 2>nul || true
 	-@del /Q tools\tailmon_pose_export.exe tools\tailmon_export_main.o 2>nul || true
 
-.PHONY: all clean probe check icon bubble-preview shutdown-test slots-test flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
+.PHONY: all clean probe check icon bubble-preview shutdown-test slots-test aware-test flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
