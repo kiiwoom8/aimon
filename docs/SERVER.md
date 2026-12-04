@@ -140,7 +140,7 @@ the presence exp when it became active (null while not active), `born` = when it
 admin set (then its stage is that form's), `name` = the player's name for it (1-12 characters, `petName_`: trimmed, one space between words, no control characters), `named` = it was ever named (the free first naming is then used). An account without the document has one Nyamo at stage 2, `start: 2,
 bank: 0, since: 0`, so every existing account keeps its pet (its exp = the account's presence exp); the default is never
 written until something changes. Species lines live in `assets/species/<line>/species.json`; `Code.js`'s `LINES_` only
-lists their stages 0-2 (nyamo, dambi).
+lists their stages 0-2 (nyamo, dambi, porong, cogi).
 
 - **Exp, stage, form.** A pet's own exp = `bank` plus (while active) the presence exp it earned since `since`. Its stage
   is the admin's `fixed` form's stage if set, else `max(start, computed)`: 0 while own exp < 30 (30 lit minutes, the
@@ -540,7 +540,8 @@ decided on the server, the shop on the web page (both apps open it there), and a
   a win and 1 a loss for the first 10 matches a day, Korea time (`pvpCoins_`, for the match function).
 - **Bubble themes** (kind `theme`, 2026-12-04, colours only, no art): `theme-night` 밤하늘 and `theme-sakura` 벚꽃 40 coins, `theme-mint` 민트 and `theme-mono` 모노 30 coins, bought once (`THEMES_`, `themeOwned_`; 기본 is free). The chosen theme is the `pet` setting `theme`; the PC (`secretary.c` `bubble_themes`), the phone (`PetBubble.THEMES`) and the web page (`THEME_ACC`) each hold the palettes. 배고픔: `petView_` adds `fedAt` and `hungry` (`hungryNow_`: 24 hours since `fedAt`, since `born` before the first meal, never an egg); it changes nothing else.
 - **Items**: `respec` 능력치 초기화, 30 coins (5 hours on screen): every allocated stat point comes back; refused
-  while none is allocated. `egg-dambi` 담비 알 and `egg-nyamo` 냐모 알, 60 coins each (kind `egg`): a new Aimon of that line
+  while none is allocated. `egg-dambi` 담비 알 and `egg-nyamo` 냐모 알, 60 coins each (kind `egg`; `egg-porong` 포롱 알 and
+  `egg-cogi` 코기 알 are listed `on: false` until their partners' packs ship): a new Aimon of that line
   that hatches after 30 lit minutes and grows to its partner at level 5 (section Aimons); refused at 8 Aimons
   ("아이몬은 최대 8마리까지 키울 수 있어요"); `opts.name` (optional) names the new pet, an invalid one refuses the
   purchase before any charge. `rename` 이름 변경권, 20 coins (`opts` = `{pet, name}`): renames one owned pet and marks it

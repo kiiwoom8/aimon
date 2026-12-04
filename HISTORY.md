@@ -4165,6 +4165,32 @@ to take so long. find the fastest way of building and running on github".
 - Lesson: `docs/SERVER.md` carried a git conflict marker (`>>>>>>> 438f32c`) since the friends merge; check
   `git diff --cached | grep -E '^\+(<<<<<<<|=======$|>>>>>>>)'` before every commit that followed a conflict.
 
+### Porong and Cogi: the third and fourth lines (2026-12-04)
+
+Kim: "here are new aimons. implement them", with two drawings: a cream fairy mouse with big pink ears, rainbow eyes,
+pastel butterfly wings and a blossom on one ear and at her tail tip (sitting), and a wind-up tin puppy of riveted
+silver-grey plates with teal ear tips, glowing cyan square eyes, gold gears, a gold wind-up key and four wheels for paws.
+Names chosen here (Kim can rename): **포롱 Porong** (포롱포롱, the flutter of small wings; egg 포롱 알, baby 포콩 Pokong) and
+**코기 Cogi** (cog + puppy; egg 코기 알, baby 코콩 Kokong), Japanese ポロン / ポコン, コギ / ココン.
+- **Data**: `assets/species/porong/` and `assets/species/cogi/` (Dambi's form layout, status `concept`, `starter`); the
+  clip lists stay empty until clips exist (a listed clip makes the checker demand the reference and head ruler).
+- **Stats** (stage budget `hp / 2 + total = 40`): Porong hp 36, str 4 agi 7 int 7 vit 4, growth 3.8 / 0.6 0.9 1.1 0.6
+  (a quick int fighter); Cogi hp 44, str 6 agi 3 int 4 vit 5, growth 4.4 / 1.0 0.5 0.6 1.1 (a sturdy str fighter).
+  Partners as fixed fighters, even points, 2,000 seeds, levels 5 / 15 / 30 / 60: Porong-Nyamo 55.5 / 55.4 / 57.3 / 54.5 %,
+  Cogi-Nyamo 45.6 / 59.0 / 54.8 / 45.4 %, Porong-Cogi 40.5 / 44.3 / 54.1 / 59.5 % (rule: no form above 60 %). Cogi's
+  first spread (int 3, vit 6) won 28 % at level 5 (his special move runs on int); a physical gear toss won 76-91 %.
+  With battle evolution, Nyamo (who has battle forms) beats both from level 15; their battle forms are later work.
+- **Server**: `LINES_` (adminAdd and adminSet know them), moves `petal_flick`, `rainbow_dust`, `wing_veil`, `bolt_bump`,
+  `gear_toss`, `tin_guard` in `Battle.js` (the numbers of Nyamo's partner moves), `Species.js` regenerated, the eggs
+  `egg-porong` / `egg-cogi` in the catalog `on: false` with `soon` (a bought egg would show Nyamo until a pack of its
+  line ships), `CATALOG_.ver` 5, names in `I18n.js`. Tests: `pvp_test.mjs` (both lines battle, never evolve, degenerate
+  to their babies), `aimon_name_test.mjs` (catalog 5).
+- **Art**: Cogi's stand is Kim's drawing (`art/cogi/source/kim-stand.png`) at body_height 112: the pose is 1.3 times as
+  wide as tall and its far ear reaches 3 px from the canvas edge (at 116 it touched the edge). Head ruler: the cyan eyes
+  (val 0.85 keeps the darker teal panels out). Porong's drawing is a sitting pose: it becomes her `sit` hub and ChatGPT
+  draws her stand from it. Every other drawing (hubs, clip sheets, the eggs, the babies) comes from ChatGPT; see
+  HANDOFF.md.
+
 ### The 30 service ideas (2026-12-04)
 
 Kim: "implement them all" (the 30 ideas of the previous entry's reply). Six workers built them in parallel worktrees
@@ -4480,7 +4506,8 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 223 | This commit | 12-04 | Aimon | Nyamo's `bag` hub, `bag_on` (ChatGPT sheet) and `bag_off` (its reverse) packed; a prop is not an eye (`head_ruler.prop`); a named-clip build rewrites only those clips; the checker tests optional clips a form has | Same request; HISTORY "Names on a phone's 내 아이몬; one Aimon after a sleep; Nyamo's bag clips" |
 | 224 | This commit | 12-04 | Aimon | Achievements, the first-run tour and the hint card, and friends (visits, waves, gifts, notes, invites) removed from the server, the web page, the PC and the phone; the nickname moved to the 아이디어 tab; old device calls answer empty; old friend links cleaned on deletion | Kim: "remove achievement system, first run tour and friends system from aimon which is unneeded" |
 | 225 | This commit | 12-04 | Aimon | Android CI in four jobs (sparse checkout, x86_64-only debug build, emulator snapshot cache, release and sprite checks in parallel, publish last, older runs cancelled); the phone checks for updates every 15 min on Wi-Fi | Kim: "android build seems to take so long. find the fastest way of building and running on github" |
-| 226 | This commit | 12-04 | Aimon | The 30 service ideas: the API on the VM (proxy / local, cutover tool), relay update push and staged rollout, a 5 MB APK, crash-free table, PC <-> phone modules, notes, tips, daily record, idea of the month, offline exp, odds guard, Plus plumbing, pet awareness and themes, /welcome, the browser extension, macOS | Kim: "implement them all" |
+| 226 | This commit | 12-04 | Aimon | Porong and Cogi: two new lines (data, stats, battle moves, server lines, eggs listed as coming, names), Cogi's reference | Kim: "here are new aimons. implement them" |
+| 227 | This commit | 12-04 | Aimon | The 30 service ideas: the API on the VM (proxy / local, cutover tool), relay update push and staged rollout, a 5 MB APK, crash-free table, PC <-> phone modules, notes, tips, daily record, idea of the month, offline exp, odds guard, Plus plumbing, pet awareness and themes, /welcome, the browser extension, macOS | Kim: "implement them all" |
 
 ## 5. Lessons learned: rules not to break
 

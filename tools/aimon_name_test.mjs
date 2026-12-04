@@ -61,7 +61,7 @@ eq(v.list.length, 1); eq(v.list[0].displayName, '냐모'); eq(v.list[0].name, ''
 
 // shop listing: rename can be bought with coins and a pet; no opts needed
 v = api('shop');
-eq(item(v, 'rename').can, true, 'rename not listed as buyable'); eq(item(v, 'rename').price, 20); eq(v.catalog, 4);
+eq(item(v, 'rename').can, true, 'rename not listed as buyable'); eq(item(v, 'rename').price, 20); eq(v.catalog, 6);
 
 // an egg bought with a name
 let r = req();
