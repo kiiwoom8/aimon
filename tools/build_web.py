@@ -7,6 +7,7 @@ web app manifest; plus everything in web/static/. Standard library only.
     python tools/build_web.py [out_dir]        (default build/web)
 """
 import html
+import json
 import os
 import pathlib
 import re
@@ -90,7 +91,33 @@ def build(out: pathlib.Path) -> pathlib.Path:
         if policy.count("{{CONTACT}}") != 1:
             sys.exit("web/%s: expected one {{CONTACT}}" % name)
         (out / name).write_text(policy.replace("{{CONTACT}}", html.escape(contact())), encoding="utf-8", newline="\n")
+    welcome(out)
     return out / "index.html"
+
+
+def welcome(out: pathlib.Path) -> None:
+    """The landing page /welcome/ (web/welcome/: template.html + strings.json): the Korean original at
+    welcome/index.html, English at welcome/en.html, Japanese at welcome/ja.html. The demo video
+    welcome/demo.mp4 is never built: the owner puts it on the VM, the page shows it only when it exists."""
+    src = ROOT / "web" / "welcome"
+    template = (src / "template.html").read_text(encoding="utf-8")
+    strings = json.loads((src / "strings.json").read_text(encoding="utf-8"))
+    keys = set(strings["ko"])
+    shared = {"pic": "https://raw.githubusercontent.com/kiiwoom8/aimon-releases/main/species",
+              "rel": "https://github.com/kiiwoom8/aimon-releases"}
+    dest = out / "welcome"
+    dest.mkdir(parents=True, exist_ok=True)
+    for lang, name in (("ko", "index.html"), ("en", "en.html"), ("ja", "ja.html")):
+        if set(strings[lang]) != keys:
+            sys.exit("web/welcome/strings.json: %s differs from ko in %s" % (lang, sorted(set(strings[lang]) ^ keys)))
+        values = dict(shared, lang=lang)
+        for other in ("ko", "en", "ja"):
+            values["cur_" + other] = ' aria-current="page"' if other == lang else ""
+        for k, v in strings[lang].items():
+            values[k] = html.escape(v, quote=True)
+        text = re.sub(r"\{\{(\w+)\}\}", lambda m: values[m.group(1)] if m.group(1) in values else sys.exit(
+            "web/welcome/template.html: no value for {{%s}}" % m.group(1)), template)
+        (dest / name).write_text(text, encoding="utf-8", newline="\n")
 
 
 def _js(s: str) -> str:

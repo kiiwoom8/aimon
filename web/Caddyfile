@@ -37,6 +37,8 @@ aimon-132-145-120-208.sslip.io {
 			flush_interval -1
 		}
 	}
+	# the landing page /welcome/ (web/welcome/, built by tools/build_web.py; welcome/demo.mp4 is put there by hand) is
+	# plain files in the same root: /welcome redirects to /welcome/
 	handle {
 		root * /var/www/aimon
 		encode zstd gzip
@@ -52,8 +54,8 @@ aimon-132-145-120-208.sslip.io {
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		-Server
 	}
-	@page path / /index.html /status.html /status.json
+	@page path / /index.html /status.html /status.json /welcome /welcome/ /welcome/en.html /welcome/ja.html
 	header @page Cache-Control "no-cache"
-	@assets not path / /index.html /status.html /status.json /relay/* /agenda/* /social/* /parcel/*
+	@assets not path / /index.html /status.html /status.json /welcome /welcome/ /welcome/en.html /welcome/ja.html /relay/* /agenda/* /social/* /parcel/*
 	header @assets Cache-Control "public, max-age=86400"
 }
