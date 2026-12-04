@@ -4156,6 +4156,12 @@ to take so long. find the fastest way of building and running on github".
   (no SDK on this PC; CI builds it) and the new CI's timing (the first run after the push).
 - Lesson: a removed feature's device calls outlive it in every build that has not updated yet; keep them as empty
   answers in `API_` and write down which builds still call them, instead of letting old clients log errors every poll.
+- **First run of the new CI** (run 75, the one that took the emulator snapshot): 5 min 1 s; `test` 4 min 22 s (checkout 7 s
+  instead of 36, build 49 s, snapshot 2 min 3 s once, boot from it and the tests 49 s instead of 144), `release` 1 min 39 s,
+  `pack` 1 min 5 s, `publish` 32 s. Without the snapshot step a run is about 2 min 50 s.
+- Lesson: this work was done in `me/.repos/aimon` (the `me` repo's read-only sync clone) instead of `C:\Users\kiiwo\v`, the
+  checkout that runs the installed Aimon; `v` was pulled afterwards. Read the project's wiki page (its checkout line) before
+  picking a working copy.
 - Lesson: `docs/SERVER.md` carried a git conflict marker (`>>>>>>> 438f32c`) since the friends merge; check
   `git diff --cached | grep -E '^\+(<<<<<<<|=======$|>>>>>>>)'` before every commit that followed a conflict.
 

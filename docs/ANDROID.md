@@ -58,7 +58,7 @@ CI runs an Android 14 x86_64 emulator. Disposable devices exercise the pairing s
 - **`pack`**: a full checkout; the sprite scale, count and playback checks.
 - **`publish`**: needs the other three, master only, concurrency group `aimon-android-publish` (never cancelled, so releases come out in order). It downloads the APK, writes `version.json`, updates `android-1.N` and `android-latest` and mirrors them to `kiiwoom8/aimon-releases`.
 
-The `test`, `release` and `pack` jobs run in parallel: a run takes about the length of the slowest, a few minutes, where it was one serial job of about 5.5 minutes (10 when it queued behind another run).
+The `test`, `release` and `pack` jobs run in parallel, so a run takes as long as `test` plus `publish`. Run 75 (the first, which took the snapshot): 5 min 1 s; `test` 4 min 22 s, of which the snapshot was 2 min 3 s, the checkout 7 s (36 s whole), the build 49 s, boot and tests 49 s (144 s from a cold boot); `release` 1 min 39 s, `pack` 1 min 5 s, `publish` 32 s. A run with the snapshot cached is about 2 min 50 s. Before: one serial job of about 5.5 minutes, 10 when it queued behind another run.
 
 ## Google Play build
 
