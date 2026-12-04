@@ -109,6 +109,7 @@ for i in 1 2 3 4 5; do curl -fsS "${PAGE}parcel/ping" 2>/dev/null | grep -q '"ok
 curl -fsS "${PAGE}parcel/ping" | grep -q '"ok":true' || { echo "the parcel service does not answer at ${PAGE}parcel/ping" >&2; exit 1; }
 echo "relay, agenda, social and parcel live: ${PAGE}relay/ping, ${PAGE}agenda/ping, ${PAGE}social/ping, ${PAGE}parcel/ping"
 curl -fsS "${PAGE}privacy.html" | grep -q '<title>' || { echo "the privacy page does not answer at ${PAGE}privacy.html" >&2; exit 1; }
+curl -fsS "${PAGE}welcome/" | grep -q '<title>' || { echo "the landing page does not answer at ${PAGE}welcome/" >&2; exit 1; }
 "${SSH[@]}" "$VM" 'systemctl is-enabled aimon-backup.timer aimon-health.timer >/dev/null && python3 /opt/aimon/aimon-ops.py status >/dev/null' ||
   { echo "the VM's backup and health timers are not installed" >&2; exit 1; }
 echo "operations installed on the VM (backup and health timers)"

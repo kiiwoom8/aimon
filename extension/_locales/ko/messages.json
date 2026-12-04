@@ -1,0 +1,105 @@
+{
+  "extName": {
+    "message": "아이몬"
+  },
+  "extShort": {
+    "message": "아이몬"
+  },
+  "extDesc": {
+    "message": "내 PC와 폰에 사는 사이버 펫 아이몬을 브라우저 툴바에서 보고, 원하는 기기로 소환해요."
+  },
+  "signInText": {
+    "message": "아이몬 계정으로 로그인하면 내 아이몬이 여기 나타나요."
+  },
+  "signIn": {
+    "message": "로그인"
+  },
+  "signInWait": {
+    "message": "열린 탭에서 Google로 로그인하세요. 끝나면 탭이 저절로 닫혀요."
+  },
+  "signOut": {
+    "message": "로그아웃"
+  },
+  "loading": {
+    "message": "불러오는 중..."
+  },
+  "level": {
+    "message": "Lv.$n$",
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
+  },
+  "exp": {
+    "message": "EXP $into$ / $need$",
+    "placeholders": {
+      "into": {
+        "content": "$1"
+      },
+      "need": {
+        "content": "$2"
+      }
+    }
+  },
+  "egg": {
+    "message": "알"
+  },
+  "hatchLeft": {
+    "message": "부화까지 $n$분",
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
+  },
+  "whereAt": {
+    "message": "$name$에 있어요",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "whereLast": {
+    "message": "$name$에서 쉬고 있어요",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "whereNone": {
+    "message": "아직 어느 기기에도 나타나지 않았어요"
+  },
+  "summon": {
+    "message": "소환"
+  },
+  "menu": {
+    "message": "메뉴"
+  },
+  "summonTo": {
+    "message": "소환할 기기"
+  },
+  "summoning": {
+    "message": "소환하는 중..."
+  },
+  "summoned": {
+    "message": "곧 나타나요."
+  },
+  "noDevice": {
+    "message": "소환할 수 있는 기기가 없어요. 아이몬을 켠 PC나 화면을 켠 폰이 필요해요."
+  },
+  "noDevices": {
+    "message": "이 계정에 연결된 기기가 없어요. PC나 폰에 아이몬을 설치하세요."
+  },
+  "offline": {
+    "message": "서버에 연결하지 못했어요. 잠시 후 다시 시도하세요."
+  },
+  "expired": {
+    "message": "로그인이 끝났어요. 다시 로그인하세요."
+  },
+  "packFail": {
+    "message": "움직이는 모습을 불러오지 못해 사진으로 보여 줘요."
+  }
+}

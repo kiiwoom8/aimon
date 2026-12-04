@@ -1,0 +1,97 @@
+name: Aimon extension
+
+# The Chrome / Edge extension (extension/, docs/LAUNCH.md "Browser extension"): builds the pet core as WebAssembly with
+# emscripten, runs the Node checks (manifest, locales, the pack download rule, and the real core stepping over real
+# species packs), zips it as the artifact `aimon-extension` and, on master, attaches Aimon-extension.zip to the rolling
+# `latest` release and its public mirror (tools/mirror_release.sh, secret RELEASES_TOKEN) like Aimon.exe and the APK.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'extension/**'
+      - 'tailmon_core.*'
+      - 'assets/tailmon/handoffs/table.h'
+      - 'server/Code.js'
+      - 'web/Caddyfile'
+      - 'common.h'
+      - '.github/workflows/extension.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # only what the build and the checks read (two species packs for the core test: about 60 MB)
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            /extension/
+            /tailmon_core.c
+            /tailmon_core.h
+            /common.h
+            /assets/tailmon/handoffs/
+            /assets/species/nyamo/pack/
+            /assets/species/dambi/pack/
+            /server/Code.js
+            /web/Caddyfile
+            /tools/mirror_release.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 3.1.74
+          actions-cache-folder: emsdk-cache
+      - name: Build the pet core as WebAssembly
+        run: bash extension/wasm/build.sh extension/aimon_core.wasm
+      - name: Extension checks (manifest, locales, packs, the real core on real packs)
+        env:
+          REQUIRE_WASM: '1'
+        run: node extension/test/extension_test.mjs extension/aimon_core.wasm
+      - name: Zip the extension
+        run: |
+          mkdir ext-out
+          cp -r extension/. ext-out/
+          rm -rf ext-out/wasm ext-out/test ext-out/STORE.md
+          (cd ext-out && zip -qr ../Aimon-extension.zip . -x '.*')
+          unzip -l Aimon-extension.zip
+          unzip -p Aimon-extension.zip manifest.json | python3 -c "import json,sys; m=json.load(sys.stdin); print('version', m['version'])"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aimon-extension
+          path: Aimon-extension.zip
+
+  publish:
+    needs: build
+    if: ${{ github.ref == 'refs/heads/master' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: aimon-extension-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: tools/mirror_release.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: aimon-extension
+      # the rolling release of this repository (release.yml makes it); the public mirror is what the landing page links
+      - name: Attach to the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest Aimon-extension.zip --clobber
+          else
+            echo "::warning::no latest release yet: Aimon-extension.zip is on the public mirror only"
+          fi
+      - name: Mirror to kiiwoom8/aimon-releases
+        env:
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: bash tools/mirror_release.sh release latest "Latest build" true Aimon-extension.zip

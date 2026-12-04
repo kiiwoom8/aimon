@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aimon</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<main id="app" aria-live="polite">
+  <header>
+    <img src="../icons/icon-32.png" alt="" width="24" height="24">
+    <b id="brand"></b>
+    <button id="logout" class="link" hidden></button>
+  </header>
+
+  <section id="out" hidden>
+    <p id="out-text"></p>
+    <button id="login" class="btn primary"></button>
+    <p id="out-wait" class="small" hidden></p>
+  </section>
+
+  <section id="in" hidden>
+    <div class="stage">
+      <canvas id="scene" width="320" height="150" role="img"></canvas>
+      <img id="still" alt="" hidden>
+    </div>
+    <h1 id="name"></h1>
+    <p id="level"></p>
+    <div id="bar" class="bar" role="progressbar" aria-valuemin="0"><div id="fill"></div></div>
+    <p id="exp" class="small"></p>
+    <p id="where" class="small"></p>
+    <div class="row">
+      <label for="device" class="sr" id="device-label"></label>
+      <select id="device" hidden></select>
+      <button id="summon" class="btn primary"></button>
+      <button id="menu" class="btn"></button>
+    </div>
+  </section>
+
+  <p id="note" class="small" role="status"></p>
+</main>
+<script type="module" src="popup.mjs"></script>
+</body>
+</html>

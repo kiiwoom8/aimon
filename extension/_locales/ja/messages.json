@@ -1,0 +1,105 @@
+{
+  "extName": {
+    "message": "アイモン"
+  },
+  "extShort": {
+    "message": "アイモン"
+  },
+  "extDesc": {
+    "message": "PCとスマホに住むサイバーペットのアイモンをツールバーで見て、好きな端末に召喚できます。"
+  },
+  "signInText": {
+    "message": "アイモンのアカウントでログインすると、あなたのアイモンがここに現れます。"
+  },
+  "signIn": {
+    "message": "ログイン"
+  },
+  "signInWait": {
+    "message": "開いたタブでGoogleにログインしてください。終わるとタブは自動で閉じます。"
+  },
+  "signOut": {
+    "message": "ログアウト"
+  },
+  "loading": {
+    "message": "読み込み中..."
+  },
+  "level": {
+    "message": "Lv.$n$",
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
+  },
+  "exp": {
+    "message": "EXP $into$ / $need$",
+    "placeholders": {
+      "into": {
+        "content": "$1"
+      },
+      "need": {
+        "content": "$2"
+      }
+    }
+  },
+  "egg": {
+    "message": "卵"
+  },
+  "hatchLeft": {
+    "message": "孵化まであと$n$分",
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
+  },
+  "whereAt": {
+    "message": "$name$にいます",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "whereLast": {
+    "message": "$name$で休んでいます",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "whereNone": {
+    "message": "まだどの端末にも現れていません"
+  },
+  "summon": {
+    "message": "召喚"
+  },
+  "menu": {
+    "message": "メニュー"
+  },
+  "summonTo": {
+    "message": "召喚する端末"
+  },
+  "summoning": {
+    "message": "召喚中..."
+  },
+  "summoned": {
+    "message": "まもなく現れます。"
+  },
+  "noDevice": {
+    "message": "召喚できる端末がありません。アイモンを起動したPCか、画面をつけたスマホが必要です。"
+  },
+  "noDevices": {
+    "message": "このアカウントに接続された端末がありません。PCやスマホにアイモンをインストールしてください。"
+  },
+  "offline": {
+    "message": "サーバーに接続できませんでした。しばらくしてからもう一度お試しください。"
+  },
+  "expired": {
+    "message": "ログインの有効期限が切れました。もう一度ログインしてください。"
+  },
+  "packFail": {
+    "message": "動く姿を読み込めなかったので、写真を表示しています。"
+  }
+}

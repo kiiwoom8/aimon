@@ -1,0 +1,82 @@
+name: Aimon macOS
+
+# Aimon for macOS (macos/, docs/LAUNCH.md "macOS"): builds Aimon.app with clang and make (arm64 and x86_64, ad-hoc signed,
+# not notarized), runs the headless test (a real species pack loaded in the pet core and stepped, the presence rules),
+# keeps Aimon-mac.zip as the artifact `aimon-mac` and, on master, attaches it to the rolling `latest` release and its
+# public mirror (tools/mirror_release.sh, secret RELEASES_TOKEN) like Aimon.exe and the APK.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'macos/**'
+      - 'tailmon_core.*'
+      - 'assets/tailmon/handoffs/table.h'
+      - 'assets/icon/aimon-icon.png'
+      - 'version.h'
+      - '.github/workflows/macos.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      # only what the build and the test read (Nyamo's pack and the Dambi egg's: about 17 MB)
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            /macos/
+            /tailmon_core.c
+            /tailmon_core.h
+            /version.h
+            /assets/tailmon/handoffs/
+            /assets/icon/aimon-icon.png
+            /assets/species/nyamo/pack/
+            /assets/species/dambi/pack/dambi-egg*
+          sparse-checkout-cone-mode: false
+      - name: Headless test (pack loading, core stepping, presence rules)
+        run: make -C macos test
+      - name: Build Aimon.app and zip it
+        run: make -C macos zip
+      - name: Check the bundle
+        run: |
+          plutil -lint macos/build/Aimon.app/Contents/Info.plist
+          lipo -archs macos/build/Aimon.app/Contents/MacOS/Aimon
+          codesign --verify --deep --verbose=2 macos/build/Aimon.app
+          ls -l macos/Aimon-mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aimon-mac
+          path: macos/Aimon-mac.zip
+
+  publish:
+    needs: build
+    if: ${{ github.ref == 'refs/heads/master' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: aimon-mac-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: tools/mirror_release.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: aimon-mac
+      - name: Attach to the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest Aimon-mac.zip --clobber
+          else
+            echo "::warning::no latest release yet: Aimon-mac.zip is on the public mirror only"
+          fi
+      - name: Mirror to kiiwoom8/aimon-releases
+        env:
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: bash tools/mirror_release.sh release latest "Latest build" true Aimon-mac.zip

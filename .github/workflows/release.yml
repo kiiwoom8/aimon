@@ -94,6 +94,16 @@ jobs:
           python3 -X utf8 tools/social_vm_test.py
           python3 -X utf8 tools/parcel_vm_test.py
 
+      # The web host's files build (the page, the privacy pages, the landing page /welcome/ in three languages, each under
+      # 100 KB: docs/LAUNCH.md 10.1).
+      - name: Web build
+        run: |
+          python3 -X utf8 tools/build_web.py build/web
+          for f in build/web/welcome/index.html build/web/welcome/en.html build/web/welcome/ja.html; do
+            test -s "$f"
+            test "$(wc -c < "$f")" -lt 100000
+          done
+
       # Every Aimon species meets the animation standard (docs/ANIMATION.md 9); the template is skipped.
       - name: Species animation check
         run: |
