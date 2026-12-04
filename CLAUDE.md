@@ -64,8 +64,9 @@ Rules that past bugs keep coming back to:
   Script, `local` serves the store; docs/SERVER.md "The API on the VM"): clients use `https://aimon-132-145-120-208.sslip.io/api`, only the
   Google sign-in page stays on Apps Script. Server code stays Apps Script style and sleep-free in its waits; `tools/api_cutover.py`
   moves the data and back; `node tools/api_vm_test.mjs` is part of the release tests.
-- Push = live on both platforms: the phone and (since 2026-12-03) the PC update themselves from the release
-  (`update.c` silent update every hour: the release's `Aimon.exe.sha256`, newer commit only, installed when idle).
+- Push = live on both platforms: the phone and the PC update themselves from the release (`update.c` hourly, the phone
+  every 15 min on Wi-Fi / 1 h on mobile data, and at once when the relay's release watcher announces a build; a build
+  installs an hour after its publish unless the device has 먼저 받기 on; the PC installs when idle).
   The PC's update panel is the web page's 설정 → 이 PC (build, last check, 업데이트 확인), as 설정 → 이 폰 is the phone's.
 - Images (characters, sprites, icons, concept art) come only from ChatGPT
   and Gemini, never drawn in code or SVG (Kim 2026-12-01), not even as guides (the Nyamo

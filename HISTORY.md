@@ -4165,6 +4165,56 @@ to take so long. find the fastest way of building and running on github".
 - Lesson: `docs/SERVER.md` carried a git conflict marker (`>>>>>>> 438f32c`) since the friends merge; check
   `git diff --cached | grep -E '^\+(<<<<<<<|=======$|>>>>>>>)'` before every commit that followed a conflict.
 
+### The 30 service ideas (2026-12-04)
+
+Kim: "implement them all" (the 30 ideas of the previous entry's reply). Six workers built them in parallel worktrees
+(`wt/w1`..`wt/w6`), merged on `ci/all`, built and tested there by CI before `master`. Per area:
+- **The API on the VM (#1, #21; docs/SERVER.md "The API on the VM").** `web/api/aimon-api.mjs` runs the same `server/*.js`
+  in Node 18 with Apps Script shims and a durable store (`store.mjs`: an fsynced JSON-line log plus snapshots in
+  /var/lib/aimon-api; no 500 KB cap); long polls wait in the host, never in `Utilities.sleep` (it throws there). Modes:
+  `proxy` (forwards to Apps Script; the first deploy) and `local`. `tools/api_cutover.py` freezes Apps Script (`moved`),
+  dumps every property (`propsDump`), loads the VM (`storeLoad`), switches it to local, verifies; `rollback` reverses it.
+  Every client now calls https://aimon-132-145-120-208.sslip.io/api; a `moved:` answer is shown kindly, never a sign-out.
+  `aimon-ops.py`'s health check probes the API and a relay round trip every 5 minutes (alert: 3 API failures in a row or
+  a relay round trip over 2 s) and backs up the store.
+- **Updates (#2, #3, #19, #20).** The relay watches the mirror's `version.json` and `Aimon.exe.sha256` once a minute and
+  puts `{"t":"update"}` into every live channel (old builds ignore it); a build installs an hour after `published` unless
+  the device has 먼저 받기 (per device, 설정 → 이 PC / 이 폰) or the user pressed 업데이트 확인. The APK no longer carries
+  Nyamo's pack (downloaded like the other species; the debug build keeps it for the emulator tests): about 5 MB, so the
+  phone checks hourly on mobile data. Reports gained a `start` kind per program start: the admin 운영 card shows
+  crash-free sessions per build and platform.
+- **PC <-> phone (#5-#10; docs/SERVER.md "Handoff").** Modules `clip` (클립보드 보내기, with `clip_link` for links),
+  `notif` (알림 보기: NotificationListenerService with a disclosure and an app allow list), `find` (폰 찾기: the alarm stream
+  at full volume up to 30 s), `battery` (폰 배터리 in `m-<device>`), `snap` (화면 보내기: Windows' snipping, then a parcel).
+  All off by default; relay messages counted in UTF-8 bytes now (Korean was over-counted).
+- **Notes and more (#11, #12, #16, #18, #22, #25, #26).** 메모 (`notes` document, `server/Notes.js`, web card, PC window,
+  phone activity, due cards), 바로가기 추천 (17 known web apps by exe name: shortcuts can only be https addresses),
+  오늘의 기록 (`days`, 14 days), 이달의 아이디어 with a ChatGPT brief for the admin and `credit` in species.json, offline
+  exp (the time of a failed renew is kept up to 24 h and across a restart; the server already credited only real elapsed
+  time), the odds guard (`odds` on catalog items, test fails a random item without it), 아이몬 플러스 plumbing
+  (`server/Plus.js`, `plus` document, 1 GB parcels via a signed size in the ticket, 60 shortcut slots on the server; no
+  purchase while `A.PAID_ON` is off).
+- **The pet (#4, #13, #14, #15, #17, #27).** `aimon_aware.c` / `Aware.java`: hide in full screen, presentation mode and
+  screen sharing (`hidefs`), step away from the caret (`dodge`, PC), music / CPU / finished downloads (`aware`), a night
+  tint and sleepier nights (`night`), a hungry mood after 24 h without a meal (`hungry`, off by default; mood only), and
+  bubble themes bought with coins (`theme`; 밤하늘, 벚꽃, 민트, 모노). The core's `tm_core_set_ambient` / `tm_core_cheer`
+  only reweight clips she has.
+- **New places (#28, #29, #30).** /welcome (three languages, the mirror's pictures, a demo video slot), a Manifest V3
+  extension (`extension/`: tailmon_core.c as WebAssembly with its own inflate, the page's session read from the page's
+  tab only while a sign-in is pending), and a minimal macOS app (`macos/`: menu-bar app, the pet window, sign-in and
+  presence; no Vim, recorder or parcels). New workflows `extension.yml` and `macos.yml`.
+- **Owner's steps (not code):** code signing (#23), Microsoft Store (#24), payments for Plus (#26), Chrome Web Store
+  ($5) and Apple notarization ($99/year), the demo video (#28), Play's notification-access declaration (#7).
+- **Checked:** the merged tree builds with `-Werror` (MinGW.org GCC 6.3) with its C tests (handoff 45, aware, notes core
+  92, slots, bubble preview); 16 Node server tests (api_vm 147, notes 77, plus 68, social 135, i18n 3,235, ...) and 5
+  Python VM tests pass; `ci/all` ran the Android, extension, macOS and build-check workflows before `master`. Not
+  checked: real devices, real full-screen / screen-sharing apps, a real Mac or browser, the live VM until the deploy.
+- Lesson: parallel workers each took "the next free" number for shared enumerations (tray ids 1090, card kinds 2-3, the
+  relay worker slot 3, module record index 12); the merge renumbered them (tray 1090-1095, cards 1-6, slots 3 and 4,
+  module keys to 21). When briefing parallel workers, give each its own id ranges and slots up front.
+- Lesson: one worker's test reached the live Apps Script through a proxy-mode default before it was fixed (only
+  `hello` and a refused sign-in). A test's upstream must default to a dead local address, never a live URL.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4430,6 +4480,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 223 | This commit | 12-04 | Aimon | Nyamo's `bag` hub, `bag_on` (ChatGPT sheet) and `bag_off` (its reverse) packed; a prop is not an eye (`head_ruler.prop`); a named-clip build rewrites only those clips; the checker tests optional clips a form has | Same request; HISTORY "Names on a phone's 내 아이몬; one Aimon after a sleep; Nyamo's bag clips" |
 | 224 | This commit | 12-04 | Aimon | Achievements, the first-run tour and the hint card, and friends (visits, waves, gifts, notes, invites) removed from the server, the web page, the PC and the phone; the nickname moved to the 아이디어 tab; old device calls answer empty; old friend links cleaned on deletion | Kim: "remove achievement system, first run tour and friends system from aimon which is unneeded" |
 | 225 | This commit | 12-04 | Aimon | Android CI in four jobs (sparse checkout, x86_64-only debug build, emulator snapshot cache, release and sprite checks in parallel, publish last, older runs cancelled); the phone checks for updates every 15 min on Wi-Fi | Kim: "android build seems to take so long. find the fastest way of building and running on github" |
+| 226 | This commit | 12-04 | Aimon | The 30 service ideas: the API on the VM (proxy / local, cutover tool), relay update push and staged rollout, a 5 MB APK, crash-free table, PC <-> phone modules, notes, tips, daily record, idea of the month, offline exp, odds guard, Plus plumbing, pet awareness and themes, /welcome, the browser extension, macOS | Kim: "implement them all" |
 
 ## 5. Lessons learned: rules not to break
 
@@ -5386,6 +5437,8 @@ last ten are all `worktree-agent-*` into `element-hints`.
   PC; without it the deploy writes an empty list and the owner silently loses admin. The script warns.
 - **A device that leaves says so** (2026-12-02): sleep, lock, display off and phone screen off `park` her (lease given
   up at once); `wake` claims only from nobody. Never let a lease run out as the normal handoff.
+- **Give parallel workers their own ids** (2026-12-04): tray ids, card kinds, relay worker slots and module record
+  indexes are shared enumerations; assign each worker a range before it starts, or the merge has to renumber them.
 - **Retire a device call with an empty answer** (2026-12-04): a removed feature's calls keep coming from every PC and
   phone that has not updated; keep each in `API_` answering "nothing to show" (Code.js, "removed features") rather than
   removing it, and leave the data of the feature in place unless the owner says to delete it.
