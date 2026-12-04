@@ -17,7 +17,9 @@ other way to a file. The file name and type stay with Apps Script: this service 
 serves them as an attachment of type application/octet-stream with `nosniff` and a sandboxing content security policy, so
 nothing uploaded can run as a page on this host.
 
-Limits: 50 MB a file (the Caddy route's max_size agrees), 2 GB in all and at least 2 GB of the disk left free, 30
+Limits: 50 MB a file, or the size a ticket with `m` names (at most 1 GB; Plus accounts, server/Plus.js: the server signs
+`parcel-up\\n<id>\\n<n>\\n<e>\\nmax\\n<m>` then, and a file over 50 MB without a valid `m` is refused; the Caddy route's max_size
+allows the 1 GB), 2 GB in all and at least 2 GB of the disk left free, 30
 uploads a minute and 4 at a time for the whole service. A file is deleted when the receiver says it saved it, and in any
 case 24 hours after its upload (a sweep every 10 minutes); an upload that never finished goes after an hour.
 """
@@ -39,6 +41,7 @@ ROOT = os.environ.get("AIMON_PARCEL_ROOT", "/var/lib/aimon-parcel")
 SECRET_FILE = os.environ.get("AIMON_SECRET_FILE", "/etc/aimon/backup-secret")
 
 MAX_FILE = int(os.environ.get("AIMON_PARCEL_MAX", str(50 * 1024 * 1024)))          # server/Parcel.js PARCEL_.MAX_BYTES
+MAX_PLUS = int(os.environ.get("AIMON_PARCEL_MAX_PLUS", str(1024 * 1024 * 1024)))    # server/Plus.js LIMITS_.plus.parcelBytes
 MAX_TOTAL = int(os.environ.get("AIMON_PARCEL_TOTAL", str(2 * 1024 * 1024 * 1024)))
 MIN_FREE = int(os.environ.get("AIMON_PARCEL_FREE", str(2 * 1024 * 1024 * 1024)))   # the disk keeps this much free
 KEEP_MS = 24 * 3600 * 1000 + 10 * 60 * 1000    # a parcel lives a day (Parcel.js TTL) and ten minutes of slack
@@ -80,10 +83,10 @@ def sign(*lines):
     return hmac.new(secret().encode(), "\n".join(str(x) for x in lines).encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def check_ticket(lines, exp, sig):
+def check_ticket(lines, exp, sig, tail=()):
     if not re.fullmatch(r"\d{10,15}", exp or "") or not re.fullmatch(r"[0-9a-f]{64}", sig or ""):
         raise Bad(403, "auth: bad ticket")
-    if not hmac.compare_digest(sig, sign(*lines, exp)):
+    if not hmac.compare_digest(sig, sign(*lines, exp, *tail)):
         raise Bad(403, "auth: bad ticket")
     if int(exp) < now_ms():
         raise Bad(403, "auth: the ticket expired")
@@ -205,7 +208,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def drain(self, n):
         """reads what a client is still sending (up to MAX_FILE), so it sees the answer; else closes"""
-        if 0 < n <= MAX_FILE:
+        if 0 < n <= max(MAX_FILE, MAX_PLUS):
             left = n
             while left > 0:
                 got = self.rfile.read(min(CHUNK, left))
@@ -276,8 +279,16 @@ class Handler(BaseHTTPRequestHandler):
             if not re.fullmatch(r"[1-9]\d{0,9}", want):
                 self.drain(n)
                 raise Bad(400, "invalid_argument: bad size")
+            cap = MAX_FILE
             try:
-                check_ticket(("parcel-up", id_, want), q("e"), q("s"))
+                m = q("m")
+                if m:   # a Plus ticket: the allowed size is signed with the rest
+                    if not re.fullmatch(r"[1-9]\d{0,10}", m) or int(m) > MAX_PLUS:
+                        raise Bad(403, "auth: bad ticket")
+                    check_ticket(("parcel-up", id_, want), q("e"), q("s"), ("max", m))
+                    cap = int(m)
+                else:
+                    check_ticket(("parcel-up", id_, want), q("e"), q("s"))
             except Bad:
                 self.drain(n)
                 raise
@@ -285,9 +296,9 @@ class Handler(BaseHTTPRequestHandler):
             if n != want:
                 self.drain(n)
                 raise Bad(400, "invalid_argument: the body is not the size the ticket names")
-            if want > MAX_FILE:
+            if want > cap:
                 self.drain(n)
-                raise Bad(413, "invalid_argument: a file is at most %d MB" % (MAX_FILE // (1024 * 1024)))
+                raise Bad(413, "invalid_argument: a file is at most %d MB" % (cap // (1024 * 1024)))
             self.reply(200, self.upload(id_, want))
         except Bad as e:
             self.reply(e.status, {"ok": False, "error": e.text})

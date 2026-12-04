@@ -15,7 +15,7 @@
  *   parcelGet(id)                               -> {id, url, name, size, mime, from, exp}   a download link (1 hour)
  *   parcelGot(id)                               -> {got}                the receiver saved it
  *
- * Limits: 50 MB a file, 40 parcels and 1 GB a Korea day per account, a parcel lives 24 hours, rate limit `parcel`.
+ * Limits: 50 MB a file (1 GB with 아이몬 플러스, Plus.js: the ticket then carries `m`), 40 parcels and 1 GB a Korea day per account, a parcel lives 24 hours, rate limit `parcel`.
  */
 
 var PARCEL_ = {
@@ -36,6 +36,7 @@ var PARCEL_TEXT_ = {
   device: '보낼 기기를 찾지 못했어요',
   self: '이 기기로는 보낼 수 없어요',
   size: '파일은 50MB까지 보낼 수 있어요',
+  sizePlus: '파일은 1GB까지 보낼 수 있어요',
   empty: '빈 파일은 보낼 수 없어요',
   day: '오늘은 파일을 더 보낼 수 없어요. 내일 다시 보내 주세요',
   none: '그 파일을 찾지 못했어요',
@@ -91,7 +92,7 @@ function parcelView_(p) {
     size: p.size, mime: p.mime, at: p.at, exp: p.exp, st: p.st };
 }
 
-function parcelUpSig_(id, n, exp) { return opsHmac_('parcel-up\n' + id + '\n' + n + '\n' + exp); }
+function parcelUpSig_(id, n, exp, max) { return opsHmac_('parcel-up\n' + id + '\n' + n + '\n' + exp + (max ? '\nmax\n' + max : '')); }
 function parcelGetSig_(id, exp) { return opsHmac_('parcel-get\n' + id + '\n' + exp); }
 
 function parcelSetup_() {
@@ -105,14 +106,15 @@ function parcelSend_(me, to, name, size, mime) {
   to = String(to || '');
   size = Math.floor(Number(size) || 0);
   if (size <= 0) throw new Error('invalid_argument: ' + PARCEL_TEXT_.empty);
-  if (size > PARCEL_.MAX_BYTES) throw new Error('invalid_argument: ' + PARCEL_TEXT_.size);
+  var lim = limits_(me.account).parcelBytes;   // 50 MB, or 1 GB with 아이몬 플러스 (Plus.js)
+  if (size > lim) throw new Error('invalid_argument: ' + (lim > PARCEL_.MAX_BYTES ? PARCEL_TEXT_.sizePlus : PARCEL_TEXT_.size));
   if (to === me.device) throw new Error('invalid_argument: ' + PARCEL_TEXT_.self);
   return locked_(function () {
     var now = Date.now(), acct = read_('a:' + me.account);
     if (!acct || !acct.devs[to]) throw new Error('not_found: ' + PARCEL_TEXT_.device);
     var doc = parcelsOf_(me.account, now), day = koreaDay_(now);
     if (doc.day !== day) { doc.day = day; doc.dayN = 0; doc.dayBytes = 0; }
-    if (doc.dayN >= PARCEL_.DAY_COUNT || doc.dayBytes + size > PARCEL_.DAY_BYTES) throw new Error('busy: ' + PARCEL_TEXT_.day);
+    if (doc.dayN >= PARCEL_.DAY_COUNT || doc.dayBytes + size > limits_(me.account, now).parcelDayBytes) throw new Error('busy: ' + PARCEL_TEXT_.day);
     var id;
     do { id = random_().slice(0, 16); } while (parcelFind_(doc, id));
     var from = acct.devs[me.device] || { kind: me.kind, name: me.name }, dest = acct.devs[to];
@@ -128,8 +130,11 @@ function parcelSend_(me, to, name, size, mime) {
     doc.dayBytes += size;
     parcelsSave_(me.account, doc, me.device);
     var exp = now + PARCEL_.UP_TTL;
-    return { id: id, up: PARCEL_.VM + '/parcel/up/' + id + '?n=' + size + '&e=' + exp + '&s=' + parcelUpSig_(id, size, exp),
-      exp: exp, max: PARCEL_.MAX_BYTES };
+    // a file over 50 MB carries the allowed size (`m`) in its ticket, signed with the rest: web/parcel.py takes that size
+    // as the file's limit, and a ticket without `m` keeps the 50 MB one (an old ticket is checked as before)
+    var big = size > PARCEL_.MAX_BYTES;
+    return { id: id, up: PARCEL_.VM + '/parcel/up/' + id + '?n=' + size + '&e=' + exp + (big ? '&m=' + lim : '') + '&s=' + parcelUpSig_(id, size, exp, big ? lim : 0),
+      exp: exp, max: lim };
   });
 }
 
@@ -198,6 +203,7 @@ function parcelGot_(me, id) {
     p.st = 'got';
     p.got = now;
     parcelsSave_(me.account, doc, me.device);
+    dayAdd_(me.account, { parcels: 1 });   // 오늘의 기록 (Notes.js)
     return { got: true };
   });
 }

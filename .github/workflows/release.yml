@@ -88,6 +88,8 @@ jobs:
           node tools/pvp_test.mjs
           node tools/social_test.mjs
           node tools/parcel_test.mjs
+          node tools/notes_test.mjs
+          node tools/plus_test.mjs
           node tools/i18n_test.mjs
           python3 -X utf8 tools/relay_test.py
           python3 -X utf8 tools/ops_vm_test.py

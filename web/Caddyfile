@@ -27,11 +27,12 @@ aimon-132-145-120-208.sslip.io {
 		}
 		reverse_proxy 127.0.0.1:8789
 	}
-	# the parcels (web/parcel.py, docs/SERVER.md "Parcels"): files between one account's devices, at most 50 MB each, kept a
-	# day; every request carries a ticket the server signed
+	# the parcels (web/parcel.py, docs/SERVER.md "Parcels"): files between one account's devices, at most 50 MB each (1 GB for a
+	# 아이몬 플러스 ticket, which names its size; parcel.py holds every ticket to its own size), kept a day; every request
+	# carries a ticket the server signed
 	handle /parcel/* {
 		request_body {
-			max_size 51MB
+			max_size 1025MB
 		}
 		reverse_proxy 127.0.0.1:8790 {
 			flush_interval -1

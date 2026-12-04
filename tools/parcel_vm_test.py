@@ -62,6 +62,12 @@ def up_path(id_, n, exp=None, s=None):
     return "/parcel/up/%s?n=%d&e=%d&s=%s" % (id_, n, exp, s or sig("parcel-up", id_, n, exp))
 
 
+def plus_path(id_, n, m, exp=None, s=None):
+    """a Plus ticket (server/Plus.js): the allowed size `m` is signed with the rest"""
+    exp = exp or int(time.time() * 1000) + 60000
+    return "/parcel/up/%s?n=%d&e=%d&m=%d&s=%s" % (id_, n, exp, m, s or sig("parcel-up", id_, n, exp, "max", m))
+
+
 def get_path(id_, op="get", exp=None, s=None):
     exp = exp or int(time.time() * 1000) + 60000
     return "/parcel/%s/%s?e=%d&s=%s" % (op, id_, exp, s or sig("parcel-get", id_, exp))
@@ -74,7 +80,7 @@ def main():
         f.write(SECRET + "\n")
     port = free_port()
     env = dict(os.environ, AIMON_PARCEL_ROOT=os.path.join(tmp, "root"), AIMON_SECRET_FILE=sec,
-               AIMON_PARCEL_MAX=str(100000), AIMON_PARCEL_TOTAL=str(250000), AIMON_PARCEL_FREE="0", AIMON_PARCEL_SWEEP="3600")
+               AIMON_PARCEL_MAX=str(100000), AIMON_PARCEL_MAX_PLUS=str(150000), AIMON_PARCEL_TOTAL=str(250000), AIMON_PARCEL_FREE="0", AIMON_PARCEL_SWEEP="3600")
     proc = subprocess.Popen([sys.executable, "-X", "utf8", str(ROOT / "web" / "parcel.py"), str(port)], env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     try:
@@ -122,6 +128,21 @@ def main():
         check("delete", st == 200 and js(d).get("ok"), d)
         st, _, d = req(port, "GET", get_path(a))
         check("deleted: gone", st == 404, d)
+
+        # Plus (server/Plus.js): a ticket that names its size lets a bigger file in, up to the service's own ceiling
+        pid, bigp = "5555555555555555", b"p" * 100001
+        st, _, d = req(port, "POST", up_path(pid, len(bigp)), bigp)
+        check("a big file without a Plus ticket is refused", st == 413, d)
+        st, _, d = req(port, "POST", plus_path(pid, len(bigp), 150000, s=sig("parcel-up", pid, len(bigp), int(time.time() * 1000) + 60000)), bigp)
+        check("a Plus ticket whose size is not signed is refused", st == 403, d)
+        st, _, d = req(port, "POST", plus_path(pid, len(bigp), 300000), bigp)
+        check("a Plus ticket above the ceiling is refused", st == 403, d)
+        st, _, d = req(port, "POST", plus_path(pid, len(bigp), 100000), bigp)
+        check("a Plus ticket holds the file to its own size", st == 413, d)
+        st, _, d = req(port, "POST", plus_path(pid, len(bigp), 150000), bigp)
+        check("a Plus ticket takes a file above the free limit", st == 200 and js(d) == {"ok": True, "bytes": len(bigp)}, d)
+        st, _, d = req(port, "POST", get_path(pid, op="del"), b"")
+        check("the Plus parcel is deleted like any other", st == 200 and js(d).get("ok"), d)
 
         b = "1111111111111111"
         big = b"x" * 100001

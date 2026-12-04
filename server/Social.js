@@ -22,7 +22,7 @@ var SOCIAL_ = {
 
 /* the table is in I18n.js (ids 'soc.<key>'): the Korean text, English and Japanese */
 var SOCIAL_TEXT_ = (function (o) {   // reads I18n.js's table in the request's language
-  ['nickBad', 'ideaText', 'ideaImages', 'ideaWeek', 'ideaPending', 'ideaFull', 'ideaGone', 'ideaOwn', 'ideaVerdict', 'ideaReason', 'adminOnly'].forEach(function (k) { Object.defineProperty(o, k, { enumerable: true, get: function () { return T_('soc.' + k); } }); });
+  ['nickBad', 'ideaText', 'ideaImages', 'ideaWeek', 'ideaPending', 'ideaFull', 'ideaGone', 'ideaOwn', 'ideaVerdict', 'ideaReason', 'adminOnly', 'monthNotApproved'].forEach(function (k) { Object.defineProperty(o, k, { enumerable: true, get: function () { return T_('soc.' + k); } }); });
   return o;
 })({});
 
@@ -149,6 +149,61 @@ function ideaFinish_(aid, id, count) {
   });
 }
 
+/* 이달의 아이디어 (idea of the month): the admin marks one approved idea per Korea month; the pick is the property `sgm:<yyyy-mm>`
+   (an idea id). Everyone sees the month's pick in the ideas view; the admin also gets an English brief to paste into ChatGPT. */
+function ideaMonthKey_(now) { return 'sgm:' + koreaDay_(now).slice(0, 7); }
+
+/* the month's idea record while it is still shown (approved and not hidden by reports), else null */
+function ideaMonthRec_(now) {
+  var id = props_().getProperty(ideaMonthKey_(now)), r = id ? read_(ideaKey_(id)) : null;
+  return r && r.ready && r.st === 'approved' && r.rep.length < SOCIAL_.IDEA_REPORTS ? r : null;
+}
+
+function ideaMonthView_(aid, now) {
+  var r = ideaMonthRec_(now);
+  return { ym: koreaDay_(now).slice(0, 7), idea: r ? ideaPub_(r, aid) : null };
+}
+
+/* the brief for the image tool, in English (the art rules of CLAUDE.md and docs/SPECIES.md): the admin pastes it into ChatGPT
+   together with the ruler sheet and the two style references; credit is the submitter's nickname for species.json `credit` */
+function ideaBrief_(r) {
+  var imgs = [];
+  for (var i = 0; i < r.n; i++) imgs.push(imgUrl_(r.id, i, SOCIAL_.EXPORT_IMG_TTL));
+  var lines = ['Aimon species brief: the idea of ' + koreaDay_(Date.now()).slice(0, 7),
+    '',
+    'Name: ' + r.name,
+    'Description: ' + r.desc,
+    'Temper: ' + (r.temper || '(none given)'),
+    'Reference pictures from the player (' + imgs.length + '): ' + (imgs.length ? imgs.join(' ') : '(none)'),
+    '',
+    'Art rules:',
+    '- An original design: not based on the character, name or evolution line of any existing franchise. Use the pictures above only as references for the idea.',
+    '- Draw it on the ruler sheet made by tools/aimon_sheet_canvas.py (attach that sheet): the ruler sets one head size in every drawing.',
+    '- Style references: Nyamo and Dambi (attach their reference images): same line weight, colouring, proportions and face language.',
+    '- Do not draw it in code or SVG; the drawings come from the image tool only.',
+    '',
+    'Credit: ' + (r.nick || '(anonymous: no credit line)') + ' (species.json "credit")'];
+  return { text: lines.join('\n'), credit: r.nick || '', id: r.id, name: r.name };
+}
+
+/* admin: mark an approved idea as the month's idea (id '' = take the mark back); answers the admin view */
+function ideaMonth_(aid, id) {
+  if (!isAdmin_(aid)) throw socialErr_('auth', 'adminOnly');
+  id = String(id || '');
+  return locked_(function () {
+    var key = ideaMonthKey_(Date.now());
+    if (!id) props_().deleteProperty(key);
+    else {
+      id = ideaId_(id);
+      var r = read_(ideaKey_(id));
+      if (!r || !r.ready) throw socialErr_('not_found', 'ideaGone');
+      if (r.st !== 'approved' || r.rep.length >= SOCIAL_.IDEA_REPORTS) throw socialErr_('invalid_argument', 'monthNotApproved');
+      props_().setProperty(key, id);
+    }
+    return ideaAdmin_(aid);
+  });
+}
+
 function ideaPub_(r, me, ttl) {
   var imgs = [];
   for (var i = 0; i < r.n; i++) imgs.push(imgUrl_(r.id, i, ttl || SOCIAL_.IMG_TTL));
@@ -173,7 +228,9 @@ function ideaList_(aid) {
   pub.sort(function (a, b) { return b.at - a.at; });
   mine.sort(function (a, b) { return b.at - a.at; });
   var recent = soc.sub.filter(function (t) { return now - Number(t) < 7 * 86400000; });
-  return { now: now, pub: pub, mine: mine, week: SOCIAL_.IDEA_PER_WEEK, used: recent.length,
+  var month = ideaMonthView_(aid, now);
+  pub.forEach(function (o) { o.pick = !!month.idea && o.id === month.idea.id; });
+  return { now: now, month: month, pub: pub, mine: mine, week: SOCIAL_.IDEA_PER_WEEK, used: recent.length,
     nextAt: recent.length >= SOCIAL_.IDEA_PER_WEEK ? Math.min.apply(null, recent) + 7 * 86400000 : 0,
     imageMax: SOCIAL_.IDEA_IMAGE_BYTES, nick: soc.nick };
 }
@@ -214,7 +271,10 @@ function ideaAdmin_(aid) {
     out.push(o);
   });
   out.sort(function (a, b) { return b.at - a.at; });
-  return { now: Date.now(), ideas: out };
+  var now = Date.now(), pick = ideaMonthRec_(now), month = ideaMonthView_(aid, now);
+  out.forEach(function (o) { o.pick = !!pick && o.id === pick.id; });
+  if (pick) month.brief = ideaBrief_(pick);
+  return { now: now, month: month, ideas: out };
 }
 
 function ideaReview_(aid, id, verdict, reason) {

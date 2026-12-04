@@ -1,0 +1,295 @@
+import assert from 'node:assert/strict';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import vm from 'node:vm';
+
+const BACKUP = 'cd'.repeat(32), SECRET = 'ab'.repeat(32);
+const FILES = ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Social', 'Parcel', 'Notes', 'Plus', 'I18n'];
+const data = new Map(), cache = new Map();
+const props = {
+  getProperty: k => data.get(k) ?? null,
+  setProperty: (k, v) => { assert.ok(Buffer.byteLength(v) < 9000, 'a property over 9 KB: ' + k); data.set(k, v); },
+  setProperties: batch => Object.entries(batch).forEach(([k, v]) => props.setProperty(k, v)),
+  deleteProperty: k => data.delete(k),
+  getKeys: () => [...data.keys()],
+  getProperties: () => Object.fromEntries(data)
+};
+const sha = text => createHash('sha256').update(text, 'utf8').digest('hex');
+const env = vm.createContext({
+  ADMIN_HASHES: [sha('owner@example.com')], LOGIN_SECRET: SECRET, BACKUP_SECRET: BACKUP,
+  PropertiesService: { getScriptProperties: () => props },
+  LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock() {}, releaseLock() {} }) },
+  CacheService: { getScriptCache: () => ({
+    get: k => cache.get(k) ?? null, put: (k, v) => cache.set(k, String(v)), remove: k => cache.delete(k),
+    getAll: keys => Object.fromEntries(keys.filter(k => cache.has(k)).map(k => [k, cache.get(k)])),
+    putAll: values => Object.entries(values).forEach(([k, v]) => cache.set(k, String(v)))
+  }) },
+  Utilities: {
+    DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
+    computeDigest: (algo, text) => [...createHash(algo).update(text).digest()],
+    computeHmacSha256Signature: (text, key) => [...createHmac('sha256', key).update(text).digest()],
+    formatDate: (d, zone, fmt) => new Date(d.getTime() + 9 * 3600000).toISOString().slice(0, 10),
+    newBlob: text => ({ getBytes: () => Buffer.from(text) }),
+    getUuid: () => randomUUID(), sleep() {}
+  }
+});
+for (const file of FILES) vm.runInContext(readFileSync(new URL('../server/' + file + '.js', import.meta.url), 'utf8'), env);
+for (const f of readdirSync(new URL('../server/', import.meta.url)).filter(f => f.endsWith('.js')).map(f => f.slice(0, -3)))
+  assert.ok(FILES.includes(f), 'server/' + f + '.js is not loaded by this test');
+
+let checks = 0;
+const eq = (a, b, msg) => { assert.deepEqual(JSON.parse(JSON.stringify(a)), b, msg); checks++; };
+const ok = (c, msg) => { assert.ok(c, msg); checks++; };
+const refuses = (fn, re, msg) => { assert.throws(fn, e => re.test(String(e.message)), msg); checks++; };
+const clearLimits = () => { for (const k of [...cache.keys()]) if (k.startsWith('rl:') || k.includes(':a:') || k.includes(':d:')) cache.delete(k); };
+
+const RealDate = Date;
+vm.runInContext('Date = class extends Date { constructor(...a) { super(...(a.length ? a : [globalThis.__now])); } static now() { return globalThis.__now; } }', env);
+let clock = RealDate.now();
+const setNow = t => { env.__now = t; clock = t; };
+setNow(clock);
+const later = ms => setNow(clock + ms);
+
+
+const API = env.API_, WEB = env.WEB_;
+const J = v => JSON.parse(JSON.stringify(v));
+const fresh = () => { for (const k of [...cache.keys()]) if (k.startsWith('rl:') || k.includes(':a:') || k.includes(':d:')) cache.delete(k); };
+function account(name, email, devs = ['pc']) {
+  const id = sha(name).slice(0, 16), d = {};
+  for (const k of devs) d[k + ':' + name] = { kind: k === 'pc' ? 'pc' : 'android', name: k, c: 1, s: 1 };
+  env.write_('a:' + id, { email, c: 2, devs: d });
+  props.setProperty(env.googleKey_(email), id);
+  const me = k => ({ account: id, device: k + ':' + name, kind: k === 'pc' ? 'pc' : 'android', name: k, email });
+  return { aid: id, pc: me('pc'), phone: me('android'), token: env.newWebSession_(id), email };
+}
+const dev = (me, fn, ...a) => { fresh(); return J(API[fn](me, ...a)); };
+const web = (acc, fn, ...a) => { fresh(); return J(WEB[fn](acc.token, a)); };
+let rq = 0;
+const req = () => 'req' + String(++rq).padStart(8, '0');
+
+const kim = account('kim', 'kim@example.com', ['pc', 'android']);
+const mia = account('mia', 'mia@example.com');
+
+/* ======================================================================== 메모 */
+let v = dev(kim.pc, 'notes');
+eq(v.items, [], 'no notes yet'); eq(v.max, 50);
+const due = clock + 3600000;
+v = dev(kim.pc, 'noteAdd', req(), '  우유 사기  ', due);
+eq(v.items.length, 1); eq(v.items[0].text, '우유 사기', 'trimmed'); eq(v.items[0].due, due); eq(v.items[0].done, 0);
+ok(/^n[0-9a-f]{8}$/.test(v.items[0].id), 'an id');
+const id1 = v.items[0].id;
+// a repeat of a request id is answered and not done twice
+const r2 = req();
+v = dev(kim.phone, 'noteAdd', r2, '약 먹기', 0);
+eq(v.items.length, 2);
+v = dev(kim.phone, 'noteAdd', r2, '약 먹기', 0);
+ok(v.repeat && v.items.length === 2, 'a repeated request id adds nothing');
+// both devices and the web page see the same list: open by time (no time last)
+eq(web(kim, 'notes').items.map(i => i.text), ['우유 사기', '약 먹기']);
+eq(dev(kim.pc, 'get', 'notes').value.items.length, 2, 'a device reads the document with get');
+ok(web(kim, 'status').notesSeq > 0, 'status carries notesSeq');
+// validation
+refuses(() => dev(kim.pc, 'noteAdd', req(), '', 0), /1~200자/, 'empty text');
+refuses(() => dev(kim.pc, 'noteAdd', req(), '가'.repeat(201), 0), /1~200자/, 'text over 200');
+refuses(() => dev(kim.pc, 'noteAdd', req(), 'a\u0007b', 0), /1~200자/, 'control character');
+refuses(() => dev(kim.pc, 'noteAdd', 'x', 'a', 0), /요청 번호/, 'request id too short');
+refuses(() => dev(kim.pc, 'noteAdd', req(), 'a', 'soon'), /시간이 올바르지/, 'due not a number');
+refuses(() => dev(kim.pc, 'noteAdd', req(), 'a', clock + 6 * 365 * 86400000), /시간이 올바르지/, 'due too far');
+v = dev(kim.pc, 'noteAdd', req(), '가'.repeat(200), 0); ok(v.items.length === 3, '200 characters fit');
+v = dev(kim.pc, 'noteDel', req(), v.items.find(i => i.text.length === 200).id);
+eq(v.items.length, 2);
+// merged per item: the phone ticks one note off while the PC changes the other
+const ra = req(), rb = req();
+v = dev(kim.phone, 'noteSet', ra, id1, { done: 1 });
+const id2 = v.items.find(i => i.text === '약 먹기').id;
+v = dev(kim.pc, 'noteSet', rb, id2, { text: '약 먹기 (식후)', due: due + 60000 });
+eq(v.items.find(i => i.id === id1).done > 0, true, 'the phone tick survived the PC edit');
+eq(v.items.find(i => i.id === id2).text, '약 먹기 (식후)');
+eq(v.items.map(i => i.id), [id2, id1], 'open notes first, done ones last');
+// seen: the first device to show the card tells the others; a new time clears it
+v = dev(kim.pc, 'noteSet', req(), id2, { seen: 1 });
+ok(v.items.find(i => i.id === id2).seen > 0, 'seen is set');
+v = dev(kim.phone, 'noteSet', req(), id2, { due: due + 120000 });
+eq(v.items.find(i => i.id === id2).seen, 0, 'a new time clears seen');
+v = dev(kim.phone, 'noteSet', req(), id1, { done: 0 });
+eq(v.items.find(i => i.id === id1).done, 0, 'unticked');
+refuses(() => dev(kim.pc, 'noteSet', req(), id1, {}), /바꿀 내용이 없어요/, 'an empty patch');
+refuses(() => dev(kim.pc, 'noteSet', req(), 'n00000000', { done: 1 }), /찾지 못했어요/, 'an unknown note');
+refuses(() => dev(kim.pc, 'noteDel', req(), 'bogus'), /찾지 못했어요/, 'a bad id');
+// accounts are separate
+eq(dev(mia.pc, 'notes').items, [], 'another account sees none of them');
+refuses(() => dev(mia.pc, 'noteSet', req(), id1, { done: 1 }), /찾지 못했어요/, 'another account cannot change them');
+// put refuses the server documents
+for (const d of ['notes', 'days', 'plus']) refuses(() => dev(kim.pc, 'put', d, { items: [] }), /server only/, 'put ' + d);
+// wait hears of notes, never of days
+{
+  const w = API.wait(kim.pc, 0, 0);
+  ok('notes' in w.docs, 'wait delivers notes');
+  ok(!('days' in w.docs), 'wait never delivers days');
+}
+// a done note is dropped three days after it was ticked; 50 at most
+v = dev(kim.pc, 'noteSet', req(), id1, { done: 1 });
+later(3 * 86400000 + 1000);
+v = dev(kim.pc, 'noteAdd', req(), '새 메모', 0);
+ok(!v.items.some(i => i.id === id1), 'a done note goes after three days');
+for (const i of v.items) dev(kim.pc, 'noteDel', req(), i.id);
+for (let i = 0; i < 50; i++) dev(kim.pc, 'noteAdd', req(), 'n' + i, 0);
+eq(dev(kim.pc, 'notes').items.length, 50);
+refuses(() => dev(kim.pc, 'noteAdd', req(), 'one more', 0), /50개까지/, 'a 51st note');
+// the document must fit one Script Property (Korean is 3 bytes a character)
+for (const i of dev(kim.pc, 'notes').items) dev(kim.pc, 'noteDel', req(), i.id);
+{
+  let n = 0, err = '';
+  for (; n < 50; n++) { try { dev(kim.pc, 'noteAdd', req(), String(n % 10).repeat(1) + '가'.repeat(199), 0); } catch (e) { err = e.message; break; } }
+  ok(n >= 10 && n < 50 && /공간이 가득/.test(err), 'long notes stop at the property size, not at 50: ' + n + ' ' + err);
+  ok(Buffer.byteLength(data.get(env.docKey_(kim.aid, 'notes'))) < 9000, 'the stored document stays under 9 KB');
+  for (const i of dev(kim.pc, 'notes').items) dev(kim.pc, 'noteDel', req(), i.id);
+}
+// the burst limit
+{
+  let hit = false;
+  for (let i = 0; i < 60 && !hit; i++) { try { API.noteAdd(kim.pc, req(), 'b', 0); } catch (e) { hit = /busy:/.test(e.message); } }
+  ok(hit, 'the note rate limit');
+  fresh();
+  for (const i of dev(kim.pc, 'notes').items) dev(kim.pc, 'noteDel', req(), i.id);
+}
+// web calls and the export
+{
+  const w = web(kim, 'noteAdd', req(), '웹에서 쓴 메모', due);
+  eq(w.items[0].text, '웹에서 쓴 메모');
+  web(kim, 'noteSet', req(), w.items[0].id, { done: 1 });
+  eq(web(kim, 'notes').items[0].done > 0, true);
+  ok(J(env.accountExport_(kim.aid)).documents.notes, 'the data export carries the notes');
+  web(kim, 'noteDel', req(), w.items[0].id);
+}
+
+/* ======================================================================== 오늘의 기록 */
+const lee = account('lee', 'lee@example.com', ['pc', 'android']);
+{
+  fresh();
+  let p = J(API.claim(lee.pc, 'input', ''));
+  cache.set('l:' + lee.pc.device, String(clock));
+  later(60000);
+  p = dev(lee.pc, 'renew', p.seq, '', 60000);
+  let days = web(lee, 'status').days;
+  eq(days.length, 7, 'seven days');
+  const today = days[6];
+  eq(today.day, env.koreaDay_(clock)); eq(today.min, 1, 'a lit minute is counted'); eq(today.exp, 1);
+  eq(days[0].min, 0, 'a quiet day is zeros');
+  // credit never goes beyond the real time that passed
+  later(30000);
+  p = dev(lee.pc, 'renew', p.seq, '', 600000);
+  eq(web(lee, 'status').days[6].min, 1, '30 s passed: ten minutes claimed credit at most the 30 s (still 1 whole minute)');
+  ok(env.daysDoc_(lee.aid).d[env.koreaDay_(clock)].ms === 90000, 'ms is exact: ' + env.daysDoc_(lee.aid).d[env.koreaDay_(clock)].ms);
+  // the document costs no change number and nothing waits for it
+  const before = env.seq_(lee.aid);
+  later(1000);
+  const pre = env.read_(env.docKey_(lee.aid, 'days')).seq;
+  eq(pre, 0, 'days has seq 0');
+  // a meal, a battle and a parcel
+  env.write_(env.docKey_(lee.aid, 'aimons'), { seq: 1, value: { active: 'a1', n: 1, list: [{ id: 'a1', line: 'nyamo', start: 2, bank: 0, since: 0, born: 1 }] }, at: 1, by: 'x' });
+  env.write_(env.docKey_(lee.aid, 'inventory'), { seq: 1, value: { items: { food: 3 } }, at: 1, by: 'server' });
+  env.write_(env.docKey_(lee.aid, 'wallet'), { seq: 1, value: { coins: 5, n: 1, expPaid: 0, paid: 0, earned: 0, spent: 0, granted: 0, bought: 0, reqs: [] }, at: 1, by: 'server' });
+  env.write_(env.docKey_(lee.aid, 'ledger'), { seq: 1, value: { entries: [{ n: 1, at: 1, kind: 'grant', delta: 5, bal: 5 }] }, at: 1, by: 'server' });
+  const f = dev(lee.pc, 'feed', '');
+  ok(f.fed, 'fed');
+  eq(web(lee, 'status').days[6].meals, 1, 'a meal counts');
+  const b = dev(lee.pc, 'battle', '', req(), []);
+  eq(web(lee, 'status').days[6].battles, 1, 'a battle counts');
+  eq(web(lee, 'status').days[6].wins, b.won ? 1 : 0, 'a win counts when she wins');
+  // a parcel taken by its receiver
+  cache.set('l:' + lee.phone.device, String(clock));
+  const s = dev(lee.pc, 'parcelSend', lee.phone.device, 'a.txt', 10, 'text/plain');
+  dev(lee.pc, 'parcelReady', s.id, false, '', 0);
+  dev(lee.phone, 'parcelGot', s.id);
+  dev(lee.phone, 'parcelGot', s.id);
+  eq(web(lee, 'status').days[6].parcels, 1, 'a taken parcel counts once');
+  // the next Korea day starts a new record; the document keeps the last 14 days
+  for (let i = 1; i <= 20; i++) { later(86400000); env.dayAdd_(lee.aid, { meals: 1 }); }
+  eq(Object.keys(env.daysDoc_(lee.aid).d).length, 14, 'the last 14 days are kept');
+  eq(web(lee, 'status').days.map(d => d.meals), [1, 1, 1, 1, 1, 1, 1], 'the page gets seven');
+  ok(Buffer.byteLength(data.get(env.docKey_(lee.aid, 'days'))) < 2000, 'the day log is small');
+  // nothing for a zero change
+  const snapshot = data.get(env.docKey_(lee.aid, 'days'));
+  env.dayAdd_(lee.aid, { ms: 0, meals: -3 });
+  eq(data.get(env.docKey_(lee.aid, 'days')), snapshot, 'nothing is written for nothing');
+  ok(J(env.accountExport_(lee.aid)).documents.days, 'the export carries days');
+}
+
+/* ======================================================================== 오프라인 경험치 (server side of #22) */
+{
+  const x = account('offline', 'off@example.com');
+  fresh();
+  let p = J(API.claim(x.pc, 'input', ''));
+  cache.set('l:' + x.pc.device, String(clock));
+  const exp0 = () => env.presence_(x.aid).exp;
+  // the device was offline for two hours: its first renew reports 24 hours it kept; only the real elapsed time is credited
+  later(2 * 3600000);
+  p = dev(x.pc, 'renew', p.seq, '', 24 * 3600000);
+  eq(exp0(), 120, 'two hours elapsed: 120 exp, not 1440');
+  // a second renew straight after with the same claim credits nothing more
+  later(30000);
+  p = dev(x.pc, 'renew', p.seq, '', 24 * 3600000);
+  eq(exp0(), 120, '30 s later: still 120 (the remainder is below one minute)');
+  later(30000);
+  p = dev(x.pc, 'renew', p.seq, '', 24 * 3600000);
+  eq(exp0(), 121, 'a full minute later: 121');
+  // never more than one exp a minute over any run of renews, whatever is claimed
+  const start = clock, e0 = exp0();
+  for (let i = 0; i < 40; i++) { later(7000); p = dev(x.pc, 'renew', p.seq, '', 3600000); }
+  ok(exp0() - e0 <= Math.ceil((clock - start) / 60000), 'at most one exp a minute: ' + (exp0() - e0) + ' in ' + (clock - start) / 1000 + ' s');
+  // kept time that is honest (what really was shown) is credited in full, in pieces
+  const y = account('honest', 'honest@example.com');
+  let q = J(API.claim(y.pc, 'input', '')); cache.set('l:' + y.pc.device, String(clock));
+  later(50000); q = dev(y.pc, 'renew', q.seq, '', 50000);   // this report is lost on the way (the device keeps the 50 s) ...
+  later(40000); q = dev(y.pc, 'renew', q.seq, '', 90000);   // ... and sends 90 s with the next one
+  eq(env.presence_(y.aid).exp, 1, '90 s of kept time over 90 s of real time = 1 exp and 30 s left');
+  eq(env.presence_(y.aid).expMs, 30000, 'the remainder is kept');
+}
+
+/* ======================================================================== 확률형 아이템 */
+{
+  /* the rule (게임산업진흥에 관한 법률 제33조 제2항): an item whose effect is decided by chance shows its odds */
+  const RANDOM_CALL = /random_\(|Math\.random|getRandomValues|\brandom\b\s*[:=(]/;
+  function oddsProblems(catalog, effects) {
+    const out = [];
+    for (const it of catalog.items) {
+      const fx = effects[it.id] || {};
+      const src = String(fx.check || '') + String(fx.apply || '');
+      const chance = it.random === true || RANDOM_CALL.test(src);
+      if (it.odds === undefined) { if (chance) out.push(it.id + ': decided by chance but has no odds'); continue; }
+      if (!Array.isArray(it.odds) || !it.odds.length) { out.push(it.id + ': odds is not a list'); continue; }
+      let sum = 0;
+      for (const o of it.odds) {
+        if (!o || typeof o.label !== 'string' || !o.label.trim()) out.push(it.id + ': an odds row without a label');
+        else if (!(Number(o.pct) > 0)) out.push(it.id + ': ' + o.label + ' has no probability');
+        else sum += Number(o.pct);
+      }
+      if (Math.abs(sum - 100) > 0.0001) out.push(it.id + ': the odds add up to ' + sum + ', not 100');
+    }
+    return out;
+  }
+  const CATALOG = vm.runInContext('CATALOG_', env), EFFECTS = vm.runInContext('EFFECTS_', env);
+  eq(oddsProblems(CATALOG, EFFECTS), [], 'every item decided by chance has odds that add up to 100');
+  // the checker itself catches what it must
+  const bad = { items: [{ id: 'gacha', random: true }, { id: 'gacha2' }, { id: 'ok', random: true, odds: [{ label: 'a', pct: 60 }, { label: 'b', pct: 40 }] },
+    { id: 'sum', odds: [{ label: 'a', pct: 60 }, { label: 'b', pct: 30 }] }, { id: 'lbl', odds: [{ label: '', pct: 100 }] }] };
+  const fx = { gacha2: { apply: function (aid, docs) { docs.x = random_().slice(0, 2); } } };
+  const probs = oddsProblems(bad, fx);
+  ok(probs.some(p => /^gacha: .*no odds/.test(p)), 'a random flag without odds is caught');
+  ok(probs.some(p => /^gacha2: .*no odds/.test(p)), 'a random call without odds is caught');
+  ok(probs.some(p => /^sum: .*add up to 90/.test(p)), 'odds that do not add up are caught');
+  ok(probs.some(p => /^lbl: .*label/.test(p)), 'an empty label is caught');
+  ok(!probs.some(p => /^ok:/.test(p)), 'a correct table passes');
+  // the shop view carries an item's odds, in the account's language where a row exists, else the Korean text
+  const saved = CATALOG.items.slice();
+  CATALOG.items.push({ id: 'box', name: '상자', price: 10, kind: 'instant', on: false, soon: '준비 중', desc: '무작위', random: true,
+    odds: [{ label: '흔함', pct: 90 }, { label: '귀함', pct: 10 }] });
+  const shop = J(API.shop(kim.pc));
+  const box = shop.items.find(i => i.id === 'box');
+  eq(box.odds, [{ label: '흔함', pct: 90 }, { label: '귀함', pct: 10 }], 'the shop view carries the odds');
+  ok(shop.items.filter(i => i.id !== 'box').every(i => i.odds === undefined), 'items without chance carry no odds');
+  CATALOG.items.length = 0; saved.forEach(i => CATALOG.items.push(i));
+}
+
+console.log('notes test: ' + checks + ' checks passed');

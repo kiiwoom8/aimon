@@ -82,14 +82,15 @@ function doGet(e) {
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
 
-var PUBLIC_ = { hello: 1, loginStart: 1, loginDone: 1, loginPoll: 1, grant: 1,   // grant: signed with the secret
+var PUBLIC_ = { hello: 1, loginStart: 1, loginDone: 1, loginPoll: 1, grant: 1, plusGrant: 1,   // grant: signed with the secret
                 backupDump: 1, backupRestore: 1, opsStatus: 1, socialSync: 1 };   // signed with BACKUP_SECRET (Ops.js): the VM's backups
 var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim: 1, send: 1, renew: 1, presence: 1,
                 release: 1, summon: 1, webCode: 1, shop: 1, buy: 1, allocate: 1,
                 aimons: 1, select: 1, name: 1, adminSet: 1, adminAdd: 1, report: 1, feed: 1, battle: 1,
                 tourDone: 1, achvSeen: 1, achvPending: 1,
                 socialInbox: 1, socialWave: 1, socialAck: 1,
-                parcelSend: 1, parcelReady: 1, parcelCancel: 1, parcelInbox: 1, parcelGet: 1, parcelGot: 1 };
+                parcelSend: 1, parcelReady: 1, parcelCancel: 1, parcelInbox: 1, parcelGet: 1, parcelGot: 1,
+                notes: 1, noteAdd: 1, noteSet: 1, noteDel: 1 };
 var UNSIGNED_OK_ = { whoami: 1, forget: 1 };   // a device of an account without a Google address may only do these
 var GONE_ = { register: 1, pairJoin: 1, pairCode: 1 };
 
@@ -401,6 +402,9 @@ function presenceWrite_(me, change) {
     if (doc.owner === me.device) doc.ownAt = now;   // the holder itself took or kept her: it may show her now
     write_(docKey_(me.account, 'presence'), doc);
     bump_(me.account);
+    // 오늘의 기록 (Notes.js): the lit time and exp this change credited, from the difference of the two documents
+    var gotMs = ((Number(doc.exp) || 0) - (Number(cur.exp) || 0)) * A.EXP_MS + (Number(doc.expMs) || 0) - (Number(cur.expMs) || 0);
+    if (gotMs > 0) dayAdd_(me.account, { ms: gotMs, exp: (Number(doc.exp) || 0) - (Number(cur.exp) || 0) });
     return presenceOut_(doc, now);
   });
 }
@@ -442,6 +446,15 @@ var API_ = {
   parcelInbox: function (me) { return parcelInbox_(me); },
   parcelGet: function (me, id) { return parcelGet_(me, id); },
   parcelGot: function (me, id) { return parcelGot_(me, id); },
+
+  /* ---- 메모 (Notes.js): the account's notes; every change names a request id ---- */
+  notes: function (me) { return notesView_(me.account); },
+  noteAdd: function (me, req, text, due) { return noteDo_(me.account, me.device, req, 'add', { text: text, due: due }); },
+  noteSet: function (me, req, id, patch) { patch = patch && typeof patch === 'object' ? patch : {}; patch.id = id; return noteDo_(me.account, me.device, req, 'set', patch); },
+  noteDel: function (me, req, id) { return noteDo_(me.account, me.device, req, 'del', { id: id }); },
+
+  /* ---- 아이몬 플러스 (Plus.js): time granted by the owner, signed like `grant` ---- */
+  plusGrant: function (me, email, days, note, ts, sig) { return plusGrant_(email, days, note, ts, sig); },
 
   /* ---- Google sign-in: loginStart -> the device opens `url` in a browser -> the sign-in page (running as the
      Google user) signs the address -> loginDone -> the device's loginPoll gets its key for that Google account ---- */
@@ -551,7 +564,7 @@ var API_ = {
         return { stored: false, seq: cur ? cur.seq : 0, value: cur ? cur.value : null, at: cur ? cur.at : 0, by: cur ? cur.by : null };
       var val = JSON.parse(text);
       if (path === 'slots') {   // a build from before 30 slots writes 1-9 only: it must not wipe 10-30
-        val = slotsKeep_(cur, val);
+        val = slotsKeepHigh_(cur, slotsKeep_(cur, val), limits_(me.account).slots);
         if (JSON.stringify(val).length > A.DOC_MAX) throw new Error('invalid_argument: a document is at most 8,000 characters');
       }
       if (path === 'pet') val = petKeep_(cur, val);   // a PC from before a key was added writes the document without it: the stored value stays
@@ -743,7 +756,8 @@ var API_ = {
  * refuses wallet, ledger, inventory and catalog, and stats change only through allocate and the shop. */
 
 /* achv, tour and inbox belonged to the removed achievements, tour and friends (2026-12-04): no client writes them */
-var SERVER_DOCS_ = { wallet: 1, ledger: 1, inventory: 1, catalog: 1, aimons: 1, reports: 1, achv: 1, tour: 1, social: 1, inbox: 1, parcels: 1 };
+var SERVER_DOCS_ = { wallet: 1, ledger: 1, inventory: 1, catalog: 1, aimons: 1, reports: 1, achv: 1, tour: 1, social: 1, inbox: 1, parcels: 1,
+                     notes: 1, days: 1, plus: 1 };   // notes: noteAdd / noteSet / noteDel (Notes.js); days and plus: the server only
 
 /* The Aimons a player owns (docs/SPECIES.md 3, 4.1): a starter Nyamo for every account plus pets bought as eggs in the
    shop, and the admin's own additions. Data lives in assets/species/<line>/species.json; this table is only the
@@ -778,6 +792,12 @@ var CATALOG_ = {
       desc: '배틀에서 진화한 모습(3단계 이상)을 24시간 동안 화면에 보여 줘요.', soon: '배틀이 열리면 판매해요' }
   ]
 };
+
+/* 확률형 아이템 (Korean law: 게임산업진흥에 관한 법률 제33조 제2항, 시행령 제19조의2, in force 2024-03-22): every paid item whose
+   kind or effect is decided by chance must show the probability of each outcome. An item like that carries `odds`, a list of
+   {label, pct} whose pct add up to 100; the shop page shows it as a table under the item (docs/SERVER.md "Shop"). No item is
+   random today (an egg's line is fixed). tools/notes_test.mjs fails when an item with a random effect (a `random: true` flag, or
+   a random call in its check or apply) has no odds, or odds that do not add up. */
 
 /* what an item checks (a reason it cannot be bought now, or '') and does (documents to write). An instant item applies
    at purchase; an egg (kind 'egg') adds a new pet in the `aimons` document and makes it active. */
@@ -853,6 +873,7 @@ function catalogLocal_() {
     it.name = Tor_('shop.' + it.id + '.name', it.name);
     it.desc = Tor_('shop.' + it.id + '.desc', it.desc);
     if (it.soon) it.soon = Tor_('shop.' + it.id + '.soon', it.soon);
+    if (it.odds) it.odds = it.odds.map(function (o, i) { return { label: Tor_('shop.' + it.id + '.odds.' + i, o.label), pct: o.pct }; });
   });
   return c;
 }
@@ -972,6 +993,8 @@ function petView_(p, presExp, now) {
   o.canFeedAt = (Number(p.fedAt) || 0) + AimonBattle.DEGEN.MEAL_GAP_MS;
   o.meals = Number(p.meals) || 0;
   if (p.fixed) o.fixed = p.fixed;
+  var sp = SPECIES_[p.line];
+  if (sp && sp.credit) o.credit = String(sp.credit);   // species.json `credit`: the nickname of the player whose idea it was
   return o;
 }
 
@@ -1386,6 +1409,22 @@ function slotsKeep_(cur, val) {
   return out;
 }
 
+/* Plus (Plus.js) lets the web page fill slots 31-60. The PCs and phones know 1-30 only: their `put` of the document leaves
+   the stored 31-60 alone (a writer with `v: 4` would know them), and a key above what the account's limit allows is dropped.
+   Slots kept from before a lapse of Plus stay stored; only the page's editor is limited. */
+function slotsKeepHigh_(cur, val, max) {
+  if (!val || typeof val !== 'object' || Array.isArray(val)) return val;
+  var curv = cur && cur.value && typeof cur.value === 'object' ? cur.value : null;
+  var old = curv && curv.slots && typeof curv.slots === 'object' ? curv.slots : {}, slots = val.slots && typeof val.slots === 'object' && !Array.isArray(val.slots) ? val.slots : null;
+  if (!slots) return val;
+  var out = {}, k;
+  Object.keys(val).forEach(function (x) { out[x] = val[x]; });
+  out.slots = {};
+  Object.keys(slots).forEach(function (x) { if (!(Number(x) > 30 && (Number(val.v) < 4 || !(Number(x) <= max)))) out.slots[x] = slots[x]; });
+  if (!(Number(val.v) >= 4)) for (k = 31; k <= 60; k++) if (typeof old[String(k)] === 'string' && old[String(k)]) out.slots[String(k)] = old[String(k)];
+  return out;
+}
+
 /* "label | target" for slot `n` as the PCs and phones read it, or an invalid_argument error; '' = empty */
 function slotLine_(n, raw) {
   if (raw === null || raw === undefined || raw === '') return '';
@@ -1412,7 +1451,7 @@ function metaClean_(meta, slots) {
   var out = {};
   if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return out;
   Object.keys(meta).forEach(function (k) {
-    if (!/^([1-9]|[12][0-9]|30)$/.test(k) || !slots[k]) return;
+    if (!/^[1-9][0-9]?$/.test(k) || Number(k) > 60 || !slots[k]) return;
     var m = meta[k], pin = Array.isArray(m) && (m[0] === 1 || m[0] === true || m[0] === '1') ? 1 : 0;
     var uses = Array.isArray(m) ? Math.max(0, Math.min(9999, Math.floor(Number(m[1])) || 0)) : 0;
     if (pin || uses) out[k] = [pin, uses];
@@ -1421,12 +1460,13 @@ function metaClean_(meta, slots) {
 }
 
 /* a clean `slots` map from the page's {"1": "label | target"} (or a whole document value with a `slots` map) */
-function slotsClean_(value) {
+function slotsClean_(value, max) {
+  max = max || A.SLOTS_MAX;
   var map = value && typeof value === 'object' && value.slots && typeof value.slots === 'object' ? value.slots : value;
   if (!map || typeof map !== 'object' || Array.isArray(map)) throw new Error('invalid_argument: 바로가기 목록이 올바르지 않아요');
   var out = {};
   Object.keys(map).forEach(function (k) {
-    if (!/^([1-9]|[12][0-9]|30)$/.test(k)) throw new Error('invalid_argument: 바로가기는 1~' + A.SLOTS_MAX + '번까지예요');
+    if (!/^[1-9][0-9]?$/.test(k) || Number(k) > max) throw new Error('invalid_argument: 바로가기는 1~' + max + '번까지예요');
     var line = slotLine_(k, map[k]);
     if (line) out[k] = line;
   });
@@ -1583,6 +1623,9 @@ function status_(aid) {
     modules: modules_(aid),
     petSettings: petSettings_(aid),
     slotsSeq: slotsSeq_(aid),
+    notesSeq: notesView_(aid).seq,
+    plus: plusView_(aid),
+    days: daysView_(aid),
     reports: reportsState_(aid),
     aimon: activePet_(aid),
     devices: devices
@@ -1626,6 +1669,7 @@ var WEB_ = {
   ideaDelete: function (token, a) { return ideaDelete_(webSession_(token).a, a[0]); },
   ideaAdmin: function (token) { return ideaAdmin_(webSession_(token).a); },
   ideaReview: function (token, a) { return ideaReview_(webSession_(token).a, a[0], a[1], a[2]); },
+  ideaMonth: function (token, a) { return ideaMonth_(webSession_(token).a, a[0]); },
 
   communityList: function (token) { return communityView_(communityIdentity_(token)); },
   communityPublish: function (token, a) { return communityPublish_(communityIdentity_(token), a[0]); },
@@ -1766,7 +1810,7 @@ var WEB_ = {
   /* writes the whole list: a = [slots map {"1": "label | target", ...}, baseSeq]. Only when nobody wrote the document
      since baseSeq (else stored: false and the current document, like put); every device hears it through `wait`. */
   setSlots: function (token, a) {
-    var s = webSession_(token), slots = slotsClean_(a[0]), base = a[1];
+    var s = webSession_(token), max = limits_(s.a).slots, slots = slotsClean_(a[0], max), base = a[1];
     var value = { slots: slots, updated: Date.now(), by: 'web', v: 3 };
     if (a[2] !== undefined && a[2] !== null) {
       var meta = metaClean_(a[2], slots);
@@ -1786,6 +1830,13 @@ var WEB_ = {
       return { stored: true, seq: n, value: value };
     });
   },
+
+  /* 메모 (Notes.js) and 아이몬 플러스 (Plus.js) */
+  notes: function (token) { return notesView_(webSession_(token).a); },
+  noteAdd: function (token, a) { return noteDo_(webSession_(token).a, 'web', a[0], 'add', { text: a[1], due: a[2] }); },
+  noteSet: function (token, a) { var p = a[2] && typeof a[2] === 'object' ? a[2] : {}; p.id = a[1]; return noteDo_(webSession_(token).a, 'web', a[0], 'set', p); },
+  noteDel: function (token, a) { return noteDo_(webSession_(token).a, 'web', a[0], 'del', { id: a[1] }); },
+  adminPlus: function (token, a) { return adminPlus_(webSession_(token).a, a[0], a[1]); },
 
   /* runs item `id` of a device's published menu on that device (it long-polls and finds c-<device>) */
   command: function (token, a) {
