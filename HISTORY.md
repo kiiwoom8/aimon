@@ -4306,6 +4306,14 @@ After the cutover both would have answered only `moved:`. Fix: both use `A.API_U
 (1.0.1) no longer asks for the `script.google.com` and `script.googleusercontent.com` hosts, and `tools/api_cutover.py
 cutover` refuses while any client source of the checkout still holds the Apps Script address (`stale_clients`).
 
+**The cutover** ran once CI had published the fixed extension (1.0.1) and Mac zips. `api_cutover.py cutover` froze Apps
+Script, dumped 128 properties (7 accounts), loaded them into the VM store with the same key count and digest, and switched
+the VM to `local`; the dump is kept in `~/.config/aimon/` on DESKTOP-R80NV8P. After it: Apps Script answers `moved:`,
+`/api/ping` says `local`, the live `server_test.py` passed through the VM (0 failures), and a manual run of the VM's
+backup wrote both the account dump and the store archive. The PC and the phone show online again (the load clears
+the online marks) and hold long polls on the VM. The second laptop (BOOK-EMQEHUPDHA, offline for 11 hours) gets
+`moved:` until its hourly update check installs release 271 or later.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4575,7 +4583,8 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 227 | This commit | 12-04 | Aimon | Porong's partner ships (31 clips, 1,698 images); batch sheet tools (`aimon_sheet_jobs.py`, `aimon_image_inbox.py`); egg and baby designs and plans for both lines | Kim: "here are new aimons. implement them" |
 | 227 | This commit | 12-04 | Aimon | The 30 service ideas: the API on the VM (proxy / local, cutover tool), relay update push and staged rollout, a 5 MB APK, crash-free table, PC <-> phone modules, notes, tips, daily record, idea of the month, offline exp, odds guard, Plus plumbing, pet awareness and themes, /welcome, the browser extension, macOS | Kim: "implement them all" |
 | 228 | This commit | 12-04 | Aimon | Cogi's partner ships (30 clips, 1,646 images); redraw notes for the held-back clips of both partners in their plans; Cogi's egg and baby designs and plans | Kim: "here are new aimons. implement them" |
-| 229 | This commit | 12-04 | Aimon | The extension and the Mac app call the VM's `/api` (`A.API_URL`), the extension's Apps Script host permissions dropped (1.0.1); `api_cutover.py cutover` refuses while a client source still holds the Apps Script address | Kim: "Yes, after update" (the API cutover) |
+| 229 | 6754395 | 12-04 | Aimon | The extension and the Mac app call the VM's `/api` (`A.API_URL`), the extension's Apps Script host permissions dropped (1.0.1); `api_cutover.py cutover` refuses while a client source still holds the Apps Script address | Kim: "Yes, after update" (the API cutover) |
+| 230 | This commit | 12-04 | Aimon | API cutover: the data moved from Apps Script to the VM store (128 properties, 7 accounts), the VM in `local` mode, Apps Script frozen; docs say so | Kim: "Yes, after update" |
 
 ## 5. Lessons learned: rules not to break
 

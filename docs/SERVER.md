@@ -12,7 +12,8 @@ no machine to run.
 - Address (one deployment, moved to each new version, so clients never change):
   `https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec`.
   **The clients' address is the VM's `https://aimon-132-145-120-208.sslip.io/api`** (section "The API on the VM"): the same calls,
-  answered by the same files; the Apps Script address is the VM's upstream until the cutover, and answers `moved:` after it.
+  answered by the same files, and the data is in the VM's store since the cutover of 2026-12-04. The Apps Script address is frozen:
+  it answers `moved:` to every call but `?hello=1` and the signed operations calls (section "Frozen server").
 - Access: anyone, anonymous (the owner approved making it public on 2026-11-30); every call except `hello` and the
   sign-in calls needs a device key of a Google-signed account (a key of an older unsigned account may only call
   `whoami` and `forget`, and signs in to keep its pet). It runs as the owner, uses only Script Properties, the script
@@ -943,7 +944,9 @@ Google sign-in page stays an Apps Script project (`LOGIN_URL`), so the clients s
   - `proxy` (the first deploy): every request goes unchanged (same body, `text/plain`) to the Apps Script address, its 302 followed
     like the clients do, the answer returned (upstream trouble: HTTP 502 with `{"ok":false,"error":"internal: ..."}`). Clients can
     move to the VM address before any data moves.
-  - `local`: served from the store. The store is empty until the cutover loads it.
+  - `local`: served from the store. The store is empty until the cutover loads it. **The live mode since the cutover of
+    2026-12-04**: a server change reaches the clients through `deploy_web.sh` (which `deploy_server.sh` runs), since Apps Script is
+    frozen.
   The mode file is written only by the signed `apiMode` call (below), never by a deploy (`deploy_web.sh` makes it `proxy` once).
 - **Answers.** `POST /api` takes the body of Apps Script's `doPost` and answers its text (`application/json`, CORS `*`; the sign-in
   page posts from `script.google.com`); `GET /api?hello=1` and `?ln=` (the sign-in page's fallback link) as `doGet`; any other GET

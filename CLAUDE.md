@@ -61,7 +61,9 @@ Rules that past bugs keep coming back to:
   It shows only the options of the device it runs on (`PHONE`; Kim 2026-12-03). App icons (launcher, `vim.ico`, web)
   come from the ChatGPT picture `assets/icon/aimon-icon.png` through `tools/aimon_icons.py` (`make icon`).
 - The API is on the VM since 2026-12-04 (`web/api/aimon-api.mjs` runs `server/*.js` over a durable store; `proxy` mode forwards to Apps
-  Script, `local` serves the store; docs/SERVER.md "The API on the VM"): clients use `https://aimon-132-145-120-208.sslip.io/api`, only the
+  Script, `local` serves the store; docs/SERVER.md "The API on the VM"). It is `local` since the cutover of 2026-12-04: the data lives on
+  the VM and Apps Script is frozen (`moved:`), so server code goes live through `deploy_web.sh` (run by `deploy_server.sh`). Every client
+  (PC, phone, extension, Mac, web page) uses `https://aimon-132-145-120-208.sslip.io/api`, only the
   Google sign-in page stays on Apps Script. Server code stays Apps Script style and sleep-free in its waits; `tools/api_cutover.py`
   moves the data and back; `node tools/api_vm_test.mjs` is part of the release tests.
 - Push = live on both platforms: the phone and the PC update themselves from the release (`update.c` hourly, the phone
