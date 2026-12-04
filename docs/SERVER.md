@@ -224,6 +224,7 @@ Let's Encrypt that Caddy renews itself. No Google banner, no Apps Script frame, 
 - **VM setup** (once, idempotent): `web/vm_setup.sh web/Caddyfile` on the VM (Caddy, iptables 80/443 saved with
   `netfilter-persistent`, `/var/www/aimon` owned by `ubuntu`). The VCN's default security list needs an ingress rule
   TCP 80,443 from 0.0.0.0/0 (OCI console; it allowed only 22 before).
+- **Other sites on the VM:** `web/Caddyfile` ends with `import /etc/caddy/sites/*.caddy`; another project puts its own site block there (kiiwoom8/z: `z-132-145-120-208.sslip.io`, its `tools/deploy_vm.sh`), so a deploy of this Caddyfile keeps it.
 - **Risks:** the name is the VM's ephemeral public IP through sslip.io: if the instance is stopped and gets a new IP, or
   sslip.io is down, the page is unreachable. A new IP means a new name in `web/Caddyfile`, `server/Code.js`
   `A.WEB_PAGE`, `server-login/Code.js` `AIMON_PAGE`, `common.h` `AIMON_WEB_PAGE` and `AIMON_WEB_HOST` (the relay), `strings.xml` `web_url` and

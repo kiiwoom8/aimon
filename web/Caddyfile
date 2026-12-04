@@ -71,3 +71,7 @@ aimon-132-145-120-208.sslip.io {
 	@assets not path / /index.html /status.html /status.json /welcome /welcome/ /welcome/en.html /welcome/ja.html /api /api/* /relay/* /agenda/* /social/* /parcel/*
 	header @assets Cache-Control "public, max-age=86400"
 }
+
+# other sites on this VM, one file each (kiiwoom8/z: vm/Caddyfile.z -> /etc/caddy/sites/z.caddy, installed by its
+# tools/deploy_vm.sh). A glob that matches no file is only a warning.
+import /etc/caddy/sites/*.caddy
