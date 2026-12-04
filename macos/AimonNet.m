@@ -157,7 +157,10 @@ static BOOL Printable(NSString *s)
     NSString *w = nil;
     id start = [self call:@"loginStart" args:@[@"pc", [name stringByAppendingString:@" (Mac)"]] timeout:30 why:&w];
     NSString *nonce = [start isKindOfClass:[NSDictionary class]] ? start[@"nonce"] : nil, *url = [start isKindOfClass:[NSDictionary class]] ? start[@"url"] : nil;
-    if (!nonce || !url || ![url hasPrefix:@"https://script.google.com/"] || !Printable(nonce)) {
+    // the VM's login.html once the server has a Google client id (2026-12-05), else the Apps Script page
+    BOOL page = [url isKindOfClass:[NSString class]] && ([url hasPrefix:[kAimonWebPage stringByAppendingString:@"login.html?"]] ||
+                                                         [url hasPrefix:@"https://script.google.com/"]);
+    if (!nonce || !page || !Printable(nonce)) {
         if (why) *why = w ?: @"bad answer";
         return NO;
     }

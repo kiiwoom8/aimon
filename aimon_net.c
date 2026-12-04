@@ -381,7 +381,10 @@ static DWORD WINAPI login_worker(LPVOID param)
     aimon_buf_str(&body, "}");
     resp = body.failed ? NULL : aimon_post(body.p, r->why, sizeof(r->why));
     if (resp && aimon_ok(resp, r->why, sizeof(r->why)) && jget(resp, "nonce", nonce, sizeof(nonce)) &&
-        jget(resp, "url", url, sizeof(url)) && strncmp(url, "https://script.google.com/", 26) == 0 && printable(nonce) &&
+        // the sign-in page: the VM's login.html once the server has a Google client id (2026-12-05), else Apps Script's
+        jget(resp, "url", url, sizeof(url)) && printable(nonce) &&
+        (strncmp(url, AIMON_WEB_PAGE "login.html?", sizeof(AIMON_WEB_PAGE "login.html?") - 1) == 0 ||
+         strncmp(url, "https://script.google.com/", 26) == 0) &&
         MultiByteToWideChar(CP_UTF8, 0, url, -1, wurl, 1024) > 0) {
         HRESULT co = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         opened = (INT_PTR)ShellExecuteW(NULL, L"open", wurl, NULL, NULL, SW_SHOWNORMAL) > 32;

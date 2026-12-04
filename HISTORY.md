@@ -4684,6 +4684,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 234 | This commit | 12-05 | Aimon | No colour tint on the pet: the night tint removed on the PC and the phone; the `night` switch (밤에는 졸려요) keeps only the yawns after midnight | Kim: "aimons got yellowish from the screen both on mobile and pc. fix this" |
 | 235 | This commit | 12-05 | Aimon | Android CI: the instrumented tests run once more only when Android killed the app for a dying Play services process (its self-restart about 2 min after the snapshot boots); the tint fix's APK was held twice by it | Kim: "aimons got yellowish ... fix this" (the phone build) |
 | 236 | This commit | 12-05 | Aimon | Phone: the web page no longer reloads when a keyboard or navigation device changes (`MainActivity` handles `keyboard` and `navigation` itself), and a page call queued as the activity goes (로그인, load, update check) no longer crashes on the shut-down executors | The Android CI's PairingTest crash (the tint fix's APK) |
+| 237 | This commit | 12-05 | Aimon | Device sign-in (연결) on the PC, the phone and the Mac accepts the VM's `login.html`: since `A.GOOGLE_CLIENT_ID` was set every client refused `loginStart`'s new page ("invalid sign-in page" / "bad answer") | Found by the Android CI's PairingTest while shipping the tint fix |
 ## 5. Lessons learned: rules not to break
 
 ### Keyboard hook and input
@@ -5717,6 +5718,13 @@ last ten are all `worktree-agent-*` into `element-hints`.
   Android relaunched `MainActivity` (it did not handle `keyboard` / `navigation`), and the test's 로그인 reached the old
   activity's shut-down executor (`RejectedExecutionException`). Both were real app faults a phone could hit (a Bluetooth
   keyboard reloading the page; a tap during a relaunch crashing): fix the app, not the test.
+
+- **A server change to what clients receive runs the clients' checks too.** Setting `A.GOOGLE_CLIENT_ID` changed
+  `loginStart`'s `url` from Apps Script to the VM's `login.html`, but the PC (`aimon_net.c`), the phone (`Account.java`)
+  and the Mac (`AimonNet.m`) only opened `https://script.google.com/` pages, so every device sign-in failed while the
+  web page's own sign-in worked. Only server files changed, so no client CI ran; the next phone push's PairingTest
+  found it. Grep the clients for the old value before changing an answer they validate, and say "not checked" until a
+  client's sign-in ran.
 
 ## 6. Behaviour changed on purpose: do not revert
 

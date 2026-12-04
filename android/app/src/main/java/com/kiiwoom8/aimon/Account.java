@@ -51,7 +51,9 @@ final class Account {
         Id id = new Id(prefs(c).getString("key", ""), device(c));
         JSONObject start = request(c, id, "loginStart", new JSONArray().put("android").put(name(c)), 30000);
         String nonce = start.getString("nonce"), url = start.getString("url");
-        if (!url.startsWith("https://script.google.com/")) throw new IOException("invalid sign-in page");
+        // the VM's login.html once the server has a Google client id (2026-12-05), else the Apps Script page
+        if (!url.startsWith(c.getString(R.string.web_url) + "login.html?") && !url.startsWith("https://script.google.com/"))
+            throw new IOException("invalid sign-in page");
         open.accept(url);
         long end = System.currentTimeMillis() + 15 * 60000;
         while (System.currentTimeMillis() < end) {
