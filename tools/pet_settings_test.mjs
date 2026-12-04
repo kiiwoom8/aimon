@@ -125,6 +125,18 @@ eq([m.vim, m.calendar, m.calendar_lead, m.weather, m.weather_city, m.weather_lin
 env.API_.put(me, 'modules', { vim: 1, calendar: 0, weather_line: 1, by: 'PC' });
 m = web('status').modules;
 eq([m.vim, m.calendar, m.calendar_lead, m.weather_city, m.weather_line], [1, 0, 30, 'Busan', 1], 'a new PC could not switch calendar off');
+// 바로가기 추천 (PC only, default on): the web page switches it, a PC from before it existed cannot wipe it
+eq(m.shortcut_tips, 1, 'shortcut_tips defaults to on');
+m = web('setModules', { shortcut_tips: 0 }).modules;
+eq(m.shortcut_tips, 0, 'setModules shortcut_tips');
+env.API_.put(me, 'modules', { vim: 1, calendar: 0, weather_line: 1, by: 'PC' });
+eq(web('status').modules.shortcut_tips, 0, 'an old PC wiped shortcut_tips');
+env.API_.put(me, 'modules', { vim: 1, calendar: 0, weather_line: 1, shortcut_tips: 1, by: 'PC' });
+eq(web('status').modules.shortcut_tips, 1, 'a new PC switches it on');
+{
+  const r = page('setModules', { shortcut_tips: 'maybe' });
+  ok(!r.ok && /bad value/.test(r.error), 'a bad shortcut_tips value is refused');
+}
 
 // the bubble's look (2026-12-04): sound 0/1, accent 0-5, tsize 0-2, shared by every device
 s = web('setPet', { sound: 1, accent: 3, tsize: 2 });

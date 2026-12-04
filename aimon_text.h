@@ -232,6 +232,22 @@ typedef enum {
     T_PC_MANY,
     T_PC_FROM,
     T_PC_SHOW,
+    T_MOD_TIPS,
+    T_B_NOTE,
+    T_NOTE_TITLE,
+    T_NOTE_TEXT_LABEL,
+    T_NOTE_TIME_LABEL,
+    T_NOTE_ADD,
+    T_NOTE_BAD_TIME,
+    T_NOTE_ADDED,
+    T_NOTE_FAIL,
+    T_NOTE_DONE,
+    T_TIP_ASK,
+    T_TIP_DAYS,
+    T_TIP_ADD,
+    T_TIP_NO,
+    T_TIP_ADDED,
+    T_TIP_FULL,
     T__COUNT
 } TextId;
 

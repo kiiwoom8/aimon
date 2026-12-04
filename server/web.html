@@ -603,7 +603,7 @@
         </section>
         <section class="card" id="plusCard" hidden>
           <div class="card-head"><h2>아이몬 플러스</h2><span class="chip" id="plusChip"></span></div>
-          <div class="set-row"><span class="ms" style="color:var(--ink-2)">workspace_premium</span><div class="grow"><b id="plusState"></b><div class="mute" id="plusList"></div>
+          <div class="set-row"><span class="ms" style="color:var(--ink-2)">upgrade</span><div class="grow"><b id="plusState"></b><div class="mute" id="plusList"></div>
             <div class="mute" id="plusSoon">구매는 아직 열지 않았어요.</div></div></div>
           <div id="plusAdmin" class="admin" hidden>
             <form class="row" id="plusAdminForm" autocomplete="off" style="flex-wrap:wrap">
@@ -1492,13 +1492,14 @@ var MODS = [
   { k: 'record', name: '화면 녹화', icon: 'videocam', desc: '화면, 창 하나, 아이몬만 골라 MP4로 녹화 (소리 포함)',
     phone: '말풍선의 화면 녹화: 화면 전체나 아이몬만 골라 MP4로 녹화 (소리 포함)' },
   { k: 'calendar', name: '일정 알림', icon: 'event', desc: '구글 캘린더의 다음 일정을 시작하기 조금 전에 아이몬이 카드로 알려줘요. 켤 때 캘린더 읽기 권한만 물어봐요' },
-  { k: 'weather', name: '날씨 기분', icon: 'partly_cloudy_day', desc: '내가 적은 도시의 날씨에 따라 아이몬의 기분이 달라져요. 도시 이름은 날씨 서비스(Open-Meteo)로 보내져요' }
+  { k: 'weather', name: '날씨 기분', icon: 'partly_cloudy_day', desc: '내가 적은 도시의 날씨에 따라 아이몬의 기분이 달라져요. 도시 이름은 날씨 서비스(Open-Meteo)로 보내져요' },
+  { k: 'shortcut_tips', name: '바로가기 추천', icon: 'lightbulb', pc: true, desc: '최근 7일 중 5일 쓴 앱(Slack, Spotify, Claude처럼 웹 주소가 있는 앱)을 바로가기에 넣을지 일주일에 한 번까지 물어봐요. 어떤 앱을 썼는지는 이 PC에만 남아요' }
 ];
 var MODES = { ask: '매번 묻기', screen: '화면 (포인터가 있는 모니터)', window: '앞에 있는 창', aimon: '아이몬만 (초록 배경)' };
 var PHONE_MODES = { ask: '매번 묻기', screen: '화면 전체', aimon: '아이몬만 (초록 배경)' };   // the phone has no windows
 var mods = null, keyWait = false;
 var modLabels = {vim:'Vim 사용', lock:'키보드 잠금 사용', record:'화면 녹화 사용', record_audio:'기기 소리 녹음', record_cursor:'포인터 녹화',
-  calendar:'일정 알림 사용', weather:'날씨 기분 사용', weather_line:'말풍선에 날씨 표시'};
+  calendar:'일정 알림 사용', weather:'날씨 기분 사용', weather_line:'말풍선에 날씨 표시', shortcut_tips:'바로가기 추천 사용'};
 function onoff(k, on, dis) {
   return '<label class="sw"><input type="checkbox" aria-label="' + modLabels[k] + '" data-mod="' + k + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + '><span></span></label>';
 }

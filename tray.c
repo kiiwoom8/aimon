@@ -57,6 +57,7 @@ static const WCHAR HELP_TITLE[] =
 #define IDM_MOD_LOCK   1036   // 모듈: the keyboard lock module on / off ([modules] lock)
 #define IDM_MOD_CAL    1037   // 모듈: 일정 알림 on / off ([modules] calendar; Google Calendar is connected on the web page)
 #define IDM_MOD_WEATHER 1038  // 모듈: 날씨 기분 on / off ([modules] weather; the city is typed on the web page)
+#define IDM_MOD_TIPS   1039   // 모듈: 바로가기 추천 on / off ([modules] shortcut_tips; aimon_notes.c)
 #define IDM_SIZE_1     1031   // 크기: [secretary] size 1 (아주 작게) ... IDM_SIZE_1 + 4 = size 5 (아주 크게)
 
 #define HELP_MAX_ROWS  69
@@ -789,6 +790,7 @@ static void append_module_menu(HMENU menu)
     append_item(sub, IDM_MOD_REC, TX(T_REC_TITLE), NULL, g_cfg.module_record != 0);
     append_item(sub, IDM_MOD_CAL, TX(T_MOD_CAL), NULL, g_cfg.module_calendar != 0);        // 일정 알림
     append_item(sub, IDM_MOD_WEATHER, TX(T_MOD_WEATHER), NULL, g_cfg.module_weather != 0);   // 날씨 기분
+    append_item(sub, IDM_MOD_TIPS, TX(T_MOD_TIPS), NULL, g_cfg.module_tips != 0);            // 바로가기 추천
     AppendMenuW(menu, MF_STRING | MF_POPUP, (UINT_PTR)sub, TX(T_MODULES));
 }
 
@@ -1159,6 +1161,9 @@ BOOL tray_on_command(WORD id)
         return TRUE;
     case IDM_MOD_WEATHER:
         toggle_module(L"weather", g_cfg.module_weather);
+        return TRUE;
+    case IDM_MOD_TIPS:
+        toggle_module(L"shortcut_tips", g_cfg.module_tips);
         return TRUE;
     case IDM_SIZE_1:
     case IDM_SIZE_1 + 1:

@@ -1481,13 +1481,15 @@ var MODULE_DEFAULTS_ = { vim: 1, lock: 1, record: 1, record_hotkey: 'Ctrl+Alt+R'
   record_fps: 30, record_cursor: 1,
   /* 일정 알림 and 날씨 기분 (web/agenda.py serves their data; off until switched on): calendar_lead = minutes before an
      event, weather_city = the city the user typed (no automatic location), weather_line = the weather in the bubble's header */
-  calendar: 0, calendar_lead: 10, weather: 0, weather_city: '', weather_line: 1 };
+  calendar: 0, calendar_lead: 10, weather: 0, weather_city: '', weather_line: 1,
+  /* 바로가기 추천 (PC only, aimon_notes.c; default on): a card, at most one a week, offers a shortcut for an app used on 5 of the last 7 days */
+  shortcut_tips: 1 };
 var RECORD_MODES_ = { ask: 1, screen: 1, window: 1, aimon: 1 };
 
 /* a clean value for module key k, or an invalid_argument error */
 function moduleValue_(k, v) {
   if (k === 'vim' || k === 'lock' || k === 'record' || k === 'record_audio' || k === 'record_cursor' || k === 'calendar' ||
-      k === 'weather' || k === 'weather_line') {
+      k === 'weather' || k === 'weather_line' || k === 'shortcut_tips') {
     if (v === true || v === 1 || v === '1') return 1;
     if (v === false || v === 0 || v === '0') return 0;
   } else if (k === 'record_fps') {
@@ -1520,7 +1522,7 @@ function moduleValue_(k, v) {
 function modulesKeep_(cur, val) {
   var old = (cur && cur.value && typeof cur.value === 'object') ? cur.value : {};
   if (!val || typeof val !== 'object' || Array.isArray(val)) return val;
-  ['calendar', 'calendar_lead', 'weather', 'weather_line'].forEach(function (k) {
+  ['calendar', 'calendar_lead', 'weather', 'weather_line', 'shortcut_tips'].forEach(function (k) {
     if (val[k] === undefined && old[k] !== undefined) val[k] = old[k];
   });
   if (old.weather_city !== undefined) val.weather_city = old.weather_city; else delete val.weather_city;

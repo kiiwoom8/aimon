@@ -2,6 +2,7 @@
     <string name="app_name">アイモン</string>
     <string name="share_name">アイモンのショートカットに追加</string>
     <string name="parcel_name">アイモンで送る</string>
+    <string name="note_name">アイモンのメモ</string>
     <string name="summon_name">アイモンを呼び出す</string>
     <string name="home_widget_description">アイモン: タップでこのスマホに呼び出す</string>
     <string name="home_widget_summon">このスマホに呼び出す</string>

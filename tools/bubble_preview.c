@@ -151,10 +151,23 @@ static void note_shot(const WCHAR *folder, const WCHAR *name, BOOL dark, int kin
         lstrcpynW(note_title, L"여행 사진 모음 아주 긴 이름의 파일.zip", 128);
         lstrcpynW(note_sub, L"폰 Pixel 8에서", 64);
         lstrcpynW(note_button, L"폴더에서 보기", 16);
+    } else if (kind == SECRETARY_CARD_NOTE) {   // aimon_notes.c: a note whose time came
+        lstrcpynW(note_when, TX(T_NOTE_TITLE), 24);
+        lstrcpynW(note_title, L"우유 사기", 128);
+        lstrcpynW(note_sub, L"15:30", 64);
+        lstrcpynW(note_button, TX(T_NOTE_DONE), 16);
+        note_close[0] = 0;
+    } else if (kind == SECRETARY_CARD_TIP) {    // aimon_notes.c: 바로가기 추천
+        lstrcpynW(note_when, TX(T_MOD_TIPS), 24);
+        _snwprintf(note_title, 128, TX(T_TIP_ASK), L"Slack");
+        _snwprintf(note_sub, 64, TX(T_TIP_DAYS), 5);
+        lstrcpynW(note_button, TX(T_TIP_ADD), 16);
+        lstrcpynW(note_close, TX(T_TIP_NO), 16);
     } else {
         lstrcpynW(note_when, L"10분 뒤", 24);
         lstrcpynW(note_title, L"팀 회의", 128);
         note_button[0] = 0;
+        note_close[0] = 0;
     }
     note_left = TRUE;
     pet_at.x = 400; pet_at.y = 200;
@@ -327,6 +340,10 @@ int main(void)
         note_shot(folder, L"card-schedule-light", FALSE, 0);
         note_shot(folder, L"card-file-light", FALSE, SECRETARY_CARD_FILE);
         note_shot(folder, L"card-file-dark", TRUE, SECRETARY_CARD_FILE);
+        note_shot(folder, L"card-note-light", FALSE, SECRETARY_CARD_NOTE);
+        note_shot(folder, L"card-note-dark", TRUE, SECRETARY_CARD_NOTE);
+        note_shot(folder, L"card-tip-light", FALSE, SECRETARY_CARD_TIP);
+        note_shot(folder, L"card-tip-dark", TRUE, SECRETARY_CARD_TIP);
         card_shot(folder, L"card-tray-light", FALSE, TRUE, 1);
         card_shot(folder, L"card-tray-dark", TRUE, TRUE, 2);
         card_shot(folder, L"card-record-dark", TRUE, FALSE, 4);

@@ -77,7 +77,7 @@ import java.util.Locale;
    takes that room on a long list), and a small schedule card beside her ("10분 뒤" in the accent colour, the event's
    title, 닫기), which a tap dismisses; both follow the accent, the text size and the animation scale. */
 final class PetBubble {
-    static final int EDIT = 1, ROAM = 2, WEB = 3, RECORD = 4, EXIT = 6, FEED = 7, PARCEL = 8;   // ROAM: the widget's menu; here it is a chip
+    static final int EDIT = 1, ROAM = 2, WEB = 3, RECORD = 4, EXIT = 6, FEED = 7, PARCEL = 8, NOTE = 9;   // ROAM: the widget's menu; here it is a chip
 
     interface Host {
         boolean roaming();
@@ -691,7 +691,7 @@ final class PetBubble {
         buildQuick();
 
         boolean recordShown = host.recordOn() || host.recording();
-        int[] kinds = recordShown ? new int[]{EDIT, RECORD, FEED, PARCEL, WEB, EXIT} : new int[]{EDIT, FEED, PARCEL, WEB, EXIT};
+        int[] kinds = recordShown ? new int[]{EDIT, RECORD, FEED, PARCEL, NOTE, WEB, EXIT} : new int[]{EDIT, FEED, PARCEL, NOTE, WEB, EXIT};
         LinearLayout line = null;
         int half = (ITEM_W - 6) / 2;
         for (int i = 0; i < kinds.length; i++) {
@@ -1027,6 +1027,7 @@ final class PetBubble {
             case RECORD: return host.recording() ? Tx.t("B_REC_STOP") : Tx.t("B_REC");
             case FEED: return Tx.t("B_FEED");
             case PARCEL: return Tx.t("B_PARCEL");
+            case NOTE: return Tx.t("B_NOTE");
             case WEB: return Tx.t("B_WEB");
             case EXIT: return Tx.t("B_EXIT");
             default: return "";

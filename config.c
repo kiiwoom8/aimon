@@ -682,6 +682,7 @@ void config_set_defaults(Config *c)
     c->module_weather = 0;
     c->weather_city[0] = 0;
     c->weather_line = 1;
+    c->module_tips = 1;
 }
 
 const WCHAR *record_mode_name(int mode)
@@ -1073,6 +1074,8 @@ static void process_modules(Config *c, int line, const WCHAR *key, const WCHAR *
             warn_add(line, L"[modules] weather_city is too long (47 characters at most)");
     } else if (_wcsicmp(key, L"weather_line") == 0)
         apply_bool(&c->weather_line, line, key, val);
+    else if (_wcsicmp(key, L"shortcut_tips") == 0)
+        apply_bool(&c->module_tips, line, key, val);
     else if (_wcsicmp(key, L"record_folder") == 0) {
         if (wcslen(val) < MAX_PATH)
             wcscpy(c->record_folder, val);
@@ -1826,6 +1829,9 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"weather = %d\r\n", d.module_weather ? 1 : 0);
     appendf(buf, cch, L"weather_city =\r\n");
     appendf(buf, cch, L"weather_line = %d\r\n", d.weather_line ? 1 : 0);
+    appendf(buf, cch, L"; shortcut_tips = once a week at most a card offers a shortcut for an app you used on 5 of the last 7 days\r\n");
+    appendf(buf, cch, L"; (Slack, Spotify, Claude and a few others that have a web address). The count stays on this PC.\r\n");
+    appendf(buf, cch, L"shortcut_tips = %d\r\n", d.module_tips ? 1 : 0);
 
     appendf(buf, cch, L"\r\n[general]\r\n");
     appendf(buf, cch, L"; Hotkey that opens or closes the click hints. Modifiers: Ctrl\r\n");

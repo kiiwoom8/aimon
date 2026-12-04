@@ -44,6 +44,11 @@
         <service android:name=".TailmonService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-enabled interactive pet drawn over other apps"/>
         </service>
+        <!-- the bubble's 메모: a small dialog for a note and its time (docs/SERVER.md "메모") -->
+        <activity android:name=".NoteActivity" android:exported="false" android:excludeFromRecents="true"
+            android:label="@string/note_name" android:taskAffinity="com.kiiwoom8.aimon.note"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" android:windowSoftInputMode="stateVisible|adjustResize"
+            android:configChanges="orientation|screenSize|keyboardHidden"/>
         <!-- screen recording (ScreenRecorder): the invisible front asks for the mode, the mic and the capture consent -->
         <activity android:name=".RecordActivity" android:exported="false" android:excludeFromRecents="true"
             android:taskAffinity="com.kiiwoom8.aimon.record" android:theme="@android:style/Theme.Translucent.NoTitleBar"
