@@ -27,7 +27,7 @@ from collections import deque
 HOST = "127.0.0.1"
 PORT = 8787
 MAX_BODY = 4096          # bytes of a request body
-MAX_MSG = 512            # bytes of one message: 2,000 channels x 32 kept stay near 33 MB (MemoryMax 64M)
+MAX_MSG = 512            # UTF-8 bytes of one message (the clip, notif, find ... types, docs/SERVER.md "Handoff"): 2,000 channels x 32 kept stay near 33 MB (MemoryMax 64M)
 MAX_HEADERS = 8192       # bytes of a request line plus headers
 MAX_CHANNELS = 2000
 MAX_WAITERS = 20         # per channel
@@ -105,7 +105,7 @@ def do_send(body):
     m = body.get("m")
     if not isinstance(m, dict):
         raise Bad(400, "invalid_argument: m must be an object")
-    if len(json.dumps(m, separators=(",", ":"))) > MAX_MSG:
+    if len(json.dumps(m, separators=(",", ":"), ensure_ascii=False).encode("utf-8")) > MAX_MSG:   # UTF-8 bytes, not \u escapes
         raise Bad(400, "invalid_argument: m is larger than %d bytes" % MAX_MSG)
     c = get_chan(ch, True)
     t = time.monotonic()

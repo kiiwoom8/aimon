@@ -3,7 +3,7 @@ WINDRES ?= windres
 # EXTRA_CFLAGS=-DAIMON_STORE builds the Microsoft Store flavour: no self-update (update.c; docs/LAUNCH.md)
 CFLAGS = -Wall -Wextra -O2 -std=gnu11 $(EXTRA_CFLAGS)
 LDFLAGS = -mwindows -lgdi32 -luser32 -lshell32 -ladvapi32 -lwtsapi32 -lwinmm -lole32 -loleaut32 -luuid -lcomdlg32 -lwininet -lgdiplus
-SRCS = main.c config.c input.c hint.c tray.c uia.c snippet.c update.c shutdown.c touchpad.c zoom.c secretary.c secretary_motion.c tailmon_core.c zsync.c tailmon_presence.c aimon_net.c aimon_pair.c recorder.c aimon_packs.c aimon_widget.c aimon_report.c aimon_parcel.c aimon_text.c
+SRCS = main.c config.c input.c hint.c tray.c uia.c snippet.c update.c shutdown.c touchpad.c zoom.c secretary.c secretary_motion.c tailmon_core.c zsync.c tailmon_presence.c aimon_net.c aimon_pair.c recorder.c aimon_packs.c aimon_widget.c aimon_report.c aimon_parcel.c aimon_handoff.c aimon_snap.c aimon_text.c
 OBJS = $(SRCS:.c=.o)
 RESOBJ = vim.res.o
 TAILMON_ASSETS = assets/species/nyamo/pack/nyamo.vtm assets/species/nyamo/pack/nyamo.clips assets/effects/teleport/teleport.png assets/effects/evolve/evolve.png
@@ -29,6 +29,7 @@ update.o: update.c common.h version.h FORCE
 
 .PHONY: FORCE
 FORCE:
+aimon_handoff.o: aimon_handoff.h
 secretary.o secretary_motion.o tailmon_core.o: tailmon_core.h
 secretary.o secretary_motion.o: secretary_motion.h
 secretary.o: assets/tailmon/handoffs/table.h
@@ -53,6 +54,20 @@ vim.res.uiaccess.o: vim.rc vim.uiaccess.manifest vim.ico version.h $(TAILMON_ASS
 # assets/icon/aimon-icon.png. CI builds on Linux and uses the files as they are.
 icon:
 	python tools/aimon_icons.py
+
+# Console check of the PC <-> phone tools' pure helpers (aimon_handoff.h): links, cutting text, the relay message's size
+handoff-test: tools/handoff_test.exe
+	tools/handoff_test.exe
+
+tools/handoff_test.exe: tools/handoff_test.c aimon_handoff.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/handoff_test.c
+
+# Console check of the clipboard <-> PNG helpers of aimon_snap.c (touches the clipboard for a moment, puts its text back)
+snap-test: tools/snap_test.exe
+	tools/snap_test.exe
+
+tools/snap_test.exe: tools/snap_test.c aimon_snap.c common.h aimon_text.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/snap_test.c aimon_snap.c -lgdiplus -lgdi32 -luser32 -lole32 -lshell32 -luuid
 
 # Console check of the screen recorder (recorder.c) on its own: records the screen, the front window or a
 # made-up pet for a few seconds (tools/record_test.exe screen 3); check the MP4 with ffprobe

@@ -418,6 +418,16 @@ typedef struct {
                                // day: plays more) and may show in the bubble's header
     WCHAR weather_city[48];    // the city typed on the web page (no automatic location); empty = none
     int   weather_line;        // 1 = the weather line in the bubble's header; default 1
+    // PC <-> phone tools (aimon_handoff.c, aimon_snap.c; docs/SERVER.md "Handoff"), off by default, shared by the account
+    int   module_clip;         // 1 = 클립보드 보내기: the bubble item and clip_hotkey send the PC's clipboard to the phone; a
+                               // text received from it goes into the clipboard
+    Hotkey clip_hotkey;        // default none: send the clipboard (works while Vim is paused or off)
+    int   clip_link;           // 1 = 링크는 바로 열기: a received single http(s) address opens in the default browser; default 1
+    int   module_notif;        // 1 = 알림 보기: the phone's notifications (the apps chosen on the phone) show as cards
+    int   module_find;         // 1 = 폰 찾기: the bubble item rings the phone
+    int   module_battery;      // 1 = 폰 배터리: the phone's battery in the device list and a card at 15 % unplugged
+    int   module_snap;         // 1 = 화면 보내기: snap_hotkey snips the screen and sends the picture to the phone
+    Hotkey snap_hotkey;        // default Alt+Shift+S
 } Config;
 
 enum { REC_MODE_ASK = 0, REC_MODE_SCREEN = 1, REC_MODE_WINDOW = 2, REC_MODE_AIMON = 3 };
@@ -668,9 +678,10 @@ BOOL secretary_save_lang(int lang);                 // writes [secretary] lang (
 
 BOOL secretary_note_shown(void);                // the card is up (a click or its time dismisses it)
 // A received file's card (aimon_parcel.c): title = the name, when = "a file arrived", sub = who sent it, a button that shows the folder.
-enum { SECRETARY_CARD_FILE = 1 };
+enum { SECRETARY_CARD_FILE = 1, SECRETARY_CARD_LINK = 2, SECRETARY_CARD_TEXT = 3 };   // LINK / TEXT: aimon_handoff.c (same layout; the button of LINK opens the address)
 typedef struct {
     int kind;                          // SECRETARY_CARD_*
+    int life_ms;                       // how long it stays; 0 = SECRETARY_NOTE_ACTION_MS
     WCHAR when[24];                    // the accent line
     WCHAR title[128];                  // the main text
     WCHAR sub[64];                     // the small line
@@ -753,6 +764,34 @@ void parcel_inbox_wake(void);                  // any thread: the account's `par
 void parcel_arrival(const char *id);           // she arrived here with the bag of this parcel: take it off, read the inbox
 void parcel_delivery(const char *how, BOOL failed, const char *why); // the answer of parcelReady for the last file: "moved", "offline", "kept"
 void parcel_open_folder(void);                 // show the last received file in Explorer (never opens the file)
+BOOL parcel_send_path(const WCHAR *path, BOOL phone_only);   // UI thread: a file of ours (a long clipboard text, a screenshot) as a parcel to a phone (the menu asks when several); FALSE = not started
+
+// PC <-> phone tools (docs/SERVER.md "Handoff"): aimon_handoff.c (clipboard, links, phone notifications, find my phone, phone
+// battery) and aimon_snap.c (screen send). Messages of the relay with an app type go to handoff_relay_msg (UI thread).
+#define WM_APP_HANDOFF          (WM_APP + 70) // wParam = HO_OP_*, lParam = malloc'd result (workers) or 0; -> handoff_on_msg
+enum { HO_OP_PHONES = 1, HO_OP_CLIP_KEY, HO_OP_SNAP_KEY, HO_OP_SNAP_DONE };
+void handoff_start(void);                       // tailmon_presence_start: the phone-state worker
+void handoff_stop(void);                        // tailmon_presence_stop: joins it
+void handoff_on_timer(void);                    // the presence timer (3 s): the card queue, the battery card
+void handoff_on_msg(WPARAM op, LPARAM lp);      // WM_APP_HANDOFF
+void handoff_config_changed(void);              // settings reloaded: module switches
+BOOL handoff_is_type(const char *t);            // a relay message type of these modules: clip, notif, find, found, finding
+void handoff_relay_msg(const char *json);       // UI thread: one such message (the object text, checked by the caller for `by`)
+void handoff_phones_changed(void);              // any thread: a phone's menu document changed (the long poll saw it)
+void handoff_clip_send(void);                   // the bubble item / clip_hotkey: the clipboard to the phone
+void handoff_find_toggle(void);                 // the bubble item: ring the phone (or stop it)
+BOOL handoff_clip_ready(void);                  // module on, signed in
+BOOL handoff_find_ready(void);                  // module on and a phone of the account is online (or was seen within a day)
+BOOL handoff_find_active(void);                 // a ring was asked and not stopped
+int  handoff_phone_battery(int *charging);      // percent of the newest known phone battery, -1 = none
+BOOL tailmon_relay_app(const char *to, const char *fields);   // tailmon_presence.c, UI thread: queue a relay message {fields, to?, by, k}; fields = `"t":"clip","x":"..."` (JSON members, no braces), <= 508 bytes in all; FALSE = no channel, not signed in, a full queue or too long
+void handoff_card_button(int kind);             // the button of a SECRETARY_CARD_LINK card (opens the address)
+BOOL handoff_parcel_received(const WCHAR *path, const WCHAR *name);   // aimon_parcel.c: a file named aimon-clip-* went into the clipboard (clip module on); the file is deleted; TRUE = handled, no file card
+BOOL snap_clipboard_png(const WCHAR *path);     // any thread: the clipboard's bitmap saved as a PNG; FALSE = none / failed
+BOOL snap_png_to_clipboard(const WCHAR *path);  // UI thread: a PNG file into the clipboard as a bitmap
+void snap_hotkey(void);                         // snap_hotkey pressed (posted by the hook as HO_OP_SNAP_KEY): start the snipping
+void snap_on_msg(WPARAM op, LPARAM lp);         // HO_OP_SNAP_DONE
+void snap_stop(void);                           // quit / module off: the wait for a snip ends
 // Vim's own dialogs (none open now: the slot editor went 2026-12-03, 바로가기 are edited on the web page). Keep
 // them reachable by mouse, mouse mode and click hints. While a dialog is active, it stays above the pet, the
 // pet does not take clicks inside it, and the pointer stays visible.

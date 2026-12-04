@@ -70,15 +70,23 @@ typedef struct { int v[PET_KEYS]; } PetSet;
 // `weather_line` (일정 알림, 날씨 기분) after that, so a base record of seven or eight numbers is still read. The
 // weather city is a text only the web page sets: it is mirrored into [modules] weather_city here (the account's value
 // wins, this PC never pushes one: server `put` keeps the stored city) and is not one of these numbers.
-#define MOD_KEYS 12
+// The PC <-> phone tools (clip, clip_hotkey, clip_link, notif, find, battery, snap, snap_hotkey: docs/SERVER.md "Handoff") came
+// after the first twelve; their two hotkeys are numbers like record_hotkey.
+#define MOD_KEYS 20
+#define MOD_KEYS_V3 12  // the keys of the record written before the tools
 #define MOD_KEYS_V2 8   // the keys of the record written before 일정 알림 / 날씨 기분
-enum { MK_VIM, MK_RECORD, MK_HOTKEY, MK_MODE, MK_AUDIO, MK_FPS, MK_CURSOR, MK_LOCK, MK_CAL, MK_LEAD, MK_WEATHER, MK_WLINE };
+enum { MK_VIM, MK_RECORD, MK_HOTKEY, MK_MODE, MK_AUDIO, MK_FPS, MK_CURSOR, MK_LOCK, MK_CAL, MK_LEAD, MK_WEATHER, MK_WLINE,
+       MK_CLIP, MK_CLIPKEY, MK_CLIPLINK, MK_NOTIF, MK_FIND, MK_BATTERY, MK_SNAP, MK_SNAPKEY };
+#define MK_IS_HOTKEY(k) ((k) == MK_HOTKEY || (k) == MK_CLIPKEY || (k) == MK_SNAPKEY)
 static const char *const mod_key[MOD_KEYS] = {"vim", "record", "record_hotkey", "record_mode", "record_audio",
                                               "record_fps", "record_cursor", "lock", "calendar", "calendar_lead",
-                                              "weather", "weather_line"};
+                                              "weather", "weather_line", "clip", "clip_hotkey", "clip_link", "notif",
+                                              "find", "battery", "snap", "snap_hotkey"};
 static const WCHAR *const mod_wkey[MOD_KEYS] = {L"vim", L"record", L"record_hotkey", L"record_mode",
                                                 L"record_audio", L"record_fps", L"record_cursor", L"lock",
-                                                L"calendar", L"calendar_lead", L"weather", L"weather_line"};
+                                                L"calendar", L"calendar_lead", L"weather", L"weather_line", L"clip",
+                                                L"clip_hotkey", L"clip_link", L"notif", L"find", L"battery", L"snap",
+                                                L"snap_hotkey"};
 typedef struct { int v[MOD_KEYS]; } ModSet;
 
 typedef struct {
@@ -351,6 +359,14 @@ static void format_mods(ModSet *out)
     out->v[MK_LEAD] = g_cfg.calendar_lead;
     out->v[MK_WEATHER] = g_cfg.module_weather ? 1 : 0;
     out->v[MK_WLINE] = g_cfg.weather_line ? 1 : 0;
+    out->v[MK_CLIP] = g_cfg.module_clip ? 1 : 0;
+    out->v[MK_CLIPKEY] = g_cfg.clip_hotkey.vk ? (int)(g_cfg.clip_hotkey.mods << 16 | g_cfg.clip_hotkey.vk) : 0;
+    out->v[MK_CLIPLINK] = g_cfg.clip_link ? 1 : 0;
+    out->v[MK_NOTIF] = g_cfg.module_notif ? 1 : 0;
+    out->v[MK_FIND] = g_cfg.module_find ? 1 : 0;
+    out->v[MK_BATTERY] = g_cfg.module_battery ? 1 : 0;
+    out->v[MK_SNAP] = g_cfg.module_snap ? 1 : 0;
+    out->v[MK_SNAPKEY] = g_cfg.snap_hotkey.vk ? (int)(g_cfg.snap_hotkey.mods << 16 | g_cfg.snap_hotkey.vk) : 0;
 }
 
 static BOOL mods_equal(const ModSet *a, const ModSet *b)
@@ -374,10 +390,10 @@ static int mods_value(const char *p, int k)
     int out = PET_UNSET;
     p = jws(p);
     if (!p) return PET_UNSET;
-    if (k == MK_HOTKEY || k == MK_MODE) {
+    if (MK_IS_HOTKEY(k) || k == MK_MODE) {
         if (*p == '"' && jstr(p, &str) && str.len < 60 &&
             MultiByteToWideChar(CP_UTF8, 0, str.p, -1, w, 64) > 0) {
-            if (k == MK_HOTKEY) {
+            if (MK_IS_HOTKEY(k)) {
                 Hotkey hk;
                 if (parse_hotkey(w, &hk)) out = hk.vk ? (int)(hk.mods << 16 | hk.vk) : 0;
             } else {
@@ -407,8 +423,8 @@ static void mods_json(Buf *b, int k, int v)
 {
     char num[96];
     WCHAR w[64];
-    if (k == MK_HOTKEY || k == MK_MODE) {
-        if (k == MK_HOTKEY) hotkey_text(v, w, 64);
+    if (MK_IS_HOTKEY(k) || k == MK_MODE) {
+        if (MK_IS_HOTKEY(k)) hotkey_text(v, w, 64);
         else lstrcpynW(w, record_mode_name(v), 64);
         if (WideCharToMultiByte(CP_UTF8, 0, w, -1, num, sizeof(num), NULL, NULL) <= 0) strcpy(num, "none");
         buf_json(b, num);
@@ -422,7 +438,7 @@ static void mods_json(Buf *b, int k, int v)
 static BOOL mods_save(int k, int v)
 {
     WCHAR w[64];
-    if (k == MK_HOTKEY) hotkey_text(v, w, 64);
+    if (MK_IS_HOTKEY(k)) hotkey_text(v, w, 64);
     else if (k == MK_MODE) lstrcpynW(w, record_mode_name(v), 64);
     else _snwprintf(w, 63, L"%d", v), w[63] = 0;
     return config_save_value(L"modules", mod_wkey[k], w);
@@ -603,9 +619,9 @@ static BOOL set_unset_from(ModSet *m, int from)
 static BOOL read_mods_base(ModSet *base, const char *account)
 {
     HKEY k;
-    WCHAR acct[64], want[64], w[160];
+    WCHAR acct[64], want[64], w[256];
     DWORD type = 0, an = sizeof(acct) - sizeof(WCHAR), wn = sizeof(w) - sizeof(WCHAR);
-    char list[160];
+    char list[256];
     BOOL ok = FALSE;
     ZeroMemory(base, sizeof(*base));
     if (!account[0] || RegOpenKeyExW(HKEY_CURRENT_USER, ZSYNC_REG, 0, KEY_READ, &k) != ERROR_SUCCESS) return FALSE;
@@ -618,6 +634,8 @@ static BOOL read_mods_base(ModSet *base, const char *account)
             w[wn / sizeof(WCHAR)] = 0;
             ok = WideCharToMultiByte(CP_UTF8, 0, w, -1, list, sizeof(list), NULL, NULL) > 0 &&
                  (parse_int_list(list, base->v, MOD_KEYS) ||
+                  // written before the PC <-> phone tools: those keys have no base, the account's value wins
+                  (parse_int_list(list, base->v, MOD_KEYS_V3) && set_unset_from(base, MOD_KEYS_V3)) ||
                   // written before 일정 알림 / 날씨 기분: those keys have no base, the account's value wins for them
                   (parse_int_list(list, base->v, MOD_KEYS_V2) && set_unset_from(base, MOD_KEYS_V2)) ||
                   // written before `lock` existed, too
@@ -631,13 +649,13 @@ static BOOL read_mods_base(ModSet *base, const char *account)
 static void write_mods_base(const ModSet *m)
 {
     HKEY k;
-    char list[160];
-    WCHAR w[160];
+    char list[256];
+    WCHAR w[256];
     int i, n = 0;
     for (i = 0; i < MOD_KEYS; ++i)
         n += snprintf(list + n, sizeof(list) - (size_t)n, i ? ",%d" : "%d", m->v[i]);
-    MultiByteToWideChar(CP_UTF8, 0, list, -1, w, 160);
-    w[159] = 0;
+    MultiByteToWideChar(CP_UTF8, 0, list, -1, w, 256);
+    w[255] = 0;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, ZSYNC_REG, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL) == ERROR_SUCCESS) {
         RegSetValueExW(k, L"modules", 0, REG_SZ, (const BYTE *)w, (DWORD)((wcslen(w) + 1) * sizeof(WCHAR)));
         RegCloseKey(k);

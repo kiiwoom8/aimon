@@ -73,7 +73,7 @@ Apps Script answers the POST with a redirect to `script.googleusercontent.com`; 
 | `loginStart` | kind, name | `{nonce, url, expires, now}` (key optional) |
 | `loginDone` | nonce, email, ts, sig | `{email}` (from the sign-in page) |
 | `loginPoll` | nonce, ms (<= 25000) | `{pending}` or `{key, account, device, name, email}` (`already` when unchanged) |
-| `whoami` | | `{account, device, kind, name, email, exp, now, relay, devices: [{device, kind, name, seen, me}]}` (`relay`: the account's relay channel, section Relay) |
+| `whoami` | | `{account, device, kind, name, email, exp, now, relay, devices: [{device, kind, name, seen, me, online, bat}]}` (`relay`: the account's relay channel, section Relay; `online` and `bat` `{p, c}`: section Handoff) |
 | `rename` | name | `{name}` |
 | `forget` | device | `{forgotten}` |
 | `get` | path | `{seq, value, at, by}` (`presence` gives the presence document) |
@@ -116,7 +116,7 @@ the document is ignored); `modules` (since 2026-12-02: `{vim, lock, record, reco
 by}`, Aimon's modules and the screen recorder's settings (`lock` = the PC's keyboard lock module, since 2026-12-03, default 1, PC-only: the phone ignores it): 0/1 switches, the hotkey as text such as `"Ctrl+Alt+R"`,
 the mode `ask` / `screen` / `window` / `aimon`, fps 10-60; every PC merges it per key, three-way, into `[modules]` of
 its settings file like `pet`, and the web page's 모듈 tab changes one key at a time through `setModules`; the phone
-reads it from the long poll for its bubble's 화면 녹화 (record, record_mode, record_fps, record_audio)); `m-<kind>-<id>` (a device's menu for the web page: `{kind, items: [{id, t, a?, c?, d?, x?} |
+reads it from the long poll for its bubble's 화면 녹화 (record, record_mode, record_fps, record_audio); the PC <-> phone tools add `clip`, `clip_hotkey`, `clip_link`, `notif`, `find`, `battery`, `snap`, `snap_hotkey`: section "Handoff")); `m-<kind>-<id>` (a device's menu for the web page: `{kind, items: [{id, t, a?, c?, d?, x?} |
 {s: 1} | {t, c?, k: [...]}]}`, id = the command, t = label, a = shortcut, c = checked, d = disabled, x = asks first,
 k = submenu; the PC publishes its private command menu as it is when it changes and every 10 minutes); `c-<kind>-<id>` (a web
 command for that device: `{item, at, n}`; the device runs it from its long poll, never from the first read after a
@@ -279,7 +279,7 @@ page's VM, and act before Apps Script's answers arrive. **This server stays the 
   - `POST /relay/wait {ch, after, ms}` (`ms` <= 25000) -> `{ok, last, now, msgs}`: at once when messages with `id > after`
     exist, else when one arrives or at the timeout (`msgs` empty). `after: -1` only answers `last`.
   - `GET /relay/ping` -> `{ok: true}`.
-  - Limits: body <= 4 KB, a message `m` <= 512 bytes (anyone may name a channel: 2,000 x 32 kept stay near 33 MB under
+  - Limits: body <= 4 KB, a message `m` <= 512 UTF-8 bytes of its compact JSON (the application types of section "Handoff" ride here too; anyone may name a channel: 2,000 x 32 kept stay near 33 MB under
     `MemoryMax=64M`), `ch` exactly 64 lower-case hex, <= 2,000 channels (idle ones are dropped; else 503), <= 20 waiters
     per channel, <= 30 sends per channel per 10 s (429); bad input is a 400 JSON error.
 - **Messages** `m` (all carry `by` = the sender's device id or `web`, `k` = a random nonce, `seq` = the presence seq the
@@ -401,6 +401,53 @@ so a small program on the web page's VM does the two outside calls, beside the r
   likely required for it.
 - **Tests:** `tools/agenda_test.py` (the program against a fake Google and Open-Meteo: connect, callback, events, ack, weather, limits),
   `tools/pet_settings_test.mjs` (module keys, validation, an old PC's put), `tools/species_sim.c --weather`.
+
+### Handoff: clipboard, phone notifications, find my phone, phone battery, send screen (since 2026-12-04)
+
+Kim 2026-12-04, ideas 5-10: everyday tools between the account's PC and phone, each a module of the `modules` document (all off by
+default; the web page's 모듈 tab, the tray's 모듈 submenu, `[modules]`). Small payloads ride the relay, big ones the parcels (section
+"Parcels"). Code: PC `aimon_handoff.c` (clip, link, notif, find, battery; pure helpers in `aimon_handoff.h`), `aimon_snap.c` (screen
+send, the clipboard <-> PNG helpers); phone `Handoff.java`, `NotifyMirror.java` (notification listener), `NotifyActivity.java`,
+`ClipActivity.java`.
+- **Modules** (`MODULE_DEFAULTS_`): `clip` 0/1, `clip_hotkey` (default `none`; else Ctrl, Alt or Win inside), `clip_link` 0/1 (default 1),
+  `notif` 0/1, `find` 0/1, `battery` 0/1, `snap` 0/1, `snap_hotkey` (default `Alt+Shift+S`). The PC merges them like the others
+  (`zsync.c`, `MOD_KEYS` 20: a registry record of 12 or fewer numbers is still read); an old PC's whole-document `put` leaves them out
+  and `modulesKeep_` keeps the stored ones.
+- **Relay message types** (new `t` values of "Relay"; every message also carries `by`, the sending device, and `k`, its nonce; `to` is
+  the receiving device, omitted for "every device"; an application type has no `seq`; all <= 512 bytes counted as UTF-8 of the compact
+  JSON (`web/relay.py` counts bytes now, not `\u` escapes), the senders keep messages <= 508; a receiver ignores one older than 30 s,
+  one not for it and one it has seen):
+
+  | `t` | From -> to | Fields | Meaning |
+  |---|---|---|---|
+  | `clip` | PC <-> phone -> one device | `x` text, <= 400 bytes UTF-8 | into the receiver's clipboard; one http(s) address also opens (PC, `clip_link`) or gets an 열기 card (phone). Longer text, or an image: a parcel named `aimon-clip-<n>.txt` / `.png` to the other device; the receiver puts it into its clipboard and deletes the file |
+  | `notif` | phone -> every device | `a` app label (<= 24 characters), `h` title (<= 60), `x` text (<= 160, cut to what the 512 bytes leave) | a card beside her on a PC, 8 s |
+  | `find` | PC -> one phone | `on` 1 = ring up to 30 s, 0 = stop | the phone rings (alarm stream, full volume, vibration, notification) |
+  | `finding` | phone -> the asker | `on` 1 it rings, 0 it ended by itself | the PC says nothing answered after 10 s without it |
+  | `found` | phone -> the asker | | someone stopped the alarm on the phone: the PC's item is 폰 찾기 again |
+
+  A relay message is never stored: it sits in the relay's memory for up to 60 s, unencrypted (the privacy pages say so). Nothing is sent
+  on every copy: `clip` goes out only on a press (the bubble item, `clip_hotkey`, the phone's bubble item, its share target).
+- **Phone state for the PC:** `whoami`'s `devices[]` now carries `online` (called the server within 90 s: a phone with its screen off does
+  not) and `bat` (`{p: percent, c: 1 while charging}` from the device's menu document `m-<device>`, else `null`). The phone writes
+  `bat` into that document (`TailmonService.publishMenu`, `Handoff.battery`) on a change of 5 points or plugging, at most every 5
+  minutes, also with the screen off; the PC asks `whoami` when its long poll sees an `m-android-*` document change and every 3 minutes
+  while `find`, `battery` or `clip` is on. The PC's 폰 찾기 item shows while a phone is `online` or was seen within a day (a lost phone's
+  screen is off; the `finding` answer tells whether it heard). The web page's device list shows `menu.bat` while `battery` is on.
+- **Listening:** the PC's relay thread always runs; the phone's `Handoff` runs its own long poll (the presence one runs only while the
+  screen is on) while `clip` or `find` is on and the pet service runs. Android may pause the network of a dark, idle phone (Doze): 폰
+  찾기 is best effort there.
+- **Cards:** one at a time beside her, after the schedule card, never with the bubble open; a card that waits 30 s, or she is away,
+  becomes a tray balloon (PC) / a notification (phone). PC `handoff_on_timer` (the 3-second presence timer), phone the parcel cards'
+  queue (`parcelCards`).
+- **Notification access (Play policy):** `NotifyActivity` shows the disclosure (what is read, what is sent, where, what is never read)
+  with 동의하고 계속 / 취소 before Android's notification access screen; the module's switch on the phone's web page opens it
+  (`AimonApp.notifSetup`) and goes on once `state().notifReady` (consent and access). Only the apps chosen there are sent (none: nothing);
+  ongoing, foreground-service, group-summary, progress, Aimon's own and `VISIBILITY_SECRET` notifications are never sent, and while the
+  phone is locked a non-public one only as its public version, else not at all.
+- **Tests:** `tools/pet_settings_test.mjs` (module defaults, hotkey checks, an old PC's put, `whoami` `online` / `bat`),
+  `tools/relay_test.py` (UTF-8 byte size), `tools/handoff_test.c` (`mingw32-make handoff-test`: link detection, cutting at a character,
+  the message size; runs in `release.yml`), `node tools/i18n_test.mjs`.
 
 ### Exp
 

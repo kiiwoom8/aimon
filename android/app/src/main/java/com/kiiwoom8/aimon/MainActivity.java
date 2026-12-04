@@ -198,6 +198,9 @@ public final class MainActivity extends Activity {
                         .put("sizeMax", TailmonService.sizeMax(MainActivity.this))
                         .put("boot", TailmonService.bootStart(MainActivity.this))
                         .put("saver", TailmonService.batterySaver(MainActivity.this))
+                        .put("notifAccess", NotifyMirror.access(MainActivity.this))   // 알림 보기: Android's notification access is on
+                        .put("notifApps", NotifyMirror.apps(MainActivity.this).size())
+                        .put("notifReady", NotifyMirror.ready(MainActivity.this))      // the disclosure accepted and the access granted
                         .put("view", wantView)
                         .put("section", wantSection)
                         .put("edit", wantEdit)
@@ -254,6 +257,11 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public boolean setBoot(boolean on) {
             TailmonService.setBootStart(MainActivity.this, on);
             return true;
+        }
+
+        /** 알림 보기: the disclosure, then Android's notification access screen, then the apps to send (NotifyActivity) */
+        @JavascriptInterface public void notifSetup() {
+            runOnUiThread(() -> startActivity(new Intent(MainActivity.this, NotifyActivity.class)));
         }
 
         @JavascriptInterface public void checkUpdate() { runOnUiThread(() -> MainActivity.this.checkUpdate(true)); }

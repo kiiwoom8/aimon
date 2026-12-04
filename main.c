@@ -967,6 +967,9 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
     case WM_APP_PARCEL_DONE:
         parcel_on_done(wp, lp);
         return 0;
+    case WM_APP_HANDOFF:
+        handoff_on_msg(wp, lp);
+        return 0;
     case WM_TIMECHANGE:
         shutdown_time_changed();
         return 0;

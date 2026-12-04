@@ -3,6 +3,9 @@
     <!-- The Google Play build (`gradle bundlePlay`, docs/LAUNCH.md 3): Play updates it, so it never installs packages
          and does not hold the permissions the GitHub APK's self-update (Updater.java) needs. BuildConfig.SELF_UPDATE
          is false there, so Updater.check returns before it would use them. -->
+    <!-- 알림 보기 (NotifyMirror, a notification listener) stays in this build: NotifyActivity shows the prominent disclosure before
+         Android's notification access screen, and Play's own declaration for notification access is still the owner's step
+         (docs/SERVER.md "Handoff"). 폰 찾기 uses a heads-up notification, never USE_FULL_SCREEN_INTENT (Play restricts it). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove"/>
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" tools:node="remove"/>
 </manifest>

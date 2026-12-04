@@ -124,6 +124,7 @@ public class TailmonService extends Service {
     private HandlerThread relayNet;               // relay sends, apart from the server calls
     private Handler relaySender;
     private Thread relayPoller;                   // the relay's long poll, with the server's (pollGen, pollAllowed)
+    private Handoff handoff;                      // the clipboard / 폰 찾기 / 폰 배터리 tools (own relay poll; set in onCreate)
     private volatile String relayChan = "";       // the account's relay channel (64 hex), "" = not known yet
     private String knownDev = "";                 // the last doc: the device that may still show her (its owner, or `from` while this phone is named and not clear)
     private boolean knownFree;                    // ... and the last doc said nobody shows her
@@ -234,6 +235,18 @@ public class TailmonService extends Service {
         parcelDown.start();
         parcelReceiver = new Handler(parcelDown.getLooper());
         relayChan = Account.cache(this).getString("relay", "");
+        handoff = new Handoff(this, new Handoff.Host() {   // clipboard, 폰 찾기, 폰 배터리 (Handoff.java): cards go through the parcel cards' queue
+            @Override public void card(Parcels.Arrival a) {
+                main.post(() -> {
+                    if (destroyed) return;
+                    if (pcQueue.size() < 6) pcQueue.add(a); else parcelNotify(a);
+                    parcelCards();
+                });
+            }
+
+            @Override public void changed() { main.post(() -> publishMenu(true)); }
+        });
+        handoff.start();
         wm = getSystemService(WindowManager.class);
         Rect s = screenBounds(), w = workArea();
         sizeLimit = stepsThatFit(density, Math.min(s.width(), s.height()), null);
@@ -333,6 +346,7 @@ public class TailmonService extends Service {
         if (attached) { try { wm.removeView(view); } catch (Exception ignored) {} attached = false; }
         if (poller != null) poller.interrupt();
         if (relayPoller != null) relayPoller.interrupt();
+        if (handoff != null) handoff.stop();
         relayNet.quitSafely();
         netThread.quitSafely();
         parcelUp.quitSafely();     // a transfer in flight stops at its next block (`destroyed`)
@@ -1325,6 +1339,7 @@ public class TailmonService extends Service {
         /* a tap opens the bubble beside her, a tap on her while it is open closes it (as on the PC) */
         @Override public boolean performClick() {
             super.performClick();
+            if (handoff != null && handoff.stopFindByTap()) return true;   // 폰 찾기: a tap on her stops the alarm
             if (bubble.isOpen()) bubble.dismiss(true);
             else if (present && !bubble.justClosed())
                 bubble.show(new Rect(lp.x, lp.y, lp.x + brain.width(), lp.y + brain.height()), workArea());
@@ -1736,7 +1751,7 @@ public class TailmonService extends Service {
         final java.util.ArrayList<Uri> uris = new java.util.ArrayList<>();
         for (int i = 0; clip != null && i < clip.getItemCount() && uris.size() < Parcels.MAX_FILES; i++) {
             Uri u = clip.getItemAt(i).getUri();
-            if (Parcels.readable(u)) uris.add(u);
+            if (Parcels.readable(u) || (intent.getBooleanExtra("own", false) && Handoff.ownFile(this, u))) uris.add(u);   // own: a long clipboard text of Handoff
         }
         if (to == null || to.isEmpty() || to.length() > 80 || uris.isEmpty()) return;
         if (pcBatches == 0 && present && attached && screenOn && brain.visible() && !typing) parcelPhase(1);   // she puts the bag on
@@ -1894,6 +1909,7 @@ public class TailmonService extends Service {
 
     /** files were saved (main): the card beside her, or a notification when she is not shown here */
     private void parcelArrived(java.util.List<Parcels.Saved> files) {
+        if (files.size() == 1 && handoff != null && handoff.parcelArrived(files.get(0).name, files.get(0).mime, files.get(0).uri)) return;   // a clipboard text or picture from the PC
         Parcels.Arrival a = Parcels.arrival(files);
         if (pcQueue.size() < 6) pcQueue.add(a); else parcelNotify(a);
         parcelCards();
@@ -1952,6 +1968,8 @@ public class TailmonService extends Service {
         @Override public boolean roaming() { return TailmonService.this.roaming(); }
 
         @Override public boolean playing() { return TailmonService.this.playing(); }
+
+        @Override public boolean clipOn() { return Handoff.moduleOn(TailmonService.this, "clip"); }
 
         @Override public int size() { return TailmonService.shownSize(TailmonService.this); }
         @Override public int sizeMax() { return TailmonService.sizeMax(TailmonService.this); }
@@ -2037,6 +2055,9 @@ public class TailmonService extends Service {
                 case PetBubble.FEED:   // 밥 주기: one meal from the stock (server feed, docs/SPECIES.md 4.3); the answer says what happened
                     feed();
                     break;
+                case PetBubble.CLIP:     // 클립보드 보내기: a transparent activity reads the clipboard while in front, then sends it (Handoff)
+                    ClipActivity.start(TailmonService.this);
+                    break;
                 case PetBubble.PARCEL:   // 파일 보내기: the system picker (an activity, as a service gets no result), then ParcelActivity sends
                     ParcelActivity.pick(TailmonService.this);
                     break;
@@ -2101,7 +2122,8 @@ public class TailmonService extends Service {
     private static final int M_OFF = 1, M_ROAM = 2, M_SUMMON = 3, M_SEND = 4, M_UPDATE = 5;
 
     private void publishMenu(boolean force) {
-        if (destroyed || !screenOn || !Account.signedIn(this) || me.isEmpty()) return;
+        // with the screen off only a new battery value goes out (폰 배터리: the PC wants it while the phone is dark too)
+        if (destroyed || !Account.signedIn(this) || me.isEmpty() || (!screenOn && !(handoff != null && handoff.takePending()))) return;
         boolean mine = doc != null && me.equals(doc.optString("owner"));
         String json;
         try {
@@ -2112,7 +2134,10 @@ public class TailmonService extends Service {
                     .put(new JSONObject().put("s", 1))
                     .put(new JSONObject().put("id", M_UPDATE).put("t", Tx.t("MENU_UPDATE")))
                     .put(new JSONObject().put("id", M_OFF).put("t", Tx.t("MENU_OFF")).put("x", true));
-            json = new JSONObject().put("kind", "android").put("items", items).toString();
+            JSONObject menu = new JSONObject().put("kind", "android").put("items", items);
+            JSONObject bat = handoff == null ? null : handoff.battery();   // 폰 배터리: {p, c}, only while the module is on
+            if (bat != null) doc.put("bat", bat);
+            json = doc.toString();
         } catch (Exception e) { return; }
         long now = android.os.SystemClock.elapsedRealtime();
         if (!force && json.equals(menuSent) && now - menuAt < MENU_BEAT_MS) return;

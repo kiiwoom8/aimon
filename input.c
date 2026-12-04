@@ -1706,6 +1706,19 @@ static BOOL handle_hotkeys(UINT vk, UINT mods, BOOL send_mask)
         post_main(WM_APP_RECORD_HOTKEY, 0, (LPARAM)GetForegroundWindow());
         return TRUE;
     }
+    // The clipboard and screen send modules (aimon_handoff.c, aimon_snap.c): the same, and the hook only posts.
+    if (g_cfg.module_clip && hotkey_match(&g_cfg.clip_hotkey, vk, mods)) {
+        if (send_mask && (mods & (KMOD_ALT | KMOD_WIN)))
+            send_mask_key();
+        post_main(WM_APP_HANDOFF, HO_OP_CLIP_KEY, 0);
+        return TRUE;
+    }
+    if (g_cfg.module_snap && hotkey_match(&g_cfg.snap_hotkey, vk, mods)) {
+        if (send_mask && (mods & (KMOD_ALT | KMOD_WIN)))
+            send_mask_key();
+        post_main(WM_APP_HANDOFF, HO_OP_SNAP_KEY, 0);
+        return TRUE;
+    }
     // The keyboard lock is a module of its own too: it works while Vim is paused or off, and
     // with the module off the hotkey is an ordinary key.
     if (g_cfg.module_lock && hotkey_match(&g_cfg.lock_hotkey, vk, mods)) {
@@ -2286,6 +2299,8 @@ static BOOL alt_hotkey_configured(void)
 {
     return (g_cfg.hint_hotkey.mods & KMOD_ALT) ||
            (g_cfg.module_lock && (g_cfg.lock_hotkey.mods & KMOD_ALT)) ||
+           (g_cfg.module_clip && g_cfg.clip_hotkey.vk && (g_cfg.clip_hotkey.mods & KMOD_ALT)) ||
+           (g_cfg.module_snap && g_cfg.snap_hotkey.vk && (g_cfg.snap_hotkey.mods & KMOD_ALT)) ||
            (g_cfg.quit_hotkey.mods & KMOD_ALT) ||
            (g_cfg.pause_hotkey.mods & KMOD_ALT) ||
            (g_cfg.touchpad_hotkey.mods & KMOD_ALT);

@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0&icon_names=account_circle,add,add_link,aspect_ratio,battery_saver,block,bolt,card_giftcard,check,check_circle,close,computer,content_copy,delete,devices,directions_walk,download,drag_indicator,edit,egg,emoji_events,event,expand_more,extension,flag,group,healing,history,image,keyboard,lightbulb,local_fire_department,lock,logout,lunch_dining,military_tech,near_me,open_in_new,partly_cloudy_day,person_add,pets,policy,power_settings_new,push_pin,refresh,restaurant,search,self_improvement,send,settings,shield,smartphone,sports_esports,storefront,swords,timer,toll,tour,trending_up,undo,upgrade,videocam,waving_hand,whatshot&display=block">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0&icon_names=account_circle,add,add_link,aspect_ratio,battery_charging_full,battery_saver,block,bolt,card_giftcard,check,check_circle,close,computer,content_copy,delete,devices,directions_walk,download,drag_indicator,edit,egg,emoji_events,event,expand_more,extension,flag,group,healing,history,image,keyboard,lightbulb,local_fire_department,lock,logout,lunch_dining,military_tech,near_me,notifications,open_in_new,partly_cloudy_day,person_add,pets,phonelink_ring,policy,power_settings_new,push_pin,refresh,restaurant,screenshot_monitor,search,self_improvement,send,settings,shield,smartphone,sports_esports,storefront,swords,timer,toll,tour,trending_up,undo,upgrade,videocam,waving_hand,whatshot&display=block">
 <style>
   /* 아이몬 메뉴 (2026-12-03 redesign, Kim: "modernize aimon web ui. it's too ai slop"): neutral surfaces, one teal
      accent, no gradients or glow, compact type (Pretendard), icons from Material Symbols, bottom tab bar on phones. */
@@ -813,6 +813,10 @@ function appTick() {
       else wantEdit = st.edit;
     }
   }
+  appSt = st;
+  var nk = [st.notifAccess, st.notifApps, st.notifReady].join();
+  if (nk !== notifKey) { notifKey = nk; if (last && last.modules) agendaRedraw(); }
+  if (notifWant && st.notifReady) { notifWant = false; setModule({ notif: 1 }); }   // 알림 보기: the phone has its access, the switch goes on
   renderPhone(st);
 }
 function renderPhone(st) {
@@ -922,6 +926,7 @@ function renderDevices(s) {
       (names[d.name] > 1 ? ' <span class="faint">#' + esc(d.device.slice(-4)) + '</span>' : '') + '</b>' +
       '<div class="faint">' + (d.device === hereDev() ? (d.kind === 'pc' ? t('이 PC') : t('이 폰')) : (d.kind === 'pc' ? 'PC' : t('폰'))) + ' · ' +
       (on ? t('켜짐') : t('꺼짐 · {when}', { when: ago(s.now - d.seen) })) +
+      (s.modules && s.modules.battery && d.kind !== 'pc' && d.menu && d.menu.bat ? ' · ' + t('배터리 {p}%', { p: Math.round(Number(d.menu.bat.p) || 0) }) + (d.menu.bat.c ? ' ' + t('충전 중') : '') : '') +
       (d.menu && d.menu.app && d.menu.app.build ? ' · ' + esc(t('{when} 빌드', { when: builtAt(d.menu.app.build) })) : '') + '</div></div>' +
       (here ? '<span class="chip acc">' + icon('check_circle', 'fill') + t('여기 있어요') + '</span>'
             : '<button class="btn sm' + (on ? ' p' : '') + '" data-summon="' + esc(d.device) + '"' +
@@ -1458,13 +1463,24 @@ var MODS = [
   { k: 'record', name: '화면 녹화', icon: 'videocam', desc: '화면, 창 하나, 아이몬만 골라 MP4로 녹화 (소리 포함)',
     phone: '말풍선의 화면 녹화: 화면 전체나 아이몬만 골라 MP4로 녹화 (소리 포함)' },
   { k: 'calendar', name: '일정 알림', icon: 'event', desc: '구글 캘린더의 다음 일정을 시작하기 조금 전에 아이몬이 카드로 알려줘요. 켤 때 캘린더 읽기 권한만 물어봐요' },
-  { k: 'weather', name: '날씨 기분', icon: 'partly_cloudy_day', desc: '내가 적은 도시의 날씨에 따라 아이몬의 기분이 달라져요. 도시 이름은 날씨 서비스(Open-Meteo)로 보내져요' }
+  { k: 'weather', name: '날씨 기분', icon: 'partly_cloudy_day', desc: '내가 적은 도시의 날씨에 따라 아이몬의 기분이 달라져요. 도시 이름은 날씨 서비스(Open-Meteo)로 보내져요' },
+  /* PC <-> phone tools (docs/SERVER.md "Handoff"): carried by the relay (short, unencrypted for up to a minute) or by parcels */
+  { k: 'clip', name: '클립보드 보내기', icon: 'content_copy', desc: '말풍선의 클립보드 보내기(와 단축키)로 PC에서 복사한 글이나 그림을 폰으로 보내요. 복사할 때마다 보내지 않고, 누를 때만 보내요. 짧은 글은 아이몬 서버를 암호화 없이 잠깐(최대 1분) 거쳐요',
+    phone: '말풍선의 클립보드 보내기로 폰에서 복사한 글을 PC로 보내요. 안드로이드는 뒤에서 클립보드를 읽지 못해서 작은 창이 잠깐 떠요' },
+  { k: 'notif', name: '알림 보기', icon: 'notifications', desc: '폰에 온 알림을 PC의 아이몬 카드로 보여줘요. 폰에서 고른 앱의 알림만, 제목과 내용 일부만 보내고 (아이몬 서버를 암호화 없이 잠깐 거쳐요) 비공개 알림은 보내지 않아요',
+    phone: '고른 앱의 알림을 PC의 아이몬 카드로 보여줘요. 알림 접근을 허용하고 보낼 앱을 골라야 해요. 비공개 알림은 보내지 않아요' },
+  { k: 'find', name: '폰 찾기', icon: 'phonelink_ring', desc: 'PC에서 아이몬 말풍선의 폰 찾기를 누르면 폰이 최대 30초 울려요. 무음이어도 울리고, 찾으면 폰에서 끌 수 있어요' },
+  { k: 'battery', name: '폰 배터리', icon: 'battery_charging_full', desc: '폰의 배터리 잔량을 기기 목록에서 보여주고, 충전하지 않고 15% 이하가 되면 PC에서 한 번 알려줘요' },
+  { k: 'snap', name: '화면 보내기', icon: 'screenshot_monitor', pc: true, desc: '단축키(기본 Alt+Shift+S)로 Windows 캡처 도구를 열고, 찍은 그림을 아이몬이 폰으로 배달해요' }
 ];
 var MODES = { ask: '매번 묻기', screen: '화면 (포인터가 있는 모니터)', window: '앞에 있는 창', aimon: '아이몬만 (초록 배경)' };
 var PHONE_MODES = { ask: '매번 묻기', screen: '화면 전체', aimon: '아이몬만 (초록 배경)' };   // the phone has no windows
 var mods = null, keyWait = false;
 var modLabels = {vim:'Vim 사용', lock:'키보드 잠금 사용', record:'화면 녹화 사용', record_audio:'기기 소리 녹음', record_cursor:'포인터 녹화',
-  calendar:'일정 알림 사용', weather:'날씨 기분 사용', weather_line:'말풍선에 날씨 표시'};
+  calendar:'일정 알림 사용', weather:'날씨 기분 사용', weather_line:'말풍선에 날씨 표시',
+  clip:'클립보드 보내기 사용', clip_link:'링크는 바로 열기', notif:'알림 보기 사용', find:'폰 찾기 사용', battery:'폰 배터리 사용', snap:'화면 보내기 사용'};
+var appSt = null, notifWant = false, notifKey = '';   // the app's last state (the phone page); the 알림 보기 switch waits for the phone's access
+function keyText(v) { return !v || v === 'none' ? t('없음') : showKey(v); }
 function onoff(k, on, dis) {
   return '<label class="sw"><input type="checkbox" aria-label="' + modLabels[k] + '" data-mod="' + k + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + '><span></span></label>';
 }
@@ -1477,7 +1493,7 @@ function renderModules(m) {
     h += '<div><div class="item"><div class="mod-ico">' + icon(d.icon) + '</div><div class="grow"><b>' + d.name + '</b><div class="mute">' +
       (PHONE && d.phone ? d.phone : d.desc) + '</div></div>' + onoff(d.k, m[d.k]) + '</div>';
     if (d.k === 'record' && m.record) {
-      h += '<div class="opts">' + (PHONE ? '' : '<span class="mute">단축키</span><button class="keybtn" id="recKey">' + esc(showKey(m.record_hotkey)) + '</button>') +
+      h += '<div class="opts">' + (PHONE ? '' : '<span class="mute">단축키</span><button class="keybtn" data-key="record_hotkey">' + esc(keyText(m.record_hotkey)) + '</button>') +
         '<span class="mute">녹화 대상</span><select aria-label="녹화 대상" data-mod="record_mode">' + Object.keys(modes).map(function (x) {
           return '<option value="' + x + '"' + (m.record_mode === x ? ' selected' : '') + '>' + modes[x] + '</option>'; }).join('') +
           (modes[m.record_mode] ? '' : '<option selected value="' + esc(m.record_mode) + '">' + esc(MODES[m.record_mode] || m.record_mode) + '</option>') + '</select>' +
@@ -1486,6 +1502,22 @@ function renderModules(m) {
           ([15, 24, 30, 60].indexOf(Number(m.record_fps)) < 0 ? '<option selected value="' + m.record_fps + '">' + m.record_fps + '</option>' : '') + '</select>' +
         '<span class="mute">기기 소리</span>' + onoff('record_audio', m.record_audio) +
         (PHONE ? '' : '<span class="mute">포인터</span>' + onoff('record_cursor', m.record_cursor)) + '</div>';
+    }
+    if (d.k === 'clip' && m.clip && !PHONE) {
+      h += '<div class="opts"><span class="mute">단축키</span><button class="keybtn" data-key="clip_hotkey">' + esc(keyText(m.clip_hotkey)) + '</button>' +
+        '<span class="mute">링크는 바로 열기</span>' + onoff('clip_link', m.clip_link) + '</div>';
+    }
+    if (d.k === 'snap' && m.snap && !PHONE) {
+      h += '<div class="opts"><span class="mute">단축키</span><button class="keybtn" data-key="snap_hotkey">' + esc(keyText(m.snap_hotkey)) + '</button></div>';
+    }
+    if (d.k === 'notif') {
+      if (PHONE && APP && typeof APP.notifSetup === 'function') {
+        var ns = appSt || {};
+        h += '<div class="opts"><span class="mute">알림 접근</span><span>' + (ns.notifAccess ? t('허용됨') : t('허용 안 됨')) + '</span>' +
+          '<span class="mute">보낼 앱</span><span>' + esc(t('{n}개', { n: ns.notifApps || 0 })) + ' <button class="btn sm" data-app="notif">' + t('알림 설정') + '</button></span></div>';
+      } else if (m.notif) {
+        h += '<div class="opts"><span class="mute"></span><span class="faint">' + t('폰의 아이몬 앱에서 알림 접근을 허용하고 보낼 앱을 골라야 해요.') + '</span></div>';
+      }
     }
     if (d.k === 'calendar' && (m.calendar || ag.waiting)) {
       h += '<div class="opts"><span class="mute">알리는 시점</span><select aria-label="알리는 시점" data-mod="calendar_lead">' +
@@ -1589,6 +1621,9 @@ document.addEventListener('change', function (e) {
   }
   if (!k) return;
   if (k === 'calendar' && t.checked && !ag.connected) { t.checked = false; calendarConnect(); return; }
+  if (k === 'notif' && t.checked && PHONE && APP && typeof APP.notifSetup === 'function' && !(appSt && appSt.notifReady)) {
+    t.checked = false; notifWant = true; APP.notifSetup(); return;   // the phone shows what is read and sent first, then Android's access screen; the switch follows (appTick)
+  }
   if (k === 'weather' && !t.checked) { ag.wtext = ''; ag.wfor = ''; }
   p[k] = t.type === 'checkbox' ? (t.checked ? 1 : 0) : (k === 'record_fps' || k === 'calendar_lead' ? Number(t.value) : t.value);
   var back = {}; if (mods && mods[k] !== undefined) back[k] = mods[k];
@@ -1604,22 +1639,37 @@ function keyName(code) {
   var m = /^Key([A-Z])$/.exec(code) || /^Digit([0-9])$/.exec(code) || /^(F[0-9]{1,2})$/.exec(code);
   return m ? m[1] : CODES[code] || '';
 }
-function keyWaitEnd(text) { keyWait = false; var b = $('recKey'); if (b) { b.classList.remove('wait'); b.textContent = text; } }
+/* keyWait = the module setting whose button waits for the key (record_hotkey, clip_hotkey, snap_hotkey), else false */
+function keyWaitEnd(text) {
+  var b = keyWait ? document.querySelector('.keybtn[data-key="' + keyWait + '"]') : null;
+  keyWait = false;
+  if (b) { b.classList.remove('wait'); b.textContent = text; }
+}
 document.addEventListener('keydown', function (e) {
   if (!keyWait) return;
   e.preventDefault(); e.stopPropagation();
-  if (e.code === 'Escape') { keyWaitEnd(showKey(mods && mods.record_hotkey)); return; }
+  var which = keyWait, patch = {}, back = {};
+  if (mods && mods[which]) back[which] = mods[which];
+  if (e.code === 'Escape') { keyWaitEnd(keyText(mods && mods[which])); return; }
+  if (e.code === 'Backspace' || e.code === 'Delete') {   // no hotkey at all
+    keyWaitEnd(keyText('none'));
+    patch[which] = 'none';
+    setModule(patch, mods && mods[which] ? back : null);
+    return;
+  }
   var name = keyName(e.code);
   if (!name) return;   // a modifier alone: wait for the key
   if (!e.ctrlKey && !e.altKey && !e.metaKey) { say('Ctrl, Alt 또는 Win과 함께 눌러 주세요.'); return; }
   var t = (e.ctrlKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + (e.metaKey ? 'Win+' : '') + name;
   keyWaitEnd(t);
-  setModule({ record_hotkey: t }, mods && mods.record_hotkey ? { record_hotkey: mods.record_hotkey } : null);
+  patch[which] = t;
+  setModule(patch, mods && mods[which] ? back : null);
 }, true);
 document.addEventListener('click', function (e) {
-  var b = e.target.closest && e.target.closest('#recKey');
-  if (!b) { if (keyWait) keyWaitEnd(showKey(mods && mods.record_hotkey)); return; }
-  keyWait = true; b.classList.add('wait'); b.textContent = '새 단축키를 누르세요 (Esc 취소)';
+  var b = e.target.closest && e.target.closest('.keybtn');
+  if (keyWait) keyWaitEnd(keyText(mods && mods[keyWait]));   // another click ends the wait (also on another button)
+  if (!b || !b.dataset.key) return;
+  keyWait = b.dataset.key; b.classList.add('wait'); b.textContent = '새 단축키를 누르세요 (Esc 취소, Backspace 지우기)';
   say('');
 }, true);
 
@@ -2017,6 +2067,7 @@ document.addEventListener('click', function (e) {
   else if (b.dataset.app && APP) {   // 설정 → 이 폰 (the app)
     if (b.dataset.app === 'update') { APP.checkUpdate(); appKey = ''; setTimeout(appTick, 150); }
     else if (b.dataset.app === 'login') { APP.login(); appKey = ''; say('브라우저에서 Google 로그인을 마치면 바로 돌아와요…'); }
+    else if (b.dataset.app === 'notif' && typeof APP.notifSetup === 'function') APP.notifSetup();
   }
 });
 document.addEventListener('change', function (e) {   // 설정 → 이 폰 / 이 PC: 자동 실행

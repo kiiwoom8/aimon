@@ -3,6 +3,7 @@
          Korean in values-ko, Japanese in values-ja. The app's own texts follow the account's language instead (Tx.java, docs/I18N.md). -->
     <string name="app_name">Aimon</string>
     <string name="share_name">Add to Aimon shortcuts</string>
+    <string name="clip_name">Send to clipboard (Aimon)</string>
     <string name="parcel_name">Send with Aimon</string>
     <string name="summon_name">Summon Aimon</string>
     <string name="home_widget_description">Aimon: tap to summon her to this phone</string>

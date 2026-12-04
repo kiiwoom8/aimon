@@ -98,7 +98,7 @@ enum { PET_WAIT, PET_TURN, PET_WALK, PET_SETTLE, PET_NAP, PET_GROOM, PET_STRETCH
 // on (the phone records from its bubble, so the PC has the same item; the hotkey stays). 아이몬 계정 left it 2026-12-04
 // (Kim: "it's duplicate to 아이몬 웹"; the tray's account window stays) and 집중 the same day (Kim: "remove 집중 from aimon entirely").
 enum { BUBBLE_ADD_PAGE, BUBBLE_EDIT, BUBBLE_ROAM, BUBBLE_SCREEN, BUBBLE_RECORD, BUBBLE_WEB, BUBBLE_QUIT,
-       BUBBLE_FEED, BUBBLE_FILE, BUBBLE_KINDS };
+       BUBBLE_FEED, BUBBLE_FILE, BUBBLE_CLIP, BUBBLE_FIND, BUBBLE_KINDS };
 
 typedef struct {
     HWND window;
@@ -1698,6 +1698,8 @@ static const WCHAR *action_label(int kind)
     case BUBBLE_QUIT: return TX(T_B_QUIT);
     case BUBBLE_FEED: return TX(T_B_FEED);
     case BUBBLE_FILE: return TX(T_B_FILE);
+    case BUBBLE_CLIP: return TX(T_MOD_CLIP);
+    case BUBBLE_FIND: return handoff_find_active() ? TX(T_HO_FIND_STOP) : TX(T_MOD_FIND);
     default: return TX(T_B_NEXT);
     }
 }
@@ -2299,7 +2301,7 @@ static int note_prog = -1;                  // the line's length (of 64) as last
 
 BOOL secretary_note_shown(void) { return note_on; }
 
-static int note_height(void) { return note_kind == SECRETARY_CARD_FILE ? NOTE_H_FILE : NOTE_H; }
+static int note_height(void) { return note_kind != 0 ? NOTE_H_FILE : NOTE_H; }
 
 // The button of a file card, in 96-dpi card coordinates.
 static RECT note_button_rect(void) { return (RECT){ITEM_X + 6, CARD_Y + 72, ITEM_X + 6 + 100, CARD_Y + 94}; }
@@ -2341,7 +2343,7 @@ static void draw_note(void)
     GdipSetSolidFillColor(brush, bt->surface);
     GdipFillPath(g, (GpBrush *)brush, card);
     if (GdipCreatePen1(bt->line, pxf(bt->hc ? 2 : 1), UnitPixel, &pen) == Ok) GdipDrawPath(g, pen, card);
-    if (note_kind == SECRETARY_CARD_FILE) {   // a received file: its name, who sent it, a button that shows the folder
+    if (note_kind != 0) {   // a received file (and the handoff cards): its name, who sent it, a button
         int tx = ITEM_X + 6, tw = right - 10 - tx;
         RECT b = note_button_rect();
         text96(g, brush, font_strong, format_left, note_title, tx, CARD_Y + 8, tw, 20, bt->ink);
@@ -2436,7 +2438,7 @@ void secretary_card_show(const SecretaryCard *card)
            wcscmp(note_sub, card->sub) == 0 && wcscmp(note_button, card->button) == 0;
     if (same) return;
     fresh = !note_on || note_kind != card->kind || wcscmp(note_title, card->title) != 0;
-    if (fresh) note_arm(SECRETARY_NOTE_ACTION_MS);
+    if (fresh) note_arm(card->life_ms > 0 ? card->life_ms : SECRETARY_NOTE_ACTION_MS);
     note_kind = card->kind;
     lstrcpynW(note_when, card->when, 24);
     lstrcpynW(note_title, card->title, 128);
@@ -2579,6 +2581,9 @@ static void open_bubble(BOOL keyboard)
     actions[action_count++] = BUBBLE_FEED;
     // 파일 보내기: a file to another device of the account, carried by her (aimon_parcel.c); only while she is shown here and signed in
     if (parcel_can_send()) actions[action_count++] = BUBBLE_FILE;
+    // 클립보드 보내기 and 폰 찾기 (aimon_handoff.c): the clipboard to the phone; the phone rings while a phone of the account is online
+    if (handoff_clip_ready()) actions[action_count++] = BUBBLE_CLIP;
+    if (handoff_find_ready()) actions[action_count++] = BUBBLE_FIND;
     // The web page: her level, stats, PvP, where she is, every device's menu (aimon_web_open).
     actions[action_count++] = BUBBLE_WEB;
     // Quit Aimon, as the tray's 종료 (her farewell first).
@@ -2780,6 +2785,12 @@ static void run_bubble_action(int action)
         break;
     case BUBBLE_FILE:
         parcel_pick();   // the file dialog opens from the main window's message loop, after this click has unwound
+        break;
+    case BUBBLE_CLIP:
+        handoff_clip_send();
+        break;
+    case BUBBLE_FIND:
+        handoff_find_toggle();
         break;
     case BUBBLE_WEB:
         aimon_web_open();
@@ -4660,12 +4671,14 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_MOUSEACTIVATE:
             return MA_NOACTIVATE;
         case WM_LBUTTONUP:
-            if (note_kind == SECRETARY_CARD_FILE && note_button[0]) {   // the button shows the file's folder
+            if (note_kind != 0 && note_button[0]) {   // the button: a file card shows the folder, a link card opens the address
                 RECT b = note_button_rect();
                 int mx = MulDiv((int)(short)LOWORD(lp), 96, (int)dpi), my = MulDiv((int)(short)HIWORD(lp), 96, (int)dpi);
                 if (mx >= b.left && mx < b.right && my >= b.top && my < b.bottom) {
+                    int kind = note_kind;
                     secretary_note_hide();   // Explorer shows the file in its folder, nothing opens it
-                    parcel_open_folder();
+                    if (kind == SECRETARY_CARD_FILE) parcel_open_folder();
+                    else handoff_card_button(kind);
                     return 0;
                 }
             }
