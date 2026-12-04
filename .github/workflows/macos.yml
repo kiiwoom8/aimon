@@ -7,7 +7,7 @@ name: Aimon macOS
 
 on:
   push:
-    branches: [master]
+    branches: [master, 'ci/**']   # ci/*: build and test only (publishing needs master)
     paths:
       - 'macos/**'
       - 'tailmon_core.*'

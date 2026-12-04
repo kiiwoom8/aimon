@@ -1,7 +1,7 @@
 name: Aimon Android
 on:
   push:
-    branches: [master]
+    branches: [master, 'ci/**']   # ci/*: build and test only (publishing needs master)
     paths:
       - 'android/**'
       - 'tailmon_core.*'

@@ -7,7 +7,7 @@ name: Aimon extension
 
 on:
   push:
-    branches: [master]
+    branches: [master, 'ci/**']   # ci/*: build and test only (publishing needs master)
     paths:
       - 'extension/**'
       - 'tailmon_core.*'
