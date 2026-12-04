@@ -56,8 +56,14 @@ Rules that past bugs keep coming back to:
   those two checks may ship as `preview` in `assets/species/packs.list` (warnings only) rather than not at all; none does
   now (Dambi and Damkong passed 2026-12-03).
 - The web page has its own host since 2026-12-03 (the Oracle VM, Caddy; docs/SERVER.md "The web page"):
-  `server/web.html` must work there (POST `{fn: 'web'}`, `window.AIMON_API` from `tools/build_web.py`) and on the old
-  Apps Script page (`google.script.run`); `tools/deploy_server.sh` deploys the API, then the page (`tools/deploy_web.sh`).
+  `server/web.html` runs only there (POST `{fn: 'web'}`, `window.AIMON_API` from `tools/build_web.py`); no Apps Script
+  anywhere a user waits (Kim 2026-12-04: "if it uses google script, never use that and choose the fastest option"):
+  `tools/deploy_server.sh` deploys the server files, the API host and the page to the VM (`tools/deploy_web.sh`) and
+  nothing to Apps Script. Speed is a feature: no font, picture or script from another server before the page draws
+  (build_web.py hosts them), and the page waits on `poll` rather than asking again on a timer.
+- Build after every change (Kim 2026-12-04: "always build program after modification"): `mingw32-make` for `Aimon.exe`
+  (with Aimon running, rename it to `Aimon.exe.old` first; it deletes that file when the new one starts) and
+  `python tools/build_web.py` for the page; the phone's APK is CI's (no Android SDK on the PCs).
   It shows only the options of the device it runs on (`PHONE`; Kim 2026-12-03). App icons (launcher, `vim.ico`, web)
   come from the ChatGPT picture `assets/icon/aimon-icon.png` through `tools/aimon_icons.py` (`make icon`).
 - The API is on the VM since 2026-12-04 (`web/api/aimon-api.mjs` runs `server/*.js` over a durable store; `proxy` mode forwards to Apps

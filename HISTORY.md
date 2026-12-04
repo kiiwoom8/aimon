@@ -4314,6 +4314,43 @@ backup wrote both the account dump and the store archive. The PC and the phone s
 the online marks) and hold long polls on the VM. The second laptop (BOOK-EMQEHUPDHA, offline for 11 hours) gets
 `moved:` until its hourly update check installs release 271 or later.
 
+### 오늘의 기록 removed; the page and the deploy without Apps Script, made fast (2026-12-04)
+
+Kim: "remove today's log from aimon which is not needed" and "maximize aimon's app and its web's speed. if it uses google
+script, never use that and choose the fastest option".
+
+- **오늘의 기록 (the day log) is gone**: `dayAdd_` and its four writers (the lit time in `presenceWrite_`, a meal, a battle, a
+  taken parcel), `daysView_` and `status.days`, the 내 아이몬 card, its strings, its test (now a check that nothing writes or shows
+  it). A renew that credits time writes one property less. Old `days` documents stay where they are, like `achv` and `tour`
+  (`put` still refuses them); nothing reads them.
+- **Measured before** (the live page in Chrome, signed in): warm load first paint 124 ms; cold load waited on three other servers
+  before drawing (the Pretendard stylesheet on jsDelivr, the icon stylesheet on Google Fonts, the fonts on gstatic); the pet
+  pictures came from raw.githubusercontent.com (100-335 KB PNGs each, kept 5 minutes) and were cropped on a canvas in the page; the
+  page asked for the whole status (9 KB) every 5 s, so a change on a device showed up to 5 s late; the first status left only
+  after the browser had read the whole 300 KB page. The PC's WinINet calls already reuse one connection (a probe: 267 ms for the
+  first call, 45-54 ms after, with or without a shared session handle), so `aimon_post` is unchanged.
+- **Fonts and pictures from the page's own host** (`tools/build_web.py`): the two font stylesheets are fetched at build time,
+  inlined, their 93 font files served as `/fonts/<hash>.woff2` (the icon font preloaded); every form's sit pose and reference are
+  fitted at build time the way `fitPet` did (cropped to the drawing, a square with 12 % air) into 256 px WebP files
+  `/p/<hash>.webp` (9-22 KB), listed in `window.AIMON_PICS`; the page takes them first and skips `fitPet` for them, GitHub after
+  (a form newer than the last web deploy). Both are kept a year (`immutable`, the name is the content's hash). Downloads and
+  fitted pictures are cached in `build/web-cache`; without Pillow the page takes the pictures from GitHub, and a font that cannot
+  be fetched keeps its CDN link.
+- **The first status leaves from `<head>`** (`window.AIMON_FIRST`): with a stored session and no code in the address, `start()`
+  uses that answer (locally: the status left at 117 ms, before DOMContentLoaded at 136 ms).
+- **A poll instead of the 5 s status** (server `WEB_.poll`, the VM host holds it like a device's `wait`): the page keeps one poll
+  open; the VM answers it when the account's change number moves, and the page reads the status once (locally: rendered 13 ms
+  after a device's write; ten writes in a second gave three reads). `status` carries `seq`. A status every 20 s still catches a
+  device that went offline; a hidden page does neither; a server without `poll` gets the old 5 s.
+- **No Apps Script in the page**: `google.script.run`, `google.script.url` and the `GAS` branches in `web.html` and `social.html`
+  are gone (Apps Script is frozen since the cutover). The API's answers are compressed (zstd or gzip) for clients that ask.
+- **The server deploy is VM-only**: `tools/deploy_server.sh` no longer pushes `server/` to Apps Script nor waits up to 10 minutes
+  for the moved deployment; the sign-in page (`server-login/`, still Apps Script) is pushed only with `AIMON_LOGIN_PUSH=1`.
+- **Left:** the Google sign-in page is still an Apps Script project (`server-login/`); replacing it needs a Google OAuth client
+  for the VM host (Kim's approval: a credential). The status monitor (`server-monitor/`) is Apps Script too and touches no user.
+- **Mistake:** the first build still had `GAS` in `server/social.html` (an included file), and the page stopped at a
+  ReferenceError; the local run of the built page caught it before any commit. Lesson in section 5.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4584,6 +4621,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 227 | This commit | 12-04 | Aimon | The 30 service ideas: the API on the VM (proxy / local, cutover tool), relay update push and staged rollout, a 5 MB APK, crash-free table, PC <-> phone modules, notes, tips, daily record, idea of the month, offline exp, odds guard, Plus plumbing, pet awareness and themes, /welcome, the browser extension, macOS | Kim: "implement them all" |
 | 228 | This commit | 12-04 | Aimon | Cogi's partner ships (30 clips, 1,646 images); redraw notes for the held-back clips of both partners in their plans; Cogi's egg and baby designs and plans | Kim: "here are new aimons. implement them" |
 | 229 | 6754395 | 12-04 | Aimon | The extension and the Mac app call the VM's `/api` (`A.API_URL`), the extension's Apps Script host permissions dropped (1.0.1); `api_cutover.py cutover` refuses while a client source still holds the Apps Script address | Kim: "Yes, after update" (the API cutover) |
+| 231 | This commit | 12-04 | Aimon | 오늘의 기록 removed; web speed: fonts and fitted pet pictures on the VM, the first status from `<head>`, `poll` instead of the 5 s status, no Apps Script branches; API answers compressed; `deploy_server.sh` VM-only | Kim: "remove today's log from aimon which is not needed", "maximize aimon's app and its web's speed" |
 | 230 | This commit | 12-04 | Aimon | API cutover: the data moved from Apps Script to the VM store (128 properties, 7 accounts), the VM in `local` mode, Apps Script frozen; docs say so | Kim: "Yes, after update" |
 
 ## 5. Lessons learned: rules not to break
@@ -5602,10 +5640,17 @@ last ten are all `worktree-agent-*` into `element-hints`.
   only because the twisted head jittered between drawings; with a steady head the same legs
   failed. When a fix makes a passing check fail, measure the parts before blaming the fix.
 
+- **Remove a page-wide name from every file the page is built from, then open the built page.**
+  `GAS` went from `server/web.html` but stayed in `server/social.html`, which `tools/build_web.py` inlines; the built page
+  stopped at a ReferenceError (2026-12-04, caught locally). Grep `server/*.html` (the page is web.html plus i18n, community,
+  social and notes), and load `build/web/index.html` against a local API before pushing a page change.
+
 ## 6. Behaviour changed on purpose: do not revert
 
 | Current behaviour | Set by | Replaced |
 |---|---|---|
+| The web page waits on `poll` (answered when the account's change number moves) and reads the status then, plus every 20 s; fonts and pet pictures come from its own host; no Apps Script code path | 2026-12-04 (Kim: "maximize aimon's ... web's speed") | The whole status every 5 s; fonts from jsDelivr and Google Fonts, pictures from GitHub cropped in the page; `google.script.run` |
+| No 오늘의 기록 (day log) | 2026-12-04 (Kim: "remove today's log") | A 7-day table on 내 아이몬 from the `days` document |
 | `Alt+F` opens hints | `8f5d19c` | `Shift+F` |
 | Hotkeys are matched in the low-level hook | `fe00e2b`, `0ebf562` | `RegisterHotKey` in `vim.c` |
 | No achievements, no first-run tour or hint card, no friends (visits, gifts, invites); the nickname only names ideas | 2026-12-04 (Kim: "unneeded") | Achievements with coins, a five-step tour, friends (all 2026-12-04, earlier the same day) |

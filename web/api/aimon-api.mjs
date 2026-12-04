@@ -9,7 +9,7 @@
 //   local  every request is served from the store
 // Anything the file does not say plainly is `proxy` (never `local` by accident).
 //
-// Long polls (`wait`, `loginPoll`): Apps Script sleeps in a loop. Here the server call runs with a wait of 0 (it answers
+// Long polls (`wait`, `loginPoll`, and the web page's `poll`: {fn: 'web', args: [token, 'poll', [seq, ms]]}): Apps Script sleeps in a loop. Here the server call runs with a wait of 0 (it answers
 // the "nothing yet" way at once) and the host waits for the store or the cache to change for that account (or for
 // the timeout), then asks again: the same answers, no thread blocked, thousands of devices can wait at once.
 //
@@ -151,12 +151,15 @@ export function startApi(cfg = CFG) {
   }
 
   // ---- long polls
+  // the web page's poll: {fn: 'web', args: [token, 'poll', [seq, ms], lang]} (server/Code.js WEB_.poll)
+  const webPoll = body => body && body.fn === 'web' && Array.isArray(body.args) && body.args[1] === 'poll' && Array.isArray(body.args[2]);
   async function longPoll(body, text, ip, closed) {
-    const fn = body.fn, args = Array.isArray(body.args) ? body.args : [];
-    const ms = Math.max(0, Math.min(Number(args[1]) || 0, WAIT_MAX));
+    const fn = body.fn, args = Array.isArray(body.args) ? body.args : [], web = webPoll(body);
+    const ms = Math.max(0, Math.min(Number(web ? args[2][1] : args[1]) || 0, WAIT_MAX));
     const deadline = Date.now() + ms;
     let zero = text;
-    if (ms > 0) { const a = args.slice(); while (a.length < 2) a.push(null); a[1] = 0; zero = JSON.stringify({ ...body, args: a }); }
+    if (ms > 0 && web) { const a = args.slice(); a[2] = [args[2][0], 0]; zero = JSON.stringify({ ...body, args: a }); }
+    else if (ms > 0) { const a = args.slice(); while (a.length < 2) a.push(null); a[1] = 0; zero = JSON.stringify({ ...body, args: a }); }
     counts.waits++;
     let key = null;
     for (;;) {
@@ -164,12 +167,14 @@ export function startApi(cfg = CFG) {
       let again = false;
       try {
         const o = JSON.parse(res);
-        if (o.ok) again = fn === 'wait' ? (o.v.presence === null && o.v.devices === 0 && !Object.keys(o.v.docs).length) : o.v.pending === true;
+        if (o.ok) again = web ? o.v.changed === false
+          : fn === 'wait' ? (o.v.presence === null && o.v.devices === 0 && !Object.keys(o.v.docs).length) : o.v.pending === true;
       } catch (e) { /* answer as it is */ }
       const left = deadline - Date.now();
       if (!again || left <= 0 || draining || closed()) return res;
       if (!key) {
-        if (fn === 'wait') { const me = ctx.device_(String(body.t)); if (!me) return res; key = 'q:' + me.account; }
+        if (web) { let s = null; try { s = ctx.webSession_(String(args[0])); } catch (e) { return res; } key = 'q:' + s.a; }
+        else if (fn === 'wait') { const me = ctx.device_(String(body.t)); if (!me) return res; key = 'q:' + me.account; }
         else key = 'ln:' + ctx.hash_(String(args[0]));
       }
       if (hub.n >= cfg.waitersMax || hub.perIp(ip) >= cfg.waitersPerIp) return res;
@@ -266,7 +271,7 @@ export function startApi(cfg = CFG) {
           send(res, 200, out, 'application/json; charset=utf-8'); return;
         }
         if (mode === 'proxy') { const r = await forward('POST', '', text); send(res, r.status, r.text, r.type); return; }
-        if (body && (fn === 'wait' || fn === 'loginPoll')) { send(res, 200, await longPoll(body, text, ip, () => closed)); return; }
+        if (body && (fn === 'wait' || fn === 'loginPoll' || webPoll(body))) { send(res, 200, await longPoll(body, text, ip, () => closed)); return; }
         send(res, 200, runLocal(text));
       })().catch(e => { log('POST failed', e && e.stack || e); send(res, 500, fail('internal', 'server error')); });
     });

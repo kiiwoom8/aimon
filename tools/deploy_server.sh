@@ -1,20 +1,16 @@
 #!/usr/bin/env bash
-# Pushes the Aimon server (server/, docs/SERVER.md) and its Google sign-in page (server-login/) to their Apps Script
-# projects and moves each one's single web app deployment to a new version, so the addresses in every client stay
-# the same:
-#   API      https://script.google.com/macros/s/$DEPLOYMENT/exec        (anonymous, runs as the owner)
+# Deploys the Aimon server (server/, docs/SERVER.md): the offline tests, the API's secrets (~/.config/aimon/api-secret.js),
+# then tools/deploy_web.sh, which puts the server files, the API host and the web page on the Oracle VM, and last
+# tools/server_test.py against the live address. The API lives on the VM since the cutover of 2026-12-04, so nothing goes
+# to Apps Script (its API is frozen; a push there served nobody and waited up to 10 minutes for the moved deployment).
+#
+# The Google sign-in page (server-login/) is still an Apps Script project: AIMON_LOGIN_PUSH=1 also pushes it and moves its
+# single deployment (a clasp login: npx @google/clasp@2.4.2 login); only needed when server-login/ changed.
 #   sign-in  https://script.google.com/macros/s/$LOGIN_DEPLOYMENT/exec  (any Google user, runs as that user)
-# Both projects get secret.js (the sign-in HMAC secret from ~/.config/aimon/login-secret; never in git) for the push
-# only. Then waits until the moved API deployment answers (a deployment moved to a new version answers 403 for a
-# minute or more) and runs tools/server_test.py against it. Needs a clasp login (npx @google/clasp@2.4.2 login).
-# Apps Script infers the OAuth scopes from the source text, comments included: a server file that names a service
-# needing a new scope locks every visitor out ("access denied") until the owner authorises it in the editor, so the
-# push stops first when server/ names one (2026-12-01).
 #
 #   tools/deploy_server.sh ["description"]
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DEPLOYMENT=AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow
 LOGIN_DEPLOYMENT=AKfycbytKLFDVf8lfg4mc7qAu3tL1iOmQvhRdsbRYBREpnzQ49c4QyjrSDIiNywo9SsYWzMg
 SECRET_FILE="$HOME/.config/aimon/login-secret"
 CLASP=${CLASP:-npx -y @google/clasp@2.4.2}
@@ -23,8 +19,6 @@ DESC=${1:-"$(git -C "$ROOT" rev-parse --short HEAD) $(git -C "$ROOT" log -1 --pr
 SECRET=$(tr -d ' \r\n' < "$SECRET_FILE")
 [[ "$SECRET" =~ ^[0-9a-f]{64}$ ]] || { echo "$SECRET_FILE: expected 64 hex digits" >&2; exit 1; }
 trap 'rm -f "$ROOT/server/secret.js" "$ROOT/server-login/secret.js"' EXIT
-grep -q '"access": "ANYONE_ANONYMOUS"' "$ROOT/server/appsscript.json" || { echo "server/appsscript.json: the web app must be ANYONE_ANONYMOUS" >&2; exit 1; }
-grep -q '"executeAs": "USER_ACCESSING"' "$ROOT/server-login/appsscript.json" || { echo "server-login/appsscript.json: the sign-in page must run as the user" >&2; exit 1; }
 # Admins (the owner): the SHA-256 hex of each lower-cased, trimmed, non-empty line of ~/.config/aimon/admins (optional).
 # server/Code.js's isAdmin_ compares them with hash_(email); only server/secret.js needs the list, and the addresses
 # themselves are never in git. No file (or an empty one) writes an empty list.
@@ -57,11 +51,12 @@ BACKUP_SECRET=$(tr -d ' \r\n' < "$BACKUP_FILE")
 [[ "$BACKUP_SECRET" =~ ^[0-9a-f]{64}$ ]] || { echo "$BACKUP_FILE: expected 64 hex digits" >&2; exit 1; }
 CONTACT=""
 [ -s "$ADMINS_FILE" ] && CONTACT=$(grep -v '^[[:space:]]*$' "$ADMINS_FILE" | head -1 | tr -d ' \r\n' | tr 'A-Z' 'a-z')
-# the API uses only PropertiesService, CacheService, LockService, Utilities, ContentService and HtmlService
+# the API uses only PropertiesService, CacheService, LockService, Utilities, ContentService and HtmlService: the services
+# web/api/gas-env.mjs gives the server files on the VM
 if grep -nE '\b(UrlFetchApp|SpreadsheetApp|DriveApp|GmailApp|MailApp|DocumentApp|SlidesApp|FormApp|CalendarApp|ContactsApp|ScriptApp|Session|Jdbc|BigQuery|Drive)\b' \
      "$ROOT"/server/*.js "$ROOT"/server/*.html; then
-  echo "server/ names an Apps Script service the API has no scope for (above; comments count): every call would fail" \
-       "until the owner authorises it in the editor. Reword it, or authorise first and add it here." >&2
+  echo "server/ names a service the API host does not give (above; web/api/gas-env.mjs): every call would fail." \
+       "Reword it, or add the service to gas-env.mjs and here." >&2
   exit 1
 fi
 # the offline server tests first: a change that breaks the handoff or the community never goes live
@@ -87,31 +82,15 @@ API_SECRET_FILE="$HOME/.config/aimon/api-secret.js"
     echo "var ADMIN_HASHES = $ADMIN_HASHES;"
     echo "var BACKUP_SECRET = '$BACKUP_SECRET';"
     echo "var CONTACT_EMAIL = '$CONTACT';"; } > "$API_SECRET_FILE" )
-for d in server-login server; do
-  echo "var LOGIN_SECRET = '$SECRET';" > "$ROOT/$d/secret.js"
-  if [ "$d" = server ]; then
-    echo "var ADMIN_HASHES = $ADMIN_HASHES;" >> "$ROOT/$d/secret.js"
-    echo "var BACKUP_SECRET = '$BACKUP_SECRET';" >> "$ROOT/$d/secret.js"
-    echo "var CONTACT_EMAIL = '$CONTACT';" >> "$ROOT/$d/secret.js"
-  fi
-  (cd "$ROOT/$d" && $CLASP push --force)
-done
-(cd "$ROOT/server-login" && $CLASP deploy --deploymentId "$LOGIN_DEPLOYMENT" --description "$DESC")
-(cd "$ROOT/server" && $CLASP deploy --deploymentId "$DEPLOYMENT" --description "$DESC")
-rm -f "$ROOT/server/secret.js" "$ROOT/server-login/secret.js"
-URL="https://script.google.com/macros/s/$DEPLOYMENT/exec"
-good=0
-for i in $(seq 1 40); do   # up to 10 minutes, until 4 answers in a row (some frontends keep answering 403 a while)
-  code=$(curl -sS -A aimon-deploy -H 'Content-Type: text/plain;charset=utf-8' --data '{"fn":"hello","args":[]}' \
-         -o /dev/null -w '%{http_code}' "$URL" || true)
-  if [ "$code" = 302 ] || [ "$code" = 200 ]; then good=$((good + 1)); else good=0; fi
-  [ "$good" -ge 4 ] && break
-  echo "the API answers $code ($good in a row); waiting for the new version"
-  sleep 15
-done
+if [ "${AIMON_LOGIN_PUSH:-0}" = 1 ]; then   # the sign-in page only, on request (it needs LOGIN_SECRET)
+  grep -q '"executeAs": "USER_ACCESSING"' "$ROOT/server-login/appsscript.json" || { echo "server-login/appsscript.json: the sign-in page must run as the user" >&2; exit 1; }
+  echo "var LOGIN_SECRET = '$SECRET';" > "$ROOT/server-login/secret.js"
+  (cd "$ROOT/server-login" && $CLASP push --force)
+  (cd "$ROOT/server-login" && $CLASP deploy --deploymentId "$LOGIN_DEPLOYMENT" --description "$DESC")
+  rm -f "$ROOT/server-login/secret.js"
+fi
 PY=${PY:-python}
-# the web page's own host (the Oracle VM) gets this commit's page once the API it calls is live
+# the VM: the server files and the API host (restarted only when they changed), then the page that calls them
 PY="$PY" bash "$ROOT/tools/deploy_web.sh"
-# the live test goes through the VM's address: it answers in both modes (proxy to Apps Script, or local from its own store), and
-# after the cutover Apps Script answers only `moved`
+# the live test goes through the VM's address
 "$PY" -X utf8 "$ROOT/tools/server_test.py"

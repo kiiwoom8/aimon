@@ -475,12 +475,11 @@ The admin marks one approved idea a month as **이달의 아이디어** (everyon
 (the idea, the art rules, the nickname for credit); a species made from it may carry `credit` (the nickname) in its `species.json`, shown in the pet's info on the web page.
 Details, limits and privacy: docs/SERVER.md "Species ideas".
 
-## 오늘의 기록, 메모 and 아이몬 플러스
+## 메모 and 아이몬 플러스
 
-**오늘의 기록** (내 아이몬 on the web page): the last 7 Korea days, per day the minutes she was shown on a lit screen, meals, battles (and wins), files delivered and exp. No badges, no rewards.
 **아이몬 플러스** (설정): for now granted by the admin only (no purchase while payments are off): files up to 1 GB instead of 50 MB, 60 shortcuts instead of 30 in the web editor. It never touches PvP or coins.
 Time shown while the server cannot be reached is kept (at most 24 hours, also across a restart) and sent with the next renew; the server still credits only the time that really passed, at most 1 exp a minute.
-Details: docs/SERVER.md "메모, 오늘의 기록 and 아이몬 플러스".
+Details: docs/SERVER.md "메모 and 아이몬 플러스".
 
 ## Languages
 

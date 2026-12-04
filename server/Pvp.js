@@ -112,7 +112,6 @@ function feedPet_(aid, by, petId) {
     items.food = stock - 1;
     if (!items.food) delete items.food;
     commit_(aid, null, [], { aimons: doc, inventory: { items: items } }, by);
-    dayAdd_(aid, { meals: 1 });   // 오늘의 기록 (Notes.js)
     var view = aimonsView_(aid), pv = null;
     view.list.forEach(function (x) { if (x.id === p.id) pv = x; });
     var text = recovered ? T_('feed.recovered')
@@ -277,7 +276,6 @@ function battle_(aid, by, petId, req, claims) {
     rec.winner = result.winner; rec.ms = result.ms; rec.forms = result.forms; rec.evolved = result.evolved;
     pv.last = rec;
     commit_(aid, coins ? w : null, entries, { aimons: doc, pvp: pvpStore_(pv) }, by);
-    dayAdd_(aid, { battles: 1, wins: won ? 1 : 0 });   // 오늘의 기록 (Notes.js)
     return battleAnswer_(aid, rec, false, result);
   });
 }

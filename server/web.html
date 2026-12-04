@@ -3,6 +3,21 @@
 <head>
 <base target="_top">
 <meta charset="utf-8">
+<script>
+/* The first status leaves here, before the browser reads the rest of the page (about 300 KB of HTML and script): with a
+   stored session and no one-time code or Google return in the address, start() takes this answer instead of asking
+   again (docs/SERVER.md "The web page", speed). The language is chosen as i18n.html does. */
+window.AIMON_FIRST = (function () {
+  try {
+    if (!window.AIMON_API || !window.fetch || /(^#|&)(c|g)=/.test(location.hash)) return null;
+    var t = localStorage.getItem('aimonWebToken'), L = ['ko', 'en', 'ja'], l = localStorage.getItem('aimonLang');
+    if (!t) return null;
+    if (L.indexOf(l) < 0) { l = String((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase().slice(0, 2); if (L.indexOf(l) < 0) l = 'en'; }
+    return { t: t, l: l, p: fetch(window.AIMON_API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, credentials: 'omit',
+      body: JSON.stringify({ fn: 'web', args: [t, 'status', [], l] }) }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }) };
+  } catch (e) { return null; }
+})();
+</script>
 <meta name="color-scheme" content="light dark">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
@@ -424,11 +439,6 @@
           </form>
           <ul class="nt-list" id="noteList" aria-label="메모 목록"></ul>
         </section>
-        <section class="card" id="daysCard">
-          <div class="card-head"><h2>오늘의 기록</h2></div>
-          <div class="mute" style="margin:-6px 2px 8px">최근 7일, 한국 시간 기준이에요.</div>
-          <div class="dy-table" id="daysTable"></div>
-        </section>
         <section class="card">
           <div class="card-head"><h2>능력치</h2><span class="grow"></span><span class="chip" id="points"></span></div>
           <div class="stats" id="stats"></div>
@@ -779,14 +789,11 @@ function ago(ms) { var m = Math.floor(ms / 60000); if (m < 1) return t('방금')
   setTimeout(function () { try { if (document.fonts.check('24px "Material Symbols Rounded"', 'pets')) on(); } catch (e) {} }, 2500);
 })();
 
-/* Transport. On the page's own host (web/, the Oracle VM; tools/build_web.py sets window.AIMON_API) every call is a
-   POST {fn: 'web', args: [token, fn, args]} to the API, answered like webApi; on the old Apps Script page (still served
-   for apps from before 2026-12-03) it is google.script.run. text/plain keeps the POST a simple request (no preflight);
-   Apps Script answers with a redirect to googleusercontent.com, which allows any origin. */
-var GAS = !!(window.google && google.script && google.script.run);
+/* Transport. The page runs on its own host (web/, the Oracle VM; tools/build_web.py sets window.AIMON_API): every call
+   is a POST {fn: 'web', args: [token, fn, args, lang]} to the API, answered like webApi. text/plain keeps the POST a
+   simple request (no preflight). No Apps Script: its page and API are frozen since the cutover of 2026-12-04. */
 var API = window.AIMON_API || '';
 function rpc(t, fn, args, ok, fail) {
-  if (GAS) { google.script.run.withSuccessHandler(ok).withFailureHandler(fail).webApi(t, fn, args, LANG); return; }
   var ctl = window.AbortController ? new AbortController() : null;
   var stop = setTimeout(function () { if (ctl) ctl.abort(); }, 60000);
   fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, credentials: 'omit',
@@ -818,7 +825,7 @@ function call(fn, args, done, refused, lost) {
    after the server said yes; on its own host only (the old Apps Script page has no /relay/). Failures are silent. */
 function relaySummon(s, to) {
   try {
-    if (GAS || !API || !s || !/^[0-9a-f]{64}$/.test(s.relay || '') || !window.fetch) return;
+    if (!API || !s || !/^[0-9a-f]{64}$/.test(s.relay || '') || !window.fetch) return;
     var m = { t: 'summon', to: to, by: 'web', k: Math.random().toString(16).slice(2) + Date.now().toString(16),
       seq: (s.presence && s.presence.seq) || 0 };
     fetch('/relay/send', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, credentials: 'omit',
@@ -898,6 +905,7 @@ function showLogin() {
   $('app').hidden = true; $('boot').hidden = true; $('tabs').hidden = true; $('coinPill').hidden = true; $('login').hidden = false;
   $('who').textContent = '';
   clearInterval(timer); timer = null; busy = false; modBusy = false; petBusy = false; keyWait = false;
+  pollGen++; polling = false; pollSeq = -1;
   shop = null; shopKey = ''; pendingReq = {}; last = null; openMenus = {};
   ['devices','mods','items','ledger'].forEach(function (id) { $(id).replaceChildren(); $(id)._rendered = null; });
   aimonsKey = ''; aimons = null;
@@ -908,12 +916,41 @@ function showLogin() {
 function signedIn(v) {
   if (v.here) storeHere(v.here);
   token = v.token; store(token); render(v.status);
-  if (!timer) timer = setInterval(refresh, 5000);
+  live();
 }
 
 function refresh() {
   if (!token || busy || document.hidden) return;
+  lastRefresh = Date.now();
   call('status', [], render);
+}
+
+/* Freshness (docs/SERVER.md "The web page"): the page keeps one `poll` open on the API; the VM answers it the moment the
+   account's change number moves (a device or this page wrote something), and the page reads the status once. A status every
+   20 s catches what changes without a number (a device that went offline); a hidden page does neither. A server without
+   `poll` (not_found) gets the old status every 5 s. */
+var POLL_MS = 25000, pollSeq = -1, polling = false, pollGen = 0, pollOff = false, lastRefresh = 0;
+function live() {
+  if (last && typeof last.seq !== 'number') pollOff = true;   // a server from before `poll`
+  if (!timer) timer = setInterval(refresh, pollOff ? 5000 : 20000);
+  poll();
+}
+function poll() {
+  if (pollOff || polling || !token || document.hidden || !last || typeof last.seq !== 'number') return;
+  polling = true;
+  var gen = pollGen, from = Math.max(pollSeq, last.seq), t0 = Date.now();
+  rpc(token, 'poll', [from, POLL_MS], function (r) {
+    polling = false;
+    if (gen !== pollGen) return;
+    if (r && r.ok && r.v && r.v.changed) {
+      pollSeq = Number(r.v.seq) || 0;
+      if (last && pollSeq <= last.seq) { poll(); return; }   // a status read meanwhile has it already
+      var gap = Math.max(0, 800 - (Date.now() - lastRefresh));   // a burst of writes is read at most a little over once a second
+      setTimeout(function () { if (gen === pollGen) { refresh(); poll(); } }, gap);
+    } else if (r && r.ok) poll();
+    else if (/^not_found:/.test((r && r.error) || '')) { pollOff = true; clearInterval(timer); timer = null; live(); }
+    else setTimeout(poll, 5000);   // auth and the like: the status shows it
+  }, function () { polling = false; if (gen === pollGen) setTimeout(poll, Math.max(1000, 5000 - (Date.now() - t0))); });
 }
 
 var STAGES = ['알', '아기', '파트너'];
@@ -950,7 +987,7 @@ function render(s) {
   renderModules(s.modules);
   renderPetSettings(s.petSettings);
   renderReports(s.reports);
-  notesRender(s);   // notes.html: 메모, 오늘의 기록, 아이몬 플러스, the shortcut limit
+  notesRender(s);   // notes.html: 메모, 아이몬 플러스, the shortcut limit
   scSeen(s.slotsSeq);
   loadAimons();
   $('updated').textContent = t('갱신 {time}', { time: new Date(s.now).toLocaleTimeString(LOC[LANG]) });
@@ -1622,15 +1659,14 @@ function renderModules(m) {
 var modBusy = false;
 
 /* 일정 알림 and 날씨 기분: their data comes from the agenda service on the page's own host (web/agenda.py), reached with
-   the account's relay channel as its bearer; the old Apps Script page calls it by its full address (it allows any origin).
-   The calendar is connected here, in a window Google opens (incremental consent: calendar.readonly, asked only now). */
-var AGENDA_HOST = 'https://aimon-132-145-120-208.sslip.io';
+   the account's relay channel as its bearer. The calendar is connected here, in a window Google opens (incremental
+   consent: calendar.readonly, asked only now). */
 var ag = { ready: false, loading: false, connected: false, configured: true, waiting: 0, draft: null, wbusy: false, wtext: '', wfor: '' };
 function agendaCall(path, body, done, fail) {
   var ch = last && last.relay;
   if (!window.fetch || !/^[0-9a-f]{64}$/.test(ch || '')) { if (fail) fail('이 기능은 아이몬 메뉴 주소에서 쓸 수 있어요.'); return; }
   body.ch = ch; body.l = LANG;
-  fetch((GAS ? AGENDA_HOST : '') + '/agenda/' + path, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+  fetch('/agenda/' + path, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     credentials: 'omit', body: JSON.stringify(body) })
     .then(function (r) { return r.json(); })
     .then(function (j) { if (j && j.ok) done(j); else if (fail) fail(String((j && j.error) || '응답이 없어요').replace(/^[a-z_]+:\s*/, '')); })
@@ -1766,13 +1802,17 @@ function petLine(a) {
   parts.push(stageTag(a.stage));
   return parts.filter(Boolean).join(' · ');
 }
-/* a pet's picture: its sit pose, else its reference; an egg (no sit pose) or a missing picture shows an icon */
-/* kiiwoom8/aimon-releases (public; release.yml mirrors these pictures there) first, then kiiwoom8/aimon (2026-12-03) */
+/* a pet's picture: its sit pose, else its reference; an egg (no sit pose) or a missing picture shows an icon. First the
+   picture tools/build_web.py fitted (cropped to the drawing, 256 px WebP, /p/<hash>.webp on this host, kept a year:
+   window.AIMON_PICS), then kiiwoom8/aimon-releases (public; release.yml mirrors the full pictures there), then
+   kiiwoom8/aimon (2026-12-03): a form newer than the page's last deploy still shows. */
+var PICS = window.AIMON_PICS || {};
 var RAWS = ['https://raw.githubusercontent.com/kiiwoom8/aimon-releases/main/species/',
             'https://raw.githubusercontent.com/kiiwoom8/aimon/master/assets/species/'];
 function petUrls(a) {
   if (!a || !a.line || !a.form) return [];
-  var urls = [];
+  var urls = [], own = PICS[a.line + '/' + a.form];
+  if (own) { if (a.stage !== 0 && own.sit) urls.push(own.sit); if (own.ref) urls.push(own.ref); }
   RAWS.forEach(function (raw) {
     var base = raw + encodeURIComponent(a.line) + '/art/' + encodeURIComponent(a.form);
     if (a.stage !== 0) urls.push(base + '/hubs/sit%404x.png');
@@ -1813,8 +1853,8 @@ function fitPet(img) {
   } catch (e) {}
 }
 document.addEventListener('load', function (e) {
-  var img = e.target;
-  if (img && img.tagName === 'IMG' && img.dataset.icon) fitPet(img);
+  var img = e.target;   // the build's own pictures (/p/) are fitted already
+  if (img && img.tagName === 'IMG' && img.dataset.icon && !/^\/p\//.test(img.getAttribute('src') || '')) fitPet(img);
 }, true);
 
 /* a picture that does not load tries the next address, then becomes the icon */
@@ -2219,10 +2259,10 @@ document.addEventListener('change', function (e) {
     call('adminSet', [t.dataset.fix, t.value], adminRefresh, function () { loadAimons(); });
   }
 });
-document.addEventListener('visibilitychange', refresh);
+document.addEventListener('visibilitychange', function () { refresh(); poll(); });
 
-/* 개인정보 처리방침 (web/privacy.html, beside this page on its own host; the old Apps Script page links to that host) */
-var PRIVACY = (API ? '' : 'https://aimon-132-145-120-208.sslip.io') + '/privacy.html';
+/* 개인정보 처리방침 (web/privacy.html, beside this page on its own host) */
+var PRIVACY = '/privacy.html';
 Array.prototype.forEach.call(document.querySelectorAll('a[data-privacy]'), function (a) { a.href = PRIVACY; });
 $('loginLink').href += '&hl=' + LANG;   // the sign-in page speaks the page's language (server-login/Code.js)
 
@@ -2355,8 +2395,8 @@ function renderOps(v) {
 <?!= HtmlService.createHtmlOutputFromFile('notes').getContent() ?>
 <script>
 /* start: #c=<one-time code> (an app or PC opened the page), #g=..&ts=..&s=.. (back from the Google sign-in page),
-   #p=<tab>; the fragment leaves the address at once. On Apps Script the outer page's address is read through
-   google.script.url. */
+   #p=<tab>; the fragment leaves the address at once. A stored session takes the status the head asked for already
+   (window.AIMON_FIRST) when it is a good answer for this session and language, else asks as before. */
 function start(hash, clearHash) {
   var h = String(hash || ''), q = {};
   h.replace(/^#/, '').split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) q[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); });
@@ -2367,11 +2407,17 @@ function start(hash, clearHash) {
   if (q.c) { call('code', [q.c], signedIn, showLogin); return; }
   if (q.g) { call('google', [q.g, q.ts, q.s], signedIn, showLogin); return; }
   token = stored();
-  if (token) { call('status', [], function (s) { render(s); timer = setInterval(refresh, 5000); }, function () { showLogin(); }); }
-  else showLogin();
+  if (!token) { showLogin(); return; }
+  var ask = function () { call('status', [], function (s) { render(s); live(); }, function () { showLogin(); }); };
+  var first = window.AIMON_FIRST, mine = token;
+  window.AIMON_FIRST = null;
+  if (!first || first.t !== token || first.l !== LANG) { ask(); return; }
+  first.p.then(function (r) {
+    if (token !== mine) return;
+    if (r && r.ok) { render(r.v); live(); } else ask();
+  });
 }
-if (GAS) google.script.url.getLocation(function (loc) { start(loc.hash, function () { google.script.history.replace(null, {}, ''); }); });
-else start(location.hash, function () { history.replaceState(null, '', location.pathname + location.search); });
+start(location.hash, function () { history.replaceState(null, '', location.pathname + location.search); });
 </script>
 </body>
 </html>

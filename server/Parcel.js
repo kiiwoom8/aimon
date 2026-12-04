@@ -203,7 +203,6 @@ function parcelGot_(me, id) {
     p.st = 'got';
     p.got = now;
     parcelsSave_(me.account, doc, me.device);
-    dayAdd_(me.account, { parcels: 1 });   // 오늘의 기록 (Notes.js)
     return { got: true };
   });
 }

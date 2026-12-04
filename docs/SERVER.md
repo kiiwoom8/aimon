@@ -20,8 +20,9 @@ no machine to run.
   cache and the script lock, and needs no OAuth consent.
 - Sign-in page (runs as the Google user who opens it, any Google account, scope `userinfo.email` only):
   `https://script.google.com/macros/s/AKfycbytKLFDVf8lfg4mc7qAu3tL1iOmQvhRdsbRYBREpnzQ49c4QyjrSDIiNywo9SsYWzMg/exec`
-- Deploy: `tools/deploy_server.sh` (both projects: clasp push with `secret.js`, move each deployment, then
-  `tools/server_test.py`). Needs `~/.config/aimon/login-secret` (64 hex, the HMAC secret shared by the two projects;
+- Deploy: `tools/deploy_server.sh`: the offline tests, `~/.config/aimon/api-secret.js`, then `tools/deploy_web.sh` (the server
+  files, the API host and the page on the VM) and `tools/server_test.py` against the VM. Nothing goes to Apps Script since
+  2026-12-04; `AIMON_LOGIN_PUSH=1` also pushes the sign-in page (`server-login/`, clasp) when it changed. Needs `~/.config/aimon/login-secret` (64 hex, the HMAC secret shared by the two projects;
   never in git; copy it from DESKTOP-R80NV8P to deploy from another PC). The admin list `~/.config/aimon/admins`
   (optional, one address a line) goes into `server/secret.js` only, as `ADMIN_HASHES` (section Aimons).
 - Test: `python -X utf8 tools/server_test.py` makes throwaway accounts, checks pairing, presence, documents, the long
@@ -128,7 +129,7 @@ command for that device: `{item, at, n}`; the device runs it from its long poll,
 start, and only when the item is in its menu and enabled). `stats` changes only through `allocate` and the shop's
 respec, `pvp` only on the server; `wallet`, `ledger`, `inventory`, `catalog`, `aimons`, `reports` and `social` are written by the server only (`achv`, `tour` and `inbox` are refused the same way but nothing writes them any more)
 (`buy`, `shop`, `grant`, `select`, the admin's `adminSet` / `adminAdd`, the web page's `setReports`): `put` refuses all of them, and devices read
-them with `get` or hear of them in `wait`. Since 2026-12-04 `notes` (section "메모"), `days` (section "오늘의 기록", never heard in `wait`: seq 0) and `plus`
+them with `get` or hear of them in `wait`. Since 2026-12-04 `notes` (section "메모"), `days` (the removed 오늘의 기록's old documents: nothing writes or reads them, `put` refuses them) and `plus`
 (section "아이몬 플러스") are server documents too. `slots` takes keys 1-60 on an account with 아이몬 플러스 (`v: 4` marks a writer that knows 31-60; a
 `put` of anything older keeps the stored 31-60 and drops any above the account's limit; PC and phone know 1-30 today).
 
@@ -211,9 +212,26 @@ Let's Encrypt that Caddy renews itself. No Google banner, no Apps Script frame, 
   copies `web/static/` beside it; `tools/deploy_web.sh` builds, copies it to the VM over SSH (`~/.ssh/me_usage_oci` or
   `me_usage_oci_book`, `AIMON_VM_KEY`), swaps `index.html` in last and checks the live page's SHA-256.
   `tools/deploy_server.sh` runs it right after the API deploy, so the page never calls a function that is not live.
-- **Transport:** on its own host the page posts `{fn: "web", args: [session token, fn, args]}` (text/plain, a simple
-  CORS request) to the API; `doPost` answers with `webApi`'s `{ok, v}` or `{ok: false, error}`. On the old Apps Script
-  page `google.script.run` still calls `webApi`, and the page reads the address through `google.script.url`.
+- **Transport:** the page posts `{fn: "web", args: [session token, fn, args, lang]}` (text/plain, a simple CORS request) to
+  the API; `doPost` answers with `webApi`'s `{ok, v}` or `{ok: false, error}`. The page has no Apps Script code path since
+  2026-12-04 (`google.script.run` and `google.script.url` are gone; Apps Script is frozen).
+- **Speed (2026-12-04; Kim: "maximize aimon's app and its web's speed"):**
+  - The first status leaves from a script in `<head>` (`window.AIMON_FIRST`: a stored session, no `#c=` / `#g=`, the language
+    chosen as `i18n.html` does) while the browser still reads the page; `start()` takes that answer when it is good for this session
+    and language, else asks as before.
+  - Freshness: the page keeps one `poll` (seq, 25000) open; the VM host holds it until the account's change number differs from
+    `seq` (`status.seq`), and the page then reads the status once (at most a little over once a second in a burst). A status every
+    20 s catches what changes without a number (a device's online mark); a hidden page does neither; a server without `poll`
+    (`not_found`) gets the status every 5 s as before. The page's own commands keep their follow-up reads.
+  - `tools/build_web.py` inlines the font stylesheets (Pretendard from jsDelivr, the Material Symbols subset from Google Fonts),
+    fetched at build time, and serves their files as `/fonts/<hash>.woff2` (the icon font preloaded); it fits every form's sit pose
+    and reference (`assets/species/<line>/art/<form>/hubs/sit@4x.png`, `reference@4x.png`) as `fitPet` did (cropped to the
+    drawing, alpha above 24, a square 1.12 times the longer side) into 256 px WebP `/p/<hash>.webp`, listed in `window.AIMON_PICS`
+    (`{"<line>/<form>": {sit, ref}}`); the page takes those first, then GitHub. Caddy keeps `/fonts/*` and `/p/*` a year
+    (`immutable`); downloads and fitted pictures are cached in `build/web-cache`. Without Pillow the page takes the pictures from
+    GitHub; a font that cannot be fetched keeps its CDN link.
+  - The API's answers are compressed (Caddy `encode zstd gzip`) for a client that asks (browsers, the phone; the PC's WinINet asks
+    for neither). The PC's calls already reuse one connection (WinINet's pool, measured 45-54 ms a call after the first).
 - **Links:** `webCode` gives `web` (the VM page) beside `url` (the Apps Script page, which apps from before 2026-12-03
   still open); the page's `code` call answers `here` too, the device that asked for the code: the page keeps it
   (`aimonWebHere`) and shows that PC's 설정 → 이 PC card (its build and update state, from the `app` object of its menu
@@ -242,10 +260,11 @@ keys are written, so a key no PC wrote yet stays each PC's own), `slots` (-> `{s
 one by one, only the given keys are written into `pet`, the PCs' own keys stay; `size` is refused, each device keeps its
 own), `aimons` (the account's Aimons), `select` (id),
 `adminSet` (id, form) and `name` (id, name), `adminAdd` (line, form, name) for an admin, `setReports` (0/1) and `reportsAsked`,
-`exportData`, `deleteAccount` (phrase), `adminOps` for an admin (section Operations), `logout`; the species-idea calls `setNick`, `ideaList`, `ideaCreate`, `ideaFinish`, `ideaReport`, `ideaDelete` and, for an admin,
+`exportData`, `deleteAccount` (phrase), `adminOps` for an admin (section Operations), `logout`, `poll` (seq, ms) ->
+`{seq, changed}` (the account's change number; held on the VM, section "The API on the VM"); the species-idea calls `setNick`, `ideaList`, `ideaCreate`, `ideaFinish`, `ideaReport`, `ideaDelete` and, for an admin,
 `ideaAdmin` and `ideaReview` (section "Species ideas"). `status` also gives `slotsSeq`, `modules`, the
 document with the defaults filled in, `petSettings` (`{roam, play, sound, accent, tsize, lang, hidefs, dodge, aware, night, hungry, theme}` of `pet` with the defaults), `themesOwned` (the theme ids the picker enables) and `aimon`, the active pet (with `hungry: 1` while 배고픔 is on and she has not eaten for 24 hours).
-The page has six tabs: 내 아이몬 (`home`; with `server/notes.html`: 메모, 오늘의 기록; the 플러스 row of 설정 and the shop's odds table are there too), 상점 (`shop`), PvP (`pvp`), 아이디어 (`ideas`; `server/social.html`, section "Species ideas"), 모듈 (`community`), 설정 (`settings`);
+The page has six tabs: 내 아이몬 (`home`; with `server/notes.html`: 메모; the 플러스 row of 설정 and the shop's odds table are there too), 상점 (`shop`), PvP (`pvp`), 아이디어 (`ideas`; `server/social.html`, section "Species ideas"), 모듈 (`community`), 설정 (`settings`);
 `#p=<tab>` opens one, so `#c=<code>&p=shop` opens the shop (the PC's 아이몬 계정 -> 상점). The Android app shows this page as its only screen (docs/ANDROID.md) and adds 설정 -> 이 폰 through its AimonApp bridge.
 The page shows what the device it runs on can use (Kim 2026-12-03: "on mobile, disable pc options on the aimon web and vice
 versa"; `PHONE`: the app, else the browser's client hints, else its user agent): on a phone no PC menus (설정 → 내 기기), no
@@ -680,7 +699,7 @@ API, health outage and recovery, restore dry run and apply with the pre-restore 
 `tools/server_test.py` (reports, export, deletion with a throwaway account, a forged backup refused, a signed dump when
 `backup-secret` is on the PC). `deploy_server.sh` runs the first two.
 
-## 메모, 오늘의 기록 and 아이몬 플러스 (since 2026-12-04)
+## 메모 and 아이몬 플러스 (since 2026-12-04)
 
 ### 메모 (notes and to-dos)
 
@@ -701,14 +720,6 @@ ticked. Code: `server/Notes.js`.
   do not show it again. The bubble's 메모 item opens the input (PC: a small window with the note and "15:30" / "30분 뒤"; phone: `NoteActivity`).
 - **The web page** (내 아이몬, `server/notes.html`): a 메모 card to add (with an optional time), tick, set a time and delete; an open note whose time passed is marked.
 - Tests: `tools/notes_test.mjs`.
-
-### 오늘의 기록 (the day log)
-
-Server document `days` `{d: {"2026-12-04": {ms, meals, battles, wins, parcels, exp}}}`, the last 14 Korea days, written where those already happen
-(`dayAdd_`, one small property write, no change number and no cache write: `seq` 0, so `wait` never hands it out and nothing wakes for it): `ms` and
-`exp` from the difference of the presence document in `presenceWrite_` (the lit time `renew`, `park`, `send` and a carrying `parcelReady` credited),
-`meals` in `feedPet_`, `battles` and `wins` in `battle_`, `parcels` when the receiver says `parcelGot`. `status.days` gives the last 7 days (oldest first,
-zeros for a quiet day, minutes whole); the web page shows them as a compact list on 내 아이몬. No badges, no rewards. The export carries the document.
 
 ### 아이몬 플러스 (entitlement plumbing, payments off)
 
@@ -962,7 +973,8 @@ Google sign-in page stays an Apps Script project (`LOGIN_URL`), so the clients s
   (restore from a backup). A crash between the rename and the emptying is harmless (the lines are absolute, so replaying them over
   the new snapshot gives the same state). The CacheService is a TTL map in memory: sign-ins in progress, rate counters and the "online"
   marks are lost on a restart, as Apps Script may lose them any time.
-- **Long polls.** `wait` and `loginPoll` sleep in a loop in Apps Script. Here the host runs the call with a wait of 0 (the "nothing
+- **Long polls.** `wait`, `loginPoll` and the page's `poll` (`{fn: 'web', args: [token, 'poll', [seq, ms]]}`; held while it
+  answers `changed: false`, woken by the account's `q:<account>`) sleep in a loop in Apps Script. Here the host runs the call with a wait of 0 (the "nothing
   yet" answer comes at once) and waits itself for a change of that account's change number (`q:<account>`, property or cache) or of
   the sign-in's cache entry, at most the time left (re-checked every 10 s), then asks again: the same answers, no thread blocked;
   a write wakes only the waiters of its account. `Utilities.sleep` is a counted no-op (the test asserts none happens). Limits: 20,000

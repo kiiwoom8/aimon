@@ -34,7 +34,6 @@ var SOCIAL_STRINGS = {
   ideaSending: '보내는 중…',
   ideaSent: '보냈어요. 운영자가 살펴본 뒤에 공개돼요.',
   ideaPartial: '그림 {0}장만 올라갔어요. 나머지는 올리지 못했어요.',
-  ideaNoHost: '그림 올리기는 웹 페이지(aimon-132-145-120-208.sslip.io)에서만 돼요. 이 화면에서는 글만 보낼 수 있어요.',
   mineTitle: '내가 낸 아이디어',
   stPending: '검토 중',
   stApproved: '공개됨',
@@ -89,7 +88,6 @@ function S(key) {
 }
 
 var idea = null, ideaKey = '', ideaAdmin = null, ideaAdminKey = '', soTimer = null;
-var SOCIAL_HOST = GAS ? 'https://aimon-132-145-120-208.sslip.io' : '';   // pictures live on the VM; the old Apps Script page has no /social/
 var ideaFiles = [];
 function dateShort(ms) { return new Intl.DateTimeFormat(LOC[LANG], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ms)); }
 
@@ -126,7 +124,7 @@ $('soDlgForm').addEventListener('submit', function (e) {
   $('idTemperL').firstElementChild.textContent = S('ideaTemper');
   $('idDescL').firstElementChild.textContent = S('ideaDesc');
   $('idFilesL').firstElementChild.textContent = S('ideaFiles');
-  $('idFileNote').textContent = GAS ? S('ideaNoHost') : S('ideaFileNote');
+  $('idFileNote').textContent = S('ideaFileNote');
   $('idSend').lastElementChild.textContent = S('ideaSend');
   $('idMineTitle').textContent = S('mineTitle');
   $('idPubTitle').textContent = S('pubTitle');
@@ -134,7 +132,6 @@ $('soDlgForm').addEventListener('submit', function (e) {
   $('idAdminTitle').textContent = S('adminTitle');
   $('idMonthTitle').textContent = S('monthTitle');
   $('idMonthNote').textContent = S('monthNote');
-  if (GAS) $('idFiles').disabled = true;
 })();
 
 /* ---- 내 닉네임 (shown on the ideas this account submits) */
@@ -149,7 +146,7 @@ $('soNickForm').addEventListener('submit', function (e) {
 });
 
 /* ---- 아이디어 */
-function ideaUrl(u) { return SOCIAL_HOST + u; }
+function ideaUrl(u) { return u; }   // the pictures live on this host (/social/)
 function statusChip(m) {
   if (m.hidden) return '<span class="chip bad">' + esc(S('stHidden')) + '</span>';
   return m.st === 'approved' ? '<span class="chip acc">' + esc(S('stApproved')) + '</span>' :
@@ -234,7 +231,7 @@ $('idFiles').addEventListener('change', function () {
   });
   if (keep.length > 3) { keep = keep.slice(0, 3); notes.push(S('ideaFileMany')); }
   ideaFiles = keep;
-  $('idFileNote').textContent = notes.join(' ') || (GAS ? S('ideaNoHost') : S('ideaFileNote'));
+  $('idFileNote').textContent = notes.join(' ') || S('ideaFileNote');
   var h = '';
   try { keep.forEach(function (f) { h += '<img alt="" src="' + URL.createObjectURL(f) + '">'; }); } catch (e) {}
   $('idThumbs').innerHTML = h;
@@ -250,7 +247,7 @@ function uploadIdea(files, tickets, i, done) {   // sequential: the first failur
 }
 $('idForm').addEventListener('submit', function (e) {
   e.preventDefault();
-  var b = $('idSend'), files = GAS ? [] : ideaFiles.slice(0, 3);
+  var b = $('idSend'), files = ideaFiles.slice(0, 3);
   b.disabled = true; b.lastElementChild.textContent = S('ideaSending'); say(S('ideaSending'));
   var reset = function () { b.disabled = idea ? idea.used >= idea.week : false; b.lastElementChild.textContent = S('ideaSend'); };
   call('ideaCreate', [{ name: $('idName').value, desc: $('idDesc').value, temper: $('idTemper').value, images: files.length }], function (c) {

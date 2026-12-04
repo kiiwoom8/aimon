@@ -121,7 +121,7 @@ eq(dev(mia.pc, 'notes').items, [], 'another account sees none of them');
 refuses(() => dev(mia.pc, 'noteSet', req(), id1, { done: 1 }), /찾지 못했어요/, 'another account cannot change them');
 // put refuses the server documents
 for (const d of ['notes', 'days', 'plus']) refuses(() => dev(kim.pc, 'put', d, { items: [] }), /server only/, 'put ' + d);
-// wait hears of notes, never of days
+// wait hears of notes, never of days (the removed day log's old documents)
 {
   const w = API.wait(kim.pc, 0, 0);
   ok('notes' in w.docs, 'wait delivers notes');
@@ -163,7 +163,8 @@ for (const i of dev(kim.pc, 'notes').items) dev(kim.pc, 'noteDel', req(), i.id);
   web(kim, 'noteDel', req(), w.items[0].id);
 }
 
-/* ======================================================================== 오늘의 기록 */
+/* ======================================================================== 오늘의 기록 is gone */
+// the day log was removed: lit time, a meal, a battle and a taken parcel write no `days` document, status has no `days`
 const lee = account('lee', 'lee@example.com', ['pc', 'android']);
 {
   fresh();
@@ -171,49 +172,20 @@ const lee = account('lee', 'lee@example.com', ['pc', 'android']);
   cache.set('l:' + lee.pc.device, String(clock));
   later(60000);
   p = dev(lee.pc, 'renew', p.seq, '', 60000);
-  let days = web(lee, 'status').days;
-  eq(days.length, 7, 'seven days');
-  const today = days[6];
-  eq(today.day, env.koreaDay_(clock)); eq(today.min, 1, 'a lit minute is counted'); eq(today.exp, 1);
-  eq(days[0].min, 0, 'a quiet day is zeros');
-  // credit never goes beyond the real time that passed
-  later(30000);
-  p = dev(lee.pc, 'renew', p.seq, '', 600000);
-  eq(web(lee, 'status').days[6].min, 1, '30 s passed: ten minutes claimed credit at most the 30 s (still 1 whole minute)');
-  ok(env.daysDoc_(lee.aid).d[env.koreaDay_(clock)].ms === 90000, 'ms is exact: ' + env.daysDoc_(lee.aid).d[env.koreaDay_(clock)].ms);
-  // the document costs no change number and nothing waits for it
-  const before = env.seq_(lee.aid);
-  later(1000);
-  const pre = env.read_(env.docKey_(lee.aid, 'days')).seq;
-  eq(pre, 0, 'days has seq 0');
-  // a meal, a battle and a parcel
+  eq(env.presence_(lee.aid).exp, 1, 'the lit minute is still credited');
   env.write_(env.docKey_(lee.aid, 'aimons'), { seq: 1, value: { active: 'a1', n: 1, list: [{ id: 'a1', line: 'nyamo', start: 2, bank: 0, since: 0, born: 1 }] }, at: 1, by: 'x' });
   env.write_(env.docKey_(lee.aid, 'inventory'), { seq: 1, value: { items: { food: 3 } }, at: 1, by: 'server' });
   env.write_(env.docKey_(lee.aid, 'wallet'), { seq: 1, value: { coins: 5, n: 1, expPaid: 0, paid: 0, earned: 0, spent: 0, granted: 0, bought: 0, reqs: [] }, at: 1, by: 'server' });
   env.write_(env.docKey_(lee.aid, 'ledger'), { seq: 1, value: { entries: [{ n: 1, at: 1, kind: 'grant', delta: 5, bal: 5 }] }, at: 1, by: 'server' });
-  const f = dev(lee.pc, 'feed', '');
-  ok(f.fed, 'fed');
-  eq(web(lee, 'status').days[6].meals, 1, 'a meal counts');
-  const b = dev(lee.pc, 'battle', '', req(), []);
-  eq(web(lee, 'status').days[6].battles, 1, 'a battle counts');
-  eq(web(lee, 'status').days[6].wins, b.won ? 1 : 0, 'a win counts when she wins');
-  // a parcel taken by its receiver
+  ok(dev(lee.pc, 'feed', '').fed, 'fed');
+  dev(lee.pc, 'battle', '', req(), []);
   cache.set('l:' + lee.phone.device, String(clock));
   const s = dev(lee.pc, 'parcelSend', lee.phone.device, 'a.txt', 10, 'text/plain');
   dev(lee.pc, 'parcelReady', s.id, false, '', 0);
-  dev(lee.phone, 'parcelGot', s.id);
-  dev(lee.phone, 'parcelGot', s.id);
-  eq(web(lee, 'status').days[6].parcels, 1, 'a taken parcel counts once');
-  // the next Korea day starts a new record; the document keeps the last 14 days
-  for (let i = 1; i <= 20; i++) { later(86400000); env.dayAdd_(lee.aid, { meals: 1 }); }
-  eq(Object.keys(env.daysDoc_(lee.aid).d).length, 14, 'the last 14 days are kept');
-  eq(web(lee, 'status').days.map(d => d.meals), [1, 1, 1, 1, 1, 1, 1], 'the page gets seven');
-  ok(Buffer.byteLength(data.get(env.docKey_(lee.aid, 'days'))) < 2000, 'the day log is small');
-  // nothing for a zero change
-  const snapshot = data.get(env.docKey_(lee.aid, 'days'));
-  env.dayAdd_(lee.aid, { ms: 0, meals: -3 });
-  eq(data.get(env.docKey_(lee.aid, 'days')), snapshot, 'nothing is written for nothing');
-  ok(J(env.accountExport_(lee.aid)).documents.days, 'the export carries days');
+  eq(dev(lee.phone, 'parcelGot', s.id).got, true, 'the parcel is taken');
+  ok(data.get(env.docKey_(lee.aid, 'days')) === undefined, 'no days document is written');
+  ok(!('days' in web(lee, 'status')), 'status has no days');
+  ok(typeof env.dayAdd_ === 'undefined', 'dayAdd_ is gone');
 }
 
 /* ======================================================================== 오프라인 경험치 (server side of #22) */

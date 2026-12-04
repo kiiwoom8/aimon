@@ -292,6 +292,30 @@ async function child(dataDir, modeFile, extra = {}) {
   await okc(call, 'loginDone', [st.nonce, email, ts, hmac(LOGIN, `${st.nonce}\n${email}\n${ts}`)]);
   const got = await pp;
   ok(got.ok && got.v.key && Date.now() - p0 < 1500, 'loginPoll answered at once when the sign-in finished');
+  // the web page's poll (server WEB_.poll): held until the account's change number moves, then {seq, changed: true}
+  {
+    const aid = sha('w1').slice(0, 16), ws = api.env.ctx.newWebSession_(aid);
+    const web = (fn, a) => call('web', [ws, fn, a, 'ko']);
+    const s0 = (await web('status', [])).v;
+    ok(typeof s0.seq === 'number', 'status carries the change number');
+    const now0 = await web('poll', [s0.seq - 1, 15000]);
+    ok(now0.ok && now0.v.changed && now0.v.seq === s0.seq, 'a poll from an older number answers at once');
+    const w0 = Date.now(), held = web('poll', [s0.seq, 15000]);
+    await sleep(400);
+    ok(api.status().waiters >= 1, 'the poll is held by the host');
+    const wrote = Date.now();
+    await okc(call, 'put', ['slots', { slots: { 2: 'poll | x' } }], accts[1].key);
+    const pv = await held;
+    ok(pv.ok && pv.v.changed && pv.v.seq > s0.seq, 'a write of the account answers the poll: ' + JSON.stringify(pv));
+    ok(Date.now() - wrote < 700 && Date.now() - w0 >= 400, 'the poll answered when the write landed, not before: ' + (Date.now() - wrote) + ' ms');
+    const t2 = Date.now(), quiet = await web('poll', [pv.v.seq, 700]);
+    ok(quiet.ok && quiet.v.changed === false && Date.now() - t2 >= 650 && Date.now() - t2 < 1200, 'a quiet poll ends after its wait, unchanged');
+    const other = web('poll', [pv.v.seq, 1500]);
+    await okc(call, 'put', ['slots', { slots: { 2: 'other | x' } }], accts[2].key);
+    eq((await other).v.changed, false, 'another account\'s write does not answer it');
+    const bad = await call('web', ['ws1.' + '0'.repeat(64), 'poll', [0, 5000], 'ko']);
+    ok(!bad.ok && /^auth:/.test(bad.error), 'a bad session is refused at once');
+  }
   const ac = new AbortController();
   fetch(api.url, { method: 'POST', body: JSON.stringify({ fn: 'wait', args: [accts[0].seq + 99, 20000], t: accts[0].key }), signal: ac.signal }).catch(() => {});
   await sleep(200); ac.abort(); await sleep(300);

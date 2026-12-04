@@ -413,9 +413,6 @@ function presenceWrite_(me, change) {
     if (doc.owner === me.device) doc.ownAt = now;   // the holder itself took or kept her: it may show her now
     write_(docKey_(me.account, 'presence'), doc);
     bump_(me.account);
-    // 오늘의 기록 (Notes.js): the lit time and exp this change credited, from the difference of the two documents
-    var gotMs = ((Number(doc.exp) || 0) - (Number(cur.exp) || 0)) * A.EXP_MS + (Number(doc.expMs) || 0) - (Number(cur.expMs) || 0);
-    if (gotMs > 0) dayAdd_(me.account, { ms: gotMs, exp: (Number(doc.exp) || 0) - (Number(cur.exp) || 0) });
     return presenceOut_(doc, now);
   });
 }
@@ -783,7 +780,7 @@ var API_ = {
 
 /* achv, tour and inbox belonged to the removed achievements, tour and friends (2026-12-04): no client writes them */
 var SERVER_DOCS_ = { wallet: 1, ledger: 1, inventory: 1, catalog: 1, aimons: 1, reports: 1, achv: 1, tour: 1, social: 1, inbox: 1, parcels: 1,
-                     notes: 1, days: 1, plus: 1 };   // notes: noteAdd / noteSet / noteDel (Notes.js); days and plus: the server only
+                     notes: 1, days: 1, plus: 1 };   // notes: noteAdd / noteSet / noteDel (Notes.js); plus: the server only; days: the removed 오늘의 기록
 
 /* The Aimons a player owns (docs/SPECIES.md 3, 4.1): a starter Nyamo for every account plus pets bought as eggs in the
    shop, and the admin's own additions. Data lives in assets/species/<line>/species.json; this table is only the
@@ -1699,6 +1696,7 @@ function relaySecret_(aid) {
 }
 
 function status_(aid) {
+  var seq = seq_(aid);   // first: a change while this status is put together makes the page's poll answer at once
   var now = Date.now(), acct = read_('a:' + aid), pres = presence_(aid), exp = Number(pres.exp) || 0, lv = level_(exp);
   var st = read_(docKey_(aid, 'stats')), sv = (st && st.value) || {}, stats = {}, spent = 0;
   Object.keys(A.STATS).forEach(function (k) { stats[k] = Math.max(0, Number(sv[k]) || 0); spent += stats[k]; });
@@ -1709,6 +1707,7 @@ function status_(aid) {
       online: online_(id, now) };
   });
   return {
+    seq: seq,   // the account's change number: the page's poll waits for the next one
     now: now, email: acct.email || '', pet: T_('pet.aimon'), exp: exp, level: lv.level, into: lv.into, need: lv.need,
     coins: coinsNow_(aid), coinExp: A.COIN_EXP,
     stats: stats, statNames: statNames_(), points: Math.max(0, (lv.level - 1) * A.POINTS_PER_LEVEL - spent),
@@ -1724,7 +1723,6 @@ function status_(aid) {
     slotsSeq: slotsSeq_(aid),
     notesSeq: notesView_(aid).seq,
     plus: plusView_(aid),
-    days: daysView_(aid),
     reports: reportsState_(aid),
     aimon: activePet_(aid),
     devices: devices
@@ -1758,6 +1756,15 @@ var WEB_ = {
   },
 
   status: function (token) { return status_(webSession_(token).a); },
+
+  /* the page's long poll (docs/SERVER.md "The web page"): {seq, changed} with the account's change number; `changed` when it
+     differs from a[0], the number the page's last status carried. Answered at once here; the VM host
+     (web/api/aimon-api.mjs) holds a call with changed false and a wait a[1] > 0 until the number moves or the wait ends, so
+     the page hears a change of any device at once instead of asking for the whole status every 5 s. */
+  poll: function (token, a) {
+    var n = seq_(webSession_(token).a);
+    return { seq: n, changed: n !== Math.floor(Number(a[0])) };
+  },
 
   /* species ideas and the nickname shown on them (Social.js) */
   setNick: function (token, a) { return setNick_(webSession_(token).a, 'web', a[0]); },

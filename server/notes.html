@@ -14,18 +14,13 @@
   .nt-edit input { width:auto; min-width:0; }
   .chip.late { background:color-mix(in srgb, var(--bad) 16%, transparent); color:var(--bad); }
   .nt-add input[type=datetime-local] { flex:0 1 190px; min-width:0; }
-  .dy-table { display:grid; grid-template-columns:minmax(52px,auto) repeat(5, 1fr); gap:6px 8px; font-variant-numeric:tabular-nums; align-items:baseline; }
-  .dy-table .h { font-size:12px; color:var(--ink-3, #9aa0aa); font-weight:650; }
-  .dy-table .today { font-weight:700; }
-  .dy-table .zero { color:var(--ink-3, #9aa0aa); }
   .odds { width:100%; border-collapse:collapse; margin-top:8px; font-size:13px; }
   .odds caption { text-align:left; font-weight:650; font-size:12px; color:var(--ink-2, #5b616b); padding-bottom:4px; }
   .odds th, .odds td { text-align:left; padding:3px 0; border-top:1px solid var(--line, transparent); }
   .odds td:last-child, .odds th:last-child { text-align:right; font-variant-numeric:tabular-nums; }
 </style>
 <script>
-/* 메모 (notes and todos), 오늘의 기록, 아이몬 플러스 and the odds table of a shop item (docs/SERVER.md "메모", "오늘의 기록",
-   "아이몬 플러스", "Shop"). The server decides everything: the page asks and shows. Every change names a request id kept until the
+/* 메모 (notes and todos), 아이몬 플러스 and the odds table of a shop item (docs/SERVER.md "메모", "아이몬 플러스", "Shop"). The server decides everything: the page asks and shows. Every change names a request id kept until the
    server answers, so a retry after a lost connection is the same change (the server answers it as a repeat). */
 var nt = { seq: -1, items: [], loading: false, editing: '', reqs: {} };
 
@@ -119,28 +114,6 @@ $('noteList').addEventListener('click', function (e) {
   }
 });
 
-/* 오늘의 기록: the last seven Korea days, the server's numbers */
-function dayLabel(day, i, n) {
-  if (i === n - 1) return t('오늘');
-  if (i === n - 2) return t('어제');
-  var p = day.split('-');
-  return Number(p[1]) + '/' + Number(p[2]);
-}
-function renderDays(days) {
-  var h = '<span class="h">' + esc(t('날짜')) + '</span><span class="h">' + esc(t('화면')) + '</span><span class="h">' + esc(t('밥')) + '</span>' +
-    '<span class="h">' + esc(t('배틀')) + '</span><span class="h">' + esc(t('파일')) + '</span><span class="h">EXP</span>';
-  days.slice().reverse().forEach(function (d, k) {
-    var i = days.length - 1 - k, cls = function (n) { return n ? '' : ' class="zero"'; };
-    h += '<span' + (i === days.length - 1 ? ' class="today"' : '') + '>' + esc(dayLabel(d.day, i, days.length)) + '</span>' +
-      '<span' + cls(d.min) + '>' + esc(d.min ? (d.min >= 60 ? t('{h}시간 {m}분', { h: Math.floor(d.min / 60), m: d.min % 60 }) : t('{n}분', { n: d.min })) : '-') + '</span>' +
-      '<span' + cls(d.meals) + '>' + (d.meals || '-') + '</span>' +
-      '<span' + cls(d.battles) + '>' + (d.battles ? d.wins + '/' + d.battles : '-') + '</span>' +
-      '<span' + cls(d.parcels) + '>' + (d.parcels || '-') + '</span>' +
-      '<span' + cls(d.exp) + '>' + (d.exp || '-') + '</span>';
-  });
-  stableHtml('daysTable', h);
-}
-
 /* 아이몬 플러스 (설정): the state only; nothing is sold while payments are off (plus.paidOpen) */
 function renderPlus(p) {
   if (!p) { $('plusCard').hidden = true; return; }
@@ -167,7 +140,6 @@ $('plusAdminForm').addEventListener('submit', function (e) {
 function notesRender(s) {
   if (s.plus && SC_MAX !== s.plus.slots) { SC_MAX = s.plus.slots; if (sc.loaded) renderSc(); }
   renderPlus(s.plus);
-  if (s.days) renderDays(s.days);
   if (s.notesSeq !== undefined && s.notesSeq !== nt.seq && !nt.editing) ntLoad();
   else if (nt.seq >= 0 && !nt.editing) ntRender({ items: nt.items, seq: nt.seq });   // times pass: a note becomes late
 }

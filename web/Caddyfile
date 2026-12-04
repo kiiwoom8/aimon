@@ -17,6 +17,8 @@ aimon-132-145-120-208.sslip.io {
 		request_body {
 			max_size 1100KB
 		}
+		# a status is about 9 KB of JSON: zstd or gzip for a client that asks (browsers, the phone); the PC's WinINet asks for neither
+		encode zstd gzip
 		reverse_proxy 127.0.0.1:8791 {
 			flush_interval -1
 		}
@@ -68,8 +70,11 @@ aimon-132-145-120-208.sslip.io {
 	}
 	@page path / /index.html /status.html /status.json /welcome /welcome/ /welcome/en.html /welcome/ja.html
 	header @page Cache-Control "no-cache"
-	@assets not path / /index.html /status.html /status.json /welcome /welcome/ /welcome/en.html /welcome/ja.html /api /api/* /relay/* /agenda/* /social/* /parcel/*
+	@assets not path / /index.html /status.html /status.json /welcome /welcome/ /welcome/en.html /welcome/ja.html /api /api/* /relay/* /agenda/* /social/* /parcel/* /fonts/* /p/*
 	header @assets Cache-Control "public, max-age=86400"
+	# the page's fonts and pet pictures (tools/build_web.py): the name is the content's hash, so a browser keeps them a year
+	@hashed path /fonts/* /p/*
+	header @hashed Cache-Control "public, max-age=31536000, immutable"
 }
 
 # other sites on this VM, one file each (kiiwoom8/z: vm/Caddyfile.z -> /etc/caddy/sites/z.caddy, installed by its

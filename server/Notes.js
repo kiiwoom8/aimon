@@ -1,4 +1,4 @@
-/* 메모 (notes and todos) and 오늘의 기록 (the day log), docs/SERVER.md "메모" and "오늘의 기록".
+/* 메모 (notes and todos), docs/SERVER.md "메모".
  *
  * `notes` {items: [{id, text, due, done, seen, at}], reqs: [request ids]}: short notes the account's devices and the web
  * page share. Server-only (`put` refuses it); every change goes through noteAdd / noteSet / noteDel (device) or the same
@@ -7,17 +7,12 @@
  * Korean text is 3 bytes a character, so 50 long notes do not fit and the 51st is refused with its own message). Merged
  * per item: an operation names one item, so a change of one device never overwrites another note changed elsewhere.
  * `seen` is when a device showed the note's card (the first one to show it tells the others); a new `due` clears it.
- *
- * `days` {d: {"2026-12-04": {ms, meals, battles, wins, parcels, exp}}}: what the pet did per Korea day, the last 14 days,
- * server-only and never delivered through `wait` (seq 0), written where those things already happen (dayAdd_):
- * ms she was shown on a lit screen (the time renew credits), meals, battles and wins, parcels taken by their receiver,
- * exp gained. The web page shows the last 7. No badges, no rewards. */
+ * (오늘의 기록, the day log of `days`, was removed: an old `days` document is left as it is and nothing reads it.) */
 
 var NOTES_ = {
   MAX: 50, TEXT: 200, BYTES: 8500, REQ_KEEP: 20,
   DONE_KEEP_MS: 3 * 86400000,         // a done note is dropped this long after it was ticked
-  DUE_PAST_MS: 400 * 86400000, DUE_FUTURE_MS: 5 * 365 * 86400000,
-  DAYS_KEEP: 14, DAYS_SHOW: 7
+  DUE_PAST_MS: 400 * 86400000, DUE_FUTURE_MS: 5 * 365 * 86400000
 };
 
 var NOTES_TEXT_ = (function (o) {
@@ -102,38 +97,4 @@ function noteDo_(aid, by, req, op, a) {
     write_(docKey_(aid, 'notes'), { seq: n, value: { items: doc.items, reqs: doc.reqs }, at: now, by: by });
     return notesView_(aid);
   });
-}
-
-/* ------------------------------------------------------------------ the day log */
-
-function daysDoc_(aid) {
-  var v = docValue_(aid, 'days');
-  return v && typeof v === 'object' && v.d && typeof v.d === 'object' && !Array.isArray(v.d) ? v : { d: {} };
-}
-
-/* adds to today's (Korea) record: delta {ms, meals, battles, wins, parcels, exp}. Runs under the caller's lock. One
-   property write, no change number and no cache write: nothing waits for this document (seq 0), so a renew that credits time
-   costs one more small write and wakes nobody. */
-function dayAdd_(aid, delta) {
-  var doc = daysDoc_(aid), day = koreaDay_(Date.now()), rec = doc.d[day] || {}, any = false;
-  ['ms', 'meals', 'battles', 'wins', 'parcels', 'exp'].forEach(function (k) {
-    var x = Math.trunc(Number(delta[k]) || 0);
-    if (x > 0) { rec[k] = (Number(rec[k]) || 0) + x; any = true; }
-  });
-  if (!any) return;
-  doc.d[day] = rec;
-  var keys = Object.keys(doc.d).sort();
-  while (keys.length > NOTES_.DAYS_KEEP) delete doc.d[keys.shift()];
-  write_(docKey_(aid, 'days'), { seq: 0, value: { d: doc.d }, at: Date.now(), by: 'server' });
-}
-
-/* the last 7 Korea days, oldest first, zeros for a quiet day; minutes are whole */
-function daysView_(aid) {
-  var doc = daysDoc_(aid), now = Date.now(), out = [];
-  for (var i = NOTES_.DAYS_SHOW - 1; i >= 0; i--) {
-    var day = koreaDay_(now - i * 86400000), r = doc.d[day] || {};
-    out.push({ day: day, min: Math.floor((Number(r.ms) || 0) / 60000), meals: Number(r.meals) || 0, battles: Number(r.battles) || 0,
-      wins: Number(r.wins) || 0, parcels: Number(r.parcels) || 0, exp: Number(r.exp) || 0 });
-  }
-  return out;
 }
