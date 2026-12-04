@@ -304,7 +304,7 @@ nothing steering the pointer.
 | `g g` / `Shift+g` | Scroll to the top (two quick taps) / bottom, through UI Automation where it can scroll the area, else on the wheel |
 | `=` / `-` | Pinch zoom in / out around the pointer (as `Alt+=` / `Alt+-`) |
 | `0` `0` | Move the pointer to the middle of the screen (two quick taps) |
-| `f` | Click hints (mouse mode stays on afterwards) |
+| `f` | Click hints (mouse mode ends) |
 | `/` or `?` | Help window |
 | `i`, `Esc`, `CapsLock` tap | Leave mouse mode |
 
@@ -410,8 +410,8 @@ After a click the pointer goes back to where it was before (`click_return`,
 default 1), so it is not left on the link or button you clicked while you
 read on; with the pointer hidden outside mouse mode (`hide_pointer`) that
 also means nothing shows up there. `Alt` + label and the drop of a drag
-still move the pointer, and in mouse mode (hints opened with `f`) the
-pointer stays on the element, so `hjkl` carry on from there.
+still move the pointer. Opening the hints (`f` in mouse mode, `Alt+f`) ends
+mouse mode.
 `click_return = 0` leaves the pointer on the element after every click.
 
 If an app does not expose UI Automation (some games, remote desktops,

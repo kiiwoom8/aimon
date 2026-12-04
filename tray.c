@@ -1495,7 +1495,7 @@ static void build_help_rows(void)
         buf[127] = L'\0';
         help_add_row(buf, L"Pinch zoom in / out at the pointer (hold)");
     }
-    help_add_key(g_cfg.key_hints, L"Click hints (mouse mode stays on)");
+    help_add_key(g_cfg.key_hints, L"Click hints (mouse mode ends)");
     help_add_key(g_cfg.key_help, L"This help window (also ?)");
     format_key(g_cfg.key_exit, mode, 64);
     _snwprintf(buf, 127, L"Esc / %s", mode);

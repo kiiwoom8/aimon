@@ -1489,6 +1489,8 @@ static void apply_action_down(int act)
         left_toggle_key();
         break;
     case ACT_HINTS:
+        // The navigator ends mouse mode (Kim 2026-12-05: "when i turn on navigator (f), disable capslock").
+        leave_mouse_mode();
         flag_set(&s_capture, TRUE);
         post_main(WM_APP_HINT_OPEN, 0, 0);
         break;
@@ -1699,6 +1701,8 @@ static void alt_unfocus(BOOL hints);
 
 static void hint_hotkey_fire(void)
 {
+    // The navigator ends mouse mode (Kim 2026-12-05: "when i turn on navigator (f), disable capslock").
+    leave_mouse_mode();
     // hint_open adopts the early scan instead of starting a new one.
     s_prepared = FALSE;
     if (!flag_get(&s_capture)) {

@@ -4503,6 +4503,16 @@ Kim: "aimon is not stable on pc. crash, aimon not appears on screen etc. maximiz
   builds (05:37-05:45) no failed call, the pet window visible, "arrive from renew" 6 s after a start. Not checked: the 64-bit mingw-w64 build (CI), a real input stall or UI
   hang (none happened; the code paths were read, not run).
 
+### The navigator ends mouse mode (2026-12-05)
+
+Kim: "when i turn on navigator (f), disable capslock on on vim module".
+
+- `f` in mouse mode (`ACT_HINTS`) and the hint hotkey (`hint_hotkey_fire`: `Alt+f`, bare `f`) call `leave_mouse_mode`
+  before the hints open, so the MOUSE pill goes, the pointer hides and a hint click puts it back (`click_return`).
+  Before, mouse mode stayed on and the pointer stayed on the clicked element.
+- **Checked:** `Aimon.exe` built with `-Werror`. Not checked live: the hook ignores injected keys, so only a real `f`
+  tests it.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4785,6 +4795,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 237 | This commit | 12-05 | Aimon | Device sign-in (연결) on the PC, the phone and the Mac accepts the VM's `login.html`: since `A.GOOGLE_CLIENT_ID` was set every client refused `loginStart`'s new page ("invalid sign-in page" / "bad answer") | Found by the Android CI's PairingTest while shipping the tint fix |
 | 239 | This commit | 12-05 | Aimon | 말풍선 구성: the account's `pet` `bubble` (order and shown buttons, the quick settings row; 아이몬 메뉴 and 아이몬 종료 fixed last) on the PC, the phone and the web page's 설정 card; the icon font subset gets the 아이몬 card's missing icons | Kim: "let user edit aimon's bubble chat except aimon menu and quit aimon" |
 | 240 | This commit | 12-05 | Aimon | PC stability: WinINet's 2-connections-per-server cap raised to 16 (the two long polls on the VM host queued every renew into a timeout, so she hid in place every minute or two); she shows within seconds of a start (renew at once while hers but unconfirmed); the input watchdog pings every second and logs where a stalled input thread is; the guard ends and restarts an Aimon hung for about 60 s; failed presence calls name themselves in the log | Kim: "aimon is not stable on pc. crash, aimon not appears on screen etc. maximize stablility of the program" |
+| 241 | This commit | 12-05 | Aimon | Opening the navigator (`f` in mouse mode, the hint hotkey) ends mouse mode (`leave_mouse_mode` in `ACT_HINTS` and `hint_hotkey_fire`) | Kim: "when i turn on navigator (f), disable capslock on on vim module" |
 ## 5. Lessons learned: rules not to break
 
 ### Keyboard hook and input
@@ -5872,6 +5883,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | No achievements, no first-run tour or hint card, no friends (visits, gifts, invites); the nickname only names ideas | 2026-12-04 (Kim: "unneeded") | Achievements with coins, a five-step tour, friends (all 2026-12-04, earlier the same day) |
 | Outside mouse mode the pointer is hidden; the real mouse shows it for `hide_pointer` ms (2000; `hide_pointer = 0` restores); never while `Alt+T` has the touchpad on | phase 9, 2026-11-30 | Always visible |
 | A hint click puts the pointer back where it was, except in mouse mode (`click_return = 0` restores) | phase 9 | The pointer stayed on the clicked element |
+| Opening the navigator ends mouse mode (`f` in mouse mode, the hint hotkey) | 2026-12-05 (Kim: "when i turn on navigator (f), disable capslock") | Mouse mode stayed on through the hints |
 | CapsLock tap toggles mouse mode, hold is momentary | phase 1, `0bb6577` | CapsLock *state* meant mouse mode |
 | The CapsLock state stays off while vim mouse runs; `Shift+CapsLock` does nothing (`capslock_off = 0` restores it as the real CapsLock) | `12502dc` | `Shift+CapsLock` was the real CapsLock, and the state stayed on after an administrator window or the lock screen until turned off by hand |
 | Hints label UIA elements; the grid opens only with `hint_mode = grid` | `64a5805`, `e51fecb` | Grid only (phase 0 and 1); grid as automatic fallback (`64a5805` to `1e8677d`) |
