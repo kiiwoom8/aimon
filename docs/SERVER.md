@@ -927,8 +927,8 @@ Apps Script keeps every account document in Script Properties. Its limits (devel
 500 KB for the whole store, 9 KB a value, 50,000 property reads and writes a day on a consumer account: a few hundred users fill
 it. So the API moves to the Oracle VM, with the same code: **`web/api/aimon-api.mjs`** (Node 18, standard library only) runs the
 server files (`server/*.js`, never `secret.js`) in a `node:vm` context, as the offline tests do, over a durable store. The clients'
-address is `https://aimon-132-145-120-208.sslip.io/api` (`A.API_URL`; PC `AIMON_HOST`/`AIMON_PATH`, phone `api_url`, the web
-page's `window.AIMON_API`, `web/aimon-ops.py`, `web/social.py`, `tools/server_test.py`, `server-login`, `server-monitor`). The
+address is `https://aimon-132-145-120-208.sslip.io/api` (`A.API_URL`; PC `AIMON_HOST`/`AIMON_PATH`, phone `api_url`, the
+extension's `API` (`extension/config.mjs`), the Mac's `kAimonAPI`, the web page's `window.AIMON_API`, `web/aimon-ops.py`, `web/social.py`, `tools/server_test.py`, `server-login`, `server-monitor`). The
 Google sign-in page stays an Apps Script project (`LOGIN_URL`), so the clients still open `script.google.com` to sign in.
 
 - **Files.** `web/api/aimon-api.mjs` (HTTP, modes, long polls, signed host calls), `store.mjs` (the store), `gas-env.mjs` (the Apps
@@ -989,7 +989,8 @@ Google sign-in page stays an Apps Script project (`LOGIN_URL`), so the clients s
   `deploy_web.sh`: Caddy, `aimon-api`, `/api/ping`; its last test goes through `/api`). Clients with the new address work at once
   through the proxy. Check: `curl https://aimon-132-145-120-208.sslip.io/api/ping` says `"mode":"proxy"`.
 - **Cutover**, when every client build with the new address is out (`tools/api_cutover.py`, `~/.config/aimon/backup-secret`):
-  `python -X utf8 tools/api_cutover.py status`, then `... cutover`. Steps: freeze Apps Script (`moved`), wait 4 s, `propsDump` (saved
+  `python -X utf8 tools/api_cutover.py status`, then `... cutover`. Steps: refuse while a client source of the checkout (`*.c`/`*.h`,
+  `extension/`, `macos/`, the phone's Java, `web/` but `web/api/`) still holds the Apps Script address, freeze Apps Script (`moved`), wait 4 s, `propsDump` (saved
   to `~/.config/aimon/api-cutover-dump-<time>.json`, mode 600, keep it), `storeLoad` on the VM, compare key count and digest, `apiMode
   local`, check `hello` and that every account is there. A failure before the switch lifts the freeze again and changes nothing.
   Apps Script keeps answering `?hello=1` and the signed calls (the VM's backups, `propsDump`) after the move.

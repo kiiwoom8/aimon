@@ -10,7 +10,8 @@ Needs the VM service in `proxy` mode (web/api/aimon-api.mjs, installed by tools/
 Standard library only. Nothing is written to the repository; the dump (all Script Properties, mode 600) is kept in
 ~/.config/aimon/api-cutover-<time>.json until you delete it.
 
-cutover   1 freeze Apps Script (`moved`: every other call now answers "moved: <vm address>", clients retry later)
+cutover   0 refuse while a client source of this checkout still holds the Apps Script address
+          1 freeze Apps Script (`moved`: every other call now answers "moved: <vm address>", clients retry later)
           2 take a full signed dump of its Script Properties (`propsDump`)
           3 load it into the VM store (`storeLoad`, replaces the store; the VM still proxies)
           4 check the VM's key count and digest against the dump
@@ -37,6 +38,11 @@ APPS = "https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gug
 VM = "https://aimon-132-145-120-208.sslip.io/api"
 CONFIG = pathlib.Path.home() / ".config" / "aimon"
 FREEZE_WAIT = 4.0   # seconds after the freeze: calls already running finish
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+# Client sources. After the cutover Apps Script answers only `moved:`, so no client may still call it (2026-12-04 the new
+# extension and Mac app still did). web/api/ is the VM's own upstream; server/ and tools/ are not clients.
+CLIENT_DIRS = ("extension", "macos", "android/app/src/main/java", "web")
+CLIENT_SUFFIXES = {".c", ".h", ".m", ".java", ".kt", ".mjs", ".js", ".json", ".html", ".py", ".xml"}
 
 
 class Fail(Exception):
@@ -109,6 +115,16 @@ class Api:
         return (not out.get("ok")) and str(out.get("error", "")).startswith("moved:")
 
 
+def stale_clients(root=ROOT):
+    """client source files of this checkout that still hold the Apps Script API address"""
+    dep = APPS.split("/s/")[1].split("/")[0].encode()
+    files = list(root.glob("*.[ch]"))   # the PC
+    for d in CLIENT_DIRS:
+        files += [f for f in (root / d).rglob("*") if f.suffix in CLIENT_SUFFIXES and f.is_file()]
+    rel = (f.relative_to(root).as_posix() for f in files if dep in f.read_bytes())
+    return sorted(r for r in rel if not r.startswith("web/api/"))
+
+
 def secret_of(path):
     s = pathlib.Path(path).read_text(encoding="ascii").strip()
     if len(s) != 64 or any(c not in "0123456789abcdef" for c in s):
@@ -142,6 +158,9 @@ def cmd_status(apps, vm, args):
 
 
 def cmd_cutover(apps, vm, args):
+    stale = stale_clients()
+    if stale:
+        raise Fail("these clients still call Apps Script, which answers only 'moved:' after the cutover: " + ", ".join(stale))
     s = vm.status()
     if s["mode"] != "proxy":
         raise Fail(f"the VM is in {s['mode']} mode: a cutover starts from proxy (already moved? try rollback)")

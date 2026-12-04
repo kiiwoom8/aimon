@@ -1,7 +1,7 @@
 // config.mjs - the addresses the extension talks to. They are the ones the web page and the apps use
-// (server/Code.js A.WEB_URL / A.WEB_PAGE, common.h AIMON_RELEASE_BASES); extension/test/config_test.mjs fails CI when
+// (server/Code.js A.API_URL / A.WEB_PAGE, common.h AIMON_RELEASE_BASES); extension/test/extension_test.mjs fails CI when
 // they drift apart.
-export const API = 'https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec';
+export const API = 'https://aimon-132-145-120-208.sslip.io/api';
 export const PAGE = 'https://aimon-132-145-120-208.sslip.io/';
 // species packs and pictures: the public mirror first, then kiiwoom8/aimon (the same order as the PC and the phone)
 export const RELEASE_BASES = [

@@ -1,7 +1,7 @@
 // AimonNet.h - this Mac's identity on the Aimon server and its calls (the port of aimon_net.c; docs/SERVER.md).
 #import <Foundation/Foundation.h>
 
-extern NSString *const kAimonAPI;       // the API (server/Code.js A.WEB_URL; common.h AIMON_HOST + AIMON_PATH)
+extern NSString *const kAimonAPI;       // the API (server/Code.js A.API_URL; common.h AIMON_HOST + AIMON_PATH)
 extern NSString *const kAimonWebPage;   // the web page (common.h AIMON_WEB_PAGE)
 
 @interface AimonIdentity : NSObject

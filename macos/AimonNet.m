@@ -2,7 +2,7 @@
 #import "AimonNet.h"
 #import <AppKit/AppKit.h>
 
-NSString *const kAimonAPI = @"https://script.google.com/macros/s/AKfycbzxI1pt8vj1QUu3Myk-oUlqfne5m7gugq9moTC_I_nXE1gGliHpuP9QF4lKvWrL-aa0ow/exec";
+NSString *const kAimonAPI = @"https://aimon-132-145-120-208.sslip.io/api";
 NSString *const kAimonWebPage = @"https://aimon-132-145-120-208.sslip.io/";
 
 @implementation AimonIdentity

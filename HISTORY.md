@@ -4296,6 +4296,16 @@ pack scale OK.
     they stop `place` for the whole form.
 - **Not drawn yet:** blink, run_start and run_stop. Porong's held-back clips got the same plan sentences.
 
+### The extension and the Mac app on the VM address (2026-12-04)
+
+Kim agreed to the API cutover once the PC and phone had updated (PC release 271, phone 1.79, both on the VM address).
+Before it, a search for the Apps Script address found two clients still calling it: the browser extension
+(`extension/config.mjs` `API`) and the Mac app (`macos/AimonNet.m` `kAimonAPI`). Their workers in "The 30 service
+ideas" had copied `A.WEB_URL` while another worker moved the API, and the extension's test pinned `API` to `WEB_URL`.
+After the cutover both would have answered only `moved:`. Fix: both use `A.API_URL`, the test pins that, the extension
+(1.0.1) no longer asks for the `script.google.com` and `script.googleusercontent.com` hosts, and `tools/api_cutover.py
+cutover` refuses while any client source of the checkout still holds the Apps Script address (`stale_clients`).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4565,6 +4575,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 227 | This commit | 12-04 | Aimon | Porong's partner ships (31 clips, 1,698 images); batch sheet tools (`aimon_sheet_jobs.py`, `aimon_image_inbox.py`); egg and baby designs and plans for both lines | Kim: "here are new aimons. implement them" |
 | 227 | This commit | 12-04 | Aimon | The 30 service ideas: the API on the VM (proxy / local, cutover tool), relay update push and staged rollout, a 5 MB APK, crash-free table, PC <-> phone modules, notes, tips, daily record, idea of the month, offline exp, odds guard, Plus plumbing, pet awareness and themes, /welcome, the browser extension, macOS | Kim: "implement them all" |
 | 228 | This commit | 12-04 | Aimon | Cogi's partner ships (30 clips, 1,646 images); redraw notes for the held-back clips of both partners in their plans; Cogi's egg and baby designs and plans | Kim: "here are new aimons. implement them" |
+| 229 | This commit | 12-04 | Aimon | The extension and the Mac app call the VM's `/api` (`A.API_URL`), the extension's Apps Script host permissions dropped (1.0.1); `api_cutover.py cutover` refuses while a client source still holds the Apps Script address | Kim: "Yes, after update" (the API cutover) |
 
 ## 5. Lessons learned: rules not to break
 
@@ -5526,6 +5537,9 @@ last ten are all `worktree-agent-*` into `element-hints`.
 - **Retire a device call with an empty answer** (2026-12-04): a removed feature's calls keep coming from every PC and
   phone that has not updated; keep each in `API_` answering "nothing to show" (Code.js, "removed features") rather than
   removing it, and leave the data of the feature in place unless the owner says to delete it.
+- **Search for the old address before moving a server** (2026-12-04): new clients built in parallel with the move copied
+  the old constant (the extension and the Mac app kept the Apps Script address, and a test pinned it). Before a cutover,
+  search every client source for the old address; `tools/api_cutover.py` now does it and refuses.
 
 ### Process (agents and vibe coding)
 

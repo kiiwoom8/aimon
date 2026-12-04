@@ -24,7 +24,7 @@ const ok = (c, m) => { assert.ok(c, m); ++checks; };
 const cfg = await import(pathToFileURL(path.join(ext, 'config.mjs')).href);
 const code = read(path.join(root, 'server', 'Code.js'));
 const field = (name) => new RegExp('\\b' + name + ":\\s*'([^']+)'").exec(code)[1];
-assert.equal(cfg.API, field('WEB_URL'), 'API is the server WEB_URL'); ++checks;
+assert.equal(cfg.API, field('API_URL'), 'API is the server API_URL (the VM; Apps Script answers only moved: after the cutover)'); ++checks;
 assert.equal(cfg.PAGE, field('WEB_PAGE').replace(/\/?$/, '/'), 'PAGE is the server WEB_PAGE'); ++checks;
 ok(new URL(cfg.PAGE).hostname === new URL(read(path.join(root, 'web', 'Caddyfile')).match(/^(\S+\.sslip\.io) \{/m)[0].replace(/ \{/, '').replace(/^/, 'https://')).hostname, 'PAGE is the Caddyfile host');
 ok(cfg.RELEASE_BASES[0].includes('aimon-releases'), 'the public mirror comes first');

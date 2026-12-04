@@ -36,9 +36,8 @@ Show the user's Aimon (a cyber pet) in the toolbar popup and summon her to one o
   Aimon web page; once the page has signed in, the extension reads the page's own session token from that page's local storage
   (one fixed key, `aimonWebToken`) so the popup can call the Aimon server. It runs only on that one host, never on any other site,
   and only while a sign-in the user started is pending. There are no content scripts.
-- `https://script.google.com/macros/s/*` and `https://script.googleusercontent.com/*`: the Aimon server (a Google Apps Script web
-  app) answers the popup's calls (the pet's name, level, EXP, the devices, summon).
-- `https://aimon-132-145-120-208.sslip.io/*`: the Aimon web page and its relay (the fast lane that tells the devices about a summon).
+- `https://aimon-132-145-120-208.sslip.io/*`: the Aimon server, which answers the popup's calls (the pet's name, level, EXP, the
+  devices, summon), the Aimon web page and its relay (the fast lane that tells the devices about a summon).
 - `https://github.com/kiiwoom8/*`, `https://objects.githubusercontent.com/*`, `https://release-assets.githubusercontent.com/*`:
   downloading the pet's animation pack (8 to 18 MB, checked against a SHA-256 list, cached once) from the public release
   mirror `kiiwoom8/aimon-releases`.
