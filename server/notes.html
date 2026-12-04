@@ -1,0 +1,180 @@
+<style>
+  .nt-list { list-style:none; margin:10px 0 0; padding:0; display:flex; flex-direction:column; }
+  .nt-row { display:flex; align-items:flex-start; gap:10px; padding:9px 0; border-top:1px solid var(--line, transparent); min-width:0; }
+  .nt-row:first-child { border-top:0; }
+  .nt-check { flex:none; width:28px; height:28px; border-radius:50%; border:2px solid var(--ink-3, #9aa0aa); background:transparent; color:var(--surface, #fff);
+    display:inline-flex; align-items:center; justify-content:center; cursor:pointer; padding:0; }
+  .nt-check.on { background:var(--acc, #0b8f80); border-color:var(--acc, #0b8f80); }
+  .nt-check .ms { font-size:18px; }
+  .nt-body { flex:1; min-width:0; }
+  .nt-text { overflow-wrap:anywhere; white-space:pre-wrap; }
+  .nt-row.done .nt-text { text-decoration:line-through; color:var(--ink-3, #9aa0aa); }
+  .nt-meta { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:3px; }
+  .nt-edit { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:6px; }
+  .nt-edit input { width:auto; min-width:0; }
+  .chip.late { background:color-mix(in srgb, var(--bad) 16%, transparent); color:var(--bad); }
+  .nt-add input[type=datetime-local] { flex:0 1 190px; min-width:0; }
+  .dy-table { display:grid; grid-template-columns:minmax(52px,auto) repeat(5, 1fr); gap:6px 8px; font-variant-numeric:tabular-nums; align-items:baseline; }
+  .dy-table .h { font-size:12px; color:var(--ink-3, #9aa0aa); font-weight:650; }
+  .dy-table .today { font-weight:700; }
+  .dy-table .zero { color:var(--ink-3, #9aa0aa); }
+  .odds { width:100%; border-collapse:collapse; margin-top:8px; font-size:13px; }
+  .odds caption { text-align:left; font-weight:650; font-size:12px; color:var(--ink-2, #5b616b); padding-bottom:4px; }
+  .odds th, .odds td { text-align:left; padding:3px 0; border-top:1px solid var(--line, transparent); }
+  .odds td:last-child, .odds th:last-child { text-align:right; font-variant-numeric:tabular-nums; }
+</style>
+<script>
+/* 메모 (notes and todos), 오늘의 기록, 아이몬 플러스 and the odds table of a shop item (docs/SERVER.md "메모", "오늘의 기록",
+   "아이몬 플러스", "Shop"). The server decides everything: the page asks and shows. Every change names a request id kept until the
+   server answers, so a retry after a lost connection is the same change (the server answers it as a repeat). */
+var nt = { seq: -1, items: [], loading: false, editing: '', reqs: {} };
+
+function ntReq(key) {
+  if (!nt.reqs[key]) {
+    var b = new Uint8Array(12);
+    crypto.getRandomValues(b);
+    nt.reqs[key] = 'n' + Array.prototype.map.call(b, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+  }
+  return nt.reqs[key];
+}
+function ntDone(key) { delete nt.reqs[key]; }
+/* a datetime-local value of a time in ms ('' for none), in this browser's zone */
+function ntLocal(ms) {
+  if (!ms) return '';
+  var d = new Date(ms), p = function (n) { return ('0' + n).slice(-2); };
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+function ntMs(local) {
+  if (!local) return 0;
+  var ms = new Date(local).getTime();
+  return isFinite(ms) ? ms : 0;
+}
+function ntWhen(ms) {
+  return new Intl.DateTimeFormat(LOC[LANG], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ms));
+}
+
+function ntRender(v) {
+  nt.items = v.items;
+  nt.seq = v.seq;
+  var open = v.items.filter(function (i) { return !i.done; }).length;
+  $('noteCount').textContent = v.items.length ? t('{n}개 남음', { n: open }) : '';
+  var now = Date.now();
+  var h = v.items.map(function (i) {
+    var late = !i.done && i.due && i.due < now;
+    return '<li class="nt-row' + (i.done ? ' done' : '') + '" data-id="' + esc(i.id) + '">' +
+      '<button class="nt-check' + (i.done ? ' on' : '') + '" data-nt-done="' + esc(i.id) + '" aria-pressed="' + (i.done ? 'true' : 'false') + '" aria-label="' +
+        esc(i.done ? t('다시 열기') : t('완료')) + '">' + (i.done ? icon('check') : '') + '</button>' +
+      '<div class="nt-body"><div class="nt-text">' + esc(i.text) + '</div><div class="nt-meta">' +
+        (i.due ? '<span class="chip' + (late ? ' late' : '') + '">' + icon('event') + esc(ntWhen(i.due)) + '</span>' : '') +
+        '<button class="btn sm ghost" data-nt-time="' + esc(i.id) + '">' + icon('timer') + esc(i.due ? t('시간 바꾸기') : t('시간 정하기')) + '</button>' +
+        '<button class="btn sm ghost icon" data-nt-del="' + esc(i.id) + '" aria-label="' + esc(t('삭제')) + '" title="' + esc(t('삭제')) + '">' + icon('delete') + '</button></div>' +
+        (nt.editing === i.id ? '<div class="nt-edit"><input type="datetime-local" id="ntEditDue" value="' + esc(ntLocal(i.due)) + '" aria-label="' + esc(t('알림 시간')) + '">' +
+          '<button class="btn sm p" data-nt-save="' + esc(i.id) + '">' + esc(t('저장')) + '</button>' +
+          (i.due ? '<button class="btn sm" data-nt-clear="' + esc(i.id) + '">' + esc(t('시간 지우기')) + '</button>' : '') + '</div>' : '') +
+      '</div></li>';
+  }).join('');
+  stableHtml('noteList', h || '<li class="mute">' + esc(t('아직 메모가 없어요.')) + '</li>');
+}
+function ntLoad() {
+  if (nt.loading || !token) return;
+  nt.loading = true;
+  call('notes', [], function (v) { nt.loading = false; ntRender(v); }, function () { nt.loading = false; }, function () { nt.loading = false; });
+}
+/* one change: fn noteAdd / noteSet / noteDel with its arguments after the request id */
+function ntDo(key, fn, args, done) {
+  call(fn, [ntReq(key)].concat(args), function (v) { ntDone(key); ntRender(v); if (done) done(); },
+    function () { ntDone(key); ntLoad(); }, function () { ntLoad(); });
+}
+$('noteForm').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var text = $('noteText').value.trim();
+  if (!text) return;
+  var due = ntMs($('noteDue').value), b = $('noteForm').querySelector('button[type=submit]');
+  b.disabled = true;
+  var key = 'add:' + text + ':' + due;
+  call('noteAdd', [ntReq(key), text, due], function (v) {
+    ntDone(key); b.disabled = false; $('noteText').value = ''; $('noteDue').value = ''; ntRender(v);
+  }, function () { ntDone(key); b.disabled = false; }, function () { b.disabled = false; });
+});
+$('noteList').addEventListener('click', function (e) {
+  var b = e.target.closest && e.target.closest('button');
+  if (!b || b.disabled) return;
+  var d = b.dataset, id = d.ntDone || d.ntDel || d.ntTime || d.ntSave || d.ntClear, item = null;
+  nt.items.forEach(function (i) { if (i.id === id) item = i; });
+  if (!item) return;
+  if (d.ntDone) {
+    ntDo('done:' + id + ':' + (item.done ? 0 : 1), 'noteSet', [id, { done: item.done ? 0 : 1 }]);
+  } else if (d.ntDel) {
+    ntDo('del:' + id, 'noteDel', [id]);
+  } else if (d.ntTime) {
+    nt.editing = nt.editing === id ? '' : id;
+    ntRender({ items: nt.items, seq: nt.seq });
+  } else if (d.ntSave) {
+    var ms = ntMs($('ntEditDue').value);
+    nt.editing = '';
+    ntDo('due:' + id + ':' + ms, 'noteSet', [id, { due: ms }]);
+  } else if (d.ntClear) {
+    nt.editing = '';
+    ntDo('due:' + id + ':0', 'noteSet', [id, { due: 0 }]);
+  }
+});
+
+/* 오늘의 기록: the last seven Korea days, the server's numbers */
+function dayLabel(day, i, n) {
+  if (i === n - 1) return t('오늘');
+  if (i === n - 2) return t('어제');
+  var p = day.split('-');
+  return Number(p[1]) + '/' + Number(p[2]);
+}
+function renderDays(days) {
+  var h = '<span class="h">' + esc(t('날짜')) + '</span><span class="h">' + esc(t('화면')) + '</span><span class="h">' + esc(t('밥')) + '</span>' +
+    '<span class="h">' + esc(t('배틀')) + '</span><span class="h">' + esc(t('파일')) + '</span><span class="h">EXP</span>';
+  days.slice().reverse().forEach(function (d, k) {
+    var i = days.length - 1 - k, cls = function (n) { return n ? '' : ' class="zero"'; };
+    h += '<span' + (i === days.length - 1 ? ' class="today"' : '') + '>' + esc(dayLabel(d.day, i, days.length)) + '</span>' +
+      '<span' + cls(d.min) + '>' + esc(d.min ? (d.min >= 60 ? t('{h}시간 {m}분', { h: Math.floor(d.min / 60), m: d.min % 60 }) : t('{n}분', { n: d.min })) : '-') + '</span>' +
+      '<span' + cls(d.meals) + '>' + (d.meals || '-') + '</span>' +
+      '<span' + cls(d.battles) + '>' + (d.battles ? d.wins + '/' + d.battles : '-') + '</span>' +
+      '<span' + cls(d.parcels) + '>' + (d.parcels || '-') + '</span>' +
+      '<span' + cls(d.exp) + '>' + (d.exp || '-') + '</span>';
+  });
+  stableHtml('daysTable', h);
+}
+
+/* 아이몬 플러스 (설정): the state only; nothing is sold while payments are off (plus.paidOpen) */
+function renderPlus(p) {
+  if (!p) { $('plusCard').hidden = true; return; }
+  $('plusCard').hidden = false;
+  var until = p.on ? new Intl.DateTimeFormat(LOC[LANG], { year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(p.until)) : '';
+  $('plusChip').textContent = p.on ? t('이용 중') : t('이용 안 함');
+  $('plusChip').className = 'chip' + (p.on ? ' acc' : '');
+  $('plusState').textContent = p.on ? t('{date}까지 이용할 수 있어요.', { date: until }) : t('아이몬 플러스를 쓰고 있지 않아요.');
+  $('plusList').textContent = t('파일 보내기 {n}MB까지 (기본 {m}MB), 바로가기 {s}개까지 (기본 {f}개). 배틀과 코인에는 영향이 없어요.',
+    { n: p.plus.parcelMB, m: p.free.parcelMB, s: p.plus.slots, f: p.free.slots });
+  $('plusSoon').hidden = !!p.paidOpen;
+  $('plusAdmin').hidden = !(aimons && aimons.admin);
+}
+$('plusAdminForm').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var days = Math.floor(Number($('plusDays').value));
+  if (!isFinite(days) || days < 0) return;
+  var b = $('plusAdminForm').querySelector('button[type=submit]');
+  b.disabled = true;
+  call('adminPlus', [$('plusEmail').value.trim(), days], function () { b.disabled = false; say(t('바꿨어요.')); refresh(); }, function () { b.disabled = false; });
+});
+
+/* the page's render() calls this with every status */
+function notesRender(s) {
+  if (s.plus && SC_MAX !== s.plus.slots) { SC_MAX = s.plus.slots; if (sc.loaded) renderSc(); }
+  renderPlus(s.plus);
+  if (s.days) renderDays(s.days);
+  if (s.notesSeq !== undefined && s.notesSeq !== nt.seq && !nt.editing) ntLoad();
+  else if (nt.seq >= 0 && !nt.editing) ntRender({ items: nt.items, seq: nt.seq });   // times pass: a note becomes late
+}
+/* the odds table of a shop item (Korean law on probability items: 게임산업진흥에 관한 법률 제33조 제2항): none for a fixed item */
+function oddsHtml(it) {
+  if (!it.odds || !it.odds.length) return '';
+  return '<table class="odds"><caption>' + esc(t('획득 확률')) + '</caption>' +
+    it.odds.map(function (o) { return '<tr><th scope="row">' + esc(o.label) + '</th><td>' + esc(String(o.pct)) + '%</td></tr>'; }).join('') + '</table>';
+}
+</script>

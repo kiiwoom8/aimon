@@ -68,6 +68,18 @@ var SOCIAL_STRINGS = {
   rejectYes: '거절',
   adminDeleteTitle: '삭제할까요?',
   adminDeleteText: '"{0}"과(와) 그림이 지워져요. 되돌릴 수 없어요.',
+  monthTitle: '이달의 아이디어',
+  monthNote: '운영자가 이번 달에 골랐어요. 아이몬으로 그려 볼 후보예요.',
+  monthNone: '이번 달에는 아직 고른 아이디어가 없어요.',
+  monthBadge: '이달의 아이디어',
+  monthPick: '이달의 아이디어로',
+  monthUnpick: '이달의 아이디어 풀기',
+  monthBriefTitle: 'ChatGPT에 붙여 넣을 안내문',
+  monthCopy: '안내문 복사',
+  monthCopied: '복사했어요.',
+  monthCredit: '크레딧: {0}',
+  monthNoCredit: '크레딧 없음 (익명)',
+  monthAdmin: '이번 달의 아이디어: {0}',
   errHost: '서버에 연결하지 못했어요. 잠시 후 다시 시도하세요.'
 };
 function S(key) {
@@ -120,6 +132,8 @@ $('soDlgForm').addEventListener('submit', function (e) {
   $('idPubTitle').textContent = S('pubTitle');
   $('idPubNote').textContent = S('pubNote');
   $('idAdminTitle').textContent = S('adminTitle');
+  $('idMonthTitle').textContent = S('monthTitle');
+  $('idMonthNote').textContent = S('monthNote');
   if (GAS) $('idFiles').disabled = true;
 })();
 
@@ -146,12 +160,18 @@ function ideaBody(m) {
   return '<h3>' + esc(m.name) + '</h3><div class="faint">' + esc(S('by', m.nick || S('anon'))) + ' · ' + esc(dateShort(m.at)) + '</div>' +
     (m.temper ? '<p class="mute">' + esc(S('temper', m.temper)) + '</p>' : '') + '<p>' + esc(m.desc) + '</p>' + pics(m);
 }
+/* 이달의 아이디어: the card above the public list (everyone) */
+function renderMonth(m) {
+  var i = m && m.idea;
+  stableHtml('idMonth', i ? '<div class="so-idea">' + ideaBody(i) + '</div>' : '<p class="mute">' + esc(S('monthNone')) + '</p>');
+}
 function renderIdeas(v) {
   idea = v;
   renderNick(v);
+  renderMonth(v.month);
   if (aimons && aimons.admin) loadIdeaAdmin(false);   // the admin's list, whether or not the public one changed
   else $('idAdminCard').hidden = true;
-  var sig = JSON.stringify([v.pub.map(function (m) { return [m.id, m.reported]; }), v.mine.map(function (m) { return [m.id, m.st, m.hidden, m.reason]; }), v.used, v.nick]);
+  var sig = JSON.stringify([v.month && v.month.idea && v.month.idea.id, v.pub.map(function (m) { return [m.id, m.reported, m.pick]; }), v.mine.map(function (m) { return [m.id, m.st, m.hidden, m.reason]; }), v.used, v.nick]);
   if (sig === ideaKey) return;
   ideaKey = sig;
   $('idWeek').textContent = S('ideaWeek', v.used, v.week) + (v.nextAt ? S('ideaWeekNext', dateShort(v.nextAt)) : '');
@@ -163,7 +183,7 @@ function renderIdeas(v) {
       '<button class="btn sm ghost icon" data-id-del="' + esc(m.id) + '" data-name="' + esc(m.name) + '" aria-label="' + esc(S('delBtn')) + '" title="' + esc(S('delBtn')) + '">' + icon('delete') + '</button></div>';
   }).join(''));
   stableHtml('idPub', v.pub.map(function (m) {
-    return '<div class="so-idea">' + ideaBody(m) + '<div class="row">' +
+    return '<div class="so-idea">' + (m.pick ? '<span class="chip acc">' + esc(S('monthBadge')) + '</span>' : '') + ideaBody(m) + '<div class="row">' +
       (m.mine ? '' : '<button class="btn sm ghost" data-id-report="' + esc(m.id) + '" data-name="' + esc(m.name) + '"' + (m.reported ? ' disabled' : '') + '>' + icon('flag') + esc(m.reported ? S('reported') : S('reportBtn')) + '</button>') +
       '</div></div>';
   }).join('') || '<p class="mute">' + esc(S('pubEmpty')) + '</p>');
@@ -175,20 +195,32 @@ function loadIdeaAdmin(force) {
 }
 function renderIdeaAdmin(v) {
   ideaAdmin = v;
-  var sig = JSON.stringify(v.ideas.map(function (m) { return [m.id, m.st, m.reports, m.hidden]; }));
+  var sig = JSON.stringify([v.month && v.month.brief && v.month.brief.id, v.ideas.map(function (m) { return [m.id, m.st, m.reports, m.hidden, m.pick]; })]);
   $('idAdminCard').hidden = false;
   if (sig === ideaAdminKey) return;
   ideaAdminKey = sig;
+  renderMonthAdmin(v.month);
   stableHtml('idAdmin', v.ideas.map(function (m) {
     var btns = '';
     if (m.st !== 'approved') btns += '<button class="btn sm p" data-id-review="approve" data-id="' + esc(m.id) + '">' + icon('check') + esc(S('approve')) + '</button>';
+    if (m.st === 'approved' && !m.hidden && !m.pick) btns += '<button class="btn sm" data-id-month="' + esc(m.id) + '">' + icon('lightbulb') + esc(S('monthPick')) + '</button>';
     if (m.st !== 'rejected') btns += '<button class="btn sm" data-id-review="reject" data-id="' + esc(m.id) + '" data-name="' + esc(m.name) + '">' + esc(S('reject')) + '</button>';
     if (m.hidden || m.reports) btns += '<button class="btn sm" data-id-review="restore" data-id="' + esc(m.id) + '">' + esc(S('restore')) + '</button>';
     btns += '<button class="btn sm ghost" data-id-review="delete" data-id="' + esc(m.id) + '" data-name="' + esc(m.name) + '">' + icon('delete') + esc(S('adminDelete')) + '</button>';
     return '<div class="item" style="align-items:flex-start"><div class="grow so-idea" style="border:0;padding:0;background:none">' +
-      '<div class="row" style="gap:6px">' + statusChip(m) + (m.reports ? '<span class="chip bad">' + esc(S('reports', m.reports)) + '</span>' : '') + '</div>' + ideaBody(m) +
+      '<div class="row" style="gap:6px">' + statusChip(m) + (m.pick ? '<span class="chip acc">' + esc(S('monthBadge')) + '</span>' : '') + (m.reports ? '<span class="chip bad">' + esc(S('reports', m.reports)) + '</span>' : '') + '</div>' + ideaBody(m) +
       (m.reason ? '<div class="mute">' + esc(S('reasonLabel', m.reason)) + '</div>' : '') + '<div class="row">' + btns + '</div></div></div>';
   }).join('') || '<p class="mute">' + esc(S('adminEmpty')) + '</p>');
+}
+/* the admin's brief for ChatGPT: the idea, the art rules, the credit (the nickname for species.json `credit`) */
+function renderMonthAdmin(m) {
+  var b = m && m.brief;
+  stableHtml('idAdminMonth', b ? '<div class="so-idea" style="margin-bottom:12px"><b>' + esc(S('monthAdmin', b.name)) + '</b> ' +
+    '<div class="faint">' + esc(b.credit ? S('monthCredit', b.credit) : S('monthNoCredit')) + '</div>' +
+    '<p class="mute" style="margin:8px 0 4px">' + esc(S('monthBriefTitle')) + '</p>' +
+    '<textarea id="idBrief" readonly rows="9" style="width:100%" aria-label="' + esc(S('monthBriefTitle')) + '">' + esc(b.text) + '</textarea>' +
+    '<div class="row"><button class="btn sm p" data-id-copy="1">' + icon('content_copy') + esc(S('monthCopy')) + '</button>' +
+    '<button class="btn sm" data-id-month="">' + esc(S('monthUnpick')) + '</button></div></div>' : '');
 }
 $('idRefresh').addEventListener('click', function () { ideaKey = ''; ideasLoad(); });
 
@@ -236,7 +268,13 @@ document.addEventListener('click', function (e) {
   var b = e.target.closest && e.target.closest('button');
   if (!b || b.disabled) return;
   var d = b.dataset;
-  if (d.idDel) {
+  if (d.idCopy) {
+    var box = $('idBrief');
+    try { navigator.clipboard.writeText(box.value).then(function () { say(S('monthCopied')); }, function () { box.select(); }); } catch (x) { box.select(); }
+  } else if (d.idMonth !== undefined) {
+    b.disabled = true;
+    call('ideaMonth', [d.idMonth], function (v) { ideaAdminKey = ''; renderIdeaAdmin(v); ideaKey = ''; ideasLoad(); }, function () { b.disabled = false; });
+  } else if (d.idDel) {
     soAsk({ title: S('delTitle'), text: S('delText', d.name), yes: S('delBtn'), danger: true, onYes: function (close, err) {
       call('ideaDelete', [d.idDel], function (v) { close(); ideaKey = ''; renderIdeas(v); }, function (m) { err(String(m).replace(/^[a-z_]+:\s*/, '')); });
     } });
@@ -272,7 +310,7 @@ function socialShow(view) {
 function socialClear() {
   clearInterval(soTimer); soTimer = null;
   idea = null; ideaKey = ''; ideaAdmin = null; ideaAdminKey = ''; ideaFiles = [];
-  ['idMine', 'idPub', 'idAdmin'].forEach(function (id) { $(id)._rendered = ''; $(id).replaceChildren(); });
+  ['idMine', 'idPub', 'idAdmin', 'idMonth', 'idAdminMonth'].forEach(function (id) { $(id)._rendered = ''; $(id).replaceChildren(); });
   $('idForm').reset(); $('idThumbs').innerHTML = ''; $('soNick').value = '';
 }
 var communityClear = clearCommunity;
