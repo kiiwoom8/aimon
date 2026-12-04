@@ -1,0 +1,26 @@
+:root { color-scheme: light dark; --bg:#f4f5f7; --card:#fff; --ink:#15171c; --ink2:#4b5160; --line:#e3e5ea; --acc:#3b6df0; --on:#fff; --ground:#e8eaf0; }
+@media (prefers-color-scheme: dark) { :root { --bg:#0b0c0f; --card:#14161b; --ink:#eceef2; --ink2:#a4aab7; --line:#262a33; --acc:#8fb0ff; --on:#0b0c0f; --ground:#1d2028; } }
+* { box-sizing:border-box; }
+body { margin:0; width:340px; background:var(--bg); color:var(--ink); font:14px/1.5 system-ui,-apple-system,"Segoe UI","Malgun Gothic","Hiragino Sans","Yu Gothic",sans-serif; }
+main { padding:10px 10px 12px; }
+header { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+header b { font-size:15px; }
+header img { border-radius:6px; }
+.stage { position:relative; width:320px; height:150px; border-radius:14px; border:1px solid var(--line); background:linear-gradient(var(--card) 0 82%, var(--ground) 82%); overflow:hidden; }
+canvas { display:block; width:320px; height:150px; cursor:pointer; }
+#still { position:absolute; left:50%; bottom:6px; height:130px; transform:translateX(-50%); object-fit:contain; }
+h1 { font-size:20px; margin:10px 0 0; overflow-wrap:anywhere; }
+p { margin:4px 0; }
+.small { font-size:12.5px; color:var(--ink2); }
+.bar { height:10px; border-radius:6px; background:var(--line); overflow:hidden; margin-top:6px; }
+.bar > div { height:100%; width:0; background:var(--acc); border-radius:6px; transition:width .3s; }
+.row { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
+.row select { flex:1 1 100%; padding:7px 8px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--ink); font:inherit; }
+.btn { flex:1; padding:9px 12px; border-radius:10px; border:2px solid var(--acc); background:transparent; color:var(--acc); font:inherit; font-weight:700; cursor:pointer; }
+.btn.primary { background:var(--acc); color:var(--on); }
+.btn:disabled { opacity:.5; cursor:default; }
+.link { margin-left:auto; border:0; background:none; color:var(--ink2); font:inherit; font-size:12.5px; text-decoration:underline; cursor:pointer; }
+button:focus-visible, select:focus-visible { outline:3px solid var(--acc); outline-offset:2px; }
+.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+[hidden] { display:none !important; }
+@media (prefers-reduced-motion: reduce) { .bar > div { transition:none; } }

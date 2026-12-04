@@ -1,0 +1,105 @@
+{
+  "extName": {
+    "message": "Aimon"
+  },
+  "extShort": {
+    "message": "Aimon"
+  },
+  "extDesc": {
+    "message": "See Aimon, the cyber pet that lives on your PC and phone, in the toolbar and summon her to any of your devices."
+  },
+  "signInText": {
+    "message": "Sign in to your Aimon account and your Aimon appears here."
+  },
+  "signIn": {
+    "message": "Sign in"
+  },
+  "signInWait": {
+    "message": "Sign in with Google in the tab that opened. It closes by itself when you are done."
+  },
+  "signOut": {
+    "message": "Sign out"
+  },
+  "loading": {
+    "message": "Loading..."
+  },
+  "level": {
+    "message": "Lv.$n$",
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
+  },
+  "exp": {
+    "message": "EXP $into$ / $need$",
+    "placeholders": {
+      "into": {
+        "content": "$1"
+      },
+      "need": {
+        "content": "$2"
+      }
+    }
+  },
+  "egg": {
+    "message": "Egg"
+  },
+  "hatchLeft": {
+    "message": "$n$ min until it hatches",
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
+  },
+  "whereAt": {
+    "message": "She is on $name$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "whereLast": {
+    "message": "She is resting on $name$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "whereNone": {
+    "message": "She is not on any device yet"
+  },
+  "summon": {
+    "message": "Summon"
+  },
+  "menu": {
+    "message": "Menu"
+  },
+  "summonTo": {
+    "message": "Device to summon her to"
+  },
+  "summoning": {
+    "message": "Summoning..."
+  },
+  "summoned": {
+    "message": "She will appear in a moment."
+  },
+  "noDevice": {
+    "message": "No device to summon her to. Start Aimon on a PC or turn on a phone screen."
+  },
+  "noDevices": {
+    "message": "No device is connected to this account. Install Aimon on a PC or phone."
+  },
+  "offline": {
+    "message": "Could not reach the server. Try again in a moment."
+  },
+  "expired": {
+    "message": "Your sign-in has ended. Sign in again."
+  },
+  "packFail": {
+    "message": "Could not load her animation, so a picture is shown."
+  }
+}
