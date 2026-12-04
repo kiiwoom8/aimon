@@ -34,7 +34,8 @@ jobs:
 
       - name: Build
         run: |
-          make CC=${{ matrix.cc }} WINDRES=${{ matrix.windres }} \
+          # -k: every object that fails says so in one run (newer GCC warnings, -Werror), not only the first
+          make -k CC=${{ matrix.cc }} WINDRES=${{ matrix.windres }} \
                CFLAGS="-Wall -Wextra -O2 -std=gnu11 -Werror"
           make CC=${{ matrix.cc }} WINDRES=${{ matrix.windres }} \
                CFLAGS="-Wall -Wextra -O2 -std=gnu11 -Werror" probe check shutdown-test slots-test loadprobe record-test
