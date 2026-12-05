@@ -138,14 +138,15 @@ jobs:
 
       # Every Aimon species meets the animation standard (docs/ANIMATION.md 9); the template is skipped.
       # The check takes ~6 of the build's ~8 minutes and its result depends only on these inputs (the art, the packs,
-      # clips.json, the check tools, the core that the species sim's trace comes from, this file): when the same inputs
+      # clips.json, the check tools and what they import, the core and handoff table the species sim's trace comes from,
+      # this file; keep the list in step with the imports and #includes): when the same inputs
       # passed before, the cache holds the pass and the check is not run again (private-repo minutes, 2026-12-06).
       - name: Species animation check, same inputs passed before?
         id: animpass
         uses: actions/cache/restore@v4
         with:
           path: .anim-check-pass
-          key: anim-check-${{ hashFiles('assets/species/**', 'tools/*.py', 'tools/species_sim.c', 'tailmon_core.c', '*.h', '.github/workflows/release.yml') }}
+          key: anim-check-${{ hashFiles('assets/species/**', 'tools/aimon_*.py', 'tools/repack_tailmon_z.py', 'tools/species_sim.c', 'tailmon_core.c', 'tailmon_core.h', 'assets/tailmon/handoffs/table.h', '.github/workflows/release.yml') }}
       - name: Species animation check
         if: ${{ steps.animpass.outputs.cache-hit != 'true' }}
         run: |

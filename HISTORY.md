@@ -4746,11 +4746,13 @@ monetization while keeping auto update".
   min each) was most of it, and 6 of those minutes were the species animation check.
 - **Changes:** `release.yml` (1) builds nothing for a push that changes only `*.md`, `docs/` or `studio/` (55 of 356
   commits in those 28 days; a tag always builds); (2) keeps the animation check's pass in the Actions cache under the
-  hash of everything it reads (`assets/species/**`, `tools/*.py`, `tools/species_sim.c`, `tailmon_core.c`, the root
-  headers, this workflow): the same inputs are not checked again, any change to them runs the full check, so the gate
+  hash of everything it reads (`assets/species/**`, `tools/aimon_*.py`, `tools/repack_tailmon_z.py` (imported),
+  `tools/species_sim.c`, `tailmon_core.[ch]`, `assets/tailmon/handoffs/table.h` (included), this workflow; a third of
+  the building commits touched one): the same inputs are not checked again, any change to them runs the full check, so the gate
   is unchanged; (3) the ~170 MB build artifact lives a day and `publish` deletes it once the release and the mirror are
   out (36 of them, 6.2 GB, were alive: 12 times the private allowance). The extension and macOS zips live a day (the
-  release holds them). Expected: about 1,000-1,400 minutes a month.
+  release holds them). Expected: about US$5.4 a month for this repository. The allowance is shared by every private
+  repository of the account: z, hq, digimon and sinjeong-calculator used about $5 a month, so about $10.4 of $12.
 - **If the allowance runs out** GitHub stops the runs until the month resets (no payment method on file): releases
   stop, so updates stop. Watch Settings -> Billing -> Usage; next steps if it gets close: `ubuntu-slim` ($0.002) for
   the light jobs, or GitHub Pro (US$18 allowance; Kim's decision, it costs money).
