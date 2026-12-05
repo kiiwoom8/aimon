@@ -4708,6 +4708,31 @@ docs/ANIMATION.md 5.6).
   (Kim, the same day: "also remove vim shortcuts list when executing aimon"). The tray menu and the help key still
   open the list.
 
+### Starting faster: Windows' check of a new build, the offline retry (2026-12-06)
+
+Kim: "also improve execution time of aimon. if think needed, add modern loading screen etc. of course use chatgpt if
+need any assets".
+
+- **Measured a start (log = 2):** a known exe reads its settings 0.36 s after the start command, runs its message loop
+  at 0.55 s, and the server's answer ("this PC holds her", then her arrival) comes at 0.95 s. Nothing there needs a
+  loading screen.
+- **What is slow is the first start of a new build:** Windows checks a program it has never seen inside
+  `CreateProcess`, before any of its code runs. Never-seen copies of the real build took 58-67 s with or without the
+  bundled Nyamo pack (2.7 and 18.6 MB alike), 118 s once; a tiny program 0.5 s at 0.04 and 17 MB alike; the same bytes
+  again 0.1 s. So it is the program's content, not its size, and a loading screen cannot help: the process does not
+  exist yet. Restarting a local build with a kill and a start left her off screen that long (twice today), and the
+  self-update's probe gave up after 120 s, which would have failed every update on a slow day.
+- **Changes:** `tools/aimon_swap.py` builds, renames the running exe, lets Windows check the new one with `--probe`
+  while the old one still shows her, quits the old one (`vim_post quit`) and starts the new one: started 0.6 s after
+  the old one quit, after a 118 s check with her on screen. The repo's CLAUDE.md now says to restart that way, never
+  with a kill. `update.c` `PROBE_WAIT_MS` 120 s -> 10 min. The presence long poll retries an offline error after 2, 4
+  and 8 s, then every 15 s (`TP_RETRY_FIRST_MS`): a start at sign-in often comes before the network, and with a fixed
+  15 s she showed up to 15 s after it came up.
+- **Not done:** a loading screen (nothing to cover: 1 s when known, and Windows holds an unknown exe before it can draw
+  anything); signing the exe, which would likely end the first-start check, needs a certificate (Kim's decision).
+- **Checked:** `update.c`, `tailmon_presence.c` with `-Werror`; the swap twice on Kim's PC. Not checked: a start at
+  sign-in without network (the retry path was read, not run).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4997,6 +5022,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 245 | This commit | 12-06 | Aimon | KakaoTalk's banner is not a menu (`popupkind.h`, `tools/popup_test.c` in CI); quit steps timed, a 12 s quit deadline, the presence workers joined together against one deadline; audit fixes in `input.c`, `main.c`, `uia.c`, `hint.c`, `config.c`, `snippet.c`, `touchpad.c`; the log is `vim.log` everywhere | Kim: "when i open pc kakao talk, capslock on mouse moving is not working. along with that, investigate vim bugs or problems as many as possible,then apply those on your own. make the module professional and release level production" |
 | 246 | This commit | 12-06 | Aimon | Labels from a window's picture for apps that tell UI Automation next to nothing (`visscan.h`, `vis_scan_window`, `tools/visscan_test.c` in CI): KakaoTalk's lists, tabs and buttons; quitting closes the presence and parcel connections off the UI thread and names the part of `presence` running; `uia_probe hwnd`, `vim_post front 0x<hwnd>`; `bubble_preview.c` stubs | Kim: "capslock fixed, no label on the app" |
 | 247 | This commit | 12-06 | Aimon | Species animation: routines drawn, state lengths from the clips, the walk waits for its drawing, seated waits, no pose undone within 1.5 s, extras at loop seams, taps asleep and lying, the held egg wobbles, `egg_hatch` in the evolution, the drop hops back inside, `wake` seams measured from the pack, PC pace by size; the playback check fails slides and bounces; a second start no longer opens the shortcut list | Kim: "suggest 20 improvements for aimon animations, then apply those. do it smart"; "also remove vim shortcuts list when executing aimon" |
+| 248 | This commit | 12-06 | Aimon | `tools/aimon_swap.py` (build, Windows' first-start check with the old Aimon on screen, clean quit, start); the update's probe waits up to 10 min (was 120 s); the presence retries offline after 2, 4, 8 s, then 15 s | Kim: "also improve execution time of aimon"; a new build's first start took 58-118 s |
 ## 5. Lessons learned: rules not to break
 
 ### Keyboard hook and input
@@ -6046,7 +6072,9 @@ last ten are all `worktree-agent-*` into `element-hints`.
   client's sign-in ran.
 
 - **Never start a fresh exe on the UI thread.** Windows checks a program it has never seen inside `CreateProcess`: 38 to
-  53 s on Kim's PC (2026-12-05, never-seen copies; the same bytes again, renamed too, 0.1 s). Every release and every
+  53 s on Kim's PC (2026-12-05, never-seen copies; the same bytes again, renamed too, 0.1 s), 58-118 s on 2026-12-06
+  for builds with and without the bundled pack alike (the content, not the size: a tiny program took 0.5 s). A
+  restart by kill and start left her off screen that long: restart with `tools/aimon_swap.py`. Every release and every
   local build is one. The update froze her that long at each install, enough for Windows to call her hung and close
   her on a click. Start a new exe once on a worker thread first (`--probe`), and expect the first start of a new build
   in a live test to take a minute (the stall test looked broken for that reason).

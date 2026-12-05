@@ -472,7 +472,9 @@ done:
 // the new exe on the main thread, so that check froze the pet for 40 s, long enough for Windows to call her hung
 // and close her when she was clicked ("sometimes aimon disappears from pc", Kim 2026-12-05). Started once here
 // ("--probe" ends at once), the download takes the check on this thread instead, and shows it starts at all.
-#define PROBE_WAIT_MS 120000
+// The check took 58-118 s for new builds on 2026-12-06 (tools/aimon_swap.py); the old 120 s limit ended the probe
+// mid-check and threw the download away, so a slow day would fail every update. Waiting costs nothing on screen.
+#define PROBE_WAIT_MS 600000
 
 static BOOL probe_new_exe(void)
 {

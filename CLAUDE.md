@@ -61,10 +61,12 @@ Rules that past bugs keep coming back to:
   `tools/deploy_server.sh` deploys the server files, the API host and the page to the VM (`tools/deploy_web.sh`) and
   nothing to Apps Script. Speed is a feature: no font, picture or script from another server before the page draws
   (build_web.py hosts them), and the page waits on `poll` rather than asking again on a timer.
-- Build after every change (Kim 2026-12-04: "always build program after modification"): `mingw32-make` for `Aimon.exe`
-  (with Aimon running, rename it to `Aimon.exe.old` first; it deletes that file when the new one starts; a killed Aimon
-  comes back from its guard 3 s later unless a new one is already starting, so start the new build right after the kill) and
-  `python tools/build_web.py` for the page; the phone's APK is CI's (no Android SDK on the PCs).
+- Build after every change (Kim 2026-12-04: "always build program after modification"): `python tools/aimon_swap.py`
+  for `Aimon.exe` (it renames the running exe to `Aimon.exe.old`, runs `mingw32-make`, lets Windows check the new exe
+  while the old one still shows her, then quits the old one cleanly and starts the new one: she is gone under a second,
+  where a kill and a start left her off screen 1-2 minutes, the time Windows takes to check every new build before it
+  runs) and `python tools/build_web.py` for the page; the phone's APK is CI's (no Android SDK on the PCs). Never kill
+  Aimon to restart it.
   It shows only the options of the device it runs on (`PHONE`; Kim 2026-12-03). App icons (launcher, `vim.ico`, web)
   come from the ChatGPT picture `assets/icon/aimon-icon.png` through `tools/aimon_icons.py` (`make icon`).
 - The API is on the VM since 2026-12-04 (`web/api/aimon-api.mjs` runs `server/*.js` over a durable store; `proxy` mode forwards to Apps

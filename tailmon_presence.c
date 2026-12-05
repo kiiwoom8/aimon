@@ -68,7 +68,8 @@
 #define TP_GET_MS       300000     // presence this often as well
 #define TP_PENDING_GET_MS 5000     // owner but not clear yet: read again this often
 #define TP_IDLE_CLAIM_MS (5 * 60 * 1000) // first input after this idle claims
-#define TP_RETRY_MS     15000      // `wait` retry after an error (offline)
+#define TP_RETRY_MS     15000      // `wait` retry after an error (offline), from the fourth error in a row
+#define TP_RETRY_FIRST_MS 2000     // the first retry; doubled to 4 and 8 s, then TP_RETRY_MS
 #define TP_MENU_CHECK_MS 3000      // the tray menu is compared this often
 #define TP_MENU_BEAT_MS (10 * 60 * 1000) // and published at least this often (the web's "seen")
 #define TP_FORM_MS      (5 * 60 * 1000)  // re-read the active form this often (an egg hatches or a baby evolves as exp grows)
@@ -1000,6 +1001,7 @@ static DWORD WINAPI wait_worker(LPVOID param)
 {
     long long since = 0;
     BOOL had_error = FALSE;
+    int fails = 0;
     (void)param;
 
     while (!stopping()) {
@@ -1017,14 +1019,22 @@ static DWORD WINAPI wait_worker(LPVOID param)
         touched = wait_post(&since, why, sizeof(why));
         if (stopping()) break;
         if (why[0]) {
+            // Offline: soon at first, then every TP_RETRY_MS. A start at sign-in often comes before the network, and
+            // with a fixed 15 s she showed up to 15 s after it came up (the success below reads the presence at once).
+            DWORD retry = fails < 3 ? (DWORD)TP_RETRY_FIRST_MS << fails : TP_RETRY_MS;
+            ++fails;
             had_error = TRUE;
-            WaitForSingleObject(g_stop_ev, TP_RETRY_MS);
+            WaitForSingleObject(g_stop_ev, retry);
             since = 0;
         } else if (touched) {
+            fails = 0;
             post_tick();
         } else if (had_error) {
+            fails = 0;
             had_error = FALSE;
             post_tick();   // the network came back: read the document again
+        } else {
+            fails = 0;
         }
     }
     return 0;
