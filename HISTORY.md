@@ -5968,6 +5968,14 @@ last ten are all `worktree-agent-*` into `element-hints`.
 
 ## 7. Open threads
 
+- **Android CI: the emulator dies in `PairingTest`** (2026-12-05). Since the web page deployed 2026-12-04 20:09 UTC
+  (말풍선 구성), `googleOnlyGateAndSignInPage` fails on most attempts: about 2 s after `MainActivity`'s WebView starts
+  loading the live page the emulator process is gone (`qemu-system` count 0, host memory free, no app crash in logcat)
+  and every later test is lost, so `publish` is skipped. The commit before the 메모 sheet (8f26ee6) fails the same way
+  (run 47479632685), so it is the live page or the runner, not app code; a re-run sometimes passes. Next: load
+  `build/web/index.html` in the emulator's WebView without the network to see which part of the page (the 말풍선 구성
+  preview, a filter or animation) takes the emulator's GPU down, or keep the live page out of the instrumented test.
+
 - **Nyamo's paws: drawings for ChatGPT** (2026-12-03, section 3 "Nyamo's walk: no blurred paws"). The walk holds
   50-67 ms where RIFE cannot follow the swinging paw (key 3 -> 4, key 7 -> 0) and keeps faint ghost lines mid-swing;
   a drawn halfway pose for each of those two gaps (ChatGPT web in Chrome, never Codex; from keys 3, 4, 7 and 0
