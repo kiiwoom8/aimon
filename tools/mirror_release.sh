@@ -22,11 +22,20 @@ release)
   tag=$2 title=$3 latest=$4
   shift 4
   notes="Mirror of kiiwoom8/aimon ${GITHUB_SHA:-}: Aimon downloads and self-updates read this release."
+  # The stamp (*.sha256) is what a PC reads first: it goes up after every file it names (2026-12-06: a PC that read the
+  # new stamp a second before Aimon.exe was replaced got "GitHub answered 404"; gh uploads files in no fixed order).
+  files=() stamps=()
+  for f in "$@"; do
+    case "$f" in *.sha256) stamps+=("$f");; *) files+=("$f");; esac
+  done
   if gh release view "$tag" -R "$REPO" >/dev/null 2>&1; then
-    gh release upload "$tag" "$@" -R "$REPO" --clobber
+    gh release upload "$tag" "${files[@]}" -R "$REPO" --clobber
     gh release edit "$tag" -R "$REPO" --title "$title" --notes "$notes" --latest="$latest"
   else
-    gh release create "$tag" "$@" -R "$REPO" --title "$title" --notes "$notes" --latest="$latest"
+    gh release create "$tag" "${files[@]}" -R "$REPO" --title "$title" --notes "$notes" --latest="$latest"
+  fi
+  if [ "${#stamps[@]}" -gt 0 ]; then
+    gh release upload "$tag" "${stamps[@]}" -R "$REPO" --clobber
   fi
   gh release view "$tag" -R "$REPO" --json assets --jq '.assets[].name'
   ;;

@@ -4841,6 +4841,26 @@ experience. also, let me set shortcuts (a,b,c...) to buttons".
   `key_action`). Not checked live: the keys and the in-place redraw in a real bubble (typing into it would have meant
   injecting input on Kim's PC; the Korean-IME path is from the documented message flow only) and the phone's Java (CI only).
 
+### "GitHub answered 404" on an update: the stamp goes up last (2026-12-06)
+
+Kim: "github answered 404 on update", minutes after two pushes.
+
+- **Cause:** a publish replaces the release's files in no fixed order: softprops uploads in parallel and `gh release upload
+  --clobber` (the mirror) deletes and uploads each file in turn, so for 1-9 s `Aimon.exe` is missing while the new
+  `Aimon.exe.sha256` is already there (the assets' `updated_at` of one run: stamp 20:12:16, `Aimon.exe` 20:12:17). The relay
+  (`web/relay.py`) watches the mirror's stamp once a minute and tells every PC to check at once, and a check Kim started with
+  업데이트 확인 reads the stamp first too: a PC that read the new stamp and then asked for `Aimon.exe` in that gap got 404
+  (`T_U_GH_STATUS`). The urls answer 200 again seconds later, so it is never there to see afterwards.
+- **Fix, the order:** `release.yml` leaves the stamp out of the softprops files and uploads it in its own step after them
+  (`Publish the stamp last`); `tools/mirror_release.sh` uploads every `*.sha256` in a second `gh release upload` after the
+  other files. A PC (or the relay) that sees the new stamp finds the new `Aimon.exe` already there, on both hosts.
+- **Fix, the client:** `update.c` asks for the stamp and for `Aimon.exe` on the host that answered first and then the other,
+  and after a 404 from both waits 8 s and asks again, 3 rounds, before reporting it (`UPDATE_RETRY_ROUNDS`); the downloaded file
+  is still checked against the stamp's hash, so either host is safe.
+- **Checked:** `update.c` with `-Wall -Wextra -Werror`; `bash -n tools/mirror_release.sh`; the workflow parses as YAML. The publish
+  job itself only runs in CI: the first push after this shows whether `gh release upload` finds the release (the `gh` call
+  has `-R`; the job has `contents: write`). Not testable here: the 404 gap (it lasts seconds) and the retry.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -5137,6 +5157,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 252 | This commit | 12-06 | Aimon | Aimon Studio links work inside z: every `#/` link routes through `location.hash` (z's `about:srcdoc` frame resolved them against z's URL and loaded z in the tab); the dev stub and UI test run the page by `srcdoc` and click the links | Kim: "no 분석 and 새 아이몬 implemented on aimon tab" |
 | 253 | This commit | 12-06 | Aimon | Aimon Studio tools: 분석 (전체 검사, 반투명 / 발 번짐 / 색 이탈 / 기준 높이 / 잡티, 보기 overlays, 자 · 픽셀, 그림 띠, 내보내기, 이어 재생, 이전 버전 비교) and 새 아이몬 (draft, 이름 · ID 검사, 색 도우미, 크기 비교, 스탯 설계 · 모의 전투, species.json 초안, 제작량 예상, ChatGPT 작업 JSON) | Kim: "implement at least 10 useful tools for that" |
 | 254 | This commit | 12-06 | Aimon | An open bubble stays open when the account's settings arrive (`refresh_bubble`; only her size or art closes it) and a web edit reaches the PC in 300 ms (`ZSYNC_KICK_MS`); a letter for each bubble button (`id:k` in 말풍선 구성: `bubbleLayout_`, the page's key box, `bubble_layout`, `key_action`, keycaps, the phone parser reads past it) | Kim: "when i edit aimon bubble layout, applying is slow so when i immediately open bubble it's closed", "let me set shortcuts (a,b,c...) to buttons" |
+| 255 | This commit | 12-06 | Aimon | "GitHub answered 404" on an update: `release.yml` and `tools/mirror_release.sh` publish the stamp (`Aimon.exe.sha256`) after every file it names, and `update.c` tries the other host and asks again (3 rounds, 8 s apart) on a 404 | Kim: "github answered 404 on update" |
 ## 5. Lessons learned: rules not to break
 
 ### Keyboard hook and input
@@ -6071,6 +6092,10 @@ last ten are all `worktree-agent-*` into `element-hints`.
   event the movement thread waits on and delete its critical section.
 
 ### Build and toolchain
+
+- **Publish what a client reads first LAST.** A release replaced file by file shows a new stamp with the old (or no) exe for
+  seconds; whoever reads the stamp (a PC, the relay) then asks for a file that is not there ("GitHub answered 404",
+  2026-12-06). Upload the files, then the stamp; and a client asks again after a 404 before it reports one.
 
 - **Two toolchains must both compile the code.** Local builds use 32-bit
   MinGW.org GCC 6.3 (`build.bat`, README); CI uses mingw-w64 on Ubuntu, 32

@@ -76,6 +76,10 @@ static volatile LONG g_host;        // the host whose stamp the last check read;
 #define UPDATE_TIMEOUT_MS   30000
 #define UPDATE_MIN_BYTES    4096
 #define UPDATE_MAX_BYTES    (64u * 1024u * 1024u) // 32 MiB before 2026-11-30
+// GitHub answered 404 for a file of the release while CI was replacing the release's files (2026-12-06, Kim: "github answered 404
+// on update"; the files come back within seconds): both hosts are asked again after a short wait before that is reported.
+#define UPDATE_RETRY_ROUNDS 3
+#define UPDATE_RETRY_WAIT_MS 8000
 // The old instance shuts its threads down with 3 s waits each; give it room.
 #define UPDATE_WAIT_OLD_MS  30000
 // Right after an update the old process may still be unmapping its exe.
@@ -233,9 +237,7 @@ static BOOL download(void)
     BYTE      buf[16384];
     WCHAR     exe_url[256];
     BOOL      ok = FALSE;
-
-    _snwprintf(exe_url, 255, L"%lsAimon.exe", g_hosts[InterlockedCompareExchange(&g_host, 0, 0)]);
-    exe_url[255] = 0;
+    int       first = (int)InterlockedCompareExchange(&g_host, 0, 0), round, k;
 
     net = InternetOpenW(L"Aimon/" VIM_VERSION_STR,
                         INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
@@ -251,25 +253,38 @@ static BOOL download(void)
     InternetSetOptionW(net, INTERNET_OPTION_RECEIVE_TIMEOUT, &timeout,
                        sizeof(timeout));
 
-    // GitHub redirects to its download host; WinINet follows that itself.
-    url = InternetOpenUrlW(net, exe_url, NULL, 0,
-                           INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE |
-                               INTERNET_FLAG_PRAGMA_NOCACHE |
-                               INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI,
-                           0);
-    if (!url) {
-        error_text(GetLastError(), why, 256);
-        set_error(TX(T_U_GH_CONNECT), why);
-        goto done;
+    // The host whose stamp was read first, then the other (the file the stamp names is verified by its hash afterwards, so
+    // either host is safe); a 404 is a release being replaced: wait and ask again. GitHub redirects to its download host;
+    // WinINet follows that itself.
+    for (round = 0; round < UPDATE_RETRY_ROUNDS; ++round) {
+        if (round) Sleep(UPDATE_RETRY_WAIT_MS);
+        for (k = 0; k < AIMON_RELEASE_HOSTS; ++k) {
+            _snwprintf(exe_url, 255, L"%lsAimon.exe", g_hosts[(first + k) % AIMON_RELEASE_HOSTS]);
+            exe_url[255] = 0;
+            status = 0;
+            url = InternetOpenUrlW(net, exe_url, NULL, 0,
+                                   INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE |
+                                       INTERNET_FLAG_PRAGMA_NOCACHE |
+                                       INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI,
+                                   0);
+            if (!url) {
+                error_text(GetLastError(), why, 256);
+                set_error(TX(T_U_GH_CONNECT), why);
+                continue;
+            }
+            len = sizeof(status);
+            if (!HttpQueryInfoW(url, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER,
+                                &status, &len, NULL))
+                status = 0;
+            if (status == 200)
+                break;
+            set_error(TX(T_U_GH_STATUS), status);
+            InternetCloseHandle(url);
+            url = NULL;
+        }
+        if (url || status != 404) break;
     }
-    len = sizeof(status);
-    if (!HttpQueryInfoW(url, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER,
-                        &status, &len, NULL))
-        status = 0;
-    if (status != 200) {
-        set_error(TX(T_U_GH_STATUS), status);
-        goto done;
-    }
+    if (!url) goto done;
     len = sizeof(expected);
     if (!HttpQueryInfoW(url,
                         HTTP_QUERY_CONTENT_LENGTH | HTTP_QUERY_FLAG_NUMBER,
@@ -391,7 +406,7 @@ static int stamp_check(char sha[65])
     DWORD mine_n = 0;
     char own[65];
     WCHAR why[256];
-    int result = STAMP_ERROR, i;
+    int result = STAMP_ERROR, i, round;
 
     sha[0] = 0;
     net = InternetOpenW(L"Aimon/" VIM_VERSION_STR, INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
@@ -402,24 +417,28 @@ static int stamp_check(char sha[65])
     }
     InternetSetOptionW(net, INTERNET_OPTION_CONNECT_TIMEOUT, &timeout, sizeof(timeout));
     InternetSetOptionW(net, INTERNET_OPTION_RECEIVE_TIMEOUT, &timeout, sizeof(timeout));
-    for (i = 0; i < AIMON_RELEASE_HOSTS; ++i) {     // the first host that answers; the last one's failure is shown
-        WCHAR stamp_url[256];
-        _snwprintf(stamp_url, 255, L"%lsAimon.exe.sha256", g_hosts[i]);
-        stamp_url[255] = 0;
-        status = 0;
-        len = sizeof(status);
-        url = InternetOpenUrlW(net, stamp_url, NULL, 0, INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE |
-                               INTERNET_FLAG_PRAGMA_NOCACHE | INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI, 0);
-        if (!url) {
-            error_text(GetLastError(), why, 256);
-            set_error(TX(T_U_GH_CONNECT), why);
-            continue;
+    for (round = 0; round < UPDATE_RETRY_ROUNDS; ++round) {   // a 404 on both hosts is a release being replaced: ask again
+        if (round) Sleep(UPDATE_RETRY_WAIT_MS);
+        for (i = 0; i < AIMON_RELEASE_HOSTS; ++i) {     // the first host that answers; the last one's failure is shown
+            WCHAR stamp_url[256];
+            _snwprintf(stamp_url, 255, L"%lsAimon.exe.sha256", g_hosts[i]);
+            stamp_url[255] = 0;
+            status = 0;
+            len = sizeof(status);
+            url = InternetOpenUrlW(net, stamp_url, NULL, 0, INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE |
+                                   INTERNET_FLAG_PRAGMA_NOCACHE | INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI, 0);
+            if (!url) {
+                error_text(GetLastError(), why, 256);
+                set_error(TX(T_U_GH_CONNECT), why);
+                continue;
+            }
+            if (HttpQueryInfoW(url, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &status, &len, NULL) && status == 200)
+                break;
+            set_error(TX(T_U_REL_STATUS), status);
+            InternetCloseHandle(url);
+            url = NULL;
         }
-        if (HttpQueryInfoW(url, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &status, &len, NULL) && status == 200)
-            break;
-        set_error(TX(T_U_REL_STATUS), status);
-        InternetCloseHandle(url);
-        url = NULL;
+        if (url || status != 404) break;
     }
     if (!url)
         goto done;

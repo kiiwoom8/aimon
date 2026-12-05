@@ -430,7 +430,6 @@ jobs:
           make_latest: true
           files: |
             Aimon.exe
-            Aimon.exe.sha256
             vim.exe
             build.bat
             aimon-windows.zip
@@ -444,10 +443,18 @@ jobs:
           make_latest: true
           files: |
             Aimon.exe
-            Aimon.exe.sha256
             vim.exe
             build.bat
             aimon-windows.zip
+
+      # The stamp is what a PC reads first (update.c) and the relay announces: it goes up LAST, after every file it names, so a PC
+      # that reads the new stamp finds the new Aimon.exe there. The files above are replaced at the same time, in no order: a PC
+      # that read the new stamp a second before Aimon.exe was back got "GitHub answered 404" (2026-12-06, Kim).
+      - name: Publish the stamp last
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}
+        run: gh release upload "$TAG" Aimon.exe.sha256 -R "${{ github.repository }}" --clobber
             release-packs/*
 
       # The public mirror (tools/mirror_release.sh): the same files except vim.exe (only updaters from before
