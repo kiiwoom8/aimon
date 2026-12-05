@@ -51,6 +51,7 @@ jobs:
         with:
           name: aimon-mac
           path: macos/Aimon-mac.zip
+          retention-days: 1   # the publish job attaches it to the release; private-repo artifact storage is 500 MB
 
   publish:
     needs: build

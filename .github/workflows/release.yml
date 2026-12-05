@@ -15,7 +15,13 @@ name: Release
 on:
   push:
     branches: [master]
-    tags: ['v*']
+    tags: ['v*']           # (paths-ignore does not apply to tag pushes: a tag always builds)
+    # A push that changes only docs or the studio page builds nothing: it would be the same exe. The repository is
+    # private, so every run spends the plan's Actions minutes (2026-12-06; HISTORY.md "The repository goes private").
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'studio/**'
   workflow_dispatch:
 
 permissions:
@@ -28,6 +34,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.keep.outputs.artifact-id }}
     timeout-minutes: 60   # a normal build takes 5-15; run 270 hung 30 minutes in apt-get with no limit (2026-12-04)
     steps:
       - uses: actions/checkout@v7
@@ -129,7 +137,17 @@ jobs:
           done
 
       # Every Aimon species meets the animation standard (docs/ANIMATION.md 9); the template is skipped.
+      # The check takes ~6 of the build's ~8 minutes and its result depends only on these inputs (the art, the packs,
+      # clips.json, the check tools, the core that the species sim's trace comes from, this file): when the same inputs
+      # passed before, the cache holds the pass and the check is not run again (private-repo minutes, 2026-12-06).
+      - name: Species animation check, same inputs passed before?
+        id: animpass
+        uses: actions/cache/restore@v4
+        with:
+          path: .anim-check-pass
+          key: anim-check-${{ hashFiles('assets/species/**', 'tools/*.py', 'tools/species_sim.c', 'tailmon_core.c', '*.h', '.github/workflows/release.yml') }}
       - name: Species animation check
+        if: ${{ steps.animpass.outputs.cache-hit != 'true' }}
         run: |
           shopt -s nullglob
           real=()
@@ -153,6 +171,13 @@ jobs:
               seam python3 tools/aimon_head_steady.py check "$species" "$form"
             fi
           done < assets/species/packs.list
+          echo "passed $(date -u +%FT%TZ) ${{ github.sha }}" > .anim-check-pass
+      - name: Remember the pass of these inputs
+        if: ${{ steps.animpass.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .anim-check-pass
+          key: ${{ steps.animpass.outputs.cache-primary-key }}
 
       - name: Build
         run: |
@@ -187,7 +212,10 @@ jobs:
           done < assets/species/packs.list
           ls -l release-packs
 
+      # ~170 MB a run; a private repository's artifact storage is 500 MB on GitHub Free, so publish deletes it once the
+      # release is out and it expires after a day otherwise (a failed publish can still be re-run that day).
       - name: Keep the build for the sign and publish jobs
+        id: keep
         uses: actions/upload-artifact@v4
         with:
           name: aimon-unsigned
@@ -197,7 +225,7 @@ jobs:
             build.bat
             README.md
             release-packs
-          retention-days: 3
+          retention-days: 1
 
   # Windows: the Azure action and the Windows SDK's makeappx only run here. Nothing below fails a release while its
   # secrets are missing (docs/LAUNCH.md 1.4 lists them).
@@ -307,7 +335,7 @@ jobs:
         with:
           name: aimon-signed
           path: in/dist/Aimon.exe
-          retention-days: 3
+          retention-days: 1
 
       - name: Keep the Store MSIX (upload it in Partner Center)
         if: ${{ hashFiles('aimon-store.msix') != '' }}
@@ -319,6 +347,9 @@ jobs:
 
   publish:
     needs: [build, sign]
+    permissions:
+      contents: write
+      actions: write     # the last step deletes the build artifact
     # after a signed build, or straight after the build while signing is not set up (sign skipped); never after a
     # failed signing
     if: ${{ !cancelled() && needs.build.result == 'success' && (needs.sign.result == 'success' || needs.sign.result == 'skipped') }}
@@ -429,3 +460,13 @@ jobs:
           [ "$TAG" = latest ] || title="$TAG"
           bash tools/mirror_release.sh release "$TAG" "$title" true Aimon.exe Aimon.exe.sha256 build.bat aimon-windows.zip release-packs/*
           bash tools/mirror_release.sh pictures
+
+      # Private-repository artifact storage (500 MB on GitHub Free) is billed by the hour: the ~170 MB build is not
+      # needed once the release and the mirror are out.
+      - name: Delete the build artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ART: ${{ needs.build.outputs.artifact }}
+        run: |
+          [ -n "$ART" ] || exit 0
+          gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$ART" || echo "::warning::could not delete artifact $ART (it expires in a day)"

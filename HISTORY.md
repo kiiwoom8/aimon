@@ -4733,6 +4733,28 @@ need any assets".
 - **Checked:** `update.c`, `tailmon_presence.c` with `-Werror`; the swap twice on Kim's PC. Not checked: a start at
   sign-in without network (the retry path was read, not run).
 
+### The repository goes private: CI inside the Free plan (2026-12-06)
+
+Kim: "find a way of setting aimon repo as private, as it's a service i want to release public in the future for
+monetization while keeping auto update".
+- **Updates were already ready** (the public mirror, "The public release mirror" above): since the release of
+  2026-12-05 17:37 UTC the mirror's `Aimon.exe.sha256` and `version.json` were fetched (PCs and phones checking) and
+  this repository's copies 0 times, `vim.exe` 0 times: no running device asks this repository any more.
+- **Actions minutes:** a private repository draws on the plan's monthly compute allowance (GitHub Free: US$12, about
+  2,000 Linux minutes at $0.006; macOS $0.062; artifacts 500 MB; caches 10 GB per repository, separate). Measured over
+  the last 28 days: about 2,150 Linux-equivalent minutes a month, so just over. The build job (241 Release runs, ~6.5
+  min each) was most of it, and 6 of those minutes were the species animation check.
+- **Changes:** `release.yml` (1) builds nothing for a push that changes only `*.md`, `docs/` or `studio/` (55 of 356
+  commits in those 28 days; a tag always builds); (2) keeps the animation check's pass in the Actions cache under the
+  hash of everything it reads (`assets/species/**`, `tools/*.py`, `tools/species_sim.c`, `tailmon_core.c`, the root
+  headers, this workflow): the same inputs are not checked again, any change to them runs the full check, so the gate
+  is unchanged; (3) the ~170 MB build artifact lives a day and `publish` deletes it once the release and the mirror are
+  out (36 of them, 6.2 GB, were alive: 12 times the private allowance). The extension and macOS zips live a day (the
+  release holds them). Expected: about 1,000-1,400 minutes a month.
+- **If the allowance runs out** GitHub stops the runs until the month resets (no payment method on file): releases
+  stop, so updates stop. Watch Settings -> Billing -> Usage; next steps if it gets close: `ubuntu-slim` ($0.002) for
+  the light jobs, or GitHub Pro (US$18 allowance; Kim's decision, it costs money).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -5023,6 +5045,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 246 | This commit | 12-06 | Aimon | Labels from a window's picture for apps that tell UI Automation next to nothing (`visscan.h`, `vis_scan_window`, `tools/visscan_test.c` in CI): KakaoTalk's lists, tabs and buttons; quitting closes the presence and parcel connections off the UI thread and names the part of `presence` running; `uia_probe hwnd`, `vim_post front 0x<hwnd>`; `bubble_preview.c` stubs | Kim: "capslock fixed, no label on the app" |
 | 247 | This commit | 12-06 | Aimon | Species animation: routines drawn, state lengths from the clips, the walk waits for its drawing, seated waits, no pose undone within 1.5 s, extras at loop seams, taps asleep and lying, the held egg wobbles, `egg_hatch` in the evolution, the drop hops back inside, `wake` seams measured from the pack, PC pace by size; the playback check fails slides and bounces; a second start no longer opens the shortcut list | Kim: "suggest 20 improvements for aimon animations, then apply those. do it smart"; "also remove vim shortcuts list when executing aimon" |
 | 248 | This commit | 12-06 | Aimon | `tools/aimon_swap.py` (build, Windows' first-start check with the old Aimon on screen, clean quit, start); the update's probe waits up to 10 min (was 120 s); the presence retries offline after 2, 4, 8 s, then 15 s | Kim: "also improve execution time of aimon"; a new build's first start took 58-118 s |
+| 249 | This commit | 12-06 | Aimon | CI inside the private-repo allowance: `release.yml` skips doc/studio-only pushes, caches the animation check's pass by the hash of its inputs, deletes the build artifact after publishing (1-day retention, also the extension and macOS zips) | Kim: "find a way of setting aimon repo as private ... while keeping auto update" |
 ## 5. Lessons learned: rules not to break
 
 ### Keyboard hook and input
