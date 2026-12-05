@@ -5,9 +5,31 @@ Setup that works: `RIFE=C:/Users/kiiwo/AppData/Local/Packages/Claude_pzs8sxrjxfj
 `py -3 -X utf8 tools/aimon_image_inbox.py <inbox dir>` (port 47900); job folders from aimon_sheet_jobs.py copied into the
 Claude scratchpad (Chrome file_upload only reads session-readable paths) and uploaded to the `Attach photos` file input.
 Nyamo plan fixes: attack_heavy grid 4x3 -> 4x4 (16 poses listed), guard 3x2 -> 3x3 (9 poses listed).
-Images requested so far today (quota ~75, resets 08:15 KST): 2 (nyamo attack_heavy, nyamo guard). Log below as they go.
-Queue order: nyamo hit_heavy, faint, victory; cogi attack_light, skill, guard; cogi stretch, wave, faint; porong redraws;
-blink; damkong process-only; eggs; babies.
+Images requested 2026-12-06 (quota ~75/day, resets 08:15 KST): 14 = nyamo attack_heavy, guard x2, hit_heavy, faint, victory;
+cogi attack_light, skill x2 (first came back with a baked 167-alpha background: ask "fully transparent, real alpha"),
+guard, stretch, wave. Sheets are kept (cleaned) in art/<form>/source/. Chrome file_upload only reads session-readable
+paths: copy job folders into the Claude scratchpad; the newest "Attach photos" file input (highest ref) is the live one.
+
+State:
+- cogi attack_light: built, passes the check (pop 1.14, seams OK), packed (see HISTORY). Not yet seen by Kim.
+- nyamo attack_heavy, guard, hit_heavy, faint, victory: sheets and clips built but NOT in species.json art.clips and
+  not shipped. Measured: every sheet's drawings sit 36 px (4x) right of the `ready` hub (all five alike; hit_heavy
+  4 px); `aimon_head_scale.py place` then moves the HUBS (ready, lie) onto the new clips' median and shifts the shipped
+  battle clips (reverted; never run place with them listed). A pure translation of the five clips by their first
+  drawing's offset (scratch script: shift every frame, 1x and 4x) cut the ready seam from 0.077 to 0.057 only: the
+  clips' last drawings (victory ends on stand, faint on lie) sit elsewhere in x. Next: build them with the plan
+  `hub_ends`/`--hub-ends` (docs/ANIMATION.md 8.5) so both ends are the hubs' own drawings, then fit, place, check.
+  Also guard drawings 7-8 left the canvas margin in the first sheet; the regenerated guard (compact) still fails
+  (ghost 0.041, area_step 0.174): ask again with every drawing "smaller than cell 1".
+- cogi skill: rearing drawings leave the canvas margin (seam 9.6 %); cogi guard: drawn 14 % too big (head fit fails).
+  Both clips are built but not listed in species.json; regenerate with "no larger than cell 1" and keep the body low.
+- cogi stretch (sheet saved, not built), wave (sheet saved, not built): `aimon_build_plan.py ... cogi stretch wave`.
+- Plan fixes made: nyamo attack_heavy 4x4, guard 3x3 (poses listed exceeded the grid), cogi and porong guard 3x3.
+- Not started: porong redraws (jobs: `aimon_sheet_jobs.py ... porong react_tap wave sleep_shift skill guard`), blink,
+  damkong run/run_start/run_stop processing, eggs, babies.
+Setup: RIFE=C:/Users/kiiwo/AppData/Local/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Local/rife-ncnn-vulkan (the
+sandboxed path the build can read); image inbox `py -3 -X utf8 tools/aimon_image_inbox.py <dir>`; builds print nothing
+until they end (run them in the background and read the log).
 
 # Handoff (2026-12-04): Porong and Cogi, the third and fourth lines
 

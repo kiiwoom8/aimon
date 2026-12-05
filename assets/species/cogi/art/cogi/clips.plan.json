@@ -354,7 +354,7 @@
   },
   {
    "id": "guard",
-   "grid": "3x2",
+   "grid": "3x3",
    "attach": [
     "ready"
    ],
