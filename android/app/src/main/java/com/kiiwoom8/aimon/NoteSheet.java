@@ -150,7 +150,7 @@ final class NoteSheet extends FrameLayout {
         close.setOnClickListener(v -> close());
         titleRow.addView(close);
         head.addView(titleRow);
-        head.setOnTouchListener(drag);
+        head.setOnTouchListener(this::drag);
         sheet.addView(head, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         // the notes
@@ -688,7 +688,7 @@ final class NoteSheet extends FrameLayout {
     private float dragFrom;
     private boolean dragging;
     private VelocityTracker velocity;
-    private final OnTouchListener drag = (v, e) -> {
+    private boolean drag(View v, MotionEvent e) {
         MotionEvent raw = MotionEvent.obtain(e);
         raw.setLocation(e.getRawX(), e.getRawY());   // the head moves with the sheet: track the screen's coordinates
         try {
@@ -738,7 +738,7 @@ final class NoteSheet extends FrameLayout {
         } finally {
             raw.recycle();
         }
-    };
+    }
 
     /* ------------------------------------------------------------ small parts */
 
