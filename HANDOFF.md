@@ -1,3 +1,14 @@
+# Handoff (2026-12-06): art production session (worktree v-wt-art)
+
+Order: generate every missing sheet for screen forms (stages 0-2) through chatgpt.com, build, check, pack, push per group.
+Setup that works: `RIFE=C:/Users/kiiwo/AppData/Local/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Local/rife-ncnn-vulkan`;
+`py -3 -X utf8 tools/aimon_image_inbox.py <inbox dir>` (port 47900); job folders from aimon_sheet_jobs.py copied into the
+Claude scratchpad (Chrome file_upload only reads session-readable paths) and uploaded to the `Attach photos` file input.
+Nyamo plan fixes: attack_heavy grid 4x3 -> 4x4 (16 poses listed), guard 3x2 -> 3x3 (9 poses listed).
+Images requested so far today (quota ~75, resets 08:15 KST): 2 (nyamo attack_heavy, nyamo guard). Log below as they go.
+Queue order: nyamo hit_heavy, faint, victory; cogi attack_light, skill, guard; cogi stretch, wave, faint; porong redraws;
+blink; damkong process-only; eggs; babies.
+
 # Handoff (2026-12-04): Porong and Cogi, the third and fourth lines
 
 **Done:** data, stats, battle moves, server lines (deployed), eggs listed as coming, names; both partners packed and in
