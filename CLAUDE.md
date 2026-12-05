@@ -106,7 +106,7 @@ Rules that past bugs keep coming back to:
 Always push finished work to `master` (the default branch; there is no
 `main`). Every push to `master` rebuilds `Aimon.exe` and republishes the
 rolling `latest` release (`release.yml`), so build-check before pushing; a push that changes only `*.md`, `docs/` or
-`studio/` builds nothing. The repository is private (2026-12-06): every Actions minute counts against the plan's
-allowance (HISTORY.md "The repository goes private").
+`studio/` builds nothing. The repository is still public: going private waits on Actions cost, since then every
+minute counts against the account's US$12 monthly allowance (HISTORY.md "The repository goes private").
 After changes to bundled secretary assets or defaults, verify the released
 executable with a fresh settings file and no external artwork.

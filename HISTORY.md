@@ -4733,7 +4733,7 @@ need any assets".
 - **Checked:** `update.c`, `tailmon_presence.c` with `-Werror`; the swap twice on Kim's PC. Not checked: a start at
   sign-in without network (the retry path was read, not run).
 
-### The repository goes private: CI inside the Free plan (2026-12-06)
+### The repository goes private: updates ready, Actions cost is the blocker (2026-12-06)
 
 Kim: "find a way of setting aimon repo as private, as it's a service i want to release public in the future for
 monetization while keeping auto update".
@@ -4754,8 +4754,15 @@ monetization while keeping auto update".
   release holds them). Expected: about US$5.4 a month for this repository. The allowance is shared by every private
   repository of the account: z, hq, digimon and sinjeong-calculator used about $5 a month, so about $10.4 of $12.
 - **If the allowance runs out** GitHub stops the runs until the month resets (no payment method on file): releases
-  stop, so updates stop. Watch Settings -> Billing -> Usage; next steps if it gets close: `ubuntu-slim` ($0.002) for
-  the light jobs, or GitHub Pro (US$18 allowance; Kim's decision, it costs money).
+  stop, so updates stop. The `me` repo's z usage card GitHub Actions estimates the month from the job timings.
+- **Not flipped yet.** December's pace made it clear the allowance cannot carry this repository: z and hq alone spent
+  US$1.4-1.5 a day on Dec 4-5 (on course for the whole $12 by about Dec 9), and this repository's CI cost $1.2-3.9 a day
+  before the cuts (about 40 % of that after). Going private now would stop the releases, and so the updates, within
+  days. It needs Kim's choice: a self-hosted runner on the PCs (free; WSL2 for Linux parity, which needs Kim's admin
+  approval once per PC; Android emulator and macOS jobs stay on GitHub) or a paid allowance (GitHub Pro US$4 a month
+  gives $18, plus pay-as-you-go above it). The mirror, the clients and the CI cuts are ready either way; the switch
+  itself is `gh repo edit kiiwoom8/aimon --visibility private --accept-visibility-change-consequences`, then check a
+  release run publishes and the mirror's files answer without a login.
 
 ### Aimon Studio: z's Aimon tab (2026-12-06)
 

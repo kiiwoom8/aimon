@@ -16,8 +16,8 @@ on:
   push:
     branches: [master]
     tags: ['v*']           # (paths-ignore does not apply to tag pushes: a tag always builds)
-    # A push that changes only docs or the studio page builds nothing: it would be the same exe. The repository is
-    # private, so every run spends the plan's Actions minutes (2026-12-06; HISTORY.md "The repository goes private").
+    # A push that changes only docs or the studio page builds nothing: it would be the same exe. Once the repository is
+    # private every run spends the plan's Actions allowance (2026-12-06; HISTORY.md "The repository goes private").
     paths-ignore:
       - '**/*.md'
       - 'docs/**'
