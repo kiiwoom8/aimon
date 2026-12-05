@@ -726,12 +726,40 @@ static DWORD WINAPI web_worker(LPVOID param)
     return 0;
 }
 
+// The web page stays one window: an app window already showing it is raised (a part of the page asked for closes it first,
+// so the new one opens there) instead of a second one opening. Chrome and Edge title an untitled page by its address.
+static BOOL CALLBACK web_window_find(HWND h, LPARAM lp)
+{
+    WCHAR cls[64], title[200];
+    if (!IsWindowVisible(h)) return TRUE;
+    if (!GetClassNameW(h, cls, 64) || wcscmp(cls, L"Chrome_WidgetWin_1") != 0) return TRUE;
+    if (GetWindowTextW(h, title, 200) <= 0) return TRUE;
+    if (wcsstr(title, L"aimon-132-145-120-208.sslip.io") || wcsstr(title, L"아이몬 메뉴")) {
+        *(HWND *)lp = h;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+// TRUE when an existing window took the request (raised); FALSE: open a new one
+static BOOL web_window_reuse(const char *page)
+{
+    HWND h = NULL;
+    EnumWindows(web_window_find, (LPARAM)&h);
+    if (!h) return FALSE;
+    if (page) { PostMessageW(h, WM_CLOSE, 0, 0); return FALSE; }
+    if (IsIconic(h)) ShowWindow(h, SW_RESTORE);
+    SetForegroundWindow(h);
+    return TRUE;
+}
+
 void aimon_web_open(void) { aimon_web_open_at(NULL); }
 
 void aimon_web_open_at(const char *page)
 {
     HANDLE th;
     if (!aimon_signed_in()) { aimon_pair_open(); return; }
+    if (web_window_reuse(page)) return;
     if (InterlockedCompareExchange(&g_web_opening, 1, 0) != 0) return;
     th = CreateThread(NULL, 0, web_worker, (LPVOID)page, 0, NULL);
     if (th) CloseHandle(th);
