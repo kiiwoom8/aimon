@@ -4861,6 +4861,15 @@ Kim: "github answered 404 on update", minutes after two pushes.
   job itself only runs in CI: the first push after this shows whether `gh release upload` finds the release (the `gh` call
   has `-R`; the job has `contents: write`). Not testable here: the 404 gap (it lasts seconds) and the retry.
 
+### Art production day 1: new sheets, Cogi attack_light ships (2026-12-06)
+
+Kim: "generate needed images through chatgpt." 14 ChatGPT sheets (Nyamo attack_heavy, guard x2, hit_heavy, faint, victory;
+Cogi attack_light, skill x2, guard, stretch, wave), two tabs at a time through the image inbox. Cogi's attack_light passes
+the check, the seams and the 3 h replay (worst jump 1.8 %) and is packed (31 clips). The rest is kept as sheets: Nyamo's
+five battle sheets sit 36 px (4x) right of the `ready` hub and `place` answers by moving the hubs onto them (so they are not
+listed in `art.clips`); Cogi's skill leaves the canvas margin and guard is 14 % too big. Two plan bugs fixed: the grids of
+Nyamo attack_heavy and every guard (a 3x2 grid for nine listed poses). Details and the next steps: HANDOFF.md.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -5158,6 +5167,8 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 253 | This commit | 12-06 | Aimon | Aimon Studio tools: 분석 (전체 검사, 반투명 / 발 번짐 / 색 이탈 / 기준 높이 / 잡티, 보기 overlays, 자 · 픽셀, 그림 띠, 내보내기, 이어 재생, 이전 버전 비교) and 새 아이몬 (draft, 이름 · ID 검사, 색 도우미, 크기 비교, 스탯 설계 · 모의 전투, species.json 초안, 제작량 예상, ChatGPT 작업 JSON) | Kim: "implement at least 10 useful tools for that" |
 | 254 | This commit | 12-06 | Aimon | An open bubble stays open when the account's settings arrive (`refresh_bubble`; only her size or art closes it) and a web edit reaches the PC in 300 ms (`ZSYNC_KICK_MS`); a letter for each bubble button (`id:k` in 말풍선 구성: `bubbleLayout_`, the page's key box, `bubble_layout`, `key_action`, keycaps, the phone parser reads past it) | Kim: "when i edit aimon bubble layout, applying is slow so when i immediately open bubble it's closed", "let me set shortcuts (a,b,c...) to buttons" |
 | 255 | This commit | 12-06 | Aimon | "GitHub answered 404" on an update: `release.yml` and `tools/mirror_release.sh` publish the stamp (`Aimon.exe.sha256`) after every file it names, and `update.c` tries the other host and asks again (3 rounds, 8 s apart) on a 404 | Kim: "github answered 404 on update" |
+| 256 | This commit | 12-06 | Aimon | Kim: generate needed images through chatgpt. Art day 1: Cogi attack_light built and packed, 14 new kept sheets (Nyamo battle clips, Cogi skill/guard/stretch/wave), Nyamo attack_heavy and guard grids and the guard grids of Cogi and Porong corrected, HANDOFF with the measured seam failures. |
+
 ## 5. Lessons learned: rules not to break
 
 ### Keyboard hook and input
