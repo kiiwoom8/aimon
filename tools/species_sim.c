@@ -12,7 +12,10 @@
 //     --weather sets the 날씨 기분 module's mood (tm_core_set_weather): rain = more grooming and resting, clear = more play
 //     --ambient sets tm_core_set_ambient (주변에 반응, 밤에는 졸려요, 배고픔): a comma list; every check still has to pass
 //     reads <base>.vtm or <base>-z.vtm and <base>.clips; --trace writes every refresh (tick visible frame frame2 x y
-//     mirrored) for tools/aimon_playback_check.py, which judges the playback a viewer sees.
+//     mirrored held state) for tools/aimon_playback_check.py, which judges the playback a viewer sees (held: a finger
+//     holds her; state: the brain's TM_PET_* state, for reading a trace)
+//     --no-pointer leaves out the pointer that now and then darts about near her or rests beside her (the pointer
+//     play of docs/ANIMATION.md 5.6: watching, startles, the slow blink)
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -31,6 +34,8 @@
 static uint32_t sim_now = 100000;
 static int finger_down;
 static int32_t finger_x, finger_y;
+static int mouse_on;                 /* a pointer that is not holding her (darting about, or resting beside her) */
+static int32_t mouse_x, mouse_y;
 #ifdef _WIN32
 static HANDLE decoder;
 static BOOL (WINAPI *decompress_fn)(HANDLE, const void *, SIZE_T, void *, SIZE_T, SIZE_T *);
@@ -39,7 +44,13 @@ static BOOL (WINAPI *decompress_fn)(HANDLE, const void *, SIZE_T, void *, SIZE_T
 static uint32_t now_ms(void *u) { (void)u; return sim_now; }
 static int local_minutes(void *u) { (void)u; return (int)((sim_now / 60000) % 1440); }
 static void work_area(void *u, TmRect *o) { (void)u; o->left = 0; o->top = 0; o->right = SCREEN_W; o->bottom = SCREEN_H - 48; }
-static int pointer(void *u, int32_t *x, int32_t *y) { (void)u; if (!finger_down) return 0; *x = finger_x; *y = finger_y; return 1; }
+static int pointer(void *u, int32_t *x, int32_t *y)
+{
+    (void)u;
+    if (finger_down) { *x = finger_x; *y = finger_y; return 1; }
+    if (mouse_on) { *x = mouse_x; *y = mouse_y; return 1; }
+    return 0;
+}
 static int unpack(void *u, const void *src, size_t n, void *dst, size_t dn, size_t *written)
 {
     (void)u;
@@ -233,18 +244,32 @@ static int check_morph(TmCore *core, const char *clips, size_t clips_len)
 static int check_evolve(TmCore *core, const char *clips, size_t clips_len)
 {
     TmFrame frame, held;
-    int t, fx = -1, seen = 0, white = 0, peaks = 0, rising = 0, scale = 0, limit = TM_EVOLVE_OUT_MS / 16 + 4;
+    int t, fx = -1, seen = 0, white = 0, peaks = 0, rising = 0, scale = 0, out_ms, limit;
+    unsigned hatch_first = 0, hatch_count = 0, last_frame = 0;
+    const char *h = strstr(clips, "clip egg_hatch ");
     tm_core_set_position(core, SCREEN_W / 3, 480);
     sim_now += 500;
     tm_core_tick(core, &held);
     if (!held.visible) { puts("FAIL: evolve: she was not shown before it"); return 0; }
+    /* an egg with a drawn hatch plays it through the out part (docs/ANIMATION.md 7): forward, inside that clip */
+    if (h) sscanf(h, "clip egg_hatch %*d %*s %*s %u %u", &hatch_first, &hatch_count);
+    out_ms = tm_core_evolve_out_ms(core);
+    if (hatch_count ? out_ms <= TM_EVOLVE_OUT_MS : out_ms != TM_EVOLVE_OUT_MS) {
+        printf("FAIL: evolve: out part %d ms (hatch %u drawings)\n", out_ms, hatch_count); return 0;
+    }
+    limit = out_ms / 16 + 4;
     tm_core_evolve_out(core);
     if (!tm_core_evolving(core) || !tm_core_morphing(core)) { puts("FAIL: evolve: it did not start"); return 0; }
     for (t = 0; t < limit && !tm_core_morph_ready(core); ++t) {
+        int drawing_ok;
         sim_now += 16;
         tm_core_tick(core, &frame);
+        drawing_ok = hatch_count ? frame.frame >= hatch_first && frame.frame < hatch_first + hatch_count &&
+                                   frame.frame >= last_frame
+                                 : frame.frame == held.frame;
+        last_frame = frame.frame;
         if (!frame.visible || frame.opacity != 255 || frame.fx_sheet != TM_FX_EVOLVE || frame.fx < 0 ||
-            frame.fx < fx || frame.fx > TM_EVOLVE_FX_PEAK || frame.frame != held.frame || frame.scale != 1000 ||
+            frame.fx < fx || frame.fx > TM_EVOLVE_FX_PEAK || !drawing_ok || frame.scale != 1000 ||
             frame.walk_at_x != held.walk_at_x || frame.walk_at_y != held.walk_at_y) {
             printf("FAIL: evolve out tick %d: visible %d, opacity %d, sheet %d, effect %d -> %d, drawing %u vs %u, "
                    "scale %d\n", t, frame.visible, frame.opacity, frame.fx_sheet, fx, frame.fx, frame.frame, held.frame,
@@ -258,7 +283,8 @@ static int check_evolve(TmCore *core, const char *clips, size_t clips_len)
     sim_now += 16;
     tm_core_tick(core, &frame);
     if (!tm_core_morph_ready(core) || frame.white != 255 || frame.fx != TM_EVOLVE_FX_PEAK ||
-        seen < TM_EVOLVE_FX_PEAK + 1 || peaks < 5) {
+        seen < TM_EVOLVE_FX_PEAK + 1 || peaks < 5 ||
+        (hatch_count && last_frame != hatch_first + hatch_count - 1)) {
         printf("FAIL: evolve out: ready %d, white %d, effect %d, %d effect drawings, %d pulses\n",
                tm_core_morph_ready(core), frame.white, frame.fx, seen, peaks); return 0;
     }
@@ -300,9 +326,9 @@ static int check_evolve(TmCore *core, const char *clips, size_t clips_len)
     }
     tm_core_resume_here(core);
     tm_core_tick(core, &frame);
-    printf("evolve: %d ms out (%d white pulses) + %d ms in, %d effect drawings, same anchor, held at the flash while "
-           "the pack loads; leave mid-evolution ends gone\n", TM_EVOLVE_OUT_MS, peaks, TM_EVOLVE_IN_MS,
-           TM_EVOLVE_FX_FRAMES);
+    printf("evolve: %d ms out (%d white pulses%s) + %d ms in, %d effect drawings, same anchor, held at the flash while "
+           "the pack loads; leave mid-evolution ends gone\n", out_ms, peaks, hatch_count ? ", the egg hatching" : "",
+           TM_EVOLVE_IN_MS, TM_EVOLVE_FX_FRAMES);
     return 1;
 }
 
@@ -399,6 +425,7 @@ int main(int argc, char **argv)
     unsigned seed = 4242u;
     int weather = TM_WEATHER_NONE;
     unsigned ambient = 0;
+    int with_pointer = 1;
     char path[512], *clips_text, *line;
     size_t size, csize;
     unsigned char *pack;
@@ -419,6 +446,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--hours") && i + 1 < argc) hours = atof(argv[++i]);
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) trace = fopen(argv[++i], "w");
         else if (!strcmp(argv[i], "--seed") && i + 1 < argc) seed = (unsigned)strtoul(argv[++i], NULL, 10);
+        else if (!strcmp(argv[i], "--no-pointer")) with_pointer = 0;
         else if (!strcmp(argv[i], "--weather") && i + 1 < argc) {
             const char *w = argv[++i];
             weather = !strcmp(w, "rain") ? TM_WEATHER_RAIN : !strcmp(w, "clear") ? TM_WEATHER_CLEAR : TM_WEATHER_NONE;
@@ -491,8 +519,21 @@ int main(int argc, char **argv)
         else if (phase > 220 && phase <= 320) { finger_x -= 2; tm_core_drag(core, finger_x, finger_y); }
         else if (phase == 322) { finger_down = 0; tm_core_release(core, finger_x, finger_y); }
         if (t % (7 * 60 * SIM_FPS) == 100) { tm_core_press(core, cx, cy, 0); tm_core_release(core, cx, cy); }
+        /* every 3 minutes a pointer darts about near her for 5 s; every 5 it rests beside her for 8 s */
+        if (with_pointer) {
+            long dart = t % (3 * 60 * SIM_FPS), rest = (t + 40 * SIM_FPS) % (5 * 60 * SIM_FPS);
+            if (dart < 5 * SIM_FPS) {
+                mouse_on = 1;
+                mouse_x = cx + (int32_t)(260 * ((dart * 37 % 200) - 100) / 100);
+                mouse_y = cy - 60 + (int32_t)(90 * ((dart * 53 % 160) - 80) / 80);
+            } else if (rest < 8 * SIM_FPS) {
+                if (rest == 0) { mouse_x = cx + w; mouse_y = cy; }
+                mouse_on = 1;
+            } else mouse_on = 0;
+        }
         if (f.visible) tm_core_set_pet_at(core, f.walk_at_x, f.walk_at_y);
-        if (trace) fprintf(trace, "%ld %d %u %d %d %d %d\n", t, f.visible, f.frame, f.frame2, (int)f.x, (int)f.y, f.mirrored);
+        if (trace) fprintf(trace, "%ld %d %u %d %d %d %d %d %d\n", t, f.visible, f.frame, f.frame2, (int)f.x, (int)f.y,
+                           f.mirrored, finger_down, f.state);
         if (!f.visible) continue;
         if (f.frame >= frames || f.frame2 != -1) { printf("FAIL t=%ld frame %u frame2 %d\n", t, f.frame, f.frame2); ++failures; break; }
         for (c = 0; c < nclips; ++c)
@@ -540,6 +581,7 @@ int main(int argc, char **argv)
         if (!walk || !check_handoff(core, w, h)) ++failures;
         if (walk && !check_bubble(core)) ++failures;
     }
+    mouse_on = 0;
     if (!check_parcel(core)) ++failures;
     if (!check_morph(core, clips_text, csize)) ++failures;
     if (!check_evolve(core, clips_text, csize)) ++failures;

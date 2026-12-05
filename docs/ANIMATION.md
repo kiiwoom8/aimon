@@ -211,6 +211,9 @@ facing flip without `turn` is allowed only while the pet is off screen or hidden
 - `grab_start` must read from `stand`, `sit` and `lie`: the host eases the window over 180 ms (smoothstep) from
   where the press found her to the hold point (`hold_point`, the scruff), so the drawing and the position
   change together. Then `hang_loop` while held, `land` on release.
+- Let go where she does not fit (over the taskbar, past a screen edge), she hops back inside over 200 ms (smoothstep,
+  `tm_drop_step`) while `land` plays; until 2026-12-06 the window snapped there in one refresh (15-36 px in the playback
+  check). An egg held wobbles the whole time, one `egg_wobble` after another.
 
 ### 5.4 Travel
 
@@ -243,6 +246,43 @@ taller than wide); a form whose prop shares the iris colour gets a `prop` entry.
 
 An iris of every colour (Porong's rainbow eyes) needs a band of every hue (`hue: [0, 360]`, bright and saturated); another bright part of the head then measures as an eye. `head_ruler.drop_hue: [lo, hi]` sets aside a region whose median hue lies in that range: Porong's ear blossom (heart and leaves, median hue 54-59) against her irises (221-279). A hub drawn with another expression (Porong's wide-eyed hang: the eye 16 % taller at the same head size) goes into `expression_hubs` and is sized through its clips.
 
+### 5.6 The brain in step with the drawings
+
+The brain (`tailmon_core.c`, written for Tailmon's poses) decides; species mode shows its decisions with the form's
+clips. Rules that keep the two in step (2026-12-06, Kim: "suggest 20 improvements for aimon animations, then apply
+those"; measured with `tools/species_sim.c` and the playback check's slide and bounce counts, 9.1):
+
+1. **Routines are drawn.** The brain's 32 routines (head tilt, paw wave, pounce...) were invisible in species mode.
+   Each now asks for the form's nearest clip (`sp_routine_name`: `look_around`, `happy`, `groom`, `stretch`,
+   `react_tap`, `wave`, `blink`, `sleep_shift`; a form without `react_tap` or `wave` hops `happy`), one at a time,
+   with a cool-down per clip (45 s for `happy` and `wave`, 30 s for `groom` and `stretch`, 15 s for `look_around`).
+   A played one counts as that behaviour, so the picker does not repeat it at once.
+2. **States last as long as their drawings** (`sp_state_ms`): the way to the clip's hub, the clip, a short settle.
+   The old Tailmon timings left her standing 0.8 s after a stretch, cut the get-up short, and kept the brain in its wake
+   state 2.4 s after the drawn wake, so she fell asleep again before getting up (2-4 times an hour).
+3. **The window moves only under a walk.** A walk waits until `walk_start` or the cycle is on screen
+   (`sp_walk_drawn`, at most 4 s); before, Porong and Cogi slid 17-24 px under their `turn`. A turn on the spot is the
+   drawn `turn` alone, and the brain does not stop inside `walk_start` (`sp_starting_walk`): both made false starts
+   (`walk_start` then straight `walk_stop`, 1-4 an hour).
+4. **Seated waits.** A wait after a sit, or a long one, is spent sitting (`sp_sit_wait`: 70 % when seated already,
+   else 20 % plus up to 30 % when sleepy, more in rain, tired or hungry). Before, every wait stood her up, so
+   `idle_sit` lasted a median 2-7 refreshes; now 700-1,300.
+5. **No pose is undone at once.** A sit or stand-up of the last 1.5 s is not reversed by the next wait, gesture or
+   gesture state (`sp_fresh_hub`, `sp_undoes_pose`); after a seated gesture she stays seated, after a standing one
+   standing; a tap drops a gesture still waiting; a tap as she sits down waits a third of a second. Sit-and-rise
+   twitches went from 23-33 an hour to none.
+6. **Extras at the loop's seam.** Blinks, glances and sleep stirs start only where the loop on screen wraps, never
+   mid-breath: forms with a blink every 3-9 s, forms without one glance every 20-45 s, a sleeping pet stirs on one
+   breath in six.
+7. **Taps everywhere.** Asleep, a tap makes her stir (`sleep_shift`) and sleep on; lying awake, she wakes and gets
+   up; before, nothing showed. Seated, she gets up to answer (a seated `wave` was tried: cut in mid-breath, Dambi's
+   wave starts 15 % wider than her sitting loop).
+8. **Seams the art does not close are measured, not guessed.** Every form's `wake` is a stir that ends asleep;
+   she gets up straight from it only where its last drawing meets `get_up`'s first within 3 % (`sp_wake_clip`, the
+   boxes from the pack at run time). Nyamo's ends 3.6 % taller, so she gets up from the sleeping loop.
+9. **Pace follows size.** The PC gives the brain a dpi scaled by `[secretary] size` in species mode (`core_dpi`), as
+   the phone's follows her height: at 150 % her drawn stride is half as long again, and at the 100 % pace her paws slid.
+
 ## 6. Effects layer (battle and evolution)
 
 Effects (hit sparks, skill trails, glow) are separate sprites drawn above or below the body, aligned to the pivot,
@@ -265,7 +305,9 @@ then in on the same anchor. `tools/species_sim.c` checks both for every shipped 
 `evolve_out` (old form gathers into a glow silhouette) and `evolve_in` (the new form grows out of it) share the
 pivot and a silhouette drawn on the new form's canvas. In battle each plays in 800 ms while the battle clock pauses
 (docs/SPECIES.md 4.2); on screen (egg -> baby -> partner) they may take up to 1,600 ms each. The egg uses
-`egg_hatch` instead of `evolve_out`. The size change is eased (smoothstep) over at least 600 ms;
+`egg_hatch` instead of `evolve_out`: the out part lasts the hatch plus 400 ms (`tm_core_evolve_out_ms`, at least
+1,500 ms), plays the hatch's drawings on its clock, and turns white only in its last 1,500 ms; `species_sim`
+`check_evolve` checks that the hatch plays forward to its last drawing. The size change is eased (smoothstep) over at least 600 ms;
 the window keeps the pivot fixed and grows upwards and outwards from the ground point. The server decides an
 evolution (docs/SPECIES.md 4); the device that holds the pet plays it, the other devices show the new form the
 next time she arrives.
@@ -412,6 +454,8 @@ python tools/aimon_anim_check.py --calibrate <folder of APNGs>             # met
 | seams | every clip's first and last drawings lie on their hub drawings within 1 % of body height (`seam_drift`; `tools/aimon_head_scale.py seams`, section 4.10) | a pose that jumps sideways at a state change |
 | head steps | no head grows or shrinks more than 3.5 % between neighbouring drawings (`head_step_drift`; `tools/aimon_head_steady.py check`) | a head that suddenly gets bigger or smaller inside a clip |
 | playback | in a species_sim trace: no clip change moves the body more than 3.5 % of its height in one refresh, changes its size more than 2 % or its width or height more than 3 %, and every clock-played drawing is shown for exactly its refreshes on the 60 Hz grid (`tools/aimon_playback_check.py`) | pops between clips, uneven cadence (stutter) |
+| slide | in the trace: the window never moves while no finger holds her (nor did in the last 15 refreshes) and the clip on screen is neither a walk clip nor `grab_start` | the brain moving her before her walk is drawn (5.6) |
+| bounce | in the trace: no transition undone within 18 refreshes (`sit_down` then `stand_up`...), no `wake` followed by `sleep_loop` | sit-and-rise twitches, false starts, falling asleep again (5.6) |
 | paw blur | every packed drawing's `paw_blur` within 13 points of its clip's crisp drawings (the clip's 25th percentile; `paw_blur_margin`, rule 8; `tools/aimon_playback_check.py`): fails in the walk and run cycles, reported elsewhere (bridges included) until the art is redrawn | faded or smeared paws from RIFE |
 | packed = art | each packed clip's first (and, if it does not loop, last) drawing within 1.5 % of the 4x art by silhouette size (`packed_art_drift`) | a pack built from older art, or a packer that resizes poses |
 | packed image count | at least 1,000 distinct images per shipped form (eggs exempt) | undersized packs and repeated frames |

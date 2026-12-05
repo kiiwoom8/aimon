@@ -231,6 +231,16 @@ struct TmCore {
     POINT walk_at;
     double walk_x, walk_y;
 
+    /* species mode: the brain in step with the drawings (docs/ANIMATION.md 5.6) */
+    BOOL sp_sit;                 /* this wait is spent sitting (wait_to_roam) */
+    DWORD sp_state_ms;           /* the drawn length of the brain state now (start_state), 0 = its old Tailmon timing */
+    DWORD walk_gate_since;       /* when the walk began waiting for its drawing (sp_walk_drawn), 0 = not waiting */
+    /* let go where she does not fit (over the taskbar, at an edge): she hops back inside over TM_DROP_MS instead of
+       snapping there (tm_core_release, tm_drop_step) */
+    BOOL dropping;
+    POINT drop_from, drop_to;
+    DWORD drop_at;
+
     int reaction;
     DWORD reaction_started;
     int command_pose;
@@ -380,7 +390,19 @@ static BOOL sleepy_state(TmCore *c);
 static BOOL pet_available(TmCore *c, DWORD now);
 static void react(TmCore *c, int action);
 static void tm_touch_lift(TmCore *c, DWORD now);
+static void tm_drop_step(TmCore *c, DWORD now);
 static DWORD tm_animation_now(TmCore *c);
+/* species mode (defined with the species section): drawn gestures for the brain's routines, the drawn length of a
+   state, and whether the walk is drawn yet (docs/ANIMATION.md 5.6) */
+static BOOL sp_request(TmCore *c, DWORD now, unsigned routine, DWORD delay, int follow);
+static BOOL sp_routine_ready(TmCore *c, unsigned routine);
+static BOOL sp_busy(TmCore *c, DWORD now);
+static void sp_cancel(TmCore *c);
+static DWORD sp_state_ms(TmCore *c, int state);
+static BOOL sp_walk_drawn(TmCore *c, DWORD now);
+static BOOL sp_starting_walk(const TmCore *c);
+static BOOL sp_undoes_pose(TmCore *c, DWORD now, int state);
+static BOOL sp_sit_wait(TmCore *c, DWORD delay);
 
 
 /* ==========================================================================
@@ -942,6 +964,7 @@ static BOOL routines_ready(TmCore *c)
 
 static BOOL wanted_ready(TmCore *c, unsigned routine)
 {
+    if (c->species) return sp_routine_ready(c, routine);
     return routines_ready(c) && tm_routine_frame_ms(&c->pack) == 33 &&
            tm_routine(&c->pack, routine).count;
 }
@@ -1210,6 +1233,7 @@ static unsigned social_routine(TmCore *c)
 // routine plays first. follow: DO_* to start once it ends, or -1.
 static BOOL plan_routine(TmCore *c, DWORD now, unsigned routine, DWORD delay, BOOL urgent, int follow)
 {
+    if (c->species) return sp_request(c, now, routine, delay, follow);   /* the form's drawn gesture for it */
     if (!routine || routine > sizeof routine_role || !routines_ready(c) ||
         !tm_routine(&c->pack, routine).count) return FALSE;
     c->plan.routine = routine;
@@ -1377,6 +1401,9 @@ static PoseCue natural_idle(TmCore *c, DWORD now)
 static BOOL finishing_idle_gesture(TmCore *c, DWORD now)
 {
     PoseClip clip = idle_clips[c->idle_motion.clip];
+    /* species mode: only a drawn gesture on screen counts; Tailmon's idle accents are not drawn there, and while one
+       ran unseen a tap got no answer */
+    if (c->species) return sp_busy(c, now);
     DWORD elapsed = (now - c->idle_motion.started) * c->idle_motion.tempo / 100;
     if (now - c->idle_motion.seen > 100) return FALSE;
     // The idle player clears the routine and schedules the settling interval
@@ -1392,6 +1419,7 @@ static void wait_to_roam(TmCore *c, DWORD now, DWORD delay)
     c->pet_motion.state = PET_WAIT;
     if (c->away && delay > 1500) delay = 1500;   // the user left: go and sleep soon
     c->pet_motion.next = now + delay;
+    c->sp_sit = c->species ? sp_sit_wait(c, delay) : FALSE;   // species mode: some waits are spent sitting
 }
 
 // A happy hop (the drawn "happy" clip, the greeting's reaction) for the music or a finished download; the user's own
@@ -1418,6 +1446,10 @@ static void start_state(TmCore *c, DWORD now, int state)
 {
     c->pet_motion.state = state;
     c->pet_motion.started = now;
+    c->sp_sit = FALSE;
+    c->walk_gate_since = 0;
+    /* species mode: the state lasts as long as its drawings take from where she is (docs/ANIMATION.md 5.6) */
+    c->sp_state_ms = c->species ? sp_state_ms(c, state) : 0;
 }
 
 static PoseClip turn_clip(TmCore *c)
@@ -1437,6 +1469,7 @@ static PoseClip gesture_clip(TmCore *c, int state)
 static void start_gesture(TmCore *c, DWORD now, int state)
 {
     PoseClip clip;
+    if (c->species && sp_undoes_pose(c, now, state)) { wait_to_roam(c, now, 1500); return; }
     start_state(c, now, state);
     if (state == PET_GROOM) drive(c, &c->mood.groom, -45);
     else drive(c, &c->mood.curiosity, -12);
@@ -1444,6 +1477,10 @@ static void start_gesture(TmCore *c, DWORD now, int state)
     clip = gesture_clip(c, state);
     c->pet_motion.clip_ms = clip_length(c, clip.steps, clip.count);
     c->pet_motion.duration = c->pet_motion.clip_ms * (85 + random_below(c, 41)) / 100;
+    if (c->sp_state_ms) {   // species mode: the drawn look or wash, then a short settle
+        c->pet_motion.clip_ms = c->sp_state_ms;
+        c->pet_motion.duration = c->sp_state_ms + random_below(c, 500);
+    }
 }
 
 // Idle pauses: mostly short, often longer, sometimes a long still sit.
@@ -1505,10 +1542,11 @@ static PoseClip stretch_clip(TmCore *c)
 static void start_stretch(TmCore *c, DWORD now)
 {
     PoseClip clip;
+    if (c->species && sp_undoes_pose(c, now, PET_STRETCH)) { wait_to_roam(c, now, 1500); return; }
     start_state(c, now, PET_STRETCH);
     c->pet_motion.long_clip = random_below(c, 100) < 65;
     clip = stretch_clip(c);
-    c->pet_motion.clip_ms = clip_length(c, clip.steps, clip.count);
+    c->pet_motion.clip_ms = c->sp_state_ms ? c->sp_state_ms : clip_length(c, clip.steps, clip.count);
 }
 
 static void start_walk(TmCore *c, DWORD now)
@@ -1602,7 +1640,7 @@ static void start_face(TmCore *c, DWORD now)
 // Plays a drawn routine from the idle loop next. FALSE: no routines.
 static BOOL idle_then(TmCore *c, DWORD now, unsigned routine, int follow)
 {
-    if (!routine || !routines_ready(c)) return FALSE;
+    if (!routine || !(routines_ready(c) || (c->species && sp_routine_ready(c, routine)))) return FALSE;
     wait_to_roam(c, now, idle_pause(c));
     return plan_routine(c, now, routine, 0, FALSE, follow);
 }
@@ -1683,8 +1721,11 @@ static void after_stretch(TmCore *c, DWORD now)
 {
     unsigned roll = random_below(c, 100);
     if (roll < 30 && now - c->last_yawn >= 60000) {
-        start_state(c, now, PET_YAWN);
-        c->last_yawn = now;
+        if (c->species && sp_undoes_pose(c, now, PET_YAWN)) wait_to_roam(c, now, 1500);
+        else {
+            start_state(c, now, PET_YAWN);
+            c->last_yawn = now;
+        }
     } else if (roll < 55)
         groom_now(c, now);
     else if (roll < 68 && c->mood.energy > 85 && c->mood.play > 45 && play_roaming(c)) {
@@ -1701,7 +1742,7 @@ static void land_follow_up(TmCore *c, DWORD now)
 {
     unsigned roll = random_below(c, 100);
     drive(c, &c->mood.groom, 35);
-    if (!routines_ready(c)) return;
+    if (!routines_ready(c) && !c->species) return;
     if (roll < 30 && wanted_ready(c, RT_HEAD_SHAKE))
         plan_routine(c, now, RT_HEAD_SHAKE, 500, FALSE, -1);
     else if (roll < 45) plan_routine(c, now, random_below(c, 2) ? RT_PAW_SHAKE : RT_FACE_WASH, 500, FALSE, -1);
@@ -1717,8 +1758,9 @@ static BOOL respond_to_pointer(TmCore *c, DWORD now, BOOL hovered)
 {
     POINT pc;
     BOOL behind, above, turn_ok;
-    if (!c->g_cfg.secretary_play || !routines_ready(c) || c->plan.routine || c->idle_motion.routine ||
-        now - c->idle_motion.seen > 100 || !c->mood.known || (LONG)(now - c->mood.stimulus_at) < 0)
+    if (!c->g_cfg.secretary_play || !(routines_ready(c) || c->species) || c->plan.routine || c->idle_motion.routine ||
+        (c->species && sp_busy(c, now)) || now - c->idle_motion.seen > 100 || !c->mood.known ||
+        (LONG)(now - c->mood.stimulus_at) < 0)
         return FALSE;
     pc = pet_center(c);
     behind = pointer_behind(c);
@@ -1799,6 +1841,9 @@ static void advance_walk(TmCore *c, DWORD now, double seconds, BOOL stopping)
 {
     double acceleration = tm_px(c, c->pet_motion.fast ? 115 : 80);
     double remaining, goal_speed, step, progress;
+    // Species mode: a stop asked for while walk_start is drawn waits for the stride cycle (sp_aligned_stop then ends
+    // it with the cycle): stopped inside walk_start, she went straight into walk_stop, a false start.
+    if (c->species && sp_starting_walk(c)) stopping = FALSE;
     if (stopping && c->pet_motion.stop == c->pet_motion.distance)
         c->pet_motion.stop = fmin(c->pet_motion.distance, c->pet_motion.traveled +
                               c->pet_motion.speed * c->pet_motion.speed / (2.0 * acceleration) + tm_px(c, 4));
@@ -1813,8 +1858,7 @@ static void advance_walk(TmCore *c, DWORD now, double seconds, BOOL stopping)
     step = fmin(remaining, c->pet_motion.speed * seconds);
     if (remaining <= 1.0 || step >= remaining) {
         step = remaining;
-        c->pet_motion.state = PET_SETTLE;
-        c->pet_motion.started = now;
+        start_state(c, now, PET_SETTLE);
     }
     c->pet_motion.traveled += step;
     c->pet_motion.gait += step / tm_px(c, c->pet_motion.fast ? 8 : c->extra_ready[SECRETARY_WALK_DETAIL] ? 3 : 7);
@@ -1973,6 +2017,7 @@ static void pick_behaviour(TmCore *c, DWORD now, BOOL hovered)
         start_gesture(c, now, PET_LOOK);
         break;
     case DO_YAWN:
+        if (c->species && sp_undoes_pose(c, now, PET_YAWN)) { wait_to_roam(c, now, 1500); break; }
         start_state(c, now, PET_YAWN);
         c->last_yawn = now;
         break;
@@ -2011,6 +2056,10 @@ static void advance_pet(TmCore *c, DWORD now, POINT pointer)
                 c->pet_motion.face_right = !c->pet_motion.face_right;
                 c->pet_motion.left = !c->pet_motion.face_right;
                 arrive(c, now);
+            } else if (c->species && c->pet_motion.walk_kind == 4) {
+                // Species mode: a turn on the spot is the drawn turn alone. Through a walk of no length the picture
+                // started walk_start for one tick and had to walk_stop at once (1-4 false starts an hour).
+                arrive(c, now);
             } else {
                 start_state(c, now, PET_WALK);
             }
@@ -2023,14 +2072,20 @@ static void advance_pet(TmCore *c, DWORD now, POINT pointer)
         // An open bubble halts her where she is (Kim 2026-12-03: no moving while it is open); in species mode the
         // stride on screen plays out in place to its seam (tm_species_picture) before walk_stop.
         if ((!c->pressed || (c->species && now - c->press_started < 160)) && !tm_cb_bubble(c) &&
-            (c->g_cfg.secretary_roam || c->pet_motion.walk_kind == 4))
+            (c->g_cfg.secretary_roam || c->pet_motion.walk_kind == 4)) {
+            // Species mode: she sets off when her drawing does (walk_start or the cycle), not under a turn or a
+            // stand-up still playing (Porong slid 17 px under her turn, 2026-12-06); a tap meanwhile ends the walk.
+            if (c->species && !sp_walk_drawn(c, now)) {
+                if (c->reaction == REACT_CLICK || c->reaction == REACT_MENU) start_state(c, now, PET_SETTLE);
+                return;
+            }
             advance_walk(c, now, seconds, c->pressed || (c->pet_motion.curious && hovered) ||
                          (c->species && (c->reaction == REACT_CLICK || c->reaction == REACT_MENU)));
-        else
+        } else
             start_state(c, now, PET_SETTLE);
         return;
     case PET_SETTLE:
-        if (elapsed >= clip_length(c, CLIP(settling))) arrive(c, now);
+        if (elapsed >= (c->sp_state_ms ? c->sp_state_ms : clip_length(c, CLIP(settling)))) arrive(c, now);
         return;
     case PET_REST: {
         DWORD entry = clip_length(c, CLIP(lying_down));
@@ -2055,7 +2110,7 @@ static void advance_pet(TmCore *c, DWORD now, POINT pointer)
         return;
     }
     case PET_RISE:
-        if (elapsed >= clip_length(c, CLIP(getting_up))) {
+        if (elapsed >= (c->sp_state_ms ? c->sp_state_ms : clip_length(c, CLIP(getting_up)))) {
             unsigned watch = c->pet_motion.then_routine;
             c->pet_motion.then_routine = 0;
             // Up to watch something, or the stretch cats give on getting up.
@@ -2077,13 +2132,14 @@ static void advance_pet(TmCore *c, DWORD now, POINT pointer)
         }
         return;
     case PET_WAKE:
-        if (elapsed >= clip_length(c, CLIP(waking))) after_wake(c, now);
+        if (elapsed >= (c->sp_state_ms ? c->sp_state_ms : clip_length(c, CLIP(waking)))) after_wake(c, now);
         return;
     case PET_STRETCH:
         if (elapsed >= c->pet_motion.clip_ms) after_stretch(c, now);
         return;
     case PET_YAWN:
-        if (elapsed >= (c->extra_ready[SECRETARY_IDLE_DETAIL] ? clip_length(c, CLIP(yawn_detail)) : clip_length(c, CLIP(bored)))) {
+        if (elapsed >= (c->sp_state_ms ? c->sp_state_ms :
+                        c->extra_ready[SECRETARY_IDLE_DETAIL] ? clip_length(c, CLIP(yawn_detail)) : clip_length(c, CLIP(bored)))) {
             if (random_below(c, 100) < 25) groom_now(c, now);
             else wait_to_roam(c, now, idle_pause(c));
         }
@@ -2404,7 +2460,16 @@ static void react(TmCore *c, int action)
     } else if (pet_available(c, c->pulse)) {
         c->reaction = action;
         c->reaction_started = c->pulse;
+        // Species mode: up for the tap, she stays up for the rest of the wait, and a gesture she was about to make is
+        // dropped (a seated wash still waiting sat her straight back down after the tap: a sit-and-rise)
+        c->sp_sit = FALSE;
+        sp_cancel(c);
         if ((LONG)(c->pet_motion.next - (c->pulse + 3000)) < 0) c->pet_motion.next = c->pulse + 3000;
+    } else if (c->species && action == REACT_CLICK && !c->pressed && !c->dragging && !c->reaction) {
+        // Species mode, a tap where she used to show nothing (docs/ANIMATION.md 5.6): asleep, she stirs and sleeps
+        // on (the drawn sleep_shift); lying awake, she wakes and gets up.
+        if (c->pet_motion.state == PET_NAP) sp_request(c, c->pulse, RT_SLEEP_PAW, 0, -1);
+        else if (c->pet_motion.state == PET_REST) start_state(c, c->pulse, PET_WAKE);
     }
 }
 
@@ -2736,6 +2801,18 @@ struct TmSpecies {
     int finish_cycles;           /* the cycle count when finishing started */
     int idle;                    /* the standing loop: idle_breath, or egg_idle for an egg */
     int egg;                     /* an egg (stage 0): stays where it is, rocks, wobbles when tapped (docs/ANIMATION.md 1) */
+    int loop_seen;               /* the loop's cycles counted so far: a new one means it is back on its seam */
+    DWORD next_extra;            /* the next blink (or look about, an egg's wobble) while she stands idle */
+    int egg_holds;               /* wobbles an egg has played while held: each held wobble is a new activity */
+    int wake_meets;              /* the drawn stir's last drawing meets the get-up's first: 1, 0, -1 = not measured */
+    int posed_from, posed_to;    /* the last change of hub (a transition clip's ends) and when it ended */
+    DWORD posed_at;
+    /* a drawn gesture the brain asked for (sp_request: pointer play, an arrival, a landing, a stir; 5.6) */
+    int req;                     /* its clip, -1 none */
+    unsigned req_key, req_serial;
+    DWORD req_at, req_until;     /* due from req_at; dropped when it has not started by req_until */
+    int req_follow;              /* a behaviour to go on with afterwards + 1 (idle_then's follow), 0 none */
+    DWORD last_req[SP_MAX_CLIPS];/* when each clip was last asked for: no back-to-back repeats */
 };
 
 static int sp_hub(const char *s)
@@ -2808,6 +2885,9 @@ int tm_core_load_species(TmCore *c, const char *text, size_t len)
     if (!ok || s->idle < 0 || s->canvas_w <= 0) { free(s); return 0; }
     s->cur = s->idle;
     s->hub = HUB_STAND;
+    s->req = -1;
+    s->wake_meets = -1;
+    s->posed_from = s->posed_to = -1;
     s->cur_start = tm_animation_now(c);
     s->shown_mirror = s->cur_mirror = c->pet_motion.face_right;
     free(c->species);
@@ -2873,6 +2953,279 @@ static int sp_loop_for(const struct TmSpecies *s, int hub, int fast)
     return k;
 }
 
+/* ---- the brain in step with the drawings (docs/ANIMATION.md 5.6) ---- */
+
+/* The drawn gesture that stands for one of the brain's Tailmon routines (the forms have no routine sheets, so before
+   2026-12-06 every pointer game, arrival sniff, wash after a landing and sleepy paw was invisible on them): its clip
+   name, or NULL. react_tap and wave fall back to the happy hop on a form without them. */
+static const char *sp_routine_name(unsigned routine)
+{
+    switch (routine) {
+    case RT_HEAD_TILT: case RT_EAR_RADAR: case RT_NOSE_SNIFF: case RT_STARGAZE: case RT_TAIL_WINDMILL:
+    case RT_CHATTER: case RT_STALK_WIGGLE:
+        return "look_around";                              /* orient and watch */
+    case RT_AIR_SWAT: case RT_GIGGLE: case RT_HAPPY_HOP: case RT_PEEKABOO: case RT_PLAY_BOW: case RT_POUNCE:
+    case RT_TAIL_CHASE: case RT_CHEEK_RUB:
+        return "happy";                                    /* play and greet */
+    case RT_EAR_SCRATCH: case RT_FACE_WASH: return "groom";
+    case RT_BACKWARD_STRETCH: case RT_STRETCH_ONE_PAW: return "stretch";
+    case RT_STARTLE: return "react_tap";
+    case RT_PAW_WAVE: return "wave";
+    case RT_WINK: return "blink";
+    case RT_SLEEP_PAW: return "sleep_shift";
+    default: return NULL;                                  /* knead, tumble, belly, twirl, tail wrap, ...: none drawn */
+    }
+}
+
+/* a one-shot clip by name with the tap and wave fallbacks, -1 when the form has none */
+static int sp_gesture(const struct TmSpecies *s, const char *name)
+{
+    int k = name ? sp_find(s, name) : -1;
+    if (k < 0 && name && (!strcmp(name, "react_tap") || !strcmp(name, "wave"))) k = sp_find(s, "happy");
+    return k >= 0 && !s->clip[k].loop ? k : -1;
+}
+
+static int sp_routine_clip(const TmCore *c, unsigned routine)
+{
+    const struct TmSpecies *s = c->species;
+    return s && !s->egg ? sp_gesture(s, sp_routine_name(routine)) : -1;
+}
+
+static BOOL sp_routine_ready(TmCore *c, unsigned routine) { return sp_routine_clip(c, routine) >= 0; }
+
+/* How soon the same gesture may be asked for again: a hop or a wash every few seconds reads as a tic. */
+static DWORD sp_cooldown(const char *id)
+{
+    if (!strcmp(id, "happy") || !strcmp(id, "wave")) return 45000;
+    if (!strcmp(id, "groom") || !strcmp(id, "stretch")) return 30000;
+    if (!strcmp(id, "look_around")) return 15000;
+    if (!strcmp(id, "react_tap")) return 8000;
+    return 3000;   /* blink, sleep_shift */
+}
+
+/* The brain asks for a drawn gesture in place of a routine (plan_routine, idle_then): it plays once she is waiting
+   (or, for a stir, where she lies) from `delay` on, and is dropped if it has not started 6 s later. */
+/* The hub she has just taken: a sit, stand-up, lie-down or get-up on screen, or one that ended under 1.5 s ago; else
+   -1. The brain does not undo it at once (a sit-and-rise reads as a twitch: the playback check's bounce). */
+static int sp_fresh_hub(const struct TmSpecies *s, DWORD now)
+{
+    const SpClip *k = &s->clip[s->cur];
+    if (k->from != k->to && k->from != HUB_WALK && k->to != HUB_WALK && k->from != HUB_HANG) return k->to;
+    if (s->posed_to >= 0 && now - s->posed_at < 1500) return s->posed_to;
+    return -1;
+}
+
+/* a drawn gesture state whose clip starts at another hub than the one she has just taken */
+static BOOL sp_undoes_pose(TmCore *c, DWORD now, int state)
+{
+    struct TmSpecies *s = c->species;
+    const char *name = state == PET_YAWN ? "yawn" : state == PET_GROOM ? "groom" : state == PET_LOOK ? "look_around" :
+                       state == PET_STRETCH ? "stretch" : NULL;
+    int k = name && s && !s->egg ? sp_find(s, name) : -1, h;
+    if (k < 0) return FALSE;
+    h = sp_fresh_hub(s, now);
+    return h >= 0 && s->clip[k].from != h;
+}
+
+static BOOL sp_request(TmCore *c, DWORD now, unsigned routine, DWORD delay, int follow)
+{
+    struct TmSpecies *s = c->species;
+    int k = sp_routine_clip(c, routine), h;
+    if (k < 0 || s->req >= 0) return FALSE;
+    if ((h = sp_fresh_hub(s, now)) >= 0 && s->clip[k].from != h) return FALSE;   /* not undoing a fresh pose */
+    if (s->last_req[k] && now - s->last_req[k] < sp_cooldown(s->clip[k].id)) return FALSE;
+    s->req = k;
+    s->req_key = 0x10000000u | (++s->req_serial & 0x0FFFFFFFu);
+    s->req_at = now + delay;
+    s->req_until = s->req_at + 6000;
+    s->req_follow = follow >= 0 ? follow + 1 : 0;
+    s->last_req[k] = now ? now : 1;
+    routine_started(c, routine);
+    return TRUE;
+}
+
+static BOOL sp_busy(TmCore *c, DWORD now)
+{
+    struct TmSpecies *s = c->species;
+    if (!s || s->req < 0) return FALSE;
+    if ((LONG)(now - s->req_until) > 15000) { s->req = -1; return FALSE; }   /* never stuck (the picture not ticking) */
+    return TRUE;
+}
+
+static void sp_cancel(TmCore *c) { if (c->species) c->species->req = -1; }
+
+/* the gesture has played (or could not): a follow-up the routine led into, else a short settle (rule 6) */
+static void sp_request_done(TmCore *c, struct TmSpecies *s, DWORD now, int played)
+{
+    int follow = s->req_follow, k = s->req;
+    s->req = -1;
+    s->req_follow = 0;
+    if (c->pet_motion.state != PET_WAIT) return;
+    if (played && k >= 0) {
+        /* it counts as that behaviour (the picker damps a repeat: a wash, she stood up, and sat down to wash again),
+           and after a seated one she stays seated for the rest of the wait (she stood up from a wash and sat
+           straight back down to yawn) */
+        const char *id = s->clip[k].id;
+        if (!strcmp(id, "groom")) c->last_behaviour = DO_GROOM;
+        else if (!strcmp(id, "look_around")) c->last_behaviour = DO_LOOK;
+        else if (!strcmp(id, "stretch")) c->last_behaviour = DO_STRETCH;
+        if (s->clip[k].to == HUB_SIT) c->sp_sit = TRUE;
+        else if (s->clip[k].to != HUB_SIT) c->sp_sit = FALSE;   /* up for it (a startle), she stays up */
+    }
+    if (played && follow) {
+        c->planned_behaviour = follow - 1;
+        c->pet_motion.next = now + 300 + random_below(c, 500);
+    } else if ((LONG)(c->pet_motion.next - (now + 700)) < 0) {
+        c->pet_motion.next = now + 700;
+    }
+}
+
+/* How long from now until the picture stands at hub `to`: the rest of a one-shot clip on screen, then the drawn
+   transitions on the way (sp_path_first). */
+static DWORD sp_lead_ms(TmCore *c, int to)
+{
+    struct TmSpecies *s = c->species;
+    const SpClip *k = &s->clip[s->cur];
+    DWORD now = tm_animation_now(c), t = 0, el = now - s->cur_start;
+    int hub = s->hub, guard;
+    if (!k->loop) {
+        t = el < k->total ? k->total - el : 0;
+        hub = k->to;
+    }
+    for (guard = 0; guard < HUB_COUNT && hub != to; ++guard) {
+        int n = sp_path_first(s, hub, to);
+        if (n < 0) break;
+        t += s->clip[n].total;
+        hub = s->clip[n].to;
+    }
+    return t;
+}
+
+/* The opaque box of a pack drawing (alpha >= 128) in *w x *h; FALSE if it cannot be painted. */
+static BOOL sp_drawing_box(TmCore *c, unsigned index, DWORD *px, int *w, int *h)
+{
+    TmMotionV one = {index, 1, FALSE, FALSE};
+    int x, y, W = c->pack.width, H = c->pack.height, l = W, r = -1, t = H, b = -1;
+    if (!tm_do_paint(c, one, 0, px)) return FALSE;
+    for (y = 0; y < H; ++y)
+        for (x = 0; x < W; ++x)
+            if ((px[y * W + x] >> 24) >= 128) {
+                if (x < l) l = x;
+                if (x > r) r = x;
+                if (y < t) t = y;
+                if (y > b) b = y;
+            }
+    *w = r - l + 1;
+    *h = b - t + 1;
+    return r >= l && b >= t;
+}
+
+/* Whether one drawing follows another without a visible pop: boxes within 3 % in width and height, the playback
+   check's shape limit (tools/aimon_playback_check.py). 1 yes, 0 no, -1 cannot tell (no pack loaded). */
+static int sp_drawings_meet(TmCore *c, unsigned a, unsigned b)
+{
+    DWORD *px;
+    int wa, ha, wb, hb, ok;
+    if (!c->pack.loaded || c->pack.width <= 0 || c->pack.height <= 0) return -1;
+    px = (DWORD *)malloc((size_t)c->pack.width * c->pack.height * sizeof(DWORD));
+    if (!px) return -1;
+    ok = sp_drawing_box(c, a, px, &wa, &ha) && sp_drawing_box(c, b, px, &wb, &hb);
+    free(px);
+    if (!ok) return -1;
+    return abs(wa - wb) * 100 <= 3 * (wa > wb ? wa : wb) && abs(ha - hb) * 100 <= 3 * (ha > hb ? ha : hb);
+}
+
+/* The drawn wake for waking up, or -1. In every form it is a stir that ends asleep; she gets up straight from it only
+   where its last drawing meets the get-up's first (Nyamo's ends 3.6 % taller, a pop in the playback check, so she gets
+   up from the sleeping loop instead). Measured once per clip table. */
+static int sp_wake_clip(TmCore *c)
+{
+    struct TmSpecies *s = c->species;
+    int k = sp_find(s, "wake"), up;
+    if (k < 0) return -1;
+    if (s->wake_meets < 0) {
+        up = sp_path_first(s, HUB_LIE, HUB_SIT);
+        if (up < 0) s->wake_meets = 1;
+        else {
+            int m = sp_drawings_meet(c, s->clip[k].first + s->clip[k].count - 1, s->clip[up].first);
+            if (m < 0) return k;   /* no pack to measure: as drawn */
+            s->wake_meets = m;
+        }
+    }
+    return s->wake_meets ? k : -1;
+}
+
+/* The drawn length of a brain state from where she is now: the way to its hub, its clip, a short settle. The old
+   Tailmon timings left her standing 0.8 s after a stretch, cut the get-up short, and kept the brain in PET_WAKE
+   2.4 s after the drawn wake had ended, so she lay back down asleep before getting up. 0 = keep the old timing. */
+static DWORD sp_state_ms(TmCore *c, int state)
+{
+    struct TmSpecies *s = c->species;
+    const char *name = NULL;
+    int to = HUB_STAND, k;
+    DWORD settle = 400;
+    if (!s || s->egg) return 0;
+    switch (state) {
+    case PET_WAKE:
+        if (sp_wake_clip(c) < 0) return sp_lead_ms(c, HUB_LIE) + 300;   /* a beat, then up from the sleeping loop */
+        name = "wake"; to = HUB_LIE; settle = 0; break;
+    case PET_STRETCH: name = "stretch"; break;
+    case PET_YAWN: name = "yawn"; to = HUB_SIT; break;
+    case PET_GROOM: name = "groom"; to = HUB_SIT; break;
+    case PET_LOOK: name = "look_around"; break;
+    case PET_SETTLE: settle = 300; break;                  /* walk_stop is the settle */
+    case PET_RISE: settle = 200; break;
+    default: return 0;
+    }
+    k = name ? sp_find(s, name) : -1;
+    return sp_lead_ms(c, to) + (k >= 0 ? s->clip[k].total : name ? 600 : 0) + settle;
+}
+
+/* Whether her walk is drawn yet: walk_start, a bridge or a cycle on screen. Until then the window stays (a form with
+   no way to its walk sets off after 4 s anyway). */
+static BOOL sp_walk_drawn(TmCore *c, DWORD now)
+{
+    const struct TmSpecies *s = c->species;
+    const SpClip *k;
+    if (!s || s->egg) return TRUE;
+    k = &s->clip[s->cur];
+    if (k->from == HUB_WALK || k->to == HUB_WALK) { c->walk_gate_since = 0; return TRUE; }
+    if (!c->walk_gate_since) c->walk_gate_since = now | 1u;
+    return now - c->walk_gate_since > 4000;
+}
+
+/* walk_start on screen: she is setting off */
+static BOOL sp_starting_walk(const TmCore *c)
+{
+    const struct TmSpecies *s = c->species;
+    return s && s->clip[s->cur].to == HUB_WALK && s->clip[s->cur].from != HUB_WALK;
+}
+
+/* seated now or sitting down (the hub she is at or the one the clip on screen ends at) */
+static BOOL sp_seated(const struct TmSpecies *s)
+{
+    const SpClip *k = &s->clip[s->cur];
+    return k->loop ? s->hub == HUB_SIT : k->to == HUB_SIT;
+}
+
+/* Whether a wait is spent sitting (Kim's cats sit a lot): a short wait keeps the pose she has; a longer one usually
+   stays seated after a wash or a yawn, and otherwise sits now and then, more when she is sleepy, it rains or the
+   computer has worn her out. Before 2026-12-06 she sat after every walk and stood up again 33 ms later. */
+static BOOL sp_sit_wait(TmCore *c, DWORD delay)
+{
+    const struct TmSpecies *s = c->species;
+    unsigned chance;
+    if (!s || s->egg || sp_find(s, "idle_sit") < 0 || sp_path_first(s, HUB_STAND, HUB_SIT) < 0) return FALSE;
+    /* a sit or a stand-up of the last 1.5 s is not undone: up from a rest, she sat straight back down */
+    if (s->posed_from == HUB_SIT && s->posed_to == HUB_STAND && tm_animation_now(c) - s->posed_at < 1500) return FALSE;
+    if (s->posed_from == HUB_STAND && s->posed_to == HUB_SIT && tm_animation_now(c) - s->posed_at < 1500) return TRUE;
+    if (delay < 6000) return sp_seated(s);
+    chance = sp_seated(s) ? 70 : 20 + (unsigned)(30 * sleepiness(c));
+    if (c->weather == TM_WEATHER_RAIN) chance += 15;
+    if (c->ambient & (TM_AMB_TIRED | TM_AMB_HUNGRY)) chance += 10;
+    return random_below(c, 100) < chance;
+}
+
 /* A delivery's clip (tm_core_parcel): bag_on / bag_off, drawn for the form; a form without them hops happily instead
    (an egg wobbles), so the delivery works for every Aimon before its bag clips exist. */
 static int sp_parcel_clip(const TmCore *c, const struct TmSpecies *s)
@@ -2886,11 +3239,31 @@ static int sp_parcel_clip(const TmCore *c, const struct TmSpecies *s)
 static unsigned sp_parcel_key(const TmCore *c) { return 0x20000000u | ((unsigned)c->parcel << 27) | (c->parcel_started & 0x07FFFFFFu); }
 
 /* What the brain wants: the hub to be at, and an activity clip to play there once (-1 none). */
-static void sp_desire(TmCore *c, const struct TmSpecies *s, DWORD now, int *hub, int *act, unsigned *key)
+/* A tap's answer: the drawn surprise, or the hop on a form without it (Porong showed nothing); the menu's (greeting,
+   cheer) is the hop. Not the wave from a seated pose: cut in mid-breath, Dambi's wave starts 15 % wider than her
+   sitting loop (the playback check, 2026-12-06). */
+static int sp_reaction_clip(const TmCore *c, const struct TmSpecies *s)
+{
+    if (s->egg) return sp_find(s, "egg_wobble");
+    return sp_gesture(s, c->reaction == REACT_CLICK ? "react_tap" : "happy");
+}
+
+static void sp_desire(TmCore *c, struct TmSpecies *s, DWORD now, int *hub, int *act, unsigned *key)
 {
     *act = -1;
     *key = 0;
-    if (c->dragging || (c->pressed && now - c->press_started >= 160)) { *hub = HUB_HANG; return; }
+    if (c->dragging || (c->pressed && now - c->press_started >= 160)) {
+        int wobble = s->egg ? sp_find(s, "egg_wobble") : -1;
+        s->req = -1;   /* picked up: a gesture still waiting is dropped */
+        if (wobble >= 0) {   /* an egg held wobbles the whole time (clips.json egg_wobble), one wobble after another */
+            *hub = HUB_STAND;
+            *act = wobble;
+            *key = 0x50000000u ^ c->press_started ^ ((unsigned)s->egg_holds << 20);
+            return;
+        }
+        *hub = HUB_HANG;
+        return;
+    }
     *hub = HUB_STAND;
     if (c->saying_goodbye) {   /* a normal quit: she waves */
         *act = sp_find(s, "wave");
@@ -2899,6 +3272,7 @@ static void sp_desire(TmCore *c, const struct TmSpecies *s, DWORD now, int *hub,
         return;
     }
     if (c->parcel) {   /* a file delivery: the bag on (held until she leaves), or off after she arrived */
+        s->req = -1;
         *act = sp_parcel_clip(c, s);
         *hub = *act >= 0 ? s->clip[*act].from : HUB_STAND;
         *key = sp_parcel_key(c);
@@ -2909,26 +3283,42 @@ static void sp_desire(TmCore *c, const struct TmSpecies *s, DWORD now, int *hub,
         return;
     }
     if (c->reaction == REACT_CLICK || c->reaction == REACT_MENU) {
-        *act = sp_find(s, s->egg ? "egg_wobble" : c->reaction == REACT_CLICK ? "react_tap" : "happy");
+        *act = sp_reaction_clip(c, s);
         *key = 0x80000000u | (c->reaction_started & 0x7FFFFFFFu);
+        /* tapped as she sat down: a third of a second of sitting first, then up for it (no sit-and-rise twitch) */
+        if (*act >= 0 && s->clip[*act].from != s->hub && s->posed_to == s->hub && now - s->posed_at < 334 &&
+            s->clip[s->cur].loop) {
+            *act = -1;
+            *hub = s->hub;
+        }
         return;
     }
     *key = ((unsigned)c->pet_motion.state << 28) ^ (unsigned)c->pet_motion.started;
     switch (c->pet_motion.state) {
+    case PET_WAIT: if (c->sp_sit) *hub = HUB_SIT; break;   /* a seated wait (sp_sit_wait) */
     case PET_WALK: *hub = HUB_WALK; break;
     /* the drawn turn ends mirrored: play it only when she faces the other way on screen than the brain wants
        (a turn played anyway was snapped back to the brain's facing by the next clip) */
     case PET_TURN: if (s->shown_mirror != c->pet_motion.face_right) *act = sp_find(s, "turn"); break;
-    case PET_SETTLE: *hub = HUB_SIT; break;
+    case PET_SETTLE: *hub = HUB_STAND; break;   /* walk_stop is the settle: no sit that stands up at once */
     case PET_REST: *hub = HUB_LIE; break;
     case PET_NAP: *hub = HUB_LIE; break;
-    case PET_WAKE: *hub = HUB_LIE; *act = sp_find(s, "wake"); break;
+    case PET_WAKE:   /* once the drawn wake has played she goes on getting up, never back to the sleeping loop */
+        if (*key == s->done_key) *hub = HUB_SIT;
+        else { *hub = HUB_LIE; *act = sp_wake_clip(c); }
+        break;
     case PET_RISE: *hub = HUB_STAND; break;
     case PET_STRETCH: *act = sp_find(s, "stretch"); break;
     case PET_YAWN: *hub = HUB_SIT; *act = sp_find(s, "yawn"); break;
     case PET_GROOM: *hub = HUB_SIT; *act = sp_find(s, "groom"); break;
     case PET_LOOK: *act = sp_find(s, "look_around"); break;
     default: break;
+    }
+    /* a gesture the brain asked for (sp_request): while she waits, or a stir where she lies asleep */
+    if (*act < 0 && s->req >= 0 && (LONG)(now - s->req_at) >= 0 &&
+        (c->pet_motion.state == PET_WAIT || s->clip[s->req].from == *hub)) {
+        *act = s->req;
+        *key = s->req_key;
     }
     if (*act >= 0 && s->clip[*act].from != *hub) *hub = s->clip[*act].from;
 }
@@ -2950,6 +3340,7 @@ static void sp_start(TmCore *c, struct TmSpecies *s, int clip, DWORD now)
     s->cur_mirror = s->shown_mirror;
     if (turning) s->shown_mirror = !s->shown_mirror;
     s->loops = 0;
+    s->loop_seen = 0;
 }
 
 /* How far into the current clip she is, in ms of its timing. Time-based clips are sampled in the middle of the
@@ -3054,11 +3445,22 @@ static void tm_species_picture(TmCore *c, DWORD now, int pinned, TmFrame *out)
         k = &s->clip[s->cur];
         frame = sp_frame_at(s, k, sp_elapsed(c, s, now), &ended, &cycles);
         if (k->loop) {
-            /* a loop ends as soon as she should be elsewhere or do something; standing idle adds an extra now and then */
-            int idle_extra = 0;
-            if (hub == s->hub && (act < 0 || key == s->done_key) && hub == HUB_STAND &&
-                c->pet_motion.state == PET_WAIT && cycles >= 2 && random_below(c, 400) == 0)
-                idle_extra = 1;
+            /* A loop ends as soon as she should be elsewhere or do something. Standing idle she blinks every 3-9 s
+               (a look about now and then; an egg wobbles), and asleep she stirs now and then: those start where the
+               loop is back on its seam, so the gesture's first drawing (the hub's own) follows the loop's first, not a
+               breath 1-2 % of her height away (5.6). */
+            int idle_extra = -1, quiet = hub == s->hub && (act < 0 || key == s->done_key);
+            int wrapped = cycles > s->loop_seen;
+            if (wrapped) s->loop_seen = cycles;
+            if (quiet && wrapped && hub == HUB_STAND && c->pet_motion.state == PET_WAIT &&
+                (LONG)(now - s->next_extra) >= 0) {
+                int blink = sp_find(s, "blink"), look = sp_find(s, "look_around");
+                if (s->egg) idle_extra = sp_find(s, "egg_wobble");
+                else idle_extra = blink >= 0 && (look < 0 || random_below(c, 6)) ? blink : look;
+                /* a form without a blink looks about every 20-45 s, as often as before 2026-12-06 */
+                s->next_extra = now + (s->egg ? 8000 + random_below(c, 12000) :
+                                       blink >= 0 ? 3000 + random_below(c, 6000) : 20000 + random_below(c, 25000));
+            }
             int wrong_way = s->hub == HUB_STAND && s->shown_mirror != c->pet_motion.face_right && sp_find(s, "turn") >= 0;
             /* walk <-> run: change gait only where the cycle on screen starts again, through the drawn bridge */
             int running = !strcmp(k->id, "run");
@@ -3086,21 +3488,23 @@ static void tm_species_picture(TmCore *c, DWORD now, int pinned, TmFrame *out)
                 close_cycle = 1;
                 break;
             }
-            if (hub == s->hub && (act < 0 || key == s->done_key) && !idle_extra && !wrong_way && !gait_change) {
-                if (hub == HUB_LIE && c->pet_motion.state == PET_NAP && cycles >= 1 && random_below(c, 900) == 0 &&
+            if (quiet && idle_extra < 0 && !wrong_way && !gait_change) {
+                /* asleep she stirs about every half minute (one breath in six), calm in between */
+                if (hub == HUB_LIE && c->pet_motion.state == PET_NAP && wrapped && random_below(c, 6) == 0 &&
                     (next = sp_find(s, "sleep_shift")) >= 0) { sp_start(c, s, next, now); continue; }
                 break;
             }
-            if (idle_extra) {
-                next = sp_find(s, s->egg ? "egg_wobble" : random_below(c, 3) ? "blink" : "look_around");
-                if (next >= 0) { sp_start(c, s, next, now); continue; }
-                break;
+            if (idle_extra >= 0) {
+                sp_start(c, s, idle_extra, now);
+                continue;
             }
         } else if (!ended) {
             break;
         } else {
             s->hub = k->to;
+            if (k->from != k->to) { s->posed_from = k->from; s->posed_to = k->to; s->posed_at = now; }
             if (s->act_key && s->cur == act) s->done_key = key;
+            if (s->egg && (c->dragging || c->pressed) && s->cur == act && !strcmp(k->id, "egg_wobble")) ++s->egg_holds;
             /* a delivery's clip has played; putting the bag on holds its last drawing (the bag on her back) until she
                leaves, so the teleport takes her away with it */
             if (c->parcel && s->cur == act && key == s->done_key && key == sp_parcel_key(c)) {
@@ -3128,6 +3532,11 @@ static void tm_species_picture(TmCore *c, DWORD now, int pinned, TmFrame *out)
         next = sp_bridge(s, next);
         if (next == s->cur && s->clip[next].loop) break;
         sp_start(c, s, next, now);
+    }
+    /* a gesture the brain asked for has played (or could not be reached), or was never started in time */
+    if (s->req >= 0) {
+        if (s->done_key == s->req_key) sp_request_done(c, s, now, 1);
+        else if (s->cur != s->req && (LONG)(now - s->req_until) >= 0) sp_request_done(c, s, now, 0);
     }
     k = &s->clip[s->cur];
     frame = sp_frame_at(s, k, sp_elapsed(c, s, now), &ended, &cycles);
@@ -3200,6 +3609,7 @@ static void tm_life_frame(TmCore *c, TmFrame *out)
         receive_command(c, now);
         advance_pet(c, now, pointer);
     }
+    tm_drop_step(c, now);
 
     out->visible = 1;
     out->pinned = pinned;
@@ -3330,6 +3740,28 @@ void tm_core_press(TmCore *c, int32_t x, int32_t y, int routed)
     c->finger.y = y;
 }
 
+/* Let go where she does not fit: from where she was dropped to the clamped spot over TM_DROP_MS (smoothstep), while
+   her landing plays. Before 2026-12-06 the window snapped there at once (15 px at a screen edge in the playback
+   check; the height of the overlap over a taskbar). A new press ends it where she is. */
+#define TM_DROP_MS 200
+static void tm_drop_step(TmCore *c, DWORD now)
+{
+    double k;
+    if (!c->dropping) return;
+    if (c->pressed || c->dragging || c->gone || c->teleport) { c->dropping = FALSE; return; }
+    k = (double)(now - c->drop_at) / TM_DROP_MS;
+    if (k >= 1.0) {
+        c->dropping = FALSE;
+        k = 1.0;
+    }
+    k = k * k * (3.0 - 2.0 * k);
+    c->anchor.x = c->drop_from.x + (LONG)lround((c->drop_to.x - c->drop_from.x) * k);
+    c->anchor.y = c->drop_from.y + (LONG)lround((c->drop_to.y - c->drop_from.y) * k);
+    c->pet_at = c->walk_at = c->anchor;
+    c->walk_x = c->anchor.x;
+    c->walk_y = c->anchor.y;
+}
+
 /* Where a held pet hangs from a finger: the scruff, centred, a fifth down from her top. */
 static POINT tm_touch_hold(TmCore *c)
 {
@@ -3407,10 +3839,18 @@ int tm_core_release(TmCore *c, int32_t x, int32_t y)
     }
     c->pressed = c->routed_press = FALSE;
     if (c->dragging) {
+        POINT dropped = c->anchor;
         c->dragging = FALSE;
         tm_clamp_anchor(c);
         c->moved = TRUE;
         c->home = c->anchor;
+        if (dropped.x != c->anchor.x || dropped.y != c->anchor.y) {   /* she hops back inside (tm_drop_step) */
+            c->dropping = TRUE;
+            c->drop_from = dropped;
+            c->drop_to = c->anchor;
+            c->drop_at = tm_animation_now(c);
+            c->anchor = c->pet_at = dropped;
+        }
         react(c, REACT_LAND);
         return 0;
     }
@@ -3594,6 +4034,21 @@ static int evolve_scale_in(TmCore *c, int t)
     return clamp(from + (int)lround((1000 - from) * smooth01((double)t / TM_EVOLVE_GROW_MS)), 250, 1000);
 }
 
+/* An egg hatches on screen (docs/ANIMATION.md 7): its drawn egg_hatch plays through the out part, which is then the
+   clip's length and 400 ms more; the white pulses and the flash take the last TM_EVOLVE_OUT_MS of it, the effect's
+   gathering drawings the whole of it. -1 without that clip (every other form: the drawing freezes as before). */
+static int evolve_hatch(const TmCore *c)
+{
+    return c->species && c->species->egg ? sp_find(c->species, "egg_hatch") : -1;
+}
+
+int tm_core_evolve_out_ms(const TmCore *c)
+{
+    int h = c ? evolve_hatch(c) : -1;
+    int len = h >= 0 ? (int)c->species->clip[h].total + 400 : TM_EVOLVE_OUT_MS;
+    return len > TM_EVOLVE_OUT_MS ? len : TM_EVOLVE_OUT_MS;
+}
+
 /* fills `out` while she evolves; 0 when the in part has just ended (the ordinary tick takes over) */
 static int evolve_tick(TmCore *c, DWORD now, TmFrame *out)
 {
@@ -3605,7 +4060,8 @@ static int evolve_tick(TmCore *c, DWORD now, TmFrame *out)
         return 0;
     }
     if (c->evolve < 3) {
-        if (t >= TM_EVOLVE_OUT_MS) c->evolve = 2;
+        int len = tm_core_evolve_out_ms(c), hatch = evolve_hatch(c);
+        if (t >= len) c->evolve = 2;
         if (c->last_picture.visible) {
             *out = c->last_picture;
             out->pinned = 0;
@@ -3613,10 +4069,15 @@ static int evolve_tick(TmCore *c, DWORD now, TmFrame *out)
             tm_life_frame(c, out);
             if (out->visible) c->last_picture = *out;
         }
-        out->white = evolve_white_out(t);
+        if (hatch >= 0 && out->visible) {   /* the egg cracks and opens under the light */
+            const SpClip *k = &c->species->clip[hatch];
+            int ended;
+            out->frame = k->first + sp_frame_at(c->species, k, (DWORD)t, &ended, NULL);
+            c->species->last_frame = out->frame;
+        }
+        out->white = t < len - TM_EVOLVE_OUT_MS ? 0 : evolve_white_out(t - (len - TM_EVOLVE_OUT_MS));
         out->scale = 1000;
-        out->fx = t >= TM_EVOLVE_OUT_MS ? TM_EVOLVE_FX_PEAK
-                                        : clamp(t * (TM_EVOLVE_FX_PEAK + 1) / TM_EVOLVE_OUT_MS, 0, TM_EVOLVE_FX_PEAK);
+        out->fx = t >= len ? TM_EVOLVE_FX_PEAK : clamp(t * (TM_EVOLVE_FX_PEAK + 1) / len, 0, TM_EVOLVE_FX_PEAK);
     } else {
         tm_life_frame(c, out);
         if (out->visible) c->last_picture = *out;
@@ -3680,6 +4141,7 @@ static void cancel_transfer_input(TmCore *c)
     c->pressed = c->dragging = c->routed_press = c->grab_playing = FALSE;
     c->saying_goodbye = FALSE;
     c->parcel = c->parcel_done = 0;   /* the teleport out shows the last picture: the bag goes with her */
+    sp_cancel(c);
 }
 
 void tm_core_parcel(TmCore *c, int phase)
@@ -3809,7 +4271,7 @@ int tm_core_morph_ready(TmCore *c)
 {
     if (!c || !c->morph) return 0;
     if (c->gone || !c->last_picture.visible) return 1;
-    if (c->evolve) return (int)(tm_now(c) - c->evolve_started) >= TM_EVOLVE_OUT_MS;
+    if (c->evolve) return (int)(tm_now(c) - c->evolve_started) >= tm_core_evolve_out_ms(c);
     return c->teleport < 0 && teleport_u(c, tm_now(c)) >= TM_TELEPORT_FX_MS;
 }
 

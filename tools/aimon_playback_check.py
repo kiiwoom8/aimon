@@ -19,7 +19,15 @@ Fails on:
 - walking backwards: during walk or run the window moves against the way she faces;
 - a blurred paw in the walk or run cycle: a packed drawing whose paws are more see-through than its clip's crisp
   drawings by more than checks.paw_blur_margin (a RIFE in-between that faded a paw it could not follow; Kim
-  2026-12-03). Other clips are reported (warn).
+  2026-12-03). Other clips are reported (warn);
+- a slide: the window moves while no finger holds her (nor did in the last DROP_REFRESHES: let go where she does not
+  fit, she hops back inside) and the clip on screen is not her walk (a clip from or to the walk hub) or the lift
+  (grab_start): the drawing stands while the window travels (Porong slid 17 px under her turn until the walk waited for
+  its drawing, 2026-12-06; docs/ANIMATION.md 5.6);
+- a bounce: a transition into a hub, that hub's loop for under BOUNCE_REFRESHES (or none), and the transition straight
+  back (sit_down, stand_up: she sat after every walk and stood up 33 ms later), or the drawn wake followed by the
+  sleeping loop (she woke and lay back asleep for 2.4 s before getting up). A held refresh in between exempts it.
+The trace's eighth column (held: a finger holds her) is optional; without it nothing is exempt from the slide check.
 A change between two cycles with poses of their own (walk <-> run, clips.json own_pose) is a gait change between
 two drawn poses; it is reported, and needs drawn bridge clips (run_start, run_stop) to pass as a seam.
 """
@@ -38,6 +46,8 @@ from repack_tailmon_z import FRAMES_PER_BLOCK, PALETTE_BYTES, parse
 
 REFRESH_MS = 1000 / 60
 GAIT = {"walk", "run"}
+BOUNCE_REFRESHES = 18   # 300 ms: a pose shown for less than that and undone reads as a twitch, not a choice
+DROP_REFRESHES = 15     # the drop's hop inside (tailmon_core.c TM_DROP_MS, 200 ms) and the drag's last step
 
 
 def load_pack(prefix):
@@ -94,16 +104,18 @@ def main():
     sprite = args.sprite or canvas * 3 // 2
     k = sprite / pack_w
     body_px = body * sprite / canvas
-    rows = []
+    rows, held = [], []
     with open(args.trace, encoding="ascii") as f:
         for line in f:
-            t, vis, frame, _, x, y, mirrored = (int(v) for v in line.split())
+            values = [int(v) for v in line.split()]
+            t, vis, frame, _, x, y, mirrored = values[:7]
+            held.append(len(values) > 7 and values[7] != 0)
             if not vis:
                 rows.append(None)
                 continue
             cx, cy, size, width, height, _ = feats[frame]
             sx = x + ((pack_w - 1 - cx) if mirrored else cx) * k
-            rows.append((frame, sx, y + cy * k, size * k, mirrored, x, width, height))
+            rows.append((frame, sx, y + cy * k, size * k, mirrored, x, width, height, y))
     # pops at clip changes
     specs = {c["id"]: c for c in std["clips"]}
     gait = set()
@@ -127,6 +139,54 @@ def main():
             # mirrored 0 faces the viewer's left: the window should move left
             backwards[owner[a[0]][0]] += (b[5] > a[5]) != bool(a[4])
     failed = False
+    # slides: the window moves under a drawing that does not walk
+    slides, slide_px = Counter(), Counter()
+    recent, since = [], DROP_REFRESHES + 1
+    for h in held:
+        since = 0 if h else since + 1
+        recent.append(since <= DROP_REFRESHES)
+    for i, (a, b) in enumerate(zip(rows, rows[1:])):
+        if not a or not b or recent[i] or recent[i + 1] or (a[5], a[8]) == (b[5], b[8]):
+            continue
+        ca, cb = owner[a[0]][0], owner[b[0]][0]
+        if any("walk" in clips[c]["hubs"] or c == "grab_start" for c in (ca, cb)):
+            continue
+        slides[cb] += 1
+        slide_px[cb] += abs(b[5] - a[5]) + abs(b[8] - a[8])
+    for cid, n in sorted(slides.items()):
+        failed = True
+        print(f"FAIL slide under {cid}: the window moved {slide_px[cid]} px over {n} refreshes while the drawing "
+              f"stood (the brain moved before her walk was drawn)")
+    # bounces: into a hub and straight back out the way she came, or back to sleep after the drawn wake
+    plays, prev_c, prev_held = [], None, False
+    for r, h in zip(rows, held):
+        c = owner[r[0]][0] if r else None
+        if c != prev_c:
+            plays.append([c, 0, False])
+            prev_c = c
+        plays[-1][1] += 1
+        plays[-1][2] |= h
+    bounces = Counter()
+    for i in range(len(plays) - 1):
+        a = plays[i][0]
+        if a is None:
+            continue
+        if a == "wake" and plays[i + 1][0] == "sleep_loop" and not plays[i + 1][2]:
+            bounces[("wake", "sleep_loop")] += 1
+            continue
+        j = i + 1
+        if j < len(plays) and plays[j][0] and clips[plays[j][0]]["loop"] and plays[j][1] < BOUNCE_REFRESHES:
+            j += 1   # the hub's loop shown only briefly
+        if j >= len(plays) or not plays[j][0] or any(p[2] for p in plays[i:j + 1]):
+            continue
+        b = plays[j][0]
+        ha, hb = clips[a]["hubs"], clips[b]["hubs"]
+        if not clips[a]["loop"] and not clips[b]["loop"] and ha[0] != ha[1] and hb == (ha[1], ha[0]):
+            bounces[(a, b)] += 1
+    for (a, b), n in sorted(bounces.items()):
+        failed = True
+        print(f"FAIL bounce {a} -> {b}: {n} times she undid a pose within {BOUNCE_REFRESHES} refreshes"
+              if b != "sleep_loop" else f"FAIL bounce wake -> sleep_loop: {n} times she fell back asleep after waking")
     for cid, n in sorted(backwards.items()):
         if n:
             failed = True
@@ -186,7 +246,8 @@ def main():
     print(f"{'FAILED' if failed else 'OK'}: {len(seams)} kinds of clip change, worst jump "
           f"{max((max(j for j, _, _ in v) for key, v in seams.items() if key not in gait), default=0):.1%} of body "
           f"height outside gait changes; "
-          f"{played} clock-played drawings, {sum(wrong.values())} off the grid")
+          f"{played} clock-played drawings, {sum(wrong.values())} off the grid; {sum(slides.values())} slides, "
+          f"{sum(bounces.values())} bounces")
     return int(failed)
 
 

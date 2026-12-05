@@ -61,7 +61,6 @@ Still open on the line:
      `tools/aimon_pack_species.py assets/species/dambi/species.json damkong --rife-cache .tmp/rife-damkong`,
      `tools/aimon_pack_count.py assets/species`, `tools/aimon_pack_scale.py assets/species/dambi/pack/damkong`, the replay
      (`species_sim ... --hours 3 --trace`, `aimon_playback_check.py`), commit.
-- `egg_hatch` plays on screen before the egg-to-baby swap: not done (the pet switches straight to Damkong).
 - Art comes from chatgpt.com (Kim's Plus account, in Chrome), never Codex's image tool and never drawn by Claude
   (wiki `김성휘/Preferences`, 2026-12-03). Image sheets come back with a faint pink glow: run them through
   `tools/aimon_sheet_clean.py` before cutting.

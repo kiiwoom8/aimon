@@ -454,6 +454,9 @@ void tm_core_morph_in(TmCore *core);
 #define TM_EVOLVE_IN_MS 1400
 void tm_core_evolve_out(TmCore *core);
 int tm_core_evolving(const TmCore *core);
+/* The out part's length in ms: TM_EVOLVE_OUT_MS, or for an egg with a drawn egg_hatch that clip and 400 ms more (the
+   egg cracks and opens on screen; the pulses and the flash take the last TM_EVOLVE_OUT_MS). morph_ready waits for it. */
+int tm_core_evolve_out_ms(const TmCore *core);
 /* The shown form's standing drawing as a pack frame index (paint it with tm_motion_paint), -1 without species: the
    summon widget's picture of her while she is on another device. */
 int tm_core_still_frame(const TmCore *core);

@@ -413,6 +413,13 @@ static UINT next_browser_request;
 static BOOL app_window(HWND wnd, const WCHAR *exe);
 
 static int px(int n) { return MulDiv(n, dpi, 96); }
+// The dpi the brain measures her world with (tm_core_set_metrics). In species mode it grows with [secretary] size, so
+// her pace, walks and margins grow with her drawing, as on Android (whose dpi follows her height): at 150 % her drawn
+// stride is half as long again, and walked at the 100 % pace her feet slid.
+static int core_dpi(void)
+{
+    return species ? MulDiv((int)dpi, SECRETARY_SIZE_PCT(drawn_size), 100) : (int)dpi;
+}
 
 static DWORD animation_now(void)
 {
@@ -1049,7 +1056,7 @@ static BOOL draw_sprite(void)
         } else if (!secretary_motion_open_species(g_hinst, sprite.size.cx, sprite.size.cy)) {
             return FALSE;
         }
-        tm_core_set_metrics(pet_core, sprite.size.cx, sprite.size.cy, (int)dpi, (uint32_t)frame_interval_us);
+        tm_core_set_metrics(pet_core, sprite.size.cx, sprite.size.cy, core_dpi(), (uint32_t)frame_interval_us);
         return TRUE;
     }
     if (GdipGetImageWidth(image, &w) != Ok || GdipGetImageHeight(image, &h) != Ok ||
@@ -1108,7 +1115,7 @@ static BOOL draw_sprite(void)
                 if (tailmon_art[s + 1]) tail |= 1u << (s + 1);
             }
             tm_core_set_art(pet_core, ready, tail, bundled_accents);
-            tm_core_set_metrics(pet_core, sprite.size.cx, sprite.size.cy, (int)dpi,
+            tm_core_set_metrics(pet_core, sprite.size.cx, sprite.size.cy, core_dpi(),
                                 (uint32_t)frame_interval_us);
         }
         return TRUE;
@@ -5550,7 +5557,7 @@ void secretary_config_changed(void)
     tm_core_set_flags(pet_core, animate ? 1 : 0, use_atlas ? 1 : 0,
                       g_cfg.secretary_roam, g_cfg.secretary_play,
                       g_cfg.secretary_react, g_cfg.secretary_enabled);
-    tm_core_set_metrics(pet_core, sprite.size.cx, sprite.size.cy, (int)dpi,
+    tm_core_set_metrics(pet_core, sprite.size.cx, sprite.size.cy, core_dpi(),
                         (uint32_t)frame_interval_us);
     tm_core_start(pet_core, born, anchor.x, anchor.y);
     tm_core_set_seed(pet_core, (born ^ GetCurrentProcessId() ^ GetCurrentThreadId()) | 1);
@@ -5648,7 +5655,7 @@ static void swap_species_now(const char *form, const void *pack, size_t pack_len
         else if (active_pack && active_clips)
             secretary_motion_open_species_file(active_pack, active_pack_len, active_clips, active_clips_len,
                                                sprite.size.cx, sprite.size.cy);
-        tm_core_set_metrics(pet_core, sprite.size.cx, sprite.size.cy, (int)dpi, (uint32_t)frame_interval_us);
+        tm_core_set_metrics(pet_core, sprite.size.cx, sprite.size.cy, core_dpi(), (uint32_t)frame_interval_us);
         return;
     }
     // Keep the applied pack so a later rebuild re-opens this form, not Nyamo.
@@ -5674,7 +5681,7 @@ static void swap_species_now(const char *form, const void *pack, size_t pack_len
     }
     snprintf(active_form, sizeof(active_form), "%s", form);
     old_size = sprite.size;
-    tm_core_set_metrics(pet_core, sprite.size.cx, sprite.size.cy, (int)dpi, (uint32_t)frame_interval_us);
+    tm_core_set_metrics(pet_core, sprite.size.cx, sprite.size.cy, core_dpi(), (uint32_t)frame_interval_us);
     tm_core_species_info(pet_core, &new_cw, &new_ch, &new_px, &new_py, NULL, NULL);
     if (new_cw > 0 && new_cw != form_canvas) {   // another stage: a cell of its own size, rebuilt around the pack
         form_canvas = new_cw;

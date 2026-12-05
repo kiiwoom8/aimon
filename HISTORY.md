@@ -4676,6 +4676,38 @@ Kim, after the fix above: "capslock fixed, no label on the app".
   after 5 min (the build before hung after 4 min). Kim tested it live: labels on KakaoTalk's chat rows and sidebar icons, and `Ctrl` + a row's label opened the chat.
   Not checked: a scaled DPI-unaware app (this PC is 96 dpi).
 
+### Twenty animation fixes: the brain in step with the drawings (2026-12-06)
+
+Kim: "suggest 20 improvements for aimon animations, then apply those. do it smart". Measured first: `species_sim`
+traces of every shipped form, read by a playback check that learnt two new faults, then fixed in the core (rules in
+docs/ANIMATION.md 5.6).
+
+- **Measured before (1 simulated hour per form, the old build):** besides the drags, the window slid under a standing
+  drawing (Porong 17 px under `turn`, Cogi 24 px under `turn` and 5 px under `look_around`, Nyamo and Dambi 30-36 px
+  in one snap after a drop past the edge); 23-33 sit-and-rise twitches an hour (`sit_down` and `stand_up` within
+  300 ms), 2-4 wakes that fell asleep again, 1-3 false starts (`walk_start` then `walk_stop`); `idle_sit` lasted a
+  median 2-7 refreshes because every wait stood her up; the brain's 32 routines never showed; a tap on a sleeping or
+  lying pet showed nothing; the egg-to-baby evolution never played `egg_hatch`.
+- **The twenty:** routines drawn with the nearest clip and a cool-down; state lengths from the drawn clips; the walk
+  waits for its drawing; a turn on the spot without a walk; no stop inside `walk_start`; seated waits; no pose undone
+  within 1.5 s; seated after a seated gesture, standing after a standing one; a tap drops a waiting gesture and waits a
+  third of a second after a fresh sit; the wake goes on to the get-up; blinks, glances and stirs only at the loop's
+  seam, at per-form rates; taps answered asleep (a stir) and lying awake (up); a held egg wobbles throughout;
+  `egg_hatch` plays in the evolution's out part (`tm_core_evolve_out_ms`); a drop past the edge hops back inside over
+  200 ms (`tm_drop_step`); `wake` -> `get_up` only where the drawings meet, measured from the pack (`sp_wake_clip`);
+  PC pace scaled by size (`secretary.c` `core_dpi`); and the checks: slides and bounces in
+  `tools/aimon_playback_check.py`, a pointer that darts about and rests beside her, a held column and the brain's
+  state in `tools/species_sim.c` traces, the hatch timeline in `check_evolve`.
+- **Tried and dropped:** a seated `wave` for a tap (Dambi's wave starts 15 % wider than her sitting loop: a pop);
+  pacing the walk by the drawn stride (the measured stride was unreliable: overlap 0.2-0.3 between drawings).
+- **Measured after:** every form 0 slides and 0 bounces in the release gate (3 h each) and in four more seeds and the
+  night/hungry/react ambient (48 form-hours); `idle_sit` median 700-1,300 refreshes; pops none new (Nyamo's
+  `wake` -> `get_up` 3.6 % seam is avoided at run time). Tailmon unaffected: `core_sim` (both facings, touch) and
+  `away_sim` pass.
+- **Started again:** a second start of Aimon shows the "already running" note only; it opened the shortcut list too
+  (Kim, the same day: "also remove vim shortcuts list when executing aimon"). The tray menu and the help key still
+  open the list.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4964,6 +4996,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 244 | This commit | 12-05 | Aimon | PC 메모: a notes panel (`aimon_notes.c`: list, check circles, undo, reminder chips with an inline time, growing text pill, optimistic changes from the retrying queue, keyboard use, `secretary_palette`, `SECRETARY_DIALOG_NOTES`, `notes_targets`; `tools/notes_preview.c`) instead of the two-box dialog; `nc_chip_due` / `nc_when` in `aimon_notes_core.h`; `vim_post notes` (`WM_APP_NOTES_OPEN`) opens it for tests | Kim: "on aimon taking note ui is too old on a pc unlike on a mobile" |
 | 245 | This commit | 12-06 | Aimon | KakaoTalk's banner is not a menu (`popupkind.h`, `tools/popup_test.c` in CI); quit steps timed, a 12 s quit deadline, the presence workers joined together against one deadline; audit fixes in `input.c`, `main.c`, `uia.c`, `hint.c`, `config.c`, `snippet.c`, `touchpad.c`; the log is `vim.log` everywhere | Kim: "when i open pc kakao talk, capslock on mouse moving is not working. along with that, investigate vim bugs or problems as many as possible,then apply those on your own. make the module professional and release level production" |
 | 246 | This commit | 12-06 | Aimon | Labels from a window's picture for apps that tell UI Automation next to nothing (`visscan.h`, `vis_scan_window`, `tools/visscan_test.c` in CI): KakaoTalk's lists, tabs and buttons; quitting closes the presence and parcel connections off the UI thread and names the part of `presence` running; `uia_probe hwnd`, `vim_post front 0x<hwnd>`; `bubble_preview.c` stubs | Kim: "capslock fixed, no label on the app" |
+| 247 | This commit | 12-06 | Aimon | Species animation: routines drawn, state lengths from the clips, the walk waits for its drawing, seated waits, no pose undone within 1.5 s, extras at loop seams, taps asleep and lying, the held egg wobbles, `egg_hatch` in the evolution, the drop hops back inside, `wake` seams measured from the pack, PC pace by size; the playback check fails slides and bounces; a second start no longer opens the shortcut list | Kim: "suggest 20 improvements for aimon animations, then apply those. do it smart"; "also remove vim shortcuts list when executing aimon" |
 ## 5. Lessons learned: rules not to break
 
 ### Keyboard hook and input

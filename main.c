@@ -1410,9 +1410,10 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
             return 0;
         break;
     case WM_APP_ALREADY_RUNNING:
+        // Started again: the note alone. It opened the shortcut list too until Kim 2026-12-06 ("remove vim shortcuts
+        // list when executing aimon"); the tray menu's shortcuts item and the help key still open it.
         tray_balloon(TX(T_ALREADY_TITLE),
                      TX(T_ALREADY_TEXT));
-        help_toggle();
         return 0;
     case WM_APP_RELOAD_CONFIG:
         app_reload_config(!(g_self_write &&

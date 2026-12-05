@@ -795,7 +795,8 @@ sync_folder =
 keeps its own (a small phone screen and a large monitor want different sizes). Change it on 아이몬 메뉴 → 설정 → **이 PC**
 or **이 폰** → 아이몬 크기 (five steps; the page opened from that device), in the PC's 크기 menu, or as `[secretary] size` in
 `Aimon.ini`. She grows or shrinks to the new size about her feet with a small bounce under a short white glow (at once
-when animation is off or she is not on screen).
+when animation is off or she is not on screen). Her pace and the length of her walks grow and shrink with her, so her
+paws stay planted at every size (the phone always did this; the PC since 2026-12-06).
 
 **Typing on the phone.** While the on-screen keyboard is up she shrinks toward her feet and fades away (0.2 s), and
 every touch goes through to the app below; when the keyboard goes she comes back with a small bounce (0.36 s). The
