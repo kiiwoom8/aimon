@@ -1,5 +1,6 @@
 // input.c - low-level keyboard hook, mouse mode, movement/scroll, indicator.
 #include "common.h"
+#include "popupkind.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -419,6 +420,7 @@ static DWORD  s_input_tid = 0;
 static BOOL   s_started_ok = FALSE;
 
 static HHOOK s_hook = NULL;
+static BOOL  s_suspended = FALSE;   // suspend_input: no hook on purpose until resume_input
 // Focus and foreground changes, for bare keys (uia_focus_changed).
 static HWINEVENTHOOK s_focus_hooks[2];
 static HWND  s_power_wnd = NULL;
@@ -938,21 +940,36 @@ void mouse_click_at(POINT pt, int button, int count)
 // Menus and flyouts are title-less popups owned by the app's window. The owner
 // test keeps out the taskbar, which lives in explorer.exe above every
 // Explorer window. Tooltips and Chrome's link status bubble are popups too but
-// never take input, so they do not block bare keys.
+// never take input, so they do not block bare keys. An owned popup that is
+// part of the app's window (KakaoTalk's banner, a window that draws its own
+// frame) is not a menu either: popupkind.h has the rules.
+static BOOL window_holds_capture(HWND hwnd)
+{
+    GUITHREADINFO gti;
+    DWORD tid = GetWindowThreadProcessId(hwnd, NULL);
+
+    ZeroMemory(&gti, sizeof(gti));
+    gti.cbSize = sizeof(gti);
+    if (!tid || !GetGUIThreadInfo(tid, &gti) || !gti.hwndCapture)
+        return FALSE;
+    return gti.hwndCapture == hwnd || IsChild(hwnd, gti.hwndCapture);
+}
+
 static BOOL window_is_popup(HWND hwnd)
 {
-    LONG style = GetWindowLongW(hwnd, GWL_STYLE);
-    LONG exstyle = GetWindowLongW(hwnd, GWL_EXSTYLE);
-    WCHAR cls[32];
+    unsigned long style = (unsigned long)GetWindowLongW(hwnd, GWL_STYLE);
+    unsigned long exstyle = (unsigned long)GetWindowLongW(hwnd, GWL_EXSTYLE);
+    int owned;
+    WCHAR cls[64];
 
-    if (!(style & WS_POPUP) || (style & WS_CAPTION) || !GetWindow(hwnd, GW_OWNER))
+    if (!(style & WS_POPUP))
         return FALSE;
-    GetClassNameW(hwnd, cls, 32);
-    if ((exstyle & WS_EX_TRANSPARENT) ||
-        lstrcmpW(cls, L"tooltips_class32") == 0)
-        return FALSE;
-    return lstrcmpW(cls, L"Shell_TrayWnd") != 0 &&
-           lstrcmpW(cls, L"Shell_SecondaryTrayWnd") != 0;
+    owned = GetWindow(hwnd, GW_OWNER) != NULL;
+    if (!GetClassNameW(hwnd, cls, 64))
+        cls[0] = 0;
+    return popup_kind(style, exstyle, owned, cls,
+                      popup_kind_needs_capture(style, exstyle, owned, cls) &&
+                          window_holds_capture(hwnd)) == PK_MENU;
 }
 
 static BOOL window_cloaked(HWND hwnd)
@@ -2213,6 +2230,10 @@ static void hold_key_down(UINT vk, UINT mods)
     if (g_cfg.hold_unfocus <= 0 || !g_cfg.bare_keys || mods != 0 ||
         flag_get(&s_mouse_mode) || s_bare_popup)
         return;
+    // A held key's scroll is running: a second key must not take over its state, or the first key's release
+    // (hold_key_up checks s_hold_vk) would never stop that scroll.
+    if (s_hold_vk && s_hold_scroll)
+        return;
     act = alt_key_action(vk);
     if (act != ACT_SCROLL_DOWN && act != ACT_SCROLL_UP &&
         act != ACT_FAST_DOWN && act != ACT_FAST_UP)
@@ -2382,10 +2403,13 @@ static BOOL alt_resolve(UINT vk, UINT scan, DWORD flags)
     int act;
     BOOL shift;
     BOOL center_tap = s_center_tap;
+    BOOL end_tap = s_end_tap;
 
-    // Any key but a modifier ends a pending tap, as in handle_down.
+    // Any key but a modifier ends a pending tap, as in handle_down (g g, > >, 0 0).
     if (!is_modifier(vk)) {
         s_center_tap = FALSE;
+        s_end_tap = FALSE;
+        s_tabmv_vk = 0;
         tap_defer_cancel();
         unfocus_cancel();
         hold_cancel();
@@ -2421,8 +2445,6 @@ static BOOL alt_resolve(UINT vk, UINT scan, DWORD flags)
         shift = act == ACT_SCROLL_END && (mods & KMOD_SHIFT);
         base = shift ? mods & ~KMOD_SHIFT : mods;
         if (base == KMOD_ALT) {
-            BOOL end_tap = s_end_tap;
-
             s_end_tap = FALSE;
             s_end_shift = FALSE;
             if (alt_action_down(vk, act, shift, end_tap, FALSE) ||
@@ -2439,6 +2461,13 @@ static BOOL alt_resolve(UINT vk, UINT scan, DWORD flags)
             s_alt_consumed = TRUE;
             return TRUE;
         }
+    }
+    // capslock_off: Alt + CapsLock replayed would turn the CapsLock state on, and caps_check leaves it on while
+    // Alt is held. It does nothing, as in handle_down; the Alt counts as used, so its release is not a tap.
+    if (vk == VK_CAPITAL && g_cfg.capslock_off && !vim_idle()) {
+        s_owner[vk] = OWN_SWALLOW;
+        s_alt_consumed = TRUE;
+        return TRUE;
     }
     send_alt_replay(vk, scan, flags);
     // The hook ignores injected keys, so account for the replay here.
@@ -3031,11 +3060,14 @@ static LRESULT CALLBACK kb_proc(int nCode, WPARAM wParam, LPARAM lParam)
         if (!(k->flags & LLKHF_INJECTED))
             shift_tap_watch(k->vkCode, wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN, k->time);
         if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) {
-            UINT vk = k->vkCode;
+            // The key handle_key will act on: Korean's Alt + = arrives as VK_JUNJA and counts as =, so its
+            // autorepeat is not fresh and the pet reacts to the zoom, not to an unknown key.
+            UINT vk = k->vkCode <= 255 && !(k->flags & LLKHF_INJECTED)
+                          ? zoom_layout_vk(k->vkCode, k->scanCode, k->flags, TRUE) : k->vkCode;
             BOOL fresh = vk <= 255 && !s_down[vk];
             BOOL captured = flag_get(&s_capture);
             BOOL locked = flag_get(&s_locked);
-            if (handle_key(vk, TRUE, k->flags, k->scanCode)) {
+            if (handle_key(k->vkCode, TRUE, k->flags, k->scanCode)) {
                 if (fresh && !is_modifier(vk) && (!locked || !flag_get(&s_locked)))
                     react_to_command(vk, captured);
                 return 1;
@@ -3110,6 +3142,18 @@ static void replace_hook(void)
     s_hook = hook;
     s_hook_replace_tick = now;
     s_hook_misses = 0;
+    // Keys released while the hook was gone never reached us: a held move or scroll key kept the pointer or
+    // the page going, its next press counted as an autorepeat and was swallowed, and a withheld Alt stayed
+    // withheld. Everything held is let go (a key still held comes back with its next autorepeat); mouse mode
+    // turned on with a CapsLock tap stays on, one held with CapsLock ends with it.
+    {
+        BOOL keep = flag_get(&s_mouse_mode) && !s_caps_held;
+
+        leave_mouse_mode();
+        reset_key_state();
+        if (keep)
+            enter_mouse_mode();
+    }
     app_log(L"input: keyboard hook was removed by Windows; reinstalled");
 }
 
@@ -3556,6 +3600,7 @@ static void ptr_forget_mouse(void)
 
 static void suspend_input(void)
 {
+    s_suspended = TRUE;
     leave_mouse_mode();
     reset_key_state();
     uninstall_hook();
@@ -3567,10 +3612,16 @@ static void suspend_input(void)
 
 static void resume_input(void)
 {
+    // Waking from sleep lands on the lock screen: stay suspended (no hooks, the user's pointer) until the
+    // unlock, which clears s_session_away and resumes. Resuming here hid the pointer on the lock screen
+    // once the hooks, blind there, saw no mouse for hide_pointer ms.
+    if (input_session_away())
+        return;
+    s_suspended = FALSE;
     reset_key_state();
     uninstall_hook();
     if (!install_hook())
-        app_log(L"input: keyboard hook reinstall failed");
+        app_log(L"input: keyboard hook reinstall failed; trying again at the next key");
     s_ptr_away = FALSE;
     ptr_hook_update();
     ptr_update();
@@ -4794,7 +4845,9 @@ static void indicator_update(void)
         return;
     }
 
-    GetCursorPos(&pt);
+    // Fails while another desktop is in front (UAC, the lock screen): the pill stays where it is.
+    if (!GetCursorPos(&pt))
+        return;
     mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
     dpi = dpi_for_monitor(mon);
     if (dpi == 0)
@@ -5141,8 +5194,13 @@ static void raw_input_check(HRAWINPUT raw)
     }
     s_kb_calls_seen = calls;
     if (!s_hook) {
-        // Suspended on purpose: nothing to replace.
         s_hook_misses = 0;
+        // Suspended on purpose: nothing to replace. Otherwise the install at resume failed, and every key
+        // went to the apps with no hook and nothing to say so: install it now.
+        if (!s_suspended && install_hook()) {
+            reset_key_state();
+            app_log(L"input: keyboard hook installed (the one at resume had failed)");
+        }
         return;
     }
     if (++s_hook_misses < 3)
@@ -5429,16 +5487,16 @@ static DWORD WINAPI input_thread_proc(LPVOID param)
         if (!s_raw_kb_on)
             app_log(L"input: raw input registration failed");
         s_raw_kb_wanted = s_raw_kb_on;
-        if (s_raw_kb_on) {
-            s_raw_fg_hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND,
-                                            EVENT_SYSTEM_FOREGROUND, NULL,
-                                            raw_fg_event, 0, 0,
-                                            WINEVENT_OUTOFCONTEXT);
-            if (!s_raw_fg_hook)
-                app_log(L"input: foreground event hook failed (%lu)", GetLastError());
-            SetTimer(s_power_wnd, RAW_FG_TIMER, RAW_FG_CHECK_MS, NULL);
-            raw_keyboard_follow(GetForegroundWindow());
-        }
+        // The foreground watch also finds an administrator window in front (admin_front_follow), so it runs
+        // even when raw input could not be registered; raw_keyboard_follow registers only when wanted.
+        s_raw_fg_hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND,
+                                        EVENT_SYSTEM_FOREGROUND, NULL,
+                                        raw_fg_event, 0, 0,
+                                        WINEVENT_OUTOFCONTEXT);
+        if (!s_raw_fg_hook)
+            app_log(L"input: foreground event hook failed (%lu)", GetLastError());
+        SetTimer(s_power_wnd, RAW_FG_TIMER, RAW_FG_CHECK_MS, NULL);
+        raw_keyboard_follow(GetForegroundWindow());
         s_raw_touch_on = register_raw_touch(s_power_wnd, TRUE);
         if (!s_raw_touch_on)
             app_log(L"input: raw touch registration failed (%lu)", GetLastError());

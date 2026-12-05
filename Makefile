@@ -22,6 +22,7 @@ $(TARGET): $(OBJS) $(RESOBJ)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 hint.o: labelbox.h
+input.o: popupkind.h
 tray.o update.o zsync.o aimon_net.o: version.h
 
 # update.o carries the commit time: rebuilt every time so a new commit is never stamped with an old one
@@ -115,6 +116,13 @@ check: tools/hint_check.exe
 tools/hint_check.exe: tools/hint_check.c uia.c common.h labelbox.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/hint_check.c -lgdi32 -luser32 -lole32 -loleaut32 -luuid -lcomdlg32
 
+# Console check of popupkind.h, whether an owned window above the foreground counts as an open menu (input.c
+# popup_open): the table, and `tools/popup_test --live [pid]` for a process's popups and the verdict (read-only).
+popup-test: tools/popup_test.exe
+
+tools/popup_test.exe: tools/popup_test.c popupkind.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/popup_test.c -luser32
+
 # Console check of the scheduled shutdown's timing with a fake clock; it never
 # shuts down. Runs on Windows, or under Wine.
 shutdown-test: tools/shutdown_test.exe
@@ -189,4 +197,4 @@ clean:
 	-@del /Q tools\key_probe.exe 2>nul || true
 	-@del /Q tools\tailmon_pose_export.exe tools\tailmon_export_main.o 2>nul || true
 
-.PHONY: all clean probe check icon bubble-preview shutdown-test slots-test aware-test flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
+.PHONY: all clean probe check icon bubble-preview popup-test shutdown-test slots-test aware-test flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export

@@ -222,7 +222,10 @@ static DWORD WINAPI phones_worker(LPVOID param)
         char why[200], *v;
         if (InterlockedCompareExchange(&g_stop, 0, 0)) break;
         if (!wants_phones()) continue;
-        if (w == WAIT_OBJECT_0 && g_run_at && now - (DWORD)g_run_at < HO_GAP_MS) { Sleep(HO_GAP_MS - (now - (DWORD)g_run_at)); }   // a burst of changes: one run
+        if (w == WAIT_OBJECT_0 && g_run_at && now - (DWORD)g_run_at < HO_GAP_MS) {   // a burst of changes: one run
+            DWORD gap = HO_GAP_MS - (now - (DWORD)g_run_at);    // in slices, so a quit is not held up to 5 s
+            while (gap && !InterlockedCompareExchange(&g_stop, 0, 0)) { DWORD s = gap < 50 ? gap : 50; Sleep(s); gap -= s; }
+        }
         if (InterlockedCompareExchange(&g_stop, 0, 0)) break;
         InterlockedExchange(&g_run_at, (LONG)(GetTickCount() | 1));
         v = tailmon_call("whoami", "", HO_SLOT, why, sizeof(why));
@@ -697,15 +700,25 @@ void handoff_start(void)
     sweep_temp();
 }
 
-void handoff_stop(void)
+void handoff_stop_begin(void)
 {
     if (!g_inited) return;
     InterlockedExchange(&g_stop, 1);
-    snap_stop();
     if (g_ev) SetEvent(g_ev);
-    if (g_thread) { WaitForSingleObject(g_thread, 3000); CloseHandle(g_thread); g_thread = NULL; }
-    if (g_ev) { CloseHandle(g_ev); g_ev = NULL; }
+}
+
+int handoff_stop(DWORD until)
+{
+    HANDLE *threads[1] = { &g_thread };
+    static const WCHAR *const names[1] = { L"phones" };
+    int stuck;
+    if (!g_inited) return 0;
+    handoff_stop_begin();
+    snap_stop();
+    stuck = join_threads(threads, names, 1, until, L"handoff");
+    if (!stuck && g_ev) { CloseHandle(g_ev); g_ev = NULL; }
     g_qn = 0;
     g_find_on = FALSE;
     g_inited = FALSE;
+    return stuck;
 }

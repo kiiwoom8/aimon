@@ -1147,10 +1147,9 @@ void parcel_start(void)
     if (g_inbox_ev) g_inbox_thread = CreateThread(NULL, 0, inbox_worker, NULL, 0, NULL);
 }
 
-void parcel_stop(void)
+void parcel_stop_begin(void)
 {
     int i;
-    HANDLE *threads[3];
     if (!g_inited) return;
     InterlockedExchange(&g_stopping, 1);
     if (g_inbox_ev) SetEvent(g_inbox_ev);
@@ -1159,12 +1158,20 @@ void parcel_stop(void)
     for (i = 0; i < PC_HANDLES; ++i)
         if (g_h[i]) { InternetCloseHandle(g_h[i]); g_h[i] = NULL; }   // the workers' calls end here
     LeaveCriticalSection(&g_cs);
+}
+
+int parcel_stop(DWORD until)
+{
+    HANDLE *threads[3];
+    static const WCHAR *const names[3] = { L"inbox", L"devices", L"upload" };
+    int stuck;
+    if (!g_inited) return 0;
+    parcel_stop_begin();
     threads[0] = &g_inbox_thread;
     threads[1] = &g_who_thread;
     threads[2] = &g_send_thread;
-    for (i = 0; i < 3; ++i)
-        if (*threads[i]) { WaitForSingleObject(*threads[i], 3000); CloseHandle(*threads[i]); *threads[i] = NULL; }
-    if (g_inbox_ev) { CloseHandle(g_inbox_ev); g_inbox_ev = NULL; }
+    stuck = join_threads(threads, names, 3, until, L"parcel");
+    if (!stuck && g_inbox_ev) { CloseHandle(g_inbox_ev); g_inbox_ev = NULL; }
     if (g_bag || g_end) secretary_parcel(0);
     g_bag = FALSE;
     g_end = 0;
@@ -1172,6 +1179,7 @@ void parcel_stop(void)
     g_card.on = FALSE;
     g_busy = FALSE;
     if (g_main_wnd) KillTimer(g_main_wnd, PARCEL_TIMER);
-    DeleteCriticalSection(&g_cs);
+    if (!stuck) DeleteCriticalSection(&g_cs);
     g_inited = FALSE;
+    return stuck;
 }

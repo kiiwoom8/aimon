@@ -350,6 +350,17 @@ void tray_init(HWND main_wnd)
     tray_add();
 }
 
+// Any thread (main.c's quit deadline): only the icon, which a process ended from outside leaves behind until
+// the pointer passes over it.
+void tray_remove_icon(void)
+{
+    if (g_icon_added && g_tray_wnd) {
+        NOTIFYICONDATAW nid;
+        nid_init(&nid, 0);
+        Shell_NotifyIconW(NIM_DELETE, &nid);
+    }
+}
+
 void tray_shutdown(void)
 {
     int i;

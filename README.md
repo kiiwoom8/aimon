@@ -133,7 +133,10 @@ box, a document, a terminal, an autocomplete field with its suggestions open)
 those letters type as usual and the keys need Alt as before. A focused link,
 button, checkbox, dropdown or list counts as outside a text field; tooltips,
 Chrome's link preview bubble and Chrome's panels (downloads, extensions,
-permission prompts) do not count as an open menu, while Chrome's menus do. vim
+permission prompts) do not count as an open menu, while Chrome's menus do; nor
+do the windows an app keeps above its own (KakaoTalk's banner, its self-framed
+chat windows): an owned window counts as a menu when it is topmost, does not
+take the focus, is a tool window or holds the mouse. vim
 mouse asks UI Automation where the focus is after every focus change; while it
 is not sure (right after a click, in a game or a remote desktop, with a menu
 open) the letters type as usual. A shortcut that reaches the app (`Ctrl+Shift+M`
@@ -1080,12 +1083,13 @@ ones:
   (`g`: tap twice for the top, with Shift for the bottom), `key_center`
   (`0`: tap twice for the middle of the screen, with Alt anywhere; `none` = off), `key_hints`,
   `key_exit`, `key_help`, `key_zoom_in` / `key_zoom_out` (`=` / `-`: pinch
-  zoom with Alt anywhere, alone in mouse mode; `none` = off) remaps
+  zoom with Alt anywhere, alone in mouse mode; `none` = off; `OemPlus` /
+  `OemMinus` name those two keys the same on every keyboard layout) remaps
 - `hide_pointer` (0-60000 ms, default 2000: outside mouse mode the pointer is
   hidden; the real mouse shows it, and it hides again this long after the
   mouse was last used; never while `Alt+t` has the touchpad on. 0 = never
   hidden)
-- `indicator`, `log` (1 = write `Aimon.log`; 2 = also write, for every hint
+- `indicator`, `log` (1 = write `vim.log`; 2 = also write, for every hint
   open, each element of the active window with where it is and whether it
   got a label or why not, stamp each line to the millisecond, and turn the
   early scan off)
@@ -1227,7 +1231,7 @@ user's store.
   is already starting, or it already did so 3 times in a row for runs shorter
   than 10 minutes. To stop Aimon, quit it (tray menu or `Ctrl+Alt+Q`): then
   nothing starts it again. Whenever a run ends without quitting, the next start
-  says so in a balloon and in `Aimon.log`, whatever `log` is: "ended last time"
+  says so in a balloon and in `vim.log`, whatever `log` is: "ended last time"
   for an end from outside, with the guard's line (the exit code: 1 for End task,
   0xFFFFFFFF PowerShell's Stop-Process, 0xCFFFFFFF closed as hung, 0xC00000FD a
   stack overflow, or "hung ..., ended" when the guard ended it), "crashed last time"
@@ -1249,7 +1253,7 @@ user's store.
   it reloads immediately. Use `none` to unbind a hotkey.
 - **`Alt+=` / `Alt+-` do nothing, or the app's own `Alt+=` is gone.** The
   pinch is injected touch input: a window running as administrator refuses
-  it (as with clicks, below), Windows 7 has none (`Aimon.log` says so), and an
+  it (as with clicks, below), Windows 7 has none (`vim.log` says so), and an
   app that takes no touch gestures and ignores `Ctrl` + wheel does not zoom.
   Excel's AutoSum (`Alt+=`) and other apps' `Alt+=` / `Alt+-` no longer reach
   them, nor does the Korean input's full-width toggle (전자/반자, `Alt+=`);
@@ -1280,17 +1284,17 @@ user's store.
   After clicking with the mouse, wait a moment before opening the hints, or
   press the hint hotkey again to relabel. If labels land in the wrong place
   right after scrolling, set `scan_flush = 0` and tell us (with `log = 1`,
-  `Aimon.log` says how each wait ended and whether it ended ahead of the
+  `vim.log` says how each wait ended and whether it ended ahead of the
   hotkey).
 - **Only the browser's tabs and toolbar have labels while a page loads.**
   A page still loading has nothing in its accessibility tree until its
   first content arrives. vim mouse sees that ("Page loading" in the status
   bar), waits for the content and labels it as soon as the browser reports
-  it (`scan_loading`). With `log = 1`, `Aimon.log` says when the page was seen
+  it (`scan_loading`). With `log = 1`, `vim.log` says when the page was seen
   loading, when its content was reported and whether the labels were made
   afresh; a label key typed before then keeps the labels as they are.
 - **A menu or nav bar that appears while the hints are open gets its labels
-  late, or none.** With `log = 1`, `Aimon.log` says "N new labels M ms after
+  late, or none.** With `log = 1`, `vim.log` says "N new labels M ms after
   the page reported them" for each such change (`scan_watch`; about 30 to
   50 ms on a simple page; a part that slides in by a CSS animation is
   reported when the animation ends, with `scan_flush`). No line means the
@@ -1301,7 +1305,7 @@ user's store.
   windows already used up the free ones, press the hint hotkey again to
   relabel everything.
 - **The hints take long to appear in a browser right after scrolling.** With
-  `log = 1`, `Aimon.log` says how long each wait for the page took and how it
+  `log = 1`, `vim.log` says how long each wait for the page took and how it
   ended: "stopped" or "asked" is the browser answering (a few dozen
   milliseconds after a scroll with Windows' animation effects off, up to
   about a third of a second with them on, usually before the hotkey;
@@ -1311,7 +1315,7 @@ user's store.
   is the search itself, which runs in the browser: a long, busy page takes
   longer. Send those lines with a report.
 - **A panel, menu or page element gets no label.** Set `log = 2`, open the
-  hints where the label is missing, press `Esc`, and look in `Aimon.log` for
+  hints where the label is missing, press `Esc`, and look in `vim.log` for
   the lines starting with `scan:`. Each element of the active window is
   listed with its position, size and name, and either `kept` or why it was
   left out: `offscreen (UI Automation)` or `disabled (UI Automation)` (the
@@ -1342,25 +1346,25 @@ user's store.
   `j k l f`, for example). Click into a text field to type them, or set
   `bare_keys = 0`.
 - **A letter types instead of scrolling outside a text field.** With
-  `log = 1`, `Aimon.log` says why on the first such key ("bare keys: off, popup
+  `log = 1`, `vim.log` says why on the first such key ("bare keys: off, popup
   ... is open" or "bare keys: off, focus text field in ..." with the window
   class and any caret).
 - **A letter scrolls or goes back instead of typing.** vim mouse did not
-  recognise that text field. With `log = 1`, `Aimon.log` shows what it decided
+  recognise that text field. With `log = 1`, `vim.log` shows what it decided
   after each focus change ("focus: text field" or "focus: no text field").
   `bare_keys = 0` turns the Alt-less keys off.
 - **`Esc` takes me out of a text field I wanted to keep typing in.** In a
   browser `Esc` moves the focus to the page, in other programs it clears the
   window's focus (`esc_unfocus`); click the field to type again, or set
-  `esc_unfocus = 1` (browsers only) or 0. With `log = 1`, `Aimon.log` says
+  `esc_unfocus = 1` (browsers only) or 0. With `log = 1`, `vim.log` says
   what each `Esc` did ("esc: focus to the page", or "esc: the focus stays"
   and why).
 - **Holding `j` or `k` in a search box leaves it.** That is `hold_unfocus`
   (300 ms): type a held letter quicker, raise `hold_unfocus`, or set it to 0.
-  With `log = 1`, `Aimon.log` says "hold: focus to the page" for each one.
+  With `log = 1`, `vim.log` says "hold: focus to the page" for each one.
 - **`Alt + j` or the hints take me out of a text field.** That is
   `alt_unfocus`: click the field to type again, or set `alt_unfocus = 0`.
-  With `log = 1`, `Aimon.log` says "alt: focus to the page" or "hint: focus
+  With `log = 1`, `vim.log` says "alt: focus to the page" or "hint: focus
   to the page", or "the focus stays" and why.
 - **A text shortcut types nothing.** Its first letter may be an Alt key of vim
   mouse (`f h j k l u d g` by default); the editor warns about this when you
@@ -1378,11 +1382,11 @@ user's store.
   the touchpad back on. If Windows shut down while it was off, it stays off
   (like the Settings toggle): start vim mouse and pause or quit it, press the
   laptop's touchpad key, or turn it on in Settings, Bluetooth & devices, Touchpad. With an administrator
-  window in front, Windows drops the shortcut; `Aimon.log` says so with
+  window in front, Windows drops the shortcut; `vim.log` says so with
   `log = 1`, and the next pause or resume tries again.
 - **The touchpad works after waking from sleep.** vim mouse switches it on
   and off again two seconds after the wake, or after you unlock if the lock
-  screen came up first; `Aimon.log` has a "touchpad: after a wake" line. If it
+  screen came up first; `vim.log` has a "touchpad: after a wake" line. If it
   still works, pause and resume vim mouse (`Alt+p p` twice).
 - **A hover menu closes after a hint click.** The pointer goes back to where
   it was after the click, so a menu that stays open only while the pointer
@@ -1392,19 +1396,19 @@ user's store.
   `capslock_off = 0`, then `Shift+CapsLock` turns the real CapsLock on and
   off. If Windows is set to turn Caps Lock off with the Shift key (Settings,
   Time & language, Typing, Advanced keyboard settings, Input language hot
-  keys), vim mouse cannot turn it off; `Aimon.log` says so with `log = 1`.
+  keys), vim mouse cannot turn it off; `vim.log` says so with `log = 1`.
 - **The computer did not shut down at the scheduled time.** It was asleep
   then (a balloon says "Shutdown skipped"), vim mouse was quit or updated in
   between (a shutdown chosen in the private PC settings is not saved), or an app with
   unsaved work asked to save it: answer it, or set `shutdown_force = 1`. With
-  `log = 1`, `Aimon.log` has a "shutdown:" line for each step.
+  `log = 1`, `vim.log` has a "shutdown:" line for each step.
 - **Start automatically at login.** On by default since 2026-12-03: `Aimon.exe` writes the value `vim mouse` under
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` at start unless you turned it off, either with
   **Windows 시작 시 자동 실행** (아이몬 메뉴 → 설정 → 이 PC, or the PC's menu in 내 기기; off is remembered as
   `StartupOff = 1` under `HKCU\Software\vim mouse`) or in Task Manager / Settings → Apps → Startup (Windows keeps
   that switch itself; Aimon respects it, and turning it on in Aimon clears it). A copy named other than `Aimon.exe`
   (a test build) never registers itself.
-- **Something is wrong.** Set `log = 1` in `Aimon.ini` and read `Aimon.log` in the
+- **Something is wrong.** Set `log = 1` in `Aimon.ini` and read `vim.log` in the
   same folder as the settings file.
 
 ## Building

@@ -91,13 +91,16 @@ static void warn_add(int line, const WCHAR *fmt, ...)
     full[559] = 0;
 
     len = wcslen(g_warnings);
-    room = sizeof(g_warnings) / sizeof(g_warnings[0]) - len - 1;
-    if (room <= 1)
-        return;
     if (len > 0) {
+        // The newline replaces the old terminator, so a new one must follow it.
+        if (len + 2 >= sizeof(g_warnings) / sizeof(g_warnings[0]))
+            return;
         g_warnings[len++] = L'\n';
-        room--;
+        g_warnings[len] = 0;
     }
+    room = sizeof(g_warnings) / sizeof(g_warnings[0]) - len - 1;
+    if (room == 0)
+        return;
     wcsncat(g_warnings, full, room);
 }
 
@@ -262,7 +265,11 @@ static const struct {
     { L"Down",       VK_DOWN },
     { L"ScrollLock", VK_SCROLL },
     { L"Pause",      VK_PAUSE },
-    { L"Apps",       VK_APPS }
+    { L"Apps",       VK_APPS },
+    // Fixed names for a file shared between layouts: "=" and "-" go through the layout (German '=' is
+    // Shift+0). Read only; format_key still writes = and -.
+    { L"OemPlus",    VK_OEM_PLUS },
+    { L"OemMinus",   VK_OEM_MINUS }
 };
 
 static const struct {
@@ -462,6 +469,9 @@ void format_key(UINT vk, WCHAR *buf, int cch)
         return;
     }
     for (i = 0; i < sizeof(g_named_keys) / sizeof(g_named_keys[0]); i++) {
+        // OemPlus and OemMinus are read, never shown: the tray, help and settings say = and - as typed.
+        if (vk == VK_OEM_PLUS || vk == VK_OEM_MINUS)
+            break;
         if (vk == g_named_keys[i].vk) {
             _snwprintf(buf, (size_t)cch, L"%ls", g_named_keys[i].name);
             buf[cch - 1] = 0;
@@ -1469,11 +1479,12 @@ BOOL shortcut_abbr_valid(const WCHAR *s)
 }
 
 // "\n" -> newline, "\t" -> tab, "\s" -> space, "\\" -> backslash.
-static void sc_unescape(const WCHAR *src, WCHAR *dst, size_t cch)
+// Returns the full unescaped length, which exceeds cch - 1 when dst was cut.
+static size_t sc_unescape(const WCHAR *src, WCHAR *dst, size_t cch)
 {
-    size_t n = 0;
+    size_t n = 0, total = 0;
 
-    for (; *src && n + 1 < cch; src++) {
+    for (; *src; src++) {
         WCHAR ch = *src;
         if (ch == L'\\' && src[1]) {
             src++;
@@ -1484,9 +1495,12 @@ static void sc_unescape(const WCHAR *src, WCHAR *dst, size_t cch)
             default:   ch = *src;  break;
             }
         }
-        dst[n++] = ch;
+        total++;
+        if (n + 1 < cch)
+            dst[n++] = ch;
     }
     dst[n] = 0;
+    return total;
 }
 
 static void process_shortcut(int line, const WCHAR *key, const WCHAR *val)
@@ -1510,10 +1524,10 @@ static void process_shortcut(int line, const WCHAR *key, const WCHAR *val)
         warn_add(line, L"more than %d shortcuts", SHORTCUT_MAX);
         return;
     }
-    if (wcslen(val) > SHORTCUT_TEXT_MAX)
+    // Measured after unescaping: "\n" in the file is one character of text.
+    if (sc_unescape(val, text, sizeof(text) / sizeof(text[0])) > SHORTCUT_TEXT_MAX)
         warn_add(line, L"shortcut \"%ls\" is longer than %d characters",
                  key, SHORTCUT_TEXT_MAX);
-    sc_unescape(val, text, sizeof(text) / sizeof(text[0]));
     sc = &g_sc_new[g_sc_new_count];
     sc->text = _wcsdup(text);
     if (sc->text == NULL)
@@ -3149,7 +3163,8 @@ BOOL config_load(Config *c, BOOL *created)
         return FALSE;
     if (created != NULL)
         *created = FALSE;
-    g_warnings[0] = 0;
+    // Clear it all so a stale tail of the previous load can never survive.
+    ZeroMemory(g_warnings, sizeof(g_warnings));
     config_set_defaults(c);
     sc_free(g_sc_new, &g_sc_new_count);
     path = config_path();

@@ -67,6 +67,13 @@ jobs:
           gcc -Wall -Wextra -Werror -O1 -std=gnu11 -I. -o notes_core_test tools/notes_core_test.c
           ./notes_core_test
 
+      # Whether an owned window above the foreground counts as an open menu (popupkind.h, input.c popup_open):
+      # KakaoTalk's banner and self-framed windows must not, menus of every toolkit must (tools/popup_test.c).
+      - name: Popup rules test
+        run: |
+          gcc -Wall -Wextra -Werror -O1 -std=gnu11 -I. -o popup_test tools/popup_test.c
+          ./popup_test
+
       # Every shipped pack (assets/species/packs.list) in species mode (docs/SPECIES.md 8): 3 simulated hours with holds
       # and taps, every clip played in order, no pose pops, every hub reached (tools/species_sim.c, the zlib pack).
       - name: Species brain test

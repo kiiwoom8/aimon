@@ -1036,7 +1036,6 @@ BOOL update_take_new_name(void)
     }
     carry_over(dir, L"vim.ini", L"Aimon.ini");
     carry_over(dir, L"vim.run", L"Aimon.run");
-    carry_over(dir, L"vim.log", L"Aimon.log");
     if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_APPDATA, NULL, SHGFP_TYPE_CURRENT, appdata))) {
         _snwprintf(adir, MAX_PATH * 2, L"%ls\\" APP_NAME L"\\", appdata);
         adir[MAX_PATH * 2 - 1] = 0;

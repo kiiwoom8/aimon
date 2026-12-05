@@ -2343,6 +2343,9 @@ static LRESULT CALLBACK hint_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         return 0;
     case WM_DISPLAYCHANGE:
+        // The cached rect may match a monitor that went away and came back,
+        // so the next show must move and size the window again.
+        g_last_show_valid = FALSE;
         if (g_open) hint_close();
         return 0;
     case WM_MOUSEACTIVATE:
@@ -2627,6 +2630,10 @@ static void CALLBACK scroll_event_proc(HWINEVENTHOOK hook, DWORD event,
         settle_step(TRUE);
         return;
     }
+    // A classic window scrolled in front: what was scanned ahead of it is
+    // stale, though no Chromium wait is involved.
+    if (root == GetAncestor(GetForegroundWindow(), GA_ROOT))
+        ahead_forget();
     if (root != settle_root()) return;
     // The page moved (a mouse wheel, a key, its own script): what was
     // scanned ahead is old; settle_done starts a new one once it is in.
@@ -3809,7 +3816,8 @@ static void finalize_scan(void)
             } else {
                 g_scan_wait_first = TRUE;
                 SetTimer(g_hint_wnd, TIMER_SCAN_ID,
-                         scan_hard_limit() - elapsed, NULL);
+                         elapsed < scan_hard_limit() ?
+                             scan_hard_limit() - elapsed : 1, NULL);
             }
             // A content report already in starts the retry at once.
             SetTimer(g_hint_wnd, TIMER_REFRESH_ID,
@@ -3890,7 +3898,7 @@ static void element_append(int ch, UINT mods)
 {
     int idx;
 
-    if (g_prefix_len >= (int)sizeof(g_prefix) - 2) {
+    if (g_prefix_len >= (int)(sizeof(g_prefix) / sizeof(g_prefix[0])) - 2) {
         flash_invalid();
         return;
     }
@@ -4234,6 +4242,14 @@ void hint_open(void)
     // While the keyboard is locked no key could reach the overlay, not even
     // Esc, so the tray item must not open one.
     if (g_open) return;
+    // A click still held back for modifiers belongs to the old session: it
+    // would land at the old point in this one, and sending it now would click
+    // with the modifier down. It is dropped, not flushed. Its alt_unfocus
+    // pairing needs no release: this press has replaced the old one.
+    if (g_act_pending) {
+        g_act_pending = FALSE;
+        KillTimer(g_hint_wnd, TIMER_ACT_ID);
+    }
     // Hints that do not open are done at once for alt_unfocus.
     if (input_is_locked()) {
         uia_focus_leave_hint_done(0);

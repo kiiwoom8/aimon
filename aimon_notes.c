@@ -346,16 +346,28 @@ void notes_start(void)
     if (g_ev) g_thread = CreateThread(NULL, 0, notes_worker, NULL, 0, NULL);
 }
 
-void notes_stop(void)
+void notes_stop_begin(void)
 {
     if (!g_inited) return;
     InterlockedExchange(&g_stop, 1);
     if (g_ev) SetEvent(g_ev);
-    if (g_thread) { WaitForSingleObject(g_thread, 3000); CloseHandle(g_thread); g_thread = NULL; }
+}
+
+int notes_stop(DWORD until)
+{
+    HANDLE *threads[1] = { &g_thread };
+    static const WCHAR *const names[1] = { L"notes" };
+    int stuck;
+    if (!g_inited) return 0;
+    notes_stop_begin();
+    stuck = join_threads(threads, names, 1, until, L"notes");
     panel_destroy();
-    if (g_ev) { CloseHandle(g_ev); g_ev = NULL; }
-    DeleteCriticalSection(&g_cs);
+    if (!stuck) {
+        if (g_ev) { CloseHandle(g_ev); g_ev = NULL; }
+        DeleteCriticalSection(&g_cs);
+    }
     g_inited = FALSE;
+    return stuck;
 }
 
 void notes_wake(void)

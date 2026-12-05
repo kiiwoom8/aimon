@@ -3828,6 +3828,7 @@ static void scan_window_finish(ScanJob *job, ScanTask *win, BOOL cancelled)
         if (!win->cancelled && !win->partial &&
             win->elapsed_ms > SLOW_SCAN_MS &&
             win->answered <= SLOW_SCAN_TARGETS &&
+            !lazy_tree_window(win->hwnd) &&
             (!job->keep_going || job->keep_going(job->keep_user)))
             slow_check(win->hwnd, win->pid, TRUE);
     }
@@ -5306,7 +5307,7 @@ static BOOL flush_at(UiaEngine *engine, POINT pt)
 // IAccessible as far as this file calls it (defined with msaa_state).
 typedef struct IAccessibleMsaa IAccessibleMsaa;
 static IAccessibleMsaa *msaa_object(HWND hwnd, LONG objid, UINT timeout_ms);
-static HRESULT msaa_hit(IAccessibleMsaa *acc, POINT pt);
+static HRESULT msaa_hit(HWND hwnd, IAccessibleMsaa *acc, POINT pt);
 static void msaa_release(IAccessibleMsaa *acc);
 
 // One hit test of a watched page (uia_flush_page), at the middle of its
@@ -5333,7 +5334,7 @@ static void page_flush(HWND page, IAccessibleMsaa **acc)
         return;
     pt.x = r.left + (r.right - r.left) / 2;
     pt.y = r.top + (r.bottom - r.top) / 2;
-    if (FAILED(msaa_hit(*acc, pt))) {
+    if (FAILED(msaa_hit(page, *acc, pt))) {
         msaa_release(*acc);
         *acc = NULL;
     }
@@ -6454,6 +6455,8 @@ typedef struct {
     LONG  seq;
     POINT pt;
     BOOL  top;      // the top (g g); otherwise the bottom (Shift + g)
+    DWORD queued;   // GetTickCount() when the caller queued it
+    DWORD timeout;  // how long the caller waits; later the answer is unwanted
 } ScrollEndRequest;
 
 static HANDLE g_se_thread;
@@ -6472,7 +6475,8 @@ static BOOL g_se_answer;
 // Scrolls the area at pt to the top or the bottom, chaining up like a wheel
 // does: an element already at that end passes the ask to its parent. TRUE
 // when a vertically scrollable element was found at all (all at that end).
-static BOOL scroll_end_at(IUIAutomation *automation, POINT pt, BOOL top)
+static BOOL scroll_end_at(IUIAutomation *automation, POINT pt, BOOL top,
+                          DWORD queued, DWORD timeout)
 {
     IUIAutomationElement *el = NULL;
     IUIAutomationTreeWalker *walker = NULL;
@@ -6520,6 +6524,14 @@ static BOOL scroll_end_at(IUIAutomation *automation, POINT pt, BOOL top)
                 else
                     there = top ? pct <= UIA_SCROLL_END_ABOVE
                                 : pct >= UIA_SCROLL_END_BELOW;
+                // The caller gave up on this request: scrolling a pane now,
+                // at a pointer position that is old, would surprise the user.
+                if (!there && (DWORD)(GetTickCount() - queued) > timeout) {
+                    sp->lpVtbl->Release(sp);
+                    el->lpVtbl->Release(el);
+                    walker->lpVtbl->Release(walker);
+                    return FALSE;
+                }
                 if (!there) {
                     hr = sp->lpVtbl->SetScrollPercent(
                         sp, SCROLL_PERCENT_UNCHANGED, top ? 0.0 : 100.0);
@@ -6598,8 +6610,11 @@ static DWORD WINAPI scroll_end_worker(void *arg)
             ready = uia_engine_init(&engine, FALSE);
             last_engine_try = now;
         }
-        if (ready)
-            answered = scroll_end_at(engine.automation, req.pt, req.top);
+        // A request older than its caller's wait is dead: the caller already
+        // fell back to the wheel jump, so scrolling now would double it.
+        if (ready && (DWORD)(GetTickCount() - req.queued) <= req.timeout)
+            answered = scroll_end_at(engine.automation, req.pt, req.top,
+                                     req.queued, req.timeout);
 
         EnterCriticalSection(&g_se_cs);
         g_se_answer_seq = req.seq;
@@ -6687,6 +6702,8 @@ BOOL uia_scroll_end(POINT pt, BOOL top, DWORD timeout_ms)
     g_se_req.pt = pt;
     g_se_req.top = top;
     g_se_req.seq = seq;
+    g_se_req.queued = GetTickCount();
+    g_se_req.timeout = timeout_ms;
     g_se_req.set = TRUE;
     LeaveCriticalSection(&g_se_cs);
     SetEvent(g_se_wake);
@@ -6889,6 +6906,7 @@ static BOOL text_window(HWND focus)
 // worker only). While it is in front with no focus window, nothing takes
 // typing, so the keys without Alt are ours (focus_classify).
 static HWND g_lv_blank;
+static DWORD g_lv_blank_pid;       // the process of g_lv_blank when blanked
 
 static LONG cached_long_property(IUIAutomationElement *el, int property_id)
 {
@@ -7045,11 +7063,14 @@ static IAccessibleMsaa *msaa_object(HWND hwnd, LONG objid, UINT timeout_ms)
     return acc;
 }
 
-static HRESULT msaa_hit(IAccessibleMsaa *acc, POINT pt)
+static HRESULT msaa_hit(HWND hwnd, IAccessibleMsaa *acc, POINT pt)
 {
     VARIANT hit;
     HRESULT hr;
 
+    // The accHitTest call below has no timeout: not into a hung app.
+    if (IsHungAppWindow(GetAncestor(hwnd, GA_ROOT)))
+        return E_FAIL;
     VariantInit(&hit);
     hr = acc->lpVtbl->accHitTest(acc, pt.x, pt.y, &hit);
     VariantClear(&hit);
@@ -7064,10 +7085,14 @@ static void msaa_release(IAccessibleMsaa *acc)
 // The MSAA state of hwnd's object objid (msaa_object).
 static BOOL msaa_state(HWND hwnd, LONG objid, UINT timeout_ms, LONG *out)
 {
-    IAccessibleMsaa *acc = msaa_object(hwnd, objid, timeout_ms);
+    IAccessibleMsaa *acc;
     VARIANT self, state;
     BOOL ok = FALSE;
 
+    // get_accState below has no timeout: not into a hung app.
+    if (!hwnd || IsHungAppWindow(GetAncestor(hwnd, GA_ROOT)))
+        return FALSE;
+    acc = msaa_object(hwnd, objid, timeout_ms);
     if (!acc)
         return FALSE;
     VariantInit(&self);
@@ -7302,7 +7327,10 @@ static int focus_classify(IUIAutomation *automation,
     if (!focus_window(&focus, &gti, &pid))
         return FOCUS_UNKNOWN;
     *out = focus;
+    // A destroyed window's handle can be reused: the blank holds only while
+    // it is still a window of the process that was blanked.
     if (g_lv_blank && !gti.hwndFocus && focus == g_lv_blank &&
+        IsWindow(g_lv_blank) && pid == g_lv_blank_pid &&
         !(gti.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE |
                        GUI_SYSTEMMENUMODE)))
         return FOCUS_OTHER;
@@ -7493,17 +7521,15 @@ static BOOL browser_process(DWORD pid)
         L"floorp.exe", L"zen.exe", L"ego.exe", NULL
     };
     static QueryImageNameFn query;
-    static DWORD last_pid;
-    static BOOL last_answer;
     WCHAR path[MAX_PATH];
     DWORD len = MAX_PATH;
     const WCHAR *base;
     HANDLE proc;
-    BOOL ok;
+    BOOL ok, answer = FALSE;
     int i;
 
-    if (pid == last_pid && pid)
-        return last_answer;
+    // No cache by pid: Windows reuses pids, and a stale answer would give a
+    // non-browser the browser's Esc rule. The lookup is cheap.
     if (!query)
         query = (QueryImageNameFn)(PVOID)GetProcAddress(
             GetModuleHandleW(L"kernel32.dll"), "QueryFullProcessImageNameW");
@@ -7518,12 +7544,10 @@ static BOOL browser_process(DWORD pid)
         return FALSE;
     base = wcsrchr(path, L'\\');
     base = base ? base + 1 : path;
-    last_pid = pid;
-    last_answer = FALSE;
     for (i = 0; names[i]; ++i)
         if (_wcsicmp(base, names[i]) == 0)
-            last_answer = TRUE;
-    return last_answer;
+            answer = TRUE;
+    return answer;
 }
 
 static BOOL leave_cache_ready(IUIAutomation *automation, LeaveState *lv)
@@ -7742,7 +7766,13 @@ static BOOL leave_blank(HWND focus)
     DWORD tid = GetWindowThreadProcessId(focus, NULL);
     BOOL ok;
 
-    if (!tid || tid == me || !AttachThreadInput(me, tid, TRUE))
+    // SetFocus(NULL) sends WM_KILLFOCUS to the target's thread with no
+    // timeout; against a hung app it would block this worker while attached.
+    if (!tid || tid == me || IsHungAppWindow(GetAncestor(focus, GA_ROOT))) {
+        SetLastError(ERROR_TIMEOUT);
+        return FALSE;
+    }
+    if (!AttachThreadInput(me, tid, TRUE))
         return FALSE;
     SetFocus(NULL);
     ok = GetFocus() == NULL;
@@ -7903,6 +7933,9 @@ static BOOL leave_act(IUIAutomation *automation, LeaveState *lv)
         DWORD err = ok ? 0 : GetLastError();
 
         g_lv_blank = ok ? GetAncestor(focus, GA_ROOT) : NULL;
+        g_lv_blank_pid = 0;
+        if (g_lv_blank)
+            GetWindowThreadProcessId(g_lv_blank, &g_lv_blank_pid);
         if (g_cfg.log) {
             if (ok)
                 app_log(L"%ls: focus cleared, no text field takes typing",

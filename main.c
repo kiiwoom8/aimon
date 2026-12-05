@@ -156,6 +156,27 @@ static void log_always(const WCHAR *fmt, ...)
     LeaveCriticalSection(&g_log_cs);
 }
 
+int join_threads(HANDLE *const *threads, const WCHAR *const *names, int n, DWORD until, const WCHAR *who)
+{
+    HANDLE live[MAXIMUM_WAIT_OBJECTS];
+    DWORD  now = GetTickCount();
+    int    i, k = 0, stuck = 0;
+
+    for (i = 0; i < n && k < MAXIMUM_WAIT_OBJECTS; ++i)
+        if (*threads[i]) live[k++] = *threads[i];
+    if (k) WaitForMultipleObjects((DWORD)k, live, TRUE, (LONG)(until - now) > 0 ? until - now : 0);
+    for (i = 0; i < n; ++i) {
+        if (!*threads[i]) continue;
+        if (WaitForSingleObject(*threads[i], 0) != WAIT_OBJECT_0) {
+            log_always(L"%ls: its %ls thread did not end on the stop; left to end with the process", who, names[i]);
+            ++stuck;
+        }
+        CloseHandle(*threads[i]);
+        *threads[i] = NULL;
+    }
+    return stuck;
+}
+
 // ---------------------------------------------------------------------------
 // Leaving the job of the program that started us
 //
@@ -467,7 +488,7 @@ static void run_record_start(void)
             } else if (apart <= 30 && run_value(old, "crash=", crash, 200)) {
                 log_always(L"main: the last run (since %hs) crashed: %hs",
                            since, crash);
-                _snwprintf(text, 255, L"%hs. The line is in Aimon.log, next "
+                _snwprintf(text, 255, L"%hs. The line is in vim.log, next "
                            L"to the settings file.", crash);
                 text[255] = L'\0';
                 tray_balloon(L"Aimon crashed last time", text);
@@ -1178,6 +1199,15 @@ void app_reload_config(BOOL notify)
         return;
     }
 
+    // The open hints read the alphabet, the grid and refresh settings and the label colours on every key and
+    // paint; a change to any of them under them gave blank or wrong labels and keys that matched nothing. They
+    // close first then (a settings sync that changed none of them leaves them open).
+    if (hint_is_open() &&
+        (lstrcmpW(tmp.alphabet, g_cfg.alphabet) != 0 || lstrcmpW(tmp.subgrid_keys, g_cfg.subgrid_keys) != 0 ||
+         tmp.subgrid != g_cfg.subgrid || tmp.cell_size != g_cfg.cell_size || tmp.font_size != g_cfg.font_size ||
+         tmp.key_grid != g_cfg.key_grid || tmp.scan_refresh != g_cfg.scan_refresh ||
+         tmp.keep_labels != g_cfg.keep_labels || tmp.hint_mode != g_cfg.hint_mode))
+        hint_close();
     g_cfg = tmp;
     sticky_keys_off();
     snippet_editor_refresh();
@@ -1207,6 +1237,50 @@ void app_quit(void)
     else
         PostQuitMessage(0);
 }
+
+// Quitting (WM_DESTROY) stops every module in turn, each with waits of its own (threads joined for up to 2-5 s,
+// a recording finished for up to 15 s). A quit once kept the main window from taking messages past the guard's
+// 60 s, and the guard ended a run that was quitting as hung and started it again (vim.log 2026-12-05 05:43 and
+// 2026-12-06 00:08: "main: quitting", then nothing, then "hung ... ended" 63 s later). Each step's name is kept
+// in g_quit_step; one slower than QUIT_SLOW_MS gets a vim.log line whatever log says, and a quit still running
+// QUIT_DEADLINE_MS after it began (RECORD_FINISH_MS more while a recording is being finished) is ended from a
+// thread of its own: the cursors back, the touchpad on when we had turned it off (unless the touchpad step is
+// the stuck one), the tray icon removed and the run record deleted, so the guard neither reports a hang nor
+// starts her again. TerminateProcess, not ExitProcess: the stuck thread may hold the loader lock.
+#define QUIT_SLOW_MS       1500
+#define QUIT_DEADLINE_MS   12000
+#define RECORD_FINISH_MS   15000
+static const WCHAR * volatile g_quit_step;
+
+static DWORD WINAPI quit_deadline_thread(LPVOID arg)
+{
+    DWORD        ms = (DWORD)(UINT_PTR)arg;
+    const WCHAR *step;
+
+    Sleep(ms);
+    step = g_quit_step;
+    if (!step)
+        step = L"?";
+    log_always(L"main: quitting still running after %lu s, in %ls; ended here", (unsigned long)(ms / 1000), step);
+    SystemParametersInfoW(SPI_SETCURSORS, 0, NULL, 0);
+    if (g_run_touchpad && lstrcmpW(step, L"touchpad") != 0)
+        touchpad_force_on();
+    tray_remove_icon();
+    run_record_clear();
+    TerminateProcess(GetCurrentProcess(), 0);
+    return 0;
+}
+
+static void quit_deadline_start(void)
+{
+    DWORD  ms = QUIT_DEADLINE_MS + (recorder_running() ? RECORD_FINISH_MS : 0);
+    HANDLE t = CreateThread(NULL, 0, quit_deadline_thread, (LPVOID)(UINT_PTR)ms, 0, NULL);
+
+    if (t)
+        CloseHandle(t);
+}
+
+#define QUIT_STEP(name, call)                                                                       do {                                                                                                DWORD quit_t0_ = GetTickCount();                                                                g_quit_step = (name);                                                                           call;                                                                                           quit_t0_ = GetTickCount() - quit_t0_;                                                           if (quit_t0_ >= QUIT_SLOW_MS)                                                                       log_always(L"main: quitting: %ls took %lu ms", (name), (unsigned long)quit_t0_);        } while (0)
 
 // ---------------------------------------------------------------------------
 // Main window
@@ -1390,29 +1464,33 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
         }
         return 0;
     case WM_DESTROY:
+        quit_deadline_start();
         KillTimer(hwnd, INPUT_WATCH_TIMER);
         // First: a running recording is finished and saved while every window it records still exists.
-        recorder_shutdown();
-        stop_watch_thread();
-        snippet_editor_close();
-        shutdown_stop();
-        hint_shutdown();
+        QUIT_STEP(L"recorder", recorder_shutdown());
+        QUIT_STEP(L"settings watcher", stop_watch_thread());
+        QUIT_STEP(L"shortcut editor", snippet_editor_close());
+        // A shortcut pasted just before quitting: the user's clipboard comes back now, not 600 ms later.
+        QUIT_STEP(L"clipboard", snippet_shutdown());
+        QUIT_STEP(L"scheduled shutdown", shutdown_stop());
+        QUIT_STEP(L"hints", hint_shutdown());
         // Stop input first: its movement thread calls into UIA until joined.
-        input_stop();
+        QUIT_STEP(L"input", input_stop());
         // A stuck input thread never ran its cleanup: the pointer thread did not put the cursors back.
         if (g_input_stalled)
             SystemParametersInfoW(SPI_SETCURSORS, 0, NULL, 0);
         // Before the secretary shuts down: its presence helpers are still live,
         // and no UI Automation runs while Tailmon is moved off.
-        aimon_widget_shutdown();
-        tailmon_presence_stop();
-        aimon_packs_stop();
-        secretary_shutdown();
-        uia_stop();
+        QUIT_STEP(L"summon widget", aimon_widget_shutdown());
+        QUIT_STEP(L"presence", tailmon_presence_stop());
+        QUIT_STEP(L"packs", aimon_packs_stop());
+        QUIT_STEP(L"pet", secretary_shutdown());
+        QUIT_STEP(L"UI Automation", uia_stop());
         // After input_stop: the wait for the quit hotkey's keys blocks no hook.
-        touchpad_stop();
-        tray_shutdown();
+        QUIT_STEP(L"touchpad", touchpad_stop());
+        QUIT_STEP(L"tray", tray_shutdown());
         run_record_clear();
+        g_quit_step = L"message loop end";
         PostQuitMessage(0);
         return 0;
     default:

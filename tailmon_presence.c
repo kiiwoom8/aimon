@@ -2376,8 +2376,13 @@ void tailmon_presence_start(void)
     notes_start();
 }
 
+#define TP_JOIN_MS 3500   // how long quitting waits for the network workers, all together
+
 void tailmon_presence_stop(void)
 {
+    DWORD until;
+    int stuck;
+
     if (!g_inited) return;
     if (g_main_wnd) KillTimer(g_main_wnd, TAILMON_TIMER);
     InterlockedExchange(&g_stopping, 1);
@@ -2395,22 +2400,39 @@ void tailmon_presence_stop(void)
     close_all_locked(&g_azh);
     { int i; for (i = 0; i < TP_PARCEL_SLOTS; ++i) close_all_locked(&g_pzh[i]); }
     LeaveCriticalSection(&g_h_cs);
-    if (g_cmd_thread) { WaitForSingleObject(g_cmd_thread, 3000); CloseHandle(g_cmd_thread); g_cmd_thread = NULL; }
-    if (g_wait_thread) { WaitForSingleObject(g_wait_thread, 3500); CloseHandle(g_wait_thread); g_wait_thread = NULL; }
-    if (g_poll_thread) { WaitForSingleObject(g_poll_thread, 2000); CloseHandle(g_poll_thread); g_poll_thread = NULL; }
-    if (g_rwait_thread) { WaitForSingleObject(g_rwait_thread, 2500); CloseHandle(g_rwait_thread); g_rwait_thread = NULL; }
-    if (g_rsend_thread) { WaitForSingleObject(g_rsend_thread, 2500); CloseHandle(g_rsend_thread); g_rsend_thread = NULL; }
-    if (g_ag_thread) { WaitForSingleObject(g_ag_thread, 2500); CloseHandle(g_ag_thread); g_ag_thread = NULL; }
-    if (g_ag_ev) { CloseHandle(g_ag_ev); g_ag_ev = NULL; }
-    parcel_stop();   // after the handles above are closed (its calls on g_pzh end with them): joins its threads
-    handoff_stop();  // likewise (its phone-state call is on g_pzh[3]); aimon_snap.c's wait ends with it
-    notes_stop();    // its worker joins too; then the lit time not yet sent is written for the next start
+    // Every worker is told to stop before any is waited for, and all the waits share one deadline. Joined one
+    // after another with their own timeouts (up to 31 s in all), a thread that did not take the stop (one still
+    // in InternetOpen, which no closed handle aborts, or in a sleep) held the quit until the guard ended the run
+    // as hung (vim.log 2026-12-05 05:43, 2026-12-06 00:08). A thread still running then is named in vim.log.
+    parcel_stop_begin();
+    handoff_stop_begin();
+    notes_stop_begin();
+    until = GetTickCount() + TP_JOIN_MS;
+    {
+        HANDLE *threads[6];
+        static const WCHAR *const names[6] = { L"command", L"wait", L"poll", L"relay wait", L"relay send", L"agenda" };
+        threads[0] = &g_cmd_thread;
+        threads[1] = &g_wait_thread;
+        threads[2] = &g_poll_thread;
+        threads[3] = &g_rwait_thread;
+        threads[4] = &g_rsend_thread;
+        threads[5] = &g_ag_thread;
+        stuck = join_threads(threads, names, 6, until, L"tailmon");
+    }
+    if (!stuck && g_ag_ev) { CloseHandle(g_ag_ev); g_ag_ev = NULL; }
+    stuck += parcel_stop(until);   // after the handles above are closed (its calls on g_pzh end with them): joins its threads
+    stuck += handoff_stop(until);  // likewise (its phone-state call is on g_pzh[3]); aimon_snap.c's wait ends with it
+    stuck += notes_stop(until);    // its worker joins too; then the lit time not yet sent is written for the next start
     shown_save();
     secretary_note_hide();
     secretary_set_weather("", NULL);
     g_ag_card[0] = 0;
+    // A worker still running may read the queue, the last menu and the locks: they are wiped but kept then.
     for (g_rqhead = 0; g_rqhead < TP_RELAY_Q; ++g_rqhead)
-        if (g_rq[g_rqhead]) { wipe(g_rq[g_rqhead], strlen(g_rq[g_rqhead])); free(g_rq[g_rqhead]); g_rq[g_rqhead] = NULL; }
+        if (g_rq[g_rqhead]) {
+            wipe(g_rq[g_rqhead], strlen(g_rq[g_rqhead]));
+            if (!stuck) { free(g_rq[g_rqhead]); g_rq[g_rqhead] = NULL; }
+        }
     g_rqhead = g_rqtail = g_rqcount = 0;
     g_prov = FALSE;
     g_hold_until = 0;
@@ -2420,21 +2442,22 @@ void tailmon_presence_stop(void)
     g_active = FALSE;
     g_owner = g_clear = g_valid = g_release_due = g_menu_pending = g_lease_hidden = FALSE;
     g_renew_busy = FALSE;
-    free(g_menu_last);
-    g_menu_last = NULL;
+    if (!stuck) { free(g_menu_last); g_menu_last = NULL; }
     g_got_reply = FALSE;
     g_boot_pending = TRUE;
     g_other_known = FALSE;
     g_other_expire = 0;
     g_get_pending = FALSE;
     g_seq = 0;
-    if (g_cmd_ev) { CloseHandle(g_cmd_ev); g_cmd_ev = NULL; }
-    if (g_stop_ev) { CloseHandle(g_stop_ev); g_stop_ev = NULL; }
-    if (g_rs_ev) { CloseHandle(g_rs_ev); g_rs_ev = NULL; }
-    DeleteCriticalSection(&g_key_cs);
-    DeleteCriticalSection(&g_cmd_cs);
-    DeleteCriticalSection(&g_h_cs);
-    DeleteCriticalSection(&g_rq_cs);
+    if (!stuck) {
+        if (g_cmd_ev) { CloseHandle(g_cmd_ev); g_cmd_ev = NULL; }
+        if (g_stop_ev) { CloseHandle(g_stop_ev); g_stop_ev = NULL; }
+        if (g_rs_ev) { CloseHandle(g_rs_ev); g_rs_ev = NULL; }
+        DeleteCriticalSection(&g_key_cs);
+        DeleteCriticalSection(&g_cmd_cs);
+        DeleteCriticalSection(&g_h_cs);
+        DeleteCriticalSection(&g_rq_cs);
+    }
     g_inited = FALSE;
     app_log(L"tailmon: stopped");
 }

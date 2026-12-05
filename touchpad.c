@@ -70,6 +70,7 @@ typedef struct {
 #define TP_PRESSES      2      // presses before giving up
 #define TP_QUIT_WAIT_MS 2000   // at quit, the wait for the modifiers to be released
 #define TP_WAKE_DELAY_MS 2000  // after a wake, how long the device gets to settle first
+#define TP_RETRY_MS     30000  // after a give-up, how long before a later update tries again
 
 enum { GOAL_NONE = 0, GOAL_OFF = 1, GOAL_ON = 2 };
 
@@ -86,6 +87,8 @@ static UINT_PTR s_wake_timer = 0;
 static BOOL     s_flip = FALSE;      // touchpad_hotkey pressed an odd number of times
 static int      s_cfg_off = -1;      // touchpad_off when s_flip was last checked against it
 static volatile LONG s_ptr_shown = 0; // the hotkey has the touchpad on: the pointer shows
+static BOOL     s_gave_up = FALSE;   // the last try ended with the touchpad still wrong
+static DWORD    s_gave_up_tick = 0;
 
 // -1 = unknown (no precision touchpad, or Windows before 11 24H2), 0 = off, 1 = on.
 static int tp_state(void)
@@ -211,12 +214,16 @@ static BOOL step(void)
     if (s_presses >= TP_PRESSES) {
         app_log(L"touchpad: Ctrl+Win+F24 did not turn it %s",
                 want ? L"on" : L"off");
+        s_gave_up = TRUE;
+        s_gave_up_tick = now;
         return FALSE;
     }
     if (modifiers_down()) {
         if (now - s_start > TP_WAIT_MAX_MS) {
             app_log(L"touchpad: a modifier stayed down; not turned %s",
                     want ? L"on" : L"off");
+            s_gave_up = TRUE;
+            s_gave_up_tick = now;
             return FALSE;
         }
         return TRUE;
@@ -254,6 +261,18 @@ static void set_goal(int goal)
     if (goal == s_goal) {
         // Paused during a re-sync's "on" half: stay on.
         s_resync = FALSE;
+        // A give-up (presses that did not take, a modifier held) leaves the
+        // goal set but the touchpad wrong: a later update tries again, at
+        // most every TP_RETRY_MS. Only after our own give-up: a touchpad the
+        // user switched in Settings is theirs until the goal changes.
+        if (!s_busy && s_gave_up && goal != GOAL_NONE &&
+            GetTickCount() - s_gave_up_tick >= TP_RETRY_MS) {
+            int state = tp_state();
+            if (state >= 0 && state != (goal == GOAL_OFF ? 0 : 1))
+                restart(goal);
+            else
+                s_gave_up = FALSE;
+        }
         return;
     }
     s_resync = FALSE;
@@ -263,6 +282,7 @@ static void set_goal(int goal)
 static void restart(int goal)
 {
     s_goal = goal;
+    s_gave_up = FALSE;
     stop_timer();
     if (goal == GOAL_NONE)
         return;
@@ -307,6 +327,9 @@ void touchpad_update(void)
     shown = (g_cfg.touchpad_off && s_flip) ? 1 : 0;
     if (InterlockedExchange(&s_ptr_shown, shown) != shown)
         input_pointer_refresh();
+    // The input thread posts a state change when the foreground leaves the administrator window, so this runs again then.
+    if (input_admin_front())
+        return;
     set_goal(goal);
 }
 

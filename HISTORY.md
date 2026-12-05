@@ -32,6 +32,7 @@ process, one instance (mutex `Local\vim_mouse_single_instance`).
 |---|---|---|---|
 | `common.h` | 659 | The contract between modules: `WM_APP_*` messages, `Config` (every setting with its default in a comment), every cross-module function. Read it first. | `Config g_cfg`, `Hotkey`, `KMOD_*`, `ClickList`, `FOCUS_*` |
 | `labelbox.h` | 95 | Where a label box goes: at its element's top-left corner, inside the monitor, and clear of the boxes already placed (`labels_apart`). Pure geometry shared by `hint.c` and `tools/hint_check.c`, so the checker reports the boxes the overlay draws. | `labelbox_natural`, `labelbox_apart`, `LABEL_PLACE_TRIES` |
+| `popupkind.h` | 79 | Whether an owned window above the foreground window counts as an open menu (`popup_open` in `input.c`): pure, so `tools/popup_test.c` checks it in CI. | `popup_kind`, `popup_kind_needs_capture`, `PK_MENU`, `PK_FURNITURE` |
 | `main.c` | 1054 | Entry point, single instance (waits for the old instance after an update), DPI awareness, main window and message routing, settings-file watcher thread, logging, startup and shutdown order, leaving the job of the program that started it, the run record (how the last run ended) and the crash filter (phase 27). | `main`, `main_wnd_proc`, `app_log`, `log_always`, `app_reload_config`, `app_config_written`, `watch_thread_proc`, `dpi_for_monitor`, `leave_starters_job`, `started_by_explorer`, `run_record_start`, `run_record_clear`, `crash_filter`, `crash_note_thread` |
 | `config.c` | 2450 | `vim.ini` location (exe folder or `%APPDATA%\vim mouse`), defaults, parsing, warnings, key-name parsing and formatting, default-file template, text-shortcut table (locked) and the `[shortcuts]` rewrite, import and export. | `config_set_defaults`, `config_load`, `config_path`, `process_general` / `process_mouse` / `process_hints`, `apply_*`, `build_default_ini`, `read_text_file`, `shortcuts_save`, `parse_key`, `parse_hotkey`, `parse_clock` |
 | `input.c` | 3960 | The single keyboard dispatcher: `WH_KEYBOARD_LL` hook, hotkeys, mouse mode, Alt and bare keys, text-shortcut capture, keyboard lock, Alt withholding for menus, movement and scroll thread, scroll-to-end glides, mode indicator, session and power handling, hook-loss detection, keeping the CapsLock state off, telling the hints about page actions, hiding the pointer outside mouse mode (`WH_MOUSE_LL` hook, pointer thread), putting it back after a hint click, blocking a touch at the screen's top (`touch_top`), the `0 0` jump to the middle of the screen, `Esc` leaving a text field (`esc_unfocus`: armed at the press, sent to the focus worker at the release), a held `j k u d` leaving it (`hold_unfocus`: armed at the press, `OWN_HOLD` holds its repeats back, the scroll starts from the worker's answer), an Alt key of ours leaving it (`alt_unfocus`: the Alt keys at once, the hint hotkey once `hint.c` reports the hints done). | `kb_proc`, `handle_key` / `handle_down` / `handle_up`, `handle_hotkeys`, `binding_action`, `alt_key_action`, `apply_action_down`, `bare_key_ok`, `popup_open`, `alt_should_withhold`, `scroll_press`, `scroll_end_press`, `scroll_end_shift_up`, `movement_thread`, `raw_input_check`, `replace_hook`, `reset_key_state`, `caps_check`, `page_acted_at`, `ptr_update`, `mouse_proc`, `touch_message`, `touch_edge_back`, `touch_raw_check`, `own_move`, `center_key_down`, `alt_center_down`, `center_pointer`, `tap_defer`, `tap_answer`, `unfocus_key_down`, `unfocus_cancel`, `hold_key_down`, `hold_repeat`, `hold_key_up`, `hold_answer`, `hold_cancel`, `alt_unfocus`, `input_thread_proc` |
@@ -55,6 +56,7 @@ process, one instance (mutex `Local\vim_mouse_single_instance`).
 | `tools/ax_sim/` | 364 | Linux check of the element filters: Chromium's real tree for a mock page (headful, AT-SPI) run through `uia.c`'s own `filter_containers`, `cover_overlays`, `rescue_pick` and `target_add`, plus a copy of the focusable-only test. `tools/ax_sim/run.sh <page> [steps]`, `OLD=<rev>` diffs against an older `uia.c`, `INPUT=<file>` replays a saved input (one written from a Windows scan: `pages/google_menu_win.txt`). | `run.sh`, `mk.py`, `conv.py`, `pages/` |
 | `tools/late_probe.c`, `tools/late_probe.mjs` | 236, 223 | What a page that is in reports when it adds, shows or moves content: the element's arrival in UI Automation (polled every 10 ms) against the page's own change and every WinEvent of the browser on its page window, optionally with an MSAA hit test every few ms (`--flush`). `--open` is the live test of `scan_watch` through `vim_post` (`--lead=ms` changes the page before the open; with `log = 2` it prints the open's `vim.log` lines in ms from the change). `make lateprobe`, then `node tools/late_probe.mjs`. | |
 | `tools/load_probe.c`, `tools/load_probe.mjs`, `tools/vim_post.c` | 117, 118, 109 | How a Chromium page reports its loading: slow local pages (streamed, a slow image, a slow first byte) in a temporary Chrome driven over CDP, with `uia.c`'s `page_busy` and the events `hint.c`'s page watch takes printed against the navigation. `--open` also opens and closes the running vim mouse's hints by message (`vim_post`, which can bring a window to the front and give it back) for a live test with `log = 1`; `vim_post notes` opens or closes the 메모 panel. `make loadprobe`, then `node tools/load_probe.mjs [stream,slowimg,ttfb] [--open]`. | |
+| `tools/popup_test.c` | 151 | Console check of `popupkind.h` (23 cases; CI runs it on Linux) and, with `--live [pid]`, every owned popup of a running process with its styles and the verdict. Read-only. `make popup-test`. | |
 | `tools/shutdown_test.c` | 459 | Console check of `shutdown.c` with a fake clock and a fake `ExitWindowsEx` (never shuts down): typed times, `vim.ini` values, daylight saving, sleep, late wake, the one-off against `shutdown_at`. `make shutdown-test`; runs on Windows or under Wine. | |
 | `tools/record_test.c` | 132 | Console check of `recorder.c` alone (stubs for the rest): `record_test <screen|window|aimon> <seconds> [folder] [fps] [noaudio]`, `REC_REPEAT=n` for warm starts; prints the recorder's timing lines; check the MP4 with ffprobe. `make record-test` (CI builds it). | |
 | `tools/aimon_icons.py` | 110 | Every app icon from `assets/icon/aimon-icon.png` (ChatGPT, 2026-12-03): the Android adaptive launcher icon, `vim.ico` (16-256, rounded square), `web/static/` (favicon, touch, manifest icons). `make icon`. Replaced the code-drawn `tools/make_icon.c`. | |
@@ -4585,6 +4587,58 @@ Kim: "get rid of aimon on this phone notification if possible and needed. we alw
   (SM-G977N) the old build's notification, switched off by a long press, went away and Android posted no line of its
   own in its place.
 
+### KakaoTalk's banner is not a menu; quitting in seconds; a release audit (2026-12-06)
+
+Kim: "when i open pc kakao talk, capslock on mouse moving is not working. along with that, investigate vim bugs or problems
+as many as possible,then apply those on your own. make the module professional and release level production"
+
+- **KakaoTalk:** its main window keeps a 390x100 banner shown above it the whole time (`EVA_Window_Dblclk`, `WS_POPUP`,
+  ex-style 0, owned by the main window), and its chat windows draw their own frames (`WS_POPUP | WS_THICKFRAME |
+  WS_SYSMENU`, no caption). `window_is_popup` took every owned caption-less `WS_POPUP` for an open menu, so with
+  KakaoTalk in front `popup_open` was always TRUE: a mouse-mode key went to KakaoTalk and ended mouse mode (the
+  `1424561` branch), Alt was withheld and the bare keys were off. The rules moved to `popupkind.h` (pure): a menu is
+  Chromium's or `#32768`, or carries `WS_EX_TOPMOST`, `WS_EX_NOACTIVATE` or `WS_EX_TOOLWINDOW`, or holds its thread's
+  mouse capture; a sizing border or a system menu makes it part of the window. `tools/popup_test.c` checks 23 cases
+  (KakaoTalk, Win32, Chrome, WinForms, WPF, Qt, hand-made dropdowns) in CI and `--live [pid]` lists a process's popups
+  with the verdict: KakaoTalk's banner reads "part of the window".
+- **Quitting:** the guard ended two quitting runs as hung (vim.log 2026-12-05 05:43, 2026-12-06 00:08) and one quit
+  took 35 s. Each quit step is timed now (`QUIT_STEP`: one over 1.5 s gets a vim.log line) and a deadline thread ends a
+  quit still running after 12 s (27 s while a recording finishes), with the cursors, the touchpad and the tray icon put
+  back and the run record cleared, so the guard does not count it as a hang. Its first catch was `presence`:
+  `tailmon_presence_stop` joined up to 11 workers one after another with their own timeouts (31 s in all), so one
+  thread that did not take the stop held every later wait. Parcel, handoff and notes are told to stop before any wait,
+  all joins share one 3.5 s deadline (`join_threads`), a thread still running is named in vim.log and the locks, events
+  and buffers it may use are kept, and the handoff worker's 5 s gap sleep ends on the stop.
+- **Audit fixes** (three Sonnet workers took `uia.c`, `hint.c` and `config.c` / `snippet.c` / `touchpad.c`; their
+  changes were reviewed here, two narrowed):
+  - `input.c`: after a hook loss (`replace_hook`) every held key, move and scroll is let go (a mouse mode turned on with
+    a CapsLock tap stays on); a hook install that failed at resume is retried by the raw-input check (the keyboard went
+    without a hook, silently); a wake onto the lock screen stays suspended until the unlock; the foreground watch, and
+    with it the administrator-window check, runs when raw input could not be registered; `alt_resolve` ends pending
+    `g g` / `> >` taps and with `capslock_off` swallows Alt+CapsLock (its replay turned CapsLock on); a second held
+    scroll key no longer takes over a running hold scroll (the first key's release never stopped it); `kb_proc` takes
+    Korean's `Alt`+`=` (`VK_JUNJA`) as `=` for autorepeat and the pet's reaction; the pill stays put when
+    `GetCursorPos` fails.
+  - `main.c`: a reload that changes the alphabet, the grid or the refresh settings closes open hints first; a shortcut
+    pasted just before quitting gives the clipboard back at quit (`snippet_shutdown`).
+  - `uia.c`: no slow-window check on a lazy tree; no MSAA hit test, state read or `SetFocus(NULL)` into a hung app
+    (none has a timeout); a `g g` its caller gave up on is not scrolled late; the blanked list view holds only while
+    the same process owns the handle; `browser_process` no longer caches by pid (pids are reused).
+  - `hint.c`: a display change drops the cached overlay rect; a scroll in a classic window drops a stale ahead scan;
+    `finalize_scan`'s timer cannot underflow; a click held back for modifiers is dropped when the hints open again;
+    the prefix bound counts characters, not bytes.
+  - `config.c`: the warnings buffer keeps its terminator; a shortcut's length is checked after unescaping; `OemPlus` /
+    `OemMinus` are accepted names (read only: the tray and help still say `=` / `-`).
+  - `snippet.c`: the clipboard restore retries for 2 s while another program holds the clipboard.
+  - `touchpad.c`: after Aimon gave up (presses that did not take, a modifier held), a later update tries again at most
+    every 30 s (the worker's version also overrode a touchpad Kim switched in Settings, and pressed Ctrl+Win+F24 on
+    every state change where the press never takes); no presses into an administrator window.
+  - The log is `vim.log`: the crash balloon and README said `Aimon.log`, and the updater renamed `vim.log` to a name
+    nothing writes (its carry-over removed).
+- **Checked:** every changed file with `-Werror` (gcc 6.3); `popup_test` (23), `notes_core_test` (115),
+  `shutdown_test` (95), `slots_test` (33); the build ran on this PC and quit in under 1 s after 90 s up, no step over 1.5 s (the build before: 35 s, or hung).
+  Not checked: CapsLock with KakaoTalk in front by a real key (Aimon ignores injected keys; Kim's test).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4871,6 +4925,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 242 | This commit | 12-05 | Aimon | Phone 메모: a notes sheet (`NoteSheet`, `NoteActivity`, theme `AimonSheet`) with the list, tick, edit, delete with undo, reminder chips and the time picker, multi-line text, a draft; `Notes` keeps the last list (`remember`), the chip times and `noteDel`; `NoteSheetTest` | Kim: "improve aimon note taking ui from bubble chat on mobile" |
 | 243 | This commit | 12-05 | Aimon | Phone notification: line 눌러서 이 알림 끄기 (tap opens the `pet` channel's switch), no location or EXP, posted only when its line changes, not ongoing; arrivals on their own channel `arrival`; `pet` created at LOW | Kim: "get rid of aimon on this phone notification if possible and needed. we always have widget appearing on screen" |
 | 244 | This commit | 12-05 | Aimon | PC 메모: a notes panel (`aimon_notes.c`: list, check circles, undo, reminder chips with an inline time, growing text pill, optimistic changes from the retrying queue, keyboard use, `secretary_palette`, `SECRETARY_DIALOG_NOTES`, `notes_targets`; `tools/notes_preview.c`) instead of the two-box dialog; `nc_chip_due` / `nc_when` in `aimon_notes_core.h`; `vim_post notes` (`WM_APP_NOTES_OPEN`) opens it for tests | Kim: "on aimon taking note ui is too old on a pc unlike on a mobile" |
+| 245 | This commit | 12-06 | Aimon | KakaoTalk's banner is not a menu (`popupkind.h`, `tools/popup_test.c` in CI); quit steps timed, a 12 s quit deadline, the presence workers joined together against one deadline; audit fixes in `input.c`, `main.c`, `uia.c`, `hint.c`, `config.c`, `snippet.c`, `touchpad.c`; the log is `vim.log` everywhere | Kim: "when i open pc kakao talk, capslock on mouse moving is not working. along with that, investigate vim bugs or problems as many as possible,then apply those on your own. make the module professional and release level production" |
 ## 5. Lessons learned: rules not to break
 
 ### Keyboard hook and input
@@ -4992,6 +5047,13 @@ last ten are all `worktree-agent-*` into `element-hints`.
   match on `VK_OEM_PLUS` never saw it (phase 19). Match a modified key by
   its scan code too (`zoom_layout_vk`), and only where the program takes
   the key, since a replay would send the remapped VK.
+- **An owned popup is not always a menu.** KakaoTalk keeps a caption-less owned `WS_POPUP` banner above its window the
+  whole time, and taking it for a menu turned mouse mode, Alt and the bare keys off in KakaoTalk (2026-12-06). Whether a
+  window counts is decided in `popupkind.h` only; a new app's window goes into `tools/popup_test.c` with its measured
+  styles (`popup_test --live <pid>`) before the rule changes.
+- **A key a later hook swallows makes no raw input.** Measured 2026-12-06: `raw_input_check` notices only a hook of ours
+  that Windows removed; one installed after ours that eats keys is invisible to it. Look for such a program first when
+  keys stop in one app.
 
 ### Bare keys (keys without Alt outside text fields)
 
@@ -5943,6 +6005,13 @@ last ten are all `worktree-agent-*` into `element-hints`.
 - **Android raises a foreground service's notification channel at MIN or NONE to LOW; only the user can hide it.**
   The 2026-12-03 change promised a minimized notification with no status-bar icon from a MIN channel, and Kim still
   saw it. Check a platform claim about notifications in the AOSP source before writing it down.
+- **Never post `WM_CLOSE` to a window a probe did not create.** A probe closed "the foreground window if it changed" and
+  quit KakaoTalk (2026-12-06; started again with `KakaoTalk.exe -bystartup`). A probe cleans up only what it made.
+- **Never `sed -i` a file of this repo in Git Bash.** It writes LF over the CRLF working copy and a multi-line edit left
+  a stray line in `main.c` (2026-12-06). Edit with Python (`newline=''`) or the Edit tool and check `git diff --stat`.
+- **Workers are joined together at quit, against one deadline.** Joins one after another with their own timeouts add up:
+  `tailmon_presence_stop` could take 31 s and the guard ended the quit as a hang. Tell every worker to stop first, then
+  `join_threads`; a thread still running keeps its locks and buffers (the process ends right after).
 
 ## 6. Behaviour changed on purpose: do not revert
 
@@ -6195,6 +6264,9 @@ last ten are all `worktree-agent-*` into `element-hints`.
   it to 64 MiB (`UPDATE_MAX_BYTES`).
 - **Version** is still `1.0.0` in `version.h`; no `v*` tag exists yet. Which build runs
   shows in the help window's title and `vim.log`'s first line (build time).
+- **Which presence worker ignores the stop.** The 2026-12-06 quit sat in `presence` past 12 s. `join_threads` names the
+  thread in vim.log now ("its ... thread did not end on the stop"); a likely one is still in `InternetOpen` (proxy
+  detection), which no closed handle aborts.
 
 ## 8. How to change things efficiently
 

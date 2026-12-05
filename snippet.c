@@ -942,23 +942,24 @@ static void exclude_from_history(void)
         set_global(monitor, &zero, sizeof(zero));
 }
 
-static void CALLBACK restore_clipboard(HWND hwnd, UINT msg, UINT_PTR id,
-                                       DWORD tick)
+#define RESTORE_RETRIES   10
+#define RESTORE_RETRY_MS  200
+
+static int g_restore_retries;   // failed tries so far for the pending restore
+
+// FALSE only when the clipboard could not be opened and the saved copy is
+// still held, so the caller may try again.
+static BOOL restore_now(void)
 {
     int i;
 
-    (void)hwnd; (void)msg; (void)tick;
-    KillTimer(NULL, id);
-    g_restore_timer = 0;
     // Something new was copied meanwhile: keep it.
     if (!g_saved_valid || GetClipboardSequenceNumber() != g_paste_seq) {
         saved_free();
-        return;
+        return TRUE;
     }
-    if (!open_clipboard()) {
-        saved_free();
-        return;
-    }
+    if (!open_clipboard())
+        return FALSE;
     EmptyClipboard();
     for (i = 0; i < g_saved_count; i++) {
         // On success the clipboard owns the memory.
@@ -975,6 +976,43 @@ static void CALLBACK restore_clipboard(HWND hwnd, UINT msg, UINT_PTR id,
     g_saved = NULL;
     g_saved_count = 0;
     g_saved_valid = FALSE;
+    return TRUE;
+}
+
+static void CALLBACK restore_clipboard(HWND hwnd, UINT msg, UINT_PTR id,
+                                       DWORD tick)
+{
+    (void)hwnd; (void)msg; (void)tick;
+    KillTimer(NULL, id);
+    g_restore_timer = 0;
+    if (restore_now()) {
+        g_restore_retries = 0;
+        return;
+    }
+    // Another program holds the clipboard: keep the user's copy and try
+    // again, so our snippet text does not stay on it for good.
+    if (++g_restore_retries <= RESTORE_RETRIES) {
+        g_restore_timer = SetTimer(NULL, 0, RESTORE_RETRY_MS, restore_clipboard);
+        if (g_restore_timer)
+            return;
+    }
+    app_log(L"shortcuts: could not restore the clipboard, the snippet text "
+            L"stays on it");
+    g_restore_retries = 0;
+    saved_free();
+}
+
+// Called when Aimon quits: a restore still waiting for its timer runs now.
+void snippet_shutdown(void)
+{
+    if (g_restore_timer) {
+        KillTimer(NULL, g_restore_timer);
+        g_restore_timer = 0;
+    }
+    if (g_saved_valid)
+        restore_now();
+    saved_free();
+    g_restore_retries = 0;
 }
 
 static void send_ctrl_v(void)
@@ -1022,6 +1060,7 @@ static BOOL paste_text(const WCHAR *text)
     send_ctrl_v();
     if (g_restore_timer)
         KillTimer(NULL, g_restore_timer);
+    g_restore_retries = 0;
     g_restore_timer = SetTimer(NULL, 0, RESTORE_DELAY_MS, restore_clipboard);
     return TRUE;
 }

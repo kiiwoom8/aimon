@@ -717,7 +717,8 @@ typedef struct {
 void secretary_card_show(const SecretaryCard *card);
 // aimon_notes.c: 메모 and 바로가기 추천 (docs/SERVER.md "메모"; the tip is PC only and stays on this PC)
 void notes_start(void);                         // end of tailmon_presence_start: the worker
-void notes_stop(void);                          // tailmon_presence_stop: the worker ends, nothing is written after
+void notes_stop_begin(void);                    // tailmon_presence_stop: the worker is told to stop (no wait)
+int  notes_stop(DWORD until);                   // tailmon_presence_stop: the worker ends, nothing is written after; returns 1 if it did not by `until`
 void notes_on_timer(void);                      // tailmon_presence_on_timer, every 3 s: the due note's card, the tip, the foreground app's day
 void notes_wake(void);                          // any thread: the account's `notes` document changed
 BOOL notes_can_open(void);                      // signed in with Google: the bubble offers 메모
@@ -791,7 +792,8 @@ void tailmon_presence_identity_changed(void); // registered or joined another ac
 // "Parcels"). UI thread unless noted; the workers post WM_APP_PARCEL_DONE.
 enum { PARCEL_OP_FILES = 1, PARCEL_OP_PICK, PARCEL_OP_DEVICES, PARCEL_OP_READY, PARCEL_OP_FAIL, PARCEL_OP_RECEIVED };
 void parcel_start(void);                       // end of tailmon_presence_start: the receiving worker
-void parcel_stop(void);                        // tailmon_presence_stop, before the presence handles go: workers end, nothing is written after
+void parcel_stop_begin(void);                  // tailmon_presence_stop: the workers are told to stop, their calls aborted (no wait)
+int  parcel_stop(DWORD until);                 // tailmon_presence_stop, before the presence handles go: workers end, nothing is written after; returns how many did not by `until`
 void parcel_on_done(WPARAM op, LPARAM lp);     // WM_APP_PARCEL_DONE
 void parcel_on_timer(void);                    // PARCEL_TIMER
 BOOL parcel_can_send(void);                    // she is shown here and this PC is signed in: the bubble offers 파일 보내기
@@ -810,7 +812,8 @@ BOOL parcel_send_path(const WCHAR *path, BOOL phone_only);   // UI thread: a fil
 #define WM_APP_NOTES_OPEN       (WM_APP + 72) // tools/vim_post notes: what the bubble's 메모 does (opens or closes the panel)
 enum { HO_OP_PHONES = 1, HO_OP_CLIP_KEY, HO_OP_SNAP_KEY, HO_OP_SNAP_DONE };
 void handoff_start(void);                       // tailmon_presence_start: the phone-state worker
-void handoff_stop(void);                        // tailmon_presence_stop: joins it
+void handoff_stop_begin(void);                  // tailmon_presence_stop: the worker is told to stop (no wait)
+int  handoff_stop(DWORD until);                 // tailmon_presence_stop: joins it; returns 1 if it did not end by `until`
 void handoff_on_timer(void);                    // the presence timer (3 s): the card queue, the battery card
 void handoff_on_msg(WPARAM op, LPARAM lp);      // WM_APP_HANDOFF
 void handoff_config_changed(void);              // settings reloaded: module switches
@@ -1017,6 +1020,7 @@ void zoom_cancel(void);                 // suspend, pause, lock: the fingers lif
 
 void tray_init(HWND main_wnd);
 void tray_shutdown(void);
+void tray_remove_icon(void);       // any thread: the tray icon only (main.c's quit deadline)
 void tray_update(void);                 // refresh icon, tooltip (mouse mode / paused)
 void tray_on_message(WPARAM wp, LPARAM lp);    // WM_APP_TRAY
 void tray_show_menu(POINT at);
@@ -1063,6 +1067,7 @@ BOOL touchpad_shows_pointer(void);      // any thread: the hotkey has the touchp
 void snippet_editor_open(void);         // opens or brings the editor to front
 BOOL snippet_editor_dialog_message(MSG *msg);  // IsDialogMessage for its window
 void snippet_editor_close(void);
+void snippet_shutdown(void);            // quitting: a clipboard still held by a pasted shortcut is restored now
 // Rebuilds the list after the shortcut table changed on disk, keeping the
 // selection and the text in the edit fields; no-op if the editor is closed.
 void snippet_editor_refresh(void);
@@ -1139,6 +1144,10 @@ extern HINSTANCE g_hinst;
 
 HICON app_load_icon(int cx, int cy);          // embedded icon at the given size
 UINT dpi_for_monitor(HMONITOR mon);           // effective DPI (96 = 100%), works on Win7+
+// Quitting: waits for the worker threads together until `until` (a GetTickCount value), closes their handles and
+// sets them NULL. A thread still running gets a vim.log line whatever log says. Returns how many were still
+// running: the caller then keeps the locks and events they may still use (the process ends right after).
+int join_threads(HANDLE *const *threads, const WCHAR *const *names, int n, DWORD until, const WCHAR *who);
 void app_log(const WCHAR *fmt, ...);          // vim.log if g_cfg.log, OutputDebugString under a
                                               // debugger; otherwise returns at once (free with log = 0)
 void app_reload_config(BOOL notify);          // reload g_cfg, notify modules, balloon on warnings
