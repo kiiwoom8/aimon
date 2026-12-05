@@ -66,8 +66,20 @@ int main(int argc, char **argv)
     UINT msg;
 
     if (argc >= 3 && strcmp(argv[1], "front") == 0) {
-        g_pid = (DWORD)strtoul(argv[2], NULL, 10);
         print_front("was");
+        // front 0x<hwnd>: that window, whatever app it is (a test of the picture scan on KakaoTalk).
+        if (argv[2][0] == '0' && (argv[2][1] == 'x' || argv[2][1] == 'X')) {
+            g_found = (HWND)(ULONG_PTR)strtoull(argv[2] + 2, NULL, 16);
+            if (!IsWindow(g_found)) {
+                fprintf(stderr, "no window %s\n", argv[2]);
+                return 1;
+            }
+            to_front(g_found);
+            Sleep(100);
+            print_front("now");
+            return GetForegroundWindow() == g_found ? 0 : 1;
+        }
+        g_pid = (DWORD)strtoul(argv[2], NULL, 10);
         EnumWindows(top_proc, 0);
         if (!g_found) {
             fprintf(stderr, "no browser window for pid %lu\n",
@@ -91,7 +103,7 @@ int main(int argc, char **argv)
         return 0;
     }
     if (argc < 2) {
-        fprintf(stderr, "usage: vim_post open|close|again|fg|front <pid>|back <hwnd>\n");
+        fprintf(stderr, "usage: vim_post open|close|again|fg|front <pid>|front 0x<hwnd>|back <hwnd>\n");
         return 2;
     }
     if (strcmp(argv[1], "open") == 0) msg = WM_APP_HINT_OPEN;

@@ -556,13 +556,26 @@ static void h_unreg(TpHandles *h, int slot, HINTERNET x)
     if (close_it) InternetCloseHandle(x);
 }
 
-static void close_all_locked(TpHandles *h)
+// Quitting: InternetCloseHandle may wait for a call still running on the handle (a name lookup, a connect), and
+// the UI thread did, more than 12 s (vim.log 2026-12-06 00:22 and 00:47, "in presence"). The handles are taken
+// under the lock and closed on a thread of their own, children first; the workers' calls end as each closes.
+#define TP_CLOSE_MAX 64
+static DWORD WINAPI close_thread(LPVOID arg)
 {
-    HINTERNET a = h->net, b = h->con, c = h->req;
+    HINTERNET *list = (HINTERNET *)arg;
+    int i;
+    for (i = 0; list[i]; ++i) InternetCloseHandle(list[i]);
+    free(list);
+    return 0;
+}
+
+static int take_locked(TpHandles *h, HINTERNET *list, int n)
+{
+    if (h->req && n < TP_CLOSE_MAX) list[n++] = h->req;
+    if (h->con && n < TP_CLOSE_MAX) list[n++] = h->con;
+    if (h->net && n < TP_CLOSE_MAX) list[n++] = h->net;
     h->net = h->con = h->req = NULL;
-    if (a) InternetCloseHandle(a);
-    if (b) InternetCloseHandle(b);
-    if (c) InternetCloseHandle(c);
+    return n;
 }
 
 static char *zpost(const char *body, int timeout_ms, TpHandles *h, char *why, int cch)
@@ -2390,24 +2403,42 @@ void tailmon_presence_stop(void)
     if (g_cmd_ev) SetEvent(g_cmd_ev);
     if (g_rs_ev) SetEvent(g_rs_ev);
     if (g_ag_ev) SetEvent(g_ag_ev);
-    EnterCriticalSection(&g_h_cs);
-    g_h_stop = TRUE;
-    close_all_locked(&g_ch);
-    close_all_locked(&g_wh);
-    close_all_locked(&g_rwh);
-    close_all_locked(&g_rsh);
-    close_all_locked(&g_rzh);
-    close_all_locked(&g_azh);
-    { int i; for (i = 0; i < TP_PARCEL_SLOTS; ++i) close_all_locked(&g_pzh[i]); }
-    LeaveCriticalSection(&g_h_cs);
+    app_quit_step(L"presence: connections");
+    {
+        HINTERNET *list = (HINTERNET *)calloc(TP_CLOSE_MAX + 1, sizeof(HINTERNET));
+        HINTERNET local[TP_CLOSE_MAX + 1];
+        HINTERNET *use = list ? list : local;
+        HANDLE closer = NULL;
+        int i, n = 0;
+
+        ZeroMemory(local, sizeof(local));
+        EnterCriticalSection(&g_h_cs);
+        g_h_stop = TRUE;
+        n = take_locked(&g_ch, use, n);
+        n = take_locked(&g_wh, use, n);
+        n = take_locked(&g_rwh, use, n);
+        n = take_locked(&g_rsh, use, n);
+        n = take_locked(&g_rzh, use, n);
+        n = take_locked(&g_azh, use, n);
+        for (i = 0; i < TP_PARCEL_SLOTS; ++i) n = take_locked(&g_pzh[i], use, n);
+        LeaveCriticalSection(&g_h_cs);
+        if (list) closer = CreateThread(NULL, 0, close_thread, list, 0, NULL);
+        if (closer) CloseHandle(closer);
+        else {
+            for (i = 0; i < n; ++i) InternetCloseHandle(use[i]);
+            free(list);
+        }
+    }
     // Every worker is told to stop before any is waited for, and all the waits share one deadline. Joined one
     // after another with their own timeouts (up to 31 s in all), a thread that did not take the stop (one still
     // in InternetOpen, which no closed handle aborts, or in a sleep) held the quit until the guard ended the run
     // as hung (vim.log 2026-12-05 05:43, 2026-12-06 00:08). A thread still running then is named in vim.log.
+    app_quit_step(L"presence: telling the workers");
     parcel_stop_begin();
     handoff_stop_begin();
     notes_stop_begin();
     until = GetTickCount() + TP_JOIN_MS;
+    app_quit_step(L"presence: workers");
     {
         HANDLE *threads[6];
         static const WCHAR *const names[6] = { L"command", L"wait", L"poll", L"relay wait", L"relay send", L"agenda" };
@@ -2420,9 +2451,13 @@ void tailmon_presence_stop(void)
         stuck = join_threads(threads, names, 6, until, L"tailmon");
     }
     if (!stuck && g_ag_ev) { CloseHandle(g_ag_ev); g_ag_ev = NULL; }
+    app_quit_step(L"presence: parcel");
     stuck += parcel_stop(until);   // after the handles above are closed (its calls on g_pzh end with them): joins its threads
+    app_quit_step(L"presence: handoff");
     stuck += handoff_stop(until);  // likewise (its phone-state call is on g_pzh[3]); aimon_snap.c's wait ends with it
+    app_quit_step(L"presence: notes");
     stuck += notes_stop(until);    // its worker joins too; then the lit time not yet sent is written for the next start
+    app_quit_step(L"presence: saving");
     shown_save();
     secretary_note_hide();
     secretary_set_weather("", NULL);

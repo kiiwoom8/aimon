@@ -16,6 +16,9 @@ void app_log(const WCHAR *fmt, ...) { (void)fmt; }
 void app_reload_config(BOOL notify) { (void)notify; }
 void app_config_written(void) {}
 void app_quit(void) {}
+void app_quit_step(const WCHAR *step) { (void)step; }
+int join_threads(HANDLE *const *threads, const WCHAR *const *names, int n, DWORD until, const WCHAR *who)
+{ (void)threads; (void)names; (void)n; (void)until; (void)who; return 0; }
 BOOL app_has_uiaccess(void) { return FALSE; }
 void app_run_note_touchpad(BOOL off) { (void)off; }   // main.c's run record (touchpad.c tells it)
 

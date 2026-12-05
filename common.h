@@ -1148,6 +1148,8 @@ UINT dpi_for_monitor(HMONITOR mon);           // effective DPI (96 = 100%), work
 // sets them NULL. A thread still running gets a vim.log line whatever log says. Returns how many were still
 // running: the caller then keeps the locks and events they may still use (the process ends right after).
 int join_threads(HANDLE *const *threads, const WCHAR *const *names, int n, DWORD until, const WCHAR *who);
+// Quitting: names the part of a quit step now running, for main.c's deadline line ("in presence: notes").
+void app_quit_step(const WCHAR *step);
 void app_log(const WCHAR *fmt, ...);          // vim.log if g_cfg.log, OutputDebugString under a
                                               // debugger; otherwise returns at once (free with log = 0)
 void app_reload_config(BOOL notify);          // reload g_cfg, notify modules, balloon on warnings

@@ -315,7 +315,12 @@ nothing steering the pointer.
 
 A transparent, click-through overlay opens on the monitor under the cursor.
 By default it finds the clickable elements of the visible windows through UI
-Automation and labels each one. Type the label shown on the element to click
+Automation and labels each one. Apps that draw their own controls and tell
+UI Automation next to nothing (KakaoTalk's friend and chat lists, tabs and
+buttons) get labels from the window's picture instead: every icon, picture
+and line of text gets one, clicked in its middle (`Ctrl` + label double
+clicks, which opens a KakaoTalk chat). A plain text that does nothing may get
+a label there too. Type the label shown on the element to click
 it; labels are short (usually one letter) and never a prefix of another. The
 status bar says "Finding clickable elements" while the scan runs; usually it
 does not show at all, because the scan already ran when the screen last

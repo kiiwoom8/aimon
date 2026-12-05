@@ -1,6 +1,7 @@
 // uia.c - UI Automation element scan on a worker thread (see common.h).
 
 #include "common.h"
+#include "visscan.h"
 #include <math.h>
 #include <objbase.h>
 #include <oleauto.h>
@@ -1682,6 +1683,219 @@ static void scan_window_uia(UiaEngine *engine, HWND hwnd,
 // detail (log = 2): out->detail gets a line for every element and a summary.
 // The app scans through the job below (which may split a window in parts);
 // this synchronous one is what tools/hint_check.c calls.
+// Apps that draw their own controls tell UI Automation next to nothing: to it
+// KakaoTalk's lists, tabs and buttons are pixels (3 elements, all in its ad).
+// Such a window gets labels from its picture (visscan.h): PrintWindow renders
+// the window alone, covered or not and without the hint overlay, and each box
+// away from the targets UI Automation gave and not under another window
+// becomes a target, clicked in its middle. A window with a standard title bar
+// lists more than VIS_MAX_ANSWERED from the title bar alone, so apps that
+// speak UI Automation never get here.
+#define VIS_MAX_ANSWERED  SLOW_SCAN_TARGETS
+#define VIS_MIN_SIDE      120           // px: smaller windows are tips and badges
+#define VIS_MAX_AREA      (16L * 1024 * 1024)
+#define VIS_CAPTURE_MS    400           // PrintWindow waits on the app; past this the scan goes on without it
+#define VIS_MAX_BOXES     300
+#define VIS_UNPAINTED     0xFF00FFu     // what PrintWindow did not paint (rounded corners, a scaled app)
+#ifndef PW_RENDERFULLCONTENT
+#define PW_RENDERFULLCONTENT 0x00000002
+#endif
+
+typedef struct {
+    volatile LONG refs;     // the capture thread's and the scan's
+    HWND hwnd;
+    int w, h;
+    unsigned char *px;      // w x h, 32 bits, top-down; NULL when the capture failed
+} VisShot;
+
+static void vis_shot_release(VisShot *shot)
+{
+    if (InterlockedDecrement(&shot->refs) == 0) {
+        free(shot->px);
+        free(shot);
+    }
+}
+
+// On a thread of its own: PrintWindow has no timeout, and the scan must not
+// wait on a busy app. Left running past VIS_CAPTURE_MS, it frees what it made.
+static DWORD WINAPI vis_shot_thread(void *arg)
+{
+    VisShot *shot = (VisShot *)arg;
+    HDC screen = GetDC(NULL);
+    HDC mem = screen ? CreateCompatibleDC(screen) : NULL;
+    HBITMAP bmp = NULL;
+    void *bits = NULL;
+
+    if (mem) {
+        BITMAPINFO bi;
+        ZeroMemory(&bi, sizeof(bi));
+        bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+        bi.bmiHeader.biWidth = shot->w;
+        bi.bmiHeader.biHeight = -shot->h;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        bi.bmiHeader.biCompression = BI_RGB;
+        bmp = CreateDIBSection(mem, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+    }
+    if (bmp && bits) {
+        HGDIOBJ old = SelectObject(mem, bmp);
+        DWORD *d = (DWORD *)bits;
+        size_t i, count = (size_t)shot->w * (size_t)shot->h;
+
+        for (i = 0; i < count; ++i)
+            d[i] = VIS_UNPAINTED;
+        GdiFlush();
+        if (PrintWindow(shot->hwnd, mem, PW_RENDERFULLCONTENT)) {
+            unsigned char *copy;
+            GdiFlush();
+            copy = (unsigned char *)malloc(count * 4);
+            if (copy) {
+                memcpy(copy, bits, count * 4);
+                shot->px = copy;
+            }
+        }
+        SelectObject(mem, old);
+    }
+    if (bmp)
+        DeleteObject(bmp);
+    if (mem)
+        DeleteDC(mem);
+    if (screen)
+        ReleaseDC(NULL, screen);
+    vis_shot_release(shot);
+    return 0;
+}
+
+static BOOL vis_window_wanted(HWND hwnd, DWORD pid, LONG answered, RECT *wr,
+                              const RECT *monitor)
+{
+    WCHAR cls[64];
+    RECT on;
+
+    if (answered > VIS_MAX_ANSWERED || pid == GetCurrentProcessId() ||
+        IsIconic(hwnd) || IsHungAppWindow(hwnd) || !GetWindowRect(hwnd, wr) ||
+        !IntersectRect(&on, wr, monitor) ||
+        wr->right - wr->left < VIS_MIN_SIDE || wr->bottom - wr->top < VIS_MIN_SIDE ||
+        (LONG64)(wr->right - wr->left) * (wr->bottom - wr->top) > VIS_MAX_AREA)
+        return FALSE;
+    // Browsers fill their tree in later; the desktop's empty wallpaper and the
+    // taskbar have nothing to press; a terminal's text is no control.
+    if (lazy_tree_window(hwnd))
+        return FALSE;
+    if (!GetClassNameW(hwnd, cls, 64))
+        cls[0] = 0;
+    return wcscmp(cls, L"Progman") != 0 && wcscmp(cls, L"WorkerW") != 0 &&
+           wcscmp(cls, L"Shell_TrayWnd") != 0 &&
+           wcscmp(cls, L"Shell_SecondaryTrayWnd") != 0 &&
+           wcscmp(cls, L"ConsoleWindowClass") != 0 &&
+           wcscmp(cls, L"CASCADIA_HOSTING_WINDOW_CLASS") != 0 &&
+           wcscmp(cls, L"PseudoConsoleWindow") != 0;
+}
+
+static void vis_scan_window(HWND hwnd, DWORD pid, LONG answered,
+                            const RECT *zrects, int z, const RECT *monitor,
+                            ScanResult *out, BOOL detail)
+{
+    RECT wr;
+    VisShot *shot;
+    HANDLE thread;
+    VsBox *boxes;
+    DWORD started = GetTickCount();
+    const DWORD *d;
+    int uia_count = out->count, n, i, j, kept = 0, pw, ph;
+    double fx = 1.0, fy = 1.0, scale;
+
+    if (!vis_window_wanted(hwnd, pid, answered, &wr, monitor))
+        return;
+    shot = (VisShot *)calloc(1, sizeof(*shot));
+    if (!shot)
+        return;
+    shot->refs = 2;
+    shot->hwnd = hwnd;
+    shot->w = wr.right - wr.left;
+    shot->h = wr.bottom - wr.top;
+    thread = CreateThread(NULL, 0, vis_shot_thread, shot, 0, NULL);
+    if (!thread) {
+        free(shot);
+        return;
+    }
+    if (WaitForSingleObject(thread, VIS_CAPTURE_MS) != WAIT_OBJECT_0) {
+        CloseHandle(thread);
+        if (detail)
+            detail_add(&out->detail, L"scan: picture of window %p: not "
+                       L"rendered within %d ms", (void *)hwnd, VIS_CAPTURE_MS);
+        vis_shot_release(shot);
+        return;
+    }
+    CloseHandle(thread);
+    if (!shot->px) {
+        if (detail)
+            detail_add(&out->detail, L"scan: picture of window %p: "
+                       L"PrintWindow failed", (void *)hwnd);
+        vis_shot_release(shot);
+        return;
+    }
+
+    // A DPI-unaware app that Windows scales may paint at its own, smaller
+    // size, leaving the rest as it was: its boxes are scaled up to the window.
+    d = (const DWORD *)shot->px;
+    for (pw = shot->w; pw > 0 &&
+         (d[(size_t)(shot->h / 2) * shot->w + pw - 1] & 0xFFFFFF) == VIS_UNPAINTED; --pw)
+        ;
+    for (ph = shot->h; ph > 0 &&
+         (d[(size_t)(ph - 1) * shot->w + shot->w / 2] & 0xFFFFFF) == VIS_UNPAINTED; --ph)
+        ;
+    if (pw > 0 && ph > 0 && pw < shot->w * 9 / 10 && ph < shot->h * 9 / 10) {
+        fx = (double)shot->w / pw;
+        fy = (double)shot->h / ph;
+    } else {
+        pw = shot->w;
+        ph = shot->h;
+    }
+    scale = dpi_for_monitor(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)) / 96.0;
+    if (scale <= 0)
+        scale = 1.0;
+    boxes = (VsBox *)malloc(VIS_MAX_BOXES * sizeof(*boxes));
+    n = boxes ? vs_find(shot->px, pw, ph, shot->w * 4, scale / fx,
+                        VIS_UNPAINTED, boxes, VIS_MAX_BOXES) : -1;
+    for (i = 0; i < n; ++i) {
+        ScanTarget target;
+        RECT rc;
+        POINT mid;
+
+        rc.left = wr.left + (LONG)(boxes[i].left * fx);
+        rc.top = wr.top + (LONG)(boxes[i].top * fy);
+        rc.right = wr.left + (LONG)(boxes[i].right * fx + 0.5);
+        rc.bottom = wr.top + (LONG)(boxes[i].bottom * fy + 0.5);
+        mid.x = (rc.left + rc.right) / 2;
+        mid.y = (rc.top + rc.bottom) / 2;
+        if (!PtInRect(monitor, mid) || !point_visible(zrects, z, mid))
+            continue;
+        // On a target UI Automation gave (KakaoTalk's ad): that one stands.
+        for (j = 0; j < uia_count; ++j) {
+            RECT both;
+            if (IntersectRect(&both, &rc, &out->items[j].target.rc))
+                break;
+        }
+        if (j < uia_count)
+            continue;
+        ZeroMemory(&target, sizeof(target));
+        IntersectRect(&target.target.rc, &rc, monitor);
+        target.target.click = mid;
+        target.actionable = TRUE;
+        target.order = uia_count + i;
+        if (target_add(out, &target))
+            ++kept;
+    }
+    if (detail)
+        detail_add(&out->detail, L"scan: picture of window %p (%dx%d%ls): %d "
+                   L"boxes, %d kept, %lu ms", (void *)hwnd, shot->w, shot->h,
+                   fx != 1.0 ? L", scaled" : L"", n, kept,
+                   (unsigned long)(GetTickCount() - started));
+    free(boxes);
+    vis_shot_release(shot);
+}
+
 static void __attribute__((unused))
 scan_window(UiaEngine *engine, HWND hwnd, const RECT *zrects,
             int z, const RECT *monitor, ScanResult *out,
@@ -1711,6 +1925,8 @@ scan_window(UiaEngine *engine, HWND hwnd, const RECT *zrects,
         answered <= SLOW_SCAN_TARGETS &&
         (!keep_going || keep_going(keep_user)) && !lazy_tree_window(hwnd))
         slow_check(hwnd, pid, TRUE);
+    if (!keep_going || keep_going(keep_user))
+        vis_scan_window(hwnd, pid, answered, zrects, z, monitor, out, detail);
 }
 
 // A checkbox or radio button a page hides behind its own label (Naver Mail's
@@ -3831,6 +4047,11 @@ static void scan_window_finish(ScanJob *job, ScanTask *win, BOOL cancelled)
             !lazy_tree_window(win->hwnd) &&
             (!job->keep_going || job->keep_going(job->keep_user)))
             slow_check(win->hwnd, win->pid, TRUE);
+        // After the slow test, so the picture's time does not count there.
+        if (!win->cancelled &&
+            (!job->keep_going || job->keep_going(job->keep_user)))
+            vis_scan_window(win->hwnd, win->pid, win->answered, job->zrects,
+                            win->z, &job->monitor, &win->found, win->detail);
     }
     InterlockedExchange(&win->finished, 1);
     SetEvent(job->done_event);

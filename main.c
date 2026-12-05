@@ -1252,6 +1252,11 @@ void app_quit(void)
 #define RECORD_FINISH_MS   15000
 static const WCHAR * volatile g_quit_step;
 
+void app_quit_step(const WCHAR *step)
+{
+    g_quit_step = step;
+}
+
 static DWORD WINAPI quit_deadline_thread(LPVOID arg)
 {
     DWORD        ms = (DWORD)(UINT_PTR)arg;

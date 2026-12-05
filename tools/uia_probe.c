@@ -200,8 +200,9 @@ static void print_targets(const ScanResult *result)
 
 static void usage(void)
 {
-    print_line(L"usage: uia_probe [monitor|window] [-v] [-d] [-1] [-n runs] "
+    print_line(L"usage: uia_probe [monitor|window|hwnd <hex>] [-v] [-d] [-1] [-n runs] "
                L"[-w seconds] [-o file]\n"
+               L"  hwnd  that window alone, as if nothing covered it (read-only)\n"
                L"  -d  also list every element of the active window and what "
                L"became of it (log = 2)\n"
                L"  -1  one search per window, as with scan_split = 0\n"
@@ -220,12 +221,19 @@ int main(int argc, char **argv)
     int i;
     int run;
     HRESULT hr;
+    HWND one = NULL;    // hwnd <hex>: that window alone, scanned as if nothing covered it
 
     for (i = 1; i < argc; ++i) {
         if (!_stricmp(argv[i], "monitor")) {
             scope = SCAN_MONITOR;
         } else if (!_stricmp(argv[i], "window")) {
             scope = SCAN_WINDOW;
+        } else if (!_stricmp(argv[i], "hwnd") && i + 1 < argc) {
+            one = (HWND)(ULONG_PTR)strtoull(argv[++i], NULL, 16);
+            if (!IsWindow(one)) {
+                fprintf(stderr, "no window %s\n", argv[i]);
+                return 1;
+            }
         } else if (!strcmp(argv[i], "-v")) {
             verbose = 1;
         } else if (!strcmp(argv[i], "-d")) {
@@ -304,8 +312,16 @@ int main(int argc, char **argv)
             print_line(L"run %d at %02u:%02u:%02u:\n", run + 1, now.wHour,
                        now.wMinute, now.wSecond);
             started = GetTickCount();
-            uia_scan_monitor(&engine, mon, NULL, NULL, probe_on_window,
-                             &report, &result, detail ? TRUE : FALSE);
+            if (one) {
+                RECT wr;
+                GetWindowRect(one, &wr);
+                scan_window(&engine, one, &wr, 0, &mi.rcMonitor, &result, NULL, NULL,
+                            detail ? TRUE : FALSE);
+                report.windows = report.scanned = 1;
+            } else {
+                uia_scan_monitor(&engine, mon, NULL, NULL, probe_on_window,
+                                 &report, &result, detail ? TRUE : FALSE);
+            }
             elapsed = GetTickCount() - started;
             print_line(L"total: %d targets, %lu ms wall, %d windows (%d scanned)\n",
                        result.count, elapsed, report.windows, report.scanned);

@@ -56,6 +56,8 @@ process, one instance (mutex `Local\vim_mouse_single_instance`).
 | `tools/ax_sim/` | 364 | Linux check of the element filters: Chromium's real tree for a mock page (headful, AT-SPI) run through `uia.c`'s own `filter_containers`, `cover_overlays`, `rescue_pick` and `target_add`, plus a copy of the focusable-only test. `tools/ax_sim/run.sh <page> [steps]`, `OLD=<rev>` diffs against an older `uia.c`, `INPUT=<file>` replays a saved input (one written from a Windows scan: `pages/google_menu_win.txt`). | `run.sh`, `mk.py`, `conv.py`, `pages/` |
 | `tools/late_probe.c`, `tools/late_probe.mjs` | 236, 223 | What a page that is in reports when it adds, shows or moves content: the element's arrival in UI Automation (polled every 10 ms) against the page's own change and every WinEvent of the browser on its page window, optionally with an MSAA hit test every few ms (`--flush`). `--open` is the live test of `scan_watch` through `vim_post` (`--lead=ms` changes the page before the open; with `log = 2` it prints the open's `vim.log` lines in ms from the change). `make lateprobe`, then `node tools/late_probe.mjs`. | |
 | `tools/load_probe.c`, `tools/load_probe.mjs`, `tools/vim_post.c` | 117, 118, 109 | How a Chromium page reports its loading: slow local pages (streamed, a slow image, a slow first byte) in a temporary Chrome driven over CDP, with `uia.c`'s `page_busy` and the events `hint.c`'s page watch takes printed against the navigation. `--open` also opens and closes the running vim mouse's hints by message (`vim_post`, which can bring a window to the front and give it back) for a live test with `log = 1`; `vim_post notes` opens or closes the 메모 panel. `make loadprobe`, then `node tools/load_probe.mjs [stream,slowimg,ttfb] [--open]`. | |
+| `visscan.h` | 239 | What in a window's picture looks like something to click (icons, pictures, lines of text) as boxes, for `uia.c`'s picture scan of apps that tell UI Automation next to nothing. Pure, so `tools/visscan_test.c` checks it in CI. | `vs_find`, `VS_EDGE_MIN`, `VS_RULE_PX`, `VS_JOIN_X` |
+| `tools/visscan_test.c` | 187 | Console check of `visscan.h` on drawn pictures with known answers (16 checks; CI runs it on Linux). `make visscan-test`. | |
 | `tools/popup_test.c` | 151 | Console check of `popupkind.h` (23 cases; CI runs it on Linux) and, with `--live [pid]`, every owned popup of a running process with its styles and the verdict. Read-only. `make popup-test`. | |
 | `tools/shutdown_test.c` | 459 | Console check of `shutdown.c` with a fake clock and a fake `ExitWindowsEx` (never shuts down): typed times, `vim.ini` values, daylight saving, sleep, late wake, the one-off against `shutdown_at`. `make shutdown-test`; runs on Windows or under Wine. | |
 | `tools/record_test.c` | 132 | Console check of `recorder.c` alone (stubs for the rest): `record_test <screen|window|aimon> <seconds> [folder] [fps] [noaudio]`, `REC_REPEAT=n` for warm starts; prints the recorder's timing lines; check the MP4 with ffprobe. `make record-test` (CI builds it). | |
@@ -4639,6 +4641,40 @@ as many as possible,then apply those on your own. make the module professional a
   `shutdown_test` (95), `slots_test` (33); the build ran on this PC and quit in under 1 s after 90 s up, no step over 1.5 s (the build before: 35 s, or hung).
   Not checked: CapsLock with KakaoTalk in front by a real key (Aimon ignores injected keys; Kim's test).
 
+### KakaoTalk gets labels from its picture; quitting, second part (2026-12-06)
+
+Kim, after the fix above: "capslock fixed, no label on the app".
+
+- **Why none:** KakaoTalk's EVA framework draws its own controls. UI Automation lists 3 elements in its main window,
+  all in the ad at the bottom (`tools/uia_probe hwnd 0005011A`); the friend and chat lists, the sidebar tabs and the
+  toolbar buttons are pixels to it, so Alt+F had nothing to label there.
+- **Labels from the picture:** `vis_scan_window` (uia.c) runs after a window's UI Automation scan when that window
+  listed at most `SLOW_SCAN_TARGETS` (4) elements: an app with a standard title bar lists more from the title bar alone,
+  so only self-drawn apps get here; browsers (their tree fills in later), the desktop, the taskbar and terminals are left
+  out. `PrintWindow` (`PW_RENDERFULLCONTENT`) renders the window alone, covered or not and without the hint overlay, on
+  a thread of its own with a 400 ms limit (it has no timeout; a hung app is skipped first). `visscan.h` (pure) finds
+  the boxes: colour edges, straight runs of 48 px and the window's margin taken out as rules and frames, edges joined
+  5 px across and 2 px down (letters into a line, strokes into an icon), boxes over a quarter of the picture dropped;
+  lengths scale with the monitor's dpi; a picture over 4 Mpx is read at half size. A box on a target UI Automation gave
+  (the ad) or under another window is dropped; the rest are targets clicked in their middle (`Ctrl` + label double
+  clicks: a KakaoTalk chat opens). What the capture did not paint is pre-filled magenta and makes no edge; a
+  DPI-unaware app painting at its own smaller size has its boxes scaled up.
+- **Measured:** on KakaoTalk (392x502) the capture took 30 ms and the boxes 1 ms; 36 boxes: the sidebar tabs, the
+  title bar's minimise and close, the toolbar's search, new chat and settings, and each chat row's picture, name,
+  preview, time and unread count. Live (`vim_post front 0x0005011A`, `vim_post open`, `log = 2`): "picture of window
+  0005011A (392x502): 36 boxes, 36 kept, 31 ms", the hints 156 ms after the hotkey.
+- **Quitting, second part:** the joins against one deadline did not end the hang: the quit at 00:47 sat in `presence`
+  past 12 s again and `join_threads` named no thread, so the time went before the joins, in `InternetCloseHandle` on the
+  UI thread under `g_h_cs` (it can wait for a call still running on the handle). The presence and parcel handles are
+  taken under the lock and closed on a thread of their own, and `app_quit_step` names the part of `presence` running
+  (connections, telling the workers, workers, parcel, handoff, notes, saving) in the deadline's line.
+- **Tools:** `uia_probe hwnd <hex>` scans one window as if nothing covered it; `vim_post front 0x<hwnd>` brings any
+  window to the front; `tools/visscan_test.c` (16 checks on drawn pictures) runs in CI; `bubble_preview.c` has stubs for
+  `join_threads` and `app_quit_step` (the first commit broke its link).
+- **Checked:** every changed file with `-Werror`; `visscan_test` (16), `popup_test` (23); `bubble-preview`, `probe`,
+  `check`, `flushprobe`, `loadprobe`, `lateprobe` build; the build quit in 1 s after 90 s up and in under 1 s
+  after 5 min (the build before hung after 4 min). Not checked: a scaled DPI-unaware app (this PC is 96 dpi), Kim's clicks.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4926,6 +4962,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 243 | This commit | 12-05 | Aimon | Phone notification: line 눌러서 이 알림 끄기 (tap opens the `pet` channel's switch), no location or EXP, posted only when its line changes, not ongoing; arrivals on their own channel `arrival`; `pet` created at LOW | Kim: "get rid of aimon on this phone notification if possible and needed. we always have widget appearing on screen" |
 | 244 | This commit | 12-05 | Aimon | PC 메모: a notes panel (`aimon_notes.c`: list, check circles, undo, reminder chips with an inline time, growing text pill, optimistic changes from the retrying queue, keyboard use, `secretary_palette`, `SECRETARY_DIALOG_NOTES`, `notes_targets`; `tools/notes_preview.c`) instead of the two-box dialog; `nc_chip_due` / `nc_when` in `aimon_notes_core.h`; `vim_post notes` (`WM_APP_NOTES_OPEN`) opens it for tests | Kim: "on aimon taking note ui is too old on a pc unlike on a mobile" |
 | 245 | This commit | 12-06 | Aimon | KakaoTalk's banner is not a menu (`popupkind.h`, `tools/popup_test.c` in CI); quit steps timed, a 12 s quit deadline, the presence workers joined together against one deadline; audit fixes in `input.c`, `main.c`, `uia.c`, `hint.c`, `config.c`, `snippet.c`, `touchpad.c`; the log is `vim.log` everywhere | Kim: "when i open pc kakao talk, capslock on mouse moving is not working. along with that, investigate vim bugs or problems as many as possible,then apply those on your own. make the module professional and release level production" |
+| 246 | This commit | 12-06 | Aimon | Labels from a window's picture for apps that tell UI Automation next to nothing (`visscan.h`, `vis_scan_window`, `tools/visscan_test.c` in CI): KakaoTalk's lists, tabs and buttons; quitting closes the presence and parcel connections off the UI thread and names the part of `presence` running; `uia_probe hwnd`, `vim_post front 0x<hwnd>`; `bubble_preview.c` stubs | Kim: "capslock fixed, no label on the app" |
 ## 5. Lessons learned: rules not to break
 
 ### Keyboard hook and input
@@ -5998,7 +6035,11 @@ last ten are all `worktree-agent-*` into `element-hints`.
   hangs ("Application Error" 1000, "Application Hang" 1002): read both before guessing why she was gone.
 - **A tool that links the modules without `main.c` needs a stub for each new `main.c` function they call.**
   `tools/bubble_preview.c` stopped linking when `touchpad.c` began calling `app_run_note_touchpad` (2026-12-05), and no
-  CI job builds it, so nobody saw. Build `make bubble-preview` after a change that adds a call into `main.c`.
+  CI job builds it, so nobody saw. Build `make bubble-preview` after a change that adds a call into `main.c` (missed
+  again 2026-12-06 with `join_threads`).
+- **The settings in use are `<exe name>.ini` next to the exe (`Aimon.ini`), else `%APPDATA%im mouse`.** A temporary
+  `log = 2` went into the old `%APPDATA%im mouseim.ini` and changed nothing (2026-12-06). Read `config_path`'s
+  rule (or which file changed last) before a temporary change, and look for the log next to that file.
 - **The web page's icon font is a fixed subset (`icon_names` in the stylesheet address, alphabetical).** An icon not in
   it does not draw: nine icons of 설정 → 아이몬 never drew. A new `icon('...')` or `<span class="ms">` name goes into
   that list in the same change.
@@ -6264,9 +6305,9 @@ last ten are all `worktree-agent-*` into `element-hints`.
   it to 64 MiB (`UPDATE_MAX_BYTES`).
 - **Version** is still `1.0.0` in `version.h`; no `v*` tag exists yet. Which build runs
   shows in the help window's title and `vim.log`'s first line (build time).
-- **Which presence worker ignores the stop.** The 2026-12-06 quit sat in `presence` past 12 s. `join_threads` names the
-  thread in vim.log now ("its ... thread did not end on the stop"); a likely one is still in `InternetOpen` (proxy
-  detection), which no closed handle aborts.
+- **Where a slow quit sits.** Three 2026-12-06 quits sat in `presence` past 12 s; the handles now close off the UI
+  thread. If one comes back, the deadline's line names the part of `presence` ("in presence: workers") and
+  `join_threads` any thread that did not end.
 
 ## 8. How to change things efficiently
 

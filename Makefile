@@ -23,6 +23,7 @@ $(TARGET): $(OBJS) $(RESOBJ)
 
 hint.o: labelbox.h
 input.o: popupkind.h
+uia.o: visscan.h
 tray.o update.o zsync.o aimon_net.o: version.h
 
 # update.o carries the commit time: rebuilt every time so a new commit is never stamped with an old one
@@ -82,7 +83,7 @@ tools/record_test.exe: tools/record_test.c recorder.c common.h
 # Console tool that lists what the element scan finds on the monitor under the cursor
 probe: tools/uia_probe.exe
 
-tools/uia_probe.exe: tools/uia_probe.c uia.c common.h
+tools/uia_probe.exe: tools/uia_probe.c uia.c common.h visscan.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/uia_probe.c -lgdi32 -luser32 -lole32 -loleaut32 -luuid -lcomdlg32
 
 # Console tool that times how the front Chrome window reports a scroll and
@@ -113,7 +114,7 @@ tools/vim_post.exe: tools/vim_post.c common.h
 # Console tool that compares Chrome's DOM with what the scan finds (hint_check.mjs)
 check: tools/hint_check.exe
 
-tools/hint_check.exe: tools/hint_check.c uia.c common.h labelbox.h
+tools/hint_check.exe: tools/hint_check.c uia.c common.h labelbox.h visscan.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/hint_check.c -lgdi32 -luser32 -lole32 -loleaut32 -luuid -lcomdlg32
 
 # Console check of popupkind.h, whether an owned window above the foreground counts as an open menu (input.c
@@ -122,6 +123,11 @@ popup-test: tools/popup_test.exe
 
 tools/popup_test.exe: tools/popup_test.c popupkind.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/popup_test.c -luser32
+
+# The picture scan's rules (visscan.h, for apps that tell UI Automation next to nothing) on drawn pictures.
+visscan-test: tools/visscan_test.exe
+tools/visscan_test.exe: tools/visscan_test.c visscan.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/visscan_test.c
 
 # Console check of the scheduled shutdown's timing with a fake clock; it never
 # shuts down. Runs on Windows, or under Wine.
@@ -197,4 +203,4 @@ clean:
 	-@del /Q tools\key_probe.exe 2>nul || true
 	-@del /Q tools\tailmon_pose_export.exe tools\tailmon_export_main.o 2>nul || true
 
-.PHONY: all clean probe check icon bubble-preview popup-test shutdown-test slots-test aware-test flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
+.PHONY: all clean probe check icon bubble-preview popup-test visscan-test shutdown-test slots-test aware-test flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export

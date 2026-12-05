@@ -74,6 +74,11 @@ jobs:
           gcc -Wall -Wextra -Werror -O1 -std=gnu11 -I. -o popup_test tools/popup_test.c
           ./popup_test
 
+      - name: Picture scan test
+        run: |
+          gcc -Wall -Wextra -Werror -O1 -std=gnu11 -I. -o visscan_test tools/visscan_test.c
+          ./visscan_test
+
       # Every shipped pack (assets/species/packs.list) in species mode (docs/SPECIES.md 8): 3 simulated hours with holds
       # and taps, every clip played in order, no pose pops, every hub reached (tools/species_sim.c, the zlib pack).
       - name: Species brain test

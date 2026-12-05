@@ -1147,17 +1147,40 @@ void parcel_start(void)
     if (g_inbox_ev) g_inbox_thread = CreateThread(NULL, 0, inbox_worker, NULL, 0, NULL);
 }
 
+// The handles close on a thread of their own, as tailmon_presence_stop's: InternetCloseHandle may wait for a call
+// still running on one, and the UI thread must not.
+static DWORD WINAPI parcel_close_thread(LPVOID arg)
+{
+    HINTERNET *list = (HINTERNET *)arg;
+    int i;
+    for (i = 0; i < PC_HANDLES && list[i]; ++i) InternetCloseHandle(list[i]);   // the workers' calls end here
+    free(list);
+    return 0;
+}
+
 void parcel_stop_begin(void)
 {
-    int i;
+    int i, n = 0;
+    HINTERNET *list;
+    HANDLE closer = NULL;
     if (!g_inited) return;
     InterlockedExchange(&g_stopping, 1);
     if (g_inbox_ev) SetEvent(g_inbox_ev);
+    list = (HINTERNET *)calloc(PC_HANDLES + 1, sizeof(HINTERNET));
     EnterCriticalSection(&g_cs);
     g_stop = TRUE;
     for (i = 0; i < PC_HANDLES; ++i)
-        if (g_h[i]) { InternetCloseHandle(g_h[i]); g_h[i] = NULL; }   // the workers' calls end here
+        if (g_h[i]) {
+            if (list) list[n++] = g_h[i];
+            else InternetCloseHandle(g_h[i]);
+            g_h[i] = NULL;
+        }
     LeaveCriticalSection(&g_cs);
+    if (!list) return;
+    if (n) closer = CreateThread(NULL, 0, parcel_close_thread, list, 0, NULL);
+    if (closer) { CloseHandle(closer); return; }
+    for (i = 0; i < n; ++i) InternetCloseHandle(list[i]);
+    free(list);
 }
 
 int parcel_stop(DWORD until)
