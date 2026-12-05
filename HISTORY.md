@@ -4532,6 +4532,27 @@ Kim: "improve aimon note taking ui from bubble chat on mobile".
 - **Checked:** `i18n_test` (3,448); `NoteSheetTest` and the build on CI. Not checked: a real phone (no device or Android
   SDK on this PC), so the keyboard resize, the time picker's look and the drag were reasoned from the code.
 
+### The phone's notification says how to hide it (2026-12-05)
+
+Kim: "get rid of aimon on this phone notification if possible and needed. we always have widget appearing on screen".
+
+- **Cannot go from code:** Android raises a foreground service's channel at IMPORTANCE_MIN or NONE to LOW
+  (`NotificationManagerService.enqueueNotificationInternal`, since 8.1, still in AOSP main), so the 2026-12-03 `pet`
+  channel at MIN never was "minimized with no status-bar icon". Dropping the foreground service would not help: Android
+  then posts its own "아이몬 is displaying over other apps" (`AlertWindowNotification`, hidden by SystemUI only while
+  the app's own foreground notification shows) and may stop her with the screen off (폰 찾기, 폰 배터리, the PC's 소환).
+- **Can go by the user, once:** a channel the user switched off stays off (the raise skips a user-locked importance
+  once a foreground notification has shown), and she runs on. The line is now 눌러서 이 알림 끄기 · 아이몬은 계속
+  움직여요 and its tap opens the channel's switch (`ACTION_CHANNEL_NOTIFICATION_SETTINGS`); a problem line still opens
+  the app. Where she is and her EXP left the line (the widgets show them; `N_NONE`, `N_PHONE`, `N_DEV` removed), so it is
+  posted again only when its line changes, and it is no longer ongoing: Android 13+ lets it be swiped away until Aimon starts again.
+- **Arrivals on their own channel:** files and clipboard texts that come while she is away used the `pet` channel;
+  they moved to `arrival` (받은 파일과 클립보드), so switching `pet` off loses nothing. `pet` is created at LOW, what
+  Android made it anyway.
+- **Checked:** `i18n_test` (3,445). Not checked: a real phone (no device or Android SDK on this PC); the build is CI's.
+  On Android 12 (Kim's Galaxy S10 5G) Android may post its own "running in the background" or "displaying over other
+  apps" line once the channel is off: reasoned from AOSP, not seen; that line is switched off the same way.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4816,6 +4837,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 240 | This commit | 12-05 | Aimon | PC stability: WinINet's 2-connections-per-server cap raised to 16 (the two long polls on the VM host queued every renew into a timeout, so she hid in place every minute or two); she shows within seconds of a start (renew at once while hers but unconfirmed); the input watchdog pings every second and logs where a stalled input thread is; the guard ends and restarts an Aimon hung for about 60 s; failed presence calls name themselves in the log | Kim: "aimon is not stable on pc. crash, aimon not appears on screen etc. maximize stablility of the program" |
 | 241 | This commit | 12-05 | Aimon | Opening the navigator (`f` in mouse mode, the hint hotkey) ends mouse mode (`leave_mouse_mode` in `ACT_HINTS` and `hint_hotkey_fire`) | Kim: "when i turn on navigator (f), disable capslock on on vim module" |
 | 242 | This commit | 12-05 | Aimon | Phone 메모: a notes sheet (`NoteSheet`, `NoteActivity`, theme `AimonSheet`) with the list, tick, edit, delete with undo, reminder chips and the time picker, multi-line text, a draft; `Notes` keeps the last list (`remember`), the chip times and `noteDel`; `NoteSheetTest` | Kim: "improve aimon note taking ui from bubble chat on mobile" |
+| 243 | This commit | 12-05 | Aimon | Phone notification: line 눌러서 이 알림 끄기 (tap opens the `pet` channel's switch), no location or EXP, posted only when its line changes, not ongoing; arrivals on their own channel `arrival`; `pet` created at LOW | Kim: "get rid of aimon on this phone notification if possible and needed. we always have widget appearing on screen" |
 ## 5. Lessons learned: rules not to break
 
 ### Keyboard hook and input
@@ -5885,6 +5907,9 @@ last ten are all `worktree-agent-*` into `element-hints`.
 - **The web page's icon font is a fixed subset (`icon_names` in the stylesheet address, alphabetical).** An icon not in
   it does not draw: nine icons of 설정 → 아이몬 never drew. A new `icon('...')` or `<span class="ms">` name goes into
   that list in the same change.
+- **Android raises a foreground service's notification channel at MIN or NONE to LOW; only the user can hide it.**
+  The 2026-12-03 change promised a minimized notification with no status-bar icon from a MIN channel, and Kim still
+  saw it. Check a platform claim about notifications in the AOSP source before writing it down.
 
 ## 6. Behaviour changed on purpose: do not revert
 

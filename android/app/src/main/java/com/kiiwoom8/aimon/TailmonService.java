@@ -61,6 +61,7 @@ public class TailmonService extends Service {
             CALL = "com.kiiwoom8.aimon.TAILMON_CALL", OFF = "com.kiiwoom8.aimon.TAILMON_OFF", START = "com.kiiwoom8.aimon.TAILMON_START",
             SUMMON = "com.kiiwoom8.aimon.TAILMON_SUMMON", PARCEL = "com.kiiwoom8.aimon.TAILMON_PARCEL";
     private static final String CHANNEL = "pet";   // "tailmon" until 2026-12-03 (deleted in onCreate)
+    private static final String ARRIVAL_CHANNEL = "arrival";   // files and clipboard texts while she is away ("pet" until 2026-12-05)
     private static final int NOTE_ID = 7301;
     private static final long RENEW_MS = 30000, MARGIN_MS = 30000, CHECK_MS = 5 * 60000, PENDING_MS = 5000,
             MENU_BEAT_MS = 10 * 60000;
@@ -213,18 +214,19 @@ public class TailmonService extends Service {
         me = Account.device(this);
         loadShown();
         density = getResources().getDisplayMetrics().density;
-        // Android needs a notification while the pet runs. Since 2026-12-03 (Kim: "remove notification (containing pc 로
-        // 보내기 and 종료), as widget will replace that") it has no buttons and sits in a minimized, silent channel with no
-        // status-bar icon; the widget and the bubble do 소환 and 종료. A channel's importance cannot be lowered once
-        // made, so the old "tailmon" channel is deleted and "pet" replaces it; the user may switch "pet" off entirely.
+        // Android needs a notification while the pet runs (notification() says why it stays and how the user hides it).
+        // The channel is LOW: Android raises a foreground service's MIN channel to LOW anyway (it was created MIN on
+        // 2026-12-03); a channel the user switched off stays off. "tailmon" was the channel before "pet". Files and
+        // clipboard texts that arrive while she is away have their own channel, so switching "pet" off loses nothing.
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.deleteNotificationChannel("tailmon");
-        NotificationChannel ch = new NotificationChannel(CHANNEL, Tx.t("N_CHANNEL"), NotificationManager.IMPORTANCE_MIN);
+        NotificationChannel ch = new NotificationChannel(CHANNEL, Tx.t("N_CHANNEL"), NotificationManager.IMPORTANCE_LOW);
         ch.setDescription(Tx.t("N_CHANNEL_DESC"));
         ch.setShowBadge(false);
         ch.setSound(null, null);
         ch.enableVibration(false);
         nm.createNotificationChannel(ch);
+        nm.createNotificationChannel(new NotificationChannel(ARRIVAL_CHANNEL, Tx.t("ARRIVAL_CHANNEL"), NotificationManager.IMPORTANCE_LOW));
         if (Build.VERSION.SDK_INT >= 34) startForeground(NOTE_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(NOTE_ID, notification());
 
@@ -1988,11 +1990,11 @@ public class TailmonService extends Service {
         parcelCards();
     }
 
-    /** a notification (the pet's own channel, silent) whose tap opens the file */
+    /** a notification (the arrivals channel, silent) whose tap opens the file */
     private void parcelNotify(Parcels.Arrival a) {
         int slot = pcNoteN++ % 50;
         PendingIntent tap = PendingIntent.getActivity(this, 100 + slot, a.open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification n = new Notification.Builder(this, CHANNEL)
+        Notification n = new Notification.Builder(this, ARRIVAL_CHANNEL)
                 .setSmallIcon(R.drawable.ic_tailmon)
                 .setContentTitle(a.when)
                 .setContentText(a.title)
@@ -2243,32 +2245,43 @@ public class TailmonService extends Service {
 
     /* ------------------------------------------------------------ notification */
 
+    /* The foreground service's notification (Kim 2026-12-05: "get rid of aimon on this phone notification if possible
+       and needed. we always have widget appearing on screen"). The app cannot hide it: Android raises a foreground
+       service's channel at IMPORTANCE_MIN or NONE to LOW (NotificationManagerService, every version since 8.1), and
+       without the foreground service Android posts its own "아이몬 is displaying over other apps" instead and may stop
+       her while the screen is off (폰 찾기, 폰 배터리, the PC's 소환 wait on her). The user can: a channel switched off
+       stays off, and she runs on. So the line says that and a tap opens the channel's switch; where she is and her EXP
+       are the widgets' (until 2026-12-05 they were the line, posted again on every change). A problem (the overlay
+       permission, the sign-in, an error) replaces the line, and its tap opens the app. No buttons since 2026-12-03. */
+    private volatile String noteShown = "";   // the line last posted: refreshNotification posts only a changed one
+
+    private String noteText() {
+        String p = problem;   // volatile: read once
+        return p.isEmpty() ? Tx.t("N_HIDE") : p;
+    }
+
     private Notification notification() {
-        boolean mine = doc != null && me.equals(doc.optString("owner"));   // the line says where she is
-        String text;
-        if (!problem.isEmpty()) text = problem;
-        else if (doc == null || doc.isNull("owner") || doc.optString("owner").isEmpty()) text = Tx.t("N_NONE");
-        else if (mine) text = Tx.t("N_PHONE");
-        else if ("pc".equals(doc.optString("kind"))) text = Tx.t("N_DEV", "PC " + doc.optString("name"));
-        else text = Tx.t("N_DEV", doc.optString("name"));
-        if (problem.isEmpty() && doc != null && doc.has("exp")) text += " · EXP " + doc.optLong("exp");
+        String text = noteText();
+        noteShown = text;
+        Intent tap = text.equals(Tx.t("N_HIDE"))
+                ? new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                : new Intent(this, MainActivity.class);
         int imm = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
-        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), imm);
-        // no buttons (PC로 보내기 / 폰으로 소환 / 끄기 until 2026-12-03): the widget and the bubble do that; a tap opens the app
+        // not ongoing: Android 13+ lets the user swipe it away; not posted again, it stays away until a problem or a restart
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_tailmon)
                 .setContentTitle(Tx.t("AIMON"))
                 .setContentText(text)
-                .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
-                .setContentIntent(open);
+                .setContentIntent(PendingIntent.getActivity(this, 0, tap, imm));
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED);
         return b.build();
     }
 
     private void refreshNotification() {
-        getSystemService(NotificationManager.class).notify(NOTE_ID, notification());
+        if (!noteText().equals(noteShown)) getSystemService(NotificationManager.class).notify(NOTE_ID, notification());
         publishMenu(false);
         refreshWidget();
     }
