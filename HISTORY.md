@@ -6120,6 +6120,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 
 | Current behaviour | Set by | Replaced |
 |---|---|---|
+| Starting Aimon while it runs shows only the "already running" note; the shortcut list opens from the tray menu and the help key | 2026-12-06 (Kim: "also remove vim shortcuts list when executing aimon") | A second start opened the shortcut list too |
 | The bubble's buttons (and its quick settings row) follow the account's 말풍선 구성: order and shown, the same on every PC and phone; 아이몬 메뉴 and 아이몬 종료 always last and never hidden | 2026-12-05 (Kim: "let user edit aimon's bubble chat except aimon menu and quit aimon") | A fixed set in a fixed order |
 | The shortcut bubble (PC, phone) lists pinned slots first, then slot order, as the web editor does | 2026-12-05 (Kim: "on shortcut wiki is on the first, not second") | Pinned first, then the most used |
 | In mouse mode a typing key it does not use ends mouse mode and types; with a menu open every typing key goes to the menu and ends it (`Esc` closes the menu, mouse mode stays) | 2026-12-05 (Kim: "disable capslock when i type") | Unbound typing keys swallowed; `v` started a drag in a context menu |
