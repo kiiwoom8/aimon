@@ -161,6 +161,49 @@ int main(void)
     nc_use_add(&st, day, 1);
     CHECK(st.n == 1 && st.use[0].app == 1, "an old record is dropped");
 
+    // ---- the notes panel: chips, labels, order (KST = +9 h)
+    {
+        const long long kst = 9 * 3600000LL;
+        long long now = 20000LL * 86400000LL + 1 * 3600000LL + 30 * 60000LL + 12345;   // day 20000 10:30:12 KST (01:30 UTC)
+        wchar_t out[64];
+        int y, m, d;
+        nc_civil(0, &y, &m, &d);
+        CHECK(y == 1970 && m == 1 && d == 1, "civil 0");
+        nc_civil(20000, &y, &m, &d);
+        CHECK(y == 2024 && m == 10 && d == 4, "civil 20000 = 2024-10-04");
+        nc_civil(-1, &y, &m, &d);
+        CHECK(y == 1969 && m == 12 && d == 31, "civil -1");
+        CHECK(nc_local_minute(now, kst) == 10 * 60 + 30, "local minute");
+        CHECK(nc_local_minute(now, -5 * 3600000LL) == 20 * 60 + 30, "local minute west of UTC wraps to the day before");
+        CHECK(nc_chip_due(NC_R_NONE, -1, now, kst) == 0, "no reminder");
+        CHECK(nc_chip_due(NC_R_30, -1, now, kst) == now - now % 60000 + 30 * 60000, "30 min from the minute");
+        CHECK(nc_chip_due(NC_R_180, -1, now, kst) == now - now % 60000 + 180 * 60000, "3 h");
+        CHECK(nc_chip_due(NC_R_MORNING, -1, now, kst) == (20001LL * 86400000LL) + 9 * 3600000LL - kst, "tomorrow 9:00 local");
+        CHECK(nc_local_minute(nc_chip_due(NC_R_MORNING, -1, now, kst), kst) == 540, "and it reads 9:00 there");
+        CHECK(nc_chip_due(NC_R_MORNING, -1, 20000LL * 86400000LL + 20 * 3600000LL, kst) == 20002LL * 86400000LL + 9 * 3600000LL - kst,
+              "after 15:00 UTC the local day is already the next one");
+        CHECK(nc_chip_due(NC_R_PICK, 15 * 60 + 30, now, kst) == now - now % 60000 + 300 * 60000, "15:30 today");
+        CHECK(nc_chip_due(NC_R_PICK, 10 * 60 + 30, now, kst) == now - now % 60000 + 1440 * 60000, "the minute now = tomorrow");
+        CHECK(nc_chip_due(NC_R_PICK, -1, now, kst) == 0, "no pick");
+        nc_when(out, 64, now + 300 * 60000, now, kst, 1, L"오늘 %ls", L"내일 %ls", L"어제 %ls");
+        CHECK(wcscmp(out, L"오늘 15:30") == 0, "today label");
+        nc_when(out, 64, nc_morning_due(now, kst), now, kst, 1, L"오늘 %ls", L"내일 %ls", L"어제 %ls");
+        CHECK(wcscmp(out, L"내일 9:00") == 0, "tomorrow label");
+        nc_when(out, 64, now - 12 * 3600000LL, now, kst, 1, L"오늘 %ls", L"내일 %ls", L"어제 %ls");
+        CHECK(wcscmp(out, L"어제 22:30") == 0, "yesterday label");
+        nc_when(out, 64, now + 3 * 86400000LL, now, kst, 1, L"오늘 %ls", L"내일 %ls", L"어제 %ls");
+        CHECK(wcscmp(out, L"10월 7일 10:30") == 0, "a date in Korean");
+        nc_when(out, 64, now + 3 * 86400000LL, now, kst, 2, L"Today %ls", L"Tomorrow %ls", L"Yesterday %ls");
+        CHECK(wcscmp(out, L"Oct 7 10:30") == 0, "a date in English");
+        nc_when(out, 64, now + 3 * 86400000LL, now, kst, 3, L"x%ls", L"x%ls", L"x%ls");
+        CHECK(wcscmp(out, L"10月7日 10:30") == 0, "a date in Japanese");
+        nc_when(out, 64, now + 400 * 86400000LL, now, kst, 2, L"x%ls", L"x%ls", L"x%ls");
+        CHECK(wcscmp(out, L"Nov 8, 2025 10:30") == 0, "another year adds it");
+        nc_fmt1(out, 64, L"%ls · overdue", L"Today 9:00");
+        CHECK(wcscmp(out, L"Today 9:00 · overdue") == 0, "the overdue format");
+        CHECK(nc_due_key(0) > nc_due_key(5) && nc_due_key(5) == 5, "no time sorts last");
+    }
+
     printf("notes core test: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

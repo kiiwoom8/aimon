@@ -751,7 +751,7 @@ ticked. Code: `server/Notes.js`.
   minutes and from `wait`) and, when a note's time has come (the server's clock, not the device's; not more than 12 hours late), not done and not
   `seen`, shows a card beside her in the 일정 알림 card's place (PC `aimon_notes.c` with `secretary.c`'s card kinds NOTE; phone `TailmonService`
   `notesCards` with `PetBubble.showFile`): the note's text, its time, 완료 (`done`) and 닫기. It tells the server `seen` at once, so the other device and the page
-  do not show it again. The bubble's 메모 item opens the input (PC: a small window with the note and "15:30" / "30분 뒤"; phone: the notes sheet `NoteActivity` / `NoteSheet`, which also lists, ticks, edits and deletes with `noteSet` / `noteDel`).
+  do not show it again. The bubble's 메모 item opens the notes panel (PC: `aimon_notes.c`'s window; phone: the notes sheet `NoteActivity` / `NoteSheet`); both list, add, tick, edit and delete with `noteAdd` / `noteSet` / `noteDel`, the PC through one retrying queue (the same request id on every retry; a refusal is never retried and its message is shown).
 - **The web page** (내 아이몬, `server/notes.html`): a 메모 card to add (with an optional time), tick, set a time and delete; an open note whose time passed is marked.
 - Tests: `tools/notes_test.mjs`.
 

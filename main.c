@@ -1305,6 +1305,9 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
             return 0;
         }
         break;
+    case WM_APP_NOTES_OPEN:
+        notes_open();
+        return 0;
     case WM_APP_ADMIN_FRONT:
         tray_balloon(TX(T_ADMIN_TITLE), TX(T_ADMIN_TEXT));
         return 0;

@@ -143,6 +143,13 @@ bubble-preview: tools/bubble_preview.exe
 tools/bubble_preview.exe: tools/bubble_preview.c secretary.c $(BUBBLE_PREVIEW_OBJS) common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/bubble_preview.c $(BUBBLE_PREVIEW_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
 
+# The 메모 panel (aimon_notes.c) in its states as PNGs, drawn by the real window: tools/notes_preview.exe <folder> [ko|en|ja]
+NOTES_PREVIEW_OBJS = $(filter-out main.o aimon_notes.o,$(OBJS))
+notes-preview: tools/notes_preview.exe
+
+tools/notes_preview.exe: tools/notes_preview.c aimon_notes.c aimon_notes_core.h $(NOTES_PREVIEW_OBJS) common.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/notes_preview.c $(NOTES_PREVIEW_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
+
 # Console tool that runs zoom.c's pinch without the keyboard hook (zoom_probe in|out [hold_ms] [x y])
 zoomprobe: tools/zoom_probe.exe
 

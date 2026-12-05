@@ -699,6 +699,8 @@ int secretary_dialog_targets(const RECT *monitor, ClickTarget *out, int room)
         if (dialog && IsWindowVisible(dialog) && !IsIconic(dialog))
             EnumChildWindows(dialog, add_dialog_control, (LPARAM)&targets);
     }
+    if (targets.count < room)   // the 메모 panel draws its own rows, chips and buttons
+        targets.count += notes_targets(monitor, out + targets.count, room - targets.count);
     if (targets.count < room)   // the open bubble's rows, quick settings and buttons are hint targets too
         targets.count += bubble_targets(monitor, out + targets.count, room - targets.count);
     return targets.count;
@@ -2289,6 +2291,24 @@ static BOOL windows_dark(void)
     DWORD light = 1, bytes = sizeof(light);
     return read_registry(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
                          L"AppsUseLightTheme", REG_DWORD, &light, &bytes) && !light;
+}
+
+static void make_theme(void);
+
+// The current theme for a window outside this file (aimon_notes.c's panel), without touching an open bubble's.
+void secretary_palette(SecretaryPalette *out)
+{
+    BubbleTheme keep = theme_now, t;
+    const BubbleTheme *keep_bt = bt;
+    make_theme();
+    t = theme_now;
+    theme_now = keep;
+    bt = keep_bt;
+    out->surface = t.surface; out->surface2 = t.surface2; out->press = t.press; out->ink = t.ink; out->ink2 = t.ink2;
+    out->ink3 = t.ink3; out->line = t.line; out->acc = t.acc; out->acc_hover = t.acc_hover; out->acc_ink = t.acc_ink;
+    out->acc_soft = t.acc_soft; out->bad = t.bad; out->bad_soft = t.bad_soft;
+    out->hc = t.hc;
+    out->dark = ((t.surface >> 16 & 0xff) * 299 + (t.surface >> 8 & 0xff) * 587 + (t.surface & 0xff) * 114) / 1000 < 128;
 }
 
 // ---- the card beside her (module `calendar`, tailmon_presence.c agenda_ui; received files, aimon_parcel.c): a small card in the
@@ -5879,6 +5899,18 @@ BOOL secretary_pet_anchor(POINT *at)
     ensure_measured();
     at->x = pet_at.x + sprite_bounds.right;
     at->y = pet_at.y + layout_height() / 2;
+    return TRUE;
+}
+
+// Where her sprite is on screen (the 메모 panel opens to her side and, with no room there, to the other one).
+BOOL secretary_pet_bounds(RECT *r)
+{
+    POINT at;
+    if (!secretary_pet_anchor(&at)) return FALSE;
+    r->left = pet_at.x + sprite_bounds.left;
+    r->top = pet_at.y + sprite_bounds.top;
+    r->right = pet_at.x + sprite_bounds.right;
+    r->bottom = pet_at.y + sprite_bounds.bottom;
     return TRUE;
 }
 

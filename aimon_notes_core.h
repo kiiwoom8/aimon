@@ -277,4 +277,130 @@ static inline void nc_store_parse(NcStore *s, const char *text)
     }
 }
 
+// ---------------------------------------------------------------------------
+// The notes panel (the phone's NoteSheet / Notes.java in C): the reminder chips, the time labels, the order of the list.
+// tz_ms is this PC's zone at that moment (local time minus UTC, ms); the caller reads it from Windows.
+
+enum { NC_R_NONE = 0, NC_R_30, NC_R_60, NC_R_180, NC_R_MORNING, NC_R_PICK };
+
+static inline long long nc_floor_div(long long a, long long b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+
+// Minutes after local midnight.
+static inline int nc_local_minute(long long utc_ms, long long tz_ms)
+{
+    long long t = utc_ms + tz_ms;
+    return (int)((t - nc_floor_div(t, 86400000LL) * 86400000LL) / 60000LL);
+}
+
+// Tomorrow 9:00 on the local clock (tz_ms of now: a zone change between now and then is not looked at).
+static inline long long nc_morning_due(long long now_ms, long long tz_ms)
+{
+    long long day = nc_floor_div(now_ms + tz_ms, 86400000LL);
+    return (day + 1) * 86400000LL + 9 * 3600000LL - tz_ms;
+}
+
+// The moment a reminder chip means, 0 for none. pick = minutes after midnight (NC_R_PICK).
+static inline long long nc_chip_due(int chip, int pick, long long now_ms, long long tz_ms)
+{
+    long long minute = now_ms - (now_ms % 60000);
+    switch (chip) {
+    case NC_R_30: return minute + 30 * 60000LL;
+    case NC_R_60: return minute + 60 * 60000LL;
+    case NC_R_180: return minute + 180 * 60000LL;
+    case NC_R_MORNING: return nc_morning_due(now_ms, tz_ms);
+    case NC_R_PICK: return pick < 0 || pick > 1439 ? 0 : nc_due(NC_TIME_CLOCK, pick, now_ms, nc_local_minute(now_ms, tz_ms));
+    default: return 0;
+    }
+}
+
+// A civil date from days since 1970-01-01.
+static inline void nc_civil(long long z, int *y, int *m, int *d)
+{
+    long long era, doe, yoe, doy, mp, yy;
+    z += 719468;
+    era = nc_floor_div(z, 146097);
+    doe = z - era * 146097;
+    yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    yy = yoe + era * 400;
+    doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    mp = (5 * doy + 2) / 153;
+    *d = (int)(doy - (153 * mp + 2) / 5 + 1);
+    *m = (int)(mp < 10 ? mp + 3 : mp - 9);
+    *y = (int)(*m <= 2 ? yy + 1 : yy);
+}
+
+static inline size_t nc_put_text(wchar_t *out, size_t at, size_t cch, const wchar_t *s)
+{
+    while (*s && at + 1 < cch) out[at++] = *s++;
+    out[at] = 0;
+    return at;
+}
+
+static inline size_t nc_put_int(wchar_t *out, size_t at, size_t cch, int v, int width)
+{
+    wchar_t num[16];
+    int n = 0;
+    unsigned u = v < 0 ? 0u : (unsigned)v;
+    do { num[n++] = (wchar_t)(L'0' + u % 10); u /= 10; } while (u && n < 15);
+    while (n < width && n < 15) num[n++] = L'0';
+    while (n > 0 && at + 1 < cch) out[at++] = num[--n];
+    out[at] = 0;
+    return at;
+}
+
+// fmt with its first "%ls" replaced by arg ("오늘 %ls", "%ls · 지났어요").
+static inline void nc_fmt1(wchar_t *out, size_t cch, const wchar_t *fmt, const wchar_t *arg)
+{
+    size_t at = 0;
+    int done = 0;
+    out[0] = 0;
+    for (; *fmt && at + 1 < cch; ++fmt) {
+        if (!done && fmt[0] == L'%' && fmt[1] == L'l' && fmt[2] == L's') { at = nc_put_text(out, at, cch, arg); fmt += 2; done = 1; }
+        else out[at++] = *fmt;
+    }
+    out[at] = 0;
+}
+
+static const wchar_t *const nc_months_en[12] = {L"Jan", L"Feb", L"Mar", L"Apr", L"May", L"Jun", L"Jul", L"Aug", L"Sep", L"Oct", L"Nov", L"Dec"};
+
+// A time for the list and the chips: "오늘 15:30", "내일 9:00", "어제 22:10", else the date in the language's own order with the time
+// ("12월 8일 9:00", "Dec 8 9:00", "12月8日 9:00"; another year adds it). lang 1 ko, 2 en, 3 ja; today / tomorrow / yesterday are
+// formats with one "%ls" for the clock.
+static inline void nc_when(wchar_t *out, size_t cch, long long ms, long long now_ms, long long tz_ms, int lang,
+                           const wchar_t *today, const wchar_t *tomorrow, const wchar_t *yesterday)
+{
+    long long day = nc_floor_div(ms + tz_ms, 86400000LL), now_day = nc_floor_div(now_ms + tz_ms, 86400000LL);
+    int minute = nc_local_minute(ms, tz_ms), y, m, d, ny, nm, nd;
+    wchar_t hm[16], date[40];
+    size_t at = 0;
+    nc_put_int(hm, 0, 16, minute / 60, 1);
+    at = nc_put_text(hm, wcslen(hm), 16, L":");
+    nc_put_int(hm, at, 16, minute % 60, 2);
+    if (day == now_day) { nc_fmt1(out, cch, today, hm); return; }
+    if (day == now_day + 1) { nc_fmt1(out, cch, tomorrow, hm); return; }
+    if (day == now_day - 1) { nc_fmt1(out, cch, yesterday, hm); return; }
+    nc_civil(day, &y, &m, &d);
+    nc_civil(now_day, &ny, &nm, &nd);
+    at = 0;
+    date[0] = 0;
+    if (lang == 2) {
+        at = nc_put_text(date, at, 40, nc_months_en[(m - 1) % 12]);
+        at = nc_put_text(date, at, 40, L" ");
+        at = nc_put_int(date, at, 40, d, 1);
+        if (y != ny) { at = nc_put_text(date, at, 40, L", "); nc_put_int(date, at, 40, y, 1); }
+    } else {
+        if (y != ny) { at = nc_put_int(date, at, 40, y, 1); at = nc_put_text(date, at, 40, lang == 3 ? L"年" : L"년 "); }
+        at = nc_put_int(date, at, 40, m, 1);
+        at = nc_put_text(date, at, 40, lang == 3 ? L"月" : L"월 ");
+        at = nc_put_int(date, at, 40, d, 1);
+        nc_put_text(date, at, 40, lang == 3 ? L"日" : L"일");
+    }
+    at = nc_put_text(out, 0, cch, date);
+    at = nc_put_text(out, at, cch, L" ");
+    nc_put_text(out, at, cch, hm);
+}
+
+// The list's order: a note with no time sorts after any time (the server sorts open notes by it, then by when they were written).
+static inline long long nc_due_key(long long due) { return due > 0 ? due : 0x7fffffffffffffffLL; }
+
 #endif

@@ -721,7 +721,8 @@ void notes_stop(void);                          // tailmon_presence_stop: the wo
 void notes_on_timer(void);                      // tailmon_presence_on_timer, every 3 s: the due note's card, the tip, the foreground app's day
 void notes_wake(void);                          // any thread: the account's `notes` document changed
 BOOL notes_can_open(void);                      // signed in with Google: the bubble offers 메모
-void notes_open(void);                          // the bubble's 메모: a small window with the note and its time
+void notes_open(void);                          // the bubble's 메모: the notes panel (a second call closes it)
+int  notes_targets(const RECT *monitor, ClickTarget *out, int room);   // UI thread: the open panel's circles, rows, chips and buttons (click hints skip our own process)
 void notes_card_click(int kind, int which);     // secretary.c: a note card's 완료 / a tip card's 넣기 (which 0) or 괜찮아요 (1)
 void secretary_set_weather(const char *mood, const WCHAR *line); // 날씨 기분: mood "rain" / "clear" / "" for her routines, line for the bubble's header
 BOOL secretary_presence_offscreen(void);        // hidden and the walk off is over: nothing of her is on screen
@@ -729,6 +730,7 @@ BOOL secretary_presence_offscreen(void);        // hidden and the walk off is ov
 // No-ops while she is not shown here.
 void secretary_parcel(int phase);               // tm_core_parcel on the shown core
 int  secretary_parcel_state(void);              // tm_core_parcel_state: 0 none, 1 the clip plays, 2 it has played; 0 when not shown
+BOOL secretary_pet_bounds(RECT *r);              // her sprite on screen (physical px); FALSE when she is not on screen
 BOOL secretary_pet_anchor(POINT *at);           // a screen point beside her (where a menu for her opens); FALSE when she is not on screen
 void secretary_presence_recall(void);          // hers and shown, but nothing of her on a monitor: walk her back in
 DWORD *secretary_still_picture(int *width, int *height); // the shown form's standing drawing (malloc'd BGRA), or NULL
@@ -805,6 +807,7 @@ BOOL parcel_send_path(const WCHAR *path, BOOL phone_only);   // UI thread: a fil
 // battery) and aimon_snap.c (screen send). Messages of the relay with an app type go to handoff_relay_msg (UI thread).
 #define WM_APP_HANDOFF          (WM_APP + 70) // wParam = HO_OP_*, lParam = malloc'd result (workers) or 0; -> handoff_on_msg
 #define WM_APP_ADMIN_FRONT      (WM_APP + 71) // input.c: an administrator window took the keys from mouse mode; a balloon, once a run
+#define WM_APP_NOTES_OPEN       (WM_APP + 72) // tools/vim_post notes: what the bubble's 메모 does (opens or closes the panel)
 enum { HO_OP_PHONES = 1, HO_OP_CLIP_KEY, HO_OP_SNAP_KEY, HO_OP_SNAP_DONE };
 void handoff_start(void);                       // tailmon_presence_start: the phone-state worker
 void handoff_stop(void);                        // tailmon_presence_stop: joins it
@@ -831,10 +834,17 @@ void snap_stop(void);                           // quit / module off: the wait f
 // Vim's own dialogs (none open now: the slot editor went 2026-12-03, 바로가기 are edited on the web page). Keep
 // them reachable by mouse, mouse mode and click hints. While a dialog is active, it stays above the pet, the
 // pet does not take clicks inside it, and the pointer stays visible.
-enum { SECRETARY_DIALOG_EDITOR = 0, SECRETARY_DIALOGS = 1 };
+enum { SECRETARY_DIALOG_EDITOR = 0, SECRETARY_DIALOG_NOTES = 1, SECRETARY_DIALOGS = 2 };
 void secretary_dialog_state(int which, HWND dialog, BOOL active); // UI thread
 BOOL secretary_dialog_foreground(void);   // any thread, no messages
 int secretary_dialog_targets(const RECT *monitor, ClickTarget *out, int room); // UI thread
+// The bubble's colours as they are now (Windows' light / dark, the accent, 말풍선 테마, High Contrast), 0xAARRGGBB, for windows that
+// look like it (the 메모 panel). Builds its own copy: an open bubble's theme is not touched.
+typedef struct {
+    unsigned int surface, surface2, press, ink, ink2, ink3, line, acc, acc_hover, acc_ink, acc_soft, bad, bad_soft;
+    BOOL dark, hc;           // the surface is dark; Windows' High Contrast is on (system colours, outlines instead of tints)
+} SecretaryPalette;
+void secretary_palette(SecretaryPalette *out);     // UI thread
 // Browser tabs for shortcuts (uia.c workers; nothing is typed into the
 // browser). The find job selects the tab showing url in one of the windows and
 // posts WM_APP_SECRETARY_TAB; the read job posts the active tab's address and

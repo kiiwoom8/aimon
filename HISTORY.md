@@ -54,7 +54,7 @@ process, one instance (mutex `Local\vim_mouse_single_instance`).
 | `tools/hint_check.c`, `tools/hint_check.mjs` | 1941, 804 | Compares Chrome's DOM clickables (over CDP) with the real scan and reports misses with the drop reason. `make check`, then `node tools/hint_check.mjs [url ...]`. | `g_scan_debug` hook in `uia.c` |
 | `tools/ax_sim/` | 364 | Linux check of the element filters: Chromium's real tree for a mock page (headful, AT-SPI) run through `uia.c`'s own `filter_containers`, `cover_overlays`, `rescue_pick` and `target_add`, plus a copy of the focusable-only test. `tools/ax_sim/run.sh <page> [steps]`, `OLD=<rev>` diffs against an older `uia.c`, `INPUT=<file>` replays a saved input (one written from a Windows scan: `pages/google_menu_win.txt`). | `run.sh`, `mk.py`, `conv.py`, `pages/` |
 | `tools/late_probe.c`, `tools/late_probe.mjs` | 236, 223 | What a page that is in reports when it adds, shows or moves content: the element's arrival in UI Automation (polled every 10 ms) against the page's own change and every WinEvent of the browser on its page window, optionally with an MSAA hit test every few ms (`--flush`). `--open` is the live test of `scan_watch` through `vim_post` (`--lead=ms` changes the page before the open; with `log = 2` it prints the open's `vim.log` lines in ms from the change). `make lateprobe`, then `node tools/late_probe.mjs`. | |
-| `tools/load_probe.c`, `tools/load_probe.mjs`, `tools/vim_post.c` | 117, 118, 109 | How a Chromium page reports its loading: slow local pages (streamed, a slow image, a slow first byte) in a temporary Chrome driven over CDP, with `uia.c`'s `page_busy` and the events `hint.c`'s page watch takes printed against the navigation. `--open` also opens and closes the running vim mouse's hints by message (`vim_post`, which can bring a window to the front and give it back) for a live test with `log = 1`. `make loadprobe`, then `node tools/load_probe.mjs [stream,slowimg,ttfb] [--open]`. | |
+| `tools/load_probe.c`, `tools/load_probe.mjs`, `tools/vim_post.c` | 117, 118, 109 | How a Chromium page reports its loading: slow local pages (streamed, a slow image, a slow first byte) in a temporary Chrome driven over CDP, with `uia.c`'s `page_busy` and the events `hint.c`'s page watch takes printed against the navigation. `--open` also opens and closes the running vim mouse's hints by message (`vim_post`, which can bring a window to the front and give it back) for a live test with `log = 1`; `vim_post notes` opens or closes the 메모 panel. `make loadprobe`, then `node tools/load_probe.mjs [stream,slowimg,ttfb] [--open]`. | |
 | `tools/shutdown_test.c` | 459 | Console check of `shutdown.c` with a fake clock and a fake `ExitWindowsEx` (never shuts down): typed times, `vim.ini` values, daylight saving, sleep, late wake, the one-off against `shutdown_at`. `make shutdown-test`; runs on Windows or under Wine. | |
 | `tools/record_test.c` | 132 | Console check of `recorder.c` alone (stubs for the rest): `record_test <screen|window|aimon> <seconds> [folder] [fps] [noaudio]`, `REC_REPEAT=n` for warm starts; prints the recorder's timing lines; check the MP4 with ffprobe. `make record-test` (CI builds it). | |
 | `tools/aimon_icons.py` | 110 | Every app icon from `assets/icon/aimon-icon.png` (ChatGPT, 2026-12-03): the Android adaptive launcher icon, `vim.ico` (16-256, rounded square), `web/static/` (favicon, touch, manifest icons). `make icon`. Replaced the code-drawn `tools/make_icon.c`. | |
@@ -4532,6 +4532,38 @@ Kim: "improve aimon note taking ui from bubble chat on mobile".
 - **Checked:** `i18n_test` (3,448); `NoteSheetTest` and the build on CI. Not checked: a real phone (no device or Android
   SDK on this PC), so the keyboard resize, the time picker's look and the drag were reasoned from the code.
 
+### The PC's 메모 becomes a notes panel (2026-12-05)
+
+Kim: "on aimon taking note ui is too old on a pc unlike on a mobile".
+
+- **Before:** the bubble's 메모 on the PC opened a plain Win32 dialog (`COLOR_BTNFACE`, two bordered edit boxes: the note and a typed
+  time, 추가 / 닫기 buttons), a balloon "메모를 추가했어요" and it closed after each note; no list.
+- **Now:** `aimon_notes.c` opens a panel of its own beside her (or on the monitor under the pointer): not layered (real EDIT
+  controls, Korean IME), 380 x 520 (wider with the text size), Win 11 rounded corners and border (DWM, loaded dynamically; a
+  drawn 1 px border on Win 10), per-monitor DPI, drawn with GDI+ into a back buffer in the bubble's colours (`secretary_palette`
+  is the bubble's theme without touching an open bubble's) and its font. The phone sheet's features: the list (check circles,
+  time labels, a passed time in the warning colour, 완료 section, skeleton rows while loading, hover trash button, a scroll
+  thumb), the 5-second undo bar (Ctrl+Z too), the composer (edit bar, wrapping reminder chips, 시간 선택 as an inline field that
+  takes "15:30" or "30분 뒤" through `nc_parse_time`, a text pill growing to five lines with its placeholder, count from 170,
+  round send button) and a fade-out highlight on a new note. Changes are optimistic: a new note is a "저장 중" row, an edit, a
+  tick or a delete shows at once, all from the retrying queue (`rows_rebuild` draws the worker's notes with the queued jobs on
+  top; the answer's view replaces them); a refusal ("invalid_argument", "busy", "not_found") or a given-up retry takes the
+  change back and puts the text back in the field with the server's words. Keyboard: the panel opens with the list showing and
+  no caret; the first key (or Enter, Tab) moves into the field, Up from its first line goes to the notes (Enter edits, Space
+  ticks, Delete deletes), Tab goes to the chips. The panel registers as `SECRETARY_DIALOG_NOTES` (presses never reach the pet;
+  topmost only while active), closes when it loses the focus, and `notes_targets` gives the navigator its circles, rows, chips
+  and buttons. The worker polls while the panel is open and wakes it with `WM_APP` messages. `nc_chip_due`, `nc_when`,
+  `nc_morning_due` and the order key are in `aimon_notes_core.h`; `T_NT_*` strings are the phone's words.
+- **Kept:** the due card and 바로가기 추천 (`note_card` still waits while the panel is open), request ids per change, the server
+  API, the final-failure balloon for a tick or a delete that never went through.
+- **Checked:** `mingw32-make EXTRA_CFLAGS=-Werror aimon_notes.o secretary.o aimon_text.o hint.o notes-preview` with no warning,
+  `notes_core_test` (115 checks), `i18n_test` (3,466), and `tools/notes_preview.exe` PNGs of every state in ko, en and ja (no overlap
+  or clipping by its own measurements). Text is grey-antialiased as in the bubble (ClearType fringes colour on OLED panels such
+  as Kim's laptop). Live on this PC (Windows 11, signed in): `tools/vim_post notes` (`WM_APP_NOTES_OPEN`, the bubble's 메모 by
+  message) opened it beside her as the foreground window, it read the account's notes (empty) and a second `notes` closed it.
+  Not checked live: adding, ticking and deleting against the server (preview only), Korean IME typed into the unfocused panel,
+  a DPI change while open, Windows 10.
+
 ### The phone's notification says how to hide it (2026-12-05)
 
 Kim: "get rid of aimon on this phone notification if possible and needed. we always have widget appearing on screen".
@@ -4838,6 +4870,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 241 | This commit | 12-05 | Aimon | Opening the navigator (`f` in mouse mode, the hint hotkey) ends mouse mode (`leave_mouse_mode` in `ACT_HINTS` and `hint_hotkey_fire`) | Kim: "when i turn on navigator (f), disable capslock on on vim module" |
 | 242 | This commit | 12-05 | Aimon | Phone 메모: a notes sheet (`NoteSheet`, `NoteActivity`, theme `AimonSheet`) with the list, tick, edit, delete with undo, reminder chips and the time picker, multi-line text, a draft; `Notes` keeps the last list (`remember`), the chip times and `noteDel`; `NoteSheetTest` | Kim: "improve aimon note taking ui from bubble chat on mobile" |
 | 243 | This commit | 12-05 | Aimon | Phone notification: line 눌러서 이 알림 끄기 (tap opens the `pet` channel's switch), no location or EXP, posted only when its line changes, not ongoing; arrivals on their own channel `arrival`; `pet` created at LOW | Kim: "get rid of aimon on this phone notification if possible and needed. we always have widget appearing on screen" |
+| 244 | This commit | 12-05 | Aimon | PC 메모: a notes panel (`aimon_notes.c`: list, check circles, undo, reminder chips with an inline time, growing text pill, optimistic changes from the retrying queue, keyboard use, `secretary_palette`, `SECRETARY_DIALOG_NOTES`, `notes_targets`; `tools/notes_preview.c`) instead of the two-box dialog; `nc_chip_due` / `nc_when` in `aimon_notes_core.h`; `vim_post notes` (`WM_APP_NOTES_OPEN`) opens it for tests | Kim: "on aimon taking note ui is too old on a pc unlike on a mobile" |
 ## 5. Lessons learned: rules not to break
 
 ### Keyboard hook and input
@@ -5990,6 +6023,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | Tailmon moves back above another program's overlapping topmost window that is unowned or click-through (Chrome's main window, its status bubble) on its show/move/activation/uncloak event, else on the next frame (`keep_above_foreign_topmost`, `watch_topmost`); clickable owned popups (menus) stay above her | 2026-11-25 | Set `WS_EX_TOPMOST` once at creation; a later topmost window covered her, and Chrome's status bubble hid her on every navigation |
 | She is raised only below windows of her own z-order band (`insert_after`), and made topmost again whenever she lost it (`restore_topmost`) | 2026-12-01 | Inserted below whatever window sat above the cover; a band-2/16 system window there made her an ordinary window for good |
 | The phone's 메모 is a sheet with the notes list, chips and a time picker, open until closed | 2026-12-05 | A one-note dialog with a typed time |
+| The PC's 메모 is a panel with the notes list, reminder chips and an inline time field, open until closed (Esc, ×, a second 메모 or another window) | 2026-12-05 | A two-box dialog with a typed time that closed after each note |
 
 ## 7. Open threads
 
