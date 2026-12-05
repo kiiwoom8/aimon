@@ -1,0 +1,887 @@
+package com.kiiwoom8.aimon;
+
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.os.Build;
+import android.provider.Settings;
+import android.text.Editable;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
+import android.view.animation.AccelerateInterpolator;
+import android.view.animation.DecelerateInterpolator;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/* The bubble's 메모 on the phone (NoteActivity holds it; docs/ANDROID.md "메모"): a sheet that rises from the bottom of the screen
+   in the bubble's look (PetBubble.themeOf: the accent, 말풍선 테마, light or dark; the account's text size). Top to bottom:
+   a handle (drag it down to close), the title with how many are left and 닫기; the account's notes (open ones by time, no time
+   last, then the done ones, as the server sorts them), each with a check circle that ticks it off or opens it again and its
+   time in the accent colour (a passed one in the warning colour); at the bottom, as in a chat, the composer: the reminder chips
+   (알림 없음, 30분 뒤, 1시간 뒤, 3시간 뒤, 내일 아침 9시, 시간 선택 with the system's time picker), the text (up to five lines,
+   200 characters, a count from 170) and a round send button. A tap on a note puts it into the composer to change its text
+   or time (its own time is the first chip), with 삭제 and 취소; a deleted note can come back for five seconds (실행 취소), and
+   is sent only then. A new note keeps the sheet open, scrolls to itself and glows for a moment. A tap beside the sheet, Back
+   or the drag closes it; what was typed and not sent is kept for the next time. This class draws and reports; NoteActivity
+   makes the calls. */
+final class NoteSheet extends FrameLayout {
+    interface Listener {
+        /** a new note (item null) or a change of item's text and / or time; due -1 = the time stays. choice names the chip, so a
+         *  retry of the same text and chip is the same request. */
+        void send(Notes.Item item, String text, long due, String choice);
+        void toggle(Notes.Item item, boolean done);
+        /** after the undo time, or at once when the sheet closes */
+        void delete(Notes.Item item);
+        /** the system time picker; its answer comes back through picked() */
+        void pickTime(int minuteOfDay);
+        /** after the closing animation; draft = what was typed for a new note and not sent */
+        void closed(String draft);
+    }
+
+    private static final int OPEN_MS = 240, CLOSE_MS = 170, UNDO_MS = 5000, FLASH_MS = 1400, LIMIT = 200, COUNT_FROM = 170;
+    private static final int KEEP = -1;   // the chip of an edited note's own time
+
+    private final Listener listener;
+    private final PetBubble.Theme t;
+    private final float d, ts;
+    private final boolean still;
+    private final ColorDrawable scrim;
+
+    private final Sheet sheet;
+    private final TextView count;
+    private final MaxScroll scroll;
+    private final LinearLayout rows;
+    private final LinearLayout undoBar;
+    private final LinearLayout editBar;
+    private final LinearLayout chips;
+    private final TextView line;       // a problem, or the characters used near the limit
+    private final EditText field;
+    private final SendButton send;
+
+    private List<Notes.Item> items;    // null = not read yet
+    private boolean loadFailed;
+    private Notes.Item editing;        // the note in the composer (a copy), null = a new note
+    private String draft = "";         // the new note being typed while another one is edited
+    private int chip = Notes.R_NONE, pick = -1;
+    private Notes.Item deleting;       // gone from the list, sent when the undo time runs out
+    private boolean busy, closing;
+    private String problem = "";
+    private Set<String> before;        // the ids before a new note went out, to find it in the answer
+    private String flashId = "";
+
+    NoteSheet(Context c, Listener l) {
+        super(c);
+        listener = l;
+        t = PetBubble.themeOf(c);
+        ts = PetBubble.textScaleOf(c);
+        d = getResources().getDisplayMetrics().density;
+        still = Settings.Global.getFloat(c.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
+        boolean dark = luminance(t.surface) < 0.5f;
+        scrim = new ColorDrawable(dark ? 0x99000000 : 0x66000000);
+        scrim.setAlpha(still ? 255 : 0);
+        setBackground(scrim);
+        setOnClickListener(v -> close());   // a tap beside the sheet
+
+        sheet = new Sheet(c);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setClickable(true);           // a touch on the sheet never reaches the scrim
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(t.surface);
+        float r = px(22);
+        bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        sheet.setBackground(bg);
+        sheet.setElevation(px(16));
+        LayoutParams slp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        slp.topMargin = px(40);
+        addView(sheet, slp);
+
+        // the handle and the title row; dragging here moves the sheet
+        LinearLayout head = new LinearLayout(c);
+        head.setOrientation(LinearLayout.VERTICAL);
+        View handle = new View(c);
+        handle.setBackground(round(fade(t.ink3, 0.5f), 2));
+        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(px(36), px(4));
+        hl.gravity = Gravity.CENTER_HORIZONTAL;
+        hl.topMargin = px(8);
+        head.addView(handle, hl);
+        LinearLayout titleRow = new LinearLayout(c);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleRow.setPadding(px(20), px(4), px(8), px(4));
+        titleRow.addView(text(Tx.t("N_TITLE"), 18, t.ink, true));
+        count = text("", 13, t.ink3, false);
+        count.setPadding(px(8), px(2), 0, 0);
+        titleRow.addView(count, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        TextView close = text(Tx.t("B_CLOSE"), 14, t.ink2, false);
+        close.setPadding(px(14), px(10), px(14), px(10));
+        close.setBackground(ripple(0, 18));
+        close.setOnClickListener(v -> close());
+        titleRow.addView(close);
+        head.addView(titleRow);
+        head.setOnTouchListener(drag);
+        sheet.addView(head, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        // the notes
+        scroll = new MaxScroll(c);
+        scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        scroll.setVerticalScrollbarThumbDrawable(round(fade(t.ink3, 0.6f), 1.5f));
+        rows = new LinearLayout(c);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        rows.setPadding(0, px(2), 0, px(8));
+        scroll.addView(rows, new ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+        sheet.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        // 메모를 지웠어요 · 실행 취소
+        undoBar = new LinearLayout(c);
+        undoBar.setOrientation(LinearLayout.HORIZONTAL);
+        undoBar.setGravity(Gravity.CENTER_VERTICAL);
+        undoBar.setPadding(px(16), px(4), px(4), px(4));
+        undoBar.setBackground(round(t.ink, 12));
+        undoBar.addView(text(Tx.t("NT_DELETED"), 14, t.surface, false),
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        TextView undo = text(Tx.t("NT_UNDO"), 14, t.surface, true);
+        undo.setPadding(px(14), px(10), px(14), px(10));
+        undo.setBackground(ripple(0, 10));
+        undo.setOnClickListener(v -> undo());
+        undoBar.addView(undo);
+        undoBar.setVisibility(GONE);
+        LinearLayout.LayoutParams ul = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        ul.setMargins(px(12), 0, px(12), px(8));
+        sheet.addView(undoBar, ul);
+
+        View rule = new View(c);
+        rule.setBackgroundColor(t.line);
+        sheet.addView(rule, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, px(1))));
+
+        // the composer
+        LinearLayout composer = new LinearLayout(c);
+        composer.setOrientation(LinearLayout.VERTICAL);
+        composer.setPadding(px(12), px(8), px(12), px(12));
+        editBar = new LinearLayout(c);
+        editBar.setOrientation(LinearLayout.HORIZONTAL);
+        editBar.setGravity(Gravity.CENTER_VERTICAL);
+        editBar.setPadding(px(8), 0, 0, px(2));
+        editBar.addView(text(Tx.t("NT_EDITING"), 13, t.acc, true),
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        TextView del = text(Tx.t("NT_DELETE"), 13, t.bad, true);
+        del.setPadding(px(12), px(8), px(12), px(8));
+        del.setBackground(ripple(0, 14));
+        del.setOnClickListener(v -> deleteEditing());
+        editBar.addView(del);
+        TextView cancel = text(Tx.t("NT_CANCEL"), 13, t.ink2, false);
+        cancel.setPadding(px(12), px(8), px(12), px(8));
+        cancel.setBackground(ripple(0, 14));
+        cancel.setOnClickListener(v -> stopEditing());
+        editBar.addView(cancel);
+        editBar.setVisibility(GONE);
+        composer.addView(editBar);
+
+        HorizontalScrollView chipScroll = new HorizontalScrollView(c);
+        chipScroll.setHorizontalScrollBarEnabled(false);
+        chipScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        chips = new LinearLayout(c);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        chipScroll.addView(chips);
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cl.bottomMargin = px(8);
+        composer.addView(chipScroll, cl);
+
+        line = text("", 12.5f, t.ink3, false);
+        line.setSingleLine(false);
+        line.setMaxLines(3);
+        line.setPadding(px(8), 0, px(8), px(6));
+        line.setVisibility(GONE);
+        composer.addView(line);
+
+        LinearLayout input = new LinearLayout(c);
+        input.setOrientation(LinearLayout.HORIZONTAL);
+        input.setGravity(Gravity.BOTTOM);
+        field = new EditText(c);
+        field.setBackground(round(t.surface2, 22));
+        field.setPadding(px(16), px(11), px(16), px(11));
+        field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16 * ts);
+        field.setTextColor(t.ink);
+        field.setHintTextColor(t.ink3);
+        field.setHighlightColor(t.accSoft);
+        field.setHint(Tx.t("N_TEXT_HINT"));
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        field.setImeOptions(EditorInfo.IME_FLAG_NO_FULLSCREEN);
+        field.setMinLines(1);
+        field.setMaxLines(5);
+        field.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(LIMIT)});
+        GradientDrawable caret = new GradientDrawable();
+        caret.setColor(t.acc);
+        caret.setSize(Math.max(2, px(2)), px(20));
+        field.setTextCursorDrawable(caret);
+        field.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int n) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int n) {}
+            @Override public void afterTextChanged(Editable s) {
+                if (!problem.isEmpty() && !busy) problem = "";
+                refreshSend();
+                refreshLine();
+            }
+        });
+        input.addView(field, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        send = new SendButton(c);
+        send.setOnClickListener(v -> submit());
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(px(46), px(46));
+        bl.leftMargin = px(8);
+        input.addView(send, bl);
+        composer.addView(input);
+        sheet.addView(composer, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        buildChips();
+        refreshSend();
+        render();
+        field.requestFocus();
+    }
+
+    /* ------------------------------------------------------------ what the activity tells it */
+
+    /** the last list this process saw (Notes.remember); the activity calls it at the start and whenever a new list comes */
+    void reload() {
+        List<Notes.Item> list = Notes.remembered(getContext());
+        if (list != null) setItems(list);
+    }
+
+    void setItems(List<Notes.Item> list) {
+        if (before != null) {   // the note that just went out: scroll to it and let it glow
+            for (Notes.Item it : list) if (!before.contains(it.id)) { flashId = it.id; break; }
+            if (!flashId.isEmpty()) before = null;
+        }
+        items = list;
+        loadFailed = false;
+        render();
+    }
+
+    /** the first read failed and nothing was known before: say so (a new note can still be written) */
+    void loadFailed() {
+        if (items != null) return;
+        loadFailed = true;
+        render();
+    }
+
+    /** what was typed for a new note and not sent (the activity keeps it when the user leaves) */
+    String draftNow() {
+        return editing != null ? draft : field.getText().toString();
+    }
+
+    void setDraft(String s) {
+        if (s == null || s.isEmpty() || editing != null) return;
+        field.setText(s);
+        field.setSelection(field.length());
+    }
+
+    /** the change went through; the new list came through Notes.remember */
+    void sent() {
+        busy = false;
+        if (editing != null) {
+            flashId = editing.id;
+            editing = null;
+            editBar.setVisibility(GONE);
+            field.setText(draft);
+            draft = "";
+        } else field.setText("");
+        field.setSelection(field.length());
+        chip = Notes.R_NONE;
+        pick = -1;
+        problem = "";
+        buildChips();
+        refreshSend();
+        refreshLine();
+        send.performHapticFeedback(Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.KEYBOARD_TAP);
+        reload();
+        render();
+    }
+
+    /** a call failed: why, kept until the text changes. gone = the edited note was deleted elsewhere: the text stays as a new note. */
+    void failed(String why, boolean gone) {
+        busy = false;
+        before = null;
+        if (gone && editing != null) {
+            editing = null;
+            editBar.setVisibility(GONE);
+            draft = "";
+            chip = Notes.R_NONE;
+            buildChips();
+        }
+        problem = why == null ? "" : why;
+        refreshSend();
+        refreshLine();
+        render();
+    }
+
+    /** the time picker's answer */
+    void picked(int minuteOfDay) {
+        pick = Math.max(0, Math.min(1439, minuteOfDay));
+        chip = Notes.R_PICK;
+        buildChips();
+        refreshSend();
+        showKeyboard();
+    }
+
+    /** Back: leaves the edit first, then closes */
+    void back() {
+        if (editing != null) stopEditing();
+        else close();
+    }
+
+    /** rises from the bottom (none while Android's animations are off) */
+    void open() {
+        if (still) return;
+        getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                getViewTreeObserver().removeOnPreDrawListener(this);
+                sheet.setTranslationY(sheet.getHeight());
+                sheet.animate().translationY(0).setDuration(OPEN_MS).setInterpolator(new DecelerateInterpolator(2.2f)).start();
+                fadeScrim(255, OPEN_MS);
+                return true;
+            }
+        });
+    }
+
+    void close() {
+        if (closing) return;
+        closing = true;
+        flushDelete();
+        hideKeyboard();
+        final String keep = editing != null ? draft : field.getText().toString();
+        if (still || sheet.getHeight() == 0 || !isAttachedToWindow()) { listener.closed(keep); return; }
+        fadeScrim(0, CLOSE_MS);
+        sheet.animate().translationY(sheet.getHeight()).setDuration(CLOSE_MS).setInterpolator(new AccelerateInterpolator(1.6f))
+                .setListener(new AnimatorListenerAdapter() {
+                    @Override public void onAnimationEnd(Animator a) { listener.closed(keep); }
+                }).start();
+    }
+
+    /** the deletion waiting for its undo time goes now (the sheet closes, the activity stops, another note is deleted) */
+    void flushDelete() {
+        removeCallbacks(undoEnd);
+        if (deleting == null) return;
+        Notes.Item it = deleting;
+        deleting = null;
+        undoBar.setVisibility(GONE);
+        listener.delete(it);
+    }
+
+    /* ------------------------------------------------------------ the user's actions */
+
+    private void submit() {
+        if (busy) return;
+        String text = field.getText().toString().trim();
+        if (text.isEmpty()) { showKeyboard(); return; }
+        long due;
+        String choice;
+        if (editing != null && (chip == KEEP || (chip == Notes.R_NONE && editing.due == 0))) {
+            due = -1;
+            choice = "keep";
+        } else {
+            due = Notes.chipDue(chip, pick, System.currentTimeMillis());
+            choice = chip == Notes.R_PICK ? "p" + pick : "c" + chip;
+        }
+        if (editing != null && due == -1 && text.equals(editing.text)) { stopEditing(); return; }   // nothing changed
+        busy = true;
+        problem = "";
+        refreshSend();
+        refreshLine();
+        if (editing == null) before = ids();
+        listener.send(editing == null ? null : editing.copy(), text, due, choice);
+    }
+
+    private void toggle(Notes.Item it) {
+        if (closing) return;
+        boolean done = it.done == 0;
+        it.done = done ? Notes.serverNow() : 0;   // drawn at once; the answer brings the server's order
+        send.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        render();
+        listener.toggle(it.copy(), done);
+    }
+
+    /** a tap on a note: into the composer (a second tap on it, or 취소, leaves) */
+    void startEditing(Notes.Item it) {
+        if (busy || closing) return;
+        if (editing != null && editing.id.equals(it.id)) { stopEditing(); return; }
+        if (editing == null) draft = field.getText().toString();
+        editing = it.copy();
+        chip = it.due > 0 ? KEEP : Notes.R_NONE;
+        pick = -1;
+        problem = "";
+        field.setText(it.text);
+        field.setSelection(field.length());
+        editBar.setVisibility(VISIBLE);
+        buildChips();
+        refreshSend();
+        refreshLine();
+        render();
+        showKeyboard();
+    }
+
+    private void stopEditing() {
+        if (editing == null) return;
+        editing = null;
+        editBar.setVisibility(GONE);
+        field.setText(draft);
+        field.setSelection(field.length());
+        draft = "";
+        chip = Notes.R_NONE;
+        pick = -1;
+        problem = "";
+        buildChips();
+        refreshSend();
+        refreshLine();
+        render();
+    }
+
+    private void deleteEditing() {
+        if (editing == null || busy) return;
+        Notes.Item it = editing;
+        stopEditing();
+        flushDelete();
+        deleting = it;
+        undoBar.setVisibility(VISIBLE);
+        postDelayed(undoEnd, UNDO_MS);
+        render();
+    }
+
+    private final Runnable undoEnd = this::flushDelete;
+
+    private void undo() {
+        removeCallbacks(undoEnd);
+        if (deleting == null) return;
+        flashId = deleting.id;
+        deleting = null;
+        undoBar.setVisibility(GONE);
+        render();
+    }
+
+    /* ------------------------------------------------------------ drawing */
+
+    private void render() {
+        rows.removeAllViews();
+        Context c = getContext();
+        if (items == null) {
+            rows.addView(message(loadFailed ? Tx.t("NT_LOAD_FAIL") : Tx.t("NT_LOADING"), null));
+            count.setText("");
+            return;
+        }
+        long now = Notes.serverNow();
+        int open = 0, shown = 0;
+        boolean doneHead = false;
+        View flash = null;
+        for (Notes.Item it : items) {
+            if (deleting != null && deleting.id.equals(it.id)) continue;
+            if (it.done == 0) open++;
+            else if (!doneHead) {
+                doneHead = true;
+                if (shown > 0) {
+                    TextView h = text(Tx.t("N_DONE"), 12.5f, t.ink3, true);
+                    h.setPadding(px(20), px(14), px(20), px(4));
+                    rows.addView(h);
+                    shown = 0;   // no rule under the heading
+                }
+            }
+            if (shown > 0) {
+                View rule = new View(c);
+                rule.setBackgroundColor(t.line);
+                LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, px(1)));
+                rl.leftMargin = px(56);
+                rl.rightMargin = px(16);
+                rows.addView(rule, rl);
+            }
+            View r = row(it, now);
+            rows.addView(r);
+            shown++;
+            if (it.id.equals(flashId)) flash = r;
+        }
+        if (rows.getChildCount() == 0) {
+            rows.addView(message(Tx.t("NT_EMPTY"), Tx.t("NT_EMPTY_HINT")));
+            count.setText("");
+        } else count.setText(open > 0 ? Tx.t("NT_LEFT", open) : Tx.t("NT_ALL_DONE"));
+        if (flash != null) {
+            flashId = "";
+            final View f = flash;
+            GradientDrawable glow = round(t.accSoft, 0);
+            f.setBackground(glow);
+            ValueAnimator a = ValueAnimator.ofInt(255, 0);
+            a.setDuration(still ? 0 : FLASH_MS);
+            a.addUpdateListener(v -> glow.setAlpha((int) v.getAnimatedValue()));
+            a.start();
+            f.post(() -> scroll.smoothScrollTo(0, Math.max(0, f.getTop() - px(8))));
+        }
+    }
+
+    private View row(Notes.Item it, long now) {
+        Context c = getContext();
+        boolean done = it.done != 0, late = !done && it.due > 0 && it.due <= now;
+        boolean edited = editing != null && editing.id.equals(it.id);
+        LinearLayout r = new LinearLayout(c);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setPadding(px(6), 0, px(16), 0);
+        r.setMinimumHeight(px(52));
+        r.setBackground(ripple(edited ? t.accSoft : 0, 0));
+        Check check = new Check(c, done);
+        check.setContentDescription(done ? Tx.t("NT_REOPEN") : Tx.t("N_DONE"));
+        check.setOnClickListener(v -> toggle(it));
+        r.addView(check, new LinearLayout.LayoutParams(px(46), px(46)));
+        LinearLayout body = new LinearLayout(c);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(px(4), px(13), 0, px(12));
+        TextView tx = text(it.text, 15, done ? t.ink3 : t.ink, false);
+        tx.setSingleLine(false);
+        tx.setMaxLines(8);
+        tx.setLineSpacing(px(2), 1f);
+        if (done) tx.setPaintFlags(tx.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+        body.addView(tx);
+        if (it.due > 0) {
+            String when = Notes.when(it.due, System.currentTimeMillis());
+            TextView w = text(late ? Tx.t("NT_LATE", when) : when, 12.5f, done ? t.ink3 : late ? t.bad : t.acc, !done);
+            w.setPadding(0, px(5), 0, 0);
+            body.addView(w);
+        }
+        r.addView(body, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        r.setOnClickListener(v -> startEditing(it));
+        return r;
+    }
+
+    private View message(String head, String hint) {
+        LinearLayout box = new LinearLayout(getContext());
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(px(28), px(26), px(28), px(26));
+        TextView a = text(head, 15, t.ink2, true);
+        a.setSingleLine(false);
+        a.setGravity(Gravity.CENTER);
+        box.addView(a);
+        if (hint != null) {
+            TextView b = text(hint, 13, t.ink3, false);
+            b.setSingleLine(false);
+            b.setGravity(Gravity.CENTER);
+            b.setPadding(0, px(6), 0, 0);
+            box.addView(b);
+        }
+        return box;
+    }
+
+    private void buildChips() {
+        chips.removeAllViews();
+        long now = System.currentTimeMillis();
+        if (editing != null && editing.due > 0) addChip(KEEP, Notes.when(editing.due, now));
+        addChip(Notes.R_NONE, Tx.t("NT_NO_TIME"));
+        addChip(Notes.R_30, Tx.t("NT_30"));
+        addChip(Notes.R_60, Tx.t("NT_60"));
+        addChip(Notes.R_180, Tx.t("NT_180"));
+        addChip(Notes.R_MORNING, Tx.t("NT_MORNING"));
+        addChip(Notes.R_PICK, pick >= 0 ? Notes.when(Notes.clockDue(pick, now), now) : Tx.t("NT_PICK"));
+    }
+
+    private void addChip(final int kind, String label) {
+        boolean on = kind == chip;
+        TextView v = text(label, 13, on ? t.accInk : t.ink2, on);
+        v.setGravity(Gravity.CENTER);
+        v.setPadding(px(13), 0, px(13), 0);
+        v.setBackground(ripple(on ? t.acc : t.surface2, 16));
+        v.setOnClickListener(x -> {
+            if (busy) return;
+            if (kind == Notes.R_PICK) {
+                java.util.Calendar cal = java.util.Calendar.getInstance();
+                int next = (cal.get(java.util.Calendar.HOUR_OF_DAY) + 1) % 24 * 60;   // the next full hour
+                listener.pickTime(pick >= 0 ? pick : next);
+                return;
+            }
+            chip = kind;
+            buildChips();
+            refreshSend();
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(32));
+        lp.rightMargin = px(6);
+        chips.addView(v, lp);
+    }
+
+    private void refreshSend() {
+        send.ready = !busy && !field.getText().toString().trim().isEmpty();
+        send.edit = editing != null;
+        send.busy = busy;
+        send.setContentDescription(editing != null ? Tx.t("NT_SAVE") : Tx.t("N_ADD"));
+        send.invalidate();
+    }
+
+    private void refreshLine() {
+        int n = field.length();
+        if (!problem.isEmpty()) {
+            line.setText(problem);
+            line.setTextColor(t.bad);
+            line.setVisibility(VISIBLE);
+        } else if (n >= COUNT_FROM) {
+            line.setText(n + " / " + LIMIT);
+            line.setTextColor(n >= LIMIT ? t.bad : t.ink3);
+            line.setVisibility(VISIBLE);
+        } else line.setVisibility(GONE);
+    }
+
+    private Set<String> ids() {
+        Set<String> s = new HashSet<>();
+        if (items != null) for (Notes.Item it : items) s.add(it.id);
+        return s;
+    }
+
+    private void fadeScrim(int to, int ms) {
+        ValueAnimator a = ValueAnimator.ofInt(scrim.getAlpha(), to);
+        a.setDuration(ms);
+        a.addUpdateListener(v -> scrim.setAlpha((int) v.getAnimatedValue()));
+        a.start();
+    }
+
+    private void showKeyboard() {
+        field.requestFocus();
+        InputMethodManager imm = getContext().getSystemService(InputMethodManager.class);
+        if (imm != null) imm.showSoftInput(field, 0);
+    }
+
+    private void hideKeyboard() {
+        InputMethodManager imm = getContext().getSystemService(InputMethodManager.class);
+        if (imm != null) imm.hideSoftInputFromWindow(field.getWindowToken(), 0);
+    }
+
+    /* a sheet no wider than 560 dp on a tablet or in landscape */
+    @Override protected void onMeasure(int ws, int hs) {
+        int want = MeasureSpec.getSize(ws) > px(600) ? px(560) : LayoutParams.MATCH_PARENT;
+        ViewGroup.LayoutParams lp = sheet.getLayoutParams();
+        if (lp.width != want) lp.width = want;
+        super.onMeasure(ws, hs);
+    }
+
+    /* drag the head down to close; a short drag springs back */
+    private float dragFrom;
+    private boolean dragging;
+    private VelocityTracker velocity;
+    private final OnTouchListener drag = (v, e) -> {
+        MotionEvent raw = MotionEvent.obtain(e);
+        raw.setLocation(e.getRawX(), e.getRawY());   // the head moves with the sheet: track the screen's coordinates
+        try {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    dragFrom = e.getRawY();
+                    dragging = false;
+                    if (velocity != null) velocity.recycle();
+                    velocity = VelocityTracker.obtain();
+                    velocity.addMovement(raw);
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    if (velocity != null) velocity.addMovement(raw);
+                    float dy = e.getRawY() - dragFrom;
+                    if (!dragging && dy > ViewConfiguration.get(getContext()).getScaledTouchSlop()) dragging = true;
+                    if (dragging && !closing) {
+                        float y = Math.max(0, dy);
+                        sheet.setTranslationY(y);
+                        int h = Math.max(1, sheet.getHeight());
+                        scrim.setAlpha(Math.round(255 * (1 - Math.min(1f, y / h))));
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    float vy = 0;
+                    if (velocity != null) {
+                        velocity.addMovement(raw);
+                        velocity.computeCurrentVelocity(1000);
+                        vy = velocity.getYVelocity();
+                        velocity.recycle();
+                        velocity = null;
+                    }
+                    if (dragging && !closing) {
+                        if (sheet.getTranslationY() > sheet.getHeight() * 0.3f || vy > px(900)) close();
+                        else {
+                            sheet.animate().translationY(0).setDuration(160).setInterpolator(new DecelerateInterpolator()).start();
+                            fadeScrim(255, 160);
+                        }
+                    }
+                    dragging = false;
+                    return true;
+                }
+                default:
+                    return false;
+            }
+        } finally {
+            raw.recycle();
+        }
+    };
+
+    /* ------------------------------------------------------------ small parts */
+
+    private int px(float dp) { return Math.round(dp * d); }
+
+    private static int fade(int colour, float k) {
+        return Math.round((colour >>> 24) * k) << 24 | (colour & 0xffffff);
+    }
+
+    private static float luminance(int c) {
+        return (0.2126f * ((c >> 16) & 0xff) + 0.7152f * ((c >> 8) & 0xff) + 0.0722f * (c & 0xff)) / 255f;
+    }
+
+    private TextView text(String s, float sp, int color, boolean bold) {
+        TextView v = new TextView(getContext());
+        v.setText(s);
+        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp * ts);
+        v.setTextColor(color);
+        v.setSingleLine(true);
+        v.setEllipsize(TextUtils.TruncateAt.END);
+        v.setIncludeFontPadding(false);
+        if (bold) v.setTypeface(Typeface.DEFAULT_BOLD);
+        return v;
+    }
+
+    private GradientDrawable round(int color, float radius) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(px(radius));
+        return g;
+    }
+
+    /* a rounded fill (none for 0) with the accent ripple inside its corners */
+    private Drawable ripple(int fill, float radius) {
+        return new RippleDrawable(ColorStateList.valueOf(t.ripple), fill == 0 ? null : round(fill, radius), round(0xffffffff, radius));
+    }
+
+    /* the sheet: the notes take what the head, the undo bar and the composer leave, so the composer always shows */
+    private final class Sheet extends LinearLayout {
+        Sheet(Context c) { super(c); }
+
+        @Override protected void onMeasure(int ws, int hs) {
+            int avail = MeasureSpec.getMode(hs) == MeasureSpec.UNSPECIFIED ? Integer.MAX_VALUE / 4 : MeasureSpec.getSize(hs);
+            int others = getPaddingTop() + getPaddingBottom();
+            for (int i = 0; i < getChildCount(); i++) {
+                View ch = getChildAt(i);
+                if (ch == scroll || ch.getVisibility() == GONE) continue;
+                measureChildWithMargins(ch, ws, 0, MeasureSpec.makeMeasureSpec(avail, MeasureSpec.AT_MOST), 0);
+                MarginLayoutParams lp = (MarginLayoutParams) ch.getLayoutParams();
+                others += ch.getMeasuredHeight() + lp.topMargin + lp.bottomMargin;
+            }
+            scroll.max = Math.max(px(64), avail - others);
+            super.onMeasure(ws, hs);
+        }
+    }
+
+    private static final class MaxScroll extends ScrollView {
+        int max = Integer.MAX_VALUE / 4;
+
+        MaxScroll(Context c) { super(c); }
+
+        @Override protected void onMeasure(int ws, int hs) {
+            int mode = MeasureSpec.getMode(hs), size = MeasureSpec.getSize(hs);
+            int cap = mode == MeasureSpec.UNSPECIFIED ? max : Math.min(max, size);
+            super.onMeasure(ws, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
+        }
+    }
+
+    /* the check circle: an empty ring, or the accent with a tick */
+    private final class Check extends View {
+        private final boolean on;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path tick = new Path();
+
+        Check(Context c, boolean on) {
+            super(c);
+            this.on = on;
+            setClickable(true);
+            setBackground(new RippleDrawable(ColorStateList.valueOf(t.ripple), null, null));
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f, r = px(11);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            if (on) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(t.acc);
+                canvas.drawCircle(cx, cy, r, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(px(2.2f));
+                paint.setColor(t.accInk);
+                tick.reset();
+                tick.moveTo(cx - px(5), cy + px(0.2f));
+                tick.lineTo(cx - px(1.5f), cy + px(3.6f));
+                tick.lineTo(cx + px(5.2f), cy - px(3.6f));
+                canvas.drawPath(tick, paint);
+            } else {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(px(2));
+                paint.setColor(t.ink3);
+                canvas.drawCircle(cx, cy, r - px(1), paint);
+            }
+        }
+    }
+
+    /* the round send button: an arrow for a new note, a tick for a change; grey until there is text */
+    private final class SendButton extends View {
+        boolean ready, edit, busy;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path glyph = new Path();
+
+        SendButton(Context c) {
+            super(c);
+            setClickable(true);
+            setBackground(new RippleDrawable(ColorStateList.valueOf(t.ripple), null, round(0xffffffff, 23)));
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f, r = Math.min(cx, cy);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(ready ? t.acc : t.surface2);
+            paint.setAlpha(busy ? 140 : 255);
+            canvas.drawCircle(cx, cy, r, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(px(2.4f));
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            paint.setColor(ready ? t.accInk : t.ink3);
+            paint.setAlpha(busy ? 140 : 255);
+            glyph.reset();
+            if (edit) {
+                glyph.moveTo(cx - px(6.5f), cy + px(0.3f));
+                glyph.lineTo(cx - px(2), cy + px(4.8f));
+                glyph.lineTo(cx + px(6.8f), cy - px(4.6f));
+            } else {
+                glyph.moveTo(cx, cy + px(7));
+                glyph.lineTo(cx, cy - px(7));
+                glyph.moveTo(cx - px(6), cy - px(1));
+                glyph.lineTo(cx, cy - px(7));
+                glyph.lineTo(cx + px(6), cy - px(1));
+            }
+            canvas.drawPath(glyph, paint);
+        }
+    }
+}

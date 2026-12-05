@@ -1,30 +1,39 @@
 package com.kiiwoom8.aimon;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /* 메모 (docs/SERVER.md "메모"): short notes and to-dos of the account (document `notes`, written only through the server's
-   noteAdd / noteSet / noteDel with a request id). This class holds what has no state: reading the document's items, the time
-   typed into the note window ("15:30", "30분 뒤", "30m", "2h", "30分後"; the same as the PC's aimon_notes_core.h
-   nc_parse_time) and the calls. TailmonService keeps the items and shows the card of a note whose time has come (the
-   schedule card's place, `PetBubble.showFile` with 완료); NoteActivity is the small input. Nothing here runs on the main thread
-   except the parsing. */
+   noteAdd / noteSet / noteDel with a request id). This class holds what has no screen: reading the document's items, the last
+   list this process saw (so the 메모 sheet draws at once), the reminder chips' times, the labels and the calls.
+   TailmonService keeps the items and shows the card of a note whose time has come (the schedule card's place,
+   `PetBubble.showFile` with 완료); NoteSheet in NoteActivity is the bubble's 메모. Nothing here runs on the main thread except
+   the arithmetic and the cache. */
 final class Notes {
     private Notes() {}
 
-    /** one note as the server holds it; due, done (the time it was ticked) and seen (when a device showed its card) are ms, 0 = no */
+    /** one note as the server holds it; due, done (the time it was ticked), seen (when a device showed its card) and at (when it
+     *  was written) are ms, 0 = no */
     static final class Item {
         String id = "", text = "";
-        long due, done, seen;
+        long due, done, seen, at;
+
+        Item copy() {
+            Item c = new Item();
+            c.id = id; c.text = text; c.due = due; c.done = done; c.seen = seen; c.at = at;
+            return c;
+        }
     }
 
     /** the items of the document's value (`items`) or of a `notes` answer */
@@ -39,49 +48,138 @@ final class Notes {
             it.due = o.optLong("due");
             it.done = o.optLong("done");
             it.seen = o.optLong("seen");
+            it.at = o.optLong("at");
             out.add(it);
         }
         return out;
     }
 
-    static final int NONE = 0, CLOCK = 1, AFTER = 2;
-
-    private static final Pattern CLOCK_RE = Pattern.compile("^(\\d{1,2})[:\uFF1A](\\d{2})$");
-    private static final Pattern AFTER_RE = Pattern.compile("^(\\d{1,5})\\s*(min|m|h|hours?|\uBD84|\uC2DC\uAC04|\uBD84|\u5206|\u6642\u9593)\\s*(\uB4A4|\uD6C4|\u5F8C)?$",
-            Pattern.CASE_INSENSITIVE);
-
-    /** the typed time: null = not a time; {NONE, 0} = empty; {CLOCK, minutes after midnight} (the next time the clock shows it);
-     *  {AFTER, minutes} (at most 10 days) */
-    static int[] parseTime(String s) {
-        s = s == null ? "" : s.trim();
-        if (s.isEmpty()) return new int[]{NONE, 0};
-        Matcher c = CLOCK_RE.matcher(s);
-        if (c.matches()) {
-            int h = Integer.parseInt(c.group(1)), m = Integer.parseInt(c.group(2));
-            return h > 23 || m > 59 ? null : new int[]{CLOCK, h * 60 + m};
-        }
-        Matcher a = AFTER_RE.matcher(s);
-        if (a.matches()) {
-            long n = Long.parseLong(a.group(1));
-            String unit = a.group(2).toLowerCase(java.util.Locale.ROOT);
-            boolean hours = unit.startsWith("h") || unit.equals("\uC2DC\uAC04") || unit.equals("\u6642\u9593");
-            long minutes = n * (hours ? 60 : 1);
-            return n < 1 || minutes > 14400 ? null : new int[]{AFTER, (int) minutes};
-        }
-        return null;
+    /** the server's order (Notes.js notesView_): open notes by time, no time last, then the done ones, the newest first. The long
+     *  poll hands over the stored document, which is in the order the notes were written. */
+    static void sort(List<Item> items) {
+        Collections.sort(items, (a, b) -> {
+            boolean ad = a.done != 0, bd = b.done != 0;
+            if (ad != bd) return ad ? 1 : -1;
+            if (ad) return Long.compare(b.done, a.done);
+            long x = a.due > 0 ? a.due : Long.MAX_VALUE, y = b.due > 0 ? b.due : Long.MAX_VALUE;
+            return x != y ? Long.compare(x, y) : Long.compare(a.at, b.at);
+        });
     }
 
-    /** the moment (ms) the parsed time means; 0 for none. CLOCK counts the same minute right now as tomorrow. */
-    static long due(int[] time, long nowMs) {
-        if (time == null || time[0] == NONE) return 0;
-        if (time[0] == AFTER) return nowMs + time[1] * 60000L;
+    /* ------------------------------------------------------------ the last list this process saw */
+
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static List<Item> last;          // null = nothing yet
+    private static String lastFor = "";      // the device id it belongs to: another sign-in never sees it
+    private static long lastOffset;          // the server's clock minus this phone's (ms)
+    private static Runnable watcher;         // the open 메모 sheet (main thread)
+
+    /** a list from any answer or the long poll (any thread); serverNow 0 = the answer had no clock. The open sheet hears of it. */
+    static void remember(Context c, List<Item> items, long serverNow) {
+        List<Item> mine = new ArrayList<>();
+        for (Item it : items) mine.add(it.copy());
+        sort(mine);
+        String device = Account.device(c);
+        synchronized (Notes.class) {
+            last = mine;
+            lastFor = device;
+            if (serverNow > 0) lastOffset = serverNow - System.currentTimeMillis();
+        }
+        MAIN.post(() -> { if (watcher != null) watcher.run(); });
+    }
+
+    /** a `notes` answer ({now, seq, max, items}) */
+    static void remember(Context c, JSONObject view) {
+        if (view != null) remember(c, items(view.optJSONArray("items")), view.optLong("now"));
+    }
+
+    /** a copy of the last list of this account, null when none was seen yet */
+    static List<Item> remembered(Context c) {
+        String device = Account.device(c);
+        synchronized (Notes.class) {
+            if (last == null || !lastFor.equals(device)) return null;
+            List<Item> out = new ArrayList<>();
+            for (Item it : last) out.add(it.copy());
+            return out;
+        }
+    }
+
+    /** the server's clock now (ms), as far as the last answer told */
+    static synchronized long serverNow() {
+        return System.currentTimeMillis() + lastOffset;
+    }
+
+    /** the sheet that wants to hear of a new list (main thread); null when it closes */
+    static void watch(Runnable r) {
+        watcher = r;
+    }
+
+    static boolean watching(Runnable r) {
+        return watcher == r;
+    }
+
+    /* ------------------------------------------------------------ the reminder chips */
+
+    static final int R_NONE = 0, R_30 = 1, R_60 = 2, R_180 = 3, R_MORNING = 4, R_PICK = 5;
+
+    /** the moment (ms) a reminder chip means, 0 for none; pick = minutes after midnight of the picked time (R_PICK) */
+    static long chipDue(int chip, int pick, long nowMs) {
+        long minute = nowMs - nowMs % 60000L;
+        switch (chip) {
+            case R_30: return minute + 30 * 60000L;
+            case R_60: return minute + 60 * 60000L;
+            case R_180: return minute + 180 * 60000L;
+            case R_MORNING: {   // 내일 9:00
+                Calendar cal = Calendar.getInstance();
+                cal.setTimeInMillis(nowMs);
+                cal.add(Calendar.DAY_OF_MONTH, 1);
+                cal.set(Calendar.HOUR_OF_DAY, 9);
+                cal.set(Calendar.MINUTE, 0);
+                cal.set(Calendar.SECOND, 0);
+                cal.set(Calendar.MILLISECOND, 0);
+                return cal.getTimeInMillis();
+            }
+            case R_PICK: return pick < 0 ? 0 : clockDue(pick, nowMs);
+            default: return 0;
+        }
+    }
+
+    /** the next time the clock shows minuteOfDay (ms); the same minute right now counts as tomorrow (the PC's nc_parse_time) */
+    static long clockDue(int minuteOfDay, long nowMs) {
         Calendar cal = Calendar.getInstance();
         cal.setTimeInMillis(nowMs);
+        cal.set(Calendar.SECOND, 0);
+        cal.set(Calendar.MILLISECOND, 0);
         int local = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE);
-        int delta = time[1] - local;
-        if (delta <= 0) delta += 1440;
-        return nowMs - (nowMs % 60000L) + delta * 60000L;
+        cal.set(Calendar.HOUR_OF_DAY, minuteOfDay / 60);
+        cal.set(Calendar.MINUTE, minuteOfDay % 60);
+        if (minuteOfDay <= local) cal.add(Calendar.DAY_OF_MONTH, 1);
+        return cal.getTimeInMillis();
     }
+
+    /** a time for the list and the chips: "오늘 15:30", "내일 9:00", "어제 22:10", else the date in the language's own order */
+    static String when(long ms, long nowMs) {
+        Calendar a = Calendar.getInstance(), b = Calendar.getInstance();
+        a.setTimeInMillis(ms);
+        b.setTimeInMillis(nowMs);
+        String hm = String.format(Locale.ROOT, "%d:%02d", a.get(Calendar.HOUR_OF_DAY), a.get(Calendar.MINUTE));
+        Calendar d = (Calendar) b.clone();
+        d.add(Calendar.DAY_OF_MONTH, 1);
+        if (sameDay(a, b)) return Tx.t("NT_TODAY", hm);
+        if (sameDay(a, d)) return Tx.t("NT_TOMORROW", hm);
+        d.add(Calendar.DAY_OF_MONTH, -2);
+        if (sameDay(a, d)) return Tx.t("NT_YESTERDAY", hm);
+        Locale loc = new Locale(Tx.code());
+        String pattern = android.text.format.DateFormat.getBestDateTimePattern(loc,
+                a.get(Calendar.YEAR) == b.get(Calendar.YEAR) ? "MMMd" : "yMMMd");
+        return new java.text.SimpleDateFormat(pattern, loc).format(new java.util.Date(ms)) + " " + hm;
+    }
+
+    private static boolean sameDay(Calendar a, Calendar b) {
+        return a.get(Calendar.YEAR) == b.get(Calendar.YEAR) && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR);
+    }
+
+    /* ------------------------------------------------------------ the calls */
 
     /** a request id (8-64 of A-Z a-z 0-9 _ -): one per change the user starts, kept until the server answers */
     static String newRequest() {
@@ -97,8 +195,28 @@ final class Notes {
         return Account.request(c, Account.ensure(c), "noteAdd", new JSONArray().put(req).put(text).put(due), 30000);
     }
 
-    /** patch: {done: 1}, {seen: 1}, {due: ms}, {text: ...} */
+    /** patch: {done: 1 / 0}, {seen: 1}, {due: ms}, {text: ...} */
     static JSONObject set(Context c, String req, String id, JSONObject patch) throws Exception {
         return Account.request(c, Account.ensure(c), "noteSet", new JSONArray().put(req).put(id).put(patch), 30000);
+    }
+
+    static JSONObject del(Context c, String req, String id) throws Exception {
+        return Account.request(c, Account.ensure(c), "noteDel", new JSONArray().put(req).put(id), 30000);
+    }
+
+    /** the server said the note is not there (deleted on another device or the web page) */
+    static boolean gone(Exception e) {
+        return String.valueOf(e.getMessage()).startsWith("not_found:");
+    }
+
+    /** what to tell the user about a failed call: the server's own words for a note it refused (full, too long, too many changes),
+     *  in the language the call asked for; else the connection or sign-in message */
+    static String problem(Exception e) {
+        String m = String.valueOf(e.getMessage());
+        int colon = m.indexOf(": ");
+        if (colon > 0 && colon + 2 < m.length() && (m.startsWith("invalid_argument:") || m.startsWith("busy:")))
+            return m.substring(colon + 2);
+        if (gone(e)) return Tx.t("NT_GONE");
+        return Account.message(e);
     }
 }

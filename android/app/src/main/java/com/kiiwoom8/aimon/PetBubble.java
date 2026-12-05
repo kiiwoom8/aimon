@@ -118,8 +118,8 @@ final class PetBubble {
     private static final int QUICK_ROW_H = 30, QUICK_LABEL_W = 40, UNDO_MS = 8000;
     private static final int TONE_OPEN = 0, TONE_CLOSE = 1, TONE_TAP = 2;
 
-    /* web.html's colours and its dark block (secretary.c bubble_light / bubble_dark, build_theme) */
-    private static final class Theme {
+    /* web.html's colours and its dark block (secretary.c bubble_light / bubble_dark, build_theme); NoteSheet uses them too */
+    static final class Theme {
         final int surface, surface2, ink, ink2, ink3, line, acc, accInk, accSoft, bad, ripple, shadow;
         Theme(int surface, int surface2, int ink, int ink2, int ink3, int line, int acc, int accInk, int accSoft, int bad,
               int ripple, int shadow) {
@@ -143,6 +143,19 @@ final class PetBubble {
     private static Theme theme(boolean night, int accent, int bought) {
         if (bought > 0 && bought <= THEMES.length) return THEMES[bought - 1];
         return theme(night, accent);
+    }
+
+    /** the bubble's colours as the account has them now (the accent, 말풍선 테마, light or dark), for NoteSheet */
+    static Theme themeOf(Context c) {
+        org.json.JSONObject p = Account.pet(c);
+        boolean night = (c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        return theme(night, p.optInt("accent", 0), Aware.themeIndex(p.optString("theme", "default")));
+    }
+
+    /** the account's text size (`tsize` 0-2) as a factor: 1, 1.15, 1.3 */
+    static float textScaleOf(Context c) {
+        return 1f + 0.15f * Math.max(0, Math.min(2, Account.pet(c).optInt("tsize", 0)));
     }
 
     private static Theme theme(boolean night, int accent) {

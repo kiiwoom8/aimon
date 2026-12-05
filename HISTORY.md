@@ -4513,6 +4513,25 @@ Kim: "when i turn on navigator (f), disable capslock on on vim module".
 - **Checked:** `Aimon.exe` built with `-Werror`. Not checked live: the hook ignores injected keys, so only a real `f`
   tests it.
 
+### The phone's 메모 becomes a notes sheet (2026-12-05)
+
+Kim: "improve aimon note taking ui from bubble chat on mobile".
+
+- **Before:** the bubble's 메모 opened a system `AlertDialog` under the legacy `Theme.Translucent.NoTitleBar` (old-style
+  widgets): one single-line field, a second field for a typed time ("15:30", "30분 뒤"), no list, a toast, and closed after
+  each note. Notes could be seen, ticked or deleted only on the web page.
+- **Now:** `NoteSheet` (held by `NoteActivity`, theme `AimonSheet`): a bottom sheet in the bubble's colours and text size
+  with the account's notes (check circle, time label, a passed one in the warning colour, done ones under 완료), tap to
+  edit (only what changed is sent), 삭제 with 실행 취소 for 5 s (`noteDel` after that), reminder chips plus the system time
+  picker instead of a typed time, a multi-line field and a round send button; it stays open, scrolls to the new note,
+  keeps an unsent note as a draft, closes by a tap beside it, Back or a drag of the handle, and redraws when the PC or the
+  web page changes a note (`Notes.remember` from every answer and the service's long poll). `Notes.parseTime` and its
+  strings went (the PC keeps its typed time, `nc_parse_time`).
+- **Kept:** request ids kept until the server answers, now per change and with the first try's time, so a retry of
+  "30분 뒤" is the same note and the same time; the due card (`TailmonService.notesCards`) is unchanged.
+- **Checked:** `i18n_test` (3,448); `NoteSheetTest` and the build on CI. Not checked: a real phone (no device or Android
+  SDK on this PC), so the keyboard resize, the time picker's look and the drag were reasoned from the code.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -4796,6 +4815,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 239 | This commit | 12-05 | Aimon | 말풍선 구성: the account's `pet` `bubble` (order and shown buttons, the quick settings row; 아이몬 메뉴 and 아이몬 종료 fixed last) on the PC, the phone and the web page's 설정 card; the icon font subset gets the 아이몬 card's missing icons | Kim: "let user edit aimon's bubble chat except aimon menu and quit aimon" |
 | 240 | This commit | 12-05 | Aimon | PC stability: WinINet's 2-connections-per-server cap raised to 16 (the two long polls on the VM host queued every renew into a timeout, so she hid in place every minute or two); she shows within seconds of a start (renew at once while hers but unconfirmed); the input watchdog pings every second and logs where a stalled input thread is; the guard ends and restarts an Aimon hung for about 60 s; failed presence calls name themselves in the log | Kim: "aimon is not stable on pc. crash, aimon not appears on screen etc. maximize stablility of the program" |
 | 241 | This commit | 12-05 | Aimon | Opening the navigator (`f` in mouse mode, the hint hotkey) ends mouse mode (`leave_mouse_mode` in `ACT_HINTS` and `hint_hotkey_fire`) | Kim: "when i turn on navigator (f), disable capslock on on vim module" |
+| 242 | This commit | 12-05 | Aimon | Phone 메모: a notes sheet (`NoteSheet`, `NoteActivity`, theme `AimonSheet`) with the list, tick, edit, delete with undo, reminder chips and the time picker, multi-line text, a draft; `Notes` keeps the last list (`remember`), the chip times and `noteDel`; `NoteSheetTest` | Kim: "improve aimon note taking ui from bubble chat on mobile" |
 ## 5. Lessons learned: rules not to break
 
 ### Keyboard hook and input
@@ -5944,6 +5964,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | The bubble shows only buttons that apply; no Claude prompt helper, no single-monitor hint button | 2026-11-25 | Five fixed buttons including **Claude 질문 준비** and **Vim 힌트** |
 | Tailmon moves back above another program's overlapping topmost window that is unowned or click-through (Chrome's main window, its status bubble) on its show/move/activation/uncloak event, else on the next frame (`keep_above_foreign_topmost`, `watch_topmost`); clickable owned popups (menus) stay above her | 2026-11-25 | Set `WS_EX_TOPMOST` once at creation; a later topmost window covered her, and Chrome's status bubble hid her on every navigation |
 | She is raised only below windows of her own z-order band (`insert_after`), and made topmost again whenever she lost it (`restore_topmost`) | 2026-12-01 | Inserted below whatever window sat above the cover; a band-2/16 system window there made her an ordinary window for good |
+| The phone's 메모 is a sheet with the notes list, chips and a time picker, open until closed | 2026-12-05 | A one-note dialog with a typed time |
 
 ## 7. Open threads
 

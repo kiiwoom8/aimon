@@ -906,6 +906,7 @@ public class TailmonService extends Service {
                     if (notes != null && notes.optJSONObject("value") != null) {
                         ntItems = Notes.items(notes.optJSONObject("value").optJSONArray("items"));
                         ntLoaded = true;
+                        Notes.remember(this, ntItems, 0);   // an open 메모 sheet shows the change
                     }
                 });
                 backoff = 2000;
@@ -2056,6 +2057,7 @@ public class TailmonService extends Service {
 
     /** a notes answer ({now, items}) from any thread: the items and the clock, on the main thread */
     private void applyNotes(JSONObject v) {
+        Notes.remember(this, v);   // the 메모 sheet draws this list at once when it opens
         final java.util.List<Notes.Item> items = Notes.items(v.optJSONArray("items"));
         final long off = v.optLong("now") > 0 ? v.optLong("now") - System.currentTimeMillis() : 0;
         main.post(() -> {
