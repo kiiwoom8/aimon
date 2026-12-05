@@ -4788,6 +4788,10 @@ etc. whether create separate repos for it or not or combine into aimon project, 
   screen come from `server/I18n.js`), but every tool reading species.json did. Fixed both files (16 strings), regenerated
   `server/Species.js` (deployed with the next server deploy; nothing user-facing changes), and `tools/species_server.mjs`
   now fails when a ko name has no Hangul or a ja name no kana or kanji (CI runs it through `tools/pvp_test.mjs`).
+- **Fixed (same day):** in z the 분석 and 새 아이몬 links (and every dex tile, form tab and the brand) loaded z itself inside
+  the tab: z runs the page as an `about:srcdoc` frame, where `href="#/x"` resolves against z's URL. One click handler now
+  routes every `#` link through `location.hash` (a same-document jump in `about:srcdoc`). `dev.py`'s z stub loads the page
+  by `srcdoc` like z (with an absolute `api`: `location.origin` is `"null"` there) and `ui_test.py` clicks the links.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
@@ -5082,6 +5086,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 249 | This commit | 12-06 | Aimon | CI inside the private-repo allowance: `release.yml` skips doc/studio-only pushes, caches the animation check's pass by the hash of its inputs, deletes the build artifact after publishing (1-day retention, also the extension and macOS zips) | Kim: "find a way of setting aimon repo as private ... while keeping auto update" |
 | 250 | This commit | 12-06 | Aimon | Aimon Studio (`studio/studio.html`, `dev.py`, `ui_test.py`): z's Aimon tab, read through the GitHub API; 도감, form pages, animation analyzer with pack timing, 새 아이몬 and 작업 지시 orders | Kim: "add Aimon tab on z for professional development where i can create new aimons, view aimons, analyze animations etc." |
 | 251 | This commit | 12-06 | Aimon | Porong's and Cogi's names were double-encoded in species.json (and `server/Species.js`): fixed, and `tools/species_server.mjs` refuses a ko name without Hangul or a ja name without kana or kanji | found by the studio |
+| 252 | This commit | 12-06 | Aimon | Aimon Studio links work inside z: every `#/` link routes through `location.hash` (z's `about:srcdoc` frame resolved them against z's URL and loaded z in the tab); the dev stub and UI test run the page by `srcdoc` and click the links | Kim: "no 분석 and 새 아이몬 implemented on aimon tab" |
 ## 5. Lessons learned: rules not to break
 
 ### Keyboard hook and input
@@ -6054,6 +6059,10 @@ last ten are all `worktree-agent-*` into `element-hints`.
   search every client source for the old address; `tools/api_cutover.py` now does it and refuses.
 
 ### Process (agents and vibe coding)
+
+- **A page z runs as `srcdoc` gets z's URL as its base.** `<a href="#/x">` there navigates the frame to z itself; route
+  in-page links through `location.hash`, and test the page the way its host loads it (Aimon Studio, 2026-12-06: the
+  UI test set `location.hash` in a `src` frame and passed while every click in z failed).
 
 - **Contract first.** Phase 1 worked because `common.h` was written before
   parallel agents built the modules (`a267a1e`). Change `common.h` first when

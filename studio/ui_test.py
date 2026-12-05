@@ -80,6 +80,15 @@ def run():
                 time.sleep(1.5)
                 page.screenshot(path=str(OUT / ("dex-%s.png" % name)))
 
+                # links are clicked as a user does: in z's about:srcdoc frame a plain "#/x" link would load z itself
+                for sel, want in (("nav a[data-v=clip]", "select[aria-label='클립']"), ("nav a[data-v=new]", "#send-new"),
+                                  ("nav a[data-v=dex]", ".line .tile"), ("a.tile[href='#/form/dambi/damkong']", ".tabs"),
+                                  (".tabs a[href$='/hubs']", ".hubs figure"), ("a.brand", ".line .tile")):
+                    fr.click(sel)
+                    fr.wait_for_selector(want, timeout=30000)
+                    check(fr.evaluate("location.href").startswith("about:srcdoc") and fr.evaluate("!!window.AIMON_STUDIO"),
+                          "%s: click %s stays in the studio (%s)" % (name, sel, fr.evaluate("location.hash")))
+
                 # form page
                 goto("#/form/dambi/damkong", ".ct")
                 check(fr.locator(".ct").count() >= 20, "%s: form page lists clips (%d)" % (name, fr.locator(".ct").count()))

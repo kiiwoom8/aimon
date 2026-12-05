@@ -197,7 +197,10 @@ var W={use:function(n){var C=host();if(!C||typeof C.use!=="function")return Prom
 W.data=function(v){if(!P||v===null||typeof v!=="object")return v;try{return P.structuredClone(v);}catch(e){}try{return P.JSON.parse(JSON.stringify(v));}catch(e){}return v;};
 if(P){window.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[href]");if(!a)return;var h=a.getAttribute("href");if(!/^https?:/i.test(h))return;e.preventDefault();try{P.__comboOpen(h);}catch(x){window.open(h,"_blank","noopener");}},true);
 try{var pr=P.document.documentElement,me=document.documentElement;var sync=function(){var t=pr.getAttribute("data-theme");if(t)me.setAttribute("data-theme",t);else me.removeAttribute("data-theme");};sync();new P.MutationObserver(sync).observe(pr,{attributes:true,attributeFilter:["data-theme"]});}catch(e){}}
-window.__comboClaude=W;window.__comboEmbedded=!!P;})();
+window.__comboClaude=W;window.__comboEmbedded=!!P;
+/* z runs this page as an about:srcdoc frame, where href="#/x" resolves against z's own URL: a plain click would load z
+   inside the frame. Every in-page link therefore routes through location.hash (about:srcdoc#/x is a same-document jump). */
+window.addEventListener("click",function(e){if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;var a=e.target.closest&&e.target.closest("a[href]");if(!a)return;var h=a.getAttribute("href");if(h.charAt(0)!=="#")return;e.preventDefault();if(h.length>1&&location.hash!==h)location.hash=h;});})();
 </script>
 <script>
 "use strict";

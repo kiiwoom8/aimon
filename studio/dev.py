@@ -24,13 +24,16 @@ def git(*args, text=True):
     return r.stdout.decode("utf8", "replace") if text else r.stdout
 
 
-CFG = ('window.AIMON_STUDIO={api:location.origin,token:"dev",owner:"%s",repo:"%s",ref:"%s"};' % (OWNER, NAME, REF))
+# an absolute api, as z gives it: location.origin is "null" in an about:srcdoc frame
+CFG = 'window.AIMON_STUDIO={api:"http://%s",token:"dev",owner:"' + OWNER + '",repo:"' + NAME + '",ref:"' + REF + '"};'
 
 PARENT = """<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>z (dev stub)</title>
 <style>html,body{margin:0;height:100%;background:#222}iframe{border:0;width:100%;height:100%;display:block}
 #written{position:fixed;left:-99999px;top:0;width:600px;height:200px}</style></head><body>
-<iframe id="app" src="/app" title="studio"></iframe><pre id="written"></pre>
+<iframe id="app" title="studio"></iframe><pre id="written"></pre>
 <script>
+// like z: the page runs as an about:srcdoc frame (relative links resolve against this page's URL, not the page's own)
+fetch("/app").then(r => r.text()).then(t => { document.getElementById("app").srcdoc = t; });
 window.__combo = true;
 window.__comboOpen = function(u){ window.open(u, "_blank", "noopener"); };
 const store = {};
@@ -76,7 +79,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, PARENT, "text/html")
             if p in ("/app", "/studio.html"):
                 html = (HERE / "studio.html").read_text(encoding="utf8")
-                html = html.replace("<head>", "<head><script>" + CFG + "</script>", 1)
+                html = html.replace("<head>", "<head><script>" + CFG % self.headers.get("Host", "127.0.0.1") + "</script>", 1)
                 return self.send(200, html, "text/html", {"Cache-Control": "no-store"})
             m = re.match(r"^/repos/%s/%s(/.*)$" % (OWNER, NAME), p)
             if not m:
