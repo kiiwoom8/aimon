@@ -4639,7 +4639,7 @@ as many as possible,then apply those on your own. make the module professional a
     nothing writes (its carry-over removed).
 - **Checked:** every changed file with `-Werror` (gcc 6.3); `popup_test` (23), `notes_core_test` (115),
   `shutdown_test` (95), `slots_test` (33); the build ran on this PC and quit in under 1 s after 90 s up, no step over 1.5 s (the build before: 35 s, or hung).
-  Not checked: CapsLock with KakaoTalk in front by a real key (Aimon ignores injected keys; Kim's test).
+  Kim tested it live: CapsLock mouse mode works with KakaoTalk in front.
 
 ### KakaoTalk gets labels from its picture; quitting, second part (2026-12-06)
 
@@ -4673,7 +4673,8 @@ Kim, after the fix above: "capslock fixed, no label on the app".
   `join_threads` and `app_quit_step` (the first commit broke its link).
 - **Checked:** every changed file with `-Werror`; `visscan_test` (16), `popup_test` (23); `bubble-preview`, `probe`,
   `check`, `flushprobe`, `loadprobe`, `lateprobe` build; the build quit in 1 s after 90 s up and in under 1 s
-  after 5 min (the build before hung after 4 min). Not checked: a scaled DPI-unaware app (this PC is 96 dpi), Kim's clicks.
+  after 5 min (the build before hung after 4 min). Kim tested it live: labels on KakaoTalk's chat rows and sidebar icons, and `Ctrl` + a row's label opened the chat.
+  Not checked: a scaled DPI-unaware app (this PC is 96 dpi).
 
 ## 4. Complete commit log (non-merge, oldest first)
 
