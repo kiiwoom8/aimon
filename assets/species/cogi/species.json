@@ -2,9 +2,9 @@
   "schema": 1,
   "id": "cogi",
   "name": {
-    "ko": "ì½”ê¸°",
+    "ko": "코기",
     "en": "Cogi",
-    "ja": "ã‚³ã‚®"
+    "ja": "コギ"
   },
   "original": true,
   "status": "concept",
@@ -15,9 +15,9 @@
       "id": "cogi-egg",
       "stage": 0,
       "name": {
-        "ko": "ì½”ê¸° ì•Œ",
+        "ko": "코기 알",
         "en": "Cogi Egg",
-        "ja": "ã‚³ã‚®ã®ãŸã¾ã”"
+        "ja": "コギのたまご"
       },
       "canvas": [
         112,
@@ -54,9 +54,9 @@
       "id": "kokong",
       "stage": 1,
       "name": {
-        "ko": "ì½”ì½©",
+        "ko": "코콩",
         "en": "Kokong",
-        "ja": "ã‚³ã‚³ãƒ³"
+        "ja": "ココン"
       },
       "canvas": [
         128,
@@ -93,9 +93,9 @@
       "id": "cogi",
       "stage": 2,
       "name": {
-        "ko": "ì½”ê¸°",
+        "ko": "코기",
         "en": "Cogi",
-        "ja": "ã‚³ã‚®"
+        "ja": "コギ"
       },
       "canvas": [
         160,

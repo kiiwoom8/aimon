@@ -41,6 +41,12 @@ Rules that past bugs keep coming back to:
   live in `[modules]` and the account document `modules`; a new module or module setting touches `config.c`,
   `zsync.c` (`MOD_KEYS`), `server/Code.js` (`MODULE_DEFAULTS_`), `server/web.html` (`MODS`) and the private PC command menu's 모듈
   submenu (HISTORY section 8, "Add a module"). A module's hotkey works while Vim is off or paused (the keyboard lock too).
+- Aimon Studio (`studio/`, 2026-12-06; Kim: "add Aimon tab on z for professional development where i can create new
+  aimons, view aimons, analyze animations"): z's Aimon tab loads `studio/studio.html` from this repository through the
+  GitHub API (read-only token; `studio/README.md`), so a push to master changes it within a minute and no z deploy is
+  needed. It reads species.json, clips.json, the art and the packs' `.clips` timing as they are: a change to those
+  formats or to the checks' limits also updates `studio.html`; check with `python -X utf8 studio/ui_test.py` (PASS).
+  Its orders (새 아이몬, 작업 지시) start Claude Code sessions in this checkout through z's AI tab (`ai/orders`).
 - Species, evolution forms and PvP: docs/SPECIES.md and docs/ANIMATION.md. A skeletal rig (docs/RIG.md) was
   built and rejected (Kim 2026-12-03: "terrible").
   Public species are original designs only. Every clip passes

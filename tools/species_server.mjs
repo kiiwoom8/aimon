@@ -9,10 +9,22 @@ import path from 'node:path';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LINES = ['nyamo', 'dambi', 'porong', 'cogi'];   // the lines the server offers (Code.js LINES_)
 
+// Every name is real Korean and Japanese text. Porong's and Cogi's names were once saved through a Windows-1252 round
+// trip ("ì½”ê¸°" for 코기) and nothing noticed (2026-12-06, found by the studio): a ko name needs Hangul, a ja name kana or
+// kanji, else the build (and tools/pvp_test.mjs in CI) fails.
+function checkNames(file, where, n) {
+  if (!n) return;
+  if (typeof n.ko === 'string' && !/[가-힣]/.test(n.ko)) throw new Error(`${file}: ${where} name.ko is not Korean text: ${n.ko}`);
+  if (typeof n.ja === 'string' && !/[぀-ヿ一-鿿]/.test(n.ja)) throw new Error(`${file}: ${where} name.ja is not Japanese text: ${n.ja}`);
+}
+
 export function build() {
   const out = {};
   for (const line of LINES) {
-    const s = JSON.parse(readFileSync(path.join(root, 'assets/species', line, 'species.json'), 'utf8'));
+    const file = path.join('assets/species', line, 'species.json');
+    const s = JSON.parse(readFileSync(path.join(root, file), 'utf8'));
+    checkNames(file, 'line', s.name);
+    for (const f of s.forms) checkNames(file, f.id, f.name);
     out[line] = {
       id: s.id, name: s.name,
       ...(typeof s.credit === 'string' && s.credit.trim() ? { credit: s.credit.trim() } : {}),   // a nickname: the web page shows it in the species' info

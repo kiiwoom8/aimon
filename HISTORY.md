@@ -4757,6 +4757,31 @@ monetization while keeping auto update".
   stop, so updates stop. Watch Settings -> Billing -> Usage; next steps if it gets close: `ubuntu-slim` ($0.002) for
   the light jobs, or GitHub Pro (US$18 allowance; Kim's decision, it costs money).
 
+### Aimon Studio: z's Aimon tab (2026-12-06)
+
+Kim: "add Aimon tab on z for professional development where i can create new aimons, view aimons, analyze animations
+etc. whether create separate repos for it or not or combine into aimon project, you determine".
+- **Where:** in this repository (`studio/`), not a separate one: the studio reads this repository's formats (species.json,
+  clips.json, the art APNGs, the packs' `.clips`), so a format change and its studio change land in one commit. z (kiiwoom8/z)
+  holds only the loader: its shell reads `studio/studio.html` from GitHub with a read-only fine-grained token kept in z
+  (doc `aimon/studio`), caches it, and runs it as a z app (z docs/ARCHITECTURE.md "The Aimon tab"). Not on the VM: z's
+  CI install takes a fixed list of files and ~900 MB of art does not belong on a 1 GB VM; GitHub serves every blob by sha,
+  which the studio caches forever.
+- **Views:** 도감 (lines, forms in evolution order, 출시 / 미리보기 / 제작 중 / 컨셉 from packs.list, clip progress against
+  clips.json's stage set, palette, totals), form pages (clips by category, hubs, source sheets, plan, brief, commits),
+  분석 (its own APNG decoder; player with onion skin, mirror, pivot, ground line and box; per-drawing metrics measured as
+  `tools/aimon_anim_check.py` does, charts with clips.json's limits, a Korean 판정 list, the pack's on-screen timing from
+  `<form>.clips` judged on the 60 Hz grid (the art clip's own ms are authoring times the pack build re-times), 비교 for the
+  seam between two clips), 새 아이몬 (a brief that becomes a 새 세션 order on a PC with this checkout, the 7-step pipeline),
+  and 작업 지시 on any form or clip (the 판정 lines go into the order). A push that changes `studio.html` reloads the open tab.
+- **Not checked live:** the token flow against real GitHub (the z smoke test mocks GitHub; `studio/dev.py` emulates it
+  from this checkout's HEAD); the 401/403 and truncated-tree paths; the offline second visit.
+- **Found by it:** Porong's and Cogi's species.json held their Korean and Japanese names double-encoded (UTF-8 read as
+  Windows-1252 and saved again: "ì½”ê¸°" for 코기), and `server/Species.js` copied them. Users never saw it (the names on
+  screen come from `server/I18n.js`), but every tool reading species.json did. Fixed both files (16 strings), regenerated
+  `server/Species.js` (deployed with the next server deploy; nothing user-facing changes), and `tools/species_server.mjs`
+  now fails when a ko name has no Hangul or a ja name no kana or kanji (CI runs it through `tools/pvp_test.mjs`).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -5048,6 +5073,8 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 247 | This commit | 12-06 | Aimon | Species animation: routines drawn, state lengths from the clips, the walk waits for its drawing, seated waits, no pose undone within 1.5 s, extras at loop seams, taps asleep and lying, the held egg wobbles, `egg_hatch` in the evolution, the drop hops back inside, `wake` seams measured from the pack, PC pace by size; the playback check fails slides and bounces; a second start no longer opens the shortcut list | Kim: "suggest 20 improvements for aimon animations, then apply those. do it smart"; "also remove vim shortcuts list when executing aimon" |
 | 248 | This commit | 12-06 | Aimon | `tools/aimon_swap.py` (build, Windows' first-start check with the old Aimon on screen, clean quit, start); the update's probe waits up to 10 min (was 120 s); the presence retries offline after 2, 4, 8 s, then 15 s | Kim: "also improve execution time of aimon"; a new build's first start took 58-118 s |
 | 249 | This commit | 12-06 | Aimon | CI inside the private-repo allowance: `release.yml` skips doc/studio-only pushes, caches the animation check's pass by the hash of its inputs, deletes the build artifact after publishing (1-day retention, also the extension and macOS zips) | Kim: "find a way of setting aimon repo as private ... while keeping auto update" |
+| 250 | This commit | 12-06 | Aimon | Aimon Studio (`studio/studio.html`, `dev.py`, `ui_test.py`): z's Aimon tab, read through the GitHub API; 도감, form pages, animation analyzer with pack timing, 새 아이몬 and 작업 지시 orders | Kim: "add Aimon tab on z for professional development where i can create new aimons, view aimons, analyze animations etc." |
+| 251 | This commit | 12-06 | Aimon | Porong's and Cogi's names were double-encoded in species.json (and `server/Species.js`): fixed, and `tools/species_server.mjs` refuses a ko name without Hangul or a ja name without kana or kanji | found by the studio |
 ## 5. Lessons learned: rules not to break
 
 ### Keyboard hook and input

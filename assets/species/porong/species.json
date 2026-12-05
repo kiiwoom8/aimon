@@ -2,9 +2,9 @@
   "schema": 1,
   "id": "porong",
   "name": {
-    "ko": "í¬ë¡±",
+    "ko": "포롱",
     "en": "Porong",
-    "ja": "ãƒãƒ­ãƒ³"
+    "ja": "ポロン"
   },
   "original": true,
   "status": "concept",
@@ -15,9 +15,9 @@
       "id": "porong-egg",
       "stage": 0,
       "name": {
-        "ko": "í¬ë¡± ì•Œ",
+        "ko": "포롱 알",
         "en": "Porong Egg",
-        "ja": "ãƒãƒ­ãƒ³ã®ãŸã¾ã”"
+        "ja": "ポロンのたまご"
       },
       "canvas": [
         112,
@@ -55,9 +55,9 @@
       "id": "pokong",
       "stage": 1,
       "name": {
-        "ko": "í¬ì½©",
+        "ko": "포콩",
         "en": "Pokong",
-        "ja": "ãƒã‚³ãƒ³"
+        "ja": "ポコン"
       },
       "canvas": [
         128,
@@ -112,9 +112,9 @@
       "id": "porong",
       "stage": 2,
       "name": {
-        "ko": "í¬ë¡±",
+        "ko": "포롱",
         "en": "Porong",
-        "ja": "ãƒãƒ­ãƒ³"
+        "ja": "ポロン"
       },
       "canvas": [
         160,
