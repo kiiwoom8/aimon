@@ -4561,8 +4561,8 @@ Kim: "on aimon taking note ui is too old on a pc unlike on a mobile".
   or clipping by its own measurements). Text is grey-antialiased as in the bubble (ClearType fringes colour on OLED panels such
   as Kim's laptop). Live on this PC (Windows 11, signed in): `tools/vim_post notes` (`WM_APP_NOTES_OPEN`, the bubble's 메모 by
   message) opened it beside her as the foreground window, it read the account's notes (empty) and a second `notes` closed it.
-  Not checked live: adding, ticking and deleting against the server (preview only), Korean IME typed into the unfocused panel,
-  a DPI change while open, Windows 10.
+  Kim tested it live: Korean typed straight into the unfocused panel (first jamo kept), add with 30분 뒤, tick, delete with
+  실행 취소, and navigator hints on the panel all work. Not checked: a DPI change while open, Windows 10.
 
 ### The phone's notification says how to hide it (2026-12-05)
 
