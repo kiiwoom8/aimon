@@ -338,6 +338,12 @@ window.AIMON_FIRST = (function () {
   .bb-row .sc-t b { transition:opacity .15s; }
   .bb-row.off .bb-ico, .bb-row.off .sc-t b { opacity:.45; }
   .bb-row .sw { margin-right:2px; }
+  .bb-row input.bb-key { flex:none; width:34px; min-width:34px; height:30px; padding:0; text-align:center; font-size:13px; font-weight:650; background:var(--surface);
+    border:1px solid var(--line); border-radius:8px; cursor:pointer; caret-color:transparent; }
+  .bb-row input.bb-key::placeholder { color:var(--ink-3); font-weight:400; font-size:12px; }
+  .bb-row input.bb-key:hover { border-color:var(--ink-3); }
+  .bb-row input.bb-key:focus { border-color:var(--acc); box-shadow:0 0 0 2px var(--acc-soft, rgba(45,212,191,.25)); }
+  .bb-row.off input.bb-key { opacity:.45; }
   .bb-quick { padding:9px 0; border-bottom:1px solid var(--line); }
   .bb-sub { display:flex; align-items:center; gap:6px; margin:14px 2px 2px; font-size:12px; font-weight:650; color:var(--ink-3); }
   .bb-fixed .bb-ico { color:var(--ink-3); }
@@ -365,8 +371,10 @@ window.AIMON_FIRST = (function () {
   .bb-size i::before { content:""; width:var(--d); height:var(--d); border-radius:50%; background:var(--ink-3); }
   .bb-size i.on::before { background:var(--acc); }
   .bb-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
-  .bb-grid span { padding:7px 4px; border-radius:9px; background:var(--surface-2); text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  .bb-grid span { display:flex; align-items:center; justify-content:center; padding:7px 4px; border-radius:9px; background:var(--surface-2); text-align:center; white-space:nowrap; overflow:hidden; min-width:0; }
+  .bb-grid span i { font-style:normal; min-width:0; overflow:hidden; text-overflow:ellipsis; }
   .bb-grid span.wide { grid-column:1 / -1; }
+  .bb-grid kbd { flex:none; font:inherit; font-size:10px; margin-left:5px; padding:0 4px; border:1px solid var(--line); border-radius:4px; color:var(--ink-3); }
   .bb-grid span.quit { color:var(--bad); }
   .bb-cap { margin:8px 4px 0; text-align:center; }
   @media (max-width:620px) { .bb-prev { position:static; flex-basis:100%; max-width:280px; } }
@@ -657,6 +665,7 @@ window.AIMON_FIRST = (function () {
           <div class="card-head"><h2 id="bbTitle">말풍선 구성</h2><span class="grow"></span>
             <button class="btn sm ghost" type="button" id="bbReset" disabled><span class="ms">restart_alt</span>기본값으로</button></div>
           <div class="mute" style="margin:-6px 2px 8px">아이몬을 누르면 열리는 말풍선의 버튼이에요. 모든 PC와 폰에 같이 적용돼요. 스위치로 보이거나 숨기고, 손잡이를 끌어 순서를 바꿔요.</div>
+          <div class="mute" id="bbKeyHint" style="margin:0 2px 8px">버튼의 키 칸을 누르고 알파벳을 누르면, PC에서 말풍선을 연 뒤 그 알파벳을 처음 누를 때 버튼이 눌려요. 지우려면 Backspace예요.</div>
           <div class="bb-body">
             <div class="bb-edit">
               <div class="set-row bb-quick"><span class="bb-ico"><span class="ms">tune</span></span><div class="grow"><b>빠른 설정</b><div class="mute">자유 이동 · 놀이 · 크기</div></div><span id="bbQuick"></span></div>
@@ -1651,25 +1660,28 @@ var bb = { st: null, sending: false, want: null, drag: null, settling: false, de
 /* {order: every id of BB_IDS, off: {id: true} for a hidden one, quick}; unknown words and repeats are skipped, an id the text
    leaves out follows the listed ones in the default order */
 function bbParse(text) {
-  var st = { order: [], off: {}, quick: true }, quickSeen = false;
+  var st = { order: [], off: {}, quick: true, keys: {} }, quickSeen = false, used = {};
   String(text == null ? '' : text).split(',').forEach(function (w) {
-    var tok = w.trim(), minus = tok.charAt(0) === '-', id = (minus ? tok.slice(1) : tok).trim().toLowerCase();
+    var tok = w.trim(), minus = tok.charAt(0) === '-', id = (minus ? tok.slice(1) : tok).trim().toLowerCase(), key = '', at = id.indexOf(':');
+    if (at >= 0) { key = id.slice(at + 1); id = id.slice(0, at); }   /* `id:k`: the key that presses the button on a PC */
     if (id === 'quick') { if (!quickSeen) st.quick = !minus; quickSeen = true; return; }
     if (BB_IDS.indexOf(id) < 0 || st.order.indexOf(id) >= 0) return;
     st.order.push(id);
     if (minus) st.off[id] = true;
+    if (/^[a-z]$/.test(key) && !used[key]) { st.keys[id] = key; used[key] = true; }
   });
   BB_IDS.forEach(function (id) { if (st.order.indexOf(id) < 0) st.order.push(id); });
   return st;
 }
 function bbText(st) {   // '' for the default, so a later item shows by itself
-  if (st.quick && !Object.keys(st.off).length && st.order.join(',') === BB_IDS.join(',')) return '';
-  return st.order.map(function (id) { return (st.off[id] ? '-' : '') + id; }).concat(st.quick ? [] : ['-quick']).join(',');
+  if (st.quick && !Object.keys(st.off).length && !Object.keys(st.keys).length && st.order.join(',') === BB_IDS.join(',')) return '';
+  return st.order.map(function (id) { return (st.off[id] ? '-' : '') + id + (st.keys[id] ? ':' + st.keys[id] : ''); }).concat(st.quick ? [] : ['-quick']).join(',');
 }
-function bbCopy(st) { return { order: st.order.slice(), off: Object.assign({}, st.off), quick: st.quick }; }
+function bbCopy(st) { return { order: st.order.slice(), off: Object.assign({}, st.off), quick: st.quick, keys: Object.assign({}, st.keys) }; }
 function renderBb(text) {
   if (text === undefined) return;   // a server without 말풍선 구성: the card stays hidden
   $('bbCard').hidden = false;
+  $('bbKeyHint').hidden = PHONE;   // a phone has no keyboard for the bubble's keys
   if (!bb || bb.sending || bb.want !== null || bb.drag || bb.settling) return;   // the page's own change is newer
   bb.st = bbParse(text);
   bbDraw();
@@ -1684,6 +1696,8 @@ function bbRow(id) {
   return '<li class="sc-row bb-row' + (off ? ' off' : '') + '" data-bb="' + id + '">' +
     '<span class="bb-ico">' + icon(d.icon) + '</span>' +
     '<span class="sc-t"><b>' + esc(name) + '</b><span>' + esc(bbSub(id, off)) + '</span></span>' +
+    (PHONE ? '' : '<input class="bb-key" readonly maxlength="1" autocomplete="off" spellcheck="false" data-bb-key="' + id + '" value="' + esc((bb.st.keys[id] || '').toUpperCase()) +
+      '" placeholder="' + esc(t('키')) + '" aria-label="' + esc(t('{name} 키 정하기 (알파벳 하나, 지우려면 Backspace)', { name: name })) + '" title="' + esc(t('키 정하기')) + '">') +
     '<label class="sw"><input type="checkbox" data-bb-sw="' + id + '" aria-label="' + esc(t('{name} 보이기', { name: name })) + '"' + (off ? '' : ' checked') + '><span></span></label>' +
     '<button type="button" class="sc-grip" data-bb-grip="' + id + '" aria-label="' + esc(t('{name} 순서 바꾸기 (위아래 화살표 키)', { name: name })) +
       '" title="' + esc(t('끌어서 순서 바꾸기')) + '">' + icon('drag_indicator') + '</button></li>';
@@ -1692,13 +1706,13 @@ function bbRow(id) {
    an odd last one across, as both draw it; every button as if it could work now */
 function bbPreview(st) {
   var phone = bb.dev === 'phone', names = st.order.filter(function (id) { return !st.off[id] && !(phone && BB[id].pc); })
-    .map(function (id) { return BB[id].name; }).concat(['아이몬 메뉴', '아이몬 종료']);
+    .map(function (id) { return { n: BB[id].name, k: phone ? '' : (st.keys[id] || '') }; }).concat([{ n: '아이몬 메뉴', k: '' }, { n: '아이몬 종료', k: '' }]);
   return '<div class="bb-mock"><div class="mh">' + esc(t('바로가기')) + '</div>' +
     '<div class="ln"><i></i><s></s></div><div class="ln"><i></i><s style="flex:.7"></s></div><div class="ln"><i></i><s style="flex:.85"></s></div><hr>' +
     (st.quick ? bbQuickMock() : '') +
     '<div class="bb-grid">' + names.map(function (n, i) {
       var lastOne = i === names.length - 1;
-      return '<span class="' + (lastOne ? 'quit' : '') + (lastOne && names.length % 2 ? ' wide' : '') + '">' + esc(t(n)) + '</span>';
+      return '<span class="' + (lastOne ? 'quit' : '') + (lastOne && names.length % 2 ? ' wide' : '') + '"><i>' + esc(t(n.n)) + '</i>' + (n.k ? '<kbd>' + esc(n.k.toUpperCase()) + '</kbd>' : '') + '</span>';
     }).join('') + '</div></div>';
 }
 /* the quick settings as both bubbles draw them: 자유 이동 and 놀이 with their switches (the account's), 크기 with its five steps */
@@ -1746,6 +1760,26 @@ function bbPush() {
     refresh();
   });
 }
+/* the key of one button ('' = none): a letter another button has moves here; the page shows it at once like any change */
+function bbKey(id, letter) {
+  if (!bb.st || bb.drag || bb.settling || !BB[id]) return;
+  var next = bbCopy(bb.st), name = t(BB[id].name), from = '';
+  if (letter) Object.keys(next.keys).forEach(function (o) { if (o !== id && next.keys[o] === letter) { from = o; delete next.keys[o]; } });
+  if (letter) next.keys[id] = letter; else delete next.keys[id];
+  var up = letter.toUpperCase();
+  bbSet(next, !letter ? t('{name}: 키를 지웠어요.', { name: name }) :
+    from ? t('{key} 키가 {from}에서 {name}(으)로 옮겨졌어요.', { key: up, from: t(BB[from].name), name: name }) :
+    t('{name}: {key} 키로 눌러요.', { name: name, key: up }));
+  var again = $('bbList').querySelector('[data-bb-key="' + id + '"]');
+  if (again) again.focus();
+}
+$('bbList').addEventListener('keydown', function (e) {   // e.code: the physical key, so a Korean keyboard mode still gives the letter
+  var f = e.target.closest && e.target.closest('.bb-key');
+  if (!f || e.ctrlKey || e.metaKey || e.altKey) return;
+  var m = /^Key([A-Z])$/.exec(e.code || '');
+  if (m) { e.preventDefault(); bbKey(f.dataset.bbKey, m[1].toLowerCase()); }
+  else if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); bbKey(f.dataset.bbKey, ''); }
+});
 function bbMove(from, to) {
   if (!bb.st || to < 0 || to >= bb.st.order.length || from === to) return;
   var next = bbCopy(bb.st);

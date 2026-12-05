@@ -4808,6 +4808,39 @@ etc. whether create separate repos for it or not or combine into aimon project, 
   Found on the way: Dambi's partner moves (`hoof_tap`, `ribbon_glow`, `ribbon_wrap`) are not in `Battle.js` `MOVES`, so
   Dambi cannot battle yet (`e.noBattle`, as `pvp_test.mjs` expects); the mock battle uses Nyamo's moves for her and says so.
 
+### The bubble stays open when a change arrives; a letter for each button (2026-12-06)
+
+Kim: "when i edit aimon bubble layout, applying is slow so when i immediately open bubble it's closed which is not a good user
+experience. also, let me set shortcuts (a,b,c...) to buttons".
+
+- **Cause:** a layout edited on the web page reached the PC through the presence long poll (`zsync_kick`), a 2 s timer, the
+  sync worker's calls and the settings write; the reload that followed (and the settings watcher's second one, after our own
+  write) ended in `secretary_config_changed`, which dismissed any open bubble. A bubble opened in those seconds closed under
+  the hand, and the new layout showed only the next time.
+- **Fix, the wait:** `zsync_kick` (the server says the account's document moved) waits 300 ms instead of 2 s
+  (`ZSYNC_KICK_MS`; a change made on this PC still waits 2 s so edits in a row go out together; a kick during a sync is
+  remembered as a kick, `g_again_kick`).
+- **Fix, the close:** `secretary_config_changed` closes the bubble only when her art or size changes (she moves); otherwise
+  `refresh_bubble` draws it again from the settings as they are: `open_bubble` became `build_bubble(keyboard, refresh)`,
+  the same card in the same place with the typed filter and the focus kept, new rows and buttons, no opening animation,
+  sound or new focus; the window in front is the one remembered at opening (`bubble_front`). The bubble's own writes
+  (`bubble_writes`) still keep it open as before.
+- **Letters:** a layout word may end in `:k` (`note:m,-feed:f,edit`), one lowercase letter a-z, a letter on one button, never
+  on `quick` (`server/Code.js` `bubbleLayout_` refuses anything else; the PC and the page drop a bad or repeated one and keep
+  the button). Web: a key box on every row of 설정 → 말풍선 구성 (`e.code`, so a Korean keyboard mode still gives the
+  letter; a letter another button has moves here, with 되돌리기), keycaps in the picture of the PC bubble. PC: the button
+  draws a keycap (`draw_button`); typing the letter as the FIRST key presses it (`key_action`, `key_up_press` on the key's
+  release, `WM_CHAR` skips it so it never enters the filter); once something is in the filter or an IME composition, letters
+  filter as before. With an IME on (Korean) the key arrives as `VK_PROCESSKEY`: the scan code names the key, the jamo it
+  started is cancelled (`ime_cancel`). A modifier held, or Shift with the letter, types as before. The phone reads past
+  `:k` (`PetBubble.layoutOrder`) and has no keyboard use for it. A build from before this treats `note:m` as an unknown
+  word, so the button follows in the default order until it updates.
+- **Checked:** `pet_settings_test` (121), `i18n_test` (3,480), `shortcuts_test` (66), `api_vm_test` (178); `-Werror` build of
+  `secretary.c` and a full `Aimon.exe` build; `tools/bubble_preview.c` renders `layout-keys` and now checks the refresh (22
+  checks: new buttons and letters, filter and focus kept, a shorter card, a repeated letter, closed stays closed,
+  `key_action`). Not checked live: the keys and the in-place redraw in a real bubble (typing into it would have meant
+  injecting input on Kim's PC; the Korean-IME path is from the documented message flow only) and the phone's Java (CI only).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -5103,6 +5136,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 251 | This commit | 12-06 | Aimon | Porong's and Cogi's names were double-encoded in species.json (and `server/Species.js`): fixed, and `tools/species_server.mjs` refuses a ko name without Hangul or a ja name without kana or kanji | found by the studio |
 | 252 | This commit | 12-06 | Aimon | Aimon Studio links work inside z: every `#/` link routes through `location.hash` (z's `about:srcdoc` frame resolved them against z's URL and loaded z in the tab); the dev stub and UI test run the page by `srcdoc` and click the links | Kim: "no 분석 and 새 아이몬 implemented on aimon tab" |
 | 253 | This commit | 12-06 | Aimon | Aimon Studio tools: 분석 (전체 검사, 반투명 / 발 번짐 / 색 이탈 / 기준 높이 / 잡티, 보기 overlays, 자 · 픽셀, 그림 띠, 내보내기, 이어 재생, 이전 버전 비교) and 새 아이몬 (draft, 이름 · ID 검사, 색 도우미, 크기 비교, 스탯 설계 · 모의 전투, species.json 초안, 제작량 예상, ChatGPT 작업 JSON) | Kim: "implement at least 10 useful tools for that" |
+| 254 | This commit | 12-06 | Aimon | An open bubble stays open when the account's settings arrive (`refresh_bubble`; only her size or art closes it) and a web edit reaches the PC in 300 ms (`ZSYNC_KICK_MS`); a letter for each bubble button (`id:k` in 말풍선 구성: `bubbleLayout_`, the page's key box, `bubble_layout`, `key_action`, keycaps, the phone parser reads past it) | Kim: "when i edit aimon bubble layout, applying is slow so when i immediately open bubble it's closed", "let me set shortcuts (a,b,c...) to buttons" |
 ## 5. Lessons learned: rules not to break
 
 ### Keyboard hook and input
@@ -5823,6 +5857,12 @@ last ten are all `worktree-agent-*` into `element-hints`.
 
 ### Settings, files, Windows integration
 
+- **A settings reload must not close what the user is using.** A change made on the web page arrives on the PC seconds
+  later through the sync and a reload, and `secretary_config_changed` dismissed the open bubble each time (2026-12-06: a
+  bubble opened right after a layout edit closed itself). The reload now redraws an open bubble in place
+  (`refresh_bubble`: rows and buttons rebuilt, typed text and focus kept) and closes it only when her place changes (size
+  or art); a window that shows reloadable data rebuilds it from the settings rather than closing or going stale.
+
 - **Check that cross-PC sharing actually reaches the other PC.** The Drive
   mirror (2026-11-27) assumed Drive for desktop, which no PC had, so no
   shortcut ever left its PC. Settings shared between Kim's PCs go through z
@@ -6206,6 +6246,8 @@ last ten are all `worktree-agent-*` into `element-hints`.
 |---|---|---|
 | Starting Aimon while it runs shows only the "already running" note; the shortcut list opens from the tray menu and the help key | 2026-12-06 (Kim: "also remove vim shortcuts list when executing aimon") | A second start opened the shortcut list too |
 | The bubble's buttons (and its quick settings row) follow the account's 말풍선 구성: order and shown, the same on every PC and phone; 아이몬 메뉴 and 아이몬 종료 always last and never hidden | 2026-12-05 (Kim: "let user edit aimon's bubble chat except aimon menu and quit aimon") | A fixed set in a fixed order |
+| An open bubble stays open when the account's settings or a reload arrive and draws itself again (`refresh_bubble`); only a change of her size or art closes it | 2026-12-06 (Kim: "when i edit aimon bubble layout, applying is slow so when i immediately open bubble it's closed") | Every reload from elsewhere closed it |
+| A bubble button's letter (`id:k` in 말풍선 구성) presses it only as the first key typed; after that letters filter | 2026-12-06 (Kim: "let me set shortcuts (a,b,c...) to buttons") | Every letter only filtered |
 | The shortcut bubble (PC, phone) lists pinned slots first, then slot order, as the web editor does | 2026-12-05 (Kim: "on shortcut wiki is on the first, not second") | Pinned first, then the most used |
 | In mouse mode a typing key it does not use ends mouse mode and types; with a menu open every typing key goes to the menu and ends it (`Esc` closes the menu, mouse mode stays) | 2026-12-05 (Kim: "disable capslock when i type") | Unbound typing keys swallowed; `v` started a drag in a context menu |
 | A run that ends without quitting is started again by its guard 3 s later (at most 3 times in a row for runs under 10 minutes); only quitting keeps Aimon down | 2026-12-05 (Kim: "sometimes aimon disappears from pc") | Gone until started by hand |
@@ -6623,7 +6665,10 @@ indicator: `indicator_update`, `indicator_moved`. The magnet (phase 16):
 (`label`, the `kinds` list, same label and order) and its action in `TailmonService.bubbleHost`; a core call
 goes through `tailmon_jni.c` and `TailmonBrain`. A PC-only item gets a line in `PetBubble`'s header saying why.
 README and `docs/ANDROID.md` describe both. A styled item (accent, warning colour, a status dot) is set in
-`draw_button` and `PetBubble.build`; look at every state with `mingw32-make bubble-preview` (`tools/bubble_preview.c`).
+`draw_button` and `PetBubble.build`; look at every state with `mingw32-make bubble-preview` (`tools/bubble_preview.c`,
+which also checks `refresh_bubble` and the letters). A new item id goes into `BUBBLE_ITEMS_` (`server/Code.js`),
+`bubble_items` (`secretary.c`), `ITEMS` (`PetBubble.java`) and `BB` / `BB_IDS` (`web.html`); the layout text is
+`[-]id[:k]`, so every parser reads past `:k`.
 
 ### Add or change a pet setting (synced)
 

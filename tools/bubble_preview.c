@@ -25,6 +25,9 @@ void app_run_note_touchpad(BOOL off) { (void)off; }   // main.c's run record (to
 static const WCHAR *const names[] = {L"Gmail", L"YouTube", L"네이버 카페", L"Claude", L"쿠팡 장바구니 아주 긴 이름의 바로가기",
                                      L"GitHub", L"z wiki", L"ChatGPT", L"Notion", L"카카오맵", L"Figma"};
 
+static int g_fail, g_checks;
+#define CHECK(cond, what) do { ++g_checks; if (!(cond)) { ++g_fail; printf("FAIL: %s\n", what); } } while (0)
+
 static void shortcuts(int n)
 {
     int i;
@@ -63,6 +66,7 @@ static void state(int n, BOOL dark, BOOL left_side)
     undo_until = 0;
     build_rows();
     action_count = 0;
+    ZeroMemory(action_key, sizeof(action_key));
     actions[action_count++] = BUBBLE_ADD_PAGE;
     actions[action_count++] = BUBBLE_EDIT;
     actions[action_count++] = BUBBLE_WEB;
@@ -287,19 +291,25 @@ int main(void)
         // 말풍선 구성 (bubble_layout): the layout's order without its hidden buttons, then 아이몬 메뉴 and 아이몬 종료; with the
         // quick settings hidden (and the keyboard on the first button), and with every editable item hidden (dark)
         {
-            static const WCHAR *const layouts[2] = {L"note,feed,-page,edit,-screen,-record,file,-clip,-find,-quick",
-                                                     L"-page,-edit,-screen,-record,-feed,-file,-clip,-find,-note,-quick"};
-            static const WCHAR *const shots[2] = {L"layout-custom", L"layout-only-fixed-dark"};
+            // the third has a letter on some buttons (`id:k`): a keycap at the button's right edge; a repeated letter, an
+            // upper-case one, one on quick and a word of two letters are dropped (the last: -record shows none)
+            static const WCHAR *const layouts[3] = {L"note,feed,-page,edit,-screen,-record,file,-clip,-find,-quick",
+                                                     L"-page,-edit,-screen,-record,-feed,-file,-clip,-find,-note,-quick",
+                                                     L"note:m,feed:f,-page:p,edit:e,screen:f,record:rr,file:F,clip:c,find,quick:q"};
+            static const WCHAR *const shots[3] = {L"layout-custom", L"layout-only-fixed-dark", L"layout-keys"};
             int kinds[BUBBLE_ITEMS], n, k, v;
             BOOL off[BUBBLE_ITEMS];
-            for (v = 0; v < 2; ++v) {
+            WCHAR keys[BUBBLE_ITEMS];
+            for (v = 0; v < 3; ++v) {
                 lstrcpynW(g_cfg.secretary_bubble, layouts[v], 256);
                 state(5, v == 1, TRUE);
-                n = bubble_layout(g_cfg.secretary_bubble, kinds, off, &quick_shown);
+                n = bubble_layout(g_cfg.secretary_bubble, kinds, off, keys, &quick_shown);
                 action_count = 0;
                 for (k = 0; k < n; ++k)
-                    if (!off[k]) actions[action_count++] = kinds[k];
+                    if (!off[k]) { action_key[action_count] = keys[k]; actions[action_count++] = kinds[k]; }
+                action_key[action_count] = 0;
                 actions[action_count++] = BUBBLE_WEB;
+                action_key[action_count] = 0;
                 actions[action_count++] = BUBBLE_QUIT;
                 make_canvas(&speech, px(BUBBLE_W), px(bubble_height()));
                 focus_visible = TRUE; focus_item = act_base(); relight(); lit_since -= 1000;
@@ -395,9 +405,46 @@ int main(void)
         card_shot(folder, L"card-tray-dark", TRUE, TRUE, 2);
         card_shot(folder, L"card-record-dark", TRUE, FALSE, 4);
         card_shot(folder, L"card-record-light", FALSE, FALSE, 3);
+        // The open bubble refreshed from new settings (zsync.c brought a layout under it; secretary_config_changed): the same
+        // card with the new buttons and their letters, what was typed and the focus kept; a letter presses only the first key
+        {
+            int before;
+            state(5, FALSE, TRUE);
+            lstrcpynW(g_cfg.secretary_bubble, L"feed:f,edit:e,-page,-screen,-record,-file,-clip,-find,-note", 256);
+            opened = TRUE;
+            bubble_front = NULL;
+            action_count = 0;
+            build_bubble(FALSE, TRUE);   // from the layout now in the settings
+            before = speech.size.cy;
+            CHECK(action_count == 4, "refresh: feed, edit, 아이몬 메뉴, 아이몬 종료");
+            CHECK(actions[0] == BUBBLE_FEED && action_key[0] == L'f' && actions[1] == BUBBLE_EDIT && action_key[1] == L'e', "refresh: buttons and letters");
+            CHECK(action_key[2] == 0 && action_key[3] == 0, "refresh: the fixed two have no letter");
+            CHECK(key_action('F') == 0 && key_action('e') == 1 && key_action('x') == -1 && key_action('1') == -1 && key_action(0xC9C0) == -1,
+                  "key_action: letters of either case, nothing else");
+            filter[0] = L'g'; filter[1] = 0; filter_len = 1;
+            focus_item = act_base() + 1;
+            focus_visible = TRUE;
+            lstrcpynW(g_cfg.secretary_bubble, L"edit:e,feed:f,-page,-screen,-record,-file,-clip,-find,-note,-quick", 256);
+            refresh_bubble();
+            CHECK(opened && filter_len == 1 && filter[0] == L'g', "refresh: what was typed stays");
+            CHECK(actions[0] == BUBBLE_EDIT && action_key[0] == L'e' && actions[1] == BUBBLE_FEED && action_key[1] == L'f', "refresh: the new order");
+            CHECK(!quick_shown && speech.size.cy < before, "refresh: the card is shorter without the quick settings");
+            CHECK(focus_item < row_count + quick_n() + action_count, "refresh: the focus is on an item");
+            lstrcpynW(g_cfg.secretary_bubble, L"feed:f,edit:f,-page:p,screen:mm,quick:q", 256);
+            refresh_bubble();
+            CHECK(action_key[0] == L'f' && action_key[1] == 0, "a letter given twice stays with the first button");
+            opened = FALSE;
+            action_count = 2;
+            refresh_bubble();
+            CHECK(action_count == 2, "a closed bubble is not built by a refresh");
+            CHECK(!opened && key_action('f') == -1, "no letter works while the bubble is closed");
+            g_cfg.secretary_bubble[0] = 0;
+            quick_shown = TRUE;
+            printf("bubble refresh and keys: %d checks, %d failed\n", g_checks, g_fail);
+        }
         bubble_free_fonts();
     }
     GdiplusShutdown(gdiplus);
     for (i = 0; i < SECRETARY_SLOTS; ++i) slotmeta_set(i, kept_pin[i], kept_uses[i]);
-    return 0;
+    return g_fail ? 1 : 0;
 }

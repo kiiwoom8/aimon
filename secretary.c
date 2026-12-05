@@ -210,6 +210,8 @@ static POINT list_from;
 static int list_from_off;
 static UINT32 list_touch_id;
 static int actions[BUBBLE_KINDS], action_count;
+static WCHAR action_key[BUBBLE_KINDS];   // the lowercase letter that presses each button (말풍선 구성 `id:k`), 0 = none; parallel to actions
+static BOOL key_first;                   // the key now down was the first one typed (nothing before it in the filter or the IME)
 static HWND bubble_front;   // the window in front when the bubble opened (화면 녹화's window recording)
 static HWND page_browser; // the browser in front when the bubble opened
 static UINT page_request;
@@ -1866,21 +1868,29 @@ static void draw_button(GpGraphics *g, GpSolidFill *brush, int i, double glow)
     double in = down ? 1.5 : 0, l = box.left + in, t = box.top + in, r = box.right - in, b = box.bottom - in;
     ARGB ink = primary ? bt->acc_ink : danger ? bt->bad : bt->ink;
     const WCHAR *label = action_label(kind);
+    double label_l = l + 6, label_r = r - 6;   // where the label is centred: left of the key's cap when it has one
 
     fill96(g, brush, l, t, r, b, 10, primary ? bt->acc : bt->surface2);
     if (bt->hc && !primary) stroke96(g, l, t, r, b, 10, 1, bt->line);
     if (item == lit_item) lit_overlay(g, brush, l, t, r, b, 10, primary ? bt->acc_hover : danger ? bt->bad_soft : bt->press, glow);
     if (down) fill96(g, brush, l, t, r, b, 10, primary ? fade(bt->ink, 0.16) : danger ? bt->bad_soft : bt->acc_soft);
     if (focus_visible && item == focus_item) stroke96(g, l, t, r, b, 10, bt->hc ? 3 : 2, primary ? bt->acc_ink : bt->acc);
+    if (action_key[i]) {   // the letter that presses it (말풍선 구성), a keycap like the footer's, at the right edge
+        WCHAR cap[2] = {(WCHAR)(action_key[i] - 32), 0};
+        double cl = r - 8 - 18, ct = (t + b) / 2 - 9;
+        stroke96(g, cl, ct, cl + 18, ct + 18, 5, 1, fade(primary ? bt->acc_ink : bt->ink3, 0.6));
+        text96(g, brush, font_foot, format_center, cap, cl, ct + 1, 18, 16, primary ? bt->acc_ink : bt->ink2);
+        label_r = cl - 4;
+    }
     if (kind == BUBBLE_RECORD && recorder_running()) {   // a dot that breathes while the recording runs
-        double w = text_width96(g, font_button, label), cx = (l + r) / 2 - w / 2 - 3, cy = (t + b) / 2;
+        double w = text_width96(g, font_button, label), cx = (label_l + label_r) / 2 - w / 2 - 3, cy = (t + b) / 2;
         double k = bubble_motion ? 0.55 + 0.45 * sin((double)animation_now() / 260.0) : 1.0;
         fill96(g, brush, cx - 4, cy - 4, cx + 4, cy + 4, 4, fade(0xffef4444, k));
-        text96_fit(g, brush, font_button, format_center, label, l + 12, t, r - l - 12, b - t, ink);
+        text96_fit(g, brush, font_button, format_center, label, label_l + 6, t, label_r - label_l, b - t, ink);
         pulse_drawn = animation_now();
         return;
     }
-    text96_fit(g, brush, font_button, format_center, label, l + 6, t, r - l - 12, b - t, ink);
+    text96_fit(g, brush, font_button, format_center, label, label_l, t, label_r - label_l, b - t, ink);
 }
 
 // The quick settings: 자유 이동 and 놀이 as switch chips, her size as five steps (a dot that grows with the size).
@@ -2238,6 +2248,7 @@ static void render_bubble(DWORD now)
 }
 
 static void open_bubble(BOOL keyboard);
+static void refresh_bubble(void);
 
 BOOL secretary_bubble_open(void) { return opened; }
 
@@ -2599,23 +2610,27 @@ static void make_theme(void)
 // account's `bubble`, set on the web page (설정 → 말풍선 구성; the format is server/Code.js BUBBLE_ITEMS_, the phone's parser
 // PetBubble.layout, the page's bbParse). The buttons in the order it lists them, a hidden one ('-') left out, one it does not
 // list after the listed ones in the default order; `quick` is the quick settings row. 아이몬 메뉴 and 아이몬 종료 are not
-// in it: open_bubble always adds them last, so the bubble keeps a way to the editor and a way out.
+// in it: open_bubble always adds them last, so the bubble keeps a way to the editor and a way out. A button can carry a
+// letter (Kim 2026-12-06: "let me set shortcuts (a,b,c...) to buttons"): `note:m`; typing it as the first key of the open
+// bubble presses the button (key_action), and the button shows it as a keycap.
 static const struct { const WCHAR *id; int kind; } bubble_items[] = {
     {L"page", BUBBLE_ADD_PAGE}, {L"edit", BUBBLE_EDIT}, {L"screen", BUBBLE_SCREEN}, {L"record", BUBBLE_RECORD},
     {L"feed", BUBBLE_FEED}, {L"file", BUBBLE_FILE}, {L"clip", BUBBLE_CLIP}, {L"find", BUBBLE_FIND}, {L"note", BUBBLE_NOTE},
     {L"quick", -1}};
 #define BUBBLE_ITEMS ((int)(sizeof(bubble_items) / sizeof(bubble_items[0])))
 
-// kinds[] gets every button in the layout's order and off[] whether it is hidden; returns how many (BUBBLE_ITEMS - 1).
-// *quick: the quick settings row shows. Unknown words and a second mention are skipped.
-static int bubble_layout(const WCHAR *text, int *kinds, BOOL *off, BOOL *quick)
+// kinds[] gets every button in the layout's order, off[] whether it is hidden and keys[] its letter (0 = none); returns how many
+// (BUBBLE_ITEMS - 1). *quick: the quick settings row shows. Unknown words and a second mention are skipped; a letter that is
+// not a-z, is on quick or was given to an earlier button is dropped (the button stays).
+static int bubble_layout(const WCHAR *text, int *kinds, BOOL *off, WCHAR *keys, BOOL *quick)
 {
-    BOOL listed[BUBBLE_ITEMS] = {0}, hidden[BUBBLE_ITEMS] = {0};
+    BOOL listed[BUBBLE_ITEMS] = {0}, hidden[BUBBLE_ITEMS] = {0}, taken[26] = {0};
+    WCHAR key_of[BUBBLE_ITEMS] = {0};
     int seq[BUBBLE_ITEMS], n = 0, out = 0, i;
     const WCHAR *p = text;
 
     while (p && *p) {
-        WCHAR word[16];
+        WCHAR word[16], key = 0, *colon;
         int len = 0;
         BOOL minus = FALSE;
         while (*p == L' ' || *p == L',') ++p;
@@ -2626,10 +2641,21 @@ static int bubble_layout(const WCHAR *text, int *kinds, BOOL *off, BOOL *quick)
         }
         while (len && word[len - 1] == L' ') --len;
         word[len] = 0;
+        colon = wcschr(word, L':');
+        if (colon) {   // `id:k`
+            WCHAR c = colon[1];
+            if (c >= L'A' && c <= L'Z') c = (WCHAR)(c + 32);
+            if (c >= L'a' && c <= L'z' && !colon[2]) key = c;
+            *colon = 0;
+        }
         for (i = 0; i < BUBBLE_ITEMS; ++i)
             if (!listed[i] && _wcsicmp(word, bubble_items[i].id) == 0) {
                 listed[i] = TRUE;
                 hidden[i] = minus;
+                if (key && bubble_items[i].kind >= 0 && !taken[key - L'a']) {
+                    key_of[i] = key;
+                    taken[key - L'a'] = TRUE;
+                }
                 seq[n++] = i;
                 break;
             }
@@ -2644,6 +2670,7 @@ static int bubble_layout(const WCHAR *text, int *kinds, BOOL *off, BOOL *quick)
             continue;
         }
         kinds[out] = bubble_items[k].kind;
+        keys[out] = key_of[k];
         off[out++] = hidden[k];
     }
     return out;
@@ -2673,24 +2700,33 @@ static BOOL bubble_button_now(int kind, BOOL off, HWND front)
     }
 }
 
-static void open_bubble(BOOL keyboard)
+static void hold_cancel(void);
+
+// Opens the bubble, or with `refresh` draws the open one again from the settings as they are now (open_bubble, refresh_bubble):
+// the same card in the same place with what was typed and the focus kept, no opening animation, sound or new focus.
+static void build_bubble(BOOL keyboard, BOOL refresh)
 {
     int i, width, height, left, right, reach;
     BOOL client_animation = TRUE;
-    HWND front = GetForegroundWindow();
+    HWND front = refresh ? bubble_front : GetForegroundWindow();
     POINT cursor;
-    if (input_is_locked() || hint_is_open() || pending_slot >= 0 || aware_hidden) return;
-    secretary_note_hide();   // the card and the menu never show together (the card is a message, the menu what she was asked)
+    if (input_is_locked() || hint_is_open() || pending_slot >= 0 || aware_hidden) {
+        if (refresh) secretary_dismiss();
+        return;
+    }
+    if (!refresh) secretary_note_hide();   // the card and the menu never show together (the card is a message, the menu what she was asked)
     ensure_measured();
     left = pet_at.x + sprite_bounds.left;
     right = pet_at.x + sprite_bounds.right;
-    // reduced motion: the bubble's own animations follow the pet's animate setting and Windows' client-area animations
-    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &client_animation, 0);
-    bubble_motion = animate && client_animation;
-    filter[0] = comp[0] = 0;
-    filter_len = 0;
+    if (!refresh) {
+        // reduced motion: the bubble's own animations follow the pet's animate setting and Windows' client-area animations
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &client_animation, 0);
+        bubble_motion = animate && client_animation;
+        filter[0] = comp[0] = 0;
+        filter_len = 0;
+        undo_until = 0;
+    }
     row_menu = -1;
-    undo_until = 0;
     base_count = 0;
     for (i = 0; i < SECRETARY_SLOTS; ++i)
         if (g_cfg.secretary_shortcuts[i].target[0]) ++base_count;
@@ -2702,20 +2738,30 @@ static void open_bubble(BOOL keyboard)
     {   // the buttons of 말풍선 구성 (자유 이동 is a chip of the quick settings, which it can hide too)
         int kinds[BUBBLE_ITEMS], n, k;
         BOOL off[BUBBLE_ITEMS];
-        n = bubble_layout(g_cfg.secretary_bubble, kinds, off, &quick_shown);
+        WCHAR keys[BUBBLE_ITEMS];
+        n = bubble_layout(g_cfg.secretary_bubble, kinds, off, keys, &quick_shown);
         for (k = 0; k < n; ++k) {
             if (!bubble_button_now(kinds[k], off[k], front)) continue;
             if (kinds[k] == BUBBLE_ADD_PAGE) page_browser = front;
+            action_key[action_count] = keys[k];
             actions[action_count++] = kinds[k];
         }
     }
     // The web page: her level, stats, PvP, where she is, every device's menu (aimon_web_open). Never hidden or moved.
+    action_key[action_count] = 0;
     actions[action_count++] = BUBBLE_WEB;
     // Quit Aimon, as the tray's 종료 (her farewell first).
+    action_key[action_count] = 0;
     actions[action_count++] = BUBBLE_QUIT;
     width = px(BUBBLE_W);
     height = px(bubble_height());
-    if (!make_canvas(&speech, width, height)) return;
+    if (!make_canvas(&speech, width, height)) {
+        if (refresh) {   // the old card is gone with the canvas: close it at once
+            bubble_motion = FALSE;
+            secretary_dismiss();
+        }
+        return;
+    }
     make_theme();
     // the tail's tip 3 px inside her drawing's edge; the window's shadow margins may leave the work area
     reach = px(CARD_X + CARD_W + TAIL_LEN - 3);
@@ -2724,18 +2770,28 @@ static void open_bubble(BOOL keyboard)
     bubble_at.x = clamp(bubble_at.x, work.left - px(CARD_X - 2), work.right - width + px(CARD_X - 2));
     bubble_at.y = clamp(pet_at.y + layout_height() / 2 - px(CARD_Y + 38), work.top - px(CARD_Y - 4),
                         work.bottom - height + px(SHADOW_PAD - 4));
-    selected = -1;
-    focus_item = 0;
-    focus_visible = keyboard;   // Shift twice: the ring on the first item; a click: none until a key
+    if (refresh) {
+        int items = row_count + quick_n() + action_count;
+        if (focus_item >= items) focus_item = 0;
+        hold_cancel();
+        list_off = list_clamp(list_off);
+        list_goal = list_clamp(list_goal);
+    } else {
+        selected = -1;
+        focus_item = 0;
+        focus_visible = keyboard;   // Shift twice: the ring on the first item; a click: none until a key
+        list_off = list_goal = wheel_rest = 0;
+    }
     hover_item = press_item = lit_item = -1;
     press_in = leave_tracked = FALSE;
     bubble_mouse = (POINT){-1, -1};
     if (GetCursorPos(&cursor)) bubble_mouse = (POINT){cursor.x - bubble_at.x, cursor.y - bubble_at.y};
-    list_off = list_goal = wheel_rest = 0;
     list_down = list_drag = list_touch = FALSE;
     bubble_shift_alone = bubble_shift_first = FALSE;
+    if (refresh) bubble_hover_at(bubble_mouse);   // the highlight under a pointer that has not moved
     relight();
-    draw_bubble();
+    draw_bubble();   // a refreshed card is shown again by the next frame (bubble_dirty), at the scale it had
+    if (refresh) return;
     opened = TRUE;
     bubble_tick = animation_now();
     bubble_scale = bubble_motion ? 0.86 : 1.0;
@@ -2749,6 +2805,15 @@ static void open_bubble(BOOL keyboard)
     activating_bubble = FALSE;
     input_own_window_front();
     bubble_sound(TONE_OPEN);
+}
+
+static void open_bubble(BOOL keyboard) { build_bubble(keyboard, FALSE); }
+
+// The settings changed under the open bubble (the account's sync, zsync.c): 말풍선 구성, the shortcuts, the look. It stays
+// open and shows the new ones (Kim 2026-12-06: a bubble opened right after a layout edit closed itself when the change arrived).
+static void refresh_bubble(void)
+{
+    if (opened) build_bubble(focus_visible, TRUE);
 }
 
 
@@ -4917,6 +4982,67 @@ static void ime_compose(LPARAM flags)
     release(bubble, imc);
 }
 
+// A button's letter typed under an IME (Korean) already started a composition: it goes away unspent.
+static void ime_cancel(void)
+{
+    typedef HANDLE (WINAPI *GetContextFn)(HWND);
+    typedef BOOL (WINAPI *ReleaseFn)(HWND, HANDLE);
+    typedef BOOL (WINAPI *NotifyFn)(HANDLE, DWORD, DWORD, DWORD);
+    static GetContextFn get_context;
+    static ReleaseFn release;
+    static NotifyFn notify;
+    static BOOL tried;
+    HANDLE imc;
+    if (!tried) {
+        HMODULE imm = LoadLibraryExW(L"imm32.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        FARPROC a = imm ? GetProcAddress(imm, "ImmGetContext") : NULL;
+        FARPROC b = imm ? GetProcAddress(imm, "ImmReleaseContext") : NULL;
+        FARPROC c = imm ? GetProcAddress(imm, "ImmNotifyIME") : NULL;
+        tried = TRUE;
+        CopyMemory(&get_context, &a, sizeof(a));
+        CopyMemory(&release, &b, sizeof(b));
+        CopyMemory(&notify, &c, sizeof(c));
+    }
+    if (!get_context || !release || !notify) return;
+    imc = get_context(bubble);
+    if (!imc) return;
+    notify(imc, 0x15 /* NI_COMPOSITIONSTR */, 0x4 /* CPS_CANCEL */, 0);
+    release(bubble, imc);
+}
+
+// The button a letter presses (말풍선 구성 `id:k`), or -1. Callers use it only for the first key typed: once something is in
+// the filter (or being composed) letters go on narrowing the list, so a word that holds a button's letter can still be typed.
+static int key_action(unsigned letter)
+{
+    int i;
+    if (letter >= 'A' && letter <= 'Z') letter += 32;
+    if (!opened || letter < 'a' || letter > 'z') return -1;
+    for (i = 0; i < action_count; ++i)
+        if (action_key[i] == (WCHAR)letter) return i;
+    return -1;
+}
+
+// A key came up: if it is a button's letter that was the first typed, the button is pressed. With an IME on (Korean) the
+// message carries VK_PROCESSKEY or the real key; the scan code tells which key it was either way.
+static BOOL key_up_press(WPARAM wp, LPARAM lp)
+{
+    unsigned vk = (unsigned)wp;
+    int at;
+    if (vk == VK_PROCESSKEY) vk = MapVirtualKeyW((UINT)((lp >> 16) & 0xFF), 1 /* MAPVK_VSC_TO_VK */);
+    if (!key_first || filter_len || vk < 'A' || vk > 'Z' || secretary_modifiers_down()) return FALSE;
+    at = key_action(vk);
+    if (at < 0) return FALSE;
+    key_first = FALSE;
+    armed_key = 0;
+    if (comp[0]) {   // the IME holds the key's own jamo only (key_first: it began with this key)
+        ime_cancel();
+        comp[0] = 0;
+        filter_changed();
+    }
+    activate_item(act_base() + at);
+    return TRUE;
+}
+
 static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     POINT point;
@@ -4979,6 +5105,7 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                 return 0;
             }
             bubble_shift_alone = bubble_shift_first = FALSE;
+            if (!(lp & (1L << 30))) key_first = !filter_len && !comp[0];
             if (wp == VK_BACK && !secretary_modifiers_down()) {   // edits what is typed
                 if (!comp[0]) filter_back();
                 return 0;
@@ -5047,6 +5174,7 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                 bubble_shift_alone = FALSE;
                 return 0;
             }
+            if (key_up_press(wp, lp)) return 0;   // a button's letter
             if ((int)wp != armed_key) return 0;
             armed_key = 0;
             if (wp == VK_ESCAPE) {   // the menu, then what is typed, then the bubble itself
@@ -5070,9 +5198,10 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             else if (wp >= '1' && wp <= '9') select_slot((int)wp - '1');
             else if (wp >= VK_NUMPAD1 && wp <= VK_NUMPAD9) select_slot((int)wp - VK_NUMPAD1);
             return 0;
-        case WM_CHAR:   // typing narrows the list; the digits 1-9 open slots (WM_KEYUP) and a first space is no letter
+        case WM_CHAR:   // typing narrows the list; the digits 1-9 open slots and a button's first letter presses it (WM_KEYUP) and a first space is no letter
             if (opened && wp >= 0x20 && wp != 0x7f && GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_MENU) >= 0 &&
-                !(wp >= L'1' && wp <= L'9') && !(wp == L' ' && !filter_len)) {
+                !(wp >= L'1' && wp <= L'9') && !(wp == L' ' && !filter_len) &&
+                !(!filter_len && !comp[0] && GetKeyState(VK_SHIFT) >= 0 && key_action((unsigned)wp) >= 0)) {
                 WCHAR c[2] = {(WCHAR)wp, 0};
                 filter_add(c);
             }
@@ -5472,6 +5601,7 @@ void secretary_config_changed(void)
     GdiplusStartupInput input = {1, NULL, FALSE, TRUE};
     DWORD styles = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
     int extra;
+    BOOL same_pet, resizes;
 
     if (!g_cfg.secretary_enabled) {
         secretary_shutdown();
@@ -5479,16 +5609,22 @@ void secretary_config_changed(void)
     }
     aware_start();
     if (!tailmon) resolve_art_path(path, art);
-    if (!bubble_writes) {   // a change from elsewhere closes the bubble; the bubble's own quick settings keep it open
+    same_pet = pet && use_atlas == atlas && _wcsicmp(image_path, path) == 0 &&
+               memcmp(extra_settings, g_cfg.secretary_extra, sizeof(extra_settings)) == 0;
+    resizes = same_pet && species && (drawn_size != g_cfg.secretary_size ||
+                                      (resize_fx_on && resize_fx_size != g_cfg.secretary_size));
+    if (!bubble_writes) {
+        // The account's sync (zsync.c) and the settings watcher's reload after it arrive some seconds after a change on the
+        // web page, while the bubble may be in use: it stays open and draws the new settings (Kim 2026-12-06: "when i edit
+        // aimon bubble layout, applying is slow so when i immediately open bubble it's closed"). A change to her art or size
+        // moves her and so closes it, as before; the bubble's own quick settings (bubble_writes) keep it open too.
         pending_slot = -1;
-        secretary_dismiss();
+        if (opened && same_pet && !resizes) refresh_bubble();
+        else secretary_dismiss();
     }
     update_animation();
-    if (pet && use_atlas == atlas && _wcsicmp(image_path, path) == 0 &&
-        memcmp(extra_settings, g_cfg.secretary_extra, sizeof(extra_settings)) == 0) {
-        if (species && (drawn_size != g_cfg.secretary_size ||
-                        (resize_fx_on && resize_fx_size != g_cfg.secretary_size)))
-            start_resize();
+    if (same_pet) {
+        if (resizes) start_resize();
         return;
     }
     secretary_shutdown();

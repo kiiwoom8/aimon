@@ -2066,6 +2066,7 @@ static void build_default_ini(WCHAR *buf, size_t cch)
             L"; What the bubble shows, in order: set on Aimon menu -> settings -> bubble layout and copied here from your Aimon\r\n"
             L"; account (a value typed here is replaced by the account's). The items, separated by commas, a leading - hiding one:\r\n"
             L"; page, edit, screen, record, feed, file, clip, find, note, and quick (the quick settings). Empty = all of them.\r\n"
+            L"; A letter after an item (note:m) makes that key press its button when it is the first key typed in the open bubble.\r\n"
             L"; Aimon menu and Quit Aimon always end the bubble.\r\n"
             L"bubble =\r\n"
             L"; This PC only: more windows that mean a screen is being shared, class:WindowClassName or title:text, separated by |.\r\n"

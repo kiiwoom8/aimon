@@ -23,6 +23,10 @@ Rules that past bugs keep coming back to:
   ended from outside, not crashed (HISTORY phase 27). Quit it with
   `tools/vim_post quit`, never leave it killed; `leave_starters_job` and the
   run record in `main.c` stay.
+- A settings reload keeps an open bubble: `secretary_config_changed` redraws it (`refresh_bubble`) and closes it only when
+  her size or art changes (Kim 2026-12-06: a bubble opened right after a layout edit closed itself when the change arrived).
+  A bubble button's letter is `id:k` in the layout text; every parser (`bubbleLayout_`, `bubble_layout`,
+  `PetBubble.layoutOrder`, web `bbParse`) reads past it.
 - PC and phone stay in step: a pet option added or changed on the PC (bubble
   item, pet tray item, label, look) gets its Android counterpart in
   `PetBubble.java` / `TailmonService` in the same change (HISTORY section 8,

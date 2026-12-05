@@ -1055,7 +1055,8 @@ final class PetBubble {
        parser, web.html bbParse the page's). The buttons in its order, a hidden one ('-') left out, one it does not list after
        the listed ones in the default order; `quick` is the quick settings row. page (이 페이지 추가), screen (다음 화면) and
        find (폰 찾기) are the PC's. 아이몬 메뉴 and 아이몬 종료 are not in it: always the last two, so the bubble keeps a way to
-       the editor and a way out. A hidden 화면 녹화 still shows while a recording runs (녹화 중지), as on the PC. */
+       the editor and a way out. A hidden 화면 녹화 still shows while a recording runs (녹화 중지), as on the PC. A word can end in
+       `:k` (a letter that presses the button on a PC, 2026-12-06): the phone's bubble has no keyboard, so it reads past it. */
     static final String[] ITEMS = {"page", "edit", "screen", "record", "feed", "file", "clip", "find", "note", "quick"};
 
     /** every item of ITEMS in the layout's order; hidden gets the ones written with '-'. Unknown words and repeats are skipped. */
@@ -1067,6 +1068,8 @@ final class PetBubble {
                 String tok = word.trim();
                 boolean minus = tok.startsWith("-");
                 String id = (minus ? tok.substring(1) : tok).trim().toLowerCase(Locale.ROOT);
+                int colon = id.indexOf(':');
+                if (colon >= 0) id = id.substring(0, colon).trim();   // `id:k`: the PC's key for the button
                 if (!known.contains(id) || order.contains(id)) continue;
                 order.add(id);
                 if (minus) hidden.add(id);

@@ -233,6 +233,14 @@ env.API_.put(me, 'pet', { roam: 1, play: 1, smooth: 1, animate: -1 });   // a PC
 eq(web('status').petSettings.bubble, 'feed,-quick,record', 'a PC wiped the layout');
 env.API_.put(me, 'pet', { roam: 1, play: 1, bubble: 'nope' });   // a bad copy from a device: the stored one stays
 eq(web('status').petSettings.bubble, 'feed,-quick,record', 'a bad device copy replaced the layout');
+// a letter for a button (2026-12-06): `id:k`, one lowercase letter, once, never on quick
+s = web('setPet', { bubble: 'note:m,-feed:f,edit,record:r,quick' });
+eq(s.petSettings.bubble, 'note:m,-feed:f,edit,record:r,quick', 'bubble keys set');
+for (const bad of ['note:', 'note:M', 'note:mm', 'note:1', 'note:-', 'note:m,edit:m', 'quick:q', 'note:m:n', ':m', 'note :m,edit: e'])
+  ok(!page('setPet', { bubble: bad }).ok, 'accepted bubble ' + JSON.stringify(bad));
+eq(web('status').petSettings.bubble, 'note:m,-feed:f,edit,record:r,quick', 'a refused key layout changed it');
+eq(web('setPet', { bubble: 'note:m,edit:e' }).petSettings.bubble, 'note:m,edit:e', 'keys on two buttons');
+eq(web('setPet', { bubble: 'edit,-feed,note,page,quick' }).petSettings.bubble, 'edit,-feed,note,page,quick', 'keys removed');
 env.API_.put(me, 'pet', { roam: 1, play: 1, bubble: 'note,feed' });   // a phone sends back the copy it read
 eq(web('status').petSettings.bubble, 'note,feed', 'a device copy was not kept');
 s = web('setPet', { bubble: '' });

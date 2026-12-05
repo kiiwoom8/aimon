@@ -33,7 +33,9 @@
 // would clear every local slot against a new, empty account.
 #define ZSYNC_REG L"Software\\vim mouse\\Secretary\\AimonSync"
 #define ZSYNC_FIRST_MS 3000
-#define ZSYNC_SOON_MS 2000
+#define ZSYNC_SOON_MS 2000   // after a change made on this PC: edits in a row go out together
+#define ZSYNC_KICK_MS 300    // the server says the account's document moved: a change made on the web page reaches this PC at once
+                             // (Kim 2026-12-06: "applying is slow"); a burst of changes still merges, each kick restarts the timer
 #define ZSYNC_PERIOD_MS (5 * 60 * 1000)
 #define ZSYNC_KEY_MAX 512
 #define SLOT_MAX (80 * 3 + 3 + SECRETARY_TARGET_MAX * 3 + 1) // UTF-8 "label | target"
@@ -113,7 +115,7 @@ typedef struct {
     char why[160];
 } Job;
 
-static BOOL g_busy, g_again, g_applying;
+static BOOL g_busy, g_again, g_applying, g_again_kick;
 static volatile LONG g_refused;   // hash of the merged slots the server refused (0 = none): not sent again until they change
 
 // SecureZeroMemory is missing from MinGW.org; volatile keeps the stores.
@@ -1013,8 +1015,8 @@ void zsync_start(void)
 // The slots changed on the server (the presence long poll saw the document move): sync soon.
 void zsync_kick(void)
 {
-    if (g_busy) g_again = TRUE;
-    else schedule(ZSYNC_SOON_MS);
+    if (g_busy) g_again = g_again_kick = TRUE;
+    else schedule(ZSYNC_KICK_MS);
 }
 
 // This PC moved to another account: forget what it last synced, so the next sync seeds again.
@@ -1040,7 +1042,7 @@ void zsync_on_timer(void)
     format_mods(&j->mod_local);
     j->mod_seeded = j->seeded && read_mods_base(&j->mod_base, j->account);
     g_busy = TRUE;
-    g_again = FALSE;
+    g_again = g_again_kick = FALSE;
     th = CreateThread(NULL, 0, zsync_worker, j, 0, NULL);
     if (!th) { g_busy = FALSE; wipe(j->key, sizeof(j->key)); free(j); return; }
     CloseHandle(th);
@@ -1158,5 +1160,9 @@ void zsync_on_done(LPARAM lp)
     }
     free(now);
     free(j);
-    if (g_again) { g_again = FALSE; schedule(ZSYNC_SOON_MS); }
+    if (g_again) {
+        g_again = FALSE;
+        schedule(g_again_kick ? ZSYNC_KICK_MS : ZSYNC_SOON_MS);
+        g_again_kick = FALSE;
+    }
 }

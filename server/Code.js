@@ -1650,17 +1650,22 @@ var PET_DEFAULTS_ = { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0, lang: '',
    clip (클립보드 보내기), find (폰 찾기, PC) and note (메모); quick is the quick settings row (자유 이동, 놀이, 크기), whose
    place in the text does not matter. 아이몬 메뉴 and 아이몬 종료 are never in it: they are always the last two buttons. An
    item the text leaves out shows after the listed ones, in this order (an item added later appears by itself). Only the
-   web page sets it (setPet); a PC mirrors it into [secretary] bubble and never writes it back (petKeep_ keeps it). The
-   parsers: secretary.c bubble_layout, PetBubble.layout, web.html bbParse. */
+   web page sets it (setPet); a PC mirrors it into [secretary] bubble and never writes it back (petKeep_ keeps it). A button
+   can carry a key (2026-12-06, Kim: "let me set shortcuts (a,b,c...) to buttons"): `note:m`, one lowercase letter a-z, a letter
+   at most once, never on quick; on a PC typing it in the open bubble (as its first key) presses the button, the phone keeps it
+   and ignores it. The parsers: secretary.c bubble_layout, PetBubble.layoutOrder, web.html bbParse. */
 var BUBBLE_ITEMS_ = ['page', 'edit', 'screen', 'record', 'feed', 'file', 'clip', 'find', 'note', 'quick'];
 function bubbleLayout_(v) {
-  var s = String(v == null ? '' : v).trim(), seen = {};
+  var s = String(v == null ? '' : v).trim(), seen = {}, keys = {};
   if (s === '') return '';
   if (s.length > 200) throw new Error('invalid_argument: bad value for bubble');
   return s.split(',').map(function (w) {
-    var tok = w.trim(), id = tok.charAt(0) === '-' ? tok.slice(1) : tok;
+    var tok = w.trim(), id = tok.charAt(0) === '-' ? tok.slice(1) : tok, at = id.indexOf(':'), key = '';
+    if (at >= 0) { key = id.slice(at + 1); id = id.slice(0, at); }
     if (BUBBLE_ITEMS_.indexOf(id) < 0 || seen[id]) throw new Error('invalid_argument: bad value for bubble');
+    if (at >= 0 && (id === 'quick' || !/^[a-z]$/.test(key) || keys[key])) throw new Error('invalid_argument: bad value for bubble');
     seen[id] = true;
+    if (key) keys[key] = true;
     return tok;
   }).join(',');
 }   // a PC from before 2026-12-04 may still send `focus` (the removed 집중 length): petKeep_ drops it
