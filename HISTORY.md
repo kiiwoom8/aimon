@@ -4549,9 +4549,9 @@ Kim: "get rid of aimon on this phone notification if possible and needed. we alw
 - **Arrivals on their own channel:** files and clipboard texts that come while she is away used the `pet` channel;
   they moved to `arrival` (받은 파일과 클립보드), so switching `pet` off loses nothing. `pet` is created at LOW, what
   Android made it anyway.
-- **Checked:** `i18n_test` (3,445). Not checked: a real phone (no device or Android SDK on this PC); the build is CI's.
-  On Android 12 (Kim's Galaxy S10 5G) Android may post its own "running in the background" or "displaying over other
-  apps" line once the channel is off: reasoned from AOSP, not seen; that line is switched off the same way.
+- **Checked:** `i18n_test` (3,445); the build is CI's (no device or Android SDK on this PC). On Kim's Galaxy S10 5G
+  (SM-G977N) the old build's notification, switched off by a long press, went away and Android posted no line of its
+  own in its place.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
