@@ -4792,6 +4792,21 @@ etc. whether create separate repos for it or not or combine into aimon project, 
   the tab: z runs the page as an `about:srcdoc` frame, where `href="#/x"` resolves against z's URL. One click handler now
   routes every `#` link through `location.hash` (a same-document jump in `about:srcdoc`). `dev.py`'s z stub loads the page
   by `srcdoc` like z (with an absolute `api`: `location.origin` is `"null"` there) and `ui_test.py` clicks the links.
+- **17 tools (same day;** Kim: "implement at least 10 useful tools for that"**):** 분석 judges the 1x clip file, the one
+  `aimon_anim_check.py` judges (the player still shows `@4x`), and adds 전체 검사 (a form or a whole line in one table,
+  one order for every failing clip, results cached by blob sha + `CHECK_VER` + limits), four checks measured as the release
+  does (반투명 = ghost, 발 번짐 = `aimon_playback_check.py`'s paw blur, 색 이탈 = off-palette against the reference, 기준 높이)
+  and 잡티 (studio-only specks), 보기 overlays, 자 · 픽셀, 그림 띠, 내보내기 (PNG, sheet, CSV), 이어 재생 (2-4 clips chained,
+  seam numbers per joint; shares the seam math with 비교) and 이전 버전 비교 (`/contents/<path>?ref=`; `dev.py` emulates it).
+  On Dambi's walk the page's max ghost, off-palette and paw blur equal Python's (0.0002, 0.0033, 0.1871). 새 아이몬 keeps a
+  draft and adds 이름 · ID 검사 (a bad or taken id blocks the order), 색 도우미 (colours from the attached pictures, CIEDE2000
+  distance to every line; < 10 flagged, a guess to tune), 크기 비교, 스탯 설계 · 모의 전투 (`server/Battle.js` in the page,
+  2,000 seeds at level 15 against every real partner, 40-60 %; the page's 1027 wins against Nyamo equal Node's), species.json
+  초안 (validated against `species.schema.json`, attached), 제작량 예상 (1 sheet per clip from ANIMATION.md 8, x1.3 retries
+  a guess, 75 images a day) and ChatGPT 작업 JSON (4 concept variants for the me repo's `chatgpt_images.py`, attached).
+  Built by two parallel workers in separate worktrees; the merge needed one fix (both defined a `.tbl` class).
+  Found on the way: Dambi's partner moves (`hoof_tap`, `ribbon_glow`, `ribbon_wrap`) are not in `Battle.js` `MOVES`, so
+  Dambi cannot battle yet (`e.noBattle`, as `pvp_test.mjs` expects); the mock battle uses Nyamo's moves for her and says so.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
@@ -5087,6 +5102,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 250 | This commit | 12-06 | Aimon | Aimon Studio (`studio/studio.html`, `dev.py`, `ui_test.py`): z's Aimon tab, read through the GitHub API; 도감, form pages, animation analyzer with pack timing, 새 아이몬 and 작업 지시 orders | Kim: "add Aimon tab on z for professional development where i can create new aimons, view aimons, analyze animations etc." |
 | 251 | This commit | 12-06 | Aimon | Porong's and Cogi's names were double-encoded in species.json (and `server/Species.js`): fixed, and `tools/species_server.mjs` refuses a ko name without Hangul or a ja name without kana or kanji | found by the studio |
 | 252 | This commit | 12-06 | Aimon | Aimon Studio links work inside z: every `#/` link routes through `location.hash` (z's `about:srcdoc` frame resolved them against z's URL and loaded z in the tab); the dev stub and UI test run the page by `srcdoc` and click the links | Kim: "no 분석 and 새 아이몬 implemented on aimon tab" |
+| 253 | This commit | 12-06 | Aimon | Aimon Studio tools: 분석 (전체 검사, 반투명 / 발 번짐 / 색 이탈 / 기준 높이 / 잡티, 보기 overlays, 자 · 픽셀, 그림 띠, 내보내기, 이어 재생, 이전 버전 비교) and 새 아이몬 (draft, 이름 · ID 검사, 색 도우미, 크기 비교, 스탯 설계 · 모의 전투, species.json 초안, 제작량 예상, ChatGPT 작업 JSON) | Kim: "implement at least 10 useful tools for that" |
 ## 5. Lessons learned: rules not to break
 
 ### Keyboard hook and input

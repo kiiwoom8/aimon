@@ -45,7 +45,10 @@ Rules that past bugs keep coming back to:
   aimons, view aimons, analyze animations"): z's Aimon tab loads `studio/studio.html` from this repository through the
   GitHub API (read-only token; `studio/README.md`), so a push to master changes it within a minute and no z deploy is
   needed. It reads species.json, clips.json, the art and the packs' `.clips` timing as they are: a change to those
-  formats or to the checks' limits also updates `studio.html`; check with `python -X utf8 studio/ui_test.py` (PASS).
+  formats or to the checks' limits also updates `studio.html`, and so does a change to what it mirrors: the measures of
+  `tools/aimon_anim_check.py` (ghost, off-palette, reference height; bump `CHECK_VER`), the paw-blur rule of
+  `tools/aimon_playback_check.py`, `server/Battle.js`'s `fighter`/`simulate`/`MOVES`, `species.schema.json` and the job format of
+  the me repo's `tools/chatgpt_images.py`; check with `python -X utf8 studio/ui_test.py` (PASS).
   Its orders (새 아이몬, 작업 지시) start Claude Code sessions in this checkout through z's AI tab (`ai/orders`).
 - Species, evolution forms and PvP: docs/SPECIES.md and docs/ANIMATION.md. A skeletal rig (docs/RIG.md) was
   built and rejected (Kim 2026-12-03: "terrible").

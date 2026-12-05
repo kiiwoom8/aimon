@@ -119,6 +119,20 @@ class H(BaseHTTPRequestHandler):
         if m:
             return self.send(200, git("cat-file", "blob", m.group(1), text=False), "application/octet-stream",
                              {"Cache-Control": "max-age=31536000"})
+        m = re.match(r"^/contents/(.+)$", p)
+        if m:   # GET /contents/<path>?ref=<commit>: the file's blob sha at that commit (404 when the commit has no such file)
+            path, ref = urllib.parse.unquote(m.group(1)), q.get("ref", ["HEAD"])[0]
+            ref = "HEAD" if ref == REF else ref
+            if ref.startswith("-") or not re.fullmatch(r"[\w./^~-]+", ref):
+                return self.send(404, {"message": "Not Found"})
+            try:
+                sha = git("rev-parse", "%s:%s" % (ref, path)).strip()
+                if git("cat-file", "-t", sha).strip() != "blob":
+                    return self.send(404, {"message": "Not Found"})
+                size = int(git("cat-file", "-s", sha).strip())
+            except RuntimeError:
+                return self.send(404, {"message": "Not Found"})
+            return self.send(200, {"type": "file", "path": path, "sha": sha, "size": size})
         if p == "/actions/runs":
             def run(name, st, concl, i):
                 return {"id": i, "name": name, "status": st, "conclusion": concl, "html_url": "https://github.com/%s/%s/actions/runs/%d" % (OWNER, NAME, i)}

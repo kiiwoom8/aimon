@@ -134,6 +134,24 @@ main{max-width:1280px;margin:0 auto;padding:16px}
 details{margin:8px 0}summary{cursor:pointer;color:var(--mu)}
 .cmp{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
 .cmp canvas{width:100%;image-rendering:pixelated;background:#8884;border-radius:6px}
+.btw{overflow-x:auto;max-width:100%}
+table.bt{border-collapse:collapse;width:100%;font-size:12px}
+.bt th,.bt td{padding:4px 8px;border-top:1px solid var(--bd);text-align:left;white-space:nowrap}
+.bt th{color:var(--mu);font-weight:600;border-top:0}
+.bt tbody tr.r{cursor:pointer}.bt tbody tr.r:hover{background:var(--acb)}
+.bt .n{text-align:right}
+.bt .e{color:var(--bad);font-weight:700}.bt .w{color:var(--wn);font-weight:700}.bt .o{color:var(--ok)}
+.strip{display:flex;gap:4px;overflow-x:auto;overflow-y:hidden;padding:4px 0;max-width:100%}
+.th{flex:none;width:62px;border:1px solid var(--bd);border-radius:6px;background:var(--pn2);padding:2px;cursor:pointer;display:flex;flex-direction:column;align-items:center;font-size:10px;line-height:1.3;color:var(--mu)}
+.th canvas{width:54px;display:block;image-rendering:pixelated;border-radius:4px;background:#8883}
+.th.cur{border-color:var(--ac);background:var(--acb);color:var(--ac)}
+.th b{font-weight:700}.th .h{color:var(--wn)}.th .p{color:var(--bad)}
+.stage.ruler canvas{touch-action:none;cursor:crosshair}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.pair canvas,.chainc{width:100%;max-width:360px;display:block;image-rendering:pixelated;border-radius:6px}
+.chainc{max-width:360px}
+.vr{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:2px 0}
+.vr .m{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
 /* wizard */
 .wz{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
 .fld{display:block;margin-bottom:8px}
@@ -149,6 +167,23 @@ details{margin:8px 0}summary{cursor:pointer;color:var(--mu)}
 .col{display:inline-flex;gap:4px;align-items:center;margin:0 4px 4px 0;background:var(--pn2);border:1px solid var(--bd);border-radius:14px;padding:2px 4px 2px 4px}
 .col i{width:18px;height:18px;border-radius:50%;border:1px solid rgba(128,128,128,.5)}
 .col button{border:0;background:none;cursor:pointer;color:var(--mu)}
+.wzc{display:flex;flex-direction:column;min-width:0}
+.tool{padding:0;margin:0 0 16px}.tool>summary{padding:12px 16px;font-size:16px;font-weight:650;color:var(--tx);cursor:pointer}.tool[open]>summary{border-bottom:1px solid var(--bd);margin-bottom:12px}.tool .tb{padding:0 16px 16px}
+.tool .three>select{width:100%;min-width:0}
+.chk{list-style:none;margin:4px 0;padding:0;font-size:13px}.chk li{display:flex;gap:6px;padding:1px 0}.chk b{flex:none;width:14px}.chk span{min-width:0;overflow-wrap:anywhere}
+.chk .ok b,.chk .y b{color:var(--ok)}.chk .no b,.chk .n b{color:var(--bad)}.chk .wn b{color:var(--wn)}.chk .wn span{color:var(--wn)}
+.sm.ok{color:var(--ok)}.sm.bd{color:var(--bad)}
+.sws{display:flex;gap:4px 8px;flex-wrap:wrap;margin:4px 0}.swb{display:inline-flex;gap:4px;align-items:center;padding:2px 8px 2px 4px;border:1px solid var(--bd);border-radius:14px;background:var(--pn2);cursor:pointer;font-size:12px}
+.swb i{width:16px;height:16px;border-radius:50%;border:1px solid rgba(128,128,128,.5)}.swb:hover{border-color:var(--ac)}
+.near{padding:4px 0;border-top:1px solid var(--bd)}
+.nums{display:grid;grid-template-columns:34px repeat(5,minmax(0,1fr));gap:4px;align-items:end;margin:4px 0}.nl span{display:block;font-size:11px;color:var(--mu)}
+.nin{width:100%;padding:4px 6px;border:1px solid var(--bd);border-radius:6px;background:var(--pn2);min-width:0}
+.tool select{max-width:100%;padding:4px 6px;border:1px solid var(--bd);border-radius:6px;background:var(--pn2)}
+.tool input[type=range]{accent-color:var(--ac);vertical-align:middle;max-width:100%}
+.sizecv{display:block;max-width:100%;border:1px solid var(--bd);border-radius:6px;background:var(--pn2)}
+.tblw{overflow-x:auto}.tbl{border-collapse:collapse;font-size:13px;width:100%}.tbl th,.tbl td{border:1px solid var(--bd);padding:2px 8px;text-align:left}
+.tool pre.pre{max-height:320px}
+@media(max-width:640px){.tool>summary{padding:10px 8px}.tool .tb{padding:0 8px 8px}.nums{grid-template-columns:28px repeat(5,minmax(0,1fr));gap:2px}.nin{padding:4px 2px}}
 #banner .bn{margin:8px 16px;padding:8px 16px;border-radius:8px;border:1px solid var(--bad);color:var(--bad);background:var(--pn);display:flex;gap:16px;align-items:center;flex-wrap:wrap}
 #toasts{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;z-index:60;width:max-content;max-width:92vw}
 .toast{background:var(--tx);color:var(--bg);padding:8px 16px;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.3)}
@@ -368,7 +403,7 @@ function clipHeader(sha, buf) {
   try { const r = parseAPNG(buf); const v = [r.whole ? 1 : r.frames.length, r.frames.reduce((a, f) => a + f.ms, 0), r.w, r.h]; infoMem.set(sha, v); return v; } catch (e) { return null; }
 }
 /* decode every drawing: composite with dispose/blend ops; keep an ImageBitmap and the alpha plane per drawing */
-async function decodeClip(buf) {
+async function decodeClip(buf, light) { // light: no bitmaps (batch check); bins = 4-bit colour histogram of the alpha >= 200 pixels
   const r = parseAPNG(buf), W = r.w, H = r.h;
   const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
   const cx = cv.getContext("2d", {willReadFrequently: true}), frames = [];
@@ -378,9 +413,9 @@ async function decodeClip(buf) {
     const snap = f.dispose === 2 ? cx.getImageData(0, 0, W, H) : null;
     if (f.blend === 0) cx.clearRect(f.x, f.y, f.w, f.h);
     cx.drawImage(bmp, f.x, f.y); bmp.close();
-    const img = cx.getImageData(0, 0, W, H), alpha = new Uint8Array(W * H);
-    for (let i = 0, n = W * H; i < n; i++) alpha[i] = img.data[i * 4 + 3];
-    frames.push({ms: f.ms, bmp: await createImageBitmap(cv), alpha});
+    const img = cx.getImageData(0, 0, W, H), alpha = new Uint8Array(W * H), bins = new Uint32Array(4096); let n200 = 0;
+    for (let i = 0, n = W * H, d = img.data; i < n; i++) { const a = alpha[i] = d[i * 4 + 3]; if (a >= 200) { bins[(d[i * 4] >> 4) * 256 + (d[i * 4 + 1] >> 4) * 16 + (d[i * 4 + 2] >> 4)]++; n200++; } }
+    frames.push({ms: f.ms, bmp: light ? null : await createImageBitmap(cv), alpha, bins, n200});
     if (f.dispose === 1) cx.clearRect(f.x, f.y, f.w, f.h); else if (f.dispose === 2) cx.putImageData(snap, 0, 0);
   }
   return {w: W, h: H, frames};
@@ -508,7 +543,7 @@ function route() {
     if (seg[0] === "form" && seg[1] && seg[2]) viewForm(main, seg[1], seg[2], seg[3] || "clips");
     else if (seg[0] === "clip" && seg[3]) cleanup = viewClip(main, seg[1], seg[2], seg[3]);
     else if (seg[0] === "clip" || seg[0] === "analyze") cleanup = viewClip(main, seg[1], seg[2], null);
-    else if (seg[0] === "new") viewNew(main);
+    else if (seg[0] === "new") cleanup = viewNew(main);
     else viewDex(main);
   } catch (e) { console.warn(e); main.append(h("div", {class: "panel"}, h("span", {class: "tag bad"}, "이 화면을 그리지 못했어요"), " ", h("a", {href: "#/"}, "도감으로"))); }
 }
@@ -788,7 +823,83 @@ function changeBetween(a, b) { // mean alpha change over the union of both silho
 }
 const median = v => { if (!v.length) return 0; const s = [...v].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const onGrid = ms => Math.abs(ms - Math.round(ms * 60 / 1000) * 1000 / 60) <= 1;
-function analyze(dec, form, spec) {
+/* checks mirrored from tools/aimon_anim_check.py. The release check judges the 1x file (check_species l.396-402: base / form.art.clips[id]);
+   @4x is only read for the hub-scale check (l.319-328), so the studio judges clips/<id>.png in both the batch check and the clip page. */
+const SOFT = [20, 235], CHECK_VER = 1; // SOFT: aimon_anim_check.py l.29; CHECK_VER: bump when a check changes (cached results)
+function erodeMask(m, W, H, r) { // erode() l.69-73: np.roll wraps around the border, so the neighbours wrap too
+  let cur = m;
+  for (let k = 0; k < r; k++) {
+    const out = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) {
+      const up = ((y + H - 1) % H) * W, mid = y * W, dn = ((y + 1) % H) * W;
+      for (let x = 0; x < W; x++) { const l = (x + W - 1) % W, rr = (x + 1) % W; out[mid + x] = cur[mid + x] & cur[up + x] & cur[dn + x] & cur[mid + l] & cur[mid + rr]; }
+    }
+    cur = out;
+  }
+  return cur;
+}
+function softMask(a, W, H) { // measure() l.104-105 and l.120: inner = erode(mask, 2), soft = inner & alpha in SOFT, ghost = soft / inner
+  const N = W * H, mask = new Uint8Array(N), soft = new Uint8Array(N); let ni = 0, ns = 0;
+  for (let i = 0; i < N; i++) mask[i] = a[i] >= SOLID ? 1 : 0;
+  const inner = erodeMask(mask, W, H, 2);
+  for (let i = 0; i < N; i++) if (inner[i]) { ni++; if (a[i] >= SOFT[0] && a[i] <= SOFT[1]) { soft[i] = 1; ns++; } }
+  return {soft, ni, ns};
+}
+function pawBlur(a, W, H) { // paw_blur_alpha() l.84-92: share of the ink in the lowest quarter of the body (+3 px of ground) that is see-through
+  let top = -1, bottom = -1;
+  for (let y = 0; y < H && top < 0; y++) for (let x = 0; x < W; x++) if (a[y * W + x] >= SOLID) { top = y; break; }
+  if (top < 0) return 0;
+  for (let y = H - 1; y >= 0 && bottom < 0; y--) for (let x = 0; x < W; x++) if (a[y * W + x] >= SOLID) { bottom = y; break; }
+  let ink = 0, soft = 0;
+  for (let y = bottom - ((bottom - top) >> 2); y < Math.min(H, bottom + 4); y++) for (let x = 0; x < W; x++) { const v = a[y * W + x]; if (v > 12) { ink++; if (v < 235) soft++; } }
+  return soft / Math.max(ink, 1);
+}
+const pct = (v, p) => { const s = [...v].sort((a, b) => a - b), k = (s.length - 1) * p / 100, f = Math.floor(k), c = Math.ceil(k); return s[f] + (s[c] - s[f]) * (k - f); }; // numpy percentile
+/* 잡티 (studio only, not in the release check): the body is the largest 8-connected component of alpha >= SOLID; any other component
+   under 0.2 % of the whole solid area (1-4 px at 1x: stray ink, never a spark or a detached tail tip) is a speck. */
+function findSpecks(a, W, H) {
+  const N = W * H, seen = new Uint8Array(N), stack = new Int32Array(N), comps = []; let total = 0;
+  for (let p0 = 0; p0 < N; p0++) {
+    if (seen[p0] || a[p0] < SOLID) continue;
+    let sp = 0, n = 0, sx = 0, sy = 0; stack[sp++] = p0; seen[p0] = 1;
+    while (sp) {
+      const p = stack[--sp], x = p % W, y = (p - x) / W; n++; sx += x; sy += y;
+      for (let dy = -1; dy <= 1; dy++) {
+        const yy = y + dy; if (yy < 0 || yy >= H) continue;
+        for (let dx = -1; dx <= 1; dx++) { const xx = x + dx; if (xx < 0 || xx >= W) continue; const q = yy * W + xx; if (!seen[q] && a[q] >= SOLID) { seen[q] = 1; stack[sp++] = q; } }
+      }
+    }
+    comps.push({x: sx / n, y: sy / n, n}); total += n;
+  }
+  if (comps.length < 2) return [];
+  let big = comps[0]; for (const c of comps) if (c.n > big.n) big = c;
+  return comps.filter(c => c !== big && c.n < total * 0.002);
+}
+/* the form's reference drawing: palette() l.135-148 (4-bit bins of the alpha >= 200 pixels, bins up to 0.05 % ignored, +-1 bin in every channel
+   counts as the same colour, wrapping like np.roll) and its body height (measure() l.98-101). The 1x file is the one the release check reads. */
+const refMem = new Map();
+function refInfo(form) {
+  const art = form.f.art || {}, p1 = art.reference ? form.line.dir + "/" + art.reference : form.artDir + "/reference.png";
+  const f = S.files.get(S.files.has(p1) ? p1 : form.ref);
+  if (!f) return Promise.resolve(null);
+  let p = refMem.get(f.sha); if (p) return p;
+  p = (async () => {
+    const bmp = await createImageBitmap(new Blob([await getBuf(f.sha)], {type: "image/png"}), {premultiplyAlpha: "none", colorSpaceConversion: "none"});
+    const W = bmp.width, H = bmp.height, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const cx = cv.getContext("2d", {willReadFrequently: true}); cx.drawImage(bmp, 0, 0); bmp.close();
+    const d = cx.getImageData(0, 0, W, H).data, a = new Uint8Array(W * H), bins = new Uint32Array(4096); let n200 = 0;
+    for (let i = 0; i < W * H; i++) { const v = a[i] = d[i * 4 + 3]; if (v >= 200) { bins[(d[i * 4] >> 4) * 256 + (d[i * 4 + 1] >> 4) * 16 + (d[i * 4 + 2] >> 4)]++; n200++; } }
+    const thr = Math.max(1, n200 * 0.0005), near = new Uint8Array(4096);
+    for (let r = 0; r < 16; r++) for (let g = 0; g < 16; g++) for (let b = 0; b < 16; b++) {
+      if (!(bins[r * 256 + g * 16 + b] > thr)) continue;
+      for (let dr = -1; dr <= 1; dr++) for (let dg = -1; dg <= 1; dg++) for (let db = -1; db <= 1; db++) near[((r + dr + 16) % 16) * 256 + ((g + dg + 16) % 16) * 16 + (b + db + 16) % 16] = 1;
+    }
+    const s = W / ((form.f.canvas || [W])[0] || W), m = measure(a, W, H);
+    return {pal: near, height: m ? m.height / s : 0, sha: f.sha};
+  })();
+  refMem.set(f.sha, p); p.catch(() => refMem.delete(f.sha)); return p;
+}
+function analyze(dec, form, spec, ref) {
   const std = S.std, lim = std.checks || {}, cad = std.cadence || {max_hold_ms: 100};
   const W = dec.w, H = dec.h, s = W / ((form.f.canvas || [W])[0] || W), n = dec.frames.length;
   const M = dec.frames.map(f => measure(f.alpha, W, H));
@@ -840,13 +951,41 @@ function analyze(dec, form, spec) {
   if (offs.length) add("i", "원본 시간", `원본 클립의 ${offs.length}장이 16.7 ms 격자 밖이에요 (팩을 만들 때 60Hz에 맞춰요): ${offs.slice(0, 6).map(i => `${i + 1}번 ${R.ms[i]} ms`).join(", ")}`, offs[0]);
   const e = lim.edge_px || 2;
   for (let i = 0; i < n; i++) { const m = M[i]; if (m.l < e || m.t < e || m.r >= W - e || m.b >= H - e) { add("e", "가장자리", `그림 ${i + 1}이 칸 가장자리에 닿아요 (잘림 위험)`, i); break; } }
+  // 반투명 (l.281-286): see-through pixels inside the body; the check is skipped for contact "free" (l.284)
+  R.ghost = dec.frames.map(f => { const g = softMask(f.alpha, W, H); return g.ns / Math.max(g.ni, 1); });
+  const gi = R.ghost.indexOf(Math.max(...R.ghost));
+  if (R.ghost[gi] > lim.ghost_fraction && mode !== "free") add("e", "반투명", `그림 ${gi + 1}의 몸 안 ${num(R.ghost[gi] * 100)}%가 반투명이에요 (한계 ${num(lim.ghost_fraction * 100, 0)}%): 보간으로 생긴 겹친 그림이니 그 중간 그림을 다시 그려야 해요`, gi);
+  // 발 번짐: not in check_clip; the release's playback check does it (aimon_playback_check.py l.84-92 blurred_paws, margin from l.239): a drawing whose paws are
+  // more see-through than the clip's crisp drawings (25th percentile) by paw_blur_margin; it FAILS for the walk hub's loops (l.240-246), else warns.
+  // The release measures it at the pack's resolution (1x hides some of the smear), the studio at the judged 1x file.
+  R.paw = dec.frames.map(f => pawBlur(f.alpha, W, H));
+  const crisp = pct(R.paw, 25), blurry = R.paw.map((b, i) => b > crisp + lim.paw_blur_margin ? i : -1).filter(i => i >= 0);
+  if (blurry.length) add(spec && spec.loop && spec.from === "walk" && spec.to === "walk" ? "e" : "w", "발 번짐", `그림 ${blurry.slice(0, 6).map(i => i + 1).join(", ")}의 발 끝이 ${num(Math.max(...blurry.map(i => R.paw[i])) * 100)}%까지 반투명이에요 (깨끗한 그림은 ${num(crisp * 100)}%, 한계 +${num(lim.paw_blur_margin * 100, 0)}%p): 번진 발이니 다시 그리거나 그 중간 그림을 빼요`, blurry[0]);
+  // 색 이탈 + 기준 높이 (l.295-311): against the form's reference drawing; skipped for contact "free" (evolution glows on purpose, l.298)
+  if (ref && ref.height > 0 && mode !== "free") {
+    R.offp = dec.frames.map(f => { let off = 0; for (let k = 0; k < 4096; k++) if (!ref.pal[k]) off += f.bins[k]; return f.n200 ? off / f.n200 : 0; });
+    const oi = R.offp.indexOf(Math.max(...R.offp));
+    if (R.offp[oi] > lim.off_palette) add("e", "색 이탈", `그림 ${oi + 1}의 몸 ${num(R.offp[oi] * 100, 0)}%가 기준 그림에 없는 색이에요 (한계 ${num(lim.off_palette * 100, 0)}%): 색이 달라졌어요`, oi);
+    if (spec) for (const [end, k] of [["from", 0], ["to", n - 1]]) {
+      if (spec[end] !== "stand" || spec.mirror_end) continue;
+      const drift = Math.abs(M[k].height / s - ref.height) / ref.height;
+      if (drift > lim.height_drift) add("e", "기준 높이", `${end === "from" ? "첫" : "마지막"} 그림 높이가 기준 그림보다 ${num(drift * 100, 0)}% 달라요 (한계 ${num(lim.height_drift * 100, 0)}%): 크기가 틀려요`, k);
+    }
+  } else if (!ref && mode !== "free") add("i", "기준 그림 없음", "이 형태의 기준 그림을 읽지 못해서 색 이탈과 기준 높이는 건너뛰었어요");
+  // 잡티: studio-only check (not in the release check); not for contact "free" or evolve clips
+  if (mode !== "free" && !(spec && spec.category === "evolve")) {
+    R.specks = dec.frames.map(f => findSpecks(f.alpha, W, H));
+    const at = R.specks.map((l, i) => l.length ? i : -1).filter(i => i >= 0), tot = R.specks.reduce((a, l) => a + l.length, 0);
+    if (tot) add("w", "잡티", `그림 ${at.slice(0, 6).map(i => i + 1).join(", ")}에 떨어진 작은 조각 ${tot}개 (몸 넓이의 0.2%보다 작아요): 스튜디오에서만 보는 검사라 릴리스 검사에는 없어요`, at[0]);
+  }
   return R;
 }
 /* What reaches the screen: the shipped pack's timing for this clip (assets/species/<line>/pack/<form>.clips, lines
    "clip <id> <loop> <from> <to> <start> <count> <ms x count>"), where every drawing must sit on the 60 Hz grid
    (docs/ANIMATION.md 9.1; the release's playback check). The art clip above is the source the pack is built from. */
+const packPath = form => form && form.ref ? form.ref.replace(/\/art\/[^/]+\/[^/]+$/, "/pack/" + form.id + ".clips") : "";
 async function packTiming(R, form, clipId) {
-  const path = form && form.ref ? form.ref.replace(/\/art\/[^/]+\/[^/]+$/, "/pack/" + form.id + ".clips") : "";
+  const path = packPath(form);
   const f = path && S.files.get(path);
   if (!f) { R.warns.push({lvl: "i", id: "팩 없음", txt: "이 형태는 아직 팩이 없어요 (출시 전)"}); return; }
   let text = "";
@@ -858,6 +997,120 @@ async function packTiming(R, form, clipId) {
   R.pack = {n: ms.length, total, off, loop: line[2] === "1"};
   R.warns.push({lvl: off ? "w" : "i", id: "화면 재생 (팩)", txt: `${ms.length}장 · ${total} ms${R.pack.loop ? " · 반복" : ""} · 60Hz 격자 ${off ? off + "장 밖" : "통과"} (원본 ${R.n}장 ${R.total} ms)`});
 }
+/* ---- 전체 검사: every clip judged with analyze(), results cached by blob sha + CHECK_VER in localStorage ---- */
+let checkMem = null;
+function checkStore() {
+  if (!checkMem) { try { checkMem = new Map(Object.entries(JSON.parse(localStorage.getItem("aimon-studio-check") || "{}"))); } catch (e) { checkMem = new Map(); } }
+  return checkMem;
+}
+function checkSave() {
+  const m = checkStore(); while (m.size > 600) m.delete(m.keys().next().value);
+  try { localStorage.setItem("aimon-studio-check", JSON.stringify(Object.fromEntries(m))); } catch (e) { /* full: results are recomputed */ }
+}
+const strHash = s => { let x = 5381; for (let i = 0; i < s.length; i++) x = (x * 33 ^ s.charCodeAt(i)) >>> 0; return x.toString(36); };
+function summarize(R, dec) {
+  const ws = R.warns.filter(x => x.lvl !== "i"), es = ws.filter(x => x.lvl === "e"), wn = ws.filter(x => x.lvl === "w"), ids = [];
+  for (const x of [...es, ...wn]) if (!ids.includes(x.id)) ids.push(x.id);
+  return {n: R.n, ms: dec.frames.reduce((a, f) => a + f.ms, 0), e: es.length, w: wn.length, ids: ids.slice(0, 2), lines: [...es, ...wn].slice(0, 8).map(x => `${x.id}: ${x.txt}`.slice(0, 170)), pack: R.pack ? R.pack.off : -1};
+}
+async function judgeClip(form, clipId) {
+  const c = form.clips.get(clipId), fl = S.files.get(c.p1 || c.p4), spec = clipSpec(clipId), ref = await refInfo(form).catch(() => null);
+  const pk = S.files.get(packPath(form)), store = checkStore();
+  const key = `${fl.sha}|${CHECK_VER}|` + strHash(JSON.stringify([S.std.checks, S.std.cadence, spec, form.f.body_height, form.f.facing, form.f.canvas, form.f.pivot, ref && ref.sha, pk && pk.sha]));
+  const hit = store.get(key); if (hit) return hit;
+  const dec = await decodeClip(await getBuf(fl.sha, 1), true), R = analyze(dec, form, spec, ref); await packTiming(R, form, clipId);
+  const sm = summarize(R, dec); store.delete(key); store.set(key, sm); return sm;
+}
+function batchOrder(items, scope) {
+  const fails = items.filter(x => x.sm && x.sm.e);
+  return {
+    title: "검사 실패 클립 · " + scope, noteLabel: "메모 (무엇을 하고 싶은지)",
+    build: note => {
+      const head = `아이몬 스튜디오 · 검사 실패 클립 수정: ${scope} (${fails.length}개)\n\n`, tail = `Agent: fix the failing clips above in ${V_PATH} per docs/ANIMATION.md (art only from ChatGPT; never draw); rerun tools/aimon_anim_check.py and the playback checks; commit and push.`;
+      const memo = note ? `메모: ${note}\n\n` : "", budget = 3900 - head.length - tail.length - memo.length - 40; let body = "", used = 0;
+      for (const x of fails) {
+        const t = `- ${x.form.line.id}/${x.form.id}/${x.id} (오류 ${x.sm.e}, 경고 ${x.sm.w})\n` + x.sm.lines.slice(0, 4).map(l => "  " + l.slice(0, 140)).join("\n") + "\n";
+        if (body.length + t.length > budget) break; body += t; used++;
+      }
+      return head + body + (used < fails.length ? `… 외 ${fails.length - used}개\n` : "") + "\n" + memo + tail;
+    },
+  };
+}
+function batchView(root, form) {
+  const line = form.line, B = {alive: true, run: 0, only: false, all: false, items: [], done: 0, busy: false}, timer = {t: 0};
+  const bar = h("i"), prog = h("span", {class: "mu sm"}), sumEl = h("div", {class: "mu sm"}), wrap = h("div", {class: "btw"});
+  const orderB = h("button", {class: "btn sm", id: "batch-order", disabled: true, onclick: () => orderDialog(batchOrder(B.items, B.all ? line.id : `${line.id}/${form.id}`))}, icon("send"), "실패 클립 수정 지시");
+  const allB = h("button", {class: "btn sm", id: "batch-all", onclick: () => start(true)}, icon("layers"), "이 종 전체");
+  const onlyB = h("label", {class: "cb"}, h("input", {type: "checkbox", id: "batch-only", onchange: e => { B.only = e.target.checked; paint(); }}), "문제만");
+  const scope = h("span", {class: "mu sm", id: "batch-scope"});
+  const panel = h("div", {class: "panel", id: "batch"}, h("div", {class: "row"}, h("h3", null, "전체 검사"), scope, h("span", {class: "sp"}), onlyB, allB, orderB), h("div", {class: "bar"}, bar), prog, sumEl, wrap);
+  root.append(panel);
+  const idx = id => { const i = (S.std.clips || []).findIndex(c => c.id === id); return i < 0 ? 999 : i; };
+  const pend = x => !x.sm && !x.err;
+  const rank = x => x.err ? 1 : pend(x) ? 4 : x.sm.e ? 0 : x.sm.w ? 2 : 3;
+  function paint() {
+    if (!B.alive) return;
+    const total = B.items.length, ok = B.items.filter(x => x.sm && !x.sm.e && !x.sm.w).length, bad = B.items.filter(x => x.sm && x.sm.e).length, wn = B.items.filter(x => x.sm && !x.sm.e && x.sm.w).length;
+    bar.style.width = (total ? B.done / total * 100 : 0) + "%";
+    prog.textContent = B.busy ? `검사 중 ${B.done}/${total}` : `검사 끝 ${B.done}/${total}`;
+    sumEl.textContent = `통과 ${ok} · 오류 있음 ${bad} · 경고만 ${wn}${B.items.some(x => x.err) ? " · 읽지 못함 " + B.items.filter(x => x.err).length : ""}`;
+    orderB.disabled = !bad; allB.classList.toggle("on", B.all);
+    scope.textContent = B.all ? `${line.id} 전체 · ${total}개` : `${line.id}/${form.id} · ${total}개`;
+    const vis = B.items.filter(x => !B.only || x.err || (x.sm && (x.sm.e || x.sm.w)));
+    vis.sort((a, b) => rank(a) - rank(b) || (a.sm && b.sm ? b.sm.e - a.sm.e || b.sm.w - a.sm.w : 0) || a.order - b.order);
+    const th = (t, c) => h("th", {class: c || ""}, t), rows = vis.map(x => {
+      const sm = x.sm, href = `#/clip/${x.form.line.id}/${x.form.id}/${x.id}`;
+      const cell = (v, c) => h("td", {class: c || ""}, v);
+      return h("tr", {class: "r", tabindex: 0, "data-clip": x.id, onclick: ev => { if (!ev.target.closest("a")) go(href); }, onkeydown: ev => { if (ev.key === "Enter") go(href); }},
+        B.all ? cell(x.form.id) : null, cell(h("a", {href}, x.id)),
+        sm ? [cell(sm.n, "n"), cell(sm.ms, "n"), cell(sm.e || "-", "n" + (sm.e ? " e" : "")), cell(sm.w || "-", "n" + (sm.w ? " w" : "")), cell(sm.ids.join(", ") || "-"), cell(sm.pack < 0 ? "-" : sm.pack ? sm.pack + "장 밖" : "통과", sm.pack > 0 ? "w" : "")]
+          : [cell(x.err ? "읽지 못함" : h("span", {class: "spin"}), x.err ? "e" : ""), cell(""), cell(""), cell(""), cell(""), cell("")]);
+    });
+    wrap.textContent = "";
+    wrap.append(h("table", {class: "bt"}, h("thead", null, h("tr", null, B.all ? th("형태") : null, th("클립"), th("장", "n"), th("ms", "n"), th("오류", "n"), th("경고", "n"), th("주요 문제"), th("팩 60Hz"))), h("tbody", null, rows)));
+    if (!vis.length) wrap.append(h("div", {class: "empty"}, total ? "문제 있는 클립이 없어요" : "이 형태에는 클립이 없어요"));
+    panel.dataset.done = B.busy ? "0" : "1"; panel.dataset.rows = rows.length;
+  }
+  const later = () => { if (!timer.t) timer.t = setTimeout(() => { timer.t = 0; paint(); }, 150); };
+  async function start(all) {
+    const run = ++B.run; B.all = all; B.done = 0; B.busy = true; B.items = [];
+    for (const f of all ? line.forms.filter(x => x.has) : [form]) for (const id of [...f.clips.keys()].sort((a, b) => idx(a) - idx(b) || a.localeCompare(b))) B.items.push({form: f, id, sm: null, err: false, order: B.items.length});
+    let qi = 0; paint();
+    const worker = async () => {
+      while (B.alive && run === B.run) {
+        const it = B.items[qi++]; if (!it) return;
+        try { it.sm = await judgeClip(it.form, it.id); } catch (e) { console.warn(e); it.err = true; if (e && (e.kind === "auth" || e.kind === "rate")) { showError(e); qi = B.items.length; } }
+        if (run === B.run) B.done++; later(); await sleep(0);
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    if (B.alive && run === B.run) { B.busy = false; checkSave(); clearTimeout(timer.t); timer.t = 0; paint(); }
+  }
+  start(false);
+  return () => { B.alive = false; clearTimeout(timer.t); try { checkSave(); } catch (e) { /* ignore */ } };
+}
+/* seam between A's last drawing and B's first on one W x H grid (the pop a clip change shows); used by 비교 and 이어 재생 */
+function grabPx(bmp, ww, hh, W, H) {
+  const t = document.createElement("canvas"); t.width = W; t.height = H; const x = t.getContext("2d", {willReadFrequently: true}); x.imageSmoothingEnabled = false; x.drawImage(bmp, 0, 0, ww, hh, 0, 0, W, H);
+  return {t, d: x.getImageData(0, 0, W, H).data};
+}
+function seamNums(ad, bd, W, H, medA, s) {
+  const aa = new Uint8Array(W * H), ba = new Uint8Array(W * H); let u = 0, sum = 0;
+  for (let i = 0; i < W * H; i++) { const x = ad[i * 4 + 3], y = bd[i * 4 + 3]; aa[i] = x; ba[i] = y; if (x >= SOLID || y >= SOLID) { u++; sum += Math.abs(x - y); } }
+  const mA = measure(aa, W, H), mB = measure(ba, W, H), popPct = u ? sum / u / 255 * 100 : 0;
+  return {popPct, ratio: medA ? popPct / medA : null, medA, dH: mA && mB ? (mB.height - mA.height) / mA.height * 100 : 0, dC: mA && mB ? Math.hypot(mB.fx - mA.fx, mB.b - mA.b) / s : 0};
+}
+function seamLis(sn, body) {
+  const lim = S.std.checks || {};
+  return [h("li", null, h("b", {class: sn.ratio != null && sn.ratio > lim.pop_ratio ? "e" : "o"}, "팝"), h("span", null, `이음새 변화 ${num(sn.popPct)}%` + (sn.ratio != null ? ` · A의 중간 변화(${num(sn.medA)}%)의 ${num(sn.ratio)}배 (한계 ${lim.pop_ratio}배)` : ""))),
+    h("li", null, h("b", {class: sn.dC / body > lim.playback_seam_jump ? "e" : "o"}, "발 점프"), h("span", null, `${num(sn.dC)} px (한계 ${num(lim.playback_seam_jump * body)} px)`)),
+    h("li", null, h("b", {class: Math.abs(sn.dH) / 100 > lim.playback_seam_size ? "e" : "o"}, "크기 차"), h("span", null, `높이 ${num(sn.dH)}% (한계 ${num(lim.playback_seam_size * 100)}%)`))];
+}
+function download(blob, name) {
+  const u = URL.createObjectURL(blob), a = h("a", {href: u, download: name, style: {display: "none"}}); document.body.append(a); a.click();
+  setTimeout(() => { a.remove(); URL.revokeObjectURL(u); }, 4000);
+}
+const pngBlob = cv => new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error("png")), "image/png"));
 function chartSvg(o) {
   const W = 300, H = 112, pl = 34, pr = 6, pt = 8, pb = 14, v = o.vals, n = v.length;
   const extra = [...(o.lines || []).map(l => l.y), ...(o.band || [])];
@@ -877,7 +1130,7 @@ function selectEl(opts, val, on, label) {
   return s;
 }
 function viewClip(root, lineId, formId, clipId) {
-  const st = {alive: true, i: 0, playing: false, speed: 1, loop: true, mirror: false, onion: false, op: 0.4, zoom: "fit", bg: "checker", pivot: true, box: false, g60: true, ground: true};
+  const st = {alive: true, i: 0, playing: false, speed: 1, loop: true, mirror: false, onion: false, op: 0.4, zoom: "fit", bg: "checker", pivot: true, box: false, g60: true, ground: true, ov: "none", ruler: false};
   const lineSel = selectEl(S.lines.map(l => [l.id, ((l.sp || {}).name || {}).ko || l.id]), lineId || (S.lines[0] || {}).id, v => go(`#/clip/${v}/${(findLine(v).forms.find(f => f.has) || findLine(v).forms[0] || {}).id}`), "종");
   const curLine = findLine(lineSel.value);
   const formSel = selectEl((curLine ? curLine.forms : []).map(f => [f.id, `${f.stage} ${((f.f || {}).name || {}).ko || f.id}`]), formId || ((curLine || {forms: []}).forms.find(f => f.has) || {}).id, v => go(`#/clip/${lineSel.value}/${v}`), "형태");
@@ -887,14 +1140,22 @@ function viewClip(root, lineId, formId, clipId) {
   const head = h("div", {class: "panel row"}, h("span", {class: "mu"}, "분석"), lineSel, formSel, clipSel);
   root.append(head);
   const c = form && clipId ? form.clips.get(clipId) : null;
-  if (!clipId) { root.append(h("div", {class: "panel empty"}, "위에서 클립을 고르거나, 형태 페이지의 클립 그림을 눌러 주세요")); return null; }
+  if (!clipId) {
+    if (form) return batchView(root, form);
+    root.append(h("div", {class: "panel empty"}, "위에서 클립을 고르거나, 형태 페이지의 클립 그림을 눌러 주세요")); return null;
+  }
   if (!c) { root.append(h("div", {class: "panel"}, h("span", {class: "tag bad"}, "클립을 찾을 수 없어요: " + clipId))); return null; }
   const spec = clipSpec(clipId), body = h("div"), keys = ev => onKey(ev);
   root.append(body); body.append(h("div", {class: "empty"}, h("span", {class: "spin"}), " 그림을 읽는 중"));
-  let R = null, dec = null, raf = 0, charts = [], els = {}, tints = new Map();
-  const fl = S.files.get(clipPath(c));
+  let R = null, dec = null, decJ = null, refI = null, K = 1, KS = 1, raf = 0, vraf = 0, craf = 0, charts = [], els = {}, tints = new Map();
+  const ovMem = new Map(), rgbaMem = new Map(), rl = {a: null, b: null, drag: false, hover: null};
+  const fl = S.files.get(clipPath(c)), flJ = S.files.get(c.p1 || c.p4); // shown: @4x if there is one; judged: the 1x file the release check reads
   (async () => {
-    try { dec = await decodeSha(fl.sha); if (!st.alive) return; R = analyze(dec, form, spec); await packTiming(R, form, clipId); if (!st.alive) return; }
+    try {
+      refI = await refInfo(form).catch(() => null); decJ = await decodeSha(flJ.sha); dec = flJ.sha === fl.sha ? decJ : await decodeSha(fl.sha); if (!st.alive) return;
+      R = analyze(decJ, form, spec, refI); await packTiming(R, form, clipId); if (!st.alive) return;
+      K = dec.w / decJ.w; KS = dec.w / ((form.f.canvas || [dec.w])[0] || dec.w);
+    }
     catch (e) { console.warn(e); body.textContent = ""; body.append(h("div", {class: "panel"}, h("span", {class: "tag bad"}, "이 클립을 읽지 못했어요 (깨진 파일일 수 있어요)"))); return; }
     build();
   })();
@@ -908,29 +1169,81 @@ function viewClip(root, lineId, formId, clipId) {
     cx.clearRect(0, 0, dec.w, dec.h);
     if (st.onion) { cx.globalAlpha = st.op; if (i > 0) cx.drawImage(tint(i - 1, "#ff3b3b"), 0, 0); if (i < n - 1) cx.drawImage(tint(i + 1, "#2f7bff"), 0, 0); cx.globalAlpha = 1; }
     cx.drawImage(dec.frames[i].bmp, 0, 0);
-    const d = (cv.getBoundingClientRect().width || dec.w) / dec.w, lw = 1.5 / d, [px, py] = (form.f.pivot || [dec.w / R.s / 2, dec.h / R.s]).map(v => v * R.s);
-    cx.lineWidth = lw;
+    const d = (cv.getBoundingClientRect().width || dec.w) / dec.w, lw = 1.5 / d, [px, py] = (form.f.pivot || [dec.w / KS / 2, dec.h / KS]).map(v => v * KS);
+    cx.lineWidth = lw; overlay(d, lw);
     if (st.ground) { cx.strokeStyle = "#1fbf75"; cx.setLineDash([6 / d, 4 / d]); cx.beginPath(); cx.moveTo(0, py); cx.lineTo(dec.w, py); cx.stroke(); cx.setLineDash([]); }
     if (st.pivot) { cx.strokeStyle = "#ff3b3b"; cx.beginPath(); cx.moveTo(px - 8 / d, py); cx.lineTo(px + 8 / d, py); cx.moveTo(px, py - 8 / d); cx.lineTo(px, py + 8 / d); cx.stroke(); }
-    if (st.box && R.ok) { const m = R.M[i]; cx.strokeStyle = "#f2c230"; cx.strokeRect(m.l + .5, m.t + .5, m.width - 1, m.height - 1); }
+    if (st.box && R.ok) { const m = R.M[i]; cx.strokeStyle = "#f2c230"; cx.strokeRect((m.l + .5) * K, (m.t + .5) * K, (m.width - 1) * K, (m.height - 1) * K); }
+    if (rl.a && rl.b) { cx.strokeStyle = "#ffd400"; cx.lineWidth = 2 / d; cx.beginPath(); cx.moveTo(rl.a[0], rl.a[1]); cx.lineTo(rl.b[0], rl.b[1]); cx.stroke(); for (const p of [rl.a, rl.b]) { cx.beginPath(); cx.arc(p[0], p[1], 3 / d, 0, 7); cx.stroke(); } }
+  }
+  function frameRGBA(i) { // RGBA of a judged drawing (cached)
+    let D = rgbaMem.get(i); if (D) return D;
+    const t = document.createElement("canvas"); t.width = decJ.w; t.height = decJ.h; const x = t.getContext("2d", {willReadFrequently: true}); x.drawImage(decJ.frames[i].bmp, 0, 0);
+    D = x.getImageData(0, 0, decJ.w, decJ.h).data; rgbaMem.set(i, D); return D;
+  }
+  function ovLayer(kind, i) { // per-pixel overlay of a judged drawing as a canvas of the judged size (cached)
+    const key = kind + i; if (ovMem.has(key)) return ovMem.get(key);
+    const W = decJ.w, H = decJ.h, A = decJ.frames[i].alpha; let t = null;
+    if (kind === "diff" ? i > 0 : kind === "soft" || (kind === "offp" && R.offp)) {
+      t = document.createElement("canvas"); t.width = W; t.height = H; const x = t.getContext("2d"), im = x.createImageData(W, H), D = im.data;
+      const put = (p, r, g, b, a) => { D[p * 4] = r; D[p * 4 + 1] = g; D[p * 4 + 2] = b; D[p * 4 + 3] = a; };
+      if (kind === "diff") { const P = decJ.frames[i - 1].alpha; for (let p = 0; p < W * H; p++) if (A[p] >= SOLID || P[p] >= SOLID) { const v = Math.abs(A[p] - P[p]); if (v) put(p, 255, Math.round(220 * (1 - v / 255)), 40, Math.min(255, 70 + v * 0.8)); } }
+      else if (kind === "soft") { const g = softMask(A, W, H).soft; for (let p = 0; p < W * H; p++) if (g[p]) put(p, 255, 0, 220, 210); }
+      else { const C = frameRGBA(i); for (let p = 0; p < W * H; p++) if (A[p] >= 200 && !refI.pal[(C[p * 4] >> 4) * 256 + (C[p * 4 + 1] >> 4) * 16 + (C[p * 4 + 2] >> 4)]) put(p, 255, 210, 0, 235); }
+      x.putImageData(im, 0, 0);
+    }
+    ovMem.set(key, t); return t;
+  }
+  function overlay(d, lw) { // 보기: drawn into the canvas, so zoom and mirror apply
+    const k = st.ov, i = st.i; if (k === "none") return;
+    if (k === "path") {
+      const line = (xs, ys, col) => { cx2.strokeStyle = col; cx2.lineWidth = lw; cx2.beginPath(); xs.forEach((x, j) => j ? cx2.lineTo(x * KS, ys[j] * KS) : cx2.moveTo(x * KS, ys[j] * KS)); cx2.stroke(); cx2.fillStyle = col; xs.forEach((x, j) => { cx2.beginPath(); cx2.arc(x * KS, ys[j] * KS, (j === i ? 5 : 1.6) / d, 0, 7); cx2.fill(); }); };
+      const cx2 = els.cx; line(R.fx, R.foot, "#1fd17d"); line(R.cx, R.cy, "#b07cf0"); return;
+    }
+    if (k === "speck") { els.cx.strokeStyle = "#ff3bd0"; els.cx.lineWidth = 2 / d; for (const s of (R.specks || [])[i] || []) { els.cx.beginPath(); els.cx.arc(s.x * K, s.y * K, 6 / d, 0, 7); els.cx.stroke(); } return; }
+    const L = ovLayer(k, i); if (L) { els.cx.imageSmoothingEnabled = false; els.cx.drawImage(L, 0, 0, dec.w, dec.h); }
+  }
+  function caption() {
+    const i = st.i, lim = S.std.checks || {}; let t = "";
+    if (st.ov === "diff") t = i ? `이전 그림과 달라진 곳 (붉을수록 큼) · 변화 ${num(R.chg[i])}%` : "첫 그림은 비교할 이전 그림이 없어요";
+    else if (st.ov === "soft") t = `몸 안의 반투명 픽셀 (분홍) · ${num(R.ghost[i] * 100)}% (한계 ${num(lim.ghost_fraction * 100, 0)}%)`;
+    else if (st.ov === "offp") t = R.offp ? `기준 그림에 없는 색 (노랑) · ${num(R.offp[i] * 100)}% (한계 ${num(lim.off_palette * 100, 0)}%)` : "이 클립은 색 이탈을 재지 않아요 (기준 그림이 없거나 진화 클립)";
+    else if (st.ov === "path") t = "초록 = 발 접점의 길 · 보라 = 몸 중심의 길 · 큰 점 = 지금 그림";
+    else if (st.ov === "speck") t = R.specks ? `잡티 ${R.specks[i].length}개 (동그라미) · 전체 ${R.specks.reduce((a, l) => a + l.length, 0)}개` : "이 클립은 잡티를 재지 않아요 (진화 · 자유 접점)";
+    els.ovc.textContent = t;
+  }
+  function rulerRead(ev, end) { // 자 · 픽셀: pointer -> canvas px -> 1x px
+    const cv = els.cv, r = cv.getBoundingClientRect(); let x = (ev.clientX - r.left) / (r.width || 1) * cv.width; const y = (ev.clientY - r.top) / (r.height || 1) * cv.height;
+    if (st.mirror) x = cv.width - x;
+    if (end) return [x, y];
+    const j = Math.floor(x / K), k = Math.floor(y / K); if (j < 0 || k < 0 || j >= decJ.w || k >= decJ.h) { els.rd.textContent = ""; return [x, y]; }
+    const D = frameRGBA(st.i), p = (k * decJ.w + j) * 4, c = [D[p], D[p + 1], D[p + 2], D[p + 3]];
+    els.rd.textContent = `x ${Math.floor(x / KS)} · y ${Math.floor(y / KS)} (1x px) · RGBA ${c.join(", ")} · #${c.slice(0, 3).map(v => v.toString(16).padStart(2, "0")).join("")}`; return [x, y];
+  }
+  function rulerOn(ev) {
+    if (!st.ruler || !dec) return;
+    const p = rulerRead(ev, false);
+    if (rl.drag) { rl.b = p; const dx = (rl.b[0] - rl.a[0]) / KS, dy = (rl.b[1] - rl.a[1]) / KS, len = Math.hypot(dx, dy); els.rd.textContent = `길이 ${num(len)} px (1x) · 몸 높이의 ${num(len / R.body * 100)}% · 가로 ${num(Math.abs(dx))} · 세로 ${num(Math.abs(dy))}`; draw(); }
   }
   function sizeCanvas() {
-    const cv = els.cv, w1 = dec.w / R.s;
+    const cv = els.cv, w1 = dec.w / KS;
     cv.style.width = st.zoom === "fit" ? "min(100%, 68vh)" : w1 * st.zoom + "px";
     cv.style.transform = st.mirror ? "scaleX(-1)" : "";
-    els.stage.className = "stage bg-" + st.bg;
+    els.stage.className = "stage bg-" + st.bg + (st.ruler ? " ruler" : "");
   }
   function setFrame(i, keep) {
     st.i = Math.max(0, Math.min(dec.frames.length - 1, i)); if (!keep) { /* manual */ }
     els.tl.querySelectorAll(".f").forEach((f, k) => f.classList.toggle("cur", k === st.i));
     for (const ch of charts) { const x = ch.X(st.i); const mk = ch.el.querySelector(".mk"); if (mk) { mk.setAttribute("x1", x); mk.setAttribute("x2", x); } }
-    els.pos.textContent = `${st.i + 1} / ${dec.frames.length}`; info(); draw();
+    els.pos.textContent = `${st.i + 1} / ${dec.frames.length}`; info(); draw(); caption();
+    els.strip.querySelectorAll(".th").forEach((t, k) => { t.classList.toggle("cur", k === st.i); if (k === st.i) { const s = els.strip, l = t.offsetLeft - s.offsetLeft; if (l < s.scrollLeft || l + t.offsetWidth > s.scrollLeft + s.clientWidth) s.scrollLeft = Math.max(0, l - (s.clientWidth - t.offsetWidth) / 2); } });
   }
   function info() {
     const i = st.i, m = R.M[i], fr = els.fr; fr.textContent = ""; if (!R.ok) return;
     const c = (k, v) => h("div", null, h("span", null, k), v), s = R.s, b = R.body;
     fr.append(c("시간", `${R.ms[i]} ms${R.holds[i] ? " (홀드)" : ""}${R.off[i] ? " · 격자 밖" : ""}`), c("높이", `${num(m.height / s)} px · ${num(R.hp[i])}%`), c("너비", `${num(m.width / s)} px · ${num(R.wp[i])}%`),
-      c("발 접점", `y ${num(m.b / s)} · x ${num(m.fmin / s)}-${num(m.fmax / s)}`), c("몸 중심", `${num(R.cx[i])}, ${num(R.cy[i])}`), c("이전과 변화", i ? num(R.chg[i]) + "%" : "-"), c("크기 편차", num(R.drift[i]) + "%"), c("넓이", Math.round(m.area / s / s) + " px²"));
+      c("발 접점", `y ${num(m.b / s)} · x ${num(m.fmin / s)}-${num(m.fmax / s)}`), c("몸 중심", `${num(R.cx[i])}, ${num(R.cy[i])}`), c("이전과 변화", i ? num(R.chg[i]) + "%" : "-"), c("크기 편차", num(R.drift[i]) + "%"), c("넓이", Math.round(m.area / s / s) + " px²"),
+      c("반투명", num(R.ghost[i] * 100) + "%"), c("색 이탈", R.offp ? num(R.offp[i] * 100) + "%" : "-"), c("발 번짐", num(R.paw[i] * 100) + "%"));
   }
   function tick(ts) {
     if (!st.alive || !st.playing) return;
@@ -969,7 +1282,11 @@ function viewClip(root, lineId, formId, clipId) {
     body.textContent = "";
     const cv = h("canvas", {width: dec.w, height: dec.h, "aria-label": clipId + " 재생 화면"});
     cv.dataset.frames = dec.frames.length; cv.dataset.ms = R.total;
-    els = {cv, cx: cv.getContext("2d"), stage: h("div", {class: "stage"}, cv), pos: h("span", {class: "mu sm"}), tl: h("div", {class: "tl"}), fr: h("div", {class: "fr"})};
+    cv.dataset.ghost = Math.max(...R.ghost); cv.dataset.paw = Math.max(...R.paw); if (R.offp) cv.dataset.offp = Math.max(...R.offp);
+    els = {cv, cx: cv.getContext("2d"), stage: h("div", {class: "stage"}, cv), pos: h("span", {class: "mu sm"}), tl: h("div", {class: "tl"}), fr: h("div", {class: "fr"}), ovc: h("div", {class: "mu sm", id: "ovc"}), rd: h("div", {class: "sm", id: "rd", style: {minHeight: "18px"}}), strip: h("div", {class: "strip", id: "strip", "aria-label": "그림 띠"})};
+    cv.addEventListener("pointerdown", ev => { if (!st.ruler) return; ev.preventDefault(); try { cv.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ } rl.a = rl.b = rulerRead(ev, true); rl.drag = true; draw(); });
+    cv.addEventListener("pointermove", rulerOn);
+    for (const t of ["pointerup", "pointercancel"]) cv.addEventListener(t, () => { rl.drag = false; });
     els.play = h("button", {class: "btn", onclick: () => play(!st.playing)});
     const sp = selectEl([0.1, 0.25, 0.5, 1, 1.5, 2].map(v => [v, v + "x"]), "1", v => { st.speed = +v; }, "속도"); els.speed = sp;
     els.onion = toggle("어니언", "onion", draw), els.mirror = toggle("좌우 반전", "mirror", sizeCanvas);
@@ -982,9 +1299,16 @@ function viewClip(root, lineId, formId, clipId) {
       h("label", null, "확대", selectEl([["fit", "맞춤"], [1, "1x"], [2, "2x"], [4, "4x"]], "fit", v => { st.zoom = v === "fit" ? v : +v; sizeCanvas(); draw(); }, "확대")),
       h("label", null, "배경", selectEl([["checker", "체크"], ["dark", "어둡게"], ["light", "밝게"], ["green", "초록"]], "checker", v => { st.bg = v; sizeCanvas(); }, "배경")),
       h("span", {class: "sep"}), toggle("피벗", "pivot", draw), toggle("바닥선", "ground", draw), toggle("몸 박스", "box", draw), toggle("60Hz 격자", "g60", () => { els.g60.style.display = st.g60 ? "" : "none"; }));
+    const ctl3 = h("div", {class: "ctl"}, h("label", null, "보기", selectEl([["none", "없음"], ["diff", "차이"], ["soft", "반투명"], ["offp", "색 이탈"], ["path", "궤적"], ["speck", "잡티"]], st.ov, v => { st.ov = v; draw(); caption(); }, "보기")),
+      h("span", {class: "sep"}), els.ruler = toggle("자 · 픽셀", "ruler", () => { rl.a = rl.b = null; rl.drag = false; els.rd.textContent = st.ruler ? "그림 위에 올리면 좌표와 색, 끌면 길이를 재요" : ""; sizeCanvas(); draw(); }));
+    const expo = h("div", {class: "ctl"}, h("span", {class: "mu sm"}, "내보내기"),
+      h("button", {class: "btn sm", id: "x-png", onclick: () => exportPng(false)}, "그림 PNG"), h("button", {class: "btn sm", id: "x-sheet", onclick: () => exportPng(true)}, "시트 PNG"),
+      h("button", {class: "btn sm", id: "x-csv", onclick: () => download(new Blob([csvText()], {type: "text/csv"}), `${formId}-${clipId}.csv`)}, "측정 CSV"),
+      h("button", {class: "btn sm", id: "x-copy", onclick: () => Promise.resolve().then(() => copyText(csvText())).then(() => toast("측정값을 복사했어요"), () => toast("복사하지 못했어요"))}, icon("copy"), "CSV 복사"));
+    buildStrip();
     const left = h("div", {class: "panel"}, h("div", {class: "row"}, h("h2", null, clipId), spec ? h("span", {class: "tag"}, `${CATS[spec.category]} · ${spec.contact}${spec.loop ? " · 반복" : ""}`) : h("span", {class: "tag ac"}, "기준 밖"),
-      h("span", {class: "mu sm"}, `${dec.w}×${dec.h}px${c.p4 ? " (@4x)" : ""} · ${dec.frames.length}장 · ${R.total} ms`), h("span", {class: "sp"}),
-      h("button", {class: "btn sm", onclick: () => orderDialog(clipOrder(form, clipId, false, R))}, icon("send"), "작업 지시")), els.stage, ctl, ctl2);
+      h("span", {class: "mu sm"}, `${dec.w}×${dec.h}px${c.p4 ? " (@4x)" : ""} · ${dec.frames.length}장 · ${R.total} ms${c.p1 && c.p4 ? " · 판정은 1x" : ""}`), h("span", {class: "sp"}),
+      h("button", {class: "btn sm", onclick: () => orderDialog(clipOrder(form, clipId, false, R))}, icon("send"), "작업 지시")), els.stage, els.ovc, els.rd, ctl, ctl2, ctl3, els.strip, expo);
     // timeline
     els.g60 = h("div", {class: "grid60"}); els.g60.style.setProperty("--g60", `${1000 / 60 / R.total * 100}%`);
     dec.frames.forEach((f, k) => {
@@ -1005,6 +1329,9 @@ function viewClip(root, lineId, formId, clipId) {
         {title: "몸 중심 x (px)", vals: R.cx, c: "#a06be0"}, {title: "몸 중심 y (px)", vals: R.cy, c: "#a06be0"},
         {title: "발 y (px)", vals: R.foot, c: "#1fa36a", lines: pv[1] ? [{y: pv[1], t: "피벗", c: "#1fbf75"}] : []},
         {title: "발 x (px)", vals: R.fx, c: "#1fa36a", band: mode === "planted" ? [R.fx[0] - lim.pivot_total * body_, R.fx[0] + lim.pivot_total * body_] : null, bad: R.warns.filter(w => w.id === "발 미끄러짐").map(w => w.i).filter(i => i != null)},
+        {title: "반투명 (몸 안 %)", vals: R.ghost.map(g => g * 100), c: "#c04fd9", lines: [{y: lim.ghost_fraction * 100, t: `한계 ${num(lim.ghost_fraction * 100, 0)}%`}], bad: R.warns.filter(w => w.id === "반투명").map(w => w.i), d: 1},
+        ...(R.offp ? [{title: "색 이탈 (몸 %)", vals: R.offp.map(g => g * 100), c: "#d9a02f", lines: [{y: lim.off_palette * 100, t: `한계 ${num(lim.off_palette * 100, 0)}%`}], bad: R.warns.filter(w => w.id === "색 이탈").map(w => w.i), d: 1}] : []),
+        {title: "발 번짐 (발 끝 반투명 %)", vals: R.paw.map(g => g * 100), c: "#2f9fb8", bad: R.warns.filter(w => w.id === "발 번짐").map(w => w.i), d: 1},
         {title: "이전 그림과 변화 (%)", vals: R.chg, c: "#e08a2b", lines: R.med ? [{y: R.med * lim.pop_ratio, t: `팝 한계 ${num(R.med * lim.pop_ratio)}%`}, ...(spec && spec.loop && R.n > 2 ? [{y: R.seam, t: "루프 이음새", c: "#a06be0"}] : [])] : [], bad: R.pops.map((p, i) => p ? i : -1).filter(i => i >= 0), d: 1},
       ];
       const grid = h("div", {class: "charts"});
@@ -1018,7 +1345,7 @@ function viewClip(root, lineId, formId, clipId) {
         h("details", null, h("summary", null, "측정 방법"), h("div", {class: "sm mu"}, "tools/aimon_anim_check.py 와 같은 방식이에요. 몸 = 알파 ≥ 100인 픽셀. 높이·너비 = 몸의 위·아래·좌·우 끝, 발 접점 = 가장 아래 줄에서 몸 높이의 1/12(최소 3px) 띠 안의 픽셀 (x는 중앙값, 앞발은 방향에 맞는 끝), 몸 중심 = 몸 픽셀의 평균. 변화 = 두 그림의 알파 차이를 두 몸의 합집합 위에서 평균낸 값 (팝 = 변화 ÷ 클립 중간값 > ", String((S.std.checks || {}).pop_ratio), "). 길이는 형태의 캔버스 폭으로 1x 픽셀로 환산하고 %는 형태의 body_height 기준이에요. 격자 = 60Hz(16.67 ms)의 배수에서 ±1 ms. 한계값은 assets/species/clips.json 의 checks.")),
         ));
     }
-    body.append(compareBox());
+    body.append(compareBox(), versionBox(), chainBox());
     sizeCanvas(); playBtn(); setFrame(0); play(true);
   }
   function compareBox() {
@@ -1033,40 +1360,155 @@ function viewClip(root, lineId, formId, clipId) {
     async function runCmp() {
       out.textContent = ""; out.append(h("span", {class: "spin"}));
       try {
-        const F = findForm(bl.value, bf.value), cc = F.clips.get(bc.value), B = await decodeSha(clipFile(cc).sha), W = dec.w, H = dec.h;
-        const grab = (bmp, ww, hh) => { const t = document.createElement("canvas"); t.width = W; t.height = H; const x = t.getContext("2d", {willReadFrequently: true}); x.imageSmoothingEnabled = false; x.drawImage(bmp, 0, 0, ww, hh, 0, 0, W, H); return {t, d: x.getImageData(0, 0, W, H).data}; };
-        const a = grab(dec.frames[dec.frames.length - 1].bmp, dec.w, dec.h), b = grab(B.frames[0].bmp, B.w, B.h);
+        const F = findForm(bl.value, bf.value), cc = F.clips.get(bc.value), B = await decodeSha(clipFile(cc).sha), W = decJ.w, H = decJ.h;
+        const a = grabPx(decJ.frames[decJ.frames.length - 1].bmp, decJ.w, decJ.h, W, H), b = grabPx(B.frames[0].bmp, B.w, B.h, W, H);
         const hm = document.createElement("canvas"); hm.width = W; hm.height = H; const hx = hm.getContext("2d"), im = hx.createImageData(W, H);
-        let u = 0, sum = 0;
         for (let i = 0; i < W * H; i++) {
-          const k = i * 4, aa = a.d[k + 3], ba = b.d[k + 3], uni = aa >= SOLID || ba >= SOLID;
+          const k = i * 4, aa = a.d[k + 3], ba = b.d[k + 3];
           const dc = Math.max(Math.abs(a.d[k] - b.d[k]), Math.abs(a.d[k + 1] - b.d[k + 1]), Math.abs(a.d[k + 2] - b.d[k + 2])) * Math.min(aa, ba) / 255, dd = Math.max(Math.abs(aa - ba), dc);
-          if (uni) { u++; sum += Math.abs(aa - ba); }
           im.data[k] = 255; im.data[k + 1] = 70; im.data[k + 2] = 40; im.data[k + 3] = Math.min(255, dd * 1.3);
         }
         hx.putImageData(im, 0, 0);
-        const popPct = u ? sum / u / 255 * 100 : 0, mA = R.M[R.n - 1], sB = B.w / ((F.f.canvas || [B.w])[0] || B.w);
-        const mB = measure(Array.from(b.d.filter((_, k) => k % 4 === 3)), W, H);
-        const body_ = R.body, ratio = R.med ? popPct / R.med : null, lim = S.std.checks || {};
-        const dH = mB ? (mB.height - mA.height) / mA.height * 100 : 0, dC = mB ? Math.hypot(mB.fx - mA.fx, mB.b - mA.b) / R.s : 0;
+        const sn = seamNums(a.d, b.d, W, H, R.med, R.s), popPct = sn.popPct, dH = sn.dH, dC = sn.dC;
         out.textContent = "";
         const cvs = [["A 마지막 그림", a.t], ["B 첫 그림", b.t]].map(([t, c]) => { const cc2 = document.createElement("canvas"); cc2.width = W; cc2.height = H; cc2.getContext("2d").drawImage(c, 0, 0); cc2.className = "bg-" + st.bg; return h("div", null, h("div", {class: "sm mu"}, t), cc2); });
         const over = document.createElement("canvas"); over.width = W; over.height = H; const ox = over.getContext("2d");
         ox.globalAlpha = 0.5; ox.drawImage(tint2(a.t, "#ff3b3b"), 0, 0); ox.drawImage(tint2(b.t, "#2f7bff"), 0, 0); ox.globalAlpha = 1;
         const hm2 = document.createElement("canvas"); hm2.width = W; hm2.height = H; const h2 = hm2.getContext("2d"); h2.fillStyle = "#222"; h2.fillRect(0, 0, W, H); h2.globalAlpha = .35; h2.drawImage(a.t, 0, 0); h2.globalAlpha = 1; h2.drawImage(hm, 0, 0);
         out.append(h("div", {class: "cmp"}, cvs, h("div", null, h("div", {class: "sm mu"}, "차이 (붉을수록 다름)"), hm2), h("div", null, h("div", {class: "sm mu"}, "겹침 (빨강 A / 파랑 B)"), over)),
-          h("ul", {class: "wl", style: {marginTop: "8px"}},
-            h("li", null, h("b", {class: ratio != null && ratio > lim.pop_ratio ? "e" : "o"}, "팝"), h("span", null, `이음새 변화 ${num(popPct)}%` + (ratio != null ? ` · A의 중간 변화(${num(R.med)}%)의 ${num(ratio)}배 (한계 ${lim.pop_ratio}배)` : ""))),
-            h("li", null, h("b", {class: dC / body_ > lim.playback_seam_jump ? "e" : "o"}, "발 점프"), h("span", null, `${num(dC)} px (한계 ${num(lim.playback_seam_jump * body_)} px)`)),
-            h("li", null, h("b", {class: Math.abs(dH) / 100 > lim.playback_seam_size ? "e" : "o"}, "크기 차"), h("span", null, `높이 ${num(dH)}% (한계 ${num(lim.playback_seam_size * 100)}%)`))),
+          h("ul", {class: "wl", style: {marginTop: "8px"}}, seamLis(sn, R.body)),
           h("button", {class: "btn sm", onclick: () => orderDialog(clipOrder(form, clipId, false, R, `이음새: ${clipId} → ${bc.value} (${bl.value}/${bf.value}) 변화 ${num(popPct)}%, 발 점프 ${num(dC)} px, 크기 차 ${num(dH)}%`))}, icon("send"), "이음새 수정 지시"));
       } catch (e) { console.warn(e); out.textContent = ""; out.append(h("span", {class: "tag bad"}, "비교하지 못했어요")); }
     }
     return box;
   }
+  function buildStrip() { // 그림 띠: one thumbnail per drawing, scrolls inside its own box
+    const cw = 54, chh = Math.max(1, Math.round(cw * dec.h / dec.w));
+    dec.frames.forEach((f, k) => {
+      const t = document.createElement("canvas"); t.width = cw; t.height = chh; const x = t.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(f.bmp, 0, 0, dec.w, dec.h, 0, 0, cw, chh);
+      els.strip.append(h("button", {class: "th", type: "button", title: `${k + 1}번 · ${f.ms} ms${R.holds[k] ? " · 홀드" : ""}${R.pops[k] ? " · 팝" : ""}`, "aria-label": `${k + 1}번 그림`, onclick: () => { play(false); setFrame(k); }},
+        t, h("span", null, h("b", null, k + 1), R.holds[k] ? h("b", {class: "h", title: "홀드"}, " H") : null, R.pops[k] ? h("b", {class: "p", title: "팝"}, " !") : null), h("span", null, f.ms + " ms")));
+    });
+  }
+  async function exportPng(sheet) {
+    try {
+      const n = dec.frames.length, cols = sheet ? Math.min(8, n) : 1, rows = sheet ? Math.ceil(n / cols) : 1, sc = sheet ? Math.min(1, 4096 / (cols * dec.w)) : 1, cw = Math.round(dec.w * sc), chh = Math.round(dec.h * sc);
+      const t = document.createElement("canvas"); t.width = cols * cw; t.height = rows * chh; const x = t.getContext("2d"); x.imageSmoothingEnabled = sc < 1;
+      if (sheet) dec.frames.forEach((f, k) => x.drawImage(f.bmp, (k % cols) * cw, Math.floor(k / cols) * chh, cw, chh)); else x.drawImage(dec.frames[st.i].bmp, 0, 0);
+      download(await pngBlob(t), sheet ? `${formId}-${clipId}-sheet.png` : `${formId}-${clipId}-${st.i + 1}.png`);
+    } catch (e) { console.warn(e); toast("내보내지 못했어요"); }
+  }
+  function csvText() { // measured values per drawing in 1x px (the judged file)
+    const s = R.s, f = v => Math.round(v * 100) / 100, rows = [["drawing", "ms", "height", "width", "cx", "cy", "foot_x", "foot_y", "change_pct", "ghost_pct", "off_palette_pct", "paw_blur_pct"]];
+    R.M.forEach((m, i) => rows.push([i + 1, R.ms[i], f(m.height / s), f(m.width / s), f(R.cx[i]), f(R.cy[i]), f(R.fx[i]), f(R.foot[i]), i ? f(R.chg[i]) : "", f(R.ghost[i] * 100), R.offp ? f(R.offp[i] * 100) : "", f(R.paw[i] * 100)]));
+    return rows.map(r => r.join(",")).join("\n") + "\n";
+  }
+  function frameAt(frames, t) { // the drawing shown at time t of a looping clip
+    const tot = frames.reduce((a, f) => a + f.ms, 0) || 1; t = ((t % tot) + tot) % tot;
+    for (let k = 0; k < frames.length; k++) { if (t < frames[k].ms) return k; t -= frames[k].ms; }
+    return frames.length - 1;
+  }
+  const anaMem = new Map();
+  function analyzed(id) { // decode + analyze another clip of this form (judged file)
+    let p = anaMem.get(id);
+    if (!p) { p = (async () => { const f = S.files.get(form.clips.get(id).p1 || form.clips.get(id).p4), d = await decodeSha(f.sha); return {id, dec: d, R: analyze(d, form, clipSpec(id), refI)}; })(); anaMem.set(id, p); p.catch(() => anaMem.delete(id)); }
+    return p;
+  }
+  /* 이전 버전 비교: the judged file at an older commit, next to now on one clock */
+  let vgen = 0;
+  function versionBox() {
+    const path = c.p1 || c.p4, box = h("div", {class: "panel", id: "ver"}), list = h("div"), out = h("div");
+    box.append(h("h3", null, "이전 버전 비교"), h("div", {class: "mu sm"}, `${baseOf(path)}의 커밋 기록에서 고르면 지금 버전과 나란히 보여줘요`), list, out);
+    list.append(h("span", {class: "spin"}));
+    const cnt = (X, l) => X.warns.filter(w => w.lvl === l && !/팩/.test(w.id)).length, mx = a => a ? Math.max(...a) * 100 : null;
+    const fmt = (v, d) => v == null || isNaN(v) ? "-" : num(v, d);
+    function show(cm, sha, od, Ro) {
+      const gen = ++vgen; cancelAnimationFrame(vraf); out.textContent = "";
+      const cvO = h("canvas", {width: od.w, height: od.h, id: "ver-old", class: "bg-" + st.bg, "aria-label": "이전 버전"}), cvN = h("canvas", {width: decJ.w, height: decJ.h, id: "ver-now", class: "bg-" + st.bg, "aria-label": "지금 버전"});
+      const rows = [["장", Ro.n, R.n, 0, 0], ["ms", Ro.total, R.total, 0, 0], ["오류", cnt(Ro, "e"), cnt(R, "e"), 0, 1], ["경고", cnt(Ro, "w"), cnt(R, "w"), 0, 1], ["중간 변화", Ro.med, R.med, 2, 0], ["루프 이음새", Ro.seam, R.seam, 2, 1], ["최대 반투명", mx(Ro.ghost), mx(R.ghost), 1, 1], ["최대 색 이탈", mx(Ro.offp), mx(R.offp), 1, 1]];
+      const tr = rows.map(([k, a, b, d, lower]) => { const dv = a == null || b == null ? null : b - a, cls = dv && lower ? (dv < 0 ? "o" : "e") : ""; return h("tr", null, h("td", null, k), h("td", {class: "n"}, fmt(a, d)), h("td", {class: "n"}, fmt(b, d)), h("td", {class: "n " + cls}, dv == null ? "-" : (dv > 0 ? "+" : "") + num(dv, d))); });
+      out.append(h("div", {class: "pair", style: {marginTop: "8px"}}, h("div", null, h("div", {class: "sm mu"}, `이전 · ${cm.sha.slice(0, 7)} · ${ago((cm.commit.committer || cm.commit.author).date)}`), cvO), h("div", null, h("div", {class: "sm mu"}, "지금"), cvN)),
+        sha === flJ.sha ? h("div", {class: "sm mu"}, "이 커밋의 파일은 지금과 같아요") : "",
+        h("div", {class: "btw", style: {marginTop: "8px"}}, h("table", {class: "bt", id: "ver-table"}, h("thead", null, h("tr", null, h("th", null, "항목"), h("th", {class: "n"}, "이전"), h("th", {class: "n"}, "지금"), h("th", {class: "n"}, "Δ"))), h("tbody", null, tr))));
+      const t0 = {v: 0}, tick = ts => {
+        if (!st.alive || gen !== vgen) return;
+        if (!t0.v) t0.v = ts; const t = ts - t0.v;
+        for (const [cv, d] of [[cvO, od], [cvN, decJ]]) { const x = cv.getContext("2d"); x.clearRect(0, 0, cv.width, cv.height); x.drawImage(d.frames[frameAt(d.frames, t)].bmp, 0, 0); }
+        vraf = requestAnimationFrame(tick);
+      };
+      vraf = requestAnimationFrame(tick);
+    }
+    async function pick(cm, b) {
+      list.querySelectorAll(".btn").forEach(x => x.classList.toggle("on", x === b));
+      out.textContent = ""; out.append(h("span", {class: "spin"}));
+      try {
+        const r = await gh(repoPath("/contents/" + path.split("/").map(encodeURIComponent).join("/") + "?ref=" + cm.sha));
+        if (!r || !r.sha) throw new Error("no sha");
+        const od = await decodeSha(r.sha), Ro = analyze(od, form, spec, refI); if (!st.alive) return;
+        show(cm, r.sha, od, Ro);
+      } catch (e) {
+        console.warn(e); if (!st.alive) return; out.textContent = "";
+        out.append(h("span", {class: "tag bad"}, e && e.kind === "404" ? "그 커밋에는 이 파일이 없어요" : "이전 버전을 불러오지 못했어요"));
+        if (e && (e.kind === "auth" || e.kind === "rate")) showError(e);
+      }
+    }
+    (async () => {
+      try {
+        const cs = await gh(repoPath(`/commits?path=${encodeURIComponent(path)}&per_page=10`)); if (!st.alive) return; list.textContent = "";
+        if (cs.length < 2) { list.append(h("span", {class: "tag", id: "ver-none"}, "이전 버전 없음")); return; }
+        cs.forEach((cm, k) => { const b = h("button", {class: "btn sm", type: "button", disabled: k === 0, onclick: () => pick(cm, b)}, k ? cm.sha.slice(0, 7) : "지금"); list.append(h("div", {class: "vr"}, b, h("span", {class: "mu sm"}, ago((cm.commit.committer || cm.commit.author).date)), h("span", {class: "m sm", title: cm.commit.message}, cm.commit.message.split("\n")[0]))); });
+      } catch (e) { if (!st.alive) return; list.textContent = ""; list.append(h("span", {class: "tag bad"}, "기록을 불러오지 못했어요")); if (e && (e.kind === "auth" || e.kind === "rate")) showError(e); }
+    })();
+    return box;
+  }
+  /* 이어 재생: 2-4 clips of this form chained on one canvas at their true timing; the seam numbers are the same as 비교 */
+  function chainBox() {
+    const ch = {on: false, last: 0, t: 0, total: 1, seq: [], starts: [], names: [], seen: [], loop: true}, ids = clipOpts.map(o => o[0]);
+    anaMem.set(clipId, Promise.resolve({id: clipId, dec: decJ, R}));
+    const sels = [0, 1, 2, 3].map(k => selectEl([["", "(없음)"], ...clipOpts], k === 0 ? clipId : k === 1 ? ids[(ids.indexOf(clipId) + 1) % ids.length] : "", () => {}, `이어 재생 ${k + 1}번째 클립`));
+    const cvc = h("canvas", {class: "chainc bg-" + st.bg, id: "chain-cv", width: decJ.w, height: decJ.h, "aria-label": "이어 재생 화면"}), lab = h("div", {class: "mu sm", id: "chain-lab"}), out = h("div");
+    const btn = h("button", {class: "btn pri sm", id: "chain-play", onclick: () => ch.on ? stop() : run()});
+    const setBtn = () => { btn.textContent = ""; btn.append(icon(ch.on ? "pause" : "play"), ch.on ? "정지" : "이어 재생"); };
+    function stop() { ch.on = false; cancelAnimationFrame(craf); setBtn(); }
+    function tick(ts) {
+      if (!st.alive || !ch.on) return;
+      if (!ch.last) ch.last = ts; ch.t += ts - ch.last; ch.last = ts;
+      if (ch.t >= ch.total) { if (ch.loop) ch.t %= ch.total; else { ch.t = ch.total - 1; ch.on = false; } }
+      let k = ch.seq.length - 1; while (k > 0 && ch.starts[k] > ch.t) k--;
+      const f = ch.seq[k], x = cvc.getContext("2d"), nm = ch.names[f.ci];
+      x.clearRect(0, 0, cvc.width, cvc.height); x.imageSmoothingEnabled = false; x.drawImage(f.bmp, 0, 0, f.w, f.h, 0, 0, cvc.width, cvc.height);
+      lab.textContent = `${f.ci + 1}/${ch.names.length} · ${nm} · ${f.k + 1}번 그림`;
+      if (!ch.seen.includes(nm)) { ch.seen.push(nm); cvc.dataset.seen = ch.seen.join(","); }
+      if (ch.on) craf = requestAnimationFrame(tick); else setBtn();
+    }
+    async function run() {
+      const picks = sels.map(s => s.value).filter(Boolean);
+      if (picks.length < 2) { toast("클립을 2개 이상 골라 주세요"); return; }
+      stop(); out.textContent = ""; out.append(h("span", {class: "spin"})); btn.disabled = true;
+      try {
+        const parts = await Promise.all(picks.map(analyzed)); if (!st.alive) return;
+        ch.seq = []; parts.forEach((p, ci) => p.dec.frames.forEach((f, k) => ch.seq.push({bmp: f.bmp, ms: f.ms, ci, k, w: p.dec.w, h: p.dec.h})));
+        ch.starts = []; let t = 0; for (const f of ch.seq) { ch.starts.push(t); t += f.ms; } ch.total = t || 1;
+        ch.names = parts.map(p => p.id); ch.seen = []; cvc.dataset.seen = ""; cvc.width = parts[0].dec.w; cvc.height = parts[0].dec.h;
+        out.textContent = "";
+        for (let j = 0; j + 1 < parts.length; j++) {
+          const A = parts[j], B = parts[j + 1], sa = clipSpec(A.id), sb = clipSpec(B.id), W = A.dec.w, H = A.dec.h;
+          const head = h("div", {class: "sm", style: {marginTop: "8px"}}, h("b", null, `${j + 1} → ${j + 2} · ${A.id} → ${B.id}`), sa && sb && sa.to !== sb.from ? h("span", {class: "tag wn", style: {marginLeft: "8px"}}, `허브가 달라요 (${sa.to} → ${sb.from})`) : null);
+          if (!A.R.ok || !B.R.ok) { out.append(head, h("div", {class: "mu sm"}, "빈 그림이 있어서 이음새를 재지 못했어요")); continue; }
+          const a = grabPx(A.dec.frames[A.dec.frames.length - 1].bmp, A.dec.w, A.dec.h, W, H), b = grabPx(B.dec.frames[0].bmp, B.dec.w, B.dec.h, W, H);
+          out.append(head, h("ul", {class: "wl"}, seamLis(seamNums(a.d, b.d, W, H, A.R.med, A.R.s), A.R.body)));
+        }
+        ch.t = 0; ch.last = 0; ch.on = true; setBtn(); cancelAnimationFrame(craf); craf = requestAnimationFrame(tick);
+      } catch (e) { console.warn(e); out.textContent = ""; out.append(h("span", {class: "tag bad"}, "이어 재생을 준비하지 못했어요")); }
+      btn.disabled = false;
+    }
+    setBtn();
+    return h("div", {class: "panel", id: "chain"}, h("h3", null, "이어 재생"), h("div", {class: "mu sm"}, "같은 형태의 클립 2-4개를 이어서 한 화면에 재생하고, 이어지는 곳의 이음새를 재요"),
+      h("div", {class: "ctl"}, sels, btn, h("label", {class: "cb"}, h("input", {type: "checkbox", checked: true, id: "chain-loop", onchange: e => { ch.loop = e.target.checked; }}), "반복")), cvc, lab, out);
+  }
   function tint2(c, col) { const t = document.createElement("canvas"); t.width = c.width; t.height = c.height; const x = t.getContext("2d"); x.drawImage(c, 0, 0); x.globalCompositeOperation = "source-in"; x.fillStyle = col; x.fillRect(0, 0, t.width, t.height); return t; }
   document.addEventListener("keydown", keys);
-  return () => { st.alive = false; cancelAnimationFrame(raf); document.removeEventListener("keydown", keys); };
+  return () => { st.alive = false; cancelAnimationFrame(raf); cancelAnimationFrame(vraf); cancelAnimationFrame(craf); document.removeEventListener("keydown", keys); };
 }
 
 /* ---------- orders (작업 지시) ---------- */
@@ -1162,56 +1604,557 @@ function orderDialog(o) {
 }
 
 /* ---------- 새 아이몬 wizard ---------- */
-const NEW = {ko: "", en: "", ja: "", concept: "", motif: "", persona: "", eyes: "", colors: [], stages: [true, true, true], starter: true, note: "", files: []};
-function newOrderText() {
-  const n = NEW, ev = ["알", "유년기", "성장기"].filter((_, i) => n.stages[i]);
-  const names = [n.ko, n.en, n.ja].filter(Boolean).join(" / ");
-  const id = (n.en || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
-  return [`아이몬 스튜디오 · 새 아이몬: ${n.ko || "(이름)"}${n.en ? " (" + n.en + ")" : ""}`, "",
-    `이름: ${names || "-"}`, id ? `줄 이름(폴더): ${id}` : null, `한 줄 컨셉: ${n.concept || "-"}`, `모티브: ${n.motif || "-"}`, `성격: ${n.persona || "-"}`, `눈: ${n.eyes || "-"} (종마다 고유한 눈 디자인)`,
-    `색: ${n.colors.join(" ") || "-"}`, `진화 계획: ${ev.join(" → ") || "-"} (전투 형태는 나중에)`, `스타터: ${n.starter ? "예" : "아니요"}`,
-    `참고 그림: ${n.files.length ? n.files.map(f => f.name).join(", ") : "없음"}`, n.note ? `메모: ${n.note}` : null, "",
-    `Agent: create this new Aimon line in ${V_PATH} following docs/SPECIES.md section 7 and the art rules in CLAUDE.md (art only from ChatGPT through the me repo's tools/chatgpt_images.py; never draw). First make 4 concept variants of the partner form, show them to the owner and wait for the pick before species.json and clips.`].filter(x => x != null).join("\n");
+const DRAFT_KEY = "aimon-studio-new-draft";
+/* size: body_height per stage (the middle of clips.json's range); base/growth/moves null = the mean of the real partners (statsDefaults) */
+const NEW0 = () => ({ko: "", en: "", ja: "", id: "", babyKo: "", babyEn: "", babyJa: "", concept: "", motif: "", persona: "", eyes: "", colors: [], stages: [true, true, true], starter: true, note: "",
+  size: {stage: 2, h: [64, 80, 120]}, base: null, growth: null, moves: null, sheets: 1, retry: 1.3, files: []});
+const NEW = NEW0();
+(function draftLoad() { // restore the form (never the files) from localStorage
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null"), def = NEW0();
+    if (d && typeof d === "object") for (const k in def) if (k !== "files" && k in d && (def[k] === null ? d[k] === null || typeof d[k] === "object" : typeof d[k] === typeof def[k] && Array.isArray(d[k]) === Array.isArray(def[k]))) NEW[k] = d[k];
+  } catch (e) { /* none */ }
+  if (!Array.isArray(NEW.size.h) || NEW.size.h.length !== 3) NEW.size = NEW0().size;
+})();
+function draftSave() { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(Object.assign({}, NEW, {files: undefined}))); } catch (e) { /* full */ } }
+const X = {}; // results of the tools, read by newOrderText: ids, near, size, budget, battle, draft, work, job
+const STAGES3 = ["알", "유년기", "성장기"], HUBS = [1, 4, 5]; // hub poses per stage (docs/ANIMATION.md 1: egg stand; baby stand sit lie hang; partner + ready)
+const ID_RE = /^[a-z][a-z0-9-]{1,31}$/;
+const HANGUL = /[가-힣]/, KANA = /[぀-ヿ一-鿿]/; // tools/species_server.mjs: a ko name needs Hangul, a ja name kana or kanji
+
+/* --- names and ids --- */
+function sugKo(ko) { const c = [...ko].find(x => HANGUL.test(x)); return c ? c + "콩" : ""; } // 담비 -> 담콩, 포롱 -> 포콩, 코기 -> 코콩
+function sugEn(en) { // first syllable + "kong": Dambi -> Damkong, Porong -> Pokong, Cogi -> Kokong
+  const w = en.replace(/[^A-Za-z]/g, ""), m = /^[^aeiouy]*[aeiouy]+(?:[^aeiouy](?=[^aeiouy]))?/i.exec(w); if (!m) return "";
+  let s = m[0][0].toUpperCase() + m[0].slice(1).toLowerCase(); if (/^c[aou]/i.test(s)) s = "K" + s.slice(1); return s + "kong";
 }
+function sugJa(ja) { // ダンビ -> ダムコン, ポロン -> ポコン
+  const k = [...ja].filter(c => KANA.test(c)); if (!k.length) return ""; let s = k[0];
+  if (k[1] === "ン") s += "ム"; else if (k[1] && /[ャュョァィゥェォ]/.test(k[1])) s += k[1]; return s + "コン";
+}
+function nameSet() {
+  const n = NEW, ko = n.ko.trim(), en = n.en.trim(), ja = n.ja.trim();
+  const id = (n.id.trim() || en.toLowerCase().replace(/[^a-z0-9]+/g, "")), bKo = n.babyKo.trim() || sugKo(ko), bEn = n.babyEn.trim() || sugEn(en), bJa = n.babyJa.trim() || sugJa(ja);
+  const nm = (k, e, j) => { const o = {ko: k, en: e}; if (j) o.ja = j; return o; };
+  return {id, sug: {ko: sugKo(ko), en: sugEn(en), ja: sugJa(ja)},
+    egg: {id: id + "-egg", on: n.stages[0], name: nm(ko ? ko + " 알" : "", en ? en + " Egg" : "", ja ? ja + "のたまご" : "")},
+    baby: {id: bEn.toLowerCase().replace(/[^a-z0-9]+/g, ""), on: n.stages[1], name: nm(bKo, bEn, bJa)},
+    partner: {id, on: n.stages[2], name: nm(ko, en, ja)}};
+}
+function checkNames(ns) { // -> {items: [{lvl: ok|no|wn, hard, t}], hard: n}
+  const taken = new Map(), koUsed = new Map(), items = [];
+  for (const l of S.lines) {
+    taken.set(l.id, "종 " + l.id); if (l.sp && l.sp.name) koUsed.set(l.sp.name.ko, "종 " + l.id);
+    for (const f of l.forms) { taken.set(f.id, `형태 ${l.id}/${f.id}`); if (f.f.name) koUsed.set(f.f.name.ko, `형태 ${l.id}/${f.id}`); }
+  }
+  const mine = [["줄", ns.id]]; if (ns.id) for (const [k, t] of [["egg", "알"], ["baby", "유년기"]]) if (ns[k].on) mine.push([t, ns[k].id]); // the partner's id is the line's
+  const seen = new Map();
+  for (const [t, id] of mine) {
+    if (!id) items.push({lvl: "no", hard: true, t: `${t} ID가 비었어요 (English 이름에서 따와요)`});
+    else if (!ID_RE.test(id)) items.push({lvl: "no", hard: true, t: `${t} ID ${id}: 영문 소문자로 시작, a-z 0-9 - 만, 2~32자`});
+    else if (taken.has(id)) items.push({lvl: "no", hard: true, t: `${t} ID ${id}: 이미 있어요 (${taken.get(id)})`});
+    else if (seen.has(id)) items.push({lvl: "no", hard: true, t: `${t} ID ${id}: ${seen.get(id)} ID와 같아요`});
+    else items.push({lvl: "ok", t: `${t} ID ${id} 사용 가능`});
+    if (id) seen.set(id, t);
+  }
+  const kos = [["이름", NEW.ko.trim()], ["유년기 이름", ns.baby.on ? ns.baby.name.ko : ""], ["알 이름", ns.egg.on ? ns.egg.name.ko : ""]];
+  for (const [t, ko] of kos) {
+    if (!ko) continue;
+    if (!HANGUL.test(ko)) items.push({lvl: "wn", t: `${t} ${ko}: 한글이 없어요`});
+    else if (koUsed.has(ko)) items.push({lvl: "wn", t: `${t} ${ko}: 이미 쓰는 이름이에요 (${koUsed.get(ko)})`});
+    else items.push({lvl: "ok", t: `${t} ${ko}: 한글이고 겹치지 않아요`});
+  }
+  for (const [t, ja] of [["日本語", NEW.ja.trim()], ["유년기 日本語", ns.baby.on ? ns.baby.name.ja || "" : ""]]) if (ja) items.push(KANA.test(ja) ? {lvl: "ok", t: `${t} ${ja}: 가나/한자예요`} : {lvl: "wn", t: `${t} ${ja}: 가나나 한자가 없어요`});
+  return {items, hard: items.filter(x => x.hard).length, ns};
+}
+
+/* --- colours: Lab, CIEDE2000, k-means --- */
+function rgb2lab(r, g, b) {
+  const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }, R = f(r), G = f(g), B = f(b);
+  const t = v => v > 216 / 24389 ? Math.cbrt(v) : (24389 / 27 * v + 16) / 116;
+  const x = t((R * 0.4124564 + G * 0.3575761 + B * 0.1804375) / 0.95047), y = t(R * 0.2126729 + G * 0.7151522 + B * 0.072175), z = t((R * 0.0193339 + G * 0.119192 + B * 0.9503041) / 1.08883);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+const hex2lab = hx => rgb2lab(parseInt(hx.slice(1, 3), 16), parseInt(hx.slice(3, 5), 16), parseInt(hx.slice(5, 7), 16));
+function lab2hex(L, a, b) {
+  const fy = (L + 16) / 116, fx = fy + a / 500, fz = fy - b / 200, e = 216 / 24389, k = 24389 / 27;
+  const X = 0.95047 * (fx ** 3 > e ? fx ** 3 : (116 * fx - 16) / k), Y = L > k * e ? fy ** 3 : L / k, Z = 1.08883 * (fz ** 3 > e ? fz ** 3 : (116 * fz - 16) / k);
+  const lin = [3.2404542 * X - 1.5371385 * Y - 0.4985314 * Z, -0.969266 * X + 1.8760108 * Y + 0.041556 * Z, 0.0556434 * X - 0.2040259 * Y + 1.0572252 * Z];
+  return "#" + lin.map(v => { v = Math.max(0, Math.min(1, v)); v = v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055; return Math.round(v * 255).toString(16).padStart(2, "0"); }).join("");
+}
+function de00(p, q) { // CIEDE2000 (Sharma, Wu, Dalal 2005)
+  const [L1, a1, b1] = p, [L2, a2, b2] = q, rad = Math.PI / 180, C1 = Math.hypot(a1, b1), C2 = Math.hypot(a2, b2), Cb = (C1 + C2) / 2;
+  const G = 0.5 * (1 - Math.sqrt(Cb ** 7 / (Cb ** 7 + 25 ** 7))), a1p = (1 + G) * a1, a2p = (1 + G) * a2, C1p = Math.hypot(a1p, b1), C2p = Math.hypot(a2p, b2);
+  const hp = (b, a) => { if (!b && !a) return 0; const x = Math.atan2(b, a) / rad; return x < 0 ? x + 360 : x; }, h1 = hp(b1, a1p), h2 = hp(b2, a2p);
+  let dh = 0; if (C1p * C2p) { dh = h2 - h1; if (dh > 180) dh -= 360; else if (dh < -180) dh += 360; }
+  const dL = L2 - L1, dC = C2p - C1p, dH = 2 * Math.sqrt(C1p * C2p) * Math.sin(dh * rad / 2), Lb = (L1 + L2) / 2, Cp = (C1p + C2p) / 2;
+  let hb; if (!(C1p * C2p)) hb = h1 + h2; else if (Math.abs(h1 - h2) <= 180) hb = (h1 + h2) / 2; else hb = h1 + h2 < 360 ? (h1 + h2 + 360) / 2 : (h1 + h2 - 360) / 2;
+  const T = 1 - 0.17 * Math.cos((hb - 30) * rad) + 0.24 * Math.cos(2 * hb * rad) + 0.32 * Math.cos((3 * hb + 6) * rad) - 0.2 * Math.cos((4 * hb - 63) * rad);
+  const dT = 30 * Math.exp(-(((hb - 275) / 25) ** 2)), Rc = 2 * Math.sqrt(Cp ** 7 / (Cp ** 7 + 25 ** 7));
+  const Sl = 1 + 0.015 * (Lb - 50) ** 2 / Math.sqrt(20 + (Lb - 50) ** 2), Sc = 1 + 0.045 * Cp, Sh = 1 + 0.015 * Cp * T, Rt = -Math.sin(2 * dT * rad) * Rc;
+  return Math.sqrt((dL / Sl) ** 2 + (dC / Sc) ** 2 + (dH / Sh) ** 2 + Rt * (dC / Sc) * (dH / Sh));
+}
+/* a mean nearest-colour distance under this is "too close": dE00 ~2 is barely visible, ~10 still reads as the same colour family on a small sprite,
+   so a new palette whose every colour has a twin within ~10 in an existing line is hard to tell from that line (guess, tune with real pairs) */
+const TOO_CLOSE = 10;
+function kmeans(px, k) { // k-means in Lab, k-means++ start with a fixed seed so the result is repeatable
+  let s = 12345; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  const d2 = (p, q) => (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2, n = px.length;
+  if (!n) return [];
+  const cen = [px[Math.floor(rnd() * n)].slice()], dist = new Float64Array(n).fill(Infinity);
+  while (cen.length < k) {
+    let sum = 0; for (let i = 0; i < n; i++) { dist[i] = Math.min(dist[i], d2(px[i], cen[cen.length - 1])); sum += dist[i]; }
+    if (sum < 1) break; let r = rnd() * sum, i = 0; while (i < n - 1 && (r -= dist[i]) > 0) i++; cen.push(px[i].slice());
+  }
+  const cnt = new Array(cen.length).fill(0);
+  for (let it = 0; it < 14; it++) {
+    const sums = cen.map(() => [0, 0, 0]); cnt.fill(0);
+    for (const p of px) { let b = 0, bd = Infinity; for (let j = 0; j < cen.length; j++) { const d = d2(p, cen[j]); if (d < bd) { bd = d; b = j; } } cnt[b]++; sums[b][0] += p[0]; sums[b][1] += p[1]; sums[b][2] += p[2]; }
+    for (let j = 0; j < cen.length; j++) if (cnt[j]) cen[j] = sums[j].map(v => v / cnt[j]);
+  }
+  return cen.map((c, j) => ({lab: c, n: cnt[j]})).filter(c => c.n).sort((a, b) => b.n - a.n);
+}
+async function extractColors(files, life) { // up to 6 dominant colours of the opaque pixels (alpha >= 200) of the uploaded pictures
+  const px = [];
+  for (const f of files) {
+    let bmp; try { bmp = await createImageBitmap(f); } catch (e) { continue; }
+    const sc = Math.min(1, 96 / Math.max(bmp.width, bmp.height)), w = Math.max(1, Math.round(bmp.width * sc)), hh = Math.max(1, Math.round(bmp.height * sc));
+    const c = document.createElement("canvas"); c.width = w; c.height = hh; const x = c.getContext("2d", {willReadFrequently: true}); x.drawImage(bmp, 0, 0, w, hh); bmp.close();
+    const d = x.getImageData(0, 0, w, hh).data; for (let i = 0; i < w * hh; i++) if (d[i * 4 + 3] >= 200) px.push(rgb2lab(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]));
+    await sleep(0); if (!life.alive) return null;
+  }
+  const step = Math.ceil(px.length / 4000), pick = step > 1 ? px.filter((_, i) => i % step === 0) : px, total = pick.length;
+  let cl = kmeans(pick, 6);
+  for (let merged = true; merged;) { // merge near twins (dE00 < 6), heavier one keeps its place
+    merged = false;
+    for (let i = 0; i < cl.length && !merged; i++) for (let j = i + 1; j < cl.length && !merged; j++) if (de00(cl[i].lab, cl[j].lab) < 6) {
+      const a = cl[i], b = cl[j], n = a.n + b.n; cl[i] = {lab: a.lab.map((v, k) => (v * a.n + b.lab[k] * b.n) / n), n}; cl.splice(j, 1); merged = true;
+    }
+  }
+  return cl.sort((a, b) => b.n - a.n).filter(c => c.n / total >= 0.02).map(c => ({hex: lab2hex(...c.lab), share: c.n / total}));
+}
+function nearLines() { // per line: mean over the new colours of the nearest dE00 to the palettes of all its forms
+  const mine = NEW.colors.filter(c => /^#[0-9a-fA-F]{6}$/.test(c)).map(hex2lab); if (!mine.length) return [];
+  return S.lines.filter(l => l.sp).map(l => {
+    const pal = [...new Set(l.forms.flatMap(f => f.f.palette || []))].filter(c => /^#[0-9a-fA-F]{6}$/.test(c)), labs = pal.map(hex2lab);
+    if (!labs.length) return null;
+    return {id: l.id, name: l.sp.name.ko, score: mine.reduce((a, m) => a + Math.min(...labs.map(p => de00(m, p))), 0) / mine.length, pal};
+  }).filter(Boolean).sort((a, b) => a.score - b.score);
+}
+
+/* --- size comparison --- */
+const trimMem = new Map();
+async function trimmed(key, loadImg) { // the picture cut to its alpha box -> {c: canvas, w, h} or null
+  if (!trimMem.has(key)) trimMem.set(key, (async () => {
+    try {
+      const img = await loadImg(), c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+      const x = c.getContext("2d", {willReadFrequently: true}); x.drawImage(img, 0, 0); const d = x.getImageData(0, 0, c.width, c.height).data;
+      let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+      for (let y = 0; y < c.height; y++) for (let xx = 0; xx < c.width; xx++) if (d[(y * c.width + xx) * 4 + 3] > 8) { if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      if (x1 < 0) return null;
+      const o = document.createElement("canvas"); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1; o.getContext("2d").drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height);
+      return {c: o, w: o.width, h: o.height};
+    } catch (e) { return null; }
+  })());
+  return trimMem.get(key);
+}
+const imgOf = url => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+const fileTrim = (file) => trimmed(file, async () => { const u = URL.createObjectURL(file); try { return await imgOf(u); } finally { setTimeout(() => URL.revokeObjectURL(u), 5000); } });
+const pathTrim = path => { const f = S.files.get(path); return f ? trimmed(f.sha, async () => imgOf(await getURL(f.sha))) : Promise.resolve(null); };
+async function drawSize(cv, token, life) {
+  const st = NEW.size.stage, spec = (S.std.stages || {})[st]; if (!spec) return;
+  const [cw, chh] = spec.canvas, py = spec.pivot[1], avail = Math.max(240, Math.floor(cv.parentElement.clientWidth) - 2);
+  const items = [];
+  for (const l of S.lines) for (const f of l.forms) if (f.stage === st) items.push({label: (f.f.name || {}).ko || f.id, bh: f.f.body_height, p: pathTrim(f.ref)});
+  items.push({label: NEW.ko.trim() || "새 아이몬", bh: NEW.size.h[st], p: NEW.files[0] ? fileTrim(NEW.files[0]) : Promise.resolve(null), mine: true});
+  for (const it of items) it.img = await it.p;
+  if (token !== cv.__tok || !life.alive) return;
+  const gap = 8, n = items.length, k = Math.min(1, Math.max(((avail + gap) / n - gap) / cw, 0.5)), slot = cw * k, per = Math.max(1, Math.floor((avail + gap) / (slot + gap))), rows = Math.ceil(n / per), rowH = chh * k + 30;
+  const dpr = window.devicePixelRatio || 1; cv.width = Math.round(avail * dpr); cv.height = Math.round(rows * rowH * dpr); cv.style.width = avail + "px"; cv.style.height = rows * rowH + "px";
+  const x = cv.getContext("2d"), cs = getComputedStyle(document.documentElement), col = v => cs.getPropertyValue(v).trim() || "#888";
+  x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, avail, rows * rowH); x.imageSmoothingQuality = "high"; x.font = "11px sans-serif"; x.textAlign = "center";
+  for (let r = 0; r < rows; r++) { x.strokeStyle = col("--mu"); x.lineWidth = 1; x.setLineDash([]); x.beginPath(); x.moveTo(0, r * rowH + py * k + 0.5); x.lineTo(avail, r * rowH + py * k + 0.5); x.stroke(); }
+  items.forEach((it, i) => {
+    const r = Math.floor(i / per), c = i % per, ox = c * (slot + gap) + (avail - (Math.min(per, n) * (slot + gap) - gap)) / 2, oy = r * rowH, gy = oy + py * k;
+    x.setLineDash([4, 3]); x.strokeStyle = col("--bd"); x.lineWidth = 1; x.strokeRect(ox + 0.5, oy + 0.5, slot - 1, chh * k - 1);
+    const hh = it.bh * k;
+    if (it.img) { const s = hh / it.img.h; x.drawImage(it.img.c, ox + slot / 2 - it.img.w * s / 2, gy - hh, it.img.w * s, hh); }
+    else { const w = hh * 0.8; x.setLineDash([5, 3]); x.strokeStyle = it.mine ? col("--ac") : col("--mu"); x.strokeRect(ox + slot / 2 - w / 2, gy - hh, w, hh); }
+    x.setLineDash([]); x.fillStyle = it.mine ? col("--ac") : col("--tx");
+    let t = it.label; while (t.length > 1 && x.measureText(t).width > slot) t = t.slice(0, -1);
+    x.fillText(t, ox + slot / 2, oy + chh * k + 12); x.fillStyle = col("--mu"); x.fillText(it.bh + " px" + (it.img ? "" : " · 그림 없음"), ox + slot / 2, oy + chh * k + 25);
+  });
+  cv.dataset.n = n; cv.dataset.stage = st; cv.dataset.drawn = items.filter(i => i.img).length;
+}
+
+/* --- stats, budget, mock battle --- */
+const STAT_K = ["hp", "str", "agi", "int", "vit"], STAT4 = ["str", "agi", "int", "vit"];
+function statsDefaults() { // mean of the real partner forms; moves = Nyamo's trio (light physical, light special, guard: the numbers Porong and Cogi share)
+  const fs = S.lines.flatMap(l => l.forms).filter(f => f.stage === 2 && f.f.base && f.f.growth), fb = {hp: 40, str: 5, agi: 5, int: 5, vit: 5}, fg = {hp: 4, str: 0.8, agi: 0.8, int: 0.8, vit: 0.8};
+  const mean = (o, k, d) => fs.length ? Math.round(fs.reduce((a, f) => a + f.f[o][k], 0) / fs.length * 1000) / 1000 : d[k];
+  return {base: Object.fromEntries(STAT_K.map(k => [k, mean("base", k, fb)])), growth: Object.fromEntries(STAT_K.map(k => [k, mean("growth", k, fg)])), moves: ["paw_swipe", "moon_spark", "curl_up"]};
+}
+function budgetChecks(B) { // docs/SPECIES.md 3: stage 2 stat total 20 +-10 %, growth 3.2 +-10 %, base.hp 40 +-20 %, base.hp / 2 + stat total constant
+  const b = NEW.base, g = NEW.growth, tot = STAT4.reduce((a, k) => a + b[k], 0), gt = STAT4.reduce((a, k) => a + g[k], 0), e = 1e-9, out = [];
+  const rng = (t, v, lo, hi, u) => out.push({ok: v >= lo - e && v <= hi + e, t: `${t} ${num(v, 2)}${u || ""} (${num(lo, 2)} ~ ${num(hi, 2)})`});
+  rng("능력 합계 (str+agi+int+vit)", tot, 18, 22); rng("성장 합계", gt, 2.88, 3.52); rng("base.hp", b.hp, 32, 48);
+  const bal = b.hp / 2 + tot; out.push({ok: Math.abs(bal - 40) <= 1 + e, t: `hp/2 + 능력 합계 ${num(bal, 2)} (40 ± 1, 실제 종은 모두 40)`}); // the +-1 slack is a guess: the real lines are exactly 40
+  const mv = NEW.moves, uniq = new Set(mv).size === 3;
+  out.push({ok: uniq, t: `기술 3개, 서로 다르게 (${mv.length}개 중 ${new Set(mv).size}종)`});
+  if (B) { const ok = mv.every(m => B.MOVES[m]), dmg = mv.some(m => B.MOVES[m] && (B.MOVES[m].kind === "physical" || B.MOVES[m].kind === "special")); out.push({ok: ok && dmg, t: ok ? "물리나 특수 공격 하나 이상" : "엔진에 없는 기술이 있어요"}); }
+  return out;
+}
+let battleP = null;
+function loadBattle() { // server/Battle.js from the tree, run as a function body
+  if (battleP) return battleP;
+  battleP = (async () => { const f = S.files.get("server/Battle.js"); if (!f) throw new Error("Battle.js"); return new Function((await getText(f.sha)) + "\n;return AimonBattle;")(); })();
+  battleP.catch(() => { battleP = null; }); return battleP;
+}
+const SUBST = ["paw_swipe", "moon_spark", "curl_up"]; // a line whose moves Battle.js lacks (Dambi's, 2026-12-06) fights with Nyamo's same-slot moves (same numbers)
+const BATTLE = {level: 15, points: {str: 6, agi: 6, int: 6, vit: 6}}; // tools/battle_test.mjs section 3: level 15, 6 points each
+function oppList(B) {
+  return S.lines.flatMap(l => l.forms.filter(f => f.stage === 2 && f.f.base && f.f.growth && (f.f.moves || []).length).map(f => {
+    const sub = [], moves = f.f.moves.map((m, i) => { if (B.MOVES[m]) return m; sub.push(m); return SUBST[i % 3]; });
+    return {id: f.id, line: l.id, name: (f.f.name || {}).ko || f.id, form: {id: f.id, stage: 2, base: f.f.base, growth: f.f.growth, moves}, sub};
+  }));
+}
+async function simAll(B, mine, opps, N, life, st, onProg) { // both sides as tools/battle_test.mjs builds them; even seeds swap the sides; a draw counts 1/2
+  const fa = B.fighter(mine, BATTLE.level, BATTLE.points), rows = [], total = opps.length * N; let done = 0, t0 = performance.now();
+  for (const o of opps) {
+    const fb = B.fighter(o.form, BATTLE.level, BATTLE.points); let w = 0, d = 0;
+    for (let s = 1; s <= N; s++) {
+      const swap = s % 2 === 0, r = swap ? B.simulate(fb, fa, s) : B.simulate(fa, fb, s);
+      if (r.winner === null) d++; else if (r.winner === (swap ? "b" : "a")) w++;
+      if (++done % 25 === 0 && performance.now() - t0 > 12) { onProg(done / total); await sleep(0); t0 = performance.now(); if (st.cancel || !life.alive) return null; }
+    }
+    rows.push({id: o.id, line: o.line, name: o.name, sub: o.sub, w, d, rate: (w + d / 2) / N});
+  }
+  return rows;
+}
+
+/* --- species.json draft and a JSON-Schema-subset validator --- */
+function buildDraft() {
+  const n = NEW, ns = nameSet(), sd = S.std.stages || {}, on = [0, 1, 2].filter(i => n.stages[i]), key = ["egg", "baby", "partner"], forms = [];
+  const art = fid => ({reference: `art/${fid}/reference.png`, brief: `art/${fid}/brief.md`, clips: {}}), pal = n.colors.length ? {palette: n.colors.slice()} : {};
+  on.forEach((st, i) => {
+    const nx = on[i + 1] !== undefined ? ns[key[on[i + 1]]].id : null, sp = sd[st] || {}, f = {id: ns[key[st]].id, stage: st, name: ns[key[st]].name, canvas: (sp.canvas || []).slice(), pivot: (sp.pivot || []).slice(), body_height: n.size.h[st], facing: "left", asymmetric: false};
+    if (st === 2) { f.base = Object.assign({}, n.base); f.growth = Object.assign({}, n.growth); f.moves = n.moves.slice(); }
+    f.evolves = nx ? [st === 0 ? {to: nx, level: 1, min_minutes: 30} : {to: nx, level: 5}] : []; // as the real lines: the egg hatches after 30 lit minutes, the baby grows at level 5; no battle forms yet
+    Object.assign(f, pal); f.art = art(f.id); forms.push(f);
+  });
+  const obj = {schema: 1, id: ns.id, name: ns.partner.name, original: true, status: "concept",
+    credits: `Original design for Aimon by Kim (${new Date().toISOString().slice(0, 10)}): ${n.concept.trim() || n.motif.trim() || "concept pending"}. ${on.map(i => key[i]).join(" -> ")} (the partner is the pet on screen); battle forms later. Art: ChatGPT; briefs art/<form>/brief.md.`,
+    starter: !!n.starter, forms};
+  return {obj, text: JSON.stringify(obj, null, 2)};
+}
+function jsv(sc, v, root, path, errs) { // type, const, enum, pattern, min/max, minLength/maxLength, minItems/maxItems, required, properties, additionalProperties, propertyNames, items, allOf, if/then, $ref
+  if (sc.$ref) { const t = sc.$ref.replace(/^#\//, "").split("/").reduce((o, k) => o && o[k], root), rest = Object.assign({}, sc); delete rest.$ref; sc = Object.assign({}, t, rest); }
+  const bad = m => errs.push({path: path || "/", msg: m}), is = {object: x => x && typeof x === "object" && !Array.isArray(x), array: Array.isArray, string: x => typeof x === "string", boolean: x => typeof x === "boolean", integer: Number.isInteger, number: x => typeof x === "number" && isFinite(x)};
+  if ("const" in sc && v !== sc.const) bad(`${JSON.stringify(sc.const)}여야 해요`);
+  if (sc.type && !(is[sc.type] && is[sc.type](v))) return bad(`형식이 ${sc.type}이 아니에요`);
+  if (sc.enum && !sc.enum.includes(v)) bad(`${sc.enum.join(" / ")} 중 하나여야 해요`);
+  if (typeof v === "string") {
+    if (sc.pattern && !new RegExp(sc.pattern).test(v)) bad(`형식이 안 맞아요 (${sc.pattern})`);
+    if (sc.minLength != null && v.length < sc.minLength) bad("비어 있어요"); if (sc.maxLength != null && v.length > sc.maxLength) bad(`${sc.maxLength}자까지예요`);
+  }
+  if (typeof v === "number") { if (sc.minimum != null && v < sc.minimum) bad(`${sc.minimum} 이상이어야 해요`); if (sc.maximum != null && v > sc.maximum) bad(`${sc.maximum} 이하여야 해요`); }
+  if (Array.isArray(v)) {
+    if (sc.minItems != null && v.length < sc.minItems) bad(`${sc.minItems}개 이상 필요해요`); if (sc.maxItems != null && v.length > sc.maxItems) bad(`${sc.maxItems}개까지예요`);
+    if (sc.items) v.forEach((x, i) => jsv(sc.items, x, root, path + "/" + i, errs));
+  }
+  if (is.object(v)) {
+    for (const k of sc.required || []) if (!(k in v)) errs.push({path: path + "/" + k, msg: "빠졌어요"});
+    const pr = sc.properties || {};
+    for (const k in v) {
+      if (sc.propertyNames && !sc.propertyNames.enum.includes(k)) errs.push({path: path + "/" + k, msg: `이름이 ${sc.propertyNames.enum.join(", ")} 중 하나여야 해요`});
+      if (k in pr) jsv(pr[k], v[k], root, path + "/" + k, errs);
+      else if (sc.additionalProperties === false) errs.push({path: path + "/" + k, msg: "스키마에 없는 항목이에요"});
+      else if (is.object(sc.additionalProperties)) jsv(sc.additionalProperties, v[k], root, path + "/" + k, errs);
+    }
+  }
+  for (const a of sc.allOf || []) {
+    if (a.if) { const t = []; jsv(a.if, v, root, path, t); if (!t.length && a.then) jsv(a.then, v, root, path, errs); } else jsv(a, v, root, path, errs);
+  }
+}
+let schemaP = null;
+function loadSchema() {
+  if (!schemaP) schemaP = (async () => { const f = S.files.get(SP + "/species.schema.json"); if (!f) throw new Error("schema"); return JSON.parse(await getText(f.sha)); })();
+  schemaP.catch(() => { schemaP = null; }); return schemaP;
+}
+const cp = (t, msg) => Promise.resolve(copyText(t)).then(() => toast(msg), () => toast("복사하지 못했어요"));
+function dlFile(name, text, type) { // Blob + a[download]
+  const u = URL.createObjectURL(new Blob([text], {type: type || "application/json"})), a = h("a", {href: u, download: name, style: {display: "none"}});
+  document.body.append(a); a.click(); setTimeout(() => { a.remove(); URL.revokeObjectURL(u); }, 1500);
+}
+
+/* --- workload and ChatGPT job --- */
+const DAILY_IMAGES = 75; // ChatGPT Plus stops after about 75 images a day (docs/ANIMATION.md 8; the counter resets 8:15 AM)
+function workload() {
+  const rows = [];
+  for (let st = 0; st < 3; st++) if (NEW.stages[st]) {
+    const cl = requiredClips(st), dr = cl.reduce((a, c) => [a[0] + c.drawings[0], a[1] + c.drawings[1]], [0, 0]);
+    rows.push({st, name: STAGES3[st], clips: cl.length, dmin: dr[0], dmax: dr[1], hubs: HUBS[st]});
+  }
+  const clips = rows.reduce((a, r) => a + r.clips, 0), hubs = rows.reduce((a, r) => a + r.hubs, 0), concept = rows.length ? 4 : 0;
+  /* ANIMATION.md 8 step 5: one sprite sheet per clip (all its drawings in one image) -> `sheets` images per clip; the retry factor
+     (sheets redone for glow, wrong size, a flipped facing) is a guess, the doc gives none: edit it */
+  const sheets = Math.ceil(clips * NEW.sheets * NEW.retry), images = sheets + hubs + concept;
+  return {rows, clips, dmin: rows.reduce((a, r) => a + r.dmin, 0), dmax: rows.reduce((a, r) => a + r.dmax, 0), hubs, concept, sheets, images, days: Math.ceil(images / DAILY_IMAGES)};
+}
+const VARIANTS = ["the most faithful take on the concept", "rounder and softer, a gentler silhouette", "a more distinctive silhouette with one bold feature", "different proportions and markings, still the same concept"];
+function conceptJob() {
+  const n = NEW, ns = nameSet(), id = ns.id || "new", v = V_PATH.replace(/\\/g, "/"), refs = [["nyamo", "nyamo"], ["dambi", "dambi"]].map(([l, f]) => findForm(l, f)).filter(Boolean).map(f => `${v}/${f.ref}`);
+  const hexes = n.colors.length ? "Colours (hex): " + n.colors.join(", ") + "." : "";
+  const base = ["Draw a new small original creature for a cute pet game, in the same style as the attached reference drawings (line weight, cel shading, proportions, a round two-heads-tall body), but a different, original design: not based on any existing franchise, game, anime or toy.",
+    n.motif.trim() && `Motif: ${n.motif.trim()}.`, n.concept.trim() && `Concept: ${n.concept.trim()}.`, n.persona.trim() && `Personality: ${n.persona.trim()}.`, n.eyes.trim() && `Eyes: ${n.eyes.trim()} (a unique eye design).`, hexes,
+    "Three-quarter view facing the viewer's LEFT. ONE creature, full body, standing, with room around it. Output ONE square transparent PNG. No floor, shadow, glow, effects, props, text or border."].filter(Boolean).join(" ");
+  const job = {name: id + "-concept", chats: 2, refs, intro: "The attached drawings are Nyamo and Dambi, the style references for this game. Match their drawing style only; every new creature is an original design.", transparent: true,
+    items: VARIANTS.map((t, i) => ({name: `${id}-concept-${i + 1}`, prompt: `${base} Variant ${i + 1} of 4: ${t}.`}))};
+  return {obj: job, text: JSON.stringify(job, null, 2)};
+}
+
+/* --- the order --- */
+function newOrderText() {
+  const n = NEW, ev = STAGES3.filter((_, i) => n.stages[i]), names = [n.ko, n.en, n.ja].filter(Boolean).join(" / "), ns = X.ids ? X.ids.ns : nameSet(), id = ns.id, L = [];
+  const pc = r => num(r * 100, 1) + "%";
+  L.push(`아이몬 스튜디오 · 새 아이몬: ${n.ko || "(이름)"}${n.en ? " (" + n.en + ")" : ""}`, "", `이름: ${names || "-"}`, id ? `줄 이름(폴더): ${id}` : null);
+  const ids = ["egg", "baby", "partner"].filter(k => ns[k].on).map(k => `${ns[k].id} ${ns[k].name.ko || ""}`.trim());
+  if (ids.length) L.push(`형태 ID: ${ids.join(", ")}`);
+  L.push(`한 줄 컨셉: ${n.concept || "-"}`, `모티브: ${n.motif || "-"}`, `성격: ${n.persona || "-"}`, `눈: ${n.eyes || "-"} (종마다 고유한 눈 디자인)`, `색: ${n.colors.join(" ") || "-"}`);
+  if (X.near && X.near.length) L.push(`색 거리: 가까운 종 ${X.near.slice(0, 3).map(x => `${x.id} ${num(x.score, 1)}`).join(", ")}${X.near[0].score < TOO_CLOSE ? " (너무 비슷해요: " + X.near[0].id + ")" : ""}`);
+  L.push(`진화 계획: ${ev.join(" → ") || "-"} (전투 형태는 나중에)`, `스타터: ${n.starter ? "예" : "아니요"}`, `body_height: ${[0, 1, 2].filter(i => n.stages[i]).map(i => `${STAGES3[i]} ${n.size.h[i]}`).join(" · ") || "-"}`);
+  if (X.ids) L.push(`ID·이름 검사: ${X.ids.hard ? X.ids.hard + "건 실패" : "통과"}${X.ids.items.filter(x => x.lvl === "wn").map(x => " · " + x.t).join("")}`);
+  if (n.stages[2] && n.base) {
+    const b = n.base, g = n.growth;
+    L.push(`성장기 스탯 (Lv1): hp ${b.hp} str ${b.str} agi ${b.agi} int ${b.int} vit ${b.vit} · 성장 hp ${g.hp} str ${g.str} agi ${g.agi} int ${g.int} vit ${g.vit} · 기술 ${n.moves.join(", ")}`);
+    if (X.budget) L.push(`예산 검사: ${X.budget.filter(x => !x.ok).length ? "위반 " + X.budget.filter(x => !x.ok).map(x => x.t).join("; ") : "통과"}`);
+    if (X.battle && !X.battle.stale) L.push(`모의 전투 (Lv${BATTLE.level}, 포인트 ${STAT4.map(k => BATTLE.points[k]).join("/")}, ${X.battle.n}판):`, ...X.battle.rows.map(r => `- vs ${r.id}: ${pc(r.rate)} ${r.rate > 0.6 || r.rate < 0.4 ? "실패 (40~60%)" : "통과"}`));
+  }
+  if (X.work && X.work.rows.length) L.push(`제작량: 클립 ${X.work.clips}개 (그림 ${X.work.dmin}~${X.work.dmax}장), 허브 ${X.work.hubs}장, 컨셉 ${X.work.concept}장, ChatGPT 이미지 약 ${X.work.images}장 = ${X.work.days}일 (하루 ${DAILY_IMAGES}장)`);
+  L.push(`참고 그림: ${n.files.length ? n.files.map(f => f.name).join(", ") : "없음"}`);
+  if (EMBEDDED) L.push("첨부: species.json (초안), concept-job.json (ChatGPT 작업)");
+  if (n.note) L.push(`메모: ${n.note}`);
+  const out = `assets/species/${id || "<line>"}/art/${id || "<line>"}/source/concepts`;
+  L.push("", `Agent: create this new Aimon line in ${V_PATH} following docs/SPECIES.md section 7 and the art rules in CLAUDE.md (art only from ChatGPT through the me repo's tools/chatgpt_images.py; never draw). ` + (EMBEDDED ?
+    `FIRST run the attached concept-job.json (the 4 concept variants of the partner form): python -X utf8 C:/Users/kiiwo/me/tools/chatgpt_images.py concept-job.json --out ${out} ; show the 4 variants to the owner before anything else and wait for the pick before species.json and clips. The attached species.json is a draft (schema-checked, stats and budget checked in the studio): use it once the owner has picked.` :
+    `FIRST make 4 concept variants of the partner form (a concept-job.json for tools/chatgpt_images.py, --out ${out}), show them to the owner before anything else and wait for the pick before species.json and clips.`));
+  return L.filter(x => x != null).join("\n");
+}
+
+/* --- view --- */
 const PIPE = ["컨셉 그림 (ChatGPT)", "오너 승인", "species.json", "기준 그림·허브", "클립 시트 (ChatGPT)", "검사·팩", "출시"];
 function viewNew(root) {
-  const pre = h("pre", {class: "pre", id: "preview"}), upd = () => { pre.textContent = newOrderText(); };
-  const txt = (k, label, ph, req) => h("label", {class: "fld"}, h("span", null, label + (req ? " *" : "")), h("input", {type: "text", value: NEW[k], placeholder: ph || "", required: !!req, oninput: e => { NEW[k] = e.target.value; upd(); }}));
-  const area = (k, label) => h("label", {class: "fld"}, h("span", null, label), h("textarea", {oninput: e => { NEW[k] = e.target.value; upd(); }}, NEW[k]));
+  const box = {life: null}, start = () => {
+    const life = {alive: true, timers: new Set(), stops: []}; box.life = life;
+    const flush = () => { if (!life.noSave) draftSave(); }; window.addEventListener("pagehide", flush); life.stops.push(() => { window.removeEventListener("pagehide", flush); flush(); });
+    life.stops.push(() => life.timers.forEach(clearTimeout));
+    build(root, life, () => { life.noSave = true; life.alive = false; life.stops.forEach(f => { try { f(); } catch (e) { /* ignore */ } }); box.life = null; root.textContent = ""; start(); });
+  };
+  start();
+  return () => { const l = box.life; if (l) { l.alive = false; l.stops.forEach(f => { try { f(); } catch (e) { /* ignore */ } }); } };
+}
+function build(root, life, reset) {
+  if (!NEW.base) Object.assign(NEW, statsDefaults());
+  const T = [], bus = document.createElement("span"), phone = window.matchMedia("(max-width:640px)").matches;
+  let saveT = 0;
+  const all = () => {
+    for (const t of T) { try { t.upd(); } catch (e) { console.warn(e); } }
+    clearTimeout(saveT); saveT = setTimeout(draftSave, 300); life.timers.add(saveT);
+  };
+  const tool = (id, title, heavy, ...kids) => h("details", {class: "panel tool", id, open: !(phone && heavy)}, h("summary", null, title), h("div", {class: "tb"}, ...kids));
+  const addT = (t) => { T.push(t); return t; };
+  /* --- the form --- */
+  const txt = (k, label, ph, req, id) => h("label", {class: "fld"}, h("span", null, label + (req ? " *" : "")), h("input", {type: "text", id, value: NEW[k], placeholder: ph || "", required: !!req, oninput: e => { NEW[k] = e.target.value; all(); }}));
+  const area = (k, label) => h("label", {class: "fld"}, h("span", null, label), h("textarea", {oninput: e => { NEW[k] = e.target.value; all(); }}, NEW[k]));
   const colors = h("div"), drawColors = () => {
     colors.textContent = "";
-    NEW.colors.forEach((c, i) => colors.append(h("span", {class: "col"}, h("i", {style: {background: c}}), c, h("button", {"aria-label": c + " 지우기", onclick: () => { NEW.colors.splice(i, 1); drawColors(); upd(); }}, icon("x")))));
-    if (NEW.colors.length < 6) { const p = h("input", {type: "color", value: "#ef9483", "aria-label": "색 고르기", style: {width: "36px", height: "28px", padding: 0, border: "1px solid var(--bd)", borderRadius: "6px", background: "none"}}); colors.append(p, h("button", {class: "btn sm", onclick: () => { NEW.colors.push(p.value); drawColors(); upd(); }}, icon("plus"), "색 추가")); }
+    NEW.colors.forEach((c, i) => colors.append(h("span", {class: "col"}, h("i", {style: {background: c}}), c, h("button", {"aria-label": c + " 지우기", onclick: () => { NEW.colors.splice(i, 1); drawColors(); all(); }}, icon("x")))));
+    if (NEW.colors.length < 6) { const p = h("input", {type: "color", id: "col-pick", value: "#ef9483", "aria-label": "색 고르기", style: {width: "36px", height: "28px", padding: 0, border: "1px solid var(--bd)", borderRadius: "6px", background: "none"}}); colors.append(p, h("button", {class: "btn sm", id: "col-add", onclick: () => { NEW.colors.push(p.value); drawColors(); all(); }}, icon("plus"), "색 추가")); }
   };
   drawColors();
-  const stg = h("div", null, ["알", "유년기", "성장기"].map((t, i) => h("label", {class: "cb"}, h("input", {type: "checkbox", checked: NEW.stages[i], onchange: e => { NEW.stages[i] = e.target.checked; upd(); }}), t)));
-  const filesEl = h("div", {class: "mu sm"}), fileIn = h("input", {type: "file", accept: "image/*", multiple: true, "aria-label": "참고 그림", onchange: e => {
+  const addColor = hex => { if (NEW.colors.includes(hex)) return; if (NEW.colors.length >= 6) return toast("색은 6개까지예요"); NEW.colors.push(hex); drawColors(); all(); };
+  const stg = h("div", null, STAGES3.map((t, i) => h("label", {class: "cb"}, h("input", {type: "checkbox", checked: NEW.stages[i], onchange: e => { NEW.stages[i] = e.target.checked; all(); }}), t)));
+  const filesEl = h("div", {class: "mu sm"}), fileIn = h("input", {type: "file", accept: "image/*", multiple: true, id: "f-files", "aria-label": "참고 그림", onchange: e => {
     const ok = [], bad = [];
     for (const f of e.target.files) (f.size > 20 * 1048576 ? bad : ok).push(f);
     NEW.files = ok.slice(0, 4); if (bad.length || ok.length > 4) toast("그림은 20MB 이하로 4장까지만 받아요");
-    filesEl.textContent = NEW.files.map(f => `${f.name} (${num(f.size / 1048576)}MB)`).join(", "); upd();
+    filesEl.textContent = NEW.files.map(f => `${f.name} (${num(f.size / 1048576)}MB)`).join(", "); all(); bus.dispatchEvent(new Event("files"));
   }});
+  if (NEW.files.length) filesEl.textContent = NEW.files.map(f => `${f.name} (${num(f.size / 1048576)}MB)`).join(", ");
+  const formPanel = h("section", {class: "panel"}, h("div", {class: "row"}, h("h2", null, "새 아이몬"), h("span", {class: "sp"}), h("button", {class: "btn sm", id: "draft-reset", title: "임시 저장한 내용을 지워요", onclick: ev => {
+    const b = ev.currentTarget; if (!b.__arm) { b.__arm = true; b.textContent = "정말 지울까요?"; setTimeout(() => { b.__arm = false; b.textContent = "초기화"; }, 3000); return; } // two clicks (a sandboxed frame may block confirm())
+    const d = NEW0(); for (const k in NEW) delete NEW[k]; Object.assign(NEW, d); try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* none */ }
+    for (const k in X) delete X[k]; reset();
+  }}, "초기화")), h("p", {class: "mu sm"}, "새 종(알 · 유년기 · 성장기)을 시작하는 지시를 만들어요. 쓰는 내용은 이 기기에 임시 저장돼요 (그림 제외)."),
+    h("div", {class: "three"}, txt("ko", "이름 (한국어)", "담비", true, "f-ko"), txt("en", "English", "Dambi", false, "f-en"), txt("ja", "日本語", "ダンビ", false, "f-ja")),
+    txt("concept", "한 줄 컨셉", "복숭아색 아기사슴, 리본 모양 뿔"), h("div", {class: "three"}, txt("motif", "모티브 (동물/물건)", "사슴"), txt("persona", "성격", "수줍음이 많고 다정함"), txt("eyes", "눈 (종마다 고유한 눈 디자인)", "큰 짙은 자주색 눈, 속눈썹", true, "f-eyes")),
+    h("div", {class: "fld"}, h("span", null, "색 (최대 6개)"), colors), h("div", {class: "fld"}, h("span", null, "진화 계획 (전투 형태는 나중에)"), stg),
+    h("label", {class: "cb"}, h("input", {type: "checkbox", checked: NEW.starter, onchange: e => { NEW.starter = e.target.checked; all(); }}), "스타터"),
+    h("div", {class: "fld", style: {marginTop: "8px"}}, h("span", null, "참고 그림 (선택, 4장 · 20MB 이하" + (EMBEDDED ? "" : " · z 안에서만 첨부돼요") + ")"), fileIn, filesEl), area("note", "메모"));
+
+  /* --- 1. names and ids --- */
+  const idIn = h("input", {type: "text", id: "f-id", value: NEW.id, "aria-label": "줄 ID", oninput: e => { NEW.id = e.target.value; all(); }});
+  const bIn = (k, label, id) => h("label", {class: "fld"}, h("span", null, label), h("input", {type: "text", id, value: NEW[k], oninput: e => { NEW[k] = e.target.value; all(); }}));
+  const idList = h("ul", {class: "chk", id: "ids-list"}), derived = h("div", {class: "mu sm", id: "ids-derived"});
+  const sugBtn = h("button", {class: "btn sm", id: "ids-sug", onclick: () => {
+    const s = nameSet().sug; for (const [k, v, id] of [["babyKo", s.ko, "f-bko"], ["babyEn", s.en, "f-ben"], ["babyJa", s.ja, "f-bja"]]) if (v) { NEW[k] = v; root.querySelector("#" + id).value = v; }
+    all();
+  }}, "제안 채우기");
+  const idsPanel = tool("t-ids", "이름 · ID 검사", false, h("p", {class: "mu sm"}, "알 · 유년기 · 성장기 ID는 서버 전체에서 하나뿐이어야 해요. 실제 줄의 이름 짓는 방식(담비 → 담콩)으로 유년기 이름을 제안해요."),
+    h("div", {class: "three"}, h("label", {class: "fld"}, h("span", null, "줄 ID (비우면 English에서)"), idIn), bIn("babyKo", "유년기 한국어", "f-bko"), bIn("babyEn", "유년기 English", "f-ben")), h("div", {class: "three"}, bIn("babyJa", "유년기 日本語", "f-bja")),
+    h("div", {class: "row"}, sugBtn), derived, idList);
+  addT({upd() {
+    const ns = nameSet(), r = checkNames(ns); X.ids = r;
+    idIn.placeholder = ns.id || "dambi"; root.querySelector("#f-bko").placeholder = ns.sug.ko || "담콩"; root.querySelector("#f-ben").placeholder = ns.sug.en || "Damkong"; root.querySelector("#f-bja").placeholder = ns.sug.ja || "ダムコン";
+    derived.textContent = ["egg", "baby", "partner"].filter(k => ns[k].on).map(k => `${ns[k].id} (${ns[k].name.ko || "?"})`).join(" → ");
+    idList.textContent = ""; for (const it of r.items) idList.append(h("li", {class: it.lvl}, h("b", null, it.lvl === "ok" ? "✓" : "✗"), h("span", null, it.t)));
+  }});
+
+  /* --- 2. colours --- */
+  const swEl = h("div", {class: "sws", id: "col-sw"}), nearEl = h("div", {id: "col-near"}), exState = h("span", {class: "mu sm"});
+  let exTok = 0;
+  const extract = async () => {
+    const tok = ++exTok; swEl.textContent = ""; if (!NEW.files.length) { exState.textContent = "참고 그림을 올리면 색을 뽑아요"; return; }
+    exState.textContent = "색을 뽑는 중…";
+    try {
+      const r = await extractColors(NEW.files, life); if (!r || tok !== exTok || !life.alive) return;
+      exState.textContent = r.length ? "눌러서 색 목록에 더해요 (투명 배경 PNG가 가장 정확해요)" : "불투명한 픽셀이 없어요";
+      for (const c of r) swEl.append(h("button", {class: "swb", title: `${c.hex} · ${num(c.share * 100, 0)}%`, "aria-label": c.hex + " 추가", onclick: () => addColor(c.hex)}, h("i", {style: {background: c.hex}}), c.hex));
+    } catch (e) { console.warn(e); exState.textContent = "색을 뽑지 못했어요"; }
+  };
+  bus.addEventListener("files", extract);
+  const colPanel = tool("t-color", "색 도우미", false, h("div", {class: "row"}, h("b", null, "참고 그림에서 색 뽑기"), h("button", {class: "btn sm", id: "col-extract", onclick: extract}, "다시 뽑기")), swEl, exState,
+    h("div", {class: "grp", style: {marginTop: "12px"}}, "기존 종과 색 거리"), nearEl);
+  addT({upd() {
+    const near = nearLines(); X.near = near; nearEl.textContent = "";
+    if (!near.length) { nearEl.append(h("span", {class: "mu sm"}, "색을 더하면 가장 비슷한 종 3개를 보여줘요")); return; }
+    nearEl.append(h("div", {class: "mu sm"}, `각 새 색에서 그 종 팔레트의 가장 가까운 색까지 ΔE2000 평균 (${TOO_CLOSE} 미만이면 너무 비슷해요)`));
+    for (const x of near.slice(0, 3)) nearEl.append(h("div", {class: "row near", "data-line": x.id}, h("b", null, x.name), h("span", {class: "mu sm"}, x.id), h("span", {class: "sp"}), h("span", {class: "tag " + (x.score < TOO_CLOSE ? "wn" : "ok")}, num(x.score, 1)), x.score < TOO_CLOSE ? h("span", {class: "tag wn"}, "너무 비슷해요") : null, swatches(x.pal.slice(0, 6))));
+  }});
+  extract();
+
+  /* --- 3. size --- */
+  const szSel = selectEl([[0, "알"], [1, "유년기"], [2, "성장기"]], NEW.size.stage, v => { NEW.size.stage = +v; syncRange(); all(); }, "단계"), szCv = h("canvas", {class: "sizecv", id: "size-cv"}), szVal = h("b", {id: "sz-val"});
+  szSel.id = "sz-stage";
+  const szRange = h("input", {type: "range", id: "sz-h", "aria-label": "몸 높이", step: 1, oninput: e => { NEW.size.h[NEW.size.stage] = +e.target.value; szVal.textContent = e.target.value + " px"; all(); }});
+  const syncRange = () => {
+    const st = NEW.size.stage, bh = ((S.std.stages || {})[st] || {}).body_height || [64, 128], v = Math.max(bh[0], Math.min(bh[1], NEW.size.h[st] || Math.round((bh[0] + bh[1]) / 2)));
+    NEW.size.h[st] = v; szRange.min = bh[0]; szRange.max = bh[1]; szRange.value = v; szVal.textContent = v + " px"; szRange.title = `${bh[0]} ~ ${bh[1]} px (clips.json stages)`; szRng.textContent = `${bh[0]} ~ ${bh[1]} px`;
+  };
+  const szRng = h("span", {class: "mu sm"});
+  const szPanel = tool("t-size", "크기 비교", true, h("div", {class: "row"}, h("label", {class: "cb"}, "단계 ", szSel), h("label", {class: "cb sp"}, "몸 높이 ", szRange, " ", szVal, " ", szRng)),
+    h("div", {class: "mu sm", style: {margin: "4px 0"}}, "같은 단계의 모든 형태를 한 바닥선에 세워요. 점선 칸은 단계의 캔버스예요. 새 아이몬은 올린 첫 그림 (없으면 점선 상자)."), h("div", {style: {width: "100%"}}, szCv));
+  syncRange();
+  let szBusy = false;
+  const szDraw = async () => {
+    if (!szPanel.open || !life.alive) return; const tok = szCv.__tok = (szCv.__tok || 0) + 1; if (szBusy) return; szBusy = true;
+    try { await drawSize(szCv, tok, life); if (tok !== szCv.__tok) { szBusy = false; return szDraw(); } } catch (e) { console.warn(e); }
+    szBusy = false;
+  };
+  szPanel.addEventListener("toggle", szDraw); window.addEventListener("resize", szDraw); life.stops.push(() => window.removeEventListener("resize", szDraw));
+  bus.addEventListener("files", () => { trimMem.delete(NEW.files[0]); szDraw(); });
+  addT({upd() { X.size = NEW.size; szDraw(); }});
+
+  /* --- 4. stats + mock battle --- */
+  const nin = (obj, k, id) => h("input", {type: "number", class: "nin", id, step: "any", min: 0, value: obj[k], "aria-label": id, oninput: e => { const v = parseFloat(e.target.value); obj[k] = isFinite(v) ? v : 0; if (X.battle) X.battle.stale = true; all(); }});
+  const mvSel = [0, 1, 2].map(i => { const s = h("select", {id: "mv-" + i, "aria-label": "기술 " + (i + 1), onchange: e => { NEW.moves[i] = e.target.value; if (X.battle) X.battle.stale = true; all(); }}, h("option", {value: NEW.moves[i]}, NEW.moves[i])); return s; });
+  const budEl = h("ul", {class: "chk", id: "bud-list"}), btOut = h("div", {id: "bt-out"}), btProg = h("progress", {max: 1, value: 0, style: {display: "none", width: "120px"}}), btStat = h("span", {class: "mu sm", id: "bt-stat"});
+  const btN = h("input", {type: "number", class: "nin", id: "bt-n", min: 20, max: 20000, step: 10, value: 2000, style: {width: "80px"}, "aria-label": "판 수"});
+  const btRun = h("button", {class: "btn pri sm", id: "bt-run"}, "모의 전투"), btCancel = h("button", {class: "btn sm", id: "bt-cancel", style: {display: "none"}}, "멈추기");
+  let B = null, bst = {cancel: false}, running = false;
+  const fillMoves = () => {
+    const KIND = {physical: "물리", special: "특수", guard: "방어", buff: "강화"}, opts = Object.values(B.MOVES).map(m => [m.id, `${m.name.ko} · ${KIND[m.kind] || m.kind}${m.power ? " " + m.power : ""}`]);
+    mvSel.forEach((s, i) => { s.textContent = ""; for (const [v, t] of opts) s.append(h("option", {value: v, selected: v === NEW.moves[i]}, t)); });
+  };
+  loadBattle().then(b => { if (!life.alive) return; B = b; fillMoves(); all(); }, () => { if (life.alive) btStat.textContent = "전투 엔진(server/Battle.js)을 읽지 못했어요"; });
+  const renderBattle = () => {
+    btOut.textContent = ""; const r = X.battle; if (!r) return;
+    btOut.append(h("div", {class: "mu sm"}, `Lv${BATTLE.level} · 포인트 ${STAT4.map(k => BATTLE.points[k]).join("/")} · ${r.n}판 (짝수 번 시드는 자리를 바꿔요)` + (r.stale ? " · 스탯이 바뀌어서 이전 결과예요" : "")));
+    const ul = h("ul", {class: "chk"}); btOut.append(ul);
+    for (const x of r.rows) { const bad = x.rate > 0.6 || x.rate < 0.4; ul.append(h("li", {class: bad ? "n" : "y", "data-opp": x.id}, h("b", null, bad ? "✗" : "✓"), h("span", null, `${x.name} (${x.id}): ${num(x.rate * 100, 1)}%  (${x.w}승 ${x.d}무)`, x.sub.length ? h("span", {class: "mu sm"}, ` · 엔진에 없는 기술 ${x.sub.join(", ")}은 같은 칸의 냐모 기술로 대신했어요`) : null))); }
+  };
+  btRun.onclick = async () => {
+    if (running) return; running = true; bst = {cancel: false}; btRun.disabled = true; btCancel.style.display = ""; btProg.style.display = ""; btProg.value = 0; btStat.textContent = "";
+    try {
+      if (!B) B = await loadBattle(); fillMoves();
+      const N = Math.max(20, Math.min(20000, Math.round(+btN.value) || 2000)), id = nameSet().id || "new";
+      const rows = await simAll(B, {id, stage: 2, base: NEW.base, growth: NEW.growth, moves: NEW.moves}, oppList(B), N, life, bst, p => { btProg.value = p; btStat.textContent = Math.round(p * 100) + "%"; });
+      if (rows && life.alive) { X.battle = {n: N, rows, stale: false}; btStat.textContent = `끝났어요 · ${rows.filter(r => r.rate > 0.6 || r.rate < 0.4).length ? "40~60%를 벗어난 상대가 있어요" : "모두 40~60% 안이에요"}`; }
+      else if (life.alive) btStat.textContent = "멈췄어요";
+    } catch (e) { console.warn(e); btStat.textContent = e && /invalid_argument/.test(e.message) ? "스탯이나 기술이 전투 엔진에 맞지 않아요: " + e.message.replace("invalid_argument: ", "") : "모의 전투를 하지 못했어요"; }
+    running = false; if (life.alive) { btRun.disabled = false; btCancel.style.display = "none"; btProg.style.display = "none"; renderBattle(); all(); }
+  };
+  btCancel.onclick = () => { bst.cancel = true; };
+  life.stops.push(() => { bst.cancel = true; });
+  const grid = (obj, label) => h("div", {class: "nums"}, h("span", {class: "mu sm"}, label), STAT_K.map(k => h("label", {class: "nl"}, h("span", null, k), nin(obj, k, `${label === "시작" ? "b" : "g"}-${k}`))));
+  const resetStats = h("button", {class: "btn sm", id: "st-reset", onclick: () => { Object.assign(NEW, statsDefaults()); for (const o of [NEW.base, NEW.growth]) for (const k of STAT_K) { const el = root.querySelector(`#${o === NEW.base ? "b" : "g"}-${k}`); if (el) el.value = o[k]; } NEW.moves.forEach((m, i) => { mvSel[i].value = m; }); if (X.battle) X.battle.stale = true; all(); }}, "실제 종의 평균으로");
+  const statsPanel = tool("t-stats", "스탯 설계 · 모의 전투 (성장기)", true, h("p", {class: "mu sm"}, "기본값은 실제 성장기 형태의 평균이에요. 예산: 능력 합계 20 ± 10%, 성장 합계 3.2 ± 10%, base.hp 40 ± 20%, hp/2 + 합계 일정 (docs/SPECIES.md 3)."),
+    grid(NEW.base, "시작"), grid(NEW.growth, "성장"), h("div", {class: "three", style: {marginTop: "8px"}}, mvSel), h("div", {class: "row", style: {margin: "8px 0"}}, resetStats), budEl,
+    h("div", {class: "grp"}, "모의 전투"), h("div", {class: "row"}, h("label", {class: "cb"}, "판 수 ", btN), btRun, btCancel, btProg, btStat),
+    h("div", {class: "mu sm", style: {margin: "4px 0"}}, `실제 성장기 형태마다 Lv${BATTLE.level}, 같은 포인트(${STAT4.map(k => BATTLE.points[k]).join("/")})로 겨뤄요 (tools/battle_test.mjs). 승률이 40~60%를 벗어나면 실패예요 (SPECIES.md 7).`), btOut);
+  addT({upd() {
+    const c = budgetChecks(B); X.budget = c; budEl.textContent = "";
+    for (const x of c) budEl.append(h("li", {class: x.ok ? "y" : "n"}, h("b", null, x.ok ? "✓" : "✗"), h("span", null, x.t)));
+    renderBattle();
+  }});
+
+  /* --- 5. species.json draft --- */
+  const dErr = h("ul", {class: "chk", id: "draft-errs"}), dPre = h("pre", {class: "pre", id: "draft-json"}), dSum = h("div", {class: "mu sm", id: "draft-sum"});
+  const draftPanel = tool("t-draft", "species.json 초안", true, h("p", {class: "mu sm"}, "스키마(species.schema.json)로 바로 검사해요. z 안에서 보내면 species.json으로 첨부돼요."), dSum, dErr,
+    h("div", {class: "row", style: {margin: "8px 0"}}, h("button", {class: "btn sm", id: "draft-copy", onclick: () => cp(X.draft.text, "species.json을 복사했어요")}, icon("copy"), "복사"), h("button", {class: "btn sm", id: "draft-dl", onclick: () => dlFile("species.json", X.draft.text)}, "내려받기")), h("details", null, h("summary", null, "JSON 보기"), dPre));
+  let schema = null;
+  addT({upd() {
+    const d = buildDraft(); X.draft = d; dPre.textContent = d.text;
+    if (!schema) { dSum.textContent = "스키마를 읽는 중…"; loadSchema().then(s => { schema = s; if (life.alive) all(); }, () => { dSum.textContent = "스키마(species.schema.json)를 읽지 못했어요"; }); return; }
+    const errs = []; jsv(schema, d.obj, schema, "", errs); d.errors = errs; dErr.textContent = "";
+    dSum.textContent = errs.length ? `스키마 오류 ${errs.length}건` : "스키마 검사 통과 (오류 0건)"; dSum.className = "sm " + (errs.length ? "bd" : "ok");
+    for (const e of errs.slice(0, 30)) dErr.append(h("li", {class: "n"}, h("b", null, "✗"), h("span", null, `${e.path}: ${e.msg}`)));
+  }});
+
+  /* --- 6. workload --- */
+  const wkOut = h("div", {id: "work-out"});
+  const num2 = (k, label, id, step) => h("label", {class: "cb"}, label + " ", h("input", {type: "number", class: "nin", id, min: 0.1, step, value: NEW[k], style: {width: "70px"}, oninput: e => { const v = parseFloat(e.target.value); NEW[k] = isFinite(v) && v > 0 ? v : 1; all(); }}));
+  const workPanel = tool("t-work", "제작량 예상", true, h("p", {class: "mu sm"}, "고른 단계의 필수 클립 (clips.json stages.roles, 택배는 선택이라 뺐어요)과 ChatGPT 이미지 수예요."),
+    h("div", {class: "row"}, num2("sheets", "클립당 시트", "wk-sheets", 1), num2("retry", "다시 만드는 배율", "wk-retry", 0.1)),
+    h("div", {class: "mu sm", style: {margin: "4px 0"}}, "클립당 시트 1장: ANIMATION.md 8 단계 5 (한 클립의 그림 전부를 시트 한 장에). 다시 만드는 배율 1.3은 문서에 없는 추정이에요 (빛번짐·크기 어긋남으로 다시 만들기)."), wkOut);
+  addT({upd() {
+    const w = workload(); X.work = w; wkOut.textContent = "";
+    if (!w.rows.length) { wkOut.append(h("span", {class: "mu sm"}, "단계를 하나 이상 고르세요")); return; }
+    wkOut.append(h("div", {class: "tblw"}, h("table", {class: "tbl"}, h("tr", null, ["단계", "클립", "그림(최소~최대)", "허브"].map(t => h("th", null, t))),
+      w.rows.map(r => h("tr", null, h("td", null, r.name), h("td", null, r.clips), h("td", null, `${r.dmin}~${r.dmax}`), h("td", null, r.hubs))),
+      h("tr", null, h("td", null, h("b", null, "합계")), h("td", null, h("b", {id: "wk-clips"}, w.clips)), h("td", null, h("b", {id: "wk-draw"}, `${w.dmin}~${w.dmax}`)), h("td", null, h("b", null, w.hubs))))),
+      h("div", {class: "kv"}, h("div", null, h("span", null, "컨셉 그림"), h("b", null, w.concept)), h("div", null, h("span", null, "시트 (재시도 포함)"), h("b", null, w.sheets)), h("div", null, h("span", null, "ChatGPT 이미지"), h("b", {id: "wk-images"}, w.images)),
+        h("div", null, h("span", null, `일수 (하루 ${DAILY_IMAGES}장, 오전 8:15 초기화)`), h("b", {id: "wk-days"}, w.days))));
+  }});
+
+  /* --- 7. ChatGPT job --- */
+  const jobPre = h("pre", {class: "pre", id: "job-json"});
+  const jobPanel = tool("t-job", "ChatGPT 작업 JSON", true, h("p", {class: "mu sm"}, "me 저장소의 tools/chatgpt_images.py 작업 파일이에요 (컨셉 4장, 투명 PNG, 냐모·담비 성장기 그림을 스타일 참고로). z 안에서 보내면 concept-job.json으로 첨부돼요."),
+    h("div", {class: "row", style: {margin: "8px 0"}}, h("button", {class: "btn sm", id: "job-copy", onclick: () => cp(X.job.text, "작업 JSON을 복사했어요")}, icon("copy"), "복사"), h("button", {class: "btn sm", id: "job-dl", onclick: () => dlFile("concept-job.json", X.job.text)}, "내려받기")),
+    h("code", {class: "sm"}, "python -X utf8 C:/Users/kiiwo/me/tools/chatgpt_images.py concept-job.json --out <폴더>"), jobPre);
+  addT({upd() { const j = conceptJob(); X.job = j; jobPre.textContent = j.text; }});
+
+  /* --- send --- */
+  const pre = h("pre", {class: "pre", id: "preview"}), cnt = h("span", {class: "mu sm", id: "order-len"});
+  addT({upd() { const t = newOrderText(); pre.textContent = t; cnt.textContent = `${t.length}/4000자`; cnt.style.color = t.length > 4000 ? "var(--bad)" : ""; }});
   const pk = pcPicker(), sendB = h("button", {class: "btn pri", id: "send-new"}, icon("send"), EMBEDDED ? "보내기" : "복사하기");
   const sent = h("div");
   sendB.onclick = async () => {
+    if (X.ids && X.ids.hard) { toast("ID를 먼저 고쳐 주세요: " + X.ids.items.find(x => x.hard).t); (root.querySelector("#t-ids") || {}).open = true; root.querySelector("#f-id").focus(); return; }
     if (!NEW.ko.trim() || !NEW.eyes.trim()) { toast("이름(한국어)과 눈은 꼭 필요해요"); (NEW.ko.trim() ? root.querySelector("#f-eyes") : root.querySelector("#f-ko")).focus(); return; }
     sendB.disabled = true;
-    try { if (await sendOrder(newOrderText(), NEW.files, "새 아이몬 · " + NEW.ko, pk)) { sent.textContent = ""; sent.append(sentList()); } } catch (e) { console.warn(e); toast("보내지 못했어요. 다시 시도해 주세요"); }
+    try {
+      const files = NEW.files.slice(); if (EMBEDDED) { files.push(new File([X.draft.text], "species.json", {type: "application/json"}), new File([X.job.text], "concept-job.json", {type: "application/json"})); }
+      if (await sendOrder(newOrderText(), files, "새 아이몬 · " + NEW.ko, pk)) { sent.textContent = ""; sent.append(sentList()); }
+    } catch (e) { console.warn(e); toast("보내지 못했어요. 다시 시도해 주세요"); }
     sendB.disabled = false;
   };
   sent.append(sentList());
-  const f = (el, id) => { if (id) el.querySelector("input,textarea").id = id; return el; };
-  root.append(h("div", {class: "wz"},
-    h("section", {class: "panel"}, h("h2", null, "새 아이몬"), h("p", {class: "mu sm"}, "새 종(알 · 유년기 · 성장기)을 시작하는 지시를 만들어요."),
-      h("div", {class: "three"}, f(txt("ko", "이름 (한국어)", "담비", true), "f-ko"), txt("en", "English", "Dambi"), txt("ja", "日本語", "ダンビ")),
-      txt("concept", "한 줄 컨셉", "복숭아색 아기사슴, 리본 모양 뿔"), h("div", {class: "three"}, txt("motif", "모티브 (동물/물건)", "사슴"), txt("persona", "성격", "수줍음이 많고 다정함"), f(txt("eyes", "눈 (종마다 고유한 눈 디자인)", "큰 짙은 자주색 눈, 속눈썹", true), "f-eyes")),
-      h("div", {class: "fld"}, h("span", null, "색 (최대 6개)"), colors), h("div", {class: "fld"}, h("span", null, "진화 계획 (전투 형태는 나중에)"), stg),
-      h("label", {class: "cb"}, h("input", {type: "checkbox", checked: NEW.starter, onchange: e => { NEW.starter = e.target.checked; upd(); }}), "스타터"),
-      h("div", {class: "fld", style: {marginTop: "8px"}}, h("span", null, "참고 그림 (선택, 4장 · 20MB 이하" + (EMBEDDED ? "" : " · z 안에서만 첨부돼요") + ")"), fileIn, filesEl), area("note", "메모")),
-    h("section", {class: "panel"}, h("h2", null, "만드는 순서"), h("div", {class: "steps"}, PIPE.map((t, i) => [i ? h("i", null, "→") : null, h("span", null, `${i + 1} ${t}`)])),
-      h("h3", {style: {marginTop: "16px"}}, "보낼 글"), pre, h("div", {style: {margin: "8px 0"}}, pk), h("div", {class: "row"}, sendB),
-      h("h3", {style: {margin: "16px 0 4px"}}, "보낸 지시"), sent)));
-  upd();
+  const sendPanel = h("section", {class: "panel"}, h("h2", null, "만드는 순서"), h("div", {class: "steps"}, PIPE.map((t, i) => [i ? h("i", null, "→") : null, h("span", null, `${i + 1} ${t}`)])),
+    h("div", {class: "row", style: {marginTop: "16px"}}, h("h3", null, "보낼 글"), cnt), pre, h("div", {style: {margin: "8px 0"}}, pk), h("div", {class: "row"}, sendB),
+    h("h3", {style: {margin: "16px 0 4px"}}, "보낸 지시"), sent);
+  root.append(h("div", {class: "wz"}, h("div", {class: "wzc"}, formPanel, idsPanel, colPanel, szPanel), h("div", {class: "wzc"}, statsPanel, draftPanel, workPanel, jobPanel, sendPanel)));
+  all();
 }
 
 /* ---------- boot ---------- */
