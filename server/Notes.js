@@ -80,7 +80,8 @@ function notesView_(aid) {
 
 function notesBytes_(value) { return Utilities.newBlob(JSON.stringify(value)).getBytes().length; }
 
-/* one change: op 'add' {text, due, id?, k?}, 'set' {id, text?, due?, done?, seen?, after?, k?}, 'del' {id}; the answer is the view */
+/* one change: op 'add' {text, due, id?, k?}, 'set' {id, text?, due?, done?, seen?, after?, k?}, 'del' {id: one id or a list}; the answer is
+   the view */
 function noteDo_(aid, by, req, op, a) {
   req = String(req || '');
   if (!/^[0-9A-Za-z_-]{8,64}$/.test(req)) throw noteErr_('invalid_argument', 'req');
@@ -103,6 +104,12 @@ function noteDo_(aid, by, req, op, a) {
       noteRenumber_(doc.items, k);
       doc.items.push({ id: id, text: text, due: due, done: 0, seen: 0, at: now, ord: noteOpen_(doc.items, k).length + 1, k: k });   // last in its list
       added = id;
+    } else if (op === 'del' && Array.isArray(a.id)) {   // several in one change (the web page's 완료 모두 지우기): one request, one rate count
+      var gone = {};
+      a.id.slice(0, NOTES_.MAX * 2).forEach(function (x) { gone[String(x)] = 1; });
+      var left = doc.items.filter(function (x) { return !gone[x.id]; });
+      if (left.length === doc.items.length) throw noteErr_('not_found', 'none');
+      doc.items = left;
     } else {
       var want = String(a.id || '');
       for (i = 0; i < doc.items.length; i++) if (doc.items[i].id === want) item = doc.items[i];

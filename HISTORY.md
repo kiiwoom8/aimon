@@ -4921,6 +4921,41 @@ also, individual with current checking notes, it'd be good to have long term mem
   (one web process); she stays on screen through a hint session. Not checked: holding Alt+Tab (it would mean injecting
   keys), the close-to-hide and the 10-minute quit, the drag by hand, the phone's Java (CI only), the 64-bit fallback.
 
+### 메모 on the web page when the lists fill up (2026-12-07)
+
+Kim: "consider the case of increasing notes in aimon web. focus on usability and ui design". With 50 to-dos and 50 메모장 notes
+the card drew every note at full height (about 70 px a to-do with its 시간 정하기 line, a 1,000-character note in full), buried
+능력치 and 내 아이몬 under some 3,000 px, had no search, kept done to-dos among the open ones, said nothing until the 51st note
+was refused, and deleted at one click with no undo.
+
+- **The card stays short** (`server/notes.html`, `NT_FOLD`, `NT_FIND`, `NT_WARN`): 8 open notes and `n개 더 보기` / `접기`
+  (never to hide only one or two; per list in `localStorage.aimonNoteMore`; a late to-do below the fold is named on the button;
+  a note just added shows and glows anyway); done to-dos under `완료 n개` (closed by default, `aimonNoteDone`) with
+  `모두 지우기` and the 3-day rule; a 메모장 note 4 lines until `전체 보기` (shown only when it overflows); a row is one line:
+  the tick, the text, a time chip only when set, one 고치기 pencil (quiet until hover on a mouse) and the handle.
+- **Finding:** tab counts for both lists; from 8 notes a search box (every word, both lists, the tabs count matches, matches
+  marked, the other list's matches one click away); the head's `지난 일 n개` opens 할 일 at the first late to-do.
+- **One panel per note** under the row at its full width (inside the text column it clipped the time on a phone): the text
+  (to-dos are now editable on the web too), the time and 시간 지우기, 저장 / 취소 (Enter; Ctrl+Enter in a 메모장 note; Esc;
+  Korean input's Enter while composing is left alone), 맨 위로, 메모장으로 / 할 일로, 삭제. A save sends only what changed (the
+  time compared to the minute, so a time with seconds from a device is not resent and its card not shown again); a redraw
+  keeps what is typed. A 메모장 editor fits its text and the row shows only the first line meanwhile.
+- **Undo:** tick, delete, 맨 위로 and a move to the other list show 되돌리기 (6 s, Ctrl+Z). A delete hides the row at once and
+  is sent when that time is over, when another delete comes, or when the page is hidden. A ticked to-do stays in place for 0.9 s,
+  then goes to 완료 and the keyboard goes on with the row that took its place.
+- **Full lists:** from 10 short of 50 the composer says `n/50개 썼어요.` (and that done to-dos go in 3 days); at 50 it is disabled
+  and says to delete notes.
+- **Server:** `noteDel` takes a list of ids (one change, one rate count: 모두 지우기 of 35 done to-dos would have met the
+  30-a-minute limit as single calls). A drop places the note next to the row it lands by, so rows folded away between are no
+  trouble.
+- **Checked:** `node tools/notes_test.mjs` (93, the list delete), `tools/i18n_test.mjs` (20 new rows; now also parses every page
+  script), `tools/api_vm_test.mjs` (178). In Chrome against a local API (`startApi` in local mode on a temp store, a signed test
+  account, 44 to-dos and 30 메모장 notes): fold and unfold with focus, search and marks, edit and save to the server, Enter /
+  Ctrl+Enter / Esc, a redraw while typing, tick in place and undo, delete and undo and the deferred send, two deletes in a row,
+  모두 지우기 in one request, 맨 위로 and undo, a move to 할 일 and undo, the late chip, Alt+Down past the fold, an add below the
+  fold, a full list, a real mouse drag on the handle; 390 px and 820 px wide. Not checked: a phone's touch drag on this page,
+  Korean IME composition (reasoned from `isComposing`), the PC's WebView2 window.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -5222,6 +5257,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 257 | `cd8506a` | 12-06 | Aimon | 아이몬 메뉴: a second click raises the open `--app` window (found by its title) instead of opening another; its Korean title literal failed `tools/i18n_test.mjs`, so that Release did not publish |
 | 258 | This commit | 12-07 | Aimon | 메모 opens with the caret in the field; offline notes kept on the device (`Aimon.notes`, `NoteOutbox`) and sent when back online; two lists 할 일 / 메모장 with the user's order (drag, Alt+Up / Down, `noteSet` `after` / `k`, store 256 KB for notes); she hides within 0.1 s for Alt+Tab and never for her own hints (QUNS_BUSY); 아이몬 메뉴 in Aimon's own WebView2 window (`aimon_web.c`) |
 | 259 | This commit | 12-07 | Aimon | Android: `NoteSheet`'s note drag and its swipe-to-close both declared `dragFrom` (CI's javac: already defined; float to int); the swipe's is `closeFrom` |
+| 260 | This commit | 12-07 | Aimon | Web 메모 for full lists: 8 rows and 더 보기, search from 8 notes, 완료 n개 fold with 모두 지우기 (`noteDel` takes a list), 4-line 메모장 notes, one 고치기 panel per row (to-do text editable), 지난 일 chip, a countdown near 50, undo for tick / delete / 맨 위로 / move with deferred deletes; i18n test parses page scripts | Kim: consider the case of increasing notes in aimon web, usability and UI |
 
 ## 5. Lessons learned: rules not to break
 
@@ -6223,6 +6259,11 @@ last ten are all `worktree-agent-*` into `element-hints`.
   An agent added the note drag's `int dragFrom` to `NoteSheet`, which already had the swipe-to-close's `float dragFrom`;
   the Android run failed on it (2026-12-07). Before pushing such Java, `grep -n '<name>'` each new member in its class.
 
+- **Parse a page script after a scripted edit.** A Python replacement that meant the two characters `\n` inside a JS string wrote
+  a real line break into `server/notes.html`; the whole script failed and the 메모 card stayed empty (2026-12-07, caught in the
+  local try-out). `tools/i18n_test.mjs` now parses every script of the web pages; in an edit script, write a regex such as
+  `/\n/` or build the text from `chr(10)` rather than nest escapes.
+
 - **A page z runs as `srcdoc` gets z's URL as its base.** `<a href="#/x">` there navigates the frame to z itself; route
   in-page links through `location.hash`, and test the page the way its host loads it (Aimon Studio, 2026-12-06: the
   UI test set `location.hash` in a `src` frame and passed while every click in z failed).
@@ -6434,6 +6475,9 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 메모 has two lists, 할 일 and 메모장, each in the order the user drags; a new note goes last | 2026-12-07 | One list sorted by time |
 | A note change made offline is kept on the device and sent later; only a refusal takes it back | 2026-12-07 | Given up and taken back when the connection stayed down |
 | The PC's 아이몬 메뉴 is Aimon's own WebView2 window, one at a time, hidden on close | 2026-12-07 | A Chrome / Edge `--app` window per click |
+| The web 메모 card shows 8 open notes, then 더 보기; done to-dos fold under 완료 n개; a 메모장 note shows 4 lines | 2026-12-07 | Every note at full height, done ones among them |
+| A web 메모 row has one 고치기 button; time, move, 맨 위로 and delete are in its panel | 2026-12-07 | 시간 정하기 and a delete button on every row |
+| Tick, delete, 맨 위로 and a move to the other list on the web page can be undone for 6 s; a delete is sent after that | 2026-12-07 | Deleted at one click, no undo |
 
 ## 7. Open threads
 

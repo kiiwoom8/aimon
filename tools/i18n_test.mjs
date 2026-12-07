@@ -1,4 +1,4 @@
-// Offline check of the three languages (docs/I18N.md): every table has the same keys in ko, en and ja, the placeholders match,
+// Offline check of the three languages (docs/I18N.md) and that every web page script parses: every table has the same keys in ko, en and ja, the placeholders match,
 // nothing is empty, and every Korean text a source file shows has a row. Covers the server (server/I18n.js: its rows, and the
 // Korean text of every throw site), the web page (server/i18n.html against web.html, social.html, community.html, notes.html), the
 // Windows app (aimon_text.c against the C sources) and the phone (res/values*/strings.xml and the table in code).
@@ -140,6 +140,8 @@ const note = m => problems.push(m);
     for (const t of markup.split(/<[^>]*>/)) if (HANGUL.test(t)) for (const x of missing(t)) note(f + ' text with no row: ' + x);
     for (const a of markup.matchAll(/\b(?:title|aria-label|placeholder|alt)="([^"]*)"/g)) if (HANGUL.test(a[1])) for (const x of missing(a[1])) note(f + ' attribute with no row: ' + x);
     const code = scripts.map(s => s[1]).join('\n');
+    // every script of the page parses (2026-12-07: a scripted edit left a raw line break in a string and the whole 메모 script died)
+    scripts.forEach((s, n) => { checks++; try { new Function(s[1].replace(/<\?[\s\S]*?\?>/g, '0')); } catch (e) { note(f + ' script ' + (n + 1) + ' does not parse: ' + e.message); } });
     const lits = literals(code);
     if (process.env.I18N_VERBOSE) console.log(f, 'literals with Hangul:', lits.length);
     for (const l of lits) for (const x of missing(l.s)) note(f + ':' + l.line + ' script text with no row: ' + JSON.stringify(x) + (process.env.I18N_ALL ? '   [in: ' + l.s.slice(0, 80).split(String.fromCharCode(10)).join(' ') + ']' : ''));

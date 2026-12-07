@@ -481,9 +481,12 @@ window.AIMON_FIRST = (function () {
           </div>
         </div>
         <section class="card" id="noteCard">
-          <div class="card-head"><h2>메모</h2><span class="grow"></span><span class="chip" id="noteCount"></span></div>
+          <div class="card-head"><h2>메모</h2><span class="grow"></span><button type="button" class="chip late nt-late" id="noteLate" title="지난 일 보기" hidden></button></div>
           <div class="mute" style="margin:-6px 2px 8px">PC와 폰, 이 페이지에 같이 보여요. 시간을 정하면 아이몬이 있는 기기에서 카드로 알려줘요.</div>
-          <span class="segc" id="noteTabs" role="group" aria-label="메모 종류" style="margin-bottom:10px"><button type="button" data-nt-tab="todo" aria-pressed="true">할 일</button><button type="button" data-nt-tab="memo" aria-pressed="false">메모장</button></span>
+          <div class="nt-tools">
+            <span class="segc" id="noteTabs" role="group" aria-label="메모 종류"><button type="button" data-nt-tab="todo" aria-pressed="true">할 일<span class="nt-n"></span></button><button type="button" data-nt-tab="memo" aria-pressed="false">메모장<span class="nt-n"></span></button></span>
+            <label class="search nt-find" id="noteFind" hidden><span class="ms" aria-hidden="true">search</span><input type="search" id="noteQ" placeholder="메모 찾기" aria-label="메모 찾기" autocomplete="off" enterkeyhint="search"></label>
+          </div>
           <form class="row nt-add" id="noteForm" autocomplete="off" style="flex-wrap:wrap">
             <input id="noteText" maxlength="200" placeholder="할 일이나 메모를 적어요" aria-label="메모" style="flex:1 1 180px;min-width:0">
             <input id="noteDue" type="datetime-local" aria-label="알림 시간 (선택)">
@@ -493,6 +496,7 @@ window.AIMON_FIRST = (function () {
             <textarea id="memoText" rows="2" maxlength="1000" placeholder="오래 두고 볼 메모를 적어요" aria-label="메모장 메모" style="flex:1 1 180px;min-width:0"></textarea>
             <button class="btn p" type="submit">추가</button>
           </form>
+          <div class="faint nt-cap" id="noteCap" role="status" hidden></div>
           <ul class="nt-list" id="noteList" aria-label="메모 목록"></ul>
         </section>
         <section class="card">

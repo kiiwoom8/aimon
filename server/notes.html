@@ -1,25 +1,68 @@
 <style>
+  /* 메모: the card stays short however many notes there are (docs/SERVER.md "메모", "The web page") */
+  .nt-tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; }
+  .nt-tools .segc { flex:none; }
+  .nt-n { margin-left:5px; color:var(--ink-3); font-weight:600; font-variant-numeric:tabular-nums; }
+  .nt-n:empty { display:none; }
+  .segc button[aria-pressed="true"] .nt-n { color:var(--ink-2); }
+  .nt-find { flex:1 1 150px; min-width:0; }
+  .nt-find input { height:32px; padding-top:0; padding-bottom:0; }
+  .nt-late { border:0; cursor:pointer; font:inherit; font-size:12px; font-weight:650; }
+  .nt-cap { margin:8px 2px 0; }
+  .nt-cap.full { color:var(--bad); font-weight:650; }
   .nt-list { list-style:none; margin:10px 0 0; padding:0; display:flex; flex-direction:column; }
-  .nt-row { display:flex; align-items:flex-start; gap:10px; padding:9px 0; border-top:1px solid var(--line, transparent); min-width:0; }
-  .nt-row:first-child { border-top:0; }
+  .nt-list > li { border-top:1px solid var(--line, transparent); }
+  .nt-list > li:first-child { border-top:0; }
+  .nt-row { display:flex; flex-wrap:wrap; align-items:flex-start; gap:10px; padding:8px 0; min-width:0; border-radius:10px; }
   .nt-check { flex:none; width:28px; height:28px; border-radius:50%; border:2px solid var(--ink-3, #9aa0aa); background:transparent; color:var(--surface, #fff);
-    display:inline-flex; align-items:center; justify-content:center; cursor:pointer; padding:0; }
+    display:inline-flex; align-items:center; justify-content:center; cursor:pointer; padding:0; margin-top:1px; transition:background .15s, border-color .15s; }
   .nt-check.on { background:var(--acc, #0b8f80); border-color:var(--acc, #0b8f80); }
   .nt-check .ms { font-size:18px; }
-  .nt-body { flex:1; min-width:0; }
-  .nt-text { overflow-wrap:anywhere; white-space:pre-wrap; }
+  .nt-body { flex:1 1 0; min-width:0; padding-top:5px; }
+  .nt-text { overflow-wrap:anywhere; white-space:pre-wrap; line-height:1.45; }
+  .nt-text.clamp { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; line-clamp:4; overflow:hidden; }
+  .nt-text.clamp1 { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:1; line-clamp:1; overflow:hidden; color:var(--ink-3); }
+  .nt-text mark { background:color-mix(in srgb, var(--gold) 32%, transparent); color:inherit; border-radius:3px; }
   .nt-row.done .nt-text { text-decoration:line-through; color:var(--ink-3, #9aa0aa); }
-  .nt-meta { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:3px; }
-  .nt-edit { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:6px; }
-  .nt-edit input { width:auto; min-width:0; }
+  .nt-full { display:inline-block; border:0; background:none; padding:3px 0 0; color:var(--acc); font-size:13px; font-weight:650; cursor:pointer; }
+  .nt-meta { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:5px; }
+  button.chip { border:0; font:inherit; font-size:12px; font-weight:650; cursor:pointer; }
+  button.chip:hover { color:var(--ink); }
   .chip.late { background:color-mix(in srgb, var(--bad) 16%, transparent); color:var(--bad); }
-  .nt-edit textarea { flex:1 1 100%; }
-  .nt-grip { flex:none; width:36px; height:36px; border:0; background:transparent; color:var(--ink-3); cursor:grab; touch-action:none; border-radius:10px; padding:0;
+  .nt-act { flex:none; margin-top:-1px; color:var(--ink-3); }
+  .nt-act[aria-expanded="true"] { background:var(--surface-2); color:var(--ink); }
+  @media (hover:hover) { .nt-row .nt-act:not([aria-expanded="true"]) { opacity:.55; } .nt-row:hover .nt-act, .nt-row .nt-act:focus-visible { opacity:1; } }
+  .nt-edit { flex:1 1 100%; display:flex; flex-direction:column; gap:8px; margin:0 0 2px; padding:10px; border-radius:var(--r-md, 12px); background:var(--surface-2); }   /* the row's whole width, under it */
+  @media (min-width:560px) { .nt-row:not(.memo) > .nt-edit { margin-left:38px; } }
+  .nt-edit input:not([type="checkbox"]), .nt-edit textarea { background:var(--surface); }
+  .nt-edit textarea { resize:vertical; }
+  .nt-edit-when { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .nt-edit-when input { flex:1 1 230px; width:auto; }   /* a narrow phone puts 시간 지우기 under it rather than clip the time */
+  .nt-edit-bar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .nt-edit-bar .grow { flex:1; }
+  .nt-grip { flex:none; width:36px; height:36px; margin-top:-4px; border:0; background:transparent; color:var(--ink-3); cursor:grab; touch-action:none; border-radius:10px; padding:0;
     display:grid; place-items:center; }
-  .nt-grip:hover { color:var(--ink); background:var(--surface-2); }
+  span.nt-grip { cursor:default; }
+  button.nt-grip:hover { color:var(--ink); background:var(--surface-2); }
   .nt-list.sorting { user-select:none; -webkit-user-select:none; }
   .nt-list.sorting .nt-row:not(.lift) { transition:transform .14s ease; }
-  .nt-row.lift { position:relative; z-index:2; background:var(--surface); border-radius:10px; box-shadow:var(--shadow); cursor:grabbing; }
+  .nt-row.lift { position:relative; z-index:2; background:var(--surface); box-shadow:var(--shadow); cursor:grabbing; }
+  .nt-row.fresh, .nt-row.flash { animation:nt-glow 1.6s ease; }
+  @keyframes nt-glow { from { background:var(--acc-soft); } to { background:transparent; } }
+  .nt-more { padding-top:6px; }
+  .nt-more .btn { width:100%; gap:6px; }
+  .nt-more .ms.up { transform:rotate(180deg); }
+  .nt-more .chip { height:20px; padding:0 7px; font-size:11px; }
+  .nt-donehead { display:flex; align-items:center; gap:6px; padding:8px 0 2px; }
+  .nt-donehead .grow { flex:1; }
+  .nt-fold { display:inline-flex; align-items:center; gap:4px; height:30px; border:0; background:none; padding:0 8px 0 2px; border-radius:9px;
+    color:var(--ink-2); font-size:13px; font-weight:700; cursor:pointer; }
+  .nt-fold:hover:not(:disabled) { background:var(--surface-2); color:var(--ink); }
+  .nt-fold:disabled { cursor:default; }
+  .nt-fold .ms { color:var(--ink-3); transition:transform .15s; }
+  .nt-fold[aria-expanded="true"] .ms { transform:rotate(180deg); }
+  .nt-list > li.nt-donenote { border-top:0; padding:2px 0 4px 38px; }
+  .nt-empty { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:8px 0; }
   .nt-add input[type=datetime-local] { flex:0 1 190px; min-width:0; }
   .odds { width:100%; border-collapse:collapse; margin-top:8px; font-size:13px; }
   .odds caption { text-align:left; font-weight:650; font-size:12px; color:var(--ink-2, #5b616b); padding-bottom:4px; }
@@ -28,10 +71,21 @@
 </style>
 <script>
 /* 메모 (notes and todos), 아이몬 플러스 and the odds table of a shop item (docs/SERVER.md "메모", "아이몬 플러스", "Shop"). The server decides everything: the page asks and shows. Every change names a request id kept until the
-   server answers, so a retry after a lost connection is the same change (the server answers it as a repeat). */
-var nt = { seq: -1, items: [], loading: false, editing: '', reqs: {}, tab: ntTabSaved(), drag: null, settling: false, late: null };
+   server answers, so a retry after a lost connection is the same change (the server answers it as a repeat).
+   A list of up to 50 notes each stays usable (2026-12-07): the tabs count both lists, a search appears from NT_FIND notes,
+   a list shows NT_FOLD open notes and folds the rest behind "n개 더 보기" (a note just added always shows), the done to-dos
+   fold under 완료 n개 with 모두 지우기, a 메모장 note shows 4 lines until 전체 보기, a row carries one 고치기 button whose panel
+   holds the rest (text, time, 맨 위로, the other list, 삭제), the head names the late to-dos, and the composer counts down
+   from NT_WARN short of the limit. Tick, delete, 맨 위로 and a move to the other list have 되돌리기; a delete reaches the server
+   only when its undo time is over (or the page is hidden). */
+var NT_FOLD = 8, NT_FIND = 8, NT_WARN = 10;
+var nt = { seq: -1, items: [], max: 50, memoMax: 1000, loading: false, adding: false, editing: '', reqs: {}, tab: ntTabSaved(), drag: null, settling: false,
+  late: null, q: '', more: ntMore(ntPref('aimonNoteMore')), doneOpen: !!ntPref('aimonNoteDone'), full: {}, gone: {}, del: null, just: {}, fresh: {} };
 
 function ntTabSaved() { try { return localStorage.getItem('aimonNoteTab') === 'memo' ? 'memo' : 'todo'; } catch (e) { return 'todo'; } }
+function ntMore(m) { return m && typeof m === 'object' ? m : {}; }
+function ntPref(key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } }
+function ntKeep(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) {} }
 function ntReq(key) {
   if (!nt.reqs[key]) {
     var b = new Uint8Array(12);
@@ -43,9 +97,11 @@ function ntReq(key) {
 function ntDone(key) { delete nt.reqs[key]; }
 /* 0 = 할 일, 1 = 메모장 (a view from before the kinds existed has no k) */
 function ntKind(i) { return i.k ? 1 : 0; }
+/* the notes as the page shows them: one deleted a moment ago (its undo time still running) is gone already */
+function ntLive() { return nt.items.filter(function (i) { return !nt.gone[i.id]; }); }
 /* the ids of the open notes of one list, in the user's order */
 function ntOpenIds(k) {
-  return nt.items.filter(function (i) { return !i.done && ntKind(i) === k; }).map(function (i) { return i.id; });
+  return ntLive().filter(function (i) { return !i.done && ntKind(i) === k; }).map(function (i) { return i.id; });
 }
 function ntFind(id) {
   var item = null;
@@ -66,46 +122,150 @@ function ntMs(local) {
 function ntWhen(ms) {
   return new Intl.DateTimeFormat(LOC[LANG], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ms));
 }
+function ntIsLate(i, now) { return !i.done && i.due && i.due < now; }
+/* the search: every word of it somewhere in the text, case ignored; the words are marked */
+function ntWords() { return nt.q.toLowerCase().split(/\s+/).filter(Boolean); }
+function ntHit(i, words) { var s = i.text.toLowerCase(); return words.every(function (w) { return s.indexOf(w) >= 0; }); }
+function ntMark(text, words) {
+  var low = text.toLowerCase();
+  if (!words.length || low.length !== text.length) return esc(text);
+  var on = [], h = '', run = '', mark = false, n, at;
+  words.forEach(function (w) { for (at = low.indexOf(w); at >= 0; at = low.indexOf(w, at + 1)) for (n = at; n < at + w.length; n++) on[n] = 1; });
+  var flush = function () { if (run) h += mark ? '<mark>' + esc(run) + '</mark>' : esc(run); run = ''; };
+  for (n = 0; n < text.length; n++) { if (!!on[n] !== mark) { flush(); mark = !!on[n]; } run += text[n]; }
+  flush();
+  return h;
+}
 
 function ntRender(v) {
   if (nt.drag || nt.settling) { nt.late = v; return; }   // a row is being dragged: the list is drawn when it lands
   nt.items = v.items;
   nt.seq = v.seq;
-  var memo = nt.tab === 'memo', k = memo ? 1 : 0;
-  var shown = v.items.filter(function (i) { return ntKind(i) === k; });
-  var open = shown.filter(function (i) { return !i.done; }).length;
-  $('noteCount').textContent = !shown.length ? '' : memo ? t('{n}개', { n: shown.length }) : t('{n}개 남음', { n: open });
-  Array.prototype.forEach.call($('noteTabs').querySelectorAll('button'), function (b) { b.setAttribute('aria-pressed', String(b.dataset.ntTab === nt.tab)); });
+  if (v.max) nt.max = v.max;
+  if (v.memoText) nt.memoMax = v.memoText;
+  ntDraw();
+}
+function ntDraw() {
+  if (nt.drag || nt.settling) return;
+  var memo = nt.tab === 'memo', k = memo ? 1 : 0, now = Date.now(), words = ntWords(), finding = words.length > 0;
+  var live = ntLive(), lists = [[], []];
+  live.forEach(function (i) { lists[ntKind(i)].push(i); });
+  var match = function (list) { return finding ? list.filter(function (i) { return ntHit(i, words); }) : list; };
+  // the tabs count the open to-dos and the 메모장 notes, or while searching what matches in each
+  var counts = { todo: match(lists[0]).filter(function (i) { return finding || !i.done; }).length, memo: match(lists[1]).length };
+  Array.prototype.forEach.call($('noteTabs').querySelectorAll('button'), function (b) {
+    b.setAttribute('aria-pressed', String(b.dataset.ntTab === nt.tab));
+    b.querySelector('.nt-n').textContent = counts[b.dataset.ntTab] || (finding ? '0' : '');
+  });
+  // the head names the late to-dos, whichever list is open; a click shows the first
+  var lateN = lists[0].filter(function (i) { return ntIsLate(i, now); }).length;
+  $('noteLate').hidden = !lateN;
+  if (lateN) $('noteLate').innerHTML = icon('event') + esc(t('지난 일 {n}개', { n: lateN }));
+  $('noteFind').hidden = !finding && live.length < NT_FIND;
   $('noteForm').hidden = memo;
   $('memoForm').hidden = !memo;
-  var now = Date.now();
-  var h = shown.map(function (i) {
-    var late = !i.done && i.due && i.due < now, id = esc(i.id), editing = nt.editing === i.id;
-    var del = '<button class="btn sm ghost icon" data-nt-del="' + id + '" aria-label="' + esc(t('삭제')) + '" title="' + esc(t('삭제')) + '">' + icon('delete') + '</button>';
-    var move = '<button class="btn sm" data-nt-move="' + id + '">' + esc(memo ? t('할 일로') : t('메모장으로')) + '</button>';
-    var grip = open > 1 && !i.done ? '<button type="button" class="nt-grip" data-nt-grip="' + id + '" aria-label="' + esc(t('끌어서 순서 바꾸기 (Alt+위아래 화살표 키)')) +
-      '" title="' + esc(t('끌어서 순서 바꾸기')) + '">' + icon('drag_indicator') + '</button>' : '';
-    if (memo) {
-      return '<li class="nt-row" data-id="' + id + '">' +
-        '<div class="nt-body"><div class="nt-text">' + esc(i.text) + '</div><div class="nt-meta">' +
-          '<button class="btn sm ghost icon" data-nt-edit="' + id + '" aria-label="' + esc(t('고치기')) + '" title="' + esc(t('고치기')) + '">' + icon('edit') + '</button>' + del + '</div>' +
-          (editing ? '<div class="nt-edit"><textarea id="ntEditText" rows="3" maxlength="1000" aria-label="' + esc(t('고치기')) + '">' + esc(i.text) + '</textarea>' +
-            '<button class="btn sm p" data-nt-save="' + id + '">' + esc(t('저장')) + '</button>' + move + '</div>' : '') +
-        '</div>' + grip + '</li>';
-    }
-    return '<li class="nt-row' + (i.done ? ' done' : '') + '" data-id="' + id + '">' +
-      '<button class="nt-check' + (i.done ? ' on' : '') + '" data-nt-done="' + id + '" aria-pressed="' + (i.done ? 'true' : 'false') + '" aria-label="' +
-        esc(i.done ? t('다시 열기') : t('완료')) + '">' + (i.done ? icon('check') : '') + '</button>' +
-      '<div class="nt-body"><div class="nt-text">' + esc(i.text) + '</div><div class="nt-meta">' +
-        (i.due ? '<span class="chip' + (late ? ' late' : '') + '">' + icon('event') + esc(ntWhen(i.due)) + '</span>' : '') +
-        '<button class="btn sm ghost" data-nt-time="' + id + '">' + icon('timer') + esc(i.due ? t('시간 바꾸기') : t('시간 정하기')) + '</button>' + del + '</div>' +
-        (editing ? '<div class="nt-edit"><input type="datetime-local" id="ntEditDue" value="' + esc(ntLocal(i.due)) + '" aria-label="' + esc(t('알림 시간')) + '">' +
-          '<button class="btn sm p" data-nt-save="' + id + '">' + esc(t('저장')) + '</button>' +
-          (i.due ? '<button class="btn sm" data-nt-clear="' + id + '">' + esc(t('시간 지우기')) + '</button>' : '') + (i.done ? '' : move) + '</div>' : '') +
-      '</div>' + grip + '</li>';
-  }).join('');
-  stableHtml('noteList', h || '<li class="mute">' + esc(memo ? t('아직 메모장이 비어 있어요.') : t('아직 메모가 없어요.')) + '</li>');
+  // how full the list is, from NT_WARN short of the limit (done to-dos count until they go); a full list takes no more
+  var used = lists[k].length, left = nt.max - used, full = left <= 0, cap = $('noteCap'), form = memo ? $('memoForm') : $('noteForm');
+  var doneN = memo ? 0 : lists[0].filter(function (i) { return i.done; }).length;
+  cap.hidden = left > NT_WARN;
+  cap.classList.toggle('full', full);
+  if (!cap.hidden) cap.textContent = (full ? t('가득 찼어요 ({max}개). 필요 없는 메모를 지우면 더 적을 수 있어요.', { max: nt.max })
+    : t('{n}/{max}개 썼어요.', { n: used, max: nt.max })) + (doneN ? ' ' + t('완료한 일은 3일 뒤 저절로 지워져요.') : '');
+  Array.prototype.forEach.call(form.querySelectorAll('input,textarea'), function (el) { el.disabled = full; });
+  form.querySelector('button[type=submit]').disabled = full || nt.adding;
+
+  var open = match(lists[k].filter(function (i) { return !i.done; }));
+  var done = memo ? [] : match(lists[0].filter(function (i) { return i.done; }));
+  // a to-do ticked a moment ago keeps its place while the tick shows, then goes to 완료
+  done = done.filter(function (i) {
+    if (nt.just[i.id] === undefined) return true;
+    open.splice(Math.min(nt.just[i.id], open.length), 0, i);
+    return false;
+  });
+  // NT_FOLD rows, then 더 보기 (never to hide only one or two); a note just added shows anyway; a search shows every match
+  var foldable = !finding && open.length > NT_FOLD + 2, folded = foldable && !nt.more[nt.tab];
+  var shown = folded ? open.filter(function (i, n) { return n < NT_FOLD || nt.fresh[i.id]; }) : open;
+  var hidden = open.filter(function (i) { return shown.indexOf(i) < 0; });
+  var grips = !finding && open.length > 1;
+  var h = shown.map(function (i) { return ntRow(i, memo, words, now, grips); }).join('');
+  if (folded && hidden.length) {
+    var lateHidden = hidden.filter(function (i) { return ntIsLate(i, now); }).length;
+    h += '<li class="nt-more"><button type="button" class="btn sm ghost" data-nt-more="1" aria-expanded="false">' + icon('expand_more') +
+      esc(t('{n}개 더 보기', { n: hidden.length })) + (lateHidden ? '<span class="chip late">' + esc(t('지난 일 {n}개', { n: lateHidden })) + '</span>' : '') + '</button></li>';
+  } else if (foldable) {
+    h += '<li class="nt-more"><button type="button" class="btn sm ghost" data-nt-more="0" aria-expanded="true">' + icon('expand_more', 'up') + esc(t('접기')) + '</button></li>';
+  }
+  if (!shown.length && !finding && done.length) h += '<li class="mute nt-empty">' + esc(t('남은 할 일이 없어요.')) + '</li>';
+  if (done.length) {
+    var showDone = finding || nt.doneOpen;
+    h += '<li class="nt-donehead"><button type="button" class="nt-fold" data-nt-donefold="1" aria-expanded="' + showDone + '"' + (finding ? ' disabled' : '') + '>' +
+      icon('expand_more') + esc(t('완료 {n}개', { n: done.length })) + '</button><span class="grow"></span>' +
+      (finding ? '' : '<button type="button" class="btn sm ghost" data-nt-cleardone="1">' + esc(t('모두 지우기')) + '</button>') + '</li>';
+    if (showDone) h += done.map(function (i) { return ntRow(i, memo, words, now, false); }).join('') +
+      (finding ? '' : '<li class="faint nt-donenote">' + esc(t('완료한 일은 3일 뒤 저절로 지워져요.')) + '</li>');
+  }
+  if (!shown.length && !done.length) {
+    if (finding) {
+      var other = memo ? 'todo' : 'memo';
+      h = '<li class="mute nt-empty">' + esc(t('찾는 메모가 없어요.')) + (counts[other] ? '<button type="button" class="btn sm" data-nt-tab-go="' + other + '">' +
+        esc(t('{list}에서 {n}개 보기', { list: memo ? t('할 일') : t('메모장'), n: counts[other] })) + '</button>' : '') + '</li>';
+    } else h = '<li class="mute nt-empty">' + esc(memo ? t('아직 메모장이 비어 있어요.') : t('아직 메모가 없어요.')) + '</li>';
+  }
+  // a redraw keeps what is being typed in an open edit panel
+  var f = $('ntEditText'), keep = f ? { text: f.value, due: $('ntEditDue') ? $('ntEditDue').value : null, s: f.selectionStart, e: f.selectionEnd } : null;
+  stableHtml('noteList', h);
+  f = $('ntEditText');
+  if (keep && f && f.value !== keep.text) {
+    f.value = keep.text;
+    if (keep.due !== null && $('ntEditDue')) $('ntEditDue').value = keep.due;
+    if (document.activeElement === f) try { f.setSelectionRange(keep.s, keep.e); } catch (x) {}
+  }
+  ntMeasure();
 }
+/* one row: a to-do's tick, the text, its time; a 메모장 note's text (4 lines until 전체 보기); one 고치기 button; the handle */
+function ntRow(i, memo, words, now, grips) {
+  var id = esc(i.id), just = nt.just[i.id] !== undefined, done = !!i.done, editing = nt.editing === i.id && !done, open = !!nt.full[i.id];
+  var h = '<li class="nt-row' + (memo ? ' memo' : '') + (done ? ' done' : '') + (nt.fresh[i.id] === 2 ? ' fresh' : '') + '" data-id="' + id + '">';
+  if (!memo) h += '<button type="button" class="nt-check' + (done ? ' on' : '') + '" data-nt-done="' + id + '" aria-pressed="' + done + '" aria-label="' +
+    esc(done ? t('다시 열기') : t('완료')) + '">' + (done ? icon('check') : '') + '</button>';
+  // a 메모장 note being edited shows its first line only: the whole text is in the editor below
+  h += '<div class="nt-body"><div class="nt-text' + (memo && editing ? ' clamp1' : memo && !open && !words.length ? ' clamp' : '') + '">' + ntMark(i.text, words) + '</div>';
+  if (memo && !words.length && !editing) h += '<button type="button" class="nt-full" data-nt-full="' + id + '" aria-expanded="' + open + '"' + (open ? '' : ' hidden') + '>' +
+    esc(open ? t('접기') : t('전체 보기')) + '</button>';
+  if (!memo && i.due) h += '<div class="nt-meta">' + (done ? '<span class="chip">' + icon('event') + esc(ntWhen(i.due)) + '</span>' :
+    '<button type="button" class="chip' + (ntIsLate(i, now) ? ' late' : '') + '" data-nt-when="' + id + '" title="' + esc(t('시간 바꾸기')) + '">' +
+    icon('event') + esc(ntWhen(i.due)) + '</button>') + '</div>';
+  h += '</div>';
+  if (done && !just) h += '<button type="button" class="btn sm ghost icon nt-act" data-nt-del="' + id + '" aria-label="' + esc(t('삭제')) + '" title="' + esc(t('삭제')) + '">' + icon('delete') + '</button>';
+  else h += '<button type="button" class="btn sm ghost icon nt-act" data-nt-edit="' + id + '" aria-expanded="' + editing + '" aria-label="' + esc(t('고치기')) + '" title="' +
+    esc(t('고치기')) + '"' + (just ? ' disabled' : '') + '>' + icon('edit') + '</button>';
+  if (grips && !done) h += '<button type="button" class="nt-grip" data-nt-grip="' + id + '" aria-label="' + esc(t('끌어서 순서 바꾸기 (Alt+위아래 화살표 키)')) +
+    '" title="' + esc(t('끌어서 순서 바꾸기')) + '">' + icon('drag_indicator') + '</button>';
+  else if (grips && just) h += '<span class="nt-grip" aria-hidden="true"></span>';
+  return h + (editing ? ntPanel(i, memo) : '') + '</li>';
+}
+/* the 고치기 panel: the text, a to-do's time, 저장 / 취소, and the rarer actions (맨 위로, the other list, 삭제) */
+function ntPanel(i, memo) {
+  var id = esc(i.id), first = ntOpenIds(ntKind(i)).indexOf(i.id) <= 0;
+  var rows = Math.min(14, Math.max(4, i.text.split(/\n/).length + Math.ceil(i.text.length / 70)));   // the editor fits the note
+  var h = '<div class="nt-edit">' + (memo ? '<textarea id="ntEditText" rows="' + rows + '" maxlength="' + nt.memoMax + '" aria-label="' + esc(t('고치기')) + '">' + esc(i.text) + '</textarea>'
+    : '<input id="ntEditText" maxlength="200" value="' + esc(i.text) + '" aria-label="' + esc(t('고치기')) + '" enterkeyhint="done">');
+  if (!memo) h += '<div class="nt-edit-when"><input type="datetime-local" id="ntEditDue" value="' + esc(ntLocal(i.due)) + '" aria-label="' + esc(t('알림 시간')) + '">' +
+    '<button type="button" class="btn sm ghost" data-nt-clear="' + id + '"' + (i.due ? '' : ' hidden') + '>' + esc(t('시간 지우기')) + '</button></div>';
+  return h + '<div class="nt-edit-bar"><button type="button" class="btn sm p" data-nt-save="' + id + '">' + esc(t('저장')) + '</button>' +
+    '<button type="button" class="btn sm ghost" data-nt-cancel="' + id + '">' + esc(t('취소')) + '</button><span class="grow"></span>' +
+    (first ? '' : '<button type="button" class="btn sm ghost" data-nt-top="' + id + '">' + esc(t('맨 위로')) + '</button>') +
+    '<button type="button" class="btn sm ghost" data-nt-move="' + id + '">' + esc(memo ? t('할 일로') : t('메모장으로')) + '</button>' +
+    '<button type="button" class="btn sm ghost icon bad" data-nt-del="' + id + '" aria-label="' + esc(t('삭제')) + '" title="' + esc(t('삭제')) + '">' + icon('delete') + '</button></div></div>';
+}
+/* 전체 보기 shows only on a 메모장 note longer than its 4 lines (measured again when the list's size changes) */
+function ntMeasure() {
+  Array.prototype.forEach.call($('noteList').querySelectorAll('.nt-text.clamp'), function (el) {
+    var b = el.parentNode.querySelector('.nt-full');
+    if (b) b.hidden = el.scrollHeight <= el.clientHeight + 1;
+  });
+}
+if (window.ResizeObserver) new ResizeObserver(function () { ntMeasure(); }).observe($('noteList'));
 function ntLoad() {
   if (nt.loading || !token) return;
   nt.loading = true;
@@ -116,68 +276,233 @@ function ntDo(key, fn, args, done) {
   call(fn, [ntReq(key)].concat(args), function (v) { ntDone(key); ntRender(v); if (done) done(); },
     function () { ntDone(key); ntLoad(); }, function () { ntLoad(); });
 }
+function ntFocus(sel) {
+  var el = sel && $('noteList').querySelector(sel);
+  if (el) el.focus();
+  return el;
+}
+function ntTab(tab) {
+  if (tab === nt.tab) return;
+  nt.tab = tab;
+  nt.editing = '';
+  try { localStorage.setItem('aimonNoteTab', tab); } catch (x) {}
+  ntDraw();
+}
+/* a note just added shows (and glows once) even below the fold; the view scrolls to it */
+function ntFreshly(id) {
+  if (!id) return;
+  nt.fresh[id] = 2;
+  setTimeout(function () { if (nt.fresh[id] === 2) nt.fresh[id] = 1; }, 1600);
+}
+function ntShowAdded(id) {
+  var li = id && $('noteList').querySelector('.nt-row[data-id="' + id + '"]');
+  if (li && li.scrollIntoView) li.scrollIntoView({ block: 'nearest' });
+}
+/* delete: the rows go at once and 되돌리기 brings them back; the server hears of it when the undo time is over, at once when
+   another delete comes, or when the page is hidden (closed, another tab, the phone locked) */
+function ntDelete(ids, msg) {
+  ntDelFlush();
+  var li = ids.length === 1 && $('noteList').querySelector('.nt-row[data-id="' + ids[0] + '"]');
+  var next = li && (li.nextElementSibling && li.nextElementSibling.dataset.id || li.previousElementSibling && li.previousElementSibling.dataset.id);
+  ids.forEach(function (id) { nt.gone[id] = 1; });
+  if (ids.indexOf(nt.editing) >= 0) nt.editing = '';
+  var batch = { ids: ids };
+  batch.timer = setTimeout(ntDelFlush, T.undoMs);
+  nt.del = batch;
+  ntDraw();
+  if (next) ntFocus('.nt-row[data-id="' + next + '"] button');   // the keyboard goes on with a neighbour
+  sayUndo(msg, function () {
+    if (nt.del !== batch) return;
+    clearTimeout(batch.timer);
+    nt.del = null;
+    ids.forEach(function (id) { delete nt.gone[id]; });
+    ntDraw();
+    say(T.undone);
+  });
+}
+function ntDelFlush() {
+  var b = nt.del;
+  if (!b) return;
+  nt.del = null;
+  clearTimeout(b.timer);
+  var key = 'del:' + b.ids.join(','), back = function () { b.ids.forEach(function (id) { delete nt.gone[id]; }); };
+  call('noteDel', [ntReq(key), b.ids.length === 1 ? b.ids[0] : b.ids], function (v) { ntDone(key); back(); ntRender(v); },
+    function () { ntDone(key); back(); ntLoad(); }, function () { back(); ntLoad(); });   // not deleted: shown again
+}
+document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') ntDelFlush(); });
+window.addEventListener('pagehide', ntDelFlush);
+function ntSave(item) {
+  var id = item.id, f = $('ntEditText'), text = f ? f.value.trim() : item.text, patch = {};
+  if (!text) { if (f) f.focus(); return; }
+  if (text !== item.text) patch.text = text;
+  if (!ntKind(item) && $('ntEditDue')) {   // to the minute: a time set on a device with seconds is not a change
+    var ms = ntMs($('ntEditDue').value);
+    if (Math.floor(ms / 60000) !== Math.floor((item.due || 0) / 60000)) patch.due = ms;
+  }
+  nt.editing = '';
+  if (patch.text !== undefined) item.text = text;
+  if (patch.due !== undefined) item.due = patch.due;
+  ntDraw();
+  ntFocus('[data-nt-edit="' + id + '"]');
+  if (Object.keys(patch).length) ntDo('set:' + id + ':' + JSON.stringify(patch), 'noteSet', [id, patch]);
+}
+function ntCancel(id) {
+  nt.editing = '';
+  ntDraw();
+  ntFocus('[data-nt-edit="' + id + '"]');
+}
+/* to the other list (last there); 되돌리기 puts it back in its place, with a to-do's time if it is still ahead */
+function ntMoveKind(item) {
+  var id = item.id, from = ntKind(item), to = from ? 0 : 1, ids = ntOpenIds(from), at = ids.indexOf(id), after = at > 0 ? ids[at - 1] : '', due = item.due || 0;
+  nt.editing = '';
+  ntDo('kind:' + id + ':' + to, 'noteSet', [id, { k: to }], function () {
+    sayUndo(to ? t('메모장으로 옮겼어요.') : t('할 일로 옮겼어요.'), function () {
+      var back = { k: from, after: after };
+      if (!from && due > Date.now()) back.due = due;
+      ntDo('kind:' + id + ':' + from + ':' + after, 'noteSet', [id, back]);
+    });
+  });
+}
+function ntToTop(item) {
+  var id = item.id, old = ntOpenIds(ntKind(item)).indexOf(id);
+  nt.editing = '';
+  ntMoveTo(id, 0);
+  sayUndo(t('맨 위로 옮겼어요.'), function () { ntMoveTo(id, old); });
+}
 /* the 할 일 / 메모장 tabs; the choice is kept in this browser */
 $('noteTabs').addEventListener('click', function (e) {
   var b = e.target.closest && e.target.closest('button');
-  if (!b || !b.dataset.ntTab || b.dataset.ntTab === nt.tab) return;
-  nt.tab = b.dataset.ntTab;
-  nt.editing = '';
-  try { localStorage.setItem('aimonNoteTab', nt.tab); } catch (x) {}
-  ntRender({ items: nt.items, seq: nt.seq });
+  if (b && b.dataset.ntTab) ntTab(b.dataset.ntTab);
 });
+$('noteQ').addEventListener('input', function () { nt.q = this.value.trim(); ntDraw(); });
+$('noteQ').addEventListener('keydown', function (e) {
+  if (e.key === 'Escape' && this.value) { e.preventDefault(); this.value = ''; nt.q = ''; ntDraw(); }
+});
+/* the head's 지난 일: the 할 일 list unfolded, the search cleared, the first late to-do in view and focused */
+$('noteLate').addEventListener('click', function () {
+  nt.q = ''; $('noteQ').value = '';
+  nt.more.todo = true;
+  if (nt.tab !== 'todo') ntTab('todo'); else ntDraw();
+  var c = $('noteList').querySelector('.chip.late[data-nt-when]'), li = c && c.closest('.nt-row');
+  if (!li) return;
+  li.scrollIntoView({ block: 'center' });
+  c.focus({ preventScroll: true });
+  li.classList.remove('flash'); void li.offsetWidth; li.classList.add('flash');
+});
+function ntAdded(v, clear) {
+  nt.adding = false;
+  clear();
+  if (nt.q) { nt.q = ''; $('noteQ').value = ''; }   // a new note shows even when it does not match the search
+  ntFreshly(v.id);
+  ntRender(v);
+  ntShowAdded(v.id);
+}
 $('noteForm').addEventListener('submit', function (e) {
   e.preventDefault();
   var text = $('noteText').value.trim();
-  if (!text) return;
-  var due = ntMs($('noteDue').value), b = $('noteForm').querySelector('button[type=submit]');
-  b.disabled = true;
-  var key = 'add:' + text + ':' + due;
+  if (!text || nt.adding) return;
+  var due = ntMs($('noteDue').value), key = 'add:' + text + ':' + due;
+  nt.adding = true; ntDraw();
   call('noteAdd', [ntReq(key), text, due], function (v) {
-    ntDone(key); b.disabled = false; $('noteText').value = ''; $('noteDue').value = ''; ntRender(v);
-  }, function () { ntDone(key); b.disabled = false; }, function () { b.disabled = false; });
+    ntDone(key); ntAdded(v, function () { $('noteText').value = ''; $('noteDue').value = ''; });
+  }, function () { ntDone(key); nt.adding = false; ntDraw(); }, function () { nt.adding = false; ntDraw(); });
 });
 $('memoForm').addEventListener('submit', function (e) {
   e.preventDefault();
   var text = $('memoText').value.trim();
-  if (!text) return;
-  var b = $('memoForm').querySelector('button[type=submit]');
-  b.disabled = true;
+  if (!text || nt.adding) return;
   var key = 'addm:' + text;
+  nt.adding = true; ntDraw();
   call('noteAdd', [ntReq(key), text, 0, '', 1], function (v) {
-    ntDone(key); b.disabled = false; $('memoText').value = ''; ntRender(v);
-  }, function () { ntDone(key); b.disabled = false; }, function () { b.disabled = false; });
+    ntDone(key); ntAdded(v, function () { $('memoText').value = ''; });
+  }, function () { ntDone(key); nt.adding = false; ntDraw(); }, function () { nt.adding = false; ntDraw(); });
 });
 $('noteList').addEventListener('click', function (e) {
   var b = e.target.closest && e.target.closest('button');
-  if (!b || b.disabled) return;
-  var d = b.dataset, id = d.ntDone || d.ntDel || d.ntTime || d.ntSave || d.ntClear || d.ntEdit || d.ntMove, item = ntFind(id);
+  if (!b || b.disabled || b.classList.contains('nt-grip')) return;
+  var d = b.dataset;
+  if (d.ntMore !== undefined) {
+    var more = d.ntMore === '1';
+    nt.more[nt.tab] = more;
+    ntKeep('aimonNoteMore', nt.more);
+    ntDraw();
+    if (more) ntFocus('.nt-row:nth-child(' + (NT_FOLD + 1) + ') button:not([disabled])');
+    else ntFocus('[data-nt-more]');
+    return;
+  }
+  if (d.ntDonefold) { nt.doneOpen = !nt.doneOpen; ntKeep('aimonNoteDone', nt.doneOpen); ntDraw(); return; }
+  if (d.ntCleardone) {
+    var ids = ntLive().filter(function (i) { return !ntKind(i) && i.done && nt.just[i.id] === undefined; }).map(function (i) { return i.id; });
+    if (ids.length) ntDelete(ids, t('완료한 일 {n}개를 지웠어요.', { n: ids.length }));
+    return;
+  }
+  if (d.ntTabGo) { ntTab(d.ntTabGo); return; }
+  var id = d.ntDone || d.ntDel || d.ntWhen || d.ntEdit || d.ntSave || d.ntCancel || d.ntClear || d.ntMove || d.ntTop || d.ntFull, item = ntFind(id);
   if (!item) return;
   if (d.ntDone) {
-    ntDo('done:' + id + ':' + (item.done ? 0 : 1), 'noteSet', [id, { done: item.done ? 0 : 1 }]);
+    var on = !item.done;
+    if (on) {   // its place among the open rows on screen, kept for the moment the tick shows
+      var rows = Array.prototype.filter.call($('noteList').querySelectorAll('.nt-row'), function (r) { return !r.classList.contains('done'); });
+      nt.just[id] = Math.max(0, rows.indexOf(b.closest('.nt-row')));
+      item.done = Date.now();
+      setTimeout(function () {
+        if (nt.just[id] === undefined) return;
+        var had = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.ntDone === id, at = nt.just[id];
+        delete nt.just[id];
+        ntDraw();
+        if (had) {   // the keyboard goes on with the row that took its place
+          var left = Array.prototype.filter.call($('noteList').querySelectorAll('.nt-row'), function (r) { return !r.classList.contains('done'); });
+          var r = left[Math.min(at, left.length - 1)];
+          if (r) r.querySelector('button').focus();
+        }
+      }, 900);
+    } else { delete nt.just[id]; item.done = 0; }
+    if (nt.editing === id) nt.editing = '';
+    ntDraw();
+    ntDo('done:' + id + ':' + (on ? 1 : 0), 'noteSet', [id, { done: on ? 1 : 0 }]);
+    if (on) sayUndo(t('완료했어요.'), function () {
+      var it = ntFind(id);
+      delete nt.just[id];
+      if (it) it.done = 0;
+      ntDraw();
+      ntDo('done:' + id + ':0', 'noteSet', [id, { done: 0 }]);
+    });
   } else if (d.ntDel) {
-    ntDo('del:' + id, 'noteDel', [id]);
-  } else if (d.ntTime || d.ntEdit) {
+    ntDelete([id], t('삭제했어요.'));
+  } else if (d.ntWhen || d.ntEdit) {
     nt.editing = nt.editing === id ? '' : id;
-    ntRender({ items: nt.items, seq: nt.seq });
+    ntDraw();
+    if (!nt.editing) { ntFocus('[data-nt-edit="' + id + '"]'); return; }
+    var f = $(d.ntWhen ? 'ntEditDue' : 'ntEditText');
+    if (f) { f.focus(); if (f.id === 'ntEditText') try { f.setSelectionRange(f.value.length, f.value.length); } catch (x) {} }
   } else if (d.ntSave) {
-    if (ntKind(item)) {
-      var text = $('ntEditText').value.trim();
-      if (!text) return;
-      nt.editing = '';
-      ntDo('text:' + id + ':' + text, 'noteSet', [id, { text: text }]);
-    } else {
-      var ms = ntMs($('ntEditDue').value);
-      nt.editing = '';
-      ntDo('due:' + id + ':' + ms, 'noteSet', [id, { due: ms }]);
-    }
+    ntSave(item);
+  } else if (d.ntCancel) {
+    ntCancel(id);
   } else if (d.ntClear) {
-    nt.editing = '';
-    ntDo('due:' + id + ':0', 'noteSet', [id, { due: 0 }]);
+    $('ntEditDue').value = '';
+    b.hidden = true;
+    $('ntEditDue').focus();
   } else if (d.ntMove) {
-    var to = ntKind(item) ? 0 : 1;
-    nt.editing = '';
-    ntDo('kind:' + id + ':' + to, 'noteSet', [id, { k: to }]);
+    ntMoveKind(item);
+  } else if (d.ntTop) {
+    ntToTop(item);
+  } else if (d.ntFull) {
+    nt.full[id] = !nt.full[id];
+    ntDraw();
   }
+});
+/* the 고치기 panel by keyboard: Enter saves (Ctrl+Enter in a 메모장 note, where Enter is a new line), Esc closes */
+$('noteList').addEventListener('keydown', function (e) {
+  var el = e.target;
+  if (el.id !== 'ntEditText' && el.id !== 'ntEditDue') return;
+  var item = ntFind(nt.editing);
+  if (!item) return;
+  if (e.key === 'Escape') { e.preventDefault(); ntCancel(item.id); }
+  else if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && (el.tagName !== 'TEXTAREA' || e.ctrlKey || e.metaKey)) { e.preventDefault(); ntSave(item); }
+});
+$('noteList').addEventListener('input', function (e) {
+  if (e.target.id === 'ntEditDue') { var c = $('noteList').querySelector('[data-nt-clear]'); if (c) c.hidden = !e.target.value; }
 });
 
 /* reordering the open notes of a list: the handle (and only the handle, so the page still scrolls under a finger) lifts the row,
@@ -195,7 +520,7 @@ function ntMoveTo(id, at) {   // at: the note's place among the open notes of it
   });
   if (pos < 0) pos = nt.items.length;
   nt.items.splice(pos, 0, item);
-  ntRender({ items: nt.items, seq: nt.seq });
+  ntDraw();
   ntDo('move:' + id + ':' + after, 'noteSet', [id, { after: after }]);
 }
 $('noteList').addEventListener('keydown', function (e) {
@@ -206,14 +531,15 @@ $('noteList').addEventListener('keydown', function (e) {
   if (!item) return;
   var ids = ntOpenIds(ntKind(item)), at = ids.indexOf(id) + (e.key === 'ArrowUp' ? -1 : 1);
   if (at < 0 || at >= ids.length) return;
+  if (at >= NT_FOLD) nt.more[nt.tab] = true;   // a note moved below the fold stays in view
   ntMoveTo(id, at);
   var again = $('noteList').querySelector('[data-nt-grip="' + id + '"]');
   if (again) again.focus({ preventScroll: false });
 });
 $('noteList').addEventListener('pointerdown', function (e) {
-  var g = e.target.closest && e.target.closest('.nt-grip');
+  var g = e.target.closest && e.target.closest('button.nt-grip');
   if (!g || (e.pointerType === 'mouse' && e.button !== 0) || nt.drag || nt.settling) return;
-  var li = g.closest('.nt-row'), rows = Array.prototype.filter.call($('noteList').children, function (r) { return r.querySelector('.nt-grip'); });
+  var li = g.closest('.nt-row'), rows = Array.prototype.filter.call($('noteList').children, function (r) { return r.querySelector('button.nt-grip'); });
   var idx = rows.indexOf(li);
   if (idx < 0 || rows.length < 2) return;
   e.preventDefault();
@@ -271,8 +597,11 @@ function ntDrop(e, cancel) {
     var late = nt.late;
     nt.late = null;
     if (late) { nt.items = late.items; nt.seq = late.seq; }
-    if (to !== d.idx && ntFind(d.id)) ntMoveTo(d.id, to);
-    else ntRender({ items: nt.items, seq: nt.seq });
+    // the place is named by the row it lands next to, so rows folded away between them do not count
+    var item = ntFind(d.id), ref = d.rows[to] && d.rows[to].dataset.id;
+    var others = item ? ntOpenIds(ntKind(item)).filter(function (x) { return x !== d.id; }) : [], at = others.indexOf(ref);
+    if (to !== d.idx && item && at >= 0) ntMoveTo(d.id, at + (to > d.idx ? 1 : 0));
+    else ntDraw();
   }, 180);
 }
 $('noteList').addEventListener('pointerup', function (e) { ntDrop(e, false); });
@@ -307,7 +636,7 @@ function notesRender(s) {
   if (s.plus && SC_MAX !== s.plus.slots) { SC_MAX = s.plus.slots; if (sc.loaded) renderSc(); }
   renderPlus(s.plus);
   if (s.notesSeq !== undefined && s.notesSeq !== nt.seq && !nt.editing) ntLoad();
-  else if (nt.seq >= 0 && !nt.editing) ntRender({ items: nt.items, seq: nt.seq });   // times pass: a note becomes late
+  else if (nt.seq >= 0 && !nt.editing) ntDraw();   // times pass: a note becomes late
 }
 /* the odds table of a shop item (Korean law on probability items: 게임산업진흥에 관한 법률 제33조 제2항): none for a fixed item */
 function oddsHtml(it) {

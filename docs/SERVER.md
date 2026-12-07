@@ -750,7 +750,8 @@ ticked. Code: `server/Notes.js`.
   20) in the document, so a repeat answers `repeat: true` and changes nothing (a retry after a lost answer). `id` is a new note's own
   id (`n` + 8 hex) chosen by the device, so a note written offline can be changed before it reaches the server; an add whose id is
   there already answers as a repeat, a taken or malformed one gets a new id (the answer's `id` names it). A new note goes last in its
-  list. `after` moves the note right after that open note of its list (`''`: to the top; a note not there: no move); `k` moves it to
+  list. `noteDel` takes one id or a list of them (one change and one rate count, ids not there skipped; none there: not found), so the
+  web page clears the done to-dos in one request. `after` moves the note right after that open note of its list (`''`: to the top; a note not there: no move); `k` moves it to
   the other list, last there (to 메모장: its time and tick go; to 할 일: refused over 200 characters). The text is checked against the
   list it ends in; rate limit `note`. Merged per item: a call names one item, so a tick on the phone never undoes an edit on the PC. A
   new `due` clears `seen`. Every answer is the whole view `{now, seq, max, memoText, items}` (the open to-dos in the user's order, the
@@ -760,7 +761,16 @@ ticked. Code: `server/Notes.js`.
   `seen`, shows a card beside her in the 일정 알림 card's place (PC `aimon_notes.c` with `secretary.c`'s card kinds NOTE; phone `TailmonService`
   `notesCards` with `PetBubble.showFile`; to-dos only): the note's text, its time, 완료 (`done`) and 닫기. It tells the server `seen` at once, so the other device and the page
   do not show it again. The bubble's 메모 item opens the notes panel (PC: `aimon_notes.c`'s window; phone: the notes sheet `NoteActivity` / `NoteSheet`); both show the two lists as tabs (할 일 / 메모장), add, tick, edit, delete, move a note to the other list and reorder by drag, through a queue kept on the device (PC `<settings>.notes`, phone `NoteOutbox`): a change made offline shows at once and goes out, in order and with the same request id, when the server can be reached (given up after 30 days, or when the server refuses it: its message is shown).
-- **The web page** (내 아이몬, `server/notes.html`): a 메모 card with the 할 일 / 메모장 tabs to add (a to-do with an optional time), tick, set a time, edit a 메모장 note, move a note to the other list, reorder by its handle (Alt+Up / Alt+Down on it) and delete; an open to-do whose time passed is marked.
+- **The web page** (내 아이몬, `server/notes.html`): a 메모 card with the 할 일 / 메모장 tabs to add (a to-do with an optional time), tick, edit, set a time, move a note to the other list or to the top, reorder by its handle (Alt+Up / Alt+Down on it) and delete; an open to-do whose time passed is marked.
+  Built for full lists (50 + 50): the tabs count the open to-dos and the 메모장 notes; a search box shows from 8 notes (`NT_FIND`; every word, both lists, the
+  tabs then count matches, matches marked, no handles); a list shows 8 open notes (`NT_FOLD`, never folding away only one or two) and `n개 더 보기` /
+  `접기` (kept per list in `localStorage.aimonNoteMore`; a hidden late to-do is named on the button; a note just added shows and glows anyway);
+  done to-dos fold under `완료 n개` (`aimonNoteDone`) with `모두 지우기` (one `noteDel` with the list); a 메모장 note shows 4 lines until `전체 보기`
+  (measured); each row has one 고치기 button whose panel, under the row at its full width, holds the text, a to-do's time, 저장 / 취소 (Enter, Ctrl+Enter
+  in a 메모장 note, Esc), 맨 위로, the other list and 삭제; the head's `지난 일 n개` opens the 할 일 list at the first late to-do; from 10 short of the
+  limit the composer says `n/50개 썼어요.`, and a full list disables it with what to do. A ticked to-do stays in its place for 0.9 s. Tick, delete,
+  맨 위로 and a move to the other list show 되돌리기 (6 s, Ctrl+Z); a delete is sent when that time is over, at once when another delete comes, or
+  when the page is hidden, so an undone delete never reached the server.
 - Tests: `tools/notes_test.mjs`.
 
 ### 아이몬 플러스 (entitlement plumbing, payments off)

@@ -198,6 +198,21 @@ for (const i of dev(kim.pc, 'notes').items) dev(kim.pc, 'noteDel', req(), i.id);
   eq(w.items.filter(i => i.k === 0).map(i => i.id), [a, c], 'a reopened note keeps its place');
   for (const i of w.items) dev(kim.pc, 'noteDel', req(), i.id);
 }
+// several notes in one delete (the web page's 완료 모두 지우기): one request however many, unknown ids skipped
+{
+  let w;
+  for (let n = 0; n < 40; n++) w = web(kim, 'noteAdd', req(), '끝낸 일 ' + n, 0);
+  const ids = w.items.map(i => i.id);
+  for (const id of ids.slice(0, 35)) w = dev(kim.pc, 'noteSet', req(), id, { done: 1 });
+  w = web(kim, 'noteAdd', req(), '메모장', 0, undefined, 1);
+  const r = req(), gone = ids.slice(0, 35).concat(['n12345678', 'bogus', 7]);
+  w = web(kim, 'noteDel', r, gone);
+  eq(w.items.map(i => i.text), ['끝낸 일 35', '끝낸 일 36', '끝낸 일 37', '끝낸 일 38', '끝낸 일 39', '메모장'], 'the 35 done ones went in one change');
+  ok(web(kim, 'noteDel', r, gone).repeat, 'the same request again changes nothing');
+  refuses(() => web(kim, 'noteDel', req(), ['n12345678']), /찾지 못했어요/, 'a list naming no note');
+  w = dev(kim.pc, 'noteDel', req(), w.items.map(i => i.id));
+  eq(w.items, [], 'a device may name a list too');
+}
 // the burst limit
 {
   let hit = false;
