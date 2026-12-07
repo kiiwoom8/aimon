@@ -3761,24 +3761,35 @@ static ClickList *include_dialogs(ClickList *list)
     return expanded;
 }
 
-static ClickList *include_secretary(ClickList *list)
+static ClickList *include_target(ClickList *list, const ClickTarget *target)
 {
-    ClickTarget target;
     ClickList *expanded;
 
-    list = include_dialogs(list);
-    if (!list || !secretary_hint_target(&g_mon_rect, &target))
-        return list;
     if (list->count >= MAX_TARGETS) {
-        list->items[MAX_TARGETS - 1] = target;
+        list->items[MAX_TARGETS - 1] = *target;
         return list;
     }
     expanded = (ClickList *)realloc(list, sizeof(*list) +
-                                  (size_t)(list->count + 1) * sizeof(target));
+                                  (size_t)(list->count + 1) * sizeof(*target));
     if (!expanded)
         return list;
-    expanded->items[expanded->count++] = target;
+    expanded->items[expanded->count++] = *target;
     return expanded;
+}
+
+// Our own windows, which UI Automation skips: the dialogs, her body and the
+// summon orb (aimon_widget.c) while she is on another device.
+static ClickList *include_secretary(ClickList *list)
+{
+    ClickTarget target;
+
+    list = include_dialogs(list);
+    if (!list) return list;
+    if (secretary_hint_target(&g_mon_rect, &target))
+        list = include_target(list, &target);
+    if (aimon_widget_hint_target(&g_mon_rect, &target))
+        list = include_target(list, &target);
+    return list;
 }
 
 static void finalize_scan(void)

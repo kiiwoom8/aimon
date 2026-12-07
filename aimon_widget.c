@@ -642,6 +642,21 @@ static LRESULT CALLBACK widget_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+// The orb as a target of Vim's click hints (hint.c include_secretary; Kim 2026-12-08: "make aimon summon clickable with vim
+// navigator"): UI Automation skips this process, so the orb is offered like her own body. The hint's click is a real
+// press and release at the orb's centre, which the window takes as a tap (a right-click hint opens the menu).
+BOOL aimon_widget_hint_target(const RECT *monitor, ClickTarget *target)
+{
+    int r;
+    if (!g_wnd || !g_want || !IsWindowVisible(g_wnd) || g_pressed || g_dragging || !PtInRect(monitor, g_center))
+        return FALSE;
+    r = wpx(ORB) / 2;
+    target->click = g_center;
+    SetRect(&target->rc, g_center.x - r, g_center.y - r, g_center.x + r, g_center.y + r);
+    IntersectRect(&target->rc, &target->rc, monitor);
+    return TRUE;
+}
+
 void aimon_widget_init(void)
 {
     WNDCLASSW cls;

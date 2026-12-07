@@ -766,6 +766,7 @@ void report_queue_crash(const char *text);     // UI thread, at start: the last 
 // (Kim 2026-12-03: "leave small modern designed widget on the screen when not on the screen"). UI thread.
 void aimon_widget_init(void);       // after secretary_init and tailmon_presence_start
 void aimon_widget_shutdown(void);   // before secretary_shutdown
+BOOL aimon_widget_hint_target(const RECT *monitor, ClickTarget *target); // the orb as a click-hint target, while shown
 
 // tailmon_presence.c: the pet on one device at a time across this account's PCs
 // and phone (the Aimon server's presence document). Fail closed: she shows only while
