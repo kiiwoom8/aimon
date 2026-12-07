@@ -3262,6 +3262,27 @@ DWORD uia_window_band(HWND hwnd)
     return 0;
 }
 
+// A topmost window of ours that ordinary windows cover anyway: WS_EX_TOPMOST still set, but a shown window without
+// it sits above it in its band. Kim 2026-12-08: "aimon ... not appears on desktop 1": the pet was 63rd in the
+// z-order under Chrome and a terminal with the flag on, so every check that reads the flag saw nothing wrong
+// (Windows' own restack; how is not known, a virtual desktop switch the likeliest). SetWindowPos(HWND_TOPMOST) puts
+// it back on top (measured on that window: 63rd -> 14th, nothing ordinary above). Any thread; no message is sent.
+BOOL uia_window_sunk(HWND hwnd)
+{
+    DWORD band;
+    HWND  w;
+    int   n = 0;
+
+    if (!hwnd || !(GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST))
+        return FALSE;
+    band = uia_window_band(hwnd);
+    for (w = GetWindow(hwnd, GW_HWNDPREV); w && n < 4096; w = GetWindow(w, GW_HWNDPREV), ++n)
+        if (!(GetWindowLongW(w, GWL_EXSTYLE) & WS_EX_TOPMOST) && IsWindowVisible(w) &&
+            (!band || uia_window_band(w) == band))
+            return TRUE;
+    return FALSE;
+}
+
 // Returns how many windows were added (in front), with the time it took.
 static int add_unlisted_windows(EnumContext *ctx, HWND fg_root,
                                 DWORD *elapsed_ms)

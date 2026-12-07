@@ -183,7 +183,7 @@ jobs:
       - name: Build
         run: |
           make CC=i686-w64-mingw32-gcc WINDRES=i686-w64-mingw32-windres
-          i686-w64-mingw32-strip --strip-all Aimon.exe
+          i686-w64-mingw32-strip --strip-debug Aimon.exe   # keeps the symbol table: the guard names a hung run's functions (stuck.c)
           test -f Aimon.exe
           mkdir -p dist
           cp Aimon.exe dist/Aimon.exe
@@ -194,7 +194,7 @@ jobs:
         run: |
           rm -f *.o Aimon.exe
           make CC=i686-w64-mingw32-gcc WINDRES=i686-w64-mingw32-windres EXTRA_CFLAGS=-DAIMON_STORE
-          i686-w64-mingw32-strip --strip-all Aimon.exe
+          i686-w64-mingw32-strip --strip-debug Aimon.exe   # keeps the symbol table: the guard names a hung run's functions (stuck.c)
           cp Aimon.exe dist/Aimon-store.exe
           python3 tools/check_store_build.py dist/Aimon.exe dist/Aimon-store.exe
 

@@ -1238,6 +1238,7 @@ BOOL tray_on_command(WORD id)
         recorder_open_folder();
         return TRUE;
     case IDM_QUIT:
+        app_quit_begin();
         if (!secretary_farewell()) app_quit();
         return TRUE;
     default:

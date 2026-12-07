@@ -472,6 +472,10 @@ static void check(void)
             ShowWindow(g_wnd, SW_SHOWNOACTIVATE);
         }
         SetWindowPos(g_wnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    } else if (want && IsWindowVisible(g_wnd) &&
+               (!(GetWindowLongW(g_wnd, GWL_EXSTYLE) & WS_EX_TOPMOST) || uia_window_sunk(g_wnd))) {
+        // Shown, but put under ordinary windows since (secretary.c restore_topmost): back on top.
+        SetWindowPos(g_wnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
     if (want && strcmp(secretary_active_form(), g_still_form) != 0) {   // another Aimon became active
         refresh_still();

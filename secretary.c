@@ -3828,19 +3828,32 @@ static HWND insert_after(HWND cover)
 }
 
 // She lost WS_EX_TOPMOST (another program's restack, or a call above that
-// crossed a band): every ordinary window covered her for good. Put her and
-// the bubble back in the topmost band.
+// crossed a band), or kept it while Windows put her under ordinary windows
+// anyway (uia_window_sunk; Kim 2026-12-08: "not appears on desktop 1"):
+// either way every ordinary window covered her for good. Put her and the
+// bubble back at the top of the topmost band, the bubble last (above her).
 static void restore_topmost(void)
 {
     static DWORD logged;
     DWORD tick = GetTickCount();
-    if ((GetWindowLongW(pet, GWL_EXSTYLE) & WS_EX_TOPMOST) || !may_restack()) return;
-    SetWindowPos(pet, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    if (bubble && !(GetWindowLongW(bubble, GWL_EXSTYLE) & WS_EX_TOPMOST))
+    BOOL lost = !(GetWindowLongW(pet, GWL_EXSTYLE) & WS_EX_TOPMOST);
+    BOOL sunk = !lost && IsWindowVisible(pet) && uia_window_sunk(pet);
+    BOOL bubble_shown = bubble && IsWindowVisible(bubble);
+    BOOL bubble_top = bubble && (GetWindowLongW(bubble, GWL_EXSTYLE) & WS_EX_TOPMOST);
+    BOOL bubble_up = bubble && (((lost || sunk) && (bubble_shown || !bubble_top)) ||
+                                (bubble_shown && (!bubble_top || uia_window_sunk(bubble))));
+    if ((!lost && !sunk && !bubble_up) || !may_restack()) return;
+    if (lost || sunk)
+        SetWindowPos(pet, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    if (bubble_up)
         SetWindowPos(bubble, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     if (!logged || tick - logged >= 10000) {
         logged = tick ? tick : 1;
-        app_log(L"secretary: was no longer always on top; made topmost again");
+        if (lost)
+            app_log(L"secretary: was no longer always on top; made topmost again");
+        else
+            app_log(L"secretary: always on top but under ordinary windows (%ls); lifted to the top again",
+                    sunk ? L"her" : L"the bubble");
     }
 }
 

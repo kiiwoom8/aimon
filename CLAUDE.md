@@ -17,6 +17,10 @@ Rules that past bugs keep coming back to:
   `uia_engine_init`.
 - A cancelled or partial scan must not change persistent state.
 - Shutdown: `input_stop` before `uia_stop`.
+- A topmost window of ours can sit under ordinary windows with `WS_EX_TOPMOST` still set (Kim 2026-12-08: "not appears
+  on desktop 1"): check the z-order (`uia_window_sunk`), never only the flag.
+- A hung run's guard writes where its UI thread was (`stuck.c`); the next start logs "the hung run's UI thread was at
+  ...": read that line first for a hang. Releases keep the symbol table (`--strip-debug`) for those names.
 - Code must build with both MinGW.org GCC 6.3 and mingw-w64 (CI, `-Werror`,
   32 and 64 bit); guard newer constants with `#ifndef`.
 - A `vim.exe` that vanished with no Application Error in the event log was

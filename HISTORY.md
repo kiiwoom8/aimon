@@ -34,6 +34,7 @@ process, one instance (mutex `Local\vim_mouse_single_instance`).
 | `labelbox.h` | 95 | Where a label box goes: at its element's top-left corner, inside the monitor, and clear of the boxes already placed (`labels_apart`). Pure geometry shared by `hint.c` and `tools/hint_check.c`, so the checker reports the boxes the overlay draws. | `labelbox_natural`, `labelbox_apart`, `LABEL_PLACE_TRIES` |
 | `popupkind.h` | 79 | Whether an owned window above the foreground window counts as an open menu (`popup_open` in `input.c`): pure, so `tools/popup_test.c` checks it in CI. | `popup_kind`, `popup_kind_needs_capture`, `PK_MENU`, `PK_FURNITURE` |
 | `main.c` | 1054 | Entry point, single instance (waits for the old instance after an update), DPI awareness, main window and message routing, settings-file watcher thread, logging, startup and shutdown order, leaving the job of the program that started it, the run record (how the last run ended) and the crash filter (phase 27). | `main`, `main_wnd_proc`, `app_log`, `log_always`, `app_reload_config`, `app_config_written`, `watch_thread_proc`, `dpi_for_monitor`, `leave_starters_job`, `started_by_explorer`, `run_record_start`, `run_record_clear`, `crash_filter`, `crash_note_thread` |
+| `stuck.c` | 426 | Where a hung thread of another Aimon process is, as one line read from outside (ReadProcessMemory): the instruction it stopped at and the return addresses found on its stack, each as module!function+offset (our exe from its COFF symbol table, also under `.old` after a swap; a DLL from its nearest export). The guard takes it before it ends a hung run; `tools/stuck_test.c` checks it. | `stuck_where`, `symbol_at`, `export_at`, `after_call` |
 | `config.c` | 2450 | `vim.ini` location (exe folder or `%APPDATA%\vim mouse`), defaults, parsing, warnings, key-name parsing and formatting, default-file template, text-shortcut table (locked) and the `[shortcuts]` rewrite, import and export. | `config_set_defaults`, `config_load`, `config_path`, `process_general` / `process_mouse` / `process_hints`, `apply_*`, `build_default_ini`, `read_text_file`, `shortcuts_save`, `parse_key`, `parse_hotkey`, `parse_clock` |
 | `input.c` | 3960 | The single keyboard dispatcher: `WH_KEYBOARD_LL` hook, hotkeys, mouse mode, Alt and bare keys, text-shortcut capture, keyboard lock, Alt withholding for menus, movement and scroll thread, scroll-to-end glides, mode indicator, session and power handling, hook-loss detection, keeping the CapsLock state off, telling the hints about page actions, hiding the pointer outside mouse mode (`WH_MOUSE_LL` hook, pointer thread), putting it back after a hint click, blocking a touch at the screen's top (`touch_top`), the `0 0` jump to the middle of the screen, `Esc` leaving a text field (`esc_unfocus`: armed at the press, sent to the focus worker at the release), a held `j k u d` leaving it (`hold_unfocus`: armed at the press, `OWN_HOLD` holds its repeats back, the scroll starts from the worker's answer), an Alt key of ours leaving it (`alt_unfocus`: the Alt keys at once, the hint hotkey once `hint.c` reports the hints done). | `kb_proc`, `handle_key` / `handle_down` / `handle_up`, `handle_hotkeys`, `binding_action`, `alt_key_action`, `apply_action_down`, `bare_key_ok`, `popup_open`, `alt_should_withhold`, `scroll_press`, `scroll_end_press`, `scroll_end_shift_up`, `movement_thread`, `raw_input_check`, `replace_hook`, `reset_key_state`, `caps_check`, `page_acted_at`, `ptr_update`, `mouse_proc`, `touch_message`, `touch_edge_back`, `touch_raw_check`, `own_move`, `center_key_down`, `alt_center_down`, `center_pointer`, `tap_defer`, `tap_answer`, `unfocus_key_down`, `unfocus_cancel`, `hold_key_down`, `hold_repeat`, `hold_key_up`, `hold_answer`, `hold_cancel`, `alt_unfocus`, `input_thread_proc` |
 | `hint.c` | 4462 | The click-hint overlay on the UI thread: element mode (prefix-free labels), grid mode with subgrid, the status bar, queued keys during a scan, prescan adoption, the wait for a browser to catch up (started by the action itself, hints open or not; the scan starts on its first flush where the browser does not animate), live refresh merging, the watch on a browser page still loading (status "Page loading", content reports, one relabel) and on what a page adds while the hints are open (`scan_watch`: the refresh starts on the report), monitor cycling, the grid key, clicks held back until Shift and Ctrl are up, the end of the hints reported to the focus worker (`alt_unfocus`). | `hint_open`, `hint_prepare`, `hint_page_acted`, `hint_flush_done`, `hint_on_elements`, `hint_on_key`, `hint_hotkey_again`, `start_scan`, `begin_scan`, `settle_poke`, `settle_arm`, `settle_begin`, `settle_rebase`, `settle_step`, `settle_answered`, `settle_done`, `settle_early_start`, `settle_blocks`, `scroll_event_proc`, `load_note`, `load_watch`, `content_watch`, `page_watch`, `load_event_proc`, `load_content_in`, `refresh_for_content`, `refresh_answered`, `planned_prefix`, `relabel_all`, `scan_ready`, `adopt_prescan`, `finalize_scan`, `merge_scan`, `alloc_labels`, `replay_queue`, `paint_overlay`, `act_at`, `click_when_free`, `toggle_view`, `place_labels` |
@@ -5080,6 +5081,37 @@ it: Kim rejected key timing that waits (2026-11-26), and every speed step would 
 Checked: `-Werror` builds of `input.c`, `config.c`, `tray.c` with MinGW.org GCC 6.3; the matcher on 8 titles and lists
 (spaces, empty parts, Korean title, case). Not checked: the keys by hand on YouTube (the hook ignores injected keys).
 
+### She stays above ordinary windows; a hung run says where it was stuck (2026-12-08)
+
+Kim: "aimon crashes a lot / not appears on desktop 1 currently". Two causes, both seen on the live app.
+
+- **Under ordinary windows with the topmost flag on.** She was running and shown (`IsWindowVisible`, not cloaked, at
+  554,723) but 63rd in the z-order, under Chrome (YouTube) and a terminal, with `WS_EX_TOPMOST` still set: Windows had
+  put her there (how is not known; a virtual desktop switch is the likeliest, desktops 2 and 3 have no maximized window
+  over her spot). `restore_topmost` only looked at the flag and `keep_above_foreign_topmost` only at topmost windows above
+  her, so nothing noticed, for good. New `uia_window_sunk` (uia.c): the flag on but a shown window without it, in her
+  z-order band, above her. `restore_topmost` lifts her (`HWND_TOPMOST`) and the shown bubble when either is sunk;
+  the summon orb's `check` does the same for the orb. Measured on the stuck window from outside before the change:
+  `SetWindowPos(HWND_TOPMOST)` moved her from 63rd (33 ordinary windows above) to 14th (none). Inserting a test window
+  after an ordinary window clears its flag, and after a band-16 window does nothing: neither makes this state.
+- **Hung runs say where.** The run since 03:39 stopped taking messages at about 05:29 and its guard ended it after a
+  minute (vim.log: "hung (no message taken for about 60 s), ended after 6612 s"); the hang began as a session's
+  `aimon_swap.py` asked it to quit, but no quit line followed, and nothing said where it was. Now the guard reads the
+  hung UI thread before ending it (`stuck_where`, new `stuck.c`: registers and 32 KB of stack through ReadProcessMemory,
+  return addresses checked against the call instruction before them, names from the exe's symbol table and the DLLs'
+  exports), writes `stuck=` into the run record, and the next start logs "main: the hung run's UI thread was at ...".
+  release.yml strips debug data only (`--strip-debug`), so a release keeps the names (+~170 KB of 18.6 MB). The guard's line is no
+  longer cut at 95 characters (it lost "started Aimon again").
+- **The quit deadline starts at the quit request** (`app_quit_begin`: the quit hotkey, the tray's 종료, `WM_DESTROY`), not
+  only at `WM_DESTROY`: the farewell runs before it, and a thread stuck there had only the guard's minute. Its line no
+  longer waits for the log's lock (`log_unless_locked`, 1 s), which the stuck thread may hold.
+
+Checked: `tools/stuck_test.c` (13 checks: a thread of its own in `WaitForSingleObject` named
+`ntdll.dll!NtWaitForSingleObject < KERNELBASE.dll!WaitForSingleObjectEx < ... < stuck_test_waiter < waiter_thread`, a
+child process whose exe was renamed to `.old` with another file in its place, a 32-byte buffer, a missing thread; a
+`--strip-debug` copy passes too); `-Werror` builds of every changed file with MinGW.org GCC 6.3; the build swapped in.
+Not checked: mingw-w64 x86_64 (CI build.yml), a real hang (none since), what put her under the windows.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -5386,6 +5418,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 262 | This commit | 12-08 | Aimon | `tab_move_skip` (default `YouTube`): on pages whose window title has a listed part, `>` and `<` pass to the page (YouTube's speed) instead of arming the tab move | Kim: "i cannot use > and < for speed change on youtube because of vim. fix this smart" |
 | 263 | This commit | 12-08 | Aimon | Notices at once: no fade-in (`render` draws in place, `notice_show` only shows), 8 drawn cards kept (`Card`), the first cards drawn 2 s after start (`notice_warm`), `notice_state_changed` first on `WM_APP_STATE_CHANGED`; fade-out 120 ms | Kim: "vim user feedback is too slow. make vim 5 times faster" |
 | 264 | This commit | 12-08 | Aimon | The summon orb is a click-hint target (`aimon_widget_hint_target`, added by `hint.c` `include_secretary` with her body; UI Automation skips our process): its label clicks the orb's centre, a tap | Kim: "make aimon summon clicable with vim navigator" |
+| 265 | This commit | 12-08 | Aimon | She, the bubble and the summon orb are lifted when ordinary windows sit above them with `WS_EX_TOPMOST` still on (`uia_window_sunk`); the guard records where a hung UI thread is (`stuck.c`, `stuck=`, logged at the next start; releases keep the symbol table); the quit deadline starts at the quit request (`app_quit_begin`) | Kim: "aimon crashes a lot / not appears on desktop 1 currently" |
 
 ## 5. Lessons learned: rules not to break
 
@@ -6218,6 +6251,10 @@ last ten are all `worktree-agent-*` into `element-hints`.
   when the call fails. Pick `after` within the window's own band
   (`uia_window_band`), and check the style afterwards rather than trusting it.
 
+- **A topmost window can sink with its flag on.** 2026-12-08. The pet sat 63rd in the z-order under Chrome and a
+  terminal with `WS_EX_TOPMOST` set; every check that read the flag saw nothing wrong. Check the z-order itself (a shown
+  ordinary window of the same band above it: `uia_window_sunk`) and lift it with `HWND_TOPMOST`.
+
 - **EVENT_OBJECT_LOCATIONCHANGE is a firehose.** Hooked out of context it
   posts every pointer and caret move in the system to the hooking thread.
   Do not hook it on the UI thread for a z-order check.
@@ -6613,6 +6650,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | The bubble shows only buttons that apply; no Claude prompt helper, no single-monitor hint button | 2026-11-25 | Five fixed buttons including **Claude 질문 준비** and **Vim 힌트** |
 | Tailmon moves back above another program's overlapping topmost window that is unowned or click-through (Chrome's main window, its status bubble) on its show/move/activation/uncloak event, else on the next frame (`keep_above_foreign_topmost`, `watch_topmost`); clickable owned popups (menus) stay above her | 2026-11-25 | Set `WS_EX_TOPMOST` once at creation; a later topmost window covered her, and Chrome's status bubble hid her on every navigation |
 | She is raised only below windows of her own z-order band (`insert_after`), and made topmost again whenever she lost it (`restore_topmost`) | 2026-12-01 | Inserted below whatever window sat above the cover; a band-2/16 system window there made her an ordinary window for good |
+| She, a shown bubble and the summon orb are lifted whenever a shown ordinary window of their band sits above them, flag or no flag (`uia_window_sunk`) | 2026-12-08 | Only a lost `WS_EX_TOPMOST` was repaired; with the flag on she stayed under Chrome for good |
 | The phone's 메모 is a sheet with the notes list, chips and a time picker, open until closed | 2026-12-05 | A one-note dialog with a typed time |
 | The PC's 메모 is a panel with the notes list, reminder chips and an inline time field, open until closed (Esc, ×, a second 메모 or another window) | 2026-12-05 | A two-box dialog with a typed time that closed after each note |
 | The PC's 메모 opens with the caret in the text field | 2026-12-07 | The list showing and no caret until the first key |
@@ -7113,6 +7151,9 @@ refuses the unsigned release on that install. Keep both manifests in step
 when the manifest changes.
 
 ### Build and check
+
+- `mingw32-make stuck-test` runs `tools/stuck_test.exe` (the guard's line for a hung run; needs a build with its symbol
+  table, so not a `--strip-all` one).
 
 - To refresh the Tailmon motion pack on Windows, build `tailmon-export` and
   run `tools/tailmon_pose_export.exe poses.raw`. Run

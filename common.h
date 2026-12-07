@@ -909,6 +909,9 @@ BOOL uia_available(void);
 // windows; Start, Search, banners and IME/TabTip windows sit higher), 0 if
 // unknown. Undocumented GetWindowBand, any thread, no UI Automation.
 DWORD uia_window_band(HWND hwnd);
+// TRUE when hwnd has WS_EX_TOPMOST but a shown ordinary window of its band is above it anyway (Windows put it
+// there); SetWindowPos(HWND_TOPMOST) lifts it back.
+BOOL uia_window_sunk(HWND hwnd);
 // Asynchronous scan of the monitor (g_cfg.scan_scope decides which windows).
 // Posts WM_APP_ELEMENTS with a malloc'd ClickList to g_main_wnd after each
 // window that added targets and after the foreground window (done = FALSE),
@@ -1214,7 +1217,13 @@ void app_log(const WCHAR *fmt, ...);          // vim.log if g_cfg.log, OutputDeb
 void app_reload_config(BOOL notify);          // reload g_cfg, notify modules, balloon on warnings
 void app_config_written(void);                // we rewrote vim.ini: reload quietly
 void app_quit(void);
-void app_run_note_touchpad(BOOL off);         // touchpad.c: the touchpad is off by us (the run record tells the guard)
+// A quit was asked for (the quit hotkey, the tray, before her farewell): from here a quit still running after 12 s is
+// ended (main.c quit_deadline_thread). Once per run; WM_DESTROY calls it too.
+void app_quit_begin(void);
+// stuck.c: where a hung thread of another Aimon process is, "at module!function+0x.. < caller < ...", for the guard.
+// proc needs PROCESS_QUERY_INFORMATION | PROCESS_VM_READ. Not reentrant.
+void stuck_where(HANDLE proc, DWORD tid, char *out, int cch);
+void app_run_note_touchpad(BOOL off);        // touchpad.c: the touchpad is off by us (the run record tells the guard)
 BOOL app_has_uiaccess(void);                  // the signed UIAccess install (README): the overlay
                                               // may be drawn above the Start menu and banners
 

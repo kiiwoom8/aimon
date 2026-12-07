@@ -156,6 +156,33 @@ static void log_always(const WCHAR *fmt, ...)
     LeaveCriticalSection(&g_log_cs);
 }
 
+// log_always for a thread that must go on whatever happens (the quit deadline): the lock is tried for about a
+// second, and the line is dropped if another thread, perhaps the stuck one, still holds it.
+static void log_unless_locked(const WCHAR *fmt, ...)
+{
+    WCHAR    msg[1024];
+    WCHAR    line[1152];
+    va_list  ap;
+    int      tries;
+
+    va_start(ap, fmt);
+    _vsnwprintf(msg, 1023, fmt, ap);
+    msg[1023] = L'\0';
+    va_end(ap);
+
+    stamp_line(line, msg);
+
+    ensure_log_cs();
+    for (tries = 0; tries < 100; ++tries) {
+        if (TryEnterCriticalSection(&g_log_cs)) {
+            append_log_line(line);
+            LeaveCriticalSection(&g_log_cs);
+            return;
+        }
+        Sleep(10);
+    }
+}
+
 int join_threads(HANDLE *const *threads, const WCHAR *const *names, int n, DWORD until, const WCHAR *who)
 {
     HANDLE live[MAXIMUM_WAIT_OBJECTS];
@@ -453,8 +480,8 @@ static BOOL run_value(const char *text, const char *key, char *out, int cch)
 // how it ended if it did not quit, then starts this run's record.
 static void run_record_start(void)
 {
-    char       old[512];
-    char       boot[32], since[64], crash[200], guard[96];
+    char       old[2048];
+    char       boot[32], since[64], crash[200], guard[240], stuck[720];
     WCHAR      text[256];
     HANDLE     f;
     DWORD      got = 0;
@@ -497,6 +524,9 @@ static void run_record_start(void)
                 log_always(L"main: the last run (since %hs) was ended from "
                            L"outside: it did not quit and did not crash%hs%hs",
                            since, guard[0] ? "; its guard: " : "", guard);
+                // A hung run: where its UI thread was (guard_run, stuck.c), "at <stopped> < <caller> < ...".
+                if (run_value(old, "stuck=", stuck, (int)sizeof(stuck)))
+                    log_always(L"main: the hung run's UI thread was %hs", stuck);
                 _snwprintf(text, 255, L"It was running since %hs and did "
                            L"not quit or crash: Windows or another program "
                            L"ended it.%ls The pointer and the touchpad are as "
@@ -673,6 +703,7 @@ static int guard_run(DWORD pid, const WCHAR *run_path)
     HANDLE p = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, FALSE, pid);
     HANDLE f;
     char   text[600], want[32], got[32], how[48], line[240];
+    static char stuck[720];   // "stuck=<where its UI thread was>\r\n" for a run ended as hung (stuck.c)
     const char *tp, *again = NULL;
     DWORD  n = 0, code = 0;
     unsigned long lived, revived;
@@ -694,7 +725,26 @@ static int guard_run(DWORD pid, const WCHAR *run_path)
             hung = 0;
             continue;
         }
-        if (++hung >= GUARD_HUNG_CHECKS && TerminateProcess(p, GUARD_HUNG_CODE)) {
+        if (++hung < GUARD_HUNG_CHECKS)
+            continue;
+        // Where its UI thread is stuck, read before it is ended: the only trace of the cause (Kim 2026-12-08:
+        // "aimon crashes a lot"; the line said "hung" and nothing said where).
+        if (!stuck[0]) {
+            HANDLE r = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid);
+            DWORD  tid = GetWindowThreadProcessId(w, NULL);
+
+            lstrcpynA(stuck, "stuck=", (int)sizeof(stuck));
+            if (r && tid)
+                stuck_where(r, tid, stuck + 6, (int)sizeof(stuck) - 8);
+            else
+                _snprintf(stuck + 6, sizeof(stuck) - 9, "its process could not be read (%lu)",
+                          (unsigned long)GetLastError());
+            stuck[sizeof(stuck) - 3] = '\0';
+            lstrcatA(stuck, "\r\n");
+            if (r)
+                CloseHandle(r);
+        }
+        if (TerminateProcess(p, GUARD_HUNG_CODE)) {
             WaitForSingleObject(p, 10000);
             break;
         }
@@ -751,6 +801,8 @@ static int guard_run(DWORD pid, const WCHAR *run_path)
             _snprintf(line, sizeof(line) - 1, "guard=%s after %lu s; cursors back%s; started Aimon again\r\n",
                       how, lived, tp);
             line[sizeof(line) - 1] = '\0';
+            if (code == GUARD_HUNG_CODE && stuck[0])
+                guard_note(run_path, stuck);
             guard_note(run_path, line);
             ResumeThread(pi.hThread);
             CloseHandle(pi.hThread);
@@ -761,6 +813,8 @@ static int guard_run(DWORD pid, const WCHAR *run_path)
     }
     _snprintf(line, sizeof(line) - 1, "guard=%s after %lu s; cursors back%s; %s\r\n", how, lived, tp, again);
     line[sizeof(line) - 1] = '\0';
+    if (code == GUARD_HUNG_CODE && stuck[0])
+        guard_note(run_path, stuck);
     guard_note(run_path, line);
     return 0;
 }
@@ -1266,7 +1320,9 @@ static DWORD WINAPI quit_deadline_thread(LPVOID arg)
     step = g_quit_step;
     if (!step)
         step = L"?";
-    log_always(L"main: quitting still running after %lu s, in %ls; ended here", (unsigned long)(ms / 1000), step);
+    // Not log_always: the stuck thread may be the one inside the log's lock, and this run must end regardless.
+    log_unless_locked(L"main: quitting still running after %lu s, in %ls; ended here", (unsigned long)(ms / 1000),
+                      step);
     SystemParametersInfoW(SPI_SETCURSORS, 0, NULL, 0);
     if (g_run_touchpad && lstrcmpW(step, L"touchpad") != 0)
         touchpad_force_on();
@@ -1276,11 +1332,21 @@ static DWORD WINAPI quit_deadline_thread(LPVOID arg)
     return 0;
 }
 
-static void quit_deadline_start(void)
+// From the quit request on, not only from WM_DESTROY: the quit hotkey and the tray first play her farewell, and a
+// UI thread stuck before WM_DESTROY had no deadline, only the guard's minute (2026-12-08 05:29: a rebuild's
+// `vim_post quit`, then "hung ... ended" with no quit line). Once per run.
+void app_quit_begin(void)
 {
-    DWORD  ms = QUIT_DEADLINE_MS + (recorder_running() ? RECORD_FINISH_MS : 0);
-    HANDLE t = CreateThread(NULL, 0, quit_deadline_thread, (LPVOID)(UINT_PTR)ms, 0, NULL);
+    static volatile LONG started;
+    DWORD  ms;
+    HANDLE t;
 
+    if (InterlockedExchange(&started, 1))
+        return;
+    if (!g_quit_step)
+        g_quit_step = L"farewell";
+    ms = QUIT_DEADLINE_MS + (recorder_running() ? RECORD_FINISH_MS : 0);
+    t = CreateThread(NULL, 0, quit_deadline_thread, (LPVOID)(UINT_PTR)ms, 0, NULL);
     if (t)
         CloseHandle(t);
 }
@@ -1349,6 +1415,7 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
         return 0;
     case WM_APP_QUIT:
         app_log(L"main: quitting (the quit hotkey)");
+        app_quit_begin();
         if (!secretary_farewell()) app_quit();
         return 0;
     case WM_TIMER:
@@ -1478,7 +1545,7 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
         }
         return 0;
     case WM_DESTROY:
-        quit_deadline_start();
+        app_quit_begin();
         KillTimer(hwnd, INPUT_WATCH_TIMER);
         // First: a running recording is finished and saved while every window it records still exists.
         QUIT_STEP(L"recorder", recorder_shutdown());
