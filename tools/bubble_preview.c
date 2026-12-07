@@ -293,21 +293,23 @@ int main(void)
         {
             // the third has a letter on some buttons (`id:k`): a keycap at the button's right edge; a repeated letter, an
             // upper-case one, one on quick and a word of two letters are dropped (the last: -record shows none)
-            static const WCHAR *const layouts[3] = {L"note,feed,-page,edit,-screen,-record,file,-clip,-find,-quick",
+            // the fourth gives 아이몬 메뉴 its letter (`web:k`, 2026-12-08)
+            static const WCHAR *const layouts[4] = {L"note,feed,-page,edit,-screen,-record,file,-clip,-find,-quick",
                                                      L"-page,-edit,-screen,-record,-feed,-file,-clip,-find,-note,-quick",
-                                                     L"note:m,feed:f,-page:p,edit:e,screen:f,record:rr,file:F,clip:c,find,quick:q"};
-            static const WCHAR *const shots[3] = {L"layout-custom", L"layout-only-fixed-dark", L"layout-keys"};
+                                                     L"note:m,feed:f,-page:p,edit:e,screen:f,record:rr,file:F,clip:c,find,quick:q",
+                                                     L"note:m,edit:e,-page,-screen,-record,-clip,-find,web:w"};
+            static const WCHAR *const shots[4] = {L"layout-custom", L"layout-only-fixed-dark", L"layout-keys", L"layout-web-key"};
             int kinds[BUBBLE_ITEMS], n, k, v;
             BOOL off[BUBBLE_ITEMS];
-            WCHAR keys[BUBBLE_ITEMS];
-            for (v = 0; v < 3; ++v) {
+            WCHAR keys[BUBBLE_ITEMS], web = 0;
+            for (v = 0; v < 4; ++v) {
                 lstrcpynW(g_cfg.secretary_bubble, layouts[v], 256);
                 state(5, v == 1, TRUE);
-                n = bubble_layout(g_cfg.secretary_bubble, kinds, off, keys, &quick_shown);
+                n = bubble_layout(g_cfg.secretary_bubble, kinds, off, keys, &quick_shown, &web);
                 action_count = 0;
                 for (k = 0; k < n; ++k)
                     if (!off[k]) { action_key[action_count] = keys[k]; actions[action_count++] = kinds[k]; }
-                action_key[action_count] = 0;
+                action_key[action_count] = web;
                 actions[action_count++] = BUBBLE_WEB;
                 action_key[action_count] = 0;
                 actions[action_count++] = BUBBLE_QUIT;
@@ -438,10 +440,75 @@ int main(void)
             refresh_bubble();
             CHECK(action_count == 2, "a closed bubble is not built by a refresh");
             CHECK(!opened && key_action('f') == -1, "no letter works while the bubble is closed");
+            // 아이몬 메뉴's letter (`web:k`, 2026-12-08): the second-to-last button gets it, wherever the word stands; a letter a
+            // button before it has, a hidden `-web`, a bare `web` and a second `web` give it none; 아이몬 종료 never has one
+            {
+                int kinds[BUBBLE_ITEMS], n;
+                BOOL off[BUBBLE_ITEMS], quick;
+                WCHAR keys[BUBBLE_ITEMS], web = 1;
+                n = bubble_layout(L"web:w,note:m", kinds, off, keys, &quick, &web);
+                CHECK(n == BUBBLE_ITEMS - 1 && web == L'w', "web:w gives 아이몬 메뉴 its letter, and is no button of the layout");
+                bubble_layout(L"note:m,web:m", kinds, off, keys, &quick, &web);
+                CHECK(web == 0, "a letter a button has is not 아이몬 메뉴's");
+                bubble_layout(L"-web:w", kinds, off, keys, &quick, &web);
+                CHECK(web == 0, "-web gives no letter");
+                bubble_layout(L"web,web:w", kinds, off, keys, &quick, &web);
+                CHECK(web == 0, "a second web is skipped");
+                bubble_layout(L"web:W", kinds, off, keys, &quick, &web);
+                CHECK(web == L'w', "an upper-case letter is read as lower case");
+                bubble_layout(L"edit:w,web:w", kinds, off, keys, &quick, &web);
+                CHECK(web == 0 && keys[0] == L'w', "the first word keeps a letter given twice");
+                state(5, FALSE, TRUE);
+                lstrcpynW(g_cfg.secretary_bubble, L"edit:e,web:w", 256);
+                opened = TRUE;
+                build_bubble(FALSE, TRUE);
+                CHECK(actions[action_count - 2] == BUBBLE_WEB && action_key[action_count - 2] == L'w' &&
+                      actions[action_count - 1] == BUBBLE_QUIT && action_key[action_count - 1] == 0, "아이몬 메뉴 has W, 아이몬 종료 none");
+                CHECK(key_action('w') == action_count - 2, "W presses 아이몬 메뉴");
+                opened = FALSE;
+            }
             g_cfg.secretary_bubble[0] = 0;
             quick_shown = TRUE;
             printf("bubble refresh and keys: %d checks, %d failed\n", g_checks, g_fail);
         }
+        // Reordering by drag (2026-12-08): the plan keeps the filled slots filled and shifts only what lies between
+        {
+            BOOL filled[SECRETARY_SLOTS] = {0};
+            int from[SECRETARY_SLOTS], i2;
+            filled[0] = filled[1] = filled[4] = filled[7] = TRUE;   // A B . . C . . D
+            CHECK(slot_move_plan(filled, 7, 1, FALSE, from) && from[0] == 0 && from[1] == 7 && from[4] == 1 && from[7] == 4,
+                  "D before B: A D B C in the same filled slots");
+            CHECK(slot_move_plan(filled, 0, 4, TRUE, from) && from[0] == 1 && from[1] == 4 && from[4] == 0 && from[7] == 7,
+                  "A after C: B C A D");
+            CHECK(slot_move_plan(filled, 0, 7, TRUE, from) && from[0] == 1 && from[1] == 4 && from[4] == 7 && from[7] == 0,
+                  "A after D: to the end");
+            CHECK(slot_move_plan(filled, 4, 0, FALSE, from) && from[0] == 4 && from[1] == 0 && from[4] == 1, "C before A: to the top");
+            CHECK(!slot_move_plan(filled, 1, 4, FALSE, from), "B before C: where it is, nothing moves");
+            CHECK(!slot_move_plan(filled, 1, 0, TRUE, from), "B after A: where it is, nothing moves");
+            CHECK(!slot_move_plan(filled, 2, 0, FALSE, from) && !slot_move_plan(filled, 1, 3, FALSE, from) &&
+                  !slot_move_plan(filled, 1, 1, FALSE, from), "an empty slot or the same one: nothing moves");
+            for (i2 = 0; i2 < SECRETARY_SLOTS; ++i2)
+                if (!filled[i2]) CHECK(from[i2] == i2, "an empty slot stays empty");
+            printf("bubble reorder plan: %d checks, %d failed\n", g_checks, g_fail);
+        }
+        // a carried row: lifted over the others, which slid aside (row 1 carried down past row 2, half way to row 3)
+        state(6, FALSE, TRUE);
+        opened = TRUE;
+        move_item = 1;
+        move_lo = 0;
+        move_hi = row_count - 1;
+        move_top = ROW_PITCH * 2 + 14;
+        move_to = 2;
+        row_shift[2] = -ROW_PITCH;
+        make_canvas(&speech, px(BUBBLE_W), px(bubble_height()));
+        shot(folder, L"light-carry");
+        state(6, TRUE, TRUE);
+        move_item = 3; move_lo = 0; move_hi = row_count - 1; move_top = 30; move_to = 1;
+        row_shift[1] = row_shift[2] = ROW_PITCH;
+        make_canvas(&speech, px(BUBBLE_W), px(bubble_height()));
+        shot(folder, L"dark-carry");
+        move_reset();
+        opened = FALSE;
         bubble_free_fonts();
     }
     GdiplusShutdown(gdiplus);

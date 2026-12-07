@@ -4956,6 +4956,43 @@ was refused, and deleted at one click with no undo.
   fold, a full list, a real mouse drag on the handle; 390 px and 820 px wide. Not checked: a phone's touch drag on this page,
   Korean IME composition (reasoned from `isComposing`), the PC's WebView2 window.
 
+### Reorder 바로가기 by dragging them in the bubble; a letter for 아이몬 메뉴 (2026-12-08)
+
+Kim: "let me change 바로가기 menus sequence with drag on aimon bubble chat directly. also, allow me to set shortcut for aimon
+menu button either (currently impossible. leave quit aimon as it is)".
+
+- **The plan of a move** (`secretary.c` `slot_move_plan`, the phone's `ShortcutsActivity.move`): the shortcut goes just before
+  (or after) the row it lands on; the filled slots stay the filled ones (a gap stays a gap, the keys 1-9 keep naming places),
+  the shortcuts between the two shift by one with their pin and use count, every other slot stays, so the account's merge per
+  slot (`zsync.c`) sees only the slots that moved. Pinned rows move among the pinned ones and the others among the others (the
+  list is pinned first: crossing would have needed a pin change nobody asked for).
+- **PC.** A mouse press on a row that moves 6 px carries it (a finger or a pen: the 500 ms hold first, then a move; the
+  hold's menu gives way); the carried row is a lifted card (shadow, outline) that follows the pointer inside its group, the
+  others ease aside (`row_shift`, `move_tick` each frame), the list scrolls within 24 px of its edges, and the drop saves.
+  `Esc` or a lost capture puts it back; `Alt+Up` / `Alt+Down` (`WM_SYSKEYDOWN`, as in the notes panel) move the focused row.
+  A drop saves every slot in one write of `Aimon.ini` and the sync folder copy (`config.c` `secretary_save_slots`; slot by
+  slot would write both up to 30 times and leave the copy half moved), moves the pins and counts (`slotmeta_reorder`) and
+  reloads with `bubble_writes`, so the bubble stays open and the zsync goes out. A refresh from the account during a carry
+  puts the row back first (`move_reset` in `build_bubble`). While letters are typed the rows do not move and the mouse
+  scrolls the list as before; otherwise a mouse drag on a row is a carry, not a scroll (the wheel, the keys and a finger
+  still scroll).
+- **Phone.** `PetBubble`: a long press lifts the row (elevation, outline, 1.02 scale; the scroller lets go of the finger);
+  moving carries it (the others slide aside, a tick at each new place, a long list scrolls at its edges); let go without
+  moving and 편집 / 고정 / 삭제 open as before. `Host.move` -> `Account.editSlots` with `ShortcutsActivity.move`, which finds
+  the two shortcuts by their text, so the retry after another device's write moves the same two. Not while the search narrows
+  the list or 실행 취소 is in it.
+- **아이몬 메뉴's letter.** The layout word `web:k` (`server/Code.js` `bubbleLayout_`: only with a letter, never `-web`, a
+  letter once); its place in the text does not matter, the button stays second to last and shown. PC `bubble_layout` gives it
+  as `*web_key` to the 아이몬 메뉴 button (keycap, `key_action`); web: a key box on the locked 아이몬 메뉴 row (`bbKeyBox`,
+  `keys.web`, written last by `bbText`), and the PC picture shows its keycap; the phone skips the word (no keyboard). 아이몬
+  종료 stays without one, as asked. A build from before this skips `web:k` as an unknown word.
+- **Checked:** `tools/bubble_preview.c` (the move plan: before, after, to the top and the end, no-ops, gaps kept; 아이몬 메뉴's
+  letter: alone, taken, hidden, repeated, upper case, the button and `key_action`; renders `light-carry`, `dark-carry` and
+  `layout-web-key` at 96 and 144 dpi, looked at); `pet_settings_test` (132: `web:k` set, eight refusals), `i18n_test`
+  (3,574), `shortcuts_test` (66), `api_vm_test` (178), `notes_test` (93); the page's `bbParse` / `bbText` with `web:k` in node
+  (9); `-Werror` builds of `secretary.c`, `config.c` and the preview; `Aimon.exe` built and swapped in. Not checked: the drag by
+  hand on the PC (it needs input injected on Kim's PC), the phone's Java (no SDK here: CI builds it), the page in a browser.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -5258,6 +5295,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 258 | This commit | 12-07 | Aimon | 메모 opens with the caret in the field; offline notes kept on the device (`Aimon.notes`, `NoteOutbox`) and sent when back online; two lists 할 일 / 메모장 with the user's order (drag, Alt+Up / Down, `noteSet` `after` / `k`, store 256 KB for notes); she hides within 0.1 s for Alt+Tab and never for her own hints (QUNS_BUSY); 아이몬 메뉴 in Aimon's own WebView2 window (`aimon_web.c`) |
 | 259 | This commit | 12-07 | Aimon | Android: `NoteSheet`'s note drag and its swipe-to-close both declared `dragFrom` (CI's javac: already defined; float to int); the swipe's is `closeFrom` |
 | 260 | This commit | 12-07 | Aimon | Web 메모 for full lists: 8 rows and 더 보기, search from 8 notes, 완료 n개 fold with 모두 지우기 (`noteDel` takes a list), 4-line 메모장 notes, one 고치기 panel per row (to-do text editable), 지난 일 chip, a countdown near 50, undo for tick / delete / 맨 위로 / move with deferred deletes; i18n test parses page scripts | Kim: consider the case of increasing notes in aimon web, usability and UI |
+| 261 | This commit | 12-08 | Aimon | 바로가기 reorder by drag in the bubble: PC (a mouse press and move, a finger's hold and move; lifted card, rows ease aside, edge scroll, `Esc`, Alt+Up / Down; `slot_move_plan`, `secretary_save_slots`, `slotmeta_reorder`) and phone (`PetBubble` long press and move, `ShortcutsActivity.move`); 아이몬 메뉴's letter `web:k` (server `bubbleLayout_`, PC `bubble_layout`, the page's key box on the locked row) | Kim: "let me change 바로가기 menus sequence with drag on aimon bubble chat directly. also, allow me to set shortcut for aimon menu button either (currently impossible. leave quit aimon as it is)" |
 
 ## 5. Lessons learned: rules not to break
 
@@ -6396,6 +6434,8 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | The bubble's buttons (and its quick settings row) follow the account's 말풍선 구성: order and shown, the same on every PC and phone; 아이몬 메뉴 and 아이몬 종료 always last and never hidden | 2026-12-05 (Kim: "let user edit aimon's bubble chat except aimon menu and quit aimon") | A fixed set in a fixed order |
 | An open bubble stays open when the account's settings or a reload arrive and draws itself again (`refresh_bubble`); only a change of her size or art closes it | 2026-12-06 (Kim: "when i edit aimon bubble layout, applying is slow so when i immediately open bubble it's closed") | Every reload from elsewhere closed it |
 | A bubble button's letter (`id:k` in 말풍선 구성) presses it only as the first key typed; after that letters filter | 2026-12-06 (Kim: "let me set shortcuts (a,b,c...) to buttons") | Every letter only filtered |
+| 아이몬 메뉴 can have a letter (`web:k`); 아이몬 종료 never has one | 2026-12-08 (Kim: "allow me to set shortcut for aimon menu button either ... leave quit aimon as it is") | Neither fixed button had a letter |
+| The bubble's rows reorder by drag (PC: a mouse press and move, or a finger's hold and move; phone: a long press and move; Alt+Up / Down on the PC); a mouse drag on a row is a carry, not a scroll, unless letters are typed | 2026-12-08 (Kim: "let me change 바로가기 menus sequence with drag on aimon bubble chat directly") | Only the web editor reordered; a mouse drag scrolled the list |
 | The shortcut bubble (PC, phone) lists pinned slots first, then slot order, as the web editor does | 2026-12-05 (Kim: "on shortcut wiki is on the first, not second") | Pinned first, then the most used |
 | In mouse mode a typing key it does not use ends mouse mode and types; with a menu open every typing key goes to the menu and ends it (`Esc` closes the menu, mouse mode stays) | 2026-12-05 (Kim: "disable capslock when i type") | Unbound typing keys swallowed; `v` started a drag in a context menu |
 | A run that ends without quitting is started again by its guard 3 s later (at most 3 times in a row for runs under 10 minutes); only quitting keeps Aimon down | 2026-12-05 (Kim: "sometimes aimon disappears from pc") | Gone until started by hand |
@@ -6823,7 +6863,9 @@ README and `docs/ANDROID.md` describe both. A styled item (accent, warning colou
 `draw_button` and `PetBubble.build`; look at every state with `mingw32-make bubble-preview` (`tools/bubble_preview.c`,
 which also checks `refresh_bubble` and the letters). A new item id goes into `BUBBLE_ITEMS_` (`server/Code.js`),
 `bubble_items` (`secretary.c`), `ITEMS` (`PetBubble.java`) and `BB` / `BB_IDS` (`web.html`); the layout text is
-`[-]id[:k]`, so every parser reads past `:k`.
+`[-]id[:k]`, so every parser reads past `:k`; `web:k` (아이몬 메뉴's letter) is the one word that is no button of the layout.
+A change to how rows are ordered or moved touches both `slot_move_plan` (`secretary.c`) and `ShortcutsActivity.move` (phone),
+which must stay the same plan; `tools/bubble_preview.c` checks the PC's.
 
 ### Add or change a pet setting (synced)
 

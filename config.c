@@ -2955,6 +2955,71 @@ static BOOL save_slot_line(int slot, const SecretaryShortcut *entry)
     return ok;
 }
 
+// Writes every numbered line of [secretary] at once (the bubble's reorder, secretary.c move_slot): in slot order where the
+// first of them is (else right under the header); an empty slot has none. One write of the file and of the folder copy,
+// where save_slot_line slot by slot would write both up to thirty times and leave the copy half moved in between.
+BOOL secretary_save_slots(const SecretaryShortcut *slots)
+{
+    const WCHAR *path = config_path(), *p, *first = NULL, *header_next = NULL, *at;
+    WCHAR *text = NULL, sync_path[MAX_PATH];
+    WBuf out = {0};
+    BOOL in_secretary = FALSE, first_done = FALSE, placed = FALSE, any = FALSE, ok;
+    int i;
+
+    if (!slots) return FALSE;
+    for (i = 0; i < SECRETARY_SLOTS; ++i) {
+        if (!secretary_shortcut_valid(&slots[i])) return FALSE;
+        if (slots[i].target[0]) any = TRUE;
+    }
+    if (read_text_file(path, &text, FALSE) != READ_OK) return FALSE;
+    for (p = text; *p;) {   // the first [secretary] section decides the place: its first numbered line, else its header
+        const WCHAR *end = p, *next;
+        while (*end && *end != L'\r' && *end != L'\n') ++end;
+        next = end;
+        if (*next == L'\r') ++next;
+        if (*next == L'\n') ++next;
+        if (is_section_header(p, (size_t)(end - p))) {
+            if (first_done) break;
+            in_secretary = is_named_section(p, (size_t)(end - p), L"secretary");
+            if (in_secretary) { first_done = TRUE; header_next = next; }
+        } else if (in_secretary && !first && line_slot(p, end)) {
+            first = p;
+        }
+        p = next;
+    }
+    if (!header_next) {   // no [secretary] section: nothing to write into
+        free(text);
+        return !any;
+    }
+    at = first ? first : header_next;
+    in_secretary = FALSE;
+    for (p = text; *p;) {
+        const WCHAR *end = p, *next;
+        while (*end && *end != L'\r' && *end != L'\n') ++end;
+        next = end;
+        if (*next == L'\r') ++next;
+        if (*next == L'\n') ++next;
+        if (!placed && p == at) {
+            for (i = 0; i < SECRETARY_SLOTS; ++i) slot_line(&out, i, &slots[i]);
+            placed = TRUE;
+        }
+        if (is_section_header(p, (size_t)(end - p))) {
+            in_secretary = is_named_section(p, (size_t)(end - p), L"secretary");
+            wbuf_add(&out, p, (size_t)(next - p));
+        } else if (!in_secretary || !line_slot(p, end)) {
+            wbuf_add(&out, p, (size_t)(next - p));
+        }   // else: an old numbered line (or a copy in a later section) is dropped
+        p = next;
+    }
+    if (!placed)   // the header was the last line
+        for (i = 0; i < SECRETARY_SLOTS; ++i) slot_line(&out, i, &slots[i]);
+    free(text);
+    ok = !out.failed && replace_settings_file(path, &out);
+    free(out.s);
+    if (ok && !g_sync_quiet && sync_file_path(&g_cfg, sync_path, MAX_PATH)) sync_write(sync_path, slots);
+    return ok;
+}
+
 // Writes `key = value` once into [secretary] (a setting other than the numbered shortcuts).
 static BOOL save_secretary_line(const WCHAR *name, const WCHAR *value)
 {
@@ -3123,6 +3188,18 @@ void slotmeta_toggle_pin(int slot)
 {
     slotmeta_set(slot, !slotmeta_pinned(slot), slotmeta_uses(slot));
     zsync_config_changed();   // a pin syncs soon; the counts ride on the next sync
+}
+
+// The shortcuts moved (the bubble's reorder): slot i now holds what slot from[i] held, so its pin and count go with it.
+void slotmeta_reorder(const int *from)
+{
+    DWORD old[SECRETARY_SLOTS];
+    int i;
+    slotmeta_load();
+    CopyMemory(old, slotmeta, sizeof(old));
+    for (i = 0; i < SECRETARY_SLOTS; ++i)
+        slotmeta[i] = from[i] >= 0 && from[i] < SECRETARY_SLOTS ? old[from[i]] : 0;
+    if (memcmp(old, slotmeta, sizeof(old)) != 0) slotmeta_store();
 }
 
 // ---------------------------------------------------------------------------

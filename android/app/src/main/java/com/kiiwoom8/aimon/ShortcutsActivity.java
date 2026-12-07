@@ -84,6 +84,42 @@ public final class ShortcutsActivity extends Activity {
         return out;
     }
 
+    /** A row of the bubble dragged to a new place (PetBubble, Kim 2026-12-08): the shortcut `raw` (in `slot` when it still is)
+     *  goes just before the one `targetRaw` (after it with `after`). The filled slots stay the filled ones, the shortcuts
+     *  between the two shift by one place with their meta (pin, use count), every other one stays: the PC's
+     *  secretary.c slot_move_plan. Found by their text, so a retry after another device's change moves the same two. */
+    static void move(JSONObject slots, JSONObject meta, int slot, String raw, int target, String targetRaw, boolean after)
+            throws org.json.JSONException {
+        ArrayList<Integer> filled = new ArrayList<>();
+        for (int i = 1; i <= SLOTS; i++) if (!slots.optString(Integer.toString(i), "").isEmpty()) filled.add(i);
+        int from = find(slots, filled, slot, raw), to = find(slots, filled, target, targetRaw);
+        if (from < 0 || to < 0 || from == to) return;
+        ArrayList<Integer> order = new ArrayList<>(filled);   // the slot numbers in their new order
+        Integer moving = order.remove(from);
+        order.add(order.indexOf(filled.get(to)) + (after ? 1 : 0), moving);
+        String[] text = new String[order.size()];
+        Object[] m = new Object[order.size()];
+        for (int k = 0; k < order.size(); k++) {
+            String key = Integer.toString(order.get(k));
+            text[k] = slots.optString(key, "");
+            m[k] = meta.opt(key);
+        }
+        for (int k = 0; k < filled.size(); k++) {
+            String key = Integer.toString(filled.get(k));
+            slots.put(key, text[k]);
+            if (m[k] != null) meta.put(key, m[k]); else meta.remove(key);
+        }
+    }
+
+    /* the index in `filled` of the shortcut `raw`: in `slot` when it is still there, else the first slot holding it */
+    private static int find(JSONObject slots, List<Integer> filled, int slot, String raw) {
+        int at = filled.indexOf(slot);
+        if (at >= 0 && slots.optString(Integer.toString(slot), "").equals(raw)) return at;
+        for (int k = 0; k < filled.size(); k++)
+            if (slots.optString(Integer.toString(filled.get(k)), "").equals(raw)) return k;
+        return -1;
+    }
+
     /** the position of a slot among the filled ones, 1-based: what the web editor's `&e=` (and the state's `edit`) counts */
     static int rank(Context c, int slot) {
         JSONObject slots;

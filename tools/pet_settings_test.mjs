@@ -241,6 +241,12 @@ for (const bad of ['note:', 'note:M', 'note:mm', 'note:1', 'note:-', 'note:m,edi
 eq(web('status').petSettings.bubble, 'note:m,-feed:f,edit,record:r,quick', 'a refused key layout changed it');
 eq(web('setPet', { bubble: 'note:m,edit:e' }).petSettings.bubble, 'note:m,edit:e', 'keys on two buttons');
 eq(web('setPet', { bubble: 'edit,-feed,note,page,quick' }).petSettings.bubble, 'edit,-feed,note,page,quick', 'keys removed');
+// 아이몬 메뉴's letter (2026-12-08): `web:k`, only with a letter, never hidden, once; 아이몬 종료 has none
+eq(web('setPet', { bubble: 'note:m,edit,web:w' }).petSettings.bubble, 'note:m,edit,web:w', '아이몬 메뉴 key set');
+eq(web('setPet', { bubble: 'web:a' }).petSettings.bubble, 'web:a', '아이몬 메뉴 key alone');
+for (const bad of ['web', '-web:w', 'web:w,web:x', 'note:m,web:m', 'web:W', 'web:ww', 'quit:q', 'web:w,quit'])
+  ok(!page('setPet', { bubble: bad }).ok, 'accepted bubble ' + JSON.stringify(bad));
+eq(web('status').petSettings.bubble, 'web:a', 'a refused 아이몬 메뉴 key changed it');
 env.API_.put(me, 'pet', { roam: 1, play: 1, bubble: 'note,feed' });   // a phone sends back the copy it read
 eq(web('status').petSettings.bubble, 'note,feed', 'a device copy was not kept');
 s = web('setPet', { bubble: '' });

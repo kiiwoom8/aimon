@@ -619,6 +619,7 @@ void secretary_hint_reaction(void);     // UI thread, immediately before opening
 BOOL secretary_farewell(void);          // play a wave before a normal user quit
 BOOL secretary_shortcut_valid(const SecretaryShortcut *slot);
 BOOL secretary_save_setting(int slot, const SecretaryShortcut *entry, int roam);
+BOOL secretary_save_slots(const SecretaryShortcut *slots);   // every slot at once (SECRETARY_SLOTS entries; the bubble's reorder)
 // Pins and use counts of the shortcut slots (the bubble lists pinned first, then the most used; synced in the `slots`
 // document's `meta`, zsync.c). Kept in the registry, not the settings file: they change on every click.
 int  slotmeta_uses(int slot);
@@ -626,6 +627,7 @@ BOOL slotmeta_pinned(int slot);
 void slotmeta_used(int slot);                     // a shortcut was opened
 void slotmeta_toggle_pin(int slot);
 void slotmeta_set(int slot, BOOL pin, int uses);  // from the account (zsync.c); no sync is scheduled
+void slotmeta_reorder(const int *from);           // the shortcuts moved: slot i takes slot from[i]'s pin and count
 BOOL secretary_save_flag(const WCHAR *key, int value); // [secretary] key = 0/1 (-1 = system)
 // Writes `key = value` once into [section] of the settings file (the section is added at the
 // end when missing; older copies of the key there are dropped). UI thread.

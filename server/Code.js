@@ -1653,7 +1653,10 @@ var PET_DEFAULTS_ = { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0, lang: '',
    web page sets it (setPet); a PC mirrors it into [secretary] bubble and never writes it back (petKeep_ keeps it). A button
    can carry a key (2026-12-06, Kim: "let me set shortcuts (a,b,c...) to buttons"): `note:m`, one lowercase letter a-z, a letter
    at most once, never on quick; on a PC typing it in the open bubble (as its first key) presses the button, the phone keeps it
-   and ignores it. The parsers: secretary.c bubble_layout, PetBubble.layoutOrder, web.html bbParse. */
+   and ignores it. 아이몬 메뉴 can carry a key too (2026-12-08, Kim: "allow me to set shortcut for aimon menu button either ...
+   leave quit aimon as it is"): `web:k`, only with its letter and never hidden; its place in the text does not matter (the
+   button stays second to last), and a build from before it skips the word. 아이몬 종료 never has one. The parsers:
+   secretary.c bubble_layout, PetBubble.layoutOrder, web.html bbParse. */
 var BUBBLE_ITEMS_ = ['page', 'edit', 'screen', 'record', 'feed', 'file', 'clip', 'find', 'note', 'quick'];
 function bubbleLayout_(v) {
   var s = String(v == null ? '' : v).trim(), seen = {}, keys = {};
@@ -1662,7 +1665,8 @@ function bubbleLayout_(v) {
   return s.split(',').map(function (w) {
     var tok = w.trim(), id = tok.charAt(0) === '-' ? tok.slice(1) : tok, at = id.indexOf(':'), key = '';
     if (at >= 0) { key = id.slice(at + 1); id = id.slice(0, at); }
-    if (BUBBLE_ITEMS_.indexOf(id) < 0 || seen[id]) throw new Error('invalid_argument: bad value for bubble');
+    var web = id === 'web' && tok.charAt(0) !== '-' && at >= 0;   /* 아이몬 메뉴's letter: never hidden, never without its letter */
+    if ((!web && BUBBLE_ITEMS_.indexOf(id) < 0) || seen[id]) throw new Error('invalid_argument: bad value for bubble');
     if (at >= 0 && (id === 'quick' || !/^[a-z]$/.test(key) || keys[key])) throw new Error('invalid_argument: bad value for bubble');
     seen[id] = true;
     if (key) keys[key] = true;

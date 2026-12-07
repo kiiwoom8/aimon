@@ -37,6 +37,7 @@ import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
@@ -97,6 +98,9 @@ final class PetBubble {
         void pin(int slot, boolean on);
         void remove(int slot);
         void restore(int slot, String raw, boolean pin, int uses);   // 실행 취소
+        /** a row dragged to a new place: the shortcut in `slot` (text `raw`) goes just before the one in `target` (after it
+         *  with `after`), on every device (ShortcutsActivity.move; the PC's secretary.c move_slot) */
+        void move(int slot, String raw, int target, String targetRaw, boolean after);
         void edit(int slot);            // 편집: the web editor at that shortcut
         void shown(boolean open);       // the bubble opened / closed: she holds still while it is open
         String weatherLine();           // 날씨 기분: "서울 · 맑음 12°" for the header, "" = none
@@ -197,6 +201,33 @@ final class PetBubble {
     private String filter = "";
     private int total;                   // shortcuts there are (the filter hides some rows)
     private int menuSlot;                // the slot whose inline menu is open, 0 none
+    // Reordering by drag (Kim 2026-12-08: "let me change 바로가기 menus sequence with drag on aimon bubble chat directly"): a
+    // long press lifts the row; moving on carries it (the others slide aside, a long list scrolls at its edges) and where it
+    // is let go it stays, on every device; let go without moving, the row's 편집 / 고정 / 삭제 open as before. Pinned rows move
+    // among the pinned ones, the others among the others; not while the search narrows the list or 실행 취소 shows.
+    private final List<View> rowViews = new ArrayList<>();
+    private final List<ShortcutsActivity.Slot> rowSlots = new ArrayList<>();
+    private ScrollView listScroll;       // a long list's scroller, null for a short one
+    private int carry = -1, carryTo, carryLo, carryHi;   // the lifted row (-1 none), where it would land, its group
+    private boolean carrying;            // it moved past the touch slop: it follows the finger
+    private float carryDownY, carryLastY;   // the finger's raw y at the press and now
+    private int carryScroll0;            // the list's scroll when it was lifted
+    private final Runnable carryEdge = new Runnable() {   // near the list's edges a carried row scrolls it
+        @Override public void run() {
+            if (carry < 0 || !carrying || listScroll == null) return;
+            int[] at = new int[2];
+            listScroll.getLocationOnScreen(at);
+            float y = carryLastY - at[1], edge = px(32), h = listScroll.getHeight();
+            int step = y < edge ? -Math.round(Math.min(1f, (edge - y) / edge) * px(8)) - 1
+                    : y > h - edge ? Math.round(Math.min(1f, (y - (h - edge)) / edge) * px(8)) + 1 : 0;
+            if (step != 0) {
+                int before = listScroll.getScrollY();
+                listScroll.scrollBy(0, step);
+                if (listScroll.getScrollY() != before) carryTrack();
+            }
+            listScroll.postOnAnimation(this);
+        }
+    };
     private ShortcutsActivity.Slot undone;
     private int undonePos;
     private Runnable undoExpiry;
@@ -696,6 +727,7 @@ final class PetBubble {
         rows.setOrientation(LinearLayout.VERTICAL);
         if (total > ROWS_SHOWN) {   // a longer list scrolls (the PC's rule), its edges fade where rows go on
             ScrollView scroll = new ScrollView(context);
+            listScroll = scroll;
             scroll.setVerticalScrollBarEnabled(true);
             scroll.setScrollbarFadingEnabled(true);
             scroll.setScrollBarSize(px(3));
@@ -708,6 +740,7 @@ final class PetBubble {
             card.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                     px(ROWS_SHOWN * (ROW_H + ROW_GAP) - ROW_GAP)));   // the room stays whatever the filter leaves
         } else {
+            listScroll = null;
             card.addView(rows, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         }
         renderRows();
@@ -776,6 +809,11 @@ final class PetBubble {
         for (ShortcutsActivity.Slot s : all)
             if (filter.isEmpty() || s.label.toLowerCase(Locale.getDefault()).contains(filter)) shown.add(s);
         rows.removeAllViews();
+        rowViews.clear();
+        rowSlots.clear();
+        if (listScroll != null) listScroll.removeCallbacks(carryEdge);
+        carry = -1;
+        carrying = false;
         int pos = 0;
         if (undone != null && shown.size() < undonePos) undonePos = shown.size();
         for (int i = 0; i <= shown.size(); i++) {
@@ -882,14 +920,120 @@ final class PetBubble {
             row.addView(number, kp);
         }
         final Uri url = s.url;
+        final int at = rowViews.size();
+        rowViews.add(row);
+        rowSlots.add(s);
         tappable(row, () -> { host.used(s.slot); host.open(s.slot, url); });
-        row.setOnLongClickListener(v -> {   // the PC's right-click or half-second hold
+        row.setOnTouchListener((view, e) -> carryTouch(view, e) || sink(view, e));
+        row.setOnLongClickListener(v -> {   // the PC's right-click or half-second hold: lifted, then a move carries it
             v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            if (canCarry(at)) {
+                lift(at);
+                return true;
+            }
             menuSlot = s.slot;
             renderRows();
             return true;
         });
         rows.addView(row, rowParams());
+    }
+
+    /* a row can be carried: the whole list shows (no search, no 실행 취소 in it), no row's menu is open, and another row is
+       pinned as it is */
+    private boolean canCarry(int at) {
+        if (!filter.isEmpty() || undone != null || menuSlot != 0 || at < 0 || at >= rowSlots.size()) return false;
+        boolean pin = rowSlots.get(at).pin;
+        return (at > 0 && rowSlots.get(at - 1).pin == pin) || (at < rowSlots.size() - 1 && rowSlots.get(at + 1).pin == pin);
+    }
+
+    /* the long press: the row lifts over the others (the PC's carried card) and waits for the finger to move or let go */
+    private void lift(int at) {
+        boolean pin = rowSlots.get(at).pin;
+        carry = carryTo = carryLo = carryHi = at;
+        carrying = false;
+        carryLastY = carryDownY;
+        carryScroll0 = listScroll == null ? 0 : listScroll.getScrollY();
+        while (carryLo > 0 && rowSlots.get(carryLo - 1).pin == pin) carryLo--;
+        while (carryHi < rowSlots.size() - 1 && rowSlots.get(carryHi + 1).pin == pin) carryHi++;
+        View v = rowViews.get(at);
+        v.getParent().requestDisallowInterceptTouchEvent(true);   // the scroller leaves this finger to the row
+        GradientDrawable lifted = round(t.surface, 10);
+        lifted.setStroke(Math.max(1, px(1)), t.line);
+        v.setBackground(lifted);
+        v.setElevation(px(6));
+        v.animate().cancel();
+        v.animate().scaleX(1.02f).scaleY(1.02f).setDuration(still ? 0 : 120).setInterpolator(new DecelerateInterpolator()).start();
+    }
+
+    /* the touches of a row: the press's y is kept; while it is lifted, moves carry it and the release drops it */
+    private boolean carryTouch(View view, MotionEvent e) {
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            carryDownY = e.getRawY();
+            return false;
+        }
+        if (carry < 0 || carry >= rowViews.size() || rowViews.get(carry) != view) return false;
+        switch (action) {
+            case MotionEvent.ACTION_MOVE:
+                carryLastY = e.getRawY();
+                if (!carrying) {
+                    if (Math.abs(carryLastY - carryDownY) < ViewConfiguration.get(context).getScaledTouchSlop()) return true;
+                    carrying = true;
+                    if (listScroll != null) listScroll.postOnAnimation(carryEdge);
+                }
+                carryTrack();
+                return true;
+            case MotionEvent.ACTION_UP:
+                if (carrying) drop(true);
+                else {   // held and let go where it was: the row's menu, as before
+                    menuSlot = rowSlots.get(carry).slot;
+                    carry = -1;
+                    if (rows != null) rows.post(this::renderRows);
+                }
+                return false;   // the view clears its press (the long press already took the click)
+            case MotionEvent.ACTION_CANCEL:
+                drop(false);
+                return false;
+            default:
+                return true;
+        }
+    }
+
+    /* the lifted row follows the finger inside its group; the rows it passes slide aside */
+    private void carryTrack() {
+        if (carry < 0) return;
+        float pitch = px(ROW_H + ROW_GAP);
+        float dy = carryLastY - carryDownY + (listScroll == null ? 0 : listScroll.getScrollY() - carryScroll0);
+        dy = Math.max((carryLo - carry) * pitch, Math.min((carryHi - carry) * pitch, dy));
+        rowViews.get(carry).setTranslationY(dy);
+        int to = Math.max(carryLo, Math.min(carryHi, carry + Math.round(dy / pitch)));
+        if (to != carryTo) rowViews.get(carry).performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        carryTo = to;
+        for (int i = carryLo; i <= carryHi; i++) {
+            if (i == carry) continue;
+            float want = i > carry && i <= to ? -pitch : i < carry && i >= to ? pitch : 0;
+            View o = rowViews.get(i);
+            Object was = o.getTag();
+            if (was instanceof Float && (Float) was == want) continue;
+            o.setTag(want);
+            o.animate().translationY(want).setDuration(still ? 0 : 150).setInterpolator(new DecelerateInterpolator()).start();
+        }
+    }
+
+    /* let go: with `keep` it takes the place it is over (Host.move, saved for every device), else it goes back */
+    private void drop(boolean keep) {
+        if (carry < 0) return;
+        int from = carry, to = carryTo;
+        boolean moved = carrying;
+        carry = -1;
+        carrying = false;
+        if (listScroll != null) listScroll.removeCallbacks(carryEdge);
+        if (keep && moved && to != from) {
+            ShortcutsActivity.Slot s = rowSlots.get(from), target = rowSlots.get(to);
+            host.move(s.slot, s.raw, target.slot, target.raw, to > from);
+            sound(TONE_TAP);
+        }
+        if (rows != null) rows.post(this::renderRows);   // the rows again, from the shortcuts as they are now
     }
 
     private void addMenuButton(LinearLayout row, String label, int ink, final Runnable run) {
@@ -1016,25 +1160,28 @@ final class PetBubble {
         knob.setLayoutParams(kp);
     }
 
+    /* the press look: the item sinks a little while pressed */
+    private boolean sink(View view, MotionEvent e) {
+        if (still) return false;
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                view.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90).setInterpolator(new DecelerateInterpolator()).start();
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                view.animate().scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(new OvershootInterpolator(2f)).start();
+                break;
+            default:
+                break;
+        }
+        return false;   // the click and the ripple go on as usual
+    }
+
     /* a tap: the ripple, the item sinks a little while pressed, a haptic tick, then the bubble closes and it runs */
     private void tappable(View v, final Runnable run) {
         v.setClickable(true);
         v.setHapticFeedbackEnabled(true);
-        v.setOnTouchListener((view, e) -> {
-            if (still) return false;
-            switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    view.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90).setInterpolator(new DecelerateInterpolator()).start();
-                    break;
-                case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL:
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(new OvershootInterpolator(2f)).start();
-                    break;
-                default:
-                    break;
-            }
-            return false;   // the click and the ripple go on as usual
-        });
+        v.setOnTouchListener(this::sink);
         v.setOnClickListener(view -> {
             if (menuSlot != 0) {   // a tap elsewhere only closes a row's menu
                 menuSlot = 0;
@@ -1056,7 +1203,8 @@ final class PetBubble {
        the listed ones in the default order; `quick` is the quick settings row. page (이 페이지 추가), screen (다음 화면) and
        find (폰 찾기) are the PC's. 아이몬 메뉴 and 아이몬 종료 are not in it: always the last two, so the bubble keeps a way to
        the editor and a way out. A hidden 화면 녹화 still shows while a recording runs (녹화 중지), as on the PC. A word can end in
-       `:k` (a letter that presses the button on a PC, 2026-12-06): the phone's bubble has no keyboard, so it reads past it. */
+       `:k` (a letter that presses the button on a PC, 2026-12-06): the phone's bubble has no keyboard, so it reads past it, and
+       skips `web:k` (아이몬 메뉴's PC letter, 2026-12-08) as an unknown word. */
     static final String[] ITEMS = {"page", "edit", "screen", "record", "feed", "file", "clip", "find", "note", "quick"};
 
     /** every item of ITEMS in the layout's order; hidden gets the ones written with '-'. Unknown words and repeats are skipped. */

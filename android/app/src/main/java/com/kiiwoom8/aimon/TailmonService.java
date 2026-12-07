@@ -2178,6 +2178,10 @@ public class TailmonService extends Service {
             });
         }
 
+        @Override public void move(int slot, String raw, int target, String targetRaw, boolean after) {   // a row dragged in the bubble
+            Account.editSlots(TailmonService.this, (slots, meta) -> ShortcutsActivity.move(slots, meta, slot, raw, target, targetRaw, after));
+        }
+
         @Override public void edit(int slot) {   // the web editor opens that shortcut (`&e=<position>`)
             openApp("settings", "shortcuts", ShortcutsActivity.rank(TailmonService.this, slot));
         }
