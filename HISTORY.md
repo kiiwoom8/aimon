@@ -5420,6 +5420,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 264 | This commit | 12-08 | Aimon | The summon orb is a click-hint target (`aimon_widget_hint_target`, added by `hint.c` `include_secretary` with her body; UI Automation skips our process): its label clicks the orb's centre, a tap | Kim: "make aimon summon clicable with vim navigator" |
 | 265 | This commit | 12-08 | Aimon | She, the bubble and the summon orb are lifted when ordinary windows sit above them with `WS_EX_TOPMOST` still on (`uia_window_sunk`); the guard records where a hung UI thread is (`stuck.c`, `stuck=`, logged at the next start; releases keep the symbol table); the quit deadline starts at the quit request (`app_quit_begin`) | Kim: "aimon crashes a lot / not appears on desktop 1 currently" |
 | 266 | This commit | 12-08 | Aimon | Click hints no longer label her body or the summon orb (`secretary_hint_target`, `aimon_widget_hint_target` removed; `hint.c` merges only our dialogs' controls); Shift twice calls her | Kim: "exclude aimon from clickable element from vim navigator. i can already call this with shift shift" |
+| 267 | This commit | 12-08 | Aimon | `aimon_notes.c` copies note ids with `lstrcpynA`, not `snprintf("%s")`: mingw-w64's GCC reported format truncation (-Werror) and the Build check failed on both architectures | Found by the Build check run for the hung-run line (branch `ci-stuck-check`) |
 
 ## 5. Lessons learned: rules not to break
 

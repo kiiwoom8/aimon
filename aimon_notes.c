@@ -1619,7 +1619,7 @@ static void rows_rebuild(void)
     for (i = 0; i < nn && g_nrow < NP_ROWS; ++i) {
         Row *r = &g_row[g_nrow++];
         ZeroMemory(r, sizeof(*r));
-        snprintf(r->id, sizeof(r->id), "%s", g_snap[i].id);
+        lstrcpynA(r->id, g_snap[i].id, (int)sizeof(r->id));   // not snprintf: newer GCC's format-truncation (-Werror)
         lstrcpynW(r->text, g_snap[i].text, NT_MEMO + 1);
         r->due = g_snap[i].due;
         r->done = g_snap[i].done;
@@ -1843,7 +1843,7 @@ static void remember_before(void)
     int i;
     g_nbefore = 0;
     for (i = 0; i < g_nrow && g_nbefore < NT_ITEMS; ++i)
-        if (!g_row[i].pending) snprintf(g_before[g_nbefore++], 16, "%s", g_row[i].id);
+        if (!g_row[i].pending) lstrcpynA(g_before[g_nbefore++], g_row[i].id, (int)sizeof(g_before[0]));
 }
 
 static void flush_delete(void)
