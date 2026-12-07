@@ -1400,7 +1400,9 @@ static void build_help_rows(void)
     }
     if (g_cfg.tab_move_tap_ms > 0 && g_cfg.bare_keys)
         help_add_row(L"> > / < <",
-                     L"Move the browser tab right / left (outside text fields)");
+                     g_cfg.tab_move_skip[0]
+                     ? L"Move the browser tab right / left (outside text fields; not on tab_move_skip pages such as YouTube)"
+                     : L"Move the browser tab right / left (outside text fields)");
     if (g_cfg.esc_unfocus)
         help_add_row(L"Esc in a text field",
                      g_cfg.esc_unfocus >= 3

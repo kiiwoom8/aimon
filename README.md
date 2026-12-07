@@ -181,7 +181,10 @@ both presses there and, on the second press, adds Ctrl and PageDown /
 PageUp to the Shift you are holding: the browser's own Ctrl+Shift+PageDown
 / PageUp (Chrome, Edge, Firefox). In a text field, with
 a menu open or while vim mouse is still asking where the focus is, `>` and
-`<` type as usual. `tab_move_tap_ms = 0` turns it off.
+`<` type as usual. `tab_move_tap_ms = 0` turns it off. On pages whose window
+title has a part listed in `tab_move_skip` (default `YouTube`), `>` and `<`
+stay the page's own keys (YouTube's playback speed) and never move the tab;
+add more as `YouTube|Other site`, or leave it empty to move the tab everywhere.
 
 **0 twice.** Two quick taps of `0` (within `center_tap_ms`, default
 300 ms) put the pointer in the middle of the screen that holds the active
@@ -1034,7 +1037,9 @@ ones:
   `0` taps within this many ms move the pointer to the middle of the
   screen, 0-1000, default 300; 0 = off), `tab_move_tap_ms` (two `>` or
   `<` taps within this many ms outside text fields in a browser move the
-  tab right / left, 0-3000, default 1000; 0 = off), `esc_unfocus` (`Esc` in a
+  tab right / left, 0-3000, default 1000; 0 = off), `tab_move_skip` (window
+  title parts, `|` between them, where `>` and `<` stay the page's own keys,
+  default `YouTube`; empty = none), `esc_unfocus` (`Esc` in a
   text field moves the focus to the page: 1 = in web browsers; 2 = also in
   apps built on web content; 3 = in every program, default, where other
   apps keep no focus at all and terminals are left alone; 0 = off), `hold_unfocus` (`j`

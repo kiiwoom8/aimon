@@ -5044,6 +5044,18 @@ this. along with those, improve it's real usage in a various ways".
   shows one card on the live app (not run here: the session was not allowed to). Not checked: the card on screen, the keys by hand (the hook ignores injected keys), the dropdown in AI 본부,
   the swipe on a switched-off touchpad, mingw-w64 (CI).
 
+### `>` and `<` stay YouTube's on YouTube (2026-12-08)
+
+Kim: "i cannot use > and < for speed change on youtube because of vim. fix this smart". The `> >` / `< <` tab move
+swallowed every `>` and `<` outside text fields in a browser, so YouTube's Shift+. / Shift+, (playback speed) never
+arrived. New `tab_move_skip` (default `YouTube`): window title parts, `|` between them, any case; where the window in
+front has one, `tab_move_key_down` passes `>` and `<` to the page before it asks for the focus. The title is
+`GetWindowTextW` on the foreground window (another process's caption: no message sent, safe in the hook); Chrome and Edge
+put the active tab's title, with "- YouTube", in it, YouTube Music included. Not by delaying the first `>` and replaying
+it: Kim rejected key timing that waits (2026-11-26), and every speed step would lag by `tab_move_tap_ms`.
+Checked: `-Werror` builds of `input.c`, `config.c`, `tray.c` with MinGW.org GCC 6.3; the matcher on 8 titles and lists
+(spaces, empty parts, Korean title, case). Not checked: the keys by hand on YouTube (the hook ignores injected keys).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -5347,6 +5359,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 259 | This commit | 12-07 | Aimon | Android: `NoteSheet`'s note drag and its swipe-to-close both declared `dragFrom` (CI's javac: already defined; float to int); the swipe's is `closeFrom` |
 | 260 | This commit | 12-07 | Aimon | Web 메모 for full lists: 8 rows and 더 보기, search from 8 notes, 완료 n개 fold with 모두 지우기 (`noteDel` takes a list), 4-line 메모장 notes, one 고치기 panel per row (to-do text editable), 지난 일 chip, a countdown near 50, undo for tick / delete / 맨 위로 / move with deferred deletes; i18n test parses page scripts | Kim: consider the case of increasing notes in aimon web, usability and UI |
 | 261 | This commit | 12-08 | Aimon | 바로가기 reorder by drag in the bubble: PC (a mouse press and move, a finger's hold and move; lifted card, rows ease aside, edge scroll, `Esc`, Alt+Up / Down; `slot_move_plan`, `secretary_save_slots`, `slotmeta_reorder`) and phone (`PetBubble` long press and move, `ShortcutsActivity.move`); 아이몬 메뉴's letter `web:k` (server `bubbleLayout_`, PC `bubble_layout`, the page's key box on the locked row) | Kim: "let me change 바로가기 menus sequence with drag on aimon bubble chat directly. also, allow me to set shortcut for aimon menu button either (currently impossible. leave quit aimon as it is)" |
+| 262 | This commit | 12-08 | Aimon | `tab_move_skip` (default `YouTube`): on pages whose window title has a listed part, `>` and `<` pass to the page (YouTube's speed) instead of arming the tab move | Kim: "i cannot use > and < for speed change on youtube because of vim. fix this smart" |
 
 ## 5. Lessons learned: rules not to break
 

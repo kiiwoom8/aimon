@@ -2173,7 +2173,8 @@ static BOOL hold_window_ok(void)
 
 // tab_move_tap_ms: > > and < < (Shift + . and Shift + , twice) move the
 // browser tab right and left, as in Vimium, where the focus is not in a text
-// field. Both presses are swallowed there (a > typed on a page does nothing);
+// field. Both presses are swallowed there (a > typed on a page does nothing),
+// except on pages named in tab_move_skip (YouTube), whose own keys they are;
 // in a text field, with a menu open or while the focus is not known, > and <
 // type as usual. The move is the browser's own Ctrl+Shift+PageDown /
 // PageUp (Chrome, Edge, Firefox) and goes out on the second press, never on
@@ -2185,6 +2186,39 @@ static BOOL hold_window_ok(void)
 static UINT  s_tabmv_vk = 0;     // the first tap's key while it is armed
 static DWORD s_tabmv_tick = 0;
 
+// tab_move_skip: the window title of the page in front has one of the
+// |-separated parts (any case), so > and < are that page's own keys
+// (YouTube: playback speed). GetWindowTextW on another process's top-level
+// window reads the cached caption and sends no message: safe in the hook.
+static BOOL tab_move_skipped(HWND fg)
+{
+    WCHAR title[512];
+    const WCHAR *p = g_cfg.tab_move_skip;
+    int n;
+
+    if (!*p || !fg || (n = GetWindowTextW(fg, title, 512)) <= 0)
+        return FALSE;
+    CharLowerBuffW(title, (DWORD)n);
+    while (*p) {
+        WCHAR part[256];
+        int len = 0;
+
+        while (*p == L'|' || *p == L' ')
+            p++;
+        while (*p && *p != L'|' && len < 255)
+            part[len++] = *p++;
+        while (len > 0 && part[len - 1] == L' ')
+            len--;
+        part[len] = 0;
+        if (len) {
+            CharLowerBuffW(part, (DWORD)len);
+            if (wcsstr(title, part))
+                return TRUE;
+        }
+    }
+    return FALSE;
+}
+
 static BOOL tab_move_key_down(UINT vk, UINT mods, UINT armed_vk)
 {
     DWORD now, gap;
@@ -2195,6 +2229,12 @@ static BOOL tab_move_key_down(UINT vk, UINT mods, UINT armed_vk)
         return FALSE;
     if (!hold_window_ok() || popup_open(TRUE, NULL))
         return FALSE;
+    if (tab_move_skipped(GetForegroundWindow())) {
+        if (g_cfg.log)
+            app_log(L"tab move: %lc passed, the page's own key (tab_move_skip)",
+                    vk == VK_OEM_PERIOD ? L'>' : L'<');
+        return FALSE;
+    }
     kind = uia_focus_wait(BARE_WAIT_MS);
     if (kind != FOCUS_OTHER) {
         if (g_cfg.log)

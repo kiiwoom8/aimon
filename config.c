@@ -625,6 +625,7 @@ void config_set_defaults(Config *c)
     c->scroll_end_tap_ms = 500;
     c->center_tap_ms = 300;
     c->tab_move_tap_ms = 1000;
+    lstrcpynW(c->tab_move_skip, L"YouTube", (int)(sizeof(c->tab_move_skip) / sizeof(WCHAR)));
     c->esc_unfocus = 3;
     c->hold_unfocus = 300;
     c->alt_unfocus = 1;
@@ -1286,6 +1287,12 @@ static void process_mouse(Config *c, int line, const WCHAR *key,
         apply_int_range(&c->center_tap_ms, line, key, val, 0, 1000);
     else if (_wcsicmp(key, L"tab_move_tap_ms") == 0)
         apply_int_range(&c->tab_move_tap_ms, line, key, val, 0, 3000);
+    else if (_wcsicmp(key, L"tab_move_skip") == 0) {
+        if (wcslen(val) >= sizeof(c->tab_move_skip) / sizeof(WCHAR))
+            warn_add(line, L"tab_move_skip is too long (255 characters at most); kept the old value");
+        else
+            wcscpy(c->tab_move_skip, val);
+    }
     else if (_wcsicmp(key, L"esc_unfocus") == 0)
         apply_int_range(&c->esc_unfocus, line, key, val, 0, 3);
     else if (_wcsicmp(key, L"hold_unfocus") == 0)
@@ -2156,6 +2163,10 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"; field > types as usual). Sent as Ctrl+Shift+PageDown / PageUp on the\r\n");
     appendf(buf, cch, L"; second press. Needs bare_keys. 0 = off.\r\n");
     appendf(buf, cch, L"tab_move_tap_ms = %d\r\n", d.tab_move_tap_ms);
+    appendf(buf, cch, L"; Where the window title has one of these parts (| between them, any\r\n");
+    appendf(buf, cch, L"; case), > and < stay the page's own keys: YouTube's playback speed.\r\n");
+    appendf(buf, cch, L"; Empty = > > and < < move the tab on every page.\r\n");
+    appendf(buf, cch, L"tab_move_skip = %ls\r\n", d.tab_move_skip);
     appendf(buf, cch, L"; Esc in a text field leaves it: the keyboard focus goes to the page, so\r\n");
     appendf(buf, cch, L"; j k f and the other keys without Alt work at once (click or Tab to type\r\n");
     appendf(buf, cch, L"; again). Esc still reaches the app first, so the same press also closes\r\n");

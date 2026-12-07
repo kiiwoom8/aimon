@@ -265,6 +265,9 @@ typedef struct {
                                // outside text fields in a web browser move the tab
                                // right / left (Ctrl+Shift+PageDown / PageUp), default
                                // 1000 (0 = off; needs bare_keys)
+    WCHAR  tab_move_skip[256]; // window title parts (| between, any case) where > and <
+                               // stay the page's own keys (YouTube's speed), default
+                               // L"YouTube"; empty = move the tab everywhere
     int    esc_unfocus;        // Esc in a text field moves the focus to the page, so the
                                // keys without Alt work: 1 = in web browsers (and their
                                // address bar); 2 = also apps built on web content
