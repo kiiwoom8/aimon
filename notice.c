@@ -1,0 +1,795 @@
+// notice.c - state notices: a short card at the bottom of the screen in front that says what a key just switched and
+// how to switch it back. Kim 2026-12-08: "give feedback that they have to alt+t again for turn it on again. same with
+// capslock on, or other functions. focus on user convenience, liability and no confusion using this service".
+//
+// Any thread posts WM_APP_NOTICE (notice_post; the keyboard hook only posts, never draws). The UI thread builds the
+// words from the settings in use (each hotkey as configured, the language) and draws one layered, click-through,
+// top-most tool window: never activated, on the monitor of the window in front, above Windows' own touchpad and volume
+// flyouts. It shows in screenshots and recordings like any window: a user's picture of a confusing moment should show
+// what the card said. A new notice replaces the one showing at once: only the newest
+// state is true. It fades in with a short rise, holds, and fades out. A key in a text is written [Alt+T] (the table's
+// rows and the hotkey parts built here) and drawn as a key cap. The switch at the card's left says on or off; a
+// warning has an amber dot instead.
+//
+// Pause, the keyboard lock and the Vim module are noticed here from WM_APP_STATE_CHANGED (notice_state_changed), so
+// the hotkeys, the tray, the PC menu and the web page all say the same; the input thread posts the mouse-mode, drag
+// and reminder notices, touchpad.c the touchpad's. UI thread only, except notice_post.
+#include "common.h"
+#include "aimon_text.h"
+#include <objbase.h> // COM property types for the MinGW-w64 GDI+ headers
+#include <gdiplus.h>
+#include <stdio.h>
+#include <string.h>
+#include <wchar.h>
+
+#define NOTICE_CLASS L"AimonNotice"
+#define ANIM_TIMER   1
+#define HOLD_TIMER   2
+#define ANIM_MS      15
+#define FADE_IN_MS   110
+#define FADE_OUT_MS  220
+#define RISE         8      // 96-dpi px the card rises while it fades in
+#define LIFT         112    // the card's bottom above the work area's bottom: clear of Windows' own flyouts
+#define PAD          14     // room around the card for its shadow
+#define MAX_RUNS     24
+
+#ifndef SPI_GETCLIENTAREAANIMATION
+#define SPI_GETCLIENTAREAANIMATION 0x1042
+#endif
+
+enum { LOOK_ON = 1, LOOK_OFF, LOOK_WARN };
+enum { PH_HIDDEN = 0, PH_IN, PH_HOLD, PH_OUT };
+
+typedef struct {
+    HDC dc;
+    HBITMAP dib;
+    HGDIOBJ old;
+    DWORD *pixels;
+    GpBitmap *bitmap;
+    GpGraphics *graphics;
+    SIZE size;
+} NCanvas;
+
+typedef struct {
+    const WCHAR *s;   // into the hint text
+    int n;
+    BOOL cap;         // a key cap ([...] in the text, brackets left out)
+    double w;         // measured, device px
+} Run;
+
+static HWND g_wnd;
+static NCanvas g_canvas;
+static ULONG_PTR g_gdiplus;
+static BOOL g_gdiplus_ok, g_gdiplus_tried;
+static int g_phase = PH_HIDDEN;
+static DWORD g_phase_at;
+static POINT g_at;                 // the window's top-left at rest
+static SIZE g_size;
+static int g_rise;                 // device px of the rise, 0 with animations off
+static DWORD g_hold_ms;
+static int g_mouse_on_count;       // mouse mode notices this run: the first ones name the keys
+static BOOL g_base_set;            // notice_state_changed's last states
+static BOOL g_was_paused, g_was_locked, g_was_vim;
+static BOOL g_clipped;               // the last card cut its words short (tools/notice_preview checks)
+
+// ---------------------------------------------------------------------------
+// Any thread
+
+void notice_post(int id)
+{
+    HWND wnd = g_main_wnd;
+    if (id <= NOTICE_NONE || id >= NOTICE__COUNT || !g_cfg.notices || !wnd)
+        return;
+    PostMessageW(wnd, WM_APP_NOTICE, (WPARAM)id, 0);
+}
+
+// ---------------------------------------------------------------------------
+// The words
+
+static void cap_append(WCHAR *out, int cch, const WCHAR *key)
+{
+    size_t len = wcslen(out);
+    if (len && len + 1 < (size_t)cch)
+        out[len++] = L' ', out[len] = 0;
+    _snwprintf(out + len, (size_t)cch - len, L"[%ls]", key);
+    out[cch - 1] = 0;
+}
+
+static void hotkey_caps(const Hotkey *hk, WCHAR *out, int cch)
+{
+    WCHAR key[64];
+    out[0] = 0;
+    format_hotkey(hk, key, 64);
+    cap_append(out, cch, key);
+}
+
+static void key_caps(UINT vk, WCHAR *out, int cch)
+{
+    WCHAR key[64];
+    out[0] = 0;
+    format_key(vk, key, 64);
+    cap_append(out, cch, key);
+}
+
+// Alt+P P: the hotkey and then its key alone, as pressed.
+static void pause_caps(WCHAR *out, int cch)
+{
+    hotkey_caps(&g_cfg.pause_hotkey, out, cch);
+    if (g_cfg.pause_tap_ms > 0 && g_cfg.pause_hotkey.vk) {
+        WCHAR key[64];
+        format_key(g_cfg.pause_hotkey.vk, key, 64);
+        if (key[0] >= L'a' && key[0] <= L'z' && key[1] == 0)
+            key[0] = (WCHAR)(key[0] - 32);
+        cap_append(out, cch, key);
+    }
+}
+
+// The card's look, title and hint for a notice; FALSE when it has nothing to say (a hotkey set to none).
+static BOOL notice_words(int id, int *look, WCHAR *title, int tcch, WCHAR *hint, int hcch)
+{
+    WCHAR a[96], b[96], c[96];
+    TextId t = T__COUNT;
+
+    hint[0] = 0;
+    a[0] = b[0] = c[0] = 0;
+    switch (id) {
+    case NOTICE_MOUSE_ON:
+        *look = LOOK_ON;
+        t = T_NC_MOUSE_ON;
+        key_caps(g_cfg.mouse_mode_key, c, 96);
+        if (g_mouse_on_count++ < 3) {   // the first ones a run name the keys; later the way out is enough
+            {
+                WCHAR k[16];
+                UINT vks[4];
+                int i;
+                vks[0] = g_cfg.key_left; vks[1] = g_cfg.key_down; vks[2] = g_cfg.key_up; vks[3] = g_cfg.key_right;
+                for (i = 0; i < 4; i++) {
+                    format_key(vks[i], k, 16);
+                    cap_append(a, 96, k);
+                }
+            }
+            key_caps(g_cfg.key_left_button, b, 96);
+            _snwprintf(hint, (size_t)hcch, TX(T_NC_MOUSE_ON_H), a, b, c);
+        } else {
+            _snwprintf(hint, (size_t)hcch, TX(T_NC_AGAIN_OFF), c);
+        }
+        break;
+    case NOTICE_MOUSE_OFF:
+    case NOTICE_MOUSE_TYPED:
+    case NOTICE_MOUSE_MENU:
+    case NOTICE_MOUSE_ADMIN:
+        *look = LOOK_OFF;
+        t = T_NC_MOUSE_OFF;
+        key_caps(g_cfg.mouse_mode_key, a, 96);
+        _snwprintf(hint, (size_t)hcch,
+                   TX(id == NOTICE_MOUSE_TYPED ? T_NC_MOUSE_TYPED_H : id == NOTICE_MOUSE_MENU ? T_NC_MOUSE_MENU_H :
+                      id == NOTICE_MOUSE_ADMIN ? T_NC_MOUSE_ADMIN_H : T_NC_AGAIN_ON), a);
+        break;
+    case NOTICE_DRAG_ON:
+        *look = LOOK_ON;
+        t = T_NC_DRAG_ON;
+        key_caps(g_cfg.key_drag_toggle, a, 96);
+        key_caps(g_cfg.key_left_button, b, 96);
+        _snwprintf(hint, (size_t)hcch, TX(T_NC_DRAG_ON_H), a, b);
+        break;
+    case NOTICE_DRAG_OFF:
+        *look = LOOK_OFF;
+        t = T_NC_DRAG_OFF;
+        _snwprintf(hint, (size_t)hcch, L"%ls", TX(T_NC_DRAG_OFF_H));
+        break;
+    case NOTICE_PAUSED:
+    case NOTICE_PAUSED_KEY:
+        if (!g_cfg.pause_hotkey.vk)
+            return FALSE;
+        *look = LOOK_OFF;
+        t = id == NOTICE_PAUSED ? T_NC_PAUSED : T_NC_PAUSED_KEY;
+        pause_caps(a, 96);
+        _snwprintf(hint, (size_t)hcch, TX(id == NOTICE_PAUSED ? T_NC_PAUSED_H : T_NC_PAUSED_KEY_H), a);
+        break;
+    case NOTICE_RESUMED:
+        *look = LOOK_ON;
+        t = T_NC_RESUMED;
+        if (g_cfg.pause_hotkey.vk) {
+            pause_caps(a, 96);
+            _snwprintf(hint, (size_t)hcch, TX(T_NC_RESUMED_H), a);
+        }
+        break;
+    case NOTICE_LOCKED:
+    case NOTICE_LOCKED_KEY:
+        *look = LOOK_ON;
+        t = T_LOCKED_TITLE;
+        hotkey_caps(&g_cfg.lock_hotkey, a, 96);
+        _snwprintf(hint, (size_t)hcch, TX(T_NC_LOCKED_H), a);
+        break;
+    case NOTICE_UNLOCKED:
+        *look = LOOK_OFF;
+        t = T_UNLOCKED_TITLE;
+        _snwprintf(hint, (size_t)hcch, L"%ls", TX(T_UNLOCKED_TEXT));
+        break;
+    case NOTICE_TOUCHPAD_ON:
+    case NOTICE_TOUCHPAD_OFF:
+        *look = id == NOTICE_TOUCHPAD_ON ? LOOK_ON : LOOK_OFF;
+        t = id == NOTICE_TOUCHPAD_ON ? T_NC_TP_ON : T_NC_TP_OFF;
+        if (g_cfg.touchpad_hotkey.vk) {
+            hotkey_caps(&g_cfg.touchpad_hotkey, a, 96);
+            _snwprintf(hint, (size_t)hcch, TX(id == NOTICE_TOUCHPAD_ON ? T_NC_AGAIN_OFF : T_NC_AGAIN_ON), a);
+        }
+        break;
+    case NOTICE_TOUCHPAD_NONE:
+        *look = LOOK_WARN;
+        t = T_NC_TP_NONE;
+        _snwprintf(hint, (size_t)hcch, L"%ls", TX(T_NC_TP_NONE_H));
+        break;
+    case NOTICE_TOUCHPAD_FAIL:
+        *look = LOOK_WARN;
+        t = T_NC_TP_FAIL;
+        hotkey_caps(&g_cfg.touchpad_hotkey, a, 96);
+        _snwprintf(hint, (size_t)hcch, TX(T_NC_TP_FAIL_H), a);
+        break;
+    case NOTICE_TOUCHPAD_TOUCHED:
+        if (!g_cfg.touchpad_hotkey.vk)
+            return FALSE;
+        *look = LOOK_OFF;
+        t = T_NC_TP_TOUCHED;
+        hotkey_caps(&g_cfg.touchpad_hotkey, a, 96);
+        _snwprintf(hint, (size_t)hcch, TX(T_NC_TP_TOUCHED_H), a);
+        break;
+    case NOTICE_CAPS_SHIFT:
+        *look = LOOK_OFF;
+        t = T_NC_CAPS;
+        if (g_cfg.mouse_mode_key == VK_CAPITAL) {
+            format_key(VK_CAPITAL, a, 96);
+            _snwprintf(hint, (size_t)hcch, TX(T_NC_CAPS_MODE_H), a);
+        } else {
+            _snwprintf(hint, (size_t)hcch, L"%ls", TX(T_NC_CAPS_H));
+        }
+        break;
+    case NOTICE_VIM_ON:
+        *look = LOOK_ON;
+        t = T_NC_VIM_ON;
+        key_caps(g_cfg.mouse_mode_key, a, 96);
+        hotkey_caps(&g_cfg.hint_hotkey, b, 96);
+        _snwprintf(hint, (size_t)hcch, TX(T_NC_VIM_ON_H), a, b);
+        break;
+    case NOTICE_VIM_OFF:
+        *look = LOOK_OFF;
+        t = T_NC_VIM_OFF;
+        _snwprintf(hint, (size_t)hcch, L"%ls", TX(T_NC_VIM_OFF_H));
+        break;
+    default:
+        return FALSE;
+    }
+    hint[hcch - 1] = 0;
+    _snwprintf(title, (size_t)tcch, L"%ls", TX(t));
+    title[tcch - 1] = 0;
+    return TRUE;
+}
+
+// ---------------------------------------------------------------------------
+// Drawing
+
+static void canvas_free(NCanvas *c)
+{
+    if (c->graphics) GdipDeleteGraphics(c->graphics);
+    if (c->bitmap) GdipDisposeImage((GpImage *)c->bitmap);
+    if (c->old) SelectObject(c->dc, c->old);
+    if (c->dib) DeleteObject(c->dib);
+    if (c->dc) DeleteDC(c->dc);
+    ZeroMemory(c, sizeof(*c));
+}
+
+static BOOL canvas_make(NCanvas *c, int width, int height)
+{
+    BITMAPINFO info;
+    canvas_free(c);
+    ZeroMemory(&info, sizeof(info));
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    c->dc = CreateCompatibleDC(NULL);
+    if (!c->dc) return FALSE;
+    c->dib = CreateDIBSection(c->dc, &info, DIB_RGB_COLORS, (void **)&c->pixels, NULL, 0);
+    if (!c->dib) goto fail;
+    c->old = SelectObject(c->dc, c->dib);
+    ZeroMemory(c->pixels, (size_t)width * (size_t)height * 4);
+    if (GdipCreateBitmapFromScan0(width, height, width * 4, PixelFormat32bppPARGB, (BYTE *)c->pixels, &c->bitmap) != Ok ||
+        GdipGetImageGraphicsContext((GpImage *)c->bitmap, &c->graphics) != Ok)
+        goto fail;
+    c->size.cx = width;
+    c->size.cy = height;
+    GdipSetSmoothingMode(c->graphics, SmoothingModeAntiAlias);
+    GdipSetPixelOffsetMode(c->graphics, PixelOffsetModeHighQuality);
+    GdipSetTextRenderingHint(c->graphics, TextRenderingHintAntiAliasGridFit);
+    return TRUE;
+fail:
+    canvas_free(c);
+    return FALSE;
+}
+
+static void round_path(GpPath *path, REAL l, REAL t, REAL r, REAL b, REAL radius)
+{
+    REAL d = radius * 2;
+    if (d > r - l) d = r - l;
+    if (d > b - t) d = b - t;
+    GdipAddPathArc(path, l, t, d, d, 180, 90);
+    GdipAddPathArc(path, r - d, t, d, d, 270, 90);
+    GdipAddPathArc(path, r - d, b - d, d, d, 0, 90);
+    GdipAddPathArc(path, l, b - d, d, d, 90, 90);
+    GdipClosePathFigure(path);
+}
+
+static void fill_round(GpGraphics *g, REAL l, REAL t, REAL r, REAL b, REAL radius, ARGB colour)
+{
+    GpPath *path;
+    GpSolidFill *brush;
+    if (GdipCreatePath(FillModeAlternate, &path) != Ok) return;
+    round_path(path, l, t, r, b, radius);
+    if (GdipCreateSolidFill(colour, &brush) == Ok) {
+        GdipFillPath(g, (GpBrush *)brush, path);
+        GdipDeleteBrush((GpBrush *)brush);
+    }
+    GdipDeletePath(path);
+}
+
+static void stroke_round(GpGraphics *g, REAL l, REAL t, REAL r, REAL b, REAL radius, REAL width, ARGB colour)
+{
+    GpPath *path;
+    GpPen *pen;
+    REAL h = width / 2;
+    if (GdipCreatePath(FillModeAlternate, &path) != Ok) return;
+    round_path(path, l + h, t + h, r - h, b - h, radius - h);
+    if (GdipCreatePen1(colour, width, UnitPixel, &pen) == Ok) {
+        GdipDrawPath(g, pen, path);
+        GdipDeletePen(pen);
+    }
+    GdipDeletePath(path);
+}
+
+static GpFontFamily *ui_family(void)
+{
+    static const WCHAR *ko[] = {L"Malgun Gothic", L"Segoe UI", NULL};
+    static const WCHAR *ja[] = {L"Yu Gothic UI", L"Meiryo UI", L"Malgun Gothic", L"Segoe UI", NULL};
+    static const WCHAR *en[] = {L"Segoe UI", L"Malgun Gothic", NULL};
+    int lang = text_lang();
+    const WCHAR **names = lang == 3 ? ja : lang == 2 ? en : ko;
+    GpFontFamily *family = NULL;
+    for (; *names; names++)
+        if (GdipCreateFontFamilyFromName(*names, NULL, &family) == Ok)
+            return family;
+    return NULL;
+}
+
+static double measure(GpGraphics *g, GpFont *font, GpStringFormat *fmt, const WCHAR *s, int n)
+{
+    RectF layout = {0, 0, 8000, 400}, box = {0, 0, 0, 0};
+    if (n <= 0) return 0;
+    GdipMeasureString(g, s, n, font, &layout, fmt, &box, NULL, NULL);
+    return box.Width;
+}
+
+static int split_runs(const WCHAR *hint, Run *runs)
+{
+    int n = 0;
+    const WCHAR *p = hint;
+    while (*p && n < MAX_RUNS) {
+        if (*p == L'[') {
+            const WCHAR *e = wcschr(p + 1, L']');
+            if (e && e > p + 1) {
+                runs[n].s = p + 1;
+                runs[n].n = (int)(e - p - 1);
+                runs[n].cap = TRUE;
+                n++;
+                p = e + 1;
+                continue;
+            }
+        }
+        {
+            const WCHAR *e = p + 1;
+            while (*e && *e != L'[') e++;
+            runs[n].s = p;
+            runs[n].n = (int)(e - p);
+            runs[n].cap = FALSE;
+            n++;
+            p = e;
+        }
+    }
+    return n;
+}
+
+static UINT monitor_dpi(HMONITOR mon)
+{
+    UINT dpi = dpi_for_monitor(mon);
+    return dpi ? dpi : 96;
+}
+
+// The monitor the user looks at: the window in front's, else the pointer's.
+static HMONITOR target_monitor(void)
+{
+    HWND fg = GetForegroundWindow();
+    POINT pt;
+    if (fg && IsWindowVisible(fg) && !IsIconic(fg))
+        return MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+    GetCursorPos(&pt);
+    return MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+}
+
+static void apply_frame(double alpha, int rise)
+{
+    BLENDFUNCTION blend = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    POINT at;
+    if (!g_wnd) return;
+    if (alpha < 0) alpha = 0;
+    if (alpha > 1) alpha = 1;
+    blend.SourceConstantAlpha = (BYTE)(alpha * 255 + 0.5);
+    at.x = g_at.x;
+    at.y = g_at.y + rise;
+    UpdateLayeredWindow(g_wnd, NULL, &at, NULL, NULL, NULL, 0, &blend, ULW_ALPHA);
+}
+
+// Draws the card for one notice into the canvas and places the window; FALSE when it could not.
+static BOOL render(int look, const WCHAR *title, const WCHAR *hint)
+{
+    HMONITOR mon = target_monitor();
+    MONITORINFO mi;
+    UINT dpi = monitor_dpi(mon);
+    double k = dpi / 96.0, scale = 1.0;
+    GpFontFamily *family = ui_family();
+    GpFont *f_title = NULL, *f_hint = NULL, *f_cap = NULL;
+    GpStringFormat *fmt = NULL, *fmt_c = NULL, *generic = NULL;
+    GpSolidFill *ink = NULL;
+    Run runs[MAX_RUNS];
+    int nruns = split_runs(hint, runs), i, attempt;
+    double title_w = 0, hint_w = 0, title_h, hint_h, cap_pad, cap_gap, sw_w, sw_h, pad_x, pad_y, gap, card_w = 0, card_h = 0;
+    double maxw;
+    int win_w, win_h;
+    BOOL ok = FALSE;
+    POINT src = {0, 0};
+    SIZE size;
+    BLENDFUNCTION blend = {AC_SRC_OVER, 0, 0, AC_SRC_ALPHA};
+
+    if (!family) return FALSE;
+    ZeroMemory(&mi, sizeof(mi));
+    mi.cbSize = sizeof(mi);
+    if (!GetMonitorInfoW(mon, &mi)) {
+        SetRect(&mi.rcWork, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+        mi.rcMonitor = mi.rcWork;
+    }
+    maxw = (mi.rcWork.right - mi.rcWork.left) * 0.86 - 2 * PAD * k;
+    // Typographic: no padding around each run, so the words and key caps sit where they are measured.
+    if (GdipStringFormatGetGenericTypographic(&generic) != Ok || GdipCloneStringFormat(generic, &fmt) != Ok ||
+        GdipCloneStringFormat(generic, &fmt_c) != Ok)
+        goto done;
+    {
+        INT flags = 0;
+        GdipGetStringFormatFlags(fmt, &flags);
+        flags |= StringFormatFlagsNoWrap | StringFormatFlagsMeasureTrailingSpaces;
+        flags &= ~StringFormatFlagsNoClip;
+        GdipSetStringFormatFlags(fmt, flags);
+        GdipSetStringFormatFlags(fmt_c, flags);
+        GdipSetStringFormatAlign(fmt_c, StringAlignmentCenter);
+        GdipSetStringFormatLineAlign(fmt_c, StringAlignmentCenter);
+    }
+    // A small canvas to measure with; then the card's size, smaller fonts when it would not fit the screen.
+    if (!canvas_make(&g_canvas, 8, 8)) goto done;
+    for (attempt = 0; attempt < 2; attempt++) {
+        double s = k * scale;
+        if (f_title) GdipDeleteFont(f_title);
+        if (f_hint) GdipDeleteFont(f_hint);
+        if (f_cap) GdipDeleteFont(f_cap);
+        f_title = f_hint = f_cap = NULL;
+        if (GdipCreateFont(family, (REAL)(15 * s), FontStyleBold, UnitPixel, &f_title) != Ok ||
+            GdipCreateFont(family, (REAL)(12.5 * s), FontStyleRegular, UnitPixel, &f_hint) != Ok ||
+            GdipCreateFont(family, (REAL)(11.5 * s), FontStyleBold, UnitPixel, &f_cap) != Ok)
+            goto done;
+        cap_pad = 5.5 * s;
+        cap_gap = 2 * s;
+        sw_w = 30 * s;
+        sw_h = 17 * s;
+        pad_x = 16 * s;
+        pad_y = 11 * s;
+        gap = 12 * s;
+        title_h = 21 * s;
+        hint_h = hint[0] ? 22 * s : 0;
+        title_w = measure(g_canvas.graphics, f_title, fmt, title, (int)wcslen(title));
+        hint_w = 0;
+        for (i = 0; i < nruns; i++) {
+            runs[i].w = measure(g_canvas.graphics, runs[i].cap ? f_cap : f_hint, fmt, runs[i].s, runs[i].n);
+            if (runs[i].cap) runs[i].w += 2 * cap_pad + 2 * cap_gap;
+            hint_w += runs[i].w;
+        }
+        card_w = pad_x + sw_w + gap + (title_w > hint_w ? title_w : hint_w) + pad_x;
+        card_h = pad_y + title_h + hint_h + pad_y;
+        if (card_w <= maxw || attempt == 1) break;
+        scale = maxw / card_w;
+        if (scale < 0.7) scale = 0.7;
+    }
+    g_clipped = card_w > maxw + 0.5;
+    if (card_w > maxw) card_w = maxw;
+
+    win_w = (int)(card_w + 2 * PAD * k + 0.5);
+    win_h = (int)(card_h + 2 * PAD * k + 0.5);
+    if (!canvas_make(&g_canvas, win_w, win_h)) goto done;
+    {
+        GpGraphics *g = g_canvas.graphics;
+        REAL l = (REAL)(PAD * k), t = (REAL)(PAD * k), r = (REAL)(l + card_w), b = (REAL)(t + card_h);
+        REAL radius = (REAL)(12 * k * scale);
+        double s = k * scale, x, y, cy;
+        ARGB accent = look == LOOK_ON ? 0xFF2BC4A9 : look == LOOK_WARN ? 0xFFF5A524 : 0xFF8A8A96;
+        RectF box;
+
+        // A soft shadow, then the card: dark glass with a faint rim, readable over any page.
+        for (i = 4; i >= 1; i--) {
+            REAL d = (REAL)(i * 2.4 * k);
+            fill_round(g, l - d, t - d + (REAL)(3 * k), r + d, b + d + (REAL)(3 * k), radius + d,
+                       (ARGB)((5 + (4 - i) * 4) << 24));
+        }
+        fill_round(g, l, t, r, b, radius, 0xF2202027);
+        stroke_round(g, l, t, r, b, radius, (REAL)(1 * k), 0x2EFFFFFF);
+
+        // The state: a switch on or off, or an amber dot for a warning.
+        x = l + 16 * s;
+        cy = t + card_h / 2;
+        if (look == LOOK_WARN) {
+            double rr = 7 * s;
+            fill_round(g, (REAL)(x + sw_w / 2 - rr), (REAL)(cy - rr), (REAL)(x + sw_w / 2 + rr), (REAL)(cy + rr),
+                       (REAL)rr, accent);
+        } else {
+            double knob = sw_h - 6 * s;
+            REAL sl = (REAL)x, st = (REAL)(cy - sw_h / 2), sr = (REAL)(x + sw_w), sb = (REAL)(cy + sw_h / 2);
+            if (look == LOOK_ON) {
+                fill_round(g, sl, st, sr, sb, (REAL)(sw_h / 2), accent);
+                fill_round(g, (REAL)(sr - 3 * s - knob), (REAL)(cy - knob / 2), (REAL)(sr - 3 * s), (REAL)(cy + knob / 2),
+                           (REAL)(knob / 2), 0xFFFFFFFF);
+            } else {
+                stroke_round(g, sl, st, sr, sb, (REAL)(sw_h / 2), (REAL)(1.4 * s), 0xFF9A9AA6);
+                fill_round(g, (REAL)(sl + 3.5 * s), (REAL)(cy - knob / 2 + 0.5 * s), (REAL)(sl + 3.5 * s + knob - s),
+                           (REAL)(cy + knob / 2 - 0.5 * s), (REAL)((knob - s) / 2), 0xFF9A9AA6);
+            }
+        }
+
+        x = l + pad_x + sw_w + gap;
+        y = t + pad_y;
+        if (GdipCreateSolidFill(0xFFFFFFFF, &ink) != Ok) goto done;
+        GdipSetStringFormatLineAlign(fmt, StringAlignmentCenter);
+        GdipSetStringFormatTrimming(fmt, StringTrimmingEllipsisCharacter);
+        box.X = (REAL)x; box.Y = (REAL)y; box.Width = (REAL)(r - x - pad_x / 2); box.Height = (REAL)title_h;
+        GdipDrawString(g, title, -1, f_title, &box, fmt, (GpBrush *)ink);
+        y += title_h;
+        for (i = 0; i < nruns && hint[0]; i++) {
+            double w = runs[i].w;
+            if (x >= r - pad_x / 2) break;
+            if (x + w > r - pad_x / 2) w = r - pad_x / 2 - x;
+            if (runs[i].cap) {
+                REAL cl = (REAL)(x + cap_gap), cr = (REAL)(x + runs[i].w - cap_gap);
+                REAL ct = (REAL)(y + 2.5 * s), cb = (REAL)(y + hint_h - 2.5 * s);
+                if (cr > r - pad_x / 2) cr = (REAL)(r - pad_x / 2);
+                fill_round(g, cl, ct, cr, cb, (REAL)(4.5 * s), 0x26FFFFFF);
+                stroke_round(g, cl, ct, cr, cb, (REAL)(4.5 * s), (REAL)(1 * k), 0x40FFFFFF);
+                fill_round(g, cl + (REAL)k, cb - (REAL)(2 * k), cr - (REAL)k, cb - (REAL)k, (REAL)(1 * k), 0x30000000);
+                GdipSetSolidFillColor(ink, 0xFFFFFFFF);
+                box.X = cl; box.Y = ct; box.Width = cr - cl; box.Height = cb - ct - (REAL)(1 * k);
+                if (box.Width > 0) GdipDrawString(g, runs[i].s, runs[i].n, f_cap, &box, fmt_c, (GpBrush *)ink);
+            } else {
+                GdipSetSolidFillColor(ink, 0xFFC9C9D3);
+                box.X = (REAL)x; box.Y = (REAL)y; box.Width = (REAL)(w + 2 * s); box.Height = (REAL)hint_h;
+                GdipDrawString(g, runs[i].s, runs[i].n, f_hint, &box, fmt, (GpBrush *)ink);
+            }
+            x += runs[i].w;
+        }
+    }
+
+    {
+        int cx = (mi.rcWork.left + mi.rcWork.right) / 2;
+        g_size.cx = win_w;
+        g_size.cy = win_h;
+        g_at.x = cx - win_w / 2;
+        g_at.y = mi.rcWork.bottom - (int)(LIFT * k) - win_h + (int)(PAD * k);
+        if (g_at.x < mi.rcWork.left) g_at.x = mi.rcWork.left;
+        if (g_at.y < mi.rcWork.top) g_at.y = mi.rcWork.top;
+    }
+    {
+        BOOL anim = TRUE;
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &anim, 0);
+        g_rise = anim ? (int)(RISE * k + 0.5) : 0;
+    }
+    size = g_size;
+    {
+        POINT at = g_at;
+        // A notice that replaces a visible one stays where it is in height (no second rise).
+        BOOL visible = g_phase == PH_IN || g_phase == PH_HOLD;
+        at.y += visible ? 0 : g_rise;
+        blend.SourceConstantAlpha = visible ? 255 : 0;
+        ok = UpdateLayeredWindow(g_wnd, NULL, &at, &size, g_canvas.dc, &src, 0, &blend, ULW_ALPHA);
+        if (!ok) app_log(L"notice: UpdateLayeredWindow failed (%lu)", GetLastError());
+    }
+done:
+    if (ink) GdipDeleteBrush((GpBrush *)ink);
+    if (fmt) GdipDeleteStringFormat(fmt);
+    if (fmt_c) GdipDeleteStringFormat(fmt_c);
+    if (f_title) GdipDeleteFont(f_title);
+    if (f_hint) GdipDeleteFont(f_hint);
+    if (f_cap) GdipDeleteFont(f_cap);
+    if (family) GdipDeleteFontFamily(family);
+    return ok;
+}
+
+// ---------------------------------------------------------------------------
+// The window
+
+static double ease_out(double t)
+{
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    return 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t);
+}
+
+static void hide_now(void)
+{
+    if (g_wnd) {
+        KillTimer(g_wnd, ANIM_TIMER);
+        KillTimer(g_wnd, HOLD_TIMER);
+        ShowWindow(g_wnd, SW_HIDE);
+    }
+    g_phase = PH_HIDDEN;
+}
+
+static void anim_tick(void)
+{
+    DWORD now = GetTickCount(), age = now - g_phase_at;
+    if (g_phase == PH_IN) {
+        double t = (double)age / FADE_IN_MS;
+        if (t >= 1) {
+            apply_frame(1, 0);
+            KillTimer(g_wnd, ANIM_TIMER);
+            g_phase = PH_HOLD;
+            g_phase_at = now;
+            SetTimer(g_wnd, HOLD_TIMER, g_hold_ms, NULL);
+            return;
+        }
+        apply_frame(ease_out(t), (int)(g_rise * (1 - ease_out(t))));
+    } else if (g_phase == PH_OUT) {
+        double t = (double)age / FADE_OUT_MS;
+        if (t >= 1) {
+            hide_now();
+            return;
+        }
+        apply_frame(1 - t, 0);
+    } else {
+        KillTimer(g_wnd, ANIM_TIMER);
+    }
+}
+
+static LRESULT CALLBACK notice_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg) {
+    case WM_TIMER:
+        if (wp == ANIM_TIMER) {
+            anim_tick();
+            return 0;
+        }
+        if (wp == HOLD_TIMER) {
+            KillTimer(hwnd, HOLD_TIMER);
+            if (g_phase == PH_HOLD) {
+                g_phase = PH_OUT;
+                g_phase_at = GetTickCount();
+                SetTimer(hwnd, ANIM_TIMER, ANIM_MS, NULL);
+            }
+            return 0;
+        }
+        break;
+    case WM_NCHITTEST:
+        return HTTRANSPARENT;
+    case WM_MOUSEACTIVATE:
+        return MA_NOACTIVATE;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+static BOOL ensure_window(void)
+{
+    WNDCLASSW cls;
+    if (g_wnd) return TRUE;
+    if (!g_gdiplus_ok) {
+        GdiplusStartupInput input = {1, NULL, FALSE, TRUE};
+        if (g_gdiplus_tried) return FALSE;
+        g_gdiplus_tried = TRUE;
+        if (GdiplusStartup(&g_gdiplus, &input, NULL) != Ok) {
+            app_log(L"notice: GDI+ did not start");
+            return FALSE;
+        }
+        g_gdiplus_ok = TRUE;
+    }
+    ZeroMemory(&cls, sizeof(cls));
+    cls.lpfnWndProc = notice_proc;
+    cls.hInstance = g_hinst;
+    cls.lpszClassName = NOTICE_CLASS;
+    RegisterClassW(&cls);
+    g_wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                            NOTICE_CLASS, L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, g_hinst, NULL);
+    if (!g_wnd) {
+        app_log(L"notice: no window (%lu)", GetLastError());
+        return FALSE;
+    }
+    return TRUE;
+}
+
+void notice_show(int id)
+{
+    WCHAR title[128], hint[320];
+    int look = LOOK_OFF;
+    BOOL was_visible;
+    size_t len;
+
+    if (!g_cfg.notices || !notice_words(id, &look, title, 128, hint, 320))
+        return;
+    if (!ensure_window())
+        return;
+    was_visible = g_phase == PH_IN || g_phase == PH_HOLD;
+    if (!render(look, title, hint)) {
+        hide_now();
+        return;
+    }
+    if (g_cfg.log)
+        app_log(L"notice: %ls | %ls", title, hint);
+    // Long enough to read: more words stay longer, a warning longer still.
+    len = wcslen(hint);
+    g_hold_ms = 1500 + (len > 24 ? (DWORD)(len - 24) * 30 : 0) + (look == LOOK_WARN ? 1500 : 0);
+    if (g_hold_ms > 4500) g_hold_ms = 4500;
+    KillTimer(g_wnd, HOLD_TIMER);
+    SetWindowPos(g_wnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    if (was_visible) {
+        // A newer state over the one showing: at once, held anew.
+        KillTimer(g_wnd, ANIM_TIMER);
+        apply_frame(1, 0);
+        g_phase = PH_HOLD;
+        g_phase_at = GetTickCount();
+        SetTimer(g_wnd, HOLD_TIMER, g_hold_ms, NULL);
+        return;
+    }
+    g_phase = PH_IN;
+    g_phase_at = GetTickCount();
+    SetTimer(g_wnd, ANIM_TIMER, ANIM_MS, NULL);
+}
+
+// The states a key, the tray, the PC menu or the web page can switch, compared with the last ones seen.
+void notice_state_changed(void)
+{
+    BOOL vim = input_vim_on();
+    BOOL paused = vim && input_is_paused();
+    BOOL locked = input_is_locked();
+
+    if (!g_base_set) {
+        g_base_set = TRUE;
+        g_was_vim = vim;
+        g_was_paused = paused;
+        g_was_locked = locked;
+        return;
+    }
+    if (locked != g_was_locked)
+        notice_show(locked ? NOTICE_LOCKED : NOTICE_UNLOCKED);
+    else if (vim != g_was_vim)
+        notice_show(vim ? NOTICE_VIM_ON : NOTICE_VIM_OFF);
+    else if (paused != g_was_paused)
+        notice_show(paused ? NOTICE_PAUSED : NOTICE_RESUMED);
+    g_was_vim = vim;
+    g_was_paused = paused;
+    g_was_locked = locked;
+}
+
+void notice_shutdown(void)
+{
+    if (g_wnd) {
+        KillTimer(g_wnd, ANIM_TIMER);
+        KillTimer(g_wnd, HOLD_TIMER);
+        DestroyWindow(g_wnd);
+        g_wnd = NULL;
+    }
+    canvas_free(&g_canvas);
+    g_phase = PH_HIDDEN;
+    if (g_gdiplus_ok) {
+        GdiplusShutdown(g_gdiplus);
+        g_gdiplus_ok = FALSE;
+    }
+}

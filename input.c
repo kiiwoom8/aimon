@@ -1,5 +1,6 @@
 // input.c - low-level keyboard hook, mouse mode, movement/scroll, indicator.
 #include "common.h"
+#include "aimon_text.h"
 #include "popupkind.h"
 
 #include <math.h>
@@ -306,6 +307,15 @@ static volatile LONG s_locked = 0;
 static volatile LONG s_mouse_mode = 0;
 static volatile LONG s_capture = 0;
 static volatile LONG s_left_held = 0;
+// Notices (notice.c, Kim 2026-12-08: say what a key switched and how to switch it back). Mouse mode that stays on (a
+// CapsLock tap, the tray) gets one at its start and its end, a held CapsLock none; v's held button gets one each way.
+static volatile LONG s_mouse_latched = 0;
+static BOOL s_drag_latched = FALSE;
+static DWORD s_lock_told, s_pause_told, s_caps_told;   // the reminders' last notices
+static volatile LONG s_key_tick = 0;                   // the last real key press (input_last_key_tick)
+// The open menu or dropdown the move keys steer in: mouse mode's keys work there instead of going to it as letters.
+// Set by a move key in it or by mouse mode coming on over it; a click or leaving mouse mode drops it.
+static HWND s_menu_steer = NULL;
 static volatile LONG s_move_flags = 0;
 static volatile LONG s_scroll_flags = 0;
 // Alt scrolling aims at the nearest scrollable area: the movement thread
@@ -850,6 +860,19 @@ static void leave_mouse_mode(void)
         notify_state();
         indicator_schedule();
     }
+    InterlockedExchange(&s_mouse_latched, 0);
+    s_drag_latched = FALSE;
+    s_menu_steer = NULL;
+}
+
+// leave_mouse_mode, and when it was on for good (not a held CapsLock) a notice that says why and how to come back.
+static void leave_mouse_mode_why(int notice)
+{
+    BOOL told = flag_get(&s_mouse_mode) && InterlockedCompareExchange(&s_mouse_latched, 0, 0);
+
+    leave_mouse_mode();
+    if (told)
+        notice_post(notice);
 }
 
 static void set_mouse_mode(BOOL on)
@@ -1420,6 +1443,10 @@ static void left_press_key(void)
         send_button(BTN_LEFT, FALSE);
         s_left_source = LEFT_SRC_NONE;
         left_set(FALSE);
+        if (s_drag_latched) {
+            s_drag_latched = FALSE;
+            notice_post(NOTICE_DRAG_OFF);
+        }
     } else {
         send_button(BTN_LEFT, TRUE);
         s_left_source = LEFT_SRC_KEY;
@@ -1444,10 +1471,17 @@ static void left_toggle_key(void)
         send_button(BTN_LEFT, FALSE);
         s_left_source = LEFT_SRC_NONE;
         left_set(FALSE);
+        if (s_drag_latched) {
+            s_drag_latched = FALSE;
+            notice_post(NOTICE_DRAG_OFF);
+        }
     } else {
         send_button(BTN_LEFT, TRUE);
         s_left_source = LEFT_SRC_TOG;
         left_set(TRUE);
+        // A held button that nothing shows is the easiest thing to forget: say how to let go.
+        s_drag_latched = TRUE;
+        notice_post(NOTICE_DRAG_ON);
     }
 }
 
@@ -1469,19 +1503,28 @@ static void caps_key_down(void)
         // Leave on the press, not the release, so turning it off is instant.
         s_caps_enter = FALSE;
         s_caps_exit_on_release = FALSE;
-        leave_mouse_mode();
+        leave_mouse_mode_why(NOTICE_MOUSE_OFF);
     }
 }
 
 static void caps_key_up(void)
 {
     BOOL leave = s_caps_exit_on_release || (s_caps_enter && s_caps_used);
+    BOOL stays = s_caps_enter && !leave;
     s_caps_held = FALSE;
     s_caps_used = FALSE;
     s_caps_enter = FALSE;
     s_caps_exit_on_release = FALSE;
-    if (leave)
+    if (leave) {
         leave_mouse_mode();
+    } else if (stays && flag_get(&s_mouse_mode) && !InterlockedCompareExchange(&s_mouse_latched, 0, 0)) {
+        HWND menu = NULL;
+        // A tap: mouse mode stays on. Over an open menu or dropdown (a list the user wants to pick from) the keys
+        // steer there at once.
+        s_menu_steer = popup_open(TRUE, &menu) ? menu : NULL;
+        InterlockedExchange(&s_mouse_latched, 1);
+        notice_post(NOTICE_MOUSE_ON);
+    }
 }
 
 static void apply_action_down(int act)
@@ -1494,12 +1537,15 @@ static void apply_action_down(int act)
         scroll_press(act, FALSE, FALSE);
         break;
     case ACT_LEFT:
+        s_menu_steer = NULL;   // the click picks from it; a menu it opens is a new one
         left_press_key();
         break;
     case ACT_CLICK_RIGHT:
+        s_menu_steer = NULL;
         click_button(BTN_RIGHT);
         break;
     case ACT_CLICK_MIDDLE:
+        s_menu_steer = NULL;
         click_button(BTN_MIDDLE);
         break;
     case ACT_TOGGLE:
@@ -1512,7 +1558,7 @@ static void apply_action_down(int act)
         post_main(WM_APP_HINT_OPEN, 0, 0);
         break;
     case ACT_EXIT:
-        leave_mouse_mode();
+        leave_mouse_mode_why(NOTICE_MOUSE_OFF);
         break;
     case ACT_HELP:
         post_main(WM_APP_SHOW_HELP, 0, 0);
@@ -1709,8 +1755,16 @@ static BOOL handle_locked(UINT vk, BOOL down, BOOL repeat)
     if (repeat)
         return s_owner[vk] != OWN_PASS;
     s_owner[vk] = OWN_SWALLOW;
-    if (!is_modifier(vk) && hotkey_match(&g_cfg.lock_hotkey, vk, locked_mods()))
+    if (!is_modifier(vk) && hotkey_match(&g_cfg.lock_hotkey, vk, locked_mods())) {
         apply_locked(FALSE);
+    } else if (!is_modifier(vk)) {
+        // A locked keyboard looks broken: every few keys, say it is locked and how to unlock.
+        DWORD now = GetTickCount();
+        if (now - s_lock_told >= 2500 || !s_lock_told) {
+            s_lock_told = now ? now : 1;
+            notice_post(NOTICE_LOCKED_KEY);
+        }
+    }
     return TRUE;
 }
 
@@ -2535,6 +2589,17 @@ static BOOL handle_down(UINT vk)
         return TRUE;
     }
     if (vim_idle()) {
+        // Paused (not the Vim module off, a choice for good): one of Vim's keys went to the app. Say it is paused and
+        // how to resume, so a CapsLock that typed capitals or an Alt + j that did nothing is no mystery.
+        if (flag_get(&s_paused) && !flag_get(&s_vim_off) &&
+            ((vk == g_cfg.mouse_mode_key && mods == 0) ||
+             (mods == KMOD_ALT && (alt_key_action(vk) != ACT_NONE || vk == g_cfg.hint_hotkey.vk)))) {
+            DWORD now = GetTickCount();
+            if (now - s_pause_told >= 4000 || !s_pause_told) {
+                s_pause_told = now ? now : 1;
+                notice_post(NOTICE_PAUSED_KEY);
+            }
+        }
         s_owner[vk] = OWN_PASS;
         return FALSE;
     }
@@ -2589,7 +2654,14 @@ static BOOL handle_down(UINT vk)
     // CapsLock state on; it does nothing instead. caps_check catches the
     // presses this hook never sees.
     if (vk == VK_CAPITAL && g_cfg.capslock_off) {
+        DWORD now = GetTickCount();
+
         s_owner[vk] = OWN_SWALLOW;
+        // Pressed for capitals: say where they are instead of doing nothing without a word.
+        if (now - s_caps_told >= 3000 || !s_caps_told) {
+            s_caps_told = now ? now : 1;
+            notice_post(NOTICE_CAPS_SHIFT);
+        }
         return TRUE;
     }
     if (flag_get(&s_mouse_mode)) {
@@ -2603,21 +2675,35 @@ static BOOL handle_down(UINT vk)
         // win, so v picks Save image there instead of starting a drag. Esc closes the menu and mouse mode stays;
         // a typing key ends mouse mode and goes on to the menu (and to the dialog it opens). With CapsLock held a
         // key is part of the chord, not typing.
-        if (!s_caps_held && (vk == VK_ESCAPE || is_typing_key(vk)) && popup_open(TRUE, NULL)) {
-            if (vk != VK_ESCAPE) {
-                leave_mouse_mode();
-                if (g_cfg.log)
-                    app_log(L"mouse mode: off, a key went to the open menu");
+        // Kim 2026-12-08: "when i'm selecting options in a box (for example model selection from ai 본부), i cannot
+        // move mouse using capslock on". The move keys always steer, and they make the menu one the keys steer in,
+        // as mouse mode coming on over it does (caps_key_up): there every mouse-mode key works (a clicks the
+        // option, u / d scroll the list); keys mouse mode has no use for still go to it.
+        if (!s_caps_held && (vk == VK_ESCAPE || is_typing_key(vk))) {
+            HWND menu = NULL;
+
+            if (popup_open(TRUE, &menu)) {
+                int mact = vk == VK_ESCAPE ? ACT_NONE : binding_action(vk);
+
+                if (mact >= ACT_MOVE_LEFT && mact <= ACT_MOVE_RIGHT)
+                    s_menu_steer = menu;
+                if (mact == ACT_NONE || menu != s_menu_steer) {
+                    if (vk != VK_ESCAPE) {
+                        leave_mouse_mode_why(NOTICE_MOUSE_MENU);
+                        if (g_cfg.log)
+                            app_log(L"mouse mode: off, a key went to the open menu");
+                    }
+                    s_owner[vk] = OWN_PASS;
+                    focus_key_passed(vk, mods);
+                    ahead_key_passed();
+                    return FALSE;
+                }
             }
-            s_owner[vk] = OWN_PASS;
-            focus_key_passed(vk, mods);
-            ahead_key_passed();
-            return FALSE;
         }
         if (vk == VK_ESCAPE) {
             s_owner[vk] = OWN_SWALLOW;
             mark_caps_used();
-            leave_mouse_mode();
+            leave_mouse_mode_why(NOTICE_MOUSE_OFF);
             return TRUE;
         }
         act = binding_action(vk);
@@ -2654,7 +2740,7 @@ static BOOL handle_down(UINT vk)
         // Any other typing key, one mouse mode has no use for, ends mouse mode and types (it was swallowed:
         // "while capslock is opened, i cannot type", Kim 2026-12-05). It goes on below like any key.
         if (is_typing_key(vk)) {
-            leave_mouse_mode();
+            leave_mouse_mode_why(NOTICE_MOUSE_TYPED);
             if (g_cfg.log)
                 app_log(L"mouse mode: off, a key it has no use for typed");
         }
@@ -3057,8 +3143,11 @@ static LRESULT CALLBACK kb_proc(int nCode, WPARAM wParam, LPARAM lParam)
         KBDLLHOOKSTRUCT *k = (KBDLLHOOKSTRUCT *)lParam;
 
         InterlockedIncrement(&s_kb_calls);
-        if (!(k->flags & LLKHF_INJECTED))
+        if (!(k->flags & LLKHF_INJECTED)) {
             shift_tap_watch(k->vkCode, wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN, k->time);
+            if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN)
+                InterlockedExchange(&s_key_tick, (LONG)GetTickCount());
+        }
         if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) {
             // The key handle_key will act on: Korean's Alt + = arrives as VK_JUNJA and counts as =, so its
             // autorepeat is not fresh and the pet reacts to the zoom, not to an unknown key.
@@ -4720,17 +4809,23 @@ static HFONT indicator_font(int height)
 {
     if (height < 6)
         height = 6;
-    if (s_ind_font && s_ind_font_h == height)
+    static int lang;
+    int now_lang = text_lang();
+
+    if (s_ind_font && s_ind_font_h == height && lang == now_lang)
         return s_ind_font;
     if (s_ind_font) {
         DeleteObject(s_ind_font);
         s_ind_font = NULL;
     }
+    // The pill says MOUSE / DRAG in the user's language: a face that has its letters.
     s_ind_font = CreateFontW(-height, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
                              DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
                              CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                             DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+                             DEFAULT_PITCH | FF_DONTCARE,
+                             now_lang == 1 ? L"Malgun Gothic" : now_lang == 3 ? L"Yu Gothic UI" : L"Segoe UI");
     s_ind_font_h = height;
+    lang = now_lang;
     return s_ind_font;
 }
 
@@ -4785,7 +4880,7 @@ static void indicator_paint(HWND hwnd)
         old_font = SelectObject(mem, font);
     SetBkMode(mem, TRANSPARENT);
     SetTextColor(mem, drag ? IND_DARK : IND_WHITE);
-    DrawTextW(mem, drag ? L"DRAG" : L"MOUSE", -1, &rc,
+    DrawTextW(mem, TX(drag ? T_NC_PILL_DRAG : T_NC_PILL_MOUSE), -1, &rc,
               DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     if (old_font)
         SelectObject(mem, old_font);
@@ -5039,7 +5134,7 @@ static void admin_front_follow(HWND fg)
     if (above) {
         BOOL was_mouse = flag_get(&s_mouse_mode);   // (paused, the Vim module off: no keys were expected)
         // Its key-ups go to that window, never to the hook: nothing held may stay held.
-        leave_mouse_mode();
+        leave_mouse_mode_why(NOTICE_MOUSE_ADMIN);
         reset_key_state();
         app_log(L"input: an administrator window is in front (pid %lu): our keys cannot reach it; "
                 L"mouse mode off, pointer shown until another window is", (unsigned long)pid);
@@ -5903,14 +5998,21 @@ void input_set_mouse_mode(BOOL on)
         if (flag_get(&s_mouse_mode))
             return;
         InterlockedExchange(&s_mouse_mode, 1);
+        InterlockedExchange(&s_mouse_latched, 1);
         notify_state();
         indicator_schedule();
+        notice_post(NOTICE_MOUSE_ON);
     } else {
         if (s_input_tid && GetCurrentThreadId() != s_input_tid)
             PostThreadMessageW(s_input_tid, WM_INPUT_SET_MODE, 0, 0);
         else
             leave_mouse_mode();
     }
+}
+
+DWORD input_last_key_tick(void)
+{
+    return (DWORD)InterlockedCompareExchange(&s_key_tick, 0, 0);
 }
 
 BOOL input_mouse_mode_active(void)

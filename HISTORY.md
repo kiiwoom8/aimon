@@ -45,7 +45,8 @@ process, one instance (mutex `Local\vim_mouse_single_instance`).
 | `zsync.c` | 546 | Tailmon's shortcut slots 1-9 shared through the z database (`settings/v-shortcuts`) when the z device key is on the PC: per-slot three-way merge against the last synced copy in the registry, WinINet POST to z's Apps Script on a worker thread, a small JSON reader and writer. | `zsync_start`, `zsync_on_timer`, `zsync_worker`, `zsync_config_changed`, `zsync_on_done`, `zpost`, `jfind`, `jstr` |
 | `tailmon_presence.c` | 989 | Tailmon on one device at a time across the owner's PCs and the Android phone: the z document `tailmon/presence` (owner, lease, state) through `tailmonClaim`/`tailmonSend`/`tailmonRenew`/`tailmonGet` and a `dbWait` long poll. Claims when this PC is used after idle / on unlock / resume; renews while it holds her; hides her (`secretary_presence_leave`) when another device has her and arrives her (`secretary_presence_arrive`) when she comes back. HTTP on worker threads, results on the UI thread. Protocol: `docs/tailmon-presence.md`. | `tailmon_presence_start`, `tailmon_presence_on_timer`, `tailmon_presence_event`, `tailmon_presence_send`, `tailmon_presence_on_done`, `cmd_worker`, `wait_worker`, `poll_worker`, `apply_doc`, `wait_post`, `zpost` |
 | `shutdown.c` | 1137 | Scheduled shutdown (tray "Schedule shutdown", `shutdown_at`): a one-off from the tray and the next `shutdown_at` day, whichever is first, on wall-clock UTC; one thread timer; the countdown window (Cancel, 10 more minutes, Shut down now); the "At a time or after..." window; `ExitWindowsEx`. Skips a shutdown the computer slept through. | `sd_check`, `next_due`, `clock_next`, `daily_consume`, `schedule_once`, `power_off`, `missed`, `countdown_open`, `parse_when`, `shutdown_next` |
-| `touchpad.c` | 366 | `touchpad_off`: the touchpad is off while vim mouse runs, not paused and the keyboard not locked (`touchpad_hotkey`, Alt+T, flips that for the session, phase 26), and back on when paused, locked, quit or the setting is turned off; after a wake, on and off again (phase 21). Reads the state with `SPI_GETTOUCHPADPARAMETERS`, switches it with an injected Ctrl+Win+F24 once no modifier is held, checks the result on a thread timer (phase 13). | `touchpad_update`, `touchpad_stop`, `set_goal`, `step`, `tp_state`, `press_toggle` |
+| `touchpad.c` | 366 | The touchpad stays on (`touchpad_off = 0`, the default since 2026-12-08); `touchpad_hotkey`, Alt+T, turns it off while vim mouse runs, not paused and the keyboard not locked, and on again (with `touchpad_off = 1` the other way round, phase 26); back on when paused, locked, quit or the setting changes; after a wake, on and off again (phase 21). Reads the state with `SPI_GETTOUCHPADPARAMETERS`, switches it with an injected Ctrl+Win+F24 once no modifier is held, checks the result on a thread timer (phase 13). Each press, a switch that cannot happen or did not take, and a swipe on the touchpad Alt+T turned off (raw input, page 0x0D usage 0x05) say so in a notice. | `touchpad_update`, `touchpad_toggle`, `touchpad_stop`, `set_goal`, `step`, `tp_state`, `press_toggle`, `raw_follow` |
+| `notice.c` | 800 | State notices (2026-12-08): one layered, click-through, top-most card at the bottom of the screen in front that says what a key switched and which key switches it back (`notices`). Any thread posts `WM_APP_NOTICE` (`notice_post`; the hook only posts); the UI thread builds the words from the settings in use, draws with GDI+ (key caps from `[...]` in the text table) and fades it. Pause, lock and the Vim module come from `WM_APP_STATE_CHANGED` (`notice_state_changed`). `tools/notice_preview.c` draws every notice to PNG and fails on a cut card. | `notice_post`, `notice_show`, `notice_words`, `render`, `notice_state_changed` |
 | `zoom.c` | 485 | `Alt+=` / `Alt+-` (and `=` / `-` in mouse mode): a two-finger touch pinch around the pointer while the key is held (phase 19). Touch injection declared by hand (`VmTouchInfo`, size checked at compile time) and loaded with `GetProcAddress`; one thread of its own; puts the pointer back after each grip. | `zoom_press`, `zoom_release`, `zoom_cancel`, `zoom_thread`, `pinch`, `grip_place`, `grip_span`, `touch_send`, `pointer_back` |
 | `recorder.c` | 1545 | The screen recording module (`[modules] record`, `record_hotkey` Ctrl+Alt+R): the choice menu (screen / the window in front / only Tailmon), the REC indicator (left out of captures with `WDA_EXCLUDEFROMCAPTURE`), the capture thread (DXGI Desktop Duplication, GDI fallback, `PrintWindow` for a window behind others, Tailmon's own pictures from `secretary.c` `present` for aimon mode), Media Foundation's sink writer (H.264 + AAC in an MP4) and the WASAPI loopback thread, all declared by hand and loaded at run time. | `recorder_hotkey`, `recorder_start`, `capture_thread`, `grab`, `dup_open`, `dup_grab`, `writer_open`, `audio_open`, `audio_thread`, `recorder_pet_frame`, `recorder_on_done` |
 | `version.h` | 12 | The one place to bump the version (numbers and both strings). | `VIM_VERSION_*` |
@@ -55,7 +56,7 @@ process, one instance (mutex `Local\vim_mouse_single_instance`).
 | `tools/hint_check.c`, `tools/hint_check.mjs` | 1941, 804 | Compares Chrome's DOM clickables (over CDP) with the real scan and reports misses with the drop reason. `make check`, then `node tools/hint_check.mjs [url ...]`. | `g_scan_debug` hook in `uia.c` |
 | `tools/ax_sim/` | 364 | Linux check of the element filters: Chromium's real tree for a mock page (headful, AT-SPI) run through `uia.c`'s own `filter_containers`, `cover_overlays`, `rescue_pick` and `target_add`, plus a copy of the focusable-only test. `tools/ax_sim/run.sh <page> [steps]`, `OLD=<rev>` diffs against an older `uia.c`, `INPUT=<file>` replays a saved input (one written from a Windows scan: `pages/google_menu_win.txt`). | `run.sh`, `mk.py`, `conv.py`, `pages/` |
 | `tools/late_probe.c`, `tools/late_probe.mjs` | 236, 223 | What a page that is in reports when it adds, shows or moves content: the element's arrival in UI Automation (polled every 10 ms) against the page's own change and every WinEvent of the browser on its page window, optionally with an MSAA hit test every few ms (`--flush`). `--open` is the live test of `scan_watch` through `vim_post` (`--lead=ms` changes the page before the open; with `log = 2` it prints the open's `vim.log` lines in ms from the change). `make lateprobe`, then `node tools/late_probe.mjs`. | |
-| `tools/load_probe.c`, `tools/load_probe.mjs`, `tools/vim_post.c` | 117, 118, 109 | How a Chromium page reports its loading: slow local pages (streamed, a slow image, a slow first byte) in a temporary Chrome driven over CDP, with `uia.c`'s `page_busy` and the events `hint.c`'s page watch takes printed against the navigation. `--open` also opens and closes the running vim mouse's hints by message (`vim_post`, which can bring a window to the front and give it back) for a live test with `log = 1`; `vim_post notes` opens or closes the 메모 panel. `make loadprobe`, then `node tools/load_probe.mjs [stream,slowimg,ttfb] [--open]`. | |
+| `tools/load_probe.c`, `tools/load_probe.mjs`, `tools/vim_post.c` | 117, 118, 130 | How a Chromium page reports its loading: slow local pages (streamed, a slow image, a slow first byte) in a temporary Chrome driven over CDP, with `uia.c`'s `page_busy` and the events `hint.c`'s page watch takes printed against the navigation. `--open` also opens and closes the running vim mouse's hints by message (`vim_post`, which can bring a window to the front and give it back) for a live test with `log = 1`; `vim_post notes` opens or closes the 메모 panel; `vim_post notice <n>` shows state notice n (`NOTICE_*`) and changes nothing else. `make loadprobe`, then `node tools/load_probe.mjs [stream,slowimg,ttfb] [--open]`. | |
 | `visscan.h` | 239 | What in a window's picture looks like something to click (icons, pictures, lines of text) as boxes, for `uia.c`'s picture scan of apps that tell UI Automation next to nothing. Pure, so `tools/visscan_test.c` checks it in CI. | `vs_find`, `VS_EDGE_MIN`, `VS_RULE_PX`, `VS_JOIN_X` |
 | `tools/visscan_test.c` | 187 | Console check of `visscan.h` on drawn pictures with known answers (16 checks; CI runs it on Linux). `make visscan-test`. | |
 | `tools/popup_test.c` | 151 | Console check of `popupkind.h` (23 cases; CI runs it on Linux) and, with `--live [pid]`, every owned popup of a running process with its styles and the verdict. Read-only. `make popup-test`. | |
@@ -4993,6 +4994,56 @@ menu button either (currently impossible. leave quit aimon as it is)".
   (9); `-Werror` builds of `secretary.c`, `config.c` and the preview; `Aimon.exe` built and swapped in. Not checked: the drag by
   hand on the PC (it needs input injected on Kim's PC), the phone's Java (no SDK here: CI builds it), the page in a browser.
 
+### Notices: say what a key switched; the touchpad on by default; mouse mode in a dropdown (2026-12-08)
+
+Kim: "set trackpad on as default for vim unlike the current. in aimon vim, let user get feed from their current settings
+so they get no confused. for example, if alt+t pressed, give feedback that they have to alt+t again for turn it on again.
+same with capslock on, or other functions. focus on user convenience, liability and no confusion using this service. also,
+when i'm selecting options in a box (for example model selection from ai 본부), i cannot move mouse using capslock on. fix
+this. along with those, improve it's real usage in a various ways".
+
+- **The touchpad on by default.** `touchpad_off` defaults to 0 and `Alt+T` now turns the touchpad off while vim mouse runs
+  (and on again). Settings files are written whole from the template, so every existing one said `touchpad_off = 1`:
+  `config_migrate_touchpad` (main.c, once after the first load; never the tests) rewrites a 1 to 0 once and marks it done in
+  `HKCU\Software\vim mouse` `TouchpadOnDefault`, so a 1 written later stays. `config_save_value` now rewrites a key's line
+  where it stands, under its comment (it used to move it under the section header and leave the comment behind); duplicates
+  still go, a missing key still lands after the header. The pointer shows the whole time only while the hotkey has turned
+  the touchpad on (`s_hotkey_on`), so the default state hides it after `hide_pointer` ms as before.
+- **Notices** (`notice.c`, `notices = 1`): a dark card at the bottom centre of the monitor of the window in front, 112 px
+  above the work area's bottom (clear of Windows' touchpad and volume flyouts, which Ctrl+Win+F24 itself shows), with an on /
+  off switch or an amber warning dot, a title and a hint whose keys are drawn as key caps, built from the configured hotkeys.
+  Fade 110 ms in with an 8 px rise (none with animations off), 1.5-4.5 s hold by length (+1.5 s for a warning), 220 ms
+  out; a newer notice replaces the one showing at once. Never activated, `WS_EX_TRANSPARENT`; it shows in screenshots and
+  recordings (a user's picture of a confusing moment should show what it said). Ko / en
+  / ja rows `T_NC_*`; the lock's Korean texts (the ko column held English) fixed. Sources: the input thread posts mouse mode
+  on (a CapsLock tap at its release, the tray; never a held CapsLock), off with the reason (`leave_mouse_mode_why`: CapsLock,
+  `i`, `Esc`, a typed key, a key to an open menu, an administrator window), `v`'s drag on and off, and reminders: a key while
+  locked (2.5 s apart), a Vim key while paused (CapsLock, Alt + a Vim key, the hint hotkey; 4 s apart; not with the Vim module
+  off, a choice for good), `Shift+CapsLock` with `capslock_off` (3 s apart). `notice_state_changed` on `WM_APP_STATE_CHANGED`
+  says pause / resume, lock / unlock and the Vim module on / off from any source (hotkey, tray, PC menu, web page), against a
+  baseline taken at start. `touchpad.c`: each `Alt+T` (the goal at once; the switch still waits for Alt to come up),
+  `NOTICE_TOUCHPAD_NONE` where there is no state to switch (no flip then), `NOTICE_TOUCHPAD_FAIL` when `step` gives up. With
+  notices on, the lock's balloon is not shown.
+- **A touch on a touchpad Alt+T turned off** (`raw_follow`): while it is off that way (not `touchpad_off = 1`, where a palm
+  is the reason), a message-only window takes the touchpad's raw input (HID page 0x0D, usage 0x05, `RIDEV_INPUTSINK`); a
+  touch of 350 ms and 20 reports, no key within 1.5 s (`input_last_key_tick`), at most every 15 s, brings
+  `NOTICE_TOUCHPAD_TOUCHED`. Whether Windows still sends reports of a switched-off precision touchpad is not known: if not,
+  nothing happens.
+- **Mouse mode in a dropdown.** Chrome's `<select>` list is an owned `Chrome_WidgetWin_1` popup, so `popup_open` counts it
+  as a menu, and the 2026-12-05 rule sent every typing key there: `j` ended mouse mode and jumped to an option starting with
+  j. Now the move keys always steer, and a move key in an open menu, or mouse mode turned on over one (`caps_key_up`), makes
+  it `s_menu_steer`: there every mouse-mode key works (`a` picks, `u` / `d` scroll the list) until a click (`a`, `s`, `m`
+  clear it, so a menu a right click opens is a new one) or mouse mode ends; unbound keys still go to the menu. `s` then `v`
+  still picks "Save image as"; Chrome's link-menu `k` ("Save link as") is a move key now.
+- **The pill** says 마우스 / 드래그 (マウス / ドラッグ) in the user's language, in a face that has the letters.
+- **Checked:** `tools/notice_preview.c` (new, `mingw32-make notice-preview`): all 21 notices in ko / en / ja at 96 and 144
+  dpi, 630 checks (words, drawing, no card cut short, PNG written), the cards looked at (Claude's own look: no Gemini key on
+  this PC); `slots_test` (39, 6 new: `config_save_value` in place, duplicates, a commented-out copy, a new key, a new
+  section); `shutdown_test` (95); `i18n_test` (3,611); `-Werror` builds with MinGW.org GCC 6.3; `Aimon.exe` swapped in, Kim's
+  `Aimon.ini` moved to `touchpad_off = 0` on its own line and Windows reports the touchpad on. `tools/vim_post notice <n>`
+  shows one card on the live app (not run here: the session was not allowed to). Not checked: the card on screen, the keys by hand (the hook ignores injected keys), the dropdown in AI 본부,
+  the swipe on a switched-off touchpad, mingw-w64 (CI).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -6293,6 +6344,12 @@ last ten are all `worktree-agent-*` into `element-hints`.
 
 ### Process (agents and vibe coding)
 
+- **Write C with backslashes through a file, never through a shell command.** Code an agent wrote inside a Bash heredoc
+  or `python -c "..."` lost one of every `\\` pair: `L"Software\\vim mouse"` became `L"Software\vim mouse"` (`\v`, a vertical
+  tab: the registry key was wrong) and a `%ls\\%ls` path lost its separator (2026-12-08, caught before the commit by
+  listing the escapes in the added lines). Write such code with a file tool or a script file, then check
+  `git diff | grep -E '^\+.*\\[^\\nrt0"]'` for an escape that should not be there.
+
 - **Java written where there is no Android SDK is compiled first by CI: grep the class for every field a change adds.**
   An agent added the note drag's `int dragFrom` to `NoteSheet`, which already had the swipe-to-close's `float dragFrom`;
   the Android run failed on it (2026-12-07). Before pushing such Java, `grep -n '<name>'` each new member in its class.
@@ -6438,6 +6495,9 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | The bubble's rows reorder by drag (PC: a mouse press and move, or a finger's hold and move; phone: a long press and move; Alt+Up / Down on the PC); a mouse drag on a row is a carry, not a scroll, unless letters are typed | 2026-12-08 (Kim: "let me change 바로가기 menus sequence with drag on aimon bubble chat directly") | Only the web editor reordered; a mouse drag scrolled the list |
 | The shortcut bubble (PC, phone) lists pinned slots first, then slot order, as the web editor does | 2026-12-05 (Kim: "on shortcut wiki is on the first, not second") | Pinned first, then the most used |
 | In mouse mode a typing key it does not use ends mouse mode and types; with a menu open every typing key goes to the menu and ends it (`Esc` closes the menu, mouse mode stays) | 2026-12-05 (Kim: "disable capslock when i type") | Unbound typing keys swallowed; `v` started a drag in a context menu |
+| In mouse mode the move keys always steer; a menu or dropdown steered in (a move key there, or mouse mode turned on over it) takes every mouse-mode key until a click | 2026-12-08 (Kim: "when i'm selecting options in a box ... i cannot move mouse using capslock on") | Every typing key, `h j k l` too, went to the open menu and ended mouse mode |
+| The touchpad stays on by default; `Alt+T` turns it off while vim mouse runs, and on again (`touchpad_off = 1` restores the old way) | 2026-12-08 (Kim: "set trackpad on as default for vim unlike the current") | Off the whole time vim mouse ran; `Alt+T` turned it on |
+| Every switch of mouse mode, drag, pause, lock, touchpad and the Vim module shows a notice that names the key back; keys that seem to do nothing (locked, paused, Shift+CapsLock) say why (`notices = 0` restores) | 2026-12-08 (Kim: "if alt+t pressed, give feedback that they have to alt+t again ... same with capslock on, or other functions") | Only the lock had a balloon; everything else changed silently |
 | A run that ends without quitting is started again by its guard 3 s later (at most 3 times in a row for runs under 10 minutes); only quitting keeps Aimon down | 2026-12-05 (Kim: "sometimes aimon disappears from pc") | Gone until started by hand |
 | An administrator window in front turns mouse mode off and shows the pointer until another window is in front | 2026-12-05 (Kim: the stuck MOUSE pill) | Mouse mode stayed on while its keys could not reach that window |
 | She is drawn in her pack's own colours at every hour, on the PC and the phone; 밤에는 졸려요 (`night`) only adds yawns and naps from midnight to 5 am | 2026-12-05 (Kim: "aimons got yellowish from the screen both on mobile and pc. fix this") | 밤에는 어둡게: from 21:00 to 06:00 red 95 %, green 87 %, blue 76 % |
@@ -6484,7 +6544,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | In a browser, a checkbox or radio button hidden behind its label (a 1 px input) gets the label's box (`scan_hidden_checkbox = 0` restores) | phase 10 | The input was too small for a label and the label itself is never a target |
 | `Alt+P P` pauses and resumes everything (`pause_tap_ms = 0` makes it one press; `pause_hotkey = none` restores) | phase 10 | The pause hotkey was unbound; pausing only from the tray menu |
 | An element label drops its typed characters and shrinks to what is still to type | phase 10 | The whole label stayed, the typed prefix coloured `match_fg` (the grid still does that) |
-| The touchpad is off while vim mouse runs, back on while paused and after quitting (`touchpad_off = 0` restores) | phase 13 | The touchpad was left alone |
+| The touchpad is off while vim mouse runs, back on while paused and after quitting (`touchpad_off = 0` restores) | phase 13; the default since 2026-12-08 is on (below) | The touchpad was left alone |
 | The touchpad is on while the keyboard is locked, off again after unlocking (with `touchpad_off`) | phase 18 | The touchpad stayed off under the lock, so only a mouse worked |
 | `Alt+T` (`touchpad_hotkey`) turns the touchpad on while vim mouse runs and off again; phases 24 and 25 (off only while the keys steer, then in mouse mode) are gone | phase 26 | The touchpad was off all the time with no key to get it back short of pausing |
 | In a web browser, `Esc` in a text field (or the address bar) moves the focus to the page once the field has had the `Esc`, one press even with its suggestion list open (`esc_unfocus = 0` restores, 2 adds Electron and WebView2 apps) | phase 15 | `Esc` only did what the field did with it; the keys without Alt needed a click on the page first |
@@ -6964,7 +7024,7 @@ under `C:\Program Files`), and no network.
 ### The touchpad switch
 
 `touchpad.c`: `touchpad_update` picks the goal (off, on, or leave alone)
-from `touchpad_off` (flipped by `touchpad_toggle`, `want_off`), pause and the keyboard lock, and `set_goal` acts only when it changes;
+from `touchpad_off` (default 0; flipped by `touchpad_toggle`, `want_off`), pause and the keyboard lock, and `set_goal` acts only when it changes;
 `step` is the one place that reads the state, waits for the modifiers and
 presses Ctrl+Win+F24. `main.c` calls `touchpad_update` at start, on
 `WM_APP_STATE_CHANGED` and after a reload, and `touchpad_stop` in

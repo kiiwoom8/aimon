@@ -37,6 +37,10 @@ Rules that past bugs keep coming back to:
   "Add or change a pet bubble item"; Kim 2026-11-30).
 - A key or setting change also updates `config.c` defaults, parsing and
   template, the help window (`tray.c`), `README.md`, and `HISTORY.md`.
+- A state a key, the tray or the web page switches gets a notice that says what is on now and which key switches it back
+  (`notice.c`, `NOTICE_*` and `T_NC_*` rows; Kim 2026-12-08: "give feedback ... so they get no confused"), and a key that
+  seems to do nothing because of a state says why. Check new ones with `mingw32-make notice-preview`. The touchpad is on by
+  default; `Alt+T` turns it off (Kim 2026-12-08).
 - Sync everything between PC and phone (Kim 2026-12-01): every setting or
   state a user can change lives in an account document (`slots`, `pet`,
   presence), merged per key, never only in one device's preferences

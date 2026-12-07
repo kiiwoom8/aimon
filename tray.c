@@ -393,11 +393,14 @@ void tray_update(void)
         return;
     }
 
-    // Say so whenever the keyboard lock changes: a locked keyboard looks broken.
+    // Say so whenever the keyboard lock changes: a locked keyboard looks broken. With notices on, notice.c says it
+    // at the bottom of the screen instead (and again at every few keys while locked).
     {
         static BOOL was_locked;
         BOOL locked = input_is_locked();
-        if (locked != was_locked) {
+        if (locked != was_locked && g_cfg.notices) {
+            was_locked = locked;
+        } else if (locked != was_locked) {
             WCHAR hk[64], text[160];
             was_locked = locked;
             format_hotkey(&g_cfg.lock_hotkey, hk, 64);
@@ -1380,7 +1383,11 @@ static void build_help_rows(void)
     if (g_cfg.touchpad_off)
         help_add_row(L"Touchpad", L"Off while Aimon runs; back on when paused, locked or quit");
     if (g_cfg.touchpad_hotkey.vk)
-        help_add_hotkey(&g_cfg.touchpad_hotkey, L"Touchpad on / off while Aimon runs (on: pointer shown)");
+        help_add_hotkey(&g_cfg.touchpad_hotkey, g_cfg.touchpad_off
+                        ? L"Touchpad on / off while Aimon runs (on: pointer shown)"
+                        : L"Touchpad off / on while Aimon runs (back on when paused, locked or quit)");
+    if (g_cfg.notices)
+        help_add_row(L"Notices", L"A card at the bottom says what a key switched and which key switches it back");
     if (g_cfg.key_center && g_cfg.center_tap_ms > 0) {
         WCHAR k[16];
         format_key(g_cfg.key_center, k, 16);
@@ -1512,6 +1519,8 @@ static void build_help_rows(void)
     _snwprintf(buf, 127, L"Esc / %s", mode);
     buf[127] = L'\0';
     help_add_row(buf, L"Leave mouse mode");
+    help_add_row(L"Menu or dropdown open",
+                 L"The move keys steer in it, then every key above works (a picks); other letters go to it");
 
     help_add_header(L"Hint mode");
     help_add_row(L"type the label", g_cfg.click_return

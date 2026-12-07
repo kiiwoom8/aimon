@@ -3,6 +3,7 @@
 //        vim_post quit                quits vim mouse (WM_APP_QUIT)
 //        vim_post notes               opens or closes the 메모 panel (WM_APP_NOTES_OPEN)
 //        vim_post web                 opens 아이몬 메뉴 as the tray does (WM_APP_WEB_CODE, wParam 1)
+//        vim_post notice <n>          shows state notice n (NOTICE_*, WM_APP_NOTICE); changes no state
 //        vim_post front <pid>         brings that process's browser window to
 //                                     the front; prints the window that was
 //        vim_post back <hwnd>         gives the front back to that window
@@ -114,6 +115,7 @@ int main(int argc, char **argv)
     else if (strcmp(argv[1], "quit") == 0) msg = WM_APP_QUIT;
     else if (strcmp(argv[1], "notes") == 0) msg = WM_APP_NOTES_OPEN;
     else if (strcmp(argv[1], "web") == 0) { msg = WM_APP_WEB_CODE; wp = 1; }
+    else if (strcmp(argv[1], "notice") == 0 && argc >= 3) { msg = WM_APP_NOTICE; wp = (WPARAM)atoi(argv[2]); }
     else {
         fprintf(stderr, "unknown message %s\n", argv[1]);
         return 2;

@@ -171,8 +171,11 @@ typedef struct {
                                // screen); default 1. 0 = Shift+CapsLock is the real CapsLock.
     int    touchpad_off;       // 1 = the precision touchpad is switched off while vim mouse
                                // runs and is not paused, and back on when paused or quit
-                               // (Ctrl+Win+F24, the Settings toggle); default 1. 0 = left alone.
+                               // (Ctrl+Win+F24, the Settings toggle); default 0 = on, and
+                               // touchpad_hotkey turns it off while vim mouse runs.
     int    indicator;          // INDICATOR_*; default INDICATOR_CURSOR
+    int    notices;            // 1 (default) = a short card says what a key switched and how to switch
+                               // it back (notice.c); 0 = none (the keyboard lock's balloon instead)
     int    hide_pointer;       // outside mouse mode the pointer is hidden (every system
                                // cursor is swapped for a blank one, session-wide, and put
                                // back on exit, pause, lock and sleep); the real mouse shows
@@ -506,6 +509,7 @@ void input_stop(void);
 HANDLE create_high_res_timer(void);     // NULL on versions of Windows without it
 void input_set_paused(BOOL paused);     // paused: every key passes through except quit/pause hotkeys
 BOOL input_is_paused(void);             // paused, or the Vim module is off ([modules] vim = 0)
+DWORD input_last_key_tick(void);         // GetTickCount of the last real key press (any thread)
 BOOL input_vim_on(void);                // the Vim module is on (any thread)
 // Keyboard lock: every key is swallowed except the lock hotkey, which unlocks.
 void input_set_locked(BOOL locked);
@@ -629,9 +633,11 @@ void slotmeta_toggle_pin(int slot);
 void slotmeta_set(int slot, BOOL pin, int uses);  // from the account (zsync.c); no sync is scheduled
 void slotmeta_reorder(const int *from);           // the shortcuts moved: slot i takes slot from[i]'s pin and count
 BOOL secretary_save_flag(const WCHAR *key, int value); // [secretary] key = 0/1 (-1 = system)
-// Writes `key = value` once into [section] of the settings file (the section is added at the
-// end when missing; older copies of the key there are dropped). UI thread.
+// Writes `key = value` once into [section] of the settings file: in place of the key's first line there (under its
+// comment), else right after the section's header (the section is added at the end when missing); older copies of
+// the key there are dropped. UI thread.
 BOOL config_save_value(const WCHAR *section, const WCHAR *key, const WCHAR *value);
+void config_migrate_touchpad(Config *c);   // main.c, once after the first load: an old file's touchpad_off = 1 -> 0
 const WCHAR *record_mode_name(int mode);   // REC_MODE_* -> "ask", "screen", "window", "aimon"
 int  record_mode_parse(const WCHAR *s);    // the same back; -1 if unknown
 // The pet window's picture for the screen recorder (secretary.c present(), UI thread):
@@ -822,6 +828,7 @@ BOOL parcel_send_path(const WCHAR *path, BOOL phone_only);   // UI thread: a fil
 #define WM_APP_ADMIN_FRONT      (WM_APP + 71) // input.c: an administrator window took the keys from mouse mode; a balloon, once a run
 #define WM_APP_WEB_CODE         (WM_APP + 73) // aimon_web.c's window: its page lost its session -> aimon_web_sign_in_again; wParam 1 (tools/vim_post web): aimon_web_open
 #define WM_APP_NOTES_OPEN       (WM_APP + 72) // tools/vim_post notes: what the bubble's 메모 does (opens or closes the panel)
+#define WM_APP_NOTICE           (WM_APP + 74) // wParam = NOTICE_*: a state notice (notice.c); any thread posts it
 enum { HO_OP_PHONES = 1, HO_OP_CLIP_KEY, HO_OP_SNAP_KEY, HO_OP_SNAP_DONE };
 void handoff_start(void);                       // tailmon_presence_start: the phone-state worker
 void handoff_stop_begin(void);                  // tailmon_presence_stop: the worker is told to stop (no wait)
@@ -1062,6 +1069,41 @@ void recorder_open_folder(void);        // Explorer at record_folder
 void recorder_shutdown(void);           // at quit: stops and saves (waits for the file)
 void recorder_remember_front(HWND front); // the tray menu opens: the window a window recording takes
 HWND recorder_front(void);              // that window, NULL if none (or it closed)
+
+// ---------------------------------------------------------------------------
+// State notices (notice.c): a short card at the bottom of the screen in front that says what a key just switched and
+// how to switch it back (Kim 2026-12-08). notice_post from any thread (the keyboard hook only posts); the rest on the
+// UI thread. A new notice replaces the one showing. Off with `notices = 0`.
+
+enum {
+    NOTICE_NONE = 0,
+    NOTICE_MOUSE_ON,        // CapsLock tap: mouse mode on
+    NOTICE_MOUSE_OFF,       // CapsLock tap, i or Esc: off
+    NOTICE_MOUSE_TYPED,     // a typing key mouse mode has no use for ended it and typed
+    NOTICE_MOUSE_MENU,      // a key went to the open menu and ended it
+    NOTICE_MOUSE_ADMIN,     // a window running as administrator came in front
+    NOTICE_DRAG_ON,         // v: the left button held
+    NOTICE_DRAG_OFF,        // that hold released
+    NOTICE_PAUSED,          // Vim paused (hotkey, tray, menu)
+    NOTICE_RESUMED,
+    NOTICE_PAUSED_KEY,      // a Vim key pressed while paused (it went to the app)
+    NOTICE_LOCKED,          // the keyboard lock on
+    NOTICE_UNLOCKED,
+    NOTICE_LOCKED_KEY,      // a key pressed while locked
+    NOTICE_TOUCHPAD_ON,     // touchpad_hotkey
+    NOTICE_TOUCHPAD_OFF,
+    NOTICE_TOUCHPAD_NONE,   // no precision touchpad state to switch (none, or Windows before 11 24H2)
+    NOTICE_TOUCHPAD_FAIL,   // the switch did not take
+    NOTICE_TOUCHPAD_TOUCHED,// the touchpad is off by us and was touched
+    NOTICE_CAPS_SHIFT,      // Shift+CapsLock with capslock_off: no caps lock
+    NOTICE_VIM_ON,          // the Vim module switched (web page, menu)
+    NOTICE_VIM_OFF,
+    NOTICE__COUNT
+};
+void notice_post(int id);               // any thread: posts WM_APP_NOTICE (nothing with notices = 0)
+void notice_show(int id);               // UI thread: WM_APP_NOTICE
+void notice_state_changed(void);        // UI thread, WM_APP_STATE_CHANGED: pause, lock and the Vim module
+void notice_shutdown(void);             // at quit
 
 // ---------------------------------------------------------------------------
 // Touchpad (touchpad.c). Main/UI thread.

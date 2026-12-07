@@ -74,7 +74,26 @@ is read-only), and reloads that file as soon as you save it.
 | `Ctrl+Alt+Q` | Quit |
 | `Ctrl+Alt+L` | Lock the keyboard: every key is ignored until `Ctrl+Alt+L` is pressed again (the 키보드 잠금 [module](#modules): works while Vim is off or paused) |
 | `Alt+p p` | Pause / resume vim mouse (two quick taps): while paused every key passes through, except this and `Ctrl+Alt+Q` |
-| `Alt+t` | Touchpad on while vim mouse runs; again for off (`touchpad_hotkey`) |
+| `Alt+t` | Touchpad off while vim mouse runs; again for on (`touchpad_hotkey`); a notice says which |
+
+**A notice says what a key just switched** (`notices`, default 1). Turning mouse
+mode on or off, holding the left button with `v`, pausing or resuming, locking or
+unlocking the keyboard, switching the touchpad and switching the Vim module (keys,
+the tray, the private PC settings or the web page) each show a short card at the
+bottom of the screen in front, above Windows' own touchpad and volume flyouts: what
+is on or off now and which key switches it back, with the hotkeys as you set them
+("터치패드 꺼짐 · [Alt+T] 다시 누르면 켜져요"). When mouse mode ends by itself, the card
+says why (you typed, the key went to an open menu, a window running as administrator
+came in front). It also says why a key seemed to do nothing: a key pressed while the
+keyboard is locked (every 2.5 s at most), one of Vim's keys while it is paused
+(CapsLock, `Alt+j`, `Alt+f` ...: they reach the app, every 4 s at most), `Shift+CapsLock`
+(where capitals are), an `Alt+t` on a PC whose touchpad cannot be switched, a touchpad
+switch Windows did not take, and a swipe on a touchpad `Alt+t` has turned off (if
+Windows reports touches of a switched-off touchpad; not while typing, every 15 s at
+most). The card never takes the focus or a click, shows in screenshots and recordings
+like any window, and a newer one replaces it at once. The first three mouse-mode cards of a run also
+name the move and click keys. `notices = 0` turns them off (the keyboard lock's
+balloon comes back then).
 
 CapsLock no longer changes the CapsLock state, so no more accidental
 UPPERCASE text. While vim mouse runs the CapsLock state is kept off
@@ -106,19 +125,22 @@ the pointer still goes there), vim mouse puts it straight back where the
 mouse left it. Apps that read touch themselves, such as Chrome, still get
 the tap; touches lower on the screen work as before.
 
-**The touchpad is off while vim mouse runs** (`touchpad_off`, default 1), so
-a palm on it cannot move the pointer or click while you type. Pausing vim
-mouse (`Alt+p p` or the private PC settings), locking the keyboard (`Ctrl+Alt+L`) or
-quitting it turns the touchpad back on, and resuming or unlocking turns it
-off again. `Alt+t` turns it on while vim mouse runs, and pressed again off
-(`touchpad_hotkey`); that lasts until vim mouse quits or `touchpad_off`
-changes. While `Alt+t` has it on, the pointer shows the whole time
-(`hide_pointer` waits until it is off again). It is the same switch as the Touchpad
+**The touchpad stays on; `Alt+t` turns it off while vim mouse runs** (`touchpad_hotkey`),
+so a palm on it cannot move the pointer or click while you type, and pressed again
+turns it back on; a notice says which. That lasts until vim mouse quits or
+`touchpad_off` changes. Pausing vim mouse (`Alt+p p` or the private PC settings),
+locking the keyboard (`Ctrl+Alt+L`) or quitting it turns a touchpad `Alt+t` turned off
+back on, and resuming or unlocking turns it off again. `touchpad_off = 1` (the
+default before 2026-12-08; files from then were moved to 0 once) keeps it off the
+whole time vim mouse runs instead, and `Alt+t` then turns it on. While `Alt+t` has
+turned it on, the pointer shows the whole time (`hide_pointer` waits until it is off
+again). It is the same switch as the Touchpad
 toggle in Windows Settings (and a laptop's touchpad key, Ctrl+Win+F24): vim
 mouse presses that shortcut once no modifier key is held, so after pausing
 with `Alt+p p` the touchpad comes back when you let go of Alt. It needs a
-precision touchpad and Windows 11 24H2 or later. `touchpad_off = 0` leaves
-the touchpad alone (and turns it back on if vim mouse had turned it off).
+precision touchpad and Windows 11 24H2 or later (elsewhere `Alt+t` says so in a
+notice). `touchpad_off = 0` leaves the touchpad alone until `Alt+t` (and turns it
+back on if vim mouse had turned it off).
 Waking from sleep can bring the touchpad back working although Windows still
 shows it as off, so two seconds after a wake (or after unlocking, if the lock
 screen came up) vim mouse switches it on and off again; you may see the
@@ -248,7 +270,7 @@ picked with the hints, and a field the hints clicked into keeps the focus
 pause, lock and quit hotkeys leave nothing. `alt_unfocus = 0` turns it off.
 
 While the keyboard is locked (for cleaning it, or with a cat around; the 키보드 잠금 module, on by default) the tray
-icon turns grey and a balloon says how to unlock; the private PC settings’ **Lock
+icon turns grey and a notice says how to unlock, again at a key pressed while locked (a balloon with `notices = 0`); the private PC settings’ **Lock
 keyboard** item also unlocks it with the mouse. Windows still handles
 `Ctrl+Alt+Del` itself, and the mouse keeps working, the touchpad too: with
 `touchpad_off` it comes back on once you let go of `Ctrl+Alt`, and goes off
@@ -276,10 +298,17 @@ full). `alt_scroll_auto = 0` always scrolls what is under the pointer.
 ### Mouse mode
 
 While mouse mode is on, a small `MOUSE` pill follows the cursor (`DRAG` while
-the left button is held). A typing key the table below does not use ends mouse
+the left button is held; in Korean 마우스 / 드래그, in Japanese マウス / ドラッグ). A typing key the table below does not use ends mouse
 mode and types, so you can just start typing. With a menu open (after `s`, say),
 every typing key goes to the menu and ends mouse mode: `v` picks "Save image as"
 there instead of starting a drag; `Esc` closes the menu and mouse mode stays.
+The move keys (`h j k l`) always steer, menu or not: one of them in an open menu or
+dropdown (a `<select>` box's list, a model picker), or mouse mode turned on while one
+is open, makes it a menu you steer in, and there every key of the table works (`a`
+picks the entry under the pointer, `u` / `d` scroll a long list) until a click; keys
+the table does not use still go to it. So after `s`, `v` still picks "Save image as",
+while `j` moves into the menu and then `a` clicks (Chrome's `k` accelerator, "Save
+link as", is a move key now).
 Keys pressed while CapsLock is held never type. Enter, Tab, Backspace, Delete,
 arrows, Home/End/PgUp/PgDn and F-keys pass through, and any key with Ctrl, Alt
 or Win passes through (so Ctrl+C still works). Shift is not a pass-through
@@ -963,12 +992,14 @@ ones:
 - `sticky_keys_off` (1 = Windows' Sticky Keys and their shortcut, Shift
   pressed five times, are turned off when vim mouse starts and saved that way
   in your profile, default; 0 = left as Windows has them)
-- `touchpad_off` (1 = the touchpad is off while vim mouse runs and back on
-  while paused, while the keyboard is locked or after quitting, default;
-  0 = left alone)
-- `touchpad_hotkey` (default `Alt+T`: the touchpad on while vim mouse runs,
-  pressed again off; with `touchpad_off = 0` it turns it off instead;
+- `touchpad_off` (0 = the touchpad stays on until `touchpad_hotkey`, default;
+  1 = it is off while vim mouse runs and back on while paused, while the keyboard
+  is locked or after quitting)
+- `touchpad_hotkey` (default `Alt+T`: the touchpad off while vim mouse runs,
+  pressed again on; with `touchpad_off = 1` it turns it on instead;
   `none` = no hotkey)
+- `notices` (1 = a short card at the bottom of the screen says what a key switched
+  and which key switches it back, default; 0 = none)
 - `speed`, `max_speed`, `accel_time`, `accel_curve`, `slow_speed` (movement,
   in screen pixels per second; Windows' pointer speed and "Enhance pointer
   precision" settings do not change it)
@@ -1396,8 +1427,9 @@ user's store.
   `hide_pointer = 0`. If it stays blank after vim mouse was killed or
   crashed, start vim mouse again (it puts the cursors back when it quits)
   or sign out and in.
-- **The touchpad does not work.** vim mouse turns it off while it runs
-  (`touchpad_off`). Press `Alt+t`, pause vim mouse (`Alt+p p`), lock the keyboard
+- **The touchpad does not work.** `Alt+t` turned it off (a notice said so, and a
+  swipe on it says so again), or `touchpad_off = 1` keeps it off while vim mouse
+  runs. Press `Alt+t`, pause vim mouse (`Alt+p p`), lock the keyboard
   (`Ctrl+Alt+L`), quit it, or set
   `touchpad_off = 0`. If vim mouse was killed or crashed, its guard switches
   the touchpad back on. If Windows shut down while it was off, it stays off

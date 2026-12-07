@@ -4,7 +4,7 @@ WINDRES ?= windres
 CFLAGS = -Wall -Wextra -O2 -std=gnu11 $(EXTRA_CFLAGS)
 LDFLAGS = -mwindows -lgdi32 -luser32 -lshell32 -ladvapi32 -lwtsapi32 -lwinmm -lole32 -loleaut32 -luuid -lcomdlg32 -lwininet -lgdiplus
 SRCS = main.c config.c input.c hint.c tray.c uia.c snippet.c update.c shutdown.c touchpad.c zoom.c secretary.c secretary_motion.c tailmon_core.c zsync.c tailmon_presence.c aimon_net.c aimon_pair.c recorder.c aimon_packs.c aimon_widget.c aimon_report.c aimon_parcel.c aimon_handoff.c aimon_snap.c aimon_text.c aimon_notes.c
-SRCS += aimon_aware.c aimon_web.c
+SRCS += aimon_aware.c aimon_web.c notice.c
 OBJS = $(SRCS:.c=.o)
 RESOBJ = vim.res.o
 TAILMON_ASSETS = assets/species/nyamo/pack/nyamo.vtm assets/species/nyamo/pack/nyamo.clips assets/effects/teleport/teleport.png assets/effects/evolve/evolve.png assets/webview2/WebView2Loader.dll
@@ -156,6 +156,14 @@ bubble-preview: tools/bubble_preview.exe
 
 tools/bubble_preview.exe: tools/bubble_preview.c secretary.c $(BUBBLE_PREVIEW_OBJS) common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/bubble_preview.c $(BUBBLE_PREVIEW_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
+
+# Every state notice (notice.c) as PNGs over a light and a dark page, three languages, 100 % and 150 %; fails when a
+# card cuts its words short: tools/notice_preview.exe <folder>
+NOTICE_PREVIEW_OBJS = $(filter-out main.o notice.o,$(OBJS))
+notice-preview: tools/notice_preview.exe
+
+tools/notice_preview.exe: tools/notice_preview.c notice.c $(NOTICE_PREVIEW_OBJS) common.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/notice_preview.c $(NOTICE_PREVIEW_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
 
 # The 메모 panel (aimon_notes.c) in its states as PNGs, drawn by the real window: tools/notes_preview.exe <folder> [ko|en|ja]
 NOTES_PREVIEW_OBJS = $(filter-out main.o aimon_notes.o,$(OBJS))

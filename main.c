@@ -1336,6 +1336,10 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
             secretary_dismiss();
         tray_update();
         touchpad_update();
+        notice_state_changed();
+        return 0;
+    case WM_APP_NOTICE:
+        notice_show((int)wp);
         return 0;
     case WM_APP_TOUCHPAD_WAKE:
         touchpad_wake();
@@ -1498,6 +1502,7 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
         QUIT_STEP(L"UI Automation", uia_stop());
         // After input_stop: the wait for the quit hotkey's keys blocks no hook.
         QUIT_STEP(L"touchpad", touchpad_stop());
+        QUIT_STEP(L"notices", notice_shutdown());
         QUIT_STEP(L"tray", tray_shutdown());
         run_record_clear();
         g_quit_step = L"message loop end";
@@ -1596,6 +1601,8 @@ int main(void)
 
     if (!config_load(&g_cfg, &created))
         app_log(L"config: initial load failed");
+    else
+        config_migrate_touchpad(&g_cfg);   // the touchpad's new default reaches a file written with the old one
     app_log(L"config: settings file %s", config_path());
     app_log(L"uiaccess: %s", app_has_uiaccess()
                 ? L"on (the overlay may be drawn above the Start menu, "
@@ -1675,6 +1682,7 @@ int main(void)
     start_watch_thread();
     shutdown_init();
     touchpad_update();
+    notice_state_changed();   // the states at start: later changes are noticed, these are not
 
     if (created) {
         WCHAR hint[64], mode[64], text[512];

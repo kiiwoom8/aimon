@@ -1,15 +1,17 @@
-// touchpad.c - the touchpad is off while vim mouse is active (touchpad_off).
+// touchpad.c - the touchpad off while vim mouse is active, by touchpad_off or touchpad_hotkey.
 //
-// Main/UI thread only. While vim mouse runs and is not paused the precision
-// touchpad is switched off; pausing, locking the keyboard (lock_hotkey),
-// quitting or turning touchpad_off to 0 switches it back on, and resuming
-// or unlocking switches it off again. touchpad_hotkey (Alt+T) flips it for
-// the session (touchpad_toggle, s_flip): on while vim mouse runs, and off
-// again at the next press; with touchpad_off = 0 it turns it off instead.
-// A reload that changes touchpad_off drops the flip, so the setting wins.
+// Main/UI thread only. touchpad_off = 0 (the default since 2026-12-08: Kim, "set trackpad on as default for vim
+// unlike the current") leaves the touchpad on; touchpad_hotkey (Alt+T) turns it off while vim mouse runs and, pressed
+// again, on (touchpad_toggle, s_flip). With touchpad_off = 1 the precision touchpad is switched off while vim mouse
+// runs and is not paused, and the hotkey turns it on instead. Whichever way it is off, pausing, locking the keyboard
+// (lock_hotkey), quitting or a reload that changes touchpad_off switches it back on, and resuming or unlocking
+// switches it off again. A reload that changes touchpad_off drops the flip, so the setting wins. Every press says
+// what it did in a notice (notice.c), and a switch that cannot happen or did not take says so too.
 // While the hotkey has it on, the pointer shows too (hide_pointer waits:
 // touchpad_shows_pointer), and once it reads on a zero mouse move clears
 // Windows' own hiding of the pointer after touch or pen (CURSOR_SUPPRESSED).
+// While the hotkey has it off, touching it brings a notice that names the hotkey (the touchpad's raw reports, if
+// Windows still sends them for a switched-off touchpad; nothing otherwise).
 //
 // Reading the state: SystemParametersInfo(SPI_GETTOUCHPADPARAMETERS)
 // (Windows 11 24H2 and later). Writing it: SPI_SETTOUCHPADPARAMETERS changes
@@ -89,6 +91,18 @@ static int      s_cfg_off = -1;      // touchpad_off when s_flip was last checke
 static volatile LONG s_ptr_shown = 0; // the hotkey has the touchpad on: the pointer shows
 static BOOL     s_gave_up = FALSE;   // the last try ended with the touchpad still wrong
 static DWORD    s_gave_up_tick = 0;
+static BOOL     s_hotkey_on = FALSE; // the last hotkey press turned it on: the pointer shows (s_ptr_shown)
+static BOOL     s_notice_watch = FALSE; // a hotkey switch under way: a give-up says so in a notice
+static HWND     s_raw_wnd = NULL;    // receives the touchpad's raw reports while the hotkey has it off
+static BOOL     s_raw_on = FALSE;
+static DWORD    s_touch_first, s_touch_last, s_touch_told;
+static int      s_touch_reports;
+
+#define TOUCH_GAP_MS     300    // reports further apart start a new touch
+#define TOUCH_MIN_MS     350    // a touch this long (a swipe, not a brush) ...
+#define TOUCH_MIN_REPORTS 20    // ... with this many reports counts
+#define TOUCH_TYPING_MS  1500   // not within this long of a key: a palm while typing is not a try
+#define TOUCH_TELL_MS    15000  // at most one such notice this often
 
 // -1 = unknown (no precision touchpad, or Windows before 11 24H2), 0 = off, 1 = on.
 static int tp_state(void)
@@ -165,15 +179,18 @@ static void stop_timer(void)
 }
 
 static void restart(int goal);
+static void raw_follow(void);
 
 // s_ours, and the run record's line for the guard process (main.c): if Aimon is ended while the touchpad is off by
-// us, the guard turns it back on, as quitting would.
+// us, the guard turns it back on, as quitting would. The touch watch follows it: s_ours turns true only once the
+// switch has taken, after touchpad_update has returned.
 static void ours_set(BOOL ours)
 {
     if (s_ours == ours)
         return;
     s_ours = ours;
     app_run_note_touchpad(ours);
+    raw_follow();
 }
 
 // One step towards s_goal. Returns FALSE once there is nothing more to do.
@@ -193,6 +210,7 @@ static BOOL step(void)
     }
     if (state == want) {
         ours_set(s_goal == GOAL_OFF);
+        s_notice_watch = FALSE;
         if (g_cfg.log && s_presses > 0)
             app_log(L"touchpad: %s", want ? L"on" : L"off");
         if (want && InterlockedCompareExchange(&s_ptr_shown, 0, 0))
@@ -216,6 +234,10 @@ static BOOL step(void)
                 want ? L"on" : L"off");
         s_gave_up = TRUE;
         s_gave_up_tick = now;
+        if (s_notice_watch) {
+            s_notice_watch = FALSE;
+            notice_show(NOTICE_TOUCHPAD_FAIL);
+        }
         return FALSE;
     }
     if (modifiers_down()) {
@@ -224,6 +246,10 @@ static BOOL step(void)
                     want ? L"on" : L"off");
             s_gave_up = TRUE;
             s_gave_up_tick = now;
+            if (s_notice_watch) {
+                s_notice_watch = FALSE;
+                notice_show(NOTICE_TOUCHPAD_FAIL);
+            }
             return FALSE;
         }
         return TRUE;
@@ -305,11 +331,74 @@ static BOOL want_off(void)
     int off = g_cfg.touchpad_off ? 1 : 0;
 
     if (s_cfg_off != off) {
-        if (s_cfg_off >= 0)
+        if (s_cfg_off >= 0) {
             s_flip = FALSE;  // the setting changed on a reload: it wins
+            s_hotkey_on = FALSE;
+        }
         s_cfg_off = off;
     }
     return off != (s_flip ? 1 : 0);
+}
+
+// ---------------------------------------------------------------------------
+// A touch while the hotkey has the touchpad off: a notice names the hotkey, so a touchpad that does nothing is never
+// a mystery. Only for the hotkey's off (touchpad_off = 1 is a choice for good, and a palm on it is why). Raw input of
+// the touchpad (HID digitizer page 0x0D, usage 0x05), registered only while it is off that way.
+
+static LRESULT CALLBACK raw_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_INPUT) {
+        DWORD now = GetTickCount();
+        if (s_touch_reports == 0 || now - s_touch_last > TOUCH_GAP_MS) {
+            s_touch_first = now;
+            s_touch_reports = 0;
+        }
+        s_touch_last = now;
+        s_touch_reports++;
+        if (s_raw_on && s_ours && s_goal == GOAL_OFF && !s_busy && s_flip && !g_cfg.touchpad_off &&
+            s_touch_reports >= TOUCH_MIN_REPORTS && now - s_touch_first >= TOUCH_MIN_MS &&
+            now - input_last_key_tick() >= TOUCH_TYPING_MS &&
+            (s_touch_told == 0 || now - s_touch_told >= TOUCH_TELL_MS)) {
+            s_touch_told = now ? now : 1;
+            app_log(L"touchpad: touched while the hotkey has it off; a notice names the hotkey");
+            notice_show(NOTICE_TOUCHPAD_TOUCHED);
+        }
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+static void raw_follow(void)
+{
+    BOOL want = s_ours && s_goal == GOAL_OFF && s_flip && !g_cfg.touchpad_off && g_cfg.notices &&
+                g_cfg.touchpad_hotkey.vk != 0;
+    RAWINPUTDEVICE dev;
+
+    if (want == s_raw_on)
+        return;
+    if (want && !s_raw_wnd) {
+        WNDCLASSW cls;
+        ZeroMemory(&cls, sizeof(cls));
+        cls.lpfnWndProc = raw_proc;
+        cls.hInstance = g_hinst;
+        cls.lpszClassName = L"AimonTouchpadWatch";
+        RegisterClassW(&cls);
+        s_raw_wnd = CreateWindowExW(0, cls.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, g_hinst, NULL);
+        if (!s_raw_wnd)
+            return;
+    }
+    if (!s_raw_wnd)
+        return;
+    ZeroMemory(&dev, sizeof(dev));
+    dev.usUsagePage = 0x0D;
+    dev.usUsage = 0x05;
+    dev.dwFlags = want ? RIDEV_INPUTSINK : RIDEV_REMOVE;
+    dev.hwndTarget = want ? s_raw_wnd : NULL;
+    if (RegisterRawInputDevices(&dev, 1, sizeof(dev))) {
+        s_raw_on = want;
+        s_touch_reports = 0;
+    } else if (g_cfg.log) {
+        app_log(L"touchpad: raw input %s failed (%lu)", want ? L"on" : L"off", GetLastError());
+    }
 }
 
 void touchpad_update(void)
@@ -324,13 +413,14 @@ void touchpad_update(void)
     else
         goal = (s_ours || (s_busy && s_goal == GOAL_OFF)) ? GOAL_ON : GOAL_NONE;
     // After want_off, so a reload that dropped the flip hides it again.
-    shown = (g_cfg.touchpad_off && s_flip) ? 1 : 0;
+    shown = (s_hotkey_on && !want_off()) ? 1 : 0;
     if (InterlockedExchange(&s_ptr_shown, shown) != shown)
         input_pointer_refresh();
     // The input thread posts a state change when the foreground leaves the administrator window, so this runs again then.
     if (input_admin_front())
         return;
     set_goal(goal);
+    raw_follow();
 }
 
 BOOL touchpad_shows_pointer(void)
@@ -342,12 +432,25 @@ BOOL touchpad_shows_pointer(void)
 // waits in step for the hotkey's Alt to come up.
 void touchpad_toggle(void)
 {
+    BOOL off;
+
     if (input_is_paused() || input_is_locked())
         return;
     want_off();
+    // Nothing to switch (no precision touchpad, Windows before 11 24H2): say so rather than flip a state nobody sees.
+    if (tp_state() < 0) {
+        app_log(L"touchpad: the hotkey has no touchpad state to switch");
+        notice_show(NOTICE_TOUCHPAD_NONE);
+        return;
+    }
     s_flip = !s_flip;
+    off = want_off();
+    s_hotkey_on = !off;
+    s_notice_watch = TRUE;
     if (g_cfg.log)
-        app_log(L"touchpad: %s by the hotkey", want_off() ? L"off" : L"on");
+        app_log(L"touchpad: %s by the hotkey", off ? L"off" : L"on");
+    // The goal at once (the switch itself waits for Alt to come up); a switch that does not take says so later.
+    notice_show(off ? NOTICE_TOUCHPAD_OFF : NOTICE_TOUCHPAD_ON);
     touchpad_update();
 }
 
@@ -410,8 +513,22 @@ void touchpad_stop(void)
         s_wake_timer = 0;
     }
     s_resync = FALSE;
+    s_notice_watch = FALSE;
     InterlockedExchange(&s_ptr_shown, 0);
     stop_timer();
+    if (s_raw_wnd) {
+        if (s_raw_on) {
+            RAWINPUTDEVICE dev;
+            ZeroMemory(&dev, sizeof(dev));
+            dev.usUsagePage = 0x0D;
+            dev.usUsage = 0x05;
+            dev.dwFlags = RIDEV_REMOVE;
+            RegisterRawInputDevices(&dev, 1, sizeof(dev));
+            s_raw_on = FALSE;
+        }
+        DestroyWindow(s_raw_wnd);
+        s_raw_wnd = NULL;
+    }
     if (!was_off)
         return;
     // Quitting: the quit hotkey's Ctrl+Alt may still be down. The input

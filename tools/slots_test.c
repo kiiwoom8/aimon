@@ -224,6 +224,31 @@ static void test_copy(void)
     free(s);
 }
 
+// config_save_value: a key's line keeps its place under its comment (the touchpad's new default rewrites an old
+// file this way), a duplicate goes, a commented-out copy stays, a missing key goes right after its section's header.
+static void test_save_value(void)
+{
+    WCHAR *ini = (WCHAR *)config_path(), *t;
+
+    put_file(ini, L"[general]\r\n; 1 = off\r\ntouchpad_off = 1\r\n; touchpad_off = 1\r\nlog = 0\r\n"
+                  L"touchpad_off = 1\r\n[modules]\r\nvim = 1\r\n");
+    CHECK(config_save_value(L"general", L"touchpad_off", L"0"));
+    t = get_file(ini);
+    CHECK(t && wcscmp(t, L"[general]\r\n; 1 = off\r\ntouchpad_off = 0\r\n; touchpad_off = 1\r\nlog = 0\r\n"
+                         L"[modules]\r\nvim = 1\r\n") == 0);
+    free(t);
+    CHECK(config_save_value(L"modules", L"lock", L"0"));
+    t = get_file(ini);
+    CHECK(t && wcscmp(t, L"[general]\r\n; 1 = off\r\ntouchpad_off = 0\r\n; touchpad_off = 1\r\nlog = 0\r\n"
+                         L"[modules]\r\nlock = 0\r\nvim = 1\r\n") == 0);
+    free(t);
+    CHECK(config_save_value(L"hints", L"hint_mode", L"grid"));
+    t = get_file(ini);
+    CHECK(t && wcsstr(t, L"vim = 1\r\n\r\n[hints]\r\nhint_mode = grid\r\n") != NULL);
+    free(t);
+    DeleteFileW(ini);
+}
+
 int main(void)
 {
     config_set_defaults(&g_cfg);
@@ -231,6 +256,7 @@ int main(void)
     test_keys();
     test_save();
     test_copy();
+    test_save_value();
     wprintf(L"\n%d checks, %d failed\n", g_checks, g_fails);
     return g_fails != 0;
 }

@@ -596,8 +596,9 @@ void config_set_defaults(Config *c)
     c->mouse_mode_key = VK_CAPITAL;
     c->capslock_off = 1;
     c->sticky_keys_off = 1;
-    c->touchpad_off = 1;
+    c->touchpad_off = 0;   // on (Kim 2026-12-08: "set trackpad on as default"); Alt+T turns it off
     c->indicator = INDICATOR_CURSOR;
+    c->notices = 1;
     c->hide_pointer = 2000;
     c->touch_top = 80;
     c->log = 0;
@@ -1196,6 +1197,8 @@ static void process_general(Config *c, int line, const WCHAR *key,
         apply_bool(&c->sticky_keys_off, line, key, val);
     else if (_wcsicmp(key, L"touchpad_off") == 0)
         apply_bool(&c->touchpad_off, line, key, val);
+    else if (_wcsicmp(key, L"notices") == 0)
+        apply_bool(&c->notices, line, key, val);
     else if (_wcsicmp(key, L"hide_pointer") == 0)
         apply_int_range(&c->hide_pointer, line, key, val, 0, 60000);
     else if (_wcsicmp(key, L"touch_top") == 0)
@@ -1973,15 +1976,20 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"; 1 = turn off Windows' Sticky Keys and its shortcut (Shift five times)\r\n");
     appendf(buf, cch, L"; at start, saved in your profile. 0 = leave them as Windows has them.\r\n");
     appendf(buf, cch, L"sticky_keys_off = %d\r\n", d.sticky_keys_off ? 1 : 0);
-    appendf(buf, cch, L"; 1 = the touchpad is off while vim mouse runs, and back on while\r\n");
+    appendf(buf, cch, L"; 0 = the touchpad stays on (the default; touchpad_hotkey turns it off while\r\n");
+    appendf(buf, cch, L"; vim mouse runs). 1 = it is off while vim mouse runs, and back on while\r\n");
     appendf(buf, cch, L"; paused, while the keyboard is locked and after quitting (a precision\r\n");
-    appendf(buf, cch, L"; touchpad, Windows 11 24H2 or later). 0 = vim mouse leaves it alone.\r\n");
+    appendf(buf, cch, L"; touchpad, Windows 11 24H2 or later).\r\n");
     appendf(buf, cch, L"touchpad_off = %d\r\n", d.touchpad_off ? 1 : 0);
-    appendf(buf, cch, L"; Hotkey that turns the touchpad on while vim mouse runs and, pressed\r\n");
-    appendf(buf, cch, L"; again, off (it flips touchpad_off until vim mouse quits or the setting\r\n");
-    appendf(buf, cch, L"; changes). none = disabled.\r\n");
+    appendf(buf, cch, L"; Hotkey that turns the touchpad off while vim mouse runs and, pressed\r\n");
+    appendf(buf, cch, L"; again, on (it flips touchpad_off until vim mouse quits or the setting\r\n");
+    appendf(buf, cch, L"; changes). A notice says which. none = disabled.\r\n");
     format_hotkey(&d.touchpad_hotkey, key, (int)(sizeof(key) / sizeof(key[0])));
     appendf(buf, cch, L"touchpad_hotkey = %ls\r\n", key);
+    appendf(buf, cch, L"; 1 = a short card at the bottom of the screen says what a key just switched\r\n");
+    appendf(buf, cch, L"; (mouse mode, drag, pause, keyboard lock, touchpad, the Vim module) and\r\n");
+    appendf(buf, cch, L"; which key switches it back. 0 = no cards.\r\n");
+    appendf(buf, cch, L"notices = %d\r\n", d.notices ? 1 : 0);
     appendf(buf, cch, L"; Where the MOUSE/DRAG indicator is shown: cursor, corner or off.\r\n");
     switch (d.indicator) {
     case INDICATOR_CORNER:
@@ -3067,15 +3075,27 @@ BOOL secretary_save_setting(int slot, const SecretaryShortcut *entry, int roam)
                      : save_secretary_line(L"roam", roam ? L"1" : L"0");
 }
 
+// The key's line keeps its place, under its comment; a key the section lacks goes right after the section's header.
 BOOL config_save_value(const WCHAR *section, const WCHAR *key, const WCHAR *value)
 {
     const WCHAR *path = config_path(), *p;
     WCHAR *text = NULL;
     WBuf out = {0};
-    BOOL in_section = FALSE, seen = FALSE, ok;
+    BOOL in_section = FALSE, seen = FALSE, exists = FALSE, ok;
 
     if (!section || !key || !value || !key[0]) return FALSE;
     if (read_text_file(path, &text, FALSE) != READ_OK) return FALSE;
+    for (p = text; *p && !exists;) {
+        const WCHAR *end = p;
+        while (*end && *end != L'\r' && *end != L'\n') ++end;
+        if (is_section_header(p, (size_t)(end - p)))
+            in_section = is_named_section(p, (size_t)(end - p), section);
+        else if (in_section && !is_comment_or_blank(p, (size_t)(end - p)) && assignment_is(p, end, key))
+            exists = TRUE;
+        while (*end == L'\r' || *end == L'\n') ++end;
+        p = end;
+    }
+    in_section = FALSE;
     for (p = text; *p;) {
         const WCHAR *end = p, *next;
         while (*end && *end != L'\r' && *end != L'\n') ++end;
@@ -3085,7 +3105,7 @@ BOOL config_save_value(const WCHAR *section, const WCHAR *key, const WCHAR *valu
         if (is_section_header(p, (size_t)(end - p))) {
             in_section = is_named_section(p, (size_t)(end - p), section);
             wbuf_add(&out, p, (size_t)(next - p));
-            if (in_section && !seen) {
+            if (in_section && !seen && !exists) {
                 if (end == next) wbuf_str(&out, L"\r\n");
                 wbuf_str(&out, key);
                 wbuf_str(&out, L" = ");
@@ -3093,8 +3113,14 @@ BOOL config_save_value(const WCHAR *section, const WCHAR *key, const WCHAR *valu
                 wbuf_str(&out, L"\r\n");
                 seen = TRUE;
             }
-        } else if (!in_section || !assignment_is(p, end, key)) {
+        } else if (!in_section || is_comment_or_blank(p, (size_t)(end - p)) || !assignment_is(p, end, key)) {
             wbuf_add(&out, p, (size_t)(next - p));
+        } else if (!seen) {   // the first assignment of the key: rewritten where it stands; later ones dropped
+            wbuf_str(&out, key);
+            wbuf_str(&out, L" = ");
+            wbuf_str(&out, value);
+            wbuf_str(&out, L"\r\n");
+            seen = TRUE;
         }
         p = next;
     }
@@ -3228,6 +3254,36 @@ static void check_grid_key(const Config *c)
     if (*p)
         warn_add(0, L"key_grid \"%lc\" is also a label character: it switches "
                  L"the view, so that label cannot be typed", ch);
+}
+
+// Settings files are written whole from the template, so every one made before 2026-12-08 says touchpad_off = 1, the
+// old default. The new default (on; Kim 2026-12-08: "set trackpad on as default for vim unlike the current") reaches
+// them once (main.c, after the first load; never the tests, which load files of their own): a 1 becomes 0, and
+// HKCU\Software\vim mouse TouchpadOnDefault = 1 marks it done, so a 1 the user writes later stays.
+#define MIGRATE_KEY L"Software\\vim mouse"
+void config_migrate_touchpad(Config *c)
+{
+    HKEY k;
+    DWORD done = 0, size = sizeof(done), type = 0, one = 1;
+
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, MIGRATE_KEY, 0, KEY_READ, &k) == ERROR_SUCCESS) {
+        if (RegQueryValueExW(k, L"TouchpadOnDefault", NULL, &type, (BYTE *)&done, &size) != ERROR_SUCCESS ||
+            type != REG_DWORD)
+            done = 0;
+        RegCloseKey(k);
+    }
+    if (done)
+        return;
+    if (c->touchpad_off) {
+        if (!config_save_value(L"general", L"touchpad_off", L"0"))
+            return;   // tried again at the next load
+        c->touchpad_off = 0;
+        app_log(L"config: touchpad_off 1 -> 0 (the touchpad is on by default now)");
+    }
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, MIGRATE_KEY, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL) == ERROR_SUCCESS) {
+        RegSetValueExW(k, L"TouchpadOnDefault", 0, REG_DWORD, (const BYTE *)&one, sizeof(one));
+        RegCloseKey(k);
+    }
 }
 
 BOOL config_load(Config *c, BOOL *created)
