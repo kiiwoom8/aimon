@@ -709,8 +709,8 @@ text field too. Each tap is Shift alone, and the second comes within 0.4 s, so
 typing capitals never triggers it. Set
 `shift_tap = 0` to turn this off. Drag the picture with the mouse or with mouse mode's left button (`a`
 held down, or `v` to grab and release). The grabbed pose keeps the character
-at its idle size. Click hints (`Alt+F` by default) also
-label the picture. Use `1`–`9` for the first nine shortcuts. The bubble has the web page's look and follows Windows'
+at its idle size. Click hints (`Alt+F` by default) leave her and the summon orb unlabelled (Shift twice calls her).
+Use `1`–`9` for the first nine shortcuts. The bubble has the web page's look and follows Windows'
 app colour mode (light or dark): a card with a curved tail pointing at her, a letter avatar per shortcut (the web
 editor's colours), a keycap with the number of keys 1–9, and it pops out of the tail and shrinks back into it. The
 item under the mouse lights up; a press shows until the release and opens the item only when released over it. The
@@ -891,7 +891,7 @@ seconds.
 **Summon widget** (2026-12-03): while she is not on this device (another device holds her, she is parked, or nobody
 does), a small orb stays on the screen's side edge: a dark glass circle with a violet-to-teal ring and the active
 Aimon's own standing picture. Hover it on the PC and **이 PC로 소환** slides out (on the phone **이 폰으로 소환** shows for
-a moment when it appears); press it and she teleports over, and the orb fades out as she arrives. Vim's click hints label it too, like her: type its label to summon her (a right-click label opens the menu). A long press (half a
+a moment when it appears); press it and she teleports over, and the orb fades out as she arrives. A long press (half a
 second, or a right-click on the PC) opens the tray's menu instead: 이 PC로 / 이 폰으로 소환, 아이몬 메뉴 열기 and 종료 (on the
 phone 아이몬 종료 turns the pet off). Drag it to move it;
 it settles on the nearer side edge and each device keeps its own place. After a tap it stays up with a turning ring and

@@ -5419,6 +5419,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 263 | This commit | 12-08 | Aimon | Notices at once: no fade-in (`render` draws in place, `notice_show` only shows), 8 drawn cards kept (`Card`), the first cards drawn 2 s after start (`notice_warm`), `notice_state_changed` first on `WM_APP_STATE_CHANGED`; fade-out 120 ms | Kim: "vim user feedback is too slow. make vim 5 times faster" |
 | 264 | This commit | 12-08 | Aimon | The summon orb is a click-hint target (`aimon_widget_hint_target`, added by `hint.c` `include_secretary` with her body; UI Automation skips our process): its label clicks the orb's centre, a tap | Kim: "make aimon summon clicable with vim navigator" |
 | 265 | This commit | 12-08 | Aimon | She, the bubble and the summon orb are lifted when ordinary windows sit above them with `WS_EX_TOPMOST` still on (`uia_window_sunk`); the guard records where a hung UI thread is (`stuck.c`, `stuck=`, logged at the next start; releases keep the symbol table); the quit deadline starts at the quit request (`app_quit_begin`) | Kim: "aimon crashes a lot / not appears on desktop 1 currently" |
+| 266 | This commit | 12-08 | Aimon | Click hints no longer label her body or the summon orb (`secretary_hint_target`, `aimon_widget_hint_target` removed; `hint.c` merges only our dialogs' controls); Shift twice calls her | Kim: "exclude aimon from clickable element from vim navigator. i can already call this with shift shift" |
 
 ## 5. Lessons learned: rules not to break
 
@@ -6589,6 +6590,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | The web page waits on `poll` (answered when the account's change number moves) and reads the status then, plus every 20 s; fonts and pet pictures come from its own host; no Apps Script code path | 2026-12-04 (Kim: "maximize aimon's ... web's speed") | The whole status every 5 s; fonts from jsDelivr and Google Fonts, pictures from GitHub cropped in the page; `google.script.run` |
 | No 오늘의 기록 (day log) | 2026-12-04 (Kim: "remove today's log") | A 7-day table on 내 아이몬 from the `days` document |
 | `Alt+F` opens hints | `8f5d19c` | `Shift+F` |
+| Click hints label neither her body nor the summon orb; Shift twice calls her (our dialogs' controls keep their labels) | 2026-12-08 (Kim: "exclude aimon from clickable element from vim navigator. i can already call this with shift shift") | Her body had a label (phase 5); the orb had one from `652a495` |
 | Hotkeys are matched in the low-level hook | `fe00e2b`, `0ebf562` | `RegisterHotKey` in `vim.c` |
 | No achievements, no first-run tour or hint card, no friends (visits, gifts, invites); the nickname only names ideas | 2026-12-04 (Kim: "unneeded") | Achievements with coins, a five-step tour, friends (all 2026-12-04, earlier the same day) |
 | Outside mouse mode the pointer is hidden; the real mouse shows it for `hide_pointer` ms (2000; `hide_pointer = 0` restores); never while `Alt+T` has the touchpad on | phase 9, 2026-11-30 | Always visible |

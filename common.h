@@ -613,7 +613,6 @@ BOOL secretary_has_focus(void);
 UINT secretary_card_menu(HMENU menu, POINT at, HWND owner);   // a menu as a bubble-style card; returns the command or 0
 #define SECRETARY_PET_CLASS L"VimMouseSecretary"
 BOOL secretary_modifiers_down(void);   // actual Windows key state, outside hooks
-BOOL secretary_hint_target(const RECT *monitor, ClickTarget *target);
 BOOL secretary_route_button(UINT message, POINT screen); // mouse hook, no blocking
 // Movement thread, right before it injects a wheel: when the pointer is over her, she turns click-through for
 // the wheel (Chromium drops a wheel whose point is over another window) and stays touchable otherwise.
@@ -766,7 +765,6 @@ void report_queue_crash(const char *text);     // UI thread, at start: the last 
 // (Kim 2026-12-03: "leave small modern designed widget on the screen when not on the screen"). UI thread.
 void aimon_widget_init(void);       // after secretary_init and tailmon_presence_start
 void aimon_widget_shutdown(void);   // before secretary_shutdown
-BOOL aimon_widget_hint_target(const RECT *monitor, ClickTarget *target); // the orb as a click-hint target, while shown
 
 // tailmon_presence.c: the pet on one device at a time across this account's PCs
 // and phone (the Aimon server's presence document). Fail closed: she shows only while

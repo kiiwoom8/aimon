@@ -3739,7 +3739,8 @@ static BOOL scan_ready(const ClickList *list)
 }
 
 // Vim's own dialogs: UI Automation skips our process, so their controls come
-// from the dialogs themselves (UI thread, like the dialogs).
+// from the dialogs themselves (UI thread, like the dialogs). Her body and the
+// summon orb get no label (Kim 2026-12-08: Shift Shift already calls her).
 static ClickList *include_dialogs(ClickList *list)
 {
     ClickTarget found[64];
@@ -3761,37 +3762,6 @@ static ClickList *include_dialogs(ClickList *list)
     return expanded;
 }
 
-static ClickList *include_target(ClickList *list, const ClickTarget *target)
-{
-    ClickList *expanded;
-
-    if (list->count >= MAX_TARGETS) {
-        list->items[MAX_TARGETS - 1] = *target;
-        return list;
-    }
-    expanded = (ClickList *)realloc(list, sizeof(*list) +
-                                  (size_t)(list->count + 1) * sizeof(*target));
-    if (!expanded)
-        return list;
-    expanded->items[expanded->count++] = *target;
-    return expanded;
-}
-
-// Our own windows, which UI Automation skips: the dialogs, her body and the
-// summon orb (aimon_widget.c) while she is on another device.
-static ClickList *include_secretary(ClickList *list)
-{
-    ClickTarget target;
-
-    list = include_dialogs(list);
-    if (!list) return list;
-    if (secretary_hint_target(&g_mon_rect, &target))
-        list = include_target(list, &target);
-    if (aimon_widget_hint_target(&g_mon_rect, &target))
-        list = include_target(list, &target);
-    return list;
-}
-
 static void finalize_scan(void)
 {
     ClickList *list = g_scan_list;
@@ -3800,7 +3770,7 @@ static void finalize_scan(void)
     int n, room;
 
     g_scan_list = NULL;
-    list = include_secretary(list);
+    list = include_dialogs(list);
     n = list ? list->count : 0;
     if (n > MAX_TARGETS) n = MAX_TARGETS;
     if (list) load_note(list);
@@ -4566,7 +4536,7 @@ void hint_on_elements(ClickList *list)
         BOOL fg_in = list->fg_done;
         int added;
 
-        list = include_secretary(list);
+        list = include_dialogs(list);
 
         if (g_prefix_len > 0) {
             // Mid-type: leave the shown labels alone; catch up next time.

@@ -5743,21 +5743,6 @@ BOOL secretary_has_focus(void)
     return wnd && GetForegroundWindow() == wnd;
 }
 
-BOOL secretary_hint_target(const RECT *monitor, ClickTarget *target)
-{
-    POINT hit, point;
-    ensure_measured();
-    hit = hint_is_open() ? hint_hit : click_pixel;
-    point = (POINT){pet_at.x + hit.x, pet_at.y + hit.y};
-    if (!pet || !IsWindowVisible(pet) || !PtInRect(monitor, point) || dragging)
-        return FALSE;
-    target->click = point;
-    SetRect(&target->rc, point.x - px(14), point.y - px(14),
-            point.x + px(14), point.y + px(14));
-    IntersectRect(&target->rc, &target->rc, monitor);
-    return TRUE;
-}
-
 void secretary_shutdown(void)
 {
     int extra;
