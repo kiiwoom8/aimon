@@ -6562,6 +6562,10 @@ last ten are all `worktree-agent-*` into `element-hints`.
 - **Workers are joined together at quit, against one deadline.** Joins one after another with their own timeouts add up:
   `tailmon_presence_stop` could take 31 s and the guard ended the quit as a hang. Tell every worker to stop first, then
   `join_threads`; a thread still running keeps its locks and buffers (the process ends right after).
+- **C escapes never go through a Bash heredoc.** A Python fix-up sent in a quoted heredoc reached Python with `\\`
+  collapsed, so `L'\0'` became a NUL byte and `"%s\n"` a raw line break in `tools/stuck_test.c` (2026-12-08; the
+  compiler and a read caught it before the commit). Write the script with the Write tool, or use the Edit tool. The
+  same session also used `sed -i` against the rule above; `git diff --stat` showed only the lines meant.
 
 ## 6. Behaviour changed on purpose: do not revert
 
