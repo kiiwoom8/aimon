@@ -1331,12 +1331,12 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
         help_toggle();
         return 0;
     case WM_APP_STATE_CHANGED:
+        notice_state_changed();   // first: the card before the pet, the tray and the touchpad catch up
         secretary_command(SECRETARY_MODE);
         if (input_is_locked())
             secretary_dismiss();
         tray_update();
         touchpad_update();
-        notice_state_changed();
         return 0;
     case WM_APP_NOTICE:
         notice_show((int)wp);
@@ -1683,6 +1683,7 @@ int main(void)
     shutdown_init();
     touchpad_update();
     notice_state_changed();   // the states at start: later changes are noticed, these are not
+    notice_warm();            // the fonts, soon after start: the first card as quick as the rest
 
     if (created) {
         WCHAR hint[64], mode[64], text[512];

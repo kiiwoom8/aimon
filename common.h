@@ -1106,6 +1106,7 @@ enum {
 void notice_post(int id);               // any thread: posts WM_APP_NOTICE (nothing with notices = 0)
 void notice_show(int id);               // UI thread: WM_APP_NOTICE
 void notice_state_changed(void);        // UI thread, WM_APP_STATE_CHANGED: pause, lock and the Vim module
+void notice_warm(void);                 // UI thread, at start: loads the fonts a little later, shows nothing
 void notice_shutdown(void);             // at quit
 
 // ---------------------------------------------------------------------------

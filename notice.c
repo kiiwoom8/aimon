@@ -7,7 +7,10 @@
 // top-most tool window: never activated, on the monitor of the window in front, above Windows' own touchpad and volume
 // flyouts. It shows in screenshots and recordings like any window: a user's picture of a confusing moment should show
 // what the card said. A new notice replaces the one showing at once: only the newest
-// state is true. It fades in with a short rise, holds, and fades out. A key in a text is written [Alt+T] (the table's
+// state is true. It shows at full strength on its first frame (Kim 2026-12-08: "vim user feedback is too slow"; a
+// 110 ms fade-in with a rise took 125-155 ms to be fully there), holds, and fades out. The fonts are loaded once soon
+// after start (notice_warm), so the first card of a run is as quick as the rest, and the last cards drawn are kept
+// (CARDS), so a card seen before is only shown, not drawn again. A key in a text is written [Alt+T] (the table's
 // rows and the hotkey parts built here) and drawn as a key cap. The switch at the card's left says on or off; a
 // warning has an amber dot instead.
 //
@@ -26,19 +29,15 @@
 #define ANIM_TIMER   1
 #define HOLD_TIMER   2
 #define ANIM_MS      15
-#define FADE_IN_MS   110
-#define FADE_OUT_MS  220
-#define RISE         8      // 96-dpi px the card rises while it fades in
+#define FADE_OUT_MS  120
+#define WARM_MS      2000   // after start, when the fonts are loaded (off the start's own work)
 #define LIFT         112    // the card's bottom above the work area's bottom: clear of Windows' own flyouts
 #define PAD          14     // room around the card for its shadow
 #define MAX_RUNS     24
-
-#ifndef SPI_GETCLIENTAREAANIMATION
-#define SPI_GETCLIENTAREAANIMATION 0x1042
-#endif
+#define CARDS        8      // drawn cards kept (about 150 KB each at 100 %): CapsLock on, off, on again draws nothing
 
 enum { LOOK_ON = 1, LOOK_OFF, LOOK_WARN };
-enum { PH_HIDDEN = 0, PH_IN, PH_HOLD, PH_OUT };
+enum { PH_HIDDEN = 0, PH_HOLD, PH_OUT };
 
 typedef struct {
     HDC dc;
@@ -58,19 +57,33 @@ typedef struct {
 } Run;
 
 static HWND g_wnd;
-static NCanvas g_canvas;
+static NCanvas g_canvas;           // draw_card draws here; render then moves it into g_cards
 static ULONG_PTR g_gdiplus;
 static BOOL g_gdiplus_ok, g_gdiplus_tried;
 static int g_phase = PH_HIDDEN;
 static DWORD g_phase_at;
 static POINT g_at;                 // the window's top-left at rest
 static SIZE g_size;
-static int g_rise;                 // device px of the rise, 0 with animations off
 static DWORD g_hold_ms;
 static int g_mouse_on_count;       // mouse mode notices this run: the first ones name the keys
 static BOOL g_base_set;            // notice_state_changed's last states
 static BOOL g_was_paused, g_was_locked, g_was_vim;
 static BOOL g_clipped;               // the last card cut its words short (tools/notice_preview checks)
+static UINT_PTR g_warm_timer;
+
+// A drawn card and what it was drawn for: the same words, look, dpi and room on the monitor show it as it is.
+typedef struct {
+    NCanvas c;                     // c.dc NULL: an empty slot
+    int look;
+    UINT dpi;
+    int maxw;
+    BOOL clipped;
+    DWORD used;                    // g_card_clock at its last show: the oldest goes first
+    WCHAR title[128], hint[320];
+} Card;
+static Card g_cards[CARDS];
+static Card *g_card;               // the card drawn or shown last (tools/notice_preview saves it)
+static DWORD g_card_clock;
 
 // ---------------------------------------------------------------------------
 // Any thread
@@ -429,12 +442,9 @@ static void apply_frame(double alpha, int rise)
     UpdateLayeredWindow(g_wnd, NULL, &at, NULL, NULL, NULL, 0, &blend, ULW_ALPHA);
 }
 
-// Draws the card for one notice into the canvas and places the window; FALSE when it could not.
-static BOOL render(int look, const WCHAR *title, const WCHAR *hint)
+// Draws the card for one notice into g_canvas for a monitor's dpi and room; FALSE when it could not.
+static BOOL draw_card(int look, const WCHAR *title, const WCHAR *hint, UINT dpi, double maxw)
 {
-    HMONITOR mon = target_monitor();
-    MONITORINFO mi;
-    UINT dpi = monitor_dpi(mon);
     double k = dpi / 96.0, scale = 1.0;
     GpFontFamily *family = ui_family();
     GpFont *f_title = NULL, *f_hint = NULL, *f_cap = NULL;
@@ -443,21 +453,10 @@ static BOOL render(int look, const WCHAR *title, const WCHAR *hint)
     Run runs[MAX_RUNS];
     int nruns = split_runs(hint, runs), i, attempt;
     double title_w = 0, hint_w = 0, title_h, hint_h, cap_pad, cap_gap, sw_w, sw_h, pad_x, pad_y, gap, card_w = 0, card_h = 0;
-    double maxw;
     int win_w, win_h;
     BOOL ok = FALSE;
-    POINT src = {0, 0};
-    SIZE size;
-    BLENDFUNCTION blend = {AC_SRC_OVER, 0, 0, AC_SRC_ALPHA};
 
     if (!family) return FALSE;
-    ZeroMemory(&mi, sizeof(mi));
-    mi.cbSize = sizeof(mi);
-    if (!GetMonitorInfoW(mon, &mi)) {
-        SetRect(&mi.rcWork, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
-        mi.rcMonitor = mi.rcWork;
-    }
-    maxw = (mi.rcWork.right - mi.rcWork.left) * 0.86 - 2 * PAD * k;
     // Typographic: no padding around each run, so the words and key caps sit where they are measured.
     if (GdipStringFormatGetGenericTypographic(&generic) != Ok || GdipCloneStringFormat(generic, &fmt) != Ok ||
         GdipCloneStringFormat(generic, &fmt_c) != Ok)
@@ -581,30 +580,7 @@ static BOOL render(int look, const WCHAR *title, const WCHAR *hint)
         }
     }
 
-    {
-        int cx = (mi.rcWork.left + mi.rcWork.right) / 2;
-        g_size.cx = win_w;
-        g_size.cy = win_h;
-        g_at.x = cx - win_w / 2;
-        g_at.y = mi.rcWork.bottom - (int)(LIFT * k) - win_h + (int)(PAD * k);
-        if (g_at.x < mi.rcWork.left) g_at.x = mi.rcWork.left;
-        if (g_at.y < mi.rcWork.top) g_at.y = mi.rcWork.top;
-    }
-    {
-        BOOL anim = TRUE;
-        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &anim, 0);
-        g_rise = anim ? (int)(RISE * k + 0.5) : 0;
-    }
-    size = g_size;
-    {
-        POINT at = g_at;
-        // A notice that replaces a visible one stays where it is in height (no second rise).
-        BOOL visible = g_phase == PH_IN || g_phase == PH_HOLD;
-        at.y += visible ? 0 : g_rise;
-        blend.SourceConstantAlpha = visible ? 255 : 0;
-        ok = UpdateLayeredWindow(g_wnd, NULL, &at, &size, g_canvas.dc, &src, 0, &blend, ULW_ALPHA);
-        if (!ok) app_log(L"notice: UpdateLayeredWindow failed (%lu)", GetLastError());
-    }
+    ok = TRUE;
 done:
     if (ink) GdipDeleteBrush((GpBrush *)ink);
     if (fmt) GdipDeleteStringFormat(fmt);
@@ -616,14 +592,75 @@ done:
     return ok;
 }
 
+// The card for one notice in the window, at full strength in its place: drawn, or one of g_cards as it is; then
+// notice_show only has to show the window. FALSE when it could not.
+static BOOL render(int look, const WCHAR *title, const WCHAR *hint)
+{
+    HMONITOR mon = target_monitor();
+    MONITORINFO mi;
+    UINT dpi = monitor_dpi(mon);
+    double k = dpi / 96.0;
+    int maxw, i;
+    Card *card = NULL;
+    POINT src = {0, 0};
+    BLENDFUNCTION blend = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    BOOL ok;
+
+    ZeroMemory(&mi, sizeof(mi));
+    mi.cbSize = sizeof(mi);
+    if (!GetMonitorInfoW(mon, &mi)) {
+        SetRect(&mi.rcWork, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+        mi.rcMonitor = mi.rcWork;
+    }
+    maxw = (int)((mi.rcWork.right - mi.rcWork.left) * 0.86 - 2 * PAD * k);
+    for (i = 0; i < CARDS && !card; i++) {
+        Card *c = &g_cards[i];
+        if (c->c.dc && c->look == look && c->dpi == dpi && c->maxw == maxw && wcscmp(c->title, title) == 0 &&
+            wcscmp(c->hint, hint) == 0)
+            card = c;
+    }
+    if (!card) {
+        if (!draw_card(look, title, hint, dpi, maxw))
+            return FALSE;
+        // An empty slot, else the card shown longest ago. The window keeps its own copy of what it shows.
+        for (i = 0; i < CARDS; i++) {
+            if (!g_cards[i].c.dc) {
+                card = &g_cards[i];
+                break;
+            }
+            if (!card || g_cards[i].used < card->used)
+                card = &g_cards[i];
+        }
+        canvas_free(&card->c);
+        card->c = g_canvas;
+        ZeroMemory(&g_canvas, sizeof(g_canvas));
+        card->look = look;
+        card->dpi = dpi;
+        card->maxw = maxw;
+        card->clipped = g_clipped;
+        _snwprintf(card->title, 128, L"%ls", title);
+        card->title[127] = 0;
+        _snwprintf(card->hint, 320, L"%ls", hint);
+        card->hint[319] = 0;
+    }
+    card->used = ++g_card_clock;
+    g_card = card;
+    g_clipped = card->clipped;
+    g_size = card->c.size;
+    {
+        int cx = (mi.rcWork.left + mi.rcWork.right) / 2;
+        g_at.x = cx - g_size.cx / 2;
+        g_at.y = mi.rcWork.bottom - (int)(LIFT * k) - g_size.cy + (int)(PAD * k);
+        if (g_at.x < mi.rcWork.left) g_at.x = mi.rcWork.left;
+        if (g_at.y < mi.rcWork.top) g_at.y = mi.rcWork.top;
+    }
+    ok = UpdateLayeredWindow(g_wnd, NULL, &g_at, &g_size, card->c.dc, &src, 0, &blend, ULW_ALPHA);
+    if (!ok) app_log(L"notice: UpdateLayeredWindow failed (%lu)", GetLastError());
+    return ok;
+}
+
 // ---------------------------------------------------------------------------
 // The window
-
-static double ease_out(double t)
-{
-    t = t < 0 ? 0 : t > 1 ? 1 : t;
-    return 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t);
-}
 
 static void hide_now(void)
 {
@@ -638,18 +675,7 @@ static void hide_now(void)
 static void anim_tick(void)
 {
     DWORD now = GetTickCount(), age = now - g_phase_at;
-    if (g_phase == PH_IN) {
-        double t = (double)age / FADE_IN_MS;
-        if (t >= 1) {
-            apply_frame(1, 0);
-            KillTimer(g_wnd, ANIM_TIMER);
-            g_phase = PH_HOLD;
-            g_phase_at = now;
-            SetTimer(g_wnd, HOLD_TIMER, g_hold_ms, NULL);
-            return;
-        }
-        apply_frame(ease_out(t), (int)(g_rise * (1 - ease_out(t))));
-    } else if (g_phase == PH_OUT) {
+    if (g_phase == PH_OUT) {
         double t = (double)age / FADE_OUT_MS;
         if (t >= 1) {
             hide_now();
@@ -719,14 +745,14 @@ void notice_show(int id)
 {
     WCHAR title[128], hint[320];
     int look = LOOK_OFF;
-    BOOL was_visible;
     size_t len;
 
     if (!g_cfg.notices || !notice_words(id, &look, title, 128, hint, 320))
         return;
     if (!ensure_window())
         return;
-    was_visible = g_phase == PH_IN || g_phase == PH_HOLD;
+    // Stop a fade-out first: a tick between the drawing and the show would dim the new card.
+    KillTimer(g_wnd, ANIM_TIMER);
     if (!render(look, title, hint)) {
         hide_now();
         return;
@@ -738,19 +764,40 @@ void notice_show(int id)
     g_hold_ms = 1500 + (len > 24 ? (DWORD)(len - 24) * 30 : 0) + (look == LOOK_WARN ? 1500 : 0);
     if (g_hold_ms > 4500) g_hold_ms = 4500;
     KillTimer(g_wnd, HOLD_TIMER);
+    // The card is drawn at full strength in its place (render): showing the window is the whole of it, and a newer
+    // state over the one showing replaces it the same way.
     SetWindowPos(g_wnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    if (was_visible) {
-        // A newer state over the one showing: at once, held anew.
-        KillTimer(g_wnd, ANIM_TIMER);
-        apply_frame(1, 0);
-        g_phase = PH_HOLD;
-        g_phase_at = GetTickCount();
-        SetTimer(g_wnd, HOLD_TIMER, g_hold_ms, NULL);
-        return;
-    }
-    g_phase = PH_IN;
+    g_phase = PH_HOLD;
     g_phase_at = GetTickCount();
-    SetTimer(g_wnd, ANIM_TIMER, ANIM_MS, NULL);
+    SetTimer(g_wnd, HOLD_TIMER, g_hold_ms, NULL);
+}
+
+// GDI+ and the fonts load on the first drawing (35-75 ms measured, against 3-5 ms for every later card): WARM_MS after
+// start the cards a user meets first are drawn, never shown, so even the first of them only has to be shown.
+static void CALLBACK warm_proc(HWND hwnd, UINT msg, UINT_PTR id, DWORD tick)
+{
+    static const int first[] = {NOTICE_MOUSE_ON, NOTICE_MOUSE_OFF, NOTICE_TOUCHPAD_OFF, NOTICE_TOUCHPAD_ON};
+    int count = g_mouse_on_count;   // a drawing is not a notice: the first shown ones still name the keys
+    size_t i;
+
+    (void)hwnd; (void)msg; (void)tick;
+    KillTimer(NULL, id);
+    g_warm_timer = 0;
+    if (!g_cfg.notices || g_phase != PH_HIDDEN || !ensure_window())
+        return;
+    for (i = 0; i < sizeof(first) / sizeof(first[0]); i++) {
+        WCHAR title[128], hint[320];
+        int look = LOOK_OFF;
+        if (notice_words(first[i], &look, title, 128, hint, 320))
+            render(look, title, hint);
+    }
+    g_mouse_on_count = count;
+}
+
+void notice_warm(void)
+{
+    if (!g_warm_timer && !g_wnd)
+        g_warm_timer = SetTimer(NULL, 0, WARM_MS, warm_proc);
 }
 
 // The states a key, the tray, the PC menu or the web page can switch, compared with the last ones seen.
@@ -780,6 +827,10 @@ void notice_state_changed(void)
 
 void notice_shutdown(void)
 {
+    if (g_warm_timer) {
+        KillTimer(NULL, g_warm_timer);
+        g_warm_timer = 0;
+    }
     if (g_wnd) {
         KillTimer(g_wnd, ANIM_TIMER);
         KillTimer(g_wnd, HOLD_TIMER);
@@ -787,6 +838,12 @@ void notice_shutdown(void)
         g_wnd = NULL;
     }
     canvas_free(&g_canvas);
+    {
+        int i;
+        for (i = 0; i < CARDS; i++)
+            canvas_free(&g_cards[i].c);
+        g_card = NULL;
+    }
     g_phase = PH_HIDDEN;
     if (g_gdiplus_ok) {
         GdiplusShutdown(g_gdiplus);

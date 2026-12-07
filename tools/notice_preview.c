@@ -38,15 +38,16 @@ static void save(const WCHAR *folder, const WCHAR *name)
     GpBitmap *out = NULL, *card = NULL;
     GpGraphics *g = NULL;
     GpSolidFill *bg = NULL;
-    int w = g_canvas.size.cx, h = g_canvas.size.cy;
+    NCanvas *cv = g_card ? &g_card->c : &g_canvas;   // the card render drew or found
+    int w = cv->size.cx, h = cv->size.cy;
 
-    CHECK(w > 0 && h > 0 && g_canvas.pixels, name);
+    CHECK(w > 0 && h > 0 && cv->pixels, name);
     if (GdipCreateBitmapFromScan0(w * 2, h, 0, PixelFormat32bppARGB, NULL, &out) != Ok) {
         CHECK(FALSE, name);
         return;
     }
     if (GdipGetImageGraphicsContext((GpImage *)out, &g) == Ok &&
-        GdipCreateBitmapFromScan0(w, h, w * 4, PixelFormat32bppPARGB, (BYTE *)g_canvas.pixels, &card) == Ok &&
+        GdipCreateBitmapFromScan0(w, h, w * 4, PixelFormat32bppPARGB, (BYTE *)cv->pixels, &card) == Ok &&
         GdipCreateSolidFill(0xFFFFFFFF, &bg) == Ok) {
         GdipFillRectangleI(g, (GpBrush *)bg, 0, 0, w, h);
         GdipSetSolidFillColor(bg, 0xFF1E1F24);

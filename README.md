@@ -91,7 +91,7 @@ keyboard is locked (every 2.5 s at most), one of Vim's keys while it is paused
 switch Windows did not take, and a swipe on a touchpad `Alt+t` has turned off (if
 Windows reports touches of a switched-off touchpad; not while typing, every 15 s at
 most). The card never takes the focus or a click, shows in screenshots and recordings
-like any window, and a newer one replaces it at once. The first three mouse-mode cards of a run also
+like any window, appears in full the moment the key is pressed (no fade-in), and a newer one replaces it at once. The first three mouse-mode cards of a run also
 name the move and click keys. `notices = 0` turns them off (the keyboard lock's
 balloon comes back then).
 
