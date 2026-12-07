@@ -891,7 +891,7 @@ final class NoteSheet extends FrameLayout {
     }
 
     /* drag the head down to close; a short drag springs back */
-    private float dragFrom;
+    private float closeFrom;
     private boolean dragging;
     private VelocityTracker velocity;
     private boolean drag(View v, MotionEvent e) {
@@ -900,7 +900,7 @@ final class NoteSheet extends FrameLayout {
         try {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    dragFrom = e.getRawY();
+                    closeFrom = e.getRawY();
                     dragging = false;
                     if (velocity != null) velocity.recycle();
                     velocity = VelocityTracker.obtain();
@@ -908,7 +908,7 @@ final class NoteSheet extends FrameLayout {
                     return true;
                 case MotionEvent.ACTION_MOVE: {
                     if (velocity != null) velocity.addMovement(raw);
-                    float dy = e.getRawY() - dragFrom;
+                    float dy = e.getRawY() - closeFrom;
                     if (!dragging && dy > ViewConfiguration.get(getContext()).getScaledTouchSlop()) dragging = true;
                     if (dragging && !closing) {
                         float y = Math.max(0, dy);

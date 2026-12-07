@@ -5221,6 +5221,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 256 | This commit | 12-06 | Aimon | Kim: generate needed images through chatgpt. Art day 1: Cogi attack_light built and packed, 14 new kept sheets (Nyamo battle clips, Cogi skill/guard/stretch/wave), Nyamo attack_heavy and guard grids and the guard grids of Cogi and Porong corrected, HANDOFF with the measured seam failures. |
 | 257 | `cd8506a` | 12-06 | Aimon | 아이몬 메뉴: a second click raises the open `--app` window (found by its title) instead of opening another; its Korean title literal failed `tools/i18n_test.mjs`, so that Release did not publish |
 | 258 | This commit | 12-07 | Aimon | 메모 opens with the caret in the field; offline notes kept on the device (`Aimon.notes`, `NoteOutbox`) and sent when back online; two lists 할 일 / 메모장 with the user's order (drag, Alt+Up / Down, `noteSet` `after` / `k`, store 256 KB for notes); she hides within 0.1 s for Alt+Tab and never for her own hints (QUNS_BUSY); 아이몬 메뉴 in Aimon's own WebView2 window (`aimon_web.c`) |
+| 259 | This commit | 12-07 | Aimon | Android: `NoteSheet`'s note drag and its swipe-to-close both declared `dragFrom` (CI's javac: already defined; float to int); the swipe's is `closeFrom` |
 
 ## 5. Lessons learned: rules not to break
 
@@ -6217,6 +6218,10 @@ last ten are all `worktree-agent-*` into `element-hints`.
   search every client source for the old address; `tools/api_cutover.py` now does it and refuses.
 
 ### Process (agents and vibe coding)
+
+- **Java written where there is no Android SDK is compiled first by CI: grep the class for every field a change adds.**
+  An agent added the note drag's `int dragFrom` to `NoteSheet`, which already had the swipe-to-close's `float dragFrom`;
+  the Android run failed on it (2026-12-07). Before pushing such Java, `grep -n '<name>'` each new member in its class.
 
 - **A page z runs as `srcdoc` gets z's URL as its base.** `<a href="#/x">` there navigates the frame to z itself; route
   in-page links through `location.hash`, and test the page the way its host loads it (Aimon Studio, 2026-12-06: the
