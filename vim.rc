@@ -43,3 +43,5 @@ NYAMO_PACK RCDATA "assets/species/nyamo/pack/nyamo.vtm"
 NYAMO_CLIPS RCDATA "assets/species/nyamo/pack/nyamo.clips"
 TELEPORT_FX RCDATA "assets/effects/teleport/teleport.png"
 EVOLVE_FX RCDATA "assets/effects/evolve/evolve.png"
+// 아이몬 메뉴's own window (aimon_web.c): Microsoft's WebView2 loader, 32-bit (BSD-3-Clause, assets/webview2/LICENSE.txt)
+WEBVIEW2LOADER RCDATA "assets/webview2/WebView2Loader.dll"

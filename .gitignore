@@ -21,6 +21,7 @@ a.out
 *.so
 *.dylib
 *.dll
+!assets/webview2/WebView2Loader.dll
 
 # Debug and IDE files
 *.pdb
@@ -76,6 +77,10 @@ vim.run
 Aimon.ini
 Aimon.log
 Aimon.run
+Aimon.apps
+Aimon.shown
+Aimon.notes
+Aimon.notes.tmp
 
 # Agent worktrees
 .claude/worktrees/

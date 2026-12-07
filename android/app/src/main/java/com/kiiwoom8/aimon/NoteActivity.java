@@ -12,14 +12,10 @@ import android.widget.Toast;
 
 import org.json.JSONObject;
 
-import java.util.HashMap;
-import java.util.Map;
-
 /* The bubble's 메모 (docs/SERVER.md "메모", docs/ANDROID.md "메모"): holds NoteSheet, the sheet with the account's notes and the
-   composer, and makes its calls. Every change names a request id kept until the server answers (by what the user asked:
-   a retry of the same text and chip is the same request, with the same time), so a retry after a lost connection is never a
-   second note. Every answer is the whole list: it goes to Notes.remember, which redraws the sheet (as does a change the long
-   poll hears from the PC or the web page). When a note's time comes, the device that shows her shows a card (TailmonService
+   composer. Its changes go to NoteOutbox, which saves them on the phone at once and sends them when it can, so the sheet never
+   waits for the network. Every answer is the whole list: it goes to Notes.remember, which redraws the sheet (as does a change
+   the long poll hears from the PC or the web page). When a note's time comes, the device that shows her shows a card (TailmonService
    notesCards). An activity, as a service cannot show a keyboard; it ends when the sheet closes or the user leaves it, keeping
    an unsent note as the next draft. */
 public final class NoteActivity extends Activity implements NoteSheet.Listener {
@@ -27,7 +23,6 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
 
     private NoteSheet sheet;
     private final Runnable reload = () -> { if (sheet != null) sheet.reload(); };
-    private final Map<String, String[]> pending = new HashMap<>();   // what the user asked -> {request id, time}
     private boolean ended;
 
     /** the bubble's 메모 item */
@@ -49,12 +44,14 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
         barsLike(PetBubble.themeOf(this).surface);
         sheet.setDraft(Account.cache(this).getString(DRAFT, ""));
         Notes.watch(reload);
-        sheet.reload();   // the last list at once, or 불러오는 중
+        NoteOutbox.watch(refused);
+        sheet.reload();   // the saved list with the waiting changes at once, or 불러오는 중
         sheet.open();
         final Context app = getApplicationContext();
+        NoteOutbox.kick(app);
         new Thread(() -> {
             try { Notes.remember(app, Notes.view(app)); }
-            catch (Exception e) { runOnUiThread(() -> { if (sheet != null) sheet.loadFailed(); }); }
+            catch (Exception e) { runOnUiThread(() -> { if (sheet != null) sheet.loadFailed(); }); }   // says so only when nothing is saved
         }, "aimon-notes").start();
     }
 
@@ -92,6 +89,7 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
 
     @Override protected void onDestroy() {
         if (Notes.watching(reload)) Notes.watch(null);
+        if (NoteOutbox.watching(refused)) NoteOutbox.watch(null);
         sheet = null;
         super.onDestroy();
     }
@@ -102,81 +100,53 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
 
     /* ------------------------------------------------------------ NoteSheet.Listener */
 
-    @Override public void send(Notes.Item item, String text, long due, String choice) {
-        final String key = (item == null ? "add" : "set " + item.id) + "\n" + text + "\n" + choice;
-        String[] p = pending.get(key);
-        if (p == null) {
-            p = new String[]{Notes.newRequest(), String.valueOf(due)};
-            pending.put(key, p);
-        }
-        final String req = p[0];
-        final long when = Long.parseLong(p[1]);   // a retry keeps the time of the first try ("30분 뒤" from then)
+    @Override public void send(Notes.Item item, String text, long due, String choice, int kind) {
         final Context app = getApplicationContext();
-        new Thread(() -> {
-            Exception failure = null;
+        if (item == null) NoteOutbox.add(app, Notes.newNoteId(), text, due, kind);
+        else {
             try {
-                JSONObject v;
-                if (item == null) v = Notes.add(app, req, text, when);
-                else {
-                    JSONObject patch = new JSONObject();
-                    if (!text.equals(item.text)) patch.put("text", text);
-                    if (when >= 0) patch.put("due", when);
-                    v = Notes.set(app, req, item.id, patch);
-                }
-                Notes.remember(app, v);
-            } catch (Exception e) {
-                failure = e;
-            }
-            final Exception error = failure;
-            runOnUiThread(() -> {
-                if (error == null || Notes.gone(error)) pending.remove(key);
-                if (sheet == null) return;
-                if (error == null) sheet.sent();
-                else sheet.failed(Notes.problem(error), Notes.gone(error));
-            });
-        }, "aimon-note").start();
+                JSONObject patch = new JSONObject();
+                if (!text.equals(item.text)) patch.put("text", text);
+                if (due >= 0) patch.put("due", due);
+                NoteOutbox.set(app, item.id, patch);
+            } catch (Exception ignored) { /* a patch of two plain values */ }
+        }
+        if (sheet != null) sheet.sent();   // saved on the phone: no waiting for the network
     }
 
     @Override public void toggle(Notes.Item item, boolean done) {
-        change("done " + item.id + " " + done, item.id, () -> {
-            JSONObject patch = new JSONObject();
-            patch.put("done", done ? 1 : 0);
-            return patch;
-        });
+        try {
+            NoteOutbox.set(getApplicationContext(), item.id, new JSONObject().put("done", done ? 1 : 0));
+        } catch (Exception ignored) { /* a plain value */ }
+    }
+
+    @Override public void move(Notes.Item item, String after) {
+        try {
+            NoteOutbox.set(getApplicationContext(), item.id, new JSONObject().put("after", after));
+        } catch (Exception ignored) { /* a plain value */ }
+    }
+
+    @Override public void moveTo(Notes.Item item, int kind) {
+        try {
+            NoteOutbox.set(getApplicationContext(), item.id, new JSONObject().put("k", kind == 1 ? 1 : 0));
+        } catch (Exception ignored) { /* a plain value */ }
     }
 
     @Override public void delete(Notes.Item item) {
-        change("del " + item.id, item.id, null);
+        NoteOutbox.del(getApplicationContext(), item.id);
     }
 
-    /* a tick or a deletion: drawn already; a failure draws the list as it was and says why (a note already gone says nothing) */
-    private interface Patch { JSONObject make() throws Exception; }
-
-    private void change(final String key, final String id, final Patch patch) {
-        String[] p = pending.get(key);
-        if (p == null) {
-            p = new String[]{Notes.newRequest(), "0"};
-            pending.put(key, p);
+    /* the server refused a change (the sheet is drawn from the outbox, so it is back to what the server holds): say why; a
+       refused new note goes back into the composer when that is empty, else into the draft */
+    private final NoteOutbox.Sink refused = (op, why) -> {
+        if (sheet == null || ended) return false;
+        if (op.op.equals("add")) {
+            if (sheet.draftNow().trim().isEmpty()) sheet.setDraft(op.text);
+            else NoteOutbox.keepText(getApplicationContext(), op.text);
         }
-        final String req = p[0];
-        final Context app = getApplicationContext();
-        new Thread(() -> {
-            Exception failure = null;
-            try {
-                Notes.remember(app, patch == null ? Notes.del(app, req, id) : Notes.set(app, req, id, patch.make()));
-            } catch (Exception e) {
-                failure = e;
-                if (Notes.gone(e)) try { Notes.remember(app, Notes.view(app)); } catch (Exception ignored) { /* the next read */ }
-            }
-            final Exception error = failure;
-            runOnUiThread(() -> {
-                if (error == null || Notes.gone(error)) pending.remove(key);
-                if (sheet == null || error == null) return;
-                sheet.reload();
-                if (!Notes.gone(error)) sheet.failed(Notes.problem(error), false);
-            });
-        }, "aimon-note").start();
-    }
+        sheet.failed(why, false);
+        return true;
+    };
 
     @Override public void pickTime(int minuteOfDay) {
         if (ended) return;

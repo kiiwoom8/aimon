@@ -480,7 +480,7 @@ var API_ = {
 
   /* ---- 메모 (Notes.js): the account's notes; every change names a request id ---- */
   notes: function (me) { return notesView_(me.account); },
-  noteAdd: function (me, req, text, due) { return noteDo_(me.account, me.device, req, 'add', { text: text, due: due }); },
+  noteAdd: function (me, req, text, due, id, k) { return noteDo_(me.account, me.device, req, 'add', { text: text, due: due, id: id, k: k }); },
   noteSet: function (me, req, id, patch) { patch = patch && typeof patch === 'object' ? patch : {}; patch.id = id; return noteDo_(me.account, me.device, req, 'set', patch); },
   noteDel: function (me, req, id) { return noteDo_(me.account, me.device, req, 'del', { id: id }); },
 
@@ -1980,7 +1980,7 @@ var WEB_ = {
 
   /* 메모 (Notes.js) and 아이몬 플러스 (Plus.js) */
   notes: function (token) { return notesView_(webSession_(token).a); },
-  noteAdd: function (token, a) { return noteDo_(webSession_(token).a, 'web', a[0], 'add', { text: a[1], due: a[2] }); },
+  noteAdd: function (token, a) { return noteDo_(webSession_(token).a, 'web', a[0], 'add', { text: a[1], due: a[2], id: a[3], k: a[4] }); },
   noteSet: function (token, a) { var p = a[2] && typeof a[2] === 'object' ? a[2] : {}; p.id = a[1]; return noteDo_(webSession_(token).a, 'web', a[0], 'set', p); },
   noteDel: function (token, a) { return noteDo_(webSession_(token).a, 'web', a[0], 'del', { id: a[1] }); },
   adminPlus: function (token, a) { return adminPlus_(webSession_(token).a, a[0], a[1]); },

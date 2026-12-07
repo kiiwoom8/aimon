@@ -96,12 +96,15 @@ public class NoteSheetTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
             Tx.init(c);
             NoteSheet s = new NoteSheet(c, new NoteSheet.Listener() {
-                @Override public void send(Notes.Item item, String text, long due, String choice) { calls.add("send " + (item == null ? "-" : item.id) + " " + text + " " + due + " " + choice); }
+                @Override public void send(Notes.Item item, String text, long due, String choice, int kind) { calls.add("send " + (item == null ? "-" : item.id) + " " + text + " " + due + " " + choice); }
                 @Override public void toggle(Notes.Item item, boolean done) { calls.add("toggle " + item.id + " " + done); }
                 @Override public void delete(Notes.Item item) { calls.add("delete " + item.id); }
+                @Override public void move(Notes.Item item, String after) { calls.add("move " + item.id + " " + after); }
+                @Override public void moveTo(Notes.Item item, int kind) { calls.add("moveTo " + item.id + " " + kind); }
                 @Override public void pickTime(int minuteOfDay) { calls.add("pick"); }
                 @Override public void closed(String draft) { calls.add("closed " + draft); }
             });
+            s.showTab(0);
             int w = 1080, h = 2200;
             layout(s, w, h);
             assertTrue("loading first", shows(s, Tx.t("NT_LOADING")));

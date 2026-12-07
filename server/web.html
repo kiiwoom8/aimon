@@ -483,9 +483,14 @@ window.AIMON_FIRST = (function () {
         <section class="card" id="noteCard">
           <div class="card-head"><h2>메모</h2><span class="grow"></span><span class="chip" id="noteCount"></span></div>
           <div class="mute" style="margin:-6px 2px 8px">PC와 폰, 이 페이지에 같이 보여요. 시간을 정하면 아이몬이 있는 기기에서 카드로 알려줘요.</div>
+          <span class="segc" id="noteTabs" role="group" aria-label="메모 종류" style="margin-bottom:10px"><button type="button" data-nt-tab="todo" aria-pressed="true">할 일</button><button type="button" data-nt-tab="memo" aria-pressed="false">메모장</button></span>
           <form class="row nt-add" id="noteForm" autocomplete="off" style="flex-wrap:wrap">
             <input id="noteText" maxlength="200" placeholder="할 일이나 메모를 적어요" aria-label="메모" style="flex:1 1 180px;min-width:0">
             <input id="noteDue" type="datetime-local" aria-label="알림 시간 (선택)">
+            <button class="btn p" type="submit">추가</button>
+          </form>
+          <form class="row nt-add" id="memoForm" autocomplete="off" style="align-items:flex-end" hidden>
+            <textarea id="memoText" rows="2" maxlength="1000" placeholder="오래 두고 볼 메모를 적어요" aria-label="메모장 메모" style="flex:1 1 180px;min-width:0"></textarea>
             <button class="btn p" type="submit">추가</button>
           </form>
           <ul class="nt-list" id="noteList" aria-label="메모 목록"></ul>

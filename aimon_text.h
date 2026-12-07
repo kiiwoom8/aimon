@@ -304,6 +304,16 @@ typedef enum {
     T_ADMIN_TEXT,
     T_STALL_TITLE,
     T_STALL_TEXT,
+    T_NT_OFFLINE_ROW,
+    T_NT_OFFLINE,
+    T_NT_TAB_TODO,
+    T_NT_TAB_MEMO,
+    T_NT_TO_MEMO,
+    T_NT_TO_TODO,
+    T_NT_MEMO_HINT,
+    T_NT_MEMO_EMPTY,
+    T_NT_MEMO_EMPTY_HINT,
+    T_NT_MEMO_COUNT,
     T__COUNT
 } TextId;
 

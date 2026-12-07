@@ -138,7 +138,7 @@ Apps Script answers the POST with a redirect to `script.googleusercontent.com`; 
 | `battle` | id?, req, claims? | a PvP battle for pet id against a sparring partner: `{result, won, rating, ratingDelta, coins, degenerated, text, pet, pvp}`; `req` a new id of 8-64 of `A-Z a-z 0-9 _ -` per battle (a repeat is answered from the stored battle, never fought again); `claims` must be empty |
 | `socialInbox`, `socialWave`, `socialAck`, `achvPending`, `achvSeen`, `tourDone` | | stubs for old PC and phone builds: an empty answer (section "Species ideas", Removed features) |
 | `socialSync` | ts, sig | the VM's signed list of live idea ids, so it can delete the pictures of removed ones |
-| `notes`, `noteAdd`, `noteSet`, `noteDel` | req, text / id, due / patch | 메모 (section "메모"): the account's notes `{now, seq, max, items}`; every change names a request id; the answer is the whole view |
+| `notes`, `noteAdd`, `noteSet`, `noteDel` | req, text, due, id?, k? / id, patch | 메모 (section "메모"): the account's notes `{now, seq, max, memoText, items}` in two lists (할 일, 메모장); every change names a request id; the answer is the whole view |
 | `plusGrant` | email, days, note, ts, sig | `{until}`; no key: signed by the owner (section "아이몬 플러스") |
 | `grant` | email, coins, exp, note, ts, sig | `{coins, exp}`; no key: signed by the owner (support, tests; section Shop) |
 
@@ -737,22 +737,30 @@ API, health outage and recovery, restore dry run and apply with the pre-restore 
 
 ### 메모 (notes and to-dos)
 
-Server document `notes` `{items: [{id, text, due, done, seen, at}], reqs}` (server only: `put` refuses it; `get`, `wait` and the web page read it).
-`text` is 1-200 characters, `due` a time in ms or 0, `done` the time it was ticked or 0, `seen` the time a device showed its card or 0.
-At most 50 notes, and the stored JSON at most 8,500 bytes (one Script Property holds 9 KB and Korean is 3 bytes a character, so 50
-long notes do not fit: the one that would not fit is refused, "메모 공간이 가득 찼어요"). A done note goes three days after it was
+Server document `notes` `{items: [{id, text, due, done, seen, at, ord, k}], reqs}` (server only: `put` refuses it; `get`, `wait` and the web page read it).
+Two lists, `k`: 0 **할 일** (a to-do: `text` 1-200 characters, `due` a time in ms or 0, ticked off: `done` the time or 0) and 1 **메모장**
+(a note kept long: 1-1,000 characters, never a time, never ticked; a `due` or a `done` for it is ignored). `seen` is the time a device
+showed a to-do's card or 0. `ord` is the note's place in its list, 1..n among the open notes (the user's order; a note from before the
+order existed sorts after them by time, then as it came). At most 50 notes in each list (done to-dos count), and the stored JSON at
+most 200,000 bytes (the VM's store allows this one document 256 KB, `web/api/store.mjs` `NOTES_VALUE_MAX`; every other value keeps the
+9 KB of a Script Property, and a notes document over 9 KB cannot go back to Apps Script). A done to-do goes three days after it was
 ticked. Code: `server/Notes.js`.
-- **Changes** go through `noteAdd(req, text, due)`, `noteSet(req, id, {text?, due?, done?, seen?})` and `noteDel(req, id)` (device API, and the
-  web calls of the same names with the session): `req` is a request id of 8-64 of `A-Z a-z 0-9 _ -`, kept (the last 20) in the document, so
-  a repeat answers `repeat: true` and changes nothing (a retry after a lost answer). The text, the time and the patch are checked here;
-  rate limit `note`. Merged per item: a call names one item, so a tick on the phone never undoes an edit on the PC. A new `due` clears
-  `seen`. Every answer is the whole view `{now, seq, max, items}` (open notes by time, no time last, then the done ones); `status` carries `notesSeq`.
+- **Changes** go through `noteAdd(req, text, due, id?, k?)`, `noteSet(req, id, {text?, due?, done?, seen?, after?, k?})` and `noteDel(req, id)`
+  (device API, and the web calls of the same names with the session): `req` is a request id of 8-64 of `A-Z a-z 0-9 _ -`, kept (the last
+  20) in the document, so a repeat answers `repeat: true` and changes nothing (a retry after a lost answer). `id` is a new note's own
+  id (`n` + 8 hex) chosen by the device, so a note written offline can be changed before it reaches the server; an add whose id is
+  there already answers as a repeat, a taken or malformed one gets a new id (the answer's `id` names it). A new note goes last in its
+  list. `after` moves the note right after that open note of its list (`''`: to the top; a note not there: no move); `k` moves it to
+  the other list, last there (to 메모장: its time and tick go; to 할 일: refused over 200 characters). The text is checked against the
+  list it ends in; rate limit `note`. Merged per item: a call names one item, so a tick on the phone never undoes an edit on the PC. A
+  new `due` clears `seen`. Every answer is the whole view `{now, seq, max, memoText, items}` (the open to-dos in the user's order, the
+  open 메모장 notes in theirs, then the done to-dos, the latest first); `status` carries `notesSeq`.
 - **The card.** The device that shows her reads the notes (the PC once a minute and when `wait` hears the document change, the phone every 5
   minutes and from `wait`) and, when a note's time has come (the server's clock, not the device's; not more than 12 hours late), not done and not
   `seen`, shows a card beside her in the 일정 알림 card's place (PC `aimon_notes.c` with `secretary.c`'s card kinds NOTE; phone `TailmonService`
-  `notesCards` with `PetBubble.showFile`): the note's text, its time, 완료 (`done`) and 닫기. It tells the server `seen` at once, so the other device and the page
-  do not show it again. The bubble's 메모 item opens the notes panel (PC: `aimon_notes.c`'s window; phone: the notes sheet `NoteActivity` / `NoteSheet`); both list, add, tick, edit and delete with `noteAdd` / `noteSet` / `noteDel`, the PC through one retrying queue (the same request id on every retry; a refusal is never retried and its message is shown).
-- **The web page** (내 아이몬, `server/notes.html`): a 메모 card to add (with an optional time), tick, set a time and delete; an open note whose time passed is marked.
+  `notesCards` with `PetBubble.showFile`; to-dos only): the note's text, its time, 완료 (`done`) and 닫기. It tells the server `seen` at once, so the other device and the page
+  do not show it again. The bubble's 메모 item opens the notes panel (PC: `aimon_notes.c`'s window; phone: the notes sheet `NoteActivity` / `NoteSheet`); both show the two lists as tabs (할 일 / 메모장), add, tick, edit, delete, move a note to the other list and reorder by drag, through a queue kept on the device (PC `<settings>.notes`, phone `NoteOutbox`): a change made offline shows at once and goes out, in order and with the same request id, when the server can be reached (given up after 30 days, or when the server refuses it: its message is shown).
+- **The web page** (내 아이몬, `server/notes.html`): a 메모 card with the 할 일 / 메모장 tabs to add (a to-do with an optional time), tick, set a time, edit a 메모장 note, move a note to the other list, reorder by its handle (Alt+Up / Alt+Down on it) and delete; an open to-do whose time passed is marked.
 - Tests: `tools/notes_test.mjs`.
 
 ### 아이몬 플러스 (entitlement plumbing, payments off)

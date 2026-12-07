@@ -664,8 +664,17 @@ BOOL  aimon_login_running(void);
 void  aimon_who_refresh(void);                    // reads the account (whoami); -> aimon_pair_show_account
 void  aimon_feed(void);                           // UI thread: one meal for the active Aimon (server `feed`); -> balloon, form refresh
 void  aimon_form_refresh(void);                   // reads the active Aimon's form (whoami `aimon`); -> aimon_packs_want
-void  aimon_web_open(void);                       // UI thread: the Aimon web page, signed in, in an app window
+void  aimon_web_open(void);                       // UI thread: the Aimon web page, signed in, in its own window (aimon_web.c)
 void  aimon_web_open_at(const char *page);        // the same at a part of it ("shop"; a string that stays valid)
+void  aimon_web_sign_in_again(void);              // UI thread: the web window's page lost its session: a fresh one-time code
+// aimon_web.c: 아이몬 메뉴 in Aimon's own window (WebView2), a second process `Aimon.exe --web`
+int   aimon_web_main(void);                       // main(): `--web`, the window's process
+BOOL  web_client_usable(void);                    // the WebView2 runtime is there (and this is the 32-bit build)
+HWND  web_client_window(void);
+BOOL  web_client_show(void);                      // UI thread: raises the window there; FALSE: none
+BOOL  web_client_start(void);                     // UI thread: starts its process (it shows at once); TRUE: started or there
+BOOL  web_client_deliver(const char *url, DWORD wait_ms);   // any thread: the window shows this address of the page
+void  web_client_stale(BOOL quit);                // a new Aimon: an old window quits once hidden (quit: at once)
 void  aimon_identity_changed(BOOL new_account);   // UI thread: restart sync and presence with the identity
 // aimon_pair.c: the "Aimon 계정" window (UI thread): account, EXP, devices, Google sign-in, the web page.
 void  aimon_pair_open(void);
@@ -809,6 +818,7 @@ BOOL parcel_send_path(const WCHAR *path, BOOL phone_only);   // UI thread: a fil
 // battery) and aimon_snap.c (screen send). Messages of the relay with an app type go to handoff_relay_msg (UI thread).
 #define WM_APP_HANDOFF          (WM_APP + 70) // wParam = HO_OP_*, lParam = malloc'd result (workers) or 0; -> handoff_on_msg
 #define WM_APP_ADMIN_FRONT      (WM_APP + 71) // input.c: an administrator window took the keys from mouse mode; a balloon, once a run
+#define WM_APP_WEB_CODE         (WM_APP + 73) // aimon_web.c's window: its page lost its session -> aimon_web_sign_in_again; wParam 1 (tools/vim_post web): aimon_web_open
 #define WM_APP_NOTES_OPEN       (WM_APP + 72) // tools/vim_post notes: what the bubble's 메모 does (opens or closes the panel)
 enum { HO_OP_PHONES = 1, HO_OP_CLIP_KEY, HO_OP_SNAP_KEY, HO_OP_SNAP_DONE };
 void handoff_start(void);                       // tailmon_presence_start: the phone-state worker

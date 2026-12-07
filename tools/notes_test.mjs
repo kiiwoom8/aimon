@@ -8,7 +8,7 @@ const FILES = ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Social',
 const data = new Map(), cache = new Map();
 const props = {
   getProperty: k => data.get(k) ?? null,
-  setProperty: (k, v) => { assert.ok(Buffer.byteLength(v) < 9000, 'a property over 9 KB: ' + k); data.set(k, v); },
+  setProperty: (k, v) => { assert.ok(Buffer.byteLength(v) < (/:notes$/.test(k) ? 256 * 1024 : 9000), 'a property over its limit: ' + k); data.set(k, v); },
   setProperties: batch => Object.entries(batch).forEach(([k, v]) => props.setProperty(k, v)),
   deleteProperty: k => data.delete(k),
   getKeys: () => [...data.keys()],
@@ -88,6 +88,20 @@ ok(v.repeat && v.items.length === 2, 'a repeated request id adds nothing');
 eq(web(kim, 'notes').items.map(i => i.text), ['우유 사기', '약 먹기']);
 eq(dev(kim.pc, 'get', 'notes').value.items.length, 2, 'a device reads the document with get');
 ok(web(kim, 'status').notesSeq > 0, 'status carries notesSeq');
+// an offline note names its own id: the answer carries it, and the same id under a new request id is that add again
+v = dev(kim.pc, 'noteAdd', req(), '오프라인 메모', 0, 'n0ff11e0a');
+eq(v.id, 'n0ff11e0a', 'the answer names the added id'); ok(v.items.some(i => i.id === 'n0ff11e0a'), 'stored under the named id');
+v = dev(kim.phone, 'noteAdd', req(), '오프라인 메모', 0, 'n0ff11e0a');
+ok(v.repeat && v.id === 'n0ff11e0a' && v.items.length === 3, 'a known id is a repeat, whatever the request id');
+v = dev(kim.pc, 'noteAdd', req(), '아이디 없음', 0, 'bogus');
+ok(/^n[0-9a-f]{8}$/.test(v.id) && v.id !== 'bogus' && v.items.length === 4, 'a malformed id is ignored');
+v = dev(kim.pc, 'noteDel', req(), v.id);
+v = web(kim, 'noteAdd', req(), '웹 메모', 0, 'n0ff11e0b');
+eq(v.id, 'n0ff11e0b', 'the web page may name an id too');
+v = dev(kim.pc, 'noteDel', req(), 'n0ff11e0b');
+v = dev(kim.pc, 'noteDel', req(), 'n0ff11e0a');
+eq(v.items.length, 2);
+ok(v.id === undefined, 'only an add names an id');
 // validation
 refuses(() => dev(kim.pc, 'noteAdd', req(), '', 0), /1~200자/, 'empty text');
 refuses(() => dev(kim.pc, 'noteAdd', req(), '가'.repeat(201), 0), /1~200자/, 'text over 200');
@@ -136,14 +150,53 @@ for (const i of v.items) dev(kim.pc, 'noteDel', req(), i.id);
 for (let i = 0; i < 50; i++) dev(kim.pc, 'noteAdd', req(), 'n' + i, 0);
 eq(dev(kim.pc, 'notes').items.length, 50);
 refuses(() => dev(kim.pc, 'noteAdd', req(), 'one more', 0), /50개까지/, 'a 51st note');
-// the document must fit one Script Property (Korean is 3 bytes a character)
+// both lists full of the longest Korean text fit the notes document (the VM store allows it 256 KB)
 for (const i of dev(kim.pc, 'notes').items) dev(kim.pc, 'noteDel', req(), i.id);
 {
-  let n = 0, err = '';
-  for (; n < 50; n++) { try { dev(kim.pc, 'noteAdd', req(), String(n % 10).repeat(1) + '가'.repeat(199), 0); } catch (e) { err = e.message; break; } }
-  ok(n >= 10 && n < 50 && /공간이 가득/.test(err), 'long notes stop at the property size, not at 50: ' + n + ' ' + err);
-  ok(Buffer.byteLength(data.get(env.docKey_(kim.aid, 'notes'))) < 9000, 'the stored document stays under 9 KB');
-  for (const i of dev(kim.pc, 'notes').items) dev(kim.pc, 'noteDel', req(), i.id);
+  for (let n = 0; n < 50; n++) dev(kim.pc, 'noteAdd', req(), String(n % 10) + '가'.repeat(199), 0);
+  for (let n = 0; n < 50; n++) dev(kim.pc, 'noteAdd', req(), String(n % 10) + '나'.repeat(999), 0, undefined, 1);
+  const all = dev(kim.pc, 'notes').items;
+  ok(all.length === 100 && all.filter(i => i.k === 1).length === 50, '50 to-dos and 50 memos of full length');
+  refuses(() => dev(kim.pc, 'noteAdd', req(), 'one more', 0, undefined, 1), /50개까지/, 'a 51st memo');
+  ok(Buffer.byteLength(data.get(env.docKey_(kim.aid, 'notes'))) < 200000, 'under NOTES_.BYTES');
+  for (const i of all) dev(kim.pc, 'noteDel', req(), i.id);
+}
+// 메모 (k 1): long-term notes, a list of their own; and the user's order in each list
+{
+  let w = dev(kim.pc, 'noteAdd', req(), '할 일 A', 0); const a = w.id;
+  w = dev(kim.pc, 'noteAdd', req(), '할 일 B', clock + 7200000); const b = w.id;
+  w = dev(kim.pc, 'noteAdd', req(), '할 일 C', clock + 3600000); const c = w.id;
+  eq(w.items.filter(i => i.k === 0).map(i => i.id), [a, b, c], 'a new note goes last, whatever its time');
+  w = dev(kim.phone, 'noteAdd', req(), '긴 메모 '.repeat(100).trim(), clock + 3600000, undefined, 1); const m1 = w.id;
+  const memo = w.items.find(i => i.id === m1);
+  ok(memo.k === 1 && memo.due === 0 && memo.text.length > 200, 'a memo: longer text, no time');
+  refuses(() => dev(kim.pc, 'noteAdd', req(), 'x'.repeat(1001), 0, undefined, 1), /1~1000자/, 'a memo over 1000');
+  refuses(() => dev(kim.pc, 'noteAdd', req(), 'x'.repeat(201), 0), /1~200자/, 'a to-do over 200');
+  w = dev(kim.pc, 'noteAdd', req(), '메모 2', 0, undefined, 1); const m2 = w.id;
+  eq(w.items.map(i => i.id), [a, b, c, m1, m2], 'to-dos in order, then memos in order');
+  w = dev(kim.pc, 'noteSet', req(), c, { after: '' });
+  eq(w.items.filter(i => i.k === 0).map(i => i.id), [c, a, b], 'moved to the top');
+  w = dev(kim.phone, 'noteSet', req(), c, { after: a });
+  eq(w.items.filter(i => i.k === 0).map(i => i.id), [a, c, b], 'moved after a');
+  eq(w.items.filter(i => i.k === 0).map(i => i.ord), [1, 2, 3], 'numbered 1..n');
+  w = dev(kim.pc, 'noteSet', req(), m2, { after: '' });
+  eq(w.items.filter(i => i.k === 1).map(i => i.id), [m2, m1], 'memos have their own order');
+  w = dev(kim.pc, 'noteSet', req(), b, { after: 'n12345678' });
+  eq(w.items.filter(i => i.k === 0).map(i => i.id), [a, c, b], 'after a note gone elsewhere: no move');
+  w = dev(kim.pc, 'noteSet', req(), m1, { done: 1 });
+  ok(!w.items.find(i => i.id === m1).done, 'a memo is never ticked');
+  w = dev(kim.pc, 'noteSet', req(), b, { k: 1 });
+  ok(w.items.find(i => i.id === b).k === 1 && w.items.find(i => i.id === b).due === 0, 'a to-do becomes a memo, its time gone');
+  eq(w.items.filter(i => i.k === 1).map(i => i.id), [m2, m1, b], 'last in the memos');
+  w = dev(kim.pc, 'noteAdd', req(), '길'.repeat(300), 0, undefined, 1); const long = w.id;
+  refuses(() => dev(kim.pc, 'noteSet', req(), long, { k: 0 }), /1~200자/, 'a memo over 200 characters stays a memo');
+  w = dev(kim.pc, 'noteSet', req(), long, { k: 0, text: '짧게' });
+  ok(w.items.find(i => i.id === long).k === 0, 'shortened in the same change, it becomes a to-do');
+  dev(kim.pc, 'noteDel', req(), long);
+  w = dev(kim.pc, 'noteSet', req(), a, { done: 1 });
+  w = dev(kim.pc, 'noteSet', req(), a, { done: 0 });
+  eq(w.items.filter(i => i.k === 0).map(i => i.id), [a, c], 'a reopened note keeps its place');
+  for (const i of w.items) dev(kim.pc, 'noteDel', req(), i.id);
 }
 // the burst limit
 {

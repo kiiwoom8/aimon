@@ -1384,6 +1384,10 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
             return 0;
         }
         break;
+    case WM_APP_WEB_CODE:   // wParam 1: tools/vim_post web (opens it as the tray does)
+        if (wp) aimon_web_open();
+        else aimon_web_sign_in_again();
+        return 0;
     case WM_APP_NOTES_OPEN:
         notes_open();
         return 0;
@@ -1547,6 +1551,10 @@ int main(void)
 
     g_hinst = GetModuleHandleW(NULL);
 
+    // 아이몬 메뉴's own window (aimon_web.c): its own process, nothing else of the program runs in it.
+    if (has_arg(L"--web"))
+        return aimon_web_main();
+
     // A guard (or its launcher) for another run: nothing else of the program runs here.
     {
         int code;
@@ -1598,6 +1606,7 @@ int main(void)
 
     update_cleanup();
     update_drop_old_name();
+    web_client_stale(FALSE);   // a 아이몬 메뉴 window of the last run quits once hidden (it keeps the old exe open)
 
     ZeroMemory(&wc, sizeof(wc));
     wc.cbSize        = sizeof(wc);

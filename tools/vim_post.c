@@ -2,6 +2,7 @@
 // usage: vim_post open|close|again   posts WM_APP_HINT_OPEN / _CLOSE / _AGAIN
 //        vim_post quit                quits vim mouse (WM_APP_QUIT)
 //        vim_post notes               opens or closes the 메모 panel (WM_APP_NOTES_OPEN)
+//        vim_post web                 opens 아이몬 메뉴 as the tray does (WM_APP_WEB_CODE, wParam 1)
 //        vim_post front <pid>         brings that process's browser window to
 //                                     the front; prints the window that was
 //        vim_post back <hwnd>         gives the front back to that window
@@ -64,6 +65,7 @@ int main(int argc, char **argv)
 {
     HWND wnd;
     UINT msg;
+    WPARAM wp = 0;
 
     if (argc >= 3 && strcmp(argv[1], "front") == 0) {
         print_front("was");
@@ -111,6 +113,7 @@ int main(int argc, char **argv)
     else if (strcmp(argv[1], "again") == 0) msg = WM_APP_HINT_AGAIN;
     else if (strcmp(argv[1], "quit") == 0) msg = WM_APP_QUIT;
     else if (strcmp(argv[1], "notes") == 0) msg = WM_APP_NOTES_OPEN;
+    else if (strcmp(argv[1], "web") == 0) { msg = WM_APP_WEB_CODE; wp = 1; }
     else {
         fprintf(stderr, "unknown message %s\n", argv[1]);
         return 2;
@@ -121,5 +124,5 @@ int main(int argc, char **argv)
         return 1;
     }
     print_front("front");
-    return PostMessageW(wnd, msg, 0, 0) ? 0 : 1;
+    return PostMessageW(wnd, msg, wp, 0) ? 0 : 1;
 }

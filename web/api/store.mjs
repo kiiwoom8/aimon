@@ -13,6 +13,10 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 
 export const VALUE_MAX = 9216;   // Apps Script: 9 KB per value (the 500 KB total is not kept here)
+// The one exception: an account's `notes` document (메모 holds long-term notes of up to 1,000 characters, server/Notes.js
+// NOTES_.BYTES). A document over 9 KB cannot go back to Apps Script (tools/api_cutover.py back).
+export const NOTES_VALUE_MAX = 256 * 1024;
+export const valueMax = k => (/:notes$/.test(k) ? NOTES_VALUE_MAX : VALUE_MAX);
 
 export class Store {
   constructor(dir, opts = {}) {
@@ -87,7 +91,7 @@ export class Store {
 
   static check(k, v) {
     if (typeof k !== 'string' || !k) throw new Error('Argument cannot be null: key');
-    if (Buffer.byteLength(v) > VALUE_MAX) throw new Error('Argument too large: value');
+    if (Buffer.byteLength(v) > valueMax(k)) throw new Error('Argument too large: value');
   }
 
   set(k, v) { v = String(v); Store.check(k, v); this._commit({ s: { [k]: v } }); }

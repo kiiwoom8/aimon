@@ -29,24 +29,31 @@
 #include <wchar.h>
 
 #define NT_MAX        50
-#define NT_JOBS       40
+#define NT_JOBS       60
 #define NT_POLL_MS    60000
 #define NT_RETRY_MS   15000
-#define NT_TRIES      20
+#define NT_GIVEUP_MS  (30LL * 86400 * 1000)  // a change offline this long is given up (the connection never came back)
 #define NT_LATE_MS    (12LL * 3600 * 1000)   // a note later than this when it is first seen is not announced (it was missed)
 #define NT_SHOWN      24
 #define NT_SLOT       4                       // tailmon_presence.c TP_PARCEL_SLOTS (3 is aimon_handoff.c's)
-#define NT_TEXT       200
+#define NT_TEXT       200                     // a 할 일 note (k 0)
+#define NT_MEMO       1000                    // a 메모장 note (k 1): kept long, no time, never ticked
+#define NT_ITEMS      (NT_MAX * 2)            // both lists, 50 each
 #define NT_WIN_CLASS  L"AimonNoteWindow"
 #define WM_NT_VIEW    (WM_APP + 1)            // the worker to the panel: a new list (or a failed first read)
 #define WM_NT_FAIL    (WM_APP + 2)            // the worker to the panel: a change was refused or given up (g_fails)
 
-typedef struct { char id[16]; WCHAR text[NT_TEXT + 1]; long long due; BOOL done, seen; } Note;
-enum { JOB_ADD = 1, JOB_DONE, JOB_SEEN, JOB_REOPEN, JOB_SET, JOB_DEL };
+// k: the list (0 할 일, 1 메모장); ord: its place in the user's order (the server's view already comes in that order)
+typedef struct { char id[16]; WCHAR text[NT_MEMO + 1]; long long due; BOOL done, seen; int k, ord; } Note;
+// JOB_MOVE: right after the note whose id is in text ("" = the top of its list); JOB_KIND: to the other list (JF_MEMO: to 메모장)
+enum { JOB_ADD = 1, JOB_DONE, JOB_SEEN, JOB_REOPEN, JOB_SET, JOB_DEL, JOB_MOVE, JOB_KIND };
 #define JF_TEXT 1                             // JOB_SET changes the text
 #define JF_DUE  2                             // JOB_SET changes the time (due 0 = none)
-// applied: the answer's view already holds this job's change (the panel's drawing from the queue skips it)
-typedef struct { int op; char req[48]; char id[16]; char text[640]; long long due; int flags, tries; BOOL applied; } Job;
+#define JF_MEMO 4                             // JOB_ADD: a 메모장 note; JOB_KIND: to 메모장 (else to 할 일)
+// applied: the answer's view already holds this job's change (the panel's drawing from the queue skips it). An add names its
+// note's id itself (the server takes it), so a note written offline can be ticked, changed or deleted before it reaches the
+// server. made: when it was queued (this PC's clock), for the 30-day limit.
+typedef struct { int op; char req[48]; char id[16]; char text[NT_MEMO * 3 + 8]; long long due, made; int flags, tries; BOOL applied; } Job;
 // A refused or given-up add / change, for the panel: words = the server's own words, empty = the connection message
 typedef struct { char req[48]; WCHAR words[200]; BOOL gone; } NtFail;
 
@@ -59,11 +66,15 @@ static int g_njobs;
 static NtFail g_fails[8];
 static int g_nfails;
 static WCHAR g_fail_text[200];                // the balloon's text for a change that failed while no panel was open
-static Note g_notes[NT_MAX];
+static Note g_notes[NT_ITEMS];
 static int g_nnotes;
 static BOOL g_loaded;
 static long long g_off;                       // the server's clock minus this PC's (ms), from the last answer
 static DWORD g_req_n;
+static char g_acct[48];                       // the account the queue and the cached list belong to ("" = not known yet)
+static volatile LONG g_offline;               // the last call for a queued change found no connection (the panel says so)
+static volatile LONG g_tab_saved;             // the panel's list when it last closed (0 할 일, 1 메모장), kept in the file
+static CRITICAL_SECTION g_file_cs;            // "<settings>.notes": one writer at a time
 
 // UI thread
 static char g_shown[NT_SHOWN][16];
@@ -101,7 +112,56 @@ static void make_req(char *out, size_t cch)
              (unsigned long)(++g_req_n & 0xffff), (unsigned long)(GetCurrentProcessId() & 0xffff));
 }
 
-// Queues a change; its request id goes into req (48 bytes) when given. FALSE: the queue is full.
+// A new note's id, as the server writes them (n + 8 hex): from the system's random source (RtlGenRandom), else the clocks.
+static void new_note_id(char *out, size_t cch)
+{
+    typedef BOOLEAN (WINAPI *GenRandomFn)(PVOID, ULONG);
+    static GenRandomFn gen;
+    static BOOL looked;
+    unsigned long v = 0;
+    if (!looked) {
+        HMODULE adv = GetModuleHandleW(L"advapi32.dll");
+        FARPROC p = adv ? GetProcAddress(adv, "SystemFunction036") : NULL;
+        looked = TRUE;
+        CopyMemory(&gen, &p, sizeof(gen));
+    }
+    if (!gen || !gen(&v, sizeof(v))) {
+        LARGE_INTEGER q;
+        QueryPerformanceCounter(&q);
+        v = (unsigned long)q.LowPart * 2654435761u ^ (unsigned long)GetTickCount() * 40503u ^ (unsigned long)(++g_req_n) << 20;
+    }
+    snprintf(out, cch, "n%08lx", v & 0xffffffffUL);
+}
+
+static void notes_save(void);
+
+// UTF-8 -> UTF-16 into cch units; a longer text keeps its start (an emoji is two units, the server counts it as one).
+static void u8_to_w(const char *s, WCHAR *out, int cch)
+{
+    int n = s ? MultiByteToWideChar(CP_UTF8, 0, s, -1, NULL, 0) : 0;
+    out[0] = 0;
+    if (n <= 0) return;
+    if (n <= cch) { if (MultiByteToWideChar(CP_UTF8, 0, s, -1, out, cch) <= 0) out[0] = 0; }
+    else {
+        WCHAR *all = (WCHAR *)malloc(sizeof(WCHAR) * (size_t)n);
+        if (all && MultiByteToWideChar(CP_UTF8, 0, s, -1, all, n) > 0) {
+            lstrcpynW(out, all, cch);
+            if (cch > 1 && out[cch - 2] >= 0xD800 && out[cch - 2] <= 0xDBFF) out[cch - 2] = 0;   // half an emoji
+        }
+        free(all);
+    }
+    out[cch - 1] = 0;
+}
+
+// Memory that held the notes' text or the identity, zeroed before it is freed (the compiler may not drop these stores).
+static void wipe(void *p, size_t n)
+{
+    volatile unsigned char *b = (volatile unsigned char *)p;
+    while (n--) *b++ = 0;
+}
+
+// Queues a change; its request id goes into req (48 bytes) when given. FALSE: the queue is full. The queue is kept in
+// "<settings>.notes", so a change made offline (or before a restart) goes out when the server can be reached.
 static BOOL queue_job_ex(int op, const char *id, const char *text, long long due, int flags, char *req)
 {
     Job j;
@@ -110,13 +170,16 @@ static BOOL queue_job_ex(int op, const char *id, const char *text, long long due
     j.op = op;
     make_req(j.req, sizeof(j.req));
     if (id) snprintf(j.id, sizeof(j.id), "%s", id);
+    else if (op == JOB_ADD) new_note_id(j.id, sizeof(j.id));
     if (text) snprintf(j.text, sizeof(j.text), "%s", text);
     j.due = due;
     j.flags = flags;
+    j.made = local_utc_ms();
     EnterCriticalSection(&g_cs);
     ok = g_njobs < NT_JOBS;
     if (ok) g_jobs[g_njobs++] = j;
     LeaveCriticalSection(&g_cs);
+    if (ok) notes_save();
     if (ok && req) snprintf(req, 48, "%s", j.req);
     if (g_ev) SetEvent(g_ev);
     return ok;
@@ -144,12 +207,11 @@ static BOOL read_view(const char *v, BOOL applied)
     int n = 0;
 
     if (!items || *items != '[') return FALSE;
-    fresh = (Note *)calloc(NT_MAX, sizeof(Note));
+    fresh = (Note *)calloc(NT_ITEMS, sizeof(Note));
     if (!fresh) return FALSE;
-    for (p = skip_ws(items + 1); p && *p == '{' && n < NT_MAX; p = skip_ws(p)) {
+    for (p = skip_ws(items + 1); p && *p == '{' && n < NT_ITEMS; p = skip_ws(p)) {
         const char *next = tailmon_jskip(p), *f;
         AimonBuf b = {0};
-        char text[640];
         if (!next) break;
         f = tailmon_jfind(p, "id");
         b.failed = FALSE;
@@ -157,12 +219,11 @@ static BOOL read_view(const char *v, BOOL applied)
         free(b.p);
         b.p = NULL; b.len = b.cap = 0;
         f = tailmon_jfind(p, "text");
-        text[0] = 0;
-        if (f && tailmon_jstr(f, &b) && b.p) snprintf(text, sizeof(text), "%s", b.p);
+        if (f && tailmon_jstr(f, &b) && b.p) u8_to_w(b.p, fresh[n].text, NT_MEMO + 1);
         free(b.p);
-        if (MultiByteToWideChar(CP_UTF8, 0, text, -1, fresh[n].text, NT_TEXT + 1) <= 0) fresh[n].text[0] = 0;
-        fresh[n].text[NT_TEXT] = 0;
         fresh[n].due = tailmon_jnum(tailmon_jfind(p, "due"));
+        fresh[n].k = tailmon_jnum(tailmon_jfind(p, "k")) == 1 ? 1 : 0;
+        fresh[n].ord = (int)tailmon_jnum(tailmon_jfind(p, "ord"));
         f = tailmon_jfind(p, "done");
         fresh[n].done = f && tailmon_jnum(f) > 0;
         f = tailmon_jfind(p, "seen");
@@ -171,18 +232,287 @@ static BOOL read_view(const char *v, BOOL applied)
         p = skip_ws(next);
         if (p && *p == ',') p = skip_ws(p + 1);
     }
-    EnterCriticalSection(&g_cs);
-    memcpy(g_notes, fresh, sizeof(g_notes));
-    g_nnotes = n;
-    g_loaded = TRUE;
-    if (now > 0) g_off = now - local_utc_ms();
-    if (applied && g_njobs > 0) g_jobs[0].applied = TRUE;
-    LeaveCriticalSection(&g_cs);
+    {
+        BOOL changed;
+        EnterCriticalSection(&g_cs);
+        changed = !g_loaded || n != g_nnotes || memcmp(g_notes, fresh, sizeof(Note) * (size_t)n) != 0;
+        memcpy(g_notes, fresh, sizeof(g_notes));
+        g_nnotes = n;
+        g_loaded = TRUE;
+        if (now > 0) g_off = now - local_utc_ms();
+        if (applied && g_njobs > 0) g_jobs[0].applied = TRUE;
+        LeaveCriticalSection(&g_cs);
+        if (changed) notes_save();   // the list this PC shows while offline or right after a start
+    }
     free(fresh);
     InterlockedExchange(&g_load_fail, 0);
     post = g_post_wnd;
     if (post) PostMessageW(post, WM_NT_VIEW, 0, 0);
     return TRUE;
+}
+
+// ---------------------------------------------------------------------------
+// "<settings>.notes": the queue of changes not yet answered and the last list, so notes written offline survive a restart and
+// go out when the server can be reached, and the panel shows the notes with no connection. Text lines (any build reads them):
+//   aimon-notes 1 / acct <account> / off <ms> / tab <0|1> / note <id> <due> <done> <seen> <utf8 hex> <k> <ord>
+//   job <op> <req> <id or -> <due> <flags> <made> <utf8 hex>
+// (k and ord came later: a file without them reads as 할 일 in the server's order.)
+
+static BOOL notes_path(WCHAR *out, size_t cch)
+{
+    const WCHAR *ini = config_path(), *dot = wcsrchr(ini, L'.'), *slash = wcsrchr(ini, L'\\');
+    size_t stem = (dot && (!slash || dot > slash)) ? (size_t)(dot - ini) : wcslen(ini);
+    if (!stem || stem + 7 > cch) return FALSE;
+    memcpy(out, ini, stem * sizeof(WCHAR));
+    lstrcpynW(out + stem, L".notes", 7);
+    return TRUE;
+}
+
+static void put_hex(AimonBuf *b, const char *s)
+{
+    static const char hex[] = "0123456789abcdef";
+    char two[3] = {0, 0, 0};
+    if (!*s) { aimon_buf_str(b, "-"); return; }
+    for (; *s; ++s) {
+        two[0] = hex[((unsigned char)*s) >> 4];
+        two[1] = hex[((unsigned char)*s) & 15];
+        aimon_buf_str(b, two);
+    }
+}
+
+static int hexval(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; }
+
+static void get_hex(const char *s, char *out, size_t cch)
+{
+    size_t n = 0;
+    while (s && hexval(s[0]) >= 0 && hexval(s[1]) >= 0 && n + 1 < cch) {
+        out[n++] = (char)(hexval(s[0]) * 16 + hexval(s[1]));
+        s += 2;
+    }
+    out[n] = 0;
+}
+
+// The next space-separated word of a line (moves *p past it); "" at the end.
+static void word(const char **p, char *out, size_t cch)
+{
+    size_t n = 0;
+    while (**p == ' ') ++*p;
+    while (**p && **p != ' ' && **p != '\r' && **p != '\n') { if (n + 1 < cch) out[n++] = **p; ++*p; }
+    out[n] = 0;
+}
+
+static long long word_ll(const char **p)
+{
+    char w[24];
+    long long v = 0;
+    const char *s;
+    word(p, w, sizeof(w));
+    for (s = w; *s >= '0' && *s <= '9'; ++s) v = v * 10 + (*s - '0');
+    return v;
+}
+
+static void notes_save(void)
+{
+    WCHAR path[APP_PATH_MAX], tmp[APP_PATH_MAX + 8];
+    AimonBuf b = {0};
+    Note *notes;
+    Job *jobs;
+    int nn, nj, i;
+    char acct[48], utf8[NT_MEMO * 3 + 8];
+    long long off;
+    BOOL loaded;
+    HANDLE f;
+    DWORD wrote = 0;
+
+    if (!g_inited || !notes_path(path, APP_PATH_MAX)) return;
+    notes = (Note *)malloc(sizeof(g_notes));
+    jobs = (Job *)malloc(sizeof(g_jobs));
+    if (!notes || !jobs) { free(notes); free(jobs); return; }
+    EnterCriticalSection(&g_file_cs);
+    EnterCriticalSection(&g_cs);
+    nn = g_nnotes;
+    memcpy(notes, g_notes, sizeof(Note) * (size_t)nn);
+    nj = g_njobs;
+    memcpy(jobs, g_jobs, sizeof(Job) * (size_t)nj);
+    snprintf(acct, sizeof(acct), "%s", g_acct);
+    off = g_off;
+    loaded = g_loaded;
+    LeaveCriticalSection(&g_cs);
+    aimon_buf_str(&b, "aimon-notes 1\nacct ");
+    aimon_buf_str(&b, acct[0] ? acct : "-");
+    aimon_buf_str(&b, "\noff ");
+    aimon_buf_str(&b, off < 0 ? "-" : "");
+    put_ll(&b, off < 0 ? -off : off);
+    aimon_buf_str(&b, g_tab_saved ? "\ntab 1\n" : "\ntab 0\n");
+    for (i = 0; loaded && i < nn; ++i) {
+        aimon_buf_str(&b, "note ");
+        aimon_buf_str(&b, notes[i].id);
+        aimon_buf_str(&b, " ");
+        put_ll(&b, notes[i].due);
+        aimon_buf_str(&b, notes[i].done ? " 1" : " 0");
+        aimon_buf_str(&b, notes[i].seen ? " 1 " : " 0 ");
+        if (WideCharToMultiByte(CP_UTF8, 0, notes[i].text, -1, utf8, sizeof(utf8), NULL, NULL) <= 0) utf8[0] = 0;
+        put_hex(&b, utf8);
+        aimon_buf_str(&b, notes[i].k ? " 1 " : " 0 ");
+        put_ll(&b, notes[i].ord);
+        aimon_buf_str(&b, "\n");
+    }
+    if (loaded && nn == 0) aimon_buf_str(&b, "empty\n");   // a known empty list, not an unknown one
+    for (i = 0; i < nj; ++i) {
+        char op[4];
+        if (jobs[i].applied) continue;
+        snprintf(op, sizeof(op), "%d", jobs[i].op);
+        aimon_buf_str(&b, "job ");
+        aimon_buf_str(&b, op);
+        aimon_buf_str(&b, " ");
+        aimon_buf_str(&b, jobs[i].req);
+        aimon_buf_str(&b, " ");
+        aimon_buf_str(&b, jobs[i].id[0] ? jobs[i].id : "-");
+        aimon_buf_str(&b, " ");
+        put_ll(&b, jobs[i].due);
+        snprintf(op, sizeof(op), "%d", jobs[i].flags & 7);
+        aimon_buf_str(&b, " ");
+        aimon_buf_str(&b, op);
+        aimon_buf_str(&b, " ");
+        put_ll(&b, jobs[i].made);
+        aimon_buf_str(&b, " ");
+        put_hex(&b, jobs[i].text);
+        aimon_buf_str(&b, "\n");
+    }
+    free(notes);
+    free(jobs);
+    if (!b.failed && b.p) {
+        _snwprintf(tmp, APP_PATH_MAX + 8, L"%ls.tmp", path);
+        tmp[APP_PATH_MAX + 7] = 0;
+        f = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (f != INVALID_HANDLE_VALUE) {
+            BOOL ok = WriteFile(f, b.p, (DWORD)b.len, &wrote, NULL) && wrote == (DWORD)b.len;
+            CloseHandle(f);
+            if (!ok || !MoveFileExW(tmp, path, MOVEFILE_REPLACE_EXISTING)) DeleteFileW(tmp);
+        }
+    }
+    LeaveCriticalSection(&g_file_cs);
+    if (b.p) wipe(b.p, b.len);
+    free(b.p);
+}
+
+// At the start (before the worker runs): the queue and the list of the account this PC is signed in to.
+static void notes_load(void)
+{
+    WCHAR path[APP_PATH_MAX];
+    HANDLE f;
+    LARGE_INTEGER size;
+    char *text, *line, *next;
+    DWORD got = 0;
+    AimonId id;
+    BOOL signed_in = aimon_identity(&id) && id.account[0], mine = FALSE, any_note = FALSE;
+    static char s_hex[NT_MEMO * 6 + 16], s_utf8[NT_MEMO * 3 + 8];   // one call, at the start
+
+    if (!notes_path(path, APP_PATH_MAX)) goto done;
+    f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) goto done;
+    if (!GetFileSizeEx(f, &size) || size.QuadPart <= 0 || size.QuadPart > 4 * 1024 * 1024 ||
+        !(text = (char *)malloc((size_t)size.QuadPart + 1))) {
+        CloseHandle(f);
+        goto done;
+    }
+    if (!ReadFile(f, text, (DWORD)size.QuadPart, &got, NULL)) got = 0;
+    CloseHandle(f);
+    text[got] = 0;
+    if (strncmp(text, "aimon-notes 1", 13) != 0) { free(text); goto done; }
+    for (line = text; line && *line; line = next) {
+        const char *p = line;
+        char kind[8];
+        next = strchr(line, '\n');
+        if (next) *next++ = 0;
+        word(&p, kind, sizeof(kind));
+        if (!strcmp(kind, "acct")) {
+            char a[48];
+            word(&p, a, sizeof(a));
+            if (strcmp(a, "-") != 0) snprintf(g_acct, sizeof(g_acct), "%s", a);
+            mine = !signed_in || !g_acct[0] || strcmp(g_acct, id.account) == 0;   // "-": queued before the account was known
+            if (!mine) { app_log(L"notes: the file is another account's: not used"); g_acct[0] = 0; break; }
+        } else if (!strcmp(kind, "off")) {
+            BOOL neg;
+            while (*p == ' ') ++p;
+            neg = *p == '-';
+            if (neg) ++p;
+            g_off = word_ll(&p);
+            if (neg) g_off = -g_off;
+        } else if (!strcmp(kind, "tab")) {
+            g_tab_saved = word_ll(&p) == 1;
+        } else if (!strcmp(kind, "empty")) {
+            any_note = TRUE;
+        } else if (!strcmp(kind, "note") && g_nnotes < NT_ITEMS) {
+            Note *n = &g_notes[g_nnotes];
+            char flag[4];
+            ZeroMemory(n, sizeof(*n));
+            word(&p, n->id, sizeof(n->id));
+            n->due = word_ll(&p);
+            word(&p, flag, sizeof(flag)); n->done = flag[0] == '1';
+            word(&p, flag, sizeof(flag)); n->seen = flag[0] == '1';
+            word(&p, s_hex, sizeof(s_hex));
+            get_hex(s_hex, s_utf8, sizeof(s_utf8));
+            u8_to_w(s_utf8, n->text, NT_MEMO + 1);
+            n->k = word_ll(&p) == 1 ? 1 : 0;
+            n->ord = (int)word_ll(&p);
+            if (n->id[0] == 'n') { ++g_nnotes; any_note = TRUE; }
+        } else if (!strcmp(kind, "job") && g_njobs < NT_JOBS) {
+            Job *j = &g_jobs[g_njobs];
+            char w[48];
+            ZeroMemory(j, sizeof(*j));
+            word(&p, w, sizeof(w)); j->op = atoi(w);
+            word(&p, j->req, sizeof(j->req));
+            word(&p, j->id, sizeof(j->id));
+            if (!strcmp(j->id, "-")) j->id[0] = 0;
+            j->due = word_ll(&p);
+            word(&p, w, sizeof(w)); j->flags = atoi(w) & 7;
+            j->made = word_ll(&p);
+            if (j->made <= 0) j->made = local_utc_ms();
+            word(&p, s_hex, sizeof(s_hex));
+            if (strcmp(s_hex, "-") != 0) get_hex(s_hex, j->text, sizeof(j->text));
+            if (j->op >= JOB_ADD && j->op <= JOB_KIND && j->req[0] && (j->op == JOB_ADD ? j->text[0] != 0 : j->id[0] != 0)) ++g_njobs;
+        }
+    }
+    free(text);
+    if (!mine) { g_nnotes = 0; g_njobs = 0; g_off = 0; }
+    else {
+        g_loaded = any_note;
+        if (g_njobs) app_log(L"notes: %d change(s) from the last run wait to go out", g_njobs);
+    }
+done:
+    wipe(&id, sizeof(id));
+}
+
+// The queue and the cached list belong to one account: another sign-in drops them, so nothing goes to the wrong account.
+// FALSE: not signed in (everything waits).
+static BOOL account_ready(void)
+{
+    AimonId id;
+    BOOL ok = aimon_identity(&id) && id.email[0] && id.account[0], changed = FALSE;
+    int dropped = 0;
+    if (ok) {
+        EnterCriticalSection(&g_cs);
+        if (strcmp(g_acct, id.account) != 0) {
+            if (g_acct[0]) {
+                dropped = g_njobs;
+                g_njobs = 0;
+                g_nnotes = 0;
+                g_loaded = FALSE;
+            }
+            snprintf(g_acct, sizeof(g_acct), "%s", id.account);
+            changed = TRUE;
+        }
+        LeaveCriticalSection(&g_cs);
+    }
+    wipe(&id, sizeof(id));
+    if (changed) {
+        HWND post = g_post_wnd;
+        if (dropped) app_log(L"notes: another account signed in: %d change(s) of the last one dropped", dropped);
+        notes_save();
+        if (post) PostMessageW(post, WM_NT_VIEW, 0, 0);
+    }
+    return ok;
 }
 
 // ---------------------------------------------------------------------------
@@ -204,6 +534,10 @@ static int do_job(const Job *j, char *why, int cch)
         aimon_buf_json(&args, j->text);
         aimon_buf_str(&args, ",");
         put_ll(&args, j->due);
+        aimon_buf_str(&args, ",");
+        if (j->id[0]) aimon_buf_json(&args, j->id);   // the id this PC already shows it under
+        else aimon_buf_str(&args, "null");
+        aimon_buf_str(&args, (j->flags & JF_MEMO) ? ",1" : ",0");   // the list
     } else {
         aimon_buf_json(&args, j->id);
         if (j->op == JOB_DEL) {
@@ -213,13 +547,37 @@ static int do_job(const Job *j, char *why, int cch)
             if (j->flags & JF_TEXT) { aimon_buf_str(&args, "\"text\":"); aimon_buf_json(&args, j->text); first = FALSE; }
             if (j->flags & JF_DUE) { aimon_buf_str(&args, first ? "\"due\":" : ",\"due\":"); put_ll(&args, j->due); }
             aimon_buf_str(&args, "}");
+        } else if (j->op == JOB_MOVE) {
+            aimon_buf_str(&args, ",{\"after\":");
+            aimon_buf_json(&args, j->text);
+            aimon_buf_str(&args, "}");
+        } else if (j->op == JOB_KIND) {
+            aimon_buf_str(&args, (j->flags & JF_MEMO) ? ",{\"k\":1}" : ",{\"k\":0}");
         } else {
             aimon_buf_str(&args, j->op == JOB_DONE ? ",{\"done\":1}" : j->op == JOB_REOPEN ? ",{\"done\":0}" : ",{\"seen\":1}");
         }
     }
     v = args.failed ? NULL : tailmon_call(fn, args.p, NT_SLOT, why, cch);
     free(args.p);
-    if (v) { read_view(v, TRUE); free(v); return JR_OK; }
+    if (v) {
+        if (j->op == JOB_ADD && j->id[0]) {   // the server chose another id (only if ours was taken): later changes follow it
+            AimonBuf got = {0};
+            const char *f = tailmon_jfind(v, "id");
+            if (f && tailmon_jstr(f, &got) && got.p && got.p[0] == 'n' && strlen(got.p) < sizeof(j->id) && strcmp(got.p, j->id) != 0) {
+                int i;
+                EnterCriticalSection(&g_cs);
+                for (i = 1; i < g_njobs; ++i) {
+                    if (strcmp(g_jobs[i].id, j->id) == 0) snprintf(g_jobs[i].id, sizeof(g_jobs[i].id), "%s", got.p);
+                    if (g_jobs[i].op == JOB_MOVE && strcmp(g_jobs[i].text, j->id) == 0) snprintf(g_jobs[i].text, sizeof(g_jobs[i].text), "%s", got.p);
+                }
+                LeaveCriticalSection(&g_cs);
+            }
+            free(got.p);
+        }
+        read_view(v, TRUE);
+        free(v);
+        return JR_OK;
+    }
     if (strstr(why, "invalid_argument") || strstr(why, "busy:") || strstr(why, "not_found")) return JR_REFUSED;   // never retried
     return JR_RETRY;
 }
@@ -278,6 +636,15 @@ static void job_failed(const Job *j, const char *why, BOOL refused)
     InterlockedExchange(&g_fail, 1);
 }
 
+// The panel redraws when the offline state changes (its rows and head say "연결되면 저장돼요").
+static void set_offline(BOOL off)
+{
+    HWND post = g_post_wnd;
+    if (InterlockedExchange(&g_offline, off ? 1 : 0) != (off ? 1 : 0) && post) PostMessageW(post, WM_NT_VIEW, 0, 0);
+}
+
+// A queued change waits for the connection: never given up for that (only a refusal or 30 days take it off). Tries 1, 2, 3, 4+:
+// again after 5, 10, 20, 30 s; any answer from the server (a poll) sends it at once.
 static DWORD WINAPI notes_worker(LPVOID param)
 {
     DWORD poll_at = 0, retry_at = 0;
@@ -296,27 +663,46 @@ static DWORD WINAPI notes_worker(LPVOID param)
             if (g_njobs) { job = g_jobs[0]; have = TRUE; }
             LeaveCriticalSection(&g_cs);
         }
+        if (have && !account_ready()) {   // signed out: the queue waits, kept in the file
+            retry_at = GetTickCount() + NT_RETRY_MS;
+            have = FALSE;
+        } else if (have) {
+            EnterCriticalSection(&g_cs);   // account_ready may have dropped another account's queue
+            have = g_njobs > 0 && strcmp(g_jobs[0].req, job.req) == 0;
+            LeaveCriticalSection(&g_cs);
+        }
         if (have) {
             char why[256];
-            int res = do_job(&job, why, sizeof(why));
-            BOOL done = FALSE;
+            int res = do_job(&job, why, sizeof(why)), tries = 0;
+            BOOL done = FALSE, expired = res == JR_RETRY && local_utc_ms() - job.made > NT_GIVEUP_MS;
             EnterCriticalSection(&g_cs);
-            if (res != JR_RETRY || ++g_jobs[0].tries >= NT_TRIES) {
-                memmove(g_jobs, g_jobs + 1, sizeof(g_jobs[0]) * (size_t)(g_njobs - 1));
-                --g_njobs;
-                done = TRUE;
-            } else {
-                retry_at = GetTickCount() + NT_RETRY_MS;   // the same request id goes again
+            if (g_njobs > 0 && strcmp(g_jobs[0].req, job.req) == 0) {
+                if (res != JR_RETRY || expired) {
+                    memmove(g_jobs, g_jobs + 1, sizeof(g_jobs[0]) * (size_t)(g_njobs - 1));
+                    --g_njobs;
+                    done = TRUE;
+                } else {
+                    tries = ++g_jobs[0].tries;
+                }
             }
             LeaveCriticalSection(&g_cs);
+            if (res == JR_RETRY && !expired) {   // the same request id goes again
+                retry_at = GetTickCount() + (tries <= 1 ? 5000 : tries == 2 ? 10000 : tries == 3 ? 20000 : 30000);
+                set_offline(TRUE);
+                if (tries == 1) app_log(L"notes: a change waits for the connection (%hs)", why);
+            } else {
+                set_offline(FALSE);
+            }
+            if (done) notes_save();
             if (done && res != JR_OK) job_failed(&job, why, res == JR_REFUSED);
             else if (done && g_post_wnd) PostMessageW(g_post_wnd, WM_NT_VIEW, 0, 0);   // the job left the queue: nothing to draw from it now
             if (g_njobs && res == JR_OK) SetEvent(g_ev);
             continue;
         }
-        if ((g_want || g_open) && ((long)(now - poll_at) >= 0 || InterlockedExchange(&g_wake, 0) || !polled)) {
+        if ((g_want || g_open) && ((long)(now - poll_at) >= 0 || InterlockedExchange(&g_wake, 0) || !polled) && account_ready()) {
             polled = do_poll();
             poll_at = GetTickCount() + (polled ? NT_POLL_MS : NT_RETRY_MS);
+            if (polled && g_njobs) { retry_at = GetTickCount(); SetEvent(g_ev); }   // the server answers again: the queue goes now
         }
     }
     return 0;
@@ -341,6 +727,10 @@ void notes_start(void)
     g_load_fail = 0;
     g_nfails = 0;
     g_fail_text[0] = 0;
+    g_acct[0] = 0;
+    g_offline = 0;
+    InitializeCriticalSection(&g_file_cs);
+    notes_load();   // changes made offline in the last run, and the last list
     g_ev = CreateEventW(NULL, FALSE, FALSE, NULL);
     g_inited = TRUE;
     if (g_ev) g_thread = CreateThread(NULL, 0, notes_worker, NULL, 0, NULL);
@@ -361,10 +751,12 @@ int notes_stop(DWORD until)
     if (!g_inited) return 0;
     notes_stop_begin();
     stuck = join_threads(threads, names, 1, until, L"notes");
-    panel_destroy();
+    panel_destroy();   // a deletion waiting for its undo goes into the queue, and the queue into the file
     if (!stuck) {
+        notes_save();
         if (g_ev) { CloseHandle(g_ev); g_ev = NULL; }
         DeleteCriticalSection(&g_cs);
+        DeleteCriticalSection(&g_file_cs);
     }
     g_inited = FALSE;
     return stuck;
@@ -683,12 +1075,14 @@ void notes_card_click(int kind, int which)
 #define NP_KEEP      (-1)                      // the chip of an edited note's own time
 #define NP_TM_UNDO   1
 #define NP_TM_FLASH  2
-#define NP_ROWS      (NT_MAX + NT_JOBS)
+#define NP_ROWS      (NT_ITEMS + NT_JOBS)
+#define NP_TM_ANIM   3                         // a drag: the others slide aside, the list scrolls at its edges, the dropped row settles
 
-typedef struct { char id[16], req[48]; WCHAR text[NT_TEXT + 1]; long long due; BOOL done, pending; int dkey; int top, h, th; } Row;
-typedef struct { char req[48]; BOOL edit; char id[16]; WCHAR text[NT_TEXT + 1]; int chip, pick_kind, pick_val; long long pick_due; BOOL pick_set; } Sent;
+// k: its list; ord: its place there as the server last said; off: drawn this far below its place (a drag)
+typedef struct { char id[16], req[48]; WCHAR text[NT_MEMO + 1]; long long due; BOOL done, pending; int dkey, k, ord; int top, h, th; double off; } Row;
+typedef struct { char req[48]; BOOL edit; char id[16]; WCHAR text[NT_MEMO + 1]; int chip, pick_kind, pick_val; long long pick_due; BOOL pick_set; } Sent;
 typedef struct { int k, i; } Hit;
-enum { H_NONE = 0, H_HEAD, H_CLOSE, H_ROW, H_CHECK, H_TRASH, H_UNDO, H_ED_DEL, H_ED_CANCEL, H_CHIP, H_SEND, H_PILL, H_THUMB };
+enum { H_NONE = 0, H_HEAD, H_CLOSE, H_ROW, H_CHECK, H_TRASH, H_UNDO, H_ED_DEL, H_ED_CANCEL, H_CHIP, H_SEND, H_PILL, H_THUMB, H_TAB, H_ED_KIND };
 enum { Z_NONE = 0, Z_LIST, Z_CHIPS };
 typedef struct { int kind; WCHAR text[48]; RECT r; BOOL bold_w; } Chip;
 
@@ -720,28 +1114,29 @@ static UINT g_font_dpi;
 static int g_font_ts = -1;
 
 // data
-static Note g_snap[NT_MAX];
+static Note g_snap[NT_ITEMS];
 static Job g_jsnap[NT_JOBS];
 static Row g_row[NP_ROWS];
 static int g_nrow, g_open_n, g_done_at = -1;   // g_done_at: the first done row (-1 none)
+static int g_waiting;                          // queued changes the server has not answered (the head's offline line)
 static BOOL g_ui_loaded;
 static char g_deleting[16];
 static Sent g_sent[8];
 static int g_sent_n;
-static char g_flash_req[48], g_flash_edit[16], g_flash_id[16], g_before[NT_MAX][16];
+static char g_flash_req[48], g_flash_edit[16], g_flash_id[16], g_before[NT_ITEMS][16];
 static int g_nbefore;
 static DWORD g_flash_t0;
 
 // composer
 static BOOL g_editing, g_time_open, g_setting;
 static char g_edit_id[16];
-static WCHAR g_edit_text[NT_TEXT + 1], g_new_save[NT_TEXT + 2];
+static WCHAR g_edit_text[NT_MEMO + 1], g_new_save[NT_MEMO + 2];
 static long long g_edit_due;
 static int g_chip = NC_R_NONE, g_pick_kind, g_pick_val;
 static long long g_pick_due;
 static BOOL g_pick_set;
 static WCHAR g_problem[200];
-static WCHAR g_draft[NT_TEXT + 2];             // what was typed for a new note and not sent: kept for the next opening
+static WCHAR g_draft[NT_MEMO + 2];             // what was typed for a new note and not sent: kept for the next opening
 static BOOL g_eat_char, g_eat_return;
 
 // interaction
@@ -750,11 +1145,14 @@ static BOOL g_press_in, g_tracking, g_key_nav;
 static int g_zone, g_frow, g_fchip;
 static int g_scroll, g_drag_dy;
 static BOOL g_thumb_drag;
+static int g_tab;                              // the list on show: 0 할 일, 1 메모장
+static int g_mv = -1, g_mv_to, g_mv_grab, g_mv_y, g_mv_y0;   // the open note being dragged to a new place (-1 none)
+static BOOL g_mv_armed, g_mv_late;             // armed: pressed on an open note (a drag starts when the pointer moves); late: a list came meanwhile
 
 // layout (client px)
 static struct {
     int W, H, head_h, list_t, list_b, content_h, scroll_max, head_x;
-    RECT close, undo, undo_btn, rule, edbar, ed_del, ed_cancel, line, pill, field, send, thumb;
+    RECT close, undo, undo_btn, rule, edbar, ed_del, ed_cancel, ed_kind, line, pill, field, send, thumb, tab[2];
     BOOL undo_on, line_on;
     Chip chips[8];
     int nchips;
@@ -1124,23 +1522,27 @@ static void brush_make(void)
 // ---------------------------------------------------------------------------
 // The rows: the worker's notes with the queued changes applied
 
-static void utf8_to_w(const char *s, WCHAR *out, int cch)
-{
-    if (MultiByteToWideChar(CP_UTF8, 0, s, -1, out, cch) <= 0) out[0] = 0;
-    out[cch - 1] = 0;
-}
+static void utf8_to_w(const char *s, WCHAR *out, int cch) { u8_to_w(s, out, cch); }
+
+// what the list on show allows: its text, the count's start, the field's lines before it scrolls, where a row's text starts
+static int text_max(void) { return g_tab ? NT_MEMO : NT_TEXT; }
+static int count_from(void) { return g_tab ? NT_MEMO - 100 : NP_COUNT_FROM; }
+static int field_lines_max(void) { return g_tab ? 8 : 5; }
+static int row_text_x(void) { return g_tab ? S(20) : S(56); }
 
 static Row *row_by_id(const char *id)
 {
     int i;
-    for (i = 0; i < g_nrow; ++i) if (!g_row[i].pending && strcmp(g_row[i].id, id) == 0) return &g_row[i];
+    if (!id || !id[0]) return NULL;
+    for (i = 0; i < g_nrow; ++i) if (strcmp(g_row[i].id, id) == 0) return &g_row[i];
     return NULL;
 }
 
 static int row_index(const char *id)
 {
     int i;
-    for (i = 0; i < g_nrow; ++i) if (!g_row[i].pending && strcmp(g_row[i].id, id) == 0) return i;
+    if (!id || !id[0]) return -1;
+    for (i = 0; i < g_nrow; ++i) if (strcmp(g_row[i].id, id) == 0) return i;
     return -1;
 }
 
@@ -1163,10 +1565,47 @@ static void flash_start(const char *id)
 
 static void ensure_visible(int i);
 
+// g_row[from] to index `to` of the rows without it (the others keep their order)
+static void row_move(int from, int to)
+{
+    static Row t;   // UI thread only
+    if (from < 0 || from >= g_nrow || to < 0 || to >= g_nrow || from == to) return;
+    t = g_row[from];
+    if (to > from) memmove(g_row + from, g_row + from + 1, sizeof(Row) * (size_t)(to - from));
+    else memmove(g_row + to + 1, g_row + to, sizeof(Row) * (size_t)(from - to));
+    g_row[to] = t;
+}
+
+// A queued move, as the server makes it: right after the open note `after` of the same list ("" = its top); one not there: no move.
+static void row_move_after(int from, const char *after)
+{
+    int m, at = -1;
+    for (m = 0; m < g_nrow; ++m) {
+        if (m == from || g_row[m].k != g_row[from].k || g_row[m].done) continue;
+        if (!after[0] || strcmp(g_row[m].id, after) == 0) { at = m; break; }
+    }
+    if (at < 0) return;
+    if (at > from) --at;   // its index once the moved one is out
+    row_move(from, after[0] ? at + 1 : at);
+}
+
+// A to-do ticked open again: back where it was among the open ones (the server keeps its place), else last.
+static void row_reopen(int from)
+{
+    int m, at = -1;
+    for (m = 0; m < g_nrow && g_row[from].ord > 0; ++m)
+        if (m != from && g_row[m].k == g_row[from].k && !g_row[m].done && g_row[m].ord > g_row[from].ord) { at = m; break; }
+    if (at < 0) { row_move(from, g_nrow - 1); return; }
+    if (at > from) --at;
+    row_move(from, at);
+}
+
 static void rows_rebuild(void)
 {
     int nn, nj, i, k, seq = 0;
-    Row tmp[NP_ROWS];
+    static Row tmp[NP_ROWS];   // UI thread only; static, so the queue's size never weighs on its stack
+
+    if (g_mv >= 0) { g_mv_late = TRUE; return; }   // a drag holds the rows still: the drop rebuilds them
 
     EnterCriticalSection(&g_cs);
     nn = g_nnotes;
@@ -1181,31 +1620,47 @@ static void rows_rebuild(void)
         Row *r = &g_row[g_nrow++];
         ZeroMemory(r, sizeof(*r));
         snprintf(r->id, sizeof(r->id), "%s", g_snap[i].id);
-        lstrcpynW(r->text, g_snap[i].text, NT_TEXT + 1);
+        lstrcpynW(r->text, g_snap[i].text, NT_MEMO + 1);
         r->due = g_snap[i].due;
         r->done = g_snap[i].done;
+        r->k = g_snap[i].k;
+        r->ord = g_snap[i].ord;
     }
+    g_waiting = 0;
     for (k = 0; k < nj; ++k) {
         const Job *j = &g_jsnap[k];
         Row *r;
         if (j->applied) continue;
+        ++g_waiting;
         if (j->op == JOB_ADD) {
-            if (g_nrow >= NP_ROWS) continue;
+            if (g_nrow >= NP_ROWS || row_by_id(j->id)) continue;   // already in the server's list (an answer that got lost)
             r = &g_row[g_nrow++];
             ZeroMemory(r, sizeof(*r));
             snprintf(r->req, sizeof(r->req), "%s", j->req);
-            utf8_to_w(j->text, r->text, NT_TEXT + 1);
-            r->due = j->due;
+            snprintf(r->id, sizeof(r->id), "%s", j->id);
+            utf8_to_w(j->text, r->text, NT_MEMO + 1);
+            r->k = (j->flags & JF_MEMO) ? 1 : 0;
+            r->due = r->k ? 0 : j->due;
             r->pending = TRUE;
-            continue;
+            continue;   // last in its list (the server puts it there)
         }
         r = row_by_id(j->id);
         if (!r) continue;
-        if (j->op == JOB_DONE) { r->done = TRUE; r->dkey = ++seq; }
-        else if (j->op == JOB_REOPEN) r->done = FALSE;
+        if (j->op == JOB_DONE) { if (!r->k) { r->done = TRUE; r->dkey = ++seq; } }   // a 메모장 note is never ticked
+        else if (j->op == JOB_REOPEN) { if (r->done) { r->done = FALSE; row_reopen((int)(r - g_row)); } }
         else if (j->op == JOB_SET) {
-            if (j->flags & JF_TEXT) utf8_to_w(j->text, r->text, NT_TEXT + 1);
-            if (j->flags & JF_DUE) r->due = j->due;
+            if (j->flags & JF_TEXT) utf8_to_w(j->text, r->text, NT_MEMO + 1);
+            if ((j->flags & JF_DUE) && !r->k) r->due = j->due;
+        } else if (j->op == JOB_MOVE) {
+            if (!r->done) row_move_after((int)(r - g_row), j->text);
+        } else if (j->op == JOB_KIND) {
+            int to = (j->flags & JF_MEMO) ? 1 : 0;
+            if (r->k != to) {   // last in the other list; a 메모장 note has no time and no tick
+                r->k = to;
+                r->done = FALSE;
+                if (to) r->due = 0;
+                row_move((int)(r - g_row), g_nrow - 1);
+            }
         } else if (j->op == JOB_DEL) {
             int at = (int)(r - g_row);
             memmove(g_row + at, g_row + at + 1, sizeof(Row) * (size_t)(g_nrow - at - 1));
@@ -1220,20 +1675,16 @@ static void rows_rebuild(void)
             --g_nrow;
         }
     }
-    // the server's order: open notes by time (none last, then as they came), then the done ones, the latest ticked first
+    // the list on show: its open notes in the user's order (the server's, with the queue's changes), then the done ones, the
+    // latest ticked first
     {
         int n = 0;
-        for (i = 0; i < g_nrow; ++i) {   // open ones, stable insertion
-            int at;
-            if (g_row[i].done) continue;
-            for (at = n; at > 0 && nc_due_key(tmp[at - 1].due) > nc_due_key(g_row[i].due); --at) tmp[at] = tmp[at - 1];
-            tmp[at] = g_row[i];
-            ++n;
-        }
+        for (i = 0; i < g_nrow; ++i)
+            if (g_row[i].k == g_tab && !g_row[i].done) tmp[n++] = g_row[i];
         g_open_n = n;
         for (i = 0; i < g_nrow; ++i) {   // done ones: a tick made now first, the server's order after
             int at, end = n;
-            if (!g_row[i].done) continue;
+            if (g_row[i].k != g_tab || !g_row[i].done) continue;
             for (at = g_open_n; at < end && tmp[at].dkey >= g_row[i].dkey; ++at) {}
             memmove(tmp + at + 1, tmp + at, sizeof(Row) * (size_t)(end - at));
             tmp[at] = g_row[i];
@@ -1268,9 +1719,9 @@ static void rows_rebuild(void)
 
 static void set_field_text(const WCHAR *lf_text)
 {
-    WCHAR crlf[NT_TEXT * 2 + 4];
+    WCHAR crlf[NT_MEMO * 2 + 4];
     int n = 0;
-    for (; *lf_text && n < NT_TEXT * 2; ++lf_text) {
+    for (; *lf_text && n < NT_MEMO * 2; ++lf_text) {
         if (*lf_text == L'\n') crlf[n++] = L'\r';
         if (*lf_text != L'\r') crlf[n++] = *lf_text;
     }
@@ -1284,10 +1735,10 @@ static void set_field_text(const WCHAR *lf_text)
 // The field's text with its line breaks as "\n", trimmed; the length (UTF-16 units).
 static int field_text(WCHAR *out, int cch)
 {
-    WCHAR raw[NT_TEXT * 2 + 4];
+    WCHAR raw[NT_MEMO * 2 + 4];
     int n = 0, i, start = 0, end;
     raw[0] = 0;
-    if (g_ed_text) GetWindowTextW(g_ed_text, raw, NT_TEXT * 2 + 3);
+    if (g_ed_text) GetWindowTextW(g_ed_text, raw, NT_MEMO * 2 + 3);
     for (i = 0; raw[i] && n < cch - 1; ++i) {
         if (raw[i] == L'\r') continue;
         out[n++] = raw[i];
@@ -1332,18 +1783,18 @@ static void stop_edit(void)
 
 static void start_edit(int i)
 {
-    WCHAR cur[NT_TEXT + 2];
+    WCHAR cur[NT_MEMO + 2];
     Row *r;
-    if (i < 0 || i >= g_nrow || g_row[i].pending) return;
+    if (i < 0 || i >= g_nrow || !g_row[i].id[0]) return;
     r = &g_row[i];
     if (g_editing && strcmp(g_edit_id, r->id) == 0) { stop_edit(); return; }
     if (!g_editing) {
-        field_text(cur, NT_TEXT + 2);
-        lstrcpynW(g_new_save, cur, NT_TEXT + 2);
+        field_text(cur, NT_MEMO + 2);
+        lstrcpynW(g_new_save, cur, NT_MEMO + 2);
     }
     g_editing = TRUE;
     snprintf(g_edit_id, sizeof(g_edit_id), "%s", r->id);
-    lstrcpynW(g_edit_text, r->text, NT_TEXT + 1);
+    lstrcpynW(g_edit_text, r->text, NT_MEMO + 1);
     g_edit_due = r->due;
     g_chip = r->due > 0 ? NP_KEEP : NC_R_NONE;
     g_pick_set = FALSE;
@@ -1361,6 +1812,7 @@ static void chips_build(void)
     int n = 0;
     WCHAR label[48];
     Chip *c;
+    if (g_tab) { L.nchips = 0; g_fchip = 0; return; }   // 메모장: no time
 #define ADD_CHIP(k, t) do { c = &L.chips[n++]; c->kind = (k); lstrcpynW(c->text, (t), 48); } while (0)
     if (g_editing && g_edit_due > 0) { when_label(label, 48, g_edit_due); ADD_CHIP(NP_KEEP, label); }
     ADD_CHIP(NC_R_NONE, TX(T_NT_NO_TIME));
@@ -1390,7 +1842,7 @@ static void remember_before(void)
 {
     int i;
     g_nbefore = 0;
-    for (i = 0; i < g_nrow && g_nbefore < NT_MAX; ++i)
+    for (i = 0; i < g_nrow && g_nbefore < NT_ITEMS; ++i)
         if (!g_row[i].pending) snprintf(g_before[g_nbefore++], 16, "%s", g_row[i].id);
 }
 
@@ -1435,8 +1887,9 @@ static void do_toggle(int i)
 {
     Row *r;
     char id[16];
-    if (i < 0 || i >= g_nrow || g_row[i].pending) return;
+    if (i < 0 || i >= g_nrow || !g_row[i].id[0]) return;
     r = &g_row[i];
+    if (r->k) return;   // 메모장: nothing to tick
     snprintf(id, sizeof(id), "%s", r->id);
     if (!queue_job_ex(r->done ? JOB_REOPEN : JOB_DONE, id, NULL, 0, 0, NULL)) return;
     rows_rebuild();
@@ -1453,7 +1906,7 @@ static void remember_sent(const char *req, BOOL edit, const WCHAR *text)
     snprintf(s->req, sizeof(s->req), "%s", req);
     s->edit = edit;
     if (edit) snprintf(s->id, sizeof(s->id), "%s", g_edit_id);
-    lstrcpynW(s->text, text, NT_TEXT + 1);
+    lstrcpynW(s->text, text, NT_MEMO + 1);
     s->chip = g_chip;
     s->pick_kind = g_pick_kind;
     s->pick_val = g_pick_val;
@@ -1464,18 +1917,18 @@ static void remember_sent(const char *req, BOOL edit, const WCHAR *text)
 // The send button / Enter: the change goes into the queue and shows at once; the composer is free again.
 static void do_send(void)
 {
-    WCHAR text[NT_TEXT + 2];
-    char utf8[640], req[48];
+    WCHAR text[NT_MEMO + 2];
+    char utf8[NT_MEMO * 3 + 8], req[48];
     long long due = 0;
-    int flags = 0, n = field_text(text, NT_TEXT + 2);
+    int flags = 0, n = field_text(text, NT_MEMO + 2);
     BOOL ok;
 
     if (n <= 0) { SetFocus(g_ed_text); return; }
-    if (n > NT_TEXT) { _snwprintf(g_problem, 200, L"%d / %d", n, NT_TEXT); relayout(); return; }
+    if (n > text_max()) { _snwprintf(g_problem, 200, L"%d / %d", n, text_max()); relayout(); return; }
     w_to_utf8(text, utf8, sizeof(utf8));
     if (g_editing) {
-        WCHAR old[NT_TEXT + 2];
-        lstrcpynW(old, g_edit_text, NT_TEXT + 2);
+        WCHAR old[NT_MEMO + 2];
+        lstrcpynW(old, g_edit_text, NT_MEMO + 2);
         if (wcscmp(old, text) != 0) flags |= JF_TEXT;
         if (g_chip == NP_KEEP || (g_chip == NC_R_NONE && g_edit_due == 0)) {
             // the note's own time stays: no due goes out
@@ -1487,9 +1940,9 @@ static void do_send(void)
         remember_before();
         ok = queue_job_ex(JOB_SET, g_edit_id, utf8, due, flags, req);
     } else {
-        due = chip_due_now();
+        due = g_tab ? 0 : chip_due_now();
         remember_before();
-        ok = queue_job_ex(JOB_ADD, NULL, utf8, due, 0, req);
+        ok = queue_job_ex(JOB_ADD, NULL, utf8, due, g_tab ? JF_MEMO : 0, req);   // last in the list on show
     }
     if (!ok) { set_problem(TX(T_NOTE_FAIL)); relayout(); return; }
     remember_sent(req, g_editing, text);
@@ -1526,8 +1979,8 @@ static void on_fail(const char *req, const WCHAR *words, BOOL gone)
     if (strcmp(g_flash_req, req) == 0) { g_flash_req[0] = 0; g_flash_edit[0] = 0; }
     rows_rebuild();
     if (s) {
-        WCHAR cur[NT_TEXT + 2];
-        BOOL free_composer = !g_editing && field_text(cur, NT_TEXT + 2) == 0;
+        WCHAR cur[NT_MEMO + 2];
+        BOOL free_composer = !g_editing && field_text(cur, NT_MEMO + 2) == 0;
         if (free_composer) {
             int at = s->edit && !gone ? row_index(s->id) : -1;
             WCHAR keep[200];
@@ -1552,7 +2005,7 @@ static void on_fail(const char *req, const WCHAR *words, BOOL gone)
 static BOOL list_loading(void) { return !g_ui_loaded && !g_load_fail; }
 static BOOL list_failed(void) { return !g_ui_loaded && g_load_fail; }
 
-static int row_text_w(void) { return L.W - S(56) - S(44); }
+static int row_text_w(void) { return L.W - row_text_x() - S(44); }
 
 static void layout(void)
 {
@@ -1568,7 +2021,7 @@ static void layout(void)
     // from the bottom: the text pill, the problem line, the chips, the edit bar, the rule
     lines = (int)SendMessageW(g_ed_text, EM_GETLINECOUNT, 0, 0);
     if (lines < 1) lines = 1;
-    if (lines > 5) lines = 5;
+    if (lines > field_lines_max()) lines = field_lines_max();
     field_h = lines * g_lh;
     pill_h = field_h + S(16);
     if (pill_h < S(40)) pill_h = S(40);
@@ -1579,14 +2032,14 @@ static void layout(void)
     y = L.pill.top - S(8);
     {
         int n = (int)GetWindowTextLengthW(g_ed_text);
-        BOOL count = n >= NP_COUNT_FROM;
+        BOOL count = n >= count_from();
         L.line_on = g_problem[0] || count;
         if (L.line_on) {
             L.line = R(pad + S(8), y - S(18), L.W - pad - S(8), y);
             y = L.line.top - S(4);
         }
     }
-    // chips wrap
+    // chips wrap (메모장 has none)
     x = pad;
     rows = 1;
     for (i = 0; i < L.nchips; ++i) {
@@ -1597,7 +2050,7 @@ static void layout(void)
         c->r = R(x, rows - 1, x + w, rows);   // the row number for now
         x += w + S(6);
     }
-    {
+    if (L.nchips > 0) {
         int total = rows * S(32) + (rows - 1) * S(6);
         int top = y - total;
         for (i = 0; i < L.nchips; ++i) {
@@ -1612,11 +2065,14 @@ static void layout(void)
         {
             int wc = (int)(text_w(f_small_b, TX(T_NT_CANCEL)) + 0.99) + S(24), wd = (int)(text_w(f_small_b, TX(T_NT_DELETE)) + 0.99) + S(24);
             L.ed_cancel = R(L.W - pad - wc, L.edbar.top, L.W - pad, L.edbar.bottom);
+            int wk = (int)(text_w(f_small_b, TX(g_tab ? T_NT_TO_TODO : T_NT_TO_MEMO)) + 0.99) + S(24);
             L.ed_del = R(L.ed_cancel.left - wd, L.edbar.top, L.ed_cancel.left, L.edbar.bottom);
+            L.ed_kind = R(L.ed_del.left - wk, L.edbar.top, L.ed_del.left, L.edbar.bottom);
         }
         y = L.edbar.top;
     } else {
         SetRectEmpty(&L.edbar);
+        SetRectEmpty(&L.ed_kind);
         SetRectEmpty(&L.ed_del);
         SetRectEmpty(&L.ed_cancel);
     }
@@ -1635,12 +2091,20 @@ static void layout(void)
     }
     L.list_t = L.head_h;
     L.close = R(L.W - S(10) - S(36), (L.head_h - S(36)) / 2, L.W - S(10), (L.head_h - S(36)) / 2 + S(36));
+    {   // the two lists' names are the title
+        int k, tx = S(10);
+        for (k = 0; k < 2; ++k) {
+            int w = (int)(text_w(f_title, TX(k ? T_NT_TAB_MEMO : T_NT_TAB_TODO)) + 0.99) + S(20);
+            L.tab[k] = R(tx, S(6), tx + w, L.head_h - S(6));
+            tx += w + S(2);
+        }
+    }
 
     // the list's content
     row_y = S(2);
     for (i = 0; i < g_nrow; ++i) {
         Row *r = &g_row[i];
-        int th = text_h(r->done ? f_row_done : f_row, r->text, row_text_w(), 4), h;
+        int th = text_h(r->done ? f_row_done : f_row, r->text, row_text_w(), g_tab ? 6 : 4), h;
         BOOL label = r->due > 0 || r->pending;
         if (i == g_done_at) row_y += S(14) + (int)(line_h(f_small_b) + 0.99) + S(4);
         h = S(13) + th + (label ? S(5) + (int)(line_h(f_small_b) + 0.99) : 0) + S(12);
@@ -1687,8 +2151,10 @@ static Hit hit_at(int x, int y)
     Hit h = {H_NONE, 0};
     int i;
     if (in_rect(&L.close, x, y)) { h.k = H_CLOSE; return h; }
+    for (i = 0; i < 2; ++i) if (in_rect(&L.tab[i], x, y)) { h.k = H_TAB; h.i = i; return h; }
     if (y < L.head_h) { h.k = H_HEAD; return h; }
     if (L.undo_on && in_rect(&L.undo_btn, x, y)) { h.k = H_UNDO; return h; }
+    if (g_editing && in_rect(&L.ed_kind, x, y)) { h.k = H_ED_KIND; return h; }
     if (g_editing && in_rect(&L.ed_del, x, y)) { h.k = H_ED_DEL; return h; }
     if (g_editing && in_rect(&L.ed_cancel, x, y)) { h.k = H_ED_CANCEL; return h; }
     for (i = 0; i < L.nchips; ++i) if (in_rect(&L.chips[i].r, x, y)) { h.k = H_CHIP; h.i = i; return h; }
@@ -1699,11 +2165,11 @@ static Hit hit_at(int x, int y)
         for (i = 0; i < g_nrow; ++i) {
             RECT r = row_rect(i), t = row_trash(i);
             if (!in_rect(&r, x, y)) continue;
-            if (g_row[i].pending) return h;
+            if (!g_row[i].id[0]) return h;
             h.i = i;
             if ((g_hover.k == H_ROW || g_hover.k == H_CHECK || g_hover.k == H_TRASH || g_zone == Z_LIST) &&
                 (g_hover.i == i || (g_zone == Z_LIST && g_frow == i)) && in_rect(&t, x, y)) { h.k = H_TRASH; return h; }
-            h.k = x < S(52) ? H_CHECK : H_ROW;
+            h.k = x < S(52) && !g_tab ? H_CHECK : H_ROW;
             return h;
         }
     }
@@ -1718,7 +2184,15 @@ static void when_text(const Row *r, WCHAR *out, size_t cch, unsigned int *col, B
     out[0] = 0;
     *bold = FALSE;
     *col = P.ink3;
-    if (r->pending) { lstrcpynW(out, TX(T_NT_PENDING), (int)cch); return; }
+    if (r->pending) {   // not on the server yet: 저장 중, or with no connection 연결되면 저장돼요 (kept in "<settings>.notes")
+        lstrcpynW(out, TX(g_offline ? T_NT_OFFLINE_ROW : T_NT_PENDING), (int)cch);
+        if (r->due > 0) {
+            WCHAR at[64];
+            when_label(at, 64, r->due);
+            if (wcslen(out) + wcslen(at) + 4 < cch) { wcscat(out, L" \u00B7 "); wcscat(out, at); }
+        }
+        return;
+    }
     if (r->due <= 0) return;
     when_label(out, cch, r->due);
     if (r->done) return;
@@ -1769,9 +2243,123 @@ static void draw_skeleton(GpGraphics *g, GpSolidFill *br)
     }
 }
 
+// The held row's top in the window: under the pointer, kept within the open notes.
+static int mv_top(void)
+{
+    int top = g_mv_y - g_mv_grab, lo, hi;
+    if (g_mv < 0 || g_open_n <= 0) return 0;
+    lo = L.list_t + g_row[0].top - g_scroll;
+    hi = L.list_t + g_row[g_open_n - 1].top + g_row[g_open_n - 1].h - g_scroll - g_row[g_mv].h;
+    if (top > hi) top = hi;
+    if (top < lo) top = lo;
+    return top;
+}
+
+static RECT mv_rect(void) { int t = mv_top(); return R(0, t, L.W, t + g_row[g_mv].h); }
+
+// Where the held row would land: among the others, after those whose middle is above its own.
+static void mv_aim(void)
+{
+    int j, h, c, t = 0;
+    if (g_mv < 0) return;
+    h = g_row[g_mv].h;
+    c = mv_top() - L.list_t + g_scroll + h / 2;
+    for (j = 0; j < g_open_n; ++j) {
+        int top;
+        if (j == g_mv) continue;
+        top = g_row[j].top - (j > g_mv ? h : 0);
+        if (top + g_row[j].h / 2 < c) ++t;
+    }
+    g_mv_to = t;
+}
+
+// How far below its place row j is drawn while the held one would land at g_mv_to (the others make room).
+static double mv_want(int j)
+{
+    int h, rank;
+    if (g_mv < 0 || j == g_mv || j >= g_open_n) return 0;
+    h = g_row[g_mv].h;
+    rank = j < g_mv ? j : j - 1;
+    return (double)((rank >= g_mv_to ? h : 0) - (j > g_mv ? h : 0));
+}
+
+// One row at rr: its place (moved by off), or lifted where the drag holds it.
+static void draw_row(GpGraphics *g, GpSolidFill *br, int i, RECT rr, long long now, double flash, BOOL lifted)
+{
+    Row *r = &g_row[i];
+    BOOL still = g_mv < 0;
+    BOOL hov = still && (g_hover.k == H_ROW || g_hover.k == H_CHECK || g_hover.k == H_TRASH) && g_hover.i == i;
+    BOOL prs = still && g_press.k == H_ROW && g_press.i == i && g_press_in;
+    BOOL edited = g_editing && strcmp(g_edit_id, r->id) == 0 && r->id[0];
+    BOOL ringed = still && g_zone == Z_LIST && g_frow == i && g_key_nav;
+    BOOL show_trash = still && r->id[0] && (hov || (g_zone == Z_LIST && g_frow == i));
+    double cx = S(29), cy = rr.top + S(26);
+    int tx = row_text_x();
+    WCHAR when[96];
+    unsigned int wcol;
+    BOOL wbold;
+    RECT tr;
+    if (i == g_done_at && !lifted) {
+        RECT h = R(S(20), rr.top - S(4) - (int)(line_h(f_small_b) + 0.99), L.W - S(20), rr.top - S(4));
+        h.top = h.bottom - (int)(line_h(f_small_b) + 0.99);
+        drawtext(g, br, f_small_b, sf_line, TX(T_NOTE_DONE), &h, P.ink3);
+    }
+    if (lifted) {   // held above the others: a card with a soft shadow
+        RECT card = rr;
+        int k;
+        InflateRect(&card, -S(6), 0);
+        for (k = 3; k >= 1; --k) {
+            RECT sh = card;
+            InflateRect(&sh, k * S(2), k * S(2));
+            OffsetRect(&sh, 0, S(3));
+            fillrr(g, br, &sh, S(12) + k * S(2), fadec(0xff000000, 0.05));
+        }
+        fillrr(g, br, &card, S(12), edited ? over(P.surface, P.acc_soft) : P.surface);
+        strokerr(g, &card, S(12), 1, P.hc ? P.ink : P.line);
+    } else {
+        if (edited) fillrr(g, br, &rr, 0, P.acc_soft);
+        else if (prs) fillrr(g, br, &rr, 0, P.press);
+        else if (hov) fillrr(g, br, &rr, 0, P.surface2);
+        if (flash > 0 && strcmp(g_flash_id, r->id) == 0 && !r->pending) fillrr(g, br, &rr, 0, fadec(P.acc_soft, flash));
+        if (P.hc && (hov || edited)) strokerr(g, &rr, 0, 2, P.ink);
+        if (i > 0 && i != g_done_at && (g_mv < 0 || i != g_mv + 1)) {   // a rule inset from the left, none under the heading
+            RECT sep = R(tx, rr.top, L.W - S(16), rr.top + 1);
+            fillrr(g, br, &sep, 0, P.line);
+        }
+    }
+    // the check circle (할 일 only)
+    if (r->k) {
+    } else if (r->done) {
+        circle(g, br, cx, cy, (double)S(11), P.acc);
+        tick(g, cx, cy, (double)S(11), 1.8 * (double)S(1), P.acc_ink);
+    } else {
+        GpPen *pen = pen_make(P.ink3, 1.7 * (double)S(1));
+        if (pen) {
+            GdipDrawEllipse(g, pen, (REAL)(cx - S(11) + 0.85 * S(1)), (REAL)(cy - S(11) + 0.85 * S(1)), (REAL)(S(22) - 1.7 * S(1)), (REAL)(S(22) - 1.7 * S(1)));
+            GdipDeletePen(pen);
+        }
+    }
+    // the text and its time
+    tr = R(tx, rr.top + S(13), L.W - S(44), rr.top + S(13) + r->th);
+    drawtext(g, br, r->done ? f_row_done : f_row, sf_wrap, r->text, &tr, r->done || r->pending ? P.ink3 : P.ink);
+    when_text(r, when, 96, &wcol, &wbold, now);
+    if (when[0]) {
+        RECT wr = R(tx, tr.bottom + S(5), L.W - S(44), tr.bottom + S(5) + (int)(line_h(f_small_b) + 0.99));
+        drawtext(g, br, wbold ? f_small_b : f_small, sf_line, when, &wr, wcol);
+    }
+    if (show_trash) {
+        RECT t2 = row_trash(i);
+        BOOL th = g_hover.k == H_TRASH && g_hover.i == i;
+        BOOL tp = g_press.k == H_TRASH && g_press.i == i && g_press_in;
+        if (th || tp) fillrr(g, br, &t2, S(18), tp ? P.press : P.surface2);
+        glyph(g, br, 0xE74D, &t2, th ? P.bad : P.ink2, FALSE);
+    }
+    if (ringed) focus_ring(g, &rr, S(8), P.acc);
+}
+
 static void draw_list(GpGraphics *g, GpSolidFill *br)
 {
-    int i;
+    int i, pass;
     long long now = server_now();
     DWORD t = GetTickCount();
     double flash = 0;
@@ -1783,63 +2371,18 @@ static void draw_list(GpGraphics *g, GpSolidFill *br)
     }
     if (list_loading()) draw_skeleton(g, br);
     else if (list_failed() && g_nrow == 0) draw_message(g, br, TX(T_NT_LOAD_FAIL), NULL);
-    else if (g_nrow == 0) draw_message(g, br, TX(T_NT_EMPTY), TX(T_NT_EMPTY_HINT));
-    for (i = 0; i < g_nrow; ++i) {
-        Row *r = &g_row[i];
-        RECT rr = row_rect(i);
-        BOOL hov = (g_hover.k == H_ROW || g_hover.k == H_CHECK || g_hover.k == H_TRASH) && g_hover.i == i;
-        BOOL prs = g_press.k == H_ROW && g_press.i == i && g_press_in;
-        BOOL edited = g_editing && strcmp(g_edit_id, r->id) == 0 && !r->pending;
-        BOOL ringed = g_zone == Z_LIST && g_frow == i && g_key_nav;
-        BOOL show_trash = !r->pending && (hov || (g_zone == Z_LIST && g_frow == i));
-        double cx = S(29), cy = rr.top + S(26);
-        WCHAR when[96];
-        unsigned int wcol;
-        BOOL wbold;
-        RECT tr;
-        if (rr.bottom < L.list_t || rr.top > L.list_b) continue;
-        if (i == g_done_at) {
-            RECT h = R(S(20), rr.top - S(4) - (int)(line_h(f_small_b) + 0.99) - S(0), L.W - S(20), rr.top - S(4));
-            h.top = h.bottom - (int)(line_h(f_small_b) + 0.99);
-            drawtext(g, br, f_small_b, sf_line, TX(T_NOTE_DONE), &h, P.ink3);
+    else if (g_nrow == 0) draw_message(g, br, TX(g_tab ? T_NT_MEMO_EMPTY : T_NT_EMPTY), TX(g_tab ? T_NT_MEMO_EMPTY_HINT : T_NT_EMPTY_HINT));
+    for (pass = 0; pass < 2; ++pass)   // the rows in their places, then the ones sliding (over them)
+        for (i = 0; i < g_nrow; ++i) {
+            RECT rr;
+            BOOL sliding = g_row[i].off > 0.5 || g_row[i].off < -0.5;
+            if (i == g_mv || sliding != (pass == 1)) continue;
+            rr = row_rect(i);
+            OffsetRect(&rr, 0, (int)(g_row[i].off + (g_row[i].off < 0 ? -0.5 : 0.5)));
+            if (rr.bottom < L.list_t || rr.top > L.list_b) continue;
+            draw_row(g, br, i, rr, now, flash, FALSE);
         }
-        if (edited) fillrr(g, br, &rr, 0, P.acc_soft);
-        else if (prs) fillrr(g, br, &rr, 0, P.press);
-        else if (hov) fillrr(g, br, &rr, 0, P.surface2);
-        if (flash > 0 && strcmp(g_flash_id, r->id) == 0 && !r->pending) fillrr(g, br, &rr, 0, fadec(P.acc_soft, flash));
-        if (P.hc && (hov || edited)) strokerr(g, &rr, 0, 2, P.ink);
-        if (i > 0 && i != g_done_at && (i != 0)) {   // a rule inset from the left, none under the heading
-            RECT sep = R(S(56), rr.top, L.W - S(16), rr.top + 1);
-            fillrr(g, br, &sep, 0, P.line);
-        }
-        // the check circle
-        if (r->done) {
-            circle(g, br, cx, cy, (double)S(11), P.acc);
-            tick(g, cx, cy, (double)S(11), 1.8 * (double)S(1), P.acc_ink);
-        } else {
-            GpPen *pen = pen_make(P.ink3, 1.7 * (double)S(1));
-            if (pen) {
-                GdipDrawEllipse(g, pen, (REAL)(cx - S(11) + 0.85 * S(1)), (REAL)(cy - S(11) + 0.85 * S(1)), (REAL)(S(22) - 1.7 * S(1)), (REAL)(S(22) - 1.7 * S(1)));
-                GdipDeletePen(pen);
-            }
-        }
-        // the text and its time
-        tr = R(S(56), rr.top + S(13), L.W - S(44), rr.top + S(13) + r->th);
-        drawtext(g, br, r->done ? f_row_done : f_row, sf_wrap, r->text, &tr, r->done || r->pending ? P.ink3 : P.ink);
-        when_text(r, when, 96, &wcol, &wbold, now);
-        if (when[0]) {
-            RECT wr = R(S(56), tr.bottom + S(5), L.W - S(44), tr.bottom + S(5) + (int)(line_h(f_small_b) + 0.99));
-            drawtext(g, br, wbold ? f_small_b : f_small, sf_line, when, &wr, wcol);
-        }
-        if (show_trash) {
-            RECT t2 = row_trash(i);
-            BOOL th = g_hover.k == H_TRASH && g_hover.i == i;
-            BOOL tp = g_press.k == H_TRASH && g_press.i == i && g_press_in;
-            if (th || tp) fillrr(g, br, &t2, S(18), tp ? P.press : P.surface2);
-            glyph(g, br, 0xE74D, &t2, th ? P.bad : P.ink2, FALSE);
-        }
-        if (ringed) focus_ring(g, &rr, S(8), P.acc);
-    }
+    if (g_mv >= 0 && g_mv < g_nrow) draw_row(g, br, g_mv, mv_rect(), now, flash, TRUE);
     // the scroll thumb
     if (L.scroll_max > 0) {
         RECT th = L.thumb;
@@ -1851,20 +2394,29 @@ static void draw_list(GpGraphics *g, GpSolidFill *br)
 static void draw_head(GpGraphics *g, GpSolidFill *br)
 {
     WCHAR count[48];
-    RECT t, c;
-    double tw = text_w(f_title, TX(T_NOTE_TITLE));
+    RECT c;
+    int k;
     BOOL hov = g_hover.k == H_CLOSE, prs = g_press.k == H_CLOSE && g_press_in;
-    t = R(S(20), 0, S(20) + (int)(tw + 0.99) + S(4), L.head_h);
-    drawtext(g, br, f_title, sf_line, TX(T_NOTE_TITLE), &t, P.ink);
+    for (k = 0; k < 2; ++k) {   // the two lists' names: the one on show in ink with a bar under it
+        RECT t = L.tab[k];
+        BOOL on = k == g_tab, th = g_hover.k == H_TAB && g_hover.i == k, tp = g_press.k == H_TAB && g_press.i == k && g_press_in;
+        if (!on && (th || tp)) fillrr(g, br, &t, S(10), tp ? P.press : P.surface2);
+        drawtext(g, br, f_title, sf_center, TX(k ? T_NT_TAB_MEMO : T_NT_TAB_TODO), &t, on ? P.ink : th ? P.ink2 : P.ink3);
+        if (on) {
+            RECT bar = R(t.left + S(10), t.bottom - S(3), t.right - S(10), t.bottom);
+            fillrr(g, br, &bar, S(2), P.acc);
+        }
+    }
     count[0] = 0;
-    if (g_ui_loaded && g_nrow > 0) {
-        if (g_open_n > 0) _snwprintf(count, 48, TX(T_NT_LEFT), g_open_n);
+    if (g_offline && g_waiting > 0) lstrcpynW(count, TX(T_NT_OFFLINE), 48);   // the changes wait in "<settings>.notes"
+    else if (g_ui_loaded && g_nrow > 0) {
+        if (g_tab) _snwprintf(count, 48, TX(T_NT_MEMO_COUNT), g_open_n);
+        else if (g_open_n > 0) _snwprintf(count, 48, TX(T_NT_LEFT), g_open_n);
         else lstrcpynW(count, TX(T_NT_ALL_DONE), 48);
         count[47] = 0;
     }
     if (count[0]) {
-        c = R(t.right + S(8), S(2), L.close.left - S(4), L.head_h);
-        c.top = S(3);
+        c = R(L.tab[1].right + S(8), S(3), L.close.left - S(4), L.head_h);
         drawtext(g, br, f_count, sf_line, count, &c, P.ink3);
     }
     if (prs || hov) fillrr(g, br, &L.close, S(18), prs ? P.press : P.surface2);
@@ -1888,13 +2440,15 @@ static void draw_composer(GpGraphics *g, GpSolidFill *br)
     int i;
     WCHAR cnt[24];
     BOOL ready;
-    WCHAR tx[NT_TEXT + 2];
+    WCHAR tx[NT_MEMO + 2];
     // the rule
     fillrr(g, br, &L.rule, 0, P.line);
     if (g_editing) {
-        RECT t = R(S(20), L.edbar.top, L.ed_del.left, L.edbar.bottom);
-        BOOL hd = g_hover.k == H_ED_DEL, hc = g_hover.k == H_ED_CANCEL;
+        RECT t = R(S(20), L.edbar.top, L.ed_kind.left, L.edbar.bottom);
+        BOOL hd = g_hover.k == H_ED_DEL, hc = g_hover.k == H_ED_CANCEL, hk = g_hover.k == H_ED_KIND;
         drawtext(g, br, f_small_b, sf_line, TX(T_NT_EDITING), &t, P.acc);
+        if (hk) { RECT b = L.ed_kind; InflateRect(&b, -S(4), -S(3)); fillrr(g, br, &b, S(12), P.surface2); }
+        drawtext(g, br, f_small_b, sf_center, TX(g_tab ? T_NT_TO_TODO : T_NT_TO_MEMO), &L.ed_kind, P.ink2);
         if (hd) { RECT b = L.ed_del; InflateRect(&b, -S(4), -S(3)); fillrr(g, br, &b, S(12), P.surface2); }
         if (hc) { RECT b = L.ed_cancel; InflateRect(&b, -S(4), -S(3)); fillrr(g, br, &b, S(12), P.surface2); }
         drawtext(g, br, f_small_b, sf_center, TX(T_NT_DELETE), &L.ed_del, P.bad);
@@ -1920,15 +2474,15 @@ static void draw_composer(GpGraphics *g, GpSolidFill *br)
         int n = (int)GetWindowTextLengthW(g_ed_text);
         if (g_problem[0]) drawtext(g, br, f_line, sf_line, g_problem, &L.line, P.bad);
         else {
-            _snwprintf(cnt, 24, L"%d / %d", n, NT_TEXT);
+            _snwprintf(cnt, 24, L"%d / %d", n, text_max());
             cnt[23] = 0;
-            drawtext(g, br, f_line, sf_line, cnt, &L.line, n >= NT_TEXT ? P.bad : P.ink3);
+            drawtext(g, br, f_line, sf_line, cnt, &L.line, n >= text_max() ? P.bad : P.ink3);
         }
     }
     // the pill and the send button
     fillrr(g, br, &L.pill, S(20), P.surface2);
     if (P.hc) strokerr(g, &L.pill, S(20), 1, P.ink);
-    ready = field_text(tx, NT_TEXT + 2) > 0;
+    ready = field_text(tx, NT_MEMO + 2) > 0;
     {
         BOOL hov = g_hover.k == H_SEND, prs = g_press.k == H_SEND && g_press_in;
         double cx = (L.send.left + L.send.right) / 2.0, cy = (L.send.top + L.send.bottom) / 2.0, u = (double)S(1);
@@ -2048,7 +2602,7 @@ static void place_children(void)
     layout();
     lines = (int)SendMessageW(g_ed_text, EM_GETLINECOUNT, 0, 0);
     MoveWindow(g_ed_text, L.field.left, L.field.top, L.field.right - L.field.left, L.field.bottom - L.field.top, TRUE);
-    if (lines <= 5) SendMessageW(g_ed_text, EM_LINESCROLL, 0, (LPARAM)-lines);
+    if (lines <= field_lines_max()) SendMessageW(g_ed_text, EM_LINESCROLL, 0, (LPARAM)-lines);
     if (g_time_open) {
         int h = g_lh + S(4), i;
         for (i = 0; i < L.nchips; ++i)
@@ -2107,6 +2661,151 @@ static int selected_chip_index(void)
     return 0;
 }
 
+// Shift+Tab / Tab from the field: the time chips (메모장 has none: the notes)
+static void focus_tools(void)
+{
+    if (L.nchips > 0) focus_chips(selected_chip_index());
+    else if (g_nrow > 0) focus_row(g_frow, TRUE);
+    else focus_field();
+}
+
+// The other list: 할 일 (to-dos with a time) or 메모장 (notes kept long). The draft stays; an edit ends.
+static void tab_switch(int t)
+{
+    if (t == g_tab || g_mv >= 0 || !g_win) return;
+    if (g_time_open) time_close(FALSE);
+    if (g_editing) stop_edit();
+    g_tab = t ? 1 : 0;
+    InterlockedExchange(&g_tab_saved, g_tab);
+    g_scroll = 0;
+    g_frow = 0;
+    g_hover.k = H_NONE;
+    g_chip = NC_R_NONE;
+    g_pick_set = FALSE;
+    set_problem(NULL);
+    SendMessageW(g_ed_text, EM_LIMITTEXT, (WPARAM)text_max(), 0);
+    chips_build();
+    rows_rebuild();
+    if (g_zone == Z_CHIPS) g_zone = Z_NONE;
+    relayout();
+    InvalidateRect(g_ed_text, NULL, TRUE);   // its placeholder
+    notes_save();
+}
+
+// Alt+Up / Alt+Down on a note: one place up or down in its list.
+static void move_by(int i, int d)
+{
+    char id[16], after[16];
+    int to = i + d;
+    if (i < 0 || i >= g_open_n || to < 0 || to >= g_open_n || !g_row[i].id[0]) return;
+    snprintf(id, sizeof(id), "%s", g_row[i].id);
+    if (d > 0) snprintf(after, sizeof(after), "%s", g_row[to].id);
+    else if (to == 0) after[0] = 0;
+    else snprintf(after, sizeof(after), "%s", g_row[to - 1].id);
+    if (!queue_job_ex(JOB_MOVE, id, after, 0, 0, NULL)) return;
+    rows_rebuild();
+    if (row_index(id) >= 0) focus_row(row_index(id), TRUE);
+}
+
+// 메모장으로 / 할 일로 in the edit bar: the note goes last in the other list, with any text typed for it.
+static void do_kind(void)
+{
+    char id[16], utf8[NT_MEMO * 3 + 8];
+    WCHAR text[NT_MEMO + 2];
+    int n, max = g_tab ? NT_TEXT : NT_MEMO;
+    if (!g_editing || !g_edit_id[0]) return;
+    snprintf(id, sizeof(id), "%s", g_edit_id);
+    n = field_text(text, NT_MEMO + 2);
+    if (n <= 0) lstrcpynW(text, g_edit_text, NT_MEMO + 2);
+    n = (int)wcslen(text);
+    if (n > max) { _snwprintf(g_problem, 200, L"%d / %d", n, max); relayout(); return; }
+    if (wcscmp(text, g_edit_text) != 0) {
+        w_to_utf8(text, utf8, sizeof(utf8));
+        queue_job_ex(JOB_SET, id, utf8, 0, JF_TEXT, NULL);
+    }
+    if (!queue_job_ex(JOB_KIND, id, NULL, 0, g_tab ? 0 : JF_MEMO, NULL)) { set_problem(TX(T_NOTE_FAIL)); relayout(); return; }
+    stop_edit();
+    rows_rebuild();
+    relayout();
+}
+
+// The drag: a note pressed and moved follows the pointer; the others slide aside; let go, it takes its new place (a queued
+// move, so it works offline too). Esc or a lost capture puts it back.
+static void mv_start(int i, int y)
+{
+    g_mv = i;
+    g_mv_y = y;
+    g_mv_to = i;
+    g_mv_late = FALSE;
+    g_press.k = H_NONE;
+    g_press_in = FALSE;
+    g_hover.k = H_NONE;
+    if (g_zone == Z_LIST) g_frow = i;
+    SetCursor(LoadCursorW(NULL, IDC_SIZENS));
+    SetTimer(g_win, NP_TM_ANIM, 15, NULL);
+    InvalidateRect(g_win, NULL, FALSE);
+}
+
+static void mv_drop(BOOL keep)
+{
+    int from = g_mv, to = g_mv_to, top, i;
+    char id[16], after[16];
+    if (from < 0) return;
+    top = mv_top() - L.list_t + g_scroll;   // where it was let go (the list's own coordinates)
+    snprintf(id, sizeof(id), "%s", g_row[from].id);
+    g_mv = -1;
+    g_mv_armed = FALSE;
+    if (keep && to != from && from < g_open_n) {
+        int above = to - 1 < from ? to - 1 : to;   // the note it lands under, among the others
+        if (to == 0) after[0] = 0;
+        else snprintf(after, sizeof(after), "%s", g_row[above].id);
+        queue_job_ex(JOB_MOVE, id, after, 0, 0, NULL);
+        rows_rebuild();
+        layout();
+    } else if (g_mv_late) {
+        rows_rebuild();
+        layout();
+    }
+    g_mv_late = FALSE;
+    i = row_index(id);
+    if (i >= 0) {   // it settles from where it was let go
+        g_row[i].off = (double)(top - g_row[i].top);
+        if (g_zone == Z_LIST) g_frow = i;
+    }
+    SetTimer(g_win, NP_TM_ANIM, 15, NULL);
+    relayout();
+}
+
+// Every 15 ms while something moves: near the list's edges the held note scrolls it; the rows ease to where they belong.
+static void anim_tick(void)
+{
+    int j;
+    BOOL moving = FALSE;
+    if (g_mv >= 0) {
+        int edge = S(44), v = 0;
+        if (g_mv_y < L.list_t + edge) v = g_mv_y - (L.list_t + edge);
+        else if (g_mv_y > L.list_b - edge) v = g_mv_y - (L.list_b - edge);
+        if (v && L.scroll_max > 0) {
+            int step = v * S(16) / edge;
+            if (step > S(16)) step = S(16);
+            if (step < -S(16)) step = -S(16);
+            if (step == 0) step = v > 0 ? 1 : -1;
+            g_scroll += step;
+            if (g_scroll < 0) g_scroll = 0;
+            if (g_scroll > L.scroll_max) g_scroll = L.scroll_max;
+        }
+        mv_aim();
+    }
+    for (j = 0; j < g_nrow; ++j) {
+        double want = mv_want(j), d = want - g_row[j].off;
+        if (g_motion && (d > 0.5 || d < -0.5)) { g_row[j].off += d * 0.3; moving = TRUE; }
+        else g_row[j].off = want;
+    }
+    if (g_mv < 0 && !moving) KillTimer(g_win, NP_TM_ANIM);
+    layout();
+    InvalidateRect(g_win, NULL, FALSE);
+}
+
 // The Esc key wherever the focus is: first out of the time field, then out of the edit, then closes.
 static void escape(void)
 {
@@ -2124,6 +2823,8 @@ static void activate(Hit h)
     case H_TRASH: if (h.i < g_nrow) do_delete(g_row[h.i].id); break;
     case H_ROW: g_zone = Z_NONE; start_edit(h.i); break;
     case H_UNDO: do_undo(); break;
+    case H_TAB: tab_switch(h.i); break;
+    case H_ED_KIND: do_kind(); break;
     case H_ED_DEL: if (g_editing) { char id[16]; snprintf(id, sizeof(id), "%s", g_edit_id); do_delete(id); } break;
     case H_ED_CANCEL: stop_edit(); break;
     case H_CHIP: select_chip(h.i); break;
@@ -2143,7 +2844,16 @@ static void set_hover(Hit h)
 static BOOL panel_key(WPARAM vk)
 {
     BOOL shift = GetKeyState(VK_SHIFT) < 0, ctrl = GetKeyState(VK_CONTROL) < 0;
+    if (g_mv >= 0) {   // a drag: Esc puts the note back; nothing else
+        if (vk == VK_ESCAPE) { mv_drop(FALSE); if (GetCapture() == g_win) ReleaseCapture(); }
+        return TRUE;
+    }
     g_key_nav = TRUE;
+    if (ctrl && (vk == VK_TAB || vk == VK_PRIOR || vk == VK_NEXT)) {   // the other list
+        g_eat_char = vk == VK_TAB;
+        tab_switch(vk == VK_TAB ? !g_tab : vk == VK_NEXT ? 1 : 0);
+        return TRUE;
+    }
     if (ctrl && vk == 'Z' && g_deleting[0]) { do_undo(); return TRUE; }
     if (vk == VK_ESCAPE) { escape(); return TRUE; }
     if (g_zone == Z_LIST) {
@@ -2154,7 +2864,7 @@ static BOOL panel_key(WPARAM vk)
         case VK_END: focus_row(g_nrow - 1, TRUE); return TRUE;
         case VK_RETURN: if (g_frow < g_nrow) { g_zone = Z_NONE; start_edit(g_frow); } return TRUE;
         case VK_SPACE: g_eat_char = TRUE; do_toggle(g_frow); return TRUE;
-        case VK_DELETE: if (g_frow < g_nrow && !g_row[g_frow].pending) { do_delete(g_row[g_frow].id); focus_row(g_frow, TRUE); } return TRUE;
+        case VK_DELETE: if (g_frow < g_nrow && g_row[g_frow].id[0]) { do_delete(g_row[g_frow].id); focus_row(g_frow, TRUE); } return TRUE;
         case VK_TAB: focus_field(); return TRUE;
         default: return FALSE;
         }
@@ -2171,7 +2881,7 @@ static BOOL panel_key(WPARAM vk)
     switch (vk) {
     case VK_UP: if (g_nrow) { focus_row(g_nrow - 1, TRUE); return TRUE; } return FALSE;
     case VK_DOWN: if (g_nrow) { focus_row(0, TRUE); return TRUE; } return FALSE;
-    case VK_TAB: if (shift) focus_chips(selected_chip_index()); else focus_field(); return TRUE;
+    case VK_TAB: if (shift) focus_tools(); else focus_field(); return TRUE;
     case VK_RETURN: focus_field(); return TRUE;
     case VK_PROCESSKEY: focus_field(); return FALSE;   // the IME's first key: the composition goes on in the field
     default: return FALSE;
@@ -2208,7 +2918,9 @@ static LRESULT CALLBACK edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_KEYDOWN:
             if (wp == VK_RETURN && !shift && !ctrl) { g_eat_return = TRUE; do_send(); return 0; }
             if (wp == VK_ESCAPE) { g_eat_char = TRUE; escape(); return 0; }
-            if (wp == VK_TAB) { g_eat_char = TRUE; focus_chips(selected_chip_index()); return 0; }
+            if (wp == VK_TAB && ctrl) { g_eat_char = TRUE; tab_switch(!g_tab); return 0; }
+            if (ctrl && (wp == VK_PRIOR || wp == VK_NEXT)) { tab_switch(wp == VK_NEXT ? 1 : 0); return 0; }
+            if (wp == VK_TAB) { g_eat_char = TRUE; focus_tools(); return 0; }
             if (wp == VK_UP && !shift && !ctrl && SendMessageW(wnd, EM_LINEFROMCHAR, (WPARAM)-1, 0) == 0 && g_nrow) {
                 focus_row(g_nrow - 1, TRUE);
                 return 0;
@@ -2223,12 +2935,12 @@ static LRESULT CALLBACK edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             break;
         case WM_MOUSEWHEEL: {
             int lines = (int)SendMessageW(wnd, EM_GETLINECOUNT, 0, 0);
-            if (lines <= 5) return SendMessageW(g_win, msg, wp, lp);
+            if (lines <= field_lines_max()) return SendMessageW(g_win, msg, wp, lp);
             break;
         }
         case WM_PAINT:
             r = CallWindowProcW(g_edit_proc, wnd, msg, wp, lp);
-            edit_placeholder(wnd, TX(T_NT_HINT));
+            edit_placeholder(wnd, TX(g_tab ? T_NT_MEMO_HINT : T_NT_HINT));
             return r;
         default:
             break;
@@ -2277,9 +2989,9 @@ static void on_fails(void)
 
 static void save_draft(void)
 {
-    WCHAR cur[NT_TEXT + 2];
-    if (g_editing) lstrcpynW(g_draft, g_new_save, NT_TEXT + 2);
-    else { field_text(cur, NT_TEXT + 2); lstrcpynW(g_draft, cur, NT_TEXT + 2); }
+    WCHAR cur[NT_MEMO + 2];
+    if (g_editing) lstrcpynW(g_draft, g_new_save, NT_MEMO + 2);
+    else { field_text(cur, NT_MEMO + 2); lstrcpynW(g_draft, cur, NT_MEMO + 2); }
 }
 
 static void free_back(void)
@@ -2313,7 +3025,8 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         pt.y = (short)HIWORD(lp);
         if (def == HTCLIENT && wnd == g_win) {
             ScreenToClient(wnd, &pt);
-            if (pt.y < L.head_h && !in_rect(&L.close, pt.x, pt.y)) return HTCAPTION;
+            if (pt.y < L.head_h && !in_rect(&L.close, pt.x, pt.y) && !in_rect(&L.tab[0], pt.x, pt.y) && !in_rect(&L.tab[1], pt.x, pt.y))
+                return HTCAPTION;
         }
         return def;
     }
@@ -2335,6 +3048,11 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             int vis = L.list_b - L.list_t, th = L.thumb.bottom - L.thumb.top, track = vis - th;
             if (track > 0) g_scroll = (y - g_drag_dy - L.list_t) * L.scroll_max / track;
             relayout();
+            return 0;
+        }
+        if (g_mv >= 0) { g_mv_y = y; mv_aim(); InvalidateRect(wnd, NULL, FALSE); return 0; }
+        if (g_mv_armed && GetCapture() == wnd && g_press.k == H_ROW && (y - g_mv_y0 > S(6) || g_mv_y0 - y > S(6))) {
+            mv_start(g_press.i, y);
             return 0;
         }
         if (GetCapture() == wnd && g_press.k) {
@@ -2371,6 +3089,8 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         g_press = h;
         g_press_in = h.k != H_NONE && h.k != H_HEAD;
+        g_mv_armed = h.k == H_ROW && h.i < g_open_n && g_open_n > 1 && g_row[h.i].id[0];   // an open note: it can be dragged
+        if (g_mv_armed) { RECT rr = row_rect(h.i); g_mv_grab = y - rr.top; g_mv_y0 = y; }
         if (g_press_in) SetCapture(wnd);
         relayout();
         return 0;
@@ -2379,6 +3099,14 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         int x = (short)LOWORD(lp), y = (short)HIWORD(lp);
         Hit h = hit_at(x, y), was = g_press;
         BOOL fire = g_press_in && same_hit(h, was);
+        g_mv_armed = FALSE;
+        if (g_mv >= 0) {   // the drop (before the capture goes: its message would put the note back)
+            g_mv_y = y;
+            mv_aim();
+            mv_drop(TRUE);
+            if (GetCapture() == wnd) ReleaseCapture();
+            return 0;
+        }
         if (GetCapture() == wnd) ReleaseCapture();
         g_thumb_drag = FALSE;
         g_press.k = H_NONE;
@@ -2389,6 +3117,8 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_CAPTURECHANGED:
         g_thumb_drag = FALSE;
+        g_mv_armed = FALSE;
+        if (g_mv >= 0) mv_drop(FALSE);
         return 0;
     case WM_MOUSEWHEEL: {
         int delta = GET_WHEEL_DELTA_WPARAM(wp);
@@ -2409,7 +3139,8 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_KEYDOWN:
         if (panel_key(wp)) return 0;
         break;
-    case WM_SYSKEYDOWN:
+    case WM_SYSKEYDOWN:   // Alt+Up / Alt+Down: the note in focus one place up or down
+        if ((wp == VK_UP || wp == VK_DOWN) && g_zone == Z_LIST && g_mv < 0) { move_by(g_frow, wp == VK_UP ? -1 : 1); return 0; }
         break;
     case WM_CHAR:
         if (g_eat_char) { g_eat_char = FALSE; return 0; }
@@ -2447,13 +3178,14 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         else if (wp == NP_TM_FLASH) {
             if ((DWORD)(GetTickCount() - g_flash_t0) >= NP_FLASH_MS) { KillTimer(wnd, NP_TM_FLASH); g_flash_id[0] = 0; }
             InvalidateRect(wnd, NULL, FALSE);
-        }
+        } else if (wp == NP_TM_ANIM) anim_tick();
         return 0;
     case WM_NT_VIEW:
         rows_rebuild();
         relayout();
         return 0;
     case WM_NT_FAIL:
+        if (g_mv >= 0) { mv_drop(FALSE); if (GetCapture() == wnd) ReleaseCapture(); }
         on_fails();
         return 0;
     case WM_ACTIVATE:
@@ -2492,6 +3224,9 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             InterlockedExchange(&g_open, 0);
             KillTimer(wnd, NP_TM_UNDO);
             KillTimer(wnd, NP_TM_FLASH);
+            KillTimer(wnd, NP_TM_ANIM);
+            g_mv = -1;
+            g_mv_armed = FALSE;
             if (g_hfont) { DeleteObject(g_hfont); g_hfont = NULL; }
             if (g_br_field) { DeleteObject(g_br_field); g_br_field = NULL; }
             free_back();
@@ -2517,7 +3252,7 @@ static HWND make_edit(DWORD style, int id)
 {
     HWND w = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | style, 0, 0, 10, 10, g_win, (HMENU)(UINT_PTR)id, GetModuleHandleW(NULL), NULL);
     if (!w) return NULL;
-    SendMessageW(w, EM_LIMITTEXT, id == 101 ? NT_TEXT : 24, 0);
+    SendMessageW(w, EM_LIMITTEXT, (WPARAM)(id == 101 ? text_max() : 24), 0);
     SendMessageW(w, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
     if (g_hfont) SendMessageW(w, WM_SETFONT, (WPARAM)g_hfont, FALSE);
     {
@@ -2593,6 +3328,9 @@ static void panel_open(void)
     fonts_ensure();
     edit_font_make();
     brush_make();
+    g_tab = g_tab_saved ? 1 : 0;   // the list shown when it last closed
+    g_mv = -1;
+    g_mv_armed = FALSE;
     g_ed_text = make_edit(WS_VISIBLE | ES_MULTILINE | ES_AUTOVSCROLL, 101);
     g_ed_time = make_edit(ES_AUTOHSCROLL, 102);
     if (!g_ed_text || !g_ed_time) { DestroyWindow(g_win); return; }
@@ -2621,7 +3359,13 @@ static void panel_open(void)
     ShowWindow(g_win, SW_SHOW);
     secretary_dialog_state(SECRETARY_DIALOG_NOTES, g_win, TRUE);
     SetForegroundWindow(g_win);
-    SetFocus(g_win);   // the list shows first; the first key moves into the field
+    // the caret waits in the text field at the end of any draft (Kim 2026-12-07: focused on the input initially); Up from its
+    // first line still reaches the notes
+    SetFocus(g_ed_text);
+    {
+        int len = GetWindowTextLengthW(g_ed_text);
+        SendMessageW(g_ed_text, EM_SETSEL, (WPARAM)len, (LPARAM)len);
+    }
     UpdateWindow(g_win);
 }
 
@@ -2659,13 +3403,14 @@ int notes_targets(const RECT *monitor, ClickTarget *out, int room)
     if (!g_win || !IsWindowVisible(g_win) || IsIconic(g_win)) return 0;
     list = R(0, L.list_t, L.W, L.list_b);
     target_add(monitor, out, room, &n, L.close, NULL);
+    target_add(monitor, out, room, &n, L.tab[1 - g_tab], NULL);
     for (i = 0; i < g_nrow; ++i) {
         RECT rr, ck, body;
-        if (g_row[i].pending) continue;
+        if (!g_row[i].id[0]) continue;
         rr = row_rect(i);
         ck = row_check(i);
-        body = R(S(52), rr.top, L.W - S(16), rr.bottom);
-        target_add(monitor, out, room, &n, ck, &list);
+        body = R(g_tab ? S(8) : S(52), rr.top, L.W - S(16), rr.bottom);
+        if (!g_tab) target_add(monitor, out, room, &n, ck, &list);
         target_add(monitor, out, room, &n, body, &list);
     }
     for (i = 0; i < L.nchips; ++i)
@@ -2673,6 +3418,7 @@ int notes_targets(const RECT *monitor, ClickTarget *out, int room)
     target_add(monitor, out, room, &n, L.send, NULL);
     if (L.undo_on) target_add(monitor, out, room, &n, L.undo_btn, NULL);
     if (g_editing) {
+        target_add(monitor, out, room, &n, L.ed_kind, NULL);
         target_add(monitor, out, room, &n, L.ed_del, NULL);
         target_add(monitor, out, room, &n, L.ed_cancel, NULL);
     }

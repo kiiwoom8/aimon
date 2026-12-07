@@ -1,5 +1,6 @@
 // tools/notes_preview.c - opens the real 메모 panel (aimon_notes.c) in its states and saves each as a PNG (PrintWindow): light and
-// dark, empty, loading, a list of nine notes (scrolled and not), the hover, the keyboard focus ring, edit mode, a note being saved,
+// dark, empty, loading, a list of nine notes (scrolled and not), 메모장 (its list and an edit), a note held in a drag, the hover,
+// the keyboard focus ring, edit mode, a note being saved,
 // the undo bar, the inline time field, an error line, text size 130 %, 말풍선 테마 1 (night sky), High Contrast (faked colours),
 // at 100 % and 150 % dpi. No network: the worker is not started and the lists are canned views fed to read_view.
 // Build and run: mingw32-make notes-preview, then `tools/notes_preview.exe <out-folder> [ko|en|ja]` (Korean unless given).
@@ -18,6 +19,12 @@ void app_config_written(void) {}
 void app_quit(void) {}
 BOOL app_has_uiaccess(void) { return FALSE; }
 void app_run_note_touchpad(BOOL off) { (void)off; }
+void app_quit_step(const WCHAR *step) { (void)step; }
+int join_threads(HANDLE *const *threads, const WCHAR *const *names, int n, DWORD until, const WCHAR *who)
+{
+    (void)threads; (void)names; (void)n; (void)until; (void)who;
+    return 0;
+}
 
 static ULONG_PTR gdiplus;
 static const WCHAR *g_folder;
@@ -83,6 +90,22 @@ static void feed(int count)
         aimon_buf_str(&json, ",\"done\":");
         put_ll(&json, done[k] ? now - (long long)(10 - k) * 60000 : 0LL);
         aimon_buf_str(&json, ",\"seen\":0}");
+    }
+    if (count >= 9) {   // 메모장: notes kept long, in the user's order
+        static const char *memos[] = {"와이파이 비밀번호는 공유기 아래 스티커에 있음",
+                                      "다음 여행 후보\n- 교토 단풍\n- 삿포로 눈축제\n- 제주 동쪽: 우도 자전거, 성산 일출봉 새벽 등반, 비자림 산책, 세화 해변 카페까지 하루에 돌기\n- 부산 영도",
+                                      "읽을 책: 사피엔스, 총 균 쇠, 이기적 유전자"};
+        for (i = 0; i < 3; ++i) {
+            char id[16];
+            snprintf(id, sizeof(id), "n%07d", 101 + i);
+            aimon_buf_str(&json, ",{\"id\":");
+            aimon_buf_json(&json, id);
+            aimon_buf_str(&json, ",\"text\":");
+            aimon_buf_json(&json, memos[i]);
+            aimon_buf_str(&json, ",\"due\":0,\"done\":0,\"seen\":0,\"k\":1,\"ord\":");
+            put_ll(&json, i + 1);
+            aimon_buf_str(&json, "}");
+        }
     }
     aimon_buf_str(&json, "]}");
     EnterCriticalSection(&g_cs);
@@ -222,6 +245,29 @@ static void run_set(const char *tag, void (*pal)(SecretaryPalette *), int theme,
     relayout();
     save(NAME("focus-chip"));
     g_zone = Z_NONE; g_key_nav = FALSE;
+    // a drag: the second note held between the fourth and the fifth, the others moved aside
+    {
+        int k;
+        RECT r1 = row_rect(1), r4 = row_rect(4);
+        g_mv_grab = S(20);
+        mv_start(1, r1.top + S(20));
+        g_mv_y = r4.top + S(10);
+        for (k = 0; k < 60; ++k) anim_tick();
+        save(NAME("drag"));
+        mv_drop(FALSE);
+        for (k = 0; k < 60; ++k) anim_tick();
+    }
+    // 메모장: its list (no circles, no times), an edit (메모장 has no chips), a long text being written
+    tab_switch(1);
+    save(NAME("memo-list"));
+    start_edit(row_index("n0000102"));
+    save(NAME("memo-edit"));
+    stop_edit();
+    set_field_text(L"회의록 요약\n1. 다음 분기 목표\n2. 담당자 정하기\n3. 예산 검토\n4. 일정표 공유\n5. 다음 회의 날짜\n6. 참석자 연락\n7. 회의실 예약\n8. 마무리");
+    relayout();
+    save(NAME("memo-composer"));
+    set_field_text(L"");
+    tab_switch(0);
     // typing: a long text over three lines and the 30 min chip
     set_field_text(L"내일 회의 자료를 정리해서 팀에 공유하기\n발표 순서도 정하고 질문 예상 답변까지 써 두기\n끝나면 알려 주기");
     g_chip = NC_R_30;
@@ -262,11 +308,14 @@ static void run_set(const char *tag, void (*pal)(SecretaryPalette *), int theme,
     save(NAME("error"));
     set_problem(NULL);
     set_field_text(L"");
-    // the empty list
+    // the empty lists
     reset_data(TRUE);
     PostMessageW(g_win, WM_NT_VIEW, 0, 0);
     pump(100);
     save(NAME("empty"));
+    tab_switch(1);
+    save(NAME("memo-empty"));
+    tab_switch(0);
 #undef NAME
 }
 
@@ -285,6 +334,7 @@ int main(void)
     g_cfg.secretary_lang = _wcsicmp(lang, L"en") == 0 ? 2 : _wcsicmp(lang, L"ja") == 0 ? 3 : 1;
     GdiplusStartup(&gdiplus, &input, NULL);
     InitializeCriticalSection(&g_cs);
+    InitializeCriticalSection(&g_file_cs);   // notes_save writes tools/notes_preview.notes (deleted at the end)
     g_inited = TRUE;
     g_flyout = FALSE;
     CreateDirectoryW(g_folder, NULL);
@@ -318,6 +368,10 @@ int main(void)
     save(L"dark-150dpi-130-list");
     if (g_win) { g_closing = TRUE; DestroyWindow(g_win); }
     printf("%d warnings\n", g_warn);
+    {
+        WCHAR file[APP_PATH_MAX];
+        if (notes_path(file, APP_PATH_MAX)) DeleteFileW(file);
+    }
     GdiplusShutdown(gdiplus);
     return g_warn ? 1 : 0;
 }

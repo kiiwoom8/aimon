@@ -12,6 +12,7 @@ import java.util.Calendar;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.security.SecureRandom;
 import java.util.UUID;
 
 /* 메모 (docs/SERVER.md "메모"): short notes and to-dos of the account (document `notes`, written only through the server's
@@ -28,10 +29,13 @@ final class Notes {
     static final class Item {
         String id = "", text = "";
         long due, done, seen, at;
+        int k;       // 0 = 할 일 (a to-do), 1 = 메모장 (a long-term memo: no time, never ticked)
+        long ord;    // 1.. among the open notes of its list = the user's order; 0 = written before it existed
+        boolean pending;   // a change of it waits in the NoteOutbox (not on the server yet); never stored
 
         Item copy() {
             Item c = new Item();
-            c.id = id; c.text = text; c.due = due; c.done = done; c.seen = seen; c.at = at;
+            c.id = id; c.text = text; c.due = due; c.done = done; c.seen = seen; c.at = at; c.k = k; c.ord = ord; c.pending = pending;
             return c;
         }
     }
@@ -49,21 +53,30 @@ final class Notes {
             it.done = o.optLong("done");
             it.seen = o.optLong("seen");
             it.at = o.optLong("at");
+            it.k = o.optInt("k") == 1 ? 1 : 0;
+            it.ord = Math.max(0, o.optLong("ord"));
             out.add(it);
         }
         return out;
     }
 
-    /** the server's order (Notes.js notesView_): open notes by time, no time last, then the done ones, the newest first. The long
-     *  poll hands over the stored document, which is in the order the notes were written. */
+    /** the server's order (Notes.js notesView_): the open to-dos in the user's order, then the open memos in theirs, then the done
+     *  to-dos, the latest first. An open note goes by `ord` (a note written before ord existed, ord 0, after the others, by time
+     *  and then age). */
     static void sort(List<Item> items) {
         Collections.sort(items, (a, b) -> {
-            boolean ad = a.done != 0, bd = b.done != 0;
-            if (ad != bd) return ad ? 1 : -1;
-            if (ad) return Long.compare(b.done, a.done);
+            int ga = group(a), gb = group(b);
+            if (ga != gb) return Integer.compare(ga, gb);
+            if (ga == 2) return Long.compare(b.done, a.done);
+            long oa = a.ord > 0 ? a.ord : Long.MAX_VALUE, ob = b.ord > 0 ? b.ord : Long.MAX_VALUE;
+            if (oa != ob) return Long.compare(oa, ob);
             long x = a.due > 0 ? a.due : Long.MAX_VALUE, y = b.due > 0 ? b.due : Long.MAX_VALUE;
             return x != y ? Long.compare(x, y) : Long.compare(a.at, b.at);
         });
+    }
+
+    private static int group(Item it) {
+        return it.done != 0 ? 2 : it.k == 1 ? 1 : 0;
     }
 
     /* ------------------------------------------------------------ the last list this process saw */
@@ -84,8 +97,43 @@ final class Notes {
             last = mine;
             lastFor = device;
             if (serverNow > 0) lastOffset = serverNow - System.currentTimeMillis();
+            save(c, device);
         }
+        changed();
+    }
+
+    /** the open sheet hears that what it draws may have changed (the list, or the notes waiting in the outbox); any thread */
+    static void changed() {
         MAIN.post(() -> { if (watcher != null) watcher.run(); });
+    }
+
+    /* the list and the clock offset are kept in the account's cache, so the sheet shows the notes with no connection and after
+       a restart (called with the class lock held) */
+    private static void save(Context c, String device) {
+        if (device.isEmpty()) return;
+        try {
+            JSONArray a = new JSONArray();
+            for (Item it : last) {
+                a.put(new JSONObject().put("id", it.id).put("text", it.text).put("due", it.due).put("done", it.done)
+                        .put("seen", it.seen).put("at", it.at).put("k", it.k).put("ord", it.ord));
+            }
+            Account.cache(c).edit().putString("notesList", a.toString()).putString("notesFor", device)
+                    .putLong("notesOff", lastOffset).apply();
+        } catch (Exception ignored) { /* the list in memory stays */ }
+    }
+
+    private static void loadSaved(Context c, String device) {
+        if (device.isEmpty()) return;
+        android.content.SharedPreferences p = Account.cache(c);
+        if (!device.equals(p.getString("notesFor", ""))) return;
+        try {
+            last = items(new JSONArray(p.getString("notesList", "[]")));
+            sort(last);
+            lastFor = device;
+            lastOffset = p.getLong("notesOff", 0);
+        } catch (Exception e) {
+            last = null;
+        }
     }
 
     /** a `notes` answer ({now, seq, max, items}) */
@@ -97,7 +145,11 @@ final class Notes {
     static List<Item> remembered(Context c) {
         String device = Account.device(c);
         synchronized (Notes.class) {
-            if (last == null || !lastFor.equals(device)) return null;
+            if (last == null || !lastFor.equals(device)) {
+                last = null;
+                loadSaved(c, device);
+            }
+            if (last == null) return null;
             List<Item> out = new ArrayList<>();
             for (Item it : last) out.add(it.copy());
             return out;
@@ -181,6 +233,16 @@ final class Notes {
 
     /* ------------------------------------------------------------ the calls */
 
+    /** a note's id, chosen on the phone ("n" + 8 lowercase hex): the server stores the note under it, so an add that is sent twice
+     *  is one note */
+    static String newNoteId() {
+        byte[] b = new byte[4];
+        new SecureRandom().nextBytes(b);
+        StringBuilder sb = new StringBuilder("n");
+        for (byte x : b) sb.append(String.format(Locale.ROOT, "%02x", x & 0xff));
+        return sb.toString();
+    }
+
     /** a request id (8-64 of A-Z a-z 0-9 _ -): one per change the user starts, kept until the server answers */
     static String newRequest() {
         return "ph" + UUID.randomUUID().toString().replace("-", "").substring(0, 24);
@@ -191,11 +253,12 @@ final class Notes {
         return Account.request(c, Account.ensure(c), "notes", new JSONArray(), 30000);
     }
 
-    static JSONObject add(Context c, String req, String text, long due) throws Exception {
-        return Account.request(c, Account.ensure(c), "noteAdd", new JSONArray().put(req).put(text).put(due), 30000);
+    /** k: 0 = 할 일, 1 = 메모장 */
+    static JSONObject add(Context c, String req, String text, long due, String id, int k) throws Exception {
+        return Account.request(c, Account.ensure(c), "noteAdd", new JSONArray().put(req).put(text).put(due).put(id).put(k), 30000);
     }
 
-    /** patch: {done: 1 / 0}, {seen: 1}, {due: ms}, {text: ...} */
+    /** patch: {done: 1 / 0}, {seen: 1}, {due: ms}, {text: ...}, {after: id} (move right after that note; "" = to the top), {k: 0 / 1} */
     static JSONObject set(Context c, String req, String id, JSONObject patch) throws Exception {
         return Account.request(c, Account.ensure(c), "noteSet", new JSONArray().put(req).put(id).put(patch), 30000);
     }

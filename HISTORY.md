@@ -4870,6 +4870,57 @@ five battle sheets sit 36 px (4x) right of the `ready` hub and `place` answers b
 listed in `art.clips`); Cogi's skill leaves the canvas margin and guard is 14 % too big. Two plan bugs fixed: the grids of
 Nyamo attack_heavy and every guard (a 3x2 grid for nine listed poses). Details and the next steps: HANDOFF.md.
 
+### 메모: offline, two lists, the user's order; faster hiding; 아이몬 메뉴 in Aimon's own window (2026-12-07)
+
+Kim: "1. on pc, when i open aimon note, it's not focused on input in default ... 2. ... no internet connection ... temporarily
+save locally and when connected, automatically sync that offline note 3. ... aimon disappears when i activate vim navigator,
+though the reactions ... is too slow ... same with behaviors such as holding alt+tab 4. ... on pc i can open multiple web.
+replace this with own client or something. do it smart", and mid-task: "also let me change sequence of aimon note with drag.
+also, individual with current checking notes, it'd be good to have long term memo separately".
+
+- **Focus.** `panel_open` puts the caret in the text field (it opened on the list with no caret, 2026-12-05); Up from the
+  field's first line still walks the notes.
+- **Offline notes (PC).** The worker's job queue is kept in `<settings>.notes` (`Aimon.notes`, text: one job a line, the
+  text in hex; written through a `.tmp` and a rename under `g_file_cs`) and read back at start, so a note made offline
+  survives a restart. A new note carries its own id (`n` + 8 hex, `noteAdd`'s new `id`), so a later edit, tick, move or
+  delete of it can be queued before the server has it; the server's answer remaps a taken id in the queued jobs. Network
+  failures retry for 30 days (was: given up after 20 tries 15 s apart, 5 minutes); only a refusal takes a change back. The head reads
+  오프라인 · 이 PC에 보관 중 while jobs wait. **Phone:** `NoteOutbox` (the app's storage) does the same, applied on top of
+  the last list (`NoteOutbox.apply`).
+- **Two lists and the user's order (server, PC, web, phone).** `k` 0 할 일 (200 characters, a time, ticked) and 1 메모장
+  (1,000 characters, no time, never ticked), 50 each; `ord` per list. `noteSet` takes `after` (move after that open note of
+  the list, `''` to the top) and `k` (to the other list, last there; the text is checked against the list it ends in). The
+  VM store allows the notes document 256 KB (`web/api/store.mjs` `NOTES_VALUE_MAX`; every other value keeps 9 KB), so the
+  document cap is 200,000 bytes. PC: tabs in the head (Ctrl+Tab, Ctrl+PgUp / PgDn), drag a note (6 px to start; the card
+  lifts with a shadow and the rows ease aside at 15 ms steps; Esc or a lost capture cancels), Alt+Up / Alt+Down, the edit
+  bar's 메모장으로 / 할 일로 (`JOB_MOVE`, `JOB_KIND`); `rows_rebuild` waits while a drag is on. Web: the 할 일 / 메모장 control
+  (`aimonNoteTab` in localStorage), drag by the handle (pointer events), Alt+Arrow on it, a list that arrives mid-drag
+  waits. Phone: tabs and long-press drag in `NoteSheet`. Due cards are for to-dos only.
+- **Faster hiding.** `aimon_aware.c` looks at the foreground window every 50 ms (was 500 ms with two looks in a row):
+  Windows' switchers (`XamlExplorerHostIslandWindow`, `MultitaskingViewFrame`, `TaskSwitcherWnd`) hide her after 2 looks
+  and free her after 1; any other full-screen window after 6 and 3. **Why the hints sent her away:** while the hint layer
+  (a window of Aimon's own covering the monitor) is up, `SHQueryUserNotificationState` says QUNS_BUSY, which counted as
+  "full screen"; QUNS_BUSY now counts only with no monitor-sized window of this process up (nor within 1.5 s of one) and
+  no full-screen foreground window, so the hints, the recorder's frame and the zoom leave her where she is.
+- **아이몬 메뉴 in Aimon's own window** (`aimon_web.c`). The menu opened as a Chrome / Edge `--app` window, a new one per
+  click (`cd8506a` raised an open one by its title, which breaks when the page's title changes). Now `Aimon.exe --web --lang
+  N` is a second process with one window (`AimonWebWindow`) hosting Microsoft Edge WebView2: the main process starts it,
+  and the web worker hands it the signed-in address by `WM_COPYDATA` (`0x4E415657`, zeroed after use); a second open
+  raises it. Close hides it (reopens at once, the page as left), 10 minutes hidden quits it. The page's own links stay
+  in it (`AIMON_WEB_PAGE`, `about:`, `data:`); Google's sign-in pages are never shown: the window asks the main process
+  (`WM_APP_WEB_CODE`) for a fresh one-time address, at most every 30 s; any other address and every new window go to the
+  default browser. No status bar, no DevTools, Ctrl+W hides; place and size in `HKCU\Software\vim mouse\Web`; the
+  dark background before the first paint; follows a DPI change. `WebView2Loader.dll` (x86, 1.0.4370.26, BSD-3, `assets/webview2/`)
+  is inside `Aimon.exe` (RCDATA `WEBVIEW2LOADER`) and is written to `%LOCALAPPDATA%\Aimon` on first use; the browser data
+  is `%LOCALAPPDATA%\Aimon\WebView2`. A sign-out (`aimon_identity_changed`) quits the window. Without the runtime (and in the
+  64-bit build, whose loader is not bundled) it falls back to the `--app` window. `tools/vim_post web` opens it as the tray does.
+- **Checked:** `node tools/notes_test.mjs` (two lists, order, `after`, `k`, full lists of the longest notes),
+  `tools/api_vm_test.mjs`, `tools/i18n_test.mjs`, `make aware-test`; `make notes-preview` (98 pictures: the tabs, the 메모장
+  list and composer, the edit bar's kind button, a lifted drag card); the build with `-Werror`. Live on Kim's PC: the
+  panel opens with the caret in the field; the menu opens one window with the page signed in, a second open raises it
+  (one web process); she stays on screen through a hint session. Not checked: holding Alt+Tab (it would mean injecting
+  keys), the close-to-hide and the 10-minute quit, the drag by hand, the phone's Java (CI only), the 64-bit fallback.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -5168,6 +5219,8 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 254 | This commit | 12-06 | Aimon | An open bubble stays open when the account's settings arrive (`refresh_bubble`; only her size or art closes it) and a web edit reaches the PC in 300 ms (`ZSYNC_KICK_MS`); a letter for each bubble button (`id:k` in 말풍선 구성: `bubbleLayout_`, the page's key box, `bubble_layout`, `key_action`, keycaps, the phone parser reads past it) | Kim: "when i edit aimon bubble layout, applying is slow so when i immediately open bubble it's closed", "let me set shortcuts (a,b,c...) to buttons" |
 | 255 | This commit | 12-06 | Aimon | "GitHub answered 404" on an update: `release.yml` and `tools/mirror_release.sh` publish the stamp (`Aimon.exe.sha256`) after every file it names, and `update.c` tries the other host and asks again (3 rounds, 8 s apart) on a 404 | Kim: "github answered 404 on update" |
 | 256 | This commit | 12-06 | Aimon | Kim: generate needed images through chatgpt. Art day 1: Cogi attack_light built and packed, 14 new kept sheets (Nyamo battle clips, Cogi skill/guard/stretch/wave), Nyamo attack_heavy and guard grids and the guard grids of Cogi and Porong corrected, HANDOFF with the measured seam failures. |
+| 257 | `cd8506a` | 12-06 | Aimon | 아이몬 메뉴: a second click raises the open `--app` window (found by its title) instead of opening another; its Korean title literal failed `tools/i18n_test.mjs`, so that Release did not publish |
+| 258 | This commit | 12-07 | Aimon | 메모 opens with the caret in the field; offline notes kept on the device (`Aimon.notes`, `NoteOutbox`) and sent when back online; two lists 할 일 / 메모장 with the user's order (drag, Alt+Up / Down, `noteSet` `after` / `k`, store 256 KB for notes); she hides within 0.1 s for Alt+Tab and never for her own hints (QUNS_BUSY); 아이몬 메뉴 in Aimon's own WebView2 window (`aimon_web.c`) |
 
 ## 5. Lessons learned: rules not to break
 
@@ -6102,6 +6155,10 @@ last ten are all `worktree-agent-*` into `element-hints`.
   before `uia_stop`. Tearing down the scroll cache first could close the
   event the movement thread waits on and delete its critical section.
 
+- **Windows' "busy" includes Aimon's own windows.** `SHQueryUserNotificationState` answers QUNS_BUSY while any window
+  covers a monitor, the click hints' layer included, so 전체 화면에서 숨기 sent her away from her own hints (2026-12-07).
+  A full-screen signal ignores windows of this process (`own_overlay` in `aimon_aware.c`).
+
 ### Build and toolchain
 
 - **Publish what a client reads first LAST.** A release replaced file by file shows a new stamp with the old (or no) exe for
@@ -6123,6 +6180,15 @@ last ten are all `worktree-agent-*` into `element-hints`.
   `-Paimon.abi=x86_64` the same in its build and test steps (a different value rebuilds all three ABIs), bump the AVD
   cache key after changing the API level, image or emulator options, and keep `publish` the only job that writes a
   release, in its never-cancelled concurrency group.
+
+- **Run `node tools/i18n_test.mjs` before pushing C that adds a string literal.** `cd8506a` looked for the menu window by
+  its Korean title in `aimon_net.c`; the test refuses Hangul outside `aimon_text.c`, so Release failed and nothing shipped.
+  User text goes in `aimon_text.c`; match a window by its class or process, never by a translated title.
+- **A new binary the build embeds: `git check-ignore` it before the commit.** `.gitignore` drops `*.dll`, so
+  `assets/webview2/WebView2Loader.dll` (in `vim.rc`) was left out of the first staging and CI's `windres` would have
+  failed; it has its own `!` line now (2026-12-07).
+- **A preview that calls module code without the module's start initializes what the start does.** `tools/notes_preview.c`
+  crashed in `notes_save` because `g_file_cs` is set up in `notes_start`, which the preview never calls (2026-12-07).
 
 ### Server (Apps Script)
 
@@ -6359,6 +6425,10 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | She is raised only below windows of her own z-order band (`insert_after`), and made topmost again whenever she lost it (`restore_topmost`) | 2026-12-01 | Inserted below whatever window sat above the cover; a band-2/16 system window there made her an ordinary window for good |
 | The phone's 메모 is a sheet with the notes list, chips and a time picker, open until closed | 2026-12-05 | A one-note dialog with a typed time |
 | The PC's 메모 is a panel with the notes list, reminder chips and an inline time field, open until closed (Esc, ×, a second 메모 or another window) | 2026-12-05 | A two-box dialog with a typed time that closed after each note |
+| The PC's 메모 opens with the caret in the text field | 2026-12-07 | The list showing and no caret until the first key |
+| 메모 has two lists, 할 일 and 메모장, each in the order the user drags; a new note goes last | 2026-12-07 | One list sorted by time |
+| A note change made offline is kept on the device and sent later; only a refusal takes it back | 2026-12-07 | Given up and taken back when the connection stayed down |
+| The PC's 아이몬 메뉴 is Aimon's own WebView2 window, one at a time, hidden on close | 2026-12-07 | A Chrome / Edge `--app` window per click |
 
 ## 7. Open threads
 

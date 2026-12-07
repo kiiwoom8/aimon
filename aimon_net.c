@@ -33,6 +33,7 @@ static CRITICAL_SECTION g_id_cs;
 static BOOL g_id_cs_ready;
 static volatile LONG g_logging_in;
 static volatile LONG g_web_opening;
+static volatile LONG g_web_client;    // the worker hands the address to Aimon's own window (aimon_web.c), not to Chrome
 static volatile LONG g_devices;   // devices in the account, from the last wait answer (0 = unknown)
 
 static void wipe(void *p, size_t n)
@@ -709,10 +710,18 @@ static DWORD WINAPI web_worker(LPVOID param)
                 strcat(r->url, "&p=");
                 strcat(r->url, page);
             }
-            r->ok = open_app_window(r->url);
+            r->ok = (g_web_client && web_client_deliver(r->url, 10000)) || open_app_window(r->url);
         }
         else if (!r->why[0])
             snprintf(r->why, sizeof(r->why), "bad answer");
+        if (!r->ok && g_web_client) {   // no code (offline, the server): Aimon's window shows the page with the session it keeps
+            char bare[160];
+            snprintf(bare, sizeof(bare), "%s%s%s", AIMON_WEB_PAGE, page ? "#p=" : "", page ? page : "");
+            if (web_client_deliver(bare, 10000)) {
+                app_log(L"aimon: web page without a new code (%hs)", r->why);
+                r->ok = TRUE;
+            }
+        }
         if (resp && !r->ok && !r->why[0]) snprintf(r->why, sizeof(r->why), "the browser did not open");
     }
     wipe(r->url, sizeof(r->url));
@@ -726,15 +735,16 @@ static DWORD WINAPI web_worker(LPVOID param)
     return 0;
 }
 
-// The web page stays one window: an app window already showing it is raised (a part of the page asked for closes it first,
-// so the new one opens there) instead of a second one opening. Chrome and Edge title an untitled page by its address.
+// Without Aimon's own window (no WebView2 runtime): the page stays one app window of Chrome or Edge, raised instead of a
+// second one opening (a part of the page asked for closes it first, so the new one opens there). Chrome and Edge title an
+// untitled page by its address.
 static BOOL CALLBACK web_window_find(HWND h, LPARAM lp)
 {
     WCHAR cls[64], title[200];
     if (!IsWindowVisible(h)) return TRUE;
     if (!GetClassNameW(h, cls, 64) || wcscmp(cls, L"Chrome_WidgetWin_1") != 0) return TRUE;
     if (GetWindowTextW(h, title, 200) <= 0) return TRUE;
-    if (wcsstr(title, L"aimon-132-145-120-208.sslip.io") || wcsstr(title, L"아이몬 메뉴")) {
+    if (wcsstr(title, L"aimon-132-145-120-208.sslip.io")) {
         *(HWND *)lp = h;
         return FALSE;
     }
@@ -755,15 +765,34 @@ static BOOL web_window_reuse(const char *page)
 
 void aimon_web_open(void) { aimon_web_open_at(NULL); }
 
-void aimon_web_open_at(const char *page)
+static void web_fetch(const char *page, BOOL client)
 {
     HANDLE th;
-    if (!aimon_signed_in()) { aimon_pair_open(); return; }
-    if (web_window_reuse(page)) return;
     if (InterlockedCompareExchange(&g_web_opening, 1, 0) != 0) return;
+    InterlockedExchange(&g_web_client, client);
     th = CreateThread(NULL, 0, web_worker, (LPVOID)page, 0, NULL);
     if (th) CloseHandle(th);
     else InterlockedExchange(&g_web_opening, 0);
+}
+
+// Aimon's own window (aimon_web.c) when the WebView2 runtime is there: the one window raised as it was left, or started at
+// once while the server makes the one-time code; a part of the page asked for goes there with a fresh code.
+void aimon_web_open_at(const char *page)
+{
+    BOOL client;
+    if (!aimon_signed_in()) { aimon_pair_open(); return; }
+    client = web_client_usable();
+    if (client) {
+        if (web_client_show() && !page) return;
+        if (!web_client_start()) client = FALSE;
+    }
+    if (!client && web_window_reuse(page)) return;
+    web_fetch(page, client);
+}
+
+void aimon_web_sign_in_again(void)
+{
+    if (aimon_signed_in() && web_client_window()) web_fetch(NULL, TRUE);
 }
 
 void aimon_on_done(LPARAM lp)
@@ -831,6 +860,7 @@ void aimon_on_done(LPARAM lp)
 // The identity changed (signed in, or switched Google accounts): the modules that use it start over.
 void aimon_identity_changed(BOOL new_account)
 {
+    web_client_stale(TRUE);   // the 아이몬 메뉴 window shows the last sign-in's page: it goes
     if (new_account) zsync_reset_base();   // the slots of the new account are unknown here
     tailmon_presence_identity_changed();
     zsync_config_changed();

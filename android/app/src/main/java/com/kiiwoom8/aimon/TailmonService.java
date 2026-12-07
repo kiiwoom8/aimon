@@ -213,6 +213,7 @@ public class TailmonService extends Service {
         instance = this;
         me = Account.device(this);
         loadShown();
+        NoteOutbox.kick(this);   // 메모 changes made with no connection are sent
         density = getResources().getDisplayMetrics().density;
         // Android needs a notification while the pet runs (notification() says why it stays and how the user hides it).
         // The channel is LOW: Android raises a foreground service's MIN channel to LOW anyway (it was created MIN on
@@ -2098,7 +2099,7 @@ public class TailmonService extends Service {
         if (!ntLoaded || !agCard.isEmpty() || pcCard != null || typing || bubble.isOpen() || bubble.noteShown()) return;
         long srvNow = System.currentTimeMillis() + ntOffset;
         for (Notes.Item it : ntItems) {
-            if (it.due <= 0 || it.due > srvNow || srvNow - it.due > NT_LATE_MS || it.done != 0 || it.seen != 0 || ntWas(it.id)) continue;
+            if (it.k != 0 || it.due <= 0 || it.due > srvNow || srvNow - it.due > NT_LATE_MS || it.done != 0 || it.seen != 0 || ntWas(it.id)) continue;
             final String id = it.id;
             ntShown[ntShownN] = id;
             ntShownN = (ntShownN + 1) % NT_SHOWN;

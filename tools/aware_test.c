@@ -14,6 +14,7 @@
 #include "aimon_aware.c"
 
 Config g_cfg;
+BOOL hint_is_open(void) { return FALSE; }   // hint.c: the click hints' layer (own_overlay)
 
 static int g_fails, g_checks;
 
@@ -93,6 +94,13 @@ int main(void)
     CHECK(!aware_share_window(L"X", L"Now presenting", 1600, 900, L"title:presenting"));
     CHECK(!aware_share_window(L"X", L"Now presenting", 300, 40, L"class:|title:"));
 
+    // Windows' window switchers react at once; other windows of the shell do not
+    CHECK(switcher_class(L"XamlExplorerHostIslandWindow"));
+    CHECK(switcher_class(L"MultitaskingViewFrame"));
+    CHECK(switcher_class(L"TaskSwitcherWnd"));
+    CHECK(!switcher_class(L"Chrome_WidgetWin_1"));
+    CHECK(!switcher_class(L"Windows.UI.Core.CoreWindow"));
+
     // the real probes: they must answer without crashing; what they say depends on this machine
     {
         RECT mon;
@@ -100,7 +108,10 @@ int main(void)
         CoInitializeEx(NULL, COINIT_MULTITHREADED);
         peak = output_peak();
         printf("output peak now: %.3f (-1 = no output device)\n", (double)peak);
-        printf("notification busy: %d, full-screen foreground: %d, sharing: %d\n", notification_busy(), fullscreen_window(&mon), sharing_now());
+        BOOL switcher;
+        int fs = fullscreen_window(&mon, &switcher);
+        printf("notification state: %d, full-screen foreground: %d (switcher %d), own overlay: %d, sharing: %d\n",
+               notification_state(), fs, switcher, own_overlay(), sharing_now());
         printf("caret / downloads folder: ");
         {
             WCHAR dir[MAX_PATH];

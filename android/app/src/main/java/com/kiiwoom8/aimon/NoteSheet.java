@@ -40,6 +40,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -57,19 +58,25 @@ import java.util.Set;
    makes the calls. */
 final class NoteSheet extends FrameLayout {
     interface Listener {
-        /** a new note (item null) or a change of item's text and / or time; due -1 = the time stays. choice names the chip, so a
-         *  retry of the same text and chip is the same request. */
-        void send(Notes.Item item, String text, long due, String choice);
+        /** a new note (item null; kind 0 = 할 일, 1 = 메모장) or a change of item's text and / or time; due -1 = the time stays.
+         *  choice names the chip. */
+        void send(Notes.Item item, String text, long due, String choice, int kind);
         void toggle(Notes.Item item, boolean done);
         /** after the undo time, or at once when the sheet closes */
         void delete(Notes.Item item);
+        /** a drag dropped item right after the note `after` of its list ("" = at the top) */
+        void move(Notes.Item item, String after);
+        /** item goes to the other list (kind 0 = 할 일, 1 = 메모장), last there */
+        void moveTo(Notes.Item item, int kind);
         /** the system time picker; its answer comes back through picked() */
         void pickTime(int minuteOfDay);
         /** after the closing animation; draft = what was typed for a new note and not sent */
         void closed(String draft);
     }
 
-    private static final int OPEN_MS = 240, CLOSE_MS = 170, UNDO_MS = 5000, FLASH_MS = 1400, LIMIT = 200, COUNT_FROM = 170;
+    private static final int OPEN_MS = 240, CLOSE_MS = 170, UNDO_MS = 5000, FLASH_MS = 1400,
+            LIMIT_TODO = 200, LIMIT_MEMO = 1000, COUNT_TODO = 170, COUNT_MEMO = 900;
+    private static final String TAB_KEY = "noteTab";
     private static final int KEEP = -1;   // the chip of an edited note's own time
 
     private final Listener listener;
@@ -85,6 +92,8 @@ final class NoteSheet extends FrameLayout {
     private final LinearLayout undoBar;
     private final LinearLayout editBar;
     private final LinearLayout chips;
+    private final HorizontalScrollView chipScroll;
+    private final TextView tabTodo, tabMemo, toOther;
     private final TextView line;       // a problem, or the characters used near the limit
     private final EditText field;
     private final SendButton send;
@@ -99,6 +108,13 @@ final class NoteSheet extends FrameLayout {
     private String problem = "";
     private Set<String> before;        // the ids before a new note went out, to find it in the answer
     private String flashId = "";
+    private int tab;                   // 0 = 할 일, 1 = 메모장 (kept in the account's cache)
+    // a drag in progress (long press on an open note): the row follows the finger, the others make room
+    private List<View> openViews = new ArrayList<>();
+    private List<Notes.Item> openItems = new ArrayList<>();
+    private View dragView;
+    private int dragFrom, dragTo, dragStartScroll;
+    private float dragDownY, dragY, lastRawY;
 
     NoteSheet(Context c, Listener l) {
         super(c);
@@ -150,6 +166,23 @@ final class NoteSheet extends FrameLayout {
         close.setOnClickListener(v -> close());
         titleRow.addView(close);
         head.addView(titleRow);
+        tab = Account.cache(c).getInt(TAB_KEY, 0) == 1 ? 1 : 0;
+        LinearLayout tabs = new LinearLayout(c);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setBackground(round(t.surface2, 18));
+        tabs.setPadding(px(3), px(3), px(3), px(3));
+        tabTodo = text(Tx.t("NT_TAB_TODO"), 14, t.ink2, false);
+        tabMemo = text(Tx.t("NT_TAB_MEMO"), 14, t.ink2, false);
+        for (TextView tv : new TextView[]{tabTodo, tabMemo}) {
+            tv.setGravity(Gravity.CENTER);
+            tv.setPadding(px(8), px(8), px(8), px(8));
+            tabs.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        }
+        tabTodo.setOnClickListener(v -> showTab(0));
+        tabMemo.setOnClickListener(v -> showTab(1));
+        LinearLayout.LayoutParams tbl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tbl.setMargins(px(20), px(4), px(20), px(6));
+        head.addView(tabs, tbl);
         head.setOnTouchListener(this::drag);
         sheet.addView(head, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
@@ -200,6 +233,11 @@ final class NoteSheet extends FrameLayout {
         del.setBackground(ripple(0, 14));
         del.setOnClickListener(v -> deleteEditing());
         editBar.addView(del);
+        toOther = text("", 13, t.acc, false);
+        toOther.setPadding(px(12), px(8), px(12), px(8));
+        toOther.setBackground(ripple(0, 14));
+        toOther.setOnClickListener(v -> moveEditing());
+        editBar.addView(toOther);
         TextView cancel = text(Tx.t("NT_CANCEL"), 13, t.ink2, false);
         cancel.setPadding(px(12), px(8), px(12), px(8));
         cancel.setBackground(ripple(0, 14));
@@ -208,7 +246,7 @@ final class NoteSheet extends FrameLayout {
         editBar.setVisibility(GONE);
         composer.addView(editBar);
 
-        HorizontalScrollView chipScroll = new HorizontalScrollView(c);
+        chipScroll = new HorizontalScrollView(c);
         chipScroll.setHorizontalScrollBarEnabled(false);
         chipScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         chips = new LinearLayout(c);
@@ -241,7 +279,6 @@ final class NoteSheet extends FrameLayout {
         field.setMinLines(1);
         field.setMaxLines(5);
         field.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(LIMIT)});
         GradientDrawable caret = new GradientDrawable();
         caret.setColor(t.acc);
         caret.setSize(Math.max(2, px(2)), px(20));
@@ -264,17 +301,60 @@ final class NoteSheet extends FrameLayout {
         composer.addView(input);
         sheet.addView(composer, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
+        applyTab();
         buildChips();
         refreshSend();
         render();
         field.requestFocus();
     }
 
+    /* ------------------------------------------------------------ the two lists */
+
+    private int limit() { return tab == 1 ? LIMIT_MEMO : LIMIT_TODO; }
+
+    /* the tab's look and what depends on it: a memo has no reminder chips, a longer and taller text field, a counter from 900 */
+    private void applyTab() {
+        for (int i = 0; i < 2; i++) {
+            TextView tv = i == 0 ? tabTodo : tabMemo;
+            boolean on = i == tab;
+            tv.setTextColor(on ? t.accInk : t.ink2);
+            tv.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            tv.setBackground(on ? round(t.acc, 15) : null);
+        }
+        toOther.setText(tab == 0 ? Tx.t("NT_TO_MEMO") : Tx.t("NT_TO_TODO"));
+        chipScroll.setVisibility(tab == 1 ? GONE : VISIBLE);
+        field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit())});
+        field.setMaxLines(tab == 1 ? 8 : 5);
+        refreshLine();
+    }
+
+    /** the tab of 할 일 (0) or 메모장 (1); the last one is kept */
+    void showTab(int k) {
+        k = k == 1 ? 1 : 0;
+        if (k == tab || closing) return;
+        if (editing != null) stopEditing();
+        tab = k;
+        Account.cache(getContext()).edit().putInt(TAB_KEY, tab).apply();
+        applyTab();
+        buildChips();
+        render();
+    }
+
+    /* the edited note goes to the other list (what was changed in the composer and not saved is not sent) */
+    private void moveEditing() {
+        if (editing == null || busy) return;
+        Notes.Item it = editing;
+        stopEditing();
+        listener.moveTo(it.copy(), 1 - it.k);
+        reload();
+    }
+
     /* ------------------------------------------------------------ what the activity tells it */
 
-    /** the last list this process saw (Notes.remember); the activity calls it at the start and whenever a new list comes */
+    /** the last list this account saw (Notes.remember, kept on the phone) with the changes waiting in the NoteOutbox on top; the
+     *  activity calls it at the start and whenever a new list or a waiting change comes */
     void reload() {
-        List<Notes.Item> list = Notes.remembered(getContext());
+        List<Notes.Item> list = NoteOutbox.shown(getContext());
         if (list != null) setItems(list);
     }
 
@@ -306,7 +386,7 @@ final class NoteSheet extends FrameLayout {
         field.setSelection(field.length());
     }
 
-    /** the change went through; the new list came through Notes.remember */
+    /** the change is saved (on the phone; it is sent when it can); the list drawn includes it */
     void sent() {
         busy = false;
         if (editing != null) {
@@ -406,7 +486,10 @@ final class NoteSheet extends FrameLayout {
         if (text.isEmpty()) { showKeyboard(); return; }
         long due;
         String choice;
-        if (editing != null && (chip == KEEP || (chip == Notes.R_NONE && editing.due == 0))) {
+        if (tab == 1) {   // a memo has no time
+            due = editing != null ? -1 : 0;
+            choice = "keep";
+        } else if (editing != null && (chip == KEEP || (chip == Notes.R_NONE && editing.due == 0))) {
             due = -1;
             choice = "keep";
         } else {
@@ -419,7 +502,7 @@ final class NoteSheet extends FrameLayout {
         refreshSend();
         refreshLine();
         if (editing == null) before = ids();
-        listener.send(editing == null ? null : editing.copy(), text, due, choice);
+        listener.send(editing == null ? null : editing.copy(), text, due, choice, tab);
     }
 
     private void toggle(Notes.Item it) {
@@ -491,7 +574,10 @@ final class NoteSheet extends FrameLayout {
     /* ------------------------------------------------------------ drawing */
 
     private void render() {
+        cancelDrag();
         rows.removeAllViews();
+        openViews = new ArrayList<>();
+        openItems = new ArrayList<>();
         Context c = getContext();
         if (items == null) {
             rows.addView(message(loadFailed ? Tx.t("NT_LOAD_FAIL") : Tx.t("NT_LOADING"), null));
@@ -503,6 +589,7 @@ final class NoteSheet extends FrameLayout {
         boolean doneHead = false;
         View flash = null;
         for (Notes.Item it : items) {
+            if (it.k != tab) continue;
             if (deleting != null && deleting.id.equals(it.id)) continue;
             if (it.done == 0) open++;
             else if (!doneHead) {
@@ -524,13 +611,15 @@ final class NoteSheet extends FrameLayout {
             }
             View r = row(it, now);
             rows.addView(r);
+            if (it.done == 0) { openViews.add(r); openItems.add(it); }
             shown++;
             if (it.id.equals(flashId)) flash = r;
         }
         if (rows.getChildCount() == 0) {
-            rows.addView(message(Tx.t("NT_EMPTY"), Tx.t("NT_EMPTY_HINT")));
+            rows.addView(tab == 1 ? message(Tx.t("NT_MEMO_EMPTY"), Tx.t("NT_MEMO_EMPTY_HINT")) : message(Tx.t("NT_EMPTY"), Tx.t("NT_EMPTY_HINT")));
             count.setText("");
-        } else count.setText(open > 0 ? Tx.t("NT_LEFT", open) : Tx.t("NT_ALL_DONE"));
+        } else if (tab == 1) count.setText(Tx.t("NT_MEMO_COUNT", open));
+        else count.setText(open > 0 ? Tx.t("NT_LEFT", open) : Tx.t("NT_ALL_DONE"));
         if (flash != null) {
             flashId = "";
             final View f = flash;
@@ -546,35 +635,152 @@ final class NoteSheet extends FrameLayout {
 
     private View row(Notes.Item it, long now) {
         Context c = getContext();
+        boolean memo = it.k == 1;
         boolean done = it.done != 0, late = !done && it.due > 0 && it.due <= now;
         boolean edited = editing != null && editing.id.equals(it.id);
         LinearLayout r = new LinearLayout(c);
         r.setOrientation(LinearLayout.HORIZONTAL);
-        r.setPadding(px(6), 0, px(16), 0);
+        r.setPadding(px(memo ? 20 : 6), 0, px(16), 0);
         r.setMinimumHeight(px(52));
         r.setBackground(ripple(edited ? t.accSoft : 0, 0));
-        Check check = new Check(c, done);
-        check.setContentDescription(done ? Tx.t("NT_REOPEN") : Tx.t("N_DONE"));
-        check.setOnClickListener(v -> toggle(it));
-        r.addView(check, new LinearLayout.LayoutParams(px(46), px(46)));
+        if (!memo) {
+            Check check = new Check(c, done);
+            check.setContentDescription(done ? Tx.t("NT_REOPEN") : Tx.t("N_DONE"));
+            check.setOnClickListener(v -> toggle(it));
+            r.addView(check, new LinearLayout.LayoutParams(px(46), px(46)));
+        }
         LinearLayout body = new LinearLayout(c);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(px(4), px(13), 0, px(12));
+        body.setPadding(px(memo ? 0 : 4), px(13), 0, px(12));
         TextView tx = text(it.text, 15, done ? t.ink3 : t.ink, false);
         tx.setSingleLine(false);
-        tx.setMaxLines(8);
+        tx.setMaxLines(memo ? 12 : 8);
         tx.setLineSpacing(px(2), 1f);
         if (done) tx.setPaintFlags(tx.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
         body.addView(tx);
-        if (it.due > 0) {
+        if (it.due > 0 && !memo) {
             String when = Notes.when(it.due, System.currentTimeMillis());
             TextView w = text(late ? Tx.t("NT_LATE", when) : when, 12.5f, done ? t.ink3 : late ? t.bad : t.acc, !done);
             w.setPadding(0, px(5), 0, 0);
             body.addView(w);
         }
+        if (it.pending) {   // not on the server yet: saved on this phone, sent when it can
+            TextView w = text(Tx.t("NT_PENDING"), 11.5f, t.ink3, false);
+            w.setPadding(0, px(it.due > 0 ? 2 : 5), 0, 0);
+            body.addView(w);
+        }
         r.addView(body, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         r.setOnClickListener(v -> startEditing(it));
+        if (!done) {   // a long press lifts an open note: drag it to its new place
+            r.setOnLongClickListener(v -> startDrag(v));
+            r.setOnTouchListener((v, e) -> {
+                lastRawY = e.getRawY();
+                return dragView == v && dragTouch(e);
+            });
+        }
         return r;
+    }
+
+    /* ------------------------------------------------------------ drag to reorder */
+
+    private boolean startDrag(View v) {
+        int i = openViews.indexOf(v);
+        if (i < 0 || closing || dragView != null || openViews.size() < 2) return false;
+        dragView = v;
+        dragFrom = dragTo = i;
+        dragDownY = dragY = lastRawY;
+        dragStartScroll = scroll.getScrollY();
+        if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+        scroll.requestDisallowInterceptTouchEvent(true);
+        v.setBackground(round(t.surface2, 10));
+        v.setElevation(px(10));
+        v.setScaleX(1.03f);
+        v.setScaleY(1.03f);
+        v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        postOnAnimation(dragTick);
+        return true;
+    }
+
+    private boolean dragTouch(MotionEvent e) {
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_MOVE:
+                dragY = e.getRawY();
+                dragMove();
+                break;
+            case MotionEvent.ACTION_UP:
+                dragY = e.getRawY();
+                dragMove();
+                dropDrag(true);
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                dropDrag(false);
+                break;
+            default:
+                break;
+        }
+        return true;
+    }
+
+    /* the lifted row follows the finger (and the list's scrolling); the notes whose middle it has passed slide out of its way */
+    private void dragMove() {
+        View v = dragView;
+        if (v == null) return;
+        float dy = (dragY - dragDownY) + (scroll.getScrollY() - dragStartScroll);
+        v.setTranslationY(dy);
+        float centre = v.getTop() + v.getHeight() / 2f + dy;
+        int g = 0;
+        for (int i = 0; i < openViews.size(); i++) {
+            if (i == dragFrom) continue;
+            View o = openViews.get(i);
+            if (o.getTop() + o.getHeight() / 2f < centre) g++;
+        }
+        if (g == dragTo) return;
+        dragTo = g;
+        float span = v.getHeight() + Math.max(1, px(1));
+        for (int i = 0; i < openViews.size(); i++) {
+            if (i == dragFrom) continue;
+            float shift = 0;
+            if (g > dragFrom && i > dragFrom && i <= g) shift = -span;
+            else if (g < dragFrom && i >= g && i < dragFrom) shift = span;
+            openViews.get(i).animate().translationY(shift).setDuration(still ? 0 : 120).start();
+        }
+    }
+
+    /* near the top or bottom edge of the list the list scrolls under the finger */
+    private final Runnable dragTick = new Runnable() {
+        @Override public void run() {
+            if (dragView == null) return;
+            int[] loc = new int[2];
+            scroll.getLocationOnScreen(loc);
+            int top = loc[1], bottom = loc[1] + scroll.getHeight(), edge = px(56), step = px(9);
+            int before = scroll.getScrollY();
+            if (dragY < top + edge) scroll.scrollBy(0, -step);
+            else if (dragY > bottom - edge) scroll.scrollBy(0, step);
+            if (scroll.getScrollY() != before) dragMove();
+            postOnAnimation(this);
+        }
+    };
+
+    private void cancelDrag() {
+        if (dragView == null) return;
+        dragView = null;
+        removeCallbacks(dragTick);
+    }
+
+    /* the finger lifts: the note takes its place and the move is sent (saved first, so it works with no connection) */
+    private void dropDrag(boolean apply) {
+        if (dragView == null) return;
+        int from = dragFrom, to = dragTo;
+        cancelDrag();
+        List<Notes.Item> order = new ArrayList<>(openItems);
+        if (apply && from >= 0 && from < order.size() && to != from) {
+            Notes.Item it = order.remove(from);
+            order.add(to, it);
+            send.performHapticFeedback(Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.KEYBOARD_TAP);
+            listener.move(it.copy(), to == 0 ? "" : order.get(to - 1).id);
+            reload();
+        }
+        render();
     }
 
     private View message(String head, String hint) {
@@ -645,9 +851,9 @@ final class NoteSheet extends FrameLayout {
             line.setText(problem);
             line.setTextColor(t.bad);
             line.setVisibility(VISIBLE);
-        } else if (n >= COUNT_FROM) {
-            line.setText(n + " / " + LIMIT);
-            line.setTextColor(n >= LIMIT ? t.bad : t.ink3);
+        } else if (n >= (tab == 1 ? COUNT_MEMO : COUNT_TODO)) {
+            line.setText(n + " / " + limit());
+            line.setTextColor(n >= limit() ? t.bad : t.ink3);
             line.setVisibility(VISIBLE);
         } else line.setVisibility(GONE);
     }

@@ -1,10 +1,13 @@
 // aimon_aware.c - what is around her. One poll thread (never the keyboard hook, never the UI thread; nothing here calls
 // UI Automation) looks at the desktop a few times a second and leaves the answers in atomics for the pet's frame
 // (secretary.c aware_step / dodge_step):
-//   - 전체 화면에서 숨기 (`hide_fullscreen`), twice a second: the foreground window covers its whole monitor (a game, a
-//     video, F11), SHQueryUserNotificationState says QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN or QUNS_PRESENTATION_MODE,
-//     or a window that means "your screen is being shared" is up (Zoom, Teams, the browsers' sharing bar: a heuristic
-//     that shares nothing with the apps but their window titles; more rules in `share_windows`, vim.ini);
+//   - 전체 화면에서 숨기 (`hide_fullscreen`): every 50 ms, the foreground window covers its whole monitor (a game, a video,
+//     F11; Windows' Alt+Tab and Task View switchers too: out after 100 ms and back as soon as they go; any other window
+//     after 300 ms in a row, back after 150 ms); twice a second, SHQueryUserNotificationState says QUNS_BUSY (not while a
+//     window of this process covers a monitor: the click hints and the recorder's frame make Windows say busy too),
+//     QUNS_RUNNING_D3D_FULL_SCREEN or QUNS_PRESENTATION_MODE, or a window that means "your screen is being shared" is up
+//     (Zoom, Teams, the browsers' sharing bar: a heuristic that shares nothing with the apps but their window titles; more
+//     rules in `share_windows`, vim.ini);
 //   - 커서 피하기 (`dodge_caret`), four times a second: GetGUIThreadInfo of the foreground thread, hwndCaret + rcCaret in
 //     screen pixels (only apps that keep a system caret report one: not the browsers' pages);
 //   - 주변에 반응 (`aware`), every 2 s: the default output's peak meter (IAudioMeterInformation), the CPU load
@@ -234,8 +237,8 @@ void aware_open_download(void)
 
 typedef HRESULT (WINAPI *QueryNotificationFn)(int *state);
 
-// QUERY_USER_NOTIFICATION_STATE: 2 busy, 3 Direct3D full screen, 4 presentation mode
-static BOOL notification_busy(void)
+// QUERY_USER_NOTIFICATION_STATE: 2 busy, 3 Direct3D full screen, 4 presentation mode, 5 accepts notifications (0: unknown)
+static int notification_state(void)
 {
     static QueryNotificationFn fn;
     static BOOL looked;
@@ -246,13 +249,22 @@ static BOOL notification_busy(void)
         looked = TRUE;
         CopyMemory(&fn, &p, sizeof(fn));
     }
-    if (!fn || FAILED(fn(&state))) return FALSE;
-    return state == 2 || state == 3 || state == 4;
+    if (!fn || FAILED(fn(&state))) return 0;
+    return state;
+}
+
+// Windows' window switchers (Alt+Tab held: Windows 11 XamlExplorerHostIslandWindow, Windows 10 MultitaskingViewFrame, the
+// classic TaskSwitcherWnd; Task View): up only for a moment, so she reacts to them at once.
+static BOOL switcher_class(const WCHAR *cls)
+{
+    return !wcscmp(cls, L"XamlExplorerHostIslandWindow") || !wcscmp(cls, L"MultitaskingViewFrame") ||
+           !wcscmp(cls, L"TaskSwitcherWnd") || !wcscmp(cls, L"TaskSwitcherOverlayWnd");
 }
 
 // The foreground window covers its whole monitor and is not the desktop. A maximized window with a title bar is not full
 // screen (with an auto-hiding taskbar it still reaches over the monitor's edge: aimon_widget.c fullscreen_in_front).
-static BOOL fullscreen_window(RECT *monitor)
+// *switcher: it is one of Windows' window switchers.
+static BOOL fullscreen_window(RECT *monitor, BOOL *switcher)
 {
     HWND fg = GetForegroundWindow();
     RECT r;
@@ -260,13 +272,16 @@ static BOOL fullscreen_window(RECT *monitor)
     WCHAR cls[64];
     DWORD pid = 0;
     LONG style;
+    *switcher = FALSE;
     if (!fg || !IsWindowVisible(fg) || IsIconic(fg) || !GetWindowRect(fg, &r)) return FALSE;
     GetWindowThreadProcessId(fg, &pid);
     if (pid == GetCurrentProcessId()) return FALSE;
+    cls[0] = 0;
     if (GetClassNameW(fg, cls, 64) &&
         (!wcscmp(cls, L"Progman") || !wcscmp(cls, L"WorkerW") || !wcscmp(cls, L"Shell_TrayWnd") ||
          !wcscmp(cls, L"Shell_SecondaryTrayWnd")))
         return FALSE;
+    *switcher = switcher_class(cls);
     style = GetWindowLongW(fg, GWL_STYLE);
     if (IsZoomed(fg) && (style & WS_CAPTION) == WS_CAPTION) return FALSE;
     ZeroMemory(&mi, sizeof(mi));
@@ -305,31 +320,89 @@ static BOOL sharing_now(void)
     return found;
 }
 
-static void poll_hide(void)
+// A window of this process covers a whole monitor (the click hints' layer, the recorder's frame, the zoom): Windows then
+// answers QUNS_BUSY as for a full-screen app, which must not send her away from her own hints.
+static BOOL CALLBACK own_overlay_enum(HWND wnd, LPARAM lp)
+{
+    DWORD pid = 0;
+    RECT r;
+    MONITORINFO mi;
+    GetWindowThreadProcessId(wnd, &pid);
+    if (pid != GetCurrentProcessId() || !IsWindowVisible(wnd) || IsIconic(wnd) || !GetWindowRect(wnd, &r)) return TRUE;
+    ZeroMemory(&mi, sizeof(mi));
+    mi.cbSize = sizeof(mi);
+    if (!GetMonitorInfoW(MonitorFromWindow(wnd, MONITOR_DEFAULTTONEAREST), &mi)) return TRUE;
+    if (r.left <= mi.rcMonitor.left && r.top <= mi.rcMonitor.top && r.right >= mi.rcMonitor.right && r.bottom >= mi.rcMonitor.bottom) {
+        *(BOOL *)lp = TRUE;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static BOOL own_overlay(void)
+{
+    BOOL found = hint_is_open();
+    if (!found) EnumWindows(own_overlay_enum, (LPARAM)&found);
+    return found;
+}
+
+static int s_fs_votes;          // fast poll: + ticks full screen in a row, - ticks not
+static BOOL s_fs_switcher;      // the full screen that hid her is a window switcher
+static BOOL s_fs_now;           // the last fast poll saw a full-screen foreground window
+
+// Every 50 ms: the foreground window. A switcher hides her after 2 ticks and lets her back after 1; any other full-screen
+// window after 6 ticks (a window changing size or a dialog flashing never hides her) and back after 3.
+static void poll_fullscreen(void)
 {
     RECT mon;
-    BOOL fs = fullscreen_window(&mon);
-    static int fs_votes, all_votes;
-    BOOL all = notification_busy() || sharing_now();
-    // two polls (a second) in a row either way: a window changing size or a dialog flashing never hides her
-    fs_votes = fs ? (fs_votes < 2 ? fs_votes + 1 : 2) : (fs_votes > -2 ? fs_votes - 1 : -2);
-    all_votes = all ? (all_votes < 2 ? all_votes + 1 : 2) : (all_votes > -2 ? all_votes - 1 : -2);
+    BOOL switcher = FALSE, fs = fullscreen_window(&mon, &switcher), valid = InterlockedCompareExchange(&s_fs_valid, 0, 0) != 0;
+    s_fs_now = fs;
     if (fs) {
-        InterlockedExchange(&s_fs_rect[0], mon.left);
-        InterlockedExchange(&s_fs_rect[1], mon.top);
-        InterlockedExchange(&s_fs_rect[2], mon.right);
-        InterlockedExchange(&s_fs_rect[3], mon.bottom);
+        s_fs_votes = s_fs_votes < 0 ? 1 : (s_fs_votes < 100 ? s_fs_votes + 1 : 100);
+        if (!valid && s_fs_votes >= (switcher ? 2 : 6)) {
+            InterlockedExchange(&s_fs_rect[0], mon.left);
+            InterlockedExchange(&s_fs_rect[1], mon.top);
+            InterlockedExchange(&s_fs_rect[2], mon.right);
+            InterlockedExchange(&s_fs_rect[3], mon.bottom);
+            s_fs_switcher = switcher;
+            InterlockedExchange(&s_fs_valid, 1);
+        } else if (valid) {   // still full screen: the monitor may be another one now (a game moved, Alt+Tab on another screen)
+            InterlockedExchange(&s_fs_rect[0], mon.left);
+            InterlockedExchange(&s_fs_rect[1], mon.top);
+            InterlockedExchange(&s_fs_rect[2], mon.right);
+            InterlockedExchange(&s_fs_rect[3], mon.bottom);
+            if (!switcher) s_fs_switcher = FALSE;
+        }
+    } else {
+        s_fs_votes = s_fs_votes > 0 ? -1 : (s_fs_votes > -100 ? s_fs_votes - 1 : -100);
+        if (valid && -s_fs_votes >= (s_fs_switcher ? 1 : 3)) InterlockedExchange(&s_fs_valid, 0);
     }
-    if (fs_votes >= 2) InterlockedExchange(&s_fs_valid, 1);
-    else if (fs_votes <= -2) InterlockedExchange(&s_fs_valid, 0);
+}
+
+// Twice a second: what the foreground window does not tell. Two looks in a row hide her, one brings her back.
+static void poll_hide(void)
+{
+    static int all_votes;
+    static DWORD own_seen;
+    int state = notification_state();
+    BOOL all, own = own_overlay();
+    DWORD now = GetTickCount();
+    if (own) own_seen = now | 1;
+    // QUNS_BUSY counts only when nothing else explains it: not for a full-screen foreground window (the fast poll's) and not
+    // within 1.5 s of a monitor-sized window of our own (Windows says busy a moment after the hints close)
+    all = state == 3 || state == 4 ||
+          (state == 2 && !own && !s_fs_now && (!own_seen || now - own_seen > 1500)) || sharing_now();
+    all_votes = all ? (all_votes < 2 ? all_votes + 1 : 2) : -1;
     if (all_votes >= 2) InterlockedExchange(&s_hide_all, 1);
-    else if (all_votes <= -2) InterlockedExchange(&s_hide_all, 0);
+    else if (all_votes < 0) InterlockedExchange(&s_hide_all, 0);
 }
 
 static void clear_hide(void)
 {
     InterlockedExchange(&s_fs_valid, 0);
     InterlockedExchange(&s_hide_all, 0);
+    s_fs_votes = 0;
+    s_fs_now = FALSE;
 }
 
 // ---------------------------------------------------------------------------
@@ -558,15 +631,18 @@ static DWORD WINAPI aware_worker(LPVOID param)
     (void)param;
     ZeroMemory(&cpu, sizeof(cpu));
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
-    for (n = 0; WaitForSingleObject(s_stop, 250) == WAIT_TIMEOUT; ++n) {
+    for (n = 0; WaitForSingleObject(s_stop, 50) == WAIT_TIMEOUT; ++n) {
         if (!g_cfg.secretary_enabled) continue;
-        if (g_cfg.secretary_dodge) poll_caret();            // 4 a second
-        else InterlockedExchange(&s_caret_tick, 0);
-        if (n % 2 == 0) {                                    // 2 a second
+        if (g_cfg.secretary_hidefs) poll_fullscreen();       // 20 a second: a few cheap calls
+        if (n % 5 == 0) {                                    // 4 a second
+            if (g_cfg.secretary_dodge) poll_caret();
+            else InterlockedExchange(&s_caret_tick, 0);
+        }
+        if (n % 10 == 0) {                                   // 2 a second
             if (g_cfg.secretary_hidefs) poll_hide();
             else clear_hide();
         }
-        if (n % 8 == 0) {                                    // every 2 s
+        if (n % 40 == 0) {                                   // every 2 s
             if (g_cfg.secretary_aware) {
                 poll_music();
                 poll_cpu(&cpu);
