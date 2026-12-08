@@ -99,7 +99,7 @@ var MOVED_OK_ = { backupDump: 1, backupRestore: 1, opsStatus: 1, propsDump: 1, p
 // (2026-12-02) never was until 2026-12-08, so no park reached the server, and `dismiss` came without it (미나미's review);
 // tools/presence_test.mjs now checks every name the PC and the phone send.
 var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim: 1, send: 1, renew: 1, presence: 1,
-                release: 1, summon: 1, park: 1, dismiss: 1, webCode: 1, shop: 1, buy: 1, allocate: 1,
+                release: 1, summon: 1, park: 1, dismiss: 1, bubbleMove: 1, webCode: 1, shop: 1, buy: 1, allocate: 1,
                 aimons: 1, select: 1, name: 1, adminSet: 1, adminAdd: 1, report: 1, feed: 1, battle: 1,
                 tourDone: 1, achvSeen: 1, achvPending: 1,
                 socialInbox: 1, socialWave: 1, socialAck: 1,
@@ -706,6 +706,31 @@ var API_ = {
       d.away = true;
       delete d.parcel;
       return d;
+    });
+  },
+
+  /* A bubble button dragged to another place on a PC or a phone (2026-12-08; Kim: "let users can change button position
+     using drag, just like shortcuts except quit aimon and aimon menu"): button `id` goes just before button `ref` (just
+     after it with `after`), in the layout as it is stored now, so a 말풍선 구성 change made meanwhile on the web page or
+     another device stays; hidden buttons, letters and the quick row are kept. 아이몬 메뉴 and 아이몬 종료 are not buttons
+     of the layout (always the last two). Answers {bubble: the layout text}; the change reaches every device as any `pet`
+     change does. */
+  bubbleMove: function (me, id, ref, after) {
+    var ids = BUBBLE_ITEMS_.filter(function (x) { return x !== 'quick'; });
+    id = String(id || ''); ref = String(ref || '');
+    if (ids.indexOf(id) < 0 || ids.indexOf(ref) < 0 || id === ref) throw new Error('invalid_argument: bad bubble move');
+    return locked_(function () {
+      var cur = read_(docKey_(me.account, 'pet')), val = (cur && cur.value && typeof cur.value === 'object') ? cur.value : {};
+      var was = typeof val.bubble === 'string' ? val.bubble : '', st = bubbleParse_(was);
+      st.order.splice(st.order.indexOf(id), 1);
+      st.order.splice(st.order.indexOf(ref) + (after ? 1 : 0), 0, id);
+      var text = bubbleLayout_(bubbleText_(st));
+      if (text !== was) {
+        val.bubble = text;
+        val.by = me.device;
+        write_(docKey_(me.account, 'pet'), { seq: bump_(me.account), value: val, at: Date.now(), by: me.device });
+      }
+      return { bubble: text };
     });
   },
 
@@ -1707,6 +1732,32 @@ function bubbleLayout_(v) {
     return tok;
   }).join(',');
 }   // a PC from before 2026-12-04 may still send `focus` (the removed 집중 length): petKeep_ drops it
+
+/* The layout text as web.html bbParse reads it: {order: every button of BUBBLE_ITEMS_ (quick aside) in its order, off:
+   {id: true} hidden, keys: {id: letter} (web = 아이몬 메뉴's), quick: the quick settings row shows}. bubbleText_ writes it
+   back as bbText does ('' for the default). */
+function bubbleParse_(text) {
+  var ids = BUBBLE_ITEMS_.filter(function (x) { return x !== 'quick'; });
+  var st = { order: [], off: {}, keys: {}, quick: true }, quickSeen = false, used = {};
+  String(text == null ? '' : text).split(',').forEach(function (w) {
+    var tok = w.trim(), minus = tok.charAt(0) === '-', id = (minus ? tok.slice(1) : tok).trim().toLowerCase(), key = '', at = id.indexOf(':');
+    if (at >= 0) { key = id.slice(at + 1); id = id.slice(0, at); }
+    if (id === 'quick') { if (!quickSeen) st.quick = !minus; quickSeen = true; return; }
+    if (id === 'web') { if (!minus && !st.keys.web && /^[a-z]$/.test(key) && !used[key]) { st.keys.web = key; used[key] = true; } return; }
+    if (ids.indexOf(id) < 0 || st.order.indexOf(id) >= 0) return;
+    st.order.push(id);
+    if (minus) st.off[id] = true;
+    if (/^[a-z]$/.test(key) && !used[key]) { st.keys[id] = key; used[key] = true; }
+  });
+  ids.forEach(function (id) { if (st.order.indexOf(id) < 0) st.order.push(id); });
+  return st;
+}
+function bubbleText_(st) {
+  var ids = BUBBLE_ITEMS_.filter(function (x) { return x !== 'quick'; });
+  if (st.quick && !Object.keys(st.off).length && !Object.keys(st.keys).length && st.order.join(',') === ids.join(',')) return '';
+  return st.order.map(function (id) { return (st.off[id] ? '-' : '') + id + (st.keys[id] ? ':' + st.keys[id] : ''); })
+    .concat(st.quick ? [] : ['-quick']).concat(st.keys.web ? ['web:' + st.keys.web] : []).join(',');
+}
 
 function petValue_(k, v) {
   if (k === 'roam' || k === 'play' || k === 'sound' || k === 'hidefs' || k === 'dodge' || k === 'aware' || k === 'night' || k === 'hungry') {

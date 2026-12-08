@@ -1054,6 +1054,9 @@ static const TextRow rows[T__COUNT] = {
     /* T_NC_DISMISSED_H */ {{L"소환 아이콘을 누르면 돌아와요",
         L"Click the summon icon to bring her back",
         L"召喚アイコンを押すと戻ってきます"}},
+    /* T_B_MOVE_FAIL */ {{L"버튼 자리를 저장하지 못했어요. 인터넷 연결을 확인해 주세요.",
+        L"Could not save the button's place. Check the internet connection.",
+        L"ボタンの位置を保存できませんでした。インターネット接続を確認してください。"}},
 };
 
 static int auto_lang(void)

@@ -354,6 +354,7 @@ typedef enum {
     T_PR_DISMISS_FAIL,
     T_NC_DISMISSED,
     T_NC_DISMISSED_H,
+    T_B_MOVE_FAIL,
     T__COUNT
 } TextId;
 

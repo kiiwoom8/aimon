@@ -16,6 +16,7 @@ void app_log(const WCHAR *fmt, ...) { (void)fmt; }
 void app_reload_config(BOOL notify) { (void)notify; }
 void app_config_written(void) {}
 void app_quit(void) {}
+void app_quit_begin(void) {}
 void app_quit_step(const WCHAR *step) { (void)step; }
 int join_threads(HANDLE *const *threads, const WCHAR *const *names, int n, DWORD until, const WCHAR *who)
 { (void)threads; (void)names; (void)n; (void)until; (void)who; return 0; }
@@ -508,6 +509,47 @@ int main(void)
         make_canvas(&speech, px(BUBBLE_W), px(bubble_height()));
         shot(folder, L"dark-carry");
         move_reset();
+        // A button moved by drag (bmove_*, 2026-12-08): the layout text a move writes, then a carried button over the others
+        {
+            WCHAR out[256];
+            int j, steps;
+            CHECK(bubble_layout_move(L"", BUBBLE_NOTE, BUBBLE_ADD_PAGE, FALSE, out, 256) &&
+                  wcscmp(out, L"note,page,edit,screen,record,feed,file,clip,find,dismiss") == 0, "move: note first, from the default");
+            CHECK(bubble_layout_move(L"note:m,-feed,edit,web:w,-quick", BUBBLE_EDIT, BUBBLE_NOTE, FALSE, out, 256) &&
+                  wcscmp(out, L"edit,note:m,-feed,page,screen,record,file,clip,find,dismiss,-quick,web:w") == 0,
+                  "move: hidden buttons, letters, -quick and web:w stay");
+            CHECK(bubble_layout_move(L"note:m,-feed,edit", BUBBLE_NOTE, BUBBLE_DISMISS, TRUE, out, 256) &&
+                  wcscmp(out, L"-feed,edit,page,screen,record,file,clip,find,dismiss,note:m") == 0, "move: after the last");
+            CHECK(!bubble_layout_move(L"", BUBBLE_NOTE, BUBBLE_NOTE, FALSE, out, 256) &&
+                  !bubble_layout_move(L"", BUBBLE_WEB, BUBBLE_NOTE, FALSE, out, 256) &&
+                  !bubble_layout_move(L"", BUBBLE_NOTE, BUBBLE_QUIT, FALSE, out, 256) &&
+                  !bubble_layout_move(L"", BUBBLE_NOTE, BUBBLE_EDIT, FALSE, out, 8), "move: not onto itself, never 아이몬 메뉴 or 종료, room checked");
+            state(3, FALSE, TRUE);
+            lstrcpynW(g_cfg.secretary_bubble, L"edit,feed,note,clip", 256);
+            opened = TRUE;
+            build_bubble(FALSE, TRUE);
+            CHECK(bmove_count() == action_count - 2 && bmove_count() >= 2, "move: every button but the last two moves");
+            CHECK(!bmove_can(action_count - 2) && !bmove_can(action_count - 1) && bmove_can(0), "move: 아이몬 메뉴 and 아이몬 종료 never");
+            bmove_item = 0;   // 바로가기 편집 carried to the second row's right, past 밥 주기 and the next
+            bmove_from = (POINT){px(action_rect(0).left + 20), px(action_rect(0).top + 10)};
+            bmove_gx = 20;
+            bmove_gy = 10;
+            bmove_track(px(action_rect(3).left + 30), px(action_rect(3).top + 14));
+            CHECK(bmove_to == 3 || bmove_to == bmove_count() - 1, "move: it would land where it is held");
+            for (steps = 0; steps < 200 && bmove_tick(); ++steps) {}
+            CHECK(steps < 200, "move: the others settle");
+            for (j = 1; j <= bmove_to && j < action_count; ++j)
+                CHECK(fabs(action_rect(j).left + bshift_x[j] - action_rect(j - 1).left) < 1 &&
+                      fabs(action_rect(j).top + bshift_y[j] - action_rect(j - 1).top) < 1, "move: the ones it passed slid one place back");
+            CHECK(fabs(bshift_x[action_count - 1]) < 0.01 && fabs(bshift_y[action_count - 1]) < 0.01, "move: 아이몬 종료 stays");
+            make_canvas(&speech, px(BUBBLE_W), px(bubble_height()));
+            shot(folder, L"light-button-carry");
+            bmove_item = bmove_pending = -1;
+            ZeroMemory(bshift_x, sizeof(bshift_x));
+            ZeroMemory(bshift_y, sizeof(bshift_y));
+            g_cfg.secretary_bubble[0] = 0;
+            printf("bubble button move: %d checks, %d failed\n", g_checks, g_fail);
+        }
         opened = FALSE;
         bubble_free_fonts();
     }

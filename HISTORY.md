@@ -5233,6 +5233,38 @@ time): header clicked, the panel is in front with the caret in its text field; a
 open, visible, topmost and above that window; clicked again, the caret is back in the field (`g_focus_keep`); a second
 메모 closes it. Not checked: the phone on a device.
 
+### The bubble's buttons move by drag (2026-12-08)
+
+Kim: "also, let users can change button position using drag, just like shortcuts except quit aimon and aimon menu"
+(AI 본부 board `cmxe3ndl0`).
+
+- **PC (`secretary.c` `bmove_*`).** A press on a button of 말풍선 구성 and a move of 6 px (a finger or a pen: a 500 ms hold,
+  `BMOVE_TIMER`) lifts it out of the grid (the carried row's shadow); it follows the pointer over the buttons that move and
+  would land on the place whose middle is nearest its own; the ones it passes slide one place back (`bmove_tick`, the rows'
+  easing). Let go, `bubble_move_send` writes the layout with the button moved (`bubble_layout_move`: hidden buttons, letters,
+  `-quick` and `web:k` kept), shows it at once (`bubble_moved`, read by `build_bubble` in place of `[secretary] bubble`)
+  and, signed in, calls the server (`aimon_bubble_move` -> `bubbleMove`); the answer is saved into `[secretary] bubble`
+  (`secretary_bubble_moved`; an answer to an older move changes nothing). Without an account the layout is this PC's own
+  and is saved at once. Esc or a lost capture puts it back. **Alt+Left / Alt+Right** move the focused button one place,
+  **Alt+Up / Alt+Down** one row (on a row they still move the row). `build_bubble` ends a carry when the buttons change
+  under it (a sync, a module); after a move every button eases from where it was drawn (`bmove_settle`).
+- **Phone (`PetBubble`).** The buttons are in a box of their own (`renderButtons`); a long press lifts one
+  (`liftButton`, its row raised so it is drawn over the others), a move carries it (`trackButton`, a tick at each new
+  place) and the release drops it (`dropButton`): `Host.moveButton` puts `moveLayout`'s text into the cached `pet` copy at
+  once (so a `putPet` from the quick chips meanwhile sends the new layout, not the old one it read) and calls `bubbleMove`;
+  the answer is kept, a failure puts the old text back with a toast (`B_MOVE_FAIL`).
+- **Server (`bubbleMove`).** A device sends one move, not a layout: the button goes before (after) another in the layout
+  as stored when the call arrives (`bubbleParse_` / `bubbleText_`, web.html's reading), so a 말풍선 구성 edit on the web page
+  in the meantime is kept; `AUTHED_` lists it (the lesson of `dismiss`/`park`).
+- 아이몬 메뉴 and 아이몬 종료 never move (they are not in the layout; always the last two).
+
+Checked: `tools/pet_settings_test.mjs` (146: the moves keep hidden buttons, letters, `-quick` and `web:k`; back to the
+default order writes `''`; a move of `web`, `quit`, `quick`, itself or an unknown id is refused), `tools/presence_test.mjs`
+(every device call is routed), `mingw32-make bubble-preview` (124: `bubble_layout_move`, the movable range, the others
+settle one place back, 아이몬 종료 stays; a picture of a carried button), the phone's `moveLayout` run against the server's
+answers (a throwaway class with the method's text, PASS), `tools/android_javac.sh`, a `-Werror` build. Not checked: a
+drag by hand on a PC or a phone.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -5546,6 +5578,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 269 | This commit | 12-08 | Aimon | The app shows no menu while she cannot appear on the phone: one card (web.html `renderGate`) with the button to Android's 다른 앱 위에 표시 screen or 아이몬 켜기; `MainActivity` watches the permission and comes back by itself when it is granted; `canAsk` spares Android Go |
 | 270 | This commit | 12-08 | Aimon | `park` and `dismiss` reach the server (`AUTHED_`; park never had since 12-02); away answers name the pseudo-owner `away` with a live lease so older builds do not claim in a loop; a same-millisecond older answer and a queued dismiss no longer bring her back; `presence_test.mjs` routes every device call through `doPost` |
 | 270 | `ff86c4f` | 12-08 | Aimon | 메모 stays open on a click elsewhere: the PC's panel is no flyout (open and above ordinary windows until Esc, × or a second 메모; the focus comes back where it was), the phone's sheet ignores a tap beside it; 할 일 takes 1,000 characters as 메모장 does (server `NOTES_.TEXT`, PC `NT_TEXT`, phone `LIMIT_TODO`, web `maxlength`; the view's `text`); `notes_preview` links again | Kim: "don't let the ui disappears when i click outside of the note ui. also, remove 200 char limit of note taking" |
+| 272 | This commit | 12-08 | Aimon | The bubble's buttons move by drag, PC and phone (all but 아이몬 메뉴 and 아이몬 종료): the server's `bubbleMove` moves one button in the stored layout; the PC's `bmove_*` with Alt+arrows, the phone's long press; shown at once, the answer kept, a failure goes back |
 | 271 | This commit | 12-08 | Aimon | A note of either list takes 10,000 characters (server, PC with the offline file read to 16 MB, phone, web); the document's 200,000 bytes are the real bound (`notes.bytes`, text kept); the web page folds long to-dos and edits them in a textarea; a redraw no longer puts one note's typed text into another note's 고치기 panel (`data-nt-for`); `notes_preview` checks 10,000-character notes in the field and the file | 미나미's review: "1001자에서 다시 막힙니다" |
 
 ## 5. Lessons learned: rules not to break
@@ -6522,6 +6555,11 @@ last ten are all `worktree-agent-*` into `element-hints`.
 
 ### Server (Apps Script)
 
+- **A device changes a shared value by an operation, not by sending what it read.** The bubble's button drag
+  (2026-12-08) sends `bubbleMove(id, ref, after)`, applied to the layout as stored when it arrives; sending the whole
+  layout the device had would undo a web edit made meanwhile. The device shows its own guess at once and keeps the answer.
+  The phone's `putPet` still sends back its whole cached `pet`, so a value a device changes another way must go into that
+  cache first (`TailmonService.cacheBubble`).
 - **Scopes come from the source text.** Apps Script infers OAuth scopes from every file, comments included; naming
   an unused service (the URL fetch service in a comment, 2026-12-01) made the API answer every visitor "access
   denied" until rolled back. `tools/deploy_server.sh` refuses such a name in `server/`.
@@ -6815,6 +6853,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | The PC's 아이몬 메뉴 is Aimon's own WebView2 window, one at a time, hidden on close | 2026-12-07 | A Chrome / Edge `--app` window per click |
 | The web 메모 card shows 8 open notes, then 더 보기; done to-dos fold under 완료 n개; a 메모장 note shows 4 lines | 2026-12-07 | Every note at full height, done ones among them |
 | A web 메모 row has one 고치기 button; time, move, 맨 위로 and delete are in its panel | 2026-12-07 | 시간 정하기 and a delete button on every row |
+| The bubble's buttons (not 아이몬 메뉴 / 아이몬 종료) move by drag in the bubble on a PC and a phone, for every device | 2026-12-08 (Kim: "let users can change button position using drag, just like shortcuts except quit aimon and aimon menu") | Only the web page's 말풍선 구성 reordered them |
 | 소환 해제 leaves her nobody's and `away`: no claim of any reason takes her until a 소환 | 2026-12-08 | No way to send her off a screen except 아이몬 종료 (which stopped the app) |
 | The phone app shows one card instead of its menu while she cannot appear there (permission or pet off), and comes back by itself when the permission is granted | 2026-12-08 | The menu with an off switch; she and the summon icon silently absent |
 | Tick, delete, 맨 위로 and a move to the other list on the web page can be undone for 6 s; a delete is sent after that | 2026-12-07 | Deleted at one click, no undo |
@@ -7165,7 +7204,10 @@ which also checks `refresh_bubble` and the letters). A new item id goes into `BU
 `bubble_items` (`secretary.c`), `ITEMS` (`PetBubble.java`) and `BB` / `BB_IDS` (`web.html`); the layout text is
 `[-]id[:k]`, so every parser reads past `:k`; `web:k` (아이몬 메뉴's letter) is the one word that is no button of the layout.
 A change to how rows are ordered or moved touches both `slot_move_plan` (`secretary.c`) and `ShortcutsActivity.move` (phone),
-which must stay the same plan; `tools/bubble_preview.c` checks the PC's.
+which must stay the same plan; `tools/bubble_preview.c` checks the PC's. A button moved by drag goes through the server's
+`bubbleMove`; a change to the layout text's format touches `bubbleParse_` / `bubbleText_` (`server/Code.js`),
+`bubble_layout_move` (`secretary.c`), `PetBubble.moveLayout` and `bbParse` / `bbText` (`web.html`), which must write the same
+text (`tools/pet_settings_test.mjs` and `tools/bubble_preview.c` hold the same cases).
 
 ### Add or change a pet setting (synced)
 

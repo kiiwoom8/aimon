@@ -247,6 +247,16 @@ eq(web('setPet', { bubble: 'web:a' }).petSettings.bubble, 'web:a', '아이몬 �
 for (const bad of ['web', '-web:w', 'web:w,web:x', 'note:m,web:m', 'web:W', 'web:ww', 'quit:q', 'web:w,quit'])
   ok(!page('setPet', { bubble: bad }).ok, 'accepted bubble ' + JSON.stringify(bad));
 eq(web('status').petSettings.bubble, 'web:a', 'a refused 아이몬 메뉴 key changed it');
+// a button dragged on a device (bubbleMove, 2026-12-08): moved within the stored layout; hidden ones, letters and the quick row stay
+web('setPet', { bubble: 'note:m,-feed,edit,web:w,-quick' });
+eq(env.API_.bubbleMove(me, 'edit', 'note', false).bubble, 'edit,note:m,-feed,page,screen,record,file,clip,find,dismiss,-quick,web:w', 'edit before note');
+eq(web('status').petSettings.bubble, 'edit,note:m,-feed,page,screen,record,file,clip,find,dismiss,-quick,web:w', 'the move was not stored');
+eq(env.API_.bubbleMove(me, 'edit', 'dismiss', true).bubble, 'note:m,-feed,page,screen,record,file,clip,find,dismiss,edit,-quick,web:w', 'edit after the last');
+web('setPet', { bubble: '' });
+eq(env.API_.bubbleMove(me, 'note', 'page', false).bubble, 'note,page,edit,screen,record,feed,file,clip,find,dismiss', 'from the default layout');
+eq(env.API_.bubbleMove(me, 'note', 'find', true).bubble, '', 'back to the default order writes the default');
+for (const [a, b] of [['web', 'note'], ['note', 'quit'], ['quick', 'note'], ['note', 'note'], ['', 'note'], ['note', 'nope']])
+  ok((() => { try { env.API_.bubbleMove(me, a, b, false); return false; } catch (e) { return /invalid_argument/.test(e.message); } })(), 'accepted a move of ' + a + ' to ' + b);
 // 소환 해제 (2026-12-08) is a button of the layout: placed, hidden and lettered as the others
 eq(web('setPet', { bubble: 'dismiss:d,note,-quick' }).petSettings.bubble, 'dismiss:d,note,-quick', '소환 해제 in the layout');
 eq(web('setPet', { bubble: 'note,-dismiss' }).petSettings.bubble, 'note,-dismiss', '소환 해제 hidden');

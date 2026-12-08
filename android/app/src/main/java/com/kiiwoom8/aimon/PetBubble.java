@@ -106,6 +106,9 @@ final class PetBubble {
         void shown(boolean open);       // the bubble opened / closed: she holds still while it is open
         String weatherLine();           // 날씨 기분: "서울 · 맑음 12°" for the header, "" = none
         String layout();                // 말풍선 구성: the account's `bubble` (the pet document), "" = the default (layoutOrder)
+        /** a button dragged to another place: `moved` is the layout with button `id` just before `ref` (after it with `after`),
+         *  shown at once; the server's bubbleMove makes it the account's (the PC's secretary.c bmove_drop, aimon_bubble_move) */
+        void moveButton(String moved, String id, String ref, boolean after);
     }
 
     // secretary.c's geometry, in dp
@@ -213,6 +216,16 @@ final class PetBubble {
     private boolean carrying;            // it moved past the touch slop: it follows the finger
     private float carryDownY, carryLastY;   // the finger's raw y at the press and now
     private int carryScroll0;            // the list's scroll when it was lifted
+    // Moving a button by drag (Kim 2026-12-08: "let users can change button position using drag, just like shortcuts except
+    // quit aimon and aimon menu"; the PC's secretary.c bmove_*): a long press lifts a button of 말풍선 구성, moving on carries
+    // it over the others (they slide aside) and where it is let go it stays, on every device. 아이몬 메뉴 and 아이몬 종료,
+    // always the last two, never move.
+    private LinearLayout btnBox;         // the buttons, two to a row (renderButtons)
+    private final List<View> btnViews = new ArrayList<>();
+    private int[] btnKinds = new int[0];
+    private int bCarry = -1, bCarryTo;   // the lifted button (-1 none) and the place it would land on
+    private boolean bCarrying;           // it moved past the touch slop: it follows the finger
+    private float bDownX, bDownY;        // the finger's raw position at the press
     private final Runnable carryEdge = new Runnable() {   // near the list's edges a carried row scrolls it
         @Override public void run() {
             if (carry < 0 || !carrying || listScroll == null) return;
@@ -752,17 +765,35 @@ final class PetBubble {
         dp.leftMargin = dp.rightMargin = px(6);
         card.addView(divider, dp);
         boolean[] quick = {true};
-        int[] kinds = kinds(host.layout(), host.recordOn(), host.recording(), host.clipOn(), quick);
+        kinds(host.layout(), host.recordOn(), host.recording(), host.clipOn(), quick);
         if (quick[0]) buildQuick();   // 말풍선 구성 can hide the quick settings
+        btnBox = new LinearLayout(context);
+        btnBox.setOrientation(LinearLayout.VERTICAL);
+        btnBox.setClipChildren(false);   // a carried button is drawn over the other rows
+        card.addView(btnBox, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        renderButtons();
+    }
+
+    /* the buttons again, in the layout's order now (a move shows at once: Host.layout has it) */
+    private void renderButtons() {
+        if (btnBox == null || card == null) return;
+        if (pulse != null) { pulse.cancel(); pulse = null; }
+        btnBox.removeAllViews();
+        btnViews.clear();
+        bCarry = -1;
+        bCarrying = false;
+        int[] kinds = kinds(host.layout(), host.recordOn(), host.recording(), host.clipOn(), new boolean[] {true});
+        btnKinds = kinds;
         LinearLayout line = null;
         int half = (ITEM_W - 6) / 2;
         for (int i = 0; i < kinds.length; i++) {
             if (i % 2 == 0) {
                 line = new LinearLayout(context);
                 line.setOrientation(LinearLayout.HORIZONTAL);
+                line.setClipChildren(false);
                 LinearLayout.LayoutParams lpp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(BTN_H));
                 lpp.topMargin = px(i == 0 ? 9 : BTN_GAP);
-                card.addView(line, lpp);
+                btnBox.addView(line, lpp);
             }
             final int kind = kinds[i];
             boolean primary = kind == EDIT && total == 0;   // with no shortcuts yet, 바로가기 편집 is the way on
@@ -793,6 +824,17 @@ final class PetBubble {
             }
             b.addView(fit(text(label(kind), 12.5f, primary ? t.accInk : danger ? t.bad : t.ink, false), 12.5f));
             tappable(b, () -> host.action(kind));
+            final int at = i;
+            btnViews.add(b);
+            if (i < kinds.length - 2) {   // a button of 말풍선 구성: a long press lifts it, then a move carries it
+                b.setOnTouchListener((view, e) -> buttonTouch(view, e) || sink(view, e));
+                b.setOnLongClickListener(v -> {
+                    if (!canMoveButton(at)) return false;
+                    v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                    liftButton(at);
+                    return true;
+                });
+            }
             // two to a row; an odd last one spans the row, so both columns end together (Kim 2026-12-03: "equalize
             // width of menus of bubble chat (currently left side is longer)")
             boolean alone = i == kinds.length - 1 && i % 2 == 0;
@@ -1035,6 +1077,202 @@ final class PetBubble {
             sound(TONE_TAP);
         }
         if (rows != null) rows.post(this::renderRows);   // the rows again, from the shortcuts as they are now
+    }
+
+    /** the id of a button kind in 말풍선 구성 (ITEMS), null for 아이몬 메뉴, 아이몬 종료 and the widget's own */
+    static String itemId(int kind) {
+        switch (kind) {
+            case EDIT: return "edit";
+            case RECORD: return "record";
+            case FEED: return "feed";
+            case PARCEL: return "file";
+            case CLIP: return "clip";
+            case NOTE: return "note";
+            case DISMISS: return "dismiss";
+            default: return null;
+        }
+    }
+
+    /** the layout `text` with button `id` moved just before button `ref` (just after it with `after`), written as the server
+     *  writes it (server/Code.js bubbleParse_ / bubbleText_, web.html bbParse / bbText: hidden ones, the PC's letters, `-quick`
+     *  and `web:k` kept, "" for the default); null when it cannot move */
+    static String moveLayout(String text, String id, String ref, boolean after) {
+        List<String> ids = new ArrayList<>();
+        for (String x : ITEMS) if (!"quick".equals(x)) ids.add(x);
+        if (id == null || ref == null || !ids.contains(id) || !ids.contains(ref) || id.equals(ref)) return null;
+        List<String> order = new ArrayList<>();
+        java.util.Map<String, String> keys = new java.util.HashMap<>();
+        java.util.Set<String> off = new java.util.HashSet<>(), used = new java.util.HashSet<>();
+        boolean quick = true, quickSeen = false;
+        if (text != null) {
+            for (String w : text.split(",")) {
+                String tok = w.trim(), key = "";
+                boolean minus = tok.startsWith("-");
+                String word = (minus ? tok.substring(1) : tok).trim().toLowerCase(Locale.ROOT);
+                int colon = word.indexOf(':');
+                if (colon >= 0) { key = word.substring(colon + 1); word = word.substring(0, colon); }
+                if ("quick".equals(word)) { if (!quickSeen) quick = !minus; quickSeen = true; continue; }
+                if ("web".equals(word)) {
+                    if (!minus && !keys.containsKey("web") && key.matches("[a-z]") && !used.contains(key)) { keys.put("web", key); used.add(key); }
+                    continue;
+                }
+                if (!ids.contains(word) || order.contains(word)) continue;
+                order.add(word);
+                if (minus) off.add(word);
+                if (key.matches("[a-z]") && !used.contains(key)) { keys.put(word, key); used.add(key); }
+            }
+        }
+        for (String x : ids) if (!order.contains(x)) order.add(x);
+        order.remove(id);
+        order.add(order.indexOf(ref) + (after ? 1 : 0), id);
+        if (quick && off.isEmpty() && keys.isEmpty() && order.equals(ids)) return "";
+        StringBuilder out = new StringBuilder();
+        for (String x : order) {
+            if (out.length() > 0) out.append(',');
+            if (off.contains(x)) out.append('-');
+            out.append(x);
+            if (keys.containsKey(x)) out.append(':').append(keys.get(x));
+        }
+        if (!quick) out.append(",-quick");
+        if (keys.containsKey("web")) out.append(",web:").append(keys.get("web"));
+        return out.toString();
+    }
+
+    /* a button can move: one of 말풍선 구성 (not the last two), with another to trade places with, no row lifted or its menu open */
+    private boolean canMoveButton(int at) {
+        int n = btnKinds.length - 2;
+        return open && at >= 0 && at < n && n >= 2 && at < btnViews.size() && carry < 0 && menuSlot == 0 && itemId(btnKinds[at]) != null;
+    }
+
+    /* where button i sits in btnBox (its row's top, its own left) */
+    private float buttonX(int i) { return btnViews.get(i).getLeft(); }
+    private float buttonY(int i) { return ((View) btnViews.get(i).getParent()).getTop(); }
+
+    /* the long press: the button lifts over the others and waits for the finger to move or let go */
+    private void liftButton(int at) {
+        bCarry = bCarryTo = at;
+        bCarrying = false;
+        View v = btnViews.get(at);
+        View line = (View) v.getParent();
+        line.getParent().requestDisallowInterceptTouchEvent(true);
+        line.setTranslationZ(px(6));   // its row over the others, so the button is drawn over them
+        GradientDrawable lifted = round(t.surface2, 10);
+        lifted.setStroke(Math.max(1, px(1)), t.line);
+        v.setBackground(lifted);
+        v.setElevation(px(6));
+        v.animate().cancel();
+        v.animate().scaleX(1.04f).scaleY(1.04f).setDuration(still ? 0 : 120).setInterpolator(new DecelerateInterpolator()).start();
+    }
+
+    /* the touches of a button: the press is kept; while it is lifted, moves carry it and the release drops it */
+    private boolean buttonTouch(View view, MotionEvent e) {
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            bDownX = e.getRawX();
+            bDownY = e.getRawY();
+            return false;
+        }
+        if (bCarry < 0 || bCarry >= btnViews.size() || btnViews.get(bCarry) != view) return false;
+        switch (action) {
+            case MotionEvent.ACTION_MOVE: {
+                float dx = e.getRawX() - bDownX, dy = e.getRawY() - bDownY;
+                if (!bCarrying) {
+                    if (Math.hypot(dx, dy) < ViewConfiguration.get(context).getScaledTouchSlop()) return true;
+                    bCarrying = true;
+                }
+                trackButton(dx, dy);
+                return true;
+            }
+            case MotionEvent.ACTION_UP:
+                dropButton(true);
+                return false;   // the view clears its press (the long press already took the click)
+            case MotionEvent.ACTION_CANCEL:
+                dropButton(false);
+                return false;
+            default:
+                return true;
+        }
+    }
+
+    /* the lifted button follows the finger over the buttons that move and would land on the nearest place; the ones it passes
+       slide aside */
+    private void trackButton(float dx, float dy) {
+        int n = btnKinds.length - 2, from = bCarry;
+        float minX = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, minY = Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
+        for (int i = 0; i < n; i++) {
+            minX = Math.min(minX, buttonX(i)); maxX = Math.max(maxX, buttonX(i));
+            minY = Math.min(minY, buttonY(i)); maxY = Math.max(maxY, buttonY(i));
+        }
+        float x = Math.max(minX, Math.min(maxX, buttonX(from) + dx)), y = Math.max(minY, Math.min(maxY, buttonY(from) + dy));
+        View v = btnViews.get(from);
+        v.setTranslationX(x - buttonX(from));
+        v.setTranslationY(y - buttonY(from));
+        int to = from;
+        double best = Double.MAX_VALUE;
+        for (int i = 0; i < n; i++) {
+            double ex = buttonX(i) - x, ey = buttonY(i) - y, d = ex * ex + ey * ey;
+            if (d < best) { best = d; to = i; }
+        }
+        if (to != bCarryTo) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        bCarryTo = to;
+        for (int i = 0; i < n; i++) {
+            if (i == from) continue;
+            int slot = i > from && i <= to ? i - 1 : i < from && i >= to ? i + 1 : i;
+            slideButton(btnViews.get(i), buttonX(slot) - buttonX(i), buttonY(slot) - buttonY(i));
+        }
+    }
+
+    private void slideButton(View o, float wx, float wy) {
+        Object was = o.getTag();
+        if (was instanceof float[] && ((float[]) was)[0] == wx && ((float[]) was)[1] == wy) return;
+        o.setTag(new float[] {wx, wy});
+        o.animate().translationX(wx).translationY(wy).setDuration(still ? 0 : 150).setInterpolator(new DecelerateInterpolator()).start();
+    }
+
+    /* let go: with `keep` it takes the place it is over (Host.moveButton, for every device), else it goes back; a dropped
+       button settles from where it was let go */
+    private void dropButton(boolean keep) {
+        if (bCarry < 0) return;
+        int from = bCarry, to = bCarryTo;
+        boolean moved = bCarrying;
+        bCarry = -1;
+        bCarrying = false;
+        View v = btnViews.get(from);
+        ((View) v.getParent()).setTranslationZ(0);
+        String id = itemId(btnKinds[from]), ref = to >= 0 && to < btnKinds.length ? itemId(btnKinds[to]) : null;
+        String next = keep && moved && to != from ? moveLayout(host.layout(), id, ref, to > from) : null;
+        if (next == null) {   // back to its place; the others slide back
+            for (int i = 0; i < btnViews.size(); i++) slideButton(btnViews.get(i), 0, 0);
+            v.setElevation(0);
+            v.setBackground(ripple(btnKinds[from] == EDIT && total == 0 ? t.acc : t.surface2, 10));
+            v.animate().scaleX(1f).scaleY(1f).setDuration(still ? 0 : 160).start();
+            return;
+        }
+        final float atX = buttonX(from) + v.getTranslationX(), atY = buttonY(from) + v.getTranslationY();
+        final int kind = btnKinds[from];
+        host.moveButton(next, id, ref, to > from);
+        sound(TONE_TAP);
+        final LinearLayout box = btnBox;
+        if (box == null) return;
+        box.post(() -> {   // after this touch: the new order (Host.layout has it now)
+            if (btnBox != box) return;
+            renderButtons();
+            if (!still) box.post(() -> {   // laid out: the dropped one eases from where it was let go
+                if (btnBox != box || bCarry >= 0) return;
+                for (int i = 0; i < btnViews.size() && i < btnKinds.length; i++) {
+                    if (btnKinds[i] != kind) continue;
+                    View n = btnViews.get(i);
+                    n.setTranslationX(atX - buttonX(i));
+                    n.setTranslationY(atY - buttonY(i));
+                    n.animate().translationX(0).translationY(0).setDuration(160).setInterpolator(new DecelerateInterpolator()).start();
+                }
+            });
+        });
+    }
+
+    /** the account's layout changed under the open bubble (a move's answer, or its failure): the buttons again */
+    void refreshButtons() {
+        if (open && bCarry < 0) renderButtons();
     }
 
     private void addMenuButton(LinearLayout row, String label, int ink, final Runnable run) {

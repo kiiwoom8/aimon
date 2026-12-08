@@ -1548,6 +1548,7 @@ static void build_help_rows(void)
         help_add_row(L"1-9 / Esc", L"Open a full-screen shortcut / close the bubble");
         help_add_row(L"Tab / Shift+Tab", L"Move between bubble actions and use Enter to select");
         help_add_row(L"A-Z", L"Press the bubble button that has that letter (Aimon menu > settings > bubble layout), as the first key typed");
+        help_add_row(L"Drag a row or a button", L"Move it in the bubble, for every PC and phone (Alt+arrows: the highlighted one; Aimon menu and quit stay last)");
         help_add_row(L"Up / Down / wheel", L"Scroll the shortcut list (8 rows show, up to 30 shortcuts; a finger can drag it)");
         help_add_row(L"Right-click", L"Summon Aimon, open Aimon menu or quit");
         help_add_row(L"Summon widget", L"Press: summon her here; long press or right-click: the same menu as the tray");

@@ -29,12 +29,15 @@ Rules that past bugs keep coming back to:
   run record in `main.c` stay.
 - A settings reload keeps an open bubble: `secretary_config_changed` redraws it (`refresh_bubble`) and closes it only when
   her size or art changes (Kim 2026-12-06: a bubble opened right after a layout edit closed itself when the change arrived).
-  A bubble button's letter is `id:k` in the layout text; every parser (`bubbleLayout_`, `bubble_layout`,
+  A bubble button's letter is `id:k` in the layout text; every parser (`bubbleLayout_`, `bubbleParse_`, `bubble_layout`,
+  `PetBubble.moveLayout`,
   `PetBubble.layoutOrder`, web `bbParse`) reads past it. 아이몬 메뉴's letter is the word `web:k` (never hidden, only with
   its letter; 아이몬 종료 has none; a build before 2026-12-08 skips it).
 - The bubble's rows reorder by drag on the PC (`secretary.c` `move_*`, Alt+Up / Down) and the phone (`PetBubble` carry);
   both use one plan (`slot_move_plan` = `ShortcutsActivity.move`): the filled slots stay filled, the shortcuts between
-  shift by one with their pin and count; the PC saves every slot in one write (`secretary_save_slots`).
+  shift by one with their pin and count; the PC saves every slot in one write (`secretary_save_slots`). Its buttons move
+  by drag too, all but 아이몬 메뉴 and 아이몬 종료 (Kim 2026-12-08; `bmove_*`, Alt+arrows; `PetBubble.liftButton`): one
+  server call, `bubbleMove`, moves one button in the layout as stored, so a web edit made meanwhile stays.
 - PC and phone stay in step: a pet option added or changed on the PC (bubble
   item, pet tray item, label, look) gets its Android counterpart in
   `PetBubble.java` / `TailmonService` in the same change (HISTORY section 8,

@@ -223,6 +223,25 @@ static POINT move_from;         // where that press began (client px)
 static SecretaryShortcut move_what;   // the carried shortcut: a drop moves it only if its slot still holds it
 static double row_shift[SECRETARY_SLOTS];
 static void move_reset(void);
+// Moving a button of the bubble by drag (Kim 2026-12-08: "let users can change button position using drag, just like
+// shortcuts except quit aimon and aimon menu"): the button carried (an index of actions[], -1 none), the place it would land
+// on, the button a press may carry (the mouse after 6 px, a finger or a pen after a 500 ms hold), that contact (0 the
+// mouse), where the press began (client px), the carried button's top-left and where in it the pointer holds it (96-dpi
+// card coordinates), and every button's eased offset from its place (the others slide aside; a dropped one settles).
+// 아이몬 메뉴 and 아이몬 종료, always the last two, never move.
+static int bmove_item = -1, bmove_to, bmove_pending = -1;
+static UINT32 bmove_ptr;
+static POINT bmove_from;
+static double bmove_x, bmove_y, bmove_gx, bmove_gy;
+static double bshift_x[BUBBLE_KINDS], bshift_y[BUBBLE_KINDS];
+// The layout a move made, used in place of [secretary] bubble until the server answers (secretary_bubble_moved), and that
+// move's number (an answer to an older one changes nothing: the newer one's decides).
+static WCHAR bubble_moved[256];
+static int bmove_seq;
+static DWORD bubble_moved_at;   // when; an answer that never came stops counting after a minute (zsync's copy then shows)
+#define BMOVE_TIMER 78
+static void bmove_drop(BOOL keep);
+static void bmove_by_key(int step);
 static int actions[BUBBLE_KINDS], action_count;
 static WCHAR action_key[BUBBLE_KINDS];   // the lowercase letter that presses each button (말풍선 구성 `id:k`), 0 = none; parallel to actions
 static BOOL key_first;                   // the key now down was the first one typed (nothing before it in the filter or the IME)
@@ -1879,14 +1898,21 @@ static void draw_button(GpGraphics *g, GpSolidFill *brush, int i, double glow)
     int item = act_base() + i, kind = actions[i];
     BOOL primary = kind == BUBBLE_EDIT && !base_count;   // with no shortcuts yet, 바로가기 편집 is the way on
     BOOL danger = kind == BUBBLE_QUIT;
-    BOOL down = item == press_item && press_in;
-    double in = down ? 1.5 : 0, l = box.left + in, t = box.top + in, r = box.right - in, b = box.bottom - in;
+    BOOL down = item == press_item && press_in, carried = i == bmove_item;
+    double sx = carried ? bmove_x - box.left : bshift_x[i], sy = carried ? bmove_y - box.top : bshift_y[i];   // bmove_*
+    double in = down ? 1.5 : 0, l = box.left + sx + in, t = box.top + sy + in, r = box.right + sx - in, b = box.bottom + sy - in;
     ARGB ink = primary ? bt->acc_ink : danger ? bt->bad : bt->ink;
     const WCHAR *label = action_label(kind);
     double label_l = l + 6, label_r = r - 6;   // where the label is centred: left of the key's cap when it has one
 
+    if (carried) {   // lifted out of the grid, as a carried row is out of the list
+        int k;
+        for (k = 3; k >= 1; --k)
+            fill96(g, brush, l - k * 1.5, t + 2 - k * 1.5, r + k * 1.5, b + 3 + k * 1.5, 10 + k * 1.5, bt->hc ? 0 : 0x0d000000);
+    }
     fill96(g, brush, l, t, r, b, 10, primary ? bt->acc : bt->surface2);
     if (bt->hc && !primary) stroke96(g, l, t, r, b, 10, 1, bt->line);
+    else if (carried) stroke96(g, l, t, r, b, 10, 1, bt->line);
     if (item == lit_item) lit_overlay(g, brush, l, t, r, b, 10, primary ? bt->acc_hover : danger ? bt->bad_soft : bt->press, glow);
     if (down) fill96(g, brush, l, t, r, b, 10, primary ? fade(bt->ink, 0.16) : danger ? bt->bad_soft : bt->acc_soft);
     if (focus_visible && item == focus_item) stroke96(g, l, t, r, b, 10, bt->hc ? 3 : 2, primary ? bt->acc_ink : bt->acc);
@@ -2177,8 +2203,10 @@ static void draw_bubble(void)
     GdipSetSolidFillColor(brush, bt->line);
     GdipFillRectangleI(g, (GpBrush *)brush, px(ITEM_X + 6), px(divider_y()), px(ITEM_W - 12), px(1) > 0 ? px(1) : 1);
     if (quick_shown) draw_quick(g, brush, glow);
-    for (i = 0; i < action_count; ++i) draw_button(g, brush, i, glow);
+    for (i = 0; i < action_count; ++i)
+        if (i != bmove_item) draw_button(g, brush, i, glow);
     draw_footer(g, brush, glow);
+    if (bmove_item >= 0 && bmove_item < action_count) draw_button(g, brush, bmove_item, glow);   // over the others
 done:
     if (pen) GdipDeletePen(pen);
     if (card) GdipDeletePath(card);
@@ -2224,6 +2252,7 @@ static void bubble_hover_at(POINT client)
 }
 
 static BOOL move_tick(void);
+static BOOL bmove_tick(void);
 static void render_bubble(DWORD now)
 {
     POINT at = bubble_at;
@@ -2246,6 +2275,7 @@ static void render_bubble(DWORD now)
             redraw = TRUE;
         }
         if (move_tick()) redraw = TRUE;   // a carried row: the others slide aside, the list scrolls at its edges
+        if (bmove_tick()) redraw = TRUE;  // a carried button: the others slide aside
         if (lit_item >= 0 && !glow_full) redraw = TRUE;   // a highlight fading in
         if (undo_until && now >= undo_until) {   // 실행 취소 is gone
             undo_until = 0;
@@ -2753,7 +2783,7 @@ static void hold_cancel(void);
 // the same card in the same place with what was typed and the focus kept, no opening animation, sound or new focus.
 static void build_bubble(BOOL keyboard, BOOL refresh)
 {
-    int i, width, height, left, right, reach;
+    int i, width, height, left, right, reach, old_actions[BUBBLE_KINDS], old_action_count;
     WCHAR web_key;
     BOOL client_animation = TRUE;
     HWND front = refresh ? bubble_front : GetForegroundWindow();
@@ -2786,14 +2816,18 @@ static void build_bubble(BOOL keyboard, BOOL refresh)
         build_rows();
         if (!refresh || row_count != old_count || memcmp(old_rows, rows, sizeof(rows[0]) * (size_t)row_count) != 0) move_reset();
     }
+    CopyMemory(old_actions, actions, sizeof(actions));
+    old_action_count = action_count;
+    if (bubble_moved[0] && GetTickCount() - bubble_moved_at > 60000) bubble_moved[0] = 0;
     action_count = 0;
     page_browser = NULL;
     bubble_front = front;
-    {   // the buttons of 말풍선 구성 (자유 이동 is a chip of the quick settings, which it can hide too)
+    {   // the buttons of 말풍선 구성 (자유 이동 is a chip of the quick settings, which it can hide too); a button just moved
+        // shows in its new place while the server saves it (bubble_moved)
         int kinds[BUBBLE_ITEMS], n, k;
         BOOL off[BUBBLE_ITEMS];
         WCHAR keys[BUBBLE_ITEMS];
-        n = bubble_layout(g_cfg.secretary_bubble, kinds, off, keys, &quick_shown, &web_key);
+        n = bubble_layout(bubble_moved[0] ? bubble_moved : g_cfg.secretary_bubble, kinds, off, keys, &quick_shown, &web_key);
         for (k = 0; k < n; ++k) {
             if (!bubble_button_now(kinds[k], off[k], front)) continue;
             if (kinds[k] == BUBBLE_ADD_PAGE) page_browser = front;
@@ -2808,6 +2842,13 @@ static void build_bubble(BOOL keyboard, BOOL refresh)
     // Quit Aimon, as the tray's 종료 (her farewell first).
     action_key[action_count] = 0;
     actions[action_count++] = BUBBLE_QUIT;
+    if (!refresh || action_count != old_action_count || memcmp(old_actions, actions, sizeof(actions[0]) * (size_t)action_count) != 0) {
+        bmove_item = bmove_pending = -1;   // other buttons now: a carried one goes back (bmove_drop places a dropped one after)
+        bmove_ptr = 0;
+        KillTimer(bubble, BMOVE_TIMER);
+        ZeroMemory(bshift_x, sizeof(bshift_x));
+        ZeroMemory(bshift_y, sizeof(bshift_y));
+    }
     width = px(BUBBLE_W);
     height = px(bubble_height());
     if (!make_canvas(&speech, width, height)) {
@@ -5118,6 +5159,290 @@ static void move_by_key(int step)
     focus_to(to);
 }
 
+// ---------------------------------------------------------------------------
+// Moving a button by drag (bmove_*, the state at the top): the buttons of 말풍선 구성 before 아이몬 메뉴 and 아이몬 종료.
+
+static int bmove_count(void) { return action_count - 2; }   // the buttons that move (the last two never do)
+
+static BOOL bmove_can(int i)
+{
+    return opened && i >= 0 && i < bmove_count() && bmove_count() >= 2 && move_item < 0 && row_menu < 0;
+}
+
+static const WCHAR *bubble_item_id(int kind)
+{
+    int i;
+    for (i = 0; i < BUBBLE_ITEMS; ++i)
+        if (bubble_items[i].kind == kind) return bubble_items[i].id;
+    return NULL;
+}
+
+// The layout `text` with button `kind` moved just before button `ref` (just after it with `after`), written out in full
+// (every button, hidden ones with '-', letters, `-quick`, `web:k`; server/Code.js bubbleMove does the same on the stored one).
+static BOOL bubble_layout_move(const WCHAR *text, int kind, int ref, BOOL after, WCHAR *out, int cch)
+{
+    int kinds[BUBBLE_ITEMS], n, i, from = -1, at = -1, len = 0;
+    BOOL off[BUBBLE_ITEMS], quick, moved_off;
+    WCHAR keys[BUBBLE_ITEMS], web_key, moved_key;
+    n = bubble_layout(text, kinds, off, keys, &quick, &web_key);
+    for (i = 0; i < n; ++i)
+        if (kinds[i] == kind) from = i;
+    if (from < 0 || kind == ref) return FALSE;
+    moved_off = off[from];
+    moved_key = keys[from];
+    for (i = from; i + 1 < n; ++i) {
+        kinds[i] = kinds[i + 1];
+        off[i] = off[i + 1];
+        keys[i] = keys[i + 1];
+    }
+    --n;
+    for (i = 0; i < n; ++i)
+        if (kinds[i] == ref) at = i + (after ? 1 : 0);
+    if (at < 0) return FALSE;
+    for (i = n; i > at; --i) {
+        kinds[i] = kinds[i - 1];
+        off[i] = off[i - 1];
+        keys[i] = keys[i - 1];
+    }
+    kinds[at] = kind;
+    off[at] = moved_off;
+    keys[at] = moved_key;
+    ++n;
+    out[0] = 0;
+    for (i = 0; i <= n; ++i) {
+        WCHAR word[24];
+        if (i < n) {
+            const WCHAR *id = bubble_item_id(kinds[i]);
+            if (!id) return FALSE;
+            if (keys[i]) _snwprintf(word, 24, L"%ls%ls%ls:%lc", i ? L"," : L"", off[i] ? L"-" : L"", id, keys[i]);
+            else _snwprintf(word, 24, L"%ls%ls%ls", i ? L"," : L"", off[i] ? L"-" : L"", id);
+        } else {
+            _snwprintf(word, 24, L"%ls%ls", quick ? L"" : L",-quick", L"");
+            if (web_key) _snwprintf(word + wcslen(word), 24 - wcslen(word), L",web:%lc", web_key);
+        }
+        word[23] = 0;
+        if (len + (int)wcslen(word) >= cch) return FALSE;
+        wcscpy(out + len, word);
+        len += (int)wcslen(word);
+    }
+    return TRUE;
+}
+
+// Button `kind` goes before button `ref` (after it with `after`): the bubble shows it at once; signed in, the account's
+// layout changes (aimon_bubble_move, the server's bubbleMove, on the layout as stored there) and every device follows;
+// without an account [secretary] bubble is this PC's own and is saved here.
+static BOOL bubble_move_send(int kind, int ref, BOOL after)
+{
+    WCHAR text[256];
+    char id[16], to[16];
+    const WCHAR *now = bubble_moved[0] ? bubble_moved : g_cfg.secretary_bubble;
+    if (!bubble_layout_move(now, kind, ref, after, text, 256)) return FALSE;
+    if (!aimon_signed_in()) {
+        if (!config_save_value(L"secretary", L"bubble", text)) {
+            tray_balloon(TX(T_SEC_TITLE), TX(T_SEC_SAVE_FAIL));
+            return FALSE;
+        }
+        write_done();   // reloads; the bubble stays (bubble_writes) and bmove_settle shows the new order
+        return TRUE;
+    }
+    if (WideCharToMultiByte(CP_UTF8, 0, bubble_item_id(kind), -1, id, sizeof(id), NULL, NULL) <= 0 ||
+        WideCharToMultiByte(CP_UTF8, 0, bubble_item_id(ref), -1, to, sizeof(to), NULL, NULL) <= 0)
+        return FALSE;
+    wcscpy(bubble_moved, text);
+    bubble_moved_at = GetTickCount();
+    if (!aimon_bubble_move(id, to, after, ++bmove_seq)) {
+        bubble_moved[0] = 0;
+        tray_balloon(TX(T_SEC_TITLE), TX(T_B_MOVE_FAIL));
+        return FALSE;
+    }
+    app_log(L"secretary: bubble button %hs moved %hs %hs", id, after ? "after" : "before", to);
+    return TRUE;
+}
+
+// After the buttons changed order: each one eases from where it was drawn (was_x / was_y by kind, `was` FALSE where it was not
+// drawn) to its new place; the keyboard focus stays on button `kind`.
+static void bmove_settle(const double *was_x, const double *was_y, const BOOL *was, int kind)
+{
+    int j;
+    for (j = 0; j < action_count; ++j) {
+        RECT box = action_rect(j);
+        BOOL on = bubble_motion && actions[j] >= 0 && actions[j] < BUBBLE_KINDS && was[actions[j]];
+        bshift_x[j] = on ? was_x[actions[j]] - box.left : 0;
+        bshift_y[j] = on ? was_y[actions[j]] - box.top : 0;
+        if (actions[j] == kind) focus_item = act_base() + j;
+    }
+}
+
+// Where every button is drawn now (96-dpi top-left, by kind), the carried one at the pointer.
+static void bmove_drawn(double *was_x, double *was_y, BOOL *was)
+{
+    int j;
+    ZeroMemory(was, sizeof(BOOL) * BUBBLE_KINDS);
+    for (j = 0; j < action_count; ++j) {
+        RECT box = action_rect(j);
+        if (actions[j] < 0 || actions[j] >= BUBBLE_KINDS) continue;
+        was[actions[j]] = TRUE;
+        was_x[actions[j]] = j == bmove_item ? bmove_x : box.left + bshift_x[j];
+        was_y[actions[j]] = j == bmove_item ? bmove_y : box.top + bshift_y[j];
+    }
+}
+
+// The pointer at x, y (client px): the carried button follows it over the movable buttons and would land on the place
+// whose middle is nearest its own.
+static void bmove_track(int x, int y)
+{
+    RECT first = action_rect(0), last = action_rect(bmove_count() - 1);
+    double w = first.right - first.left, best = 1e18, cx, cy;
+    int j;
+    bmove_x = MulDiv(x, 96, (int)dpi) - bmove_gx;
+    bmove_y = MulDiv(y, 96, (int)dpi) - bmove_gy;
+    if (bmove_x < ITEM_X) bmove_x = ITEM_X;
+    if (bmove_x > ITEM_X + ITEM_W - w) bmove_x = ITEM_X + ITEM_W - w;
+    if (bmove_y < first.top) bmove_y = first.top;
+    if (bmove_y > last.top) bmove_y = last.top;
+    cx = bmove_x + w / 2;
+    cy = bmove_y + BTN_H / 2.0;
+    for (j = 0; j < bmove_count(); ++j) {
+        RECT box = action_rect(j);
+        double dx = (box.left + box.right) / 2.0 - cx, dy = (box.top + box.bottom) / 2.0 - cy, d = dx * dx + dy * dy;
+        if (d < best) {
+            best = d;
+            bmove_to = j;
+        }
+    }
+}
+
+// The pending button is carried from here on (the pointer is at x, y, client px).
+static void bmove_begin(int x, int y)
+{
+    int item = bmove_pending;
+    RECT box;
+    bmove_pending = -1;
+    if (!bmove_can(item)) {
+        bmove_ptr = 0;
+        return;
+    }
+    box = action_rect(item);
+    bmove_item = bmove_to = item;
+    bmove_gx = MulDiv(bmove_from.x, 96, (int)dpi) - box.left;
+    bmove_gy = MulDiv(bmove_from.y, 96, (int)dpi) - box.top;
+    hold_cancel();
+    press_item = hover_item = -1;
+    press_in = FALSE;
+    if (!bmove_ptr) list_down = list_drag = list_touch = FALSE;   // a finger's contact is still followed (WM_POINTER*)
+    focus_item = act_base() + item;
+    if (!bmove_ptr) SetCursor(LoadCursorW(NULL, IDC_SIZEALL));   // the mouse is captured: it keeps this cursor
+    bmove_track(x, y);
+    relight();
+    bubble_redraw();
+}
+
+// A pointer moved (client px): a pending button is carried once it went 6 px (the mouse; a finger's hold lifts it first);
+// a carried one follows.
+static BOOL bmove_pointer(int x, int y)
+{
+    if (bmove_item >= 0) {
+        bmove_track(x, y);
+        bubble_redraw();
+        return TRUE;
+    }
+    if (bmove_pending < 0 || bmove_ptr) return FALSE;
+    if (abs(x - bmove_from.x) < px(6) && abs(y - bmove_from.y) < px(6)) return FALSE;
+    bmove_begin(x, y);
+    return bmove_item >= 0;
+}
+
+// Let go: with `keep` it takes the place it is over (for every device), else it goes back; it settles from where it was let go.
+static void bmove_drop(BOOL keep)
+{
+    int item = bmove_item, to = bmove_to, kind, ref;
+    double was_x[BUBBLE_KINDS], was_y[BUBBLE_KINDS];
+    BOOL was[BUBBLE_KINDS];
+    bmove_pending = -1;
+    bmove_ptr = 0;
+    KillTimer(bubble, BMOVE_TIMER);
+    if (item < 0 || item >= action_count) {
+        bmove_item = -1;
+        return;
+    }
+    kind = actions[item];
+    ref = to >= 0 && to < action_count ? actions[to] : kind;
+    bmove_drawn(was_x, was_y, was);
+    bmove_item = -1;
+    if (keep && to != item && bubble_move_send(kind, ref, to > item)) refresh_bubble();   // the new order
+    bmove_settle(was_x, was_y, was, kind);
+    hover_item = -1;
+    bubble_hover_at(bubble_mouse);
+    relight();
+    bubble_redraw();
+}
+
+// Every frame: the buttons ease to where they belong (aside of a carried one's place, or home).
+static BOOL bmove_tick(void)
+{
+    BOOL moving = FALSE;
+    int i;
+    for (i = 0; i < action_count && i < BUBBLE_KINDS; ++i) {
+        RECT home, at;
+        double wx = 0, wy = 0, dx, dy;
+        int slot = i;
+        if (i == bmove_item) continue;
+        if (bmove_item >= 0 && i > bmove_item && i <= bmove_to) slot = i - 1;
+        else if (bmove_item >= 0 && i < bmove_item && i >= bmove_to) slot = i + 1;
+        if (slot != i) {
+            home = action_rect(i);
+            at = action_rect(slot);
+            wx = at.left - home.left;
+            wy = at.top - home.top;
+        }
+        dx = wx - bshift_x[i];
+        dy = wy - bshift_y[i];
+        if (dx == 0 && dy == 0) continue;
+        if (bubble_motion && (dx > 0.5 || dx < -0.5 || dy > 0.5 || dy < -0.5)) {
+            bshift_x[i] += dx * 0.28;
+            bshift_y[i] += dy * 0.28;
+        } else {
+            bshift_x[i] = wx;
+            bshift_y[i] = wy;
+        }
+        moving = TRUE;
+    }
+    return moving;
+}
+
+// Alt+Left / Alt+Right: the focused button one place earlier or later; Alt+Up / Alt+Down (step 2) one row.
+static void bmove_by_key(int step)
+{
+    int item = focus_item - act_base(), to = item + step, kind;
+    double was_x[BUBBLE_KINDS], was_y[BUBBLE_KINDS];
+    BOOL was[BUBBLE_KINDS];
+    if (bmove_item >= 0 || move_item >= 0 || !bmove_can(item)) return;
+    to = clamp(to, 0, bmove_count() - 1);
+    if (to == item) return;
+    kind = actions[item];
+    bmove_drawn(was_x, was_y, was);
+    if (!bubble_move_send(kind, actions[to], to > item)) return;
+    refresh_bubble();
+    bmove_settle(was_x, was_y, was, kind);
+    focus_visible = TRUE;
+    relight();
+    bubble_redraw();
+}
+
+// The server's answer to a move (aimon_net.c): the account's layout now, or the failure; the newest move's answer decides.
+void secretary_bubble_moved(int seq, BOOL ok, const WCHAR *layout)
+{
+    if (seq != bmove_seq) return;
+    bubble_moved[0] = 0;
+    if (ok && layout && wcscmp(layout, g_cfg.secretary_bubble) != 0) {
+        if (config_save_value(L"secretary", L"bubble", layout)) write_done();
+    } else if (!ok) {
+        app_log(L"secretary: the bubble button move was not saved; back to the account's order");
+        tray_balloon(TX(T_SEC_TITLE), TX(T_B_MOVE_FAIL));
+    }
+    if (opened && bmove_item < 0 && move_item < 0) refresh_bubble();   // the order the account has (unchanged when it agreed)
+}
+
 // 편집 (k 0) opens the web editor at the shortcut, 고정 (1) pins or unpins it, 삭제 (2) removes it for 실행 취소.
 static void row_menu_action(int k)
 {
@@ -5377,13 +5702,22 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_ACTIVATE:
             if (LOWORD(wp) == WA_INACTIVE && !activating_bubble) secretary_dismiss();
             break;
-        case WM_SYSKEYDOWN:   // Alt+Up / Alt+Down: the focused row one place up or down (as in the notes panel)
-            if ((wp == VK_UP || wp == VK_DOWN) && opened) {
-                move_by_key(wp == VK_UP ? -1 : 1);
+        case WM_SYSKEYDOWN:   // Alt+Up / Alt+Down: the focused row one place up or down (as in the notes panel); on a button,
+                              // Alt+Left / Alt+Right one place and Alt+Up / Alt+Down one row (bmove_by_key)
+            if ((wp == VK_UP || wp == VK_DOWN || wp == VK_LEFT || wp == VK_RIGHT) && opened) {
+                if (focus_item >= act_base()) bmove_by_key(wp == VK_LEFT ? -1 : wp == VK_RIGHT ? 1 : wp == VK_UP ? -2 : 2);
+                else if (wp == VK_UP || wp == VK_DOWN) move_by_key(wp == VK_UP ? -1 : 1);
                 return 0;
             }
             break;
         case WM_KEYDOWN:
+            if (bmove_item >= 0) {   // a carried button: Esc puts it back; nothing else
+                if (wp == VK_ESCAPE) {
+                    bmove_drop(FALSE);
+                    if (GetCapture() == bubble) ReleaseCapture();
+                }
+                return 0;
+            }
             if (move_item >= 0) {   // a carry: Esc puts the row back; nothing else
                 if (wp == VK_ESCAPE) {
                     move_drop(FALSE);
@@ -5515,6 +5849,14 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             if (opened) bubble_redraw();
             return 0;
         case WM_TIMER:
+            if (wp == BMOVE_TIMER) {   // a button held 500 ms by a finger or a pen: it lifts, and moving carries it
+                KillTimer(bubble, BMOVE_TIMER);
+                if (opened && bmove_pending >= 0 && bmove_ptr && press_item == act_base() + bmove_pending && press_in && !list_drag)
+                    bmove_begin(bmove_from.x, bmove_from.y);
+                else
+                    bmove_pending = -1;
+                return 0;
+            }
             if (wp == HOLD_TIMER) {   // a row held for HOLD_MS: its menu; a finger or a pen that then moves carries the row
                 int item = hold_item;
                 BOOL finger = list_down && list_touch;
@@ -5543,10 +5885,15 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             move_reset();
             SetCapture(bubble);
             bubble_press(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+            bmove_pending = -1;
+            bmove_ptr = 0;
             if (move_can(press_item)) {
                 move_pending = press_item;
                 move_ptr = 0;
                 move_from = (POINT){GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            } else if (bmove_can(press_item - act_base())) {   // a button: moving the mouse 6 px carries it
+                bmove_pending = press_item - act_base();
+                bmove_from = (POINT){GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             } else if (opened && list_max() > 0 && list_at(GET_X_LPARAM(lp), GET_Y_LPARAM(lp))) {
                 list_press(GET_X_LPARAM(lp), GET_Y_LPARAM(lp), FALSE, 0);
             }
@@ -5555,6 +5902,10 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             POINT at = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             int was_lit = lit_item;
             BOOL was_in = press_in, ring = focus_visible;
+            if (!bmove_ptr && (bmove_item >= 0 || bmove_pending >= 0) && GetCapture() == bubble && bmove_pointer(at.x, at.y)) {
+                bubble_mouse = at;
+                return 0;
+            }
             if (!move_ptr && (move_item >= 0 || move_pending >= 0) && GetCapture() == bubble && move_pointer(at.x, at.y)) {
                 bubble_mouse = at;
                 return 0;
@@ -5581,6 +5932,8 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         case WM_CAPTURECHANGED:
             if (!move_ptr && move_item >= 0) move_drop(FALSE);   // taken away mid-carry: the row goes back
+            if (!bmove_ptr && bmove_item >= 0) bmove_drop(FALSE);   // the same for a button
+            if (!bmove_ptr) bmove_pending = -1;
             if (!move_ptr) move_pending = -1;
             if (!list_touch) list_down = list_drag = FALSE;
             if (!list_touch && press_item >= 0 && (HWND)lp != bubble) {   // taken away mid-press: nothing fires
@@ -5599,6 +5952,13 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_LBUTTONUP: {
             BOOL drag = FALSE;
             int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp), item = press_item;
+            if (!bmove_ptr && bmove_item >= 0) {   // a carried button is let go where it is
+                bmove_drop(TRUE);
+                press_item = -1;
+                if (GetCapture() == bubble) ReleaseCapture();
+                return 0;
+            }
+            if (!bmove_ptr) bmove_pending = -1;
             if (!move_ptr && move_item >= 0) {   // a carried row is let go where it is
                 move_drop(TRUE);
                 hold_fired = FALSE;
@@ -5623,9 +5983,27 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             BOOL finger = get_pointer_type && get_pointer_type(id, &type) &&
                           (type == TOUCH_PT_TOUCH || type == TOUCH_PT_PEN);
             if (!finger && !(msg == WM_POINTERCAPTURECHANGED &&
-                             ((list_touch && id == list_touch_id) || (move_ptr && id == move_ptr)))) break;
+                             ((list_touch && id == list_touch_id) || (move_ptr && id == move_ptr) || (bmove_ptr && id == bmove_ptr)))) break;
             point = (POINT){GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             ScreenToClient(bubble, &point);
+            if (msg != WM_POINTERDOWN && bmove_ptr && id == bmove_ptr) {
+                if (bmove_item >= 0) {   // a lifted button: moving carries it; let go, it lands (a tap is not fired)
+                    if (msg == WM_POINTERUPDATE) {
+                        bmove_pointer(point.x, point.y);
+                    } else {
+                        bmove_drop(msg == WM_POINTERUP);
+                        list_down = list_drag = list_touch = FALSE;
+                        press_item = -1;
+                        press_in = FALSE;
+                    }
+                    return 0;
+                }
+                if (msg != WM_POINTERUPDATE) {   // let go before the hold lifted it: a tap, below
+                    KillTimer(bubble, BMOVE_TIMER);
+                    bmove_pending = -1;
+                    bmove_ptr = 0;
+                }
+            }
             if (msg != WM_POINTERDOWN && move_ptr && id == move_ptr && (move_item >= 0 || move_pending >= 0)) {
                 // a held row: moving carries it; let go, it lands (a hold that did not move leaves its menu open)
                 if (msg == WM_POINTERUPDATE) {
@@ -5643,8 +6021,16 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                 if (opened && !list_down) {
                     move_reset();
                     move_ptr = 0;
+                    bmove_pending = -1;
+                    bmove_ptr = 0;
                     list_press(point.x, point.y, TRUE, id);
                     bubble_press(point.x, point.y);
+                    if (bmove_can(press_item - act_base())) {   // a button held 500 ms lifts (BMOVE_TIMER)
+                        bmove_pending = press_item - act_base();
+                        bmove_ptr = id;
+                        bmove_from = point;
+                        SetTimer(bubble, BMOVE_TIMER, HOLD_MS, NULL);
+                    }
                 }
             } else if (!list_down || !list_touch || id != list_touch_id) {
                 return 0;

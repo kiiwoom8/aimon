@@ -629,6 +629,59 @@ void aimon_feed(void)
     if (th) CloseHandle(th);
 }
 
+// A bubble button dragged to another place (secretary.c bmove_*): the server's `bubbleMove` puts button `id` just before
+// button `ref` (after it with `after`) in the account's 말풍선 구성 as stored now and answers the layout, which
+// secretary_bubble_moved shows (`seq` names the move; lines carries the layout, stage the seq).
+typedef struct { char id[16], ref[16]; BOOL after; int seq; } BubbleMove;
+
+static DWORD WINAPI bubble_move_worker(LPVOID param)
+{
+    BubbleMove *m = (BubbleMove *)param;
+    AimonResult *r = (AimonResult *)calloc(1, sizeof(AimonResult));
+    AimonBuf body = {0};
+    AimonId id;
+    char *resp = NULL;
+    if (!r) { free(m); return 0; }
+    r->kind = AIMON_RES_BUBBLE;
+    r->stage = m->seq;
+    if (!aimon_identity(&id) || !id.email[0]) {
+        snprintf(r->why, sizeof(r->why), "not signed in");
+    } else {
+        aimon_buf_str(&body, "{\"fn\":\"bubbleMove\",\"args\":[");
+        aimon_buf_json(&body, m->id);
+        aimon_buf_str(&body, ",");
+        aimon_buf_json(&body, m->ref);
+        aimon_buf_str(&body, m->after ? ",true],\"t\":" : ",false],\"t\":");
+        aimon_buf_json(&body, id.key);
+        aimon_buf_str(&body, "}");
+        resp = body.failed ? NULL : aimon_post(body.p, r->why, sizeof(r->why));
+        if (resp && aimon_ok(resp, r->why, sizeof(r->why)) && jget(resp, "bubble", r->lines, sizeof(r->lines))) r->ok = TRUE;
+    }
+    if (body.p) wipe(body.p, body.len);
+    free(body.p);
+    if (resp) wipe(resp, strlen(resp));
+    free(resp);
+    wipe(&id, sizeof(id));
+    free(m);
+    post_result(r);
+    return 0;
+}
+
+BOOL aimon_bubble_move(const char *id, const char *ref, BOOL after, int seq)
+{
+    BubbleMove *m = (BubbleMove *)calloc(1, sizeof(BubbleMove));
+    HANDLE th;
+    if (!m) return FALSE;
+    snprintf(m->id, sizeof(m->id), "%s", id);
+    snprintf(m->ref, sizeof(m->ref), "%s", ref);
+    m->after = after;
+    m->seq = seq;
+    th = CreateThread(NULL, 0, bubble_move_worker, m, 0, NULL);
+    if (!th) { free(m); return FALSE; }
+    CloseHandle(th);
+    return TRUE;
+}
+
 void aimon_login_start(void)
 {
     HANDLE th;
@@ -840,6 +893,14 @@ void aimon_on_done(LPARAM lp)
         text[299] = 0;
         tray_balloon(TX(T_AIMON), text);
         aimon_form_refresh();   // a meal can bring her back at once
+        break;
+    }
+    case AIMON_RES_BUBBLE: {
+        WCHAR layout[256] = L"";
+        if (!r->ok) app_log(L"aimon: bubble move: %hs", r->why);
+        else if (MultiByteToWideChar(CP_UTF8, 0, r->lines, -1, layout, 256) <= 0) layout[0] = 0;
+        layout[255] = 0;
+        secretary_bubble_moved(r->stage, r->ok, layout);
         break;
     }
     case AIMON_RES_FORM:

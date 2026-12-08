@@ -596,6 +596,7 @@ void secretary_config_changed(void);
 // The active Aimon (docs/SPECIES.md 8): whoami/status give the form, the presence cares about exp. The UI thread
 // asks aimon_packs.c to fetch a form's pack on demand and, once it is cached, swaps the pet in place.
 void secretary_set_active_form(const char *form, const char *line, int stage, const char *pet);
+void secretary_bubble_moved(int seq, BOOL ok, const WCHAR *layout);   // the server's answer to a bubble button's move (aimon_bubble_move)
 void secretary_apply_pack(const char *form, const void *pack, size_t pack_len, const char *clips, size_t clips_len);
 const char *secretary_active_form(void);       // the form the pet shows now ("nyamo" before any answer)
 const char *secretary_requested_form(void);    // the form wanted from the account (the swap target once ready)
@@ -658,7 +659,7 @@ void recorder_pet_frame(HWND wnd, const void *pixels, int w, int h, POINT at, BY
 #define AIMON_WEB_HOST L"aimon-132-145-120-208.sslip.io"
 typedef struct { char key[96]; char device[48]; char account[48]; char email[128]; } AimonId;  // email: "" before Google sign-in
 typedef struct { char *p; size_t len, cap; BOOL failed; } AimonBuf;
-enum { AIMON_RES_LOGIN = 1, AIMON_RES_WHO, AIMON_RES_WEB, AIMON_RES_FORM, AIMON_RES_FEED };
+enum { AIMON_RES_LOGIN = 1, AIMON_RES_WHO, AIMON_RES_WEB, AIMON_RES_FORM, AIMON_RES_FEED, AIMON_RES_BUBBLE };
 BOOL  aimon_identity(AimonId *out);               // any thread; FALSE when this PC never signed in
 BOOL  aimon_signed_in(void);                      // any thread: an identity with a Google address (Aimon needs it)
 void  aimon_net_start(void);                      // UI thread, at start: not signed in -> the account window asks
@@ -673,6 +674,7 @@ void  aimon_login_start(void);                    // UI thread: Google sign-in i
 BOOL  aimon_login_running(void);
 void  aimon_who_refresh(void);                    // reads the account (whoami); -> aimon_pair_show_account
 void  aimon_feed(void);                           // UI thread: one meal for the active Aimon (server `feed`); -> balloon, form refresh
+BOOL  aimon_bubble_move(const char *id, const char *ref, BOOL after, int seq);   // UI thread: server `bubbleMove`; -> secretary_bubble_moved
 void  aimon_form_refresh(void);                   // reads the active Aimon's form (whoami `aimon`); -> aimon_packs_want
 void  aimon_web_open(void);                       // UI thread: the Aimon web page, signed in, in its own window (aimon_web.c)
 void  aimon_web_open_at(const char *page);        // the same at a part of it ("shop"; a string that stays valid)

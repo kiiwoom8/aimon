@@ -1613,6 +1613,43 @@ public class TailmonService extends Service {
         });
     }
 
+    /** A bubble button dragged to another place (PetBubble.dropButton; the PC's secretary.c bmove_*): the cached `pet` copy
+     *  gets the new layout at once (so the bubble shows it and a putPet meanwhile sends it, not the old one); the server's
+     *  bubbleMove moves the button in the layout as stored there (a change made meanwhile elsewhere stays) and its answer is
+     *  kept. A failure puts the old layout back and says so. */
+    private void bubbleMove(String moved, String id, String ref, boolean after) {
+        final String before = Account.pet(this).optString("bubble", "");
+        cacheBubble(moved, null);
+        net.post(() -> {
+            try {
+                Account.Id aid = Account.ensure(TailmonService.this);
+                JSONObject v = Account.request(TailmonService.this, aid, "bubbleMove", new JSONArray().put(id).put(ref).put(after), 30000);
+                final String now = v.optString("bubble", moved);
+                main.post(() -> {
+                    if (destroyed) return;
+                    if (cacheBubble(now, moved)) bubble.refreshButtons();
+                });
+            } catch (Exception e) {
+                android.util.Log.w("Aimon", "bubble move not saved: " + e.getMessage());
+                main.post(() -> {
+                    if (destroyed) return;
+                    if (cacheBubble(before, moved)) bubble.refreshButtons();
+                    Toast.makeText(TailmonService.this, Tx.t("B_MOVE_FAIL"), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    /** the cached `pet` copy's `bubble` becomes `text` (only while it is still `only`, when given); true when it changed */
+    private boolean cacheBubble(String text, String only) {
+        JSONObject pet = Account.pet(this);
+        String was = pet.optString("bubble", "");
+        if ((only != null && !only.equals(was)) || was.equals(text)) return false;
+        try { pet.put("bubble", text); } catch (Exception e) { return false; }
+        Account.cache(this).edit().putString("pet", pet.toString()).apply();
+        return true;
+    }
+
     /** where she was last put down: she starts there */
     private int homeX() {
         Rect w = workArea();
@@ -2157,8 +2194,10 @@ public class TailmonService extends Service {
     private final PetBubble.Host bubbleHost = new PetBubble.Host() {
         @Override public String weatherLine() { return agWeatherLine; }
 
-        /** 말풍선 구성: the account's `bubble` (only the web page sets it; putPet sends back the copy it read) */
+        /** 말풍선 구성: the account's `bubble` (the web page sets it, a drag of a button moves one; putPet sends back the copy it read) */
         @Override public String layout() { return Account.pet(TailmonService.this).optString("bubble", ""); }
+
+        @Override public void moveButton(String moved, String id, String ref, boolean after) { bubbleMove(moved, id, ref, after); }
 
         @Override public boolean roaming() { return TailmonService.this.roaming(); }
 
