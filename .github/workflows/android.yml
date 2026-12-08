@@ -7,6 +7,7 @@ on:
       - 'tailmon_core.*'
       - 'assets/tailmon/handoffs/table.h'
       - '.github/workflows/android.yml'
+      - 'tools/ci_junit_errors.py'
   workflow_dispatch:
 
 permissions:
