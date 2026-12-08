@@ -1535,7 +1535,10 @@ static int count_from(void) { return g_tab ? NT_MEMO - 100 : NP_COUNT_FROM; }
 // A press elsewhere takes the caret at once, but the field keeps its size until the button is up: shrinking under the pointer
 // would move the chips (and a list scrolled to its end) away from the press, and the click would miss.
 static BOOL g_field_hold;
-static BOOL field_focused(void) { return g_ed_text && (g_field_hold || GetFocus() == g_ed_text); }
+static BOOL field_focused(void)
+{
+    return g_ed_text && ((g_field_hold && GetKeyState(VK_LBUTTON) < 0) || GetFocus() == g_ed_text);
+}
 static int field_lines_max(void)
 {
     int base = g_tab ? 8 : 5, big;
@@ -3134,7 +3137,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         g_press_in = h.k != H_NONE && h.k != H_HEAD;
         g_mv_armed = h.k == H_ROW && h.i < g_open_n && g_open_n > 1 && g_row[h.i].id[0];   // an open note: it can be dragged
         if (g_mv_armed) { RECT rr = row_rect(h.i); g_mv_grab = y - rr.top; g_mv_y0 = y; }
-        if (g_press_in) SetCapture(wnd);
+        if (g_press_in || g_field_hold) SetCapture(wnd);   // the hold ends on the button-up, wherever it is
         relayout();
         return 0;
     }
@@ -3160,6 +3163,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_CAPTURECHANGED:
+        if (g_field_hold) { g_field_hold = FALSE; PostMessageW(wnd, WM_NT_VIEW, 0, 0); }
         g_thumb_drag = FALSE;
         g_mv_armed = FALSE;
         if (g_mv >= 0) mv_drop(FALSE);

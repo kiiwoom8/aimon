@@ -286,6 +286,15 @@ final class NoteSheet extends FrameLayout {
         field.setImeOptions(EditorInfo.IME_FLAG_NO_FULLSCREEN);
         field.setMinLines(1);
         field.setMaxLines(5);
+        field.setVerticalScrollBarEnabled(true);   // a long text shows where it is: a view made in code has no scrollbar until
+        field.setScrollbarFadingEnabled(false);    // this makes its cache, and no thumb until it is given one (API 29)
+        field.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
+        field.setVerticalScrollbarThumbDrawable(round(fade(t.ink3, 0.6f), 1.5f));
+        field.setOnFocusChangeListener((v, has) -> applyFieldSize());
+        // the keyboard rising or falling changes the room the spread field may take
+        addOnLayoutChangeListener((lv, l0, t0, r0, b0, ol0, ot0, or0, ob0) -> {
+            if (b0 - t0 != ob0 - ot0) post(this::applyFieldSize);
+        });
         field.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         GradientDrawable caret = new GradientDrawable();
         caret.setColor(t.acc);
@@ -345,6 +354,22 @@ final class NoteSheet extends FrameLayout {
 
     private int limit() { return tab == 1 ? LIMIT_MEMO : LIMIT_TODO; }
 
+    /* The text field, as on the PC: a few lines (5, 메모장 8) while it waits; while it has the caret it spreads to at least 4
+       lines (메모장 8) and up to about 45 % of the room above the keyboard, so a long note can be read while it is written
+       (Kim 2026-12-09: "if sight is too shallow too inconvenient"); past that it scrolls, with its scrollbar. */
+    private void applyFieldSize() {
+        int base = tab == 1 ? 8 : 5, min = 1, max = base;
+        if (field.hasFocus()) {
+            int room = getHeight() > 0 ? getHeight() : getResources().getDisplayMetrics().heightPixels;
+            int lh = Math.max(1, field.getLineHeight());
+            min = tab == 1 ? 8 : 4;
+            max = Math.max(base, room * 45 / 100 / lh);
+            if (min > max) min = max;
+        }
+        if (field.getMinLines() != min) field.setMinLines(min);
+        if (field.getMaxLines() != max) field.setMaxLines(max);
+    }
+
     /* the tab's look and what depends on it: a memo has no reminder chips, a longer and taller text field, a counter from 900 */
     private void applyTab() {
         for (int i = 0; i < 2; i++) {
@@ -357,7 +382,7 @@ final class NoteSheet extends FrameLayout {
         toOther.setText(tab == 0 ? Tx.t("NT_TO_MEMO") : Tx.t("NT_TO_TODO"));
         chipScroll.setVisibility(tab == 1 ? GONE : VISIBLE);
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit())});
-        field.setMaxLines(tab == 1 ? 8 : 5);
+        applyFieldSize();
         applyInputMode();
         refreshLine();
     }
