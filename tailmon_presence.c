@@ -120,6 +120,7 @@ typedef struct {
     char delivery[12];      // parcelReady's answer: moved, offline or kept
     char raw[640];          // TP_RM_APP: the relay message object (UTF-8 JSON) for aimon_handoff.c
     BOOL plast;             // TP_RES_PARCEL: the answer for the last file of a batch (it ends the delivery)
+    BOOL answered;          // the server answered (a refusal included); FALSE: the request or its answer was lost
 } TpResult;
 
 typedef struct {
@@ -201,6 +202,8 @@ static long long  g_prov_base;             // the presence seq she was shown on:
 static char       g_prov_from[TP_OWNER_MAX]; // the device whose `gone` showed her
 static DWORD      g_hold_until;            // hidden for a relay `summon` until this tick (0 = none): no arrival from a renew meanwhile
 static BOOL       g_dismissing;            // a 소환 해제 is queued or on its way: no arrival until its answer (or failure)
+static DWORD      g_dismiss_at;            // when it was asked for (hold_active gives up after a minute)
+static BOOL       g_dismiss_check;         // it got no answer: the next presence answer says whether it went through
 static char       g_hold_to[TP_OWNER_MAX]; // ... for this device
 static char       g_seen[TP_RELAY_SEEN][TP_OWNER_MAX + 41]; // relay messages already accepted (sender/nonce), a ring
 static int        g_seen_n;
@@ -882,6 +885,7 @@ static DWORD WINAPI cmd_worker(LPVOID param)
             r->ok = FALSE;
             snprintf(r->why, sizeof(r->why), "%s", why[0] ? why : "no answer");
         } else {
+            r->answered = TRUE;
             v = zresult(resp, why, sizeof(why));
             if (!v) {
                 r->ok = FALSE;
@@ -1871,7 +1875,10 @@ BOOL tailmon_relay_app(const char *to, const char *fields)
 // Hidden for a relay `summon` and waiting for this server to move her: no arrival from a renew until TP_HOLD_MS is over.
 static BOOL hold_active(void)
 {
-    if (g_dismissing) return TRUE;   // the hold's 15 s can run out while the dismiss still waits in the queue (미나미's review)
+    // the hold's 15 s can run out while the dismiss still waits in the queue (미나미's review); a minute at most, so a
+    // dismiss whose result never comes back (dropped with the key) cannot keep her hidden for good
+    if (g_dismissing && GetTickCount() - g_dismiss_at < 60000) return TRUE;
+    g_dismissing = FALSE;
     if (!g_hold_until) return FALSE;
     if ((long)(GetTickCount() - g_hold_until) >= 0) { g_hold_until = 0; return FALSE; }
     return TRUE;
@@ -2210,8 +2217,15 @@ static const char *res_name(int kind)
 }
 
 // The server did not take the 소환 해제 (offline, signed out): she is still this PC's, so she comes back at once and says so.
-static void dismiss_failed(void)
+static void dismiss_failed(BOOL answered)
 {
+    if (!answered) {   // lost on the way, maybe after the server took it: she stays hidden until a presence answer says
+        app_log(L"tailmon: the dismiss got no answer, asking the server whether it went through");
+        g_dismiss_check = TRUE;
+        g_hold_until = (GetTickCount() + TP_HOLD_MS) | 1;
+        enqueue_get();
+        return;
+    }
     g_hold_until = 0;
     tray_balloon(TX(T_SEC_TITLE), TX(T_PR_DISMISS_FAIL));
     if (g_active && g_owner && !g_parked && g_clear && g_valid && (long)(GetTickCount() - g_valid_until) < 0 &&
@@ -2238,7 +2252,7 @@ void tailmon_presence_on_done(LPARAM lp)
         if (r->kind == TP_RES_PUT) { g_menu_pending = FALSE; free(g_menu_last); g_menu_last = NULL; }
         if (r->kind == TP_RES_PARCEL && r->plast) parcel_delivery("", TRUE, r->why);
         if (r->kind == TP_RES_RELEASE) g_release_due = TRUE;   // the next answer or offscreen tries again
-        if (r->kind == TP_RES_DISMISS) { g_dismissing = FALSE; dismiss_failed(); }
+        if (r->kind == TP_RES_DISMISS) { g_dismissing = FALSE; dismiss_failed(r->answered); }
         if (r->kind == TP_RES_SUMMON) {
             // the server refused (or never answered) the summon the relay already announced: tell the others and take
             // back what was shown ahead of it, unless a presence has named this PC meanwhile
@@ -2259,6 +2273,15 @@ void tailmon_presence_on_done(LPARAM lp)
         }
         free(r);
         return;
+    }
+    if (g_dismiss_check && (r->kind == TP_RES_GET || r->kind == TP_RES_RENEW || r->kind == TP_RES_CLAIM)) {
+        // a dismiss that got no answer (dismiss_failed): this answer says whether the server took it
+        g_dismiss_check = FALSE;
+        if (!r->away && r->has_owner && strcmp(r->owner, g_me) == 0) {   // it did not: she comes back (apply_doc below)
+            app_log(L"tailmon: the dismiss did not reach the server, showing her again");
+            g_hold_until = 0;
+            tray_balloon(TX(T_SEC_TITLE), TX(T_PR_DISMISS_FAIL));
+        }
     }
     switch (r->kind) {
     case TP_RES_CLAIM:
@@ -2360,6 +2383,7 @@ static void refresh_active(void)
         g_owner = g_clear = g_valid = g_lease_hidden = FALSE;
         g_prov = FALSE;
         g_hold_until = 0;
+        g_dismissing = g_dismiss_check = FALSE;   // a queued dismiss went with the key (cmd_worker drops it)
         free(g_menu_last);
         g_menu_last = NULL;
         if (!want) secretary_presence_leave(FALSE);   // not signed in: she is not shown at all
@@ -2519,6 +2543,7 @@ void tailmon_presence_stop(void)
     g_rqhead = g_rqtail = g_rqcount = 0;
     g_prov = FALSE;
     g_hold_until = 0;
+    g_dismissing = g_dismiss_check = FALSE;
     set_shared(FALSE, "");
     wipe(g_key, sizeof(g_key));
     g_key_present = FALSE;
@@ -2768,6 +2793,7 @@ void tailmon_presence_dismiss(void)
     }
     app_log(L"tailmon: dismiss, sending her away");
     g_dismissing = TRUE;
+    g_dismiss_at = GetTickCount();
     g_hold_until = (GetTickCount() + TP_HOLD_MS) | 1;
     snprintf(g_hold_to, sizeof(g_hold_to), "(dismiss)");   // no relay `cancel` is about this hold
     snprintf(g_hold_re, sizeof(g_hold_re), "(dismiss)");
@@ -2842,6 +2868,7 @@ void tailmon_presence_identity_changed(void)
     g_owner = g_clear = g_valid = g_release_due = g_lease_hidden = FALSE;
     g_prov = FALSE;
     g_hold_until = 0;
+    g_dismissing = g_dismiss_check = FALSE;
     g_known_dev[0] = 0;
     g_other_known = FALSE;
     g_seq = 0;

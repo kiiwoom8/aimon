@@ -474,6 +474,7 @@ window.AIMON_FIRST = (function () {
     <p class="mute" id="gateText"></p>
     <ol class="gate-steps" id="gateSteps" hidden></ol>
     <button class="btn p" id="gateBtn" type="button"></button>
+    <button class="btn" id="gateInfo" type="button" hidden style="margin-top:8px"><span class="ms">settings</span>앱 정보 열기</button>
     <p class="faint gate-note">잠깐 숨기고 싶을 때는 말풍선의 소환 해제를 누르세요</p>
   </section>
 
@@ -990,17 +991,21 @@ function renderGate(st) {
     document.body.classList.toggle('gated', want);
     $('gate').hidden = !want;
     if (want) { try { window.scrollTo(0, 0); } catch (e) {} }
-    else { gateKind = ''; if (!st || st.signedIn) say(t('아이몬이 폰 화면에 나왔어요.')); }
+    else { gateKind = ''; if (!st || st.signedIn) say(t('이제 이 폰에 아이몬이 나올 수 있어요.')); }
   }
   if (!want) return;
-  var kind = st.canDraw ? 'pet' : 'draw';
+  // back from Android's screen without it on Android 13+ (`missed`): a sideloaded app's switch can be greyed as a restricted
+  // setting until 앱 정보 → ⋮ → 제한된 설정 허용 (미나미's review); an app without openAppInfo shows the way in words only
+  var kind = st.canDraw ? 'pet' : st.missed ? 'missed' : 'draw';
   if (kind === gateKind) return;
   gateKind = kind;
   $('gateBtn').disabled = false;
-  if (kind === 'draw') {
+  $('gateInfo').hidden = !(kind === 'missed' && APP && typeof APP.openAppInfo === 'function');
+  if (kind !== 'pet') {
     $('gateText').textContent = t('다른 앱 위에 표시가 꺼져 있어서 아이몬도, 소환 아이콘도 이 폰에 나올 수 없어요. 켜면 아이몬 메뉴가 바로 열려요.');
     $('gateSteps').innerHTML = '<li>' + t('아래 버튼을 누르면 Android 설정이 열려요') + '</li><li>' +
-      t('목록이 나오면 아이몬을 고르고 다른 앱 위에 표시 허용을 켜요') + '</li><li>' + t('켜면 이 화면으로 돌아와 메뉴가 열려요') + '</li>';
+      t('목록이 나오면 아이몬을 고르고 다른 앱 위에 표시 허용을 켜요') + '</li><li>' + t('켜면 이 화면으로 돌아와 메뉴가 열려요') + '</li>' +
+      (kind === 'missed' ? '<li>' + t('스위치가 회색이라 켜지지 않으면: 앱 정보 → 오른쪽 위 ⋮ → 제한된 설정 허용을 누른 뒤 다시 켜요') + '</li>' : '');
     $('gateSteps').hidden = false;
     $('gateBtn').innerHTML = icon('open_in_new') + esc(t('다른 앱 위에 표시 켜기'));
   } else {
@@ -1009,6 +1014,11 @@ function renderGate(st) {
     $('gateBtn').innerHTML = icon('pets') + esc(t('아이몬 켜기'));
   }
 }
+$('gateInfo').addEventListener('click', function () {
+  if (!APP || typeof APP.openAppInfo !== 'function') return;
+  APP.openAppInfo();
+  say(t('제한된 설정을 허용한 뒤 다른 앱 위에 표시를 켜 주세요'));
+});
 $('gateBtn').addEventListener('click', function () {
   if (!APP) return;
   if (!APP.setPet(true)) { say(t('먼저 Google 계정으로 로그인하세요.')); return; }

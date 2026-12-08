@@ -244,6 +244,9 @@ in use would take her on it. Stored with `owner` null, the document is answered 
 (never a device id), a live lease and `clear` false (`presenceOut_`): a build from before `away` reads that as "on
 another device" instead of free, where its claims, each refused at once, looped. `tools/presence_test.mjs` checks it,
 and that every call the PC and the phone send gets through `doPost` (`AUTHED_`: `park` was missing until 2026-12-08).
+A dismiss whose answer is lost may still have gone through: the PC keeps her hidden and asks (`g_dismiss_check`, a `get`)
+and shows her again with the failure balloon only when the server still names it; the phone's renew does the same. The
+devices' "a dismiss is on its way" flag ends with its answer, an account or key change, or after a minute.
 
 Never on two screens (Kim 2026-11-30: "never let aimon appear both on pc and mobile"). Each change of owner records
 `from`: the device that may still show her (the old owner if it was clear and claimed or renewed within the last

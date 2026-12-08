@@ -5186,6 +5186,19 @@ without `canAsk`: gate shown, tabs hidden, the button calls `setPet(true)`, the 
 Android Go and signed out: no gate; the English card has no Korean left), `i18n_test.mjs`, `tools/android_javac.sh`.
 Not checked: on a phone (the return from Android's screen, OEM settings screens), the emulator tests (CI).
 
+Review fixes (미나미, board #16-#17, the same day): the smart return asked for the notification permission from behind and
+then started `MainActivity` again, which closed Android's dialog at once, and nothing asked again, so a new user never got
+the notification permission: now the pet goes on (`turnOn`) and the question waits for `onResume`. On Android 15 (13 for
+some settings) an APK installed from a browser gets the overlay switch greyed as a restricted setting, which left a gated
+menu with no way out: back without the permission, the gate adds that step and **앱 정보 열기** (`state().missed`,
+`openAppInfo`). The line when the gate opens said she was on the phone's screen, untrue while she is on a PC or 소환 해제:
+"이제 이 폰에 아이몬이 나올 수 있어요". On 소환 해제: the "dismiss on its way" flag could outlive its call (a key or account
+change drops the call's answer; the PC's queue drops a command without a key), keeping her hidden until a restart: it is
+reset with the hold at those points and lapses after a minute; a dismiss whose answer was lost no longer shows her again
+at once with a failure balloon (the server may have taken it): the PC asks (`g_dismiss_check`) and only a presence that
+still names this PC brings her back with the balloon. Checked: the gate Playwright run with `missed` (ko, en, an app
+without `openAppInfo`), a `-Werror` build, `tools/android_javac.sh`, `presence_test.mjs`, `i18n_test.mjs`.
+
 ### 메모 stays on a click elsewhere; a 할 일 takes 1,000 characters (2026-12-08)
 
 Kim: "when taking the note from aimon, don't let the ui disappears when i click outside of the note ui. also, remove 200
@@ -5578,6 +5591,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 269 | This commit | 12-08 | Aimon | The app shows no menu while she cannot appear on the phone: one card (web.html `renderGate`) with the button to Android's 다른 앱 위에 표시 screen or 아이몬 켜기; `MainActivity` watches the permission and comes back by itself when it is granted; `canAsk` spares Android Go |
 | 270 | This commit | 12-08 | Aimon | `park` and `dismiss` reach the server (`AUTHED_`; park never had since 12-02); away answers name the pseudo-owner `away` with a live lease so older builds do not claim in a loop; a same-millisecond older answer and a queued dismiss no longer bring her back; `presence_test.mjs` routes every device call through `doPost` |
 | 270 | `ff86c4f` | 12-08 | Aimon | 메모 stays open on a click elsewhere: the PC's panel is no flyout (open and above ordinary windows until Esc, × or a second 메모; the focus comes back where it was), the phone's sheet ignores a tap beside it; 할 일 takes 1,000 characters as 메모장 does (server `NOTES_.TEXT`, PC `NT_TEXT`, phone `LIMIT_TODO`, web `maxlength`; the view's `text`); `notes_preview` links again | Kim: "don't let the ui disappears when i click outside of the note ui. also, remove 200 char limit of note taking" |
+| 273 | This commit | 12-08 | Aimon | Review fixes: the phone's return from Android's overlay screen asks for notifications once in front; a greyed (restricted) overlay switch gets a step and 앱 정보 열기 on the gate; 소환 해제's pending flag resets with the hold and lapses in a minute; a dismiss with a lost answer is checked with the server before she shows again |
 | 272 | This commit | 12-08 | Aimon | The bubble's buttons move by drag, PC and phone (all but 아이몬 메뉴 and 아이몬 종료): the server's `bubbleMove` moves one button in the stored layout; the PC's `bmove_*` with Alt+arrows, the phone's long press; shown at once, the answer kept, a failure goes back |
 | 271 | This commit | 12-08 | Aimon | A note of either list takes 10,000 characters (server, PC with the offline file read to 16 MB, phone, web); the document's 200,000 bytes are the real bound (`notes.bytes`, text kept); the web page folds long to-dos and edits them in a textarea; a redraw no longer puts one note's typed text into another note's 고치기 panel (`data-nt-for`); `notes_preview` checks 10,000-character notes in the field and the file | 미나미's review: "1001자에서 다시 막힙니다" |
 

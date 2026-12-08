@@ -48,6 +48,7 @@ public final class MainActivity extends Activity {
     private WebView web;
     private Bridge bridge;
     private boolean pendingOverlay, pendingUpdate, askedInstall, resumed;
+    private boolean overlayMissed;   // back from Android's screen without the permission (the gate then shows the restricted-settings way)
     private android.app.AppOpsManager.OnOpChangedListener overlayWatch;   // set while Android's permission screen may be open
     private volatile boolean loggingIn;
     private int loadGen;
@@ -200,6 +201,9 @@ public final class MainActivity extends Activity {
                         .put("pet", TailmonService.enabled(MainActivity.this))
                         .put("canDraw", Settings.canDrawOverlays(MainActivity.this))
                         .put("canAsk", canAskOverlay())   // false: this phone never grants it (the page then shows the menu)
+                        // back without the permission on Android 13+: a sideloaded app's switch may be greyed as a
+                        // restricted setting (the page explains, openAppInfo opens the screen that allows it)
+                        .put("missed", overlayMissed && Build.VERSION.SDK_INT >= 33)
                         .put("update", updateLine)
                         .put("busy", loggingIn)
                         .put("size", TailmonService.shownSize(MainActivity.this))
@@ -283,6 +287,21 @@ public final class MainActivity extends Activity {
 
         /** the web session expired, or the page could not load: a fresh one-time code */
         @JavascriptInterface public void retry() { runOnUiThread(() -> load("")); }
+
+        /** the gate's 앱 정보 열기: Android's screen for 아이몬, where ⋮ → 제한된 설정 허용 frees a greyed overlay switch
+         *  (Android 13+ for an app installed from a browser); watched as askOverlay is, so turning it on brings the menu */
+        @JavascriptInterface public void openAppInfo() {
+            runOnUiThread(() -> {
+                pendingOverlay = true;
+                watchOverlay();
+                try {
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+                } catch (Exception e) {
+                    pendingOverlay = false;
+                    unwatchOverlay();
+                }
+            });
+        }
     }
 
     private void askOverlay() {
@@ -340,13 +359,19 @@ public final class MainActivity extends Activity {
             return;
         }
         unwatchOverlay();
-        pendingOverlay = false;
-        enable();
-        if (!resumed) {
-            try {
-                startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));   // singleTask: back on top
-            } catch (Exception ignored) { /* the user comes back by hand; onResume finds it on */ }
+        overlayMissed = false;
+        if (resumed) {
+            pendingOverlay = false;
+            enable();
+            return;
         }
+        // she goes on at once; the notification question (enable) waits for this page in front (onResume): asked from
+        // behind, the restart below closed Android's dialog as soon as it opened (미나미's review)
+        TailmonService.turnOn(this);
+        pendingOverlay = true;
+        try {
+            startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));   // singleTask: back on top
+        } catch (Exception ignored) { /* the user comes back by hand; onResume finds it on */ }
     }
 
     /** The pet over other apps is on unless the user turned it off (TailmonService.enabled): signed in without the
@@ -429,7 +454,8 @@ public final class MainActivity extends Activity {
         web.onResume();
         if (pendingOverlay) {
             pendingOverlay = false;
-            if (Settings.canDrawOverlays(this)) enable();
+            overlayMissed = !Settings.canDrawOverlays(this);
+            if (!overlayMissed) enable();
             else Toast.makeText(this, Tx.t("M_NEED_OVERLAY2"), Toast.LENGTH_LONG).show();
         } else if (TailmonService.enabled(this) && Settings.canDrawOverlays(this) && Account.signedIn(this)) {
             TailmonService.start(this, TailmonService.START);

@@ -462,6 +462,7 @@ public class TailmonService extends Service {
 
     private void accountChanged() {
         if (destroyed) return;
+        dismissing = false;   // call() drops the old account's answers: the dismiss's too
         ++pollGen;
         polling = false;
         if (poller != null) poller.interrupt();
@@ -616,11 +617,13 @@ public class TailmonService extends Service {
      *  on its next key. Every device shows its summon icon; a 소환 on any of them brings her there. Until the answer
      *  she is hidden as for a relay summon (holdUntil), so a renew in flight does not pop her back in. */
     private boolean dismissing;   // a 소환 해제 is on its way: no arrival until its answer or failure
+    private long dismissAt;       // when it was asked for (holdActive gives up after a minute)
 
     private void dismissHere() {
         if (!present || parkedHere || doc == null || !me.equals(str(doc, "owner"))) return;
         call("dismiss", new JSONArray().put(brain.state()).put(takeShown()));
         dismissing = true;
+        dismissAt = android.os.SystemClock.elapsedRealtime();
         holdUntil = android.os.SystemClock.elapsedRealtime() + HOLD_MS;
         holdTo = "(dismiss)";   // no relay `cancel` is about this hold
         holdRe = "(dismiss)";
@@ -963,7 +966,10 @@ public class TailmonService extends Service {
     private long docSeq() { return doc == null ? 0 : doc.optLong("seq"); }
 
     private boolean holdActive() {
-        if (dismissing) return true;   // the hold's time can run out while the dismiss still waits (미나미's review)
+        // the hold's time can run out while the dismiss still waits (미나미's review); a minute at most, so a dismiss whose
+        // answer is dropped (call() drops it after an account change) cannot keep her hidden for good
+        if (dismissing && android.os.SystemClock.elapsedRealtime() - dismissAt < 60000) return true;
+        dismissing = false;
         if (holdUntil == 0) return false;
         if (android.os.SystemClock.elapsedRealtime() >= holdUntil) { holdUntil = 0; return false; }
         return true;
