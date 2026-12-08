@@ -1099,6 +1099,7 @@ static double g_tsc = 1.0;
 static SecretaryPalette P;
 static void (*g_pal_hook)(SecretaryPalette *); // tools/notes_preview.c: its own light / dark / High Contrast
 static WCHAR g_face[32];
+static BOOL g_field_bar;                        // the text field's scrollbar is shown
 static int g_lh;                               // the field's line height (device px)
 
 // GDI+
@@ -1528,7 +1529,23 @@ static void utf8_to_w(const char *s, WCHAR *out, int cch) { u8_to_w(s, out, cch)
 // what the list on show allows: its text, the count's start, the field's lines before it scrolls, where a row's text starts
 static int text_max(void) { return g_tab ? NT_MEMO : NT_TEXT; }
 static int count_from(void) { return g_tab ? NT_MEMO - 100 : NP_COUNT_FROM; }
-static int field_lines_max(void) { return g_tab ? 8 : 5; }
+// The text field: a few lines while it waits, and while it has the caret it spreads to about half the panel (at least 4 lines,
+// 8 for 메모장) so a long note can be read while it is written (Kim 2026-12-09: "if sight is too shallow too inconvenient").
+// Past that it scrolls: the wheel and a scrollbar of its own.
+// A press elsewhere takes the caret at once, but the field keeps its size until the button is up: shrinking under the pointer
+// would move the chips (and a list scrolled to its end) away from the press, and the click would miss.
+static BOOL g_field_hold;
+static BOOL field_focused(void) { return g_ed_text && (g_field_hold || GetFocus() == g_ed_text); }
+static int field_lines_max(void)
+{
+    int base = g_tab ? 8 : 5, big;
+    RECT cl;
+    if (!field_focused() || !g_win || g_lh <= 0) return base;
+    GetClientRect(g_win, &cl);
+    big = (cl.bottom * 45 / 100) / g_lh;
+    return big > base ? big : base;
+}
+static int field_lines_min(void) { return field_focused() ? (g_tab ? 8 : 4) : 1; }
 static int row_text_x(void) { return g_tab ? S(20) : S(56); }
 
 static Row *row_by_id(const char *id)
@@ -2023,7 +2040,7 @@ static void layout(void)
     L.head_h = S(52);
     // from the bottom: the text pill, the problem line, the chips, the edit bar, the rule
     lines = (int)SendMessageW(g_ed_text, EM_GETLINECOUNT, 0, 0);
-    if (lines < 1) lines = 1;
+    if (lines < field_lines_min()) lines = field_lines_min();
     if (lines > field_lines_max()) lines = field_lines_max();
     field_h = lines * g_lh;
     pill_h = field_h + S(16);
@@ -2603,9 +2620,18 @@ static void place_children(void)
     int lines;
     if (!g_win || !g_ed_text) return;
     layout();
-    lines = (int)SendMessageW(g_ed_text, EM_GETLINECOUNT, 0, 0);
     MoveWindow(g_ed_text, L.field.left, L.field.top, L.field.right - L.field.left, L.field.bottom - L.field.top, TRUE);
+    lines = (int)SendMessageW(g_ed_text, EM_GETLINECOUNT, 0, 0);
+    {   // the scrollbar shows only while the text is longer than the field (it narrows the field, so count again after it)
+        BOOL bar = lines > field_lines_max();
+        if (bar != g_field_bar) {
+            g_field_bar = bar;
+            ShowScrollBar(g_ed_text, SB_VERT, bar);
+            lines = (int)SendMessageW(g_ed_text, EM_GETLINECOUNT, 0, 0);
+        }
+    }
     if (lines <= field_lines_max()) SendMessageW(g_ed_text, EM_LINESCROLL, 0, (LPARAM)-lines);
+    else if (field_focused()) SendMessageW(g_ed_text, EM_SCROLLCARET, 0, 0);
     if (g_time_open) {
         int h = g_lh + S(4), i;
         for (i = 0; i < L.nchips; ++i)
@@ -2939,10 +2965,18 @@ static LRESULT CALLBACK edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             if (g_eat_char) { g_eat_char = FALSE; if (wp < 32 || wp == 127) return 0; }
             if (wp == VK_ESCAPE || wp == VK_TAB || wp == 1) return 0;
             break;
-        case WM_MOUSEWHEEL: {
-            int lines = (int)SendMessageW(wnd, EM_GETLINECOUNT, 0, 0);
+        case WM_MOUSEWHEEL: {   // scrolled here, not by the EDIT: three lines a notch; the list once the text fits
+            static int rest;
+            int lines = (int)SendMessageW(wnd, EM_GETLINECOUNT, 0, 0), step;
+            UINT per = 3;
             if (lines <= field_lines_max()) return SendMessageW(g_win, msg, wp, lp);
-            break;
+            SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, &per, 0);
+            if (per == 0 || per > 20) per = 3;
+            rest += GET_WHEEL_DELTA_WPARAM(wp);
+            step = rest / WHEEL_DELTA;
+            rest -= step * WHEEL_DELTA;
+            if (step) SendMessageW(wnd, EM_LINESCROLL, 0, (LPARAM)(-step * (int)per));
+            return 0;
         }
         case WM_PAINT:
             r = CallWindowProcW(g_edit_proc, wnd, msg, wp, lp);
@@ -3080,7 +3114,10 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         Hit h = hit_at(x, y);
         g_key_nav = FALSE;
         if (h.k == H_PILL) { g_zone = Z_NONE; SetFocus(g_ed_text); relayout(); return 0; }
-        if (h.k != H_CHIP || L.chips[h.i].kind != NC_R_PICK) { if (GetFocus() != g_win) SetFocus(g_win); }
+        if (h.k != H_CHIP || L.chips[h.i].kind != NC_R_PICK) {
+            if (GetFocus() == g_ed_text) g_field_hold = TRUE;
+            if (GetFocus() != g_win) SetFocus(g_win);
+        }
         g_zone = Z_NONE;
         if (h.k == H_THUMB) {
             if (!in_rect(&L.thumb, x, y)) {   // a click in the track: the thumb jumps there
@@ -3105,6 +3142,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         int x = (short)LOWORD(lp), y = (short)HIWORD(lp);
         Hit h = hit_at(x, y), was = g_press;
         BOOL fire = g_press_in && same_hit(h, was);
+        if (g_field_hold) { g_field_hold = FALSE; PostMessageW(wnd, WM_NT_VIEW, 0, 0); }   // the field is back to its size
         g_mv_armed = FALSE;
         if (g_mv >= 0) {   // the drop (before the capture goes: its message would put the note back)
             g_mv_y = y;
@@ -3128,6 +3166,14 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_MOUSEWHEEL: {
         int delta = GET_WHEEL_DELTA_WPARAM(wp);
+        if (g_ed_text && wnd == g_win) {   // over the text field (focused or not): the field scrolls, if it has more lines
+            POINT pt;
+            RECT fr;
+            GetCursorPos(&pt);
+            GetWindowRect(g_ed_text, &fr);
+            if (PtInRect(&fr, pt) && SendMessageW(g_ed_text, EM_GETLINECOUNT, 0, 0) > field_lines_max())
+                return SendMessageW(g_ed_text, msg, wp, lp);
+        }
         if (L.scroll_max > 0) {
             g_scroll -= delta * S(54) / 120;
             if (g_scroll < 0) g_scroll = 0;
@@ -3168,7 +3214,10 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             relayout();
         } else if ((HWND)lp == g_ed_text && HIWORD(wp) == EN_SETFOCUS) {
             g_zone = Z_NONE;
-            InvalidateRect(wnd, NULL, FALSE);
+            g_field_hold = FALSE;
+            relayout();   // the field spreads
+        } else if ((HWND)lp == g_ed_text && HIWORD(wp) == EN_KILLFOCUS) {
+            if (!g_closing) relayout();   // and is back to its size
         } else if ((HWND)lp == g_ed_time && HIWORD(wp) == EN_CHANGE) {
             if (g_problem[0]) { set_problem(NULL); relayout(); }
         }
@@ -3262,6 +3311,23 @@ static void panel_destroy(void)
     if (g_win) { g_closing = TRUE; DestroyWindow(g_win); }
 }
 
+// The field's scrollbar follows the panel: dark on a dark panel (uxtheme's DarkMode_Explorer, Windows 10 1809 and later; by
+// name, so an older Windows keeps the light one).
+static void field_bar_theme(void)
+{
+    typedef HRESULT (WINAPI *SetThemeFn)(HWND, LPCWSTR, LPCWSTR);
+    HMODULE theme;
+    FARPROC fn;
+    SetThemeFn set_theme;
+    if (!g_ed_text || !P.dark) return;
+    theme = GetModuleHandleW(L"uxtheme.dll");
+    if (!theme) theme = LoadLibraryW(L"uxtheme.dll");
+    if (!theme) return;
+    fn = GetProcAddress(theme, "SetWindowTheme");
+    CopyMemory(&set_theme, &fn, sizeof(set_theme));
+    if (set_theme) set_theme(g_ed_text, L"DarkMode_Explorer", NULL);
+}
+
 static HWND make_edit(DWORD style, int id)
 {
     HWND w = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | style, 0, 0, 10, 10, g_win, (HMENU)(UINT_PTR)id, GetModuleHandleW(NULL), NULL);
@@ -3345,7 +3411,9 @@ static void panel_open(void)
     g_tab = g_tab_saved ? 1 : 0;   // the list shown when it last closed
     g_mv = -1;
     g_mv_armed = FALSE;
-    g_ed_text = make_edit(WS_VISIBLE | ES_MULTILINE | ES_AUTOVSCROLL, 101);
+    g_ed_text = make_edit(WS_VISIBLE | ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL, 101);
+    g_field_bar = TRUE;   // place_children hides it until the text needs it
+    field_bar_theme();
     g_ed_time = make_edit(ES_AUTOHSCROLL, 102);
     if (!g_ed_text || !g_ed_time) { DestroyWindow(g_win); return; }
     dwm_style(g_win);
