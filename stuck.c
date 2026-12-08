@@ -9,7 +9,10 @@
 // its nearest export (a function it does not export shows as the export before it, with a large offset). The calls
 // come from a scan of the stack, not a walk (-O2 keeps no frame pointers): a value counts when it points into a loaded
 // module just after a call instruction. A stale one from a finished call can slip in; the ones nearest the stack
-// pointer are the surest. tools/stuck_test.c checks it on a thread of its own.
+// pointer are the surest. Past the first STUCK_DLL_CALLS calls in DLLs only our exe's are listed ("..." where DLL ones
+// were left out): on 2026-12-09 a thread in CreateProcess filled all ten places with DLL calls, most of them stale
+// values in CreateProcessInternalW's large frame, and the function of ours that called it was not in the line.
+// tools/stuck_test.c checks it on a thread of its own.
 
 #include "common.h"
 
@@ -20,7 +23,8 @@
 #define STUCK_MODS      160
 #define STUCK_SECTIONS  32
 #define STUCK_STACK     (32 * 1024)               // bytes read from the stack pointer up
-#define STUCK_CALLS     10
+#define STUCK_CALLS     12
+#define STUCK_DLL_CALLS 4                         // calls in DLLs listed at most; our exe's always (up to STUCK_CALLS)
 #define STUCK_EXPORTS   16384
 #define STUCK_SYMS_MAX  (24u * 1024u * 1024u)     // symbol and string table bytes read at most
 #define SYM_SIZE        18                        // one COFF symbol record
@@ -359,7 +363,8 @@ void stuck_where(HANDLE proc, DWORD tid, char *out, int cch)
     HANDLE           t;
     ULONG_PTR        ip = 0, sp = 0, at;
     SIZE_T           have = 0;
-    int              nmods, len = 0, calls = 0;
+    int              nmods, len = 0, calls = 0, dll_calls = 0, m;
+    BOOL             left_out = FALSE;
     size_t           i;
 
     if (cch < 32)
@@ -414,8 +419,18 @@ void stuck_where(HANDLE proc, DWORD tid, char *out, int cch)
     for (i = 0; i < have / sizeof(ULONG_PTR) && calls < STUCK_CALLS && len < cch - 24; ++i) {
         ULONG_PTR v = stack[i];
 
-        if (module_of(mods, nmods, v) < 0 || (i && stack[i - 1] == v) || !after_call(proc, v))
+        m = module_of(mods, nmods, v);
+        if (m < 0 || (i && stack[i - 1] == v) || !after_call(proc, v))
             continue;
+        if (m > 0 && ++dll_calls > STUCK_DLL_CALLS) {   // mods[0] is our exe (list_modules)
+            left_out = TRUE;
+            continue;
+        }
+        if (left_out) {
+            lstrcpynA(out + len, " < ...", cch - len);
+            len += 6;
+            left_out = FALSE;
+        }
         lstrcpynA(out + len, " < ", cch - len);
         len += 3;
         describe(proc, mods, nmods, &syms, v - 1, out, cch, &len);   // -1: the call's own function, even a noreturn one at the end

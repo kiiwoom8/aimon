@@ -938,6 +938,11 @@ static void input_stalled(DWORD silent_ms)
     log_always(L"main: the input thread has not answered for %lu s (the hook, the MOUSE pill and the CapsLock "
                L"check live there; %ls); starting a new Aimon, built " __DATE__ L" " __TIME__,
                (unsigned long)(silent_ms / 1000), where);
+    // The deadline before the start: CreateProcess holds this thread while Windows checks a build it has not seen (a new
+    // local build at our path: a minute or two, aimon_web.c web_start_thread); then the guard starts her again.
+    t = CreateThread(NULL, 0, recover_deadline, NULL, 0, NULL);
+    if (t)
+        CloseHandle(t);
     n = GetModuleFileNameW(NULL, exe, APP_PATH_MAX);
     if (n > 0 && n < APP_PATH_MAX) {
         _snwprintf(cmd, APP_PATH_MAX + 63, L"\"%ls\" " RECOVER_ARG L" %lu " NOJOB_ARG, exe,
@@ -954,9 +959,6 @@ static void input_stalled(DWORD silent_ms)
             log_always(L"main: the new Aimon did not start (%lu); quitting", GetLastError());
         }
     }
-    t = CreateThread(NULL, 0, recover_deadline, NULL, 0, NULL);
-    if (t)
-        CloseHandle(t);
     app_quit();
 }
 

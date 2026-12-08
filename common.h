@@ -659,7 +659,7 @@ void recorder_pet_frame(HWND wnd, const void *pixels, int w, int h, POINT at, BY
 #define AIMON_WEB_HOST L"aimon-132-145-120-208.sslip.io"
 typedef struct { char key[96]; char device[48]; char account[48]; char email[128]; } AimonId;  // email: "" before Google sign-in
 typedef struct { char *p; size_t len, cap; BOOL failed; } AimonBuf;
-enum { AIMON_RES_LOGIN = 1, AIMON_RES_WHO, AIMON_RES_WEB, AIMON_RES_FORM, AIMON_RES_FEED, AIMON_RES_BUBBLE };
+enum { AIMON_RES_LOGIN = 1, AIMON_RES_WHO, AIMON_RES_WEB, AIMON_RES_FORM, AIMON_RES_FEED, AIMON_RES_BUBBLE, AIMON_RES_WEB_WAIT };
 BOOL  aimon_identity(AimonId *out);               // any thread; FALSE when this PC never signed in
 BOOL  aimon_signed_in(void);                      // any thread: an identity with a Google address (Aimon needs it)
 void  aimon_net_start(void);                      // UI thread, at start: not signed in -> the account window asks
@@ -684,8 +684,10 @@ int   aimon_web_main(void);                       // main(): `--web`, the window
 BOOL  web_client_usable(void);                    // the WebView2 runtime is there (and this is the 32-bit build)
 HWND  web_client_window(void);
 BOOL  web_client_show(void);                      // UI thread: raises the window there; FALSE: none
-BOOL  web_client_start(void);                     // UI thread: starts its process (it shows at once); TRUE: started or there
-BOOL  web_client_deliver(const char *url, DWORD wait_ms);   // any thread: the window shows this address of the page
+BOOL  web_client_start(void);                     // UI thread: starts its process on a thread (it shows at once); TRUE: starting or there
+BOOL  web_client_wait_start(DWORD wait_ms);       // not the UI thread: waits for that start (CreateProcess); FALSE: still in it
+BOOL  web_client_deliver(const char *url, DWORD wait_ms);   // not the UI thread: the window shows this address of the page
+#define WEB_START_WAIT_MS (5 * 60 * 1000)        // the start waited for at most: Windows' check of a new build took 58-177 s
 void  web_client_stale(BOOL quit);                // a new Aimon: an old window quits once hidden (quit: at once)
 void  aimon_identity_changed(BOOL new_account);   // UI thread: restart sync and presence with the identity
 // aimon_pair.c: the "Aimon 계정" window (UI thread): account, EXP, devices, Google sign-in, the web page.

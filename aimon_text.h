@@ -178,6 +178,7 @@ typedef enum {
     T_N_THIS_DEVICE,
     T_N_YUM,
     T_N_WEB_FAIL,
+    T_N_WEB_WAIT,
     T_N_LOGIN_OK,
     T_N_LOGIN_FAIL,
     T_N_FEED_FAIL,

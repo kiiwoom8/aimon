@@ -42,7 +42,17 @@
 // ---------------------------------------------------------------------------
 // The main process's side: is there a runtime, start, raise, hand over an address
 
-static HANDLE g_web_proc;   // the web process this Aimon started (to notice it gave up)
+static HANDLE g_web_proc;   // the web process this Aimon started (to notice it gave up); set by web_start_thread
+
+// The window's process starts on a thread of its own, never on the UI thread. Windows checks an exe it has never seen
+// inside CreateProcess, before any of its code runs (58-118 s for a new Aimon build on Kim's PC, tools/aimon_swap.py), and
+// GetModuleFileName still names Aimon.exe after a local build renamed the running file to Aimon.exe.old and put the new
+// build in its place. On the UI thread 아이몬 메뉴 then froze her for over a minute and her guard ended the run as hung
+// (2026-12-09 03:32: "the hung run's UI thread was at ntdll.dll!NtCreateUserProcess < KERNELBASE.dll!CreateProcessInternalW").
+// 1 while the thread is inside CreateProcess; g_web_exe and g_web_cmd are its own until then (one start at a time).
+static volatile LONG g_web_starting;
+static WCHAR g_web_exe[APP_PATH_MAX], g_web_cmd[APP_PATH_MAX + 64];
+#define WEB_START_SLOW_MS 3000   // a start this slow is Windows' check (a start otherwise takes about 0.1 s): logged
 
 // a one-time code's memory, zeroed (the compiler may not drop these stores)
 static void wipe(void *p, size_t n)
@@ -95,44 +105,82 @@ BOOL web_client_show(void)
     return TRUE;
 }
 
-// UI thread: starts the window's process (it shows at once; the address follows). TRUE: started or there already.
-BOOL web_client_start(void)
+static DWORD WINAPI web_start_thread(LPVOID arg)
 {
-    static WCHAR exe[APP_PATH_MAX], cmd[APP_PATH_MAX + 64];
     STARTUPINFOW si;
     PROCESS_INFORMATION pi;
-    DWORD n;
-    if (web_client_window()) return TRUE;
-    if (g_web_proc && WaitForSingleObject(g_web_proc, 0) == WAIT_TIMEOUT) return TRUE;   // still starting
-    n = GetModuleFileNameW(NULL, exe, APP_PATH_MAX);
-    if (n == 0 || n >= APP_PATH_MAX) return FALSE;
-    _snwprintf(cmd, APP_PATH_MAX + 64, L"\"%ls\" --web --lang %d", exe, text_lang());
-    cmd[APP_PATH_MAX + 63] = 0;
+    DWORD t0 = GetTickCount(), took;
+    HANDLE old;
+    (void)arg;
     ZeroMemory(&si, sizeof(si));
     si.cb = sizeof(si);
     ZeroMemory(&pi, sizeof(pi));
-    if (!CreateProcessW(exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+    if (CreateProcessW(g_web_exe, g_web_cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        took = GetTickCount() - t0;
+        AllowSetForegroundWindow(pi.dwProcessId);
+        CloseHandle(pi.hThread);
+        old = (HANDLE)InterlockedExchangePointer(&g_web_proc, pi.hProcess);
+        if (old) CloseHandle(old);
+        if (took >= WEB_START_SLOW_MS)
+            app_log(L"web: the window's process took %lu ms to start (Windows checked a build it had not seen)",
+                    (unsigned long)took);
+    } else {
         app_log(L"web: the window's process did not start (%lu)", GetLastError());
+    }
+    InterlockedExchange(&g_web_starting, 0);
+    return 0;
+}
+
+// UI thread: starts the window's process (it shows at once; the address follows) on web_start_thread, so the UI thread
+// never waits for CreateProcess. TRUE: starting, started or there already; whether it started at all shows in
+// web_client_deliver.
+BOOL web_client_start(void)
+{
+    HANDLE t;
+    DWORD n;
+    if (web_client_window() || g_web_starting) return TRUE;
+    if (g_web_proc && WaitForSingleObject(g_web_proc, 0) == WAIT_TIMEOUT) return TRUE;   // started, no window yet
+    n = GetModuleFileNameW(NULL, g_web_exe, APP_PATH_MAX);
+    if (n == 0 || n >= APP_PATH_MAX) return FALSE;
+    _snwprintf(g_web_cmd, APP_PATH_MAX + 64, L"\"%ls\" --web --lang %d", g_web_exe, text_lang());
+    g_web_cmd[APP_PATH_MAX + 63] = 0;
+    InterlockedExchange(&g_web_starting, 1);
+    t = CreateThread(NULL, 0, web_start_thread, NULL, 0, NULL);
+    if (!t) {
+        InterlockedExchange(&g_web_starting, 0);
+        app_log(L"web: the window's process could not be started (%lu)", GetLastError());
         return FALSE;
     }
-    AllowSetForegroundWindow(pi.dwProcessId);
-    CloseHandle(pi.hThread);
-    if (g_web_proc) CloseHandle(g_web_proc);
-    g_web_proc = pi.hProcess;
+    CloseHandle(t);
     return TRUE;
 }
 
-// Any thread: hands the window an address of the page (UTF-8), waiting up to wait_ms for a window still starting. FALSE: no
-// window took it (its process gave up: no runtime, a broken one).
+// Any thread but the UI thread: waits while web_start_thread is inside CreateProcess, up to wait_ms. TRUE: it is not
+// (started, failed, or no start asked for).
+BOOL web_client_wait_start(DWORD wait_ms)
+{
+    DWORD t0 = GetTickCount();
+    while (g_web_starting) {
+        if (GetTickCount() - t0 >= wait_ms) return FALSE;
+        Sleep(50);
+    }
+    return TRUE;
+}
+
+// Any thread but the UI thread: hands the window an address of the page (UTF-8), waiting up to wait_ms for a window still
+// starting (after the start itself, up to WEB_START_WAIT_MS). FALSE: no window took it (its process did not start or gave
+// up: no runtime, a broken one).
 BOOL web_client_deliver(const char *url, DWORD wait_ms)
 {
     WCHAR w[1100];
     COPYDATASTRUCT cd;
-    DWORD t0 = GetTickCount();
+    DWORD t0;
     DWORD_PTR res = 0;
     HWND h;
     BOOL ok;
     if (MultiByteToWideChar(CP_UTF8, 0, url, -1, w, 1100) <= 0) return FALSE;
+    web_client_wait_start(WEB_START_WAIT_MS);
+    t0 = GetTickCount();
     for (;;) {
         h = web_client_window();
         if (h) break;

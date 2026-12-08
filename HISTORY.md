@@ -5334,6 +5334,39 @@ failed too and showed no annotation: the JUnit XML printed before it ends mid-li
 and the workflow runs when the script changes. The next run (`535df58`, the same Android code as `f7a3b00`) passed every
 emulator test: the two failures were not the code's, and what failed them is unknown.
 
+### 아이몬 메뉴 no longer freezes her after a local build (2026-12-09)
+
+Kim: "currently aimon stuck on this pc. find the prob and fix".
+
+- **What happened.** The run since 22:16 stopped taking messages at about 03:31, and its guard ended it at 03:32:14
+  ("hung (no message taken for about 60 s), ended after 18960 s") and started her again. The guard's line: "the hung
+  run's UI thread was at ntdll.dll!NtCreateUserProcess+0xC < KERNELBASE.dll!CreateProcessInternalW+0x2723 < " and nine
+  more DLL calls, most of them stale values in CreateProcessInternalW's large frame (`ucrtbase!__stdio_common_vswprintf`
+  among them). A session had built a new Aimon.exe at 03:27 with the running file renamed to Aimon.exe.old, and
+  `GetModuleFileName` still names Aimon.exe. Two process starts of ours run on the UI thread while Aimon runs:
+  `web_client_start` (아이몬 메뉴: `_snwprintf` of the command line, then `CreateProcessW` of Aimon.exe `--web`) and
+  `input_stalled` (which logs a line first; there was none). Windows checks an exe it has not seen inside
+  `CreateProcess`: that night 177 s (`aimon_swap.py`'s probe), 163 s (an `ls` of a fresh copy), 117 s and 97 s (the web
+  start of fresh copies), all longer than the guard's minute. So 아이몬 메뉴 opened after the build froze her until the
+  guard ended her. Inferred, not read: the guard's line held no function of ours. Its ten places all went to DLL calls.
+  Not the cause: yesterday's `lstrcpynA` change in `aimon_notes.c` (`bf46f7a`), a bounded copy of a note id.
+- **The start on its own thread.** `web_client_start` hands the `CreateProcess` to `web_start_thread` and returns.
+  `web_worker` (aimon_net.c) waits for that start (up to 5 minutes, `WEB_START_WAIT_MS`) before it asks for the
+  one-time code, which lasts 2 minutes (`WEB_CODE_TTL`). After 3 s of waiting it shows a balloon that says Windows is
+  checking the new build (`T_N_WEB_WAIT`). `web_client_deliver` waits for the start too, and a start over 3 s is logged
+  with its time. `input_stalled` starts its 15 s deadline before its `CreateProcess`, so a fresh build there costs
+  15 s, not the guard's minute.
+- **The guard's line names our function.** `stuck_where` lists at most 4 DLL calls, then only our exe's ("..." where
+  DLL ones were left out), up to 12 calls.
+
+Checked: `-Werror` builds of the changed files and of Aimon.exe (MinGW.org GCC 6.3, 32 bit), swapped in;
+`mingw32-make stuck-test` (13 of 13; the child's line now shows `...` between its frames); `i18n_test.mjs`. Live, with
+the running build's file renamed and a fresh copy (one byte appended) at Aimon.exe: `vim_post web` (as the tray). The
+log said "web: the window's process took 97219 ms to start". Her main window answered 507 of 507 `WM_NULL` pings sent
+200 ms apart over those 98 s (slowest 125 ms), and the page arrived in Aimon's own window, not the Chrome fallback.
+A first run (117 s) found her UI thread in `GetMessage` during the wait. Not checked: mingw-w64 (CI), the balloon by
+eye, `input_stalled` (no stall), the new line on a real hang.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -5647,6 +5680,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 269 | This commit | 12-08 | Aimon | The app shows no menu while she cannot appear on the phone: one card (web.html `renderGate`) with the button to Android's 다른 앱 위에 표시 screen or 아이몬 켜기; `MainActivity` watches the permission and comes back by itself when it is granted; `canAsk` spares Android Go |
 | 270 | This commit | 12-08 | Aimon | `park` and `dismiss` reach the server (`AUTHED_`; park never had since 12-02); away answers name the pseudo-owner `away` with a live lease so older builds do not claim in a loop; a same-millisecond older answer and a queued dismiss no longer bring her back; `presence_test.mjs` routes every device call through `doPost` |
 | 270 | `ff86c4f` | 12-08 | Aimon | 메모 stays open on a click elsewhere: the PC's panel is no flyout (open and above ordinary windows until Esc, × or a second 메모; the focus comes back where it was), the phone's sheet ignores a tap beside it; 할 일 takes 1,000 characters as 메모장 does (server `NOTES_.TEXT`, PC `NT_TEXT`, phone `LIMIT_TODO`, web `maxlength`; the view's `text`); `notes_preview` links again | Kim: "don't let the ui disappears when i click outside of the note ui. also, remove 200 char limit of note taking" |
+| 279 | This commit | 12-09 | Aimon | 아이몬 메뉴's process starts on a thread of its own (`web_start_thread`): after a local build our exe path names a build Windows has not seen, and its check inside `CreateProcess` (97-177 s) froze the UI thread until the guard ended her; the worker waits for the start before the one-time code, a balloon after 3 s; `input_stalled`'s deadline starts first; the guard's line keeps our functions (4 DLL calls at most) | Kim: "currently aimon stuck on this pc. find the prob and fix" |
 | 278 | This commit | 12-09 | Aimon | PC 메모's text field spreads while it has the caret (`field_lines_min` / `field_lines_max`: 4 lines, 8 in 메모장, up to 45 % of the panel; a few lines again on leaving, after the button is up, wherever: `g_field_hold`, held by the capture and the button state) and scrolls: its own wheel handling (the EDIT had none without `WS_VSCROLL`; the panel hands the wheel over the field to it) and a scrollbar shown only when the text is longer (`g_field_bar`, dark theme on a dark panel); the phone's `NoteSheet` field the same (`applyFieldSize`: 45 % of the room above the keyboard, its own scrollbar thumb) | Kim: "i cannot scroll up and down from aimon note input"; "while aimon note input is focused, spread the box" |
 | 277 | This commit | 12-08 | Aimon | Android CI: failed emulator tests and the app's crash become public annotations (`tools/ci_junit_errors.py`); `NoteSheet.failed` resets the keyboard mode |
 | 276 | 9d883b5 | 12-08 | Aimon | 메모 on the phone: an edit is kept on leaving only when its text changed, waits for the list, and leaves a gone note's text as a new note; a hardware Enter adds in 할 일 |
@@ -6776,7 +6810,11 @@ last ten are all `worktree-agent-*` into `element-hints`.
   restart by kill and start left her off screen that long: restart with `tools/aimon_swap.py`. Every release and every
   local build is one. The update froze her that long at each install, enough for Windows to call her hung and close
   her on a click. Start a new exe once on a worker thread first (`--probe`), and expect the first start of a new build
-  in a live test to take a minute (the stall test looked broken for that reason).
+  in a live test to take a minute (the stall test looked broken for that reason). Our own exe counts too: after a local
+  build, `GetModuleFileName` still says Aimon.exe while the running file is Aimon.exe.old, so a start of "ourselves"
+  starts the new build. 아이몬 메뉴's `web_client_start` did that on the UI thread and the guard ended her as hung
+  (2026-12-09; the check took 117-177 s that night). Every `CreateProcess` and `ShellExecute` of an exe goes on a
+  thread of its own.
 - **Under an administrator window, nothing we inject arrives.** Ctrl+Win+F24 (the touchpad) did not reach Windows with
   an elevated Task Manager in front, and `ShowWindowAsync` on it is refused (error 5). A fix for that state can only stop
   doing things (mouse mode off, the pointer shown), not try to steer it.

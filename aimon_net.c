@@ -749,6 +749,17 @@ static DWORD WINAPI web_worker(LPVOID param)
     if (!aimon_identity(&id) || !id.email[0]) {
         snprintf(r->why, sizeof(r->why), "not signed in");
     } else {
+        // Aimon's window first: Windows may still be checking a build it has not seen (aimon_web.c web_start_thread, a
+        // minute or two), and the one-time code lasts 2 minutes (server WEB_CODE_TTL), so it is asked for once the
+        // window's process runs. A start that takes longer than a moment says why nothing shows yet.
+        if (g_web_client && !web_client_wait_start(3000)) {
+            AimonResult *wait = (AimonResult *)calloc(1, sizeof(AimonResult));
+            if (wait) {
+                wait->kind = AIMON_RES_WEB_WAIT;
+                post_result(wait);
+            }
+            web_client_wait_start(WEB_START_WAIT_MS);
+        }
         aimon_buf_str(&body, "{\"fn\":\"webCode\",\"args\":[],\"t\":");
         aimon_buf_json(&body, id.key);
         aimon_buf_str(&body, "}");
@@ -861,6 +872,9 @@ void aimon_on_done(LPARAM lp)
             text[259] = 0;
             tray_balloon(TX(T_AIMON), text);
         }
+        break;
+    case AIMON_RES_WEB_WAIT:   // web_worker: the window's process is still in Windows' check
+        tray_balloon(TX(T_AIMON), TX(T_N_WEB_WAIT));
         break;
     case AIMON_RES_LOGIN: {
         WCHAR text[300];
