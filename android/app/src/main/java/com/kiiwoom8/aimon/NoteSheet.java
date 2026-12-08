@@ -509,6 +509,7 @@ final class NoteSheet extends FrameLayout {
         if (gone && editing != null) {
             editing = null;
             editBar.setVisibility(GONE);
+            applyInputMode();   // a to-do with line breaks left Enter as a line break
             draft = "";
             chip = Notes.R_NONE;
             buildChips();
