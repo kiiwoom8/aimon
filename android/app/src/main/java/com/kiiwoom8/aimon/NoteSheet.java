@@ -72,6 +72,10 @@ final class NoteSheet extends FrameLayout {
         void pickTime(int minuteOfDay);
         /** after the closing animation; draft = what was typed for a new note and not sent */
         void closed(String draft);
+        /** 음성으로 적기: the phone's speech recognizer; what it heard comes back through heard() */
+        void listen();
+        /** a speech recognizer is on this phone (the mic button shows only then) */
+        boolean canListen();
     }
 
     private static final int OPEN_MS = 240, CLOSE_MS = 170, UNDO_MS = 5000, FLASH_MS = 1400,
@@ -296,6 +300,27 @@ final class NoteSheet extends FrameLayout {
             }
         });
         input.addView(field, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        field.setOnEditorActionListener((v, action, ev) -> {   // 할 일's Send key (applyInputMode)
+            if (action != EditorInfo.IME_ACTION_SEND) return false;
+            submit();
+            return true;
+        });
+        // 음성으로 적기 (Kim 2026-12-08: "it would be better to take note with voice either"): the system's recognizer writes
+        // what is said at the caret; the system's own microphone emoji, as the bubble's pin
+        TextView mic = text("\uD83C\uDFA4", 18, t.ink2, false);
+        mic.setGravity(Gravity.CENTER);
+        mic.setBackground(round(t.surface2, 23));
+        mic.setContentDescription(Tx.t("NT_VOICE"));
+        mic.setClickable(true);
+        mic.setOnClickListener(v -> {
+            if (busy || closing) return;
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            listener.listen();
+        });
+        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(px(46), px(46));
+        ml.leftMargin = px(8);
+        input.addView(mic, ml);
+        mic.setVisibility(listener.canListen() ? VISIBLE : GONE);
         send = new SendButton(c);
         send.setOnClickListener(v -> submit());
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(px(46), px(46));
@@ -328,7 +353,54 @@ final class NoteSheet extends FrameLayout {
         chipScroll.setVisibility(tab == 1 ? GONE : VISIBLE);
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit())});
         field.setMaxLines(tab == 1 ? 8 : 5);
+        applyInputMode();
         refreshLine();
+    }
+
+    /* 할 일: the keyboard's action key is Send and adds it, as Enter does on the PC (미나미's audit: the multi-line keyboard had
+       no way to save but the button); a to-do written with line breaks elsewhere is edited with Enter as a line break.
+       메모장: Enter breaks the line, the send button saves. The field stays several lines tall either way (setRawInputType
+       only changes what the keyboard is told). */
+    private void applyInputMode() {
+        boolean lines = tab == 1 || (editing != null && editing.text.indexOf('\n') >= 0);
+        int type = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | (lines ? InputType.TYPE_TEXT_FLAG_MULTI_LINE : 0);
+        int ime = EditorInfo.IME_FLAG_NO_FULLSCREEN | (lines ? EditorInfo.IME_ACTION_NONE : EditorInfo.IME_ACTION_SEND);
+        if (field.getInputType() == type && field.getImeOptions() == ime) return;
+        field.setRawInputType(type);
+        field.setImeOptions(ime);
+        InputMethodManager imm = getContext().getSystemService(InputMethodManager.class);
+        if (imm != null && field.hasFocus()) imm.restartInput(field);
+    }
+
+    /** what the recognizer heard (NoteActivity.listen): at the caret, a space before it when it follows a word */
+    void heard(String words) {
+        if (words == null || words.trim().isEmpty() || closing) return;
+        Editable e = field.getText();
+        int at = Math.max(0, Math.min(field.getSelectionEnd(), e.length()));
+        String w = words.trim();
+        if (at > 0 && !Character.isWhitespace(e.charAt(at - 1))) w = " " + w;
+        e.insert(at, w);   // the length filter keeps it within the list's limit
+        field.setSelection(Math.min(field.length(), at + w.length()));
+        showKeyboard();
+    }
+
+    /** the note being changed (null none) and its text now: the activity keeps them when the user leaves */
+    String editingId() { return editing == null ? null : editing.id; }
+    String editingText() { return editing == null ? null : field.getText().toString(); }
+
+    /** back to a change left unsaved when the user left (home, another app): that note in the composer with the text it had */
+    void resumeEditing(String id, String text) {
+        if (items == null || id == null || closing) return;
+        for (Notes.Item it : items) {
+            if (!it.id.equals(id)) continue;
+            if (it.k != tab) showTab(it.k);
+            startEditing(it);
+            if (text != null && editing != null) {
+                field.setText(text);
+                field.setSelection(field.length());
+            }
+            return;
+        }
     }
 
     /** the tab of 할 일 (0) or 메모장 (1); the last one is kept */
@@ -529,6 +601,7 @@ final class NoteSheet extends FrameLayout {
         field.setText(it.text);
         field.setSelection(field.length());
         editBar.setVisibility(VISIBLE);
+        applyInputMode();
         buildChips();
         refreshSend();
         refreshLine();
@@ -540,6 +613,7 @@ final class NoteSheet extends FrameLayout {
         if (editing == null) return;
         editing = null;
         editBar.setVisibility(GONE);
+        applyInputMode();
         field.setText(draft);
         field.setSelection(field.length());
         draft = "";

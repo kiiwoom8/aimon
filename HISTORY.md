@@ -5278,6 +5278,39 @@ settle one place back, 아이몬 종료 stays; a picture of a carried button), t
 answers (a throwaway class with the method's text, PASS), `tools/android_javac.sh`, a `-Werror` build. Not checked: a
 drag by hand on a PC or a phone.
 
+### 메모: what was typed stays; one key to save on every device; voice (2026-12-08)
+
+Kim: "currently note taking using aimon seems a bit not that convenient but don't know why exactly (especially using that
+function with bubble chat). why both on pc and mobile. improve the usability. my goal is to make this service public" and
+"it would be better to take note with voice either. if possible, implement this" (board `cmxe3ndl0`). 미나미's audit
+(board #4, #6) counted the actions (PC: 메모, Enter, Esc; phone: 메모, send, ×; web: 4) and found why it felt worse than
+that: typed text got lost, and the keyboard had no way to save.
+
+- **Why, and what changed.** (1) The web composer cleared its field when the server answered, whatever was in it: the next
+  note, typed while the first was in flight, was lost (reproduced by 미나미). It is cleared now only if it still holds
+  what was sent (`notes.html`). (2) The phone ended the sheet when the user left the app (home, another app) and kept only a
+  new note's draft: a change to a note in progress was lost. It is kept (`noteEdit`) and comes back in the composer
+  (`NoteSheet.resumeEditing`); 닫기 still lets it go. (The PC's panel closing on a click elsewhere was the same loss; 아윤
+  fixed it the same day, `ff86c4f`.) (3) The phone's field was multi-line, so the keyboard showed Enter and no Send: in
+  할 일 the action key is Send now (`applyInputMode`; 메모장 and a to-do with line breaks keep Enter). (4) The web 메모장
+  composer had no key to add (Enter is a line break): Ctrl+Enter, as in its 고치기 panel. (5) "Write one and go" took a
+  second key on the PC: **Ctrl+Enter** adds and closes the panel (`do_send` returns whether it went to the queue).
+  The last list is already remembered on all three (web `aimonNoteTab`, PC `g_tab_saved`, phone `noteTab`).
+- **Voice.** Phone: a 🎤 button (the system's emoji, as the bubble's pin) opens the system's speech recognizer
+  (`RecognizerIntent`, no permission of our own; the manifest's `<queries>` so Android 11+ finds it) in the app's language
+  and puts what it heard at the caret; the sheet stays while the recognizer is in front (`listening`). Web: a mic button
+  where the browser has speech recognition (Chrome, Edge), live results after what is typed, a second press stops; not in
+  the phone app (its sheet has its own) or the PC's WebView2 window (it names the API but has no service). PC panel: no
+  recognizer of our own (SAPI's desktop dictation has no Korean, WinRT's needs a packaged app) and no key injection (the
+  keyboard rules: never inject modifiers): its placeholder says **Win+H**, Windows' voice typing, which types into the field.
+
+Checked: a throwaway Playwright run of the built page with `call` stubbed (the text typed meanwhile stays and the sent one is
+cleared, in both lists; Enter alone does not add a 메모장 note, Ctrl+Enter does; the mic shows only with speech
+recognition, writes "buy milk and eggs" after "buy", stops on a second press, goes when the service is refused, not in the
+phone app), `mingw32-make notes-preview` (0 warnings; the placeholder fits), a `-Werror` build, `tools/android_javac.sh`,
+`i18n_test.mjs`, `notes_test.mjs`. Not checked: on a phone (the recognizer's screen, the Send key on Gboard / Samsung), Win+H
+by hand.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -5591,6 +5624,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 269 | This commit | 12-08 | Aimon | The app shows no menu while she cannot appear on the phone: one card (web.html `renderGate`) with the button to Android's 다른 앱 위에 표시 screen or 아이몬 켜기; `MainActivity` watches the permission and comes back by itself when it is granted; `canAsk` spares Android Go |
 | 270 | This commit | 12-08 | Aimon | `park` and `dismiss` reach the server (`AUTHED_`; park never had since 12-02); away answers name the pseudo-owner `away` with a live lease so older builds do not claim in a loop; a same-millisecond older answer and a queued dismiss no longer bring her back; `presence_test.mjs` routes every device call through `doPost` |
 | 270 | `ff86c4f` | 12-08 | Aimon | 메모 stays open on a click elsewhere: the PC's panel is no flyout (open and above ordinary windows until Esc, × or a second 메모; the focus comes back where it was), the phone's sheet ignores a tap beside it; 할 일 takes 1,000 characters as 메모장 does (server `NOTES_.TEXT`, PC `NT_TEXT`, phone `LIMIT_TODO`, web `maxlength`; the view's `text`); `notes_preview` links again | Kim: "don't let the ui disappears when i click outside of the note ui. also, remove 200 char limit of note taking" |
+| 274 | This commit | 12-08 | Aimon | 메모 usability: the web composer keeps text typed while a note is in flight; the phone keeps an unsaved edit across leaving the app and has a Send key in 할 일; Ctrl+Enter adds a web 메모장 note and, on the PC, adds and closes; voice: the phone's recognizer (🎤), the browser's speech recognition on the web, Win+H named on the PC |
 | 273 | This commit | 12-08 | Aimon | Review fixes: the phone's return from Android's overlay screen asks for notifications once in front; a greyed (restricted) overlay switch gets a step and 앱 정보 열기 on the gate; 소환 해제's pending flag resets with the hold and lapses in a minute; a dismiss with a lost answer is checked with the server before she shows again |
 | 272 | This commit | 12-08 | Aimon | The bubble's buttons move by drag, PC and phone (all but 아이몬 메뉴 and 아이몬 종료): the server's `bubbleMove` moves one button in the stored layout; the PC's `bmove_*` with Alt+arrows, the phone's long press; shown at once, the answer kept, a failure goes back |
 | 271 | This commit | 12-08 | Aimon | A note of either list takes 10,000 characters (server, PC with the offline file read to 16 MB, phone, web); the document's 200,000 bytes are the real bound (`notes.bytes`, text kept); the web page folds long to-dos and edits them in a textarea; a redraw no longer puts one note's typed text into another note's 고치기 panel (`data-nt-for`); `notes_preview` checks 10,000-character notes in the field and the file | 미나미's review: "1001자에서 다시 막힙니다" |
@@ -6867,6 +6901,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | The PC's 아이몬 메뉴 is Aimon's own WebView2 window, one at a time, hidden on close | 2026-12-07 | A Chrome / Edge `--app` window per click |
 | The web 메모 card shows 8 open notes, then 더 보기; done to-dos fold under 완료 n개; a 메모장 note shows 4 lines | 2026-12-07 | Every note at full height, done ones among them |
 | A web 메모 row has one 고치기 button; time, move, 맨 위로 and delete are in its panel | 2026-12-07 | 시간 정하기 and a delete button on every row |
+| A sent note's field is cleared only if it still holds what was sent; a phone edit left by leaving the app comes back | 2026-12-08 (미나미's audit of Kim's "note taking ... not that convenient") | The field cleared on the answer; the edit dropped |
 | The bubble's buttons (not 아이몬 메뉴 / 아이몬 종료) move by drag in the bubble on a PC and a phone, for every device | 2026-12-08 (Kim: "let users can change button position using drag, just like shortcuts except quit aimon and aimon menu") | Only the web page's 말풍선 구성 reordered them |
 | 소환 해제 leaves her nobody's and `away`: no claim of any reason takes her until a 소환 | 2026-12-08 | No way to send her off a screen except 아이몬 종료 (which stopped the app) |
 | The phone app shows one card instead of its menu while she cannot appear there (permission or pet off), and comes back by itself when the permission is granted | 2026-12-08 | The menu with an off switch; she and the summon icon silently absent |

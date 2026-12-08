@@ -403,26 +403,84 @@ function ntAdded(v, clear) {
   ntRender(v);
   ntShowAdded(v.id);
 }
+/* a sent note's field is cleared when the server has it only if it still holds what was sent: what was typed meanwhile (the
+   next note) stays (미나미's audit: it was cleared, and lost) */
 $('noteForm').addEventListener('submit', function (e) {
   e.preventDefault();
-  var text = $('noteText').value.trim();
+  var sent = $('noteText').value, sentDue = $('noteDue').value, text = sent.trim();
   if (!text || nt.adding) return;
   var due = ntMs($('noteDue').value), key = 'add:' + text + ':' + due;
   nt.adding = true; ntDraw();
   call('noteAdd', [ntReq(key), text, due], function (v) {
-    ntDone(key); ntAdded(v, function () { $('noteText').value = ''; $('noteDue').value = ''; });
+    ntDone(key); ntAdded(v, function () {
+      if ($('noteText').value !== sent) return;
+      $('noteText').value = '';
+      if ($('noteDue').value === sentDue) $('noteDue').value = '';
+    });
   }, function () { ntDone(key); nt.adding = false; ntDraw(); }, function () { nt.adding = false; ntDraw(); });
 });
 $('memoForm').addEventListener('submit', function (e) {
   e.preventDefault();
-  var text = $('memoText').value.trim();
+  var sent = $('memoText').value, text = sent.trim();
   if (!text || nt.adding) return;
   var key = 'addm:' + text;
   nt.adding = true; ntDraw();
   call('noteAdd', [ntReq(key), text, 0, '', 1], function (v) {
-    ntDone(key); ntAdded(v, function () { $('memoText').value = ''; });
+    ntDone(key); ntAdded(v, function () { if ($('memoText').value === sent) $('memoText').value = ''; });
   }, function () { ntDone(key); nt.adding = false; ntDraw(); }, function () { nt.adding = false; ntDraw(); });
 });
+/* the 메모장 composer: Enter is a line break, Ctrl+Enter (⌘+Enter) adds it, as in the 고치기 panel (미나미's audit) */
+$('memoText').addEventListener('keydown', function (e) {
+  if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.isComposing || e.keyCode === 229) return;
+  e.preventDefault();
+  var f = $('memoForm');
+  if (f.requestSubmit) f.requestSubmit(); else f.dispatchEvent(new Event('submit', { cancelable: true }));
+});
+
+/* 음성으로 적기 (Kim 2026-12-08: "it would be better to take note with voice either"): the browser's speech recognition
+   (Chrome, Edge) writes what is said into the field, live, after what is there. The button shows only where the browser has
+   it and not in the phone app (its 메모 sheet has the phone's own) or the PC's 아이몬 메뉴 window (WebView2 names the API but
+   has no service; Windows' Win+H types there, as in the PC's panel); a second press stops. A service the browser refuses
+   takes the button away. */
+var NT_SR = window.SpeechRecognition || window.webkitSpeechRecognition, ntRec = null;
+try { if (window.chrome && window.chrome.webview) NT_SR = null; } catch (e) {}
+if (NT_SR && !APP) Array.prototype.forEach.call(document.querySelectorAll('.nt-mic'), function (b) { b.hidden = false; });
+document.addEventListener('click', function (e) {
+  var b = e.target.closest && e.target.closest('.nt-mic');
+  if (b && !b.disabled) ntListen(b);
+});
+function ntListen(b) {
+  if (ntRec) { try { ntRec.stop(); } catch (x) {} return; }
+  var field = $(b.dataset.mic), rec;
+  if (!field || field.disabled) return;
+  try { rec = new NT_SR(); } catch (x) { b.hidden = true; return; }
+  rec.lang = LOC[LANG] || 'ko-KR';
+  rec.interimResults = true;
+  rec.continuous = false;
+  var base = field.value, sep = base && !/\s$/.test(base) ? ' ' : '', max = field.maxLength > 0 ? field.maxLength : 10000;
+  rec.onresult = function (ev) {
+    var s = '';
+    for (var i = 0; i < ev.results.length; i++) s += ev.results[i][0].transcript;
+    field.value = (base + sep + s.trim()).slice(0, max);
+  };
+  rec.onerror = function (ev) {
+    if (ev.error === 'not-allowed' || ev.error === 'audio-capture') say(t('마이크를 쓸 수 없어요. 브라우저의 마이크 권한을 확인해 주세요.'));
+    else if (ev.error === 'service-not-allowed') { b.hidden = true; say(t('이 브라우저에서는 음성 입력을 쓸 수 없어요.')); }
+    else if (ev.error !== 'no-speech' && ev.error !== 'aborted') say(t('음성을 알아듣지 못했어요. 다시 해 볼까요?'));
+  };
+  rec.onend = function () {
+    ntRec = null;
+    b.classList.remove('on');
+    b.setAttribute('aria-pressed', 'false');
+    field.focus();
+    try { field.setSelectionRange(field.value.length, field.value.length); } catch (x) {}
+  };
+  ntRec = rec;
+  b.classList.add('on');
+  b.setAttribute('aria-pressed', 'true');
+  try { rec.start(); } catch (x) { ntRec = null; b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); }
+}
+
 $('noteList').addEventListener('click', function (e) {
   var b = e.target.closest && e.target.closest('button');
   if (!b || b.disabled || b.classList.contains('nt-grip')) return;

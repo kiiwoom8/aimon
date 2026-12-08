@@ -20,6 +20,10 @@
         <!-- 알림 보기: NotifyActivity lists the apps with a launcher icon, for the apps whose notifications go to the PC -->
         <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
     </queries>
+    <!-- 메모's 음성으로 적기 (NoteActivity.listen): Android 11+ shows the speech recognizer only to apps that ask for it -->
+    <queries>
+        <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH"/></intent>
+    </queries>
     <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="false">
         <!-- the app is the 아이몬 web page (MainActivity, a WebView); one instance takes every entry (launcher, bubble,

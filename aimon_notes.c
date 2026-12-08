@@ -1916,7 +1916,8 @@ static void remember_sent(const char *req, BOOL edit, const WCHAR *text)
 }
 
 // The send button / Enter: the change goes into the queue and shows at once; the composer is free again.
-static void do_send(void)
+// TRUE when the change went to the queue (or an edit had nothing to change): Ctrl+Enter then closes the panel.
+static BOOL do_send(void)
 {
     WCHAR text[NT_MEMO + 2];
     char utf8[NT_MEMO * 3 + 8], req[48];
@@ -1924,8 +1925,8 @@ static void do_send(void)
     int flags = 0, n = field_text(text, NT_MEMO + 2);
     BOOL ok;
 
-    if (n <= 0) { SetFocus(g_ed_text); return; }
-    if (n > text_max()) { _snwprintf(g_problem, 200, L"%d / %d", n, text_max()); relayout(); return; }
+    if (n <= 0) { SetFocus(g_ed_text); return FALSE; }
+    if (n > text_max()) { _snwprintf(g_problem, 200, L"%d / %d", n, text_max()); relayout(); return FALSE; }
     w_to_utf8(text, utf8, sizeof(utf8));
     if (g_editing) {
         WCHAR old[NT_MEMO + 2];
@@ -1937,7 +1938,7 @@ static void do_send(void)
             due = chip_due_now();
             flags |= JF_DUE;
         }
-        if (!flags) { stop_edit(); return; }
+        if (!flags) { stop_edit(); return TRUE; }
         remember_before();
         ok = queue_job_ex(JOB_SET, g_edit_id, utf8, due, flags, req);
     } else {
@@ -1945,7 +1946,7 @@ static void do_send(void)
         remember_before();
         ok = queue_job_ex(JOB_ADD, NULL, utf8, due, g_tab ? JF_MEMO : 0, req);   // last in the list on show
     }
-    if (!ok) { set_problem(TX(T_NOTE_FAIL)); relayout(); return; }
+    if (!ok) { set_problem(TX(T_NOTE_FAIL)); relayout(); return FALSE; }
     remember_sent(req, g_editing, text);
     snprintf(g_flash_req, sizeof(g_flash_req), "%s", req);
     g_flash_edit[0] = 0;
@@ -1967,6 +1968,7 @@ static void do_send(void)
         }
     }
     relayout();
+    return TRUE;
 }
 
 // A change was refused or the retries gave up: it is off the list already (the job left the queue); the typed text comes back
@@ -2918,6 +2920,9 @@ static LRESULT CALLBACK edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         switch (msg) {
         case WM_KEYDOWN:
             if (wp == VK_RETURN && !shift && !ctrl) { g_eat_return = TRUE; do_send(); return 0; }
+            // Ctrl+Enter: saved and the panel closes, one key for "write one and go" (미나미's audit; Enter keeps it open for
+            // the next note, Shift+Enter breaks the line); its WM_CHAR (a line feed) is eaten
+            if (wp == VK_RETURN && ctrl && !shift) { g_eat_char = TRUE; if (do_send()) panel_close_now(); return 0; }
             if (wp == VK_ESCAPE) { g_eat_char = TRUE; escape(); return 0; }
             if (wp == VK_TAB && ctrl) { g_eat_char = TRUE; tab_switch(!g_tab); return 0; }
             if (ctrl && (wp == VK_PRIOR || wp == VK_NEXT)) { tab_switch(wp == VK_NEXT ? 1 : 0); return 0; }

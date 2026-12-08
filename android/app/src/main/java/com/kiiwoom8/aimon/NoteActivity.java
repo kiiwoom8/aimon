@@ -6,9 +6,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
+import android.speech.RecognizerIntent;
 import android.view.View;
 import android.view.WindowInsetsController;
 import android.widget.Toast;
+
+import java.util.ArrayList;
 
 import org.json.JSONObject;
 
@@ -20,6 +23,10 @@ import org.json.JSONObject;
    an unsent note as the next draft. */
 public final class NoteActivity extends Activity implements NoteSheet.Listener {
     private static final String DRAFT = "noteDraft";
+    // a change of a note left unsaved when the user left: "<id>\n<text>" (미나미's audit: home or another app lost it)
+    private static final String EDIT = "noteEdit";
+    private static final int VOICE = 7;
+    private boolean listening;   // the speech recognizer is in front: leaving for it does not end the sheet
 
     private NoteSheet sheet;
     private final Runnable reload = () -> { if (sheet != null) sheet.reload(); };
@@ -47,6 +54,12 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
         NoteOutbox.watch(refused);
         sheet.reload();   // the saved list with the waiting changes at once, or 불러오는 중
         sheet.open();
+        String edit = Account.cache(this).getString(EDIT, "");
+        if (!edit.isEmpty()) {   // the change left unsaved last time, in the composer again
+            Account.cache(this).edit().remove(EDIT).apply();
+            int nl = edit.indexOf('\n');
+            if (nl > 0) sheet.resumeEditing(edit.substring(0, nl), edit.substring(nl + 1));
+        }
         final Context app = getApplicationContext();
         NoteOutbox.kick(app);
         new Thread(() -> {
@@ -79,9 +92,12 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
     /* leaving it (home, another app, the screen off) ends it: the deletion waiting for its undo goes, the text is kept */
     @Override protected void onStop() {
         super.onStop();
+        if (listening) return;   // the recognizer covers it; its answer comes back here (onActivityResult)
         if (sheet != null && !isChangingConfigurations() && !ended) {
             sheet.flushDelete();
             keepDraft(sheet.draftNow());
+            String id = sheet.editingId();   // a change in progress is kept too, and comes back next time
+            Account.cache(this).edit().putString(EDIT, id == null ? "" : id + "\n" + sheet.editingText()).apply();
             ended = true;
             finish();
         }
@@ -154,7 +170,40 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
                 minuteOfDay / 60, minuteOfDay % 60, android.text.format.DateFormat.is24HourFormat(this)).show();
     }
 
+    /** 음성으로 적기: the system's recognizer (Google's on most phones; no microphone permission of our own), in the app's
+     *  language; the sheet stays while it is in front */
+    @Override public void listen() {
+        if (ended || listening) return;
+        int l = Tx.lang();
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, l == 1 ? "en-US" : l == 2 ? "ja-JP" : "ko-KR")
+                .putExtra(RecognizerIntent.EXTRA_PROMPT, Tx.t("NT_VOICE_PROMPT"));
+        try {
+            listening = true;
+            startActivityForResult(i, VOICE);
+        } catch (Exception e) {
+            listening = false;
+            Toast.makeText(this, Tx.t("NT_VOICE_NONE"), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override public boolean canListen() {
+        try { return getPackageManager().resolveActivity(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH), 0) != null; }
+        catch (Exception e) { return false; }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != VOICE) return;
+        listening = false;
+        if (result != RESULT_OK || data == null || sheet == null) return;
+        ArrayList<String> heard = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+        if (heard != null && !heard.isEmpty()) sheet.heard(heard.get(0));
+    }
+
     @Override public void closed(String draft) {
+        Account.cache(this).edit().remove(EDIT).apply();   // closed on purpose: a change not saved is let go
         keepDraft(draft);
         ended = true;
         finish();
