@@ -18,6 +18,7 @@ def one_line(text, limit=900):
 
 def main():
     folder = sys.argv[1] if len(sys.argv) > 1 else '.'
+    print()   # the step printed the JUnit XML cut at 6000 bytes, with no line end: a command counts only at a line's start
     shown = 0
     for path in sorted(glob.glob(os.path.join(folder, '**', '*.xml'), recursive=True)):
         try:
