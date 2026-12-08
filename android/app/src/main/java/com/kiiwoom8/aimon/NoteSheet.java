@@ -23,6 +23,7 @@ import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
@@ -301,9 +302,13 @@ final class NoteSheet extends FrameLayout {
         });
         input.addView(field, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         field.setOnEditorActionListener((v, action, ev) -> {   // 할 일's Send key (applyInputMode)
-            if (action != EditorInfo.IME_ACTION_SEND) return false;
-            submit();
-            return true;
+            if (action == EditorInfo.IME_ACTION_SEND) { submit(); return true; }
+            // a hardware keyboard's Enter comes as IME_NULL with its key events: in 할 일 it adds, as on the PC
+            // (Shift+Enter and 메모장 leave it to the field)
+            if (action != EditorInfo.IME_NULL || !sendKey || ev == null || ev.getKeyCode() != KeyEvent.KEYCODE_ENTER
+                    || ev.isShiftPressed()) return false;
+            if (ev.getAction() == KeyEvent.ACTION_DOWN && ev.getRepeatCount() == 0) submit();
+            return true;   // the key-up too, so it adds no line
         });
         // 음성으로 적기 (Kim 2026-12-08: "it would be better to take note with voice either"): the system's recognizer writes
         // what is said at the caret; the system's own microphone emoji, as the bubble's pin
@@ -361,8 +366,11 @@ final class NoteSheet extends FrameLayout {
        no way to save but the button); a to-do written with line breaks elsewhere is edited with Enter as a line break.
        메모장: Enter breaks the line, the send button saves. The field stays several lines tall either way (setRawInputType
        only changes what the keyboard is told). */
+    private boolean sendKey;   // Enter adds (할 일), rather than breaking the line
+
     private void applyInputMode() {
         boolean lines = tab == 1 || (editing != null && editing.text.indexOf('\n') >= 0);
+        sendKey = !lines;
         int type = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | (lines ? InputType.TYPE_TEXT_FLAG_MULTI_LINE : 0);
         int ime = EditorInfo.IME_FLAG_NO_FULLSCREEN | (lines ? EditorInfo.IME_ACTION_NONE : EditorInfo.IME_ACTION_SEND);
         if (field.getInputType() == type && field.getImeOptions() == ime) return;
@@ -384,22 +392,32 @@ final class NoteSheet extends FrameLayout {
         showKeyboard();
     }
 
-    /** the note being changed (null none) and its text now: the activity keeps them when the user leaves */
-    String editingId() { return editing == null ? null : editing.id; }
+    /** the note being changed with its text changed (null: none, or only opened): the activity keeps it when the user
+     *  leaves, with editingText() */
+    String editingId() { return editing == null || editingText().equals(editing.text) ? null : editing.id; }
     String editingText() { return editing == null ? null : field.getText().toString(); }
 
-    /** back to a change left unsaved when the user left (home, another app): that note in the composer with the text it had */
+    private String resumeId, resumeText;   // a change to bring back once the list is known (resumeEditing before setItems)
+
+    /** back to a change left unsaved when the user left (home, another app): that note in the composer with the text it had.
+     *  A note gone meanwhile leaves its text as a new note, as when it goes during an edit (failed). */
     void resumeEditing(String id, String text) {
-        if (items == null || id == null || closing) return;
+        if (id == null || text == null || closing) return;
+        if (items == null) { resumeId = id; resumeText = text; return; }
+        resumeId = resumeText = null;
         for (Notes.Item it : items) {
             if (!it.id.equals(id)) continue;
             if (it.k != tab) showTab(it.k);
             startEditing(it);
-            if (text != null && editing != null) {
+            if (editing != null) {
                 field.setText(text);
                 field.setSelection(field.length());
             }
             return;
+        }
+        if (editing == null && field.length() == 0) {
+            field.setText(text);
+            field.setSelection(field.length());
         }
     }
 
@@ -441,6 +459,7 @@ final class NoteSheet extends FrameLayout {
         items = list;
         loadFailed = false;
         render();
+        if (resumeId != null) resumeEditing(resumeId, resumeText);
     }
 
     /** the first read failed and nothing was known before: say so (a new note can still be written) */

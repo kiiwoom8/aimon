@@ -5291,10 +5291,12 @@ that: typed text got lost, and the keyboard had no way to save.
 - **Why, and what changed.** (1) The web composer cleared its field when the server answered, whatever was in it: the next
   note, typed while the first was in flight, was lost (reproduced by 미나미). It is cleared now only if it still holds
   what was sent (`notes.html`). (2) The phone ended the sheet when the user left the app (home, another app) and kept only a
-  new note's draft: a change to a note in progress was lost. It is kept (`noteEdit`) and comes back in the composer
-  (`NoteSheet.resumeEditing`); 닫기 still lets it go. (The PC's panel closing on a click elsewhere was the same loss; 아윤
+  new note's draft: a change to a note in progress was lost. It is kept (`noteEdit`, only when its text changed) and comes
+  back in the composer (`NoteSheet.resumeEditing`, held until the list is known; a note gone meanwhile leaves its text as a
+  new note); 닫기 still lets it go. (The PC's panel closing on a click elsewhere was the same loss; 아윤
   fixed it the same day, `ff86c4f`.) (3) The phone's field was multi-line, so the keyboard showed Enter and no Send: in
-  할 일 the action key is Send now (`applyInputMode`; 메모장 and a to-do with line breaks keep Enter). (4) The web 메모장
+  할 일 the action key is Send now, and a hardware keyboard's Enter adds too (`applyInputMode`; 메모장 and a to-do with
+  line breaks keep Enter). (4) The web 메모장
   composer had no key to add (Enter is a line break): Ctrl+Enter, as in its 고치기 panel. (5) "Write one and go" took a
   second key on the PC: **Ctrl+Enter** adds and closes the panel (`do_send` returns whether it went to the queue).
   The last list is already remembered on all three (web `aimonNoteTab`, PC `g_tab_saved`, phone `noteTab`).
@@ -5634,7 +5636,8 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 269 | This commit | 12-08 | Aimon | The app shows no menu while she cannot appear on the phone: one card (web.html `renderGate`) with the button to Android's 다른 앱 위에 표시 screen or 아이몬 켜기; `MainActivity` watches the permission and comes back by itself when it is granted; `canAsk` spares Android Go |
 | 270 | This commit | 12-08 | Aimon | `park` and `dismiss` reach the server (`AUTHED_`; park never had since 12-02); away answers name the pseudo-owner `away` with a live lease so older builds do not claim in a loop; a same-millisecond older answer and a queued dismiss no longer bring her back; `presence_test.mjs` routes every device call through `doPost` |
 | 270 | `ff86c4f` | 12-08 | Aimon | 메모 stays open on a click elsewhere: the PC's panel is no flyout (open and above ordinary windows until Esc, × or a second 메모; the focus comes back where it was), the phone's sheet ignores a tap beside it; 할 일 takes 1,000 characters as 메모장 does (server `NOTES_.TEXT`, PC `NT_TEXT`, phone `LIMIT_TODO`, web `maxlength`; the view's `text`); `notes_preview` links again | Kim: "don't let the ui disappears when i click outside of the note ui. also, remove 200 char limit of note taking" |
-| 275 | This commit | 12-08 | Aimon | CI fix: `NoteSheetTest`'s listener gets `listen` / `canListen` and checks the mic, the Send key, `heard` and `resumeEditing`; `tools/android_javac.sh` compiles the emulator tests too |
+| 276 | This commit | 12-08 | Aimon | 메모 on the phone: an edit is kept on leaving only when its text changed, waits for the list, and leaves a gone note's text as a new note; a hardware Enter adds in 할 일 |
+| 275 | bb5f79a | 12-08 | Aimon | CI fix: `NoteSheetTest`'s listener gets `listen` / `canListen` and checks the mic, the Send key, `heard` and `resumeEditing`; `tools/android_javac.sh` compiles the emulator tests too |
 | 274 | 98a2b8b | 12-08 | Aimon | 메모 usability: the web composer keeps text typed while a note is in flight; the phone keeps an unsaved edit across leaving the app and has a Send key in 할 일; Ctrl+Enter adds a web 메모장 note and, on the PC, adds and closes; voice: the phone's recognizer (🎤), the browser's speech recognition on the web, Win+H named on the PC |
 | 273 | This commit | 12-08 | Aimon | Review fixes: the phone's return from Android's overlay screen asks for notifications once in front; a greyed (restricted) overlay switch gets a step and 앱 정보 열기 on the gate; 소환 해제's pending flag resets with the hold and lapses in a minute; a dismiss with a lost answer is checked with the server before she shows again |
 | 272 | This commit | 12-08 | Aimon | The bubble's buttons move by drag, PC and phone (all but 아이몬 메뉴 and 아이몬 종료): the server's `bubbleMove` moves one button in the stored layout; the PC's `bmove_*` with Alt+arrows, the phone's long press; shown at once, the answer kept, a failure goes back |

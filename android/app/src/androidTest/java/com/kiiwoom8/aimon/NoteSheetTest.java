@@ -126,8 +126,11 @@ public class NoteSheetTest {
             layout(s, w, h);
             assertTrue(shows(s, Tx.t("NT_LOAD_FAIL")));
 
+            s.resumeEditing("n00000001", "지난 일 고침");   // before the list is known: kept for setItems
             s.setItems(new ArrayList<>());
             layout(s, w, h);
+            assertEquals("a note not in the list leaves its text as a new note", "지난 일 고침", field(s).getText().toString());
+            field(s).setText("");
             assertTrue("empty", shows(s, Tx.t("NT_EMPTY")));
 
             List<Notes.Item> l = new ArrayList<>();
@@ -157,7 +160,9 @@ public class NoteSheetTest {
             s.startEditing(l.get(1));
             layout(s, w, h);
             assertTrue("editing", shows(s, Tx.t("NT_EDITING")));
+            assertNull("an edit only opened is not kept", s.editingId());
             s.heard(" 내일까지 ");
+            assertEquals("a changed edit is kept", "n00000002", s.editingId());
             assertEquals("what was heard follows the text at the caret", "곧 할 일 내일까지", field(s).getText().toString());
             s.picked(23 * 60 + 59);
             layout(s, w, h);
@@ -177,7 +182,7 @@ public class NoteSheetTest {
             assertEquals("n00000001", s.editingId());
             s.back();
             s.resumeEditing("nope", "x");
-            assertFalse("a note no longer there resumes nothing", shows(s, Tx.t("NT_EDITING")));
+            assertFalse("a note no longer there resumes no edit", shows(s, Tx.t("NT_EDITING")));
 
             s.showTab(1);
             assertNotEquals("메모장: Enter is a line break", EditorInfo.IME_ACTION_SEND, action(field(s)));
