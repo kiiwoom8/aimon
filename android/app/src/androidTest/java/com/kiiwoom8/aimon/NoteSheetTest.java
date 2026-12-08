@@ -3,6 +3,7 @@ package com.kiiwoom8.aimon;
 import android.content.Context;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.TextView;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -78,6 +79,17 @@ public class NoteSheetTest {
         return n;
     }
 
+    private static EditText field(View v) {
+        if (v instanceof EditText) return (EditText) v;
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) {
+            EditText e = field(((ViewGroup) v).getChildAt(i));
+            if (e != null) return e;
+        }
+        return null;
+    }
+
+    private static int action(EditText e) { return e.getImeOptions() & EditorInfo.IME_MASK_ACTION; }
+
     private static boolean shows(View v, String text) {
         if (v.getVisibility() != View.VISIBLE) return false;
         if (v instanceof TextView && !(v instanceof EditText) && text.equals(((TextView) v).getText().toString())) return true;
@@ -103,6 +115,8 @@ public class NoteSheetTest {
                 @Override public void moveTo(Notes.Item item, int kind) { calls.add("moveTo " + item.id + " " + kind); }
                 @Override public void pickTime(int minuteOfDay) { calls.add("pick"); }
                 @Override public void closed(String draft) { calls.add("closed " + draft); }
+                @Override public void listen() { calls.add("listen"); }
+                @Override public boolean canListen() { return true; }
             });
             s.showTab(0);
             int w = 1080, h = 2200;
@@ -131,6 +145,8 @@ public class NoteSheetTest {
             assertTrue(shows(s, Tx.t("NT_LEFT", 43)));
             assertTrue("the done notes have their heading", shows(s, Tx.t("N_DONE")));
             assertEquals("one field", 1, count(s, EditText.class));
+            assertTrue("the mic shows when a recognizer answers", shows(s, "\uD83C\uDFA4"));
+            assertEquals("할 일: the keyboard's action key is Send", EditorInfo.IME_ACTION_SEND, action(field(s)));
             View sheet = s.getChildAt(0);
             assertTrue("a long list scrolls inside the screen", sheet.getHeight() <= h && sheet.getHeight() > h / 2);
 
@@ -141,6 +157,8 @@ public class NoteSheetTest {
             s.startEditing(l.get(1));
             layout(s, w, h);
             assertTrue("editing", shows(s, Tx.t("NT_EDITING")));
+            s.heard(" 내일까지 ");
+            assertEquals("what was heard follows the text at the caret", "곧 할 일 내일까지", field(s).getText().toString());
             s.picked(23 * 60 + 59);
             layout(s, w, h);
             s.failed(Tx.t("NT_GONE"), true);
@@ -151,6 +169,19 @@ public class NoteSheetTest {
             s.startEditing(l.get(0));
             s.back();   // leaves the edit, not the sheet
             assertFalse(shows(s, Tx.t("NT_EDITING")));
+
+            // an edit left by leaving the app comes back with its text (NoteActivity's noteEdit)
+            s.resumeEditing("n00000001", "지난 일 고침");
+            assertTrue("the edit is back", shows(s, Tx.t("NT_EDITING")));
+            assertEquals("지난 일 고침", field(s).getText().toString());
+            assertEquals("n00000001", s.editingId());
+            s.back();
+            s.resumeEditing("nope", "x");
+            assertFalse("a note no longer there resumes nothing", shows(s, Tx.t("NT_EDITING")));
+
+            s.showTab(1);
+            assertNotEquals("메모장: Enter is a line break", EditorInfo.IME_ACTION_SEND, action(field(s)));
+            s.showTab(0);
             for (String call : calls) assertFalse(calls.toString(), call.startsWith("closed"));
 
             s.close();

@@ -2,7 +2,9 @@
 # Compile-check the phone's Java on a PC without the Android SDK (HISTORY section 4 rows 173 and 259: javac errors that
 # only CI could see). Downloads once into %LOCALAPPDATA%/aimon-javac: a JDK 17 (Adoptium), android.jar of API 34 and
 # androidx.core's classes; then runs javac over android/app/src/main/java with stub R and BuildConfig classes made from
-# the names the sources use. It checks names and types only: no resources, no manifest, no tests (CI does those).
+# the names the sources use, then over the emulator tests (android/app/src/androidTest, against junit and androidx.test:
+# 2026-12-08, a NoteSheet.Listener method the test's stub lacked failed only on CI). It checks names and types only: no
+# resources, no manifest, and it runs no test (CI does those).
 #   bash tools/android_javac.sh          -> "javac: PASS" or the compiler's errors
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -26,6 +28,19 @@ if [ ! -f core.jar ]; then
   curl -fsSL -o core.aar "https://dl.google.com/dl/android/maven2/androidx/core/core/1.13.1/core-1.13.1.aar"
   unzip -q -o -j core.aar classes.jar -d . && mv classes.jar core.jar && rm core.aar
 fi
+# the emulator tests' libraries (android/app/build.gradle.kts androidTestImplementation, and junit under them)
+aar() {   # aar <name> <maven path>: its classes.jar as <name>.jar
+  if [ ! -f "$1.jar" ]; then
+    echo "downloading $2..."
+    curl -fsSL -o "$1.aar" "https://dl.google.com/dl/android/maven2/$2"
+    unzip -q -o -j "$1.aar" classes.jar -d . && mv classes.jar "$1.jar" && rm "$1.aar"
+  fi
+}
+aar test-ext androidx/test/ext/junit/1.2.1/junit-1.2.1.aar
+aar test-monitor androidx/test/monitor/1.7.2/monitor-1.7.2.aar
+aar uiautomator androidx/test/uiautomator/uiautomator/2.3.0/uiautomator-2.3.0.aar
+[ -f junit.jar ] || { echo "downloading junit 4.13.2..."; curl -fsSL -o junit.jar "https://repo1.maven.org/maven2/junit/junit/4.13.2/junit-4.13.2.jar"; }
+[ -f hamcrest.jar ] || curl -fsSL -o hamcrest.jar "https://repo1.maven.org/maven2/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar"
 SRC="$ROOT/android/app/src/main/java"
 rm -rf stub out && mkdir -p stub/com/kiiwoom8/aimon out
 {
@@ -38,10 +53,18 @@ rm -rf stub out && mkdir -p stub/com/kiiwoom8/aimon out
 } > stub/com/kiiwoom8/aimon/R.java
 echo "package com.kiiwoom8.aimon; public final class BuildConfig { public static final boolean SELF_UPDATE = Boolean.parseBoolean(\"true\"); public static final boolean DEBUG = false; }" > stub/com/kiiwoom8/aimon/BuildConfig.java
 find "$SRC" stub -name "*.java" > sources.txt
-if jdk/bin/javac -nowarn -proc:none -encoding UTF-8 --release 17 -Xlint:-options -cp "android.jar;core.jar" -d out @sources.txt 2> javac.log; then
-  echo "javac: PASS ($(grep -c . sources.txt) files)"
-else
+if ! jdk/bin/javac -nowarn -proc:none -encoding UTF-8 --release 17 -Xlint:-options -cp "android.jar;core.jar" -d out @sources.txt 2> javac.log; then
   grep -v "^Note:" javac.log | sed "s#$(cygpath -m "$SRC" 2>/dev/null || echo "$SRC")/##g"
   echo "javac: FAIL"
   exit 1
 fi
+TEST="$ROOT/android/app/src/androidTest/java"
+rm -rf out-test && mkdir out-test
+find "$TEST" "$ROOT/android/app/src/debug/java" -name "*.java" > tests.txt   # the tests run on the debug build
+if ! jdk/bin/javac -nowarn -proc:none -encoding UTF-8 --release 17 -Xlint:-options \
+    -cp "out;android.jar;core.jar;junit.jar;hamcrest.jar;test-ext.jar;test-monitor.jar;uiautomator.jar" -d out-test @tests.txt 2> javac.log; then
+  grep -v "^Note:" javac.log | sed "s#$(cygpath -m "$TEST" 2>/dev/null || echo "$TEST")/##g"
+  echo "javac: FAIL (the emulator tests)"
+  exit 1
+fi
+echo "javac: PASS ($(grep -c . sources.txt) files, $(grep -c . tests.txt) tests)"
