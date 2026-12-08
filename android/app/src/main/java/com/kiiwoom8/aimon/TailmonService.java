@@ -500,6 +500,7 @@ public class TailmonService extends Service {
                     me = id.device;
                     problem = "";
                     if ("put".equals(fn)) return;
+                    if ("dismiss".equals(fn)) dismissing = false;
                     apply(v, sent, !"presence".equals(fn));
                 });
             } catch (Exception e) {
@@ -509,7 +510,7 @@ public class TailmonService extends Service {
                     if ("renew".equals(fn) || "park".equals(fn) || "send".equals(fn) || "dismiss".equals(fn))
                         keepShown(args.optLong(args.length() - 1));   // the last argument is the lit time
                     if ("summon".equals(fn)) { failSummon(summonReason(e)); relayCancel(); }
-                    if ("dismiss".equals(fn)) dismissFailed();
+                    if ("dismiss".equals(fn)) { dismissing = false; dismissFailed(); }
                     refreshNotification();
                 });
             }
@@ -614,9 +615,12 @@ public class TailmonService extends Service {
      *  nobody's and away (`dismiss`): no device takes her by itself, not this phone when its screen turns on, not a PC
      *  on its next key. Every device shows its summon icon; a 소환 on any of them brings her there. Until the answer
      *  she is hidden as for a relay summon (holdUntil), so a renew in flight does not pop her back in. */
+    private boolean dismissing;   // a 소환 해제 is on its way: no arrival until its answer or failure
+
     private void dismissHere() {
         if (!present || parkedHere || doc == null || !me.equals(str(doc, "owner"))) return;
         call("dismiss", new JSONArray().put(brain.state()).put(takeShown()));
+        dismissing = true;
         holdUntil = android.os.SystemClock.elapsedRealtime() + HOLD_MS;
         holdTo = "(dismiss)";   // no relay `cancel` is about this hold
         holdRe = "(dismiss)";
@@ -959,6 +963,7 @@ public class TailmonService extends Service {
     private long docSeq() { return doc == null ? 0 : doc.optLong("seq"); }
 
     private boolean holdActive() {
+        if (dismissing) return true;   // the hold's time can run out while the dismiss still waits (미나미's review)
         if (holdUntil == 0) return false;
         if (android.os.SystemClock.elapsedRealtime() >= holdUntil) { holdUntil = 0; return false; }
         return true;
@@ -1137,7 +1142,8 @@ public class TailmonService extends Service {
         // the server's clock: comparing leases dropped every park (its lease is now, earlier than the renew's), so a
         // PC that parked her stayed live here and the screen-on `wake` never came.
         long dnow = d.optLong("now", 0);
-        if (dnow > 0 && dnow < docNow) return;
+        // ... and one of the same millisecond with a lower seq (a renew answered in the dismiss's millisecond came back after it)
+        if (dnow > 0 && (dnow < docNow || (dnow == docNow && doc != null && d.optLong("seq") < doc.optLong("seq")))) return;
         // shown on a relay word ahead of the server: a long-poll or presence answer that is not newer than the presence
         // she was shown on and still names the holder is older than the summon, not a refusal
         if (prov && android.os.SystemClock.elapsedRealtime() >= pendingUntil) prov = false;

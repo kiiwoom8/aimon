@@ -230,7 +230,10 @@ even `summon`), and `renew`, `park`, `send` and `parcelReady` change nothing, so
 before `away` included; every device shows its summon icon. `summon` (a device's icon or tray, the web page's 내 기기)
 ends it (`handTo_` deletes `away`) and she is the summoner's at once, `clear`. Only the holder may dismiss (another
 device's call answers unchanged). The web `status` carries `presence.away`. The holder sends no relay `gone`: a device
-in use would take her on it. `tools/presence_test.mjs` checks it.
+in use would take her on it. Stored with `owner` null, the document is answered to devices with the pseudo-owner `away`
+(never a device id), a live lease and `clear` false (`presenceOut_`): a build from before `away` reads that as "on
+another device" instead of free, where its claims, each refused at once, looped. `tools/presence_test.mjs` checks it,
+and that every call the PC and the phone send gets through `doPost` (`AUTHED_`: `park` was missing until 2026-12-08).
 
 Never on two screens (Kim 2026-11-30: "never let aimon appear both on pc and mobile"). Each change of owner records
 `from`: the device that may still show her (the old owner if it was clear and claimed or renewed within the last

@@ -22,6 +22,7 @@ const env = vm.createContext({
   Date: FakeDate,
   PropertiesService: { getScriptProperties: () => props },
   LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
+  ContentService: { MimeType: { JSON: 'json' }, createTextOutput: s => ({ setMimeType() { return this; }, getContent: () => s }) },
   CacheService: { getScriptCache: () => ({
     get: k => cache.get(k) ?? null, put: (k, v) => cache.set(k, v), remove: k => cache.delete(k),
     getAll: keys => Object.fromEntries(keys.filter(k => cache.has(k)).map(k => [k, cache.get(k)])),
@@ -101,19 +102,23 @@ assert.equal(d.owner, 'android:1', 'a device that does not hold her sent her awa
 assert.notEqual(d.away, true);
 const expBefore = d.exp;
 d = api(phone, 'dismiss', '{"x":9}', 60_000);
-assert.equal(d.owner, null); assert.equal(d.away, true); assert.equal(d.clear, false); assert.equal(d.parked, false);
+// the answer names the pseudo-owner `away` with a live lease (a build from before `away` must not read her as free)
+assert.equal(d.owner, 'away'); assert.equal(d.away, true); assert.equal(d.clear, false); assert.equal(d.parked, false);
+assert.ok(d.lease > d.now, 'an away answer looks free to an old build');
+assert.equal(env.presence_(account).owner, null, 'the stored document names an owner');
 assert.deepEqual(d.state, { x: 9 }, 'the state she left in was not kept');
 assert.ok(d.exp >= expBefore, 'the lit time of the dismiss was lost');
 const awaySeq = d.seq;
 for (const [dev, reason] of [[pc, 'input'], [pc, 'first'], [pc, 'wake'], [pc, 'lease'], [pc, 'unlock'], [pc, 'summon'],
   [phone, 'input'], [phone, 'unlock'], [phone, 'wake'], [phone, 'first']]) {
   d = api(dev, 'claim', reason, '{"x":1}');
-  assert.equal(d.owner, null, 'a ' + reason + ' claim took her out of 소환 해제');
+  assert.equal(d.owner, 'away', 'a ' + reason + ' claim took her out of 소환 해제');
   assert.equal(d.away, true); assert.equal(d.seq, awaySeq); assert.deepEqual(d.state, { x: 9 });
 }
-assert.equal(api(phone, 'renew', awaySeq, '', 0).owner, null, 'a renew took her back');
+assert.equal(api(phone, 'renew', awaySeq, '', 0).owner, 'away', 'a renew took her back');
 assert.equal(api(phone, 'park', '', 0).away, true);
-assert.equal(api(phone, 'send', 'pc', '', 0).owner, null, 'a send moved her while away');
+assert.equal(api(phone, 'send', 'pc', '', 0).owner, 'away', 'a send moved her while away');
+assert.ok(api(pc, 'presence').lease > clock, 'the long poll shows an old build a free Aimon');
 assert.equal(api(phone, 'dismiss', '', 0).seq, awaySeq, 'a second dismiss changed the document');
 tick(6 * 3600_000);
 assert.equal(api(pc, 'claim', 'input', '').away, true, 'she came back by herself hours later');
@@ -132,6 +137,23 @@ tick(2_000); api(phone, 'renew', d.seq, '', 2_000);
 d = api(pc, 'claim', 'input', '');
 assert.equal(d.owner, 'pc:1'); assert.equal(d.from, 'android:1'); assert.equal(d.clear, false);
 console.log('PASS  소환 해제: only the holder dismisses, no claim brings her back, a 소환 does at once');
+
+// The way the apps reach these: doPost, which refuses a function AUTHED_ does not list before it runs. Every presence name the
+// PC (tailmon_presence.c build_body) and the phone (TailmonService call / Account.request) send must get past it: `park` and
+// `dismiss` did not (2026-12-08), and the tests above call API_ directly, so nothing saw it.
+{
+  const src = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+  const pcNames = [...src('tailmon_presence.c').matchAll(/case TP_CMD_\w+:\s*buf_str\(b, "(\w+)"\)/g)].map(m => m[1]);
+  const phoneSrc = src('android/app/src/main/java/com/kiiwoom8/aimon/TailmonService.java');
+  const phoneNames = [...phoneSrc.matchAll(/\bcall\("(\w+)"/g), ...phoneSrc.matchAll(/Account\.request\([^,]+,[^,]+,\s*"(\w+)"/g)].map(m => m[1]);
+  assert.ok(pcNames.includes('park') && pcNames.includes('dismiss') && pcNames.includes('claim'), 'the PC names were not found: ' + pcNames);
+  assert.ok(phoneNames.includes('park') && phoneNames.includes('dismiss'), 'the phone names were not found: ' + phoneNames);
+  for (const fn of new Set([...pcNames, ...phoneNames])) {
+    const out = JSON.parse(env.doPost({ postData: { contents: JSON.stringify({ fn, args: [] }) } }).getContent());
+    assert.ok(!/^not_found: no function/.test(out.error || ''), 'doPost refuses ' + fn + ', which a device sends: ' + out.error);
+  }
+}
+console.log('PASS  doPost: every presence call the PC and the phone send is routed (park, dismiss)');
 
 // The relay channel (docs/SERVER.md "Relay"): one random secret per account, made on first use, the same on every
 // device (`whoami`) and on the web page's `status`, with the presence seq the page puts in its relay summon.

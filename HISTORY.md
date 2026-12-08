@@ -5141,6 +5141,15 @@ placed, hidden and lettered as the others; a build from before it skips the word
 - `tools/notice_preview.c` gets the `app_quit_begin` stub `tray.o` has needed since the quit deadline moved (it no longer
   linked) and the new notice's name.
 
+**미나미's review (board `cmxe3ndl0` #10-#11), fixed in the next commit.** The apps could not use it: `doPost` refuses a
+function `AUTHED_` does not list, and neither `dismiss` nor `park` was (park never was: no park reached the server since
+2026-12-02; both are listed now, and `presence_test.mjs` sends every name the PC and the phone call through `doPost`). A
+build from before `away` read the away document (no owner) as free and claimed her in a loop, each refusal answered at
+once: answers now name the pseudo-owner `away` with a live lease (`presenceOut_`), which every build reads as "on another
+device" (the stored document keeps owner null). An answer of the dismiss's own millisecond with a lower seq is old news
+now (PC `apply_doc`, phone `apply`), and while the dismiss is queued or on its way nothing shows her (`g_dismissing`,
+`dismissing`), not only for the hold's 15 s.
+
 Checked: `tools/presence_test.mjs` (the holder only, ten claims of five reasons from both devices refused, renew, park,
 send and a second dismiss change nothing, six hours later still away, `status_` says so, a 소환 from either device ends it
 with the state kept, an ordinary hand-over afterwards), `pet_settings_test.mjs` (135), every release Node test,
@@ -5516,6 +5525,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 267 | This commit | 12-08 | Aimon | `aimon_notes.c` copies note ids with `lstrcpynA`, not `snprintf("%s")`: mingw-w64's GCC reported format truncation (-Werror) and the Build check failed on both architectures | Found by the Build check run for the hung-run line (branch `ci-stuck-check`) |
 | 268 | This commit | 12-08 | Aimon | 소환 해제 in the bubble, PC and phone: the server's `dismiss` leaves her nobody's with `away`, every claim refused until a 소환; every device shows its summon icon; web 말풍선 구성 item and 내 기기 line; `tools/android_javac.sh` compiles the phone's Java on a PC |
 | 269 | This commit | 12-08 | Aimon | The app shows no menu while she cannot appear on the phone: one card (web.html `renderGate`) with the button to Android's 다른 앱 위에 표시 screen or 아이몬 켜기; `MainActivity` watches the permission and comes back by itself when it is granted; `canAsk` spares Android Go |
+| 270 | This commit | 12-08 | Aimon | `park` and `dismiss` reach the server (`AUTHED_`; park never had since 12-02); away answers name the pseudo-owner `away` with a live lease so older builds do not claim in a loop; a same-millisecond older answer and a queued dismiss no longer bring her back; `presence_test.mjs` routes every device call through `doPost` |
 | 270 | This commit | 12-08 | Aimon | 메모 stays open on a click elsewhere: the PC's panel is no flyout (open and above ordinary windows until Esc, × or a second 메모; the focus comes back where it was), the phone's sheet ignores a tap beside it; 할 일 takes 1,000 characters as 메모장 does (server `NOTES_.TEXT`, PC `NT_TEXT`, phone `LIMIT_TODO`, web `maxlength`; the view's `text`); `notes_preview` links again | Kim: "don't let the ui disappears when i click outside of the note ui. also, remove 200 char limit of note taking" |
 
 ## 5. Lessons learned: rules not to break
@@ -6512,6 +6522,14 @@ last ten are all `worktree-agent-*` into `element-hints`.
 - **Retire a device call with an empty answer** (2026-12-04): a removed feature's calls keep coming from every PC and
   phone that has not updated; keep each in `API_` answering "nothing to show" (Code.js, "removed features") rather than
   removing it, and leave the data of the feature in place unless the owner says to delete it.
+- **A device call is listed in `AUTHED_`, and tested through `doPost`** (2026-12-08): `doPost` refuses a function the list
+  does not name (`not_found`) before it runs. `park` (2026-12-02) was never listed, so for six days no park reached the
+  server (the docs and the tests said it worked: the tests called `API_` directly), and `dismiss` came the same way;
+  미나미's review found both by sending them through `doPost`. `tools/presence_test.mjs` now sends every name the PC and
+  the phone call through it.
+- **An answer old builds can misread is shaped for them** (2026-12-08): a new state (`away`) stored as "no owner" reads as
+  free to every build from before it, and their claims, each refused at once, loop. `presenceOut_` names a pseudo-owner
+  with a live lease for them; new builds read the flag first.
 - **Search for the old address before moving a server** (2026-12-04): new clients built in parallel with the move copied
   the old constant (the extension and the Mac app kept the Apps Script address, and a test pinned it). Before a cutover,
   search every client source for the old address; `tools/api_cutover.py` now does it and refuses.

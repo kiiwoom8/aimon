@@ -95,8 +95,11 @@ var PUBLIC_ = { hello: 1, loginStart: 1, loginDone: 1, loginPoll: 1, grant: 1, p
                 backupDump: 1, backupRestore: 1, opsStatus: 1, socialSync: 1,   // signed with BACKUP_SECRET (Ops.js): the VM's backups
                 propsDump: 1, propsLoad: 1, moved: 1 };   // and the move to the VM (Ops.js "the move"): freeze, full dump, load
 var MOVED_OK_ = { backupDump: 1, backupRestore: 1, opsStatus: 1, propsDump: 1, propsLoad: 1, moved: 1 };   // the only calls a moved server still answers
+// Every API_ function a device calls must be listed here, or doPost refuses it (`not_found`) before it runs: `park`
+// (2026-12-02) never was until 2026-12-08, so no park reached the server, and `dismiss` came without it (미나미's review);
+// tools/presence_test.mjs now checks every name the PC and the phone send.
 var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim: 1, send: 1, renew: 1, presence: 1,
-                release: 1, summon: 1, webCode: 1, shop: 1, buy: 1, allocate: 1,
+                release: 1, summon: 1, park: 1, dismiss: 1, webCode: 1, shop: 1, buy: 1, allocate: 1,
                 aimons: 1, select: 1, name: 1, adminSet: 1, adminAdd: 1, report: 1, feed: 1, battle: 1,
                 tourDone: 1, achvSeen: 1, achvPending: 1,
                 socialInbox: 1, socialWave: 1, socialAck: 1,
@@ -370,6 +373,12 @@ function presenceOut_(doc, now) {
   var o = JSON.parse(JSON.stringify(doc));
   o.now = now;
   o.clear = !!o.owner && clear_(o, now);
+  // 소환 해제 (`away`, API_.dismiss): stored with no owner. A build from before `away` reads a document with no owner (or a
+  // lapsed or parked one) as free and claims her, and every refused claim answers at once, so it claimed in a loop while
+  // in use (미나미's review). The answers name the pseudo-owner `away`, never a device id, with a live lease: every build
+  // reads that as "on another device", shows its summon icon and claims nothing by itself; a build that knows `away`
+  // reads the flag first. The stored document and the web status keep owner null.
+  if (o.away) { o.owner = 'away'; o.kind = null; o.name = ''; o.lease = now + A.LEASE; o.parked = false; o.clear = false; }
   return o;
 }
 

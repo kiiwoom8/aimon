@@ -200,6 +200,7 @@ static BOOL       g_prov;                  // shown on a relay `gone` ahead of t
 static long long  g_prov_base;             // the presence seq she was shown on: a long-poll doc that is not newer is stale
 static char       g_prov_from[TP_OWNER_MAX]; // the device whose `gone` showed her
 static DWORD      g_hold_until;            // hidden for a relay `summon` until this tick (0 = none): no arrival from a renew meanwhile
+static BOOL       g_dismissing;            // a 소환 해제 is queued or on its way: no arrival until its answer (or failure)
 static char       g_hold_to[TP_OWNER_MAX]; // ... for this device
 static char       g_seen[TP_RELAY_SEEN][TP_OWNER_MAX + 41]; // relay messages already accepted (sender/nonce), a ring
 static int        g_seen_n;
@@ -1870,6 +1871,7 @@ BOOL tailmon_relay_app(const char *to, const char *fields)
 // Hidden for a relay `summon` and waiting for this server to move her: no arrival from a renew until TP_HOLD_MS is over.
 static BOOL hold_active(void)
 {
+    if (g_dismissing) return TRUE;   // the hold's 15 s can run out while the dismiss still waits in the queue (미나미's review)
     if (!g_hold_until) return FALSE;
     if ((long)(GetTickCount() - g_hold_until) >= 0) { g_hold_until = 0; return FALSE; }
     return TRUE;
@@ -1995,8 +1997,9 @@ static void apply_doc(TpResult *r, const char *where)
     BOOL free_doc = !r->away && (!r->has_owner || r->parked || r->lease <= r->nowms);
     BOOL pending = (long)(GetTickCount() - g_pending_until) < 0;
 
-    // an answer the server wrote before the last applied one (a long poll and a claim crossing) is old news
-    if (r->nowms > 0 && r->nowms < g_doc_now) return;
+    // an answer the server wrote before the last applied one (a long poll and a claim crossing) is old news, and so is one
+    // of the same millisecond with a lower seq (a renew answered in the dismiss's millisecond came back after it)
+    if (r->nowms > 0 && (r->nowms < g_doc_now || (r->nowms == g_doc_now && r->seq < g_seq))) return;
     // shown on a relay word ahead of the server: a long-poll answer that is not newer than the presence she was shown
     // on and still names the holder is older than the summon, not a refusal
     if (g_prov && (long)(GetTickCount() - g_pending_until) >= 0) g_prov = FALSE;
@@ -2235,7 +2238,7 @@ void tailmon_presence_on_done(LPARAM lp)
         if (r->kind == TP_RES_PUT) { g_menu_pending = FALSE; free(g_menu_last); g_menu_last = NULL; }
         if (r->kind == TP_RES_PARCEL && r->plast) parcel_delivery("", TRUE, r->why);
         if (r->kind == TP_RES_RELEASE) g_release_due = TRUE;   // the next answer or offscreen tries again
-        if (r->kind == TP_RES_DISMISS) dismiss_failed();
+        if (r->kind == TP_RES_DISMISS) { g_dismissing = FALSE; dismiss_failed(); }
         if (r->kind == TP_RES_SUMMON) {
             // the server refused (or never answered) the summon the relay already announced: tell the others and take
             // back what was shown ahead of it, unless a presence has named this PC meanwhile
@@ -2289,6 +2292,7 @@ void tailmon_presence_on_done(LPARAM lp)
         apply_doc(r, "park");
         break;
     case TP_RES_DISMISS:
+        g_dismissing = FALSE;
         // still this PC's (an answer older than the request cannot be; a server from before `dismiss` errors): show her again
         if (r->has_owner && strcmp(r->owner, g_me) == 0) g_hold_until = 0;
         else app_log(L"tailmon: dismissed (sent away): the summon icon brings her back");
@@ -2763,6 +2767,7 @@ void tailmon_presence_dismiss(void)
         return;
     }
     app_log(L"tailmon: dismiss, sending her away");
+    g_dismissing = TRUE;
     g_hold_until = (GetTickCount() + TP_HOLD_MS) | 1;
     snprintf(g_hold_to, sizeof(g_hold_to), "(dismiss)");   // no relay `cancel` is about this hold
     snprintf(g_hold_re, sizeof(g_hold_re), "(dismiss)");
