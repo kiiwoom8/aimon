@@ -5227,9 +5227,11 @@ go in and come back whole, a note and a queued add of that length survive `notes
 Playwright run of the built page with fake notes and no network (a 3,200-character to-do folds to 87 px with 전체 보기, a
 short one shows none, the composers take 10,000, the long one edits in a textarea that keeps typing over a redraw, the
 next 고치기 shows its own text); `tools/android_javac.sh`; the server deployed (`tools/deploy_server.sh`, live
-`server_test.py` PASS) and the live page read back. The build swapped in on this PC (`tools/aimon_swap.py`). Not checked:
-the panel against a real outside click (the probe that opens it and activates a window of its own was not allowed to run
-in that session), the phone on a device.
+`server_test.py` PASS) and the live page read back. The build swapped in on this PC (`tools/aimon_swap.py`) and tried
+live (a probe that clicked only the panel's empty header, a drag area, and a window of its own, the pointer put back each
+time): header clicked, the panel is in front with the caret in its text field; a click on the other window leaves it
+open, visible, topmost and above that window; clicked again, the caret is back in the field (`g_focus_keep`); a second
+메모 closes it. Not checked: the phone on a device.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
@@ -6706,6 +6708,10 @@ last ten are all `worktree-agent-*` into `element-hints`.
   entry (Damkong clip work, 2026-12-02); a push that stashes nothing followed by a pop applies that one instead
   (2026-12-08: tried for a before / after look at `server/notes.html`; the push did stash and the pop took it back, so
   nothing else moved). Use `git show HEAD:<path>` into the scratchpad.
+- **PowerShell passes `$null` to a P/Invoke `string` as `""`.** A probe's `FindWindow("AimonNoteWindow", $null)` looked for
+  an empty title and reported the open 메모 panel as gone (2026-12-08), so the probe stopped and left the panel it had
+  opened. Declare the title `IntPtr` and pass `[IntPtr]::Zero`; read the state again before concluding "gone". Windows
+  PowerShell 5 also reads a `.ps1` without a BOM as ANSI: keep probes ASCII.
 - **`python` in Git Bash on Kim's PCs is the Microsoft Store alias.** It prints `Python` and does nothing, and the shell goes
   on as if it had run (2026-12-08: an edit "ran" and changed no file). Call the interpreter by its path
   (`C:/Users/kiiwo/AppData/Local/Python/pythoncore-3.14-64/python.exe -X utf8`) and check `git diff --stat` after.
