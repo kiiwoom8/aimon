@@ -1042,6 +1042,18 @@ static const TextRow rows[T__COUNT] = {
     /* T_NC_PILL_DRAG */ {{L"드래그",
         L"DRAG",
         L"ドラッグ"}},
+    /* T_B_DISMISS */ {{L"소환 해제",
+        L"Dismiss",
+        L"呼び出し解除"}},
+    /* T_PR_DISMISS_FAIL */ {{L"소환 해제하지 못했어요. 인터넷 연결을 확인해 주세요.",
+        L"Could not dismiss her. Check the internet connection.",
+        L"呼び出しを解除できませんでした。インターネット接続を確認してください。"}},
+    /* T_NC_DISMISSED */ {{L"소환 해제",
+        L"Dismissed",
+        L"呼び出し解除"}},
+    /* T_NC_DISMISSED_H */ {{L"소환 아이콘을 누르면 돌아와요",
+        L"Click the summon icon to bring her back",
+        L"召喚アイコンを押すと戻ってきます"}},
 };
 
 static int auto_lang(void)

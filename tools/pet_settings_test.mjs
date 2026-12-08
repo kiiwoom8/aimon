@@ -247,6 +247,10 @@ eq(web('setPet', { bubble: 'web:a' }).petSettings.bubble, 'web:a', '아이몬 �
 for (const bad of ['web', '-web:w', 'web:w,web:x', 'note:m,web:m', 'web:W', 'web:ww', 'quit:q', 'web:w,quit'])
   ok(!page('setPet', { bubble: bad }).ok, 'accepted bubble ' + JSON.stringify(bad));
 eq(web('status').petSettings.bubble, 'web:a', 'a refused 아이몬 메뉴 key changed it');
+// 소환 해제 (2026-12-08) is a button of the layout: placed, hidden and lettered as the others
+eq(web('setPet', { bubble: 'dismiss:d,note,-quick' }).petSettings.bubble, 'dismiss:d,note,-quick', '소환 해제 in the layout');
+eq(web('setPet', { bubble: 'note,-dismiss' }).petSettings.bubble, 'note,-dismiss', '소환 해제 hidden');
+ok(!page('setPet', { bubble: 'dismiss,dismiss' }).ok, 'accepted 소환 해제 twice');
 env.API_.put(me, 'pet', { roam: 1, play: 1, bubble: 'note,feed' });   // a phone sends back the copy it read
 eq(web('status').petSettings.bubble, 'note,feed', 'a device copy was not kept');
 s = web('setPet', { bubble: '' });

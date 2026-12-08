@@ -5112,6 +5112,43 @@ child process whose exe was renamed to `.old` with another file in its place, a 
 `--strip-debug` copy passes too); `-Werror` builds of every changed file with MinGW.org GCC 6.3; the build swapped in.
 Not checked: mingw-w64 x86_64 (CI build.yml), a real hang (none since), what put her under the windows.
 
+### 소환 해제: send her away until a 소환 (2026-12-08)
+
+Kim: "add option for desummoning aimon. when desummon, summoning icon appears just like when aimon move to another
+device. i think desummoning button would be best to be in bubble chat". The bubble is the right place: it opens on her,
+so the button is there exactly while she is on that device, and it sits in 말풍선 구성 like every other button (`dismiss`;
+placed, hidden and lettered as the others; a build from before it skips the word).
+
+- **Why not park or an empty owner.** Either leaves her free, and every device takes a free Aimon by itself: the PC on
+  its next key (`TP_EV_TOUCH` / `wake`), on start (`first`), on unlock; the phone when its screen turns on and on every
+  answer that shows nobody (`claim("first")`). She would be back within seconds (미나미's review, board `cmxe3ndl0`:
+  tailmon_presence.c 2092 / 2545, TailmonService 1183 / 615).
+- **The server holds the rule** (`API_.dismiss`, docs/SERVER.md "Presence"): only the holder may; `owner` = null, `seq` + 1,
+  no `from`, `away` = true, her state and lit time kept. While `away` every `claim` answers unchanged whatever its reason,
+  so an old PC or phone build cannot take her either; `renew`, `park`, `send` and `parcelReady` change nothing; `summon`
+  (`handTo_`) ends it and she is the summoner's at once, `clear`.
+- **Clients.** PC `tailmon_presence_dismiss` and phone `dismissHere` send `dismiss`, teleport her out at once and hide her
+  as for a relay summon until the answer (a renew in flight does not bring her back); no relay `gone` (a device in use
+  would take her on it). The answer's `away` makes the doc not free (`free_doc`, `free`): not takeable, no show-ahead, no
+  `first` / `lease` / `wake` claim. A failed call (offline) shows her again and says so (`T_PR_DISMISS_FAIL`,
+  `TOAST_DISMISS_FAIL`). The summon orb shows on every device as when she is elsewhere; a 소환 anywhere ends it.
+- **Feedback** (CLAUDE.md: a state the user switches says what is on and how back): the PC's notice `NOTICE_DISMISSED`
+  (소환 해제 · 소환 아이콘을 누르면 돌아와요), the phone's toast, the web page's 내 기기 line 소환 해제했어요. 기기를 골라 소환하세요.
+- **`tools/android_javac.sh`**: no PC had a Java compiler, so CI was the only check of the phone's code (rows 173, 259:
+  "already defined"). It fetches JDK 17, `android.jar` (platform 34) and androidx.core once into
+  `%LOCALAPPDATA%\aimon-javac` and compiles every source against stub `R` / `BuildConfig` (javac only: no resources,
+  no dex). Paths go to javac as `C:/...` (`cygpath -m`): Git Bash's `/c/...` reached it as `\c\...`, "file not found".
+- `tools/notice_preview.c` gets the `app_quit_begin` stub `tray.o` has needed since the quit deadline moved (it no longer
+  linked) and the new notice's name.
+
+Checked: `tools/presence_test.mjs` (the holder only, ten claims of five reasons from both devices refused, renew, park,
+send and a second dismiss change nothing, six hours later still away, `status_` says so, a 소환 from either device ends it
+with the state kept, an ordinary hand-over afterwards), `pet_settings_test.mjs` (135), every release Node test,
+`i18n_test.mjs` (3628; the log lines are English), `-Werror` builds of the PC with MinGW.org GCC 6.3,
+`bubble-preview` (22 checks) and `notice-preview` (660, the new card read), `tools/android_javac.sh` (33 files).
+Not checked: mingw-w64 (CI), the phone on a device, the build swapped in on Kim's PC (a running process held
+`Aimon.exe.old`, and process inspection was refused; the PC takes the release by itself).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -5421,6 +5458,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 265 | This commit | 12-08 | Aimon | She, the bubble and the summon orb are lifted when ordinary windows sit above them with `WS_EX_TOPMOST` still on (`uia_window_sunk`); the guard records where a hung UI thread is (`stuck.c`, `stuck=`, logged at the next start; releases keep the symbol table); the quit deadline starts at the quit request (`app_quit_begin`) | Kim: "aimon crashes a lot / not appears on desktop 1 currently" |
 | 266 | This commit | 12-08 | Aimon | Click hints no longer label her body or the summon orb (`secretary_hint_target`, `aimon_widget_hint_target` removed; `hint.c` merges only our dialogs' controls); Shift twice calls her | Kim: "exclude aimon from clickable element from vim navigator. i can already call this with shift shift" |
 | 267 | This commit | 12-08 | Aimon | `aimon_notes.c` copies note ids with `lstrcpynA`, not `snprintf("%s")`: mingw-w64's GCC reported format truncation (-Werror) and the Build check failed on both architectures | Found by the Build check run for the hung-run line (branch `ci-stuck-check`) |
+| 268 | This commit | 12-08 | Aimon | 소환 해제 in the bubble, PC and phone: the server's `dismiss` leaves her nobody's with `away`, every claim refused until a 소환; every device shows its summon icon; web 말풍선 구성 item and 내 기기 line; `tools/android_javac.sh` compiles the phone's Java on a PC |
 
 ## 5. Lessons learned: rules not to break
 
@@ -6666,6 +6704,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | The PC's 아이몬 메뉴 is Aimon's own WebView2 window, one at a time, hidden on close | 2026-12-07 | A Chrome / Edge `--app` window per click |
 | The web 메모 card shows 8 open notes, then 더 보기; done to-dos fold under 완료 n개; a 메모장 note shows 4 lines | 2026-12-07 | Every note at full height, done ones among them |
 | A web 메모 row has one 고치기 button; time, move, 맨 위로 and delete are in its panel | 2026-12-07 | 시간 정하기 and a delete button on every row |
+| 소환 해제 leaves her nobody's and `away`: no claim of any reason takes her until a 소환 | 2026-12-08 | No way to send her off a screen except 아이몬 종료 (which stopped the app) |
 | Tick, delete, 맨 위로 and a move to the other list on the web page can be undone for 6 s; a delete is sent after that | 2026-12-07 | Deleted at one click, no undo |
 
 ## 7. Open threads

@@ -17,6 +17,7 @@ void app_reload_config(BOOL notify) { (void)notify; }
 void app_config_written(void) {}
 void app_quit(void) {}
 void app_quit_step(const WCHAR *step) { (void)step; }
+void app_quit_begin(void) {}
 int join_threads(HANDLE *const *threads, const WCHAR *const *names, int n, DWORD until, const WCHAR *who)
 { (void)threads; (void)names; (void)n; (void)until; (void)who; return 0; }
 BOOL app_has_uiaccess(void) { return FALSE; }
@@ -28,7 +29,7 @@ static int g_fail, g_checks;
 static const WCHAR *const ids[NOTICE__COUNT] = {
     L"", L"mouse_on", L"mouse_off", L"mouse_typed", L"mouse_menu", L"mouse_admin", L"drag_on", L"drag_off",
     L"paused", L"resumed", L"paused_key", L"locked", L"unlocked", L"locked_key", L"touchpad_on", L"touchpad_off",
-    L"touchpad_none", L"touchpad_fail", L"touchpad_touched", L"caps_shift", L"vim_on", L"vim_off"};
+    L"touchpad_none", L"touchpad_fail", L"touchpad_touched", L"caps_shift", L"vim_on", L"vim_off", L"dismissed"};
 
 // The card over a white and a dark page, side by side.
 static void save(const WCHAR *folder, const WCHAR *name)

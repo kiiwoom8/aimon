@@ -99,8 +99,10 @@ enum { PET_WAIT, PET_TURN, PET_WALK, PET_SETTLE, PET_NAP, PET_GROOM, PET_STRETCH
 // 종료 joined it the same day ("implement exit aimon on bubble chat"), and 화면 녹화 / 녹화 중지 while the module is
 // on (the phone records from its bubble, so the PC has the same item; the hotkey stays). 아이몬 계정 left it 2026-12-04
 // (Kim: "it's duplicate to 아이몬 웹"; the tray's account window stays) and 집중 the same day (Kim: "remove 집중 from aimon entirely").
+// 소환 해제 joined it 2026-12-08 (Kim: "add option for desummoning aimon ... i think desummoning button would be best to be
+// in bubble chat"): tailmon_presence_dismiss, the same item on the phone (PetBubble DISMISS).
 enum { BUBBLE_ADD_PAGE, BUBBLE_EDIT, BUBBLE_ROAM, BUBBLE_SCREEN, BUBBLE_RECORD, BUBBLE_WEB, BUBBLE_QUIT,
-       BUBBLE_FEED, BUBBLE_FILE, BUBBLE_CLIP, BUBBLE_FIND, BUBBLE_NOTE, BUBBLE_KINDS };
+       BUBBLE_FEED, BUBBLE_FILE, BUBBLE_CLIP, BUBBLE_FIND, BUBBLE_NOTE, BUBBLE_DISMISS, BUBBLE_KINDS };
 
 typedef struct {
     HWND window;
@@ -1743,6 +1745,7 @@ static const WCHAR *action_label(int kind)
     case BUBBLE_CLIP: return TX(T_MOD_CLIP);
     case BUBBLE_FIND: return handoff_find_active() ? TX(T_HO_FIND_STOP) : TX(T_MOD_FIND);
     case BUBBLE_NOTE: return TX(T_B_NOTE);
+    case BUBBLE_DISMISS: return TX(T_B_DISMISS);
     default: return TX(T_B_NEXT);
     }
 }
@@ -2648,7 +2651,7 @@ static void make_theme(void)
 static const struct { const WCHAR *id; int kind; } bubble_items[] = {
     {L"page", BUBBLE_ADD_PAGE}, {L"edit", BUBBLE_EDIT}, {L"screen", BUBBLE_SCREEN}, {L"record", BUBBLE_RECORD},
     {L"feed", BUBBLE_FEED}, {L"file", BUBBLE_FILE}, {L"clip", BUBBLE_CLIP}, {L"find", BUBBLE_FIND}, {L"note", BUBBLE_NOTE},
-    {L"quick", -1}};
+    {L"dismiss", BUBBLE_DISMISS}, {L"quick", -1}};
 #define BUBBLE_ITEMS ((int)(sizeof(bubble_items) / sizeof(bubble_items[0])))
 
 // kinds[] gets every button in the layout's order, off[] whether it is hidden and keys[] its letter (0 = none); returns how many
@@ -2736,6 +2739,8 @@ static BOOL bubble_button_now(int kind, BOOL off, HWND front)
     case BUBBLE_FIND: return handoff_find_ready() || running;
     // 메모: a short note or to-do (aimon_notes.c; the account's `notes`, a card beside her when its time comes); signed in only
     case BUBBLE_NOTE: return notes_can_open();
+    // 소환 해제: she leaves every screen and the summon icon shows (tailmon_presence_dismiss); signed in and shown here only
+    case BUBBLE_DISMISS: return tailmon_presence_can_dismiss();
     // 밥 주기: one meal from the account's stock (aimon_feed; also brings back a degenerated Aimon, docs/SPECIES.md 4.3);
     // 바로가기 편집: the web editor (with no shortcuts yet, the accent button)
     default: return TRUE;
@@ -3034,6 +3039,12 @@ static void run_bubble_action(int action)
         break;
     case BUBBLE_NOTE:
         notes_open();
+        break;
+    case BUBBLE_DISMISS:
+        if (tailmon_presence_can_dismiss()) {
+            tailmon_presence_dismiss();
+            notice_show(NOTICE_DISMISSED);   // where she went and how she comes back
+        }
         break;
     case BUBBLE_WEB:
         aimon_web_open();

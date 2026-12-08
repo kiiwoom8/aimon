@@ -350,6 +350,10 @@ typedef enum {
     T_NC_VIM_OFF_H,
     T_NC_PILL_MOUSE,
     T_NC_PILL_DRAG,
+    T_B_DISMISS,
+    T_PR_DISMISS_FAIL,
+    T_NC_DISMISSED,
+    T_NC_DISMISSED_H,
     T__COUNT
 } TextId;
 

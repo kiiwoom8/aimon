@@ -783,6 +783,8 @@ void tailmon_presence_event(int ev);        // TP_EV_*: session unlock, resume, 
 void tailmon_presence_on_timer(void);       // TAILMON_TIMER: renew and periodic checks
 void tailmon_presence_send(void);           // tray "send to phone": send her to the phone
 void tailmon_presence_summon(void);         // tray / bubble "Aimon 소환": bring her to this PC
+void tailmon_presence_dismiss(void);        // bubble "소환 해제": she leaves every screen until a 소환 (the summon icon shows)
+BOOL tailmon_presence_can_dismiss(void);    // she is shown on this PC (tailmon_presence_holds)
 BOOL tailmon_presence_can_summon(void);     // signed in (on this PC already: she walks back in if off screen)
 BOOL tailmon_presence_elsewhere(void);      // she is not on this PC (another device, parked, nobody): the widget shows
 int  tailmon_presence_summon_state(WCHAR *msg, int cch); // widget feedback: 0 none, 1 summoning (until she shows, 15 s), 2 failed (msg, 2.6 s)
@@ -1103,6 +1105,7 @@ enum {
     NOTICE_CAPS_SHIFT,      // Shift+CapsLock with capslock_off: no caps lock
     NOTICE_VIM_ON,          // the Vim module switched (web page, menu)
     NOTICE_VIM_OFF,
+    NOTICE_DISMISSED,       // 소환 해제 (the bubble): she left every screen; the summon icon brings her back
     NOTICE__COUNT
 };
 void notice_post(int id);               // any thread: posts WM_APP_NOTICE (nothing with notices = 0)

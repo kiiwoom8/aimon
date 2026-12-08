@@ -1105,7 +1105,9 @@ function renderDevices(s) {
     full += '</div>';
   });
   var none = '<p class="mute">' + t('아직 연결한 기기가 없어요. PC나 폰에서 같은 Google 계정으로 로그인하세요.') + '</p>';
-  stableHtml('devices', full || none);
+  // 소환 해제 (the bubble's button, server API_.dismiss): nobody holds her and no device takes her by itself
+  var away = p && p.away && full ? '<p class="chip" style="margin:0 0 8px">' + icon('logout') + t('소환 해제했어요. 기기를 골라 소환하세요') + '</p>' : '';
+  stableHtml('devices', full ? away + full : none);
 }
 
 /* a build's commit time (update.c "build", seconds) as "12월 3일 13:10" */
@@ -1665,9 +1667,10 @@ var BB = {
   file: { name: '파일 보내기', icon: 'upload_file' },
   clip: { name: '클립보드 보내기', icon: 'content_copy', when: '클립보드 보내기 모듈이 켜져 있을 때' },
   find: { name: '폰 찾기', icon: 'phonelink_ring', pc: 1, when: '폰 찾기 모듈이 켜져 있고 폰이 연결돼 있을 때', stays: '폰이 울리는 동안에는 나와요' },
-  note: { name: '메모', icon: 'sticky_note_2' }
+  note: { name: '메모', icon: 'sticky_note_2' },
+  dismiss: { name: '소환 해제', icon: 'logout', when: '아이몬이 그 기기에 있을 때' }
 };
-var BB_IDS = ['page', 'edit', 'screen', 'record', 'feed', 'file', 'clip', 'find', 'note'];   // the default order (BUBBLE_ITEMS_ without quick)
+var BB_IDS = ['page', 'edit', 'screen', 'record', 'feed', 'file', 'clip', 'find', 'note', 'dismiss'];   // the default order (BUBBLE_ITEMS_ without quick)
 var bb = { st: null, sending: false, want: null, drag: null, settling: false, dev: PHONE ? 'phone' : 'pc' };
 /* {order: every id of BB_IDS, off: {id: true} for a hidden one, quick}; unknown words and repeats are skipped, an id the text
    leaves out follows the listed ones in the default order */

@@ -80,6 +80,7 @@ import java.util.Locale;
    title, 닫기), which a tap dismisses; both follow the accent, the text size and the animation scale. */
 final class PetBubble {
     static final int EDIT = 1, ROAM = 2, WEB = 3, RECORD = 4, EXIT = 6, FEED = 7, PARCEL = 8, CLIP = 9, NOTE = 10;   // ROAM: the widget's menu; here it is a chip
+    static final int DISMISS = 11;   // 소환 해제 (2026-12-08; secretary.c BUBBLE_DISMISS): TailmonService.dismissHere
 
     interface Host {
         boolean roaming();
@@ -1205,7 +1206,7 @@ final class PetBubble {
        the editor and a way out. A hidden 화면 녹화 still shows while a recording runs (녹화 중지), as on the PC. A word can end in
        `:k` (a letter that presses the button on a PC, 2026-12-06): the phone's bubble has no keyboard, so it reads past it, and
        skips `web:k` (아이몬 메뉴's PC letter, 2026-12-08) as an unknown word. */
-    static final String[] ITEMS = {"page", "edit", "screen", "record", "feed", "file", "clip", "find", "note", "quick"};
+    static final String[] ITEMS = {"page", "edit", "screen", "record", "feed", "file", "clip", "find", "note", "dismiss", "quick"};
 
     /** every item of ITEMS in the layout's order; hidden gets the ones written with '-'. Unknown words and repeats are skipped. */
     static List<String> layoutOrder(String text, java.util.Set<String> hidden) {
@@ -1240,6 +1241,7 @@ final class PetBubble {
                 case "file": if (on) k.add(PARCEL); break;
                 case "clip": if (on && clip) k.add(CLIP); break;
                 case "note": if (on) k.add(NOTE); break;
+                case "dismiss": if (on) k.add(DISMISS); break;
                 case "quick": quick[0] = on; break;
                 default: break;   // page, screen, find: the PC's
             }
@@ -1260,6 +1262,7 @@ final class PetBubble {
             case PARCEL: return Tx.t("B_PARCEL");
             case CLIP: return Tx.t("B_CLIP");
             case NOTE: return Tx.t("B_NOTE");
+            case DISMISS: return Tx.t("B_DISMISS");
             case WEB: return Tx.t("B_WEB");
             case EXIT: return Tx.t("B_EXIT");
             default: return "";

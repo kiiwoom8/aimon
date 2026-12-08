@@ -85,9 +85,10 @@
 
 
 enum { TP_CMD_CLAIM = 1, TP_CMD_RENEW, TP_CMD_SEND, TP_CMD_GET, TP_CMD_SUMMON, TP_CMD_RELEASE, TP_CMD_PUT, TP_CMD_PARK,
-       TP_CMD_PARCEL };   // TP_CMD_PARCEL: parcelReady (reason = the parcel id), the answer of `send` plus `delivery`
+       TP_CMD_PARCEL,     // TP_CMD_PARCEL: parcelReady (reason = the parcel id), the answer of `send` plus `delivery`
+       TP_CMD_DISMISS };  // 소환 해제: she is nobody's and `away` until a 소환 (tailmon_presence_dismiss)
 enum { TP_RES_GET = 1, TP_RES_CLAIM, TP_RES_RENEW, TP_RES_SEND, TP_RES_TICK, TP_RES_SLOTS, TP_RES_SUMMON,
-       TP_RES_RELEASE, TP_RES_PUT, TP_RES_COMMAND, TP_RES_FORM, TP_RES_PARK, TP_RES_RELAY, TP_RES_PARCEL };
+       TP_RES_RELEASE, TP_RES_PUT, TP_RES_COMMAND, TP_RES_FORM, TP_RES_PARK, TP_RES_RELAY, TP_RES_PARCEL, TP_RES_DISMISS };
 enum { TP_RM_SUMMON = 1, TP_RM_GONE, TP_RM_CANCEL, TP_RM_UPDATE, TP_RM_APP };   // TP_RM_UPDATE: the relay's release watcher (no sender, no nonce); TP_RM_APP: a type of aimon_handoff.c (clip, notif, find ...), raw in TpResult
 #define TP_APP_MAX 508   // bytes of an app message m (the relay's limit is 512)
 // TP_RES_TICK carries no document; the UI thread answers it with `presence`.
@@ -108,6 +109,7 @@ typedef struct {
     BOOL has_from;          // the device that showed her before the owner (it must release her first)
     char from[TP_OWNER_MAX];
     BOOL released, clear, parked;
+    BOOL away;              // 소환 해제 (the document's `away`): nobody's, and no device takes her by itself
     DWORD sent;             // GetTickCount when the request went out (the lease counts from there)
     int item;               // TP_RES_COMMAND
     int rt;                 // TP_RES_RELAY: TP_RM_*; seq = the presence seq the sender knew
@@ -442,6 +444,8 @@ static void parse_doc(const char *v, TpResult *r)
     r->clear = p && strncmp(p, "true", 4) == 0;
     p = jfind(v, "parked");
     r->parked = p && strncmp(p, "true", 4) == 0;
+    p = jfind(v, "away");
+    r->away = p && strncmp(p, "true", 4) == 0;
     p = jfind(v, "parcel");
     if (p && *p == '"' && jstr(p, &tmp) && tmp.p && strlen(tmp.p) < sizeof(r->parcel)) snprintf(r->parcel, sizeof(r->parcel), "%s", tmp.p);
     p = jfind(v, "delivery");
@@ -720,10 +724,11 @@ static BOOL enqueue(int kind, const char *reason, long long seq)
     c.shown = 0;
     c.carry = c.plast = FALSE;
     if (kind == TP_CMD_PARCEL) { c.carry = g_pc_carry; c.plast = g_pc_last; }
-    if (kind == TP_CMD_RENEW || kind == TP_CMD_SEND || kind == TP_CMD_PARK || (kind == TP_CMD_PARCEL && c.carry))   // the server credits it as exp
+    if (kind == TP_CMD_RENEW || kind == TP_CMD_SEND || kind == TP_CMD_PARK || kind == TP_CMD_DISMISS ||
+        (kind == TP_CMD_PARCEL && c.carry))   // the server credits it as exp
         c.shown = g_shown_ms;
     if (kind == TP_CMD_CLAIM || kind == TP_CMD_RENEW || kind == TP_CMD_SEND || kind == TP_CMD_SUMMON ||
-        kind == TP_CMD_PARK || kind == TP_CMD_PARCEL) {
+        kind == TP_CMD_PARK || kind == TP_CMD_PARCEL || kind == TP_CMD_DISMISS) {
         int n = secretary_presence_state(c.state, TP_STATE_MAX + 1);
         if (n < 0 || n > TP_STATE_MAX) n = 0;
         c.state[n] = 0;
@@ -739,7 +744,8 @@ static BOOL enqueue(int kind, const char *reason, long long seq)
     g_qtail = (g_qtail + 1) % TP_QUEUE;
     ++g_qcount;
     LeaveCriticalSection(&g_cmd_cs);
-    if (kind == TP_CMD_RENEW || kind == TP_CMD_SEND || kind == TP_CMD_PARK || (kind == TP_CMD_PARCEL && c.carry)) g_shown_ms = 0;
+    if (kind == TP_CMD_RENEW || kind == TP_CMD_SEND || kind == TP_CMD_PARK || kind == TP_CMD_DISMISS ||
+        (kind == TP_CMD_PARCEL && c.carry)) g_shown_ms = 0;
     if (g_cmd_ev) SetEvent(g_cmd_ev);
     return TRUE;
 }
@@ -792,6 +798,7 @@ static void build_body(Buf *b, const TpCmd *c, const char *key)
     case TP_CMD_SUMMON: buf_str(b, "summon"); break;
     case TP_CMD_RELEASE: buf_str(b, "release"); break;
     case TP_CMD_PARK:  buf_str(b, "park"); break;
+    case TP_CMD_DISMISS: buf_str(b, "dismiss"); break;
     case TP_CMD_PUT:   buf_str(b, "put"); break;
     case TP_CMD_PARCEL: buf_str(b, "parcelReady"); break;
     default:           buf_str(b, "presence"); break;
@@ -813,7 +820,7 @@ static void build_body(Buf *b, const TpCmd *c, const char *key)
         if (c->has_state) buf_json(b, c->state); else buf_json(b, "");
         buf_str(b, ",");
         buf_num(b, c->shown);
-    } else if (c->kind == TP_CMD_PARK) {
+    } else if (c->kind == TP_CMD_PARK || c->kind == TP_CMD_DISMISS) {
         if (c->has_state) buf_json(b, c->state); else buf_json(b, "");
         buf_str(b, ",");
         buf_num(b, c->shown);
@@ -860,6 +867,7 @@ static DWORD WINAPI cmd_worker(LPVOID param)
                   c.kind == TP_CMD_SUMMON ? TP_RES_SUMMON :
                   c.kind == TP_CMD_RELEASE ? TP_RES_RELEASE :
                   c.kind == TP_CMD_PARK ? TP_RES_PARK :
+                  c.kind == TP_CMD_DISMISS ? TP_RES_DISMISS :
                   c.kind == TP_CMD_PARCEL ? TP_RES_PARCEL :
                   c.kind == TP_CMD_PUT ? TP_RES_PUT : TP_RES_GET;
         r->plast = c.plast;
@@ -1982,7 +1990,9 @@ static void apply_doc(TpResult *r, const char *where)
     BOOL first_claim = g_boot_pending && g_active && !r->has_owner;
     LASTINPUTINFO lii = {sizeof(lii), 0};
     BOOL in_use = GetLastInputInfo(&lii) && GetTickCount() - lii.dwTime < 60000;
-    BOOL free_doc = !r->has_owner || r->parked || r->lease <= r->nowms;   // nobody shows her elsewhere
+    // nobody shows her elsewhere and this PC may take her: never while she is sent away (소환 해제, `away`): then only a
+    // 소환 brings her, so she is not takeable, not shown ahead of a claim and not kept on a claim's word
+    BOOL free_doc = !r->away && (!r->has_owner || r->parked || r->lease <= r->nowms);
     BOOL pending = (long)(GetTickCount() - g_pending_until) < 0;
 
     // an answer the server wrote before the last applied one (a long poll and a claim crossing) is old news
@@ -2088,8 +2098,9 @@ static void apply_doc(TpResult *r, const char *where)
     if (!r->has_owner) {
         g_other_known = FALSE;
         g_other_expire = 0;
-        // Nobody holds her: this PC takes her on start, or when it is in use.
-        if (first_claim || in_use) { show_ahead(TRUE); enqueue(TP_CMD_CLAIM, "first", 0); }
+        // Nobody holds her: this PC takes her on start, or when it is in use. Sent away (소환 해제): she stays away, on a
+        // start too, until the summon icon (or 소환 anywhere) asks for her; the server refuses every claim meanwhile.
+        if (!r->away && (first_claim || in_use)) { show_ahead(TRUE); enqueue(TP_CMD_CLAIM, "first", 0); }
         return;
     }
     g_other_known = TRUE;
@@ -2187,10 +2198,26 @@ static const char *res_name(int kind)
     case TP_RES_SUMMON: return "summon";
     case TP_RES_RELEASE: return "release";
     case TP_RES_PARK: return "park";
+    case TP_RES_DISMISS: return "dismiss";
     case TP_RES_PUT: return "put";
     case TP_RES_PARCEL: return "parcelReady";
     case TP_RES_GET: return "presence";
     default: return "call";
+    }
+}
+
+// The server did not take the 소환 해제 (offline, signed out): she is still this PC's, so she comes back at once and says so.
+static void dismiss_failed(void)
+{
+    g_hold_until = 0;
+    tray_balloon(TX(T_SEC_TITLE), TX(T_PR_DISMISS_FAIL));
+    if (g_active && g_owner && !g_parked && g_clear && g_valid && (long)(GetTickCount() - g_valid_until) < 0 &&
+        secretary_presence_hidden()) {
+        app_log(L"tailmon: the dismiss did not reach the server, showing her again");
+        secretary_presence_arrive(NULL, TRUE);
+        tailmon_presence_menu_changed();
+    } else {
+        enqueue_get();   // the lease ran short meanwhile: the next answer that confirms her shows her
     }
 }
 
@@ -2208,6 +2235,7 @@ void tailmon_presence_on_done(LPARAM lp)
         if (r->kind == TP_RES_PUT) { g_menu_pending = FALSE; free(g_menu_last); g_menu_last = NULL; }
         if (r->kind == TP_RES_PARCEL && r->plast) parcel_delivery("", TRUE, r->why);
         if (r->kind == TP_RES_RELEASE) g_release_due = TRUE;   // the next answer or offscreen tries again
+        if (r->kind == TP_RES_DISMISS) dismiss_failed();
         if (r->kind == TP_RES_SUMMON) {
             // the server refused (or never answered) the summon the relay already announced: tell the others and take
             // back what was shown ahead of it, unless a presence has named this PC meanwhile
@@ -2259,6 +2287,12 @@ void tailmon_presence_on_done(LPARAM lp)
     case TP_RES_PARK:
         app_log(L"tailmon: parked for the next device");
         apply_doc(r, "park");
+        break;
+    case TP_RES_DISMISS:
+        // still this PC's (an answer older than the request cannot be; a server from before `dismiss` errors): show her again
+        if (r->has_owner && strcmp(r->owner, g_me) == 0) g_hold_until = 0;
+        else app_log(L"tailmon: dismissed (sent away): the summon icon brings her back");
+        apply_doc(r, "dismiss");
         break;
     case TP_RES_PUT:
         g_menu_pending = FALSE;
@@ -2709,6 +2743,33 @@ void tailmon_presence_summon(void)
         relay_cancel_own();
         summon_fail(TX(T_PR_SUMMON_FAIL));
     }
+}
+
+// 소환 해제 (Kim 2026-12-08: "add option for desummoning aimon. when desummon, summoning icon appears just like when aimon
+// move to another device"): the bubble's button. She teleports out at once and the server is told she is nobody's and
+// away (`dismiss`), so no device takes her by itself: not this PC on its next key, not a phone whose screen turns on.
+// Every device shows its summon icon; a 소환 on any of them brings her there. Until the answer she is hidden as for a
+// relay summon (g_hold_until): a renew that was in flight does not pop her back in, and a call that failed shows her again.
+BOOL tailmon_presence_can_dismiss(void)
+{
+    return g_inited && tailmon_presence_holds();
+}
+
+void tailmon_presence_dismiss(void)
+{
+    if (!tailmon_presence_can_dismiss()) return;
+    if (!enqueue(TP_CMD_DISMISS, "", 0)) {
+        tray_balloon(TX(T_SEC_TITLE), TX(T_PR_DISMISS_FAIL));
+        return;
+    }
+    app_log(L"tailmon: dismiss, sending her away");
+    g_hold_until = (GetTickCount() + TP_HOLD_MS) | 1;
+    snprintf(g_hold_to, sizeof(g_hold_to), "(dismiss)");   // no relay `cancel` is about this hold
+    snprintf(g_hold_re, sizeof(g_hold_re), "(dismiss)");
+    g_prov = FALSE;
+    g_pending_until = GetTickCount();
+    secretary_presence_leave(TRUE);
+    tailmon_presence_menu_changed();
 }
 
 // The widget's feedback (see TP_SUMMON_MS): 1 while she is on her way, 2 with msg for a moment after a failure.

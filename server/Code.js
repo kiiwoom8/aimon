@@ -388,6 +388,7 @@ function handTo_(d, now, acct, to, reason) {
   // else: the owner never showed her; `from` (still on a screen) stays the one to wait for
   d.released = false;
   d.parked = false;
+  delete d.away;     // a 소환 ends 소환 해제 (API_.dismiss)
   delete d.parcel;   // a parcel rides one hand-over only (Parcel.js parcelReady_ sets it after this)
   var dev = acct.devs[to];
   d.owner = to; d.kind = dev.kind; d.name = dev.name;
@@ -640,6 +641,8 @@ var API_ = {
     var st = state_(stateJson);
     reason = A.REASONS[reason] ? String(reason) : 'input';
     return presenceWrite_(me, function (d, now) {
+      // 소환 해제 (`away`, API_.dismiss): no device takes her by itself, whatever the reason; only `summon` does
+      if (d.away) return null;
       var acct = read_('a:' + me.account);
       // `wake` (a phone screen turning on) takes her only from nobody: no owner, a parked one or a lapsed lease
       // (Kim 2026-12-02: "as soon as the pc goes sleep and i turn on the mobile screen, aimon transfers")
@@ -672,6 +675,27 @@ var API_ = {
       if (st.set) d.state = st.value;
       d.lease = now;
       d.parked = true;
+      return d;
+    });
+  },
+
+  /* 소환 해제 (Kim 2026-12-08: "add option for desummoning aimon. when desummon, summoning icon appears just like when
+     aimon move to another device"): the device showing her sends her away. Nobody holds her (`owner` null, `away` true)
+     and no device takes her by itself (`claim` answers the document unchanged while `away`), so every device of the
+     account shows its summon icon until a 소환 (`summon`, device or web page; handTo_ ends `away`) brings her to one.
+     Only the holder may: she is on its screen, and it reports her state and lit time as a park does. */
+  dismiss: function (me, stateJson, shownMs) {
+    var st = state_(stateJson);
+    return presenceWrite_(me, function (d, now) {
+      if (d.owner !== me.device) return null;
+      credit_(d, shownMs, now);
+      if (st.set) d.state = st.value;
+      d.owner = null; d.kind = null; d.name = '';
+      d.seq = (Number(d.seq) || 0) + 1; d.reason = 'dismiss'; d.at = now;
+      d.lease = 0; d.parked = false; d.ownAt = 0;
+      d.from = null; d.fromLease = 0; d.released = false;   // the holder hides her as it asks: nobody is waited for
+      d.away = true;
+      delete d.parcel;
       return d;
     });
   },
@@ -1647,7 +1671,8 @@ var PET_DEFAULTS_ = { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0, lang: '',
    the bubble beside her shows and in what order, the same on every PC and phone. Text: the items in order, comma-separated,
    a hidden one written with a leading '-'; '' = the default (all of them, in BUBBLE_ITEMS_'s order). The buttons are
    page (이 페이지 추가, PC), edit (바로가기 편집), screen (다음 화면, PC), record (화면 녹화), feed (밥 주기), file (파일 보내기),
-   clip (클립보드 보내기), find (폰 찾기, PC) and note (메모); quick is the quick settings row (자유 이동, 놀이, 크기), whose
+   clip (클립보드 보내기), find (폰 찾기, PC), note (메모) and dismiss (소환 해제, 2026-12-08; a build from before it skips the
+   word); quick is the quick settings row (자유 이동, 놀이, 크기), whose
    place in the text does not matter. 아이몬 메뉴 and 아이몬 종료 are never in it: they are always the last two buttons. An
    item the text leaves out shows after the listed ones, in this order (an item added later appears by itself). Only the
    web page sets it (setPet); a PC mirrors it into [secretary] bubble and never writes it back (petKeep_ keeps it). A button
@@ -1657,7 +1682,7 @@ var PET_DEFAULTS_ = { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0, lang: '',
    leave quit aimon as it is"): `web:k`, only with its letter and never hidden; its place in the text does not matter (the
    button stays second to last), and a build from before it skips the word. 아이몬 종료 never has one. The parsers:
    secretary.c bubble_layout, PetBubble.layoutOrder, web.html bbParse. */
-var BUBBLE_ITEMS_ = ['page', 'edit', 'screen', 'record', 'feed', 'file', 'clip', 'find', 'note', 'quick'];
+var BUBBLE_ITEMS_ = ['page', 'edit', 'screen', 'record', 'feed', 'file', 'clip', 'find', 'note', 'dismiss', 'quick'];
 function bubbleLayout_(v) {
   var s = String(v == null ? '' : v).trim(), seen = {}, keys = {};
   if (s === '') return '';
@@ -1759,7 +1784,7 @@ function status_(aid) {
     pvp: { open: false, rating: Number(pv.rating) || 1000, wins: Number(pv.wins) || 0, losses: Number(pv.losses) || 0,
       draws: Number(pv.draws) || 0, n: Number(pv.n) || 0 },
     presence: { owner: pres.owner, name: pres.name || '', kind: pres.kind || '', shown: !!pres.owner && clear_(pres, now) &&
-      Number(pres.lease) > now, parked: !!pres.parked, seq: Number(pres.seq) || 0 },
+      Number(pres.lease) > now, parked: !!pres.parked, away: !!pres.away, seq: Number(pres.seq) || 0 },
     relay: relaySecret_(aid),
     modules: modules_(aid),
     petSettings: petSettings_(aid),

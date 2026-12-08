@@ -222,6 +222,15 @@ claims, and its own claim takes the lease back. `claim` with `reason` `wake` (a 
 use that sees a parked or lapsed holder) takes her only when nobody holds a live lease: no owner, a parked one or a
 lapsed lease; otherwise nothing changes. `state` is the core's JSON (<= 4 KB, `tm_core_save_state`).
 A device that leaves the account frees her at once.
+`dismiss` (state, shownMs; 2026-12-08, the bubble's **소환 해제**; Kim: "add option for desummoning aimon. when desummon,
+summoning icon appears just like when aimon move to another device") = the holder sends her away: its exp is credited and
+its state kept, `owner` = null, `seq` + 1, `reason` `dismiss`, no `from` (it hides her as it asks), and `away` = true.
+While `away` every `claim` answers the document unchanged, whatever its reason (`first`, `input`, `wake`, `unlock`, `lease`,
+even `summon`), and `renew`, `park`, `send` and `parcelReady` change nothing, so no device takes her by itself, a build from
+before `away` included; every device shows its summon icon. `summon` (a device's icon or tray, the web page's 내 기기)
+ends it (`handTo_` deletes `away`) and she is the summoner's at once, `clear`. Only the holder may dismiss (another
+device's call answers unchanged). The web `status` carries `presence.away`. The holder sends no relay `gone`: a device
+in use would take her on it. `tools/presence_test.mjs` checks it.
 
 Never on two screens (Kim 2026-11-30: "never let aimon appear both on pc and mobile"). Each change of owner records
 `from`: the device that may still show her (the old owner if it was clear and claimed or renewed within the last

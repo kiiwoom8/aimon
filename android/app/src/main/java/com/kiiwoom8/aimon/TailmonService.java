@@ -506,8 +506,10 @@ public class TailmonService extends Service {
                 main.post(() -> {
                     if (destroyed || !requestedBy.equals(Account.device(this))) return;
                     problem = Account.message(e);
-                    if ("renew".equals(fn) || "park".equals(fn) || "send".equals(fn)) keepShown(args.optLong(args.length() - 1));   // the last argument is the lit time
+                    if ("renew".equals(fn) || "park".equals(fn) || "send".equals(fn) || "dismiss".equals(fn))
+                        keepShown(args.optLong(args.length() - 1));   // the last argument is the lit time
                     if ("summon".equals(fn)) { failSummon(summonReason(e)); relayCancel(); }
+                    if ("dismiss".equals(fn)) dismissFailed();
                     refreshNotification();
                 });
             }
@@ -605,6 +607,36 @@ public class TailmonService extends Service {
         hiddenLeaseSeq = -1;
         parkedHere = true;
         validUntil = 0;
+    }
+
+    /** 소환 해제 (Kim 2026-12-08: "add option for desummoning aimon. when desummon, summoning icon appears just like when
+     *  aimon move to another device"): the bubble's button. She teleports out at once and the server is told she is
+     *  nobody's and away (`dismiss`): no device takes her by itself, not this phone when its screen turns on, not a PC
+     *  on its next key. Every device shows its summon icon; a 소환 on any of them brings her there. Until the answer
+     *  she is hidden as for a relay summon (holdUntil), so a renew in flight does not pop her back in. */
+    private void dismissHere() {
+        if (!present || parkedHere || doc == null || !me.equals(str(doc, "owner"))) return;
+        call("dismiss", new JSONArray().put(brain.state()).put(takeShown()));
+        holdUntil = android.os.SystemClock.elapsedRealtime() + HOLD_MS;
+        holdTo = "(dismiss)";   // no relay `cancel` is about this hold
+        holdRe = "(dismiss)";
+        pendingUntil = 0;
+        prov = false;
+        main.removeCallbacks(holdEnd);
+        main.postDelayed(holdEnd, HOLD_MS + 300);
+        leave();
+        Toast.makeText(this, Tx.t("TOAST_DISMISS"), Toast.LENGTH_LONG).show();
+    }
+
+    /** the server did not take the 소환 해제 (offline, signed out): she is still this phone's, so a renew shows her again */
+    private void dismissFailed() {
+        holdUntil = 0;
+        main.removeCallbacks(holdEnd);
+        Toast.makeText(this, Tx.t("TOAST_DISMISS_FAIL"), Toast.LENGTH_LONG).show();
+        if (doc != null && me.equals(str(doc, "owner")) && screenOn && !present) {
+            lastRenew = android.os.SystemClock.elapsedRealtime();
+            call("renew", new JSONArray().put(doc.optLong("seq")).put(brain.state()).put(takeShown()));
+        }
     }
 
     /** She is free (another device parked her, its lease lapsed, or nobody has her) and this phone is in use: she
@@ -1126,7 +1158,10 @@ public class TailmonService extends Service {
                 if (!present) pcArrival = pid;
             }
         }
-        boolean free = d.optString("owner").isEmpty() || d.optBoolean("parked") || d.optLong("lease") <= d.optLong("now");
+        // 소환 해제 (`away`, dismissHere): she is nobody's and stays away until a 소환, so she is never free to take: not
+        // shown ahead of a claim, not claimed when this phone is in use, not kept on a claim's word
+        boolean away = d.optBoolean("away");
+        boolean free = !away && (d.optString("owner").isEmpty() || d.optBoolean("parked") || d.optLong("lease") <= d.optLong("now"));
         freeElsewhere = !mine && free;
         {   // for the home-screen widget: who has her (a parked PC's pet sleeps there), nothing when no live holder
             String kind = d.optString("kind"), nm = d.optString("name"), owner = d.optString("owner");
@@ -1180,6 +1215,7 @@ public class TailmonService extends Service {
             releaseIfDue();
             // nobody holds her and the phone is in use: take her (she shows at once)
             if (pending) { /* the claim is on its way */ }
+            else if (away) { /* sent away: only the summon icon (or 소환 anywhere) brings her; the server refuses a claim */ }
             else if (d.optString("owner").isEmpty() && sent > 0 && screenOn) { showAhead(true); claim("first"); }
             // the holder parked her (a PC that slept, locked or turned its display off) or let its lease run out
             // while this phone's screen is on: take her now
@@ -2223,6 +2259,9 @@ public class TailmonService extends Service {
                     break;
                 case PetBubble.NOTE:     // 메모: the small input (an activity: a service cannot show a keyboard)
                     NoteActivity.open(TailmonService.this);
+                    break;
+                case PetBubble.DISMISS:  // 소환 해제: she leaves every screen; the summon icon brings her back
+                    dismissHere();
                     break;
                 case PetBubble.WEB:
                     openApp("");

@@ -91,6 +91,48 @@ tick(66_000);
 assert.equal(api(phone, 'presence').clear, true, 'the lapsed PC lease never cleared');
 console.log('PASS  presence: park hands her on at once, wake never takes her from a live holder, parked renews refused');
 
+// 소환 해제 (`dismiss`, Kim 2026-12-08): only the holder sends her away; then nobody holds her and no claim takes her,
+// whatever its reason and however long it lasts; a 소환 on any device brings her back at once, with the state she left in.
+d = api(phone, 'claim', 'input', '');
+assert.equal(d.owner, 'android:1'); assert.ok(d.lease > d.now);
+tick(20_000);
+d = api(pc, 'dismiss', '{"x":8}', 0);
+assert.equal(d.owner, 'android:1', 'a device that does not hold her sent her away');
+assert.notEqual(d.away, true);
+const expBefore = d.exp;
+d = api(phone, 'dismiss', '{"x":9}', 60_000);
+assert.equal(d.owner, null); assert.equal(d.away, true); assert.equal(d.clear, false); assert.equal(d.parked, false);
+assert.deepEqual(d.state, { x: 9 }, 'the state she left in was not kept');
+assert.ok(d.exp >= expBefore, 'the lit time of the dismiss was lost');
+const awaySeq = d.seq;
+for (const [dev, reason] of [[pc, 'input'], [pc, 'first'], [pc, 'wake'], [pc, 'lease'], [pc, 'unlock'], [pc, 'summon'],
+  [phone, 'input'], [phone, 'unlock'], [phone, 'wake'], [phone, 'first']]) {
+  d = api(dev, 'claim', reason, '{"x":1}');
+  assert.equal(d.owner, null, 'a ' + reason + ' claim took her out of 소환 해제');
+  assert.equal(d.away, true); assert.equal(d.seq, awaySeq); assert.deepEqual(d.state, { x: 9 });
+}
+assert.equal(api(phone, 'renew', awaySeq, '', 0).owner, null, 'a renew took her back');
+assert.equal(api(phone, 'park', '', 0).away, true);
+assert.equal(api(phone, 'send', 'pc', '', 0).owner, null, 'a send moved her while away');
+assert.equal(api(phone, 'dismiss', '', 0).seq, awaySeq, 'a second dismiss changed the document');
+tick(6 * 3600_000);
+assert.equal(api(pc, 'claim', 'input', '').away, true, 'she came back by herself hours later');
+assert.equal(JSON.parse(JSON.stringify(env.status_(account))).presence.away, true, 'the web status does not say she is away');
+d = api(pc, 'summon', '');
+assert.equal(d.owner, 'pc:1'); assert.equal(d.away, undefined); assert.equal(d.clear, true, 'the summoner had to wait');
+assert.ok(d.lease > d.now); assert.deepEqual(d.state, { x: 9 }); assert.ok(d.seq > awaySeq);
+assert.equal(JSON.parse(JSON.stringify(env.status_(account))).presence.away, false);
+// away again from the PC; the phone summons her (it is running: it called just now)
+tick(5_000); api(pc, 'renew', d.seq, '', 5_000);
+assert.equal(api(pc, 'dismiss', '', 5_000).away, true);
+d = api(phone, 'summon', '');
+assert.equal(d.owner, 'android:1'); assert.equal(d.clear, true); assert.equal(d.away, undefined);
+// an ordinary hand-over afterwards works as before
+tick(2_000); api(phone, 'renew', d.seq, '', 2_000);
+d = api(pc, 'claim', 'input', '');
+assert.equal(d.owner, 'pc:1'); assert.equal(d.from, 'android:1'); assert.equal(d.clear, false);
+console.log('PASS  소환 해제: only the holder dismisses, no claim brings her back, a 소환 does at once');
+
 // The relay channel (docs/SERVER.md "Relay"): one random secret per account, made on first use, the same on every
 // device (`whoami`) and on the web page's `status`, with the presence seq the page puts in its relay summon.
 const who1 = api(pc, 'whoami'), who2 = api(phone, 'whoami');
