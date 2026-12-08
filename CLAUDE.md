@@ -17,7 +17,7 @@ Rules that past bugs keep coming back to:
   `uia_engine_init`.
 - A cancelled or partial scan must not change persistent state.
 - Shutdown: `input_stop` before `uia_stop`.
-- Never start a process on the UI thread, not even our own exe: Windows checks an exe it has not seen inside
+- Never start an exe Windows may not have seen on the UI thread, our own above all: Windows checks such an exe inside
   `CreateProcess` (1-3 minutes here), and after a local build our own path names the new build (2026-12-09: 아이몬 메뉴
   froze her and the guard ended the run; `web_start_thread`).
 - A topmost window of ours can sit under ordinary windows with `WS_EX_TOPMOST` still set (Kim 2026-12-08: "not appears

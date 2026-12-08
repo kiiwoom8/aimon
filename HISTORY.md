@@ -6813,8 +6813,9 @@ last ten are all `worktree-agent-*` into `element-hints`.
   in a live test to take a minute (the stall test looked broken for that reason). Our own exe counts too: after a local
   build, `GetModuleFileName` still says Aimon.exe while the running file is Aimon.exe.old, so a start of "ourselves"
   starts the new build. 아이몬 메뉴's `web_client_start` did that on the UI thread and the guard ended her as hung
-  (2026-12-09; the check took 97-177 s that night). Every `CreateProcess` and `ShellExecute` of an exe goes on a
-  thread of its own. To test that first start live (one byte appended to a copy makes a file Windows has not seen),
+  (2026-12-09; the check took 97-177 s that night). A start of an exe Windows may not have seen (ours, a download, a build
+  of this repository) goes on a thread of its own; Windows' own programs and the signed browsers the bubble opens
+  start at once. To test that first start live (one byte appended to a copy makes a file Windows has not seen),
   expect every touch of the fresh file to wait: an `ls -la` of the copy waited 163 s, and the start after it 117 s
   more. Run the measuring program as a background command of its own (inside a command, `( prog & )` never ran on
   2026-12-09), and judge after the start's log line ("took ... ms to start"), not after a guessed wait.
