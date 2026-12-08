@@ -6814,9 +6814,10 @@ last ten are all `worktree-agent-*` into `element-hints`.
   build, `GetModuleFileName` still says Aimon.exe while the running file is Aimon.exe.old, so a start of "ourselves"
   starts the new build. 아이몬 메뉴's `web_client_start` did that on the UI thread and the guard ended her as hung
   (2026-12-09; the check took 97-177 s that night). Every `CreateProcess` and `ShellExecute` of an exe goes on a
-  thread of its own. To test that first start live, open nothing on the fresh file before the code under test does:
-  an `ls -la` of the copy waited 163 s for the same check, so the first 2026-12-09 test started the window in time
-  and proved nothing (one byte appended to a copy makes a file Windows has not seen; write it, then start it).
+  thread of its own. To test that first start live (one byte appended to a copy makes a file Windows has not seen),
+  expect every touch of the fresh file to wait: an `ls -la` of the copy waited 163 s, and the start after it 117 s
+  more. Run the measuring program as a background command of its own (inside a command, `( prog & )` never ran on
+  2026-12-09), and judge after the start's log line ("took ... ms to start"), not after a guessed wait.
 - **Under an administrator window, nothing we inject arrives.** Ctrl+Win+F24 (the touchpad) did not reach Windows with
   an elevated Task Manager in front, and `ShowWindowAsync` on it is refused (error 5). A fix for that state can only stop
   doing things (mouse mode off, the pointer shown), not try to steer it.
