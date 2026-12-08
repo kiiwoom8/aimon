@@ -35,14 +35,20 @@ import java.util.concurrent.Executors;
    browser. Extras: "page" (home, shop, pvp, community, settings), "account" (= settings), "update" (the update
    notification), "section" ("shortcuts" with page settings: the page scrolls to 설정 → 바로가기, the bubble's 바로가기 편집).
    The pet over other apps is on by default: the first time the app runs signed in without the overlay
-   permission it opens Android's permission screen once (Kim 2026-12-03: "default to 다른 앱 위에 표시"). */
+   permission it opens Android's permission screen once (Kim 2026-12-03: "default to 다른 앱 위에 표시").
+   Since 2026-12-08 the page shows no menu while she cannot appear on this phone (web.html renderGate; Kim: "when this
+   option is disabled, block the aimon menu access ... first let them enable this option"): its one button asks for the
+   permission (askOverlay), and this activity watches the permission while Android's screen is open and comes back
+   in front with the pet on the moment it is granted (watchOverlay), so the menu opens without a way back to find.
+   state().canAsk is false on a phone that can never grant it (Android Go), which the page does not gate. */
 public final class MainActivity extends Activity {
     private static final String[] PAGES = {"home", "shop", "pvp", "community", "settings"};
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ExecutorService updates = Executors.newSingleThreadExecutor();
     private WebView web;
     private Bridge bridge;
-    private boolean pendingOverlay, pendingUpdate, askedInstall;
+    private boolean pendingOverlay, pendingUpdate, askedInstall, resumed;
+    private android.app.AppOpsManager.OnOpChangedListener overlayWatch;   // set while Android's permission screen may be open
     private volatile boolean loggingIn;
     private int loadGen;
     private volatile String wantView = "", wantSection = "", message = "", updateLine = "";
@@ -193,6 +199,7 @@ public final class MainActivity extends Activity {
                         .put("email", Account.email(MainActivity.this))
                         .put("pet", TailmonService.enabled(MainActivity.this))
                         .put("canDraw", Settings.canDrawOverlays(MainActivity.this))
+                        .put("canAsk", canAskOverlay())   // false: this phone never grants it (the page then shows the menu)
                         .put("update", updateLine)
                         .put("busy", loggingIn)
                         .put("size", TailmonService.shownSize(MainActivity.this))
@@ -280,7 +287,66 @@ public final class MainActivity extends Activity {
 
     private void askOverlay() {
         pendingOverlay = true;
-        startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+        watchOverlay();
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+        } catch (Exception e) {   // no such screen on this phone: the app's own settings page has the switch on most
+            try {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+            } catch (Exception again) {
+                pendingOverlay = false;
+                unwatchOverlay();
+                Toast.makeText(this, Tx.t("M_NEED_OVERLAY2"), Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    /** Android grants 다른 앱 위에 표시 on this phone: never on Android Go (a low-RAM device, Android 10 and later) */
+    private boolean canAskOverlay() {
+        if (Settings.canDrawOverlays(this)) return true;
+        android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        return am == null || !am.isLowRamDevice();
+    }
+
+    /** While Android's permission screen is open: the moment the permission turns on for Aimon the pet goes on and this
+     *  page comes back in front by itself (an app that holds the permission may start an activity from the background),
+     *  where the menu then opens. Without it the user had to find the way back (Back, or the app again). */
+    private void watchOverlay() {
+        if (overlayWatch != null) return;
+        android.app.AppOpsManager ops = (android.app.AppOpsManager) getSystemService(APP_OPS_SERVICE);
+        if (ops == null) return;
+        overlayWatch = (op, pkg) -> {
+            if (getPackageName().equals(pkg)) runOnUiThread(() -> overlayChanged(0));
+        };
+        try {
+            ops.startWatchingMode(android.app.AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, getPackageName(), overlayWatch);
+        } catch (Exception e) {
+            overlayWatch = null;   // the return through onResume still works
+        }
+    }
+
+    private void unwatchOverlay() {
+        if (overlayWatch == null) return;
+        android.app.AppOpsManager ops = (android.app.AppOpsManager) getSystemService(APP_OPS_SERVICE);
+        try { if (ops != null) ops.stopWatchingMode(overlayWatch); } catch (Exception ignored) {}
+        overlayWatch = null;
+    }
+
+    /** the permission's switch moved: Settings.canDrawOverlays can trail the change for a moment, so look a few times */
+    private void overlayChanged(int tries) {
+        if (isFinishing() || isDestroyed() || overlayWatch == null) return;
+        if (!Settings.canDrawOverlays(this)) {
+            if (tries < 6) web.postDelayed(() -> overlayChanged(tries + 1), 250);
+            return;
+        }
+        unwatchOverlay();
+        pendingOverlay = false;
+        enable();
+        if (!resumed) {
+            try {
+                startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));   // singleTask: back on top
+            } catch (Exception ignored) { /* the user comes back by hand; onResume finds it on */ }
+        }
     }
 
     /** The pet over other apps is on unless the user turned it off (TailmonService.enabled): signed in without the
@@ -359,6 +425,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        resumed = true;
         web.onResume();
         if (pendingOverlay) {
             pendingOverlay = false;
@@ -369,6 +436,8 @@ public final class MainActivity extends Activity {
         } else {
             askOverlayOnce();
         }
+        // the page reads the app every second; now at once, so a gate whose permission was just granted opens the menu
+        web.evaluateJavascript("typeof appTick==='function'&&appTick()", null);
         if (BuildConfig.SELF_UPDATE && pendingUpdate) {   // asks for the switch once; back with it on, the update installs
             if (getPackageManager().canRequestPackageInstalls()) { checkUpdate(true); pendingUpdate = false; }
             else if (!askedInstall) { askedInstall = true; askInstallPermission(); }
@@ -377,6 +446,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        resumed = false;
         web.onPause();
         super.onPause();
     }
@@ -386,6 +456,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        unwatchOverlay();
         worker.shutdown();
         updates.shutdown();
         if (web != null) { web.removeJavascriptInterface("AimonApp"); web.destroy(); }

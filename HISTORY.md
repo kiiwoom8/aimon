@@ -5149,6 +5149,34 @@ with the state kept, an ordinary hand-over afterwards), `pet_settings_test.mjs` 
 Not checked: mingw-w64 (CI), the phone on a device, the build swapped in on Kim's PC (a running process held
 `Aimon.exe.old`, and process inspection was refused; the PC takes the release by itself).
 
+### The phone's menu waits for 다른 앱 위에 표시 (2026-12-08)
+
+Kim: "when show the pet over other apps option is disabled in mobile, aimon and it's summoning icon doesn't appear, though
+users can get confused because of this (why aimon not appeared!) so, when this option is disabled, block the aimon menu
+access. when access without that option disabled, first let them enable this option. implement this smart."
+
+- **Where.** In the page (`web.html` `renderGate`), not a native screen: the page already reads `AimonApp.state()` every
+  second, so it unblocks the moment the permission and the pet are both on, it goes live with a server deploy (an app
+  from before this change gets it too: it only needs `canDraw` and `setPet`), and it is translated like the rest. While
+  gated, `body.gated` hides the tabs, the coin pill, the boot skeleton, the sign-in card and the menu; one card says that
+  neither she nor the summon icon can appear, with steps for Android's screen (Android 11 and later show a list there,
+  so the step says to pick 아이몬) and one button. With the permission but the pet off (아이몬 종료), the button is
+  아이몬 켜기 and nothing else opens.
+- **Smart return.** `askOverlay` now also watches the permission's app op (`watchOverlay`, `AppOpsManager.startWatchingMode`);
+  when it turns on (`Settings.canDrawOverlays` trails the op for a moment: looked at up to six times, 250 ms apart) the
+  pet goes on and `MainActivity` starts itself again (singleTask: back on top; allowed from the background once the app
+  holds the permission). `onResume` asks the page to read the app at once (`appTick`), so there is no second of stale gate.
+  A phone with no overlay screen gets the app's own settings page, and a toast if it has neither (it used to crash on
+  `ActivityNotFoundException`).
+- **Never a dead end.** `canAsk` (state) is false on an Android Go phone (`ActivityManager.isLowRamDevice`), which can
+  never grant the permission: no gate there, and the old switch. 설정 → 이 폰's switch is a status row with **끄기** now,
+  which asks first (off locks the menu until she is on again) and points to 소환 해제 for hiding her for a while.
+
+Checked: a throwaway Playwright run of the built page under a fake `AimonApp` (ko, en: permission off, pet off, an app
+without `canAsk`: gate shown, tabs hidden, the button calls `setPet(true)`, the gate goes within a tick once both are on;
+Android Go and signed out: no gate; the English card has no Korean left), `i18n_test.mjs`, `tools/android_javac.sh`.
+Not checked: on a phone (the return from Android's screen, OEM settings screens), the emulator tests (CI).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -5459,6 +5487,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 266 | This commit | 12-08 | Aimon | Click hints no longer label her body or the summon orb (`secretary_hint_target`, `aimon_widget_hint_target` removed; `hint.c` merges only our dialogs' controls); Shift twice calls her | Kim: "exclude aimon from clickable element from vim navigator. i can already call this with shift shift" |
 | 267 | This commit | 12-08 | Aimon | `aimon_notes.c` copies note ids with `lstrcpynA`, not `snprintf("%s")`: mingw-w64's GCC reported format truncation (-Werror) and the Build check failed on both architectures | Found by the Build check run for the hung-run line (branch `ci-stuck-check`) |
 | 268 | This commit | 12-08 | Aimon | 소환 해제 in the bubble, PC and phone: the server's `dismiss` leaves her nobody's with `away`, every claim refused until a 소환; every device shows its summon icon; web 말풍선 구성 item and 내 기기 line; `tools/android_javac.sh` compiles the phone's Java on a PC |
+| 269 | This commit | 12-08 | Aimon | The app shows no menu while she cannot appear on the phone: one card (web.html `renderGate`) with the button to Android's 다른 앱 위에 표시 screen or 아이몬 켜기; `MainActivity` watches the permission and comes back by itself when it is granted; `canAsk` spares Android Go |
 
 ## 5. Lessons learned: rules not to break
 
@@ -6705,6 +6734,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | The web 메모 card shows 8 open notes, then 더 보기; done to-dos fold under 완료 n개; a 메모장 note shows 4 lines | 2026-12-07 | Every note at full height, done ones among them |
 | A web 메모 row has one 고치기 button; time, move, 맨 위로 and delete are in its panel | 2026-12-07 | 시간 정하기 and a delete button on every row |
 | 소환 해제 leaves her nobody's and `away`: no claim of any reason takes her until a 소환 | 2026-12-08 | No way to send her off a screen except 아이몬 종료 (which stopped the app) |
+| The phone app shows one card instead of its menu while she cannot appear there (permission or pet off), and comes back by itself when the permission is granted | 2026-12-08 | The menu with an off switch; she and the summon icon silently absent |
 | Tick, delete, 맨 위로 and a move to the other list on the web page can be undone for 6 s; a delete is sent after that | 2026-12-07 | Deleted at one click, no undo |
 
 ## 7. Open threads

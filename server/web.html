@@ -405,6 +405,16 @@ window.AIMON_FIRST = (function () {
   .login { max-width:400px; margin:12vh auto 0; text-align:center; padding:32px 24px; }
   .login .brand { justify-content:center; font-size:28px; margin-bottom:10px; }
   .login .btn { height:44px; padding:0 20px; margin-top:16px; font-size:15px; }
+  /* the app's overlay gate (renderGate): it stands in for the whole menu while the pet cannot show on this phone */
+  body.gated #app, body.gated #tabs, body.gated #coinPill, body.gated #boot, body.gated #login { display:none !important; }
+  .gate { max-width:420px; margin-top:8vh; }
+  .gate-ico { width:64px; height:64px; margin:0 auto 14px; border-radius:18px; display:grid; place-items:center; background:var(--acc-soft); color:var(--acc); }
+  .gate-ico .ms { font-size:34px; }
+  .gate-title { font-size:20px; line-height:1.35; margin:0 0 8px; letter-spacing:-.02em; }
+  .gate-steps { text-align:left; margin:16px auto 0; padding:0 0 0 22px; max-width:320px; line-height:1.6; }
+  .gate-steps li + li { margin-top:4px; }
+  .gate .btn { width:100%; max-width:320px; }
+  .gate-note { margin:14px 0 0; font-size:13px; }
   .skel { background:linear-gradient(90deg, var(--surface-2) 25%, color-mix(in srgb, var(--surface-2) 55%, var(--surface)) 50%, var(--surface-2) 75%);
     background-size:300% 100%; animation:shimmer 1.3s infinite linear; border-radius:10px; }
   @keyframes shimmer { from { background-position:100% 0; } to { background-position:-50% 0; } }
@@ -456,6 +466,15 @@ window.AIMON_FIRST = (function () {
     <p class="mute">Google 계정으로 로그인하면 내 아이몬의 상태를 보고, 상점과 모듈, 기기 설정을 바로 쓸 수 있어요. 앱과 같은 계정으로 로그인하세요.</p>
     <a class="btn p" id="loginLink" href="<?= loginUrl ?>?w=1" target="_top">Google 계정으로 로그인</a>
     <p class="legal"><a data-privacy href="#" target="_blank" rel="noopener">개인정보 처리방침</a></p>
+  </section>
+
+  <section id="gate" class="card login gate" hidden aria-labelledby="gateTitle">
+    <div class="gate-ico"><span class="ms fill">pets</span></div>
+    <h1 class="gate-title" id="gateTitle" tabindex="-1">아이몬이 폰 화면에 나오게 해 주세요</h1>
+    <p class="mute" id="gateText"></p>
+    <ol class="gate-steps" id="gateSteps" hidden></ol>
+    <button class="btn p" id="gateBtn" type="button"></button>
+    <p class="faint gate-note">잠깐 숨기고 싶을 때는 말풍선의 소환 해제를 누르세요</p>
   </section>
 
   <section id="boot" aria-hidden="true">
@@ -951,8 +970,52 @@ function appTick() {
   var nk = [st.notifAccess, st.notifApps, st.notifReady].join();
   if (nk !== notifKey) { notifKey = nk; if (last && last.modules) agendaRedraw(); }
   if (notifWant && st.notifReady) { notifWant = false; setModule({ notif: 1 }); }   // 알림 보기: the phone has its access, the switch goes on
+  renderGate(st);
   renderPhone(st);
 }
+/* The overlay gate (Kim 2026-12-08: "when show the pet over other apps option is disabled in mobile, aimon and it's
+   summoning icon doesn't appear ... users can get confused (why aimon not appeared!) so, when this option is disabled,
+   block the aimon menu access. when access without that option disabled, first let them enable this option"): signed in
+   in the app while Android's 다른 앱 위에 표시 is off (canDraw) or the pet is off on this phone (pet), the page shows this
+   card instead of the menu, with one button: the permission's screen (MainActivity.askOverlay, which comes back here by
+   itself once it is on) or, with the permission, the pet on. The page reads the app every second, so the menu opens the
+   moment both are on. A phone that cannot grant the permission at all (Android Go; canAsk false) is never gated; an app
+   from before canAsk is treated as able to. */
+var gateOn = false, gateKind = '';
+function gateWanted(st) { return !!(st && st.signedIn && !(st.pet && st.canDraw) && st.canAsk !== false); }
+function renderGate(st) {
+  var want = gateWanted(st);
+  if (want !== gateOn) {
+    gateOn = want;
+    document.body.classList.toggle('gated', want);
+    $('gate').hidden = !want;
+    if (want) { try { window.scrollTo(0, 0); } catch (e) {} }
+    else { gateKind = ''; if (!st || st.signedIn) say(t('아이몬이 폰 화면에 나왔어요.')); }
+  }
+  if (!want) return;
+  var kind = st.canDraw ? 'pet' : 'draw';
+  if (kind === gateKind) return;
+  gateKind = kind;
+  $('gateBtn').disabled = false;
+  if (kind === 'draw') {
+    $('gateText').textContent = t('다른 앱 위에 표시가 꺼져 있어서 아이몬도, 소환 아이콘도 이 폰에 나올 수 없어요. 켜면 아이몬 메뉴가 바로 열려요.');
+    $('gateSteps').innerHTML = '<li>' + t('아래 버튼을 누르면 Android 설정이 열려요') + '</li><li>' +
+      t('목록이 나오면 아이몬을 고르고 다른 앱 위에 표시 허용을 켜요') + '</li><li>' + t('켜면 이 화면으로 돌아와 메뉴가 열려요') + '</li>';
+    $('gateSteps').hidden = false;
+    $('gateBtn').innerHTML = icon('open_in_new') + esc(t('다른 앱 위에 표시 켜기'));
+  } else {
+    $('gateText').textContent = t('이 폰에서 아이몬이 꺼져 있어서 아이몬도, 소환 아이콘도 나오지 않아요. 켜면 아이몬 메뉴가 열려요.');
+    $('gateSteps').hidden = true;
+    $('gateBtn').innerHTML = icon('pets') + esc(t('아이몬 켜기'));
+  }
+}
+$('gateBtn').addEventListener('click', function () {
+  if (!APP) return;
+  if (!APP.setPet(true)) { say(t('먼저 Google 계정으로 로그인하세요.')); return; }
+  $('gateBtn').disabled = true;   // enabled again when the gate's kind changes or the next tick finds it still off
+  say(gateKind === 'draw' ? t('아이몬의 다른 앱 위에 표시 허용을 켜 주세요') : t('아이몬을 켜는 중…'));
+  setTimeout(function () { gateKind = ''; appTick(); }, 1500);
+});
 function renderPhone(st) {
   var k = JSON.stringify([st.version, st.signedIn, st.email, st.pet, st.canDraw, st.update, st.busy, st.size, st.sizeMax, st.boot, st.saver, st.early]);
   if (k === appKey) return;
@@ -961,10 +1024,14 @@ function renderPhone(st) {
   $('acctCard').hidden = true;   // the app's own account row below replaces the web session's 로그아웃
   $('appVer').textContent = t('앱 {v}', { v: st.version });
   var on = st.pet && st.canDraw;
+  // on: the menu shows only then (renderGate), so the row says so and offers 끄기, which asks first (it locks the menu
+  // until she is on again); a phone that cannot grant the permission (canAsk false) keeps the switch
   stableHtml('phone',
+    (on || st.canAsk === false ?
     '<div class="set-row">' + icon('smartphone') + '<div class="grow"><b>' + t('다른 앱 위에 펫 표시') + '</b><div class="mute">' +
-      (st.canDraw ? (on ? t('켜져 있어요') : t('꺼져 있어요')) : t('켜면 Android 권한 화면이 열려요')) + '</div></div>' +
-      '<label class="sw"><input type="checkbox" aria-label="' + t('다른 앱 위에 펫 표시') + '" data-app-pet="1"' + (on ? ' checked' : '') + '><span></span></label></div>' +
+      (on ? t('켜져 있어요 · 잠깐 숨기려면 말풍선의 소환 해제') : st.canDraw ? t('꺼져 있어요') : t('이 폰은 다른 앱 위에 표시를 허용하지 않아요')) + '</div></div>' +
+      (on ? '<button class="btn sm" data-app="petoff">' + t('끄기') + '</button>' :
+            '<label class="sw"><input type="checkbox" aria-label="' + t('다른 앱 위에 펫 표시') + '" data-app-pet="1"><span></span></label>') + '</div>' : '') +
     (st.size && typeof APP.setSize === 'function' ? sizeRow('app', Number(st.size), 0, false, Number(st.sizeMax)) : '') +   // an app from before 2026-12-03 has none
     (typeof APP.setBoot === 'function' ? bootRow('app', st.boot !== false, false, t('폰을 켜면 자동 실행')) : '') +
     (typeof APP.setBatterySaver === 'function' ? saverRow(st.saver !== false) : '') +
@@ -2509,6 +2576,10 @@ document.addEventListener('click', function (e) {
   else if (b.dataset.app && APP) {   // 설정 → 이 폰 (the app)
     if (b.dataset.app === 'update') { APP.checkUpdate(); appKey = ''; setTimeout(appTick, 150); }
     else if (b.dataset.app === 'login') { APP.login(); appKey = ''; say('브라우저에서 Google 로그인을 마치면 바로 돌아와요…'); }
+    else if (b.dataset.app === 'petoff') {   // the menu closes until she is on again (renderGate): say so first
+      if (!confirm(t('이 폰에서 아이몬을 끌까요? 아이몬과 소환 아이콘이 이 폰에서 사라지고, 다시 켤 때까지 아이몬 메뉴가 잠겨요. 잠깐 숨기려면 말풍선의 소환 해제를 쓰세요.'))) return;
+      APP.setPet(false); appKey = ''; setTimeout(appTick, 300);
+    }
     else if (b.dataset.app === 'notif' && typeof APP.notifSetup === 'function') APP.notifSetup();
   }
 });
