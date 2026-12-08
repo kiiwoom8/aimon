@@ -79,7 +79,7 @@
    from NT_WARN short of the limit. Tick, delete, 맨 위로 and a move to the other list have 되돌리기; a delete reaches the server
    only when its undo time is over (or the page is hidden). */
 var NT_FOLD = 8, NT_FIND = 8, NT_WARN = 10;
-var nt = { seq: -1, items: [], max: 50, textMax: 1000, memoMax: 1000, loading: false, adding: false, editing: '', reqs: {}, tab: ntTabSaved(), drag: null, settling: false,
+var nt = { seq: -1, items: [], max: 50, textMax: 10000, memoMax: 10000, loading: false, adding: false, editing: '', reqs: {}, tab: ntTabSaved(), drag: null, settling: false,
   late: null, q: '', more: ntMore(ntPref('aimonNoteMore')), doneOpen: !!ntPref('aimonNoteDone'), full: {}, gone: {}, del: null, just: {}, fresh: {} };
 
 function ntTabSaved() { try { return localStorage.getItem('aimonNoteTab') === 'memo' ? 'memo' : 'todo'; } catch (e) { return 'todo'; } }
@@ -143,7 +143,7 @@ function ntRender(v) {
   nt.seq = v.seq;
   if (v.max) nt.max = v.max;
   if (v.text) { nt.textMax = v.text; if ($('noteText')) $('noteText').maxLength = v.text; }   // the to-do limit (was 200)
-  if (v.memoText) nt.memoMax = v.memoText;
+  if (v.memoText) { nt.memoMax = v.memoText; if ($('memoText')) $('memoText').maxLength = v.memoText; }
   ntDraw();
 }
 function ntDraw() {
@@ -212,26 +212,29 @@ function ntDraw() {
         esc(t('{list}에서 {n}개 보기', { list: memo ? t('할 일') : t('메모장'), n: counts[other] })) + '</button>' : '') + '</li>';
     } else h = '<li class="mute nt-empty">' + esc(memo ? t('아직 메모장이 비어 있어요.') : t('아직 메모가 없어요.')) + '</li>';
   }
-  // a redraw keeps what is being typed in an open edit panel
-  var f = $('ntEditText'), keep = f ? { text: f.value, due: $('ntEditDue') ? $('ntEditDue').value : null, s: f.selectionStart, e: f.selectionEnd } : null;
+  // a redraw keeps what is being typed in an open edit panel, in that note's panel only (another note's 고치기 opened meanwhile
+  // got the first note's text, and 저장 wrote it over the second note)
+  var f = $('ntEditText'), keep = f ? { id: f.dataset.ntFor, text: f.value, due: $('ntEditDue') ? $('ntEditDue').value : null, s: f.selectionStart, e: f.selectionEnd } : null;
   stableHtml('noteList', h);
   f = $('ntEditText');
-  if (keep && f && f.value !== keep.text) {
+  if (keep && f && f.dataset.ntFor === keep.id && f.value !== keep.text) {
     f.value = keep.text;
     if (keep.due !== null && $('ntEditDue')) $('ntEditDue').value = keep.due;
     if (document.activeElement === f) try { f.setSelectionRange(keep.s, keep.e); } catch (x) {}
   }
   ntMeasure();
 }
-/* one row: a to-do's tick, the text, its time; a 메모장 note's text (4 lines until 전체 보기); one 고치기 button; the handle */
+/* one row: a to-do's tick, the text, its time; a 메모장 note's text; a note longer than 4 lines shows 4 until 전체 보기 (a to-do
+   too since it may be as long as a 메모, 2026-12-08); one 고치기 button; the handle */
 function ntRow(i, memo, words, now, grips) {
   var id = esc(i.id), just = nt.just[i.id] !== undefined, done = !!i.done, editing = nt.editing === i.id && !done, open = !!nt.full[i.id];
   var h = '<li class="nt-row' + (memo ? ' memo' : '') + (done ? ' done' : '') + (nt.fresh[i.id] === 2 ? ' fresh' : '') + '" data-id="' + id + '">';
   if (!memo) h += '<button type="button" class="nt-check' + (done ? ' on' : '') + '" data-nt-done="' + id + '" aria-pressed="' + done + '" aria-label="' +
     esc(done ? t('다시 열기') : t('완료')) + '">' + (done ? icon('check') : '') + '</button>';
-  // a 메모장 note being edited shows its first line only: the whole text is in the editor below
-  h += '<div class="nt-body"><div class="nt-text' + (memo && editing ? ' clamp1' : memo && !open && !words.length ? ' clamp' : '') + '">' + ntMark(i.text, words) + '</div>';
-  if (memo && !words.length && !editing) h += '<button type="button" class="nt-full" data-nt-full="' + id + '" aria-expanded="' + open + '"' + (open ? '' : ' hidden') + '>' +
+  // a note being edited in a box of several lines shows its first line only: the whole text is in the editor below
+  var big = memo || ntLong(i.text);
+  h += '<div class="nt-body"><div class="nt-text' + (big && editing ? ' clamp1' : !editing && !open && !words.length ? ' clamp' : '') + '">' + ntMark(i.text, words) + '</div>';
+  if (!words.length && !editing) h += '<button type="button" class="nt-full" data-nt-full="' + id + '" aria-expanded="' + open + '"' + (open ? '' : ' hidden') + '>' +
     esc(open ? t('접기') : t('전체 보기')) + '</button>';
   if (!memo && i.due) h += '<div class="nt-meta">' + (done ? '<span class="chip">' + icon('event') + esc(ntWhen(i.due)) + '</span>' :
     '<button type="button" class="chip' + (ntIsLate(i, now) ? ' late' : '') + '" data-nt-when="' + id + '" title="' + esc(t('시간 바꾸기')) + '">' +
@@ -245,12 +248,14 @@ function ntRow(i, memo, words, now, grips) {
   else if (grips && just) h += '<span class="nt-grip" aria-hidden="true"></span>';
   return h + (editing ? ntPanel(i, memo) : '') + '</li>';
 }
+/* a to-do too long for one line of the editor: it is edited in a box of several lines, as a 메모 */
+function ntLong(text) { return text.length > 70 || text.indexOf('\n') >= 0; }
 /* the 고치기 panel: the text, a to-do's time, 저장 / 취소, and the rarer actions (맨 위로, the other list, 삭제) */
 function ntPanel(i, memo) {
   var id = esc(i.id), first = ntOpenIds(ntKind(i)).indexOf(i.id) <= 0;
   var rows = Math.min(14, Math.max(4, i.text.split(/\n/).length + Math.ceil(i.text.length / 70)));   // the editor fits the note
-  var h = '<div class="nt-edit">' + (memo ? '<textarea id="ntEditText" rows="' + rows + '" maxlength="' + nt.memoMax + '" aria-label="' + esc(t('고치기')) + '">' + esc(i.text) + '</textarea>'
-    : '<input id="ntEditText" maxlength="' + nt.textMax + '" value="' + esc(i.text) + '" aria-label="' + esc(t('고치기')) + '" enterkeyhint="done">');
+  var h = '<div class="nt-edit">' + (memo || ntLong(i.text) ? '<textarea id="ntEditText" data-nt-for="' + id + '" rows="' + rows + '" maxlength="' + (memo ? nt.memoMax : nt.textMax) + '" aria-label="' + esc(t('고치기')) + '">' + esc(i.text) + '</textarea>'
+    : '<input id="ntEditText" data-nt-for="' + id + '" maxlength="' + nt.textMax + '" value="' + esc(i.text) + '" aria-label="' + esc(t('고치기')) + '" enterkeyhint="done">');
   if (!memo) h += '<div class="nt-edit-when"><input type="datetime-local" id="ntEditDue" value="' + esc(ntLocal(i.due)) + '" aria-label="' + esc(t('알림 시간')) + '">' +
     '<button type="button" class="btn sm ghost" data-nt-clear="' + id + '"' + (i.due ? '' : ' hidden') + '>' + esc(t('시간 지우기')) + '</button></div>';
   return h + '<div class="nt-edit-bar"><button type="button" class="btn sm p" data-nt-save="' + id + '">' + esc(t('저장')) + '</button>' +
@@ -259,7 +264,7 @@ function ntPanel(i, memo) {
     '<button type="button" class="btn sm ghost" data-nt-move="' + id + '">' + esc(memo ? t('할 일로') : t('메모장으로')) + '</button>' +
     '<button type="button" class="btn sm ghost icon bad" data-nt-del="' + id + '" aria-label="' + esc(t('삭제')) + '" title="' + esc(t('삭제')) + '">' + icon('delete') + '</button></div></div>';
 }
-/* 전체 보기 shows only on a 메모장 note longer than its 4 lines (measured again when the list's size changes) */
+/* 전체 보기 shows only on a note longer than its 4 lines (measured again when the list's size changes) */
 function ntMeasure() {
   Array.prototype.forEach.call($('noteList').querySelectorAll('.nt-text.clamp'), function (el) {
     var b = el.parentNode.querySelector('.nt-full');

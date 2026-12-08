@@ -1,8 +1,8 @@
 /* 메모 (notes and todos), docs/SERVER.md "메모".
  *
  * `notes` {items: [{id, text, due, done, seen, at, ord, k}], reqs: [request ids]}: the notes the account's devices and the
- * web page share, in two lists (`k`): 0 할 일 (a to-do: 1-1000 characters, a time if wanted, ticked off when done) and 1 메모
- * (a long-term note: 1-1000 characters, no time, never ticked). Each list is in the user's own order (`ord`: 1..n among its
+ * web page share, in two lists (`k`): 0 할 일 (a to-do: 1-10000 characters, a time if wanted, ticked off when done) and 1 메모
+ * (a long-term note: 1-10000 characters, no time, never ticked). Each list is in the user's own order (`ord`: 1..n among its
  * open notes; a new note goes last, noteSet {after: id} moves one, '' to the top; a note from before the order existed takes
  * its place by time, then as it came); done to-dos follow, the latest first.
  * Server-only (`put` refuses it); every change goes through noteAdd / noteSet / noteDel (device) or the same
@@ -14,7 +14,9 @@
  * (오늘의 기록, the day log of `days`, was removed: an old `days` document is left as it is and nothing reads it.) */
 
 var NOTES_ = {
-  MAX: 50, TEXT: 1000, MEMO_TEXT: 1000, BYTES: 200000, REQ_KEEP: 20,   // TEXT was 200 until 2026-12-08 (Kim: "remove 200 char limit")
+  // a note of either list: 10000 characters (a to-do was 200 until 2026-12-08, Kim: "remove 200 char limit"); far past any note,
+  // so the real bound is BYTES, the whole document, which answers with its own message (notes.bytes)
+  MAX: 50, TEXT: 10000, MEMO_TEXT: 10000, BYTES: 200000, REQ_KEEP: 20,
   DONE_KEEP_MS: 3 * 86400000,         // a done note is dropped this long after it was ticked
   DUE_PAST_MS: 400 * 86400000, DUE_FUTURE_MS: 5 * 365 * 86400000
 };

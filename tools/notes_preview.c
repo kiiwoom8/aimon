@@ -177,6 +177,55 @@ static void measure(const char *name)
            L.scroll_max, L.nchips, g_nrow);
 }
 
+// Notes of the longest length (NT_MEMO, 2026-12-08: no 200 cap): the field takes them whole, and a note and a queued add of
+// that length come back whole from the file (Aimon.notes), so a long note written offline survives a restart.
+static void long_text_check(void)
+{
+    static WCHAR big[NT_MEMO + 2], back[NT_MEMO + 2];
+    static char big8[NT_MEMO * 3 + 8];
+    static Note keep;
+    int i, n;
+    for (i = 0; i < NT_MEMO; ++i) big[i] = (WCHAR)(0xAC00 + (i * 7) % 11172);   // Hangul: three UTF-8 bytes each
+    big[NT_MEMO] = 0;
+    if ((int)SendMessageW(g_ed_text, EM_GETLIMITTEXT, 0, 0) != NT_MEMO) {
+        printf("FAIL field: limit %d, not %d\n", (int)SendMessageW(g_ed_text, EM_GETLIMITTEXT, 0, 0), NT_MEMO);
+        ++g_warn;
+    }
+    set_field_text(big);
+    n = field_text(back, NT_MEMO + 2);
+    if (n != NT_MEMO || wcscmp(back, big) != 0) { printf("FAIL field: %d characters back of %d\n", n, NT_MEMO); ++g_warn; }
+    set_field_text(L"");
+    EnterCriticalSection(&g_cs);
+    ZeroMemory(&g_notes[0], sizeof(Note));
+    ZeroMemory(&g_jobs[0], sizeof(Job));
+    lstrcpynA(g_notes[0].id, "n0badcafe", sizeof(g_notes[0].id));
+    lstrcpynW(g_notes[0].text, big, NT_MEMO + 1);
+    g_jobs[0].op = JOB_ADD;
+    lstrcpynA(g_jobs[0].req, "pcroundtrip00001", sizeof(g_jobs[0].req));
+    lstrcpynA(g_jobs[0].id, "n0badcaff", sizeof(g_jobs[0].id));
+    w_to_utf8(big, g_jobs[0].text, (int)sizeof(g_jobs[0].text));
+    g_nnotes = 1;
+    g_njobs = 1;
+    g_loaded = TRUE;
+    g_acct[0] = 0;
+    keep = g_notes[0];
+    lstrcpynA(big8, g_jobs[0].text, sizeof(big8));
+    LeaveCriticalSection(&g_cs);
+    notes_save();
+    g_nnotes = g_njobs = 0;
+    ZeroMemory(&g_notes[0], sizeof(Note));
+    ZeroMemory(&g_jobs[0], sizeof(Job));
+    notes_load();
+    if (g_nnotes != 1 || wcscmp(g_notes[0].text, keep.text) != 0) {
+        printf("FAIL file: the %d-character note did not come back whole\n", NT_MEMO);
+        ++g_warn;
+    } else if (g_njobs != 1 || strlen(big8) != (size_t)NT_MEMO * 3 || strcmp(g_jobs[0].text, big8) != 0) {
+        printf("FAIL file: the queued add of it did not come back whole\n");
+        ++g_warn;
+    } else
+        printf("long notes: the field takes %d characters; a note and a queued add of them come back from the file whole\n", NT_MEMO);
+}
+
 static void save(const WCHAR *name)
 {
     static const CLSID png = {0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
@@ -366,6 +415,7 @@ int main(void)
     PostMessageW(g_win, WM_NT_VIEW, 0, 0);
     pump(100);
     save(L"dark-150dpi-130-list");
+    long_text_check();
     if (g_win) { g_closing = TRUE; DestroyWindow(g_win); }
     printf("%d warnings\n", g_warn);
     {

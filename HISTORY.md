@@ -5201,18 +5201,35 @@ char limit of note taking" (AI 본부 협업 board `cmxe4yuo5`, item 7).
   `WM_KILLFOCUS` (a pick left half done is nothing picked).
 - **The phone's sheet stays too** (PC and phone in step): a tap beside it only puts the keyboard away; 닫기, Back, a drag
   down or leaving the app close it.
-- **No 200-character cap.** 할 일 takes 1,000 characters as 메모장 does: `NOTES_.TEXT` 1000 (server), `NT_TEXT` = `NT_MEMO`
-  (PC; every buffer was already `NT_MEMO` long, so nothing grows), `LIMIT_TODO` 1000 with the count from 900 (phone), the
-  web composer's and editor's `maxlength` (the view now carries `text`, the to-do limit, beside `memoText`). Moving a
-  long 메모 to 할 일 is no longer refused. The document cap (200,000 bytes) is the only bound left on a full account; it
-  answers with its own message (`notes.bytes`).
+- **No 200-character cap.** First 1,000 (as 메모장; `ff86c4f`), then, after 미나미's review on the board ("1001자에서 다시
+  막힙니다": a cap of 1,000 is still a cap), 10,000 for both lists: far past any note (about five pages), so the bound a
+  user can meet is the account's notes document (200,000 bytes; about 66,000 Korean characters in all), which refuses with
+  its own words (`notes.bytes`) while every client keeps the typed text. Not unlimited, because one request is at most
+  64 KB (`smallMax`; ~20,000 Korean characters) and the PC keeps fixed buffers: `NT_MEMO` 10000 makes its static lists
+  about 11 MB of address space, touched only as far as notes are there. Server `NOTES_.TEXT` / `MEMO_TEXT` 10000 (the view
+  carries `text` beside `memoText`), PC `NT_TEXT` = `NT_MEMO` and the offline file read up to 16 MB (was 4 MB: full lists
+  and a full queue of 10,000-character changes come to about 10 MB, and a file over the cap was dropped whole), phone
+  `LIMIT_TODO` / `LIMIT_MEMO` 10000 (count from 9900), web `maxlength` from the view. Moving a long 메모 to 할 일 is no
+  longer refused. The web page folds any note past 4 lines (전체 보기, to-dos too) and edits a to-do longer than a line in a
+  box of several lines (Ctrl+Enter saves there, as in 메모장).
+- **A web bug the check found.** With one note's 고치기 panel open, 고치기 on another note opened its panel with the first
+  note's typed text (`ntDraw` keeps what is being typed across a redraw, but did not ask whose panel it was), and 저장
+  wrote it over the second note. The editor now carries `data-nt-for` and a redraw restores the text only into that
+  note's panel.
 - `tools/notes_preview.c` gets the `app_quit_begin` stub `tray.o` needs (it no longer linked, as `notice_preview` before
   `4301b12`).
 
-Checked: `node tools/notes_test.mjs` (95: a 1000-character to-do fits, 1001 refused, a 300-character 메모 becomes a to-do,
-the view's `text`), `-Werror` build of `aimon_notes.o`, `notes-preview` (every state drawn, 0 warnings), the build swapped
-in on this PC (`tools/aimon_swap.py`), `tools/android_javac.sh`. Not checked: the panel against a real outside click (the
-probe that opens it and activates a window of its own was not allowed to run in that session), the phone on a device.
+Checked: `node tools/notes_test.mjs` (98: a 10,000-character to-do fits, 10,001 refused, a 300-character 메모 becomes a
+to-do, the view's `text`; six notes of 10,000 Korean characters fill the document and the seventh is refused with
+`notes.bytes`, changing nothing), `i18n_test`, `api_vm_test`, `pet_settings_test`; `-Werror` builds of `aimon_notes.o`,
+`notes-preview` (every state drawn, 0 warnings, and the new `long_text_check`: the field's limit is 10,000, 10,000 Hangul
+go in and come back whole, a note and a queued add of that length survive `notes_save` / `notes_load`); a throwaway
+Playwright run of the built page with fake notes and no network (a 3,200-character to-do folds to 87 px with 전체 보기, a
+short one shows none, the composers take 10,000, the long one edits in a textarea that keeps typing over a redraw, the
+next 고치기 shows its own text); `tools/android_javac.sh`; the server deployed (`tools/deploy_server.sh`, live
+`server_test.py` PASS) and the live page read back. The build swapped in on this PC (`tools/aimon_swap.py`). Not checked:
+the panel against a real outside click (the probe that opens it and activates a window of its own was not allowed to run
+in that session), the phone on a device.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
@@ -5526,7 +5543,8 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 268 | This commit | 12-08 | Aimon | 소환 해제 in the bubble, PC and phone: the server's `dismiss` leaves her nobody's with `away`, every claim refused until a 소환; every device shows its summon icon; web 말풍선 구성 item and 내 기기 line; `tools/android_javac.sh` compiles the phone's Java on a PC |
 | 269 | This commit | 12-08 | Aimon | The app shows no menu while she cannot appear on the phone: one card (web.html `renderGate`) with the button to Android's 다른 앱 위에 표시 screen or 아이몬 켜기; `MainActivity` watches the permission and comes back by itself when it is granted; `canAsk` spares Android Go |
 | 270 | This commit | 12-08 | Aimon | `park` and `dismiss` reach the server (`AUTHED_`; park never had since 12-02); away answers name the pseudo-owner `away` with a live lease so older builds do not claim in a loop; a same-millisecond older answer and a queued dismiss no longer bring her back; `presence_test.mjs` routes every device call through `doPost` |
-| 270 | This commit | 12-08 | Aimon | 메모 stays open on a click elsewhere: the PC's panel is no flyout (open and above ordinary windows until Esc, × or a second 메모; the focus comes back where it was), the phone's sheet ignores a tap beside it; 할 일 takes 1,000 characters as 메모장 does (server `NOTES_.TEXT`, PC `NT_TEXT`, phone `LIMIT_TODO`, web `maxlength`; the view's `text`); `notes_preview` links again | Kim: "don't let the ui disappears when i click outside of the note ui. also, remove 200 char limit of note taking" |
+| 270 | `ff86c4f` | 12-08 | Aimon | 메모 stays open on a click elsewhere: the PC's panel is no flyout (open and above ordinary windows until Esc, × or a second 메모; the focus comes back where it was), the phone's sheet ignores a tap beside it; 할 일 takes 1,000 characters as 메모장 does (server `NOTES_.TEXT`, PC `NT_TEXT`, phone `LIMIT_TODO`, web `maxlength`; the view's `text`); `notes_preview` links again | Kim: "don't let the ui disappears when i click outside of the note ui. also, remove 200 char limit of note taking" |
+| 271 | This commit | 12-08 | Aimon | A note of either list takes 10,000 characters (server, PC with the offline file read to 16 MB, phone, web); the document's 200,000 bytes are the real bound (`notes.bytes`, text kept); the web page folds long to-dos and edits them in a textarea; a redraw no longer puts one note's typed text into another note's 고치기 panel (`data-nt-for`); `notes_preview` checks 10,000-character notes in the field and the file | 미나미's review: "1001자에서 다시 막힙니다" |
 
 ## 5. Lessons learned: rules not to break
 
@@ -6684,6 +6702,10 @@ last ten are all `worktree-agent-*` into `element-hints`.
   same session also used `sed -i` against the rule above; `git diff --stat` showed only the lines meant.
   Again the same day (the 메모 limit): an edit list with `'a\u0007b'` came out with a control byte; the editing script's
   one-match check refused it before anything was written. Edit lists go through the Write tool too.
+- **Never `git stash` / `git stash pop` to look at a file's old state in this checkout.** Its stash list keeps an old
+  entry (Damkong clip work, 2026-12-02); a push that stashes nothing followed by a pop applies that one instead
+  (2026-12-08: tried for a before / after look at `server/notes.html`; the push did stash and the pop took it back, so
+  nothing else moved). Use `git show HEAD:<path>` into the scratchpad.
 - **`python` in Git Bash on Kim's PCs is the Microsoft Store alias.** It prints `Python` and does nothing, and the shell goes
   on as if it had run (2026-12-08: an edit "ran" and changed no file). Call the interpreter by its path
   (`C:/Users/kiiwo/AppData/Local/Python/pythoncore-3.14-64/python.exe -X utf8`) and check `git diff --stat` after.
@@ -6780,7 +6802,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | The phone's 메모 is a sheet with the notes list, chips and a time picker, open until closed (닫기, Back, a drag down; a tap beside it keeps it, 2026-12-08) | 2026-12-05 | A one-note dialog with a typed time |
 | The PC's 메모 is a panel with the notes list, reminder chips and an inline time field, open until closed (Esc, ×, a second 메모) | 2026-12-05 | A two-box dialog with a typed time that closed after each note |
 | The PC's 메모 panel stays open and above ordinary windows when another window is clicked; the phone's sheet stays on a tap beside it | 2026-12-08 (Kim: "don't let the ui disappears when i click outside of the note ui") | Both closed (the PC's panel as a flyout when it lost the focus) |
-| A 할 일 note takes up to 1,000 characters, as a 메모장 note | 2026-12-08 (Kim: "remove 200 char limit of note taking") | 200 characters; a longer 메모 could not become a 할 일 |
+| A note of either list takes up to 10,000 characters; the account's notes space is the real bound | 2026-12-08 (Kim: "remove 200 char limit of note taking") | 할 일 200 and 메모장 1,000 characters; a longer 메모 could not become a 할 일 |
 | The PC's 메모 opens with the caret in the text field | 2026-12-07 | The list showing and no caret until the first key |
 | 메모 has two lists, 할 일 and 메모장, each in the order the user drags; a new note goes last | 2026-12-07 | One list sorted by time |
 | A note change made offline is kept on the device and sent later; only a refusal takes it back | 2026-12-07 | Given up and taken back when the connection stayed down |

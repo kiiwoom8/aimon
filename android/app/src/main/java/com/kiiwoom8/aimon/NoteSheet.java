@@ -51,7 +51,7 @@ import java.util.Set;
    last, then the done ones, as the server sorts them), each with a check circle that ticks it off or opens it again and its
    time in the accent colour (a passed one in the warning colour); at the bottom, as in a chat, the composer: the reminder chips
    (알림 없음, 30분 뒤, 1시간 뒤, 3시간 뒤, 내일 아침 9시, 시간 선택 with the system's time picker), the text (up to five lines,
-   1000 characters, a count from 900) and a round send button. A tap on a note puts it into the composer to change its text
+   10000 characters, a count from 9900) and a round send button. A tap on a note puts it into the composer to change its text
    or time (its own time is the first chip), with 삭제 and 취소; a deleted note can come back for five seconds (실행 취소), and
    is sent only then. A new note keeps the sheet open, scrolls to itself and glows for a moment. 닫기, Back or the drag closes
    it (a tap beside it does not); what was typed and not sent is kept for the next time. This class draws and reports; NoteActivity
@@ -75,7 +75,8 @@ final class NoteSheet extends FrameLayout {
     }
 
     private static final int OPEN_MS = 240, CLOSE_MS = 170, UNDO_MS = 5000, FLASH_MS = 1400,
-            LIMIT_TODO = 1000, LIMIT_MEMO = 1000, COUNT_TODO = 900, COUNT_MEMO = 900;   // a to-do was 200 until 2026-12-08
+            LIMIT_TODO = 10000, LIMIT_MEMO = 10000, COUNT_TODO = 9900, COUNT_MEMO = 9900;   // server NOTES_.TEXT (a to-do was 200
+                                                                                            // until 2026-12-08)
     private static final String TAB_KEY = "noteTab";
     private static final int KEEP = -1;   // the chip of an edited note's own time
 

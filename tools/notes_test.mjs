@@ -103,16 +103,26 @@ v = dev(kim.pc, 'noteDel', req(), 'n0ff11e0a');
 eq(v.items.length, 2);
 ok(v.id === undefined, 'only an add names an id');
 // validation
-refuses(() => dev(kim.pc, 'noteAdd', req(), '', 0), /1~1000자/, 'empty text');
-refuses(() => dev(kim.pc, 'noteAdd', req(), '가'.repeat(1001), 0), /1~1000자/, 'text over 1000');
-refuses(() => dev(kim.pc, 'noteAdd', req(), 'a\u0007b', 0), /1~1000자/, 'control character');
+refuses(() => dev(kim.pc, 'noteAdd', req(), '', 0), /1~10000자/, 'empty text');
+refuses(() => dev(kim.pc, 'noteAdd', req(), '가'.repeat(10001), 0), /1~10000자/, 'text over 10000');
+refuses(() => dev(kim.pc, 'noteAdd', req(), 'a\u0007b', 0), /1~10000자/, 'control character');
 refuses(() => dev(kim.pc, 'noteAdd', 'x', 'a', 0), /요청 번호/, 'request id too short');
 refuses(() => dev(kim.pc, 'noteAdd', req(), 'a', 'soon'), /시간이 올바르지/, 'due not a number');
 refuses(() => dev(kim.pc, 'noteAdd', req(), 'a', clock + 6 * 365 * 86400000), /시간이 올바르지/, 'due too far');
-v = dev(kim.pc, 'noteAdd', req(), '가'.repeat(1000), 0); ok(v.items.length === 3, 'a to-do of 1000 characters fits (no 200 cap)');
-eq(v.text, 1000, 'the view says the to-do limit');
-v = dev(kim.pc, 'noteDel', req(), v.items.find(i => i.text.length === 1000).id);
+v = dev(kim.pc, 'noteAdd', req(), '가'.repeat(10000), 0); ok(v.items.length === 3, 'a to-do of 10000 characters fits (no 200 cap)');
+eq(v.text, 10000, 'the view says the to-do limit');
+v = dev(kim.pc, 'noteDel', req(), v.items.find(i => i.text.length === 10000).id);
 eq(v.items.length, 2);
+// the whole document is the real bound: long notes fill it, the next one is refused with its own words and nothing changes
+{
+  const big = [];
+  for (let n = 0; n < 6; n++) big.push(dev(kim.pc, 'noteAdd', req(), String(n) + '가'.repeat(9999), 0, undefined, n % 2).id);
+  const before = JSON.stringify(dev(kim.pc, 'notes').items);
+  refuses(() => dev(kim.pc, 'noteAdd', req(), '7' + '가'.repeat(9999), 0), /공간이 가득/, 'a note past the document cap');
+  eq(JSON.stringify(dev(kim.pc, 'notes').items), before, 'the refused note changed nothing');
+  for (const id of big) v = dev(kim.pc, 'noteDel', req(), id);
+  eq(v.items.length, 2);
+}
 // merged per item: the phone ticks one note off while the PC changes the other
 const ra = req(), rb = req();
 v = dev(kim.phone, 'noteSet', ra, id1, { done: 1 });
@@ -171,8 +181,8 @@ for (const i of dev(kim.pc, 'notes').items) dev(kim.pc, 'noteDel', req(), i.id);
   w = dev(kim.phone, 'noteAdd', req(), '긴 메모 '.repeat(100).trim(), clock + 3600000, undefined, 1); const m1 = w.id;
   const memo = w.items.find(i => i.id === m1);
   ok(memo.k === 1 && memo.due === 0 && memo.text.length > 200, 'a memo: longer text, no time');
-  refuses(() => dev(kim.pc, 'noteAdd', req(), 'x'.repeat(1001), 0, undefined, 1), /1~1000자/, 'a memo over 1000');
-  refuses(() => dev(kim.pc, 'noteAdd', req(), 'x'.repeat(1001), 0), /1~1000자/, 'a to-do over 1000');
+  refuses(() => dev(kim.pc, 'noteAdd', req(), 'x'.repeat(10001), 0, undefined, 1), /1~10000자/, 'a memo over 10000');
+  refuses(() => dev(kim.pc, 'noteAdd', req(), 'x'.repeat(10001), 0), /1~10000자/, 'a to-do over 10000');
   w = dev(kim.pc, 'noteAdd', req(), '메모 2', 0, undefined, 1); const m2 = w.id;
   eq(w.items.map(i => i.id), [a, b, c, m1, m2], 'to-dos in order, then memos in order');
   w = dev(kim.pc, 'noteSet', req(), c, { after: '' });
@@ -192,7 +202,7 @@ for (const i of dev(kim.pc, 'notes').items) dev(kim.pc, 'noteDel', req(), i.id);
   w = dev(kim.pc, 'noteAdd', req(), '길'.repeat(300), 0, undefined, 1); const long = w.id;
   w = dev(kim.pc, 'noteSet', req(), long, { k: 0 });
   ok(w.items.find(i => i.id === long).k === 0 && w.items.find(i => i.id === long).text.length === 300, 'a 300-character memo becomes a to-do as it is');
-  refuses(() => dev(kim.pc, 'noteSet', req(), long, { text: '길'.repeat(1001) }), /1~1000자/, 'a to-do over 1000 characters is refused');
+  refuses(() => dev(kim.pc, 'noteSet', req(), long, { text: '길'.repeat(10001) }), /1~10000자/, 'a to-do over 10000 characters is refused');
   w = dev(kim.pc, 'noteSet', req(), long, { k: 1, text: '짧게' });
   ok(w.items.find(i => i.id === long).k === 1 && w.items.find(i => i.id === long).text === '짧게', 'text and list in one change');
   dev(kim.pc, 'noteDel', req(), long);

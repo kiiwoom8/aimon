@@ -37,7 +37,8 @@
 #define NT_SHOWN      24
 #define NT_SLOT       4                       // tailmon_presence.c TP_PARCEL_SLOTS (3 is aimon_handoff.c's)
 #define NT_TEXT       NT_MEMO                 // a 할 일 note (k 0): as long as a 메모장 note (the 200 cap went 2026-12-08)
-#define NT_MEMO       1000                    // a 메모장 note (k 1): kept long, no time, never ticked
+#define NT_MEMO       10000                   // a note of either list (server NOTES_.TEXT / MEMO_TEXT): about five pages, far
+                                              // past any note; the account's 200,000-byte document is the real bound
 #define NT_ITEMS      (NT_MAX * 2)            // both lists, 50 each
 #define NT_WIN_CLASS  L"AimonNoteWindow"
 #define WM_NT_VIEW    (WM_APP + 1)            // the worker to the panel: a new list (or a failed first read)
@@ -411,7 +412,7 @@ static void notes_load(void)
     if (!notes_path(path, APP_PATH_MAX)) goto done;
     f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE) goto done;
-    if (!GetFileSizeEx(f, &size) || size.QuadPart <= 0 || size.QuadPart > 4 * 1024 * 1024 ||
+    if (!GetFileSizeEx(f, &size) || size.QuadPart <= 0 || size.QuadPart > 16 * 1024 * 1024 ||   // full lists and queue: ~10 MB
         !(text = (char *)malloc((size_t)size.QuadPart + 1))) {
         CloseHandle(f);
         goto done;
