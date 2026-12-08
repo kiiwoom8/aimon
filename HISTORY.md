@@ -5329,7 +5329,10 @@ holds; the step also failed once on `ea2ab27` and passed on the next push with n
 branch of that step runs `tools/ci_junit_errors.py`, which turns each failed test (from the JUnit results) and the app's
 first `FATAL EXCEPTION` (from the streamed logcat) into an error annotation, or says that neither exists (the emulator or
 the runner died). Reading the same code found one gap: `NoteSheet.failed` (a note deleted elsewhere during its edit) ended
-the edit without `applyInputMode`, so after a to-do with line breaks Enter stayed a line break in 할 일.
+the edit without `applyInputMode`, so after a to-do with line breaks Enter stayed a line break in 할 일. That run (`f7a3b00`)
+failed too and showed no annotation: the JUnit XML printed before it ends mid-line, so the script now starts on a new line,
+and the workflow runs when the script changes. The next run (`535df58`, the same Android code as `f7a3b00`) passed every
+emulator test: the two failures were not the code's, and what failed them is unknown.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
