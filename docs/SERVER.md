@@ -747,7 +747,7 @@ API, health outage and recovery, restore dry run and apply with the pre-restore 
 ### 메모 (notes and to-dos)
 
 Server document `notes` `{items: [{id, text, due, done, seen, at, ord, k}], reqs}` (server only: `put` refuses it; `get`, `wait` and the web page read it).
-Two lists, `k`: 0 **할 일** (a to-do: `text` 1-200 characters, `due` a time in ms or 0, ticked off: `done` the time or 0) and 1 **메모장**
+Two lists, `k`: 0 **할 일** (a to-do: `text` 1-1,000 characters, 200 until 2026-12-08; `due` a time in ms or 0, ticked off: `done` the time or 0) and 1 **메모장**
 (a note kept long: 1-1,000 characters, never a time, never ticked; a `due` or a `done` for it is ignored). `seen` is the time a device
 showed a to-do's card or 0. `ord` is the note's place in its list, 1..n among the open notes (the user's order; a note from before the
 order existed sorts after them by time, then as it came). At most 50 notes in each list (done to-dos count), and the stored JSON at
@@ -761,9 +761,9 @@ ticked. Code: `server/Notes.js`.
   there already answers as a repeat, a taken or malformed one gets a new id (the answer's `id` names it). A new note goes last in its
   list. `noteDel` takes one id or a list of them (one change and one rate count, ids not there skipped; none there: not found), so the
   web page clears the done to-dos in one request. `after` moves the note right after that open note of its list (`''`: to the top; a note not there: no move); `k` moves it to
-  the other list, last there (to 메모장: its time and tick go; to 할 일: refused over 200 characters). The text is checked against the
+  the other list, last there (to 메모장: its time and tick go; both lists take 1,000 characters, so a note always fits). The text is checked against the
   list it ends in; rate limit `note`. Merged per item: a call names one item, so a tick on the phone never undoes an edit on the PC. A
-  new `due` clears `seen`. Every answer is the whole view `{now, seq, max, memoText, items}` (the open to-dos in the user's order, the
+  new `due` clears `seen`. Every answer is the whole view `{now, seq, max, text, memoText, items}` (`text` and `memoText` the two lists' limits) (the open to-dos in the user's order, the
   open 메모장 notes in theirs, then the done to-dos, the latest first); `status` carries `notesSeq`.
 - **The card.** The device that shows her reads the notes (the PC once a minute and when `wait` hears the document change, the phone every 5
   minutes and from `wait`) and, when a note's time has come (the server's clock, not the device's; not more than 12 hours late), not done and not

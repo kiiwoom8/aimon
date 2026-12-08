@@ -79,7 +79,7 @@
    from NT_WARN short of the limit. Tick, delete, 맨 위로 and a move to the other list have 되돌리기; a delete reaches the server
    only when its undo time is over (or the page is hidden). */
 var NT_FOLD = 8, NT_FIND = 8, NT_WARN = 10;
-var nt = { seq: -1, items: [], max: 50, memoMax: 1000, loading: false, adding: false, editing: '', reqs: {}, tab: ntTabSaved(), drag: null, settling: false,
+var nt = { seq: -1, items: [], max: 50, textMax: 1000, memoMax: 1000, loading: false, adding: false, editing: '', reqs: {}, tab: ntTabSaved(), drag: null, settling: false,
   late: null, q: '', more: ntMore(ntPref('aimonNoteMore')), doneOpen: !!ntPref('aimonNoteDone'), full: {}, gone: {}, del: null, just: {}, fresh: {} };
 
 function ntTabSaved() { try { return localStorage.getItem('aimonNoteTab') === 'memo' ? 'memo' : 'todo'; } catch (e) { return 'todo'; } }
@@ -142,6 +142,7 @@ function ntRender(v) {
   nt.items = v.items;
   nt.seq = v.seq;
   if (v.max) nt.max = v.max;
+  if (v.text) { nt.textMax = v.text; if ($('noteText')) $('noteText').maxLength = v.text; }   // the to-do limit (was 200)
   if (v.memoText) nt.memoMax = v.memoText;
   ntDraw();
 }
@@ -249,7 +250,7 @@ function ntPanel(i, memo) {
   var id = esc(i.id), first = ntOpenIds(ntKind(i)).indexOf(i.id) <= 0;
   var rows = Math.min(14, Math.max(4, i.text.split(/\n/).length + Math.ceil(i.text.length / 70)));   // the editor fits the note
   var h = '<div class="nt-edit">' + (memo ? '<textarea id="ntEditText" rows="' + rows + '" maxlength="' + nt.memoMax + '" aria-label="' + esc(t('고치기')) + '">' + esc(i.text) + '</textarea>'
-    : '<input id="ntEditText" maxlength="200" value="' + esc(i.text) + '" aria-label="' + esc(t('고치기')) + '" enterkeyhint="done">');
+    : '<input id="ntEditText" maxlength="' + nt.textMax + '" value="' + esc(i.text) + '" aria-label="' + esc(t('고치기')) + '" enterkeyhint="done">');
   if (!memo) h += '<div class="nt-edit-when"><input type="datetime-local" id="ntEditDue" value="' + esc(ntLocal(i.due)) + '" aria-label="' + esc(t('알림 시간')) + '">' +
     '<button type="button" class="btn sm ghost" data-nt-clear="' + id + '"' + (i.due ? '' : ' hidden') + '>' + esc(t('시간 지우기')) + '</button></div>';
   return h + '<div class="nt-edit-bar"><button type="button" class="btn sm p" data-nt-save="' + id + '">' + esc(t('저장')) + '</button>' +

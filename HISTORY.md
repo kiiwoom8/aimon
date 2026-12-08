@@ -5177,6 +5177,34 @@ without `canAsk`: gate shown, tabs hidden, the button calls `setPet(true)`, the 
 Android Go and signed out: no gate; the English card has no Korean left), `i18n_test.mjs`, `tools/android_javac.sh`.
 Not checked: on a phone (the return from Android's screen, OEM settings screens), the emulator tests (CI).
 
+### 메모 stays on a click elsewhere; a 할 일 takes 1,000 characters (2026-12-08)
+
+Kim: "when taking the note from aimon, don't let the ui disappears when i click outside of the note ui. also, remove 200
+char limit of note taking" (AI 본부 협업 board `cmxe4yuo5`, item 7).
+
+- **The PC's panel stays.** It was a flyout: `WM_ACTIVATE` posted `WM_CLOSE` when it went inactive (`g_flyout`, which only
+  `tools/notes_preview.c` turned off). Now a click on another window leaves it open, the draft, an edit in progress and
+  the list's scroll with it, and above ordinary windows (`secretary_dialog_state(..., TRUE)` on every activation change:
+  dropping it to `HWND_NOTOPMOST` would hide it under the window clicked, which reads as the same disappearance, and a
+  second 메모 would then close a panel the user cannot see). Esc, its × and a second 메모 still close it. Coming back, the
+  focus returns where it was (`g_focus_keep`, saved at `WA_INACTIVE`; the text field when there was none), since the
+  panel returns 0 from `WM_ACTIVATE` and `DefWindowProc` never sets it. The time field still closes on its own
+  `WM_KILLFOCUS` (a pick left half done is nothing picked).
+- **The phone's sheet stays too** (PC and phone in step): a tap beside it only puts the keyboard away; 닫기, Back, a drag
+  down or leaving the app close it.
+- **No 200-character cap.** 할 일 takes 1,000 characters as 메모장 does: `NOTES_.TEXT` 1000 (server), `NT_TEXT` = `NT_MEMO`
+  (PC; every buffer was already `NT_MEMO` long, so nothing grows), `LIMIT_TODO` 1000 with the count from 900 (phone), the
+  web composer's and editor's `maxlength` (the view now carries `text`, the to-do limit, beside `memoText`). Moving a
+  long 메모 to 할 일 is no longer refused. The document cap (200,000 bytes) is the only bound left on a full account; it
+  answers with its own message (`notes.bytes`).
+- `tools/notes_preview.c` gets the `app_quit_begin` stub `tray.o` needs (it no longer linked, as `notice_preview` before
+  `4301b12`).
+
+Checked: `node tools/notes_test.mjs` (95: a 1000-character to-do fits, 1001 refused, a 300-character 메모 becomes a to-do,
+the view's `text`), `-Werror` build of `aimon_notes.o`, `notes-preview` (every state drawn, 0 warnings), the build swapped
+in on this PC (`tools/aimon_swap.py`), `tools/android_javac.sh`. Not checked: the panel against a real outside click (the
+probe that opens it and activates a window of its own was not allowed to run in that session), the phone on a device.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -5488,6 +5516,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 267 | This commit | 12-08 | Aimon | `aimon_notes.c` copies note ids with `lstrcpynA`, not `snprintf("%s")`: mingw-w64's GCC reported format truncation (-Werror) and the Build check failed on both architectures | Found by the Build check run for the hung-run line (branch `ci-stuck-check`) |
 | 268 | This commit | 12-08 | Aimon | 소환 해제 in the bubble, PC and phone: the server's `dismiss` leaves her nobody's with `away`, every claim refused until a 소환; every device shows its summon icon; web 말풍선 구성 item and 내 기기 line; `tools/android_javac.sh` compiles the phone's Java on a PC |
 | 269 | This commit | 12-08 | Aimon | The app shows no menu while she cannot appear on the phone: one card (web.html `renderGate`) with the button to Android's 다른 앱 위에 표시 screen or 아이몬 켜기; `MainActivity` watches the permission and comes back by itself when it is granted; `canAsk` spares Android Go |
+| 270 | This commit | 12-08 | Aimon | 메모 stays open on a click elsewhere: the PC's panel is no flyout (open and above ordinary windows until Esc, × or a second 메모; the focus comes back where it was), the phone's sheet ignores a tap beside it; 할 일 takes 1,000 characters as 메모장 does (server `NOTES_.TEXT`, PC `NT_TEXT`, phone `LIMIT_TODO`, web `maxlength`; the view's `text`); `notes_preview` links again | Kim: "don't let the ui disappears when i click outside of the note ui. also, remove 200 char limit of note taking" |
 
 ## 5. Lessons learned: rules not to break
 
@@ -6635,6 +6664,11 @@ last ten are all `worktree-agent-*` into `element-hints`.
   collapsed, so `L'\0'` became a NUL byte and `"%s\n"` a raw line break in `tools/stuck_test.c` (2026-12-08; the
   compiler and a read caught it before the commit). Write the script with the Write tool, or use the Edit tool. The
   same session also used `sed -i` against the rule above; `git diff --stat` showed only the lines meant.
+  Again the same day (the 메모 limit): an edit list with `'a\u0007b'` came out with a control byte; the editing script's
+  one-match check refused it before anything was written. Edit lists go through the Write tool too.
+- **`python` in Git Bash on Kim's PCs is the Microsoft Store alias.** It prints `Python` and does nothing, and the shell goes
+  on as if it had run (2026-12-08: an edit "ran" and changed no file). Call the interpreter by its path
+  (`C:/Users/kiiwo/AppData/Local/Python/pythoncore-3.14-64/python.exe -X utf8`) and check `git diff --stat` after.
 
 ## 6. Behaviour changed on purpose: do not revert
 
@@ -6725,8 +6759,10 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | Tailmon moves back above another program's overlapping topmost window that is unowned or click-through (Chrome's main window, its status bubble) on its show/move/activation/uncloak event, else on the next frame (`keep_above_foreign_topmost`, `watch_topmost`); clickable owned popups (menus) stay above her | 2026-11-25 | Set `WS_EX_TOPMOST` once at creation; a later topmost window covered her, and Chrome's status bubble hid her on every navigation |
 | She is raised only below windows of her own z-order band (`insert_after`), and made topmost again whenever she lost it (`restore_topmost`) | 2026-12-01 | Inserted below whatever window sat above the cover; a band-2/16 system window there made her an ordinary window for good |
 | She, a shown bubble and the summon orb are lifted whenever a shown ordinary window of their band sits above them, flag or no flag (`uia_window_sunk`) | 2026-12-08 | Only a lost `WS_EX_TOPMOST` was repaired; with the flag on she stayed under Chrome for good |
-| The phone's 메모 is a sheet with the notes list, chips and a time picker, open until closed | 2026-12-05 | A one-note dialog with a typed time |
-| The PC's 메모 is a panel with the notes list, reminder chips and an inline time field, open until closed (Esc, ×, a second 메모 or another window) | 2026-12-05 | A two-box dialog with a typed time that closed after each note |
+| The phone's 메모 is a sheet with the notes list, chips and a time picker, open until closed (닫기, Back, a drag down; a tap beside it keeps it, 2026-12-08) | 2026-12-05 | A one-note dialog with a typed time |
+| The PC's 메모 is a panel with the notes list, reminder chips and an inline time field, open until closed (Esc, ×, a second 메모) | 2026-12-05 | A two-box dialog with a typed time that closed after each note |
+| The PC's 메모 panel stays open and above ordinary windows when another window is clicked; the phone's sheet stays on a tap beside it | 2026-12-08 (Kim: "don't let the ui disappears when i click outside of the note ui") | Both closed (the PC's panel as a flyout when it lost the focus) |
+| A 할 일 note takes up to 1,000 characters, as a 메모장 note | 2026-12-08 (Kim: "remove 200 char limit of note taking") | 200 characters; a longer 메모 could not become a 할 일 |
 | The PC's 메모 opens with the caret in the text field | 2026-12-07 | The list showing and no caret until the first key |
 | 메모 has two lists, 할 일 and 메모장, each in the order the user drags; a new note goes last | 2026-12-07 | One list sorted by time |
 | A note change made offline is kept on the device and sent later; only a refusal takes it back | 2026-12-07 | Given up and taken back when the connection stayed down |

@@ -51,10 +51,10 @@ import java.util.Set;
    last, then the done ones, as the server sorts them), each with a check circle that ticks it off or opens it again and its
    time in the accent colour (a passed one in the warning colour); at the bottom, as in a chat, the composer: the reminder chips
    (알림 없음, 30분 뒤, 1시간 뒤, 3시간 뒤, 내일 아침 9시, 시간 선택 with the system's time picker), the text (up to five lines,
-   200 characters, a count from 170) and a round send button. A tap on a note puts it into the composer to change its text
+   1000 characters, a count from 900) and a round send button. A tap on a note puts it into the composer to change its text
    or time (its own time is the first chip), with 삭제 and 취소; a deleted note can come back for five seconds (실행 취소), and
-   is sent only then. A new note keeps the sheet open, scrolls to itself and glows for a moment. A tap beside the sheet, Back
-   or the drag closes it; what was typed and not sent is kept for the next time. This class draws and reports; NoteActivity
+   is sent only then. A new note keeps the sheet open, scrolls to itself and glows for a moment. 닫기, Back or the drag closes
+   it (a tap beside it does not); what was typed and not sent is kept for the next time. This class draws and reports; NoteActivity
    makes the calls. */
 final class NoteSheet extends FrameLayout {
     interface Listener {
@@ -75,7 +75,7 @@ final class NoteSheet extends FrameLayout {
     }
 
     private static final int OPEN_MS = 240, CLOSE_MS = 170, UNDO_MS = 5000, FLASH_MS = 1400,
-            LIMIT_TODO = 200, LIMIT_MEMO = 1000, COUNT_TODO = 170, COUNT_MEMO = 900;
+            LIMIT_TODO = 1000, LIMIT_MEMO = 1000, COUNT_TODO = 900, COUNT_MEMO = 900;   // a to-do was 200 until 2026-12-08
     private static final String TAB_KEY = "noteTab";
     private static final int KEEP = -1;   // the chip of an edited note's own time
 
@@ -127,7 +127,9 @@ final class NoteSheet extends FrameLayout {
         scrim = new ColorDrawable(dark ? 0x99000000 : 0x66000000);
         scrim.setAlpha(still ? 255 : 0);
         setBackground(scrim);
-        setOnClickListener(v -> close());   // a tap beside the sheet
+        // a tap beside the sheet keeps it, as on the PC (Kim 2026-12-08: the note UI stays when you click outside it); it only
+        // takes the keyboard away, so the list under it shows whole
+        setOnClickListener(v -> hideKeyboard());
 
         sheet = new Sheet(c);
         sheet.setOrientation(LinearLayout.VERTICAL);

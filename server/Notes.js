@@ -1,7 +1,7 @@
 /* 메모 (notes and todos), docs/SERVER.md "메모".
  *
  * `notes` {items: [{id, text, due, done, seen, at, ord, k}], reqs: [request ids]}: the notes the account's devices and the
- * web page share, in two lists (`k`): 0 할 일 (a to-do: 1-200 characters, a time if wanted, ticked off when done) and 1 메모
+ * web page share, in two lists (`k`): 0 할 일 (a to-do: 1-1000 characters, a time if wanted, ticked off when done) and 1 메모
  * (a long-term note: 1-1000 characters, no time, never ticked). Each list is in the user's own order (`ord`: 1..n among its
  * open notes; a new note goes last, noteSet {after: id} moves one, '' to the top; a note from before the order existed takes
  * its place by time, then as it came); done to-dos follow, the latest first.
@@ -14,7 +14,7 @@
  * (오늘의 기록, the day log of `days`, was removed: an old `days` document is left as it is and nothing reads it.) */
 
 var NOTES_ = {
-  MAX: 50, TEXT: 200, MEMO_TEXT: 1000, BYTES: 200000, REQ_KEEP: 20,
+  MAX: 50, TEXT: 1000, MEMO_TEXT: 1000, BYTES: 200000, REQ_KEEP: 20,   // TEXT was 200 until 2026-12-08 (Kim: "remove 200 char limit")
   DONE_KEEP_MS: 3 * 86400000,         // a done note is dropped this long after it was ticked
   DUE_PAST_MS: 400 * 86400000, DUE_FUTURE_MS: 5 * 365 * 86400000
 };
@@ -75,7 +75,7 @@ function notesView_(aid) {
   var d = read_(docKey_(aid, 'notes')), doc = notesDoc_(aid), now = Date.now();
   var open = noteOpen_(doc.items, 0).concat(noteOpen_(doc.items, 1)), done = doc.items.filter(function (i) { return i.done; });
   done.sort(function (a, b) { return b.done - a.done; });
-  return { now: now, seq: d ? Number(d.seq) || 0 : 0, max: NOTES_.MAX, memoText: NOTES_.MEMO_TEXT, items: open.concat(done) };
+  return { now: now, seq: d ? Number(d.seq) || 0 : 0, max: NOTES_.MAX, text: NOTES_.TEXT, memoText: NOTES_.MEMO_TEXT, items: open.concat(done) };
 }
 
 function notesBytes_(value) { return Utilities.newBlob(JSON.stringify(value)).getBytes().length; }
@@ -118,7 +118,7 @@ function noteDo_(aid, by, req, op, a) {
       else if (op === 'set') {
         var any = false, kind = a.k !== undefined ? noteKind_(a.k) : item.k;
         if (a.text !== undefined) { item.text = noteText_(a.text, kind); any = true; }   // checked against the list it ends in
-        if (kind !== item.k) {   // to the other list, last there (a 메모 has no time and no tick; a 할 일 is at most 200 characters)
+        if (kind !== item.k) {   // to the other list, last there (a 메모 has no time and no tick; the text fits the list it ends in)
           var to = kind;
           if (doc.items.filter(function (x) { return x.k === to; }).length >= NOTES_.MAX) throw noteErr_('busy', 'full');
           if (!to) noteText_(item.text, 0);

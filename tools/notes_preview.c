@@ -17,6 +17,7 @@ void app_log(const WCHAR *fmt, ...) { (void)fmt; }
 void app_reload_config(BOOL notify) { (void)notify; }
 void app_config_written(void) {}
 void app_quit(void) {}
+void app_quit_begin(void) {}
 BOOL app_has_uiaccess(void) { return FALSE; }
 void app_run_note_touchpad(BOOL off) { (void)off; }
 void app_quit_step(const WCHAR *step) { (void)step; }
@@ -336,7 +337,6 @@ int main(void)
     InitializeCriticalSection(&g_cs);
     InitializeCriticalSection(&g_file_cs);   // notes_save writes tools/notes_preview.notes (deleted at the end)
     g_inited = TRUE;
-    g_flyout = FALSE;
     CreateDirectoryW(g_folder, NULL);
 
     run_set("light-100", pal_light, 0, 96);

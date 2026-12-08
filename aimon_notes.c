@@ -36,7 +36,7 @@
 #define NT_LATE_MS    (12LL * 3600 * 1000)   // a note later than this when it is first seen is not announced (it was missed)
 #define NT_SHOWN      24
 #define NT_SLOT       4                       // tailmon_presence.c TP_PARCEL_SLOTS (3 is aimon_handoff.c's)
-#define NT_TEXT       200                     // a 할 일 note (k 0)
+#define NT_TEXT       NT_MEMO                 // a 할 일 note (k 0): as long as a 메모장 note (the 200 cap went 2026-12-08)
 #define NT_MEMO       1000                    // a 메모장 note (k 1): kept long, no time, never ticked
 #define NT_ITEMS      (NT_MAX * 2)            // both lists, 50 each
 #define NT_WIN_CLASS  L"AimonNoteWindow"
@@ -1071,7 +1071,7 @@ void notes_card_click(int kind, int which)
 
 #define NP_UNDO_MS   5000
 #define NP_FLASH_MS  1400
-#define NP_COUNT_FROM 170
+#define NP_COUNT_FROM (NT_TEXT - 100)
 #define NP_KEEP      (-1)                      // the chip of an edited note's own time
 #define NP_TM_UNDO   1
 #define NP_TM_FLASH  2
@@ -1091,7 +1091,7 @@ static HBRUSH g_br_field;
 static HFONT g_hfont;                          // the two EDITs' font
 static WNDPROC g_edit_proc;
 static BOOL g_class_ok, g_round, g_closing, g_motion = TRUE;
-static BOOL g_flyout = TRUE;                   // tools/notes_preview.c: stays open when it is not the active window
+static HWND g_focus_keep;                      // the panel's focus when another window took over, given back on its return
 static UINT g_dpi = 96, g_dpi_test;            // g_dpi_test: the preview forces one
 static int g_tsz;
 static double g_tsc = 1.0;
@@ -3190,8 +3190,16 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_ACTIVATE:
         if (wnd != g_win) break;
-        secretary_dialog_state(SECRETARY_DIALOG_NOTES, wnd, LOWORD(wp) != WA_INACTIVE);
-        if (LOWORD(wp) == WA_INACTIVE && g_flyout && !g_closing) PostMessageW(wnd, WM_CLOSE, 0, 0);   // a flyout: gone when it loses the focus
+        // A click elsewhere keeps the panel open and above other windows, the typed text and the caret with it (Kim
+        // 2026-12-08: "don't let the ui disappears when i click outside of the note ui"); Esc, its x or a second 메모 close it.
+        secretary_dialog_state(SECRETARY_DIALOG_NOTES, wnd, TRUE);
+        if (LOWORD(wp) == WA_INACTIVE) {
+            HWND f = GetFocus();
+            g_focus_keep = f && (f == wnd || IsChild(wnd, f)) ? f : NULL;
+        } else if (!HIWORD(wp) && !g_closing) {
+            HWND f = g_focus_keep && IsWindow(g_focus_keep) && IsWindowVisible(g_focus_keep) ? g_focus_keep : g_ed_text;
+            if (f) SetFocus(f);   // a click on a row or a chip moves it on from here
+        }
         return 0;
     case WM_SETTINGCHANGE: case WM_SYSCOLORCHANGE: case WM_THEMECHANGED:
         if (wnd == g_win) {
@@ -3230,7 +3238,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             if (g_hfont) { DeleteObject(g_hfont); g_hfont = NULL; }
             if (g_br_field) { DeleteObject(g_br_field); g_br_field = NULL; }
             free_back();
-            g_win = g_ed_text = g_ed_time = NULL;
+            g_win = g_ed_text = g_ed_time = g_focus_keep = NULL;
             g_editing = g_time_open = FALSE;
             g_deleting[0] = 0;
         }
