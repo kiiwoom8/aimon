@@ -64,6 +64,21 @@
   .nt-list > li.nt-donenote { border-top:0; padding:2px 0 4px 38px; }
   .nt-empty { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:8px 0; }
   .nt-add input[type=datetime-local] { flex:0 1 190px; min-width:0; }
+  /* 할 일's calendar view: the month, a dot on each day with an open to-do, the picked day's to-dos under it */
+  .nt-calbtn[aria-pressed="true"] { background:var(--acc-soft); color:var(--acc); }
+  .nt-cal { margin:0 0 10px; }
+  .nt-cal-head { display:flex; align-items:center; gap:2px; margin:0 0 4px; }
+  .nt-cal-head b { flex:1; padding-left:4px; }
+  .nt-cal-grid { display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:2px; }
+  .nt-cal-wd { text-align:center; font-size:12px; color:var(--ink-3); padding:2px 0 4px; }
+  .nt-cal-wd.sun { color:var(--bad); }
+  .nt-day { position:relative; justify-self:center; width:100%; max-width:52px; height:36px; min-width:0; border:0; background:transparent; border-radius:18px; padding:0; font:inherit; font-size:14px;
+    color:var(--ink); cursor:pointer; font-variant-numeric:tabular-nums; }
+  .nt-day:hover { background:var(--surface-2); }
+  .nt-day.today { box-shadow:inset 0 0 0 1.5px var(--acc); color:var(--acc); font-weight:700; }
+  .nt-day[aria-pressed="true"] { background:var(--acc); color:var(--acc-ink); font-weight:700; box-shadow:none; }
+  .nt-day.dot::after { content:''; position:absolute; left:50%; bottom:4px; width:4px; height:4px; margin-left:-2px; border-radius:50%; background:var(--acc); }
+  .nt-day[aria-pressed="true"].dot::after { background:var(--acc-ink); }
   .odds { width:100%; border-collapse:collapse; margin-top:8px; font-size:13px; }
   .odds caption { text-align:left; font-weight:650; font-size:12px; color:var(--ink-2, #5b616b); padding-bottom:4px; }
   .odds th, .odds td { text-align:left; padding:3px 0; border-top:1px solid var(--line, transparent); }
@@ -79,7 +94,7 @@
    from NT_WARN short of the limit. Tick, delete, 맨 위로 and a move to the other list have 되돌리기; a delete reaches the server
    only when its undo time is over (or the page is hidden). */
 var NT_FOLD = 8, NT_FIND = 8, NT_WARN = 10;
-var nt = { seq: -1, items: [], max: 50, textMax: 10000, memoMax: 10000, loading: false, adding: false, editing: '', reqs: {}, tab: ntTabSaved(), drag: null, settling: false,
+var nt = { cal: !!ntPref('aimonNoteCal'), calDay: 0, calYm: 0, calDue: '', seq: -1, items: [], max: 50, textMax: 10000, memoMax: 10000, loading: false, adding: false, editing: '', reqs: {}, tab: ntTabSaved(), drag: null, settling: false,
   late: null, q: '', more: ntMore(ntPref('aimonNoteMore')), doneOpen: !!ntPref('aimonNoteDone'), full: {}, gone: {}, del: null, just: {}, fresh: {} };
 
 function ntTabSaved() { try { return localStorage.getItem('aimonNoteTab') === 'memo' ? 'memo' : 'todo'; } catch (e) { return 'todo'; } }
@@ -123,6 +138,11 @@ function ntWhen(ms) {
   return new Intl.DateTimeFormat(LOC[LANG], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ms));
 }
 function ntIsLate(i, now) { return !i.done && i.due && i.due < now; }
+/* the calendar's days: yyyymmdd of a local date; a month: y * 12 + m - 1 */
+function ntDayKey(d) { return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); }
+function ntKeyDate(k) { return new Date(Math.floor(k / 10000), Math.floor(k / 100) % 100 - 1, k % 100); }
+function ntToday() { return ntDayKey(new Date()); }
+var NT_PAST = '이미 지난 시각이에요. 다른 시각을 골라 주세요.';
 /* the search: every word of it somewhere in the text, case ignored; the words are marked */
 function ntWords() { return nt.q.toLowerCase().split(/\s+/).filter(Boolean); }
 function ntHit(i, words) { var s = i.text.toLowerCase(); return words.every(function (w) { return s.indexOf(w) >= 0; }); }
@@ -177,6 +197,15 @@ function ntDraw() {
 
   var open = match(lists[k].filter(function (i) { return !i.done; }));
   var done = memo ? [] : match(lists[0].filter(function (i) { return i.done; }));
+  var cal = !memo && nt.cal;
+  $('noteCalBtn').hidden = memo;
+  $('noteCalBtn').setAttribute('aria-pressed', String(cal));
+  ntCalDraw(cal ? lists[0] : null);
+  if (cal) {   // the picked day's to-dos (its local date); one with no time is not on the calendar
+    var onDay = function (i) { return i.due && ntDayKey(new Date(i.due)) === nt.calDay; };
+    open = open.filter(onDay);
+    done = done.filter(onDay);
+  }
   // a to-do ticked a moment ago keeps its place while the tick shows, then goes to 완료
   done = done.filter(function (i) {
     if (nt.just[i.id] === undefined) return true;
@@ -210,7 +239,8 @@ function ntDraw() {
       var other = memo ? 'todo' : 'memo';
       h = '<li class="mute nt-empty">' + esc(t('찾는 메모가 없어요.')) + (counts[other] ? '<button type="button" class="btn sm" data-nt-tab-go="' + other + '">' +
         esc(t('{list}에서 {n}개 보기', { list: memo ? t('할 일') : t('메모장'), n: counts[other] })) + '</button>' : '') + '</li>';
-    } else h = '<li class="mute nt-empty">' + esc(memo ? t('아직 메모장이 비어 있어요.') : t('아직 메모가 없어요.')) + '</li>';
+    } else if (cal) h = '<li class="mute nt-empty">' + esc(t('이 날 할 일이 없어요.')) + (nt.calDay > ntToday() ? ' ' + esc(t('추가하면 이 날 9:00 할 일이 돼요.')) : '') + '</li>';
+    else h = '<li class="mute nt-empty">' + esc(memo ? t('아직 메모장이 비어 있어요.') : t('아직 메모가 없어요.')) + '</li>';
   }
   // a redraw keeps what is being typed in an open edit panel, in that note's panel only (another note's 고치기 opened meanwhile
   // got the first note's text, and 저장 wrote it over the second note)
@@ -224,6 +254,84 @@ function ntDraw() {
   }
   ntMeasure();
 }
+/* 할 일's calendar view: the month with ‹ ›, today ringed, the picked day filled, a dot under each day with an open to-do; the
+   days are one tab stop (arrows a day or a week, PgUp / PgDn a month, Home today) and the picked day follows the focus */
+function ntCalDraw(todos) {
+  var box = $('noteCal');
+  box.hidden = !todos;
+  if (!todos) return;
+  var today = ntToday();
+  if (!nt.calDay) nt.calDay = today;
+  var sel = ntKeyDate(nt.calDay), y = Math.floor(nt.calYm / 12), m = nt.calYm % 12;
+  if (!nt.calYm) { y = sel.getFullYear(); m = sel.getMonth(); nt.calYm = y * 12 + m; }
+  var first = new Date(y, m, 1), len = new Date(y, m + 1, 0).getDate(), lead = first.getDay(), dots = {}, counts = {};
+  todos.forEach(function (i) {
+    if (!i.due || i.done) return;
+    var k = ntDayKey(new Date(i.due));
+    dots[k] = 1;
+    counts[k] = (counts[k] || 0) + 1;
+  });
+  var full = new Intl.DateTimeFormat(LOC[LANG], { month: 'long', day: 'numeric', weekday: 'long' });
+  var h = '<div class="nt-cal-head"><b>' + esc(new Intl.DateTimeFormat(LOC[LANG], { year: 'numeric', month: 'long' }).format(first)) + '</b>' +
+    '<button type="button" class="btn ghost sm" data-nt-cal-month="-1" aria-label="' + esc(t('이전 달')) + '">' + icon('chevron_left') + '</button>' +
+    '<button type="button" class="btn ghost sm" data-nt-cal-month="1" aria-label="' + esc(t('다음 달')) + '">' + icon('chevron_right') + '</button></div>' +
+    '<div class="nt-cal-grid" role="group" aria-label="' + esc(t('달력 보기')) + '">';
+  var wd = new Intl.DateTimeFormat(LOC[LANG], { weekday: 'narrow' }), d;
+  for (d = 0; d < 7; d++) h += '<span class="nt-cal-wd' + (d ? '' : ' sun') + '" aria-hidden="true">' + esc(wd.format(new Date(2026, 11, 6 + d))) + '</span>';
+  for (d = 0; d < lead; d++) h += '<span></span>';
+  var focusKey = nt.calDay >= ntDayKey(first) && nt.calDay <= ntDayKey(new Date(y, m, len)) ? nt.calDay : ntDayKey(first);
+  for (d = 1; d <= len; d++) {
+    var k = ntDayKey(new Date(y, m, d)), label = full.format(new Date(y, m, d)) + (counts[k] ? ' · ' + t('할 일 {n}개', { n: counts[k] }) : '');
+    h += '<button type="button" class="nt-day' + (k === today ? ' today' : '') + (dots[k] ? ' dot' : '') + '" data-nt-cal-day="' + k + '" aria-pressed="' +
+      (k === nt.calDay) + '" tabindex="' + (k === focusKey ? 0 : -1) + '" aria-label="' + esc(label) + '"' + (k === today ? ' aria-current="date"' : '') + '>' + d + '</button>';
+  }
+  stableHtml('noteCal', h + '</div>');
+}
+/* the composer's time for the picked day: a later day's 9:00; today or before, none (9:00 may be past); a time typed by hand stays */
+function ntCalDue() {
+  var f = $('noteDue'), mine = !f.value || f.value === nt.calDue;
+  if (!mine) return;
+  if (nt.cal && nt.calDay > ntToday()) {
+    var d = ntKeyDate(nt.calDay);
+    d.setHours(9, 0, 0, 0);
+    f.value = nt.calDue = ntLocal(d.getTime());
+  } else {
+    if (nt.calDue && f.value === nt.calDue) f.value = '';
+    nt.calDue = '';
+  }
+}
+function ntCalPick(k, focus) {
+  var d = ntKeyDate(k);
+  nt.calDay = k;
+  nt.calYm = d.getFullYear() * 12 + d.getMonth();
+  ntCalDue();
+  ntDraw();
+  if (focus) { var b = $('noteCal').querySelector('[data-nt-cal-day="' + k + '"]'); if (b) b.focus(); }
+}
+$('noteCalBtn').addEventListener('click', function () {
+  nt.cal = !nt.cal;
+  ntKeep('aimonNoteCal', nt.cal);
+  if (nt.cal) { nt.calYm = 0; ntCalPick(ntToday()); } else { ntCalDue(); ntDraw(); }
+});
+$('noteCal').addEventListener('click', function (e) {
+  var b = e.target.closest && e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.ntCalMonth) { nt.calYm += Number(b.dataset.ntCalMonth); ntDraw(); return; }
+  if (b.dataset.ntCalDay) ntCalPick(Number(b.dataset.ntCalDay));
+});
+$('noteCal').addEventListener('keydown', function (e) {
+  var b = e.target.closest && e.target.closest('[data-nt-cal-day]');
+  if (!b) return;
+  var d = ntKeyDate(Number(b.dataset.ntCalDay)), step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+  if (step) d.setDate(d.getDate() + step);
+  else if (e.key === 'PageUp' || e.key === 'PageDown') {
+    var day = d.getDate(), to = new Date(d.getFullYear(), d.getMonth() + (e.key === 'PageDown' ? 1 : -1), 1);
+    d = new Date(to.getFullYear(), to.getMonth(), Math.min(day, new Date(to.getFullYear(), to.getMonth() + 1, 0).getDate()));
+  } else if (e.key === 'Home') d = new Date();
+  else return;
+  e.preventDefault();
+  ntCalPick(ntDayKey(d), true);
+});
 /* one row: a to-do's tick, the text, its time; a 메모장 note's text; a note longer than 4 lines shows 4 until 전체 보기 (a to-do
    too since it may be as long as a 메모, 2026-12-08); one 고치기 button; the handle */
 function ntRow(i, memo, words, now, grips) {
@@ -256,7 +364,7 @@ function ntPanel(i, memo) {
   var rows = Math.min(14, Math.max(4, i.text.split(/\n/).length + Math.ceil(i.text.length / 70)));   // the editor fits the note
   var h = '<div class="nt-edit">' + (memo || ntLong(i.text) ? '<textarea id="ntEditText" data-nt-for="' + id + '" rows="' + rows + '" maxlength="' + (memo ? nt.memoMax : nt.textMax) + '" aria-label="' + esc(t('고치기')) + '">' + esc(i.text) + '</textarea>'
     : '<input id="ntEditText" data-nt-for="' + id + '" maxlength="' + nt.textMax + '" value="' + esc(i.text) + '" aria-label="' + esc(t('고치기')) + '" enterkeyhint="done">');
-  if (!memo) h += '<div class="nt-edit-when"><input type="datetime-local" id="ntEditDue" value="' + esc(ntLocal(i.due)) + '" aria-label="' + esc(t('알림 시간')) + '">' +
+  if (!memo) h += '<div class="nt-edit-when"><input type="datetime-local" id="ntEditDue" value="' + esc(ntLocal(i.due)) + '" min="' + esc(ntLocal(Date.now()).slice(0, 10) + 'T00:00') + '" aria-label="' + esc(t('알림 시간')) + '">' +
     '<button type="button" class="btn sm ghost" data-nt-clear="' + id + '"' + (i.due ? '' : ' hidden') + '>' + esc(t('시간 지우기')) + '</button></div>';
   return h + '<div class="nt-edit-bar"><button type="button" class="btn sm p" data-nt-save="' + id + '">' + esc(t('저장')) + '</button>' +
     '<button type="button" class="btn sm ghost" data-nt-cancel="' + id + '">' + esc(t('취소')) + '</button><span class="grow"></span>' +
@@ -344,6 +452,7 @@ function ntSave(item) {
   if (!ntKind(item) && $('ntEditDue')) {   // to the minute: a time set on a device with seconds is not a change
     var ms = ntMs($('ntEditDue').value);
     if (Math.floor(ms / 60000) !== Math.floor((item.due || 0) / 60000)) patch.due = ms;
+    if (patch.due && patch.due <= Date.now()) { say(t(NT_PAST)); $('ntEditDue').focus(); return; }
   }
   nt.editing = '';
   if (patch.text !== undefined) item.text = text;
@@ -405,18 +514,21 @@ function ntAdded(v, clear) {
 }
 /* a sent note's field is cleared when the server has it only if it still holds what was sent: what was typed meanwhile (the
    next note) stays (미나미's audit: it was cleared, and lost) */
+$('noteDue').addEventListener('focus', function () { this.min = ntLocal(Date.now()).slice(0, 10) + 'T00:00'; });
 $('noteForm').addEventListener('submit', function (e) {
   e.preventDefault();
   var sent = $('noteText').value, sentDue = $('noteDue').value, text = sent.trim();
   if (!text || nt.adding) return;
   if (ntRec) try { ntRec.abort(); } catch (x) {}   // dictation ends with the send: a late result would write it back
   var due = ntMs($('noteDue').value), key = 'add:' + text + ':' + due;
+  if (due && due <= Date.now()) { say(t(NT_PAST)); $('noteDue').focus(); return; }
   nt.adding = true; ntDraw();
   call('noteAdd', [ntReq(key), text, due], function (v) {
     ntDone(key); ntAdded(v, function () {
       if ($('noteText').value !== sent) return;
       $('noteText').value = '';
       if ($('noteDue').value === sentDue) $('noteDue').value = '';
+      if (nt.cal) ntCalDue();   // the next to-do goes on the same day
     });
   }, function () { ntDone(key); nt.adding = false; ntDraw(); }, function () { nt.adding = false; ntDraw(); });
 });

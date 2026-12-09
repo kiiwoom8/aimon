@@ -942,7 +942,7 @@ static const TextRow rows[T__COUNT] = {
         L"もう過ぎた時刻です。別の時刻を選んでください"}},
     /* T_NT_OK */ {{L"확인",
         L"OK",
-        L"OK"}},
+        L"決定"}},
     /* T_NT_CAL_EMPTY */ {{L"이 날 할 일이 없어요",
         L"Nothing on this day",
         L"この日のやることはありません"}},

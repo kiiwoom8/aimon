@@ -3,7 +3,8 @@ browser's speech recognition faked, so it runs offline.
 
 Checks: a sent note's field is cleared only if it still holds what was sent (text typed meanwhile stays), Ctrl+Enter adds a
 메모장 note and Enter alone does not, the mic shows only with speech recognition and not in the phone app, what it hears
-follows the text, a send or the user's own typing ends dictation and a late result writes nothing (미나미 #27).
+follows the text, a send or the user's own typing ends dictation and a late result writes nothing (미나미 #27); 할 일's calendar
+view lists the picked day's to-dos by local date, sets a later day's 9:00 and none for today, and a past time is refused.
     python tools/build_web.py && python -X utf8 tools/notes_web_test.py [build/web]
 """
 import functools
@@ -25,6 +26,10 @@ webkitSpeechRecognition.prototype.abort = function () { this.aborted = true; if 
 window.SpeechRecognition = window.webkitSpeechRecognition;
 """
 NO_SR = "window.SpeechRecognition = undefined; window.webkitSpeechRecognition = undefined;"
+CALLS_ONLY = """
+window.__calls = [];
+window.call = function (fn, args, done) { window.__calls.push({ fn: fn, args: args, done: done }); };
+"""
 STUB = """
 window.__calls = [];
 window.call = function (fn, args, done) { window.__calls.push({ fn: fn, args: args, done: done }); };
@@ -57,13 +62,13 @@ def heard(pg, *parts):
     pg.evaluate("%s.onresult({ results: [%s] })" % (REC, results))
 
 
-def open_page(browser, init, width=900):
+def open_page(browser, init, width=900, stub=None):
     ctx = browser.new_context(viewport={'width': width, 'height': 900})
     ctx.add_init_script(init)
     pg = ctx.new_page()
     pg.goto(URL)
     pg.wait_for_function("typeof nt === 'object' && typeof ntListen === 'function'")
-    pg.evaluate(STUB)
+    pg.evaluate(STUB if stub is None else stub)
     return ctx, pg
 
 
@@ -130,6 +135,46 @@ def dictation(pg):
     check(pg.evaluate(MIC + ".hidden"), 'mic: a refused service takes the button away')
 
 
+def calendar(pg):
+    # 할 일's calendar view: tomorrow 8:30 (before 9:00: still tomorrow's local date), today 23:00, one with no time
+    pg.evaluate("""(() => {
+      const d = new Date(), at = (days, h, m) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, h, m).getTime();
+      window.__tom = ntDayKey(new Date(at(1, 0, 0)));
+      window.__tom9 = ntLocal(at(1, 9, 0));
+      __calls.length = 0;
+      ntTab('todo');
+      ntRender({ seq: 9, max: 50, items: [
+        { id: 'a', text: 'tomorrow early', due: at(1, 8, 30), done: 0 },
+        { id: 'b', text: 'tonight', due: at(0, 23, 0), done: 0 },
+        { id: 'c', text: 'no time', due: 0, done: 0 }] });
+      document.getElementById('noteDue').value = '';
+    })()""")
+    rows = "Array.from(document.querySelectorAll('#noteList .nt-row')).map(r => r.dataset.id).join(',')"
+    check(pg.evaluate("document.getElementById('noteCal').hidden"), 'calendar: off at first')
+    pg.evaluate("document.getElementById('noteCalBtn').click()")
+    check(not pg.evaluate("document.getElementById('noteCal').hidden"), 'calendar: the button shows the month')
+    check(pg.evaluate(rows) == 'b', 'calendar: today lists only today\'s to-do (not the one with no time)')
+    pg.evaluate("ntCalPick(__tom)")   # tomorrow may be in the next month
+    check(pg.evaluate("document.querySelector('[data-nt-cal-day=\"' + __tom + '\"]').classList.contains('dot')"),
+          'calendar: tomorrow has a dot (by its local date)')
+    pg.evaluate("ntCalPick(ntToday())")
+    check(value(pg, 'noteDue') == '', 'calendar: today leaves the time empty')
+    pg.evaluate("ntCalPick(__tom)")
+    check(pg.evaluate(rows) == 'a', 'calendar: tomorrow lists its 8:30 to-do')
+    check(pg.evaluate("document.getElementById('noteDue').value === __tom9"), 'calendar: a later day sets its 9:00')
+    pg.evaluate("document.querySelector('[data-nt-cal-day=\"' + __tom + '\"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))")
+    check(pg.evaluate(rows) == 'b' and value(pg, 'noteDue') == '', 'calendar: ArrowLeft goes back to today and its time goes')
+    pg.evaluate("document.getElementById('noteText').value = 'late'; document.getElementById('noteDue').value = ntLocal(Date.now() - 3600000)")
+    submit(pg, 'noteForm')
+    check(pg.evaluate("__calls.length") == 0, 'a time already past is refused')
+    pg.evaluate("document.getElementById('noteDue').value = ''; document.getElementById('noteCalBtn').click()")
+    check(pg.evaluate("document.getElementById('noteCal').hidden") and sorted(pg.evaluate(rows).split(',')) == ['a', 'b', 'c'],
+          'calendar: off again shows every to-do')
+    pg.evaluate("ntTab('memo')")
+    check(pg.evaluate("document.getElementById('noteCalBtn').hidden"), 'calendar: no button in 메모장')
+    pg.evaluate("ntTab('todo')")
+
+
 def main():
     global URL
     if not (WEB / 'index.html').exists():
@@ -147,6 +192,9 @@ def main():
             check(not pg.evaluate(MIC + ".hidden"), 'mic shown with speech recognition')
             composer(pg)
             dictation(pg)
+            ctx.close()
+            ctx, pg = open_page(browser, NO_SR, stub=CALLS_ONLY)   # the list drawn for real
+            calendar(pg)
             ctx.close()
             ctx, pg = open_page(browser, NO_SR)
             check(pg.evaluate(MIC + ".hidden"), 'mic hidden without speech recognition')
