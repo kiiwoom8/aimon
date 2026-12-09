@@ -216,6 +216,7 @@ var MSG_ROWS_ = [
   ['parcel.notYours', '이 기기가 보낸 파일이 아니에요', 'This device did not send that file', 'この機器が送ったファイルではありません'],
   ['parcel.notForYou', '이 기기로 온 파일이 아니에요', 'That file was not sent to this device', 'この機器に届いたファイルではありません'],
   ['parcel.notReady', '아직 올리는 중인 파일이에요', 'That file is still uploading', 'そのファイルはまだアップロード中です'],
+  ['parcel.full', '가방이 가득 찼어요. 받을 기기에서 소환해 먼저 꺼내 주세요', 'The bag is full. Summon Aimon on another device to empty it first', 'かばんがいっぱいです。受け取る機器に呼んで先に取り出してください'],
   ['parcel.setup', '파일 보내기가 아직 준비되지 않았어요', 'Sending files is not set up yet', 'ファイル送信はまだ準備できていません'],
   ['parcel.sizePlus', '파일은 1GB까지 보낼 수 있어요', 'Files can be up to 1 GB', 'ファイルは1GBまで送れます'],
 

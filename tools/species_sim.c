@@ -363,58 +363,90 @@ static int check_bubble(TmCore *core)
     return 1;
 }
 
-/* A file delivery (tm_core_parcel, docs/SERVER.md "Parcels"): on the sending screen she stops, plays the bag clip (or
-   her happy hop) once and then holds its last drawing, still, until she leaves; the teleport out shows that drawing (the
-   bag goes with her). On the receiving screen she arrives and plays the bag-off clip once, then life goes on. */
-static int check_parcel(TmCore *core)
+/* Her bag (tm_core_parcel, docs/SERVER.md "Parcels"): she puts it on (a form without it: her happy hop) and wears it. With a
+   drawn bag she then holds bag_on's last drawing, still, also after being carried about, through the teleport out and the
+   teleport in on the next screen, until the bag-off clip; without one she lives on. Then life goes on. */
+static void bag_step(TmCore *core, TmFrame *f)
 {
-    TmFrame f, last;
+    sim_now += 1000 / SIM_FPS;
+    tm_core_tick(core, f);
+    if (f->visible) tm_core_set_pet_at(core, f->walk_at_x, f->walk_at_y);
+}
+
+static int bag_clip(TmCore *core, int phase)   /* plays phase 1 or 2 to its end */
+{
+    TmFrame f;
     long t;
-    int state = 0, held = 0;
-    uint32_t hold_frame = 0;
-    int32_t x0, y0;
+    int state = 0;
+    tm_core_parcel(core, phase);
+    for (t = 0; t < 20 * SIM_FPS && (state = tm_core_parcel_state(core)) == 1; ++t) bag_step(core, &f);
+    if (state == 2) return 1;
+    printf("FAIL: bag: phase %d never finished (state %d)\n", phase, state);
+    return 0;
+}
+
+static int bag_held(TmCore *core, int bag, unsigned worn, const char *when)
+{
+    TmFrame f;
+    long t;
+    unsigned first = 0;
+    int moved = 0;
+    for (t = 0; t < 60 * SIM_FPS; ++t) {
+        bag_step(core, &f);
+        if (!f.visible) { printf("FAIL: bag: not shown %s\n", when); return 0; }
+        if (bag && f.frame != worn) { printf("FAIL: bag: drawing %u instead of the bag's %u %s\n", (unsigned)f.frame, worn, when); return 0; }
+        if (!t) first = f.frame; else if (f.frame != first) moved = 1;
+    }
+    if (!bag && !moved) { printf("FAIL: bag: a form without one froze %s\n", when); return 0; }
+    return 1;
+}
+
+static int check_parcel(TmCore *core, const char *clips)
+{
+    TmFrame f;
+    long t;
+    unsigned worn = 0, frame, count;
+    int bag = 0, x, y;
+    const char *p = strstr(clips, "\nclip bag_on ");
+    if (p && sscanf(p, "\nclip bag_on %*d %*s %*s %u %u", &frame, &count) == 2) { bag = 1; worn = frame + count - 1; }
     tm_core_tick(core, &f);
     tm_core_set_pet_at(core, f.walk_at_x, f.walk_at_y);
-    tm_core_parcel(core, 1);
-    for (t = 0; t < 20 * SIM_FPS && (state = tm_core_parcel_state(core)) == 1; ++t) {
-        sim_now += 1000 / SIM_FPS;
-        tm_core_tick(core, &f);
-        if (f.visible) tm_core_set_pet_at(core, f.walk_at_x, f.walk_at_y);
-    }
-    if (state != 2) { printf("FAIL: parcel: the bag clip never finished (state %d)\n", state); return 0; }
-    tm_core_tick(core, &f);
-    hold_frame = f.frame;
-    x0 = f.walk_at_x; y0 = f.walk_at_y;
-    for (t = 0; t < 5 * SIM_FPS; ++t) {   /* the upload takes a while: she holds the bag, still */
-        sim_now += 1000 / SIM_FPS;
-        tm_core_tick(core, &f);
-        if (f.frame != hold_frame || f.walk_at_x != x0 || f.walk_at_y != y0) {
-            printf("FAIL: parcel: holding the bag, drawing %u -> %u at %d,%d -> %d,%d\n", hold_frame, f.frame, (int)x0,
-                   (int)y0, (int)f.walk_at_x, (int)f.walk_at_y);
-            return 0;
+    if (!bag_clip(core, 1) || !bag_held(core, bag, worn, "after putting it on")) return 0;
+    /* carried about: hanging meanwhile, the bag again once she is down */
+    x = f.walk_at_x + 60; y = f.walk_at_y + 60;
+    tm_core_press(core, x, y, 0);
+    for (t = 1; t <= SIM_FPS; ++t) { tm_core_drag(core, x + (int)t * 2, y - (int)t); bag_step(core, &f); }
+    if (bag && f.frame == worn) { puts("FAIL: bag: carried, she does not hang"); return 0; }
+    tm_core_release(core, x + 2 * SIM_FPS, y - SIM_FPS);
+    for (t = 0; t < 2 * SIM_FPS; ++t) bag_step(core, &f);
+    if (!bag_held(core, bag, worn, "after being carried")) return 0;
+    for (x = 0; x < 2; ++x) {   /* to the next screen and on: the bag goes with her */
+        tm_core_leave(core);
+        for (t = 0; t < TM_TELEPORT_FX_MS / 16 + 4; ++t) {
+            bag_step(core, &f);
+            if (bag && f.visible && f.frame != worn) { puts("FAIL: bag: the teleport out lost it"); return 0; }
         }
-        ++held;
+        tm_core_arrive(core, -1);
+        tm_core_parcel(core, 3);
+        for (t = 0; t < TM_TELEPORT_FX_MS / 16 + 4; ++t) {
+            bag_step(core, &f);
+            if (bag && f.visible && f.frame != worn) { printf("FAIL: bag: teleporting in without it (%u)\n", (unsigned)f.frame); return 0; }
+        }
+        if (!bag_held(core, bag, worn, "after arriving")) return 0;
     }
-    last = f;
-    tm_core_leave(core);
-    for (t = 0; t < TM_TELEPORT_FX_MS / 16 + 4; ++t) {
-        sim_now += 1000 / SIM_FPS;
-        tm_core_tick(core, &f);
-        if (f.visible && f.frame != last.frame) { printf("FAIL: parcel: the teleport out lost the bag drawing\n"); return 0; }
-    }
-    if (tm_core_parcel_state(core) != 0) { puts("FAIL: parcel: leaving did not end the delivery"); return 0; }
-    tm_core_arrive(core, -1);
-    tm_core_parcel(core, 2);
-    for (t = 0; t < 20 * SIM_FPS && (state = tm_core_parcel_state(core)) == 1; ++t) {
-        sim_now += 1000 / SIM_FPS;
-        tm_core_tick(core, &f);
-        if (f.visible) tm_core_set_pet_at(core, f.walk_at_x, f.walk_at_y);
-    }
-    if (state != 2) { printf("FAIL: parcel: the bag-off clip never finished (state %d)\n", state); return 0; }
+    tm_core_vanish(core);
     tm_core_parcel(core, 0);
-    for (t = 0; t < 2 * SIM_FPS; ++t) { sim_now += 1000 / SIM_FPS; tm_core_tick(core, &f); }
-    if (!f.visible) { puts("FAIL: parcel: she is not shown after the delivery"); return 0; }
-    printf("parcel: bag on, held still %d ticks, teleported out with it, bag off after arriving\n", held);
+    tm_core_arrive(core, -1);
+    for (t = 0; t < 2 * SIM_FPS; ++t) bag_step(core, &f);
+    if (tm_core_parcel_state(core) || (bag && f.frame == worn)) { puts("FAIL: bag: emptied elsewhere, she still arrives with it"); return 0; }
+    tm_core_parcel(core, 3);   /* a restart while the bag is on */
+    bag_step(core, &f);
+    if (bag && f.frame != worn) { puts("FAIL: bag: not worn at once"); return 0; }
+    if (!bag_clip(core, 2)) return 0;
+    tm_core_parcel(core, 0);
+    for (t = 0; t < 2 * SIM_FPS; ++t) bag_step(core, &f);
+    if (!f.visible || (bag && f.frame == worn)) { puts("FAIL: bag: it stayed on, or she is not shown afterwards"); return 0; }
+    printf("bag: %s, carried, through two screens, off again\n", bag ? "worn still" : "none drawn, she lives on");
     return 1;
 }
 
@@ -582,7 +614,7 @@ int main(int argc, char **argv)
         if (walk && !check_bubble(core)) ++failures;
     }
     mouse_on = 0;
-    if (!check_parcel(core)) ++failures;
+    if (!check_parcel(core, clips_text)) ++failures;
     if (!check_morph(core, clips_text, csize)) ++failures;
     if (!check_evolve(core, clips_text, csize)) ++failures;
     if (trace) fclose(trace);

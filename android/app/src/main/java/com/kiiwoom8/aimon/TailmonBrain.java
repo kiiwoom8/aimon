@@ -552,7 +552,7 @@ final class TailmonBrain {
     /** she lies asleep or resting now (the home-screen widget's state) */
     boolean sleeping() { return core != 0 && nSleeping(core); }
 
-    /** a file delivery (docs/SERVER.md "Parcels"): 1 she puts the bag on and holds still, 2 she takes it off, 0 ends it */
+    /** her bag of files (docs/SERVER.md "Parcels"): 1 she puts it on, 3 she wears it already, 2 she takes it off, 0 ends it */
     void parcel(int phase) { if (core != 0) nParcel(core, phase); }
 
     /** 0 no phase, 1 its clip plays, 2 it has played (without a core there is no clip: 2 at once) */

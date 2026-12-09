@@ -2,18 +2,24 @@
 // 2026-12-04: "load up an image to nyamo then send to wanted device, then nyamo delivers that to the device with bag on
 // her"). The PC's side of it:
 //
-//  Sending. Files dropped on her or picked from her bubble (파일 보내기) -> a worker asks whoami for the account's other devices
-//  (and checks the files: 1 byte to 1 GB; the server holds a free account to 50 MB) -> none: a note, one: it, several: a menu beside her -> phase 1 of the core's bag, a
-//  worker per batch: parcelSend, the bytes to the VM (WinINet, https, POST of exactly `size` bytes), parcelCancel when the upload
-//  failed -> each uploaded file goes back to the UI thread, which queues parcelReady through tailmon_presence.c (only the last
-//  file of a batch carries her, and only while this PC still holds her). Its answer comes back through apply_doc like a send
-//  (`moved`: she walks out with the bag) and ends in parcel_delivery.
+//  The bag (Kim 2026-12-10: "when i let aimon bag a file, then on pc i summon the aimon still wearing the bag, then the aimon
+//  put the bag down then file transfer succeeds"). The server counts the files in her bag (`presence.bag`, every presence answer:
+//  parcel_bag); while there are any she wears it on whichever device shows her, so a 소환 takes it along by itself. parcel_sync is
+//  the one place that puts it on and takes it off: never on a failure, only when the bag is empty.
 //
-//  Receiving. A change of the account's `parcels` document (the long poll of tailmon_presence.c), the start, the arrival of the
-//  pet with a bag, and a retry every few minutes after a failure wake a worker: parcelInbox, then per parcel parcelGet, the bytes
-//  to <Downloads>\Aimon\<id>.part, the byte count checked, a rename to a name that never overwrites anything, the VM told to
-//  delete the bytes (/parcel/del with the same ticket) and parcelGot. A card beside her (or a tray balloon) says it arrived; its
-//  button shows the file in Explorer. A received file is never opened or run, and carries the "from the internet" mark.
+//  Sending. Files dropped on her or picked from her bubble (파일 보내기) -> a worker asks whoami whether the account has another
+//  device (and checks the files: 1 byte to 1 GB; the server holds a free account to 50 MB) -> she puts the bag on and stays, a
+//  worker per batch: parcelSend("bag"), the bytes to the VM (WinINet, https, POST of exactly `size` bytes), parcelReady, or
+//  parcelCancel when the upload failed. It goes on when she is summoned away meanwhile. The clipboard and screen modules' own
+//  files (phone_only) go straight to a phone as before: the device named, parcelReady through tailmon_presence.c carries her.
+//
+//  Receiving. A change of the account's `parcels` document (the long poll of tailmon_presence.c), the start, her arrival with
+//  the bag (after FETCH_AFTER_MS, so she is seen wearing it) and a retry after a failure wake a worker: parcelInbox, then per
+//  parcel parcelGet, the bytes to <Downloads>/Aimon/<id>.part, the byte count checked, a rename to a name that never overwrites
+//  anything, the id kept on disk (a restart never saves it twice), parcelGot, and only when that was taken the VM is told to
+//  delete the bytes (/parcel/del with the same ticket). The last one empties the bag: it comes off, then a card beside her (or a
+//  tray balloon) says the file arrived; its button shows it in Explorer. A received file is never opened or run, and carries
+//  the "from the internet" mark.
 //
 // Threads: the UI thread owns every decision and every state below marked UI; workers (devices, upload, inbox) only call the
 // server and the VM and post WM_APP_PARCEL_DONE to g_main_wnd. Their WinINet handles are registered (h_add) so that
@@ -41,11 +47,13 @@
 #define PC_CHUNK        (64 * 1024)
 #define PC_HTTP_MS      30000
 #define PC_RECV_MAX     12                      // the server keeps 12 parcels
-#define PC_INBOX_RETRY  (3 * 60 * 1000)         // after a failure
+#define PC_INBOX_RETRY  (3 * 60 * 1000)         // after a failure (sooner the first times: inbox_worker)
+#define FETCH_AFTER_MS  2300                    // she is seen wearing the bag this long (the teleport in, then 1.5 s) before its files come
 #define PC_INBOX_BEAT   (15 * 60 * 1000)        // the long poll is the news; this only catches a missed one
 #define PC_END_MS       8000                    // the bag's phase 2 may take this long to play
 #define PC_CARD_WAIT_MS 30000                   // a received-file card waits this long for the card slot, then a balloon
 #define PC_HANDLES      24
+#define PC_LINGER_MS    8000                    // a batch is sent: the bag waits this long for the presence answer that counts it
 
 // ---------------------------------------------------------------------------
 // Messages between the workers and the UI thread (flat: free() releases them)
@@ -60,11 +68,11 @@ typedef struct {
     int ndev;
     Dev dev[PC_DEVS];
 } DevResult;
-typedef struct { FileList files; ULONGLONG size[PC_FILES]; Dev to; } SendJob;
+typedef struct { FileList files; ULONGLONG size[PC_FILES]; Dev to; BOOL bag; } SendJob;   // bag: into her bag, not to a device
 typedef struct { char id[24]; BOOL last; } ReadyMsg;
 typedef struct { int tid; char text[200]; } FailMsg;
 typedef struct { WCHAR path[MAX_PATH]; WCHAR name[130]; char from[96]; } RecvItem;
-typedef struct { int n; RecvItem it[PC_RECV_MAX]; } RecvMsg;
+typedef struct { int n; BOOL bag; RecvItem it[PC_RECV_MAX]; } RecvMsg;
 
 // ---------------------------------------------------------------------------
 // State
@@ -80,14 +88,21 @@ static HANDLE g_inbox_thread, g_who_thread, g_send_thread;   // UI
 
 static BOOL g_busy;                             // UI: a batch is under way, from the drop to the delivery's end
 static Dev g_to;                                // UI: the device this batch goes to
-static BOOL g_bag;                              // UI: phase 1 is on
+static BOOL g_sending;                          // UI: a batch of this PC is being uploaded
+static int g_bag_n;                             // UI: the files in her bag (the last presence answer)
+static DWORD g_linger;                          // UI: a batch ended; the presence answer that counts it comes by then
+static BOOL g_wear;                             // UI: she wears the bag on this screen ...
+static DWORD g_wear_at;                         // ... since
+static volatile LONG g_fetch_ok;                // her bag's files may be fetched: she is here, wearing it
+static volatile LONG g_unbag;                   // the bag was emptied: a batch still uploading ends quietly
+static volatile LONG g_sent_any;                // this run bagged a file (its uploads are not a crash's leftovers)
 static int g_end;                               // UI: 1 = phase 2 was asked, waiting to see it played, then phase 0
 static DWORD g_end_at;
 static DWORD g_moved_at;                        // UI: the last file was handed over; she should leave by now (else the bag comes off)
 static char g_arr[8][24];                       // UI: parcels whose arrival with the bag was handled
 static int g_arr_n;
 static WCHAR g_last_path[MAX_PATH];             // UI: the last received file (the card's button, the balloon)
-static struct { BOOL on; int n; WCHAR title[128], sub[64]; DWORD since; } g_card;   // UI: a received-file card waiting for its turn
+static struct { BOOL on; int n; WCHAR title[128], sub[64]; DWORD since; BOOL bag; } g_card;   // UI: a received-file card waiting for its turn (bag: after the bag is off)
 
 static BOOL stopping(void) { return InterlockedCompareExchange(&g_stopping, 0, 0) != 0; }
 
@@ -273,24 +288,68 @@ static void post(WPARAM op, void *p)
     if (!g_main_wnd || stopping() || !PostMessageW(g_main_wnd, WM_APP_PARCEL_DONE, op, (LPARAM)p)) free(p);
 }
 
+static BOOL bag_wanted(void) { return g_bag_n > 0 || g_sending || g_linger || g_moved_at; }
+
 static void timer_sync(void)
 {
-    BOOL want = g_end || g_card.on || g_moved_at;
+    BOOL want = g_end || g_card.on || g_moved_at || g_linger || (g_wear && (!bag_wanted() || !g_fetch_ok));
     if (!g_main_wnd) return;
     if (want) SetTimer(g_main_wnd, PARCEL_TIMER, 400, NULL);
     else KillTimer(g_main_wnd, PARCEL_TIMER);
 }
 
-// The bag comes off (phase 2) and, once that has played, the phase ends (phase 0): parcel_on_timer.
-static void end_bag(void)
+// The bag she shows is the bag she carries. Idempotent: called after every change and on the presence's 3 s turn.
+void parcel_sync(void)
 {
-    g_moved_at = 0;
-    if (!g_bag) { timer_sync(); return; }
-    g_bag = FALSE;
-    secretary_parcel(2);
-    g_end = 1;
-    g_end_at = GetTickCount() + PC_END_MS;
+    DWORD now = GetTickCount();
+    BOOL want, fetch;
+    if (!g_inited) return;
+    want = bag_wanted();
+    if (secretary_presence_hidden()) {
+        g_wear = FALSE;
+        g_end = 0;
+    } else if (want && !g_wear) {   // filled while she is here
+        secretary_parcel(1);
+        g_wear = TRUE;
+        g_wear_at = now;
+        g_end = 0;
+    } else if (want) {
+        if (secretary_parcel_state() == 0) secretary_parcel(3);   // the core was made after she arrived
+    } else if (g_wear && now - g_wear_at >= FETCH_AFTER_MS) {   // empty: off it comes (parcel_on_timer ends the phase)
+        secretary_parcel(2);
+        g_wear = FALSE;
+        g_end = 1;
+        g_end_at = now + PC_END_MS;
+    }
+    fetch = g_wear && now - g_wear_at >= FETCH_AFTER_MS && tailmon_presence_holds();
+    if (InterlockedExchange(&g_fetch_ok, fetch) == 0 && fetch) parcel_inbox_wake();
     timer_sync();
+}
+
+void parcel_bag(int n)
+{
+    if (!g_inited) return;
+    g_bag_n = n > 0 ? n : 0;
+    if (g_bag_n) g_linger = 0;
+    parcel_sync();
+}
+
+void parcel_arrived(void)
+{
+    if (!g_inited) return;
+    g_wear = bag_wanted();
+    g_wear_at = GetTickCount();
+    g_end = 0;
+    secretary_parcel(g_wear ? 3 : 0);
+    parcel_sync();
+}
+
+// A batch is over, or never started.
+static void batch_end(void)
+{
+    g_busy = g_sending = FALSE;
+    g_moved_at = 0;
+    parcel_sync();
 }
 
 // ---------------------------------------------------------------------------
@@ -425,9 +484,10 @@ static void fail(int tid, const char *text)
 static DWORD WINAPI send_worker(LPVOID param)
 {
     SendJob *j = (SendJob *)param;
+    BOOL failed = FALSE;
     int i;
 
-    for (i = 0; i < j->files.n && !stopping(); ++i) {
+    for (i = 0; i < j->files.n && !stopping() && !(j->bag && g_unbag); ++i) {
         AimonBuf args = {0};
         char utf[600], why[200], id[40] = "", up[640] = "", *v;
         char num[32];
@@ -436,7 +496,7 @@ static DWORD WINAPI send_worker(LPVOID param)
         ReadyMsg *m;
 
         if (WideCharToMultiByte(CP_UTF8, 0, name, -1, utf, sizeof(utf), NULL, NULL) <= 0) snprintf(utf, sizeof(utf), "file");
-        aimon_buf_json(&args, j->to.id);
+        aimon_buf_json(&args, j->bag ? "bag" : j->to.id);
         aimon_buf_str(&args, ",");
         aimon_buf_json(&args, utf);
         snprintf(num, sizeof(num), ",%lu,", (unsigned long)j->size[i]);   // at most 1 GB, which an unsigned long holds: no 64-bit printf (two C runtimes)
@@ -447,11 +507,12 @@ static DWORD WINAPI send_worker(LPVOID param)
         if (!v) {
             const char *s = sentence(why);
             if (!stopping()) fail(s ? 0 : T_PC_UP_FAIL, s);
+            failed = TRUE;
             break;
         }
         got = jstring(v, "id", id, sizeof(id)) && valid_id(id) && jstring(v, "up", up, sizeof(up));
         free(v);
-        if (!got) { if (!stopping()) fail(T_PC_UP_FAIL, NULL); break; }
+        if (!got) { if (!stopping()) fail(T_PC_UP_FAIL, NULL); failed = TRUE; break; }
         sent = upload(j->files.path[i], j->size[i], up, why, sizeof(why));
         if (!sent) {
             char arg[64], bye[160];
@@ -461,14 +522,32 @@ static DWORD WINAPI send_worker(LPVOID param)
                 free(v);
                 fail(T_PC_UP_FAIL, NULL);
             }
+            failed = TRUE;
             break;
         }
+        if (j->bag) {
+            char arg[64];
+            int tries;
+            snprintf(arg, sizeof(arg), "\"%s\",false", id);
+            for (tries = 0, v = NULL; tries < 3 && !v && !stopping(); ++tries) {
+                v = tailmon_call("parcelReady", arg, 1, why, sizeof(why));
+                if (!v && sentence(why)) break;   // refused: the same answer again
+            }
+            if (!v) {
+                if (strstr(why, "not_found")) InterlockedExchange(&g_unbag, 1);   // the bag was emptied meanwhile
+                else { failed = TRUE; if (!stopping()) fail(T_PC_UP_FAIL, NULL); }
+                break;
+            }
+            free(v);
+            continue;
+        }
         m = (ReadyMsg *)calloc(1, sizeof(ReadyMsg));
-        if (!m) break;
+        if (!m) { fail(T_PC_UP_FAIL, NULL); break; }
         snprintf(m->id, sizeof(m->id), "%s", id);
         m->last = i == j->files.n - 1;
         post(PARCEL_OP_READY, m);
     }
+    if (j->bag && !failed) post(PARCEL_OP_BAGGED, NULL);
     free(j);
     return 0;
 }
@@ -545,53 +624,65 @@ static void on_devices(DevResult *r)
         r->ndev = k;
         if (k == 0) { g_busy = FALSE; say(TX(T_HO_NO_PHONE)); return; }
     }
-    if (r->ndev > 1) pick = choose_device(r->dev, r->ndev);
+    if (r->files.phone_only && r->ndev > 1) pick = choose_device(r->dev, r->ndev);
     if (pick < 0) { g_busy = FALSE; return; }
-    if (!parcel_can_send()) { g_busy = FALSE; say(TX(T_PC_NOT_HERE)); return; }   // she left meanwhile
-    j = (SendJob *)malloc(sizeof(SendJob));
+    if (r->files.phone_only && !parcel_can_send()) { g_busy = FALSE; say(TX(T_PC_NOT_HERE)); return; }   // she left meanwhile
+    j = (SendJob *)calloc(1, sizeof(SendJob));
     if (!j) { g_busy = FALSE; return; }
+    j->bag = !r->files.phone_only;
     j->files = r->files;
     memcpy(j->size, r->size, sizeof(j->size));
     j->to = r->dev[pick];
     g_to = j->to;
-    secretary_parcel(1);   // she stops and puts the bag on; the answer of parcelReady walks her out with it
-    g_bag = TRUE;
+    InterlockedExchange(&g_unbag, 0);
+    if (j->bag) InterlockedExchange(&g_sent_any, 1);
+    g_sending = TRUE;   // she stops and puts the bag on
+    parcel_sync();
     say(TX(T_PC_UPLOADING));
     if (g_send_thread) { CloseHandle(g_send_thread); g_send_thread = NULL; }
     g_send_thread = CreateThread(NULL, 0, send_worker, j, 0, NULL);
-    if (!g_send_thread) { free(j); g_busy = FALSE; end_bag(); say(TX(T_PC_UP_FAIL)); }
+    if (!g_send_thread) { free(j); batch_end(); say(TX(T_PC_UP_FAIL)); }
 }
 
 static void on_ready(const ReadyMsg *m)
 {
     if (tailmon_parcel_ready(m->id, m->last)) return;
-    if (m->last) { g_busy = FALSE; end_bag(); say(TX(T_PC_UP_FAIL)); }
+    if (m->last) { batch_end(); say(TX(T_PC_UP_FAIL)); }
+}
+
+// The batch is in the bag (or the bag was emptied meanwhile). She stays, wearing it: the presence asked for now counts the files.
+static void on_bagged(void)
+{
+    g_linger = g_unbag ? 0 : (GetTickCount() + PC_LINGER_MS) | 1;
+    batch_end();
+    tailmon_presence_refresh();
+    if (!g_unbag && tailmon_presence_holds()) say(TX(T_PC_BAGGED));
 }
 
 // The answer of parcelReady for the last file (tailmon_presence.c): how it went.
 void parcel_delivery(const char *how, BOOL failed, const char *why)
 {
     if (!g_inited || !g_busy) return;
-    g_busy = FALSE;
     if (failed) {
         const char *s = sentence(why);
-        end_bag();
+        batch_end();
         if (s) say_utf8(s); else say(TX(T_PC_UP_FAIL));
     } else if (how && strcmp(how, "moved") == 0) {
         // she walks out with the bag (apply_doc made her leave: the core keeps drawing it); if she is still here after a while
         // the hand-over did not take, and the bag comes off
+        g_busy = g_sending = FALSE;
         g_moved_at = (GetTickCount() + 8000) | 1;
-        timer_sync();
+        parcel_sync();
     } else if (how && strcmp(how, "offline") == 0) {
         WCHAR name[96], text[200];
-        end_bag();
+        batch_end();
         if (MultiByteToWideChar(CP_UTF8, 0, g_to.name, -1, name, 96) <= 0) name[0] = 0;
         name[95] = 0;
         _snwprintf(text, 200, TX(T_PC_OFFLINE), name);
         text[199] = 0;
         say(text);
     } else {
-        end_bag();
+        batch_end();
         say(TX(T_PC_SENT));
     }
 }
@@ -605,6 +696,43 @@ static void collect(FileList *fl, const WCHAR *dir, const WCHAR *name)
     ++fl->n;
 }
 
+static DWORD WINAPI unbag_worker(LPVOID param)
+{
+    char why[200], *v;
+    FailMsg *m = (FailMsg *)calloc(1, sizeof(FailMsg));
+    (void)param;
+    if (!m) return 0;
+    v = tailmon_call("parcelUnbag", "", 0, why, sizeof(why));
+    if (!v) {
+        const char *s = sentence(why);
+        if (s) snprintf(m->text, sizeof(m->text), "%s", s); else m->tid = T_PR_NO_CONNECT;
+    }
+    free(v);
+    post(PARCEL_OP_UNBAGGED, m);
+    return 0;
+}
+
+// With files in her bag, 파일 보내기 asks: 파일 더 담기 / 가방 비우기. TRUE = go on to the file dialog.
+static BOOL bag_menu(void)
+{
+    HMENU menu = CreatePopupMenu();
+    POINT at;
+    UINT cmd;
+    if (!menu) return TRUE;
+    AppendMenuW(menu, MF_STRING, 100, TX(T_PC_MORE));
+    AppendMenuW(menu, MF_STRING, 101, TX(T_PC_UNBAG));
+    if (!secretary_pet_anchor(&at) && !GetCursorPos(&at)) at.x = at.y = 100;
+    SetForegroundWindow(g_main_wnd);
+    cmd = secretary_card_menu(menu, at, g_main_wnd);
+    DestroyMenu(menu);
+    if (cmd != 101) return cmd == 100;
+    if (g_who_thread && WaitForSingleObject(g_who_thread, 0) == WAIT_TIMEOUT) { say(TX(T_PC_BUSY)); return FALSE; }   // its connection is in use
+    InterlockedExchange(&g_unbag, 1);   // a batch still uploading ends after its file
+    if (g_who_thread) CloseHandle(g_who_thread);
+    g_who_thread = CreateThread(NULL, 0, unbag_worker, NULL, 0, NULL);
+    return FALSE;
+}
+
 // The bubble's 파일 보내기: the file dialog (several files allowed, up to 10), then the same as a drop.
 static void do_pick(void)
 {
@@ -614,6 +742,7 @@ static void do_pick(void)
     int len;
 
     if (!parcel_can_send()) { tray_balloon(TX(T_B_FILE), TX(T_PC_NOT_HERE)); return; }
+    if (g_bag_n > 0 && !bag_menu()) return;
     if (g_busy) { say(TX(T_PC_BUSY)); return; }
     buf = (WCHAR *)calloc(32768, sizeof(WCHAR));
     fl = (FileList *)calloc(1, sizeof(FileList));
@@ -767,8 +896,8 @@ static BOOL receive_dir(WCHAR *out, int cch)
     return TRUE;
 }
 
-// The bytes of one parcel into `part`; the count must equal `size`.
-static BOOL fetch(const char *url, ULONGLONG size, const WCHAR *part, char *why, int cch)
+// The bytes of one parcel into `part`; the count must equal `size`. *gone: the VM has no such file any more.
+static BOOL fetch(const char *url, ULONGLONG size, const WCHAR *part, BOOL *gone, char *why, int cch)
 {
     Http h = {0};
     HANDLE f = INVALID_HANDLE_VALUE;
@@ -782,7 +911,7 @@ static BOOL fetch(const char *url, ULONGLONG size, const WCHAR *part, char *why,
     if (!http_open(&h, url, L"GET", why, cch)) goto done;
     if (!HttpSendRequestW(h.req, NULL, 0, NULL, 0)) { snprintf(why, cch, "send %lu", GetLastError()); goto done; }
     status = http_status(&h);
-    if (status != 200) { snprintf(why, cch, "the VM answered %lu", status); goto done; }
+    if (status != 200) { *gone = status == 404 || status == 410; snprintf(why, cch, "the VM answered %lu", status); goto done; }
     if (stopping()) { snprintf(why, cch, "stopping"); goto done; }
     f = CreateFileW(part, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE) { snprintf(why, cch, "create %lu", GetLastError()); goto done; }
@@ -864,23 +993,94 @@ static void vm_delete(const char *get_url)
     http_close(&h);
 }
 
-typedef struct { char ids[24][40]; int n; } Seen;   // worker thread only (an id is under 40 bytes, as the callers' buffers)
+#define PC_SEEN 32
+typedef struct { char ids[PC_SEEN][24]; int n; } Seen;   // worker thread only: the parcels saved here, kept in `<settings>.parcels`
+
+static BOOL seen_path(WCHAR *out, size_t cch)
+{
+    const WCHAR *ini = config_path(), *dot = wcsrchr(ini, L'.'), *slash = wcsrchr(ini, L'\\');
+    size_t stem = (dot && (!slash || dot > slash)) ? (size_t)(dot - ini) : wcslen(ini);
+    if (!stem || stem + 9 > cch) return FALSE;
+    memcpy(out, ini, stem * sizeof(WCHAR));
+    lstrcpynW(out + stem, L".parcels", 9);
+    return TRUE;
+}
 
 static BOOL seen_has(const Seen *s, const char *id)
 {
     int i;
-    for (i = 0; i < s->n && i < 24; ++i) if (strcmp(s->ids[i], id) == 0) return TRUE;
+    for (i = 0; i < s->n && i < PC_SEEN; ++i) if (strcmp(s->ids[i], id) == 0) return TRUE;
     return FALSE;
+}
+
+static void seen_put(Seen *s, const char *id)
+{
+    snprintf(s->ids[s->n % PC_SEEN], sizeof(s->ids[0]), "%.23s", id);
+    ++s->n;
+}
+
+static void seen_load(Seen *s)
+{
+    WCHAR path[MAX_PATH];
+    char text[PC_SEEN * 24 + 1], *p;
+    DWORD got = 0;
+    HANDLE f;
+    if (!seen_path(path, MAX_PATH)) return;
+    f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return;
+    if (!ReadFile(f, text, sizeof(text) - 1, &got, NULL)) got = 0;
+    CloseHandle(f);
+    text[got] = 0;
+    for (p = strtok(text, "\r\n"); p; p = strtok(NULL, "\r\n")) if (valid_id(p)) seen_put(s, p);
 }
 
 static void seen_add(Seen *s, const char *id)
 {
-    snprintf(s->ids[s->n % 24], sizeof(s->ids[0]), "%s", id);
-    ++s->n;
+    WCHAR path[MAX_PATH];
+    HANDLE f;
+    DWORD wrote;
+    int i;
+    seen_put(s, id);
+    if (!seen_path(path, MAX_PATH)) return;
+    f = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return;
+    for (i = s->n > PC_SEEN ? s->n - PC_SEEN : 0; i < s->n; ++i) {   // oldest first
+        char line[32];
+        snprintf(line, sizeof(line), "%s\n", s->ids[i % PC_SEEN]);
+        WriteFile(f, line, (DWORD)strlen(line), &wrote, NULL);
+    }
+    CloseHandle(f);
 }
 
-// One look at the inbox. TRUE when everything in it was taken (or nothing was there).
-static BOOL inbox_pass(Seen *seen)
+// Tells the server this PC has the file (arg: the id, quoted): 1 taken, 0 the server does not want it from here any more, -1 no answer.
+static int parcel_got(const char *arg)
+{
+    char why[200], *v;
+    const char *p;
+    int tries, r = -1;
+    for (tries = 0; tries < 3 && r < 0 && !stopping(); ++tries) {
+        v = tailmon_call("parcelGot", arg, 2, why, sizeof(why));
+        if (v) {
+            p = tailmon_jfind(v, "got");
+            r = p && strncmp(p, "true", 4) == 0;
+            free(v);
+        } else if (strstr(why, "not_found") || strstr(why, "invalid_argument")) {
+            r = 0;
+        }
+    }
+    return r;
+}
+
+static void worker_note(int tid)
+{
+    FailMsg *m = (FailMsg *)calloc(1, sizeof(FailMsg));
+    if (!m) return;
+    m->tid = tid;
+    post(PARCEL_OP_NOTE, m);
+}
+
+// One look at the inbox (fresh: the first of this run; *asked: the server answered; *told: the owner heard of a failure). TRUE when everything in it was taken (or nothing was there).
+static BOOL inbox_pass(Seen *seen, BOOL fresh, BOOL *asked, BOOL *told)
 {
     char why[200], *v;
     const char *list, *p;
@@ -889,27 +1089,34 @@ static BOOL inbox_pass(Seen *seen)
     WCHAR dir[MAX_PATH];
 
     if (!msg) return FALSE;
-    v = tailmon_call("parcelInbox", "", 2, why, sizeof(why));
+    v = tailmon_call("parcelInbox", fresh ? "{\"fresh\":1}" : "", 2, why, sizeof(why));
     if (!v) { free(msg); return FALSE; }
+    *asked = TRUE;
     list = tailmon_jfind(v, "list");
     list = ws(list);
     if (list && *list == '[') {
         for (p = ws(list + 1); p && *p == '{' && !stopping();) {
             const char *e = tailmon_jskip(p);
             char id[40], arg[64], name[300], from[96], url[640], *g;
-            char *got;
             ULONGLONG size;
             WCHAR part[MAX_PATH], clean[130], final_path[MAX_PATH], final_name[130], idw[40];
-            BOOL saved = FALSE;
-            int tries;
+            const char *b = tailmon_jfind(p, "bag");
+            BOOL saved = FALSE, gone = FALSE, bag = b && *b == '1';
+            int taken;
 
             if (!e) break;
-            if (!jstring(p, "id", id, sizeof(id)) || !valid_id(id) || seen_has(seen, id)) { p = ws(e); continue; }
+            if (!jstring(p, "id", id, sizeof(id)) || !valid_id(id)) { p = ws(e); continue; }
+            if (bag && !g_fetch_ok) { p = ws(e); continue; }   // she is not here wearing it yet: parcel_sync wakes this thread
+            snprintf(arg, sizeof(arg), "\"%s\"", id);
+            if (seen_has(seen, id)) {   // saved before, but the server has not heard
+                if (parcel_got(arg) < 0) all = FALSE;
+                p = ws(e);
+                continue;
+            }
             if (msg->n >= PC_RECV_MAX) break;
             if (!receive_dir(dir, MAX_PATH)) { all = FALSE; break; }
-            snprintf(arg, sizeof(arg), "\"%s\"", id);
             g = tailmon_call("parcelGet", arg, 2, why, sizeof(why));
-            if (!g) { all = FALSE; p = ws(e); continue; }
+            if (!g) { if (!strstr(why, "not_found")) all = FALSE; p = ws(e); continue; }
             size = (ULONGLONG)tailmon_jnum(tailmon_jfind(g, "size"));
             if (!jstring(g, "url", url, sizeof(url))) url[0] = 0;
             if (!jstring(g, "name", name, sizeof(name))) snprintf(name, sizeof(name), "file");
@@ -919,19 +1126,29 @@ static BOOL inbox_pass(Seen *seen)
             MultiByteToWideChar(CP_UTF8, 0, id, -1, idw, 40);
             _snwprintf(part, MAX_PATH, L"%ls\\%ls.part", dir, idw);
             part[MAX_PATH - 1] = 0;
-            if (fetch(url, size, part, why, sizeof(why))) {
+            if (fetch(url, size, part, &gone, why, sizeof(why))) {
                 clean_name(name, clean, 130);
                 saved = place(dir, part, clean, final_path, final_name);
                 if (!saved) DeleteFileW(part);
             }
-            if (!saved) { if (!stopping()) all = FALSE; p = ws(e); continue; }
-            mark_internet(final_path);
-            for (tries = 0; tries < 3 && !stopping(); ++tries) {   // the file is saved: tell the server (a retry never saves it again)
-                got = tailmon_call("parcelGot", arg, 2, why, sizeof(why));
-                if (got) { free(got); break; }
+            if (!saved && gone) {   // not on the VM any more: out of the list, or the bag would never come off
+                if (parcel_got(arg) < 0) all = FALSE;
+                else if (bag) worker_note(T_PC_GONE);
+                p = ws(e);
+                continue;
             }
-            vm_delete(url);
-            seen_add(seen, id);
+            if (!saved) {
+                if (!stopping()) all = FALSE;
+                if (!stopping() && bag && !*told) { *told = TRUE; worker_note(T_PC_GET_FAIL); }
+                p = ws(e);
+                continue;
+            }
+            seen_add(seen, id);   // on disk first: a quit between here and the server's word never saves it again
+            mark_internet(final_path);
+            msg->bag |= bag;
+            taken = parcel_got(arg);
+            if (taken > 0) vm_delete(url);   // only now: until the server agrees, another device may still be sent for it
+            else if (taken < 0) all = FALSE;
             lstrcpynW(msg->it[msg->n].path, final_path, MAX_PATH);
             lstrcpynW(msg->it[msg->n].name, final_name, 130);
             snprintf(msg->it[msg->n].from, sizeof(msg->it[0].from), "%s", from);
@@ -949,9 +1166,11 @@ static DWORD WINAPI inbox_worker(LPVOID param)
 {
     Seen *seen = (Seen *)calloc(1, sizeof(Seen));
     DWORD due = 0;
-    BOOL started = FALSE;
+    BOOL started = FALSE, first = TRUE, told = FALSE;
+    int fails = 0;
     (void)param;
     if (!seen) return 0;
+    seen_load(seen);
     while (!stopping()) {
         DWORD now;
         BOOL wake;
@@ -962,7 +1181,14 @@ static DWORD WINAPI inbox_worker(LPVOID param)
         wake = InterlockedExchange(&g_inbox_wake, 0) != 0;
         if (!started) { started = TRUE; wake = TRUE; }   // once after the start or the sign-in
         if (!wake && (long)(now - due) < 0) continue;
-        due = now + (inbox_pass(seen) ? PC_INBOX_BEAT : PC_INBOX_RETRY);
+        {
+            static const DWORD retry[] = {5000, 15000, 30000, 60000};
+            BOOL asked = FALSE, ok = inbox_pass(seen, first && !g_sent_any, &asked, &told);
+            if (asked) first = FALSE;
+            due = GetTickCount() + (ok ? PC_INBOX_BEAT : fails < 4 ? retry[fails] : PC_INBOX_RETRY);
+            if (ok) told = FALSE;
+            fails = ok ? 0 : fails + 1;
+        }
     }
     free(seen);
     return 0;
@@ -1009,6 +1235,12 @@ static void show_card(void)
     timer_sync();
 }
 
+// The bag its file came in is still on her: the card waits for it to come off (not for ever: another file may be slow).
+static BOOL bag_shown(void)
+{
+    return g_card.bag && (g_wear || g_end) && GetTickCount() - g_card.since < PC_CARD_WAIT_MS / 2;
+}
+
 static void on_received(const RecvMsg *m)
 {
     WCHAR title[128], sub[64], from[64];
@@ -1040,16 +1272,17 @@ static void on_received(const RecvMsg *m)
         lstrcpynW(g_card.title, title, 128);
         lstrcpynW(g_card.sub, sub, 64);
         g_card.n = m->n;
+        g_card.bag = m->bag;
         g_card.on = TRUE;
         g_card.since = GetTickCount();
-        if (!secretary_note_shown() && !secretary_bubble_open()) show_card();
+        if (!bag_shown() && !secretary_note_shown() && !secretary_bubble_open()) show_card();
         else timer_sync();
     } else {
         tray_balloon_folder(TX(T_PC_ARRIVED), title);   // a click on it shows the file
     }
 }
 
-// She arrived here carrying the bag of a parcel (tailmon_presence.c apply_doc): the bag comes off, and the file is fetched now.
+// She arrived here with a file sent to this PC alone (tailmon_presence.c apply_doc): the bag comes off, and the file is fetched now.
 void parcel_arrival(const char *id)
 {
     int i;
@@ -1057,11 +1290,12 @@ void parcel_arrival(const char *id)
     for (i = 0; i < 8; ++i) if (strcmp(g_arr[i], id) == 0) return;
     snprintf(g_arr[g_arr_n % 8], sizeof(g_arr[0]), "%s", id);
     ++g_arr_n;
-    secretary_parcel(2);
-    g_end = 1;
-    g_end_at = GetTickCount() + PC_END_MS;
-    g_bag = FALSE;
-    timer_sync();
+    if (!g_wear) {
+        secretary_parcel(2);
+        g_end = 1;
+        g_end_at = GetTickCount() + PC_END_MS;
+        timer_sync();
+    }
     parcel_inbox_wake();
 }
 
@@ -1073,16 +1307,14 @@ void parcel_on_timer(void)
         secretary_parcel(0);
         g_end = 0;
     }
-    if (g_moved_at && (long)(now - g_moved_at) >= 0) {   // handed over; she should have walked out with the bag by now
-        g_moved_at = 0;
-        if (tailmon_presence_holds()) end_bag();   // still here: the hand-over did not take, the bag comes off
-        else g_bag = FALSE;                       // gone (the core cleared the bag with the leave)
-    }
+    if (g_moved_at && (long)(now - g_moved_at) >= 0) g_moved_at = 0;   // handed over, yet still here: the bag comes off
+    if (g_linger && (long)(now - g_linger) >= 0) g_linger = 0;
+    parcel_sync();
     if (g_card.on) {
         if (!tailmon_presence_holds() || secretary_presence_offscreen() || (long)(now - g_card.since) >= PC_CARD_WAIT_MS) {
             g_card.on = FALSE;   // she is away or the card slot never came free: a balloon instead
             tray_balloon_folder(TX(T_PC_ARRIVED), g_card.title);
-        } else if (!secretary_note_shown() && !secretary_bubble_open()) {
+        } else if (!bag_shown() && !secretary_note_shown() && !secretary_bubble_open()) {
             show_card();
         }
     }
@@ -1109,8 +1341,7 @@ void parcel_on_done(WPARAM op, LPARAM lp)
     case PARCEL_OP_FAIL:
         if (p) {
             FailMsg *m = (FailMsg *)p;
-            g_busy = FALSE;
-            end_bag();
+            batch_end();
             if (m->tid) say(TX((TextId)m->tid));
             else if (m->text[0]) say_utf8(m->text);
             else say(TX(T_PC_UP_FAIL));
@@ -1118,6 +1349,21 @@ void parcel_on_done(WPARAM op, LPARAM lp)
         break;
     case PARCEL_OP_RECEIVED:
         if (p) on_received((RecvMsg *)p);
+        break;
+    case PARCEL_OP_BAGGED:
+        on_bagged();
+        break;
+    case PARCEL_OP_UNBAGGED:
+        if (p) {
+            FailMsg *m = (FailMsg *)p;
+            if (m->tid) say(TX((TextId)m->tid));
+            else if (m->text[0]) say_utf8(m->text);
+            else { g_bag_n = 0; parcel_sync(); say(TX(T_PC_UNBAGGED)); }
+            tailmon_presence_refresh();
+        }
+        break;
+    case PARCEL_OP_NOTE:
+        if (p) say(TX((TextId)((FailMsg *)p)->tid));
         break;
     default:
         break;
@@ -1135,7 +1381,10 @@ void parcel_start(void)
     g_stop = FALSE;
     g_stopping = 0;
     ZeroMemory(g_h, sizeof(g_h));
-    g_busy = g_bag = FALSE;
+    g_busy = g_sending = g_wear = FALSE;
+    g_bag_n = 0;
+    g_linger = 0;
+    g_fetch_ok = g_unbag = 0;
     g_end = 0;
     g_moved_at = 0;
     g_card.on = FALSE;
@@ -1195,8 +1444,10 @@ int parcel_stop(DWORD until)
     threads[2] = &g_send_thread;
     stuck = join_threads(threads, names, 3, until, L"parcel");
     if (!stuck && g_inbox_ev) { CloseHandle(g_inbox_ev); g_inbox_ev = NULL; }
-    if (g_bag || g_end) secretary_parcel(0);
-    g_bag = FALSE;
+    if (g_wear || g_end) secretary_parcel(0);
+    g_sending = g_wear = FALSE;
+    g_bag_n = 0;
+    g_linger = 0;
     g_end = 0;
     g_moved_at = 0;
     g_card.on = FALSE;

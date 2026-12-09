@@ -5485,6 +5485,24 @@ and coming back, a cancelled edit leaving none; they drive the panel with window
 `aimon_notes.c` clean. Not checked: a real Korean IME composition (the key arrives as `VK_PROCESSKEY` by Windows'
 contract), the phone, and the other device.
 
+### 파일 보내기 is her bag: a 소환 carries the file (2026-12-10)
+
+Kim: "in aimon, sendfile works weird. change the mechanism that when i let aimon bag a file, then on pc i summon the aimon still
+wearing the bag, then the aimon put the bag down then file transfer succeeds."
+- **Cause of "weird":** `parcelReady` handed her to the other device by itself the moment the upload ended; when that device was silent
+  the bag just came off and the file landed there without her; a share asked for a device first. Nothing tied the file to a 소환.
+- **Now:** the bag is account state (`presence.bag`, docs/SERVER.md "The bag"), not an event. Files go into it, she stays wearing it, and
+  whichever device she is summoned to shows her arriving with it, fetches the files after she was seen with it (2.3 s), and only then
+  does it come off and the card show. PC `parcel_sync`, phone `parcelSync`: the one place each that puts it on and takes it off.
+- **Core:** `tm_core_parcel` phase 3 (worn at once); the bag now survives a leave, an arrival, a drag (it froze in the hang drawing
+  before) and a form switch. A form without `bag_on` hops and lives on instead of freezing.
+- **Safety:** the VM's bytes are deleted only after `parcelGot` was taken; saved ids are kept on disk (PC `<settings>.parcels`, phone
+  pref `pcGot`), so a restart never saves a file twice, and a saved file whose `parcelGot` was lost is told again (the PC never did: the bag
+  would have stuck); 404 / 410 from the VM drops the entry, 403 no longer does.
+- A share from another app is bagged without a tap: it reaches a device only when she is summoned there.
+- Checked: `parcel_test` (96), `presence_test`, `api_vm_test`, i18n, `species_sim` for all six forms, `-Werror` (GCC 6.3),
+  `android_javac.sh`. **Not checked:** a real transfer between a phone and a PC; mingw-w64 (CI).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -5798,6 +5816,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 269 | This commit | 12-08 | Aimon | The app shows no menu while she cannot appear on the phone: one card (web.html `renderGate`) with the button to Android's 다른 앱 위에 표시 screen or 아이몬 켜기; `MainActivity` watches the permission and comes back by itself when it is granted; `canAsk` spares Android Go |
 | 270 | This commit | 12-08 | Aimon | `park` and `dismiss` reach the server (`AUTHED_`; park never had since 12-02); away answers name the pseudo-owner `away` with a live lease so older builds do not claim in a loop; a same-millisecond older answer and a queued dismiss no longer bring her back; `presence_test.mjs` routes every device call through `doPost` |
 | 270 | `ff86c4f` | 12-08 | Aimon | 메모 stays open on a click elsewhere: the PC's panel is no flyout (open and above ordinary windows until Esc, × or a second 메모; the focus comes back where it was), the phone's sheet ignores a tap beside it; 할 일 takes 1,000 characters as 메모장 does (server `NOTES_.TEXT`, PC `NT_TEXT`, phone `LIMIT_TODO`, web `maxlength`; the view's `text`); `notes_preview` links again | Kim: "don't let the ui disappears when i click outside of the note ui. also, remove 200 char limit of note taking" |
+| 282 | This commit | 12-10 | Aimon | 파일 보내기 is her bag: files are bagged, she stays; a 소환 takes them along, she puts the bag down and they arrive (`presence.bag`, core phase 3, `parcel_sync` / `parcelSync`) | Kim: "when i let aimon bag a file, then on pc i summon the aimon still wearing the bag, then the aimon put the bag down then file transfer succeeds" |
 | 281 | This commit | 12-09 | Aimon | Button drag review fixes (미나미 #30): PC and phone send moves one at a time and show the confirmed layout with the unanswered moves applied (a failure leaves out that move); closing the PC bubble ends a carry; a carried drop redraws an answer that came meanwhile |
 | 280 | 73b12ce | 12-09 | Aimon | 메모 review fixes: a send or typing ends web dictation and a late result writes nothing; the phone saves the draft and the edit while the recognizer is in front; `tools/notes_web_test.py` |
 | 279 | This commit | 12-09 | Aimon | 아이몬 메뉴's process starts on a thread of its own (`web_start_thread`): after a local build our exe path names a build Windows has not seen, and its check inside `CreateProcess` (97-177 s) froze the UI thread until the guard ended her; the worker waits for the start before the one-time code, a balloon after 3 s; `input_stalled`'s deadline starts first; the guard's line keeps our functions (4 DLL calls at most) | Kim: "currently aimon stuck on this pc. find the prob and fix" |

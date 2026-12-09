@@ -997,6 +997,15 @@ device of an account to another, and the pet carries it there. Code: `server/Par
   the next hand-over removes it); `offline` when the receiver is not running (the parcel waits for it, she stays); `kept` otherwise.
   The sender then shows her walking off with the bag (it is no longer the owner), the receiver shows her arriving with it, and the
   never-on-two-screens rules are the ones of every hand-over (section "Presence").
+- **The bag (since 2026-12-10).** Kim: "when i let aimon bag a file, then on pc i summon the aimon still wearing the bag, then the aimon
+  put the bag down then file transfer succeeds". What the user sends goes into her bag: `parcelSend('bag', ...)` stores the parcel with
+  `bag: 1, to: ''`; `parcelReady` never moves her (`delivery` `bag`). **`presence.bag`** is the number of bagged files not yet got
+  (uploading or ready), written only by `bagSync_` after every change of the `parcels` document, so hand-overs, park and 소환 해제 leave it
+  alone. Every device wears the bag while it holds her and `presence.bag` is above 0: no event is needed, whichever way she was summoned.
+  `parcelInbox` lists, and `parcelGet` hands out, a bagged file only to the device that **holds her** and did not send it; `parcelGot` takes
+  it from any device but the sender. The last one got empties the bag and it comes off; a failure leaves it on. `parcelInbox({fresh: 1})` (a
+  client's first call) drops that device's own uploads a crash left unfinished; `parcelUnbag()` empties the bag. A full document (12) refuses
+  the next file instead of dropping one. A device id as `to` works as before (the clip and screen modules, older builds).
 - **The receiver** hears of a parcel through `wait` (the `parcels` document changed) and asks `parcelInbox` (ready parcels for this
   device), `parcelGet(id)` (`{url, name, size, mime, from, exp}`: `/parcel/get/<id>?e=&s=`, a ticket
   `HMAC(BACKUP_SECRET, "parcel-get\n<id>\n<exp>")` of an hour) and, once the file is saved, `parcelGot(id)`; it then POSTs the same

@@ -222,7 +222,7 @@ final class Parcels {
         try {
             h = open(url, "GET", 60000);
             int code = h.getResponseCode();
-            if (code == 404 || code == 410 || code == 403) throw new Failure(Tx.t("P_GONE"), true);
+            if (code == 404 || code == 410) throw new Failure(Tx.t("P_GONE"), true);
             if (code != 200) throw new Failure(Tx.t("P_GET_FAIL"));
             long total = 0;
             try (InputStream in = h.getInputStream(); OutputStream out = r.openOutputStream(item)) {

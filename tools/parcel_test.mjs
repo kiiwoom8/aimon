@@ -173,6 +173,79 @@ for (let i = 0; i < 12 && !busy; i++) {
 }
 ok(busy, 'the per-minute rate limit');
 
+/* ---- the bag: the file goes where she is summoned (2026-12-10) ---- */
+later(2 * 24 * 3600000);
+{
+  const tab = { account: aid, device: 'android:three', kind: 'android', name: '탭', email: pc.email };
+  const a = env.read_('a:' + aid);
+  a.devs[tab.device] = { kind: 'android', name: tab.name, c: 1, s: 1 };
+  env.write_('a:' + aid, a);
+  const bag = () => Number(env.presence_(aid).bag) || 0;
+  const list = me => call(me, 'parcelInbox').list.map(p => p.name);
+  const put = (me, name) => call(me, 'parcelSend', 'bag', name, 5, 'text/plain').id;
+  online(pc); online(phone); online(tab);
+  call(phone, 'summon');
+  eq(bag(), 0, 'no bag to begin with');
+  const one = put(phone, 'one.txt'), two = put(phone, 'two.txt');
+  eq(bag(), 2, 'both files are in the bag while they upload');
+  ok(call(tab, 'wait', 0, 0).presence.bag === 2, 'every device hears of the bag');
+  let p = call(phone, 'parcelReady', one, true, '{}', 1000);
+  eq([p.delivery, p.owner, p.bag], ['bag', phone.device, 2], 'ready: she stays here, the bag on, even when asked to carry');
+  eq([list(phone), list(pc), list(tab)], [[], [], []], 'no device lists a bagged file before a summon');
+  refuses(() => call(pc, 'parcelGet', one), /이 기기로 온 파일이 아니에요/, 'nor downloads it');
+  call(phone, 'dismiss');
+  eq([bag(), list(pc)], [2, []], 'sent away: the bag stays with her');
+  p = call(pc, 'summon');
+  eq([p.owner, p.bag], [pc.device, 2], 'summoned to the PC, still wearing it');
+  eq(list(pc), ['one.txt'], 'the PC may fetch what is uploaded');
+  call(phone, 'parcelReady', two, true);
+  eq(list(pc), ['one.txt', 'two.txt'], 'an upload that ends after the summon arrives too');
+  eq(call(pc, 'parcelInbox').list[0].bag, 1, 'marked as from the bag');
+  call(pc, 'park');
+  eq(bag(), 2, 'a park keeps the bag');
+  p = call(tab, 'summon');
+  eq([p.bag, list(pc), list(tab)], [2, [], ['one.txt', 'two.txt']], 'taken on to a third device: that one fetches');
+  refuses(() => call(pc, 'parcelGet', one), /이 기기로 온 파일이 아니에요/, 'the second cannot any more');
+  ok(call(tab, 'parcelGet', one).url.includes('/parcel/get/' + one), 'a download link for the holder');
+  eq(call(tab, 'parcelGot', one), { got: true }, 'got');
+  eq(bag(), 1, 'one file left: the bag stays on');
+  eq(call(pc, 'parcelGot', two), { got: true }, 'a device that saved it before she moved on may still say so');
+  eq([bag(), 'bag' in env.presence_(aid)], [0, false], 'all got: the bag comes off');
+  refuses(() => call(phone, 'parcelGot', one), /이 기기로 온 파일이 아니에요/, 'the sender cannot take its own file');
+
+  let x = put(phone, 'fail.txt');
+  eq(call(phone, 'parcelCancel', x), { cancelled: true }, 'an upload that failed');
+  eq(bag(), 0, 'leaves the bag');
+  x = put(pc, 'crash.txt');
+  eq(call(phone, 'parcelInbox', { fresh: 1 }).bag, 1, 'another device starting leaves this one\'s upload');
+  eq(call(pc, 'parcelInbox', { fresh: 1 }).bag, 0, 'the device itself starting again drops it');
+  x = put(pc, 'ready.txt');
+  call(pc, 'parcelReady', x, false);
+  eq(call(pc, 'parcelInbox', { fresh: 1 }).bag, 1, 'but never a file that is uploaded');
+  x = put(pc, 'mid-upload.txt');
+  eq([call(tab, 'parcelUnbag'), bag()], [{ dropped: 2 }, 0], 'any device empties the bag');
+  refuses(() => call(pc, 'parcelReady', x, false), /not_found/, 'an upload that ends after that is refused');
+  eq(call(tab, 'parcelUnbag'), { dropped: 0 }, 'an empty bag: nothing to drop');
+  const direct = call(pc, 'parcelSend', phone.device, 'direct.txt', 5).id;
+  call(pc, 'parcelReady', direct, false);
+  for (let i = 0; i < 11; i++) put(pc, 'f' + i);
+  refuses(() => put(pc, 'too many'), /invalid_argument: .*가득/, 'a full bag refuses the next file');
+  refuses(() => call(pc, 'parcelSend', phone.device, 'x', 5), /invalid_argument: .*가득/, 'and drops nothing for a direct one');
+  eq([bag(), list(phone)], [11, ['direct.txt']], 'nothing was dropped');
+  ok(Buffer.byteLength(data.get(env.docKey_(aid, 'parcels'))) < 9000, 'the document fits one property');
+  later(3600000 + 1000);
+  eq(call(pc, 'parcelInbox').bag, 0, 'uploads nobody finished in an hour are gone');
+  eq(bag(), 0, 'and the bag comes off');
+  x = put(pc, 'old.txt');
+  call(pc, 'parcelReady', x, false);
+  later(24 * 3600000 + 1000);
+  eq([call(tab, 'parcelInbox').bag, bag()], [0, 0], 'a file nobody took in a day empties the bag');
+  const alone = env.read_('a:' + other.account);
+  ok(alone, 'an account with one device');
+  refuses(() => call(other, 'parcelSend', 'bag', 'x', 1), /not_found: .*기기를 찾지/, 'has nobody to carry it to');
+  ok(env.AUTHED_.parcelUnbag, 'parcelUnbag is reachable');
+}
+
 /* ---- no BACKUP_SECRET: a clear error, not a broken link ---- */
 vm.runInContext('BACKUP_SECRET = undefined', env);
 refuses(() => call(pc, 'parcelSend', phone.device, 'z', 1), /not_found: .*준비되지/, 'without the VM secret');

@@ -6762,6 +6762,7 @@ void secretary_presence_arrive(const char *state_json, BOOL teleport)
     } else if (!aware_hidden) {
         tm_core_resume_here(pet_core);
     }
+    parcel_arrived();   // with her bag, when there are files in it
     core_sync_view();
 }
 

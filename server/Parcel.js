@@ -14,6 +14,13 @@
  *   parcelInbox()                               -> {now, list: [...]}   ready parcels for this device
  *   parcelGet(id)                               -> {id, url, name, size, mime, from, exp}   a download link (1 hour)
  *   parcelGot(id)                               -> {got}                the receiver saved it
+ *   parcelUnbag()                               -> {dropped}            every file in the bag is dropped
+ *
+ * The bag (2026-12-10; Kim: "when i let aimon bag a file, then on pc i summon the aimon still wearing the bag, then the aimon
+ * put the bag down then file transfer succeeds"): parcelSend('bag', ...) puts a file into the pet's bag instead of naming a
+ * device (`bag: 1, to: ''`). presence.bag is the number of files in it (uploading or ready), written only by bagSync_ after
+ * every change of the document; she wears the bag on whichever device holds her while it is above 0. Only the device that
+ * holds her, and that did not bag the file, lists and downloads it; once every file is got the bag comes off.
  *
  * Limits: 50 MB a file (1 GB with 아이몬 플러스, Plus.js: the ticket then carries `m`), 40 parcels and 1 GB a Korea day per account, a parcel lives 24 hours, rate limit `parcel`.
  */
@@ -42,6 +49,7 @@ var PARCEL_TEXT_ = {
   none: '그 파일을 찾지 못했어요',
   notYours: '이 기기가 보낸 파일이 아니에요',
   notForYou: '이 기기로 온 파일이 아니에요',
+  full: '가방이 가득 찼어요. 받을 기기에서 소환해 먼저 꺼내 주세요',
   notReady: '아직 올리는 중인 파일이에요',
   setup: '파일 보내기가 아직 준비되지 않았어요'
 };
@@ -63,6 +71,7 @@ function parcelsOf_(aid, now) {
 function parcelsSave_(aid, doc, by) {
   var n = bump_(aid);
   write_(docKey_(aid, 'parcels'), { seq: n, value: doc, at: Date.now(), by: by });
+  bagSync_(aid, doc);
 }
 
 /* a file name another device can save as it is: no path, no characters Windows or Android refuse, at most NAME_MAX */
@@ -86,10 +95,22 @@ function parcelFind_(doc, id) {
   return null;
 }
 
+/* a file still in the bag: uploading, or ready and not got yet */
+function bagged_(p) { return !!p.bag && (p.st === 'up' || p.st === 'ready'); }
+
+/* inside the lock, after every change of the document: presence.bag = the files in the bag (absent = none) */
+function bagSync_(aid, doc) {
+  var n = doc.list.filter(bagged_).length, d = presence_(aid);
+  if ((Number(d.bag) || 0) === n) return;
+  if (n) d.bag = n; else delete d.bag;
+  write_(docKey_(aid, 'presence'), d);
+  bump_(aid);
+}
+
 /* what a device sees of one parcel */
 function parcelView_(p) {
   return { id: p.id, from: p.from, fromName: p.fromName, fromKind: p.fromKind, to: p.to, toName: p.toName, name: p.name,
-    size: p.size, mime: p.mime, at: p.at, exp: p.exp, st: p.st };
+    size: p.size, mime: p.mime, at: p.at, exp: p.exp, st: p.st, bag: p.bag ? 1 : 0 };
 }
 
 function parcelUpSig_(id, n, exp, max) { return opsHmac_('parcel-up\n' + id + '\n' + n + '\n' + exp + (max ? '\nmax\n' + max : '')); }
@@ -106,26 +127,31 @@ function parcelSend_(me, to, name, size, mime) {
   to = String(to || '');
   size = Math.floor(Number(size) || 0);
   if (size <= 0) throw new Error('invalid_argument: ' + PARCEL_TEXT_.empty);
+  var bag = to === 'bag';   // into the pet's bag: the device she is summoned to next takes it
   var lim = limits_(me.account).parcelBytes;   // 50 MB, or 1 GB with 아이몬 플러스 (Plus.js)
   if (size > lim) throw new Error('invalid_argument: ' + (lim > PARCEL_.MAX_BYTES ? PARCEL_TEXT_.sizePlus : PARCEL_TEXT_.size));
   if (to === me.device) throw new Error('invalid_argument: ' + PARCEL_TEXT_.self);
   return locked_(function () {
     var now = Date.now(), acct = read_('a:' + me.account);
-    if (!acct || !acct.devs[to]) throw new Error('not_found: ' + PARCEL_TEXT_.device);
+    if (!acct || (bag ? Object.keys(acct.devs).length < 2 : !acct.devs[to])) throw new Error('not_found: ' + PARCEL_TEXT_.device);
     var doc = parcelsOf_(me.account, now), day = koreaDay_(now);
     if (doc.day !== day) { doc.day = day; doc.dayN = 0; doc.dayBytes = 0; }
     if (doc.dayN >= PARCEL_.DAY_COUNT || doc.dayBytes + size > limits_(me.account, now).parcelDayBytes) throw new Error('busy: ' + PARCEL_TEXT_.day);
+    // at most KEEP: a taken one goes first, then an upload for one device; a file in the bag or waiting is never dropped
+    while (doc.list.length >= PARCEL_.KEEP) {
+      var drop = -1, i;
+      for (i = 0; i < doc.list.length && drop < 0; i++) if (doc.list[i].st === 'got') drop = i;
+      for (i = 0; i < doc.list.length && drop < 0; i++) if (doc.list[i].st !== 'ready' && !doc.list[i].bag) drop = i;
+      if (drop < 0) throw new Error('invalid_argument: ' + PARCEL_TEXT_.full);
+      doc.list.splice(drop, 1);
+    }
     var id;
     do { id = random_().slice(0, 16); } while (parcelFind_(doc, id));
-    var from = acct.devs[me.device] || { kind: me.kind, name: me.name }, dest = acct.devs[to];
-    doc.list.push({ id: id, from: me.device, fromName: from.name || '', fromKind: from.kind || '', to: to, toName: dest.name || '',
-      name: parcelName_(name), size: size, mime: parcelMime_(mime), at: now, exp: now + PARCEL_.TTL, st: 'up' });
-    // the newest KEEP: a waiting (ready) parcel goes last of all
-    while (doc.list.length > PARCEL_.KEEP) {
-      var drop = -1;
-      for (var i = 0; i < doc.list.length && drop < 0; i++) if (doc.list[i].st !== 'ready') drop = i;
-      doc.list.splice(drop < 0 ? 0 : drop, 1);
-    }
+    var from = acct.devs[me.device] || { kind: me.kind, name: me.name }, dest = bag ? null : acct.devs[to];
+    var entry = { id: id, from: me.device, fromName: from.name || '', fromKind: from.kind || '', to: bag ? '' : to, toName: dest ? dest.name || '' : '',
+      name: parcelName_(name), size: size, mime: parcelMime_(mime), at: now, exp: now + PARCEL_.TTL, st: 'up' };
+    if (bag) entry.bag = 1;
+    doc.list.push(entry);
     doc.dayN++;
     doc.dayBytes += size;
     parcelsSave_(me.account, doc, me.device);
@@ -149,6 +175,7 @@ function parcelReady_(me, id, carry, stateJson, shownMs) {
     if (!p) throw new Error('not_found: ' + PARCEL_TEXT_.none);
     if (p.from !== me.device) throw new Error('invalid_argument: ' + PARCEL_TEXT_.notYours);
     if (p.st === 'up') { p.st = 'ready'; p.ready = now; parcelsSave_(me.account, doc, me.device); }
+    if (p.bag) { delivery = 'bag'; return null; }   // she stays; a 소환 takes the file along
     if (p.st !== 'ready' || !carry || d.owner !== me.device || d.parked) return null;   // null: presence unchanged
     var acct = read_('a:' + me.account);
     if (!acct.devs[p.to]) return null;
@@ -178,16 +205,42 @@ function parcelCancel_(me, id) {
   });
 }
 
-function parcelInbox_(me) {
-  var now = Date.now(), doc = parcelsOf_(me.account, now);
-  return { now: now, list: doc.list.filter(function (p) { return p.to === me.device && p.st === 'ready'; }).map(parcelView_) };
+/* the files this device may fetch now: those sent to it and, while it holds the pet, those another device put in her bag.
+   `bag`: how many files she carries. fresh (a client's first call after its start): its own bag uploads a crash left
+   unfinished go. An expiry that emptied the bag is written here, so the bag comes off. */
+function parcelInbox_(me, opt) {
+  var fresh = !!(opt && opt.fresh), now = Date.now(), doc = parcelsOf_(me.account, now), d = presence_(me.account);
+  var dead = function (p) { return fresh && p.bag && p.st === 'up' && p.from === me.device; };
+  if (doc.list.some(dead) || doc.list.filter(bagged_).length !== (Number(d.bag) || 0)) {
+    locked_(function () {
+      doc = parcelsOf_(me.account, now);
+      doc.list = doc.list.filter(function (p) { return !dead(p); });
+      parcelsSave_(me.account, doc, me.device);
+      d = presence_(me.account);
+    });
+  }
+  return { now: now, bag: doc.list.filter(bagged_).length, list: doc.list.filter(function (p) {
+    return p.st === 'ready' && (p.bag ? d.owner === me.device && p.from !== me.device : p.to === me.device);
+  }).map(parcelView_) };
+}
+
+/* the owner empties the bag: files still uploading answer not_found at parcelReady, the VM's sweep deletes the bytes */
+function parcelUnbag_(me) {
+  return locked_(function () {
+    var doc = parcelsOf_(me.account, Date.now()), n = doc.list.length;
+    doc.list = doc.list.filter(function (p) { return !bagged_(p); });
+    if (doc.list.length !== n) parcelsSave_(me.account, doc, me.device);
+    else bagSync_(me.account, doc);
+    return { dropped: n - doc.list.length };
+  });
 }
 
 function parcelGet_(me, id) {
   parcelSetup_();
   var now = Date.now(), doc = parcelsOf_(me.account, now), p = parcelFind_(doc, id);
   if (!p || p.st === 'got') throw new Error('not_found: ' + PARCEL_TEXT_.none);
-  if (p.to !== me.device) throw new Error('invalid_argument: ' + PARCEL_TEXT_.notForYou);
+  if (p.bag ? p.from === me.device || presence_(me.account).owner !== me.device : p.to !== me.device)
+    throw new Error('invalid_argument: ' + PARCEL_TEXT_.notForYou);
   if (p.st !== 'ready') throw new Error('invalid_argument: ' + PARCEL_TEXT_.notReady);
   var exp = Math.min(now + PARCEL_.GET_TTL, Number(p.exp));
   return { id: p.id, url: PARCEL_.VM + '/parcel/get/' + p.id + '?e=' + exp + '&s=' + parcelGetSig_(p.id, exp),
@@ -198,7 +251,7 @@ function parcelGot_(me, id) {
   return locked_(function () {
     var now = Date.now(), doc = parcelsOf_(me.account, now), p = parcelFind_(doc, id);
     if (!p) return { got: false };
-    if (p.to !== me.device) throw new Error('invalid_argument: ' + PARCEL_TEXT_.notForYou);
+    if (p.bag ? p.from === me.device : p.to !== me.device) throw new Error('invalid_argument: ' + PARCEL_TEXT_.notForYou);
     if (p.st === 'got') return { got: true };
     p.st = 'got';
     p.got = now;

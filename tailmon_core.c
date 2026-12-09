@@ -281,8 +281,8 @@ struct TmCore {
 
     BOOL saying_goodbye;
 
-    /* a file delivery (tm_core_parcel, docs/SERVER.md "Parcels"): 1 she puts the bag on and holds that drawing until she
-       leaves, 2 she takes it off; the brain stands still meanwhile */
+    /* her bag of files (tm_core_parcel, docs/SERVER.md "Parcels"): 1 she puts it on and then wears it, 2 she takes it off,
+       3 she wears it (it goes with her through a leave and an arrival). A form with a drawn bag stands still meanwhile. */
     int parcel;
     DWORD parcel_started;
     int parcel_done;   /* the phase's clip has played */
@@ -3230,11 +3230,17 @@ static BOOL sp_sit_wait(TmCore *c, DWORD delay)
    (an egg wobbles), so the delivery works for every Aimon before its bag clips exist. */
 static int sp_parcel_clip(const TmCore *c, const struct TmSpecies *s)
 {
-    int k = sp_find(s, c->parcel == 1 ? "bag_on" : "bag_off");
+    int k = sp_find(s, c->parcel == 2 ? "bag_off" : "bag_on");
     if (k < 0 && !s->egg) k = sp_find(s, "happy");
     if (k < 0) k = sp_find(s, s->egg ? "egg_wobble" : "wave");
     return k;
 }
+
+/* she wears the bag: it went on here, or she came with it */
+static int sp_wearing(const TmCore *c) { return c->parcel == 3 || (c->parcel == 1 && c->parcel_done); }
+
+/* the bag leaves her free to move: she wears it in a form that has no drawing of it */
+static int sp_bag_unseen(const TmCore *c) { return c->species && sp_wearing(c) && sp_find(c->species, "bag_on") < 0; }
 
 static unsigned sp_parcel_key(const TmCore *c) { return 0x20000000u | ((unsigned)c->parcel << 27) | (c->parcel_started & 0x07FFFFFFu); }
 
@@ -3271,7 +3277,7 @@ static void sp_desire(TmCore *c, struct TmSpecies *s, DWORD now, int *hub, int *
         *key = 0x40000000u;
         return;
     }
-    if (c->parcel) {   /* a file delivery: the bag on (held until she leaves), or off after she arrived */
+    if (c->parcel && !sp_bag_unseen(c)) {   /* the bag goes on, or comes off */
         s->req = -1;
         *act = sp_parcel_clip(c, s);
         *hub = *act >= 0 ? s->clip[*act].from : HUB_STAND;
@@ -3428,11 +3434,19 @@ static void tm_species_picture(TmCore *c, DWORD now, int pinned, TmFrame *out)
         s->cur_start += 0;
         return;
     }
-    /* holding the bag (tm_core_parcel phase 1 played): the drawing on screen stays until she leaves, also when the clip
-       could not be played from where she was (an egg resting on its lie hub has no way to stand) and a loop runs on */
-    if (c->parcel == 1 && c->parcel_done && !c->dragging && !c->pressed) {
+    /* wearing the bag: bag_on's last drawing for as long as it is on, whatever she did before (she came with it, or was
+       carried about). The clip counts as just played, so taking the bag off starts from this very drawing. */
+    if (sp_wearing(c) && !c->saying_goodbye && !c->dragging && !(c->pressed && now - c->press_started >= 160) &&
+        (next = sp_find(s, "bag_on")) >= 0) {
+        k = &s->clip[next];
+        if (s->cur != next) sp_start(c, s, next, now);
+        s->cur_start = now - k->total;
+        s->hub = k->to;
+        s->req = -1;
+        c->pet_motion.face_right = s->shown_mirror;   /* and no turn (it has no bag) comes in between */
+        s->last_frame = k->first + k->count - 1;
         out->frame = s->last_frame;
-        out->mirrored = s->cur_mirror;
+        out->mirrored = s->cur_mirror = s->shown_mirror;
         return;
     }
     sp_desire(c, s, now, &hub, &act, &key);
@@ -3505,8 +3519,7 @@ static void tm_species_picture(TmCore *c, DWORD now, int pinned, TmFrame *out)
             if (k->from != k->to) { s->posed_from = k->from; s->posed_to = k->to; s->posed_at = now; }
             if (s->act_key && s->cur == act) s->done_key = key;
             if (s->egg && (c->dragging || c->pressed) && s->cur == act && !strcmp(k->id, "egg_wobble")) ++s->egg_holds;
-            /* a delivery's clip has played; putting the bag on holds its last drawing (the bag on her back) until she
-               leaves, so the teleport takes her away with it */
+            /* the bag's clip has played; putting it on holds its last drawing (the bag on her back) from here on */
             if (c->parcel && s->cur == act && key == s->done_key && key == sp_parcel_key(c)) {
                 c->parcel_done = 1;
                 if (c->parcel == 1) break;
@@ -3605,7 +3618,7 @@ static void tm_life_frame(TmCore *c, TmFrame *out)
             out->state = c->pet_motion.state;
             return;
         }
-    } else if (!c->saying_goodbye && !c->teleport && !c->parcel) {   /* a delivery: she stands for the bag */
+    } else if (!c->saying_goodbye && !c->teleport && (!c->parcel || sp_bag_unseen(c))) {   /* she stands for the bag */
         receive_command(c, now);
         advance_pet(c, now, pointer);
     }
@@ -4140,17 +4153,19 @@ static void cancel_transfer_input(TmCore *c)
     c->pet_motion.distance = 0.0;
     c->pressed = c->dragging = c->routed_press = c->grab_playing = FALSE;
     c->saying_goodbye = FALSE;
-    c->parcel = c->parcel_done = 0;   /* the teleport out shows the last picture: the bag goes with her */
+    c->parcel = c->parcel == 1 || c->parcel == 3 ? 3 : 0;   /* the bag goes with her (the teleport out shows the last picture) */
+    c->parcel_done = c->parcel != 0;
     sp_cancel(c);
 }
 
 void tm_core_parcel(TmCore *c, int phase)
 {
     tm_ensure_started(c);
-    if (phase < 0 || phase > 2) phase = 0;
-    if (!c->species || (phase && c->gone)) phase = 0;   /* nothing drawn to play, or not on this screen */
+    if (phase < 0 || phase > 3) phase = 0;
+    if (!c->species || ((phase == 1 || phase == 2) && c->gone)) phase = 0;   /* nothing drawn to play, or not on this screen */
+    if (c->parcel && !phase && c->pet_motion.state == PET_WALK) wait_to_roam(c, tm_now(c), 1500);   /* a walk the bag cut short */
     c->parcel = phase;
-    c->parcel_done = 0;
+    c->parcel_done = phase == 3;
     c->parcel_started = tm_animation_now(c) | 1u;
     if (phase) c->reaction = REACT_NONE;   /* a tap's reaction waits; a held pet hangs first and plays it when let go */
 }

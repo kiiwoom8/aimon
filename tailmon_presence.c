@@ -115,6 +115,7 @@ typedef struct {
     int rt;                 // TP_RES_RELAY: TP_RM_*; seq = the presence seq the sender knew
     BOOL rparked;
     char rby[TP_OWNER_MAX], rto[TP_OWNER_MAX], rk[40], rre[40];   // sender, target, nonce, the summon's nonce a gone / cancel answers
+    int bag;                // the document's `bag`: the files in her bag (aimon_parcel.c parcel_bag)
     char parcel[24];        // the document's `parcel`: the file the pet was handed over with ("" = none)
     long long shown;        // the lit time the command carried (a failed renew gives it back: shown_keep)
     char delivery[12];      // parcelReady's answer: moved, offline or kept
@@ -452,6 +453,7 @@ static void parse_doc(const char *v, TpResult *r)
     r->away = p && strncmp(p, "true", 4) == 0;
     p = jfind(v, "parcel");
     if (p && *p == '"' && jstr(p, &tmp) && tmp.p && strlen(tmp.p) < sizeof(r->parcel)) snprintf(r->parcel, sizeof(r->parcel), "%s", tmp.p);
+    r->bag = (int)parse_ll(jfind(v, "bag"));
     p = jfind(v, "delivery");
     if (p && *p == '"' && jstr(p, &tmp) && tmp.p && strlen(tmp.p) < sizeof(r->delivery)) snprintf(r->delivery, sizeof(r->delivery), "%s", tmp.p);
     r->seq = parse_ll(jfind(v, "seq"));
@@ -2012,6 +2014,7 @@ static void apply_doc(TpResult *r, const char *where)
     if (g_prov && (long)(GetTickCount() - g_pending_until) >= 0) g_prov = FALSE;
     if (g_prov && r->kind == TP_RES_GET && !owner_me && (r->seq < g_prov_base || (r->seq == g_prov_base && !free_doc))) return;
     if (r->nowms > 0) g_doc_now = r->nowms;
+    parcel_bag(r->bag);   // before she may arrive below: the teleport in shows the bag
     InterlockedExchange(&g_takeable, g_active && (owner_me ? r->parked : free_doc));
     if (!owner_me) {
         g_doc_has_state = r->has_state;
@@ -2080,7 +2083,7 @@ static void apply_doc(TpResult *r, const char *where)
                                    : L"tailmon: arrive from %hs", where);
             BOOL teleport = !g_lease_hidden;
             secretary_presence_arrive(r->has_state ? r->state : NULL, teleport);
-            // handed over with a file (docs/SERVER.md "Parcels"): she takes the bag off, and the file is read now
+            // handed over with a file sent to this PC alone (an aimon_snap.c / aimon_handoff.c file): the bag off, and it is read now
             if (teleport && r->parcel[0] && !secretary_presence_hidden()) parcel_arrival(r->parcel);
             g_lease_hidden = FALSE;
             tailmon_presence_menu_changed();
@@ -2184,6 +2187,11 @@ char *tailmon_call(const char *fn, const char *args_json, int slot, char *why, i
     }
     free(resp);
     return out;
+}
+
+void tailmon_presence_refresh(void)
+{
+    if (g_active) enqueue_get();
 }
 
 // parcelReady for an uploaded file; only the last file of a batch carries her, and only while this PC still holds her.
@@ -2674,6 +2682,7 @@ void tailmon_presence_on_timer(void)
             if (g_shown_ms + dt <= TP_SHOWN_KEEP_MS) g_shown_ms += dt;   // at most a day is kept
     }
     if (!g_active) { if (g_ag_card[0]) { secretary_note_hide(); g_ag_card[0] = 0; } return; }
+    parcel_sync();      // aimon_parcel.c: her bag
     notes_on_timer();   // aimon_notes.c: a note whose time came, a shortcut tip
     if (parked_unheard()) hide_parked(L"no word from the account for 35 s");   // in the dark, before any wake
     agenda_ui();

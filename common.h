@@ -750,7 +750,7 @@ int  notes_targets(const RECT *monitor, ClickTarget *out, int room);   // UI thr
 void notes_card_click(int kind, int which);     // secretary.c: a note card's 완료 / a tip card's 넣기 (which 0) or 괜찮아요 (1)
 void secretary_set_weather(const char *mood, const WCHAR *line); // 날씨 기분: mood "rain" / "clear" / "" for her routines, line for the bubble's header
 BOOL secretary_presence_offscreen(void);        // hidden and the walk off is over: nothing of her is on screen
-// Parcels (docs/SERVER.md "Parcels"; aimon_parcel.c). The core's bag: phase 1 puts it on and holds, 2 takes it off, 0 ends a phase.
+// Parcels (docs/SERVER.md "Parcels"; aimon_parcel.c). The core's bag: phase 1 puts it on, 3 she wears it already, 2 takes it off, 0 ends a phase.
 // No-ops while she is not shown here.
 void secretary_parcel(int phase);               // tm_core_parcel on the shown core
 int  secretary_parcel_state(void);              // tm_core_parcel_state: 0 none, 1 the clip plays, 2 it has played; 0 when not shown
@@ -806,6 +806,7 @@ const char *tailmon_jfind(const char *obj, const char *key);   // the value of a
 const char *tailmon_jskip(const char *value);                  // the end of the value
 const char *tailmon_jstr(const char *value, AimonBuf *out);    // decodes a string value into out (UTF-8); NULL when it is none
 long long   tailmon_jnum(const char *value);
+void tailmon_presence_refresh(void);                          // UI thread: read the presence now (her bag changed)
 BOOL tailmon_parcel_ready(const char *id, BOOL last);          // UI thread: parcelReady for an uploaded file (only the last carries her)
 void tray_balloon_folder(const WCHAR *title, const WCHAR *text); // like tray_balloon; a click on it shows the last received file (parcel_open_folder)
 int  tailmon_presence_exp(void);            // the pet's exp from the last presence answer, -1 = not known
@@ -815,7 +816,8 @@ void tailmon_presence_on_done(LPARAM lp);   // WM_APP_TAILMON_DONE
 void tailmon_presence_identity_changed(void); // registered or joined another account: start over
 // aimon_parcel.c: sending a file to another device of the account with the pet carrying it, and receiving one (docs/SERVER.md
 // "Parcels"). UI thread unless noted; the workers post WM_APP_PARCEL_DONE.
-enum { PARCEL_OP_FILES = 1, PARCEL_OP_PICK, PARCEL_OP_DEVICES, PARCEL_OP_READY, PARCEL_OP_FAIL, PARCEL_OP_RECEIVED };
+enum { PARCEL_OP_FILES = 1, PARCEL_OP_PICK, PARCEL_OP_DEVICES, PARCEL_OP_READY, PARCEL_OP_FAIL, PARCEL_OP_RECEIVED,
+       PARCEL_OP_BAGGED, PARCEL_OP_UNBAGGED, PARCEL_OP_NOTE };
 void parcel_start(void);                       // end of tailmon_presence_start: the receiving worker
 void parcel_stop_begin(void);                  // tailmon_presence_stop: the workers are told to stop, their calls aborted (no wait)
 int  parcel_stop(DWORD until);                 // tailmon_presence_stop, before the presence handles go: workers end, nothing is written after; returns how many did not by `until`
@@ -825,7 +827,10 @@ BOOL parcel_can_send(void);                    // she is shown here and this PC 
 void parcel_pick(void);                        // the bubble's item: the file dialog, then the same as a drop
 BOOL parcel_drop(void *hdrop);                  // files dropped on her (an HDROP: the pet window's drop target or WM_DROPFILES); FALSE = not accepted
 void parcel_inbox_wake(void);                  // any thread: the account's `parcels` document changed
-void parcel_arrival(const char *id);           // she arrived here with the bag of this parcel: take it off, read the inbox
+void parcel_bag(int n);                        // a presence answer: the files in her bag (the account's `presence.bag`); she wears it while it is above 0
+void parcel_arrived(void);                     // secretary_presence_arrive: she comes onto this screen, with the bag when there is one
+void parcel_sync(void);                        // tailmon_presence.c's 3 s turn: the bag she shows is the bag she carries
+void parcel_arrival(const char *id);           // she arrived here with a file sent to this PC alone: the bag off, read the inbox
 void parcel_delivery(const char *how, BOOL failed, const char *why); // the answer of parcelReady for the last file: "moved", "offline", "kept"
 void parcel_open_folder(void);                 // show the last received file in Explorer (never opens the file)
 BOOL parcel_send_path(const WCHAR *path, BOOL phone_only);   // UI thread: a file of ours (a long clipboard text, a screenshot) as a parcel to a phone (the menu asks when several); FALSE = not started

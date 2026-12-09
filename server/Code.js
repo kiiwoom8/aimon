@@ -103,7 +103,7 @@ var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim:
                 aimons: 1, select: 1, name: 1, adminSet: 1, adminAdd: 1, report: 1, feed: 1, battle: 1,
                 tourDone: 1, achvSeen: 1, achvPending: 1,
                 socialInbox: 1, socialWave: 1, socialAck: 1,
-                parcelSend: 1, parcelReady: 1, parcelCancel: 1, parcelInbox: 1, parcelGet: 1, parcelGot: 1,
+                parcelSend: 1, parcelReady: 1, parcelCancel: 1, parcelInbox: 1, parcelGet: 1, parcelGot: 1, parcelUnbag: 1,
                 notes: 1, noteAdd: 1, noteSet: 1, noteDel: 1, noteDraft: 1 };
 var UNSIGNED_OK_ = { whoami: 1, forget: 1 };   // a device of an account without a Google address may only do these
 var GONE_ = { register: 1, pairJoin: 1, pairCode: 1 };
@@ -398,7 +398,7 @@ function handTo_(d, now, acct, to, reason) {
   d.released = false;
   d.parked = false;
   delete d.away;     // a 소환 ends 소환 해제 (API_.dismiss)
-  delete d.parcel;   // a parcel rides one hand-over only (Parcel.js parcelReady_ sets it after this)
+  delete d.parcel;   // a parcel rides one hand-over only (Parcel.js parcelReady_ sets it after this); `bag` stays, she wears it wherever she goes
   var dev = acct.devs[to];
   d.owner = to; d.kind = dev.kind; d.name = dev.name;
   d.seq = (Number(d.seq) || 0) + 1; d.reason = held ? reason : 'first'; d.at = now; d.credAt = now;
@@ -484,7 +484,8 @@ var API_ = {
   parcelSend: function (me, to, name, size, mime) { return parcelSend_(me, to, name, size, mime); },
   parcelReady: function (me, id, carry, stateJson, shownMs) { return parcelReady_(me, id, !!carry, stateJson, shownMs); },
   parcelCancel: function (me, id) { return parcelCancel_(me, id); },
-  parcelInbox: function (me) { return parcelInbox_(me); },
+  parcelInbox: function (me, opt) { return parcelInbox_(me, opt); },
+  parcelUnbag: function (me) { return parcelUnbag_(me); },
   parcelGet: function (me, id) { return parcelGet_(me, id); },
   parcelGot: function (me, id) { return parcelGot_(me, id); },
 

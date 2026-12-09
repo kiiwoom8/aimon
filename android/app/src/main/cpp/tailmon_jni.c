@@ -377,7 +377,7 @@ Java_com_kiiwoom8_aimon_TailmonBrain_nSleeping(JNIEnv *env, jclass cls, jlong pt
     return tm_core_sleeping(((Host *)(intptr_t)ptr)->core) ? JNI_TRUE : JNI_FALSE;
 }
 
-/* A file delivery (tailmon_core.h tm_core_parcel; docs/SERVER.md "Parcels"): phase 1 she puts the bag on and holds still,
+/* Her bag of files (tailmon_core.h tm_core_parcel; docs/SERVER.md "Parcels"): phase 1 she puts it on, 3 she wears it already,
    2 she takes it off, 0 ends the phase. nParcelState: 0 no phase, 1 its clip plays, 2 it has played. */
 JNIEXPORT void JNICALL
 Java_com_kiiwoom8_aimon_TailmonBrain_nParcel(JNIEnv *env, jclass cls, jlong ptr, jint phase)
