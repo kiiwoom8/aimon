@@ -5425,6 +5425,14 @@ left then drag horizontally instead of zooming out."
   rectangle cut to the monitor) with the same rules as for the monitor (`grip_place_in`): the axis with more room, the
   far limit shrinking to fit, the middle moving inward only when too tight. A window too small for a pinch, or none,
   falls back to the monitor. `log = 1` says which: "inside the window" or "window too small or unknown".
+- **Review fixes (아윤, same day).** (1) The window is the first visible top-level window under the pointer that is not ours,
+  found down the z-order from `WindowFromPoint` (`window_under`): in mouse mode (Caps Lock) the MOUSE pill, the pet or the
+  hint overlay lies over the pointer, and a box the size of the pill would have fallen back to the monitor, which is exactly
+  the owner's case. Click-through (`WS_EX_TRANSPARENT`), cloaked and minimised windows are skipped too. (2) The box is DWM's
+  extended frame bounds, not `GetWindowRect`, which includes the invisible resize borders (a finger there grabs the edge).
+  (3) The box starts a caption height (40 DIP) lower, so no finger lands on a title bar or a browser's tab strip, and the
+  fingers lie side by side whenever that fits a pinch (`need`), above and below only when it does not. `make zoom-test` has
+  an "Aimon window" over a window, a narrow tall window (vertical, none in the strip) and the default pid rule.
 - Checked: `make zoom-test` (`tools/zoom_geom_test.c`: the layout against synthetic rectangles, and against a window of
   its own found under a point). Not checked: the owner's repro (the pinch is injected touch; it was not run on windows
   that are not ours). If it still happens, set `log = 1` and read `vim.log` for the "zoom: out at" line.

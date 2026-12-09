@@ -221,7 +221,8 @@ held as well (`Alt` + `+` zooms in), and the number pad's `+` and `-` do
 the same.
 The fingers stay inside the window under the pointer (a pinch needs both
 in one window), so beside a window's edge, in a snapped half or in a small
-window the grip is narrower rather than reaching the next window.
+window the grip is narrower rather than reaching the next window (Aimon's own pills and overlays do not count as the
+window, nor does a title bar or tab strip: no finger lands there).
 `key_zoom_in` / `key_zoom_out` pick other keys, `none` turns them off.
 
 **Esc leaves a text field.** In a web browser, `Esc` in a search box, a

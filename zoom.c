@@ -184,12 +184,16 @@ static BOOL grip_place_in(Grip *g, POINT at, const RECT *box, double scale)
     g->slop_px = ZOOM_SLOP_DIP * scale;
     g->cx = at.x;
     g->cy = at.y;
+    // A pinch needs the far limit well past the near one and the slop.
+    need = g->near_px * 1.5 + g->slop_px;
     {
         double roomX = 2.0 * fmin(at.x - (box->left + margin),
                                   (box->right - 1 - margin) - at.x);
         double roomY = 2.0 * fmin(at.y - (box->top + margin),
                                   (box->bottom - 1 - margin) - at.y);
-        g->vertical = roomY > roomX;
+        // Side by side unless that is too tight for a pinch: fingers above
+        // and below the pointer can land on a title bar or a tab strip.
+        g->vertical = roomX < need && roomY > roomX;
         room = g->vertical ? roomY : roomX;
     }
     if (g->vertical) {
@@ -202,8 +206,6 @@ static BOOL grip_place_in(Grip *g, POINT at, const RECT *box, double scale)
         c = g->cx;
     }
     extent = hi - lo;
-    // A pinch needs the far limit well past the near one and the slop.
-    need = g->near_px * 1.5 + g->slop_px;
     if (extent < need)
         return FALSE;
     if (room < 0.0)
@@ -226,18 +228,101 @@ static BOOL grip_place_in(Grip *g, POINT at, const RECT *box, double scale)
 
 // A touch belongs to the window it lands on, and a pinch needs both fingers
 // in one. Zoom out starts at the far limit (800 DIP between the fingers), so
-// beside a window's edge, in a snapped half or a small window one finger
+// beside a window's edge, in a snapped half or in a small window one finger
 // landed on a neighbour (or the desktop) and went on alone: the pointer
 // jumped left and the pinch turned into a horizontal drag there. Zoom in
 // starts near the pointer and never met it. So the fingers stay inside the
 // window under the pointer; a window too small for a pinch, or no window,
 // leaves the monitor as the only limit.
+//
+// The window is the first visible top-level window under the pointer that is
+// not one of ours: the MOUSE pill, the pet and the hint overlay lie over the
+// pointer in mouse mode, and a box the size of the pill would leave no room.
+// Its box is what the user sees (DWM's extended frame bounds, without the
+// invisible resize borders a finger would land on), and below the caption
+// height, where a finger would drag the window or a browser tab.
+#define ZOOM_CAPTION_DIP 40.0
+
+typedef HRESULT (WINAPI *DwmGetAttrFn)(HWND, DWORD, PVOID, DWORD);
+#define VM_DWMWA_EXTENDED_FRAME_BOUNDS 9
+#define VM_DWMWA_CLOAKED 14
+
+static BOOL zoom_own_window(HWND w)
+{
+    DWORD pid = 0;
+
+    GetWindowThreadProcessId(w, &pid);
+    return pid == GetCurrentProcessId();
+}
+
+// Replaced by the test, which has only windows of its own.
+static BOOL (*s_is_ours)(HWND) = zoom_own_window;
+
+// What the user sees of w: the extended frame bounds, else its rectangle.
+static BOOL visible_bounds(HWND w, RECT *r)
+{
+    static DwmGetAttrFn fn;
+    static BOOL tried;
+
+    if (!tried) {
+        HMODULE dwm = LoadLibraryW(L"dwmapi.dll");
+
+        tried = TRUE;
+        if (dwm)
+            fn = (DwmGetAttrFn)(void *)GetProcAddress(dwm, "DwmGetWindowAttribute");
+    }
+    if (fn && fn(w, VM_DWMWA_EXTENDED_FRAME_BOUNDS, r, sizeof(*r)) == S_OK &&
+        r->right > r->left && r->bottom > r->top)
+        return TRUE;
+    return GetWindowRect(w, r);
+}
+
+static BOOL window_covers(HWND w, POINT at, RECT *r)
+{
+    static DwmGetAttrFn cloak_fn;
+    DWORD cloaked = 0;
+    LONG ex;
+
+    if (!IsWindowVisible(w) || IsIconic(w))
+        return FALSE;
+    ex = GetWindowLongW(w, GWL_EXSTYLE);
+    if (ex & WS_EX_TRANSPARENT)       // click-through: touches pass it
+        return FALSE;
+    if (!cloak_fn) {
+        HMODULE dwm = LoadLibraryW(L"dwmapi.dll");
+
+        if (dwm)
+            cloak_fn = (DwmGetAttrFn)(void *)GetProcAddress(dwm, "DwmGetWindowAttribute");
+    }
+    if (cloak_fn && cloak_fn(w, VM_DWMWA_CLOAKED, &cloaked, sizeof(cloaked)) == S_OK &&
+        cloaked)
+        return FALSE;
+    return visible_bounds(w, r) && PtInRect(r, at);
+}
+
+// The window the fingers must stay in, or FALSE.
+static BOOL window_under(POINT at, RECT *out)
+{
+    HWND w = WindowFromPoint(at);
+
+    if (!w)
+        return FALSE;
+    w = GetAncestor(w, GA_ROOT);
+    // down the z-order from the hit window, past ours
+    for (; w; w = GetWindow(w, GW_HWNDNEXT)) {
+        if (s_is_ours(w))
+            continue;
+        if (window_covers(w, at, out))
+            return TRUE;
+    }
+    return FALSE;
+}
+
 static BOOL grip_place(Grip *g, POINT at)
 {
     HMONITOR mon = MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
     MONITORINFO mi;
     RECT box, win;
-    HWND wnd;
     double scale;
 
     mi.cbSize = sizeof(mi);
@@ -246,14 +331,13 @@ static BOOL grip_place(Grip *g, POINT at)
     scale = (double)dpi_for_monitor(mon) / 96.0;
     if (scale <= 0.0)
         scale = 1.0;
-    wnd = WindowFromPoint(at);
-    if (wnd)
-        wnd = GetAncestor(wnd, GA_ROOT);
-    if (wnd && GetWindowRect(wnd, &win) &&
-        IntersectRect(&box, &win, &mi.rcMonitor) && PtInRect(&box, at) &&
-        grip_place_in(g, at, &box, scale)) {
-        g->in_window = TRUE;
-        return TRUE;
+    if (window_under(at, &win) && IntersectRect(&box, &win, &mi.rcMonitor)) {
+        // not the caption or tab strip; a pointer already there keeps its row
+        box.top = (LONG)fmin(box.top + ZOOM_CAPTION_DIP * scale, at.y);
+        if (PtInRect(&box, at) && grip_place_in(g, at, &box, scale)) {
+            g->in_window = TRUE;
+            return TRUE;
+        }
     }
     g->in_window = FALSE;
     return grip_place_in(g, at, &mi.rcMonitor, scale);

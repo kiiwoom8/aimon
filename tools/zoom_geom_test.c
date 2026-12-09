@@ -12,6 +12,13 @@ UINT dpi_for_monitor(HMONITOR mon) { (void)mon; return 96; }
 
 static int fails;
 
+static BOOL is_pill(HWND w)
+{
+    WCHAR cls[32];
+
+    return GetClassNameW(w, cls, 32) > 0 && wcscmp(cls, L"zoom_geom_pill") == 0;
+}
+
 static void check(const char *what, BOOL ok)
 {
     if (!ok) {
@@ -41,6 +48,13 @@ int main(void)
     RECT tiny = { 100, 100, 300, 250 };    // too small for any pinch
     Grip g;
     POINT p;
+    typedef BOOL (WINAPI *SetCtx)(HANDLE);
+    SetCtx set_ctx = (SetCtx)(void *)GetProcAddress(GetModuleHandleW(L"user32.dll"),
+                                                    "SetProcessDpiAwarenessContext");
+
+    // Physical pixels, as the app sees them, so the window rectangles and DWM's bounds agree.
+    if (set_ctx)
+        set_ctx((HANDLE)-4);
 
     // Whole monitor, pointer in the middle: the full far limit.
     p.x = 1500; p.y = 300;
@@ -73,36 +87,61 @@ int main(void)
     p.x = 200; p.y = 175;
     check("tiny: refused", !grip_place_in(&g, p, &tiny, 1.0));
 
-    // The real path: a window of our own, found under a point.
+    // The real path: windows of our own, found under a point. The "pill" stands for Aimon's own windows (the MOUSE pill, the pet,
+    // the hint overlay): the window under it is the one that counts.
     {
         WNDCLASSW wc;
-        HWND w;
+        HWND w, pill, tall;
+        RECT wr, tr;
+        MSG msg;
 
-        // Not STATIC: a static control answers hit tests with "transparent".
         ZeroMemory(&wc, sizeof(wc));
-        wc.lpfnWndProc = DefWindowProcW;
+        wc.lpfnWndProc = DefWindowProcW;      // not STATIC: it answers hit tests with "transparent"
         wc.hInstance = GetModuleHandleW(NULL);
         wc.lpszClassName = L"zoom_geom_test";
         RegisterClassW(&wc);
+        wc.lpszClassName = L"zoom_geom_pill";
+        RegisterClassW(&wc);
         w = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, L"zoom_geom_test", L"zoom test",
-                                 WS_POPUP | WS_VISIBLE, 200, 200, 600, 450,
-                                 NULL, NULL, GetModuleHandleW(NULL), NULL);
-        RECT wr;
-        MSG msg;
-
-        check("window: created", w != NULL);
-        if (w) {
+                            WS_POPUP | WS_VISIBLE, 200, 200, 600, 450, NULL, NULL, wc.hInstance, NULL);
+        pill = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, L"zoom_geom_pill", L"pill",
+                               WS_POPUP | WS_VISIBLE, 470, 380, 80, 30, NULL, NULL, wc.hInstance, NULL);
+        tall = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, L"zoom_geom_test", L"tall",
+                               WS_POPUP | WS_VISIBLE, 900, 100, 260, 500, NULL, NULL, wc.hInstance, NULL);
+        check("window: created", w && pill && tall);
+        if (w && pill && tall) {
             while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE))
                 DispatchMessageW(&msg);
             GetWindowRect(w, &wr);
+            GetWindowRect(tall, &tr);
+            s_is_ours = is_pill;
+            p.x = 500; p.y = 395;                 // over the pill, which is over the window
+            check("pill: it is what the hit test finds", GetAncestor(WindowFromPoint(p), GA_ROOT) == pill);
+            check("pill: placed", grip_place(&g, p));
+            check("pill: the window under it is found", g.in_window);
+            check("pill: fingers inside the window, not the pill", fingers_in(&g, &wr) && g.far_px > 80.0 * 2);
+            check("pill: below the caption inset", g.vertical || g.cy >= wr.top + ZOOM_CAPTION_DIP);
+            // a narrow window: side by side does not fit, so above and below, and no finger in the caption strip
+            p.x = 1030; p.y = 400;
+            check("tall: placed", grip_place(&g, p));
+            check("tall: found", g.in_window);
+            check("tall: above and below", g.vertical);
+            check("tall: fingers inside", fingers_in(&g, &tr));
+            check("tall: none in the caption strip", g.cy - g.far_px / 2.0 >= tr.top + ZOOM_CAPTION_DIP);
+            // a window as wide as the pinch: side by side
             p.x = 500; p.y = 400;
-            check("window: placed", grip_place(&g, p));
-            check("window: found under the point", g.in_window);
-            check("window: fingers inside it", fingers_in(&g, &wr));
-            p.x = 5; p.y = 5;       // not over it: the monitor limits
-            if (WindowFromPoint(p) != w && grip_place(&g, p))
-                check("window: other point is not bounded by it", !g.in_window ||
-                      GetAncestor(WindowFromPoint(p), GA_ROOT) != w);
+            check("wide: placed", grip_place(&g, p) && !g.vertical);
+            s_is_ours = zoom_own_window;
+            p.x = 500; p.y = 395;
+            {
+                RECT found;
+                BOOL any = window_under(p, &found);
+
+                check("default: windows of this process are never the box",
+                      !any || (!EqualRect(&found, &wr) && !EqualRect(&found, &tr)));
+            }
+            DestroyWindow(pill);
+            DestroyWindow(tall);
             DestroyWindow(w);
         }
     }
