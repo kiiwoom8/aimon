@@ -5409,6 +5409,26 @@ Checked: reasoned from source only; Android has no local compiler here, CI build
 against the API 34 emulator's keyboard) and `PetTest` (the fade ends within its 260 ms sleep). Not checked: a real phone
 (none on adb).
 
+### Alt+- no longer drags sideways beside a window's edge (2026-12-10)
+
+Kim: "on aimon vim, when capslock on, i want to zoom out using alt+- but unlike zoom in, sometimes mouse cursor goes to
+left then drag horizontally instead of zooming out."
+
+- **Cause (reasoned, not caught live).** A touch belongs to the window it lands on. Zoom out starts with the fingers at
+  the far limit (800 DIP apart), so with the pointer within 400 DIP of its window's edge (a snapped half, a side by
+  side layout, a small window) the left finger landed on the neighbour. Windows moved the pointer to that finger and the
+  neighbour took one finger closing in as a horizontal drag. Zoom in starts 240 DIP apart, close to the pointer, and the
+  touches stay with the window they began in, so it never met it. Mouse mode (Caps Lock) is only where the pointer is
+  steered; the key path was checked: `-` in mouse mode and `Alt` + `-` reach the same `zoom_key_down`, a repeat is
+  swallowed (`OWN_MOVE`), and the pinch runs on its own thread, so no other binding fires on the press.
+- **Now.** `grip_place` lays the fingers out inside the window under the pointer (`WindowFromPoint`, `GA_ROOT`, its
+  rectangle cut to the monitor) with the same rules as for the monitor (`grip_place_in`): the axis with more room, the
+  far limit shrinking to fit, the middle moving inward only when too tight. A window too small for a pinch, or none,
+  falls back to the monitor. `log = 1` says which: "inside the window" or "window too small or unknown".
+- Checked: `make zoom-test` (`tools/zoom_geom_test.c`: the layout against synthetic rectangles, and against a window of
+  its own found under a point). Not checked: the owner's repro (the pinch is injected touch; it was not run on windows
+  that are not ours). If it still happens, set `log = 1` and read `vim.log` for the "zoom: out at" line.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)
@@ -7483,7 +7503,8 @@ value can be read from a console tool with the same struct.
 
 ### Pinch zoom
 
-`zoom.c`: `grip_place` (where the fingers go and how far apart),
+`zoom.c`: `grip_place` (where the fingers go and how far apart: inside the
+window under the pointer, `grip_place_in`; `make zoom-test` checks it),
 `grip_span` (the spread over time, `zoom_speed`), `pinch` (one press:
 grips, the tap minimum, the limits, re-grips), the `ZOOM_*` constants.
 The keys: `input.c` `zoom_key_down` (both Alt paths, `handle_down` and

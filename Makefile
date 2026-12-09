@@ -180,6 +180,13 @@ notes-preview: tools/notes_preview.exe
 tools/notes_preview.exe: tools/notes_preview.c aimon_notes.c aimon_notes_core.h $(NOTES_PREVIEW_OBJS) common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/notes_preview.c $(NOTES_PREVIEW_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
 
+# Where zoom.c puts the pinch's fingers: both inside the window under the pointer
+zoom-test: tools/zoom_geom_test.exe
+	tools/zoom_geom_test.exe
+
+tools/zoom_geom_test.exe: tools/zoom_geom_test.c zoom.c common.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/zoom_geom_test.c -luser32 -lwinmm
+
 # Console tool that runs zoom.c's pinch without the keyboard hook (zoom_probe in|out [hold_ms] [x y])
 zoomprobe: tools/zoom_probe.exe
 

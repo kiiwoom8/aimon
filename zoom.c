@@ -168,23 +168,16 @@ typedef struct {
     BOOL   vertical;
     double near_px, far_px, slop_px;
     double span;          // where the fingers are now
+    BOOL   in_window;     // kept inside the window under the pointer
 } Grip;
 
-// The fingers lie either side of the pointer, along whichever axis of its
-// monitor leaves them more room. Near an edge the far limit shrinks to fit;
-// only in a corner too tight for any pinch does the middle move inward.
-static BOOL grip_place(Grip *g, POINT at)
+// The fingers lie either side of the pointer, along whichever axis of `box`
+// leaves them more room. Near an edge the far limit shrinks to fit; only in
+// a corner too tight for any pinch does the middle move inward.
+static BOOL grip_place_in(Grip *g, POINT at, const RECT *box, double scale)
 {
-    HMONITOR mon = MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
-    MONITORINFO mi;
-    double scale, margin, lo, hi, c, room, extent, need;
+    double margin, lo, hi, c, room, extent, need;
 
-    mi.cbSize = sizeof(mi);
-    if (!mon || !GetMonitorInfoW(mon, &mi))
-        return FALSE;
-    scale = (double)dpi_for_monitor(mon) / 96.0;
-    if (scale <= 0.0)
-        scale = 1.0;
     margin = ZOOM_MARGIN_DIP * scale;
     g->near_px = ZOOM_NEAR_DIP * scale;
     g->far_px = ZOOM_FAR_DIP * scale;
@@ -192,20 +185,20 @@ static BOOL grip_place(Grip *g, POINT at)
     g->cx = at.x;
     g->cy = at.y;
     {
-        double roomX = 2.0 * fmin(at.x - (mi.rcMonitor.left + margin),
-                                  (mi.rcMonitor.right - 1 - margin) - at.x);
-        double roomY = 2.0 * fmin(at.y - (mi.rcMonitor.top + margin),
-                                  (mi.rcMonitor.bottom - 1 - margin) - at.y);
+        double roomX = 2.0 * fmin(at.x - (box->left + margin),
+                                  (box->right - 1 - margin) - at.x);
+        double roomY = 2.0 * fmin(at.y - (box->top + margin),
+                                  (box->bottom - 1 - margin) - at.y);
         g->vertical = roomY > roomX;
         room = g->vertical ? roomY : roomX;
     }
     if (g->vertical) {
-        lo = mi.rcMonitor.top + margin;
-        hi = mi.rcMonitor.bottom - 1 - margin;
+        lo = box->top + margin;
+        hi = box->bottom - 1 - margin;
         c = g->cy;
     } else {
-        lo = mi.rcMonitor.left + margin;
-        hi = mi.rcMonitor.right - 1 - margin;
+        lo = box->left + margin;
+        hi = box->right - 1 - margin;
         c = g->cx;
     }
     extent = hi - lo;
@@ -229,6 +222,41 @@ static BOOL grip_place(Grip *g, POINT at)
             g->cx = c;
     }
     return TRUE;
+}
+
+// A touch belongs to the window it lands on, and a pinch needs both fingers
+// in one. Zoom out starts at the far limit (800 DIP between the fingers), so
+// beside a window's edge, in a snapped half or a small window one finger
+// landed on a neighbour (or the desktop) and went on alone: the pointer
+// jumped left and the pinch turned into a horizontal drag there. Zoom in
+// starts near the pointer and never met it. So the fingers stay inside the
+// window under the pointer; a window too small for a pinch, or no window,
+// leaves the monitor as the only limit.
+static BOOL grip_place(Grip *g, POINT at)
+{
+    HMONITOR mon = MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi;
+    RECT box, win;
+    HWND wnd;
+    double scale;
+
+    mi.cbSize = sizeof(mi);
+    if (!mon || !GetMonitorInfoW(mon, &mi))
+        return FALSE;
+    scale = (double)dpi_for_monitor(mon) / 96.0;
+    if (scale <= 0.0)
+        scale = 1.0;
+    wnd = WindowFromPoint(at);
+    if (wnd)
+        wnd = GetAncestor(wnd, GA_ROOT);
+    if (wnd && GetWindowRect(wnd, &win) &&
+        IntersectRect(&box, &win, &mi.rcMonitor) && PtInRect(&box, at) &&
+        grip_place_in(g, at, &box, scale)) {
+        g->in_window = TRUE;
+        return TRUE;
+    }
+    g->in_window = FALSE;
+    return grip_place_in(g, at, &mi.rcMonitor, scale);
 }
 
 static BOOL touch_send(const Grip *g, UINT flags)
@@ -351,10 +379,11 @@ static void pinch(int dir, LONG *seen_gen, LONG seen_cancel,
             return;
         }
         if (g_cfg.log)
-            app_log(L"zoom: %ls at %ld,%ld, fingers %ls, %.0f to %.0f px",
+            app_log(L"zoom: %ls at %ld,%ld, fingers %ls, %.0f to %.0f px%ls",
                     dir > 0 ? L"in" : L"out", at.x, at.y,
                     g.vertical ? L"above and below" : L"left and right",
-                    g.span, limit);
+                    g.span, limit,
+                    g.in_window ? L", inside the window" : L", window too small or unknown: monitor limits");
         start = now_ms(freq);
         tapped = FALSE;
         lift = FALSE;
