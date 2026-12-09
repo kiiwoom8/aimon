@@ -527,15 +527,16 @@ static DWORD WINAPI send_worker(LPVOID param)
         }
         if (j->bag) {
             char arg[64];
-            int tries;
+            DWORD wait = 3000, slept;
             snprintf(arg, sizeof(arg), "\"%s\",false", id);
-            for (tries = 0, v = NULL; tries < 3 && !v && !stopping(); ++tries) {
-                v = tailmon_call("parcelReady", arg, 1, why, sizeof(why));
-                if (!v && sentence(why)) break;   // refused: the same answer again
+            // the file is on the VM: until the server knows, it would be dropped in an hour, so this is asked until it answers
+            while (!(v = tailmon_call("parcelReady", arg, 1, why, sizeof(why))) && !stopping() && !g_unbag &&
+                   !strstr(why, "not_found") && !strstr(why, "invalid_argument")) {
+                for (slept = 0; slept < wait && !stopping() && !g_unbag; slept += 250) Sleep(250);
+                wait = wait < 60000 ? wait * 2 : 60000;
             }
-            if (!v) {
-                if (strstr(why, "not_found")) InterlockedExchange(&g_unbag, 1);   // the bag was emptied meanwhile
-                else { failed = TRUE; if (!stopping()) fail(T_PC_UP_FAIL, NULL); }
+            if (!v) {   // refused: the bag was emptied, here or on another device
+                if (!g_unbag) { failed = TRUE; if (!stopping()) fail(T_PC_UP_FAIL, sentence(why)); }
                 break;
             }
             free(v);
@@ -911,7 +912,13 @@ static BOOL fetch(const char *url, ULONGLONG size, const WCHAR *part, BOOL *gone
     if (!http_open(&h, url, L"GET", why, cch)) goto done;
     if (!HttpSendRequestW(h.req, NULL, 0, NULL, 0)) { snprintf(why, cch, "send %lu", GetLastError()); goto done; }
     status = http_status(&h);
-    if (status != 200) { *gone = status == 404 || status == 410; snprintf(why, cch, "the VM answered %lu", status); goto done; }
+    if (status != 200) {
+        char body[256];
+        http_body(&h, body, sizeof(body));
+        *gone = status == 404 && strstr(body, "no such parcel");   // web/parcel.py's own word: a route or a restart says 404 too
+        snprintf(why, cch, "the VM answered %lu", status);
+        goto done;
+    }
     if (stopping()) { snprintf(why, cch, "stopping"); goto done; }
     f = CreateFileW(part, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE) { snprintf(why, cch, "create %lu", GetLastError()); goto done; }
@@ -1080,6 +1087,8 @@ static void worker_note(int tid)
 }
 
 // One look at the inbox (fresh: the first of this run; *asked: the server answered; *told: the owner heard of a failure). TRUE when everything in it was taken (or nothing was there).
+static char g_gone[24];   // worker: the parcel the VM said it has not; said twice, it is dropped
+
 static BOOL inbox_pass(Seen *seen, BOOL fresh, BOOL *asked, BOOL *told)
 {
     char why[200], *v;
@@ -1132,7 +1141,8 @@ static BOOL inbox_pass(Seen *seen, BOOL fresh, BOOL *asked, BOOL *told)
                 if (!saved) DeleteFileW(part);
             }
             if (!saved && gone) {   // not on the VM any more: out of the list, or the bag would never come off
-                if (parcel_got(arg) < 0) all = FALSE;
+                if (strncmp(g_gone, id, sizeof(g_gone) - 1) != 0) { snprintf(g_gone, sizeof(g_gone), "%.23s", id); all = FALSE; }
+                else if (parcel_got(arg) < 0) all = FALSE;
                 else if (bag) worker_note(T_PC_GONE);
                 p = ws(e);
                 continue;

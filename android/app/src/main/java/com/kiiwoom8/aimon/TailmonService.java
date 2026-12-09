@@ -1900,7 +1900,9 @@ public class TailmonService extends Service {
     private long pcCardAt;                         // when files from the bag were saved: their card waits for it to come off (main)
     private int pcFails;                           // readings of the inbox that failed in a row (main)
     private volatile boolean pcFetchOk;            // her bag's files may be fetched: she is here, wearing it
-    private volatile boolean pcBagged, pcAsked;    // this run bagged a file / has read the inbox once
+    private static volatile boolean pcFresh;       // this process asked for its first inbox, or bagged a file (a service restart is no crash)
+    private boolean pcLoaded;                      // the receiving thread's: `pcGot` is read
+    private final java.util.HashSet<String> pcGone = new java.util.HashSet<>();   // the receiving thread's: the VM said it has not these, once
     private boolean pcBusy, pcAgain;               // the inbox is being read / asked for again meanwhile (main)
     private int pcNoteN;
     private Parcels.Arrival pcCard;                // the received files whose card is up (main)
@@ -1982,7 +1984,7 @@ public class TailmonService extends Service {
         }
         if (to == null || to.isEmpty() || to.length() > 80 || uris.isEmpty()) return;
         unbagged = false;
-        if (to.equals("bag")) pcBagged = true;
+        if (to.equals("bag")) pcFresh = true;
         pcBatches++;
         parcelSync();   // she puts the bag on
         parcelSender.post(() -> parcelSendBatch(to, uris));
@@ -2007,7 +2009,16 @@ public class TailmonService extends Service {
                     try { Account.request(this, id, "parcelCancel", new JSONArray().put(pid), 15000); } catch (Exception ignored) { /* it expires */ }
                     throw e;
                 }
-                delivery = parcelReady(id, pid, !bag && i == items.size() - 1);
+                // the file is on the VM: until the server knows, it would be dropped in an hour, so this is asked until it answers
+                for (long wait = 3000; ; wait = Math.min(wait * 2, 60000)) {
+                    try {
+                        delivery = parcelReady(id, pid, !bag && i == items.size() - 1);
+                        break;
+                    } catch (Exception e) {
+                        if (!bag || destroyed || unbagged || Parcels.refused(e)) throw e;
+                        for (long slept = 0; slept < wait && !destroyed && !unbagged; slept += 500) Thread.sleep(500);
+                    }
+                }
                 sent++;
             }
         } catch (Exception e) {
@@ -2075,13 +2086,14 @@ public class TailmonService extends Service {
         try {
             Account.Id id = Account.ensure(this);
             JSONArray ask = new JSONArray();
-            if (!pcAsked && !pcBagged) ask.put(new JSONObject().put("fresh", 1));   // uploads a crash left in the bag go
+            if (!pcFresh) ask.put(new JSONObject().put("fresh", 1));   // uploads a crash left in the bag go
             JSONObject box = Account.request(this, id, "parcelInbox", ask, 30000);
-            if (!pcAsked) {   // what this phone saved before it last stopped: never again, only its `parcelGot` may be left
+            pcFresh = true;
+            if (!pcLoaded) {   // what this phone saved before it last stopped: never again, only its `parcelGot` may be left
                 for (String old : prefs(this).getString("pcGot", "").split(",")) {
                     if (!old.isEmpty()) { remember(pcDone, old); remember(pcNoGot, old); }
                 }
-                pcAsked = true;
+                pcLoaded = true;
             }
             JSONArray list = box.optJSONArray("list");
             for (int i = 0; list != null && i < list.length() && i < 12 && !destroyed; i++) {
@@ -2116,6 +2128,7 @@ public class TailmonService extends Service {
                 } catch (Exception e) {
                     if (destroyed) break;
                     boolean gone = e instanceof Parcels.Failure && ((Parcels.Failure) e).gone;
+                    if (gone && pcGone.add(pid)) { failed = true; continue; }   // said twice before it is believed
                     if (gone || (Parcels.refused(e) && !fromBag)) {   // asking again would give the same answer
                         remember(pcDone, pid);
                         if (gone && parcelAck(id, pid) < 0) { remember(pcNoGot, pid); failed = true; }   // clears it from the list (and the bag)
