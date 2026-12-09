@@ -486,6 +486,142 @@ static void run_set(const char *tag, void (*pal)(SecretaryPalette *), int theme,
 #undef NAME
 }
 
+
+// Keyboard and draft behaviour of the real panel (the composer's field and the list): Tab from the field selects the notes, Tab
+// and Shift+Tab move through them, Enter edits, Esc comes back; what is typed is kept in the file and comes back.
+static int g_kfail;
+
+static void expect(const char *what, BOOL ok)
+{
+    if (!ok) { printf("FAIL %s\n", what); ++g_kfail; }
+}
+
+static void shift_state(BOOL on)
+{
+    BYTE k[256];
+    GetKeyboardState(k);
+    k[VK_SHIFT] = k[VK_LSHIFT] = on ? 0x80 : 0;
+    SetKeyboardState(k);
+}
+
+static void field_key(WPARAM vk, BOOL shift)
+{
+    shift_state(shift);
+    SendMessageW(g_ed_text, WM_KEYDOWN, vk, 0);
+    shift_state(FALSE);
+}
+
+static void panel_press(WPARAM vk, BOOL shift)
+{
+    shift_state(shift);
+    SendMessageW(g_win, WM_KEYDOWN, vk, 0);
+    shift_state(FALSE);
+}
+
+static BOOL file_has(const char *needle)
+{
+    WCHAR file[APP_PATH_MAX];
+    HANDLE f;
+    static char buf[1 << 16];
+    DWORD got = 0;
+    BOOL has;
+    if (!notes_path(file, APP_PATH_MAX)) return FALSE;
+    f = CreateFileW(file, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE) return FALSE;
+    ReadFile(f, buf, sizeof(buf) - 1, &got, NULL);
+    CloseHandle(f);
+    buf[got] = 0;
+    has = strstr(buf, needle) != NULL;
+    return has;
+}
+
+static void keys_check(void)
+{
+    WCHAR cur[NT_MEMO + 2];
+    reset_data(FALSE);
+    feed(9);
+    g_draft[0] = 0;
+    g_edraft[0] = 0;
+    g_edraft_id[0] = 0;
+    open_panel(pal_light, 0, 0, 96);
+    PostMessageW(g_win, WM_NT_VIEW, 0, 0);
+    pump(100);
+    expect("starts in the field", g_zone == Z_NONE);
+    // Tab from the field: the first note, visibly (the focus ring is drawn for Z_LIST)
+    field_key(VK_TAB, FALSE);
+    expect("Tab from the field selects the first note", g_zone == Z_LIST && g_frow == 0);
+    expect("no tab character typed", GetWindowTextLengthW(g_ed_text) == 0);
+    panel_press(VK_TAB, FALSE);
+    expect("Tab in the list: the next note", g_zone == Z_LIST && g_frow == 1);
+    panel_press(VK_TAB, TRUE);
+    expect("Shift+Tab in the list: the previous note", g_zone == Z_LIST && g_frow == 0);
+    panel_press(VK_TAB, TRUE);
+    expect("Shift+Tab at the first note: the field", g_zone == Z_NONE && GetFocus() == g_ed_text);
+    field_key(VK_TAB, FALSE);
+    focus_row(g_nrow - 1, TRUE);
+    panel_press(VK_TAB, FALSE);
+    expect("Tab at the last note: the field", g_zone == Z_NONE && GetFocus() == g_ed_text);
+    field_key(VK_TAB, TRUE);
+    expect("Shift+Tab from the field: the time chips", g_zone == Z_CHIPS);
+    focus_field();
+    // Enter edits the note in focus; Esc leaves the edit, Esc again the list
+    field_key(VK_TAB, FALSE);
+    panel_press(VK_RETURN, FALSE);
+    expect("Enter edits the selected note", g_editing && g_zone == Z_NONE);
+    panel_press(VK_ESCAPE, FALSE);
+    expect("Esc in the edit leaves it", !g_editing);
+    field_key(VK_TAB, FALSE);
+    panel_press(VK_ESCAPE, FALSE);
+    expect("Esc in the list returns to the field", g_zone == Z_NONE && GetFocus() == g_ed_text);
+    // An IME's Tab arrives as VK_PROCESSKEY: the field keeps it
+    field_key(VK_PROCESSKEY, FALSE);
+    expect("a Tab inside an IME composition stays in the field", g_zone == Z_NONE);
+    // No notes: Tab goes to the chips, not into an empty list
+    reset_data(TRUE);
+    rows_rebuild();
+    relayout();
+    focus_field();
+    field_key(VK_TAB, FALSE);
+    expect("Tab with an empty list: the chips", g_zone == Z_CHIPS);
+    focus_field();
+
+    // Draft: written 500 ms after the last keystroke, gone when the field is emptied
+    reset_data(FALSE);
+    feed(9);
+    set_field_text(L"draft on");
+    SendMessageW(g_ed_text, EM_SETSEL, 9, 9);
+    SendMessageW(g_ed_text, WM_CHAR, L'e', 0);   // typed: EN_CHANGE
+    pump(200);
+    expect("not written before the pause", !file_has("draft "));
+    pump(600);
+    expect("written after the pause", file_has("draft 6472616674206f6e65"));
+    set_field_text(L"");
+    pump(700);
+    expect("an empty field leaves no draft", !file_has("draft "));
+    // an unsent edit survives closing the panel
+    set_field_text(L"later");
+    start_edit(row_index("n0000003"));
+    set_field_text(L"치과 예약 확인하기");
+    g_closing = TRUE;
+    DestroyWindow(g_win);
+    expect("closing keeps the new note put aside", wcscmp(g_draft, L"later") == 0);
+    expect("closing keeps the edit", strcmp(g_edraft_id, "n0000003") == 0 && wcscmp(g_edraft, L"치과 예약 확인하기") == 0);
+    expect("the file has both", file_has("draft ") && file_has("edraft n0000003 "));
+    open_panel(pal_light, 0, 0, 96);
+    PostMessageW(g_win, WM_NT_VIEW, 0, 0);
+    pump(100);
+    field_text(cur, NT_MEMO + 2);
+    expect("the edit comes back", g_editing && wcscmp(cur, L"치과 예약 확인하기") == 0);
+    panel_press(VK_ESCAPE, FALSE);
+    field_text(cur, NT_MEMO + 2);
+    expect("cancelling it brings back the note put aside", !g_editing && wcscmp(cur, L"later") == 0);
+    pump(700);
+    expect("a cancelled edit leaves no edit draft", !file_has("edraft "));
+    set_field_text(L"");
+    pump(700);
+    printf("%d key and draft checks failed\n", g_kfail);
+}
+
 int main(void)
 {
     GdiplusStartupInput input = {1, NULL, FALSE, FALSE};
@@ -541,6 +677,7 @@ int main(void)
     save(L"dark-150dpi-130-list");
     long_text_check();
     picker_check();
+    keys_check();
     if (g_win) { g_closing = TRUE; DestroyWindow(g_win); }
     printf("%d warnings\n", g_warn);
     {
@@ -548,5 +685,5 @@ int main(void)
         if (notes_path(file, APP_PATH_MAX)) DeleteFileW(file);
     }
     GdiplusShutdown(gdiplus);
-    return g_warn ? 1 : 0;
+    return g_warn || g_kfail ? 1 : 0;
 }

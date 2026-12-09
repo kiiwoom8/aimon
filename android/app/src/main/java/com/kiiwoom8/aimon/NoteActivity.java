@@ -94,9 +94,7 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
         super.onStop();
         if (sheet == null || isChangingConfigurations() || ended) return;
         // kept on every stop, the recognizer's too: Android may end the process while it is in front (미나미 #27)
-        keepDraft(sheet.draftNow());
-        String id = sheet.editingId();   // a change in progress is kept too, and comes back next time
-        Account.cache(this).edit().putString(EDIT, id == null ? "" : id + "\n" + sheet.editingText()).apply();
+        keepNow();
         if (listening) return;   // the recognizer covers it; its answer comes back here (onActivityResult)
         sheet.flushDelete();
         ended = true;
@@ -108,6 +106,19 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
         if (NoteOutbox.watching(refused)) NoteOutbox.watch(null);
         sheet = null;
         super.onDestroy();
+    }
+
+    /* the draft and a change in progress (it comes back next time) */
+    private void keepNow() {
+        keepDraft(sheet.draftNow());
+        String id = sheet.editingId();
+        Account.cache(this).edit().putString(EDIT, id == null ? "" : id + "\n" + sheet.editingText()).apply();
+    }
+
+    /* 500 ms after the last keystroke, not only when the screen goes away: a crash or a killed process loses nothing typed
+       (Kim 2026-12-10: "auto save typing contents") */
+    @Override public void typing() {
+        if (sheet != null && !ended) keepNow();
     }
 
     private void keepDraft(String draft) {

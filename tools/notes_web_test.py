@@ -175,6 +175,41 @@ def calendar(pg):
     pg.evaluate("ntTab('todo')")
 
 
+def typed(pg, field, text):
+    pg.evaluate("(function () { var f = document.getElementById('%s'); f.value = %r; f.dispatchEvent(new Event('input', {bubbles: true})); })()" % (field, text))
+
+
+def drafts(browser):
+    # what is typed and not sent is kept 500 ms after the last key, comes back in a reloaded page, and a sent note clears it
+    ctx, pg = open_page(browser, NO_SR)
+    store = "localStorage.getItem('aimonNoteDraft')"
+    typed(pg, 'noteText', 'half a thought')
+    check(pg.evaluate(store) is None, 'draft: not written before the pause')
+    pg.wait_for_timeout(700)
+    check(pg.evaluate(store) == 'half a thought', 'draft: written after the pause')
+    pg.evaluate("document.getElementById('memoForm').hidden = false")
+    typed(pg, 'memoText', 'long\nmemo')
+    pg.wait_for_timeout(700)
+    check(pg.evaluate("localStorage.getItem('aimonMemoDraft')") == 'long\nmemo', 'draft: 메모장 written too')
+    pg.reload()
+    pg.wait_for_function("typeof nt === 'object' && typeof ntListen === 'function'")
+    check(value(pg, 'noteText') == 'half a thought', 'draft: comes back in a reloaded page: %r' % value(pg, 'noteText'))
+    check(value(pg, 'memoText') == 'long\nmemo', 'draft: 메모장 comes back')
+    pg.evaluate(STUB)
+    submit(pg, 'noteForm')
+    pg.evaluate("__calls[0].done({ id: 'a' })")
+    check(pg.evaluate(store) is None, 'draft: a sent note clears it')
+    pg.evaluate("nt.adding = false; __calls = []")
+    submit(pg, 'memoForm')
+    pg.evaluate("__calls[0].done({ id: 'b' })")
+    check(pg.evaluate("localStorage.getItem('aimonMemoDraft')") is None, 'draft: a sent 메모장 note clears it')
+    typed(pg, 'noteText', 'x')
+    typed(pg, 'noteText', '')
+    pg.wait_for_timeout(700)
+    check(pg.evaluate(store) is None, 'draft: an emptied field leaves none')
+    ctx.close()
+
+
 def main():
     global URL
     if not (WEB / 'index.html').exists():
@@ -196,6 +231,7 @@ def main():
             ctx, pg = open_page(browser, NO_SR, stub=CALLS_ONLY)   # the list drawn for real
             calendar(pg)
             ctx.close()
+            drafts(browser)
             ctx, pg = open_page(browser, NO_SR)
             check(pg.evaluate(MIC + ".hidden"), 'mic hidden without speech recognition')
             ctx.close()

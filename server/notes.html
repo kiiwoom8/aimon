@@ -526,7 +526,7 @@ $('noteForm').addEventListener('submit', function (e) {
   call('noteAdd', [ntReq(key), text, due], function (v) {
     ntDone(key); ntAdded(v, function () {
       if ($('noteText').value !== sent) return;
-      $('noteText').value = '';
+      $('noteText').value = ''; ntDraftSave('noteText');
       if ($('noteDue').value === sentDue) $('noteDue').value = '';
       if (nt.cal) ntCalDue();   // the next to-do goes on the same day
     });
@@ -540,7 +540,7 @@ $('memoForm').addEventListener('submit', function (e) {
   var key = 'addm:' + text;
   nt.adding = true; ntDraw();
   call('noteAdd', [ntReq(key), text, 0, '', 1], function (v) {
-    ntDone(key); ntAdded(v, function () { if ($('memoText').value === sent) $('memoText').value = ''; });
+    ntDone(key); ntAdded(v, function () { if ($('memoText').value === sent) { $('memoText').value = ''; ntDraftSave('memoText'); } });
   }, function () { ntDone(key); nt.adding = false; ntDraw(); }, function () { nt.adding = false; ntDraw(); });
 });
 /* the 메모장 composer: Enter is a line break, Ctrl+Enter (⌘+Enter) adds it, as in the 고치기 panel (미나미's audit) */
@@ -550,6 +550,27 @@ $('memoText').addEventListener('keydown', function (e) {
   var f = $('memoForm');
   if (f.requestSubmit) f.requestSubmit(); else f.dispatchEvent(new Event('submit', { cancelable: true }));
 });
+
+/* what is typed and not sent is kept in this browser (500 ms after the last key, and when the page is hidden or closed) and comes
+   back in the field: a closed tab, a reload or a crash does not lose it (Kim 2026-12-10: "auto save typing contents"). A sent
+   note clears it (ntAdded's clear), an empty field leaves none. */
+var NT_DRAFT_KEY = { noteText: 'aimonNoteDraft', memoText: 'aimonMemoDraft' }, ntDraftTimer = {};
+function ntDraftSave(id) {
+  clearTimeout(ntDraftTimer[id]);
+  try {
+    var v = $(id).value;
+    if (v.trim()) localStorage.setItem(NT_DRAFT_KEY[id], v); else localStorage.removeItem(NT_DRAFT_KEY[id]);
+  } catch (e) {}
+}
+Object.keys(NT_DRAFT_KEY).forEach(function (id) {
+  var f = $(id);
+  if (!f) return;
+  try { var d = localStorage.getItem(NT_DRAFT_KEY[id]); if (d && !f.value) f.value = d; } catch (e) {}
+  f.addEventListener('input', function () { clearTimeout(ntDraftTimer[id]); ntDraftTimer[id] = setTimeout(function () { ntDraftSave(id); }, 500); });
+});
+function ntDraftFlush() { Object.keys(NT_DRAFT_KEY).forEach(function (id) { if ($(id)) ntDraftSave(id); }); }
+document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') ntDraftFlush(); });
+window.addEventListener('pagehide', ntDraftFlush);
 
 /* 음성으로 적기 (Kim 2026-12-08: "it would be better to take note with voice either"): the browser's speech recognition
    (Chrome, Edge) writes what is said into the field, live, after what is there. The button shows only where the browser has

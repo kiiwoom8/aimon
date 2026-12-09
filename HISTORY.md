@@ -5429,6 +5429,38 @@ left then drag horizontally instead of zooming out."
   its own found under a point). Not checked: the owner's repro (the pinch is injected touch; it was not run on windows
   that are not ours). If it still happens, set `log = 1` and read `vim.log` for the "zoom: out at" line.
 
+### 메모: Tab from the field into the notes, and typing is saved as it goes (2026-12-10)
+
+Kim: "on aimon notes, auto save typing contents. also, let me select notes using tab and shift+tab from input box which is
+currently impossible".
+
+- **Tab (PC panel).** In the field Tab went to the time chips (`focus_tools`), so the notes were reachable only with Up
+  from the first line. Now Tab from the field selects the first note (`focus_row(0)`; 메모장 and an empty 할 일 list have
+  no note or no chips and fall through as before), in the list Tab is the next note and Shift+Tab the previous, and
+  past either end the focus is back in the field; Enter edits, Esc returns (both were there). Shift+Tab from the field is
+  still the chips. No tab character is typed (`g_eat_char`), and an IME's Tab arrives as `VK_PROCESSKEY`, so a
+  composition is never interrupted. The web page keeps the browser's own Tab order (field, time, mic, 추가, then the notes):
+  taking Tab there would lock the keyboard out of the time and mic buttons.
+- **Draft (PC).** The new note typed and not sent was kept only in memory (`g_draft`, for the next opening). It is now
+  written to the notes file as `draft <hex>` 500 ms after the last keystroke (`NP_TM_DRAFT`, `draft_commit`, also when the
+  panel closes) and read back at the start, for the signed-in account only (the file is per account). An edit of a note
+  that was typed and not saved is kept too (`edraft <note id> <hex>`; the new note put aside stays in `draft`) and the
+  panel opens with that note in edit again; if the note is gone its text becomes the new note when that is empty. Sending,
+  Esc on an edit and an emptied field leave none. No note is made from a draft: it is text beside the list.
+- **Web page.** `noteText` / `memoText` are kept in `localStorage` (`aimonNoteDraft` / `aimonMemoDraft`) 500 ms after the
+  last key and when the page is hidden, restored in an empty field at load, cleared by a sent note (`ntAdded`'s clear).
+- **Phone.** `onStop` already kept the draft and the edit; `NoteSheet.Listener.typing()` (default method, 500 ms after the
+  last key) now does the same while typing, so a killed process loses at most half a second.
+- Not done: the draft on another device (the account's notes have no draft field; it needs a server change in
+  `server/Notes.js` and a new field in all three clients).
+
+Checked: `tools/notes_preview.exe` runs 22 checks on the real panel (Tab / Shift+Tab walk, the ends, Enter, Esc, the
+IME key, the empty list, the draft file written only after the pause and gone when emptied, an edit kept through closing
+and coming back, a cancelled edit leaving none; they drive the panel with window messages, no keys are injected);
+`tools/notes_web_test.py` (38 checks, 8 new for the drafts); `tools/android_javac.sh` (PASS); `-Werror`-style build of
+`aimon_notes.c` clean. Not checked: a real Korean IME composition (the key arrives as `VK_PROCESSKEY` by Windows'
+contract), the phone, and the other device.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)

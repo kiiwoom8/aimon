@@ -75,6 +75,9 @@ static long long g_off;                       // the server's clock minus this P
 static DWORD g_req_n;
 static char g_acct[48];                       // the account the queue and the cached list belong to ("" = not known yet)
 static volatile LONG g_offline;               // the last call for a queued change found no connection (the panel says so)
+static WCHAR g_draft[NT_MEMO + 2];            // what was typed for a new note and not sent: kept for the next opening, and in the file (draft_commit); under g_cs
+static char g_edraft_id[16];                  // the note whose edit was typed and not sent, and its text: kept the same way
+static WCHAR g_edraft[NT_MEMO + 2];
 static volatile LONG g_tab_saved;             // the panel's list when it last closed (0 할 일, 1 메모장), kept in the file
 static CRITICAL_SECTION g_file_cs;            // "<settings>.notes": one writer at a time
 
@@ -256,7 +259,7 @@ static BOOL read_view(const char *v, BOOL applied)
 // ---------------------------------------------------------------------------
 // "<settings>.notes": the queue of changes not yet answered and the last list, so notes written offline survive a restart and
 // go out when the server can be reached, and the panel shows the notes with no connection. Text lines (any build reads them):
-//   aimon-notes 1 / acct <account> / off <ms> / tab <0|1> / note <id> <due> <done> <seen> <utf8 hex> <k> <ord>
+//   aimon-notes 1 / acct <account> / off <ms> / tab <0|1> / draft <utf8 hex> / edraft <note id> <utf8 hex> / note <id> <due> <done> <seen> <utf8 hex> <k> <ord>
 //   job <op> <req> <id or -> <due> <flags> <made> <utf8 hex>
 // (k and ord came later: a file without them reads as 할 일 in the server's order.)
 
@@ -320,7 +323,7 @@ static void notes_save(void)
     Note *notes;
     Job *jobs;
     int nn, nj, i;
-    char acct[48], utf8[NT_MEMO * 3 + 8];
+    char acct[48], eid[16], utf8[NT_MEMO * 3 + 8];
     long long off;
     BOOL loaded;
     HANDLE f;
@@ -346,6 +349,22 @@ static void notes_save(void)
     aimon_buf_str(&b, off < 0 ? "-" : "");
     put_ll(&b, off < 0 ? -off : off);
     aimon_buf_str(&b, g_tab_saved ? "\ntab 1\n" : "\ntab 0\n");
+    // what was typed and not sent (the new note, and an edit of a note), so a crash or a restart keeps it
+    EnterCriticalSection(&g_cs);
+    if (WideCharToMultiByte(CP_UTF8, 0, g_draft, -1, utf8, sizeof(utf8), NULL, NULL) <= 0) utf8[0] = 0;
+    LeaveCriticalSection(&g_cs);
+    if (utf8[0]) { aimon_buf_str(&b, "draft "); put_hex(&b, utf8); aimon_buf_str(&b, "\n"); }
+    EnterCriticalSection(&g_cs);
+    if (WideCharToMultiByte(CP_UTF8, 0, g_edraft, -1, utf8, sizeof(utf8), NULL, NULL) <= 0) utf8[0] = 0;
+    snprintf(eid, sizeof(eid), "%s", g_edraft_id);
+    LeaveCriticalSection(&g_cs);
+    if (utf8[0] && eid[0]) {
+        aimon_buf_str(&b, "edraft ");
+        aimon_buf_str(&b, eid);
+        aimon_buf_str(&b, " ");
+        put_hex(&b, utf8);
+        aimon_buf_str(&b, "\n");
+    }
     for (i = 0; loaded && i < nn; ++i) {
         aimon_buf_str(&b, "note ");
         aimon_buf_str(&b, notes[i].id);
@@ -443,6 +462,15 @@ static void notes_load(void)
             if (neg) g_off = -g_off;
         } else if (!strcmp(kind, "tab")) {
             g_tab_saved = word_ll(&p) == 1;
+        } else if (!strcmp(kind, "draft")) {
+            word(&p, s_hex, sizeof(s_hex));
+            get_hex(s_hex, s_utf8, sizeof(s_utf8));
+            u8_to_w(s_utf8, g_draft, NT_MEMO + 1);
+        } else if (!strcmp(kind, "edraft")) {
+            word(&p, g_edraft_id, sizeof(g_edraft_id));
+            word(&p, s_hex, sizeof(s_hex));
+            get_hex(s_hex, s_utf8, sizeof(s_utf8));
+            u8_to_w(s_utf8, g_edraft, NT_MEMO + 1);
         } else if (!strcmp(kind, "empty")) {
             any_note = TRUE;
         } else if (!strcmp(kind, "note") && g_nnotes < NT_ITEMS) {
@@ -1078,6 +1106,8 @@ void notes_card_click(int kind, int which)
 #define NP_TM_UNDO   1
 #define NP_TM_FLASH  2
 #define NP_ROWS      (NT_ITEMS + NT_JOBS)
+#define NP_TM_DRAFT  4                         // 500 ms after the last keystroke the draft is written to the file
+#define NP_DRAFT_MS  500
 #define NP_TM_ANIM   3                         // a drag: the others slide aside, the list scrolls at its edges, the dropped row settles
 
 // k: its list; ord: its place there as the server last said; off: drawn this far below its place (a drag)
@@ -1140,7 +1170,6 @@ static int g_chip = NC_R_NONE, g_pick_kind, g_pick_val;
 static long long g_pick_due;
 static BOOL g_pick_set;
 static WCHAR g_problem[200];
-static WCHAR g_draft[NT_MEMO + 2];             // what was typed for a new note and not sent: kept for the next opening
 static BOOL g_eat_char, g_eat_return;
 
 // interaction
@@ -1822,6 +1851,7 @@ static void set_field_text(const WCHAR *lf_text)
     g_setting = TRUE;
     SetWindowTextW(g_ed_text, crlf);
     g_setting = FALSE;
+    if (g_win) SetTimer(g_win, NP_TM_DRAFT, NP_DRAFT_MS, NULL);   // EN_CHANGE does not always follow SetWindowText
     SendMessageW(g_ed_text, EM_SETSEL, (WPARAM)n, (LPARAM)n);
 }
 
@@ -3412,7 +3442,10 @@ static BOOL panel_key(WPARAM vk)
         case VK_RETURN: if (g_frow < g_nrow) { g_zone = Z_NONE; start_edit(g_frow); } return TRUE;
         case VK_SPACE: g_eat_char = TRUE; do_toggle(g_frow); return TRUE;
         case VK_DELETE: if (g_frow < g_nrow && g_row[g_frow].id[0]) { do_delete(g_row[g_frow].id); focus_row(g_frow, TRUE); } return TRUE;
-        case VK_TAB: focus_field(); return TRUE;
+        case VK_TAB:   // the next note, the previous with Shift; past either end the field
+            if (shift ? g_frow > 0 : g_frow + 1 < g_nrow) focus_row(g_frow + (shift ? -1 : 1), TRUE);
+            else focus_field();
+            return TRUE;
         default: return FALSE;
         }
     }
@@ -3470,7 +3503,9 @@ static LRESULT CALLBACK edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             if (wp == VK_ESCAPE) { g_eat_char = TRUE; escape(); return 0; }
             if (wp == VK_TAB && ctrl) { g_eat_char = TRUE; tab_switch(!g_tab); return 0; }
             if (ctrl && (wp == VK_PRIOR || wp == VK_NEXT)) { tab_switch(wp == VK_NEXT ? 1 : 0); return 0; }
-            if (wp == VK_TAB) { g_eat_char = TRUE; focus_tools(); return 0; }
+            // Tab: into the list (the first note); Shift+Tab: the time chips. Not while an IME composes: Windows hands that Tab
+            // to the IME as VK_PROCESSKEY, never as VK_TAB.
+            if (wp == VK_TAB) { g_eat_char = TRUE; if (!shift && g_nrow > 0) focus_row(0, TRUE); else focus_tools(); return 0; }
             if (wp == VK_UP && !shift && !ctrl && SendMessageW(wnd, EM_LINEFROMCHAR, (WPARAM)-1, 0) == 0 && g_nrow) {
                 focus_row(g_nrow - 1, TRUE);
                 return 0;
@@ -3547,11 +3582,36 @@ static void on_fails(void)
     for (i = 0; i < n; ++i) on_fail(f[i].req, f[i].words, f[i].gone);
 }
 
-static void save_draft(void)
+// What is in the field now becomes the draft: the new note being typed, or (while a note is edited) the new note put aside and
+// the edit as far as it differs from the note. The file gets it only when it changed. Runs 500 ms after the last keystroke, and
+// when the panel closes, so a crash or a restart loses at most the last half second.
+static void draft_commit(void)
 {
-    WCHAR cur[NT_MEMO + 2];
-    if (g_editing) lstrcpynW(g_draft, g_new_save, NT_MEMO + 2);
-    else { field_text(cur, NT_MEMO + 2); lstrcpynW(g_draft, cur, NT_MEMO + 2); }
+    WCHAR cur[NT_MEMO + 2], nw[NT_MEMO + 2], ed[NT_MEMO + 2];
+    char eid[16];
+    BOOL changed;
+
+    if (!g_ed_text) return;
+    field_text(cur, NT_MEMO + 2);
+    ed[0] = eid[0] = 0;
+    if (!g_editing) {
+        lstrcpynW(nw, cur, NT_MEMO + 2);
+    } else {
+        lstrcpynW(nw, g_new_save, NT_MEMO + 2);
+        if (wcscmp(cur, g_edit_text) != 0) {
+            lstrcpynW(ed, cur, NT_MEMO + 2);
+            snprintf(eid, sizeof(eid), "%s", g_edit_id);
+        }
+    }
+    EnterCriticalSection(&g_cs);
+    changed = wcscmp(g_draft, nw) != 0 || wcscmp(g_edraft, ed) != 0 || strcmp(g_edraft_id, eid) != 0;
+    if (changed) {
+        lstrcpynW(g_draft, nw, NT_MEMO + 2);
+        lstrcpynW(g_edraft, ed, NT_MEMO + 2);
+        snprintf(g_edraft_id, sizeof(g_edraft_id), "%s", eid);
+    }
+    LeaveCriticalSection(&g_cs);
+    if (changed) notes_save();
 }
 
 static void free_back(void)
@@ -3752,6 +3812,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_COMMAND:
         if ((HWND)lp == g_ed_text && HIWORD(wp) == EN_CHANGE) {
             if (!g_setting) set_problem(NULL);
+            SetTimer(g_win, NP_TM_DRAFT, NP_DRAFT_MS, NULL);
             relayout();
         } else if ((HWND)lp == g_ed_text && HIWORD(wp) == EN_SETFOCUS) {
             g_zone = Z_NONE;
@@ -3771,7 +3832,8 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         return (LRESULT)g_br_field;
     }
     case WM_TIMER:
-        if (wp == NP_TM_UNDO) { flush_delete(); rows_rebuild(); relayout(); }
+        if (wp == NP_TM_DRAFT) { KillTimer(wnd, NP_TM_DRAFT); draft_commit(); }
+        else if (wp == NP_TM_UNDO) { flush_delete(); rows_rebuild(); relayout(); }
         else if (wp == NP_TM_FLASH) {
             if ((DWORD)(GetTickCount() - g_flash_t0) >= NP_FLASH_MS) { KillTimer(wnd, NP_TM_FLASH); g_flash_id[0] = 0; }
             InvalidateRect(wnd, NULL, FALSE);
@@ -3822,7 +3884,8 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_DESTROY:
         if (wnd == g_win) {
             g_closing = TRUE;
-            save_draft();
+            KillTimer(wnd, NP_TM_DRAFT);
+            draft_commit();
             flush_delete();
             secretary_dialog_state(SECRETARY_DIALOG_NOTES, NULL, FALSE);
             g_post_wnd = NULL;
@@ -3977,6 +4040,12 @@ static void panel_open(void)
     set_field_text(g_draft);
     chips_build();
     rows_rebuild();
+    if (g_edraft_id[0]) {   // an edit that was typed and not sent comes back as it was
+        int ri = row_index(g_edraft_id);
+        if (ri >= 0) { start_edit(ri); set_field_text(g_edraft); }
+        else if (!g_draft[0]) set_field_text(g_edraft);   // the note is gone: its text is a new note's
+        if (ri < 0) { g_edraft_id[0] = 0; g_edraft[0] = 0; }
+    }
     layout();
     place_children();
     g_post_wnd = g_win;

@@ -77,6 +77,8 @@ final class NoteSheet extends FrameLayout {
         void listen();
         /** a speech recognizer is on this phone (the mic button shows only then) */
         boolean canListen();
+        /** 500 ms after the last keystroke: the draft and an edit in progress can be written down now */
+        default void typing() {}
     }
 
     private static final int OPEN_MS = 240, CLOSE_MS = 170, UNDO_MS = 5000, FLASH_MS = 1400,
@@ -307,6 +309,8 @@ final class NoteSheet extends FrameLayout {
                 if (!problem.isEmpty() && !busy) problem = "";
                 refreshSend();
                 refreshLine();
+                removeCallbacks(typingTick);
+                postDelayed(typingTick, TYPING_MS);
             }
         });
         input.addView(field, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
@@ -683,6 +687,8 @@ final class NoteSheet extends FrameLayout {
     }
 
     private final Runnable undoEnd = this::flushDelete;
+    private static final int TYPING_MS = 500;
+    private final Runnable typingTick = new Runnable() { @Override public void run() { listener.typing(); } };
 
     private void undo() {
         removeCallbacks(undoEnd);
