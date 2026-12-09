@@ -463,6 +463,8 @@ public class TailmonService extends Service {
     private void accountChanged() {
         if (destroyed) return;
         dismissing = false;   // call() drops the old account's answers: the dismiss's too
+        ++bubbleGen;          // and the bubble moves', which do not go through call()
+        bubbleMoves.clear();
         ++pollGen;
         polling = false;
         if (poller != null) poller.interrupt();
@@ -1622,35 +1624,47 @@ public class TailmonService extends Service {
     /** A bubble button dragged to another place (PetBubble.dropButton; the PC's secretary.c bmove_*): the cached `pet` copy
      *  gets the new layout at once (so the bubble shows it and a putPet meanwhile sends it, not the old one); the server's
      *  bubbleMove moves the button in the layout as stored there (a change made meanwhile elsewhere stays) and its answer is
-     *  kept. A failure puts the old layout back and says so. */
+     *  kept. The bubble shows the layout the account last confirmed with the moves not answered yet applied in order (`net`
+     *  sends them one at a time), so a failed move leaves exactly that move out (미나미 #30: a snapshot taken at the drag
+     *  put an unsaved earlier move back, and the next putPet stored it) and says so. */
     private void bubbleMove(String moved, String id, String ref, boolean after) {
-        final String before = Account.pet(this).optString("bubble", "");
-        cacheBubble(moved, null);
+        if (bubbleMoves.isEmpty()) bubbleConfirmed = Account.pet(this).optString("bubble", "");
+        bubbleMoves.add(new String[]{id, ref, after ? "after" : ""});
+        cacheBubble(moved);
+        final int gen = bubbleGen;
         net.post(() -> {
+            String now = null;
             try {
                 Account.Id aid = Account.ensure(TailmonService.this);
-                JSONObject v = Account.request(TailmonService.this, aid, "bubbleMove", new JSONArray().put(id).put(ref).put(after), 30000);
-                final String now = v.optString("bubble", moved);
-                main.post(() -> {
-                    if (destroyed) return;
-                    if (cacheBubble(now, moved)) bubble.refreshButtons();
-                });
+                now = Account.request(TailmonService.this, aid, "bubbleMove", new JSONArray().put(id).put(ref).put(after), 30000)
+                        .optString("bubble", "");
             } catch (Exception e) {
                 android.util.Log.w("Aimon", "bubble move not saved: " + e.getMessage());
-                main.post(() -> {
-                    if (destroyed) return;
-                    if (cacheBubble(before, moved)) bubble.refreshButtons();
-                    Toast.makeText(TailmonService.this, Tx.t("B_MOVE_FAIL"), Toast.LENGTH_LONG).show();
-                });
             }
+            final String answer = now;
+            main.post(() -> bubbleAnswered(gen, answer));
         });
     }
 
-    /** the cached `pet` copy's `bubble` becomes `text` (only while it is still `only`, when given); true when it changed */
-    private boolean cacheBubble(String text, String only) {
+    private String bubbleConfirmed = "";   // the layout the account last confirmed (the cached one when the first move went)
+    private final java.util.List<String[]> bubbleMoves = new java.util.ArrayList<>();   // sent and not answered, in order: id, ref, "after"
+    private int bubbleGen;   // another sign-in: the old account's answers change nothing
+
+    /** the first unanswered move's answer: the layout the server stored, or null when it failed */
+    private void bubbleAnswered(int gen, String now) {
+        if (destroyed || gen != bubbleGen || bubbleMoves.isEmpty()) return;
+        bubbleMoves.remove(0);
+        if (now != null) bubbleConfirmed = now;
+        String shown = bubbleConfirmed;
+        for (String[] m : bubbleMoves) shown = PetBubble.moveLayout(shown, m[0], m[1], !m[2].isEmpty());
+        if (cacheBubble(shown)) bubble.refreshButtons();
+        if (now == null) Toast.makeText(this, Tx.t("B_MOVE_FAIL"), Toast.LENGTH_LONG).show();
+    }
+
+    /** the cached `pet` copy's `bubble` becomes `text`; true when it changed */
+    private boolean cacheBubble(String text) {
         JSONObject pet = Account.pet(this);
-        String was = pet.optString("bubble", "");
-        if ((only != null && !only.equals(was)) || was.equals(text)) return false;
+        if (pet.optString("bubble", "").equals(text)) return false;
         try { pet.put("bubble", text); } catch (Exception e) { return false; }
         Account.cache(this).edit().putString("pet", pet.toString()).apply();
         return true;

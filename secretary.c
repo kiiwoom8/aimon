@@ -234,12 +234,20 @@ static UINT32 bmove_ptr;
 static POINT bmove_from;
 static double bmove_x, bmove_y, bmove_gx, bmove_gy;
 static double bshift_x[BUBBLE_KINDS], bshift_y[BUBBLE_KINDS];
-// The layout a move made, used in place of [secretary] bubble until the server answers (secretary_bubble_moved), and that
-// move's number (an answer to an older one changes nothing: the newer one's decides).
-static WCHAR bubble_moved[256];
+// The moves sent and not answered yet, in order: the first is in flight and the next goes after its answer, so the server
+// applies them in the order they were made (미나미 #30: one thread each could reach it the other way round). The layout the
+// account last confirmed (the config's when the first went), and what the bubble shows meanwhile in place of [secretary]
+// bubble: that layout with the waiting moves applied, so a failed move leaves out exactly that move. The in-flight move's
+// number: any other answer changes nothing.
+#define BMOVE_QUEUE 8
+static struct { int kind, ref; BOOL after; } bmove_queue[BMOVE_QUEUE];
+static int bmove_queued;
+static WCHAR bubble_confirmed[256], bubble_moved[256];
 static int bmove_seq;
-static DWORD bubble_moved_at;   // when; an answer that never came stops counting after a minute (zsync's copy then shows)
+static DWORD bubble_moved_at;   // the last send or answer; none for a minute: the moves are let go and zsync's copy shows
 #define BMOVE_TIMER 78
+static void bmove_reset(void);
+static BOOL bmove_send_first(void);
 static void bmove_drop(BOOL keep);
 static void bmove_by_key(int step);
 static int actions[BUBBLE_KINDS], action_count;
@@ -2336,6 +2344,7 @@ void secretary_dismiss(void)
     row_menu = -1;
     KillTimer(bubble, 77);   // HOLD_TIMER: a held row
     move_reset();
+    bmove_reset();   // a button carried as she closes goes back: letting go during the close moves nothing (미나미 #30)
     bubble_sound(TONE_CLOSE);
     bubble_tick = animation_now();
     if (!bubble_motion) ShowWindow(bubble, SW_HIDE);
@@ -2818,7 +2827,11 @@ static void build_bubble(BOOL keyboard, BOOL refresh)
     }
     CopyMemory(old_actions, actions, sizeof(actions));
     old_action_count = action_count;
-    if (bubble_moved[0] && GetTickCount() - bubble_moved_at > 60000) bubble_moved[0] = 0;
+    if (bubble_moved[0] && GetTickCount() - bubble_moved_at > 60000) {
+        bubble_moved[0] = 0;
+        bmove_queued = 0;
+        ++bmove_seq;   // the lost answer, should it come, changes nothing
+    }
     action_count = 0;
     page_browser = NULL;
     bubble_front = front;
@@ -2842,13 +2855,8 @@ static void build_bubble(BOOL keyboard, BOOL refresh)
     // Quit Aimon, as the tray's 종료 (her farewell first).
     action_key[action_count] = 0;
     actions[action_count++] = BUBBLE_QUIT;
-    if (!refresh || action_count != old_action_count || memcmp(old_actions, actions, sizeof(actions[0]) * (size_t)action_count) != 0) {
-        bmove_item = bmove_pending = -1;   // other buttons now: a carried one goes back (bmove_drop places a dropped one after)
-        bmove_ptr = 0;
-        KillTimer(bubble, BMOVE_TIMER);
-        ZeroMemory(bshift_x, sizeof(bshift_x));
-        ZeroMemory(bshift_y, sizeof(bshift_y));
-    }
+    if (!refresh || action_count != old_action_count || memcmp(old_actions, actions, sizeof(actions[0]) * (size_t)action_count) != 0)
+        bmove_reset();   // other buttons now: a carried one goes back (bmove_drop places a dropped one after)
     width = px(BUBBLE_W);
     height = px(bubble_height());
     if (!make_canvas(&speech, width, height)) {
@@ -5234,7 +5242,6 @@ static BOOL bubble_layout_move(const WCHAR *text, int kind, int ref, BOOL after,
 static BOOL bubble_move_send(int kind, int ref, BOOL after)
 {
     WCHAR text[256];
-    char id[16], to[16];
     const WCHAR *now = bubble_moved[0] ? bubble_moved : g_cfg.secretary_bubble;
     if (!bubble_layout_move(now, kind, ref, after, text, 256)) return FALSE;
     if (!aimon_signed_in()) {
@@ -5245,18 +5252,31 @@ static BOOL bubble_move_send(int kind, int ref, BOOL after)
         write_done();   // reloads; the bubble stays (bubble_writes) and bmove_settle shows the new order
         return TRUE;
     }
-    if (WideCharToMultiByte(CP_UTF8, 0, bubble_item_id(kind), -1, id, sizeof(id), NULL, NULL) <= 0 ||
-        WideCharToMultiByte(CP_UTF8, 0, bubble_item_id(ref), -1, to, sizeof(to), NULL, NULL) <= 0)
-        return FALSE;
+    if (bmove_queued >= BMOVE_QUEUE) return FALSE;   // eight moves wait for the server already: the button goes back
+    if (!bmove_queued) wcscpy(bubble_confirmed, now);
+    bmove_queue[bmove_queued].kind = kind;
+    bmove_queue[bmove_queued].ref = ref;
+    bmove_queue[bmove_queued].after = after;
     wcscpy(bubble_moved, text);
     bubble_moved_at = GetTickCount();
-    if (!aimon_bubble_move(id, to, after, ++bmove_seq)) {
+    if (++bmove_queued == 1 && !bmove_send_first()) {
+        bmove_queued = 0;
         bubble_moved[0] = 0;
         tray_balloon(TX(T_SEC_TITLE), TX(T_B_MOVE_FAIL));
         return FALSE;
     }
-    app_log(L"secretary: bubble button %hs moved %hs %hs", id, after ? "after" : "before", to);
+    app_log(L"secretary: bubble button %ls moved %hs %ls", bubble_item_id(kind), after ? "after" : "before", bubble_item_id(ref));
     return TRUE;
+}
+
+// The first waiting move goes to the server (aimon_bubble_move; its answer comes to secretary_bubble_moved).
+static BOOL bmove_send_first(void)
+{
+    char id[16], to[16];
+    if (WideCharToMultiByte(CP_UTF8, 0, bubble_item_id(bmove_queue[0].kind), -1, id, sizeof(id), NULL, NULL) <= 0 ||
+        WideCharToMultiByte(CP_UTF8, 0, bubble_item_id(bmove_queue[0].ref), -1, to, sizeof(to), NULL, NULL) <= 0)
+        return FALSE;
+    return aimon_bubble_move(id, to, bmove_queue[0].after, ++bmove_seq);
 }
 
 // After the buttons changed order: each one eases from where it was drawn (was_x / was_y by kind, `was` FALSE where it was not
@@ -5353,6 +5373,16 @@ static BOOL bmove_pointer(int x, int y)
 }
 
 // Let go: with `keep` it takes the place it is over (for every device), else it goes back; it settles from where it was let go.
+// No button carried or about to be, every button at its place.
+static void bmove_reset(void)
+{
+    bmove_item = bmove_pending = -1;
+    bmove_ptr = 0;
+    KillTimer(bubble, BMOVE_TIMER);
+    ZeroMemory(bshift_x, sizeof(bshift_x));
+    ZeroMemory(bshift_y, sizeof(bshift_y));
+}
+
 static void bmove_drop(BOOL keep)
 {
     int item = bmove_item, to = bmove_to, kind, ref;
@@ -5369,7 +5399,8 @@ static void bmove_drop(BOOL keep)
     ref = to >= 0 && to < action_count ? actions[to] : kind;
     bmove_drawn(was_x, was_y, was);
     bmove_item = -1;
-    if (keep && to != item && bubble_move_send(kind, ref, to > item)) refresh_bubble();   // the new order
+    if (keep && to != item) bubble_move_send(kind, ref, to > item);
+    refresh_bubble();   // the new order, or one an answer brought while this button was carried (미나미 #30)
     bmove_settle(was_x, was_y, was, kind);
     hover_item = -1;
     bubble_hover_at(bubble_mouse);
@@ -5432,15 +5463,28 @@ static void bmove_by_key(int step)
 // The server's answer to a move (aimon_net.c): the account's layout now, or the failure; the newest move's answer decides.
 void secretary_bubble_moved(int seq, BOOL ok, const WCHAR *layout)
 {
-    if (seq != bmove_seq) return;
-    bubble_moved[0] = 0;
-    if (ok && layout && wcscmp(layout, g_cfg.secretary_bubble) != 0) {
-        if (config_save_value(L"secretary", L"bubble", layout)) write_done();
-    } else if (!ok) {
-        app_log(L"secretary: the bubble button move was not saved; back to the account's order");
+    WCHAR next[256];
+    int i;
+    if (seq != bmove_seq || bmove_queued <= 0) return;
+    memmove(bmove_queue, bmove_queue + 1, sizeof(bmove_queue[0]) * (size_t)--bmove_queued);
+    if (ok && layout) lstrcpynW(bubble_confirmed, layout, 256);
+    else {
+        app_log(L"secretary: a bubble button move was not saved; the account's order without it");
         tray_balloon(TX(T_SEC_TITLE), TX(T_B_MOVE_FAIL));
     }
-    if (opened && bmove_item < 0 && move_item < 0) refresh_bubble();   // the order the account has (unchanged when it agreed)
+    if (bmove_queued > 0 && !bmove_send_first()) bmove_queued = 0;   // the next one goes; none can: they are let go
+    if (bmove_queued > 0) {
+        lstrcpynW(bubble_moved, bubble_confirmed, 256);
+        for (i = 0; i < bmove_queued; ++i)
+            if (bubble_layout_move(bubble_moved, bmove_queue[i].kind, bmove_queue[i].ref, bmove_queue[i].after, next, 256))
+                lstrcpynW(bubble_moved, next, 256);
+        bubble_moved_at = GetTickCount();
+    } else {
+        bubble_moved[0] = 0;
+        if (wcscmp(bubble_confirmed, g_cfg.secretary_bubble) != 0 && config_save_value(L"secretary", L"bubble", bubble_confirmed))
+            write_done();
+    }
+    if (opened && bmove_item < 0 && move_item < 0) refresh_bubble();   // a carried one redraws at its drop (bmove_drop)
 }
 
 // 편집 (k 0) opens the web editor at the shortcut, 고정 (1) pins or unpins it, 삭제 (2) removes it for 실행 취소.

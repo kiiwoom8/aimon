@@ -5342,6 +5342,20 @@ draft and the edit were saved only in memory; it saves them on every stop now an
 recognizer's answer drops the saved edit. The throwaway browser check became `tools/notes_web_test.py` (19 checks; the
 four new ones fail on the page before the fix).
 
+미나미's review of the button drag (board #30) found one medium and three low, all from one premise: each move was its own
+call with a snapshot of the layout taken at the drag. Phone (medium): two quick moves that both failed put the first
+back (its snapshot was the second's "before"), and the next `putPet` stored that unsaved order. PC: each move started its
+own thread, so the server could apply two the other way round and the PC kept an answer that lacked one; an answer that
+came while another button was carried was never redrawn; closing the bubble mid-carry left the carry set, so a release
+during the close could still send the move. Now both keep the layout the server last confirmed and the moves not
+answered yet, in order, send them one at a time (the phone's `net` thread already did; the PC sends the next on each
+answer, `bmove_send_first`, at most 8 waiting), and show the confirmed layout with the waiting moves applied, so a
+failed move leaves out exactly that move. `secretary_dismiss` calls `bmove_reset` (the lines `build_bubble` had), and
+`bmove_drop` always redraws. `tools/bubble_preview.c` checks closing mid-carry and the answers (another move's changes
+nothing, a failure sends the next and shows the rest on the confirmed layout, the last ends the wait); it renames
+`aimon_bubble_move` to a recorder, since the real one would move a button in this PC's signed-in account. Those checks
+use the new state, so they cannot run on the old code. The phone's side is checked by javac only.
+
 ### 아이몬 메뉴 no longer freezes her after a local build (2026-12-09)
 
 Kim: "currently aimon stuck on this pc. find the prob and fix".
@@ -5688,9 +5702,10 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 269 | This commit | 12-08 | Aimon | The app shows no menu while she cannot appear on the phone: one card (web.html `renderGate`) with the button to Android's 다른 앱 위에 표시 screen or 아이몬 켜기; `MainActivity` watches the permission and comes back by itself when it is granted; `canAsk` spares Android Go |
 | 270 | This commit | 12-08 | Aimon | `park` and `dismiss` reach the server (`AUTHED_`; park never had since 12-02); away answers name the pseudo-owner `away` with a live lease so older builds do not claim in a loop; a same-millisecond older answer and a queued dismiss no longer bring her back; `presence_test.mjs` routes every device call through `doPost` |
 | 270 | `ff86c4f` | 12-08 | Aimon | 메모 stays open on a click elsewhere: the PC's panel is no flyout (open and above ordinary windows until Esc, × or a second 메모; the focus comes back where it was), the phone's sheet ignores a tap beside it; 할 일 takes 1,000 characters as 메모장 does (server `NOTES_.TEXT`, PC `NT_TEXT`, phone `LIMIT_TODO`, web `maxlength`; the view's `text`); `notes_preview` links again | Kim: "don't let the ui disappears when i click outside of the note ui. also, remove 200 char limit of note taking" |
+| 281 | This commit | 12-09 | Aimon | Button drag review fixes (미나미 #30): PC and phone send moves one at a time and show the confirmed layout with the unanswered moves applied (a failure leaves out that move); closing the PC bubble ends a carry; a carried drop redraws an answer that came meanwhile |
+| 280 | 73b12ce | 12-09 | Aimon | 메모 review fixes: a send or typing ends web dictation and a late result writes nothing; the phone saves the draft and the edit while the recognizer is in front; `tools/notes_web_test.py` |
 | 279 | This commit | 12-09 | Aimon | 아이몬 메뉴's process starts on a thread of its own (`web_start_thread`): after a local build our exe path names a build Windows has not seen, and its check inside `CreateProcess` (97-177 s) froze the UI thread until the guard ended her; the worker waits for the start before the one-time code, a balloon after 3 s; `input_stalled`'s deadline starts first; the guard's line keeps our functions (4 DLL calls at most) | Kim: "currently aimon stuck on this pc. find the prob and fix" |
 | 278 | This commit | 12-09 | Aimon | PC 메모's text field spreads while it has the caret (`field_lines_min` / `field_lines_max`: 4 lines, 8 in 메모장, up to 45 % of the panel; a few lines again on leaving, after the button is up, wherever: `g_field_hold`, held by the capture and the button state) and scrolls: its own wheel handling (the EDIT had none without `WS_VSCROLL`; the panel hands the wheel over the field to it) and a scrollbar shown only when the text is longer (`g_field_bar`, dark theme on a dark panel); the phone's `NoteSheet` field the same (`applyFieldSize`: 45 % of the room above the keyboard, its own scrollbar thumb) | Kim: "i cannot scroll up and down from aimon note input"; "while aimon note input is focused, spread the box" |
-| 278 | This commit | 12-09 | Aimon | 메모 review fixes: a send or typing ends web dictation and a late result writes nothing; the phone saves the draft and the edit while the recognizer is in front; `tools/notes_web_test.py` |
 | 277 | This commit | 12-08 | Aimon | Android CI: failed emulator tests and the app's crash become public annotations (`tools/ci_junit_errors.py`); `NoteSheet.failed` resets the keyboard mode |
 | 276 | 9d883b5 | 12-08 | Aimon | 메모 on the phone: an edit is kept on leaving only when its text changed, waits for the list, and leaves a gone note's text as a new note; a hardware Enter adds in 할 일 |
 | 275 | bb5f79a | 12-08 | Aimon | CI fix: `NoteSheetTest`'s listener gets `listen` / `canListen` and checks the mic, the Send key, `heard` and `resumeEditing`; `tools/android_javac.sh` compiles the emulator tests too |
@@ -6677,7 +6692,9 @@ last ten are all `worktree-agent-*` into `element-hints`.
   (2026-12-08) sends `bubbleMove(id, ref, after)`, applied to the layout as stored when it arrives; sending the whole
   layout the device had would undo a web edit made meanwhile. The device shows its own guess at once and keeps the answer.
   The phone's `putPet` still sends back its whole cached `pet`, so a value a device changes another way must go into that
-  cache first (`TailmonService.cacheBubble`).
+  cache first (`TailmonService.cacheBubble`). Several operations in a row go one at a time, and what the device shows is
+  the value the server last confirmed with its unanswered operations applied: a snapshot taken when one was made, put
+  back when it fails, also undoes the ones made after it (2026-12-09, 미나미 #30).
 - **Scopes come from the source text.** Apps Script infers OAuth scopes from every file, comments included; naming
   an unused service (the URL fetch service in a comment, 2026-12-01) made the API answer every visitor "access
   denied" until rolled back. `tools/deploy_server.sh` refuses such a name in `server/`.

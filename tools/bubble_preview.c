@@ -5,7 +5,19 @@
 // the language is Korean unless given).
 // It includes secretary.c to reach its static drawing code and links every module but main.c. The pins and use counts
 // live in the registry: it saves this PC's and puts them back at the end.
+// A button move's server call is recorded, never sent: this PC may be signed in, and the real one would move a button in
+// that account's bubble (the checks of secretary_bubble_moved, 2026-12-09).
+#define aimon_bubble_move preview_bubble_move
 #include "../secretary.c"
+
+static int g_moves_sent;
+static char g_move_sent[64];
+BOOL preview_bubble_move(const char *id, const char *ref, BOOL after, int seq)
+{
+    ++g_moves_sent;
+    snprintf(g_move_sent, sizeof(g_move_sent), "%s %s %s %d", id, after ? "after" : "before", ref, seq);
+    return TRUE;
+}
 
 HWND g_main_wnd;
 HINSTANCE g_hinst;
@@ -544,10 +556,29 @@ int main(void)
             CHECK(fabs(bshift_x[action_count - 1]) < 0.01 && fabs(bshift_y[action_count - 1]) < 0.01, "move: 아이몬 종료 stays");
             make_canvas(&speech, px(BUBBLE_W), px(bubble_height()));
             shot(folder, L"light-button-carry");
-            bmove_item = bmove_pending = -1;
-            ZeroMemory(bshift_x, sizeof(bshift_x));
-            ZeroMemory(bshift_y, sizeof(bshift_y));
+            secretary_dismiss();   // closing mid-carry lets the button go: a release during the close moves nothing
+            CHECK(bmove_item < 0 && bmove_pending < 0 && fabs(bshift_x[1]) < 0.01, "move: closing the bubble ends the carry");
             g_cfg.secretary_bubble[0] = 0;
+            // The moves waiting for the server (미나미 #30): one in flight; its answer sends the next; a failed one is left out
+            // and the bubble shows the confirmed layout with the ones still waiting; the last answer ends the wait.
+            bubble_confirmed[0] = 0;
+            g_moves_sent = 0;
+            bmove_queue[0].kind = BUBBLE_NOTE; bmove_queue[0].ref = BUBBLE_ADD_PAGE; bmove_queue[0].after = FALSE;
+            bmove_queue[1].kind = BUBBLE_FIND; bmove_queue[1].ref = BUBBLE_EDIT; bmove_queue[1].after = TRUE;
+            bmove_queued = 2;
+            bmove_seq = 40;
+            lstrcpynW(bubble_moved, L"(both moves)", 256);
+            secretary_bubble_moved(39, TRUE, L"page");
+            CHECK(bmove_queued == 2 && g_moves_sent == 0 && wcscmp(bubble_moved, L"(both moves)") == 0,
+                  "move answer: another move's answer changes nothing");
+            secretary_bubble_moved(40, FALSE, NULL);
+            bubble_layout_move(L"", BUBBLE_FIND, BUBBLE_EDIT, TRUE, out, 256);
+            CHECK(bmove_queued == 1 && g_moves_sent == 1 && strcmp(g_move_sent, "find after edit 41") == 0,
+                  "move answer: after a failure the next move goes");
+            CHECK(wcscmp(bubble_moved, out) == 0, "move answer: the bubble shows the confirmed layout with the waiting move");
+            secretary_bubble_moved(41, TRUE, L"");
+            CHECK(bmove_queued == 0 && g_moves_sent == 1 && !bubble_moved[0] && !bubble_confirmed[0],
+                  "move answer: the last answer ends the wait (the account's layout, the same as here: nothing written)");
             printf("bubble button move: %d checks, %d failed\n", g_checks, g_fail);
         }
         opened = FALSE;

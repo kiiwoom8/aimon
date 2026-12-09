@@ -230,7 +230,8 @@ meanwhile on the web page or another device stays; hidden buttons, the PC letter
 ids are buttons of `BUBBLE_ITEMS_` other than `quick` (아이몬 메뉴 and 아이몬 종료 are not in the layout and never move),
 else `invalid_argument`. Answers `{bubble}`, the layout now; a change bumps the account's seq, so every device gets the
 `pet` document as for any write. The PC (`aimon_bubble_move`) and the phone (`TailmonService.bubbleMove`) show the move at
-once and keep the answer; a failure goes back to the stored order.
+once and keep the answer, one move at a time in the order they were made; meanwhile they show the layout the server last
+confirmed with the moves not answered yet applied, so a failed move leaves out exactly that one (2026-12-09).
 
 `dismiss` (state, shownMs; 2026-12-08, the bubble's **소환 해제**; Kim: "add option for desummoning aimon. when desummon,
 summoning icon appears just like when aimon move to another device") = the holder sends her away: its exp is credited and
