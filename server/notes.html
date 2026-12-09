@@ -409,6 +409,7 @@ $('noteForm').addEventListener('submit', function (e) {
   e.preventDefault();
   var sent = $('noteText').value, sentDue = $('noteDue').value, text = sent.trim();
   if (!text || nt.adding) return;
+  if (ntRec) try { ntRec.abort(); } catch (x) {}   // dictation ends with the send: a late result would write it back
   var due = ntMs($('noteDue').value), key = 'add:' + text + ':' + due;
   nt.adding = true; ntDraw();
   call('noteAdd', [ntReq(key), text, due], function (v) {
@@ -423,6 +424,7 @@ $('memoForm').addEventListener('submit', function (e) {
   e.preventDefault();
   var sent = $('memoText').value, text = sent.trim();
   if (!text || nt.adding) return;
+  if (ntRec) try { ntRec.abort(); } catch (x) {}
   var key = 'addm:' + text;
   nt.adding = true; ntDraw();
   call('noteAdd', [ntReq(key), text, 0, '', 1], function (v) {
@@ -458,10 +460,12 @@ function ntListen(b) {
   rec.interimResults = true;
   rec.continuous = false;
   var base = field.value, sep = base && !/\s$/.test(base) ? ' ' : '', max = field.maxLength > 0 ? field.maxLength : 10000;
+  var shown = base;   // what dictation wrote last: a field that differs was typed in or sent, and is the user's (미나미 #27)
   rec.onresult = function (ev) {
+    if (field.value !== shown) { try { rec.abort(); } catch (x) {} return; }
     var s = '';
     for (var i = 0; i < ev.results.length; i++) s += ev.results[i][0].transcript;
-    field.value = (base + sep + s.trim()).slice(0, max);
+    field.value = shown = (base + sep + s.trim()).slice(0, max);
   };
   rec.onerror = function (ev) {
     if (ev.error === 'not-allowed' || ev.error === 'audio-capture') say(t('마이크를 쓸 수 없어요. 브라우저의 마이크 권한을 확인해 주세요.'));

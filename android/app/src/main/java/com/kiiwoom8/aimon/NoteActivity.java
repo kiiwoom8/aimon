@@ -92,15 +92,15 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
     /* leaving it (home, another app, the screen off) ends it: the deletion waiting for its undo goes, the text is kept */
     @Override protected void onStop() {
         super.onStop();
+        if (sheet == null || isChangingConfigurations() || ended) return;
+        // kept on every stop, the recognizer's too: Android may end the process while it is in front (미나미 #27)
+        keepDraft(sheet.draftNow());
+        String id = sheet.editingId();   // a change in progress is kept too, and comes back next time
+        Account.cache(this).edit().putString(EDIT, id == null ? "" : id + "\n" + sheet.editingText()).apply();
         if (listening) return;   // the recognizer covers it; its answer comes back here (onActivityResult)
-        if (sheet != null && !isChangingConfigurations() && !ended) {
-            sheet.flushDelete();
-            keepDraft(sheet.draftNow());
-            String id = sheet.editingId();   // a change in progress is kept too, and comes back next time
-            Account.cache(this).edit().putString(EDIT, id == null ? "" : id + "\n" + sheet.editingText()).apply();
-            ended = true;
-            finish();
-        }
+        sheet.flushDelete();
+        ended = true;
+        finish();
     }
 
     @Override protected void onDestroy() {
@@ -197,6 +197,7 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
         super.onActivityResult(request, result, data);
         if (request != VOICE) return;
         listening = false;
+        Account.cache(this).edit().remove(EDIT).apply();   // the open sheet holds the edit again: none to bring back later
         if (result != RESULT_OK || data == null || sheet == null) return;
         ArrayList<String> heard = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
         if (heard != null && !heard.isEmpty()) sheet.heard(heard.get(0));

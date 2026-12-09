@@ -1,0 +1,166 @@
+"""The web page's 메모 composer (server/notes.html) in a real browser: the built page served locally, the server call and the
+browser's speech recognition faked, so it runs offline.
+
+Checks: a sent note's field is cleared only if it still holds what was sent (text typed meanwhile stays), Ctrl+Enter adds a
+메모장 note and Enter alone does not, the mic shows only with speech recognition and not in the phone app, what it hears
+follows the text, a send or the user's own typing ends dictation and a late result writes nothing (미나미 #27).
+    python tools/build_web.py && python -X utf8 tools/notes_web_test.py [build/web]
+"""
+import functools
+import http.server
+import sys
+import threading
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+WEB = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent / 'build' / 'web')
+
+FAKE_SR = """
+window.__recs = [];
+window.webkitSpeechRecognition = function () { this.started = false; this.aborted = false; window.__recs.push(this); };
+webkitSpeechRecognition.prototype.start = function () { this.started = true; };
+webkitSpeechRecognition.prototype.stop = function () { if (this.onend) this.onend(); };
+webkitSpeechRecognition.prototype.abort = function () { this.aborted = true; if (this.onend) this.onend(); };
+window.SpeechRecognition = window.webkitSpeechRecognition;
+"""
+NO_SR = "window.SpeechRecognition = undefined; window.webkitSpeechRecognition = undefined;"
+STUB = """
+window.__calls = [];
+window.call = function (fn, args, done) { window.__calls.push({ fn: fn, args: args, done: done }); };
+window.ntRender = function () {}; window.ntFreshly = function () {}; window.ntShowAdded = function () {}; window.ntDraw = function () {};
+"""
+MIC = "document.querySelector('.nt-mic[data-mic=noteText]')"
+REC = "__recs[__recs.length - 1]"
+
+fails, passed = [], [0]
+
+
+def check(ok, what):
+    if ok:
+        passed[0] += 1
+    else:
+        print('FAIL ' + what)
+        fails.append(what)
+
+
+def value(pg, field):
+    return pg.evaluate("document.getElementById('%s').value" % field)
+
+
+def submit(pg, form):
+    pg.evaluate("document.getElementById('%s').dispatchEvent(new Event('submit', {cancelable: true}))" % form)
+
+
+def heard(pg, *parts):
+    results = ', '.join("[{ transcript: %r }]" % p for p in parts)
+    pg.evaluate("%s.onresult({ results: [%s] })" % (REC, results))
+
+
+def open_page(browser, init, width=900):
+    ctx = browser.new_context(viewport={'width': width, 'height': 900})
+    ctx.add_init_script(init)
+    pg = ctx.new_page()
+    pg.goto(URL)
+    pg.wait_for_function("typeof nt === 'object' && typeof ntListen === 'function'")
+    pg.evaluate(STUB)
+    return ctx, pg
+
+
+def composer(pg):
+    # 할 일: sent, then the next one typed before the answer: it stays
+    pg.evaluate("document.getElementById('noteText').value = 'first'; document.getElementById('noteDue').value = ''")
+    submit(pg, 'noteForm')
+    check(pg.evaluate("__calls.length === 1 && __calls[0].fn === 'noteAdd'"), 'todo: noteAdd sent')
+    pg.evaluate("document.getElementById('noteText').value = 'second, typed meanwhile'")
+    pg.evaluate("__calls[0].done({ id: 'a' })")
+    check(value(pg, 'noteText') == 'second, typed meanwhile', 'todo: text typed meanwhile stays')
+    pg.evaluate("nt.adding = false; __calls = []; document.getElementById('noteText').value = 'third'")
+    submit(pg, 'noteForm')
+    pg.evaluate("__calls[0].done({ id: 'b' })")
+    check(value(pg, 'noteText') == '', 'todo: the sent text is cleared')
+    # 메모장: Enter is a line break, Ctrl+Enter adds; text typed meanwhile stays
+    pg.evaluate("nt.adding = false; __calls = []; document.getElementById('memoForm').hidden = false;"
+                "document.getElementById('memoText').value = 'memo one'")
+    key = ("document.getElementById('memoText').dispatchEvent(new KeyboardEvent('keydown',"
+           " {key: 'Enter', ctrlKey: %s, bubbles: true, cancelable: true}))")
+    pg.evaluate(key % 'false')
+    check(pg.evaluate("__calls.length") == 0, 'memo: Enter alone does not add')
+    pg.evaluate(key % 'true')
+    check(pg.evaluate("__calls.length === 1 && __calls[0].args[1].indexOf('memo one') === 0"), 'memo: Ctrl+Enter adds')
+    pg.evaluate("document.getElementById('memoText').value = 'memo two'")
+    pg.evaluate("__calls[0].done({ id: 'c' })")
+    check(value(pg, 'memoText') == 'memo two', 'memo: text typed meanwhile stays')
+    pg.evaluate("nt.adding = false; __calls = []")
+
+
+def dictation(pg):
+    pg.evaluate("document.getElementById('noteText').value = 'buy'")
+    pg.evaluate(MIC + ".click()")
+    check(pg.evaluate("__recs.length === 1 && __recs[0].started"), 'mic: recognition started')
+    check(pg.evaluate(MIC + ".classList.contains('on')"), 'mic: the button shows it listens')
+    heard(pg, 'milk ', 'and eggs')
+    check(value(pg, 'noteText') == 'buy milk and eggs', 'mic: what it heard follows the text: %r' % value(pg, 'noteText'))
+    pg.evaluate(MIC + ".click()")
+    check(not pg.evaluate(MIC + ".classList.contains('on')"), 'mic: a second press stops')
+
+    # sent while it listens: dictation ends, and a late result does not write the sent text back
+    pg.evaluate("document.getElementById('noteText').value = 'call'")
+    pg.evaluate(MIC + ".click()")
+    heard(pg, 'mom')
+    submit(pg, 'noteForm')
+    check(pg.evaluate(REC + ".aborted"), 'mic: a send ends dictation')
+    check(pg.evaluate("__calls.length === 1 && __calls[0].args[1] === 'call mom'"), 'mic: the send carries what was heard')
+    pg.evaluate("__calls[0].done({ id: 'd' })")
+    heard(pg, 'mom tonight')
+    check(value(pg, 'noteText') == '', 'mic: a late result writes nothing after the send: %r' % value(pg, 'noteText'))
+    pg.evaluate("nt.adding = false; __calls = []")
+
+    # typed in while it listens: the field is the user's, dictation ends
+    pg.evaluate("document.getElementById('noteText').value = 'pay'")
+    pg.evaluate(MIC + ".click()")
+    heard(pg, 'rent')
+    pg.evaluate("document.getElementById('noteText').value = 'pay rent by friday'")
+    heard(pg, 'rent today')
+    check(value(pg, 'noteText') == 'pay rent by friday', 'mic: what was typed stays: %r' % value(pg, 'noteText'))
+    check(pg.evaluate(REC + ".aborted"), 'mic: typing ends dictation')
+
+    # a service the browser refuses takes the button away
+    pg.evaluate(MIC + ".click(); var r = %s; r.onerror({ error: 'service-not-allowed' }); r.onend()" % REC)
+    check(pg.evaluate(MIC + ".hidden"), 'mic: a refused service takes the button away')
+
+
+def main():
+    global URL
+    if not (WEB / 'index.html').exists():
+        sys.exit('no %s: run python tools/build_web.py first' % (WEB / 'index.html'))
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(WEB)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    URL = 'http://127.0.0.1:%d/index.html' % srv.server_address[1]
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            ctx, pg = open_page(browser, FAKE_SR)
+            check(not pg.evaluate(MIC + ".hidden"), 'mic shown with speech recognition')
+            composer(pg)
+            dictation(pg)
+            ctx.close()
+            ctx, pg = open_page(browser, NO_SR)
+            check(pg.evaluate(MIC + ".hidden"), 'mic hidden without speech recognition')
+            ctx.close()
+            ctx, pg = open_page(browser, FAKE_SR + "window.AimonApp = { state: function () { return '{}'; } };", 390)
+            check(pg.evaluate(MIC + ".hidden"), 'phone app: no mic on the page (its sheet has its own)')
+            ctx.close()
+            browser.close()
+    finally:
+        srv.shutdown()
+    if fails:
+        sys.exit('notes web test: %d failed, %d passed' % (len(fails), passed[0]))
+    print('notes web test: %d checks passed' % passed[0])
+
+
+if __name__ == '__main__':
+    main()

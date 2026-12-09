@@ -5334,6 +5334,14 @@ failed too and showed no annotation: the JUnit XML printed before it ends mid-li
 and the workflow runs when the script changes. The next run (`535df58`, the same Android code as `f7a3b00`) passed every
 emulator test: the two failures were not the code's, and what failed them is unknown.
 
+미나미's review (board #27) found two more, both low. (1) Web: dictation wrote `base + transcript` into the field on every
+result, so a note added while it listened came back with the late final result (inviting a second add), and text typed
+while it listened was replaced. A send now aborts it, and a result finds the field as dictation last wrote it (`shown`)
+or ends dictation and writes nothing. (2) Phone: `onStop` returned at once while the recognizer was in front, so the
+draft and the edit were saved only in memory; it saves them on every stop now and skips only the finish, and the
+recognizer's answer drops the saved edit. The throwaway browser check became `tools/notes_web_test.py` (19 checks; the
+four new ones fail on the page before the fix).
+
 ### 아이몬 메뉴 no longer freezes her after a local build (2026-12-09)
 
 Kim: "currently aimon stuck on this pc. find the prob and fix".
@@ -5682,6 +5690,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 270 | `ff86c4f` | 12-08 | Aimon | 메모 stays open on a click elsewhere: the PC's panel is no flyout (open and above ordinary windows until Esc, × or a second 메모; the focus comes back where it was), the phone's sheet ignores a tap beside it; 할 일 takes 1,000 characters as 메모장 does (server `NOTES_.TEXT`, PC `NT_TEXT`, phone `LIMIT_TODO`, web `maxlength`; the view's `text`); `notes_preview` links again | Kim: "don't let the ui disappears when i click outside of the note ui. also, remove 200 char limit of note taking" |
 | 279 | This commit | 12-09 | Aimon | 아이몬 메뉴's process starts on a thread of its own (`web_start_thread`): after a local build our exe path names a build Windows has not seen, and its check inside `CreateProcess` (97-177 s) froze the UI thread until the guard ended her; the worker waits for the start before the one-time code, a balloon after 3 s; `input_stalled`'s deadline starts first; the guard's line keeps our functions (4 DLL calls at most) | Kim: "currently aimon stuck on this pc. find the prob and fix" |
 | 278 | This commit | 12-09 | Aimon | PC 메모's text field spreads while it has the caret (`field_lines_min` / `field_lines_max`: 4 lines, 8 in 메모장, up to 45 % of the panel; a few lines again on leaving, after the button is up, wherever: `g_field_hold`, held by the capture and the button state) and scrolls: its own wheel handling (the EDIT had none without `WS_VSCROLL`; the panel hands the wheel over the field to it) and a scrollbar shown only when the text is longer (`g_field_bar`, dark theme on a dark panel); the phone's `NoteSheet` field the same (`applyFieldSize`: 45 % of the room above the keyboard, its own scrollbar thumb) | Kim: "i cannot scroll up and down from aimon note input"; "while aimon note input is focused, spread the box" |
+| 278 | This commit | 12-09 | Aimon | 메모 review fixes: a send or typing ends web dictation and a late result writes nothing; the phone saves the draft and the edit while the recognizer is in front; `tools/notes_web_test.py` |
 | 277 | This commit | 12-08 | Aimon | Android CI: failed emulator tests and the app's crash become public annotations (`tools/ci_junit_errors.py`); `NoteSheet.failed` resets the keyboard mode |
 | 276 | 9d883b5 | 12-08 | Aimon | 메모 on the phone: an edit is kept on leaving only when its text changed, waits for the list, and leaves a gone note's text as a new note; a hardware Enter adds in 할 일 |
 | 275 | bb5f79a | 12-08 | Aimon | CI fix: `NoteSheetTest`'s listener gets `listen` / `canListen` and checks the mic, the Send key, `heard` and `resumeEditing`; `tools/android_javac.sh` compiles the emulator tests too |

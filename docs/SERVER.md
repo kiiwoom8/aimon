@@ -796,7 +796,8 @@ ticked. Code: `server/Notes.js`.
   limit the composer says `n/50개 썼어요.`, and a full list disables it with what to do. A ticked to-do stays in its place for 0.9 s. Tick, delete,
   맨 위로 and a move to the other list show 되돌리기 (6 s, Ctrl+Z); a delete is sent when that time is over, at once when another delete comes, or
   when the page is hidden, so an undone delete never reached the server.
-- Tests: `tools/notes_test.mjs`.
+- Tests: `tools/notes_test.mjs` (the server); `tools/notes_web_test.py` (the page's composer in Chromium, offline, after
+  `tools/build_web.py`: sending, Ctrl+Enter, the mic; not in CI, which has no browser: run it after a composer change).
 
 ### 아이몬 플러스 (entitlement plumbing, payments off)
 
