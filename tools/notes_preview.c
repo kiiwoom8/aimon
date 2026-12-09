@@ -560,9 +560,14 @@ static void keys_check(void)
     field_key(VK_TAB, FALSE);
     focus_row(g_nrow - 1, TRUE);
     panel_press(VK_TAB, FALSE);
-    expect("Tab at the last note: the field", g_zone == Z_NONE && GetFocus() == g_ed_text);
+    expect("Tab at the last note: the time chips", g_zone == Z_CHIPS);
+    panel_press(VK_TAB, FALSE);
+    expect("Tab in the chips: the field", g_zone == Z_NONE && GetFocus() == g_ed_text);
     field_key(VK_TAB, TRUE);
-    expect("Shift+Tab from the field: the time chips", g_zone == Z_CHIPS);
+    expect("Shift+Tab from the field: the last note", g_zone == Z_LIST && g_frow == g_nrow - 1);
+    focus_chips(0);
+    panel_press(VK_TAB, TRUE);
+    expect("Shift+Tab in the chips: the last note", g_zone == Z_LIST && g_frow == g_nrow - 1);
     focus_field();
     // Enter edits the note in focus; Esc leaves the edit, Esc again the list
     field_key(VK_TAB, FALSE);

@@ -551,6 +551,40 @@ $('memoText').addEventListener('keydown', function (e) {
   if (f.requestSubmit) f.requestSubmit(); else f.dispatchEvent(new Event('submit', { cancelable: true }));
 });
 
+/* Tab / Shift+Tab as in the PC's panel (Kim 2026-12-10): from the field Tab selects the first note and Shift+Tab the last; past the
+   list's last control Tab goes on to the composer's own controls (time, mic, 추가), and Shift+Tab before its first goes back to
+   the field, so nothing is out of the keyboard's reach. Not while an IME composes. */
+function ntRowFocusables(row) {
+  return Array.prototype.filter.call(row.querySelectorAll('button, input, textarea, a[href], [tabindex="0"]'),
+    function (el) { return !el.disabled && !el.hidden && el.tabIndex >= 0 && el.offsetParent !== null; });
+}
+function ntComposerText() { return nt.tab === 'memo' ? $('memoText') : $('noteText'); }
+['noteText', 'memoText'].forEach(function (id) {
+  $(id).addEventListener('keydown', function (e) {
+    if (e.key !== 'Tab' || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.altKey || e.metaKey) return;
+    var rows = $('noteList').querySelectorAll('.nt-row');
+    if (!rows.length) return;
+    var row = rows[e.shiftKey ? rows.length - 1 : 0], el = ntRowFocusables(row)[0];
+    if (!el) return;
+    e.preventDefault();
+    el.focus();
+  });
+});
+$('noteList').addEventListener('keydown', function (e) {
+  if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey) return;
+  var all = ntRowFocusables($('noteList'));
+  if (!all.length) return;
+  if (!e.shiftKey && e.target === all[all.length - 1]) {
+    var form = nt.tab === 'memo' ? $('memoForm') : $('noteForm'), text = ntComposerText();
+    var next = Array.prototype.filter.call(form.querySelectorAll('input, textarea, button'),
+      function (el) { return el !== text && !el.disabled && !el.hidden && el.offsetParent !== null; })[0];
+    if (next) { e.preventDefault(); next.focus(); }
+  } else if (e.shiftKey && e.target === all[0]) {
+    e.preventDefault();
+    ntComposerText().focus();
+  }
+});
+
 /* what is typed and not sent is kept in this browser (500 ms after the last key, and when the page is hidden or closed) and comes
    back in the field: a closed tab, a reload or a crash does not lose it (Kim 2026-12-10: "auto save typing contents"). A sent
    note clears it (ntAdded's clear), an empty field leaves none. */

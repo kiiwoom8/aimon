@@ -179,6 +179,38 @@ def typed(pg, field, text):
     pg.evaluate("(function () { var f = document.getElementById('%s'); f.value = %r; f.dispatchEvent(new Event('input', {bubbles: true})); })()" % (field, text))
 
 
+def tabs(pg):
+    # Tab from the field: the first note; Shift+Tab: the last; past the list's ends the composer's own controls
+    pg.evaluate("""(() => {
+      __calls.length = 0;
+      ntTab('todo');
+      ntRender({ seq: 9, max: 50, items: [
+        { id: 'a', text: 'first', due: 0, done: 0 }, { id: 'b', text: 'second', due: 0, done: 0 }, { id: 'c', text: 'third', due: 0, done: 0 }] });
+    })()""")
+    # the signed-in page is shown, so the controls can take the focus
+    pg.evaluate("""(() => { ['gate', 'boot'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = true; });
+      ['app', 'home'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = false; }); })()""")
+    owner = "(document.activeElement.closest('.nt-row') || {dataset: {}}).dataset.id"
+    pg.focus('#noteText')
+    pg.keyboard.press('Tab')
+    check(pg.evaluate(owner) == 'a', 'tab: from the field the first note: %r' % pg.evaluate(owner))
+    pg.focus('#noteText')
+    pg.keyboard.press('Shift+Tab')
+    check(pg.evaluate(owner) == 'c', 'tab: Shift+Tab from the field the last note: %r' % pg.evaluate(owner))
+    last = "(() => { const f = Array.from(document.querySelectorAll('#noteList .nt-row button')).filter(b => b.offsetParent); return f[f.length - 1]; })()"
+    pg.evaluate("%s.focus()" % last)
+    pg.keyboard.press('Tab')
+    check(pg.evaluate("document.activeElement.id") == 'noteDue', 'tab: past the last note the time field: %r' % pg.evaluate("document.activeElement.id"))
+    first = "(() => Array.from(document.querySelectorAll('#noteList .nt-row button')).filter(b => b.offsetParent)[0])()"
+    pg.evaluate("%s.focus()" % first)
+    pg.keyboard.press('Shift+Tab')
+    check(pg.evaluate("document.activeElement.id") == 'noteText', 'tab: before the first note the field')
+    # an IME composition keeps its Tab (keyCode 229): the page does not move the focus
+    pg.focus('#noteText')
+    check(pg.evaluate("""(() => { const e = new KeyboardEvent('keydown', { key: 'Tab', keyCode: 229, isComposing: true, bubbles: true, cancelable: true });
+      document.getElementById('noteText').dispatchEvent(e); return e.defaultPrevented; })()""") is False, 'tab: a composition is left alone')
+
+
 def drafts(browser):
     # what is typed and not sent is kept 500 ms after the last key, comes back in a reloaded page, and a sent note clears it
     ctx, pg = open_page(browser, NO_SR)
@@ -229,6 +261,7 @@ def main():
             dictation(pg)
             ctx.close()
             ctx, pg = open_page(browser, NO_SR, stub=CALLS_ONLY)   # the list drawn for real
+            tabs(pg)
             calendar(pg)
             ctx.close()
             drafts(browser)

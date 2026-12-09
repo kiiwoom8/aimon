@@ -3442,8 +3442,9 @@ static BOOL panel_key(WPARAM vk)
         case VK_RETURN: if (g_frow < g_nrow) { g_zone = Z_NONE; start_edit(g_frow); } return TRUE;
         case VK_SPACE: g_eat_char = TRUE; do_toggle(g_frow); return TRUE;
         case VK_DELETE: if (g_frow < g_nrow && g_row[g_frow].id[0]) { do_delete(g_row[g_frow].id); focus_row(g_frow, TRUE); } return TRUE;
-        case VK_TAB:   // the next note, the previous with Shift; past either end the field
+        case VK_TAB:   // the next note, the previous with Shift; before the first the field, after the last the time chips
             if (shift ? g_frow > 0 : g_frow + 1 < g_nrow) focus_row(g_frow + (shift ? -1 : 1), TRUE);
+            else if (!shift && L.nchips > 0) focus_chips(selected_chip_index());
             else focus_field();
             return TRUE;
         default: return FALSE;
@@ -3454,7 +3455,8 @@ static BOOL panel_key(WPARAM vk)
         case VK_LEFT: focus_chips(g_fchip - 1); return TRUE;
         case VK_RIGHT: focus_chips(g_fchip + 1); return TRUE;
         case VK_RETURN: case VK_SPACE: g_eat_char = vk == VK_SPACE; select_chip(g_fchip); if (!g_time_open) { g_zone = Z_CHIPS; relayout(); } return TRUE;
-        case VK_TAB: case VK_UP: case VK_DOWN: focus_field(); return TRUE;
+        case VK_TAB: if (shift && g_nrow > 0) focus_row(g_nrow - 1, TRUE); else focus_field(); return TRUE;   // Shift+Tab back to the last note
+        case VK_UP: case VK_DOWN: focus_field(); return TRUE;
         default: return FALSE;
         }
     }
@@ -3503,9 +3505,9 @@ static LRESULT CALLBACK edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             if (wp == VK_ESCAPE) { g_eat_char = TRUE; escape(); return 0; }
             if (wp == VK_TAB && ctrl) { g_eat_char = TRUE; tab_switch(!g_tab); return 0; }
             if (ctrl && (wp == VK_PRIOR || wp == VK_NEXT)) { tab_switch(wp == VK_NEXT ? 1 : 0); return 0; }
-            // Tab: into the list (the first note); Shift+Tab: the time chips. Not while an IME composes: Windows hands that Tab
-            // to the IME as VK_PROCESSKEY, never as VK_TAB.
-            if (wp == VK_TAB) { g_eat_char = TRUE; if (!shift && g_nrow > 0) focus_row(0, TRUE); else focus_tools(); return 0; }
+            // Tab: into the list, the first note; Shift+Tab the last. Not while an IME composes: Windows hands that Tab to the
+            // IME as VK_PROCESSKEY, never as VK_TAB. The time chips come after the last note (Tab in the list).
+            if (wp == VK_TAB) { g_eat_char = TRUE; if (g_nrow > 0) focus_row(shift ? g_nrow - 1 : 0, TRUE); else focus_tools(); return 0; }
             if (wp == VK_UP && !shift && !ctrl && SendMessageW(wnd, EM_LINEFROMCHAR, (WPARAM)-1, 0) == 0 && g_nrow) {
                 focus_row(g_nrow - 1, TRUE);
                 return 0;
