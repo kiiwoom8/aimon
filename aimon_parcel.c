@@ -54,6 +54,8 @@
 #define PC_CARD_WAIT_MS 30000                   // a received-file card waits this long for the card slot, then a balloon
 #define PC_HANDLES      24
 #define PC_LINGER_MS    8000                    // a batch is sent: the bag waits this long for the presence answer that counts it
+#define PC_READY_MAX_MS (60UL * 60 * 1000)      // stop retrying parcelReady after 60 minutes (the server drops the upload then)
+#define PC_GONE_MAX     12                      // the server keeps 12 parcels
 
 // ---------------------------------------------------------------------------
 // Messages between the workers and the UI thread (flat: free() releases them)
@@ -531,16 +533,23 @@ static DWORD WINAPI send_worker(LPVOID param)
         }
         if (j->bag) {
             char arg[64];
-            DWORD wait = 3000, slept;
+            DWORD started = GetTickCount(), wait = 3000, slept;
             snprintf(arg, sizeof(arg), "\"%s\",false", id);
-            // the file is on the VM: until the server knows, it would be dropped in an hour, so this is asked until it answers
-            while (!(v = tailmon_call("parcelReady", arg, 1, why, sizeof(why))) && !stopping() && !g_unbag &&
-                   !strstr(why, "not_found") && !strstr(why, "invalid_argument")) {
+            // the file is on the VM: until the server knows, it would be dropped in an hour, so retry up to then (unless signed out or dropped)
+            for (;;) {
+                v = tailmon_call("parcelReady", arg, 1, why, sizeof(why));
+                if (v || stopping() || g_unbag || strstr(why, "not_found") || strstr(why, "invalid_argument") ||
+                    strstr(why, "auth:") || strstr(why, "no key") || (DWORD)(GetTickCount() - started) >= PC_READY_MAX_MS)
+                    break;
                 for (slept = 0; slept < wait && !stopping() && !g_unbag; slept += 250) Sleep(250);
                 wait = wait < 60000 ? wait * 2 : 60000;
             }
-            if (!v) {   // refused: the bag was emptied, here or on another device
-                if (!g_unbag) { failed = TRUE; if (!stopping()) fail(T_PC_UP_FAIL, sentence(why)); }
+            if (!v) {   // refused, timed out, or signed out (or the bag was emptied)
+                if (!g_unbag) {
+                    const char *s = sentence(why);
+                    failed = TRUE;
+                    if (!stopping()) fail(s ? 0 : T_PC_UP_FAIL, s);
+                }
                 break;
             }
             free(v);
@@ -1092,7 +1101,21 @@ static void worker_note(int tid, int n)
 }
 
 // One look at the inbox (fresh: the first of this run; *asked: the server answered; *told: the owner heard of a failure). TRUE when everything in it was taken (or nothing was there).
-static char g_gone[24];   // worker: the parcel the VM said it has not; said twice, it is dropped
+static struct { char ids[PC_GONE_MAX][24]; int n; } g_gone;   // worker: parcels the VM said it has not; said twice, each is dropped
+
+static BOOL gone_has(const char *id)
+{
+    int i;
+    for (i = 0; i < g_gone.n && i < PC_GONE_MAX; ++i) if (strcmp(g_gone.ids[i], id) == 0) return TRUE;
+    return FALSE;
+}
+
+static void gone_add(const char *id)
+{
+    if (gone_has(id)) return;
+    snprintf(g_gone.ids[g_gone.n % PC_GONE_MAX], sizeof(g_gone.ids[0]), "%.23s", id);
+    ++g_gone.n;
+}
 
 static BOOL inbox_pass(Seen *seen, BOOL fresh, BOOL *asked, BOOL *told)
 {
@@ -1150,7 +1173,7 @@ static BOOL inbox_pass(Seen *seen, BOOL fresh, BOOL *asked, BOOL *told)
                 if (!saved) DeleteFileW(part);
             }
             if (!saved && gone) {   // not on the VM any more: out of the list, or the bag would never come off
-                if (strncmp(g_gone, id, sizeof(g_gone) - 1) != 0) { snprintf(g_gone, sizeof(g_gone), "%.23s", id); all = FALSE; }
+                if (!gone_has(id)) { gone_add(id); all = FALSE; }
                 else if (parcel_got(arg) < 0) all = FALSE;
                 else if (bag) worker_note(T_PC_GONE, 0);
                 p = ws(e);
@@ -1418,6 +1441,7 @@ void parcel_start(void)
     g_card.on = FALSE;
     g_arr_n = 0;
     ZeroMemory(g_arr, sizeof(g_arr));
+    ZeroMemory(&g_gone, sizeof(g_gone));
     g_inbox_wake = 0;
     g_inbox_ev = CreateEventW(NULL, FALSE, FALSE, NULL);
     g_inited = TRUE;

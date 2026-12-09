@@ -67,6 +67,16 @@ final class Parcels {
     /** only content addresses are read: a file: address could be this app's own private files */
     static boolean readable(Uri u) { return u != null && "content".equals(u.getScheme()); }
 
+    /** the display name of a content address (for the share confirmation dialog, without reading bytes or calling the server) */
+    static String displayName(Context c, Uri u) {
+        String name = null;
+        try (Cursor q = c.getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (q != null && q.moveToFirst() && !q.isNull(0)) name = q.getString(0);
+        } catch (RuntimeException ignored) { /* fall back to the address segment */ }
+        if (name == null || name.trim().isEmpty()) name = u.getLastPathSegment();
+        return safeName(name);
+    }
+
     /* ------------------------------------------------------------ the files to send */
 
     /** name, size and type of every file; refuses an empty file and one over 50 MB, before anything is asked of the server */

@@ -2014,13 +2014,16 @@ public class TailmonService extends Service {
                     try { Account.request(this, id, "parcelCancel", new JSONArray().put(pid), 15000); } catch (Exception ignored) { /* it expires */ }
                     throw e;
                 }
-                // the file is on the VM: until the server knows, it would be dropped in an hour, so this is asked until it answers
+                // the file is on the VM: until the server knows, it would be dropped in an hour, so retry up to then (unless signed out or refused)
+                final long readyUntil = SystemClock.elapsedRealtime() + 60 * 60_000L;
                 for (long wait = 3000; ; wait = Math.min(wait * 2, 60000)) {
                     try {
                         delivery = parcelReady(id, pid, !bag && i == items.size() - 1);
                         break;
                     } catch (Exception e) {
-                        if (!bag || destroyed || unbagged || Parcels.refused(e)) throw e;
+                        String msg = String.valueOf(e.getMessage());
+                        boolean noAuth = msg.startsWith("auth:") || msg.startsWith("login:") || !Account.signedIn(this);
+                        if (!bag || destroyed || unbagged || Parcels.refused(e) || noAuth || SystemClock.elapsedRealtime() >= readyUntil) throw e;
                         for (long slept = 0; slept < wait && !destroyed && !unbagged; slept += 500) Thread.sleep(500);
                     }
                 }

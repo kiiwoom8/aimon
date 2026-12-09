@@ -23,10 +23,14 @@ import java.util.ArrayList;
 
 /* Sending a file from this phone (docs/SERVER.md "Parcels"): Android's share sheet (Share -> 아이몬으로 보내기: one or
    several files) and the bubble's 파일 보내기 (the system picker; a service cannot get a result, so this activity asks).
-   It collects up to ten files, asks `whoami` whether the account has another device (none: a toast), then hands the files to
-   TailmonService, which uploads them into the pet's bag: the device she is summoned to next gets them (Kim 2026-12-10), so
-   nothing is asked here. With files in the bag already, 파일 보내기 asks first: 파일 더 담기 / 가방 비우기. The files go to the service in a ClipData with the read grant, so the service may read them after this
-   activity has finished. Only content addresses are taken (a file: address could be this app's own files). */
+   An exported share target must not act without a tap (any installed app can start it with a file: 2026-12-04 lesson),
+   so ACTION_SEND / ACTION_SEND_MULTIPLE first shows the file name(s) with [가방에 넣기] [취소] before any server call
+   (whoami) or send; the bubble's 파일 보내기 stays tap-free because the picker itself is the user's tap. Once confirmed
+   (or picked), it asks `whoami` whether the account has another device (none: a toast), then hands the files to
+   TailmonService, which uploads them into the pet's bag: the device she is summoned to next gets them (Kim 2026-12-10).
+   With files in the bag already, 파일 보내기 asks first: 파일 더 담기 / 가방 비우기. The files go to the service in a
+   ClipData with the read grant, so the service may read them after this activity has finished. Only content addresses
+   are taken (a file: address could be this app's own files). */
 public final class ParcelActivity extends Activity {
     private static final String PICK = "com.kiiwoom8.aimon.PARCEL_PICK";
     private static final int PICKED = 41;
@@ -57,7 +61,7 @@ public final class ParcelActivity extends Activity {
         }
         if (Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action)) {
             fromShare(in);
-            go();
+            confirmShare();
             return;
         }
         finish();
@@ -100,6 +104,28 @@ public final class ParcelActivity extends Activity {
         }
         ClipData clip = in.getClipData();
         for (int i = 0; uris.isEmpty() && clip != null && i < clip.getItemCount(); i++) add(clip.getItemAt(i).getUri());
+    }
+
+    /** an exported share target never sends or calls the server without a tap: show the file name(s) first */
+    private void confirmShare() {
+        if (uris.isEmpty()) {
+            Toast.makeText(getApplicationContext(), Tx.t("P_NONE"), Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
+        StringBuilder names = new StringBuilder();
+        for (Uri u : uris) {
+            if (names.length() > 0) names.append('\n');
+            names.append(Parcels.displayName(this, u));
+        }
+        dialog = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                .setTitle(Tx.t("B_PARCEL"))
+                .setMessage(names.toString())
+                .setPositiveButton(Tx.t("P_BAG"), (d, which) -> go())
+                .setNegativeButton(Tx.t("P_CANCEL"), (d, which) -> finish())
+                .setOnCancelListener(d -> finish())
+                .create();
+        dialog.show();
     }
 
     /** the files are known: into the bag, when the account has another device to carry them to */
