@@ -2,7 +2,8 @@
 
 The "Aimon" tab of z: a development console for the Aimon cyber-pet. One self-contained file, `studio.html`
 (no build step, standard library only): 도감 (every species line and form), form pages (clips, hubs, sources, plan,
-brief, history), 분석 and 새 아이몬. Orders start a Claude Code session through z's AI tab (`ai/orders`).
+brief, history), 분석 and 새 아이몬. Orders start a Claude Code session through z's AI tab (`ai/orders`). The line beside the PC names the model the
+order runs on: that PC's Claude Code default (snapshot `models.def`), else "PC 기본 모델".
 
 ## 분석 (`#/analyze`, `#/clip/<line>/<form>/<clip>`)
 Judges the 1x `clips/<id>.png` (the file `tools/aimon_anim_check.py` judges); the player shows `@4x`.

@@ -1514,6 +1514,14 @@ function viewClip(root, lineId, formId, clipId) {
 /* ---------- orders (작업 지시) ---------- */
 const V_PATH = "C:\\Users\\kiiwo\\v";
 const Orders = {pcs: null, now: 0, picked: null};
+/* the PC's Claude Code default as AI 본부 publishes it ("opus-5-5/high", me agents.py claude_default): what an order from here
+   runs on, for it names no model. "" while the PC does not say. */
+function modelName(def) {
+  const m = /^(?:claude-)?([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\/(\w+))?$/.exec(def || "");
+  if (!m) return def || "";
+  const ef = {low: "낮음", medium: "보통", high: "높음", xhigh: "매우 높음", max: "최대"}[m[4]] || m[4];
+  return m[1][0].toUpperCase() + m[1].slice(1) + " " + m[2] + (m[3] ? "." + m[3] : "") + (ef ? " · " + ef : "");
+}
 async function loadPCs() {
   if (!EMBEDDED) return null;
   try {
@@ -1523,7 +1531,7 @@ async function loadPCs() {
     for (const [host, pc] of Object.entries(r.pcs || {})) {
       const d = (pc.dirs || []).find(x => x.n === "v" || /(^|[\\/])v$/i.test(x.p || ""));
       const at = (r.at || {})[host] || 0;
-      list.push({host, at, online: r.now - at < 180000, dir: d ? d.p : null});
+      list.push({host, at, online: r.now - at < 180000, dir: d ? d.p : null, model: modelName((pc.models || {}).def)});
     }
     Orders.pcs = list.filter(p => p.dir).sort((a, b) => (b.online - a.online) || (b.at - a.at)); Orders.now = r.now;
     return Orders.pcs;
@@ -1538,7 +1546,7 @@ function pcPicker() {
     const l = Orders.pcs || [];
     if (!l.length) { note.textContent = "Aimon 폴더(v)가 있는 PC를 못 찾았어요"; sel.style.display = "none"; return; }
     l.forEach((p, i) => sel.append(h("option", {value: i}, `${p.host} ${p.online ? "(켜짐)" : "(꺼짐)"}`)));
-    const upd = () => { const p = l[sel.value]; note.textContent = p.online ? "" : "PC가 켜지면 시작해요"; };
+    const upd = () => { const p = l[sel.value]; note.textContent = "모델: " + (p.model || "PC 기본 모델") + (p.online ? "" : " · PC가 켜지면 시작해요"); };
     sel.onchange = upd; upd();
   };
   fill(); if (EMBEDDED && !Orders.pcs) loadPCs().then(fill);
@@ -1558,12 +1566,15 @@ async function sendOrder(text, files, title, picker) {
     if (!pc) { toast("보낼 PC를 찾지 못했어요. 글을 복사했어요"); await copyText(text); return false; }
     const W = window.__comboClaude, ai = files && files.length ? await W.use("ai") : null, ids = [];
     for (const f of files || []) { const r = await ai.filePut(f, f.name); ids.push(r.id); }
-    const db = await W.use("db"), snap = await db.doc("ai/orders").get();
-    const doc = (snap && snap.exists ? snap.data() : null) || {};
-    doc.v = 1; doc.q = doc.q || {};
     const e = {text, at: Date.now(), host: pc.host, new: 1, dir: pc.dir}; if (ids.length) e.files = ids;
-    doc.q["n:" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)] = e; doc.updated = Date.now();
-    await db.doc("ai/orders").set(W.data(doc));
+    /* compare-and-set, as AI 본부's saveOrders: another device's order saved meanwhile is kept (z refuses with "conflict") */
+    const ref = (await W.use("db")).doc("ai/orders"), key = "n:" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    for (let i = 0; ; i++) {
+      const snap = await ref.get(), base = (snap && snap.exists ? snap.data() : null) || {}, was = base.updated != null ? base.updated : null;
+      const doc = {...base, v: 1, q: {...(base.q || {}), [key]: e}, updated: Math.max(Date.now(), (was || 0) + 1)};
+      try { await ref.set(W.data(doc), W.data({ifUpdated: was})); break; }
+      catch (x) { if (!x || x.code !== "conflict" || i >= 4) throw x; }
+    }
     rec.host = pc.host; toast("AI 본부에 맡겼어요 · " + pc.host);
   }
   let l = []; try { l = JSON.parse(localStorage.getItem("aimon-studio-sent") || "[]"); } catch (e) { /* none */ }
