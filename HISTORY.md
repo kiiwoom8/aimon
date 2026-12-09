@@ -3542,7 +3542,8 @@ Kim: "1. add effect on aimon size change 2. set aimon's size change into the dev
 - **Typing** (`KeyboardWatch.java`, `TailmonBrain.typing`, `TailmonService.typingChanged` / `passThrough`): the
   service gets the keyboard from an invisible overlay column of its own (insets on Android 11+, the frame shrinking on
   every version, measured against its own tallest so it fails toward "not typing"). She shrinks to 55 % and fades
-  (200 ms), then her window takes no touches and has window alpha 0, and her frames stop; back with a bounce (360 ms).
+  (150 ms since 2026-12-09), then her window takes no touches and has window alpha 0, and her frames stop; back with a
+  bounce (300 ms).
   The bubble closes, the orb fades out and back, the recording painter skips her, and a leave while hidden ends at once.
 - Checked: `secretary.c`, `tray.c`, `zsync.c`, `config.c` with `-Wall -Wextra -Werror` (MinGW.org GCC 6.3) and a full
   link; `tools/pet_settings_test.mjs` (27 checks: `size` refused, the PC's `size` object through `status`, the 크기
@@ -5388,6 +5389,25 @@ log said "web: the window's process took 97219 ms to start". Her main window ans
 200 ms apart over those 98 s (slowest 125 ms), and the page arrived in Aimon's own window, not the Chrome fallback.
 A first run (117 s) found her UI thread in `GetMessage` during the wait. Not checked: mingw-w64 (CI), the balloon by
 eye, `input_stalled` (no stall), the new line on a real hang.
+
+### The phone hides her at once for the keyboard and full screen (2026-12-09)
+
+Kim: "In mobile aimon react to keyboard appearance or full screen (when they fade) slowly rather than immediately. Fix that".
+
+- **Where the time went.** Full screen (`Aware`): the probe window heard the bars at once, but only the 500 ms beat
+  looked, and it wanted two looks in a row: 0.5-1 s each way (the PC dropped the same scheme for 50 ms looks in "Faster
+  hiding" above; the phone kept it). Keyboard (`KeyboardWatch`): 90 ms of quiet before the fade, 260 ms before the
+  return. Then the fade itself (200 ms) and the bounce back (360 ms).
+- **Now.** `Aware` decides in the probe's own callbacks (insets on Android 11+, system UI visibility on 10): the bar
+  hidden for 100 ms (`FS_IN_MS`, so a bar that blinks while an app starts is not full screen) fades her, the bar back
+  shows her at once; the beat only adds and drops the window and catches a missed callback. `KeyboardWatch` reports
+  "typing" at once and "done" after 80 ms with the keyboard still down (`DOWN_MS`: two fields in a row keep her
+  hidden). Fade 150 ms, bounce 300 ms (`TailmonBrain.TYPE_OUT_MS` / `TYPE_IN_MS`).
+- Not the cause: the web page (`server/web.html`) has no `visualViewport` handler, `dvh` or height transition.
+
+Checked: reasoned from source only; Android has no local compiler here, CI builds it and runs `KeyboardTest` (the watch
+against the API 34 emulator's keyboard) and `PetTest` (the fade ends within its 260 ms sleep). Not checked: a real phone
+(none on adb).
 
 ## 4. Complete commit log (non-merge, oldest first)
 

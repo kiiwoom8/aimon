@@ -64,9 +64,9 @@ final class TailmonBrain {
     private int resizeH;
     private boolean resized;              // her window changed size inside tick (the service takes it: takeResized)
     /* Typing (Kim 2026-12-03: "on mobile, disable aimon with effect on typing, reappear with termination of typing.
-       make this smoothly"): while the keyboard is up she shrinks toward her feet and fades out (200 ms), and comes
-       back with a small bounce (360 ms). From wherever she was when it turned. */
-    private static final long TYPE_OUT_MS = 200, TYPE_IN_MS = 360;
+       make this smoothly"): while the keyboard is up she shrinks toward her feet and fades out (150 ms), and comes
+       back with a small bounce (300 ms). From wherever she was when it turned. */
+    private static final long TYPE_OUT_MS = 150, TYPE_IN_MS = 300;
     private static final float TYPE_SMALL = 0.55f, TYPE_BACK = 1.7f;
     private boolean typingHide;
     private long typingAt = -1_000_000L;

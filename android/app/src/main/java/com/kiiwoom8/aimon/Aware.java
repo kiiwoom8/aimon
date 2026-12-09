@@ -19,7 +19,9 @@ import org.json.JSONObject;
    - 전체 화면에서 숨기: another app is in immersive full screen (a video, a game): she fades out as for the keyboard
      (TailmonService.typingChanged) and comes back when the bars do. Detected with an invisible 1 px overlay window of
      our own: Android 11+ tells it whether the status bar is showing (WindowInsets), Android 10 passes the window's
-     system UI visibility (SYSTEM_UI_FLAG_FULLSCREEN). Looked at twice a second, two looks in a row.
+     system UI visibility (SYSTEM_UI_FLAG_FULLSCREEN). Acted on when the window hears it (Kim 2026-12-09: she reacted
+     "slowly rather than immediately"; it was looked at twice a second, two looks in a row, 0.5-1 s): bars gone for
+     FS_IN_MS hides her, bars back shows her at once. The beat only adds and drops the window.
    - 주변에 반응: music playing (AudioManager.isMusicActive, every 2 s) makes her happy more often (the core's ambient
      mask, tailmon_core.h TM_AMB_*).
    - 밤에는 졸려요: after midnight she yawns and sleeps more (the core's own clock). She is always drawn in her pack's
@@ -35,6 +37,7 @@ final class Aware {
     }
 
     private static final long BEAT_MS = 500;
+    private static final long FS_IN_MS = 100;   // the bars gone this long: full screen (a bar that blinks while an app starts is not)
     private static final int THEMES = 5;
     static final String[] THEME_IDS = {"default", "night", "sakura", "mint", "mono"};
 
@@ -51,8 +54,8 @@ final class Aware {
     private final AudioManager audio;
     private TailmonBrain brain;
     private boolean running, hungry, hidefs = true, aware = true, night = true, hungryOn;
-    private boolean music, immersive, byInsets, bySystemUi, probeAdded;
-    private int votes, beats, mask = -1;
+    private boolean music, immersive, byInsets, bySystemUi, probeAdded, settling;
+    private int beats, mask = -1;
     private View probe;
 
     Aware(Context c, WindowManager wm, Host host) {
@@ -79,7 +82,6 @@ final class Aware {
         running = false;
         main.removeCallbacks(beat);
         removeProbe();
-        votes = 0;
         if (immersive) {
             immersive = false;
             host.immersive(false);
@@ -143,19 +145,39 @@ final class Aware {
     // ---- 전체 화면에서 숨기
     private void watchFullScreen() {
         addProbe();
-        if (!probeAdded) return;
-        boolean now = Build.VERSION.SDK_INT >= 30 ? byInsets : bySystemUi;
-        votes = now ? Math.min(2, votes + 1) : Math.max(-2, votes - 1);
-        boolean want = votes >= 2 ? true : votes <= -2 ? false : immersive;
-        if (want != immersive) {
-            immersive = want;
-            host.immersive(want);
+        if (probeAdded) barsChanged();   // a callback the window missed
+    }
+
+    private boolean barsHidden() { return Build.VERSION.SDK_INT >= 30 ? byInsets : bySystemUi; }
+
+    /** the probe heard the bars: hidden -> full screen after FS_IN_MS, shown -> back at once */
+    private void barsChanged() {
+        boolean now = barsHidden();
+        if (now == immersive) {
+            main.removeCallbacks(settle);
+            settling = false;
+            return;
+        }
+        if (!now) {
+            main.removeCallbacks(settle);
+            settle.run();
+        } else if (!settling) {
+            settling = true;
+            main.postDelayed(settle, FS_IN_MS);
         }
     }
 
+    private final Runnable settle = new Runnable() {
+        @Override public void run() {
+            settling = false;
+            if (!probeAdded || barsHidden() == immersive) return;
+            immersive = !immersive;
+            host.immersive(immersive);
+        }
+    };
+
     private void dropWatch() {
         removeProbe();
-        votes = 0;
         if (immersive) {
             immersive = false;
             host.immersive(false);
@@ -169,6 +191,7 @@ final class Aware {
             public void onWindowSystemUiVisibilityChanged(int visible) {
                 super.onWindowSystemUiVisibilityChanged(visible);
                 bySystemUi = (visible & View.SYSTEM_UI_FLAG_FULLSCREEN) != 0;
+                if (probeAdded) barsChanged();
             }
         };
         // 1 px, never touched, never focused, see-through to the system (alpha 0: Android 12+ drops touches through an
@@ -183,6 +206,7 @@ final class Aware {
         if (Build.VERSION.SDK_INT >= 30) {
             probe.setOnApplyWindowInsetsListener((v, insets) -> {
                 byInsets = !insets.isVisible(WindowInsets.Type.statusBars());
+                if (probeAdded) barsChanged();
                 return insets;
             });
         }
@@ -199,6 +223,8 @@ final class Aware {
         if (probeAdded && probe != null) {
             try { wm.removeView(probe); } catch (RuntimeException ignored) {}
         }
+        main.removeCallbacks(settle);
+        settling = false;
         probeAdded = false;
         probe = null;
         byInsets = bySystemUi = false;

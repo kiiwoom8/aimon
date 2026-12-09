@@ -18,12 +18,13 @@ import android.view.WindowManager;
    resize, so this adds one of its own: an invisible column 1 px wide and the screen's height that never takes a touch
    or the focus, placed behind the keyboard, with SOFT_INPUT_ADJUST_RESIZE. Android 11 and later report the keyboard in its insets
    (WindowInsets.Type.ime(), whoever has the focus); every version also shrinks its frame above the keyboard, which the
-   layout sees. Either says "typing". A short wait before each report keeps a keyboard that closes and opens again
-   between two text fields (or one that flickers while an app starts) from blinking her. Main thread only. */
+   layout sees. Either says "typing", reported at once; "done" waits DOWN_MS, so a keyboard that closes and opens again
+   between two text fields does not bring her back for a moment (Kim 2026-12-09: she reacted "slowly rather than
+   immediately" with 90 ms before a fade and 260 ms before the return). Main thread only. */
 final class KeyboardWatch {
     interface Listener { void typing(boolean on); }
 
-    private static final long UP_MS = 90, DOWN_MS = 260;   // the wait before a report, keyboard up / down
+    private static final long DOWN_MS = 80;                // the wait before "done": the keyboard stayed down
     private static final float SHRUNK = 0.8f;              // the column below this share of its tallest: a keyboard
 
     private final Context context;
@@ -109,11 +110,16 @@ final class KeyboardWatch {
         main.removeCallbacksAndMessages(null);
         boolean now = byInsets || bySize;
         if (now == reported) return;
+        if (now) {
+            reported = true;
+            listener.typing(true);
+            return;
+        }
         main.postDelayed(() -> {
-            if ((byInsets || bySize) != now || now == reported) return;
-            reported = now;
-            listener.typing(now);
-        }, now ? UP_MS : DOWN_MS);
+            if (byInsets || bySize || !reported) return;
+            reported = false;
+            listener.typing(false);
+        }, DOWN_MS);
     }
 
     private int screenHeight() {
