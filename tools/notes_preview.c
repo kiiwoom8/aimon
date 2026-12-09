@@ -1,7 +1,7 @@
 // tools/notes_preview.c - opens the real 메모 panel (aimon_notes.c) in its states and saves each as a PNG (PrintWindow): light and
 // dark, empty, loading, a list of nine notes (scrolled and not), 메모장 (its list and an edit), a note held in a drag, the hover,
 // the keyboard focus ring, edit mode, a note being saved,
-// the undo bar, the inline time field, an error line, text size 130 %, 말풍선 테마 1 (night sky), High Contrast (faked colours),
+// the undo bar, 시간 선택's sheet (month, hours, minutes, a past time), 할 일's calendar view, an error line, text size 130 %, 말풍선 테마 1 (night sky), High Contrast (faked colours),
 // at 100 % and 150 % dpi. No network: the worker is not started and the lists are canned views fed to read_view.
 // Build and run: mingw32-make notes-preview, then `tools/notes_preview.exe <out-folder> [ko|en|ja]` (Korean unless given).
 // It includes aimon_notes.c to reach its static state and links every other module (secretary.o gives the real palette).
@@ -177,6 +177,103 @@ static void measure(const char *name)
            L.scroll_max, L.nchips, g_nrow);
 }
 
+// 시간 선택 and 할 일's calendar driven as a user would (button and key messages into the window): a day, the hour on the inner ring,
+// the minutes, 확인; the keys; a typed "30분 뒤"; the calendar view's button and arrow. A wrong value is a warning.
+static void click_at(int x, int y)
+{
+    SendMessageW(g_win, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, y));
+    SendMessageW(g_win, WM_LBUTTONUP, 0, MAKELPARAM(x, y));
+}
+
+static void click_rect(RECT r) { click_at((r.left + r.right) / 2, (r.top + r.bottom) / 2); }
+
+#define PCHECK(c, what) do { if (!(c)) { printf("picker: %s\n", what); ++g_warn; } } while (0)
+static void picker_check(void)
+{
+    long long today = today_local(), want;
+    int ym;
+    reset_data(FALSE);
+    feed(9);
+    open_panel(pal_light, 0, 0, 96);
+    PostMessageW(g_win, WM_NT_VIEW, 0, 0);
+    pump(100);
+    tab_switch(0);
+    time_open();
+    PCHECK(g_time_open && g_pk_step == 0, "opens on the month");
+    if (month_rows(g_pk_ym) && today + 1 < g_mo_pk.first + g_mo_pk.len) {
+        click_rect(month_cell(&g_mo_pk, today + 1));
+        PCHECK(g_pk_day == today + 1 && g_pk_step == 1, "a day click picks it and goes on to the hours");
+    } else { g_pk_day = today + 1; g_pk_step = 1; relayout(); }
+    PCHECK(g_time_open, "a click on the sheet keeps it open");
+    click_at(L.dial_x + (L.dial_r - S(56)), L.dial_y);   // 3 o'clock, inner ring
+    PCHECK(g_pk_min / 60 == 15 && g_pk_step == 2, "the inner ring's 3 o'clock is 15, then the minutes");
+    click_at(L.dial_x - (L.dial_r - S(22)), L.dial_y);   // 9 o'clock on the minutes
+    PCHECK(g_pk_min == 15 * 60 + 45, "9 o'clock on the minutes is :45");
+    click_at(L.dial_x, L.dial_y - (L.dial_r - S(22)));   // the outer ring at 12 is :00
+    click_rect(L.pk_hour);
+    PCHECK(g_pk_step == 1, "the hours button shows the hours");
+    click_at(L.dial_x, L.dial_y - (L.dial_r - S(22)));   // outer 12 is 12 o'clock
+    PCHECK(g_pk_min / 60 == 12, "the outer ring's 12 is 12");
+    click_rect(L.pk_hour);
+    click_at(L.dial_x, L.dial_y - (L.dial_r - S(56)));   // inner 12 o'clock is 0
+    PCHECK(g_pk_min / 60 == 0, "the inner ring's top is 00");
+    g_pk_min = 15 * 60 + 45;
+    click_rect(L.pk_ok);
+    want = nc_day_minute_ms(today + 1, 15 * 60 + 45, tz_ms_at(local_utc_ms()));
+    PCHECK(!g_time_open && g_pick_set && g_chip == NC_R_PICK && g_pick_due == want, "확인 sets tomorrow 15:45 on the chip");
+    // the keys
+    time_open();
+    SendMessageW(g_ed_time, WM_KEYDOWN, VK_DOWN, 0);
+    PCHECK(g_pk_day == today + 8, "Down is a week later (from tomorrow 15:45)");
+    SendMessageW(g_ed_time, WM_KEYDOWN, VK_UP, 0);
+    SendMessageW(g_ed_time, WM_KEYDOWN, VK_UP, 0);
+    PCHECK(g_pk_day == today, "Up a week, never before today");
+    ym = g_pk_ym;
+    SendMessageW(g_ed_time, WM_KEYDOWN, VK_NEXT, 0);
+    PCHECK(g_pk_ym == ym + 1, "PgDn is the next month");
+    SendMessageW(g_ed_time, WM_KEYDOWN, VK_TAB, 0);
+    PCHECK(g_pk_step == 1, "Tab: the hours");
+    SendMessageW(g_ed_time, WM_KEYDOWN, VK_UP, 0);
+    PCHECK(g_pk_min / 60 == 16, "Up: an hour later");
+    SendMessageW(g_ed_time, WM_KEYDOWN, VK_TAB, 0);
+    SendMessageW(g_ed_time, WM_KEYDOWN, VK_UP, 0);
+    PCHECK(g_pk_min == 16 * 60 + 50, "Up on the minutes: the next five");
+    SendMessageW(g_ed_time, WM_KEYDOWN, VK_ESCAPE, 0);
+    PCHECK(!g_time_open && g_win, "Esc closes the sheet, not the panel");
+    // typed
+    time_open();
+    SetWindowTextW(g_ed_time, L"30분 뒤");
+    {
+        long long due = local_utc_ms() + 30 * 60000LL, tz = tz_ms_at(due);
+        PCHECK(g_pk_day == nc_local_day(due, tz) && g_pk_min == nc_local_minute(due, tz), "a typed 30분 뒤 moves the sheet");
+    }
+    SendMessageW(g_ed_time, WM_KEYDOWN, VK_RETURN, 0);
+    PCHECK(!g_time_open && g_pick_kind == NC_TIME_AFTER && g_pick_val == 30, "Enter keeps 30분 뒤 as before");
+    // a typed time after a picked day is on that day
+    time_open();
+    pk_set_day(today + 3);
+    g_pk_day_set = TRUE;
+    SetWindowTextW(g_ed_time, L"7:05");
+    SendMessageW(g_ed_time, WM_KEYDOWN, VK_RETURN, 0);
+    PCHECK(g_pick_due == nc_day_minute_ms(today + 3, 7 * 60 + 5, tz_ms_at(local_utc_ms())), "7:05 typed after a picked day is that day");
+    // the calendar view
+    g_chip = NC_R_NONE;
+    g_pick_set = FALSE;
+    chips_build();
+    relayout();
+    click_rect(L.cal_btn);
+    PCHECK(g_cal_view && g_cal_day == today && g_chip == NC_R_NONE, "the calendar button opens today, the chip as it was");
+    ym = g_cal_ym;
+    click_rect(g_mo_view.next);
+    PCHECK(g_cal_ym == ym + 1, "› shows the next month");
+    click_rect(month_cell(&g_mo_view, g_mo_view.first + 4));
+    PCHECK(g_cal_day == g_mo_view.first + 4 && g_chip == NC_R_PICK && g_pick_cal &&
+           nc_local_minute(g_pick_due, tz_ms_at(g_pick_due)) == 9 * 60, "a later day: the chip is its 9:00");
+    click_rect(L.cal_btn);
+    PCHECK(!g_cal_view && g_chip == NC_R_NONE, "off again: the chip goes back");
+    printf("picker check done\n");
+}
+
 // Notes of the longest length (NT_MEMO, 2026-12-08: no 200 cap): the field takes them whole, and a note and a queued add of
 // that length come back whole from the file (Aimon.notes), so a long note written offline survives a restart.
 static void long_text_check(void)
@@ -343,15 +440,35 @@ static void run_set(const char *tag, void (*pal)(SecretaryPalette *), int theme,
     do_delete(g_row[2].id);
     save(NAME("undo"));
     do_undo();
-    // 시간 선택: the inline field, then a bad entry
+    // 시간 선택: the sheet's month, the dial's hours and minutes, a past time refused, a bad entry, then a typed time
     time_open();
     save(NAME("time-field"));
+    g_pk_step = 1;
+    g_pk_min = 15 * 60 + 30;
+    relayout();
+    save(NAME("time-hours"));
+    g_pk_step = 2;
+    g_pk_min = 21 * 60 + 47;
+    relayout();
+    save(NAME("time-minutes"));
+    pk_set_day(today_local());
+    g_pk_min = 0;
+    pk_confirm();
+    save(NAME("time-past"));
     SetWindowTextW(g_ed_time, L"25:99");
-    time_confirm();
+    time_confirm(FALSE);
     save(NAME("time-bad"));
     SetWindowTextW(g_ed_time, L"15:30");
-    time_confirm();
+    time_confirm(FALSE);
     save(NAME("time-picked"));
+    // 할 일's calendar view: today, then tomorrow (a new to-do goes in at its 9:00)
+    cal_toggle();
+    save(NAME("cal-today"));
+    cal_pick_day(today_local() + 1);
+    save(NAME("cal-tomorrow"));
+    cal_pick_day(today_local() + 5);
+    save(NAME("cal-empty"));
+    cal_toggle();
     set_field_text(L"할 일");
     set_problem(L"메모가 가득 찼어요. 하나를 지우고 다시 시도해 주세요");
     relayout();
@@ -405,6 +522,13 @@ int main(void)
     set_field_text(L"치과 예약 확인하기");
     time_open();
     save(L"light-130-time");
+    g_pk_step = 1;
+    relayout();
+    save(L"light-130-time-dial");
+    time_close(FALSE);
+    cal_toggle();
+    save(L"light-130-cal");
+    cal_toggle();
     open_panel(pal_dark, 0, 0, 144);
     PostMessageW(g_win, WM_NT_VIEW, 0, 0);
     pump(100);
@@ -416,6 +540,7 @@ int main(void)
     pump(100);
     save(L"dark-150dpi-130-list");
     long_text_check();
+    picker_check();
     if (g_win) { g_closing = TRUE; DestroyWindow(g_win); }
     printf("%d warnings\n", g_warn);
     {

@@ -23,6 +23,7 @@
 
 #include <objbase.h> // COM property types for the MinGW-w64 GDI+ headers
 #include <gdiplus.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1083,7 +1084,8 @@ void notes_card_click(int kind, int which)
 typedef struct { char id[16], req[48]; WCHAR text[NT_MEMO + 1]; long long due; BOOL done, pending; int dkey, k, ord; int top, h, th; double off; } Row;
 typedef struct { char req[48]; BOOL edit; char id[16]; WCHAR text[NT_MEMO + 1]; int chip, pick_kind, pick_val; long long pick_due; BOOL pick_set; } Sent;
 typedef struct { int k, i; } Hit;
-enum { H_NONE = 0, H_HEAD, H_CLOSE, H_ROW, H_CHECK, H_TRASH, H_UNDO, H_ED_DEL, H_ED_CANCEL, H_CHIP, H_SEND, H_PILL, H_THUMB, H_TAB, H_ED_KIND };
+enum { H_NONE = 0, H_HEAD, H_CLOSE, H_ROW, H_CHECK, H_TRASH, H_UNDO, H_ED_DEL, H_ED_CANCEL, H_CHIP, H_SEND, H_PILL, H_THUMB, H_TAB, H_ED_KIND, H_CAL_BTN,
+       H_CAL_PREV, H_CAL_NEXT, H_CAL_DAY, H_PK_DATE, H_PK_HOUR, H_PK_MIN, H_PK_OK, H_DIAL, H_SHEET };
 enum { Z_NONE = 0, Z_LIST, Z_CHIPS };
 typedef struct { int kind; WCHAR text[48]; RECT r; BOOL bold_w; } Chip;
 
@@ -1104,7 +1106,7 @@ static int g_lh;                               // the field's line height (devic
 
 // GDI+
 static GpFontFamily *gf_family, *gf_icon;
-static GpFont *f_title, *f_count, *f_row, *f_row_done, *f_small, *f_small_b, *f_chip, *f_chip_b, *f_line, *f_undo, *f_undo_b, *f_msg, *f_hint, *f_icon, *f_icon_s;
+static GpFont *f_big, *f_title, *f_count, *f_row, *f_row_done, *f_small, *f_small_b, *f_chip, *f_chip_b, *f_line, *f_undo, *f_undo_b, *f_msg, *f_hint, *f_icon, *f_icon_s;
 static GpStringFormat *sf_line, *sf_wrap, *sf_center;
 static HDC g_mdc;                              // measuring
 static HBITMAP g_mbmp;
@@ -1149,12 +1151,25 @@ static int g_scroll, g_drag_dy;
 static BOOL g_thumb_drag;
 static int g_tab;                              // the list on show: 0 할 일, 1 메모장
 static int g_mv = -1, g_mv_to, g_mv_grab, g_mv_y, g_mv_y0;   // the open note being dragged to a new place (-1 none)
+// 시간 선택's sheet (over the list while g_time_open), as chwisik's date and time inputs on a phone: the month (step 0), then the
+// clock dial, its hours (1: 1-12 outside, 13-24 inside) and its minutes (2). The field in the chip still takes "15:30" or "30분 뒤".
+static int g_pk_step, g_pk_min, g_pk_ym;      // g_pk_min: minutes after midnight; g_pk_ym: the month on show, y * 12 + m - 1
+static long long g_pk_day;                    // the local day (days since 1970-01-01)
+static BOOL g_pk_day_set, g_pk_touched;       // a day was picked / the dial was used: a typed "15:30" means that day, not the next 15:30
+static BOOL g_dial_drag;
+// 할 일's calendar view: the month on show, the day picked (its to-dos are the list), the days of that month with an open to-do
+static BOOL g_cal_view, g_pick_cal;           // g_pick_cal: the chip's time is the picked day's 9:00
+static int g_cal_ym;
+static long long g_cal_day;
+static unsigned int g_cal_dots;               // bit d-1: day d
 static BOOL g_mv_armed, g_mv_late;             // armed: pressed on an open note (a drag starts when the pointer moves); late: a list came meanwhile
 
 // layout (client px)
 static struct {
     int W, H, head_h, list_t, list_b, content_h, scroll_max, head_x;
     RECT close, undo, undo_btn, rule, edbar, ed_del, ed_cancel, ed_kind, line, pill, field, send, thumb, tab[2];
+    RECT cal_btn, cal, sheet, pk_date, pk_hour, pk_colon, pk_min, pk_ok, body;   // cal: 할 일's month; sheet: 시간 선택 over the list
+    int dial_x, dial_y, dial_r;
     BOOL undo_on, line_on;
     Chip chips[8];
     int nchips;
@@ -1209,11 +1224,53 @@ static void when_label(WCHAR *out, size_t cch, long long due)
     nc_when(out, cch, due, now, tz_ms_at(due), text_lang(), TX(T_NT_TODAY), TX(T_NT_TOMORROW), TX(T_NT_YESTERDAY));
 }
 
+static long long tz_for_day(long long day, int minute)
+{
+    long long guess = nc_day_minute_ms(day, minute, tz_ms_at(local_utc_ms()));
+    return tz_ms_at(nc_day_minute_ms(day, minute, tz_ms_at(guess)));
+}
+
+static long long today_local(void)
+{
+    long long now = local_utc_ms();
+    return nc_local_day(now, tz_ms_at(now));
+}
+
+static long long due_day(long long due) { return nc_local_day(due, tz_ms_at(due)); }
+
+static int day_ym(long long day)
+{
+    int y, m, d;
+    nc_civil(day, &y, &m, &d);
+    return y * 12 + m - 1;
+}
+
+static long long ym_first(int ym) { return nc_days_from_civil(ym / 12, ym % 12 + 1, 1); }
+
+// "12월 10일 (목)", the sheet's day
+static void pk_day_text(WCHAR *out, int cch)
+{
+    int y, m, d;
+    const WCHAR *wk = TX(T_NT_WEEKDAYS);
+    WCHAR w[2] = {wcslen(wk) >= 7 ? wk[nc_weekday(g_pk_day)] : L' ', 0};
+    nc_civil(g_pk_day, &y, &m, &d);
+    _snwprintf(out, cch, TX(T_NT_DAY), m, d, w);
+    out[cch - 1] = 0;
+}
+
+// "2026년 12월", "Dec 2026"
+static void month_title(WCHAR *out, int cch, int ym)
+{
+    if (text_lang() == 2) _snwprintf(out, cch, L"%ls %d", nc_months_en[ym % 12], ym / 12);
+    else _snwprintf(out, cch, TX(T_NT_MONTH), ym / 12, ym % 12 + 1);
+    out[cch - 1] = 0;
+}
+
 // ---- fonts and drawing helpers
 
 static void fonts_free(void)
 {
-    GpFont **all[] = {&f_title, &f_count, &f_row, &f_row_done, &f_small, &f_small_b, &f_chip, &f_chip_b, &f_line, &f_undo, &f_undo_b,
+    GpFont **all[] = {&f_big, &f_title, &f_count, &f_row, &f_row_done, &f_small, &f_small_b, &f_chip, &f_chip_b, &f_line, &f_undo, &f_undo_b,
                       &f_msg, &f_hint, &f_icon, &f_icon_s};
     size_t i;
     for (i = 0; i < sizeof(all) / sizeof(all[0]); ++i) if (*all[i]) { GdipDeleteFont(*all[i]); *all[i] = NULL; }
@@ -1242,6 +1299,7 @@ static BOOL fonts_ensure(void)
     if (GdipCreateFontFamilyFromName(L"Malgun Gothic", NULL, &gf_family) == Ok) lstrcpynW(g_face, L"Malgun Gothic", 32);
     else if (GdipCreateFontFamilyFromName(L"Segoe UI", NULL, &gf_family) == Ok) lstrcpynW(g_face, L"Segoe UI", 32);
     else return FALSE;
+    f_big = mkfont(30, FontStyleBold);
     f_title = mkfont(18, FontStyleBold);
     f_count = mkfont(13, FontStyleRegular);
     f_row = mkfont(15, FontStyleRegular);
@@ -1255,7 +1313,7 @@ static BOOL fonts_ensure(void)
     f_undo_b = mkfont(14, FontStyleBold);
     f_msg = mkfont(15, FontStyleBold);
     f_hint = mkfont(13, FontStyleRegular);
-    if (!f_title || !f_count || !f_row || !f_row_done || !f_small || !f_small_b || !f_chip || !f_chip_b || !f_line || !f_undo ||
+    if (!f_big || !f_title || !f_count || !f_row || !f_row_done || !f_small || !f_small_b || !f_chip || !f_chip_b || !f_line || !f_undo ||
         !f_undo_b || !f_msg || !f_hint ||
         GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &sf_line) != Ok ||
         GdipCreateStringFormat(StringFormatFlagsLineLimit, 0, &sf_wrap) != Ok ||
@@ -1528,6 +1586,7 @@ static void utf8_to_w(const char *s, WCHAR *out, int cch) { u8_to_w(s, out, cch)
 
 // what the list on show allows: its text, the count's start, the field's lines before it scrolls, where a row's text starts
 static int text_max(void) { return g_tab ? NT_MEMO : NT_TEXT; }
+static BOOL cal_on(void) { return g_cal_view && !g_tab; }
 static int count_from(void) { return g_tab ? NT_MEMO - 100 : NP_COUNT_FROM; }
 // The text field: a few lines while it waits, and while it has the caret it spreads to about half the panel (at least 4 lines,
 // 8 for 메모장) so a long note can be read while it is written (Kim 2026-12-09: "if sight is too shallow too inconvenient").
@@ -1698,6 +1757,19 @@ static void rows_rebuild(void)
     }
     // the list on show: its open notes in the user's order (the server's, with the queue's changes), then the done ones, the
     // latest ticked first
+    if (cal_on()) {   // the calendar view: its month's dots from every open to-do, the list from the picked day's
+        long long first = ym_first(g_cal_ym);
+        int len = nc_month_len(g_cal_ym / 12, g_cal_ym % 12 + 1), n = 0;
+        g_cal_dots = 0;
+        for (i = 0; i < g_nrow; ++i) {
+            long long day;
+            if (g_row[i].k || g_row[i].due <= 0) continue;
+            day = due_day(g_row[i].due);
+            if (!g_row[i].done && day >= first && day < first + len) g_cal_dots |= 1u << (int)(day - first);
+            if (day == g_cal_day) g_row[n++] = g_row[i];
+        }
+        g_nrow = n;
+    }
     {
         int n = 0;
         for (i = 0; i < g_nrow; ++i)
@@ -1781,6 +1853,8 @@ static void w_to_utf8(const WCHAR *w, char *out, int cch)
 
 static void relayout(void);
 static void chips_build(void);
+static void time_close(BOOL focus_field);
+static void cal_pick_day(long long day);
 
 static void set_problem(const WCHAR *text)
 {
@@ -1978,9 +2052,11 @@ static BOOL do_send(void)
         set_field_text(L"");
         g_chip = NC_R_NONE;
         g_pick_set = FALSE;
-        g_time_open = FALSE;
+        g_pick_cal = FALSE;
+        if (g_time_open) time_close(FALSE);
         set_problem(NULL);
         chips_build();
+        if (cal_on()) cal_pick_day(g_cal_day);   // the next to-do goes on the same day
         rows_rebuild();
         {   // the new row: into view
             int i;
@@ -2029,6 +2105,51 @@ static BOOL list_loading(void) { return !g_ui_loaded && !g_load_fail; }
 static BOOL list_failed(void) { return !g_ui_loaded && g_load_fail; }
 
 static int row_text_w(void) { return L.W - row_text_x() - S(44); }
+
+// A month on screen: its title with ‹ ›, the weekday letters, the grid of days (rows of 7 from Sunday).
+typedef struct { RECT title, prev, next, grid; int ym, rows, cw, ch, lead, len; long long first; } Month;
+static Month g_mo_view, g_mo_pk;
+
+static int month_rows(int ym)
+{
+    long long first = ym_first(ym);
+    return (nc_weekday(first) + nc_month_len(ym / 12, ym % 12 + 1) + 6) / 7;
+}
+
+static void month_geo(Month *mo, RECT a, int ym, int ch)
+{
+    int gl;
+    mo->ym = ym;
+    mo->first = ym_first(ym);
+    mo->lead = nc_weekday(mo->first);
+    mo->len = nc_month_len(ym / 12, ym % 12 + 1);
+    mo->rows = (mo->lead + mo->len + 6) / 7;
+    mo->next = R(a.right - S(10) - S(36), a.top + S(2), a.right - S(10), a.top + S(38));
+    mo->prev = R(mo->next.left - S(40), mo->next.top, mo->next.left - S(4), mo->next.bottom);
+    mo->title = R(a.left + S(18), a.top, mo->prev.left - S(4), a.top + S(40));
+    mo->cw = (a.right - a.left - S(20)) / 7;
+    if (mo->cw > S(48)) mo->cw = S(48);
+    gl = a.left + (a.right - a.left - 7 * mo->cw) / 2;
+    mo->ch = ch;
+    mo->grid = R(gl, a.top + S(40) + S(22), gl + 7 * mo->cw, a.top + S(40) + S(22) + mo->rows * ch);
+}
+
+// The day under (x, y), or -1 day before the month (none).
+static long long month_day_at(const Month *mo, int x, int y)
+{
+    int c, r, i;
+    if (!in_rect(&mo->grid, x, y)) return mo->first - 1;
+    c = (x - mo->grid.left) / mo->cw;
+    r = (y - mo->grid.top) / mo->ch;
+    i = r * 7 + c - mo->lead;
+    return i >= 0 && i < mo->len ? mo->first + i : mo->first - 1;
+}
+
+static RECT month_cell(const Month *mo, long long day)
+{
+    int i = (int)(day - mo->first) + mo->lead, x = mo->grid.left + (i % 7) * mo->cw, y = mo->grid.top + (i / 7) * mo->ch;
+    return R(x, y, x + mo->cw, y + mo->ch);
+}
 
 static void layout(void)
 {
@@ -2114,6 +2235,47 @@ static void layout(void)
     }
     L.list_t = L.head_h;
     L.close = R(L.W - S(10) - S(36), (L.head_h - S(36)) / 2, L.W - S(10), (L.head_h - S(36)) / 2 + S(36));
+    if (!g_tab) L.cal_btn = R(L.close.left - S(4) - S(36), L.close.top, L.close.left - S(4), L.close.bottom);
+    else SetRectEmpty(&L.cal_btn);
+    if (cal_on()) {   // 할 일's month over the picked day's list; its cells shrink before the list goes under four rows' room
+        int rows = month_rows(g_cal_ym), ch = (L.list_b - L.list_t - S(62) - S(8) - S(120)) / rows;
+        if (ch > S(32)) ch = S(32);
+        if (ch < S(24)) ch = S(24);
+        month_geo(&g_mo_view, R(0, L.head_h, L.W, L.list_b), g_cal_ym, ch);
+        L.cal = R(0, L.head_h, L.W, g_mo_view.grid.bottom + S(8));
+        L.list_t = L.cal.bottom + 1;
+    } else SetRectEmpty(&L.cal);
+    if (g_time_open) {   // the sheet: its head (the day, the time, OK), then the month or the dial
+        int wd, wo, x;
+        WCHAR t[48];
+        L.sheet = R(0, L.head_h, L.W, L.rule.top);
+        pk_day_text(t, 48);
+        wd = (int)(text_w(f_chip_b, t) + 0.99) + S(24);
+        wo = (int)(text_w(f_chip_b, TX(T_NT_OK)) + 0.99) + S(32);
+        L.pk_date = R(S(12), L.sheet.top + S(10), S(12) + wd, L.sheet.top + S(46));
+        L.pk_ok = R(L.W - S(12) - wo, L.pk_date.top, L.W - S(12), L.pk_date.bottom);
+        x = L.pk_date.right + S(10);
+        {
+            int wn = (int)(text_w(f_big, L"00") + 0.99) + S(12), wc = (int)(text_w(f_big, L":") + 0.99) + S(2);
+            int top = L.sheet.top + S(4), bot = L.sheet.top + S(52);
+            if (x + 2 * wn + wc > L.pk_ok.left - S(8)) x = L.pk_ok.left - S(8) - 2 * wn - wc;
+            L.pk_hour = R(x, top, x + wn, bot);
+            L.pk_colon = R(x + wn, top, x + wn + wc, bot);
+            L.pk_min = R(x + wn + wc, top, x + 2 * wn + wc, bot);
+        }
+        L.body = R(0, L.sheet.top + S(58), L.W, L.sheet.bottom - S(6));
+        if (g_pk_step == 0) {
+            int rows = month_rows(g_pk_ym), ch = (L.body.bottom - L.body.top - S(62)) / rows;
+            if (ch > S(40)) ch = S(40);
+            month_geo(&g_mo_pk, L.body, g_pk_ym, ch);
+        } else {
+            int bw = L.body.right - L.body.left, bh = L.body.bottom - L.body.top, r = (bw < bh ? bw : bh) / 2 - S(10);
+            if (r > S(132)) r = S(132);
+            L.dial_x = (L.body.left + L.body.right) / 2;
+            L.dial_y = (L.body.top + L.body.bottom) / 2;
+            L.dial_r = r;
+        }
+    } else SetRectEmpty(&L.sheet);
     {   // the two lists' names are the title
         int k, tx = S(10);
         for (k = 0; k < 2; ++k) {
@@ -2175,7 +2337,34 @@ static Hit hit_at(int x, int y)
     int i;
     if (in_rect(&L.close, x, y)) { h.k = H_CLOSE; return h; }
     for (i = 0; i < 2; ++i) if (in_rect(&L.tab[i], x, y)) { h.k = H_TAB; h.i = i; return h; }
+    if (!g_tab && in_rect(&L.cal_btn, x, y)) { h.k = H_CAL_BTN; return h; }
     if (y < L.head_h) { h.k = H_HEAD; return h; }
+    if (g_time_open && in_rect(&L.sheet, x, y)) {
+        long long now_day = today_local();
+        if (in_rect(&L.pk_date, x, y)) h.k = H_PK_DATE;
+        else if (in_rect(&L.pk_hour, x, y)) h.k = H_PK_HOUR;
+        else if (in_rect(&L.pk_min, x, y)) h.k = H_PK_MIN;
+        else if (in_rect(&L.pk_ok, x, y)) h.k = H_PK_OK;
+        else if (g_pk_step == 0) {
+            long long day = month_day_at(&g_mo_pk, x, y);
+            if (in_rect(&g_mo_pk.prev, x, y) && g_pk_ym > day_ym(now_day)) h.k = H_CAL_PREV;
+            else if (in_rect(&g_mo_pk.next, x, y)) h.k = H_CAL_NEXT;
+            else if (day >= g_mo_pk.first && day >= now_day) { h.k = H_CAL_DAY; h.i = (int)(day - g_mo_pk.first); }
+            else h.k = H_SHEET;
+        } else {
+            double dx = x - L.dial_x, dy = y - L.dial_y;
+            h.k = dx * dx + dy * dy <= (double)(L.dial_r + S(6)) * (L.dial_r + S(6)) ? H_DIAL : H_SHEET;
+        }
+        return h;
+    }
+    if (cal_on() && in_rect(&L.cal, x, y)) {
+        long long day = month_day_at(&g_mo_view, x, y);
+        if (in_rect(&g_mo_view.prev, x, y)) h.k = H_CAL_PREV;
+        else if (in_rect(&g_mo_view.next, x, y)) h.k = H_CAL_NEXT;
+        else if (day >= g_mo_view.first) { h.k = H_CAL_DAY; h.i = (int)(day - g_mo_view.first); }
+        else h.k = H_HEAD;
+        return h;
+    }
     if (L.undo_on && in_rect(&L.undo_btn, x, y)) { h.k = H_UNDO; return h; }
     if (g_editing && in_rect(&L.ed_kind, x, y)) { h.k = H_ED_KIND; return h; }
     if (g_editing && in_rect(&L.ed_del, x, y)) { h.k = H_ED_DEL; return h; }
@@ -2394,6 +2583,7 @@ static void draw_list(GpGraphics *g, GpSolidFill *br)
     }
     if (list_loading()) draw_skeleton(g, br);
     else if (list_failed() && g_nrow == 0) draw_message(g, br, TX(T_NT_LOAD_FAIL), NULL);
+    else if (g_nrow == 0 && cal_on()) draw_message(g, br, TX(T_NT_CAL_EMPTY), g_cal_day > today_local() ? TX(T_NT_CAL_EMPTY_HINT) : NULL);
     else if (g_nrow == 0) draw_message(g, br, TX(g_tab ? T_NT_MEMO_EMPTY : T_NT_EMPTY), TX(g_tab ? T_NT_MEMO_EMPTY_HINT : T_NT_EMPTY_HINT));
     for (pass = 0; pass < 2; ++pass)   // the rows in their places, then the ones sliding (over them)
         for (i = 0; i < g_nrow; ++i) {
@@ -2439,11 +2629,16 @@ static void draw_head(GpGraphics *g, GpSolidFill *br)
         count[47] = 0;
     }
     if (count[0]) {
-        c = R(L.tab[1].right + S(8), S(3), L.close.left - S(4), L.head_h);
+        c = R(L.tab[1].right + S(8), S(3), (g_tab ? L.close.left : L.cal_btn.left) - S(4), L.head_h);
         drawtext(g, br, f_count, sf_line, count, &c, P.ink3);
     }
     if (prs || hov) fillrr(g, br, &L.close, S(18), prs ? P.press : P.surface2);
     glyph(g, br, 0xE711, &L.close, P.ink2, TRUE);
+    if (!g_tab) {   // 할 일's calendar view, on (tinted) or off
+        BOOL ch = g_hover.k == H_CAL_BTN, cp = g_press.k == H_CAL_BTN && g_press_in;
+        if (g_cal_view || ch || cp) fillrr(g, br, &L.cal_btn, S(18), g_cal_view ? P.acc_soft : cp ? P.press : P.surface2);
+        glyph(g, br, 0xE787, &L.cal_btn, g_cal_view ? P.acc : P.ink2, TRUE);
+    }
 }
 
 static void draw_undo(GpGraphics *g, GpSolidFill *br)
@@ -2530,6 +2725,132 @@ static void draw_composer(GpGraphics *g, GpSolidFill *br)
     }
 }
 
+// A month: the picked day filled, today ringed, days before min_day faint (not pickable), a dot under days with an open to-do.
+static void draw_month(GpGraphics *g, GpSolidFill *br, const Month *mo, long long sel, long long min_day, unsigned int dots)
+{
+    WCHAR t[48];
+    const WCHAR *wk = TX(T_NT_WEEKDAYS);
+    long long now_day = today_local();
+    int i;
+    RECT r;
+    BOOL prev_on = mo->ym > day_ym(min_day) || min_day < -100000;
+    month_title(t, 48, mo->ym);
+    drawtext(g, br, f_small_b, sf_line, t, &mo->title, P.ink);
+    for (i = 0; i < 2; ++i) {
+        const RECT *b = i ? &mo->next : &mo->prev;
+        BOOL hov = g_hover.k == (i ? H_CAL_NEXT : H_CAL_PREV), on = i || prev_on;
+        if (hov && on) fillrr(g, br, b, S(18), P.surface2);
+        glyph(g, br, i ? 0xE76C : 0xE76B, b, on ? P.ink2 : fadec(P.ink3, 0.4), TRUE);
+    }
+    for (i = 0; i < 7 && wcslen(wk) >= 7; ++i) {
+        WCHAR c[2] = {wk[i], 0};
+        r = R(mo->grid.left + i * mo->cw, mo->grid.top - S(22), mo->grid.left + (i + 1) * mo->cw, mo->grid.top - S(2));
+        drawtext(g, br, f_small, sf_center, c, &r, i == 0 ? fadec(P.bad, 0.8) : P.ink3);
+    }
+    for (i = 0; i < mo->len; ++i) {
+        long long day = mo->first + i;
+        BOOL is_sel = day == sel, is_today = day == now_day, off = day < min_day;
+        BOOL hov = !off && g_hover.k == H_CAL_DAY && g_hover.i == i;
+        unsigned int ink = off ? fadec(P.ink3, 0.45) : P.ink;
+        WCHAR num[4];
+        RECT c = month_cell(mo, day), pill, tr;
+        int cx = (c.left + c.right) / 2, cy = (c.top + c.bottom) / 2, ph = c.bottom - c.top - S(2), pw = ph + S(8);
+        BOOL dot = (dots & (1u << i)) != 0, tight = ph < S(30);
+        if (pw > c.right - c.left - S(4)) pw = c.right - c.left - S(4);
+        pill = R(cx - pw / 2, cy - ph / 2, cx - pw / 2 + pw, cy - ph / 2 + ph);
+        if (is_sel) { fillrr(g, br, &pill, ph / 2, P.acc); ink = P.acc_ink; }
+        else if (hov) fillrr(g, br, &pill, ph / 2, P.surface2);
+        if (is_today && !is_sel) {
+            strokerr(g, &pill, ph / 2, 1.5 * (double)S(1), P.acc);
+            if (!off) ink = P.acc;
+        }
+        _snwprintf(num, 4, L"%d", i + 1);
+        num[3] = 0;
+        tr = c;
+        if (dot && tight) OffsetRect(&tr, 0, -S(3));   // a small cell: the number moves up for the dot under it
+        drawtext(g, br, is_sel || is_today ? f_chip_b : f_chip, sf_center, num, &tr, ink);
+        if (dot) circle(g, br, cx, pill.bottom - (tight ? S(4) : S(6)), 1.6 * (double)S(1) + 0.5, is_sel ? P.acc_ink : P.acc);
+    }
+}
+
+// 할 일's calendar view: its month above the picked day's list
+static void draw_cal_view(GpGraphics *g, GpSolidFill *br)
+{
+    RECT line;
+    if (!cal_on()) return;
+    fillrr(g, br, &L.cal, 0, P.surface);
+    draw_month(g, br, &g_mo_view, g_cal_day, -1000000, g_cal_dots);
+    line = R(S(12), L.cal.bottom, L.W - S(12), L.cal.bottom + 1);
+    fillrr(g, br, &line, 0, P.line);
+}
+
+// The dial: the hours 1-12 outside and 13-24 (00) inside, or the minutes with a label every 5; the hand to the value.
+static void draw_dial(GpGraphics *g, GpSolidFill *br)
+{
+    double cx = L.dial_x, cy = L.dial_y, r = L.dial_r, ro = r - S(22), ri = r - S(56), ang, hr, hx, hy;
+    int i, h = g_pk_min / 60, m = g_pk_min % 60;
+    BOOL inner = g_pk_step == 1 && (h == 0 || h > 12);
+    GpPen *pen;
+    circle(g, br, cx, cy, r, P.surface2);
+    if (P.hc) { RECT c = R((int)(cx - r), (int)(cy - r), (int)(cx + r), (int)(cy + r)); strokerr(g, &c, (int)r, 1, P.ink); }
+    ang = g_pk_step == 1 ? (h % 12) * 30.0 : m * 6.0;
+    hr = inner ? ri : ro;
+    hx = cx + hr * sin(ang * 3.14159265358979 / 180.0);
+    hy = cy - hr * cos(ang * 3.14159265358979 / 180.0);
+    pen = pen_make(P.acc, 2.0 * (double)S(1));
+    if (pen) { GdipDrawLine(g, pen, (REAL)cx, (REAL)cy, (REAL)hx, (REAL)hy); GdipDeletePen(pen); }
+    circle(g, br, cx, cy, 3.0 * (double)S(1), P.acc);
+    circle(g, br, hx, hy, (double)S(17), P.acc);
+    if (g_pk_step == 2 && m % 5) circle(g, br, hx, hy, 2.5 * (double)S(1), P.acc_ink);   // between two labels: a dot on the knob
+    for (i = 0; i < (g_pk_step == 1 ? 24 : 12); ++i) {
+        WCHAR t[4];
+        int val = g_pk_step == 1 ? (i < 12 ? (i == 0 ? 12 : i) : (i == 12 ? 0 : i)) : i * 5;
+        BOOL in = g_pk_step == 1 && i >= 12, on = g_pk_step == 1 ? val == h : val == m;
+        double a = (i % 12) * 30.0 * 3.14159265358979 / 180.0, rr = in ? ri : ro;
+        RECT c;
+        c = R((int)(cx + rr * sin(a)) - S(17), (int)(cy - rr * cos(a)) - S(17), (int)(cx + rr * sin(a)) + S(17), (int)(cy - rr * cos(a)) + S(17));
+        _snwprintf(t, 4, g_pk_step == 2 || (in && val == 0) ? L"%02d" : L"%d", val);
+        t[3] = 0;
+        drawtext(g, br, in ? f_small : f_chip, sf_center, t, &c, on ? P.acc_ink : in ? P.ink2 : P.ink);
+    }
+}
+
+static void draw_sheet(GpGraphics *g, GpSolidFill *br)
+{
+    WCHAR t[48];
+    BOOL past;
+    long long now_day = today_local();
+    if (!g_time_open) return;
+    fillrr(g, br, &L.sheet, 0, P.surface);
+    pk_day_text(t, 48);
+    {   // the day: a button back to the month; the hours and minutes: buttons to the dial's two faces
+        BOOL on = g_pk_step == 0, hov = g_hover.k == H_PK_DATE;
+        fillrr(g, br, &L.pk_date, S(18), on ? P.acc_soft : hov ? P.press : P.surface2);
+        if (P.hc && on) strokerr(g, &L.pk_date, S(18), 1.5, P.acc);
+        drawtext(g, br, f_chip_b, sf_center, t, &L.pk_date, on ? P.acc : P.ink);
+    }
+    past = nc_day_minute_ms(g_pk_day, g_pk_min, tz_for_day(g_pk_day, g_pk_min)) <= local_utc_ms();
+    {
+        int k;
+        for (k = 0; k < 2; ++k) {
+            RECT *b = k ? &L.pk_min : &L.pk_hour;
+            BOOL on = g_pk_step == 1 + k, hov = g_hover.k == (k ? H_PK_MIN : H_PK_HOUR);
+            _snwprintf(t, 8, L"%02d", k ? g_pk_min % 60 : g_pk_min / 60);
+            t[7] = 0;
+            if (on || hov) fillrr(g, br, b, S(10), on ? P.acc_soft : P.surface2);
+            drawtext(g, br, f_big, sf_center, t, b, past && g_pk_step ? P.bad : on ? P.acc : P.ink2);
+        }
+        drawtext(g, br, f_big, sf_center, L":", &L.pk_colon, past && g_pk_step ? P.bad : P.ink3);
+    }
+    {
+        BOOL hov = g_hover.k == H_PK_OK, prs = g_press.k == H_PK_OK && g_press_in;
+        fillrr(g, br, &L.pk_ok, S(18), hov || prs ? P.acc_hover : P.acc);
+        drawtext(g, br, f_chip_b, sf_center, TX(T_NT_OK), &L.pk_ok, P.acc_ink);
+    }
+    if (g_pk_step == 0) draw_month(g, br, &g_mo_pk, g_pk_day, now_day, 0);
+    else draw_dial(g, br);
+}
+
 static void paint(HDC dc)
 {
     GpGraphics *g = NULL;
@@ -2552,10 +2873,12 @@ static void paint(HDC dc)
     GdipCreateSolidFill(P.surface, &br);
     GdipGraphicsClear(g, P.surface);
     draw_list(g, br);
+    draw_cal_view(g, br);
     // the head over the list's overscan, the undo bar and the composer
     draw_head(g, br);
     draw_undo(g, br);
     draw_composer(g, br);
+    draw_sheet(g, br);
     if (!g_round) strokerr(g, &all, 0, 1, P.hc ? P.ink : over(P.surface, P.line));
     GdipDeleteBrush((GpBrush *)br);
     GdipDeleteGraphics(g);
@@ -2574,7 +2897,31 @@ static void time_close(BOOL focus_field)
     relayout();
 }
 
-static void time_confirm(void)
+// The sheet's day and time as the chip's: a moment already past is refused with a line (not moved to tomorrow).
+static void pk_confirm(void)
+{
+    long long due = nc_day_minute_ms(g_pk_day, g_pk_min, tz_for_day(g_pk_day, g_pk_min));
+    if (due <= local_utc_ms()) {
+        set_problem(TX(T_NT_PAST));
+        if (g_pk_step == 0) g_pk_step = 1;
+        relayout();
+        return;
+    }
+    g_pick_kind = NC_TIME_CLOCK;
+    g_pick_val = g_pk_min;
+    g_pick_due = due;
+    g_pick_set = TRUE;
+    g_pick_cal = FALSE;
+    g_chip = NC_R_PICK;
+    set_problem(NULL);
+    chips_build();
+    time_close(TRUE);
+}
+
+// Enter in the field or 확인. Typed "30분 뒤", or "15:30" with no day picked and the dial untouched: as before (the next 15:30).
+// Typed "15:30" otherwise: that time on the sheet's day. Nothing typed: the month goes on to the hours, the hours to the minutes,
+// and 확인 (or Enter on the minutes) takes the sheet's moment.
+static void time_confirm(BOOL ok_button)
 {
     WCHAR t[48];
     int kind = NC_TIME_NONE, val = 0;
@@ -2585,26 +2932,185 @@ static void time_confirm(void)
         relayout();
         return;
     }
-    if (kind == NC_TIME_NONE) { time_close(TRUE); return; }
+    if (kind == NC_TIME_NONE) {
+        if (!ok_button && g_pk_step < 2) { g_pk_step++; set_problem(NULL); relayout(); return; }
+        pk_confirm();
+        return;
+    }
+    if (kind == NC_TIME_CLOCK && (g_pk_day_set || g_pk_touched)) { g_pk_min = val; pk_confirm(); return; }
     now = local_utc_ms();
     g_pick_kind = kind;
     g_pick_val = val;
     g_pick_due = nc_due(kind, val, now, nc_local_minute(now, tz_ms_at(now)));
     g_pick_set = TRUE;
+    g_pick_cal = FALSE;
     g_chip = NC_R_PICK;
     set_problem(NULL);
     chips_build();
     time_close(TRUE);
 }
 
+static void pk_set_day(long long day)
+{
+    long long now_day = today_local();
+    if (day < now_day) day = now_day;
+    g_pk_day = day;
+    g_pk_ym = day_ym(day);
+    set_problem(NULL);
+}
+
+// What the field's text means, shown on the sheet as it is typed ("15:30" moves the hand, "30분 뒤" the day and the hand).
+static void pk_follow_text(void)
+{
+    WCHAR t[48];
+    int kind = NC_TIME_NONE, val = 0;
+    GetWindowTextW(g_ed_time, t, 48);
+    if (!nc_parse_time(t, &kind, &val) || kind == NC_TIME_NONE) return;
+    if (kind == NC_TIME_CLOCK) g_pk_min = val;
+    else {
+        long long due = local_utc_ms() + (long long)val * 60000LL, tz = tz_ms_at(due);
+        pk_set_day(nc_local_day(due, tz));
+        g_pk_min = nc_local_minute(due, tz);
+    }
+    if (g_pk_step == 0) g_pk_step = 1;
+    InvalidateRect(g_win, NULL, FALSE);
+}
+
+// The dial at (x, y): an hour by the ring it is nearer (outside 1-12, inside 13-24 = 00), or the minute under it.
+static void dial_set(int x, int y)
+{
+    double dx = x - L.dial_x, dy = y - L.dial_y, ang = atan2(dx, -dy) * 180.0 / 3.14159265358979, dist = sqrt(dx * dx + dy * dy);
+    if (ang < 0) ang += 360.0;
+    if (g_pk_step == 1) {
+        int slot = (int)floor(ang / 30.0 + 0.5) % 12, h;
+        BOOL inner = dist < L.dial_r - S(39);
+        h = inner ? (slot == 0 ? 0 : slot + 12) : (slot == 0 ? 12 : slot);
+        g_pk_min = h * 60 + g_pk_min % 60;
+    } else if (g_pk_step == 2) {
+        g_pk_min = (g_pk_min / 60) * 60 + (int)floor(ang / 6.0 + 0.5) % 60;
+    }
+    g_pk_touched = TRUE;
+    set_problem(NULL);
+    InvalidateRect(g_win, NULL, FALSE);
+}
+
+// The sheet's keys (the field keeps the focus): Up / Down a week on the month, an hour or five minutes on the dial (Shift: one);
+// Left / Right a day or the same steps while nothing is typed; PgUp / PgDn a month; Home today; Tab the next face.
+static BOOL pk_key(WPARAM vk, BOOL shift)
+{
+    BOOL empty = GetWindowTextLengthW(g_ed_time) == 0;
+    int d;
+    switch (vk) {
+    case VK_PRIOR: case VK_NEXT: pk_set_day(nc_add_months(g_pk_day, vk == VK_NEXT ? 1 : -1)); g_pk_day_set = TRUE; relayout(); return TRUE;
+    case VK_HOME: if (!empty) return FALSE; pk_set_day(today_local()); g_pk_day_set = TRUE; relayout(); return TRUE;
+    case VK_UP: d = g_pk_step ? 1 : -7; break;
+    case VK_DOWN: d = g_pk_step ? -1 : 7; break;
+    case VK_LEFT: if (!empty) return FALSE; d = -1; break;
+    case VK_RIGHT: if (!empty) return FALSE; d = 1; break;
+    default: return FALSE;
+    }
+    if (g_pk_step == 0) { pk_set_day(g_pk_day + d); g_pk_day_set = TRUE; }
+    else if (g_pk_step == 1) g_pk_min = ((g_pk_min / 60 + d + 24) % 24) * 60 + g_pk_min % 60;
+    else {
+        int m = g_pk_min % 60;
+        if (shift) m += d;
+        else m = d > 0 ? (m / 5 + 1) * 5 : ((m + 4) / 5 - 1) * 5;
+        g_pk_min = (g_pk_min / 60) * 60 + (m % 60 + 60) % 60;
+    }
+    if (g_pk_step) g_pk_touched = TRUE;
+    set_problem(NULL);
+    relayout();
+    return TRUE;
+}
+
+// The sheet opens on the chip's own time, the edited note's, the calendar view's picked day at 9:00, or today at the next hour.
 static void time_open(void)
 {
+    long long now = local_utc_ms(), at = 0, now_day = today_local();
     if (g_time_open) { SetFocus(g_ed_time); return; }
+    if (g_pick_set && g_pick_due > now) at = g_pick_due;
+    else if (g_editing && g_edit_due > now) at = g_edit_due;
+    if (at) {
+        long long tz = tz_ms_at(at);
+        g_pk_day = nc_local_day(at, tz);
+        g_pk_min = nc_local_minute(at, tz);
+    } else if (cal_on() && g_cal_day > now_day) {
+        g_pk_day = g_cal_day;
+        g_pk_min = 9 * 60;
+    } else {
+        int minute = nc_local_minute(now, tz_ms_at(now)) / 60 * 60 + 60;
+        g_pk_day = now_day + minute / 1440;
+        g_pk_min = minute % 1440;
+    }
+    g_pk_ym = day_ym(g_pk_day);
+    g_pk_day_set = g_pk_day != now_day;
+    g_pk_touched = FALSE;
+    g_pk_step = 0;
+    g_dial_drag = FALSE;
     g_time_open = TRUE;
+    set_problem(NULL);
     SetWindowTextW(g_ed_time, L"");
     relayout();
     ShowWindow(g_ed_time, SW_SHOW);
     SetFocus(g_ed_time);
+}
+
+// 할 일's calendar view: on, it shows this month with today picked; off, a chip that came from it goes back to none.
+static void cal_toggle(void)
+{
+    if (g_tab || !g_win) return;
+    if (g_time_open) time_close(FALSE);
+    g_cal_view = !g_cal_view;
+    if (g_cal_view) cal_pick_day(today_local());
+    else {
+        if (g_pick_cal) { g_chip = NC_R_NONE; g_pick_set = FALSE; g_pick_cal = FALSE; chips_build(); }
+        g_scroll = 0;
+        rows_rebuild();
+        relayout();
+    }
+}
+
+// A day in the calendar view: its to-dos are the list, and a new one goes in at its 9:00 (today and earlier days keep the chip
+// as it is: 9:00 may be past).
+static void cal_pick_day(long long day)
+{
+    long long now_day = today_local();
+    g_cal_day = day;
+    g_cal_ym = day_ym(day);
+    if (!g_editing) {
+        if (day > now_day) {
+            g_pick_kind = NC_TIME_CLOCK;
+            g_pick_val = 9 * 60;
+            g_pick_due = nc_day_minute_ms(day, 9 * 60, tz_for_day(day, 9 * 60));
+            g_pick_set = TRUE;
+            g_pick_cal = TRUE;
+            g_chip = NC_R_PICK;
+        } else if (g_pick_cal) {
+            g_chip = NC_R_NONE;
+            g_pick_set = FALSE;
+            g_pick_cal = FALSE;
+        }
+        chips_build();
+    }
+    g_scroll = 0;
+    g_frow = 0;
+    rows_rebuild();
+    relayout();
+}
+
+// ‹ › on a month: the sheet's never shows a month before today's; the view's dots are counted again for its new month.
+static void cal_month(int d)
+{
+    if (g_time_open) {
+        int lo = day_ym(today_local());
+        g_pk_ym += d;
+        if (g_pk_ym < lo) g_pk_ym = lo;
+        relayout();
+        return;
+    }
+    g_cal_ym += d;
+    rows_rebuild();
+    relayout();
 }
 
 static void select_chip(int i)
@@ -2714,6 +3220,7 @@ static void tab_switch(int t)
     g_hover.k = H_NONE;
     g_chip = NC_R_NONE;
     g_pick_set = FALSE;
+    g_pick_cal = FALSE;
     set_problem(NULL);
     SendMessageW(g_ed_text, EM_LIMITTEXT, (WPARAM)text_max(), 0);
     chips_build();
@@ -2861,6 +3368,14 @@ static void activate(Hit h)
     case H_ED_CANCEL: stop_edit(); break;
     case H_CHIP: select_chip(h.i); break;
     case H_SEND: do_send(); break;
+    case H_CAL_BTN: cal_toggle(); break;
+    case H_CAL_PREV: case H_CAL_NEXT: cal_month(h.k == H_CAL_NEXT ? 1 : -1); break;
+    case H_CAL_DAY:
+        if (g_time_open) { pk_set_day(g_mo_pk.first + h.i); g_pk_day_set = TRUE; g_pk_step = 1; relayout(); }
+        else cal_pick_day(g_mo_view.first + h.i);
+        break;
+    case H_PK_DATE: case H_PK_HOUR: case H_PK_MIN: g_pk_step = h.k - H_PK_DATE; relayout(); break;
+    case H_PK_OK: time_confirm(TRUE); break;
     default: break;
     }
 }
@@ -2991,8 +3506,10 @@ static LRESULT CALLBACK edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     } else if (wnd == g_ed_time) {
         switch (msg) {
         case WM_KEYDOWN:
-            if (wp == VK_RETURN) { g_eat_return = TRUE; time_confirm(); return 0; }
-            if (wp == VK_ESCAPE || wp == VK_TAB) { g_eat_char = TRUE; time_close(TRUE); return 0; }
+            if (wp == VK_RETURN) { g_eat_return = TRUE; time_confirm(FALSE); return 0; }
+            if (wp == VK_ESCAPE) { g_eat_char = TRUE; time_close(TRUE); return 0; }
+            if (wp == VK_TAB) { g_eat_char = TRUE; g_pk_step = (g_pk_step + (shift ? 2 : 1)) % 3; relayout(); return 0; }
+            if (pk_key(wp, shift)) return 0;
             break;
         case WM_CHAR:
             if (g_eat_return && wp == VK_RETURN) { g_eat_return = FALSE; return 0; }
@@ -3001,7 +3518,7 @@ static LRESULT CALLBACK edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             break;
         case WM_KILLFOCUS:
             r = CallWindowProcW(g_edit_proc, wnd, msg, wp, lp);
-            if (g_time_open && !g_closing) {   // clicked or tabbed elsewhere: the field closes, nothing is picked
+            if (g_time_open && !g_closing && (HWND)wp != g_win) {   // clicked elsewhere: the sheet closes, nothing is picked
                 g_time_open = FALSE;
                 ShowWindow(wnd, SW_HIDE);
                 PostMessageW(g_win, WM_NT_VIEW, 0, 0);
@@ -3068,7 +3585,8 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         pt.y = (short)HIWORD(lp);
         if (def == HTCLIENT && wnd == g_win) {
             ScreenToClient(wnd, &pt);
-            if (pt.y < L.head_h && !in_rect(&L.close, pt.x, pt.y) && !in_rect(&L.tab[0], pt.x, pt.y) && !in_rect(&L.tab[1], pt.x, pt.y))
+            if (pt.y < L.head_h && !in_rect(&L.close, pt.x, pt.y) && !in_rect(&L.tab[0], pt.x, pt.y) && !in_rect(&L.tab[1], pt.x, pt.y) &&
+                !in_rect(&L.cal_btn, pt.x, pt.y))
                 return HTCAPTION;
         }
         return def;
@@ -3087,6 +3605,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             g_tracking = TRUE;
         }
         g_key_nav = FALSE;
+        if (g_dial_drag) { dial_set(x, y); return 0; }
         if (g_thumb_drag) {
             int vis = L.list_b - L.list_t, th = L.thumb.bottom - L.thumb.top, track = vis - th;
             if (track > 0) g_scroll = (y - g_drag_dy - L.list_t) * L.scroll_max / track;
@@ -3117,6 +3636,16 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         Hit h = hit_at(x, y);
         g_key_nav = FALSE;
         if (h.k == H_PILL) { g_zone = Z_NONE; SetFocus(g_ed_text); relayout(); return 0; }
+        if (g_time_open && h.k >= H_CAL_PREV && h.k <= H_SHEET) {   // the sheet: the field keeps the focus (typing goes on)
+            if (GetFocus() != g_ed_time) SetFocus(g_ed_time);
+            if (h.k == H_DIAL) { g_dial_drag = TRUE; dial_set(x, y); SetCapture(wnd); return 0; }
+            g_press = h;
+            g_press_in = h.k != H_SHEET;
+            if (g_press_in) SetCapture(wnd);
+            relayout();
+            return 0;
+        }
+        if (g_time_open && (h.k == H_NONE || h.k == H_HEAD)) time_close(FALSE);   // a click beside the sheet ends it
         if (h.k != H_CHIP || L.chips[h.i].kind != NC_R_PICK) {
             if (GetFocus() == g_ed_text) g_field_hold = TRUE;
             if (GetFocus() != g_win) SetFocus(g_win);
@@ -3146,6 +3675,13 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         Hit h = hit_at(x, y), was = g_press;
         BOOL fire = g_press_in && same_hit(h, was);
         if (g_field_hold) { g_field_hold = FALSE; PostMessageW(wnd, WM_NT_VIEW, 0, 0); }   // the field is back to its size
+        if (g_dial_drag) {   // the hour set: on to the minutes (as a phone's clock does)
+            g_dial_drag = FALSE;
+            if (GetCapture() == wnd) ReleaseCapture();
+            if (g_pk_step == 1) g_pk_step = 2;
+            relayout();
+            return 0;
+        }
         g_mv_armed = FALSE;
         if (g_mv >= 0) {   // the drop (before the capture goes: its message would put the note back)
             g_mv_y = y;
@@ -3163,6 +3699,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_CAPTURECHANGED:
+        g_dial_drag = FALSE;
         if (g_field_hold) { g_field_hold = FALSE; PostMessageW(wnd, WM_NT_VIEW, 0, 0); }
         g_thumb_drag = FALSE;
         g_mv_armed = FALSE;
@@ -3224,6 +3761,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             if (!g_closing) relayout();   // and is back to its size
         } else if ((HWND)lp == g_ed_time && HIWORD(wp) == EN_CHANGE) {
             if (g_problem[0]) { set_problem(NULL); relayout(); }
+            if (g_time_open) pk_follow_text();
         }
         return 0;
     case WM_CTLCOLOREDIT: {
@@ -3425,6 +3963,9 @@ static void panel_open(void)
     g_editing = g_time_open = FALSE;
     g_chip = NC_R_NONE;
     g_pick_set = FALSE;
+    g_pick_cal = FALSE;
+    g_cal_view = FALSE;
+    g_dial_drag = FALSE;
     g_problem[0] = 0;
     g_deleting[0] = 0;
     g_flash_id[0] = g_flash_req[0] = g_flash_edit[0] = 0;
@@ -3502,6 +4043,22 @@ int notes_targets(const RECT *monitor, ClickTarget *out, int room)
     for (i = 0; i < L.nchips; ++i)
         if (!(g_time_open && L.chips[i].kind == NC_R_PICK)) target_add(monitor, out, room, &n, L.chips[i].r, NULL);
     target_add(monitor, out, room, &n, L.send, NULL);
+    if (!g_tab) target_add(monitor, out, room, &n, L.cal_btn, NULL);
+    if (g_time_open || cal_on()) {   // the month's days and arrows, or the sheet's head
+        const Month *mo = g_time_open ? &g_mo_pk : &g_mo_view;
+        if (g_time_open) {
+            target_add(monitor, out, room, &n, L.pk_date, NULL);
+            target_add(monitor, out, room, &n, L.pk_hour, NULL);
+            target_add(monitor, out, room, &n, L.pk_min, NULL);
+            target_add(monitor, out, room, &n, L.pk_ok, NULL);
+        }
+        if (!g_time_open || g_pk_step == 0) {
+            long long d, lo = g_time_open ? today_local() : mo->first;
+            target_add(monitor, out, room, &n, mo->prev, NULL);
+            target_add(monitor, out, room, &n, mo->next, NULL);
+            for (d = mo->first; d < mo->first + mo->len; ++d) if (d >= lo) target_add(monitor, out, room, &n, month_cell(mo, d), NULL);
+        }
+    }
     if (L.undo_on) target_add(monitor, out, room, &n, L.undo_btn, NULL);
     if (g_editing) {
         target_add(monitor, out, room, &n, L.ed_kind, NULL);

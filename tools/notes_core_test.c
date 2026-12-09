@@ -204,6 +204,33 @@ int main(void)
         CHECK(nc_due_key(0) > nc_due_key(5) && nc_due_key(5) == 5, "no time sorts last");
     }
 
+    // ---- the calendar's dates (aimon_notes.c's picker and 할 일 달력)
+    {
+        int y, m, d;
+        long long day = nc_days_from_civil(2026, 12, 9);
+        nc_civil(day, &y, &m, &d);
+        CHECK(y == 2026 && m == 12 && d == 9, "civil round trip");
+        CHECK(nc_days_from_civil(1970, 1, 1) == 0, "epoch is day 0");
+        CHECK(nc_days_from_civil(1969, 12, 31) == -1, "the day before the epoch");
+        CHECK(nc_weekday(0) == 4, "1970-01-01 was a Thursday");
+        CHECK(nc_weekday(day) == 3, "2026-12-09 is a Wednesday");
+        CHECK(nc_weekday(-1) == 3, "1969-12-31 was a Wednesday");
+        CHECK(nc_month_len(2028, 2) == 29 && nc_month_len(2026, 2) == 28 && nc_month_len(2100, 2) == 28 && nc_month_len(2000, 2) == 29, "February");
+        nc_civil(nc_add_months(nc_days_from_civil(2027, 1, 31), 1), &y, &m, &d);
+        CHECK(y == 2027 && m == 2 && d == 28, "Jan 31 + 1 month = Feb 28");
+        nc_civil(nc_add_months(nc_days_from_civil(2026, 12, 15), 1), &y, &m, &d);
+        CHECK(y == 2027 && m == 1 && d == 15, "December to January turns the year");
+        nc_civil(nc_add_months(nc_days_from_civil(2027, 1, 15), -1), &y, &m, &d);
+        CHECK(y == 2026 && m == 12 && d == 15, "January back to December");
+        // Korea (UTC+9): 2026-12-10 08:30 local is 2026-12-09 23:30 UTC, and its local day is the 10th
+        {
+            long long kst = 9 * 3600000LL, at = nc_day_minute_ms(nc_days_from_civil(2026, 12, 10), 8 * 60 + 30, kst);
+            CHECK(nc_local_day(at, kst) == nc_days_from_civil(2026, 12, 10), "a to-do before 9:00 is on its own local day");
+            CHECK(nc_local_day(at, 0) == nc_days_from_civil(2026, 12, 9), "the same moment is the 9th in UTC");
+            CHECK(nc_local_minute(at, kst) == 8 * 60 + 30, "the local minute comes back");
+        }
+    }
+
     printf("notes core test: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

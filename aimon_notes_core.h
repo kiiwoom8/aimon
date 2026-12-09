@@ -329,6 +329,41 @@ static inline void nc_civil(long long z, int *y, int *m, int *d)
     *y = (int)(*m <= 2 ? yy + 1 : yy);
 }
 
+// Days since 1970-01-01 from a civil date (the inverse of nc_civil; m 1-12).
+static inline long long nc_days_from_civil(int y, int m, int d)
+{
+    long long yy = m <= 2 ? y - 1 : y, era = nc_floor_div(yy, 400), yoe = yy - era * 400;
+    long long doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1, doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+
+static inline int nc_month_len(int y, int m)
+{
+    static const int len[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (m == 2 && ((y % 4 == 0 && y % 100 != 0) || y % 400 == 0)) return 29;
+    return len[(m - 1 + 12) % 12];
+}
+
+// 0 Sunday .. 6 Saturday (1970-01-01 was a Thursday).
+static inline int nc_weekday(long long day) { return (int)(day - nc_floor_div(day + 4, 7) * 7 + 4); }
+
+// The same day of the month `months` away, kept inside that month (Jan 31 + 1 month = Feb 28 or 29).
+static inline long long nc_add_months(long long day, int months)
+{
+    int y, m, d, len;
+    long long ym;
+    nc_civil(day, &y, &m, &d);
+    ym = (long long)y * 12 + (m - 1) + months;
+    y = (int)nc_floor_div(ym, 12);
+    m = (int)(ym - (long long)y * 12) + 1;
+    len = nc_month_len(y, m);
+    return nc_days_from_civil(y, m, d > len ? len : d);
+}
+
+// The local day (days since 1970-01-01) a moment falls on, and the moment of a local day and minute (tz_ms: the zone then).
+static inline long long nc_local_day(long long utc_ms, long long tz_ms) { return nc_floor_div(utc_ms + tz_ms, 86400000LL); }
+static inline long long nc_day_minute_ms(long long day, int minute, long long tz_ms) { return day * 86400000LL + minute * 60000LL - tz_ms; }
+
 static inline size_t nc_put_text(wchar_t *out, size_t at, size_t cch, const wchar_t *s)
 {
     while (*s && at + 1 < cch) out[at++] = *s++;
