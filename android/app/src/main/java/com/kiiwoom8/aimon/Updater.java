@@ -104,6 +104,9 @@ final class Updater {
             File f = file(c);
             if (!(f.exists() && sha.equals(sha256(f)))) download(base + "Aimon.apk", f, v.optLong("size", 0));
             if (!sha.equals(sha256(f))) { f.delete(); return Tx.t("U_CORRUPT"); }
+            if (!force && TailmonService.MOVING.get() > 0) {   // a file going up or down would be cut: the next check installs
+                return "";
+            }
             return install(c, latest);
         } catch (Exception e) {
             return Tx.t("U_NOCHECK");

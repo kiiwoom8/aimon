@@ -787,7 +787,7 @@ static BOOL idle_long_enough(void)
     LASTINPUTINFO li;
     li.cbSize = sizeof(li);
     if (!GetLastInputInfo(&li)) return TRUE;
-    return GetTickCount() - li.dwTime >= AUTO_IDLE_MS && !recorder_running();
+    return GetTickCount() - li.dwTime >= AUTO_IDLE_MS && !recorder_running() && !parcel_transferring();   // a file going up or down would be cut
 }
 
 static void quiet_done(WPARAM result)

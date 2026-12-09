@@ -70,7 +70,7 @@ typedef struct {
 } DevResult;
 typedef struct { FileList files; ULONGLONG size[PC_FILES]; Dev to; BOOL bag; } SendJob;   // bag: into her bag, not to a device
 typedef struct { char id[24]; BOOL last; } ReadyMsg;
-typedef struct { int tid; char text[200]; } FailMsg;
+typedef struct { int tid; int n; char text[200]; } FailMsg;   // n: a number the text takes
 typedef struct { WCHAR path[MAX_PATH]; WCHAR name[130]; char from[96]; } RecvItem;
 typedef struct { int n; BOOL bag; RecvItem it[PC_RECV_MAX]; } RecvMsg;
 
@@ -103,6 +103,10 @@ static char g_arr[8][24];                       // UI: parcels whose arrival wit
 static int g_arr_n;
 static WCHAR g_last_path[MAX_PATH];             // UI: the last received file (the card's button, the balloon)
 static struct { BOOL on; int n; WCHAR title[128], sub[64]; DWORD since; BOOL bag; } g_card;   // UI: a received-file card waiting for its turn (bag: after the bag is off)
+
+static volatile LONG g_receiving;               // the inbox worker reads or downloads
+
+BOOL parcel_transferring(void) { return g_inited && (g_busy || g_receiving); }
 
 static BOOL stopping(void) { return InterlockedCompareExchange(&g_stopping, 0, 0) != 0; }
 
@@ -1078,11 +1082,12 @@ static int parcel_got(const char *arg)
     return r;
 }
 
-static void worker_note(int tid)
+static void worker_note(int tid, int n)
 {
     FailMsg *m = (FailMsg *)calloc(1, sizeof(FailMsg));
     if (!m) return;
     m->tid = tid;
+    m->n = n;
     post(PARCEL_OP_NOTE, m);
 }
 
@@ -1101,6 +1106,10 @@ static BOOL inbox_pass(Seen *seen, BOOL fresh, BOOL *asked, BOOL *told)
     v = tailmon_call("parcelInbox", fresh ? "{\"fresh\":1}" : "", 2, why, sizeof(why));
     if (!v) { free(msg); return FALSE; }
     *asked = TRUE;
+    if (fresh) {
+        int dropped = (int)tailmon_jnum(tailmon_jfind(v, "dropped"));
+        if (dropped > 0) worker_note(T_PC_DROPPED, dropped);
+    }
     list = tailmon_jfind(v, "list");
     list = ws(list);
     if (list && *list == '[') {
@@ -1143,13 +1152,13 @@ static BOOL inbox_pass(Seen *seen, BOOL fresh, BOOL *asked, BOOL *told)
             if (!saved && gone) {   // not on the VM any more: out of the list, or the bag would never come off
                 if (strncmp(g_gone, id, sizeof(g_gone) - 1) != 0) { snprintf(g_gone, sizeof(g_gone), "%.23s", id); all = FALSE; }
                 else if (parcel_got(arg) < 0) all = FALSE;
-                else if (bag) worker_note(T_PC_GONE);
+                else if (bag) worker_note(T_PC_GONE, 0);
                 p = ws(e);
                 continue;
             }
             if (!saved) {
                 if (!stopping()) all = FALSE;
-                if (!stopping() && bag && !*told) { *told = TRUE; worker_note(T_PC_GET_FAIL); }
+                if (!stopping() && bag && !*told) { *told = TRUE; worker_note(T_PC_GET_FAIL, 0); }
                 p = ws(e);
                 continue;
             }
@@ -1193,7 +1202,10 @@ static DWORD WINAPI inbox_worker(LPVOID param)
         if (!wake && (long)(now - due) < 0) continue;
         {
             static const DWORD retry[] = {5000, 15000, 30000, 60000};
-            BOOL asked = FALSE, ok = inbox_pass(seen, first && !g_sent_any, &asked, &told);
+            BOOL asked = FALSE, ok;
+            InterlockedExchange(&g_receiving, 1);
+            ok = inbox_pass(seen, first && !g_sent_any, &asked, &told);
+            InterlockedExchange(&g_receiving, 0);
             if (asked) first = FALSE;
             due = GetTickCount() + (ok ? PC_INBOX_BEAT : fails < 4 ? retry[fails] : PC_INBOX_RETRY);
             if (ok) told = FALSE;
@@ -1373,7 +1385,13 @@ void parcel_on_done(WPARAM op, LPARAM lp)
         }
         break;
     case PARCEL_OP_NOTE:
-        if (p) say(TX((TextId)((FailMsg *)p)->tid));
+        if (p) {
+            FailMsg *m = (FailMsg *)p;
+            WCHAR text[200];
+            _snwprintf(text, 200, TX((TextId)m->tid), m->n);   // a text without a number ignores it
+            text[199] = 0;
+            say(text);
+        }
         break;
     default:
         break;

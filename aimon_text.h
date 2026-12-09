@@ -242,6 +242,7 @@ typedef enum {
     T_PC_UNBAGGED,
     T_PC_GET_FAIL,
     T_PC_GONE,
+    T_PC_DROPPED,
     T_AW_DL_DONE,
     T_AW_DL_OPEN,
     T_AW_HUNGRY,

@@ -1900,6 +1900,8 @@ public class TailmonService extends Service {
     private long pcCardAt;                         // when files from the bag were saved: their card waits for it to come off (main)
     private int pcFails;                           // readings of the inbox that failed in a row (main)
     private volatile boolean pcFetchOk;            // her bag's files may be fetched: she is here, wearing it
+    /** files going up or coming down now (the self-update waits) */
+    static final java.util.concurrent.atomic.AtomicInteger MOVING = new java.util.concurrent.atomic.AtomicInteger();
     private static volatile boolean pcFresh;       // this process asked for its first inbox, or bagged a file (a service restart is no crash)
     private boolean pcLoaded;                      // the receiving thread's: `pcGot` is read
     private final java.util.HashSet<String> pcGone = new java.util.HashSet<>();   // the receiving thread's: the VM said it has not these, once
@@ -1987,7 +1989,10 @@ public class TailmonService extends Service {
         if (to.equals("bag")) pcFresh = true;
         pcBatches++;
         parcelSync();   // she puts the bag on
-        parcelSender.post(() -> parcelSendBatch(to, uris));
+        parcelSender.post(() -> {
+            MOVING.incrementAndGet();
+            try { parcelSendBatch(to, uris); } finally { MOVING.decrementAndGet(); }
+        });
     }
 
     /** the sending thread: every file in turn; ends by telling main how it went */
@@ -2075,7 +2080,10 @@ public class TailmonService extends Service {
         main.removeCallbacks(pcRetry);
         if (pcBusy) { pcAgain = true; return; }
         pcBusy = true;
-        parcelReceiver.post(this::parcelReceive);
+        parcelReceiver.post(() -> {
+            MOVING.incrementAndGet();
+            try { parcelReceive(); } finally { MOVING.decrementAndGet(); }
+        });
     }
 
     /** the receiving thread: inbox, then for each file not done: link, download, drop on the VM, `parcelGot` */
@@ -2089,6 +2097,8 @@ public class TailmonService extends Service {
             if (!pcFresh) ask.put(new JSONObject().put("fresh", 1));   // uploads a crash left in the bag go
             JSONObject box = Account.request(this, id, "parcelInbox", ask, 30000);
             pcFresh = true;
+            final int dropped = box.optInt("dropped");
+            if (dropped > 0) main.post(() -> Toast.makeText(this, Tx.t("P_DROPPED", dropped), Toast.LENGTH_LONG).show());
             if (!pcLoaded) {   // what this phone saved before it last stopped: never again, only its `parcelGot` may be left
                 for (String old : prefs(this).getString("pcGot", "").split(",")) {
                     if (!old.isEmpty()) { remember(pcDone, old); remember(pcNoGot, old); }

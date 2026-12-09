@@ -832,6 +832,7 @@ void parcel_arrived(void);                     // secretary_presence_arrive: she
 void parcel_sync(void);                        // tailmon_presence.c's 3 s turn: the bag she shows is the bag she carries
 void parcel_arrival(const char *id);           // she arrived here with a file sent to this PC alone: the bag off, read the inbox
 void parcel_delivery(const char *how, BOOL failed, const char *why); // the answer of parcelReady for the last file: "moved", "offline", "kept"
+BOOL parcel_transferring(void);                // any thread: a file is going up or coming down (the silent update waits)
 void parcel_open_folder(void);                 // show the last received file in Explorer (never opens the file)
 BOOL parcel_send_path(const WCHAR *path, BOOL phone_only);   // UI thread: a file of ours (a long clipboard text, a screenshot) as a parcel to a phone (the menu asks when several); FALSE = not started
 

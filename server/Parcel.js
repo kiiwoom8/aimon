@@ -183,6 +183,8 @@ function parcelReady_(me, id, carry, stateJson, shownMs) {
     credit_(d, shownMs, now);
     if (!handTo_(d, now, acct, p.to, 'parcel')) return null;
     d.parcel = p.id;
+    var bag = presence_(me.account).bag;   // the save above may have emptied the bag (expiry)
+    if (bag) d.bag = bag; else delete d.bag;
     if (st.set) d.state = st.value;
     delivery = 'moved';
     return d;
@@ -207,19 +209,20 @@ function parcelCancel_(me, id) {
 
 /* the files this device may fetch now: those sent to it and, while it holds the pet, those another device put in her bag.
    `bag`: how many files she carries. fresh (a client's first call after its start): its own bag uploads a crash left
-   unfinished go. An expiry that emptied the bag is written here, so the bag comes off. */
+   unfinished go (`dropped`: how many, the client says so). An expiry that emptied the bag is written here, so the bag comes off. */
 function parcelInbox_(me, opt) {
-  var fresh = !!(opt && opt.fresh), now = Date.now(), doc = parcelsOf_(me.account, now), d = presence_(me.account);
+  var fresh = !!(opt && opt.fresh), now = Date.now(), doc = parcelsOf_(me.account, now), d = presence_(me.account), dropped = 0;
   var dead = function (p) { return fresh && p.bag && p.st === 'up' && p.from === me.device; };
   if (doc.list.some(dead) || doc.list.filter(bagged_).length !== (Number(d.bag) || 0)) {
     locked_(function () {
       doc = parcelsOf_(me.account, now);
+      dropped = doc.list.filter(dead).length;
       doc.list = doc.list.filter(function (p) { return !dead(p); });
       parcelsSave_(me.account, doc, me.device);
       d = presence_(me.account);
     });
   }
-  return { now: now, bag: doc.list.filter(bagged_).length, list: doc.list.filter(function (p) {
+  return { now: now, dropped: dropped, bag: doc.list.filter(bagged_).length, list: doc.list.filter(function (p) {
     return p.st === 'ready' && (p.bag ? d.owner === me.device && p.from !== me.device : p.to === me.device);
   }).map(parcelView_) };
 }
