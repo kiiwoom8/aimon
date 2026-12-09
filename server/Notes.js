@@ -72,12 +72,40 @@ function noteOpen_(items, k) {
 /* the open notes of a list numbered 1..n in that order */
 function noteRenumber_(items, k) { noteOpen_(items, k).forEach(function (it, i) { it.ord = i + 1; }); }
 
+/* 쓰던 글 (Kim 2026-12-10: "auto save typing contents", and 아윤: the owner switches devices very often): the text typed in a
+   composer and not sent, kept per account so another device shows it in its own field. ONE draft, the one typed last
+   ({k: 0 할 일 / 1 메모, text, at, by}; last write wins). It lives in its own document (`notedraft`), not in `notes`, so a
+   pause in typing never bumps `seq` and no device reloads its list for it. The view carries it (`draft`, or null). A device
+   keeps what it last pushed or showed (`synced`) and takes the account's draft into its field only while the field still
+   holds that, so text typed here is never overwritten; noteAdd clears a draft that is the text just added; an empty text
+   clears it. noteAdd clears a draft that is the text just added, or a start of it written by the same device (a note sent within
+   the 500 ms before its last words were pushed). */
+function noteDraftGet_(aid) {
+  var v = docValue_(aid, 'notedraft');
+  return v && typeof v.text === 'string' && v.text ? { k: noteKind_(v.k), text: v.text, at: Number(v.at) || 0, by: String(v.by || '') } : null;
+}
+
+function noteDraftSet_(aid, by, k, text) {
+  text = typeof text === 'string' ? text.replace(/\r\n?/g, '\n') : '';
+  if (text.length > NOTES_.TEXT) throw noteErr_('invalid_argument', 'text');
+  if (!text.trim()) text = '';
+  rateLimit_('draft', aid, by);
+  return locked_(function () {
+    var now = Date.now(), old = noteDraftGet_(aid), kind = noteKind_(k);
+    if (!old && !text) return { draft: null, now: now };
+    if (old && old.text === text && old.k === kind) return { draft: old, now: now };   // nothing new
+    write_(docKey_(aid, 'notedraft'), text ? { value: { k: kind, text: text, at: now, by: String(by || '') }, at: now } : { value: null, at: now });
+    return { draft: noteDraftGet_(aid), now: now };
+  });
+}
+
 /* what a client sees: the open 할 일 in the user's order, the open 메모 in theirs, then done ones, the latest first */
 function notesView_(aid) {
   var d = read_(docKey_(aid, 'notes')), doc = notesDoc_(aid), now = Date.now();
   var open = noteOpen_(doc.items, 0).concat(noteOpen_(doc.items, 1)), done = doc.items.filter(function (i) { return i.done; });
   done.sort(function (a, b) { return b.done - a.done; });
-  return { now: now, seq: d ? Number(d.seq) || 0 : 0, max: NOTES_.MAX, text: NOTES_.TEXT, memoText: NOTES_.MEMO_TEXT, items: open.concat(done) };
+  return { now: now, seq: d ? Number(d.seq) || 0 : 0, max: NOTES_.MAX, text: NOTES_.TEXT, memoText: NOTES_.MEMO_TEXT, items: open.concat(done),
+    draft: noteDraftGet_(aid) };
 }
 
 function notesBytes_(value) { return Utilities.newBlob(JSON.stringify(value)).getBytes().length; }
@@ -146,6 +174,11 @@ function noteDo_(aid, by, req, op, a) {
         }
         if (!any) throw noteErr_('invalid_argument', 'patch');
       } else throw noteErr_('invalid_argument', 'patch');
+    }
+    if (added) {   // the draft that was just sent is done with: the same text, or what this device had pushed of it before the send
+      var dr = noteDraftGet_(aid), sentText = doc.items[doc.items.length - 1].text;
+      if (dr && (dr.text.trim() === sentText || (dr.by === String(by || '') && sentText.indexOf(dr.text.trim()) === 0)))
+        write_(docKey_(aid, 'notedraft'), { value: null, at: now });
     }
     doc.reqs.push(req);
     while (doc.reqs.length > NOTES_.REQ_KEEP) doc.reqs.shift();

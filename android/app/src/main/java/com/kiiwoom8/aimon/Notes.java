@@ -136,9 +136,30 @@ final class Notes {
         }
     }
 
-    /** a `notes` answer ({now, seq, max, items}) */
+    private static boolean draftKnown;       // an answer carried the account's draft (a server without drafts never does)
+    private static String draftText = "";
+
+    /** a `notes` answer ({now, seq, max, items, draft}) */
     static void remember(Context c, JSONObject view) {
-        if (view != null) remember(c, items(view.optJSONArray("items")), view.optLong("now"));
+        if (view == null) return;
+        if (view.has("draft")) {
+            JSONObject d = view.optJSONObject("draft");
+            synchronized (Notes.class) {
+                draftKnown = true;
+                draftText = d == null ? "" : d.optString("text", "");
+            }
+        }
+        remember(c, items(view.optJSONArray("items")), view.optLong("now"));
+    }
+
+    /** the account's draft as the last answer said (the text typed last on any device, "" = none); null when no answer had one */
+    static synchronized String remoteDraft() {
+        return draftKnown ? draftText : null;
+    }
+
+    /** the draft goes up (k: the list it was typed for; "" clears it) */
+    static JSONObject draft(Context c, int k, String text) throws Exception {
+        return Account.request(c, Account.ensure(c), "noteDraft", new JSONArray().put(k).put(text), 30000);
     }
 
     /** a copy of the last list of this account, null when none was seen yet */

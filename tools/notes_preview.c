@@ -603,6 +603,45 @@ static void keys_check(void)
     set_field_text(L"");
     pump(700);
     expect("an empty field leaves no draft", !file_has("draft "));
+    // the account's draft (typed on another device): into an empty field, never over what is typed here, cleared when it was sent
+    g_synced[0] = 0;
+    g_push_pending = FALSE;
+    g_rdraft_known = TRUE;
+    lstrcpynW(g_rdraft, L"from the phone", NT_MEMO + 2);
+    draft_pull();
+    field_text(cur, NT_MEMO + 2);
+    expect("sync: the account's draft fills an empty field", wcscmp(cur, L"from the phone") == 0 && wcscmp(g_synced, L"from the phone") == 0);
+    lstrcpynW(g_rdraft, L"from the phone, more", NT_MEMO + 2);
+    draft_pull();
+    field_text(cur, NT_MEMO + 2);
+    expect("sync: a newer draft replaces the one it showed", wcscmp(cur, L"from the phone, more") == 0);
+    set_field_text(L"from the phone, more, and mine");
+    lstrcpynW(g_rdraft, L"someone else again", NT_MEMO + 2);
+    draft_pull();
+    field_text(cur, NT_MEMO + 2);
+    expect("sync: what was typed here stays", wcscmp(cur, L"from the phone, more, and mine") == 0);
+    draft_commit();
+    expect("sync: and goes up with the next pause", g_push_pending && wcscmp(g_push_text, L"from the phone, more, and mine") == 0);
+    g_push_pending = FALSE;
+    set_field_text(L"mine");
+    lstrcpynW(g_synced, L"mine", NT_MEMO + 2);
+    g_rdraft[0] = 0;
+    draft_pull();
+    field_text(cur, NT_MEMO + 2);
+    expect("sync: a draft cleared elsewhere (sent) clears the field that still holds it", cur[0] == 0);
+    g_rdraft_known = FALSE;
+    lstrcpynW(g_rdraft, L"ignored", NT_MEMO + 2);
+    draft_pull();
+    field_text(cur, NT_MEMO + 2);
+    expect("sync: an old server (no draft field) changes nothing", cur[0] == 0);
+    set_field_text(L"saved sync state");
+    lstrcpynW(g_synced, L"saved sync state", NT_MEMO + 2);
+    notes_save();
+    expect("sync: the file keeps what was synced", file_has("dsync "));
+    set_field_text(L"");
+    g_synced[0] = 0;
+    g_push_pending = FALSE;
+    pump(700);
     // an unsent edit survives closing the panel
     set_field_text(L"later");
     start_edit(row_index("n0000003"));
@@ -624,6 +663,15 @@ static void keys_check(void)
     expect("a cancelled edit leaves no edit draft", !file_has("edraft "));
     set_field_text(L"");
     pump(700);
+    // the draft in the server's answer
+    g_rdraft_known = FALSE;
+    g_rdraft[0] = 0;
+    read_view("{\"now\":1,\"seq\":1,\"items\":[]}", FALSE);
+    expect("answer: an old server's view has no draft", !g_rdraft_known);
+    read_view("{\"now\":1,\"seq\":1,\"items\":[],\"draft\":{\"k\":1,\"text\":\"hi\\nthere \\u00e9\",\"at\":5,\"by\":\"web\"}}", FALSE);
+    expect("answer: a draft is read, line breaks and all", g_rdraft_known && wcscmp(g_rdraft, L"hi\nthere \u00e9") == 0);
+    read_view("{\"now\":1,\"seq\":1,\"items\":[],\"draft\":null}", FALSE);
+    expect("answer: draft null is no draft", g_rdraft_known && g_rdraft[0] == 0);
     printf("%d key and draft checks failed\n", g_kfail);
 }
 

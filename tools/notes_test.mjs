@@ -8,7 +8,7 @@ const FILES = ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Social',
 const data = new Map(), cache = new Map();
 const props = {
   getProperty: k => data.get(k) ?? null,
-  setProperty: (k, v) => { assert.ok(Buffer.byteLength(v) < (/:notes$/.test(k) ? 256 * 1024 : 9000), 'a property over its limit: ' + k); data.set(k, v); },
+  setProperty: (k, v) => { assert.ok(Buffer.byteLength(v) < (/:(notes|notedraft)$/.test(k) ? 256 * 1024 : 9000), 'a property over its limit: ' + k); data.set(k, v); },
   setProperties: batch => Object.entries(batch).forEach(([k, v]) => props.setProperty(k, v)),
   deleteProperty: k => data.delete(k),
   getKeys: () => [...data.keys()],
@@ -343,6 +343,45 @@ const lee = account('lee', 'lee@example.com', ['pc', 'android']);
   eq(box.odds, [{ label: '흔함', pct: 90 }, { label: '귀함', pct: 10 }], 'the shop view carries the odds');
   ok(shop.items.filter(i => i.id !== 'box').every(i => i.odds === undefined), 'items without chance carry no odds');
   CATALOG.items.length = 0; saved.forEach(i => CATALOG.items.push(i));
+}
+
+/* ---- 쓰던 글: one draft per account, last write wins, never bumps seq, cleared by the add of the same text ---- */
+{
+  const seq0 = dev(kim.pc, 'notes').seq;
+  eq(dev(kim.phone, 'notes').draft, null, 'no draft at first');
+  let r = dev(kim.pc, 'noteDraft', 0, 'half a thought');
+  eq([r.draft.k, r.draft.text, r.draft.by], [0, 'half a thought', 'pc:kim'], 'a draft is kept with its device');
+  let w = dev(kim.phone, 'notes');
+  eq(w.draft.text, 'half a thought', 'another device sees it in the view');
+  eq(w.seq, seq0, 'a draft does not bump seq: no device reloads its list for it');
+  eq(web(kim, 'notes').draft.text, 'half a thought', 'the web page sees it');
+  r = dev(kim.phone, 'noteDraft', 1, 'later, from the phone\r\nsecond line');
+  eq([r.draft.k, r.draft.text, r.draft.by], [1, 'later, from the phone\nsecond line', 'android:kim'], 'last write wins, line breaks as \\n');
+  eq(web(kim, 'noteDraft', 0, 'from the web').draft.by, 'web', 'the web page writes it too');
+  refuses(() => dev(kim.pc, 'noteDraft', 0, 'x'.repeat(10001)), /invalid_argument/, 'a draft over the note limit is refused');
+  eq(dev(kim.pc, 'noteDraft', 0, '   ').draft, null, 'blank text clears it');
+  eq(dev(kim.pc, 'noteDraft', 0, '').draft, null, 'clearing nothing is fine');
+  eq(dev(kim.pc, 'notes').seq, seq0, 'still no seq change');
+  // sending the same text clears it; another text leaves it
+  dev(kim.pc, 'noteDraft', 0, 'buy stamps');
+  dev(kim.phone, 'noteAdd', req(), 'something else', 0);
+  eq(dev(kim.pc, 'notes').draft.text, 'buy stamps', 'a different note leaves the draft');
+  dev(kim.phone, 'noteAdd', req(), '  buy stamps ', 0);
+  eq(dev(kim.pc, 'notes').draft, null, 'the note that was the draft clears it');
+  // sent a moment after typing: the draft on the account is only the start of what was sent, by the same device
+  dev(kim.pc, 'noteDraft', 0, 'call the den');
+  dev(kim.pc, 'noteAdd', req(), 'call the dentist at nine', 0);
+  eq(dev(kim.phone, 'notes').draft, null, 'a start of the note, from the device that sent it, is cleared with it');
+  dev(kim.pc, 'noteDraft', 0, 'call the vet');
+  dev(kim.phone, 'noteAdd', req(), 'call the dentist again', 0);
+  eq(dev(kim.pc, 'notes').draft.text, 'call the vet', 'another device\'s unrelated draft stays');
+  dev(kim.pc, 'noteDraft', 0, '');
+  // an account's draft is its own
+  eq(dev(mia.pc, 'notes').draft, null, 'another account sees none');
+  dev(kim.pc, 'noteDraft', 1, 'private');
+  eq(dev(mia.pc, 'notes').draft, null, 'and still none');
+  refuses(() => dev(mia.pc, 'put', 'notedraft', { value: 1 }), /./, 'put refuses the document');
+  dev(kim.pc, 'noteDraft', 0, '');
 }
 
 console.log('notes test: ' + checks + ' checks passed');

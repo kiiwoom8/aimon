@@ -126,6 +126,7 @@ var MSG_ROWS_ = [
   ['rate.ideareport', '신고', 'report', '通報'],
   ['rate.parcel', '파일 보내기', 'sending files', 'ファイル送信'],
   ['rate.note', '메모', 'notes', 'メモ'],
+  ['rate.draft', '쓰던 글', 'draft', '下書き'],
 
   /* ---- Social.js ---- */
   ['soc.nickBad', '닉네임은 2~12자로 지어 주세요. @와 줄바꿈은 쓸 수 없어요', 'Nicknames are 2 to 12 characters. @ and line breaks are not allowed', 'ニックネームは2〜12文字にしてください。@と改行は使えません'],

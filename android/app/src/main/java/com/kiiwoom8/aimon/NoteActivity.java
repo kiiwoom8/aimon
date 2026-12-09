@@ -29,7 +29,9 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
     private boolean listening;   // the speech recognizer is in front: leaving for it does not end the sheet
 
     private NoteSheet sheet;
-    private final Runnable reload = () -> { if (sheet != null) sheet.reload(); };
+    private final Runnable reload = () -> { if (sheet != null) { sheet.reload(); pullDraft(); } };
+    // the draft text this phone last pushed or showed: the account's draft replaces the field only while it still holds that
+    private static final String SYNCED = "noteDraftSynced";
     private boolean ended;
 
     /** the bubble's 메모 item */
@@ -95,6 +97,7 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
         if (sheet == null || isChangingConfigurations() || ended) return;
         // kept on every stop, the recognizer's too: Android may end the process while it is in front (미나미 #27)
         keepNow();
+        pushDraft();
         if (listening) return;   // the recognizer covers it; its answer comes back here (onActivityResult)
         sheet.flushDelete();
         ended = true;
@@ -118,7 +121,47 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
     /* 500 ms after the last keystroke, not only when the screen goes away: a crash or a killed process loses nothing typed
        (Kim 2026-12-10: "auto save typing contents") */
     @Override public void typing() {
-        if (sheet != null && !ended) keepNow();
+        if (sheet != null && !ended) { keepNow(); pushDraft(); }
+    }
+
+    private String synced() {
+        return Account.cache(this).getString(SYNCED, "");
+    }
+
+    private void setSynced(String t) {
+        Account.cache(this).edit().putString(SYNCED, t).apply();
+    }
+
+    /* the account's draft (typed on another device) goes into an empty field, or one still holding what was last synced; text
+       typed here since stays and goes up with the next pause */
+    private void pullDraft() {
+        String remote = Notes.remoteDraft();
+        if (remote == null || sheet == null || ended) return;
+        String sy = synced();
+        if (remote.equals(sy)) return;
+        String cur = sheet.draftNow();
+        if (!cur.isEmpty() && !cur.equals(sy)) return;
+        setSynced(remote);
+        sheet.replaceDraft(remote);
+        keepDraft(remote);
+    }
+
+    private void pushDraft() {
+        if (sheet == null) return;
+        final String text = sheet.draftNow().trim().isEmpty() ? "" : sheet.draftNow();
+        if (text.equals(synced())) return;
+        final int k = sheet.kindNow();
+        final Context app = getApplicationContext();
+        new Thread(() -> {
+            try {
+                Notes.draft(app, k, text);
+                setSyncedApp(app, text);
+            } catch (Exception ignored) { /* offline or an older server: the next pause tries again */ }
+        }, "aimon-draft").start();
+    }
+
+    private static void setSyncedApp(Context app, String t) {
+        Account.cache(app).edit().putString(SYNCED, t).apply();
     }
 
     private void keepDraft(String draft) {
@@ -129,7 +172,10 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
 
     @Override public void send(Notes.Item item, String text, long due, String choice, int kind) {
         final Context app = getApplicationContext();
-        if (item == null) NoteOutbox.add(app, Notes.newNoteId(), text, due, kind);
+        if (item == null) {
+            NoteOutbox.add(app, Notes.newNoteId(), text, due, kind);
+            setSynced(sheet != null ? sheet.draftNow() : text);   // the server clears the draft with the add; until then a draft read before it is not put back
+        }
         else {
             try {
                 JSONObject patch = new JSONObject();

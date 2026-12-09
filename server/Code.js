@@ -104,7 +104,7 @@ var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim:
                 tourDone: 1, achvSeen: 1, achvPending: 1,
                 socialInbox: 1, socialWave: 1, socialAck: 1,
                 parcelSend: 1, parcelReady: 1, parcelCancel: 1, parcelInbox: 1, parcelGet: 1, parcelGot: 1,
-                notes: 1, noteAdd: 1, noteSet: 1, noteDel: 1 };
+                notes: 1, noteAdd: 1, noteSet: 1, noteDel: 1, noteDraft: 1 };
 var UNSIGNED_OK_ = { whoami: 1, forget: 1 };   // a device of an account without a Google address may only do these
 var GONE_ = { register: 1, pairJoin: 1, pairCode: 1 };
 
@@ -493,6 +493,7 @@ var API_ = {
   noteAdd: function (me, req, text, due, id, k) { return noteDo_(me.account, me.device, req, 'add', { text: text, due: due, id: id, k: k }); },
   noteSet: function (me, req, id, patch) { patch = patch && typeof patch === 'object' ? patch : {}; patch.id = id; return noteDo_(me.account, me.device, req, 'set', patch); },
   noteDel: function (me, req, id) { return noteDo_(me.account, me.device, req, 'del', { id: id }); },
+  noteDraft: function (me, k, text) { return noteDraftSet_(me.account, me.device, k, text); },
 
   /* ---- 아이몬 플러스 (Plus.js): time granted by the owner, signed like `grant` ---- */
   plusGrant: function (me, email, days, note, ts, sig) { return plusGrant_(email, days, note, ts, sig); },
@@ -848,7 +849,7 @@ var API_ = {
 
 /* achv, tour and inbox belonged to the removed achievements, tour and friends (2026-12-04): no client writes them */
 var SERVER_DOCS_ = { wallet: 1, ledger: 1, inventory: 1, catalog: 1, aimons: 1, reports: 1, achv: 1, tour: 1, social: 1, inbox: 1, parcels: 1,
-                     notes: 1, days: 1, plus: 1 };   // notes: noteAdd / noteSet / noteDel (Notes.js); plus: the server only; days: the removed 오늘의 기록
+                     notes: 1, notedraft: 1, days: 1, plus: 1 };   // notes: noteAdd / noteSet / noteDel (Notes.js); plus: the server only; days: the removed 오늘의 기록
 
 /* The Aimons a player owns (docs/SPECIES.md 3, 4.1): a starter Nyamo for every account plus pets bought as eggs in the
    shop, and the admin's own additions. Data lives in assets/species/<line>/species.json; this table is only the
@@ -2072,6 +2073,7 @@ var WEB_ = {
   noteAdd: function (token, a) { return noteDo_(webSession_(token).a, 'web', a[0], 'add', { text: a[1], due: a[2], id: a[3], k: a[4] }); },
   noteSet: function (token, a) { var p = a[2] && typeof a[2] === 'object' ? a[2] : {}; p.id = a[1]; return noteDo_(webSession_(token).a, 'web', a[0], 'set', p); },
   noteDel: function (token, a) { return noteDo_(webSession_(token).a, 'web', a[0], 'del', { id: a[1] }); },
+  noteDraft: function (token, a) { return noteDraftSet_(webSession_(token).a, 'web', a[0], a[1]); },
   adminPlus: function (token, a) { return adminPlus_(webSession_(token).a, a[0], a[1]); },
 
   /* runs item `id` of a device's published menu on that device (it long-polls and finds c-<device>) */

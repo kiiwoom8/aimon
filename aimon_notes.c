@@ -78,6 +78,15 @@ static volatile LONG g_offline;               // the last call for a queued chan
 static WCHAR g_draft[NT_MEMO + 2];            // what was typed for a new note and not sent: kept for the next opening, and in the file (draft_commit); under g_cs
 static char g_edraft_id[16];                  // the note whose edit was typed and not sent, and its text: kept the same way
 static WCHAR g_edraft[NT_MEMO + 2];
+// The draft also goes to the account (noteDraft: one draft, the one typed last, last write wins) and comes back from it, so another
+// device shows it. g_synced is the text this PC last pushed or showed (in the file as dsync): the account's draft (g_rdraft, from the
+// last answer) replaces the field only while the field still holds that, so text typed here is never overwritten. Under g_cs.
+static WCHAR g_synced[NT_MEMO + 2];
+static WCHAR g_rdraft[NT_MEMO + 2];
+static BOOL g_rdraft_known;                   // an answer carried `draft` (a server without drafts never does)
+static WCHAR g_push_text[NT_MEMO + 2];
+static int g_push_k;
+static BOOL g_push_pending;
 static volatile LONG g_tab_saved;             // the panel's list when it last closed (0 할 일, 1 메모장), kept in the file
 static CRITICAL_SECTION g_file_cs;            // "<settings>.notes": one writer at a time
 
@@ -250,6 +259,25 @@ static BOOL read_view(const char *v, BOOL applied)
         if (changed) notes_save();   // the list this PC shows while offline or right after a start
     }
     free(fresh);
+    {
+        const char *d = tailmon_jfind(v, "draft");
+        if (d) {   // {k, text, at, by} or null
+            AimonBuf b = {0};
+            WCHAR *tmp = (WCHAR *)calloc(NT_MEMO + 2, sizeof(WCHAR));
+            if (tmp) {
+                if (*d == '{') {
+                    const char *t = tailmon_jfind(d, "text");
+                    if (t && tailmon_jstr(t, &b) && b.p) u8_to_w(b.p, tmp, NT_MEMO + 1);
+                }
+                EnterCriticalSection(&g_cs);
+                lstrcpynW(g_rdraft, tmp, NT_MEMO + 2);
+                g_rdraft_known = TRUE;
+                LeaveCriticalSection(&g_cs);
+                free(tmp);
+            }
+            free(b.p);
+        }
+    }
     InterlockedExchange(&g_load_fail, 0);
     post = g_post_wnd;
     if (post) PostMessageW(post, WM_NT_VIEW, 0, 0);
@@ -259,7 +287,7 @@ static BOOL read_view(const char *v, BOOL applied)
 // ---------------------------------------------------------------------------
 // "<settings>.notes": the queue of changes not yet answered and the last list, so notes written offline survive a restart and
 // go out when the server can be reached, and the panel shows the notes with no connection. Text lines (any build reads them):
-//   aimon-notes 1 / acct <account> / off <ms> / tab <0|1> / draft <utf8 hex> / edraft <note id> <utf8 hex> / note <id> <due> <done> <seen> <utf8 hex> <k> <ord>
+//   aimon-notes 1 / acct <account> / off <ms> / tab <0|1> / draft <utf8 hex> / dsync <utf8 hex> / edraft <note id> <utf8 hex> / note <id> <due> <done> <seen> <utf8 hex> <k> <ord>
 //   job <op> <req> <id or -> <due> <flags> <made> <utf8 hex>
 // (k and ord came later: a file without them reads as 할 일 in the server's order.)
 
@@ -354,6 +382,10 @@ static void notes_save(void)
     if (WideCharToMultiByte(CP_UTF8, 0, g_draft, -1, utf8, sizeof(utf8), NULL, NULL) <= 0) utf8[0] = 0;
     LeaveCriticalSection(&g_cs);
     if (utf8[0]) { aimon_buf_str(&b, "draft "); put_hex(&b, utf8); aimon_buf_str(&b, "\n"); }
+    EnterCriticalSection(&g_cs);
+    if (WideCharToMultiByte(CP_UTF8, 0, g_synced, -1, utf8, sizeof(utf8), NULL, NULL) <= 0) utf8[0] = 0;
+    LeaveCriticalSection(&g_cs);
+    if (utf8[0]) { aimon_buf_str(&b, "dsync "); put_hex(&b, utf8); aimon_buf_str(&b, "\n"); }
     EnterCriticalSection(&g_cs);
     if (WideCharToMultiByte(CP_UTF8, 0, g_edraft, -1, utf8, sizeof(utf8), NULL, NULL) <= 0) utf8[0] = 0;
     snprintf(eid, sizeof(eid), "%s", g_edraft_id);
@@ -466,6 +498,10 @@ static void notes_load(void)
             word(&p, s_hex, sizeof(s_hex));
             get_hex(s_hex, s_utf8, sizeof(s_utf8));
             u8_to_w(s_utf8, g_draft, NT_MEMO + 1);
+        } else if (!strcmp(kind, "dsync")) {
+            word(&p, s_hex, sizeof(s_hex));
+            get_hex(s_hex, s_utf8, sizeof(s_utf8));
+            u8_to_w(s_utf8, g_synced, NT_MEMO + 1);
         } else if (!strcmp(kind, "edraft")) {
             word(&p, g_edraft_id, sizeof(g_edraft_id));
             word(&p, s_hex, sizeof(s_hex));
@@ -529,6 +565,8 @@ static BOOL account_ready(void)
                 g_njobs = 0;
                 g_nnotes = 0;
                 g_loaded = FALSE;
+                g_draft[0] = g_edraft[0] = g_edraft_id[0] = g_synced[0] = g_rdraft[0] = g_push_text[0] = 0;   // another account's text
+                g_rdraft_known = g_push_pending = FALSE;
             }
             snprintf(g_acct, sizeof(g_acct), "%s", id.account);
             changed = TRUE;
@@ -612,6 +650,46 @@ static int do_job(const Job *j, char *why, int cch)
     return JR_RETRY;
 }
 
+// The draft goes up (the worker, between changes): a refusal or an old server ends it, a lost connection tries again.
+static BOOL draft_push(void)
+{
+    WCHAR *text = (WCHAR *)malloc((NT_MEMO + 2) * sizeof(WCHAR));
+    char *utf8 = (char *)malloc(NT_MEMO * 3 + 8), why[200], *v;
+    AimonBuf args = {0};
+    int k;
+    BOOL sent = FALSE;
+
+    if (!text || !utf8) { free(text); free(utf8); return FALSE; }
+    EnterCriticalSection(&g_cs);
+    lstrcpynW(text, g_push_text, NT_MEMO + 2);
+    k = g_push_k;
+    g_push_pending = FALSE;
+    LeaveCriticalSection(&g_cs);
+    if (WideCharToMultiByte(CP_UTF8, 0, text, -1, utf8, NT_MEMO * 3 + 8, NULL, NULL) <= 0) utf8[0] = 0;
+    put_ll(&args, k);
+    aimon_buf_str(&args, ",");
+    aimon_buf_json(&args, utf8);
+    v = args.failed ? NULL : tailmon_call("noteDraft", args.p, NT_SLOT, why, sizeof(why));
+    free(args.p);
+    if (v) {
+        sent = TRUE;
+        free(v);
+    } else if (!strstr(why, "invalid_argument") && !strstr(why, "busy:") && !strstr(why, "unknown") && !strstr(why, "not_found")) {
+        EnterCriticalSection(&g_cs);   // lost connection: again, unless a newer text is waiting
+        if (!g_push_pending) { lstrcpynW(g_push_text, text, NT_MEMO + 2); g_push_k = k; g_push_pending = TRUE; }
+        LeaveCriticalSection(&g_cs);
+    }
+    if (sent) {
+        EnterCriticalSection(&g_cs);
+        lstrcpynW(g_synced, text, NT_MEMO + 2);
+        LeaveCriticalSection(&g_cs);
+        notes_save();
+    }
+    free(text);
+    free(utf8);
+    return sent;
+}
+
 static BOOL do_poll(void)
 {
     char why[200], *v = tailmon_call("notes", "", NT_SLOT, why, sizeof(why));
@@ -677,7 +755,7 @@ static void set_offline(BOOL off)
 // again after 5, 10, 20, 30 s; any answer from the server (a poll) sends it at once.
 static DWORD WINAPI notes_worker(LPVOID param)
 {
-    DWORD poll_at = 0, retry_at = 0;
+    DWORD poll_at = 0, retry_at = 0, draft_at = 0;
     BOOL polled = FALSE;
     (void)param;
     while (!g_stop) {
@@ -727,6 +805,12 @@ static DWORD WINAPI notes_worker(LPVOID param)
             if (done && res != JR_OK) job_failed(&job, why, res == JR_REFUSED);
             else if (done && g_post_wnd) PostMessageW(g_post_wnd, WM_NT_VIEW, 0, 0);   // the job left the queue: nothing to draw from it now
             if (g_njobs && res == JR_OK) SetEvent(g_ev);
+            continue;
+        }
+        if (g_push_pending && (long)(now - draft_at) >= 0 && account_ready()) {
+            BOOL ok = draft_push();
+            draft_at = GetTickCount() + (ok ? 0 : NT_RETRY_MS);
+            if (ok && g_push_pending) SetEvent(g_ev);
             continue;
         }
         if ((g_want || g_open) && ((long)(now - poll_at) >= 0 || InterlockedExchange(&g_wake, 0) || !polled) && account_ready()) {
@@ -2071,6 +2155,11 @@ static BOOL do_send(void)
         ok = queue_job_ex(JOB_ADD, NULL, utf8, due, g_tab ? JF_MEMO : 0, req);   // last in the list on show
     }
     if (!ok) { set_problem(TX(T_NOTE_FAIL)); relayout(); return FALSE; }
+    if (!g_editing) {   // the account clears its draft with the add; until then the sent text counts as synced, so a draft read before is not put back
+        EnterCriticalSection(&g_cs);
+        lstrcpynW(g_synced, text, NT_MEMO + 2);
+        LeaveCriticalSection(&g_cs);
+    }
     remember_sent(req, g_editing, text);
     snprintf(g_flash_req, sizeof(g_flash_req), "%s", req);
     g_flash_edit[0] = 0;
@@ -3591,7 +3680,7 @@ static void draft_commit(void)
 {
     WCHAR cur[NT_MEMO + 2], nw[NT_MEMO + 2], ed[NT_MEMO + 2];
     char eid[16];
-    BOOL changed;
+    BOOL changed, armed = FALSE;
 
     if (!g_ed_text) return;
     field_text(cur, NT_MEMO + 2);
@@ -3612,8 +3701,45 @@ static void draft_commit(void)
         lstrcpynW(g_edraft, ed, NT_MEMO + 2);
         snprintf(g_edraft_id, sizeof(g_edraft_id), "%s", eid);
     }
+    if (wcscmp(g_synced, nw) != 0 && (!g_push_pending || wcscmp(g_push_text, nw) != 0)) {
+        lstrcpynW(g_push_text, nw, NT_MEMO + 2);
+        g_push_k = g_tab;
+        g_push_pending = TRUE;
+        armed = TRUE;
+    }
     LeaveCriticalSection(&g_cs);
     if (changed) notes_save();
+    if (armed && g_ev) SetEvent(g_ev);
+}
+
+// The account's draft, as the last answer said, into the field: only while the field is empty or still holds what was last synced
+// (nothing typed here is lost); text typed since goes up with the next pause.
+static void draft_pull(void)
+{
+    WCHAR *remote = (WCHAR *)malloc((NT_MEMO + 2) * sizeof(WCHAR)), *sy = (WCHAR *)malloc((NT_MEMO + 2) * sizeof(WCHAR));
+    WCHAR cur[NT_MEMO + 2];
+    BOOL known;
+
+    if (!remote || !sy) { free(remote); free(sy); return; }
+    EnterCriticalSection(&g_cs);
+    known = g_rdraft_known;
+    lstrcpynW(remote, g_rdraft, NT_MEMO + 2);
+    lstrcpynW(sy, g_synced, NT_MEMO + 2);
+    LeaveCriticalSection(&g_cs);
+    if (known && g_ed_text && !g_closing && wcscmp(remote, sy) != 0) {
+        const WCHAR *mine = g_editing ? g_new_save : (field_text(cur, NT_MEMO + 2), cur);
+        if (!mine[0] || wcscmp(mine, sy) == 0) {
+            if (g_editing) lstrcpynW(g_new_save, remote, NT_MEMO + 2);
+            else set_field_text(remote);
+            EnterCriticalSection(&g_cs);
+            lstrcpynW(g_synced, remote, NT_MEMO + 2);
+            lstrcpynW(g_draft, remote, NT_MEMO + 2);
+            LeaveCriticalSection(&g_cs);
+            notes_save();
+        }
+    }
+    free(remote);
+    free(sy);
 }
 
 static void free_back(void)
@@ -3842,6 +3968,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         } else if (wp == NP_TM_ANIM) anim_tick();
         return 0;
     case WM_NT_VIEW:
+        draft_pull();
         rows_rebuild();
         relayout();
         return 0;

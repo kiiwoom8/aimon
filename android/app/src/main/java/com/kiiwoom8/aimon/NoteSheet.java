@@ -503,6 +503,18 @@ final class NoteSheet extends FrameLayout {
         return editing != null ? draft : field.getText().toString();
     }
 
+    /** the account's draft replaces what is in the field (the activity decides that nothing typed is lost) */
+    void replaceDraft(String s) {
+        if (editing != null) { draft = s; return; }
+        field.setText(s);
+        field.setSelection(field.length());
+    }
+
+    /** the list the composer writes for: 0 = 할 일, 1 = 메모장 */
+    int kindNow() {
+        return tab;
+    }
+
     void setDraft(String s) {
         if (s == null || s.isEmpty() || editing != null) return;
         field.setText(s);

@@ -165,6 +165,7 @@ function ntRender(v) {
   if (v.text) { nt.textMax = v.text; if ($('noteText')) $('noteText').maxLength = v.text; }   // the to-do limit (was 200)
   if (v.memoText) { nt.memoMax = v.memoText; if ($('memoText')) $('memoText').maxLength = v.memoText; }
   ntDraw();
+  if (typeof ntDraftPull === 'function') ntDraftPull(v.draft);
 }
 function ntDraw() {
   if (nt.drag || nt.settling) return;
@@ -526,7 +527,7 @@ $('noteForm').addEventListener('submit', function (e) {
   call('noteAdd', [ntReq(key), text, due], function (v) {
     ntDone(key); ntAdded(v, function () {
       if ($('noteText').value !== sent) return;
-      $('noteText').value = ''; ntDraftSave('noteText');
+      $('noteText').value = ''; ntDraftSave('noteText', sent);
       if ($('noteDue').value === sentDue) $('noteDue').value = '';
       if (nt.cal) ntCalDue();   // the next to-do goes on the same day
     });
@@ -540,7 +541,7 @@ $('memoForm').addEventListener('submit', function (e) {
   var key = 'addm:' + text;
   nt.adding = true; ntDraw();
   call('noteAdd', [ntReq(key), text, 0, '', 1], function (v) {
-    ntDone(key); ntAdded(v, function () { if ($('memoText').value === sent) { $('memoText').value = ''; ntDraftSave('memoText'); } });
+    ntDone(key); ntAdded(v, function () { if ($('memoText').value === sent) { $('memoText').value = ''; ntDraftSave('memoText', sent); } });
   }, function () { ntDone(key); nt.adding = false; ntDraw(); }, function () { nt.adding = false; ntDraw(); });
 });
 /* the 메모장 composer: Enter is a line break, Ctrl+Enter (⌘+Enter) adds it, as in the 고치기 panel (미나미's audit) */
@@ -589,12 +590,32 @@ $('noteList').addEventListener('keydown', function (e) {
    back in the field: a closed tab, a reload or a crash does not lose it (Kim 2026-12-10: "auto save typing contents"). A sent
    note clears it (ntAdded's clear), an empty field leaves none. */
 var NT_DRAFT_KEY = { noteText: 'aimonNoteDraft', memoText: 'aimonMemoDraft' }, ntDraftTimer = {};
-function ntDraftSave(id) {
+/* The same draft goes to the account (noteDraft: one draft, the one typed last, last write wins) so another device shows it.
+   `synced` is the draft text this browser last pushed or showed: the account's draft replaces a field only while that field
+   still holds it, so what is typed here is never overwritten (ntDraftPull, from every list the server answers). */
+function ntSynced() { try { return localStorage.getItem('aimonDraftSynced') || ''; } catch (e) { return ''; } }
+function ntSetSynced(t) { try { if (t) localStorage.setItem('aimonDraftSynced', t); else localStorage.removeItem('aimonDraftSynced'); } catch (e) {} }
+function ntDraftSave(id, sent) {
   clearTimeout(ntDraftTimer[id]);
-  try {
-    var v = $(id).value;
-    if (v.trim()) localStorage.setItem(NT_DRAFT_KEY[id], v); else localStorage.removeItem(NT_DRAFT_KEY[id]);
-  } catch (e) {}
+  var v = $(id).value;
+  try { if (v.trim()) localStorage.setItem(NT_DRAFT_KEY[id], v); else localStorage.removeItem(NT_DRAFT_KEY[id]); } catch (e) {}
+  // a sent note: the server clears the account's draft with the add; until it has, the sent text counts as synced, so a draft
+  // read before the add is not put back in the emptied field
+  if (sent !== undefined) { ntSetSynced(typeof sent === 'string' ? sent : ''); return; }
+  var text = v.trim() ? v : '';
+  if (text === ntSynced()) return;
+  call('noteDraft', [id === 'memoText' ? 1 : 0, text], function (r) { if (r && r.draft !== undefined) ntSetSynced(text); }, function () {}, function () {});
+}
+function ntDraftPull(d) {
+  if (d === undefined) return;   // a server without drafts
+  var remote = d ? d.text : '', synced = ntSynced();
+  if (remote === synced) return;
+  var ids = Object.keys(NT_DRAFT_KEY), target = d ? (d.k ? 'memoText' : 'noteText') : '', f = target && $(target), done = false;
+  if (f && (f.value === '' || f.value === synced)) { f.value = remote; done = true; }
+  else if (!d) ids.forEach(function (id) { if ($(id) && $(id).value === synced) { $(id).value = ''; done = true; } });
+  if (!done) return;   // typed here since: it stays and goes up with the next pause
+  ntSetSynced(remote);
+  ids.forEach(function (id) { try { var v = $(id).value; if (v.trim()) localStorage.setItem(NT_DRAFT_KEY[id], v); else localStorage.removeItem(NT_DRAFT_KEY[id]); } catch (e) {} });
 }
 Object.keys(NT_DRAFT_KEY).forEach(function (id) {
   var f = $(id);

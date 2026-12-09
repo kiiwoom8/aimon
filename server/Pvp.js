@@ -25,6 +25,7 @@ var PVP_ = {
     idea:         { label: '아이디어 내기', windows: [{ ms: 3600000, acct: 6, dev: 6 }] },
     ideareport:   { label: '신고', windows: [{ ms: 3600000, acct: 10, dev: 10 }] },
     parcel:       { label: '파일 보내기', windows: [{ ms: 60000, acct: 10, dev: 6 }, { ms: 3600000, acct: 60, dev: 40 }] },
+    draft:        { label: '쓰던 글', windows: [{ ms: 60000, acct: 120, dev: 90 }, { ms: 3600000, acct: 1500, dev: 1000 }] },
     note:         { label: '메모', windows: [{ ms: 60000, acct: 40, dev: 30 }, { ms: 3600000, acct: 400, dev: 300 }] }
   },
   BATTLE_GAP_MS: 15000,        // the least time between two battle starts of one account (kept in the pvp document)

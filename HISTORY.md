@@ -5459,13 +5459,29 @@ currently impossible".
   last key and when the page is hidden, restored in an empty field at load, cleared by a sent note (`ntAdded`'s clear).
 - **Phone.** `onStop` already kept the draft and the edit; `NoteSheet.Listener.typing()` (default method, 500 ms after the
   last key) now does the same while typing, so a killed process loses at most half a second.
-- Not done: the draft on another device (the account's notes have no draft field; it needs a server change in
-  `server/Notes.js` and a new field in all three clients).
+- **Review round (아윤).** Shift+Tab from the field selects the LAST note (both keys from the box); after the last note
+  Tab reaches the time chips (PC) or the composer's own controls (web: time, mic, 추가; Shift+Tab before the first note
+  goes back to the field), so nothing is out of the keyboard's reach.
+- **Draft on every device** (the owner switches devices often). `noteDraft(k, text)` (`server/Notes.js`, the web page's
+  `WEB_`, the device API; limit `draft`): ONE draft per account, the one typed last, last write wins, in its own
+  document `notedraft` so a pause in typing never bumps `seq` (no device reloads its list for it). The `notes` view
+  carries it as `draft` (`{k, text, at, by}` or null). `noteAdd` clears a draft that is the text just added, or a start of
+  it written by the same device (a note sent within the 500 ms before its last words went up). Each client keeps
+  `synced`, the draft text it last pushed or showed, and takes the account's draft into its field only while the field is
+  empty or still holds `synced`, so what is typed here is never overwritten (3-way, no clocks); a sent note counts as
+  synced until the server's answer has cleared the draft, so an older draft read first is not put back. PC: `draft_push`
+  (the worker, between changes), `draft_pull` (on every view), `dsync` in the notes file; web: `ntDraftSave` /
+  `ntDraftPull`; phone: `NoteActivity.pushDraft` / `pullDraft`, `Notes.remoteDraft`. A device learns of a draft when it
+  reads the list (opening the panel, the page, the sheet; the PC every minute while its panel is open), not live.
+  Edits of existing notes are not synced. **Deploy:** the server part is `server/*.js` on the VM:
+  `tools/deploy_server.sh` (offline tests, then `deploy_web.sh` over SSH to the VM). It was not run here (SSH to the VM
+  needs the owner's OK); until it is, the clients' `noteDraft` calls fail quietly (an unknown function) and drafts stay
+  local; nothing else changes. `tools/notes_test.mjs` (116 checks) covers the server.
 
-Checked: `tools/notes_preview.exe` runs 22 checks on the real panel (Tab / Shift+Tab walk, the ends, Enter, Esc, the
+Checked: `tools/notes_preview.exe` runs 34 checks on the real panel (Tab / Shift+Tab walk, the ends, Enter, Esc, the
 IME key, the empty list, the draft file written only after the pause and gone when emptied, an edit kept through closing
 and coming back, a cancelled edit leaving none; they drive the panel with window messages, no keys are injected);
-`tools/notes_web_test.py` (38 checks, 8 new for the drafts); `tools/android_javac.sh` (PASS); `-Werror`-style build of
+`tools/notes_web_test.py` (52 checks); `tools/android_javac.sh` (PASS); `-Werror`-style build of
 `aimon_notes.c` clean. Not checked: a real Korean IME composition (the key arrives as `VK_PROCESSKEY` by Windows'
 contract), the phone, and the other device.
 
