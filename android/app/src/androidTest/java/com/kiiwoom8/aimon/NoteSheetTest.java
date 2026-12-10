@@ -159,6 +159,10 @@ public class NoteSheetTest {
             field(s).setText("");
             layout(s, w, h);
             assertTrue("emptied, the mic is back", shows(s, "\uD83C\uDFA4"));
+            s.heard("hello");
+            layout(s, w, h);
+            assertTrue("after dictation the mic stays for the next burst", shows(s, "\uD83C\uDFA4"));
+            field(s).setText("");
             assertEquals("할 일: the keyboard's action key is Send", EditorInfo.IME_ACTION_SEND, action(field(s)));
             View sheet = s.getChildAt(0);
             assertTrue("a long list scrolls inside the screen", sheet.getHeight() <= h && sheet.getHeight() > h / 2);

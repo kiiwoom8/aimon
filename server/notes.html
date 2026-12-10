@@ -67,10 +67,15 @@
   /* the composers start as one line and grow with the text (ntGrow), up to 45 % of the screen, then scroll */
   .nt-add { align-items:flex-end; flex-wrap:wrap; }
   .nt-field { flex:1 1 180px; min-width:0; resize:none; overflow-y:auto; line-height:1.4; max-height:min(45vh, 360px); }
+  /* the phone: idle, the composer is one row, the field and one button (the mic while empty and the browser can listen, else 추가;
+     with text 추가, and the mic only while dictating); the time is a second row while the form has the focus, text or a time (ntSlot
+     sets has-text, has-due and dictating) */
   @media (max-width:560px) {
-    #noteForm .nt-field { flex-basis:100%; }   /* the phone: the field takes the full width, the time and the buttons are under it */
-    #noteForm input[type=datetime-local] { flex:1 1 140px; }
-    #noteForm .btn.p { flex:1 0 96px; }
+    .nt-field { flex:1 1 0; min-width:120px; }
+    #noteForm input[type=datetime-local] { order:3; flex:1 1 100%; display:none; }
+    #noteForm:focus-within input[type=datetime-local], #noteForm.has-text input[type=datetime-local], #noteForm.has-due input[type=datetime-local] { display:block; }
+    .nt-add:not(.has-text) .nt-mic:not([hidden]) ~ .btn.p { display:none; }
+    .nt-add.has-text:not(.dictating) .nt-mic { display:none; }
   }
   @media (pointer:coarse) {   /* a touch screen: 44 px targets and 16 px text (a smaller one zooms the page when it takes the focus) */
     .nt-add .btn { min-height:44px; }
@@ -569,17 +574,32 @@ $('memoText').addEventListener('keydown', function (e) {
    initial big box"): every write to the value, typed or set by a draft, a send or dictation, refits it; a width change (rotation,
    the tab shown) does too. The 할 일 field sends with Enter (Shift+Enter is a line break), also on a touch screen (its keyboard's key
    says 보내기), as the one-line input did; 메모장 keeps Enter as a line break. 추가 sends without taking the keyboard down. */
+function ntSlot() {
+  Array.prototype.forEach.call(document.querySelectorAll('.nt-add'), function (f) {
+    var text = f.querySelector('textarea'), due = f.querySelector('input[type=datetime-local]');
+    f.classList.toggle('has-text', !!(text && text.value));
+    f.classList.toggle('has-due', !!(due && due.value));
+    f.classList.toggle('dictating', !!ntRec);
+  });
+}
 function ntGrow(el) {
   if (el.ntGrown) return;
   el.ntGrown = true;
   var get = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value'), w = 0;
   function fit() { el.style.height = 'auto'; if (!el.offsetWidth) return; el.style.height = el.scrollHeight + (el.offsetHeight - el.clientHeight) + 'px'; }
-  Object.defineProperty(el, 'value', { configurable: true, get: function () { return get.get.call(el); }, set: function (v) { get.set.call(el, v); fit(); } });
-  el.addEventListener('input', fit);
+  Object.defineProperty(el, 'value', { configurable: true, get: function () { return get.get.call(el); }, set: function (v) { get.set.call(el, v); fit(); ntSlot(); } });
+  el.addEventListener('input', function () { fit(); ntSlot(); });
   fit();
   if (window.ResizeObserver) new ResizeObserver(function () { if (el.offsetWidth !== w) { w = el.offsetWidth; if (w) fit(); } }).observe(el);
 }
 ['noteText', 'memoText'].forEach(function (id) { ntGrow($(id)); });
+(function () {   // the time field's value too: typed, picked from the calendar, or cleared by a send
+  var due = $('noteDue'), get = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  Object.defineProperty(due, 'value', { configurable: true, get: function () { return get.get.call(due); }, set: function (v) { get.set.call(due, v); ntSlot(); } });
+  due.addEventListener('input', ntSlot);
+  due.addEventListener('change', ntSlot);
+})();
+ntSlot();
 $('noteText').addEventListener('keydown', function (e) {
   if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
   e.preventDefault();
@@ -700,15 +720,17 @@ function ntListen(b) {
   };
   rec.onend = function () {
     ntRec = null;
+    ntSlot();
     b.classList.remove('on');
     b.setAttribute('aria-pressed', 'false');
     field.focus();
     try { field.setSelectionRange(field.value.length, field.value.length); } catch (x) {}
   };
   ntRec = rec;
+  ntSlot();
   b.classList.add('on');
   b.setAttribute('aria-pressed', 'true');
-  try { rec.start(); } catch (x) { ntRec = null; b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); }
+  try { rec.start(); } catch (x) { ntRec = null; ntSlot(); b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); }
 }
 
 $('noteList').addEventListener('click', function (e) {

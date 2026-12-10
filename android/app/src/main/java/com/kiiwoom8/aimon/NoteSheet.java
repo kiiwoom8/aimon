@@ -118,6 +118,7 @@ final class NoteSheet extends FrameLayout {
     private String problem = "";
     private Set<String> before;        // the ids before a new note went out, to find it in the answer
     private String flashId = "";
+    private boolean spoke;             // the text has dictated words: the mic stays beside send until the field is emptied
     private int tab;                   // 0 = 할 일, 1 = 메모장 (kept in the account's cache)
     // a drag in progress (long press on an open note): the row follows the finger, the others make room
     private List<View> openViews = new ArrayList<>();
@@ -310,6 +311,7 @@ final class NoteSheet extends FrameLayout {
             @Override public void onTextChanged(CharSequence s, int a, int b, int n) {}
             @Override public void afterTextChanged(Editable s) {
                 if (!problem.isEmpty() && !busy) problem = "";
+                if (s.length() == 0) spoke = false;
                 refreshSend();
                 refreshLine();
                 removeCallbacks(typingTick);
@@ -383,13 +385,13 @@ final class NoteSheet extends FrameLayout {
         titleRow.setVisibility(field.hasFocus() && room > 0 && room < screen * 0.8f ? GONE : VISIBLE);
     }
 
-    /* The one button slot beside the field (46 dp): the mic while there is nothing to send (only on a phone with a recognizer),
-       the send button once there is text or a note is being edited; the time chips show with it, or once a time was chosen. */
+    /* The button slot beside the field (46 dp): the mic while there is nothing to send (only on a phone with a recognizer),
+       the send button once there is text or a note is being edited (the mic stays beside it after dictation, `spoke`); the time chips show with it, or once a time was chosen. */
     private void applySlot() {
         boolean text = editing != null || !field.getText().toString().trim().isEmpty();
-        boolean listen = !text && listener.canListen();
-        mic.setVisibility(listen ? VISIBLE : GONE);
-        send.setVisibility(listen ? GONE : VISIBLE);
+        boolean can = listener.canListen();
+        mic.setVisibility(can && (!text || spoke) ? VISIBLE : GONE);   // a second burst of dictation needs the mic beside send
+        send.setVisibility(text || !can ? VISIBLE : GONE);
         chipScroll.setVisibility(tab == 1 || !(text || chip != Notes.R_NONE) ? GONE : VISIBLE);
     }
 
@@ -435,6 +437,7 @@ final class NoteSheet extends FrameLayout {
         int at = Math.max(0, Math.min(field.getSelectionEnd(), e.length()));
         String w = words.trim();
         if (at > 0 && !Character.isWhitespace(e.charAt(at - 1))) w = " " + w;
+        spoke = true;
         e.insert(at, w);   // the length filter keeps it within the list's limit
         field.setSelection(Math.min(field.length(), at + w.length()));
         showKeyboard();

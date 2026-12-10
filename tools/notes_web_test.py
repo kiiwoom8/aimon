@@ -96,6 +96,34 @@ def grow(pg):
     pg.evaluate("nt.adding = false; __calls = []; document.getElementById('noteText').value = ''")
 
 
+def phone(browser):
+    """at 360 px an idle composer is one row (the field and one button), the time is a second row only with the focus, text or a
+    time; the mic takes the slot while the field is empty, 추가 once there is text, the mic back only while dictating"""
+    ctx, pg = open_page(browser, FAKE_SR, 360)
+    pg.evaluate("document.getElementById('noteCard').style.cssText = 'display:block'; var e = document.getElementById('noteCard'); "
+                "while ((e = e.parentElement)) { e.hidden = false; e.style.display = 'block'; }")
+    vis = lambda sel: pg.evaluate("(function (e) { return !!e && e.offsetWidth > 0 && getComputedStyle(e).display !== 'none'; })(document.querySelector('%s'))" % sel)
+    form = lambda: pg.evaluate("document.getElementById('noteForm').offsetHeight")
+    check(form() < 60, 'phone: an idle composer is one row (%d px)' % form())
+    check(vis('#noteForm .nt-mic') and not vis('#noteForm .btn.p'), 'phone: empty, the mic is the one button')
+    check(not vis('#noteDue'), 'phone: idle, no time row')
+    pg.focus('#noteText')
+    check(vis('#noteDue'), 'phone: the focus shows the time row')
+    pg.focus('#noteDue')
+    check(vis('#noteDue'), 'phone: moving the focus to the time keeps it')
+    pg.evaluate("document.activeElement.blur()")
+    check(not vis('#noteDue'), 'phone: blurred and empty, the time row is gone')
+    pg.evaluate("document.getElementById('noteText').value = 'x'")
+    check(vis('#noteForm .btn.p') and not vis('#noteForm .nt-mic') and vis('#noteDue'), 'phone: text shows 추가 and the time, not the mic')
+    pg.evaluate("document.getElementById('noteText').value = ''; document.getElementById('noteDue').value = '2099-01-01T09:00'")
+    check(vis('#noteDue'), 'phone: a time set keeps the time row')
+    pg.evaluate("document.getElementById('noteDue').value = ''; document.getElementById('noteText').value = 'x'")
+    pg.click('#noteForm .btn.p', trial=True)
+    pg.evaluate("document.querySelector('#noteForm .nt-mic').click()")
+    check(vis('#noteForm .nt-mic') and vis('#noteForm .btn.p'), 'phone: dictating, the mic stays beside 추가')
+    ctx.close()
+
+
 def composer(pg):
     # 할 일: sent, then the next one typed before the answer: it stays
     pg.evaluate("document.getElementById('noteText').value = 'first'; document.getElementById('noteDue').value = ''")
@@ -317,6 +345,7 @@ def main():
             calendar(pg)
             ctx.close()
             drafts(browser)
+            phone(browser)
             ctx, pg = open_page(browser, NO_SR)
             check(pg.evaluate(MIC + ".hidden"), 'mic hidden without speech recognition')
             ctx.close()

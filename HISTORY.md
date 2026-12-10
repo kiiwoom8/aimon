@@ -5526,7 +5526,13 @@ increase note usability further, especially on mobile".
   button once there is text or a note is edited (without a recognizer the send button stays, dimmed until there is text).
   The reminder chips show only with text, an edit or a chosen time (`chip`). The title row (N_TITLE, count, 닫기) is hidden
   while the keyboard is up (`applyTitle`: the field has the caret and the sheet's window is under 80 % of the screen); the
-  handle and the tabs stay. Web on a touch screen: 16 px text (no focus zoom), 44 px fields and buttons.
+  handle and the tabs stay. After dictation the mic stays beside send until the field is emptied (`spoke`, set in `heard()`), so
+  a second burst needs no deleting. Web on a touch screen: 16 px text (no focus zoom), 44 px fields and buttons.
+- **Web composer on a phone (<= 560 px).** Idle it is one row, 41 px: the field and one button (the mic while the field is empty
+  and the browser can listen, else 추가; with text 추가, the mic back only while dictating). The time is a second row only while
+  the form has the focus (`:focus-within`, so moving from the field to the time keeps it), text or a time (`ntSlot` sets
+  `has-text`, `has-due`, `dictating` on the forms, also when the value is set by a draft, the calendar or a send). Before it was
+  three stacked rows with a full-width 추가. `notes_web_test.py` has a `phone` block at 360 px (idle height, the slot in each state).
 - **Web on a phone.** The 할 일 field takes the full width with the time and 추가 under it; buttons are 44 px tall on a
   touch screen; 추가 does not take the keyboard down (touch `pointerdown` is not defaulted), so notes can follow each
   other. Enter sends a 할 일 (Shift+Enter is a line break; the touch keyboard's key says 보내기, as the one-line input
