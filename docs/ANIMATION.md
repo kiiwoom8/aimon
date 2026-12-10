@@ -411,6 +411,13 @@ mostly forbid commercial use, and Google Vids clips are for use only within Vids
    is large gets a drawn in-between instead: Dambi's walk is 9 drawings, the ninth drawn between 8 and 1), sharing the drawing's time so the clip keeps its
    length (down to one 60 Hz refresh, 17 ms), dropping any in-between that would ghost (measured at 1x); otherwise interpolation only where neighbouring drawings are close (the check's step and ghost
    limits); everything else is drawn. A ghosted in-between is redrawn, not blurred or skipped.
+   **Faded paws** (2026-12-10): `--refine` keeps an in-between when it does not ghost and never looked at the paws, so RIFE's
+   smeared paws were baked into the art (Nyamo grab_start, skill, stretch; Dambi run_stop, attack_heavy, skill, turn, victory;
+   Damkong walk_stop). `tools/aimon_drop_smear.py <species.json> <form> <clip>...` lists (`--apply` drops) the drawings whose
+   paw ink is see-through by more than `paw_blur_margin` over the clip's crisp 25th percentile, the playback check's rule, in
+   the 4x and the 1x file; the hubs' ends stay. The pack's `densify` applies the same rule. A drop that makes the body jump
+   (a hop's in-between, Nyamo happy 13) fails the check: leave that clip. `tools/aimon_despeck.py` lists stray specks (the
+   Studio's 잡티): look first, the shake and alert lines of hit_light and react_tap are drawn on purpose.
 7. **Assemble** each clip as an APNG at its cell size with per-drawing durations; hubs as single PNGs.
 8. **Check** with the validator (section 9) until it passes, then review by eye (9.2).
 9. **Pack** into the form's motion pack (docs/SPECIES.md 8).
