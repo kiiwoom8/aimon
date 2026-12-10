@@ -3629,7 +3629,8 @@ the menus) no longer belongs to Vim.
 
 - 2026-12-11, Kim: "add keyboard lock module ... it was there but from some point disappeared". Nothing in the source
   removed it: the module, its default and Ctrl+Alt+L are all here, and this PC's Aimon.ini has `lock = 1`. Why Kim does
-  not see it is not known (not tried on the running app). Known by design: a phone's 모듈 page hides it (PC only).
+  not see it is not known (not tried on the running app). One absence found: a phone's 모듈 page hid every PC-only module;
+  키보드 잠금 now shows there as PC-only with its switch (`MODS` entry with `pc` and `phone`).
   `mingw32-make lock-test` (`tools/lock_test.c`, 24 checks) drives the key through `handle_key`: either modifier first,
   over a menu, Vim paused or off, after the Windows lock screen, module off. It sends no key; CI does not run it.
 

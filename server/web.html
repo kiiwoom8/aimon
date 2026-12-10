@@ -1973,10 +1973,11 @@ function showSection(name) {
 }
 
 /* 아이몬's modules (the account document `modules`; every PC merges it into [modules] of its settings, the phone reads it) */
-/* pc: a PC-only module (a phone page leaves it out); the record settings marked (PC) below are PC-only too */
+/* pc: a PC-only module (a phone page leaves it out, unless it has a `phone` text: 키보드 잠금); the record settings marked (PC) below are PC-only too */
 var MODS = [
   { k: 'vim', name: 'Vim', icon: 'keyboard', pc: true, desc: 'PC 키보드로 마우스 조작: 클릭 힌트, 스크롤, 마우스 모드, 텍스트 단축키' },
-  { k: 'lock', name: '키보드 잠금', icon: 'lock', pc: true, desc: '단축키(기본 Ctrl+Alt+L)로 PC 키보드를 잠그고 풀어요. Vim을 꺼도 쓸 수 있어요' },
+  { k: 'lock', name: '키보드 잠금', icon: 'lock', pc: true, desc: '단축키(기본 Ctrl+Alt+L)로 PC 키보드를 잠그고 풀어요. Vim을 꺼도 쓸 수 있어요',
+    phone: 'PC에서만 써요. 여기서 켜거나 끄면 이 계정의 모든 PC에 적용돼요. PC 단축키: Ctrl+Alt+L' },
   { k: 'record', name: '화면 녹화', icon: 'videocam', desc: '화면, 창 하나, 아이몬만 골라 MP4로 녹화 (소리 포함)',
     phone: '말풍선의 화면 녹화: 화면 전체나 아이몬만 골라 MP4로 녹화 (소리 포함)' },
   { k: 'calendar', name: '일정 알림', icon: 'event', desc: '구글 캘린더의 다음 일정을 시작하기 조금 전에 아이몬이 카드로 알려줘요. 켤 때 캘린더 읽기 권한만 물어봐요' },
@@ -2007,7 +2008,8 @@ function renderModules(m) {
   if (!m || keyWait || modBusy) return;   // the shortcut is being typed, or a change is on its way
   mods = m;
   var h = '', modes = PHONE ? PHONE_MODES : MODES;
-  MODS.filter(function (d) { return !(PHONE && d.pc); }).forEach(function (d) {
+  MODS.filter(function (d) { return !(PHONE && d.pc && !d.phone); })   /* a PC-only module with a `phone` text shows there too */
+  .forEach(function (d) {
     h += '<div><div class="item"><div class="mod-ico">' + icon(d.icon) + '</div><div class="grow"><b>' + d.name + '</b><div class="mute">' +
       (PHONE && d.phone ? d.phone : d.desc) + '</div></div>' + onoff(d.k, m[d.k]) + '</div>';
     if (d.k === 'record' && m.record) {
