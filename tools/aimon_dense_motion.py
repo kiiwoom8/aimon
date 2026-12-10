@@ -96,7 +96,7 @@ def profile(drawing, canvas):
     return stats
 
 
-def acceptable(frame, first, last, canvas, limits, planted):
+def acceptable(frame, first, last, canvas, limits, planted, crisp=None):
     m = profile(frame, canvas)
     if m is None or m["ghost"] > min(0.06, max(first["ghost"], last["ghost"]) + 0.025):
         return False
@@ -104,6 +104,10 @@ def acceptable(frame, first, last, canvas, limits, planted):
         return False
     # a paw RIFE could not follow comes out as a faded smear; soft_edge, averaged over the whole body, let it through
     if m["paw_blur"] > max(first["paw_blur"], last["paw_blur"]) + limits["paw_blur_margin"]:
+        return False
+    # ... and against the clip's own crisp paws (aimon_playback_check.blurred_paws, the Studio's paw check): two keys
+    # that are themselves a little soft let a smear through the neighbour rule above (Nyamo grab_start 4: 33 % vs 13 %)
+    if crisp is not None and m["paw_blur"] > crisp + limits["paw_blur_margin"]:
         return False
     area_lo, area_hi = sorted((first["area"], last["area"]))
     if not 0.96 * area_lo <= m["area"] <= 1.04 * area_hi:
@@ -128,6 +132,7 @@ def densify(drawings, ms, spec, canvas, limits, cache):
         return drawings, grid_ms(slots), 0
     exe, model = rife_paths()
     landmarks = [profile(f, canvas) for f in drawings]
+    crisp = float(np.percentile([m["paw_blur"] for m in landmarks if m is not None], 25))
     output, out_slots, rejected = [], [], 0
     for i, (drawing, n) in enumerate(zip(drawings, slots)):
         nxt = i + 1 if i + 1 < len(drawings) else (0 if spec["loop"] else None)
@@ -138,7 +143,7 @@ def densify(drawings, ms, spec, canvas, limits, cache):
         shown = {0: drawing, n: drawings[nxt]}   # position k of the gap's n refreshes -> its drawing
         for k, mattes in enumerate(rife_pair(drawing, drawings[nxt], n, exe, model, cache), start=1):
             mid = recover(mattes)
-            if acceptable(mid, landmarks[i], landmarks[nxt], canvas, limits, spec["contact"] in ("planted", "settle")):
+            if acceptable(mid, landmarks[i], landmarks[nxt], canvas, limits, spec["contact"] in ("planted", "settle"), crisp):
                 shown[k] = mid
             else:
                 rejected += 1
