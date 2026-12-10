@@ -5566,6 +5566,27 @@ wearing the bag, then the aimon put the bag down then file transfer succeeds."
 - Checked: `parcel_test` (96), `presence_test`, `api_vm_test`, i18n, `species_sim` for all six forms, `-Werror` (GCC 6.3),
   `android_javac.sh`. **Not checked:** a real transfer between a phone and a PC; mingw-w64 (CI).
 
+### Every shipped form's animations checked and repaired (2026-12-10)
+
+Kim: "using aimon tool, fix every aimons' animations". Measured first: Aimon Studio's 전체 검사 and every release gate on the
+six shipped forms, then every packed clip by eye. All gates passed and no shipped clip had a Studio error, so what
+was wrong is what no gate failed on:
+
+- **Smeared paws, two causes.** (1) `densify()` (the pack's in-betweens) compared a RIFE drawing's paws only with its two
+  neighbours, so two slightly soft keys let a smear through; it now also has to meet the clip's crisp 25th percentile,
+  the playback check's own rule. (2) `aimon_assemble_clip.py --refine` baked such drawings into the art; the new
+  `tools/aimon_drop_smear.py` drops them (both scales, the clip's length kept). Nyamo, Dambi, Damkong, Porong and Cogi
+  repacked: the playback check's blurred-paw warnings went from 8 to 0.
+- **Ghosted heads (Cogi)** in attack_light, hit_heavy, happy, lie_down, get_up and walk_start: those in-betweens dropped.
+- **Motions built but never shipped, now in the packs:** Porong sleep_shift, guard, react_tap, skill (35 clips); Cogi faint
+  (its sheet re-keyed: a background box had stayed) and stretch (33 clips).
+- **Cogi's run cycle starts on another drawing** (the pose nearest the walk): the jump at walk <-> run 6.5-7.2 % -> 3.2-3.8 %.
+- **Tried and dropped:** Porong's run scaled 1.7 % (the head grew past 3 %); Nyamo's happy without its drawing 13 (the body
+  jumps 19 px); both waves (the lifted front paw fails the planted-toe check).
+- **Not faults:** Porong's "specks" are whisker tips, Nyamo's in hit_light and react_tap are drawn motion lines
+  (`tools/aimon_despeck.py` lists specks; look before removing).
+- **Left, needs new drawings:** see HANDOFF.md.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)

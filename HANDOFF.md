@@ -1,3 +1,13 @@
+# Handoff (2026-12-10): animation repairs, what still needs drawings
+
+HISTORY.md "Every shipped form's animations checked and repaired". Every gate passes; the rest needs new ChatGPT art
+(the PC used had no Chrome control of chatgpt.com, so none was made):
+- **No drawing yet:** Cogi and Porong `blink`, `run_start`, `run_stop` (the last two would end the 3-4 % gait-change warning).
+- **Redraw:** Cogi `skill`, `guard`, `wave`; Porong `wave`; Cogi `run` (a blotch at the ear and key); Nyamo `happy` drawing 13.
+- **Ink pop (no gate measures it):** hub drawings have paler outlines than the clip drawings, so the line flashes at each
+  return to the stand: Porong walk_stop, walk_start, guard, land; Cogi happy, walk_stop; Damkong land, sleep_shift.
+The Porong and Cogi items in the 2026-12-06 list below (sleep_shift, react_tap, guard, skill, stretch, faint) are done.
+
 # Handoff (2026-12-06): art production session (worktree v-wt-art)
 
 Order: generate every missing sheet for screen forms (stages 0-2) through chatgpt.com, build, check, pack, push per group.
