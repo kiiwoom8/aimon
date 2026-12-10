@@ -173,6 +173,14 @@ notice-preview: tools/notice_preview.exe
 tools/notice_preview.exe: tools/notice_preview.c notice.c $(NOTICE_PREVIEW_OBJS) common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/notice_preview.c $(NOTICE_PREVIEW_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
 
+# The keyboard lock's key through input.c's own key handling; no hook, no key sent (tools/lock_test.c)
+LOCK_TEST_OBJS = $(filter-out main.o input.o,$(OBJS))
+lock-test: tools/lock_test.exe
+	tools/lock_test.exe
+
+tools/lock_test.exe: tools/lock_test.c input.c $(LOCK_TEST_OBJS) common.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/lock_test.c $(LOCK_TEST_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
+
 # The 메모 panel (aimon_notes.c) in its states as PNGs, drawn by the real window: tools/notes_preview.exe <folder> [ko|en|ja]
 NOTES_PREVIEW_OBJS = $(filter-out main.o aimon_notes.o,$(OBJS))
 notes-preview: tools/notes_preview.exe
