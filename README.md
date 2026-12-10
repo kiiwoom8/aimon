@@ -927,8 +927,8 @@ signed in with Google) has five tabs, a bottom tab bar on a phone: **내 아이�
 전투력, stat points, every pet the account owns with 데려오기 and naming), **상점** (coins, items, 코인 내역), **PvP** (rating and
 record; battles open later), **모듈** (the built-in modules, the installed community modules and the community
 directory) and **설정** (아이몬: 크기, 자유 이동, 놀이; 내 기기 with 소환 for every device and the menus of this kind of device; the
-account: 진단 보고서, 내 데이터 받기, 계정 삭제, and 운영 for the owner). It shows only what the device it runs on can use: on a phone no PC menus and no PC-only module settings (Vim, 키보드 잠금,
-the record hotkey, the pointer), on a PC no phone menus. Messages show as a
+account: 진단 보고서, 내 데이터 받기, 계정 삭제, and 운영 for the owner). It shows only what the device it runs on can use: on a phone no PC menus and no PC-only module settings (Vim,
+the record hotkey, the pointer; 키보드 잠금 stays in the list, marked PC-only, with its switch), on a PC no phone menus. Messages show as a
 short notice at the bottom that goes away by itself. In Korean the app and its pages say **아이몬**; the Android app's
 name follows the phone's language (아이몬 in Korean, Aimon otherwise).
 

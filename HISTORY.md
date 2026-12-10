@@ -3617,7 +3617,7 @@ the menus) no longer belongs to Vim.
 - `[modules] lock` (default 1, so nothing changes for current users) is its own switch: a key of the account document
   `modules` (`zsync.c` `MOD_KEYS` 8 with `lock` last; a base record of seven numbers still reads, and the account's
   value wins for the new key: `mod_base` `PET_UNSET` skips the local-change rule), `MODULE_DEFAULTS_` and
-  `moduleValue_` in `server/Code.js`, the web page's 모듈 tab (`MODS`, PC-only, hidden on a phone) and the PC's 모듈
+  `moduleValue_` in `server/Code.js`, the web page's 모듈 tab (`MODS`, PC-only; on a phone it was hidden until 2026-12-11) and the PC's 모듈
   submenu (`IDM_MOD_LOCK` 1036).
 - On: the hotkey locks and unlocks whether Vim is on, paused or off (`handle_hotkeys` checks it before the Vim-off
   return, as the record hotkey). Off: the hotkey reaches the apps, `input_set_locked(TRUE)` is refused (tray, web
@@ -3633,6 +3633,11 @@ the menus) no longer belongs to Vim.
   키보드 잠금 now shows there as PC-only with its switch (`MODS` entry with `pc` and `phone`).
   `mingw32-make lock-test` (`tools/lock_test.c`, 24 checks) drives the key through `handle_key`: either modifier first,
   over a menu, Vim paused or off, after the Windows lock screen, module off. It sends no key; CI does not run it.
+  From the source only: an injected key cannot test the shortcut, because `handle_key` returns at `LLKHF_INJECTED`. From
+  the log of the book PC: Aimon hung twice on 2026-12-10, was ended by its guard, and its last line is "quitting" at 04:58;
+  whether it runs since is not known (the log says nothing on a normal start while `log = 0`).
+- Lessons: a switch that is hidden where it does not apply reads as removed; the list keeps the row and says where it
+  works. A hook that ignores injected keys is tested by calling its handler or by a real key press, never by SendInput.
 
 ### 30 shortcuts, scrolling lists, one modern editor on the web page (2026-12-03)
 
