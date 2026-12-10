@@ -510,14 +510,14 @@ window.AIMON_FIRST = (function () {
             <label class="search nt-find" id="noteFind" hidden><span class="ms" aria-hidden="true">search</span><input type="search" id="noteQ" placeholder="메모 찾기" aria-label="메모 찾기" autocomplete="off" enterkeyhint="search"></label>
           </div>
           <div class="nt-cal" id="noteCal" hidden></div>
-          <form class="row nt-add" id="noteForm" autocomplete="off" style="flex-wrap:wrap">
-            <input id="noteText" maxlength="10000" placeholder="할 일이나 메모를 적어요" aria-label="메모" style="flex:1 1 180px;min-width:0">
+          <form class="row nt-add" id="noteForm" autocomplete="off">
+            <textarea id="noteText" class="nt-field" rows="1" maxlength="10000" placeholder="할 일이나 메모를 적어요" aria-label="메모" enterkeyhint="enter"></textarea>
             <input id="noteDue" type="datetime-local" aria-label="알림 시간 (선택)">
             <button class="btn ghost nt-mic" type="button" data-mic="noteText" hidden aria-label="음성으로 적기" title="음성으로 적기" aria-pressed="false"><span class="ms">mic</span></button>
             <button class="btn p" type="submit">추가</button>
           </form>
-          <form class="row nt-add" id="memoForm" autocomplete="off" style="align-items:flex-end" hidden>
-            <textarea id="memoText" rows="2" maxlength="10000" placeholder="오래 두고 볼 메모를 적어요" aria-label="메모장 메모" aria-keyshortcuts="Control+Enter" style="flex:1 1 180px;min-width:0"></textarea>
+          <form class="row nt-add" id="memoForm" autocomplete="off" hidden>
+            <textarea id="memoText" class="nt-field" rows="1" maxlength="10000" placeholder="오래 두고 볼 메모를 적어요" aria-label="메모장 메모" aria-keyshortcuts="Control+Enter"></textarea>
             <button class="btn ghost nt-mic" type="button" data-mic="memoText" hidden aria-label="음성으로 적기" title="음성으로 적기" aria-pressed="false"><span class="ms">mic</span></button>
             <button class="btn p" type="submit" title="추가 (Ctrl+Enter)">추가</button>
           </form>

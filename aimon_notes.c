@@ -1701,8 +1701,9 @@ static void utf8_to_w(const char *s, WCHAR *out, int cch) { u8_to_w(s, out, cch)
 static int text_max(void) { return g_tab ? NT_MEMO : NT_TEXT; }
 static BOOL cal_on(void) { return g_cal_view && !g_tab; }
 static int count_from(void) { return g_tab ? NT_MEMO - 100 : NP_COUNT_FROM; }
-// The text field: a few lines while it waits, and while it has the caret it spreads to about half the panel (at least 4 lines,
-// 8 for 메모장) so a long note can be read while it is written (Kim 2026-12-09: "if sight is too shallow too inconvenient").
+// The text field: one line while it is empty and one more for each line of text, up to a few lines while it waits (5, 8 for 메모장)
+// and, while it has the caret, to about half the panel so a long note can be read while it is written (Kim 2026-12-09: "if sight
+// is too shallow too inconvenient"; 2026-12-10: "increasing box size when text gets longer rather than initial big box").
 // Past that it scrolls: the wheel and a scrollbar of its own.
 // A press elsewhere takes the caret at once, but the field keeps its size until the button is up: shrinking under the pointer
 // would move the chips (and a list scrolled to its end) away from the press, and the click would miss.
@@ -1720,7 +1721,7 @@ static int field_lines_max(void)
     big = (cl.bottom * 45 / 100) / g_lh;
     return big > base ? big : base;
 }
-static int field_lines_min(void) { return field_focused() ? (g_tab ? 8 : 4) : 1; }
+static int field_lines_min(void) { return 1; }   // as tall as its text, never taller to start with
 static int row_text_x(void) { return g_tab ? S(20) : S(56); }
 
 static Row *row_by_id(const char *id)

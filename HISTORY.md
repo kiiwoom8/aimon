@@ -5485,6 +5485,28 @@ and coming back, a cancelled edit leaving none; they drive the panel with window
 `aimon_notes.c` clean. Not checked: a real Korean IME composition (the key arrives as `VK_PROCESSKEY` by Windows'
 contract), the phone, and the other device.
 
+### 메모: the text field starts as one line and grows with the text (2026-12-10)
+
+Kim: "when i mean easy to take a note, increasing box size when text gets longer rather than initial big box in aimon.
+increase note usability further, especially on mobile".
+
+- **Before.** The PC panel and the phone sheet opened the field at 4 lines (8 in 메모장) the moment it had the caret
+  (2026-12-09: "if sight is too shallow too inconvenient"), so a one-line note started in a big empty box. The web page's
+  할 일 field was a one-line `<input>` (a long to-do could not be read while written) and its 메모장 field a fixed 2 rows.
+- **Now (PC, phone, web).** One line while empty, one more per line of text. The cap stays as 2026-12-09 set it: 5 lines
+  (메모장 8) while waiting, about 45 % of the panel / the room above the keyboard while the caret is there, then it
+  scrolls. PC: `field_lines_min` is 1 (the line count already came from `EM_GETLINECOUNT`); phone: `applyFieldSize` no
+  longer raises `minLines` on focus. Web: both composers are `<textarea class="nt-field" rows="1">` refitted by `ntGrow`
+  on every write of `.value` (typed, a draft, a send, dictation) and on a width change (rotation, the tab shown), capped at
+  40 % of the screen.
+- **Web on a phone.** The 할 일 field takes the full width with the time and 추가 under it; buttons are 44 px tall on a
+  touch screen; 추가 does not take the keyboard down (touch `pointerdown` is not defaulted), so notes can follow each
+  other. Enter on a keyboard sends a 할 일 (Shift+Enter is a line break, as the PC panel); on a touch screen Enter is a
+  line break, as in the phone sheet, and 추가 sends. 메모장 keeps Enter = line break, Ctrl+Enter = send.
+- **Checked:** `tools/notes_web_test.py` (a `grow` block: one line, set text of four lines, the cap, cleared, a typed line
+  break, Enter sends) and a 390 px screenshot of the composer; `gcc -fsyntax-only -Wall -Werror aimon_notes.c`. Not
+  checked: the PC panel and the phone sheet running (no device or build run here).
+
 ### 파일 보내기 is her bag: a 소환 carries the file (2026-12-10)
 
 Kim: "in aimon, sendfile works weird. change the mechanism that when i let aimon bag a file, then on pc i summon the aimon still
@@ -5816,6 +5838,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 269 | This commit | 12-08 | Aimon | The app shows no menu while she cannot appear on the phone: one card (web.html `renderGate`) with the button to Android's 다른 앱 위에 표시 screen or 아이몬 켜기; `MainActivity` watches the permission and comes back by itself when it is granted; `canAsk` spares Android Go |
 | 270 | This commit | 12-08 | Aimon | `park` and `dismiss` reach the server (`AUTHED_`; park never had since 12-02); away answers name the pseudo-owner `away` with a live lease so older builds do not claim in a loop; a same-millisecond older answer and a queued dismiss no longer bring her back; `presence_test.mjs` routes every device call through `doPost` |
 | 270 | `ff86c4f` | 12-08 | Aimon | 메모 stays open on a click elsewhere: the PC's panel is no flyout (open and above ordinary windows until Esc, × or a second 메모; the focus comes back where it was), the phone's sheet ignores a tap beside it; 할 일 takes 1,000 characters as 메모장 does (server `NOTES_.TEXT`, PC `NT_TEXT`, phone `LIMIT_TODO`, web `maxlength`; the view's `text`); `notes_preview` links again | Kim: "don't let the ui disappears when i click outside of the note ui. also, remove 200 char limit of note taking" |
+| 285 | This commit | 12-10 | Aimon | 메모's text field starts as one line and grows with the text on the PC, the phone and the web page (`field_lines_min` 1, `applyFieldSize`, `ntGrow`); the web 할 일 field is a `<textarea>`, Enter sends on a keyboard and breaks the line on a touch screen, 추가 keeps the keyboard up | Kim: "increasing box size when text gets longer rather than initial big box in aimon" |
 | 283 | This commit | 12-10 | Aimon | Share confirmation & bag retry fixes (아윤 #43, 연우 #39): `ParcelActivity` shows file name(s) with [가방에 넣기] / [취소] before any server call on `ACTION_SEND` / `SEND_MULTIPLE` (2026-12-04 exported share target rule; bubble picker stays tap-free); `parcelReady` retry stops after 60 min or on `auth:` / `no key`; `g_gone` tracks 12 ids; `fail(s ? 0 : T_PC_UP_FAIL, s)` shows server reason | 아윤 #43 & 연우 #39 |
 | 284 | 6e1e085 | 12-10 | Aimon | Studio: the order form names the model the PC will use (its default, snapshot `models.def`); an order is saved compare-and-set, so another device's is kept | Kim: see the model before assigning |
 | 282 | 9891bba | 12-10 | Aimon | 파일 보내기 is her bag: files are bagged, she stays; a 소환 takes them along, she puts the bag down and they arrive (`presence.bag`, core phase 3, `parcel_sync` / `parcelSync`) | Kim: "when i let aimon bag a file, then on pc i summon the aimon still wearing the bag, then the aimon put the bag down then file transfer succeeds" |
@@ -7111,6 +7134,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | The PC's 메모 panel stays open and above ordinary windows when another window is clicked; the phone's sheet stays on a tap beside it | 2026-12-08 (Kim: "don't let the ui disappears when i click outside of the note ui") | Both closed (the PC's panel as a flyout when it lost the focus) |
 | A note of either list takes up to 10,000 characters; the account's notes space is the real bound | 2026-12-08 (Kim: "remove 200 char limit of note taking") | 할 일 200 and 메모장 1,000 characters; a longer 메모 could not become a 할 일 |
 | 메모's text field (PC and phone) spreads while it has the caret and scrolls (wheel, scrollbar) past that | 2026-12-09 (Kim: "if sight is too shallow too inconvenient") | A field of at most 5 lines (8 in 메모장) the wheel could not scroll |
+| 메모's text field (PC, phone, web) is one line when empty and grows with the text, up to the cap above, rather than opening big | 2026-12-10 (Kim: "increasing box size when text gets longer rather than initial big box") | 4 lines (8 in 메모장) as soon as the caret was in it; on the web a fixed 2 rows and a one-line 할 일 input |
 | The PC's 메모 opens with the caret in the text field | 2026-12-07 | The list showing and no caret until the first key |
 | 메모 has two lists, 할 일 and 메모장, each in the order the user drags; a new note goes last | 2026-12-07 | One list sorted by time |
 | A note change made offline is kept on the device and sent later; only a refusal takes it back | 2026-12-07 | Given up and taken back when the connection stayed down |

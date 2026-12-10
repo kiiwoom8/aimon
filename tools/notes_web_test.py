@@ -1,7 +1,7 @@
 """The web page's 메모 composer (server/notes.html) in a real browser: the built page served locally, the server call and the
 browser's speech recognition faked, so it runs offline.
 
-Checks: a sent note's field is cleared only if it still holds what was sent (text typed meanwhile stays), Ctrl+Enter adds a
+Checks: the fields start as one line and grow with the text; a sent note's field is cleared only if it still holds what was sent (text typed meanwhile stays), Ctrl+Enter adds a
 메모장 note and Enter alone does not, the mic shows only with speech recognition and not in the phone app, what it hears
 follows the text, a send or the user's own typing ends dictation and a late result writes nothing (미나미 #27); 할 일's calendar
 view lists the picked day's to-dos by local date, sets a later day's 9:00 and none for today, and a past time is refused.
@@ -70,6 +70,30 @@ def open_page(browser, init, width=900, stub=None):
     pg.wait_for_function("typeof nt === 'object' && typeof ntListen === 'function'")
     pg.evaluate(STUB if stub is None else stub)
     return ctx, pg
+
+
+def grow(pg):
+    """the composers start as one line and grow with the text (typed or set), up to a cap, and a keyboard's Enter sends 할 일"""
+    h = lambda f: pg.evaluate("document.getElementById('%s').offsetHeight" % f)
+    pg.evaluate("document.getElementById('noteCard').style.cssText = 'display:block'; var e = document.getElementById('noteCard'); "
+                "while ((e = e.parentElement)) { e.hidden = false; e.style.display = 'block'; }")
+    one = h('noteText')
+    check(one < 60 and h('memoText') < 60 or not pg.evaluate("document.getElementById('memoForm').hidden === false"), 'grow: one line to start')
+    pg.evaluate("document.getElementById('noteText').value = 'a\\nb\\nc\\nd'")
+    check(h('noteText') > one + 40, 'grow: set text of four lines grows the field')
+    pg.evaluate("document.getElementById('noteText').value = Array(80).fill('line').join('\\n')")
+    check(h('noteText') <= 330, 'grow: the field stops at its cap and scrolls')
+    pg.evaluate("document.getElementById('noteText').value = ''")
+    check(h('noteText') == one, 'grow: cleared, it is one line again')
+    pg.focus('#noteText')
+    pg.keyboard.type('x')
+    pg.keyboard.press('Shift+Enter')
+    pg.keyboard.type('y')
+    check(h('noteText') > one + 10 and value(pg, 'noteText') == 'x\ny', 'grow: typing a line break grows it')
+    pg.evaluate("__calls = []")
+    pg.keyboard.press('Enter')
+    check(pg.evaluate("__calls.length === 1 && __calls[0].fn === 'noteAdd' && __calls[0].args[1] === 'x\\ny'"), 'grow: Enter sends a to-do on a keyboard')
+    pg.evaluate("nt.adding = false; __calls = []; document.getElementById('noteText').value = ''")
 
 
 def composer(pg):
@@ -285,6 +309,7 @@ def main():
             ctx, pg = open_page(browser, FAKE_SR)
             check(not pg.evaluate(MIC + ".hidden"), 'mic shown with speech recognition')
             composer(pg)
+            grow(pg)
             dictation(pg)
             ctx.close()
             ctx, pg = open_page(browser, NO_SR, stub=CALLS_ONLY)   # the list drawn for real

@@ -358,17 +358,16 @@ final class NoteSheet extends FrameLayout {
 
     private int limit() { return tab == 1 ? LIMIT_MEMO : LIMIT_TODO; }
 
-    /* The text field, as on the PC: a few lines (5, 메모장 8) while it waits; while it has the caret it spreads to at least 4
-       lines (메모장 8) and up to about 45 % of the room above the keyboard, so a long note can be read while it is written
-       (Kim 2026-12-09: "if sight is too shallow too inconvenient"); past that it scrolls, with its scrollbar. */
+    /* The text field, as on the PC: one line while it is empty, one more for each line of text (it grows as the note gets longer,
+       Kim 2026-12-10: "increasing box size when text gets longer rather than initial big box"), up to 5 lines (메모장 8) while it
+       waits; while it has the caret up to about 45 % of the room above the keyboard, so a long note can be read while it is
+       written (Kim 2026-12-09: "if sight is too shallow too inconvenient"); past that it scrolls, with its scrollbar. */
     private void applyFieldSize() {
         int base = tab == 1 ? 8 : 5, min = 1, max = base;
         if (field.hasFocus()) {
             int room = getHeight() > 0 ? getHeight() : getResources().getDisplayMetrics().heightPixels;
             int lh = Math.max(1, field.getLineHeight());
-            min = tab == 1 ? 8 : 4;
             max = Math.max(base, room * 45 / 100 / lh);
-            if (min > max) min = max;
         }
         if (field.getMinLines() != min) field.setMinLines(min);
         if (field.getMaxLines() != max) field.setMaxLines(max);

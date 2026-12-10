@@ -64,6 +64,15 @@
   .nt-list > li.nt-donenote { border-top:0; padding:2px 0 4px 38px; }
   .nt-empty { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:8px 0; }
   .nt-add input[type=datetime-local] { flex:0 1 190px; min-width:0; }
+  /* the composers start as one line and grow with the text (ntGrow), up to 40 % of the screen, then scroll */
+  .nt-add { align-items:flex-end; flex-wrap:wrap; }
+  .nt-field { flex:1 1 180px; min-width:0; resize:none; overflow-y:auto; line-height:1.4; max-height:min(40vh, 320px); }
+  @media (max-width:560px) {
+    #noteForm .nt-field { flex-basis:100%; }   /* the phone: the field takes the full width, the time and the buttons are under it */
+    #noteForm input[type=datetime-local] { flex:1 1 140px; }
+    #noteForm .btn.p { flex:1 0 96px; }
+  }
+  @media (pointer:coarse) { .nt-add .btn { min-height:44px; } }
   /* 할 일's calendar view: the month, a dot on each day with an open to-do, the picked day's to-dos under it */
   .nt-calbtn[aria-pressed="true"] { background:var(--acc-soft); color:var(--acc); }
   .nt-cal { margin:0 0 10px; }
@@ -550,6 +559,28 @@ $('memoText').addEventListener('keydown', function (e) {
   e.preventDefault();
   var f = $('memoForm');
   if (f.requestSubmit) f.requestSubmit(); else f.dispatchEvent(new Event('submit', { cancelable: true }));
+});
+
+/* the composers are one line when empty and grow with the text (Kim 2026-12-10: "increasing box size when text gets longer rather than
+   initial big box"): every write to the value, typed or set by a draft, a send or dictation, refits it; a width change (rotation,
+   the tab shown) does too. The 할 일 field sends with Enter on a keyboard (Shift+Enter is a line break); on a touch screen Enter is a
+   line break, as in the phone's own sheet, and the 추가 button sends without taking the keyboard down. */
+function ntGrow(el) {
+  var get = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value'), w = 0;
+  function fit() { el.style.height = 'auto'; if (!el.offsetWidth) return; el.style.height = el.scrollHeight + (el.offsetHeight - el.clientHeight) + 'px'; }
+  Object.defineProperty(el, 'value', { configurable: true, get: function () { return get.get.call(el); }, set: function (v) { get.set.call(el, v); fit(); } });
+  el.addEventListener('input', fit);
+  if (window.ResizeObserver) new ResizeObserver(function () { if (el.offsetWidth !== w) { w = el.offsetWidth; if (w) fit(); } }).observe(el);
+}
+['noteText', 'memoText'].forEach(function (id) { ntGrow($(id)); });
+$('noteText').addEventListener('keydown', function (e) {
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229 || window.matchMedia('(pointer:coarse)').matches) return;
+  e.preventDefault();
+  var f = $('noteForm');
+  if (f.requestSubmit) f.requestSubmit(); else f.dispatchEvent(new Event('submit', { cancelable: true }));
+});
+Array.prototype.forEach.call(document.querySelectorAll('#noteForm button[type=submit], #memoForm button[type=submit]'), function (b) {
+  b.addEventListener('pointerdown', function (e) { if (e.pointerType === 'touch' && document.activeElement && /^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName)) e.preventDefault(); });
 });
 
 /* Tab / Shift+Tab as in the PC's panel (Kim 2026-12-10): from the field Tab selects the first note and Shift+Tab the last; past the
