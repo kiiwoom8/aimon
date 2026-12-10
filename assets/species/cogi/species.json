@@ -174,7 +174,9 @@
           "evolve_in": "art/cogi/clips/evolve_in.png",
           "walk_stop": "art/cogi/clips/walk_stop.png",
           "attack_heavy": "art/cogi/clips/attack_heavy.png",
-          "attack_light": "art/cogi/clips/attack_light.png"
+          "attack_light": "art/cogi/clips/attack_light.png",
+          "faint": "art/cogi/clips/faint.png",
+          "stretch": "art/cogi/clips/stretch.png"
         },
         "hubs": {
           "sit": "art/cogi/hubs/sit.png",
