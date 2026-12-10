@@ -388,6 +388,10 @@ typedef struct {
                                // rescan as soon as the browser reports the page's content;
                                // the labels are made afresh then if no label key was typed.
                                // Default 1. 0 = the page is scanned like any other.
+    int   pinch_refresh;       // 1 = after an Alt + = / Alt + - pinch, the next scan of that
+                               // Chromium window first has the page send its root again
+                               // (ScrollIntoView on the page's Document, uia.c pinch_refresh):
+                               // Chrome answers the old rects until then. Default 1. 0 = off.
     int   scan_watch;          // 1 = while the hints are open over a Chromium page, the
                                // browser's own report of new, shown or moved content (a
                                // menu, a nav bar, a panel that a script adds) starts a
@@ -975,6 +979,9 @@ BOOL uia_chromium_panel(HWND hwnd);      // hwnd is one of Chrome's owned panels
 // WebView2, CEF), which reports moved and new elements late. Window functions
 // only (no UI Automation), so the UI thread may call it.
 BOOL uia_chromium_window(HWND hwnd);
+// A pinch (zoom.c) started or ended over root's top-level window: Chrome keeps answering the page's old rects until the page's
+// root is sent again, so the next scan of that window nudges it first (pinch_refresh in uia.c). Any thread; NULL is ignored.
+void uia_note_pinch(HWND root);
 // hwnd's top-level window is a web browser or shows web content: Chromium as
 // above, or Firefox. Window functions only.
 BOOL uia_browser_window(HWND hwnd);

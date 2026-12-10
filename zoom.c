@@ -169,6 +169,7 @@ typedef struct {
     double near_px, far_px, slop_px;
     double span;          // where the fingers are now
     BOOL   in_window;     // kept inside the window under the pointer
+    HWND   win;           // that window (its top-level), NULL when none: uia_note_pinch's
 } Grip;
 
 // The fingers lie either side of the pointer, along whichever axis of `box`
@@ -300,8 +301,8 @@ static BOOL window_covers(HWND w, POINT at, RECT *r)
     return visible_bounds(w, r) && PtInRect(r, at);
 }
 
-// The window the fingers must stay in, or FALSE.
-static BOOL window_under(POINT at, RECT *out)
+// The window the fingers must stay in, or FALSE; `which` (may be NULL) gets it.
+static BOOL window_under(POINT at, RECT *out, HWND *which)
 {
     HWND w = WindowFromPoint(at);
 
@@ -312,8 +313,11 @@ static BOOL window_under(POINT at, RECT *out)
     for (; w; w = GetWindow(w, GW_HWNDNEXT)) {
         if (s_is_ours(w))
             continue;
-        if (window_covers(w, at, out))
+        if (window_covers(w, at, out)) {
+            if (which)
+                *which = w;
             return TRUE;
+        }
     }
     return FALSE;
 }
@@ -323,15 +327,18 @@ static BOOL grip_place(Grip *g, POINT at)
     HMONITOR mon = MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
     MONITORINFO mi;
     RECT box, win;
+    HWND under = NULL;
     double scale;
 
+    g->win = NULL;
     mi.cbSize = sizeof(mi);
     if (!mon || !GetMonitorInfoW(mon, &mi))
         return FALSE;
     scale = (double)dpi_for_monitor(mon) / 96.0;
     if (scale <= 0.0)
         scale = 1.0;
-    if (window_under(at, &win) && IntersectRect(&box, &win, &mi.rcMonitor)) {
+    if (window_under(at, &win, &under) && IntersectRect(&box, &win, &mi.rcMonitor)) {
+        g->win = under;
         // not the caption or tab strip; a pointer already there keeps its row
         box.top = (LONG)fmin(box.top + ZOOM_CAPTION_DIP * scale, at.y);
         if (PtInRect(&box, at) && grip_place_in(g, at, &box, scale)) {
@@ -418,6 +425,7 @@ static void grip_end(const Grip *g, POINT at, int dir, const WCHAR *why,
     DWORD err = up ? 0 : GetLastError();
 
     pointer_back(at);
+    uia_note_pinch(g->win);   // the pinch is over: the page's rects are old until the scan nudges it
     if (g_cfg.log || !up)
         app_log(L"zoom: %ls lifted (%ls) after %lu ms, %d frames, spread "
                 L"now %.0f px%ls", dir > 0 ? L"in" : L"out", why,
@@ -462,6 +470,7 @@ static void pinch(int dir, LONG *seen_gen, LONG seen_cancel,
             pointer_back(at);
             return;
         }
+        uia_note_pinch(g.win);   // a scan started mid-pinch must not use up the note: grip_end notes again
         if (g_cfg.log)
             app_log(L"zoom: %ls at %ld,%ld, fingers %ls, %.0f to %.0f px%ls",
                     dir > 0 ? L"in" : L"out", at.x, at.y,

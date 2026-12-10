@@ -685,6 +685,7 @@ void config_set_defaults(Config *c)
     c->scan_flush = 1;
     c->scan_early = 1;
     c->scan_loading = 1;
+    c->pinch_refresh = 1;
     c->scan_watch = 1;
     c->scan_focusable = 1;
     c->scan_hidden_checkbox = 1;
@@ -1414,6 +1415,8 @@ static void process_hints(Config *c, int line, const WCHAR *key,
         apply_int_range(&c->scan_early, line, key, val, 0, 2);
     else if (_wcsicmp(key, L"scan_loading") == 0)
         apply_bool(&c->scan_loading, line, key, val);
+    else if (_wcsicmp(key, L"pinch_refresh") == 0)
+        apply_bool(&c->pinch_refresh, line, key, val);
     else if (_wcsicmp(key, L"scan_watch") == 0)
         apply_bool(&c->scan_watch, line, key, val);
     else if (_wcsicmp(key, L"scan_focusable") == 0)
@@ -2337,6 +2340,12 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"; if no label key was typed yet, the labels are made afresh then, so\r\n");
     appendf(buf, cch, L"; the page's links get short ones. 0 = treat the page like any other.\r\n");
     appendf(buf, cch, L"scan_loading = %d\r\n", d.scan_loading);
+    appendf(buf, cch, L"; 1 = after an Alt + = / Alt + - zoom, the next search over Chrome, Edge or an\r\n");
+    appendf(buf, cch, L"; app built on them first asks the page to send its elements' places again\r\n");
+    appendf(buf, cch, L"; (it keeps answering the places from before the zoom otherwise, so labels\r\n");
+    appendf(buf, cch, L"; sit beside their elements); nothing scrolls. Costs up to 30 ms of that one\r\n");
+    appendf(buf, cch, L"; search. 0 = search as it is.\r\n");
+    appendf(buf, cch, L"pinch_refresh = %d\r\n", d.pinch_refresh);
     appendf(buf, cch, L"; 1 = while the hints are open over Chrome, Edge or an app built on\r\n");
     appendf(buf, cch, L"; them, the browser's own report of new or moved content (a menu, a nav\r\n");
     appendf(buf, cch, L"; bar, a panel a script adds) starts a new search at once, so its labels\r\n");

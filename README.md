@@ -219,6 +219,10 @@ always need Alt, even outside text fields (`=` starts a formula in a
 spreadsheet cell); in mouse mode `=` and `-` alone do it. Shift may be
 held as well (`Alt` + `+` zooms in), and the number pad's `+` and `-` do
 the same.
+After a pinch, Chrome and Edge keep telling accessibility tools the places the
+page's elements had before the zoom, so hint labels would sit beside them. The
+next search over that window first has the page send its elements again
+(`pinch_refresh`, default 1, up to 30 ms, nothing scrolls; 0 = off).
 The fingers stay inside the window under the pointer (a pinch needs both
 in one window), so beside a window's edge, in a snapped half or in a small
 window the grip is narrower rather than reaching the next window (Aimon's own pills and overlays do not count as the
@@ -1122,7 +1126,11 @@ ones:
   and search again the moment the browser reports the page's content; if no
   label key was typed by then, the labels are made afresh, so the page's
   links get short ones, default; 0 = treat the page like any other, which
-  labels only the browser's toolbar until the next refresh), `scan_watch` (1 =
+  labels only the browser's toolbar until the next refresh), `pinch_refresh` (1 =
+  after an `Alt+=` / `Alt+-` zoom the next search over Chrome, Edge or an app
+  built on them first has the page send its elements' places again, since it
+  answers the places from before the zoom otherwise, default; 0 = search as
+  it is), `scan_watch` (1 =
   while the hints are open over Chrome, Edge or an app built on them, the
   browser's report of new, shown or moved content on the page starts a new
   search at once, so a menu or nav bar that appears gets its labels within

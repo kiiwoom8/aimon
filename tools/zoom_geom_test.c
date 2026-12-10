@@ -8,6 +8,7 @@
 Config g_cfg;
 
 void app_log(const WCHAR *fmt, ...) { (void)fmt; }
+void uia_note_pinch(HWND root) { (void)root; }
 UINT dpi_for_monitor(HMONITOR mon) { (void)mon; return 96; }
 
 static int fails;
@@ -135,7 +136,7 @@ int main(void)
             p.x = 500; p.y = 395;
             {
                 RECT found;
-                BOOL any = window_under(p, &found);
+                BOOL any = window_under(p, &found, NULL);
 
                 check("default: windows of this process are never the box",
                       !any || (!EqualRect(&found, &wr) && !EqualRect(&found, &tr)));

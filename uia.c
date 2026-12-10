@@ -85,6 +85,10 @@
 #define UIA_ScrollPatternId 10004
 #endif
 
+#ifndef UIA_ScrollItemPatternId
+#define UIA_ScrollItemPatternId 10017
+#endif
+
 #ifndef UIA_ButtonControlTypeId
 #define UIA_ButtonControlTypeId 50000
 #endif
@@ -197,6 +201,7 @@ typedef struct IUIAutomationCacheRequest IUIAutomationCacheRequest;
 typedef struct IUIAutomationCondition IUIAutomationCondition;
 typedef struct IUIAutomationTreeWalker IUIAutomationTreeWalker;
 typedef struct IUIAutomationScrollPattern IUIAutomationScrollPattern;
+typedef struct IUIAutomationScrollItemPattern IUIAutomationScrollItemPattern;
 
 typedef struct IUIAutomationVtbl {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(IUIAutomation *This,
@@ -342,7 +347,8 @@ typedef struct IUIAutomationElementVtbl {
     void *get_CurrentFrameworkId;
     void *get_CurrentIsRequiredForForm;
     void *get_CurrentItemStatus;
-    void *get_CurrentBoundingRectangle;
+    HRESULT (STDMETHODCALLTYPE *get_CurrentBoundingRectangle)(
+        IUIAutomationElement *This, RECT *retVal);
     void *get_CurrentLabeledBy;
     void *get_CurrentAriaRole;
     void *get_CurrentAriaProperties;
@@ -478,6 +484,18 @@ typedef struct IUIAutomationScrollPatternVtbl {
     void *get_CachedVerticallyScrollable;
 } IUIAutomationScrollPatternVtbl;
 
+// IUIAutomationScrollItemPattern: IUnknown, then ScrollIntoView (slot 3).
+typedef struct IUIAutomationScrollItemPatternVtbl {
+    void *QueryInterface;
+    void *AddRef;
+    ULONG (STDMETHODCALLTYPE *Release)(IUIAutomationScrollItemPattern *This);
+    HRESULT (STDMETHODCALLTYPE *ScrollIntoView)(
+        IUIAutomationScrollItemPattern *This);
+} IUIAutomationScrollItemPatternVtbl;
+struct IUIAutomationScrollItemPattern {
+    IUIAutomationScrollItemPatternVtbl *lpVtbl;
+};
+
 struct IUIAutomation { IUIAutomationVtbl *lpVtbl; };
 struct IUIAutomation2 { IUIAutomation2Vtbl *lpVtbl; };
 struct IUIAutomationElement { IUIAutomationElementVtbl *lpVtbl; };
@@ -523,6 +541,10 @@ static const GUID g_iid_uia2 = {
 static const GUID g_iid_scroll_pattern = {
     0x88f4d42a, 0xe881, 0x459d,
     { 0xa7, 0x7c, 0x73, 0xbb, 0xbb, 0x7e, 0x02, 0xdc }
+};
+static const GUID g_iid_scroll_item_pattern = {
+    0xb488300f, 0xd015, 0x4f19,
+    { 0x9c, 0x29, 0xbb, 0x59, 0x5e, 0x36, 0x45, 0xef }
 };
 
 typedef struct {
@@ -586,6 +608,8 @@ typedef struct {
 static BOOL page_busy(HWND root);
 static BOOL tree_page_loading(IUIAutomation *automation, HWND root);
 static BOOL no_page_window(HWND root);
+static IUIAutomationElement *leave_page_document(
+    IUIAutomation *automation, IUIAutomationCacheRequest *cache, HWND root);
 
 typedef struct {
     HWND hwnd;
@@ -3041,6 +3065,108 @@ static BOOL find_all_window(UiaEngine *engine, IUIAutomationElement *root,
 }
 
 // The single FindAll of the whole window (and what the split falls back to).
+// A pinch zoom (zoom.c) leaves Chrome answering the page's old rects (scale 1) until the page's root is sent again: a rescan,
+// or a scroll percent set to what it already is, changes nothing (measured on a test Chrome, 13 cases: 1.0x to 3.0x, corners,
+// panned, wide, nested, iframe). ScrollIntoView on the root Document does it: every rect is right within 1 to 2 px a few ms
+// later, and nothing scrolls, nothing loses its focus or selection. zoom.c notes a window at the start and at the end of a pinch
+// (uia_note_pinch); the next scan of that window nudges it once per note (pinch_refresh), so a nudge that raises
+// EVENT_OBJECT_LOCATIONCHANGE and a rescan finds nothing to nudge: there is no loop. Not on the hook or UI thread.
+#define PINCH_MAX 8
+#define PINCH_POLL_MS 2
+#define PINCH_WAIT_MS 30
+static volatile LONG g_pinch_lock;
+static struct { HWND wnd; LONG seq, done; } g_pinch[PINCH_MAX];
+
+static void pinch_lock(void)
+{
+    while (InterlockedCompareExchange(&g_pinch_lock, 1, 0) != 0)
+        Sleep(0);
+}
+
+static void pinch_unlock(void)
+{
+    InterlockedExchange(&g_pinch_lock, 0);
+}
+
+void uia_note_pinch(HWND root)
+{
+    int i, free_at = -1;
+
+    if (!root || !g_cfg.pinch_refresh)
+        return;
+    pinch_lock();
+    for (i = 0; i < PINCH_MAX; ++i) {
+        if (g_pinch[i].wnd == root)
+            break;
+        if (free_at < 0 && (!g_pinch[i].wnd || !IsWindow(g_pinch[i].wnd)))
+            free_at = i;
+    }
+    if (i == PINCH_MAX && free_at >= 0) {   // a table of 8 full of live windows drops the note
+        i = free_at;
+        g_pinch[i].wnd = root;
+        g_pinch[i].seq = g_pinch[i].done = 0;
+    }
+    if (i < PINCH_MAX)
+        g_pinch[i].seq++;
+    pinch_unlock();
+}
+
+// Whether hwnd was noted since its last nudge; marks it nudged.
+static BOOL pinch_take(HWND hwnd)
+{
+    BOOL take = FALSE;
+    int i;
+
+    if (!g_cfg.pinch_refresh)
+        return FALSE;
+    pinch_lock();
+    for (i = 0; i < PINCH_MAX; ++i)
+        if (g_pinch[i].wnd == hwnd) {
+            take = g_pinch[i].seq != g_pinch[i].done;
+            g_pinch[i].done = g_pinch[i].seq;
+            break;
+        }
+    pinch_unlock();
+    return take;
+}
+
+// ScrollIntoView on the page's root Document, then the wait for its rect to change (about 3 ms), at most PINCH_WAIT_MS. A page
+// whose rects were already right never changes and costs the whole wait. Any failure carries on: the scan is as it was.
+static void pinch_refresh(UiaEngine *engine, HWND hwnd)
+{
+    IUIAutomationElement *doc;
+    IUIAutomationScrollItemPattern *item = NULL;
+    RECT before, now = { 0, 0, 0, 0 };
+    DWORD t0, waited;
+
+    if (!uia_chromium_window(hwnd))
+        return;
+    doc = leave_page_document(engine->automation, engine->cache, hwnd);
+    if (!doc)
+        return;
+    if (SUCCEEDED(doc->lpVtbl->get_CurrentBoundingRectangle(doc, &before)) &&
+        SUCCEEDED(doc->lpVtbl->GetCurrentPatternAs(
+            doc, UIA_ScrollItemPatternId, &g_iid_scroll_item_pattern,
+            (void **)&item)) && item) {
+        t0 = GetTickCount();
+        if (SUCCEEDED(item->lpVtbl->ScrollIntoView(item))) {
+            do {
+                Sleep(PINCH_POLL_MS);
+                waited = GetTickCount() - t0;
+            } while (waited < PINCH_WAIT_MS &&
+                     SUCCEEDED(doc->lpVtbl->get_CurrentBoundingRectangle(doc, &now)) &&
+                     EqualRect(&now, &before));
+            if (g_cfg.log)
+                app_log(L"scan: pinch nudge on %p, root %ls after %lu ms",
+                        (void *)hwnd,
+                        EqualRect(&now, &before) ? L"unchanged" : L"changed",
+                        (unsigned long)waited);
+        }
+        item->lpVtbl->Release(item);
+    }
+    doc->lpVtbl->Release(doc);
+}
+
 static void scan_window_uia(UiaEngine *engine, HWND hwnd,
                             const RECT *zrects, int z, const RECT *monitor,
                             ScanResult *out, int *answered, BOOL detail)
@@ -3057,6 +3183,8 @@ static void scan_window_uia(UiaEngine *engine, HWND hwnd,
     *answered = 0;
     if (detail && !(engine->detail_condition && engine->detail_cache))
         detail = FALSE;
+    if (pinch_take(hwnd))
+        pinch_refresh(engine, hwnd);
 
     if (FAILED(engine->automation->lpVtbl->ElementFromHandle(
             engine->automation, (UIA_HWND)hwnd, &root)) || !root) {
@@ -3810,6 +3938,8 @@ static void scan_root_item(ScanJob *job, ScanItem *item)
     win->started = GetTickCount();
     if (!win->tree)
         return;
+    if (pinch_take(win->hwnd))
+        pinch_refresh(engine, win->hwnd);
     if (FAILED(engine->automation->lpVtbl->ElementFromHandle(
             engine->automation, (UIA_HWND)win->hwnd, &root)) || !root) {
         if (win->detail)

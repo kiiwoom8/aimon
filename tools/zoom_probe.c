@@ -29,6 +29,7 @@ void app_log(const WCHAR *fmt, ...)
 typedef HRESULT (WINAPI *GetDpiForMonitorFn)(HMONITOR, int, UINT *, UINT *);
 typedef BOOL (WINAPI *SetDpiCtxFn)(HANDLE);
 
+void uia_note_pinch(HWND root) { (void)root; }
 UINT dpi_for_monitor(HMONITOR mon)
 {
     HMODULE shcore = LoadLibraryW(L"shcore.dll");
