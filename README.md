@@ -221,7 +221,7 @@ held as well (`Alt` + `+` zooms in), and the number pad's `+` and `-` do
 the same.
 After a pinch, Chrome and Edge keep telling accessibility tools the places the
 page's elements had before the zoom, so hint labels would sit beside them. The
-next search over that window first has the page send its elements again
+next search over that window, and every one while the page stays zoomed, first has the page send its elements again
 (`pinch_refresh`, default 1, up to 30 ms, nothing scrolls; 0 = off).
 The fingers stay inside the window under the pointer (a pinch needs both
 in one window), so beside a window's edge, in a snapped half or in a small

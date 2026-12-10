@@ -608,6 +608,7 @@ typedef struct {
 static BOOL page_busy(HWND root);
 static BOOL tree_page_loading(IUIAutomation *automation, HWND root);
 static BOOL no_page_window(HWND root);
+static BOOL page_window_rect(HWND root, RECT *rc);
 static IUIAutomationElement *leave_page_document(
     IUIAutomation *automation, IUIAutomationCacheRequest *cache, HWND root);
 
@@ -3064,16 +3065,20 @@ static BOOL find_all_window(UiaEngine *engine, IUIAutomationElement *root,
     return TRUE;
 }
 
-// The single FindAll of the whole window (and what the split falls back to).
 // A pinch zoom (zoom.c) leaves Chrome answering the page's old rects (scale 1) until the page's root is sent again: a rescan,
 // or a scroll percent set to what it already is, changes nothing (measured on a test Chrome, 13 cases: 1.0x to 3.0x, corners,
 // panned, wide, nested, iframe). ScrollIntoView on the root Document does it: every rect is right within 1 to 2 px a few ms
-// later, and nothing scrolls, nothing loses its focus or selection. zoom.c notes a window at the start and at the end of a pinch
-// (uia_note_pinch); the next scan of that window nudges it once per note (pinch_refresh), so a nudge that raises
-// EVENT_OBJECT_LOCATIONCHANGE and a rescan finds nothing to nudge: there is no loop. Not on the hook or UI thread.
+// later, and nothing scrolls, nothing loses its focus or selection. Panning the zoomed page (wheel, Alt+j/k) makes every rect
+// stale again with nothing to note it, so zoom.c's notes (uia_note_pinch, at the start and the end of a pinch) only put a
+// window in the table, and a scan of a window in it nudges when it was noted since the last nudge OR the page is still zoomed:
+// its root Document's rect is larger than the page window's by more than PINCH_ZOOMED_PX. A window that is at scale 1 and not
+// noted leaves the table, at no cost beyond the lookup. A nudge raises no SHOW / REORDER / LOCATIONCHANGE event on the page
+// (measured: 0, where a DOM change raised 3), so nudging on every scan of a zoomed page cannot loop through hint.c's rescan.
+// Not on the hook or UI thread.
 #define PINCH_MAX 8
 #define PINCH_POLL_MS 2
 #define PINCH_WAIT_MS 30
+#define PINCH_ZOOMED_PX 4
 static volatile LONG g_pinch_lock;
 static struct { HWND wnd; LONG seq, done; } g_pinch[PINCH_MAX];
 
@@ -3111,62 +3116,117 @@ void uia_note_pinch(HWND root)
     pinch_unlock();
 }
 
-// Whether hwnd was noted since its last nudge; marks it nudged.
-static BOOL pinch_take(HWND hwnd)
+// Whether hwnd is in the table (it was pinched); *noted says a pinch was noted since its last scan.
+static BOOL pinch_listed(HWND hwnd, BOOL *noted)
 {
-    BOOL take = FALSE;
+    BOOL found = FALSE;
     int i;
 
+    *noted = FALSE;
     if (!g_cfg.pinch_refresh)
         return FALSE;
     pinch_lock();
     for (i = 0; i < PINCH_MAX; ++i)
         if (g_pinch[i].wnd == hwnd) {
-            take = g_pinch[i].seq != g_pinch[i].done;
+            found = TRUE;
+            *noted = g_pinch[i].seq != g_pinch[i].done;
             g_pinch[i].done = g_pinch[i].seq;
             break;
         }
     pinch_unlock();
-    return take;
+    return found;
 }
 
-// ScrollIntoView on the page's root Document, then the wait for its rect to change (about 3 ms), at most PINCH_WAIT_MS. A page
-// whose rects were already right never changes and costs the whole wait. Any failure carries on: the scan is as it was.
-static void pinch_refresh(UiaEngine *engine, HWND hwnd)
+static void pinch_forget(HWND hwnd)
 {
+    int i;
+
+    pinch_lock();
+    for (i = 0; i < PINCH_MAX; ++i)
+        if (g_pinch[i].wnd == hwnd)
+            g_pinch[i].wnd = NULL;
+    pinch_unlock();
+}
+
+// The page is still magnified: its root Document is larger than the page window (or the top-level window where the page has
+// none) by more than PINCH_ZOOMED_PX either way.
+static BOOL pinch_zoomed(HWND hwnd, const RECT *doc)
+{
+    RECT page;
+
+    if (!page_window_rect(hwnd, &page))
+        return FALSE;
+    return (doc->right - doc->left) - (page.right - page.left) > PINCH_ZOOMED_PX ||
+           (doc->bottom - doc->top) - (page.bottom - page.top) > PINCH_ZOOMED_PX;
+}
+
+// ScrollIntoView on the page's root Document, then the wait for its rect to change (about 3 ms), at most PINCH_WAIT_MS. The
+// calls need a live element (the engine's `cache` holds none: they fail with E_FAIL), so the walk uses full_cache. A step that
+// cannot run is logged (log = 1) and the scan goes on as it was: a fix that compiles and fails silently looks done.
+static void pinch_refresh(UiaEngine *engine, HWND hwnd, BOOL noted)
+{
+    IUIAutomationCacheRequest *cache = engine->full_cache ? engine->full_cache : engine->cache;
     IUIAutomationElement *doc;
     IUIAutomationScrollItemPattern *item = NULL;
     RECT before, now = { 0, 0, 0, 0 };
-    DWORD t0, waited;
+    DWORD t0, waited = 0;
+    HRESULT hr;
 
-    if (!uia_chromium_window(hwnd))
+    if (!uia_chromium_window(hwnd)) {
+        pinch_forget(hwnd);
         return;
-    doc = leave_page_document(engine->automation, engine->cache, hwnd);
-    if (!doc)
+    }
+    doc = leave_page_document(engine->automation, cache, hwnd);
+    if (!doc) {
+        if (g_cfg.log)
+            app_log(L"scan: pinch nudge on %p: no page Document found", (void *)hwnd);
         return;
-    if (SUCCEEDED(doc->lpVtbl->get_CurrentBoundingRectangle(doc, &before)) &&
-        SUCCEEDED(doc->lpVtbl->GetCurrentPatternAs(
-            doc, UIA_ScrollItemPatternId, &g_iid_scroll_item_pattern,
-            (void **)&item)) && item) {
-        t0 = GetTickCount();
-        if (SUCCEEDED(item->lpVtbl->ScrollIntoView(item))) {
-            do {
-                Sleep(PINCH_POLL_MS);
-                waited = GetTickCount() - t0;
-            } while (waited < PINCH_WAIT_MS &&
-                     SUCCEEDED(doc->lpVtbl->get_CurrentBoundingRectangle(doc, &now)) &&
-                     EqualRect(&now, &before));
+    }
+    hr = doc->lpVtbl->get_CurrentBoundingRectangle(doc, &before);
+    if (FAILED(hr)) {
+        if (g_cfg.log)
+            app_log(L"scan: pinch nudge on %p: the Document's rect cannot be read (0x%08lx)", (void *)hwnd, (unsigned long)hr);
+    } else if (!noted && !pinch_zoomed(hwnd, &before)) {
+        pinch_forget(hwnd);   // back at scale 1: nothing to send
+    } else {
+        hr = doc->lpVtbl->GetCurrentPatternAs(doc, UIA_ScrollItemPatternId, &g_iid_scroll_item_pattern, (void **)&item);
+        if (FAILED(hr) || !item) {
             if (g_cfg.log)
-                app_log(L"scan: pinch nudge on %p, root %ls after %lu ms",
-                        (void *)hwnd,
-                        EqualRect(&now, &before) ? L"unchanged" : L"changed",
-                        (unsigned long)waited);
+                app_log(L"scan: pinch nudge on %p: no ScrollItem pattern (0x%08lx)", (void *)hwnd, (unsigned long)hr);
+        } else {
+            t0 = GetTickCount();
+            hr = item->lpVtbl->ScrollIntoView(item);
+            if (FAILED(hr)) {
+                if (g_cfg.log)
+                    app_log(L"scan: pinch nudge on %p: ScrollIntoView failed (0x%08lx)", (void *)hwnd, (unsigned long)hr);
+            } else {
+                do {
+                    Sleep(PINCH_POLL_MS);
+                    waited = GetTickCount() - t0;
+                } while (waited < PINCH_WAIT_MS &&
+                         SUCCEEDED(doc->lpVtbl->get_CurrentBoundingRectangle(doc, &now)) &&
+                         EqualRect(&now, &before));
+                if (g_cfg.log)
+                    app_log(L"scan: pinch nudge on %p (%ls), root %ls after %lu ms", (void *)hwnd,
+                            noted ? L"noted" : L"still zoomed",
+                            EqualRect(&now, &before) ? L"unchanged" : L"changed", (unsigned long)waited);
+            }
+            item->lpVtbl->Release(item);
         }
-        item->lpVtbl->Release(item);
     }
     doc->lpVtbl->Release(doc);
 }
 
+// What every scan of a window runs first: a window that was pinched may need its page sent again.
+static void pinch_scan(UiaEngine *engine, HWND hwnd)
+{
+    BOOL noted;
+
+    if (pinch_listed(hwnd, &noted))
+        pinch_refresh(engine, hwnd, noted);
+}
+
+// The single FindAll of the whole window (and what the split falls back to).
 static void scan_window_uia(UiaEngine *engine, HWND hwnd,
                             const RECT *zrects, int z, const RECT *monitor,
                             ScanResult *out, int *answered, BOOL detail)
@@ -3183,8 +3243,7 @@ static void scan_window_uia(UiaEngine *engine, HWND hwnd,
     *answered = 0;
     if (detail && !(engine->detail_condition && engine->detail_cache))
         detail = FALSE;
-    if (pinch_take(hwnd))
-        pinch_refresh(engine, hwnd);
+    pinch_scan(engine, hwnd);
 
     if (FAILED(engine->automation->lpVtbl->ElementFromHandle(
             engine->automation, (UIA_HWND)hwnd, &root)) || !root) {
@@ -3938,8 +3997,7 @@ static void scan_root_item(ScanJob *job, ScanItem *item)
     win->started = GetTickCount();
     if (!win->tree)
         return;
-    if (pinch_take(win->hwnd))
-        pinch_refresh(engine, win->hwnd);
+    pinch_scan(engine, win->hwnd);
     if (FAILED(engine->automation->lpVtbl->ElementFromHandle(
             engine->automation, (UIA_HWND)win->hwnd, &root)) || !root) {
         if (win->detail)
@@ -7520,6 +7578,17 @@ static BOOL CALLBACK page_window_proc(HWND hwnd, LPARAM lp)
         s->best = hwnd;
     }
     return TRUE;
+}
+
+// The rect of the page window, or of the top-level window where the page has none.
+static BOOL page_window_rect(HWND root, RECT *rc)
+{
+    PageWindowSearch s;
+
+    s.best = NULL;
+    s.area = 0;
+    EnumChildWindows(root, page_window_proc, (LPARAM)&s);
+    return GetWindowRect(s.best ? s.best : root, rc);
 }
 
 // page_busy asks the page window, and a Chrome may have none: it draws the
