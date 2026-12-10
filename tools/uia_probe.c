@@ -201,13 +201,15 @@ static void print_targets(const ScanResult *result)
 static void usage(void)
 {
     print_line(L"usage: uia_probe [monitor|window|hwnd <hex>] [-v] [-d] [-1] [-n runs] "
-               L"[-w seconds] [-o file]\n"
+               L"[-w seconds] [-o file] [-p]\n"
                L"  hwnd  that window alone, as if nothing covered it (read-only)\n"
                L"  -d  also list every element of the active window and what "
                L"became of it (log = 2)\n"
                L"  -1  one search per window, as with scan_split = 0\n"
                L"  -w  wait before each run, to bring a window to the front\n"
-               L"  -o  write to file instead of the console\n");
+               L"  -o  write to file instead of the console\n"
+               L"  -p  with hwnd: note a pinch on that window before each run, as zoom.c does, so the\n"
+               L"      scan first sends the page's root again (pinch_refresh); the log line says how it went\n");
 }
 
 int main(int argc, char **argv)
@@ -218,6 +220,7 @@ int main(int argc, char **argv)
     int split = 1;
     int wait_s = 0;
     int runs = 1;
+    int pinch = 0;
     int i;
     int run;
     HRESULT hr;
@@ -238,6 +241,8 @@ int main(int argc, char **argv)
             verbose = 1;
         } else if (!strcmp(argv[i], "-d")) {
             detail = 1;
+        } else if (!strcmp(argv[i], "-p")) {
+            pinch = 1;
         } else if (!strcmp(argv[i], "-1")) {
             split = 0;
         } else if (!strcmp(argv[i], "-w") && i + 1 < argc) {
@@ -263,6 +268,9 @@ int main(int argc, char **argv)
     g_cfg.scan_split = split;
     g_cfg.scan_focusable = 1;       // as the app: the web condition
     g_cfg.scan_hidden_checkbox = 1;
+    g_cfg.pinch_refresh = 1;
+    if (pinch)
+        g_cfg.log = 1;   // pinch_refresh's line
 
     hr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
     if (hr != S_OK && hr != S_FALSE) {
@@ -314,6 +322,8 @@ int main(int argc, char **argv)
             started = GetTickCount();
             if (one) {
                 RECT wr;
+                if (pinch)
+                    uia_note_pinch(one);
                 GetWindowRect(one, &wr);
                 scan_window(&engine, one, &wr, 0, &mi.rcMonitor, &result, NULL, NULL,
                             detail ? TRUE : FALSE);

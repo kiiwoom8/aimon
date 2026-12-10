@@ -5505,6 +5505,8 @@ Kim: "when zoom in, vim navigator doesn't match to the elements either (after al
   that ran mid-pinch (the ahead scan `page_acted` schedules at the key press) from using up the note.
 - **Setting** `pinch_refresh` (1; `config.c` default, parse and template, README). `log = 1` writes "scan: pinch nudge on
   <hwnd>, root changed|unchanged after N ms".
+- **Live check:** `tools/uia_probe hwnd <hex> -v -1 -p` notes a pinch on that window before each scan (`uia_note_pinch`), so the
+  nudge runs and its log line shows; the same command without `-p` is the before.
 - **Checked:** build with `-Wall -Wextra`, `make zoom-test`, and the probes that include `uia.c` / `zoom.c` compile. Not
   checked: live (오아 verifies on Chrome).
 
