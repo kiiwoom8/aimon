@@ -567,8 +567,8 @@ $('memoText').addEventListener('keydown', function (e) {
 
 /* the composers are one line when empty and grow with the text (Kim 2026-12-10: "increasing box size when text gets longer rather than
    initial big box"): every write to the value, typed or set by a draft, a send or dictation, refits it; a width change (rotation,
-   the tab shown) does too. The 할 일 field sends with Enter on a keyboard (Shift+Enter is a line break); on a touch screen Enter is a
-   line break, as in the phone's own sheet, and the 추가 button sends without taking the keyboard down. */
+   the tab shown) does too. The 할 일 field sends with Enter (Shift+Enter is a line break), also on a touch screen (its keyboard's key
+   says 보내기), as the one-line input did; 메모장 keeps Enter as a line break. 추가 sends without taking the keyboard down. */
 function ntGrow(el) {
   if (el.ntGrown) return;
   el.ntGrown = true;
@@ -581,7 +581,7 @@ function ntGrow(el) {
 }
 ['noteText', 'memoText'].forEach(function (id) { ntGrow($(id)); });
 $('noteText').addEventListener('keydown', function (e) {
-  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229 || window.matchMedia('(pointer:coarse)').matches) return;
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
   e.preventDefault();
   var f = $('noteForm');
   if (f.requestSubmit) f.requestSubmit(); else f.dispatchEvent(new Event('submit', { cancelable: true }));

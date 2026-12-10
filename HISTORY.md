@@ -5506,8 +5506,8 @@ increase note usability further, especially on mobile".
   handle and the tabs stay. Web on a touch screen: 16 px text (no focus zoom), 44 px fields and buttons.
 - **Web on a phone.** The 할 일 field takes the full width with the time and 추가 under it; buttons are 44 px tall on a
   touch screen; 추가 does not take the keyboard down (touch `pointerdown` is not defaulted), so notes can follow each
-  other. Enter on a keyboard sends a 할 일 (Shift+Enter is a line break, as the PC panel); on a touch screen Enter is a
-  line break, as in the phone sheet, and 추가 sends. 메모장 keeps Enter = line break, Ctrl+Enter = send.
+  other. Enter sends a 할 일 (Shift+Enter is a line break; the touch keyboard's key says 보내기, as the one-line input
+  and the phone sheet's Send key did), and 추가 sends too. 메모장 keeps Enter = line break, Ctrl+Enter = send.
 - **Checked:** `tools/notes_web_test.py` (a `grow` block: one line, set text of four lines, the cap, cleared, a typed line
   break, Enter sends) and a 390 px screenshot of the composer; `gcc -fsyntax-only -Wall -Werror aimon_notes.c`. Not
   checked: the PC panel and the phone sheet running (no device or build run here).
