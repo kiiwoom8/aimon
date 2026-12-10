@@ -192,7 +192,11 @@
           "faint": "art/porong/clips/faint.png",
           "victory": "art/porong/clips/victory.png",
           "evolve_out": "art/porong/clips/evolve_out.png",
-          "evolve_in": "art/porong/clips/evolve_in.png"
+          "evolve_in": "art/porong/clips/evolve_in.png",
+          "sleep_shift": "art/porong/clips/sleep_shift.png",
+          "guard": "art/porong/clips/guard.png",
+          "react_tap": "art/porong/clips/react_tap.png",
+          "skill": "art/porong/clips/skill.png"
         },
         "hubs": {
           "sit": "art/porong/hubs/sit.png",
