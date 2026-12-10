@@ -35,7 +35,7 @@
   .nt-edit { flex:1 1 100%; display:flex; flex-direction:column; gap:8px; margin:0 0 2px; padding:10px; border-radius:var(--r-md, 12px); background:var(--surface-2); }   /* the row's whole width, under it */
   @media (min-width:560px) { .nt-row:not(.memo) > .nt-edit { margin-left:38px; } }
   .nt-edit input:not([type="checkbox"]), .nt-edit textarea { background:var(--surface); }
-  .nt-edit textarea { resize:vertical; }
+  .nt-edit textarea { resize:none; overflow-y:auto; line-height:1.4; max-height:min(60vh, 480px); }
   .nt-edit-when { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
   .nt-edit-when input { flex:1 1 230px; width:auto; }   /* a narrow phone puts 시간 지우기 under it rather than clip the time */
   .nt-edit-bar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
@@ -64,15 +64,19 @@
   .nt-list > li.nt-donenote { border-top:0; padding:2px 0 4px 38px; }
   .nt-empty { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:8px 0; }
   .nt-add input[type=datetime-local] { flex:0 1 190px; min-width:0; }
-  /* the composers start as one line and grow with the text (ntGrow), up to 40 % of the screen, then scroll */
+  /* the composers start as one line and grow with the text (ntGrow), up to 45 % of the screen, then scroll */
   .nt-add { align-items:flex-end; flex-wrap:wrap; }
-  .nt-field { flex:1 1 180px; min-width:0; resize:none; overflow-y:auto; line-height:1.4; max-height:min(40vh, 320px); }
+  .nt-field { flex:1 1 180px; min-width:0; resize:none; overflow-y:auto; line-height:1.4; max-height:min(45vh, 360px); }
   @media (max-width:560px) {
     #noteForm .nt-field { flex-basis:100%; }   /* the phone: the field takes the full width, the time and the buttons are under it */
     #noteForm input[type=datetime-local] { flex:1 1 140px; }
     #noteForm .btn.p { flex:1 0 96px; }
   }
-  @media (pointer:coarse) { .nt-add .btn { min-height:44px; } }
+  @media (pointer:coarse) {   /* a touch screen: 44 px targets and 16 px text (a smaller one zooms the page when it takes the focus) */
+    .nt-add .btn { min-height:44px; }
+    .nt-field, .nt-add input, .nt-edit textarea, .nt-edit input { font-size:16px; }
+    .nt-field { min-height:44px; }
+  }
   /* 할 일's calendar view: the month, a dot on each day with an open to-do, the picked day's to-dos under it */
   .nt-calbtn[aria-pressed="true"] { background:var(--acc-soft); color:var(--acc); }
   .nt-cal { margin:0 0 10px; }
@@ -257,6 +261,7 @@ function ntDraw() {
   var f = $('ntEditText'), keep = f ? { id: f.dataset.ntFor, text: f.value, due: $('ntEditDue') ? $('ntEditDue').value : null, s: f.selectionStart, e: f.selectionEnd } : null;
   stableHtml('noteList', h);
   f = $('ntEditText');
+  if (f && f.tagName === 'TEXTAREA') ntGrow(f);   // the editor opens at the note's own height and grows with it
   if (keep && f && f.dataset.ntFor === keep.id && f.value !== keep.text) {
     f.value = keep.text;
     if (keep.due !== null && $('ntEditDue')) $('ntEditDue').value = keep.due;
@@ -371,8 +376,7 @@ function ntLong(text) { return text.length > 70 || text.indexOf('\n') >= 0; }
 /* the 고치기 panel: the text, a to-do's time, 저장 / 취소, and the rarer actions (맨 위로, the other list, 삭제) */
 function ntPanel(i, memo) {
   var id = esc(i.id), first = ntOpenIds(ntKind(i)).indexOf(i.id) <= 0;
-  var rows = Math.min(14, Math.max(4, i.text.split(/\n/).length + Math.ceil(i.text.length / 70)));   // the editor fits the note
-  var h = '<div class="nt-edit">' + (memo || ntLong(i.text) ? '<textarea id="ntEditText" data-nt-for="' + id + '" rows="' + rows + '" maxlength="' + (memo ? nt.memoMax : nt.textMax) + '" aria-label="' + esc(t('고치기')) + '">' + esc(i.text) + '</textarea>'
+  var h = '<div class="nt-edit">' + (memo || ntLong(i.text) ? '<textarea id="ntEditText" data-nt-for="' + id + '" rows="1" maxlength="' + (memo ? nt.memoMax : nt.textMax) + '" aria-label="' + esc(t('고치기')) + '">' + esc(i.text) + '</textarea>'
     : '<input id="ntEditText" data-nt-for="' + id + '" maxlength="' + nt.textMax + '" value="' + esc(i.text) + '" aria-label="' + esc(t('고치기')) + '" enterkeyhint="done">');
   if (!memo) h += '<div class="nt-edit-when"><input type="datetime-local" id="ntEditDue" value="' + esc(ntLocal(i.due)) + '" min="' + esc(ntLocal(Date.now()).slice(0, 10) + 'T00:00') + '" aria-label="' + esc(t('알림 시간')) + '">' +
     '<button type="button" class="btn sm ghost" data-nt-clear="' + id + '"' + (i.due ? '' : ' hidden') + '>' + esc(t('시간 지우기')) + '</button></div>';
@@ -566,10 +570,13 @@ $('memoText').addEventListener('keydown', function (e) {
    the tab shown) does too. The 할 일 field sends with Enter on a keyboard (Shift+Enter is a line break); on a touch screen Enter is a
    line break, as in the phone's own sheet, and the 추가 button sends without taking the keyboard down. */
 function ntGrow(el) {
+  if (el.ntGrown) return;
+  el.ntGrown = true;
   var get = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value'), w = 0;
   function fit() { el.style.height = 'auto'; if (!el.offsetWidth) return; el.style.height = el.scrollHeight + (el.offsetHeight - el.clientHeight) + 'px'; }
   Object.defineProperty(el, 'value', { configurable: true, get: function () { return get.get.call(el); }, set: function (v) { get.set.call(el, v); fit(); } });
   el.addEventListener('input', fit);
+  fit();
   if (window.ResizeObserver) new ResizeObserver(function () { if (el.offsetWidth !== w) { w = el.offsetWidth; if (w) fit(); } }).observe(el);
 }
 ['noteText', 'memoText'].forEach(function (id) { ntGrow($(id)); });

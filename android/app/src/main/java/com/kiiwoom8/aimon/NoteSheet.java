@@ -105,6 +105,8 @@ final class NoteSheet extends FrameLayout {
     private final TextView line;       // a problem, or the characters used near the limit
     private final EditText field;
     private final SendButton send;
+    private final TextView mic;
+    private final View titleRow;
 
     private List<Notes.Item> items;    // null = not read yet
     private boolean loadFailed;
@@ -163,6 +165,7 @@ final class NoteSheet extends FrameLayout {
         hl.topMargin = px(8);
         head.addView(handle, hl);
         LinearLayout titleRow = new LinearLayout(c);
+        this.titleRow = titleRow;
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         titleRow.setPadding(px(20), px(4), px(8), px(4));
@@ -325,7 +328,7 @@ final class NoteSheet extends FrameLayout {
         });
         // 음성으로 적기 (Kim 2026-12-08: "it would be better to take note with voice either"): the system's recognizer writes
         // what is said at the caret; the system's own microphone emoji, as the bubble's pin
-        TextView mic = text("\uD83C\uDFA4", 18, t.ink2, false);
+        mic = text("\uD83C\uDFA4", 18, t.ink2, false);
         mic.setGravity(Gravity.CENTER);
         mic.setBackground(round(t.surface2, 23));
         mic.setContentDescription(Tx.t("NT_VOICE"));
@@ -338,7 +341,6 @@ final class NoteSheet extends FrameLayout {
         LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(px(46), px(46));
         ml.leftMargin = px(8);
         input.addView(mic, ml);
-        mic.setVisibility(listener.canListen() ? VISIBLE : GONE);
         send = new SendButton(c);
         send.setOnClickListener(v -> submit());
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(px(46), px(46));
@@ -363,6 +365,7 @@ final class NoteSheet extends FrameLayout {
        waits; while it has the caret up to about 45 % of the room above the keyboard, so a long note can be read while it is
        written (Kim 2026-12-09: "if sight is too shallow too inconvenient"); past that it scrolls, with its scrollbar. */
     private void applyFieldSize() {
+        applyTitle();
         int base = tab == 1 ? 8 : 5, min = 1, max = base;
         if (field.hasFocus()) {
             int room = getHeight() > 0 ? getHeight() : getResources().getDisplayMetrics().heightPixels;
@@ -371,6 +374,23 @@ final class NoteSheet extends FrameLayout {
         }
         if (field.getMinLines() != min) field.setMinLines(min);
         if (field.getMaxLines() != max) field.setMaxLines(max);
+    }
+
+    /* The title row (N_TITLE, the count, 닫기) goes while the keyboard is up, so the lists and the field have the room; the handle
+       (drag to close) and the tabs stay. The keyboard is up when the sheet's window is much shorter than the screen. */
+    private void applyTitle() {
+        int room = getHeight(), screen = getResources().getDisplayMetrics().heightPixels;
+        titleRow.setVisibility(field.hasFocus() && room > 0 && room < screen * 0.8f ? GONE : VISIBLE);
+    }
+
+    /* The one button slot beside the field (46 dp): the mic while there is nothing to send (only on a phone with a recognizer),
+       the send button once there is text or a note is being edited; the time chips show with it, or once a time was chosen. */
+    private void applySlot() {
+        boolean text = editing != null || !field.getText().toString().trim().isEmpty();
+        boolean listen = !text && listener.canListen();
+        mic.setVisibility(listen ? VISIBLE : GONE);
+        send.setVisibility(listen ? GONE : VISIBLE);
+        chipScroll.setVisibility(tab == 1 || !(text || chip != Notes.R_NONE) ? GONE : VISIBLE);
     }
 
     /* the tab's look and what depends on it: a memo has no reminder chips, a longer and taller text field, a counter from 900 */
@@ -383,7 +403,7 @@ final class NoteSheet extends FrameLayout {
             tv.setBackground(on ? round(t.acc, 15) : null);
         }
         toOther.setText(tab == 0 ? Tx.t("NT_TO_MEMO") : Tx.t("NT_TO_TODO"));
-        chipScroll.setVisibility(tab == 1 ? GONE : VISIBLE);
+        applySlot();
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit())});
         applyFieldSize();
         applyInputMode();
@@ -982,6 +1002,7 @@ final class NoteSheet extends FrameLayout {
         send.busy = busy;
         send.setContentDescription(editing != null ? Tx.t("NT_SAVE") : Tx.t("N_ADD"));
         send.invalidate();
+        applySlot();
     }
 
     private void refreshLine() {

@@ -149,6 +149,16 @@ public class NoteSheetTest {
             assertTrue("the done notes have their heading", shows(s, Tx.t("N_DONE")));
             assertEquals("one field", 1, count(s, EditText.class));
             assertTrue("the mic shows when a recognizer answers", shows(s, "\uD83C\uDFA4"));
+            assertEquals("the field starts as one line", 1, field(s).getMinLines());
+            assertFalse("an empty field has no time chips", shows(s, Tx.t("NT_NO_TIME")));
+            field(s).setText("a note");
+            layout(s, w, h);
+            assertFalse("text takes the mic's place with the send button", shows(s, "\uD83C\uDFA4"));
+            assertTrue("text brings the time chips", shows(s, Tx.t("NT_NO_TIME")));
+            assertEquals("text does not raise the field", 1, field(s).getMinLines());
+            field(s).setText("");
+            layout(s, w, h);
+            assertTrue("emptied, the mic is back", shows(s, "\uD83C\uDFA4"));
             assertEquals("할 일: the keyboard's action key is Send", EditorInfo.IME_ACTION_SEND, action(field(s)));
             View sheet = s.getChildAt(0);
             assertTrue("a long list scrolls inside the screen", sheet.getHeight() <= h && sheet.getHeight() > h / 2);

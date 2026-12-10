@@ -82,7 +82,7 @@ def grow(pg):
     pg.evaluate("document.getElementById('noteText').value = 'a\\nb\\nc\\nd'")
     check(h('noteText') > one + 40, 'grow: set text of four lines grows the field')
     pg.evaluate("document.getElementById('noteText').value = Array(80).fill('line').join('\\n')")
-    check(h('noteText') <= 330, 'grow: the field stops at its cap and scrolls')
+    check(h('noteText') <= 365, 'grow: the field stops at its cap and scrolls')
     pg.evaluate("document.getElementById('noteText').value = ''")
     check(h('noteText') == one, 'grow: cleared, it is one line again')
     pg.focus('#noteText')
