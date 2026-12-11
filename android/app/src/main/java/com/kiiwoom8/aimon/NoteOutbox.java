@@ -261,7 +261,17 @@ final class NoteOutbox {
                         if (o.patch.optLong("done") != 0) at.done = at.done != 0 ? at.done : Math.max(1, serverNow);
                         else if (at.done != 0) { at.done = 0; at.ord = LAST; }
                     }
-                    if (o.patch.has("pin") && at.done == 0) at.pin = o.patch.optInt("pin") == 1 ? 1 : 0;
+                    if (o.patch.has("pin") && at.done == 0) {
+                        int pin = o.patch.optInt("pin") == 1 ? 1 : 0;
+                        if (pin != at.pin) {   // the server's rule (Notes.js): pin = last among the pinned, unpin = first among the unpinned
+                            at.pin = pin;
+                            if (pin == 1) at.ord = LAST;
+                            else {
+                                for (Notes.Item x : out) if (x != at && x.done == 0 && x.k == at.k && x.pin == 0 && x.ord > 0 && x.ord < LAST) x.ord++;
+                                at.ord = 1;
+                            }
+                        }
+                    }
                     if (o.patch.has("c")) at.c = Math.max(0, Math.min(NoteStyle.COLORS - 1, o.patch.optInt("c")));
                     if (o.patch.has("seen")) at.seen = o.patch.optLong("seen") != 0 ? Math.max(1, serverNow) : 0;
                     if (o.patch.has("k")) {

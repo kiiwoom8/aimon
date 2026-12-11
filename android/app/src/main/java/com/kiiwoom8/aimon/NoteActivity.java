@@ -29,6 +29,7 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
     private boolean listening;   // the speech recognizer is in front: leaving for it does not end the sheet
     private boolean browsing;    // the browser shows Google's consent page for the 달력 tab: the same
     private boolean sending;     // Google Keep's share sheet is in front: the same
+    private String held = "";    // a change left unsent that a share found waiting: it is not restored now and goes back when this sheet ends
     static final String KEEP_PKG = "com.google.android.keep";
 
     private NoteSheet sheet;
@@ -56,9 +57,13 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
             finish();
             return;
         }
+        // The alias .NoteShare is open to every app, so what comes through it is only a shared text (EXTRA_TEXT and EXTRA_SUBJECT):
+        // none of this activity's own extras (the 달력 tab's day) is read from it.
+        boolean viaAlias = getComponentName() != null && getComponentName().getClassName().endsWith(".NoteShare");
+        final String shared = viaAlias ? sharedText(getIntent()) : null;
+        final String calDay = viaAlias ? null : getIntent().getStringExtra("calDay");
         // a calendar card and a shared text (the 아이몬 메모 share target) need only the account, not the pet
-        boolean shared = Intent.ACTION_SEND.equals(getIntent().getAction()) && getIntent().getCharSequenceExtra(Intent.EXTRA_TEXT) != null;
-        if ((!TailmonService.enabled(this) && getIntent().getStringExtra("calDay") == null && !shared) || !Account.signedIn(this)) {
+        if ((!TailmonService.enabled(this) && calDay == null && shared == null) || !Account.signedIn(this)) {
             Toast.makeText(getApplicationContext(), Tx.t("N_NEED"), Toast.LENGTH_LONG).show();
             ended = true;
             finish();
@@ -72,15 +77,14 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
         NoteOutbox.watch(refused);
         sheet.reload();   // the saved list with the waiting changes at once, or 불러오는 중
         sheet.open();
-        if (getIntent().getStringExtra("calDay") != null) sheet.openCalendar(getIntent().getStringExtra("calDay"));   // a reminder: the 달력 tab on its day
-        if (shared) {   // Share -> 아이몬 메모: the text is in the 메모 tab's field, not saved until the add button
-            String text = getIntent().getCharSequenceExtra(Intent.EXTRA_TEXT).toString().trim();
-            Account.cache(this).edit().remove(EDIT).apply();
+        if (calDay != null) sheet.openCalendar(calDay);   // a reminder: the 달력 tab on its day
+        if (shared != null) {   // Share -> 아이몬 메모: the text is in the 메모 tab's field, not saved until the add button
+            held = Account.cache(this).getString(EDIT, "");   // an unsent change stays saved: it is not brought back now, but not thrown away
             sheet.showTab(1);
-            sheet.putShared(text);
+            sheet.putShared(shared);
         }
         String edit = Account.cache(this).getString(EDIT, "");
-        if (!edit.isEmpty()) {   // the change left unsaved last time, in the composer again
+        if (!edit.isEmpty() && shared == null) {   // the change left unsaved last time, in the composer again
             Account.cache(this).edit().remove(EDIT).apply();
             int nl = edit.indexOf('\n');
             if (nl > 0) sheet.resumeEditing(edit.substring(0, nl), edit.substring(nl + 1));
@@ -157,7 +161,37 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
     private void keepNow() {
         keepDraft(sheet.draftNow());
         String id = sheet.editingId();
-        Account.cache(this).edit().putString(EDIT, id == null ? "" : id + "\n" + sheet.editingText()).apply();
+        Account.cache(this).edit().putString(EDIT, id == null ? held : id + "\n" + sheet.editingText()).apply();
+    }
+
+    /* the sheet holds the change again, or it ends: the saved change is what a share found waiting (none: nothing to bring back) */
+    private void dropEdit() {
+        android.content.SharedPreferences.Editor e = Account.cache(this).edit();
+        if (held.isEmpty() || (sheet != null && sheet.editingText() != null)) e.remove(EDIT);
+        else e.putString(EDIT, held);
+        e.apply();
+    }
+
+    private static final int SHARE_MAX = 10000;   // the 메모장's limit (NoteSheet.LIMIT_MEMO)
+
+    /* what another app shared: its subject (Keep puts a note's title there) above its text unless the text starts with it, cut to the
+       limit; null when nothing readable came */
+    private static String sharedText(Intent in) {
+        if (in == null || !Intent.ACTION_SEND.equals(in.getAction())) return null;
+        String text = "", subject = "";
+        try {
+            CharSequence t = in.getCharSequenceExtra(Intent.EXTRA_TEXT), s = in.getCharSequenceExtra(Intent.EXTRA_SUBJECT);
+            if (t != null) text = t.toString().trim();
+            if (s != null) subject = s.toString().trim();
+        } catch (RuntimeException e) {
+            return null;   // an extra of a kind this app cannot read
+        }
+        if (!subject.isEmpty() && !text.startsWith(subject)) text = text.isEmpty() ? subject : subject + "\n" + text;
+        if (text.length() > SHARE_MAX) {
+            int cut = Character.isHighSurrogate(text.charAt(SHARE_MAX - 1)) ? SHARE_MAX - 1 : SHARE_MAX;
+            text = text.substring(0, cut);
+        }
+        return text.isEmpty() ? null : text;
     }
 
     /* 500 ms after the last keystroke, not only when the screen goes away: a crash or a killed process loses nothing typed
@@ -345,14 +379,14 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
         super.onActivityResult(request, result, data);
         if (request != VOICE) return;
         listening = false;
-        Account.cache(this).edit().remove(EDIT).apply();   // the open sheet holds the edit again: none to bring back later
+        dropEdit();   // the open sheet holds the edit again: none to bring back later
         if (result != RESULT_OK || data == null || sheet == null) return;
         ArrayList<String> heard = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
         if (heard != null && !heard.isEmpty()) sheet.heard(heard.get(0));
     }
 
     @Override public void closed(String draft) {
-        Account.cache(this).edit().remove(EDIT).apply();   // closed on purpose: a change not saved is let go
+        dropEdit();   // closed on purpose: a change not saved is let go (one a share found waiting stays)
         keepDraft(draft);
         ended = true;
         finish();

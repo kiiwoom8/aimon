@@ -164,6 +164,23 @@ public class NoteOutboxTest {
         assertEquals(0, find(out, "n00000002").arc);
     }
 
+    @Test public void pinAndUnpinKeepAFairPlace() throws Exception {
+        List<Notes.Item> base = new ArrayList<>();
+        for (int i = 1; i <= 4; i++) base.add(item("n0000000" + i, "n" + i, 0, 0, i));
+        List<NoteOutbox.Op> ops = new ArrayList<>();
+        ops.add(op("set", "n00000003", "", 0, "{\"pin\":1}"));
+        ops.add(op("set", "n00000001", "", 0, "{\"pin\":1}"));
+        List<Notes.Item> out = NoteOutbox.apply(base, ops, 1000);
+        assertEquals("pin = last among the pinned", "n00000003", out.get(0).id);
+        assertEquals("n00000001", out.get(1).id);
+        ops.add(op("set", "n00000003", "", 0, "{\"pin\":0}"));
+        out = NoteOutbox.apply(base, ops, 1000);
+        assertEquals("n00000001", out.get(0).id);
+        assertEquals("unpin = first among the unpinned, not last", "n00000003", out.get(1).id);
+        assertEquals("n00000002", out.get(2).id);
+        assertEquals("n00000004", out.get(3).id);
+    }
+
     @Test public void addCarriesPinAndColour() throws Exception {
         NoteOutbox.Op o = op("add", "nbbbbbbbb", "new", 0, null);
         o.pin = 1;
