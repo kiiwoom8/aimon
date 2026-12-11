@@ -34,6 +34,9 @@ static BOOL g_drag;
 static double g_knob;            // 0..1 along the track
 static int g_grab_dx;
 static DWORD g_last_t, g_hold_since;
+// The bubble's colours (secretary_palette: Windows' light / dark, the accent, 말풍선 테마, High Contrast), taken when the window opens.
+static SecretaryPalette g_pal;
+#define PAL(c) RGB(((c) >> 16) & 0xff, ((c) >> 8) & 0xff, (c) & 0xff)
 static double g_last_x, g_speed;
 static BOOL g_done_sent;
 
@@ -161,7 +164,7 @@ static void paint(HWND wnd, HDC dc)
     bmp = CreateCompatibleBitmap(dc, w, h);
     old = (HBITMAP)SelectObject(mem, bmp);
     pad = scaled(wnd, RING_PAD);
-    b = CreateSolidBrush(RGB(30, 31, 36));
+    b = CreateSolidBrush(PAL(g_pal.surface));
     FillRect(mem, &rc, b);
     DeleteObject(b);
     SetBkMode(mem, TRANSPARENT);
@@ -169,7 +172,7 @@ static void paint(HWND wnd, HDC dc)
     mid = CreateFontW(-scaled(wnd, 18), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
     small = CreateFontW(-scaled(wnd, 13), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
     oldf = (HFONT)SelectObject(mem, big);
-    SetTextColor(mem, RGB(255, 255, 255));
+    SetTextColor(mem, PAL(g_pal.ink));
     {
         RECT r = {pad, pad, w - pad, pad + scaled(wnd, 50)};
         DrawTextW(mem, g_view.when, -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
@@ -180,7 +183,7 @@ static void paint(HWND wnd, HDC dc)
         DrawTextW(mem, g_view.title, -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
     SelectObject(mem, small);
-    SetTextColor(mem, RGB(170, 174, 184));
+    SetTextColor(mem, PAL(g_pal.ink2));
     {
         RECT r = {pad, pad + scaled(wnd, 82), w - pad - scaled(wnd, 140), pad + scaled(wnd, 104)};
         if (g_mode == RING_SUMS) { _snwprintf(line, 96, TX(T_AL_SUMS), g_sum_n + 1); line[95] = 0; DrawTextW(mem, line, -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS); }
@@ -189,19 +192,19 @@ static void paint(HWND wnd, HDC dc)
     t = track_rect(wnd);
     if (g_mode == RING_IDLE && g_view.snooze) {
         sn = snooze_rect(wnd);
-        b = CreateSolidBrush(RGB(58, 60, 70));
+        b = CreateSolidBrush(PAL(g_pal.acc_soft));
         SelectObject(mem, b);
         SelectObject(mem, GetStockObject(NULL_PEN));
         RoundRect(mem, sn.left, sn.top, sn.right, sn.bottom, scaled(wnd, 16), scaled(wnd, 16));
         SelectObject(mem, GetStockObject(NULL_BRUSH));
         DeleteObject(b);
         SelectObject(mem, mid);
-        SetTextColor(mem, RGB(235, 238, 245));
+        SetTextColor(mem, PAL(g_pal.ink));
         DrawTextW(mem, TX(T_AL_AGAIN), -1, &sn, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
     if (g_mode == RING_SUMS) {
         SelectObject(mem, big);
-        SetTextColor(mem, RGB(255, 255, 255));
+        SetTextColor(mem, PAL(g_pal.ink));
         {
             RECT r = {t.left, t.top - scaled(wnd, 60), t.left + scaled(wnd, 140), t.top + scaled(wnd, 56)};
             r.top = t.top;
@@ -214,11 +217,11 @@ static void paint(HWND wnd, HDC dc)
         if (g_wrong) {
             RECT r = {t.left + scaled(wnd, 252), t.top, t.right, t.bottom};
             SelectObject(mem, small);
-            SetTextColor(mem, RGB(255, 140, 120));
+            SetTextColor(mem, PAL(g_pal.bad));
             DrawTextW(mem, TX(T_AL_SUM_WRONG), -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         }
     } else {
-        b = CreateSolidBrush(RGB(52, 54, 64));
+        b = CreateSolidBrush(PAL(g_pal.surface2));
         SelectObject(mem, b);
         RoundRect(mem, t.left, t.top, t.right, t.bottom, scaled(wnd, RING_TRACK_H), scaled(wnd, RING_TRACK_H));
         DeleteObject(b);
@@ -226,28 +229,28 @@ static void paint(HWND wnd, HDC dc)
             RECT r = t;
             r.left += knob_size(wnd) + 12;
             SelectObject(mem, mid);
-            SetTextColor(mem, RGB(190, 194, 205));
+            SetTextColor(mem, PAL(g_pal.ink2));
             DrawTextW(mem, TX(T_AL_SLIDE), -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             k = knob_rect(wnd);
-            b = CreateSolidBrush(RGB(255, 190, 70));
+            b = CreateSolidBrush(PAL(g_pal.acc));
             SelectObject(mem, b);
             Ellipse(mem, k.left, k.top, k.right, k.bottom);
             DeleteObject(b);
             {   // an arrow on the knob
                 int cx = (k.left + k.right) / 2, cy = (k.top + k.bottom) / 2, a = scaled(wnd, 7);
-                HPEN pen = CreatePen(PS_SOLID, scaled(wnd, 3), RGB(40, 30, 10)), op = (HPEN)SelectObject(mem, pen);
+                HPEN pen = CreatePen(PS_SOLID, scaled(wnd, 3), PAL(g_pal.acc_ink)), op = (HPEN)SelectObject(mem, pen);
                 MoveToEx(mem, cx - a, cy, NULL); LineTo(mem, cx + a, cy);
                 MoveToEx(mem, cx + a - scaled(wnd, 6), cy - scaled(wnd, 6), NULL); LineTo(mem, cx + a, cy); LineTo(mem, cx + a - scaled(wnd, 6), cy + scaled(wnd, 6));
                 SelectObject(mem, op);
                 DeleteObject(pen);
             }
         } else {
-            b = CreateSolidBrush(RGB(255, 190, 70));
+            b = CreateSolidBrush(PAL(g_pal.acc));
             SelectObject(mem, b);
             RoundRect(mem, t.left, t.top, t.right, t.bottom, scaled(wnd, RING_TRACK_H), scaled(wnd, RING_TRACK_H));
             DeleteObject(b);
             SelectObject(mem, mid);
-            SetTextColor(mem, RGB(40, 30, 10));
+            SetTextColor(mem, PAL(g_pal.acc_ink));
             DrawTextW(mem, TX(T_AL_STOP), -1, &t, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
     }
@@ -355,7 +358,10 @@ static LRESULT CALLBACK ring_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         SetCursor(LoadCursorW(NULL, IDC_ARROW));
         return TRUE;
     case WM_MOUSEACTIVATE:
-        return g_mode == RING_SUMS ? MA_ACTIVATE : MA_NOACTIVATE;
+        return MA_ACTIVATE;   // a click gives it the keyboard (Enter or Space held); it never takes it by itself when it appears
+    case WM_KILLFOCUS:
+        if (KillTimer(wnd, RING_HOLD_ID)) SetTimer(wnd, RING_SPRING_ID, 16, NULL);   // a hold the keyboard lost is no hold
+        return 0;
     case WM_DESTROY:
         g_ring_wnd = NULL;
         g_edit = NULL;
@@ -406,6 +412,7 @@ void alarm_ring_show(const AlarmRingView *v)
     if (fresh) {
         g_ring_wnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, RING_CLASS, L"Aimon", WS_POPUP | WS_BORDER, 0, 0, RING_W, RING_H, NULL, NULL, g_hinst, NULL);
         if (!g_ring_wnd) return;
+        secretary_palette(&g_pal);
         g_mode = RING_IDLE;
         g_knob = 0;
         g_drag = FALSE;

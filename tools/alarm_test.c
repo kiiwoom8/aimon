@@ -456,6 +456,26 @@ int main(void)
     g_cfg.module_alarm_slide = 1;
     fresh();
 
+    // An alarm that rings when Aimon quits is handed to the guard even when the list holds nothing else for it.
+    fresh();
+    list("pc", "alarm", 0, 1, at = t_now, 0, 0, 0);
+    go(0);
+    CHECK(t_alarm_ringing());
+    snprintf(g_acct, sizeof(g_acct), "acct1");
+    EnterCriticalSection(&g_cs);
+    CHECK(work_pending(FALSE));   // its fire is still in the list (the guard rings it again, up to 10 minutes late)
+    g_al[0].nf = 0;
+    CHECK(!work_pending(FALSE) && work_pending(TRUE));
+    LeaveCriticalSection(&g_cs);
+    t_alarm_card_click(0);
+    // ... and a ring the program had going is rung again by a program that starts a few seconds later
+    fresh();
+    list("pc", "alarm", 0, 1, at = t_now, 0, 0, 0);
+    go(10000);
+    CHECK(t_alarm_ringing() && g_ring.at == at);
+    g_acct[0] = 0;
+    t_alarm_card_click(0);
+
     {   // ownership: a guard in another thread holds the alarms; the program asks, waits and takes them once it lets go
         OwnerHold h;
         AlarmOwner mine;

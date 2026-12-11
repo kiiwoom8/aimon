@@ -5779,7 +5779,7 @@ Owner's order: an app or a PC program as a shortcut with its icon, each kind vis
 - **One process rings, by a mutex.** `Local\Aimon.AlarmOwner` (per Windows session) is held by the one process that runs the alarm worker, on the thread that took it
   (acquire and release on the UI thread). Aimon starts its worker only after it holds it; a guard that holds it is asked to leave through the event
   `Local\Aimon.AlarmOwnerRequest` (retry every 250 ms on a UI timer, never a wait). The guard honours the event only while a program is alive (`INSTANCE_MUTEX`), so a
-  request left by a program that died changes nothing. A crash, Task Manager and a normal quit are one case: the mutex is gone, the guard takes it.
+  request left by a program that died changes nothing. Only a normal quit starts a guard at once. A crash or Task Manager leaves none until the next trigger: the task (kept up to date while Aimon runs, after every saved list) starts it 15 s before each later alarm, and a guard that starts then finds the mutex gone (a dead holder's is abandoned: the guard takes it). A ring going at that moment is lost; a ring going at a normal quit is handed over (`alarm_stop` counts it as work; the guard rings that fire again, up to 10 minutes late).
 - **Quit starts the guard from a thread** (`launch_guard`; never `CreateProcess` on the UI thread: Windows checks an unseen exe there, and our own path names the new
   build) and the main window is destroyed after it launched, the mutex released last. Not at sign-out or shutdown (`WM_ENDSESSION` -> `alarm_session_ending`): the Task
   Scheduler brings the guard back after sign-in. The guard has no pet, no hook and no UI Automation, only its tray icon, the ring window and the alarm transport

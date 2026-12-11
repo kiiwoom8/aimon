@@ -444,7 +444,7 @@ static void sched_refresh(void)
     BOOL keep, wake = g_cfg.module_alarm_wake != 0;
 
     EnterCriticalSection(&g_cs);
-    keep = work_pending(FALSE);
+    keep = work_pending(g_ring.on);
     for (i = 0; keep && i < g_n; ++i) {
         if (strcmp(g_al[i].dev, "phone") == 0) continue;
         for (k = 0, count = 0; k < g_al[i].nf && count < 3; ++k)
@@ -1057,7 +1057,7 @@ int alarm_stop(DWORD until)
 {
     HANDLE *threads[1] = { &g_thread };
     static const WCHAR *const names[1] = { L"alarm" };
-    BOOL hand_over = FALSE;
+    BOOL hand_over = FALSE, was_ringing = g_ring.on;   // a ring that is going when the program quits goes on in the guard
     int stuck;
 
     if (g_own_tick) { KillTimer(NULL, g_own_tick); g_own_tick = 0; }
@@ -1077,7 +1077,7 @@ int alarm_stop(DWORD until)
         if (!g_guard && !g_ending) {   // the guard rings on for the program that quits (not for a guard's own quit, not at sign-out)
             BOOL need;
             EnterCriticalSection(&g_cs);
-            need = work_pending(FALSE);
+            need = work_pending(was_ringing);
             LeaveCriticalSection(&g_cs);
             if (need) {
                 g_launch = CreateThread(NULL, 0, launch_guard, NULL, 0, NULL);
