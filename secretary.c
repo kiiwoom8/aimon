@@ -3212,7 +3212,7 @@ static void run_bubble_action(int action)
         notes_open();
         break;
     case BUBBLE_ALARM:
-        aimon_web_open_at("community&s=alarm");
+        clock_open();
         break;
     case BUBBLE_DISMISS:
         if (tailmon_presence_can_dismiss()) {

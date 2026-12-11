@@ -1,0 +1,1567 @@
+// aimon_clock.c - the bubble's 알람 on the PC: one native window with the account's alarms and timers (docs/SERVER.md "알람"),
+// edited in place and never through 아이몬 메뉴. The phone's ClockSheet is its model. Tabs 타이머, 스톱워치 and 세계 시계 come
+// as their own commits; this file holds the window, the queue of changes and the 알람 tab.
+//
+//  Add: one line of words ("내일 7시 반 기상", "20분 뒤 라면") and Enter; the server reads it (alarmAdd {text}).
+//  Edit: a click on a row opens it; a click on its time or name types over it; days, 강한 알람, 미리 알림 and 다시 알림 are chips
+//  that change by a click; the switch turns it on or off; 삭제 hides the row for five seconds (되돌리기) and then deletes it.
+//  Every change is a job with a request id, shown at once from the queue; the server's answer (the whole view) replaces the
+//  list, a refusal or a given-up retry takes the change back and says why. Ring logic is aimon_alarm.c's and stays there; a
+//  change here only tells it (alarm_wake) to read the list again.
+//
+// Threads: the UI thread owns the window and every decision; one worker (started with the first opening) does the calls
+// (tailmon_call slot 7, which the quit aborts) while the window is open or a change waits.
+#include "common.h"
+#include "aimon_text.h"
+
+#include <objbase.h> // COM property types for the MinGW-w64 GDI+ headers
+#include <gdiplus.h>
+#include "aimon_draw.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+
+#define CL_MAX        30                      // as ALARMS_.MAX in server/Alarms.js
+#define CL_JOBS       24
+#define CL_SLOT       7                       // tailmon_presence.c TP_PARCEL_SLOTS (5 is aimon_alarm.c's, 6 aimon_cal.c's)
+#define CL_POLL_MS    15000                   // while the window is open (the long poll's wake comes as clock_wake)
+#define CL_GIVEUP_MS  60000                   // a change the connection did not take in this long is taken back
+#define CL_UNDO_MS    5000
+#define CL_LABEL      60
+#define CL_CLASS      L"AimonClockWindow"
+#define WM_CL_VIEW    (WM_APP + 1)            // the worker to the window: a new list (or a failed first read)
+#define WM_CL_FAIL    (WM_APP + 2)            // the worker to the window: a change was refused or given up
+#define CL_TM_UNDO    1
+
+typedef struct {
+    char id[16], dev[8], t[8];
+    WCHAR label[CL_LABEL + 1];
+    BOOL timer;
+    int pending;   // 0 as the server has it, PEND_SET a change is on its way, PEND_NEW a row the server has not answered yet (nothing to edit)
+    int on, days, mins, rise, hol, snz, hard, pre;
+    long long at, live;
+} ClItem;
+enum { PEND_SET = 1, PEND_NEW = 2 };
+enum { CJ_ADD = 1, CJ_SET, CJ_DEL };
+enum { PM_ON = 1, PM_T = 2, PM_DAYS = 4, PM_LABEL = 8, PM_HARD = 16, PM_PRE = 32, PM_SNZ = 64 };
+// ADD: `text` = words for the server to read; the id of a row not yet answered is its request id's. SET: the fields of `p` named in `mask`.
+typedef struct { int op, mask; char req[48], id[16]; WCHAR text[200]; ClItem p; long long made; } ClJob;
+typedef struct { char req[48]; WCHAR words[200], text[200]; int op; } ClFail;
+
+static CRITICAL_SECTION g_cs;
+static HANDLE g_ev, g_thread;
+static volatile LONG g_stop, g_wake, g_inited, g_open, g_loaded;
+static HWND volatile g_post_wnd;
+static ClItem g_view[CL_MAX];                 // the server's list, under g_cs
+static int g_nview;
+static ClJob g_jobs[CL_JOBS];
+static int g_njobs;
+static ClFail g_fails[8];
+static int g_nfails;
+static char g_tz[64];
+static DWORD g_req_n;
+static volatile LONG g_offline;
+
+// UI thread
+static HWND g_win, g_ed_row, g_ed_new;
+static WNDPROC g_edit_proc;
+static BOOL g_class_ok, g_round, g_closing, g_tracking;
+static UINT g_dpi = 96, g_dpi_test;             // g_dpi_test: tools/clock_preview.c forces one
+static void (*g_pal_hook)(SecretaryPalette *);  // tools/clock_preview.c: its own light / dark / High Contrast
+static int g_tsz;
+static double g_tsc = 1.0;
+static SecretaryPalette P;
+static WCHAR g_face[32];
+static HFONT g_hfont;
+static HBRUSH g_br_field;
+static int g_lh;
+static GpFontFamily *gf_family;
+static GpFont *f_time, *f_title, *f_row, *f_small, *f_small_b, *f_chip;
+static GpStringFormat *sf_line, *sf_center;
+static HDC g_bdc;
+static HBITMAP g_bbmp, g_bold;
+static int g_bw, g_bh;
+static UINT g_font_dpi;
+static int g_font_ts = -1;
+
+static ClItem g_rows[CL_MAX + CL_JOBS];       // what the window shows: the view with the queue applied, minus the row waiting to be deleted
+static int g_nrows;
+static char g_open_id[16];                    // the row opened for editing ("" none)
+static char g_gone_id[16];                    // the row hidden by 삭제 and not yet deleted (되돌리기)
+static char g_ed_id[16];                      // the row an inline edit belongs to
+static int g_ed_what;                         // 0 none, PM_T or PM_LABEL
+static WCHAR g_problem[200];
+static int g_scroll;
+
+// Hit list: the layout, one typed rect per control, rebuilt by layout(); paint and the mouse both read it
+enum { H_NONE, H_CLOSE, H_ROW, H_TIME, H_LABEL, H_SW, H_DAY, H_HARD, H_PRE, H_SNZ, H_DEL, H_UNDO, H_SEND, H_PROBLEM };
+typedef struct { int k, i, d; RECT r; } Hit;
+#define CL_HITS 600
+static Hit g_h[CL_HITS];
+static int g_nh;
+static struct { int W, H, head_h, list_t, list_b, content_h, scroll_max; RECT field, undo, send; BOOL undo_on; } L;
+static Hit g_hover, g_press;
+
+#define S(v) MulDiv((v), (int)g_dpi, 96)
+#define RGBA(c) RGB(((c) >> 16) & 255, ((c) >> 8) & 255, (c) & 255)
+#ifndef WM_DPICHANGED
+#define WM_DPICHANGED 0x02E0
+#endif
+#ifndef LOAD_LIBRARY_SEARCH_SYSTEM32
+#define LOAD_LIBRARY_SEARCH_SYSTEM32 0x00000800
+#endif
+#ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
+#define DWMWA_USE_IMMERSIVE_DARK_MODE 20
+#endif
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+#ifndef DWMWA_BORDER_COLOR
+#define DWMWA_BORDER_COLOR 34
+#endif
+#ifndef DWMWCP_ROUND
+#define DWMWCP_ROUND 2
+#endif
+
+static RECT R(int l, int t, int r, int b) { RECT x; x.left = l; x.top = t; x.right = r; x.bottom = b; return x; }
+static BOOL in_rect(const RECT *r, int x, int y) { return x >= r->left && x < r->right && y >= r->top && y < r->bottom; }
+static unsigned int over(unsigned int base, unsigned int c)
+{
+    unsigned int a = c >> 24, out = 0xff000000;
+    int shift;
+    for (shift = 0; shift <= 16; shift += 8)
+        out |= (((c >> shift & 0xff) * a + (base >> shift & 0xff) * (255 - a) + 127) / 255) << shift;
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+
+static void make_req(char *out, size_t cch)
+{
+    LARGE_INTEGER q;
+    QueryPerformanceCounter(&q);
+    snprintf(out, cch, "pc%08lx%08lx%04lx%04lx", (unsigned long)GetTickCount(), (unsigned long)q.LowPart,
+             (unsigned long)(++g_req_n & 0xffff), (unsigned long)(GetCurrentProcessId() & 0xffff));
+}
+
+static void u8_to_w(const char *s, WCHAR *out, int cch)
+{
+    out[0] = 0;
+    if (!s || cch < 2) return;
+    if (MultiByteToWideChar(CP_UTF8, 0, s, -1, out, cch) <= 0) {
+        // too long: take what fits, never half a surrogate pair
+        int n = MultiByteToWideChar(CP_UTF8, 0, s, -1, NULL, 0);
+        WCHAR *all = n > 0 ? (WCHAR *)malloc(sizeof(WCHAR) * (size_t)n) : NULL;
+        if (all && MultiByteToWideChar(CP_UTF8, 0, s, -1, all, n) > 0) {
+            lstrcpynW(out, all, cch);
+            if (out[cch - 2] >= 0xD800 && out[cch - 2] <= 0xDBFF) out[cch - 2] = 0;
+        }
+        free(all);
+    }
+    out[cch - 1] = 0;
+}
+
+static void w_to_u8(const WCHAR *s, char *out, int cch)
+{
+    out[0] = 0;
+    if (WideCharToMultiByte(CP_UTF8, 0, s, -1, out, cch, NULL, NULL) <= 0) out[0] = 0;
+    out[cch - 1] = 0;
+}
+
+static const char *skip_ws(const char *p)
+{
+    while (p && (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')) ++p;
+    return p;
+}
+
+static void get_str(const char *obj, const char *key, char *out, size_t cch)
+{
+    AimonBuf b = {0};
+    const char *v = tailmon_jfind(obj, key);
+    out[0] = 0;
+    if (v && tailmon_jstr(v, &b) && b.p && strlen(b.p) < cch) snprintf(out, cch, "%s", b.p);
+    free(b.p);
+}
+
+static int get_int(const char *obj, const char *key)
+{
+    const char *v = tailmon_jfind(obj, key);
+    return v ? (int)tailmon_jnum(v) : 0;
+}
+
+// The device's zone as an IANA name, from the system's ICU (Windows 10 1903 and later); empty = the server keeps the zone it has.
+static void iana_zone(char *out, size_t cch)
+{
+    typedef int (__cdecl *DefaultFn)(WCHAR *, int, int *);
+    HMODULE icu = LoadLibraryExW(L"icuuc.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    FARPROC fn;
+    DefaultFn get;
+    WCHAR w[64];
+    int err = 0, n;
+
+    out[0] = 0;
+    if (!icu) icu = LoadLibraryExW(L"icu.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!icu) return;
+    fn = GetProcAddress(icu, "ucal_getDefaultTimeZone");
+    if (fn) {
+        CopyMemory(&get, &fn, sizeof(get));
+        n = get(w, 63, &err);
+        if (err <= 0 && n > 0 && n < 63) {
+            w[n] = 0;
+            w_to_u8(w, out, (int)cch);
+        }
+    }
+    FreeLibrary(icu);
+}
+
+// ---------------------------------------------------------------------------
+// The server's view
+
+static BOOL read_item(const char *p, ClItem *a)
+{
+    char utf8[400], kind[8];
+    const char *f;
+    ZeroMemory(a, sizeof(*a));
+    get_str(p, "id", a->id, sizeof(a->id));
+    get_str(p, "dev", a->dev, sizeof(a->dev));
+    get_str(p, "t", a->t, sizeof(a->t));
+    get_str(p, "kind", kind, sizeof(kind));
+    get_str(p, "label", utf8, sizeof(utf8));
+    u8_to_w(utf8, a->label, CL_LABEL + 1);
+    a->timer = strcmp(kind, "timer") == 0;
+    a->on = get_int(p, "on");
+    a->days = get_int(p, "days");
+    a->mins = get_int(p, "mins");
+    a->rise = get_int(p, "rise");
+    a->hol = get_int(p, "hol");
+    a->snz = get_int(p, "snz");
+    if (a->snz < 5 || a->snz > 30) a->snz = 5;
+    a->hard = get_int(p, "hard");
+    a->pre = get_int(p, "pre");
+    f = tailmon_jfind(p, "at");
+    a->at = f ? tailmon_jnum(f) : 0;
+    f = tailmon_jfind(p, "live");
+    a->live = f ? tailmon_jnum(f) : 0;
+    return a->id[0] != 0;
+}
+
+// An answer {now, seq, tz, items:[...]} -> g_view. Takes the answer's memory. FALSE: it was no list (a refusal or nothing).
+static BOOL take_view(char *v)
+{
+    const char *items, *p;
+    ClItem tmp[CL_MAX];
+    int n = 0;
+    BOOL ok = FALSE;
+
+    if (!v) return FALSE;
+    items = tailmon_jfind(v, "items");
+    if (items && *items == '[') {
+        for (p = skip_ws(items + 1); p && *p == '{' && n < CL_MAX; p = skip_ws(p)) {
+            const char *next = tailmon_jskip(p);
+            if (!next) break;
+            if (read_item(p, &tmp[n])) ++n;
+            p = skip_ws(next);
+            if (p && *p == ',') ++p;
+        }
+        EnterCriticalSection(&g_cs);
+        memcpy(g_view, tmp, sizeof(ClItem) * (size_t)n);
+        g_nview = n;
+        LeaveCriticalSection(&g_cs);
+        ok = TRUE;
+    }
+    free(v);
+    if (ok) {
+        HWND w = g_post_wnd;
+        InterlockedExchange(&g_loaded, 1);
+        if (w) PostMessageW(w, WM_CL_VIEW, 0, 0);
+    }
+    return ok;
+}
+
+// ---------------------------------------------------------------------------
+// The queue
+
+static void apply_patch(ClItem *a, const ClJob *j)
+{
+    if (j->mask & PM_ON) a->on = j->p.on;
+    if (j->mask & PM_T) snprintf(a->t, sizeof(a->t), "%s", j->p.t);
+    if (j->mask & PM_DAYS) a->days = j->p.days;
+    if (j->mask & PM_LABEL) lstrcpynW(a->label, j->p.label, CL_LABEL + 1);
+    if (j->mask & PM_HARD) a->hard = j->p.hard;
+    if (j->mask & PM_PRE) a->pre = j->p.pre;
+    if (j->mask & PM_SNZ) a->snz = j->p.snz;
+}
+
+// The view with the queued changes applied, minus the row 삭제 hid. UI thread.
+static void rows_rebuild(void)
+{
+    ClJob jobs[CL_JOBS];
+    int nj, i, k;
+
+    EnterCriticalSection(&g_cs);
+    memcpy(g_rows, g_view, sizeof(ClItem) * (size_t)g_nview);
+    g_nrows = g_nview;
+    nj = g_njobs;
+    memcpy(jobs, g_jobs, sizeof(ClJob) * (size_t)nj);
+    LeaveCriticalSection(&g_cs);
+    for (i = 0; i < nj && g_nrows < CL_MAX + CL_JOBS; ++i) {
+        const ClJob *j = &jobs[i];
+        if (j->op == CJ_ADD) {
+            ClItem *a = &g_rows[g_nrows++];
+            ZeroMemory(a, sizeof(*a));
+            snprintf(a->id, sizeof(a->id), "%s", j->id);
+            lstrcpynW(a->label, j->text, CL_LABEL + 1);
+            snprintf(a->t, sizeof(a->t), "--:--");
+            a->on = 1;
+            a->pending = PEND_NEW;
+        } else {
+            for (k = 0; k < g_nrows; ++k) if (strcmp(g_rows[k].id, j->id) == 0) break;
+            if (k == g_nrows) continue;
+            if (j->op == CJ_DEL) { memmove(&g_rows[k], &g_rows[k + 1], sizeof(ClItem) * (size_t)(g_nrows - k - 1)); --g_nrows; }
+            else { apply_patch(&g_rows[k], j); g_rows[k].pending = PEND_SET; }
+        }
+    }
+    if (g_gone_id[0])
+        for (k = 0; k < g_nrows; ++k)
+            if (strcmp(g_rows[k].id, g_gone_id) == 0) { memmove(&g_rows[k], &g_rows[k + 1], sizeof(ClItem) * (size_t)(g_nrows - k - 1)); --g_nrows; break; }
+}
+
+static void queue_job(ClJob *j)
+{
+    make_req(j->req, sizeof(j->req));
+    j->made = (long long)GetTickCount();
+    EnterCriticalSection(&g_cs);
+    if (g_njobs < CL_JOBS) g_jobs[g_njobs++] = *j;
+    LeaveCriticalSection(&g_cs);
+    InterlockedExchange(&g_wake, 1);
+    if (g_ev) SetEvent(g_ev);
+    rows_rebuild();
+}
+
+static void flush_gone(void)
+{
+    ClJob j;
+    if (!g_gone_id[0]) return;
+    ZeroMemory(&j, sizeof(j));
+    j.op = CJ_DEL;
+    snprintf(j.id, sizeof(j.id), "%s", g_gone_id);
+    g_gone_id[0] = 0;
+    if (g_win) KillTimer(g_win, CL_TM_UNDO);
+    queue_job(&j);   // rebuilds the rows: the queue hides it now
+}
+
+static void set_patch(const char *id, int mask, const ClItem *p)
+{
+    ClJob j;
+    ZeroMemory(&j, sizeof(j));
+    j.op = CJ_SET;
+    j.mask = mask;
+    snprintf(j.id, sizeof(j.id), "%s", id);
+    j.p = *p;
+    queue_job(&j);
+}
+
+// ---------------------------------------------------------------------------
+// The worker
+
+static BOOL ready(void) { return aimon_signed_in() && g_cfg.module_alarm; }
+
+static void put_json_item_patch(AimonBuf *a, const ClJob *j)
+{
+    char u8[400];
+    BOOL first = TRUE;
+    char num[16];
+#define SEP() do { if (!first) aimon_buf_str(a, ","); first = FALSE; } while (0)
+#define NUM(key, v) do { SEP(); snprintf(num, sizeof(num), "%d", (int)(v)); aimon_buf_str(a, "\"" key "\":"); aimon_buf_str(a, num); } while (0)
+    aimon_buf_str(a, "{");
+    if (j->mask & PM_ON) NUM("on", j->p.on);
+    if (j->mask & PM_T) { SEP(); aimon_buf_str(a, "\"t\":"); aimon_buf_json(a, j->p.t); }
+    if (j->mask & PM_DAYS) NUM("days", j->p.days);
+    if (j->mask & PM_LABEL) { SEP(); w_to_u8(j->p.label, u8, sizeof(u8)); aimon_buf_str(a, "\"label\":"); aimon_buf_json(a, u8); }
+    if (j->mask & PM_HARD) NUM("hard", j->p.hard);
+    if (j->mask & PM_PRE) NUM("pre", j->p.pre);
+    if (j->mask & PM_SNZ) NUM("snz", j->p.snz);
+    aimon_buf_str(a, "}");
+#undef NUM
+#undef SEP
+}
+
+enum { JR_RETRY = 0, JR_OK, JR_REFUSED };
+
+static int do_job(const ClJob *j, char *why, int cch)
+{
+    AimonBuf args = {0};
+    char *v;
+    char u8[800], tz[64];
+    const char *fn = j->op == CJ_ADD ? "alarmAdd" : j->op == CJ_DEL ? "alarmDel" : "alarmSet";
+
+    why[0] = 0;
+    EnterCriticalSection(&g_cs);
+    snprintf(tz, sizeof(tz), "%s", g_tz);
+    LeaveCriticalSection(&g_cs);
+    aimon_buf_str(&args, "{\"req\":");
+    aimon_buf_json(&args, j->req);
+    if (j->op == CJ_ADD) {
+        w_to_u8(j->text, u8, sizeof(u8));
+        aimon_buf_str(&args, ",\"text\":");
+        aimon_buf_json(&args, u8);
+    } else {
+        aimon_buf_str(&args, ",\"id\":");
+        aimon_buf_json(&args, j->id);
+        if (j->op == CJ_SET) {
+            aimon_buf_str(&args, ",\"patch\":");
+            put_json_item_patch(&args, j);
+        }
+    }
+    if (tz[0] && j->op != CJ_DEL) {
+        aimon_buf_str(&args, ",\"tz\":");
+        aimon_buf_json(&args, tz);
+    }
+    aimon_buf_str(&args, "}");
+    if (args.failed || !args.p) { free(args.p); snprintf(why, cch, "out of memory"); return JR_RETRY; }
+    v = tailmon_call(fn, args.p, CL_SLOT, why, cch);
+    free(args.p);
+    if (v) {
+        int stored = tailmon_jfind(v, "stored") ? (strncmp(tailmon_jfind(v, "stored"), "false", 5) != 0) : 1;
+        if (!stored) snprintf(why, cch, "invalid_argument");
+        take_view(v);
+        return stored ? JR_OK : JR_REFUSED;
+    }
+    if (strstr(why, "invalid_argument") || strstr(why, "not_found") || strstr(why, "busy")) return JR_REFUSED;
+    return JR_RETRY;
+}
+
+// The server's words for a refusal ("invalid_argument: <text>") -> the text.
+static void refusal_words(const char *why, WCHAR *out, int cch)
+{
+    const char *c = strstr(why, ": ");
+    out[0] = 0;
+    if (c && c[2]) u8_to_w(c + 2, out, cch);
+}
+
+static void post_fail(const ClJob *j, const char *why)
+{
+    HWND w = g_post_wnd;
+    ClFail f;
+    ZeroMemory(&f, sizeof(f));
+    snprintf(f.req, sizeof(f.req), "%s", j->req);
+    f.op = j->op;
+    if (j->op == CJ_ADD) lstrcpynW(f.text, j->text, 200);
+    refusal_words(why, f.words, 200);
+    EnterCriticalSection(&g_cs);
+    if (g_nfails < 8) g_fails[g_nfails++] = f;
+    LeaveCriticalSection(&g_cs);
+    if (w) PostMessageW(w, WM_CL_FAIL, 0, 0);
+}
+
+static DWORD WINAPI clock_worker(LPVOID param)
+{
+    DWORD poll_at = 0, retry_at = 0;
+    int fails = 0;
+    (void)param;
+
+    while (!g_stop) {
+        char why[256];
+        ClJob job;
+        BOOL have;
+        DWORD now;
+
+        WaitForSingleObject(g_ev, 3000);
+        if (g_stop) break;
+        now = GetTickCount();
+        if (!ready()) continue;
+        EnterCriticalSection(&g_cs);
+        have = g_njobs > 0;
+        if (have) job = g_jobs[0];
+        LeaveCriticalSection(&g_cs);
+        if (have) {
+            int r;
+            if ((long)(now - retry_at) < 0 && !g_wake) continue;
+            InterlockedExchange(&g_wake, 0);
+            r = do_job(&job, why, sizeof(why));
+            if (r == JR_RETRY && (long long)(GetTickCount() - (DWORD)job.made) < CL_GIVEUP_MS) {
+                InterlockedExchange(&g_offline, 1);
+                retry_at = GetTickCount() + (DWORD)(++fails > 4 ? 15000 : 3000 * fails);
+                continue;
+            }
+            fails = 0;
+            InterlockedExchange(&g_offline, 0);
+            if (r != JR_OK) post_fail(&job, why);
+            EnterCriticalSection(&g_cs);
+            if (g_njobs && strcmp(g_jobs[0].req, job.req) == 0) memmove(g_jobs, g_jobs + 1, sizeof(ClJob) * (size_t)--g_njobs);
+            LeaveCriticalSection(&g_cs);
+            if (r == JR_OK) alarm_wake();   // aimon_alarm.c reads the list again (it rings what is set)
+            else InterlockedExchange(&g_wake, 1);   // refused: the list as the server has it
+            {
+                HWND w = g_post_wnd;
+                if (w) PostMessageW(w, WM_CL_VIEW, 0, 0);
+            }
+            SetEvent(g_ev);
+        } else if (g_open && ((long)(now - poll_at) >= 0 || InterlockedExchange(&g_wake, 0) || !g_loaded)) {
+            InterlockedExchange(&g_wake, 0);
+            if (take_view(tailmon_call("alarms", "", CL_SLOT, why, sizeof(why)))) {
+                InterlockedExchange(&g_offline, 0);
+                poll_at = GetTickCount() + CL_POLL_MS;
+            } else {
+                InterlockedExchange(&g_offline, 1);
+                poll_at = GetTickCount() + 5000;
+                if (g_post_wnd) PostMessageW(g_post_wnd, WM_CL_VIEW, 0, 0);
+            }
+        }
+    }
+    return 0;
+}
+
+void clock_wake(void)
+{
+    if (!g_inited) return;
+    InterlockedExchange(&g_wake, 1);
+    if (g_ev) SetEvent(g_ev);
+}
+
+static void clock_start(void)
+{
+    if (g_inited) return;
+    InitializeCriticalSection(&g_cs);
+    g_stop = 0;
+    g_nview = g_njobs = g_nfails = 0;
+    g_loaded = 0;
+    iana_zone(g_tz, sizeof(g_tz));
+    g_ev = CreateEventW(NULL, FALSE, FALSE, NULL);
+    g_inited = TRUE;
+    if (g_ev) g_thread = CreateThread(NULL, 0, clock_worker, NULL, 0, NULL);
+}
+
+static void window_destroy(void);
+
+void clock_stop_begin(void)
+{
+    if (!g_inited) return;
+    InterlockedExchange(&g_stop, 1);
+    if (g_ev) SetEvent(g_ev);
+}
+
+int clock_stop(DWORD until)
+{
+    HANDLE *threads[1] = { &g_thread };
+    static const WCHAR *const names[1] = { L"clock" };
+    int stuck;
+
+    if (!g_inited) return 0;
+    clock_stop_begin();
+    window_destroy();
+    g_inited = FALSE;
+    stuck = join_threads(threads, names, 1, until, L"clock");
+    if (!stuck) {
+        if (g_ev) { CloseHandle(g_ev); g_ev = NULL; }
+        DeleteCriticalSection(&g_cs);
+    }
+    return stuck;
+}
+
+BOOL clock_can_open(void) { return alarm_can_open(); }
+
+// ---------------------------------------------------------------------------
+// Fonts, palette, window style
+
+static void fonts_free(void)
+{
+    GpFont **all[] = {&f_time, &f_title, &f_row, &f_small, &f_small_b, &f_chip};
+    size_t i;
+    for (i = 0; i < sizeof(all) / sizeof(all[0]); ++i) if (*all[i]) { GdipDeleteFont(*all[i]); *all[i] = NULL; }
+    if (sf_line) GdipDeleteStringFormat(sf_line);
+    if (sf_center) GdipDeleteStringFormat(sf_center);
+    if (gf_family) GdipDeleteFontFamily(gf_family);
+    sf_line = sf_center = NULL;
+    gf_family = NULL;
+    g_font_dpi = 0;
+    g_font_ts = -1;
+}
+
+static GpFont *mkfont(double size, int style)
+{
+    GpFont *f = NULL;
+    GdipCreateFont(gf_family, (REAL)(size * g_tsc * (double)g_dpi / 96.0), style, UnitPixel, &f);
+    return f;
+}
+
+static BOOL fonts_ensure(void)
+{
+    if (g_font_dpi == g_dpi && g_font_ts == g_tsz && f_small_b) return TRUE;
+    fonts_free();
+    if (GdipCreateFontFamilyFromName(L"Malgun Gothic", NULL, &gf_family) == Ok) lstrcpynW(g_face, L"Malgun Gothic", 32);
+    else if (GdipCreateFontFamilyFromName(L"Segoe UI", NULL, &gf_family) == Ok) lstrcpynW(g_face, L"Segoe UI", 32);
+    else return FALSE;
+    f_time = mkfont(26, FontStyleBold);
+    f_title = mkfont(18, FontStyleBold);
+    f_row = mkfont(15, FontStyleRegular);
+    f_small = mkfont(13, FontStyleRegular);
+    f_small_b = mkfont(13, FontStyleBold);
+    f_chip = mkfont(13, FontStyleRegular);
+    if (GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &sf_line) != Ok || GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &sf_center) != Ok) {
+        fonts_free();
+        return FALSE;
+    }
+    GdipSetStringFormatTrimming(sf_line, StringTrimmingEllipsisCharacter);
+    GdipSetStringFormatTrimming(sf_center, StringTrimmingEllipsisCharacter);
+    GdipSetStringFormatLineAlign(sf_line, StringAlignmentCenter);
+    GdipSetStringFormatLineAlign(sf_center, StringAlignmentCenter);
+    GdipSetStringFormatAlign(sf_center, StringAlignmentCenter);
+    g_font_dpi = g_dpi;
+    g_font_ts = g_tsz;
+    return f_small_b && sf_line && sf_center;
+}
+
+static void pal_load(void)
+{
+    if (g_pal_hook) g_pal_hook(&P);
+    else secretary_palette(&P);
+    g_tsz = g_cfg.secretary_tsize < 0 ? 0 : g_cfg.secretary_tsize > 2 ? 2 : g_cfg.secretary_tsize;
+    g_tsc = 1.0 + 0.15 * g_tsz;
+}
+
+static UINT window_dpi(HWND wnd)
+{
+    typedef UINT (WINAPI *GetDpiForWindowFn)(HWND);
+    static GetDpiForWindowFn fn;
+    static BOOL looked;
+    UINT d = 0;
+    if (g_dpi_test) return g_dpi_test;
+    if (!looked) {
+        HMODULE u = GetModuleHandleW(L"user32.dll");
+        looked = TRUE;
+        if (u) { FARPROC p = GetProcAddress(u, "GetDpiForWindow"); CopyMemory(&fn, &p, sizeof(fn)); }
+    }
+    if (fn && wnd) d = fn(wnd);
+    if (!d) {
+        HDC dc = GetDC(NULL);
+        if (dc) { d = (UINT)GetDeviceCaps(dc, LOGPIXELSX); ReleaseDC(NULL, dc); }
+    }
+    return d ? d : 96;
+}
+
+static void dwm_style(HWND wnd)
+{
+    typedef HRESULT (WINAPI *SetAttr)(HWND, DWORD, LPCVOID, DWORD);
+    HMODULE m = LoadLibraryExW(L"dwmapi.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    SetAttr set;
+    FARPROC fn;
+    g_round = FALSE;
+    if (!m) m = LoadLibraryW(L"dwmapi.dll");
+    if (!m) return;
+    fn = GetProcAddress(m, "DwmSetWindowAttribute");
+    CopyMemory(&set, &fn, sizeof(set));
+    if (set) {
+        DWORD pref = DWMWCP_ROUND;
+        BOOL dark = P.dark;
+        unsigned int edge = P.hc ? P.ink : over(P.surface, P.line);
+        COLORREF border = RGBA(edge);
+        g_round = SUCCEEDED(set(wnd, DWMWA_WINDOW_CORNER_PREFERENCE, &pref, sizeof(pref)));
+        if (g_round) set(wnd, DWMWA_BORDER_COLOR, &border, sizeof(border));
+        set(wnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+    }
+    FreeLibrary(m);
+}
+
+static void edit_font_make(void)
+{
+    LOGFONTW lf;
+    TEXTMETRICW tm;
+    HDC dc;
+    HFONT old;
+    if (g_hfont) { DeleteObject(g_hfont); g_hfont = NULL; }
+    ZeroMemory(&lf, sizeof(lf));
+    lf.lfHeight = -(int)(15.0 * g_tsc * (double)g_dpi / 96.0 + 0.5);
+    lf.lfWeight = FW_NORMAL;
+    lf.lfCharSet = DEFAULT_CHARSET;
+    lf.lfQuality = CLEARTYPE_QUALITY;
+    lstrcpynW(lf.lfFaceName, g_face[0] ? g_face : L"Segoe UI", LF_FACESIZE);
+    g_hfont = CreateFontIndirectW(&lf);
+    g_lh = S(20);
+    dc = GetDC(NULL);
+    if (dc && g_hfont) {
+        old = (HFONT)SelectObject(dc, g_hfont);
+        if (GetTextMetricsW(dc, &tm)) g_lh = tm.tmHeight;
+        SelectObject(dc, old);
+    }
+    if (dc) ReleaseDC(NULL, dc);
+    if (g_ed_row) SendMessageW(g_ed_row, WM_SETFONT, (WPARAM)g_hfont, FALSE);
+    if (g_ed_new) SendMessageW(g_ed_new, WM_SETFONT, (WPARAM)g_hfont, FALSE);
+}
+
+static void brush_make(void)
+{
+    if (g_br_field) DeleteObject(g_br_field);
+    g_br_field = CreateSolidBrush(RGBA(P.surface2));
+}
+
+// ---------------------------------------------------------------------------
+// What a row says
+
+static const WCHAR *day_letter(int d)   // d 0 = Monday
+{
+    static WCHAR one[8];
+    const WCHAR *s = TX(T_CL_DAYS), *p = s;
+    int i;
+    for (i = 0; i < d && p; ++i) { p = wcschr(p, L','); if (p) ++p; }
+    if (!p) return L"?";
+    for (i = 0; i < 7 && p[i] && p[i] != L','; ++i) one[i] = p[i];
+    one[i] = 0;
+    return one;
+}
+
+static void days_text(const ClItem *a, WCHAR *out, int cch)
+{
+    int d, n = 0;
+    if (a->timer) { _snwprintf(out, (size_t)cch, TX(T_CL_TIMER_N), a->mins); out[cch - 1] = 0; return; }
+    if (!a->days) { lstrcpynW(out, TX(T_CL_ONCE), cch); return; }
+    if (a->days == 127) { lstrcpynW(out, TX(T_CL_DAILY), cch); return; }
+    if (a->days == 31) { lstrcpynW(out, TX(T_CL_WEEKDAYS), cch); return; }
+    if (a->days == 96) { lstrcpynW(out, TX(T_CL_WEEKEND), cch); return; }
+    out[0] = 0;
+    for (d = 0; d < 7; ++d) {
+        if (!(a->days >> d & 1)) continue;
+        if (n++) lstrcatW(out, L" ");
+        if (lstrlenW(out) + 4 < cch) lstrcatW(out, day_letter(d));
+    }
+}
+
+static int next_pre(int v) { return v == 0 ? 15 : v == 15 ? 30 : v == 30 ? 60 : 0; }
+static int next_snz(int v) { return v < 10 ? 10 : v < 15 ? 15 : v < 20 ? 20 : v < 30 ? 30 : 5; }
+
+// ---------------------------------------------------------------------------
+// Layout: g_h holds every control with its rect; the rows draw from it
+
+static void hit_add(int k, int i, int d, RECT r)
+{
+    if (g_nh < CL_HITS) { Hit *h = &g_h[g_nh++]; h->k = k; h->i = i; h->d = d; h->r = r; }
+}
+
+static int row_closed_h(void) { return S(72); }
+static int row_open_extra(const ClItem *a) { return a->timer ? S(56) : S(160); }
+
+static void place_children(void)
+{
+    if (!g_win) return;
+    if (g_ed_new) SetWindowPos(g_ed_new, NULL, L.field.left + S(14), L.field.top + (L.field.bottom - L.field.top - g_lh) / 2,
+                               L.field.right - L.field.left - S(28), g_lh, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+static void layout(void)
+{
+    RECT cl;
+    int i, y, side, gap, bar_h = S(52), top;
+    if (!g_win) return;
+    GetClientRect(g_win, &cl);
+    L.W = cl.right;
+    L.H = cl.bottom;
+    L.head_h = S(56);
+    L.undo_on = g_gone_id[0] != 0;
+    L.field = R(S(12), L.H - S(12) - bar_h, L.W - S(12) - S(52), L.H - S(12));
+    L.send = R(L.W - S(12) - S(44), L.H - S(12) - S(48), L.W - S(12), L.H - S(12) - S(4));
+    L.send.top = L.field.top + (bar_h - S(44)) / 2;
+    L.send.bottom = L.send.top + S(44);
+    top = L.field.top - S(8);
+    if (L.undo_on) { L.undo = R(S(12), top - S(40), L.W - S(12), top); top = L.undo.top - S(4); }
+    else L.undo = R(0, 0, 0, 0);
+    if (g_problem[0]) top -= S(26);
+    L.list_t = L.head_h;
+    L.list_b = top;
+    g_nh = 0;
+    side = S(12);
+    gap = S(8);
+    hit_add(H_CLOSE, 0, 0, R(L.W - S(48), S(8), L.W - S(8), S(48)));
+    y = L.list_t + S(4) - g_scroll;
+    for (i = 0; i < g_nrows; ++i) {
+        const ClItem *a = &g_rows[i];
+        BOOL open = strcmp(a->id, g_open_id) == 0;
+        int h = row_closed_h() + (open ? row_open_extra(a) : 0);
+        RECT card = R(side, y, L.W - side, y + h);
+        int ty = y + S(8);
+        hit_add(H_ROW, i, 0, card);
+        hit_add(H_TIME, i, 0, R(card.left + S(8), ty, card.left + S(132), ty + S(56)));
+        hit_add(H_LABEL, i, 0, R(card.left + S(136), ty + S(4), card.right - S(70), ty + S(30)));
+        hit_add(H_SW, i, 0, R(card.right - S(62), ty + S(10), card.right - S(8), ty + S(46)));
+        if (open) {
+            int x = card.left + S(14), yy = y + row_closed_h() + S(4);
+            if (!a->timer) {
+                int d, cw = (card.right - card.left - S(28) - 6 * S(6)) / 7;
+                for (d = 0; d < 7; ++d) hit_add(H_DAY, i, d, R(x + d * (cw + S(6)), yy, x + d * (cw + S(6)) + cw, yy + S(36)));
+                yy += S(46);
+                {
+                    int half = (card.right - card.left - S(28) - S(8)) / 2;
+                    hit_add(H_HARD, i, 0, R(x, yy, x + half, yy + S(34)));
+                    hit_add(H_PRE, i, 0, R(x + half + S(8), yy, x + 2 * half + S(8), yy + S(34)));
+                    yy += S(42);
+                    hit_add(H_SNZ, i, 0, R(x, yy, x + half, yy + S(34)));
+                    hit_add(H_DEL, i, 0, R(x + half + S(8), yy, x + 2 * half + S(8), yy + S(34)));
+                }
+            } else {
+                int half = (card.right - card.left - S(28) - S(8)) / 2;
+                hit_add(H_DEL, i, 0, R(x + half + S(8), yy + S(4), x + 2 * half + S(8), yy + S(38)));
+            }
+        }
+        y += h + gap;
+    }
+    L.content_h = y + g_scroll - L.list_t;
+    L.scroll_max = L.content_h - (L.list_b - L.list_t);
+    if (L.scroll_max < 0) L.scroll_max = 0;
+    if (g_scroll > L.scroll_max) { g_scroll = L.scroll_max; layout(); return; }
+    if (L.undo_on) hit_add(H_UNDO, 0, 0, L.undo);
+    hit_add(H_SEND, 0, 0, L.send);
+    place_children();
+}
+
+static const Hit *hit_at(int x, int y)
+{
+    int i;
+    for (i = g_nh - 1; i >= 0; --i) {
+        if (!in_rect(&g_h[i].r, x, y)) continue;
+        if ((g_h[i].k == H_ROW || g_h[i].k == H_TIME || g_h[i].k == H_LABEL || g_h[i].k == H_SW) && (y < L.list_t || y >= L.list_b)) continue;
+        if ((g_h[i].k >= H_DAY && g_h[i].k <= H_DEL) && (y < L.list_t || y >= L.list_b)) continue;
+        return &g_h[i];
+    }
+    return NULL;
+}
+
+static void relayout(void)
+{
+    layout();
+    if (g_win) InvalidateRect(g_win, NULL, FALSE);
+}
+
+// ---------------------------------------------------------------------------
+// Paint
+
+static void ptext(GpGraphics *g, GpSolidFill *br, GpFont *f, GpStringFormat *fmt, const WCHAR *s, RECT r, unsigned int col)
+{
+    aimon_draw_drawtext(g, br, f, fmt, s, &r, col);
+}
+
+static void circle(GpGraphics *g, GpSolidFill *br, double cx, double cy, double r, unsigned int col)
+{
+    GdipSetSolidFillColor(br, col);
+    GdipFillEllipse(g, (GpBrush *)br, (REAL)(cx - r), (REAL)(cy - r), (REAL)(r * 2), (REAL)(r * 2));
+}
+
+static void draw_chip(GpGraphics *g, GpSolidFill *br, RECT r, const WCHAR *text, BOOL hot, BOOL lit, BOOL bad)
+{
+    unsigned int fill = bad ? P.bad_soft : lit ? P.acc_soft : P.surface;
+    aimon_draw_fillrr(g, br, &r, S(10), hot ? over(fill, P.press) : fill);
+    if (P.hc) aimon_draw_strokerr(g, &r, S(10), 1, P.ink);
+    ptext(g, br, f_chip, sf_center, text, r, bad ? P.bad : lit ? P.acc : P.ink2);
+}
+
+static BOOL is_hot(const Hit *h) { return g_hover.k == h->k && g_hover.i == h->i && g_hover.d == h->d; }
+
+static void draw_switch(GpGraphics *g, GpSolidFill *br, RECT r, BOOL on, BOOL hot)
+{
+    int w = S(46), h = S(26), x = (r.left + r.right - w) / 2, y = (r.top + r.bottom - h) / 2;
+    RECT t = R(x, y, x + w, y + h);
+    aimon_draw_fillrr(g, br, &t, h / 2, on ? P.acc : over(P.surface, P.line));
+    if (!on && P.hc) aimon_draw_strokerr(g, &t, h / 2, 1, P.ink);
+    circle(g, br, on ? x + w - h / 2.0 : x + h / 2.0, y + h / 2.0, h / 2.0 - S(3), on ? P.acc_ink : (hot ? P.ink2 : P.surface));
+}
+
+static void draw_rows(GpGraphics *g, GpSolidFill *br)
+{
+    int i;
+    for (i = 0; i < g_nh; ++i) {
+        const Hit *h = &g_h[i];
+        const ClItem *a;
+        BOOL open;
+        WCHAR buf[96];
+        if (h->k < H_ROW || h->k > H_DEL) continue;
+        a = &g_rows[h->i];
+        open = strcmp(a->id, g_open_id) == 0;
+        if (h->r.bottom < L.list_t || h->r.top > L.list_b) continue;
+        switch (h->k) {
+        case H_ROW: {
+            unsigned int fill = open ? over(P.surface, P.acc_soft) : P.surface2;
+            aimon_draw_fillrr(g, br, &h->r, S(14), is_hot(h) && !open ? over(fill, P.press) : fill);
+            if (P.hc) aimon_draw_strokerr(g, &h->r, S(14), 1, P.ink);
+            break;
+        }
+        case H_TIME:
+            if (g_ed_what == PM_T && strcmp(g_ed_id, a->id) == 0) break;   // the edit field is over it
+            if (a->timer) _snwprintf(buf, 96, TX(T_CL_TIMER_N), a->mins);
+            else if (!MultiByteToWideChar(CP_UTF8, 0, a->t, -1, buf, 8)) lstrcpynW(buf, L"--:--", 96);
+            buf[95] = 0;
+            ptext(g, br, a->timer ? f_row : f_time, sf_line, buf, h->r, a->on ? P.ink : P.ink3);
+            break;
+        case H_LABEL: {
+            RECT up = h->r, dn = h->r;
+            BOOL none = !a->label[0];
+            up.bottom = up.top + (h->r.bottom - h->r.top);
+            if (!(g_ed_what == PM_LABEL && strcmp(g_ed_id, a->id) == 0))
+                ptext(g, br, f_row, sf_line, none ? TX(T_CL_NO_LABEL) : a->label, up, none ? P.ink3 : a->on ? P.ink : P.ink3);
+            dn.top = h->r.bottom;
+            dn.bottom = dn.top + S(22);
+            if (a->pending == PEND_NEW) lstrcpynW(buf, TX(T_CL_SAVING), 96);
+            else days_text(a, buf, 96);
+            ptext(g, br, f_small, sf_line, buf, dn, a->on ? P.ink2 : P.ink3);
+            break;
+        }
+        case H_SW:
+            draw_switch(g, br, h->r, a->on != 0, is_hot(h));
+            break;
+        case H_DAY:
+            circle(g, br, (h->r.left + h->r.right) / 2.0, (h->r.top + h->r.bottom) / 2.0, (h->r.bottom - h->r.top) / 2.0,
+                   (a->days >> h->d & 1) ? P.acc : is_hot(h) ? over(P.surface, P.press) : P.surface);
+            ptext(g, br, f_small_b, sf_center, day_letter(h->d), h->r, (a->days >> h->d & 1) ? P.acc_ink : h->d >= 5 ? P.bad : P.ink2);
+            break;
+        case H_HARD:
+            _snwprintf(buf, 96, L"%ls  %ls", TX(T_CL_HARD), TX(a->hard == 2 ? T_CL_HARD2 : a->hard == 1 ? T_CL_HARD1 : T_CL_HARD0));
+            buf[95] = 0;
+            draw_chip(g, br, h->r, buf, is_hot(h), a->hard != 0, FALSE);
+            break;
+        case H_PRE:
+            if (a->pre) _snwprintf(buf, 96, TX(T_CL_PRE_N), a->pre);
+            else lstrcpynW(buf, TX(T_CL_PRE_OFF), 96);
+            {
+                WCHAR full[128];
+                _snwprintf(full, 128, L"%ls  %ls", TX(T_CL_PRE), buf);
+                full[127] = 0;
+                draw_chip(g, br, h->r, full, is_hot(h), a->pre != 0, FALSE);
+            }
+            break;
+        case H_SNZ:
+            _snwprintf(buf, 96, TX(T_CL_SNZ_N), a->snz);
+            buf[95] = 0;
+            draw_chip(g, br, h->r, buf, is_hot(h), FALSE, FALSE);
+            break;
+        case H_DEL:
+            draw_chip(g, br, h->r, TX(T_CL_DEL), is_hot(h), FALSE, TRUE);
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+static void draw_head(GpGraphics *g, GpSolidFill *br)
+{
+    RECT head = R(0, 0, L.W, L.head_h), t = R(S(20), 0, L.W - S(60), L.head_h);
+    const Hit *x = NULL;
+    int i;
+    aimon_draw_fillrr(g, br, &head, 0, P.surface);
+    ptext(g, br, f_title, sf_line, TX(T_MOD_ALARM), t, P.ink);
+    for (i = 0; i < g_nh; ++i) if (g_h[i].k == H_CLOSE) x = &g_h[i];
+    if (x) {
+        double cx = (x->r.left + x->r.right) / 2.0, cy = (x->r.top + x->r.bottom) / 2.0, u = S(6);
+        GpPen *pen = NULL;
+        if (is_hot(x)) aimon_draw_fillrr(g, br, &x->r, S(10), P.surface2);
+        if (GdipCreatePen1(P.ink2, (REAL)(S(2) < 2 ? 2 : S(2)), UnitPixel, &pen) == Ok) {
+            GdipSetPenStartCap(pen, LineCapRound);
+            GdipSetPenEndCap(pen, LineCapRound);
+            GdipDrawLine(g, pen, (REAL)(cx - u), (REAL)(cy - u), (REAL)(cx + u), (REAL)(cy + u));
+            GdipDrawLine(g, pen, (REAL)(cx - u), (REAL)(cy + u), (REAL)(cx + u), (REAL)(cy - u));
+            GdipDeletePen(pen);
+        }
+    }
+}
+
+static void draw_bottom(GpGraphics *g, GpSolidFill *br)
+{
+    RECT bar = R(0, L.field.top - S(10), L.W, L.H), msg;
+    BOOL empty;
+    aimon_draw_fillrr(g, br, &bar, 0, P.surface);
+    if (g_problem[0]) {
+        msg = R(S(16), L.list_b + S(2), L.W - S(16), L.list_b + S(26));
+        ptext(g, br, f_small, sf_line, g_problem, msg, P.bad);
+    }
+    if (L.undo_on) {
+        RECT b = R(L.undo.right - S(100), L.undo.top + S(4), L.undo.right - S(6), L.undo.bottom - S(4)), t = L.undo;
+        aimon_draw_fillrr(g, br, &L.undo, S(12), P.surface2);
+        t.left += S(14);
+        t.right = b.left;
+        ptext(g, br, f_small, sf_line, TX(T_CL_DELETED), t, P.ink2);
+        aimon_draw_fillrr(g, br, &b, S(9), g_hover.k == H_UNDO ? P.acc_soft : P.surface);
+        ptext(g, br, f_small_b, sf_center, TX(T_CL_UNDO), b, P.acc);
+    }
+    aimon_draw_fillrr(g, br, &L.field, S(24), P.surface2);
+    if (P.hc) aimon_draw_strokerr(g, &L.field, S(24), 1, P.ink);
+    empty = g_ed_new && GetWindowTextLengthW(g_ed_new) == 0;
+    circle(g, br, (L.send.left + L.send.right) / 2.0, (L.send.top + L.send.bottom) / 2.0, S(21), !empty ? P.acc : P.surface2);
+    {
+        double cx = (L.send.left + L.send.right) / 2.0, cy = (L.send.top + L.send.bottom) / 2.0, u = S(7);
+        GpPen *pen = NULL;
+        if (GdipCreatePen1(!empty ? P.acc_ink : P.ink3, (REAL)(S(2) < 2 ? 2 : S(2)), UnitPixel, &pen) == Ok) {
+            GdipSetPenStartCap(pen, LineCapRound);
+            GdipSetPenEndCap(pen, LineCapRound);
+            GdipDrawLine(g, pen, (REAL)(cx - u), (REAL)cy, (REAL)(cx + u), (REAL)cy);
+            GdipDrawLine(g, pen, (REAL)cx, (REAL)(cy - u), (REAL)cx, (REAL)(cy + u));
+            GdipDeletePen(pen);
+        }
+    }
+}
+
+static void draw_empty(GpGraphics *g, GpSolidFill *br)
+{
+    RECT a = R(S(24), L.list_t + S(40), L.W - S(24), L.list_t + S(120));
+    if (g_nrows) return;
+    ptext(g, br, f_row, sf_center, InterlockedCompareExchange(&g_loaded, 0, 0) ? TX(T_CL_EMPTY) : TX(T_CL_LOADING), a, P.ink3);
+}
+
+static void paint(HDC dc)
+{
+    GpGraphics *g = NULL;
+    GpSolidFill *br = NULL;
+    RECT all, clip;
+    if (!g_win || !fonts_ensure()) return;
+    GetClientRect(g_win, &all);
+    if (!g_bdc || g_bw != all.right || g_bh != all.bottom) {
+        if (g_bdc) { SelectObject(g_bdc, g_bold); DeleteObject(g_bbmp); DeleteDC(g_bdc); g_bdc = NULL; }
+        g_bdc = CreateCompatibleDC(dc);
+        g_bbmp = CreateCompatibleBitmap(dc, all.right > 0 ? all.right : 1, all.bottom > 0 ? all.bottom : 1);
+        g_bold = (HBITMAP)SelectObject(g_bdc, g_bbmp);
+        g_bw = all.right;
+        g_bh = all.bottom;
+    }
+    if (GdipCreateFromHDC(g_bdc, &g) != Ok) return;
+    GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+    GdipSetTextRenderingHint(g, TextRenderingHintAntiAliasGridFit);
+    GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
+    GdipCreateSolidFill(P.surface, &br);
+    GdipGraphicsClear(g, P.surface);
+    clip = R(0, L.list_t, L.W, L.list_b);
+    GdipSetClipRectI(g, clip.left, clip.top, clip.right - clip.left, clip.bottom - clip.top, CombineModeReplace);
+    draw_rows(g, br);
+    draw_empty(g, br);
+    GdipResetClip(g);
+    draw_head(g, br);
+    draw_bottom(g, br);
+    if (!g_round) aimon_draw_strokerr(g, &all, 0, 1, P.hc ? P.ink : over(P.surface, P.line));
+    GdipDeleteBrush((GpBrush *)br);
+    GdipDeleteGraphics(g);
+    BitBlt(dc, 0, 0, all.right, all.bottom, g_bdc, 0, 0, SRCCOPY);
+}
+
+// ---------------------------------------------------------------------------
+// Actions
+
+static ClItem *row_by_id(const char *id)
+{
+    int i;
+    for (i = 0; i < g_nrows; ++i) if (strcmp(g_rows[i].id, id) == 0) return &g_rows[i];
+    return NULL;
+}
+
+static void problem_set(const WCHAR *s)
+{
+    lstrcpynW(g_problem, s ? s : L"", 200);
+    relayout();
+}
+
+// "07:30", "7:30", "0730" and "730" -> "HH:MM"; FALSE = not a time
+static BOOL parse_time(const WCHAR *s, char *out)
+{
+    int h = -1, m = -1, n = 0;
+    const WCHAR *p = s;
+    while (*p == L' ') ++p;
+    while (*p >= L'0' && *p <= L'9' && n < 4) { h = (h < 0 ? 0 : h) * 10 + (*p - L'0'); ++p; ++n; }
+    if (n == 0) return FALSE;
+    if (*p == L':' || *p == L'.' || *p == L'\xFF1A') {
+        int k = 0;
+        ++p;
+        m = 0;
+        while (*p >= L'0' && *p <= L'9' && k < 2) { m = m * 10 + (*p - L'0'); ++p; ++k; }
+        if (k != 2) return FALSE;
+    } else if (n == 3 || n == 4) {
+        m = h % 100;
+        h /= 100;
+    } else {
+        return FALSE;
+    }
+    while (*p == L' ') ++p;
+    if (*p) return FALSE;
+    if (h < 0 || h > 23 || m < 0 || m > 59) return FALSE;
+    snprintf(out, 8, "%02d:%02d", h, m);
+    return TRUE;
+}
+
+static void edit_end(BOOL commit)
+{
+    WCHAR text[CL_LABEL + 8];
+    ClItem *a;
+    int what = g_ed_what;
+    char id[16];
+    if (!what) return;
+    snprintf(id, sizeof(id), "%s", g_ed_id);
+    GetWindowTextW(g_ed_row, text, CL_LABEL + 8);
+    a = row_by_id(id);
+    if (commit && a) {
+        ClItem p;
+        ZeroMemory(&p, sizeof(p));
+        if (what == PM_T) {
+            if (!parse_time(text, p.t)) { problem_set(TX(T_CL_BAD_TIME)); return; }
+            if (strcmp(p.t, a->t) != 0) set_patch(id, PM_T, &p);
+        } else {
+            lstrcpynW(p.label, text, CL_LABEL + 1);
+            if (wcscmp(p.label, a->label) != 0) set_patch(id, PM_LABEL, &p);
+        }
+    }
+    g_ed_what = 0;
+    g_ed_id[0] = 0;
+    g_problem[0] = 0;
+    ShowWindow(g_ed_row, SW_HIDE);
+    SetWindowTextW(g_ed_row, L"");
+    if (g_ed_new) SetFocus(g_ed_new);
+    relayout();
+}
+
+static void edit_begin(const Hit *h)
+{
+    ClItem *a = &g_rows[h->i];
+    RECT r = h->r;
+    WCHAR buf[CL_LABEL + 8];
+    int what = h->k == H_TIME ? PM_T : PM_LABEL;
+    if (a->pending == PEND_NEW) return;
+    if (g_ed_what) edit_end(TRUE);
+    a = row_by_id(g_rows[h->i].id);
+    if (!a) return;
+    snprintf(g_ed_id, sizeof(g_ed_id), "%s", a->id);
+    g_ed_what = what;
+    if (what == PM_T) MultiByteToWideChar(CP_UTF8, 0, a->t, -1, buf, 8);
+    else lstrcpynW(buf, a->label, CL_LABEL + 1);
+    SendMessageW(g_ed_row, EM_LIMITTEXT, what == PM_T ? 5 : CL_LABEL, 0);
+    SetWindowTextW(g_ed_row, buf);
+    if (what == PM_T) { r.top += S(8); r.bottom = r.top + g_lh + S(4); }
+    else { r.top += S(2); r.bottom = r.top + g_lh + S(4); }
+    SetWindowPos(g_ed_row, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_SHOWWINDOW);
+    SetFocus(g_ed_row);
+    SendMessageW(g_ed_row, EM_SETSEL, 0, -1);
+    InvalidateRect(g_win, NULL, FALSE);
+}
+
+static void add_words(void)
+{
+    WCHAR text[200];
+    ClJob j;
+    GetWindowTextW(g_ed_new, text, 200);
+    {   // trim
+        WCHAR *s = text;
+        size_t n;
+        while (*s == L' ' || *s == L'\t') ++s;
+        n = wcslen(s);
+        while (n && (s[n - 1] == L' ' || s[n - 1] == L'\t' || s[n - 1] == L'\r' || s[n - 1] == L'\n')) s[--n] = 0;
+        if (!n) return;
+        if (s != text) memmove(text, s, (n + 1) * sizeof(WCHAR));
+    }
+    if (g_nrows >= CL_MAX) { problem_set(TX(T_CL_FULL)); return; }
+    ZeroMemory(&j, sizeof(j));
+    j.op = CJ_ADD;
+    lstrcpynW(j.text, text, 200);
+    snprintf(j.id, sizeof(j.id), "n%02x%02x%02x", (unsigned)(GetTickCount() & 255), (unsigned)(g_req_n & 255), (unsigned)(GetCurrentProcessId() & 255));
+    g_problem[0] = 0;
+    SetWindowTextW(g_ed_new, L"");
+    flush_gone();
+    queue_job(&j);
+    g_scroll = 1 << 20;   // to the end, where the new row is (layout clamps it)
+    relayout();
+}
+
+static void on_fails(void)
+{
+    ClFail f[8];
+    int n, i;
+    EnterCriticalSection(&g_cs);
+    n = g_nfails;
+    memcpy(f, g_fails, sizeof(ClFail) * (size_t)n);
+    g_nfails = 0;
+    LeaveCriticalSection(&g_cs);
+    for (i = 0; i < n; ++i) {
+        lstrcpynW(g_problem, f[i].words[0] ? f[i].words : TX(T_CL_FAIL), 200);
+        if (f[i].op == CJ_ADD && g_ed_new && GetWindowTextLengthW(g_ed_new) == 0) {   // the typed words come back
+            SetWindowTextW(g_ed_new, f[i].text);
+            SendMessageW(g_ed_new, EM_SETSEL, 0x7fffffff, 0x7fffffff);
+        }
+    }
+    rows_rebuild();
+    relayout();
+}
+
+static void activate(const Hit *h)
+{
+    ClItem *a = (h->k >= H_ROW && h->k <= H_DEL && h->i < g_nrows) ? &g_rows[h->i] : NULL;
+    ClItem p;
+    char id[16];
+    ZeroMemory(&p, sizeof(p));
+    if (a) snprintf(id, sizeof(id), "%s", a->id);
+    switch (h->k) {
+    case H_CLOSE:
+        window_destroy();
+        return;
+    case H_ROW:
+        if (g_ed_what) edit_end(TRUE);
+        if (strcmp(g_open_id, a->id) == 0) g_open_id[0] = 0;
+        else snprintf(g_open_id, sizeof(g_open_id), "%s", a->id);
+        g_problem[0] = 0;
+        break;
+    case H_TIME: case H_LABEL:
+        snprintf(g_open_id, sizeof(g_open_id), "%s", a->id);
+        layout();
+        {   // the rects moved with the row opening: take the same control again
+            int i;
+            for (i = 0; i < g_nh; ++i) if (g_h[i].k == h->k && g_rows[g_h[i].i].id[0] && strcmp(g_rows[g_h[i].i].id, id) == 0) { edit_begin(&g_h[i]); break; }
+        }
+        return;
+    case H_SW:
+        if (a->pending == PEND_NEW) return;
+        p.on = !a->on;
+        set_patch(id, PM_ON, &p);
+        break;
+    case H_DAY:
+        if (a->pending == PEND_NEW) return;
+        p.days = a->days ^ (1 << h->d);
+        set_patch(id, PM_DAYS, &p);
+        break;
+    case H_HARD:
+        if (a->pending == PEND_NEW) return;
+        p.hard = (a->hard + 1) % 3;
+        set_patch(id, PM_HARD, &p);
+        break;
+    case H_PRE:
+        if (a->pending == PEND_NEW) return;
+        p.pre = next_pre(a->pre);
+        set_patch(id, PM_PRE, &p);
+        break;
+    case H_SNZ:
+        if (a->pending == PEND_NEW) return;
+        p.snz = next_snz(a->snz);
+        set_patch(id, PM_SNZ, &p);
+        break;
+    case H_DEL:
+        if (a->pending == PEND_NEW) return;
+        flush_gone();
+        snprintf(g_gone_id, sizeof(g_gone_id), "%s", id);
+        if (strcmp(g_open_id, id) == 0) g_open_id[0] = 0;
+        SetTimer(g_win, CL_TM_UNDO, CL_UNDO_MS, NULL);
+        rows_rebuild();
+        break;
+    case H_UNDO:
+        g_gone_id[0] = 0;
+        KillTimer(g_win, CL_TM_UNDO);
+        rows_rebuild();
+        break;
+    case H_SEND:
+        add_words();
+        return;
+    default:
+        return;
+    }
+    relayout();
+}
+
+// ---------------------------------------------------------------------------
+// The window
+
+static void edit_placeholder(HWND wnd, const WCHAR *text)
+{
+    HDC dc;
+    HFONT old;
+    RECT rc;
+    if (GetWindowTextLengthW(wnd) > 0 || !g_hfont) return;
+    dc = GetDC(wnd);
+    if (!dc) return;
+    GetClientRect(wnd, &rc);
+    old = (HFONT)SelectObject(dc, g_hfont);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGBA(P.ink3));
+    HideCaret(wnd);
+    DrawTextW(dc, text, -1, &rc, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
+    ShowCaret(wnd);
+    SelectObject(dc, old);
+    ReleaseDC(wnd, dc);
+}
+
+static LRESULT CALLBACK edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_KEYDOWN && wp == VK_RETURN && !(GetKeyState(VK_SHIFT) & 0x8000)) {
+        if (wnd == g_ed_new) add_words();
+        else edit_end(TRUE);
+        return 0;
+    }
+    if (msg == WM_KEYDOWN && wp == VK_ESCAPE) {
+        if (wnd == g_ed_row) edit_end(FALSE);
+        else window_destroy();
+        return 0;
+    }
+    if (msg == WM_CHAR && (wp == VK_RETURN || wp == VK_ESCAPE)) return 0;
+    if (msg == WM_KILLFOCUS && wnd == g_ed_row && g_ed_what && !g_closing && (HWND)wp != g_win) edit_end(TRUE);
+    if (msg == WM_PAINT && wnd == g_ed_new) {
+        LRESULT r = CallWindowProcW(g_edit_proc, wnd, msg, wp, lp);
+        edit_placeholder(wnd, TX(T_CL_HINT));
+        return r;
+    }
+    if (msg == WM_CHAR || msg == WM_KEYUP || msg == WM_PASTE || msg == WM_CUT) {
+        LRESULT r = CallWindowProcW(g_edit_proc, wnd, msg, wp, lp);
+        if (wnd == g_ed_new && g_win) InvalidateRect(g_win, NULL, FALSE);
+        return r;
+    }
+    return CallWindowProcW(g_edit_proc, wnd, msg, wp, lp);
+}
+
+static HWND make_edit(DWORD style, int id, int limit)
+{
+    HWND w = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | style, 0, 0, 10, 10, g_win, (HMENU)(UINT_PTR)id, GetModuleHandleW(NULL), NULL);
+    WNDPROC old;
+    if (!w) return NULL;
+    SendMessageW(w, EM_LIMITTEXT, (WPARAM)limit, 0);
+    SendMessageW(w, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
+    if (g_hfont) SendMessageW(w, WM_SETFONT, (WPARAM)g_hfont, FALSE);
+    old = (WNDPROC)SetWindowLongPtrW(w, GWLP_WNDPROC, (LONG_PTR)edit_proc);
+    if (!g_edit_proc) g_edit_proc = old;
+    return w;
+}
+
+static void set_hover(const Hit *h)
+{
+    Hit n;
+    if (h) n = *h; else { ZeroMemory(&n, sizeof(n)); n.k = H_NONE; }
+    if (n.k == g_hover.k && n.i == g_hover.i && n.d == g_hover.d) return;
+    g_hover = n;
+    if (g_win) InvalidateRect(g_win, NULL, FALSE);
+}
+
+static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg) {
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(wnd, &ps);
+        paint(dc);
+        EndPaint(wnd, &ps);
+        return 0;
+    }
+    case WM_PRINTCLIENT:
+        paint((HDC)wp);
+        return 0;
+    case WM_SIZE:
+        if (wnd == g_win && g_ed_new) relayout();
+        return 0;
+    case WM_NCHITTEST: {
+        POINT pt;
+        LRESULT def = DefWindowProcW(wnd, msg, wp, lp);
+        pt.x = (short)LOWORD(lp);
+        pt.y = (short)HIWORD(lp);
+        if (def == HTCLIENT && wnd == g_win) {
+            ScreenToClient(wnd, &pt);
+            if (pt.y < L.head_h && !(pt.x >= L.W - S(48))) return HTCAPTION;
+        }
+        return def;
+    }
+    case WM_MOUSEMOVE: {
+        const Hit *h = hit_at((short)LOWORD(lp), (short)HIWORD(lp));
+        if (!g_tracking) {
+            TRACKMOUSEEVENT te = {sizeof(te), TME_LEAVE, wnd, 0};
+            TrackMouseEvent(&te);
+            g_tracking = TRUE;
+        }
+        set_hover(h);
+        return 0;
+    }
+    case WM_MOUSELEAVE:
+        g_tracking = FALSE;
+        set_hover(NULL);
+        return 0;
+    case WM_SETCURSOR:
+        if (LOWORD(lp) == HTCLIENT) {
+            POINT pt;
+            GetCursorPos(&pt);
+            ScreenToClient(wnd, &pt);
+            SetCursor(LoadCursorW(NULL, (LPCWSTR)(hit_at(pt.x, pt.y) && hit_at(pt.x, pt.y)->k != H_ROW ? IDC_HAND : IDC_ARROW)));
+            return TRUE;
+        }
+        break;
+    case WM_LBUTTONDOWN: {
+        const Hit *h = hit_at((short)LOWORD(lp), (short)HIWORD(lp));
+        if (g_ed_what && !(h && (h->k == H_TIME || h->k == H_LABEL))) edit_end(TRUE);
+        if (h) g_press = *h; else g_press.k = H_NONE;
+        SetCapture(wnd);
+        return 0;
+    }
+    case WM_LBUTTONUP: {
+        const Hit *h = hit_at((short)LOWORD(lp), (short)HIWORD(lp));
+        Hit p = g_press;
+        g_press.k = H_NONE;
+        if (GetCapture() == wnd) ReleaseCapture();
+        if (h && p.k != H_NONE && h->k == p.k && h->i == p.i && h->d == p.d) { Hit c = *h; activate(&c); }
+        return 0;
+    }
+    case WM_MOUSEWHEEL: {
+        int step = S(48) * (GET_WHEEL_DELTA_WPARAM(wp) > 0 ? -1 : 1);
+        if (g_ed_what) edit_end(TRUE);
+        g_scroll += step;
+        if (g_scroll < 0) g_scroll = 0;
+        relayout();
+        return 0;
+    }
+    case WM_KEYDOWN:
+        if (wp == VK_ESCAPE) { window_destroy(); return 0; }
+        break;
+    case WM_CTLCOLOREDIT: {
+        HDC dc = (HDC)wp;
+        SetTextColor(dc, RGBA(P.ink));
+        SetBkColor(dc, RGBA(P.surface2));
+        return (LRESULT)g_br_field;
+    }
+    case WM_TIMER:
+        if (wp == CL_TM_UNDO) { flush_gone(); relayout(); }
+        return 0;
+    case WM_CL_VIEW:
+        if (wnd != g_win) return 0;
+        rows_rebuild();
+        if (g_open_id[0] && !row_by_id(g_open_id)) g_open_id[0] = 0;
+        relayout();
+        return 0;
+    case WM_CL_FAIL:
+        if (wnd == g_win) on_fails();
+        return 0;
+    case WM_ACTIVATE:
+        if (wnd != g_win) break;
+        secretary_dialog_state(SECRETARY_DIALOG_CLOCK, wnd, TRUE);
+        if (LOWORD(wp) != WA_INACTIVE && !HIWORD(wp) && !g_closing && g_ed_new && !g_ed_what) SetFocus(g_ed_new);
+        return 0;
+    case WM_SETTINGCHANGE: case WM_SYSCOLORCHANGE: case WM_THEMECHANGED:
+        if (wnd == g_win) {
+            pal_load();
+            brush_make();
+            dwm_style(wnd);
+            InvalidateRect(wnd, NULL, FALSE);
+        }
+        break;
+    case WM_DPICHANGED:
+        if (wnd == g_win) {
+            const RECT *to = (const RECT *)lp;
+            g_dpi = g_dpi_test ? g_dpi_test : HIWORD(wp);
+            fonts_ensure();
+            edit_font_make();
+            SetWindowPos(wnd, NULL, to->left, to->top, to->right - to->left, to->bottom - to->top, SWP_NOZORDER | SWP_NOACTIVATE);
+            relayout();
+        }
+        return 0;
+    case WM_CLOSE:
+        window_destroy();
+        return 0;
+    case WM_DESTROY:
+        if (wnd == g_win) {
+            g_closing = TRUE;
+            KillTimer(wnd, CL_TM_UNDO);
+            flush_gone();   // a delete asked for is kept past the closing
+            secretary_dialog_state(SECRETARY_DIALOG_CLOCK, NULL, FALSE);
+            g_post_wnd = NULL;
+            InterlockedExchange(&g_open, 0);
+            if (g_hfont) { DeleteObject(g_hfont); g_hfont = NULL; }
+            if (g_br_field) { DeleteObject(g_br_field); g_br_field = NULL; }
+            if (g_bdc) { SelectObject(g_bdc, g_bold); DeleteObject(g_bbmp); DeleteDC(g_bdc); g_bdc = NULL; g_bbmp = NULL; }
+            g_win = g_ed_row = g_ed_new = NULL;
+            g_ed_what = 0;
+        }
+        return 0;
+    default:
+        break;
+    }
+    return DefWindowProcW(wnd, msg, wp, lp);
+}
+
+static void window_destroy(void)
+{
+    if (g_win) { g_closing = TRUE; DestroyWindow(g_win); }
+}
+
+static void window_open(void)
+{
+    RECT work, pet;
+    POINT at, cur;
+    HMONITOR mon;
+    MONITORINFO mi;
+    int w, h, x, y, gap;
+    BOOL beside;
+
+    if (g_win) { window_destroy(); return; }
+    if (!g_class_ok) {
+        WNDCLASSW wc;
+        ZeroMemory(&wc, sizeof(wc));
+        wc.style = CS_DROPSHADOW;
+        wc.lpfnWndProc = win_proc;
+        wc.hInstance = GetModuleHandleW(NULL);
+        wc.hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW);
+        wc.lpszClassName = CL_CLASS;
+        if (!RegisterClassW(&wc)) return;
+        g_class_ok = TRUE;
+    }
+    clock_start();
+    pal_load();
+    GetCursorPos(&cur);
+    beside = secretary_pet_bounds(&pet) && secretary_pet_anchor(&at);
+    mon = MonitorFromPoint(beside ? at : cur, MONITOR_DEFAULTTONEAREST);
+    ZeroMemory(&mi, sizeof(mi));
+    mi.cbSize = sizeof(mi);
+    if (!GetMonitorInfoW(mon, &mi)) SystemParametersInfoW(SPI_GETWORKAREA, 0, &mi.rcWork, 0);
+    work = mi.rcWork;
+    g_dpi = g_dpi_test ? g_dpi_test : dpi_for_monitor(mon);
+    if (!g_dpi) g_dpi = 96;
+    w = S(380 + MulDiv(380, 15 * g_tsz, 100));
+    h = S(520 + MulDiv(520, 8 * g_tsz, 100));
+    if (w > work.right - work.left) w = work.right - work.left;
+    if (h > work.bottom - work.top) h = work.bottom - work.top;
+    gap = S(12);
+    if (beside) {
+        x = pet.right + gap;
+        if (x + w > work.right) x = pet.left - gap - w;
+        y = at.y - h / 2;
+    } else {
+        x = work.left + (work.right - work.left - w) / 2;
+        y = work.top + (work.bottom - work.top - h) / 2;
+    }
+    if (x + w > work.right) x = work.right - w;
+    if (x < work.left) x = work.left;
+    if (y + h > work.bottom) y = work.bottom - h;
+    if (y < work.top) y = work.top;
+    g_closing = FALSE;
+    g_win = CreateWindowExW(WS_EX_TOOLWINDOW, CL_CLASS, TX(T_MOD_ALARM), WS_POPUP | WS_CLIPCHILDREN, x, y, w, h, NULL, NULL, GetModuleHandleW(NULL), NULL);
+    if (!g_win) return;
+    {
+        UINT real = window_dpi(g_win);
+        if (real != g_dpi) {
+            g_dpi = real;
+            w = S(380 + MulDiv(380, 15 * g_tsz, 100));
+            h = S(520 + MulDiv(520, 8 * g_tsz, 100));
+            SetWindowPos(g_win, NULL, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+    fonts_ensure();
+    edit_font_make();
+    brush_make();
+    g_ed_new = make_edit(WS_VISIBLE | ES_AUTOHSCROLL, 101, 190);
+    g_ed_row = make_edit(ES_AUTOHSCROLL, 102, CL_LABEL);
+    if (!g_ed_new || !g_ed_row) { DestroyWindow(g_win); return; }
+    dwm_style(g_win);
+    g_open_id[0] = g_gone_id[0] = g_ed_id[0] = 0;
+    g_ed_what = 0;
+    g_problem[0] = 0;
+    g_scroll = 0;
+    g_hover.k = g_press.k = H_NONE;
+    g_post_wnd = g_win;
+    InterlockedExchange(&g_open, 1);
+    InterlockedExchange(&g_wake, 1);
+    if (g_ev) SetEvent(g_ev);
+    rows_rebuild();
+    layout();
+    ShowWindow(g_win, SW_SHOW);
+    secretary_dialog_state(SECRETARY_DIALOG_CLOCK, g_win, TRUE);
+    SetForegroundWindow(g_win);
+    SetFocus(g_ed_new);
+    UpdateWindow(g_win);
+}
+
+void clock_open(void)
+{
+    if (!clock_can_open()) return;
+    window_open();
+}

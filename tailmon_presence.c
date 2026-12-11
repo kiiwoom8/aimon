@@ -243,7 +243,7 @@ static TpHandles  g_ch, g_wh;
 static TpHandles  g_rwh, g_rsh, g_rzh;     // relay wait connection, relay send connection, the relay thread's whoami
 static TpHandles  g_azh;                   // the agenda worker's connection (일정 알림, 날씨 기분)
 static TpHandles  g_czh;                   // the calendar worker's connection to the agenda service (구글 연결, tailmon_agenda_call)
-#define TP_PARCEL_SLOTS 7   // 0-2 aimon_parcel.c's workers, 3 aimon_handoff.c's phone state, 4 aimon_notes.c's worker, 5 aimon_alarm.c's, 6 aimon_cal.c's
+#define TP_PARCEL_SLOTS 8   // 0-2 aimon_parcel.c's workers, 3 aimon_handoff.c's phone state, 4 aimon_notes.c's worker, 5 aimon_alarm.c's, 6 aimon_cal.c's, 7 aimon_clock.c's
 static TpHandles  g_pzh[TP_PARCEL_SLOTS];  // tailmon_call's workers (parcels: devices, upload, inbox; handoff; notes; alarms), one connection each
 static BOOL       g_pc_carry, g_pc_last;   // UI thread: what the next TP_CMD_PARCEL carries (tailmon_parcel_ready)
 
@@ -2613,6 +2613,7 @@ void tailmon_presence_stop(void)
     notes_stop_begin();
     cal_stop_begin();
     alarm_stop_begin();
+    clock_stop_begin();
     until = GetTickCount() + TP_JOIN_MS;
     app_quit_step(L"presence: workers");
     {
@@ -2637,6 +2638,7 @@ void tailmon_presence_stop(void)
     stuck += cal_stop(until);      // after the panel (the 달력 tab's pane) is gone
     app_quit_step(L"presence: alarm");
     stuck += alarm_stop(until);
+    stuck += clock_stop(until);
     app_quit_step(L"presence: saving");
     shown_save();
     secretary_note_hide();

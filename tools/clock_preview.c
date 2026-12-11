@@ -1,0 +1,457 @@
+// tools/clock_preview.c - drives the real 알람 window (aimon_clock.c) with canned lists and no network: every control is clicked as a user
+// would (messages into the window) and the queue of changes it makes is checked; each state is also saved as a PNG (PrintWindow) in
+// light and dark and High Contrast, at 100 % and 150 % dpi, so the layout can be read. A failed check is printed and the exit code is 1.
+// Build and run: mingw32-make clock-test, then `tools/clock_preview.exe <out-folder> [ko|en|ja]`.
+// It includes aimon_clock.c to reach its static state and links every other module (secretary.o gives the real palette).
+#include "../aimon_clock.c"
+#include <shellapi.h>
+
+HWND g_main_wnd;
+HINSTANCE g_hinst;
+Config g_cfg;
+HICON app_load_icon(int cx, int cy) { (void)cx; (void)cy; return NULL; }
+UINT dpi_for_monitor(HMONITOR mon) { (void)mon; return 96; }
+void app_log(const WCHAR *fmt, ...) { (void)fmt; }
+void app_reload_config(BOOL notify) { (void)notify; }
+void app_config_written(void) {}
+void app_quit(void) {}
+void app_quit_begin(void) {}
+BOOL app_has_uiaccess(void) { return FALSE; }
+void app_run_note_touchpad(BOOL off) { (void)off; }
+void app_quit_step(const WCHAR *step) { (void)step; }
+int join_threads(HANDLE *const *threads, const WCHAR *const *names, int n, DWORD until, const WCHAR *who)
+{
+    (void)threads; (void)names; (void)n; (void)until; (void)who;
+    return 0;
+}
+
+static ULONG_PTR gdiplus;
+static const WCHAR *g_folder;
+static int g_warn, g_checks;
+
+#define CHECK(c, what) do { ++g_checks; if (!(c)) { printf("FAIL %s (line %d)\n", what, __LINE__); ++g_warn; } } while (0)
+
+static void pal_light(SecretaryPalette *p)
+{
+    SecretaryPalette v = {0xffffffff, 0xffeef0f3, 0xffe2e5ea, 0xff101216, 0xff5b6270, 0xff8a909b, 0x17101216, 0xff0b8f80, 0xff0a7d71,
+                          0xffffffff, 0x1f0b8f80, 0xffc2410c, 0x1cc2410c, FALSE, FALSE};
+    *p = v;
+}
+
+static void pal_dark(SecretaryPalette *p)
+{
+    SecretaryPalette v = {0xff15171c, 0xff1d2027, 0xff292d36, 0xfff1f3f6, 0xffa2a9b5, 0xff6f7682, 0x1affffff, 0xff3fd3c0, 0xff68ddcd,
+                          0xff04201c, 0x2b3fd3c0, 0xfffb923c, 0x26fb923c, TRUE, FALSE};
+    *p = v;
+}
+
+static void pal_hc(SecretaryPalette *p)
+{
+    SecretaryPalette v = {0xff000000, 0xff000000, 0xff000000, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xff1aebff, 0xff1aebff,
+                          0xff000000, 0xff000000, 0xffffffff, 0xff000000, TRUE, TRUE};
+    *p = v;
+}
+
+static void pump(DWORD ms)
+{
+    DWORD end = GetTickCount() + ms;
+    MSG msg;
+    do {
+        while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+        Sleep(10);
+    } while ((long)(GetTickCount() - end) < 0);
+}
+
+// The server's answer for four items: a weekday alarm with a name, a one-time alarm that is off, a hard weekend alarm and a timer.
+static const char *VIEW =
+    "{\"now\":1780000000000,\"seq\":7,\"tz\":\"Asia/Seoul\",\"max\":30,\"phone\":1,\"armed\":7,\"items\":["
+    "{\"id\":\"a0000001\",\"kind\":\"alarm\",\"label\":\"출근\",\"on\":1,\"t\":\"07:30\",\"days\":31,\"at\":0,\"mins\":0,\"dev\":\"auto\",\"rise\":1,\"hol\":0,\"snz\":5,\"hard\":0,\"pre\":30,\"fires\":[1780003000000],\"live\":0},"
+    "{\"id\":\"a0000002\",\"kind\":\"alarm\",\"label\":\"\",\"on\":0,\"t\":\"22:15\",\"days\":0,\"at\":1780050000000,\"mins\":0,\"dev\":\"auto\",\"rise\":1,\"hol\":0,\"snz\":10,\"hard\":0,\"pre\":0,\"fires\":[],\"live\":0},"
+    "{\"id\":\"a0000003\",\"kind\":\"alarm\",\"label\":\"주말 등산 가는 날: 새벽에 일어나야 해요 정말로\",\"on\":1,\"t\":\"05:40\",\"days\":96,\"at\":0,\"mins\":0,\"dev\":\"all\",\"rise\":1,\"hol\":0,\"snz\":5,\"hard\":2,\"pre\":60,\"fires\":[],\"live\":0},"
+    "{\"id\":\"a0000004\",\"kind\":\"timer\",\"label\":\"라면\",\"on\":1,\"t\":\"12:20\",\"days\":0,\"at\":1780000600000,\"mins\":10,\"dev\":\"auto\",\"rise\":1,\"hol\":0,\"snz\":5,\"hard\":0,\"pre\":0,\"fires\":[],\"live\":0}"
+    "]}";
+
+static void feed(void)
+{
+    EnterCriticalSection(&g_cs);
+    g_njobs = 0;
+    g_nfails = 0;
+    LeaveCriticalSection(&g_cs);
+    take_view(_strdup(VIEW));
+    g_loaded = 1;
+}
+
+static void open_win(void (*pal)(SecretaryPalette *), int tsize, UINT dpi)
+{
+    if (g_win) { g_gone_id[0] = 0; g_closing = TRUE; DestroyWindow(g_win); }
+    feed();
+    g_pal_hook = pal;
+    g_cfg.secretary_tsize = tsize;
+    g_dpi_test = dpi;
+    window_open();
+    if (g_win) {
+        SetWindowPos(g_win, HWND_TOP, 20, 20, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+        pump(150);
+    }
+}
+
+static void rect_check(const char *what, const RECT *r)
+{
+    if (r->left < 0 || r->top < 0 || r->right > L.W || r->bottom > L.H || r->right <= r->left || r->bottom <= r->top) {
+        printf("WARN %s outside the window: %d,%d,%d,%d of %dx%d\n", what, (int)r->left, (int)r->top, (int)r->right, (int)r->bottom, L.W, L.H);
+        ++g_warn;
+    }
+}
+
+// What can be measured: the fixed controls inside the window, the open row's controls inside its card and not on each other, the field and send apart.
+static void measure(const char *name)
+{
+    int i, j;
+    rect_check("field", &L.field);
+    rect_check("send", &L.send);
+    if (L.field.right > L.send.left) { printf("WARN %s: field and send overlap\n", name); ++g_warn; }
+    if (L.list_b <= L.list_t) { printf("WARN %s: no room for the list\n", name); ++g_warn; }
+    for (i = 0; i < g_nh; ++i) {
+        if (g_h[i].k < H_DAY || g_h[i].k > H_DEL) continue;
+        if (g_h[i].r.left < 0 || g_h[i].r.right > L.W) { printf("WARN %s: control %d outside the width\n", name, g_h[i].k); ++g_warn; }
+        for (j = i + 1; j < g_nh; ++j) {
+            RECT x;
+            if (g_h[j].k >= H_DAY && g_h[j].k <= H_DEL && g_h[j].i == g_h[i].i && IntersectRect(&x, &g_h[i].r, &g_h[j].r)) {
+                printf("WARN %s: controls %d and %d overlap\n", name, g_h[i].k, g_h[j].k);
+                ++g_warn;
+            }
+        }
+    }
+    printf("%s: window %dx%d list %d..%d content %d scroll_max %d rows %d hits %d\n", name, L.W, L.H, L.list_t, L.list_b, L.content_h, L.scroll_max, g_nrows, g_nh);
+}
+
+static void save(const WCHAR *name)
+{
+    static const CLSID png = {0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
+    WCHAR path[MAX_PATH];
+    RECT wr;
+    HDC screen, dc;
+    HBITMAP bmp, old;
+    GpBitmap *image = NULL;
+    char label[64];
+    if (!g_win) return;
+    relayout();
+    pump(120);
+    UpdateWindow(g_win);
+    GetWindowRect(g_win, &wr);
+    screen = GetDC(NULL);
+    dc = CreateCompatibleDC(screen);
+    bmp = CreateCompatibleBitmap(screen, wr.right - wr.left, wr.bottom - wr.top);
+    old = (HBITMAP)SelectObject(dc, bmp);
+    PrintWindow(g_win, dc, 2 /* PW_RENDERFULLCONTENT */);
+    SelectObject(dc, old);
+    if (GdipCreateBitmapFromHBITMAP(bmp, NULL, &image) == Ok) {
+        _snwprintf(path, MAX_PATH, L"%ls\\%ls.png", g_folder, name);
+        path[MAX_PATH - 1] = 0;
+        GdipSaveImageToFile((GpImage *)image, path, &png, NULL);
+        GdipDisposeImage((GpImage *)image);
+    }
+    DeleteObject(bmp);
+    DeleteDC(dc);
+    ReleaseDC(NULL, screen);
+    WideCharToMultiByte(CP_ACP, 0, name, -1, label, sizeof(label), NULL, NULL);
+    measure(label);
+}
+
+// ---- driving the window as a user does
+
+static void click_at(int x, int y)
+{
+    SendMessageW(g_win, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, y));
+    SendMessageW(g_win, WM_LBUTTONUP, 0, MAKELPARAM(x, y));
+}
+
+// The first control of a kind on row `id` (d: which day for H_DAY, else ignored); clicks its middle. FALSE when it is not on the layout.
+static BOOL click_hit(int kind, const char *id, int d)
+{
+    int i;
+    for (i = 0; i < g_nh; ++i) {
+        const Hit *h = &g_h[i];
+        if (h->k != kind) continue;
+        if (id && !(h->i < g_nrows && strcmp(g_rows[h->i].id, id) == 0)) continue;
+        if (kind == H_DAY && h->d != d) continue;
+        if (h->r.top < L.list_t && h->k != H_CLOSE && h->k != H_SEND) continue;
+        click_at((h->r.left + h->r.right) / 2, (h->r.top + h->r.bottom) / 2);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static int njobs(void)
+{
+    int n;
+    EnterCriticalSection(&g_cs);
+    n = g_njobs;
+    LeaveCriticalSection(&g_cs);
+    return n;
+}
+
+static ClJob last_job(void)
+{
+    ClJob j;
+    ZeroMemory(&j, sizeof(j));
+    EnterCriticalSection(&g_cs);
+    if (g_njobs) j = g_jobs[g_njobs - 1];
+    LeaveCriticalSection(&g_cs);
+    return j;
+}
+
+static void clear_jobs(void)
+{
+    EnterCriticalSection(&g_cs);
+    g_njobs = 0;
+    LeaveCriticalSection(&g_cs);
+    rows_rebuild();
+    relayout();
+}
+
+static const ClItem *row_of(const char *id) { return row_by_id(id); }
+
+static void json_check(const ClJob *j, const char *want)
+{
+    AimonBuf b = {0};
+    put_json_item_patch(&b, j);
+    CHECK(b.p && strcmp(b.p, want) == 0, want);
+    if (b.p && strcmp(b.p, want) != 0) printf("   got %s\n", b.p);
+    free(b.p);
+}
+
+static void behaviour(void)
+{
+    ClJob j;
+    int before;
+
+    open_win(pal_light, 0, 96);
+    CHECK(g_nrows == 4, "four rows from the view");
+    CHECK(row_of("a0000001") && row_of("a0000001")->days == 31 && row_of("a0000001")->hard == 0 && row_of("a0000001")->pre == 30, "row 1 fields");
+    CHECK(row_of("a0000003") && row_of("a0000003")->hard == 2 && row_of("a0000003")->pre == 60 && row_of("a0000003")->days == 96, "row 3 hard / pre / days");
+    CHECK(row_of("a0000004") && row_of("a0000004")->timer && row_of("a0000004")->mins == 10, "row 4 is a timer");
+
+    // the switch: off at once, one SET with on 0, shown pending
+    CHECK(click_hit(H_SW, "a0000001", 0), "switch is on the layout");
+    CHECK(njobs() == 1, "a switch queues one job");
+    j = last_job();
+    CHECK(j.op == CJ_SET && j.mask == PM_ON && j.p.on == 0 && strcmp(j.id, "a0000001") == 0 && j.req[0], "switch job");
+    json_check(&j, "{\"on\":0}");
+    CHECK(row_of("a0000001")->on == 0 && row_of("a0000001")->pending, "the row shows the change before the answer");
+    save(L"light-100-list");
+    clear_jobs();
+    CHECK(row_of("a0000001")->on == 1, "without the job the row is as the server has it");
+
+    // the row opens; days, 강한 알람, 미리 알림, 다시 알림
+    CHECK(click_hit(H_ROW, "a0000001", 0), "row click");
+    CHECK(strcmp(g_open_id, "a0000001") == 0, "the row opens");
+    save(L"light-100-open");
+    CHECK(click_hit(H_DAY, "a0000001", 5), "Saturday is on the layout");
+    j = last_job();
+    CHECK(j.mask == PM_DAYS && j.p.days == (31 | 32), "Saturday added to the weekdays");
+    json_check(&j, "{\"days\":63}");
+    CHECK(click_hit(H_DAY, "a0000001", 0), "Monday");
+    j = last_job();
+    CHECK(j.p.days == ((31 | 32) & ~1), "Monday taken out (after the first, which is still queued)");
+    clear_jobs();
+    CHECK(click_hit(H_HARD, "a0000001", 0), "hard chip");
+    j = last_job();
+    CHECK(j.mask == PM_HARD && j.p.hard == 1, "hard goes 0 -> 1");
+    clear_jobs();
+    CHECK(click_hit(H_PRE, "a0000001", 0), "pre chip");
+    j = last_job();
+    CHECK(j.mask == PM_PRE && j.p.pre == 60, "pre goes 30 -> 60");
+    json_check(&j, "{\"pre\":60}");
+    clear_jobs();
+    CHECK(click_hit(H_SNZ, "a0000001", 0), "snooze chip");
+    j = last_job();
+    CHECK(j.mask == PM_SNZ && j.p.snz == 10, "snooze goes 5 -> 10");
+    clear_jobs();
+
+    // the time: typed over, "7:05" -> "07:05"; a bad one says so and queues nothing
+    CHECK(click_hit(H_TIME, "a0000001", 0), "time click");
+    CHECK(g_ed_what == PM_T && IsWindowVisible(g_ed_row), "the time is edited in place");
+    save(L"light-100-edit-time");
+    SetWindowTextW(g_ed_row, L"99:99");
+    edit_end(TRUE);
+    CHECK(g_problem[0] && njobs() == 0 && g_ed_what == PM_T, "a bad time is refused and stays open");
+    SetWindowTextW(g_ed_row, L"7:05");
+    edit_end(TRUE);
+    j = last_job();
+    CHECK(njobs() == 1 && j.mask == PM_T && strcmp(j.p.t, "07:05") == 0 && !g_problem[0], "7:05 becomes 07:05");
+    json_check(&j, "{\"t\":\"07:05\"}");
+    CHECK(strcmp(row_of("a0000001")->t, "07:05") == 0, "the row shows the new time");
+    clear_jobs();
+    CHECK(click_hit(H_LABEL, "a0000001", 0), "label click");
+    CHECK(g_ed_what == PM_LABEL, "the name is edited in place");
+    SetWindowTextW(g_ed_row, L"출근 \"빨리\"");
+    edit_end(TRUE);
+    j = last_job();
+    CHECK(j.mask == PM_LABEL && wcscmp(j.p.label, L"출근 \"빨리\"") == 0, "label job");
+    json_check(&j, "{\"label\":\"\xEC\xB6\x9C\xEA\xB7\xBC \\\"\xEB\xB9\xA8\xEB\xA6\xAC\\\"\"}");
+    clear_jobs();
+    SetWindowTextW(g_ed_row, L"");
+    CHECK(click_hit(H_LABEL, "a0000001", 0), "label again");
+    edit_end(FALSE);
+    CHECK(njobs() == 0 && !g_ed_what, "Esc leaves the name as it was");
+
+    // delete: the row goes at once, 되돌리기 brings it back and queues nothing, otherwise one DEL
+    CHECK(click_hit(H_DEL, "a0000001", 0), "delete chip");
+    CHECK(g_nrows == 3 && !row_of("a0000001") && njobs() == 0, "the row is hidden, nothing sent yet");
+    save(L"light-100-undo");
+    CHECK(click_hit(H_UNDO, NULL, 0), "undo");
+    CHECK(g_nrows == 4 && row_of("a0000001") && njobs() == 0, "undo brings it back and sends nothing");
+    CHECK(click_hit(H_ROW, "a0000001", 0), "open again");
+    CHECK(click_hit(H_DEL, "a0000001", 0), "delete again");
+    flush_gone();
+    j = last_job();
+    CHECK(njobs() == 1 && j.op == CJ_DEL && strcmp(j.id, "a0000001") == 0 && g_nrows == 3, "the delete is one job once the five seconds are over");
+    clear_jobs();
+    CHECK(g_nrows == 4, "(job dropped: the view still has it)");
+
+    // a timer's row: no days, no hard; deleting works
+    CHECK(click_hit(H_ROW, "a0000004", 0), "timer row opens");
+    before = 0;
+    {
+        int i;
+        for (i = 0; i < g_nh; ++i) if (g_h[i].k == H_DAY || g_h[i].k == H_HARD || g_h[i].k == H_PRE) ++before;
+    }
+    CHECK(before == 0, "a timer has no day, hard or pre chips");
+    save(L"light-100-timer-open");
+    g_open_id[0] = 0;
+
+    // adding by words; the server's refusal puts the words back and says why
+    SetWindowTextW(g_ed_new, L"내일 7시 반 기상");
+    add_words();
+    j = last_job();
+    CHECK(njobs() == 1 && j.op == CJ_ADD && wcscmp(j.text, L"내일 7시 반 기상") == 0, "words queue an add");
+    CHECK(GetWindowTextLengthW(g_ed_new) == 0, "the field is emptied");
+    CHECK(g_nrows == 5 && row_of(j.id) && row_of(j.id)->pending, "a saving row shows");
+    save(L"light-100-adding");
+    {
+        ClFail f;
+        ZeroMemory(&f, sizeof(f));
+        snprintf(f.req, sizeof(f.req), "%s", j.req);
+        f.op = CJ_ADD;
+        lstrcpynW(f.text, j.text, 200);
+        lstrcpynW(f.words, L"시간을 알 수 없어요", 200);
+        EnterCriticalSection(&g_cs);
+        g_njobs = 0;
+        g_fails[g_nfails++] = f;
+        LeaveCriticalSection(&g_cs);
+        SendMessageW(g_win, WM_CL_FAIL, 0, 0);
+    }
+    CHECK(wcscmp(g_problem, L"시간을 알 수 없어요") == 0, "the server's words show");
+    {
+        WCHAR back[200];
+        GetWindowTextW(g_ed_new, back, 200);
+        CHECK(wcscmp(back, L"내일 7시 반 기상") == 0, "the typed words come back");
+    }
+    CHECK(g_nrows == 4, "the saving row is gone");
+    save(L"light-100-refused");
+    SetWindowTextW(g_ed_new, L"");
+    g_problem[0] = 0;
+
+    // the server's refusal of a change with no words says the connection message
+    j.op = CJ_SET;
+    EnterCriticalSection(&g_cs);
+    snprintf(g_fails[0].req, sizeof(g_fails[0].req), "x");
+    g_fails[0].op = CJ_SET;
+    g_fails[0].words[0] = 0;
+    g_fails[0].text[0] = 0;
+    g_nfails = 1;
+    LeaveCriticalSection(&g_cs);
+    SendMessageW(g_win, WM_CL_FAIL, 0, 0);
+    CHECK(wcscmp(g_problem, TX(T_CL_FAIL)) == 0, "no words: the connection message");
+    g_problem[0] = 0;
+
+    // thirty rows: no add past the limit
+    {
+        AimonBuf b = {0};
+        int i;
+        aimon_buf_str(&b, "{\"now\":1,\"seq\":1,\"items\":[");
+        for (i = 0; i < 30; ++i) {
+            char one[200];
+            snprintf(one, sizeof(one), "%s{\"id\":\"b%07d\",\"kind\":\"alarm\",\"label\":\"n%d\",\"on\":1,\"t\":\"%02d:00\",\"days\":127,\"hard\":0,\"pre\":30,\"snz\":5}", i ? "," : "", i, i, i % 24);
+            aimon_buf_str(&b, one);
+        }
+        aimon_buf_str(&b, "]}");
+        take_view(b.p);
+    }
+    rows_rebuild();
+    CHECK(g_nrows == 30, "thirty rows");
+    SetWindowTextW(g_ed_new, L"7시");
+    add_words();
+    CHECK(njobs() == 0 && g_problem[0], "the 31st is refused at the window");
+    save(L"light-100-thirty");
+    g_scroll = 1 << 20;
+    relayout();
+    save(L"light-100-thirty-end");
+    CHECK(g_scroll > 0 && g_scroll <= L.scroll_max, "scroll is clamped to the content");
+
+    // closed: x closes; the window state is gone
+    feed();
+    rows_rebuild();
+    relayout();
+    CHECK(click_hit(H_CLOSE, NULL, 0), "close");
+    CHECK(g_win == NULL, "the window is gone");
+}
+
+static void shots(const char *tag, void (*pal)(SecretaryPalette *), int tsize, UINT dpi)
+{
+    WCHAR name[64];
+    open_win(pal, tsize, dpi);
+    _snwprintf(name, 64, L"%hs-list", tag);
+    save(name);
+    click_hit(H_ROW, "a0000003", 0);
+    _snwprintf(name, 64, L"%hs-open", tag);
+    save(name);
+    click_hit(H_TIME, "a0000003", 0);
+    _snwprintf(name, 64, L"%hs-edit", tag);
+    save(name);
+    edit_end(FALSE);
+    g_open_id[0] = 0;
+    click_hit(H_ROW, "a0000002", 0);
+    click_hit(H_DEL, "a0000002", 0);
+    _snwprintf(name, 64, L"%hs-undo", tag);
+    save(name);
+    {   // nothing yet
+        EnterCriticalSection(&g_cs);
+        g_nview = 0;
+        LeaveCriticalSection(&g_cs);
+        g_gone_id[0] = 0;
+        rows_rebuild();
+        _snwprintf(name, 64, L"%hs-empty", tag);
+        save(name);
+    }
+}
+
+int main(void)
+{
+    GdiplusStartupInput input = {1, NULL, FALSE, FALSE};
+    int argc = 0;
+    WCHAR **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    const WCHAR *lang = argv && argc > 2 ? argv[2] : L"ko";
+    typedef BOOL (WINAPI *SetCtx)(HANDLE);
+    SetCtx set_ctx = (SetCtx)(void *)GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetProcessDpiAwarenessContext");
+
+    g_folder = argv && argc > 1 ? argv[1] : L".";
+    if (set_ctx) set_ctx((HANDLE)-4);   // per-monitor v2, as the app is
+    g_hinst = GetModuleHandleW(NULL);
+    g_cfg.secretary_lang = _wcsicmp(lang, L"en") == 0 ? 2 : _wcsicmp(lang, L"ja") == 0 ? 3 : 1;
+    GdiplusStartup(&gdiplus, &input, NULL);
+    InitializeCriticalSection(&g_cs);
+    g_inited = TRUE;   // no worker: the queue is read here
+    CreateDirectoryW(g_folder, NULL);
+
+    behaviour();
+    shots("light-100", pal_light, 0, 96);
+    shots("dark-100", pal_dark, 0, 96);
+    shots("hc-100", pal_hc, 0, 96);
+    shots("light-150", pal_light, 1, 144);
+    shots("dark-130", pal_dark, 2, 96);
+    if (g_win) { g_gone_id[0] = 0; g_closing = TRUE; DestroyWindow(g_win); }
+    printf("%d checks, %d problem(s)\n", g_checks, g_warn);
+    return g_warn ? 1 : 0;
+}

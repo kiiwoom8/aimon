@@ -4,7 +4,7 @@ WINDRES ?= windres
 CFLAGS = -Wall -Wextra -O2 -std=gnu11 $(EXTRA_CFLAGS)
 LDFLAGS = -mwindows -lgdi32 -luser32 -lshell32 -ladvapi32 -lwtsapi32 -lwinmm -lole32 -loleaut32 -luuid -lcomdlg32 -lwininet -lgdiplus
 SRCS = main.c config.c input.c hint.c tray.c uia.c snippet.c update.c shutdown.c touchpad.c zoom.c secretary.c secretary_motion.c tailmon_core.c zsync.c tailmon_presence.c aimon_net.c aimon_pair.c recorder.c aimon_packs.c aimon_widget.c aimon_report.c aimon_parcel.c aimon_handoff.c aimon_snap.c aimon_text.c aimon_notes.c aimon_cal.c
-SRCS += aimon_alarm.c aimon_alarm_guard.c aimon_alarm_owner.c aimon_alarm_ring.c aimon_alarm_sched.c aimon_aware.c aimon_web.c notice.c stuck.c zlinks.c
+SRCS += aimon_alarm.c aimon_alarm_guard.c aimon_alarm_owner.c aimon_alarm_ring.c aimon_alarm_sched.c aimon_clock.c aimon_aware.c aimon_web.c notice.c stuck.c zlinks.c
 OBJS = $(SRCS:.c=.o)
 RESOBJ = vim.res.o
 TAILMON_ASSETS = assets/species/nyamo/pack/nyamo.vtm assets/species/nyamo/pack/nyamo.clips assets/effects/teleport/teleport.png assets/effects/evolve/evolve.png assets/webview2/WebView2Loader.dll
@@ -201,6 +201,16 @@ notes-preview: tools/notes_preview.exe
 
 tools/notes_preview.exe: tools/notes_preview.c aimon_notes.c aimon_cal.h aimon_notes_core.h aimon_draw.h $(NOTES_PREVIEW_OBJS) common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/notes_preview.c $(NOTES_PREVIEW_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
+
+# The 알람 window (aimon_clock.c) driven by canned lists: every control clicked, the queued changes checked, PNGs saved
+# (tools/clock_preview.exe <folder> [ko|en|ja]); `make clock-test` runs the checks only
+CLOCK_PREVIEW_OBJS = $(filter-out main.o aimon_clock.o,$(OBJS))
+clock-preview: tools/clock_preview.exe
+clock-test: tools/clock_preview.exe
+	tools/clock_preview.exe $(or $(TEMP),.)/aimon-clock-preview
+
+tools/clock_preview.exe: tools/clock_preview.c aimon_clock.c aimon_draw.h $(CLOCK_PREVIEW_OBJS) common.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/clock_preview.c $(CLOCK_PREVIEW_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
 
 # Where zoom.c puts the pinch's fingers: both inside the window under the pointer
 zoom-test: tools/zoom_geom_test.exe

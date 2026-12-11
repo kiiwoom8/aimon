@@ -800,6 +800,12 @@ void alarm_ring_hide(void);
 BOOL alarm_ring_visible(void);
 BOOL alarm_ring_message(MSG *msg);              // the message pump: the sums' edit box takes Enter here (TRUE = handled)
 int  alarm_guard_main(void);                    // aimon_alarm_guard.c: `Aimon.exe --alarms`; the exit code
+// aimon_clock.c: the bubble's 알람 window (alarms and timers edited in place)
+void clock_open(void);                          // UI thread: opens the window (a second call closes it)
+BOOL clock_can_open(void);                      // as alarm_can_open
+void clock_wake(void);                          // any thread: the account's `alarms` changed, read them again while the window is open
+void clock_stop_begin(void);                    // tailmon_presence_stop: its worker is told to stop (no wait)
+int  clock_stop(DWORD until);                   // tailmon_presence_stop: the window closes, the worker ends; returns 1 if it did not by `until`
 // aimon_notes.c: 메모 and 바로가기 추천 (docs/SERVER.md "메모"; the tip is PC only and stays on this PC)
 void notes_start(void);                         // end of tailmon_presence_start: the worker
 void notes_stop_begin(void);                    // tailmon_presence_stop: the worker is told to stop (no wait)
@@ -944,7 +950,7 @@ void snap_stop(void);                           // quit / module off: the wait f
 // Vim's own dialogs (none open now: the slot editor went 2026-12-03, 바로가기 are edited on the web page). Keep
 // them reachable by mouse, mouse mode and click hints. While a dialog is active, it stays above the pet, the
 // pet does not take clicks inside it, and the pointer stays visible.
-enum { SECRETARY_DIALOG_EDITOR = 0, SECRETARY_DIALOG_NOTES = 1, SECRETARY_DIALOGS = 2 };
+enum { SECRETARY_DIALOG_EDITOR = 0, SECRETARY_DIALOG_NOTES = 1, SECRETARY_DIALOG_CLOCK = 2, SECRETARY_DIALOGS = 3 };
 void secretary_dialog_state(int which, HWND dialog, BOOL active); // UI thread
 BOOL secretary_dialog_foreground(void);   // any thread, no messages
 int secretary_dialog_targets(const RECT *monitor, ClickTarget *out, int room); // UI thread

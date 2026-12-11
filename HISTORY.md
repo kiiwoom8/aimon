@@ -5771,6 +5771,15 @@ Owner's order: an app or a PC program as a shortcut with its icon, each kind vis
 - **Rules kept**: no font or script from elsewhere; every word has ko/en/ja rows in `server/i18n.html` (`tools/i18n_test.mjs` finds none missing on the web side); the 시작 label became 시작 시각 so the ja row reads right.
 - **Checked**: `tools/cal_web_test.py` (offline Chromium, transport and agenda service faked: tab on/off, grid, keys, add and refusal, panel, delete and undo, repeat choice, poll, sync states: 54 checks),
   `notes_web_test.py` (67) and `modules_web_test.py` (102) still pass. Only reasoned: the look on a phone-width screen beyond the 420 px test viewport, a real Google consent and a real sync round.
+### 2026-12-11: the PC's 알람 window (`aimon_clock.c`)
+
+- **The bubble's 알람 opens a window of its own** (beside her, like 메모) instead of the web page: one text line adds ("내일 7시 반 기상"), and each row edits in
+  place: time and name by a click (an EDIT over the row), seven day circles, 강한 알람, 미리 알림, 다시 알림, the switch, 삭제 with a 되돌리기 bar (the delete is sent after 5 s, so undo sends nothing).
+- **Optimistic, from one queue.** Rows are the server's last list with the queued jobs applied (`rows_rebuild`); one worker (`tailmon_call` slot 7) sends the
+  jobs in order, each with a request id, and reads `alarms` every 15 s while the window is open. A refusal takes the change back and puts the typed words back with the server's reason; a
+  connection that stays down for 60 s does the same. A row still waiting for the server's answer to its add (`PEND_NEW`) cannot be edited; a row with only a change on its way can.
+- **Layout is one typed hit list** (`Hit`, rebuilt by `layout()`): paint and mouse both read it, so they cannot disagree.
+- Not done yet in this window: 타이머, 스톱워치, 세계 시계 tabs (timers show in the same list for now). `tools/clock_preview.c` (`mingw32-make clock-test`) clicks every control and checks the queue; it saves PNGs. Not run against the real server or on a phone.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
