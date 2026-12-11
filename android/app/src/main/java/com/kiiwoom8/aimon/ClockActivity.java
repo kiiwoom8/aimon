@@ -43,6 +43,22 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
     private final List<Op> ops = new ArrayList<>();
     private final Runnable reload = this::draw;
     private final Runnable clockReload = this::drawClock;
+    private static final long CLOCK_POLL_MS = 5000L;   // the stopwatch and the cities are read again this often while the sheet is open (no wait document tells a press elsewhere)
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    private volatile boolean reading;
+    private final Runnable clockPoll = new Runnable() {
+        @Override public void run() {
+            if (ended || sheet == null) return;
+            main.postDelayed(this, CLOCK_POLL_MS);
+            if (reading || ClockState.pending() > 0) return;   // a press on its way: its own answer is the newest state
+            reading = true;
+            final Context app = getApplicationContext();
+            new Thread(() -> {
+                try { ClockState.fetch(app, 8000); } catch (Exception ignored) { /* offline: what is shown stays */ }
+                reading = false;
+            }, "aimon-clock-poll").start();
+        }
+    };
 
     /** the bubble's 알람 item */
     static void open(Context c) {
@@ -84,6 +100,7 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
         draw();   // the saved list at once, or 불러오는 중
         drawClock();
         sheet.open();
+        main.postDelayed(clockPoll, CLOCK_POLL_MS);
         final Context app = getApplicationContext();
         new Thread(() -> {
             try {
@@ -132,7 +149,19 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
         finish();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        main.removeCallbacks(clockPoll);
+        if (sheet != null && !ended) main.postDelayed(clockPoll, 1000L);   // in front again (a dialog, the lock screen): read within a second, then every few seconds
+    }
+
+    @Override protected void onPause() {
+        main.removeCallbacks(clockPoll);
+        super.onPause();
+    }
+
     @Override protected void onDestroy() {
+        main.removeCallbacks(clockPoll);
         if (Alarms.watching(reload)) Alarms.watch(null);
         if (ClockState.watching(clockReload)) ClockState.watch(null, null);
         sheet = null;
