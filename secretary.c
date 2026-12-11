@@ -5879,6 +5879,7 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                     else if (kind == SECRETARY_CARD_NOTE || kind == SECRETARY_CARD_TIP) notes_card_click(kind, 0);
                     else if (kind == SECRETARY_CARD_ALARM) alarm_card_click(0);
                     else if (kind == SECRETARY_CARD_EVENT) calrem_card_click(0);
+                    else if (kind == SECRETARY_CARD_SNIP) snip_card_click(0);
                     else if (kind == SECRETARY_CARD_ALARM_PRE) alarm_pre_click(0);
                     else handoff_card_button(kind);
                     return 0;
@@ -5889,6 +5890,7 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                     secretary_note_hide();
                     if (kind == SECRETARY_CARD_ALARM) alarm_card_click(1);
                     else if (kind == SECRETARY_CARD_EVENT) calrem_card_click(1);
+                    else if (kind == SECRETARY_CARD_SNIP) snip_card_click(1);
                     else if (kind == SECRETARY_CARD_ALARM_PRE) alarm_pre_click(1);
                     else notes_card_click(kind, 1);
                     return 0;

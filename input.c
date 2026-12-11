@@ -1798,6 +1798,18 @@ static BOOL handle_hotkeys(UINT vk, UINT mods, BOOL send_mask)
         post_main(WM_APP_RECORD_HOTKEY, 0, (LPARAM)GetForegroundWindow());
         return TRUE;
     }
+    // Esc closes the open snipping overlay whatever has the focus, before esc_unfocus or mouse mode can take it.
+    if (vk == VK_ESCAPE && mods == 0 && snip_active()) {
+        post_main(WM_APP_SNIP_HOTKEY, 1, 0);
+        return TRUE;
+    }
+    // The screen snipping tool (snip.c) is a part of the record module: the same, and the hook only posts.
+    if (g_cfg.module_record && g_cfg.snip_hotkey.vk && hotkey_match(&g_cfg.snip_hotkey, vk, mods)) {
+        if (send_mask && (mods & (KMOD_ALT | KMOD_WIN)))
+            send_mask_key();
+        post_main(WM_APP_SNIP_HOTKEY, 0, 0);
+        return TRUE;
+    }
     // The clipboard and screen send modules (aimon_handoff.c, aimon_snap.c): the same, and the hook only posts.
     if (g_cfg.module_clip && hotkey_match(&g_cfg.clip_hotkey, vk, mods)) {
         if (send_mask && (mods & (KMOD_ALT | KMOD_WIN)))

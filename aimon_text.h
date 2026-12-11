@@ -504,6 +504,22 @@ typedef enum {
     T_NC_SLIDE_ON_H,
     T_NC_SLIDE_OFF,
     T_NC_SLIDE_OFF_H,
+    T_SNIP_RECT,
+    T_SNIP_FREE,
+    T_SNIP_WINDOW,
+    T_SNIP_SCREEN,
+    T_SNIP_HINT_RECT,
+    T_SNIP_HINT_FREE,
+    T_SNIP_HINT_WINDOW,
+    T_SNIP_HINT_SCREEN,
+    T_SNIP_CLOSE,
+    T_SNIP_MENU,
+    T_SNIP_ITEM,
+    T_SNIP_DONE,
+    T_SNIP_PASTE,
+    T_SNIP_FOLDER,
+    T_SNIP_PHONE,
+    T_SNIP_FAIL,
     T__COUNT
 } TextId;
 

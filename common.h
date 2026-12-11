@@ -433,6 +433,10 @@ typedef struct {
     int   record_fps;          // frames a second, 10-60, default 30
     int   record_cursor;       // 1 = the pointer is drawn into the video; default 1
     WCHAR record_folder[MAX_PATH]; // where videos go; empty = Videos\Aimon (default)
+    Hotkey snip_hotkey;        // default Ctrl+Alt+S: the screen snipping tool (snip.c), a part of the record module;
+                               // works while Vim is paused or off
+    int   snip_mode;           // SNIP_MODE_*: what the tool starts in (it switches with 1-4); default rect
+    int   snip_save;           // 1 = the picture is also saved in Pictures\Aimon; default 1 (the clipboard always gets it)
     // 일정 알림 and 날씨 기분 (modules, off by default; the web page's 모듈 tab switches them and sets the
     // city, every device of the account follows: document `modules`; web/agenda.py serves their data)
     int   module_calendar;     // 1 = a small card beside her shortly before the next Google Calendar event
@@ -463,6 +467,7 @@ typedef struct {
 } Config;
 
 enum { REC_MODE_ASK = 0, REC_MODE_SCREEN = 1, REC_MODE_WINDOW = 2, REC_MODE_AIMON = 3 };
+enum { SNIP_MODE_RECT = 0, SNIP_MODE_FREE = 1, SNIP_MODE_WINDOW = 2, SNIP_MODE_SCREEN = 3, SNIP_MODES = 4 };
 
 extern Config g_cfg;
 
@@ -654,6 +659,8 @@ BOOL config_save_value(const WCHAR *section, const WCHAR *key, const WCHAR *valu
 void config_migrate_touchpad(Config *c);   // main.c, once after the first load: an old file's touchpad_off = 1 -> 0
 const WCHAR *record_mode_name(int mode);   // REC_MODE_* -> "ask", "screen", "window", "aimon"
 int  record_mode_parse(const WCHAR *s);    // the same back; -1 if unknown
+const WCHAR *snip_mode_name(int mode);     // SNIP_MODE_* -> "rect", "free", "window", "screen"
+int  snip_mode_parse(const WCHAR *s);      // the same back; -1 if unknown
 // The pet window's picture for the screen recorder (secretary.c present(), UI thread):
 // premultiplied BGRA, top-down, w x h at screen point `at`, drawn at `opacity`.
 // Cheap when no recording wants it.
@@ -764,7 +771,7 @@ BOOL secretary_save_lang(int lang);                 // writes [secretary] lang (
 BOOL secretary_note_shown(void);                // the card is up (a click or its time dismisses it)
 // A received file's card (aimon_parcel.c): title = the name, when = "a file arrived", sub = who sent it, a button that shows the folder.
 // The same card is a note's (aimon_notes.c: the note's text, 완료) and a shortcut tip's (넣기, and 괜찮아요 = never again).
-enum { SECRETARY_CARD_FILE = 1, SECRETARY_CARD_DOWNLOAD = 2, SECRETARY_CARD_LINK = 3, SECRETARY_CARD_TEXT = 4, SECRETARY_CARD_NOTE = 5, SECRETARY_CARD_TIP = 6, SECRETARY_CARD_ALARM = 7, SECRETARY_CARD_EVENT = 8, SECRETARY_CARD_ALARM_PRE = 9 };   // DOWNLOAD (aimon_aware.c): its button shows the finished download; LINK / TEXT: aimon_handoff.c (the button of LINK opens the address); NOTE / TIP: aimon_notes.c; ALARM_PRE: an alarm coming up (aimon_alarm.c), its button skips that ring once; ALARM: aimon_alarm.c (a ring's has a button, no time limit and stays through clicks elsewhere on it; a missed alarm's has none)
+enum { SECRETARY_CARD_FILE = 1, SECRETARY_CARD_DOWNLOAD = 2, SECRETARY_CARD_LINK = 3, SECRETARY_CARD_TEXT = 4, SECRETARY_CARD_NOTE = 5, SECRETARY_CARD_TIP = 6, SECRETARY_CARD_ALARM = 7, SECRETARY_CARD_EVENT = 8, SECRETARY_CARD_ALARM_PRE = 9, SECRETARY_CARD_SNIP = 10 };   // DOWNLOAD (aimon_aware.c): its button shows the finished download; LINK / TEXT: aimon_handoff.c (the button of LINK opens the address); NOTE / TIP: aimon_notes.c; ALARM_PRE: an alarm coming up (aimon_alarm.c), its button skips that ring once; ALARM: aimon_alarm.c (a ring's has a button, no time limit and stays through clicks elsewhere on it; a missed alarm's has none)
 typedef struct {
     int kind;                          // SECRETARY_CARD_*
     int life_ms;                       // how long it stays; 0 = SECRETARY_NOTE_ACTION_MS
@@ -935,6 +942,8 @@ BOOL parcel_send_path(const WCHAR *path, BOOL phone_only);   // UI thread: a fil
 #define WM_APP_ADMIN_FRONT      (WM_APP + 71) // input.c: an administrator window took the keys from mouse mode; a balloon, once a run
 #define WM_APP_WEB_CODE         (WM_APP + 73) // aimon_web.c's window: its page lost its session -> aimon_web_sign_in_again; wParam 1 (tools/vim_post web): aimon_web_open
 #define WM_APP_NOTES_OPEN       (WM_APP + 72) // tools/vim_post notes: what the bubble's 메모 does (opens or closes the panel)
+#define WM_APP_SNIP_HOTKEY      (WM_APP + 96) // snip_hotkey pressed (input.c only posts) -> snip_hotkey; wParam 1 = Esc -> snip_close
+#define WM_APP_SNIP_DONE        (WM_APP + 97) // lParam = malloc'd result of snip.c's worker -> snip_on_done
 #define WM_APP_ALARM            (WM_APP + 75) // aimon_alarm.c's worker: the list of alarms changed -> alarm_step
 #define WM_APP_NOTICE           (WM_APP + 74) // wParam = NOTICE_*: a state notice (notice.c); any thread posts it
 enum { HO_OP_PHONES = 1, HO_OP_CLIP_KEY, HO_OP_SNAP_KEY, HO_OP_SNAP_DONE };
@@ -957,6 +966,7 @@ BOOL tailmon_relay_app(const char *to, const char *fields);   // tailmon_presenc
 void handoff_card_button(int kind);             // the button of a SECRETARY_CARD_LINK card (opens the address)
 BOOL handoff_parcel_received(const WCHAR *path, const WCHAR *name);   // aimon_parcel.c: a file named aimon-clip-* went into the clipboard (clip module on); the file is deleted; TRUE = handled, no file card
 BOOL snap_clipboard_png(const WCHAR *path);     // any thread: the clipboard's bitmap saved as a PNG; FALSE = none / failed
+BOOL snap_argb_png(const BYTE *bgra, int w, int h, const WCHAR *path);   // any thread: w x h straight-alpha BGRA (top-down) saved as a PNG (snip.c)
 BOOL snap_png_to_clipboard(const WCHAR *path);  // UI thread: a PNG file into the clipboard as a bitmap
 void snap_hotkey(void);                         // snap_hotkey pressed (posted by the hook as HO_OP_SNAP_KEY): start the snipping
 void snap_on_msg(WPARAM op, LPARAM lp);         // HO_OP_SNAP_DONE
@@ -1182,8 +1192,25 @@ void recorder_on_timer(void);           // RECORD_TIMER: the indicator's clock
 void recorder_config_changed(void);     // module_record turned off: the running one stops
 void recorder_open_folder(void);        // Explorer at record_folder
 void recorder_shutdown(void);           // at quit: stops and saves (waits for the file)
+BOOL window_frame(HWND w, RECT *out);    // recorder.c: a window's visible frame (without the invisible resize borders), shared with snip.c
+void monitor_rect(HMONITOR mon, RECT *out); // recorder.c: a monitor's rectangle in virtual-screen pixels, shared with snip.c
 void recorder_remember_front(HWND front); // the tray menu opens: the window a window recording takes
 HWND recorder_front(void);              // that window, NULL if none (or it closed)
+
+// ---------------------------------------------------------------------------
+// The screen snipping tool (snip.c; the record module's second tool). UI thread unless noted. One overlay at a time; the PNG,
+// the DIB and the file are made on a worker.
+void snip_hotkey(void);                 // WM_APP_SNIP_HOTKEY: opens the overlay (closes it when it is open)
+void snip_open(int mode);               // the overlay in a mode (SNIP_MODE_*, -1 = snip_mode); the 캡처 rows of the menus
+BOOL snip_active(void);                 // the overlay is up
+void snip_close(void);                  // closes the overlay with no picture (quit, module off, a display change)
+void snip_on_done(LPARAM lp);           // WM_APP_SNIP_DONE: the clipboard, the card
+void snip_card_click(int which);        // SECRETARY_CARD_SNIP: 0 = the button, 1 = the small label
+void snip_config_changed(void);         // module_record turned off: the overlay closes
+void snip_shutdown(void);               // at quit
+// geometry shared with tools/snip_test.c (pure)
+int  snip_lasso_mask(const POINT *pts, int n, const RECT *box, BYTE *mask);   // box (w x h) filled with 255 inside the winding area of pts, 0 outside; returns the pixels inside
+BOOL snip_pick_window_at(POINT pt, RECT *frame, HWND *win);                   // the top-level window under pt (z-order walk, not cloaked, not ours)
 
 // ---------------------------------------------------------------------------
 // State notices (notice.c): a short card at the bottom of the screen in front that says what a key just switched and

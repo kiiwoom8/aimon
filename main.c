@@ -1273,6 +1273,7 @@ void app_reload_config(BOOL notify)
     zsync_config_changed();
     tailmon_presence_config_changed();
     recorder_config_changed();
+    snip_config_changed();
     notes_config_changed();
     tray_update();
     touchpad_update();
@@ -1523,6 +1524,13 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
     case WM_APP_RECORD_DONE:
         recorder_on_done(lp);
         return 0;
+    case WM_APP_SNIP_HOTKEY:
+        if (wp) snip_close();   // Esc: never opens one that has closed meanwhile
+        else snip_hotkey();
+        return 0;
+    case WM_APP_SNIP_DONE:
+        snip_on_done(lp);
+        return 0;
     case WM_APP_PACK_DONE:
         aimon_packs_on_done(lp);
         return 0;
@@ -1557,6 +1565,7 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
         app_quit_begin();
         KillTimer(hwnd, INPUT_WATCH_TIMER);
         // First: a running recording is finished and saved while every window it records still exists.
+        QUIT_STEP(L"snip", snip_shutdown());
         QUIT_STEP(L"recorder", recorder_shutdown());
         QUIT_STEP(L"settings watcher", stop_watch_thread());
         QUIT_STEP(L"shortcut editor", snippet_editor_close());

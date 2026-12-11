@@ -54,6 +54,7 @@ static const WCHAR HELP_TITLE[] =
 #define IDM_REC_AIMON  1028   // 화면 녹화: only Tailmon
 #define IDM_REC_STOP   1029   // 녹화 중지
 #define IDM_REC_FOLDER 1030   // 녹화 폴더 열기
+#define IDM_SNIP       1115   // 캡처: the snipping tool (snip.c)
 #define IDM_MOD_LOCK   1036   // 모듈: the keyboard lock module on / off ([modules] lock)
 #define IDM_MOD_CAL    1037   // 모듈: 일정 알림 on / off ([modules] calendar; Google Calendar is connected on the web page)
 #define IDM_MOD_WEATHER 1038  // 모듈: 날씨 기분 on / off ([modules] weather; the city is typed on the web page)
@@ -804,6 +805,11 @@ static void append_record_menu(HMENU menu, const WCHAR *hk)
     if (!front)
         EnableMenuItem(sub, IDM_REC_WINDOW, MF_BYCOMMAND | MF_GRAYED);
     append_item(sub, IDM_REC_AIMON, TX(T_REC_AIMON_ITEM), NULL, FALSE);
+    {
+        WCHAR snip_hk[64];
+        format_hotkey(&g_cfg.snip_hotkey, snip_hk, 64);
+        append_item(sub, IDM_SNIP, TX(T_SNIP_ITEM), g_cfg.snip_hotkey.vk ? snip_hk : NULL, FALSE);
+    }
     AppendMenuW(sub, MF_SEPARATOR, 0, NULL);
     append_item(sub, IDM_REC_FOLDER, TX(T_REC_FOLDER_ITEM), NULL, FALSE);
     if (hk && hk[0] && wcscmp(hk, L"none") != 0)
@@ -1275,6 +1281,9 @@ BOOL tray_on_command(WORD id)
     case IDM_REC_AIMON:
         recorder_start(REC_MODE_AIMON, NULL);
         return TRUE;
+    case IDM_SNIP:
+        snip_open(-1);
+        return TRUE;
     case IDM_REC_STOP:
         recorder_stop();
         return TRUE;
@@ -1395,6 +1404,11 @@ static void build_help_rows(void)
                         g_cfg.record_mode == REC_MODE_ASK
                             ? L"Record the screen, a window or only Tailmon (a menu asks); again = stop and save"
                             : L"Start recording (record_mode); again = stop and save to Videos\\Aimon");
+    }
+    if (g_cfg.module_record && g_cfg.snip_hotkey.vk) {
+        help_add_header(L"Screen capture");
+        help_add_hotkey(&g_cfg.snip_hotkey,
+                        L"Snipping tool: 1 rectangle, 2 freeform, 3 window, 4 screen; the picture goes to the clipboard (and Pictures\\Aimon)");
     }
     if (g_cfg.module_clip && g_cfg.clip_hotkey.vk) {
         help_add_header(L"Send clipboard");

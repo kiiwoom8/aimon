@@ -696,6 +696,9 @@ void config_set_defaults(Config *c)
     c->module_record = 1;
     parse_hotkey(L"Ctrl+Alt+R", &c->record_hotkey);
     c->record_mode = REC_MODE_ASK;
+    parse_hotkey(L"Ctrl+Alt+S", &c->snip_hotkey);
+    c->snip_mode = SNIP_MODE_RECT;
+    c->snip_save = 1;
     c->record_audio = 1;
     c->record_fps = 30;
     c->record_cursor = 1;
@@ -736,6 +739,24 @@ int record_mode_parse(const WCHAR *s)
     int m;
     for (m = REC_MODE_ASK; m <= REC_MODE_AIMON; ++m)
         if (_wcsicmp(s, record_mode_name(m)) == 0) return m;
+    return -1;
+}
+
+const WCHAR *snip_mode_name(int mode)
+{
+    switch (mode) {
+    case SNIP_MODE_FREE:   return L"free";
+    case SNIP_MODE_WINDOW: return L"window";
+    case SNIP_MODE_SCREEN: return L"screen";
+    default:               return L"rect";
+    }
+}
+
+int snip_mode_parse(const WCHAR *s)
+{
+    int m;
+    for (m = 0; m < SNIP_MODES; ++m)
+        if (_wcsicmp(s, snip_mode_name(m)) == 0) return m;
     return -1;
 }
 
@@ -1132,7 +1153,17 @@ static void process_modules(Config *c, int line, const WCHAR *key, const WCHAR *
         else
             warn_add(line, L"bad value \"%ls\" for \"record_mode\" "
                      L"(use ask, screen, window or aimon)", val);
-    } else if (_wcsicmp(key, L"record_audio") == 0)
+    } else if (_wcsicmp(key, L"snip_hotkey") == 0)
+        apply_hotkey(&c->snip_hotkey, line, key, val);
+    else if (_wcsicmp(key, L"snip_mode") == 0) {
+        int m = snip_mode_parse(val);
+        if (m >= 0)
+            c->snip_mode = m;
+        else
+            warn_add(line, L"bad value \"%ls\" for \"snip_mode\" (use rect, free, window or screen)", val);
+    } else if (_wcsicmp(key, L"snip_save") == 0)
+        apply_bool(&c->snip_save, line, key, val);
+    else if (_wcsicmp(key, L"record_audio") == 0)
         apply_bool(&c->record_audio, line, key, val);
     else if (_wcsicmp(key, L"record_fps") == 0)
         apply_int_range(&c->record_fps, line, key, val, 10, 60);
@@ -1940,6 +1971,14 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"record_fps = %d\r\n", d.record_fps);
     appendf(buf, cch, L"; 1 = the pointer is drawn into the video.\r\n");
     appendf(buf, cch, L"record_cursor = %d\r\n", d.record_cursor ? 1 : 0);
+    appendf(buf, cch, L"; snip_hotkey opens the screen snipping tool (a part of the record module): drag a rectangle,\r\n");
+    appendf(buf, cch, L"; draw around something, click a window or a monitor (keys 1-4 switch). The picture goes to the\r\n");
+    appendf(buf, cch, L"; clipboard. snip_mode = rect, free, window or screen: what it starts in. snip_save = 1 also\r\n");
+    appendf(buf, cch, L"; saves a PNG in Pictures\\Aimon. none = no hotkey.\r\n");
+    format_hotkey(&d.snip_hotkey, key, (int)(sizeof(key) / sizeof(key[0])));
+    appendf(buf, cch, L"snip_hotkey = %ls\r\n", key);
+    appendf(buf, cch, L"snip_mode = %ls\r\n", snip_mode_name(d.snip_mode));
+    appendf(buf, cch, L"snip_save = %d\r\n", d.snip_save ? 1 : 0);
     appendf(buf, cch, L"; Folder for the videos (this PC only); empty = Videos\\Aimon.\r\n");
     appendf(buf, cch, L"record_folder =\r\n");
     appendf(buf, cch, L"; calendar = the schedule reminder: a small card beside her calendar_lead (5, 10, 15 or\r\n");

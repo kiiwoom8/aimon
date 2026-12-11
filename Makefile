@@ -4,7 +4,7 @@ WINDRES ?= windres
 CFLAGS = -Wall -Wextra -O2 -std=gnu11 $(EXTRA_CFLAGS)
 LDFLAGS = -mwindows -lgdi32 -luser32 -lshell32 -ladvapi32 -lwtsapi32 -lwinmm -lole32 -loleaut32 -luuid -lcomdlg32 -lwininet -lgdiplus
 SRCS = main.c config.c input.c hint.c tray.c uia.c snippet.c update.c shutdown.c touchpad.c zoom.c secretary.c secretary_motion.c tailmon_core.c zsync.c tailmon_presence.c aimon_net.c aimon_pair.c recorder.c aimon_packs.c aimon_widget.c aimon_report.c aimon_parcel.c aimon_handoff.c aimon_snap.c aimon_text.c aimon_notes.c aimon_cal.c aimon_calrem.c
-SRCS += aimon_alarm.c aimon_alarm_guard.c aimon_alarm_owner.c aimon_alarm_ring.c aimon_alarm_sched.c aimon_clock.c aimon_aware.c aimon_web.c notice.c stuck.c zlinks.c
+SRCS += aimon_alarm.c aimon_alarm_guard.c aimon_alarm_owner.c aimon_alarm_ring.c aimon_alarm_sched.c aimon_clock.c aimon_aware.c aimon_web.c notice.c stuck.c zlinks.c snip.c
 OBJS = $(SRCS:.c=.o)
 RESOBJ = vim.res.o
 TAILMON_ASSETS = assets/species/nyamo/pack/nyamo.vtm assets/species/nyamo/pack/nyamo.clips assets/effects/teleport/teleport.png assets/effects/evolve/evolve.png assets/webview2/WebView2Loader.dll
@@ -171,6 +171,17 @@ calrem-test: tools/calrem_test.exe
 tools/calrem_test.exe: tools/calrem_test.c aimon_calrem.c $(BUBBLE_PREVIEW_OBJS) secretary.o common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/calrem_test.c $(filter-out aimon_calrem.o,$(BUBBLE_PREVIEW_OBJS)) secretary.o -mconsole $(filter-out -mwindows,$(LDFLAGS))
 
+# The screen snipping tool (snip.c) over a made picture and a hidden overlay window (no screen read, no clipboard):
+# `make snip-test` runs the checks, `make snip-preview` also saves the overlay as PNGs in both themes (tools/snip_test.exe [folder])
+snip-test: tools/snip_test.exe
+	tools/snip_test.exe
+
+snip-preview: tools/snip_test.exe
+	tools/snip_test.exe $(or $(TEMP),.)/aimon-snip-preview
+
+tools/snip_test.exe: tools/snip_test.c snip.c $(BUBBLE_PREVIEW_OBJS) secretary.o common.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/snip_test.c $(filter-out snip.o,$(BUBBLE_PREVIEW_OBJS)) secretary.o -mconsole $(filter-out -mwindows,$(LDFLAGS))
+
 zlinks-test: tools/zlinks_test.exe
 
 tools/zlinks_test.exe: tools/zlinks_test.c zlinks.c $(BUBBLE_PREVIEW_OBJS) secretary.o common.h
@@ -268,7 +279,7 @@ clean:
 	-@del /Q tools\key_probe.exe 2>nul || true
 	-@del /Q tools\tailmon_pose_export.exe tools\tailmon_export_main.o 2>nul || true
 
-.PHONY: all clean probe check icon bubble-preview popup-test visscan-test shutdown-test slots-test aware-test alarm-test calrem-test zlinks-test flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
+.PHONY: all clean probe check icon bubble-preview popup-test visscan-test shutdown-test slots-test aware-test alarm-test calrem-test zlinks-test snip-test snip-preview flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
 
 # The alarm guard's Task Scheduler backstop (aimon_alarm_sched.c), against the real scheduler under a private task name
 alarm-sched-test: tools/alarm_sched_test.exe

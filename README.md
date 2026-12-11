@@ -523,7 +523,7 @@ The same tab holds the installed community modules and the community directory, 
 | 폰 배터리 (`battery`) | The phone publishes its battery % and whether it charges (a change of 5 points or plugging, at most every 5 minutes); the PC shows it in the account window's device list and the web page's device list, and one card at 15 % or less unplugged | Nothing is published or shown |
 | 화면 보내기 (`snap`) | PC only: `Alt+Shift+S` (`snap_hotkey`) starts Windows' snipping tool; the snip is saved as a PNG and goes to the phone as a file, the pet carrying it as she carries any parcel | The hotkey reaches the apps |
 | 바로가기 추천 (`shortcut_tips`, default on; PC only) | Once a week at most a card asks "<앱>을(를) 바로가기에 넣을까요?" for an app you used on 5 of the last 7 days that is not among your shortcuts: **넣기** puts it in the first free slot, **괜찮아요** never asks about that app again. Shortcuts are web addresses (or Claude), so only apps that have one are counted (Slack, Discord, Spotify, Notion, Telegram, Teams, Outlook, Word, Excel, PowerPoint, VS Code, Figma, Zoom, WhatsApp, ChatGPT, Claude), by exe file name and once a day; the count stays in `Aimon.apps` beside your settings file and is never sent anywhere | No app is counted; no card |
-| 화면 녹화 (`record`) | [Screen recording](#screen-recording) with `Ctrl+Alt+R` or the bubble's 화면 녹화; on the phone the bubble's 화면 녹화 opens a menu with **캡처** first (the snipping tool: a frozen picture of the screen, **사각형** with adjustable corners, **자유형** lasso with the outside transparent, or **전체 화면**; there are no windows on a phone; the result is on the clipboard as an image, in Pictures/Aimon when `snip_save` is on, with a notification for 공유 and 열기; a protected screen comes out black and is told, not saved; the picture is taken with no question when the 이 페이지 추가 accessibility service is on (Android 11+), else after Android's capture consent) and then the recording (the whole screen, or only 아이몬 on green; the phone's own sound with `record_audio`; MP4 in Movies/Aimon) | The hotkey reaches the apps; the bubble has no 화면 녹화; nothing records |
+| 화면 녹화 (`record`) | [Screen recording](#screen-recording) with `Ctrl+Alt+R` or the bubble's 화면 녹화, and [Screen capture](#screen-capture) with `Ctrl+Alt+S` (the menu's 4 캡처); on the phone the bubble's 화면 녹화 opens a menu with **캡처** first (the snipping tool: a frozen picture of the screen, **사각형** with adjustable corners, **자유형** lasso with the outside transparent, or **전체 화면**; there are no windows on a phone; the result is on the clipboard as an image, in Pictures/Aimon when `snip_save` is on, with a notification for 공유 and 열기; a protected screen comes out black and is told, not saved; the picture is taken with no question when the 이 페이지 추가 accessibility service is on (Android 11+), else after Android's capture consent) and then the recording (the whole screen, or only 아이몬 on green; the phone's own sound with `record_audio`; MP4 in Movies/Aimon) | The hotkey reaches the apps; the bubble has no 화면 녹화; nothing records |
 
 Tailmon herself, Shift twice for the shortcuts bubble, and scheduled shutdown are not modules: they always run. The
 switches live in `[modules]` of `Aimon.ini` too (`note = 1`, `note_cal = 1` (the 달력 tab; `note = 0` hides it too), `shortcuts = 1`, `alarm = 1`, `alarm_wake = 0`, `alarm_slide = 1`, `vim = 1`, `lock = 1`, `record = 1`, `shortcut_tips = 1`, `calendar = 0`, `weather = 0`, `calendar_lead = 10`, `weather_line = 1`, `clip = 0`, `clip_hotkey = none`, `clip_link = 1`, `notif = 0`, `find = 0`, `battery = 0`, `snap = 0`, `snap_hotkey = Alt+Shift+S`; the city is the account's, kept in `weather_city`); a settings file from before 2026-12-02
@@ -587,6 +587,25 @@ stuttered below 30 fps), falling back to GDI where duplication is unavailable; M
 device. A recording starts 0.4-1 s after the hotkey while the encoder and the sound device open. Windows N editions
 without the Media Feature Pack cannot record (the balloon says so). Sound in a format the AAC encoder does not take
 (other than 44.1 or 48 kHz) is left out and the video still records. Larger than 3840 x 2160 sources are scaled down.
+
+## Screen capture
+
+`Ctrl+Alt+S` (`snip_hotkey`, a module key of 화면 녹화: it needs the `record` module on, works while Vim is off or paused; also the
+**캡처** row of the recording menu (key `4`) and of the tray's 화면 녹화 submenu) takes a picture of the screen. The whole desktop
+(every monitor) freezes first and dims under one overlay, with a small toolbar at the top centre of the monitor the pointer is on:
+
+1. **사각형**: drag a rectangle (a live size label follows it).
+2. **자유형**: draw a loop around what you want; it closes when you let go. Outside the loop is transparent in the PNG and white in the pasted bitmap.
+3. **창**: the window under the pointer lights up; click it to take that window alone (its whole content, even where another window covers it; a window that cannot be read is cut from the frozen screen instead).
+4. **전체 화면**: click or Enter takes the monitor under the pointer; hold Shift to take every monitor.
+
+Keys `1`-`4` (or the toolbar) switch the tool; it opens in `snip_mode` (`rect`, `free`, `window` or `screen`). The picture goes to the
+clipboard (bitmap and PNG: `Ctrl+V` pastes it) and, with `snip_save = 1` (the default), to `Pictures\Aimon\Aimon <date> <time>.png`.
+Her card says 캡처했어요 · Ctrl+V로 붙여넣어요 with **열기** and **폴더** (**폰으로 보내기** and **열기** when 화면 보내기 is on and a phone is
+paired); with no pet on the screen a balloon says it. The overlay never holds the screen: **Esc**, a right click, clicking another
+window, a lock, a display change or two minutes without input close it, and the hotkey again closes it too. The phone has the same
+tool in the bubble's 화면 녹화 menu (rectangle, freeform, whole screen; no window). `snip_hotkey`, `snip_mode` and `snip_save` are
+set on the web page's 화면 녹화 card and shared by every PC and phone of the account.
 
 ## Text shortcuts
 
@@ -1015,7 +1034,8 @@ ones:
 - `[modules]`: `vim`, `lock`, `record`, `calendar`, `weather`, `clip`, `notif`, `find`, `battery` and `snap` (1 = on, the PC <-> phone tools also `clip_hotkey` (default none), `clip_link` (default 1) and `snap_hotkey` (default `Alt+Shift+S`), the [Modules](#modules); `calendar_lead` 5/10/15/30 and `weather_line` are shared too), `record_hotkey` (default `Ctrl+Alt+R`),
   `record_mode` (`ask`, `screen`, `window` or `aimon`), `record_audio`, `record_fps` (10-60, default 30),
   `record_cursor`, `record_folder` (empty = `Videos\Aimon`); all but `record_folder` are shared by every PC of
-  the account ([Screen recording](#screen-recording))
+  the account ([Screen recording](#screen-recording)); `snip_hotkey` (default `Ctrl+Alt+S`), `snip_mode` (`rect`, `free`, `window`, `screen`) and
+  `snip_save` (1 = keep the picture in `Pictures\Aimon`), shared too ([Screen capture](#screen-capture))
 - `hint_hotkey`, `quit_hotkey`, `pause_hotkey`, `lock_hotkey`, `mouse_mode_key`,
   `pause_tap_ms` (two presses of the pause hotkey within this many ms pause
   or resume, 0-1000, default 300; 0 = one press)
@@ -1203,7 +1223,7 @@ Open **아이몬 메뉴 → 설정 → 내 기기** and open the PC's menu to us
 - Mouse mode (checked when on)
 - Pause (checked when paused)
 - Lock keyboard (checked while locked; click to unlock; shown while the 키보드 잠금 module is on, also with Vim off)
-- 화면 녹화 (`Ctrl+Alt+R`): 화면, 창 (the window that was in front of the menu), Aimon만, 녹화 폴더 열기; while
+- 화면 녹화 (`Ctrl+Alt+R`): 화면, 창 (the window that was in front of the menu), Aimon만, 캡처 (`Ctrl+Alt+S`), 녹화 폴더 열기; while
   recording, 녹화 중지 with the time instead
 - 모듈: Vim (키보드 마우스), 키보드 잠금, 화면 녹화, 일정 알림, 날씨 기분, 클립보드 보내기, 알림 보기, 폰 찾기, 폰 배터리 and 화면 보내기, checked when on ([Modules](#modules))
 - Keyboard shortcuts...

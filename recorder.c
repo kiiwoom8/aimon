@@ -624,7 +624,7 @@ static void draw_pet(Dib *d, const RECT *src)
 typedef HRESULT (WINAPI *DwmGetAttrFn)(HWND, DWORD, void *, DWORD);
 
 // The window's visible frame (without the invisible resize borders of Windows 10 and 11).
-static BOOL window_frame(HWND w, RECT *out)
+BOOL window_frame(HWND w, RECT *out)
 {
     static DwmGetAttrFn get;
     static BOOL tried;
@@ -871,7 +871,6 @@ static void grab(Rec *r, Dib *cap, Dib *win, HDC screen, Dup *dup)
 }
 
 static DWORD WINAPI audio_thread(LPVOID param);
-static void monitor_rect(HMONITOR mon, RECT *out);
 
 static DWORD WINAPI capture_thread(LPVOID param)
 {
@@ -1279,7 +1278,7 @@ static HWND recordable(HWND w)
     return w;
 }
 
-static void monitor_rect(HMONITOR mon, RECT *out)
+void monitor_rect(HMONITOR mon, RECT *out)
 {
     MONITORINFO mi;
     mi.cbSize = sizeof(mi);
@@ -1486,6 +1485,7 @@ void recorder_open_folder(void)
 #define RM_WINDOW 2
 #define RM_AIMON  3
 #define RM_FOLDER 4
+#define RM_SNIP   5
 
 void recorder_remember_front(HWND front)
 {
@@ -1524,6 +1524,7 @@ void recorder_hotkey(HWND front)
     text[199] = 0;
     AppendMenuW(m, MF_STRING | (win ? 0 : MF_GRAYED), RM_WINDOW, text);
     AppendMenuW(m, MF_STRING, RM_AIMON, TX(T_REC_MENU_AIMON));   // 아이몬만 녹화 (초록 배경)
+    AppendMenuW(m, MF_STRING, RM_SNIP, TX(T_SNIP_MENU));         // 캡처 (the snipping tool, snip.c)
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     AppendMenuW(m, MF_STRING, RM_FOLDER, TX(T_REC_MENU_FOLDER));                  // 녹화 폴더 열기
     GetCursorPos(&pt);
@@ -1538,6 +1539,7 @@ void recorder_hotkey(HWND front)
     case RM_WINDOW: recorder_start(REC_MODE_WINDOW, win); break;
     case RM_AIMON:  recorder_start(REC_MODE_AIMON, NULL); break;
     case RM_FOLDER: recorder_open_folder(); break;
+    case RM_SNIP:   snip_open(-1); break;
     default: break;
     }
 }

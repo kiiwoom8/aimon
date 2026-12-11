@@ -89,6 +89,26 @@ done:
     return ok;
 }
 
+// A picture in memory (w x h, 4 bytes a pixel: blue, green, red, alpha; top-down, alpha NOT premultiplied) as a PNG file. Any thread;
+// the screen snipping tool's worker (snip.c) is the user. FALSE (and no file) on a failure.
+BOOL snap_argb_png(const BYTE *bgra, int w, int h, const WCHAR *path)
+{
+    GdiplusStartupInput input = {1, NULL, FALSE, TRUE};
+    ULONG_PTR token = 0;
+    GpBitmap *bmp = NULL;
+    CLSID png;
+    BOOL ok = FALSE;
+    if (!bgra || w < 1 || h < 1 || w > 32768 || h > 32768 || !path) return FALSE;
+    if (GdiplusStartup(&token, &input, NULL) != Ok) return FALSE;
+    if (GdipCreateBitmapFromScan0(w, h, w * 4, PixelFormat32bppARGB, (BYTE *)bgra, &bmp) == Ok && png_clsid(&png) &&
+        GdipSaveImageToFile((GpImage *)bmp, path, &png, NULL) == Ok)
+        ok = TRUE;
+    if (bmp) GdipDisposeImage((GpImage *)bmp);
+    GdiplusShutdown(token);
+    if (!ok) DeleteFileW(path);
+    return ok;
+}
+
 // A PNG file as the clipboard's bitmap (UI thread). The file is not locked afterwards.
 BOOL snap_png_to_clipboard(const WCHAR *path)
 {
