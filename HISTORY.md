@@ -5671,6 +5671,9 @@ are 지우's (`server/Alarms.js`); this half is `ClockActivity` / `ClockSheet`, 
   reads the view every two minutes while one goes. No `auto` / `missed` is ever sent for a hard item. Hard 2 stops only after three sums (stop with
   `mission: 1`); a stop that comes any other way opens the screen. A hard fire over 24 hours old is not started: a local 놓친 알람 per (id, at) and 끄기 in the list.
   Rule kept: starting has a limit, continuing none. Open: one ring at a time, so a second alarm waits while a hard one rings.
+- **S5, the upcoming notice** (`Alarms.upcoming/showUpcoming/skipNotice`, `AlarmReceiver`). One inexact wake for the next notice; no notice for timers, `pre` 0, a 다시 알림
+  time, or a notice time already past when the alarm was made; 이번만 건너뛰기 sends `skipNext` with `skipAt` (the server now refuses it as `stale` when the alarm
+  moved on, so a late tap cannot skip the wrong ring). `pre` is the only off switch (per alarm); the server default 30 means every alarm gets a notice until set to 끔.
 - **밀어서 끄기** (the owner's order, 2026-12-11: "Add slide to turn off alarm either"; `AlarmSlide`, setting `alarm_slide` default 1). The ringing screen's 끄기
   is a slide track (85 % or a fast fling past half; a short drag springs back; only a touch on the knob drags; a button for TalkBack). Hard 2: the slide only
   opens the sums. The notification's 끄기 is unchanged. Setting off = the tap. The setting itself lives on the server, the PC and the web page's 모듈 list.

@@ -92,6 +92,7 @@ public class AlarmRing extends Service {
         if (ringing) return;   // one ring at a time: this fire waits, Alarms.schedule takes it up when the ring ends
         Alarms.Fire f = Alarms.match(Alarms.cached(app), id, at);
         if (f == null || !f.item.phoneRings() || Alarms.handled(app, id, f.at)) { Alarms.schedule(app); return; }
+        Alarms.noticeDone(app);
         if (f.item.hard()) {   // a hard fire is answered by a stop or a snooze, not by ringing: handled then (Alarms.complete), so a ring the system killed starts again
             startId = id;
             startAt = f.at;

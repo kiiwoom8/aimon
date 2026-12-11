@@ -44,9 +44,11 @@ final class Alarms {
     static final long SAME_MS = 10000L;                 // two fires of one alarm this close are one ring (a snooze the phone and the server timed with the same press time); a 30 s timer restarted must ring
     static final int MAX_AUTO = 3;                      // an unanswered ring snoozes this many times, then it is missed (server/Alarms.js)
 
-    static final String CHANNEL_MISSED = "alarm_missed";
+    static final String CHANNEL_MISSED = "alarm_missed", CHANNEL_UPCOMING = "alarm_upcoming";
     private static final int MISSED_NOTE = 7410;
-    private static final int RC_FIRE = 7400, RC_REFRESH = 7401, RC_SHOW = 7402;
+    private static final int NOTE_UPCOMING = 7450, NOTE_SKIPPED = 7451;   // clear of the missed cards (7410-7449)
+    private static final int RC_FIRE = 7400, RC_REFRESH = 7401, RC_SHOW = 7402, RC_UPCOMING = 7403, RC_SKIP = 7425, RC_OPEN = 7426;
+    static final long NOTICE_EARLY_MS = 60000L;         // a wake this much before the notice time still shows it
 
     /* ------------------------------------------------------------ the view */
 
@@ -57,13 +59,13 @@ final class Alarms {
         int snz = 5, autos, days;
         long[] fires = new long[0];
         int hol, hard, pre = 30;     // hard: 0 normal, 1 rings until stopped, 2 until a problem is solved; pre: minutes of the upcoming notice (0, 15, 30, 60)
-        long at, live, skip;         // at: a one-time alarm's time; live: the hard ring still unanswered (0 = none); skip: the ring left out
+        long at, live, skip, snooze; // snooze: the 다시 알림 time (no upcoming notice for it); at: a one-time alarm's time; live: the hard ring still unanswered (0 = none); skip: the ring left out
         double mins;                 // a timer's length
 
         Item copy() {
             Item o = new Item();
             o.id = id; o.kind = kind; o.label = label; o.dev = dev; o.t = t; o.on = on; o.rise = rise; o.snz = snz; o.autos = autos;
-            o.days = days; o.fires = fires.clone(); o.hol = hol; o.hard = hard; o.pre = pre; o.at = at; o.live = live; o.skip = skip; o.mins = mins;
+            o.days = days; o.fires = fires.clone(); o.hol = hol; o.hard = hard; o.pre = pre; o.at = at; o.live = live; o.skip = skip; o.snooze = snooze; o.mins = mins;
             return o;
         }
 
@@ -154,6 +156,7 @@ final class Alarms {
             it.at = o.optLong("at");
             it.live = o.optLong("live");
             it.skip = o.optLong("skip");
+            it.snooze = o.optLong("snooze");
             it.mins = o.optDouble("mins", 0);
             JSONArray f = o.optJSONArray("fires");
             long[] fires = new long[f == null ? 0 : f.length()];
@@ -384,6 +387,162 @@ final class Alarms {
         return best;
     }
 
+    /* ------------------------------------------------------------ the upcoming notice */
+
+    /** the next regular time of an alarm: not a 다시 알림 time, not the skipped one (0 = none) */
+    static long nextRegular(Item it, long offset, long localNow) {
+        long serverNow = localNow + offset;
+        for (long f : it.fires)
+            if (f > serverNow && f != it.skip && !(it.snooze > 0 && Math.abs(f - it.snooze) <= SAME_MS)) return f;
+        if (it.fires.length > 0) return 0;
+        long n = nextRing(it, offset, localNow);
+        return n > 0 && !(it.snooze > 0 && Math.abs(n - it.snooze) <= SAME_MS) ? n : 0;
+    }
+
+    private static JSONArray noticedList(Context c) {
+        try { return new JSONArray(Account.cache(c).getString("alarmsNoticed", "[]")); } catch (Exception e) { return new JSONArray(); }
+    }
+
+    /** the notice of this (id, at) was shown (or is on its way): once per fire, so a refresh after it shows nothing again */
+    private static synchronized boolean rememberNoticed(Context c, String id, long at) {
+        JSONArray old = noticedList(c);
+        for (int i = 0; i < old.length(); i++) if (same(id, at, old.optString(i))) return false;
+        JSONArray a = new JSONArray();
+        for (int i = Math.max(0, old.length() - HANDLED_MAX / 2 + 1); i < old.length(); i++) a.put(old.optString(i));
+        a.put(id + "@" + at);
+        Account.cache(c).edit().putString("alarmsNoticed", a.toString()).apply();
+        return true;
+    }
+
+    private static boolean noticed(Context c, String id, long at) {
+        JSONArray a = noticedList(c);
+        for (int i = 0; i < a.length(); i++) if (same(id, at, a.optString(i))) return true;
+        return false;
+    }
+
+    /** The alarm whose notice comes first: an alarm (never a timer) this phone rings, with `pre` > 0, whose notice time (`pre` minutes
+     *  before its next regular ring) is still ahead and not shown yet. Only a notice time ahead counts: an alarm made inside its own
+     *  notice window gives none. Null when there is none. `at` is the fire, the notice time is at - pre minutes. */
+    static Fire upcoming(Context c, View v, long localNow) {
+        long server = localNow + v.offset, bestT = 0;
+        Fire best = null;
+        for (Item it : v.items) {
+            if (it.timer() || !it.phoneRings() || it.pre <= 0) continue;
+            long at = nextRegular(it, v.offset, localNow);
+            if (at <= 0) continue;
+            long t = at - it.pre * 60000L;
+            if (t <= server || noticed(c, it.id, at)) continue;
+            if (best == null || t < bestT) { best = new Fire(it, at); bestT = t; }
+        }
+        return best;
+    }
+
+    private static PendingIntent upcomingIntent(Context c, String id, long at) {
+        Intent i = new Intent(c, AlarmReceiver.class).setAction(AlarmReceiver.UPCOMING).putExtra("id", id).putExtra("at", at);
+        return PendingIntent.getBroadcast(c, RC_UPCOMING, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /** AlarmManager woke us for the notice of (id, at) (a wake of `setAndAllowWhileIdle` may be minutes late: it still shows while the ring is ahead) */
+    static void showUpcoming(Context c, String id, long at) {
+        final Context app = c.getApplicationContext();
+        try {
+            if (!moduleOn(app) || id == null) return;
+            View v = cached(app);
+            Fire f = v == null ? null : match(v, id, at);
+            if (f == null || f.item.timer() || !f.item.phoneRings() || f.item.pre <= 0 || f.item.skip == f.at) return;
+            long server = System.currentTimeMillis() + v.offset;
+            long t = f.at - f.item.pre * 60000L;
+            if (server < t - NOTICE_EARLY_MS || server >= f.at - 30000L) return;   // not yet, or the ring is here
+            if (!rememberNoticed(app, f.item.id, f.at)) return;
+            postUpcoming(app, f, server);
+        } finally {
+            schedule(app);   // the next notice, and this one's wake is spent
+        }
+    }
+
+    /** the notice: the time and label, how long to go, 이번만 건너뛰기 (when no ring is skipped already) and 열기; it goes by itself when the ring is due */
+    private static void postUpcoming(Context app, Fire f, long server) {
+        try {
+            NotificationManager nm = app.getSystemService(NotificationManager.class);
+            NotificationChannel ch = new NotificationChannel(CHANNEL_UPCOMING, Tx.t("AL_CH_UPCOMING"), NotificationManager.IMPORTANCE_LOW);
+            ch.setShowBadge(false);
+            nm.createNotificationChannel(ch);
+            long minutes = Math.max(1, (f.at - server + 59999L) / 60000L);
+            Notification.Builder b = new Notification.Builder(app, CHANNEL_UPCOMING)
+                    .setSmallIcon(R.drawable.ic_tailmon)
+                    .setContentTitle(Tx.t("AL_UPCOMING"))
+                    .setContentText(Tx.t("AL_UPCOMING_TEXT", describe(f.item, f.at), (int) minutes))
+                    .setCategory(Notification.CATEGORY_REMINDER)
+                    .setVisibility(Notification.VISIBILITY_PUBLIC)
+                    .setWhen(f.at - offsetOf(app))
+                    .setShowWhen(true)
+                    .setAutoCancel(true)
+                    .setTimeoutAfter(Math.max(1000L, f.at - server))
+                    .setContentIntent(PendingIntent.getActivity(app, RC_OPEN, new Intent(app, ClockActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+            if (f.item.skip == 0) {
+                Intent skip = new Intent(app, AlarmReceiver.class).setAction(AlarmReceiver.SKIP).putExtra("id", f.item.id).putExtra("at", f.at);
+                b.addAction(action(app, Tx.t("AL_SKIP"), PendingIntent.getBroadcast(app, RC_SKIP, skip, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)));
+            }
+            b.addAction(action(app, Tx.t("AL_OPEN"), PendingIntent.getActivity(app, RC_OPEN + 1, new Intent(app, ClockActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)));
+            nm.notify(NOTE_UPCOMING, b.build());
+            Account.cache(app).edit().putString("alarmsNoticeShown", f.item.id + "@" + f.at).apply();
+        } catch (RuntimeException ignored) { /* notifications are off */ }
+    }
+
+    /** the argument of the call that skips the next ring: `skipAt` names the time the user saw, the server refuses it when the alarm moved on */
+    static JSONObject skipArg(String id, long at) throws org.json.JSONException {
+        return new JSONObject().put("req", Notes.newRequest()).put("id", id).put("tz", java.util.TimeZone.getDefault().getID())
+                .put("patch", new JSONObject().put("skipNext", 1).put("skipAt", at));
+    }
+
+    /** 이번만 건너뛰기 on the notice (a receiver's worker thread): one `alarmSet`, which also turns a one-time alarm off. The notice answers in words. */
+    static void skipNotice(Context c, String id, long at) {
+        final Context app = c.getApplicationContext();
+        String say;
+        try {
+            if (id == null || id.isEmpty()) return;
+            JSONObject v = call(app, "alarmSet", skipArg(id, at), 8000);
+            store(app, v);
+            Item it = cached(app) == null ? null : cached(app).find(id);
+            if (v.has("stored") && !v.optBoolean("stored")) say = Tx.t("AL_SKIP_STALE");
+            else say = Tx.t("AL_SKIPPED", it == null ? "" : describe(it, at));
+            app.getSystemService(NotificationManager.class).cancel(NOTE_UPCOMING);
+            Account.cache(app).edit().putString("alarmsNoticeShown", "").apply();
+        } catch (Exception e) {
+            say = Tx.t("AL_SKIP_FAILED");   // the notice stays, its button can be tried again
+        }
+        try {
+            NotificationManager nm = app.getSystemService(NotificationManager.class);
+            nm.createNotificationChannel(new NotificationChannel(CHANNEL_UPCOMING, Tx.t("AL_CH_UPCOMING"), NotificationManager.IMPORTANCE_LOW));
+            nm.notify(NOTE_SKIPPED, new Notification.Builder(app, CHANNEL_UPCOMING).setSmallIcon(R.drawable.ic_tailmon)
+                    .setContentTitle(say).setAutoCancel(true).setTimeoutAfter(8000L).build());
+        } catch (RuntimeException ignored) { /* notifications are off */ }
+        schedule(app);
+    }
+
+    /** the notice on the screen belongs to a fire that is gone (turned off, edited, deleted, skipped elsewhere) or past: take it down */
+    private static void dropStaleNotice(Context app, View v) {
+        SharedPreferences p = Account.cache(app);
+        String key = p.getString("alarmsNoticeShown", "");
+        int sep = key.lastIndexOf('@');
+        if (sep <= 0) return;
+        long at;
+        try { at = Long.parseLong(key.substring(sep + 1)); } catch (NumberFormatException e) { return; }
+        Fire f = match(v, key.substring(0, sep), at);
+        if (f == null || !f.item.phoneRings() || f.item.pre <= 0 || System.currentTimeMillis() + v.offset >= at) {
+            app.getSystemService(NotificationManager.class).cancel(NOTE_UPCOMING);
+            p.edit().putString("alarmsNoticeShown", "").apply();
+        }
+    }
+
+    /** a ring starts: its notice is done */
+    static void noticeDone(Context app) {
+        app.getSystemService(NotificationManager.class).cancel(NOTE_UPCOMING);
+        Account.cache(app).edit().putString("alarmsNoticeShown", "").apply();
+    }
+
     /* ------------------------------------------------------------ AlarmManager */
 
     private static PendingIntent fireIntent(Context c, String id, long at) {
@@ -413,6 +572,8 @@ final class Alarms {
         if (!moduleOn(app)) {
             am.cancel(fireIntent(app, "", 0));
             am.cancel(refreshIntent(app));
+            am.cancel(upcomingIntent(app, "", 0));
+            noticeDone(app);
             return;
         }
         long localNow = System.currentTimeMillis();
@@ -452,6 +613,19 @@ final class Alarms {
                 }
             }
         }
+        // the notice of the next alarm, `pre` minutes before it: an inexact wake (a notice may come a little late, never in Doze's way)
+        Fire notice = v == null ? null : upcoming(app, v, localNow);
+        if (notice == null) {
+            am.cancel(upcomingIntent(app, "", 0));
+        } else {
+            try {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, Math.max(localNow + 1000, notice.at - notice.item.pre * 60000L - v.offset),
+                        upcomingIntent(app, notice.item.id, notice.at));
+            } catch (RuntimeException e) {
+                android.util.Log.w("Aimon", "alarm notice not set: " + e.getMessage());
+            }
+        }
+        if (v != null) dropStaleNotice(app, v);
         // the next read of the view: an hour on, nearer when a ring is close (just before it) or an answer waits to be sent
         long read = localNow + REFRESH_MS;
         if (next != 0) read = Math.min(read, Math.max(localNow + 60000L, next - 90000L));

@@ -169,6 +169,66 @@ public class AlarmTest {
         assertTrue(m.done());
     }
 
+    private JSONObject plain(String id, int pre, long... fires) throws Exception {
+        JSONArray f = new JSONArray();
+        for (long x : fires) f.put(x);
+        return new JSONObject().put("id", id).put("kind", "alarm").put("label", "up").put("on", 1).put("t", "07:00").put("days", 0).put("dev", "auto")
+                .put("rise", 0).put("snz", 5).put("autos", 0).put("pre", pre).put("fires", f);
+    }
+
+    private void storeView(int seq, JSONObject... items) throws Exception {
+        JSONArray a = new JSONArray();
+        for (JSONObject o : items) a.put(o);
+        assertTrue(Alarms.store(ctx, new JSONObject().put("now", System.currentTimeMillis()).put("seq", seq).put("items", a)));
+    }
+
+    /* the upcoming notice: planned for the alarm whose notice time (pre minutes before the ring) comes first and is still ahead; never for
+       a timer, a PC-only alarm, an alarm with pre 0, or a 다시 알림 time; shown once per fire, also when the wake comes late */
+    @Test public void theUpcomingNoticeIsPlannedForTheNextAlarmAndShownOnce() throws Exception {
+        long now = System.currentTimeMillis(), min = 60000L;
+        JSONObject timer = plain("atimer001", 30, now + 40 * min).put("kind", "timer");
+        JSONObject pc = plain("apc000001", 30, now + 35 * min).put("dev", "pc");
+        JSONObject off = plain("aoff00001", 0, now + 36 * min);
+        JSONObject begun = plain("abegun001", 30, now + 10 * min);   // its notice time is already past: no notice for it
+        JSONObject snoozed = plain("asnooze01", 30, now + 38 * min, now + 90 * min).put("snooze", now + 38 * min);
+        JSONObject far = plain("afar00001", 15, now + 120 * min);
+        storeView(10, timer, pc, off, begun, snoozed, far);
+        Alarms.View v = Alarms.cached(ctx);
+        Alarms.Fire next = Alarms.upcoming(ctx, v, now);
+        assertNotNull(next);
+        assertEquals("the snooze time is passed over: the next regular ring is the notice's", "asnooze01", next.item.id);
+        assertEquals(now + 90 * min, next.at);
+        Alarms.schedule(ctx);   // sets the wake for it (inexact)
+
+        storeView(11, plain("aone00001", 30, now + 20 * min));   // its notice time was 10 minutes ago: the wake that comes late still shows it
+        assertNull("none is planned: the time is behind", Alarms.upcoming(ctx, Alarms.cached(ctx), now));
+        Alarms.showUpcoming(ctx, "aone00001", now + 20 * min);
+        JSONArray noticed = new JSONArray(Account.cache(ctx).getString("alarmsNoticed", "[]"));
+        assertEquals("shown once", 1, noticed.length());
+        Alarms.showUpcoming(ctx, "aone00001", now + 20 * min);
+        assertEquals("not again", 1, new JSONArray(Account.cache(ctx).getString("alarmsNoticed", "[]")).length());
+        android.app.NotificationManager nm = ctx.getSystemService(android.app.NotificationManager.class);
+        if (nm.areNotificationsEnabled()) {
+            boolean there = false;
+            for (android.service.notification.StatusBarNotification n : nm.getActiveNotifications()) if (n.getId() == 7450) there = true;
+            assertTrue("the notice is on the screen", there);
+        }
+
+        storeView(12, plain("anotyet01", 30, now + 90 * min));   // before its time a wake shows nothing
+        Alarms.showUpcoming(ctx, "anotyet01", now + 90 * min);
+        assertEquals(1, new JSONArray(Account.cache(ctx).getString("alarmsNoticed", "[]")).length());
+    }
+
+    /* 이번만 건너뛰기 names the time the user saw: the server skips only that one */
+    @Test public void theSkipNamesTheTimeItWasShown() throws Exception {
+        JSONObject arg = Alarms.skipArg("a1234abcd", 1234567890123L);
+        assertEquals("a1234abcd", arg.getString("id"));
+        assertEquals(1, arg.getJSONObject("patch").getInt("skipNext"));
+        assertEquals(1234567890123L, arg.getJSONObject("patch").getLong("skipAt"));
+        assertFalse(arg.getString("req").isEmpty());
+        assertFalse(arg.getString("tz").isEmpty());
+    }
+
     @Test public void anAlarmRingsAndStopIsKept() throws Exception {
         long fire = System.currentTimeMillis() + 15000;
         JSONObject item = new JSONObject().put("id", "atest0001").put("kind", "alarm").put("label", "test").put("on", 1).put("t", "00:00")
