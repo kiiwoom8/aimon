@@ -170,7 +170,7 @@ public class AlarmRing extends Service {
             } catch (RuntimeException ignored) { /* the notification's full-screen intent shows it */ }
         }
         changed();
-        return START_NOT_STICKY;
+        return START_REDELIVER_INTENT;   // killed while ringing: Android starts it again with this fire (it rings from the start, or ends if the view no longer has it)
     }
 
     private void startForegroundNow(Notification n) {
