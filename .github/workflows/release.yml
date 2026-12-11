@@ -72,7 +72,7 @@ jobs:
       # The logic of aimon_notes.c that needs no Windows call: the typed note time, Korea days, 바로가기 추천 (tools/notes_core_test.c).
       - name: Notes logic test
         run: |
-          gcc -Wall -Wextra -Werror -O1 -std=gnu11 -I. -o notes_core_test tools/notes_core_test.c
+          gcc -Wall -Wextra -Werror -O1 -std=gnu11 -I. -o notes_core_test tools/notes_core_test.c -lm
           ./notes_core_test
 
       # Whether an owned window above the foreground counts as an open menu (popupkind.h, input.c popup_open):
