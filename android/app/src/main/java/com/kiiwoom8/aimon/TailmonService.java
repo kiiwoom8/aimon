@@ -942,6 +942,7 @@ public class TailmonService extends Service {
                 boolean aimonsChanged = !boot && docs != null && docs.optJSONObject("aimons") != null;
                 JSONObject notes = docs == null ? null : docs.optJSONObject("notes");   // 메모: a change on another device or the web page
                 boolean alarmsChanged = docs != null && docs.optJSONObject("alarms") != null;   // 알람: read again (Alarms.refresh)
+                boolean calChanged = docs != null && docs.optJSONObject("cal") != null;   // 달력: the open tab reads again (Cal.moved)
                 boolean parcelsChanged = docs != null && docs.optJSONObject("parcels") != null;   // also at the first answer: what came while this phone was off
                 main.post(() -> {
                     if (destroyed || gen != pollGen || !id.device.equals(Account.device(this))) return;
@@ -958,6 +959,7 @@ public class TailmonService extends Service {
                     if (presence != null) { problem = ""; apply(presence, sent); }
                     if (cmd != null && cmd.optJSONObject("value") != null) command(cmd.optJSONObject("value").optInt("item"));
                     if (aimonsChanged) refreshForm();   // a purchase, a switch, a hatch or an admin form
+                    if (calChanged) Cal.moved();
                     if (parcelsChanged) parcelInbox();   // a file may be waiting for this phone
                     if (notes != null && notes.optJSONObject("value") != null) {
                         ntItems = Notes.items(notes.optJSONObject("value").optJSONArray("items"));

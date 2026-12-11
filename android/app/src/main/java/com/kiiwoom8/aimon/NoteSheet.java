@@ -79,6 +79,8 @@ final class NoteSheet extends FrameLayout {
         boolean canListen();
         /** 500 ms after the last keystroke: the draft and an edit in progress can be written down now */
         default void typing() {}
+        /** 달력 tab: Google's consent page opens in the browser (the activity stays while it is in front) */
+        default void browse(String url) {}
     }
 
     private static final int OPEN_MS = 240, CLOSE_MS = 170, UNDO_MS = 5000, FLASH_MS = 1400,
@@ -101,7 +103,14 @@ final class NoteSheet extends FrameLayout {
     private final LinearLayout editBar;
     private final LinearLayout chips;
     private final HorizontalScrollView chipScroll;
-    private final TextView tabTodo, tabMemo, toOther;
+    private final TextView tabTodo, tabMemo, tabCal, toOther;
+    private final boolean calOn;       // the account's `note_cal` module switch (the 달력 tab shows only while it is on)
+    private final LinearLayout composer;
+    private final View composerRule;
+    private final TextView undoMsg;
+    private MaxScroll calScroll;       // made the first time the 달력 tab is shown (its fields are not in the other tabs)
+    private CalView calView;
+    private Runnable calUndo;          // the undo bar belongs to a 달력 deletion
     private final TextView line;       // a problem, or the characters used near the limit
     private final EditText field;
     private final SendButton send;
@@ -119,7 +128,7 @@ final class NoteSheet extends FrameLayout {
     private Set<String> before;        // the ids before a new note went out, to find it in the answer
     private String flashId = "";
     private boolean spoke;             // the text has dictated words: the mic stays beside send until the field is emptied
-    private int tab;                   // 0 = 할 일, 1 = 메모장 (kept in the account's cache)
+    private int tab;                   // 0 = 할 일, 1 = 메모장, 2 = 달력 (kept in the account's cache)
     // a drag in progress (long press on an open note): the row follows the finger, the others make room
     private List<View> openViews = new ArrayList<>();
     private List<Notes.Item> openItems = new ArrayList<>();
@@ -180,20 +189,25 @@ final class NoteSheet extends FrameLayout {
         close.setOnClickListener(v -> close());
         titleRow.addView(close);
         head.addView(titleRow);
-        tab = Account.cache(c).getInt(TAB_KEY, 0) == 1 ? 1 : 0;
+        calOn = Account.modules(c).optInt("note_cal", 1) != 0;
+        int savedTab = Account.cache(c).getInt(TAB_KEY, 0);
+        tab = savedTab == 1 ? 1 : savedTab == 2 && calOn ? 2 : 0;
         LinearLayout tabs = new LinearLayout(c);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         tabs.setBackground(round(t.surface2, 18));
         tabs.setPadding(px(3), px(3), px(3), px(3));
         tabTodo = text(Tx.t("NT_TAB_TODO"), 14, t.ink2, false);
         tabMemo = text(Tx.t("NT_TAB_MEMO"), 14, t.ink2, false);
-        for (TextView tv : new TextView[]{tabTodo, tabMemo}) {
+        tabCal = text(Tx.t("NT_TAB_CAL"), 14, t.ink2, false);
+        for (TextView tv : new TextView[]{tabTodo, tabMemo, tabCal}) {
             tv.setGravity(Gravity.CENTER);
             tv.setPadding(px(8), px(8), px(8), px(8));
             tabs.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         }
+        tabCal.setVisibility(calOn ? VISIBLE : GONE);
         tabTodo.setOnClickListener(v -> showTab(0));
         tabMemo.setOnClickListener(v -> showTab(1));
+        tabCal.setOnClickListener(v -> showTab(2));
         LinearLayout.LayoutParams tbl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         tbl.setMargins(px(20), px(4), px(20), px(6));
         head.addView(tabs, tbl);
@@ -216,8 +230,8 @@ final class NoteSheet extends FrameLayout {
         undoBar.setGravity(Gravity.CENTER_VERTICAL);
         undoBar.setPadding(px(16), px(4), px(4), px(4));
         undoBar.setBackground(round(t.ink, 12));
-        undoBar.addView(text(Tx.t("NT_DELETED"), 14, t.surface, false),
-                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        undoMsg = text(Tx.t("NT_DELETED"), 14, t.surface, false);
+        undoBar.addView(undoMsg, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         TextView undo = text(Tx.t("NT_UNDO"), 14, t.surface, true);
         undo.setPadding(px(14), px(10), px(14), px(10));
         undo.setBackground(ripple(0, 10));
@@ -228,12 +242,12 @@ final class NoteSheet extends FrameLayout {
         ul.setMargins(px(12), 0, px(12), px(8));
         sheet.addView(undoBar, ul);
 
-        View rule = new View(c);
-        rule.setBackgroundColor(t.line);
-        sheet.addView(rule, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, px(1))));
+        composerRule = new View(c);
+        composerRule.setBackgroundColor(t.line);
+        sheet.addView(composerRule, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, px(1))));
 
         // the composer
-        LinearLayout composer = new LinearLayout(c);
+        composer = new LinearLayout(c);
         composer.setOrientation(LinearLayout.VERTICAL);
         composer.setPadding(px(12), px(8), px(12), px(12));
         editBar = new LinearLayout(c);
@@ -382,7 +396,8 @@ final class NoteSheet extends FrameLayout {
        (drag to close) and the tabs stay. The keyboard is up when the sheet's window is much shorter than the screen. */
     private void applyTitle() {
         int room = getHeight(), screen = getResources().getDisplayMetrics().heightPixels;
-        titleRow.setVisibility(field.hasFocus() && room > 0 && room < screen * 0.8f ? GONE : VISIBLE);
+        boolean typing = field.hasFocus() || (tab == 2 && calView != null && calView.hasCaret());
+        titleRow.setVisibility(typing && room > 0 && room < screen * 0.8f ? GONE : VISIBLE);
     }
 
     /* The button slot beside the field (46 dp): the mic while there is nothing to send (only on a phone with a recognizer),
@@ -397,19 +412,59 @@ final class NoteSheet extends FrameLayout {
 
     /* the tab's look and what depends on it: a memo has no reminder chips, a longer and taller text field, a counter from 900 */
     private void applyTab() {
-        for (int i = 0; i < 2; i++) {
-            TextView tv = i == 0 ? tabTodo : tabMemo;
+        for (int i = 0; i < 3; i++) {
+            TextView tv = i == 0 ? tabTodo : i == 1 ? tabMemo : tabCal;
             boolean on = i == tab;
             tv.setTextColor(on ? t.accInk : t.ink2);
             tv.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             tv.setBackground(on ? round(t.acc, 15) : null);
         }
         toOther.setText(tab == 0 ? Tx.t("NT_TO_MEMO") : Tx.t("NT_TO_TODO"));
+        applyPane();
         applySlot();
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit())});
         applyFieldSize();
         applyInputMode();
         refreshLine();
+    }
+
+    /* the 달력 tab has its own scroll view and no composer (its one-line add is part of it); it is made when first shown */
+    private void applyPane() {
+        boolean cal = tab == 2;
+        if (cal) ensureCal();
+        scroll.setVisibility(cal ? GONE : VISIBLE);
+        composer.setVisibility(cal ? GONE : VISIBLE);
+        composerRule.setVisibility(cal ? GONE : VISIBLE);
+        if (calScroll != null) calScroll.setVisibility(cal ? VISIBLE : GONE);
+        if (calView != null) { if (cal) calView.show(); else calView.hide(); }
+    }
+
+    private void ensureCal() {
+        if (calScroll != null) return;
+        Context c = getContext();
+        calScroll = new MaxScroll(c);
+        calScroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        calScroll.setVerticalScrollbarThumbDrawable(round(fade(t.ink3, 0.6f), 1.5f));
+        calView = new CalView(c, new CalView.Host() {
+            @Override public List<Notes.Item> notes() {
+                List<Notes.Item> out = new ArrayList<>();
+                if (items != null) for (Notes.Item it : items) if (deleting == null || !deleting.id.equals(it.id)) out.add(it);
+                return out;
+            }
+            @Override public void tick(Notes.Item it) { toggle(it); }
+            @Override public void undo(String text, Runnable run) {
+                flushDelete();
+                calUndo = run;
+                undoMsg.setText(text);
+                undoBar.setVisibility(VISIBLE);
+            }
+            @Override public void hideUndo() { if (calUndo != null) { calUndo = null; undoBar.setVisibility(GONE); undoMsg.setText(Tx.t("NT_DELETED")); } }
+            @Override public void typing() { applyTitle(); listener.typing(); }
+            @Override public void browse(String url) { listener.browse(url); }
+        });
+        calScroll.addView(calView, new ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+        sheet.addView(calScroll, sheet.indexOfChild(scroll) + 1,
+                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
     }
 
     /* 할 일: the keyboard's action key is Send and adds it, as Enter does on the PC (미나미's audit: the multi-line keyboard had
@@ -472,11 +527,12 @@ final class NoteSheet extends FrameLayout {
         }
     }
 
-    /** the tab of 할 일 (0) or 메모장 (1); the last one is kept */
+    /** the tab of 할 일 (0), 메모장 (1) or 달력 (2, while the module is on); the last one is kept */
     void showTab(int k) {
-        k = k == 1 ? 1 : 0;
+        k = k == 1 ? 1 : k == 2 && calOn ? 2 : 0;
         if (k == tab || closing) return;
         if (editing != null) stopEditing();
+        hideKeyboard();
         tab = k;
         Account.cache(getContext()).edit().putInt(TAB_KEY, tab).apply();
         applyTab();
@@ -534,7 +590,7 @@ final class NoteSheet extends FrameLayout {
 
     /** the list the composer writes for: 0 = 할 일, 1 = 메모장 */
     int kindNow() {
-        return tab;
+        return Math.min(tab, 1);
     }
 
     void setDraft(String s) {
@@ -594,6 +650,7 @@ final class NoteSheet extends FrameLayout {
 
     /** Back: leaves the edit first, then closes */
     void back() {
+        if (tab == 2 && calView != null && calView.back()) return;
         if (editing != null) stopEditing();
         else close();
     }
@@ -628,6 +685,7 @@ final class NoteSheet extends FrameLayout {
 
     /** the deletion waiting for its undo time goes now (the sheet closes, the activity stops, another note is deleted) */
     void flushDelete() {
+        if (calView != null) calView.flush();
         removeCallbacks(undoEnd);
         if (deleting == null) return;
         Notes.Item it = deleting;
@@ -639,7 +697,7 @@ final class NoteSheet extends FrameLayout {
     /* ------------------------------------------------------------ the user's actions */
 
     private void submit() {
-        if (busy) return;
+        if (busy || tab == 2) return;
         String text = field.getText().toString().trim();
         if (text.isEmpty()) { showKeyboard(); return; }
         long due;
@@ -725,6 +783,7 @@ final class NoteSheet extends FrameLayout {
     private final Runnable typingTick = new Runnable() { @Override public void run() { listener.typing(); } };
 
     private void undo() {
+        if (calUndo != null) { Runnable r = calUndo; calUndo = null; undoBar.setVisibility(GONE); undoMsg.setText(Tx.t("NT_DELETED")); r.run(); return; }
         removeCallbacks(undoEnd);
         if (deleting == null) return;
         flashId = deleting.id;
@@ -737,6 +796,11 @@ final class NoteSheet extends FrameLayout {
 
     private void render() {
         cancelDrag();
+        if (tab == 2) {   // the 달력 tab draws itself; the to-dos with a time show on their days
+            count.setText("");
+            if (calView != null) calView.notesChanged();
+            return;
+        }
         rows.removeAllViews();
         openViews = new ArrayList<>();
         openItems = new ArrayList<>();
@@ -1154,12 +1218,13 @@ final class NoteSheet extends FrameLayout {
             int others = getPaddingTop() + getPaddingBottom();
             for (int i = 0; i < getChildCount(); i++) {
                 View ch = getChildAt(i);
-                if (ch == scroll || ch.getVisibility() == GONE) continue;
+                if (ch == scroll || ch == calScroll || ch.getVisibility() == GONE) continue;
                 measureChildWithMargins(ch, ws, 0, MeasureSpec.makeMeasureSpec(avail, MeasureSpec.AT_MOST), 0);
                 MarginLayoutParams lp = (MarginLayoutParams) ch.getLayoutParams();
                 others += ch.getMeasuredHeight() + lp.topMargin + lp.bottomMargin;
             }
             scroll.max = Math.max(px(64), avail - others);
+            if (calScroll != null) calScroll.max = scroll.max;
             super.onMeasure(ws, hs);
         }
     }
