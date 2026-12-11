@@ -197,7 +197,7 @@ function calFires_(doc, now) {
   var tz = calTz_(doc), today = calToday_(now, tz), out = [];
   doc.items.forEach(function (it) {
     if (it.rem < 0) return;
-    calStarts_(it, today - 1, today + 3).forEach(function (n) {
+    calStarts_(it, today - 1, today + 3 + Math.ceil(it.rem / 1440)).forEach(function (n) {   // a reminder days ahead (up to a week) is due long before its start is 3 days away
       var start = calMs_(calKey_(n), it.t, tz), at = start - it.rem * 60000;
       if (start > now && at < now + 3 * 86400000) out.push({ id: it.id, day: calKey_(n), t: it.t, at: at, start: start, rem: it.rem, title: it.title });
     });

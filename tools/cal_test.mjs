@@ -223,6 +223,16 @@ dev(kim.pc, 'calDel', req(), dd);
   ok(fr && fr.rem === 30 && fr.at === fr.start - 30 * 60000, 'a reminder fire: start minus 30 minutes');
   dev(kim.pc, 'calSet', req(), f, { rem: -1 }); ok(!list(kim.pc).fires.some(x => x.id === f), 'no reminder, no fire');
   dev(kim.pc, 'calDel', req(), f);
+  // a reminder of days: the start is 6 days away, the reminder (5 days before) is due in a day, so it is listed now; one due in 5 days is not
+  const far = dev(kim.pc, 'calAdd', req(), { title: '멀리', day: dayKey(6), t: '23:59', rem: 7200 }).id;
+  const wk = dev(kim.pc, 'calAdd', req(), { title: '주간', day: dayKey(9), t: '23:59', rem: 10080 }).id;
+  const nf = dev(kim.pc, 'calAdd', req(), { title: '아직', day: dayKey(9), t: '23:59', rem: 1440 }).id;
+  v = list(kim.pc);
+  const ff = v.fires.find(x => x.id === far), fw = v.fires.find(x => x.id === wk);
+  ok(ff && ff.at === ff.start - 7200 * 60000, 'a reminder 5 days before a start 6 days away is a fire');
+  ok(fw && fw.at === fw.start - 10080 * 60000, 'a week-long reminder is found too');
+  ok(!v.fires.some(x => x.id === nf), 'a reminder due after 3 days is not listed yet');
+  [far, wk, nf].forEach(i => dev(kim.pc, 'calDel', req(), i));
 }
 
 /* ======================================================================== one line */
