@@ -1684,14 +1684,18 @@ var MODULE_DEFAULTS_ = { vim: 1, lock: 1, record: 1, record_hotkey: 'Ctrl+Alt+R'
      alarm_wake (PC): an alarm wakes the PC from sleep */
   note: 1, shortcuts: 1, alarm: 1, alarm_wake: 0, alarm_slide: 1,
   /* the 달력 tab of 메모 (server/Cal.js; default on): off hides only the tab, `cal` is never changed by the switch */
-  note_cal: 1 };
+  note_cal: 1,
+  /* 캡처, the snipping tool of the 화면 녹화 module (the `record` switch covers it): snip_hotkey (PC), snip_mode = the mode the tool opens in
+     (rect | free | window | screen; the phone has no window and opens it as screen), snip_save = also save a file (the clipboard always) */
+  snip_hotkey: 'Ctrl+Alt+S', snip_mode: 'rect', snip_save: 1 };
 var RECORD_MODES_ = { ask: 1, screen: 1, window: 1, aimon: 1 };
+var SNIP_MODES_ = { rect: 1, free: 1, window: 1, screen: 1 };
 
 /* a clean value for module key k, or an invalid_argument error */
 function moduleValue_(k, v) {
   if (k === 'vim' || k === 'lock' || k === 'record' || k === 'record_audio' || k === 'record_cursor' || k === 'calendar' ||
       k === 'weather' || k === 'weather_line' || k === 'clip' || k === 'clip_link' || k === 'notif' || k === 'find' ||
-      k === 'battery' || k === 'snap' || k === 'shortcut_tips' || k === 'note' || k === 'shortcuts' || k === 'alarm' || k === 'alarm_wake' || k === 'alarm_slide' || k === 'note_cal') {
+      k === 'battery' || k === 'snap' || k === 'shortcut_tips' || k === 'note' || k === 'shortcuts' || k === 'alarm' || k === 'alarm_wake' || k === 'alarm_slide' || k === 'note_cal' || k === 'snip_save') {
     if (v === true || v === 1 || v === '1') return 1;
     if (v === false || v === 0 || v === '0') return 0;
   } else if (k === 'record_fps') {
@@ -1706,7 +1710,9 @@ function moduleValue_(k, v) {
     if (city.length <= 40 && !/[\u0000-\u001f\u007f<>]/.test(city)) return city;
   } else if (k === 'record_mode') {
     if (RECORD_MODES_[String(v)]) return String(v);
-  } else if (k === 'record_hotkey' || k === 'clip_hotkey' || k === 'snap_hotkey') {
+  } else if (k === 'snip_mode') {
+    if (SNIP_MODES_[String(v)] === 1) return String(v);
+  } else if (k === 'record_hotkey' || k === 'clip_hotkey' || k === 'snap_hotkey' || k === 'snip_hotkey') {
     var t = String(v || '').trim();
     if (t === 'none') return t;
     /* Ctrl, Alt or Win must be in it: a bare key or Shift + key would take that letter away from typing */
@@ -1725,7 +1731,7 @@ function modulesKeep_(cur, val) {
   var old = (cur && cur.value && typeof cur.value === 'object') ? cur.value : {};
   if (!val || typeof val !== 'object' || Array.isArray(val)) return val;
   ['calendar', 'calendar_lead', 'weather', 'weather_line', 'clip', 'clip_hotkey', 'clip_link', 'notif', 'find', 'battery', 'snap',
-    'snap_hotkey', 'shortcut_tips', 'note', 'shortcuts', 'alarm', 'alarm_wake', 'alarm_slide', 'note_cal'].forEach(function (k) {
+    'snap_hotkey', 'shortcut_tips', 'note', 'shortcuts', 'alarm', 'alarm_wake', 'alarm_slide', 'note_cal', 'snip_hotkey', 'snip_mode', 'snip_save'].forEach(function (k) {
     if (val[k] === undefined && old[k] !== undefined) val[k] = old[k];
   });
   if (old.weather_city !== undefined) val.weather_city = old.weather_city; else delete val.weather_city;

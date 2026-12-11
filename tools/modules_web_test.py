@@ -474,6 +474,48 @@ def looks(browser):
         ctx.close()
 
 
+def snip(browser):
+    # 캡처, the snipping tool of 화면 녹화: its rows sit in the record card, off with the record module
+    ctx, pg = open_page(browser)
+    opts = "Array.from(document.querySelectorAll('[data-mod=snip_mode] option')).map(function (o) { return o.value + ':' + o.textContent; })"
+    check(not vis(pg, '[data-mod=snip_mode]'), 'record off: no 캡처 rows')
+    pg.evaluate("last.modules.record = 1; Object.assign(last.modules, {snip_hotkey: 'Ctrl+Alt+S', snip_mode: 'rect', snip_save: 1, record_mode: 'ask', record_fps: 30, record_audio: 1, record_cursor: 1}); renderModules(last.modules)")
+    got = pg.evaluate(opts)
+    check(got == ['rect:사각형', 'free:자유형', 'window:창', 'screen:전체 화면'], 'the PC offers four modes: %s' % got)
+    check(pg.evaluate("document.querySelector('[data-mod=snip_mode]').value") == 'rect', 'rect is selected')
+    check(pg.evaluate("document.querySelector('.keybtn[data-key=snip_hotkey]').textContent") == 'Ctrl+Alt+S', 'the hotkey shows')
+    check(pg.evaluate("document.querySelector('[data-mod=snip_save]').checked"), 'the file is saved by default')
+    pg.select_option('[data-mod=snip_mode]', 'free')
+    c = calls(pg, 'setModules')
+    check(c and c[-1]['args'][0] == {'snip_mode': 'free'}, 'picking a mode sends that key only: %s' % (c[-1]['args'] if c else None))
+    pg.evaluate("document.querySelector('[data-mod=snip_save]').click()")
+    c = calls(pg, 'setModules')
+    check(c[-1]['args'][0] == {'snip_save': 0}, 'the file switch sends snip_save 0: %s' % c[-1]['args'])
+    pg.evaluate("document.querySelector('.keybtn[data-key=snip_hotkey]').click()")
+    pg.keyboard.press('Control+Alt+KeyD')
+    c = calls(pg, 'setModules')
+    check(c[-1]['args'][0] == {'snip_hotkey': 'Ctrl+Alt+D'}, 'a new hotkey is sent: %s' % c[-1]['args'])
+    # a document of an older PC has none of the keys: the defaults show
+    pg.evaluate("['snip_hotkey', 'snip_mode', 'snip_save'].forEach(function (k) { delete last.modules[k]; }); renderModules(last.modules)")
+    check(pg.evaluate("document.querySelector('[data-mod=snip_mode]').value") == 'rect' and pg.evaluate("document.querySelector('[data-mod=snip_save]').checked"), 'missing keys show the defaults')
+    # the phone: no hotkey, no 창
+    pg.evaluate("PHONE = true; last.modules.snip_mode = 'screen'; renderModules(last.modules)")
+    got = pg.evaluate(opts)
+    check(got == ['rect:사각형', 'free:자유형', 'screen:전체 화면'], 'the phone offers three modes: %s' % got)
+    check(not vis(pg, '.keybtn[data-key=snip_hotkey]'), 'the phone has no hotkey button')
+    pg.evaluate("last.modules.snip_mode = 'window'; renderModules(last.modules)")
+    check(pg.evaluate("document.querySelector('[data-mod=snip_mode]').value") == 'window', 'a stored window stays what it is (the phone opens it as the whole screen)')
+    ctx.close()
+    # English and Japanese
+    for lang, words in (('en-US', ['Snip mode', 'Rectangle', 'Freeform', 'Entire screen']), ('ja-JP', ['キャプチャの方法', '四角形', 'フリーフォーム', '画面全体'])):
+        ctx, pg = open_page(browser, lang=lang)
+        pg.evaluate("last.modules.record = 1; Object.assign(last.modules, {record_mode: 'ask', record_fps: 30}); renderModules(last.modules)")
+        txt = pg.evaluate("document.querySelector('[data-mod-row=record]').innerText")
+        aria = pg.evaluate("Array.from(document.querySelectorAll('[data-mod-row=record] [aria-label]')).map(function (e) { return e.getAttribute('aria-label'); }).join('|')")
+        check(all(w in txt + aria for w in words), '%s: the 캡처 words read in the page language: %s' % (lang, words))
+        ctx.close()
+
+
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -487,7 +529,7 @@ def main():
     URL = 'http://127.0.0.1:%d/index.html' % srv.server_address[1]
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        for f in (modules, links, alarms, clocks, real, icons, looks):
+        for f in (modules, links, alarms, clocks, real, icons, looks, snip):
             f(browser)
         browser.close()
     srv.shutdown()

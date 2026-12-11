@@ -5782,6 +5782,13 @@ Owner's order: an app or a PC program as a shortcut with its icon, each kind vis
 - **One card with 일정 알림**: both register (start minute, trimmed case-folded title) when they show (`calrem_card_mark`) and skip an event already registered (`calrem_card_seen`, in `tailmon_presence.c` `agenda_ui`). The same event is one card whichever comes first.
 - **Checked**: `mingw32-make calrem-test` (`tools/calrem_test.c`, made clock and server answer; 50 checks: parse, timing, once, restart, the two-way dedupe, modules off, 열기), `alarm-test` 122, `notes-preview` links, `Aimon.exe` builds with `-Werror`. Not run on a PC with a real server and a real event.
 
+### 2026-12-11: 캡처, the snipping tool of 화면 녹화: its three module keys and the web page's rows (`Code.js`, `web.html`)
+
+The owner asked for a snipping tool in the screen-record module (rectangle, free, window, entire screen). The `record` switch covers it (off: nothing of it shows or runs).
+Keys of `modules`: `snip_hotkey` (default `Ctrl+Alt+S`), `snip_mode` (`rect|free|window|screen`, default `rect`), `snip_save` (default 1), added at the end of `MOD_KEYS` after
+`note_cal` (a client that does not know them keeps working; `modulesKeep_` keeps them when an older PC puts the document). The web page's 화면 녹화 card has the 캡처 row
+(단축키 on the PC only, 캡처 방식, 파일로도 저장); the phone's list has no 창. Tests: `pet_settings_test.mjs`, `modules_web_test.py` (`snip`), `i18n_test.mjs`.
+
 ### 2026-12-11: Google keeps what the calendar cannot show (`Cal.js` `gh`)
 
 A pulled event keeps only 2,000 characters of its note, 200 of its title and one reminder, and every PATCH sent all three: a colour change cut a 3,400

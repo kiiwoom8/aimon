@@ -170,6 +170,29 @@ env.API_.put(me, 'modules', { vim: 1, lock: 1, record: 1, record_hotkey: 'Ctrl+A
 m = web('status').modules;
 eq([m.clip, m.clip_hotkey, m.notif, m.find, m.battery, m.snap, m.snap_hotkey], [1, 'none', 1, 1, 1, 1, 'Alt+Shift+D'], 'an old PC wiped the handoff keys');
 
+// 캡처 (the snipping tool of the record module): hotkey, mode and the file switch; an old PC's put keeps them
+m = web('status').modules;
+eq([m.snip_hotkey, m.snip_mode, m.snip_save], ['Ctrl+Alt+S', 'rect', 1], 'snip defaults');
+for (const mode of ['rect', 'free', 'window', 'screen']) eq(web('setModules', { snip_mode: mode }).modules.snip_mode, mode, 'snip_mode ' + mode);
+m = web('setModules', { snip_hotkey: 'Ctrl+Alt+D', snip_save: 0 }).modules;
+eq([m.snip_hotkey, m.snip_save, m.snip_mode], ['Ctrl+Alt+D', 0, 'screen'], 'setModules snip');
+m = web('setModules', { snip_hotkey: 'none', snip_save: '1' }).modules;
+eq([m.snip_hotkey, m.snip_save], ['none', 1], 'no hotkey at all, and 1 as text');
+for (const bad of [{ snip_mode: 'lasso' }, { snip_mode: '' }, { snip_mode: 'toString' }, { snip_mode: 1 }, { snip_hotkey: 'S' }, { snip_hotkey: 'Shift+S' }, { snip_hotkey: '' }, { snip_save: 2 }, { snip_save: 'x' }]) {
+  const r = page('setModules', bad);
+  ok(!r.ok && /^invalid_argument:/.test(r.error), 'accepted ' + JSON.stringify(bad));
+}
+web('setModules', { snip_hotkey: 'Ctrl+Alt+S', snip_mode: 'free', snip_save: 0 });
+env.API_.put(me, 'modules', { vim: 1, lock: 1, record: 1, record_hotkey: 'Ctrl+Alt+R', record_mode: 'ask', record_audio: 1, record_fps: 30, record_cursor: 1, by: 'PC' });
+m = web('status').modules;
+eq([m.snip_hotkey, m.snip_mode, m.snip_save], ['Ctrl+Alt+S', 'free', 0], 'an old PC wiped the snip keys');
+env.API_.put(me, 'modules', { vim: 1, snip_hotkey: 'Ctrl+Alt+X', snip_mode: 'window', snip_save: 1, by: 'PC' });
+m = web('status').modules;
+eq([m.snip_hotkey, m.snip_mode, m.snip_save], ['Ctrl+Alt+X', 'window', 1], 'a PC that knows them writes them');
+env.API_.put(me, 'modules', { vim: 1, snip_mode: 'bogus', by: 'PC' });
+eq(web('status').modules.snip_mode, 'rect', 'a stored bad mode reads as the default');
+web('setModules', { snip_hotkey: 'Ctrl+Alt+S', snip_mode: 'rect', snip_save: 1 });
+
 // whoami: every device with `online` and, from its menu document, `bat` (the phone's battery {p, c}; the PC lists it)
 env.write_('a:' + account, { email: 'kim@example.com', devs: { 'pc:1': { kind: 'pc', name: 'PC' }, 'android:abc': { kind: 'android', name: 'Phone' } } });
 env.API_.put({ account, device: 'android:abc', kind: 'android', name: 'Phone' }, 'm-android-abc', { kind: 'android', items: [], bat: { p: 14, c: 0 } });

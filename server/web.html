@@ -2621,8 +2621,8 @@ var MODS = [
   { k: 'vim', name: 'Vim', icon: 'keyboard', pc: true, desc: 'PC 키보드로 마우스 조작: 클릭 힌트, 스크롤, 마우스 모드, 텍스트 단축키' },
   { k: 'lock', name: '키보드 잠금', icon: 'lock', pc: true, desc: '단축키(기본 Ctrl+Alt+L)로 PC 키보드를 잠그고 풀어요. Vim을 꺼도 쓸 수 있어요',
     phone: 'PC에서만 써요. 여기서 켜거나 끄면 이 계정의 모든 PC에 적용돼요. PC 단축키: Ctrl+Alt+L' },
-  { k: 'record', name: '화면 녹화', icon: 'videocam', desc: '화면, 창 하나, 아이몬만 골라 MP4로 녹화 (소리 포함)',
-    phone: '말풍선의 화면 녹화: 화면 전체나 아이몬만 골라 MP4로 녹화 (소리 포함)' },
+  { k: 'record', name: '화면 녹화', icon: 'videocam', desc: '화면, 창 하나, 아이몬만 골라 MP4로 녹화 (소리 포함). 캡처는 사각형, 자유형, 창, 전체 화면 중에서 골라 그림으로 잘라 붙여넣거나 저장해요',
+    phone: '말풍선의 화면 녹화: 화면 전체나 아이몬만 골라 MP4로 녹화 (소리 포함). 캡처는 사각형, 자유형, 전체 화면 중에서 골라 그림으로 잘라 저장해요' },
   { k: 'calendar', name: '일정 알림', icon: 'event', desc: '구글 캘린더의 다음 일정을 시작하기 조금 전에 아이몬이 카드로 알려줘요. 켤 때 캘린더 읽기 권한만 물어봐요' },
   { k: 'weather', name: '날씨 기분', icon: 'partly_cloudy_day', desc: '내가 적은 도시의 날씨에 따라 아이몬의 기분이 달라져요. 도시 이름은 날씨 서비스(Open-Meteo)로 보내져요' },
   /* PC <-> phone tools (docs/SERVER.md "Handoff"): carried by the relay (short, unencrypted for up to a minute) or by parcels */
@@ -2637,10 +2637,12 @@ var MODS = [
 ];
 var MODES = { ask: '매번 묻기', screen: '화면 (포인터가 있는 모니터)', window: '앞에 있는 창', aimon: '아이몬만 (초록 배경)' };
 var PHONE_MODES = { ask: '매번 묻기', screen: '화면 전체', aimon: '아이몬만 (초록 배경)' };   // the phone has no windows
+var SNIP_MODES = { rect: '사각형', free: '자유형', window: '창', screen: '전체 화면' };
+var PHONE_SNIP_MODES = { rect: '사각형', free: '자유형', screen: '전체 화면' };   // no 창 on a phone (a stored window opens as the whole screen)
 var mods = null, keyWait = false;
 var modLabels = {note:'메모 사용', note_cal:'달력 탭 사용', shortcuts:'바로가기 사용', alarm:'알람 사용', alarm_wake:'잠자는 PC 깨우기', alarm_slide:'밀어서 끄기', vim:'Vim 사용', lock:'키보드 잠금 사용', record:'화면 녹화 사용', record_audio:'기기 소리 녹음', record_cursor:'포인터 녹화',
   calendar:'일정 알림 사용', weather:'날씨 기분 사용', weather_line:'말풍선에 날씨 표시',
-  clip:'클립보드 보내기 사용', clip_link:'링크는 바로 열기', notif:'알림 보기 사용', find:'폰 찾기 사용', battery:'폰 배터리 사용', snap:'화면 보내기 사용', shortcut_tips:'바로가기 추천 사용'};
+  clip:'클립보드 보내기 사용', clip_link:'링크는 바로 열기', notif:'알림 보기 사용', find:'폰 찾기 사용', battery:'폰 배터리 사용', snap:'화면 보내기 사용', shortcut_tips:'바로가기 추천 사용', snip_save:'캡처를 파일로도 저장'};
 var appSt = null, notifWant = false, notifKey = '';   // the app's last state (the phone page); the 알림 보기 switch waits for the phone's access
 function keyText(v) { return !v || v === 'none' ? t('없음') : showKey(v); }
 function onoff(k, on, dis) {
@@ -2680,6 +2682,12 @@ function renderModules(m) {
           ([15, 24, 30, 60].indexOf(Number(m.record_fps)) < 0 ? '<option selected value="' + m.record_fps + '">' + m.record_fps + '</option>' : '') + '</select>' +
         '<span class="mute">기기 소리</span>' + onoff('record_audio', m.record_audio) +
         (PHONE ? '' : '<span class="mute">포인터</span>' + onoff('record_cursor', m.record_cursor)) + '</div>';
+      var smodes = PHONE ? PHONE_SNIP_MODES : SNIP_MODES, smode = SNIP_MODES[m.snip_mode] ? m.snip_mode : 'rect';   // a value this page does not know is the default, as the tools read it
+      h += '<div class="opts"><span class="mute">캡처</span>' + (PHONE ? '' : '<span class="mute">단축키</span><button class="keybtn" data-key="snip_hotkey">' + esc(keyText(m.snip_hotkey === undefined ? 'Ctrl+Alt+S' : m.snip_hotkey)) + '</button>') +
+        '<span class="mute">캡처 방식</span><select aria-label="캡처 방식" data-mod="snip_mode">' + Object.keys(smodes).map(function (x) {
+          return '<option value="' + x + '"' + (smode === x ? ' selected' : '') + '>' + smodes[x] + '</option>'; }).join('') +
+          (smodes[smode] ? '' : '<option selected value="' + smode + '">' + SNIP_MODES[smode] + '</option>') + '</select>' +
+        '<span class="mute">파일로도 저장</span>' + onoff('snip_save', m.snip_save === undefined ? 1 : m.snip_save) + '</div>';
     }
     if (d.k === 'clip' && m.clip && !PHONE) {
       h += '<div class="opts"><span class="mute">단축키</span><button class="keybtn" data-key="clip_hotkey">' + esc(keyText(m.clip_hotkey)) + '</button>' +
@@ -2817,7 +2825,7 @@ function keyName(code) {
   var m = /^Key([A-Z])$/.exec(code) || /^Digit([0-9])$/.exec(code) || /^(F[0-9]{1,2})$/.exec(code);
   return m ? m[1] : CODES[code] || '';
 }
-/* keyWait = the module setting whose button waits for the key (record_hotkey, clip_hotkey, snap_hotkey), else false */
+/* keyWait = the module setting whose button waits for the key (record_hotkey, clip_hotkey, snap_hotkey, snip_hotkey), else false */
 function keyWaitEnd(text) {
   var b = keyWait ? document.querySelector('.keybtn[data-key="' + keyWait + '"]') : null;
   keyWait = false;
