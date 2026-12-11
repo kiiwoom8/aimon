@@ -529,6 +529,90 @@ setNow(Date.now());
   ok(nxt.items.length > 0 && nxt.items[0].day === v6.cut, 'asking again from the cut continues');
 }
 
+/* ======================================================================== Google keeps what this calendar cannot show (연우's #259) */
+{
+  const lea = account('lea', 'lea@example.com', ['pc', 'android']);
+  const G = makeGoogle();
+  const local = () => doc(lea).items;
+  const LONG = '가'.repeat(3400), LONGT = 'T'.repeat(260);
+  G.edit('gA', { summary: '긴 설명', description: LONG, start: { dateTime: gdt(2, '09:00'), timeZone: TZ }, end: { dateTime: gdt(2, '10:00'), timeZone: TZ },
+    reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 10 }, { method: 'email', minutes: 1440 }] } });
+  G.edit('gB', { summary: '기본 알림', description: 'short', start: { dateTime: gdt(3, '09:00'), timeZone: TZ }, end: { dateTime: gdt(3, '10:00'), timeZone: TZ }, reminders: { useDefault: true } });
+  G.edit('gC', { summary: LONGT, start: { date: dayKey(4) }, end: { date: dayKey(5) }, reminders: { useDefault: true } });
+  G.edit('gD', { summary: '구글에서 지울 일정', start: { date: dayKey(5) }, end: { date: dayKey(6) }, reminders: { useDefault: false } });
+  sync(lea.pc, 'google');
+  let c = cycle(lea, G);
+  eq(c.plan.ops.length, 0, 'a first pull sends nothing');
+  const at = t => local().find(i => i.title.startsWith(t));
+  eq(at('긴 설명').note.length, 2000, 'we show 2,000 characters of the note'); eq(at('T').title.length, 200); eq(at('기본').rem, 10, 'the default reminder shows as 10 minutes');
+  const gA = () => G.ev.get('gA'), gB = () => G.ev.get('gB'), gC = () => G.ev.get('gC');
+  const body = id => J(env.calSyncPlan_(lea.aid)).ops.find(o => o.id === id).body;
+
+  // a. a change of colour alone never cuts the note, the title or the reminders
+  later(1000);
+  dev(lea.pc, 'calSet', req(), at('긴 설명').id, { color: 5 });
+  dev(lea.pc, 'calSet', req(), at('기본').id, { color: 6 });
+  dev(lea.pc, 'calSet', req(), at('T').id, { color: 7 });
+  let b = body('gA');
+  ok(!('description' in b) && !('summary' in b) && !('reminders' in b), 'a colour change carries no note, title or reminders: ' + Object.keys(b));
+  eq(b.colorId, '5');
+  c = cycle(lea, G);
+  eq(c.plan.ops.length, 3, 'three patches went up');
+  eq(gA().description, LONG, 'the 3,400-character note is whole on Google'); eq(gA().reminders.overrides.map(r => r.method + r.minutes), ['popup10', 'email1440'], 'both reminders stay');
+  eq(gA().colorId, '5'); eq(gB().reminders, { useDefault: true }, 'the default reminders stay the default'); eq(gC().summary, LONGT, 'the long title is whole');
+  eq(gC().colorId, '7');
+  eq(env.calSyncPlan_(lea.aid).ops.length, 0, 'and nothing is left to send');
+
+  // a field we did change goes, the others stay
+  later(1000);
+  dev(lea.pc, 'calSet', req(), at('긴 설명').id, { title: '긴 설명 (고침)' });
+  b = body('gA');
+  ok(b.summary === '긴 설명 (고침)' && !('description' in b) && !('reminders' in b), 'a title change carries the title only: ' + Object.keys(b));
+  cycle(lea, G);
+  eq(gA().description, LONG); eq(gA().summary, '긴 설명 (고침)');
+  later(1000);
+  dev(lea.pc, 'calSet', req(), at('긴 설명').id, { rem: 30 });
+  b = body('gA'); ok('reminders' in b && !('description' in b), 'a reminder change carries the reminders: ' + Object.keys(b));
+  cycle(lea, G);
+  eq(gA().reminders, { useDefault: false, overrides: [{ method: 'popup', minutes: 30 }] }, 'we write our one reminder when the user changed it');
+  later(1000);
+  dev(lea.pc, 'calSet', req(), at('긴 설명').id, { note: '짧게' });
+  b = body('gA'); ok(b.description === '짧게', 'a note the user wrote goes whole');
+  cycle(lea, G); eq(gA().description, '짧게');
+
+  // b. switching Google off and on again with no edit rewrites nothing and does not bring a deleted event back
+  later(1000);
+  const before = JSON.stringify([...G.ev.values()].map(e => [e.id, e.summary, e.description, e.reminders, e.colorId, e.etag]));
+  later(1000); G.remove('gD');   // gone on Google while sync is off
+  sync(lea.pc, 'aimon');
+  dev(lea.pc, 'calAdd', req(), { title: '꺼진 동안 만든 일정', day: dayKey(6), tz: TZ });
+  later(1000);
+  dev(lea.pc, 'calSet', req(), at('기본').id, { color: 2 });
+  sync(lea.pc, 'google');
+  const pl = J(env.calSyncPlan_(lea.aid));
+  eq(pl.ops.map(o => o.id).sort(), ['am' + at('꺼진').id, 'gB'].sort(), 'only the new and the edited event go up');
+  const nb = pl.ops.find(o => o.id === 'gB').body; ok(!('description' in nb) && !('reminders' in nb) && nb.colorId === '2', 'the edited one carries its change only');
+  c = cycle(lea, G);
+  ok(!local().some(i => i.title === '구글에서 지울 일정'), 'an event deleted on Google while sync was off is dropped here, not made again');
+  ok(!G.ev.has('amgD') && G.ev.get('gD').status === 'cancelled', 'and Google did not get it back');
+  eq(gA().description, '짧게'); eq(gC().summary, LONGT);
+  eq(G.ev.get('gB').description, 'short'); eq(G.ev.get('gB').reminders, { useDefault: true });
+  ok(before.length > 0, 'a record of Google before');
+  // switching with nothing edited sends no op at all
+  later(1000); cycle(lea, G);
+  sync(lea.pc, 'aimon'); sync(lea.pc, 'google');
+  eq(J(env.calSyncPlan_(lea.aid)).ops.length, 0, 'off and on with no edit: nothing to send');
+  c = cycle(lea, G); eq(c.plan.ops.length, 0);
+  eq(gA().description, '짧게'); eq(gC().summary, LONGT);
+
+  // an event deleted on Google and edited here comes back whole (the old values are not trusted)
+  later(1000);
+  G.remove('gB');
+  dev(lea.pc, 'calSet', req(), at('기본').id, { color: 4 });
+  cycle(lea, G); cycle(lea, G);
+  ok(G.ev.get('gB').status === 'confirmed' && G.ev.get('gB').description === 'short', 'revived with the note it had: ' + JSON.stringify(G.ev.get('gB')));
+}
+
 /* ======================================================================== many events */
 {
   const bob = account('bob', 'bob@example.com');

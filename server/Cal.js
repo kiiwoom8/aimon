@@ -9,7 +9,9 @@
  * event's length), endDay (an all-day event's last day, '' = one day), rep '' | day | week | month | year (every 1), until (the last
  * day of a repeat), ex (days left out of a repeat), note <= 2000, color 0-11 (Google's colorId), rem (minutes before; -1 none),
  * ro (1: read-only, came from Google in a shape this calendar cannot write back), upd (ms of the last edit), rev (document seq of the last
- * edit), gid (the Google event id), etag, gsync (the `upd` Google has), gup (Google's `updated`)}.
+ * edit), gid (the Google event id), etag, gsync (the `upd` Google has), gup (Google's `updated`), gh (what this copy held of
+ * title / note / reminder when Google last agreed: {t, n (hashes), r}; a push leaves out what still equals it, so a colour change never
+ * cuts a long description or drops reminders this calendar cannot show)}.
  *
  * Google sync (`sync` 'google'; default 'aimon' works with nothing connected). This file decides every rule; web/agenda.py only
  * speaks to Google (`/agenda/gcal`) and the API host runs the cycle (web/api/cal-cycle.mjs): calSyncPlan_ says what to push,
@@ -60,7 +62,8 @@ function calItem_(it) {
     until: !isNaN(calN_(it.until)) ? it.until : '', ex: Array.isArray(it.ex) ? it.ex.filter(function (x) { return !isNaN(calN_(x)); }).slice(0, CAL_.EX_MAX) : [],
     note: String(it.note || ''), color: Math.max(0, Math.min(11, Number(it.color) || 0)), rem: Number.isFinite(Number(it.rem)) ? Math.max(-1, Math.min(CAL_.REM_MAX, Math.floor(Number(it.rem)))) : -1,
     ro: Number(it.ro) ? 1 : 0, upd: Number(it.upd) || 0, rev: Number(it.rev) || 0, gid: String(it.gid || ''), etag: String(it.etag || ''),
-    gsync: Number(it.gsync) || 0, gup: Number(it.gup) || 0 };
+    gsync: Number(it.gsync) || 0, gup: Number(it.gup) || 0,
+    gh: it.gh && typeof it.gh === 'object' && typeof it.gh.t === 'string' && typeof it.gh.n === 'string' && Number.isFinite(Number(it.gh.r)) ? { t: it.gh.t, n: it.gh.n, r: Number(it.gh.r) } : null };
   if (o.t) o.endDay = ''; else o.mins = 0;
   return o;
 }
@@ -320,7 +323,7 @@ function calDo_(aid, by, req, op, a) {
       if (mode && mode !== doc.sync) {
         doc.sync = mode;
         doc.g = { tok: '', last: 0, err: '', bad: 0 };
-        if (mode === 'google') doc.items.forEach(function (x) { if (!x.ro) x.gsync = 0; });   // everything goes up, whatever Google already holds is merged by id
+        if (mode === 'google') doc.items.forEach(function (x) { if (!x.ro && (!x.gid || x.upd > x.gsync)) x.gsync = 0; });   // what Google has not seen goes up (merged by id); an event that was in step and unedited stays as it is, so its copy on Google is not rewritten from our shorter one
         else doc.gone = [];   // nothing is deleted on Google by switching back
       } else if (mode === 'google') doc.g = { tok: '', last: 0, err: '', bad: 0 };   // asking again after 다시 연결: a clean pull
     } else throw calErr_('invalid_argument', 'patch');
@@ -419,8 +422,23 @@ function calWallEnd_(day, t, mins) {
   return new Date(Date.UTC(Number(d[1]), Number(d[2]) - 1, Number(d[3]), c.h, c.i) + mins * 60000).toISOString().slice(0, 19);
 }
 
+function calHash_(s) {
+  var h = 5381, i;
+  s = String(s);
+  for (i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+  return h.toString(36) + '.' + s.length;
+}
+
+/* what this copy holds of the three fields Google can hold more of than we show (a title or note we cut, reminders of other kinds) */
+function calGh_(it) { return { t: calHash_(it.title), n: calHash_(it.note), r: it.rem }; }
+
+/* a PATCH carries a title, note or reminder only when it differs from what Google last agreed on (it.gh); a new event, or one whose gh is
+   unknown, carries all three */
 function calGBody_(it, tz) {
-  var b = { summary: it.title, description: it.note, status: 'confirmed', extendedProperties: { private: { aimon: it.id } } };
+  var g = it.gid && it.etag && it.gh ? it.gh : null;
+  var b = { status: 'confirmed', extendedProperties: { private: { aimon: it.id } } };
+  if (!g || g.t !== calHash_(it.title)) b.summary = it.title;
+  if (!g || g.n !== calHash_(it.note)) b.description = it.note;
   if (it.t) {
     b.start = { dateTime: it.day + 'T' + it.t + ':00', timeZone: tz };
     b.end = { dateTime: calWallEnd_(it.day, it.t, it.mins), timeZone: tz };
@@ -439,7 +457,7 @@ function calGBody_(it, tz) {
       : 'EXDATE;VALUE=DATE:' + it.ex.map(calCompact_).join(','));
   } else b.recurrence = [];
   b.colorId = it.color ? String(it.color) : null;
-  b.reminders = { useDefault: false, overrides: it.rem >= 0 ? [{ method: 'popup', minutes: it.rem }] : [] };
+  if (!g || g.r !== it.rem) b.reminders = { useDefault: false, overrides: it.rem >= 0 ? [{ method: 'popup', minutes: it.rem }] : [] };
   return b;
 }
 
@@ -582,6 +600,7 @@ function calSyncApply_(aid, res) {
         it.etag = ''; it.gid = calGid_(it); extra.push(r.cur); changed = true;   // the pull below decides: the etag comes from the newer side
       } else if (status === 200) {
         it.gid = calGid_(it); it.etag = String(r.etag || ''); it.gsync = plan[it.id] || it.upd; it.gup = calGms_(r.updated) || it.gup; changed = true;
+        if (!plan[it.id] || plan[it.id] === it.upd) it.gh = calGh_(it);   // not edited since the push: Google holds exactly this
       } else if (status === 412) { it.etag = ''; changed = true; }   // somebody changed it on Google: the pull below decides, the newer edit wins
       else if (status === 403 || status === 400) { it.gsync = plan[it.id] || it.upd; doc.g.bad++; changed = true; }   // Google refuses (a guest's event): the change stays local
     });
@@ -609,7 +628,7 @@ function calSyncApply_(aid, res) {
           return;
         }
         if (!it) return;
-        if (dirty) { it.gid = gid; it.etag = String(r.etag || ''); changed = true; }   // changed here since: the edit wins, it goes up again (an update with status confirmed: an insert of a cancelled id is a 409)
+        if (dirty) { it.gid = gid; it.etag = String(r.etag || ''); it.gh = null; changed = true; }   // changed here since: the edit wins, it goes up again (an update with status confirmed: an insert of a cancelled id is a 409)
         else { doc.items.splice(doc.items.indexOf(it), 1); delete gids[gid]; changed = true; }
         return;
       }
@@ -624,7 +643,7 @@ function calSyncApply_(aid, res) {
         if (same) return;   // Google holds the etag we hold (our own write's echo, or nothing new): a local edit made since stays pending and goes up with it
         if (dirty && up <= it.upd) { it.etag = String(r.etag || it.etag); changed = true; return; }   // ours is newer: keep it, push with the fresh etag
         Object.keys(f).forEach(function (k) { it[k] = f[k]; });
-        it.etag = String(r.etag || ''); it.gup = up; it.upd = up || now; it.gsync = it.upd; changed = true;
+        it.etag = String(r.etag || ''); it.gup = up; it.upd = up || now; it.gsync = it.upd; it.gh = calGh_(it); changed = true;
       } else {
         if (doc.items.length >= CAL_.MAX) { doc.g.bad++; changed = true; return; }
         var id = '';
@@ -633,6 +652,7 @@ function calSyncApply_(aid, res) {
         Object.keys(f).forEach(function (k) { ni[k] = f[k]; });
         ni.gid = gid; ni.etag = String(r.etag || ''); ni.gup = up; ni.upd = up || now; ni.gsync = ni.upd;
         if (!ni.t) ni.mins = 0;
+        ni.gh = calGh_(ni);
         doc.items.push(ni); by[id] = ni; gids[gid] = ni; changed = true;
       }
     });
@@ -645,7 +665,7 @@ function calSyncApply_(aid, res) {
       doc.items.slice().forEach(function (it) {
         if (!it.gid || seen[it.gid] || isNaN(minN)) return;
         if (calN_(it.day) < minN && !(it.rep && (!it.until || calN_(it.until) >= minN))) return;   // older than what was listed
-        if (it.upd > it.gsync) { it.gid = ''; it.etag = ''; it.gsync = 0; }   // changed here: it goes up again
+        if (it.upd > it.gsync) { it.gid = ''; it.etag = ''; it.gsync = 0; it.gh = null; }   // changed here: it goes up again, whole
         else doc.items.splice(doc.items.indexOf(it), 1);                      // unchanged here: the delete wins
         changed = true;
       });

@@ -911,7 +911,12 @@ like `notes`). Code: `server/Cal.js`; tests: `tools/cal_test.mjs` (the rules, wi
     writes starts no new round). A document answers `g: {state: off | wait | ok | lapsed | error, last, bad, pending}`.
   - **Ids and retries.** An event of ours becomes Google event `am<id>`, so a retry after a lost answer finds it and never doubles: an insert that meets the id (409) is answered with what Google holds
     (`cur`), written nowhere, and reconciled like a pull (the newer edit wins; a cancelled one is restored by an update with `status: confirmed`).
-    Every write is a PATCH or DELETE with `If-Match` (the ETag we hold); never a PUT, so guests, links and reminders added on Google survive. A 412 means
+    Every write is a PATCH or DELETE with `If-Match` (the ETag we hold); never a PUT, so guests, links and reminders added on Google survive.
+    **A PATCH carries a title, note or reminder only when it differs from what Google last agreed on** (연우 2026-12-11: a colour change cut a 3,400-character note
+    to the 2,000 we hold and dropped an email reminder): every item keeps `gh` = hashes of its title and note and its `rem` as of the last pull or confirmed
+    push, and `calGBody_` leaves out a field that still equals it. A new event, or one whose copy was reset (an event revived or made again), carries all three.
+    **Switching to `google` again** (after `aimon`) marks for sending only an event Google has not seen (no id) or one edited since (`upd > gsync`); an
+    unedited event whose copy is gone from Google is dropped by the full pull, not made again. A 412 means
     somebody changed it there: our etag is dropped, the event is fetched, and the **newer edit wins** (`upd` against Google's `updated`). A delete on one side
     wins only over an event the other side did not change since; a change after a remote delete makes the event again.
     **A delete is a tombstone** in the outbox (`gone`: Google id, etag, time). It never goes out without `If-Match` (the host answers 428 to one without):

@@ -5782,6 +5782,14 @@ Owner's order: an app or a PC program as a shortcut with its icon, each kind vis
 - **One card with 일정 알림**: both register (start minute, trimmed case-folded title) when they show (`calrem_card_mark`) and skip an event already registered (`calrem_card_seen`, in `tailmon_presence.c` `agenda_ui`). The same event is one card whichever comes first.
 - **Checked**: `mingw32-make calrem-test` (`tools/calrem_test.c`, made clock and server answer; 50 checks: parse, timing, once, restart, the two-way dedupe, modules off, 열기), `alarm-test` 122, `notes-preview` links, `Aimon.exe` builds with `-Werror`. Not run on a PC with a real server and a real event.
 
+### 2026-12-11: Google keeps what the calendar cannot show (`Cal.js` `gh`)
+
+A pulled event keeps only 2,000 characters of its note, 200 of its title and one reminder, and every PATCH sent all three: a colour change cut a 3,400
+character note and dropped an email reminder or turned the default reminders into a 10-minute popup; switching `google` -> `aimon` -> `google` marked every
+item unsent (`gsync = 0`), so the same happened to all of them and an event deleted on Google meanwhile was made again. Now the item keeps `gh` (hashes of title and
+note, the `rem`) as of the last agreement and the PATCH leaves out a field that still equals it; the switch marks only items with no Google id or edited since.
+Rule: a write to a system that holds more than we show sends only what the user changed. Tests: `cal_test.mjs` "Google keeps what this calendar cannot show".
+
 ### 2026-12-11: the web page's 달력 tab (`server/notes.html` `cl*`, `tools/cal_web_test.py`)
 
 - **What**: the 메모 card's third tab (module `note_cal`, row under 메모 in 모듈): month grid, picked day's list (events, then to-dos due that day), one-line add through `calParse` with the picked day
