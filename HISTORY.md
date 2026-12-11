@@ -5990,6 +5990,10 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 272 | This commit | 12-08 | Aimon | The bubble's buttons move by drag, PC and phone (all but 아이몬 메뉴 and 아이몬 종료): the server's `bubbleMove` moves one button in the stored layout; the PC's `bmove_*` with Alt+arrows, the phone's long press; shown at once, the answer kept, a failure goes back |
 | 271 | This commit | 12-08 | Aimon | A note of either list takes 10,000 characters (server, PC with the offline file read to 16 MB, phone, web); the document's 200,000 bytes are the real bound (`notes.bytes`, text kept); the web page folds long to-dos and edits them in a textarea; a redraw no longer puts one note's typed text into another note's 고치기 panel (`data-nt-for`); `notes_preview` checks 10,000-character notes in the field and the file | 미나미's review: "1001자에서 다시 막힙니다" |
 
+### Alarm owner primitive
+
+The guard handoff uses a nonblocking named mutex and takeover event. Ownership is acquired and released on one thread; private named objects in the native test check the handoff without affecting a running Aimon. The primitive is not yet wired to a process.
+
 ### Alarm-only transport
 
 A separate alarm process can initialize `tailmon_call` transport without starting presence, notes or parcel workers. Its caller aborts connections asynchronously, then joins the alarm worker before closing the transport; the process and handoff are separate work.
