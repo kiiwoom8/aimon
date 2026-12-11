@@ -5990,6 +5990,10 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 272 | This commit | 12-08 | Aimon | The bubble's buttons move by drag, PC and phone (all but 아이몬 메뉴 and 아이몬 종료): the server's `bubbleMove` moves one button in the stored layout; the PC's `bmove_*` with Alt+arrows, the phone's long press; shown at once, the answer kept, a failure goes back |
 | 271 | This commit | 12-08 | Aimon | A note of either list takes 10,000 characters (server, PC with the offline file read to 16 MB, phone, web); the document's 200,000 bytes are the real bound (`notes.bytes`, text kept); the web page folds long to-dos and edits them in a textarea; a redraw no longer puts one note's typed text into another note's 고치기 panel (`data-nt-for`); `notes_preview` checks 10,000-character notes in the field and the file | 미나미's review: "1001자에서 다시 막힙니다" |
 
+### PC hard-ring timing
+
+The PC keeps a hard ring sounding beyond the normal timeout and follows a newer live fire without a gap. The fake-clock alarm test covers both; the guard, mission and missed-notice persistence are separate work.
+
 ### Hard alarm compatibility
 
 Old clients may automatically answer alarms; ignore automatic and missed answers for hard alarms so another device cannot silence a hard ring without the user.

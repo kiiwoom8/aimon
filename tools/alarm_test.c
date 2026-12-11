@@ -205,6 +205,22 @@ int main(void)
     list("auto", "alarm", 0, 1, at + 86400000LL, 0, 1, 1);
     go(1000);
     CHECK(!t_alarm_ringing() && !t_card_up && g_njobs == 0);
+    // Hard alarm continues past the normal auto-snooze limit and a later live fire takes over.
+    fresh();
+    at = t_now;
+    list("pc", "alarm", 0, 1, at, 0, 0, 0);
+    g_al[0].hard = 1; g_al[0].live = at;
+    go(0);
+    CHECK(t_alarm_ringing());
+    go(61 * 60000);
+    CHECK(t_alarm_ringing() && g_njobs == 0 && g_ring.at == at);
+    g_al[0].live = t_now;
+    g_al[0].nf = 0;
+    go(1000);
+    CHECK(t_alarm_ringing() && g_ring.at == t_now - 1000 && g_njobs == 0);
+    t_alarm_card_click(0);
+    CHECK(!t_alarm_ringing() && strcmp(last_act(), "stop") == 0);
+
     // the module switched off while it rings
     fresh();
     list("auto", "alarm", 0, 1, t_now, 0, 1, 1);

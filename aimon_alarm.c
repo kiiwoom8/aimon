@@ -31,6 +31,7 @@
 #define AL_TIMER_MS    60000              // a timer rings this long
 #define AL_LATE_MS     (10 * 60000)       // rung up to this late, up to AL_MISSED_MS a card says it was missed
 #define AL_MISSED_MS   (60 * 60000)
+#define AL_HARD_LATE_MS (24LL * 60 * 60000)
 #define AL_STALE_MS    20000              // a time this late asks the server first ...
 #define AL_HEAR_MS     15000              // ... for at most this long
 #define AL_IDLE_MS     (10 * 60000)       // dev `auto`: this PC is in use with input this recent
@@ -43,8 +44,8 @@ typedef struct {
     char id[16], dev[8];
     WCHAR label[128];
     BOOL timer, rise;
-    int snz, autos, rev, nf;
-    long long fires[AL_FIRES];
+    int snz, autos, rev, nf, hard;
+    long long live, fires[AL_FIRES];
 } Alarm;
 typedef struct { char req[48], id[16], act[8]; long long at, w; } Job;
 
@@ -62,7 +63,7 @@ static Job g_jobs[AL_JOBS];
 static int g_njobs;
 
 // UI thread
-static struct { BOOL on; char id[16]; long long at; DWORD since; WCHAR label[128]; BOOL timer, rise; int snz, level; } g_ring;
+static struct { BOOL on; char id[16]; long long at; DWORD since; WCHAR label[128]; BOOL timer, rise; int snz, level, hard; } g_ring;
 static struct { char id[16]; long long at; } g_passed[64];
 static int g_npassed;
 static UINT_PTR g_tick;
@@ -147,6 +148,9 @@ static BOOL read_view(const char *v)
         a->rise = get_int(p, "rise") != 0;
         a->snz = get_int(p, "snz");
         if (a->snz < 1 || a->snz > 60) a->snz = 5;
+        a->hard = get_int(p, "hard");
+        f = tailmon_jfind(p, "live");
+        a->live = f ? tailmon_jnum(f) : 0;
         a->autos = get_int(p, "autos");
         a->rev = get_int(p, "rev");
         f = tailmon_jfind(p, "fires");
@@ -180,6 +184,8 @@ static void apply_done(const Job *j)
     int i, k, n = 0;
 
     if (!a) return;
+    if (a->hard && a->live > j->at) return;
+    if (a->hard && a->live == j->at) a->live = 0;
     for (i = 0; i < a->nf; ++i) if (a->fires[i] > j->at) a->fires[n++] = a->fires[i];
     a->nf = n;
     again = strcmp(j->act, "snooze") == 0;
@@ -620,6 +626,7 @@ static void ring_start(const Alarm *a, long long at)
     g_ring.timer = a->timer;
     g_ring.rise = a->rise;
     g_ring.snz = a->snz;
+    g_ring.hard = a->hard;
     g_ring.level = -1;
     pass(a->id, at);
     SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);   // a PC woken for this stays up, its screen lit
@@ -711,11 +718,15 @@ void alarm_step(void)
         Alarm *a;
         EnterCriticalSection(&g_cs);
         a = find(g_ring.id);
+        if (a && g_ring.hard && a->hard && a->live >= g_ring.at) {
+            if (a->live > g_ring.at) { g_ring.at = a->live; pass(a->id, a->live); }
+            there = TRUE;
+        }
         for (i = 0; a && i < a->nf; ++i) if (a->fires[i] == g_ring.at) there = TRUE;
         LeaveCriticalSection(&g_cs);
         if (!on || !there) {
             ring_end();
-        } else if (GetTickCount() - g_ring.since >= (g_ring.timer ? AL_TIMER_MS : AL_RING_MS)) {
+        } else if (!g_ring.hard && GetTickCount() - g_ring.since >= (g_ring.timer ? AL_TIMER_MS : AL_RING_MS)) {
             BOOL over;
             answer(g_ring.id, g_ring.at, "auto");
             EnterCriticalSection(&g_cs);
@@ -737,7 +748,10 @@ void alarm_step(void)
         ZeroMemory(&a, sizeof(a));
         next = wake = 0;
         EnterCriticalSection(&g_cs);
-        for (i = 0; i < g_n; ++i)
+        for (i = 0; i < g_n; ++i) {
+            if (!at && g_al[i].hard && g_al[i].live && g_al[i].live <= now && !was_passed(g_al[i].id, g_al[i].live)) {
+                a = g_al[i]; at = a.live; here = rings_here(&a);
+            }
             for (k = 0; k < g_al[i].nf; ++k) {
                 long long f = g_al[i].fires[k];
                 if (f <= now) {
@@ -748,14 +762,16 @@ void alarm_step(void)
                 if (strcmp(g_al[i].dev, "phone") != 0 && (strcmp(g_al[i].dev, "auto") != 0 || alone(&g_al[i])) && (!wake || f < wake)) wake = f;
                 break;
             }
+        }
         LeaveCriticalSection(&g_cs);
         if (!at) { g_hear = FALSE; break; }
         late = now - at;
-        if (late > AL_MISSED_MS) { pass(a.id, at); continue; }
+        if (a.hard && late > AL_HARD_LATE_MS) { pass(a.id, at); missed_card(a.label, a.timer, at); continue; }
+        if (!a.hard && late > AL_MISSED_MS) { pass(a.id, at); continue; }
         if (late > AL_STALE_MS && !heard()) { wait = 1000; break; }
         if (!here) { pass(a.id, at); app_log(L"alarm: left to the phone"); continue; }
         if (g_ring.on) break;   // it waits for this one to end
-        if (late > AL_LATE_MS) missed(&a, at);
+        if (!a.hard && late > AL_LATE_MS) missed(&a, at);
         else ring_start(&a, at);
     }
     rouse(on && g_cfg.module_alarm_wake ? wake : 0);
