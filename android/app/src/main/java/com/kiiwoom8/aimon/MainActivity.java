@@ -473,6 +473,7 @@ public final class MainActivity extends Activity {
         resumed = true;
         web.onResume();
         Alarms.refreshAsync(this);   // 알람: what was set on a PC or the web page meanwhile (the pet may be off: nothing else reads it)
+        CalRemind.refreshAsync(this);   // 달력: the same for the events' reminders
         if (pendingOverlay) {
             pendingOverlay = false;
             overlayMissed = !Settings.canDrawOverlays(this);

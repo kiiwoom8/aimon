@@ -127,6 +127,11 @@
         <receiver android:name=".AlarmReceiver" android:exported="false" android:directBootAware="true">
             <intent-filter><action android:name="android.intent.action.LOCKED_BOOT_COMPLETED"/><action android:name="android.intent.action.TIME_SET"/><action android:name="android.intent.action.TIMEZONE_CHANGED"/></intent-filter>
         </receiver>
+        <!-- 달력's reminders (CalRemind, docs/ANDROID.md "달력"): AlarmManager's wake for the next one, the read of the list before it, a change of
+             the clock or zone; it works with the pet and the app closed -->
+        <receiver android:name=".CalRemind$Receiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.TIME_SET"/><action android:name="android.intent.action.TIMEZONE_CHANGED"/></intent-filter>
+        </receiver>
         <receiver android:name=".TailmonBoot" android:exported="false">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
         </receiver>

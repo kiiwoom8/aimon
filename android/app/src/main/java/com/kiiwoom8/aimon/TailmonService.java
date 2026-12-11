@@ -954,12 +954,13 @@ public class TailmonService extends Service {
                         boolean alarmWas = Alarms.moduleOn(this);
                         Account.storeModules(this, id, modules);
                         if (alarmWas != Alarms.moduleOn(this)) Alarms.refreshAsync(this);   // 알람 switched on (read, set) or off (cancelled)
+                        CalRemind.refreshAsync(this);   // 메모 or 달력 switched: the reminders are set or cancelled
                     }
                     if (alarmsChanged) Alarms.refreshAsync(this);   // an alarm set, changed or answered on another device (or the first answer)
                     if (presence != null) { problem = ""; apply(presence, sent); }
                     if (cmd != null && cmd.optJSONObject("value") != null) command(cmd.optJSONObject("value").optInt("item"));
                     if (aimonsChanged) refreshForm();   // a purchase, a switch, a hatch or an admin form
-                    if (calChanged) Cal.moved();
+                    if (calChanged) { Cal.moved(); CalRemind.refreshAsync(this); }   // also the first answer: the reminders are set again with the service
                     if (parcelsChanged) parcelInbox();   // a file may be waiting for this phone
                     if (notes != null && notes.optJSONObject("value") != null) {
                         ntItems = Notes.items(notes.optJSONObject("value").optJSONArray("items"));
@@ -1747,6 +1748,7 @@ public class TailmonService extends Service {
             try { agenda(); } catch (RuntimeException ignored) { /* a module never takes the pet down */ }
             try { parcelCards(); } catch (RuntimeException ignored) { /* nor a received file */ }
             try { if (moduleOn("note")) notesCards(); } catch (RuntimeException ignored) { /* nor a note */ }
+            try { if (moduleOn("note")) calCards(); } catch (RuntimeException ignored) { /* nor an event */ }
             main.postDelayed(this, 3000);
         }
     };
@@ -1875,6 +1877,8 @@ public class TailmonService extends Service {
         for (AgEvent e : agEvents) {
             long left = e.start - srvNow;
             if (e.seen || agendaShown(e.key()) || left > lead * 60000L || left < -AG_LATE_MS) continue;
+            if (CalRemind.delivered(this, e.start, e.title)) { agShown[agShownN] = e.key(); agShownN = (agShownN + 1) % AG_SHOWN; continue; }   // 달력's reminder said it already
+            CalRemind.agendaShown(this, e.start, e.title);   // ... and the other way round
             agShown[agShownN] = e.key();
             agShownN = (agShownN + 1) % AG_SHOWN;
             agCard = e.key();
@@ -2323,6 +2327,27 @@ public class TailmonService extends Service {
             noteSet(id, "seen");
             break;
         }
+    }
+
+    /* 달력's reminders, her card (CalRemind: the notification is AlarmManager's and works without her; the card is for when she is up, in the
+       same place as a to-do that is due: `PetBubble.showFile`, 열기 opens the 달력 tab on that day). One reminder per event: an event
+       that 일정 알림 showed already (same start minute and title) gets no card. */
+    private String calCard = "";
+    private final java.util.Set<String> calCarded = new java.util.HashSet<>();
+
+    private void calCards() {
+        if (!calCard.isEmpty()) {   // the card on screen: gone once closed or taken by another card
+            if (bubble.cardKind() != 3) calCard = "";
+            return;
+        }
+        boolean holder = attached && present && screenOn && brain != null && brain.visible() && !typing && Account.signedIn(this);
+        if (!holder || !agCard.isEmpty() || !ntCard.isEmpty() || pcCard != null || bubble.isOpen() || bubble.noteShown() || !CalRemind.moduleOn(this)) return;
+        final CalRemind.Fire f = CalRemind.dueCard(this, System.currentTimeMillis(), calCarded);
+        if (f == null) return;
+        if (calCarded.size() > 64) calCarded.clear();   // a fire past its start is never due again
+        calCarded.add(f.key());
+        calCard = f.id;
+        bubble.showFile(petRect(), workArea(), Tx.t("CAL_REM_TITLE"), CalRemind.name(f) + "\n" + CalRemind.when(f), Tx.t("AL_OPEN"), () -> NoteActivity.openCalendar(this, f.day));
     }
 
     private Rect petRect() { return new Rect(lp.x, lp.y, lp.x + brain.width(), lp.y + brain.height()); }

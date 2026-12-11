@@ -551,6 +551,11 @@ final class CalView extends LinearLayout {
         load();
     }
 
+    /** a day by its key (a reminder's tap) */
+    void openDay(String key) {
+        goTo(Cal.day(key));
+    }
+
     private void goTo(LocalDate day) {
         if (day == null) return;
         sel = day;

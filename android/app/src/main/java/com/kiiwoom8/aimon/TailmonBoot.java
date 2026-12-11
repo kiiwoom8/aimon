@@ -17,6 +17,8 @@ public class TailmonBoot extends BroadcastReceiver {
         try {
             Alarms.schedule(c);
             Alarms.refreshAsync(c);
+            CalRemind.schedule(c);   // 달력's reminders: AlarmManager forgot them too
+            CalRemind.refreshAsync(c);
         } catch (RuntimeException ignored) {
             // the next time Aimon is opened sets it again
         }

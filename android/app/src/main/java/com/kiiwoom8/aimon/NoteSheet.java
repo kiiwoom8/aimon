@@ -540,6 +540,12 @@ final class NoteSheet extends FrameLayout {
         render();
     }
 
+    /** a reminder opens the 달력 tab on that day (nothing happens while the module is off: the tab is not there) */
+    void openCalendar(String day) {
+        showTab(2);
+        if (tab == 2 && calView != null) calView.openDay(day);
+    }
+
     /* the edited note goes to the other list (what was changed in the composer and not saved is not sent) */
     private void moveEditing() {
         if (editing == null || busy) return;

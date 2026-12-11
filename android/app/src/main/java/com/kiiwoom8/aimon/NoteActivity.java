@@ -40,6 +40,11 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
         c.startActivity(new Intent(c, NoteActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
+    /** a calendar reminder's tap or card: the 달력 tab on that day (the pet may be off: the sheet needs only the account) */
+    static void openCalendar(Context c, String day) {
+        c.startActivity(CalRemind.openIntent(c, day));
+    }
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         Tx.init(this);
@@ -49,7 +54,7 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
             finish();
             return;
         }
-        if (!TailmonService.enabled(this) || !Account.signedIn(this)) {
+        if ((!TailmonService.enabled(this) && getIntent().getStringExtra("calDay") == null) || !Account.signedIn(this)) {
             Toast.makeText(getApplicationContext(), Tx.t("N_NEED"), Toast.LENGTH_LONG).show();
             ended = true;
             finish();
@@ -63,6 +68,7 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
         NoteOutbox.watch(refused);
         sheet.reload();   // the saved list with the waiting changes at once, or 불러오는 중
         sheet.open();
+        if (getIntent().getStringExtra("calDay") != null) sheet.openCalendar(getIntent().getStringExtra("calDay"));   // a reminder: the 달력 tab on its day
         String edit = Account.cache(this).getString(EDIT, "");
         if (!edit.isEmpty()) {   // the change left unsaved last time, in the composer again
             Account.cache(this).edit().remove(EDIT).apply();

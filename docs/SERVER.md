@@ -894,7 +894,7 @@ like `notes`). Code: `server/Cal.js`; tests: `tools/cal_test.mjs` (the rules, wi
   without that day (31st) the way Google does. Up to 5,000 events, the document under 3 MB; rate limit `cal` (60 a minute for an account).
 - **Calls** (device API and the web calls of the same names): `calList(from, to)` answers `{now, seq, tz, from, to, cut, max, n, items, notes, fires, g, sync}`: one row for each
   occurrence in the range (at most 400 days; repeats are expanded by the server, so no client has a repeat rule in it), and `fires`, the reminders
-  due in the next 3 days. **The answer is bounded**: at most 4,000 occurrences are gathered (the range is halved until they fit) and the rows stop at 600,000 bytes,
+  due in the next 3 days (`at` = start minus `rem`; a reminder of days is found as far ahead as it reaches, up to 4 weeks; at most 20; the phone sets an exact alarm for the next one, `CalRemind`). **The answer is bounded**: at most 4,000 occurrences are gathered (the range is halved until they fit) and the rows stop at 600,000 bytes,
   whole days only; `cut` is the first day not listed (`''`: all listed; a client asks again from `cut`). A note is not in its row: each event's note comes once in
   `notes` `{eventId: note}` (200,000 bytes at most), a repeat's note once, not for every occurrence; a row whose note did not fit has `nn: 1` (a client shows it
   empty and sends a note only when the user edits it). `calOne(id)`, `calAdd(req, ev)`, `calSet(req, id, patch)`, `calDel(req, id | ids, day?)` (`day` = only that occurrence of a repeat: the
