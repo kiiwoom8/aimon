@@ -121,10 +121,12 @@ function alCall(fn, key, o, done, fail) {
   o.req = alReq(key);
   delete al.lost[key];
   var failed = function () { if (fail) fail(); alFix(); };
-  call(fn, [o], function (v) { delete al.reqs[key]; alView(v); if (done) done(v); },
+  call(fn, [o], function (v) { delete al.reqs[key]; alView(v); alPhone(); if (done) done(v); },
     function () { delete al.reqs[key]; failed(); },
     function () { al.lost[key] = o.req; failed(); });
 }
+/* in the phone's app: it reads the alarms again and sets them at once */
+function alPhone() { try { if (window.AimonApp && typeof AimonApp.alarmsChanged === 'function') AimonApp.alarmsChanged(); } catch (e) {} }
 /* the rows as the data says, also where only the control itself changed (a switch whose change did not reach the server) */
 function alFix() { $('alarmList')._rendered = null; alDraw(); }
 function alSet(id, patch, text) {
