@@ -261,6 +261,7 @@ var MSG_ROWS_ = [
   ['cal.rep', '반복이 올바르지 않아요', 'The repeat is not valid', '繰り返しが正しくありません'],
   ['cal.patch', '바꿀 내용이 없어요', 'There is nothing to change', '変更する内容がありません'],
   ['cal.range', '볼 기간이 올바르지 않아요 (400일까지)', 'The range is not valid (up to 400 days)', '表示期間が正しくありません（400日まで）'],
+  ['cal.note_cut', '구글 캘린더의 메모가 2000자보다 길어서 여기서는 고칠 수 없어요. 구글 캘린더에서 고쳐 주세요', 'This note is longer than 2000 characters on Google Calendar, so it cannot be edited here. Edit it in Google Calendar', 'Googleカレンダーのメモが2000文字を超えているため、ここでは編集できません。Googleカレンダーで編集してください'],
   ['cal.ro', '구글 캘린더에서 온 복잡한 반복 일정은 구글 캘린더에서 고쳐 주세요', 'A complex repeating event from Google Calendar is edited in Google Calendar', 'Googleカレンダーの複雑な繰り返し予定はGoogleカレンダーで編集してください'],
   ['cal.ex', '이 일정에서 뺄 수 있는 날짜가 가득 찼어요', 'This event cannot leave out more days', 'この予定から除外できる日がいっぱいです'],
   ['cal.parse', '일정을 알아듣지 못했어요. 예: 내일 7시 반 기상, 12월 25일 가족 모임, 매주 월요일 10시 회의 1시간', 'I could not read that event. Try: tomorrow 7:30 wake up, Dec 25 family dinner, every Monday 10am meeting 1h', '予定を読み取れませんでした。例: 明日7時半 起床、12月25日 家族の集まり、毎週月曜10時 会議 1時間'],

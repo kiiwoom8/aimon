@@ -540,6 +540,7 @@ setNow(Date.now());
   G.edit('gB', { summary: '기본 알림', description: 'short', start: { dateTime: gdt(3, '09:00'), timeZone: TZ }, end: { dateTime: gdt(3, '10:00'), timeZone: TZ }, reminders: { useDefault: true } });
   G.edit('gC', { summary: LONGT, start: { date: dayKey(4) }, end: { date: dayKey(5) }, reminders: { useDefault: true } });
   G.edit('gD', { summary: '구글에서 지울 일정', start: { date: dayKey(5) }, end: { date: dayKey(6) }, reminders: { useDefault: false } });
+  G.edit('gE', { summary: '메모 일정', description: '원래 메모', start: { date: dayKey(7) }, end: { date: dayKey(8) }, reminders: { useDefault: false } });
   sync(lea.pc, 'google');
   let c = cycle(lea, G);
   eq(c.plan.ops.length, 0, 'a first pull sends nothing');
@@ -563,6 +564,27 @@ setNow(Date.now());
   eq(gC().colorId, '7');
   eq(env.calSyncPlan_(lea.aid).ops.length, 0, 'and nothing is left to send');
 
+  // a note cut to our 2,000 characters is read-only here (연우's #301 item 3); everything else of the event is not
+  eq([at('긴 설명').nc, at('기본').nc], [1, 0], 'only the cut note is marked');
+  refuses(() => dev(lea.pc, 'calSet', req(), at('긴 설명').id, { note: 'x' + at('긴 설명').note }), /2000/, 'its note is refused');
+  eq(dev(lea.pc, 'calOne', at('긴 설명').id).item.nc, 1, 'the editor is told');
+  dev(lea.pc, 'calSet', req(), at('긴 설명').id, { note: at('긴 설명').note, rem: 10 });   // the same note again is no change
+
+  // both sides edited: ours is newer, so our edit goes up and Google's newer note and title stay (and show here)
+  const gE = () => G.ev.get('gE'), eid = at('메모').id, byId = x => local().find(i => i.id === x);
+  later(1000);
+  G.edit('gE', { description: '구글에서 고친 메모', summary: '구글에서 고친 제목' });
+  later(1000);
+  dev(lea.pc, 'calSet', req(), at('메모').id, { color: 9, rem: 20 });
+  cycle(lea, G); cycle(lea, G);
+  const ge = byId(eid);
+  eq([ge.title, ge.note, ge.rem, ge.color], ['구글에서 고친 제목', '구글에서 고친 메모', 20, 9], 'our copy shows what Google holds, with our edit on top');
+  eq([gE().summary, gE().description, gE().colorId, gE().reminders.overrides[0].minutes], ['구글에서 고친 제목', '구글에서 고친 메모', '9', 20], 'and Google got only our edit');
+  later(1000);
+  G.edit('gE', { summary: '메모 일정', description: '원래 메모' });
+  cycle(lea, G);
+  eq([byId(eid).title, byId(eid).note], ['메모 일정', '원래 메모'], 'an edit made on Google alone comes here as before');
+
   // a field we did change goes, the others stay
   later(1000);
   dev(lea.pc, 'calSet', req(), at('긴 설명').id, { title: '긴 설명 (고침)' });
@@ -576,9 +598,9 @@ setNow(Date.now());
   cycle(lea, G);
   eq(gA().reminders, { useDefault: false, overrides: [{ method: 'popup', minutes: 30 }] }, 'we write our one reminder when the user changed it');
   later(1000);
-  dev(lea.pc, 'calSet', req(), at('긴 설명').id, { note: '짧게' });
-  b = body('gA'); ok(b.description === '짧게', 'a note the user wrote goes whole');
-  cycle(lea, G); eq(gA().description, '짧게');
+  dev(lea.pc, 'calSet', req(), at('메모').id, { note: '짧게' });
+  b = body('gE'); ok(b.description === '짧게' && !('reminders' in b), 'a note the user wrote goes whole');
+  cycle(lea, G); eq(G.ev.get('gE').description, '짧게'); eq(gA().description, LONG);
 
   // b. switching Google off and on again with no edit rewrites nothing and does not bring a deleted event back
   later(1000);
@@ -595,7 +617,7 @@ setNow(Date.now());
   c = cycle(lea, G);
   ok(!local().some(i => i.title === '구글에서 지울 일정'), 'an event deleted on Google while sync was off is dropped here, not made again');
   ok(!G.ev.has('amgD') && G.ev.get('gD').status === 'cancelled', 'and Google did not get it back');
-  eq(gA().description, '짧게'); eq(gC().summary, LONGT);
+  eq(gA().description, LONG); eq(gC().summary, LONGT);
   eq(G.ev.get('gB').description, 'short'); eq(G.ev.get('gB').reminders, { useDefault: true });
   ok(before.length > 0, 'a record of Google before');
   // switching with nothing edited sends no op at all
@@ -603,7 +625,7 @@ setNow(Date.now());
   sync(lea.pc, 'aimon'); sync(lea.pc, 'google');
   eq(J(env.calSyncPlan_(lea.aid)).ops.length, 0, 'off and on with no edit: nothing to send');
   c = cycle(lea, G); eq(c.plan.ops.length, 0);
-  eq(gA().description, '짧게'); eq(gC().summary, LONGT);
+  eq(gA().description, LONG); eq(gC().summary, LONGT);
 
   // an event deleted on Google and edited here comes back whole (the old values are not trusted)
   later(1000);

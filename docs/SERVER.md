@@ -915,6 +915,9 @@ like `notes`). Code: `server/Cal.js`; tests: `tools/cal_test.mjs` (the rules, wi
     **A PATCH carries a title, note or reminder only when it differs from what Google last agreed on** (연우 2026-12-11: a colour change cut a 3,400-character note
     to the 2,000 we hold and dropped an email reminder): every item keeps `gh` = hashes of its title and note and its `rem` as of the last pull or confirmed
     push, and `calGBody_` leaves out a field that still equals it. A new event, or one whose copy was reset (an event revived or made again), carries all three.
+    When both sides edited an event and ours is newer, our edit still goes up, but a title, note or reminder we did not touch takes Google's newer value
+    (`calSyncApply_`, "ours is newer"). A note Google holds longer than 2,000 characters is marked `nc` (in `calOne`): `calSet` refuses a different note for it
+    (`cal.note_cut`), so the cut text is never written back; its other fields stay editable.
     **Switching to `google` again** (after `aimon`) marks for sending only an event Google has not seen (no id) or one edited since (`upd > gsync`); an
     unedited event whose copy is gone from Google is dropped by the full pull, not made again. A 412 means
     somebody changed it there: our etag is dropped, the event is fetched, and the **newer edit wins** (`upd` against Google's `updated`). A delete on one side

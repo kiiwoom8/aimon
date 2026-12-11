@@ -62,7 +62,7 @@ function calItem_(it) {
     until: !isNaN(calN_(it.until)) ? it.until : '', ex: Array.isArray(it.ex) ? it.ex.filter(function (x) { return !isNaN(calN_(x)); }).slice(0, CAL_.EX_MAX) : [],
     note: String(it.note || ''), color: Math.max(0, Math.min(11, Number(it.color) || 0)), rem: Number.isFinite(Number(it.rem)) ? Math.max(-1, Math.min(CAL_.REM_MAX, Math.floor(Number(it.rem)))) : -1,
     ro: Number(it.ro) ? 1 : 0, upd: Number(it.upd) || 0, rev: Number(it.rev) || 0, gid: String(it.gid || ''), etag: String(it.etag || ''),
-    gsync: Number(it.gsync) || 0, gup: Number(it.gup) || 0,
+    gsync: Number(it.gsync) || 0, gup: Number(it.gup) || 0, nc: Number(it.nc) ? 1 : 0,
     gh: it.gh && typeof it.gh === 'object' && typeof it.gh.t === 'string' && typeof it.gh.n === 'string' && Number.isFinite(Number(it.gh.r)) ? { t: it.gh.t, n: it.gh.n, r: Number(it.gh.r) } : null };
   if (o.t) o.endDay = ''; else o.mins = 0;
   return o;
@@ -259,7 +259,7 @@ function calOne_(aid, id) {
 
 function calPub_(it) {
   return { id: it.id, title: it.title, day: it.day, t: it.t, mins: it.mins, endDay: it.endDay, rep: it.rep, until: it.until, ex: it.ex, note: it.note,
-    color: it.color, rem: it.rem, ro: it.ro, gid: it.gid ? 1 : 0 };
+    color: it.color, rem: it.rem, ro: it.ro, gid: it.gid ? 1 : 0, nc: it.nc ? 1 : 0 };
 }
 
 /* one change: op 'add' {title, day, t, mins, endDay, rep, until, note, color, rem, id?, tz?}, 'set' {id, ...same}, 'del' {id: id or ids, day?: only that day of a repeat},
@@ -313,6 +313,7 @@ function calDo_(aid, by, req, op, a) {
       if (item.ro) throw calErr_('invalid_argument', 'ro');
       var p = {};
       ['title', 'day', 't', 'mins', 'endDay', 'rep', 'until', 'note', 'color', 'rem'].forEach(function (k) { if (a[k] !== undefined) p[k] = a[k]; });
+      if (item.nc && p.note !== undefined && String(p.note) !== item.note) throw calErr_('invalid_argument', 'note_cut');
       calApply_(item, p, now, tz, false);
       item.upd = Math.max(now, item.upd + 1);   // every revision is a larger number: what a sync sent is told apart from an edit made meanwhile
     } else if (op === 'sync') {
@@ -548,7 +549,9 @@ function calFromG_(r, tz) {
     f.mins = Math.max(0, Math.min(CAL_.MINS_MAX, Math.round((e0 - s0) / 60000))); f.endDay = '';
   } else return null;
   f.title = Array.from(f.title).slice(0, CAL_.TITLE).join('');
-  f.note = Array.from(f.note.replace(/\r\n?/g, '\n')).slice(0, CAL_.NOTE).join('');
+  var noteChars = Array.from(f.note.replace(/\r\n?/g, '\n'));
+  f.nc = noteChars.length > CAL_.NOTE ? 1 : 0;   // the note on Google is longer than we hold: it is shown, not edited here
+  f.note = noteChars.slice(0, CAL_.NOTE).join('');
   var wd = alarmDay_(calMs_(f.day, f.t || '12:00', tz), 0, tz), rule = calRule_(r.recurrence, { d: Number(f.day.slice(8)), dow: wd.dow }, tz);
   f.rep = rule.simple ? rule.rep : ''; f.until = rule.simple ? rule.until : ''; f.ex = rule.simple ? calExdates_(r.recurrence).slice(0, CAL_.EX_MAX) : [];
   f.ro = rule.simple && !r.recurringEventId ? 0 : 1;
@@ -641,7 +644,16 @@ function calSyncApply_(aid, res) {
       }
       if (it) {
         if (same) return;   // Google holds the etag we hold (our own write's echo, or nothing new): a local edit made since stays pending and goes up with it
-        if (dirty && up <= it.upd) { it.etag = String(r.etag || it.etag); changed = true; return; }   // ours is newer: keep it, push with the fresh etag
+        if (dirty && up <= it.upd) {   // ours is newer: keep our edits, push with the fresh etag; a title, note or reminder we did not touch takes Google's newer one
+          it.etag = String(r.etag || it.etag);
+          if (it.gh) {
+            var g0 = it.gh, tu = g0.t === calHash_(it.title), nu = g0.n === calHash_(it.note), ru = g0.r === it.rem;
+            if (tu && f.title !== it.title) { it.title = f.title; g0.t = calHash_(f.title); }
+            if (nu && f.note !== it.note) { it.note = f.note; it.nc = f.nc; g0.n = calHash_(f.note); }
+            if (ru && f.rem !== it.rem) { it.rem = f.rem; g0.r = f.rem; }
+          }
+          changed = true; return;
+        }
         Object.keys(f).forEach(function (k) { it[k] = f[k]; });
         it.etag = String(r.etag || ''); it.gup = up; it.upd = up || now; it.gsync = it.upd; it.gh = calGh_(it); changed = true;
       } else {

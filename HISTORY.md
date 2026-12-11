@@ -5795,6 +5795,7 @@ A pulled event keeps only 2,000 characters of its note, 200 of its title and one
 character note and dropped an email reminder or turned the default reminders into a 10-minute popup; switching `google` -> `aimon` -> `google` marked every
 item unsent (`gsync = 0`), so the same happened to all of them and an event deleted on Google meanwhile was made again. Now the item keeps `gh` (hashes of title and
 note, the `rem`) as of the last agreement and the PATCH leaves out a field that still equals it; the switch marks only items with no Google id or edited since.
+Follow-up (연우 #301): when ours is newer the untouched title/note/reminder takes Google's newer value; a note cut to 2,000 is read-only (`nc`, `cal.note_cut`).
 Rule: a write to a system that holds more than we show sends only what the user changed. Tests: `cal_test.mjs` "Google keeps what this calendar cannot show".
 
 ### 2026-12-11: the web page's 달력 tab (`server/notes.html` `cl*`, `tools/cal_web_test.py`)
