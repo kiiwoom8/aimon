@@ -25,6 +25,9 @@
 #define alarm_ringing              t_alarm_ringing
 #define alarm_can_open             t_alarm_can_open
 #define alarm_card_click           t_alarm_card_click
+#define alarm_pre_click            t_alarm_pre_click
+#define clock_shown                t_clock_shown
+#define clock_open                 t_clock_open
 #define alarm_guard_asked          t_alarm_guard_asked
 #define alarm_guard_idle           t_alarm_guard_idle
 #define alarm_guard_mode           t_alarm_guard_mode
@@ -98,13 +101,18 @@ static BOOL t_input(LASTINPUTINFO *lii) { lii->dwTime = t_tick() - (DWORD)t_idle
 BOOL t_away(void) { return t_is_away; }
 BOOL t_signed_in(void) { return TRUE; }
 BOOL t_identity(AimonId *id) { (void)id; return FALSE; }
-static char t_last_done[600];
+static char t_last_done[600], t_last_set[600];
 char *t_call(const char *fn, const char *args, int slot, char *why, int cch)
 {
     (void)slot; (void)why; (void)cch;
     if (strcmp(fn, "alarmDone") == 0 && args) snprintf(t_last_done, sizeof(t_last_done), "%s", args);
+    if (strcmp(fn, "alarmSet") == 0 && args) snprintf(t_last_set, sizeof(t_last_set), "%s", args);
     return NULL;
 }
+static int t_clock_up, t_clock_opened, t_guard_balloons;
+static void t_guard_balloon(const WCHAR *a, const WCHAR *b) { (void)a; (void)b; ++t_guard_balloons; }
+BOOL t_clock_shown(void) { return t_clock_up; }
+void t_clock_open(void) { ++t_clock_opened; }
 const WCHAR *t_config_path(void) { return t_ini; }
 void t_card_show(const SecretaryCard *c) { if (t_has_pet) { t_card = *c; t_card_up = TRUE; } }
 void t_dismiss(void) {}
@@ -164,6 +172,35 @@ static void owner_hold_stop(OwnerHold *h)
     SetEvent(h->stop);
     WaitForSingleObject(h->th, 5000);
     CloseHandle(h->th); CloseHandle(h->stop); CloseHandle(h->up);
+}
+
+static void ll_str(char *out, long long v)
+{
+    AimonBuf b = {0};
+    put_ll(&b, v);
+    strcpy(out, b.p ? b.p : "");
+    free(b.p);
+}
+
+// One alarm "a1" with `pre` and `snooze` (the msvcrt has no %lld: the numbers go through put_ll).
+static void list_pre(const char *dev, const char *kind, int pre, long long snooze, const char *fires)
+{
+    AimonBuf b = {0};
+    aimon_buf_str(&b, "{\"now\":1,\"items\":[{\"id\":\"a1\",\"kind\":\"");
+    aimon_buf_str(&b, kind);
+    aimon_buf_str(&b, "\",\"label\":\"\\uae30\\uc0c1\",\"on\":1,\"dev\":\"");
+    aimon_buf_str(&b, dev);
+    aimon_buf_str(&b, "\",\"snz\":5,\"autos\":0,\"rev\":1,\"pre\":");
+    put_ll(&b, pre);
+    aimon_buf_str(&b, ",\"snooze\":");
+    put_ll(&b, snooze);
+    aimon_buf_str(&b, ",\"fires\":[");
+    aimon_buf_str(&b, fires);
+    aimon_buf_str(&b, "]}],\"phone\":0,\"armed\":0}");
+    EnterCriticalSection(&g_cs);
+    CHECK(!b.failed && read_view(b.p));
+    LeaveCriticalSection(&g_cs);
+    free(b.p);
 }
 
 static void fresh(void)
@@ -548,6 +585,119 @@ int main(void)
         g_owner_open = FALSE;
         t_alarm_start();   // leave the alarms started for the rest of the file
         CHECK(g_inited);
+    }
+
+    {   // the upcoming notice: pre minutes before the next regular ring, once, with a button that skips that ring
+        long long fire, snz;
+        char why[64];
+        g_cfg.module_alarm_slide = 1;
+        fresh();
+        ZeroMemory(g_noticed, sizeof(g_noticed));
+        g_pre_until = 0;
+        fire = t_now + 30 * 60000LL;
+        #define LIST_PRE(dev, kind, pre, snooze, fires) list_pre(dev, kind, pre, snooze, fires)
+        {
+            char fl[64];
+            ll_str(fl, fire);
+            LIST_PRE("pc", "alarm", 15, 0, fl);
+            CHECK(g_al[0].pre == 15 && g_al[0].snooze == 0);
+            go(0);
+            CHECK(!t_card_up && t_wait == 30000);                      // 30 minutes out, notice at 15
+            go(14 * 60000LL);
+            CHECK(!t_card_up);
+            go(60000);                                                 // 15 minutes before
+            CHECK(t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE && t_card.button[0] && t_card.close[0] && wcslen(t_card.when) == 5 &&
+                  wcscmp(t_card.title, L"\xae30\xc0c1") == 0 && wcscmp(t_card.sub, text_in(1, T_AL_UPCOMING)) == 0);
+            CHECK(t_card.life_ms == 60000 && !t_alarm_ringing());
+            t_card_up = FALSE;
+            go(2000);
+            CHECK(!t_card_up);                                         // once per ring
+            // skip this once: that ring leaves the list, the answer is a change of the alarm
+            t_alarm_pre_click(0);
+            CHECK(strcmp(last_act(), "skip") == 0 && g_jobs[g_njobs - 1].at == fire && g_al[0].nf == 0);
+            CHECK(t_card_up && t_card.kind == SECRETARY_CARD_ALARM && !t_card.button[0] && wcscmp(t_card.when, text_in(1, T_AL_SKIPPED)) == 0);
+            t_last_set[0] = 0;
+            free(send_done(&g_jobs[g_njobs - 1], why, sizeof(why)));
+            CHECK(strstr(t_last_set, "\"skipNext\":1") && strstr(t_last_set, "\"skipAt\":") && !strstr(t_last_set, "\"act\""));
+            strcpy(why, "\"skipAt\":");
+            ll_str(why + strlen(why), fire);
+            CHECK(strstr(t_last_set, why) != NULL);
+            // 열기 opens the clock window once, and never closes it
+            t_clock_up = 0; t_clock_opened = 0;
+            t_alarm_pre_click(1);
+            t_clock_up = 1;
+            t_alarm_pre_click(1);
+            CHECK(t_clock_opened == 1);
+            t_clock_up = 0;
+            // the server refused (the ring had changed): a card says so
+            InterlockedExchange(&g_skip_stale, 1);
+            t_card_up = FALSE;
+            go(0);
+            CHECK(t_card_up && wcscmp(t_card.title, text_in(1, T_AL_SKIP_STALE)) == 0);
+            // the answer keeps a 다시 알림 time before it
+            fresh();
+            ZeroMemory(g_noticed, sizeof(g_noticed));
+            g_pre_until = 0;
+            snz = t_now + 10 * 60000LL;
+            ll_str(fl, snz);
+            strcat(fl, ",");
+            ll_str(fl + strlen(fl), fire);
+            LIST_PRE("pc", "alarm", 30, snz + 3000, fl);
+            EnterCriticalSection(&g_cs);
+            CHECK(next_regular(&g_al[0], t_now) == fire);              // the 다시 알림 is not the alarm's own time
+            LeaveCriticalSection(&g_cs);
+            go(0);
+            CHECK(t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE);   // its notice is for the regular ring, due now (30 min before)
+            t_alarm_pre_click(0);
+            CHECK(g_njobs && g_jobs[g_njobs - 1].at == fire && g_al[0].nf == 1 && g_al[0].fires[0] == snz);   // only the skipped ring left
+            // nothing for a timer, for pre 0, for the phone's alarm, or a ring less than 30 s away
+            fresh();
+            ZeroMemory(g_noticed, sizeof(g_noticed));
+            g_pre_until = 0;
+            ll_str(fl, fire);
+            LIST_PRE("pc", "timer", 30, 0, fl);
+            go(0);
+            CHECK(!t_card_up);
+            LIST_PRE("pc", "alarm", 0, 0, fl);
+            go(0);
+            CHECK(!t_card_up);
+            LIST_PRE("phone", "alarm", 30, 0, fl);
+            go(0);
+            CHECK(!t_card_up);
+            ll_str(fl, t_now + 20000);
+            LIST_PRE("pc", "alarm", 30, 0, fl);
+            go(0);
+            CHECK(!t_card_up);                                         // the ring is here
+            // made inside its window (10 minutes before, pre 30): at once, the card stays until the ring is 30 s away
+            ll_str(fl, t_now + 10 * 60000LL);
+            LIST_PRE("pc", "alarm", 30, 0, fl);
+            go(0);
+            CHECK(t_card_up && t_card.kind == SECRETARY_CARD_ALARM_PRE && t_card.life_ms == 60000);
+            // no pet: a balloon
+            fresh();
+            ZeroMemory(g_noticed, sizeof(g_noticed));
+            g_pre_until = 0;
+            t_has_pet = 0;
+            LIST_PRE("pc", "alarm", 30, 0, fl);
+            go(0);
+            CHECK(t_balloons == 1);
+            t_has_pet = 1;
+            // the guard shows the time and the name in its own balloon, without buttons
+            fresh();
+            ZeroMemory(g_noticed, sizeof(g_noticed));
+            g_pre_until = 0;
+            g_guard = TRUE;
+            LIST_PRE("pc", "alarm", 30, 0, fl);
+            t_guard_balloons = 0;
+            g_guard_balloon = t_guard_balloon;
+            go(0);
+            CHECK(t_guard_balloons == 1 && !t_card_up);
+            g_guard = FALSE;
+            g_guard_balloon = NULL;
+        }
+        #undef LIST_PRE
+        fresh();
+        g_n = 0;
     }
 
     {   // the sound file: a header, and nothing clipped

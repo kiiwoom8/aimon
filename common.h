@@ -764,7 +764,7 @@ BOOL secretary_save_lang(int lang);                 // writes [secretary] lang (
 BOOL secretary_note_shown(void);                // the card is up (a click or its time dismisses it)
 // A received file's card (aimon_parcel.c): title = the name, when = "a file arrived", sub = who sent it, a button that shows the folder.
 // The same card is a note's (aimon_notes.c: the note's text, 완료) and a shortcut tip's (넣기, and 괜찮아요 = never again).
-enum { SECRETARY_CARD_FILE = 1, SECRETARY_CARD_DOWNLOAD = 2, SECRETARY_CARD_LINK = 3, SECRETARY_CARD_TEXT = 4, SECRETARY_CARD_NOTE = 5, SECRETARY_CARD_TIP = 6, SECRETARY_CARD_ALARM = 7, SECRETARY_CARD_EVENT = 8 };   // DOWNLOAD (aimon_aware.c): its button shows the finished download; LINK / TEXT: aimon_handoff.c (the button of LINK opens the address); NOTE / TIP: aimon_notes.c; ALARM: aimon_alarm.c (a ring's has a button, no time limit and stays through clicks elsewhere on it; a missed alarm's has none)
+enum { SECRETARY_CARD_FILE = 1, SECRETARY_CARD_DOWNLOAD = 2, SECRETARY_CARD_LINK = 3, SECRETARY_CARD_TEXT = 4, SECRETARY_CARD_NOTE = 5, SECRETARY_CARD_TIP = 6, SECRETARY_CARD_ALARM = 7, SECRETARY_CARD_EVENT = 8, SECRETARY_CARD_ALARM_PRE = 9 };   // DOWNLOAD (aimon_aware.c): its button shows the finished download; LINK / TEXT: aimon_handoff.c (the button of LINK opens the address); NOTE / TIP: aimon_notes.c; ALARM_PRE: an alarm coming up (aimon_alarm.c), its button skips that ring once; ALARM: aimon_alarm.c (a ring's has a button, no time limit and stays through clicks elsewhere on it; a missed alarm's has none)
 typedef struct {
     int kind;                          // SECRETARY_CARD_*
     int life_ms;                       // how long it stays; 0 = SECRETARY_NOTE_ACTION_MS
@@ -793,6 +793,7 @@ void alarm_step(void);                          // UI thread: rings what is due,
 void alarm_wake(void);                          // any thread: the account's `alarms` document changed, or the PC slept
 BOOL alarm_ringing(void);                       // UI thread
 BOOL alarm_can_open(void);                      // signed in with Google and the module is on: the bubble offers 알람
+void alarm_pre_click(int which);               // the upcoming-alarm card's 이번만 건너뛰기 (0) or 열기 (1)
 void alarm_card_click(int which);               // the card's 끄기 (0; a click on the balloon too) or 다시 알림 (1), or 끄기 after the sums (2: sent with mission 1)
 void alarm_guard_mode(void);                    // --alarms process: it rings in the ring window and owns the alarms while no Aimon runs
 void alarm_session_ending(void);                // Windows is signing out or shutting down: quitting starts no guard
@@ -812,6 +813,7 @@ BOOL alarm_ring_message(MSG *msg);              // the message pump: the sums' e
 int  alarm_guard_main(void);                    // aimon_alarm_guard.c: `Aimon.exe --alarms`; the exit code
 // aimon_clock.c: the bubble's 알람 window (alarms and timers edited in place)
 void clock_open(void);                          // UI thread: opens the window (a second call closes it)
+BOOL clock_shown(void);                         // UI thread: the window is up
 BOOL clock_can_open(void);                      // as alarm_can_open
 void clock_identity_changed(void);              // aimon_identity_changed: the window and its queue start over
 void clock_wake(void);                          // any thread: the account's `alarms` changed, read them again while the window is open
@@ -1212,6 +1214,8 @@ enum {
     NOTICE_VIM_ON,          // the Vim module switched (web page, menu)
     NOTICE_VIM_OFF,
     NOTICE_DISMISSED,       // 소환 해제 (the bubble): she left every screen; the summon icon brings her back
+    NOTICE_SLIDE_ON,        // the alarm module's slide to stop switched (tray, web page) while the module is on
+    NOTICE_SLIDE_OFF,
     NOTICE__COUNT
 };
 void notice_post(int id);               // any thread: posts WM_APP_NOTICE (nothing with notices = 0)

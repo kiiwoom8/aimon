@@ -494,6 +494,16 @@ typedef enum {
     T_AL_G_OPEN,
     T_AL_G_OFF,
     T_AL_G_ON,
+    T_AL_UPCOMING,
+    T_AL_SKIP,
+    T_AL_OPEN,
+    T_AL_SKIPPED,
+    T_AL_SKIP_STALE,
+    T_MOD_ALARM_SLIDE,
+    T_NC_SLIDE_ON,
+    T_NC_SLIDE_ON_H,
+    T_NC_SLIDE_OFF,
+    T_NC_SLIDE_OFF_H,
     T__COUNT
 } TextId;
 

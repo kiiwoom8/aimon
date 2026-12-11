@@ -67,7 +67,7 @@ static SIZE g_size;
 static DWORD g_hold_ms;
 static int g_mouse_on_count;       // mouse mode notices this run: the first ones name the keys
 static BOOL g_base_set;            // notice_state_changed's last states
-static BOOL g_was_paused, g_was_locked, g_was_vim;
+static BOOL g_was_paused, g_was_locked, g_was_vim, g_was_slide;
 static BOOL g_clipped;               // the last card cut its words short (tools/notice_preview checks)
 static UINT_PTR g_warm_timer;
 
@@ -268,6 +268,16 @@ static BOOL notice_words(int id, int *look, WCHAR *title, int tcch, WCHAR *hint,
         *look = LOOK_OFF;
         t = T_NC_VIM_OFF;
         _snwprintf(hint, (size_t)hcch, L"%ls", TX(T_NC_VIM_OFF_H));
+        break;
+    case NOTICE_SLIDE_ON:
+        *look = LOOK_ON;
+        t = T_NC_SLIDE_ON;
+        _snwprintf(hint, (size_t)hcch, L"%ls", TX(T_NC_SLIDE_ON_H));
+        break;
+    case NOTICE_SLIDE_OFF:
+        *look = LOOK_OFF;
+        t = T_NC_SLIDE_OFF;
+        _snwprintf(hint, (size_t)hcch, L"%ls", TX(T_NC_SLIDE_OFF_H));
         break;
     case NOTICE_DISMISSED:
         *look = LOOK_OFF;
@@ -811,9 +821,11 @@ void notice_state_changed(void)
     BOOL vim = input_vim_on();
     BOOL paused = vim && input_is_paused();
     BOOL locked = input_is_locked();
+    BOOL slide = g_cfg.module_alarm_slide != 0;
 
     if (!g_base_set) {
         g_base_set = TRUE;
+        g_was_slide = slide;
         g_was_vim = vim;
         g_was_paused = paused;
         g_was_locked = locked;
@@ -825,6 +837,9 @@ void notice_state_changed(void)
         notice_show(vim ? NOTICE_VIM_ON : NOTICE_VIM_OFF);
     else if (paused != g_was_paused)
         notice_show(paused ? NOTICE_PAUSED : NOTICE_RESUMED);
+    else if (slide != g_was_slide && g_cfg.module_alarm)
+        notice_show(slide ? NOTICE_SLIDE_ON : NOTICE_SLIDE_OFF);
+    g_was_slide = slide;
     g_was_vim = vim;
     g_was_paused = paused;
     g_was_locked = locked;

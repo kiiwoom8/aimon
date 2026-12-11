@@ -40,19 +40,22 @@
 #define AL_AUTOS       3                  // as ALARMS_.AUTOS in server/Alarms.js
 #define AL_RISE_MS     60000              // the sound grows from 20% to 100% over this
 #define AL_STEP_MS     10000              // in steps of this
+#define AL_NOTICE_LATE_MS 30000           // an upcoming notice is not shown later than this before its ring (as Alarms.NOTICE_LATE_MS)
+#define AL_SAME_MS     10000              // two fires of one alarm this close are one ring (Alarms.SAME_MS)
 
 typedef struct {
     char id[16], dev[8];
     WCHAR label[128];
     BOOL timer, rise;
-    int snz, autos, rev, nf, hard;
-    long long live, fires[AL_FIRES];
+    int snz, autos, rev, nf, hard, pre;
+    long long live, snooze, fires[AL_FIRES];
 } Alarm;
 typedef struct { char req[48], id[16], act[8]; long long at, w; int mission; } Job;
 
 static CRITICAL_SECTION g_cs;
 static HANDLE g_ev, g_thread;
 static volatile LONG g_stop, g_wake, g_inited, g_dirty;
+static volatile LONG g_skip_stale;        // a 이번만 건너뛰기 the server did not take (the ring had changed)
 static volatile LONG g_tries;             // reads of the list finished, whatever came of them
 
 // under g_cs
@@ -69,6 +72,12 @@ static int g_nmissed;
 static struct { BOOL on; char id[16]; long long at; DWORD since; WCHAR label[128]; BOOL timer, rise; int snz, level, hard; } g_ring;
 static struct { char id[16]; long long at; } g_passed[64];
 static int g_npassed;
+static struct { char id[16]; long long at; } g_noticed[32];   // the upcoming notices shown (once per ring)
+static int g_nnoticed;
+static char g_pre_id[16];                 // the notice on show: its alarm, its ring, its label
+static long long g_pre_at;
+static WCHAR g_pre_label[128];
+static DWORD g_pre_until;                 // another notice waits until this tick
 static UINT_PTR g_tick;
 static BOOL g_hear;                       // a late time waits for the server ...
 static LONG g_hear_tries;
@@ -166,6 +175,10 @@ static BOOL read_view(const char *v)
         a->snz = get_int(p, "snz");
         if (a->snz < 1 || a->snz > 60) a->snz = 5;
         a->hard = get_int(p, "hard");
+        f = tailmon_jfind(p, "pre");
+        a->pre = f ? (int)tailmon_jnum(f) : 30;
+        f = tailmon_jfind(p, "snooze");
+        a->snooze = f ? tailmon_jnum(f) : 0;
         f = tailmon_jfind(p, "live");
         a->live = f ? tailmon_jnum(f) : 0;
         a->autos = get_int(p, "autos");
@@ -201,6 +214,11 @@ static void apply_done(const Job *j)
     int i, k, n = 0;
 
     if (!a) return;
+    if (strcmp(j->act, "skip") == 0) {   // 이번만 건너뛰기: that one ring only (the server leaves it out of the list the same way)
+        for (i = 0; i < a->nf; ++i) if (a->fires[i] != j->at) a->fires[n++] = a->fires[i];
+        a->nf = n;
+        return;
+    }
     if (a->hard && a->live > j->at) return;
     if (a->hard && a->live == j->at) a->live = 0;
     for (i = 0; i < a->nf; ++i) if (a->fires[i] > j->at) a->fires[n++] = a->fires[i];
@@ -209,9 +227,10 @@ static void apply_done(const Job *j)
     if (again) a->autos = 0;
     else if (strcmp(j->act, "auto") == 0 && a->autos < AL_AUTOS) { ++a->autos; again = TRUE; }
     else a->autos = 0;
-    if (!again) return;
+    if (!again) { a->snooze = 0; return; }
     {
         long long at = (j->w > j->at ? j->w : j->at) + a->snz * 60000LL;
+        a->snooze = at;   // the upcoming notice is for the alarm's own times, not for this one
         if (a->nf == AL_FIRES) --a->nf;
         for (i = a->nf; i > 0 && a->fires[i - 1] > at; --i) {}
         if (i > 0 && a->fires[i - 1] == at) return;   // the server had this answer already (only its reply was lost)
@@ -406,6 +425,14 @@ static char *send_done(const Job *j, char *why, int cch)
     aimon_buf_json(&b, j->req);
     aimon_buf_str(&b, ",\"id\":");
     aimon_buf_json(&b, j->id);
+    if (strcmp(j->act, "skip") == 0) {   // not an answer to a ring: one change of the alarm, which the server refuses when that ring is no longer the next
+        aimon_buf_str(&b, ",\"patch\":{\"skipNext\":1,\"skipAt\":");
+        put_ll(&b, j->at);
+        aimon_buf_str(&b, "}}");
+        v = b.failed ? NULL : tailmon_call("alarmSet", b.p, AL_SLOT, why, cch);
+        free(b.p);
+        return v;
+    }
     aimon_buf_str(&b, ",\"act\":");
     aimon_buf_json(&b, j->act);
     aimon_buf_str(&b, ",\"at\":");
@@ -504,6 +531,10 @@ static DWORD WINAPI alarm_worker(LPVOID param)
             InterlockedExchange(&g_wake, 0);
             why[0] = 0;
             v = send_done(&job, why, sizeof(why));
+            if (v && strcmp(job.act, "skip") == 0) {
+                const char *stored = tailmon_jfind(v, "stored");
+                if (stored && strncmp(stored, "false", 5) == 0) InterlockedExchange(&g_skip_stale, 1);   // that ring was no longer the next: it was not skipped
+            }
             refused = !v && (strstr(why, "invalid_argument") || strstr(why, "not_found"));
             ok = v || refused || local_utc_ms() - job.w > AL_JOB_KEEP;
             if (ok) {
@@ -795,6 +826,116 @@ static void missed(const Alarm *a, long long at)
     answer(a->id, at, "missed");
 }
 
+// ---------------------------------------------------------------------------
+// The upcoming notice (the phone's, Alarms.upcoming): `pre` minutes before an alarm's next regular ring, a card with 이번만 건너뛰기;
+// never for a timer, a ring that is a 다시 알림 time or the skipped one (the list has left that out), a device that does not ring it,
+// and not later than 30 s before the ring.
+
+static BOOL was_noticed(const char *id, long long at)
+{
+    size_t i;
+    for (i = 0; i < sizeof(g_noticed) / sizeof(g_noticed[0]); ++i)
+        if (g_noticed[i].at == at && strcmp(g_noticed[i].id, id) == 0) return TRUE;
+    return FALSE;
+}
+
+static void remember_noticed(const char *id, long long at)
+{
+    snprintf(g_noticed[g_nnoticed].id, sizeof(g_noticed[0].id), "%s", id);
+    g_noticed[g_nnoticed].at = at;
+    g_nnoticed = (g_nnoticed + 1) % (int)(sizeof(g_noticed) / sizeof(g_noticed[0]));
+}
+
+// The next ring that is the alarm's own time: not a 다시 알림 (0 = none). Under g_cs.
+static long long next_regular(const Alarm *a, long long now)
+{
+    int k;
+    for (k = 0; k < a->nf; ++k) {
+        long long f = a->fires[k];
+        if (f <= now) continue;
+        if (a->snooze > 0 && f - a->snooze <= AL_SAME_MS && a->snooze - f <= AL_SAME_MS) continue;
+        return f;
+    }
+    return 0;
+}
+
+// TRUE: `out` / `at` are the alarm whose notice is due (the first by its time); `later` is the time of the next one not due yet (0 = none).
+static BOOL notice_due(long long now, Alarm *out, long long *at, long long *later)
+{
+    BOOL found = FALSE;
+    long long best = 0;
+    int i;
+
+    *later = 0;
+    EnterCriticalSection(&g_cs);
+    for (i = 0; i < g_n; ++i) {
+        const Alarm *a = &g_al[i];
+        long long f, t;
+        if (a->timer || a->pre <= 0 || !(f = next_regular(a, now)) || was_noticed(a->id, f)) continue;
+        if (f - AL_NOTICE_LATE_MS <= now || !rings_here(a)) continue;
+        t = f - a->pre * 60000LL;
+        if (t > now) { if (!*later || t < *later) *later = t; continue; }
+        if (!found || t < best) { *out = *a; *at = f; best = t; found = TRUE; }
+    }
+    LeaveCriticalSection(&g_cs);
+    return found;
+}
+
+static void notice_card(const WCHAR *when, const WCHAR *title, int life_ms)
+{
+    SecretaryCard c;
+    ZeroMemory(&c, sizeof(c));
+    c.kind = SECRETARY_CARD_ALARM;
+    lstrcpynW(c.when, when, 24);
+    lstrcpynW(c.title, title, 128);
+    c.life_ms = life_ms;
+    if (g_guard) { if (g_guard_balloon) g_guard_balloon(c.when, c.title); return; }
+    secretary_card_show(&c);
+    if (!secretary_note_shown()) tray_balloon(c.when, c.title);
+}
+
+static void pre_show(const Alarm *a, long long at, long long now)
+{
+    SecretaryCard c;
+    WCHAR hm[16], text[160];
+    long long life = at - now - AL_NOTICE_LATE_MS;
+
+    remember_noticed(a->id, at);
+    clock_text(at, hm, 16);
+    snprintf(g_pre_id, sizeof(g_pre_id), "%s", a->id);
+    g_pre_at = at;
+    lstrcpynW(g_pre_label, a->label, 128);
+    if (life < 5000) life = 5000;
+    if (life > 60000) life = 60000;
+    g_pre_until = GetTickCount() + (DWORD)life;
+    if (!g_pre_until) g_pre_until = 1;
+    ZeroMemory(&c, sizeof(c));
+    c.kind = SECRETARY_CARD_ALARM_PRE;
+    c.life_ms = (int)life;
+    lstrcpynW(c.when, hm, 24);
+    lstrcpynW(c.title, a->label[0] ? a->label : TX(T_AL_ALARM), 128);
+    lstrcpynW(c.sub, TX(T_AL_UPCOMING), 64);
+    lstrcpynW(c.button, TX(T_AL_SKIP), 16);
+    lstrcpynW(c.close, TX(T_AL_OPEN), 16);
+    _snwprintf(text, 160, L"%ls · %ls", hm, c.title);
+    text[159] = 0;
+    if (g_guard) { if (g_guard_balloon) g_guard_balloon(TX(T_AL_UPCOMING), text); return; }   // the guard has no buttons: the time and the name
+    secretary_card_show(&c);
+    if (!secretary_note_shown()) tray_balloon(TX(T_AL_UPCOMING), text);
+    app_log(L"alarm: upcoming notice");
+}
+
+// The card's 이번만 건너뛰기 (0) or 열기 (1).
+void alarm_pre_click(int which)
+{
+    if (which == 1) { if (!clock_shown()) clock_open(); return; }
+    if (!g_pre_id[0]) return;
+    answer(g_pre_id, g_pre_at, "skip");
+    notice_card(TX(T_AL_SKIPPED), g_pre_label[0] ? g_pre_label : TX(T_AL_ALARM), 8000);
+    g_pre_id[0] = 0;
+    alarm_step();
+}
+
 // FALSE: wait a moment more, the server may know better than the list we hold.
 static BOOL heard(void)
 {
@@ -911,6 +1052,18 @@ void alarm_step(void)
     rouse(on && g_cfg.module_alarm_wake ? wake : 0);
     if (g_ring.on) wait = 1000;
     else if (next && next - now < (long long)wait) wait = next - now < 20 ? 20 : (DWORD)(next - now);
+    if (InterlockedExchange(&g_skip_stale, 0) && !g_ring.on) notice_card(TX(T_AL_ALARM), TX(T_AL_SKIP_STALE), 10000);
+    if (on && !g_ring.on) {   // the upcoming notice; one card at a time
+        Alarm a;
+        long long at = 0, later = 0;
+        DWORD hold = g_pre_until ? g_pre_until - GetTickCount() : 0;
+        if (g_pre_until && (long)hold <= 0) g_pre_until = 0;
+        if (g_pre_until) { if (hold < wait) wait = hold + 20; }
+        else if (notice_due(now, &a, &at, &later)) {
+            pre_show(&a, at, now);
+            if (wait > 5000) wait = 5000;   // the next one, if there is, after this card
+        } else if (later && later - now < (long long)wait) wait = later - now < 20 ? 20 : (DWORD)(later - now);
+    }
     g_tick = SetTimer(NULL, g_tick, wait, alarm_tick);
 }
 

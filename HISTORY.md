@@ -5850,7 +5850,14 @@ Owner's order: an app or a PC program as a shortcut with its icon, each kind vis
   the presence workers needs its own refresh, or it rings what the account already changed. Module on/off tells the worker (`g_dirty`) so the task is rewritten or removed;
   `core_start` clears a leftover ownership request; `alarm_stop` starts the guard also when the worker did not join (it waits 15 s for the mutex).
 - **`aimon_swap.py` always builds `tools/vim_post.exe`** and stops on an answer other than 0/1 to `alive`: an old binary answers 2 (unknown message) and the swap started a new Aimon beside a running one.
-- **Not run:** the ring window's looks and drag, a handoff with a real quit, a wake from sleep, a reboot.
+- **The PC's upcoming notice** (`notice_due`, `pre_show`; the phone's `Alarms.upcoming` on the PC): `pre` minutes (the alarm's own 미리 알림, default 30; 0 = none) before an alarm's next regular
+  ring a card (`SECRETARY_CARD_ALARM_PRE`: the time, the name, "곧 울릴 알람", 이번만 건너뛰기, 열기) shows once per (alarm, ring), for a minute at most and never later than 30 s before the ring.
+  Not for a timer, a device that does not ring it (`rings_here`), the skipped ring (the list leaves it out) or a 다시 알림 time (`Alarm.snooze`; `apply_done` sets it for our own answer,
+  or the notice would announce the snooze). 이번만 건너뛰기 is a queued job `skip` in the `.alarms` file, sent as `alarmSet {patch:{skipNext:1, skipAt:<ring>}}`; the server answers `stored:false`
+  when that ring is no longer the next (the alarm changed meanwhile) and a card says it was not skipped. 열기 opens the 알람 window (`clock_shown` keeps a second click from closing it). No pet:
+  a tray balloon; the guard: its balloon with the time and the name (no buttons: it has no pet). A notice time already past (alarm made inside the window) shows at once.
+- **Tray 모듈 → 알람 밀어서 끄기** (`IDM_MOD_ALARMSLIDE`, only while the module is on) switches `alarm_slide`; `NOTICE_SLIDE_ON/OFF` says what is on now and where it is switched back (`notice_state_changed`).
+- **Not run:** the ring window's looks and drag, a handoff with a real quit, a wake from sleep, a reboot, the upcoming card on a live pet (its logic is in `alarm_test`).
 
 ### Branches on `origin` (2026-10-30)
 

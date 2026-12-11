@@ -864,6 +864,7 @@ int clock_stop(DWORD until)
 }
 
 BOOL clock_can_open(void) { return alarm_can_open(); }
+BOOL clock_shown(void) { return g_win != NULL; }
 
 // ---------------------------------------------------------------------------
 // Fonts, palette, window style
