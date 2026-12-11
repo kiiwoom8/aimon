@@ -61,6 +61,8 @@ static long long g_off;                   // the server's clock minus this PC's
 static char g_acct[48], *g_raw;           // the account and the server's answer as it came
 static Job g_jobs[AL_JOBS];
 static int g_njobs;
+static struct { char id[16]; long long at; } g_missed[64];
+static int g_nmissed;
 
 // UI thread
 static struct { BOOL on; char id[16]; long long at; DWORD since; WCHAR label[128]; BOOL timer, rise; int snz, level, hard; } g_ring;
@@ -246,6 +248,13 @@ static void alarms_save(void)
         put_ll(&b, j->w);
         aimon_buf_str(&b, "\n");
     }
+    for (i = 0; i < g_nmissed; ++i) {
+        aimon_buf_str(&b, "missed ");
+        aimon_buf_str(&b, g_missed[i].id);
+        aimon_buf_str(&b, " ");
+        put_ll(&b, g_missed[i].at);
+        aimon_buf_str(&b, "\n");
+    }
     if (g_raw) aimon_buf_str(&b, g_raw);
     LeaveCriticalSection(&g_cs);
     if (!b.failed && b.p) {
@@ -279,6 +288,9 @@ static void alarms_parse(char *text)
                 snprintf(g_acct, sizeof(g_acct), "%s", acct);
                 g_off = tailmon_jnum(off + 1) * (off[0] == '-' ? -1 : 1);
             }
+        } else if (sscanf(line, "missed %15s %23s", j.id, at) == 2 && g_nmissed < 64) {
+            snprintf(g_missed[g_nmissed].id, sizeof(g_missed[0].id), "%s", j.id);
+            g_missed[g_nmissed++].at = tailmon_jnum(at);
         } else if (sscanf(line, "done %47s %15s %7s %23s %23s", j.req, j.id, act, at, w) == 5 && g_njobs < AL_JOBS) {
             snprintf(j.act, sizeof(j.act), "%s", act);
             j.at = tailmon_jnum(at);
@@ -328,7 +340,7 @@ static BOOL account_ready(void)
     EnterCriticalSection(&g_cs);
     changed = strcmp(g_acct, ok ? id.account : "") != 0;
     if (changed) {
-        g_n = g_njobs = 0;
+        g_n = g_njobs = g_nmissed = 0;
         g_off = 0;
         free(g_raw);
         g_raw = NULL;
@@ -518,6 +530,25 @@ static BOOL was_passed(const char *id, long long at)
     for (i = 0; i < sizeof(g_passed) / sizeof(g_passed[0]); ++i)
         if (g_passed[i].at == at && strcmp(g_passed[i].id, id) == 0) return TRUE;
     return FALSE;
+}
+
+// Remember a missed hard fire on this device, including across restarts.
+static BOOL remember_missed(const char *id, long long at)
+{
+    int i;
+    BOOL added = FALSE;
+    EnterCriticalSection(&g_cs);
+    for (i = 0; i < g_nmissed; ++i)
+        if (g_missed[i].at == at && strcmp(g_missed[i].id, id) == 0) break;
+    if (i == g_nmissed) {
+        if (g_nmissed == 64) { memmove(g_missed, g_missed + 1, sizeof(g_missed[0]) * 63); --g_nmissed; }
+        snprintf(g_missed[g_nmissed].id, sizeof(g_missed[0].id), "%s", id);
+        g_missed[g_nmissed++].at = at;
+        added = TRUE;
+    }
+    LeaveCriticalSection(&g_cs);
+    if (added) { InterlockedExchange(&g_dirty, 1); if (g_ev) SetEvent(g_ev); }
+    return added;
 }
 
 // dev `auto`: a phone always rings; this PC too while it is in use, and in any case with no phone, or with one that has not
@@ -767,7 +798,7 @@ void alarm_step(void)
         if (!at) { g_hear = FALSE; break; }
         late = now - at;
         if (!here) { pass(a.id, at); app_log(L"alarm: left to the phone"); continue; }
-        if (a.hard && late > AL_HARD_LATE_MS) { pass(a.id, at); missed_card(a.label, a.timer, at); continue; }
+        if (a.hard && late > AL_HARD_LATE_MS) { pass(a.id, at); if (remember_missed(a.id, at)) missed_card(a.label, a.timer, at); continue; }
         if (!a.hard && late > AL_MISSED_MS) { pass(a.id, at); continue; }
         if (late > AL_STALE_MS && !heard()) { wait = 1000; break; }
         if (g_ring.on) break;   // it waits for this one to end
@@ -805,7 +836,7 @@ void alarm_start(void)
     if (g_inited) return;
     InitializeCriticalSection(&g_cs);
     g_stop = 0;
-    g_n = g_njobs = 0;
+    g_n = g_njobs = g_nmissed = 0;
     g_acct[0] = 0;
     g_drift = 0;
     g_hear = g_was_on = FALSE;

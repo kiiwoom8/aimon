@@ -334,11 +334,18 @@ int main(void)
     g_njobs = 0;
     CHECK(take_view(_strdup("{\"now\":1,\"items\":[],\"phone\":1,\"armed\":2}")) && g_n == 0 && g_armed == 2);
 
+    // A missed hard fire is stored on this device and is not shown twice after a restart.
+    CHECK(remember_missed("a1", at));
+    alarms_save();
+    g_nmissed = 0;
+    alarms_load();
+    CHECK(!remember_missed("a1", at));
+
     // three reads of a signed-out identity drop the account's alarms, one does not
     list("pc", "alarm", 0, 1, t_now + 1000000, 0, 1, 1);
     CHECK(!account_ready() && g_n == 1);
     CHECK(!account_ready() && g_n == 1);
-    CHECK(!account_ready() && g_n == 0 && !g_acct[0]);
+    CHECK(!account_ready() && g_n == 0 && !g_acct[0] && g_nmissed == 0);
 
     {   // the sound file: a header, and nothing clipped
         BYTE *w = (BYTE *)malloc(44 + WAV_N * 2);
