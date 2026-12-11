@@ -2168,6 +2168,42 @@ BOOL tailmon_alarm_transport_start(void)
     return TRUE;
 }
 
+typedef struct { HANDLE ready; HINTERNET list[TP_CLOSE_MAX + 1]; } AlarmClose;
+static DWORD WINAPI alarm_close_thread(LPVOID arg)
+{
+    AlarmClose *c = (AlarmClose *)arg;
+    int i;
+    WaitForSingleObject(c->ready, INFINITE);
+    CloseHandle(c->ready);
+    for (i = 0; c->list[i]; ++i) InternetCloseHandle(c->list[i]);
+    free(c);
+    return 0;
+}
+
+// Abort a guard call on a closer thread before joining its alarm worker; WinINet close can block.
+void tailmon_alarm_transport_stop_begin(void)
+{
+    AlarmClose *c;
+    HANDLE closer;
+    int i, n = 0;
+    if (!g_alarm_only) return;
+    InterlockedExchange(&g_stopping, 1);
+    EnterCriticalSection(&g_h_cs);
+    g_h_stop = TRUE;
+    LeaveCriticalSection(&g_h_cs);
+    c = (AlarmClose *)calloc(1, sizeof(*c));
+    if (!c) return;  // the worker keeps its handles and timeouts
+    c->ready = CreateEventW(NULL, FALSE, FALSE, NULL);
+    if (!c->ready) { free(c); return; }
+    closer = CreateThread(NULL, 0, alarm_close_thread, c, 0, NULL);
+    if (!closer) { CloseHandle(c->ready); free(c); return; }
+    CloseHandle(closer);
+    EnterCriticalSection(&g_h_cs);
+    for (i = 0; i < TP_PARCEL_SLOTS; ++i) n = take_locked(&g_pzh[i], c->list, n);
+    LeaveCriticalSection(&g_h_cs);
+    SetEvent(c->ready);
+}
+
 void tailmon_alarm_transport_stop(void)
 {
     if (!g_alarm_only) return;

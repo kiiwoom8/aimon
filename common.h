@@ -822,6 +822,7 @@ BOOL tailmon_shared_active(void);           // any thread: signed in, presence r
 // A device-API call: args_json is the text between the brackets of "args". Returns the answer's `v` as a malloc'd JSON text, or NULL
 // with `why` set ("aimon: <code>: <sentence>" for a server error). The calls abort at quit (tailmon_presence_stop closes their handles).
 BOOL tailmon_alarm_transport_start(void);  // guard process only, before its alarm worker
+void tailmon_alarm_transport_stop_begin(void); // abort guard calls before joining
 void tailmon_alarm_transport_stop(void);   // after the alarm worker has joined
 char *tailmon_call(const char *fn, const char *args_json, int slot, char *why, int cch);
 const char *tailmon_jfind(const char *obj, const char *key);   // the value of a key of the object at obj, or NULL

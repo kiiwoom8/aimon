@@ -5992,7 +5992,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 
 ### Alarm-only transport
 
-A separate alarm process can initialize `tailmon_call` transport without starting presence, notes or parcel workers. Its caller must join the alarm worker before closing the transport; the process and handoff are separate work.
+A separate alarm process can initialize `tailmon_call` transport without starting presence, notes or parcel workers. Its caller aborts connections asynchronously, then joins the alarm worker before closing the transport; the process and handoff are separate work.
 
 ### PC hard-ring timing
 
