@@ -33,13 +33,15 @@
 #define WM_CL_VIEW    (WM_APP + 1)            // the worker to the window: a new list (or a failed first read)
 #define WM_CL_FAIL    (WM_APP + 2)            // the worker to the window: a change was refused or given up
 #define CL_TM_UNDO    1
+#define CL_TM_TICK    2                       // once a second while a timer counts down
 
 typedef struct {
     char id[16], dev[8], t[8];
     WCHAR label[CL_LABEL + 1];
     BOOL timer;
     int pending;   // 0 as the server has it, PEND_SET a change is on its way, PEND_NEW a row the server has not answered yet (nothing to edit)
-    int on, days, mins, rise, hol, snz, hard, pre;
+    int on, days, rise, hol, snz, hard, pre;
+    double mins;                           // a timer's length (may be a fraction: 1.5 is 90 s)
     long long at, live;
 } ClItem;
 enum { PEND_SET = 1, PEND_NEW = 2 };
@@ -60,6 +62,7 @@ static int g_njobs;
 static ClFail g_fails[8];
 static int g_nfails;
 static char g_tz[64];
+static long long g_off;                       // the server's clock minus this PC's, ms (from the view's `now`), under g_cs
 static DWORD g_req_n;
 static volatile LONG g_offline;
 
@@ -77,7 +80,7 @@ static HFONT g_hfont;
 static HBRUSH g_br_field;
 static int g_lh;
 static GpFontFamily *gf_family;
-static GpFont *f_time, *f_title, *f_row, *f_small, *f_small_b, *f_chip;
+static GpFont *f_time, *f_row_b, *f_row, *f_small, *f_small_b, *f_chip;
 static GpStringFormat *sf_line, *sf_center;
 static HDC g_bdc;
 static HBITMAP g_bbmp, g_bold;
@@ -93,14 +96,18 @@ static char g_ed_id[16];                      // the row an inline edit belongs 
 static int g_ed_what;                         // 0 none, PM_T or PM_LABEL
 static WCHAR g_problem[200];
 static int g_scroll;
+enum { TAB_ALARM, TAB_TIMER, CL_TABS };
+static int g_tab;
+static const int QUICK[] = {1, 3, 5, 10, 15, 30};   // the timer tab's chips, minutes (as the phone's)
+#define CL_QUICKS ((int)(sizeof(QUICK) / sizeof(QUICK[0])))
 
 // Hit list: the layout, one typed rect per control, rebuilt by layout(); paint and the mouse both read it
-enum { H_NONE, H_CLOSE, H_ROW, H_TIME, H_LABEL, H_SW, H_DAY, H_HARD, H_PRE, H_SNZ, H_DEL, H_UNDO, H_SEND, H_PROBLEM };
+enum { H_NONE, H_CLOSE, H_ROW, H_TIME, H_LABEL, H_SW, H_DAY, H_HARD, H_PRE, H_SNZ, H_DEL, H_UNDO, H_SEND, H_PROBLEM, H_TAB, H_QUICK };
 typedef struct { int k, i, d; RECT r; } Hit;
 #define CL_HITS 600
 static Hit g_h[CL_HITS];
 static int g_nh;
-static struct { int W, H, head_h, list_t, list_b, content_h, scroll_max; RECT field, undo, send; BOOL undo_on; } L;
+static struct { int W, H, head_h, tabs_y, quick_y, list_t, list_b, content_h, scroll_max, nvis; RECT field, undo, send; BOOL undo_on; } L;
 static Hit g_hover, g_press;
 
 #define S(v) MulDiv((v), (int)g_dpi, 96)
@@ -191,6 +198,22 @@ static int get_int(const char *obj, const char *key)
     return v ? (int)tailmon_jnum(v) : 0;
 }
 
+static double get_num(const char *obj, const char *key)
+{
+    const char *v = tailmon_jfind(obj, key);
+    return v ? strtod(v, NULL) : 0;
+}
+
+static long long local_ms(void)
+{
+    FILETIME ft;
+    ULARGE_INTEGER u;
+    GetSystemTimeAsFileTime(&ft);
+    u.LowPart = ft.dwLowDateTime;
+    u.HighPart = ft.dwHighDateTime;
+    return (long long)((u.QuadPart - 116444736000000000ULL) / 10000ULL);
+}
+
 // The device's zone as an IANA name, from the system's ICU (Windows 10 1903 and later); empty = the server keeps the zone it has.
 static void iana_zone(char *out, size_t cch)
 {
@@ -233,7 +256,7 @@ static BOOL read_item(const char *p, ClItem *a)
     a->timer = strcmp(kind, "timer") == 0;
     a->on = get_int(p, "on");
     a->days = get_int(p, "days");
-    a->mins = get_int(p, "mins");
+    a->mins = get_num(p, "mins");
     a->rise = get_int(p, "rise");
     a->hol = get_int(p, "hol");
     a->snz = get_int(p, "snz");
@@ -268,6 +291,7 @@ static BOOL take_view(char *v)
         EnterCriticalSection(&g_cs);
         memcpy(g_view, tmp, sizeof(ClItem) * (size_t)n);
         g_nview = n;
+        { const char *now = tailmon_jfind(v, "now"); if (now && tailmon_jnum(now) > 0) g_off = tailmon_jnum(now) - local_ms(); }
         LeaveCriticalSection(&g_cs);
         ok = TRUE;
     }
@@ -314,6 +338,8 @@ static void rows_rebuild(void)
             snprintf(a->id, sizeof(a->id), "%s", j->id);
             lstrcpynW(a->label, j->text, CL_LABEL + 1);
             snprintf(a->t, sizeof(a->t), "--:--");
+            a->timer = j->p.timer;
+            a->mins = j->p.mins;
             a->on = 1;
             a->pending = PEND_NEW;
         } else {
@@ -390,36 +416,47 @@ static void put_json_item_patch(AimonBuf *a, const ClJob *j)
 
 enum { JR_RETRY = 0, JR_OK, JR_REFUSED };
 
+// The call's arguments for a job (the worker; also checked by tools/clock_preview.c)
+static void put_job_args(AimonBuf *args, const ClJob *j, const char *tz)
+{
+    char u8[800];
+    aimon_buf_str(args, "{\"req\":");
+    aimon_buf_json(args, j->req);
+    if (j->op == CJ_ADD && !j->text[0]) {   // a quick timer: its length, no words to read
+        char num[48];
+        snprintf(num, sizeof(num), ",\"alarm\":{\"kind\":\"timer\",\"mins\":%.4f}", j->p.mins);
+        aimon_buf_str(args, num);
+    } else if (j->op == CJ_ADD) {
+        w_to_u8(j->text, u8, sizeof(u8));
+        aimon_buf_str(args, ",\"text\":");
+        aimon_buf_json(args, u8);
+    } else {
+        aimon_buf_str(args, ",\"id\":");
+        aimon_buf_json(args, j->id);
+        if (j->op == CJ_SET) {
+            aimon_buf_str(args, ",\"patch\":");
+            put_json_item_patch(args, j);
+        }
+    }
+    if (tz[0] && j->op != CJ_DEL) {
+        aimon_buf_str(args, ",\"tz\":");
+        aimon_buf_json(args, tz);
+    }
+    aimon_buf_str(args, "}");
+}
+
 static int do_job(const ClJob *j, char *why, int cch)
 {
     AimonBuf args = {0};
     char *v;
-    char u8[800], tz[64];
+    char tz[64];
     const char *fn = j->op == CJ_ADD ? "alarmAdd" : j->op == CJ_DEL ? "alarmDel" : "alarmSet";
 
     why[0] = 0;
     EnterCriticalSection(&g_cs);
     snprintf(tz, sizeof(tz), "%s", g_tz);
     LeaveCriticalSection(&g_cs);
-    aimon_buf_str(&args, "{\"req\":");
-    aimon_buf_json(&args, j->req);
-    if (j->op == CJ_ADD) {
-        w_to_u8(j->text, u8, sizeof(u8));
-        aimon_buf_str(&args, ",\"text\":");
-        aimon_buf_json(&args, u8);
-    } else {
-        aimon_buf_str(&args, ",\"id\":");
-        aimon_buf_json(&args, j->id);
-        if (j->op == CJ_SET) {
-            aimon_buf_str(&args, ",\"patch\":");
-            put_json_item_patch(&args, j);
-        }
-    }
-    if (tz[0] && j->op != CJ_DEL) {
-        aimon_buf_str(&args, ",\"tz\":");
-        aimon_buf_json(&args, tz);
-    }
-    aimon_buf_str(&args, "}");
+    put_job_args(&args, j, tz);
     if (args.failed || !args.p) { free(args.p); snprintf(why, cch, "out of memory"); return JR_RETRY; }
     v = tailmon_call(fn, args.p, CL_SLOT, why, cch);
     free(args.p);
@@ -568,7 +605,7 @@ BOOL clock_can_open(void) { return alarm_can_open(); }
 
 static void fonts_free(void)
 {
-    GpFont **all[] = {&f_time, &f_title, &f_row, &f_small, &f_small_b, &f_chip};
+    GpFont **all[] = {&f_time, &f_row_b, &f_row, &f_small, &f_small_b, &f_chip};
     size_t i;
     for (i = 0; i < sizeof(all) / sizeof(all[0]); ++i) if (*all[i]) { GdipDeleteFont(*all[i]); *all[i] = NULL; }
     if (sf_line) GdipDeleteStringFormat(sf_line);
@@ -595,7 +632,7 @@ static BOOL fonts_ensure(void)
     else if (GdipCreateFontFamilyFromName(L"Segoe UI", NULL, &gf_family) == Ok) lstrcpynW(g_face, L"Segoe UI", 32);
     else return FALSE;
     f_time = mkfont(26, FontStyleBold);
-    f_title = mkfont(18, FontStyleBold);
+    f_row_b = mkfont(15, FontStyleBold);
     f_row = mkfont(15, FontStyleRegular);
     f_small = mkfont(13, FontStyleRegular);
     f_small_b = mkfont(13, FontStyleBold);
@@ -712,10 +749,12 @@ static const WCHAR *day_letter(int d)   // d 0 = Monday
     return one;
 }
 
+static void length_text(double mins, WCHAR *out, int cch);
+
 static void days_text(const ClItem *a, WCHAR *out, int cch)
 {
     int d, n = 0;
-    if (a->timer) { _snwprintf(out, (size_t)cch, TX(T_CL_TIMER_N), a->mins); out[cch - 1] = 0; return; }
+    if (a->timer) { length_text(a->mins, out, cch); return; }
     if (!a->days) { lstrcpynW(out, TX(T_CL_ONCE), cch); return; }
     if (a->days == 127) { lstrcpynW(out, TX(T_CL_DAILY), cch); return; }
     if (a->days == 31) { lstrcpynW(out, TX(T_CL_WEEKDAYS), cch); return; }
@@ -726,6 +765,46 @@ static void days_text(const ClItem *a, WCHAR *out, int cch)
         if (n++) lstrcatW(out, L" ");
         if (lstrlenW(out) + 4 < cch) lstrcatW(out, day_letter(d));
     }
+}
+
+static long long server_now(void)
+{
+    long long off;
+    EnterCriticalSection(&g_cs);
+    off = g_off;
+    LeaveCriticalSection(&g_cs);
+    return local_ms() + off;
+}
+
+// A timer's length in words: 5분, 1시간, 1분 30초, 30초
+static void length_text(double mins, WCHAR *out, int cch)
+{
+    long long secs = (long long)(mins * 60 + 0.5);
+    WCHAR a[32], b[32];
+    out[0] = 0;
+    if (secs <= 0) return;
+    if (secs % 3600 == 0) { _snwprintf(a, 32, TX(T_CL_HOUR_N), (int)(secs / 3600)); a[31] = 0; lstrcpynW(out, a, cch); return; }
+    if (secs < 60) { _snwprintf(a, 32, TX(T_CL_SEC_N), (int)secs); a[31] = 0; lstrcpynW(out, a, cch); return; }
+    _snwprintf(a, 32, TX(T_CL_MIN_N), (int)(secs / 60));
+    a[31] = 0;
+    if (secs % 60 == 0) { lstrcpynW(out, a, cch); return; }
+    _snwprintf(b, 32, TX(T_CL_SEC_N), (int)(secs % 60));
+    b[31] = 0;
+    _snwprintf(out, (size_t)cch, L"%ls %ls", a, b);
+    out[cch - 1] = 0;
+}
+
+// The countdown of a timer row: m:ss, h:mm:ss from an hour; its length while it is off or not answered yet; "끝났어요" at zero
+static void left_text(const ClItem *a, WCHAR *out, int cch)
+{
+    long long ms, secs;
+    if (!a->on || a->pending == PEND_NEW || a->at <= 0) { length_text(a->mins, out, cch); return; }
+    ms = a->at - server_now();
+    if (ms <= 0) { lstrcpynW(out, TX(T_CL_TIMER_DONE), cch); return; }
+    secs = (ms + 999) / 1000;
+    if (secs >= 3600) _snwprintf(out, (size_t)cch, L"%d:%02d:%02d", (int)(secs / 3600), (int)(secs / 60 % 60), (int)(secs % 60));
+    else _snwprintf(out, (size_t)cch, L"%d:%02d", (int)(secs / 60), (int)(secs % 60));
+    out[cch - 1] = 0;
 }
 
 static int next_pre(int v) { return v == 0 ? 15 : v == 15 ? 30 : v == 30 ? 60 : 0; }
@@ -740,7 +819,7 @@ static void hit_add(int k, int i, int d, RECT r)
 }
 
 static int row_closed_h(void) { return S(72); }
-static int row_open_extra(const ClItem *a) { return a->timer ? S(56) : S(160); }
+static int row_open_extra(const ClItem *a) { (void)a; return S(160); }
 
 static void place_children(void)
 {
@@ -758,6 +837,9 @@ static void layout(void)
     L.W = cl.right;
     L.H = cl.bottom;
     L.head_h = S(56);
+    L.tabs_y = S(10);   // the tabs stand in the header row, where a title would be
+    L.quick_y = L.head_h;
+    if (g_tab == TAB_TIMER) L.head_h += S(48);
     L.undo_on = g_gone_id[0] != 0;
     L.field = R(S(12), L.H - S(12) - bar_h, L.W - S(12) - S(52), L.H - S(12));
     L.send = R(L.W - S(12) - S(44), L.H - S(12) - S(48), L.W - S(12), L.H - S(12) - S(4));
@@ -772,18 +854,30 @@ static void layout(void)
     g_nh = 0;
     side = S(12);
     gap = S(8);
-    hit_add(H_CLOSE, 0, 0, R(L.W - S(48), S(8), L.W - S(8), S(48)));
+    hit_add(H_CLOSE, 0, 0, R(L.W - S(48), S(8), L.W - S(48) + S(40), S(48)));
+    {
+        int t, tw = (L.W - S(8) - S(52)) / CL_TABS;
+        for (t = 0; t < CL_TABS; ++t) hit_add(H_TAB, 0, t, R(S(8) + t * tw, L.tabs_y, S(8) + (t + 1) * tw, L.tabs_y + S(38)));
+    }
+    if (g_tab == TAB_TIMER) {
+        int q, qw = (L.W - 2 * S(12) - (CL_QUICKS - 1) * S(6)) / CL_QUICKS;
+        for (q = 0; q < CL_QUICKS; ++q) hit_add(H_QUICK, 0, q, R(S(12) + q * (qw + S(6)), L.quick_y + S(4), S(12) + q * (qw + S(6)) + qw, L.quick_y + S(40)));
+    }
+    L.nvis = 0;
     y = L.list_t + S(4) - g_scroll;
     for (i = 0; i < g_nrows; ++i) {
         const ClItem *a = &g_rows[i];
-        BOOL open = strcmp(a->id, g_open_id) == 0;
+        BOOL open = !a->timer && strcmp(a->id, g_open_id) == 0;
+        if (a->timer != (g_tab == TAB_TIMER)) continue;
+        ++L.nvis;
         int h = row_closed_h() + (open ? row_open_extra(a) : 0);
         RECT card = R(side, y, L.W - side, y + h);
         int ty = y + S(8);
         hit_add(H_ROW, i, 0, card);
         hit_add(H_TIME, i, 0, R(card.left + S(8), ty, card.left + S(132), ty + S(56)));
-        hit_add(H_LABEL, i, 0, R(card.left + S(136), ty + S(4), card.right - S(70), ty + S(30)));
-        hit_add(H_SW, i, 0, R(card.right - S(62), ty + S(10), card.right - S(8), ty + S(46)));
+        hit_add(H_LABEL, i, 0, R(card.left + S(136), ty + S(4), card.right - S(a->timer ? 82 : 70), ty + S(30)));
+        if (a->timer) hit_add(H_DEL, i, 0, R(card.right - S(74), ty + S(10), card.right - S(8), ty + S(46)));   // 취소
+        else hit_add(H_SW, i, 0, R(card.right - S(62), ty + S(10), card.right - S(8), ty + S(46)));
         if (open) {
             int x = card.left + S(14), yy = y + row_closed_h() + S(4);
             if (!a->timer) {
@@ -798,9 +892,6 @@ static void layout(void)
                     hit_add(H_SNZ, i, 0, R(x, yy, x + half, yy + S(34)));
                     hit_add(H_DEL, i, 0, R(x + half + S(8), yy, x + 2 * half + S(8), yy + S(34)));
                 }
-            } else {
-                int half = (card.right - card.left - S(28) - S(8)) / 2;
-                hit_add(H_DEL, i, 0, R(x + half + S(8), yy + S(4), x + 2 * half + S(8), yy + S(38)));
             }
         }
         y += h + gap;
@@ -886,10 +977,10 @@ static void draw_rows(GpGraphics *g, GpSolidFill *br)
         }
         case H_TIME:
             if (g_ed_what == PM_T && strcmp(g_ed_id, a->id) == 0) break;   // the edit field is over it
-            if (a->timer) _snwprintf(buf, 96, TX(T_CL_TIMER_N), a->mins);
+            if (a->timer) left_text(a, buf, 96);
             else if (!MultiByteToWideChar(CP_UTF8, 0, a->t, -1, buf, 8)) lstrcpynW(buf, L"--:--", 96);
             buf[95] = 0;
-            ptext(g, br, a->timer ? f_row : f_time, sf_line, buf, h->r, a->on ? P.ink : P.ink3);
+            ptext(g, br, f_time, sf_line, buf, h->r, a->on ? P.ink : P.ink3);
             break;
         case H_LABEL: {
             RECT up = h->r, dn = h->r;
@@ -933,7 +1024,7 @@ static void draw_rows(GpGraphics *g, GpSolidFill *br)
             draw_chip(g, br, h->r, buf, is_hot(h), FALSE, FALSE);
             break;
         case H_DEL:
-            draw_chip(g, br, h->r, TX(T_CL_DEL), is_hot(h), FALSE, TRUE);
+            draw_chip(g, br, h->r, TX(a->timer ? T_CL_CANCEL : T_CL_DEL), is_hot(h), FALSE, TRUE);
             break;
         default:
             break;
@@ -943,12 +1034,26 @@ static void draw_rows(GpGraphics *g, GpSolidFill *br)
 
 static void draw_head(GpGraphics *g, GpSolidFill *br)
 {
-    RECT head = R(0, 0, L.W, L.head_h), t = R(S(20), 0, L.W - S(60), L.head_h);
+    RECT head = R(0, 0, L.W, L.head_h);
     const Hit *x = NULL;
     int i;
     aimon_draw_fillrr(g, br, &head, 0, P.surface);
-    ptext(g, br, f_title, sf_line, TX(T_MOD_ALARM), t, P.ink);
-    for (i = 0; i < g_nh; ++i) if (g_h[i].k == H_CLOSE) x = &g_h[i];
+    for (i = 0; i < g_nh; ++i) {
+        const Hit *h = &g_h[i];
+        if (h->k == H_CLOSE) x = h;
+        if (h->k == H_TAB) {
+            RECT line = R(h->r.left + S(14), h->r.bottom - S(3), h->r.right - S(14), h->r.bottom);
+            BOOL on = h->d == g_tab;
+            if (!on && is_hot(h)) aimon_draw_fillrr(g, br, &h->r, S(10), P.surface2);
+            ptext(g, br, on ? f_row_b : f_row, sf_center, TX(h->d == TAB_TIMER ? T_CL_TAB_TIMER : T_CL_TAB_ALARM), h->r, on ? P.ink : P.ink2);
+            if (on) aimon_draw_fillrr(g, br, &line, S(2), P.acc);
+        } else if (h->k == H_QUICK) {
+            WCHAR q[32];
+            _snwprintf(q, 32, TX(T_CL_MIN_N), QUICK[h->d]);
+            q[31] = 0;
+            draw_chip(g, br, h->r, q, is_hot(h), TRUE, FALSE);   // lit: unlit chips are the card colour and the header is not a card
+        }
+    }
     if (x) {
         double cx = (x->r.left + x->r.right) / 2.0, cy = (x->r.top + x->r.bottom) / 2.0, u = S(6);
         GpPen *pen = NULL;
@@ -1001,8 +1106,13 @@ static void draw_bottom(GpGraphics *g, GpSolidFill *br)
 static void draw_empty(GpGraphics *g, GpSolidFill *br)
 {
     RECT a = R(S(24), L.list_t + S(40), L.W - S(24), L.list_t + S(120));
-    if (g_nrows) return;
-    ptext(g, br, f_row, sf_center, InterlockedCompareExchange(&g_loaded, 0, 0) ? TX(T_CL_EMPTY) : TX(T_CL_LOADING), a, P.ink3);
+    BOOL loaded = InterlockedCompareExchange(&g_loaded, 0, 0) != 0;
+    if (L.nvis) return;
+    ptext(g, br, f_row, sf_center, !loaded ? TX(T_CL_LOADING) : g_tab == TAB_TIMER ? TX(T_CL_TIMER_EMPTY) : TX(T_CL_EMPTY), a, P.ink3);
+    if (loaded && g_tab == TAB_TIMER) {
+        RECT b = R(a.left, a.top + S(32), a.right, a.top + S(60));
+        ptext(g, br, f_small, sf_center, TX(T_CL_TIMER_EMPTY2), b, P.ink3);
+    }
 }
 
 static void paint(HDC dc)
@@ -1153,7 +1263,21 @@ static void add_words(void)
     if (g_nrows >= CL_MAX) { problem_set(TX(T_CL_FULL)); return; }
     ZeroMemory(&j, sizeof(j));
     j.op = CJ_ADD;
-    lstrcpynW(j.text, text, 200);
+    j.p.timer = g_tab == TAB_TIMER;   // where the saving row shows until the server says what the words were
+    if (g_tab == TAB_TIMER) {   // "20" and "7.5" are minutes; anything else is words for the server to read ("20분 라면")
+        WCHAR *end = NULL, copy[200];
+        double v;
+        BOOL plain = TRUE;
+        int k;
+        lstrcpynW(copy, text, 200);
+        for (k = 0; copy[k]; ++k) {
+            if (copy[k] == L',') copy[k] = L'.';
+            else if (!(copy[k] >= L'0' && copy[k] <= L'9') && copy[k] != L'.') plain = FALSE;
+        }
+        v = plain ? wcstod(copy, &end) : 0;
+        if (plain && end && !*end && v >= 1.0 / 12 && v <= 7 * 1440) j.p.mins = v;
+    }
+    if (!j.p.mins) lstrcpynW(j.text, text, 200);
     snprintf(j.id, sizeof(j.id), "n%02x%02x%02x", (unsigned)(GetTickCount() & 255), (unsigned)(g_req_n & 255), (unsigned)(GetCurrentProcessId() & 255));
     g_problem[0] = 0;
     SetWindowTextW(g_ed_new, L"");
@@ -1183,6 +1307,34 @@ static void on_fails(void)
     relayout();
 }
 
+static void tab_set(int tab)
+{
+    if (tab < 0 || tab >= CL_TABS || tab == g_tab) return;
+    if (g_ed_what) edit_end(TRUE);
+    g_tab = tab;
+    g_open_id[0] = 0;
+    g_problem[0] = 0;
+    g_scroll = 0;
+    if (g_ed_new) InvalidateRect(g_ed_new, NULL, TRUE);
+    relayout();
+}
+
+static void quick_timer(int minutes)
+{
+    ClJob j;
+    if (g_nrows >= CL_MAX) { problem_set(TX(T_CL_FULL)); return; }
+    ZeroMemory(&j, sizeof(j));
+    j.op = CJ_ADD;
+    j.p.timer = TRUE;
+    j.p.mins = minutes;
+    snprintf(j.id, sizeof(j.id), "n%02x%02x%02x", (unsigned)(GetTickCount() & 255), (unsigned)(g_req_n & 255), (unsigned)(GetCurrentProcessId() & 255));
+    g_problem[0] = 0;
+    flush_gone();
+    queue_job(&j);
+    g_scroll = 0;
+    relayout();
+}
+
 static void activate(const Hit *h)
 {
     ClItem *a = (h->k >= H_ROW && h->k <= H_DEL && h->i < g_nrows) ? &g_rows[h->i] : NULL;
@@ -1194,14 +1346,22 @@ static void activate(const Hit *h)
     case H_CLOSE:
         window_destroy();
         return;
+    case H_TAB:
+        tab_set(h->d);
+        return;
+    case H_QUICK:
+        if (h->d >= 0 && h->d < CL_QUICKS) quick_timer(QUICK[h->d]);
+        return;
     case H_ROW:
         if (g_ed_what) edit_end(TRUE);
+        if (a->timer) return;   // a timer has nothing to open
         if (strcmp(g_open_id, a->id) == 0) g_open_id[0] = 0;
         else snprintf(g_open_id, sizeof(g_open_id), "%s", a->id);
         g_problem[0] = 0;
         break;
     case H_TIME: case H_LABEL:
-        snprintf(g_open_id, sizeof(g_open_id), "%s", a->id);
+        if (a->timer && h->k == H_TIME) return;
+        if (!a->timer) snprintf(g_open_id, sizeof(g_open_id), "%s", a->id);
         layout();
         {   // the rects moved with the row opening: take the same control again
             int i;
@@ -1293,7 +1453,7 @@ static LRESULT CALLBACK edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     if (msg == WM_KILLFOCUS && wnd == g_ed_row && g_ed_what && !g_closing && (HWND)wp != g_win) edit_end(TRUE);
     if (msg == WM_PAINT && wnd == g_ed_new) {
         LRESULT r = CallWindowProcW(g_edit_proc, wnd, msg, wp, lp);
-        edit_placeholder(wnd, TX(T_CL_HINT));
+        edit_placeholder(wnd, TX(g_tab == TAB_TIMER ? T_CL_TIMER_HINT : T_CL_HINT));
         return r;
     }
     if (msg == WM_CHAR || msg == WM_KEYUP || msg == WM_PASTE || msg == WM_CUT) {
@@ -1412,6 +1572,10 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_TIMER:
         if (wp == CL_TM_UNDO) { flush_gone(); relayout(); }
+        else if (wp == CL_TM_TICK && g_tab == TAB_TIMER && L.nvis && wnd == g_win) {
+            RECT list = R(0, L.list_t, L.W, L.list_b);
+            InvalidateRect(wnd, &list, FALSE);
+        }
         return 0;
     case WM_CL_VIEW:
         if (wnd != g_win) return 0;
@@ -1452,6 +1616,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         if (wnd == g_win) {
             g_closing = TRUE;
             KillTimer(wnd, CL_TM_UNDO);
+            KillTimer(wnd, CL_TM_TICK);
             flush_gone();   // a delete asked for is kept past the closing
             secretary_dialog_state(SECRETARY_DIALOG_CLOCK, NULL, FALSE);
             g_post_wnd = NULL;
@@ -1546,6 +1711,8 @@ static void window_open(void)
     g_ed_what = 0;
     g_problem[0] = 0;
     g_scroll = 0;
+    g_tab = TAB_ALARM;
+    SetTimer(g_win, CL_TM_TICK, 1000, NULL);
     g_hover.k = g_press.k = H_NONE;
     g_post_wnd = g_win;
     InterlockedExchange(&g_open, 1);

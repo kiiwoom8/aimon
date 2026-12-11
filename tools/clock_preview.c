@@ -174,8 +174,8 @@ static BOOL click_hit(int kind, const char *id, int d)
         const Hit *h = &g_h[i];
         if (h->k != kind) continue;
         if (id && !(h->i < g_nrows && strcmp(g_rows[h->i].id, id) == 0)) continue;
-        if (kind == H_DAY && h->d != d) continue;
-        if (h->r.top < L.list_t && h->k != H_CLOSE && h->k != H_SEND) continue;
+        if ((kind == H_DAY || kind == H_TAB || kind == H_QUICK) && h->d != d) continue;
+        if (h->r.top < L.list_t && h->k != H_CLOSE && h->k != H_SEND && h->k != H_TAB && h->k != H_QUICK) continue;
         click_at((h->r.left + h->r.right) / 2, (h->r.top + h->r.bottom) / 2);
         return TRUE;
     }
@@ -224,7 +224,6 @@ static void json_check(const ClJob *j, const char *want)
 static void behaviour(void)
 {
     ClJob j;
-    int before;
 
     open_win(pal_light, 0, 96);
     CHECK(g_nrows == 4, "four rows from the view");
@@ -310,16 +309,58 @@ static void behaviour(void)
     clear_jobs();
     CHECK(g_nrows == 4, "(job dropped: the view still has it)");
 
-    // a timer's row: no days, no hard; deleting works
-    CHECK(click_hit(H_ROW, "a0000004", 0), "timer row opens");
-    before = 0;
+    // the timer tab: only the timers, a cancel (not a switch), the quick chips; the countdown counts from the server's clock
+    CHECK(click_hit(H_TAB, NULL, TAB_TIMER), "timer tab");
+    CHECK(g_tab == TAB_TIMER && L.nvis == 1, "the timer tab shows the one timer");
     {
-        int i;
-        for (i = 0; i < g_nh; ++i) if (g_h[i].k == H_DAY || g_h[i].k == H_HARD || g_h[i].k == H_PRE) ++before;
+        int i, sw = 0, del = 0, quick = 0;
+        WCHAR left[96];
+        for (i = 0; i < g_nh; ++i) { sw += g_h[i].k == H_SW; del += g_h[i].k == H_DEL; quick += g_h[i].k == H_QUICK; }
+        CHECK(sw == 0 && del == 1 && quick == 6, "a timer has a cancel and no switch; six quick chips");
+        left_text(row_of("a0000004"), left, 96);
+        CHECK(wcsncmp(left, L"10:0", 4) == 0 || wcsncmp(left, L"9:5", 3) == 0, "the countdown is about ten minutes");
+        length_text(1.5, left, 96);
+        CHECK(wcscmp(left, L"1분 30초") == 0 || g_cfg.secretary_lang != 1, "1.5 minutes in words");
+        length_text(60, left, 96);
+        CHECK(wcscmp(left, L"1시간") == 0 || g_cfg.secretary_lang != 1, "60 minutes in words");
     }
-    CHECK(before == 0, "a timer has no day, hard or pre chips");
-    save(L"light-100-timer-open");
-    g_open_id[0] = 0;
+    save(L"light-100-timers");
+    CHECK(click_hit(H_ROW, "a0000004", 0) && g_open_id[0] == 0, "a timer row does not open");
+    CHECK(click_hit(H_QUICK, NULL, 3), "quick chip 10");
+    j = last_job();
+    CHECK(njobs() == 1 && j.op == CJ_ADD && !j.text[0] && j.p.timer && j.p.mins == 10, "a quick chip adds a 10 minute timer");
+    {
+        AimonBuf b = {0};
+        put_job_args(&b, &j, "Asia/Seoul");
+        CHECK(b.p && strstr(b.p, "\"alarm\":{\"kind\":\"timer\",\"mins\":10.0000}") && strstr(b.p, "\"tz\":\"Asia/Seoul\"") && !strstr(b.p, "text"), "the quick timer's arguments");
+        free(b.p);
+    }
+    CHECK(g_nrows == 5 && row_of(j.id) && row_of(j.id)->timer && row_of(j.id)->pending == PEND_NEW, "a saving timer row shows");
+    CHECK(L.nvis == 2, "...on the timer tab");
+    save(L"light-100-timer-adding");
+    clear_jobs();
+    SetWindowTextW(g_ed_new, L"7.5");
+    add_words();
+    j = last_job();
+    CHECK(njobs() == 1 && !j.text[0] && j.p.mins == 7.5 && j.p.timer, "a number on the timer tab is minutes");
+    clear_jobs();
+    SetWindowTextW(g_ed_new, L"20분 라면");
+    add_words();
+    j = last_job();
+    CHECK(njobs() == 1 && j.text[0] && j.p.mins == 0 && j.p.timer, "words go to the server to read");
+    {
+        AimonBuf b = {0};
+        put_job_args(&b, &j, "");
+        CHECK(b.p && strstr(b.p, "\"text\":") && !strstr(b.p, "tz"), "the words' arguments");
+        free(b.p);
+    }
+    clear_jobs();
+    CHECK(click_hit(H_DEL, "a0000004", 0), "cancel the timer");
+    CHECK(L.nvis == 0 && g_gone_id[0], "it is hidden with the undo bar");
+    save(L"light-100-timer-undo");
+    CHECK(click_hit(H_UNDO, NULL, 0) && L.nvis == 1, "undo");
+    CHECK(click_hit(H_TAB, NULL, TAB_ALARM) && g_tab == TAB_ALARM && L.nvis == 3, "back to the alarms: the three alarms");
+    SetWindowTextW(g_ed_new, L"");
 
     // adding by words; the server's refusal puts the words back and says why
     SetWindowTextW(g_ed_new, L"내일 7시 반 기상");
@@ -416,6 +457,11 @@ static void shots(const char *tag, void (*pal)(SecretaryPalette *), int tsize, U
     click_hit(H_DEL, "a0000002", 0);
     _snwprintf(name, 64, L"%hs-undo", tag);
     save(name);
+    g_open_id[0] = 0;
+    click_hit(H_TAB, NULL, TAB_TIMER);
+    _snwprintf(name, 64, L"%hs-timers", tag);
+    save(name);
+    click_hit(H_TAB, NULL, TAB_ALARM);
     {   // nothing yet
         EnterCriticalSection(&g_cs);
         g_nview = 0;
@@ -423,6 +469,9 @@ static void shots(const char *tag, void (*pal)(SecretaryPalette *), int tsize, U
         g_gone_id[0] = 0;
         rows_rebuild();
         _snwprintf(name, 64, L"%hs-empty", tag);
+        save(name);
+        click_hit(H_TAB, NULL, TAB_TIMER);
+        _snwprintf(name, 64, L"%hs-timers-empty", tag);
         save(name);
     }
 }

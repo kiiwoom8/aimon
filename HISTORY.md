@@ -5779,7 +5779,11 @@ Owner's order: an app or a PC program as a shortcut with its icon, each kind vis
   jobs in order, each with a request id, and reads `alarms` every 15 s while the window is open. A refusal takes the change back and puts the typed words back with the server's reason; a
   connection that stays down for 60 s does the same. A row still waiting for the server's answer to its add (`PEND_NEW`) cannot be edited; a row with only a change on its way can.
 - **Layout is one typed hit list** (`Hit`, rebuilt by `layout()`): paint and mouse both read it, so they cannot disagree.
-- Not done yet in this window: 타이머, 스톱워치, 세계 시계 tabs (timers show in the same list for now). `tools/clock_preview.c` (`mingw32-make clock-test`) clicks every control and checks the queue; it saves PNGs. Not run against the real server or on a phone.
+- **The 타이머 tab** (tabs stand in the header row; the strip shows what exists): six quick chips (1 3 5 10 15 30 minutes, as the phone), a countdown per timer from the
+  server's clock (`g_off` = the view's `now` minus this PC's, so a wrong PC clock does not shift it; one tick a second repaints only the list), 취소 (with 되돌리기, like 삭제). A bare number
+  in the field is minutes ("20", "7.5"), anything else is words for the server ("20분 라면"). A quick timer is `alarmAdd {alarm:{kind:'timer', mins}}`, no words.
+  `ClItem.mins` is a double (a timer may be 90 s). A row the server has not answered shows on the tab where it was typed.
+- Not done yet in this window: 스톱워치 and 세계 시계 tabs. `tools/clock_preview.c` (`mingw32-make clock-test`) clicks every control and checks the queue; it saves PNGs. Not run against the real server or on a phone.
 
 ## 4. Complete commit log (non-merge, oldest first)
 
