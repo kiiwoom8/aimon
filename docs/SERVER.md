@@ -794,15 +794,17 @@ never receives the other kinds as something to run. A PC that did not add a prog
 **Calls** (every change carries a request id `req`, 8-64 of `A-Za-z0-9_-`: a repeat is answered with `{repeat: true, items: []}` and never done twice; every one is rate limited, `links`
 120 a minute): `links {since, trash, after, limit}` (with since 0 every live item, else what changed after it, a deleted item as its tombstone; `trash: 1` the
 trashed ones; items in id order, at most `limit` (1,500, up to 3,000) after the id `after`, `next` = the id to ask after, '' on the last page; answers
-`{seq, now, full, trash, items, folders, uses, total, next}`; a page whose seq differs from the first page's means start again), `linkAdd {req, items: [{label, kind, target, fold, pin, icon?}]}` (up to
-500; the same kind + target in the same folder is not added twice), `linkSet {req, id, patch: {label, target, fold, pin, del: 0}}`, `linkDel {req, ids, purge}`
-(to the trash; `purge` removes), `linkMove {req, ids, fold, after}`, `linkFolder {req, op: add | rename | move | del, ...}`, `linkIcon {req, id, png}`,
+`{seq, now, full, trash, items, folders, uses, total, next, slots}`, `slots` = the slot number -> link id of the view for old builds; a page is also at most 600 KB (a PC's WinINet reads 1 MiB), so long addresses make more pages; a page whose seq differs from the first page's means start again), `linkAdd {req, items: [{label, kind, target, fold, pin, icon?}]}` (up to
+500; the same kind + target in the same folder is not added twice), `linkSet {req, id (one or a list), patch: {label, target, fold, pin, del: 0}}`, `linkDel {req, ids, purge}`
+(to the trash; `purge` on a live link trashes it first, on a trashed one removes it and its icon), `linkMove {req, ids, fold, after}`, `linkFolder {req, op: add | rename | move | del, ...}`, `linkIcon {req, id, png}`,
 `linkIcons {ids}` (up to 60 -> `{icons: {id: png}}`), `linkUsed {id}` (no request id, no bump). The web page's functions of the same names take the session token.
 
 **Old builds.** The first call of an account builds its links from `slots` (1-60, pins, uses) once. Then `slots` is the derived view: the first 30 web links that fit
-in 8,600 characters (a link keeps its slot number in `linkmeta.slotmap`; the others take a free one, pinned first), written with every change. A `put` / `setSlots` from a build from before is a
-per-key diff against that view: a key it removed goes to the trash, a changed line edits its link, a new line adds a web link in that slot. Nothing a user keeps is lost by an old build; `app`
+in 8,600 characters and 8,900 bytes of the stored text (a Korean character is 3 bytes; the link that does not fit stays out of the view) (a link keeps its slot number in `linkmeta.slotmap`; the others take a free one, pinned first), written with every change. A `put` / `setSlots` from a build from before is a
+per-key diff against that view (a write with the base number it read; one without it never saw the document, so what it does not name stays and only an empty value deletes): a key it removed goes to the trash, a changed line edits its link, a new line adds a web link in that slot. The links and `slots` are written in the one batch under one change number. Nothing a user keeps is lost by an old build; `app`
 and `pc` items are not in the view.
+
+**Replies.** A change answers with the items it wrote (`items`); when that is over 600 KB (a whole folder renumbered) it answers `more: true` with none, and the client reads `links {since}` in pages.
 
 **Notes.** `wait` and `status` carry `linksSeq` only; a client keeps its own copy and asks `links {since: its seq}`. `wait` reads a document's seq from the start of
 its text (`{"seq":N,`) and parses only what moved.

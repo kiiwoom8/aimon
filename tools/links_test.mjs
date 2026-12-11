@@ -128,7 +128,7 @@ ok(L.some(i => i.target === 'https://oldnew.example/'), 'a new slot is a new lin
 // a build that knows nine slots keeps the rest
 const nine = { slots: { 1: 'Nine | https://nine.example/' }, updated: 3, by: 'old PC' };
 const count = pc('links', 0).items.length;
-pc('put', 'slots', nine);
+pc('put', 'slots', nine, web('slots').seq);
 eq(pc('links', 0).items.length, count - 8, 'a nine-slot writer clears 2-9 (it sent only 1) and keeps 10-30'); ok(pc('links', 0).items.some(i => i.label === 'Site 10'), '10 stays'); ok(pc('links', 0).items.some(i => i.label === 'Nine'), 'and its edit is applied');
 
 // ---- set, pin, folders, move
@@ -195,6 +195,8 @@ r = ph('linkIcon', req(), sid, png); ok(r.items[0].icon > 0, 'the item carries t
 eq(pc('linkIcons', [sid, 'l00000000']).icons, { [sid]: png }, 'icons by id');
 ok(err(() => ph('linkIcon', req(), sid, 'notapng')), 'not a PNG'); ok(err(() => ph('linkIcon', req(), sid, 'iVBORw0KGgo' + 'A'.repeat(17000))), 'too big');
 ok(!('licon:' + sid in env.API_.wait(me, 0, 0).docs), 'wait never pushes an icon');
+pc('linkDel', req(), [sid], 1);   // a live one goes to the trash first (its tombstone tells the other devices)
+ok(pc('links', 0, 1).items.some(i => i.id === sid), 'a purge of a live shortcut trashes it first');
 pc('linkDel', req(), [sid], 1);
 eq(readDoc('licon:' + sid), null, 'an icon goes with its shortcut');
 
@@ -208,6 +210,58 @@ ok(total >= 5000, '5,000 shortcuts: ' + total);
 for (const d16 of '0123456789abcdef') ok(JSON.stringify(readDoc('links:' + d16)).length < 256 * 1024, 'bucket ' + d16 + ' within the store limit');
 ok(JSON.stringify(readDoc('slots').value).length < 9000, 'the view of old builds still fits');
 ok(Date.now() - t0 < 60000, 'fast enough: ' + (Date.now() - t0) + ' ms');
+// ---- 연우's blockers (a2ddee5)
+{
+  // (1) a put without a base number never saw the document: what it does not name stays; an empty value deletes
+  const cs = web('slots'), had = Object.keys(cs.value.slots).length;
+  ok(had >= 2, 'slots hold several shortcuts: ' + had);
+  const firstKey = Object.keys(cs.value.slots)[0], A = { slots: { [firstKey]: 'Only A | https://only-a.example/' }, updated: 5, by: 'stale PC' };
+  const live0 = pc('links', 0, 0, '', 3000).total;
+  pc('put', 'slots', A);
+  const L2 = loadAll();
+  eq(L2.total, live0 + 0, 'a base-less put with one slot trashes nothing');
+  ok(L2.items.some(i => i.label === 'Only A'), 'and its edit is applied');
+  const gone = { slots: { [firstKey]: '' }, updated: 6, by: 'stale PC' };
+  pc('put', 'slots', gone);
+  eq(loadAll().total, live0 - 1, 'an empty value still deletes');
+  // (3) the view fits the document limit by bytes, in Korean too
+  const kr = Array.from({ length: 40 }, (_, i) => ({ label: '가'.repeat(79 - (i % 3)), target: 'https://kr.example/' + '가'.repeat(150) + i }));
+  cache.clear();
+  const csk = web('slots'), kput = { slots: {}, updated: 7, by: 'old PC', v: 3 };
+  for (let i = 1; i <= 30; i++) kput.slots[i] = '나'.repeat(70) + i + ' | https://kr.example/' + '가'.repeat(120) + i;   // 30 Korean shortcuts: about 14,000 bytes in the view
+  ok(JSON.stringify(kput).length < 8000, 'an old build may write this: ' + JSON.stringify(kput).length + ' characters');
+  const kr1 = pc('put', 'slots', kput, csk.seq);
+  ok(kr1.stored, 'it is stored (the view is trimmed to what the document holds)');
+  const sd = data.get(env.docKey_(account, 'slots'));
+  ok(Buffer.byteLength(sd) <= 9216, 'the slots document is ' + Buffer.byteLength(sd) + ' bytes');
+  ok(Object.keys(JSON.parse(sd).value.slots).length >= 10 && Object.keys(JSON.parse(sd).value.slots).length < 30, 'with a part of them: ' + Object.keys(JSON.parse(sd).value.slots).length);
+  ok(loadAll().items.filter(i => i.target.startsWith('https://kr.example/')).length === 30, 'and every one of them is a link');
+  cache.clear();
+  r = pc('linkAdd', req(), kr);
+  ok(r.ids.length === 40, 'forty Korean links are added from a phone or PC: ' + r.ids.length);
+  ok(Buffer.byteLength(data.get(env.docKey_(account, 'slots'))) <= 9216, 'and the view still fits');
+  // an old build's put commits the links and `slots` together: one seq
+  const cs2 = web('slots'), put2 = JSON.parse(JSON.stringify(cs2.value)); put2.slots['1'] = 'Atomic | https://atomic.example/';
+  const before = env.seq_(account);
+  p = pc('put', 'slots', put2, cs2.seq);
+  eq(p.seq, before + 1, 'the put took one change number');
+  eq(JSON.parse(data.get(env.docKey_(account, 'slots'))).seq, p.seq, 'and `slots` has it');
+  eq(JSON.parse(data.get(env.docKey_(account, 'linkmeta'))).seq, p.seq, 'as the links do');
+  eq(p.value.by, put2.by, 'the writer\'s stamp stays');
+  // (2) pages and replies stay under 1 MiB with long addresses
+  const long = Array.from({ length: 1500 }, (_, i) => ({ label: 'Long ' + i, target: 'https://long.example/' + 'x'.repeat(920) + i }));
+  const lf = pc('linkFolder', req(), { op: 'add', name: 'Longs', p: '' }).folder; let ids = [];
+  for (let i = 0; i < 1500; i += 500) { cache.clear(); const rr = pc('linkAdd', req(), long.slice(i, i + 500).map(x => ({ ...x, fold: lf }))); ids = ids.concat(rr.ids); ok(JSON.stringify(rr).length < 1048576, 'an add reply is under 1 MiB'); }
+  const dflt = pc('links', 0);
+  ok(JSON.stringify(dflt).length < 1048576, 'the default page is ' + JSON.stringify(dflt).length + ' bytes');
+  const la = loadAll(); ok(la.items.filter(i => i.fold === lf).length === 1500, 'every long link is read through the pages');
+  cache.clear(); const big = pc('linkMove', req(), ids.slice(0, 500), '', ''); ok(JSON.stringify(big).length < 1048576, 'a renumbering reply stays small: ' + JSON.stringify(big).length);
+  ok(big.more || big.items.length <= 500, 'a long reply is flagged `more` and the client reads the delta in pages');
+  cache.clear(); pc('linkDel', req(), ids, 1); cache.clear(); pc('linkDel', req(), ids, 1);   // the account stays within its 8 MB for what follows
+  const kl = loadAll().items.filter(i => i.target.startsWith('https://kr.example/')).map(i => i.id);
+  for (let i = 0; i < kl.length; i += 500) { cache.clear(); pc('linkDel', req(), kl.slice(i, i + 500), 1); cache.clear(); pc('linkDel', req(), kl.slice(i, i + 500), 1); }
+}
+
 // the fixture of 연우's #59: 5,000 rows with 920-character URL suffixes (5.3 MB, over 16 buckets) used to be refused by a 256 KB bucket
 {
   const before = JSON.stringify(Object.fromEntries(data));

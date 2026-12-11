@@ -634,7 +634,9 @@ var API_ = {
       var val = JSON.parse(text);
       if (path === 'slots') {   // a build from before 30 slots writes 1-9 only: it must not wipe 10-30; the shortcuts live in Links.js, `slots` is their view for the builds that do not know that
         val = slotsKeepHigh_(cur, slotsKeep_(cur, val), limits_(me.account).slots);
-        val = linksFromSlotsPut_(me.account, me.device, cur, val);
+        var lk = linksFromSlotsPut_(me.account, me.device, cur, val, baseSeq === undefined || baseSeq === null);
+        val = lk.value;
+        if (lk.seq) return { stored: true, seq: lk.seq, value: val, at: Date.now(), by: me.device };   // written with the links, one seq
       }
       if (path === 'pet') val = petKeep_(cur, val, me.account);   // a PC from before a key was added writes the document without it: the stored value stays
       if (path === 'modules') val = modulesKeep_(cur, val);   // a build from before 일정 알림 / 날씨 기분 must not wipe their keys
@@ -2098,7 +2100,9 @@ var WEB_ = {
       var cur = read_(docKey_(s.a, 'slots'));
       if (base !== undefined && base !== null && Number(base) !== Number(cur ? cur.seq : 0))
         return { stored: false, seq: cur ? Number(cur.seq) || 0 : 0, value: cur && cur.value ? cur.value : null };
-      value = linksFromSlotsPut_(s.a, 'web', cur, value);   // the old editor of the numbered slots: a diff on the shortcut list
+      var lk = linksFromSlotsPut_(s.a, 'web', cur, value, base === undefined || base === null);   // the old editor of the numbered slots: a diff on the shortcut list
+      value = lk.value;
+      if (lk.seq) return { stored: true, seq: lk.seq, value: value };
       var n = bump_(s.a);
       write_(docKey_(s.a, 'slots'), { seq: n, value: value, at: Date.now(), by: 'web' });
       return { stored: true, seq: n, value: value };

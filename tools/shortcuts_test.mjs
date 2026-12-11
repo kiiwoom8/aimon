@@ -77,8 +77,8 @@ eq(web('slots').value.slots['12'], 'Mine | https://mine.example/', 'a key the wr
 eq(web('slots').value.slots['13'], 'Site 13 | https://example.com/13');
 
 // a v2 writer is the truth: cleared stays cleared
-p = api('put', 'slots', { slots: { 1: 'One | https://one.example/' }, v: 2 });
-eq(Object.keys(web('slots').value.slots), ['1'], 'v 2 replaces the list');
+p = api('put', 'slots', { slots: { 1: 'One | https://one.example/' }, v: 2 }, web('slots').seq);
+eq(Object.keys(web('slots').value.slots), ['1'], 'v 2 with the base number it read replaces the list (a write without one keeps what it does not name: links_test)');
 // no stored document: an old put is stored as it is
 for (const k of [...data.keys()]) if (k.startsWith(env.docKey_(account, ''))) data.delete(k);   // a fresh account: no document, no shortcut list
 p = api('put', 'slots', { slots: { 3: 'Three | https://three.example/' } });

@@ -23,7 +23,7 @@ var LINKS_ = {
   LABEL: 200, TARGET: 4096, FOLDER: 60, FOLDERS: 300, ADD_MAX: 500, ICON_IDS: 60, ICON_B64: 12288,
   BUCKET_BYTES: 1000000, ACCOUNT_BYTES: 8000000,   // a bucket document, and the buckets + linkuse + linkmeta together (the VM's store allows 1 MiB a value); checked before writing
   ICON_MAX: 400,
-  TRASH_MS: 30 * 86400000, REQ_KEEP: 40, SLOT_MAX: 30, SLOT_CHARS: 8600, SLOT_LABEL: 79, SLOT_TARGET: 2047
+  TRASH_MS: 30 * 86400000, REQ_KEEP: 40, SLOT_MAX: 30, SLOT_CHARS: 8600, SLOT_LABEL: 79, SLOT_TARGET: 2047, SLOT_BYTES: 8900, PAGE_BYTES: 600000
 };
 
 var LINKS_BUCKETS_ = '0123456789abcdef'.split('');
@@ -199,10 +199,16 @@ function linksSlotsValue_(st, uses) {
     if (!it) return;
     var line = it.label.replace(/[|\r\n]/g, ' ').slice(0, LINKS_.SLOT_LABEL).trim() + ' | ' + it.target;
     if (size + line.length + 12 > LINKS_.SLOT_CHARS) { delete st.meta.slotmap[String(n)]; return; }
-    size += line.length + 12;
+    var u = uses[it.id] ? Number(uses[it.id][0]) || 0 : 0, was = size;
     slots[String(n)] = line;
-    var u = uses[it.id] ? Number(uses[it.id][0]) || 0 : 0;
     if (it.pin || u) meta[String(n)] = [it.pin, Math.min(9999, u)];
+    // the document as it will be stored, in bytes (a Korean character is 3): the link that does not fit stays out of the view
+    var v1 = { slots: slots, updated: Date.now(), by: 'links', v: 3 };
+    if (Object.keys(meta).length) v1.meta = meta;
+    if (linksBytes_(JSON.stringify({ seq: st.n, value: v1, at: Date.now(), by: 'links' })) > LINKS_.SLOT_BYTES) {
+      delete slots[String(n)]; delete meta[String(n)]; delete st.meta.slotmap[String(n)]; return;
+    }
+    size = was + line.length + 12;
   });
   var v = { slots: slots, updated: Date.now(), by: 'links', v: 3 };
   if (Object.keys(meta).length) v.meta = meta;
@@ -248,7 +254,11 @@ function linksSave_(st, by, req, quiet) {
   if (st.migUses || st.gone.length) batch[docKey_(st.aid, 'linkuse')] = useText;
   batch[docKey_(st.aid, 'linkmeta')] = metaText;
   Object.keys(st.writes).forEach(function (k) { batch[k] = st.writes[k]; });
-  if (!quiet) {
+  if (st.legacy) {   // an old build's put: its own stamp on the document, written with the rest (one seq, one batch)
+    if (st.legacy.by !== undefined) slotsNow.by = st.legacy.by;
+    if (st.legacy.updated !== undefined) slotsNow.updated = st.legacy.updated;
+    batch[docKey_(st.aid, 'slots')] = JSON.stringify({ seq: st.n, value: slotsNow, at: now, by: st.legacy.dev });
+  } else if (!quiet) {
     var cur = linksSlotsDoc_(st.aid);
     if (JSON.stringify({ s: cur.slots, m: cur.meta }) !== JSON.stringify({ s: slotsNow.slots, m: slotsNow.meta || {} }))
       batch[docKey_(st.aid, 'slots')] = JSON.stringify({ seq: st.n, value: slotsNow, at: now, by: 'links' });
@@ -288,16 +298,23 @@ function linksView_(aid, since, trash, after, limit) {
   out.sort(function (x, y) { return x.id < y.id ? -1 : x.id > y.id ? 1 : 0; });
   if (after) out = out.filter(function (it) { return it.id > after; });
   if (out.length > limit) { out = out.slice(0, limit); next = out[out.length - 1].id; }
+  var bytes = 0, k;   // a page is also bounded in bytes (a PC's WinINet reads 1 MiB): 1,500 long addresses are several pages
+  for (k = 0; k < out.length; k++) {
+    bytes += linksBytes_(JSON.stringify(linkOut_(out[k]))) + 1;
+    if (bytes > LINKS_.PAGE_BYTES && k > 0) { out = out.slice(0, k); next = out[k - 1].id; break; }
+  }
   out = out.map(function (it) { seen[it.id] = 1; return linkOut_(it); });
   // the counts of the page's items (a click does not move the seq: a device sees the others' counts at its next full load)
   Object.keys(ud.uses).forEach(function (id) { var u = ud.uses[id]; if (seen[id]) uses[id] = [Number(u[0]) || 0, Number(u[1]) || 0]; });
-  return { seq: st.meta.seq, now: now, full: full, trash: !!trash, items: out, folders: st.meta.folders, uses: uses, total: total, next: next };
+  return { seq: st.meta.seq, now: now, full: full, trash: !!trash, items: out, folders: st.meta.folders, uses: uses, total: total, next: next, slots: st.meta.slotmap };
 }
 
 /* the answer of a change: what it wrote, and the folders */
 function linksDelta_(st, extra) {
-  var items = Object.keys(st.changed).map(function (id) { return linkOut_(st.changed[id]); });
+  var items = Object.keys(st.changed).map(function (id) { return linkOut_(st.changed[id]); }), more = false;
+  if (items.length > 20 && linksBytes_(JSON.stringify(items)) > LINKS_.PAGE_BYTES) { items = []; more = true; }   // a long reply (a whole folder renumbered): the client reads the delta in pages
   var out = { seq: st.meta.seq, now: Date.now(), items: items, folders: st.meta.folders };
+  if (more) out.more = true;
   if (extra) Object.keys(extra).forEach(function (k) { out[k] = extra[k]; });
   return out;
 }
@@ -316,7 +333,7 @@ function linkDo_(aid, src, by, req, op, a) {
     linksEnsure_(st);
     if (st.meta.reqs.indexOf(req) >= 0) { var again = linksDelta_(st); again.items = []; again.repeat = true; return again; }
     if (op === 'add') extra = linkAdd_(st, src, by, a.items, now);
-    else if (op === 'set') linkSet_(st, src, a.id, a.patch);
+    else if (op === 'set') (linkIds_(a.id).length ? linkIds_(a.id) : (function () { throw linkErr_('not_found', 'none'); })()).forEach(function (id) { linkSet_(st, src, id, a.patch); });   // one id or a list (the same patch for each: pin, fold, restore)
     else if (op === 'del') extra = linkDel_(st, a.ids, !!a.purge, now);
     else if (op === 'move') linkMove_(st, a.ids, a.fold, a.after);
     else if (op === 'folder') extra = linkFolder_(st, a);
@@ -372,6 +389,7 @@ function linkDel_(st, raw, purge, now) {
   ids.forEach(function (id) {
     var it = st.find(id);
     if (!it) return;
+    if (purge && !it.del) { it.del = now; st.touch(it); n++; return; }   // a live one goes to the trash first: its tombstone is how the other devices hear of it
     if (purge) {   // gone for good, with its icon
       var l = st.bucket(id.charAt(1)).items;
       l.splice(l.indexOf(it), 1);
@@ -485,7 +503,10 @@ function linkIcons_(aid, ids) {
 /* An old build (or the old page) PUT `slots`: `val` is its whole document, `cur` the stored one (the view it read). The difference
    per key is applied to the links: a key that was filled and is now empty goes to the trash, a changed line edits its link, a new
    one adds a web link in that slot. Returns the `slots` value to store: the derived view of the links. Inside the lock. */
-function linksFromSlotsPut_(aid, by, cur, val) {
+/* an old build's write of `slots`: the diff on the shortcut list. `blind`: it had no base number (it never saw the document it replaces), so what it does
+   not name stays (only an empty value deletes a slot). Returns {value, seq}: seq > 0 when the links changed and `slots` is already written in the same
+   batch as them at that number (the caller must not write it again), else 0 and the caller writes `value`. Inside the lock. */
+function linksFromSlotsPut_(aid, by, cur, val, blind) {
   var st = linksTx_(aid), now = Date.now(), vs = val && val.slots && typeof val.slots === 'object' ? val.slots : {}, vm = val && val.meta && typeof val.meta === 'object' ? val.meta : {};
   if (!st.meta.exists) {   // the migration reads the stored `slots`, which is still `cur`
     linksEnsure_(st);
@@ -494,6 +515,7 @@ function linksFromSlotsPut_(aid, by, cur, val) {
   var keys = {}, uses = linksUseDoc_(aid).uses, usesChanged = false;
   Object.keys(os).concat(Object.keys(vs)).forEach(function (k) { if (/^[1-9][0-9]?$/.test(k) && Number(k) <= 60) keys[k] = 1; });
   Object.keys(keys).forEach(function (k) {
+    if (blind && vs[k] === undefined) return;
     var before = typeof os[k] === 'string' ? os[k] : '', after = typeof vs[k] === 'string' ? vs[k] : '';
     var id = st.meta.slotmap[k], it = id ? st.find(id) : null, p;
     if (before !== after) {
@@ -516,9 +538,13 @@ function linksFromSlotsPut_(aid, by, cur, val) {
   });
   if (usesChanged) st.migUses = uses;
   var out;
-  if (!st.n) { linksDerive_(st); out = linksSlotsValue_(st, uses); }   // nothing in the links changed: the view as it is
-  else out = linksSave_(st, by, '', true);
-  if (val && val.by !== undefined) out.by = val.by;   // the writer's own stamp stays on the document
-  if (val && val.updated !== undefined) out.updated = val.updated;
-  return out;
+  if (!st.n) {   // nothing in the links changed: the view as it is, written by the caller
+    linksDerive_(st); out = linksSlotsValue_(st, uses);
+    if (val && val.by !== undefined) out.by = val.by;   // the writer's own stamp stays on the document
+    if (val && val.updated !== undefined) out.updated = val.updated;
+    return { value: out, seq: 0 };
+  }
+  st.legacy = { by: val && val.by, updated: val && val.updated, dev: String(by || '') };
+  out = linksSave_(st, by, '', true);
+  return { value: out, seq: st.n };
 }
