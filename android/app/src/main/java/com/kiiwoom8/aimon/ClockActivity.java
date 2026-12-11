@@ -28,14 +28,21 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
         final String kind;       // "add", "set", "del"
         final String id, text;   // the alarm; the words of a new one
         final JSONObject patch;
-        Op(String kind, String id, String text, JSONObject patch) { this.kind = kind; this.id = id; this.text = text; this.patch = patch; }
+        final boolean timer;     // a timer (its page shows it), not an alarm
+        Op(String kind, String id, String text, JSONObject patch, boolean timer) {
+            this.kind = kind; this.id = id; this.text = text; this.patch = patch; this.timer = timer;
+        }
     }
 
     private ClockSheet sheet;
     private ClockAlarms alarms;
+    private ClockTimers timers;
+    private ClockStopwatch stopwatch;
+    private ClockWorld world;
     private boolean ended;
     private final List<Op> ops = new ArrayList<>();
     private final Runnable reload = this::draw;
+    private final Runnable clockReload = this::drawClock;
 
     /** the bubble's 알람 item */
     static void open(Context c) {
@@ -59,12 +66,23 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
         }
         sheet = new ClockSheet(this, this);
         alarms = new ClockAlarms(this, sheet, this);
+        timers = new ClockTimers(this, sheet, this);
+        stopwatch = new ClockStopwatch(this, sheet, this);
+        world = new ClockWorld(this, sheet, this);
         sheet.addTab("alarm", Tx.t("CK_TAB_ALARM"), alarms);
+        sheet.addTab("timer", Tx.t("CK_TAB_TIMER"), timers);
+        sheet.addTab("stopwatch", Tx.t("CK_TAB_STOPWATCH"), stopwatch);
+        sheet.addTab("world", Tx.t("CK_TAB_WORLD"), world);
         setContentView(sheet);
         barsLike(PetBubble.themeOf(this).surface);
         sheet.showSaved("alarm");
         Alarms.watch(reload);
+        ClockState.watch(clockReload, why -> {
+            if (stopwatch != null && !ended) stopwatch.failed(why);
+            if (world != null && !ended) world.failed(why);
+        });
         draw();   // the saved list at once, or 불러오는 중
+        drawClock();
         sheet.open();
         final Context app = getApplicationContext();
         new Thread(() -> {
@@ -75,6 +93,13 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
                 runOnUiThread(() -> { if (alarms != null && !ended) alarms.loadFailed(); });   // says so only when nothing is saved
             }
         }, "aimon-alarms").start();
+        new Thread(() -> {
+            try {
+                ClockState.fetch(app, 20000);
+            } catch (Exception e) {
+                runOnUiThread(() -> { if (stopwatch != null && !ended) { stopwatch.loadFailed(); world.loadFailed(); } });   // says so only when nothing is saved
+            }
+        }, "aimon-clock").start();
     }
 
     /* the navigation bar in the sheet's colour, its buttons dark on a light sheet */
@@ -109,8 +134,12 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
 
     @Override protected void onDestroy() {
         if (Alarms.watching(reload)) Alarms.watch(null);
+        if (ClockState.watching(clockReload)) ClockState.watch(null, null);
         sheet = null;
         alarms = null;
+        timers = null;
+        stopwatch = null;
+        world = null;
         super.onDestroy();
     }
 
@@ -119,10 +148,11 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
     private void draw() {
         if (alarms == null || ended) return;
         Alarms.View v = Alarms.cached(this);
-        List<String> adding = new ArrayList<>();
-        for (Op op : ops) if (op.kind.equals("add")) adding.add(op.text);
+        List<String> addingAlarms = new ArrayList<>(), addingTimers = new ArrayList<>();
+        for (Op op : ops) if (op.kind.equals("add")) (op.timer ? addingTimers : addingAlarms).add(op.text);
         if (v == null) {
-            alarms.setItems(null, adding, 0);
+            alarms.setItems(null, addingAlarms, 0);
+            timers.setItems(null, addingTimers, 0);
             return;
         }
         List<Alarms.Item> list = new ArrayList<>();
@@ -136,7 +166,16 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
             }
             if (!gone) list.add(it);
         }
-        alarms.setItems(list, adding, v.offset);
+        alarms.setItems(list, addingAlarms, v.offset);
+        timers.setItems(list, addingTimers, v.offset);
+    }
+
+    /* the stopwatch and the world clock: the account's clock with the presses on their way */
+    private void drawClock() {
+        if (stopwatch == null || ended) return;
+        ClockState.View v = ClockState.shown(this);
+        stopwatch.setView(v);
+        world.setCities(v == null ? null : v.cities);
     }
 
     private static String zone() {
@@ -157,10 +196,24 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
     /* ------------------------------------------------------------ ClockSheet.Listener */
 
     @Override public void add(String text) {
+        final boolean timer = sheet != null && "timer".equals(sheet.tabId());   // the words typed on the timer tab are for that tab's list
         try {
             JSONObject a = new JSONObject().put("req", Notes.newRequest()).put("text", text).put("tz", zone());
-            send(new Op("add", "", text, null), "alarmAdd", a, why -> {
-                if (why != null && alarms != null && !ended) alarms.addFailed(text, why);
+            send(new Op("add", "", text, null, timer), "alarmAdd", a, why -> {
+                if (why == null || ended) return;
+                if (timer && timers != null) timers.addFailed(text, why);
+                else if (alarms != null) alarms.addFailed(text, why);
+            });
+        } catch (Exception ignored) { /* plain values */ }
+    }
+
+    @Override public void addTimer(double minutes) {
+        try {
+            JSONObject a = new JSONObject().put("req", Notes.newRequest()).put("tz", zone())
+                    .put("alarm", new JSONObject().put("kind", "timer").put("mins", minutes));
+            final String words = ClockTimers.length(minutes);
+            send(new Op("add", "", words, null, true), "alarmAdd", a, why -> {
+                if (why != null && timers != null && !ended) timers.failed(why);
             });
         } catch (Exception ignored) { /* plain values */ }
     }
@@ -168,19 +221,33 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
     @Override public void patch(Alarms.Item item, JSONObject patch) {
         try {
             JSONObject a = new JSONObject().put("req", Notes.newRequest()).put("id", item.id).put("patch", patch).put("tz", zone());
-            send(new Op("set", item.id, "", patch), "alarmSet", a, why -> {
-                if (why != null && alarms != null && !ended) alarms.failed(why);
-            });
+            send(new Op("set", item.id, "", patch, item.timer()), "alarmSet", a, why -> failedItem(item, why));
         } catch (Exception ignored) { /* plain values */ }
     }
 
     @Override public void delete(Alarms.Item item) {
         try {
             JSONObject a = new JSONObject().put("req", Notes.newRequest()).put("id", item.id);
-            send(new Op("del", item.id, "", null), "alarmDel", a, why -> {
-                if (why != null && alarms != null && !ended) alarms.failed(why);
-            });
+            send(new Op("del", item.id, "", null, item.timer()), "alarmDel", a, why -> failedItem(item, why));
         } catch (Exception ignored) { /* plain values */ }
+    }
+
+    private void failedItem(Alarms.Item item, String why) {
+        if (why == null || ended) return;
+        if (item.timer() && timers != null) timers.failed(why);
+        else if (alarms != null) alarms.failed(why);
+    }
+
+    @Override public void stopwatch(String press) {
+        if (stopwatch == null || ended) return;
+        stopwatch.failed("");
+        if (!ClockState.press(this, press)) stopwatch.failed(press.equals("lap") ? Tx.t("CK_LAPS_FULL", ClockState.MAX_LAPS) : Tx.t("CK_LOADING"));
+    }
+
+    @Override public void cities(List<String> cities) {
+        if (world == null || ended) return;
+        world.failed("");
+        ClockState.setCities(this, cities);
     }
 
     @Override public void pickTime(int minuteOfDay) {

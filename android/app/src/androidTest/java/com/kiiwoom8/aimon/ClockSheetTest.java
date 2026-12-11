@@ -69,6 +69,78 @@ public class ClockSheetTest {
         assertEquals("a skipped ring is passed over", now + offset + 999, Alarms.nextRing(served, offset, now));
     }
 
+    private static ClockState.Act act(String kind, long w) {
+        return new ClockState.Act(kind, w, null);
+    }
+
+    @Test public void stopwatchPressesWorkOnTheServersState() {
+        ClockState.Sw s = new ClockState.Sw();
+        assertNull("nothing to stop", ClockState.step(s, act("stop", 1000)));
+        assertNull("nothing to lap", ClockState.step(s, act("lap", 1000)));
+        assertNull("nothing to reset", ClockState.step(s, act("reset", 1000)));
+        ClockState.Sw run = ClockState.step(s, act("start", 10000));
+        assertTrue(run.on);
+        assertEquals(10000, run.start);
+        assertNull("a running one starts no more", ClockState.step(run, act("start", 11000)));
+        assertEquals(2500, run.elapsed(12500));
+        ClockState.Sw lap = ClockState.step(run, act("lap", 12500));
+        assertArrayEquals("a lap is the time elapsed at the press", new long[]{2500}, lap.laps);
+        lap = ClockState.step(lap, act("lap", 15000));
+        assertArrayEquals(new long[]{2500, 5000}, lap.laps);
+        ClockState.Sw stopped = ClockState.step(lap, act("stop", 16000));
+        assertFalse(stopped.on);
+        assertEquals("the time kept", 6000, stopped.acc);
+        assertEquals("a stopped one stands still", 6000, stopped.elapsed(99999));
+        assertArrayEquals("the laps stay", new long[]{2500, 5000}, stopped.laps);
+        ClockState.Sw again = ClockState.step(stopped, act("start", 20000));
+        assertEquals("it goes on from the kept time", 7000, again.elapsed(21000));
+        ClockState.Sw clean = ClockState.step(stopped, act("reset", 30000));
+        assertEquals(0, clean.acc);
+        assertEquals(0, clean.laps.length);
+        ClockState.Sw full = ClockState.step(new ClockState.Sw(), act("start", 0));
+        full.laps = new long[ClockState.MAX_LAPS];
+        assertNull("the 100th lap is not taken in silence: the caller says so", ClockState.step(full, act("lap", 5)));
+    }
+
+    @Test public void clockViewIsRead() throws Exception {
+        ClockState.View v = ClockState.parse(new JSONObject("{\"now\":5000,\"seq\":3,\"swrev\":4,\"cities\":[\"Asia/Tokyo\",\"UTC\"],"
+                + "\"sw\":{\"on\":1,\"start\":4000,\"acc\":100,\"laps\":[50,90]}}"), 700);
+        assertEquals(4, v.rev);
+        assertEquals(2, v.cities.size());
+        assertTrue(v.sw.on);
+        assertEquals(2, v.sw.laps.length);
+        assertEquals("acc plus the time since start on the server's clock", 1100, v.sw.elapsed(5000));
+        assertEquals("an old server's answer has no stopwatch", 0, ClockState.parse(new JSONObject("{\"now\":1}"), 0).sw.laps.length);
+    }
+
+    @Test public void timerWordsAndNumbers() {
+        Tx.init(InstrumentationRegistry.getInstrumentation().getTargetContext());
+        assertEquals(Tx.t("CK_MIN", 5), ClockTimers.length(5));
+        assertEquals(Tx.t("CK_HOUR", 1), ClockTimers.length(60));
+        assertEquals(Tx.t("CK_SEC", 30), ClockTimers.length(0.5));
+        assertEquals("5:00", ClockTimers.clock(300));
+        assertEquals("1:01:01", ClockTimers.clock(3661));
+        assertEquals(Double.valueOf(20), ClockTimers.number("20"));
+        assertEquals(Double.valueOf(7.5), ClockTimers.number("7,5"));
+        assertNull("words go to the server", ClockTimers.number("20분 라면"));
+        assertNull(ClockTimers.number("0"));
+        assertEquals("1:05.07", ClockStopwatch.format(65070));
+        assertEquals("1:00:00.00", ClockStopwatch.format(3600000));
+    }
+
+    @Test public void citySearchFindsByNameAndSkipsWhatIsThere() {
+        List<String> have = new ArrayList<>();
+        List<String> found = ClockWorld.search("tokyo", have, 8);
+        assertTrue(found.toString(), found.contains("Asia/Tokyo"));
+        have.add("Asia/Tokyo");
+        assertFalse("a city already in the list is not offered", ClockWorld.search("tokyo", have, 8).contains("Asia/Tokyo"));
+        assertEquals("a city that begins with it comes first", "America/New_York", ClockWorld.search("new york", have, 8).get(0));
+        assertTrue(ClockWorld.search("", have, 8).isEmpty());
+        assertTrue(ClockWorld.search("utc", have, 8).contains("UTC"));
+        assertEquals("Ho Chi Minh", ClockWorld.city("Asia/Ho_Chi_Minh"));
+        assertTrue(ClockWorld.search("pa", have, 3).size() <= 3);
+    }
+
     private static int count(View v, Class<?> kind) {
         int n = kind.isInstance(v) && v.getVisibility() == View.VISIBLE ? 1 : 0;
         if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) n += count(((ViewGroup) v).getChildAt(i), kind);
@@ -113,6 +185,9 @@ public class ClockSheetTest {
                 @Override public void patch(Alarms.Item item, JSONObject patch) { calls.add("patch " + item.id + " " + patch); }
                 @Override public void delete(Alarms.Item item) { calls.add("delete " + item.id); }
                 @Override public void pickTime(int m) { calls.add("pick " + m); }
+                @Override public void addTimer(double minutes) { calls.add("timer " + minutes); }
+                @Override public void stopwatch(String press) { calls.add("sw " + press); }
+                @Override public void cities(List<String> cities) { calls.add("cities " + cities); }
                 @Override public void openWeb() { calls.add("web"); }
                 @Override public void closed() { calls.add("closed"); }
             };
@@ -180,6 +255,57 @@ public class ClockSheetTest {
             tap(s, ClockAlarms.timeText(c, "22:00"));
             page.picked(23 * 60);
             assertTrue(calls.contains("patch a2 {\"t\":\"23:00\",\"on\":1}"));
+
+            // the other tabs
+            ClockTimers timers = new ClockTimers(c, s, listener);
+            ClockStopwatch sw = new ClockStopwatch(c, s, listener);
+            ClockWorld world = new ClockWorld(c, s, listener);
+            s.addTab("timer", Tx.t("CK_TAB_TIMER"), timers);
+            s.addTab("stopwatch", Tx.t("CK_TAB_STOPWATCH"), sw);
+            s.addTab("world", Tx.t("CK_TAB_WORLD"), world);
+            layout(s, w, h);
+            assertTrue("a tab bar once there are several tabs", shows(s, Tx.t("CK_TAB_WORLD")));
+            s.showTab(1);
+            Alarms.Item t5 = item("t1", "00:00", 0, true);
+            t5.kind = "timer";
+            t5.mins = 5;
+            t5.at = System.currentTimeMillis() + 300000;
+            List<Alarms.Item> both = new ArrayList<>(l);
+            both.add(t5);
+            timers.setItems(both, new ArrayList<>(), 0);
+            layout(s, w, h);
+            assertTrue("a running timer counts down", shows(s, "5:00") || shows(s, "4:59"));
+            assertFalse("alarms stay on their own tab", shows(s, "gym"));
+            tap(s, Tx.t("CK_MIN", 10));
+            assertTrue(calls.contains("timer 10.0"));
+            tap(s, Tx.t("CK_CANCEL"));
+            assertTrue("a timer is cancelled with one tap", calls.contains("delete t1"));
+            s.showTab(2);
+            ClockState.View view = new ClockState.View();
+            view.sw.on = true;
+            view.sw.start = System.currentTimeMillis();
+            view.sw.laps = new long[]{1000, 2500};
+            sw.setView(view);
+            layout(s, w, h);
+            assertTrue(shows(s, Tx.t("CK_SW_STOP")) && shows(s, Tx.t("CK_SW_LAP")));
+            assertTrue("the laps, newest first", shows(s, Tx.t("CK_LAP_N", 2)) && shows(s, Tx.t("CK_LAP_N", 1)));
+            tap(s, Tx.t("CK_SW_LAP"));
+            assertTrue(calls.contains("sw lap"));
+            tap(s, Tx.t("CK_SW_STOP"));
+            assertTrue(calls.contains("sw stop"));
+            s.showTab(3);
+            List<String> cs = new ArrayList<>();
+            cs.add("Asia/Tokyo");
+            world.setCities(cs);
+            layout(s, w, h);
+            assertTrue(shows(s, "Tokyo") && shows(s, Tx.t("CK_THIS_PHONE")));
+            tap(s, Tx.t("NT_DELETE"));
+            assertTrue("a city is taken off with the whole list as it should be", calls.contains("cities []"));
+            fieldWithHint(s, Tx.t("CK_CITY_HINT")).setText("seoul");
+            layout(s, w, h);
+            tap(s, "Seoul");
+            assertTrue(calls.contains("cities [Asia/Tokyo, Asia/Seoul]"));
+            s.showTab(0);
 
             // a refused add: its words come back into the empty line and the reason shows
             page.addFailed("내일 6시 기상", "alarms are full");

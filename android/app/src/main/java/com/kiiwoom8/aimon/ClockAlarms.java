@@ -37,9 +37,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     private final ClockUi.MaxScroll scroll;
     private final LinearLayout rows;
     private final LinearLayout undoBar;
-    private final TextView line;
-    private final EditText field;
-    private final ClockUi.SendButton send;
+    private final ClockComposer composer;
 
     private List<Alarms.Item> items;          // null = not read yet
     private List<String> adding = new ArrayList<>();   // texts sent and not answered: shown as rows that wait
@@ -49,7 +47,6 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     private EditText labelField;              // the open alarm's name field, kept while its row is redrawn
     private String labelId = "", labelSent = "";
     private Alarms.Item deleting;             // gone from the list, sent when the undo time runs out
-    private String problem = "";
     private String drawn = "";                // what the rows show now: a view that changes nothing is not drawn again (it would drop the keyboard)
     private boolean rendering, again;
 
@@ -90,50 +87,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         addView(undoBar, ul);
         addView(ui.rule(), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, ui.px(1))));
 
-        // the line that adds one
-        LinearLayout composer = new LinearLayout(c);
-        composer.setOrientation(LinearLayout.VERTICAL);
-        composer.setPadding(ui.px(12), ui.px(8), ui.px(12), ui.px(12));
-        line = ui.note("", t.bad);
-        line.setPadding(ui.px(8), 0, ui.px(8), ui.px(6));
-        line.setVisibility(GONE);
-        composer.addView(line);
-        LinearLayout input = new LinearLayout(c);
-        input.setOrientation(LinearLayout.HORIZONTAL);
-        input.setGravity(Gravity.BOTTOM);
-        field = new EditText(c);
-        field.setBackground(ui.round(t.surface2, 22));
-        field.setPadding(ui.px(16), ui.px(11), ui.px(16), ui.px(11));
-        field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16 * ui.ts);
-        field.setTextColor(t.ink);
-        field.setHintTextColor(t.ink3);
-        field.setHighlightColor(t.accSoft);
-        field.setHint(Tx.t("CK_ADD_HINT"));
-        field.setSingleLine(true);
-        field.setInputType(InputType.TYPE_CLASS_TEXT);
-        field.setImeOptions(EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_ACTION_SEND);
-        field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(200)});   // the server's text limit
-        field.setOnEditorActionListener((v, action, ev) -> {
-            if (action == EditorInfo.IME_ACTION_SEND) { submit(); return true; }
-            return false;
-        });
-        field.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int a, int b, int n) {}
-            @Override public void onTextChanged(CharSequence s, int a, int b, int n) {}
-            @Override public void afterTextChanged(Editable s) {
-                if (!problem.isEmpty()) { problem = ""; line.setVisibility(GONE); }
-                send.ready = !s.toString().trim().isEmpty();
-                send.invalidate();
-            }
-        });
-        input.addView(field, ui.weight(1));
-        send = ui.new SendButton(c);
-        send.setContentDescription(Tx.t("CK_ADD"));
-        send.setOnClickListener(v -> submit());
-        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ui.px(46), ui.px(46));
-        bl.leftMargin = ui.px(8);
-        input.addView(send, bl);
-        composer.addView(input);
+        composer = new ClockComposer(c, ui, Tx.t("CK_ADD_HINT"), InputType.TYPE_CLASS_TEXT, 200, text -> listener.add(text));   // 200: the server's text limit
         addView(composer, ui.fill());
         render();
     }
@@ -175,22 +129,13 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
 
     /** a change was refused: why. The list is back to what the server holds (setItems follows). */
     void failed(String why) {
-        problem = why == null ? "" : why;
-        showProblem();
+        composer.problem(why);
     }
 
     /** a new alarm was refused: its words go back into the line when it is empty, and the reason shows */
     void addFailed(String text, String why) {
-        if (field.getText().toString().trim().isEmpty()) {
-            field.setText(text);
-            field.setSelection(field.length());
-        }
+        composer.restore(text);
         failed(why);
-    }
-
-    private void showProblem() {
-        line.setText(problem);
-        line.setVisibility(problem.isEmpty() ? GONE : VISIBLE);
     }
 
     @Override public void shown() {
@@ -234,16 +179,6 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             if (!it.on && (p.has("t") || p.has("days")) && !p.has("on")) p.put("on", 1);
         } catch (org.json.JSONException ignored) { /* plain values */ }
         listener.patch(it.copy(), p);
-    }
-
-    private void submit() {
-        String text = field.getText().toString().trim();
-        if (text.isEmpty()) return;
-        problem = "";
-        showProblem();
-        field.setText("");
-        send.performHapticFeedback(android.os.Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.KEYBOARD_TAP);
-        listener.add(text);
     }
 
     private void toggleOpen(Alarms.Item it) {
@@ -317,7 +252,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         rows.removeAllViews();
         if (items == null) {
             rows.addView(ui.message(loadFailed ? Tx.t("CK_LOAD_FAIL") : Tx.t("CK_LOADING"), null));
-            sheet.setCount("");
+            sheet.setCount(this, "");
             return;
         }
         List<Alarms.Item> list = new ArrayList<>();
@@ -349,7 +284,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             shown++;
         }
         if (shown == 0) rows.addView(ui.message(Tx.t("CK_EMPTY"), Tx.t("CK_EMPTY_HINT")));
-        sheet.setCount(on == 0 ? (shown == 0 ? "" : Tx.t("CK_ALL_OFF")) : Tx.t("CK_ON_COUNT", on));
+        sheet.setCount(this, on == 0 ? (shown == 0 ? "" : Tx.t("CK_ALL_OFF")) : Tx.t("CK_ON_COUNT", on));
     }
 
     private View waitingRow(String text) {

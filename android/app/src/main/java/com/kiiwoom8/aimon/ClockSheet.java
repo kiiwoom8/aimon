@@ -41,6 +41,12 @@ final class ClockSheet extends FrameLayout {
         void delete(Alarms.Item item);
         /** the system time picker; its answer comes back through picked() */
         void pickTime(int minuteOfDay);
+        /** a quick timer of this many minutes (the timer tab's chips and its number field) */
+        void addTimer(double minutes);
+        /** a press of the stopwatch: "start", "stop", "lap" or "reset" */
+        void stopwatch(String press);
+        /** the world clock's whole list of cities (IANA names) as it should be */
+        void cities(List<String> cities);
         /** the web page's alarm page, for what the sheet has no control for */
         void openWeb();
         /** after the closing animation */
@@ -68,6 +74,7 @@ final class ClockSheet extends FrameLayout {
     private final ColorDrawable scrim;
     private final ClockUi.Stack sheet;
     private final TextView count;
+    private final java.util.Map<View, String> counts = new java.util.HashMap<>();
     private final LinearLayout tabBar;
     private final ClockUi.CapFrame holder;
     private final List<String> tabIds = new ArrayList<>();
@@ -156,7 +163,9 @@ final class ClockSheet extends FrameLayout {
         pages.add(page);
         TextView tv = ui.text(label, 14, ui.t.ink2, false);
         tv.setGravity(Gravity.CENTER);
-        tv.setPadding(ui.px(4), ui.px(8), ui.px(4), ui.px(8));
+        tv.setPadding(ui.px(2), ui.px(8), ui.px(2), ui.px(8));
+        // four tabs on 360 dp: a long word shrinks rather than being cut
+        tv.setAutoSizeTextTypeUniformWithConfiguration(Math.round(10 * ui.ts), Math.round(14 * ui.ts), 1, android.util.TypedValue.COMPLEX_UNIT_SP);
         final int k = tabIds.size() - 1;
         tv.setOnClickListener(v -> showTab(k));
         tabViews.add(tv);
@@ -184,6 +193,8 @@ final class ClockSheet extends FrameLayout {
             tv.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             tv.setBackground(on ? ui.round(ui.t.acc, 15) : null);
         }
+        String line = counts.get(pages.get(k));
+        count.setText(line == null ? "" : line);
         Account.cache(getContext()).edit().putString(TAB_KEY, tabIds.get(k)).apply();
         hideKeyboard();
         ((Page) pages.get(k)).shown();
@@ -192,8 +203,11 @@ final class ClockSheet extends FrameLayout {
     /** the id of the tab shown ("" before the first) */
     String tabId() { return tab < 0 ? "" : tabIds.get(tab); }
 
-    /** the line beside the title: how many alarms are on, or the like */
-    void setCount(String s) { count.setText(s); }
+    /** the line beside the title for a page: how many alarms are on, or the like (shown while that page is) */
+    void setCount(View page, String s) {
+        counts.put(page, s);
+        if (tab >= 0 && pages.get(tab) == page) count.setText(s);
+    }
 
     private Page page() { return tab < 0 ? null : (Page) pages.get(tab); }
 

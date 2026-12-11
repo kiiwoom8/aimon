@@ -5662,6 +5662,10 @@ are 지우's (`server/Alarms.js`); this half is `ClockActivity` / `ClockSheet`, 
   no longer opens the web page (`TailmonService` `case PetBubble.ALARM`); the sheet has a 웹 link for what it has no control for. Edits are optimistic:
   `ClockActivity` lays the unanswered changes over `Alarms.cached` and takes one off when the server refuses it. `Alarms.Item` now reads `hol`, `hard`,
   `pre`, `at`, `live`, `skip`, `mins` (it ignored them before). No device ran it; `ClockSheetTest` and `tools/android_javac.sh` are its checks.
+- **S3, the timer, stopwatch and world clock tabs** (`ClockTimers`, `ClockStopwatch`, `ClockWorld`, `ClockState`, `ClockComposer`). The stopwatch follows the
+  contract after the review of b3df7f7: every `clockSet` with `sw` sends `baseSwRev`, a `stored:false` answer is applied again once more (up to 4 tries) on the
+  state it carries, and a press that cannot be saved says why. A lap holds the total elapsed at the press (cumulative); the PC and the web page must read it
+  the same way (the server only stores the numbers). A rolled-back change still shows the reason and nothing is dropped silently.
 
 ### 2026-12-11: alarms ring on the PC (`aimon_alarm.c`) and what the server decides (`server/Alarms.js`)
 
