@@ -30,6 +30,7 @@ void tray_balloon(const WCHAR *title, const WCHAR *text) { app_log(L"[balloon] %
 void tray_balloon_record(const WCHAR *title, const WCHAR *text) { tray_balloon(title, text); }
 void tray_update(void) {}
 void tailmon_presence_menu_changed(void) {}
+void snip_open(int mode) { (void)mode; }
 const WCHAR *TX(TextId id) { (void)id; return L"%lu:%02lu"; }   // aimon_text.c is not linked: a format that fits every use
 UINT secretary_card_menu(HMENU menu, POINT at, HWND owner) { (void)menu; (void)at; (void)owner; return 0; }   // no menu in a console test
 UINT dpi_for_monitor(HMONITOR mon) { (void)mon; return 96; }
