@@ -12,6 +12,7 @@
 
 #include "common.h"
 #include "aimon_text.h"
+#include "aimon_alarm_owner.h"
 
 #include <mmsystem.h>
 #include <math.h>
@@ -47,7 +48,7 @@ typedef struct {
     int snz, autos, rev, nf, hard;
     long long live, fires[AL_FIRES];
 } Alarm;
-typedef struct { char req[48], id[16], act[8]; long long at, w; } Job;
+typedef struct { char req[48], id[16], act[8]; long long at, w; int mission; } Job;
 
 static CRITICAL_SECTION g_cs;
 static HANDLE g_ev, g_thread;
@@ -77,6 +78,20 @@ static BOOL g_was_on;                     // the module, at the last look
 static HANDLE g_rouse;                    // alarm_wake's timer
 static long long g_rouse_at;
 static BYTE *g_wav;
+
+// Who rings: one process per Windows session. The program owns the alarms while it runs; after a quit the guard (`Aimon.exe --alarms`,
+// aimon_alarm_guard.c) does, and the next program asks it to leave (alarm_owner_request) and starts its own worker once the guard let go.
+// The mutex is taken and let go on the UI thread only (WaitForSingleObject / ReleaseMutex belong to one thread).
+#ifndef OWNER_MUTEX
+#define OWNER_MUTEX    L"Local\\Aimon.AlarmOwner"
+#define OWNER_REQUEST  L"Local\\Aimon.AlarmOwnerRequest"
+#endif
+#define GUARD_ARG      L"--alarms"
+static AlarmOwner g_owner;
+static BOOL g_owner_open, g_guard, g_ending, g_own_wait;
+static UINT_PTR g_own_tick;
+static HANDLE g_launch;                   // the thread that starts the guard at quit
+static void (*g_guard_balloon)(const WCHAR *title, const WCHAR *text);
 
 static long long local_utc_ms(void)
 {
@@ -246,6 +261,7 @@ static void alarms_save(void)
         put_ll(&b, j->at);
         aimon_buf_str(&b, " ");
         put_ll(&b, j->w);
+        if (j->mission) aimon_buf_str(&b, " 1");
         aimon_buf_str(&b, "\n");
     }
     for (i = 0; i < g_nmissed; ++i) {
@@ -278,6 +294,7 @@ static void alarms_parse(char *text)
 
     for (; line && *line && *line != '{'; line = next) {
         char at[24], w[24], act[8];
+        int mission = 0;
         Job j;
         next = strchr(line, '\n');
         if (next) *next++ = 0;
@@ -291,7 +308,8 @@ static void alarms_parse(char *text)
         } else if (sscanf(line, "missed %15s %23s", j.id, at) == 2 && g_nmissed < 64) {
             snprintf(g_missed[g_nmissed].id, sizeof(g_missed[0].id), "%s", j.id);
             g_missed[g_nmissed++].at = tailmon_jnum(at);
-        } else if (sscanf(line, "done %47s %15s %7s %23s %23s", j.req, j.id, act, at, w) == 5 && g_njobs < AL_JOBS) {
+        } else if (sscanf(line, "done %47s %15s %7s %23s %23s %d", j.req, j.id, act, at, w, &mission) >= 5 && g_njobs < AL_JOBS) {
+            j.mission = mission == 1;
             snprintf(j.act, sizeof(j.act), "%s", act);
             j.at = tailmon_jnum(at);
             j.w = tailmon_jnum(w);
@@ -329,13 +347,16 @@ static void alarms_load(void)
 // The worker
 
 // Signed in with Google; another account (or none) drops this one's alarms.
+static volatile LONG g_misses;             // reads of the identity in a row that found nobody (3 = signed out)
+
 static BOOL account_ready(void)
 {
-    static int misses;
+    LONG misses;
     AimonId id;
     BOOL ok = aimon_identity(&id) && id.email[0] && id.account[0], changed;
 
-    misses = ok ? 0 : misses + 1;
+    misses = ok ? 0 : g_misses + 1;
+    InterlockedExchange(&g_misses, misses);
     if (!ok && misses < 3) { wipe(&id, sizeof(id)); return FALSE; }   // one failed read of its file is no sign-out
     EnterCriticalSection(&g_cs);
     changed = strcmp(g_acct, ok ? id.account : "") != 0;
@@ -391,10 +412,47 @@ static char *send_done(const Job *j, char *why, int cch)
     put_ll(&b, j->at);
     aimon_buf_str(&b, ",\"w\":");
     put_ll(&b, j->w);
+    if (j->mission) aimon_buf_str(&b, ",\"mission\":1");   // a hard 2 alarm's stop is taken only after its sums
     aimon_buf_str(&b, "}");
     v = b.failed ? NULL : tailmon_call("alarmDone", b.p, AL_SLOT, why, cch);
     free(b.p);
     return v;
+}
+
+static int cmp_ll(const void *a, const void *b)
+{
+    long long x = *(const long long *)a, y = *(const long long *)b;
+    return x < y ? -1 : x > y;
+}
+
+// Whether there is something the PC would ring with nobody at the program. Under g_cs.
+static BOOL work_pending(BOOL ringing)
+{
+    int i;
+    if (!g_cfg.module_alarm || !g_acct[0]) return FALSE;
+    if (ringing || g_njobs) return TRUE;
+    for (i = 0; i < g_n; ++i)
+        if (strcmp(g_al[i].dev, "phone") != 0 && (g_al[i].nf > 0 || (g_al[i].hard && g_al[i].live))) return TRUE;
+    return FALSE;
+}
+
+// The Task Scheduler backstop (aimon_alarm_sched.c) follows the list: the next times, and the sign-in trigger while any alarm is set.
+static void sched_refresh(void)
+{
+    long long t[AL_MAX * 3], now = local_utc_ms();
+    int i, k, n = 0, count;
+    BOOL keep, wake = g_cfg.module_alarm_wake != 0;
+
+    EnterCriticalSection(&g_cs);
+    keep = work_pending(FALSE);
+    for (i = 0; keep && i < g_n; ++i) {
+        if (strcmp(g_al[i].dev, "phone") == 0) continue;
+        for (k = 0, count = 0; k < g_al[i].nf && count < 3; ++k)
+            if (g_al[i].fires[k] - g_off > now + 20000) { t[n++] = g_al[i].fires[k] - g_off; ++count; }
+    }
+    LeaveCriticalSection(&g_cs);
+    qsort(t, (size_t)n, sizeof(t[0]), cmp_ll);
+    if (!alarm_sched_apply(t, keep ? n : -1, wake)) app_log(L"alarm: the Task Scheduler backstop was not set");
 }
 
 static DWORD WINAPI alarm_worker(LPVOID param)
@@ -412,7 +470,7 @@ static DWORD WINAPI alarm_worker(LPVOID param)
         ZeroMemory(&job, sizeof(job));
         WaitForSingleObject(g_ev, 5000);
         if (g_stop) break;
-        if (InterlockedExchange(&g_dirty, 0)) alarms_save();
+        if (InterlockedExchange(&g_dirty, 0)) { alarms_save(); sched_refresh(); }
         now = GetTickCount();
         if (!account_ready()) { if (InterlockedExchange(&g_wake, 0)) InterlockedIncrement(&g_tries); continue; }
         EnterCriticalSection(&g_cs);
@@ -564,7 +622,7 @@ static BOOL rings_here(const Alarm *a)
 }
 
 // Queues what became of a ring and does it to our copy of the list.
-static void answer(const char *id, long long at, const char *act)
+static void answer_m(const char *id, long long at, const char *act, BOOL mission)
 {
     static unsigned serial;
     LARGE_INTEGER q;
@@ -578,6 +636,7 @@ static void answer(const char *id, long long at, const char *act)
     snprintf(j.act, sizeof(j.act), "%s", act);
     j.at = at;
     j.w = server_now();
+    j.mission = mission;
     EnterCriticalSection(&g_cs);
     if (g_njobs == AL_JOBS) memmove(g_jobs, g_jobs + 1, sizeof(g_jobs[0]) * (size_t)--g_njobs);
     g_jobs[g_njobs++] = j;
@@ -589,16 +648,22 @@ static void answer(const char *id, long long at, const char *act)
     app_log(L"alarm: %hs", act);
 }
 
+static void answer(const char *id, long long at, const char *act) { answer_m(id, at, act, FALSE); }
+
 BOOL alarm_ringing(void) { return g_ring.on; }
 
 static void ring_end(void)
 {
-    if (!g_ring.on) return;
+    if (!g_ring.on) { alarm_ring_hide(); return; }
     g_ring.on = FALSE;
     sound_stop();
     SetThreadExecutionState(ES_CONTINUOUS);
-    secretary_alarm_card_hide();
+    alarm_ring_hide();
+    if (!g_guard) secretary_alarm_card_hide();
 }
+
+// Her card has no slide and no sums: with the slide on (the default), or for a hard 2 alarm, and always in the guard, the ring has a window.
+static BOOL ring_window(void) { return g_guard || g_cfg.module_alarm_slide || g_ring.hard == 2; }
 
 static void clock_text(long long at, WCHAR *out, int cch)
 {
@@ -628,6 +693,20 @@ static void card_text(SecretaryCard *c, const WCHAR *label, BOOL timer, long lon
 static BOOL ring_card(void)
 {
     SecretaryCard c;
+    if (ring_window()) {
+        AlarmRingView v;
+        ZeroMemory(&v, sizeof(v));
+        lstrcpynW(v.title, g_ring.label[0] ? g_ring.label : g_ring.timer ? TX(T_AL_TIMER) : TX(T_AL_ALARM), 128);
+        clock_text(g_ring.at, v.when, 24);
+        if (g_ring.timer) lstrcpynW(v.when, TX(T_AL_TIMER), 24);
+        _snwprintf(v.sub, 64, TX(T_AL_AGAIN_IN), g_ring.snz);
+        v.sub[63] = 0;
+        v.snooze = g_ring.hard != 2;   // a snooze would be the way out of the sums
+        v.slide = g_cfg.module_alarm_slide != 0;
+        v.mission = g_ring.hard == 2;
+        alarm_ring_show(&v);
+        return TRUE;
+    }
     card_text(&c, g_ring.label, g_ring.timer, g_ring.at);
     _snwprintf(c.sub, 64, TX(T_AL_AGAIN_IN), g_ring.snz);
     c.sub[63] = 0;
@@ -662,7 +741,7 @@ static void ring_start(const Alarm *a, long long at)
     pass(a->id, at);
     SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);   // a PC woken for this stays up, its screen lit
     ring_sound();
-    secretary_dismiss();   // her bubble would hide the card
+    if (!ring_window()) secretary_dismiss();   // her bubble would hide the card
     if (!ring_card()) {
         WCHAR text[200];
         _snwprintf(text, 200, TX(T_AL_BALLOON), g_ring.label[0] ? g_ring.label : TX(T_AL_ALARM));
@@ -682,6 +761,7 @@ static void missed_card(const WCHAR *label, BOOL timer, long long at)
     _snwprintf(c.when, 24, L"%ls %ls", TX(T_AL_MISSED), hm);
     c.when[23] = 0;
     c.life_ms = 10 * 60000;
+    if (g_guard) { if (g_guard_balloon) g_guard_balloon(c.when, c.title); return; }
     secretary_card_show(&c);
     if (!secretary_note_shown()) tray_balloon(c.when, c.title);
 }
@@ -814,8 +894,8 @@ void alarm_step(void)
 // The card's 끄기 (0) or 다시 알림 (1); the tray balloon's click (0).
 void alarm_card_click(int which)
 {
-    if (!g_ring.on) return;
-    answer(g_ring.id, g_ring.at, which ? "snooze" : "stop");
+    if (!g_ring.on) { alarm_ring_hide(); return; }
+    answer_m(g_ring.id, g_ring.at, which == 1 ? "snooze" : "stop", which == 2);
     ring_end();
     alarm_step();
 }
@@ -831,20 +911,139 @@ void alarm_wake(void)
     if (g_ev) SetEvent(g_ev);
 }
 
-void alarm_start(void)
+static void core_start(void)
 {
-    if (g_inited) return;
     InitializeCriticalSection(&g_cs);
     g_stop = 0;
     g_n = g_njobs = g_nmissed = 0;
     g_acct[0] = 0;
     g_drift = 0;
+    g_misses = 0;
     g_hear = g_was_on = FALSE;
     alarms_load();
     g_ev = CreateEventW(NULL, FALSE, FALSE, NULL);
     g_inited = TRUE;
     if (g_ev) g_thread = CreateThread(NULL, 0, alarm_worker, NULL, 0, NULL);
     alarm_step();
+}
+
+// UI thread, every 250 ms while the guard still holds the alarms: ask it to leave, take them once it did.
+static VOID CALLBACK own_retry(HWND wnd, UINT msg, UINT_PTR id, DWORD time)
+{
+    int r;
+    (void)wnd; (void)msg; (void)id; (void)time;
+    if (g_inited) return;
+    r = alarm_owner_try(&g_owner);
+    if (r == 0) { alarm_owner_request(&g_owner); return; }
+    if (g_own_tick) { KillTimer(NULL, g_own_tick); g_own_tick = 0; }
+    g_own_wait = FALSE;
+    app_log(L"alarm: the alarms are ours%ls", r < 0 ? L" (the ownership could not be checked)" : L"");
+    core_start();
+}
+
+// The alarm worker starts once this process owns the alarms. The first look is at once and never waits; a guard that holds them is
+// asked to leave (it does within a second) and the retry runs on the timer, so the program never stands still for it.
+void alarm_start(void)
+{
+    int r;
+    if (g_inited || g_own_wait) return;
+    if (!g_owner_open) {
+        g_owner_open = alarm_owner_open(&g_owner, OWNER_MUTEX, OWNER_REQUEST);
+        if (!g_owner_open) app_log(L"alarm: the ownership names could not be opened");
+    }
+    r = g_owner_open ? alarm_owner_try(&g_owner) : -1;
+    if (r == 0) {
+        if (g_guard) return;   // another guard or the program has them: the guard's own loop asks again, or leaves
+        alarm_owner_request(&g_owner);
+        g_own_wait = TRUE;
+        g_own_tick = SetTimer(NULL, 0, 250, own_retry);
+        app_log(L"alarm: the guard holds the alarms; asked it to hand them over");
+        return;
+    }
+    if (r < 0 && g_guard) return;   // a guard that cannot tell who rings would ring twice
+    core_start();
+}
+
+void alarm_guard_mode(void) { g_guard = TRUE; }
+void alarm_guard_set_balloon(void (*fn)(const WCHAR *title, const WCHAR *text)) { g_guard_balloon = fn; }
+
+// The next time anything rings on this PC, as the guard's tray icon says it.
+BOOL alarm_next_text(WCHAR *out, int cch)
+{
+    long long best = 0, now = server_now();
+    SYSTEMTIME st, today;
+    FILETIME ft, lft;
+    ULARGE_INTEGER u;
+    int i, k;
+    out[0] = 0;
+    if (!g_inited) return FALSE;
+    EnterCriticalSection(&g_cs);
+    for (i = 0; i < g_n; ++i) {
+        if (strcmp(g_al[i].dev, "phone") == 0) continue;
+        for (k = 0; k < g_al[i].nf; ++k)
+            if (g_al[i].fires[k] > now) { if (!best || g_al[i].fires[k] < best) best = g_al[i].fires[k]; break; }
+    }
+    u.QuadPart = (unsigned long long)(best - g_off) * 10000ULL + 116444736000000000ULL;
+    LeaveCriticalSection(&g_cs);
+    if (!best) return FALSE;
+    ft.dwLowDateTime = u.LowPart;
+    ft.dwHighDateTime = u.HighPart;
+    GetLocalTime(&today);
+    if (!FileTimeToLocalFileTime(&ft, &lft) || !FileTimeToSystemTime(&lft, &st)) return FALSE;
+    if (st.wYear == today.wYear && st.wMonth == today.wMonth && st.wDay == today.wDay) _snwprintf(out, (size_t)cch, L"%02d:%02d", (int)st.wHour, (int)st.wMinute);
+    else _snwprintf(out, (size_t)cch, L"%d/%d %02d:%02d", (int)st.wMonth, (int)st.wDay, (int)st.wHour, (int)st.wMinute);
+    out[cch - 1] = 0;
+    return TRUE;
+}
+void alarm_session_ending(void) { g_ending = TRUE; }
+BOOL alarm_guard_started(void) { return g_inited; }
+
+// The program asked for the alarms (the event is set) and is really there; false for the leftover of one that has gone (aimon_alarm_owner.h).
+BOOL alarm_guard_asked(void)
+{
+    HANDLE m;
+    if (!g_owner_open || !alarm_owner_requested(&g_owner)) return FALSE;
+    m = OpenMutexW(SYNCHRONIZE, FALSE, INSTANCE_MUTEX);
+    if (!m) return FALSE;
+    CloseHandle(m);
+    return TRUE;
+}
+
+// A guard has nothing to ring: the module is off or nobody is signed in. Only once the list was asked for. A guard stays while the
+// module is on, so an alarm made later on the phone still rings.
+BOOL alarm_guard_idle(void)
+{
+    BOOL idle;
+    if (!g_inited) return TRUE;
+    if (!g_cfg.module_alarm) return TRUE;
+    if (g_ring.on || (g_tries < 1 && g_misses < 3)) return FALSE;   // nothing asked yet, and the identity not yet found missing
+    EnterCriticalSection(&g_cs);
+    idle = !g_acct[0];
+    LeaveCriticalSection(&g_cs);
+    return idle;
+}
+
+// At quit: the guard is started on a thread of its own (never CreateProcess on the UI thread: Windows may look at the file first) and
+// the program waits a moment for that call, not for the guard. The guard waits for the mutex, which is let go right after.
+static DWORD WINAPI launch_guard(LPVOID param)
+{
+    WCHAR exe[MAX_PATH * 2], cmd[MAX_PATH * 2 + 40];
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    (void)param;
+    if (!alarm_exe_path(exe, MAX_PATH * 2)) return 1;
+    _snwprintf(cmd, MAX_PATH * 2 + 39, L"\"%ls\" " GUARD_ARG L" --handoff", exe);
+    cmd[MAX_PATH * 2 + 38] = 0;
+    ZeroMemory(&si, sizeof(si));
+    si.cb = sizeof(si);
+    ZeroMemory(&pi, sizeof(pi));
+    if (CreateProcessW(exe, cmd, NULL, NULL, FALSE, CREATE_BREAKAWAY_FROM_JOB | CREATE_NEW_PROCESS_GROUP, NULL, NULL, &si, &pi) ||
+        CreateProcessW(exe, cmd, NULL, NULL, FALSE, CREATE_NEW_PROCESS_GROUP, NULL, NULL, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        return 0;
+    }
+    return 2;
 }
 
 void alarm_stop_begin(void)
@@ -858,9 +1057,15 @@ int alarm_stop(DWORD until)
 {
     HANDLE *threads[1] = { &g_thread };
     static const WCHAR *const names[1] = { L"alarm" };
+    BOOL hand_over = FALSE;
     int stuck;
 
-    if (!g_inited) return 0;
+    if (g_own_tick) { KillTimer(NULL, g_own_tick); g_own_tick = 0; }
+    g_own_wait = FALSE;
+    if (!g_inited) {
+        if (g_owner_open) { alarm_owner_close(&g_owner); g_owner_open = FALSE; }
+        return 0;
+    }
     alarm_stop_begin();
     if (g_tick) { KillTimer(NULL, g_tick); g_tick = 0; }
     ring_end();
@@ -869,10 +1074,28 @@ int alarm_stop(DWORD until)
     stuck = join_threads(threads, names, 1, until, L"alarm");
     if (!stuck) {
         alarms_save();
+        if (!g_guard && !g_ending) {   // the guard rings on for the program that quits (not for a guard's own quit, not at sign-out)
+            BOOL need;
+            EnterCriticalSection(&g_cs);
+            need = work_pending(FALSE);
+            LeaveCriticalSection(&g_cs);
+            if (need) {
+                g_launch = CreateThread(NULL, 0, launch_guard, NULL, 0, NULL);
+                hand_over = g_launch != NULL;
+            }
+        }
         free(g_raw);
         g_raw = NULL;
         if (g_ev) { CloseHandle(g_ev); g_ev = NULL; }
         DeleteCriticalSection(&g_cs);
     }
+    if (hand_over) {
+        if (WaitForSingleObject(g_launch, 2500) != WAIT_OBJECT_0) app_log(L"alarm: the guard was still being started at quit");
+        CloseHandle(g_launch);
+        g_launch = NULL;
+    }
+    // Only now: the saved list is what the guard reads once it has the mutex. A worker that did not join keeps the mutex (this process
+    // ends and Windows lets go of it: the guard takes it over abandoned, from the list as last saved).
+    if (!stuck && g_owner_open) { alarm_owner_close(&g_owner); g_owner_open = FALSE; }
     return stuck;
 }

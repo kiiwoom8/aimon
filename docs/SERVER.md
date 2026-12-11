@@ -497,7 +497,7 @@ so a small program on the web page's VM does the two outside calls, beside the r
   other app is kept). An app used on 5 of the last 7 days and not among the shortcuts gets one card at most a week: "<앱>을(를) 바로가기에 넣을까요?" with 넣기 (the first free slot
   through the settings file, which `zsync.c` puts into `slots` as the bubble's "add this page" does) and 괜찮아요 (never again for that app).
 - **Account document `modules`** holds `note`, `shortcuts` and `alarm` (0/1, default 1: 메모, 바로가기, 알람) and `alarm_wake` (0/1,
-  default 0, PC only) since 2026-12-11. A switch only hides its module: `notes`, `slots` and `alarms` are never written for it.
+  default 0, PC only) since 2026-12-11; `alarm_slide` (0/1, default 1: the ring is turned off by a slide) since 2026-12-12 (`MOD_KEYS` 26; a build with 25 keys still reads and writes the first 25). A switch only hides its module: `notes`, `slots` and `alarms` are never written for it.
 - **Account document `modules`** gains `calendar` 0/1, `calendar_lead` 5/10/15/30, `weather` 0/1, `weather_line` 0/1 (default 1) and
   `weather_city` (text, 1-40 characters). Only the web page sets `weather_city` (and the city is typed there only: no automatic
   location); `put modules` from a device keeps the server's value of `weather_city`, and an old client that sends a

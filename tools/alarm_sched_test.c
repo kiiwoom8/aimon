@@ -70,7 +70,8 @@ int main(void)
     CHECK(strstr(out, "--alarms") != NULL || strstr(out, "-\0-\0a\0") != NULL || code == 0, "task answers a query");
     CHECK(alarm_sched_apply_named(task, times, 2, FALSE), "the same list again is a no-op");
     CHECK(alarm_sched_apply_named(task, times, 1, TRUE), "a changed list replaces it");
-    CHECK(alarm_sched_apply_named(task, NULL, 0, FALSE), "an empty list removes it");
+    CHECK(alarm_sched_apply_named(task, NULL, 0, FALSE), "no times keeps a sign-in only task");
+    CHECK(alarm_sched_apply_named(task, NULL, -1, FALSE), "n < 0 removes it");
     code = run(L"schtasks.exe /Query /TN \"Aimon alarms test\"", out, sizeof(out));
     CHECK(code != 0, "task is gone");
     run(L"schtasks.exe /Delete /TN \"Aimon alarms test\" /F", out, sizeof(out));

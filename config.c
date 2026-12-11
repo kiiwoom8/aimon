@@ -717,6 +717,7 @@ void config_set_defaults(Config *c)
     c->module_shortcuts = 1;
     c->module_alarm = 1;
     c->module_alarm_wake = 0;
+    c->module_alarm_slide = 1;
 }
 
 const WCHAR *record_mode_name(int mode)
@@ -1179,6 +1180,8 @@ static void process_modules(Config *c, int line, const WCHAR *key, const WCHAR *
         apply_bool(&c->module_alarm, line, key, val);
     else if (_wcsicmp(key, L"alarm_wake") == 0)
         apply_bool(&c->module_alarm_wake, line, key, val);
+    else if (_wcsicmp(key, L"alarm_slide") == 0)
+        apply_bool(&c->module_alarm_slide, line, key, val);
     else if (_wcsicmp(key, L"record_folder") == 0) {
         if (wcslen(val) < MAX_PATH)
             wcscpy(c->record_folder, val);
@@ -1973,6 +1976,8 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"shortcuts = %d\r\n", d.module_shortcuts ? 1 : 0);
     appendf(buf, cch, L"alarm = %d\r\n", d.module_alarm ? 1 : 0);
     appendf(buf, cch, L"alarm_wake = %d\r\n", d.module_alarm_wake ? 1 : 0);
+    appendf(buf, cch, L"; alarm_slide = 1 turns a ringing alarm off by sliding a knob across a track (0: by a click).\r\n");
+    appendf(buf, cch, L"alarm_slide = %d\r\n", d.module_alarm_slide ? 1 : 0);
 
     appendf(buf, cch, L"\r\n[general]\r\n");
     appendf(buf, cch, L"; Hotkey that opens or closes the click hints. Modifiers: Ctrl\r\n");

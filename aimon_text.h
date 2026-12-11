@@ -379,6 +379,14 @@ typedef enum {
     T_AL_MISSED,
     T_AL_AGAIN_IN,
     T_AL_BALLOON,
+    T_AL_SLIDE,
+    T_AL_SUMS,
+    T_AL_SUM_WRONG,
+    T_AL_G_NEXT,
+    T_AL_G_NONE,
+    T_AL_G_OPEN,
+    T_AL_G_OFF,
+    T_AL_G_ON,
     T__COUNT
 } TextId;
 

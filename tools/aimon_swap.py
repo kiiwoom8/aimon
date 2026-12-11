@@ -36,6 +36,11 @@ def running() -> int:
     return sum(1 for line in out.splitlines() if line.startswith('"Aimon.exe"'))
 
 
+def main_up() -> bool:
+    """Aimon itself runs (exit code 0 of `vim_post alive`); its alarm guard alone is not it."""
+    return subprocess.run([str(POST), "alive"], capture_output=True).returncode == 0
+
+
 def in_use(path: Path) -> bool:
     try:
         with open(path, "ab"):
@@ -82,14 +87,15 @@ def main() -> int:
     subprocess.run([str(EXE), "--probe"], timeout=180)
     print(f"Windows checked the new build in {time.monotonic() - t:.1f} s (she stayed on screen meanwhile)")
 
-    if running():
+    if main_up():
+        # her alarm guard (Aimon.exe --alarms) stays: the quit hands the alarms to it, and the new build takes them back from it
         subprocess.run([str(POST), "quit"], capture_output=True)
-        if not wait_for(lambda: running() == 0, 20):
+        if not wait_for(lambda: not main_up(), 20):
             sys.exit("the running Aimon did not quit within 20 s; the new build was not started")
     gone = time.monotonic()
     os.startfile(str(EXE))   # as a double click; Aimon leaves the starter's job itself (main.c leave_starters_job)
     had_old = OLD.exists()
-    started = wait_for(lambda: running() > 0 and not (had_old and OLD.exists()), 20)
+    started = wait_for(lambda: main_up() and not (had_old and OLD.exists()), 20)
     print(f"the new build {'started' if started else 'did NOT start'} {time.monotonic() - gone:.1f} s after the old "
           f"one quit")
     return 0 if started else 1

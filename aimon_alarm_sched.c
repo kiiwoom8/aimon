@@ -103,7 +103,8 @@ static void current_user(WCHAR *out, int cch)
     out[cch - 1] = 0;
 }
 
-// utc_ms: the times (this PC's clock, UTC ms since 1970), earliest first. n == 0 removes the task. Worker thread only.
+// utc_ms: the times (this PC's clock, UTC ms since 1970), earliest first; none is fine (the sign-in trigger stays). n < 0 removes the
+// task. Worker thread only.
 // `task` is the task's name (the caller's own for tests). Returns FALSE when schtasks refused or was not found.
 BOOL alarm_sched_apply_named(const WCHAR *task, const long long *utc_ms, int n, BOOL wake)
 {
@@ -112,9 +113,10 @@ BOOL alarm_sched_apply_named(const WCHAR *task, const long long *utc_ms, int n, 
     unsigned long long sig = 1469598103934665603ULL;
     WCHAR exe[MAX_PATH * 2], user[300], xml[SCHED_XML_CCH], tmp[MAX_PATH + 40], cmd[MAX_PATH * 2 + 200];
     SYSTEMTIME local[8];
-    BOOL ok;
+    BOOL ok, remove = n < 0;
     int i, len, k = 0;
 
+    if (n < 0) n = 0;
     if (n > 8) n = 8;
     if (!alarm_exe_path(exe, MAX_PATH * 2)) return FALSE;
     for (i = 0; i < n; ++i) {
@@ -129,11 +131,11 @@ BOOL alarm_sched_apply_named(const WCHAR *task, const long long *utc_ms, int n, 
         if (FileTimeToLocalFileTime(&ft, &lft) && FileTimeToSystemTime(&lft, &st)) local[k++] = st;
     }
     n = k;
-    sig = (sig ^ (wake ? 7ULL : 3ULL)) * 1099511628211ULL;
+    sig = (sig ^ (remove ? 11ULL : wake ? 7ULL : 3ULL)) * 1099511628211ULL;
     for (i = 0; exe[i]; ++i) sig = (sig ^ (unsigned long long)exe[i]) * 1099511628211ULL;
     if (last_sig == sig && wcscmp(last_task, task) == 0) return TRUE;   // as it was left
 
-    if (n == 0) {
+    if (remove) {
         _snwprintf(cmd, MAX_PATH * 2 + 199, L"schtasks.exe /Delete /TN \"%ls\" /F", task);
         cmd[MAX_PATH * 2 + 198] = 0;
         run_hidden(cmd);   // not there is as good as gone

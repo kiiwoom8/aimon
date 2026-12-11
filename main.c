@@ -1548,6 +1548,7 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
         // this the next start would say it was ended from outside.
         if (wp) {
             app_log(L"main: Windows is ending the session");
+            alarm_session_ending();   // no alarm guard at this quit: the Task Scheduler brings it back after sign-in
             run_record_clear();
         }
         return 0;
@@ -1633,6 +1634,10 @@ int main(void)
     // 아이몬 메뉴's own window (aimon_web.c): its own process, nothing else of the program runs in it.
     if (has_arg(L"--web"))
         return aimon_web_main();
+
+    // The alarm guard (aimon_alarm_guard.c): rings the alarms while no Aimon runs; no pet, no hook.
+    if (has_arg(L"--alarms"))
+        return alarm_guard_main();
 
     // A guard (or its launcher) for another run: nothing else of the program runs here.
     {
@@ -1786,6 +1791,7 @@ int main(void)
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
         if (snippet_editor_dialog_message(&msg) ||
             aimon_pair_message(&msg) ||
+            alarm_ring_message(&msg) ||
             shutdown_dialog_message(&msg))
             continue;
         TranslateMessage(&msg);

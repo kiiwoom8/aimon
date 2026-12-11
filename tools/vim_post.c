@@ -1,6 +1,7 @@
 // vim_post.c - drives the running vim mouse for tests (make loadprobe).
 // usage: vim_post open|close|again   posts WM_APP_HINT_OPEN / _CLOSE / _AGAIN
-//        vim_post quit                quits vim mouse (WM_APP_QUIT)
+//        vim_post quit                quits vim mouse (WM_APP_QUIT); with none left, the alarm guard it handed the alarms to
+//        vim_post alive               exit code 0 when vim mouse itself runs (not only its alarm guard), else 1
 //        vim_post notes               opens or closes the 메모 panel (WM_APP_NOTES_OPEN)
 //        vim_post web                 opens 아이몬 메뉴 as the tray does (WM_APP_WEB_CODE, wParam 1)
 //        vim_post notice <n>          shows state notice n (NOTICE_*, WM_APP_NOTICE); changes no state
@@ -113,6 +114,7 @@ int main(int argc, char **argv)
     else if (strcmp(argv[1], "close") == 0) msg = WM_APP_HINT_CLOSE;
     else if (strcmp(argv[1], "again") == 0) msg = WM_APP_HINT_AGAIN;
     else if (strcmp(argv[1], "quit") == 0) msg = WM_APP_QUIT;
+    else if (strcmp(argv[1], "alive") == 0) return FindWindowExW(NULL, NULL, L"VimMouseMainWindow", NULL) ? 0 : 1;
     else if (strcmp(argv[1], "notes") == 0) msg = WM_APP_NOTES_OPEN;
     else if (strcmp(argv[1], "web") == 0) { msg = WM_APP_WEB_CODE; wp = 1; }
     else if (strcmp(argv[1], "notice") == 0 && argc >= 3) { msg = WM_APP_NOTICE; wp = (WPARAM)atoi(argv[2]); }
@@ -121,6 +123,10 @@ int main(int argc, char **argv)
         return 2;
     }
     wnd = FindWindowExW(NULL, NULL, L"VimMouseMainWindow", NULL);
+    if (!wnd && msg == WM_APP_QUIT) {   // the program left its alarms to a guard (Aimon.exe --alarms): quit it too
+        wnd = FindWindowExW(NULL, NULL, L"VimMouseAlarmGuard", NULL);
+        if (wnd) return PostMessageW(wnd, msg, wp, 0) ? 0 : 1;
+    }
     if (!wnd) {
         fprintf(stderr, "vim mouse is not running\n");
         return 1;

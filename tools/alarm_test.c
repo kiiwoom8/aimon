@@ -25,7 +25,23 @@
 #define alarm_ringing              t_alarm_ringing
 #define alarm_can_open             t_alarm_can_open
 #define alarm_card_click           t_alarm_card_click
+#define alarm_guard_asked          t_alarm_guard_asked
+#define alarm_guard_idle           t_alarm_guard_idle
+#define alarm_guard_mode           t_alarm_guard_mode
+#define alarm_guard_set_balloon    t_alarm_guard_set_balloon
+#define alarm_guard_started        t_alarm_guard_started
+#define alarm_next_text            t_alarm_next_text
+#define alarm_session_ending       t_alarm_session_ending
+#define alarm_ring_show            t_ring_show
+#define alarm_ring_hide            t_ring_hide
+#define alarm_ring_visible         t_ring_visible
+#define alarm_ring_message         t_ring_message
+// private names: the test never touches the running program's ownership
+#define OWNER_MUTEX                L"Local\\Aimon.AlarmOwner.test"
+#define OWNER_REQUEST              L"Local\\Aimon.AlarmOwnerRequest.test"
 #include "common.h"
+#undef INSTANCE_MUTEX
+#define INSTANCE_MUTEX             L"Local\\Aimon.Instance.test"   // "a program is alive" for alarm_guard_asked
 #include <mmsystem.h>
 
 static DWORD t_tick(void);
@@ -82,12 +98,23 @@ static BOOL t_input(LASTINPUTINFO *lii) { lii->dwTime = t_tick() - (DWORD)t_idle
 BOOL t_away(void) { return t_is_away; }
 BOOL t_signed_in(void) { return TRUE; }
 BOOL t_identity(AimonId *id) { (void)id; return FALSE; }
-char *t_call(const char *fn, const char *args, int slot, char *why, int cch) { (void)fn; (void)args; (void)slot; (void)why; (void)cch; return NULL; }
+static char t_last_done[600];
+char *t_call(const char *fn, const char *args, int slot, char *why, int cch)
+{
+    (void)slot; (void)why; (void)cch;
+    if (strcmp(fn, "alarmDone") == 0 && args) snprintf(t_last_done, sizeof(t_last_done), "%s", args);
+    return NULL;
+}
 const WCHAR *t_config_path(void) { return t_ini; }
 void t_card_show(const SecretaryCard *c) { if (t_has_pet) { t_card = *c; t_card_up = TRUE; } }
 void t_dismiss(void) {}
 BOOL t_note_shown(void) { return t_card_up; }
 void t_card_hide(void) { t_card_up = FALSE; }
+static int t_ring_up, t_ring_slide, t_ring_mission, t_ring_snooze;
+void t_ring_show(const AlarmRingView *v) { t_ring_up = 1; t_ring_slide = v->slide; t_ring_mission = v->mission; t_ring_snooze = v->snooze; }
+void t_ring_hide(void) { t_ring_up = 0; }
+BOOL t_ring_visible(void) { return t_ring_up; }
+BOOL t_ring_message(MSG *m) { (void)m; return FALSE; }
 void t_balloon(const WCHAR *a, const WCHAR *b) { (void)a; (void)b; ++t_balloons; }
 void t_balloon_alarm(const WCHAR *a, const WCHAR *b) { (void)a; (void)b; ++t_balloons; }
 
@@ -110,6 +137,33 @@ static void list(const char *dev, const char *kind, int rise, int rev, long long
     g_raw = _strdup(v);
     g_njobs = 0;
     CHECK(read_view(v) && g_n == 1 && g_al[0].nf == (f2 ? 2 : 1) && g_al[0].fires[0] == f1);
+}
+
+// A thread that owns the alarms like a guard does (a mutex belongs to the thread that took it).
+typedef struct { HANDLE th, stop, up; volatile int held; } OwnerHold;
+static DWORD WINAPI owner_holder(LPVOID p)
+{
+    OwnerHold *h = (OwnerHold *)p;
+    AlarmOwner o;
+    if (alarm_owner_open(&o, OWNER_MUTEX, OWNER_REQUEST) && alarm_owner_try(&o) == 1) h->held = 1;
+    SetEvent(h->up);
+    WaitForSingleObject(h->stop, 5000);
+    alarm_owner_close(&o);
+    return 0;
+}
+static void owner_hold_start(OwnerHold *h)
+{
+    h->held = 0;
+    h->stop = CreateEventW(NULL, TRUE, FALSE, NULL);
+    h->up = CreateEventW(NULL, TRUE, FALSE, NULL);
+    h->th = (CreateThread)(NULL, 0, owner_holder, h, 0, NULL);
+    WaitForSingleObject(h->up, 5000);
+}
+static void owner_hold_stop(OwnerHold *h)
+{
+    SetEvent(h->stop);
+    WaitForSingleObject(h->th, 5000);
+    CloseHandle(h->th); CloseHandle(h->stop); CloseHandle(h->up);
 }
 
 static void fresh(void)
@@ -358,6 +412,97 @@ int main(void)
     CHECK(!account_ready() && g_n == 1);
     CHECK(!account_ready() && g_n == 1);
     CHECK(!account_ready() && g_n == 0 && !g_acct[0] && g_nmissed == 0);
+    g_tries = 0;
+    CHECK(t_alarm_guard_idle());   // nobody signed in: a guard has nothing to ring even though no list was ever read
+
+
+    // The ring window: the slide setting, and a hard 2 alarm always has one (its sums need it); the pet card is the old way.
+    fresh();
+    t_ring_up = 0;
+    g_cfg.module_alarm_slide = 0;
+    at = t_now;
+    list("pc", "alarm", 0, 1, at, 0, 0, 0);
+    go(0);
+    CHECK(t_alarm_ringing() && t_card_up && !t_ring_up);
+    t_alarm_card_click(0);
+    CHECK(!t_alarm_ringing() && strcmp(last_act(), "stop") == 0 && g_jobs[g_njobs - 1].mission == 0);
+    fresh();
+    g_cfg.module_alarm_slide = 1;
+    list("pc", "alarm", 0, 1, at = t_now, 0, 0, 0);
+    go(0);
+    CHECK(t_alarm_ringing() && t_ring_up && t_ring_slide && t_ring_snooze && !t_card_up);
+    t_alarm_card_click(1);
+    CHECK(!t_alarm_ringing() && !t_ring_up && strcmp(last_act(), "snooze") == 0);
+    fresh();
+    g_cfg.module_alarm_slide = 0;
+    list("pc", "alarm", 0, 1, at = t_now, 0, 0, 0);
+    g_al[0].hard = 2; g_al[0].live = at;
+    go(0);
+    CHECK(t_alarm_ringing() && t_ring_up && t_ring_mission && !t_ring_snooze && !t_card_up);
+    t_alarm_card_click(2);   // the sums were solved
+    CHECK(!t_alarm_ringing() && !t_ring_up && strcmp(last_act(), "stop") == 0 && g_jobs[g_njobs - 1].mission == 1);
+    {   // the mission flag is sent, kept in the saved file and read back
+        char why[64];
+        char *r;
+        t_last_done[0] = 0;
+        r = send_done(&g_jobs[g_njobs - 1], why, sizeof(why));
+        free(r);
+        CHECK(strstr(t_last_done, "\"mission\":1") && strstr(t_last_done, "\"act\":\"stop\""));
+        alarms_save();
+        g_njobs = 0;
+        alarms_load();
+        CHECK(g_njobs >= 1 && g_jobs[g_njobs - 1].mission == 1 && strcmp(g_jobs[g_njobs - 1].act, "stop") == 0);
+    }
+    g_cfg.module_alarm_slide = 1;
+    fresh();
+
+    {   // ownership: a guard in another thread holds the alarms; the program asks, waits and takes them once it lets go
+        OwnerHold h;
+        AlarmOwner mine;
+        alarm_owner_close(&g_owner);   // the setup's t_alarm_start took them on this thread
+        g_inited = FALSE;
+        g_owner_open = FALSE;
+        g_own_wait = FALSE;
+        g_guard = FALSE;
+        owner_hold_start(&h);
+        CHECK(h.held);
+        t_alarm_start();
+        CHECK(!g_inited && g_own_wait && alarm_owner_open(&mine, OWNER_MUTEX, OWNER_REQUEST) && alarm_owner_requested(&mine));
+        own_retry(NULL, 0, 0, 0);
+        CHECK(!g_inited && g_own_wait);
+        owner_hold_stop(&h);
+        own_retry(NULL, 0, 0, 0);
+        CHECK(g_inited && !g_own_wait);
+        alarm_owner_close(&mine);
+        // a stale request with no program alive is not a request; with one it is
+        g_guard = TRUE;
+        alarm_owner_request(&g_owner);
+        CHECK(!t_alarm_guard_asked());
+        {
+            HANDLE inst = CreateMutexW(NULL, FALSE, INSTANCE_MUTEX);
+            alarm_owner_request(&g_owner);
+            CHECK(t_alarm_guard_asked());
+            alarm_owner_request(&g_owner);
+            CloseHandle(inst);
+            CHECK(!t_alarm_guard_asked());
+        }
+        alarm_owner_clear_request(&g_owner);
+        g_guard = FALSE;
+        alarm_owner_close(&g_owner);
+        g_owner_open = FALSE;
+        // a guard that cannot start while the program holds the alarms
+        g_inited = FALSE;
+        g_own_wait = FALSE;
+        owner_hold_start(&h);
+        g_guard = TRUE;
+        t_alarm_start();
+        CHECK(!g_inited && !g_own_wait);
+        owner_hold_stop(&h);
+        g_guard = FALSE;
+        g_owner_open = FALSE;
+        t_alarm_start();   // leave the alarms started for the rest of the file
+        CHECK(g_inited);
+    }
 
     {   // the sound file: a header, and nothing clipped
         BYTE *w = (BYTE *)malloc(44 + WAV_N * 2);

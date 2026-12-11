@@ -5662,6 +5662,32 @@ module page, `TailmonBoot` setting AlarmManager before its pet gate. Manifest: `
 
 ## 4. Complete commit log (non-merge, oldest first)
 
+### 2026-12-11: the PC alarm outlives Aimon (`Aimon.exe --alarms`), the slide and the sums (`aimon_alarm_guard.c`, `_ring.c`, `_sched.c`, `_owner.c`)
+
+- **One process rings, by a mutex.** `Local\Aimon.AlarmOwner` (per Windows session) is held by the one process that runs the alarm worker, on the thread that took it
+  (acquire and release on the UI thread). Aimon starts its worker only after it holds it; a guard that holds it is asked to leave through the event
+  `Local\Aimon.AlarmOwnerRequest` (retry every 250 ms on a UI timer, never a wait). The guard honours the event only while a program is alive (`INSTANCE_MUTEX`), so a
+  request left by a program that died changes nothing. A crash, Task Manager and a normal quit are one case: the mutex is gone, the guard takes it.
+- **Quit starts the guard from a thread** (`launch_guard`; never `CreateProcess` on the UI thread: Windows checks an unseen exe there, and our own path names the new
+  build) and the main window is destroyed after it launched, the mutex released last. Not at sign-out or shutdown (`WM_ENDSESSION` -> `alarm_session_ending`): the Task
+  Scheduler brings the guard back after sign-in. The guard has no pet, no hook and no UI Automation, only its tray icon, the ring window and the alarm transport
+  (`tailmon_alarm_transport_*`), and stays while the module is on and somebody is signed in (a signed-out identity three reads in a row ends it).
+- **Task Scheduler backstop** (`alarm_sched_apply`): the task "Aimon alarms" (XML through `schtasks /Create /XML`, per user, `InteractiveToken`, `LeastPrivilege`, no admin) has
+  a logon trigger and up to 8 time triggers 15 s before the next rings, `WakeToRun` = `alarm_wake`, `IgnoreNew`. It is rewritten after every `.alarms` save
+  (a signature skips repeats) and removed by 알람도 끄기 or when this PC has nothing left to ring. It replaces the planned Run-key entry: a logon trigger does the same
+  and a Run key cannot fire at a time. A signed-out or shut-down Windows rings nothing, the phone does.
+- **The slide** (`alarm_slide`, default on): a ring window of its own (`aimon_alarm_ring.c`: topmost popup, bottom right, never closed by `WM_CLOSE`). The knob finishes at 85 % or on a
+  fling; an early release springs back; a click beside the knob only nudges it. Enter or Space held 0.6 s fills the track (a keyboard way for those who cannot drag). Snooze is a
+  tap. A hard 2 alarm opens three sums first (`a*b+c`), and its stop carries `mission:1` (kept in the `.alarms` `done` line, sent in `alarmDone`; the server refuses a hard 2
+  stop without it); no snooze there. The guard always uses this window. Not done: a screen reader cannot reach the track (it is GDI-drawn).
+- **`tools/aimon_swap.py` and `vim_post`:** the swap waits for Aimon's main window to go (`vim_post alive`), not for no `Aimon.exe` (the guard is one); `vim_post quit` quits the guard
+  only when no Aimon is there. The new Aimon takes the alarms from the guard without a gap.
+- **Mistake (2026-12-11): a test of the guard used the owner's real identity.** `SHGetFolderPathW(CSIDL_APPDATA)` ignores an `APPDATA` environment override, so a "no sign-in" test run
+  listed the real account, wrote `Aimon.alarms` and registered the real task "Aimon alarms" pointing at the work tree (deleted again). Rule: a live guard test needs a private
+  identity path or a throwaway account, never the owner's; until there is one, the guard's end-to-end (takeover, ring window, quit handoff) is checked by `tools/alarm_test.c`
+  (private mutex names, a holder thread, the ring window and `INSTANCE_MUTEX` stubbed) and `alarm_sched_test` (a real private task), not on a live process.
+- **Not run:** the ring window's looks and drag, a handoff with a real quit, a wake from sleep, a reboot.
+
 ### Branches on `origin` (2026-10-30)
 
 | Branch | Points at | Notes |

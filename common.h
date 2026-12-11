@@ -458,6 +458,7 @@ typedef struct {
     int   module_shortcuts;    // 1 = 바로가기: the bubble's shortcut rows, their keys and 바로가기 추천
     int   module_alarm;        // 1 = 알람: the account's alarms ring on this PC (aimon_alarm.c)
     int   module_alarm_wake;   // 1 = an alarm wakes this PC from sleep ([modules] alarm_wake); default 0
+    int   module_alarm_slide;  // 1 = a ringing alarm is turned off by a slide ([modules] alarm_slide); 0 = by a tap; default 1
 } Config;
 
 enum { REC_MODE_ASK = 0, REC_MODE_SCREEN = 1, REC_MODE_WINDOW = 2, REC_MODE_AIMON = 3 };
@@ -756,7 +757,23 @@ void alarm_step(void);                          // UI thread: rings what is due,
 void alarm_wake(void);                          // any thread: the account's `alarms` document changed, or the PC slept
 BOOL alarm_ringing(void);                       // UI thread
 BOOL alarm_can_open(void);                      // signed in with Google and the module is on: the bubble offers 알람
-void alarm_card_click(int which);               // the card's 끄기 (0; a click on the balloon too) or 다시 알림 (1)
+void alarm_card_click(int which);               // the card's 끄기 (0; a click on the balloon too) or 다시 알림 (1), or 끄기 after the sums (2: sent with mission 1)
+void alarm_guard_mode(void);                    // --alarms process: it rings in the ring window and owns the alarms while no Aimon runs
+void alarm_session_ending(void);                // Windows is signing out or shutting down: quitting starts no guard
+BOOL alarm_guard_idle(void);                    // guard: nothing left to ring or to send (it may end)
+BOOL alarm_guard_asked(void);                   // guard: the program started later asked for the alarms and is there
+void alarm_guard_set_balloon(void (*fn)(const WCHAR *title, const WCHAR *text));   // guard: how a missed alarm is told (its own tray icon)
+BOOL alarm_next_text(WCHAR *out, int cch);      // guard: the next time an alarm rings on this PC ("12:30", with the day when not today)
+BOOL alarm_guard_started(void);                 // guard: the alarms are its own (the ownership came); FALSE: leave
+BOOL alarm_exe_path(WCHAR *out, int cch);       // aimon_alarm_sched.c: this program's own file name (not .old / .new)
+BOOL alarm_sched_apply(const long long *utc_ms, int n, BOOL wake);   // worker only: the Task Scheduler backstop; n < 0 removes it
+// aimon_alarm_ring.c: the ringing alarm's own window (the guard's, and the slide / sums of the program)
+typedef struct { WCHAR title[128], when[24], sub[64]; BOOL snooze, slide, mission; } AlarmRingView;
+void alarm_ring_show(const AlarmRingView *v);   // UI thread: show or refresh
+void alarm_ring_hide(void);
+BOOL alarm_ring_visible(void);
+BOOL alarm_ring_message(MSG *msg);              // the message pump: the sums' edit box takes Enter here (TRUE = handled)
+int  alarm_guard_main(void);                    // aimon_alarm_guard.c: `Aimon.exe --alarms`; the exit code
 // aimon_notes.c: 메모 and 바로가기 추천 (docs/SERVER.md "메모"; the tip is PC only and stays on this PC)
 void notes_start(void);                         // end of tailmon_presence_start: the worker
 void notes_stop_begin(void);                    // tailmon_presence_stop: the worker is told to stop (no wait)
