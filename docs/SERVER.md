@@ -145,7 +145,7 @@ Apps Script answers the POST with a redirect to `script.googleusercontent.com`; 
 | `grant` | email, coins, exp, note, ts, sig | `{coins, exp}`; no key: signed by the owner (support, tests; section Shop) |
 
 Documents are per account, 1-32 characters of `a-z 0-9 _ -`, at most 8,000 characters of JSON. In use: `slots`
-(`{slots: {"1": "label | target", ... "30": ...}, meta: {"3": [pin, uses]}, updated, by, v}`, the 바로가기, keys 1-30; `v: 2` marks a writer that knows 10-30: a `put` of `slots` without `v >= 2` keeps the stored 10-30, so an old build cannot erase them; `meta` (2026-12-04, `v: 3`) holds each slot's pin flag and use count for the bubbles' order (pinned first, then slot order; the counts do not reorder), and a `put` without `v >= 3` keeps the stored `meta`; Windows merges per slot, three-way, against
+(`{slots: {"1": "label | target", ... "30": ...}, meta: {"3": [pin, uses]}, updated, by, v}`, the 바로가기, keys 1-30; `v: 2` marks a writer that knows 10-30: a `put` of `slots` without `v >= 2` keeps the stored 10-30, so an old build cannot erase them; `meta` (2026-12-04, `v: 3`) holds each slot's pin flag and use count for the bubbles' order (pinned first, then slot order; the counts do not reorder), and a `put` without `v >= 3` keeps the stored `meta`; Windows merges per slot, three-way, against **Since 2026-12-11 `slots` is only a view** of the first 30 web shortcuts for builds from before the shortcut list (section "바로가기"): the list itself is `links:0..f`, and the 8,000-character refusal is gone.
 what it last synced; the meta follows the slot's content: use counts only grow, a pin changed on this side wins); `pet` (since 2026-11-30: `{roam, play, smooth, react, animate, shift_tap, sound, accent, tsize, lang, hidefs, dodge, aware, night, hungry, theme, bubble, by}`; `bubble` (2026-12-05) is the bubble's layout (말풍선 구성): text, the items in order, comma-separated, a hidden one with a leading `-`, a PC key as `:k` after an item (2026-12-06: one lowercase letter a-z, once, never on `quick`; `note:m`), `''` = the default (`BUBBLE_ITEMS_`: `page` 이 페이지 추가, `edit`, `screen` 다음 화면, `record`, `feed`, `file`, `clip`, `find` 폰 찾기, `note`, and `quick` the quick settings row; an item the text leaves out follows the listed ones in this order; 아이몬 메뉴 and 아이몬 종료 are never in it and always last); only `setPet` writes it (an unknown word, a repeat or over 200 characters is refused) and a device's `bubbleMove` moves one button in it (2026-12-08, a button dragged in the bubble), a device's `put` without it keeps the stored one and a bad copy is replaced by it (`petKeep_`); the PC mirrors it into `[secretary] bubble`, the phone reads it from its cached copy; the six after `lang` (2026-12-04) are switches 0/1 (`hidefs` 전체 화면에서 숨기, `dodge` 커서 피하기, `aware` 주변에 반응, `night` 밤에는 졸려요: on by default; `hungry` 배고픔: off) and the bubble theme `theme` (`default`, `night`, `sakura`, `mint`, `mono`; a theme that is not in the inventory is refused by `setPet` and put back by a device's `put`); a device that does not know them leaves them out and the stored value stays; `sound`, `accent` and `tsize` (2026-12-04) are the bubble's soft sounds 0/1, accent colour 0-5 and text size 0-2 = 100 / 115 / 130 %, the pet's
 switches every device follows: 0/1, `animate` also -1 = follow Windows; the PC merges per key, three-way, and on its
 first sync with an account takes the account's values (a key its base record lacks also takes the account's value);
@@ -166,7 +166,7 @@ start, and only when the item is in its menu and enabled). `stats` changes only 
 respec, `pvp` only on the server; `wallet`, `ledger`, `inventory`, `catalog`, `aimons`, `reports` and `social` are written by the server only (`achv`, `tour` and `inbox` are refused the same way but nothing writes them any more)
 (`buy`, `shop`, `grant`, `select`, the admin's `adminSet` / `adminAdd`, the web page's `setReports`): `put` refuses all of them, and devices read
 them with `get` or hear of them in `wait`. Since 2026-12-04 `notes` (section "메모"), `alarms` (section "알람"), `days` (the removed 오늘의 기록's old documents: nothing writes or reads them, `put` refuses them) and `plus`
-(section "아이몬 플러스") are server documents too. `slots` takes keys 1-60 on an account with 아이몬 플러스 (`v: 4` marks a writer that knows 31-60; a
+(section "아이몬 플러스") are server documents too. `slots` takes keys 1-60 on an account with 아이몬 플러스 (`v: 4` marks a writer that knows 31-60; a (2026-12-11: no count limit any more; `slots` is the derived view for old builds.)
 `put` of anything older keeps the stored 31-60 and drops any above the account's limit; PC and phone know 1-30 today).
 
 ### Aimons (since 2026-12-02)
@@ -318,7 +318,7 @@ ones are removed when a new one starts) kept in the page's storage. The page cal
 `google.script.run`: `status` (level, EXP, coins, stats, points, power, PvP, presence with its `seq`, the relay channel `relay`, devices with their menus),
 `allocate` (stat, n), `shop`, `buy` (item, request id, price), `summon` (device; the page then sends the relay `summon`), `command` (device, item),
 `setModules` (an object of `modules` keys: checked one by one, a hotkey must hold Ctrl, Alt or Win, only the given
-keys are written, so a key no PC wrote yet stays each PC's own), `slots` (-> `{seq, value}`) and `setSlots` (a map of keys "1".."30" to "label | target", baseSeq; takes an optional third argument, the `meta` map, and writes `v: 3`; `{stored: false, seq, value}` when the document changed since baseSeq; refuses a document over 8,000 characters), `setPet` (an object of `roam`, `play`, `sound`, `hidefs`, `dodge`, `aware`, `night`, `hungry` 0/1, `accent` 0-5, `tsize` 0-2, `theme` (an owned one), `bubble` (the layout text): checked
+keys are written, so a key no PC wrote yet stays each PC's own), `slots` (-> `{seq, value}`) and `setSlots` (a map of keys "1".."30" to "label | target", baseSeq; takes an optional third argument, the `meta` map, and writes `v: 3`; `{stored: false, seq, value}` when the document changed since baseSeq; refuses a document over 8,000 characters), `setPet` (an object of `roam`, `play`, `sound`, `hidefs`, `dodge`, `aware`, `night`, `hungry` 0/1, `accent` 0-5, `tsize` 0-2, `theme` (an owned one), `bubble` (the layout text): checked Since 2026-12-11 `setSlots` is a per-key diff against the view (it adds, edits and trashes links; it no longer refuses a long document or a key over the account's limit).
 one by one, only the given keys are written into `pet`, the PCs' own keys stay; `size` is refused, each device keeps its
 own), `aimons` (the account's Aimons), `select` (id),
 `adminSet` (id, form) and `name` (id, name), `adminAdd` (line, form, name) for an admin, `setReports` (0/1) and `reportsAsked`,
@@ -768,6 +768,45 @@ API, health outage and recovery, restore dry run and apply with the pre-restore 
 `tools/server_test.py` (reports, export, deletion with a throwaway account, a forged backup refused, a signed dump when
 `backup-secret` is on the PC). `deploy_server.sh` runs the first two.
 
+## 바로가기 (shortcuts; since 2026-12-11, `server/Links.js`, tests `tools/links_test.mjs`)
+
+Order of the owner (2026-12-11): a mobile app or a PC program as a shortcut, each with its icon, a PC-only item invisible on the phone and the other way round,
+no limit of 30 items or 8,000 characters, tools for large lists, search, and "add this page" on the phone. Design: team board `cmxix7sf0`, PLAN.md.
+
+**Documents** (all server-only: `SERVER_DOCS_`; a client reads them only through the calls below, and `wait` sends only their `{seq}`, `WAIT_SEQ_ONLY_`):
+`links:0` .. `links:f` (`{items}`: the shortcut lives in the bucket of the first hex digit of its id), `linkmeta` (`{folders, reqs, slotmap, sizes, mig}`; every
+change writes it, so its seq is the list's change number, `status.linksSeq`), `linkuse` (`{id: [uses, last, rev]}`; a click does not bump the account), and
+`licon:<id>` (`{png}`, a 64 px PNG as base64, at most 12,288 characters, 400 icons per account; never in `wait`, fetched by `linkIcons`).
+Item `{id: 'l' + 8 hex, label <= 200, kind: web | app | pc, target <= 4096, fold, ord, pin, icon, rev, del, at, by}`: `ord` is a number and a move puts a note
+between its neighbours (a folder is renumbered when the gap is under 1e-6); `rev` is the change number that last wrote the item; `del` the time it went to the trash
+(30 days, then it is gone with its icon and use count; its tombstone is how the other devices hear of it); `icon` the rev of its icon (0 = none); `by` the device
+that added it. Folders `{id: 'f' + 6 hex, name <= 60, p}` up to 300, nested, a loop is refused; deleting one gives its items and folders to its parent.
+
+**Limits.** No limit on the count. A bucket document is at most 1,000,000 bytes (the store allows 1 MiB, `web/api/store.mjs` `LINKS_VALUE_MAX`) and the 16 buckets +
+`linkuse` + `linkmeta` together at most 8,000,000 bytes; both are checked before anything is written (`busy: links.bytes`), and a change writes its buckets,
+`linkuse`, `linkmeta`, icons, the derived `slots` and the change number `q:` in ONE `setProperties` call, so a refused import leaves nothing behind (not even a new change
+number). `linkmeta.sizes` keeps each bucket's size, so the check does not read the other buckets. 연우's fixture (5,000 rows with 920-character addresses, 5.3 MB) fits.
+
+**Visibility and safety.** `web` (an http(s) address or `claude`) is on every device; `app` (an Android package name) only on the phone, which alone may add it;
+`pc` (a local path or `shell:AppsFolder\...`, no arguments, no UNC) only on a PC, which alone may add it. The web page adds `web` only. Every other device
+never receives the other kinds as something to run. A PC that did not add a program (`by`) asks once, showing the path, before it runs it (client side).
+
+**Calls** (every change carries a request id `req`, 8-64 of `A-Za-z0-9_-`: a repeat is answered with `{repeat: true, items: []}` and never done twice; every one is rate limited, `links`
+120 a minute): `links {since, trash, after, limit}` (with since 0 every live item, else what changed after it, a deleted item as its tombstone; `trash: 1` the
+trashed ones; items in id order, at most `limit` (1,500, up to 3,000) after the id `after`, `next` = the id to ask after, '' on the last page; answers
+`{seq, now, full, trash, items, folders, uses, total, next}`; a page whose seq differs from the first page's means start again), `linkAdd {req, items: [{label, kind, target, fold, pin, icon?}]}` (up to
+500; the same kind + target in the same folder is not added twice), `linkSet {req, id, patch: {label, target, fold, pin, del: 0}}`, `linkDel {req, ids, purge}`
+(to the trash; `purge` removes), `linkMove {req, ids, fold, after}`, `linkFolder {req, op: add | rename | move | del, ...}`, `linkIcon {req, id, png}`,
+`linkIcons {ids}` (up to 60 -> `{icons: {id: png}}`), `linkUsed {id}` (no request id, no bump). The web page's functions of the same names take the session token.
+
+**Old builds.** The first call of an account builds its links from `slots` (1-60, pins, uses) once. Then `slots` is the derived view: the first 30 web links that fit
+in 8,600 characters (a link keeps its slot number in `linkmeta.slotmap`; the others take a free one, pinned first), written with every change. A `put` / `setSlots` from a build from before is a
+per-key diff against that view: a key it removed goes to the trash, a changed line edits its link, a new line adds a web link in that slot. Nothing a user keeps is lost by an old build; `app`
+and `pc` items are not in the view.
+
+**Notes.** `wait` and `status` carry `linksSeq` only; a client keeps its own copy and asks `links {since: its seq}`. `wait` reads a document's seq from the start of
+its text (`{"seq":N,`) and parses only what moved.
+
 ## 메모 and 아이몬 플러스 (since 2026-12-04)
 
 ### 메모 (notes and to-dos)
@@ -858,14 +897,14 @@ One table decides what Plus changes (`LIMITS_`, `limits_(aid)`):
 |---|---|---|
 | a parcel's size | 50 MB | 1 GB (`parcelBytes`) |
 | bytes of parcels a Korea day | 1 GB | 2 GB |
-| 바로가기 slots the web editor may fill | 30 | 60 |
+| 바로가기 slots the web editor may fill | no limit | no limit |   (2026-12-11: the old 30 / 60 is gone; section "바로가기")
 | a screen recording's length | no limit | no limit (`recMinutes`: neither recorder has a limit, so there is nothing to double; the field waits for one) |
 
 - **Parcels.** `parcelSend` refuses a file over the account's limit ("파일은 50MB까지 …" / "1GB까지"). For a file over 50 MB the ticket carries the
   allowed size: `/parcel/up/<id>?n=&e=&m=<max>&s=` with `s` = HMAC of `parcel-up\n<id>\n<n>\n<e>\nmax\n<m>`. `web/parcel.py` takes `m` as the file's limit only
   when it is signed and at most `AIMON_PARCEL_MAX_PLUS` (1 GB); a ticket without `m` keeps 50 MB; the Caddy route's `max_size` is 1025 MB. The PC and the phone check 1 GB
   before asking; the server's answer is the real limit.
-- **Slots.** `setSlots` (the web editor) refuses keys over the account's limit; stored slots 31-60 stay when Plus lapses (only the editor is held to 30).
+- **Slots.** (2026-12-11) No count limit for anyone; `status.plus.slots` is kept for old pages. The old `slots` document is the derived view of the first 30 web links.
   PC and phone still show 1-30: raising `SECRETARY_SLOTS` / `ShortcutsActivity.SLOTS` to 60 is the one client step left.
 - Tests: `tools/plus_test.mjs`, `tools/parcel_vm_test.py` (the VM's `m` handling).
 

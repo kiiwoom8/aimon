@@ -20,7 +20,8 @@ export const NOTES_VALUE_MAX = 256 * 1024;
 // with `linkmeta` and `linkuse` (server/Links.js) and `cal` (server/Cal.js, up to 5,000 events). An icon (`licon:<id>`, 64 px PNG as base64) is small.
 export const CAL_VALUE_MAX = 2 * 1024 * 1024;
 export const ICON_VALUE_MAX = 20 * 1024;
-export const valueMax = k => (/:(notes|alarms|clock|links:[0-9a-f]|linkmeta|linkuse)$/.test(k) ? NOTES_VALUE_MAX : /:cal$/.test(k) ? CAL_VALUE_MAX
+export const LINKS_VALUE_MAX = 1024 * 1024;   // a shortcut bucket (an account: 16 of them, 8 MB together, server/Links.js LINKS_.ACCOUNT_BYTES), `linkmeta`, `linkuse`
+export const valueMax = k => (/:(notes|alarms|clock)$/.test(k) ? NOTES_VALUE_MAX : /:(links:[0-9a-f]|linkmeta|linkuse)$/.test(k) ? LINKS_VALUE_MAX : /:cal$/.test(k) ? CAL_VALUE_MAX
   : /:licon:l[0-9a-f]{8}$/.test(k) ? ICON_VALUE_MAX : VALUE_MAX);
 
 export class Store {

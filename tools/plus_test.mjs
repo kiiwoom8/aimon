@@ -126,39 +126,12 @@ cache.set('l:' + mia.phone.device, String(clock)); cache.set('l:' + kim.phone.de
   refuses(() => dev(mia.pc, 'parcelSend', mia.phone.device, 'b', 50 * MB + 1, ''), /50MB/, 'a free account stops at 50 MB');
 }
 
-/* ---- shortcuts: 30, or 60 with Plus (the web editor); devices leave 31-60 alone ---- */
+/* ---- shortcuts: no count limit for anyone (server/Links.js); Plus changes nothing here ---- */
 {
-  const set = (acc, n, base) => web(acc, 'setSlots', slotsOf(n), base);
-  refuses(() => set(mia, 31), /1~30번/, 'a free account may not fill slot 31');
-  let r = set(mia, 30); ok(r.stored, '30 fit');
-  r = set(kim, 60); ok(r.stored, '60 fit for Plus'); eq(Object.keys(r.value.slots).length, 60);
-  refuses(() => set(kim, 61), /1~60번/, 'not 61');
-  // a device (v 3, knows 30) writes the document: 31-60 stay
-  const cur = dev(kim.pc, 'get', 'slots');
-  const sub = { slots: slotsOf(30), updated: 1, by: 'pc', v: 3 };
-  sub.slots[5] = '고침 | https://example.com/changed';
-  r = dev(kim.pc, 'put', 'slots', sub, cur.seq);
-  ok(r.stored, 'the device wrote');
-  eq(Object.keys(r.value.slots).length, 60, '31-60 survived the device write');
-  eq(r.value.slots[5], '고침 | https://example.com/changed', 'its own change is kept');
-  eq(r.value.slots[45], '가 45 | https://example.com/45');
-  // an old build (no v) cannot erase them either, and cannot write above 30
-  r = dev(kim.pc, 'put', 'slots', { slots: { 1: 'a | https://a.example/', 40: 'x | https://x.example/' }, updated: 2, by: 'old' });
-  eq(r.value.slots[40], '가 40 | https://example.com/40', 'an old build neither erases nor changes 31-60');
-  eq(r.value.slots[12], '가 12 | https://example.com/12', 'and 10-30 stay as before');
-  // when Plus lapses, what is stored stays, but the editor is held to 30 again
-  env.commit_(kim.aid, null, [], { plus: { until: clock - 1 } }, 'test');
-  eq(web(kim, 'status').plus.on, false, 'Plus lapsed');
-  eq(Object.keys(web(kim, 'slots').value.slots).length, 52, 'stored slots are never dropped (the old build had written 1-9 only)');
-  refuses(() => set(kim, 60), /1~30번/, 'the editor is held to 30 again');
-  ok(set(kim, 30).stored, '30 are fine');
-  grant('kim@example.com', 5);
-  // a writer that knows 60 (v 4) is the truth for them
-  const c2 = dev(kim.pc, 'get', 'slots');
-  r = web(kim, 'setSlots', slotsOf(45), c2.seq);
-  ok(r.stored);
-  r = dev(kim.pc, 'put', 'slots', { slots: slotsOf(40), updated: 3, by: 'new', v: 4 });
-  eq(Object.keys(r.value.slots).length, 40, 'v 4 writes the whole list');
+  const r = dev(mia.pc, 'linkAdd', 'req-plus-0001', Array.from({ length: 100 }, (_, i) => ({ label: 'L' + i, target: 'https://x.example/' + i })));
+  eq(r.items.length, 100, 'a free account holds 100 shortcuts');
+  eq(dev(mia.pc, 'links', 0).total, 100, 'and lists them');
+  eq(Object.keys(dev(mia.pc, 'get', 'slots').value.slots).length, 30, 'the view for old builds holds 30');
 }
 
 /* ---- the admin ---- */

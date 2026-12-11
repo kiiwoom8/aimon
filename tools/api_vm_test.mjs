@@ -70,7 +70,7 @@ const okc = async (call, fn, args, key) => { const o = await call(fn, args, key)
 const signedBackup = (name, ...rest) => { const ts = String(Date.now()); return [ts, hmac(BACKUP, [name, ts, ...rest].join('\n'))]; };
 
 const NORM = [[/ak1\.[0-9a-f]{64}/g, 'KEY'], [/ws1\.[0-9a-f]{64}/g, 'WS'], [/[0-9a-f]{64}/g, 'H64'], [/\b(pc|android):[0-9a-f]{6,}/g, '$1:ID'],
-  [/\b[0-9a-f]{16}\b/g, 'H16'], [/\b1[0-9]{12}\b/g, '0']];
+  [/\b[0-9a-f]{16}\b/g, 'H16'], [/\b1[0-9]{12}\b/g, '0'], [/"links:[0-9a-f]"/g, '"links:B"']];
 const norm = v => { let s = JSON.stringify(v); for (const [re, to] of NORM) s = s.replace(re, to); return s; };
 
 /** a scenario of device and web calls; returns the normalized answers */
@@ -493,17 +493,17 @@ else {
   r = await run(py, ['status', ...common.filter(x => x !== '--yes')], env); ok(/FROZEN/.test(r.out) && /mode local/.test(r.out), 'status after: ' + r.out);
 
   // a write on the VM after the cutover comes back with the rollback
-  const put = await caller(vm.url)('put', ['slots', { slots: { 7: 'after | cutover' } }], key); ok(put.ok && put.v.stored, 'a write on the VM');
+  const put = await caller(vm.url)('put', ['slots', { slots: { 7: 'after | https://after.example/cutover' } }], key); ok(put.ok && put.v.stored, 'a write on the VM');
   r = await run(py, ['rollback', ...common], env);
   ok(r.code === 0, 'rollback: ' + r.out);
   eq(vm.status().mode, 'proxy', 'the VM proxies again');
   const back = await apps.call('get', ['slots'], key);
-  ok(back.ok && back.v.value.slots['7'] === 'after | cutover', 'the write made on the VM is in Apps Script: ' + JSON.stringify(back));
+  ok(back.ok && back.v.value.slots['7'] === 'after | https://after.example/cutover', 'the write made on the VM is in Apps Script: ' + JSON.stringify(back));
   ok((await apps.call('hello')).ok, 'Apps Script is live again');
   const viaProxy = await caller(vm.url)('whoami', [], key); ok(viaProxy.ok, 'through the proxy again');
   r = await run(py, ['cutover', ...common], env);
   ok(r.code === 0 && vm.status().mode === 'local', 'cutover again after a rollback: ' + r.out);
-  eq(await caller(vm.url)('get', ['slots'], key).then(o => o.v.value.slots['7']), 'after | cutover', 'with the carried write');
+  eq(await caller(vm.url)('get', ['slots'], key).then(o => o.v.value.slots['7']), 'after | https://after.example/cutover', 'with the carried write');
   eq(b.pc.key.length, 68, 'second account scenario ran');
 }
 

@@ -105,7 +105,8 @@ var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim:
                 socialInbox: 1, socialWave: 1, socialAck: 1,
                 parcelSend: 1, parcelReady: 1, parcelCancel: 1, parcelInbox: 1, parcelGet: 1, parcelGot: 1, parcelUnbag: 1,
                 notes: 1, noteAdd: 1, noteSet: 1, noteDel: 1, noteDraft: 1,
-                alarms: 1, alarmAdd: 1, alarmParse: 1, alarmSet: 1, alarmDel: 1, alarmDone: 1, clock: 1, clockSet: 1 };
+                 links: 1, linkAdd: 1, linkSet: 1, linkDel: 1, linkMove: 1, linkFolder: 1, linkUsed: 1, linkIcon: 1, linkIcons: 1,
+                 alarms: 1, alarmAdd: 1, alarmParse: 1, alarmSet: 1, alarmDel: 1, alarmDone: 1, clock: 1, clockSet: 1 };
 /* documents `wait` reports by seq only (a big list, asked for with `since` through its own call; an old client would download all of it at every change) */
 var WAIT_SEQ_ONLY_ = /^(links:[0-9a-f]|linkmeta|linkuse|cal)$/;
 var UNSIGNED_OK_ = { whoami: 1, forget: 1 };   // a device of an account without a Google address may only do these
@@ -492,6 +493,17 @@ var API_ = {
   parcelGet: function (me, id) { return parcelGet_(me, id); },
   parcelGot: function (me, id) { return parcelGot_(me, id); },
 
+  /* ---- 바로가기 (Links.js): the shortcut list; every change names a request id ---- */
+  links: function (me, since, trash, after, limit) { return linksView_(me.account, since, trash, after, limit); },
+  linkAdd: function (me, req, items) { return linkDo_(me.account, me.kind, me.device, req, 'add', { items: items }); },
+  linkSet: function (me, req, id, patch) { return linkDo_(me.account, me.kind, me.device, req, 'set', { id: id, patch: patch }); },
+  linkDel: function (me, req, ids, purge) { return linkDo_(me.account, me.kind, me.device, req, 'del', { ids: ids, purge: purge }); },
+  linkMove: function (me, req, ids, fold, after) { return linkDo_(me.account, me.kind, me.device, req, 'move', { ids: ids, fold: fold, after: after }); },
+  linkFolder: function (me, req, a) { return linkDo_(me.account, me.kind, me.device, req, 'folder', a); },
+  linkUsed: function (me, id) { return linkDo_(me.account, me.kind, me.device, '', 'used', { id: id }); },
+  linkIcon: function (me, req, id, png) { return linkDo_(me.account, me.kind, me.device, req, 'icon', { id: id, png: png }); },
+  linkIcons: function (me, ids) { return linkIcons_(me.account, ids); },
+
   /* ---- 메모 (Notes.js): the account's notes; every change names a request id ---- */
   notes: function (me) { return notesView_(me.account); },
   noteAdd: function (me, req, text, due, id, k) { return noteDo_(me.account, me.device, req, 'add', { text: text, due: due, id: id, k: k }); },
@@ -620,9 +632,9 @@ var API_ = {
       if (baseSeq !== undefined && baseSeq !== null && Number(baseSeq) !== Number(cur ? cur.seq : 0))
         return { stored: false, seq: cur ? cur.seq : 0, value: cur ? cur.value : null, at: cur ? cur.at : 0, by: cur ? cur.by : null };
       var val = JSON.parse(text);
-      if (path === 'slots') {   // a build from before 30 slots writes 1-9 only: it must not wipe 10-30
+      if (path === 'slots') {   // a build from before 30 slots writes 1-9 only: it must not wipe 10-30; the shortcuts live in Links.js, `slots` is their view for the builds that do not know that
         val = slotsKeepHigh_(cur, slotsKeep_(cur, val), limits_(me.account).slots);
-        if (JSON.stringify(val).length > A.DOC_MAX) throw new Error('invalid_argument: a document is at most 8,000 characters');
+        val = linksFromSlotsPut_(me.account, me.device, cur, val);
       }
       if (path === 'pet') val = petKeep_(cur, val, me.account);   // a PC from before a key was added writes the document without it: the stored value stays
       if (path === 'modules') val = modulesKeep_(cur, val);   // a build from before 일정 알림 / 날씨 기분 must not wipe their keys
@@ -649,6 +661,9 @@ var API_ = {
       if (k.indexOf(prefix) !== 0 || k === prefix + 'presence' || k === prefix + 'social') return;
       var name = k.slice(prefix.length);
       if (/^licon:/.test(name)) return;   // an icon is fetched by `linkIcons`, never pushed
+      var head = /^\{"seq":(\d+)[,}]/.exec(all[k]);   // every document is written {seq, value, at, by}: the number is read from the start of the text, a large one is not parsed
+      if (head && Number(head[1]) <= since) return;
+      if (head && WAIT_SEQ_ONLY_.test(name)) { docs[name] = { seq: Number(head[1]) }; return; }
       var d = JSON.parse(all[k]);
       if (d.seq > since) docs[name] = WAIT_SEQ_ONLY_.test(name) ? { seq: d.seq } : { seq: d.seq, value: d.value, at: d.at, by: d.by };   // links*, cal, clock: only that they moved; the client asks with `since`
     });
@@ -2079,17 +2094,26 @@ var WEB_ = {
       var had = read_(docKey_(s.a, 'slots')), hv = had && had.value && typeof had.value === 'object' ? had.value : null;
       if (hv && hv.meta && typeof hv.meta === 'object') value.meta = metaClean_(hv.meta, slots);
     }
-    if (JSON.stringify(value).length > A.DOC_MAX)
-      throw new Error('invalid_argument: 바로가기가 너무 길어요. 일부를 지우거나 줄여 주세요 (문서 ' + A.DOC_MAX + '자까지)');
     return locked_(function () {
       var cur = read_(docKey_(s.a, 'slots'));
       if (base !== undefined && base !== null && Number(base) !== Number(cur ? cur.seq : 0))
         return { stored: false, seq: cur ? Number(cur.seq) || 0 : 0, value: cur && cur.value ? cur.value : null };
+      value = linksFromSlotsPut_(s.a, 'web', cur, value);   // the old editor of the numbered slots: a diff on the shortcut list
       var n = bump_(s.a);
       write_(docKey_(s.a, 'slots'), { seq: n, value: value, at: Date.now(), by: 'web' });
       return { stored: true, seq: n, value: value };
     });
   },
+
+  /* 바로가기 (Links.js) */
+  links: function (token, a) { return linksView_(webSession_(token).a, a[0], a[1], a[2], a[3]); },
+  linkAdd: function (token, a) { return linkDo_(webSession_(token).a, 'web', 'web', a[0], 'add', { items: a[1] }); },
+  linkSet: function (token, a) { return linkDo_(webSession_(token).a, 'web', 'web', a[0], 'set', { id: a[1], patch: a[2] }); },
+  linkDel: function (token, a) { return linkDo_(webSession_(token).a, 'web', 'web', a[0], 'del', { ids: a[1], purge: a[2] }); },
+  linkMove: function (token, a) { return linkDo_(webSession_(token).a, 'web', 'web', a[0], 'move', { ids: a[1], fold: a[2], after: a[3] }); },
+  linkFolder: function (token, a) { return linkDo_(webSession_(token).a, 'web', 'web', a[0], 'folder', a[1]); },
+  linkUsed: function (token, a) { return linkDo_(webSession_(token).a, 'web', 'web', '', 'used', { id: a[0] }); },
+  linkIcons: function (token, a) { return linkIcons_(webSession_(token).a, a[0]); },
 
   /* 메모 (Notes.js) and 아이몬 플러스 (Plus.js) */
   notes: function (token) { return notesView_(webSession_(token).a); },

@@ -5700,6 +5700,19 @@ are 지우's (`server/Alarms.js`); this half is `ClockActivity` / `ClockSheet`, 
 - Words: "3시 15분 전" is a quarter to three, "10분 전" alone is refused; 오후 12시 10분 전 is 11:50.
 - Rule: a time rule is tested with a made clock (`tools/alarm_test.c` replaces `GetTickCount`, the system time and the server). Not heard on a real speaker or woken from a real sleep yet.
 
+### 2026-12-11: the shortcut list has no limit (`server/Links.js`; server part, clients follow)
+
+Owner's order: an app or a PC program as a shortcut with its icon, each kind visible only on its own device, no 30 items / 8,000 characters, tools for large lists, search, "add this page" on the phone.
+- **The list is its own set of server documents** (`links:0..f`, `linkmeta`, `linkuse`, `licon:<id>`), not the `slots` document. `slots` stays, as a view of the first 30 web links
+  (8,600 characters at most), so a PC, phone or extension from before this keeps reading and writing it: its `put` is a per-key diff and what it removes goes to the
+  trash (30 days), never lost. `slots` is built from nothing the first time and left untouched until a change (a read does not rewrite it).
+- **One change is one write.** Buckets (1 MB each), `linkuse`, `linkmeta`, the icons, the derived `slots` and the change number go into ONE `setProperties` call, after the
+  bucket sizes and the 8 MB account total are checked (`linkmeta.sizes`), so a refused import leaves nothing behind, not even a new change number (연우, board #59: 5,000 rows
+  with 920-character addresses were refused by a 256 KB bucket). `wait` reads a document's seq from the first characters of its text and sends only the seq of these documents.
+- **Reads are paged** (`links {since, trash, after, limit}`, 1,500 items a page in id order): a full load of 10,000 items was one 8 MB answer.
+- Rule: a server-only list that grows with the user has a size guard per document AND per account, checked before the write, and is written in one batch.
+- Not on a device yet: the web editor, the PC bubble and the phone are the next commits; this one is checked only by offline node tests (`links_test.mjs`, 119 checks; shortcuts, plus, api_vm adapted).
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### 2026-12-11: the PC alarm outlives Aimon (`Aimon.exe --alarms`), the slide and the sums (`aimon_alarm_guard.c`, `_ring.c`, `_sched.c`, `_owner.c`)
