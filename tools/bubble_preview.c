@@ -659,21 +659,21 @@ int main(void)
                   "move answer: the last answer ends the wait (the account's layout, the same as here: nothing written)");
             // A letter set in the bubble itself (2026-12-12): the layout text, a letter taken from the button that had it, the
             // waiting queue, and the waiting-for-a-letter state of a button (never 아이몬 종료)
-            CHECK(bubble_layout_setkey(L"", BUBBLE_CLIP, L'c', out, 256) &&
-                  wcscmp(out, L"page,edit,screen,record,feed,file,clip:c,find,note,alarm,dismiss") == 0, "key: a letter on a button of the default layout");
+            CHECK(bubble_layout_setkey(L"", BUBBLE_FILE, L'c', out, 256) &&
+                  wcscmp(out, L"page,edit,screen,record,feed,file:c,find,note,alarm,dismiss") == 0, "key: a letter on a button of the default layout");
             CHECK(bubble_layout_setkey(L"note:m,-feed,edit,web:w,-quick", BUBBLE_EDIT, L'w', out, 256) &&
-                  wcscmp(out, L"note:m,-feed,edit:w,page,screen,record,file,clip,find,alarm,dismiss,-quick") == 0,
+                  wcscmp(out, L"note:m,-feed,edit:w,page,screen,record,file,find,alarm,dismiss,-quick") == 0,
                   "key: the letter goes to the button that asks, 아이몬 메뉴 loses it; hidden and -quick stay");
             CHECK(bubble_layout_setkey(L"note:m,edit,web:w", BUBBLE_WEB, L'm', out, 256) &&
-                  wcscmp(out, L"note,edit,page,screen,record,feed,file,clip,find,alarm,dismiss,web:m") == 0, "key: 아이몬 메뉴 takes a button's letter");
+                  wcscmp(out, L"note,edit,page,screen,record,feed,file,find,alarm,dismiss,web:m") == 0, "key: 아이몬 메뉴 takes a button's letter");
             CHECK(bubble_layout_setkey(L"note:m,edit:e", BUBBLE_NOTE, 0, out, 256) &&
-                  wcscmp(out, L"note,edit:e,page,screen,record,feed,file,clip,find,alarm,dismiss") == 0, "key: Backspace takes the letter away");
+                  wcscmp(out, L"note,edit:e,page,screen,record,feed,file,find,alarm,dismiss") == 0, "key: Backspace takes the letter away");
             CHECK(!bubble_layout_setkey(L"", BUBBLE_QUIT, L'q', out, 256) && !bubble_layout_setkey(L"", BUBBLE_NOTE, L'n', out, 8),
                   "key: never 아이몬 종료, room checked");
             {   // the server without bubbleKey (aimon_net.c bubble_key_by_put): the layout text and the pet document's JSON
                 char cur[300], pet[600];
                 CHECK(secretary_bubble_key_text("note:m,-feed,edit,web:w,-quick", "edit", 'w', cur, sizeof(cur)) &&
-                      strcmp(cur, "note:m,-feed,edit:w,page,screen,record,file,clip,find,alarm,dismiss,-quick") == 0,
+                      strcmp(cur, "note:m,-feed,edit:w,page,screen,record,file,find,alarm,dismiss,-quick") == 0,
                       "key put: the layout text as bubbleKey writes it (the letter moves, 아이몬 메뉴 loses it)");
                 CHECK(secretary_bubble_key_text("", "web", 'q', cur, sizeof(cur)) && strstr(cur, "web:q") &&
                       !secretary_bubble_key_text("", "quit", 'q', cur, sizeof(cur)) && !secretary_bubble_key_text("", "nope", 'q', cur, sizeof(cur)),

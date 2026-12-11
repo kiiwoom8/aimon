@@ -406,7 +406,7 @@ BOOL handoff_clip_ready(void)
     return g_inited && g_cfg.module_clip && aimon_signed_in();
 }
 
-// The bubble item and clip_hotkey: the PC's clipboard text (else its image) to the phone. Only on this press.
+// The 메모 panel's button and clip_hotkey: the PC's clipboard text (else its image) to the phone. Only on this press.
 void handoff_clip_send(void)
 {
     char *text;

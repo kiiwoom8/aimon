@@ -77,7 +77,7 @@
             <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter>
             <intent-filter><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter>
         </activity>
-        <!-- 클립보드 보내기 (Handoff): the bubble's item starts it to read the clipboard while it has the focus (Android 10+), and
+        <!-- 클립보드 보내기 (Handoff): the 메모 sheet's tool starts it to read the clipboard while it has the focus (Android 10+), and
              the share sheet's 클립보드로 sends the shared text; both to the PC. Transparent, finishes when the sending is done. -->
         <activity android:name=".ClipActivity" android:exported="true" android:excludeFromRecents="true"
             android:label="@string/clip_name" android:taskAffinity="com.kiiwoom8.aimon.clip"
