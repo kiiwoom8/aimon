@@ -326,6 +326,9 @@ for (const [a, b] of [['quit', 'q'], ['quick', 'q'], ['', 'q'], ['nope', 'q'], [
   eq(put.value.bubble, expect, 'the put answers the layout');
   const stale = env.API_.put(me, 'pet', Object.assign({}, obj, { bubble: 'edit' }), was.seq);   // another device wrote since: refused
   ok(stale.stored === false && stale.value.bubble === expect, 'a stale baseSeq is refused with the current document');
+  const fresh = { account: 'a-nopet', device: 'pc:9', kind: 'pc', name: 'PC' }, none = env.API_.get(fresh, 'pet');   // no pet document yet: value null, seq 0
+  ok(none.value === null && none.seq === 0 && env.API_.put(fresh, 'pet', { bubble: 'edit:e' }, none.seq).stored === true &&
+     env.API_.get(fresh, 'pet').value.bubble === 'edit:e', 'a first pet document is written with baseSeq 0');
   ok(/^not_found: /.test(env.errText_(new Error('not_found: no function bubbleKey'))), 'the answer of a server without bubbleKey starts with not_found: (the PC falls back on that)');
   web('setPet', { bubble: '' });
 }

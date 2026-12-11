@@ -639,7 +639,8 @@ typedef struct { char id[16], ref[16]; BOOL after; int seq; BOOL keyop; char key
 // the account's `pet` document with `put` and `baseSeq` (the server refuses it when another device wrote the document since,
 // and this tries again on the new one, three times). Reads the layout as stored now, gives the button its letter
 // (secretary_bubble_key_text, as bubbleKey would), writes it back with the other members as they were. The answer is the
-// layout, as bubbleKey's is. Nothing here runs once the server has `bubbleKey`.
+// layout, as bubbleKey's is. An account with no `pet` document yet (value null, seq 0) gets a new one holding the layout. Nothing
+// here runs once the server has `bubbleKey`.
 static BOOL bubble_key_by_put(const BubbleMove *m, const char *devkey, AimonResult *r)
 {
     int attempt;
@@ -655,12 +656,14 @@ static BOOL bubble_key_by_put(const BubbleMove *m, const char *devkey, AimonResu
         aimon_buf_json(&body, devkey);
         aimon_buf_str(&body, "}");
         resp = body.failed ? NULL : aimon_post(body.p, r->why, sizeof(r->why));
+        if (body.p) wipe(body.p, body.len);   // it holds the device key
         free(body.p);
         body.p = NULL; body.len = body.cap = 0;
         if (!resp || !aimon_ok(resp, r->why, sizeof(r->why))) { free(resp); return FALSE; }
         seq = strstr(resp, "\"seq\":");
         val = strstr(resp, "\"value\":");
         val = val ? jws(val + 8) : NULL;
+        if (val && strncmp(val, "null", 4) == 0) val = "{}";   // an account whose pet document is not written yet (seq 0): the layout goes in a new one
         obj = (char *)malloc(cap * 2);
         if (!seq || !val || *val != '{' || !obj) { snprintf(r->why, sizeof(r->why), "pet document unreadable"); goto out; }
         jget(val, "bubble", cur, sizeof(cur));
