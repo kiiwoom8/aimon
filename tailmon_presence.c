@@ -143,6 +143,7 @@ static char       g_key[TP_KEY_MAX];       // UI thread's copy, wiped on stop
 static BOOL       g_key_present;
 static BOOL       g_active;                // signed in with Google + secretary on
 static BOOL       g_inited;
+static BOOL       g_alarm_only;             // guard process: alarm transport without presence workers
 
 static BOOL       g_owner;                 // this PC holds her (last reply)
 static BOOL       g_clear;                 // ... and the last holder let her go
@@ -2155,6 +2156,25 @@ const char *tailmon_jskip(const char *value) { return jskip(value); }
 const char *tailmon_jstr(const char *value, AimonBuf *out) { return jstr(value, out); }
 long long tailmon_jnum(const char *value) { return parse_ll(value); }
 
+// Guard process only. The caller stops and joins the alarm worker before transport_stop.
+BOOL tailmon_alarm_transport_start(void)
+{
+    if (g_inited || g_alarm_only) return FALSE;
+    InitializeCriticalSection(&g_h_cs);
+    ZeroMemory(g_pzh, sizeof(g_pzh));
+    g_h_stop = FALSE;
+    g_stopping = 0;
+    g_alarm_only = TRUE;
+    return TRUE;
+}
+
+void tailmon_alarm_transport_stop(void)
+{
+    if (!g_alarm_only) return;
+    g_alarm_only = FALSE;
+    DeleteCriticalSection(&g_h_cs);
+}
+
 char *tailmon_call(const char *fn, const char *args_json, int slot, char *why, int cch)
 {
     char key[TP_KEY_MAX], *resp, *out = NULL;
@@ -2162,8 +2182,14 @@ char *tailmon_call(const char *fn, const char *args_json, int slot, char *why, i
     Buf body = {0};
 
     why[0] = 0;
-    if (!g_inited || stopping() || slot < 0 || slot >= TP_PARCEL_SLOTS) { snprintf(why, cch, "stopping"); return NULL; }
-    if (!get_shared(key, sizeof(key))) { wipe(key, sizeof(key)); snprintf(why, cch, "no key"); return NULL; }
+    if ((!g_inited && !g_alarm_only) || stopping() || slot < 0 || slot >= TP_PARCEL_SLOTS) { snprintf(why, cch, "stopping"); return NULL; }
+    if (g_alarm_only) {
+        AimonId id;
+        BOOL have = aimon_identity(&id) && id.email[0] && id.account[0] && strlen(id.key) < sizeof(key);
+        if (have) snprintf(key, sizeof(key), "%s", id.key); else key[0] = 0;
+        wipe(&id, sizeof(id));
+        if (!have) { wipe(key, sizeof(key)); snprintf(why, cch, "no key"); return NULL; }
+    } else if (!get_shared(key, sizeof(key))) { wipe(key, sizeof(key)); snprintf(why, cch, "no key"); return NULL; }
     buf_str(&body, "{\"l\":\"");
     buf_str(&body, text_lang_code());
     buf_str(&body, "\",\"fn\":");
