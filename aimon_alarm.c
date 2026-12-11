@@ -455,6 +455,28 @@ static void sched_refresh(void)
     if (!alarm_sched_apply(t, keep ? n : -1, wake)) app_log(L"alarm: the Task Scheduler backstop was not set");
 }
 
+// When the worker reads the list next. The program has the long poll of tailmon_presence.c (the server answers at once when the list
+// changes), so 30 minutes is the spare. A guard has none: it reads every 8 s while an alarm rings (a 끄기 on the phone ends it here),
+// every 60 s otherwise, and once more 15 s before the next ring, so an alarm changed or deleted elsewhere does not ring on.
+static DWORD poll_ms(void)
+{
+    long long now, next = 0;
+    DWORD ms = 60000;
+    int i, k;
+    if (!g_guard) return AL_POLL_MS;
+    if (g_ring.on) return 8000;
+    EnterCriticalSection(&g_cs);
+    now = local_utc_ms() + g_off;
+    for (i = 0; i < g_n; ++i) {
+        if (strcmp(g_al[i].dev, "phone") == 0) continue;
+        for (k = 0; k < g_al[i].nf; ++k)
+            if (g_al[i].fires[k] > now) { if (!next || g_al[i].fires[k] < next) next = g_al[i].fires[k]; break; }
+    }
+    LeaveCriticalSection(&g_cs);
+    if (next && next - now - 15000 < (long long)ms) ms = next - now - 15000 < 1000 ? 1000 : (DWORD)(next - now - 15000);
+    return ms;
+}
+
 static DWORD WINAPI alarm_worker(LPVOID param)
 {
     DWORD poll_at = GetTickCount(), retry_at = poll_at;
@@ -503,7 +525,7 @@ static DWORD WINAPI alarm_worker(LPVOID param)
         } else if ((g_cfg.module_alarm && (long)(now - poll_at) >= 0) || InterlockedExchange(&g_wake, 0)) {
             InterlockedExchange(&g_wake, 0);
             ok = take_view(tailmon_call("alarms", "", AL_SLOT, why, sizeof(why)));
-            poll_at = GetTickCount() + (ok ? AL_POLL_MS : AL_READ_MS);
+            poll_at = GetTickCount() + (ok ? poll_ms() : AL_READ_MS);
             InterlockedIncrement(&g_tries);
             if (ok) SetEvent(g_ev);   // the file
         }
@@ -821,6 +843,7 @@ void alarm_step(void)
         g_drift = drift;
     }
     if (on && !g_was_on) alarm_wake();
+    if (on != g_was_on) { InterlockedExchange(&g_dirty, 1); if (g_ev) SetEvent(g_ev); }   // the worker saves and sets the Task Scheduler backstop (removed while the module is off)
     g_was_on = on;
     now = server_now();
 
@@ -913,6 +936,7 @@ void alarm_wake(void)
 
 static void core_start(void)
 {
+    if (g_owner_open) alarm_owner_clear_request(&g_owner);   // a request left from before is no request: the program asks again every 250 ms
     InitializeCriticalSection(&g_cs);
     g_stop = 0;
     g_n = g_njobs = g_nmissed = 0;
@@ -1072,18 +1096,18 @@ int alarm_stop(DWORD until)
     if (g_rouse) { CancelWaitableTimer(g_rouse); CloseHandle(g_rouse); g_rouse = NULL; g_rouse_at = 0; }
     g_inited = FALSE;
     stuck = join_threads(threads, names, 1, until, L"alarm");
-    if (!stuck) {
-        alarms_save();
-        if (!g_guard && !g_ending) {   // the guard rings on for the program that quits (not for a guard's own quit, not at sign-out)
-            BOOL need;
-            EnterCriticalSection(&g_cs);
-            need = work_pending(was_ringing);
-            LeaveCriticalSection(&g_cs);
-            if (need) {
-                g_launch = CreateThread(NULL, 0, launch_guard, NULL, 0, NULL);
-                hand_over = g_launch != NULL;
-            }
+    if (!stuck) alarms_save();
+    if (!g_guard && !g_ending) {   // the guard rings on for the program that quits (not for a guard's own quit, not at sign-out); also when the worker did not join: it waits 15 s for the mutex
+        BOOL need;
+        EnterCriticalSection(&g_cs);
+        need = work_pending(was_ringing);
+        LeaveCriticalSection(&g_cs);
+        if (need) {
+            g_launch = CreateThread(NULL, 0, launch_guard, NULL, 0, NULL);
+            hand_over = g_launch != NULL;
         }
+    }
+    if (!stuck) {
         free(g_raw);
         g_raw = NULL;
         if (g_ev) { CloseHandle(g_ev); g_ev = NULL; }

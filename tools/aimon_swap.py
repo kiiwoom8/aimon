@@ -38,7 +38,10 @@ def running() -> int:
 
 def main_up() -> bool:
     """Aimon itself runs (exit code 0 of `vim_post alive`); its alarm guard alone is not it."""
-    return subprocess.run([str(POST), "alive"], capture_output=True).returncode == 0
+    code = subprocess.run([str(POST), "alive"], capture_output=True).returncode
+    if code not in (0, 1):   # an old vim_post.exe does not know `alive` (2): the swap would start a new build beside a running one
+        sys.exit(f"tools/vim_post.exe answered {code} to `alive`: it is older than the source; run mingw32-make tools/vim_post.exe")
+    return code == 0
 
 
 def in_use(path: Path) -> bool:
@@ -80,7 +83,7 @@ def main() -> int:
             return 1
     if not EXE.exists():
         sys.exit("no Aimon.exe: build it first")
-    if not POST.exists() and subprocess.run(["mingw32-make", "tools/vim_post.exe"], cwd=ROOT).returncode:
+    if subprocess.run(["mingw32-make", "tools/vim_post.exe"], cwd=ROOT).returncode:   # always: an old one does not know `alive`
         return 1
 
     t = time.monotonic()

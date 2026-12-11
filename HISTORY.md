@@ -5816,6 +5816,11 @@ Owner's order: an app or a PC program as a shortcut with its icon, each kind vis
   listed the real account, wrote `Aimon.alarms` and registered the real task "Aimon alarms" pointing at the work tree (deleted again). Rule: a live guard test needs a private
   identity path or a throwaway account, never the owner's; until there is one, the guard's end-to-end (takeover, ring window, quit handoff) is checked by `tools/alarm_test.c`
   (private mutex names, a holder thread, the ring window and `INSTANCE_MUTEX` stubbed) and `alarm_sched_test` (a real private task), not on a live process.
+- **The guard reads the list on its own clock** (`poll_ms`): it has no long poll (that is `tailmon_presence.c`'s), so it reads every 8 s while an alarm rings (a 끄기 on the phone
+  must end it here), every 60 s otherwise and once 15 s before the next ring (an alarm deleted or moved elsewhere does not ring on). Rule: a process that rings without
+  the presence workers needs its own refresh, or it rings what the account already changed. Module on/off tells the worker (`g_dirty`) so the task is rewritten or removed;
+  `core_start` clears a leftover ownership request; `alarm_stop` starts the guard also when the worker did not join (it waits 15 s for the mutex).
+- **`aimon_swap.py` always builds `tools/vim_post.exe`** and stops on an answer other than 0/1 to `alive`: an old binary answers 2 (unknown message) and the swap started a new Aimon beside a running one.
 - **Not run:** the ring window's looks and drag, a handoff with a real quit, a wake from sleep, a reboot.
 
 ### Branches on `origin` (2026-10-30)

@@ -476,6 +476,32 @@ int main(void)
     g_acct[0] = 0;
     t_alarm_card_click(0);
 
+    // How often the guard reads the list: the program has the long poll, the guard 8 s while it rings, 60 s, and 15 s before a ring.
+    fresh();
+    list("pc", "alarm", 0, 1, t_now + 600000, 0, 0, 0);
+    CHECK(poll_ms() == AL_POLL_MS);
+    g_guard = TRUE;
+    CHECK(poll_ms() == 60000);
+    g_al[0].fires[0] = t_now + 40000;
+    CHECK(poll_ms() == 25000);
+    g_al[0].fires[0] = t_now + 5000;
+    CHECK(poll_ms() == 1000);
+    g_al[0].fires[0] = t_now;
+    go(0);
+    CHECK(t_alarm_ringing() && poll_ms() == 8000);
+    t_alarm_card_click(0);
+    g_guard = FALSE;
+    // the module switched off or on is told to the worker (it saves, and the Task Scheduler backstop follows)
+    fresh();
+    g_dirty = 0;
+    g_cfg.module_alarm = 0;
+    t_alarm_step();
+    CHECK(g_dirty == 1);
+    g_dirty = 0;
+    g_cfg.module_alarm = 1;
+    t_alarm_step();
+    CHECK(g_dirty == 1);
+
     {   // ownership: a guard in another thread holds the alarms; the program asks, waits and takes them once it lets go
         OwnerHold h;
         AlarmOwner mine;
