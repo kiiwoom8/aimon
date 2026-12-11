@@ -230,7 +230,7 @@ final class NoteSheet extends FrameLayout {
         tabMemo = text(Tx.t("NT_TAB_MEMO"), 14, t.ink2, false);
         tabCal = text(Tx.t("NT_TAB_CAL"), 14, t.ink2, false);
         for (TextView tv : new TextView[]{tabTodo, tabMemo, tabCal}) {
-        tv.setGravity(Gravity.CENTER);
+            tv.setGravity(Gravity.CENTER);
             tv.setSingleLine(false);   // a tab's name wraps to a second line rather than being cut at a narrow width or a big text size
             tv.setMaxLines(2);
             tv.setPadding(px(6), px(8), px(6), px(8));
@@ -1166,12 +1166,21 @@ final class NoteSheet extends FrameLayout {
         if (!show) return;
         if (tab == 1) addTool("\u2611 " + Tx.t("NT_CHECKLIST"), false, v -> checklistButton());
         addTool("\uD83D\uDCCC " + (stagePin == 1 ? Tx.t("NT_UNPIN") : Tx.t("NT_PIN")), stagePin == 1, v -> { stagePin = 1 - stagePin; buildTools(); refreshSend(); });
-        addTool(Tx.t("NT_COLOR") + (stageC > 0 ? " \u00b7 " + Tx.t("NT_C" + stageC) : ""), stageC > 0 || paletteOn, v -> { paletteOn = !paletteOn; buildTools(); });
+        addTool(Tx.t("NT_COLOR") + (stageC > 0 ? " \u00b7 " + colorName(stageC) : ""), stageC > 0 || paletteOn, v -> { paletteOn = !paletteOn; buildTools(); });
         if (editing != null) {
             addTool(Tx.t("NT_ARCHIVE"), false, v -> archiveEditing());
             if (listener.canKeep()) addTool(Tx.t("NT_KEEP_SEND"), false, v -> keepEditing());
         }
         if (paletteOn) for (int i = 0; i < NoteStyle.COLORS; i++) palette.addView(new Dot(getContext(), i));
+    }
+
+    /* a colour's name (each id written out: i18n_test looks for them) */
+    private static String colorName(int i) {
+        String[] n = {
+            Tx.t("NT_C0"), Tx.t("NT_C1"), Tx.t("NT_C2"), Tx.t("NT_C3"),
+            Tx.t("NT_C4"), Tx.t("NT_C5"), Tx.t("NT_C6"), Tx.t("NT_C7"),
+            Tx.t("NT_C8"), Tx.t("NT_C9"), Tx.t("NT_C10"), Tx.t("NT_C11")};
+        return i >= 0 && i < n.length ? n[i] : n[0];
     }
 
     private void addTool(String label, boolean sel, View.OnClickListener l) {
@@ -1404,7 +1413,7 @@ final class NoteSheet extends FrameLayout {
             super(c);
             this.idx = idx;
             setClickable(true);
-            setContentDescription(Tx.t("NT_C" + idx));
+            setContentDescription(colorName(idx));
             setOnClickListener(v -> { stageC = idx; buildTools(); });
         }
 
