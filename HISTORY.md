@@ -5644,8 +5644,8 @@ module page, `TailmonBoot` setting AlarmManager before its pet gate. Manifest: `
   foreground service. The job still failed, and so did `fe07f48` without any of this: the emulator dies during
   `PairingTest`, about 5 s after the app's WebView opens. Nothing said so, for two reasons: the sparse checkout had no `tools/`,
   so `ci_junit_errors.py` was never there, and the failure's message is empty then, which GitHub drops. Both fixed. The emulator
-  runs with `-gpu swangle` now: tried one change at a time, that passed, and so did an older emulator (36.1.9); a cold boot and
-  a WebView without its GPU still failed.
+  runs with `-gpu swangle` now: with `swiftshader_indirect` 8 of 9 runs died that day (a cold boot and a WebView without
+  its GPU among them); both runs with `swangle` passed, and one with an older emulator (36.1.9). Few runs: if it dies again, pin the emulator.
 - **Lessons:** a ring that depends on the pet service is no alarm: scheduling lives in a manifest receiver and the kept view.
   A notification-only fallback rings when Android refuses the foreground service. `Tx.t` with a ternary inside hides rows
   from `i18n_test`: write `cond ? Tx.t("A") : Tx.t("B")`.

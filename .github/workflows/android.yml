@@ -50,7 +50,7 @@ jobs:
         run: sudo chmod a+rw /dev/kvm
       # The emulator boots from a snapshot taken right after its first boot (cached; a run without the cache takes it once).
       # Bump the key's last number to take a new one (another API level, image or emulator option).
-      # -gpu swangle: with swiftshader_indirect the emulator itself died when the app's WebView opened (2026-12-11, every run).
+      # -gpu swangle: with swiftshader_indirect the emulator itself died when the app's WebView opened (8 of 9 runs, 2026-12-11).
       - name: Restore the emulator snapshot
         uses: actions/cache@v4
         id: avd
