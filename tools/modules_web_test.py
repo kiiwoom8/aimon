@@ -291,6 +291,7 @@ def clocks(browser):
     rows = pg.inner_text('#wcList')
     check('Tokyo' in rows and 'UTC+9' in rows, 'the cities: %s' % rows)
     check(pg.evaluate("document.documentElement.scrollWidth <= 360"), 'no sideways scroll at 360 px')
+    check(pg.evaluate("document.activeElement.tagName !== 'INPUT' && document.activeElement.id !== 'alarmText'"), 'no field is focused by itself: ' + pg.evaluate("document.activeElement.tagName + '#' + document.activeElement.id"))
     pg.click('#swGo')
     c = calls(pg, 'clockSet')[-1]['args'][0]
     check(c['sw']['on'] == 1 and c['baseSwRev'] == 0 and c['sw']['laps'] == [] and len(c['req']) >= 8, 'start: %s' % c)

@@ -157,8 +157,7 @@ function alShow(on) {
   al.shown = on;
   if (typeof ckShow === 'function') ckShow(on);
   if (!on) return;
-  alDraw(true); alLoad();
-  if (!PHONE) $('alarmText').focus({ preventScroll: true });
+  alDraw(true); alLoad();   // no field takes the focus by itself (the owner's rule); a tap or a key goes where the user means
 }
 function alClear() {
   if (al.del) { clearTimeout(al.del.timer); al.del = null; }
