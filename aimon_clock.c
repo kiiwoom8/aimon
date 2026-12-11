@@ -73,6 +73,8 @@ static char g_tz[64];
 static ClSw g_sw;                             // the account's stopwatch as the server last said, under g_cs
 static long long g_swrev;                     // its revision (`swrev`): a write names the one it builds on (`baseSwRev`)
 static volatile LONG g_clock_loaded;
+static volatile LONG g_gen;                   // bumped when the account changes: an answer or a job of an earlier one is dropped
+static LONG g_wgen;                           // g_gen as the worker's current request began (worker thread only)
 static ClZone g_cities[CL_CITIES];            // the account's cities as the server last said, under g_cs
 static int g_ncities;
 static char *(*g_call)(const char *, const char *, int, char *, int) = tailmon_call;   // tools/clock_preview.c puts a fake server here
@@ -354,6 +356,7 @@ static BOOL take_clock(char *v)
         }
         f = tailmon_jfind(v, "swrev");
         EnterCriticalSection(&g_cs);
+        if (g_wgen != g_gen) { LeaveCriticalSection(&g_cs); free(v); return FALSE; }   // asked under the account before
         g_sw = n;
         g_swrev = f ? tailmon_jnum(f) : 0;
         note_now(v);
@@ -375,6 +378,7 @@ static BOOL take_clock(char *v)
             if (p && *p == ',') p = skip_ws(p + 1);
         }
         EnterCriticalSection(&g_cs);
+        if (g_wgen != g_gen) { LeaveCriticalSection(&g_cs); free(v); return FALSE; }
         memcpy(g_cities, zs, sizeof(ClZone) * (size_t)nz);
         g_ncities = nz;
         note_now(v);
@@ -409,6 +413,7 @@ static BOOL take_view(char *v)
             if (p && *p == ',') ++p;
         }
         EnterCriticalSection(&g_cs);
+        if (g_wgen != g_gen) { LeaveCriticalSection(&g_cs); free(v); return FALSE; }
         memcpy(g_view, tmp, sizeof(ClItem) * (size_t)n);
         g_nview = n;
         note_now(v);
@@ -749,6 +754,7 @@ static DWORD WINAPI clock_worker(LPVOID param)
         now = GetTickCount();
         if (!ready()) continue;
         EnterCriticalSection(&g_cs);
+        g_wgen = g_gen;
         have = g_njobs > 0;
         if (have) job = g_jobs[0];
         LeaveCriticalSection(&g_cs);
@@ -764,9 +770,9 @@ static DWORD WINAPI clock_worker(LPVOID param)
             }
             fails = 0;
             InterlockedExchange(&g_offline, 0);
-            if (r != JR_OK) post_fail(&job, why);
+            if (r != JR_OK && g_wgen == g_gen) post_fail(&job, why);   // a refusal under the account before is not this one's
             EnterCriticalSection(&g_cs);
-            if (g_njobs && strcmp(g_jobs[0].req, job.req) == 0) memmove(g_jobs, g_jobs + 1, sizeof(ClJob) * (size_t)--g_njobs);
+            if (g_wgen == g_gen && g_njobs && strcmp(g_jobs[0].req, job.req) == 0) memmove(g_jobs, g_jobs + 1, sizeof(ClJob) * (size_t)--g_njobs);
             LeaveCriticalSection(&g_cs);
             if (r == JR_OK && job.op != CJ_SW && job.op != CJ_CITIES) alarm_wake();   // aimon_alarm.c reads the list again (it rings what is set)
             else InterlockedExchange(&g_wake, 1);   // refused: the list as the server has it
@@ -789,6 +795,25 @@ static DWORD WINAPI clock_worker(LPVOID param)
         }
     }
     return 0;
+}
+
+// The identity changed (signed in, or switched Google accounts): what the window holds is the last account's. Any thread.
+void clock_identity_changed(void)
+{
+    HWND w;
+    if (!g_inited) return;
+    EnterCriticalSection(&g_cs);
+    InterlockedIncrement(&g_gen);
+    g_nview = g_njobs = g_nfails = g_ncities = 0;
+    ZeroMemory(&g_sw, sizeof(g_sw));
+    g_swrev = 0;
+    InterlockedExchange(&g_loaded, 0);
+    InterlockedExchange(&g_clock_loaded, 0);
+    LeaveCriticalSection(&g_cs);
+    InterlockedExchange(&g_wake, 1);
+    if (g_ev) SetEvent(g_ev);
+    w = g_post_wnd;
+    if (w) PostMessageW(w, WM_CL_VIEW, 0, 0);
 }
 
 void clock_wake(void)
@@ -2296,7 +2321,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         pt.y = (short)HIWORD(lp);
         if (def == HTCLIENT && wnd == g_win) {
             ScreenToClient(wnd, &pt);
-            if (pt.y < L.head_h && !(pt.x >= L.W - S(48))) return HTCAPTION;
+            if (pt.y < L.head_h && !(pt.x >= L.W - S(48)) && !hit_at(pt.x, pt.y)) return HTCAPTION;   // the tabs, chips and stopwatch buttons sit in the header: a press there is a click
         }
         return def;
     }

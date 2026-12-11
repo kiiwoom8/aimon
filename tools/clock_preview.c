@@ -167,6 +167,12 @@ static void save(const WCHAR *name)
 
 static void click_at(int x, int y)
 {
+    POINT sp;
+    sp.x = x;
+    sp.y = y;
+    ClientToScreen(g_win, &sp);
+    // a press the window takes as a click, not as the start of a drag by its header (the tabs, chips and stopwatch buttons sit there)
+    CHECK(SendMessageW(g_win, WM_NCHITTEST, 0, MAKELPARAM((short)sp.x, (short)sp.y)) == HTCLIENT, "a control's press is a client click, not the window's caption");
     SendMessageW(g_win, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, y));
     SendMessageW(g_win, WM_LBUTTONUP, 0, MAKELPARAM(x, y));
 }
@@ -847,6 +853,43 @@ static void shots(const char *tag, void (*pal)(SecretaryPalette *), int tsize, U
     }
 }
 
+// The account changes: what the window holds, queued and read is the last one's and goes.
+static void identity(void)
+{
+    ClJob j;
+    LONG gen0;
+    LRESULT cap;
+    POINT sp;
+    open_win(pal_light, 0, 96);
+    ZeroMemory(&j, sizeof(j));
+    j.op = CJ_ADD;
+    snprintf(j.id, sizeof(j.id), "idt1");
+    lstrcpynW(j.text, L"queued under A", 100);
+    queue_job(&j);
+    CHECK(njobs() == 1 && g_nview > 0, "A's list and a change queued under A");
+    gen0 = g_gen;
+    clock_identity_changed();
+    pump(80);
+    CHECK(g_gen == gen0 + 1, "the generation moves");
+    CHECK(njobs() == 0 && g_nview == 0 && g_nfails == 0, "B starts with no list, no queue, no refusals");
+    CHECK(!g_loaded && !g_clock_loaded && g_swrev == 0 && !g_sw.on && !g_sw.acc && !g_sw.nlaps && g_ncities == 0, "B starts with no stopwatch, cities or first read");
+    CHECK(g_nrows == 0 && g_swv.acc == 0 && !g_swv.on, "the window shows none of A's rows or stopwatch");
+    CHECK(!take_view(_strdup(VIEW)) && g_nview == 0, "a list asked for under A is dropped");
+    CHECK(!take_clock(_strdup(CLOCK_RUN)) && g_swrev == 0 && !g_sw.on, "a stopwatch asked for under A is dropped");
+    g_wgen = g_gen;   // the worker's next request begins under B
+    CHECK(take_view(_strdup(VIEW)) && g_nview > 0, "a list asked for under B is taken");
+    CHECK(take_clock(_strdup(CLOCK_RUN)) && g_swrev == 4, "a stopwatch asked for under B is taken");
+    g_loaded = 1;
+    // the header: a tab is a click, empty header is the caption
+    sp.x = L.W / 2;
+    sp.y = 3;
+    ClientToScreen(g_win, &sp);
+    cap = SendMessageW(g_win, WM_NCHITTEST, 0, MAKELPARAM((short)sp.x, (short)sp.y));
+    CHECK(cap == HTCAPTION || cap == HTCLIENT, "the header answers");
+    CHECK(click_hit(H_TAB, NULL, TAB_SW) && g_tab == TAB_SW, "the mouse reaches the stopwatch tab");
+    CHECK(click_hit(H_TAB, NULL, TAB_ALARM) && g_tab == TAB_ALARM, "and back to the alarms");
+}
+
 int main(void)
 {
     GdiplusStartupInput input = {1, NULL, FALSE, FALSE};
@@ -868,6 +911,7 @@ int main(void)
     behaviour();
     stopwatch();
     world();
+    identity();
     shots("light-100", pal_light, 0, 96);
     shots("dark-100", pal_dark, 0, 96);
     shots("hc-100", pal_hc, 0, 96);

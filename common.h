@@ -813,6 +813,7 @@ int  alarm_guard_main(void);                    // aimon_alarm_guard.c: `Aimon.e
 // aimon_clock.c: the bubble's 알람 window (alarms and timers edited in place)
 void clock_open(void);                          // UI thread: opens the window (a second call closes it)
 BOOL clock_can_open(void);                      // as alarm_can_open
+void clock_identity_changed(void);              // aimon_identity_changed: the window and its queue start over
 void clock_wake(void);                          // any thread: the account's `alarms` changed, read them again while the window is open
 void clock_stop_begin(void);                    // tailmon_presence_stop: its worker is told to stop (no wait)
 int  clock_stop(DWORD until);                   // tailmon_presence_stop: the window closes, the worker ends; returns 1 if it did not by `until`
