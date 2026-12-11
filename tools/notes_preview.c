@@ -777,6 +777,272 @@ static void cal_tab_check(void)
     g_warn += fail;
 }
 
+// ---------------------------------------------------------------------------
+// The Keep-like parts (memo.md part A): pinned, coloured, checklist and labelled notes, a note's menu, the 보관함, driven as a user would.
+
+static int g_kfail2;
+#define KCHECK(c, what) do { if (!(c)) { printf("keep: %s\n", what); ++g_kfail2; } } while (0)
+
+static void keep_feed(void)
+{
+    static const struct { const char *text; int k, pin, c, done; } n[] = {
+        {"여권 사진 찍기", 0, 1, 0, 0},
+        {"세금 신고 서류 모으기", 0, 1, 3, 0},
+        {"우유 사기", 0, 0, 0, 0},
+        {"주말 청소\n[ ] 욕실\n[x] 침대 시트 갈기\n[ ] 베란다 정리\n[x] 쓰레기 버리기\n#집안일", 0, 0, 4, 0},
+        {"치과 예약 전화하기 #병원", 0, 0, 0, 0},
+        {"책 반납", 0, 0, 7, 1},
+        {"여행 준비물\n[ ] 여권\n[ ] 충전기\n[x] 우산\n#여행 #체크리스트", 1, 1, 1, 0},
+        {"와이파이 비밀번호는 공유기 아래 스티커에 있음", 1, 0, 0, 0},
+        {"읽을 책: 사피엔스\n#독서", 1, 0, 9, 0},
+    };
+    AimonBuf json = {0};
+    long long now = local_utc_ms();
+    int i;
+    aimon_buf_str(&json, "{\"now\":");
+    put_ll(&json, now);
+    aimon_buf_str(&json, ",\"seq\":3,\"max\":50,\"feat\":2,\"arc\":3,\"items\":[");
+    for (i = 0; i < (int)(sizeof(n) / sizeof(n[0])); ++i) {
+        char id[16];
+        snprintf(id, sizeof(id), "n%07d", 201 + i);
+        aimon_buf_str(&json, i ? ",{\"id\":" : "{\"id\":");
+        aimon_buf_json(&json, id);
+        aimon_buf_str(&json, ",\"text\":");
+        aimon_buf_json(&json, n[i].text);
+        aimon_buf_str(&json, ",\"due\":0,\"done\":");
+        put_ll(&json, n[i].done ? now - 60000 : 0LL);
+        aimon_buf_str(&json, ",\"seen\":0,\"k\":");
+        put_ll(&json, n[i].k);
+        aimon_buf_str(&json, ",\"ord\":");
+        put_ll(&json, i + 1);
+        aimon_buf_str(&json, ",\"pin\":");
+        put_ll(&json, n[i].pin);
+        aimon_buf_str(&json, ",\"c\":");
+        put_ll(&json, n[i].c);
+        aimon_buf_str(&json, "}");
+    }
+    aimon_buf_str(&json, "]}");
+    EnterCriticalSection(&g_cs);
+    g_njobs = 0;
+    LeaveCriticalSection(&g_cs);
+    read_view(json.p, FALSE);
+    free(json.p);
+}
+
+// The 보관함 as the server would have answered: three notes, one coloured.
+static void keep_arc_load(void)
+{
+    EnterCriticalSection(&g_cs);
+    free(g_arc);
+    g_arc = (Note *)calloc(3, sizeof(Note));
+    if (g_arc) {
+        snprintf(g_arc[0].id, sizeof(g_arc[0].id), "a0000001");
+        wcscpy(g_arc[0].text, L"작년 여행 사진 정리하기");
+        snprintf(g_arc[1].id, sizeof(g_arc[1].id), "a0000002");
+        wcscpy(g_arc[1].text, L"이사 체크리스트\n[x] 전입신고\n[x] 인터넷 이전\n[ ] 우편물 주소 변경");
+        g_arc[1].c = 6;
+        snprintf(g_arc[2].id, sizeof(g_arc[2].id), "a0000003");
+        wcscpy(g_arc[2].text, L"예전 와이파이 비밀번호");
+        g_arc[2].k = 1;
+        g_arc_n = 3;
+    }
+    g_arc_state = NT_ARC_LOADED;
+    LeaveCriticalSection(&g_cs);
+}
+
+static void keep_open(void (*pal)(SecretaryPalette *), int tsize, int theme, UINT dpi)
+{
+    reset_data(FALSE);
+    keep_feed();
+    open_panel(pal, tsize, theme, dpi);
+    PostMessageW(g_win, WM_NT_VIEW, 0, 0);
+    pump(100);
+}
+
+static void keep_states(const char *tag, void (*pal)(SecretaryPalette *), int tsize, int theme, UINT dpi)
+{
+    WCHAR n[80];
+    int i;
+#define KNAME(s) (_snwprintf(n, 80, L"keep-%hs-%hs", tag, s), n)
+    keep_open(pal, tsize, theme, dpi);
+    save(KNAME("list"));
+    g_hover.k = H_ROW; g_hover.i = 3;
+    relayout();
+    save(KNAME("hover-coloured"));
+    g_hover.k = H_MORE; g_hover.i = 0;
+    relayout();
+    save(KNAME("hover-more"));
+    g_hover.k = H_NONE;
+    // the menu of the coloured checklist note, then the pointer on a swatch, then the keyboard
+    i = row_index("n0000204");
+    menu_open(i, FALSE);
+    relayout();
+    save(KNAME("menu"));
+    g_hover.k = H_MENU_SW; g_hover.i = 5;
+    relayout();
+    save(KNAME("menu-swatch"));
+    g_hover.k = H_MENU_IT; g_hover.i = 1;
+    relayout();
+    save(KNAME("menu-item"));
+    g_hover.k = H_NONE;
+    menu_close();
+    g_zone = Z_LIST; g_frow = 1; g_key_nav = TRUE;
+    menu_open(1, TRUE);
+    relayout();
+    save(KNAME("menu-keys"));
+    menu_close();
+    g_zone = Z_NONE; g_key_nav = FALSE;
+    // a note archived: the bar offers to take it back; the text sent to Keep
+    do_archive("n0000203");
+    save(KNAME("archived"));
+    do_undo();
+    bar_clear();
+    lstrcpynW(g_info, TX(T_NT_KEEP_COPIED), 96);
+    relayout();
+    save(KNAME("keep-info"));
+    bar_clear();
+    // 메모장 and its pinned note
+    tab_switch(1);
+    save(KNAME("memo"));
+    menu_open(row_index("n0000207"), FALSE);
+    save(KNAME("memo-menu"));
+    menu_close();
+    tab_switch(0);
+    // the 보관함: loading, loaded, its menu, empty, failed
+    g_arc_view = TRUE;
+    g_arc_state = NT_ARC_LOADING;
+    g_scroll = 0;
+    rows_rebuild();
+    relayout();
+    save(KNAME("arc-loading"));
+    keep_arc_load();
+    rows_rebuild();
+    relayout();
+    save(KNAME("arc"));
+    menu_open(1, FALSE);
+    save(KNAME("arc-menu"));
+    menu_close();
+    EnterCriticalSection(&g_cs);
+    free(g_arc);
+    g_arc = NULL;
+    g_arc_n = 0;
+    g_arc_state = NT_ARC_FAILED;
+    LeaveCriticalSection(&g_cs);
+    rows_rebuild();
+    relayout();
+    save(KNAME("arc-failed"));
+    keep_arc_load();
+    g_arc_n = 0;
+    rows_rebuild();
+    relayout();
+    save(KNAME("arc-empty"));
+    g_arc_view = FALSE;
+    notes_arc_close();
+    rows_rebuild();
+    relayout();
+#undef KNAME
+}
+
+static int pin_index(const char *id)
+{
+    int i = row_index(id);
+    return i;
+}
+
+// Clicks and keys through the real handlers: the menu, pin, colour, 보관, undo, 보관함, and an older server seeing none of it.
+static void keep_check(void)
+{
+    int i, before;
+    reset_data(FALSE);
+    keep_feed();
+    open_panel(pal_light, 0, 0, 96);
+    PostMessageW(g_win, WM_NT_VIEW, 0, 0);
+    pump(100);
+    tab_switch(0);
+    KCHECK(notes_feat2(), "the feed says feat 2");
+    KCHECK(g_pin_n == 2, "two pinned notes lead the list");
+    KCHECK(row_head(0) == T_NT_PINNED && row_head(2) == T_NT_OTHERS, "the headings over the pinned and the others");
+    // a click on the button of a row opens its menu (the row hovered first), a click outside closes it
+    i = row_index("n0000203");
+    g_hover.k = H_ROW; g_hover.i = i;
+    click_rect(row_trash(i));
+    KCHECK(g_menu_on && strcmp(g_menu_id, "n0000203") == 0, "the button opens the menu");
+    KCHECK(M.colors && M.nit == 4, "the menu has twelve swatches and pin, 보관, Keep, delete");
+    {
+        RECT out = R(5, L.head_h + 2, 9, L.head_h + 6);
+        click_rect(out);
+        KCHECK(!g_menu_on, "a click outside closes the menu");
+    }
+    // pin: the note goes last among the pinned
+    i = row_index("n0000203");
+    g_hover.k = H_ROW; g_hover.i = i;
+    click_rect(row_trash(i));
+    click_rect(M.it[0]);
+    KCHECK(!g_menu_on, "an item closes the menu");
+    KCHECK(row_by_id("n0000203") && row_by_id("n0000203")->pin == 1, "pin sets the note's pin");
+    KCHECK(g_pin_n == 3 && row_index("n0000203") == 2, "a pinned note goes last among the pinned");
+    // unpin: the note goes first among the unpinned
+    i = row_index("n0000203");
+    g_hover.k = H_ROW; g_hover.i = i;
+    click_rect(row_trash(i));
+    click_rect(M.it[0]);
+    KCHECK(row_by_id("n0000203")->pin == 0 && row_index("n0000203") == 2, "unpin: the note is first among the unpinned");
+    KCHECK(g_pin_n == 2, "two pinned again");
+    // colour
+    i = row_index("n0000203");
+    g_hover.k = H_ROW; g_hover.i = i;
+    click_rect(row_trash(i));
+    click_rect(M.sw[5]);
+    KCHECK(!g_menu_on && row_by_id("n0000203")->c == 5, "a swatch sets the colour");
+    // 보관 and its undo
+    before = g_nrow;
+    i = row_index("n0000203");
+    g_hover.k = H_ROW; g_hover.i = i;
+    click_rect(row_trash(i));
+    click_rect(M.it[1]);
+    KCHECK(g_nrow == before - 1 && row_index("n0000203") < 0, "보관 takes the note off the list");
+    KCHECK(strcmp(g_arc_undo, "n0000203") == 0 && L.undo_on, "the bar offers the undo");
+    click_rect(L.undo_btn);
+    KCHECK(!g_arc_undo[0] && row_index("n0000203") >= 0, "the undo brings it back");
+    // the keyboard: the menu key, Down to the items, Esc
+    g_zone = Z_LIST; g_frow = 2; g_key_nav = TRUE;
+    KCHECK(panel_key(VK_APPS) && g_menu_on, "the menu key opens the menu");
+    panel_key(VK_DOWN);
+    KCHECK(g_menu_f >= 0, "an arrow puts the focus in the menu");
+    panel_key(VK_ESCAPE);
+    KCHECK(!g_menu_on, "Esc closes the menu");
+    g_zone = Z_NONE; g_key_nav = FALSE;
+    // the 보관함 button
+    click_rect(L.arc_btn);
+    KCHECK(g_arc_view, "the head's button opens the 보관함");
+    keep_arc_load();
+    rows_rebuild();
+    relayout();
+    KCHECK(g_nrow == 3, "the 보관함 shows what the server sent");
+    g_hover.k = H_ROW; g_hover.i = 0;
+    click_rect(row_trash(0));
+    KCHECK(g_menu_on && !M.colors && M.act[0] == MA_RESTORE, "a 보관함 note's menu: 복원 first, no swatches");
+    click_rect(M.it[0]);
+    KCHECK(!g_menu_on, "복원 closes the menu");
+    click_rect(L.arc_btn);
+    KCHECK(!g_arc_view, "the button again leaves the 보관함");
+    notes_arc_close();
+    // an older server (feat 1): none of the new parts
+    EnterCriticalSection(&g_cs);
+    g_feat = 1;
+    LeaveCriticalSection(&g_cs);
+    rows_rebuild();
+    relayout();
+    KCHECK(!notes_feat2() && g_pin_n == 0 && L.arc_btn.right <= L.arc_btn.left, "feat 1: no headings, no 보관함 button");
+    g_hover.k = H_ROW; g_hover.i = 2;
+    click_rect(row_trash(2));
+    KCHECK(!g_menu_on, "feat 1: the button is the bin, no menu");
+    (void)pin_index;
+    g_kfail2 += 0;
+    printf("%d keep checks failed\n", g_kfail2);
+    g_warn += g_kfail2;
+}
+
 int main(void)
 {
     GdiplusStartupInput input = {1, NULL, FALSE, FALSE};
@@ -834,6 +1100,12 @@ int main(void)
     picker_check();
     keys_check();
     cal_tab_check();
+    keep_states("light", pal_light, 0, 0, 96);
+    keep_states("dark", pal_dark, 0, 0, 96);
+    keep_states("hc", pal_hc, 0, 0, 96);
+    keep_states("light130", pal_light, 2, 0, 96);
+    keep_states("dark150", pal_dark, 0, 0, 144);
+    keep_check();
     if (g_win) { g_closing = TRUE; DestroyWindow(g_win); }
     printf("%d warnings\n", g_warn);
     {

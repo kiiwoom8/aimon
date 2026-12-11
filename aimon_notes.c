@@ -27,6 +27,7 @@
 #include <gdiplus.h>
 #include "aimon_draw.h"
 #include "aimon_google_icons.h"
+#include <shellapi.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1544,7 +1545,8 @@ typedef struct { char id[16], req[48]; WCHAR text[NT_MEMO + 1]; long long due; B
 typedef struct { char req[48]; BOOL edit; char id[16]; WCHAR text[NT_MEMO + 1]; int chip, pick_kind, pick_val; long long pick_due; BOOL pick_set; } Sent;
 typedef struct { int k, i; } Hit;
 enum { H_NONE = 0, H_HEAD, H_CLOSE, H_ROW, H_CHECK, H_TRASH, H_UNDO, H_ED_DEL, H_ED_CANCEL, H_CHIP, H_SEND, H_PILL, H_THUMB, H_TAB, H_ED_KIND, H_CAL_BTN,
-       H_CAL_PREV, H_CAL_NEXT, H_CAL_DAY, H_PK_DATE, H_PK_HOUR, H_PK_MIN, H_PK_OK, H_DIAL, H_SHEET };
+       H_CAL_PREV, H_CAL_NEXT, H_CAL_DAY, H_PK_DATE, H_PK_HOUR, H_PK_MIN, H_PK_OK, H_DIAL, H_SHEET,
+       H_MORE, H_ARC_BTN, H_MENU_SW, H_MENU_IT, H_MENU_BG, H_MENU_OUT };
 enum { Z_NONE = 0, Z_LIST, Z_CHIPS };
 typedef struct { int kind; WCHAR text[48]; RECT r; BOOL bold_w; } Chip;
 
@@ -1625,12 +1627,23 @@ static BOOL g_cal_view, g_pick_cal;           // g_pick_cal: the chip's time is 
 static int g_cal_ym;
 static long long g_cal_day;
 static unsigned int g_cal_dots;               // bit d-1: day d
+// The Keep-like parts (memo.md part A), all of them only while the server says feat >= 2: a note's menu (pin, colour, 보관, Keep, delete),
+// the 보관함 view, the bar's other lines. g_pin_n: how many open notes at the top are pinned.
+enum { MA_PIN = 1, MA_ARCHIVE, MA_KEEP, MA_DELETE, MA_RESTORE };
+static BOOL g_arc_view;                        // the 보관함 is on show (its notes are g_row, from notes_arc_view)
+static char g_arc_undo[16];                    // the note just archived: the bar offers to bring it back
+static WCHAR g_info[96];                       // a line in the bar with no button (copied for Keep)
+static BOOL g_menu_on;
+static char g_menu_id[16];                     // the note the menu is for
+static int g_menu_f = -1;                      // the keyboard's place in the menu: 0..11 a swatch, 12.. an item; -1 none
+static int g_pin_n;
 static BOOL g_mv_armed, g_mv_late;             // armed: pressed on an open note (a drag starts when the pointer moves); late: a list came meanwhile
 
 // layout (client px)
 static struct {
     int W, H, head_h, list_t, list_b, content_h, scroll_max, head_x;
     RECT close, undo, undo_btn, rule, edbar, ed_del, ed_cancel, ed_kind, line, pill, field, send, thumb, tab[3];
+    RECT arc_btn;
     RECT cal_btn, cal, sheet, pk_date, pk_hour, pk_colon, pk_min, pk_ok, body;   // cal: 할 일's month; sheet: 시간 선택 over the list
     int dial_x, dial_y, dial_r;
     BOOL undo_on, line_on;
@@ -1956,6 +1969,8 @@ typedef struct {
     RECT box, ink;       // the box given; the area the text covers inside it (as measured, clipped to the box)
     int natural_w, natural_h, ui, ellipsis, wraps;
     int surface;           // the paint it belongs to: a child window (the calendar pane) paints on its own
+    RECT hid[2];           // opaque fills drawn later that cover part of it (a menu card over a row): what is drawn on them does not meet it
+    int nhid;
 } TextTrace;
 #define TRACE_MAX 600
 static TextTrace g_trace[TRACE_MAX];
@@ -1989,6 +2004,10 @@ static void trace_cover(GpGraphics *g, const RECT *world)
             } else if (a->top >= c.top && a->bottom <= c.bottom) {
                 if (c.left <= a->left && c.right > a->left) a->left = c.right < a->right ? c.right : a->right;
                 else if (c.right >= a->right && c.left < a->right) a->right = c.left > a->left ? c.left : a->left;
+            }
+            else {
+                RECT x;
+                if (IntersectRect(&x, a, &c) && g_trace[i].nhid < 2) g_trace[i].hid[g_trace[i].nhid++] = c;
             }
             if (a->right <= a->left || a->bottom <= a->top) SetRectEmpty(a);
         }
@@ -2089,6 +2108,14 @@ int aimon_draw_trace_problems(char *why, int cap)
             RECT x, ai = a->ink, bi = b->ink;
             if (a->surface != b->surface || IsRectEmpty(&ai) || IsRectEmpty(&bi)) continue;
             if (wcscmp(a->head, b->head) == 0 && EqualRect(&a->box, &b->box)) continue;   // drawn twice (a shadow, a bold pass)
+            {   // b is drawn on a card that lies over part of a
+                int h, on = 0;
+                for (h = 0; h < a->nhid; ++h) {
+                    RECT in;
+                    if (IntersectRect(&in, &bi, &a->hid[h]) && EqualRect(&in, &bi)) on = 1;
+                }
+                if (on) continue;
+            }
             InflateRect(&ai, 0, -1);
             InflateRect(&bi, 0, -1);
             if (IntersectRect(&x, &ai, &bi) && x.right - x.left > 1 && x.bottom - x.top > 1) { trace_say(why, cap, &used, "texts meet", a, b); ++bad; }
@@ -2278,7 +2305,7 @@ static int field_lines_max(void)
     return big > base ? big : base;
 }
 static int field_lines_min(void) { return 1; }   // as tall as its text, never taller to start with
-static int row_text_x(void) { return g_tab ? S(20) : S(56); }
+static int row_text_x(void) { return g_tab || g_arc_view ? S(20) : S(56); }
 
 static Row *row_by_id(const char *id)
 {
@@ -2506,6 +2533,34 @@ static void rows_rebuild(void)
         }
     }
     cal_feed();
+    if (g_arc_view) {   // the 보관함: its notes, the latest first, the queue's changes in them (not the list)
+        int an = 0;
+        Note *a = notes_arc_view(&an);
+        g_nrow = 0;
+        for (i = 0; a && i < an && g_nrow < NP_ROWS; ++i) {
+            Row *r = &g_row[g_nrow++];
+            ZeroMemory(r, sizeof(*r));
+            lstrcpynA(r->id, a[i].id, (int)sizeof(r->id));
+            lstrcpynW(r->text, a[i].text, NT_MEMO + 1);
+            r->k = a[i].k;
+            r->c = a[i].c;
+        }
+        free(a);
+        if (g_deleting[0]) {
+            Row *r = row_by_id(g_deleting);
+            if (r) {
+                int at = (int)(r - g_row);
+                memmove(g_row + at, g_row + at + 1, sizeof(Row) * (size_t)(g_nrow - at - 1));
+                --g_nrow;
+            }
+        }
+        g_open_n = g_nrow;
+        g_done_at = -1;
+        g_pin_n = 0;
+        if (g_frow >= g_nrow) g_frow = g_nrow - 1;
+        if (g_frow < 0) g_frow = 0;
+        return;
+    }
     // the list on show: its open notes in the user's order (the server's, with the queue's changes), then the done ones, the
     // latest ticked first
     if (cal_on()) {   // the calendar view: its month's dots from every open to-do, the list from the picked day's
@@ -2537,6 +2592,8 @@ static void rows_rebuild(void)
         memcpy(g_row, tmp, sizeof(Row) * (size_t)n);
         g_nrow = n;
         g_done_at = g_open_n > 0 && g_nrow > g_open_n ? g_open_n : -1;
+        g_pin_n = 0;   // the pinned notes lead the open ones
+        if (notes_feat2() && !cal_on()) while (g_pin_n < g_open_n && g_row[g_pin_n].pin) ++g_pin_n;
     }
     // a change of mine has been answered: its row glows
     if (g_flash_req[0] && !job_waiting(g_flash_req)) {
@@ -2633,7 +2690,7 @@ static void start_edit(int i)
 {
     WCHAR cur[NT_MEMO + 2];
     Row *r;
-    if (i < 0 || i >= g_nrow || !g_row[i].id[0]) return;
+    if (i < 0 || i >= g_nrow || !g_row[i].id[0] || g_arc_view) return;
     r = &g_row[i];
     if (g_editing && strcmp(g_edit_id, r->id) == 0) { stop_edit(); return; }
     if (!g_editing) {
@@ -2704,10 +2761,22 @@ static void flush_delete(void)
     g_deleting[0] = 0;
 }
 
+// The bar's line goes: a delete waiting for its 되돌리기 is sent first.
+static void bar_clear(void)
+{
+    flush_delete();
+    g_arc_undo[0] = 0;
+    g_info[0] = 0;
+}
+
+static BOOL bar_on(void) { return g_deleting[0] || g_arc_undo[0] || g_info[0]; }
+
+static void bar_timer(void) { if (g_win) SetTimer(g_win, NP_TM_UNDO, NP_UNDO_MS, NULL); }
+
 static void do_delete(const char *id)
 {
     if (!id[0]) return;
-    flush_delete();
+    bar_clear();
     if (g_editing && strcmp(g_edit_id, id) == 0) stop_edit();
     snprintf(g_deleting, sizeof(g_deleting), "%s", id);
     SetTimer(g_win, NP_TM_UNDO, NP_UNDO_MS, NULL);
@@ -2718,6 +2787,20 @@ static void do_delete(const char *id)
 static void do_undo(void)
 {
     char id[16];
+    if (g_arc_undo[0]) {   // 보관 taken back: the note is last in its list (the server's rule)
+        KillTimer(g_win, NP_TM_UNDO);
+        snprintf(id, sizeof(id), "%s", g_arc_undo);
+        g_arc_undo[0] = 0;
+        queue_arc(id, FALSE);
+        rows_rebuild();
+        flash_start(id);
+        relayout();
+        {
+            int i = row_index(id);
+            if (i >= 0) ensure_visible(i);
+        }
+        return;
+    }
     if (!g_deleting[0]) return;
     KillTimer(g_win, NP_TM_UNDO);
     snprintf(id, sizeof(id), "%s", g_deleting);
@@ -2737,12 +2820,263 @@ static void do_toggle(int i)
     char id[16];
     if (i < 0 || i >= g_nrow || !g_row[i].id[0]) return;
     r = &g_row[i];
-    if (r->k) return;   // 메모장: nothing to tick
+    if (r->k || g_arc_view) return;   // 메모장: nothing to tick
     snprintf(id, sizeof(id), "%s", r->id);
     if (!queue_job_ex(r->done ? JOB_REOPEN : JOB_DONE, id, NULL, 0, 0, NULL)) return;
     rows_rebuild();
     g_frow = row_index(id) >= 0 ? row_index(id) : g_frow;
     relayout();
+}
+
+// ---------------------------------------------------------------------------
+// A note's menu (feat >= 2): its colour in twelve swatches, then pin, 보관, Keep으로 보내기 and delete (in the 보관함: 복원, Keep, delete).
+
+static RECT row_rect(int i);
+
+static struct {
+    RECT card, name, sw[NC_COLORS], it[5];
+    int nit, act[5], text[5];
+    BOOL colors;
+} M;
+
+static void menu_close(void)
+{
+    g_menu_on = FALSE;
+    g_menu_f = -1;
+}
+
+static void menu_open(int i, BOOL key)
+{
+    if (i < 0 || i >= g_nrow || !g_row[i].id[0] || !notes_feat2() || g_cal_tab || g_mv >= 0) return;
+    snprintf(g_menu_id, sizeof(g_menu_id), "%s", g_row[i].id);
+    g_menu_on = TRUE;
+    g_menu_f = key ? NC_COLORS : -1;
+    g_hover.k = H_NONE;
+    relayout();
+}
+
+static void do_pin(const char *id)
+{
+    Row *r = row_by_id(id);
+    char keep[16];
+    if (!r || r->done || !r->id[0]) return;
+    snprintf(keep, sizeof(keep), "%s", id);
+    if (!queue_pin(keep, !r->pin)) return;
+    rows_rebuild();
+    relayout();
+    {
+        int i = row_index(keep);
+        if (i >= 0) { flash_start(keep); ensure_visible(i); }
+    }
+}
+
+static void do_color(const char *id, int c)
+{
+    char keep[16];
+    snprintf(keep, sizeof(keep), "%s", id);
+    if (!queue_color(keep, c)) return;
+    rows_rebuild();
+    relayout();
+}
+
+static void do_archive(const char *id)
+{
+    char keep[16];
+    snprintf(keep, sizeof(keep), "%s", id);
+    if (!keep[0]) return;
+    bar_clear();
+    if (g_editing && strcmp(g_edit_id, keep) == 0) stop_edit();
+    if (!queue_arc(keep, TRUE)) return;
+    snprintf(g_arc_undo, sizeof(g_arc_undo), "%s", keep);
+    bar_timer();
+    rows_rebuild();
+    relayout();
+}
+
+static void do_restore(const char *id)
+{
+    char keep[16];
+    snprintf(keep, sizeof(keep), "%s", id);
+    if (!queue_arc(keep, FALSE)) return;
+    rows_rebuild();
+    relayout();
+}
+
+// The note's text on the clipboard and Keep's new-note page open: Keep has no way in from outside, so the text is pasted there.
+static void do_keep(const char *id)
+{
+    Row *r = row_by_id(id);
+    WCHAR crlf[NT_MEMO * 2 + 4];
+    int n = 0, i;
+    if (!r) return;
+    for (i = 0; r->text[i] && n < NT_MEMO * 2; ++i) {
+        if (r->text[i] == L'\n') crlf[n++] = L'\r';
+        crlf[n++] = r->text[i];
+    }
+    crlf[n] = 0;
+    if (OpenClipboard(g_win)) {
+        HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, (size_t)(n + 1) * sizeof(WCHAR));
+        EmptyClipboard();
+        if (mem) {
+            WCHAR *p = (WCHAR *)GlobalLock(mem);
+            if (p) { memcpy(p, crlf, (size_t)(n + 1) * sizeof(WCHAR)); GlobalUnlock(mem); }
+            if (!p || !SetClipboardData(CF_UNICODETEXT, mem)) GlobalFree(mem);
+        }
+        CloseClipboard();
+    }
+    bar_clear();
+    lstrcpynW(g_info, TX(T_NT_KEEP_COPIED), 96);
+    bar_timer();
+    ShellExecuteW(g_win, L"open", L"https://keep.new", NULL, NULL, SW_SHOWNORMAL);
+    relayout();
+}
+
+static void menu_act(int act)
+{
+    char id[16];
+    snprintf(id, sizeof(id), "%s", g_menu_id);
+    menu_close();
+    switch (act) {
+    case MA_PIN: do_pin(id); break;
+    case MA_ARCHIVE: do_archive(id); break;
+    case MA_KEEP: do_keep(id); break;
+    case MA_DELETE: do_delete(id); break;
+    case MA_RESTORE: do_restore(id); break;
+    default: break;
+    }
+    relayout();
+}
+
+static BOOL menu_key(WPARAM vk)
+{
+    int f = g_menu_f, first = M.colors ? 0 : NC_COLORS, last = NC_COLORS + M.nit - 1;
+    if (vk == VK_ESCAPE || vk == VK_APPS) { menu_close(); relayout(); return TRUE; }
+    if (f < first) f = first;   // nothing in focus yet: the first
+    switch (vk) {
+    case VK_LEFT: if (f < NC_COLORS && f > 0) --f; break;
+    case VK_RIGHT: if (f < NC_COLORS - 1) ++f; break;
+    case VK_UP: if (f >= NC_COLORS) { if (f > NC_COLORS) --f; else if (M.colors) f = 6; } else if (f >= 6) f -= 6; break;
+    case VK_DOWN: if (f >= NC_COLORS) { if (f < last) ++f; } else if (f < 6) f += 6; else f = NC_COLORS; break;
+    case VK_HOME: f = first; break;
+    case VK_END: f = last; break;
+    case VK_RETURN: case VK_SPACE:
+        if (f < NC_COLORS) { char id[16]; snprintf(id, sizeof(id), "%s", g_menu_id); menu_close(); do_color(id, f); }
+        else if (f - NC_COLORS < M.nit) menu_act(M.act[f - NC_COLORS]);
+        relayout();
+        return TRUE;
+    default: return TRUE;
+    }
+    g_menu_f = f;
+    InvalidateRect(g_win, NULL, FALSE);
+    return TRUE;
+}
+
+// Where the menu is: right-aligned under its note's button, kept between the head and the composer.
+static void menu_geo(void)
+{
+    int idx, pad = S(10), w, h, top, bottom, x, y, ih, cell_h = S(40), cap_h, k, ytop;
+    const Row *r;
+    if (!g_menu_on) return;
+    idx = row_index(g_menu_id);
+    if (idx < 0 || g_cal_tab || !g_win) { g_menu_on = FALSE; return; }
+    r = &g_row[idx];
+    M.nit = 0;
+    M.colors = !g_arc_view;
+#define MITEM(a, t) do { M.act[M.nit] = (a); M.text[M.nit] = (t); ++M.nit; } while (0)
+    if (g_arc_view) MITEM(MA_RESTORE, T_NT_RESTORE);
+    else {
+        if (!r->done) MITEM(MA_PIN, r->pin ? T_NT_UNPIN : T_NT_PIN);
+        MITEM(MA_ARCHIVE, T_NT_ARCHIVE);
+    }
+    MITEM(MA_KEEP, T_NT_TO_KEEP);
+    MITEM(MA_DELETE, T_NT_DELETE);
+#undef MITEM
+    cap_h = (int)(line_h(f_small_b) + 0.99) + S(6);
+    ih = (int)(line_h(f_row) + 0.99) + S(16);
+    if (ih < S(36)) ih = S(36);
+    w = L.W - S(20);
+    if (w > S(300)) w = S(300);
+    top = L.head_h + S(4);
+    bottom = L.rule.top - S(4);
+    h = pad * 2 + M.nit * ih + (M.colors ? 2 * cell_h + cap_h + S(4) : 0);
+    if (h > bottom - top) {   // a small window: the rows get thinner before the card runs off
+        int room = bottom - top - pad * 2 - (M.colors ? 2 * cell_h + cap_h + S(4) : 0);
+        ih = room / M.nit;
+        if (ih < S(28)) ih = S(28);
+        h = pad * 2 + M.nit * ih + (M.colors ? 2 * cell_h + cap_h + S(4) : 0);
+    }
+    x = L.W - S(10) - w;
+    y = row_rect(idx).top + S(44);
+    if (y + h > bottom) y = bottom - h;
+    if (y < top) y = top;
+    M.card = R(x, y, x + w, y + h);
+    ytop = y + pad;
+    if (M.colors) {
+        int cw = (w - 2 * pad) / 6, d = cw - S(6);
+        if (d > S(32)) d = S(32);
+        for (k = 0; k < NC_COLORS; ++k) {
+            int cx = x + pad + (k % 6) * cw + cw / 2, cy = ytop + (k / 6) * cell_h + cell_h / 2;
+            M.sw[k] = R(cx - d / 2, cy - d / 2, cx - d / 2 + d, cy - d / 2 + d);
+        }
+        M.name = R(x + pad, ytop + 2 * cell_h, x + w - pad, ytop + 2 * cell_h + cap_h);
+        ytop += 2 * cell_h + cap_h + S(4);
+    }
+    for (k = 0; k < M.nit; ++k) M.it[k] = R(x + S(4), ytop + k * ih, x + w - S(4), ytop + (k + 1) * ih);
+}
+
+static void draw_menu(GpGraphics *g, GpSolidFill *br)
+{
+    int idx, k, cur;
+    const Row *r;
+    if (!g_menu_on) return;
+    idx = row_index(g_menu_id);
+    if (idx < 0) return;
+    r = &g_row[idx];
+    for (k = 3; k >= 1; --k) {
+        RECT sh = M.card;
+        InflateRect(&sh, k * S(2), k * S(2));
+        OffsetRect(&sh, 0, S(3));
+        aimon_draw_fillrr(g, br, &sh, S(14) + k * S(2), fadec(0xff000000, 0.05));
+    }
+    aimon_draw_fillrr(g, br, &M.card, S(14), P.surface);
+    aimon_draw_strokerr(g, &M.card, S(14), 1, P.hc ? P.ink : P.line);
+    cur = r->c;
+    if (M.colors) {
+        int shown = g_hover.k == H_MENU_SW ? g_hover.i : g_menu_f >= 0 && g_menu_f < NC_COLORS ? g_menu_f : cur;
+        for (k = 0; k < NC_COLORS; ++k) {
+            RECT s = M.sw[k];
+            double cx = (s.left + s.right) / 2.0, cy = (s.top + s.bottom) / 2.0, rad = (s.right - s.left) / 2.0;
+            unsigned int fill = k ? 0xff000000u | nc_color_fill(k, P.dark) : P.surface2;
+            BOOL on = k == cur, focus = g_menu_f == k && g_key_nav;
+            circle(g, br, cx, cy, rad, fill);
+            {
+                GpPen *pen = pen_make(P.hc ? P.ink : k ? P.line : P.ink3, (double)S(1));
+                if (pen) {
+                    GdipDrawEllipse(g, pen, (REAL)(cx - rad), (REAL)(cy - rad), (REAL)(rad * 2), (REAL)(rad * 2));
+                    if (!k) GdipDrawLine(g, pen, (REAL)(cx - rad * 0.6), (REAL)(cy + rad * 0.6), (REAL)(cx + rad * 0.6), (REAL)(cy - rad * 0.6));
+                    GdipDeletePen(pen);
+                }
+            }
+            if (on) {
+                GpPen *pen = pen_make(P.acc, 2.0 * (double)S(1));
+                if (pen) {
+                    GdipDrawEllipse(g, pen, (REAL)(cx - rad - S(2)), (REAL)(cy - rad - S(2)), (REAL)(rad * 2 + S(4)), (REAL)(rad * 2 + S(4)));
+                    GdipDeletePen(pen);
+                }
+                if (k) tick(g, cx, cy, rad, 2.0 * (double)S(1), nc_color_ink(nc_color_fill(k, P.dark)));
+            }
+            if (focus) focus_ring(g, &s, (s.right - s.left) / 2 + S(2), P.acc);
+        }
+        aimon_draw_drawtext(g, br, f_small_b, sf_center, TX(T_NT_COLOR_0 + shown), &M.name, P.ink2);
+    }
+    for (k = 0; k < M.nit; ++k) {
+        BOOL hov = g_hover.k == H_MENU_IT && g_hover.i == k, focus = g_menu_f == NC_COLORS + k && g_key_nav;
+        RECT t;
+        if (hov || (g_menu_f == NC_COLORS + k)) { RECT b = M.it[k]; aimon_draw_fillrr(g, br, &b, S(8), P.surface2); }
+        t = R(M.it[k].left + S(12), M.it[k].top, M.it[k].right - S(12), M.it[k].bottom);
+        aimon_draw_drawtext(g, br, f_row, sf_line, TX(M.text[k]), &t, M.act[k] == MA_DELETE ? P.bad : P.ink);
+        if (focus) focus_ring(g, &M.it[k], S(8), P.acc);
+    }
 }
 
 static void remember_sent(const char *req, BOOL edit, const WCHAR *text)
@@ -2774,6 +3108,8 @@ static BOOL do_send(void)
 
     if (n <= 0) { SetFocus(g_ed_text); return FALSE; }
     if (n > text_max()) { _snwprintf(g_problem, 200, L"%d / %d", n, text_max()); relayout(); return FALSE; }
+    menu_close();
+    if (g_arc_view) { g_arc_view = FALSE; notes_arc_close(); }   // a new note: back to the list it goes in
     w_to_utf8(text, utf8, sizeof(utf8));
     if (g_editing) {
         WCHAR old[NT_MEMO + 2];
@@ -2863,6 +3199,15 @@ static BOOL list_loading(void) { return !g_ui_loaded && !g_load_fail; }
 static BOOL list_failed(void) { return !g_ui_loaded && g_load_fail; }
 
 static int row_text_w(void) { return L.W - row_text_x() - S(44); }
+
+// The heading above row i (a string id), -1 none: 고정됨 over the pinned notes, 기타 over the rest while some are pinned, 완료 over the done ones.
+static int row_head(int i)
+{
+    if (g_pin_n > 0 && i == 0) return T_NT_PINNED;
+    if (g_pin_n > 0 && i == g_pin_n && i < g_open_n) return T_NT_OTHERS;
+    if (i == g_done_at) return T_NOTE_DONE;
+    return -1;
+}
 
 // A month on screen: its title with ‹ ›, the weekday letters, the grid of days (rows of 7 from Sunday).
 typedef struct { RECT title, prev, next, grid; int ym, rows, cw, ch, lead, len; long long first; } Month;
@@ -2980,11 +3325,11 @@ static void layout(void)
     }
     y -= S(8);
     L.rule = R(0, y, L.W, y + 1);
-    L.undo_on = g_deleting[0] != 0;
+    L.undo_on = bar_on();
     if (L.undo_on) {
-        int wb = (int)(text_w(f_undo_b, TX(T_NT_UNDO)) + 0.99) + S(28);
+        int wb = g_info[0] ? 0 : (int)(text_w(f_undo_b, TX(T_NT_UNDO)) + 0.99) + S(28);
         L.undo = R(pad, y - S(8) - S(44), L.W - pad, y - S(8));
-        L.undo_btn = R(L.undo.right - S(4) - wb, L.undo.top + S(4), L.undo.right - S(4), L.undo.bottom - S(4));
+        L.undo_btn = wb ? R(L.undo.right - S(4) - wb, L.undo.top + S(4), L.undo.right - S(4), L.undo.bottom - S(4)) : R(L.undo.right, L.undo.top, L.undo.right, L.undo.bottom);
         L.list_b = L.undo.top - S(4);
     } else {
         SetRectEmpty(&L.undo);
@@ -2995,6 +3340,10 @@ static void layout(void)
     L.close = R(L.W - S(10) - S(36), (L.head_h - S(36)) / 2, L.W - S(10), (L.head_h - S(36)) / 2 + S(36));
     if (!g_tab && !g_cal_tab) L.cal_btn = R(L.close.left - S(4) - S(36), L.close.top, L.close.left - S(4), L.close.bottom);
     else SetRectEmpty(&L.cal_btn);
+    if (notes_feat2() && !g_cal_tab && !cal_on()) {   // the 보관함, beside the calendar button
+        int right = (g_tab ? L.close.left : L.cal_btn.left) - S(4);
+        L.arc_btn = R(right - S(36), L.close.top, right, L.close.bottom);
+    } else SetRectEmpty(&L.arc_btn);
     if (cal_on()) {   // 할 일's month over the picked day's list; its cells shrink before the list goes under four rows' room
         int rows = month_rows(g_cal_ym), ch = (L.list_b - L.list_t - S(62) - S(8) - S(120)) / rows;
         if (ch > S(32)) ch = S(32);
@@ -3051,7 +3400,7 @@ static void layout(void)
         Row *r = &g_row[i];
         int th = text_h(r->done ? f_row_done : f_row, r->text, row_text_w(), g_tab ? 6 : 4), h;
         BOOL label = r->due > 0 || r->pending;
-        if (i == g_done_at) row_y += S(14) + (int)(line_h(f_small_b) + 0.99) + S(4);
+        if (row_head(i) >= 0) row_y += S(14) + (int)(line_h(f_small_b) + 0.99) + S(4);
         h = S(13) + th + (label ? S(5) + (int)(line_h(f_small_b) + 0.99) : 0) + S(12);
         if (h < S(52)) h = S(52);
         r->th = th;
@@ -3071,6 +3420,7 @@ static void layout(void)
         L.thumb = R(L.W - S(9), L.list_t + (L.scroll_max ? track * g_scroll / L.scroll_max : 0), L.W - S(3),
                     L.list_t + (L.scroll_max ? track * g_scroll / L.scroll_max : 0) + th);
     } else SetRectEmpty(&L.thumb);
+    menu_geo();
 }
 
 static void ensure_visible(int i)
@@ -3079,7 +3429,7 @@ static void ensure_visible(int i)
     if (i < 0 || i >= g_nrow || !g_win) return;
     layout();
     vis = L.list_b - L.list_t;
-    top = g_row[i].top - (i == g_done_at ? S(36) : 0);
+    top = g_row[i].top - (row_head(i) >= 0 ? S(36) : 0);
     bottom = g_row[i].top + g_row[i].h;
     if (top < g_scroll) g_scroll = top - S(8);
     else if (bottom > g_scroll + vis) g_scroll = bottom - vis + S(8);
@@ -3095,9 +3445,22 @@ static Hit hit_at(int x, int y)
 {
     Hit h = {H_NONE, 0};
     int i;
+    if (g_menu_on) {   // the note's menu takes every click: its swatches and items, anything else closes it
+        int k;
+        if (!in_rect(&M.card, x, y)) { h.k = H_MENU_OUT; return h; }
+        for (k = 0; M.colors && k < NC_COLORS; ++k) {
+            RECT c = M.sw[k];
+            InflateRect(&c, S(3), S(3));
+            if (in_rect(&c, x, y)) { h.k = H_MENU_SW; h.i = k; return h; }
+        }
+        for (k = 0; k < M.nit; ++k) if (in_rect(&M.it[k], x, y)) { h.k = H_MENU_IT; h.i = k; return h; }
+        h.k = H_MENU_BG;
+        return h;
+    }
     if (in_rect(&L.close, x, y)) { h.k = H_CLOSE; return h; }
     for (i = 0; i < 3; ++i) if (in_rect(&L.tab[i], x, y)) { h.k = H_TAB; h.i = i; return h; }
     if (!g_tab && !g_cal_tab && in_rect(&L.cal_btn, x, y)) { h.k = H_CAL_BTN; return h; }
+    if (in_rect(&L.arc_btn, x, y)) { h.k = H_ARC_BTN; return h; }
     if (y < L.head_h) { h.k = H_HEAD; return h; }
     if (g_cal_tab) return h;   // the body is the calendar pane's own window
     if (g_time_open && in_rect(&L.sheet, x, y)) {
@@ -3140,9 +3503,9 @@ static Hit hit_at(int x, int y)
             if (!in_rect(&r, x, y)) continue;
             if (!g_row[i].id[0]) return h;
             h.i = i;
-            if ((g_hover.k == H_ROW || g_hover.k == H_CHECK || g_hover.k == H_TRASH || g_zone == Z_LIST) &&
-                (g_hover.i == i || (g_zone == Z_LIST && g_frow == i)) && in_rect(&t, x, y)) { h.k = H_TRASH; return h; }
-            h.k = x < S(52) && !g_tab ? H_CHECK : H_ROW;
+            if ((g_hover.k == H_ROW || g_hover.k == H_CHECK || g_hover.k == H_TRASH || g_hover.k == H_MORE || g_zone == Z_LIST) &&
+                (g_hover.i == i || (g_zone == Z_LIST && g_frow == i)) && in_rect(&t, x, y)) { h.k = notes_feat2() ? H_MORE : H_TRASH; return h; }
+            h.k = x < S(52) && !g_tab && !g_arc_view ? H_CHECK : H_ROW;
             return h;
         }
     }
@@ -3257,11 +3620,44 @@ static double mv_want(int j)
 }
 
 // One row at rr: its place (moved by off), or lifted where the drag holds it.
+// Three dots: the note's menu.
+static void dots_icon(GpGraphics *g, GpSolidFill *br, const RECT *r, unsigned int col)
+{
+    double cx = (r->left + r->right) / 2.0, cy = (r->top + r->bottom) / 2.0, u = (double)S(1);
+    int k;
+    for (k = -1; k <= 1; ++k) circle(g, br, cx + k * 6 * u, cy, 1.8 * u, col);
+}
+
+// A pushpin: the font's, else a dot.
+static void pin_icon(GpGraphics *g, GpSolidFill *br, const RECT *r, unsigned int col)
+{
+    if (f_icon_s) glyph(g, br, 0xE840, r, col, TRUE);
+    else circle(g, br, (r->left + r->right) / 2.0, (r->top + r->bottom) / 2.0, 3.0 * (double)S(1), col);
+}
+
+// A box with a lid: the 보관함.
+static void archive_icon(GpGraphics *g, const RECT *r, unsigned int col)
+{
+    double u = (double)S(1), cx = (r->left + r->right) / 2.0, cy = (r->top + r->bottom) / 2.0;
+    RECT lid = R((int)(cx - 8 * u), (int)(cy - 7 * u), (int)(cx + 8 * u), (int)(cy - 2 * u));
+    RECT body = R((int)(cx - 6.5 * u), (int)(cy - 2 * u), (int)(cx + 6.5 * u), (int)(cy + 7 * u));
+    GpPen *pen = pen_make(col, 1.5 * u);
+    aimon_draw_strokerr(g, &lid, S(2), 1.5 * u, col);
+    aimon_draw_strokerr(g, &body, S(2), 1.5 * u, col);
+    if (pen) {
+        GdipDrawLine(g, pen, (REAL)(cx - 2.5 * u), (REAL)(cy + 1.5 * u), (REAL)(cx + 2.5 * u), (REAL)(cy + 1.5 * u));
+        GdipDeletePen(pen);
+    }
+}
+
 static void draw_row(GpGraphics *g, GpSolidFill *br, int i, RECT rr, long long now, double flash, BOOL lifted)
 {
     Row *r = &g_row[i];
     BOOL still = g_mv < 0;
-    BOOL hov = still && (g_hover.k == H_ROW || g_hover.k == H_CHECK || g_hover.k == H_TRASH) && g_hover.i == i;
+    BOOL hov = still && (g_hover.k == H_ROW || g_hover.k == H_CHECK || g_hover.k == H_TRASH || g_hover.k == H_MORE) && g_hover.i == i;
+    BOOL menued = g_menu_on && r->id[0] && strcmp(g_menu_id, r->id) == 0;
+    unsigned int fill = notes_feat2() && !P.hc && r->c ? 0xff000000u | nc_color_fill(r->c, P.dark) : 0;   // a coloured note: its fill and the ink that reads on it
+    unsigned int ink = P.ink, mute = P.ink3, acc = P.acc;
     BOOL prs = still && g_press.k == H_ROW && g_press.i == i && g_press_in;
     BOOL edited = g_editing && strcmp(g_edit_id, r->id) == 0 && r->id[0];
     BOOL ringed = still && g_zone == Z_LIST && g_frow == i && g_key_nav;
@@ -3272,10 +3668,16 @@ static void draw_row(GpGraphics *g, GpSolidFill *br, int i, RECT rr, long long n
     unsigned int wcol;
     BOOL wbold;
     RECT tr;
-    if (i == g_done_at && !lifted) {
+    if (fill) {
+        unsigned int f24 = fill & 0xffffff, i24 = nc_color_ink(f24);
+        ink = 0xff000000u | i24;
+        mute = 0xff000000u | nc_color_mute(i24, f24);
+        acc = 0xff000000u | nc_color_accent(P.acc & 0xffffff, f24, i24);
+    }
+    if (row_head(i) >= 0 && !lifted) {
         RECT h = R(S(20), rr.top - S(4) - (int)(line_h(f_small_b) + 0.99), L.W - S(20), rr.top - S(4));
         h.top = h.bottom - (int)(line_h(f_small_b) + 0.99);
-        aimon_draw_drawtext(g, br, f_small_b, sf_line, TX(T_NOTE_DONE), &h, P.ink3);
+        aimon_draw_drawtext(g, br, f_small_b, sf_line, TX(row_head(i)), &h, P.ink3);
     }
     if (lifted) {   // held above the others: a card with a soft shadow
         RECT card = rr;
@@ -3287,26 +3689,31 @@ static void draw_row(GpGraphics *g, GpSolidFill *br, int i, RECT rr, long long n
             OffsetRect(&sh, 0, S(3));
             aimon_draw_fillrr(g, br, &sh, S(12) + k * S(2), fadec(0xff000000, 0.05));
         }
-        aimon_draw_fillrr(g, br, &card, S(12), edited ? over(P.surface, P.acc_soft) : P.surface);
+        aimon_draw_fillrr(g, br, &card, S(12), fill ? fill : edited ? over(P.surface, P.acc_soft) : P.surface);
         aimon_draw_strokerr(g, &card, S(12), 1, P.hc ? P.ink : P.line);
     } else {
-        if (edited) aimon_draw_fillrr(g, br, &rr, 0, P.acc_soft);
+        if (fill) {   // the note's colour as a card; the hover and the edit tint it
+            RECT cd = rr;
+            InflateRect(&cd, -S(6), -S(2));
+            aimon_draw_fillrr(g, br, &cd, S(10), fill);
+            if (edited || prs || hov || menued) aimon_draw_fillrr(g, br, &cd, S(10), fadec(ink, edited || prs ? 0.16 : 0.08));
+        } else if (edited) aimon_draw_fillrr(g, br, &rr, 0, P.acc_soft);
         else if (prs) aimon_draw_fillrr(g, br, &rr, 0, P.press);
-        else if (hov) aimon_draw_fillrr(g, br, &rr, 0, P.surface2);
+        else if (hov || menued) aimon_draw_fillrr(g, br, &rr, 0, P.surface2);
         if (flash > 0 && strcmp(g_flash_id, r->id) == 0 && !r->pending) aimon_draw_fillrr(g, br, &rr, 0, fadec(P.acc_soft, flash));
         if (P.hc && (hov || edited)) aimon_draw_strokerr(g, &rr, 0, 2, P.ink);
-        if (i > 0 && i != g_done_at && (g_mv < 0 || i != g_mv + 1)) {   // a rule inset from the left, none under the heading
+        if (i > 0 && row_head(i) < 0 && !r->c && !g_row[i - 1].c && (g_mv < 0 || i != g_mv + 1)) {   // a rule inset from the left, none under the heading
             RECT sep = R(tx, rr.top, L.W - S(16), rr.top + 1);
             aimon_draw_fillrr(g, br, &sep, 0, P.line);
         }
     }
     // the check circle (할 일 only)
-    if (r->k) {
+    if (r->k || g_arc_view) {
     } else if (r->done) {
         circle(g, br, cx, cy, (double)S(11), P.acc);
         tick(g, cx, cy, (double)S(11), 1.8 * (double)S(1), P.acc_ink);
     } else {
-        GpPen *pen = pen_make(P.ink3, 1.7 * (double)S(1));
+        GpPen *pen = pen_make(mute, 1.7 * (double)S(1));
         if (pen) {
             GdipDrawEllipse(g, pen, (REAL)(cx - S(11) + 0.85 * S(1)), (REAL)(cy - S(11) + 0.85 * S(1)), (REAL)(S(22) - 1.7 * S(1)), (REAL)(S(22) - 1.7 * S(1)));
             GdipDeletePen(pen);
@@ -3314,18 +3721,23 @@ static void draw_row(GpGraphics *g, GpSolidFill *br, int i, RECT rr, long long n
     }
     // the text and its time
     tr = R(tx, rr.top + S(13), L.W - S(44), rr.top + S(13) + r->th);
-    aimon_draw_drawtext(g, br, r->done ? f_row_done : f_row, sf_wrap, r->text, &tr, r->done || r->pending ? P.ink3 : P.ink);
+    aimon_draw_drawtext(g, br, r->done ? f_row_done : f_row, sf_wrap, r->text, &tr, r->done || r->pending ? mute : ink);
     when_text(r, when, 96, &wcol, &wbold, now);
+    if (fill) wcol = wcol == P.ink3 ? mute : wcol == P.acc ? acc : 0xff000000u | nc_color_accent(wcol & 0xffffff, fill & 0xffffff, ink & 0xffffff);
     if (when[0]) {
         RECT wr = R(tx, tr.bottom + S(5), L.W - S(44), tr.bottom + S(5) + (int)(line_h(f_small_b) + 0.99));
         aimon_draw_drawtext(g, br, wbold ? f_small_b : f_small, sf_line, when, &wr, wcol);
     }
     if (show_trash) {
         RECT t2 = row_trash(i);
-        BOOL th = g_hover.k == H_TRASH && g_hover.i == i;
-        BOOL tp = g_press.k == H_TRASH && g_press.i == i && g_press_in;
-        if (th || tp) aimon_draw_fillrr(g, br, &t2, S(18), tp ? P.press : P.surface2);
-        glyph(g, br, 0xE74D, &t2, th ? P.bad : P.ink2, FALSE);
+        BOOL th = (g_hover.k == H_TRASH || g_hover.k == H_MORE) && g_hover.i == i;
+        BOOL tp = (g_press.k == H_TRASH || g_press.k == H_MORE) && g_press.i == i && g_press_in;
+        if (th || tp) aimon_draw_fillrr(g, br, &t2, S(18), tp ? P.press : fill ? fadec(ink, 0.12) : P.surface2);
+        if (notes_feat2()) dots_icon(g, br, &t2, th ? acc : fill ? ink : P.ink2);   // the menu
+        else glyph(g, br, 0xE74D, &t2, th ? P.bad : P.ink2, FALSE);
+    } else if (r->pin && !r->done && !g_arc_view && notes_feat2()) {
+        RECT t2 = row_trash(i);
+        pin_icon(g, br, &t2, fill ? mute : P.ink3);
     }
     if (ringed) focus_ring(g, &rr, S(8), P.acc);
 }
@@ -3342,7 +3754,12 @@ static void draw_list(GpGraphics *g, GpSolidFill *br)
         double el = (double)(DWORD)(t - g_flash_t0);
         flash = !g_motion ? (el < NP_FLASH_MS ? 1.0 : 0.0) : (el < NP_FLASH_MS ? 1.0 - el / NP_FLASH_MS : 0.0);
     }
-    if (list_loading()) draw_skeleton(g, br);
+    if (g_arc_view && g_nrow == 0) {
+        int st = notes_arc_state();
+        if (st == NT_ARC_FAILED) draw_message(g, br, TX(T_NT_ARC_FAIL), NULL);
+        else if (st == NT_ARC_LOADED) draw_message(g, br, TX(T_NT_ARC_EMPTY), TX(T_NT_ARC_EMPTY_HINT));
+        else draw_message(g, br, TX(T_NT_ARC_LOADING), NULL);
+    } else if (list_loading()) draw_skeleton(g, br);
     else if (list_failed() && g_nrow == 0) draw_message(g, br, TX(T_NT_LOAD_FAIL), NULL);
     else if (g_nrow == 0 && cal_on()) draw_message(g, br, TX(T_NT_CAL_EMPTY), g_cal_day > today_local() ? TX(T_NT_CAL_EMPTY_HINT) : NULL);
     else if (g_nrow == 0) draw_message(g, br, TX(g_tab ? T_NT_MEMO_EMPTY : T_NT_EMPTY), TX(g_tab ? T_NT_MEMO_EMPTY_HINT : T_NT_EMPTY_HINT));
@@ -3384,17 +3801,24 @@ static void draw_head(GpGraphics *g, GpSolidFill *br)
     count[0] = 0;
     if (g_offline && g_waiting > 0) lstrcpynW(count, TX(T_NT_OFFLINE), 48);   // the changes wait in "<settings>.notes"
     else if (g_ui_loaded && g_nrow > 0) {
-        if (g_tab) _snwprintf(count, 48, TX(T_NT_MEMO_COUNT), g_open_n);
+        if (g_arc_view) _snwprintf(count, 48, L"%ls \u00B7 %d", TX(T_NT_ARC_TITLE), g_nrow);
+        else if (g_tab) _snwprintf(count, 48, TX(T_NT_MEMO_COUNT), g_open_n);
         else if (g_open_n > 0) _snwprintf(count, 48, TX(T_NT_LEFT), g_open_n);
         else lstrcpynW(count, TX(T_NT_ALL_DONE), 48);
         count[47] = 0;
     }
+    if (g_arc_view && !count[0]) lstrcpynW(count, TX(T_NT_ARC_TITLE), 48);
     if (count[0] && !g_cal_tab) {
-        c = R(L.tab[tab_count() - 1].right + S(8), S(3), (g_tab ? L.close.left : L.cal_btn.left) - S(4), L.head_h);
+        c = R(L.tab[tab_count() - 1].right + S(8), S(3), (L.arc_btn.right > L.arc_btn.left ? L.arc_btn.left : g_tab ? L.close.left : L.cal_btn.left) - S(4), L.head_h);
         aimon_draw_drawtext(g, br, f_count, sf_line, count, &c, P.ink3);
     }
     if (prs || hov) aimon_draw_fillrr(g, br, &L.close, S(18), prs ? P.press : P.surface2);
     glyph(g, br, 0xE711, &L.close, P.ink2, TRUE);
+    if (L.arc_btn.right > L.arc_btn.left) {   // the 보관함, on (tinted) or off
+        BOOL ah = g_hover.k == H_ARC_BTN, ap = g_press.k == H_ARC_BTN && g_press_in;
+        if (g_arc_view || ah || ap) aimon_draw_fillrr(g, br, &L.arc_btn, S(18), g_arc_view ? P.acc_soft : ap ? P.press : P.surface2);
+        archive_icon(g, &L.arc_btn, g_arc_view ? P.acc : P.ink2);
+    }
     if (!g_tab && !g_cal_tab) {   // 할 일's calendar view, on (tinted) or off
         BOOL ch = g_hover.k == H_CAL_BTN, cp = g_press.k == H_CAL_BTN && g_press_in;
         if (g_cal_view || ch || cp) aimon_draw_fillrr(g, br, &L.cal_btn, S(18), g_cal_view ? P.acc_soft : cp ? P.press : P.surface2);
@@ -3408,8 +3832,9 @@ static void draw_undo(GpGraphics *g, GpSolidFill *br)
     BOOL hov = g_hover.k == H_UNDO;
     if (!L.undo_on) return;
     aimon_draw_fillrr(g, br, &L.undo, S(12), P.ink);
-    t = R(L.undo.left + S(16), L.undo.top, L.undo_btn.left, L.undo.bottom);
-    aimon_draw_drawtext(g, br, f_undo, sf_line, TX(T_NT_DELETED), &t, P.surface);
+    t = R(L.undo.left + S(16), L.undo.top, g_info[0] ? L.undo.right - S(16) : L.undo_btn.left, L.undo.bottom);
+    aimon_draw_drawtext(g, br, f_undo, sf_line, g_info[0] ? g_info : g_arc_undo[0] ? TX(T_NT_ARCHIVED) : TX(T_NT_DELETED), &t, P.surface);
+    if (g_info[0]) return;
     if (hov || (g_press.k == H_UNDO && g_press_in)) aimon_draw_fillrr(g, br, &L.undo_btn, S(10), fadec(P.surface, 0.16));
     aimon_draw_drawtext(g, br, f_undo_b, sf_center, TX(T_NT_UNDO), &L.undo_btn, P.surface);
 }
@@ -3644,6 +4069,7 @@ static void paint(HDC dc)
         draw_undo(g, br);
         draw_composer(g, br);
         draw_sheet(g, br);
+        draw_menu(g, br);
     }
     if (!g_round) aimon_draw_strokerr(g, &all, 0, 1, P.hc ? P.ink : over(P.surface, P.line));
     GdipDeleteBrush((GpBrush *)br);
@@ -3821,11 +4247,30 @@ static void time_open(void)
     SetFocus(g_ed_time);
 }
 
+// The 보관함 on or off (its button in the head): on, the worker asks the server for it and the panel hears with WM_NT_VIEW.
+static void arc_set(BOOL on)
+{
+    if (on == g_arc_view || !g_win || (on && !notes_feat2())) return;
+    menu_close();
+    if (g_time_open) time_close(FALSE);
+    if (g_editing) stop_edit();
+    g_arc_view = on;
+    if (on) notes_arc_open(); else notes_arc_close();
+    g_scroll = 0;
+    g_frow = 0;
+    g_zone = Z_NONE;
+    g_hover.k = H_NONE;
+    rows_rebuild();
+    relayout();
+}
+
 // 할 일's calendar view: on, it shows this month with today picked; off, a chip that came from it goes back to none.
 static void cal_toggle(void)
 {
     if (g_tab || !g_win) return;
     if (g_time_open) time_close(FALSE);
+    menu_close();
+    if (g_arc_view) { g_arc_view = FALSE; notes_arc_close(); }
     g_cal_view = !g_cal_view;
     if (g_cal_view) cal_pick_day(today_local());
     else {
@@ -4028,6 +4473,8 @@ static void tab_switch(int t)
     if (t == 2 && !(g_cfg.module_note_cal && g_cal_pane)) return;
     if (g_time_open) time_close(FALSE);
     if (g_editing) stop_edit();
+    menu_close();
+    if (g_arc_view) { g_arc_view = FALSE; notes_arc_close(); }
     if (t == 2) {
         g_cal_tab = TRUE;
         InterlockedExchange(&g_tab_saved, 2);
@@ -4195,6 +4642,7 @@ static void anim_tick(void)
 // The Esc key wherever the focus is: first out of the time field, then out of the edit, then closes.
 static void escape(void)
 {
+    if (g_menu_on) { menu_close(); relayout(); return; }
     if (g_time_open) { time_close(TRUE); return; }
     if (g_zone != Z_NONE) { focus_field(); return; }
     if (g_editing) { stop_edit(); return; }
@@ -4207,7 +4655,18 @@ static void activate(Hit h)
     case H_CLOSE: panel_close_now(); break;
     case H_CHECK: do_toggle(h.i); break;
     case H_TRASH: if (h.i < g_nrow) do_delete(g_row[h.i].id); break;
-    case H_ROW: g_zone = Z_NONE; start_edit(h.i); break;
+    case H_ROW:
+        if (g_arc_view) { menu_open(h.i, FALSE); break; }
+        g_zone = Z_NONE;
+        start_edit(h.i);
+        break;
+    case H_MORE: menu_open(h.i, FALSE); break;
+    case H_ARC_BTN: arc_set(!g_arc_view); break;
+    case H_MENU_SW:
+        if (g_menu_on) { char id[16]; snprintf(id, sizeof(id), "%s", g_menu_id); menu_close(); do_color(id, h.i); }
+        break;
+    case H_MENU_IT: if (g_menu_on && h.i < M.nit) menu_act(M.act[h.i]); break;
+    case H_MENU_OUT: menu_close(); relayout(); break;
     case H_UNDO: do_undo(); break;
     case H_TAB: tab_switch(h.i); break;
     case H_ED_KIND: do_kind(); break;
@@ -4243,6 +4702,7 @@ static BOOL panel_key(WPARAM vk)
         return TRUE;
     }
     g_key_nav = TRUE;
+    if (g_menu_on) return menu_key(vk);
     if (ctrl && (vk == VK_TAB || vk == VK_PRIOR || vk == VK_NEXT)) {   // the other list
         g_eat_char = vk == VK_TAB;
         if (vk == VK_TAB) tab_step(shift ? -1 : 1);
@@ -4254,7 +4714,7 @@ static BOOL panel_key(WPARAM vk)
         else if (g_cal_pane) SetFocus(g_cal_pane);
         return TRUE;
     }
-    if (ctrl && vk == 'Z' && g_deleting[0]) { do_undo(); return TRUE; }
+    if (ctrl && vk == 'Z' && (g_deleting[0] || g_arc_undo[0])) { do_undo(); return TRUE; }
     if (vk == VK_ESCAPE) { escape(); return TRUE; }
     if (g_zone == Z_LIST) {
         switch (vk) {
@@ -4262,7 +4722,8 @@ static BOOL panel_key(WPARAM vk)
         case VK_DOWN: if (g_frow + 1 >= g_nrow) focus_field(); else focus_row(g_frow + 1, TRUE); return TRUE;
         case VK_HOME: focus_row(0, TRUE); return TRUE;
         case VK_END: focus_row(g_nrow - 1, TRUE); return TRUE;
-        case VK_RETURN: if (g_frow < g_nrow) { g_zone = Z_NONE; start_edit(g_frow); } return TRUE;
+        case VK_RETURN: if (g_arc_view) menu_open(g_frow, TRUE); else if (g_frow < g_nrow) { g_zone = Z_NONE; start_edit(g_frow); } return TRUE;
+        case VK_APPS: menu_open(g_frow, TRUE); return TRUE;
         case VK_SPACE: g_eat_char = TRUE; do_toggle(g_frow); return TRUE;
         case VK_DELETE: if (g_frow < g_nrow && g_row[g_frow].id[0]) { do_delete(g_row[g_frow].id); focus_row(g_frow, TRUE); } return TRUE;
         case VK_TAB:   // the next note, the previous with Shift; before the first the field, after the last the time chips
@@ -4336,7 +4797,7 @@ static LRESULT CALLBACK edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                 return 0;
             }
             if (ctrl && wp == 'A') { g_eat_char = TRUE; SendMessageW(wnd, EM_SETSEL, 0, (LPARAM)-1); return 0; }
-            if (ctrl && wp == 'Z' && g_deleting[0]) { g_eat_char = TRUE; do_undo(); return 0; }
+            if (ctrl && wp == 'Z' && (g_deleting[0] || g_arc_undo[0])) { g_eat_char = TRUE; do_undo(); return 0; }
             break;
         case WM_CHAR:
             if (g_eat_return && wp == VK_RETURN) { g_eat_return = FALSE; return 0; }
@@ -4508,7 +4969,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         if (def == HTCLIENT && wnd == g_win) {
             ScreenToClient(wnd, &pt);
             if (pt.y < L.head_h && !in_rect(&L.close, pt.x, pt.y) && !in_rect(&L.tab[0], pt.x, pt.y) && !in_rect(&L.tab[1], pt.x, pt.y) &&
-                !in_rect(&L.tab[2], pt.x, pt.y) && !in_rect(&L.cal_btn, pt.x, pt.y))
+                !in_rect(&L.tab[2], pt.x, pt.y) && !in_rect(&L.cal_btn, pt.x, pt.y) && !in_rect(&L.arc_btn, pt.x, pt.y))
                 return HTCAPTION;
         }
         return def;
@@ -4586,7 +5047,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         g_press = h;
         g_press_in = h.k != H_NONE && h.k != H_HEAD;
-        g_mv_armed = h.k == H_ROW && h.i < g_open_n && g_open_n > 1 && g_row[h.i].id[0];   // an open note: it can be dragged
+        g_mv_armed = h.k == H_ROW && !g_arc_view && h.i < g_open_n && g_open_n > 1 && g_row[h.i].id[0];   // an open note: it can be dragged
         if (g_mv_armed) { RECT rr = row_rect(h.i); g_mv_grab = y - rr.top; g_mv_y0 = y; }
         if (g_press_in || g_field_hold) SetCapture(wnd);   // the hold ends on the button-up, wherever it is
         relayout();
@@ -4620,6 +5081,14 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         else relayout();
         return 0;
     }
+    case WM_RBUTTONUP: {   // a note's menu, as its button
+        int x = (short)LOWORD(lp), y = (short)HIWORD(lp);
+        Hit h = hit_at(x, y);
+        if (wnd != g_win || g_mv >= 0) break;
+        if (h.k == H_MENU_OUT) { menu_close(); relayout(); return 0; }
+        if (notes_feat2() && (h.k == H_ROW || h.k == H_CHECK || h.k == H_MORE || h.k == H_TRASH)) { g_frow = h.i; g_zone = Z_NONE; menu_open(h.i, FALSE); return 0; }
+        break;
+    }
     case WM_CAPTURECHANGED:
         g_dial_drag = FALSE;
         if (g_field_hold) { g_field_hold = FALSE; PostMessageW(wnd, WM_NT_VIEW, 0, 0); }
@@ -4629,6 +5098,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_MOUSEWHEEL: {
         int delta = GET_WHEEL_DELTA_WPARAM(wp);
+        if (g_menu_on) { menu_close(); relayout(); }
         if (g_ed_text && wnd == g_win) {   // over the text field (focused or not): the field scrolls, if it has more lines
             POINT pt;
             RECT fr;
@@ -4695,7 +5165,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_TIMER:
         if (wp == NP_TM_DRAFT) { KillTimer(wnd, NP_TM_DRAFT); draft_commit(); }
-        else if (wp == NP_TM_UNDO) { flush_delete(); rows_rebuild(); relayout(); }
+        else if (wp == NP_TM_UNDO) { bar_clear(); rows_rebuild(); relayout(); }
         else if (wp == NP_TM_FLASH) {
             if ((DWORD)(GetTickCount() - g_flash_t0) >= NP_FLASH_MS) { KillTimer(wnd, NP_TM_FLASH); g_flash_id[0] = 0; }
             InvalidateRect(wnd, NULL, FALSE);
@@ -4768,7 +5238,8 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             g_cal_tab = FALSE;
             g_win = g_ed_text = g_ed_time = g_focus_keep = NULL;
             g_editing = g_time_open = FALSE;
-            g_deleting[0] = 0;
+            g_deleting[0] = g_arc_undo[0] = g_info[0] = 0;
+            g_menu_on = g_arc_view = FALSE;
         }
         return 0;
     default:
@@ -4908,6 +5379,8 @@ static void panel_open(void)
     g_pick_set = FALSE;
     g_pick_cal = FALSE;
     g_cal_view = FALSE;
+    g_menu_on = g_arc_view = FALSE;
+    g_arc_undo[0] = g_info[0] = 0;
     g_dial_drag = FALSE;
     g_problem[0] = 0;
     g_deleting[0] = 0;
