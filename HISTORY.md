@@ -5727,9 +5727,15 @@ Owner's order: an app or a PC program as a shortcut with its icon, each kind vis
   and restored through `Links.*` (`TailmonService` maps the row to its link id with `Links.rowId`), never dragged. **앱 추가** (the Shortcuts screen and the web editor's button through
   `AimonApp.pickApp`) lists the launchable apps with their icons and a search (Korean initials too); a tap adds `kind app`, target = package name, icon = the launcher icon as a 64 px PNG,
   under a request id. An app opens by its launch intent, else its Play page, else the toast 설치된 앱이 아니에요 (an app of another phone shows only as a row that says so). **이 페이지 추가**
-  (a bubble item `page`, `PetBubble.PAGE`) reads the clipboard in front (`AddPageActivity`, like `ClipActivity`) and adds an http(s) address; the share sheet's **Aimon** does the same
-  (`ShareActivity.addWeb`, no 30 limit, the same address is not added twice). Reading the address of the page open in the browser is not possible without an accessibility service;
-  none was built (privacy and Play policy), so the two honest ways are Share → Aimon and copy-then-tap.
+  (a bubble item `page`, `PetBubble.PAGE`, `AddPageActivity.start`) adds the address of the page open in the browser: Android offers an app no other way than an **opt-in accessibility
+  service** (아윤's order, PLAN section 3): `PageAddressService` subscribes to no event (no `accessibilityEventTypes`), the system shows it only the browsers of `packageNames`
+  in `res/xml/aimon_page_service.xml` (checked again in the class), and `read()` looks once, when the button is pressed, for the address bar by its resource id (else the one editable
+  text that looks like an address) and returns `https://...`; nothing is kept, logged or sent but that address (`ShareActivity.addWeb`: no limit, the same address twice is refused). It is read
+  before any window of ours comes up, and the application windows are searched because her bubble may be the active one. The first press (service off) opens `PageAccessActivity` (what is
+  read and what is not, the Android 13 "Allow restricted settings" step for a sideloaded build, 접근성 설정 열기 / 나중에); 나중에 adds the copied address (`AddPageActivity.startClipboard`,
+  read in front like `ClipActivity`) and asks again after a week. **The Google Play build has no service** (`src/play/AndroidManifest.xml` removes it, `BuildConfig.PAGE_ACCESS` false): copied
+  address and Share → Aimon (`ShareActivity.addWeb`) only. Not run on a device: how each browser names its address bar, and whether Chrome's bar gives the full address or the host only,
+  are from memory and need a phone to confirm.
 - Not run on a device: all of the phone part (the app list, icons, the extra rows, the clipboard read, the share path); `tools/android_javac.sh` passes (names and types only) and CI builds the APK.
 - Not on a device yet: the PC bubble (the file picker, the icons, a program starting, the other-PC question were compiled and drawn in `bubble_preview`, never run live) and the phone are the next commits; checked only by offline node tests (`links_test.mjs`, 142 checks; shortcuts, plus, api_vm adapted) and the web page in a headless browser.
 ### 2026-12-11: the calendar (`server/Cal.js`), its Google sync (`web/agenda.py` `/agenda/gcal`, `web/api/cal-cycle.mjs`)

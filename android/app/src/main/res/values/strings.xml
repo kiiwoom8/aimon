@@ -2,6 +2,8 @@
     <!-- System-visible names (the launcher, the share sheet, the widget picker) follow the phone's language: English here (the default, also for any other language),
          Korean in values-ko, Japanese in values-ja. The app's own texts follow the account's language instead (Tx.java, docs/I18N.md). -->
     <string name="app_name">Aimon</string>
+    <string name="page_service_desc">Aimon reads the address bar of the browser in front, once, only when you tap Add this page in her bubble. It sees no other app, keeps nothing and sends only that address to your shortcuts.</string>
+    <string name="page_service_label">Aimon · Add this page</string>
     <string name="share_name">Add to Aimon shortcuts</string>
     <string name="clip_name">Send to clipboard (Aimon)</string>
     <string name="parcel_name">Send with Aimon</string>

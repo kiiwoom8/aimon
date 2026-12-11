@@ -6,6 +6,9 @@
     <!-- 알림 보기 (NotifyMirror, a notification listener) stays in this build: NotifyActivity shows the prominent disclosure before
          Android's notification access screen, and Play's own declaration for notification access is still the owner's step
          (docs/SERVER.md "Handoff"). 폰 찾기 uses a heads-up notification, never USE_FULL_SCREEN_INTENT (Play restricts it). -->
+    <!-- 이 페이지 추가: the accessibility service that reads the browser's address is the GitHub build's opt-in (Play's accessibility
+         policy is for tools that help people with disabilities); this build uses the copied address and Share (BuildConfig.PAGE_ACCESS false) -->
+    <application><service android:name=".PageAddressService" tools:node="remove"/></application>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove"/>
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" tools:node="remove"/>
     <!-- 알람: Play limits USE_FULL_SCREEN_INTENT to calling and alarm-clock apps (a declaration the owner files); this build rings with

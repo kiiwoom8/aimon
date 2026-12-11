@@ -1,5 +1,7 @@
 <resources>
     <string name="app_name">아이몬</string>
+    <string name="page_service_desc">브라우저가 앞에 있을 때, 말풍선의 이 페이지 추가를 누른 그 순간에만 주소창의 주소를 한 번 읽어요. 다른 앱은 보지 않고, 아무것도 저장하지 않으며, 그 주소만 내 바로가기로 보내요.</string>
+    <string name="page_service_label">아이몬 · 이 페이지 추가</string>
     <string name="share_name">아이몬 바로가기에 추가</string>
     <string name="clip_name">클립보드로 보내기 (아이몬)</string>
     <string name="parcel_name">아이몬으로 보내기</string>

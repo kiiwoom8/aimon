@@ -51,7 +51,7 @@ rm -rf stub out && mkdir -p stub/com/kiiwoom8/aimon out
           for (i = 1; i <= n; i++) printf " public static final int %s = %d;", a[i], i; print " }" } }'
   echo "}"
 } > stub/com/kiiwoom8/aimon/R.java
-echo "package com.kiiwoom8.aimon; public final class BuildConfig { public static final boolean SELF_UPDATE = Boolean.parseBoolean(\"true\"); public static final boolean DEBUG = false; }" > stub/com/kiiwoom8/aimon/BuildConfig.java
+echo "package com.kiiwoom8.aimon; public final class BuildConfig { public static final boolean SELF_UPDATE = Boolean.parseBoolean(\"true\"); public static final boolean PAGE_ACCESS = Boolean.parseBoolean(\"true\"); public static final boolean DEBUG = false; }" > stub/com/kiiwoom8/aimon/BuildConfig.java
 find "$SRC" stub -name "*.java" > sources.txt
 if ! jdk/bin/javac -nowarn -proc:none -encoding UTF-8 --release 17 -Xlint:-options -cp "android.jar;core.jar" -d out @sources.txt 2> javac.log; then
   grep -v "^Note:" javac.log | sed "s#$(cygpath -m "$SRC" 2>/dev/null || echo "$SRC")/##g"

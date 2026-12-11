@@ -35,14 +35,16 @@ android {
     buildTypes {
         // BuildConfig.SELF_UPDATE: the APK on GitHub updates itself (Updater.java); the Google Play build never does
         // (Play policy: no installing apps, no code from outside Play; docs/LAUNCH.md 3).
-        getByName("release") { buildConfigField("boolean", "SELF_UPDATE", "true") }
-        getByName("debug") { buildConfigField("boolean", "SELF_UPDATE", "true") }
+        // BuildConfig.PAGE_ACCESS: the opt-in accessibility service behind 이 페이지 추가 (PageAddressService); the Play build has none
+        getByName("release") { buildConfigField("boolean", "SELF_UPDATE", "true"); buildConfigField("boolean", "PAGE_ACCESS", "true") }
+        getByName("debug") { buildConfigField("boolean", "SELF_UPDATE", "true"); buildConfigField("boolean", "PAGE_ACCESS", "true") }
         // `gradle bundlePlay` -> app/build/outputs/bundle/play/app-play.aab; src/play/AndroidManifest.xml drops the
         // install permissions. Signed with the upload key by CI (android.yml), never by Gradle.
         create("play") {
             initWith(getByName("release"))
             matchingFallbacks += listOf("release")
             buildConfigField("boolean", "SELF_UPDATE", "false")
+            buildConfigField("boolean", "PAGE_ACCESS", "false")
         }
     }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }
