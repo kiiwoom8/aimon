@@ -670,6 +670,25 @@ int main(void)
                   wcscmp(out, L"note,edit:e,page,screen,record,feed,file,clip,find,alarm,dismiss") == 0, "key: Backspace takes the letter away");
             CHECK(!bubble_layout_setkey(L"", BUBBLE_QUIT, L'q', out, 256) && !bubble_layout_setkey(L"", BUBBLE_NOTE, L'n', out, 8),
                   "key: never 아이몬 종료, room checked");
+            {   // the server without bubbleKey (aimon_net.c bubble_key_by_put): the layout text and the pet document's JSON
+                char cur[300], pet[600];
+                CHECK(secretary_bubble_key_text("note:m,-feed,edit,web:w,-quick", "edit", 'w', cur, sizeof(cur)) &&
+                      strcmp(cur, "note:m,-feed,edit:w,page,screen,record,file,clip,find,alarm,dismiss,-quick") == 0,
+                      "key put: the layout text as bubbleKey writes it (the letter moves, 아이몬 메뉴 loses it)");
+                CHECK(secretary_bubble_key_text("", "web", 'q', cur, sizeof(cur)) && strstr(cur, "web:q") &&
+                      !secretary_bubble_key_text("", "quit", 'q', cur, sizeof(cur)) && !secretary_bubble_key_text("", "nope", 'q', cur, sizeof(cur)),
+                      "key put: 아이몬 메뉴 yes, 아이몬 종료 and an unknown id no");
+                CHECK(secretary_pet_with_bubble("{\"roam\":1,\"bubble\":\"old\",\"by\":\"web\"},\"at\":5}", "note:m", pet, sizeof(pet)) &&
+                      strcmp(pet, "{\"roam\":1,\"bubble\":\"note:m\",\"by\":\"web\"}") == 0,
+                      "key put: the bubble member is replaced, the others stay, what follows the object is left out");
+                CHECK(secretary_pet_with_bubble("{\"roam\":1,\"x\":{\"bubble\":\"in\",\"a\":[1,\"}\"]},\"s\":\"a\\\"b\"}", "edit:e", pet, sizeof(pet)) &&
+                      strcmp(pet, "{\"bubble\":\"edit:e\",\"roam\":1,\"x\":{\"bubble\":\"in\",\"a\":[1,\"}\"]},\"s\":\"a\\\"b\"}") == 0,
+                      "key put: a member without bubble gets one first; nested bubbles, braces in strings and escapes are not touched");
+                CHECK(secretary_pet_with_bubble(" {} ", "a:b", pet, sizeof(pet)) && strcmp(pet, "{\"bubble\":\"a:b\"}") == 0 &&
+                      !secretary_pet_with_bubble("[1]", "a", pet, sizeof(pet)) && !secretary_pet_with_bubble("{\"a\":1}", "A\"", pet, sizeof(pet)) &&
+                      !secretary_pet_with_bubble("{\"a\":1}", "note:m", pet, 8),
+                      "key put: an empty object, not an object, a bad text and no room are refused");
+            }
             g_moves_sent = 0;
             g_cfg.secretary_bubble[0] = 0;
             bubble_confirmed[0] = 0;
@@ -711,7 +730,7 @@ int main(void)
             undo_until = animation_now() + 8000;   // 실행 취소 shows: the note gives way and the button stays where it is
             make_canvas(&speech, px(BUBBLE_W), px(bubble_height()));
             key_note_make(BUBBLE_EDIT, L'n', -1);
-            CHECK(undo_until && !(key_note[0] && key_item < 0 && !undo_until), "key note: never over 실행 취소");
+            CHECK(undo_until && !key_note[0], "key note: with 실행 취소 up the line goes to a balloon and leaves no footer note behind (not again after it ends)");
             shot(folder, L"dark-keynote-undo");
             undo_until = 0;
             key_note[0] = 0;

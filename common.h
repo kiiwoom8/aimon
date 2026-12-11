@@ -613,6 +613,8 @@ void secretary_config_changed(void);
 // asks aimon_packs.c to fetch a form's pack on demand and, once it is cached, swaps the pet in place.
 void secretary_set_active_form(const char *form, const char *line, int stage, const char *pet);
 void secretary_bubble_moved(int seq, BOOL ok, const WCHAR *layout);   // the server's answer to a bubble button's move (aimon_bubble_move)
+BOOL secretary_bubble_key_text(const char *cur, const char *id, char letter, char *out, int cch);   // worker thread: the layout `cur` with a button's letter (aimon_net.c's `put` fallback)
+BOOL secretary_pet_with_bubble(const char *obj, const char *text, char *out, int cch);   // worker thread: the pet document's JSON with its `bubble` set
 void secretary_apply_pack(const char *form, const void *pack, size_t pack_len, const char *clips, size_t clips_len);
 const char *secretary_active_form(void);       // the form the pet shows now ("nyamo" before any answer)
 const char *secretary_requested_form(void);    // the form wanted from the account (the swap target once ready)

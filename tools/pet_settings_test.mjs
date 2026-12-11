@@ -309,6 +309,26 @@ eq(env.API_.bubbleKey(me, 'clip', 'c').bubble, 'page,edit,screen,record,feed,fil
 eq(env.API_.bubbleKey(me, 'clip', '').bubble, '', 'no letter left: the default is written');
 for (const [a, b] of [['quit', 'q'], ['quick', 'q'], ['', 'q'], ['nope', 'q'], ['note', 'M'], ['note', 'mm'], ['note', '1'], ['note', '-']])
   ok((() => { try { env.API_.bubbleKey(me, a, b); return false; } catch (e) { return /invalid_argument/.test(e.message); } })(), 'accepted a key ' + b + ' for ' + a);
+// a server from before bubbleKey answers not_found, and the PC then saves the letter through the document `pet`: get, the
+// layout with the letter (secretary.c secretary_bubble_key_text), put with baseSeq (aimon_net.c bubble_key_by_put). Same
+// layout as bubbleKey, the other members stay, and a document another device wrote meanwhile is refused (stored: false).
+{
+  web('setPet', { bubble: 'note:m,-feed,edit,web:w,-quick', roam: 1, accent: 4 });
+  const expect = env.API_.bubbleKey(me, 'edit', 'w').bubble;                      // what bubbleKey writes
+  web('setPet', { bubble: 'note:m,-feed,edit,web:w,-quick', roam: 1, accent: 4 });   // the same start again
+  const was = env.API_.get(me, 'pet'), obj = JSON.parse(JSON.stringify(was.value));
+  obj.bubble = expect;                                                            // the PC sends the whole document back, `bubble` replaced
+  const put = env.API_.put(me, 'pet', obj, was.seq);
+  ok(put.stored === true, 'the put with the right baseSeq is stored');
+  eq(web('status').petSettings.bubble, expect, 'the put fallback gives the layout bubbleKey gives');
+  eq(web('status').petSettings.roam, 1, 'the other pet settings stayed');
+  eq(web('status').petSettings.accent, 4, 'the other pet settings stayed (accent)');
+  eq(put.value.bubble, expect, 'the put answers the layout');
+  const stale = env.API_.put(me, 'pet', Object.assign({}, obj, { bubble: 'edit' }), was.seq);   // another device wrote since: refused
+  ok(stale.stored === false && stale.value.bubble === expect, 'a stale baseSeq is refused with the current document');
+  ok(/^not_found: /.test(env.errText_(new Error('not_found: no function bubbleKey'))), 'the answer of a server without bubbleKey starts with not_found: (the PC falls back on that)');
+  web('setPet', { bubble: '' });
+}
 // 소환 해제 (2026-12-08) is a button of the layout: placed, hidden and lettered as the others
 eq(web('setPet', { bubble: 'dismiss:d,note,-quick' }).petSettings.bubble, 'dismiss:d,note,-quick', '소환 해제 in the layout');
 eq(web('setPet', { bubble: 'note,-dismiss' }).petSettings.bubble, 'note,-dismiss', '소환 해제 hidden');

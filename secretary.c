@@ -5475,6 +5475,85 @@ static BOOL bubble_op_apply(const WCHAR *text, int kind, int ref, BOOL after, BO
     return keyop ? bubble_layout_setkey(text, kind, letter, out, cch) : bubble_layout_move(text, kind, ref, after, out, cch);
 }
 
+// For aimon_net.c's worker, on its own thread (these read tables only): the account's layout text `cur` (UTF-8) with button `id`
+// ("web" = 아이몬 메뉴) given `letter` (0 takes it away), as bubbleKey writes it. FALSE: no such button.
+BOOL secretary_bubble_key_text(const char *cur, const char *id, char letter, char *out, int cch)
+{
+    WCHAR wcur[256], wid[16], wout[256];
+    int kind = -1, i;
+    if (MultiByteToWideChar(CP_UTF8, 0, cur ? cur : "", -1, wcur, 256) <= 0 ||
+        MultiByteToWideChar(CP_UTF8, 0, id ? id : "", -1, wid, 16) <= 0) return FALSE;
+    if (!wcscmp(wid, L"web")) kind = BUBBLE_WEB;
+    else
+        for (i = 0; i < BUBBLE_ITEMS; ++i)
+            if (!wcscmp(bubble_items[i].id, wid)) kind = bubble_items[i].kind;
+    if (kind < 0 || kind == BUBBLE_QUIT || !bubble_layout_setkey(wcur, kind, letter ? (WCHAR)letter : 0, wout, 256)) return FALSE;
+    return WideCharToMultiByte(CP_UTF8, 0, wout, -1, out, cch, NULL, NULL) > 0;
+}
+
+// The end of the JSON value at p (a string, an object or array, or a bare word), or NULL.
+static const char *json_skip_value(const char *p)
+{
+    int depth = 0;
+    if (!p) return NULL;
+    for (;;) {
+        if (*p == '"') {
+            for (++p; *p && *p != '"'; ++p)
+                if (*p == '\\' && p[1]) ++p;
+            if (!*p) return NULL;
+            if (!depth) return p + 1;
+            ++p;
+        } else if (!*p) return NULL;
+        else if (*p == '{' || *p == '[') { ++depth; ++p; }
+        else if (*p == '}' || *p == ']') {
+            if (!depth) return p;
+            ++p;
+            if (!--depth) return p;
+        } else if (!depth && (*p == ',' || *p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')) return p;
+        else ++p;
+    }
+}
+
+// The pet document's JSON object `obj` with its top-level member `bubble` set to `text` (a layout: a-z : , - only): the other
+// members stay as they are. Used where a PC saves a letter through `put` of the `pet` document because the server has no
+// `bubbleKey` yet; whatever follows the object's closing brace is left out. FALSE: obj is not an object, text has another character or `out` is too small.
+BOOL secretary_pet_with_bubble(const char *obj, const char *text, char *out, int cch)
+{
+    const char *p, *end, *v0 = NULL, *v1 = NULL, *first;
+    int n;
+    if (!obj || !text) return FALSE;
+    for (n = 0; text[n]; ++n)
+        if (!((text[n] >= 'a' && text[n] <= 'z') || text[n] == ':' || text[n] == ',' || text[n] == '-')) return FALSE;
+    while (*obj == ' ' || *obj == '\n' || *obj == '\r' || *obj == '\t') ++obj;
+    if (*obj != '{') return FALSE;
+    p = first = obj + 1;
+    for (;;) {
+        const char *k0, *k1;
+        while (*p == ' ' || *p == ',' || *p == '\n' || *p == '\r' || *p == '\t') ++p;
+        if (*p == '}') break;
+        if (*p != '"') return FALSE;
+        k0 = p + 1;
+        k1 = json_skip_value(p);
+        if (!k1) return FALSE;
+        p = k1;
+        while (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t') ++p;
+        if (*p != ':') return FALSE;
+        for (++p; *p == ' ' || *p == '\n' || *p == '\r' || *p == '\t'; ++p) {}
+        if (!(k1 = json_skip_value(p))) return FALSE;
+        if (!v0 && !strncmp(k0, "bubble\"", 7)) { v0 = p; v1 = k1; }
+        p = k1;
+    }
+    end = p;
+    if (v0) n = snprintf(out, (size_t)cch, "%.*s\"%s\"%.*s", (int)(v0 - obj), obj, text, (int)(end + 1 - v1), v1);
+    else {
+        BOOL empty = TRUE;
+        for (p = first; p < end; ++p)
+            if (*p != ' ' && *p != '\n' && *p != '\r' && *p != '\t') empty = FALSE;
+        n = snprintf(out, (size_t)cch, "{\"bubble\":\"%s\"%s%.*s", text, empty ? "" : ",", (int)(end + 1 - first), first);
+    }
+    return n > 0 && n < cch;
+}
+
 // Button `kind` goes before button `ref` (after it with `after`): the bubble shows it at once; signed in, the account's
 // layout changes (aimon_bubble_move, the server's bubbleMove, on the layout as stored there) and every device follows;
 // without an account [secretary] bubble is this PC's own and is saved here.
@@ -5754,7 +5833,10 @@ static void key_note_make(int kind, WCHAR letter, int owner)
     else _snwprintf(key_note, 120, TX(T_B_KEY_IS), name, cap);
     key_note[119] = 0;
     key_note_until = animation_now() + 5000;
-    if (undo_until) tray_balloon(TX(T_SEC_TITLE), key_note);   // the footer holds 실행 취소 now: the line goes to a balloon
+    if (undo_until) {   // the footer holds 실행 취소 now: the line goes to a balloon, and the footer never shows it after 실행 취소 ends
+        tray_balloon(TX(T_SEC_TITLE), key_note);
+        key_note[0] = 0;
+    }
 }
 
 static void key_commit(WCHAR letter)

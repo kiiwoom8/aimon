@@ -635,6 +635,67 @@ void aimon_feed(void)
 // The same worker sets a button's letter (`bubbleKey`, secretary.c bubble_key_send): `key` is the letter ('' takes it away).
 typedef struct { char id[16], ref[16]; BOOL after; int seq; BOOL keyop; char key[2]; } BubbleMove;
 
+// A server from before `bubbleKey` answers "not_found": the letter is then saved the way the web editor saves a layout, through
+// the account's `pet` document with `put` and `baseSeq` (the server refuses it when another device wrote the document since,
+// and this tries again on the new one, three times). Reads the layout as stored now, gives the button its letter
+// (secretary_bubble_key_text, as bubbleKey would), writes it back with the other members as they were. The answer is the
+// layout, as bubbleKey's is. Nothing here runs once the server has `bubbleKey`.
+static BOOL bubble_key_by_put(const BubbleMove *m, const char *devkey, AimonResult *r)
+{
+    int attempt;
+    for (attempt = 0; attempt < 3; ++attempt) {
+        AimonBuf body = {0};
+        char *resp = NULL, *resp2 = NULL, *obj = NULL;
+        char cur[260] = "", next[260];
+        const char *seq, *val;
+        BOOL done = FALSE, retry = FALSE;
+        size_t cap = 9400;
+        r->why[0] = 0;
+        aimon_buf_str(&body, "{\"fn\":\"get\",\"args\":[\"pet\"],\"t\":");
+        aimon_buf_json(&body, devkey);
+        aimon_buf_str(&body, "}");
+        resp = body.failed ? NULL : aimon_post(body.p, r->why, sizeof(r->why));
+        free(body.p);
+        body.p = NULL; body.len = body.cap = 0;
+        if (!resp || !aimon_ok(resp, r->why, sizeof(r->why))) { free(resp); return FALSE; }
+        seq = strstr(resp, "\"seq\":");
+        val = strstr(resp, "\"value\":");
+        val = val ? jws(val + 8) : NULL;
+        obj = (char *)malloc(cap * 2);
+        if (!seq || !val || *val != '{' || !obj) { snprintf(r->why, sizeof(r->why), "pet document unreadable"); goto out; }
+        jget(val, "bubble", cur, sizeof(cur));
+        if (!secretary_bubble_key_text(cur, m->id, m->key[0], next, sizeof(next))) { snprintf(r->why, sizeof(r->why), "bad bubble key"); goto out; }
+        if (!strcmp(next, cur) || !secretary_pet_with_bubble(val, next, obj, (int)cap)) {
+            if (strcmp(next, cur)) snprintf(r->why, sizeof(r->why), "pet document too big");
+            else { snprintf(r->lines, sizeof(r->lines), "%s", cur); done = TRUE; }   // nothing to change
+            goto out;
+        }
+        aimon_buf_str(&body, "{\"fn\":\"put\",\"args\":[\"pet\",");
+        aimon_buf_str(&body, obj);
+        aimon_buf_str(&body, ",");
+        { char num[32]; snprintf(num, sizeof(num), "%ld", strtol(jws(seq + 6), NULL, 10)); aimon_buf_str(&body, num); }
+        aimon_buf_str(&body, "],\"t\":");
+        aimon_buf_json(&body, devkey);
+        aimon_buf_str(&body, "}");
+        resp2 = body.failed ? NULL : aimon_post(body.p, r->why, sizeof(r->why));
+        if (resp2 && aimon_ok(resp2, r->why, sizeof(r->why))) {
+            if (strstr(resp2, "\"stored\":true") && jget(resp2, "bubble", r->lines, sizeof(r->lines))) done = TRUE;
+            else if (strstr(resp2, "\"stored\":false")) retry = TRUE;   // another device wrote it first: read it again
+            else snprintf(r->why, sizeof(r->why), "unexpected answer");
+        }
+out:
+        if (body.p) wipe(body.p, body.len);
+        free(body.p);
+        free(obj);
+        free(resp2);
+        free(resp);
+        if (done) return TRUE;
+        if (!retry) return FALSE;
+    }
+    snprintf(r->why, sizeof(r->why), "pet document kept changing");
+    return FALSE;
+}
+
 static DWORD WINAPI bubble_move_worker(LPVOID param)
 {
     BubbleMove *m = (BubbleMove *)param;
@@ -658,6 +719,7 @@ static DWORD WINAPI bubble_move_worker(LPVOID param)
         aimon_buf_str(&body, "}");
         resp = body.failed ? NULL : aimon_post(body.p, r->why, sizeof(r->why));
         if (resp && aimon_ok(resp, r->why, sizeof(r->why)) && jget(resp, "bubble", r->lines, sizeof(r->lines))) r->ok = TRUE;
+        else if (m->keyop && strstr(r->why, "not_found")) r->ok = bubble_key_by_put(m, id.key, r);   // the server has no bubbleKey yet
     }
     if (body.p) wipe(body.p, body.len);
     free(body.p);
