@@ -5677,6 +5677,12 @@ are 지우's (`server/Alarms.js`); this half is `ClockActivity` / `ClockSheet`, 
 - **밀어서 끄기** (the owner's order, 2026-12-11: "Add slide to turn off alarm either"; `AlarmSlide`, setting `alarm_slide` default 1). The ringing screen's 끄기
   is a slide track (85 % or a fast fling past half; a short drag springs back; only a touch on the knob drags; a button for TalkBack). Hard 2: the slide only
   opens the sums. The notification's 끄기 is unchanged. Setting off = the tap. The setting itself lives on the server, the PC and the web page's 모듈 list.
+- **S6, the web page's stopwatch and world clock** (`server/alarms.html`, two cards under the alarm list; `ck*`). Same contract as the phone (`ClockState`): the
+  stopwatch is the account's `{on, start, acc, laps}` with `swrev`; a press shows at once, goes out as `clockSet` with `baseSwRev`, a `stored:false` answer is
+  applied again on the state it carries (4 tries, the same request id), a refused or lost press is taken back with the next read. Laps are the cumulative
+  elapsed time (the list shows each lap's own part and the total). Cities: up to 20, searched by name in the browser's own list of zones (IANA names, shown as the
+  city part; `UTC` too), the typed text comes back when the add was lost. The row of 밀어서 끄기 sits under 알람 in 기본 모듈 (default on when the account
+  has no value; a small preview of the track, or the plain button when off), for the phone and the PC page alike. `tools/modules_web_test.py` `clocks` is the check.
 
 ### 2026-12-11: alarms ring on the PC (`aimon_alarm.c`) and what the server decides (`server/Alarms.js`)
 

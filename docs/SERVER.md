@@ -838,6 +838,8 @@ alone works out when an alarm rings (repeat days, time zone, holidays, a skipped
   no network and after a restart. Up to 10 minutes late it rings, up to 60 a card says 놓친 알람; a time seen over 20 s late first waits (15 s at most) for one read of the server. A ring
   lasts 3 minutes (a timer 1), then `auto`. The card beside her (the screen's corner while she is elsewhere, a tray balloon with no pet) has 끄기 and 다시 알림 and stays until one of them, the
   ring's end, or a stop elsewhere. `alarm_wake` sets a Windows wake timer for the next ring this PC makes with nobody at it. The bubble item `alarm` opens the web page's alarms.
+- **On the web page** (`server/alarms.html`): the alarm list, and under it a stopwatch and a world clock card that read `clock` and send `clockSet` (the stopwatch with
+  `baseSwRev`; laps are cumulative elapsed time). The 모듈 list has the row 밀어서 끄기 (`alarm_slide`, a missing value shows as on). Check: `tools/modules_web_test.py`.
 - Tests: `tools/alarms_test.mjs`; `mingw32-make alarm-test`.
 
 ### 아이몬 플러스 (entitlement plumbing, payments off)

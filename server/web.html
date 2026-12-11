@@ -21,7 +21,7 @@ window.AIMON_FIRST = (function () {
 <meta name="color-scheme" content="light dark">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0&icon_names=account_circle,add,add_alarm,add_link,alarm,arrow_back,aspect_ratio,battery_charging_full,battery_saver,bedtime,block,bolt,bookmark_add,calendar_month,card_giftcard,check,check_circle,chevron_left,chevron_right,close,computer,content_copy,delete,desktop_windows,devices,directions_walk,download,drag_indicator,edit,egg,emoji_events,event,event_busy,expand_more,extension,flag,format_size,fullscreen,graphic_eq,group,healing,history,image,keyboard,language,lightbulb,link,local_fire_department,lock,logout,lunch_dining,mic,military_tech,mobile_friendly,near_me,notifications,open_in_new,palette,partly_cloudy_day,person_add,pets,phonelink_erase,phonelink_ring,policy,power_settings_new,push_pin,refresh,restart_alt,restaurant,screenshot_monitor,search,self_improvement,send,settings,shield,skip_next,smartphone,sports_esports,sticky_note_2,storefront,style,swords,text_cursor,timer,toll,tour,trending_up,tune,undo,upgrade,upload_file,videocam,volume_up,waving_hand,whatshot&display=block">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0&icon_names=account_circle,add,add_alarm,add_link,alarm,arrow_back,aspect_ratio,battery_charging_full,battery_saver,bedtime,block,bolt,bookmark_add,calendar_month,card_giftcard,check,check_circle,chevron_left,chevron_right,close,computer,content_copy,delete,desktop_windows,devices,directions_walk,download,drag_indicator,edit,egg,emoji_events,event,event_busy,expand_more,extension,flag,format_size,fullscreen,graphic_eq,group,healing,history,image,keyboard,language,lightbulb,link,local_fire_department,lock,logout,lunch_dining,mic,military_tech,mobile_friendly,near_me,notifications,open_in_new,palette,partly_cloudy_day,person_add,pets,phonelink_erase,phonelink_ring,play_arrow,policy,power_settings_new,push_pin,refresh,restart_alt,restaurant,screenshot_monitor,search,self_improvement,send,settings,shield,skip_next,smartphone,sports_esports,sticky_note_2,stop,storefront,style,swords,text_cursor,timer,toll,tour,trending_up,tune,undo,upgrade,upload_file,videocam,volume_up,waving_hand,whatshot&display=block">
 <style>
   /* 아이몬 메뉴 (2026-12-03 redesign, Kim: "modernize aimon web ui. it's too ai slop"): neutral surfaces, one teal
      accent, no gradients or glow, compact type (Pretendard), icons from Material Symbols, bottom tab bar on phones. */
@@ -220,6 +220,12 @@ window.AIMON_FIRST = (function () {
   .opts { display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px 14px; align-items:center; margin:4px 0 4px 52px; font-size:14px; }
   .opts select, .opts .keybtn { width:auto; justify-self:start; max-width:100%; min-width:0; }
   .opts input[type="text"] { width:150px; }
+  .sl-prev { display:block; min-width:0; }
+  .sl-track { position:relative; display:flex; align-items:center; justify-content:center; width:min(100%, 260px); height:40px; border-radius:20px; background:var(--surface-2); border:1px solid var(--line); color:var(--ink-2); font-size:13px; font-weight:650; overflow:hidden; }
+  .sl-knob { position:absolute; left:3px; top:3px; width:32px; height:32px; border-radius:50%; background:var(--acc); animation:slPrev 3.2s ease-in-out infinite; }
+  .sl-btn { display:inline-flex; align-items:center; justify-content:center; height:36px; padding:0 22px; border-radius:18px; background:var(--acc); color:var(--acc-ink); font-size:13px; font-weight:650; }
+  @keyframes slPrev { 0%, 15% { left:3px; } 70%, 100% { left:calc(100% - 35px); } }
+  @media (prefers-reduced-motion:reduce) { .sl-knob { animation:none; } }
   .keybtn { height:34px; padding:0 12px; border-radius:9px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink); font-weight:600; cursor:pointer; }
   .keybtn.wait { border-color:var(--acc); color:var(--acc); }
   @media (max-width:520px) { .opts { margin-left:0; } }
@@ -595,6 +601,26 @@ window.AIMON_FIRST = (function () {
           <div class="al-hint faint" id="alarmHint" role="status"></div>
           <div class="al-quick" id="alarmQuick" role="group" aria-label="빠른 타이머"></div>
           <ul class="al-list" id="alarmList" aria-label="알람 목록"></ul>
+        </section>
+        <section class="card" id="swCard" data-mod-page="alarm" hidden aria-labelledby="swTitle">
+          <div class="card-head"><h2 id="swTitle">스톱워치</h2><span class="grow"></span><span class="chip" id="swCount" hidden></span></div>
+          <div class="ck-time" id="swTime" role="timer" aria-live="off">0:00.00</div>
+          <div class="ck-acts" id="swActs">
+            <button type="button" class="btn p" id="swGo" data-ck-sw="start"><span class="ms" aria-hidden="true">play_arrow</span><span>시작</span></button>
+            <button type="button" class="btn" id="swLap" data-ck-sw="lap" disabled><span class="ms" aria-hidden="true">flag</span><span>랩</span></button>
+            <button type="button" class="btn" id="swReset" data-ck-sw="reset" disabled><span class="ms" aria-hidden="true">restart_alt</span><span>초기화</span></button>
+          </div>
+          <div class="al-hint faint" id="swHint" role="status"></div>
+          <ol class="ck-laps" id="swLaps" aria-label="랩 목록"></ol>
+        </section>
+        <section class="card" id="wcCard" data-mod-page="alarm" hidden aria-labelledby="wcTitle">
+          <div class="card-head"><h2 id="wcTitle">세계 시계</h2><span class="grow"></span><span class="chip" id="wcCount" hidden></span></div>
+          <div class="mute" style="margin:-6px 2px 10px">스톱워치와 도시는 이 계정의 모든 기기에 같이 보여요.</div>
+          <form class="row al-add" id="wcForm" autocomplete="off">
+            <input id="wcText" type="text" maxlength="40" placeholder="도시 찾기 (예: Tokyo, 서울)" aria-label="도시 찾기" aria-describedby="wcHint" enterkeyhint="done">
+          </form>
+          <div class="al-hint faint" id="wcHint" role="status"></div>
+          <ul class="ck-cities" id="wcList" aria-label="도시 목록"></ul>
         </section>
       </div>
       <div class="stack" id="modHome">
@@ -2075,7 +2101,7 @@ var MODS = [
 var MODES = { ask: '매번 묻기', screen: '화면 (포인터가 있는 모니터)', window: '앞에 있는 창', aimon: '아이몬만 (초록 배경)' };
 var PHONE_MODES = { ask: '매번 묻기', screen: '화면 전체', aimon: '아이몬만 (초록 배경)' };   // the phone has no windows
 var mods = null, keyWait = false;
-var modLabels = {note:'메모 사용', shortcuts:'바로가기 사용', alarm:'알람 사용', alarm_wake:'잠자는 PC 깨우기', vim:'Vim 사용', lock:'키보드 잠금 사용', record:'화면 녹화 사용', record_audio:'기기 소리 녹음', record_cursor:'포인터 녹화',
+var modLabels = {note:'메모 사용', shortcuts:'바로가기 사용', alarm:'알람 사용', alarm_wake:'잠자는 PC 깨우기', alarm_slide:'밀어서 끄기', vim:'Vim 사용', lock:'키보드 잠금 사용', record:'화면 녹화 사용', record_audio:'기기 소리 녹음', record_cursor:'포인터 녹화',
   calendar:'일정 알림 사용', weather:'날씨 기분 사용', weather_line:'말풍선에 날씨 표시',
   clip:'클립보드 보내기 사용', clip_link:'링크는 바로 열기', notif:'알림 보기 사용', find:'폰 찾기 사용', battery:'폰 배터리 사용', snap:'화면 보내기 사용', shortcut_tips:'바로가기 추천 사용'};
 var appSt = null, notifWant = false, notifKey = '';   // the app's last state (the phone page); the 알림 보기 switch waits for the phone's access
@@ -2097,8 +2123,12 @@ function renderModules(m) {
       (PHONE && d.phone ? d.phone : d.desc) + '</div></div>' +
       (d.open && m[d.k] ? '<button type="button" class="btn sm mod-open" data-mod-open="' + d.k + '" aria-label="' + esc(t('{name} 열기', { name: t(d.name) })) + '"><span>열기</span>' + icon('chevron_right') + '</button>' : '') +
       onoff(d.k, m[d.k]) + '</div>';
-    if (d.k === 'alarm' && m.alarm && !PHONE) {
-      h += '<div class="opts"><span class="mute">잠자는 PC 깨우기</span><span>' + onoff('alarm_wake', m.alarm_wake) + '</span></div>';
+    if (d.k === 'alarm' && m.alarm) {
+      var slide = m.alarm_slide === undefined || m.alarm_slide === null ? 1 : Number(m.alarm_slide) ? 1 : 0;   // a missing value is the default, on
+      h += '<div class="opts">' + (PHONE ? '' : '<span class="mute">잠자는 PC 깨우기</span><span>' + onoff('alarm_wake', m.alarm_wake) + '</span>') +
+        '<span class="mute">밀어서 끄기</span><span>' + onoff('alarm_slide', slide) + '</span>' +
+        '<span class="mute"></span><span class="sl-prev" aria-hidden="true">' + (slide ? '<span class="sl-track"><i class="sl-knob"></i><span>밀어서 끄기</span></span>' : '<span class="sl-btn">끄기</span>') + '</span>' +
+        '<span class="mute"></span><span class="faint">' + (slide ? t('울릴 때 끄기 버튼 대신 밀어서 꺼요. 실수로 닿아도 꺼지지 않아요.') : t('울릴 때 끄기 버튼을 눌러서 꺼요.')) + '</span></div>';
     }
     if (d.k === 'record' && m.record) {
       h += '<div class="opts">' + (PHONE ? '' : '<span class="mute">단축키</span><button class="keybtn" data-key="record_hotkey">' + esc(keyText(m.record_hotkey)) + '</button>') +

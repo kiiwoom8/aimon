@@ -24,6 +24,24 @@
   .al-days button[aria-pressed="true"] { background:var(--acc); color:var(--acc-ink); }
   .al-opt { display:flex; align-items:center; gap:10px; font-size:14px; }
   .al-opt > span:first-child { flex:1; min-width:0; }
+  /* 스톱워치 and 세계 시계 (the cards below the alarm list) */
+  .ck-time { font-size:clamp(34px, 11vw, 52px); line-height:1.1; font-weight:700; letter-spacing:-.02em; font-variant-numeric:tabular-nums; margin:2px 2px 12px; overflow-wrap:anywhere; }
+  .ck-acts { display:flex; flex-wrap:wrap; gap:8px; }
+  .ck-acts .btn { gap:6px; }
+  .ck-laps { list-style:none; margin:0; padding:0; }
+  .ck-laps:empty { display:none; }
+  .ck-laps > li { display:grid; grid-template-columns:minmax(0, 1fr) auto auto; gap:4px 14px; align-items:baseline; padding:9px 2px; border-top:1px solid var(--line); font-variant-numeric:tabular-nums; }
+  .ck-laps > li:first-child { border-top:0; }
+  .ck-laps .lap-split { color:var(--ink-2); font-size:13px; }
+  .ck-laps .lap-total { font-weight:650; min-width:5.5em; text-align:right; }
+  .ck-cities { list-style:none; margin:6px 0 0; padding:0; }
+  .ck-cities > li { display:flex; align-items:center; gap:10px; min-width:0; padding:10px 0; border-top:1px solid var(--line); }
+  .ck-cities > li:first-child { border-top:0; }
+  .ck-body { flex:1; min-width:0; }
+  .ck-name { display:block; font-weight:650; overflow-wrap:anywhere; }
+  .ck-sub { display:block; color:var(--ink-2); font-size:13px; overflow-wrap:anywhere; }
+  .ck-clock { font-size:24px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .ck-pick { display:block; width:100%; min-width:0; border:0; background:none; padding:0; font:inherit; color:inherit; text-align:left; cursor:pointer; border-radius:8px; }
 </style>
 <script>
 /* 알람 (docs/SERVER.md "알람"). The server reads the words, works out the repeats, the holidays and the skips, and answers
@@ -137,6 +155,7 @@ function alSet(id, patch, text) {
 function alShow(on) {
   if (al.shown && !on) { al.editing = ''; al.form = null; }
   al.shown = on;
+  if (typeof ckShow === 'function') ckShow(on);
   if (!on) return;
   alDraw(true); alLoad();
   if (!PHONE) $('alarmText').focus({ preventScroll: true });
@@ -144,6 +163,7 @@ function alShow(on) {
 function alClear() {
   if (al.del) { clearTimeout(al.del.timer); al.del = null; }
   al.v = null; al.reqs = {}; al.lost = {}; al.gone = {}; al.editing = ''; al.form = null; al.shown = false; al.loading = al.adding = false;
+  if (typeof ckClear === 'function') ckClear();
   $('alarmText').value = ''; alHint('');
   $('alarmList').innerHTML = ''; $('alarmList')._rendered = null;
 }
@@ -394,4 +414,274 @@ setInterval(function () {
 }, 1000);
 document.addEventListener('visibilitychange', function () { if (document.hidden) alDelNow(); else if (al.shown) alLoad(); });
 window.addEventListener('pagehide', alDelNow);
+
+/* 스톱워치 and 세계 시계 (docs/SERVER.md "알람", the server's clock / clockSet): one stopwatch and one list of cities for the whole
+   account, the same on the phone, the PC and this page. The stopwatch is a state {on, start (server ms), acc, laps}: the time shown is
+   acc + (running ? now - start : 0), so no device counts anything and a press on another device shows here at the next read.
+   A press shows at once and goes to the server in the background (clockSet with swrev as baseSwRev: when another device pressed first,
+   the server answers stored:false with its state and the press is made again on that); a lap is the elapsed time at the press (cumulative).
+   A press the server refuses is taken back (the next read shows the server's state). */
+var ck = { v: null, skew: 0, shown: false, loading: false, readAt: 0, q: [], pumping: false, gen: 0, query: '', zones: null, minute: 0, hintTimer: 0 };
+var CK_LAPS = 99, CK_CITIES = 20, CK_READ = 20000, CK_TRIES = 4, CK_RESULTS = 8;
+var CK_COMMON = ['Asia/Seoul', 'Asia/Tokyo', 'Asia/Shanghai', 'Asia/Hong_Kong', 'Asia/Singapore', 'Asia/Bangkok', 'Asia/Kolkata', 'Asia/Dubai', 'Europe/London', 'Europe/Paris',
+  'Europe/Berlin', 'Europe/Madrid', 'Europe/Rome', 'Europe/Moscow', 'Europe/Istanbul', 'Africa/Cairo', 'Africa/Johannesburg', 'America/New_York', 'America/Chicago',
+  'America/Denver', 'America/Los_Angeles', 'America/Sao_Paulo', 'America/Mexico_City', 'America/Toronto', 'Australia/Sydney', 'Pacific/Auckland', 'Pacific/Honolulu', 'UTC'];
+
+function ckNow() { return Date.now() + ck.skew; }
+function ckSw(o) { o = o || {}; return { on: o.on ? 1 : 0, start: Number(o.start) || 0, acc: Number(o.acc) || 0, laps: (o.laps || []).map(Number) }; }
+function ckElapsed(s, now) { return s.acc + (s.on ? Math.max(0, now - s.start) : 0); }
+/* what one press does to a stopwatch, as the server will have it (null: it changes nothing) */
+function ckStep(s, a) {
+  var r = ckSw(s);
+  if (a.kind === 'start') { if (s.on) return null; r.on = 1; r.start = a.w; return r; }
+  if (a.kind === 'stop') { if (!s.on) return null; r.acc = s.acc + Math.max(0, a.w - s.start); r.on = 0; r.start = 0; return r; }
+  if (a.kind === 'lap') { if (!s.on || s.laps.length >= CK_LAPS) return null; r.laps.push(ckElapsed(s, a.w)); return r; }
+  if (a.kind === 'reset') { if (!s.on && !s.acc && !s.laps.length) return null; return ckSw(); }
+  return null;
+}
+/* the server's answer with the presses still on their way put on it */
+function ckShown() {
+  if (!ck.v) return null;
+  var v = { cities: ck.v.cities.slice(), sw: ckSw(ck.v.sw), swrev: ck.v.swrev };
+  ck.q.forEach(function (a) {
+    if (a.kind === 'cities') v.cities = a.cities.slice();
+    else { var n = ckStep(v.sw, a); if (n) v.sw = n; }
+  });
+  return v;
+}
+function ckView(v) {
+  if (!v || !v.sw) return;
+  if (ck.v && v.seq < ck.v.seq) return;   // a slow answer from before a change
+  ck.v = { seq: Number(v.seq) || 0, cities: (v.cities || []).slice(), sw: ckSw(v.sw), swrev: Number(v.swrev) || 0 };
+  if (v.now) ck.skew = v.now - Date.now();
+  ck.readAt = Date.now();
+  ckDraw();
+}
+function ckLoad() {
+  if (ck.loading || !token) return;
+  ck.loading = true;
+  var gen = ck.gen, fail = function () { if (gen !== ck.gen) return; ck.loading = false; ck.readAt = Date.now(); ckDraw(); };
+  call('clock', [], function (v) { if (gen !== ck.gen) return; ck.loading = false; ckView(v); }, fail, fail);
+}
+function ckHint(id, text) {
+  $(id).textContent = text || '';
+  clearTimeout(ck.hintTimer);
+  if (text) ck.hintTimer = setTimeout(function () { $(id).textContent = ''; }, 7000);
+}
+
+/* ---- the presses */
+function ckPress(kind, extra) {
+  if (!ck.v) return false;
+  var a = { kind: kind, req: requestId(), w: ckNow() };
+  if (extra) Object.keys(extra).forEach(function (k) { a[k] = extra[k]; });
+  ck.q.push(a);
+  ckDraw();
+  ckPump();
+  return true;
+}
+function ckPump() {
+  if (ck.pumping) return;
+  ck.pumping = true;
+  var gen = ck.gen;
+  (function next() {
+    if (gen !== ck.gen) return;
+    var a = ck.q[0], tries = 0;
+    if (!a) { ck.pumping = false; return; }
+    var done = function (bad) {
+      if (gen !== ck.gen) return;
+      ck.q.shift();
+      if (bad) {
+        ck.readAt = 0;   // the next second reads the server's state again: the press that did not reach it is gone from the page
+        if (a.restore && !$('wcText').value) { $('wcText').value = a.restore; ck.query = a.restore; }
+        ckHint(a.kind === 'cities' ? 'wcHint' : 'swHint', bad === true ? '' : bad);
+      }
+      ckDraw();
+      next();
+    };
+    (function send() {
+      var base = ck.v, arg = { req: a.req }, n;
+      if (a.kind === 'cities') arg.cities = a.cities;
+      else {
+        if (!(n = ckStep(base.sw, a))) return done();   // nothing to change on the server's state (it is started already)
+        arg.sw = { on: n.on, start: n.start, acc: n.acc, laps: n.laps };
+        arg.baseSwRev = base.swrev;
+      }
+      call('clockSet', [arg], function (v) {
+        if (gen !== ck.gen) return;
+        ckView(v);
+        if (v.stored !== false) return done();
+        if (++tries >= CK_TRIES) return done(t('다른 기기가 스톱워치를 계속 바꿔서 저장하지 못했어요. 다시 눌러 주세요'));   // never dropped without saying
+        send();
+      }, function () { done(true); }, function () { done(true); });
+    })();
+  })();
+}
+
+/* ---- the stopwatch */
+function ckClock(ms) {
+  var c = Math.floor(Math.max(0, ms) / 10), s = Math.floor(c / 100), m = Math.floor(s / 60), h = Math.floor(m / 60);
+  return (h ? h + ':' + al2(m % 60) : m) + ':' + al2(s % 60) + '.' + al2(c % 100);
+}
+function ckPaintTime() {
+  var v = ckShown(), text = ckClock(v ? ckElapsed(v.sw, ckNow()) : 0);
+  if ($('swTime').textContent !== text) $('swTime').textContent = text;
+}
+function ckDrawSw() {
+  var v = ckShown(), s = v ? v.sw : ckSw(), full = s.laps.length >= CK_LAPS, go = $('swGo');
+  ckPaintTime();
+  go.disabled = !v;
+  go.dataset.ckSw = s.on ? 'stop' : 'start';
+  go.firstChild.textContent = s.on ? 'stop' : 'play_arrow';
+  go.lastChild.textContent = s.on ? t('중지') : t('시작');
+  $('swLap').disabled = !v || !s.on || full;
+  $('swReset').disabled = !v || (!s.on && !s.acc && !s.laps.length);
+  if (v && s.on && full) ckHint('swHint', t('랩은 {n}개까지 담아요. 중지하거나 초기화해 주세요', { n: CK_LAPS }));
+  var chip = $('swCount');
+  chip.hidden = !s.laps.length;
+  chip.textContent = s.laps.length ? t('랩 {n}개', { n: s.laps.length }) : '';
+  var h = '';
+  for (var i = s.laps.length - 1; i >= 0; i--) {
+    h += '<li><span>' + esc(t('랩 {n}', { n: i + 1 })) + '</span><span class="lap-split">+' + ckClock(s.laps[i] - (i ? s.laps[i - 1] : 0)) + '</span><span class="lap-total">' + ckClock(s.laps[i]) + '</span></li>';
+  }
+  stableHtml('swLaps', h);
+}
+
+/* ---- the world clock */
+function ckZones() {
+  if (ck.zones) return ck.zones;
+  var all = [];
+  try { if (Intl.supportedValuesOf) all = Intl.supportedValuesOf('timeZone'); } catch (e) {}
+  all = all.filter(function (z) { return /^(Africa|America|Antarctica|Asia|Atlantic|Australia|Europe|Indian|Pacific)\/[^\/]+$/.test(z); });
+  if (all.indexOf('UTC') < 0) all.push('UTC');
+  return (ck.zones = all.length > 20 ? all : CK_COMMON);
+}
+function ckCity(zone) { return zone.slice(zone.lastIndexOf('/') + 1).replace(/_/g, ' '); }
+var ckFmts = {};
+function ckFmt(zone) {
+  return ckFmts[zone] || (ckFmts[zone] = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }));
+}
+/* the zone's calendar and clock at a moment: {day: y*10000 + m*100 + d, off: minutes from UTC} */
+function ckAt(zone, now) {
+  var p = {};
+  try { ckFmt(zone).formatToParts(new Date(now)).forEach(function (x) { p[x.type] = Number(x.value); }); } catch (e) { return ckAt('UTC', now); }   // a zone this browser does not know
+  var local = Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute, p.second);
+  return { day: p.year * 10000 + p.month * 100 + p.day, off: Math.round((local - Math.floor(now / 1000) * 1000) / 60000) };
+}
+function ckUtc(off) { var a = Math.abs(off); return 'UTC' + (off < 0 ? '-' : '+') + Math.floor(a / 60) + (a % 60 ? ':' + al2(a % 60) : ''); }
+function ckHours(min) { var a = Math.abs(min); return (min < 0 ? '-' : '+') + Math.floor(a / 60) + (a % 60 ? ':' + al2(a % 60) : ''); }
+function ckZoneName(zone, now) {
+  try {
+    var p = new Intl.DateTimeFormat(LOC[LANG], { timeZone: zone, timeZoneName: 'long' }).formatToParts(new Date(now)).filter(function (x) { return x.type === 'timeZoneName'; })[0];
+    return p ? p.value : zone;
+  } catch (e) { return zone; }
+}
+function ckTime(zone, now) {
+  try { return new Intl.DateTimeFormat(LOC[LANG], { timeZone: zone, hour: 'numeric', minute: '2-digit' }).format(new Date(now)); } catch (e) { return '--:--'; }
+}
+function ckSearch(q, have, max) {
+  q = q.toLowerCase().replace(/_/g, ' ').trim();
+  var first = [], rest = [];
+  if (!q) return first;
+  ckZones().forEach(function (z) {
+    if (have.indexOf(z) >= 0) return;
+    var name = ckCity(z).toLowerCase();
+    if (name.indexOf(q) === 0) first.push(z);
+    else if (z.toLowerCase().replace(/_/g, ' ').indexOf(q) >= 0) rest.push(z);
+  });
+  return first.concat(rest).slice(0, max);
+}
+function ckRow(zone, title, removable, now, here) {
+  var at = ckAt(zone, now), dn = at.day === here.day ? 0 : at.day > here.day ? 1 : -1, diff = at.off - here.off;
+  var sub = (dn === 0 ? t('오늘') : dn > 0 ? t('내일') : t('어제')) + ' · ' + ckUtc(at.off) + (diff ? ' · ' + t('여기보다 {h}시간', { h: ckHours(diff) }) : '');
+  return '<li><div class="ck-body"><span class="ck-name">' + esc(title) + '</span><span class="ck-sub">' + esc(sub) + '</span></div><span class="ck-clock">' + esc(ckTime(zone, now)) + '</span>' +
+    (removable ? '<button type="button" class="btn sm ghost icon" data-ck-del="' + esc(zone) + '" aria-label="' + esc(t('삭제') + ' ' + title) + '" title="' + esc(t('삭제')) + '">' + icon('delete') + '</button>' : '') + '</li>';
+}
+function ckDrawCities() {
+  var v = ckShown(), h = '', now = Date.now(), chip = $('wcCount');
+  if (!v) { stableHtml('wcList', '<li class="faint">' + esc(ck.loading || !ck.readAt ? t('불러오는 중…') : t('불러오지 못했어요')) + '</li>'); chip.hidden = true; return; }
+  chip.hidden = !v.cities.length;
+  chip.textContent = v.cities.length ? t('도시 {n}개', { n: v.cities.length }) : '';
+  if (ck.query) {
+    var found = ckSearch(ck.query, v.cities, CK_RESULTS);
+    found.forEach(function (z) {
+      var at = ckAt(z, now);
+      h += '<li><button type="button" class="ck-pick" data-ck-add="' + esc(z) + '"><span class="ck-name">' + esc(ckCity(z)) + '</span><span class="ck-sub">' + esc(ckZoneName(z, now) + ' · ' + ckUtc(at.off)) + '</span></button></li>';
+    });
+    if (!found.length) h = '<li class="faint">' + esc(t('찾는 도시가 없어요. 영어 이름으로 찾아 보세요')) + '</li>';
+  } else {
+    var mine = 'UTC';
+    try { mine = Intl.DateTimeFormat().resolvedOptions().timeZone || AL_TZ; } catch (e) {}
+    var here = ckAt(mine, now);
+    h += ckRow(mine, t('이 기기'), false, now, here);
+    v.cities.forEach(function (z) { h += ckRow(z, ckCity(z), true, now, here); });
+    if (!v.cities.length) h += '<li class="faint">' + esc(t('위에서 도시를 찾아 추가하면 PC와 폰에도 같이 보여요')) + '</li>';
+  }
+  stableHtml('wcList', h);
+}
+function ckAddCity(zone) {
+  var v = ckShown();
+  if (!v || v.cities.indexOf(zone) >= 0) return;
+  if (v.cities.length >= CK_CITIES) { ckHint('wcHint', t('도시는 {n}개까지 담을 수 있어요', { n: CK_CITIES })); return; }
+  var typed = $('wcText').value;
+  $('wcText').value = ''; ck.query = '';
+  ckHint('wcHint', '');
+  ckPress('cities', { cities: v.cities.concat([zone]), restore: typed.trim() });
+}
+function ckDelCity(zone) {
+  var v = ckShown();
+  if (!v) return;
+  ckPress('cities', { cities: v.cities.filter(function (z) { return z !== zone; }) });
+}
+function ckDraw() {
+  if (!ck.shown) return;
+  ckDrawSw();
+  ckDrawCities();
+}
+
+/* ---- the page */
+function ckShow(on) {
+  ck.shown = on;
+  if (!on) return;
+  ckDraw(); ckLoad();
+}
+function ckClear() {
+  ++ck.gen;
+  ck.v = null; ck.q = []; ck.pumping = false; ck.loading = false; ck.shown = false; ck.readAt = 0; ck.query = '';
+  clearTimeout(ck.hintTimer);
+  $('wcText').value = ''; $('swHint').textContent = $('wcHint').textContent = '';
+  $('swLaps')._rendered = null; $('swLaps').innerHTML = ''; $('wcList')._rendered = null; $('wcList').innerHTML = '';
+}
+$('swActs').addEventListener('click', function (e) {
+  var b = e.target.closest('button');
+  if (!b || b.disabled || !b.dataset.ckSw) return;
+  ckHint('swHint', '');
+  ckPress(b.dataset.ckSw);
+});
+$('wcList').addEventListener('click', function (e) {
+  var b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.ckAdd) ckAddCity(b.dataset.ckAdd);
+  else if (b.dataset.ckDel) ckDelCity(b.dataset.ckDel);
+});
+$('wcText').addEventListener('input', function () { ck.query = this.value.trim(); ckHint('wcHint', ''); ckDrawCities(); });
+$('wcForm').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var v = ckShown();
+  if (!v || !ck.query) return;
+  var found = ckSearch(ck.query, v.cities, 1);
+  if (found.length) ckAddCity(found[0]);   // the keyboard's send key takes the first result
+});
+/* time passes: the stopwatch ten times a second while it runs, the cities each minute, the server's copy each CK_READ */
+setInterval(function () {
+  if (!ck.shown || document.hidden || !token || selectedView !== 'community') return;
+  var v = ckShown();
+  if (v && v.sw.on) ckPaintTime();
+  var minute = Math.floor(Date.now() / 60000);
+  if (minute !== ck.minute) { ck.minute = minute; if (!ck.query) ckDrawCities(); }
+}, 100);
+setInterval(function () {
+  if (!ck.shown || document.hidden || !token || selectedView !== 'community') return;
+  if (!ck.loading && !ck.q.length && Date.now() - ck.readAt > CK_READ) ckLoad();
+}, 1000);
+document.addEventListener('visibilitychange', function () { if (!document.hidden && ck.shown) ckLoad(); });
 </script>

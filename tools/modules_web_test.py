@@ -259,6 +259,86 @@ def alarms(browser):
     ctx.close()
 
 
+CLOCK_STUB = """
+window.__ck = {seq: 10, swrev: 0, cities: ['Asia/Tokyo'], sw: {on: 0, start: 0, acc: 0, laps: []}};
+window.__ckView = function () { return {now: Date.now(), seq: __ck.seq, cities: __ck.cities.slice(), sw: JSON.parse(JSON.stringify(__ck.sw)), swrev: __ck.swrev}; };
+window.__prevCall = window.call;
+window.call = function (fn, args, done, refused, lost) {
+  if (fn !== 'clock' && fn !== 'clockSet') return __prevCall(fn, args, done, refused, lost);
+  __calls.push({fn: fn, args: JSON.parse(JSON.stringify(args))});
+  if (window.__lose) { if (lost) lost(); return; }
+  var o = args[0] || {}, out;
+  if (fn === 'clockSet') {
+    if (o.sw !== undefined && o.baseSwRev !== __ck.swrev) { out = __ckView(); out.stored = false; done(out); return; }
+    if (o.cities) __ck.cities = o.cities.slice();
+    if (o.sw) { __ck.sw = o.sw; __ck.swrev++; }
+    __ck.seq++;
+    out = __ckView(); out.stored = true; done(out); return;
+  }
+  done(__ckView());
+};
+0;
+"""
+
+
+def clocks(browser):
+    """the 스톱워치 and 세계 시계 cards (the server's clock / clockSet, faked) and the 밀어서 끄기 option"""
+    ctx, pg = open_page(browser, 360)
+    pg.evaluate(CLOCK_STUB)
+    pg.evaluate("showSection('alarm')")
+    pg.wait_for_function("document.querySelector('#wcList [data-ck-del]')")
+    check(pg.inner_text('#swTime') == '0:00.00' and pg.is_enabled('#swGo') and pg.is_disabled('#swLap') and pg.is_disabled('#swReset'), 'a stopped stopwatch')
+    rows = pg.inner_text('#wcList')
+    check('Tokyo' in rows and 'UTC+9' in rows, 'the cities: %s' % rows)
+    check(pg.evaluate("document.documentElement.scrollWidth <= 360"), 'no sideways scroll at 360 px')
+    pg.click('#swGo')
+    c = calls(pg, 'clockSet')[-1]['args'][0]
+    check(c['sw']['on'] == 1 and c['baseSwRev'] == 0 and c['sw']['laps'] == [] and len(c['req']) >= 8, 'start: %s' % c)
+    check(pg.get_attribute('#swGo', 'data-ck-sw') == 'stop' and pg.is_enabled('#swLap'), 'the button is 중지 and 랩 can be pressed')
+    pg.wait_for_timeout(450)
+    check(pg.inner_text('#swTime') != '0:00.00', 'it counts: ' + pg.inner_text('#swTime'))
+    pg.click('#swLap')
+    c = calls(pg, 'clockSet')[-1]['args'][0]
+    check(len(c['sw']['laps']) == 1 and c['sw']['laps'][0] > 0 and c['baseSwRev'] == 1, 'a lap is the elapsed time: %s' % c)
+    check(pg.locator('#swLaps li').count() == 1, 'one lap row')
+    # another device pressed first: the server answers stored:false with its state and the press is made again on it
+    pg.evaluate("__ck.sw = {on: 0, start: 0, acc: 5000, laps: [1000]}; __ck.swrev = 5; __ck.seq++")
+    n = len(calls(pg, 'clockSet'))
+    pg.click('#swReset')
+    sent = calls(pg, 'clockSet')[n:]
+    check(len(sent) == 2 and sent[0]['args'][0]['baseSwRev'] == 2 and sent[1]['args'][0]['baseSwRev'] == 5, 'tried again on the newer state: %s' % [s['args'][0].get('baseSwRev') for s in sent])
+    check(sent[0]['args'][0]['req'] == sent[1]['args'][0]['req'], 'the same request id')
+    check(pg.evaluate("__ck.sw.acc === 0 && __ck.sw.laps.length === 0 && __ck.sw.on === 0"), 'reset on the server')
+    check(pg.inner_text('#swTime') == '0:00.00' and pg.locator('#swLaps li').count() == 0, 'reset shows')
+    # a press that does not reach the server is taken back
+    pg.evaluate("__lose = true")
+    pg.click('#swGo')
+    check(pg.get_attribute('#swGo', 'data-ck-sw') == 'start', 'a press that was lost is back')
+    pg.evaluate("__lose = false")
+    # cities: a search, the first result is added, the typed text goes, a lost add brings it back
+    pg.fill('#wcText', 'seo')
+    check(pg.locator('#wcList [data-ck-add]').count() == 1 and pg.get_attribute('#wcList [data-ck-add]', 'data-ck-add') == 'Asia/Seoul', 'a search finds Seoul')
+    pg.click('#wcList [data-ck-add]')
+    check(calls(pg, 'clockSet')[-1]['args'][0]['cities'] == ['Asia/Tokyo', 'Asia/Seoul'], 'a city added')
+    check(pg.input_value('#wcText') == '' and 'Seoul' in pg.inner_text('#wcList'), 'the box is empty and the city is in the list')
+    pg.evaluate("__lose = true")
+    pg.fill('#wcText', 'london')
+    pg.press('#wcText', 'Enter')
+    check(pg.input_value('#wcText') == 'london', 'a lost add keeps what was typed')
+    pg.evaluate("__lose = false; document.getElementById('wcText').value = ''; ck.query = ''; ckDraw()")
+    pg.click('[data-ck-del="Asia/Tokyo"]')
+    check(calls(pg, 'clockSet')[-1]['args'][0]['cities'] == ['Asia/Seoul'], 'a city taken off')
+    # the 밀어서 끄기 option: on when the account has no value, off sends 0 and shows the plain button
+    pg.evaluate("selectView('community', false); modShow(''); last.modules.alarm = 1; delete last.modules.alarm_slide; renderModules(last.modules)")
+    check(pg.evaluate("document.querySelector('[data-mod=alarm_slide]').checked") and vis(pg, '.sl-track'), 'alarm_slide is on by default')
+    pg.click('label.sw:has([data-mod=alarm_slide])')
+    check(calls(pg, 'setModules')[-1]['args'][0] == {'alarm_slide': 0} and vis(pg, '.sl-btn') and not vis(pg, '.sl-track'), 'off: %s' % calls(pg, 'setModules')[-1])
+    # signed out: nothing of it stays
+    pg.evaluate("clearCommunity()")
+    check(pg.evaluate("ck.v === null && ck.q.length === 0 && document.getElementById('wcList').children.length === 0"), 'signed out: cleared')
+    ctx.close()
+
+
 def real(browser):
     """the alarm page against the real server code (tools/web_test_api.mjs: this machine, a throwaway account)"""
     api = subprocess.Popen(['node', str(Path(__file__).resolve().parent / 'web_test_api.mjs')], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding='utf-8')
@@ -406,7 +486,7 @@ def main():
     URL = 'http://127.0.0.1:%d/index.html' % srv.server_address[1]
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        for f in (modules, links, alarms, real, icons, looks):
+        for f in (modules, links, alarms, clocks, real, icons, looks):
             f(browser)
         browser.close()
     srv.shutdown()
