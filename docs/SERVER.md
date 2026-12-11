@@ -811,6 +811,8 @@ ticked. Code: `server/Notes.js`.
 
 ### 알람 (alarms and timers, since 2026-12-11)
 
+Alarm items also carry `hard` (0 normal, 1 until stopped, 2 mission) and `pre` (advance notice in minutes: 0, 15, 30 or 60). Defaults are 0 and 30. Patches that omit these fields preserve them.
+
 Server document `alarms` `{tz, items, reqs}`, written only by the calls below (`server/Alarms.js`); `status.alarmsSeq` is its `seq`. The server
 alone works out when an alarm rings (repeat days, time zone, holidays, a skipped day, 다시 알림); a device rings the times it is given.
 

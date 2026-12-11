@@ -192,7 +192,7 @@ tools/lock_test.exe: tools/lock_test.c input.c $(LOCK_TEST_OBJS) common.h
 NOTES_PREVIEW_OBJS = $(filter-out main.o aimon_notes.o,$(OBJS))
 notes-preview: tools/notes_preview.exe
 
-tools/notes_preview.exe: tools/notes_preview.c aimon_notes.c aimon_notes_core.h $(NOTES_PREVIEW_OBJS) common.h
+tools/notes_preview.exe: tools/notes_preview.c aimon_notes.c aimon_notes_core.h aimon_draw.h $(NOTES_PREVIEW_OBJS) common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/notes_preview.c $(NOTES_PREVIEW_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
 
 # Where zoom.c puts the pinch's fingers: both inside the window under the pointer

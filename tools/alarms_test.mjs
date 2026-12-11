@@ -284,4 +284,17 @@ v = dev(kim.pc, 'alarms');
 ok(v.armed < v.items.find(i => i.id === a.id).rev, 'an edit the phone has not seen');
 eq(dev(mia.pc, 'alarms').phone, 0, 'no phone');
 
+/* Hard and advance-notice settings survive edits by older clients. */
+const hardAccount = account('hard-settings', 'hard@example.com');
+let hv = dev(hardAccount.pc, 'alarmAdd', { req: req(), alarm: { t: '07:30', hard: 2, pre: 15 } });
+const hid = hv.id;
+eq([hv.items[0].hard, hv.items[0].pre], [2, 15], 'new alarm settings');
+hv = dev(hardAccount.pc, 'alarmSet', { req: req(), id: hid, patch: { label: 'older client' } });
+eq([hv.items[0].hard, hv.items[0].pre], [2, 15], 'unrelated edit keeps settings');
+refuses(() => dev(hardAccount.pc, 'alarmSet', { req: req(), id: hid, patch: { pre: 10 } }), /invalid_argument/, 'invalid advance notice');
+refuses(() => dev(hardAccount.pc, 'alarmSet', { req: req(), id: hid, patch: { hard: 3 } }), /invalid_argument/, 'invalid hard mode');
+hv = dev(hardAccount.pc, 'alarmAdd', { req: req(), alarm: { t: '08:30' } });
+const defaults = hv.items.find(i => i.id === hv.id);
+eq([defaults.hard, defaults.pre], [0, 30], 'default alarm settings');
+
 console.log('alarms test: ' + checks + ' checks passed');

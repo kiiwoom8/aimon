@@ -105,6 +105,7 @@ function alarmsDoc_(aid) {
   (Array.isArray(v.items) ? v.items : []).forEach(function (it) {
     if (!it || !/^a[0-9a-f]{8}$/.test(String(it.id)) || !alarmTime_(it.t)) return;
     ['on', 'days', 'at', 'mins', 'rise', 'hol', 'snz', 'skip', 'since', 'ack', 'org', 'snooze', 'autos', 'rev'].forEach(function (k) { it[k] = Number(it[k]) || 0; });
+    it.hard = Number(it.hard) || 0; it.pre = it.pre === undefined ? 30 : Number(it.pre);
     it.label = String(it.label || ''); it.act = String(it.act || '');
     items.push(it);
   });
@@ -131,7 +132,7 @@ function alarmsView_(aid) {
   });
   var items = alarmSettle_(doc.items, now).map(function (it) {
     return { id: it.id, kind: it.kind, label: it.label, on: it.on, t: it.t, days: it.days, at: it.at, mins: it.mins, dev: it.dev, rise: it.rise,
-      hol: it.hol, snz: it.snz, skip: it.skip > now ? it.skip : 0, since: it.since, ack: it.ack, snooze: it.snooze, autos: it.autos, rev: it.rev,
+      hol: it.hol, snz: it.snz, hard: it.hard, pre: it.pre, skip: it.skip > now ? it.skip : 0, since: it.since, ack: it.ack, snooze: it.snooze, autos: it.autos, rev: it.rev,
       fires: alarmFires_(it, now, doc.tz) };
   });
   return { now: now, seq: d ? Number(d.seq) || 0 : 0, tz: doc.tz, max: ALARMS_.MAX, phone: phone, armed: armed, items: items };
@@ -158,6 +159,12 @@ function alarmApply_(it, p, now, tz) {
   if (p.dev !== undefined) {
     if (['auto', 'phone', 'pc', 'all'].indexOf(p.dev) < 0) throw alarmErr_('invalid_argument', 'patch');
     it.dev = p.dev; any = true;
+  }
+  if (p.hard !== undefined) { it.hard = alarmInt_(p.hard, 0, 2); any = true; }
+  if (p.pre !== undefined) {
+    k = Number(p.pre);
+    if ([0, 15, 30, 60].indexOf(k) < 0) throw alarmErr_('invalid_argument', 'patch');
+    it.pre = k; any = true;
   }
   if (p.rise !== undefined) { it.rise = alarmInt_(p.rise, 0, 1); any = true; }
   if (p.snz !== undefined) { it.snz = alarmInt_(p.snz, 5, 30); any = true; }
@@ -247,8 +254,8 @@ function alarmDo_(aid, by, op, a) {
       if (timer ? p.mins === undefined : !p.t && !p.at) throw alarmErr_('invalid_argument', 'patch');
       do id = 'a' + random_().slice(0, 8); while (doc.items.some(function (x) { return x.id === id; }));
       it = { id: id, kind: timer ? 'timer' : 'alarm', label: '', on: 1, t: '00:00', days: 0, at: 0, mins: 0, dev: 'auto', rise: 1, hol: 0, snz: 5,
-        skip: 0, since: now, ack: 0, act: '', org: 0, snooze: 0, autos: 0, rev: 0 };
-      ['t', 'days', 'at', 'mins', 'label', 'dev', 'rise', 'hol', 'snz'].forEach(function (k) { if (p[k] !== undefined && p[k] !== null) q[k] = p[k]; });
+        hard: 0, pre: 30, skip: 0, since: now, ack: 0, act: '', org: 0, snooze: 0, autos: 0, rev: 0 };
+      ['t', 'days', 'at', 'mins', 'label', 'dev', 'rise', 'hol', 'snz', 'hard', 'pre'].forEach(function (k) { if (p[k] !== undefined && p[k] !== null) q[k] = p[k]; });
       alarmApply_(it, q, now, doc.tz);
       doc.items.push(it);
     } else {
