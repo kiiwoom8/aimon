@@ -180,7 +180,11 @@ function alarmApply_(it, p, now, tz) {
       it.t = String(p.t); moved = true;
     }
     if (p.days !== undefined) { it.days = alarmInt_(p.days, 0, 127); moved = true; }
-    if (p.hol !== undefined) { it.hol = alarmInt_(p.hol, 0, 1); it.skip = 0; any = true; }
+    if (p.hol !== undefined) {
+      k = alarmInt_(p.hol, 0, 1);
+      if ((it.hol && !k) || (it.skip && it.skip <= now)) it.since = now;   // the ring left out today does not come back late
+      it.hol = k; it.skip = 0; any = true;
+    }
     if (p.on !== undefined) { it.on = alarmInt_(p.on, 0, 1); any = true; }
     if (p.at && !it.days) {
       k = Number(p.at);
@@ -195,6 +199,7 @@ function alarmApply_(it, p, now, tz) {
   }
   if (when) { it.since = now; it.ack = it.snooze = it.org = it.autos = it.skip = 0; it.act = ''; }
   if (p.skipNext !== undefined && it.kind === 'alarm' && it.days) {
+    if (it.skip && it.skip <= now) it.since = now;
     it.skip = alarmInt_(p.skipNext, 0, 1) ? alarmRegular_(it, now, tz) : 0;
     any = true;
   }
@@ -304,6 +309,11 @@ function alarmWords_(text) {
 function alarmClock_(w) {
   var KO = '(?:(오전|오후|아침|새벽|저녁|밤|낮|점심)\\s*(?:에\\s*)?)?', JA = '(午前|午後|朝|夜|夕方|昼)?\\s*の?\\s*', KOEND = '(?:에는|에|쯤|까지)?', m, h;
   function at(hh, i, mark, literal) { hh = Number(hh); i = Number(i) || 0; return hh <= 24 && i < 60 ? { h: hh, i: i, mark: mark || '', literal: !!literal } : null; }
+  if ((m = w.take(new RegExp(KO + '(?:(?<!\\d)([01]?\\d|2[0-4])|(?<![가-힣])(열한|열두|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열))\\s*시\\s*([0-5]?\\d)\\s*분\\s*전(?:에)?(?![가-힣])'))) ||
+      (m = w.take(new RegExp(JA + '(?<!\\d)([01]?\\d|2[0-4])()\\s*時\\s*([0-5]?\\d)\\s*分前に?')))) {   // "3시 15분 전": before the hour
+    h = Number(m[2] || ALARM_KO_N_[m[3]]);
+    return Number(m[4]) ? at((h + 23) % 24 || (h === 1 ? 12 : 0), 60 - Number(m[4]), h === 12 ? ({ am: 'pm', pm: 'am' })[ALARM_MARK_[m[1]]] || ALARM_MARK_[m[1]] : ALARM_MARK_[m[1]]) : at(h, 0, ALARM_MARK_[m[1]]);
+  }
   if (w.take(/(정오|\bnoon\b|\bmidday\b|正午)(에|に)?/i)) return at(12, 0, '', true);
   if (w.take(/(자정|\bmidnight\b|真夜中)(에|に)?/i)) return at(0, 0, '', true);
   if ((m = w.take(new RegExp(KO + '(?<!\\d)([01]?\\d|2[0-4])\\s*시(?!간)\\s*(?:(반)|([0-5]?\\d)\\s*분)?' + KOEND)))) return at(m[2], m[3] ? 30 : m[4], ALARM_MARK_[m[1]]);
@@ -392,9 +402,13 @@ function alarmParse_(text, now, tz) {
       w.take(/\b(?:except|excluding|without|skip|skipping|but not|not on)\s+(?:on\s+)?(?:public\s+)?holidays?\b/i) ||
       w.take(/(祝日|休日)(は|を|以外)?\s*(除く|除いて|なし|抜き|以外|休み)/)) out.hol = 1;
 
+  // what an alarm cannot do (every few hours, monthly, "10 minutes ago") is refused, never taken for something else
+  if (/(시간|분|초)\s*(?:마다|간격)|매월|매달|매년|\bevery\s+\d+\s*(?:h|m|s)|\bevery (?:hour|minute|month|year)|毎月|毎年|(時間|分)(ごと|おき)/i.test(w.s)) throw alarmErr_('invalid_argument', 'text');
+
   var clock = alarmClock_(w);
   if (!clock) {   // no clock: a length of time is a timer
     out.mins = alarmLength_(w);
+    if (out.mins && /(?:^|\s)(?:전에?|前に?|ago|before)(?=\s)/i.test(w.s)) throw alarmErr_('invalid_argument', 'text');
     if (out.mins) {
       if (out.mins < ALARMS_.MIN_MINS || out.mins > ALARMS_.MAX_MINS) throw alarmErr_('invalid_argument', 'text');
       out.kind = 'timer'; out.hol = 0; out.label = alarmRest_(w.s);

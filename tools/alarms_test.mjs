@@ -89,10 +89,11 @@ when('12월 25일 10시', kst(2026, 12, 25, 10)); when('12/25 8:00', kst(2026, 1
 when('tomorrow 9 am call mom', kst(2026, 12, 12, 9), 'call mom'); when('friday 6pm', kst(2026, 12, 11, 18)); when('wake me up at 6:45 tomorrow', kst(2026, 12, 12, 6, 45));
 when('7시 저녁 약', kst(2026, 12, 11, 19), '저녁 약'); when('토목 공사 3시', kst(2026, 12, 11, 15), '토목 공사'); when('set an alarm for 8am', kst(2026, 12, 12, 8));
 when('7', kst(2026, 12, 11, 19)); when('07:30', kst(2026, 12, 12, 7, 30)); when('明日7時半 起床', kst(2026, 12, 12, 7, 30), '起床');
+when('3시 15분 전 회의', kst(2026, 12, 11, 14, 45), '회의'); when('6시 10분 전', kst(2026, 12, 11, 17, 50)); when('오후 1시 5분 전', kst(2026, 12, 12, 12, 55)); when('오후 12시 10분 전', kst(2026, 12, 12, 11, 50)); when('내일 오전 열시 10분 전', kst(2026, 12, 12, 9, 50));
 rep('매일 7시 기상', 127, '07:00', '기상'); rep('평일 오전 8시 공휴일 빼고 출근', 31, '08:00', '출근', 1); rep('주말 9시', 96, '09:00');
 rep('월수금 저녁 8시 운동', WD.mon | WD.wed | WD.fri, '20:00', '운동'); rep('every mon wed 7am gym', WD.mon | WD.wed, '07:00', 'gym');
 rep('weekdays 8:15 except holidays', 31, '08:15', '', 1); rep('월~금 6:30', 31, '06:30'); rep('매주 화요일 오후 4시', WD.tue, '16:00'); rep('매일 3시', 127, '15:00');
-for (const bad of ['', '   ', '회의', '2월 30일 7시', '25:99', '0분 뒤', 'x'.repeat(300)]) refuses(() => said(bad), /invalid_argument: .*20분 뒤/, 'understood ' + bad);
+for (const bad of ['', '   ', '회의', '2월 30일 7시', '25:99', '0분 뒤', '10분 전', '2시간마다', '30분마다 물', '매월 1일 9시', 'every 2 hours', 'x'.repeat(300)]) refuses(() => said(bad), /invalid_argument: .*20분 뒤/, 'understood ' + bad);
 refuses(() => said('2020-01-01 7시'), /invalid_argument/);
 // the phrase is read on the account's clock; a zone-hiding browser (UTC) moves nothing
 eq(said('7pm', 'America/New_York').at, RealDate.UTC(2026, 11, 12, 0), 'New York');
@@ -160,6 +161,15 @@ for (const [y, m, d] of [[2027, 2, 9], [2027, 5, 3], [2027, 7, 19], [2027, 8, 16
 eq(FIXED(kst(2028, 1, 1, 1))[0], kst(2028, 1, 1, 8), 'a year with no table rings');
 eq(set(a.id, { hol: 0 }).fires[0], kst(2028, 1, 1, 8));
 del(a.id);
+// taking a skip or the holidays' rest back does not ring the time that was left out
+for (const [first, back] of [[{ skipNext: 1 }, { skipNext: 0 }], [{ skipNext: 1 }, { skipNext: 1 }], [{ skipNext: 1 }, { hol: 1 }], [{ hol: 1 }, { hol: 0 }]]) {
+  setNow(kst(2027, 5, 5, 7, 50));   // a holiday
+  [a] = add(kim.pc, { alarm: { t: '08:00', days: 127 } });
+  set(a.id, first);
+  setNow(kst(2027, 5, 5, 8, 5));
+  ok(set(a.id, back).fires[0] > clock, JSON.stringify(back) + ' rang the past');
+  del(a.id);
+}
 // summer time: 7:00 stays 7:00 on the clock
 setNow(RealDate.UTC(2027, 2, 13, 18));   // the day before New York's clocks go forward
 v = dev(kim.pc, 'alarmAdd', { req: req(), tz: 'America/New_York', alarm: { t: '07:00', days: 127 } });
