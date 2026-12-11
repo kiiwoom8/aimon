@@ -42,6 +42,12 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         Tx.init(this);
+        if (Account.modules(this).optInt("note", 1) == 0) {   // the Note module is off: it only hides, nothing is read, written or deleted
+            Toast.makeText(getApplicationContext(), Tx.t("N_MODULE_OFF"), Toast.LENGTH_LONG).show();
+            ended = true;
+            finish();
+            return;
+        }
         if (!TailmonService.enabled(this) || !Account.signedIn(this)) {
             Toast.makeText(getApplicationContext(), Tx.t("N_NEED"), Toast.LENGTH_LONG).show();
             ended = true;

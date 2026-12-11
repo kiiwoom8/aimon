@@ -22,6 +22,11 @@ public final class ShareActivity extends Activity {
         super.onCreate(state);
         Tx.init(this);
         Intent in = getIntent();
+        if (Account.modules(this).optInt("shortcuts", 1) == 0) {   // the Shortcuts module is off: nothing is written to the slots
+            Toast.makeText(getApplicationContext(), Tx.t("S_MODULE_OFF"), Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
         String text = in == null ? null : in.getStringExtra(Intent.EXTRA_TEXT);
         Matcher m = WEB.matcher(text == null ? "" : text);
         Uri url = m.find() ? ShortcutsActivity.target(m.group()) : null;

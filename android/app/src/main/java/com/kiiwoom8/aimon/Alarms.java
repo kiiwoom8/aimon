@@ -1,0 +1,482 @@
+package com.kiiwoom8.aimon;
+
+import android.app.AlarmManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.drawable.Icon;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Locale;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/* 알람 module, the phone's half (docs/SERVER.md "알람", docs/ANDROID.md "알람"). The server computes every ring time (repeats,
+   holidays, skip-next, snooze: server/Alarms.js); the phone only rings absolute times it was given. This class holds what has no
+   screen: the account's `alarms` view as the last answer had it (kept on disk, so an alarm rings with no network), the plan (the
+   next time to ring, the ones too late), the AlarmManager entries, and the answers to the server (alarmDone, kept and retried
+   until the server has them). The ring itself is AlarmRing (a foreground service) with AlarmActivity over the lock screen;
+   AlarmReceiver is where AlarmManager, the boot and the notification buttons arrive.
+
+   Time: every fire is the server's clock (ms). The view's `now` against this phone's clock gives the offset kept with it; an
+   alarm is set for fire - offset. Rules (the design memo): a fire up to 10 min late rings, 10-60 min late shows one card
+   "놓친 알람" and answers `missed`, older is the server's to drop. A fire this phone has rung, snoozed or missed is remembered
+   (`handled`), so no fire rings twice here. Nothing here runs on the main thread except the arithmetic, the cache and the
+   AlarmManager calls. */
+final class Alarms {
+    private Alarms() {}
+
+    static final long RING_LATE_MS = 10 * 60000L;       // a fire up to this late still rings
+    static final long MISSED_LATE_MS = 60 * 60000L;     // later than RING_LATE_MS and up to this: one 놓친 알람 card
+    static final long REFRESH_MS = 60 * 60000L;         // the view is read again at least this often (an alarm set on a PC at night)
+    static final long SAME_MS = 90000L;                 // two fires of one alarm this close are one ring (a snooze the phone and the server timed)
+    static final int MAX_AUTO = 3;                      // an unanswered ring snoozes this many times, then it is missed (server/Alarms.js)
+
+    static final String CHANNEL_MISSED = "alarm_missed";
+    private static final int MISSED_NOTE = 7410;
+    private static final int RC_FIRE = 7400, RC_REFRESH = 7401, RC_SHOW = 7402;
+
+    /* ------------------------------------------------------------ the view */
+
+    /** one alarm or timer as the `alarms` answer has it; fires = the next real ring times (ms, the server's clock) */
+    static final class Item {
+        String id = "", kind = "alarm", label = "", dev = "auto", t = "";
+        boolean on = true, rise = true;
+        int snz = 5, autos, days;
+        long[] fires = new long[0];
+
+        boolean timer() { return "timer".equals(kind); }
+
+        /** this phone rings it: switched on, and not named for the PC alone */
+        boolean phoneRings() { return on && !"pc".equals(dev); }
+    }
+
+    static final class View {
+        long now, seq;
+        long offset;                       // the server's clock minus this phone's (ms)
+        List<Item> items = new ArrayList<>();
+
+        Item find(String id) {
+            for (Item it : items) if (it.id.equals(id)) return it;
+            return null;
+        }
+    }
+
+    /** one ring time of one item */
+    static final class Fire {
+        final Item item;
+        final long at;                     // the server's ms
+        Fire(Item item, long at) { this.item = item; this.at = at; }
+    }
+
+    static boolean moduleOn(Context c) {
+        return Account.signedIn(c) && Account.modules(c).optInt("alarm", 1) != 0;
+    }
+
+    static View parse(JSONObject v, long offset) {
+        View out = new View();
+        out.now = v.optLong("now");
+        out.seq = v.optLong("seq");
+        out.offset = offset;
+        JSONArray a = v.optJSONArray("items");
+        for (int i = 0; a != null && i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o == null || o.optString("id").isEmpty()) continue;
+            Item it = new Item();
+            it.id = o.optString("id");
+            it.kind = "timer".equals(o.optString("kind")) ? "timer" : "alarm";
+            it.label = o.optString("label");
+            it.dev = o.optString("dev", "auto");
+            it.t = o.optString("t");
+            it.on = o.optInt("on", 1) != 0;
+            it.rise = o.optInt("rise", 1) != 0;
+            it.snz = Math.max(1, Math.min(60, o.optInt("snz", 5)));
+            it.autos = Math.max(0, o.optInt("autos"));
+            it.days = Math.max(0, o.optInt("days"));
+            JSONArray f = o.optJSONArray("fires");
+            long[] fires = new long[f == null ? 0 : f.length()];
+            int n = 0;
+            for (int j = 0; f != null && j < f.length(); j++) {
+                long ms = f.optLong(j);
+                if (ms > 0) fires[n++] = ms;
+            }
+            it.fires = java.util.Arrays.copyOf(fires, n);
+            out.items.add(it);
+        }
+        return out;
+    }
+
+    /** the last view this phone had (null before the first answer); the cache is the account's, so another sign-in never sees it */
+    static synchronized View cached(Context c) {
+        SharedPreferences p = Account.cache(c);
+        String raw = p.getString("alarmsView", "");
+        if (raw.isEmpty()) return null;
+        try {
+            return parse(new JSONObject(raw), p.getLong("alarmsOff", 0));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** an answer of the server (the `alarms` view, or what a write returned) kept as the view; false when an older one */
+    static synchronized boolean store(Context c, JSONObject v) {
+        if (v == null || !v.has("items") || !Account.signedIn(c)) return false;
+        SharedPreferences p = Account.cache(c);
+        if (v.optLong("seq") < p.getLong("alarmsSeq", 0)) return false;
+        long now = v.optLong("now");
+        p.edit().putString("alarmsView", v.toString()).putLong("alarmsSeq", v.optLong("seq"))
+                .putLong("alarmsOff", now > 0 ? now - System.currentTimeMillis() : p.getLong("alarmsOff", 0)).apply();
+        return true;
+    }
+
+    /** one call with one object argument (the alarm calls take `{req, ...}`) */
+    static JSONObject call(Context c, String fn, JSONObject arg, int timeoutMs) throws Exception {
+        return Account.request(c, Account.ensure(c), fn, arg == null ? new JSONArray() : new JSONArray().put(arg), timeoutMs);
+    }
+
+    /** reads the view from the server and keeps it (any thread but main) */
+    static View fetch(Context c, int timeoutMs) throws Exception {
+        store(c, call(c, "alarms", null, timeoutMs));
+        return cached(c);
+    }
+
+    /* ------------------------------------------------------------ what rang already */
+
+    private static final int HANDLED_MAX = 60;
+
+    private static boolean same(String id, long at, String key) {
+        int sep = key.lastIndexOf('@');
+        if (sep <= 0 || !key.substring(0, sep).equals(id)) return false;
+        try { return Math.abs(Long.parseLong(key.substring(sep + 1)) - at) <= SAME_MS; } catch (NumberFormatException e) { return false; }
+    }
+
+    private static JSONArray handledList(Context c) {
+        try { return new JSONArray(Account.cache(c).getString("alarmsHandled", "[]")); } catch (Exception e) { return new JSONArray(); }
+    }
+
+    static synchronized boolean handled(Context c, String id, long at) {
+        JSONArray a = handledList(c);
+        for (int i = 0; i < a.length(); i++) if (same(id, at, a.optString(i))) return true;
+        return false;
+    }
+
+    /** this phone has rung, snoozed, stopped or missed that fire: it does not ring it again */
+    static synchronized void markHandled(Context c, String id, long at) {
+        if (handled(c, id, at)) return;
+        JSONArray old = handledList(c), a = new JSONArray();
+        for (int i = Math.max(0, old.length() - HANDLED_MAX + 1); i < old.length(); i++) a.put(old.optString(i));
+        a.put(id + "@" + at);
+        Account.cache(c).edit().putString("alarmsHandled", a.toString()).apply();
+    }
+
+    /* ------------------------------------------------------------ the plan */
+
+    /** the fires this phone has to ring or answer, earliest first: items it rings, fires not handled, none older than an hour */
+    static List<Fire> pending(Context c, View v, long localNow) {
+        List<Fire> out = new ArrayList<>();
+        long server = localNow + v.offset;
+        for (Item it : v.items) {
+            if (!it.phoneRings()) continue;
+            for (long at : it.fires) {
+                if (server - at > MISSED_LATE_MS || handled(c, it.id, at)) continue;
+                out.add(new Fire(it, at));
+            }
+        }
+        Collections.sort(out, (a, b) -> Long.compare(a.at, b.at));
+        return out;
+    }
+
+    /** the fire that matches (id, at) within SAME_MS, null when the view no longer has it (stopped elsewhere, edited, deleted) */
+    static Fire match(View v, String id, long at) {
+        Item it = v == null ? null : v.find(id);
+        if (it == null || !it.on) return null;
+        Fire best = null;
+        for (long f : it.fires)
+            if (Math.abs(f - at) <= SAME_MS && (best == null || Math.abs(f - at) < Math.abs(best.at - at))) best = new Fire(it, f);
+        return best;
+    }
+
+    /* ------------------------------------------------------------ AlarmManager */
+
+    private static PendingIntent fireIntent(Context c, String id, long at) {
+        Intent i = new Intent(c, AlarmReceiver.class).setAction(AlarmReceiver.FIRE).putExtra("id", id).putExtra("at", at);
+        return PendingIntent.getBroadcast(c, RC_FIRE, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    private static PendingIntent refreshIntent(Context c) {
+        return PendingIntent.getBroadcast(c, RC_REFRESH, new Intent(c, AlarmReceiver.class).setAction(AlarmReceiver.REFRESH),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /** the clock icon's tap and the "next alarm" line of Android's own status: the app at the alarm page */
+    private static PendingIntent showIntent(Context c) {
+        Intent i = new Intent(c, MainActivity.class).putExtra("page", "").putExtra("section", "alarm")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return PendingIntent.getActivity(c, RC_SHOW, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /** Sets AlarmManager from the cached view: setAlarmClock for the next fire (it rings in Doze and with the pet off; the
+     *  system shows it as the phone's next alarm), setAndAllowWhileIdle for the next read of the view. Cancels both when the
+     *  module is off. The fires too late to ring are answered `missed` here. Safe to call from any thread, as often as needed. */
+    static synchronized void schedule(Context c) {
+        final Context app = c.getApplicationContext();
+        AlarmManager am = app.getSystemService(AlarmManager.class);
+        if (am == null) return;
+        if (!moduleOn(app)) {
+            am.cancel(fireIntent(app, "", 0));
+            am.cancel(refreshIntent(app));
+            return;
+        }
+        long localNow = System.currentTimeMillis();
+        View v = cached(app);
+        long next = 0, ringAt = 0;
+        String nextId = "";
+        if (v != null) {
+            long server = localNow + v.offset;
+            for (Fire f : pending(app, v, localNow)) {
+                if (server - f.at > RING_LATE_MS) { missed(app, f); continue; }
+                if (next == 0) { next = Math.max(localNow + 1000, f.at - v.offset); ringAt = f.at; nextId = f.item.id; }
+            }
+        }
+        if (next == 0) {
+            am.cancel(fireIntent(app, "", 0));
+        } else {
+            try {
+                am.setAlarmClock(new AlarmManager.AlarmClockInfo(next, showIntent(app)), fireIntent(app, nextId, ringAt));
+            } catch (RuntimeException e) {
+                android.util.Log.w("Aimon", "alarm not set: " + e.getMessage());
+            }
+        }
+        // the next read of the view: an hour on, nearer when a ring is close (just before it) or an answer waits to be sent
+        long read = localNow + REFRESH_MS;
+        if (next != 0) read = Math.min(read, Math.max(localNow + 60000L, next - 90000L));
+        if (outboxSize(app) > 0) read = Math.min(read, localNow + 120000L);
+        try {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, read, refreshIntent(app));
+        } catch (RuntimeException e) {
+            android.util.Log.w("Aimon", "alarm refresh not set: " + e.getMessage());
+        }
+        long seq = v == null ? 0 : v.seq;   // the web page's 폰에 예약됨: this phone has what the server holds
+        SharedPreferences p = Account.cache(app);
+        if (v != null && seq != p.getLong("alarmsSched", -1)) {
+            p.edit().putLong("alarmsSched", seq).apply();
+            NET.execute(() -> publishSeq(app));
+        }
+    }
+
+    /** the view that was scheduled last (the menu document's `alarmSeq`), 0 before the first */
+    static long scheduledSeq(Context c) {
+        return Math.max(0, Account.cache(c).getLong("alarmsSched", 0));
+    }
+
+    /** reads the view, sends what waits, sets AlarmManager (a worker thread, or a receiver's goAsync thread) */
+    static void refresh(Context c, int timeoutMs) {
+        final Context app = c.getApplicationContext();
+        if (!Account.signedIn(app)) return;
+        if (moduleOn(app)) {
+            flush(app);
+            try { fetch(app, timeoutMs); } catch (Exception ignored) { /* offline: the cached view stays */ }
+        }
+        schedule(app);
+    }
+
+    private static final ExecutorService NET = Executors.newSingleThreadExecutor();
+
+    /** refresh on a worker thread (the long poll heard the alarms document change, the app opened, the module was switched on) */
+    static void refreshAsync(Context c) {
+        final Context app = c.getApplicationContext();
+        NET.execute(() -> refresh(app, 20000));
+    }
+
+    /* ------------------------------------------------------------ the web page's "폰에 예약됨" */
+
+    /** the menu document of this phone (`m-android-<id>`) carries `alarmSeq`: the view's seq this phone has scheduled. Read, set
+     *  and put back so the menu items the pet service wrote stay (and are not invented while the pet is off). */
+    private static void publishSeq(Context app) {
+        try {
+            if (!moduleOn(app)) return;
+            Account.Id id = Account.ensure(app);
+            long seq = scheduledSeq(app);
+            String name = "m-" + id.device.replace(':', '-');
+            JSONObject doc = Account.request(app, id, "get", new JSONArray().put(name), 20000);
+            JSONObject value = doc.optJSONObject("value");
+            JSONObject menu = value == null ? new JSONObject().put("kind", "android").put("items", new JSONArray()) : new JSONObject(value.toString());
+            if (menu.optLong("alarmSeq", -1) == seq) return;
+            menu.put("alarmSeq", seq);
+            Account.request(app, id, "put", new JSONArray().put(name).put(menu), 20000);
+        } catch (Exception ignored) {
+            Account.cache(app).edit().putLong("alarmsSched", -1).apply();   // not published: the next schedule tries again
+        }
+    }
+
+    /* ------------------------------------------------------------ the answers to the server */
+
+    private static JSONArray outbox(Context c) {
+        try { return new JSONArray(Account.cache(c).getString("alarmsOutbox", "[]")); } catch (Exception e) { return new JSONArray(); }
+    }
+
+    private static synchronized int outboxSize(Context c) {
+        return outbox(c).length();
+    }
+
+    private static synchronized void outboxPut(Context c, JSONArray a) {
+        Account.cache(c).edit().putString("alarmsOutbox", a.toString()).apply();
+    }
+
+    /** this phone answers a ring: act = stop, snooze, auto (nobody answered) or missed. Kept at once (a stop that is sent while
+     *  the phone is offline is sent when it is back), the phone is told at once (a snooze rings again, a stop ends it), the
+     *  server is told on a worker thread. A stop supersedes an unsent snooze of the same alarm. */
+    static void complete(Context c, String id, long at, String act) {
+        final Context app = c.getApplicationContext();
+        markHandled(app, id, at);
+        editLocal(app, id, act);
+        try {
+            synchronized (Alarms.class) {
+                JSONArray old = outbox(app), a = new JSONArray();
+                for (int i = 0; i < old.length(); i++) {
+                    JSONObject e = old.optJSONObject(i);
+                    boolean soft = e != null && ("snooze".equals(e.optString("act")) || "auto".equals(e.optString("act")));
+                    if (e != null && "stop".equals(act) && soft && id.equals(e.optString("id")) && e.optLong("at") <= at) continue;
+                    if (e != null) a.put(e);
+                }
+                a.put(new JSONObject().put("req", Notes.newRequest()).put("id", id).put("at", at).put("act", act)
+                        .put("w", System.currentTimeMillis() + offsetOf(app)));   // w: when the button was pressed, on the server clock
+                outboxPut(app, a);
+            }
+        } catch (Exception ignored) { /* plain values: never happens */ }
+        schedule(app);
+        NET.execute(() -> flush(app));
+    }
+
+    /** sends what waits, in order; stops at the first one the network refuses (kept), drops one the server refuses */
+    static void flush(Context app) {
+        boolean refused = false;
+        while (true) {
+            JSONObject e;
+            synchronized (Alarms.class) {
+                JSONArray a = outbox(app);
+                e = a.length() == 0 ? null : a.optJSONObject(0);
+                if (a.length() > 0 && e == null) { a.remove(0); outboxPut(app, a); continue; }
+            }
+            if (e == null) break;
+            try {
+                JSONObject v = call(app, "alarmDone", new JSONObject().put("req", e.optString("req")).put("id", e.optString("id"))
+                        .put("at", e.optLong("at")).put("act", e.optString("act")).put("w", e.optLong("w")), 20000);
+                store(app, v);
+            } catch (Exception ex) {
+                String m = String.valueOf(ex.getMessage());
+                if (!m.startsWith("invalid_argument:") && !m.startsWith("not_found:")) return;   // offline, busy, signed out: kept
+                refused = true;   // the alarm is gone (deleted elsewhere): not sent again
+            }
+            synchronized (Alarms.class) {
+                JSONArray a = outbox(app);
+                if (a.length() > 0) { a.remove(0); outboxPut(app, a); }
+            }
+        }
+        if (refused) { try { fetch(app, 20000); } catch (Exception ignored) { /* the cached view stays */ } }
+        schedule(app);
+    }
+
+    /** what the phone shows before the server has answered: a snooze (or an unanswered ring, up to MAX_AUTO times) rings again
+     *  in `snz` minutes; a stopped timer is gone and a stopped once-alarm is off */
+    private static synchronized void editLocal(Context c, String id, String act) {
+        SharedPreferences p = Account.cache(c);
+        try {
+            JSONObject v = new JSONObject(p.getString("alarmsView", ""));
+            JSONArray items = v.optJSONArray("items");
+            for (int i = 0; items != null && i < items.length(); i++) {
+                JSONObject o = items.optJSONObject(i);
+                if (o == null || !id.equals(o.optString("id"))) continue;
+                boolean auto = "auto".equals(act);
+                if ("snooze".equals(act) || (auto && o.optInt("autos") < MAX_AUTO)) {
+                    long server = System.currentTimeMillis() + p.getLong("alarmsOff", 0);
+                    JSONArray f = o.optJSONArray("fires");
+                    if (f == null) { f = new JSONArray(); o.put("fires", f); }
+                    f.put(server + Math.max(1, o.optInt("snz", 5)) * 60000L);
+                    if (auto) o.put("autos", o.optInt("autos") + 1);
+                } else if ("stop".equals(act)) {
+                    if ("timer".equals(o.optString("kind"))) items.remove(i);
+                    else if (o.optInt("days") == 0) o.put("on", 0);
+                }
+                break;
+            }
+            p.edit().putString("alarmsView", v.toString()).apply();
+        } catch (Exception ignored) { /* no view yet: nothing to edit */ }
+    }
+
+    /* ------------------------------------------------------------ 놓친 알람 */
+
+    private static void missed(Context app, Fire f) {
+        markHandled(app, f.item.id, f.at);
+        missedCard(app, f.item, f.at);
+        final String id = f.item.id;
+        final long at = f.at;
+        NET.execute(() -> {
+            try {
+                synchronized (Alarms.class) {
+                    JSONArray a = outbox(app);
+                    a.put(new JSONObject().put("req", Notes.newRequest()).put("id", id).put("at", at).put("act", "missed"));
+                    outboxPut(app, a);
+                }
+                flush(app);
+            } catch (Exception ignored) { /* plain values */ }
+        });
+    }
+
+    /** the one card of a ring nobody answered: "놓친 알람" with the time and the label */
+    static void missedCard(Context app, Item it, long at) {
+        try {
+            NotificationManager nm = app.getSystemService(NotificationManager.class);
+            NotificationChannel ch = new NotificationChannel(CHANNEL_MISSED, Tx.t("AL_CH_MISSED"), NotificationManager.IMPORTANCE_DEFAULT);
+            nm.createNotificationChannel(ch);
+            Notification n = new Notification.Builder(app, CHANNEL_MISSED)
+                    .setSmallIcon(R.drawable.ic_tailmon)
+                    .setContentTitle(Tx.t("AL_MISSED"))
+                    .setContentText(describe(it, at))
+                    .setWhen(at - offsetOf(app))
+                    .setShowWhen(true)
+                    .setAutoCancel(true)
+                    .setContentIntent(showIntent(app))
+                    .build();
+            nm.notify(MISSED_NOTE + (int) (Math.abs(at / 60000L) % 40), n);
+        } catch (RuntimeException ignored) { /* notifications are off: the server still hears it was missed */ }
+    }
+
+    private static long offsetOf(Context c) {
+        return Account.cache(c).getLong("alarmsOff", 0);
+    }
+
+    /* ------------------------------------------------------------ texts */
+
+    /** "7:30 기상" (the label after the time; a timer or an alarm with no label gets its kind) */
+    static String describe(Item it, long serverAt) {
+        return clock(serverAt) + " " + title(it);
+    }
+
+    /** the label, else the kind ("알람" / "타이머") */
+    static String title(Item it) {
+        if (!it.label.isEmpty()) return it.label;
+        return it.timer() ? Tx.t("AL_TIMER") : Tx.t("B_ALARM");
+    }
+
+    /** the time of day of a server ms on this phone's clock */
+    static String clock(long serverMs) {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.setTimeInMillis(serverMs);
+        return String.format(Locale.ROOT, "%d:%02d", cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE));
+    }
+
+    /** a notification button */
+    static Notification.Action action(Context c, String title, PendingIntent pi) {
+        return new Notification.Action.Builder(Icon.createWithResource(c, R.drawable.ic_tailmon), title, pi).build();
+    }
+}

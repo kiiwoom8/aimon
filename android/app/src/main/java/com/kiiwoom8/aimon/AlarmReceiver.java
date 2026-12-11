@@ -1,0 +1,46 @@
+package com.kiiwoom8.aimon;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+
+/* Where the alarm module is woken (docs/ANDROID.md "알람"): AlarmManager's setAlarmClock (FIRE: it is time), the hourly read of the
+   view (REFRESH), the phone's own clock changing (the server's time offset is kept with the view), and the buttons of the
+   ringing notification (STOP, SNOOZE). Registered in the manifest, so it works with the pet switched off and after a reboot
+   (TailmonBoot also sets AlarmManager again at boot). Nothing slow runs here: a network read goes to a worker thread under
+   goAsync, kept short because a receiver may run about ten seconds. */
+public class AlarmReceiver extends BroadcastReceiver {
+    static final String FIRE = "com.kiiwoom8.aimon.ALARM_FIRE", REFRESH = "com.kiiwoom8.aimon.ALARM_REFRESH";
+    static final String STOP = "com.kiiwoom8.aimon.ALARM_STOP", SNOOZE = "com.kiiwoom8.aimon.ALARM_SNOOZE";
+
+    @Override
+    public void onReceive(final Context c, Intent i) {
+        String a = i == null ? null : i.getAction();
+        if (a == null) return;
+        final Context app = c.getApplicationContext();
+        switch (a) {
+            case FIRE:
+                AlarmRing.fire(app, i.getStringExtra("id"), i.getLongExtra("at", 0));
+                break;
+            case STOP:
+            case SNOOZE:
+                AlarmRing.answer(app, STOP.equals(a) ? "stop" : "snooze", i.getStringExtra("id"), i.getLongExtra("at", 0));
+                break;
+            case REFRESH:
+            case Intent.ACTION_TIME_CHANGED:
+            case Intent.ACTION_TIMEZONE_CHANGED: {
+                final PendingResult pending = goAsync();
+                new Thread(() -> {
+                    try {
+                        Alarms.refresh(app, 8000);
+                    } finally {
+                        pending.finish();
+                    }
+                }, "aimon-alarm-read").start();
+                break;
+            }
+            default:
+                break;
+        }
+    }
+}

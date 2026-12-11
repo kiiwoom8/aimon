@@ -213,7 +213,8 @@ public class TailmonService extends Service {
         instance = this;
         me = Account.device(this);
         loadShown();
-        NoteOutbox.kick(this);   // 메모 changes made with no connection are sent
+        if (moduleOn("note")) NoteOutbox.kick(this);   // 메모 changes made with no connection are sent (a module switched off sends nothing, deletes nothing)
+        Alarms.refreshAsync(this);   // 알람: the view is read again and AlarmManager set (also when the pet starts after a reboot)
         density = getResources().getDisplayMetrics().density;
         // Android needs a notification while the pet runs (notification() says why it stays and how the user hides it).
         // The channel is LOW: Android raises a foreground service's MIN channel to LOW anyway (it was created MIN on
@@ -938,13 +939,19 @@ public class TailmonService extends Service {
                 JSONObject cmd = boot || docs == null ? null : docs.optJSONObject("c-" + id.device.replace(':', '-'));
                 boolean aimonsChanged = !boot && docs != null && docs.optJSONObject("aimons") != null;
                 JSONObject notes = docs == null ? null : docs.optJSONObject("notes");   // 메모: a change on another device or the web page
+                boolean alarmsChanged = docs != null && docs.optJSONObject("alarms") != null;   // 알람: read again (Alarms.refresh)
                 boolean parcelsChanged = docs != null && docs.optJSONObject("parcels") != null;   // also at the first answer: what came while this phone was off
                 main.post(() -> {
                     if (destroyed || gen != pollGen || !id.device.equals(Account.device(this))) return;
                     me = id.device;
                     if (slots != null) Account.storeSlots(this, id, slots);
                     if (pet != null && Account.storePet(this, id, pet)) applyPet();
-                    if (modules != null) Account.storeModules(this, id, modules);
+                    if (modules != null) {
+                        boolean alarmWas = Alarms.moduleOn(this);
+                        Account.storeModules(this, id, modules);
+                        if (alarmWas != Alarms.moduleOn(this)) Alarms.refreshAsync(this);   // 알람 switched on (read, set) or off (cancelled)
+                    }
+                    if (alarmsChanged) Alarms.refreshAsync(this);   // an alarm set, changed or answered on another device (or the first answer)
                     if (presence != null) { problem = ""; apply(presence, sent); }
                     if (cmd != null && cmd.optJSONObject("value") != null) command(cmd.optJSONObject("value").optInt("item"));
                     if (aimonsChanged) refreshForm();   // a purchase, a switch, a hatch or an admin form
@@ -1732,7 +1739,7 @@ public class TailmonService extends Service {
             if (destroyed) return;
             try { agenda(); } catch (RuntimeException ignored) { /* a module never takes the pet down */ }
             try { parcelCards(); } catch (RuntimeException ignored) { /* nor a received file */ }
-            try { notesCards(); } catch (RuntimeException ignored) { /* nor a note */ }
+            try { if (moduleOn("note")) notesCards(); } catch (RuntimeException ignored) { /* nor a note */ }
             main.postDelayed(this, 3000);
         }
     };
@@ -2386,10 +2393,16 @@ public class TailmonService extends Service {
         }
 
         @Override public void edit(int slot) {   // the web editor opens that shortcut (`&e=<position>`)
-            openApp("settings", "shortcuts", ShortcutsActivity.rank(TailmonService.this, slot));
+            openApp("", "shortcuts", ShortcutsActivity.rank(TailmonService.this, slot));
         }
 
         @Override public boolean recordOn() { return Account.modules(TailmonService.this).optInt("record", 1) != 0; }
+
+        @Override public boolean noteOn() { return moduleOn("note"); }
+
+        @Override public boolean shortcutsOn() { return moduleOn("shortcuts"); }
+
+        @Override public boolean alarmOn() { return Alarms.moduleOn(TailmonService.this); }
 
         @Override public boolean recording() { return ScreenRecorder.recording(); }
 
@@ -2403,7 +2416,7 @@ public class TailmonService extends Service {
         @Override public void action(int kind) {
             switch (kind) {
                 case PetBubble.EDIT:
-                    openApp("settings", "shortcuts");   // the editor is on the web page: 설정 -> 바로가기
+                    openApp("", "shortcuts");   // the editor is on the web page: 모듈 -> 바로가기
                     break;
                 case PetBubble.ROAM: {
                     boolean on = !roaming();
@@ -2426,6 +2439,9 @@ public class TailmonService extends Service {
                     break;
                 case PetBubble.NOTE:     // 메모: the small input (an activity: a service cannot show a keyboard)
                     NoteActivity.open(TailmonService.this);
+                    break;
+                case PetBubble.ALARM:    // 알람: the web page's alarm page (list, new alarm in plain words, timers)
+                    openApp("", "alarm");
                     break;
                 case PetBubble.DISMISS:  // 소환 해제: she leaves every screen; the summon icon brings her back
                     dismissHere();
@@ -2501,6 +2517,9 @@ public class TailmonService extends Service {
 
     private static final int M_OFF = 1, M_ROAM = 2, M_SUMMON = 3, M_SEND = 4, M_UPDATE = 5;
 
+    /** a module of the account (the modules document) is on; one not named there is on (notes, shortcuts, alarm default 1) */
+    private boolean moduleOn(String key) { return Account.modules(this).optInt(key, 1) != 0; }
+
     private void publishMenu(boolean force) {
         // with the screen off only a new battery value goes out (폰 배터리: the PC wants it while the phone is dark too)
         if (destroyed || !Account.signedIn(this) || me.isEmpty() || (!screenOn && !(handoff != null && handoff.takePending()))) return;
@@ -2516,8 +2535,9 @@ public class TailmonService extends Service {
                     .put(new JSONObject().put("id", M_OFF).put("t", Tx.t("MENU_OFF")).put("x", true));
             JSONObject menu = new JSONObject().put("kind", "android").put("items", items);
             JSONObject bat = handoff == null ? null : handoff.battery();   // 폰 배터리: {p, c}, only while the module is on
-            if (bat != null) doc.put("bat", bat);
-            json = doc.toString();
+            if (bat != null) menu.put("bat", bat);
+            if (Alarms.moduleOn(this)) menu.put("alarmSeq", Alarms.scheduledSeq(this));   // 알람: the view's seq AlarmManager is set for ("폰에 예약됨")
+            json = menu.toString();
         } catch (Exception e) { return; }
         long now = android.os.SystemClock.elapsedRealtime();
         if (!force && json.equals(menuSent) && now - menuAt < MENU_BEAT_MS) return;

@@ -79,7 +79,7 @@ import java.util.Locale;
    takes that room on a long list), and a small schedule card beside her ("10분 뒤" in the accent colour, the event's
    title, 닫기), which a tap dismisses; both follow the accent, the text size and the animation scale. */
 final class PetBubble {
-    static final int EDIT = 1, ROAM = 2, WEB = 3, RECORD = 4, EXIT = 6, FEED = 7, PARCEL = 8, CLIP = 9, NOTE = 10;   // ROAM: the widget's menu; here it is a chip
+    static final int EDIT = 1, ROAM = 2, WEB = 3, RECORD = 4, EXIT = 6, FEED = 7, PARCEL = 8, CLIP = 9, NOTE = 10, ALARM = 12;   // ROAM: the widget's menu; here it is a chip
     static final int DISMISS = 11;   // 소환 해제 (2026-12-08; secretary.c BUBBLE_DISMISS): TailmonService.dismissHere
 
     interface Host {
@@ -89,6 +89,9 @@ final class PetBubble {
         int sizeMax();                  // the largest step this phone's screen takes (TailmonService.sizeMax)
         boolean recordOn();             // the 화면 녹화 module is on for this account
         boolean clipOn();               // the 클립보드 보내기 module is on for this account (Handoff, ClipActivity)
+        boolean noteOn();               // the 메모 module is on (off: no 메모 button; the notes stay as they are)
+        boolean shortcutsOn();          // the 바로가기 module is on (off: no shortcut rows, no 바로가기 편집; the slots stay as they are)
+        boolean alarmOn();              // the 알람 module is on (Alarms.java)
         boolean recording();            // a recording runs now (ScreenRecorder)
         int setting(String key);        // the account's `pet` document: sound (0 / 1), accent (0-5), tsize (0-2)
         void action(int kind);
@@ -691,11 +694,12 @@ final class PetBubble {
     /* ------------------------------------------------------------ contents (secretary.c geometry, 1 PC pixel = 1 dp) */
 
     private void build() {
-        total = ShortcutsActivity.slots(context).size();
+        final boolean shortcuts = host.shortcutsOn();   // 바로가기 module off: only the header, the quick settings and the buttons
+        total = shortcuts ? ShortcutsActivity.slots(context).size() : 0;
         LinearLayout head = new LinearLayout(context);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = fit(text(Tx.t("B_TITLE"), 15, t.ink, true), 15);
+        TextView title = fit(text(shortcuts ? Tx.t("B_TITLE") : Tx.t("AIMON"), 15, t.ink, true), 15);
         title.setPadding(px(6), 0, 0, 0);
         title.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(title, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT));
@@ -737,27 +741,32 @@ final class PetBubble {
             head.addView(search, sp);
         }
         card.addView(head, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(31)));
-        rows = new LinearLayout(context);
-        rows.setOrientation(LinearLayout.VERTICAL);
-        if (total > ROWS_SHOWN) {   // a longer list scrolls (the PC's rule), its edges fade where rows go on
-            ScrollView scroll = new ScrollView(context);
-            listScroll = scroll;
-            scroll.setVerticalScrollBarEnabled(true);
-            scroll.setScrollbarFadingEnabled(true);
-            scroll.setScrollBarSize(px(3));
-            scroll.setVerticalScrollbarThumbDrawable(round(fade(t.ink3, 0.6f), 1.5f));
-            scroll.setVerticalFadingEdgeEnabled(true);
-            scroll.setFadingEdgeLength(px(18));
-            scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-            scroll.setSmoothScrollingEnabled(true);
-            scroll.addView(rows, new ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
-            card.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-                    px(ROWS_SHOWN * (ROW_H + ROW_GAP) - ROW_GAP)));   // the room stays whatever the filter leaves
+        if (shortcuts) {
+            rows = new LinearLayout(context);
+            rows.setOrientation(LinearLayout.VERTICAL);
+            if (total > ROWS_SHOWN) {   // a longer list scrolls (the PC's rule), its edges fade where rows go on
+                ScrollView scroll = new ScrollView(context);
+                listScroll = scroll;
+                scroll.setVerticalScrollBarEnabled(true);
+                scroll.setScrollbarFadingEnabled(true);
+                scroll.setScrollBarSize(px(3));
+                scroll.setVerticalScrollbarThumbDrawable(round(fade(t.ink3, 0.6f), 1.5f));
+                scroll.setVerticalFadingEdgeEnabled(true);
+                scroll.setFadingEdgeLength(px(18));
+                scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+                scroll.setSmoothScrollingEnabled(true);
+                scroll.addView(rows, new ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+                card.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                        px(ROWS_SHOWN * (ROW_H + ROW_GAP) - ROW_GAP)));   // the room stays whatever the filter leaves
+            } else {
+                listScroll = null;
+                card.addView(rows, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            }
         } else {
+            rows = null;
             listScroll = null;
-            card.addView(rows, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         }
-        renderRows();
+        if (shortcuts) renderRows();
         View divider = new View(context);
         divider.setBackgroundColor(t.line);
         LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, px(1)));
@@ -765,7 +774,7 @@ final class PetBubble {
         dp.leftMargin = dp.rightMargin = px(6);
         card.addView(divider, dp);
         boolean[] quick = {true};
-        kinds(host.layout(), host.recordOn(), host.recording(), host.clipOn(), quick);
+        kinds(host.layout(), host.recordOn(), host.recording(), host.clipOn(), host.noteOn(), host.shortcutsOn(), host.alarmOn(), quick);
         if (quick[0]) buildQuick();   // 말풍선 구성 can hide the quick settings
         btnBox = new LinearLayout(context);
         btnBox.setOrientation(LinearLayout.VERTICAL);
@@ -782,7 +791,7 @@ final class PetBubble {
         btnViews.clear();
         bCarry = -1;
         bCarrying = false;
-        int[] kinds = kinds(host.layout(), host.recordOn(), host.recording(), host.clipOn(), new boolean[] {true});
+        int[] kinds = kinds(host.layout(), host.recordOn(), host.recording(), host.clipOn(), host.noteOn(), host.shortcutsOn(), host.alarmOn(), new boolean[] {true});
         btnKinds = kinds;
         LinearLayout line = null;
         int half = (ITEM_W - 6) / 2;
@@ -1088,6 +1097,7 @@ final class PetBubble {
             case PARCEL: return "file";
             case CLIP: return "clip";
             case NOTE: return "note";
+            case ALARM: return "alarm";
             case DISMISS: return "dismiss";
             default: return null;
         }
@@ -1444,7 +1454,7 @@ final class PetBubble {
        the editor and a way out. A hidden 화면 녹화 still shows while a recording runs (녹화 중지), as on the PC. A word can end in
        `:k` (a letter that presses the button on a PC, 2026-12-06): the phone's bubble has no keyboard, so it reads past it, and
        skips `web:k` (아이몬 메뉴's PC letter, 2026-12-08) as an unknown word. */
-    static final String[] ITEMS = {"page", "edit", "screen", "record", "feed", "file", "clip", "find", "note", "dismiss", "quick"};
+    static final String[] ITEMS = {"page", "edit", "screen", "record", "feed", "file", "clip", "find", "note", "alarm", "dismiss", "quick"};
 
     /** every item of ITEMS in the layout's order; hidden gets the ones written with '-'. Unknown words and repeats are skipped. */
     static List<String> layoutOrder(String text, java.util.Set<String> hidden) {
@@ -1467,18 +1477,19 @@ final class PetBubble {
     }
 
     /** the buttons of this bubble in order, 아이몬 메뉴 and 아이몬 종료 last; quick[0]: the quick settings row shows */
-    private static int[] kinds(String layout, boolean record, boolean recording, boolean clip, boolean[] quick) {
+    private static int[] kinds(String layout, boolean record, boolean recording, boolean clip, boolean note, boolean shortcuts, boolean alarm, boolean[] quick) {
         java.util.Set<String> hidden = new java.util.HashSet<>();
         ArrayList<Integer> k = new ArrayList<>();
         for (String id : layoutOrder(layout, hidden)) {
             boolean on = !hidden.contains(id);
             switch (id) {
-                case "edit": if (on) k.add(EDIT); break;
+                case "edit": if (on && shortcuts) k.add(EDIT); break;
                 case "record": if ((on && record) || recording) k.add(RECORD); break;
                 case "feed": if (on) k.add(FEED); break;
                 case "file": if (on) k.add(PARCEL); break;
                 case "clip": if (on && clip) k.add(CLIP); break;
-                case "note": if (on) k.add(NOTE); break;
+                case "note": if (on && note) k.add(NOTE); break;
+                case "alarm": if (on && alarm) k.add(ALARM); break;
                 case "dismiss": if (on) k.add(DISMISS); break;
                 case "quick": quick[0] = on; break;
                 default: break;   // page, screen, find: the PC's
@@ -1500,6 +1511,7 @@ final class PetBubble {
             case PARCEL: return Tx.t("B_PARCEL");
             case CLIP: return Tx.t("B_CLIP");
             case NOTE: return Tx.t("B_NOTE");
+            case ALARM: return Tx.t("B_ALARM");
             case DISMISS: return Tx.t("B_DISMISS");
             case WEB: return Tx.t("B_WEB");
             case EXIT: return Tx.t("B_EXIT");

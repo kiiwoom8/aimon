@@ -5613,6 +5613,29 @@ Kim: "set note and shortcuts of aimon into module, which removes note from my ai
   font link. Rule: a new icon goes into `icon_names`; `tools/modules_web_test.py` checks the 모듈 tab's.
 - `lockLibrary` (a community change on its way) locked every control of the 모듈 tab; it now locks `#modHome` only, so a note being written is left alone.
 
+### Android: the alarm module, and notes and shortcuts as modules (2026-12-11)
+
+The phone half of 오아's module design (team 협업 cmxija5re; the server `Alarms.js`, the PC and the web page are 시영's and 라다's).
+`Alarms`, `AlarmReceiver`, `AlarmRing`, `AlarmActivity` (docs/ANDROID.md "알람"), the bubble item `alarm` after `note`
+(`PetBubble.ALARM`, `ITEMS`, `kinds`), the Host switches `noteOn` / `shortcutsOn` / `alarmOn`, the module-off guards in
+`NoteActivity`, `ShareActivity` and the service, `MainActivity` sections `note` / `alarm` / `shortcuts` and Back closing a
+module page, `TailmonBoot` setting AlarmManager before its pet gate. Manifest: `USE_FULL_SCREEN_INTENT`, `WAKE_LOCK`,
+`FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `AlarmActivity` (showWhenLocked, turnScreenOn), `AlarmRing` (mediaPlayback),
+`AlarmReceiver` (TIME_SET, TIMEZONE_CHANGED); the Play manifest removes `USE_FULL_SCREEN_INTENT`.
+
+- **Found on the way: the phone's menu items never reached the web page.** `TailmonService.publishMenu` built the `menu`
+  object and then published the presence document (`doc`, which it also changed: `doc.put("bat", ...)`) since the battery
+  line of `3b23266` (2026-12-04). It publishes `menu` now, with `bat` and `alarmSeq`. Rule: after adding a field to a
+  document, read the line that serialises it, not the one that builds it.
+- **Checked:** `tools/android_javac.sh` (names and types of all 37 files), `tools/i18n_test.mjs`, `tools/pet_settings_test.mjs`.
+  **Not checked:** nothing ran on a device or the emulator: the ring, AlarmManager in Doze, the full-screen intent over the
+  lock screen and the foreground-service start from the alarm broadcast are reasoned from the documentation. Test on the
+  phone: an alarm 2 minutes ahead with the screen off and the pet off; 끄기 on the PC while it rings; airplane mode, 다시 알림,
+  then network back; reboot with an alarm set.
+- **Lessons:** a ring that depends on the pet service is no alarm: scheduling lives in a manifest receiver and the kept view.
+  A notification-only fallback rings when Android refuses the foreground service. `Tx.t` with a ternary inside hides rows
+  from `i18n_test`: write `cond ? Tx.t("A") : Tx.t("B")`.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)

@@ -33,7 +33,10 @@ import java.util.concurrent.Executors;
    cross-origin iframe; since 2026-12-03 the page has its own host, R.string.web_url on the Oracle VM, and the app opens
    the `web` address webCode gives). Links that leave the page's host and Google's Apps Script hosts open in the
    browser. Extras: "page" (home, shop, pvp, community, settings), "account" (= settings), "update" (the update
-   notification), "section" ("shortcuts" with page settings: the page scrolls to 설정 → 바로가기, the bubble's 바로가기 편집).
+   notification), "section" ("shortcuts", "note" or "alarm": the page opens that module's page in the 모듈 tab, the same
+   words as its ?s=; the bubble's 바로가기 편집 adds "edit", the bubble's 알람 item and the clock icon of Android's
+   alarm line send "alarm"; a module switched off opens the module list). Back first asks the page to close an open module
+   page (window.modClose(), true = it did), then leaves as before.
    The pet over other apps is on by default: the first time the app runs signed in without the overlay
    permission it opens Android's permission screen once (Kim 2026-12-03: "default to 다른 앱 위에 표시").
    Since 2026-12-08 the page shows no menu while she cannot appear on this phone (web.html renderGate; Kim: "when this
@@ -124,8 +127,10 @@ public final class MainActivity extends Activity {
         return i == null || !"shortcuts".equals(i.getStringExtra("section")) ? 0 : Math.max(0, Math.min(30, i.getIntExtra("edit", 0)));
     }
 
+    /** the module page the web page opens (the same words as its ?s=): 바로가기, 메모, 알람 */
     private static String sectionOf(Intent i) {
-        return i != null && "shortcuts".equals(i.getStringExtra("section")) ? "shortcuts" : "";
+        String s = i == null ? null : i.getStringExtra("section");
+        return "shortcuts".equals(s) || "note".equals(s) || "alarm".equals(s) ? s : "";
     }
 
     private static String pageOf(Intent i) {
@@ -421,6 +426,15 @@ public final class MainActivity extends Activity {
         updates.execute(() -> {
             String line = Updater.check(this, force || pendingUpdate);
             updateLine = line.isEmpty() ? (force ? Tx.t("M_LATEST") : "") : line;
+        });
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (web == null) { super.onBackPressed(); return; }
+        web.evaluateJavascript("!!(window.modClose && window.modClose())", closed -> {
+            if (!"true".equals(closed)) super.onBackPressed();
         });
     }
 

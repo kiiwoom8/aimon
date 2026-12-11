@@ -1,0 +1,391 @@
+package com.kiiwoom8.aimon;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.media.AudioAttributes;
+import android.media.AudioManager;
+import android.media.Ringtone;
+import android.media.RingtoneManager;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.provider.Settings;
+
+/* The ring of the 알람 module (docs/ANDROID.md "알람"): a foreground service (mediaPlayback) that plays the alarm sound on the
+   alarm stream, vibrates, shows the notification with 끄기 / 다시 알림 and opens AlarmActivity over the lock screen. One ring at
+   a time (a second fire waits for the first one's end: Alarms.schedule picks it up). It rings 3 minutes (a timer 1 minute),
+   the sound rising from 20 % to 100 % in the first minute when the alarm has `rise`; nobody answering is `auto` (the server
+   snoozes it, up to three times, then it is missed). While it rings the phone reads the view every 3 seconds, so a stop or a
+   snooze on the PC or the web page ends it here (the view no longer has that fire). 끄기 and 다시 알림 are answers kept by
+   Alarms.complete (sent when there is a network). When Android refuses a foreground service from the background, the
+   notification alone rings (a looping alarm sound of its own channel), and its buttons answer without this service.
+   Everything here runs on the main thread except the network read. */
+public class AlarmRing extends Service {
+    static final String CHANNEL = "alarm", CHANNEL_LOUD = "alarm_loud";
+    static final int NOTE_RING = 7420;
+    static final long ALARM_MS = 3 * 60000L, TIMER_MS = 60000L, RISE_MS = 60000L, POLL_MS = 3000L;
+
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static Context appRef;   // the application context: a ring that only has its notification ends from a timer
+    private static AlarmRing instance;
+    private static boolean ringing;
+    private static String lastId = "";   // the answer given last (a second tap on the other button, or on the same, is not sent again)
+    private static long lastAt;
+    private static String curId = "", curLabel = "", curKind = "alarm";
+    private static long curAt;
+    private static int curSnz = 5;
+    private static Runnable watcher;   // AlarmActivity, main thread
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private Ringtone tone;
+    private Vibrator vibrator;
+    private PowerManager.WakeLock lock;
+    private boolean volumeChanged, polling, rise;
+    private int volumeWas;
+    private long startedAt;
+
+    /* ------------------------------------------------------------ what the activity reads */
+
+    static boolean ringing() { return ringing; }
+    static String label() { return curLabel; }
+    static String kind() { return curKind; }
+    static int snoozeMinutes() { return curSnz; }
+    static String id() { return curId; }
+    static long at() { return curAt; }
+
+    /** the open AlarmActivity hears of a start and an end (main thread); null when it closes */
+    static void watch(Runnable r) { watcher = r; }
+
+    private static void changed() {
+        if (watcher != null) watcher.run();
+    }
+
+    /* ------------------------------------------------------------ start and answer (main thread) */
+
+    /** AlarmManager's setAlarmClock fired (AlarmReceiver): ring `id` at `at` unless it was stopped elsewhere, edited away or rung here */
+    static void fire(Context app, String id, long at) {
+        if (id == null || id.isEmpty() || !Alarms.moduleOn(app)) { Alarms.schedule(app); return; }
+        if (ringing) return;   // one ring at a time: this fire waits, Alarms.schedule takes it up when the ring ends
+        Alarms.Fire f = Alarms.match(Alarms.cached(app), id, at);
+        if (f == null || !f.item.phoneRings() || Alarms.handled(app, id, f.at)) { Alarms.schedule(app); return; }
+        Alarms.markHandled(app, id, f.at);   // this phone rings it once
+        Intent start = new Intent(app, AlarmRing.class).putExtra("id", id).putExtra("at", f.at);
+        try {
+            app.startForegroundService(start);
+        } catch (RuntimeException e) {   // Android refused a foreground service from the background: the notification rings
+            appRef = app;
+            ringing = true;   // ended by an answer, or by the timer below (a ring with no service has no poll)
+            curId = f.item.id;
+            curAt = f.at;
+            curLabel = Alarms.title(f.item);
+            curKind = f.item.kind;
+            curSnz = f.item.snz;
+            loudNotification(app, f.item, f.at);
+            MAIN.postDelayed(NOTE_TIMEOUT, f.item.timer() ? TIMER_MS : ALARM_MS);
+            changed();
+        }
+        Alarms.schedule(app);   // the next one
+    }
+
+    private static final Runnable NOTE_TIMEOUT = () -> {
+        if (ringing && instance == null && appRef != null) answer(appRef, "auto", curId, curAt);
+    };
+
+    /** 끄기 / 다시 알림 (the notification's buttons and the activity's): stop or snooze the ring that goes (id, at) */
+    static void answer(Context c, String act, String id, long at) {
+        AlarmRing r = instance;
+        if (r != null && ringing) {
+            r.end(act);
+            return;
+        }
+        final Context app = c.getApplicationContext();
+        if (ringing) {   // a ring that only had its notification
+            if (!curId.isEmpty()) { id = curId; at = curAt; }
+            ringing = false;
+            MAIN.removeCallbacks(NOTE_TIMEOUT);
+            changed();
+        }
+        app.getSystemService(NotificationManager.class).cancel(NOTE_RING);
+        if (id == null || id.isEmpty() || (id.equals(lastId) && Math.abs(at - lastAt) <= Alarms.SAME_MS)) return;
+        lastId = id;
+        lastAt = at;
+        Alarms.complete(app, id, at, act);
+    }
+
+    /* ------------------------------------------------------------ the service */
+
+    @Override public IBinder onBind(Intent i) { return null; }
+
+    @Override
+    public int onStartCommand(Intent in, int flags, int startId) {
+        final String id = in == null ? null : in.getStringExtra("id");
+        final long at = in == null ? 0 : in.getLongExtra("at", 0);
+        Tx.init(this);
+        channels(this);
+        if (ringing) {   // fire() does not start a second one; keeps the first ring's notification
+            startForegroundNow(note(this, curLabel, curKind, curId, curAt, curSnz));
+            return START_NOT_STICKY;
+        }
+        Alarms.Fire f = Alarms.match(Alarms.cached(this), id, at);
+        String label = f == null ? "" : Alarms.title(f.item);
+        startForegroundNow(note(this, label, f == null ? "alarm" : f.item.kind, id == null ? "" : id, at, f == null ? 5 : f.item.snz));
+        if (f == null) {   // gone between the fire and here
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf();
+            Alarms.schedule(this);
+            return START_NOT_STICKY;
+        }
+        instance = this;
+        ringing = true;
+        curId = f.item.id;
+        curAt = f.at;
+        curLabel = label;
+        curKind = f.item.kind;
+        curSnz = f.item.snz;
+        rise = f.item.rise;
+        startedAt = SystemClock.elapsedRealtime();
+        PowerManager pm = getSystemService(PowerManager.class);
+        if (pm != null) {
+            lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "aimon:alarm");
+            lock.acquire(ALARM_MS + 30000L);
+        }
+        startSound();
+        startVibration();
+        main.postDelayed(timeout, f.item.timer() ? TIMER_MS : ALARM_MS);
+        main.postDelayed(poll, POLL_MS);
+        if (Settings.canDrawOverlays(this)) {   // the pet's permission also lets the ring come in front at once
+            try {
+                startActivity(new Intent(this, AlarmActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (RuntimeException ignored) { /* the notification's full-screen intent shows it */ }
+        }
+        changed();
+        return START_NOT_STICKY;
+    }
+
+    private void startForegroundNow(Notification n) {
+        try {
+            startForeground(NOTE_RING, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        } catch (RuntimeException e) {
+            android.util.Log.w("Aimon", "alarm foreground: " + e.getMessage());
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        release();
+        super.onDestroy();
+    }
+
+    /** the answer: stop / snooze / auto (nobody answered), or null when the view says it was ended elsewhere */
+    private void end(String act) {
+        if (!ringing) return;
+        final String id = curId;
+        final long at = curAt;
+        final boolean last = "auto".equals(act) && lastChance(id);
+        lastId = id;
+        lastAt = at;
+        release();
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
+        changed();
+        final Context app = getApplicationContext();
+        if (act != null) {
+            Alarms.complete(app, id, at, act);
+            if (last) {   // the third time nobody answered: the phone says it was missed
+                Alarms.View v = Alarms.cached(app);
+                Alarms.Item it = v == null ? null : v.find(id);
+                if (it != null) Alarms.missedCard(app, it, at);
+            }
+        } else {
+            Alarms.schedule(app);
+        }
+    }
+
+    /** the unanswered ring that used up the last automatic snooze */
+    private boolean lastChance(String id) {
+        Alarms.View v = Alarms.cached(this);
+        Alarms.Item it = v == null ? null : v.find(id);
+        return it != null && it.autos >= Alarms.MAX_AUTO;
+    }
+
+    private void release() {
+        ringing = false;
+        instance = null;
+        main.removeCallbacks(timeout);
+        main.removeCallbacks(poll);
+        main.removeCallbacks(louder);
+        if (tone != null) {
+            try { tone.stop(); } catch (RuntimeException ignored) { /* never started */ }
+            tone = null;
+        }
+        if (vibrator != null) {
+            try { vibrator.cancel(); } catch (RuntimeException ignored) { /* gone */ }
+            vibrator = null;
+        }
+        if (volumeChanged) {
+            try { getSystemService(AudioManager.class).setStreamVolume(AudioManager.STREAM_ALARM, volumeWas, 0); }
+            catch (RuntimeException ignored) { /* Do Not Disturb */ }
+            volumeChanged = false;
+        }
+        if (lock != null) {
+            try { if (lock.isHeld()) lock.release(); } catch (RuntimeException ignored) { /* released */ }
+            lock = null;
+        }
+    }
+
+    private final Runnable timeout = () -> end("auto");
+
+    /** every 3 s: has the ring been ended on another device? (the view no longer has this fire, or the alarm changed) */
+    private final Runnable poll = new Runnable() {
+        @Override public void run() {
+            if (!ringing) return;
+            main.postDelayed(this, POLL_MS);
+            if (polling) return;
+            polling = true;
+            final Context app = getApplicationContext();
+            final String id = curId;
+            final long at = curAt;
+            new Thread(() -> {
+                Alarms.View v = null;
+                try { v = Alarms.fetch(app, 5000); } catch (Exception ignored) { /* offline: it rings on */ }
+                final Alarms.View seen = v;
+                main.post(() -> {
+                    polling = false;
+                    if (!ringing || seen == null || !id.equals(curId)) return;
+                    Alarms.Fire f = Alarms.match(seen, id, at);
+                    if (f == null || !f.item.phoneRings()) end(null);
+                    else curAt = f.at;   // the server's own time for this fire: the answer names it
+                });
+            }, "aimon-alarm-watch").start();
+        }
+    };
+
+    /* ------------------------------------------------------------ sound and vibration */
+
+    private final Runnable louder = new Runnable() {
+        @Override public void run() {
+            if (!ringing || tone == null) return;
+            float k = Math.min(1f, (SystemClock.elapsedRealtime() - startedAt) / (float) RISE_MS);
+            try { tone.setVolume(0.2f + 0.8f * k); } catch (RuntimeException ignored) { return; }
+            if (k < 1f) main.postDelayed(this, 1000);
+        }
+    };
+
+    private void startSound() {
+        AudioAttributes aa = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
+        try {   // an alarm stream turned all the way down would ring in silence: lift it to 60 %, put back afterwards
+            AudioManager am = getSystemService(AudioManager.class);
+            volumeWas = am.getStreamVolume(AudioManager.STREAM_ALARM);
+            if (volumeWas == 0) {
+                am.setStreamVolume(AudioManager.STREAM_ALARM, Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_ALARM) * 3 / 5), 0);
+                volumeChanged = true;
+            }
+        } catch (RuntimeException e) {
+            volumeChanged = false;   // Do Not Disturb may refuse: it rings at the volume it has
+        }
+        try {
+            Uri uri = alarmTone(this);
+            tone = uri == null ? null : RingtoneManager.getRingtone(this, uri);
+            if (tone != null) {
+                tone.setAudioAttributes(aa);
+                tone.setLooping(true);
+                tone.setVolume(rise ? 0.2f : 1f);
+                tone.play();
+                if (rise) main.postDelayed(louder, 1000);
+            }
+        } catch (RuntimeException e) {
+            tone = null;
+        }
+    }
+
+    @SuppressWarnings("deprecation")   // vibrate(effect, AudioAttributes) is the form every level from 26 has
+    private void startVibration() {
+        try {
+            vibrator = getSystemService(Vibrator.class);
+            if (vibrator != null && vibrator.hasVibrator()) {
+                AudioAttributes aa = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build();
+                vibrator.vibrate(VibrationEffect.createWaveform(new long[]{0, 700, 500}, 0), aa);
+            }
+        } catch (RuntimeException ignored) { /* no vibrator */ }
+    }
+
+    static Uri alarmTone(Context c) {
+        Uri tone = RingtoneManager.getActualDefaultRingtoneUri(c, RingtoneManager.TYPE_ALARM);
+        if (tone == null) tone = RingtoneManager.getActualDefaultRingtoneUri(c, RingtoneManager.TYPE_RINGTONE);
+        if (tone == null) tone = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+        return tone;
+    }
+
+    /* ------------------------------------------------------------ notification */
+
+    /** the quiet channel (this service makes the sound) and the loud one (the notification itself loops the sound when no service can) */
+    static void channels(Context c) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        NotificationChannel quiet = new NotificationChannel(CHANNEL, Tx.t("AL_CHANNEL"), NotificationManager.IMPORTANCE_HIGH);
+        quiet.setSound(null, null);
+        quiet.enableVibration(false);
+        quiet.setShowBadge(false);
+        quiet.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        nm.createNotificationChannel(quiet);
+        NotificationChannel loud = new NotificationChannel(CHANNEL_LOUD, Tx.t("AL_CHANNEL_LOUD"), NotificationManager.IMPORTANCE_HIGH);
+        loud.setSound(alarmTone(c), new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+        loud.enableVibration(true);
+        loud.setVibrationPattern(new long[]{0, 700, 500});
+        loud.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        nm.createNotificationChannel(loud);
+    }
+
+    private static PendingIntent broadcast(Context c, int code, String action, String id, long at) {
+        Intent i = new Intent(c, AlarmReceiver.class).setAction(action).putExtra("id", id).putExtra("at", at);
+        return PendingIntent.getBroadcast(c, code, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    private static Notification.Builder builder(Context c, String channel, String label, String kind, String id, long at, int snz) {
+        PendingIntent open = PendingIntent.getActivity(c, 7423, new Intent(c, AlarmActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        boolean timer = "timer".equals(kind);
+        Notification.Builder b = new Notification.Builder(c, channel)
+                .setSmallIcon(R.drawable.ic_tailmon)
+                .setContentTitle(!label.isEmpty() ? label : timer ? Tx.t("AL_TIMER") : Tx.t("B_ALARM"))
+                .setContentText(timer ? Tx.t("AL_TIMER_DONE") : Tx.t("AL_RINGING"))
+                .setCategory(Notification.CATEGORY_ALARM)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setContentIntent(open)
+                .setFullScreenIntent(open, true);
+        if (!timer) b.addAction(Alarms.action(c, Tx.t("AL_SNOOZE", snz), broadcast(c, 7421, AlarmReceiver.SNOOZE, id, at)));
+        b.addAction(Alarms.action(c, Tx.t("AL_STOP"), broadcast(c, 7422, AlarmReceiver.STOP, id, at)));
+        return b;
+    }
+
+    private static Notification note(Context c, String label, String kind, String id, long at, int snz) {
+        return builder(c, CHANNEL, label, kind, id, at, snz).build();
+    }
+
+    /** no foreground service could start: the notification rings by itself (its channel's alarm sound, repeating until answered) */
+    private static void loudNotification(Context app, Alarms.Item it, long at) {
+        try {
+            channels(app);
+            Notification n = builder(app, CHANNEL_LOUD, Alarms.title(it), it.kind, it.id, at, it.snz)
+                    .setTimeoutAfter(it.timer() ? TIMER_MS : ALARM_MS).build();
+            n.flags |= Notification.FLAG_INSISTENT;
+            app.getSystemService(NotificationManager.class).notify(NOTE_RING, n);
+        } catch (RuntimeException e) {
+            android.util.Log.w("Aimon", "alarm not shown: " + e.getMessage());
+        }
+    }
+}
