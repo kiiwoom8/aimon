@@ -32,6 +32,7 @@ update.o: update.c common.h version.h FORCE
 
 .PHONY: FORCE
 FORCE:
+aimon_notes.o: aimon_draw.h
 aimon_handoff.o: aimon_handoff.h
 secretary.o secretary_motion.o tailmon_core.o: tailmon_core.h
 secretary.o secretary_motion.o: secretary_motion.h
