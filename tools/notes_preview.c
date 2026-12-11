@@ -172,7 +172,7 @@ static void measure(const char *name)
         }
     }
     for (i = 0; i < g_nrow; ++i)
-        if (g_row[i].h < S(52) || g_row[i].th > S(4 * 40)) { printf("WARN %s: row %d height %d\n", name, i, g_row[i].h); ++g_warn; }
+        if (g_row[i].h < S(52) || g_row[i].th > S((row_rich(&g_row[i]) ? 8 : 4) * 40)) { printf("WARN %s: row %d height %d\n", name, i, g_row[i].h); ++g_warn; }
     printf("%s: window %dx%d list %d..%d content %d scroll_max %d chips %d rows %d\n", name, L.W, L.H, L.list_t, L.list_b, L.content_h,
            L.scroll_max, L.nchips, g_nrow);
 }
@@ -859,6 +859,8 @@ static void keep_open(void (*pal)(SecretaryPalette *), int tsize, int theme, UIN
     pump(100);
 }
 
+static int lab_find(const WCHAR *w);
+
 static void keep_states(const char *tag, void (*pal)(SecretaryPalette *), int tsize, int theme, UINT dpi)
 {
     WCHAR n[80];
@@ -869,6 +871,29 @@ static void keep_states(const char *tag, void (*pal)(SecretaryPalette *), int ts
     g_hover.k = H_ROW; g_hover.i = 3;
     relayout();
     save(KNAME("hover-coloured"));
+    g_hover.k = H_BOX; g_hover.i = 3 * 1024 + 1;   // the pointer on the second line's box
+    relayout();
+    save(KNAME("box-hover"));
+    g_hover.k = H_NONE;
+    lab_pick(lab_find(L"집안일"));   // the label's chip picked: only its notes
+    save(KNAME("label"));
+    lab_pick(0);
+    g_hover.k = H_LAB; g_hover.i = 2;
+    relayout();
+    save(KNAME("label-hover"));
+    g_hover.k = H_NONE;
+    set_field_text(L"[ ] 우유\n[x] 계란");
+    relayout();
+    save(KNAME("composer-check"));
+    set_field_text(L"");
+    ensure_visible(row_index("n0000204"));
+    relayout();
+    save(KNAME("checklist"));
+    g_scroll = L.scroll_max;
+    relayout();
+    save(KNAME("scrolled-end"));
+    g_scroll = 0;
+    relayout();
     g_hover.k = H_MORE; g_hover.i = 0;
     relayout();
     save(KNAME("hover-more"));
@@ -949,6 +974,21 @@ static int pin_index(const char *id)
     return i;
 }
 
+static int lab_find(const WCHAR *w)
+{
+    int k;
+    for (k = 0; k < g_labs.n; ++k) if (_wcsicmp(g_labs.w[k], w) == 0) return k + 1;
+    return 0;
+}
+
+static BOOL field_is(const WCHAR *want)
+{
+    WCHAR lf[200];
+    int a, b;
+    field_lf(lf, 200, &a, &b);
+    return wcscmp(lf, want) == 0;
+}
+
 // Clicks and keys through the real handlers: the menu, pin, colour, 보관, undo, 보관함, and an older server seeing none of it.
 static void keep_check(void)
 {
@@ -1012,6 +1052,53 @@ static void keep_check(void)
     panel_key(VK_ESCAPE);
     KCHECK(!g_menu_on, "Esc closes the menu");
     g_zone = Z_NONE; g_key_nav = FALSE;
+    // the checklist of 주말 청소 (4 boxes, 2 ticked): a click on a box ticks its line, the progress follows
+    {
+        ChkBox bx[CHK_MAX];
+        int nb = 0, d, a, k;
+        i = row_index("n0000204");
+        ensure_visible(i);
+        relayout();
+        rich_walk(NULL, NULL, &g_row[i], i, row_text_x(), row_rect(i).top + S(13), row_text_w(), rich_lines(), 0, 0, 0, 0, bx, &nb, CHK_MAX);
+        KCHECK(nb == 4 && bx[0].line == 1, "the checklist note shows its four boxes");
+        nc_check_progress(g_row[i].text, &d, &a);
+        KCHECK(d == 2 && a == 4, "two of four are ticked");
+        if (nb == 4) {
+            click_rect(bx[0].box);
+            i = row_index("n0000204");
+            nc_check_progress(g_row[i].text, &d, &a);
+            KCHECK(d == 3 && a == 4 && wcsstr(g_row[i].text, L"[x] 욕실"), "a click on a box ticks its line");
+            relayout();
+            rich_walk(NULL, NULL, &g_row[i], i, row_text_x(), row_rect(i).top + S(13), row_text_w(), rich_lines(), 0, 0, 0, 0, bx, &nb, CHK_MAX);
+            click_rect(bx[1].box);
+            i = row_index("n0000204");
+            nc_check_progress(g_row[i].text, &d, &a);
+            KCHECK(d == 2 && a == 4, "and unticks a ticked one");
+        }
+        // the label chips: pick one, only its notes stay; again, all
+        KCHECK(L.lab_on && L.nlab == g_labs.n + 1 && lab_find(L"집안일") > 0, "the labels of the list are chips");
+        k = lab_find(L"병원");
+        KCHECK(k > 0, "병원 is a label");
+        lab_pick(k);
+        KCHECK(g_nrow == 1 && wcsstr(g_row[0].text, L"치과"), "a label chip filters the list");
+        click_rect(L.labc[0]);
+        KCHECK(!g_lab[0] && g_nrow == 6, "모두 shows them all again");
+        tab_switch(1);
+        KCHECK(g_lab[0] == 0, "a tab switch clears the filter");
+        tab_switch(0);
+        // the composer: the button puts a box on the line, Enter goes on to the next, an empty one ends the list
+        set_field_text(L"장보기");
+        click_rect(L.chk);
+        KCHECK(field_is(L"[ ] 장보기"), "the checklist button puts a box in front of the line");
+        click_rect(L.chk);
+        KCHECK(field_is(L"장보기"), "and takes it off again");
+        set_field_text(L"[ ] 우유");
+        KCHECK(check_enter() && field_is(L"[ ] 우유\n[ ] "), "Enter on a checklist line goes on to a next box");
+        KCHECK(check_enter() && field_is(L"[ ] 우유\n"), "Enter on an empty box ends the list");
+        set_field_text(L"그냥 글");
+        KCHECK(!check_enter(), "Enter on another line sends as before");
+        set_field_text(L"");
+    }
     // the 보관함 button
     click_rect(L.arc_btn);
     KCHECK(g_arc_view, "the head's button opens the 보관함");

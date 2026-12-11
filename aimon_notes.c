@@ -1546,7 +1546,7 @@ typedef struct { char req[48]; BOOL edit; char id[16]; WCHAR text[NT_MEMO + 1]; 
 typedef struct { int k, i; } Hit;
 enum { H_NONE = 0, H_HEAD, H_CLOSE, H_ROW, H_CHECK, H_TRASH, H_UNDO, H_ED_DEL, H_ED_CANCEL, H_CHIP, H_SEND, H_PILL, H_THUMB, H_TAB, H_ED_KIND, H_CAL_BTN,
        H_CAL_PREV, H_CAL_NEXT, H_CAL_DAY, H_PK_DATE, H_PK_HOUR, H_PK_MIN, H_PK_OK, H_DIAL, H_SHEET,
-       H_MORE, H_ARC_BTN, H_MENU_SW, H_MENU_IT, H_MENU_BG, H_MENU_OUT };
+       H_MORE, H_ARC_BTN, H_MENU_SW, H_MENU_IT, H_MENU_BG, H_MENU_OUT, H_BOX, H_LAB, H_CHK };
 enum { Z_NONE = 0, Z_LIST, Z_CHIPS };
 typedef struct { int kind; WCHAR text[48]; RECT r; BOOL bold_w; } Chip;
 
@@ -1637,6 +1637,9 @@ static BOOL g_menu_on;
 static char g_menu_id[16];                     // the note the menu is for
 static int g_menu_f = -1;                      // the keyboard's place in the menu: 0..11 a swatch, 12.. an item; -1 none
 static int g_pin_n;
+static NcLabels g_labs;                        // the labels of the notes in the list on show (before the filter)
+static WCHAR g_lab[NC_LABEL_LEN + 1];          // the label filter, "" = all
+static int g_lab_x;                            // the label strip's scroll
 static BOOL g_mv_armed, g_mv_late;             // armed: pressed on an open note (a drag starts when the pointer moves); late: a list came meanwhile
 
 // layout (client px)
@@ -1644,6 +1647,9 @@ static struct {
     int W, H, head_h, list_t, list_b, content_h, scroll_max, head_x;
     RECT close, undo, undo_btn, rule, edbar, ed_del, ed_cancel, ed_kind, line, pill, field, send, thumb, tab[3];
     RECT arc_btn;
+    RECT lab, chk, labc[NC_LABELS + 1];   // the label chips' strip, the composer's checklist button, the chips
+    int nlab, lab_total;
+    BOOL lab_on;
     RECT cal_btn, cal, sheet, pk_date, pk_hour, pk_colon, pk_min, pk_ok, body;   // cal: 할 일's month; sheet: 시간 선택 over the list
     int dial_x, dial_y, dial_r;
     BOOL undo_on, line_on;
@@ -2557,6 +2563,7 @@ static void rows_rebuild(void)
         g_open_n = g_nrow;
         g_done_at = -1;
         g_pin_n = 0;
+        g_labs.n = 0;
         if (g_frow >= g_nrow) g_frow = g_nrow - 1;
         if (g_frow < 0) g_frow = 0;
         return;
@@ -2576,14 +2583,21 @@ static void rows_rebuild(void)
         }
         g_nrow = n;
     }
+    g_labs.n = 0;   // the labels of the list (all its notes), then only the notes with the picked one
+    if (notes_feat2() && !cal_on()) {
+        int m;
+        for (i = 0; i < g_nrow; ++i) if (g_row[i].k == g_tab) nc_labels_add(&g_labs, g_row[i].text);
+        for (m = 0; m < g_labs.n && g_lab[0] && _wcsicmp(g_labs.w[m], g_lab) != 0; ++m) {}
+        if (m >= g_labs.n) g_lab[0] = 0;   // the label is gone from every note
+    } else g_lab[0] = 0;
     {
         int n = 0;
         for (i = 0; i < g_nrow; ++i)
-            if (g_row[i].k == g_tab && !g_row[i].done) tmp[n++] = g_row[i];
+            if (g_row[i].k == g_tab && !g_row[i].done && (!g_lab[0] || nc_has_label(g_row[i].text, g_lab))) tmp[n++] = g_row[i];
         g_open_n = n;
         for (i = 0; i < g_nrow; ++i) {   // done ones: a tick made now first, the server's order after
             int at, end = n;
-            if (g_row[i].k != g_tab || !g_row[i].done) continue;
+            if (g_row[i].k != g_tab || !g_row[i].done || (g_lab[0] && !nc_has_label(g_row[i].text, g_lab))) continue;
             for (at = g_open_n; at < end && tmp[at].dkey >= g_row[i].dkey; ++at) {}
             memmove(tmp + at + 1, tmp + at, sizeof(Row) * (size_t)(end - at));
             tmp[at] = g_row[i];
@@ -3254,6 +3268,276 @@ static RECT month_cell(const Month *mo, long long day)
     return R(x, y, x + mo->cw, y + mo->ch);
 }
 
+// ---------------------------------------------------------------------------
+// Checklist lines and #labels in a note's text (feat >= 2)
+
+#define CHK_MAX 64
+typedef struct { int line; RECT box; } ChkBox;   // a checklist line's box: its line number (among all lines) and where it is drawn
+
+static BOOL text_rich(const WCHAR *t)
+{
+    int at = 0, s, e;
+    for (;;) {
+        int end = nc_line_end(t, at);
+        if (nc_check_line(t + at, end - at, NULL, NULL, NULL)) return TRUE;
+        if (!t[end]) break;
+        at = end + 1;
+    }
+    return nc_label_span(t, 0, &s, &e) != 0;
+}
+
+static BOOL row_rich(const Row *r) { return notes_feat2() && !cal_on() && text_rich(r->text); }
+static int rich_lines(void) { return g_tab ? 8 : 6; }
+
+// "2/5 done" for a note with a checklist.
+static BOOL row_prog(const Row *r, WCHAR *out, size_t cch)
+{
+    int d, a;
+    out[0] = 0;
+    if (!notes_feat2() || cal_on()) return FALSE;
+    nc_check_progress(r->text, &d, &a);
+    if (!a) return FALSE;
+    _snwprintf(out, cch, TX(T_NT_CHECK_PROG), d, a);
+    out[cch - 1] = 0;
+    return TRUE;
+}
+
+typedef GpStatus (WINGDIPAPI *MeasureRangesFn)(GpGraphics *, const WCHAR *, INT, const GpFont *, const RectF *, const GpStringFormat *, INT, GpRegion **);
+static MeasureRangesFn measure_ranges(void)
+{
+    static MeasureRangesFn fn;
+    static BOOL tried;
+    if (!tried) {   // the flat API's name is there, MinGW's C header does not declare it
+        HMODULE m = GetModuleHandleW(L"gdiplus.dll");
+        fn = m ? (MeasureRangesFn)(void *)GetProcAddress(m, "GdipMeasureCharacterRanges") : NULL;
+        tried = TRUE;
+    }
+    return fn;
+}
+
+// A line of a note: its #labels in the accent, the rest in col.
+static void rich_text(GpGraphics *g, GpSolidFill *br, GpFont *font, const WCHAR *text, const RECT *rc, unsigned int col, unsigned int acc)
+{
+    CharacterRange cr[8];
+    GpRegion *reg[8];
+    RectF lay;
+    MeasureRangesFn measure = measure_ranges();
+    int n = 0, from = 0, s, e, k, got = 0;
+    GraphicsState st;
+    while (n < 8 && nc_label_span(text, from, &s, &e)) { cr[n].First = s; cr[n].Length = e - s; ++n; from = e; }
+    lay.X = (REAL)rc->left; lay.Y = (REAL)rc->top; lay.Width = (REAL)(rc->right - rc->left); lay.Height = (REAL)(rc->bottom - rc->top);
+    for (k = 0; k < n && measure; ++k) {
+        GpStringFormat *fmt = NULL;
+        reg[k] = NULL;
+        if (GdipCloneStringFormat(sf_wrap, &fmt) != Ok) break;
+        if (GdipSetStringFormatMeasurableCharacterRanges(fmt, 1, &cr[k]) == Ok && GdipCreateRegion(&reg[k]) == Ok) {
+            if (measure(g, text, -1, font, &lay, fmt, 1, &reg[k]) == Ok) ++got;
+            else { GdipDeleteRegion(reg[k]); reg[k] = NULL; }
+        }
+        GdipDeleteStringFormat(fmt);
+        if (!reg[k]) break;
+    }
+    if (!got) { aimon_draw_drawtext(g, br, font, sf_wrap, text, rc, col); return; }
+    if (GdipSaveGraphics(g, &st) == Ok) {   // the text without the labels, then each label in the accent
+        for (k = 0; k < got; ++k) GdipSetClipRegion(g, reg[k], CombineModeExclude);
+        aimon_draw_drawtext(g, br, font, sf_wrap, text, rc, col);
+        GdipRestoreGraphics(g, st);
+    }
+    for (k = 0; k < got; ++k) {
+        if (GdipSaveGraphics(g, &st) == Ok) {
+            GdipSetClipRegion(g, reg[k], CombineModeIntersect);
+            aimon_draw_drawtext(g, br, font, sf_wrap, text, rc, acc);
+            GdipRestoreGraphics(g, st);
+        }
+        GdipDeleteRegion(reg[k]);
+    }
+}
+
+// A checklist box: an outline, or filled with a tick.
+static void chk_box(GpGraphics *g, GpSolidFill *br, const RECT *b, BOOL ticked, BOOL hot, unsigned int line, unsigned int fillc, unsigned int tickc)
+{
+    double cx = (b->left + b->right) / 2.0, cy = (b->top + b->bottom) / 2.0;
+    if (hot) {
+        RECT halo = *b;
+        InflateRect(&halo, S(5), S(5));
+        aimon_draw_fillrr(g, br, &halo, S(8), fadec(line, 0.14));
+    }
+    if (ticked) {
+        aimon_draw_fillrr(g, br, b, S(4), fillc);
+        tick(g, cx, cy, (double)(b->right - b->left) * 0.6, 1.8 * (double)S(1), tickc);
+    } else aimon_draw_strokerr(g, b, S(4), 1.7 * (double)S(1), line);
+}
+
+// A note's text line by line, a checklist line with its box in front: drawn when g is given, and measured; the boxes' places go to boxes.
+// Returns the height. At most maxlines lines' worth of height; the rest of a long note is cut (the last line gets its dots).
+static int rich_walk(GpGraphics *g, GpSolidFill *br, const Row *r, int ri, int x, int y, int w, int maxlines, unsigned int ink, unsigned int mute,
+                     unsigned int acc, unsigned int fill, ChkBox *boxes, int *nb, int cap)
+{
+    static WCHAR seg[NT_MEMO + 2];
+    const WCHAR *t = r->text;
+    int at = 0, line = 0, used = 0, one = (int)(line_h(f_row) + 0.99), shown = 0, bs = S(16);
+    int hot = g_hover.k == H_BOX && g_hover.i / 1024 == ri ? g_hover.i % 1024 : -1;
+    if (nb) *nb = 0;
+    for (;;) {
+        int end = nc_line_end(t, at), len = end - at, indent = 0, ticked = 0, words = 0, tx = x, tw = w, h, from = at;
+        BOOL chk = nc_check_line(t + at, len, &indent, &ticked, &words);
+        GpFont *font = r->done || (chk && ticked) ? f_row_done : f_row;
+        if (chk) {
+            tx = x + (indent > 8 ? 8 : indent) * S(6) + bs + S(8);
+            tw = w - (tx - x);
+            from = at + words;
+            len = end - from;
+        }
+        if (len > NT_MEMO) len = NT_MEMO;
+        memcpy(seg, t + from, (size_t)len * sizeof(WCHAR));
+        seg[len] = 0;
+        if (shown >= maxlines) break;
+        h = text_h(font, seg, tw, 1000);
+        {   // counted in lines of this text (a Korean or Japanese line is a little taller than a Latin one)
+            int hl = text_h(font, seg, 100000, 1), n = (h + hl / 2) / (hl > 0 ? hl : 1);
+            if (n < 1) n = 1;
+            if (shown + n > maxlines) { n = maxlines - shown; h = n * hl; }
+            shown += n;
+        }
+        if (chk) {
+            RECT b = R(tx - S(8) - bs, y + used + (one - bs) / 2, tx - S(8), y + used + (one - bs) / 2 + bs);
+            if (g) chk_box(g, br, &b, ticked, line == hot, mute, fill ? ink : P.acc, fill ? fill : P.acc_ink);
+            if (boxes && nb && *nb < cap) { boxes[*nb].line = line; boxes[*nb].box = b; ++*nb; }
+        }
+        if (g && len > 0) {
+            RECT rc = R(tx, y + used, tx + tw, y + used + h);
+            unsigned int col = chk && ticked ? mute : ink;
+            rich_text(g, br, font, seg, &rc, col, col == ink ? acc : mute);
+        }
+        used += h;
+        ++line;
+        if (!t[end]) break;
+        at = end + 1;
+    }
+    return used < one ? one : used;
+}
+
+static void lab_chip_text(int k, WCHAR *out)
+{
+    if (k == 0) { lstrcpynW(out, TX(T_NT_LABEL_ALL), NC_LABEL_LEN + 2); return; }
+    out[0] = L'#';
+    lstrcpynW(out + 1, g_labs.w[k - 1], NC_LABEL_LEN + 1);
+}
+
+// The checklist box of a note's line ticked or unticked: the text goes to the server like an edit.
+static void do_box(int ri, int line)
+{
+    WCHAR out[NT_MEMO + 2];
+    char utf8[NT_MEMO * 3 + 8];
+    Row *r;
+    if (ri < 0 || ri >= g_nrow || g_arc_view || g_mv >= 0) return;
+    r = &g_row[ri];
+    if (!r->id[0] || (g_editing && strcmp(g_edit_id, r->id) == 0)) return;
+    if (!nc_check_toggle(r->text, line, out, NT_MEMO + 2)) return;
+    w_to_utf8(out, utf8, sizeof(utf8));
+    if (!queue_job_ex(JOB_SET, r->id, utf8, 0, JF_TEXT, NULL)) { set_problem(TX(T_NOTE_FAIL)); relayout(); return; }
+    rows_rebuild();
+    relayout();
+}
+
+static void lab_pick(int k)
+{
+    if (k <= 0 || k > g_labs.n || (g_lab[0] && _wcsicmp(g_lab, g_labs.w[k - 1]) == 0)) g_lab[0] = 0;
+    else lstrcpynW(g_lab, g_labs.w[k - 1], NC_LABEL_LEN + 1);
+    g_scroll = 0;
+    g_frow = 0;
+    rows_rebuild();
+    relayout();
+    if (k > 0 && k <= L.nlab) {   // the chip picked shows whole
+        const RECT *c = &L.labc[k];
+        if (c->right > L.W - S(8)) g_lab_x += c->right - (L.W - S(8));
+        else if (c->left < S(8)) g_lab_x += c->left - S(8);
+        relayout();
+    }
+}
+
+static void draw_labels(GpGraphics *g, GpSolidFill *br)
+{
+    int k;
+    if (!L.lab_on) return;
+    GdipSetClipRectI(g, 0, L.lab.top, L.W, L.lab.bottom - L.lab.top, CombineModeReplace);
+    for (k = 0; k < L.nlab; ++k) {
+        RECT c = L.labc[k];
+        WCHAR t[NC_LABEL_LEN + 2];
+        BOOL on = k == 0 ? !g_lab[0] : g_lab[0] && _wcsicmp(g_lab, g_labs.w[k - 1]) == 0;
+        BOOL hov = g_hover.k == H_LAB && g_hover.i == k, prs = g_press.k == H_LAB && g_press.i == k && g_press_in;
+        unsigned int bg = on ? (hov || prs ? P.acc_hover : P.acc) : (hov || prs ? P.press : P.surface2);
+        if (c.right < 0 || c.left > L.W) continue;
+        lab_chip_text(k, t);
+        aimon_draw_fillrr(g, br, &c, S(14), bg);
+        if (P.hc && !on) aimon_draw_strokerr(g, &c, S(14), 1, P.ink);
+        aimon_draw_drawtext(g, br, on ? f_chip_b : f_chip, sf_center, t, &c, on ? P.acc_ink : P.ink2);
+    }
+    GdipResetClip(g);
+}
+
+// ---- the composer's checklist: the button and Enter
+
+// The field's text with "\n" line breaks (not trimmed) and its selection in the same units.
+static void field_lf(WCHAR *lf, int cch, int *a, int *b)
+{
+    WCHAR raw[NT_MEMO * 2 + 4];
+    DWORD s = 0, e = 0;
+    int i, n = 0;
+    raw[0] = 0;
+    *a = *b = 0;
+    if (!g_ed_text) { lf[0] = 0; return; }
+    GetWindowTextW(g_ed_text, raw, NT_MEMO * 2 + 3);
+    SendMessageW(g_ed_text, EM_GETSEL, (WPARAM)&s, (LPARAM)&e);
+    for (i = 0; raw[i] && n < cch - 1; ++i) {
+        if ((DWORD)i == s) *a = n;
+        if ((DWORD)i == e) *b = n;
+        if (raw[i] == L'\r') continue;
+        lf[n++] = raw[i];
+    }
+    if (s >= (DWORD)i) *a = n;
+    if (e >= (DWORD)i) *b = n;
+    lf[n] = 0;
+}
+
+static void field_put(const WCHAR *lf, int a, int b)
+{
+    int i, ra = a, rb = b;
+    for (i = 0; lf[i] && i < b; ++i) if (lf[i] == L'\n') { if (i < a) ++ra; ++rb; }
+    set_field_text(lf);
+    SendMessageW(g_ed_text, EM_SETSEL, (WPARAM)ra, (LPARAM)rb);
+    SetFocus(g_ed_text);
+    relayout();
+}
+
+static void do_check_btn(void)
+{
+    static WCHAR lf[NT_MEMO * 2 + 4], out[NT_MEMO * 2 + 4];
+    int a, b, na, nb;
+    if (!g_ed_text) return;
+    field_lf(lf, NT_MEMO * 2 + 4, &a, &b);
+    if (!nc_check_button(lf, a, b, out, NT_MEMO + 2, &na, &nb)) { _snwprintf(g_problem, 200, L"%d / %d", (int)wcslen(lf), text_max()); relayout(); return; }
+    field_put(out, na, nb);
+}
+
+// Enter on a checklist line goes on to the next box (an empty one ends the list); FALSE: not here, Enter sends.
+static BOOL check_enter(void)
+{
+    static WCHAR lf[NT_MEMO * 2 + 4], mid[NT_MEMO * 2 + 4], out[NT_MEMO * 2 + 4];
+    int a, b, co, len;
+    if (!notes_feat2() || g_cal_tab) return FALSE;
+    field_lf(lf, NT_MEMO * 2 + 4, &a, &b);
+    len = (int)wcslen(lf);
+    if (a > b) { int t = a; a = b; b = t; }
+    if (len + 2 > NT_MEMO + 1) return FALSE;
+    memcpy(mid, lf, (size_t)a * sizeof(WCHAR));
+    mid[a] = L'\n';
+    wcscpy(mid + a + 1, lf + b);
+    if (!nc_check_enter(mid, a + 1, out, NT_MEMO + 2, &co)) return FALSE;
+    field_put(out, co, co);
+    return TRUE;
+}
+
 static void layout(void)
 {
     RECT cl;
@@ -3275,7 +3559,9 @@ static void layout(void)
     y = L.H - S(14);
     L.pill = R(pad, y - pill_h, L.W - pad - S(36) - S(8), y);
     L.send = R(L.W - pad - S(36), y - S(38), L.W - pad, y - S(2));
-    L.field = R(L.pill.left + S(16), L.pill.top + (pill_h - field_h) / 2, L.pill.right - S(14), L.pill.top + (pill_h - field_h) / 2 + field_h);
+    L.field = R(L.pill.left + S(16), L.pill.top + (pill_h - field_h) / 2, L.pill.right - S(14) - (notes_feat2() && !g_cal_tab ? S(32) : 0), L.pill.top + (pill_h - field_h) / 2 + field_h);
+    if (notes_feat2() && !g_cal_tab) L.chk = R(L.pill.right - S(36), L.pill.bottom - S(36), L.pill.right - S(8), L.pill.bottom - S(8));
+    else SetRectEmpty(&L.chk);
     y = L.pill.top - S(8);
     {
         int n = (int)GetWindowTextLengthW(g_ed_text);
@@ -3352,6 +3638,29 @@ static void layout(void)
         L.cal = R(0, L.head_h, L.W, g_mo_view.grid.bottom + S(8));
         L.list_t = L.cal.bottom + 1;
     } else SetRectEmpty(&L.cal);
+    L.lab_on = notes_feat2() && !g_cal_tab && !cal_on() && !g_arc_view && g_labs.n > 0;
+    L.nlab = 0;
+    SetRectEmpty(&L.lab);
+    if (L.lab_on) {   // the label chips under the head: 모두 and one per label; they scroll sideways when they do not fit
+        int x = S(12), k, max;
+        L.lab = R(0, L.head_h, L.W, L.head_h + S(42));
+        L.list_t = L.lab.bottom;
+        L.nlab = g_labs.n + 1;
+        for (k = 0; k < L.nlab; ++k) {
+            WCHAR t[NC_LABEL_LEN + 2];
+            int w;
+            lab_chip_text(k, t);
+            w = (int)(text_w(f_chip_b, t) + 0.99) + S(24);
+            L.labc[k] = R(x, L.lab.top + S(7), x + w, L.lab.bottom - S(7));
+            x += w + S(6);
+        }
+        L.lab_total = x - S(6) + S(12);
+        max = L.lab_total - L.W;
+        if (max < 0) max = 0;
+        if (g_lab_x > max) g_lab_x = max;
+        if (g_lab_x < 0) g_lab_x = 0;
+        for (k = 0; k < L.nlab; ++k) OffsetRect(&L.labc[k], -g_lab_x, 0);
+    }
     if (g_time_open) {   // the sheet: its head (the day, the time, OK), then the month or the dial
         int wd, wo, x;
         WCHAR t[48];
@@ -3398,8 +3707,10 @@ static void layout(void)
     row_y = S(2);
     for (i = 0; i < g_nrow; ++i) {
         Row *r = &g_row[i];
-        int th = text_h(r->done ? f_row_done : f_row, r->text, row_text_w(), g_tab ? 6 : 4), h;
-        BOOL label = r->due > 0 || r->pending;
+        int th = row_rich(r) ? rich_walk(NULL, NULL, r, i, row_text_x(), 0, row_text_w(), rich_lines(), 0, 0, 0, 0, NULL, NULL, 0)
+                             : text_h(r->done ? f_row_done : f_row, r->text, row_text_w(), g_tab ? 6 : 4), h;
+        WCHAR prog[48];
+        BOOL label = r->due > 0 || r->pending || row_prog(r, prog, 48);
         if (row_head(i) >= 0) row_y += S(14) + (int)(line_h(f_small_b) + 0.99) + S(4);
         h = S(13) + th + (label ? S(5) + (int)(line_h(f_small_b) + 0.99) : 0) + S(12);
         if (h < S(52)) h = S(52);
@@ -3489,12 +3800,17 @@ static Hit hit_at(int x, int y)
         else h.k = H_HEAD;
         return h;
     }
+    if (L.lab_on && in_rect(&L.lab, x, y)) {
+        for (i = 0; i < L.nlab; ++i) if (in_rect(&L.labc[i], x, y)) { h.k = H_LAB; h.i = i; return h; }
+        return h;
+    }
     if (L.undo_on && in_rect(&L.undo_btn, x, y)) { h.k = H_UNDO; return h; }
     if (g_editing && in_rect(&L.ed_kind, x, y)) { h.k = H_ED_KIND; return h; }
     if (g_editing && in_rect(&L.ed_del, x, y)) { h.k = H_ED_DEL; return h; }
     if (g_editing && in_rect(&L.ed_cancel, x, y)) { h.k = H_ED_CANCEL; return h; }
     for (i = 0; i < L.nchips; ++i) if (in_rect(&L.chips[i].r, x, y)) { h.k = H_CHIP; h.i = i; return h; }
     if (in_rect(&L.send, x, y)) { h.k = H_SEND; return h; }
+    if (in_rect(&L.chk, x, y)) { h.k = H_CHK; return h; }
     if (in_rect(&L.pill, x, y)) { h.k = H_PILL; return h; }
     if (y >= L.list_t && y < L.list_b) {
         if (L.scroll_max > 0 && x >= L.W - S(16)) { h.k = H_THUMB; return h; }
@@ -3503,6 +3819,16 @@ static Hit hit_at(int x, int y)
             if (!in_rect(&r, x, y)) continue;
             if (!g_row[i].id[0]) return h;
             h.i = i;
+            if (g_mv < 0 && !g_arc_view && row_rich(&g_row[i])) {   // a box of a checklist line
+                ChkBox bx[CHK_MAX];
+                int nb = 0, b;
+                rich_walk(NULL, NULL, &g_row[i], i, row_text_x(), r.top + S(13), row_text_w(), rich_lines(), 0, 0, 0, 0, bx, &nb, CHK_MAX);
+                for (b = 0; b < nb; ++b) {
+                    RECT hb = bx[b].box;
+                    InflateRect(&hb, S(10), S(3));
+                    if (in_rect(&hb, x, y)) { h.k = H_BOX; h.i = i * 1024 + bx[b].line; return h; }
+                }
+            }
             if ((g_hover.k == H_ROW || g_hover.k == H_CHECK || g_hover.k == H_TRASH || g_hover.k == H_MORE || g_zone == Z_LIST) &&
                 (g_hover.i == i || (g_zone == Z_LIST && g_frow == i)) && in_rect(&t, x, y)) { h.k = notes_feat2() ? H_MORE : H_TRASH; return h; }
             h.k = x < S(52) && !g_tab && !g_arc_view ? H_CHECK : H_ROW;
@@ -3654,7 +3980,7 @@ static void draw_row(GpGraphics *g, GpSolidFill *br, int i, RECT rr, long long n
 {
     Row *r = &g_row[i];
     BOOL still = g_mv < 0;
-    BOOL hov = still && (g_hover.k == H_ROW || g_hover.k == H_CHECK || g_hover.k == H_TRASH || g_hover.k == H_MORE) && g_hover.i == i;
+    BOOL hov = still && (((g_hover.k == H_ROW || g_hover.k == H_CHECK || g_hover.k == H_TRASH || g_hover.k == H_MORE) && g_hover.i == i) || (g_hover.k == H_BOX && g_hover.i / 1024 == i));
     BOOL menued = g_menu_on && r->id[0] && strcmp(g_menu_id, r->id) == 0;
     unsigned int fill = notes_feat2() && !P.hc && r->c ? 0xff000000u | nc_color_fill(r->c, P.dark) : 0;   // a coloured note: its fill and the ink that reads on it
     unsigned int ink = P.ink, mute = P.ink3, acc = P.acc;
@@ -3721,8 +4047,16 @@ static void draw_row(GpGraphics *g, GpSolidFill *br, int i, RECT rr, long long n
     }
     // the text and its time
     tr = R(tx, rr.top + S(13), L.W - S(44), rr.top + S(13) + r->th);
-    aimon_draw_drawtext(g, br, r->done ? f_row_done : f_row, sf_wrap, r->text, &tr, r->done || r->pending ? mute : ink);
+    if (row_rich(r)) rich_walk(g, br, r, i, tx, tr.top, row_text_w(), rich_lines(), r->done || r->pending ? mute : ink, mute, acc, fill, NULL, NULL, 0);
+    else aimon_draw_drawtext(g, br, r->done ? f_row_done : f_row, sf_wrap, r->text, &tr, r->done || r->pending ? mute : ink);
     when_text(r, when, 96, &wcol, &wbold, now);
+    {   // a checklist: how far it is
+        WCHAR prog[48];
+        if (row_prog(r, prog, 48)) {
+            if (when[0] && wcslen(when) + wcslen(prog) + 4 < 96) { wcscat(when, L" \u00B7 "); wcscat(when, prog); }
+            else if (!when[0]) wcscpy(when, prog);
+        }
+    }
     if (fill) wcol = wcol == P.ink3 ? mute : wcol == P.acc ? acc : 0xff000000u | nc_color_accent(wcol & 0xffffff, fill & 0xffffff, ink & 0xffffff);
     if (when[0]) {
         RECT wr = R(tx, tr.bottom + S(5), L.W - S(44), tr.bottom + S(5) + (int)(line_h(f_small_b) + 0.99));
@@ -3886,6 +4220,15 @@ static void draw_composer(GpGraphics *g, GpSolidFill *br)
     // the pill and the send button
     aimon_draw_fillrr(g, br, &L.pill, S(20), P.surface2);
     if (P.hc) aimon_draw_strokerr(g, &L.pill, S(20), 1, P.ink);
+    if (!IsRectEmpty(&L.chk)) {   // the checklist button: a box with a tick
+        BOOL hov = g_hover.k == H_CHK, prs = g_press.k == H_CHK && g_press_in;
+        RECT bx;
+        double cx = (L.chk.left + L.chk.right) / 2.0, cy = (L.chk.top + L.chk.bottom) / 2.0;
+        if (hov || prs) aimon_draw_fillrr(g, br, &L.chk, S(14), prs ? P.press : P.surface);
+        bx = R((int)cx - S(8), (int)cy - S(8), (int)cx + S(8), (int)cy + S(8));
+        aimon_draw_strokerr(g, &bx, S(4), 1.6 * (double)S(1), hov || prs ? P.acc : P.ink2);
+        tick(g, cx, cy, (double)S(9), 1.6 * (double)S(1), hov || prs ? P.acc : P.ink2);
+    }
     ready = field_text(tx, NT_MEMO + 2) > 0;
     {
         BOOL hov = g_hover.k == H_SEND, prs = g_press.k == H_SEND && g_press_in;
@@ -4062,6 +4405,7 @@ static void paint(HDC dc)
     if (!g_cal_tab) {   // the 달력 tab's pane is a window of its own over the body
         draw_list(g, br);
         draw_cal_view(g, br);
+        draw_labels(g, br);
     }
     // the head over the list's overscan, the undo bar and the composer
     draw_head(g, br);
@@ -4474,6 +4818,8 @@ static void tab_switch(int t)
     if (g_time_open) time_close(FALSE);
     if (g_editing) stop_edit();
     menu_close();
+    g_lab[0] = 0;
+    g_lab_x = 0;
     if (g_arc_view) { g_arc_view = FALSE; notes_arc_close(); }
     if (t == 2) {
         g_cal_tab = TRUE;
@@ -4661,6 +5007,9 @@ static void activate(Hit h)
         start_edit(h.i);
         break;
     case H_MORE: menu_open(h.i, FALSE); break;
+    case H_BOX: do_box(h.i / 1024, h.i % 1024); break;
+    case H_LAB: lab_pick(h.i); break;
+    case H_CHK: do_check_btn(); break;
     case H_ARC_BTN: arc_set(!g_arc_view); break;
     case H_MENU_SW:
         if (g_menu_on) { char id[16]; snprintf(id, sizeof(id), "%s", g_menu_id); menu_close(); do_color(id, h.i); }
@@ -4782,7 +5131,7 @@ static LRESULT CALLBACK edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     if (wnd == g_ed_text) {
         switch (msg) {
         case WM_KEYDOWN:
-            if (wp == VK_RETURN && !shift && !ctrl) { g_eat_return = TRUE; do_send(); return 0; }
+            if (wp == VK_RETURN && !shift && !ctrl) { g_eat_return = TRUE; if (!check_enter()) do_send(); return 0; }
             // Ctrl+Enter: saved and the panel closes, one key for "write one and go" (미나미's audit; Enter keeps it open for
             // the next note, Shift+Enter breaks the line); its WM_CHAR (a line feed) is eaten
             if (wp == VK_RETURN && ctrl && !shift) { g_eat_char = TRUE; if (do_send()) panel_close_now(); return 0; }
@@ -5086,7 +5435,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         Hit h = hit_at(x, y);
         if (wnd != g_win || g_mv >= 0) break;
         if (h.k == H_MENU_OUT) { menu_close(); relayout(); return 0; }
-        if (notes_feat2() && (h.k == H_ROW || h.k == H_CHECK || h.k == H_MORE || h.k == H_TRASH)) { g_frow = h.i; g_zone = Z_NONE; menu_open(h.i, FALSE); return 0; }
+        if (notes_feat2() && (h.k == H_ROW || h.k == H_CHECK || h.k == H_MORE || h.k == H_TRASH || h.k == H_BOX)) { g_frow = h.k == H_BOX ? h.i / 1024 : h.i; g_zone = Z_NONE; menu_open(g_frow, FALSE); return 0; }
         break;
     }
     case WM_CAPTURECHANGED:
@@ -5099,6 +5448,17 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_MOUSEWHEEL: {
         int delta = GET_WHEEL_DELTA_WPARAM(wp);
         if (g_menu_on) { menu_close(); relayout(); }
+        if (L.lab_on && wnd == g_win) {   // over the label chips: they scroll sideways
+            POINT pt;
+            GetCursorPos(&pt);
+            ScreenToClient(wnd, &pt);
+            if (in_rect(&L.lab, pt.x, pt.y)) {
+                g_lab_x -= delta * S(54) / 120;
+                relayout();
+                set_hover(hit_at(pt.x, pt.y));
+                return 0;
+            }
+        }
         if (g_ed_text && wnd == g_win) {   // over the text field (focused or not): the field scrolls, if it has more lines
             POINT pt;
             RECT fr;
