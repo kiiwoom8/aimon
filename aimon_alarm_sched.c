@@ -43,9 +43,9 @@ static void xml_text(WCHAR *out, int cch, int *n, const WCHAR *s)
     }
 }
 
-// The task's XML: one TimeTrigger per time (local clock, YYYY-MM-DDTHH:MM:SS), a LogonTrigger, nothing else that needs rights.
+// The task's XML: one TimeTrigger per time (local clock, YYYY-MM-DDTHH:MM:SS), a LogonTrigger (`logon`), nothing else that needs rights.
 // Exported for tools/alarm_sched_test.c. Returns the length, 0 when `cch` is too small.
-int alarm_sched_xml(WCHAR *out, int cch, const SYSTEMTIME *local, int n, BOOL wake, const WCHAR *exe, const WCHAR *user)
+int alarm_sched_xml(WCHAR *out, int cch, const SYSTEMTIME *local, int n, BOOL wake, BOOL logon, const WCHAR *exe, const WCHAR *user)
 {
     int len = 0, i, r;
     out[0] = 0;
@@ -54,9 +54,12 @@ int alarm_sched_xml(WCHAR *out, int cch, const SYSTEMTIME *local, int n, BOOL wa
         L"<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n"
         L"<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n"
         L"<RegistrationInfo><Description>Aimon alarms: rings the alarms while Aimon is closed.</Description></RegistrationInfo>\r\n"
-        L"<Triggers>\r\n<LogonTrigger><Enabled>true</Enabled><UserId>");
-    xml_text(out, cch, &len, user);
-    ADD( L"</UserId></LogonTrigger>\r\n");
+        L"<Triggers>\r\n");
+    if (logon) {   // left out when a PC refuses it (alarm_sched_apply_named creates the task again without)
+        ADD( L"<LogonTrigger><Enabled>true</Enabled><UserId>");
+        xml_text(out, cch, &len, user);
+        ADD( L"</UserId></LogonTrigger>\r\n");
+    }
     for (i = 0; i < n && len < cch - 400; ++i)
         ADD(
             L"<TimeTrigger><StartBoundary>%04d-%02d-%02dT%02d:%02d:%02d</StartBoundary><Enabled>true</Enabled></TimeTrigger>\r\n",
@@ -123,7 +126,7 @@ BOOL alarm_sched_apply_named(const WCHAR *task, const long long *utc_ms, int n, 
         ULARGE_INTEGER u;
         FILETIME ft, lft;
         SYSTEMTIME st;
-        long long at = utc_ms[i] - SCHED_LEAD_MS;
+        long long at = (utc_ms[i] - SCHED_LEAD_MS + 500) / 1000 * 1000;   // whole seconds, as the XML has them: the ms move with the clock difference and would rewrite the task on every read
         sig = (sig ^ (unsigned long long)at) * 1099511628211ULL;
         u.QuadPart = (unsigned long long)at * 10000ULL + 116444736000000000ULL;
         ft.dwLowDateTime = u.LowPart;
@@ -144,25 +147,29 @@ BOOL alarm_sched_apply_named(const WCHAR *task, const long long *utc_ms, int n, 
         return TRUE;
     }
     current_user(user, 300);
-    len = alarm_sched_xml(xml, SCHED_XML_CCH, local, n, wake, exe, user);
-    if (!len) return FALSE;
     {
         HANDLE f;
         DWORD wrote = 0, dir = GetTempPathW(MAX_PATH, tmp);
         WORD bom = 0xFEFF;
+        int logon;
         if (dir == 0 || dir >= MAX_PATH - 24) return FALSE;
         _snwprintf(tmp + dir, 24, L"aimon-alarms-task.xml");
         tmp[MAX_PATH + 39] = 0;
-        f = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-        if (f == INVALID_HANDLE_VALUE) return FALSE;
-        ok = WriteFile(f, &bom, 2, &wrote, NULL) && WriteFile(f, xml, (DWORD)len * sizeof(WCHAR), &wrote, NULL);
-        CloseHandle(f);
-        if (!ok) { DeleteFileW(tmp); return FALSE; }
+        for (logon = 1, ok = FALSE; logon >= 0 && !ok; --logon) {   // with the sign-in trigger; a PC that refuses it gets the task without (the times alone)
+            len = alarm_sched_xml(xml, SCHED_XML_CCH, local, n, wake, logon != 0, exe, user);
+            if (!len) return FALSE;
+            f = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+            if (f == INVALID_HANDLE_VALUE) return FALSE;
+            ok = WriteFile(f, &bom, 2, &wrote, NULL) && WriteFile(f, xml, (DWORD)len * sizeof(WCHAR), &wrote, NULL);
+            CloseHandle(f);
+            if (!ok) { DeleteFileW(tmp); return FALSE; }
+            _snwprintf(cmd, MAX_PATH * 2 + 199, L"schtasks.exe /Create /TN \"%ls\" /XML \"%ls\" /F", task, tmp);
+            cmd[MAX_PATH * 2 + 198] = 0;
+            ok = run_hidden(cmd);
+            if (!ok && logon) app_log(L"alarm: the Task Scheduler refused the sign-in trigger; trying the times alone");
+        }
+        DeleteFileW(tmp);
     }
-    _snwprintf(cmd, MAX_PATH * 2 + 199, L"schtasks.exe /Create /TN \"%ls\" /XML \"%ls\" /F", task, tmp);
-    cmd[MAX_PATH * 2 + 198] = 0;
-    ok = run_hidden(cmd);
-    DeleteFileW(tmp);
     if (ok) { lstrcpynW(last_task, task, 64); last_sig = sig; }
     return ok;
 }

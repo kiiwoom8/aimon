@@ -7,9 +7,9 @@
 #include <stdio.h>
 
 BOOL alarm_exe_path(WCHAR *out, int cch);
-int alarm_sched_xml(WCHAR *out, int cch, const SYSTEMTIME *local, int n, BOOL wake, const WCHAR *exe, const WCHAR *user);
+int alarm_sched_xml(WCHAR *out, int cch, const SYSTEMTIME *local, int n, BOOL wake, BOOL logon, const WCHAR *exe, const WCHAR *user);
 BOOL alarm_sched_apply_named(const WCHAR *task, const long long *utc_ms, int n, BOOL wake);
-
+void app_log(const WCHAR *fmt, ...) { (void)fmt; }
 static int g_fail;
 #define CHECK(c, what) do { if (!(c)) { printf("FAIL: %s\n", what); ++g_fail; } else printf("ok:   %s\n", what); } while (0)
 
@@ -51,13 +51,14 @@ int main(void)
     int len, code;
     const WCHAR *task = L"Aimon alarms test";
 
-    len = alarm_sched_xml(xml, 24 * 1024, t, 2, TRUE, L"C:\\Programs & Co\\Aimon.exe", L"PC\\me");
+    len = alarm_sched_xml(xml, 24 * 1024, t, 2, TRUE, TRUE, L"C:\\Programs & Co\\Aimon.exe", L"PC\\me");
     CHECK(len > 0, "xml builds");
     CHECK(wcsstr(xml, L"<StartBoundary>2026-12-12T07:00:00</StartBoundary>") && wcsstr(xml, L"<StartBoundary>2026-12-12T13:07:30</StartBoundary>"), "both times are triggers");
     CHECK(wcsstr(xml, L"<WakeToRun>true</WakeToRun>"), "wake flag");
     CHECK(wcsstr(xml, L"Programs &amp; Co"), "path escaped");
     CHECK(wcsstr(xml, L"<LogonTrigger>"), "sign-in trigger");
-    CHECK(alarm_sched_xml(xml, 200, t, 2, FALSE, L"x", L"y") == 0, "too small a buffer gives 0");
+    CHECK(alarm_sched_xml(xml, 200, t, 2, FALSE, TRUE, L"x", L"y") == 0, "too small a buffer gives 0");
+    CHECK(alarm_sched_xml(xml, 24 * 1024, t, 2, FALSE, FALSE, L"x", L"y") > 0 && !wcsstr(xml, L"<LogonTrigger>") && wcsstr(xml, L"<StartBoundary>2026-12-12T07:00:00"), "without the sign-in trigger the times stay");
 
     GetSystemTimeAsFileTime(&ft);
     u.LowPart = ft.dwLowDateTime; u.HighPart = ft.dwHighDateTime;

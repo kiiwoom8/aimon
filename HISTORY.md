@@ -5865,6 +5865,9 @@ Rule: a write to a system that holds more than we show sends only what the user 
   when that ring is no longer the next (the alarm changed meanwhile) and a card says it was not skipped. 열기 opens the 알람 window (`clock_shown` keeps a second click from closing it). No pet:
   a tray balloon; the guard: its balloon with the time and the name (no buttons: it has no pet). A notice time already past (alarm made inside the window) shows at once.
 - **Tray 모듈 → 알람 밀어서 끄기** (`IDM_MOD_ALARMSLIDE`, only while the module is on) switches `alarm_slide`; `NOTICE_SLIDE_ON/OFF` says what is on now and where it is switched back (`notice_state_changed`).
+- **The task XML** is created with the sign-in trigger, and again without it when `schtasks` refuses (a PC whose policy forbids it keeps the times); the times are rounded to whole seconds
+  before the XML and the signature, or the milliseconds that follow the clock difference rewrote the task on every list read. Rollback rule: a build that drops `--alarms` would start the whole
+  program from a leftover task, so `main.c` keeps `--alarms` -> `return 0` in any older build.
 - **Not run:** the ring window's looks and drag, a handoff with a real quit, a wake from sleep, a reboot, the upcoming card on a live pet (its logic is in `alarm_test`).
 
 ### Branches on `origin` (2026-10-30)
