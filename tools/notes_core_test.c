@@ -1,6 +1,6 @@
 // Test of aimon_notes_core.h (the pure logic of aimon_notes.c: the typed note time, Korea days, 바로가기 추천, the colours, checklist lines, labels and the place of a pinned note of 메모):
 //     gcc -Wall -Wextra -O2 -std=gnu11 -I. -o tools/notes_core_test tools/notes_core_test.c -lm && tools/notes_core_test
-// No Windows call is made, so it also runs on Linux (`_wcsicmp` is mapped to wcscasecmp there).
+// No Windows call is made, so it also runs on Linux (`_wcsicmp` / `_wcsnicmp` are mapped to wcscasecmp / wcsncasecmp there).
 #ifndef _WIN32
 #define _GNU_SOURCE
 #endif
@@ -8,6 +8,7 @@
 #ifndef _WIN32
 #include <wchar.h>
 #define _wcsicmp wcscasecmp
+#define _wcsnicmp wcsncasecmp
 #endif
 #include "../aimon_notes_core.h"
 
