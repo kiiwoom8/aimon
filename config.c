@@ -1974,7 +1974,7 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"shortcut_tips = %d\r\n", d.module_tips ? 1 : 0);
     appendf(buf, cch, L"; note = notes and to-dos; shortcuts = the shortcuts in the pet's bubble; alarm = alarms and timers.\r\n");
     appendf(buf, cch, L"; 0 only hides them: your notes, shortcuts and alarms are kept. alarm_wake = 1 lets an alarm wake this PC\r\n");
-    appendf(buf, cch, L"; from sleep. note_cal = the 달력 tab beside 할 일 and 메모장 (note = 0 hides it too).\r\n");
+    appendf(buf, cch, L"; from sleep. note_cal = the calendar tab beside to-do and notes (note = 0 hides it too).\r\n");
     appendf(buf, cch, L"note = %d\r\n", d.module_note ? 1 : 0);
     appendf(buf, cch, L"shortcuts = %d\r\n", d.module_shortcuts ? 1 : 0);
     appendf(buf, cch, L"alarm = %d\r\n", d.module_alarm ? 1 : 0);
