@@ -5,6 +5,7 @@ import android.app.TimePickerDialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -23,6 +24,7 @@ import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -45,7 +47,7 @@ import java.util.function.IntConsumer;
    shows up to 3 dots: an event's colour, a to-do hollow; today ringed, the open day filled), the open day's title, the one-line add
    (the server's parser reads "내일 3시 치과"; what it understood shows under the field and the event appears at once), the day's
    rows (all-day first, then by time; an open to-do with a time is there too, with its tick) with an editor under the row being
-   changed, and the sync row (Aimon에만 저장 / 구글 캘린더와 동기화 and its state in words). The server expands repeats and keeps
+   changed, and the sync row (SyncSwitch: Aimon만 / 구글 캘린더, and its state as a dot and a line). The server expands repeats and keeps
    every rule; this class draws rows, optimistic changes and refusals. A call that fails (offline) shows the server's words or the
    connection message and keeps the typed text. NoteSheet holds it in its own scroll view and makes the Host calls. */
 final class CalView extends LinearLayout {
@@ -73,7 +75,16 @@ final class CalView extends LinearLayout {
     private final Cell[] cells = new Cell[42];
     private final LinearLayout listBox, syncBox;
     private final EditText field;
-    private final TextView sendBtn, chipAimon, chipGoogle;
+    private final TextView sendBtn;
+    private SyncSwitch sw;                                     // the sync switch (Aimon only / Google Calendar)
+    private View syncDot;                                      // the state line's dot
+    private TextView syncCancel;                               // 취소, while the consent is awaited
+    private android.animation.ValueAnimator pulse;            // the dot and the line breathe while it waits
+    private long syncTapAt;                                    // the last tap on the state line (taps within 10 s are ignored)
+    private boolean syncing;                                   // a sync now, started here, is under way
+    private boolean switching;                                 // Aimon -> Google is being made (the call, or the consent wait)
+    private boolean announceOn;                                // say "일정 n개를 구글 캘린더와 동기화해요" when the answer shows it on
+    private int undoGen;                                       // the undo bar of the last switch off (it goes after UNDO_MS)
 
     private LocalDate month, sel;
     private Cal.Data data;
@@ -208,36 +219,47 @@ final class CalView extends LinearLayout {
         syncBox = new LinearLayout(c);
         syncBox.setOrientation(VERTICAL);
         syncBox.setPadding(px(16), px(10), px(16), px(14));
-        LinearLayout two = new LinearLayout(c);
-        two.setOrientation(HORIZONTAL);
-        two.setBackground(round(th.surface2, 18));
-        two.setPadding(px(3), px(3), px(3), px(3));
-        chipAimon = text(Tx.t("CAL_SYNC_AIMON"), 13, th.ink2, false);
-        chipGoogle = text(Tx.t("CAL_SYNC_GOOGLE"), 13, th.ink2, false);
-        for (TextView tv : new TextView[]{chipAimon, chipGoogle}) {
-            tv.setGravity(Gravity.CENTER);
-            tv.setPadding(px(6), px(8), px(6), px(8));
-            two.addView(tv, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
-        }
-        chipAimon.setOnClickListener(v -> chooseSync(false));
-        chipGoogle.setOnClickListener(v -> chooseSync(true));
-        syncBox.addView(two);
+        sw = new SyncSwitch(c, th);
+        sw.setListener(this::chooseSync);
+        syncBox.addView(sw, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         LinearLayout stateRow = new LinearLayout(c);
         stateRow.setOrientation(HORIZONTAL);
         stateRow.setGravity(Gravity.CENTER_VERTICAL);
+        stateRow.setPadding(px(12), px(2), px(12), 0);
+        syncDot = new View(c);
+        LayoutParams dl = new LayoutParams(px(8), px(8));
+        dl.rightMargin = px(8);
+        stateRow.addView(syncDot, dl);
         syncState = text("", 12.5f, th.ink3, false);
         syncState.setSingleLine(false);
         syncState.setMaxLines(3);
-        syncState.setPadding(px(6), px(8), px(6), 0);
+        syncState.setPadding(0, px(10), 0, px(10));   // 44 dp tall with the line: a tap on it is a tap on a button
+        syncState.setMinHeight(px(44));
+        syncState.setGravity(Gravity.CENTER_VERTICAL);
+        syncState.setOnClickListener(v -> syncNow());
         stateRow.addView(syncState, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+        syncCancel = text(Tx.t("CAL_CANCEL"), 13, th.accInk, true);
+        syncCancel.setGravity(Gravity.CENTER);
+        syncCancel.setPadding(px(14), 0, px(14), 0);
+        syncCancel.setBackground(ripple(th.acc, 22));
+        syncCancel.setOnClickListener(v -> cancelConnect());
+        syncCancel.setVisibility(GONE);
+        syncCancel.setMinHeight(px(44));
+        LayoutParams cl = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        cl.leftMargin = px(8);
+        stateRow.addView(syncCancel, cl);
         reconnect = text(Tx.t("CAL_RECONNECT"), 13, th.accInk, true);
-        reconnect.setGravity(Gravity.CENTER);
-        reconnect.setPadding(px(12), 0, px(12), 0);
-        reconnect.setBackground(ripple(th.acc, 16));
+        reconnect.setGravity(Gravity.CENTER_VERTICAL);
+        reconnect.setPadding(px(12), 0, px(14), 0);
+        reconnect.setCompoundDrawablePadding(px(6));
+        reconnect.setBackground(ripple(th.acc, 22));
         reconnect.setOnClickListener(v -> startGoogle(true));
         reconnect.setVisibility(GONE);
-        LayoutParams rl = new LayoutParams(LayoutParams.WRAP_CONTENT, px(32));
-        rl.topMargin = px(6);
+        Drawable gd = GoogleIcon.drawable(c, GoogleIcon.G, 18);
+        if (gd != null) { gd.setBounds(0, 0, px(18), px(18)); reconnect.setCompoundDrawablesRelative(gd, null, null, null); }
+        reconnect.setMinHeight(px(44));
+        LayoutParams rl = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        rl.leftMargin = px(8);
         stateRow.addView(reconnect, rl);
         syncBox.addView(stateRow);
         addView(syncBox);
@@ -293,6 +315,7 @@ final class CalView extends LinearLayout {
 
     @Override protected void onDetachedFromWindow() {
         if (Cal.watching(reloadTick)) Cal.watch(null);
+        if (pulse != null) { pulse.cancel(); pulse = null; }
         flush();
         super.onDetachedFromWindow();
     }
@@ -330,6 +353,10 @@ final class CalView extends LinearLayout {
         if (pend != null && pend.committed) pend = null;
         if (line.getVisibility() == VISIBLE && lineBad) say("", false);
         if ("google".equals(dd.sync) && agendaWrite == null) askAgenda();
+        if (announceOn && "google".equals(dd.sync)) {
+            announceOn = false;
+            android.widget.Toast.makeText(getContext(), Tx.t("CAL_SYNC_COUNT", dd.n), android.widget.Toast.LENGTH_SHORT).show();
+        }
         if (edit != null && hasCaret()) { renderGrid(); renderSync(); return; }   // the editor is being typed in: its rows stay until it is left
         renderAll();
     }
@@ -505,39 +532,68 @@ final class CalView extends LinearLayout {
         if (edit != null && !editShown) edit = null;   // the event is gone (deleted elsewhere): the editor goes with it
     }
 
+    private boolean night() {
+        int c = th.surface;
+        return (0.299 * ((c >> 16) & 255) + 0.587 * ((c >> 8) & 255) + 0.114 * (c & 255)) < 128;
+    }
+
     private void renderSync() {
         boolean google = data != null && "google".equals(data.sync);
-        for (int i = 0; i < 2; i++) {
-            TextView tv = i == 0 ? chipAimon : chipGoogle;
-            boolean on = i == (google ? 1 : 0) && data != null;
-            tv.setTextColor(on ? th.accInk : th.ink2);
-            tv.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            tv.setBackground(on ? round(th.acc, 15) : null);
-        }
-        boolean lapsed = google && ("lapsed".equals(data.g.state) || (agendaWrite != null && !agendaWrite));
+        boolean waiting = Cal.connecting;            // the consent window is open and watched
+        sw.setGoogle(google, true);
+        sw.setPickable(data != null && !switching && !waiting);
+        boolean lapsed = google && !waiting && ("lapsed".equals(data.g.state) || (agendaWrite != null && !agendaWrite));
         reconnect.setVisibility(lapsed ? VISIBLE : GONE);
+        syncCancel.setVisibility(waiting ? VISIBLE : GONE);
         String words = "";
-        if (google) {
-            Cal.G g = data.g;
-            if (lapsed) words = Tx.t("CAL_SYNC_LAPSED");
+        int dot = th.ink3;
+        boolean breathe = false, tap = false;
+        if (data != null) {
+            int green = night() ? 0xff5fdc86 : 0xff15803d, amber = night() ? 0xfffbbf24 : 0xffb45309;
+            if (waiting) { words = Tx.t("CAL_CONNECT_WAIT"); dot = th.acc; breathe = true; }
+            else if (switching || syncing) { words = Tx.t("CAL_SYNC_WAIT"); dot = th.acc; breathe = true; }
+            else if (!google) words = Tx.t("CAL_SYNC_OFF");
+            else if (lapsed) { words = Tx.t("CAL_SYNC_LAPSED"); dot = amber; }
             else {
-                if ("error".equals(g.state)) words = Tx.t("CAL_SYNC_ERR");
+                Cal.G g = data.g;
+                if ("error".equals(g.state)) { words = Tx.t("CAL_SYNC_ERR"); dot = amber; tap = true; }
                 else if ("ok".equals(g.state)) {
                     long min = Math.max(0, (data.now - g.last) / 60000L);
                     if (min < 1) words = Tx.t("CAL_SYNC_NOW");
                     else if (min < 60) words = Tx.t("CAL_SYNC_MIN", (int) min);
                     else if (min < 1440) words = Tx.t("CAL_SYNC_HOUR", (int) (min / 60));
                     else words = Tx.t("CAL_SYNC_DAY", (int) (min / 1440));
-                } else words = Tx.t("CAL_SYNC_WAIT");
-                if (g.pending > 0) words += " · " + Tx.t("CAL_SYNC_PENDING", g.pending);
+                    if (g.pending > 0) words += " · " + Tx.t("CAL_SYNC_PENDING", g.pending);
+                    dot = green;
+                    tap = true;
+                } else { words = Tx.t("CAL_SYNC_WAIT"); dot = th.acc; breathe = true; }
             }
         }
-        if (!syncNote.isEmpty()) words = words.isEmpty() ? syncNote : syncNote + " · " + words;
         syncState.setText(words);
-        syncState.setVisibility(words.isEmpty() ? GONE : VISIBLE);
+        syncState.setTextColor(tap || breathe || lapsed ? th.ink2 : th.ink3);
+        syncState.setClickable(tap);
+        syncState.setContentDescription(tap ? words + ". " + Tx.t("CAL_SYNC_TAP") : words);
+        syncDot.setBackground(round(dot, 4));
+        ((View) syncState.getParent()).setVisibility(words.isEmpty() ? GONE : VISIBLE);
+        pulse(breathe);
     }
 
-    private String syncNote = "";   // a word said once (구글 일정은 그대로 두었어요), until the next change
+    /** the dot and the line breathe while a change or a first sync is under way */
+    private void pulse(boolean on) {
+        if (!on) {
+            if (pulse != null) { pulse.cancel(); pulse = null; }
+            syncDot.setAlpha(1f);
+            syncState.setAlpha(1f);
+            return;
+        }
+        if (pulse != null) return;
+        pulse = android.animation.ValueAnimator.ofFloat(1f, 0.35f);
+        pulse.setDuration(800);
+        pulse.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+        pulse.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+        pulse.addUpdateListener(a -> { float v = (Float) a.getAnimatedValue(); syncDot.setAlpha(v); syncState.setAlpha(v); });
+        pulse.start();
+    }
 
     /* ------------------------------------------------------------ moving about */
 
@@ -546,7 +602,6 @@ final class CalView extends LinearLayout {
         month = m;
         sel = m.withDayOfMonth(Math.min(sel.getDayOfMonth(), m.lengthOfMonth()));
         closeEdit();
-        syncNote = "";
         renderAll();
         load();
     }
@@ -707,14 +762,33 @@ final class CalView extends LinearLayout {
             body.addView(m);
         }
         row.addView(body, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+        boolean onGoogle = it.google && googleOn();
+        if (onGoogle) {   // 12 dp, Google's own G: the event is in Google Calendar too (the row's description says it, the picture is not read)
+            ImageView gm = googleMark(12);
+            LayoutParams gl = new LayoutParams(px(12), px(12));
+            gl.leftMargin = px(6);
+            row.addView(gm, gl);
+        }
         TextView act = text(Tx.t("CAL_EDIT"), 13, th.acc, true);
         act.setPadding(px(10), px(12), px(10), px(12));
         act.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         row.addView(act);
         row.setOnClickListener(v -> toggleEdit(it));
         row.setContentDescription((it.t.isEmpty() ? Tx.t("CAL_ALLDAY") : it.t) + ", " + (marks.isEmpty() ? "" : marks + ", ")
-                + Tx.t("CAL_EDIT_ROW", it.title));
+                + (onGoogle ? Tx.t("CAL_ON_GOOGLE") + ", " : "") + Tx.t("CAL_EDIT_ROW", it.title));
         return row;
+    }
+
+    private boolean googleOn() { return data != null && "google".equals(data.sync); }
+
+    /** Google's G at `dp` dp, as the file is (never redrawn or recoloured) */
+    private ImageView googleMark(int dp) {
+        ImageView v = new ImageView(getContext());
+        Bitmap b = GoogleIcon.bitmap(getContext(), GoogleIcon.G, dp);
+        if (b != null) v.setImageBitmap(b);
+        v.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        v.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return v;
     }
 
     private String marks(Cal.Item it) {
@@ -850,6 +924,18 @@ final class CalView extends LinearLayout {
                 why.setSingleLine(false);
                 why.setPadding(0, px(6), 0, px(4));
                 root.addView(why);
+            }
+            if (src.google && googleOn()) {   // the event sheet: the G and the words
+                LinearLayout gr = new LinearLayout(c);
+                gr.setOrientation(HORIZONTAL);
+                gr.setGravity(Gravity.CENTER_VERTICAL);
+                gr.setPadding(0, px(6), 0, px(4));
+                gr.addView(googleMark(12), new LayoutParams(px(12), px(12)));
+                TextView gt = text(Tx.t("CAL_ON_GOOGLE"), 12.5f, th.ink2, false);
+                gt.setSingleLine(false);
+                gt.setPadding(px(6), 0, 0, 0);
+                gr.addView(gt, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+                root.addView(gr);
             }
             LinearLayout fields = new LinearLayout(c);
             fields.setOrientation(VERTICAL);
@@ -1216,10 +1302,12 @@ final class CalView extends LinearLayout {
 
     /* ------------------------------------------------------------ sync */
 
+    /** the switch was asked for an end. The thumb moves when the answer says so (Google only once it is really on). */
     private void chooseSync(boolean google) {
-        if (data == null || google == "google".equals(data.sync)) return;
-        syncNote = "";
+        if (data == null || switching || google == "google".equals(data.sync)) return;
         if (google) { startGoogle(false); return; }
+        // Google -> Aimon: at once; the Google events stay as they are, and the toast can put the sync back
+        announceOn = false;
         data.sync = "aimon";
         renderSync();
         final Context app = getContext().getApplicationContext();
@@ -1228,10 +1316,44 @@ final class CalView extends LinearLayout {
             try { Cal.sync(app, Cal.newRequest(), "aimon", Cal.tzId()); } catch (Exception e) { why = Cal.problem(e); }
             final String fw = why;
             post(() -> {
-                if (fw != null) say(fw, true); else { syncNote = Tx.t("CAL_SYNC_KEPT"); }
+                if (fw != null) say(fw, true);
+                else {
+                    final int mine = ++undoGen;
+                    host.undo(Tx.t("CAL_SYNC_KEPT"), () -> chooseSync(true));
+                    postDelayed(() -> { if (mine == undoGen) host.hideUndo(); }, UNDO_MS);
+                }
                 load();
             });
         }, "aimon-cal-sync").start();
+    }
+
+    /** the thumb is only moved by the sync that is really on: a tap on the status line ("ok" or "error") reads again, once in 10 s */
+    private void syncNow() {
+        if (data == null || !"google".equals(data.sync) || Cal.connecting || syncing || switching) return;
+        if (!"ok".equals(data.g.state) && !"error".equals(data.g.state)) return;
+        long t = android.os.SystemClock.elapsedRealtime();
+        if (syncTapAt != 0 && t - syncTapAt < 10000) return;
+        syncTapAt = t;
+        syncing = true;
+        renderSync();
+        final Context app = getContext().getApplicationContext();
+        new Thread(() -> {
+            String why = null;
+            try { Cal.sync(app, Cal.newRequest(), "google", Cal.tzId()); } catch (Exception e) { why = Cal.problem(e); }
+            final String fw = why;
+            post(() -> {
+                syncing = false;
+                if (fw != null) say(fw, true);
+                load();
+            });
+        }, "aimon-cal-now").start();
+    }
+
+    /** 취소 on the consent wait: the watch stops, the switch stays where it was */
+    private void cancelConnect() {
+        announceOn = false;
+        Cal.cancelConnect();
+        renderSync();
     }
 
     /* Google needs the user's consent for the calendar (the write grant): the agenda service gives the page, the browser shows it,
@@ -1239,7 +1361,9 @@ final class CalView extends LinearLayout {
     private void startGoogle(final boolean again) {
         final Context app = getContext().getApplicationContext();
         if (Cal.channel(app).isEmpty()) { say(Tx.t("CAL_NO_CH"), true); return; }
-        syncNote = "";
+        switching = true;
+        announceOn = true;
+        renderSync();
         new Thread(() -> {
             String url = "", why = null;
             boolean on = false;
@@ -1262,12 +1386,12 @@ final class CalView extends LinearLayout {
             final String fw = why, fu = url;
             final boolean fon = on;
             post(() -> {
-                if (fw != null) { say(fw, true); return; }
-                if (fon) { syncNote = Tx.t("CAL_SYNC_ON"); agendaWrite = Boolean.TRUE; load(); return; }
-                syncNote = Tx.t("CAL_CONNECTING");
-                renderSync();
+                switching = false;
+                if (fw != null) { announceOn = false; say(fw, true); renderSync(); return; }
+                if (fon) { agendaWrite = Boolean.TRUE; load(); return; }
                 host.browse(fu);
-                Cal.watchConnect(app, again);
+                Cal.watchConnect(app, again);   // sets Cal.connecting: the status line says "열린 창에서 허용해 주세요" and shows 취소
+                renderSync();
             });
         }, "aimon-cal-google").start();
     }

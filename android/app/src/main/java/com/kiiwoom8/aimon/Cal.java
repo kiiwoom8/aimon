@@ -230,6 +230,7 @@ final class Cal {
 
     private static final String GOOGLE_AUTH = "https://accounts.google.com/";
     static volatile boolean connecting;       // a watch of the consent is running
+    private static volatile int watchGen;   // the watch that is current; 취소 or a new watch makes an older one end at its next look
     private static volatile long browsedAt, returnedAt;
 
     /** the account's relay channel (64 hex), "" until the service has read it */
@@ -262,19 +263,26 @@ final class Cal {
         returnedAt = android.os.SystemClock.elapsedRealtime();
     }
 
+    /** 취소 while the consent is awaited: the watch is over at once for the screen (the thread ends at its next look) */
+    static void cancelConnect() {
+        watchGen++;
+        connecting = false;
+    }
+
     /** After the consent page opened: asks the agenda service every 3 s (5 minutes at most) whether the account is connected with the
      *  write grant, then switches the sync to Google (`calSync google`) and tells the open tab. A 다시 연결 (again = true) also waits
      *  for the user to be back in the app, because a stale token still counts as connected before the new consent is given. */
     static void watchConnect(Context c, boolean again) {
         if (connecting) return;
         connecting = true;
+        final int mine = ++watchGen;
         final Context app = c.getApplicationContext();
         final long start = android.os.SystemClock.elapsedRealtime();
         new Thread(() -> {
             try {
                 while (android.os.SystemClock.elapsedRealtime() - start < 5 * 60000L) {
                     try { Thread.sleep(3000); } catch (InterruptedException e) { return; }
-                    if (!Account.signedIn(app)) return;
+                    if (mine != watchGen || !Account.signedIn(app)) return;
                     try {
                         JSONObject s = agendaState(app);
                         boolean ready = s.optBoolean("connected") && s.optBoolean("write");
@@ -286,7 +294,8 @@ final class Cal {
                     } catch (Exception ignored) { /* offline for a moment: the next try */ }
                 }
             } finally {
-                connecting = false;
+                if (mine == watchGen) connecting = false;
+                moved();   // a cancel or a timeout: the open tab shows the state it is in now
             }
         }, "aimon-cal-connect").start();
     }
