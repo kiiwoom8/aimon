@@ -873,6 +873,9 @@ static void identity(void)
     CHECK(g_gen == gen0 + 1, "the generation moves");
     CHECK(njobs() == 0 && g_nview == 0 && g_nfails == 0, "B starts with no list, no queue, no refusals");
     CHECK(!g_loaded && !g_clock_loaded && g_swrev == 0 && !g_sw.on && !g_sw.acc && !g_sw.nlaps && g_ncities == 0, "B starts with no stopwatch, cities or first read");
+    CHECK(g_ncshow == 0, "the window shows none of A's cities");
+    world_add("Asia/Tokyo");
+    CHECK(njobs() == 0, "a city added before B's first read queues nothing (it would write A's list into B)");
     CHECK(g_nrows == 0 && g_swv.acc == 0 && !g_swv.on, "the window shows none of A's rows or stopwatch");
     CHECK(!take_view(_strdup(VIEW)) && g_nview == 0, "a list asked for under A is dropped");
     CHECK(!take_clock(_strdup(CLOCK_RUN)) && g_swrev == 0 && !g_sw.on, "a stopwatch asked for under A is dropped");
