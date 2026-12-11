@@ -820,6 +820,7 @@ static DWORD WINAPI notes_worker(LPVOID param)
             poll_at = GetTickCount() + (polled ? NT_POLL_MS : NT_RETRY_MS);
             if (polled && g_njobs) { retry_at = GetTickCount(); SetEvent(g_ev); }   // the server answers again: the queue goes now
         }
+        if (g_want && account_ready()) calrem_poll();   // the 달력 tab's reminders (aimon_calrem.c): asks about once a minute
     }
     return 0;
 }
@@ -846,6 +847,7 @@ void notes_start(void)
     g_acct[0] = 0;
     g_offline = 0;
     InitializeCriticalSection(&g_file_cs);
+    calrem_init();
     notes_load();   // changes made offline in the last run, and the last list
     g_ev = CreateEventW(NULL, FALSE, FALSE, NULL);
     g_inited = TRUE;
@@ -873,6 +875,7 @@ int notes_stop(DWORD until)
         if (g_ev) { CloseHandle(g_ev); g_ev = NULL; }
         DeleteCriticalSection(&g_cs);
         DeleteCriticalSection(&g_file_cs);
+        calrem_done();
     }
     g_inited = FALSE;
     return stuck;
@@ -1096,6 +1099,7 @@ void notes_on_timer(void)
         tray_balloon(TX(T_NOTE_TITLE), words[0] ? words : TX(T_NOTE_FAIL));
     }
     note_card(holder && g_cfg.module_note);
+    calrem_on_timer(holder && g_cfg.module_note && g_cfg.module_note_cal && !secretary_note_shown() && !secretary_bubble_open() && !panel_is_open());
     if (!g_cfg.module_tips || !g_cfg.module_shortcuts) { if (g_tip_app >= 0 && !secretary_note_shown()) g_tip_app = -1; return; }
     if (!g_store_loaded) store_load();
     tip_sample();
@@ -4344,11 +4348,22 @@ void notes_open(void)
     panel_open();
 }
 
+// A reminder card's 열기 (aimon_calrem.c): the panel (opened if it is not) on the 달력 tab at the event's day.
+void notes_open_day(const char *day)
+{
+    if (!notes_can_open() || !g_cfg.module_note_cal) return;
+    if (!panel_is_open()) panel_open();
+    if (!g_win || g_closing || !g_cal_pane) return;
+    tab_switch(2);
+    cal_pane_goto(g_cal_pane, day);
+}
+
 // The 메모 or 바로가기 module was switched off ([modules] note, shortcuts): what it shows closes. Nothing is written but the
 // half-typed text, which the closing panel keeps as a draft as it always does.
 void notes_config_changed(void)
 {
     if (!g_inited) return;
+    calrem_config_changed();
     if (!g_cfg.module_note) {
         panel_close_now();
         if (g_card_id[0]) {

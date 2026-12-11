@@ -1697,6 +1697,7 @@ static void agenda_ui(void)
             agenda_key(key, sizeof(key), ev[i].id, ev[i].start);
             left = ev[i].start - now_srv;
             if (ev[i].seen || agenda_shown_before(key) || left > (long long)lead * 60000 || left < -TP_AG_LATE_MS) continue;
+            if (calrem_card_seen(ev[i].title, ev[i].start)) continue;   // the 달력 tab's reminder card for this event was shown (aimon_calrem.c)
             agenda_when(left, lead, when, 24);
             if (MultiByteToWideChar(CP_UTF8, 0, ev[i].title, -1, title, 128) <= 0) title[0] = 0;
             title[127] = 0;
@@ -1704,6 +1705,7 @@ static void agenda_ui(void)
             g_ag_shown_n = (g_ag_shown_n + 1) % TP_AG_SHOWN;
             snprintf(g_ag_card, sizeof(g_ag_card), "%s", key);
             g_ag_card_start = ev[i].start;
+            calrem_card_mark(ev[i].title, ev[i].start);
             secretary_note_show(when, title, SECRETARY_NOTE_ACTION_MS);
             EnterCriticalSection(&g_ag_cs);
             snprintf(g_ag.ack, sizeof(g_ag.ack), "%s", key);

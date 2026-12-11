@@ -5767,6 +5767,14 @@ Owner's order: an app or a PC program as a shortcut with its icon, each kind vis
 - **Sync races** (`3ad240d`, `544339f`): see docs/SERVER.md "Sync `google`": tombstones, `If-Match` on every write, 409 newer-wins, own-echo rule, `missing` for lookups that found nothing.
 - **Checked**: `tools/notes_preview.c` `cal_tab_check` (0 failed, 0 warnings), `notes_core_test` 128, `mingw32-make` links `Aimon.exe` in a worktree, `-Wall -Wextra -Werror` syntax pass on the touched files (GCC 6.3; no 64-bit compiler here). Only reasoned, never run on a PC: the Google consent flow, editor and delete/undo with a real server, DPI switching, a delete in the undo window lost when the app quits.
 
+### 2026-12-11: the PC's calendar reminder cards (`aimon_calrem.c`)
+
+- **What**: `calList`'s `fires` (`server/Cal.js` `calFires_`: events and reminders in the next 3 days) become her card on the PC at the reminder time: the event's title, "N분 뒤" or "지금", the time (or 종일), button 열기 = the 메모 panel on the 달력 tab at that event's day (`notes_open_day` -> `cal_pane_goto`). New card kind `SECRETARY_CARD_EVENT` (`common.h`), click routed in `secretary.c` beside the alarm's.
+- **Built so**: no new thread or connection: `calrem_poll` runs on the notes worker (slot 4, once a minute while she is here and 메모 + 달력 탭 are on and the account is signed in; slot 7 is the clock window's); `calrem_on_timer` (UI thread, from `notes_on_timer`) picks the due fire. Due = reminder time reached and not more than a minute past the start, by the server's clock (`now` of the answer minus this PC's). Nothing shows while another card, the bubble, the 메모 panel or a ringing alarm is up.
+- **Once per event + start, across a restart**: the shown keys `id@start` (64, oldest out) are in `<ini>.calrem`; a repeat's next day has a new start and so a new card. The server keeps no flag for events (the to-do due card has `seen`), so the file is the memory; a reminder missed by more than a minute is never announced late.
+- **One card with 일정 알림**: both register (start minute, trimmed case-folded title) when they show (`calrem_card_mark`) and skip an event already registered (`calrem_card_seen`, in `tailmon_presence.c` `agenda_ui`). The same event is one card whichever comes first.
+- **Checked**: `mingw32-make calrem-test` (`tools/calrem_test.c`, made clock and server answer; 50 checks: parse, timing, once, restart, the two-way dedupe, modules off, 열기), `alarm-test` 122, `notes-preview` links, `Aimon.exe` builds with `-Werror`. Not run on a PC with a real server and a real event.
+
 ### 2026-12-11: the web page's 달력 tab (`server/notes.html` `cl*`, `tools/cal_web_test.py`)
 
 - **What**: the 메모 card's third tab (module `note_cal`, row under 메모 in 모듈): month grid, picked day's list (events, then to-dos due that day), one-line add through `calParse` with the picked day

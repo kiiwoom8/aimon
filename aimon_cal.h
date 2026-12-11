@@ -28,6 +28,7 @@ void cal_pane_place(HWND pane, int x, int y, int w, int h);
 void cal_pane_show(HWND pane, BOOL on);                        // on: shown, read again, focus on the grid; off: hidden, its editor closed
 void cal_pane_todos(HWND pane, const CalTodo *todos, int n);   // the panel's open timed to-dos
 int  cal_pane_targets(HWND pane, const RECT *monitor, ClickTarget *out, int room);   // click hints: the pane's buttons, days and rows
+void cal_pane_goto(HWND pane, const char *day);                // the day (YYYY-MM-DD) is the selected one (a reminder card's 열기)
 void cal_pane_destroy(HWND pane);                              // the panel closes: a delete waiting for its 되돌리기 is sent now
 
 #endif

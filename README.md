@@ -540,7 +540,7 @@ Details, limits and privacy: docs/SERVER.md "Species ideas".
 
 ## 메모 and 아이몬 플러스
 
-**달력** (web page: the third tab of the 메모 card, after 할 일 and 메모장; shown while 모듈 → 메모 → 달력 탭 사용 is on, `note_cal`, default on): a month (Sunday first; arrows, PgUp / PgDn for the month, Home for today) with a dot on each day that has something, and the picked day's list under it: events, then the to-dos due that day (tick them there). One line adds an event, read on the server ("내일 3시 치과", "매주 월요일 10시 스탠드업"), the day picked on the grid being "today" for it; the row shows at once and goes back with the text when the server refuses. The pencil opens title, day, 종일, time, length, repeat, reminder, note and colour; a delete can be undone for 6 s and a repeat asks 이 날만 or 모두. 구글 캘린더 동기화 (the sync row) asks Google's write consent through the same agenda service as 일정 알림 and shows its state in words, with 다시 연결 when the grant lapsed. The PC and the phone have the same tab; details: docs/SERVER.md "달력".
+**달력** (web page: the third tab of the 메모 card, after 할 일 and 메모장; shown while 모듈 → 메모 → 달력 탭 사용 is on, `note_cal`, default on): a month (Sunday first; arrows, PgUp / PgDn for the month, Home for today) with a dot on each day that has something, and the picked day's list under it: events, then the to-dos due that day (tick them there). One line adds an event, read on the server ("내일 3시 치과", "매주 월요일 10시 스탠드업"), the day picked on the grid being "today" for it; the row shows at once and goes back with the text when the server refuses. The pencil opens title, day, 종일, time, length, repeat, reminder, note and colour; a delete can be undone for 6 s and a repeat asks 이 날만 or 모두. 구글 캘린더 동기화 (the sync row) asks Google's write consent through the same agenda service as 일정 알림 and shows its state in words, with 다시 연결 when the grant lapsed. The PC and the phone have the same tab; details: docs/SERVER.md "달력". On the PC a reminder (the event's reminder time, 3 days ahead at most) shows as her card with the title, the time and **열기**, which opens the 메모 panel on the 달력 tab at that day; one card per event and start, kept across a restart, and one card when 일정 알림 shows the same event (same minute and title); off with 메모 or 달력 탭 off.
 
 **아이몬 플러스** (설정): for now granted by the admin only (no purchase while payments are off): files up to 1 GB instead of 50 MB. It never touches PvP or coins.
 Time shown while the server cannot be reached is kept (at most 24 hours, also across a restart) and sent with the next renew; the server still credits only the time that really passed, at most 1 exp a minute.
@@ -1534,6 +1534,7 @@ the version info. Regenerate the icon with `mingw32-make icon` after changing
 its drawing code. A GitHub Actions build check (`build.yml`) compiles 32-bit and
 64-bit with `-Werror` on every branch except `master` and on pull requests.
 `mingw32-make alarm-test` builds `tools\alarm_test.exe`, which checks when the alarms ring, with a made clock (no sound, window or server).
+`mingw32-make calrem-test` builds `tools\calrem_test.exe`, the same for the 달력 reminder cards.
 
 `mingw32-make slots-test` builds `tools\slots_test.exe`, which checks the 30-slot config reading, in-place line saving and the Drive copy's `format = 2`.
 `mingw32-make shutdown-test` builds `tools\shutdown_test.exe`, which checks the

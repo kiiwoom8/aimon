@@ -3,7 +3,7 @@ WINDRES ?= windres
 # EXTRA_CFLAGS=-DAIMON_STORE builds the Microsoft Store flavour: no self-update (update.c; docs/LAUNCH.md)
 CFLAGS = -Wall -Wextra -O2 -std=gnu11 $(EXTRA_CFLAGS)
 LDFLAGS = -mwindows -lgdi32 -luser32 -lshell32 -ladvapi32 -lwtsapi32 -lwinmm -lole32 -loleaut32 -luuid -lcomdlg32 -lwininet -lgdiplus
-SRCS = main.c config.c input.c hint.c tray.c uia.c snippet.c update.c shutdown.c touchpad.c zoom.c secretary.c secretary_motion.c tailmon_core.c zsync.c tailmon_presence.c aimon_net.c aimon_pair.c recorder.c aimon_packs.c aimon_widget.c aimon_report.c aimon_parcel.c aimon_handoff.c aimon_snap.c aimon_text.c aimon_notes.c aimon_cal.c
+SRCS = main.c config.c input.c hint.c tray.c uia.c snippet.c update.c shutdown.c touchpad.c zoom.c secretary.c secretary_motion.c tailmon_core.c zsync.c tailmon_presence.c aimon_net.c aimon_pair.c recorder.c aimon_packs.c aimon_widget.c aimon_report.c aimon_parcel.c aimon_handoff.c aimon_snap.c aimon_text.c aimon_notes.c aimon_cal.c aimon_calrem.c
 SRCS += aimon_alarm.c aimon_alarm_guard.c aimon_alarm_owner.c aimon_alarm_ring.c aimon_alarm_sched.c aimon_clock.c aimon_aware.c aimon_web.c notice.c stuck.c zlinks.c
 OBJS = $(SRCS:.c=.o)
 RESOBJ = vim.res.o
@@ -166,6 +166,11 @@ alarm-test: tools/alarm_test.exe
 tools/alarm_test.exe: tools/alarm_test.c aimon_alarm.c $(BUBBLE_PREVIEW_OBJS) secretary.o common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/alarm_test.c $(filter-out aimon_alarm.o,$(BUBBLE_PREVIEW_OBJS)) secretary.o aimon_alarm.o -mconsole $(filter-out -mwindows,$(LDFLAGS))
 
+calrem-test: tools/calrem_test.exe
+
+tools/calrem_test.exe: tools/calrem_test.c aimon_calrem.c $(BUBBLE_PREVIEW_OBJS) secretary.o common.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/calrem_test.c $(filter-out aimon_calrem.o,$(BUBBLE_PREVIEW_OBJS)) secretary.o -mconsole $(filter-out -mwindows,$(LDFLAGS))
+
 slots-test: tools/slots_test.exe
 
 tools/slots_test.exe: tools/slots_test.c config.c common.h
@@ -258,7 +263,7 @@ clean:
 	-@del /Q tools\key_probe.exe 2>nul || true
 	-@del /Q tools\tailmon_pose_export.exe tools\tailmon_export_main.o 2>nul || true
 
-.PHONY: all clean probe check icon bubble-preview popup-test visscan-test shutdown-test slots-test aware-test alarm-test flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
+.PHONY: all clean probe check icon bubble-preview popup-test visscan-test shutdown-test slots-test aware-test alarm-test calrem-test flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
 
 # The alarm guard's Task Scheduler backstop (aimon_alarm_sched.c), against the real scheduler under a private task name
 alarm-sched-test: tools/alarm_sched_test.exe

@@ -763,7 +763,7 @@ BOOL secretary_save_lang(int lang);                 // writes [secretary] lang (
 BOOL secretary_note_shown(void);                // the card is up (a click or its time dismisses it)
 // A received file's card (aimon_parcel.c): title = the name, when = "a file arrived", sub = who sent it, a button that shows the folder.
 // The same card is a note's (aimon_notes.c: the note's text, 완료) and a shortcut tip's (넣기, and 괜찮아요 = never again).
-enum { SECRETARY_CARD_FILE = 1, SECRETARY_CARD_DOWNLOAD = 2, SECRETARY_CARD_LINK = 3, SECRETARY_CARD_TEXT = 4, SECRETARY_CARD_NOTE = 5, SECRETARY_CARD_TIP = 6, SECRETARY_CARD_ALARM = 7 };   // DOWNLOAD (aimon_aware.c): its button shows the finished download; LINK / TEXT: aimon_handoff.c (the button of LINK opens the address); NOTE / TIP: aimon_notes.c; ALARM: aimon_alarm.c (a ring's has a button, no time limit and stays through clicks elsewhere on it; a missed alarm's has none)
+enum { SECRETARY_CARD_FILE = 1, SECRETARY_CARD_DOWNLOAD = 2, SECRETARY_CARD_LINK = 3, SECRETARY_CARD_TEXT = 4, SECRETARY_CARD_NOTE = 5, SECRETARY_CARD_TIP = 6, SECRETARY_CARD_ALARM = 7, SECRETARY_CARD_EVENT = 8 };   // DOWNLOAD (aimon_aware.c): its button shows the finished download; LINK / TEXT: aimon_handoff.c (the button of LINK opens the address); NOTE / TIP: aimon_notes.c; ALARM: aimon_alarm.c (a ring's has a button, no time limit and stays through clicks elsewhere on it; a missed alarm's has none)
 typedef struct {
     int kind;                          // SECRETARY_CARD_*
     int life_ms;                       // how long it stays; 0 = SECRETARY_NOTE_ACTION_MS
@@ -779,6 +779,15 @@ void secretary_alarm_card_hide(void);           // a ring ended: its card goes, 
 void alarm_start(void);                         // end of tailmon_presence_start
 void alarm_stop_begin(void);                    // tailmon_presence_stop: the worker is told to stop (no wait)
 int  alarm_stop(DWORD until);                   // tailmon_presence_stop: the worker ends; returns 1 if it did not by `until`
+// aimon_calrem.c: the 달력 tab's reminders as her card (calList's `fires`); the notes worker polls, notes_on_timer shows.
+void calrem_init(void);                         // notes_start
+void calrem_done(void);                         // notes_stop, after the worker ended
+void calrem_poll(void);                         // the notes worker, every pass while she is here (it asks about once a minute)
+void calrem_on_timer(BOOL can_show);            // UI thread, every 3 s: can_show = she is here, no other card, no bubble, no panel
+void calrem_card_click(int which);              // secretary.c: the card's 열기
+void calrem_config_changed(void);               // [modules] note / note_cal switched off: the card goes
+BOOL calrem_card_seen(const char *title_utf8, long long start_ms);   // UI thread: a card of this minute and title was shown (the 일정 알림 asks first)
+void calrem_card_mark(const char *title_utf8, long long start_ms);   // UI thread: the 일정 알림 showed one
 void alarm_step(void);                          // UI thread: rings what is due, ends what was ended, sets its own timer again
 void alarm_wake(void);                          // any thread: the account's `alarms` document changed, or the PC slept
 BOOL alarm_ringing(void);                       // UI thread
@@ -823,6 +832,7 @@ char *tailmon_agenda_call(const char *path, const char *extra, char *why, int cc
 BOOL notes_can_open(void);                      // signed in with Google: the bubble offers 메모
 void notes_open(void);                          // the bubble's 메모: the notes panel (a second call closes it)
 int  notes_targets(const RECT *monitor, ClickTarget *out, int room);   // UI thread: the open panel's circles, rows, chips and buttons (click hints skip our own process)
+void notes_open_day(const char *day);            // aimon_calrem.c's 열기: the 메모 panel on the 달력 tab at that day (YYYY-MM-DD)
 void notes_card_click(int kind, int which);     // secretary.c: a note card's 완료 / a tip card's 넣기 (which 0) or 괜찮아요 (1)
 void secretary_set_weather(const char *mood, const WCHAR *line); // 날씨 기분: mood "rain" / "clear" / "" for her routines, line for the bubble's header
 BOOL secretary_presence_offscreen(void);        // hidden and the walk off is over: nothing of her is on screen

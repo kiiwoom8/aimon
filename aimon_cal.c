@@ -2625,6 +2625,13 @@ void cal_pane_show(HWND pane, BOOL on)
     }
 }
 
+void cal_pane_goto(HWND pane, const char *day)
+{
+    long long n;
+    if (!pane || pane != g_pane || !(n = day_of(day))) return;
+    select_day(n);
+}
+
 void cal_pane_todos(HWND pane, const CalTodo *todos, int n)
 {
     int i;
