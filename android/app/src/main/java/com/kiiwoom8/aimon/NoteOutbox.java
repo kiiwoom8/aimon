@@ -37,11 +37,12 @@ final class NoteOutbox {
         String req = "", op = "", id = "", text = "";
         long due, at;
         int k;   // an add: 0 = 할 일, 1 = 메모장
+        int pin, c;   // an add: pinned, colour 0..11 (only a server with feat >= 2 is sent them)
         JSONObject patch = new JSONObject();
 
         JSONObject json() throws Exception {
             return new JSONObject().put("req", req).put("op", op).put("id", id).put("text", text).put("due", due)
-                    .put("k", k).put("patch", patch).put("at", at);
+                    .put("k", k).put("pin", pin).put("c", c).put("patch", patch).put("at", at);
         }
 
         static Op of(JSONObject o) {
@@ -53,6 +54,8 @@ final class NoteOutbox {
             p.due = o.optLong("due");
             p.at = o.optLong("at");
             p.k = o.optInt("k") == 1 ? 1 : 0;
+            p.pin = o.optInt("pin") == 1 ? 1 : 0;
+            p.c = Math.max(0, Math.min(NoteStyle.COLORS - 1, o.optInt("c")));
             JSONObject pt = o.optJSONObject("patch");
             p.patch = pt == null ? new JSONObject() : pt;
             return p;
@@ -60,7 +63,7 @@ final class NoteOutbox {
 
         Op copy() {
             Op p = new Op();
-            p.req = req; p.op = op; p.id = id; p.text = text; p.due = due; p.at = at; p.k = k;
+            p.req = req; p.op = op; p.id = id; p.text = text; p.due = due; p.at = at; p.k = k; p.pin = pin; p.c = c;
             try { p.patch = new JSONObject(patch.toString()); } catch (Exception e) { p.patch = new JSONObject(); }
             return p;
         }
@@ -152,9 +155,14 @@ final class NoteOutbox {
 
     /** a new note (kind 0 = 할 일, 1 = 메모장; a memo has no time), drawn at once, last in its list, and sent when it can be; the
      *  id is Notes.newNoteId() */
-    static void add(Context c, String id, String text, long due, int kind) {
+    static void add(Context c, String id, String text, long due, int kind) { add(c, id, text, due, kind, 0, 0); }
+
+    /** the same with a pin (1) and a colour (0..11): the note is made that way (a server with feat >= 2) */
+    static void add(Context c, String id, String text, long due, int kind, int pin, int colour) {
         Op o = make("add", id);
         o.text = text;
+        o.pin = pin == 1 ? 1 : 0;
+        o.c = Math.max(0, Math.min(NoteStyle.COLORS - 1, colour));
         o.k = kind == 1 ? 1 : 0;
         o.due = o.k == 1 ? 0 : Math.max(0, due);
         put(c, o);
@@ -231,6 +239,7 @@ final class NoteOutbox {
                         n.id = o.id; n.text = o.text; n.at = o.at; n.pending = true;
                         n.k = o.k == 1 ? 1 : 0;
                         n.due = n.k == 1 ? 0 : o.due;
+                        n.pin = o.pin; n.c = o.c;
                         n.ord = LAST;
                         out.add(n);
                     } else at.pending = true;
@@ -366,7 +375,7 @@ final class NoteOutbox {
             Exception failure = null;
             JSONObject view = null;
             try {
-                if (op.op.equals("add")) view = Notes.add(app, op.req, op.text, op.due, op.id, op.k);
+                if (op.op.equals("add")) view = Notes.add(app, op.req, op.text, op.due, op.id, op.k, op.pin, op.c);
                 else if (op.op.equals("set")) view = Notes.set(app, op.req, op.id, op.patch);
                 else view = Notes.del(app, op.req, op.id);
             } catch (Exception e) {

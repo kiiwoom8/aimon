@@ -300,7 +300,14 @@ final class Notes {
 
     /** k: 0 = 할 일, 1 = 메모장 */
     static JSONObject add(Context c, String req, String text, long due, String id, int k) throws Exception {
-        return Account.request(c, Account.ensure(c), "noteAdd", new JSONArray().put(req).put(text).put(due).put(id).put(k), 30000);
+        return add(c, req, text, due, id, k, 0, 0);
+    }
+
+    /** pin / colour: sent only when set, so an older server sees today's call */
+    static JSONObject add(Context c, String req, String text, long due, String id, int k, int pin, int colour) throws Exception {
+        JSONArray a = new JSONArray().put(req).put(text).put(due).put(id).put(k);
+        if (pin == 1 || colour != 0) a.put(pin == 1 ? 1 : 0).put(colour);
+        return Account.request(c, Account.ensure(c), "noteAdd", a, 30000);
     }
 
     /** patch: {done: 1 / 0}, {seen: 1}, {due: ms}, {text: ...}, {after: id} (move right after that note; "" = to the top), {k: 0 / 1} */
@@ -318,6 +325,12 @@ final class Notes {
     static synchronized void rememberArc(List<Item> items) {
         arcLast = new ArrayList<>();
         for (Item it : items) arcLast.add(it.copy());
+    }
+
+    /** a note that was just archived here: kept so that 실행 취소 can bring it back before the archive has been read */
+    static synchronized void arcHold(Item it) {
+        for (int i = arcLast.size() - 1; i >= 0; i--) if (arcLast.get(i).id.equals(it.id)) arcLast.remove(i);
+        arcLast.add(0, it.copy());
     }
 
     static synchronized Item arcFind(String id) {

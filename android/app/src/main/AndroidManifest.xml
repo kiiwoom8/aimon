@@ -33,6 +33,10 @@
     <queries>
         <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH"/></intent>
     </queries>
+    <!-- 메모's Keep으로 보내기 (NoteActivity.canKeep / keep): Keep's own share target, only when that app is installed -->
+    <queries>
+        <package android:name="com.google.android.keep"/>
+    </queries>
     <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="false">
         <!-- the app is the 아이몬 web page (MainActivity, a WebView); one instance takes every entry (launcher, bubble,
@@ -99,6 +103,12 @@
             android:label="@string/note_name" android:taskAffinity="com.kiiwoom8.aimon.note"
             android:theme="@style/AimonSheet" android:windowSoftInputMode="stateVisible|adjustResize"
             android:configChanges="orientation|screenSize|keyboardHidden"/>
+        <!-- Share -> 아이몬 메모: the shared text lands in the 메모 tab's field (not saved until the add button); an alias, so the
+             sheet itself stays closed to other apps -->
+        <activity-alias android:name=".NoteShare" android:targetActivity=".NoteActivity" android:exported="true"
+            android:label="@string/note_name">
+            <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
+        </activity-alias>
         <!-- the bubble's 알람: the phone's own sheet for the account's alarms (ClockSheet; docs/ANDROID.md "알람") -->
         <activity android:name=".ClockActivity" android:exported="false" android:excludeFromRecents="true"
             android:label="@string/clock_name" android:taskAffinity="com.kiiwoom8.aimon.clock"

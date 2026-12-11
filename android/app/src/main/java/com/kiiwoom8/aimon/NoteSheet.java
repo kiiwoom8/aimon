@@ -18,6 +18,10 @@ import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.TypedValue;
@@ -81,6 +85,18 @@ final class NoteSheet extends FrameLayout {
         default void typing() {}
         /** 달력 tab: Google's consent page opens in the browser (the activity stays while it is in front) */
         default void browse(String url) {}
+        /** a note with a pin and a colour (a server with feat >= 2); the five-argument send is the older form */
+        default void send(Notes.Item item, String text, long due, String choice, int kind, int pin, int colour) {
+            send(item, text, due, choice, kind);
+        }
+        /** a change with no composer: {text} (a checklist line ticked), {pin}, {c}, {arc: 1 / 0} */
+        default void change(Notes.Item item, org.json.JSONObject patch) {}
+        /** the archive (보관함) is to be read; the answer comes back through archiveLoaded() or archiveFailed() */
+        default void loadArchive() {}
+        /** a note's text goes to Google Keep (the share sheet of that app) */
+        default void keep(String text) {}
+        /** Google Keep is on this phone (the menu row shows only then) */
+        default boolean canKeep() { return false; }
     }
 
     private static final int OPEN_MS = 240, CLOSE_MS = 170, UNDO_MS = 5000, FLASH_MS = 1400,
@@ -116,6 +132,18 @@ final class NoteSheet extends FrameLayout {
     private final SendButton send;
     private final TextView mic;
     private final View titleRow;
+    // 메모 extras: shown only from a server with feat >= 2 (Notes.feat())
+    private final Wrap tools, palette;
+    private int stagePin, stageC;           // the composer's pin and colour: a new note's, or the edited note's until it is saved
+    private boolean paletteOn;
+    private String labelFilter = "";
+    private final Set<String> unfolded = new HashSet<>();   // notes whose ticked lines are shown
+    private boolean archiveView, arcFail;
+    private List<Notes.Item> arcItems;      // the archive, null = being read
+    private String arcSure = "";            // the archived note whose 삭제 waits for its second tap
+    private Runnable arcUndo;
+    private int enterAt = -1;               // a line break was typed here (a checklist goes on in the next line)
+    private boolean editGuard;
 
     private List<Notes.Item> items;    // null = not read yet
     private boolean loadFailed;
@@ -291,6 +319,13 @@ final class NoteSheet extends FrameLayout {
         line.setVisibility(GONE);
         composer.addView(line);
 
+        tools = new Wrap(c, px(6));
+        tools.setPadding(0, 0, 0, px(8));
+        palette = new Wrap(c, px(8));
+        palette.setPadding(px(4), 0, 0, px(10));
+        composer.addView(tools, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        composer.addView(palette, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
         LinearLayout input = new LinearLayout(c);
         input.setOrientation(LinearLayout.HORIZONTAL);
         input.setGravity(Gravity.BOTTOM);
@@ -322,8 +357,20 @@ final class NoteSheet extends FrameLayout {
         field.setTextCursorDrawable(caret);
         field.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int n) {}
-            @Override public void onTextChanged(CharSequence s, int a, int b, int n) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int n) {
+                enterAt = !editGuard && tab == 1 && b == 0 && n == 1 && s.charAt(a) == '\n' && on() ? a + 1 : -1;
+            }
             @Override public void afterTextChanged(Editable s) {
+                if (enterAt >= 0) {   // Enter on a checklist line: the next line is one too (an empty one ends the list)
+                    NoteStyle.Edit e = NoteStyle.afterEnter(s.toString(), enterAt);
+                    enterAt = -1;
+                    if (e != null) {
+                        editGuard = true;
+                        field.setText(e.text);
+                        field.setSelection(e.start, e.end);
+                        editGuard = false;
+                    }
+                }
                 if (!problem.isEmpty() && !busy) problem = "";
                 if (s.length() == 0) spoke = false;
                 refreshSend();
@@ -367,6 +414,7 @@ final class NoteSheet extends FrameLayout {
 
         applyTab();
         buildChips();
+        buildTools();
         refreshSend();
         render();
         field.requestFocus();
@@ -426,6 +474,7 @@ final class NoteSheet extends FrameLayout {
         applyFieldSize();
         applyInputMode();
         refreshLine();
+        buildTools();
     }
 
     /* the 달력 tab has its own scroll view and no composer (its one-line add is part of it); it is made when first shown */
@@ -433,8 +482,8 @@ final class NoteSheet extends FrameLayout {
         boolean cal = tab == 2;
         if (cal) ensureCal();
         scroll.setVisibility(cal ? GONE : VISIBLE);
-        composer.setVisibility(cal ? GONE : VISIBLE);
-        composerRule.setVisibility(cal ? GONE : VISIBLE);
+        composer.setVisibility(cal || archiveView ? GONE : VISIBLE);
+        composerRule.setVisibility(cal || archiveView ? GONE : VISIBLE);
         if (calScroll != null) calScroll.setVisibility(cal ? VISIBLE : GONE);
         if (calView != null) { if (cal) calView.show(); else calView.hide(); }
     }
@@ -532,6 +581,7 @@ final class NoteSheet extends FrameLayout {
         k = k == 1 ? 1 : k == 2 && calOn ? 2 : 0;
         if (k == tab || closing) return;
         if (editing != null) stopEditing();
+        archiveView = false;
         hideKeyboard();
         tab = k;
         Account.cache(getContext()).edit().putInt(TAB_KEY, tab).apply();
@@ -599,6 +649,14 @@ final class NoteSheet extends FrameLayout {
         return Math.min(tab, 1);
     }
 
+    /** a text shared to 아이몬 메모: in the field after what was typed before (a blank line between), the caret at its end; not saved */
+    void putShared(String shared) {
+        if (shared == null || shared.isEmpty() || editing != null) return;
+        String old = field.getText().toString();
+        field.setText(old.trim().isEmpty() ? shared : old.replaceAll("\\s+$", "") + "\n\n" + shared);
+        field.setSelection(field.length());
+    }
+
     void setDraft(String s) {
         if (s == null || s.isEmpty() || editing != null) return;
         field.setText(s);
@@ -619,7 +677,10 @@ final class NoteSheet extends FrameLayout {
         chip = Notes.R_NONE;
         pick = -1;
         problem = "";
+        stagePin = stageC = 0;
+        paletteOn = false;
         buildChips();
+        buildTools();
         refreshSend();
         refreshLine();
         send.performHapticFeedback(Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.KEYBOARD_TAP);
@@ -637,7 +698,10 @@ final class NoteSheet extends FrameLayout {
             applyInputMode();   // a to-do with line breaks left Enter as a line break
             draft = "";
             chip = Notes.R_NONE;
+            stagePin = stageC = 0;
+            paletteOn = false;
             buildChips();
+            buildTools();
         }
         problem = why == null ? "" : why;
         refreshSend();
@@ -657,6 +721,7 @@ final class NoteSheet extends FrameLayout {
     /** Back: leaves the edit first, then closes */
     void back() {
         if (tab == 2 && calView != null && calView.back()) return;
+        if (archiveView) { closeArchive(); return; }
         if (editing != null) stopEditing();
         else close();
     }
@@ -718,13 +783,14 @@ final class NoteSheet extends FrameLayout {
             due = Notes.chipDue(chip, pick, System.currentTimeMillis());
             choice = chip == Notes.R_PICK ? "p" + pick : "c" + chip;
         }
-        if (editing != null && due == -1 && text.equals(editing.text)) { stopEditing(); return; }   // nothing changed
+        int pin = on() ? stagePin : editing != null ? editing.pin : 0, col = on() ? stageC : editing != null ? editing.c : 0;
+        if (editing != null && due == -1 && text.equals(editing.text) && pin == editing.pin && col == editing.c) { stopEditing(); return; }   // nothing changed
         busy = true;
         problem = "";
         refreshSend();
         refreshLine();
         if (editing == null) before = ids();
-        listener.send(editing == null ? null : editing.copy(), text, due, choice, tab);
+        listener.send(editing == null ? null : editing.copy(), text, due, choice, tab, pin, col);
     }
 
     private void toggle(Notes.Item it) {
@@ -745,11 +811,15 @@ final class NoteSheet extends FrameLayout {
         chip = it.due > 0 ? KEEP : Notes.R_NONE;
         pick = -1;
         problem = "";
+        stagePin = it.pin;
+        stageC = it.c;
+        paletteOn = false;
         field.setText(it.text);
         field.setSelection(field.length());
         editBar.setVisibility(VISIBLE);
         applyInputMode();
         buildChips();
+        buildTools();
         refreshSend();
         refreshLine();
         render();
@@ -767,7 +837,10 @@ final class NoteSheet extends FrameLayout {
         chip = Notes.R_NONE;
         pick = -1;
         problem = "";
+        stagePin = stageC = 0;
+        paletteOn = false;
         buildChips();
+        buildTools();
         refreshSend();
         refreshLine();
         render();
@@ -807,6 +880,7 @@ final class NoteSheet extends FrameLayout {
             if (calView != null) calView.notesChanged();
             return;
         }
+        if (archiveView) { renderArchive(); return; }
         rows.removeAllViews();
         openViews = new ArrayList<>();
         openItems = new ArrayList<>();
@@ -818,11 +892,19 @@ final class NoteSheet extends FrameLayout {
         }
         long now = Notes.serverNow();
         int open = 0, shown = 0;
-        boolean doneHead = false;
+        boolean doneHead = false, any = false, prevColour = false;
         View flash = null;
+        if (on()) {   // the labels of this list, as chips that filter it
+            List<String> labels = labelsOfTab();
+            boolean known = false;
+            for (String l : labels) if (l.equalsIgnoreCase(labelFilter)) known = true;
+            if (!known) labelFilter = "";
+            if (!labels.isEmpty()) rows.addView(labelBar(labels));
+        } else labelFilter = "";
         for (Notes.Item it : items) {
             if (it.k != tab) continue;
             if (deleting != null && deleting.id.equals(it.id)) continue;
+            if (!labelFilter.isEmpty() && !NoteStyle.hasLabel(it.text, labelFilter)) continue;
             if (it.done == 0) open++;
             else if (!doneHead) {
                 doneHead = true;
@@ -833,7 +915,8 @@ final class NoteSheet extends FrameLayout {
                     shown = 0;   // no rule under the heading
                 }
             }
-            if (shown > 0) {
+            boolean colour = fillOf(it) != 0;
+            if (shown > 0 && !colour && !prevColour) {
                 View rule = new View(c);
                 rule.setBackgroundColor(t.line);
                 LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, px(1)));
@@ -842,16 +925,27 @@ final class NoteSheet extends FrameLayout {
                 rows.addView(rule, rl);
             }
             View r = row(it, now);
-            rows.addView(r);
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            if (colour) rp.setMargins(px(10), px(3), px(10), px(3));
+            rows.addView(r, rp);
+            prevColour = colour;
+            any = true;
             if (it.done == 0) { openViews.add(r); openItems.add(it); }
             shown++;
             if (it.id.equals(flashId)) flash = r;
         }
-        if (rows.getChildCount() == 0) {
+        if (!any) {
             rows.addView(tab == 1 ? message(Tx.t("NT_MEMO_EMPTY"), Tx.t("NT_MEMO_EMPTY_HINT")) : message(Tx.t("NT_EMPTY"), Tx.t("NT_EMPTY_HINT")));
             count.setText("");
         } else if (tab == 1) count.setText(Tx.t("NT_MEMO_COUNT", open));
         else count.setText(open > 0 ? Tx.t("NT_LEFT", open) : Tx.t("NT_ALL_DONE"));
+        if (on() && Notes.arcCount() > 0) {   // 보관함
+            TextView a = text(Tx.t("NT_ARC_OPEN", Notes.arcCount()), 14, t.ink2, true);
+            a.setPadding(px(20), px(14), px(20), px(14));
+            a.setBackground(ripple(0, 0));
+            a.setOnClickListener(v -> openArchive());
+            rows.addView(a);
+        }
         if (flash != null) {
             flashId = "";
             final View f = flash;
@@ -870,13 +964,17 @@ final class NoteSheet extends FrameLayout {
         boolean memo = it.k == 1;
         boolean done = it.done != 0, late = !done && it.due > 0 && it.due <= now;
         boolean edited = editing != null && editing.id.equals(it.id);
+        int fill = fillOf(it);   // a colour (feat >= 2): the note is a card of that colour, its text in the ink that reads on it
+        int ink = fill != 0 ? NoteStyle.inkOn(fill) : t.ink;
+        int dim = fill != 0 ? NoteStyle.mute(ink, fill) : t.ink3;
+        int accent = fill != 0 ? NoteStyle.accentOn(t.acc, fill, ink) : t.acc;
         LinearLayout r = new LinearLayout(c);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setPadding(px(memo ? 20 : 6), 0, px(16), 0);
         r.setMinimumHeight(px(52));
-        r.setBackground(ripple(edited ? t.accSoft : 0, 0));
+        r.setBackground(ripple(edited ? t.accSoft : fill, fill != 0 ? 14 : 0));
         if (!memo) {
-            Check check = new Check(c, done);
+            Check check = new Check(c, done, dim);
             check.setContentDescription(done ? Tx.t("NT_REOPEN") : Tx.t("N_DONE"));
             check.setOnClickListener(v -> toggle(it));
             r.addView(check, new LinearLayout.LayoutParams(px(46), px(46)));
@@ -884,20 +982,29 @@ final class NoteSheet extends FrameLayout {
         LinearLayout body = new LinearLayout(c);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(px(memo ? 0 : 4), px(13), 0, px(12));
-        TextView tx = text(it.text, 15, done ? t.ink3 : t.ink, false);
-        tx.setSingleLine(false);
-        tx.setMaxLines(memo ? 12 : 8);
-        tx.setLineSpacing(px(2), 1f);
-        if (done) tx.setPaintFlags(tx.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
-        body.addView(tx);
+        if (on() && it.pin == 1 && !done) {
+            TextView pn = text("\uD83D\uDCCC " + Tx.t("NT_PINNED"), 11.5f, dim, false);
+            pn.setPadding(0, 0, 0, px(3));
+            body.addView(pn);
+        }
+        if (on() && hasCheckLine(it.text)) addChecklist(body, it, done ? dim : ink, dim, accent, memo);
+        else {
+            TextView tx = text(it.text, 15, done ? dim : ink, false);
+            tx.setSingleLine(false);
+            tx.setMaxLines(memo ? 12 : 8);
+            tx.setLineSpacing(px(2), 1f);
+            tx.setText(styled(it.text, accent));
+            if (done) tx.setPaintFlags(tx.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+            body.addView(tx);
+        }
         if (it.due > 0 && !memo) {
             String when = Notes.when(it.due, System.currentTimeMillis());
-            TextView w = text(late ? Tx.t("NT_LATE", when) : when, 12.5f, done ? t.ink3 : late ? t.bad : t.acc, !done);
+            TextView w = text(late ? Tx.t("NT_LATE", when) : when, 12.5f, done ? dim : late ? (fill != 0 ? ink : t.bad) : accent, !done);
             w.setPadding(0, px(5), 0, 0);
             body.addView(w);
         }
         if (it.pending) {   // not on the server yet: saved on this phone, sent when it can
-            TextView w = text(Tx.t("NT_PENDING"), 11.5f, t.ink3, false);
+            TextView w = text(Tx.t("NT_PENDING"), 11.5f, dim, false);
             w.setPadding(0, px(it.due > 0 ? 2 : 5), 0, 0);
             body.addView(w);
         }
@@ -911,6 +1018,448 @@ final class NoteSheet extends FrameLayout {
             });
         }
         return r;
+    }
+
+    /* ------------------------------------------------------------ 메모 extras (a server with feat >= 2) */
+
+    private boolean on() { return Notes.feat() >= 2; }
+
+    private boolean dark() { return luminance(t.surface) < 0.5f; }
+
+    private int fillOf(Notes.Item it) { return on() ? NoteStyle.fill(it.c, dark()) : 0; }
+
+    private static boolean hasCheckLine(String text) {
+        for (String l : text.split("\n", -1)) if (NoteStyle.isCheck(l)) return true;
+        return false;
+    }
+
+    /* `s` with its #labels in the accent and bold */
+    private CharSequence styled(String s, int accent) {
+        if (!on()) return s;
+        List<int[]> spans = NoteStyle.labelSpans(s);
+        if (spans.isEmpty()) return s;
+        SpannableString ss = new SpannableString(s);
+        for (int[] a : spans) {
+            ss.setSpan(new ForegroundColorSpan(accent), a[0], a[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ss.setSpan(new StyleSpan(Typeface.BOLD), a[0], a[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return ss;
+    }
+
+    private List<String> labelsOfTab() {
+        List<String> out = new ArrayList<>();
+        if (items == null) return out;
+        for (Notes.Item it : items) {
+            if (it.k != tab) continue;
+            for (String l : NoteStyle.labels(it.text)) {
+                boolean have = false;
+                for (String o : out) if (o.equalsIgnoreCase(l)) have = true;
+                if (!have) out.add(l);
+            }
+        }
+        return out;
+    }
+
+    private View labelBar(List<String> labels) {
+        Wrap w = new Wrap(getContext(), px(6));
+        w.setPadding(px(16), px(6), px(16), px(6));
+        for (String l : labels) {
+            boolean sel = l.equalsIgnoreCase(labelFilter);
+            TextView v = text("#" + l, 13, sel ? t.accInk : t.ink2, sel);
+            v.setGravity(Gravity.CENTER);
+            v.setMinHeight(px(32));
+            v.setPadding(px(12), px(5), px(12), px(5));
+            v.setBackground(ripple(sel ? t.acc : t.surface2, 16));
+            v.setOnClickListener(x -> { labelFilter = sel ? "" : l; render(); });
+            w.addView(v);
+        }
+        return w;
+    }
+
+    /* a checklist note: one line per row, a tap on its box ticks it (sent as the whole text); from three ticked lines they fold
+       under "완료 n개 보기" */
+    private void addChecklist(LinearLayout body, Notes.Item it, int ink, int dim, int accent, boolean memo) {
+        Context c = getContext();
+        String[] lines = it.text.split("\n", -1);
+        int[] pr = NoteStyle.progress(it.text);
+        boolean fold = pr[0] >= 3 && !unfolded.contains(it.id);
+        int cap = memo ? 12 : 8, n = 0, hidden = 0;
+        for (int i = 0; i < lines.length; i++) {
+            String ln = lines[i];
+            boolean chk = NoteStyle.isCheck(ln), ck = chk && NoteStyle.checked(ln);
+            if (ck && fold) { hidden++; continue; }
+            if (!chk && ln.trim().isEmpty()) {
+                if (n > 0) body.addView(new View(c), new LinearLayout.LayoutParams(1, px(5)));
+                continue;
+            }
+            if (n >= cap) {
+                body.addView(text("\u2026", 15, dim, false));
+                break;
+            }
+            n++;
+            if (!chk) {
+                TextView tv = text(ln, 15, ink, false);
+                tv.setSingleLine(false);
+                tv.setLineSpacing(px(2), 1f);
+                tv.setText(styled(ln, accent));
+                body.addView(tv);
+                continue;
+            }
+            final int idx = i;
+            LinearLayout lr = new LinearLayout(c);
+            lr.setOrientation(LinearLayout.HORIZONTAL);
+            Box box = new Box(c, ck, ck ? dim : ink, accent);
+            box.setContentDescription(Tx.t("NT_LIST_ITEM", NoteStyle.checkText(ln)));
+            box.setOnClickListener(v -> tickLine(it, idx));
+            lr.addView(box, new LinearLayout.LayoutParams(px(30), px(30)));
+            TextView tv = text(NoteStyle.checkText(ln), 15, ck ? dim : ink, false);
+            tv.setSingleLine(false);
+            tv.setLineSpacing(px(2), 1f);
+            tv.setText(styled(NoteStyle.checkText(ln), accent));
+            tv.setPadding(0, px(3), 0, 0);
+            if (ck) tv.setPaintFlags(tv.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+            lr.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            body.addView(lr);
+        }
+        if (pr[1] > 0) {
+            boolean fold2 = hidden > 0, unfold = pr[0] >= 3 && unfolded.contains(it.id);
+            String cp = pr[0] + "/" + pr[1];
+            TextView pg = text(cp, 12.5f, dim, true);
+            pg.setPadding(0, px(4), 0, 0);
+            body.addView(pg);
+            if (fold2 || unfold) {
+                TextView tg = text(fold2 ? Tx.t("NT_CK_SHOW", hidden) : Tx.t("NT_CK_HIDE"), 12.5f, accent, true);
+                tg.setMinHeight(px(32));
+                tg.setGravity(Gravity.CENTER_VERTICAL);
+                tg.setOnClickListener(v -> { if (fold2) unfolded.add(it.id); else unfolded.remove(it.id); render(); });
+                body.addView(tg);
+            }
+        }
+    }
+
+    private void tickLine(Notes.Item it, int index) {
+        if (closing || busy || (editing != null && editing.id.equals(it.id))) return;
+        String nt = NoteStyle.toggleLine(it.text, index);
+        if (nt.equals(it.text)) return;
+        it.text = nt;   // drawn at once
+        send.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        render();
+        try { listener.change(it.copy(), new org.json.JSONObject().put("text", nt)); } catch (Exception ignored) { /* a plain value */ }
+    }
+
+    /* the composer's row of tools: checklist (메모장), pin, colour; for an edited note also 보관 and Keep으로 보내기 */
+    private void buildTools() {
+        tools.removeAllViews();
+        palette.removeAllViews();
+        boolean show = on() && tab < 2;
+        tools.setVisibility(show ? VISIBLE : GONE);
+        palette.setVisibility(show && paletteOn ? VISIBLE : GONE);
+        applyFieldTint();
+        if (!show) return;
+        if (tab == 1) addTool("\u2611 " + Tx.t("NT_CHECKLIST"), false, v -> checklistButton());
+        addTool("\uD83D\uDCCC " + (stagePin == 1 ? Tx.t("NT_UNPIN") : Tx.t("NT_PIN")), stagePin == 1, v -> { stagePin = 1 - stagePin; buildTools(); refreshSend(); });
+        addTool(Tx.t("NT_COLOR") + (stageC > 0 ? " \u00b7 " + Tx.t("NT_C" + stageC) : ""), stageC > 0 || paletteOn, v -> { paletteOn = !paletteOn; buildTools(); });
+        if (editing != null) {
+            addTool(Tx.t("NT_ARCHIVE"), false, v -> archiveEditing());
+            if (listener.canKeep()) addTool(Tx.t("NT_KEEP_SEND"), false, v -> keepEditing());
+        }
+        if (paletteOn) for (int i = 0; i < NoteStyle.COLORS; i++) palette.addView(new Dot(getContext(), i));
+    }
+
+    private void addTool(String label, boolean sel, View.OnClickListener l) {
+        TextView v = text(label, 13, sel ? t.accInk : t.ink2, sel);
+        v.setSingleLine(false);
+        v.setGravity(Gravity.CENTER);
+        v.setMinHeight(px(32));
+        v.setPadding(px(12), px(5), px(12), px(5));
+        v.setBackground(ripple(sel ? t.acc : t.surface2, 16));
+        v.setOnClickListener(l);
+        tools.addView(v);
+    }
+
+    /* the text field in the colour of the note being written */
+    private void applyFieldTint() {
+        int fill = on() ? NoteStyle.fill(stageC, dark()) : 0;
+        int ink = fill != 0 ? NoteStyle.inkOn(fill) : t.ink;
+        field.setBackground(round(fill != 0 ? fill : t.surface2, 22));
+        field.setTextColor(ink);
+        field.setHintTextColor(fill != 0 ? NoteStyle.mute(ink, fill) : t.ink3);
+    }
+
+    private void checklistButton() {
+        if (busy || closing) return;
+        int a = field.getSelectionStart(), b = field.getSelectionEnd();
+        if (a < 0) a = b = field.length();
+        NoteStyle.Edit e = NoteStyle.toggleChecklist(field.getText().toString(), a, b);
+        editGuard = true;
+        field.setText(e.text);
+        field.setSelection(e.start, e.end);
+        editGuard = false;
+        showKeyboard();
+    }
+
+    private void keepEditing() {
+        if (editing == null) return;
+        listener.keep(field.getText().toString());
+    }
+
+    /* the edited note goes to the archive; 실행 취소 brings it back (the archive is not asked: the note is held for the restore) */
+    private void archiveEditing() {
+        if (editing == null || busy) return;
+        final Notes.Item it = editing;
+        stopEditing();
+        flushDelete();
+        try { listener.change(it.copy(), new org.json.JSONObject().put("arc", 1)); } catch (Exception ignored) { /* a plain value */ }
+        reload();
+        final Runnable restore = () -> restoreFromArchive(it);
+        arcUndo = restore;
+        calUndo = restore;
+        undoMsg.setText(Tx.t("NT_ARCHIVED"));
+        undoBar.setVisibility(VISIBLE);
+        removeCallbacks(arcUndoEnd);
+        postDelayed(arcUndoEnd, UNDO_MS);
+    }
+
+    private final Runnable arcUndoEnd = new Runnable() {
+        @Override public void run() {
+            if (arcUndo != null && calUndo == arcUndo) {
+                calUndo = null;
+                undoBar.setVisibility(GONE);
+                undoMsg.setText(Tx.t("NT_DELETED"));
+            }
+            arcUndo = null;
+        }
+    };
+
+    private void restoreFromArchive(Notes.Item it) {
+        try { listener.change(it.copy(), new org.json.JSONObject().put("arc", 0)); } catch (Exception ignored) { /* a plain value */ }
+        flashId = it.id;
+        reload();
+    }
+
+    /* ------------------------------------------------------------ 보관함 */
+
+    private void openArchive() {
+        if (closing || tab == 2) return;
+        if (editing != null) stopEditing();
+        hideKeyboard();
+        archiveView = true;
+        arcItems = null;
+        arcFail = false;
+        arcSure = "";
+        applyPane();
+        render();
+        listener.loadArchive();
+    }
+
+    private void closeArchive() {
+        archiveView = false;
+        applyPane();
+        render();
+    }
+
+    /** the archive as the server holds it (the latest first) */
+    void archiveLoaded(List<Notes.Item> list) {
+        arcItems = list;
+        arcFail = false;
+        if (archiveView) render();
+    }
+
+    void archiveFailed() {
+        arcFail = true;
+        if (archiveView) render();
+    }
+
+    private void renderArchive() {
+        rows.removeAllViews();
+        openViews = new ArrayList<>();
+        openItems = new ArrayList<>();
+        count.setText(Tx.t("NT_ARC_TITLE"));
+        TextView back = text("\u2190 " + Tx.t("NT_ARC_BACK"), 14, t.acc, true);
+        back.setMinHeight(px(48));
+        back.setGravity(Gravity.CENTER_VERTICAL);
+        back.setPadding(px(20), 0, px(20), 0);
+        back.setBackground(ripple(0, 0));
+        back.setOnClickListener(v -> closeArchive());
+        rows.addView(back);
+        if (arcItems == null) { rows.addView(message(arcFail ? Tx.t("NT_LOAD_FAIL") : Tx.t("NT_ARC_LOAD"), null)); return; }
+        if (arcItems.isEmpty()) { rows.addView(message(Tx.t("NT_ARC_EMPTY"), null)); return; }
+        for (Notes.Item it : new ArrayList<>(arcItems)) rows.addView(arcRow(it));
+    }
+
+    private View arcRow(Notes.Item it) {
+        Context c = getContext();
+        int fill = fillOf(it);
+        int ink = fill != 0 ? NoteStyle.inkOn(fill) : t.ink;
+        int accent = fill != 0 ? NoteStyle.accentOn(t.acc, fill, ink) : t.acc;
+        LinearLayout r = new LinearLayout(c);
+        r.setOrientation(LinearLayout.VERTICAL);
+        r.setPadding(px(20), px(12), px(16), px(8));
+        if (fill != 0) r.setBackground(round(fill, 14));
+        TextView tx = text(it.text, 15, ink, false);
+        tx.setSingleLine(false);
+        tx.setMaxLines(6);
+        tx.setLineSpacing(px(2), 1f);
+        tx.setText(styled(it.text, accent));
+        r.addView(tx);
+        Wrap bar = new Wrap(c, px(6));
+        bar.setPadding(0, px(6), 0, 0);
+        boolean sure = it.id.equals(arcSure);
+        bar.addView(arcButton(Tx.t("NT_RESTORE"), accent, fill, v -> {
+            arcItems.remove(it);
+            restoreFromArchive(it);
+            render();
+        }));
+        bar.addView(arcButton(sure ? Tx.t("NT_ARC_SURE") : Tx.t("NT_DELETE"), fill != 0 ? ink : t.bad, fill, v -> {
+            if (!sure) { arcSure = it.id; render(); return; }
+            arcSure = "";
+            arcItems.remove(it);
+            listener.delete(it.copy());
+            render();
+        }));
+        r.addView(bar);
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        if (fill != 0) lp.setMargins(px(10), px(3), px(10), px(3));
+        box.addView(r, lp);
+        if (fill == 0) {
+            View rule = new View(c);
+            rule.setBackgroundColor(t.line);
+            LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, px(1)));
+            rl.leftMargin = px(20);
+            rl.rightMargin = px(16);
+            box.addView(rule, rl);
+        }
+        return box;
+    }
+
+    private TextView arcButton(String label, int color, int fill, View.OnClickListener l) {
+        TextView v = text(label, 13, color, true);
+        v.setSingleLine(false);
+        v.setGravity(Gravity.CENTER);
+        v.setMinHeight(px(36));
+        v.setPadding(px(12), px(6), px(12), px(6));
+        v.setBackground(ripple(fill != 0 ? 0 : t.surface2, 16));
+        v.setOnClickListener(l);
+        return v;
+    }
+
+    /* a row of views that wraps to the next line when the next one does not fit (the notes' tools, labels and colours) */
+    private static final class Wrap extends ViewGroup {
+        private final int gap;
+
+        Wrap(Context c, int gap) {
+            super(c);
+            this.gap = gap;
+        }
+
+        @Override protected void onMeasure(int ws, int hs) {
+            int w = MeasureSpec.getMode(ws) == MeasureSpec.UNSPECIFIED ? Integer.MAX_VALUE / 4 : MeasureSpec.getSize(ws);
+            int avail = Math.max(0, w - getPaddingLeft() - getPaddingRight());
+            int x = 0, y = 0, rowH = 0;
+            for (int i = 0; i < getChildCount(); i++) {
+                View v = getChildAt(i);
+                if (v.getVisibility() == GONE) continue;
+                v.measure(MeasureSpec.makeMeasureSpec(avail, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                int cw = v.getMeasuredWidth();
+                if (x > 0 && x + cw > avail) { x = 0; y += rowH + gap; rowH = 0; }
+                x += cw + gap;
+                rowH = Math.max(rowH, v.getMeasuredHeight());
+            }
+            setMeasuredDimension(MeasureSpec.getMode(ws) == MeasureSpec.UNSPECIFIED ? 0 : w,
+                    y + rowH + getPaddingTop() + getPaddingBottom());
+        }
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int avail = Math.max(0, r - l - getPaddingLeft() - getPaddingRight());
+            int x = 0, y = 0, rowH = 0;
+            for (int i = 0; i < getChildCount(); i++) {
+                View v = getChildAt(i);
+                if (v.getVisibility() == GONE) continue;
+                int cw = v.getMeasuredWidth(), ch = v.getMeasuredHeight();
+                if (x > 0 && x + cw > avail) { x = 0; y += rowH + gap; rowH = 0; }
+                int left = getPaddingLeft() + x, top = getPaddingTop() + y;
+                v.layout(left, top, left + cw, top + ch);
+                x += cw + gap;
+                rowH = Math.max(rowH, ch);
+            }
+        }
+    }
+
+    /* a colour of the picker: a dot in that fill (the first, "none", is an empty ring); the chosen one has the accent ring */
+    private final class Dot extends View {
+        private final int idx;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        Dot(Context c, int idx) {
+            super(c);
+            this.idx = idx;
+            setClickable(true);
+            setContentDescription(Tx.t("NT_C" + idx));
+            setOnClickListener(v -> { stageC = idx; buildTools(); });
+        }
+
+        @Override protected void onMeasure(int ws, int hs) { setMeasuredDimension(px(36), px(36)); }
+
+        @Override protected void onDraw(Canvas canvas) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f, r = px(12);
+            int fill = NoteStyle.fill(idx, dark());
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(fill != 0 ? fill : t.surface);
+            canvas.drawCircle(cx, cy, r, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(px(1.5f));
+            paint.setColor(t.ink3);
+            canvas.drawCircle(cx, cy, r, paint);
+            if (fill == 0) canvas.drawLine(cx - r * 0.6f, cy + r * 0.6f, cx + r * 0.6f, cy - r * 0.6f, paint);
+            if (idx == stageC) {
+                paint.setStrokeWidth(px(2.5f));
+                paint.setColor(t.acc);
+                canvas.drawCircle(cx, cy, r + px(3), paint);
+            }
+        }
+    }
+
+    /* a checklist line's box: an empty square, or the accent filled with a tick */
+    private final class Box extends View {
+        private final boolean on;
+        private final int ink, accent;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path tick = new Path();
+
+        Box(Context c, boolean on, int ink, int accent) {
+            super(c);
+            this.on = on;
+            this.ink = ink;
+            this.accent = accent;
+            setClickable(true);
+            setBackground(new RippleDrawable(ColorStateList.valueOf(t.ripple), null, null));
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f, h = px(8);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            if (on) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(accent);
+                canvas.drawRoundRect(cx - h, cy - h, cx + h, cy + h, px(3), px(3), paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(px(2));
+                paint.setColor(NoteStyle.inkOn(accent));
+                tick.reset();
+                tick.moveTo(cx - px(3.6f), cy + px(0.2f));
+                tick.lineTo(cx - px(1), cy + px(2.8f));
+                tick.lineTo(cx + px(3.8f), cy - px(2.8f));
+                canvas.drawPath(tick, paint);
+            } else {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(px(2));
+                paint.setColor(ink);
+                canvas.drawRoundRect(cx - h, cy - h, cx + h, cy + h, px(3), px(3), paint);
+            }
+        }
     }
 
     /* ------------------------------------------------------------ drag to reorder */
@@ -1250,12 +1799,14 @@ final class NoteSheet extends FrameLayout {
     /* the check circle: an empty ring, or the accent with a tick */
     private final class Check extends View {
         private final boolean on;
+        private final int ring;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path tick = new Path();
 
-        Check(Context c, boolean on) {
+        Check(Context c, boolean on, int ring) {
             super(c);
             this.on = on;
+            this.ring = ring;
             setClickable(true);
             setBackground(new RippleDrawable(ColorStateList.valueOf(t.ripple), null, null));
         }
@@ -1279,7 +1830,7 @@ final class NoteSheet extends FrameLayout {
             } else {
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(px(2));
-                paint.setColor(t.ink3);
+                paint.setColor(ring);
                 canvas.drawCircle(cx, cy, r - px(1), paint);
             }
         }

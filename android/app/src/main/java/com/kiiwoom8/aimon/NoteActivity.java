@@ -28,6 +28,8 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
     private static final int VOICE = 7;
     private boolean listening;   // the speech recognizer is in front: leaving for it does not end the sheet
     private boolean browsing;    // the browser shows Google's consent page for the 달력 tab: the same
+    private boolean sending;     // Google Keep's share sheet is in front: the same
+    static final String KEEP_PKG = "com.google.android.keep";
 
     private NoteSheet sheet;
     private final Runnable reload = () -> { if (sheet != null) { sheet.reload(); pullDraft(); } };
@@ -54,7 +56,9 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
             finish();
             return;
         }
-        if ((!TailmonService.enabled(this) && getIntent().getStringExtra("calDay") == null) || !Account.signedIn(this)) {
+        // a calendar card and a shared text (the 아이몬 메모 share target) need only the account, not the pet
+        boolean shared = Intent.ACTION_SEND.equals(getIntent().getAction()) && getIntent().getCharSequenceExtra(Intent.EXTRA_TEXT) != null;
+        if ((!TailmonService.enabled(this) && getIntent().getStringExtra("calDay") == null && !shared) || !Account.signedIn(this)) {
             Toast.makeText(getApplicationContext(), Tx.t("N_NEED"), Toast.LENGTH_LONG).show();
             ended = true;
             finish();
@@ -69,6 +73,12 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
         sheet.reload();   // the saved list with the waiting changes at once, or 불러오는 중
         sheet.open();
         if (getIntent().getStringExtra("calDay") != null) sheet.openCalendar(getIntent().getStringExtra("calDay"));   // a reminder: the 달력 tab on its day
+        if (shared) {   // Share -> 아이몬 메모: the text is in the 메모 tab's field, not saved until the add button
+            String text = getIntent().getCharSequenceExtra(Intent.EXTRA_TEXT).toString().trim();
+            Account.cache(this).edit().remove(EDIT).apply();
+            sheet.showTab(1);
+            sheet.putShared(text);
+        }
         String edit = Account.cache(this).getString(EDIT, "");
         if (!edit.isEmpty()) {   // the change left unsaved last time, in the composer again
             Account.cache(this).edit().remove(EDIT).apply();
@@ -107,6 +117,7 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
     @Override protected void onResume() {
         super.onResume();
         if (browsing) { browsing = false; Cal.returned(); }   // back from the consent page: 달력 checks the grant once
+        sending = false;
     }
 
     /** 달력 tab: Google's consent page in the browser (no in-app browser on the phone; Cal.watchConnect hears the grant) */
@@ -129,7 +140,7 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
         // kept on every stop, the recognizer's too: Android may end the process while it is in front (미나미 #27)
         keepNow();
         pushDraft();
-        if (listening || browsing) return;   // the recognizer or the browser covers it; the answer comes back here
+        if (listening || browsing || sending) return;   // the recognizer, the browser or Keep covers it; the answer comes back here
         sheet.flushDelete();
         ended = true;
         finish();
@@ -202,9 +213,13 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
     /* ------------------------------------------------------------ NoteSheet.Listener */
 
     @Override public void send(Notes.Item item, String text, long due, String choice, int kind) {
+        send(item, text, due, choice, kind, item == null ? 0 : item.pin, item == null ? 0 : item.c);
+    }
+
+    @Override public void send(Notes.Item item, String text, long due, String choice, int kind, int pin, int colour) {
         final Context app = getApplicationContext();
         if (item == null) {
-            NoteOutbox.add(app, Notes.newNoteId(), text, due, kind);
+            NoteOutbox.add(app, Notes.newNoteId(), text, due, kind, pin, colour);
             setSynced(sheet != null ? sheet.draftNow() : text);   // the server clears the draft with the add; until then a draft read before it is not put back
         }
         else {
@@ -212,6 +227,10 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
                 JSONObject patch = new JSONObject();
                 if (!text.equals(item.text)) patch.put("text", text);
                 if (due >= 0) patch.put("due", due);
+                if (Notes.feat() >= 2) {   // a server without them would refuse the keys
+                    if (pin != item.pin) patch.put("pin", pin);
+                    if (colour != item.c) patch.put("c", colour);
+                }
                 NoteOutbox.set(app, item.id, patch);
             } catch (Exception ignored) { /* a patch of two plain values */ }
         }
@@ -238,6 +257,47 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
 
     @Override public void delete(Notes.Item item) {
         NoteOutbox.del(getApplicationContext(), item.id);
+    }
+
+    /* a change with no composer: a ticked checklist line (text), pin, colour, to / from the archive */
+    @Override public void change(Notes.Item item, JSONObject patch) {
+        if (patch.has("arc") && patch.optInt("arc") == 1) Notes.arcHold(item);   // the note is kept for a restore before the archive is read
+        NoteOutbox.set(getApplicationContext(), item.id, patch);
+    }
+
+    /* 보관함: asked of the server (an older one has no archive, and no button for it) */
+    @Override public void loadArchive() {
+        final Context app = getApplicationContext();
+        new Thread(() -> {
+            try {
+                java.util.List<Notes.Item> list = Notes.items(Notes.arcView(app).optJSONArray("items"));
+                Notes.rememberArc(list);
+                runOnUiThread(() -> { if (sheet != null && !ended) sheet.archiveLoaded(list); });
+            } catch (Exception e) {
+                runOnUiThread(() -> { if (sheet != null && !ended) sheet.archiveFailed(); });
+            }
+        }, "aimon-notes-arc").start();
+    }
+
+    /* Keep으로 보내기: Keep's own share target takes the text (it needs no account of ours) */
+    @Override public boolean canKeep() {
+        try { return getPackageManager().resolveActivity(keepIntent("x"), 0) != null; }
+        catch (Exception e) { return false; }
+    }
+
+    private static Intent keepIntent(String text) {
+        return new Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(KEEP_PKG).putExtra(Intent.EXTRA_TEXT, text);
+    }
+
+    @Override public void keep(String text) {
+        if (ended || text == null || text.trim().isEmpty()) return;
+        try {
+            sending = true;
+            startActivity(keepIntent(text));
+        } catch (Exception e) {
+            sending = false;
+            Toast.makeText(this, Tx.t("NT_KEEP_NONE"), Toast.LENGTH_LONG).show();
+        }
     }
 
     /* the server refused a change (the sheet is drawn from the outbox, so it is back to what the server holds): say why; a
