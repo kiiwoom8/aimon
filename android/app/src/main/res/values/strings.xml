@@ -6,6 +6,7 @@
     <string name="clip_name">Send to clipboard (Aimon)</string>
     <string name="parcel_name">Send with Aimon</string>
     <string name="note_name">Aimon note</string>
+    <string name="clock_name">Aimon alarms</string>
     <string name="summon_name">Summon Aimon</string>
     <string name="home_widget_description">Aimon: tap to summon her to this phone</string>
     <string name="home_widget_summon">Summon to this phone</string>

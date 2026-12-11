@@ -5658,6 +5658,10 @@ are 지우's (`server/Alarms.js`); this half is `ClockActivity` / `ClockSheet`, 
 
 - **S1, the web editor's 알람 방식 and 미리 알림 selects** (not for timers). `pre` shows as "{n}분 전에" (not "{n}분 전": that row is "ago" in English).
   An existing alarm without `pre` shows 30, the server's default; only a changed field is sent, a new alarm sends both.
+- **S2, the phone's own alarm sheet** (`ClockActivity`, `ClockSheet`, `ClockAlarms`, `ClockUi`, `Alarms.change/applyLocal/nextRing`). The bubble's 알람
+  no longer opens the web page (`TailmonService` `case PetBubble.ALARM`); the sheet has a 웹 link for what it has no control for. Edits are optimistic:
+  `ClockActivity` lays the unanswered changes over `Alarms.cached` and takes one off when the server refuses it. `Alarms.Item` now reads `hol`, `hard`,
+  `pre`, `at`, `live`, `skip`, `mins` (it ignored them before). No device ran it; `ClockSheetTest` and `tools/android_javac.sh` are its checks.
 
 ### 2026-12-11: alarms ring on the PC (`aimon_alarm.c`) and what the server decides (`server/Alarms.js`)
 

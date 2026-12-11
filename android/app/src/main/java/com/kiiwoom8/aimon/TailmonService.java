@@ -2440,8 +2440,8 @@ public class TailmonService extends Service {
                 case PetBubble.NOTE:     // 메모: the small input (an activity: a service cannot show a keyboard)
                     NoteActivity.open(TailmonService.this);
                     break;
-                case PetBubble.ALARM:    // 알람: the web page's alarm page (list, new alarm in plain words, timers)
-                    openApp("", "alarm");
+                case PetBubble.ALARM:    // 알람: the phone's own sheet (ClockActivity; its 웹 link opens the web page's alarm page)
+                    ClockActivity.open(TailmonService.this);
                     break;
                 case PetBubble.DISMISS:  // 소환 해제: she leaves every screen; the summon icon brings her back
                     dismissHere();

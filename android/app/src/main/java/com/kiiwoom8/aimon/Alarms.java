@@ -54,6 +54,16 @@ final class Alarms {
         boolean on = true, rise = true;
         int snz = 5, autos, days;
         long[] fires = new long[0];
+        int hol, hard, pre = 30;     // hard: 0 normal, 1 rings until stopped, 2 until a problem is solved; pre: minutes of the upcoming notice (0, 15, 30, 60)
+        long at, live, skip;         // at: a one-time alarm's time; live: the hard ring still unanswered (0 = none); skip: the ring left out
+        double mins;                 // a timer's length
+
+        Item copy() {
+            Item o = new Item();
+            o.id = id; o.kind = kind; o.label = label; o.dev = dev; o.t = t; o.on = on; o.rise = rise; o.snz = snz; o.autos = autos;
+            o.days = days; o.fires = fires.clone(); o.hol = hol; o.hard = hard; o.pre = pre; o.at = at; o.live = live; o.skip = skip; o.mins = mins;
+            return o;
+        }
 
         boolean timer() { return "timer".equals(kind); }
 
@@ -103,6 +113,13 @@ final class Alarms {
             it.snz = Math.max(1, Math.min(60, o.optInt("snz", 5)));
             it.autos = Math.max(0, o.optInt("autos"));
             it.days = Math.max(0, o.optInt("days"));
+            it.hol = o.optInt("hol");
+            it.hard = Math.max(0, Math.min(2, o.optInt("hard")));
+            it.pre = o.has("pre") ? o.optInt("pre") : 30;
+            it.at = o.optLong("at");
+            it.live = o.optLong("live");
+            it.skip = o.optLong("skip");
+            it.mins = o.optDouble("mins", 0);
             JSONArray f = o.optJSONArray("fires");
             long[] fires = new long[f == null ? 0 : f.length()];
             int n = 0;
@@ -137,6 +154,8 @@ final class Alarms {
         p.edit().putString("alarmsView", v.toString()).putLong("alarmsSeq", v.optLong("seq"))
                 .putLong("alarmsOff", now > 0 ? now - System.currentTimeMillis() : p.getLong("alarmsOff", 0)).apply();
         replayOutbox(c);   // the answers that wait still show (a snooze rings again, a stopped timer stays gone) on what the server just said
+        Runnable w = watcher;
+        if (w != null) MAIN.post(w);   // the open editor draws it
         return true;
     }
 
@@ -162,6 +181,97 @@ final class Alarms {
     static View fetch(Context c, int timeoutMs) throws Exception {
         store(c, call(c, "alarms", null, timeoutMs));
         return cached(c);
+    }
+
+    /* ------------------------------------------------------------ the phone's own editor (ClockActivity) */
+
+    private static final android.os.Handler MAIN = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static volatile Runnable watcher;   // the open editor: a view came in (posted to the main thread)
+
+    static void watch(Runnable r) { watcher = r; }
+
+    static boolean watching(Runnable r) { return watcher == r; }
+
+    /** the answer of one change: error is null when the server took it, else the reason to show (main thread) */
+    interface Done { void done(String error); }
+
+    /** One change from the phone's own editor (alarmAdd, alarmSet, alarmDel; the argument carries its `req`): sent on the worker
+     *  thread, its answer (the whole view) kept and set in AlarmManager, then `cb` on the main thread. The editor shows the change
+     *  before, and takes it back when the error comes. */
+    static void change(Context c, String fn, JSONObject arg, Done cb) {
+        final Context app = c.getApplicationContext();
+        NET.execute(() -> {
+            String error = null;
+            try {
+                JSONObject v = call(app, fn, arg, 20000);
+                store(app, v);
+                schedule(app);
+            } catch (Exception e) {
+                error = reason(e);
+            }
+            final String result = error;
+            MAIN.post(() -> cb.done(result));
+        });
+    }
+
+    /** why a call failed, in words: the server's own sentence for a refusal (the 31st alarm), else the connection's */
+    static String reason(Exception e) {
+        String m = String.valueOf(e.getMessage());
+        int colon = m.indexOf(": ");
+        if ((m.startsWith("invalid_argument:") || m.startsWith("busy:")) && colon > 0 && m.length() > colon + 2) return m.substring(colon + 2);
+        return Account.message(e);
+    }
+
+    /** What a patch of the editor does to a copy of an item, as the server will do it (its answer then replaces the copy). A
+     *  change of when it rings drops the fires, which are the server's: the editor works the next time out with `nextRing`. */
+    static void applyLocal(Item it, JSONObject p, long offset) {
+        if (p.has("label")) it.label = p.optString("label");
+        if (p.has("dev")) it.dev = p.optString("dev", it.dev);
+        if (p.has("hard")) it.hard = Math.max(0, Math.min(2, p.optInt("hard")));
+        if (p.has("pre")) it.pre = p.optInt("pre");
+        if (p.has("rise")) it.rise = p.optInt("rise") != 0;
+        if (p.has("snz")) it.snz = Math.max(1, Math.min(60, p.optInt("snz")));
+        if (p.has("hol")) it.hol = p.optInt("hol");
+        boolean moved = false;
+        if (p.has("t")) { it.t = p.optString("t"); moved = true; }
+        if (p.has("days")) { it.days = Math.max(0, p.optInt("days")); moved = true; }
+        if (p.has("on")) { it.on = p.optInt("on") != 0; moved = true; }
+        if (moved) { it.fires = new long[0]; it.skip = 0; it.live = 0; if (it.days != 0) it.at = 0; }
+        if (p.has("skipNext") && !it.timer()) {
+            if (p.optInt("skipNext") == 0) it.skip = 0;
+            else if (it.days == 0) it.on = false;
+            else it.skip = nextRing(it, offset, System.currentTimeMillis());
+        }
+    }
+
+    /** The next time this item rings (the server's ms), 0 = never: from the server's fires while it has them, else worked out from
+     *  its time and days in this phone's zone (the editor sends its zone with every alarm it adds or changes). */
+    static long nextRing(Item it, long offset, long localNow) {
+        if (!it.on) return 0;
+        long serverNow = localNow + offset;
+        for (long f : it.fires) if (f >= serverNow && f != it.skip) return f;
+        if (it.fires.length > 0) return 0;   // the server counted them: none is left
+        if (it.timer() || it.t.length() != 5) return it.at > serverNow ? it.at : 0;
+        int h, m;
+        try { h = Integer.parseInt(it.t.substring(0, 2)); m = Integer.parseInt(it.t.substring(3)); } catch (NumberFormatException e) { return 0; }
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        for (int n = 0; n < 8; n++) {
+            cal.setTimeInMillis(localNow);
+            cal.add(java.util.Calendar.DAY_OF_MONTH, n);
+            cal.set(java.util.Calendar.HOUR_OF_DAY, h);
+            cal.set(java.util.Calendar.MINUTE, m);
+            cal.set(java.util.Calendar.SECOND, 0);
+            cal.set(java.util.Calendar.MILLISECOND, 0);
+            int dow = (cal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7;   // Monday 0 .. Sunday 6, as the server's `days` bits
+            long ms = cal.getTimeInMillis() + offset;
+            if (ms > serverNow && ms != it.skip && (it.days == 0 || (it.days >> dow & 1) != 0)) return ms;
+        }
+        return 0;
+    }
+
+    /** the offset of the server's clock from this phone's (ms) as the last view had it */
+    static long offset(Context c) {
+        return offsetOf(c);
     }
 
     /* ------------------------------------------------------------ what rang already */

@@ -84,6 +84,11 @@
             android:label="@string/note_name" android:taskAffinity="com.kiiwoom8.aimon.note"
             android:theme="@style/AimonSheet" android:windowSoftInputMode="stateVisible|adjustResize"
             android:configChanges="orientation|screenSize|keyboardHidden"/>
+        <!-- the bubble's 알람: the phone's own sheet for the account's alarms (ClockSheet; docs/ANDROID.md "알람") -->
+        <activity android:name=".ClockActivity" android:exported="false" android:excludeFromRecents="true"
+            android:label="@string/clock_name" android:taskAffinity="com.kiiwoom8.aimon.clock"
+            android:theme="@style/AimonSheet" android:windowSoftInputMode="stateHidden|adjustResize"
+            android:configChanges="orientation|screenSize|keyboardHidden"/>
         <!-- screen recording (ScreenRecorder): the invisible front asks for the mode, the mic and the capture consent -->
         <activity android:name=".RecordActivity" android:exported="false" android:excludeFromRecents="true"
             android:taskAffinity="com.kiiwoom8.aimon.record" android:theme="@android:style/Theme.Translucent.NoTitleBar"
