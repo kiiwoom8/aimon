@@ -182,26 +182,34 @@ public class AlarmTest {
         assertTrue(Alarms.store(ctx, new JSONObject().put("now", System.currentTimeMillis()).put("seq", seq).put("items", a)));
     }
 
-    /* the upcoming notice: planned for the alarm whose notice time (pre minutes before the ring) comes first and is still ahead; never for
-       a timer, a PC-only alarm, an alarm with pre 0, or a 다시 알림 time; shown once per fire, also when the wake comes late */
+    /* the upcoming notice: planned for the alarm whose notice time (pre minutes before the ring) comes first, also when that time is past
+       (it stays pending until the ring is 30 s away); never for a timer, a PC-only alarm, an alarm with pre 0, or a 다시 알림 time; shown once
+       per fire, also when the wake comes late; one notification per alarm */
     @Test public void theUpcomingNoticeIsPlannedForTheNextAlarmAndShownOnce() throws Exception {
         long now = System.currentTimeMillis(), min = 60000L;
         JSONObject timer = plain("atimer001", 30, now + 40 * min).put("kind", "timer");
         JSONObject pc = plain("apc000001", 30, now + 35 * min).put("dev", "pc");
         JSONObject off = plain("aoff00001", 0, now + 36 * min);
-        JSONObject begun = plain("abegun001", 30, now + 10 * min);   // its notice time is already past: no notice for it
+        JSONObject begun = plain("abegun001", 30, now + 10 * min);   // its notice time is already past: it is still pending (planned first, a second ahead)
+        JSONObject gone = plain("agone0001", 30, now + 20 * 1000L);   // its ring is under 30 s away: too late for a notice
         JSONObject snoozed = plain("asnooze01", 30, now + 38 * min, now + 90 * min).put("snooze", now + 38 * min);
         JSONObject far = plain("afar00001", 15, now + 120 * min);
-        storeView(10, timer, pc, off, begun, snoozed, far);
+        storeView(10, timer, pc, off, begun, gone, far);
         Alarms.View v = Alarms.cached(ctx);
         Alarms.Fire next = Alarms.upcoming(ctx, v, now);
         assertNotNull(next);
+        assertEquals("a notice time already past stays pending until the ring", "abegun001", next.item.id);
+        storeView(10, timer, pc, off, snoozed, far);
+        next = Alarms.upcoming(ctx, Alarms.cached(ctx), now);
+        assertNotNull(next);
         assertEquals("the snooze time is passed over: the next regular ring is the notice's", "asnooze01", next.item.id);
         assertEquals(now + 90 * min, next.at);
-        Alarms.schedule(ctx);   // sets the wake for it (inexact)
+        Alarms.schedule(ctx);   // sets the wake for it (exact when Android allows it)
 
-        storeView(11, plain("aone00001", 30, now + 20 * min));   // its notice time was 10 minutes ago: the wake that comes late still shows it
-        assertNull("none is planned: the time is behind", Alarms.upcoming(ctx, Alarms.cached(ctx), now));
+        storeView(11, plain("aone00001", 30, now + 20 * min));   // its notice time was 10 minutes ago: a schedule between that time and the wake must not lose it
+        Alarms.Fire late = Alarms.upcoming(ctx, Alarms.cached(ctx), now);
+        assertNotNull("still planned: the time is behind", late);
+        assertEquals("aone00001", late.item.id);
         Alarms.showUpcoming(ctx, "aone00001", now + 20 * min);
         JSONArray noticed = new JSONArray(Account.cache(ctx).getString("alarmsNoticed", "[]"));
         assertEquals("shown once", 1, noticed.length());
@@ -210,13 +218,33 @@ public class AlarmTest {
         android.app.NotificationManager nm = ctx.getSystemService(android.app.NotificationManager.class);
         if (nm.areNotificationsEnabled()) {
             boolean there = false;
-            for (android.service.notification.StatusBarNotification n : nm.getActiveNotifications()) if (n.getId() == 7450) there = true;
+            for (android.service.notification.StatusBarNotification n : nm.getActiveNotifications()) if (n.getId() == 7450 && "aone00001".equals(n.getTag())) there = true;
             assertTrue("the notice is on the screen", there);
         }
 
         storeView(12, plain("anotyet01", 30, now + 90 * min));   // before its time a wake shows nothing
         Alarms.showUpcoming(ctx, "anotyet01", now + 90 * min);
         assertEquals(1, new JSONArray(Account.cache(ctx).getString("alarmsNoticed", "[]")).length());
+    }
+
+    /* alarms ten minutes apart each keep a notice (the alarm's id is the tag); the first one's ring takes down only its own */
+    @Test public void eachAlarmKeepsItsOwnNotice() throws Exception {
+        long now = System.currentTimeMillis(), min = 60000L;
+        storeView(20, plain("aseven000", 30, now + 20 * min), plain("aseven005", 30, now + 25 * min), plain("aseven010", 30, now + 30 * min));
+        Alarms.showUpcoming(ctx, "aseven000", now + 20 * min);
+        Alarms.showUpcoming(ctx, "aseven005", now + 25 * min);
+        Alarms.showUpcoming(ctx, "aseven010", now + 30 * min);
+        android.app.NotificationManager nm = ctx.getSystemService(android.app.NotificationManager.class);
+        if (nm.areNotificationsEnabled()) {
+            int n = 0;
+            for (android.service.notification.StatusBarNotification s : nm.getActiveNotifications()) if (s.getId() == 7450) n++;
+            assertEquals("three notices, one per alarm", 3, n);
+            Alarms.noticeDone(ctx, "aseven000");
+            n = 0;
+            for (android.service.notification.StatusBarNotification s : nm.getActiveNotifications()) if (s.getId() == 7450 && !"aseven000".equals(s.getTag())) n++;
+            assertEquals("the first ring took down only its own", 2, n);
+        }
+        Alarms.noticeDone(ctx);
     }
 
     /* 이번만 건너뛰기 names the time the user saw: the server skips only that one */

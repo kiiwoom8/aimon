@@ -49,6 +49,7 @@ final class Alarms {
     private static final int NOTE_UPCOMING = 7450, NOTE_SKIPPED = 7451;   // clear of the missed cards (7410-7449)
     private static final int RC_FIRE = 7400, RC_REFRESH = 7401, RC_SHOW = 7402, RC_UPCOMING = 7403, RC_SKIP = 7425, RC_OPEN = 7426;
     static final long NOTICE_EARLY_MS = 60000L;         // a wake this much before the notice time still shows it
+    static final long NOTICE_LATE_MS = 30000L;          // a notice is not shown later than this before its ring
 
     /* ------------------------------------------------------------ the view */
 
@@ -421,8 +422,9 @@ final class Alarms {
     }
 
     /** The alarm whose notice comes first: an alarm (never a timer) this phone rings, with `pre` > 0, whose notice time (`pre` minutes
-     *  before its next regular ring) is still ahead and not shown yet. Only a notice time ahead counts: an alarm made inside its own
-     *  notice window gives none. Null when there is none. `at` is the fire, the notice time is at - pre minutes. */
+     *  before its next regular ring) is not shown yet and whose ring is still more than 30 s away. A notice time already past (the
+     *  wake came late, the phone booted inside the window, the alarm was made inside it) stays pending until the ring, so any
+     *  `schedule` between the time and the wake cannot lose it. Null when there is none. `at` is the fire, the notice time is at - pre minutes. */
     static Fire upcoming(Context c, View v, long localNow) {
         long server = localNow + v.offset, bestT = 0;
         Fire best = null;
@@ -431,7 +433,7 @@ final class Alarms {
             long at = nextRegular(it, v.offset, localNow);
             if (at <= 0) continue;
             long t = at - it.pre * 60000L;
-            if (t <= server || noticed(c, it.id, at)) continue;
+            if (at - NOTICE_LATE_MS <= server || noticed(c, it.id, at)) continue;   // the ring is here: no notice
             if (best == null || t < bestT) { best = new Fire(it, at); bestT = t; }
         }
         return best;
@@ -442,7 +444,7 @@ final class Alarms {
         return PendingIntent.getBroadcast(c, RC_UPCOMING, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
-    /** AlarmManager woke us for the notice of (id, at) (a wake of `setAndAllowWhileIdle` may be minutes late: it still shows while the ring is ahead) */
+    /** AlarmManager woke us for the notice of (id, at) (a wake may come late: it still shows while the ring is ahead) */
     static void showUpcoming(Context c, String id, long at) {
         final Context app = c.getApplicationContext();
         try {
@@ -452,7 +454,7 @@ final class Alarms {
             if (f == null || f.item.timer() || !f.item.phoneRings() || f.item.pre <= 0 || f.item.skip == f.at) return;
             long server = System.currentTimeMillis() + v.offset;
             long t = f.at - f.item.pre * 60000L;
-            if (server < t - NOTICE_EARLY_MS || server >= f.at - 30000L) return;   // not yet, or the ring is here
+            if (server < t - NOTICE_EARLY_MS || server >= f.at - NOTICE_LATE_MS) return;   // not yet, or the ring is here
             if (!rememberNoticed(app, f.item.id, f.at)) return;
             postUpcoming(app, f, server);
         } finally {
@@ -467,28 +469,61 @@ final class Alarms {
             NotificationChannel ch = new NotificationChannel(CHANNEL_UPCOMING, Tx.t("AL_CH_UPCOMING"), NotificationManager.IMPORTANCE_LOW);
             ch.setShowBadge(false);
             nm.createNotificationChannel(ch);
-            long minutes = Math.max(1, (f.at - server + 59999L) / 60000L);
             Notification.Builder b = new Notification.Builder(app, CHANNEL_UPCOMING)
                     .setSmallIcon(R.drawable.ic_tailmon)
                     .setContentTitle(Tx.t("AL_UPCOMING"))
-                    .setContentText(Tx.t("AL_UPCOMING_TEXT", describe(f.item, f.at), (int) minutes))
+                    .setContentText(describe(f.item, f.at))   // the clock time and the name only: "in 30 min" would never count down
                     .setCategory(Notification.CATEGORY_REMINDER)
                     .setVisibility(Notification.VISIBILITY_PUBLIC)
                     .setWhen(f.at - offsetOf(app))
                     .setShowWhen(true)
                     .setAutoCancel(true)
                     .setTimeoutAfter(Math.max(1000L, f.at - server))
-                    .setContentIntent(PendingIntent.getActivity(app, RC_OPEN, new Intent(app, ClockActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+                    .setContentIntent(PendingIntent.getActivity(app, RC_OPEN, noticeOpen(app, f), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
             if (f.item.skip == 0) {
-                Intent skip = new Intent(app, AlarmReceiver.class).setAction(AlarmReceiver.SKIP).putExtra("id", f.item.id).putExtra("at", f.at);
+                Intent skip = new Intent(app, AlarmReceiver.class).setAction(AlarmReceiver.SKIP).putExtra("id", f.item.id).putExtra("at", f.at)
+                        .setData(noticeData(f.item.id, f.at));   // one intent per alarm: a second notice must not take the first one's button
                 b.addAction(action(app, Tx.t("AL_SKIP"), PendingIntent.getBroadcast(app, RC_SKIP, skip, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)));
             }
-            b.addAction(action(app, Tx.t("AL_OPEN"), PendingIntent.getActivity(app, RC_OPEN + 1, new Intent(app, ClockActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)));
-            nm.notify(NOTE_UPCOMING, b.build());
-            Account.cache(app).edit().putString("alarmsNoticeShown", f.item.id + "@" + f.at).apply();
+            b.addAction(action(app, Tx.t("AL_OPEN"), PendingIntent.getActivity(app, RC_OPEN + 1, noticeOpen(app, f), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)));
+            nm.notify(f.item.id, NOTE_UPCOMING, b.build());   // the alarm's id is the tag: alarms at 7:00, 7:05 and 7:10 each keep their own notice
+            shownAdd(app, f.item.id, f.at);
         } catch (RuntimeException ignored) { /* notifications are off */ }
+    }
+
+    private static android.net.Uri noticeData(String id, long at) {
+        return android.net.Uri.parse("aimon://alarm-notice/" + android.net.Uri.encode(id) + "/" + at);
+    }
+
+    private static Intent noticeOpen(Context app, Fire f) {
+        return new Intent(app, ClockActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).setData(noticeData(f.item.id, f.at));
+    }
+
+    /* the notices on the screen: "id@at" strings in one JSON array (`alarmsNoticeShown`), one notification per alarm (tag = its id) */
+    private static JSONArray shownList(Context c) {
+        try { return new JSONArray(Account.cache(c).getString("alarmsNoticeShown", "[]")); } catch (Exception e) { return new JSONArray(); }
+    }
+
+    private static synchronized void shownAdd(Context c, String id, long at) {
+        JSONArray a = new JSONArray();
+        JSONArray old = shownList(c);
+        for (int i = 0; i < old.length(); i++) if (!old.optString(i).startsWith(id + "@")) a.put(old.optString(i));
+        a.put(id + "@" + at);
+        Account.cache(c).edit().putString("alarmsNoticeShown", a.toString()).apply();
+    }
+
+    /** takes the notice of this alarm down (an empty id: every one) */
+    private static synchronized void shownDrop(Context app, String id) {
+        NotificationManager nm = app.getSystemService(NotificationManager.class);
+        JSONArray old = shownList(app), keep = new JSONArray();
+        for (int i = 0; i < old.length(); i++) {
+            String key = old.optString(i);
+            int sep = key.lastIndexOf('@');
+            String kid = sep > 0 ? key.substring(0, sep) : key;
+            if (id.isEmpty() || id.equals(kid)) nm.cancel(kid, NOTE_UPCOMING);
+            else keep.put(key);
+        }
+        Account.cache(app).edit().putString("alarmsNoticeShown", keep.toString()).apply();
     }
 
     /** the argument of the call that skips the next ring: `skipAt` names the time the user saw, the server refuses it when the alarm moved on */
@@ -508,8 +543,7 @@ final class Alarms {
             Item it = cached(app) == null ? null : cached(app).find(id);
             if (v.has("stored") && !v.optBoolean("stored")) say = Tx.t("AL_SKIP_STALE");
             else say = Tx.t("AL_SKIPPED", it == null ? "" : describe(it, at));
-            app.getSystemService(NotificationManager.class).cancel(NOTE_UPCOMING);
-            Account.cache(app).edit().putString("alarmsNoticeShown", "").apply();
+            shownDrop(app, id);
         } catch (Exception e) {
             say = Tx.t("AL_SKIP_FAILED");   // the notice stays, its button can be tried again
         }
@@ -524,23 +558,27 @@ final class Alarms {
 
     /** the notice on the screen belongs to a fire that is gone (turned off, edited, deleted, skipped elsewhere) or past: take it down */
     private static void dropStaleNotice(Context app, View v) {
-        SharedPreferences p = Account.cache(app);
-        String key = p.getString("alarmsNoticeShown", "");
-        int sep = key.lastIndexOf('@');
-        if (sep <= 0) return;
-        long at;
-        try { at = Long.parseLong(key.substring(sep + 1)); } catch (NumberFormatException e) { return; }
-        Fire f = match(v, key.substring(0, sep), at);
-        if (f == null || !f.item.phoneRings() || f.item.pre <= 0 || System.currentTimeMillis() + v.offset >= at) {
-            app.getSystemService(NotificationManager.class).cancel(NOTE_UPCOMING);
-            p.edit().putString("alarmsNoticeShown", "").apply();
+        JSONArray shown = shownList(app);
+        for (int i = 0; i < shown.length(); i++) {
+            String key = shown.optString(i);
+            int sep = key.lastIndexOf('@');
+            if (sep <= 0) continue;
+            long at;
+            try { at = Long.parseLong(key.substring(sep + 1)); } catch (NumberFormatException e) { continue; }
+            String id = key.substring(0, sep);
+            Fire f = match(v, id, at);
+            if (f == null || !f.item.phoneRings() || f.item.pre <= 0 || f.item.skip == f.at || System.currentTimeMillis() + v.offset >= at) shownDrop(app, id);
         }
     }
 
-    /** a ring starts: its notice is done */
+    /** a ring starts: its notice is done (only this alarm's: the notices of the alarms after it stay) */
+    static void noticeDone(Context app, String id) {
+        shownDrop(app, id == null ? "" : id);
+    }
+
+    /** every notice goes (the module is off) */
     static void noticeDone(Context app) {
-        app.getSystemService(NotificationManager.class).cancel(NOTE_UPCOMING);
-        Account.cache(app).edit().putString("alarmsNoticeShown", "").apply();
+        shownDrop(app, "");
     }
 
     /* ------------------------------------------------------------ AlarmManager */
@@ -615,14 +653,23 @@ final class Alarms {
                 }
             }
         }
-        // the notice of the next alarm, `pre` minutes before it: an inexact wake (a notice may come a little late, never in Doze's way)
+        // the notice of the next alarm, `pre` minutes before it: an exact wake when Android lets us (a notice past its time is woken one second ahead)
         Fire notice = v == null || locked ? null : upcoming(app, v, localNow);   // none while locked: its skip needs the account
         if (notice == null) {
             am.cancel(upcomingIntent(app, "", 0));
         } else {
             try {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, Math.max(localNow + 1000, notice.at - notice.item.pre * 60000L - v.offset),
-                        upcomingIntent(app, notice.item.id, notice.at));
+                long when = Math.max(localNow + 1000, notice.at - notice.item.pre * 60000L - v.offset);
+                PendingIntent pi = upcomingIntent(app, notice.item.id, notice.at);
+                if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
+                    try {
+                        am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, pi);
+                    } catch (SecurityException e) {   // the permission went away meanwhile
+                        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, pi);
+                    }
+                } else {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, pi);
+                }
             } catch (RuntimeException e) {
                 android.util.Log.w("Aimon", "alarm notice not set: " + e.getMessage());
             }
