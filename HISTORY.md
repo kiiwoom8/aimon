@@ -5992,7 +5992,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 
 ### PC hard-ring timing
 
-The PC keeps a hard ring sounding beyond the normal timeout and follows a newer live fire without a gap. The fake-clock alarm test covers both; the guard, mission and missed-notice persistence are separate work.
+The PC keeps a hard ring sounding beyond the normal timeout and follows a newer live fire without a gap. Check device ownership before showing even a missed notice. The fake-clock alarm test covers both; the guard, mission and missed-notice persistence are separate work.
 
 ### Hard alarm compatibility
 

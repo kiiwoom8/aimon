@@ -221,6 +221,14 @@ int main(void)
     t_alarm_card_click(0);
     CHECK(!t_alarm_ringing() && strcmp(last_act(), "stop") == 0);
 
+    // A hard alarm assigned to the phone must not show a missed card on the PC.
+    fresh();
+    at = t_now - 25LL * 3600000;
+    list("phone", "alarm", 0, 1, at, 0, 1, 1);
+    g_al[0].hard = 1; g_al[0].live = at; g_al[0].nf = 0;
+    go(0);
+    CHECK(!t_alarm_ringing() && !t_card_up && g_njobs == 0);
+
     // the module switched off while it rings
     fresh();
     list("auto", "alarm", 0, 1, t_now, 0, 1, 1);

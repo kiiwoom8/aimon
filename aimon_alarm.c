@@ -766,10 +766,10 @@ void alarm_step(void)
         LeaveCriticalSection(&g_cs);
         if (!at) { g_hear = FALSE; break; }
         late = now - at;
+        if (!here) { pass(a.id, at); app_log(L"alarm: left to the phone"); continue; }
         if (a.hard && late > AL_HARD_LATE_MS) { pass(a.id, at); missed_card(a.label, a.timer, at); continue; }
         if (!a.hard && late > AL_MISSED_MS) { pass(a.id, at); continue; }
         if (late > AL_STALE_MS && !heard()) { wait = 1000; break; }
-        if (!here) { pass(a.id, at); app_log(L"alarm: left to the phone"); continue; }
         if (g_ring.on) break;   // it waits for this one to end
         if (!a.hard && late > AL_LATE_MS) missed(&a, at);
         else ring_start(&a, at);
