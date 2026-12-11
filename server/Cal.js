@@ -70,7 +70,7 @@ function calDoc_(aid) {
   (Array.isArray(v.items) ? v.items : []).forEach(function (it) { var o = calItem_(it); if (o) items.push(o); });
   return { items: items, reqs: Array.isArray(v.reqs) ? v.reqs.map(String) : [], tz: alarmTz_(v.tz) || '', sync: v.sync === 'google' ? 'google' : 'aimon',
     gone: (Array.isArray(v.gone) ? v.gone : []).filter(function (x) { return x && /^[a-v0-9]{5,100}$/.test(String(x.gid)); })
-      .map(function (x) { return { gid: String(x.gid), etag: String(x.etag || ''), at: Number(x.at) || 0 }; }).slice(0, CAL_.GONE_MAX),
+      .map(function (x) { return { gid: String(x.gid), etag: String(x.etag || ''), at: Number(x.at) || 0, ins: x.ins ? 1 : 0 }; }).slice(0, CAL_.GONE_MAX),
     g: { tok: String(g.tok || ''), last: Number(g.last) || 0, err: String(g.err || ''), bad: Number(g.bad) || 0 } };
 }
 
@@ -309,11 +309,13 @@ function calDo_(aid, by, req, op, a) {
 
 /* a deleted event that Google holds goes to the outbox while the sync is on */
 function calGone_(doc, it, now) {
-  if (doc.sync === 'google' && it.gid) {
-    doc.gone = doc.gone.filter(function (x) { return x.gid !== it.gid; });
-    doc.gone.push({ gid: it.gid, etag: it.etag, at: now });
-    while (doc.gone.length > CAL_.GONE_MAX) doc.gone.shift();
-  }
+  if (doc.sync !== 'google') return;
+  // no gid: an insert may be in flight (or its answer lost): the tombstone `ins` waits for what Google holds under the deterministic id,
+  // takes its etag, and only then deletes (a delete always carries If-Match); nothing found = nothing to delete
+  var gid = calGid_(it), t = it.gid ? { gid: gid, etag: it.etag, at: now } : { gid: gid, etag: '', at: now, ins: 1 };
+  doc.gone = doc.gone.filter(function (x) { return x.gid !== gid; });
+  doc.gone.push(t);
+  while (doc.gone.length > CAL_.GONE_MAX) doc.gone.shift();
 }
 
 /* ------------------------------------------------------------------ one line */
@@ -420,7 +422,10 @@ function calSyncPlan_(aid) {
   var doc = calDoc_(aid);
   if (doc.sync !== 'google') return null;
   var tz = calTz_(doc), ops = [], more = false, now = Date.now(), get = [];
-  doc.gone.forEach(function (x) { if (ops.length < CAL_.OPS) ops.push({ op: 'del', id: x.gid, etag: x.etag, ref: x.gid }); else more = true; });
+  doc.gone.forEach(function (x) {
+    if (!x.etag) { if (get.length < CAL_.OPS) get.push(x.gid); else more = true; return; }   // no etag yet (unconfirmed insert, or a 412): fetch it, never delete blind
+    if (ops.length < CAL_.OPS) ops.push({ op: 'del', id: x.gid, etag: x.etag, ref: x.gid }); else more = true;
+  });
   doc.items.forEach(function (it) {
     if (it.ro || it.upd <= it.gsync) return;
     if (it.gid && !it.etag) { if (get.length < CAL_.OPS) get.push(it.gid); return; }   // Google refused its etag (412): fetch it, the newer edit wins, then push
@@ -515,7 +520,7 @@ function calFromG_(r, tz) {
 function calSyncApply_(aid, res) {
   res = res && typeof res === 'object' ? res : {};
   return locked_(function () {
-    var now = Date.now(), doc = calDoc_(aid), changed = false, tz = calTz_(doc), by = {}, gids = {}, i;
+    var now = Date.now(), doc = calDoc_(aid), changed = false, tz = calTz_(doc), by = {}, gids = {}, extra = [], i;
     if (doc.sync !== 'google') return { applied: false };
     if (!res.ok) {
       var err = res.err === 'lapsed' ? 'lapsed' : 'error';
@@ -523,13 +528,17 @@ function calSyncApply_(aid, res) {
       return { applied: false, err: err };
     }
     doc.items.forEach(function (x) { by[x.id] = x; if (x.gid) gids[x.gid] = x; });
-    var plan = {};
+    var plan = {}, goneBy = {};
+    doc.gone.forEach(function (x) { goneBy[x.gid] = x; });
+    if (!res.min) res.min = calKey_(calToday_(now, tz) - 365);   // the window the host listed (the cycle sends the plan's own)
     (Array.isArray(res.plan) ? res.plan : []).forEach(function (p) { if (p && p.ref) plan[String(p.ref)] = Number(p.upd) || 0; });
     // 1. what the pushes did
     (Array.isArray(res.results) ? res.results : []).forEach(function (r) {
       if (!r || !r.ref) return;
       var status = Number(r.status) || 0, it = by[String(r.ref)];
       if (r.kind === 'del') {
+        var tb = goneBy[String(r.ref)];
+        if ((status === 412 || status === 428) && tb) { tb.etag = ''; changed = true; return; }   // changed on Google since: fetch it; the newer of the two edits wins (below)
         if (status === 200 || status === 204 || status === 404 || status === 410 || status === 403 || status === 400) {
           doc.gone = doc.gone.filter(function (x) { return x.gid !== String(r.ref); });
           if (status === 403 || status === 400) doc.g.bad++;
@@ -537,18 +546,31 @@ function calSyncApply_(aid, res) {
         }
         return;
       }
-      if (!it) return;
-      if (status === 200) {
+      if (!it) {
+        var ti = goneBy['am' + String(r.ref)];
+        if (ti && ti.ins && status === 200) { ti.etag = String(r.etag || ''); ti.ins = 0; changed = true; }   // the insert landed after the local delete: now it can be deleted
+        return;
+      }
+      if (status === 409 && r.cur && typeof r.cur === 'object' && typeof r.cur.id === 'string') {   // the id is taken (an earlier try whose answer was lost, or a cancelled one): reconcile as a pull
+        it.etag = String(r.cur.etag || ''); it.gid = calGid_(it); extra.push(r.cur); changed = true;
+      } else if (status === 200) {
         it.gid = calGid_(it); it.etag = String(r.etag || ''); it.gsync = plan[it.id] || it.upd; it.gup = calGms_(r.updated) || it.gup; changed = true;
       } else if (status === 412) { it.etag = ''; changed = true; }   // somebody changed it on Google: the pull below decides, the newer edit wins
       else if (status === 403 || status === 400) { it.gsync = plan[it.id] || it.upd; doc.g.bad++; changed = true; }   // Google refuses (a guest's event): the change stays local
     });
     // 2. what Google holds now: masters first, then exceptions of a repeat
-    var seen = {}, list = Array.isArray(res.items) ? res.items : [];
+    var seen = {}, list = (Array.isArray(res.items) ? res.items : []).concat(extra);
     list = list.filter(function (r) { return r && typeof r.id === 'string' && !r.recurringEventId; }).concat(list.filter(function (r) { return r && typeof r.id === 'string' && r.recurringEventId; }));
     list.forEach(function (r) {
-      var gid = String(r.id), it = gids[gid] || (/^am(e[0-9a-f]{8})$/.test(gid) ? by[gid.slice(2)] : null);
+      var gid = String(r.id), it = gids[gid] || (/^am(e[0-9a-f]{8})$/.test(gid) ? by[gid.slice(2)] : null), tomb = goneBy[gid];
       seen[gid] = 1;
+      if (tomb && !it) {   // an event deleted here, still on Google
+        if (r.status === 'cancelled') { doc.gone = doc.gone.filter(function (x) { return x !== tomb; }); delete goneBy[gid]; changed = true; return; }   // already gone there
+        var rup = calGms_(r.updated);
+        if (!tomb.ins && tomb.etag && String(r.etag || '') === tomb.etag) return;                        // unchanged since we last saw it: the delete goes on
+        if (!tomb.ins && rup > tomb.at) { doc.gone = doc.gone.filter(function (x) { return x !== tomb; }); delete goneBy[gid]; changed = true; }   // edited on Google after our delete: the newer edit wins, it comes back below
+        else { tomb.etag = String(r.etag || ''); tomb.ins = 0; changed = true; return; }                   // our delete is the newer one (or the event is our own unconfirmed insert): delete with the etag just seen
+      }
       if (it && !it.gid) { it.gid = gid; gids[gid] = it; }
       var dirty = it && !it.ro && it.upd > it.gsync;
       if (r.status === 'cancelled') {
@@ -560,7 +582,7 @@ function calSyncApply_(aid, res) {
           return;
         }
         if (!it) return;
-        if (dirty) { it.gid = ''; it.etag = ''; it.gsync = 0; changed = true; }   // changed here since: the edit wins, it goes up again as new
+        if (dirty) { it.gid = gid; it.etag = String(r.etag || ''); changed = true; }   // changed here since: the edit wins, it goes up again (an update with status confirmed: an insert of a cancelled id is a 409)
         else { doc.items.splice(doc.items.indexOf(it), 1); delete gids[gid]; changed = true; }
         return;
       }
@@ -587,6 +609,7 @@ function calSyncApply_(aid, res) {
         doc.items.push(ni); by[id] = ni; gids[gid] = ni; changed = true;
       }
     });
+    doc.gone = doc.gone.filter(function (x) { return x.etag || seen[x.gid]; });   // a tombstone with no etag that Google does not have (never inserted, or gone since): nothing to delete
     // 3. a full list (the first pull, or after a 410): an event of ours Google no longer has, inside the window it listed, was deleted there
     if (res.reset || !doc.g.tok) {
       var minN = calN_(res.min || '');

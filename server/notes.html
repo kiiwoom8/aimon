@@ -115,7 +115,7 @@ var NT_FOLD = 8, NT_FIND = 8, NT_WARN = 10;
 var nt = { cal: !!ntPref('aimonNoteCal'), calDay: 0, calYm: 0, calDue: '', seq: -1, items: [], max: 50, textMax: 10000, memoMax: 10000, loading: false, adding: false, editing: '', reqs: {}, tab: ntTabSaved(), drag: null, settling: false,
   late: null, q: '', more: ntMore(ntPref('aimonNoteMore')), doneOpen: !!ntPref('aimonNoteDone'), full: {}, gone: {}, del: null, just: {}, fresh: {} };
 
-function ntTabSaved() { try { return localStorage.getItem('aimonNoteTab') === 'memo' ? 'memo' : 'todo'; } catch (e) { return 'todo'; } }
+function ntTabSaved() { try { var v = localStorage.getItem('aimonNoteTab'); return v === 'memo' || v === 'cal' ? v : 'todo'; } catch (e) { return 'todo'; } }
 function ntMore(m) { return m && typeof m === 'object' ? m : {}; }
 function ntPref(key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } }
 function ntKeep(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) {} }
@@ -187,7 +187,8 @@ function ntRender(v) {
 }
 function ntDraw() {
   if (nt.drag || nt.settling) return;
-  var memo = nt.tab === 'memo', k = memo ? 1 : 0, now = Date.now(), words = ntWords(), finding = words.length > 0;
+  if (nt.tab === 'cal' && !clOn()) nt.tab = 'todo';   // the module note_cal went off (here or elsewhere); the saved choice stays for when it is on again
+  var onCl = nt.tab === 'cal', memo = nt.tab === 'memo', k = memo ? 1 : 0, now = Date.now(), words = ntWords(), finding = words.length > 0;
   var live = ntLive(), lists = [[], []];
   live.forEach(function (i) { lists[ntKind(i)].push(i); });
   var match = function (list) { return finding ? list.filter(function (i) { return ntHit(i, words); }) : list; };
@@ -195,12 +196,22 @@ function ntDraw() {
   var counts = { todo: match(lists[0]).filter(function (i) { return finding || !i.done; }).length, memo: match(lists[1]).length };
   Array.prototype.forEach.call($('noteTabs').querySelectorAll('button'), function (b) {
     b.setAttribute('aria-pressed', String(b.dataset.ntTab === nt.tab));
-    b.querySelector('.nt-n').textContent = counts[b.dataset.ntTab] || (finding ? '0' : '');
+    b.querySelector('.nt-n').textContent = b.dataset.ntTab === 'cal' ? '' : counts[b.dataset.ntTab] || (finding ? '0' : '');
   });
+  $('noteTabCal').hidden = !clOn();
   // the head names the late to-dos, whichever list is open; a click shows the first
   var lateN = lists[0].filter(function (i) { return ntIsLate(i, now); }).length;
   $('noteLate').hidden = !lateN;
   if (lateN) $('noteLate').innerHTML = icon('event') + esc(t('지난 일 {n}개', { n: lateN }));
+  if (onCl) {   // the 달력 tab: its own pane replaces the composers and the list (clDraw)
+    ['noteFind', 'noteForm', 'memoForm', 'noteCap', 'noteCalBtn', 'noteCal', 'noteList'].forEach(function (id) { $(id).hidden = true; });
+    $('clPane').hidden = false;
+    clDraw();
+    if (!cl.loaded && !cl.loading) clLoad();
+    return;
+  }
+  $('clPane').hidden = true;
+  $('noteList').hidden = false;
   $('noteFind').hidden = !finding && live.length < NT_FIND;
   $('noteForm').hidden = memo;
   $('memoForm').hidden = !memo;
@@ -418,6 +429,7 @@ function ntTab(tab) {
   if (tab === nt.tab) return;
   nt.tab = tab;
   nt.editing = '';
+  if (tab === 'cal') { cl.ed = null; nt.q = ''; $('noteQ').value = ''; }
   try { localStorage.setItem('aimonNoteTab', tab); } catch (x) {}
   ntDraw();
 }
@@ -951,7 +963,8 @@ $('plusAdminForm').addEventListener('submit', function (e) {
 function notesRender(s) {
   renderPlus(s.plus);
   if (s.notesSeq !== undefined && s.notesSeq !== nt.seq && !nt.editing) ntLoad();
-  else if (nt.seq >= 0 && !nt.editing) ntDraw();   // times pass: a note becomes late
+  else if ((nt.seq >= 0 || nt.tab === 'cal') && !nt.editing) ntDraw();   // times pass: a note becomes late
+  if (s.calSeq !== undefined && nt.tab === 'cal' && clOn() && s.calSeq !== cl.seq && !cl.loading) { if (cl.ed) cl.stale = true; else clLoad(); }   // another device changed the calendar
 }
 /* the odds table of a shop item (Korean law on probability items: 게임산업진흥에 관한 법률 제33조 제2항): none for a fixed item */
 function oddsHtml(it) {

@@ -586,7 +586,9 @@ def gcal_op(tok, h, op):
     url = base + "/" + urllib.parse.quote(gid, safe="")
     etag = op.get("etag") if isinstance(op.get("etag"), str) and 0 < len(op["etag"]) <= 120 else ""
     if op["op"] == "del":
-        status, d = fetch(url, headers=gcal_headers(tok, {"If-Match": etag} if etag else None), method="DELETE")
+        if not etag:   # never a blind delete: the caller fetches the etag first
+            return gcal_result(op, 428, None)
+        status, d = fetch(url, headers=gcal_headers(tok, {"If-Match": etag}), method="DELETE")
         gcal_lapsed(status, d, h)
         return gcal_result(op, status, d)
     body = {k: v for k, v in (op.get("body") or {}).items() if k in GCAL_KEYS}
@@ -598,13 +600,13 @@ def gcal_op(tok, h, op):
     ins = dict(body, id=gid)
     status, d = fetch(base, json.dumps(ins, separators=(",", ":")).encode("utf-8"), gcal_headers(tok), method="POST")
     gcal_lapsed(status, d, h)
-    if status == 409:   # the id is taken: ours from an earlier try whose answer was lost, or a cancelled one; update it in place
-        s2, cur = fetch(url, headers=gcal_headers(tok), method="GET")
+    out = gcal_result(op, status, d)
+    if status == 409:   # the id is taken: ours from an earlier try whose answer was lost, or a cancelled one; hand back what is there, the calendar decides (the newer edit wins)
+        s2, cur = fetch(url + "?fields=" + urllib.parse.quote(GFIELDS), headers=gcal_headers(tok), method="GET")
         gcal_lapsed(s2, cur, h)
         if s2 == 200 and isinstance(cur, dict) and isinstance(cur.get("etag"), str):
-            status, d = fetch(url, raw, gcal_headers(tok, {"If-Match": cur["etag"]}), method="PATCH")
-            gcal_lapsed(status, d, h)
-    return gcal_result(op, status, d)
+            out["cur"] = cur
+    return out
 
 
 def gcal_list(tok, h, sync_token, min_day):

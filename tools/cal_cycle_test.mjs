@@ -70,7 +70,8 @@ try {
 
   // 2. switching to Google syncs at once: the local event is pushed, Google's own comes in
   mode.answer = body => ({ ok: true, tok: 't1', reset: false, items: [{ id: 'remoteevent1', status: 'confirmed', etag: '"r1"', updated: '2026-12-11T09:00:00.000Z',
-    summary: 'From Google', start: { date: day(3) }, end: { date: day(4) } }],
+    summary: 'From Google', start: { date: day(3) }, end: { date: day(4) } },
+    ...body.ops.filter(o => o.op === 'put').map(o => ({ id: o.id, status: 'confirmed', etag: '"e1"', updated: '2026-12-11T09:00:01.000Z', summary: o.body.summary, start: o.body.start, end: o.body.end }))],   // the full list holds what was just pushed
     results: body.ops.map(o => ({ ref: o.ref, kind: o.op, status: 200, etag: '"e1"', updated: '2026-12-11T09:00:01.000Z' })) });
   await need('calSync', [rid(), 'google', 'Asia/Seoul'], key);
   ok(await waitFor(() => seen.length >= 1), 'switching to google reaches the agenda service soon');

@@ -324,7 +324,7 @@ setNow(Date.now());
   ok(!local().some(i => i.id === aDay.id), 'an unchanged event deleted on Google goes here too');
   ok(local().some(i => i.id === gn.id), 'one changed here stays');
   c = cycle(zoe, G);
-  eq(G.ev.get('am' + gn.id).status, 'confirmed', 'and goes up again, as a new event of ours'); eq(G.ev.get('am' + gn.id).description, '지워졌지만 내가 고침');
+  eq(G.ev.get('gnew1').status, 'confirmed', 'and goes up again, an update that restores the cancelled event'); eq(G.ev.get('gnew1').description, '지워졌지만 내가 고침');
   later(1000);
   dev(zoe.phone, 'calDel', req(), aOne.id);                              // deleted here: goes to Google
   eq(list(zoe.pc).g.pending, 1, 'the delete waits in the outbox');
@@ -383,6 +383,84 @@ setNow(Date.now());
   sync(zoe.pc, 'google'); ok(env.calSyncAccounts_().includes(zoe.aid), 'and visits it again once on');
   // 10. 5,000 events: the cap, and the host still answers a month
   sync(zoe.pc, 'aimon');
+}
+
+/* ======================================================================== Google sync: races (연우's fixtures) */
+{
+  const eve = account('eve', 'eve@example.com', ['pc']);
+  const G = makeGoogle();
+  const local = () => doc(eve).items, gone = () => doc(eve).gone;
+  const mine = (t, day, extra = {}) => dev(eve.pc, 'calAdd', req(), { title: t, day, tz: TZ, ...extra });
+  const byTitle = t => local().find(i => i.title === t);
+  sync(eve.pc, 'google'); cycle(eve, G);
+
+  // 1. deleted here while the first insert is in flight: no copy under a new id, and the delete reaches Google with the etag the insert returned
+  later(1000);
+  const f1 = mine('날아가는 중', dayKey(2), { t: '09:00' });
+  let plan = J(env.calSyncPlan_(eve.aid)), res = G.exec(plan);          // the insert lands on Google ...
+  dev(eve.pc, 'calDel', req(), f1.id);                                  // ... and the event is deleted here before the answer arrives
+  eq(gone().map(x => [x.gid, x.etag, x.ins]), [['am' + f1.id, '', 1]], 'a tombstone for the deterministic id, with no etag yet');
+  env.calSyncApply_(eve.aid, res);
+  ok(!byTitle('날아가는 중'), 'the answer does not bring the deleted event back under a new id');
+  eq(gone().map(x => [x.gid, x.etag, x.ins]), [['am' + f1.id, G.ev.get('am' + f1.id).etag, 0]], 'the tombstone took the etag the insert returned');
+  let c = cycle(eve, G);
+  eq(c.plan.ops.map(o => [o.op, !!o.etag]), [['del', true]], 'the delete carries If-Match'); eq(G.ev.get('am' + f1.id).status, 'cancelled', 'and lands'); eq(gone(), []);
+  // an insert that never went out: one look, then nothing is left to delete
+  const f2 = mine('보내기 전에 지움', dayKey(2)); dev(eve.pc, 'calDel', req(), f2.id);
+  c = cycle(eve, G);
+  eq(c.plan.ops, [], 'nothing is deleted blind'); eq(c.plan.get, ['am' + f2.id], 'the host looks for it first'); eq(gone(), [], 'and finding nothing, forgets it'); ok(!G.ev.has('am' + f2.id));
+  // the same, but the answer of the insert is lost and only the list shows the event
+  const f3 = mine('답을 잃음', dayKey(2));
+  plan = J(env.calSyncPlan_(eve.aid)); res = G.exec(plan, { lose: true });
+  dev(eve.pc, 'calDel', req(), f3.id); env.calSyncApply_(eve.aid, res);
+  ok(!byTitle('답을 잃음'), 'a lost answer: the listed event is matched to the tombstone, not imported'); c = cycle(eve, G); eq(G.ev.get('am' + f3.id).status, 'cancelled');
+
+  // 2. a delete that gets a 412: the newer of the two edits wins, and the tombstone is retired either way
+  later(1000);
+  const f4 = mine('원격이 먼저', dayKey(3), { t: '10:00' }); cycle(eve, G);
+  later(5000); G.edit('am' + f4.id, { summary: '원격 수정(먼저)' });        // edited on Google ...
+  later(5000); dev(eve.pc, 'calDel', req(), f4.id);                       // ... then deleted here: the delete is newer
+  c = cycle(eve, G);
+  eq(c.plan.ops.map(o => o.op), ['del'], 'the stale delete went out'); ok(G.log.includes('del am' + f4.id));
+  ok(!byTitle('원격 수정(먼저)'), 'the newer delete wins: nothing comes back');
+  c = cycle(eve, G); eq(G.ev.get('am' + f4.id).status, 'cancelled', 'and goes through with the fresh etag'); eq(gone(), []);
+  c = cycle(eve, G); eq(c.plan.ops, [], 'nothing is retried afterwards');
+  const f5 = mine('지운 뒤 원격 수정', dayKey(3), { t: '11:00' }); cycle(eve, G);
+  later(5000); dev(eve.pc, 'calDel', req(), f5.id);                       // deleted here ...
+  later(5000); G.edit('am' + f5.id, { summary: '원격이 나중' });            // ... then edited on Google: the edit is newer
+  c = cycle(eve, G);
+  ok(byTitle('원격이 나중'), 'the newer remote edit comes back'); eq(gone(), [], 'and the tombstone is retired');
+  const n5 = G.log.length; c = cycle(eve, G); c = cycle(eve, G);
+  eq(G.log.slice(n5), [], 'the stale delete is not retried'); eq(G.ev.get('am' + f5.id).status, 'confirmed');
+  // a host that is asked for a delete without an etag refuses it (agenda_test); the plan never asks
+  ok(!JSON.stringify(c.plan).includes('"op":"del","id":"am' + f5.id), 'no blind delete in a plan');
+
+  // 3. the host's answer without `min` (the real one) still lets a full list drop what Google no longer has
+  later(1000);
+  const f6 = mine('구글에서 지워짐', dayKey(4)); cycle(eve, G);
+  G.expire(); G.remove('am' + f6.id);
+  plan = J(env.calSyncPlan_(eve.aid)); res = G.exec(plan); delete res.min;
+  env.calSyncApply_(eve.aid, res);
+  ok(!byTitle('구글에서 지워짐'), 'a full list without min still drops the event Google lacks');
+
+  // 4. an insert that meets an existing id (a lost answer, or a cancelled one) is reconciled, never overwritten blindly
+  later(1000);
+  const f7 = mine('이미 있음', dayKey(5), { note: '로컬' });
+  later(5000); G.edit('am' + f7.id, { summary: '이미 있음', description: '구글이 나중', start: { date: dayKey(5) }, end: { date: dayKey(6) } });   // a newer edit made it to Google, our answer was lost
+  plan = J(env.calSyncPlan_(eve.aid));
+  env.calSyncApply_(eve.aid, { ok: true, tok: 'tx', reset: false, min: plan.min, items: [], plan: plan.ops.map(o => ({ ref: o.ref, upd: o.upd })),
+    results: plan.ops.map(o => ({ ref: o.ref, kind: 'put', status: 409, cur: J(G.ev.get(o.id)) })) });
+  eq(byTitle('이미 있음').note, '구글이 나중', 'the newer Google edit wins over the retried insert');
+  const f8 = mine('이미 있음 2', dayKey(5), { note: '로컬이 나중' });
+  G.edit('am' + f8.id, { summary: '이미 있음 2', description: '구글(먼저)', start: { date: dayKey(5) }, end: { date: dayKey(6) } }); later(5000);
+  dev(eve.pc, 'calSet', req(), f8.id, { note: '로컬이 나중' });
+  plan = J(env.calSyncPlan_(eve.aid));
+  env.calSyncApply_(eve.aid, { ok: true, tok: 'ty', reset: false, min: plan.min, items: [], plan: plan.ops.map(o => ({ ref: o.ref, upd: o.upd })),
+    results: plan.ops.filter(o => o.id === 'am' + f8.id).map(o => ({ ref: o.ref, kind: 'put', status: 409, cur: J(G.ev.get(o.id)) })) });
+  eq(byTitle('이미 있음 2').note, '로컬이 나중', 'a newer local edit is kept ...');
+  c = cycle(eve, G);
+  ok(c.plan.ops.some(o => o.id === 'am' + f8.id && o.etag), '... and goes up as an update with the etag Google handed back'); eq(G.ev.get('am' + f8.id).description, '로컬이 나중');
+  sync(eve.pc, 'aimon');
 }
 
 /* ======================================================================== many events */

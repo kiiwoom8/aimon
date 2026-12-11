@@ -337,8 +337,12 @@ def main():
               and d["tok"] == "t1" and d["reset"] is False, d)
         gcal["log"].clear()
         s, d = c.post("/agenda/gcal", {"ch": CH3, "min": "2026-12-01", "ops": [{"op": "put", "id": "ama1b2c3", "ref": "a", "body": body}]})
-        check("a retried insert (answer lost) is a 409 turned into a PATCH with Google's own etag", d["results"][0]["status"] == 200
-              and gcal["log"][-1][0] == "PATCH" and gcal["log"][-1][2] == '"e1"', gcal["log"])
+        check("a retried insert (answer lost) is a 409 that hands back what Google holds, and writes nothing", d["results"][0]["status"] == 409
+              and d["results"][0]["cur"]["etag"] == '"e1"' and d["results"][0]["cur"]["summary"] == "Dentist"
+              and [x[0] for x in gcal["log"]] == ["POST"], (d["results"], gcal["log"]))
+        gcal["log"].clear()
+        s, d = c.post("/agenda/gcal", {"ch": CH3, "tok": "t2", "ops": [{"op": "put", "id": "ama1b2c3", "etag": '"e1"', "ref": "a", "body": body}]})
+        check("the update that follows carries the etag it was handed", d["results"][0]["status"] == 200 and gcal["log"][-1][:3] == ("PATCH", "ama1b2c3", '"e1"'), (d["results"], gcal["log"]))
         gcal["log"].clear()
         s, d = c.post("/agenda/gcal", {"ch": CH3, "tok": "t2", "ops": [
             {"op": "put", "id": "ama1b2c3", "etag": '"e1"', "ref": "a", "body": {"summary": "Old"}}]})
@@ -357,8 +361,12 @@ def main():
               {x["id"] for x in d["items"]} >= {"remote1", "ama1b2c3"}, d)
         s, d = c.post("/agenda/gcal", {"ch": CH3, "tok": "t1", "ops": [{"op": "del", "id": "ama1b2c3", "etag": "\"old\"", "ref": "d"}]})
         check("a delete carries If-Match too (412 on a stale one)", d["results"][0]["status"] == 412 and gcal["log"][-1][2] == '"old"', d)
+        gcal["log"].clear()
         s, d = c.post("/agenda/gcal", {"ch": CH3, "tok": "t1", "ops": [{"op": "del", "id": "ama1b2c3", "ref": "d"}]})
-        check("a delete lands", d["results"][0]["status"] == 200 and gcal["events"]["ama1b2c3"]["status"] == "cancelled", d)
+        check("a delete without an etag is refused (428) and never reaches Google", d["results"][0]["status"] == 428
+              and not any(x[0] == "DELETE" for x in gcal["log"]) and gcal["events"]["ama1b2c3"].get("status") != "cancelled", (d, gcal["log"]))
+        s, d = c.post("/agenda/gcal", {"ch": CH3, "tok": "t1", "ops": [{"op": "del", "id": "ama1b2c3", "etag": gcal["events"]["ama1b2c3"]["etag"], "ref": "d"}]})
+        check("a delete with the current etag lands", d["results"][0]["status"] == 200 and gcal["events"]["ama1b2c3"]["status"] == "cancelled", d)
         s, d = c.post("/agenda/gcal", {"ch": CH3, "tok": "stale", "min": "2026-12-01", "ops": []})
         check("a gone sync token (410) starts the remote snapshot over", s == 200 and d["reset"] is True and d["tok"].startswith("t"), (s, d))
         s, d = c.post("/agenda/gcal", {"ch": CH3, "ops": [{"op": "put", "id": "amb2c3d4", "ref": "n", "body": body}] * 41})

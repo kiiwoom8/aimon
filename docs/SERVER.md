@@ -906,10 +906,15 @@ like `notes`). Code: `server/Cal.js`; tests: `tools/cal_test.mjs` (the rules, wi
     `web/agenda.py` only does Google's I/O (`POST /agenda/gcal`, below); `web/api/cal-cycle.mjs` on the API host joins them: every 5 minutes for every account
     that syncs, and about 5 seconds after any change to its `cal` (one call for a burst of edits; one account never syncs twice at once; what the cycle itself
     writes starts no new round). A document answers `g: {state: off | wait | ok | lapsed | error, last, bad, pending}`.
-  - **Ids and retries.** An event of ours becomes Google event `am<id>`, so a retry after a lost answer finds it (409 -> read it, PATCH it) and never doubles.
+  - **Ids and retries.** An event of ours becomes Google event `am<id>`, so a retry after a lost answer finds it and never doubles: an insert that meets the id (409) is answered with what Google holds
+    (`cur`), written nowhere, and reconciled like a pull (the newer edit wins; a cancelled one is restored by an update with `status: confirmed`).
     Every write is a PATCH or DELETE with `If-Match` (the ETag we hold); never a PUT, so guests, links and reminders added on Google survive. A 412 means
     somebody changed it there: our etag is dropped, the event is fetched, and the **newer edit wins** (`upd` against Google's `updated`). A delete on one side
     wins only over an event the other side did not change since; a change after a remote delete makes the event again.
+    **A delete is a tombstone** in the outbox (`gone`: Google id, etag, time). It never goes out without `If-Match` (the host answers 428 to one without):
+    a tombstone with no etag (the event was deleted before its insert was confirmed, `ins`; or the delete got a 412) is first looked up (`get`): the etag
+    found is taken (a copy of our own insert is never imported back under a new id), and an edit on Google newer than the delete retires the tombstone and
+    brings the event back, an older one lets the delete go on with the fresh etag; found nothing, the tombstone is forgotten.
   - **Pull.** `/agenda/gcal` lists with the sync token (first time: from a year ago). A 410 (the token expired) rebuilds only the remote snapshot: events
     absent from the full list and unchanged here are deleted here, changed ones are pushed again; local events and the outbox stay.
   - **What is never pushed** (`ro: 1`, kept and shown, marked read-only): an event with a repeat Aimon cannot write back unchanged (INTERVAL > 1, COUNT,

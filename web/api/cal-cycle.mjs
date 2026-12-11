@@ -47,7 +47,7 @@ export function createCalCycle({ ctx, store, post, enabled = () => true, log = (
         const res = await send(plan);
         applying = true;
         try {
-          ctx.calSyncApply_(aid, { ...res, plan: plan.ops.filter(x => x.op === 'put').map(x => ({ ref: x.ref, upd: x.upd })) });
+          ctx.calSyncApply_(aid, { ...res, min: res.min || plan.min, plan: plan.ops.filter(x => x.op === 'put').map(x => ({ ref: x.ref, upd: x.upd })) });
         } finally { applying = false; store.sync(); }
         if (!res.ok || !(plan.more || (res.more))) break;
       }
