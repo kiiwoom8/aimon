@@ -1324,7 +1324,7 @@ static void world_search(void)
         if (zn[0] && wcsstr(zn, q)) snprintf(rest[nrest++], sizeof(ClZone), "%s", g_zlist[i]);
     }
     g_nfound = nfirst;
-    for (i = 0; i < nrest && g_nfound < CL_FOUND; ++i) snprintf(g_found[g_nfound++], sizeof(ClZone), "%s", rest[i]);
+    for (i = 0; i < nrest && g_nfound < CL_FOUND; ++i) memcpy(g_found[g_nfound++], rest[i], sizeof(ClZone));
 }
 
 // a key in the field: the search runs again only when the words changed
@@ -1992,7 +1992,7 @@ static void world_remove(int i)
     ClZone next[CL_CITIES];
     int k, n = 0;
     if (i < 0 || i >= g_ncshow) return;
-    for (k = 0; k < g_ncshow; ++k) if (k != i) snprintf(next[n++], sizeof(ClZone), "%s", g_cshow[k]);
+    for (k = 0; k < g_ncshow; ++k) if (k != i) memcpy(next[n++], g_cshow[k], sizeof(ClZone));
     g_problem[0] = 0;
     world_set(next, n);
     world_search();

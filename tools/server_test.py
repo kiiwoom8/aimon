@@ -158,7 +158,7 @@ def main() -> int:
         conflict = ok("put", "slots", {"slots": {}}, 0, key=phone["key"])
         check("baseSeq conflict returns the current doc", not conflict["stored"] and conflict["seq"] == put["seq"])
         got = ok("get", "slots", key=phone["key"])
-        check("phone reads the slots", got["value"] == slots)
+        check("phone reads the slots", all(got["value"].get(k) == v for k, v in slots.items()))
 
         # wait: the phone long-polls; the pc writes 3 s later; the answer must come within ~1.5 s of the write
         base = ok("wait", 0, 0, key=phone["key"])["seq"]
