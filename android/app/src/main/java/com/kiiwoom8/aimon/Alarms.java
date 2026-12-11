@@ -136,7 +136,17 @@ final class Alarms {
         long now = v.optLong("now");
         p.edit().putString("alarmsView", v.toString()).putLong("alarmsSeq", v.optLong("seq"))
                 .putLong("alarmsOff", now > 0 ? now - System.currentTimeMillis() : p.getLong("alarmsOff", 0)).apply();
+        replayOutbox(c);   // the answers that wait still show (a snooze rings again, a stopped timer stays gone) on what the server just said
         return true;
+    }
+
+    /** the waiting answers put onto the kept view again, once each (editLocal does nothing a view already shows) */
+    private static synchronized void replayOutbox(Context c) {
+        JSONArray a = outbox(c);
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject e = a.optJSONObject(i);
+            if (e != null) editLocal(c, e.optString("id"), e.optLong("at"), e.optLong("w"), e.optString("act"));
+        }
     }
 
     /** the emulator test (AlarmTest) runs with no network: every call fails as an offline phone's does */
@@ -150,7 +160,6 @@ final class Alarms {
 
     /** reads the view from the server and keeps it (any thread but main) */
     static View fetch(Context c, int timeoutMs) throws Exception {
-        if (outboxSize(c) > 0) return cached(c);   // answers wait: a plain read would not have their effect (a snooze) and would wipe it from the kept view
         store(c, call(c, "alarms", null, timeoutMs));
         return cached(c);
     }
@@ -357,7 +366,8 @@ final class Alarms {
     static void complete(Context c, String id, long at, String act) {
         final Context app = c.getApplicationContext();
         markHandled(app, id, at);
-        editLocal(app, id, at, act);
+        final long w = System.currentTimeMillis() + offsetOf(app);   // when the button was pressed, on the server clock
+        editLocal(app, id, at, w, act);
         try {
             synchronized (Alarms.class) {
                 JSONArray old = outbox(app), a = new JSONArray();
@@ -368,7 +378,7 @@ final class Alarms {
                     if (e != null) a.put(e);
                 }
                 a.put(new JSONObject().put("req", Notes.newRequest()).put("id", id).put("at", at).put("act", act)
-                        .put("w", System.currentTimeMillis() + offsetOf(app)));   // w: when the button was pressed, on the server clock
+                        .put("w", w));
                 outboxPut(app, a);
             }
         } catch (Exception ignored) { /* plain values: never happens */ }
@@ -410,7 +420,7 @@ final class Alarms {
                 JSONObject e = outboxFirst(app);
                 if (e == null) { drained = true; break; }
                 String req = e.optString("req");
-                if (System.currentTimeMillis() + offsetOf(app) - e.optLong("w") > OUTBOX_KEEP_MS) { outboxRemove(app, req); continue; }
+                if (e.optLong("w") > 0 && System.currentTimeMillis() + offsetOf(app) - e.optLong("w") > OUTBOX_KEEP_MS) { outboxRemove(app, req); continue; }
                 JSONObject v = null;
                 try {
                     v = call(app, "alarmDone", new JSONObject().put("req", req).put("id", e.optString("id"))
@@ -421,7 +431,7 @@ final class Alarms {
                     refused = true;   // the alarm is gone (deleted elsewhere): not sent again
                 }
                 outboxRemove(app, req);
-                if (v != null && outboxSize(app) == 0) store(app, v);
+                if (v != null) store(app, v);   // the entries still waiting are put onto it again (store)
             }
             if (refused && drained) { try { fetch(app, 20000); } catch (Exception ignored) { /* the cached view stays */ } }
         } finally {
@@ -433,7 +443,7 @@ final class Alarms {
 
     /** what the phone shows before the server has answered: a snooze (or an unanswered ring, up to MAX_AUTO times) rings again
      *  in `snz` minutes; a stopped timer is gone and a stopped once-alarm is off */
-    private static synchronized void editLocal(Context c, String id, long at, String act) {
+    private static synchronized void editLocal(Context c, String id, long at, long w, String act) {
         SharedPreferences p = Account.cache(c);
         try {
             JSONObject v = new JSONObject(p.getString("alarmsView", ""));
@@ -443,11 +453,16 @@ final class Alarms {
                 if (o == null || !id.equals(o.optString("id"))) continue;
                 boolean auto = "auto".equals(act);
                 if ("snooze".equals(act) || (auto && o.optInt("autos") < MAX_AUTO)) {
-                    long server = Math.max(System.currentTimeMillis() + p.getLong("alarmsOff", 0), at);   // the server: max(press, at) + snz
+                    long press = w > 0 ? w : System.currentTimeMillis() + p.getLong("alarmsOff", 0);
+                    long ring = Math.max(press, at) + Math.max(1, o.optInt("snz", 5)) * 60000L;   // the server: max(press, at) + snz
                     JSONArray f = o.optJSONArray("fires");
                     if (f == null) { f = new JSONArray(); o.put("fires", f); }
-                    f.put(server + Math.max(1, o.optInt("snz", 5)) * 60000L);
-                    if (auto) o.put("autos", o.optInt("autos") + 1);
+                    boolean there = false;   // the server's view may hold this snooze already: then nothing is added or counted
+                    for (int j = 0; j < f.length(); j++) if (Math.abs(f.optLong(j) - ring) <= SAME_MS) there = true;
+                    if (!there) {
+                        f.put(ring);
+                        if (auto) o.put("autos", o.optInt("autos") + 1);
+                    }
                 } else if ("stop".equals(act)) {
                     if ("timer".equals(o.optString("kind"))) items.remove(i);
                     else if (o.optInt("days") == 0) o.put("on", 0);
@@ -469,7 +484,8 @@ final class Alarms {
             try {
                 synchronized (Alarms.class) {
                     JSONArray a = outbox(app);
-                    a.put(new JSONObject().put("req", Notes.newRequest()).put("id", id).put("at", at).put("act", "missed"));
+                    a.put(new JSONObject().put("req", Notes.newRequest()).put("id", id).put("at", at).put("act", "missed")
+                            .put("w", System.currentTimeMillis() + offsetOf(app)));
                     outboxPut(app, a);
                 }
                 flush(app);

@@ -259,7 +259,7 @@ public class AlarmRing extends Service {
             new Thread(() -> {
                 Alarms.View v = null;
                 try {
-                    Alarms.flush(app);   // answers that wait go first: a plain read is not kept while any waits (Alarms.fetch)
+                    Alarms.flush(app);   // answers that wait go first (a snooze must reach the server before the read)
                     v = Alarms.fetch(app, 5000);
                 } catch (Exception ignored) { /* offline: it rings on */ }
                 final Alarms.View seen = v;
