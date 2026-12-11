@@ -105,7 +105,7 @@ var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim:
                 socialInbox: 1, socialWave: 1, socialAck: 1,
                 parcelSend: 1, parcelReady: 1, parcelCancel: 1, parcelInbox: 1, parcelGet: 1, parcelGot: 1, parcelUnbag: 1,
                 notes: 1, noteAdd: 1, noteSet: 1, noteDel: 1, noteDraft: 1,
-                alarms: 1, alarmAdd: 1, alarmParse: 1, alarmSet: 1, alarmDel: 1, alarmDone: 1 };
+                alarms: 1, alarmAdd: 1, alarmParse: 1, alarmSet: 1, alarmDel: 1, alarmDone: 1, clock: 1, clockSet: 1 };
 /* documents `wait` reports by seq only (a big list, asked for with `since` through its own call; an old client would download all of it at every change) */
 var WAIT_SEQ_ONLY_ = /^(links:[0-9a-f]|linkmeta|linkuse|cal)$/;
 var UNSIGNED_OK_ = { whoami: 1, forget: 1 };   // a device of an account without a Google address may only do these
@@ -498,6 +498,8 @@ var API_ = {
   noteSet: function (me, req, id, patch) { patch = patch && typeof patch === 'object' ? patch : {}; patch.id = id; return noteDo_(me.account, me.device, req, 'set', patch); },
   noteDel: function (me, req, id) { return noteDo_(me.account, me.device, req, 'del', { id: id }); },
   /* ---- 알람 (Alarms.js): every change is one object with a request id ---- */
+  clock: function (me) { return clockView_(me.account); },
+  clockSet: function (me, a) { return clockSet_(me.account, me.device, a); },
   alarms: function (me) { return alarmsView_(me.account); },
   alarmParse: function (me, a) { return alarmPreview_(me.account, a); },
   alarmAdd: function (me, a) { return alarmDo_(me.account, me.device, 'add', a); },
@@ -2095,6 +2097,8 @@ var WEB_ = {
   noteSet: function (token, a) { var p = a[2] && typeof a[2] === 'object' ? a[2] : {}; p.id = a[1]; return noteDo_(webSession_(token).a, 'web', a[0], 'set', p); },
   noteDel: function (token, a) { return noteDo_(webSession_(token).a, 'web', a[0], 'del', { id: a[1] }); },
   noteDraft: function (token, a) { return noteDraftSet_(webSession_(token).a, 'web', a[0], a[1]); },
+  clock: function (token) { return clockView_(webSession_(token).a); },
+  clockSet: function (token, a) { return clockSet_(webSession_(token).a, 'web', a[0]); },
   alarms: function (token) { return alarmsView_(webSession_(token).a); },
   alarmParse: function (token, a) { return alarmPreview_(webSession_(token).a, a[0]); },
   alarmAdd: function (token, a) { return alarmDo_(webSession_(token).a, 'web', 'add', a[0]); },

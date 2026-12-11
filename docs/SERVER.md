@@ -811,7 +811,9 @@ ticked. Code: `server/Notes.js`.
 
 ### 알람 (alarms and timers, since 2026-12-11)
 
-Alarm items also carry `hard` (0 normal, 1 until stopped, 2 mission) and `pre` (advance notice in minutes: 0, 15, 30 or 60). Defaults are 0 and 30. Patches that omit these fields preserve them. A hard item has a computed `live` fire time until answered, edited or disabled. A later repeating fire supersedes an earlier one; a late answer to the earlier fire cannot stop it.
+Alarm items also carry `hard` (0 normal, 1 until stopped, 2 mission) and `pre` (advance notice in minutes: 0, 15, 30 or 60). Defaults are 0 and 30. Patches that omit these fields preserve them. A hard item has a computed `live` fire time until answered, edited or disabled. A later repeating fire supersedes an earlier one; a late answer to the earlier fire cannot stop it. Automatic and missed responses never acknowledge a hard fire; a missed notice is local.
+
+`clock` reads the account clock; `clockSet {req, cities?, sw?, hard_max?}` patches only the supplied fields. `cities` holds up to 30 distinct IANA time zones (or UTC); `sw` is `{on,start,acc,laps}` with times in milliseconds and at most 200 laps. `hard_max` is 0 or 60 minutes. Request IDs make retries idempotent.
 
 Server document `alarms` `{tz, items, reqs}`, written only by the calls below (`server/Alarms.js`); `status.alarmsSeq` is its `seq`. The server
 alone works out when an alarm rings (repeat days, time zone, holidays, a skipped day, 다시 알림); a device rings the times it is given.

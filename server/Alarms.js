@@ -239,6 +239,7 @@ function alarmApply_(it, p, now, tz) {
    다시 알림 time. Returns whether anything changed. */
 function alarmDone_(doc, it, at, act, w, now) {
   if (!ALARMS_.RANK[act] || !(at > 0) || (at > now + 60000 && at !== it.snooze)) throw alarmErr_('invalid_argument', 'patch');
+  if (it.hard && (act === 'auto' || act === 'missed')) return false;
   var live = alarmLive_(it, now, doc.tz);
   if (live && at < live) return false;
   var chain = act === 'stop' && at === it.org && it.snooze > 0;   // the stop of the fire the pending 다시 알림 comes from
@@ -297,6 +298,48 @@ function alarmDo_(aid, by, op, a) {
     view = alarmsView_(aid);
     if (op === 'add') view.id = it.id;
     return view;
+  });
+}
+
+/* Shared stopwatch and world-clock state. Each patch changes only the supplied fields. */
+function clockView_(aid) {
+  var d = read_(docKey_(aid, 'clock')), v = d && d.value || {};
+  return { seq: d ? Number(d.seq) || 0 : 0, now: Date.now(), cities: v.cities || [],
+    sw: v.sw || { on: 0, start: 0, acc: 0, laps: [] }, hard_max: v.hard_max || 0 };
+}
+
+function clockSet_(aid, by, a) {
+  a = a && typeof a === 'object' ? a : {};
+  var req = String(a.req || '');
+  if (!/^[0-9A-Za-z_-]{8,64}$/.test(req)) throw alarmErr_('invalid_argument', 'req');
+  rateLimit_('alarm', aid, by);
+  return locked_(function () {
+    var d = read_(docKey_(aid, 'clock')), v = d && d.value || {}, out, sw, num;
+    v.reqs = Array.isArray(v.reqs) ? v.reqs : [];
+    if (v.reqs.indexOf(req) >= 0) { out = clockView_(aid); out.repeat = true; return out; }
+    if (a.cities === undefined && a.sw === undefined && a.hard_max === undefined) throw alarmErr_('invalid_argument', 'patch');
+    if (a.cities !== undefined) {
+      if (!Array.isArray(a.cities) || a.cities.length > 30) throw alarmErr_('invalid_argument', 'patch');
+      v.cities = a.cities.map(function (tz) {
+        if (tz === 'UTC') return tz;
+        tz = alarmTz_(tz); if (!tz) throw alarmErr_('invalid_argument', 'patch'); return tz;
+      });
+      if (v.cities.some(function (tz, i) { return v.cities.indexOf(tz) !== i; })) throw alarmErr_('invalid_argument', 'patch');
+    }
+    if (a.sw !== undefined) {
+      sw = a.sw;
+      if (!sw || typeof sw !== 'object' || !Array.isArray(sw.laps) || sw.laps.length > 200 || [0, 1].indexOf(sw.on) < 0)
+        throw alarmErr_('invalid_argument', 'patch');
+      function millis(x) { num = Number(x); if (!Number.isSafeInteger(num) || num < 0) throw alarmErr_('invalid_argument', 'patch'); return num; }
+      v.sw = { on: sw.on, start: millis(sw.start), acc: millis(sw.acc), laps: sw.laps.map(millis) };
+    }
+    if (a.hard_max !== undefined) {
+      if ([0, 60].indexOf(a.hard_max) < 0) throw alarmErr_('invalid_argument', 'patch');
+      v.hard_max = a.hard_max;
+    }
+    v.reqs.push(req); while (v.reqs.length > ALARMS_.REQ_KEEP) v.reqs.shift();
+    write_(docKey_(aid, 'clock'), { seq: bump_(aid), value: v, at: Date.now(), by: by });
+    return clockView_(aid);
   });
 }
 

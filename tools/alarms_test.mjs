@@ -305,6 +305,11 @@ const hLiveId = hvAdd.id, hFire = hvAdd.items[0].fires[0];
 setNow(hFire + 61 * MIN);
 let hItem = dev(hardLiveAccount.phone, 'alarms').items.find(i => i.id === hLiveId);
 eq([hItem.on, hItem.live], [1, hFire], 'hard one-time fire remains live after an hour');
+dev(hardLiveAccount.phone, 'alarmDone', { req: req(), id: hLiveId, at: hFire, act: 'auto' });
+dev(hardLiveAccount.phone, 'alarmDone', { req: req(), id: hLiveId, at: hFire, act: 'missed' });
+hItem = dev(hardLiveAccount.pc, 'alarms').items.find(i => i.id === hLiveId);
+eq([hItem.on, hItem.live, hItem.snooze], [1, hFire, 0], 'old auto and local missed cannot end a hard ring');
+
 dev(hardLiveAccount.pc, 'alarmDone', { req: req(), id: hLiveId, at: hFire, act: 'stop' });
 hItem = dev(hardLiveAccount.phone, 'alarms').items.find(i => i.id === hLiveId);
 eq([hItem.on, hItem.live], [0, 0], 'stop ends hard fire on another device');
@@ -317,5 +322,21 @@ eq(hItem.live, firstFire + DAY, 'latest repeating fire takes over');
 dev(hardLiveAccount.pc, 'alarmDone', { req: req(), id: repId, at: firstFire, act: 'stop' });
 hItem = dev(hardLiveAccount.phone, 'alarms').items.find(i => i.id === repId);
 eq(hItem.live, firstFire + DAY, 'stale stop cannot end newer fire');
+
+/* Clock updates are idempotent, shared across clients and patch only named fields. */
+const cAccount = account('clock', 'clock@example.com');
+const cReq = req();
+let cv = dev(cAccount.pc, 'clockSet', { req: cReq, cities: ['Asia/Seoul', 'UTC'] });
+eq(cv.cities, ['Asia/Seoul', 'UTC'], 'world clock cities');
+eq(web(cAccount, 'clock').cities, cv.cities, 'web sees cities');
+cv = dev(cAccount.phone, 'clockSet', { req: req(), sw: { on: 1, start: clock, acc: 1234, laps: [1234] } });
+eq([cv.cities, cv.sw.on, cv.sw.acc], [['Asia/Seoul', 'UTC'], 1, 1234], 'stopwatch preserves cities');
+const cSeq = cv.seq;
+cv = dev(cAccount.pc, 'clockSet', { req: cReq, cities: [] });
+eq([cv.repeat, cv.seq, cv.cities], [true, cSeq, ['Asia/Seoul', 'UTC']], 'retry does not overwrite');
+refuses(() => dev(cAccount.pc, 'clockSet', { req: req(), cities: ['Invalid/Place'] }), /invalid_argument/, 'invalid time zone');
+refuses(() => dev(cAccount.pc, 'clockSet', { req: req(), sw: { on: 1, start: -1, acc: 0, laps: [] } }), /invalid_argument/, 'invalid stopwatch');
+cv = dev(cAccount.pc, 'clockSet', { req: req(), hard_max: 60 });
+eq([cv.hard_max, cv.sw.acc], [60, 1234], 'optional hard limit preserves stopwatch');
 
 console.log('alarms test: ' + checks + ' checks passed');
