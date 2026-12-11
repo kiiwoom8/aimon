@@ -68,6 +68,7 @@ static const WCHAR HELP_TITLE[] =
 #define IDM_MOD_SHORTCUTS 1097 // 모듈: 바로가기 ([modules] shortcuts; off only hides them)
 #define IDM_MOD_ALARM  1098   // 모듈: 알람 ([modules] alarm; aimon_alarm.c)
 #define IDM_ADD_PROGRAM 1110  // 프로그램 바로가기 추가: a file picker, then the account's shortcut list (zlinks.c)
+#define IDM_MOD_NOTECAL 1099  // 모듈: 메모의 달력 탭 ([modules] note_cal; aimon_cal.c)
 #define IDM_SIZE_1     1031   // 크기: [secretary] size 1 (아주 작게) ... IDM_SIZE_1 + 4 = size 5 (아주 크게)
 
 #define HELP_MAX_ROWS  69
@@ -821,6 +822,7 @@ static void append_module_menu(HMENU menu)
     append_item(sub, IDM_MOD_NOTE, TX(T_B_NOTE), NULL, g_cfg.module_note != 0);             // 메모
     append_item(sub, IDM_MOD_SHORTCUTS, TX(T_MOD_SHORTCUTS), NULL, g_cfg.module_shortcuts != 0);   // 바로가기
     append_item(sub, IDM_MOD_ALARM, TX(T_MOD_ALARM), NULL, g_cfg.module_alarm != 0);         // 알람
+    append_item(sub, IDM_MOD_NOTECAL, TX(T_MOD_NOTECAL), NULL, g_cfg.module_note_cal != 0);  // 메모의 달력 탭
     append_item(sub, IDM_MOD_VIM, TX(T_MOD_VIM), NULL, g_cfg.module_vim != 0);
     append_item(sub, IDM_MOD_LOCK, TX(T_MOD_LOCK), NULL, g_cfg.module_lock != 0);
     append_item(sub, IDM_MOD_REC, TX(T_REC_TITLE), NULL, g_cfg.module_record != 0);
@@ -1248,6 +1250,9 @@ BOOL tray_on_command(WORD id)
         return TRUE;
     case IDM_MOD_ALARM:
         toggle_module(L"alarm", g_cfg.module_alarm);
+        return TRUE;
+    case IDM_MOD_NOTECAL:
+        toggle_module(L"note_cal", g_cfg.module_note_cal);
         return TRUE;
     case IDM_SIZE_1:
     case IDM_SIZE_1 + 1:

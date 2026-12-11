@@ -459,6 +459,7 @@ typedef struct {
     int   module_alarm;        // 1 = 알람: the account's alarms ring on this PC (aimon_alarm.c)
     int   module_alarm_wake;   // 1 = an alarm wakes this PC from sleep ([modules] alarm_wake); default 0
     int   module_alarm_slide;  // 1 = a ringing alarm is turned off by a slide ([modules] alarm_slide); 0 = by a tap; default 1
+    int   module_note_cal;     // 1 = the 달력 tab in 메모 (aimon_cal.c); 0 hides only the tab, the account's `cal` is kept ([modules] note_cal)
 } Config;
 
 enum { REC_MODE_ASK = 0, REC_MODE_SCREEN = 1, REC_MODE_WINDOW = 2, REC_MODE_AIMON = 3 };

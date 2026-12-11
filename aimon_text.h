@@ -282,6 +282,7 @@ typedef enum {
     T_MOD_TIPS,
     T_MOD_SHORTCUTS,
     T_MOD_ALARM,
+    T_MOD_NOTECAL,
     T_B_NOTE,
     T_NOTE_TITLE,
     T_NOTE_BAD_TIME,
