@@ -223,7 +223,9 @@ ok(Date.now() - t0 < 60000, 'fast enough: ' + (Date.now() - t0) + ' ms');
   ok(L2.items.some(i => i.label === 'Only A'), 'and its edit is applied');
   const gone = { slots: { [firstKey]: '' }, updated: 6, by: 'stale PC' };
   pc('put', 'slots', gone);
-  eq(loadAll().total, live0 - 1, 'an empty value still deletes');
+  eq(loadAll().total, live0, 'an explicit empty value in a base-less put deletes nothing either (연우 #147)');
+  { const cur = web('slots'); pc('put', 'slots', { slots: { ...cur.value.slots, [firstKey]: '' }, updated: 8, by: 'PC' }, cur.seq); }
+  eq(loadAll().total, live0 - 1, 'with the base number it read, an empty value deletes');
   // (3) the view fits the document limit by bytes, in Korean too
   const kr = Array.from({ length: 40 }, (_, i) => ({ label: '가'.repeat(79 - (i % 3)), target: 'https://kr.example/' + '가'.repeat(150) + i }));
   cache.clear();
@@ -303,4 +305,26 @@ ok(all.pages >= 7 && new Set(all.items.map(i => i.id)).size === all.items.length
 ok(JSON.stringify(pc('links', 0, 0, '', 1500)).length < 3e6, 'a page of 1,500 stays under 3 MB');
 eq(pc('links', 0, 0, '', 10).items.length, 10, 'a limit of 10');
 
+// ---- 연우's #170: a purge is heard by a device that was asleep; a repeated folder request names the same folder
+{
+  const sleeper = pc('links', 0, 0, '', 1).seq;
+  const a = pc('linkAdd', req(), [{ label: 'Doomed purge', target: 'https://doomed.example/' }]);
+  const mid = pc('links', 0, 0, '', 1).seq;
+  const doomed = loadAll().items.find(i => i.label === 'Doomed purge');
+  ok(doomed, 'the item is there');
+  pc('linkDel', req(), [doomed.id], 0);
+  pc('linkDel', req(), [doomed.id], 1);
+  const d = pc('links', mid, 0, '');
+  ok(d.full === true, 'a device that last read before the purge reads the whole list');
+  ok(!d.items.some(i => i.id === doomed.id), 'and the purged item is not in it');
+  ok(pc('links', sleeper, 0, '').full === true, 'also from before the item existed');
+  const now = pc('links', 0, 0, '', 1).seq;
+  eq(pc('links', now, 0, '').full, false, 'a device that read after the purge gets a delta');
+  const fr = req(), f1 = pc('linkFolder', fr, { op: 'add', name: 'Twice', p: '' });
+  ok(/^f[0-9a-f]{6}$/.test(f1.folder), 'the folder is made: ' + f1.folder);
+  const f2 = pc('linkFolder', fr, { op: 'add', name: 'Twice', p: '' });
+  eq(f2.repeat, true, 'the same request id is a repeat');
+  eq(f2.folder, f1.folder, 'and it names the folder the first call made');
+  eq(f2.folders.filter(f => f.name === 'Twice').length, 1, 'with no second folder');
+}
 console.log(`links_test: ${checks} checks passed`);

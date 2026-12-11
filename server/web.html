@@ -2042,7 +2042,7 @@ function scTrashOpen() {
   var d = $('scTrashDlg');
   if (!d.open) d.showModal();
   $('scTrashList').innerHTML = '<li class="faint">…</li>';
-  call('links', [0, 1, '', 3000], function (r) { sc.trash = (r.items || []).filter(scKindOk).sort(function (a, b) { return b.del - a.del; }); scTrashDraw(); }, function () { $('scTrashList').innerHTML = ''; });
+  call('links', [0, 1, '', 3000], function (r) { sc.trashMore = !!r.next; sc.trash = (r.items || []).filter(scKindOk).sort(function (a, b) { return b.del - a.del; }); scTrashDraw(); }, function () { $('scTrashList').innerHTML = ''; });
 }
 function scTrashDraw() {
   var l = sc.trash || [], day = 86400000, now = Date.now();
@@ -2064,6 +2064,9 @@ $('scTrashList').addEventListener('click', function (e) {
 });
 $('scTrashEmpty').addEventListener('click', function () {
   var ids = (sc.trash || []).map(function (x) { return x.id; });
+  if (!ids.length) return;
+  // it is for good, so it asks once, and says when only the first page of the trash is in the list
+  if (!confirm(t(sc.trashMore ? '휴지통에 보이는 {n}개를 완전히 지울까요? 더 있어서 나머지는 남아요.' : '휴지통의 {n}개를 완전히 지울까요? 되돌릴 수 없어요.', { n: ids.length }))) return;
   sc.trash = []; scTrashDraw();
   scOpEach('linkDel', ids, function (p) { return [p, 1]; });
 });
@@ -2072,6 +2075,7 @@ $('scTrash').addEventListener('click', scTrashOpen);
 
 /* ---- import and export */
 /* what a file or a paste holds -> [{label, target, path: [folder names], pin}] */
+var SC_BM_ROOTS = /^(bookmarks?( bar| toolbar| menu)?|other bookmarks|mobile bookmarks|favou?rites( bar)?|reading list|북마크( ?바)?|기타 북마크|모바일 북마크|즐겨찾기( 모음)?|ブックマーク( ?バー)?|その他のブックマーク|モバイルのブックマーク|お気に入り)$/i;
 function scReadBookmarks(html) {
   var doc = new DOMParser().parseFromString(html, 'text/html'), out = [];
   Array.prototype.forEach.call(doc.querySelectorAll('a[href]'), function (a) {
@@ -2080,7 +2084,8 @@ function scReadBookmarks(html) {
       if (el.tagName === 'DL') { var h = el.previousElementSibling; if (h && h.tagName === 'H3') path.unshift(h.textContent.trim()); }
       el = el.parentNode;
     }
-    out.push({ label: a.textContent, target: a.getAttribute('href'), path: path.slice(1) });   // the first folder is the file's own root ("Bookmarks")
+    if (path.length && SC_BM_ROOTS.test(path[0])) path.shift();   // only a browser's own root folder is dropped; a folder of the user's at the top stays
+    out.push({ label: a.textContent, target: a.getAttribute('href'), path: path });
   });
   return out;
 }

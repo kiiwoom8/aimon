@@ -187,6 +187,21 @@ def run(browser, url):
         vis = ev("scVisible().map(function (i) { return i.label; })")
         check(('PC prog' in vis) != ('Phone app' in vis), 'the page shows only this device\'s kind: %s' % [v for v in vis if v in ('PC prog', 'Phone app')])
 
+        # --- emptying the trash asks first (it is for good), and a folder of the user's at the top of a bookmarks file is kept (연우 #170)
+        ev("scOp('linkAdd', [[{ label: 'Trash me', kind: 'web', target: 'https://trash.example/' }]])"); idle()
+        until("sc.items.some(function (i) { return i.label === 'Trash me'; })")
+        ev("scOp('linkDel', [[sc.items.filter(function (i) { return i.label === 'Trash me'; })[0].id]])"); idle()
+        ev('scTrashOpen()'); until("sc.trash && sc.trash.length > 0")
+        asked = []
+        pg.once('dialog', lambda d: (asked.append(d.message), d.dismiss()))
+        pg.click('#scTrashEmpty'); pg.wait_for_timeout(300)
+        check(len(asked) == 1 and len(ev('sc.trash')) > 0, 'the trash asks before it is emptied and keeps its items when you say no: ' + str(asked))
+        pg.once('dialog', lambda d: d.accept())
+        pg.click('#scTrashEmpty'); until("sc.trash.length === 0")
+        pg.click('#scTrashClose')
+        r = ev("scReadBookmarks('<DL><p><DT><H3>Work</H3><DL><p><DT><A HREF=\"https://w.example/\">W</A></DL><p><DT><H3>Other bookmarks</H3><DL><p><DT><H3>Misc</H3><DL><p><DT><A HREF=\"https://m.example/\">M</A></DL></DL></DL>').map(function (x) { return x.path.join('/'); })")
+        check(r == ['Work', 'Misc'], 'a top folder of the user stays, a browser root folder goes: %r' % r)
+
         # --- dark and narrow: no page error is the check, a picture is not judged here
         ctx.close()
     finally:

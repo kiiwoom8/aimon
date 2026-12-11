@@ -90,7 +90,7 @@ function linksMeta_(aid) {
   });
   return { seq: d ? Number(d.seq) || 0 : 0, exists: !!d, folders: folders, reqs: Array.isArray(v.reqs) ? v.reqs.map(String) : [],
     slotmap: v.slotmap && typeof v.slotmap === 'object' && !Array.isArray(v.slotmap) ? v.slotmap : {},
-    sizes: v.sizes && typeof v.sizes === 'object' && !Array.isArray(v.sizes) ? v.sizes : {} };
+    sizes: v.sizes && typeof v.sizes === 'object' && !Array.isArray(v.sizes) ? v.sizes : {}, purgeSeq: Number(v.purgeSeq) || 0 };
 }
 
 function linkClean_(it) {
@@ -235,6 +235,7 @@ function linksSave_(st, by, req, quiet) {
     });
     b.items = keep;
   });
+  if (st.gone.length) st.meta.purgeSeq = st.n;   // an item left for good (a purge or the 30-day prune): a device that last read before it cannot hear of it in a delta, so it reads the whole list (links: full)
   var useDoc = linksUseDoc_(st.aid), uses = useDoc.uses;
   if (st.migUses) { Object.keys(st.migUses).forEach(function (id) { uses[id] = st.migUses[id]; }); }
   st.gone.forEach(function (id) { delete uses[id]; });
@@ -247,7 +248,7 @@ function linksSave_(st, by, req, quiet) {
   linksDerive_(st);
   slotsNow = linksSlotsValue_(st, uses);
   var useText = JSON.stringify({ seq: st.n, value: uses, at: now, by: by });
-  var metaText = JSON.stringify({ seq: st.n, value: { folders: st.meta.folders, reqs: st.meta.reqs, slotmap: st.meta.slotmap, sizes: sizes, mig: 1 }, at: now, by: by });
+  var metaText = JSON.stringify({ seq: st.n, value: { folders: st.meta.folders, reqs: st.meta.reqs, slotmap: st.meta.slotmap, sizes: sizes, purgeSeq: st.meta.purgeSeq || 0, mig: 1 }, at: now, by: by });
   LINKS_BUCKETS_.forEach(function (x) { total += Number(sizes[x]) || 0; });
   if (total + linksBytes_(useText) + linksBytes_(metaText) > LINKS_.ACCOUNT_BYTES) { delete PENDING_[st.aid]; throw linkErr_('busy', 'bytes'); }   // before anything is written
   for (d in st.dirty) batch[docKey_(st.aid, 'links:' + d)] = text[d];
@@ -283,7 +284,7 @@ function linksView_(aid, since, trash, after, limit) {
   var st = linksTx_(aid);
   if (!st.meta.exists) locked_(function () { st = linksTx_(aid); linksEnsure_(st); linksSave_(st, 'server', '', true); });   // quiet: `slots` stays as it was until a change
   since = Math.floor(Number(since)) || 0;
-  var now = Date.now(), full = since <= 0 || since > st.meta.seq, out = [], total = 0, ud = linksUseDoc_(aid), uses = {}, seen = {}, next = '';
+  var now = Date.now(), full = since <= 0 || since > st.meta.seq || since < (st.meta.purgeSeq || 0), out = [], total = 0, ud = linksUseDoc_(aid), uses = {}, seen = {}, next = '';
   after = /^l[0-9a-f]{0,8}$/.test(String(after || '')) ? String(after || '') : '';
   limit = Math.max(1, Math.min(3000, Math.floor(Number(limit)) || 1500));
   LINKS_BUCKETS_.forEach(function (d) {
@@ -331,7 +332,12 @@ function linkDo_(aid, src, by, req, op, a) {
   return locked_(function () {
     var st = linksTx_(aid), now = Date.now(), i, extra = null;
     linksEnsure_(st);
-    if (st.meta.reqs.indexOf(req) >= 0) { var again = linksDelta_(st); again.items = []; again.repeat = true; return again; }
+    var seen = linksReqSeen_(st.meta.reqs, req);
+    if (seen !== null) {   // a lost answer asked again: nothing is done twice, and a folder it made is named again
+      var again = linksDelta_(st, seen ? { folder: seen } : null);
+      again.items = []; again.repeat = true;
+      return again;
+    }
     if (op === 'add') extra = linkAdd_(st, src, by, a.items, now);
     else if (op === 'set') (linkIds_(a.id).length ? linkIds_(a.id) : (function () { throw linkErr_('not_found', 'none'); })()).forEach(function (id) { linkSet_(st, src, id, a.patch); });   // one id or a list (the same patch for each: pin, fold, restore)
     else if (op === 'del') extra = linkDel_(st, a.ids, !!a.purge, now);
@@ -340,7 +346,7 @@ function linkDo_(aid, src, by, req, op, a) {
     else if (op === 'icon') linkIconSet_(st, a.id, a.png);
     else throw linkErr_('invalid_argument', 'patch');
     if (!st.n) st.rev();   // a request that changed nothing still records its id
-    linksSave_(st, by, req, false);
+    linksSave_(st, by, req + (extra && extra.folder ? '|' + extra.folder : ''), false);   // a folder made by this request is kept with its id
     return linksDelta_(st, extra);
   });
 }
@@ -382,6 +388,17 @@ function linkSet_(st, src, id, p) {
 function linkIds_(raw) {
   var ids = Array.isArray(raw) ? raw : [raw];
   return ids.slice(0, 2000).map(String).filter(function (id) { return /^l[0-9a-f]{8}$/.test(id); });
+}
+
+/* null: this request id was not seen; else the folder id it made ('' when none) */
+function linksReqSeen_(reqs, req) {
+  var i, e;
+  for (i = 0; i < reqs.length; i++) {
+    e = String(reqs[i]);
+    if (e === req) return '';
+    if (e.indexOf(req + '|') === 0) return e.slice(req.length + 1);
+  }
+  return null;
 }
 
 function linkDel_(st, raw, purge, now) {
@@ -504,7 +521,7 @@ function linkIcons_(aid, ids) {
    per key is applied to the links: a key that was filled and is now empty goes to the trash, a changed line edits its link, a new
    one adds a web link in that slot. Returns the `slots` value to store: the derived view of the links. Inside the lock. */
 /* an old build's write of `slots`: the diff on the shortcut list. `blind`: it had no base number (it never saw the document it replaces), so what it does
-   not name stays (only an empty value deletes a slot). Returns {value, seq}: seq > 0 when the links changed and `slots` is already written in the same
+   not name stays and nothing is deleted (an explicit empty value needs the base number too, 연우 board #147). Returns {value, seq}: seq > 0 when the links changed and `slots` is already written in the same
    batch as them at that number (the caller must not write it again), else 0 and the caller writes `value`. Inside the lock. */
 function linksFromSlotsPut_(aid, by, cur, val, blind) {
   var st = linksTx_(aid), now = Date.now(), vs = val && val.slots && typeof val.slots === 'object' ? val.slots : {}, vm = val && val.meta && typeof val.meta === 'object' ? val.meta : {};
@@ -515,7 +532,7 @@ function linksFromSlotsPut_(aid, by, cur, val, blind) {
   var keys = {}, uses = linksUseDoc_(aid).uses, usesChanged = false;
   Object.keys(os).concat(Object.keys(vs)).forEach(function (k) { if (/^[1-9][0-9]?$/.test(k) && Number(k) <= 60) keys[k] = 1; });
   Object.keys(keys).forEach(function (k) {
-    if (blind && vs[k] === undefined) return;
+    if (blind && (vs[k] === undefined || (typeof vs[k] === 'string' && !vs[k].trim()))) return;   // a write that never saw the document deletes nothing, named empty or not
     var before = typeof os[k] === 'string' ? os[k] : '', after = typeof vs[k] === 'string' ? vs[k] : '';
     var id = st.meta.slotmap[k], it = id ? st.find(id) : null, p;
     if (before !== after) {
