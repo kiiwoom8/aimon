@@ -854,7 +854,7 @@ ticked. Code: `server/Notes.js`.
 the features below only when the view has `feat >= 2`, because the server goes live days after the apps.
 - `pin` (0|1) and `c` (0..11) are on every item of the view, stored only when not 0. `noteAdd(req, text, due, id?, k?, pin?, c?)` and
   `noteSet(..., {pin?, c?})` take them (a `c` outside 0..11 is `invalid_argument`). The open notes of a list sort pinned first, then by
-  `ord`; a pin change renumbers the list, so an old client that knows only `ord` shows the same order. A drag (`after`) never changes `pin`: the
+  `ord`; a pin change renumbers the list, so an old client that knows only `ord` shows the same order: **pin** puts the note last among the pinned, **unpin** puts it FIRST among the unpinned (like Keep; a pin pressed by mistake and taken back keeps the place near the top). A drag (`after`) never changes `pin`: the
   list is renumbered by the same sort, so a note dragged out of its group falls back into it.
 - Colours are Keep's twelve, the client draws them: 0 none; 1 coral `#faafa8`/`#77172e`; 2 peach `#f39f76`/`#692b17`; 3 sand `#fff8b8`/`#7c4a03`; 4 mint `#e2f6d3`/`#264d3b`;
   5 sage `#b4ddd3`/`#0c625d`; 6 fog `#d4e4ed`/`#256377`; 7 storm `#aeccdc`/`#284255`; 8 dusk `#d3bfdb`/`#472e5b`; 9 blossom `#f6e2dd`/`#6c394f`; 10 clay `#e9e3d4`/`#4b443a`;
@@ -867,7 +867,7 @@ the features below only when the view has `feat >= 2`, because the server goes l
   call takes only the session) answers `{now, seq, max: 300, items}`; a client asks again when `notes` `seq` moves and `arc` is not 0.
 - `noteImport(req, list)` copies notes made elsewhere (the web page's "Keep에서 가져오기"): a list of at most 100 of `{id, text, k, pin, c, arc, at}`. The `id` is
   `n` + 8 hex made by the client from a hash of the note, so a second import adds nothing (an id known to either document is skipped, as is one with no text or a bad id; control
-  characters are taken out and a text over 10,000 characters cut). An item with `arc: 1`, or one that finds its list full (50), or the room of the open notes (200,000 bytes) used up,
+  characters are taken out and a text over 10,000 characters cut). An item with `arc: 1`, or one that finds its list full (50), or the room of the open notes (200,000 bytes, less 2,000: the request id is counted after the size, so a lot never lands on the limit and loses itself; the archive likewise 240,000 - 2,000) used up,
   goes to the archive; `at` is its time (a future one is now). The answer is the view plus `{added, archived, skipped, left}`: placed in a list, placed in the archive, known or not a note,
   and not placed because the archive is full (`left`; the client says so). Notes come in the order given, last in their lists. The request body of the VM is 1100 KB, so a client sends a lot
   smaller than 100 when the notes are long. An import that places nothing changes nothing. Rate limit `note`.
@@ -877,7 +877,7 @@ the features below only when the view has `feat >= 2`, because the server goes l
   (`[ ] x`, `[x] x`) is a checkbox in the row: a tap sends `noteSet {text}` with that one line changed; the row says "2/5"; the composers and the editor have a checklist button and Enter on a
   checklist line starts the next one (on an empty one it ends the list). A label is `#word` in the text (letters, digits, `_`, `-`, up to 30, not digits only), drawn in the accent; the chips
   above the list filter by one. The head's menu opens 보관함 (`noteArc`; restore, or delete with 되돌리기) and Keep에서 가져오기: the Takeout's .zip (read in the browser with
-  `DecompressionStream`, zip64 too, no library) or its .json files; the dialog says "n notes · n archived · n skipped" (a trashed, empty or non-note file is skipped), then `noteImport` in lots of
+  `DecompressionStream`, zip64 too, no library) or its .json files; the dialog says "n notes · n archived · n skipped" (a trashed, empty or unreadable Keep note is skipped; a .json that is no Keep note, such as the Google Photos files of a full Takeout, is not counted at all: Keep's own fields are `isTrashed` / `isArchived`, and when the zip has a `Keep/` folder only it is read), then `noteImport` in lots of
   at most 100 and 800 KB. Keep's JSON becomes a 메모장 note: title and `textContent`, or `listContent` as `[ ] ` / `[x] ` lines; the labels a last line of `#labels` (spaces to `_`); `color`
   DEFAULT, RED, ORANGE, YELLOW, GREEN, TEAL, BLUE, CERULEAN, PURPLE, PINK, BROWN, GRAY -> 0..11; `isPinned`, `isArchived`; `isTrashed` is left out; the id is a hash of the creation time and title.
   The pinned notes come first and the latest edited next, so the 50 of a list are the newest and the older ones go to the archive.

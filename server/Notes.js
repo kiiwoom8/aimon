@@ -28,7 +28,7 @@ var NOTES_ = {
   // a note of either list: 10000 characters (a to-do was 200 until 2026-12-08, Kim: "remove 200 char limit"); far past any note,
   // so the real bound is BYTES, the whole document, which answers with its own message (notes.bytes)
   MAX: 50, TEXT: 10000, MEMO_TEXT: 10000, BYTES: 200000, REQ_KEEP: 20,
-  ARC: 300, ARC_BYTES: 240000, IMPORT: 100, COLORS: 12, FEAT: 2,
+  ARC: 300, ARC_BYTES: 240000, IMPORT: 100, IMPORT_SLACK: 2000, COLORS: 12, FEAT: 2,
   DONE_KEEP_MS: 3 * 86400000,         // a done note is dropped this long after it was ticked
   DUE_PAST_MS: 400 * 86400000, DUE_FUTURE_MS: 5 * 365 * 86400000
 };
@@ -242,7 +242,7 @@ function noteDo_(aid, by, req, op, a) {
         if (a.c !== undefined) { item.c = noteColor_(a.c); any = true; }
         if (a.pin !== undefined) {   // pinned ones are first; the list is renumbered so a client that only knows `ord` shows the same
           var want1 = noteFlag_(a.pin);
-          if (want1 !== item.pin) { item.pin = want1; if (!item.done) { item.ord = 9e15; noteRenumber_(doc.items, item.k); } }   // last among its new group
+          if (want1 !== item.pin) { item.pin = want1; if (!item.done) { item.ord = want1 ? 9e15 : 0.5; noteRenumber_(doc.items, item.k); } }   // pin: last among the pinned; unpin: FIRST among the unpinned (like Keep: a pin pressed by mistake and taken back loses no place)
           any = true;
         }
         if (a.after !== undefined) {   // the user's order: right after the note `after` names ('' = first); one gone elsewhere: no move
@@ -306,12 +306,12 @@ function noteImportList_(doc, arc, list, now) {
     var size = notesBytes_(openItem) + 1;
     if (!toArc) {
       lists[k] = lists[k] === undefined ? doc.items.filter(function (y) { return y.k === k; }).length : lists[k];
-      if (lists[k] >= NOTES_.MAX || openBytes + size > NOTES_.BYTES) toArc = true;
+      if (lists[k] >= NOTES_.MAX || openBytes + size > NOTES_.BYTES - NOTES_.IMPORT_SLACK) toArc = true;
     }
     if (toArc) {
       var arcItem = { id: id, text: text, k: k, c: c, at: at, arc: at };
       var asize = notesBytes_(arcItem) + 1;
-      if (arc.items.length >= NOTES_.ARC || arcBytes + asize > NOTES_.ARC_BYTES) { counts.left++; return; }
+      if (arc.items.length >= NOTES_.ARC || arcBytes + asize > NOTES_.ARC_BYTES - NOTES_.IMPORT_SLACK) { counts.left++; return; }
       arc.items.push(arcItem); arcBytes += asize; counts.archived++;
     } else {
       openItem.ord = 9e15;   // after the open ones; renumbered below

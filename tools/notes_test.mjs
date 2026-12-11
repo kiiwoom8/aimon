@@ -278,7 +278,7 @@ for (const i of dev(kim.pc, 'notes').items) dev(kim.pc, 'noteDel', req(), i.id);
   r = dev(lea.pc, 'noteSet', req(), id('a'), { after: '' });
   eq(ids(r), ['d', 'c', 'a', 'b'], 'an unpinned note dragged to the top stays under the pinned');
   r = dev(lea.pc, 'noteSet', req(), id('d'), { pin: 0 });
-  eq(ids(r), ['c', 'a', 'b', 'd'], 'an unpinned note goes last among the unpinned; c stays first');
+  eq(ids(r), ['c', 'd', 'a', 'b'], 'an unpinned note goes FIRST among the unpinned (a pin taken back keeps the place near the top); c stays first');
   // add with pin and c
   r = dev(lea.phone, 'noteAdd', req(), 'new pinned', 0, undefined, 0, 1, 4);
   ok(r.items.find(i => i.text === 'new pinned').pin === 1 && r.items.find(i => i.text === 'new pinned').c === 4, 'noteAdd takes pin and c');
@@ -385,7 +385,16 @@ for (const i of dev(kim.pc, 'notes').items) dev(kim.pc, 'noteDel', req(), i.id);
   const longs = Array.from({ length: 30 }, (_, i) => ({ id: hex(20000 + i), text: String.fromCharCode(0xac00).repeat(3000) + i, k: 1, arc: 1 }));
   r = dev(wide.pc, 'noteImport', req(), longs);
   ok(r.archived > 0 && r.archived < 30 && r.archived + r.left === 30, 'the archive stops at 240,000 bytes: ' + r.archived + ' archived, ' + r.left + ' left');
-  ok(Buffer.byteLength(JSON.stringify({ items: dev(wide.pc, 'noteArc').items })) <= 240000, 'and holds no more than that');
+  ok(Buffer.byteLength(JSON.stringify({ items: dev(wide.pc, 'noteArc').items })) <= 238000, 'and stops 2,000 bytes short of it (the request id is counted after)');
+  // the open notes stop 2,000 bytes short of NOTES_.BYTES too; a repeated request answers without counts
+  const fat = account('fat', 'fat@example.com');
+  const fats = Array.from({ length: 30 }, (_, i) => ({ id: hex(21000 + i), text: String.fromCharCode(0xac00).repeat(9000) + i, k: 1 }));
+  const fatReq = req();
+  r = dev(fat.pc, 'noteImport', fatReq, fats);
+  ok(r.added > 0 && r.added < 30 && r.added + r.archived + r.left === 30, 'a fat import: some open, the rest in the archive: ' + r.added + '/' + r.archived + '/' + r.left);
+  ok(Buffer.byteLength(data.get(env.docKey_(fat.aid, 'notes'))) < 199000, 'the open document stops 2,000 bytes short of the limit: ' + Buffer.byteLength(data.get(env.docKey_(fat.aid, 'notes'))));
+  r = dev(fat.pc, 'noteImport', fatReq, fats);
+  ok(r.repeat === true && r.added === undefined, 'a repeated import request answers without the counts (the page counts them as done)');
   // an archive that is full refuses one more archived note with its own message
   const nine = account('nine', 'nine@example.com');
   for (let s = 0; s < 3; s++) dev(nine.pc, 'noteImport', req(), lot(30000 + s * 100, 100, { arc: 1 }));

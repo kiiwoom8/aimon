@@ -1202,8 +1202,11 @@ function ntPin(item) {
   nt.items = nt.items.filter(function (x) { return x !== item; });
   item.pin = on;
   var at = -1;
-  nt.items.forEach(function (x, n) { if (!x.done && ntKind(x) === k && (on ? x.pin : true)) at = n + 1; });
-  if (at < 0) nt.items.forEach(function (x, n) { if (at < 0 && !x.done && ntKind(x) === k) at = n; });
+  /* the server's rule: pin goes last among the pinned (right after the last pinned one), unpin goes FIRST among the unpinned (before the first unpinned one;
+     the page lists the pinned first, then the rest in this order) */
+  if (on) nt.items.forEach(function (x, n) { if (!x.done && ntKind(x) === k && x.pin) at = n + 1; });
+  else nt.items.forEach(function (x, n) { if (at < 0 && !x.done && ntKind(x) === k && !x.pin) at = n; });
+  if (at < 0 && on) nt.items.forEach(function (x, n) { if (at < 0 && !x.done && ntKind(x) === k) at = n; });
   nt.items.splice(at < 0 ? nt.items.length : at, 0, item);
   ntDraw();
   ntFocus('[data-nt-pin="' + id + '"]');
@@ -1357,8 +1360,9 @@ function ntHash8(s) {
   return ('0000000' + h.toString(16)).slice(-8);
 }
 /* a Keep note (the Takeout's JSON) as a note of ours; null for a trashed one, an empty one, or a file that is no note */
-function ntKeepNote(o) {
-  if (!o || typeof o !== 'object' || Array.isArray(o) || !('title' in o || 'textContent' in o || 'listContent' in o) || o.isTrashed) return null;
+function ntKeepNote(o) {   // false: not a Keep note at all (a Google Photos .json of a full Takeout: Keep's own fields are isTrashed / isArchived); null: a Keep note that is left out
+  if (!o || typeof o !== 'object' || Array.isArray(o) || !('isTrashed' in o || 'isArchived' in o) || !('title' in o || 'textContent' in o || 'listContent' in o)) return false;
+  if (o.isTrashed) return null;
   var title = String(o.title == null ? '' : o.title).trim(), body = '';
   if (Array.isArray(o.listContent)) body = o.listContent.map(function (x) {
     var s = x && x.text != null ? String(x.text).trim() : '';
@@ -1421,10 +1425,10 @@ async function ntZipJson(file) {
     ents.push({ name: name, method: method, csz: csz, usz: usz, off: off });
     p += 46 + nl + xl + cl;
   }
-  var out = [];
+  var out = [], keepDir = ents.some(function (x) { return /(^|\/)Keep\/[^/]+\.json$/i.test(x.name); });   // a full Takeout holds Photos' .json files too: when there is a Keep folder only it is read
   for (n = 0; n < ents.length; n++) {
     var en = ents[n];
-    if (!/\.json$/i.test(en.name) || /\/$/.test(en.name)) continue;
+    if (!/\.json$/i.test(en.name) || /\/$/.test(en.name) || (keepDir && !/(^|\/)Keep\//i.test(en.name))) continue;
     var text = null;
     try {
       if (en.usz > 8e6) throw new Error('big');
@@ -1451,6 +1455,7 @@ async function ntImpParse(files) {
     var o = null, note = null;
     try { o = JSON.parse(tx); } catch (e) {}
     note = ntKeepNote(o);
+    if (note === false && o) return;   // not Keep's: not counted (4,000 photos would read "skipped 4,000")
     if (!note || seen[note.id]) { res.s++; return; }
     seen[note.id] = 1;
     res.list.push(note);

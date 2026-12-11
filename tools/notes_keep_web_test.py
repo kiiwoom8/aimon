@@ -188,6 +188,10 @@ def pin_and_colour(pg):
     c = last_call(pg)
     check(c['fn'] == 'noteSet' and c['args'][2] == {'pin': 1}, 'pin: noteSet {pin: 1} (%r)' % c)
     pg.wait_for_function("document.querySelectorAll('.nt-pinb[aria-pressed=true]').length === 2")
+    # unpin: the note goes FIRST among the unpinned (the server's rule), so a pin pressed by mistake loses no place
+    reset(pg)
+    order = pg.evaluate("(function () { document.querySelector('.nt-pinb[aria-pressed=true]').click(); return Array.prototype.map.call(document.querySelectorAll('.nt-row .nt-text'), function (e) { return e.textContent.trim(); }); })()")   # the first pinned row; read before the fake server answers
+    check(order == ['pinned', 'plain two', 'plain one'], 'pin: an unpinned note lands first among the unpinned (right under the pinned) (%r)' % order)
     # colour: the panel's 12 swatches, with names
     pg.evaluate("document.querySelector('[data-nt-edit]').click()")
     names = pg.evaluate("Array.prototype.map.call(document.querySelectorAll('.nt-sw'), function (b) { return b.getAttribute('aria-label'); })")
@@ -348,9 +352,12 @@ def takeout(tmp):
                             isArchived=False, isTrashed=False, labels=[dict(name='home life')], createdTimestampUsec=1700000000000000, userEditedTimestampUsec=1700000100000000),
         'Keep/b.json': dict(title='', textContent='plain text', color='DEFAULT', isTrashed=False, isArchived=True, createdTimestampUsec=1690000000000000, userEditedTimestampUsec=1690000000000000),
         'Keep/c.json': dict(title='trashed', textContent='x', isTrashed=True, createdTimestampUsec=1680000000000000),
-        'Keep/d.json': dict(title='', textContent='', createdTimestampUsec=1670000000000000),
+        'Keep/d.json': dict(title='', textContent='', isTrashed=False, isArchived=False, createdTimestampUsec=1670000000000000),
         'Keep/e.json': dict(title='Pink one', textContent='한글 메모', color='PINK', isTrashed=False, createdTimestampUsec=1660000000000000, userEditedTimestampUsec=1660000000000000),
         'Keep/notanote.json': dict(foo=1),
+        # a full Takeout also holds Google Photos' .json files (they have a title but none of Keep's own fields): never notes, never counted
+        'Google Photos/IMG_1.json': dict(title='IMG_1.jpg', description='', imageViews='3', creationTime=dict(timestamp='1', formatted='x'), photoTakenTime=dict(timestamp='1')),
+        'Google Photos/IMG_2.json': dict(title='IMG_2.jpg', textContent='', url='https://photos.google.com/x'),
     }
     z = Path(tmp) / 'takeout.zip'
     with zipfile.ZipFile(z, 'w', zipfile.ZIP_DEFLATED) as f:
@@ -370,7 +377,7 @@ def takeout(tmp):
         loose.append(str(p))
     # a zip64 archive made by hand: one stored entry, sizes and offset in the zip64 extra field, the zip64 end records
     name = b'Takeout/Keep/z.json'
-    body = json.dumps(dict(title='Zip64', textContent='big zip', createdTimestampUsec=1650000000000000)).encode()
+    body = json.dumps(dict(title='Zip64', textContent='big zip', isTrashed=False, isArchived=False, createdTimestampUsec=1650000000000000)).encode()
     local = struct.pack('<IHHHHHIIIHH', 0x04034b50, 45, 0, 0, 0, 0, 0, 0xffffffff, 0xffffffff, len(name), 20) + name + struct.pack('<HHQQ', 1, 16, len(body), len(body))
     cd_off = len(local) + len(body)
     cd = struct.pack('<IHHHHHHIIIHHHHHII', 0x02014b50, 45, 45, 0, 0, 0, 0, 0, 0xffffffff, 0xffffffff, len(name), 28, 0, 0, 0, 0, 0xffffffff) + name + \
@@ -387,13 +394,13 @@ def importing(pg, tmp):
     z, stored, loose, z4 = takeout(tmp)
     load(pg, [], feat=2)
     # the note converter on its own
-    n = pg.evaluate("ntKeepNote(%s)" % json.dumps(dict(title='T', listContent=[dict(text='a', isChecked=True), dict(text='', isChecked=False), dict(text='b')], color='TEAL', isPinned=True,
+    n = pg.evaluate("ntKeepNote(%s)" % json.dumps(dict(title='T', listContent=[dict(text='a', isChecked=True), dict(text='', isChecked=False), dict(text='b')], color='TEAL', isPinned=True, isTrashed=False, isArchived=False,
                                                            labels=[dict(name='a b'), dict(name='a_b')], createdTimestampUsec=5000000, userEditedTimestampUsec=6000000)))
     check(n['text'] == 'T\n[x] a\n[ ] b\n#a_b' and n['c'] == 5 and n['pin'] == 1 and n['arc'] == 0 and n['at'] == 6000 and n['k'] == 1 and len(n['id']) == 9 and n['id'][0] == 'n', 'import: a Keep list note (%r)' % n)
-    check(pg.evaluate("ntKeepNote({ title: 't', isTrashed: true })") is None and pg.evaluate("ntKeepNote({ foo: 1 })") is None and pg.evaluate("ntKeepNote({ title: ' ', textContent: '' })") is None,
-          'import: trashed, no-note and empty are left out')
+    check(pg.evaluate("ntKeepNote({ title: 't', isTrashed: true })") is None and pg.evaluate("ntKeepNote({ foo: 1 })") is False and pg.evaluate("ntKeepNote({ title: 'IMG_1.jpg', description: '' })") is False and pg.evaluate("ntKeepNote({ title: ' ', textContent: '', isTrashed: false })") is None,
+          'import: trashed and empty are left out; a Photos-style .json or a non-note is no Keep note at all (false, not counted)')
     check(pg.evaluate("ntKeepNote({ title: 't', isArchived: true, isPinned: true }).pin") == 0, 'import: an archived note is not pinned')
-    for what, files, notes_, arc, skipped in (('zip', [z], 2, 1, 3), ('stored zip', [stored], 2, 1, 3), ('json files', loose, 2, 1, 3), ('zip64', [z4], 1, 0, 0)):
+    for what, files, notes_, arc, skipped in (('zip', [z], 2, 1, 2), ('stored zip', [stored], 2, 1, 2), ('json files', loose, 2, 1, 2), ('zip64', [z4], 1, 0, 0)):
         pg.evaluate("document.getElementById('ntImpDlg').close && 0; ntImpOpen()")
         pg.set_input_files('#ntImpFile', [str(x) for x in files])
         pg.wait_for_function("document.getElementById('ntImpSum').textContent !== '' && document.getElementById('ntImpSum').textContent.indexOf('읽는') < 0 && document.getElementById('ntImpSum').textContent.indexOf('Reading') < 0")
@@ -425,7 +432,7 @@ def importing(pg, tmp):
     check('이미 있어서 건너뛴 것 3개' in pg.evaluate("document.getElementById('ntImpSum').textContent"), 'import: it says what was already there (%r)' % pg.evaluate("document.getElementById('ntImpSum').textContent"))
     pg.evaluate("document.getElementById('ntImpDlg').close()")
     # lots of at most 100
-    big = [dict(title='n%d' % i, textContent='body %d' % i, createdTimestampUsec=1600000000000000 + i * 1000000) for i in range(230)]
+    big = [dict(title='n%d' % i, textContent='body %d' % i, isTrashed=False, isArchived=False, createdTimestampUsec=1600000000000000 + i * 1000000) for i in range(230)]
     for i, o in enumerate(big):
         (Path(tmp) / ('big%03d.json' % i)).write_text(json.dumps(o), encoding='utf-8')
     load(pg, [], feat=2)
