@@ -29,6 +29,7 @@
 #define SEE_MASK_NOASYNC 0x00000100
 #endif
 #define ZLINK_OK_KEY L"Software\\vim mouse\\Secretary\\ProgramOK"
+#define ZLINK_NAME_CONV 1024     // wide(): room for the longest name the server keeps before it is cut to the row's size
 #define ZL_CAND_MAX 20000        // candidates read from a very long list; the best ZLINK_MAX of them are kept
 #define ZL_ICON_B64 12000        // server: ICON_B64 12288
 
@@ -47,6 +48,7 @@ typedef struct {
 
 typedef struct {
     int op, pin;
+    LONG gen;                // g_gen when it was asked: an account switch since makes its list stale
     char id[12];
     WCHAR label[ZLINK_LABEL_MAX];
     WCHAR *target;           // malloc'd: the path or the address
@@ -55,6 +57,7 @@ typedef struct {
 typedef struct {
     BOOL ok, have_list;
     int n, msg;
+    LONG gen;                // the job's: zlinks_on_done drops a list of another account
     long long seq;
     ZLink *list;
     WCHAR label[ZLINK_LABEL_MAX];
@@ -66,6 +69,8 @@ static int g_n;
 static CRITICAL_SECTION g_net;
 static volatile LONG g_started;
 static long long g_seq = -1; // under g_net: the change number of the list as last read
+static LONG g_seq_gen;       // under g_net: the generation g_seq belongs to
+static volatile LONG g_gen;  // bumped when the account switches (zlinks_reset)
 static volatile LONG g_pull_busy;
 
 // ---------------------------------------------------------------------------
@@ -320,11 +325,18 @@ static char *call(Buf *body, char *why, int cch)
     return resp;
 }
 
+// UTF-8 -> out (cch units, ends in 0). A longer text is cut (never between the halves of a surrogate pair), not dropped:
+// converting straight into the short buffer fails for a name over cch - 1 units and left an empty, dead row.
 static void wide(const char *s, WCHAR *out, int cch)
 {
-    int n = MultiByteToWideChar(CP_UTF8, 0, s, -1, out, cch);
+    WCHAR tmp[ZLINK_NAME_CONV];
+    int n = MultiByteToWideChar(CP_UTF8, 0, s, -1, tmp, ZLINK_NAME_CONV);
     if (n <= 0) { out[0] = 0; return; }
-    out[cch - 1] = 0;
+    if (n > cch) n = cch;                      // units kept, the 0 included
+    if (n >= 2 && tmp[n - 2] >= 0xD800 && tmp[n - 2] <= 0xDBFF) --n;   // a high surrogate would end the text alone
+    if (n < 1) n = 1;
+    memcpy(out, tmp, (size_t)(n - 1) * sizeof(WCHAR));
+    out[n - 1] = 0;
 }
 
 static int cand_order(const void *pa, const void *pb)
@@ -464,11 +476,18 @@ static void post_result(Result *r)
     }
 }
 
-static void pull(const char *key, const char *device, Result *r, BOOL force)
+// another account's change number says nothing about this one's: a new generation reads the whole list
+static void seq_for(LONG gen)
+{
+    if (g_seq_gen != gen) { g_seq = -1; g_seq_gen = gen; }
+}
+
+static void pull(const char *key, const char *device, Result *r, BOOL force, LONG gen)
 {
     Cand *c = NULL;
-    int n = 0, i;
+    int n = 0, total, i;
     long long seq = 0;
+    seq_for(gen);
     if (!force && g_seq >= 0) {   // one item and the change number: unchanged -> nothing to read
         Buf body = {0};
         char *resp, why[160] = "";
@@ -492,9 +511,10 @@ static void pull(const char *key, const char *device, Result *r, BOOL force)
         }
     }
     if (!read_all(key, device, &c, &n, &seq, r->why, sizeof(r->why))) return;
+    total = n;                    // every candidate is freed, the rows are only the first ZLINK_MAX
     if (n > ZLINK_MAX) n = ZLINK_MAX;
     r->list = (ZLink *)calloc((size_t)(n ? n : 1), sizeof(ZLink));
-    if (!r->list) { snprintf(r->why, sizeof(r->why), "out of memory"); cands_free(c, n); return; }
+    if (!r->list) { snprintf(r->why, sizeof(r->why), "out of memory"); cands_free(c, total); return; }
     for (i = 0; i < n; ++i) {
         ZLink *z = &r->list[i];
         int len = MultiByteToWideChar(CP_UTF8, 0, c[i].target, -1, NULL, 0);
@@ -512,7 +532,7 @@ static void pull(const char *key, const char *device, Result *r, BOOL force)
     r->ok = r->have_list = TRUE;
     r->seq = seq;
     g_seq = seq;
-    cands_free(c, n);
+    cands_free(c, total);
 }
 
 // A change: the call, FALSE when the server said no.
@@ -631,7 +651,8 @@ static DWORD WINAPI worker(LPVOID param)
     default:
         break;
     }
-    if (j->op != OP_USED) pull(key, id.device, r, changed);
+    r->gen = j->gen;
+    if (j->op != OP_USED) pull(key, id.device, r, changed, j->gen);
     if (why[0] && !r->why[0]) snprintf(r->why, sizeof(r->why), "%s", why);
     LeaveCriticalSection(&g_net);
 done:
@@ -654,6 +675,7 @@ static BOOL spawn(int op, const char *id, const WCHAR *label, const WCHAR *targe
     if (!j) return FALSE;
     j->op = op;
     j->pin = pin;
+    j->gen = g_gen;
     if (id) snprintf(j->id, sizeof(j->id), "%s", id);
     if (label) wcsncpy(j->label, label, ZLINK_LABEL_MAX - 1);
     if (target) j->target = _wcsdup(target);
@@ -687,11 +709,14 @@ void zlinks_on_done(LPARAM lp)
 {
     Result *r = (Result *)lp;
     if (!r) return;
-    if (r->have_list && r->list) {
+    if (r->have_list && r->list && r->gen != g_gen) {
+        // asked before an account switch: its rows are the other account's (freed below)
+    } else if (r->have_list && r->list) {
         free_list(g_list, g_n);
         g_list = r->list;
         g_n = r->n;
         r->list = NULL;
+        r->n = 0;                     // the final free_list below must not walk a list it no longer owns
         secretary_config_changed();   // an open bubble lists the new rows
     } else if (!r->ok && r->why[0]) {
         app_log(L"zlinks: %hs", r->why);
@@ -710,6 +735,18 @@ void zlinks_on_done(LPARAM lp)
     }
     free_list(r->list, r->n);
     free(r);
+}
+
+// The account switched (aimon_identity_changed): the list on show is the other account's, and so is the change number.
+// The next pull reads the whole list again; an answer to a call made before this is dropped (Result.gen).
+void zlinks_reset(void)
+{
+    if (!g_started) return;
+    InterlockedIncrement(&g_gen);
+    free_list(g_list, g_n);
+    g_list = NULL;
+    g_n = 0;
+    secretary_config_changed();
 }
 
 int zlinks_count(void) { return g_n; }

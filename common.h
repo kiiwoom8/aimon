@@ -729,6 +729,7 @@ typedef struct {
     int uses;
 } ZLink;
 void zlinks_start(void);                         // after aimon_net_start
+void zlinks_reset(void);                         // the account switched: the list and its change number are the other account's
 void zlinks_sync(void);                          // soon: reads the list again when the account's change number moved
 void zlinks_on_done(LPARAM lp);                  // WM_APP_ZSYNC_DONE, wParam ZLINKS_DONE_WPARAM
 int  zlinks_count(void);                         // UI thread

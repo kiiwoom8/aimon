@@ -936,7 +936,7 @@ void aimon_on_done(LPARAM lp)
 void aimon_identity_changed(BOOL new_account)
 {
     web_client_stale(TRUE);   // the 아이몬 메뉴 window shows the last sign-in's page: it goes
-    if (new_account) zsync_reset_base();   // the slots of the new account are unknown here
+    if (new_account) { zsync_reset_base(); zlinks_reset(); }   // the slots and the list of the new account are unknown here
     tailmon_presence_identity_changed();
     zsync_config_changed();
     zsync_start();

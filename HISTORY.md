@@ -5700,6 +5700,13 @@ are 지우's (`server/Alarms.js`); this half is `ClockActivity` / `ClockSheet`, 
 - Words: "3시 15분 전" is a quarter to three, "10분 전" alone is refused; 오후 12시 10분 전 is 11:50.
 - Rule: a time rule is tested with a made clock (`tools/alarm_test.c` replaces `GetTickCount`, the system time and the server). Not heard on a real speaker or woken from a real sleep yet.
 
+### 2026-12-11: zlinks.c review fixes (연우's three PC blockers, and a crash the new test found)
+
+- **A name over 79 units** (`wide()`): `MultiByteToWideChar` into the 80-unit label failed for a longer name and left an empty, dead row. It converts into a 1024-unit buffer and cuts at 79, never between the halves of a surrogate pair.
+- **An account switch** (`zlinks_reset`, called from `aimon_identity_changed` with `new_account`): the list on show and the change number (`g_seq`) were the other account's, so a pull "unchanged since A's number" kept A's rows. `g_gen` is bumped; a job carries the generation it was asked in (`Job.gen` -> `Result.gen`), `pull` starts over when `g_seq_gen` is older, and `zlinks_on_done` drops a list of an older generation.
+- **A long list** (`pull`): `n` was cut to `ZLINK_MAX` before `cands_free(c, n)`, so the labels and targets of the rest leaked; it frees `total`.
+- **A crash in `zlinks_on_done`**: after the list moved to `g_list` (`r->list = NULL`), the final `free_list(r->list, r->n)` walked a NULL list with `n > 0`. `r->n = 0` now. Found by `tools/zlinks_test.c` (`mingw32-make zlinks-test`, 11 checks); nothing was run against a server.
+
 ### 2026-12-11: the shortcut list has no limit (`server/Links.js`; server part, clients follow)
 
 Owner's order: an app or a PC program as a shortcut with its icon, each kind visible only on its own device, no 30 items / 8,000 characters, tools for large lists, search, "add this page" on the phone.

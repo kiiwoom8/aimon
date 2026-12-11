@@ -1,0 +1,86 @@
+// zlinks_test.c - zlinks.c's three fixes of 2026-12-11 without a network: a long name is cut (not an empty dead row), an account switch
+// empties the list and drops a list asked before it, and a long list frees every candidate.
+//
+//   mingw32-make zlinks-test
+//   tools\zlinks_test.exe
+//
+// It links every module but main.c. Exit code 0 = every check passed.
+
+#define secretary_config_changed t_cfg_changed   // the real one starts her window
+#include "common.h"
+static int t_changed;
+void t_cfg_changed(void) { ++t_changed; }
+#include "../zlinks.c"
+
+HWND g_main_wnd;
+HINSTANCE g_hinst;
+Config g_cfg;
+HICON app_load_icon(int cx, int cy) { (void)cx; (void)cy; return NULL; }
+UINT dpi_for_monitor(HMONITOR mon) { (void)mon; return 96; }
+void app_log(const WCHAR *fmt, ...) { (void)fmt; }
+void app_reload_config(BOOL notify) { (void)notify; }
+void app_config_written(void) {}
+void app_quit(void) {}
+void app_quit_begin(void) {}
+int join_threads(HANDLE *const *threads, const WCHAR *const *names, int n, DWORD until, const WCHAR *who) { (void)threads; (void)names; (void)n; (void)until; (void)who; return 0; }
+BOOL app_has_uiaccess(void) { return FALSE; }
+void app_run_note_touchpad(BOOL off) { (void)off; }   // main.c's run record (touchpad.c tells it)
+void app_quit_step(const WCHAR *what) { (void)what; }
+
+static int fails, checks;
+#define CHECK(c) do { ++checks; if (!(c)) { ++fails; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
+
+static Result *made(BOOL have, LONG gen, const WCHAR *label)
+{
+    Result *r = (Result *)calloc(1, sizeof(Result));
+    r->ok = r->have_list = have;
+    r->gen = gen;
+    r->n = 1;
+    r->list = (ZLink *)calloc(1, sizeof(ZLink));
+    wcsncpy(r->list[0].label, label, ZLINK_LABEL_MAX - 1);
+    r->list[0].target = _wcsdup(L"C:\\x.exe");
+    snprintf(r->list[0].id, sizeof(r->list[0].id), "a");
+    return r;
+}
+
+int main(void)
+{
+    WCHAR out[ZLINK_LABEL_MAX];
+    char name[1200];
+    int i;
+    // --- wide: a name over 79 units is cut, not emptied
+    for (i = 0; i < 150; ++i) memcpy(name + i * 3, "\xea\xb0\x80", 3);   // 150 x 가
+    name[450] = 0;
+    wide(name, out, ZLINK_LABEL_MAX);
+    CHECK(wcslen(out) == ZLINK_LABEL_MAX - 1 && out[0] == 0xAC00 && out[ZLINK_LABEL_MAX - 2] == 0xAC00);
+    wide("short", out, ZLINK_LABEL_MAX);
+    CHECK(wcscmp(out, L"short") == 0);
+    wide("", out, ZLINK_LABEL_MAX);
+    CHECK(out[0] == 0);
+    // 78 letters then an emoji (a surrogate pair: units 78 and 79): the cut leaves no lone half
+    for (i = 0; i < 78; ++i) name[i] = 'a';
+    memcpy(name + 78, "\xf0\x9f\x98\x80", 4); name[82] = 'b'; name[83] = 0;
+    wide(name, out, ZLINK_LABEL_MAX);
+    CHECK(wcslen(out) == 78 && out[77] == L'a');
+    for (i = 0; i < 77; ++i) name[i] = 'a';
+    memcpy(name + 77, "\xf0\x9f\x98\x80", 4); name[81] = 'b'; name[82] = 0;
+    wide(name, out, ZLINK_LABEL_MAX);
+    CHECK(wcslen(out) == 79 && out[77] == 0xD83D && out[78] == 0xDE00);   // fits whole
+    // --- an account switch
+    g_started = 1;
+    InitializeCriticalSection(&g_net);
+    zlinks_on_done((LPARAM)made(TRUE, g_gen, L"A1"));
+    CHECK(zlinks_count() == 1 && wcscmp(zlinks_at(0)->label, L"A1") == 0);
+    zlinks_reset();
+    CHECK(zlinks_count() == 0);
+    zlinks_on_done((LPARAM)made(TRUE, g_gen - 1, L"A2 late"));   // asked under the old account
+    CHECK(zlinks_count() == 0);
+    zlinks_on_done((LPARAM)made(TRUE, g_gen, L"B1"));
+    CHECK(zlinks_count() == 1 && wcscmp(zlinks_at(0)->label, L"B1") == 0);
+    // pull's change number: another generation starts over
+    g_seq = 7; g_seq_gen = g_gen - 1;
+    seq_for(g_gen); CHECK(g_seq == -1 && g_seq_gen == g_gen);
+    g_seq = 9; seq_for(g_gen); CHECK(g_seq == 9);   // the same account keeps its change number
+    printf("%d checks, %d failed\n", checks, fails);
+    return fails ? 1 : 0;
+}

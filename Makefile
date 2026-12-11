@@ -171,6 +171,11 @@ calrem-test: tools/calrem_test.exe
 tools/calrem_test.exe: tools/calrem_test.c aimon_calrem.c $(BUBBLE_PREVIEW_OBJS) secretary.o common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/calrem_test.c $(filter-out aimon_calrem.o,$(BUBBLE_PREVIEW_OBJS)) secretary.o -mconsole $(filter-out -mwindows,$(LDFLAGS))
 
+zlinks-test: tools/zlinks_test.exe
+
+tools/zlinks_test.exe: tools/zlinks_test.c zlinks.c $(BUBBLE_PREVIEW_OBJS) secretary.o common.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/zlinks_test.c $(filter-out zlinks.o,$(BUBBLE_PREVIEW_OBJS)) secretary.o -mconsole $(filter-out -mwindows,$(LDFLAGS))
+
 slots-test: tools/slots_test.exe
 
 tools/slots_test.exe: tools/slots_test.c config.c common.h
@@ -263,7 +268,7 @@ clean:
 	-@del /Q tools\key_probe.exe 2>nul || true
 	-@del /Q tools\tailmon_pose_export.exe tools\tailmon_export_main.o 2>nul || true
 
-.PHONY: all clean probe check icon bubble-preview popup-test visscan-test shutdown-test slots-test aware-test alarm-test calrem-test flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
+.PHONY: all clean probe check icon bubble-preview popup-test visscan-test shutdown-test slots-test aware-test alarm-test calrem-test zlinks-test flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
 
 # The alarm guard's Task Scheduler backstop (aimon_alarm_sched.c), against the real scheduler under a private task name
 alarm-sched-test: tools/alarm_sched_test.exe
