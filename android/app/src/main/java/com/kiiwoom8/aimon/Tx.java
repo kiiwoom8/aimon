@@ -1270,6 +1270,14 @@ final class Tx {
             "끄기",
             "Turn off",
             "止める"},
+        {"AL_SLIDE",
+            "밀어서 끄기",
+            "Slide to turn off",
+            "スライドして止める"},
+        {"AL_SLIDE_SUMS",
+            "밀어서 문제 풀기",
+            "Slide to solve",
+            "スライドして問題へ"},
     };
 
     private static final Map<String, String[]> MAP = new HashMap<>();

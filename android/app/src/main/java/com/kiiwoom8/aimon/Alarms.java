@@ -118,6 +118,16 @@ final class Alarms {
         return Account.signedIn(c) && Account.modules(c).optInt("alarm", 1) != 0;
     }
 
+    /** the module setting `alarm_slide` (account `modules`, default on): the ringing screen is turned off by a slide, else by a tap */
+    static boolean slideOn(Context c) {
+        Object o = Account.modules(c).opt("alarm_slide");
+        if (o == null || o == JSONObject.NULL) return true;
+        if (o instanceof Boolean) return (Boolean) o;
+        if (o instanceof Number) return ((Number) o).intValue() != 0;
+        String s = String.valueOf(o).trim();
+        return !(s.equals("0") || s.equalsIgnoreCase("false") || s.equalsIgnoreCase("off"));
+    }
+
     static View parse(JSONObject v, long offset) {
         View out = new View();
         out.now = v.optLong("now");

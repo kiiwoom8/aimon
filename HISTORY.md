@@ -5671,6 +5671,9 @@ are 지우's (`server/Alarms.js`); this half is `ClockActivity` / `ClockSheet`, 
   reads the view every two minutes while one goes. No `auto` / `missed` is ever sent for a hard item. Hard 2 stops only after three sums (stop with
   `mission: 1`); a stop that comes any other way opens the screen. A hard fire over 24 hours old is not started: a local 놓친 알람 per (id, at) and 끄기 in the list.
   Rule kept: starting has a limit, continuing none. Open: one ring at a time, so a second alarm waits while a hard one rings.
+- **밀어서 끄기** (the owner's order, 2026-12-11: "Add slide to turn off alarm either"; `AlarmSlide`, setting `alarm_slide` default 1). The ringing screen's 끄기
+  is a slide track (85 % or a fast fling past half; a short drag springs back; only a touch on the knob drags; a button for TalkBack). Hard 2: the slide only
+  opens the sums. The notification's 끄기 is unchanged. Setting off = the tap. The setting itself lives on the server, the PC and the web page's 모듈 list.
 
 ### 2026-12-11: alarms ring on the PC (`aimon_alarm.c`) and what the server decides (`server/Alarms.js`)
 

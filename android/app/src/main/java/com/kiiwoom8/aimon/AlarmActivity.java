@@ -21,13 +21,16 @@ import android.widget.TextView;
    accident: the screen stays until a button is pressed (Home leaves it, the ring and its notification go on). Laid out in code
    like the pet's own screens: a column that fits a 360 dp wide phone (a low landscape screen gets smaller type and scrolls, the
    one scroll of the screen). A hard 2 alarm has no plain 끄기: it opens the three sums (AlarmMission) and stops when they are
-   solved, the stop then carrying `mission: 1`; a turned phone keeps the sums it was on. */
+   solved, the stop then carrying `mission: 1`; a turned phone keeps the sums it was on. With the module setting `alarm_slide`
+   (default on) the 끄기 button is a slide track (AlarmSlide: only a full slide stops, a tap or a short drag does nothing); 다시 알림
+   stays a tap. */
 public final class AlarmActivity extends Activity {
     private static AlarmMission mission;   // the sums of the ring that goes (kept over a turn of the screen), null when not opened
     private static String missionId = "";
 
     private TextView label, kind;
     private Button snooze, stop;
+    private AlarmSlide track;   // 밀어서 끄기 in place of the 끄기 button while the module setting `alarm_slide` is on
     private LinearLayout missionBox;
     private final Runnable changed = this::refresh;
 
@@ -104,6 +107,8 @@ public final class AlarmActivity extends Activity {
         stop = button(Tx.t("AL_STOP"), accent, 0xff06201c, stopH);
         stop.setOnClickListener(v -> stopPressed());
         root.addView(stop, new LinearLayout.LayoutParams(-1, stopH));
+        track = new AlarmSlide(this, Tx.t("AL_SLIDE"), this::slid);
+        root.addView(track, new LinearLayout.LayoutParams(-1, dp(low ? 56 : 64)));
         ScrollView scroll = new ScrollView(this);   // the one scroll: only a low screen or a big font needs it
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
@@ -147,7 +152,11 @@ public final class AlarmActivity extends Activity {
         stop.setText(sums ? Tx.t("AL_STOP_SUMS") : Tx.t("AL_STOP"));
         if (!sums || !ringKey().equals(missionId)) mission = null;
         boolean open = sums && mission != null;
-        stop.setVisibility(open ? View.GONE : View.VISIBLE);
+        final boolean slide = Alarms.slideOn(this);
+        stop.setVisibility(open || slide ? View.GONE : View.VISIBLE);
+        track.setVisibility(open || !slide ? View.GONE : View.VISIBLE);
+        track.setLabel(sums ? Tx.t("AL_SLIDE_SUMS") : Tx.t("AL_SLIDE"));
+        track.buzz = !sums;   // a hard 2 ring goes on after the slide: its own vibration must not be cut
         if (open && missionBox.getChildCount() == 0) missionBox.addView(mission.view(this, this::solved));
         if (!open) missionBox.removeAllViews();
         missionBox.setVisibility(open ? View.VISIBLE : View.GONE);
@@ -156,6 +165,11 @@ public final class AlarmActivity extends Activity {
     private void answer(String act) {
         AlarmRing.answer(this, act, AlarmRing.id(), AlarmRing.at());
         finish();
+    }
+
+    /** the slide went all the way: the same as the 끄기 button (a hard 2 alarm only opens its sums) */
+    private void slid() {
+        stopPressed();
     }
 
     /** 끄기: a hard 2 alarm asks its three sums first, any other stops */
