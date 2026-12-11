@@ -336,7 +336,9 @@ cv = dev(cAccount.pc, 'clockSet', { req: cReq, cities: [] });
 eq([cv.repeat, cv.seq, cv.cities], [true, cSeq, ['Asia/Seoul', 'UTC']], 'retry does not overwrite');
 refuses(() => dev(cAccount.pc, 'clockSet', { req: req(), cities: ['Invalid/Place'] }), /invalid_argument/, 'invalid time zone');
 refuses(() => dev(cAccount.pc, 'clockSet', { req: req(), sw: { on: 1, start: -1, acc: 0, laps: [] } }), /invalid_argument/, 'invalid stopwatch');
-cv = dev(cAccount.pc, 'clockSet', { req: req(), hard_max: 60 });
-eq([cv.hard_max, cv.sw.acc], [60, 1234], 'optional hard limit preserves stopwatch');
+refuses(() => dev(cAccount.pc, 'clockSet', { req: req(), cities: Array(21).fill('UTC') }), /invalid_argument/, 'city limit');
+refuses(() => dev(cAccount.pc, 'clockSet', { req: req(), sw: { on: 0, start: 0, acc: 0, laps: Array(100).fill(0) } }), /invalid_argument/, 'lap limit');
+let skip = dev(hardAccount.pc, 'alarmSet', { req: req(), id: hid, patch: { skipNext: 1 } });
+eq(skip.items.find(i => i.id === hid).on, 0, 'skipping a one-time alarm turns it off');
 
 console.log('alarms test: ' + checks + ' checks passed');

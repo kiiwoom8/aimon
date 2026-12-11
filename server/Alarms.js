@@ -226,9 +226,12 @@ function alarmApply_(it, p, now, tz) {
     when = moved || it.on !== wasOn;
   }
   if (when) { it.since = now; it.ack = it.snooze = it.org = it.autos = it.skip = 0; it.act = ''; }
-  if (p.skipNext !== undefined && it.kind === 'alarm' && it.days) {
-    if (it.skip && it.skip <= now) it.since = now;
-    it.skip = alarmInt_(p.skipNext, 0, 1) ? alarmRegular_(it, now, tz) : 0;
+  if (p.skipNext !== undefined && it.kind === 'alarm') {
+    k = alarmInt_(p.skipNext, 0, 1);
+    if (it.days) {
+      if (it.skip && it.skip <= now) it.since = now;
+      it.skip = k ? alarmRegular_(it, now, tz) : 0;
+    } else if (k) { it.on = 0; it.snooze = 0; }
     any = true;
   }
   if (!any && !when) throw alarmErr_('invalid_argument', 'patch');
@@ -305,7 +308,7 @@ function alarmDo_(aid, by, op, a) {
 function clockView_(aid) {
   var d = read_(docKey_(aid, 'clock')), v = d && d.value || {};
   return { seq: d ? Number(d.seq) || 0 : 0, now: Date.now(), cities: v.cities || [],
-    sw: v.sw || { on: 0, start: 0, acc: 0, laps: [] }, hard_max: v.hard_max || 0 };
+    sw: v.sw || { on: 0, start: 0, acc: 0, laps: [] } };
 }
 
 function clockSet_(aid, by, a) {
@@ -317,9 +320,9 @@ function clockSet_(aid, by, a) {
     var d = read_(docKey_(aid, 'clock')), v = d && d.value || {}, out, sw, num;
     v.reqs = Array.isArray(v.reqs) ? v.reqs : [];
     if (v.reqs.indexOf(req) >= 0) { out = clockView_(aid); out.repeat = true; return out; }
-    if (a.cities === undefined && a.sw === undefined && a.hard_max === undefined) throw alarmErr_('invalid_argument', 'patch');
+    if (a.cities === undefined && a.sw === undefined) throw alarmErr_('invalid_argument', 'patch');
     if (a.cities !== undefined) {
-      if (!Array.isArray(a.cities) || a.cities.length > 30) throw alarmErr_('invalid_argument', 'patch');
+      if (!Array.isArray(a.cities) || a.cities.length > 20) throw alarmErr_('invalid_argument', 'patch');
       v.cities = a.cities.map(function (tz) {
         if (tz === 'UTC') return tz;
         tz = alarmTz_(tz); if (!tz) throw alarmErr_('invalid_argument', 'patch'); return tz;
@@ -328,14 +331,10 @@ function clockSet_(aid, by, a) {
     }
     if (a.sw !== undefined) {
       sw = a.sw;
-      if (!sw || typeof sw !== 'object' || !Array.isArray(sw.laps) || sw.laps.length > 200 || [0, 1].indexOf(sw.on) < 0)
+      if (!sw || typeof sw !== 'object' || !Array.isArray(sw.laps) || sw.laps.length > 99 || [0, 1].indexOf(sw.on) < 0)
         throw alarmErr_('invalid_argument', 'patch');
       function millis(x) { num = Number(x); if (!Number.isSafeInteger(num) || num < 0) throw alarmErr_('invalid_argument', 'patch'); return num; }
       v.sw = { on: sw.on, start: millis(sw.start), acc: millis(sw.acc), laps: sw.laps.map(millis) };
-    }
-    if (a.hard_max !== undefined) {
-      if ([0, 60].indexOf(a.hard_max) < 0) throw alarmErr_('invalid_argument', 'patch');
-      v.hard_max = a.hard_max;
     }
     v.reqs.push(req); while (v.reqs.length > ALARMS_.REQ_KEEP) v.reqs.shift();
     write_(docKey_(aid, 'clock'), { seq: bump_(aid), value: v, at: Date.now(), by: by });
