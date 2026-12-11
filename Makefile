@@ -248,3 +248,10 @@ clean:
 	-@del /Q tools\tailmon_pose_export.exe tools\tailmon_export_main.o 2>nul || true
 
 .PHONY: all clean probe check icon bubble-preview popup-test visscan-test shutdown-test slots-test aware-test alarm-test flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
+
+# The alarm guard's Task Scheduler backstop (aimon_alarm_sched.c), against the real scheduler under a private task name
+alarm-sched-test: tools/alarm_sched_test.exe
+	tools/alarm_sched_test.exe
+
+tools/alarm_sched_test.exe: tools/alarm_sched_test.c aimon_alarm_sched.c common.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/alarm_sched_test.c aimon_alarm_sched.c -mconsole $(filter-out -mwindows,$(LDFLAGS))
