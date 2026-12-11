@@ -2859,6 +2859,10 @@ static void menu_close(void)
     g_menu_f = -1;
 }
 
+// the colour names, in the order of the colours (NC_COLORS of them)
+static const TextId k_color_name[] = { T_NT_COLOR_0, T_NT_COLOR_1, T_NT_COLOR_2, T_NT_COLOR_3, T_NT_COLOR_4, T_NT_COLOR_5, T_NT_COLOR_6, T_NT_COLOR_7, T_NT_COLOR_8, T_NT_COLOR_9, T_NT_COLOR_10, T_NT_COLOR_11 };
+_Static_assert(sizeof k_color_name / sizeof k_color_name[0] == NC_COLORS, "a name for every colour");
+
 static void menu_open(int i, BOOL key)
 {
     if (i < 0 || i >= g_nrow || !g_row[i].id[0] || !notes_feat2() || g_cal_tab || g_mv >= 0) return;
@@ -3081,7 +3085,7 @@ static void draw_menu(GpGraphics *g, GpSolidFill *br)
             }
             if (focus) focus_ring(g, &s, (s.right - s.left) / 2 + S(2), P.acc);
         }
-        aimon_draw_drawtext(g, br, f_small_b, sf_center, TX(T_NT_COLOR_0 + shown), &M.name, P.ink2);
+        aimon_draw_drawtext(g, br, f_small_b, sf_center, TX(k_color_name[shown]), &M.name, P.ink2);
     }
     for (k = 0; k < M.nit; ++k) {
         BOOL hov = g_hover.k == H_MENU_IT && g_hover.i == k, focus = g_menu_f == NC_COLORS + k && g_key_nav;
