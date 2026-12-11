@@ -140,6 +140,7 @@ Apps Script answers the POST with a redirect to `script.googleusercontent.com`; 
 | `socialSync` | ts, sig | the VM's signed list of live idea ids, so it can delete the pictures of removed ones |
 | `noteDraft` | k, text | 쓰던 글 (2026-12-10): the text typed in a composer and not sent, one per account (the one typed last, last write wins), in its own document `notedraft` so a pause in typing never bumps the notes' `seq`; the `notes` view carries it as `draft` `{k, text, at, by}` or `null`; blank text clears it; `noteAdd` clears a draft that is the text just added (or a start of it written by the same device); rate limit `draft`. A device keeps what it last pushed or showed and takes the account's draft into its field only while the field still holds that |
 | `notes`, `noteAdd`, `noteSet`, `noteDel` | req, text, due, id?, k? / id, patch | 메모 (section "메모"): the account's notes `{now, seq, max, memoText, items}` in two lists (할 일, 메모장); every change names a request id; the answer is the whole view |
+| `alarms`, `alarmAdd`, `alarmParse`, `alarmSet`, `alarmDel`, `alarmDone` | one object | 알람 (section "알람"): the account's alarms and timers; every change names a request id (`req`); the answer is the whole view (`alarmParse`: what the words mean) |
 | `plusGrant` | email, days, note, ts, sig | `{until}`; no key: signed by the owner (section "아이몬 플러스") |
 | `grant` | email, coins, exp, note, ts, sig | `{coins, exp}`; no key: signed by the owner (support, tests; section Shop) |
 
@@ -164,7 +165,7 @@ command for that device: `{item, at, n}`; the device runs it from its long poll,
 start, and only when the item is in its menu and enabled). `stats` changes only through `allocate` and the shop's
 respec, `pvp` only on the server; `wallet`, `ledger`, `inventory`, `catalog`, `aimons`, `reports` and `social` are written by the server only (`achv`, `tour` and `inbox` are refused the same way but nothing writes them any more)
 (`buy`, `shop`, `grant`, `select`, the admin's `adminSet` / `adminAdd`, the web page's `setReports`): `put` refuses all of them, and devices read
-them with `get` or hear of them in `wait`. Since 2026-12-04 `notes` (section "메모"), `days` (the removed 오늘의 기록's old documents: nothing writes or reads them, `put` refuses them) and `plus`
+them with `get` or hear of them in `wait`. Since 2026-12-04 `notes` (section "메모"), `alarms` (section "알람"), `days` (the removed 오늘의 기록's old documents: nothing writes or reads them, `put` refuses them) and `plus`
 (section "아이몬 플러스") are server documents too. `slots` takes keys 1-60 on an account with 아이몬 플러스 (`v: 4` marks a writer that knows 31-60; a
 `put` of anything older keeps the stored 31-60 and drops any above the account's limit; PC and phone know 1-30 today).
 
@@ -802,6 +803,29 @@ ticked. Code: `server/Notes.js`.
   when the page is hidden, so an undone delete never reached the server.
 - Tests: `tools/notes_test.mjs` (the server); `tools/notes_web_test.py` (the page's composer in Chromium, offline, after
   `tools/build_web.py`: sending, Ctrl+Enter, the mic; not in CI, which has no browser: run it after a composer change).
+
+### 알람 (alarms and timers, since 2026-12-11)
+
+Server document `alarms` `{tz, items, reqs}`, written only by the calls below (`server/Alarms.js`); `status.alarmsSeq` is its `seq`. The server
+alone works out when an alarm rings (repeat days, time zone, holidays, a skipped day, 다시 알림); a device rings the times it is given.
+
+- **Item:** `id` (`a` + 8 hex), `kind` `alarm` / `timer`, `label` (0-60), `on`, `t` `HH:MM`, `days` (bit 0 Monday .. bit 6 Sunday, 0 = once), `at` (ms,
+  once and timers), `mins` (a timer's length), `dev` `auto` / `phone` / `pc` / `all`, `rise` (grows louder), `hol` (a repeating one rests on public holidays), `snz`
+  (다시 알림, 5-30 minutes), `skip` (the one ring left out), `rev` (document `seq` of the last add or edit); kept by the server: `since`, `ack`, `act`, `org`, `snooze`, `autos`.
+  At most 30. `tz` is the zone of the device that last added or edited (default `Asia/Seoul`; `UTC` and `Etc/…` are ignored).
+- **View** (`alarms` and every change): `{now, seq, tz, max, phone, armed, items: [… + fires]}`. `fires`: the next 16 rings in ms, after those of the last hour
+  that nobody answered. `phone` 1 = the account has an Android device; `armed` = the highest `alarmSeq` a phone published in its `m-…` document.
+- **Calls** take one object: `alarmAdd {req, text, tz}` or `{req, alarm: {kind, t, days, at, mins, label, dev, rise, hol, snz}}` (+ `id` in the answer); `alarmSet {req, id,
+  patch}` (any of those but `kind`, and `on`, `skipNext`); `alarmDel {req, id}`; `alarmParse {text, tz}` -> `{kind, t, days, at, mins, label, hol, next, now}`;
+  `alarmDone {req, id, at, act, w?}`, `act` `stop` / `snooze` / `auto` (rang out) / `missed`, `w` the time it was pressed when the answer was kept offline.
+- **A change of when it rings** starts it afresh: nothing at or before that moment rings and a pending 다시 알림 goes. `on` = 1 of a past one-time alarm = the next time of `t`; of a timer = again
+  with `mins`. A change of `t`, `days` or `hol` clears `skip`.
+- **Two devices answering one ring:** stop > snooze > auto = missed; a higher one replaces a lower (a stop ends the other device's 다시 알림), a lower or equal one changes nothing. `stop` may name
+  the ring or the first ring of its 다시 알림 chain. Three `auto` in a row snooze, the fourth gives up. Only a device that rang (or would have, 10-60 minutes late) sends `auto` / `missed`.
+- **Who rings** (`dev` `auto`): a phone always; a PC when it is in use (input within 10 minutes, not locked), or the account has no phone, or `armed` < `rev` (the phone has not heard of it).
+- **Plain words** (`alarmParse_`): Korean, English, Japanese. A length of time alone = a timer. With no am / pm: once = the next time the clock shows it; repeating or with a date = 5-11 in the morning, 12 and 1-4 in the afternoon.
+- **Holidays:** `ALARM_HOLIDAYS_` holds 2027 (우주항공청 2027년 월력요항, with substitute days); a year not in it rings every day. Add a year when its 월력요항 comes out (about June).
+- Tests: `tools/alarms_test.mjs`.
 
 ### 아이몬 플러스 (entitlement plumbing, payments off)
 

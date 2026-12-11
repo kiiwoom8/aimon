@@ -35,7 +35,7 @@ const env = vm.createContext({
     newBlob: text => ({ getBytes: () => Buffer.from(text) }), sleep() {}
   }
 });
-for (const file of ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Social', 'Parcel', 'Notes', 'Plus', 'I18n'])
+for (const file of ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Social', 'Parcel', 'Notes', 'Alarms', 'Plus', 'I18n'])
   vm.runInContext(readFileSync(new URL('../server/' + file + '.js', import.meta.url), 'utf8'), env);
 
 const account = 'acct-pet';
@@ -264,11 +264,11 @@ for (const bad of ['web', '-web:w', 'web:w,web:x', 'note:m,web:m', 'web:W', 'web
 eq(web('status').petSettings.bubble, 'web:a', 'a refused 아이몬 메뉴 key changed it');
 // a button dragged on a device (bubbleMove, 2026-12-08): moved within the stored layout; hidden ones, letters and the quick row stay
 web('setPet', { bubble: 'note:m,-feed,edit,web:w,-quick' });
-eq(env.API_.bubbleMove(me, 'edit', 'note', false).bubble, 'edit,note:m,-feed,page,screen,record,file,clip,find,dismiss,-quick,web:w', 'edit before note');
-eq(web('status').petSettings.bubble, 'edit,note:m,-feed,page,screen,record,file,clip,find,dismiss,-quick,web:w', 'the move was not stored');
-eq(env.API_.bubbleMove(me, 'edit', 'dismiss', true).bubble, 'note:m,-feed,page,screen,record,file,clip,find,dismiss,edit,-quick,web:w', 'edit after the last');
+eq(env.API_.bubbleMove(me, 'edit', 'note', false).bubble, 'edit,note:m,-feed,page,screen,record,file,clip,find,alarm,dismiss,-quick,web:w', 'edit before note');
+eq(web('status').petSettings.bubble, 'edit,note:m,-feed,page,screen,record,file,clip,find,alarm,dismiss,-quick,web:w', 'the move was not stored');
+eq(env.API_.bubbleMove(me, 'edit', 'dismiss', true).bubble, 'note:m,-feed,page,screen,record,file,clip,find,alarm,dismiss,edit,-quick,web:w', 'edit after the last');
 web('setPet', { bubble: '' });
-eq(env.API_.bubbleMove(me, 'note', 'page', false).bubble, 'note,page,edit,screen,record,feed,file,clip,find,dismiss', 'from the default layout');
+eq(env.API_.bubbleMove(me, 'note', 'page', false).bubble, 'note,page,edit,screen,record,feed,file,clip,find,alarm,dismiss', 'from the default layout');
 eq(env.API_.bubbleMove(me, 'note', 'find', true).bubble, '', 'back to the default order writes the default');
 for (const [a, b] of [['web', 'note'], ['note', 'quit'], ['quick', 'note'], ['note', 'note'], ['', 'note'], ['note', 'nope']])
   ok((() => { try { env.API_.bubbleMove(me, a, b, false); return false; } catch (e) { return /invalid_argument/.test(e.message); } })(), 'accepted a move of ' + a + ' to ' + b);

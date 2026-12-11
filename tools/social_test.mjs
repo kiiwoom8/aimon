@@ -40,10 +40,10 @@ const env = vm.createContext({
   }
 });
 // every server file, the way Apps Script loads them (one scope)
-for (const file of ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Social', 'Parcel', 'Notes', 'Plus', 'I18n'])
+for (const file of ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Social', 'Parcel', 'Notes', 'Alarms', 'Plus', 'I18n'])
   vm.runInContext(readFileSync(new URL('../server/' + file + '.js', import.meta.url), 'utf8'), env);
 const loaded = readdirSync(new URL('../server/', import.meta.url)).filter(f => f.endsWith('.js')).map(f => f.slice(0, -3));
-for (const f of loaded) assert.ok(['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Social', 'Parcel', 'Notes', 'Plus', 'I18n'].includes(f), 'server/' + f + '.js is not loaded by this test');
+for (const f of loaded) assert.ok(['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Social', 'Parcel', 'Notes', 'Alarms', 'Plus', 'I18n'].includes(f), 'server/' + f + '.js is not loaded by this test');
 
 let checks = 0;
 const eq = (a, b, msg) => { assert.deepEqual(JSON.parse(JSON.stringify(a)), b, msg); checks++; };

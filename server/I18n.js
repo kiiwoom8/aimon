@@ -126,6 +126,7 @@ var MSG_ROWS_ = [
   ['rate.ideareport', '신고', 'report', '通報'],
   ['rate.parcel', '파일 보내기', 'sending files', 'ファイル送信'],
   ['rate.note', '메모', 'notes', 'メモ'],
+  ['rate.alarm', '알람', 'alarms', 'アラーム'],
   ['rate.draft', '쓰던 글', 'draft', '下書き'],
 
   /* ---- Social.js ---- */
@@ -228,6 +229,13 @@ var MSG_ROWS_ = [
   ['notes.req', '메모에는 요청 번호가 필요해요 (영문·숫자 8~64자)', 'A note change needs a request id (8-64 of A-Z a-z 0-9 _ -)', 'メモの変更にはリクエスト番号が必要です（英数字8〜64文字）'],
   ['notes.due', '메모 시간이 올바르지 않아요', 'The note time is not valid', 'メモの時刻が正しくありません'],
   ['notes.patch', '바꿀 내용이 없어요', 'There is nothing to change', '変更する内容がありません'],
+  ['alarms.text', '언제 울릴지 알 수 없어요. 예: 내일 7시 반 기상, 20분 뒤 라면, 평일 오전 8시', 'I could not tell when to ring. Try: tomorrow 7:30 wake up, 20 min ramen, weekdays 8am', 'いつ鳴らすか分かりません。例: 明日7時半 起床、20分後 ラーメン、平日 午前8時'],
+  ['alarms.past', '이미 지난 시간이에요', 'That time has already passed', 'もう過ぎた時刻です'],
+  ['alarms.full', '알람은 {n}개까지 둘 수 있어요. 안 쓰는 알람을 지워 주세요', 'You can keep up to {n} alarms. Delete one you do not use', 'アラームは{n}個まで置けます。使わないアラームを削除してください'],
+  ['alarms.none', '그 알람을 찾지 못했어요', 'That alarm was not found', 'そのアラームが見つかりません'],
+  ['alarms.req', '알람에는 요청 번호가 필요해요 (영문·숫자 8~64자)', 'An alarm change needs a request id (8-64 of A-Z a-z 0-9 _ -)', 'アラームの変更にはリクエスト番号が必要です（英数字8〜64文字）'],
+  ['alarms.label', '알람 이름은 {c}자까지예요', 'An alarm name is up to {c} characters', 'アラームの名前は{c}文字までです'],
+  ['alarms.patch', '알람 설정이 올바르지 않아요', 'The alarm setting is not valid', 'アラームの設定が正しくありません'],
   ['plus.days', '기간은 0~{n}일이에요', 'The period is 0 to {n} days', '期間は0〜{n}日です'],
 ];
 

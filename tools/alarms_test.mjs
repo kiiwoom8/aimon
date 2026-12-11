@@ -1,0 +1,277 @@
+import assert from 'node:assert/strict';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import vm from 'node:vm';
+
+const BACKUP = 'cd'.repeat(32), SECRET = 'ab'.repeat(32);
+const FILES = ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Social', 'Parcel', 'Notes', 'Alarms', 'Plus', 'I18n'];
+const data = new Map(), cache = new Map();
+const props = {
+  getProperty: k => data.get(k) ?? null,
+  setProperty: (k, v) => { assert.ok(Buffer.byteLength(v) < (/:(notes|notedraft|alarms)$/.test(k) ? 256 * 1024 : 9000), 'a property over its limit: ' + k); data.set(k, v); },
+  setProperties: batch => Object.entries(batch).forEach(([k, v]) => props.setProperty(k, v)),
+  deleteProperty: k => data.delete(k),
+  getKeys: () => [...data.keys()],
+  getProperties: () => Object.fromEntries(data)
+};
+const sha = text => createHash('sha256').update(text, 'utf8').digest('hex');
+const env = vm.createContext({
+  ADMIN_HASHES: [sha('owner@example.com')], LOGIN_SECRET: SECRET, BACKUP_SECRET: BACKUP,
+  PropertiesService: { getScriptProperties: () => props },
+  LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock() {}, releaseLock() {} }) },
+  CacheService: { getScriptCache: () => ({
+    get: k => cache.get(k) ?? null, put: (k, v) => cache.set(k, String(v)), remove: k => cache.delete(k),
+    getAll: keys => Object.fromEntries(keys.filter(k => cache.has(k)).map(k => [k, cache.get(k)])),
+    putAll: values => Object.entries(values).forEach(([k, v]) => cache.set(k, String(v)))
+  }) },
+  Utilities: {
+    DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
+    computeDigest: (algo, text) => [...createHash(algo).update(text).digest()],
+    computeHmacSha256Signature: (text, key) => [...createHmac('sha256', key).update(text).digest()],
+    formatDate: (d, zone, fmt) => new Date(d.getTime() + 9 * 3600000).toISOString().slice(0, 10),
+    newBlob: text => ({ getBytes: () => Buffer.from(text) }),
+    getUuid: () => randomUUID(), sleep() {}
+  }
+});
+for (const file of FILES) vm.runInContext(readFileSync(new URL('../server/' + file + '.js', import.meta.url), 'utf8'), env);
+for (const f of readdirSync(new URL('../server/', import.meta.url)).filter(f => f.endsWith('.js')).map(f => f.slice(0, -3)))
+  assert.ok(FILES.includes(f), 'server/' + f + '.js is not loaded by this test');
+
+let checks = 0;
+const eq = (a, b, msg) => { assert.deepEqual(JSON.parse(JSON.stringify(a)), b, msg); checks++; };
+const ok = (c, msg) => { assert.ok(c, msg); checks++; };
+const refuses = (fn, re, msg) => { assert.throws(fn, e => re.test(String(e.message)), msg); checks++; };
+const clearLimits = () => { for (const k of [...cache.keys()]) if (k.startsWith('rl:') || k.includes(':a:') || k.includes(':d:')) cache.delete(k); };
+
+const RealDate = Date;
+vm.runInContext('Date = class extends Date { constructor(...a) { super(...(a.length ? a : [globalThis.__now])); } static now() { return globalThis.__now; } }', env);
+let clock = RealDate.now();
+const setNow = t => { env.__now = t; clock = t; };
+setNow(clock);
+const later = ms => setNow(clock + ms);
+
+
+const API = env.API_, WEB = env.WEB_;
+const J = v => JSON.parse(JSON.stringify(v));
+const fresh = () => { for (const k of [...cache.keys()]) if (k.startsWith('rl:') || k.includes(':a:') || k.includes(':d:')) cache.delete(k); };
+function account(name, email, devs = ['pc']) {
+  const id = sha(name).slice(0, 16), d = {};
+  for (const k of devs) d[k + ':' + name] = { kind: k === 'pc' ? 'pc' : 'android', name: k, c: 1, s: 1 };
+  env.write_('a:' + id, { email, c: 2, devs: d });
+  props.setProperty(env.googleKey_(email), id);
+  const me = k => ({ account: id, device: k + ':' + name, kind: k === 'pc' ? 'pc' : 'android', name: k, email });
+  return { aid: id, pc: me('pc'), phone: me('android'), token: env.newWebSession_(id), email };
+}
+const dev = (me, fn, ...a) => { fresh(); return J(API[fn](me, ...a)); };
+const web = (acc, fn, ...a) => { fresh(); return J(WEB[fn](acc.token, a)); };
+let rq = 0;
+const req = () => 'req' + String(++rq).padStart(8, '0');
+
+const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+const kst = (y, m, d, h = 0, i = 0) => RealDate.UTC(y, m - 1, d, h - 9, i);   // a Seoul clock time
+setNow(kst(2026, 12, 11, 14, 30));   // a Friday
+const kim = account('kim', 'kim@example.com', ['pc', 'android']);
+const mia = account('mia', 'mia@example.com');
+
+/* ======================================================================== plain words */
+const said = (text, tz) => dev(kim.pc, 'alarmParse', { text, tz });
+const when = (text, ms, label = '') => { const p = said(text); eq([p.kind, p.days, p.at, p.next, p.label], ['alarm', 0, ms, ms, label], text); };
+const timer = (text, mins, label = '') => { const p = said(text); eq([p.kind, p.mins, p.label], ['timer', mins, label], text); };
+const rep = (text, days, t, label = '', hol = 0) => { const p = said(text); eq([p.kind, p.days, p.t, p.label, p.hol], ['alarm', days, t, label, hol], text); };
+const WD = { mon: 1, tue: 2, wed: 4, thu: 8, fri: 16, sat: 32, sun: 64 };
+timer('20분 뒤 라면', 20, '라면'); timer('25m', 25); timer('in 1h 30m tea', 90, 'tea'); timer('1시간 반 뒤', 90); timer('한시간 뒤 빨래', 60, '빨래');
+timer('90초', 1.5); timer('십분 뒤', 10); timer('10분 타이머', 10); timer('20分後 ラーメン', 20, 'ラーメン'); timer('1h30m', 90);
+when('7시 반', kst(2026, 12, 11, 19, 30)); when('오후 3:30', kst(2026, 12, 11, 15, 30)); when('7:30pm', kst(2026, 12, 11, 19, 30));
+when('정오', kst(2026, 12, 12, 12)); when('자정', kst(2026, 12, 12)); when('밤 12시', kst(2026, 12, 12)); when('오늘 밤 1시', kst(2026, 12, 12, 1));
+when('내일 7시 반 기상', kst(2026, 12, 12, 7, 30), '기상'); when('모레 오후 2시 치과', kst(2026, 12, 13, 14), '치과');
+when('금요일 3시 회의', kst(2026, 12, 11, 15), '회의'); when('금요일 2시 회의', kst(2026, 12, 18, 14), '회의'); when('다음주 월요일 9시', kst(2026, 12, 14, 9));
+when('12월 25일 10시', kst(2026, 12, 25, 10)); when('12/25 8:00', kst(2026, 12, 25, 8)); when('11월 11일 11:11', kst(2027, 11, 11, 11, 11));
+when('tomorrow 9 am call mom', kst(2026, 12, 12, 9), 'call mom'); when('friday 6pm', kst(2026, 12, 11, 18)); when('wake me up at 6:45 tomorrow', kst(2026, 12, 12, 6, 45));
+when('7시 저녁 약', kst(2026, 12, 11, 19), '저녁 약'); when('토목 공사 3시', kst(2026, 12, 11, 15), '토목 공사'); when('set an alarm for 8am', kst(2026, 12, 12, 8));
+when('7', kst(2026, 12, 11, 19)); when('07:30', kst(2026, 12, 12, 7, 30)); when('明日7時半 起床', kst(2026, 12, 12, 7, 30), '起床');
+rep('매일 7시 기상', 127, '07:00', '기상'); rep('평일 오전 8시 공휴일 빼고 출근', 31, '08:00', '출근', 1); rep('주말 9시', 96, '09:00');
+rep('월수금 저녁 8시 운동', WD.mon | WD.wed | WD.fri, '20:00', '운동'); rep('every mon wed 7am gym', WD.mon | WD.wed, '07:00', 'gym');
+rep('weekdays 8:15 except holidays', 31, '08:15', '', 1); rep('월~금 6:30', 31, '06:30'); rep('매주 화요일 오후 4시', WD.tue, '16:00'); rep('매일 3시', 127, '15:00');
+for (const bad of ['', '   ', '회의', '2월 30일 7시', '25:99', '0분 뒤', 'x'.repeat(300)]) refuses(() => said(bad), /invalid_argument: .*20분 뒤/, 'understood ' + bad);
+refuses(() => said('2020-01-01 7시'), /invalid_argument/);
+// the phrase is read on the account's clock; a zone-hiding browser (UTC) moves nothing
+eq(said('7pm', 'America/New_York').at, RealDate.UTC(2026, 11, 12, 0), 'New York');
+eq(said('7pm', 'Etc/UTC').at, kst(2026, 12, 11, 19)); eq(said('7pm', 'UTC').at, kst(2026, 12, 11, 19)); eq(said('7pm', 'No/Where').at, kst(2026, 12, 11, 19));
+const two = said('7시');
+eq(two.now, clock);
+eq(dev(kim.pc, 'alarms').items, [], 'reading words writes nothing');
+
+/* ======================================================================== add, change, delete */
+let v = dev(kim.pc, 'alarms');
+eq([v.seq, v.tz, v.phone, v.armed, v.max, v.now], [0, 'Asia/Seoul', 1, 0, 30, clock]);
+const add = (who, a) => { const x = dev(who, 'alarmAdd', { req: req(), ...a }); return [x.items.find(i => i.id === x.id), x]; };
+const set = (id, patch, who = kim.pc) => dev(who, 'alarmSet', { req: req(), id, patch }).items.find(i => i.id === id);
+const done = (id, at, act, who = kim.pc, w) => dev(who, 'alarmDone', { req: req(), id, at, act, w }).items.find(i => i.id === id);
+const del = id => dev(kim.pc, 'alarmDel', { req: req(), id });
+const get = id => dev(kim.pc, 'alarms').items.find(i => i.id === id);
+
+const r1 = req();
+v = dev(kim.phone, 'alarmAdd', { req: r1, text: '내일 7시 기상' });
+const id1 = v.id;
+ok(/^a[0-9a-f]{8}$/.test(id1), 'an id');
+eq([v.items[0].fires, v.items[0].rise, v.items[0].hol, v.items[0].snz, v.items[0].dev, v.items[0].on], [[kst(2026, 12, 12, 7)], 1, 0, 5, 'auto', 1]);
+eq(v.items[0].rev, v.seq, 'the add is the revision');
+v = dev(kim.phone, 'alarmAdd', { req: r1, text: '내일 7시 기상' });
+ok(v.repeat && v.items.length === 1, 'a repeated request id adds nothing');
+eq(web(kim, 'alarms').items.length, 1, 'the page sees it'); eq(web(kim, 'status').alarmsSeq, v.seq);
+eq(web(kim, 'alarmSet', { req: req(), id: id1, patch: { label: '일어나기' } }).items[0].label, '일어나기');
+eq(dev(mia.pc, 'alarms').items, [], "another account's stay apart");
+refuses(() => dev(mia.pc, 'alarmSet', { req: req(), id: id1, patch: { on: 0 } }), /not_found/);
+refuses(() => dev(kim.pc, 'put', 'alarms', { items: [] }), /invalid|permission|denied|server/i, 'put writes alarms');
+refuses(() => WEB.alarms('nope', []), /./, 'no session');
+for (const a of [undefined, null, {}, { req: 'x' }, { req: 'a b c d e f' }]) refuses(() => dev(kim.pc, 'alarmAdd', a), /invalid_argument/);
+for (const alarm of [{}, { kind: 'timer' }, { kind: 'timer', mins: 0 }, { kind: 'timer', mins: 1e9 }, { t: '25:00' }, { t: '7:00' }, { at: clock - 1 }, { at: clock + 1000 * DAY },
+  { t: '07:00', days: 128 }, { t: '07:00', days: 'x' }, { t: '07:00', dev: 'tv' }, { t: '07:00', snz: 31 }, { t: '07:00', rise: 2 }, { t: '07:00', label: 'x'.repeat(61) }])
+  refuses(() => add(kim.pc, { alarm }), /invalid_argument/, JSON.stringify(alarm));
+for (const patch of [{}, null, { nope: 1 }, { t: 'x' }, { days: -1 }, { at: 5 }]) refuses(() => set(id1, patch), /invalid_argument/, JSON.stringify(patch));
+eq(get(id1).fires, [kst(2026, 12, 12, 7)], 'a refused change left it');
+del(id1);
+eq(dev(kim.pc, 'alarms').items, []);
+// full
+for (let i = 0; i < 30; i++) add(kim.pc, { alarm: { t: '07:00', days: 127, label: '가'.repeat(60) } });
+refuses(() => add(kim.pc, { text: '8시' }), /busy: .*30/);
+v = dev(kim.pc, 'alarms');
+eq(v.items.length, 30); eq(v.items[0].fires.length, 16);
+for (const i of v.items) del(i.id);
+
+/* ======================================================================== the times it rings */
+let [a] = add(kim.pc, { alarm: { t: '08:00', days: 31 } });
+eq(a.fires.slice(0, 3), [kst(2026, 12, 14, 8), kst(2026, 12, 15, 8), kst(2026, 12, 16, 8)], 'weekdays');
+eq(set(a.id, { skipNext: 1 }).fires[0], kst(2026, 12, 15, 8)); eq(get(a.id).skip, kst(2026, 12, 14, 8));
+eq(set(a.id, { skipNext: 0 }).fires[0], kst(2026, 12, 14, 8), 'the skip taken back');
+set(a.id, { skipNext: 1 });
+eq([set(a.id, { t: '09:00' }).skip, get(a.id).fires[0]], [0, kst(2026, 12, 14, 9)], 'a new time clears the skip');
+set(a.id, { skipNext: 1 }); eq(set(a.id, { days: 127 }).skip, 0, 'new days clear it');
+set(a.id, { skipNext: 1 }); eq(set(a.id, { hol: 1 }).skip, 0, 'hol clears it');
+set(a.id, { skipNext: 1 }); eq(set(a.id, { label: 'x' }).skip, kst(2026, 12, 12, 9), 'a label keeps it');
+eq(set(a.id, { on: 0 }).fires, []);
+del(a.id);
+[a] = add(kim.pc, { alarm: { t: '08:00', days: 127, hol: 1 } });
+ok(!get(a.id).fires.includes(kst(2026, 12, 25, 8)) && get(a.id).fires.includes(kst(2026, 12, 26, 8)), 'Christmas is left out');
+const FIXED = now => { setNow(now); return get(a.id).fires; };
+for (const [y, m, d] of [[2027, 2, 9], [2027, 5, 3], [2027, 7, 19], [2027, 8, 16], [2027, 10, 4], [2027, 12, 27]]) {
+  eq(FIXED(kst(y, m, d, 1))[0], kst(y, m, d, 8) + DAY, 'a substitute holiday ' + m + '/' + d);
+}
+eq(FIXED(kst(2028, 1, 1, 1))[0], kst(2028, 1, 1, 8), 'a year with no table rings');
+eq(set(a.id, { hol: 0 }).fires[0], kst(2028, 1, 1, 8));
+del(a.id);
+// summer time: 7:00 stays 7:00 on the clock
+setNow(RealDate.UTC(2027, 2, 13, 18));   // the day before New York's clocks go forward
+v = dev(kim.pc, 'alarmAdd', { req: req(), tz: 'America/New_York', alarm: { t: '07:00', days: 127 } });
+eq(v.items[0].fires.slice(0, 2), [RealDate.UTC(2027, 2, 14, 11), RealDate.UTC(2027, 2, 15, 11)], 'EDT'); eq(v.tz, 'America/New_York');
+setNow(RealDate.UTC(2027, 2, 12, 18));
+dev(kim.pc, 'alarmSet', { req: req(), id: v.id, tz: 'Asia/Seoul', patch: { t: '07:00' } });
+del(v.id);
+
+/* ======================================================================== ringing: stop, again, late */
+setNow(kst(2026, 12, 14, 7, 59));
+[a] = add(kim.pc, { alarm: { t: '08:00', label: '출근' } });
+const eight = kst(2026, 12, 14, 8);
+eq(a.fires, [eight]);
+setNow(eight + 30 * MIN); eq(get(a.id).fires, [eight], 'half an hour late it is still there');
+setNow(eight + 61 * MIN); eq([get(a.id).fires, get(a.id).on], [[], 0], 'over an hour late it is off');
+eq(set(a.id, { on: 1 }).at, eight + DAY, 'on again = the next time of t');
+setNow(eight + DAY - 2 * HOUR); eq(set(a.id, { t: '06:30' }).at, kst(2026, 12, 15, 6, 30), 'a new t = its next time');
+eq(set(a.id, { t: '05:00' }).at, kst(2026, 12, 16, 5), 'a past t = tomorrow');
+eq(set(a.id, { at: kst(2026, 12, 20, 9, 15) }).t, '09:15', 'at sets t');
+eq(set(a.id, { days: 31 }).at, 0); eq(set(a.id, { days: 0, t: '08:00' }).at, eight + DAY);
+// an edit just after the ring does not ring the past
+del(a.id);
+
+// stop
+setNow(eight - MIN);
+[a] = add(kim.pc, { alarm: { t: '08:00' } });
+setNow(eight + 5000);
+eq(done(a.id, eight, 'stop').on, 0, 'a stopped one-time alarm is off');
+eq(done(a.id, eight, 'snooze', kim.phone).snooze, 0, 'a snooze after the stop is nothing');
+del(a.id);
+// repeating: the stop answers that fire alone
+setNow(eight - MIN);
+[a] = add(kim.pc, { alarm: { t: '08:00', days: 127, snz: 10 } });
+setNow(eight + 5000);
+eq([done(a.id, eight, 'stop').on, get(a.id).fires[0]], [1, eight + DAY]);
+let seq = dev(kim.pc, 'alarms').seq;
+done(a.id, eight, 'auto'); done(a.id, eight, 'missed'); done(a.id, eight, 'stop');
+eq(dev(kim.pc, 'alarms').seq, seq, 'lower and equal answers write nothing');
+// snooze, then stop of the original on another device clears the pending one
+setNow(eight + DAY + 5000);
+let s = done(a.id, eight + DAY, 'snooze');
+eq([s.snooze, s.fires[0]], [eight + DAY + 5000 + 10 * MIN, eight + DAY + 5000 + 10 * MIN]);
+eq(done(a.id, eight + DAY, 'auto', kim.phone).snooze, s.snooze, 'auto after a snooze is nothing');
+eq(done(a.id, eight + DAY, 'stop', kim.phone).snooze, 0, 'stop beats the other device\'s snooze');
+eq(get(a.id).fires[0], eight + 2 * DAY);
+// auto, then snooze by hand moves it; the chain's origin still stops it later
+setNow(eight + 2 * DAY + 3 * MIN);
+s = done(a.id, eight + 2 * DAY, 'auto');
+eq([s.autos, s.snooze], [1, clock + 10 * MIN], 'auto snoozes');
+later(MIN);
+s = done(a.id, eight + 2 * DAY, 'snooze', kim.phone);
+eq([s.autos, s.snooze], [0, clock + 10 * MIN], 'a hand beats auto');
+setNow(s.snooze + 1000);
+const s2 = done(a.id, s.snooze, 'snooze');
+eq(s2.snooze, clock + 10 * MIN, 'again');
+eq(done(a.id, eight + 2 * DAY, 'stop', kim.phone).snooze, 0, 'the first ring\'s stop ends the chain');
+// the snooze can be stopped before it rings again
+setNow(eight + 3 * DAY + 1000);
+s = done(a.id, eight + 3 * DAY, 'snooze');
+eq([done(a.id, s.snooze, 'stop').snooze, get(a.id).fires[0]], [0, eight + 4 * DAY], 'stopped ahead');
+// auto at most three times, then missed
+setNow(eight + 4 * DAY + 3 * MIN);
+let at = eight + 4 * DAY;
+for (let i = 1; i <= 3; i++) { s = done(a.id, at, 'auto'); eq([s.autos, s.snooze > clock], [i, true]); at = s.snooze; setNow(at + 3 * MIN); }
+s = done(a.id, at, 'auto');
+eq([s.snooze, s.fires[0]], [0, eight + 5 * DAY], 'the fourth auto gives up');
+// missed ends it
+setNow(eight + 5 * DAY + 20 * MIN);
+eq(done(a.id, eight + 5 * DAY, 'missed').snooze, 0); eq(get(a.id).fires[0], eight + 6 * DAY);
+eq(done(a.id, eight + 5 * DAY, 'snooze').snooze, clock + 10 * MIN, 'a hand beats missed');
+// an answer kept offline: both sides work out one snooze time
+done(a.id, eight + 5 * DAY, 'stop');
+setNow(eight + 6 * DAY + 5 * MIN);
+eq(done(a.id, eight + 6 * DAY, 'snooze', kim.pc, eight + 6 * DAY + 2000).snooze, eight + 6 * DAY + 2000 + 10 * MIN);
+eq(done(a.id, eight + 6 * DAY - DAY, 'stop').snooze > 0, true, 'a late answer about yesterday changes nothing');
+for (const [t, act] of [[0, 'stop'], [NaN, 'stop'], [clock + HOUR, 'stop'], [eight + 6 * DAY, 'nope']]) refuses(() => done(a.id, t, act), /invalid_argument/);
+eq(dev(kim.pc, 'alarmDone', { req: req(), id: 'a00000000', at: clock, act: 'stop' }).items.length, 1, 'a deleted alarm: the view');
+// a change starts it afresh: the pending snooze is gone, nothing past rings
+eq(set(a.id, { t: '08:01' }).snooze, 0); eq(get(a.id).fires[0], eight + 7 * DAY + MIN);
+eq(set(a.id, { days: 0 }).on, 1);
+del(a.id);
+// a one-time alarm: the snooze keeps it on, the stop turns it off; stop after another device's auto
+setNow(eight - MIN);
+[a] = add(kim.pc, { alarm: { t: '08:00' } });
+setNow(eight + 3 * MIN);
+eq([done(a.id, eight, 'auto').on, get(a.id).fires.length], [1, 1]);
+eq([done(a.id, eight, 'stop', kim.phone).on, get(a.id).fires], [0, []], 'off');
+del(a.id);
+
+/* ---- timers */
+setNow(eight);
+[a] = add(kim.phone, { text: '20분 뒤 라면' });
+eq([a.kind, a.fires, a.label], ['timer', [eight + 20 * MIN], '라면']);
+later(5 * MIN);
+eq(set(a.id, { on: 0 }).fires, []); eq(set(a.id, { on: 1 }).fires, [clock + 20 * MIN], 'on = again with its length');
+eq(set(a.id, { mins: 3 }).fires, [clock + 3 * MIN]);
+later(3 * MIN + 1000);
+const ring = get(a.id).fires[0];
+done(a.id, ring, 'snooze'); eq(get(a.id).fires, [clock + 5 * MIN]);
+done(a.id, ring, 'stop'); ok(!get(a.id), 'a stopped timer is gone');
+[a] = add(kim.phone, { text: '1분' });
+later(62 * MIN); ok(!get(a.id), 'a timer nobody heard goes');
+
+/* ---- whose phone knows it */
+[a, v] = add(kim.pc, { text: '내일 7시' });
+eq(v.armed, 0);
+dev(kim.phone, 'put', 'm-android-kim', { alarmSeq: v.seq, kind: 'android', items: [] });
+v = dev(kim.pc, 'alarms');
+ok(v.armed >= v.items.find(i => i.id === a.id).rev, 'the phone has armed it');
+set(a.id, { t: '06:00' });
+v = dev(kim.pc, 'alarms');
+ok(v.armed < v.items.find(i => i.id === a.id).rev, 'an edit the phone has not seen');
+eq(dev(mia.pc, 'alarms').phone, 0, 'no phone');
+
+console.log('alarms test: ' + checks + ' checks passed');

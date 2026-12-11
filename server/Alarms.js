@@ -1,0 +1,465 @@
+/* 알람 (alarms and timers), docs/SERVER.md "알람".
+ *
+ * `alarms` {tz, items, reqs}: the account's alarms. Server-only (`put` refuses it): every change goes through alarmAdd /
+ * alarmSet / alarmDel / alarmDone, each with a request id (a repeat is answered, never done twice). This file is the only
+ * place that works out WHEN an alarm rings (repeat days, time zone, holidays, a skipped day, 다시 알림): a device gets `fires`,
+ * absolute times in ms, and only rings them.
+ * Item: {id, kind 'alarm'|'timer', label, on, t 'HH:MM', days (bit 0 Monday .. bit 6 Sunday, 0 = once), at (once / timer: ms),
+ *   mins (timer), dev, rise, hol, snz, skip (the one fire left out), since (nothing at or before it rings), ack + act (the last
+ *   fire answered and how), org (the fire a chain of 다시 알림 began with), snooze, autos, rev (document seq of the last edit)} */
+
+var ALARMS_ = {
+  MAX: 30, LABEL: 60, TEXT: 200, FIRES: 16, REQ_KEEP: 30, LATE_MS: 3600000, AUTOS: 3,
+  MIN_MINS: 1 / 12, MAX_MINS: 7 * 1440, FUTURE_MS: 2 * 366 * 86400000, TZ: 'Asia/Seoul',
+  RANK: { auto: 1, missed: 1, snooze: 2, stop: 3 }
+};
+
+/* Public holidays of Korea, 우주항공청 공고 제2026-0078호 "2027년 월력요항" (2026-06-29). A day outside the table rings. */
+var ALARM_HOLIDAYS_ = (function (o) {
+  ('2026-12-25 2027-01-01 2027-02-06 2027-02-07 2027-02-08 2027-02-09 2027-03-01 2027-05-01 2027-05-03 2027-05-05 2027-05-13 ' +
+   '2027-06-06 2027-07-17 2027-07-19 2027-08-15 2027-08-16 2027-09-14 2027-09-15 2027-09-16 2027-10-03 2027-10-04 2027-10-09 ' +
+   '2027-10-11 2027-12-25 2027-12-27').split(' ').forEach(function (d) { o[d] = 1; });
+  return o;
+})({});
+
+function alarmErr_(kind, key) { return new Error(kind + ': ' + T_('alarms.' + key, { n: ALARMS_.MAX, c: ALARMS_.LABEL })); }
+
+/* ------------------------------------------------------------------ local time */
+
+var ALARM_TZ_FMT_ = {};
+function alarmFmt_(tz) {
+  if (!ALARM_TZ_FMT_[tz]) ALARM_TZ_FMT_[tz] = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric',
+    day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+  return ALARM_TZ_FMT_[tz];
+}
+
+/* a client's zone if it is a real place's, else '' (a browser that hides its zone says UTC: that must not move every alarm) */
+function alarmTz_(tz) {
+  tz = String(tz || '');
+  if (tz.length > 40 || !/^[A-Z][A-Za-z_]+\/[A-Za-z0-9_+\-\/]+$/.test(tz) || /^Etc\//.test(tz)) return '';
+  try { alarmFmt_(tz); return tz; } catch (e) { return ''; }
+}
+
+function alarmParts_(ms, tz) {
+  var p = {};
+  alarmFmt_(tz).formatToParts(ms).forEach(function (x) { p[x.type] = Number(x.value); });
+  return { y: p.year, m: p.month, d: p.day, h: p.hour, i: p.minute, s: p.second };
+}
+
+/* local date and time -> ms (a day past the month's end rolls over) */
+function alarmMs_(y, m, d, h, i, tz) {
+  var want = Date.UTC(y, m - 1, d, h, i, 0), t = want, n;
+  for (n = 0; n < 3; n++) {
+    var p = alarmParts_(t, tz), diff = want - Date.UTC(p.y, p.m - 1, p.d, p.h, p.i, p.s);
+    if (!diff) break;
+    t += diff;
+  }
+  return t;
+}
+
+/* the date `n` days after the local date of `ms`: {y, m, d, dow (0 Monday), key 'YYYY-MM-DD'} */
+function alarmDay_(ms, n, tz) {
+  var p = alarmParts_(ms, tz), u = new Date(Date.UTC(p.y, p.m - 1, p.d + n));
+  return { y: u.getUTCFullYear(), m: u.getUTCMonth() + 1, d: u.getUTCDate(), dow: (u.getUTCDay() + 6) % 7, key: u.toISOString().slice(0, 10) };
+}
+
+function alarmTime_(t) { var m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(t)); return m ? { h: Number(m[1]), i: Number(m[2]) } : null; }
+function alarmHM_(h, i) { return ('0' + h).slice(-2) + ':' + ('0' + i).slice(-2); }
+
+/* the next time the clock shows `t`, after `now` */
+function alarmNext_(t, now, tz) {
+  var c = alarmTime_(t), n, day, ms;
+  for (n = 0; n < 3; n++) { day = alarmDay_(now, n, tz); ms = alarmMs_(day.y, day.m, day.d, c.h, c.i, tz); if (ms > now) return ms; }
+  return ms;
+}
+
+/* the times an item rings, ascending: the next ALARMS_.FIRES and the unanswered ones of the last hour */
+function alarmFires_(it, now, tz) {
+  if (!it.on) return [];
+  var out = [], floor = Math.max(it.ack, now - ALARMS_.LATE_MS - 1), n, day, ms, c;
+  if (it.snooze > floor) out.push(it.snooze);
+  floor = Math.max(floor, it.since);
+  if (it.kind === 'timer' || !it.days) { if (it.at > floor) out.push(it.at); }
+  else {
+    c = alarmTime_(it.t);
+    for (n = 0; n < 400 && out.length < ALARMS_.FIRES; n++) {
+      day = alarmDay_(floor, n, tz);
+      if (!(it.days >> day.dow & 1) || (it.hol && ALARM_HOLIDAYS_[day.key])) continue;
+      ms = alarmMs_(day.y, day.m, day.d, c.h, c.i, tz);
+      if (ms > floor && ms !== it.skip) out.push(ms);
+    }
+  }
+  return out.sort(function (a, b) { return a - b; }).filter(function (x, k, l) { return !k || x !== l[k - 1]; });
+}
+
+/* the next regular time of a repeating alarm, whatever is skipped */
+function alarmRegular_(it, now, tz) {
+  var f = alarmFires_({ on: 1, kind: 'alarm', days: it.days, t: it.t, hol: it.hol, ack: now, since: now, snooze: 0, skip: 0 }, now, tz);
+  return f.length ? f[0] : 0;
+}
+
+/* ------------------------------------------------------------------ the document */
+
+function alarmsDoc_(aid) {
+  var v = docValue_(aid, 'alarms') || {}, items = [];
+  (Array.isArray(v.items) ? v.items : []).forEach(function (it) {
+    if (!it || !/^a[0-9a-f]{8}$/.test(String(it.id)) || !alarmTime_(it.t)) return;
+    ['on', 'days', 'at', 'mins', 'rise', 'hol', 'snz', 'skip', 'since', 'ack', 'org', 'snooze', 'autos', 'rev'].forEach(function (k) { it[k] = Number(it[k]) || 0; });
+    it.label = String(it.label || ''); it.act = String(it.act || '');
+    items.push(it);
+  });
+  return { tz: alarmTz_(v.tz) || ALARMS_.TZ, items: items, reqs: Array.isArray(v.reqs) ? v.reqs.map(String) : [] };
+}
+
+/* the settled list: a one-time alarm whose hour of being late is over is off, such a timer goes (nobody was there to ring it) */
+function alarmSettle_(items, now) {
+  var old = now - ALARMS_.LATE_MS;
+  return items.filter(function (it) {
+    if (!it.on || (it.kind === 'alarm' && it.days) || it.at >= old || it.snooze >= old) return true;
+    it.on = 0; it.snooze = 0;
+    return it.kind !== 'timer';
+  });
+}
+
+function alarmsView_(aid) {
+  var d = read_(docKey_(aid, 'alarms')), doc = alarmsDoc_(aid), now = Date.now(), acct = read_('a:' + aid) || { devs: {} }, phone = 0, armed = 0;
+  Object.keys(acct.devs).forEach(function (id) {
+    if (acct.devs[id].kind !== 'android') return;
+    phone = 1;
+    var m = read_(docKey_(aid, 'm-' + devPath_(id)));
+    armed = Math.max(armed, (m && m.value && Number(m.value.alarmSeq)) || 0);
+  });
+  var items = alarmSettle_(doc.items, now).map(function (it) {
+    return { id: it.id, kind: it.kind, label: it.label, on: it.on, t: it.t, days: it.days, at: it.at, mins: it.mins, dev: it.dev, rise: it.rise,
+      hol: it.hol, snz: it.snz, skip: it.skip > now ? it.skip : 0, since: it.since, ack: it.ack, snooze: it.snooze, autos: it.autos, rev: it.rev,
+      fires: alarmFires_(it, now, doc.tz) };
+  });
+  return { now: now, seq: d ? Number(d.seq) || 0 : 0, tz: doc.tz, max: ALARMS_.MAX, phone: phone, armed: armed, items: items };
+}
+
+function alarmsSeq_(aid) { var d = read_(docKey_(aid, 'alarms')); return d ? Number(d.seq) || 0 : 0; }
+
+function alarmInt_(v, lo, hi) {
+  var n = typeof v === 'boolean' ? Number(v) : v === '' || v === null ? NaN : Math.floor(Number(v));
+  if (!(n >= lo && n <= hi)) throw alarmErr_('invalid_argument', 'patch');
+  return n;
+}
+
+function alarmLabel_(v) {
+  var s = String(v === undefined || v === null ? '' : v).replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (Array.from(s).length > ALARMS_.LABEL) throw alarmErr_('invalid_argument', 'label');
+  return s;
+}
+
+/* lays the fields of `p` (a new alarm or a patch) over `it`; a change of when it rings starts it afresh, so no past time rings */
+function alarmApply_(it, p, now, tz) {
+  var any = false, when = false, k, c;
+  if (p.label !== undefined) { it.label = alarmLabel_(p.label); any = true; }
+  if (p.dev !== undefined) {
+    if (['auto', 'phone', 'pc', 'all'].indexOf(p.dev) < 0) throw alarmErr_('invalid_argument', 'patch');
+    it.dev = p.dev; any = true;
+  }
+  if (p.rise !== undefined) { it.rise = alarmInt_(p.rise, 0, 1); any = true; }
+  if (p.snz !== undefined) { it.snz = alarmInt_(p.snz, 5, 30); any = true; }
+  if (it.kind === 'timer') {
+    if (p.mins !== undefined) {
+      k = Number(p.mins);
+      if (!(k >= ALARMS_.MIN_MINS && k <= ALARMS_.MAX_MINS)) throw alarmErr_('invalid_argument', 'patch');
+      it.mins = k; it.on = 1; when = true;
+    }
+    if (p.on !== undefined) { it.on = alarmInt_(p.on, 0, 1); when = true; }   // on = starts again with its length
+    if (when && it.on) {
+      it.at = now + Math.round(it.mins * 60000);
+      c = alarmParts_(it.at, tz);
+      it.t = alarmHM_(c.h, c.i);
+    }
+  } else {
+    var moved = false, wasOn = it.on;
+    if (p.t !== undefined) {
+      if (!alarmTime_(p.t)) throw alarmErr_('invalid_argument', 'patch');
+      it.t = String(p.t); moved = true;
+    }
+    if (p.days !== undefined) { it.days = alarmInt_(p.days, 0, 127); moved = true; }
+    if (p.hol !== undefined) { it.hol = alarmInt_(p.hol, 0, 1); it.skip = 0; any = true; }
+    if (p.on !== undefined) { it.on = alarmInt_(p.on, 0, 1); any = true; }
+    if (p.at && !it.days) {
+      k = Number(p.at);
+      if (!(k > now && k < now + ALARMS_.FUTURE_MS)) throw alarmErr_('invalid_argument', 'past');
+      it.at = Math.floor(k / 60000) * 60000;
+      c = alarmParts_(it.at, tz);
+      it.t = alarmHM_(c.h, c.i);
+      moved = true;
+    } else if (!it.days && (moved || (it.on && !wasOn && it.at <= now))) it.at = alarmNext_(it.t, now, tz);
+    if (it.days) it.at = 0;
+    when = moved || it.on !== wasOn;
+  }
+  if (when) { it.since = now; it.ack = it.snooze = it.org = it.autos = it.skip = 0; it.act = ''; }
+  if (p.skipNext !== undefined && it.kind === 'alarm' && it.days) {
+    it.skip = alarmInt_(p.skipNext, 0, 1) ? alarmRegular_(it, now, tz) : 0;
+    any = true;
+  }
+  if (!any && !when) throw alarmErr_('invalid_argument', 'patch');
+}
+
+/* how a fire ended on a device. The higher act wins for one fire (a stop after another device's 다시 알림 stops that too); an
+   older or weaker answer changes nothing. `w` = when it was pressed (an answer kept offline), so both sides work out one
+   다시 알림 time. Returns whether anything changed. */
+function alarmDone_(doc, it, at, act, w, now) {
+  if (!ALARMS_.RANK[act] || !(at > 0) || (at > now + 60000 && at !== it.snooze)) throw alarmErr_('invalid_argument', 'patch');
+  var chain = act === 'stop' && at === it.org && it.snooze > 0;   // the stop of the fire the pending 다시 알림 comes from
+  if (!chain && (at <= it.since || at < it.ack || (at === it.ack && ALARMS_.RANK[act] <= (ALARMS_.RANK[it.act] || 0)))) return false;
+  if (at !== it.ack && at !== it.snooze && !chain) { it.org = at; it.autos = 0; }
+  it.ack = Math.max(it.ack, at);
+  it.act = act;
+  it.snooze = 0;
+  if (act === 'auto') it.autos++;
+  if (act === 'snooze' || (act === 'auto' && it.autos <= ALARMS_.AUTOS)) {
+    if (act === 'snooze') it.autos = 0;
+    it.snooze = Math.max(Number(w) > 0 ? Math.min(Number(w), now) : now, at) + it.snz * 60000;
+    it.on = 1;
+    return true;
+  }
+  it.autos = 0;
+  if (it.kind === 'timer') doc.items.splice(doc.items.indexOf(it), 1);
+  else if (!it.days) it.on = 0;
+  return true;
+}
+
+/* one change, op 'add' | 'set' | 'del' | 'done'; the answer is the view */
+function alarmDo_(aid, by, op, a) {
+  a = a && typeof a === 'object' ? a : {};
+  var req = String(a.req || '');
+  if (!/^[0-9A-Za-z_-]{8,64}$/.test(req)) throw alarmErr_('invalid_argument', 'req');
+  rateLimit_('alarm', aid, by);
+  return locked_(function () {
+    var now = Date.now(), doc = alarmsDoc_(aid), it = null, view;
+    if (doc.reqs.indexOf(req) >= 0) { view = alarmsView_(aid); view.repeat = true; return view; }
+    doc.items = alarmSettle_(doc.items, now);
+    if (op === 'add' || op === 'set') doc.tz = alarmTz_(a.tz) || doc.tz;
+    if (op === 'add') {
+      if (doc.items.length >= ALARMS_.MAX) throw alarmErr_('busy', 'full');
+      var p = a.alarm && typeof a.alarm === 'object' ? a.alarm : alarmParse_(a.text, now, doc.tz), timer = p.kind === 'timer', q = {}, id;
+      if (timer ? p.mins === undefined : !p.t && !p.at) throw alarmErr_('invalid_argument', 'patch');
+      do id = 'a' + random_().slice(0, 8); while (doc.items.some(function (x) { return x.id === id; }));
+      it = { id: id, kind: timer ? 'timer' : 'alarm', label: '', on: 1, t: '00:00', days: 0, at: 0, mins: 0, dev: 'auto', rise: 1, hol: 0, snz: 5,
+        skip: 0, since: now, ack: 0, act: '', org: 0, snooze: 0, autos: 0, rev: 0 };
+      ['t', 'days', 'at', 'mins', 'label', 'dev', 'rise', 'hol', 'snz'].forEach(function (k) { if (p[k] !== undefined && p[k] !== null) q[k] = p[k]; });
+      alarmApply_(it, q, now, doc.tz);
+      doc.items.push(it);
+    } else {
+      doc.items.forEach(function (x) { if (x.id === String(a.id || '')) it = x; });
+      if (!it && op === 'done') return alarmsView_(aid);   // deleted meanwhile: there is nothing left to stop
+      if (!it) throw alarmErr_('not_found', 'none');
+      if (op === 'del') doc.items.splice(doc.items.indexOf(it), 1);
+      else if (op === 'set') alarmApply_(it, a.patch && typeof a.patch === 'object' ? a.patch : {}, now, doc.tz);
+      else if (!alarmDone_(doc, it, Math.floor(Number(a.at)), String(a.act || ''), a.w, now)) return alarmsView_(aid);
+    }
+    var n = bump_(aid);
+    if (op === 'add' || op === 'set') it.rev = n;
+    doc.reqs.push(req);
+    while (doc.reqs.length > ALARMS_.REQ_KEEP) doc.reqs.shift();
+    write_(docKey_(aid, 'alarms'), { seq: n, value: { tz: doc.tz, items: doc.items, reqs: doc.reqs }, at: now, by: by });
+    view = alarmsView_(aid);
+    if (op === 'add') view.id = it.id;
+    return view;
+  });
+}
+
+/* what plain words mean, nothing written: {now, kind, t, days, at, mins, label, hol, next: the first ring} */
+function alarmPreview_(aid, a) {
+  a = a && typeof a === 'object' ? a : {};
+  var now = Date.now(), tz = alarmTz_(a.tz) || alarmsDoc_(aid).tz, p = alarmParse_(a.text, now, tz);
+  p.next = p.kind === 'timer' ? now + Math.round(p.mins * 60000) : p.days ? alarmRegular_(p, now, tz) : p.at;
+  p.now = now;
+  return p;
+}
+
+/* ------------------------------------------------------------------ plain words (Korean, English, Japanese) */
+
+var ALARM_KO_N_ = { '한': 1, '두': 2, '세': 3, '네': 4, '다섯': 5, '여섯': 6, '일곱': 7, '여덟': 8, '아홉': 9, '열': 10, '열한': 11, '열두': 12 };
+var ALARM_MONTHS_ = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+var ALARM_EN_DAYS_ = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+var ALARM_MARK_ = { '오전': 'am', '새벽': 'am', '아침': 'am', '午前': 'am', '朝': 'am', '오후': 'pm', '저녁': 'pm', '午後': 'pm', '夕方': 'pm',
+  '밤': 'night', '夜': 'night', '낮': 'noon', '점심': 'noon', '昼': 'noon' };
+
+/* "오십" -> 50 */
+function alarmSino_(s) {
+  var d = '일이삼사오육칠팔구', m = /^([일이삼사오육칠팔구]?)(십?)([일이삼사오육칠팔구]?)$/.exec(s);
+  if (!m) return 0;
+  return m[2] ? (m[1] ? d.indexOf(m[1]) + 1 : 1) * 10 + (m[3] ? d.indexOf(m[3]) + 1 : 0) : m[3] ? 0 : d.indexOf(m[1]) + 1;
+}
+
+/* the text being read: take(re) cuts the first match out and returns it */
+function alarmWords_(text) {
+  var w = { s: ' ' + String(text === undefined || text === null ? '' : text).normalize('NFKC').replace(/\s+/g, ' ').trim() + ' ' };
+  w.take = function (re) {
+    var m = re.exec(w.s);
+    if (m) w.s = w.s.slice(0, m.index) + ' ' + w.s.slice(m.index + m[0].length);
+    return m;
+  };
+  return w;
+}
+
+/* a clock time in the text: {h, i, mark: am | pm | night | noon | '' (not said), literal: no half of the day to guess} or null */
+function alarmClock_(w) {
+  var KO = '(?:(오전|오후|아침|새벽|저녁|밤|낮|점심)\\s*(?:에\\s*)?)?', JA = '(午前|午後|朝|夜|夕方|昼)?\\s*の?\\s*', KOEND = '(?:에는|에|쯤|까지)?', m, h;
+  function at(hh, i, mark, literal) { hh = Number(hh); i = Number(i) || 0; return hh <= 24 && i < 60 ? { h: hh, i: i, mark: mark || '', literal: !!literal } : null; }
+  if (w.take(/(정오|\bnoon\b|\bmidday\b|正午)(에|に)?/i)) return at(12, 0, '', true);
+  if (w.take(/(자정|\bmidnight\b|真夜中)(에|に)?/i)) return at(0, 0, '', true);
+  if ((m = w.take(new RegExp(KO + '(?<!\\d)([01]?\\d|2[0-4])\\s*시(?!간)\\s*(?:(반)|([0-5]?\\d)\\s*분)?' + KOEND)))) return at(m[2], m[3] ? 30 : m[4], ALARM_MARK_[m[1]]);
+  if ((m = w.take(new RegExp(KO + '(?<![가-힣])(열한|열두|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\\s*시(?!간)\\s*(?:(반)|([0-5]?\\d)\\s*분)?' + KOEND + '(?![가-힣])')))) return at(ALARM_KO_N_[m[2]], m[3] ? 30 : m[4], ALARM_MARK_[m[1]]);
+  if ((m = w.take(new RegExp(JA + '(?<!\\d)([01]?\\d|2[0-4])\\s*時(?!間)\\s*(?:(半)|([0-5]?\\d)\\s*分)?に?')))) return at(m[2], m[3] ? 30 : m[4], ALARM_MARK_[m[1]]);
+  if ((m = w.take(/(?:\bat\s+)?\b(half past|quarter past|quarter to)\s+(1[0-2]|[1-9])\b(?:\s*([ap])\.?m\b\.?)?/i))) {
+    h = Number(m[2]) - (/to$/i.test(m[1]) ? 1 : 0);
+    return at(h || 12, /to$/i.test(m[1]) ? 45 : /half/i.test(m[1]) ? 30 : 15, m[3] ? m[3].toLowerCase() + 'm' : '');
+  }
+  if ((m = w.take(/(?:\bat\s+|@\s*)?(?<![\d:.\/-])(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?m\b\.?/i))) return at(m[1], m[2], m[3].toLowerCase() + 'm');
+  if ((m = w.take(new RegExp('(?:\\bat\\s+|@\\s*)?' + KO + JA + '(?<![\\d:/.-])([01]?\\d|2[0-4]):([0-5]\\d)(?::[0-5]\\d)?(?![\\d:])(?:に)?' + KOEND)))) return at(m[3], m[4], ALARM_MARK_[m[1] || m[2]], /^0/.test(m[3]));
+  if ((m = w.take(/(?:\bat\s+|@\s*|\btonight\s+(?=\d+ $))(2[0-3]|1\d|\d)(?![\d:])\b(?!\s*(?:m|min|h|hr|s|sec|분|시간|초)\b)/i))) return at(m[1], 0, /tonight/i.test(m[0]) ? 'night' : '');
+  return null;
+}
+
+/* a length of time in the text, in minutes, or 0 */
+function alarmLength_(w) {
+  var secs = 0, m, after = '\\s*(?:뒤에|뒤|후에|후|있다가|이따가|동안|後に|後)?';
+  if (w.take(new RegExp('(?<![가-힣])반\\s*시간' + after)) || w.take(/\b(?:in\s+)?half an hour\b(?:\s+later)?/i)) secs += 1800;
+  if ((m = w.take(new RegExp('(\\d+(?:\\.\\d+)?)\\s*(?:시간|時間)\\s*(반|半)?' + after)))) secs += Number(m[1]) * 3600 + (m[2] ? 1800 : 0);
+  else if ((m = w.take(new RegExp('(?<![가-힣])(한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\\s*시간\\s*(반)?' + after)))) secs += ALARM_KO_N_[m[1]] * 3600 + (m[2] ? 1800 : 0);
+  else if ((m = w.take(/\b(?:in\s+)?(\d+(?:\.\d+)?)\s*h(?:ours?|rs?)?(?=\d|\b)(?:\s+(?:later|from now))?/i))) secs += Number(m[1]) * 3600;
+  else if (w.take(/\b(?:in\s+)?an hour\b(?:\s+(?:later|from now))?/i)) secs += 3600;
+  if ((m = w.take(new RegExp('(?<![\\d.])(\\d+(?:\\.\\d+)?)\\s*(?:분|分)(?:짜리|間)?' + after)))) secs += Number(m[1]) * 60;
+  else if ((m = w.take(/(?<![가-힣])([일이삼사오육칠팔구]?십[일이삼사오육칠팔구]?|[일이삼사오육칠팔구])\s*분\s*(?:뒤에|뒤|후에|후|있다가|동안|(?=타이머))/)) && alarmSino_(m[1])) secs += alarmSino_(m[1]) * 60;
+  else if ((m = w.take(/(?:\b(?:in|and)\s+)?(?<![\d.])(\d+(?:\.\d+)?)\s*m(?:in(?:ute)?s?)?\b(?:\s+(?:later|from now))?/i))) secs += Number(m[1]) * 60;
+  else if (w.take(/\b(?:in\s+)?a minute\b/i)) secs += 60;
+  if ((m = w.take(new RegExp('(?<![\\d.])(\\d+)\\s*(?:초|秒)(?:間)?' + after)))) secs += Number(m[1]);
+  else if ((m = w.take(/(?:\b(?:in|and)\s+)?(?<![\d.])(\d+)\s*s(?:ec(?:ond)?s?)?\b(?:\s+(?:later|from now))?/i))) secs += Number(m[1]);
+  return secs / 60;
+}
+
+/* a date in the text: {y, m, d, year: the year was said} or null */
+function alarmDate_(w, now, tz) {
+  var here = alarmDay_(now, 0, tz), m;
+  if (w.take(/\bday after tomorrow\b|내일\s*모레|모레|明後日|あさって/i)) return alarmDay_(now, 2, tz);
+  if (w.take(/글피|しあさって/)) return alarmDay_(now, 3, tz);
+  if (w.take(/\b(?:tomorrow|tmrw|tmr)\b|내일|明日|あした/i)) return alarmDay_(now, 1, tz);
+  if ((m = w.take(/(\d+)\s*[일日]\s*(?:뒤에|뒤|후에|후|後に|後)|\bin (\d+) days?\b/i))) return alarmDay_(now, Math.min(700, Number(m[1] || m[2])), tz);
+  if ((m = w.take(/(20\d\d)\s*[-.\/년年]\s*(1[0-2]|0?[1-9])\s*[-.\/월月]\s*(3[01]|[12]\d|0?[1-9])\s*[일日]?(?:에|に)?/))) return { y: Number(m[1]), m: Number(m[2]), d: Number(m[3]), year: true };
+  if ((m = w.take(/(1[0-2]|0?[1-9])\s*[월月]\s*(3[01]|[12]\d|0?[1-9])\s*[일日](?:에|に)?/)) || (m = w.take(/(?<![\d\/])(1[0-2]|0?[1-9])\/(3[01]|[12]\d|0?[1-9])(?![\d\/])/)))
+    return { y: here.y, m: Number(m[1]), d: Number(m[2]) };
+  if ((m = w.take(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(3[01]|[12]\d|0?[1-9])(?:st|nd|rd|th)?\b/i))) return { y: here.y, m: ALARM_MONTHS_.indexOf(m[1].toLowerCase()) + 1, d: Number(m[2]) };
+  if ((m = w.take(/\b(3[01]|[12]\d|0?[1-9])(?:st|nd|rd|th)?\s+(?:of\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i))) return { y: here.y, m: ALARM_MONTHS_.indexOf(m[2].toLowerCase()) + 1, d: Number(m[1]) };
+  return null;
+}
+
+/* weekdays in the text: {rep: day bits of a repeat, 0 = none, single: one weekday (0 Monday), -1 = none, week: 1 = next week's} */
+function alarmDays_(w) {
+  var KD = '월화수목금토일', JD = '月火水木金土日', bits = 0, n = 0, single = -1, every = false, week = 0, m, i;
+  function day(x) { if (!(bits >> x & 1)) n++; bits |= 1 << x; single = x; }
+  function all(str, names) { str.split('').forEach(function (c) { if (names.indexOf(c) >= 0) day(names.indexOf(c)); }); }
+  function rising(str) { var l = str.replace(/[^가-힣]/g, ''); return l !== '금일' && l.split('').every(function (c, k) { return !k || KD.indexOf(c) > KD.indexOf(l[k - 1]); }); }
+  function range(a, b) { for (i = a; ; i = (i + 1) % 7) { day(i); if (i === b) break; } every = true; }
+  if (w.take(/매일|날마다|\bevery ?day\b|\beach day\b|\bdaily\b|毎日/i)) return { rep: 127 };
+  if (w.take(/(?:매주\s*)?(?:평일|주중)(?:마다|에는|에|엔)?|\b(?:every\s+|on\s+)?(?:weekdays?|workdays?)\b|平日/i)) return { rep: 31 };
+  if (w.take(/(?:매주\s*)?주말(?:마다|에는|에|엔)?|\b(?:every\s+|on\s+)?weekends?\b|週末/i)) return { rep: 96 };
+  if (w.take(/다음\s*주|来週|\bnext week\b/i)) week = 1; else w.take(/이번\s*주|今週|\bthis week\b/i);
+  if (w.take(/매주|毎週/)) every = true;
+  if ((m = w.take(/(?<=[\s,])([월화수목금토일])(?:요일)?\s*(?:[~-]|부터)\s*([월화수목금토일])(?:요일)?(?:까지)?(?:마다|에는|에)?(?=[\s,])/))) range(KD.indexOf(m[1]), KD.indexOf(m[2]));
+  else if ((m = w.take(/\b(mon|tue|wed|thu|fri|sat|sun)[a-z]*\s*(?:-|~|to|through)\s*(mon|tue|wed|thu|fri|sat|sun)[a-z]*\b/i))) range(ALARM_EN_DAYS_.indexOf(m[1].toLowerCase()), ALARM_EN_DAYS_.indexOf(m[2].toLowerCase()));
+  else if ((m = w.take(/([月火水木金土日])(?:曜日?)?\s*(?:[~-]|から)\s*([月火水木金土日])(?:曜日?)?(?:まで)?(?=\s)/))) range(JD.indexOf(m[1]), JD.indexOf(m[2]));
+  else {
+    while ((m = w.take(/(?<=[\s,])([월화수목금토일](?:[\s,·\/]*[월화수목금토일])*)\s*요일(마다|에는|에|엔|은|날)?(?![가-힣])/))) { all(m[1], KD); if (m[2] === '마다') every = true; }
+    if (!n && (m = /\s([월화수목금토일](?:[,·\/ ]*[월화수목금토일])+)(?:마다|에는|에)?(?=\s)/.exec(w.s)) && rising(m[1])) {   // 월수금, not 토목 ("civil works") or 금일 ("today")
+      w.s = w.s.slice(0, m.index) + ' ' + w.s.slice(m.index + m[0].length);
+      all(m[1], KD);
+      every = true;
+    }
+    if (!n && every && (m = w.take(/(?<=\s)([월화수목금토일])(?=\s)/))) all(m[1], KD);
+    while ((m = w.take(/([月火水木金土日](?:[・,、\s]*[月火水木金土日])*)曜日?に?/))) all(m[1], JD);
+    if (!n && (m = w.take(every ? /(?<=\s)([月火水木金土日]+)(?=\s|の)/ : /(?<=\s)([月火水木金土日](?:[・,、]*[月火水木金土日])+)(?=\s|の)/))) all(m[1], JD);
+    while ((m = w.take(/\b(?:(every|each)\s+)?(?:on\s+|this\s+|next\s+|and\s+)?(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)(s)?\b[,&]?/i))) {
+      day(ALARM_EN_DAYS_.indexOf(m[2].slice(0, 3).toLowerCase()));
+      if (m[1] || (m[3] && /day$/i.test(m[2]))) every = true;
+    }
+  }
+  return { rep: n > 1 || (n && every) ? bits : 0, single: n ? single : -1, week: week };
+}
+
+/* text -> {kind, t, days, at, mins, label, hol}; throws when it holds no time */
+function alarmParse_(text, now, tz) {
+  var w = alarmWords_(text), out = { kind: 'alarm', days: 0, at: 0, label: '', hol: 0 }, m, i;
+  if (w.s.length < 3 || w.s.length > ALARMS_.TEXT + 2) throw alarmErr_('invalid_argument', 'text');
+  if (w.take(/(국경일|공휴일|휴일)\s*(은|는|엔|에는|에|을)?\s*(빼고|제외하고|제외|말고|쉬고|쉼)/) ||
+      w.take(/\b(?:except|excluding|without|skip|skipping|but not|not on)\s+(?:on\s+)?(?:public\s+)?holidays?\b/i) ||
+      w.take(/(祝日|休日)(は|を|以外)?\s*(除く|除いて|なし|抜き|以外|休み)/)) out.hol = 1;
+
+  var clock = alarmClock_(w);
+  if (!clock) {   // no clock: a length of time is a timer
+    out.mins = alarmLength_(w);
+    if (out.mins) {
+      if (out.mins < ALARMS_.MIN_MINS || out.mins > ALARMS_.MAX_MINS) throw alarmErr_('invalid_argument', 'text');
+      out.kind = 'timer'; out.hol = 0; out.label = alarmRest_(w.s);
+      return out;
+    }
+    delete out.mins;
+    m = /^ (2[0-3]|1\d|\d) $/.exec(w.s);   // "7"
+    if (!m) throw alarmErr_('invalid_argument', 'text');
+    w.s = ' ';
+    clock = { h: Number(m[1]), i: 0, mark: '', literal: false };
+  }
+
+  var tonight = !!w.take(/\btonight\b|오늘\s*밤|今夜/i), today = tonight || !!w.take(/\btoday\b|오늘|今日/i);
+  /* the half of the day said away from the clock ("7시 저녁 약"): 오전 / 오후 go, the other words stay in the label */
+  if (!clock.mark && !clock.literal && clock.h >= 1 && clock.h <= 12) {
+    if (tonight) clock.mark = 'night';
+    else if ((m = w.take(/(오전|오후|午前|午後)/))) clock.mark = ALARM_MARK_[m[1]];
+    else if (w.take(/\bin the morning\b/i)) clock.mark = 'am';
+    else if (w.take(/\bin the (?:afternoon|evening)\b|\bat night\b/i)) clock.mark = 'pm';
+    else if ((m = /(아침|새벽|저녁|밤|朝|夜|夕方)(?=\s|약|밥|식사|운동)|\b(morning|evening|dinner)\b/i.exec(w.s))) clock.mark = m[1] ? ALARM_MARK_[m[1]] : /morning/i.test(m[2]) ? 'am' : 'pm';
+  }
+
+  var date = today ? null : alarmDate_(w, now, tz), days = alarmDays_(w);
+  w.take(/\bevery\b|\s마다(?=\s)/i);
+
+  var h = clock.h, mk = clock.mark, both = false, plus = 0;   // plus: 밤 12시 is the next day's 0:00
+  if (h === 24) { h = 0; plus = 1; }
+  else if (mk === 'am') h = h % 12 + (h > 12 ? 12 : 0);
+  else if (mk === 'pm') h = h < 12 ? h + 12 : h;
+  else if (mk === 'noon') h = h >= 1 && h <= 6 ? h + 12 : h;
+  else if (mk === 'night') { if (h === 12 || h === 0) { h = 0; plus = 1; } else if (h >= 5 && h < 12) h += 12; }
+  else both = !clock.literal && h >= 1 && h <= 12;
+  var guess = both ? (h >= 5 && h <= 12 ? h : h + 12) : h;   // 5-11 is the morning, 12 and 1-4 the afternoon
+
+  if (days.rep) { out.days = days.rep; out.t = alarmHM_(guess, clock.i); }
+  else {
+    var here = alarmDay_(now, 0, tz), at = 0, on = function (d, hh, n) { return alarmMs_(d.y, d.m, d.d + n, hh, clock.i, tz); };
+    if (date) {
+      var real = new Date(Date.UTC(date.y, date.m - 1, date.d));
+      at = on(date, guess, plus);
+      if (!date.key && !date.year && at <= now) { date.y++; real = new Date(Date.UTC(date.y, date.m - 1, date.d)); at = on(date, guess, plus); }
+      if (real.getUTCDate() !== date.d) throw alarmErr_('invalid_argument', 'text');   // 2월 30일
+      if (at <= now) throw alarmErr_('invalid_argument', 'past');
+      if (at > now + ALARMS_.FUTURE_MS) throw alarmErr_('invalid_argument', 'text');
+    } else if (days.single >= 0) {
+      i = days.week ? 7 - here.dow + days.single : (days.single - here.dow + 7) % 7;
+      at = on(here, guess, i + plus);
+      if (at <= now) at = on(here, guess, i + plus + 7);
+    } else {   // today, or the next time the clock shows it; with the half not said, whichever comes first
+      for (i = 0; i < 3 && !at; i++) (both ? [h % 12, h % 12 + 12] : [h]).forEach(function (x) { var t = on(here, x, i); if (!at && t > now) at = t; });
+    }
+    out.at = at;
+    m = alarmParts_(at, tz);
+    out.t = alarmHM_(m.h, m.i);
+    out.hol = 0;
+  }
+  out.label = alarmRest_(w.s);
+  return out;
+}
+
+/* the words left over, without the ones that only ask for an alarm */
+function alarmRest_(s) {
+  var edge = /^(?:[\s,.:;·~!\-]+|(?:at|on|for|in|to|and|set|please|an?|the)\s+(?=\S)|(?:에는|에|쯤|に|の|で)\s)|(?:[\s,.:;·~\-]+|(?:^|\s)(?:at|on|for|in|and|set|에|に|の|で))$/i, was;
+  s = s.replace(/\b(?:remind me to|remind me|wake me up|wake me|alarm|timer)\b/ig, ' ')
+    .replace(/(?:알람|타이머)\s*(?:을|를|좀)?\s*(?:맞춰\s*줘|설정\s*해\s*줘|켜\s*줘|해\s*줘)?|깨워\s*줘|알려\s*줘|アラーム|タイマー|起こして/g, ' ').replace(/\s+/g, ' ').trim();
+  do { was = s; s = s.replace(edge, '').trim(); } while (s !== was);
+  return Array.from(s).slice(0, ALARMS_.LABEL).join('');
+}

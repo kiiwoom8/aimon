@@ -104,7 +104,8 @@ var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim:
                 tourDone: 1, achvSeen: 1, achvPending: 1,
                 socialInbox: 1, socialWave: 1, socialAck: 1,
                 parcelSend: 1, parcelReady: 1, parcelCancel: 1, parcelInbox: 1, parcelGet: 1, parcelGot: 1, parcelUnbag: 1,
-                notes: 1, noteAdd: 1, noteSet: 1, noteDel: 1, noteDraft: 1 };
+                notes: 1, noteAdd: 1, noteSet: 1, noteDel: 1, noteDraft: 1,
+                alarms: 1, alarmAdd: 1, alarmParse: 1, alarmSet: 1, alarmDel: 1, alarmDone: 1 };
 var UNSIGNED_OK_ = { whoami: 1, forget: 1 };   // a device of an account without a Google address may only do these
 var GONE_ = { register: 1, pairJoin: 1, pairCode: 1 };
 
@@ -494,6 +495,13 @@ var API_ = {
   noteAdd: function (me, req, text, due, id, k) { return noteDo_(me.account, me.device, req, 'add', { text: text, due: due, id: id, k: k }); },
   noteSet: function (me, req, id, patch) { patch = patch && typeof patch === 'object' ? patch : {}; patch.id = id; return noteDo_(me.account, me.device, req, 'set', patch); },
   noteDel: function (me, req, id) { return noteDo_(me.account, me.device, req, 'del', { id: id }); },
+  /* ---- 알람 (Alarms.js): every change is one object with a request id ---- */
+  alarms: function (me) { return alarmsView_(me.account); },
+  alarmParse: function (me, a) { return alarmPreview_(me.account, a); },
+  alarmAdd: function (me, a) { return alarmDo_(me.account, me.device, 'add', a); },
+  alarmSet: function (me, a) { return alarmDo_(me.account, me.device, 'set', a); },
+  alarmDel: function (me, a) { return alarmDo_(me.account, me.device, 'del', a); },
+  alarmDone: function (me, a) { return alarmDo_(me.account, me.device, 'done', a); },
   noteDraft: function (me, k, text) { return noteDraftSet_(me.account, me.device, k, text); },
 
   /* ---- 아이몬 플러스 (Plus.js): time granted by the owner, signed like `grant` ---- */
@@ -850,7 +858,7 @@ var API_ = {
 
 /* achv, tour and inbox belonged to the removed achievements, tour and friends (2026-12-04): no client writes them */
 var SERVER_DOCS_ = { wallet: 1, ledger: 1, inventory: 1, catalog: 1, aimons: 1, reports: 1, achv: 1, tour: 1, social: 1, inbox: 1, parcels: 1,
-                     notes: 1, notedraft: 1, days: 1, plus: 1 };   // notes: noteAdd / noteSet / noteDel (Notes.js); plus: the server only; days: the removed 오늘의 기록
+                     notes: 1, notedraft: 1, alarms: 1, days: 1, plus: 1 };   // notes: noteAdd / noteSet / noteDel (Notes.js); plus: the server only; days: the removed 오늘의 기록
 
 /* The Aimons a player owns (docs/SPECIES.md 3, 4.1): a starter Nyamo for every account plus pets bought as eggs in the
    shop, and the admin's own additions. Data lives in assets/species/<line>/species.json; this table is only the
@@ -1721,7 +1729,7 @@ var PET_DEFAULTS_ = { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0, lang: '',
    leave quit aimon as it is"): `web:k`, only with its letter and never hidden; its place in the text does not matter (the
    button stays second to last), and a build from before it skips the word. 아이몬 종료 never has one. The parsers:
    secretary.c bubble_layout, PetBubble.layoutOrder, web.html bbParse. */
-var BUBBLE_ITEMS_ = ['page', 'edit', 'screen', 'record', 'feed', 'file', 'clip', 'find', 'note', 'dismiss', 'quick'];
+var BUBBLE_ITEMS_ = ['page', 'edit', 'screen', 'record', 'feed', 'file', 'clip', 'find', 'note', 'alarm', 'dismiss', 'quick'];
 function bubbleLayout_(v) {
   var s = String(v == null ? '' : v).trim(), seen = {}, keys = {};
   if (s === '') return '';
@@ -1856,6 +1864,7 @@ function status_(aid) {
     themesOwned: THEMES_.filter(function (id) { return themeOwned_(aid, id); }),   // the page's 말풍선 테마 picker enables these
     slotsSeq: slotsSeq_(aid),
     notesSeq: notesView_(aid).seq,
+    alarmsSeq: alarmsSeq_(aid),
     plus: plusView_(aid),
     reports: reportsState_(aid),
     aimon: activePet_(aid),
@@ -2078,6 +2087,12 @@ var WEB_ = {
   noteSet: function (token, a) { var p = a[2] && typeof a[2] === 'object' ? a[2] : {}; p.id = a[1]; return noteDo_(webSession_(token).a, 'web', a[0], 'set', p); },
   noteDel: function (token, a) { return noteDo_(webSession_(token).a, 'web', a[0], 'del', { id: a[1] }); },
   noteDraft: function (token, a) { return noteDraftSet_(webSession_(token).a, 'web', a[0], a[1]); },
+  alarms: function (token) { return alarmsView_(webSession_(token).a); },
+  alarmParse: function (token, a) { return alarmPreview_(webSession_(token).a, a[0]); },
+  alarmAdd: function (token, a) { return alarmDo_(webSession_(token).a, 'web', 'add', a[0]); },
+  alarmSet: function (token, a) { return alarmDo_(webSession_(token).a, 'web', 'set', a[0]); },
+  alarmDel: function (token, a) { return alarmDo_(webSession_(token).a, 'web', 'del', a[0]); },
+  alarmDone: function (token, a) { return alarmDo_(webSession_(token).a, 'web', 'done', a[0]); },
   adminPlus: function (token, a) { return adminPlus_(webSession_(token).a, a[0], a[1]); },
 
   /* runs item `id` of a device's published menu on that device (it long-polls and finds c-<device>) */
