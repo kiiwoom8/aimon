@@ -139,8 +139,12 @@ final class Alarms {
         return true;
     }
 
+    /** the emulator test (AlarmTest) runs with no network: every call fails as an offline phone's does */
+    static volatile boolean offline;
+
     /** one call with one object argument (the alarm calls take `{req, ...}`) */
     static JSONObject call(Context c, String fn, JSONObject arg, int timeoutMs) throws Exception {
+        if (offline) throw new java.io.IOException("offline");
         return Account.request(c, Account.ensure(c), fn, arg == null ? new JSONArray() : new JSONArray().put(arg), timeoutMs);
     }
 
@@ -318,7 +322,7 @@ final class Alarms {
      *  and put back so the menu items the pet service wrote stay (and are not invented while the pet is off). */
     private static void publishSeq(Context app) {
         try {
-            if (!moduleOn(app)) return;
+            if (!moduleOn(app) || offline) return;
             Account.Id id = Account.ensure(app);
             long seq = scheduledSeq(app);
             String name = "m-" + id.device.replace(':', '-');
@@ -335,7 +339,7 @@ final class Alarms {
 
     /* ------------------------------------------------------------ the answers to the server */
 
-    private static JSONArray outbox(Context c) {
+    static JSONArray outbox(Context c) {
         try { return new JSONArray(Account.cache(c).getString("alarmsOutbox", "[]")); } catch (Exception e) { return new JSONArray(); }
     }
 

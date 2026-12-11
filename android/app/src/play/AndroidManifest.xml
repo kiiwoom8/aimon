@@ -11,4 +11,9 @@
     <!-- 알람: Play limits USE_FULL_SCREEN_INTENT to calling and alarm-clock apps (a declaration the owner files); this build rings with
          the loud heads-up notification and, with the "display over other apps" permission the pet already holds, the ring's screen -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" tools:node="remove"/>
+    <!-- 알람 (setAlarmClock is an exact alarm): Play rejects USE_EXACT_ALARM for an app that is not an alarm clock, so this build asks for
+         SCHEDULE_EXACT_ALARM on every Android 12+ (the user's "Alarms & reminders" switch; Alarms.schedule checks canScheduleExactAlarms,
+         falls back to an inexact ring and publishes alarmSeq 0 while it is off) -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" tools:node="remove"/>
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="replace"/>
 </manifest>

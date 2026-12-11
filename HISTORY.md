@@ -5637,7 +5637,9 @@ module page, `TailmonBoot` setting AlarmManager before its pet gate. Manifest: `
   (the first comment said no permission was needed: written from memory, not from the API reference); `alarmSeq` was
   published although nothing was set (now 0, and an inexact fallback rings); nothing read the view when the app was open
   with the pet off; `flush` removed index 0 blindly (now by `req`, one flush at a time); a plain read overwrote a local
-  snooze while answers waited. Rule: a permission or API-level claim is checked against the reference page, not recalled.
+  snooze while answers waited. `AlarmTest` (emulator: the next alarm clock is ours, it rings, 끄기 is kept in the outbox, no
+  network: `Alarms.offline`) now fails when the permission is missing. Play build: no `USE_EXACT_ALARM`, `SCHEDULE_EXACT_ALARM`
+  without `maxSdkVersion` (오아's decision). Rule: a permission or API-level claim is checked against the reference page, not recalled.
 - **Lessons:** a ring that depends on the pet service is no alarm: scheduling lives in a manifest receiver and the kept view.
   A notification-only fallback rings when Android refuses the foreground service. `Tx.t` with a ternary inside hides rows
   from `i18n_test`: write `cond ? Tx.t("A") : Tx.t("B")`.
