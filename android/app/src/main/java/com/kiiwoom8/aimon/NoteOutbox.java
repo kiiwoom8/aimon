@@ -160,7 +160,8 @@ final class NoteOutbox {
         put(c, o);
     }
 
-    /** a change of a note: {text}, {due}, {done: 1 / 0}, {after: id} (right after that note in its list, "" = the top), {k: 0 / 1} */
+    /** a change of a note: {text}, {due}, {done: 1 / 0}, {after: id} (right after that note in its list, "" = the top), {k: 0 / 1};
+     *  with a server of feat >= 2 also {pin: 1 / 0}, {c: 0..11} and {arc: 1 / 0} (to the archive / back out of it) */
     static void set(Context c, String id, JSONObject patch) {
         if (patch == null || patch.length() == 0) return;
         Op o = make("set", id);
@@ -235,14 +236,24 @@ final class NoteOutbox {
                     } else at.pending = true;
                     break;
                 case "set":
-                    if (at == null) break;
+                    if (at == null) {   // an archived note coming back: it shows in its list at once (the archive was read for it)
+                        Notes.Item back = o.patch.has("arc") && o.patch.optInt("arc") == 0 ? Notes.arcFind(o.id) : null;
+                        if (back != null) {
+                            back.arc = 0; back.pending = true; back.ord = LAST;
+                            out.add(back);
+                        }
+                        break;
+                    }
                     at.pending = true;
+                    if (o.patch.has("arc") && o.patch.optInt("arc") == 1) { out.remove(at); break; }   // in the archive now: out of the list
                     if (o.patch.has("text")) at.text = o.patch.optString("text");
                     if (o.patch.has("due") && at.k == 0) at.due = o.patch.optLong("due");
                     if (o.patch.has("done") && at.k == 0) {
                         if (o.patch.optLong("done") != 0) at.done = at.done != 0 ? at.done : Math.max(1, serverNow);
                         else if (at.done != 0) { at.done = 0; at.ord = LAST; }
                     }
+                    if (o.patch.has("pin") && at.done == 0) at.pin = o.patch.optInt("pin") == 1 ? 1 : 0;
+                    if (o.patch.has("c")) at.c = Math.max(0, Math.min(NoteStyle.COLORS - 1, o.patch.optInt("c")));
                     if (o.patch.has("seen")) at.seen = o.patch.optLong("seen") != 0 ? Math.max(1, serverNow) : 0;
                     if (o.patch.has("k")) {
                         int k = o.patch.optInt("k") == 1 ? 1 : 0;

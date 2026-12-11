@@ -30,12 +30,16 @@ final class Notes {
         String id = "", text = "";
         long due, done, seen, at;
         int k;       // 0 = 할 일 (a to-do), 1 = 메모장 (a long-term memo: no time, never ticked)
+        int pin;     // 1 = pinned (first in its list); only a server with feat >= 2 sets it
+        int c;       // Keep's colour 0..11 (0 = none; NoteStyle)
+        long arc;    // an archived note: when it was archived (ms); 0 for a note in the list
         long ord;    // 1.. among the open notes of its list = the user's order; 0 = written before it existed
         boolean pending;   // a change of it waits in the NoteOutbox (not on the server yet); never stored
 
         Item copy() {
             Item c = new Item();
             c.id = id; c.text = text; c.due = due; c.done = done; c.seen = seen; c.at = at; c.k = k; c.ord = ord; c.pending = pending;
+            c.pin = pin; c.c = this.c; c.arc = arc;
             return c;
         }
     }
@@ -55,6 +59,9 @@ final class Notes {
             it.at = o.optLong("at");
             it.k = o.optInt("k") == 1 ? 1 : 0;
             it.ord = Math.max(0, o.optLong("ord"));
+            it.pin = o.optInt("pin") == 1 ? 1 : 0;
+            it.c = Math.max(0, Math.min(NoteStyle.COLORS - 1, o.optInt("c")));
+            it.arc = Math.max(0, o.optLong("arc"));
             out.add(it);
         }
         return out;
@@ -69,6 +76,7 @@ final class Notes {
             if (ga != gb) return Integer.compare(ga, gb);
             if (ga == 2) return Long.compare(b.done, a.done);
             long oa = a.ord > 0 ? a.ord : Long.MAX_VALUE, ob = b.ord > 0 ? b.ord : Long.MAX_VALUE;
+            if (a.pin != b.pin) return Integer.compare(b.pin, a.pin);   // pinned first inside the list (Notes.js noteOpen_)
             if (oa != ob) return Long.compare(oa, ob);
             long x = a.due > 0 ? a.due : Long.MAX_VALUE, y = b.due > 0 ? b.due : Long.MAX_VALUE;
             return x != y ? Long.compare(x, y) : Long.compare(a.at, b.at);
@@ -115,7 +123,7 @@ final class Notes {
             JSONArray a = new JSONArray();
             for (Item it : last) {
                 a.put(new JSONObject().put("id", it.id).put("text", it.text).put("due", it.due).put("done", it.done)
-                        .put("seen", it.seen).put("at", it.at).put("k", it.k).put("ord", it.ord));
+                        .put("seen", it.seen).put("at", it.at).put("k", it.k).put("ord", it.ord).put("pin", it.pin).put("c", it.c));
             }
             Account.cache(c).edit().putString("notesList", a.toString()).putString("notesFor", device)
                     .putLong("notesOff", lastOffset).apply();
@@ -131,6 +139,8 @@ final class Notes {
             sort(last);
             lastFor = device;
             lastOffset = p.getLong("notesOff", 0);
+            feat = p.getInt("notesFeat", 0);
+            arcN = p.getInt("notesArc", 0);
         } catch (Exception e) {
             last = null;
         }
@@ -139,9 +149,23 @@ final class Notes {
     private static boolean draftKnown;       // an answer carried the account's draft (a server without drafts never does)
     private static String draftText = "";
 
-    /** a `notes` answer ({now, seq, max, items, draft}) */
+    private static int feat, arcN;   // the last answer's `feat` (2 = pin, colour, archive; 0 from a server without them) and `arc`
+
+    /** the server's feature level as the last answer said (kept on the phone): the new note features show only from 2, because the
+     *  server may go live days after the app */
+    static synchronized int feat() { return feat; }
+
+    /** the number of archived notes as the last answer said */
+    static synchronized int arcCount() { return arcN; }
+
+    /** a `notes` answer ({now, seq, max, items, draft, feat, arc}) */
     static void remember(Context c, JSONObject view) {
         if (view == null) return;
+        synchronized (Notes.class) {
+            feat = view.optInt("feat");
+            arcN = Math.max(0, view.optInt("arc"));
+            if (!Account.device(c).isEmpty()) Account.cache(c).edit().putInt("notesFeat", feat).putInt("notesArc", arcN).apply();
+        }
         if (view.has("draft")) {
             JSONObject d = view.optJSONObject("draft");
             synchronized (Notes.class) {
@@ -282,6 +306,23 @@ final class Notes {
     /** patch: {done: 1 / 0}, {seen: 1}, {due: ms}, {text: ...}, {after: id} (move right after that note; "" = to the top), {k: 0 / 1} */
     static JSONObject set(Context c, String req, String id, JSONObject patch) throws Exception {
         return Account.request(c, Account.ensure(c), "noteSet", new JSONArray().put(req).put(id).put(patch), 30000);
+    }
+
+    /** the archive ({now, max, items}, the latest first); only a server with feat >= 2 has it */
+    static JSONObject arcView(Context c) throws Exception {
+        return Account.request(c, Account.ensure(c), "noteArc", new JSONArray(), 30000);
+    }
+
+    private static List<Item> arcLast = new ArrayList<>();   // the archive as the last read said (the restore shows its note at once)
+
+    static synchronized void rememberArc(List<Item> items) {
+        arcLast = new ArrayList<>();
+        for (Item it : items) arcLast.add(it.copy());
+    }
+
+    static synchronized Item arcFind(String id) {
+        for (Item it : arcLast) if (it.id.equals(id)) return it.copy();
+        return null;
     }
 
     static JSONObject del(Context c, String req, String id) throws Exception {
