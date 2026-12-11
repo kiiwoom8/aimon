@@ -1458,7 +1458,7 @@ static BOOL parse_time(const WCHAR *s, char *out)
     while (*p == L' ') ++p;
     if (*p) return FALSE;
     if (h < 0 || h > 23 || m < 0 || m > 59) return FALSE;
-    snprintf(out, 8, "%02d:%02d", h, m);
+    snprintf(out, 8, "%02u:%02u", (unsigned)h % 24u, (unsigned)m % 60u);
     return TRUE;
 }
 
