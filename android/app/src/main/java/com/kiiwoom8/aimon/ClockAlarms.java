@@ -1,10 +1,8 @@
 package com.kiiwoom8.aimon;
 
 import android.content.Context;
-import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
-import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -22,11 +20,11 @@ import java.util.Calendar;
 import java.util.Collections;
 import java.util.List;
 
-/* The 알람 tab of the clock sheet (docs/ANDROID.md "알람"): the account's alarms, one line to add one in plain words ("내일 7시 반
-   기상": the server reads it), and a tap on a row opens it where it is: the time (the system's picker), the seven days, the
+/* The 알람 tab of the clock sheet (docs/ANDROID.md "알람"): the account's alarms, a button that adds one (알람 추가: the
+   system's time picker, then the new row opens for its days and name), and a tap on a row opens it where it is: the time (the system's picker), the seven days, the
    name, how it rings (일반 / 끌 때까지 / 문제 풀기), the notice before it (미리 알림), 다시 알림, 삭제 (it can come back for five seconds).
    Every change shows at once and is sent in the background (ClockActivity): when the server refuses it, the list goes back and says
-   why, and what was typed stays. No field takes the keyboard by itself. Draws and reports only; the timers are the next tab's. */
+   why, and a name being typed stays. No field takes the keyboard by itself. Draws and reports only; the timers are the next tab's. */
 final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     private static final int UNDO_MS = 5000;
     private static final int[] PRE = {0, 15, 30, 60}, SNZ = {5, 10, 15, 20, 30};
@@ -37,10 +35,10 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     private final ClockUi.MaxScroll scroll;
     private final LinearLayout rows;
     private final LinearLayout undoBar;
-    private final ClockComposer composer;
+    private final TextView problem;
 
     private List<Alarms.Item> items;          // null = not read yet
-    private List<String> adding = new ArrayList<>();   // texts sent and not answered: shown as rows that wait
+    private List<String> adding = new ArrayList<>();   // the times sent and not answered: shown as rows that wait
     private long offset;
     private boolean loadFailed;
     private String openId = "";               // the alarm shown open
@@ -49,6 +47,8 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     private Alarms.Item deleting;             // gone from the list, sent when the undo time runs out
     private String drawn = "";                // what the rows show now: a view that changes nothing is not drawn again (it would drop the keyboard)
     private boolean rendering, again;
+    private boolean pickingNew;               // the time picker is open for a new alarm, not for the open row
+    private String newTime = "";              // the new alarm's time until it is in the list: its row opens by itself
 
     ClockAlarms(Context c, ClockSheet sheet, ClockSheet.Listener l) {
         super(c);
@@ -87,22 +87,41 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         addView(undoBar, ul);
         addView(ui.rule(), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, ui.px(1))));
 
-        composer = new ClockComposer(c, ui, Tx.t("CK_ADD_HINT"), InputType.TYPE_CLASS_TEXT, 200, text -> listener.add(text));   // 200: the server's text limit
-        addView(composer, ui.fill());
+        problem = ui.note("", t.bad);
+        problem.setPadding(ui.px(20), ui.px(8), ui.px(20), 0);
+        problem.setVisibility(GONE);
+        addView(problem, ui.fill());
+        TextView add = ui.chip(Tx.t("CK_ADD"), true, v -> {
+            commitLabel();
+            failed("");
+            pickingNew = true;
+            listener.pickTime((Calendar.getInstance().get(Calendar.HOUR_OF_DAY) + 1) % 24 * 60);
+        });
+        add.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16 * ui.ts);
+        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ui.px(50));
+        al.setMargins(ui.px(16), ui.px(10), ui.px(16), ui.px(12));
+        addView(add, al);
         render();
     }
 
     /* ------------------------------------------------------------ what the sheet is told */
 
-    /** the account's alarms and timers (null = not read yet) with the texts still on their way, and the server clock's offset */
+    /** the account's alarms and timers (null = not read yet) with the new times still on their way, and the server clock's offset */
     void setItems(List<Alarms.Item> all, List<String> waiting, long serverOffset) {
         loadFailed = false;
         offset = serverOffset;
         adding = waiting == null ? new ArrayList<>() : waiting;
         if (all == null) items = null;
         else {
+            List<Alarms.Item> was = items;
             items = new ArrayList<>();
             for (Alarms.Item it : all) if (!it.timer()) items.add(it);
+            if (was != null && !newTime.isEmpty()) for (Alarms.Item it : items) {
+                if (!it.t.equals(newTime) || has(was, it.id)) continue;
+                newTime = "";
+                if (openId.isEmpty()) openId = it.id;
+                break;
+            }
             if (!openId.isEmpty() && find(openId) == null) closeEditor();   // gone elsewhere
         }
         if (!signature().equals(drawn)) render();
@@ -129,12 +148,13 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
 
     /** a change was refused: why. The list is back to what the server holds (setItems follows). */
     void failed(String why) {
-        composer.problem(why);
+        problem.setText(why == null ? "" : why);
+        problem.setVisibility(why == null || why.isEmpty() ? GONE : VISIBLE);
     }
 
-    /** a new alarm was refused: its words go back into the line when it is empty, and the reason shows */
-    void addFailed(String text, String why) {
-        composer.restore(text);
+    /** a new alarm was refused: no row is waited for any more, and the reason shows */
+    void addFailed(String why) {
+        newTime = "";
         failed(why);
     }
 
@@ -151,10 +171,17 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     }
 
     @Override public void picked(int minuteOfDay) {
-        Alarms.Item it = find(openId);
-        if (it == null) return;
         int m = Math.max(0, Math.min(1439, minuteOfDay));
-        patch(it, kv("t", String.format(java.util.Locale.ROOT, "%02d:%02d", m / 60, m % 60)));
+        String hhmm = String.format(java.util.Locale.ROOT, "%02d:%02d", m / 60, m % 60);
+        if (pickingNew) {
+            pickingNew = false;
+            closeEditor();
+            newTime = hhmm;
+            listener.addAlarm(hhmm);
+            return;
+        }
+        Alarms.Item it = find(openId);
+        if (it != null) patch(it, kv("t", hhmm));
     }
 
     @Override public void flush() {
@@ -167,6 +194,11 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
     private Alarms.Item find(String id) {
         if (items != null) for (Alarms.Item it : items) if (it.id.equals(id)) return it;
         return null;
+    }
+
+    private static boolean has(List<Alarms.Item> list, String id) {
+        for (Alarms.Item it : list) if (it.id.equals(id)) return true;
+        return false;
     }
 
     private static JSONObject kv(String k, Object v) {
@@ -382,6 +414,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             commitLabel();
             int h = 7, m = 0;
             try { h = Integer.parseInt(it.t.substring(0, 2)); m = Integer.parseInt(it.t.substring(3, 5)); } catch (RuntimeException ignored) { /* the default */ }
+            pickingNew = false;
             listener.pickTime(h * 60 + m);
         });
         pick.setPadding(ui.px(16), 0, ui.px(16), 0);

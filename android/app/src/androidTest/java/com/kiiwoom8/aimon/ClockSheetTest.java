@@ -18,7 +18,7 @@ import static org.junit.Assert.*;
 
 /* The bubble's 알람 sheet (ClockSheet, ClockAlarms): what the editor does to an alarm before the server answers, the next ring
    it works out, and every state of the alarm page drawn and laid out on a phone-sized screen (loading, empty, a list, one alarm
-   open, a deletion waiting for 실행 취소, a refusal with the typed words kept). */
+   open, a deletion waiting for 실행 취소, a refusal). */
 @RunWith(AndroidJUnit4.class)
 public class ClockSheetTest {
     private static Alarms.Item item(String id, String t, int days, boolean on) {
@@ -181,6 +181,7 @@ public class ClockSheetTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
             Tx.init(c);
             ClockSheet.Listener listener = new ClockSheet.Listener() {
+                @Override public void addAlarm(String hhmm) { calls.add("alarm " + hhmm); }
                 @Override public void add(String text) { calls.add("add " + text); }
                 @Override public void patch(Alarms.Item item, JSONObject patch) { calls.add("patch " + item.id + " " + patch); }
                 @Override public void delete(Alarms.Item item) { calls.add("delete " + item.id); }
@@ -207,7 +208,7 @@ public class ClockSheetTest {
             page.setItems(new ArrayList<>(), new ArrayList<>(), 0);
             layout(s, w, h);
             assertTrue("empty", shows(s, Tx.t("CK_EMPTY")));
-            assertEquals("only the composer's field takes text", 1, count(s, EditText.class));
+            assertEquals("no field: an alarm is not added by typing", 0, count(s, EditText.class));
 
             List<Alarms.Item> l = new ArrayList<>();
             Alarms.Item a = item("a1", "07:30", 31, true);
@@ -215,17 +216,17 @@ public class ClockSheetTest {
             l.add(a);
             l.add(item("a2", "22:00", 0, false));
             List<String> adding = new ArrayList<>();
-            adding.add("내일 6시 기상");
+            adding.add("06:00");
             page.setItems(l, adding, 0);
             layout(s, w, h);
             assertTrue(shows(s, ClockAlarms.timeText(c, "07:30")));
             assertTrue(shows(s, "gym"));
-            assertTrue("an alarm still being saved shows its words", shows(s, "내일 6시 기상") && shows(s, Tx.t("CK_SAVING")));
-            assertEquals("no name field before a row is opened", 1, count(s, EditText.class));
+            assertTrue("an alarm still being saved shows its time", shows(s, "06:00") && shows(s, Tx.t("CK_SAVING")));
+            assertEquals("no name field before a row is opened", 0, count(s, EditText.class));
 
             tap(s, ClockAlarms.timeText(c, "07:30"));
             layout(s, w, h);
-            assertEquals("the open alarm's name field, no more", 2, count(s, EditText.class));
+            assertEquals("the open alarm's name field, no more", 1, count(s, EditText.class));
             assertFalse("no field has the keyboard by itself", s.findFocus() instanceof EditText);
             assertTrue(shows(s, Tx.t("CK_HARD2")));
             tap(s, Tx.t("CK_HARD2"));
@@ -307,11 +308,24 @@ public class ClockSheetTest {
             assertTrue(calls.contains("cities [Asia/Tokyo, Asia/Seoul]"));
             s.showTab(0);
 
-            // a refused add: its words come back into the empty line and the reason shows
-            page.addFailed("내일 6시 기상", "alarms are full");
+            // 알람 추가: the time picker, one new alarm at the time picked (the open row keeps its own), then its row opens
+            page.setItems(l, new ArrayList<>(), 0);
+            calls.clear();
+            tap(s, Tx.t("CK_ADD"));
+            assertTrue("the button asks for the time: " + calls, calls.size() == 1 && calls.get(0).matches("pick \\d+"));
+            page.picked(6 * 60 + 5);
+            assertEquals("a new alarm, no change of another", "alarm 06:05", calls.get(calls.size() - 1));
+            assertEquals(2, calls.size());
+            List<Alarms.Item> more = new ArrayList<>(l);
+            more.add(item("a3", "06:05", 0, true));
+            page.setItems(more, new ArrayList<>(), 0);
             layout(s, w, h);
-            assertTrue(shows(s, "alarms are full"));
-            assertEquals("내일 6시 기상", fieldWithHint(s, Tx.t("CK_ADD_HINT")).getText().toString());
+            assertEquals("the new alarm's row is open", 1, count(s, EditText.class));
+            page.picked(6 * 60 + 10);
+            assertEquals("the next pick is the open row's", "patch a3 {\"t\":\"06:10\"}", calls.get(calls.size() - 1));
+            page.addFailed("alarms are full");
+            layout(s, w, h);
+            assertTrue("a refused add says why", shows(s, "alarms are full"));
         });
     }
 

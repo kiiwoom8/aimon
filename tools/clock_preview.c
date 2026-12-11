@@ -185,7 +185,7 @@ static BOOL click_hit(int kind, const char *id, int d)
         const Hit *h = &g_h[i];
         if (h->k != kind) continue;
         if (id && !(h->i < g_nrows && strcmp(g_rows[h->i].id, id) == 0)) continue;
-        if ((kind == H_DAY || kind == H_TAB || kind == H_QUICK) && h->d != d) continue;
+        if ((kind == H_DAY || kind == H_TAB || kind == H_QUICK || kind == H_NEWDAY || kind == H_NEWSTEP) && h->d != d) continue;
         if (h->r.top < L.list_t && h->k != H_CLOSE && h->k != H_SEND && h->k != H_TAB && h->k != H_QUICK && h->k != H_SWMAIN && h->k != H_SWSIDE) continue;
         click_at((h->r.left + h->r.right) / 2, (h->r.top + h->r.bottom) / 2);
         return TRUE;
@@ -373,7 +373,47 @@ static void behaviour(void)
     CHECK(click_hit(H_TAB, NULL, TAB_ALARM) && g_tab == TAB_ALARM && L.nvis == 3, "back to the alarms: the three alarms");
     SetWindowTextW(g_ed_new, L"");
 
-    // adding by words; the server's refusal puts the words back and says why
+    // 알람 추가: no field; the button opens a draft, its arrows and days set it, 저장 queues one add
+    CHECK(!has_field() && !IsWindowVisible(g_ed_new) && GetFocus() != g_ed_new, "nothing to type on the alarm tab");
+    {
+        SYSTEMTIME st;
+        GetLocalTime(&st);
+        CHECK(click_hit(H_ADD, NULL, 0) && g_new_on && njobs() == 0, "the button opens a draft and adds nothing");
+        CHECK(g_new_min % 60 == 0 && (g_new_min / 60 == (st.wHour + 1) % 24 || g_new_min / 60 == (st.wHour + 2) % 24), "at the next full hour");
+    }
+    save(L"light-100-new");
+    SendMessageW(g_win, WM_KEYDOWN, VK_ESCAPE, 0);
+    CHECK(g_win && !g_new_on && njobs() == 0, "Esc drops the draft and keeps the window");
+    CHECK(click_hit(H_ADD, NULL, 0), "again");
+    CHECK(click_hit(H_NEWCANCEL, NULL, 0) && !g_new_on && njobs() == 0, "취소 drops it");
+    CHECK(click_hit(H_ADD, NULL, 0), "again");
+    g_new_min = 23 * 60 + 57;
+    CHECK(click_hit(H_NEWSTEP, NULL, 1) && g_new_min == 57, "the hour's arrow: 23 to 0, the minute stays");
+    {
+        int i, n = 0;
+        for (i = 0; i < g_nh; ++i) {
+            if (g_h[i].k == H_NEWSTEP && g_h[i].i == 1 && g_h[i].d == 1) { Hit c = g_h[i]; activate(&c); ++n; break; }
+        }
+        CHECK(n == 1 && g_new_min == 2, "the minute's arrow: 57 to 02, the hour stays");
+    }
+    g_new_min = 7 * 60 + 30;
+    CHECK(click_hit(H_NEWDAY, NULL, 0) && click_hit(H_NEWDAY, NULL, 4) && g_new_days == 17, "Monday and Friday");
+    save(L"light-100-new-set");
+    CHECK(click_hit(H_ADD, NULL, 0) && !g_new_on, "저장");
+    j = last_job();
+    CHECK(njobs() == 1 && j.op == CJ_ADD && !j.text[0] && !j.p.timer && strcmp(j.p.t, "07:30") == 0 && j.p.days == 17, "one add job");
+    {
+        AimonBuf b = {0};
+        put_job_args(&b, &j, "Asia/Seoul");
+        CHECK(b.p && strstr(b.p, "\"alarm\":{\"kind\":\"alarm\",\"t\":\"07:30\",\"days\":17}") && strstr(b.p, "\"tz\":\"Asia/Seoul\"") && !strstr(b.p, "text"), "the new alarm's arguments");
+        free(b.p);
+    }
+    CHECK(row_of(j.id) && strcmp(row_of(j.id)->t, "07:30") == 0 && row_of(j.id)->pending == PEND_NEW && L.nvis == 4, "a saving row shows its time");
+    save(L"light-100-new-saving");
+    clear_jobs();
+    CHECK(click_hit(H_ADD, NULL, 0) && click_hit(H_TAB, NULL, TAB_TIMER) && !g_new_on, "another tab drops the draft");
+
+    // a timer's words; the server's refusal puts the words back and says why
     SetWindowTextW(g_ed_new, L"내일 7시 반 기상");
     add_words();
     j = last_job();
@@ -433,9 +473,8 @@ static void behaviour(void)
     }
     rows_rebuild();
     CHECK(g_nrows == 30, "thirty rows");
-    SetWindowTextW(g_ed_new, L"7시");
-    add_words();
-    CHECK(njobs() == 0 && g_problem[0], "the 31st is refused at the window");
+    CHECK(click_hit(H_TAB, NULL, TAB_ALARM) && click_hit(H_ADD, NULL, 0), "the button");
+    CHECK(njobs() == 0 && g_problem[0] && !g_new_on, "the 31st is refused at the window");
     save(L"light-100-thirty");
     g_scroll = 1 << 20;
     relayout();
@@ -600,7 +639,7 @@ static void stopwatch(void)
     feed();
     rows_rebuild();
     relayout();
-    CHECK(click_hit(H_TAB, NULL, TAB_ALARM) && has_field(), "the field is back on the alarm tab");
+    CHECK(click_hit(H_TAB, NULL, TAB_TIMER) && has_field(), "the field is back on the timer tab");
 }
 
 // ---- the world clock
@@ -839,6 +878,10 @@ static void shots(const char *tag, void (*pal)(SecretaryPalette *), int tsize, U
     type_query(L"");
     take_clock(_strdup(CLOCK_RUN));
     click_hit(H_TAB, NULL, TAB_ALARM);
+    click_hit(H_ADD, NULL, 0);
+    _snwprintf(name, 64, L"%hs-new", tag);
+    save(name);
+    click_hit(H_NEWCANCEL, NULL, 0);
     {   // nothing yet
         EnterCriticalSection(&g_cs);
         g_nview = 0;

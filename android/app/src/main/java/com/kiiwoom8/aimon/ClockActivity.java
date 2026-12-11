@@ -26,7 +26,7 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
     /** a change sent and not answered */
     private static final class Op {
         final String kind;       // "add", "set", "del"
-        final String id, text;   // the alarm; the words of a new one
+        final String id, text;   // the alarm; the words of a new one (an alarm: its time)
         final JSONObject patch;
         final boolean timer;     // a timer (its page shows it), not an alarm
         Op(String kind, String id, String text, JSONObject patch, boolean timer) {
@@ -224,14 +224,21 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
 
     /* ------------------------------------------------------------ ClockSheet.Listener */
 
+    @Override public void addAlarm(String hhmm) {
+        try {
+            JSONObject a = new JSONObject().put("req", Notes.newRequest()).put("tz", zone())
+                    .put("alarm", new JSONObject().put("kind", "alarm").put("t", hhmm));
+            send(new Op("add", "", ClockAlarms.timeText(this, hhmm), null, false), "alarmAdd", a, why -> {
+                if (why != null && alarms != null && !ended) alarms.addFailed(why);
+            });
+        } catch (Exception ignored) { /* plain values */ }
+    }
+
     @Override public void add(String text) {
-        final boolean timer = sheet != null && "timer".equals(sheet.tabId());   // the words typed on the timer tab are for that tab's list
         try {
             JSONObject a = new JSONObject().put("req", Notes.newRequest()).put("text", text).put("tz", zone());
-            send(new Op("add", "", text, null, timer), "alarmAdd", a, why -> {
-                if (why == null || ended) return;
-                if (timer && timers != null) timers.addFailed(text, why);
-                else if (alarms != null) alarms.addFailed(text, why);
+            send(new Op("add", "", text, null, true), "alarmAdd", a, why -> {
+                if (why != null && timers != null && !ended) timers.addFailed(text, why);
             });
         } catch (Exception ignored) { /* plain values */ }
     }

@@ -5851,6 +5851,12 @@ Rule: a write to a system that holds more than we show sends only what the user 
 
 ## 4. Complete commit log (non-merge, oldest first)
 
+### 2026-12-12: an alarm is added by a button, not by typing (`server/alarms.html`, `ClockAlarms.java`, `aimon_clock.c`)
+
+- **The owner: "Remove adding alarm using typing, instead implement add alarm button. No one adds an alarm using manual typing."** The line of words ("내일 7시 반 기상") is gone from the web page, the phone's sheet and the PC's window; each has **알람 추가**. Web: it opens the editor with a new alarm. Phone: the system's time picker, then the new row opens for its days and name. PC: a draft at the top of the list (hour and minute by arrows or the wheel, the seven days), 저장 / Enter makes it, 취소 / Esc drops it.
+- The timers are as before (chips, and a number or words on the 타이머 tab), and the server still reads words (`alarmAdd {text}`, `alarmParse`): older apps and the timers send them.
+- **A large digit cut to "0":** the bitmap text trims what does not fit its box, so at the 130 % text size "03" became "0" in the draft. Found in `clock-preview`'s pictures, not by its checks.
+
 ### 2026-12-12: the phone's 캡처: 완료 off the camera hole, 취소 back on screen (`SnipActivity.java`)
 
 Kim: "Done button is only camera in mobile. Also, no cancel from this snip". The top bar's one row was wider than the phone, so ✕ lay past the right edge, and its 완료 sat on the camera hole (the window is full screen with no limits, so the cut-out inset it waited for is not applied). Now one card at the bottom: the three tools, then 취소 and 완료, each an equal share of its row; hidden while a finger drags. `SnipEditorTest` opens the editor on CI's emulator.

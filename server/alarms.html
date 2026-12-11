@@ -2,7 +2,7 @@
   /* 알람 (모듈 → 알람; docs/SERVER.md "알람", "The web page") */
   .al-add input { flex:1; min-width:0; }
   .al-hint { min-height:20px; margin:6px 2px 8px; }
-  .al-hint.ok { color:var(--acc); font-weight:650; }
+  .al-new { display:flex; width:100%; margin:0 0 10px; justify-content:center; }
   .al-quick { display:flex; flex-wrap:wrap; gap:8px; }
   .al-list { list-style:none; margin:14px 0 0; padding:0; }
   .al-list > li { border-top:1px solid var(--line); padding:12px 0; min-width:0; }
@@ -44,11 +44,10 @@
   .ck-pick { display:block; width:100%; min-width:0; border:0; background:none; padding:0; font:inherit; color:inherit; text-align:left; cursor:pointer; border-radius:8px; }
 </style>
 <script>
-/* 알람 (docs/SERVER.md "알람"). The server reads the words, works out the repeats, the holidays and the skips, and answers
+/* 알람 (docs/SERVER.md "알람"). The server works out the repeats, the holidays and the skips, and answers
    every ring time in ms (fires); the page only shows and asks. Every change names a request id kept until the server
    answers, so a retry after a lost connection is the same change. A delete reaches the server when its undo time is over. */
-var al = { v: null, skew: 0, loading: false, shown: false, editing: '', form: null, reqs: {}, lost: {}, gone: {}, del: null, adding: false,
-  sayTimer: 0, saySerial: 0, readAt: 0 };
+var al = { v: null, skew: 0, loading: false, shown: false, editing: '', form: null, reqs: {}, lost: {}, gone: {}, del: null, adding: false, readAt: 0 };
 var AL_QUICK = [5, 10, 25, 60], AL_READ = 20000, AL_RING = 3 * 60000;
 var AL_TZ = (function () { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Seoul'; } catch (e) { return 'Asia/Seoul'; } })();
 
@@ -163,7 +162,7 @@ function alClear() {
   if (al.del) { clearTimeout(al.del.timer); al.del = null; }
   al.v = null; al.reqs = {}; al.lost = {}; al.gone = {}; al.editing = ''; al.form = null; al.shown = false; al.loading = al.adding = false;
   if (typeof ckClear === 'function') ckClear();
-  $('alarmText').value = ''; alHint('');
+  $('alarmHint').hidden = true;
   $('alarmList').innerHTML = ''; $('alarmList')._rendered = null;
 }
 function alDraw(force) {
@@ -174,10 +173,10 @@ function alDraw(force) {
   if (al.editing && !force) alRows(items, now);   // the open editor keeps what is typed in it
   else alList(items, now);
   var full = !!al.v && al.v.items.length >= (al.v.max || 30);
-  $('alarmText').disabled = full;
-  if (full) alHint(t('알람은 30개까지예요. 필요 없는 알람을 지우면 더 만들 수 있어요.'));
+  $('alarmNew').disabled = full || al.adding;
+  $('alarmHint').textContent = t('알람은 30개까지예요. 필요 없는 알람을 지우면 더 만들 수 있어요.');
+  $('alarmHint').hidden = !full;
   Array.prototype.forEach.call($('alarmQuick').children, function (b) { b.disabled = full || al.adding; });
-  alBtn();
   // has the phone taken what it must ring? (its menu document says up to which change it has set its alarms)
   var chip = $('alarmPhone'), rev = 0;
   items.forEach(function (i) { if (i.on && i.dev !== 'pc') rev = Math.max(rev, i.rev || 0); });
@@ -322,57 +321,19 @@ function alDelete(id) {
   });
 }
 
-/* the text box: what the server understood shows under it while the user types (alarmParse writes nothing) */
-function alHint(text, ok) { var h = $('alarmHint'); h.textContent = text || ''; h.classList.toggle('ok', !!ok); }
-function alBtn() { $('alarmAddBtn').disabled = al.adding || $('alarmText').disabled || !$('alarmText').value.trim(); }
-function alParsed(p) {
-  var now = alNow(), f = p.kind === 'timer' ? (p.mins ? now + p.mins * 60000 : p.at) : p.next || p.at, parts = [];
-  if (p.kind === 'timer') parts.push(t('타이머 {n}', { n: alMins(p.mins || Math.round((p.at - now) / 60000)) }));
-  else {
-    if (p.days) parts.push(alDays(p.days) + (p.hol ? ' (' + t('공휴일 빼고') + ')' : ''));
-    else if (f) parts.push(alDay(f, now));
-    parts.push(p.t);
-  }
-  if (p.label) parts.push(p.label);
-  if (f > now && p.kind !== 'timer') parts.push(alUntil(f, now));
-  return parts.join(' · ');
-}
-$('alarmText').addEventListener('input', function () {
-  var text = this.value.trim(), serial = ++al.saySerial;
-  clearTimeout(al.sayTimer);
-  alBtn();
-  if (!text) { alHint(''); return; }
-  al.sayTimer = setTimeout(function () {
-    var mine = token;
-    rpc(token, 'alarmParse', [{ text: text, tz: AL_TZ }], function (r) {   // not call(): a half-typed text is no error to show
-      if (serial !== al.saySerial || token !== mine) return;
-      var p = r && r.ok && r.v && (r.v.alarm || r.v.item || r.v);
-      if (p && (p.t || p.mins || p.at)) alHint(alParsed(p), true);
-      else alHint(t('언제인지 적어 주세요. 예: 내일 7시 반, 평일 오전 8시, 20분 뒤'));
-    }, function () {});
-  }, 350);
-});
-function alAdd(key, o, done) {
+/* a quick timer */
+function alAdd(key, o) {
   if (al.adding) return;
-  al.adding = true; o.tz = AL_TZ; alDraw(); alBtn();
-  var end = function () { al.adding = false; alDraw(); alBtn(); };
-  alCall('alarmAdd', key, o, function () { end(); if (done) done(); say(t('알람을 맞췄어요.')); }, end);
+  al.adding = true; o.tz = AL_TZ; alDraw();
+  var end = function () { al.adding = false; alDraw(); };
+  alCall('alarmAdd', key, o, function () { end(); say(t('알람을 맞췄어요.')); }, end);
 }
-$('alarmForm').addEventListener('submit', function (e) {
-  e.preventDefault();
-  var box = $('alarmText'), text = box.value.trim();
-  if (!text) return;
-  alAdd('add ' + text, { text: text }, function () {
-    if (box.value.trim() === text) { box.value = ''; ++al.saySerial; clearTimeout(al.sayTimer); alHint(''); }   // text typed meanwhile stays
-    alBtn();
-  });
-});
-$('alarmQuick').innerHTML = AL_QUICK.map(function (n) { return '<button type="button" class="btn sm" data-al-quick="' + n + '">' + icon('timer') + esc(alMins(n)) + '</button>'; }).join('') +
-  '<button type="button" class="btn sm" id="alarmNew">' + icon('add_alarm') + '시각 고르기</button>';
+/* 알람 추가: the editor with a new alarm; nothing is made until its 저장 */
+$('alarmNew').addEventListener('click', function () { if (al.editing === 'new') alEndEdit(); else alEdit('new'); });
+$('alarmQuick').innerHTML = AL_QUICK.map(function (n) { return '<button type="button" class="btn sm" data-al-quick="' + n + '">' + icon('timer') + esc(alMins(n)) + '</button>'; }).join('');
 $('alarmQuick').addEventListener('click', function (e) {
   var b = e.target.closest('button');
   if (!b) return;
-  if (b.id === 'alarmNew') { if (al.editing === 'new') alEndEdit(); else alEdit('new'); return; }
   alAdd('quick ' + b.dataset.alQuick, { alarm: { kind: 'timer', mins: Number(b.dataset.alQuick) } });
 });
 $('alarmCard').addEventListener('click', function (e) {

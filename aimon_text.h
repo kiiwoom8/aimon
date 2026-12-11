@@ -336,7 +336,7 @@ typedef enum {
     T_CL_FAIL,
     T_CL_BAD_TIME,
     T_CL_FULL,
-    T_CL_HINT,
+    T_CL_ADD,
     T_B_NOTE,
     T_NOTE_TITLE,
     T_NOTE_BAD_TIME,

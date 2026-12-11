@@ -2,7 +2,8 @@
 // edited in place and never through 아이몬 메뉴. The phone's ClockSheet is its model. Tabs 타이머, 스톱워치 and 세계 시계 come
 // as their own commits; this file holds the window, the queue of changes and the 알람 tab.
 //
-//  Add: one line of words ("내일 7시 반 기상", "20분 뒤 라면") and Enter; the server reads it (alarmAdd {text}).
+//  Add: the 알람 추가 button opens a draft at the top of the list (hour and minute with arrows or the wheel, the seven days);
+//  저장 or Enter makes it (alarmAdd {alarm}), 취소 or Esc drops it. Nothing is typed. The timer tab takes a number or words.
 //  Edit: a click on a row opens it; a click on its time or name types over it; days, 강한 알람, 미리 알림 and 다시 알림 are chips
 //  that change by a click; the switch turns it on or off; 삭제 hides the row for five seconds (되돌리기) and then deletes it.
 //  Every change is a job with a request id, shown at once from the queue; the server's answer (the whole view) replaces the
@@ -122,13 +123,16 @@ static const int QUICK[] = {1, 3, 5, 10, 15, 30};   // the timer tab's chips, mi
 #define CL_QUICKS ((int)(sizeof(QUICK) / sizeof(QUICK[0])))
 
 // Hit list: the layout, one typed rect per control, rebuilt by layout(); paint and the mouse both read it
-enum { H_NONE, H_CLOSE, H_ROW, H_TIME, H_LABEL, H_SW, H_DAY, H_HARD, H_PRE, H_SNZ, H_DEL, H_UNDO, H_SEND, H_PROBLEM, H_TAB, H_QUICK, H_SWMAIN, H_SWSIDE, H_CITYDEL, H_CITYADD };
+enum { H_NONE, H_CLOSE, H_ROW, H_TIME, H_LABEL, H_SW, H_DAY, H_HARD, H_PRE, H_SNZ, H_DEL, H_UNDO, H_SEND, H_PROBLEM, H_TAB, H_QUICK, H_SWMAIN, H_SWSIDE, H_CITYDEL, H_CITYADD,
+       H_ADD, H_NEWCANCEL, H_NEWSTEP, H_NEWNUM, H_NEWDAY };   // 알람 추가 (저장 while the draft is open) and the draft's controls: i 0 hour, 1 minute, d +1 / -1
 typedef struct { int k, i, d; RECT r; } Hit;
 #define CL_HITS 600
 static Hit g_h[CL_HITS];
 static int g_nh;
 static struct { int W, H, head_h, tabs_y, quick_y, sw_y, list_t, list_b, content_h, scroll_max, nvis; RECT field, undo, send; BOOL undo_on; } L;
 static Hit g_hover, g_press;
+static BOOL g_new_on;                         // the draft of a new alarm is open
+static int g_new_min, g_new_days;             // its minute of the day and its days
 
 #define S(v) MulDiv((v), (int)g_dpi, 96)
 #define RGBA(c) RGB(((c) >> 16) & 255, ((c) >> 8) & 255, (c) & 255)
@@ -473,7 +477,8 @@ static void rows_rebuild(void)
             ZeroMemory(a, sizeof(*a));
             snprintf(a->id, sizeof(a->id), "%s", j->id);
             lstrcpynW(a->label, j->text, CL_LABEL + 1);
-            snprintf(a->t, sizeof(a->t), "--:--");
+            snprintf(a->t, sizeof(a->t), "%s", j->p.t[0] ? j->p.t : "--:--");
+            a->days = j->p.days;
             a->timer = j->p.timer;
             a->mins = j->p.mins;
             a->on = 1;
@@ -561,7 +566,13 @@ static void put_job_args(AimonBuf *args, const ClJob *j, const char *tz)
     char u8[800];
     aimon_buf_str(args, "{\"req\":");
     aimon_buf_json(args, j->req);
-    if (j->op == CJ_ADD && !j->text[0]) {   // a quick timer: its length, no words to read
+    if (j->op == CJ_ADD && !j->text[0] && !j->p.timer) {   // 알람 추가
+        char num[16];
+        aimon_buf_str(args, ",\"alarm\":{\"kind\":\"alarm\",\"t\":");
+        aimon_buf_json(args, j->p.t);
+        snprintf(num, sizeof(num), ",\"days\":%d}", j->p.days);
+        aimon_buf_str(args, num);
+    } else if (j->op == CJ_ADD && !j->text[0]) {   // a quick timer: its length, no words to read
         char num[48];
         snprintf(num, sizeof(num), ",\"alarm\":{\"kind\":\"timer\",\"mins\":%.4f}", j->p.mins);
         aimon_buf_str(args, num);
@@ -1096,7 +1107,7 @@ static void hit_add(int k, int i, int d, RECT r)
 static int row_closed_h(void) { return S(72); }
 static int row_open_extra(const ClItem *a) { (void)a; return S(160); }
 
-static BOOL has_field(void) { return g_tab != TAB_SW; }   // the stopwatch has nothing to type
+static BOOL has_field(void) { return g_tab == TAB_TIMER || g_tab == TAB_WORLD; }   // an alarm is added by its button, the stopwatch has nothing to type
 
 static void place_children(void)
 {
@@ -1407,7 +1418,7 @@ static void layout(void)
     } else {
         L.field = R(0, 0, 0, 0);
         L.send = R(0, 0, 0, 0);
-        top = L.H - S(8);
+        top = L.H - (g_tab == TAB_ALARM ? S(68) : S(8));
     }
     if (L.undo_on) { L.undo = R(S(12), top - S(40), L.W - S(12), top); top = L.undo.top - S(4); }
     else L.undo = R(0, 0, 0, 0);
@@ -1433,6 +1444,23 @@ static void layout(void)
     }
     L.nvis = 0;
     y = L.list_t + S(4) - g_scroll;
+    if (g_tab == TAB_ALARM) {
+        RECT bar = R(side, L.H - S(60), L.W - side, L.H - S(12));
+        if (g_new_on) {
+            int mid = L.W / 2, u, d, x = side + S(14), cw = (L.W - 2 * x - 6 * S(6)) / 7;
+            hit_add(H_NEWCANCEL, 0, 0, R(bar.left, bar.top, mid - S(4), bar.bottom));
+            bar.left = mid + S(4);
+            for (u = 0; u < 2; ++u) {
+                int l = u ? mid + S(10) : mid - S(10) - S(84);
+                hit_add(H_NEWSTEP, u, 1, R(l, y + S(6), l + S(84), y + S(36)));
+                hit_add(H_NEWNUM, u, 0, R(l, y + S(36), l + S(84), y + S(88)));
+                hit_add(H_NEWSTEP, u, -1, R(l, y + S(88), l + S(84), y + S(118)));
+            }
+            for (d = 0; d < 7; ++d) hit_add(H_NEWDAY, 0, d, R(x + d * (cw + S(6)), y + S(126), x + d * (cw + S(6)) + cw, y + S(162)));
+            y += S(174) + gap;
+        }
+        hit_add(H_ADD, 0, 0, bar);
+    }
     for (i = 0; i < g_nrows; ++i) {
         const ClItem *a = &g_rows[i];
         BOOL open = !a->timer && strcmp(a->id, g_open_id) == 0;
@@ -1491,6 +1519,7 @@ static const Hit *hit_at(int x, int y)
         if (!in_rect(&g_h[i].r, x, y)) continue;
         if ((g_h[i].k == H_ROW || g_h[i].k == H_TIME || g_h[i].k == H_LABEL || g_h[i].k == H_SW) && (y < L.list_t || y >= L.list_b)) continue;
         if ((g_h[i].k >= H_DAY && g_h[i].k <= H_DEL) && (y < L.list_t || y >= L.list_b)) continue;
+        if (g_h[i].k >= H_NEWSTEP && g_h[i].k <= H_NEWDAY && (y < L.list_t || y >= L.list_b)) continue;
         if ((g_h[i].k == H_CITYDEL || g_h[i].k == H_CITYADD) && (y < L.list_t || y >= L.list_b)) continue;
         return &g_h[i];
     }
@@ -1718,6 +1747,49 @@ static void draw_rows(GpGraphics *g, GpSolidFill *br)
     }
 }
 
+// The draft of a new alarm: a card under its controls (layout() placed them)
+static void draw_new(GpGraphics *g, GpSolidFill *br)
+{
+    int i;
+    WCHAR num[16];
+    if (!g_new_on || g_tab != TAB_ALARM) return;
+    {
+        int y = L.list_t + S(4) - g_scroll;
+        RECT card = R(S(12), y, L.W - S(12), y + S(174)), colon = R(L.W / 2 - S(10), y + S(36), L.W / 2 + S(10), y + S(86));
+        aimon_draw_fillrr(g, br, &card, S(14), over(P.surface, P.acc_soft));
+        if (P.hc) aimon_draw_strokerr(g, &card, S(14), 1, P.ink);
+        ptext(g, br, f_big, sf_center, L":", colon, P.ink);
+    }
+    for (i = 0; i < g_nh; ++i) {
+        const Hit *h = &g_h[i];
+        if (h->k == H_NEWNUM) {
+            _snwprintf(num, 16, L"%02d", h->i ? g_new_min % 60 : g_new_min / 60);
+            {
+                RECT r = h->r;   // large text needs more room than the control
+                r.left -= S(24);
+                r.right += S(24);
+                ptext(g, br, f_big, sf_center, num, r, P.ink);
+            }
+        } else if (h->k == H_NEWSTEP) {
+            double cx = (h->r.left + h->r.right) / 2.0, cy = (h->r.top + h->r.bottom) / 2.0, u = S(8), v = S(4) * h->d;
+            GpPen *pen = NULL;
+            if (is_hot(h)) aimon_draw_fillrr(g, br, &h->r, S(10), P.surface);
+            if (GdipCreatePen1(is_hot(h) ? P.acc : P.ink2, (REAL)(S(2) < 2 ? 2 : S(2)), UnitPixel, &pen) == Ok) {
+                GdipSetPenStartCap(pen, LineCapRound);
+                GdipSetPenEndCap(pen, LineCapRound);
+                GdipDrawLine(g, pen, (REAL)(cx - u), (REAL)(cy + v), (REAL)cx, (REAL)(cy - v));
+                GdipDrawLine(g, pen, (REAL)cx, (REAL)(cy - v), (REAL)(cx + u), (REAL)(cy + v));
+                GdipDeletePen(pen);
+            }
+        } else if (h->k == H_NEWDAY) {
+            BOOL on = g_new_days >> h->d & 1;
+            circle(g, br, (h->r.left + h->r.right) / 2.0, (h->r.top + h->r.bottom) / 2.0, (h->r.bottom - h->r.top) / 2.0,
+                   on ? P.acc : is_hot(h) ? over(P.surface, P.press) : P.surface);
+            ptext(g, br, f_small_b, sf_center, day_letter(h->d), h->r, on ? P.acc_ink : h->d >= 5 ? P.bad : P.ink2);
+        }
+    }
+}
+
 static void draw_head(GpGraphics *g, GpSolidFill *br)
 {
     RECT head = R(0, 0, L.W, L.head_h);
@@ -1785,6 +1857,16 @@ static void draw_bottom(GpGraphics *g, GpSolidFill *br)
         aimon_draw_fillrr(g, br, &b, S(9), g_hover.k == H_UNDO ? P.acc_soft : P.surface);
         ptext(g, br, f_small_b, sf_center, TX(T_CL_UNDO), b, P.acc);
     }
+    if (g_tab == TAB_ALARM) {
+        int i;
+        for (i = 0; i < g_nh; ++i) {
+            const Hit *h = &g_h[i];
+            if (h->k != H_ADD && h->k != H_NEWCANCEL) continue;
+            aimon_draw_fillrr(g, br, &h->r, S(24), h->k == H_ADD ? (is_hot(h) ? P.acc_hover : P.acc) : is_hot(h) ? over(P.surface2, P.press) : P.surface2);
+            if (P.hc) aimon_draw_strokerr(g, &h->r, S(24), 1, P.ink);
+            ptext(g, br, f_row_b, sf_center, TX(h->k == H_NEWCANCEL ? T_CL_CANCEL : g_new_on ? T_CAL_SAVE : T_CL_ADD), h->r, h->k == H_ADD ? P.acc_ink : P.ink);
+        }
+    }
     if (!has_field()) return;
     aimon_draw_fillrr(g, br, &L.field, S(24), P.surface2);
     if (P.hc) aimon_draw_strokerr(g, &L.field, S(24), 1, P.ink);
@@ -1815,7 +1897,7 @@ static void draw_empty(GpGraphics *g, GpSolidFill *br)
         if (!loaded && !L.nvis) ptext(g, br, f_row, sf_center, TX(T_CL_LOADING), a, P.ink3);
         return;
     }
-    if (L.nvis) return;
+    if (L.nvis || (g_new_on && g_tab == TAB_ALARM)) return;
     ptext(g, br, f_row, sf_center, !loaded ? TX(T_CL_LOADING) : g_tab == TAB_TIMER ? TX(T_CL_TIMER_EMPTY) : TX(T_CL_EMPTY), a, P.ink3);
     if (loaded && g_tab == TAB_TIMER) {
         RECT b = R(a.left, a.top + S(32), a.right, a.top + S(60));
@@ -1847,6 +1929,7 @@ static void paint(HDC dc)
     clip = R(0, L.list_t, L.W, L.list_b);
     GdipSetClipRectI(g, clip.left, clip.top, clip.right - clip.left, clip.bottom - clip.top, CombineModeReplace);
     draw_rows(g, br);
+    draw_new(g, br);
     draw_laps(g, br);
     draw_world(g, br);
     draw_empty(g, br);
@@ -1928,7 +2011,7 @@ static void edit_end(BOOL commit)
     g_problem[0] = 0;
     ShowWindow(g_ed_row, SW_HIDE);
     SetWindowTextW(g_ed_row, L"");
-    if (g_ed_new) SetFocus(g_ed_new);
+    SetFocus(g_ed_new && has_field() ? g_ed_new : g_win);
     relayout();
 }
 
@@ -2101,6 +2184,7 @@ static void tab_set(int tab)
     if (g_ed_what) edit_end(TRUE);
     if (g_ed_new && (tab == TAB_WORLD || g_tab == TAB_WORLD)) SetWindowTextW(g_ed_new, L"");   // a search is not words for an alarm
     g_tab = tab;
+    g_new_on = FALSE;
     g_open_id[0] = 0;
     g_problem[0] = 0;
     g_scroll = 0;
@@ -2124,6 +2208,54 @@ static void quick_timer(int minutes)
     flush_gone();
     queue_job(&j);
     g_scroll = 0;
+    relayout();
+}
+
+// 알람 추가: the draft opens at the next full hour, once
+static void new_open(void)
+{
+    SYSTEMTIME st;
+    if (g_nrows >= CL_MAX) { problem_set(TX(T_CL_FULL)); return; }
+    GetLocalTime(&st);
+    g_new_min = (st.wHour + 1) % 24 * 60;
+    g_new_days = 0;
+    g_new_on = TRUE;
+    g_open_id[0] = 0;
+    g_problem[0] = 0;
+    g_scroll = 0;
+    relayout();
+}
+
+static void new_step(int unit, int by)   // the hour and the minute turn on their own: 59 + 1 is 0 of the same hour
+{
+    int h = g_new_min / 60, m = g_new_min % 60;
+    if (unit) m = (m + by + 60) % 60;
+    else h = (h + by + 24) % 24;
+    g_new_min = h * 60 + m;
+    InvalidateRect(g_win, NULL, FALSE);
+}
+
+static void new_save(void)
+{
+    ClJob j;
+    if (g_nrows >= CL_MAX) { problem_set(TX(T_CL_FULL)); return; }
+    ZeroMemory(&j, sizeof(j));
+    j.op = CJ_ADD;
+    snprintf(j.p.t, sizeof(j.p.t), "%02u:%02u", (unsigned)g_new_min / 60u % 24u, (unsigned)g_new_min % 60u);
+    j.p.days = g_new_days;
+    snprintf(j.id, sizeof(j.id), "n%02x%02x%02x", (unsigned)(GetTickCount() & 255), (unsigned)(g_req_n & 255), (unsigned)(GetCurrentProcessId() & 255));
+    g_new_on = FALSE;
+    g_problem[0] = 0;
+    flush_gone();
+    queue_job(&j);
+    g_scroll = 1 << 20;   // to the end, where the new row is (layout clamps it)
+    relayout();
+}
+
+static void new_cancel(void)
+{
+    g_new_on = FALSE;
+    g_problem[0] = 0;
     relayout();
 }
 
@@ -2213,6 +2345,19 @@ static void activate(const Hit *h)
     case H_SEND:
         add_words();
         return;
+    case H_ADD:
+        if (g_new_on) new_save();
+        else new_open();
+        return;
+    case H_NEWCANCEL:
+        new_cancel();
+        return;
+    case H_NEWSTEP:
+        new_step(h->i, h->d * (h->i ? 5 : 1));
+        return;
+    case H_NEWDAY:
+        g_new_days ^= 1 << h->d;
+        break;
     default:
         return;
     }
@@ -2261,7 +2406,7 @@ static LRESULT CALLBACK edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     if (msg == WM_KILLFOCUS && wnd == g_ed_row && g_ed_what && !g_closing && (HWND)wp != g_win) edit_end(TRUE);
     if (msg == WM_PAINT && wnd == g_ed_new) {
         LRESULT r = CallWindowProcW(g_edit_proc, wnd, msg, wp, lp);
-        edit_placeholder(wnd, TX(g_tab == TAB_TIMER ? T_CL_TIMER_HINT : g_tab == TAB_WORLD ? T_CL_CITY_HINT : T_CL_HINT));
+        edit_placeholder(wnd, TX(g_tab == TAB_TIMER ? T_CL_TIMER_HINT : T_CL_CITY_HINT));
         return r;
     }
     if (msg == WM_CHAR || msg == WM_KEYUP || msg == WM_PASTE || msg == WM_CUT) {
@@ -2345,7 +2490,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             POINT pt;
             GetCursorPos(&pt);
             ScreenToClient(wnd, &pt);
-            SetCursor(LoadCursorW(NULL, (LPCWSTR)(hit_at(pt.x, pt.y) && hit_at(pt.x, pt.y)->k != H_ROW ? IDC_HAND : IDC_ARROW)));
+            SetCursor(LoadCursorW(NULL, (LPCWSTR)(hit_at(pt.x, pt.y) && hit_at(pt.x, pt.y)->k != H_ROW && hit_at(pt.x, pt.y)->k != H_NEWNUM ? IDC_HAND : IDC_ARROW)));
             return TRUE;
         }
         break;
@@ -2366,6 +2511,15 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_MOUSEWHEEL: {
         int step = S(48) * (GET_WHEEL_DELTA_WPARAM(wp) > 0 ? -1 : 1);
+        if (g_new_on) {   // over the draft's digits the wheel turns them
+            POINT pt;
+            const Hit *over_it;
+            pt.x = (short)LOWORD(lp);
+            pt.y = (short)HIWORD(lp);
+            ScreenToClient(wnd, &pt);
+            over_it = hit_at(pt.x, pt.y);
+            if (over_it && (over_it->k == H_NEWNUM || over_it->k == H_NEWSTEP)) { new_step(over_it->i, step < 0 ? 1 : -1); return 0; }
+        }
         if (g_ed_what) edit_end(TRUE);
         g_scroll += step;
         if (g_scroll < 0) g_scroll = 0;
@@ -2373,7 +2527,8 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_KEYDOWN:
-        if (wp == VK_ESCAPE) { window_destroy(); return 0; }
+        if (wp == VK_ESCAPE) { if (g_new_on) new_cancel(); else window_destroy(); return 0; }
+        if (wp == VK_RETURN && g_tab == TAB_ALARM && !(lp & (1L << 30))) { if (g_new_on) new_save(); else new_open(); return 0; }   // not while the key repeats
         if (wp == VK_TAB && (GetKeyState(VK_CONTROL) & 0x8000)) { tab_set((g_tab + ((GetKeyState(VK_SHIFT) & 0x8000) ? CL_TABS - 1 : 1)) % CL_TABS); return 0; }
         if (g_tab == TAB_SW) {   // Space starts / stops, L laps, R resets
             if (wp == VK_SPACE) { sw_press(g_swv.on ? SWA_STOP : SWA_START); return 0; }
@@ -2410,7 +2565,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_ACTIVATE:
         if (wnd != g_win) break;
         secretary_dialog_state(SECRETARY_DIALOG_CLOCK, wnd, TRUE);
-        if (LOWORD(wp) != WA_INACTIVE && !HIWORD(wp) && !g_closing && g_ed_new && !g_ed_what && has_field()) SetFocus(g_ed_new);
+        if (LOWORD(wp) != WA_INACTIVE && !HIWORD(wp) && !g_closing && g_ed_new && !g_ed_what) SetFocus(has_field() ? g_ed_new : wnd);
         return 0;
     case WM_SETTINGCHANGE: case WM_SYSCOLORCHANGE: case WM_THEMECHANGED:
         if (wnd == g_win) {
@@ -2543,6 +2698,7 @@ static void window_open(void)
     g_problem[0] = 0;
     g_scroll = 0;
     g_tab = TAB_ALARM;
+    g_new_on = FALSE;
     SetTimer(g_win, CL_TM_TICK, 1000, NULL);
     g_hover.k = g_press.k = H_NONE;
     g_post_wnd = g_win;
@@ -2554,7 +2710,7 @@ static void window_open(void)
     ShowWindow(g_win, SW_SHOW);
     secretary_dialog_state(SECRETARY_DIALOG_CLOCK, g_win, TRUE);
     SetForegroundWindow(g_win);
-    SetFocus(g_ed_new);
+    SetFocus(g_win);   // the alarm tab has nothing to type
     UpdateWindow(g_win);
 }
 

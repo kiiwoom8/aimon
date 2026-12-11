@@ -652,11 +652,8 @@ window.AIMON_FIRST = (function () {
         <section class="card" id="alarmCard" data-mod-page="alarm" hidden>
           <div class="card-head"><h2>알람</h2><span class="grow"></span><span class="chip" id="alarmPhone" hidden></span></div>
           <div class="mute" style="margin:-6px 2px 10px">정한 시각에 아이몬이 폰과 PC에서 깨워 줘요. 폰에서는 앱을 닫아도 울려요.</div>
-          <form class="row al-add" id="alarmForm" autocomplete="off">
-            <input id="alarmText" type="text" maxlength="120" placeholder="예: 내일 7시 반 기상, 20분 뒤 라면" aria-label="새 알람" aria-describedby="alarmHint" enterkeyhint="done">
-            <button class="btn p" type="submit" id="alarmAddBtn" disabled>추가</button>
-          </form>
-          <div class="al-hint faint" id="alarmHint" role="status"></div>
+          <button type="button" class="btn p al-new" id="alarmNew"><span class="ms">add_alarm</span>알람 추가</button>
+          <div class="al-hint faint" id="alarmHint" role="status" hidden></div>
           <div class="al-quick" id="alarmQuick" role="group" aria-label="빠른 타이머"></div>
           <ul class="al-list" id="alarmList" aria-label="알람 목록"></ul>
         </section>
@@ -2621,7 +2618,7 @@ document.addEventListener('keydown', function (e) {
 var MODS = [
   { k: 'note', name: '메모', icon: 'sticky_note_2', open: true, desc: '할 일, 메모장, 달력. PC와 폰의 말풍선에서 바로 적고, 시간을 정하면 카드로 알려줘요. 꺼도 적은 메모는 지워지지 않아요' },
   { k: 'shortcuts', name: '바로가기', icon: 'link', open: true, desc: '말풍선에서 자주 쓰는 사이트와 앱을 바로 열어요. 꺼도 바로가기는 지워지지 않아요' },
-  { k: 'alarm', name: '알람', icon: 'alarm', open: true, desc: '알람과 타이머. "내일 7시 반 기상"처럼 적으면 폰과 PC에서 아이몬이 깨워 줘요' },
+  { k: 'alarm', name: '알람', icon: 'alarm', open: true, desc: '알람과 타이머. 정한 시각에 폰과 PC에서 아이몬이 깨워 줘요' },
   { k: 'vim', name: 'Vim', icon: 'keyboard', pc: true, desc: 'PC 키보드로 마우스 조작: 클릭 힌트, 스크롤, 마우스 모드, 텍스트 단축키' },
   { k: 'lock', name: '키보드 잠금', icon: 'lock', pc: true, desc: '단축키(기본 Ctrl+Alt+L)로 PC 키보드를 잠그고 풀어요. Vim을 꺼도 쓸 수 있어요',
     phone: 'PC에서만 써요. 여기서 켜거나 끄면 이 계정의 모든 PC에 적용돼요. PC 단축키: Ctrl+Alt+L' },

@@ -33,7 +33,9 @@ import java.util.List;
    its Listener: ClockActivity makes the calls and hands the answers back. A tap beside the sheet keeps it (as NoteSheet). */
 final class ClockSheet extends FrameLayout {
     interface Listener {
-        /** one line of words for a new alarm or timer ("내일 7시 반 기상"); the server reads it */
+        /** a new alarm at this time ("07:30"), once; its row sets the rest */
+        void addAlarm(String hhmm);
+        /** one line of words for a new timer ("20분 라면"); the server reads it */
         void add(String text);
         /** a change of an alarm or timer: the server's patch (t, days, on, label, hard, pre, snz, ...) */
         void patch(Alarms.Item item, JSONObject patch);
