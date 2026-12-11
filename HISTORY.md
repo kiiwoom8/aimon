@@ -5783,7 +5783,12 @@ Owner's order: an app or a PC program as a shortcut with its icon, each kind vis
   server's clock (`g_off` = the view's `now` minus this PC's, so a wrong PC clock does not shift it; one tick a second repaints only the list), 취소 (with 되돌리기, like 삭제). A bare number
   in the field is minutes ("20", "7.5"), anything else is words for the server ("20분 라면"). A quick timer is `alarmAdd {alarm:{kind:'timer', mins}}`, no words.
   `ClItem.mins` is a double (a timer may be 90 s). A row the server has not answered shows on the tab where it was typed.
-- Not done yet in this window: 스톱워치 and 세계 시계 tabs. `tools/clock_preview.c` (`mingw32-make clock-test`) clicks every control and checks the queue; it saves PNGs. Not run against the real server or on a phone.
+- **The 스톱워치 tab** has no field. The stopwatch is one state `{on, start, acc, laps}` on the server (`clock`, `clockSet`, `swrev`), elapsed = `acc` + (running ? server now - `start` : 0), so the
+  phone, the web page and this window show the same time and none of them has to stay open. A press is an action (start / stop / lap / reset) with the server time of the press, worked
+  out on the server's latest state (`sw_step`) and sent with `baseSwRev`; `stored:false` means another device pressed first: the same press is worked out once more on the returned state
+  (`do_sw`, 3 tries, then 'busy' is said, never a silent drop). The window shows the press at once (queued `CJ_SW`, `g_swv`); the digits repaint every 30 ms only while it runs and the tab is shown
+  (`CL_TM_FRAME`). Laps are cumulative times (99 at most; the 100th says why nothing happened), shown newest first with the split, the best one green and the worst red from three laps on.
+- Not done yet in this window: the 세계 시계 tab. `tools/clock_preview.c` (`mingw32-make clock-test`) clicks every control and checks the queue; it saves PNGs. Not run against the real server or on a phone.
 
 ## 4. Complete commit log (non-merge, oldest first)
 

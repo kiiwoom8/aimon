@@ -71,6 +71,10 @@ static const char *VIEW =
     "{\"id\":\"a0000004\",\"kind\":\"timer\",\"label\":\"라면\",\"on\":1,\"t\":\"12:20\",\"days\":0,\"at\":1780000600000,\"mins\":10,\"dev\":\"auto\",\"rise\":1,\"hol\":0,\"snz\":5,\"hard\":0,\"pre\":0,\"fires\":[],\"live\":0}"
     "]}";
 
+// The stopwatch: running since 65.43 s before `now` with 1 s kept and two laps (20.0 s, 45.12 s), revision 4.
+static const char *CLOCK_RUN =
+    "{\"now\":1780000000000,\"seq\":7,\"cities\":[],\"sw\":{\"on\":1,\"start\":1779999934570,\"acc\":1000,\"laps\":[20000,45120]},\"swrev\":4}";
+
 static void feed(void)
 {
     EnterCriticalSection(&g_cs);
@@ -78,6 +82,7 @@ static void feed(void)
     g_nfails = 0;
     LeaveCriticalSection(&g_cs);
     take_view(_strdup(VIEW));
+    take_clock(_strdup(CLOCK_RUN));
     g_loaded = 1;
 }
 
@@ -107,9 +112,9 @@ static void rect_check(const char *what, const RECT *r)
 static void measure(const char *name)
 {
     int i, j;
-    rect_check("field", &L.field);
-    rect_check("send", &L.send);
-    if (L.field.right > L.send.left) { printf("WARN %s: field and send overlap\n", name); ++g_warn; }
+    if (has_field()) rect_check("field", &L.field);
+    if (has_field()) rect_check("send", &L.send);
+    if (has_field() && L.field.right > L.send.left) { printf("WARN %s: field and send overlap\n", name); ++g_warn; }
     if (L.list_b <= L.list_t) { printf("WARN %s: no room for the list\n", name); ++g_warn; }
     for (i = 0; i < g_nh; ++i) {
         if (g_h[i].k < H_DAY || g_h[i].k > H_DEL) continue;
@@ -175,7 +180,7 @@ static BOOL click_hit(int kind, const char *id, int d)
         if (h->k != kind) continue;
         if (id && !(h->i < g_nrows && strcmp(g_rows[h->i].id, id) == 0)) continue;
         if ((kind == H_DAY || kind == H_TAB || kind == H_QUICK) && h->d != d) continue;
-        if (h->r.top < L.list_t && h->k != H_CLOSE && h->k != H_SEND && h->k != H_TAB && h->k != H_QUICK) continue;
+        if (h->r.top < L.list_t && h->k != H_CLOSE && h->k != H_SEND && h->k != H_TAB && h->k != H_QUICK && h->k != H_SWMAIN && h->k != H_SWSIDE) continue;
         click_at((h->r.left + h->r.right) / 2, (h->r.top + h->r.bottom) / 2);
         return TRUE;
     }
@@ -439,6 +444,159 @@ static void behaviour(void)
     CHECK(g_win == NULL, "the window is gone");
 }
 
+// ---- the stopwatch
+
+static char g_fn[8][16], g_fargs[8][400];
+static int g_ncalls, g_script_i;
+static const char *g_script[8];   // answers in order; NULL = the server cannot be reached
+
+static char *fake_call(const char *fn, const char *args, int slot, char *why, int cch)
+{
+    const char *a;
+    (void)slot;
+    if (g_ncalls < 8) {
+        snprintf(g_fn[g_ncalls], sizeof(g_fn[0]), "%s", fn);
+        snprintf(g_fargs[g_ncalls], sizeof(g_fargs[0]), "%s", args);
+    }
+    ++g_ncalls;
+    a = g_script[g_script_i < 8 ? g_script_i : 7];
+    ++g_script_i;
+    if (!a) { snprintf(why, (size_t)cch, "connection failed"); return NULL; }
+    return _strdup(a);
+}
+
+static void script(const char *a, const char *b, const char *c)
+{
+    g_ncalls = 0;
+    g_script_i = 0;
+    ZeroMemory(g_script, sizeof(g_script));
+    g_script[0] = a;
+    g_script[1] = b;
+    g_script[2] = c;
+}
+
+static BOOL has_swv(int on, long long acc, int nlaps)
+{
+    return g_swv.on == on && g_swv.acc == acc && g_swv.nlaps == nlaps;
+}
+
+static void stopwatch(void)
+{
+    ClSw a, b;
+    AimonBuf buf = {0};
+    ClJob j;
+    int i;
+    const char *STOPPED = "{\"now\":1780000000000,\"sw\":{\"on\":0,\"start\":0,\"acc\":66430,\"laps\":[20000,45120]},\"swrev\":5,\"stored\":true}";
+    const char *OTHER = "{\"now\":1780000000000,\"sw\":{\"on\":0,\"start\":0,\"acc\":9000,\"laps\":[]},\"swrev\":9,\"stored\":false}";
+
+    // press logic (what the server will hold after the press)
+    ZeroMemory(&a, sizeof(a));
+    CHECK(sw_step(&a, SWA_START, 1000, &b) && b.on && b.start == 1000, "start");
+    a = b;
+    CHECK(!sw_step(&a, SWA_START, 2000, &b), "start of a running one changes nothing");
+    CHECK(sw_step(&a, SWA_LAP, 4000, &b) && b.nlaps == 1 && b.laps[0] == 3000, "lap = elapsed so far");
+    a = b;
+    CHECK(sw_step(&a, SWA_STOP, 6000, &b) && !b.on && b.acc == 5000 && b.nlaps == 1, "stop keeps the elapsed time and laps");
+    a = b;
+    CHECK(!sw_step(&a, SWA_LAP, 7000, &b), "no lap while it stands");
+    CHECK(sw_step(&a, SWA_RESET, 7000, &b) && !b.on && !b.acc && !b.nlaps, "reset clears");
+    a = b;
+    CHECK(!sw_step(&a, SWA_RESET, 8000, &b), "reset of a reset one changes nothing");
+    ZeroMemory(&a, sizeof(a));
+    a.on = 1;
+    a.start = 1;
+    a.nlaps = CL_LAPS;
+    CHECK(!sw_step(&a, SWA_LAP, 9000, &b), "the 100th lap is refused");
+
+    // the wire
+    ZeroMemory(&a, sizeof(a));
+    a.acc = 66430;
+    a.nlaps = 2;
+    a.laps[0] = 20000;
+    a.laps[1] = 45120;
+    put_sw_args(&buf, "r1", &a, 4);
+    CHECK(buf.p && strcmp(buf.p, "{\"req\":\"r1\",\"sw\":{\"on\":0,\"start\":0,\"acc\":66430,\"laps\":[20000,45120]},\"baseSwRev\":4}") == 0, "clockSet arguments");
+    if (buf.p) printf("   %s\n", buf.p);
+    free(buf.p);
+
+    // the view: the answer read, the digits count on from the server's time
+    feed();
+    rows_rebuild();
+    CHECK(g_sw.on && g_sw.acc == 1000 && g_sw.nlaps == 2 && g_swrev == 4, "clock answer read");
+    CHECK(has_swv(1, 1000, 2), "view runs");
+    {
+        long long e = sw_elapsed(&g_swv, server_now());
+        CHECK(e >= 66430 && e < 70000, "elapsed counts from the server clock");
+    }
+
+    // presses through the window
+    open_win(pal_light, 0, 96);
+    CHECK(click_hit(H_TAB, NULL, TAB_SW), "stopwatch tab opens");
+    CHECK(g_tab == TAB_SW && !has_field(), "no field on the stopwatch");
+    CHECK(g_frame_on, "digits tick while it runs");
+    CHECK(click_hit(H_SWSIDE, NULL, 0), "lap pressed");
+    CHECK(njobs() == 1 && last_job().op == CJ_SW && last_job().mask == SWA_LAP && g_swv.nlaps == 3, "lap queued and shown at once");
+    CHECK(click_hit(H_SWMAIN, NULL, 0), "stop pressed");
+    CHECK(njobs() == 2 && last_job().mask == SWA_STOP && !g_swv.on && g_swv.nlaps == 3 && !g_frame_on, "stop queued, shown stopped, ticking ends");
+    CHECK(click_hit(H_SWSIDE, NULL, 0), "reset pressed");
+    CHECK(has_swv(0, 0, 0), "reset shown at once");
+    clear_jobs();
+    CHECK(has_swv(1, 1000, 2), "view returns to the server's state when the queue is empty");
+
+    // the worker's side of a press
+    {
+        char why[200];
+        feed();
+        ZeroMemory(&j, sizeof(j));
+        j.op = CJ_SW;
+        j.mask = SWA_STOP;
+        j.p.at = 1780000000000LL;
+        snprintf(j.req, sizeof(j.req), "q1");
+        g_call = fake_call;
+        script(STOPPED, NULL, NULL);
+        i = do_job(&j, why, sizeof(why));
+        CHECK(i == JR_OK && g_ncalls == 1 && strcmp(g_fn[0], "clockSet") == 0, "a press is one clockSet");
+        printf("   %s\n", g_fargs[0]);
+        CHECK(strstr(g_fargs[0], "\"baseSwRev\":4") && strstr(g_fargs[0], "\"acc\":66430") && strstr(g_fargs[0], "\"on\":0"), "stop worked out on the server's state");
+        CHECK(g_swrev == 5 && !g_sw.on, "the answer's state replaces ours");
+
+        feed();
+        script(OTHER, STOPPED, NULL);   // another device stopped it first: the same press is worked out on its state once more
+        j.mask = SWA_RESET;
+        j.p.at = 1780000001000LL;
+        i = do_job(&j, why, sizeof(why));
+        CHECK(i == JR_OK && g_ncalls == 2, "a stale press is applied once more on the returned state");
+        CHECK(strstr(g_fargs[1], "\"baseSwRev\":9") && strstr(g_fargs[1], "\"on\":0") && strstr(g_fargs[1], "\"acc\":0") && strstr(g_fargs[1], "\"laps\":[]"), "the retry builds on the returned state and revision");
+
+        feed();
+        script(OTHER, OTHER, OTHER);
+        i = do_job(&j, why, sizeof(why));
+        CHECK(i == JR_REFUSED && g_ncalls == 3 && strstr(why, "invalid_argument"), "three stale answers: say so, never drop silently");
+
+        feed();
+        script(NULL, NULL, NULL);
+        i = do_job(&j, why, sizeof(why));
+        CHECK(i == JR_RETRY, "no connection: retried by the queue");
+        g_call = tailmon_call;
+    }
+
+    // the 100th lap at the window
+    open_win(pal_light, 0, 96);
+    click_hit(H_TAB, NULL, TAB_SW);
+    g_sw.nlaps = CL_LAPS;
+    for (i = 0; i < CL_LAPS; ++i) g_sw.laps[i] = (long long)(i + 1) * 1500;
+    rows_rebuild();
+    relayout();
+    clear_jobs();
+    CHECK(click_hit(H_SWSIDE, NULL, 0) && njobs() == 0 && g_problem[0], "the 100th lap says why it did nothing");
+    save(L"sw-lap-full");
+    g_problem[0] = 0;
+    feed();
+    rows_rebuild();
+    relayout();
+    CHECK(click_hit(H_TAB, NULL, TAB_ALARM) && has_field(), "the field is back on the alarm tab");
+}
+
 static void shots(const char *tag, void (*pal)(SecretaryPalette *), int tsize, UINT dpi)
 {
     WCHAR name[64];
@@ -461,6 +619,23 @@ static void shots(const char *tag, void (*pal)(SecretaryPalette *), int tsize, U
     click_hit(H_TAB, NULL, TAB_TIMER);
     _snwprintf(name, 64, L"%hs-timers", tag);
     save(name);
+    click_hit(H_TAB, NULL, TAB_SW);
+    _snwprintf(name, 64, L"%hs-sw-run", tag);
+    save(name);
+    {   // stopped, five laps, so the best and worst show
+        int k;
+        long long t = 0, sp[5] = {9100, 7400, 8800, 12000, 8100};
+        ZeroMemory(&g_sw, sizeof(g_sw));
+        for (k = 0; k < 5; ++k) { t += sp[k]; g_sw.laps[k] = t; }
+        g_sw.nlaps = 5;
+        g_sw.acc = t + 1230;
+        rows_rebuild();
+        relayout();
+        _snwprintf(name, 64, L"%hs-sw-stop", tag);
+        save(name);
+        take_clock(_strdup(CLOCK_RUN));
+        rows_rebuild();
+    }
     click_hit(H_TAB, NULL, TAB_ALARM);
     {   // nothing yet
         EnterCriticalSection(&g_cs);
@@ -495,6 +670,7 @@ int main(void)
     CreateDirectoryW(g_folder, NULL);
 
     behaviour();
+    stopwatch();
     shots("light-100", pal_light, 0, 96);
     shots("dark-100", pal_dark, 0, 96);
     shots("hc-100", pal_hc, 0, 96);
