@@ -782,7 +782,7 @@ final class Tx {
             "취소",
             "Cancel",
             "キャンセル"},
-        {"B_CLIP",
+        {"NT_CLIP",
             "클립보드 보내기",
             "Send clipboard",
             "クリップボード送信"},

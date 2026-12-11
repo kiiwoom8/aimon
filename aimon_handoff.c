@@ -2,7 +2,7 @@
 // for more, by parcels (docs/SERVER.md "Handoff"; README "Modules"). Each is a module, off by default, switched on the web page's
 // 모듈 tab, the tray's 모듈 submenu or [modules] of the settings file:
 //
-//   clip     클립보드 보내기. The bubble item and clip_hotkey send the PC's clipboard text to the phone (relay message `clip`, text <= 400
+//   clip     클립보드 보내기. The 메모 panel's button (aimon_notes.c; no bubble item since 2026-12-12) and clip_hotkey send the PC's clipboard text to the phone (relay message `clip`, text <= 400
 //            bytes; longer text, or an image, as a parcel named aimon-clip-*); the phone sends the same way. A received text goes into the
 //            clipboard and a card beside her says so (the first 40 characters). One single http(s) address opens in the default browser
 //            (clip_link, default on) or shows a card with an 열기 button. Nothing is ever sent on every copy: only on a press.

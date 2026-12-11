@@ -79,7 +79,7 @@ import java.util.Locale;
    takes that room on a long list), and a small schedule card beside her ("10분 뒤" in the accent colour, the event's
    title, 닫기), which a tap dismisses; both follow the accent, the text size and the animation scale. */
 final class PetBubble {
-    static final int EDIT = 1, ROAM = 2, WEB = 3, RECORD = 4, EXIT = 6, FEED = 7, PARCEL = 8, CLIP = 9, NOTE = 10, ALARM = 12;   // ROAM: the widget's menu; here it is a chip
+    static final int EDIT = 1, ROAM = 2, WEB = 3, RECORD = 4, EXIT = 6, FEED = 7, PARCEL = 8, NOTE = 10, ALARM = 12;   // ROAM: the widget's menu; here it is a chip
     static final int PAGE = 13;      // 이 페이지 추가 (2026-12-11, AddPageActivity): the copied address goes into the shortcuts; the PC's secretary.c BUBBLE_ADD_PAGE
     static final int DISMISS = 11;   // 소환 해제 (2026-12-08; secretary.c BUBBLE_DISMISS): TailmonService.dismissHere
 
@@ -89,7 +89,6 @@ final class PetBubble {
         int size();                     // her size on this phone, 1-5 (as shown: at most sizeMax)
         int sizeMax();                  // the largest step this phone's screen takes (TailmonService.sizeMax)
         boolean recordOn();             // the 화면 녹화 module is on for this account
-        boolean clipOn();               // the 클립보드 보내기 module is on for this account (Handoff, ClipActivity)
         boolean noteOn();               // the 메모 module is on (off: no 메모 button; the notes stay as they are)
         boolean shortcutsOn();          // the 바로가기 module is on (off: no shortcut rows, no 바로가기 편집; the slots stay as they are)
         boolean alarmOn();              // the 알람 module is on (Alarms.java)
@@ -775,7 +774,7 @@ final class PetBubble {
         dp.leftMargin = dp.rightMargin = px(6);
         card.addView(divider, dp);
         boolean[] quick = {true};
-        kinds(host.layout(), host.recordOn(), host.recording(), host.clipOn(), host.noteOn(), host.shortcutsOn(), host.alarmOn(), quick);
+        kinds(host.layout(), host.recordOn(), host.recording(), host.noteOn(), host.shortcutsOn(), host.alarmOn(), quick);
         if (quick[0]) buildQuick();   // 말풍선 구성 can hide the quick settings
         btnBox = new LinearLayout(context);
         btnBox.setOrientation(LinearLayout.VERTICAL);
@@ -792,7 +791,7 @@ final class PetBubble {
         btnViews.clear();
         bCarry = -1;
         bCarrying = false;
-        int[] kinds = kinds(host.layout(), host.recordOn(), host.recording(), host.clipOn(), host.noteOn(), host.shortcutsOn(), host.alarmOn(), new boolean[] {true});
+        int[] kinds = kinds(host.layout(), host.recordOn(), host.recording(), host.noteOn(), host.shortcutsOn(), host.alarmOn(), new boolean[] {true});
         btnKinds = kinds;
         LinearLayout line = null;
         int half = (ITEM_W - 6) / 2;
@@ -1112,7 +1111,6 @@ final class PetBubble {
             case RECORD: return "record";
             case FEED: return "feed";
             case PARCEL: return "file";
-            case CLIP: return "clip";
             case PAGE: return "page";
             case NOTE: return "note";
             case ALARM: return "alarm";
@@ -1478,7 +1476,7 @@ final class PetBubble {
        the editor and a way out. A hidden 화면 녹화 still shows while a recording runs (녹화 중지), as on the PC. A word can end in
        `:k` (a letter that presses the button on a PC, 2026-12-06): the phone's bubble has no keyboard, so it reads past it, and
        skips `web:k` (아이몬 메뉴's PC letter, 2026-12-08) as an unknown word. */
-    static final String[] ITEMS = {"page", "edit", "screen", "record", "feed", "file", "clip", "find", "note", "alarm", "dismiss", "quick"};
+    static final String[] ITEMS = {"page", "edit", "screen", "record", "feed", "file", "find", "note", "alarm", "dismiss", "quick"};
 
     /** every item of ITEMS in the layout's order; hidden gets the ones written with '-'. Unknown words and repeats are skipped. */
     static List<String> layoutOrder(String text, java.util.Set<String> hidden) {
@@ -1501,7 +1499,7 @@ final class PetBubble {
     }
 
     /** the buttons of this bubble in order, 아이몬 메뉴 and 아이몬 종료 last; quick[0]: the quick settings row shows */
-    private static int[] kinds(String layout, boolean record, boolean recording, boolean clip, boolean note, boolean shortcuts, boolean alarm, boolean[] quick) {
+    private static int[] kinds(String layout, boolean record, boolean recording, boolean note, boolean shortcuts, boolean alarm, boolean[] quick) {
         java.util.Set<String> hidden = new java.util.HashSet<>();
         ArrayList<Integer> k = new ArrayList<>();
         for (String id : layoutOrder(layout, hidden)) {
@@ -1511,7 +1509,6 @@ final class PetBubble {
                 case "record": if ((on && record) || recording) k.add(RECORD); break;
                 case "feed": if (on) k.add(FEED); break;
                 case "file": if (on) k.add(PARCEL); break;
-                case "clip": if (on && clip) k.add(CLIP); break;
                 case "page": if (on && shortcuts) k.add(PAGE); break;
                 case "note": if (on && note) k.add(NOTE); break;
                 case "alarm": if (on && alarm) k.add(ALARM); break;
@@ -1534,7 +1531,6 @@ final class PetBubble {
             case RECORD: return host.recording() ? Tx.t("B_REC_STOP") : Tx.t("B_REC");
             case FEED: return Tx.t("B_FEED");
             case PARCEL: return Tx.t("B_PARCEL");
-            case CLIP: return Tx.t("B_CLIP");
             case PAGE: return Tx.t("B_PAGE");
             case NOTE: return Tx.t("B_NOTE");
             case ALARM: return Tx.t("B_ALARM");

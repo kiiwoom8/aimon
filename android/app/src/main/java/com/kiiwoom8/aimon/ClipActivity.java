@@ -10,7 +10,7 @@ import android.os.Bundle;
 import android.widget.Toast;
 
 /* 클립보드 보내기 on the phone (docs/SERVER.md "Handoff"; the PC's side is aimon_handoff.c). Two ways in, both to the PC:
-   the bubble's 클립보드 보내기 (a transparent activity: Android 10+ lets only the app in front read the clipboard, so this
+   the 메모 sheet's 클립보드 보내기 tool (NoteSheet, 2026-12-12; the bubble's item went; a transparent activity: Android 10+ lets only the app in front read the clipboard, so this
    one comes to the front for a moment and reads it once it has the focus), and the share sheet's 클립보드로 (the shared text
    itself, no clipboard read). Nothing is ever sent on every copy: only here, on a tap. Handoff.sendClip does the sending (the
    relay for a short text, a parcel for a long one or a picture) and finishes the activity. */
@@ -18,7 +18,7 @@ public final class ClipActivity extends Activity {
     private static final String READ = "com.kiiwoom8.aimon.CLIP_READ";
     private boolean done;
 
-    /** the bubble's item (TailmonService.bubbleHost): reads the clipboard in front */
+    /** the 메모 sheet's tool (NoteActivity.sendClip): reads the clipboard in front */
     static void start(Context c) {
         c.startActivity(new Intent(c, ClipActivity.class).setAction(READ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }

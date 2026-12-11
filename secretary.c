@@ -102,7 +102,7 @@ enum { PET_WAIT, PET_TURN, PET_WALK, PET_SETTLE, PET_NAP, PET_GROOM, PET_STRETCH
 // 소환 해제 joined it 2026-12-08 (Kim: "add option for desummoning aimon ... i think desummoning button would be best to be
 // in bubble chat"): tailmon_presence_dismiss, the same item on the phone (PetBubble DISMISS).
 enum { BUBBLE_ADD_PAGE, BUBBLE_EDIT, BUBBLE_ROAM, BUBBLE_SCREEN, BUBBLE_RECORD, BUBBLE_WEB, BUBBLE_QUIT,
-       BUBBLE_FEED, BUBBLE_FILE, BUBBLE_CLIP, BUBBLE_FIND, BUBBLE_NOTE, BUBBLE_ALARM, BUBBLE_DISMISS, BUBBLE_KINDS };
+       BUBBLE_FEED, BUBBLE_FILE, BUBBLE_FIND, BUBBLE_NOTE, BUBBLE_ALARM, BUBBLE_DISMISS, BUBBLE_KINDS };
 
 typedef struct {
     HWND window;
@@ -1860,7 +1860,6 @@ static const WCHAR *action_label(int kind)
     case BUBBLE_QUIT: return TX(T_B_QUIT);
     case BUBBLE_FEED: return TX(T_B_FEED);
     case BUBBLE_FILE: return TX(T_B_FILE);
-    case BUBBLE_CLIP: return TX(T_MOD_CLIP);
     case BUBBLE_FIND: return handoff_find_active() ? TX(T_HO_FIND_STOP) : TX(T_MOD_FIND);
     case BUBBLE_NOTE: return TX(T_B_NOTE);
     case BUBBLE_ALARM: return TX(T_MOD_ALARM);
@@ -2822,7 +2821,7 @@ static void make_theme(void)
 // the letter (the button stays second to last and is never hidden); 아이몬 종료 never has one.
 static const struct { const WCHAR *id; int kind; } bubble_items[] = {
     {L"page", BUBBLE_ADD_PAGE}, {L"edit", BUBBLE_EDIT}, {L"screen", BUBBLE_SCREEN}, {L"record", BUBBLE_RECORD},
-    {L"feed", BUBBLE_FEED}, {L"file", BUBBLE_FILE}, {L"clip", BUBBLE_CLIP}, {L"find", BUBBLE_FIND}, {L"note", BUBBLE_NOTE}, {L"alarm", BUBBLE_ALARM},
+    {L"feed", BUBBLE_FEED}, {L"file", BUBBLE_FILE}, {L"find", BUBBLE_FIND}, {L"note", BUBBLE_NOTE}, {L"alarm", BUBBLE_ALARM},
     {L"dismiss", BUBBLE_DISMISS}, {L"quick", -1}};
 #define BUBBLE_ITEMS ((int)(sizeof(bubble_items) / sizeof(bubble_items[0])))
 
@@ -2907,8 +2906,7 @@ static BOOL bubble_button_now(int kind, BOOL off, HWND front)
     case BUBBLE_RECORD: return g_cfg.module_record || running;
     // 파일 보내기: a file to another device of the account, carried by her (aimon_parcel.c); only while she is shown here and signed in
     case BUBBLE_FILE: return parcel_can_send();
-    // 클립보드 보내기 and 폰 찾기 (aimon_handoff.c): the clipboard to the phone; the phone rings while a phone of the account is online
-    case BUBBLE_CLIP: return handoff_clip_ready();
+    // 폰 찾기 (aimon_handoff.c): the phone rings while a phone of the account is online (클립보드 보내기 moved into the 메모 panel, 2026-12-12)
     case BUBBLE_FIND: return handoff_find_ready() || running;
     // 메모: a short note or to-do (aimon_notes.c; the account's `notes`, a card beside her when its time comes); signed in only
     case BUBBLE_NOTE: return notes_can_open();
@@ -3225,9 +3223,6 @@ static void run_bubble_action(int action)
         break;
     case BUBBLE_FILE:
         parcel_pick();   // the file dialog opens from the main window's message loop, after this click has unwound
-        break;
-    case BUBBLE_CLIP:
-        handoff_clip_send();
         break;
     case BUBBLE_FIND:
         handoff_find_toggle();

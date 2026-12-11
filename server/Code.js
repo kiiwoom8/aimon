@@ -1800,7 +1800,10 @@ var PET_DEFAULTS_ = { roam: 1, play: 1, sound: 0, accent: 0, tsize: 0, lang: '',
    leave quit aimon as it is"): `web:k`, only with its letter and never hidden; its place in the text does not matter (the
    button stays second to last), and a build from before it skips the word. 아이몬 종료 never has one. The parsers:
    secretary.c bubble_layout, PetBubble.layoutOrder, web.html bbParse. */
-var BUBBLE_ITEMS_ = ['page', 'edit', 'screen', 'record', 'feed', 'file', 'clip', 'find', 'note', 'alarm', 'dismiss', 'quick'];
+var BUBBLE_ITEMS_ = ['page', 'edit', 'screen', 'record', 'feed', 'file', 'find', 'note', 'alarm', 'dismiss', 'quick'];
+/* `clip` (클립보드 보내기) left the bubble on 2026-12-12 (the button is in the 메모 panel now): a layout an older client still sends or
+   stores may name it; it is accepted and dropped, never kept. */
+var BUBBLE_RETIRED_ = ['clip'];
 function bubbleLayout_(v) {
   var s = String(v == null ? '' : v).trim(), seen = {}, keys = {};
   if (s === '') return '';
@@ -1808,13 +1811,14 @@ function bubbleLayout_(v) {
   return s.split(',').map(function (w) {
     var tok = w.trim(), id = tok.charAt(0) === '-' ? tok.slice(1) : tok, at = id.indexOf(':'), key = '';
     if (at >= 0) { key = id.slice(at + 1); id = id.slice(0, at); }
+    if (BUBBLE_RETIRED_.indexOf(id) >= 0) return '';
     var web = id === 'web' && tok.charAt(0) !== '-' && at >= 0;   /* 아이몬 메뉴's letter: never hidden, never without its letter */
     if ((!web && BUBBLE_ITEMS_.indexOf(id) < 0) || seen[id]) throw new Error('invalid_argument: bad value for bubble');
     if (at >= 0 && (id === 'quick' || !/^[a-z]$/.test(key) || keys[key])) throw new Error('invalid_argument: bad value for bubble');
     seen[id] = true;
     if (key) keys[key] = true;
     return tok;
-  }).join(',');
+  }).filter(function (tok) { return tok !== ''; }).join(',');
 }   // a PC from before 2026-12-04 may still send `focus` (the removed 집중 length): petKeep_ drops it
 
 /* The layout text as web.html bbParse reads it: {order: every button of BUBBLE_ITEMS_ (quick aside) in its order, off:

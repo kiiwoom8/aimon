@@ -446,7 +446,7 @@ typedef struct {
     WCHAR weather_city[48];    // the city typed on the web page (no automatic location); empty = none
     int   weather_line;        // 1 = the weather line in the bubble's header; default 1
     // PC <-> phone tools (aimon_handoff.c, aimon_snap.c; docs/SERVER.md "Handoff"), off by default, shared by the account
-    int   module_clip;         // 1 = 클립보드 보내기: the bubble item and clip_hotkey send the PC's clipboard to the phone; a
+    int   module_clip;         // 1 = 클립보드 보내기: the 메모 panel's button (no bubble item since 2026-12-12) and clip_hotkey send the PC's clipboard to the phone; a
                                // text received from it goes into the clipboard
     Hotkey clip_hotkey;        // default none: send the clipboard (works while Vim is paused or off)
     int   clip_link;           // 1 = 링크는 바로 열기: a received single http(s) address opens in the default browser; default 1

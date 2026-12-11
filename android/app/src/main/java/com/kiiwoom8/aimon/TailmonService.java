@@ -2371,8 +2371,6 @@ public class TailmonService extends Service {
 
         @Override public boolean playing() { return TailmonService.this.playing(); }
 
-        @Override public boolean clipOn() { return Handoff.moduleOn(TailmonService.this, "clip"); }
-
         @Override public int size() { return TailmonService.shownSize(TailmonService.this); }
         @Override public int sizeMax() { return TailmonService.sizeMax(TailmonService.this); }
 
@@ -2477,9 +2475,6 @@ public class TailmonService extends Service {
                     break;
                 case PetBubble.PAGE:     // 이 페이지 추가: the copied address (a transparent activity reads the clipboard in front), AddPageActivity
                     AddPageActivity.start(TailmonService.this);
-                    break;
-                case PetBubble.CLIP:     // 클립보드 보내기: a transparent activity reads the clipboard while in front, then sends it (Handoff)
-                    ClipActivity.start(TailmonService.this);
                     break;
                 case PetBubble.PARCEL:   // 파일 보내기: the system picker (an activity, as a service gets no result), then ParcelActivity sends
                     ParcelActivity.pick(TailmonService.this);

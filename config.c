@@ -1991,7 +1991,7 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"weather = %d\r\n", d.module_weather ? 1 : 0);
     appendf(buf, cch, L"weather_city =\r\n");
     appendf(buf, cch, L"weather_line = %d\r\n", d.weather_line ? 1 : 0);
-    appendf(buf, cch, L"; clip = send the clipboard to your phone (the pet's bubble, or clip_hotkey; none = no hotkey).\r\n");
+    appendf(buf, cch, L"; clip = send the clipboard to your phone (the button in the Notes panel's composer, or clip_hotkey; none = no hotkey).\r\n");
     appendf(buf, cch, L"; Text from the phone goes into this clipboard. clip_link = 1 opens a received web address\r\n");
     appendf(buf, cch, L"; at once. The text passes through Aimon's relay server unencrypted for up to a minute.\r\n");
     appendf(buf, cch, L"clip = %d\r\n", d.module_clip ? 1 : 0);
@@ -2150,7 +2150,7 @@ static void build_default_ini(WCHAR *buf, size_t cch)
             L"hide_fullscreen = 1\r\ndodge_caret = 1\r\naware = 1\r\nnight_tint = 1\r\nhungry_mood = 0\r\ntheme = 0\r\n"
             L"; What the bubble shows, in order: set on Aimon menu -> settings -> bubble layout and copied here from your Aimon\r\n"
             L"; account (a value typed here is replaced by the account's). The items, separated by commas, a leading - hiding one:\r\n"
-            L"; page, edit, screen, record, feed, file, clip, find, note, and quick (the quick settings). Empty = all of them.\r\n"
+            L"; page, edit, screen, record, feed, file, find, note, alarm, dismiss, and quick (the quick settings). Empty = all of them.\r\n"
             L"; A letter after an item (note:m) makes that key press its button when it is the first key typed in the open bubble.\r\n"
             L"; Aimon menu and Quit Aimon always end the bubble.\r\n"
             L"bubble =\r\n"

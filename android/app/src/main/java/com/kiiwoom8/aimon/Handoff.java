@@ -39,7 +39,7 @@ import java.util.regex.Pattern;
 /* Everyday tools between the account's PC and phone (docs/SERVER.md "Handoff"; the PC side is aimon_handoff.c and
    aimon_snap.c), each a module switched on the web page's 모듈 tab (document `modules`, off by default):
 
-     clip     클립보드 보내기. The bubble item starts ClipActivity (a transparent activity: Android 10+ lets only an app in
+     clip     클립보드 보내기. The 메모 sheet's 클립보드 보내기 tool (NoteSheet; no bubble item since 2026-12-12) starts ClipActivity (a transparent activity: Android 10+ lets only an app in
               front read the clipboard), the share sheet's 클립보드로 sends the shared text, both to the PC as the relay message
               `clip` (text <= 400 bytes; more, or an image, as a parcel named aimon-clip-*). A `clip` from the PC goes into this
               clipboard (writing is allowed in the background) with a card beside her; one http(s) address gets a card with 열기

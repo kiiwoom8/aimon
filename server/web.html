@@ -2350,13 +2350,12 @@ var BB = {
   record: { name: '화면 녹화', icon: 'videocam', when: '화면 녹화 모듈이 켜져 있을 때', stays: '녹화 중에는 녹화 중지로 나와요' },
   feed: { name: '밥 주기', icon: 'lunch_dining' },
   file: { name: '파일 보내기', icon: 'upload_file' },
-  clip: { name: '클립보드 보내기', icon: 'content_copy', when: '클립보드 보내기 모듈이 켜져 있을 때' },
   find: { name: '폰 찾기', icon: 'phonelink_ring', pc: 1, when: '폰 찾기 모듈이 켜져 있고 폰이 연결돼 있을 때', stays: '폰이 울리는 동안에는 나와요' },
   note: { name: '메모', icon: 'sticky_note_2', when: '메모 모듈이 켜져 있을 때' },
   alarm: { name: '알람', icon: 'alarm', when: '알람 모듈이 켜져 있을 때' },
   dismiss: { name: '소환 해제', icon: 'logout', when: '아이몬이 그 기기에 있을 때' }
 };
-var BB_IDS = ['page', 'edit', 'screen', 'record', 'feed', 'file', 'clip', 'find', 'note', 'alarm', 'dismiss'];   // the default order (BUBBLE_ITEMS_ without quick)
+var BB_IDS = ['page', 'edit', 'screen', 'record', 'feed', 'file', 'find', 'note', 'alarm', 'dismiss'];   // the default order (BUBBLE_ITEMS_ without quick)
 var bb = { st: null, sending: false, want: null, drag: null, settling: false, dev: PHONE ? 'phone' : 'pc' };
 /* {order: every id of BB_IDS, off: {id: true} for a hidden one, quick}; unknown words and repeats are skipped, an id the text
    leaves out follows the listed ones in the default order */
@@ -2650,8 +2649,8 @@ var MODS = [
   { k: 'calendar', name: '일정 알림', icon: 'event', desc: '구글 캘린더의 다음 일정을 시작하기 조금 전에 아이몬이 카드로 알려줘요. 켤 때 캘린더 읽기 권한만 물어봐요' },
   { k: 'weather', name: '날씨 기분', icon: 'partly_cloudy_day', desc: '내가 적은 도시의 날씨에 따라 아이몬의 기분이 달라져요. 도시 이름은 날씨 서비스(Open-Meteo)로 보내져요' },
   /* PC <-> phone tools (docs/SERVER.md "Handoff"): carried by the relay (short, unencrypted for up to a minute) or by parcels */
-  { k: 'clip', name: '클립보드 보내기', icon: 'content_copy', desc: '말풍선의 클립보드 보내기(와 단축키)로 PC에서 복사한 글이나 그림을 폰으로 보내요. 복사할 때마다 보내지 않고, 누를 때만 보내요. 짧은 글은 아이몬 서버를 암호화 없이 잠깐(최대 1분) 거쳐요',
-    phone: '말풍선의 클립보드 보내기로 폰에서 복사한 글을 PC로 보내요. 안드로이드는 뒤에서 클립보드를 읽지 못해서 작은 창이 잠깐 떠요' },
+  { k: 'clip', name: '클립보드 보내기', icon: 'content_copy', desc: '메모 화면의 클립보드 보내기 버튼(과 단축키)으로 PC에서 복사한 글이나 그림을 폰으로 보내요. 복사할 때마다 보내지 않고, 누를 때만 보내요. 짧은 글은 아이몬 서버를 암호화 없이 잠깐(최대 1분) 거쳐요',
+    phone: '메모 화면의 클립보드 보내기 버튼으로 폰에서 복사한 글을 PC로 보내요. 안드로이드는 뒤에서 클립보드를 읽지 못해서 작은 창이 잠깐 떠요' },
   { k: 'notif', name: '알림 보기', icon: 'notifications', desc: '폰에 온 알림을 PC의 아이몬 카드로 보여줘요. 폰에서 고른 앱의 알림만, 제목과 내용 일부만 보내고 (아이몬 서버를 암호화 없이 잠깐 거쳐요) 비공개 알림은 보내지 않아요',
     phone: '고른 앱의 알림을 PC의 아이몬 카드로 보여줘요. 알림 접근을 허용하고 보낼 앱을 골라야 해요. 비공개 알림은 보내지 않아요' },
   { k: 'find', name: '폰 찾기', icon: 'phonelink_ring', desc: 'PC에서 아이몬 말풍선의 폰 찾기를 누르면 폰이 최대 30초 울려요. 무음이어도 울리고, 찾으면 폰에서 끌 수 있어요' },

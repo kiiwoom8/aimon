@@ -352,10 +352,10 @@ int main(void)
             // the third has a letter on some buttons (`id:k`): a keycap at the button's right edge; a repeated letter, an
             // upper-case one, one on quick and a word of two letters are dropped (the last: -record shows none)
             // the fourth gives 아이몬 메뉴 its letter (`web:k`, 2026-12-08)
-            static const WCHAR *const layouts[4] = {L"note,feed,-page,edit,-screen,-record,file,-clip,-find,-quick",
-                                                     L"-page,-edit,-screen,-record,-feed,-file,-clip,-find,-note,-quick",
-                                                     L"note:m,feed:f,-page:p,edit:e,screen:f,record:rr,file:F,clip:c,find,quick:q",
-                                                     L"note:m,edit:e,-page,-screen,-record,-clip,-find,web:w"};
+            static const WCHAR *const layouts[4] = {L"note,feed,-page,edit,-screen,-record,file,-find,-quick",
+                                                     L"-page,-edit,-screen,-record,-feed,-file,-find,-note,-quick",
+                                                     L"note:m,feed:f,-page:p,edit:e,screen:f,record:rr,file:F,find,quick:q",
+                                                     L"note:m,edit:e,-page,-screen,-record,-find,web:w"};
             static const WCHAR *const shots[4] = {L"layout-custom", L"layout-only-fixed-dark", L"layout-keys", L"layout-web-key"};
             int kinds[BUBBLE_ITEMS], n, k, v;
             BOOL off[BUBBLE_ITEMS];
@@ -475,7 +475,7 @@ int main(void)
         {
             int before;
             state(5, FALSE, TRUE);
-            lstrcpynW(g_cfg.secretary_bubble, L"feed:f,edit:e,-page,-screen,-record,-file,-clip,-find,-note", 256);
+            lstrcpynW(g_cfg.secretary_bubble, L"feed:f,edit:e,-page,-screen,-record,-file,-find,-note", 256);
             opened = TRUE;
             {   // the 바로가기 module off ([modules] shortcuts): no row, no 바로가기 편집, the number keys and typing do nothing; the
                 // settings keep every shortcut, and on again they are all back
@@ -517,7 +517,7 @@ int main(void)
             filter[0] = L'g'; filter[1] = 0; filter_len = 1;
             focus_item = act_base() + 1;
             focus_visible = TRUE;
-            lstrcpynW(g_cfg.secretary_bubble, L"edit:e,feed:f,-page,-screen,-record,-file,-clip,-find,-note,-quick", 256);
+            lstrcpynW(g_cfg.secretary_bubble, L"edit:e,feed:f,-page,-screen,-record,-file,-find,-note,-quick", 256);
             refresh_bubble();
             CHECK(opened && filter_len == 1 && filter[0] == L'g', "refresh: what was typed stays");
             CHECK(actions[0] == BUBBLE_EDIT && action_key[0] == L'e' && actions[1] == BUBBLE_FEED && action_key[1] == L'f', "refresh: the new order");
@@ -604,18 +604,18 @@ int main(void)
             WCHAR out[256];
             int j, steps;
             CHECK(bubble_layout_move(L"", BUBBLE_NOTE, BUBBLE_ADD_PAGE, FALSE, out, 256) &&
-                  wcscmp(out, L"note,page,edit,screen,record,feed,file,clip,find,alarm,dismiss") == 0, "move: note first, from the default");
+                  wcscmp(out, L"note,page,edit,screen,record,feed,file,find,alarm,dismiss") == 0, "move: note first, from the default");
             CHECK(bubble_layout_move(L"note:m,-feed,edit,web:w,-quick", BUBBLE_EDIT, BUBBLE_NOTE, FALSE, out, 256) &&
-                  wcscmp(out, L"edit,note:m,-feed,page,screen,record,file,clip,find,alarm,dismiss,-quick,web:w") == 0,
+                  wcscmp(out, L"edit,note:m,-feed,page,screen,record,file,find,alarm,dismiss,-quick,web:w") == 0,
                   "move: hidden buttons, letters, -quick and web:w stay");
             CHECK(bubble_layout_move(L"note:m,-feed,edit", BUBBLE_NOTE, BUBBLE_DISMISS, TRUE, out, 256) &&
-                  wcscmp(out, L"-feed,edit,page,screen,record,file,clip,find,alarm,dismiss,note:m") == 0, "move: after the last");
+                  wcscmp(out, L"-feed,edit,page,screen,record,file,find,alarm,dismiss,note:m") == 0, "move: after the last");
             CHECK(!bubble_layout_move(L"", BUBBLE_NOTE, BUBBLE_NOTE, FALSE, out, 256) &&
                   !bubble_layout_move(L"", BUBBLE_WEB, BUBBLE_NOTE, FALSE, out, 256) &&
                   !bubble_layout_move(L"", BUBBLE_NOTE, BUBBLE_QUIT, FALSE, out, 256) &&
                   !bubble_layout_move(L"", BUBBLE_NOTE, BUBBLE_EDIT, FALSE, out, 8), "move: not onto itself, never 아이몬 메뉴 or 종료, room checked");
             state(3, FALSE, TRUE);
-            lstrcpynW(g_cfg.secretary_bubble, L"edit,feed,note,clip", 256);
+            lstrcpynW(g_cfg.secretary_bubble, L"edit,feed,note", 256);
             opened = TRUE;
             build_bubble(FALSE, TRUE);
             CHECK(bmove_count() == action_count - 2 && bmove_count() >= 2, "move: every button but the last two moves");

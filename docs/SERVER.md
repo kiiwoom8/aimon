@@ -565,7 +565,7 @@ send, the clipboard <-> PNG helpers); phone `Handoff.java`, `NotifyMirror.java` 
   | `found` | phone -> the asker | | someone stopped the alarm on the phone: the PC's item is 폰 찾기 again |
 
   A relay message is never stored: it sits in the relay's memory for up to 60 s, unencrypted (the privacy pages say so). Nothing is sent
-  on every copy: `clip` goes out only on a press (the bubble item, `clip_hotkey`, the phone's bubble item, its share target).
+  on every copy: `clip` goes out only on a press (the 메모 panel's button, `clip_hotkey`, the phone's 메모 sheet tool, its share target; the bubble item `clip` went 2026-12-12 and `BUBBLE_RETIRED_` drops it from a stored layout).
 - **Phone state for the PC:** `whoami`'s `devices[]` now carries `online` (called the server within 90 s: a phone with its screen off does
   not) and `bat` (`{p: percent, c: 1 while charging}` from the device's menu document `m-<device>`, else `null`). The phone writes
   `bat` into that document (`TailmonService.publishMenu`, `Handoff.battery`) on a change of 5 points or plugging, at most every 5

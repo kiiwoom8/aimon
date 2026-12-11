@@ -1546,7 +1546,7 @@ typedef struct { char req[48]; BOOL edit; char id[16]; WCHAR text[NT_MEMO + 1]; 
 typedef struct { int k, i; } Hit;
 enum { H_NONE = 0, H_HEAD, H_CLOSE, H_ROW, H_CHECK, H_TRASH, H_UNDO, H_ED_DEL, H_ED_CANCEL, H_CHIP, H_SEND, H_PILL, H_THUMB, H_TAB, H_ED_KIND, H_CAL_BTN,
        H_CAL_PREV, H_CAL_NEXT, H_CAL_DAY, H_PK_DATE, H_PK_HOUR, H_PK_MIN, H_PK_OK, H_DIAL, H_SHEET,
-       H_MORE, H_ARC_BTN, H_MENU_SW, H_MENU_IT, H_MENU_BG, H_MENU_OUT, H_BOX, H_LAB, H_CHK };
+       H_MORE, H_ARC_BTN, H_MENU_SW, H_MENU_IT, H_MENU_BG, H_MENU_OUT, H_BOX, H_LAB, H_CHK, H_CLIPB };
 enum { Z_NONE = 0, Z_LIST, Z_CHIPS };
 typedef struct { int kind; WCHAR text[48]; RECT r; BOOL bold_w; } Chip;
 
@@ -1647,7 +1647,7 @@ static struct {
     int W, H, head_h, list_t, list_b, content_h, scroll_max, head_x;
     RECT close, undo, undo_btn, rule, edbar, ed_del, ed_cancel, ed_kind, line, pill, field, send, thumb, tab[3];
     RECT arc_btn;
-    RECT lab, chk, labc[NC_LABELS + 1];   // the label chips' strip, the composer's checklist button, the chips
+    RECT lab, chk, clipb, labc[NC_LABELS + 1];   // the label chips' strip, the composer's checklist and 클립보드 보내기 buttons, the chips
     int nlab, lab_total;
     BOOL lab_on;
     RECT cal_btn, cal, sheet, pk_date, pk_hour, pk_colon, pk_min, pk_ok, body;   // cal: 할 일's month; sheet: 시간 선택 over the list
@@ -3563,9 +3563,14 @@ static void layout(void)
     y = L.H - S(14);
     L.pill = R(pad, y - pill_h, L.W - pad - S(36) - S(8), y);
     L.send = R(L.W - pad - S(36), y - S(38), L.W - pad, y - S(2));
-    L.field = R(L.pill.left + S(16), L.pill.top + (pill_h - field_h) / 2, L.pill.right - S(14) - (notes_feat2() && !g_cal_tab ? S(32) : 0), L.pill.top + (pill_h - field_h) / 2 + field_h);
-    if (notes_feat2() && !g_cal_tab) L.chk = R(L.pill.right - S(36), L.pill.bottom - S(36), L.pill.right - S(8), L.pill.bottom - S(8));
-    else SetRectEmpty(&L.chk);
+    {   // the buttons inside the pill's right end, the last one first: the checklist box, then 클립보드 보내기 (module on, signed in)
+        int slots = 0, bx = L.pill.right - S(8);
+        SetRectEmpty(&L.chk);
+        SetRectEmpty(&L.clipb);
+        if (notes_feat2() && !g_cal_tab) { L.chk = R(bx - S(28), L.pill.bottom - S(36), bx, L.pill.bottom - S(8)); bx -= S(32); ++slots; }
+        if (!g_cal_tab && handoff_clip_ready()) { L.clipb = R(bx - S(28), L.pill.bottom - S(36), bx, L.pill.bottom - S(8)); ++slots; }
+        L.field = R(L.pill.left + S(16), L.pill.top + (pill_h - field_h) / 2, L.pill.right - S(14) - slots * S(32), L.pill.top + (pill_h - field_h) / 2 + field_h);
+    }
     y = L.pill.top - S(8);
     {
         int n = (int)GetWindowTextLengthW(g_ed_text);
@@ -3815,6 +3820,7 @@ static Hit hit_at(int x, int y)
     for (i = 0; i < L.nchips; ++i) if (in_rect(&L.chips[i].r, x, y)) { h.k = H_CHIP; h.i = i; return h; }
     if (in_rect(&L.send, x, y)) { h.k = H_SEND; return h; }
     if (in_rect(&L.chk, x, y)) { h.k = H_CHK; return h; }
+    if (in_rect(&L.clipb, x, y)) { h.k = H_CLIPB; return h; }
     if (in_rect(&L.pill, x, y)) { h.k = H_PILL; return h; }
     if (y >= L.list_t && y < L.list_b) {
         if (L.scroll_max > 0 && x >= L.W - S(16)) { h.k = H_THUMB; return h; }
@@ -4232,6 +4238,17 @@ static void draw_composer(GpGraphics *g, GpSolidFill *br)
         bx = R((int)cx - S(8), (int)cy - S(8), (int)cx + S(8), (int)cy + S(8));
         aimon_draw_strokerr(g, &bx, S(4), 1.6 * (double)S(1), hov || prs ? P.acc : P.ink2);
         tick(g, cx, cy, (double)S(9), 1.6 * (double)S(1), hov || prs ? P.acc : P.ink2);
+    }
+    if (!IsRectEmpty(&L.clipb)) {   // 클립보드 보내기: two sheets, one behind the other
+        BOOL hov = g_hover.k == H_CLIPB, prs = g_press.k == H_CLIPB && g_press_in;
+        double cx = (L.clipb.left + L.clipb.right) / 2.0, cy = (L.clipb.top + L.clipb.bottom) / 2.0;
+        unsigned int col = hov || prs ? P.acc : P.ink2;
+        RECT back, front;
+        if (hov || prs) aimon_draw_fillrr(g, br, &L.clipb, S(14), prs ? P.press : P.surface);
+        back = R((int)cx - S(6), (int)cy - S(8), (int)cx + S(3), (int)cy + S(3));
+        front = R((int)cx - S(3), (int)cy - S(3), (int)cx + S(7), (int)cy + S(8));
+        aimon_draw_strokerr(g, &back, S(2), 1.6 * (double)S(1), col);
+        aimon_draw_strokerr(g, &front, S(2), 1.6 * (double)S(1), col);
     }
     ready = field_text(tx, NT_MEMO + 2) > 0;
     {
@@ -5014,6 +5031,7 @@ static void activate(Hit h)
     case H_BOX: do_box(h.i / 1024, h.i % 1024); break;
     case H_LAB: lab_pick(h.i); break;
     case H_CHK: do_check_btn(); break;
+    case H_CLIPB: handoff_clip_send(); break;   // the copied text (else picture) goes to the phone; the card beside her says so
     case H_ARC_BTN: arc_set(!g_arc_view); break;
     case H_MENU_SW:
         if (g_menu_on) { char id[16]; snprintf(id, sizeof(id), "%s", g_menu_id); menu_close(); do_color(id, h.i); }
@@ -5873,6 +5891,7 @@ int notes_targets(const RECT *monitor, ClickTarget *out, int room)
     for (i = 0; i < L.nchips; ++i)
         if (!(g_time_open && L.chips[i].kind == NC_R_PICK)) target_add(monitor, out, room, &n, L.chips[i].r, NULL);
     target_add(monitor, out, room, &n, L.send, NULL);
+    if (!IsRectEmpty(&L.clipb)) target_add(monitor, out, room, &n, L.clipb, NULL);
     if (!g_tab) target_add(monitor, out, room, &n, L.cal_btn, NULL);
     if (g_time_open || cal_on()) {   // the month's days and arrows, or the sheet's head
         const Month *mo = g_time_open ? &g_mo_pk : &g_mo_view;

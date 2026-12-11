@@ -97,6 +97,9 @@ final class NoteSheet extends FrameLayout {
         default void keep(String text) {}
         /** Google Keep is on this phone (the menu row shows only then) */
         default boolean canKeep() { return false; }
+        /** 클립보드 보내기 (the module is on, signed in; it moved here from the bubble 2026-12-12): the copied text or picture goes to the PC */
+        default void sendClip() {}
+        default boolean canClip() { return false; }
     }
 
     private static final int OPEN_MS = 240, CLOSE_MS = 170, UNDO_MS = 5000, FLASH_MS = 1400,
@@ -1177,7 +1180,7 @@ final class NoteSheet extends FrameLayout {
         try { listener.change(it.copy(), new org.json.JSONObject().put("text", nt)); } catch (Exception ignored) { /* a plain value */ }
     }
 
-    /* the composer's row of tools: checklist (메모장), pin, colour; for an edited note also 보관 and Keep으로 보내기 */
+    /* the composer's row of tools: checklist (메모장), 클립보드 보내기 (module on), pin, colour; for an edited note also 보관 and Keep으로 보내기 */
     private void buildTools() {
         tools.removeAllViews();
         palette.removeAllViews();
@@ -1189,6 +1192,7 @@ final class NoteSheet extends FrameLayout {
         applyFieldTint();
         if (!show) return;
         if (tab == 1) addTool("\u2611 " + Tx.t("NT_CHECKLIST"), false, v -> checklistButton());
+        if (listener.canClip()) addTool("\uD83D\uDCCB " + Tx.t("NT_CLIP"), false, v -> listener.sendClip());
         addTool("\uD83D\uDCCC " + (stagePin == 1 ? Tx.t("NT_UNPIN") : Tx.t("NT_PIN")), stagePin == 1, v -> { stagePin = 1 - stagePin; buildTools(); refreshSend(); });
         addTool(Tx.t("NT_COLOR") + (stageC > 0 ? " \u00b7 " + colorName(stageC) : ""), stageC > 0 || paletteOn, v -> { paletteOn = !paletteOn; buildTools(); });
         if (editing != null) {

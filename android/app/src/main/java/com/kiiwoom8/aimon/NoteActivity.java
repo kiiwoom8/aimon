@@ -319,6 +319,16 @@ public final class NoteActivity extends Activity implements NoteSheet.Listener {
         catch (Exception e) { return false; }
     }
 
+    /* 클립보드 보내기 (Handoff, ClipActivity; the bubble's item moved here 2026-12-12): ClipActivity comes to the front for a moment, reads
+       the clipboard once it has the focus (Android 10+ lets only the app in front read it) and sends it; the sheet stays */
+    @Override public boolean canClip() { return Account.signedIn(this) && Handoff.moduleOn(this, "clip"); }
+
+    @Override public void sendClip() {
+        if (ended) return;
+        sending = true;
+        ClipActivity.start(this);
+    }
+
     private static Intent keepIntent(String text) {
         return new Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(KEEP_PKG).putExtra(Intent.EXTRA_TEXT, text);
     }
