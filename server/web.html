@@ -332,8 +332,8 @@ window.AIMON_FIRST = (function () {
   .accs button { width:26px; height:26px; padding:0; border-radius:50%; border:2px solid transparent; background:var(--c); cursor:pointer; }
   .accs button[aria-pressed="true"] { box-shadow:0 0 0 2px var(--surface), 0 0 0 4px var(--c); }
   .accs button:focus-visible { outline:2px solid var(--ink); outline-offset:3px; }
-  .segc { display:inline-flex; padding:2px; border-radius:10px; background:var(--surface-2); }
-  .segc button { height:28px; padding:0 11px; border:0; border-radius:8px; background:transparent; color:var(--ink-2); font:inherit; font-size:13px; font-weight:650; cursor:pointer; }
+  .segc { display:inline-flex; flex-wrap:wrap; max-width:100%; padding:2px; gap:2px; border-radius:10px; background:var(--surface-2); }   /* wraps instead of spilling out (Kim 2026-12-11: "Night sky" / "Cherry blossom" broke out of the pill at phone width) */
+  .segc button { min-height:28px; height:auto; padding:4px 11px; white-space:nowrap; max-width:100%; border:0; border-radius:8px; background:transparent; color:var(--ink-2); font:inherit; font-size:13px; font-weight:650; cursor:pointer; }
   .segc button[aria-pressed="true"] { background:var(--surface); color:var(--ink); box-shadow:var(--shadow); }
   .sc-list.sorting { user-select:none; -webkit-user-select:none; }
   .sc-list.sorting .sc-row:not(.lift) { transition:transform .16s ease; }
@@ -391,7 +391,7 @@ window.AIMON_FIRST = (function () {
   .bb-fixed { border-top:1px solid var(--line); }
   #bbWebKey { display:contents; }   /* 아이몬 메뉴's key box sits in the locked row like any other row's */
   .bb-prev { flex:0 1 230px; min-width:200px; margin:0 auto; position:sticky; top:84px; }
-  .bb-prev .segc { display:flex; margin:0 auto 10px; width:max-content; }
+  .bb-prev .segc { display:flex; justify-content:center; margin:0 auto 10px; width:max-content; }
   .bb-mock { border:1px solid var(--line); border-radius:18px; background:var(--surface); box-shadow:var(--shadow); padding:12px; font-size:12px; }
   .bb-mock .mh { font-weight:750; font-size:13px; margin:0 2px 8px; }
   .bb-mock .ln { display:flex; align-items:center; gap:8px; margin:7px 2px; }
