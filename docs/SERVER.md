@@ -139,7 +139,7 @@ Apps Script answers the POST with a redirect to `script.googleusercontent.com`; 
 | `socialInbox`, `socialWave`, `socialAck`, `achvPending`, `achvSeen`, `tourDone` | | stubs for old PC and phone builds: an empty answer (section "Species ideas", Removed features) |
 | `socialSync` | ts, sig | the VM's signed list of live idea ids, so it can delete the pictures of removed ones |
 | `noteDraft` | k, text | 쓰던 글 (2026-12-10): the text typed in a composer and not sent, one per account (the one typed last, last write wins), in its own document `notedraft` so a pause in typing never bumps the notes' `seq`; the `notes` view carries it as `draft` `{k, text, at, by}` or `null`; blank text clears it; `noteAdd` clears a draft that is the text just added (or a start of it written by the same device); rate limit `draft`. A device keeps what it last pushed or showed and takes the account's draft into its field only while the field still holds that |
-| `notes`, `noteAdd`, `noteSet`, `noteDel` | req, text, due, id?, k? / id, patch | 메모 (section "메모"): the account's notes `{now, seq, max, memoText, items}` in two lists (할 일, 메모장); every change names a request id; the answer is the whole view |
+| `notes`, `noteAdd`, `noteSet`, `noteDel`, `noteArc`, `noteImport` | req, text, due, id?, k?, pin?, c? / id, patch / list | 메모 (section "메모"): the account's notes `{now, seq, max, memoText, items}` in two lists (할 일, 메모장); every change names a request id; the answer is the whole view (`feat: 2`, `arc`, items with `pin` and `c`; Keep's features, section "메모") |
 | `alarms`, `alarmAdd`, `alarmParse`, `alarmSet`, `alarmDel`, `alarmDone` | one object | 알람 (section "알람"): the account's alarms and timers; every change names a request id (`req`); the answer is the whole view (`alarmParse`: what the words mean) |
 | `plusGrant` | email, days, note, ts, sig | `{until}`; no key: signed by the owner (section "아이몬 플러스") |
 | `grant` | email, coins, exp, note, ts, sig | `{coins, exp}`; no key: signed by the owner (support, tests; section Shop) |
@@ -849,6 +849,28 @@ ticked. Code: `server/Notes.js`.
   when the page is hidden, so an undone delete never reached the server.
 - Tests: `tools/notes_test.mjs` (the server); `tools/notes_web_test.py` (the page's composer in Chromium, offline, after
   `tools/build_web.py`: sending, Ctrl+Enter, the mic; not in CI, which has no browser: run it after a composer change).
+
+**Keep's features (2026-12-12, `feat: 2`).** Part A of the Keep project; the view says `feat: 2` and `arc` (the archived count). A client shows
+the features below only when the view has `feat >= 2`, because the server goes live days after the apps.
+- `pin` (0|1) and `c` (0..11) are on every item of the view, stored only when not 0. `noteAdd(req, text, due, id?, k?, pin?, c?)` and
+  `noteSet(..., {pin?, c?})` take them (a `c` outside 0..11 is `invalid_argument`). The open notes of a list sort pinned first, then by
+  `ord`; a pin change renumbers the list, so an old client that knows only `ord` shows the same order. A drag (`after`) never changes `pin`: the
+  list is renumbered by the same sort, so a note dragged out of its group falls back into it.
+- Colours are Keep's twelve, the client draws them: 0 none; 1 coral `#faafa8`/`#77172e`; 2 peach `#f39f76`/`#692b17`; 3 sand `#fff8b8`/`#7c4a03`; 4 mint `#e2f6d3`/`#264d3b`;
+  5 sage `#b4ddd3`/`#0c625d`; 6 fog `#d4e4ed`/`#256377`; 7 storm `#aeccdc`/`#284255`; 8 dusk `#d3bfdb`/`#472e5b`; 9 blossom `#f6e2dd`/`#6c394f`; 10 clay `#e9e3d4`/`#4b443a`;
+  11 chalk `#efeff1`/`#232427` (light / dark).
+- The archive is its own document `notesarc` `{items: [{id, text, k, c, at, arc}]}`, the latest archived first (`arc` is when), at most 300 notes
+  and 240,000 bytes (`web/api/store.mjs` `valueMax`; server only: `put` refuses it, `wait` reports it by seq only). `notes` keeps its count (`arc`), so a view never
+  reads the archive. `noteSet(req, id, {arc: 1})` moves a note there (its pin, time and tick are dropped); `{arc: 0}` on an archived id brings it back, last in its
+  list (the usual `busy:` full when the list holds 50; a note that is not archived: `invalid_argument`); any other change to an archived note is not found. A
+  full archive refuses one more with `busy:` `notes.arcfull` / `notes.arcbytes`. `noteDel` takes ids of both documents. `noteArc()` (no argument; the web
+  call takes only the session) answers `{now, seq, max: 300, items}`; a client asks again when `notes` `seq` moves and `arc` is not 0.
+- `noteImport(req, list)` copies notes made elsewhere (the web page's "Keep에서 가져오기"): a list of at most 100 of `{id, text, k, pin, c, arc, at}`. The `id` is
+  `n` + 8 hex made by the client from a hash of the note, so a second import adds nothing (an id known to either document is skipped, as is one with no text or a bad id; control
+  characters are taken out and a text over 10,000 characters cut). An item with `arc: 1`, or one that finds its list full (50), or the room of the open notes (200,000 bytes) used up,
+  goes to the archive; `at` is its time (a future one is now). The answer is the view plus `{added, archived, skipped, left}`: placed in a list, placed in the archive, known or not a note,
+  and not placed because the archive is full (`left`; the client says so). Notes come in the order given, last in their lists. The request body of the VM is 1100 KB, so a client sends a lot
+  smaller than 100 when the notes are long. An import that places nothing changes nothing. Rate limit `note`.
 
 ### 알람 (alarms and timers, since 2026-12-11)
 

@@ -104,12 +104,12 @@ var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim:
                 tourDone: 1, achvSeen: 1, achvPending: 1,
                 socialInbox: 1, socialWave: 1, socialAck: 1,
                 parcelSend: 1, parcelReady: 1, parcelCancel: 1, parcelInbox: 1, parcelGet: 1, parcelGot: 1, parcelUnbag: 1,
-                notes: 1, noteAdd: 1, noteSet: 1, noteDel: 1, noteDraft: 1,
+                notes: 1, noteAdd: 1, noteSet: 1, noteDel: 1, noteDraft: 1, noteArc: 1, noteImport: 1,
                  links: 1, linkAdd: 1, linkSet: 1, linkDel: 1, linkMove: 1, linkFolder: 1, linkUsed: 1, linkIcon: 1, linkIcons: 1,
                  alarms: 1, alarmAdd: 1, alarmParse: 1, alarmSet: 1, alarmDel: 1, alarmDone: 1, clock: 1, clockSet: 1,
                  calList: 1, calOne: 1, calAdd: 1, calSet: 1, calDel: 1, calParse: 1, calSync: 1 };
 /* documents `wait` reports by seq only (a big list, asked for with `since` through its own call; an old client would download all of it at every change) */
-var WAIT_SEQ_ONLY_ = /^(links:[0-9a-f]|linkmeta|linkuse|cal)$/;
+var WAIT_SEQ_ONLY_ = /^(links:[0-9a-f]|linkmeta|linkuse|cal|notesarc)$/;
 var UNSIGNED_OK_ = { whoami: 1, forget: 1 };   // a device of an account without a Google address may only do these
 var GONE_ = { register: 1, pairJoin: 1, pairCode: 1 };
 
@@ -507,9 +507,11 @@ var API_ = {
 
   /* ---- 메모 (Notes.js): the account's notes; every change names a request id ---- */
   notes: function (me) { return notesView_(me.account); },
-  noteAdd: function (me, req, text, due, id, k) { return noteDo_(me.account, me.device, req, 'add', { text: text, due: due, id: id, k: k }); },
+  noteAdd: function (me, req, text, due, id, k, pin, c) { return noteDo_(me.account, me.device, req, 'add', { text: text, due: due, id: id, k: k, pin: pin, c: c }); },
   noteSet: function (me, req, id, patch) { patch = patch && typeof patch === 'object' ? patch : {}; patch.id = id; return noteDo_(me.account, me.device, req, 'set', patch); },
   noteDel: function (me, req, id) { return noteDo_(me.account, me.device, req, 'del', { id: id }); },
+  noteArc: function (me) { return notesArcView_(me.account); },
+  noteImport: function (me, req, list) { return noteDo_(me.account, me.device, req, 'import', { list: list }); },
 
   /* ---- 달력 (Cal.js): the account's events; every change names a request id; `wait` carries only the seq ---- */
   calList: function (me, from, to) { return calView_(me.account, from, to); },
@@ -892,7 +894,7 @@ var API_ = {
 
 /* achv, tour and inbox belonged to the removed achievements, tour and friends (2026-12-04): no client writes them */
 var SERVER_DOCS_ = { wallet: 1, ledger: 1, inventory: 1, catalog: 1, aimons: 1, reports: 1, achv: 1, tour: 1, social: 1, inbox: 1, parcels: 1,
-                     notes: 1, notedraft: 1, alarms: 1, days: 1, plus: 1,
+                     notes: 1, notedraft: 1, notesarc: 1, alarms: 1, days: 1, plus: 1,
                      'links:0': 1, 'links:1': 1, 'links:2': 1, 'links:3': 1, 'links:4': 1, 'links:5': 1, 'links:6': 1, 'links:7': 1, 'links:8': 1, 'links:9': 1,
                      'links:a': 1, 'links:b': 1, 'links:c': 1, 'links:d': 1, 'links:e': 1, 'links:f': 1, linkmeta: 1, linkuse: 1, cal: 1, clock: 1 };   // links*, linkmeta, linkuse, cal, clock: server-only (Links.js, Cal.js, the clock) and never sent by `wait` with their value (WAIT_SEQ_ONLY_); notes: noteAdd / noteSet / noteDel (Notes.js); plus: the server only; days: the removed 오늘의 기록
 
@@ -2140,9 +2142,11 @@ var WEB_ = {
 
   /* 메모 (Notes.js) and 아이몬 플러스 (Plus.js) */
   notes: function (token) { return notesView_(webSession_(token).a); },
-  noteAdd: function (token, a) { return noteDo_(webSession_(token).a, 'web', a[0], 'add', { text: a[1], due: a[2], id: a[3], k: a[4] }); },
+  noteAdd: function (token, a) { return noteDo_(webSession_(token).a, 'web', a[0], 'add', { text: a[1], due: a[2], id: a[3], k: a[4], pin: a[5], c: a[6] }); },
   noteSet: function (token, a) { var p = a[2] && typeof a[2] === 'object' ? a[2] : {}; p.id = a[1]; return noteDo_(webSession_(token).a, 'web', a[0], 'set', p); },
   noteDel: function (token, a) { return noteDo_(webSession_(token).a, 'web', a[0], 'del', { id: a[1] }); },
+  noteArc: function (token) { return notesArcView_(webSession_(token).a); },
+  noteImport: function (token, a) { return noteDo_(webSession_(token).a, 'web', a[0], 'import', { list: a[1] }); },
   calList: function (token, a) { return calView_(webSession_(token).a, a[0], a[1]); },
   calOne: function (token, a) { return calOne_(webSession_(token).a, a[0]); },
   calAdd: function (token, a) { return calDo_(webSession_(token).a, 'web', a[0], 'add', a[1]); },

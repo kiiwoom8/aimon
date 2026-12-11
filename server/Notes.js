@@ -11,18 +11,30 @@
  * Script Property no longer applies). Merged
  * per item: an operation names one item, so a change of one device never overwrites another note changed elsewhere.
  * `seen` is when a device showed the note's card (the first one to show it tells the others); a new `due` clears it.
- * (오늘의 기록, the day log of `days`, was removed: an old `days` document is left as it is and nothing reads it.) */
+ * (오늘의 기록, the day log of `days`, was removed: an old `days` document is left as it is and nothing reads it.)
+ *
+ * Keep's own features (2026-12-12, feat 2): an item also has `pin` (0|1: pinned notes are first in their list) and `c` (0..11, the
+ * colour; Keep's twelve), both stored only when not 0 and always present in the view. A pin change renumbers the list, so a
+ * client that only knows `ord` shows the same order, and a drag never changes `pin` (the sort puts pinned first, so the move
+ * is clamped inside the note's own group). The archive is its own document `notesarc` {items: [{id, text, k, c, at, arc}]},
+ * the latest archived first, at most NOTES_.ARC notes and NOTES_.ARC_BYTES of JSON: noteSet {id, arc: 1} moves a note there
+ * (its pin, time and tick dropped), {id, arc: 0} on an archived id brings it back, last in its list; noteDel takes ids of
+ * both; noteArc reads the archive. `notes` keeps the archive's count (`arc`) so a view never reads the archive itself.
+ * noteImport (a Keep Takeout copied by the web page, lots of NOTES_.IMPORT) adds notes under ids the client made from a hash,
+ * so a second import adds nothing. The view says `feat: 2`: a client shows the new features only when it does, because the
+ * server may go live days after the apps. */
 
 var NOTES_ = {
   // a note of either list: 10000 characters (a to-do was 200 until 2026-12-08, Kim: "remove 200 char limit"); far past any note,
   // so the real bound is BYTES, the whole document, which answers with its own message (notes.bytes)
   MAX: 50, TEXT: 10000, MEMO_TEXT: 10000, BYTES: 200000, REQ_KEEP: 20,
+  ARC: 300, ARC_BYTES: 240000, IMPORT: 100, COLORS: 12, FEAT: 2,
   DONE_KEEP_MS: 3 * 86400000,         // a done note is dropped this long after it was ticked
   DUE_PAST_MS: 400 * 86400000, DUE_FUTURE_MS: 5 * 365 * 86400000
 };
 
 var NOTES_TEXT_ = (function (o) {
-  ['text', 'full', 'bytes', 'none', 'req', 'due', 'patch'].forEach(function (k) { Object.defineProperty(o, k, { enumerable: true, get: function () { return T_('notes.' + k, { n: NOTES_.MAX, c: NOTES_.TEXT }); } }); });
+  ['text', 'full', 'bytes', 'none', 'req', 'due', 'patch', 'arcfull', 'arcbytes'].forEach(function (k) { Object.defineProperty(o, k, { enumerable: true, get: function () { return T_('notes.' + k, { n: NOTES_.MAX, c: NOTES_.TEXT, a: NOTES_.ARC }); } }); });
   return o;
 })({});
 
@@ -49,23 +61,57 @@ function noteDue_(raw, now) {
   return t;
 }
 
+/* the colour 0..11 (Keep's twelve); a value outside it is a refused change (a stored one is 0) */
+function noteColor_(raw) {
+  var c = Number(raw);
+  if (raw === undefined || raw === null || raw === '' || !isFinite(c) || c !== Math.trunc(c) || c < 0 || c >= NOTES_.COLORS) throw noteErr_('invalid_argument', 'patch');
+  return c;
+}
+function noteColorOr0_(raw) { try { return noteColor_(raw); } catch (e) { return 0; } }
+
+/* a flag sent as 1 or true ('0', 0, false and anything else is 0) */
+function noteFlag_(raw) { return raw === true || Number(raw) ? 1 : 0; }
+
 /* the stored notes, malformed items dropped */
 function notesDoc_(aid) {
   var v = docValue_(aid, 'notes') || {}, items = [];
   (Array.isArray(v.items) ? v.items : []).forEach(function (it) {
     if (it && /^n[0-9a-f]{8}$/.test(String(it.id)) && typeof it.text === 'string')
       items.push({ id: it.id, text: it.text, due: Number(it.due) || 0, done: Number(it.done) || 0, seen: Number(it.seen) || 0,
-        at: Number(it.at) || 0, ord: Number(it.ord) > 0 ? Number(it.ord) : 0, k: noteKind_(it.k) });
+        at: Number(it.at) || 0, ord: Number(it.ord) > 0 ? Number(it.ord) : 0, k: noteKind_(it.k), pin: noteFlag_(it.pin), c: noteColorOr0_(it.c) });
   });
-  return { items: items, reqs: Array.isArray(v.reqs) ? v.reqs.map(String) : [] };
+  return { items: items, reqs: Array.isArray(v.reqs) ? v.reqs.map(String) : [], arc: Math.max(0, Math.trunc(Number(v.arc)) || 0) };
 }
 
-/* the open notes of a list in the user's order: by ord; one without (written before the order existed) after them, by its
+/* what is stored: `pin` and `c` only when not 0 */
+function notesValue_(doc) {
+  return { items: doc.items.map(function (it) {
+    var o = {}; Object.keys(it).forEach(function (k) { if ((k !== 'pin' && k !== 'c') || it[k]) o[k] = it[k]; });
+    return o;
+  }), reqs: doc.reqs, arc: doc.arc || 0 };
+}
+
+/* the archive (`notesarc`), the latest archived first, malformed items dropped */
+function notesArcDoc_(aid) {
+  var v = docValue_(aid, 'notesarc') || {}, items = [];
+  (Array.isArray(v.items) ? v.items : []).forEach(function (it) {
+    if (it && /^n[0-9a-f]{8}$/.test(String(it.id)) && typeof it.text === 'string')
+      items.push({ id: it.id, text: it.text, k: noteKind_(it.k), c: noteColorOr0_(it.c), at: Number(it.at) || 0, arc: Number(it.arc) || 0 });
+  });
+  return { items: items };
+}
+
+function notesArcView_(aid) {
+  var d = read_(docKey_(aid, 'notesarc')), n = read_(docKey_(aid, 'notes'));
+  return { now: Date.now(), seq: n ? Number(n.seq) || 0 : 0, max: NOTES_.ARC, items: notesArcDoc_(aid).items };
+}
+
+/* the open notes of a list in the user's order: pinned first, then by ord; one without (written before the order existed) after them, by its
    time (none last), then as it came */
 function noteOpen_(items, k) {
   return items.filter(function (i) { return !i.done && i.k === k; }).sort(function (a, b) {
     var x = a.ord > 0 ? a.ord : 9e15, y = b.ord > 0 ? b.ord : 9e15;
-    return x - y || (a.due || 9e15) - (b.due || 9e15) || a.at - b.at;
+    return (b.pin || 0) - (a.pin || 0) || x - y || (a.due || 9e15) - (b.due || 9e15) || a.at - b.at;
   });
 }
 
@@ -105,20 +151,23 @@ function notesView_(aid) {
   var open = noteOpen_(doc.items, 0).concat(noteOpen_(doc.items, 1)), done = doc.items.filter(function (i) { return i.done; });
   done.sort(function (a, b) { return b.done - a.done; });
   return { now: now, seq: d ? Number(d.seq) || 0 : 0, max: NOTES_.MAX, text: NOTES_.TEXT, memoText: NOTES_.MEMO_TEXT, items: open.concat(done),
-    draft: noteDraftGet_(aid) };
+    draft: noteDraftGet_(aid), feat: NOTES_.FEAT, arc: doc.arc };
 }
 
 function notesBytes_(value) { return Utilities.newBlob(JSON.stringify(value)).getBytes().length; }
 
-/* one change: op 'add' {text, due, id?, k?}, 'set' {id, text?, due?, done?, seen?, after?, k?}, 'del' {id: one id or a list}; the answer is
-   the view */
+/* one change: op 'add' {text, due, id?, k?, pin?, c?}, 'set' {id, text?, due?, done?, seen?, after?, k?, pin?, c?, arc?}, 'del' {id: one id or a
+   list, of notes and of archived ones}, 'import' {list: up to NOTES_.IMPORT of {id, text, k, pin, c, arc, at}}; the answer is the view (an import's
+   also has {added, archived, skipped, left}: placed in a list, placed in the archive (asked for, or because the list was full), already
+   there or not a note, and not placed because the archive is full or the notes' room is used up) */
 function noteDo_(aid, by, req, op, a) {
   req = String(req || '');
   if (!/^[0-9A-Za-z_-]{8,64}$/.test(req)) throw noteErr_('invalid_argument', 'req');
   a = a && typeof a === 'object' ? a : {};
   rateLimit_('note', aid, by);
   return locked_(function () {
-    var now = Date.now(), doc = notesDoc_(aid), item = null, i, added = '';
+    var now = Date.now(), doc = notesDoc_(aid), item = null, i, added = '', arcDoc = null, arcChanged = false, counts = null;
+    var arcOf = function () { return arcDoc || (arcDoc = notesArcDoc_(aid)); };
     // an add may name its id (`a.id`, n + 8 hex): a device that wrote the note offline already shows it under that id and may
     // have queued a tick or an edit of it; an add whose id is already there is that add again, however many requests later
     var mine = op === 'add' && /^n[0-9a-f]{8}$/.test(String(a.id || '')) ? String(a.id) : '';
@@ -128,24 +177,50 @@ function noteDo_(aid, by, req, op, a) {
     doc.items = doc.items.filter(function (it) { return !it.done || now - it.done < NOTES_.DONE_KEEP_MS; });
     if (op === 'add') {
       var k = noteKind_(a.k), text = noteText_(a.text, k), due = k ? 0 : noteDue_(a.due, now);
+      var pin = noteFlag_(a.pin), color = a.c === undefined || a.c === null ? 0 : noteColor_(a.c);
       if (doc.items.filter(function (x) { return x.k === k; }).length >= NOTES_.MAX) throw noteErr_('busy', 'full');
       var id = mine;
-      while (!id || doc.items.some(function (x) { return x.id === id; })) id = 'n' + random_().slice(0, 8);
+      while (!id || doc.items.some(function (x) { return x.id === id; }) || arcOf().items.some(function (x) { return x.id === id; })) id = 'n' + random_().slice(0, 8);
       noteRenumber_(doc.items, k);
-      doc.items.push({ id: id, text: text, due: due, done: 0, seen: 0, at: now, ord: noteOpen_(doc.items, k).length + 1, k: k });   // last in its list
+      doc.items.push({ id: id, text: text, due: due, done: 0, seen: 0, at: now, ord: noteOpen_(doc.items, k).length + 1, k: k, pin: pin, c: color });   // last in its list
+      if (pin) noteRenumber_(doc.items, k);   // last among the pinned
       added = id;
-    } else if (op === 'del' && Array.isArray(a.id)) {   // several in one change (the web page's 완료 모두 지우기): one request, one rate count
-      var gone = {};
-      a.id.slice(0, NOTES_.MAX * 2).forEach(function (x) { gone[String(x)] = 1; });
-      var left = doc.items.filter(function (x) { return !gone[x.id]; });
-      if (left.length === doc.items.length) throw noteErr_('not_found', 'none');
+    } else if (op === 'import') {
+      counts = noteImportList_(doc, arcOf(), a.list, now);
+      arcChanged = counts.archived > 0;
+      if (!counts.added && !counts.archived) { var none = notesView_(aid); none.added = 0; none.archived = 0; none.skipped = counts.skipped; none.left = counts.left; return none; }
+    } else if (op === 'del') {   // one id, or several in one change (the web page's 완료 모두 지우기): one request, one rate count
+      var gone = {}, ids = Array.isArray(a.id) ? a.id.slice(0, NOTES_.MAX * 2) : [a.id];
+      ids.forEach(function (x) { gone[String(x)] = 1; });
+      var left = doc.items.filter(function (x) { return !gone[x.id]; }), found = left.length !== doc.items.length;
+      if (!found || ids.some(function (x) { return !doc.items.some(function (y) { return y.id === String(x); }); })) {   // some id is not an open note: the archive may have it
+        var keep = arcOf().items.filter(function (x) { return !gone[x.id]; });
+        if (keep.length !== arcDoc.items.length) { found = true; arcDoc.items = keep; arcChanged = true; }
+      }
+      if (!found) throw noteErr_('not_found', 'none');
       doc.items = left;
     } else {
       var want = String(a.id || '');
       for (i = 0; i < doc.items.length; i++) if (doc.items[i].id === want) item = doc.items[i];
-      if (!item) throw noteErr_('not_found', 'none');
-      if (op === 'del') doc.items.splice(doc.items.indexOf(item), 1);
-      else if (op === 'set') {
+      var wantArc = op === 'set' && a.arc !== undefined ? noteFlag_(a.arc) : -1;
+      if (wantArc === 0 && !item) {   // an archived note back: last in its list, as it was (its pin, time and tick were dropped when it left)
+        var old = null;
+        arcOf().items.forEach(function (x) { if (x.id === want) old = x; });
+        if (!old) throw noteErr_('not_found', 'none');
+        if (doc.items.filter(function (x) { return x.k === old.k; }).length >= NOTES_.MAX) throw noteErr_('busy', 'full');
+        arcDoc.items = arcDoc.items.filter(function (x) { return x !== old; });
+        arcChanged = true;
+        noteRenumber_(doc.items, old.k);
+        doc.items.push({ id: old.id, text: old.text, due: 0, done: 0, seen: 0, at: old.at || now, ord: noteOpen_(doc.items, old.k).length + 1, k: old.k, pin: 0, c: old.c });
+      } else if (!item) throw noteErr_('not_found', 'none');
+      else if (wantArc === 1) {   // to the archive, first there; pin, time and tick are dropped
+        arcOf().items.unshift({ id: item.id, text: item.text, k: item.k, c: item.c, at: item.at || now, arc: now });
+        arcChanged = true;
+        doc.items.splice(doc.items.indexOf(item), 1);
+        noteRenumber_(doc.items, item.k);
+      } else if (wantArc === 0) {   // not archived: nothing to bring back
+        throw noteErr_('invalid_argument', 'patch');
+      } else if (op === 'set') {
         var any = false, kind = a.k !== undefined ? noteKind_(a.k) : item.k;
         if (a.text !== undefined) { item.text = noteText_(a.text, kind); any = true; }   // checked against the list it ends in
         if (kind !== item.k) {   // to the other list, last there (a 메모 has no time and no tick; the text fits the list it ends in)
@@ -158,17 +233,25 @@ function noteDo_(aid, by, req, op, a) {
           item.done = 0;
           if (to === 1) { item.due = 0; item.seen = 0; }
           noteRenumber_(doc.items, 1 - to);
+          if (item.pin) noteRenumber_(doc.items, to);   // a pinned note goes last among the pinned of the other list
           any = true;
         }
         if (a.due !== undefined) { if (!item.k) { item.due = noteDue_(a.due, now); item.seen = 0; } any = true; }
         if (a.done !== undefined) { if (!item.k) item.done = Number(a.done) && a.done !== '0' ? now : 0; any = true; }
         if (a.seen !== undefined) { if (Number(a.seen) && a.seen !== '0') item.seen = now; any = true; }
+        if (a.c !== undefined) { item.c = noteColor_(a.c); any = true; }
+        if (a.pin !== undefined) {   // pinned ones are first; the list is renumbered so a client that only knows `ord` shows the same
+          var want1 = noteFlag_(a.pin);
+          if (want1 !== item.pin) { item.pin = want1; if (!item.done) { item.ord = 9e15; noteRenumber_(doc.items, item.k); } }   // last among its new group
+          any = true;
+        }
         if (a.after !== undefined) {   // the user's order: right after the note `after` names ('' = first); one gone elsewhere: no move
           var after = String(a.after || ''), list = noteOpen_(doc.items, item.k).filter(function (x) { return x !== item; }), at = 0;
           if (after) for (at = -1, i = 0; i < list.length; i++) if (list[i].id === after) at = i + 1;
           if (!item.done && at >= 0) {
             list.splice(at, 0, item);
             list.forEach(function (x, n) { x.ord = n + 1; });
+            noteRenumber_(doc.items, item.k);   // a drag never changes `pin`: the sort puts a pinned note back among the pinned
           }
           any = true;
         }
@@ -182,11 +265,61 @@ function noteDo_(aid, by, req, op, a) {
     }
     doc.reqs.push(req);
     while (doc.reqs.length > NOTES_.REQ_KEEP) doc.reqs.shift();
-    if (notesBytes_({ items: doc.items, reqs: doc.reqs }) > NOTES_.BYTES) throw noteErr_('busy', 'bytes');
+    if (arcChanged) {
+      if (arcDoc.items.length > NOTES_.ARC) throw noteErr_('busy', 'arcfull');
+      if (notesBytes_({ items: arcDoc.items }) > NOTES_.ARC_BYTES) throw noteErr_('busy', 'arcbytes');
+      doc.arc = arcDoc.items.length;
+    }
+    var value = notesValue_(doc);
+    if (notesBytes_({ items: value.items, reqs: value.reqs }) > NOTES_.BYTES) throw noteErr_('busy', 'bytes');
     var n = bump_(aid);
-    write_(docKey_(aid, 'notes'), { seq: n, value: { items: doc.items, reqs: doc.reqs }, at: now, by: by });
+    if (arcChanged) write_(docKey_(aid, 'notesarc'), { seq: n, value: { items: arcDoc.items }, at: now, by: by });   // first: a crash between the two leaves a note in both, never in neither
+    write_(docKey_(aid, 'notes'), { seq: n, value: value, at: now, by: by });
     var view = notesView_(aid);
     if (added) view.id = added;
+    if (counts) { view.added = counts.added; view.archived = counts.archived; view.skipped = counts.skipped; view.left = counts.left; }
     return view;
   });
+}
+
+/* the notes of one import lot placed in `doc` (the open lists) and `arc` (the archive): a note already there under its id, or one
+   that is no note (no text), is skipped; a list that holds NOTES_.MAX sends the rest to the archive; the archive full, or the
+   room of the open notes used up with the archive full, leaves the note out (`left`). The archive stays latest-first by its time. */
+function noteImportList_(doc, arc, list, now) {
+  var counts = { added: 0, archived: 0, skipped: 0, left: 0 };
+  if (!Array.isArray(list) || !list.length || list.length > NOTES_.IMPORT) throw noteErr_('invalid_argument', 'patch');
+  var have = {}, openBytes = notesBytes_({ items: notesValue_(doc).items, reqs: doc.reqs }), arcBytes = notesBytes_({ items: arc.items }), lists = {};
+  doc.items.forEach(function (x) { have[x.id] = 1; });
+  arc.items.forEach(function (x) { have[x.id] = 1; });
+  list.forEach(function (x) {
+    x = x && typeof x === 'object' ? x : {};
+    var id = String(x.id || ''), k = noteKind_(x.k), text;
+    if (!/^n[0-9a-f]{8}$/.test(id) || have[id]) { counts.skipped++; return; }
+    try {
+      text = String(x.text === undefined || x.text === null ? '' : x.text).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '');
+      text = noteText_(Array.from(text.replace(/\r\n?/g, '\n').trim()).slice(0, NOTES_.TEXT).join(''), k);
+    } catch (e) { counts.skipped++; return; }
+    have[id] = 1;
+    var t = Math.trunc(Number(x.at)), at = isFinite(t) && t > 0 && t <= now ? t : now, c = noteColorOr0_(x.c);
+    var toArc = noteFlag_(x.arc) === 1;
+    var openItem = { id: id, text: text, due: 0, done: 0, seen: 0, at: at, ord: 0, k: k, pin: noteFlag_(x.pin), c: c };
+    var size = notesBytes_(openItem) + 1;
+    if (!toArc) {
+      lists[k] = lists[k] === undefined ? doc.items.filter(function (y) { return y.k === k; }).length : lists[k];
+      if (lists[k] >= NOTES_.MAX || openBytes + size > NOTES_.BYTES) toArc = true;
+    }
+    if (toArc) {
+      var arcItem = { id: id, text: text, k: k, c: c, at: at, arc: at };
+      var asize = notesBytes_(arcItem) + 1;
+      if (arc.items.length >= NOTES_.ARC || arcBytes + asize > NOTES_.ARC_BYTES) { counts.left++; return; }
+      arc.items.push(arcItem); arcBytes += asize; counts.archived++;
+    } else {
+      openItem.ord = 9e15;   // after the open ones; renumbered below
+      doc.items.push(openItem); lists[k]++; openBytes += size; counts.added++;
+    }
+  });
+  noteRenumber_(doc.items, 0);
+  noteRenumber_(doc.items, 1);
+  arc.items.sort(function (p, q) { return q.arc - p.arc; });   // the latest first (a stable sort keeps the lot's order among equals)
+  return counts;
 }

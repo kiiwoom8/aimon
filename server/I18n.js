@@ -246,6 +246,8 @@ var MSG_ROWS_ = [
   ['notes.text', '메모는 1~{c}자로 적어 주세요', 'A note is 1 to {c} characters', 'メモは1〜{c}文字で入力してください'],
   ['notes.full', '메모는 {n}개까지 둘 수 있어요. 끝낸 메모를 지워 주세요', 'You can keep up to {n} notes. Delete a finished one', 'メモは{n}件まで保存できます。終わったメモを削除してください'],
   ['notes.bytes', '메모 공간이 가득 찼어요. 긴 메모나 끝낸 메모를 지워 주세요', 'The notes are full. Delete a long or finished note', 'メモの容量がいっぱいです。長いメモや終わったメモを削除してください'],
+  ['notes.arcfull', '보관함은 {a}개까지 둘 수 있어요. 보관함에서 지워 주세요', 'The archive holds up to {a} notes. Delete some from it', '保管庫には{a}件まで置けます。保管庫から削除してください'],
+  ['notes.arcbytes', '보관함 공간이 가득 찼어요. 보관함에서 긴 메모를 지워 주세요', 'The archive is full. Delete a long note from it', '保管庫の容量がいっぱいです。保管庫から長いメモを削除してください'],
   ['notes.none', '그 메모를 찾지 못했어요', 'That note was not found', 'そのメモが見つかりません'],
   ['notes.req', '메모에는 요청 번호가 필요해요 (영문·숫자 8~64자)', 'A note change needs a request id (8-64 of A-Z a-z 0-9 _ -)', 'メモの変更にはリクエスト番号が必要です（英数字8〜64文字）'],
   ['notes.due', '메모 시간이 올바르지 않아요', 'The note time is not valid', 'メモの時刻が正しくありません'],

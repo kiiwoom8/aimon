@@ -8,7 +8,7 @@ const FILES = ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Social',
 const data = new Map(), cache = new Map();
 const props = {
   getProperty: k => data.get(k) ?? null,
-  setProperty: (k, v) => { assert.ok(Buffer.byteLength(v) < (/:(notes|notedraft)$/.test(k) ? 256 * 1024 : 9000), 'a property over its limit: ' + k); data.set(k, v); },
+  setProperty: (k, v) => { assert.ok(Buffer.byteLength(v) < (/:(notes|notedraft|notesarc)$/.test(k) ? 256 * 1024 : 9000), 'a property over its limit: ' + k); data.set(k, v); },
   setProperties: batch => Object.entries(batch).forEach(([k, v]) => props.setProperty(k, v)),
   deleteProperty: k => data.delete(k),
   getKeys: () => [...data.keys()],
@@ -242,6 +242,162 @@ for (const i of dev(kim.pc, 'notes').items) dev(kim.pc, 'noteDel', req(), i.id);
   eq(web(kim, 'notes').items[0].done > 0, true);
   ok(J(env.accountExport_(kim.aid)).documents.notes, 'the data export carries the notes');
   web(kim, 'noteDel', req(), w.items[0].id);
+}
+
+/* ======================================================================== Keep's features: pin, colour, archive, import (feat 2) */
+{
+  const lea = account('lea', 'lea@example.com', ['pc', 'android']);
+  const ids = v => v.items.filter(i => !i.done).map(i => i.text);
+  const stored = () => J(env.docValue_(lea.aid, 'notes'));
+  let r = dev(lea.pc, 'notes');
+  eq([r.feat, r.arc], [2, 0], 'the view says feat 2 and has no archived notes');
+  for (const t of ['a', 'b', 'c', 'd']) dev(lea.pc, 'noteAdd', req(), t, 0, undefined, 1);
+  r = dev(lea.pc, 'notes');
+  ok(r.items.every(i => i.pin === 0 && i.c === 0), 'every item has pin 0 and c 0 in the view');
+  ok(stored().items.every(i => !('pin' in i) && !('c' in i)), 'stored only when not 0');
+  const id = t => dev(lea.pc, 'notes').items.find(i => i.text === t).id;
+  // colour
+  r = dev(lea.pc, 'noteSet', req(), id('b'), { c: 7 });
+  eq(r.items.find(i => i.text === 'b').c, 7, 'noteSet c');
+  eq(stored().items.find(i => i.text === 'b').c, 7, 'c stored when not 0');
+  for (const bad of [12, -1, 1.5, 'x', null]) refuses(() => dev(lea.pc, 'noteSet', req(), id('b'), { c: bad }), /invalid_argument/, 'c ' + bad + ' is refused');
+  dev(lea.pc, 'noteSet', req(), id('b'), { c: 0 });
+  ok(!('c' in stored().items.find(i => i.text === 'b')), 'c back to 0 is not stored');
+  // pin: pinned first, the list renumbered
+  r = dev(lea.pc, 'noteSet', req(), id('c'), { pin: 1 });
+  eq(ids(r), ['c', 'a', 'b', 'd'], 'a pinned note is first');
+  eq(r.items.map(i => i.ord), [1, 2, 3, 4], 'the list is renumbered (an old client shows the same order)');
+  eq(r.items[0].pin, 1, 'pin 1 in the view');
+  r = dev(lea.pc, 'noteSet', req(), id('d'), { pin: true });
+  eq(ids(r), ['c', 'd', 'a', 'b'], 'a second pin goes last among the pinned');
+  // a drag never changes pin: a pinned note dropped after an unpinned one stays pinned, among the pinned
+  r = dev(lea.pc, 'noteSet', req(), id('c'), { after: id('b') });
+  eq(ids(r), ['d', 'c', 'a', 'b'], 'a pinned note dragged past the others stays in the pinned group');
+  eq(r.items.map(i => i.pin), [1, 1, 0, 0], 'pin is untouched by the drag');
+  eq(r.items.map(i => i.ord), [1, 2, 3, 4], 'ord follows what is shown');
+  r = dev(lea.pc, 'noteSet', req(), id('a'), { after: '' });
+  eq(ids(r), ['d', 'c', 'a', 'b'], 'an unpinned note dragged to the top stays under the pinned');
+  r = dev(lea.pc, 'noteSet', req(), id('d'), { pin: 0 });
+  eq(ids(r), ['c', 'a', 'b', 'd'], 'an unpinned note goes last among the unpinned; c stays first');
+  // add with pin and c
+  r = dev(lea.phone, 'noteAdd', req(), 'new pinned', 0, undefined, 0, 1, 4);
+  ok(r.items.find(i => i.text === 'new pinned').pin === 1 && r.items.find(i => i.text === 'new pinned').c === 4, 'noteAdd takes pin and c');
+  refuses(() => dev(lea.phone, 'noteAdd', req(), 'bad colour', 0, undefined, 0, 0, 12), /invalid_argument/, 'noteAdd refuses c 12');
+  r = web(lea, 'noteAdd', req(), 'from the web', 0, '', 0, 1, 2);
+  ok(r.items.find(i => i.text === 'from the web').pin === 1 && r.items.find(i => i.text === 'from the web').c === 2, 'the web page adds with pin and c');
+
+  // archive
+  const due = clock + 3600000;
+  dev(lea.pc, 'noteSet', req(), id('a'), { due });
+  dev(lea.pc, 'noteSet', req(), id('a'), { pin: 1, c: 5 });
+  const aId = id('a');
+  r = dev(lea.pc, 'noteSet', req(), aId, { arc: 1 });
+  ok(!r.items.some(i => i.id === aId), 'archived: gone from the list');
+  eq(r.arc, 1, 'the view counts the archive');
+  let ar = dev(lea.pc, 'noteArc');
+  eq(ar.items.map(i => [i.id, i.text, i.k, i.c]), [[aId, 'a', 1, 5]], 'noteArc lists it with its colour and list');
+  eq([ar.max, typeof ar.now, typeof ar.items[0].arc, ar.items[0].arc > 0], [300, 'number', 'number', true], 'noteArc: max, now, arc time');
+  ok(!('pin' in ar.items[0]) && !('due' in ar.items[0]), 'pin and due are dropped');
+  later(1000);
+  r = dev(lea.pc, 'noteSet', req(), id('b'), { arc: 1 });
+  eq(dev(lea.pc, 'noteArc').items.map(i => i.text), ['b', 'a'], 'the latest archived is first');
+  eq(r.arc, 2, 'two archived');
+  refuses(() => dev(lea.pc, 'noteSet', req(), aId, { text: 'edit archived' }), /not_found/, 'an archived note is not edited');
+  // back: last in its list, nothing of the old pin or time
+  r = dev(lea.pc, 'noteSet', req(), aId, { arc: 0 });
+  const back = r.items.find(i => i.id === aId);
+  ok(back && back.pin === 0 && back.due === 0 && back.c === 5 && back.ord === r.items.filter(i => i.k === back.k && !i.done).length, 'restored: last in its list, colour kept, pin and due gone');
+  eq(r.arc, 1, 'one left in the archive');
+  refuses(() => dev(lea.pc, 'noteSet', req(), aId, { arc: 0 }), /invalid_argument/, 'restoring a note that is not archived');
+  refuses(() => dev(lea.pc, 'noteSet', req(), 'n00000000', { arc: 1 }), /not_found/, 'archiving a note that is not there');
+  // delete works on the archive; a list of ids spans both
+  const bId = dev(lea.pc, 'noteArc').items[0].id;
+  r = dev(lea.pc, 'noteDel', req(), bId);
+  eq([r.arc, dev(lea.pc, 'noteArc').items.length], [0, 0], 'noteDel on an archived id');
+  refuses(() => dev(lea.pc, 'noteDel', req(), bId), /not_found/, 'and once only');
+  dev(lea.pc, 'noteSet', req(), id('d'), { arc: 1 });
+  const open0 = dev(lea.pc, 'notes').items.find(i => i.text === 'c').id, arc0 = dev(lea.pc, 'noteArc').items[0].id;
+  r = dev(lea.pc, 'noteDel', req(), [open0, arc0]);
+  ok(!r.items.some(i => i.id === open0) && r.arc === 0, 'a list of ids deletes from both');
+  // a repeated request does nothing twice
+  const keepReq = req(), tId = id('from the web');
+  dev(lea.pc, 'noteSet', keepReq, tId, { arc: 1 });
+  r = dev(lea.phone, 'noteSet', keepReq, tId, { arc: 1 });
+  ok(r.repeat === true && r.arc === 1, 'a repeat is answered, not done twice');
+  dev(lea.pc, 'noteSet', req(), tId, { arc: 0 });
+  // a full list refuses a restore
+  const full = account('full', 'full@example.com');
+  for (let i = 0; i < 50; i++) dev(full.pc, 'noteAdd', req(), 'm' + i, 0, undefined, 1);
+  const mId = dev(full.pc, 'notes').items[0].id;
+  dev(full.pc, 'noteSet', req(), mId, { arc: 1 });
+  dev(full.pc, 'noteAdd', req(), 'fills the place', 0, undefined, 1);
+  refuses(() => dev(full.pc, 'noteSet', req(), mId, { arc: 0 }), /busy/, 'a restore into a full list is the usual full error');
+  eq(dev(full.pc, 'noteArc').items.length, 1, 'and it stays archived');
+
+  // the archive is server-only and never sent by wait with its value
+  refuses(() => dev(lea.pc, 'put', 'notesarc', { value: { items: [] } }), /./, 'put refuses notesarc');
+  ok(env.WAIT_SEQ_ONLY_.test('notesarc'), 'wait reports notesarc by seq only');
+  // the other account sees nothing of it
+  eq(dev(mia.pc, 'noteArc').items, [], 'another account has its own archive');
+
+  // import
+  const imp = account('imp', 'imp@example.com', ['pc', 'android']);
+  const hex = n => 'n' + n.toString(16).padStart(8, '0');
+  const lot = (from, n, extra = {}) => Array.from({ length: n }, (_, i) => ({ id: hex(from + i), text: 'k' + (from + i), k: 1, at: clock - (n - i) * 1000, ...extra }));
+  r = dev(imp.pc, 'noteImport', req(), lot(1, 30));
+  eq([r.added, r.archived, r.skipped, r.left, r.items.length, r.arc], [30, 0, 0, 0, 30, 0], 'an import adds notes as 메모');
+  ok(r.items.every(i => i.k === 1), 'all of them are 메모');
+  eq(r.items.map(i => i.ord), r.items.map((_, i) => i + 1), 'numbered in the order given');
+  const second = req();
+  r = dev(imp.pc, 'noteImport', req(), lot(1, 30));
+  eq([r.added, r.archived, r.skipped, r.left], [0, 0, 30, 0], 'the same lot again adds nothing');
+  r = web(imp, 'noteImport', req(), lot(25, 30, { c: 3, pin: 1 }));
+  eq([r.added, r.archived, r.skipped, r.left], [20, 4, 6, 0], 'lists fill up to 50, the rest goes to the archive; known ids are skipped');
+  eq(r.items.filter(i => i.k === 1).length, 50, 'the 메모 list holds 50');
+  ok(r.items.slice(0, 20).every(i => i.pin === 1 && i.c === 3), 'pin and colour come in and the pinned are first');
+  eq(r.arc, 4, 'the archive count');
+  // asked-for archive, kinds, bad items, cut text, time
+  const mixed = [
+    { id: hex(1000), text: 'archived ' + 'x'.repeat(10010), k: 1, arc: 1, at: clock - 5000, c: 99 },
+    { id: hex(1001), text: 'todo-like', k: 0, c: 4, at: clock + 99999999 },
+    { id: 'bad', text: 'bad id' }, { id: hex(1002), text: '   ' }, { id: hex(1003), text: 'ctrl\u0007char' }, null, 5,
+    { id: hex(1004), text: 'same id', k: 0 }, { id: hex(1004), text: 'same id twice', k: 0 }];
+  r = dev(imp.pc, 'noteImport', req(), mixed);
+  eq([r.added, r.archived, r.skipped, r.left], [3, 1, 5, 0], 'bad ids, empty text, a null and a repeated id inside the lot are skipped');
+  const ar2 = dev(imp.pc, 'noteArc').items.find(i => i.id === hex(1000));
+  eq([Array.from(ar2.text).length, ar2.c, ar2.k], [10000, 0, 1], 'a long text is cut, an unknown colour is 0');
+  ok(r.items.find(i => i.id === hex(1003)).text === 'ctrlchar', 'control characters are taken out');
+  ok(r.items.find(i => i.id === hex(1001)).at <= clock, 'a time in the future is now');
+  eq(dev(imp.pc, 'noteArc').items.map(i => i.arc), dev(imp.pc, 'noteArc').items.map(i => i.arc).sort((x, y) => y - x), 'the archive stays latest first');
+  refuses(() => dev(imp.pc, 'noteImport', req(), []), /invalid_argument/, 'an empty lot is refused');
+  refuses(() => dev(imp.pc, 'noteImport', req(), lot(5000, 101)), /invalid_argument/, 'a lot over 100 is refused');
+  refuses(() => dev(imp.pc, 'noteImport', req(), 'no'), /invalid_argument/, 'a lot that is no list is refused');
+  const seqBefore = dev(imp.pc, 'notes').seq;
+  r = dev(imp.pc, 'noteImport', req(), lot(1, 3));
+  eq([r.added, r.skipped, dev(imp.pc, 'notes').seq], [0, 3, seqBefore], 'an import that adds nothing changes nothing');
+  // the archive holds 300 and 240,000 bytes
+  const big = account('big', 'big@example.com');
+  let tot = [0, 0, 0, 0];
+  for (let s = 0; s < 4; s++) { r = dev(big.pc, 'noteImport', req(), lot(10000 + s * 100, 100, { arc: 1 })); tot = tot.map((x, i) => x + [r.added, r.archived, r.skipped, r.left][i]); }
+  eq(tot, [0, 300, 0, 100], 'at most 300 archived; the rest is left');
+  refuses(() => dev(big.pc, 'noteSet', req(), dev(big.pc, 'notes').items[0]?.id || 'n00000000', { arc: 1 }), /not_found|busy/, 'nothing more fits');
+  const wide = account('wide', 'wide@example.com');
+  const longs = Array.from({ length: 30 }, (_, i) => ({ id: hex(20000 + i), text: String.fromCharCode(0xac00).repeat(3000) + i, k: 1, arc: 1 }));
+  r = dev(wide.pc, 'noteImport', req(), longs);
+  ok(r.archived > 0 && r.archived < 30 && r.archived + r.left === 30, 'the archive stops at 240,000 bytes: ' + r.archived + ' archived, ' + r.left + ' left');
+  ok(Buffer.byteLength(JSON.stringify({ items: dev(wide.pc, 'noteArc').items })) <= 240000, 'and holds no more than that');
+  // an archive that is full refuses one more archived note with its own message
+  const nine = account('nine', 'nine@example.com');
+  for (let s = 0; s < 3; s++) dev(nine.pc, 'noteImport', req(), lot(30000 + s * 100, 100, { arc: 1 }));
+  dev(nine.pc, 'noteAdd', req(), 'one more', 0, undefined, 1);
+  refuses(() => dev(nine.pc, 'noteSet', req(), dev(nine.pc, 'notes').items[0].id, { arc: 1 }), /busy.*보관함/, 'archiving into a full archive is refused in words');
+  ok(dev(nine.pc, 'notes').items.length === 1, 'the note stays');
+  // a restored id is not imported again; an archived id is not imported again
+  r = dev(imp.pc, 'noteImport', req(), [{ id: hex(1000), text: 'again' }]);
+  eq(r.skipped, 1, 'an archived id is known');
+  // a note added later never takes the id of an archived one: the id is the client's, the server only checks
+  const e2 = dev(imp.pc, 'noteAdd', req(), 'same id as archived', 0, hex(1000), 0);
+  ok(e2.items.find(i => i.text === 'same id as archived').id !== hex(1000), 'noteAdd does not reuse an archived id');
 }
 
 /* ======================================================================== 오늘의 기록 is gone */

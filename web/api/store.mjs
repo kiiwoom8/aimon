@@ -21,7 +21,7 @@ export const NOTES_VALUE_MAX = 256 * 1024;
 export const CAL_VALUE_MAX = 4 * 1024 * 1024;   // CAL_.BYTES (server/Cal.js) is 3 MB; the stored value wraps it with seq, at and by
 export const ICON_VALUE_MAX = 20 * 1024;
 export const LINKS_VALUE_MAX = 1024 * 1024;   // a shortcut bucket (an account: 16 of them, 8 MB together, server/Links.js LINKS_.ACCOUNT_BYTES), `linkmeta`, `linkuse`
-export const valueMax = k => (/:(notes|alarms|clock)$/.test(k) ? NOTES_VALUE_MAX : /:(links:[0-9a-f]|linkmeta|linkuse)$/.test(k) ? LINKS_VALUE_MAX : /:cal$/.test(k) ? CAL_VALUE_MAX
+export const valueMax = k => (/:(notes|notesarc|alarms|clock)$/.test(k) ? NOTES_VALUE_MAX : /:(links:[0-9a-f]|linkmeta|linkuse)$/.test(k) ? LINKS_VALUE_MAX : /:cal$/.test(k) ? CAL_VALUE_MAX
   : /:licon:l[0-9a-f]{8}$/.test(k) ? ICON_VALUE_MAX : VALUE_MAX);
 
 export class Store {
