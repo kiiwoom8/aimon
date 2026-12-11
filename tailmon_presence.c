@@ -966,7 +966,7 @@ static BOOL wait_post(long long *since, char *why, int cch)
         if (n > 0) aimon_set_device_count((int)n);
         p = jfind(v, "docs");
         if (!boot && p && *p == '{') {
-            if (jfind(p, "slots") || jfind(p, "pet") || jfind(p, "modules")) post_kind(TP_RES_SLOTS);
+            if (jfind(p, "slots") || jfind(p, "pet") || jfind(p, "modules") || jfind(p, "linkmeta")) post_kind(TP_RES_SLOTS);   // linkmeta: the shortcut list moved (zlinks.c reads it from zsync_on_timer)
             // The active Aimon changed (a purchase, a switch, a hatch, an admin form): re-read its form from whoami.
             if (jfind(p, "aimons")) post_kind(TP_RES_FORM);
             // A file for this device (or one it sent was taken): the receiving worker reads its inbox.

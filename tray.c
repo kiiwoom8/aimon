@@ -67,6 +67,7 @@ static const WCHAR HELP_TITLE[] =
 #define IDM_MOD_NOTE   1096   // 모듈: 메모 ([modules] note; off only hides it)
 #define IDM_MOD_SHORTCUTS 1097 // 모듈: 바로가기 ([modules] shortcuts; off only hides them)
 #define IDM_MOD_ALARM  1098   // 모듈: 알람 ([modules] alarm; aimon_alarm.c)
+#define IDM_ADD_PROGRAM 1110  // 프로그램 바로가기 추가: a file picker, then the account's shortcut list (zlinks.c)
 #define IDM_SIZE_1     1031   // 크기: [secretary] size 1 (아주 작게) ... IDM_SIZE_1 + 4 = size 5 (아주 크게)
 
 #define HELP_MAX_ROWS  69
@@ -927,6 +928,12 @@ static HMENU build_settings_menu(void)
         append_item(menu, IDM_SHORTCUTS, TX(T_MENU_SHORTCUTS), NULL, FALSE);
         append_item(menu, IDM_TEXT, TX(T_MENU_TEXT), NULL, FALSE);
     }
+    if (g_cfg.module_shortcuts && aimon_signed_in()) {
+        WCHAR label[96];
+        _snwprintf(label, 96, L"%ls...", TX(T_ZL_ADD_PROGRAM));
+        label[95] = 0;
+        append_item(menu, IDM_ADD_PROGRAM, label, NULL, FALSE);
+    }
     append_item(menu, IDM_EDIT, TX(T_MENU_EDIT), NULL, FALSE);
     append_item(menu, IDM_RELOAD, TX(T_MENU_RELOAD), NULL, FALSE);
     append_item(menu, IDM_STARTUP, TX(T_START_WITH_WINDOWS), NULL,
@@ -1143,6 +1150,9 @@ BOOL tray_on_command(WORD id)
         return TRUE;
     case IDM_TEXT:
         snippet_editor_open();
+        return TRUE;
+    case IDM_ADD_PROGRAM:
+        zlinks_add_program();
         return TRUE;
     case IDM_LOCK:
         if (g_cfg.module_lock)

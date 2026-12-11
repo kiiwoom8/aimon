@@ -290,6 +290,33 @@ int main(void)
         build_rows();
         focus_visible = TRUE; focus_item = 0; relight(); lit_since -= 1000;
         shot(folder, L"light-filter");
+        // the account's other shortcuts (zlinks.c) after the numbered ones: two programs of this PC (one pinned) and two web
+        // shortcuts past slot 30; the search finds them too
+        {
+            ZLink z[4];
+            ZeroMemory(z, sizeof(z));
+            snprintf(z[0].id, sizeof(z[0].id), "l0000000a"); lstrcpynW(z[0].label, L"메모장", ZLINK_LABEL_MAX);
+            z[0].target = L"C:\\Windows\\notepad.exe"; z[0].pc = TRUE;
+            snprintf(z[1].id, sizeof(z[1].id), "l0000000b"); lstrcpynW(z[1].label, L"계산기", ZLINK_LABEL_MAX);
+            z[1].target = L"C:\\Windows\\System32\\calc.exe"; z[1].pc = TRUE; z[1].pin = 1;
+            snprintf(z[2].id, sizeof(z[2].id), "l0000000c"); lstrcpynW(z[2].label, L"Wikipedia", ZLINK_LABEL_MAX);
+            z[2].target = L"https://en.wikipedia.org/";
+            snprintf(z[3].id, sizeof(z[3].id), "l0000000d"); lstrcpynW(z[3].label, L"Hacker News", ZLINK_LABEL_MAX);
+            z[3].target = L"https://news.ycombinator.com/";
+            zlinks_set_for_test(z, 4);
+            state(6, FALSE, TRUE);
+            base_count = 10;
+            list_slots = SECRETARY_BUBBLE_ROWS < 10 ? SECRETARY_BUBBLE_ROWS : 10;
+            build_rows();
+            shot(folder, L"light-extra-rows");
+            Sleep(600);   // the programs' icons come from the shell on threads
+            shot(folder, L"light-extra-rows-icons");
+            lstrcpynW(filter, L"w", 40); filter_len = 1;
+            build_rows();
+            shot(folder, L"light-extra-filter");
+            filter[0] = 0; filter_len = 0;
+            zlinks_set_for_test(NULL, 0);
+        }
         // a filter that matches nothing, a Korean composition in the header
         state(8, TRUE, TRUE);
         lstrcpynW(filter, L"zz", 40); filter_len = 2; lstrcpynW(comp, L"ㅂ", 16);

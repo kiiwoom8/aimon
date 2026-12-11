@@ -203,7 +203,12 @@ static BOOL bubble_left, activating_bubble;
 static BOOL bubble_dirty;
 static BYTE bubble_opacity;
 static POINT bubble_painted_at;
-static int rows[SECRETARY_SLOTS], row_count, armed_key, focus_item, selected = -1;
+// A row's number: below SECRETARY_SLOTS a numbered slot (the settings file and the account's `slots`); from there on the
+// account's other shortcuts (zlinks.c: this PC's programs and the web shortcuts past slot 30), numbered SECRETARY_SLOTS + i.
+// They are listed after the slots (pinned ones first, as every row), searched, opened, pinned and deleted; the order of the
+// numbered ones is the only one a drag changes.
+#define ROW_MAX (SECRETARY_SLOTS + ZLINK_MAX)
+static int rows[ROW_MAX], row_count, armed_key, focus_item, selected = -1;
 // The shortcut list shows SECRETARY_BUBBLE_ROWS rows and scrolls (wheel, a drag of a finger or the mouse, the arrow
 // keys). list_off is the scroll position in 96-dpi pixels as drawn, list_goal where it is heading (eased in render_bubble).
 static int list_off, list_goal, wheel_rest;
@@ -221,7 +226,7 @@ static int move_pending = -1;   // the row a pointer move of 6 px carries: press
 static UINT32 move_ptr;         // the finger or pen of a carry (0 = the mouse)
 static POINT move_from;         // where that press began (client px)
 static SecretaryShortcut move_what;   // the carried shortcut: a drop moves it only if its slot still holds it
-static double row_shift[SECRETARY_SLOTS];
+static double row_shift[ROW_MAX];
 static void move_reset(void);
 // Moving a button of the bubble by drag (Kim 2026-12-08: "let users can change button position using drag, just like
 // shortcuts except quit aimon and aimon menu"): the button carried (an index of actions[], -1 none), the place it would land
@@ -1575,14 +1580,42 @@ static void bubble_sound(int kind)
 // ---- icons in the rows: Claude's own icon from the shell, a web shortcut's favicon the way the web editor gets it
 // (.sc-fav in web.html: Google's favicon service for the host), saved as %APPDATA%\Aimon\icons\<host>.png and fetched off
 // the UI thread; until it is there (or when there is none) the row keeps its letter avatar.
-#define ICON_MAX 48
+#define ICON_MAX 400
 typedef struct {
     WCHAR key[96];
+    WCHAR path[MAX_PATH];   // a program's file (or shell:AppsFolder id): its icon comes from the shell, on a thread
     GpBitmap *bmp;
     volatile LONG state;   // 0 new, 1 being fetched, 2 ready, 3 none, 4 saved by the thread (the UI thread loads it)
 } IconEntry;
 static IconEntry icons[ICON_MAX];
 static int icon_count;
+
+static BOOL row_extra(int s) { return s >= SECRETARY_SLOTS; }
+
+static const WCHAR *row_label(int s)
+{
+    const ZLink *z = row_extra(s) ? zlinks_at(s - SECRETARY_SLOTS) : NULL;
+    return row_extra(s) ? (z ? z->label : L"") : g_cfg.secretary_shortcuts[s].label;
+}
+
+static const WCHAR *row_target(int s)
+{
+    const ZLink *z = row_extra(s) ? zlinks_at(s - SECRETARY_SLOTS) : NULL;
+    return row_extra(s) ? (z && z->target ? z->target : L"") : g_cfg.secretary_shortcuts[s].target;
+}
+
+static BOOL row_pinned(int s)
+{
+    const ZLink *z = row_extra(s) ? zlinks_at(s - SECRETARY_SLOTS) : NULL;
+    return row_extra(s) ? (z && z->pin) : slotmeta_pinned(s);
+}
+
+// A program of this PC: a drive path or an installed app's shell id (what the account's `pc` shortcuts hold).
+static BOOL program_path(const WCHAR *t)
+{
+    return _wcsnicmp(t, L"shell:AppsFolder\\", 17) == 0 ||
+           (((t[0] >= L'A' && t[0] <= L'Z') || (t[0] >= L'a' && t[0] <= L'z')) && t[1] == L':' && t[2] == L'\\');
+}
 
 static BOOL icon_key(const WCHAR *target, WCHAR *key, int cch, BOOL *program)
 {
@@ -1591,6 +1624,14 @@ static BOOL icon_key(const WCHAR *target, WCHAR *key, int cch, BOOL *program)
     *program = FALSE;
     if (_wcsicmp(target, L"claude") == 0) {
         lstrcpynW(key, L"claude", cch);
+        *program = TRUE;
+        return TRUE;
+    }
+    if (program_path(target)) {   // one entry per program: FNV-1a of its lower-cased text
+        DWORD h = 2166136261u;
+        for (p = target; *p; ++p) h = (h ^ (DWORD)towlower(*p)) * 16777619u;
+        _snwprintf(key, (size_t)cch, L"p-%08lx", (unsigned long)h);
+        key[cch - 1] = 0;
         *program = TRUE;
         return TRUE;
     }
@@ -1666,6 +1707,41 @@ static GpBitmap *program_icon(void)
     return copy;
 }
 
+// A program's icon through the shell, off the UI thread (the file may be on a drive that is not there: the shell waits).
+static DWORD WINAPI program_icon_thread(LPVOID param)
+{
+    IconEntry *e = (IconEntry *)param;
+    SHFILEINFOW info;
+    GpBitmap *src = NULL, *copy = NULL;
+    LPITEMIDLIST pidl = NULL;
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    ZeroMemory(&info, sizeof(info));
+    if (_wcsnicmp(e->path, L"shell:", 6) == 0) {
+        typedef HRESULT (WINAPI *ParseFn)(PCWSTR, void *, LPITEMIDLIST *, SFGAOF, SFGAOF *);
+        ParseFn parse;
+        FARPROC fn = GetProcAddress(GetModuleHandleW(L"shell32.dll"), "SHParseDisplayName");
+        CopyMemory(&parse, &fn, sizeof(parse));
+        if (parse && SUCCEEDED(parse(e->path, NULL, &pidl, 0, NULL)) && pidl) {
+            SHGetFileInfoW((LPCWSTR)pidl, 0, &info, sizeof(info), SHGFI_PIDL | SHGFI_ICON | SHGFI_LARGEICON);
+            CoTaskMemFree(pidl);
+        }
+    } else {
+        SHGetFileInfoW(e->path, 0, &info, sizeof(info), SHGFI_ICON | SHGFI_LARGEICON);
+    }
+    if (info.hIcon) {
+        if (GdipCreateBitmapFromHICON(info.hIcon, &src) == Ok) {
+            copy = icon_copy(src);
+            GdipDisposeImage((GpImage *)src);
+        }
+        DestroyIcon(info.hIcon);
+    }
+    e->bmp = copy;
+    CoUninitialize();
+    InterlockedExchange(&e->state, copy ? 2 : 3);
+    if (bubble) PostMessageW(bubble, WM_SECRETARY_ICON, 0, 0);
+    return 0;
+}
+
 static DWORD WINAPI icon_thread(LPVOID param)
 {
     IconEntry *e = (IconEntry *)param;
@@ -1712,7 +1788,8 @@ static GpBitmap *icon_for(int slot)
     BOOL program;
     IconEntry *e = NULL;
     int i;
-    if (!icon_key(g_cfg.secretary_shortcuts[slot].target, key, 96, &program)) return NULL;
+    const WCHAR *target = row_target(slot);
+    if (!icon_key(target, key, 96, &program)) return NULL;
     for (i = 0; i < icon_count; ++i)
         if (wcscmp(icons[i].key, key) == 0) { e = &icons[i]; break; }
     if (!e) {
@@ -1728,6 +1805,15 @@ static GpBitmap *icon_for(int slot)
         return e->bmp;
     }
     if (e->state == 0) {
+        if (program && program_path(target)) {   // a program of this PC: the shell's icon, read on a thread
+            HANDLE th;
+            lstrcpynW(e->path, target, MAX_PATH);
+            e->state = 1;
+            th = CreateThread(NULL, 0, program_icon_thread, e, 0, NULL);
+            if (th) CloseHandle(th);
+            else e->state = 3;
+            return NULL;
+        }
         if (program) {
             e->bmp = program_icon();
             e->state = e->bmp ? 2 : 3;
@@ -1803,7 +1889,7 @@ static void bubble_redraw(void);
 // than the one above it jumped ahead of it here while the web page kept it second (Kim 2026-12-05).
 static int row_order(const void *a, const void *b)
 {
-    int x = *(const int *)a, y = *(const int *)b, px = slotmeta_pinned(x), py = slotmeta_pinned(y);
+    int x = *(const int *)a, y = *(const int *)b, px = row_pinned(x), py = row_pinned(y);
     return px != py ? py - px : x - y;
 }
 
@@ -1825,8 +1911,8 @@ static void build_rows(void)
     _snwprintf(query, 64, L"%ls%ls", filter, comp);
     query[63] = 0;
     row_count = 0;
-    for (i = 0; i < SECRETARY_SLOTS; ++i)
-        if (list_shown && g_cfg.secretary_shortcuts[i].target[0] && label_matches(g_cfg.secretary_shortcuts[i].label, query))
+    for (i = 0; i < SECRETARY_SLOTS + zlinks_count(); ++i)
+        if (list_shown && row_target(i)[0] && label_matches(row_label(i), query))
             rows[row_count++] = i;
     qsort(rows, (size_t)row_count, sizeof(rows[0]), row_order);
 }
@@ -2047,8 +2133,8 @@ static void draw_row(GpGraphics *g, GpSolidFill *brush, int i, double glow)
 {
     int slot = rows[i], k;
     double y = row_draw_y(i);
-    const WCHAR *label = g_cfg.secretary_shortcuts[slot].label;
-    BOOL down = i == press_item && press_in, pinned = slotmeta_pinned(slot);
+    const WCHAR *label = row_label(slot);
+    BOOL down = i == press_item && press_in, pinned = row_pinned(slot);
     double in = down ? 1.5 : 0;
     WCHAR letter[3] = {label[0] ? label[0] : L'?', 0, 0}, key[4];
     GpBitmap *icon;
@@ -2794,7 +2880,7 @@ static BOOL bubble_button_now(int kind, BOOL off, HWND front)
     BOOL running = (kind == BUBBLE_RECORD && recorder_running()) || (kind == BUBBLE_FIND && handoff_find_active());
     if (off && !running) return FALSE;
     switch (kind) {
-    case BUBBLE_ADD_PAGE: return free_slot() >= 0 && (app_window(front, L"chrome.exe") || app_window(front, L"msedge.exe"));
+    case BUBBLE_ADD_PAGE: return g_cfg.module_shortcuts && (app_window(front, L"chrome.exe") || app_window(front, L"msedge.exe"));
     case BUBBLE_EDIT: return g_cfg.module_shortcuts;
     case BUBBLE_SCREEN: return GetSystemMetrics(SM_CMONITORS) > 1;
     // The 화면 녹화 module: start (record_mode, or its choice menu) or stop, as its hotkey does.
@@ -2851,12 +2937,12 @@ static void build_bubble(BOOL keyboard, BOOL refresh)
         undo_until = 0;
     }
     base_count = 0;
-    for (i = 0; i < SECRETARY_SLOTS; ++i)
-        if (list_shown && g_cfg.secretary_shortcuts[i].target[0]) ++base_count;
+    for (i = 0; i < SECRETARY_SLOTS + zlinks_count(); ++i)
+        if (list_shown && row_target(i)[0]) ++base_count;
     list_slots = base_count < SECRETARY_BUBBLE_ROWS ? base_count : SECRETARY_BUBBLE_ROWS;
     {   // a carried row (and the rows' easing) goes on through a refresh that left the rows as they were (the settings
         // watcher's reload after the bubble's own save); new rows put it back
-        int old_rows[SECRETARY_SLOTS], old_count = row_count;
+        int old_rows[ROW_MAX], old_count = row_count;
         CopyMemory(old_rows, rows, sizeof(old_rows));
         build_rows();
         if (!refresh || row_count != old_count || memcmp(old_rows, rows, sizeof(rows[0]) * (size_t)row_count) != 0) move_reset();
@@ -3148,10 +3234,11 @@ static void run_bubble_action(int action)
 
 static void select_slot(int slot)
 {
-    if (!opened || !list_shown || slot < 0 || slot >= SECRETARY_SLOTS ||
-        !g_cfg.secretary_shortcuts[slot].target[0] || pending_slot >= 0) return;
+    if (!opened || !list_shown || slot < 0 || slot >= SECRETARY_SLOTS + zlinks_count() ||
+        !row_target(slot)[0] || pending_slot >= 0) return;
     selected = slot;
-    slotmeta_used(slot);   // counted and synced (the slots document's meta); the order is pinned, then slot
+    if (row_extra(slot)) zlinks_used(slot - SECRETARY_SLOTS);   // counted on the account (the list's `linkuse`)
+    else slotmeta_used(slot);   // counted and synced (the slots document's meta); the order is pinned, then slot
     draw_bubble();
     pending_slot = slot;
     react(REACT_CLICK);
@@ -3329,7 +3416,8 @@ static void start_target(const WCHAR *target, DWORD now)
 
 static void start_shortcut(int slot, DWORD now)
 {
-    start_target(g_cfg.secretary_shortcuts[slot].target, now);
+    if (row_extra(slot) && zlinks_run(slot - SECRETARY_SLOTS)) return;   // a program of this PC starts on a worker thread
+    start_target(row_target(slot), now);
 }
 
 void secretary_browser_result(UINT request, HWND browser)
@@ -3400,7 +3488,9 @@ void secretary_page_result(UINT request, BrowserPage *page)
     page_label(page, entry.label, (int)(sizeof(entry.label) / sizeof(entry.label[0])));
     lstrcpynW(entry.target, page->url, SECRETARY_TARGET_MAX);
     slot = free_slot();
-    if (slot < 0 || !secretary_save_setting(slot, &entry, 0)) {
+    if (slot < 0 && g_cfg.module_shortcuts) {   // the 30 numbered slots are full: the account's list has no limit
+        zlinks_add_web(entry.label, entry.target);
+    } else if (slot < 0 || !secretary_save_setting(slot, &entry, 0)) {
         tray_balloon(TX(T_SEC_TITLE), TX(T_SEC_ADD_FAIL));
     } else {
         app_config_written();
@@ -3533,6 +3623,12 @@ static HRESULT STDMETHODCALLTYPE drop_drop(IDropTarget *self, IDataObject *data,
     page_label(&page, entry.label, (int)(sizeof(entry.label) / sizeof(entry.label[0])));
     lstrcpynW(entry.target, url, SECRETARY_TARGET_MAX);
     slot = free_slot();
+    if (slot < 0 && g_cfg.module_shortcuts && secretary_shortcut_valid(&entry)) {   // the numbered slots are full: the account's list has no limit
+        zlinks_add_web(entry.label, entry.target);
+        bubble_sound(TONE_TAP);
+        *effect = DROPEFFECT_LINK;
+        return S_OK;
+    }
     if (slot < 0) {
         tray_balloon(TX(T_SEC_TITLE), TX(T_SEC_FULL));
         return S_OK;
@@ -4957,10 +5053,31 @@ static void write_done(void)
     bubble_writes = FALSE;
 }
 
+static char undo_link[12];   // the account's shortcut a 삭제 moved to the trash (zlinks.c), for 실행 취소; "" for a numbered slot
+
 static void delete_slot(int slot)
 {
     SecretaryShortcut empty;
     ZeroMemory(&empty, sizeof(empty));
+    undo_link[0] = 0;
+    if (row_extra(slot)) {   // the account's other shortcuts: the trash of the list (30 days), every device hears of it
+        if (!zlinks_delete(slot - SECRETARY_SLOTS, undo_link, sizeof(undo_link))) {
+            tray_balloon(TX(T_SEC_TITLE), TX(T_SEC_DEL_FAIL));
+            return;
+        }
+        undo_slot = slot;
+        --base_count;
+        undo_until = animation_now() + 8000;
+        row_menu = -1;
+        build_rows();
+        list_goal = list_clamp(list_goal);
+        list_off = list_clamp(list_off);
+        focus_item = 0;
+        hover_item = -1;
+        relight();
+        bubble_redraw();
+        return;
+    }
     undo_entry = g_cfg.secretary_shortcuts[slot];
     undo_slot = slot;
     undo_pin = slotmeta_pinned(slot);
@@ -4986,6 +5103,13 @@ static void delete_slot(int slot)
 static void undo_delete(void)
 {
     if (undo_slot < 0 || !undo_until) return;
+    if (undo_link[0]) {   // it comes back with the next read of the list
+        zlinks_restore(undo_link);
+        undo_link[0] = 0;
+        undo_until = 0;
+        undo_slot = -1;
+        return;
+    }
     if (!g_cfg.secretary_shortcuts[undo_slot].target[0] && secretary_save_setting(undo_slot, &undo_entry, 0)) {
         slotmeta_set(undo_slot, undo_pin, undo_uses);
         write_done();
@@ -5062,10 +5186,11 @@ static BOOL move_slot(int slot, int target, BOOL after)
 // The rows a row can land among: the run of rows pinned as it is.
 static void move_group(int item, int *lo, int *hi)
 {
-    BOOL pin = slotmeta_pinned(rows[item]);
+    BOOL pin = row_pinned(rows[item]);
     *lo = *hi = item;
-    while (*lo > 0 && slotmeta_pinned(rows[*lo - 1]) == pin) --*lo;
-    while (*hi < row_count - 1 && slotmeta_pinned(rows[*hi + 1]) == pin) ++*hi;
+    if (row_extra(rows[item])) return;   // the account's other shortcuts are not moved by drag (the web page and the phone order them)
+    while (*lo > 0 && row_pinned(rows[*lo - 1]) == pin) --*lo;
+    while (*hi < row_count - 1 && row_pinned(rows[*hi + 1]) == pin && !row_extra(rows[*hi + 1])) ++*hi;
 }
 
 // A row can move: the whole list shows (nothing typed or being composed) and another row is pinned as it is.
@@ -5081,7 +5206,7 @@ static void move_reset(void)
 {
     int i;
     move_item = move_pending = -1;
-    for (i = 0; i < SECRETARY_SLOTS; ++i) row_shift[i] = 0;
+    for (i = 0; i < ROW_MAX; ++i) row_shift[i] = 0;
 }
 
 // The pointer at y (client px): the carried row follows it inside its group and would land on the row under its middle.
@@ -5145,7 +5270,7 @@ static void move_drop(BOOL keep)
            wcscmp(g_cfg.secretary_shortcuts[rows[item]].label, move_what.label) == 0;   // another device moved it meanwhile: back
     if (keep && to != item && move_slot(rows[item], rows[to], to > item)) {
         build_rows();
-        for (i = 0; i < SECRETARY_SLOTS; ++i) row_shift[i] = 0;   // the others are already where they slid to
+        for (i = 0; i < ROW_MAX; ++i) row_shift[i] = 0;   // the others are already where they slid to
         row_shift[to] = top - ROW_PITCH * to;
         focus_item = to;
     } else {
@@ -5153,7 +5278,7 @@ static void move_drop(BOOL keep)
         focus_item = item;
     }
     if (!bubble_motion)
-        for (i = 0; i < SECRETARY_SLOTS; ++i) row_shift[i] = 0;
+        for (i = 0; i < ROW_MAX; ++i) row_shift[i] = 0;
     hover_item = -1;
     bubble_hover_at(bubble_mouse);
     relight();
@@ -5179,7 +5304,7 @@ static BOOL move_tick(void)
             }
         }
     }
-    for (i = 0; i < row_count && i < SECRETARY_SLOTS; ++i) {
+    for (i = 0; i < row_count && i < ROW_MAX; ++i) {
         double want = 0, d;
         if (i == move_item) continue;
         if (move_item >= 0 && i > move_item && i <= move_to) want = -ROW_PITCH;
@@ -5534,13 +5659,15 @@ static void row_menu_action(int k)
     if (item < 0 || item >= row_count) return;
     slot = rows[item];
     if (k == 0) {
-        _snprintf(page, sizeof(page), "settings&s=shortcuts&e=%d", editor_position(slot));
+        if (row_extra(slot)) _snprintf(page, sizeof(page), "settings&s=shortcuts");   // the web editor has them all, with search
+        else _snprintf(page, sizeof(page), "settings&s=shortcuts&e=%d", editor_position(slot));
         page[sizeof(page) - 1] = 0;
         secretary_dismiss();
         react(REACT_CLICK);
         aimon_web_open_at(page);
     } else if (k == 1) {
-        slotmeta_toggle_pin(slot);
+        if (row_extra(slot)) zlinks_pin(slot - SECRETARY_SLOTS, !row_pinned(slot));
+        else slotmeta_toggle_pin(slot);
         row_menu = -1;
         build_rows();
         hover_item = -1;

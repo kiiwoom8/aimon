@@ -715,6 +715,31 @@ void zsync_on_timer(void);        // ZSYNC_TIMER
 void zsync_on_done(LPARAM lp);    // WM_APP_ZSYNC_DONE
 void zsync_kick(void);            // the slots changed on the server: sync soon
 void zsync_reset_base(void);      // this PC joined another account: the next sync seeds again
+// zlinks.c: the account's shortcuts beyond the 30 numbered slots (docs/SERVER.md "Shortcuts"): this PC's programs (`pc`) and the
+// web shortcuts past slot 30, up to ZLINK_MAX, as extra rows of the bubble (secretary.c numbers them SECRETARY_SLOTS + i).
+#define ZLINK_MAX 300
+#define ZLINK_LABEL_MAX 80
+#define ZLINKS_DONE_WPARAM 1   // WM_APP_ZSYNC_DONE with this wParam is zlinks_on_done's
+typedef struct {
+    char id[12];                 // the link's id on the server
+    WCHAR label[ZLINK_LABEL_MAX];
+    WCHAR *target;               // a program's path (or shell:AppsFolder id), or a web address
+    BOOL pin, pc, foreign;       // foreign: a program another PC added (asks once before it runs here)
+    int uses;
+} ZLink;
+void zlinks_start(void);                         // after aimon_net_start
+void zlinks_sync(void);                          // soon: reads the list again when the account's change number moved
+void zlinks_on_done(LPARAM lp);                  // WM_APP_ZSYNC_DONE, wParam ZLINKS_DONE_WPARAM
+int  zlinks_count(void);                         // UI thread
+const ZLink *zlinks_at(int i);
+void zlinks_set_for_test(const ZLink *list, int n);   // tools/bubble_preview.c
+void zlinks_used(int i);                         // a click: counted on the account
+void zlinks_pin(int i, BOOL pin);
+BOOL zlinks_delete(int i, char *id, int cch);    // moved to the trash; id for zlinks_restore (the bubble's 실행 취소)
+void zlinks_restore(const char *id);
+BOOL zlinks_run(int i);                          // a program: on a worker thread, asks once for another PC's; FALSE: not a program
+void zlinks_add_program(void);                   // a file picker on a worker thread, then the account's list
+void zlinks_add_web(const WCHAR *label, const WCHAR *url);
 
 // The secretary's presence across devices. tailmon_presence.c (PC side) calls
 // these; the lead implements them in secretary.c. All on the UI thread.

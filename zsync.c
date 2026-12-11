@@ -1046,6 +1046,7 @@ void zsync_on_timer(void)
     HANDLE th;
 
     schedule(ZSYNC_PERIOD_MS);
+    zlinks_sync();   // the account's programs and the shortcuts past slot 30 (zlinks.c): its own worker, one call when nothing moved
     if (g_busy) { g_again = TRUE; return; }
     j = (Job *)calloc(1, sizeof(Job));
     if (!j) return;

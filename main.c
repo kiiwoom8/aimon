@@ -1505,7 +1505,8 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
         update_on_done(wp);
         return 0;
     case WM_APP_ZSYNC_DONE:
-        zsync_on_done(lp);
+        if (wp == ZLINKS_DONE_WPARAM) zlinks_on_done(lp);   // zlinks.c: the account's extra shortcuts (wParam 0 is zsync.c's)
+        else zsync_on_done(lp);
         return 0;
     case WM_APP_TAILMON_DONE:
         tailmon_presence_on_done(lp);
@@ -1748,6 +1749,7 @@ int main(void)
     secretary_init();
     aimon_packs_start();  // the active Aimon's form, fetched on demand (docs/SPECIES.md 8)
     aimon_net_start();   // not signed in with Google: the account window asks (docs/SERVER.md)
+    zlinks_start();
     zsync_start();
     report_start();       // opt-in crash and frame-time reports (aimon_report.c; off unless the account turned them on)
     tailmon_presence_start();
