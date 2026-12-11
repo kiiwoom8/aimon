@@ -71,7 +71,8 @@ final class CalView extends LinearLayout {
     private final PetBubble.Theme th;
     private final float d, ts;
 
-    private final TextView monthTitle, dayTitle, line, syncState, reconnect;
+    private final TextView dayTitle, line, syncState, reconnect;
+    private final FitTitle monthTitle;
     private final Cell[] cells = new Cell[42];
     private final LinearLayout listBox, syncBox;
     private final EditText field;
@@ -115,7 +116,13 @@ final class CalView extends LinearLayout {
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(px(8), px(2), px(12), 0);
         head.addView(nav("‹", Tx.t("CAL_PREV"), () -> shiftMonth(-1)));
-        monthTitle = text("", 16, th.ink, true);
+        monthTitle = new FitTitle(getContext());
+        monthTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16 * ts);
+        monthTitle.setTextColor(th.ink);
+        monthTitle.setSingleLine(true);
+        monthTitle.setEllipsize(TextUtils.TruncateAt.END);
+        monthTitle.setIncludeFontPadding(false);
+        monthTitle.setTypeface(Typeface.DEFAULT_BOLD);
         monthTitle.setGravity(Gravity.CENTER);
         head.addView(monthTitle, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
         head.addView(nav("›", Tx.t("CAL_NEXT"), () -> shiftMonth(1)));
@@ -478,7 +485,7 @@ final class CalView extends LinearLayout {
         LocalDate today = Cal.today(data == null ? null : data.tz);
         LocalDate start = Cal.gridStart(month);
         Map<LocalDate, List<int[]>> dots = dots(start);
-        monthTitle.setText(fmt("yMMMM", month));
+        monthTitle.set(fmt("yMMMM", month), fmt("yMMM", month));
         for (int i = 0; i < 42; i++) {
             LocalDate day = start.plusDays(i);
             List<int[]> dl = dots.get(day);
@@ -1468,6 +1475,28 @@ final class CalView extends LinearLayout {
     }
 
     /* a row of choices (as the composer's chips) */
+    /* the month's title: the full month (December 2026) while it fits its slot between the arrows and 오늘, the short one (Dec 2026)
+       when it does not, so it is never cut with an ellipsis */
+    private static final class FitTitle extends TextView {
+        private String full = "", brief = "";
+
+        FitTitle(Context c) { super(c); }
+
+        void set(String full, String brief) {
+            this.full = full;
+            this.brief = brief;
+            setText(full);
+            requestLayout();
+        }
+
+        @Override protected void onMeasure(int ws, int hs) {
+            int w = MeasureSpec.getMode(ws) == MeasureSpec.UNSPECIFIED ? Integer.MAX_VALUE : MeasureSpec.getSize(ws) - getPaddingLeft() - getPaddingRight();
+            CharSequence want = getPaint().measureText(full) <= w ? full : brief;
+            if (!want.toString().contentEquals(getText())) setText(want);
+            super.onMeasure(ws, hs);
+        }
+    }
+
     private final class Chips extends HorizontalScrollView {
         private final LinearLayout box;
 

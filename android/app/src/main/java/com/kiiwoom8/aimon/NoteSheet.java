@@ -136,7 +136,8 @@ final class NoteSheet extends FrameLayout {
     private final Wrap tools, palette;
     private final HorizontalScrollView strip;   // tools + colour dots as one row that scrolls sideways, when the window is too low for the wrapped rows
     private final LinearLayout stripRow;
-    private boolean compact;
+    private boolean compact, tabsGone;   // tabsGone: the tab row is hidden while a note is edited in a window too low for it
+    private View tabsRow;
     private int normalOthers = Integer.MAX_VALUE / 8;   // the sheet's height without the list, the last time the wrapped rows were measured
     private int sheetAvail, sheetFixed;   // the room the sheet had, and the part of it that is not the text field (applyFieldSize)
     private int stagePin, stageC;           // the composer's pin and colour: a new note's, or the edited note's until it is saved
@@ -248,6 +249,7 @@ final class NoteSheet extends FrameLayout {
         LinearLayout.LayoutParams tbl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         tbl.setMargins(px(20), px(4), px(20), px(6));
         head.addView(tabs, tbl);
+        tabsRow = tabs;
         head.setOnTouchListener(this::drag);
         sheet.addView(head, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
@@ -1825,7 +1827,7 @@ final class NoteSheet extends FrameLayout {
             int avail = mode == MeasureSpec.UNSPECIFIED ? Integer.MAX_VALUE / 4 : MeasureSpec.getSize(hs);
             View list = calScroll != null && calScroll.getVisibility() != GONE ? calScroll : scroll;
             int others = 0, tries = 0;
-            for (int pass = 0; pass < 3; pass++) {
+            for (int pass = 0; pass < 5; pass++) {
                 others = getPaddingTop() + getPaddingBottom();
                 for (int i = 0; i < getChildCount(); i++) {
                     View ch = getChildAt(i);
@@ -1834,16 +1836,27 @@ final class NoteSheet extends FrameLayout {
                     MarginLayoutParams lp = (MarginLayoutParams) ch.getLayoutParams();
                     others += ch.getMeasuredHeight() + lp.topMargin + lp.bottomMargin;
                 }
-                if (!(on() && tab < 2 && composer.getVisibility() == VISIBLE)) break;
+                boolean tools = on() && tab < 2 && composer.getVisibility() == VISIBLE, editingNow = editing != null || paletteOn;
+                if (tabsGone && !(tools && editingNow)) { setTabsGone(false); continue; }   // editing ended: the tabs come back
+                if (!tools) break;
                 if (!compact) {
                     normalOthers = others;
                     if (others <= avail) break;
                     compact = true;
                     buildTools();
-                } else if (normalOthers <= avail && tries++ == 0) {
+                    continue;
+                }
+                if (others > avail) {   // the list is nothing and the composer is one row, still too much: the tabs give way
+                    if (editingNow && !tabsGone) { setTabsGone(true); continue; }
+                    break;
+                }
+                if (normalOthers <= avail && tries++ == 0) {   // it may fit as it was
+                    setTabsGone(false);
                     compact = false;
                     buildTools();
-                } else break;
+                    continue;
+                }
+                break;
             }
             int room = Math.max(0, avail - others), listH = 0;
             scroll.max = room;
@@ -1862,6 +1875,11 @@ final class NoteSheet extends FrameLayout {
                 post(NoteSheet.this::applyFieldSize);
             }
         }
+    }
+
+    private void setTabsGone(boolean gone) {
+        tabsGone = gone;
+        tabsRow.setVisibility(gone ? GONE : VISIBLE);
     }
 
     private static final class MaxScroll extends ScrollView {
