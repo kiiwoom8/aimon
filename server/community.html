@@ -11,10 +11,13 @@ function clearCommunity() {
   ['catalog','installed','actionRows'].forEach(function (id) { $(id).replaceChildren(); });
   $('catalogNote').textContent = '';
   selectedView = 'home';
+  modPushed = false; modShow('');
+  alClear();   // server/alarms.html
 }
 function selectView(view, focus) {
   if (VIEWS.indexOf(view) < 0) view = 'home';
   selectedView = view;
+  if (modShown) { modPushed = false; modShow(''); }   // a tab shows its own first page (모듈: the list)
   VIEWS.forEach(function (id) {
     $(id).hidden = id !== view;
     var button = document.querySelector('nav [data-view="' + id + '"]');
@@ -75,7 +78,7 @@ function saveLibrary(method, args, message, success, rejected) {
   });
 }
 function lockLibrary(lock) {
-  ['community','installed'].forEach(function (id) {
+  ['modHome','installed'].forEach(function (id) {   // not the pages of 메모, 바로가기 and 알람 beside it
     $(id).setAttribute('aria-busy', String(lock));
     $(id).querySelectorAll('button,input,textarea,select').forEach(function (el) {
       if (lock && !el.disabled) { el.disabled = true; el.dataset.libraryLocked = 'yes'; }

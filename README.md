@@ -504,12 +504,15 @@ step.
 
 ## Modules
 
-On **아이몬 메뉴 → 모듈**, switch the ten built-in modules on or off (일정 알림, 날씨 기분 and the five PC <-> phone tools are off until you switch them on). Every PC and phone signed in to the account follows within seconds.
+On **아이몬 메뉴 → 모듈**, switch the thirteen built-in modules on or off (일정 알림, 날씨 기분 and the five PC <-> phone tools are off until you switch them on). Every PC and phone signed in to the account follows within seconds. 메모, 바로가기 and 알람 come first in the list; **열기** shows the module's own page there.
 
 The same tab holds the installed community modules and the community directory, which also works in a browser with just a Google account. Create a module from named actions such as a countdown, a counter or an HTTPS link, give it a public creator name and publish a version. Other users can install that version and run it there. A creator can publish another release. Each user chooses when to update.
 
 | Module | What it is | Off means |
 |---|---|---|
+| 메모 (`note`, default on) | The to-dos and the notepad of the bubble's 메모, with due cards; on the web page 모듈 → 메모 → 열기 | No 메모 in the bubble, no due cards, no page. Every note is kept and is back when you switch it on |
+| 바로가기 (`shortcuts`, default on) | The bubble's shortcuts and their number keys; on the web page 모듈 → 바로가기 → 열기 | The bubble has no shortcuts, no 바로가기 편집 and no 이 페이지 추가. Every shortcut is kept |
+| 알람 (`alarm`, default on) | Alarms and timers that ring on the phone and the PC. Write "내일 7시 반 기상" or "20분 뒤 라면" on 모듈 → 알람 → 열기 (or the bubble's 알람), tap a quick timer, or pick a time; repeat on chosen days, skip the next one, leave out Korean public holidays. The page says whether your phone has the alarms. `alarm_wake` (default off, PC only) wakes a sleeping PC for one | Nothing rings and the bubble has no 알람. Every alarm is kept |
 | Vim (`vim`) | The keyboard mouse: everything in [Keys](#keys), [Text shortcuts](#text-shortcuts), the hidden pointer, the touchpad and CapsLock handling, the touchscreen-top block | Every key reaches the apps as if Vim were paused, the pause, quit, touchpad and hint hotkeys do nothing, the pointer shows, the touchpad and CapsLock are left alone. Private device settings hide Vim's items |
 | 키보드 잠금 (`lock`) | The keyboard lock: `Ctrl+Alt+L` (`lock_hotkey`) or the private PC settings' Lock keyboard item ignores every key until it is pressed again; PC only | The hotkey reaches the apps like any key and nothing can lock the keyboard; switching it off while locked unlocks at once. It works whether Vim is on, paused or off |
 | 일정 알림 (`calendar`) | Google Calendar: switching it on asks Google for read-only access to your calendar (`calendar.readonly`, only now). `calendar_lead` (5, 10, 15 or 30 minutes, default 10) before an event a small card beside her says "10분 뒤" and the event's title; a tap dismisses it. Once per event, on the device that shows her; PC and phone. The service reads the next events only and keeps the refresh token on the Aimon server; 연결 해제 deletes it | No calendar is read; no card |
@@ -523,7 +526,7 @@ The same tab holds the installed community modules and the community directory, 
 | 화면 녹화 (`record`) | [Screen recording](#screen-recording) with `Ctrl+Alt+R` or the bubble's 화면 녹화; on the phone the bubble's 화면 녹화 (the whole screen, or only 아이몬 on green; the phone's own sound with `record_audio`; MP4 in Movies/Aimon) | The hotkey reaches the apps; the bubble has no 화면 녹화; nothing records |
 
 Tailmon herself, Shift twice for the shortcuts bubble, and scheduled shutdown are not modules: they always run. The
-switches live in `[modules]` of `Aimon.ini` too (`vim = 1`, `lock = 1`, `record = 1`, `shortcut_tips = 1`, `calendar = 0`, `weather = 0`, `calendar_lead = 10`, `weather_line = 1`, `clip = 0`, `clip_hotkey = none`, `clip_link = 1`, `notif = 0`, `find = 0`, `battery = 0`, `snap = 0`, `snap_hotkey = Alt+Shift+S`; the city is the account's, kept in `weather_city`); a settings file from before 2026-12-02
+switches live in `[modules]` of `Aimon.ini` too (`note = 1`, `shortcuts = 1`, `alarm = 1`, `alarm_wake = 0`, `vim = 1`, `lock = 1`, `record = 1`, `shortcut_tips = 1`, `calendar = 0`, `weather = 0`, `calendar_lead = 10`, `weather_line = 1`, `clip = 0`, `clip_hotkey = none`, `clip_link = 1`, `notif = 0`, `find = 0`, `battery = 0`, `snap = 0`, `snap_hotkey = Alt+Shift+S`; the city is the account's, kept in `weather_city`); a settings file from before 2026-12-02
 gets the section the first time one is switched.
 
 ## Species ideas
@@ -738,7 +741,7 @@ move it to a new place, the quick settings, tones, accent and text size from the
 follow Windows' dark or light mode too (Windows 10 1903 and later). `F11` leaves
 full screen in Claude.
 
-The bubble can add the page you are on as a shortcut, edit the shortcuts (**바로가기 편집** opens 아이몬 메뉴 → 설정 → 바로가기), pause or resume roaming, start or stop a screen recording, open 아이몬 메뉴, or quit (the account window is the tray's 아이몬 계정).
+The bubble can add the page you are on as a shortcut, edit the shortcuts (**바로가기 편집** opens 아이몬 메뉴 → 모듈 → 바로가기), pause or resume roaming, start or stop a screen recording, open 아이몬 메뉴, or quit (the account window is the tray's 아이몬 계정).
 **이 페이지 추가** (add this page) appears when Chrome or
 Edge was in front and a slot is free: the page's address and the start of its
 title go into the first free slot. With more than one monitor, **다음 화면**
@@ -846,7 +849,7 @@ sync_folder =
 2 = Wiki | https://z-app-514306.web.app/
 ```
 
-**Shared shortcuts.** Paired Aimon devices use the same 30 slots (the first nine open with `1`-`9` on the PC); edit them on **아이몬 메뉴 → 설정 → 바로가기** (the bubble's 바로가기 편집 opens it): a list with each site's icon, a handle to drag the order, a dialog for 이름 and 주소, and "n / 30" with the room left (all slots together must fit the server's 8,000-character document; the editor refuses a longer list with a message, and a PC whose merged slots the server refuses keeps its own, logs it once and tries again only after the slots change). A build that still writes only nine slots does not erase 10-30 (documents written by the new builds carry `v: 2`). A PC keeps existing local slots on its first sync and fills empty slots from the account. Later edits, additions and removals sync per slot. An Android phone opens a shortcut in the app that owns its link when one is installed (YouTube, Claude...), bringing it forward, and otherwise in its browser, in the tab that shortcut opened last time instead of a new one.
+**Shared shortcuts.** Paired Aimon devices use the same 30 slots (the first nine open with `1`-`9` on the PC); edit them on **아이몬 메뉴 → 모듈 → 바로가기** (the bubble's 바로가기 편집 opens it): a list with each site's icon, a handle to drag the order, a dialog for 이름 and 주소, and "n / 30" with the room left (all slots together must fit the server's 8,000-character document; the editor refuses a longer list with a message, and a PC whose merged slots the server refuses keeps its own, logs it once and tries again only after the slots change). A build that still writes only nine slots does not erase 10-30 (documents written by the new builds carry `v: 2`). A PC keeps existing local slots on its first sync and fills empty slots from the account. Later edits, additions and removals sync per slot. An Android phone opens a shortcut in the app that owns its link when one is installed (YouTube, Claude...), bringing it forward, and otherwise in its browser, in the tab that shortcut opened last time instead of a new one.
 
 **Shared pet settings.** `roam`, `play`, `smooth`, `react`, `animate` and `shift_tap` are the same on every device of the Aimon account: a change on one PC or phone (the bubble's 이동 멈춤 / 자유 이동, 아이몬 메뉴 → 설정, or `Aimon.ini`) reaches the others within seconds. A device that signs in to an account takes the account's settings.
 
@@ -1188,7 +1191,7 @@ ones:
 
 Right-click Aimon or click the tray icon (or long-press the summon widget) for **아이몬을 이 PC로 소환**, **아이몬 메뉴 열기**, and **종료**. On an unsigned PC, opening the web entry offers device sign-in.
 
-Open **아이몬 메뉴 → 설정 → 내 기기** and open the PC's menu to use its device commands. The Vim controls and the text shortcut editor appear when Vim is enabled. The 바로가기 editor is on **설정 → 바로가기**.
+Open **아이몬 메뉴 → 설정 → 내 기기** and open the PC's menu to use its device commands. The Vim controls and the text shortcut editor appear when Vim is enabled. The 바로가기 editor is on **모듈 → 바로가기**.
 
 - Show click hints (with the configured hotkey)
 - Mouse mode (checked when on)

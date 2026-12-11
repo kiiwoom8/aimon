@@ -326,7 +326,12 @@ own), `aimons` (the account's Aimons), `select` (id),
 `{seq, changed}` (the account's change number; held on the VM, section "The API on the VM"); the species-idea calls `setNick`, `ideaList`, `ideaCreate`, `ideaFinish`, `ideaReport`, `ideaDelete` and, for an admin,
 `ideaAdmin` and `ideaReview` (section "Species ideas"). `status` also gives `slotsSeq`, `modules`, the
 document with the defaults filled in, `petSettings` (`{roam, play, sound, accent, tsize, lang, hidefs, dodge, aware, night, hungry, theme, bubble}` of `pet` with the defaults), `themesOwned` (the theme ids the picker enables) and `aimon`, the active pet (with `hungry: 1` while 배고픔 is on and she has not eaten for 24 hours).
-The page has six tabs: 내 아이몬 (`home`; with `server/notes.html`: 메모; the 플러스 row of 설정 and the shop's odds table are there too), 상점 (`shop`), PvP (`pvp`), 아이디어 (`ideas`; `server/social.html`, section "Species ideas"), 모듈 (`community`), 설정 (`settings`);
+The page has six tabs: 내 아이몬 (`home`), 상점 (`shop`), PvP (`pvp`), 아이디어 (`ideas`; `server/social.html`, section "Species ideas"), 모듈 (`community`), 설정 (`settings`);
+`server/notes.html` holds 메모, the 플러스 row of 설정 and the shop's odds table; `server/alarms.html` the 알람 page. 메모 (`#noteCard`), 바로가기 (`#scCard`) and 알람
+(`#alarmCard`) are modules (since 2026-12-11): their pages are in the 모듈 tab (`#modSub`), opened by 열기 in their row and left with the 모듈 button, Esc,
+Back (`history.pushState`) or the tab; `window.modClose()` leaves one and says whether one was open (for the app's Back). `#s=note`, `#s=shortcuts` (with `&e=<n>`: that
+shortcut's dialog) and `#s=alarm` open one; while its module is off they open the list with its row lit. Test: `tools/modules_web_test.py` (Chromium, offline, after
+`tools/build_web.py`; not in CI). A new icon must be in `icon_names` of the font link in `web.html` (a subset), or it shows as a broken letter.
 `#p=<tab>` opens one, so `#c=<code>&p=shop` opens the shop (the PC's 아이몬 계정 -> 상점). The Android app shows this page as its only screen (docs/ANDROID.md) and adds 설정 -> 이 폰 through its AimonApp bridge.
 The page shows what the device it runs on can use (Kim 2026-12-03: "on mobile, disable pc options on the aimon web and vice
 versa"; `PHONE`: the app, else the browser's client hints, else its user agent): on a phone no PC menus (설정 → 내 기기), no
@@ -791,7 +796,7 @@ ticked. Code: `server/Notes.js`.
   `seen`, shows a card beside her in the 일정 알림 card's place (PC `aimon_notes.c` with `secretary.c`'s card kinds NOTE; phone `TailmonService`
   `notesCards` with `PetBubble.showFile`; to-dos only): the note's text, its time, 완료 (`done`) and 닫기. It tells the server `seen` at once, so the other device and the page
   do not show it again. The bubble's 메모 item opens the notes panel (PC: `aimon_notes.c`'s window; phone: the notes sheet `NoteActivity` / `NoteSheet`); both show the two lists as tabs (할 일 / 메모장), add, tick, edit, delete, move a note to the other list and reorder by drag, through a queue kept on the device (PC `<settings>.notes`, phone `NoteOutbox`): a change made offline shows at once and goes out, in order and with the same request id, when the server can be reached (given up after 30 days, or when the server refuses it: its message is shown).
-- **The web page** (내 아이몬, `server/notes.html`): a 메모 card with the 할 일 / 메모장 tabs to add (a to-do with an optional time), tick, edit, set a time, move a note to the other list or to the top, reorder by its handle (Alt+Up / Alt+Down on it) and delete; an open to-do whose time passed is marked.
+- **The web page** (모듈 → 메모, `server/notes.html`): a 메모 card with the 할 일 / 메모장 tabs to add (a to-do with an optional time), tick, edit, set a time, move a note to the other list or to the top, reorder by its handle (Alt+Up / Alt+Down on it) and delete; an open to-do whose time passed is marked.
   Built for full lists (50 + 50): the tabs count the open to-dos and the 메모장 notes; a search box shows from 8 notes (`NT_FIND`; every word, both lists, the
   tabs then count matches, matches marked, no handles); a list shows 8 open notes (`NT_FOLD`, never folding away only one or two) and `n개 더 보기` /
   `접기` (kept per list in `localStorage.aimonNoteMore`; a hidden late to-do is named on the button; a note just added shows and glows anyway);

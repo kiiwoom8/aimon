@@ -1,0 +1,272 @@
+"""The web page's 모듈 tab (메모, 바로가기, 알람 as modules) and the 알람 page (server/alarms.html) in a real browser: the built page
+served locally, the server's calls faked, so it runs offline.
+
+    python tools/build_web.py && python -X utf8 tools/modules_web_test.py [build/web] [--pics DIR]
+"""
+import functools
+import http.server
+import re
+import sys
+import threading
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ARGS = sys.argv[1:]
+PICS = Path(ARGS.pop(ARGS.index('--pics') + 1)) if '--pics' in ARGS else None
+ARGS = [a for a in ARGS if a != '--pics']
+WEB = Path(ARGS[0] if ARGS else Path(__file__).resolve().parent.parent / 'build' / 'web')
+
+# a signed-in page with no server: the parts of render() this test needs, and a small fake of the alarm calls
+STUB = """
+window.__calls = []; window.__hold = false;
+window.__alarms = [
+  {id: 'a00000001', kind: 'alarm', label: '기상', on: 1, t: '07:30', days: 31, at: 0, dev: 'auto', rise: 1, hol: 1, skip: 0, snz: 5, rev: 3, in: 8 * 3600000 + 12 * 60000},
+  {id: 'a00000002', kind: 'timer', label: '', on: 1, t: '', days: 0, dev: 'auto', rise: 1, hol: 0, skip: 0, snz: 5, rev: 4, mins: 10, in: 9 * 60000},
+  {id: 'a00000003', kind: 'alarm', label: '<b>약</b> 먹기', on: 0, t: '21:00', days: 0, at: 0, dev: 'phone', rise: 1, hol: 0, skip: 0, snz: 10, rev: 2}];
+window.__armed = 4;
+var base = Date.now();
+window.__view = function () { return {now: Date.now(), seq: 5, tz: 'Asia/Seoul', phone: 1, armed: __armed,
+  items: __alarms.map(function (i) { var o = Object.assign({}, i); o.fires = i.on && i.in !== undefined ? [base + i.in] : []; return o; })}; };
+window.call = function (fn, args, done, refused, lost) {
+  __calls.push({fn: fn, args: JSON.parse(JSON.stringify(args))});
+  var o = args[0];
+  if (window.__lose) { if (lost) lost(); return; }
+  if (fn === 'alarmSet') { __alarms.forEach(function (i) { if (i.id === o.id) Object.assign(i, o.patch); }); }
+  if (fn === 'alarmDel') __alarms = __alarms.filter(function (i) { return i.id !== o.id; });
+  if (fn === 'alarmAdd') __alarms.push(Object.assign({id: 'a' + __calls.length, kind: 'alarm', label: '', on: 1, t: '', days: 0, dev: 'auto', rise: 1, hol: 0, skip: 0, snz: 5, rev: 4, in: 60000}, o.alarm || {t: '07:30', label: o.text}));
+  if (/^alarm/.test(fn)) done(__view());
+  if (fn === 'setModules') { Object.assign(last.modules, o); modBusy = false; busy = false; renderModules(last.modules); }
+};
+window.rpc = function (t, fn, args, ok) { __calls.push({fn: fn, args: args});
+  ok(/7/.test(args[0].text) ? {ok: true, v: {kind: 'alarm', t: '07:30', days: 0, at: Date.now() + 10 * 3600000, label: '기상'}} : {ok: false, error: 'invalid_argument: x'}); };
+token = 'x';
+last = {modules: {note: 1, shortcuts: 1, alarm: 1, alarm_wake: 0, vim: 1, lock: 1, record: 0}};
+ag.ready = true;
+['login', 'boot'].forEach(function (id) { document.getElementById(id).hidden = true; });
+['app', 'tabs'].forEach(function (id) { document.getElementById(id).hidden = false; });
+selectView('community', false);
+renderModules(last.modules);
+"""
+
+fails, passed = [], [0]
+
+
+def check(ok, what):
+    if ok:
+        passed[0] += 1
+    else:
+        print('FAIL ' + what)
+        fails.append(what)
+
+
+def open_page(browser, width=900, query='', dark=False, lang='ko-KR'):
+    ctx = browser.new_context(viewport={'width': width, 'height': 900}, color_scheme='dark' if dark else 'light', locale=lang)
+    pg = ctx.new_page()
+    pg.on('pageerror', lambda e: check(False, 'page error: %s' % e))
+    pg.goto(URL + query)
+    pg.wait_for_function("typeof alShow === 'function' && typeof start === 'function'")
+    pg.evaluate(STUB)
+    return ctx, pg
+
+
+def shot(pg, name):
+    if PICS:
+        PICS.mkdir(parents=True, exist_ok=True)
+        pg.wait_for_timeout(400)
+        pg.screenshot(path=str(PICS / (name + '.png')), full_page=True)
+
+
+def vis(pg, sel):
+    return pg.evaluate("(function (e) { return !!e && e.getClientRects().length > 0; })(document.querySelector(%r))" % sel)
+
+
+def calls(pg, fn):
+    return pg.evaluate("__calls.filter(function (c) { return c.fn === '%s'; })" % fn)
+
+
+def modules(browser):
+    ctx, pg = open_page(browser)
+    check(pg.evaluate("!document.querySelector('#home #noteCard') && !document.querySelector('#settings #scCard')"), '내 아이몬 has no 메모, 설정 no 바로가기')
+    rows = pg.evaluate("Array.from(document.querySelectorAll('#mods [data-mod-row]')).map(function (r) { return r.dataset.modRow; })")
+    check(rows[:3] == ['note', 'shortcuts', 'alarm'], 'the list starts with the three: %s' % rows)
+    for k, card in (('note', 'noteCard'), ('shortcuts', 'scCard'), ('alarm', 'alarmCard')):
+        pg.click('[data-mod-open=%s]' % k)
+        check(vis(pg, '#' + card) and not vis(pg, '#modHome'), k + ': 열기 shows its page alone')
+        check(sum(vis(pg, '#' + c) for c in ('noteCard', 'scCard', 'alarmCard')) == 1, k + ': one page at a time')
+        check(pg.get_attribute('nav [data-view=community]', 'aria-current') == 'page', k + ': the tab stays 모듈')
+        pg.evaluate("document.activeElement.blur()")
+        {'note': lambda: pg.go_back(), 'shortcuts': lambda: pg.keyboard.press('Escape'), 'alarm': lambda: pg.click('#modBack')}[k]()
+        pg.wait_for_timeout(150)
+        check(vis(pg, '#modHome') and not vis(pg, '#modSub'), k + ': Back / Esc / 모듈 returns')
+    pg.go_forward()
+    pg.wait_for_timeout(150)
+    check(vis(pg, '#modSub'), 'Forward opens it again')
+    pg.click('nav [data-view=home]')
+    pg.click('nav [data-view=community]')
+    check(vis(pg, '#modHome'), 'the tab shows the list')
+    # a module switched off elsewhere while its page is open
+    pg.evaluate("showSection('note')")
+    check(vis(pg, '#noteCard'), 'deep link: 메모')
+    pg.evaluate("last.modules.note = 0; renderModules(last.modules)")
+    check(vis(pg, '#modHome') and not vis(pg, '[data-mod-open=note]'), 'off: the page and 열기 are gone')
+    pg.evaluate("showSection('note')")
+    pg.wait_for_timeout(200)
+    check(vis(pg, '#modHome') and pg.evaluate("document.querySelector('[data-mod-row=note]').classList.contains('hl')"), 'deep link of a module that is off: its row is lit')
+    pg.evaluate("showSection('bubble')")
+    check(vis(pg, '#settings'), 'deep link bubble: 설정')
+    check(not calls(pg, 'noteDel') and not calls(pg, 'setSlots'), 'off writes no document')
+    # the same page switched off after 열기 (a step in the history)
+    pg.evaluate("selectView('community', false); last.modules.alarm = 1; renderModules(last.modules)")
+    pg.click('[data-mod-open=alarm]')
+    pg.evaluate("last.modules.alarm = 0; renderModules(last.modules); renderModules(last.modules)")
+    pg.wait_for_timeout(200)
+    check(vis(pg, '#modHome'), 'off after 열기: the list, still on this page')
+    # the library's lock leaves the pages alone
+    pg.evaluate("last.modules.note = 1; showSection('note'); lockLibrary(true)")
+    check(pg.evaluate("!document.getElementById('noteText').disabled"), 'a library change does not lock the notes')
+    pg.evaluate("lockLibrary(false)")
+    ctx.close()
+
+
+def links(browser):
+    for q, want, edit in (('&s=shortcuts&e=3', 'shortcuts', 3), ('&p=settings&s=shortcuts', 'shortcuts', 0), ('&s=alarm', 'alarm', 0), ('&s=note', 'note', 0)):
+        ctx, pg = open_page(browser)
+        pg.evaluate("last = null; wantSection = ''; start('#c=1%s', function () {})" % q)
+        got = pg.evaluate("[selectedView, wantSection, wantEdit]")
+        check(got == ['community', want, edit], 'link %s: %s' % (q, got))
+        ctx.close()
+
+
+def alarms(browser):
+    ctx, pg = open_page(browser)
+    pg.evaluate("showSection('alarm')")
+    check(pg.inner_text('[data-al=a00000001] .al-time') == '07:30', 'the time')
+    check('평일' in pg.inner_text('[data-al=a00000001] .al-sub') and '8시간 12분 뒤' in pg.inner_text('[data-al=a00000001] .al-sub'), 'days and how long: ' + pg.inner_text('[data-al=a00000001] .al-sub'))
+    check(pg.inner_text('[data-al=a00000002] .al-time') in ('9:00', '8:59'), 'a timer counts down')
+    check(pg.inner_text('[data-al=a00000003] .al-label') == '<b>약</b> 먹기', 'a label is text')
+    check(pg.inner_text('#alarmPhone').endswith('폰에 예약됨'), 'the phone has it')
+    pg.evaluate("__armed = 3; alLoad()")
+    check(pg.inner_text('#alarmPhone').endswith('받지 못했어요'), 'the phone has not')
+    pg.fill('#alarmText', '내일 7시 반 기상')
+    pg.wait_for_timeout(500)
+    check('07:30' in pg.inner_text('#alarmHint') and '기상' in pg.inner_text('#alarmHint'), 'the live line: ' + pg.inner_text('#alarmHint'))
+    # a lost answer keeps the request id
+    pg.evaluate("__lose = true")
+    pg.click('#alarmAddBtn')
+    check(pg.input_value('#alarmText') != '', 'a lost add keeps the text')
+    pg.evaluate("__lose = false")
+    pg.click('#alarmAddBtn')
+    adds = calls(pg, 'alarmAdd')
+    check(len(adds) == 2 and adds[0]['args'][0]['req'] == adds[1]['args'][0]['req'] and adds[0]['args'][0]['tz'], 'the retry is the same request')
+    check(pg.input_value('#alarmText') == '', 'added: the box is empty')
+    pg.click('[data-al-quick="25"]')
+    check(calls(pg, 'alarmAdd')[-1]['args'][0]['alarm'] == {'kind': 'timer', 'mins': 25}, 'a quick timer')
+    check(calls(pg, 'alarmAdd')[-1]['args'][0]['req'] != adds[0]['args'][0]['req'], 'a new request')
+    pg.click('[data-al-id=a00000001][data-al-skip="1"]')
+    check(calls(pg, 'alarmSet')[-1]['args'][0]['patch'] == {'skipNext': 1}, 'skip the next')
+    pg.click('[data-al=a00000003] .sw')
+    check(calls(pg, 'alarmSet')[-1]['args'][0]['patch'] == {'on': 1}, 'the switch')
+    # the editor sends only what changed, keeps what is typed, Esc closes it and not the page
+    pg.click('[data-al-edit=a00000001]')
+    pg.fill('#alLabel', '출근')
+    pg.evaluate("alLoad()")
+    check(pg.input_value('#alLabel') == '출근', 'a poll keeps what is typed')
+    pg.click('[data-al-day="5"]')
+    pg.click('#alEdit button[type=submit]')
+    check(calls(pg, 'alarmSet')[-1]['args'][0]['patch'] == {'label': '출근', 'days': 63}, 'only the changes: %s' % calls(pg, 'alarmSet')[-1])
+    pg.click('[data-al-edit=a00000001]')
+    pg.keyboard.press('Escape')
+    check(not vis(pg, '#alEdit') and vis(pg, '#alarmCard'), 'Esc closes the editor only')
+    n = len(calls(pg, 'alarmSet'))
+    pg.click('[data-al-edit=a00000001]')
+    pg.click('#alEdit button[type=submit]')
+    check(len(calls(pg, 'alarmSet')) == n, 'nothing changed: nothing sent')
+    # a new one; a past date is refused
+    pg.click('#alarmNew')
+    pg.fill('#alTime', '00:00')
+    pg.evaluate("document.getElementById('alDate').value = alDate(Date.now())")
+    pg.click('#alEdit button[type=submit]')
+    check(vis(pg, '#alEdit'), 'a past time is refused')
+    pg.evaluate("document.getElementById('alDate').value = ''")
+    pg.click('#alEdit button[type=submit]')
+    a = calls(pg, 'alarmAdd')[-1]['args'][0]
+    check(a['alarm']['t'] == '00:00' and a['alarm']['days'] == 0 and 'at' not in a['alarm'], 'a new alarm: %s' % a)
+    # delete with 되돌리기
+    pg.click('[data-al=a00000001] .al-row [data-al-del]')
+    check(not vis(pg, '[data-al=a00000001]') and not calls(pg, 'alarmDel'), 'deleted from the list, not yet on the server')
+    pg.click('#undoBtn')
+    check(vis(pg, '[data-al=a00000001]'), '되돌리기')
+    pg.click('[data-al=a00000001] .al-row [data-al-del]')
+    pg.evaluate("alDelNow()")
+    check([c['args'][0]['id'] for c in calls(pg, 'alarmDel')] == ['a00000001'], 'then on the server')
+    # ringing
+    pg.evaluate("__alarms[0].in = -2000; base = Date.now(); alLoad()")
+    pg.wait_for_timeout(1300)
+    pg.click('[data-al-done=stop]')
+    d = calls(pg, 'alarmDone')[-1]['args'][0]
+    check(d['act'] == 'stop' and d['at'] > 0 and d['id'] == 'a00000002', 'a ringing timer is stopped from the page')
+    # signed out: nothing of it stays
+    pg.evaluate("clearCommunity()")
+    check(pg.evaluate("al.v === null && document.getElementById('alarmList').children.length === 0"), 'signed out: cleared')
+    ctx.close()
+
+
+def icons(browser):
+    """every icon the 모듈 tab shows is in the icon font's subset (icon_names in web.html), or it shows as a broken letter"""
+    page = (Path(__file__).resolve().parent.parent / 'server' / 'web.html').read_text(encoding='utf-8')
+    have = set(re.search(r'icon_names=([a-z0-9_,]+)', page).group(1).split(','))
+    ctx, pg = open_page(browser)
+    used = set()
+    for step in ("", "showSection('note')", "showSection('shortcuts')", "showSection('alarm')", "alEdit('new')", "__armed = 0; alLoad()",
+                 "alEndEdit(); __alarms[0].skip = Date.now() + 9e7; alLoad()"):
+        pg.evaluate(step or "0")
+        used |= set(pg.evaluate("Array.from(document.querySelectorAll('#community .ms')).map(function (e) { return e.textContent; })"))
+    check(not used - have, 'icons outside the font: %s' % sorted(used - have))
+    ctx.close()
+
+
+def looks(browser):
+    for width, dark, lang in ((360, False, 'ko-KR'), (360, True, 'en-US'), (360, False, 'ja-JP'), (1000, False, 'ko-KR'), (1000, True, 'en-US')):
+        name = '%d-%s-%s' % (width, lang[:2], 'dark' if dark else 'light')
+        ctx, pg = open_page(browser, width, dark=dark, lang=lang)
+        wide = "document.documentElement.scrollWidth <= %d" % width
+        shot(pg, 'list-' + name)
+        check(pg.evaluate(wide), name + ': the list fits')
+        pg.evaluate("showSection('alarm')")
+        check(pg.evaluate(wide), name + ': the alarms fit')
+        shot(pg, 'alarm-' + name)
+        pg.click('[data-al-edit=a00000001]')
+        check(pg.evaluate(wide), name + ': the editor fits')
+        shot(pg, 'edit-' + name)
+        gaps = pg.evaluate("(function (c, r) { return [r.left, document.documentElement.clientWidth - r.right]; })(0, document.getElementById('alarmCard').getBoundingClientRect())")
+        check(abs(gaps[0] - gaps[1]) <= 1, name + ': the gaps are even %s' % gaps)
+        if lang != 'ko-KR':
+            text = pg.evaluate("document.getElementById('community').innerText.replace(/기상|약|먹기/g, '')")
+            check(not any('가' <= ch <= '힣' for ch in text), name + ': no Korean left: ' + ''.join(ch for ch in text if '가' <= ch <= '힣'))
+        ctx.close()
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+
+def main():
+    global URL
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(WEB)))
+    srv.handle_error = lambda *a: None   # a page closed while its fonts load
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    URL = 'http://127.0.0.1:%d/index.html' % srv.server_address[1]
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        for f in (modules, links, alarms, icons, looks):
+            f(browser)
+        browser.close()
+    srv.shutdown()
+    print('modules web test: %d passed, %d failed' % (passed[0], len(fails)))
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == '__main__':
+    main()

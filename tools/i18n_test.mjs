@@ -1,6 +1,6 @@
 // Offline check of the three languages (docs/I18N.md) and that every web page script parses: every table has the same keys in ko, en and ja, the placeholders match,
 // nothing is empty, and every Korean text a source file shows has a row. Covers the server (server/I18n.js: its rows, and the
-// Korean text of every throw site), the web page (server/i18n.html against web.html, social.html, community.html, notes.html), the
+// Korean text of every throw site), the web page (server/i18n.html against web.html, social.html, community.html, notes.html, alarms.html), the
 // Windows app (aimon_text.c against the C sources) and the phone (res/values*/strings.xml and the table in code).
 //
 //     node tools/i18n_test.mjs
@@ -132,7 +132,7 @@ const note = m => problems.push(m);
     }
     return out;
   }
-  for (const f of ['web.html', 'social.html', 'community.html', 'notes.html']) {
+  for (const f of ['web.html', 'social.html', 'community.html', 'notes.html', 'alarms.html']) {
     const src = read('server/' + f);
     // HTML: the markup outside script and style
     const scripts = [...src.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)];

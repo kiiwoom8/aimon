@@ -75,7 +75,7 @@ def open_page(browser, init, width=900, stub=None):
 def grow(pg):
     """the composers start as one line and grow with the text (typed or set), up to a cap, and a keyboard's Enter sends 할 일"""
     h = lambda f: pg.evaluate("document.getElementById('%s').offsetHeight" % f)
-    pg.evaluate("document.getElementById('noteCard').style.cssText = 'display:block'; var e = document.getElementById('noteCard'); "
+    pg.evaluate("document.getElementById('noteCard').style.cssText = 'display:block'; var e = document.getElementById('noteCard'); e.hidden = false; "
                 "while ((e = e.parentElement)) { e.hidden = false; e.style.display = 'block'; }")
     one = h('noteText')
     check(one < 60 and h('memoText') < 60 or not pg.evaluate("document.getElementById('memoForm').hidden === false"), 'grow: one line to start')
@@ -100,7 +100,7 @@ def phone(browser):
     """at 360 px an idle composer is one row (the field and one button), the time is a second row only with the focus, text or a
     time; the mic takes the slot while the field is empty, 추가 once there is text, the mic back only while dictating"""
     ctx, pg = open_page(browser, FAKE_SR, 360)
-    pg.evaluate("document.getElementById('noteCard').style.cssText = 'display:block'; var e = document.getElementById('noteCard'); "
+    pg.evaluate("document.getElementById('noteCard').style.cssText = 'display:block'; var e = document.getElementById('noteCard'); e.hidden = false; "
                 "while ((e = e.parentElement)) { e.hidden = false; e.style.display = 'block'; }")
     vis = lambda sel: pg.evaluate("(function (e) { return !!e && e.offsetWidth > 0 && getComputedStyle(e).display !== 'none'; })(document.querySelector('%s'))" % sel)
     form = lambda: pg.evaluate("document.getElementById('noteForm').offsetHeight")
@@ -241,7 +241,7 @@ def tabs(pg):
     })()""")
     # the signed-in page is shown, so the controls can take the focus
     pg.evaluate("""(() => { ['gate', 'boot'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = true; });
-      ['app', 'home'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = false; }); })()""")
+      ['app', 'community', 'modSub', 'noteCard'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = false; }); })()""")
     owner = "(document.activeElement.closest('.nt-row') || {dataset: {}}).dataset.id"
     pg.focus('#noteText')
     pg.keyboard.press('Tab')

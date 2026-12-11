@@ -5599,6 +5599,20 @@ was wrong is what no gate failed on:
   (`tools/aimon_despeck.py` lists specks; look before removing).
 - **Left, needs new drawings:** see HANDOFF.md.
 
+### 2026-12-11: 메모, 바로가기 and 알람 are modules (plumbing, PC switches, web pages)
+
+Kim: "set note and shortcuts of aimon into module, which removes note from my aimon menu. also, add alarm module which has useful features."
+
+- 메모 left 내 아이몬 and 바로가기 left 설정: both cards moved, ids unchanged, into the 모듈 tab as pages of their modules (`modOpen` in `web.html`).
+- **A switch hides, it never writes.** `notes` and `slots` are untouched by a module going off, on the PC, the phone and the page. With 바로가기 off the PC
+  keeps the slots in memory and only shows no rows (`list_shown` in `secretary.c`), so nothing empty is ever synced.
+- `zsync.c` reads an older 21-number `modules` record with the four new keys unset, so the account's value wins.
+- The alarm page (`server/alarms.html`) asks `alarmParse` through `rpc`, not `call`: a half-typed text is no error to show. A delete reaches the server after
+  its undo time, as a note's. An editor sends only what changed.
+- **Mistake caught by the picture:** new icons (`alarm`, `link`, `arrow_back`) showed as a stray letter, because the icon font is a subset named in the
+  font link. Rule: a new icon goes into `icon_names`; `tools/modules_web_test.py` checks the 모듈 tab's.
+- `lockLibrary` (a community change on its way) locked every control of the 모듈 tab; it now locks `#modHome` only, so a note being written is left alone.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)

@@ -21,7 +21,7 @@ window.AIMON_FIRST = (function () {
 <meta name="color-scheme" content="light dark">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0&icon_names=account_circle,add,add_link,aspect_ratio,battery_charging_full,battery_saver,bedtime,block,bolt,bookmark_add,calendar_month,card_giftcard,check,check_circle,chevron_left,chevron_right,close,computer,content_copy,delete,desktop_windows,devices,directions_walk,download,drag_indicator,edit,egg,emoji_events,event,expand_more,extension,flag,format_size,fullscreen,graphic_eq,group,healing,history,image,keyboard,language,lightbulb,local_fire_department,lock,logout,lunch_dining,mic,military_tech,near_me,notifications,open_in_new,palette,partly_cloudy_day,person_add,pets,phonelink_ring,policy,power_settings_new,push_pin,refresh,restart_alt,restaurant,screenshot_monitor,search,self_improvement,send,settings,shield,smartphone,sports_esports,sticky_note_2,storefront,style,swords,text_cursor,timer,toll,tour,trending_up,tune,undo,upgrade,upload_file,videocam,volume_up,waving_hand,whatshot&display=block">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0&icon_names=account_circle,add,add_alarm,add_link,alarm,arrow_back,aspect_ratio,battery_charging_full,battery_saver,bedtime,block,bolt,bookmark_add,calendar_month,card_giftcard,check,check_circle,chevron_left,chevron_right,close,computer,content_copy,delete,desktop_windows,devices,directions_walk,download,drag_indicator,edit,egg,emoji_events,event,event_busy,expand_more,extension,flag,format_size,fullscreen,graphic_eq,group,healing,history,image,keyboard,language,lightbulb,link,local_fire_department,lock,logout,lunch_dining,mic,military_tech,mobile_friendly,near_me,notifications,open_in_new,palette,partly_cloudy_day,person_add,pets,phonelink_erase,phonelink_ring,policy,power_settings_new,push_pin,refresh,restart_alt,restaurant,screenshot_monitor,search,self_improvement,send,settings,shield,skip_next,smartphone,sports_esports,sticky_note_2,storefront,style,swords,text_cursor,timer,toll,tour,trending_up,tune,undo,upgrade,upload_file,videocam,volume_up,waving_hand,whatshot&display=block">
 <style>
   /* 아이몬 메뉴 (2026-12-03 redesign, Kim: "modernize aimon web ui. it's too ai slop"): neutral surfaces, one teal
      accent, no gradients or glow, compact type (Pretendard), icons from Material Symbols, bottom tab bar on phones. */
@@ -289,9 +289,12 @@ window.AIMON_FIRST = (function () {
   details.devmenu > summary::-webkit-details-marker { display:none; }
   details.devmenu .menu { margin-left:40px; }
 
-  /* ---------- 설정 → 바로가기: one editor for the PC bubble's and the phone bubble's shortcuts ---------- */
-  #scCard { scroll-margin-top:72px; transition:box-shadow .3s; }
-  #scCard.hl { box-shadow:0 0 0 2px var(--acc), var(--shadow); }
+  /* ---------- 모듈 → 바로가기: one editor for the PC bubble's and the phone bubble's shortcuts ---------- */
+  #bbCard, #mods [data-mod-row] { scroll-margin-top:72px; transition:box-shadow .3s; }
+  #bbCard.hl { box-shadow:0 0 0 2px var(--acc), var(--shadow); }
+  #mods [data-mod-row].hl { box-shadow:0 0 0 2px var(--acc); border-radius:var(--r-md); }
+  .mod-open .ms { margin-right:-4px; }
+  @media (max-width:520px) { .mod-open { width:30px; padding:0; } .mod-open span:not(.ms) { display:none; } .mod-open .ms { margin:0; } }
   .sc-list { list-style:none; margin:0; padding:0; position:relative; }
   .sc-row { display:flex; align-items:center; gap:2px; min-height:58px; position:relative; background:var(--surface); touch-action:pan-y; }
   .sc-row + .sc-row { border-top:1px solid var(--line); }
@@ -502,28 +505,6 @@ window.AIMON_FIRST = (function () {
             </div>
           </div>
         </div>
-        <section class="card" id="noteCard">
-          <div class="card-head"><h2>메모</h2><span class="grow"></span><button type="button" class="btn ghost sm nt-calbtn" id="noteCalBtn" aria-pressed="false" aria-controls="noteCal" title="달력 보기" aria-label="달력 보기"><span class="ms" aria-hidden="true">calendar_month</span></button><button type="button" class="chip late nt-late" id="noteLate" title="지난 일 보기" hidden></button></div>
-          <div class="mute" style="margin:-6px 2px 8px">PC와 폰, 이 페이지에 같이 보여요. 시간을 정하면 아이몬이 있는 기기에서 카드로 알려줘요.</div>
-          <div class="nt-tools">
-            <span class="segc" id="noteTabs" role="group" aria-label="메모 종류"><button type="button" data-nt-tab="todo" aria-pressed="true">할 일<span class="nt-n"></span></button><button type="button" data-nt-tab="memo" aria-pressed="false">메모장<span class="nt-n"></span></button></span>
-            <label class="search nt-find" id="noteFind" hidden><span class="ms" aria-hidden="true">search</span><input type="search" id="noteQ" placeholder="메모 찾기" aria-label="메모 찾기" autocomplete="off" enterkeyhint="search"></label>
-          </div>
-          <div class="nt-cal" id="noteCal" hidden></div>
-          <form class="row nt-add" id="noteForm" autocomplete="off">
-            <textarea id="noteText" class="nt-field" rows="1" maxlength="10000" placeholder="할 일이나 메모를 적어요" aria-label="메모" enterkeyhint="send"></textarea>
-            <input id="noteDue" type="datetime-local" aria-label="알림 시간 (선택)">
-            <button class="btn ghost nt-mic" type="button" data-mic="noteText" hidden aria-label="음성으로 적기" title="음성으로 적기" aria-pressed="false"><span class="ms">mic</span></button>
-            <button class="btn p" type="submit">추가</button>
-          </form>
-          <form class="row nt-add" id="memoForm" autocomplete="off" hidden>
-            <textarea id="memoText" class="nt-field" rows="1" maxlength="10000" placeholder="오래 두고 볼 메모를 적어요" aria-label="메모장 메모" aria-keyshortcuts="Control+Enter"></textarea>
-            <button class="btn ghost nt-mic" type="button" data-mic="memoText" hidden aria-label="음성으로 적기" title="음성으로 적기" aria-pressed="false"><span class="ms">mic</span></button>
-            <button class="btn p" type="submit" title="추가 (Ctrl+Enter)">추가</button>
-          </form>
-          <div class="faint nt-cap" id="noteCap" role="status" hidden></div>
-          <ul class="nt-list" id="noteList" aria-label="메모 목록"></ul>
-        </section>
         <section class="card">
           <div class="card-head"><h2>능력치</h2><span class="grow"></span><span class="chip" id="points"></span></div>
           <div class="stats" id="stats"></div>
@@ -571,7 +552,52 @@ window.AIMON_FIRST = (function () {
     <!-- 모듈 -->
     <section id="community" class="view" hidden aria-labelledby="communityTitle">
       <h1 class="page-title" tabindex="-1" id="communityTitle">모듈</h1>
-      <div class="stack">
+      <div id="modSub" hidden>
+        <button class="btn ghost sm" type="button" id="modBack" aria-label="모듈 목록으로" style="margin:-4px 0 8px -8px"><span class="ms">arrow_back</span>모듈</button>
+        <section class="card" id="noteCard" data-mod-page="note" hidden>
+          <div class="card-head"><h2>메모</h2><span class="grow"></span><button type="button" class="btn ghost sm nt-calbtn" id="noteCalBtn" aria-pressed="false" aria-controls="noteCal" title="달력 보기" aria-label="달력 보기"><span class="ms" aria-hidden="true">calendar_month</span></button><button type="button" class="chip late nt-late" id="noteLate" title="지난 일 보기" hidden></button></div>
+          <div class="mute" style="margin:-6px 2px 8px">PC와 폰, 이 페이지에 같이 보여요. 시간을 정하면 아이몬이 있는 기기에서 카드로 알려줘요.</div>
+          <div class="nt-tools">
+            <span class="segc" id="noteTabs" role="group" aria-label="메모 종류"><button type="button" data-nt-tab="todo" aria-pressed="true">할 일<span class="nt-n"></span></button><button type="button" data-nt-tab="memo" aria-pressed="false">메모장<span class="nt-n"></span></button></span>
+            <label class="search nt-find" id="noteFind" hidden><span class="ms" aria-hidden="true">search</span><input type="search" id="noteQ" placeholder="메모 찾기" aria-label="메모 찾기" autocomplete="off" enterkeyhint="search"></label>
+          </div>
+          <div class="nt-cal" id="noteCal" hidden></div>
+          <form class="row nt-add" id="noteForm" autocomplete="off">
+            <textarea id="noteText" class="nt-field" rows="1" maxlength="10000" placeholder="할 일이나 메모를 적어요" aria-label="메모" enterkeyhint="send"></textarea>
+            <input id="noteDue" type="datetime-local" aria-label="알림 시간 (선택)">
+            <button class="btn ghost nt-mic" type="button" data-mic="noteText" hidden aria-label="음성으로 적기" title="음성으로 적기" aria-pressed="false"><span class="ms">mic</span></button>
+            <button class="btn p" type="submit">추가</button>
+          </form>
+          <form class="row nt-add" id="memoForm" autocomplete="off" hidden>
+            <textarea id="memoText" class="nt-field" rows="1" maxlength="10000" placeholder="오래 두고 볼 메모를 적어요" aria-label="메모장 메모" aria-keyshortcuts="Control+Enter"></textarea>
+            <button class="btn ghost nt-mic" type="button" data-mic="memoText" hidden aria-label="음성으로 적기" title="음성으로 적기" aria-pressed="false"><span class="ms">mic</span></button>
+            <button class="btn p" type="submit" title="추가 (Ctrl+Enter)">추가</button>
+          </form>
+          <div class="faint nt-cap" id="noteCap" role="status" hidden></div>
+          <ul class="nt-list" id="noteList" aria-label="메모 목록"></ul>
+        </section>
+        <section class="card" id="scCard" data-mod-page="shortcuts" hidden aria-labelledby="scTitle">
+          <div class="card-head"><h2 id="scTitle">바로가기</h2><span class="chip" id="scCount">0 / 30</span><span class="grow"></span>
+            <button class="btn sm p" id="scAdd" disabled><span class="ms">add_link</span>추가</button></div>
+          <div class="mute" style="margin:-6px 2px 8px">펫 말풍선에 나오는 바로가기예요. 모든 PC와 폰에 같이 적용돼요. 이름이나 주소를 눌러 고치고, 손잡이를 끌어 순서를 바꿔요.
+            PC에서는 1~9번을 숫자 키로 바로 열어요.</div>
+          <ul class="sc-list" id="scList" aria-label="바로가기 목록"></ul>
+          <div class="sc-foot"><div class="sc-room" id="scRoom"><span class="faint" id="scRoomText"></span><div class="bar"><i id="scRoomBar" style="width:0"></i></div></div>
+            <span class="sc-state" id="scState" role="status" aria-live="polite"></span></div>
+        </section>
+        <section class="card" id="alarmCard" data-mod-page="alarm" hidden>
+          <div class="card-head"><h2>알람</h2><span class="grow"></span><span class="chip" id="alarmPhone" hidden></span></div>
+          <div class="mute" style="margin:-6px 2px 10px">정한 시각에 아이몬이 폰과 PC에서 깨워 줘요. 폰에서는 앱을 닫아도 울려요.</div>
+          <form class="row al-add" id="alarmForm" autocomplete="off">
+            <input id="alarmText" type="text" maxlength="120" placeholder="예: 내일 7시 반 기상, 20분 뒤 라면" aria-label="새 알람" aria-describedby="alarmHint" enterkeyhint="done">
+            <button class="btn p" type="submit" id="alarmAddBtn" disabled>추가</button>
+          </form>
+          <div class="al-hint faint" id="alarmHint" role="status"></div>
+          <div class="al-quick" id="alarmQuick" role="group" aria-label="빠른 타이머"></div>
+          <ul class="al-list" id="alarmList" aria-label="알람 목록"></ul>
+        </section>
+      </div>
+      <div class="stack" id="modHome">
         <section class="card" id="modCard">
           <div class="card-head"><h2>기본 모듈</h2><span class="grow"></span><span class="chip" id="modKind"></span></div>
           <div class="list" id="mods"></div>
@@ -685,15 +711,6 @@ window.AIMON_FIRST = (function () {
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">bedtime</span><div class="grow"><b>밤에는 졸려요</b><div class="mute">자정부터 새벽 5시까지 하품하고 더 자주 졸아요</div></div><span id="swNight"></span></div>
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">restaurant</span><div class="grow"><b>배고픔</b><div class="mute">하루 동안 밥을 못 먹으면 배고파 보여요. 기분만 바뀌고 경험치와 능력치, 배틀에는 영향이 없어요</div></div><span id="swHungry"></span></div>
           </div>
-        </section>
-        <section class="card" id="scCard" aria-labelledby="scTitle">
-          <div class="card-head"><h2 id="scTitle">바로가기</h2><span class="chip" id="scCount">0 / 30</span><span class="grow"></span>
-            <button class="btn sm p" id="scAdd" disabled><span class="ms">add_link</span>추가</button></div>
-          <div class="mute" style="margin:-6px 2px 8px">펫 말풍선에 나오는 바로가기예요. 모든 PC와 폰에 같이 적용돼요. 이름이나 주소를 눌러 고치고, 손잡이를 끌어 순서를 바꿔요.
-            PC에서는 1~9번을 숫자 키로 바로 열어요.</div>
-          <ul class="sc-list" id="scList" aria-label="바로가기 목록"></ul>
-          <div class="sc-foot"><div class="sc-room" id="scRoom"><span class="faint" id="scRoomText"></span><div class="bar"><i id="scRoomBar" style="width:0"></i></div></div>
-            <span class="sc-state" id="scState" role="status" aria-live="polite"></span></div>
         </section>
         <section class="card" id="bbCard" aria-labelledby="bbTitle" hidden>
           <div class="card-head"><h2 id="bbTitle">말풍선 구성</h2><span class="grow"></span>
@@ -964,9 +981,9 @@ function appTick() {
   if (!st) return;
   if (st.message) say(st.message);
   if (st.view) { if (last) selectView(st.view, true); else selectedView = st.view; }
-  if (st.section) {   // the phone bubble's 바로가기 편집: 설정 → 바로가기 (and a row's 편집: that shortcut's dialog)
+  if (st.section) {   // the phone bubble's 바로가기 편집: 모듈 → 바로가기 (and a row's 편집: that shortcut's dialog)
     showSection(st.section);
-    if (st.edit) {
+    if (st.edit && (!last || modOn('shortcuts'))) {
       if (sc.loaded) { var want = sc.items[st.edit - 1]; if (want) setTimeout(function () { scOpen(want.id); }, 350); }
       else wantEdit = st.edit;
     }
@@ -1380,7 +1397,7 @@ function setPet(patch, done, noUndo) {
     function () { petBusy = false; busy = false; if (last) renderPetSettings(last.petSettings); refresh(); });
 }
 
-/* 설정 → 바로가기 (2026-12-03, Kim: "modernize edit shortcut menu", "increase shortcuts limit. let the list scrollable"): the one
+/* 모듈 → 바로가기 (2026-12-03, Kim: "modernize edit shortcut menu", "increase shortcuts limit. let the list scrollable"): the one
    editor of the 바로가기 for the PC bubble and the phone bubble. An ordered list of up to 30 (the account document `slots`,
    keys "1".."30" = the list's order, so the first nine are the PC's number keys); a change shows at once and is sent in the
    background (setSlots, only if nobody wrote the document since: baseSeq). A refusal for that reason reloads the list and says
@@ -1740,18 +1757,19 @@ $('scList').addEventListener('contextmenu', function (e) { if (sc.drag) e.preven
    아이몬 메뉴 has a key box too (Kim 2026-12-08: "allow me to set shortcut for aimon menu button either ... leave quit aimon as
    it is"): its letter is the word `web:k` (keys.web), written last and only while it has one; 아이몬 종료 has none. */
 var BB = {
-  page: { name: '이 페이지 추가', icon: 'bookmark_add', pc: 1, when: 'Chrome이나 Edge가 앞에 있을 때' },
-  edit: { name: '바로가기 편집', icon: 'edit' },
+  page: { name: '이 페이지 추가', icon: 'bookmark_add', pc: 1, when: '바로가기 모듈이 켜져 있고 Chrome이나 Edge가 앞에 있을 때' },
+  edit: { name: '바로가기 편집', icon: 'edit', when: '바로가기 모듈이 켜져 있을 때' },
   screen: { name: '다음 화면', icon: 'desktop_windows', pc: 1, when: '모니터가 둘 이상일 때' },
   record: { name: '화면 녹화', icon: 'videocam', when: '화면 녹화 모듈이 켜져 있을 때', stays: '녹화 중에는 녹화 중지로 나와요' },
   feed: { name: '밥 주기', icon: 'lunch_dining' },
   file: { name: '파일 보내기', icon: 'upload_file' },
   clip: { name: '클립보드 보내기', icon: 'content_copy', when: '클립보드 보내기 모듈이 켜져 있을 때' },
   find: { name: '폰 찾기', icon: 'phonelink_ring', pc: 1, when: '폰 찾기 모듈이 켜져 있고 폰이 연결돼 있을 때', stays: '폰이 울리는 동안에는 나와요' },
-  note: { name: '메모', icon: 'sticky_note_2' },
+  note: { name: '메모', icon: 'sticky_note_2', when: '메모 모듈이 켜져 있을 때' },
+  alarm: { name: '알람', icon: 'alarm', when: '알람 모듈이 켜져 있을 때' },
   dismiss: { name: '소환 해제', icon: 'logout', when: '아이몬이 그 기기에 있을 때' }
 };
-var BB_IDS = ['page', 'edit', 'screen', 'record', 'feed', 'file', 'clip', 'find', 'note', 'dismiss'];   // the default order (BUBBLE_ITEMS_ without quick)
+var BB_IDS = ['page', 'edit', 'screen', 'record', 'feed', 'file', 'clip', 'find', 'note', 'alarm', 'dismiss'];   // the default order (BUBBLE_ITEMS_ without quick)
 var bb = { st: null, sending: false, want: null, drag: null, settling: false, dev: PHONE ? 'phone' : 'pc' };
 /* {order: every id of BB_IDS, off: {id: true} for a hidden one, quick}; unknown words and repeats are skipped, an id the text
    leaves out follows the listed ones in the default order */
@@ -1959,22 +1977,84 @@ $('bbList').addEventListener('pointercancel', function (e) { bbDrop(e, true); })
 $('bbList').addEventListener('lostpointercapture', function (e) { if (bb.drag && e.pointerId === bb.drag.pid) bbDrop(e, true); });
 $('bbList').addEventListener('contextmenu', function (e) { if (bb.drag) e.preventDefault(); });
 
-/* ?s=shortcuts (an app or the PC bubble's 바로가기 편집 opened the page): the 설정 tab at this card; ?s=bubble: at 말풍선 구성 */
+/* ?s=shortcuts, note or alarm (an app or the PC bubble opened the page): that module's page in the 모듈 tab, or, while the
+   module is off, its row in the list; ?s=bubble: the 설정 tab at 말풍선 구성 */
 function showSection(name) {
-  if (name !== 'shortcuts' && name !== 'bubble') return;
+  if (name !== 'bubble' && !modPage(name)) return;
   if (!last) { wantSection = name; return; }
-  selectView('settings', false);
+  if (name === 'bubble') selectView('settings', false);
+  else {
+    selectView('community', false);
+    if (modOpen(name, false)) { window.scrollTo(0, 0); return; }
+    wantEdit = 0;
+    renderModules(last.modules);
+  }
   setTimeout(function () {
-    var c = $(name === 'bubble' ? 'bbCard' : 'scCard');
-    c.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    var c = name === 'bubble' ? $('bbCard') : document.querySelector('[data-mod-row="' + name + '"]');
+    if (!c) return;
+    c.scrollIntoView({ behavior: 'smooth', block: name === 'bubble' ? 'start' : 'center' });
     c.classList.add('hl');
     setTimeout(function () { c.classList.remove('hl'); }, 1800);
   }, 80);
 }
 
+/* A module with a page of its own (메모, 바로가기, 알람): 열기 shows it in place of the 모듈 tab's list. The browser's Back, Esc, the
+   모듈 button on top and the 모듈 tab return to the list; switching the module off closes its page. */
+var modShown = '', modPushed = false;
+function modPage(k) { return /^(note|shortcuts|alarm)$/.test(k || '') && document.querySelector('#modSub [data-mod-page="' + k + '"]'); }
+function modOn(k) { return !!(last && last.modules && last.modules[k]); }
+function modShow(k) {
+  modShown = k;
+  $('modSub').hidden = !k; $('modHome').hidden = !!k;
+  Array.prototype.forEach.call(document.querySelectorAll('#modSub [data-mod-page]'), function (c) { c.hidden = c.dataset.modPage !== k; });
+  if (k === 'note' && typeof ntDraw === 'function' && nt.seq >= 0) ntDraw();   // 전체 보기 is measured when the list shows
+  if (typeof alShow === 'function') alShow(k === 'alarm');
+}
+/* step: a new step in the browser's history (열기), so that Back returns; a deep link has none */
+function modOpen(k, step) {
+  if (!modPage(k) || !modOn(k)) return false;
+  if (step && modShown !== k) { try { history.pushState({ mod: k }, ''); modPushed = true; } catch (e) {} }
+  modShow(k);
+  return true;
+}
+/* true when a page was open (the phone app's Back asks this first) */
+function modClose() {
+  var k = modShown;
+  if (!k || selectedView !== 'community') return false;
+  if (modPushed) { history.back(); return true; }
+  modLeave(k);
+  return true;
+}
+function modLeave(k) {
+  modShow('');
+  var b = document.querySelector('[data-mod-open="' + k + '"]');
+  if (b && selectedView === 'community') b.focus();
+}
+window.addEventListener('popstate', function (e) {
+  var k = e.state && e.state.mod, was = modShown;
+  modPushed = !!k;
+  if (!last) return;
+  if (k && modOn(k)) { selectView('community', false); modOpen(k, false); window.scrollTo(0, 0); }
+  else if (was) modLeave(was);
+});
+$('modBack').addEventListener('click', modClose);
+$('mods').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-mod-open]');
+  if (b && modOpen(b.dataset.modOpen, true)) { window.scrollTo(0, 0); $('modBack').focus({ preventScroll: true }); }
+});
+document.addEventListener('keydown', function (e) {
+  if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || document.querySelector('dialog[open]')) return;
+  if (modShown && sc.drag) return;
+  if (modClose()) e.preventDefault();
+});
+
 /* 아이몬's modules (the account document `modules`; every PC merges it into [modules] of its settings, the phone reads it) */
 /* pc: a PC-only module (a phone page leaves it out, unless it has a `phone` text: 키보드 잠금); the record settings marked (PC) below are PC-only too */
+/* open: the module has a page of its own (modOpen) */
 var MODS = [
+  { k: 'note', name: '메모', icon: 'sticky_note_2', open: true, desc: '할 일과 메모장. PC와 폰의 말풍선에서 바로 적고, 시간을 정하면 카드로 알려줘요. 꺼도 적은 메모는 지워지지 않아요' },
+  { k: 'shortcuts', name: '바로가기', icon: 'link', open: true, desc: '말풍선에서 자주 쓰는 사이트와 앱을 바로 열어요. 꺼도 바로가기는 지워지지 않아요' },
+  { k: 'alarm', name: '알람', icon: 'alarm', open: true, desc: '알람과 타이머. "내일 7시 반 기상"처럼 적으면 폰과 PC에서 아이몬이 깨워 줘요' },
   { k: 'vim', name: 'Vim', icon: 'keyboard', pc: true, desc: 'PC 키보드로 마우스 조작: 클릭 힌트, 스크롤, 마우스 모드, 텍스트 단축키' },
   { k: 'lock', name: '키보드 잠금', icon: 'lock', pc: true, desc: '단축키(기본 Ctrl+Alt+L)로 PC 키보드를 잠그고 풀어요. Vim을 꺼도 쓸 수 있어요',
     phone: 'PC에서만 써요. 여기서 켜거나 끄면 이 계정의 모든 PC에 적용돼요. PC 단축키: Ctrl+Alt+L' },
@@ -1995,7 +2075,7 @@ var MODS = [
 var MODES = { ask: '매번 묻기', screen: '화면 (포인터가 있는 모니터)', window: '앞에 있는 창', aimon: '아이몬만 (초록 배경)' };
 var PHONE_MODES = { ask: '매번 묻기', screen: '화면 전체', aimon: '아이몬만 (초록 배경)' };   // the phone has no windows
 var mods = null, keyWait = false;
-var modLabels = {vim:'Vim 사용', lock:'키보드 잠금 사용', record:'화면 녹화 사용', record_audio:'기기 소리 녹음', record_cursor:'포인터 녹화',
+var modLabels = {note:'메모 사용', shortcuts:'바로가기 사용', alarm:'알람 사용', alarm_wake:'잠자는 PC 깨우기', vim:'Vim 사용', lock:'키보드 잠금 사용', record:'화면 녹화 사용', record_audio:'기기 소리 녹음', record_cursor:'포인터 녹화',
   calendar:'일정 알림 사용', weather:'날씨 기분 사용', weather_line:'말풍선에 날씨 표시',
   clip:'클립보드 보내기 사용', clip_link:'링크는 바로 열기', notif:'알림 보기 사용', find:'폰 찾기 사용', battery:'폰 배터리 사용', snap:'화면 보내기 사용', shortcut_tips:'바로가기 추천 사용'};
 var appSt = null, notifWant = false, notifKey = '';   // the app's last state (the phone page); the 알림 보기 switch waits for the phone's access
@@ -2007,11 +2087,19 @@ function showKey(t) { return String(t || 'none').replace(/\+([a-z])$/, function 
 function renderModules(m) {
   if (!m || keyWait || modBusy) return;   // the shortcut is being typed, or a change is on its way
   mods = m;
+  if (modShown && !m[modShown]) {   // switched off (here or on another device) while its page was open
+    if (modPushed && selectedView === 'community') history.back(); else modShow('');
+  }
   var h = '', modes = PHONE ? PHONE_MODES : MODES;
   MODS.filter(function (d) { return !(PHONE && d.pc && !d.phone); })   /* a PC-only module with a `phone` text shows there too */
   .forEach(function (d) {
-    h += '<div><div class="item"><div class="mod-ico">' + icon(d.icon) + '</div><div class="grow"><b>' + d.name + '</b><div class="mute">' +
-      (PHONE && d.phone ? d.phone : d.desc) + '</div></div>' + onoff(d.k, m[d.k]) + '</div>';
+    h += '<div data-mod-row="' + d.k + '"><div class="item"><div class="mod-ico">' + icon(d.icon) + '</div><div class="grow"><b>' + d.name + '</b><div class="mute">' +
+      (PHONE && d.phone ? d.phone : d.desc) + '</div></div>' +
+      (d.open && m[d.k] ? '<button type="button" class="btn sm mod-open" data-mod-open="' + d.k + '" aria-label="' + esc(t('{name} 열기', { name: t(d.name) })) + '"><span>열기</span>' + icon('chevron_right') + '</button>' : '') +
+      onoff(d.k, m[d.k]) + '</div>';
+    if (d.k === 'alarm' && m.alarm && !PHONE) {
+      h += '<div class="opts"><span class="mute">잠자는 PC 깨우기</span><span>' + onoff('alarm_wake', m.alarm_wake) + '</span></div>';
+    }
     if (d.k === 'record' && m.record) {
       h += '<div class="opts">' + (PHONE ? '' : '<span class="mute">단축키</span><button class="keybtn" data-key="record_hotkey">' + esc(keyText(m.record_hotkey)) + '</button>') +
         '<span class="mute">녹화 대상</span><select aria-label="녹화 대상" data-mod="record_mode">' + Object.keys(modes).map(function (x) {
@@ -2801,6 +2889,7 @@ function renderOps(v) {
 <?!= HtmlService.createHtmlOutputFromFile('community').getContent() ?>
 <?!= HtmlService.createHtmlOutputFromFile('social').getContent() ?>
 <?!= HtmlService.createHtmlOutputFromFile('notes').getContent() ?>
+<?!= HtmlService.createHtmlOutputFromFile('alarms').getContent() ?>
 <script>
 /* start: #c=<one-time code> (an app or PC opened the page), #g=..&ts=..&s=.. (back from the Google sign-in page),
    #p=<tab>; the fragment leaves the address at once. A stored session takes the status the head asked for already
@@ -2811,7 +2900,7 @@ function start(hash, clearHash) {
   if (h.replace(/^#/, '')) { try { clearHash(); } catch (e) {} }
   wantShop = q.p === 'shop';   // the apps' 상점 button: <page>#c=<code>&p=shop
   if (VIEWS.indexOf(q.p) >= 0) selectedView = q.p;
-  if (q.s === 'shortcuts') { selectedView = 'settings'; wantSection = q.s; wantEdit = Math.floor(Number(q.e)) || 0; }   // <page>#c=<code>&p=settings&s=shortcuts
+  if (modPage(q.s)) { selectedView = 'community'; wantSection = q.s; if (q.s === 'shortcuts') wantEdit = Math.floor(Number(q.e)) || 0; }   // <page>#c=<code>&s=shortcuts, note or alarm
   if (q.s === 'bubble') { selectedView = 'settings'; wantSection = q.s; }   // <page>#c=<code>&p=settings&s=bubble: 말풍선 구성
   if (q.c) { call('code', [q.c], signedIn, showLogin); return; }
   if (q.g) { call('google', [q.g, q.ts, q.s], signedIn, showLogin); return; }

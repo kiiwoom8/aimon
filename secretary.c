@@ -3075,7 +3075,7 @@ static void run_bubble_action(int action)
     case BUBBLE_ADD_PAGE:
         add_current_page();
         break;
-    case BUBBLE_EDIT:   // one editor for PC and phone: 아이몬 메뉴 → 설정 → 바로가기 (web.html reads #c=<code>&s=shortcuts: 모듈 → 바로가기)
+    case BUBBLE_EDIT:   // one editor for PC and phone: 아이몬 메뉴 → 모듈 → 바로가기 (web.html reads #c=<code>&s=shortcuts: 모듈 → 바로가기)
         aimon_web_open_at("settings&s=shortcuts");
         break;
     case BUBBLE_SCREEN:
@@ -4976,7 +4976,7 @@ static void undo_delete(void)
 // is carried; the others slide aside, the list scrolls at its edges, and where it is let go it stays, on every device.
 // Pinned rows move among the pinned ones and the others among the others (the list is pinned first); with a filter typed
 // rows do not move (the mouse scrolls the list as before). Esc or a lost capture puts it back; Alt+Up / Alt+Down move the
-// row with the keyboard focus. The web editor (설정 → 바로가기) and the phone's bubble reorder the same slots.
+// row with the keyboard focus. The web editor (모듈 → 바로가기) and the phone's bubble reorder the same slots.
 
 // The plan of a move: from[] gets, for every slot, the slot whose shortcut goes there when `slot` moves to just before
 // `target` (after it with `after`). The filled slots stay the filled ones (the keys 1-9 go on naming places), the shortcuts
