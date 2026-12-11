@@ -297,4 +297,25 @@ hv = dev(hardAccount.pc, 'alarmAdd', { req: req(), alarm: { t: '08:30' } });
 const defaults = hv.items.find(i => i.id === hv.id);
 eq([defaults.hard, defaults.pre], [0, 30], 'default alarm settings');
 
+/* A hard fire stays live until answered; stale answers cannot silence the next one. */
+const hardLiveAccount = account('hard-live', 'hard-live@example.com');
+setNow(kst(2026, 12, 11, 14, 0));
+const hvAdd = dev(hardLiveAccount.pc, 'alarmAdd', { req: req(), alarm: { t: '14:01', hard: 1 } });
+const hLiveId = hvAdd.id, hFire = hvAdd.items[0].fires[0];
+setNow(hFire + 61 * MIN);
+let hItem = dev(hardLiveAccount.phone, 'alarms').items.find(i => i.id === hLiveId);
+eq([hItem.on, hItem.live], [1, hFire], 'hard one-time fire remains live after an hour');
+dev(hardLiveAccount.pc, 'alarmDone', { req: req(), id: hLiveId, at: hFire, act: 'stop' });
+hItem = dev(hardLiveAccount.phone, 'alarms').items.find(i => i.id === hLiveId);
+eq([hItem.on, hItem.live], [0, 0], 'stop ends hard fire on another device');
+setNow(kst(2026, 12, 11, 14, 0));
+const repAdd = dev(hardLiveAccount.pc, 'alarmAdd', { req: req(), alarm: { t: '14:01', days: 127, hard: 2 } });
+const repId = repAdd.id, firstFire = repAdd.items.find(i => i.id === repId).fires[0];
+setNow(firstFire + DAY + MIN);
+hItem = dev(hardLiveAccount.phone, 'alarms').items.find(i => i.id === repId);
+eq(hItem.live, firstFire + DAY, 'latest repeating fire takes over');
+dev(hardLiveAccount.pc, 'alarmDone', { req: req(), id: repId, at: firstFire, act: 'stop' });
+hItem = dev(hardLiveAccount.phone, 'alarms').items.find(i => i.id === repId);
+eq(hItem.live, firstFire + DAY, 'stale stop cannot end newer fire');
+
 console.log('alarms test: ' + checks + ' checks passed');

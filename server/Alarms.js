@@ -92,6 +92,27 @@ function alarmFires_(it, now, tz) {
   return out.sort(function (a, b) { return a - b; }).filter(function (x, k, l) { return !k || x !== l[k - 1]; });
 }
 
+/* The latest unanswered hard fire. Existing rings use this identity without a time limit;
+   a device decides separately whether an old fire is too late to start. */
+function alarmLive_(it, now, tz) {
+  if (!it.on || !it.hard) return 0;
+  var floor = Math.max(it.ack, it.since), live = 0, n, day, ms, c;
+  if (it.snooze > floor && it.snooze <= now) live = it.snooze;
+  if (it.kind === 'timer' || !it.days) {
+    if (it.at > floor && it.at <= now && it.at !== it.skip) live = Math.max(live, it.at);
+  } else {
+    c = alarmTime_(it.t);
+    for (n = 0; n < 400; n++) {
+      day = alarmDay_(now, -n, tz);
+      if (!(it.days >> day.dow & 1) || (it.hol && ALARM_HOLIDAYS_[day.key])) continue;
+      ms = alarmMs_(day.y, day.m, day.d, c.h, c.i, tz);
+      if (ms <= floor) break;
+      if (ms <= now && ms !== it.skip) { live = Math.max(live, ms); break; }
+    }
+  }
+  return live;
+}
+
 /* the next regular time of a repeating alarm, whatever is skipped */
 function alarmRegular_(it, now, tz) {
   var f = alarmFires_({ on: 1, kind: 'alarm', days: it.days, t: it.t, hol: it.hol, ack: now, since: now, snooze: 0, skip: 0 }, now, tz);
@@ -116,7 +137,7 @@ function alarmsDoc_(aid) {
 function alarmSettle_(items, now) {
   var old = now - ALARMS_.LATE_MS;
   return items.filter(function (it) {
-    if (!it.on || (it.kind === 'alarm' && it.days) || it.at >= old || it.snooze >= old) return true;
+    if (!it.on || it.hard || (it.kind === 'alarm' && it.days) || it.at >= old || it.snooze >= old) return true;
     it.on = 0; it.snooze = 0;
     return it.kind !== 'timer';
   });
@@ -133,7 +154,7 @@ function alarmsView_(aid) {
   var items = alarmSettle_(doc.items, now).map(function (it) {
     return { id: it.id, kind: it.kind, label: it.label, on: it.on, t: it.t, days: it.days, at: it.at, mins: it.mins, dev: it.dev, rise: it.rise,
       hol: it.hol, snz: it.snz, hard: it.hard, pre: it.pre, skip: it.skip > now ? it.skip : 0, since: it.since, ack: it.ack, snooze: it.snooze, autos: it.autos, rev: it.rev,
-      fires: alarmFires_(it, now, doc.tz) };
+      fires: alarmFires_(it, now, doc.tz), live: alarmLive_(it, now, doc.tz) };
   });
   return { now: now, seq: d ? Number(d.seq) || 0 : 0, tz: doc.tz, max: ALARMS_.MAX, phone: phone, armed: armed, items: items };
 }
@@ -218,6 +239,8 @@ function alarmApply_(it, p, now, tz) {
    다시 알림 time. Returns whether anything changed. */
 function alarmDone_(doc, it, at, act, w, now) {
   if (!ALARMS_.RANK[act] || !(at > 0) || (at > now + 60000 && at !== it.snooze)) throw alarmErr_('invalid_argument', 'patch');
+  var live = alarmLive_(it, now, doc.tz);
+  if (live && at < live) return false;
   var chain = act === 'stop' && at === it.org && it.snooze > 0;   // the stop of the fire the pending 다시 알림 comes from
   if (!chain && (at <= it.since || at < it.ack || (at === it.ack && ALARMS_.RANK[act] <= (ALARMS_.RANK[it.act] || 0)))) return false;
   if (at !== it.ack && at !== it.snooze && !chain) { it.org = at; it.autos = 0; }
