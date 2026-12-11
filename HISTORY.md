@@ -5732,6 +5732,18 @@ Owner's order: an app or a PC program as a shortcut with its icon, each kind vis
   none was built (privacy and Play policy), so the two honest ways are Share → Aimon and copy-then-tap.
 - Not run on a device: all of the phone part (the app list, icons, the extra rows, the clipboard read, the share path); `tools/android_javac.sh` passes (names and types only) and CI builds the APK.
 - Not on a device yet: the PC bubble (the file picker, the icons, a program starting, the other-PC question were compiled and drawn in `bubble_preview`, never run live) and the phone are the next commits; checked only by offline node tests (`links_test.mjs`, 142 checks; shortcuts, plus, api_vm adapted) and the web page in a headless browser.
+### 2026-12-11: the calendar (`server/Cal.js`), its Google sync (`web/agenda.py` `/agenda/gcal`, `web/api/cal-cycle.mjs`)
+
+- **The server expands repeats and keeps every sync rule**; a client draws a month from `calList` rows and holds no repeat or Google logic. Days and times are
+  wall-clock in the document's `tz`, not UTC offsets: a weekly 07:00 stays 07:00 across summer time.
+- **Google ids are made from ours** (`am` + id) so a retry after a lost answer cannot double an event; writes are PATCH with `If-Match`, never PUT (a PUT
+  drops what Google added: guests, meet links). A 412 drops our etag and the newer edit wins. Switching back to Aimon-only deletes nothing on Google.
+- **A 410 sync token rebuilds only the remote snapshot.** Events absent from the fresh full list and unchanged here are deleted here; local events and
+  the outbox are never thrown away for a failed or partial answer (`calSyncApply_` changes only what the answer decides).
+- **Complex repeats are imported read-only** (`ro`), not flattened: INTERVAL > 1, COUNT, several BYDAY days and edited occurrences would change meaning when written back.
+- **Where the glue lives**: the host (`cal-cycle.mjs`) ignores changes it makes itself while applying an answer (otherwise every answer would start another round), and does one
+  account at a time (a debounce of 5 s, a tick of 5 min). Rule: test the glue with a stand-in agenda service, the rules with a fake Google (`cal_test.mjs`).
+- Only reasoned or run against fakes: no real Google account was used (agenda.py's real Google responses are modelled from the API documentation).
 
 ## 4. Complete commit log (non-merge, oldest first)
 

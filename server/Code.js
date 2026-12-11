@@ -106,7 +106,8 @@ var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim:
                 parcelSend: 1, parcelReady: 1, parcelCancel: 1, parcelInbox: 1, parcelGet: 1, parcelGot: 1, parcelUnbag: 1,
                 notes: 1, noteAdd: 1, noteSet: 1, noteDel: 1, noteDraft: 1,
                  links: 1, linkAdd: 1, linkSet: 1, linkDel: 1, linkMove: 1, linkFolder: 1, linkUsed: 1, linkIcon: 1, linkIcons: 1,
-                 alarms: 1, alarmAdd: 1, alarmParse: 1, alarmSet: 1, alarmDel: 1, alarmDone: 1, clock: 1, clockSet: 1 };
+                 alarms: 1, alarmAdd: 1, alarmParse: 1, alarmSet: 1, alarmDel: 1, alarmDone: 1, clock: 1, clockSet: 1,
+                 calList: 1, calOne: 1, calAdd: 1, calSet: 1, calDel: 1, calParse: 1, calSync: 1 };
 /* documents `wait` reports by seq only (a big list, asked for with `since` through its own call; an old client would download all of it at every change) */
 var WAIT_SEQ_ONLY_ = /^(links:[0-9a-f]|linkmeta|linkuse|cal)$/;
 var UNSIGNED_OK_ = { whoami: 1, forget: 1 };   // a device of an account without a Google address may only do these
@@ -509,6 +510,15 @@ var API_ = {
   noteAdd: function (me, req, text, due, id, k) { return noteDo_(me.account, me.device, req, 'add', { text: text, due: due, id: id, k: k }); },
   noteSet: function (me, req, id, patch) { patch = patch && typeof patch === 'object' ? patch : {}; patch.id = id; return noteDo_(me.account, me.device, req, 'set', patch); },
   noteDel: function (me, req, id) { return noteDo_(me.account, me.device, req, 'del', { id: id }); },
+
+  /* ---- 달력 (Cal.js): the account's events; every change names a request id; `wait` carries only the seq ---- */
+  calList: function (me, from, to) { return calView_(me.account, from, to); },
+  calOne: function (me, id) { return calOne_(me.account, id); },
+  calAdd: function (me, req, ev) { return calDo_(me.account, me.device, req, 'add', ev); },
+  calSet: function (me, req, id, patch) { patch = patch && typeof patch === 'object' ? patch : {}; patch.id = id; return calDo_(me.account, me.device, req, 'set', patch); },
+  calDel: function (me, req, id, day) { return calDo_(me.account, me.device, req, 'del', { id: id, day: day }); },
+  calParse: function (me, text, tz) { return calParse_(me.account, { text: text, tz: tz }); },
+  calSync: function (me, req, mode, tz) { return calDo_(me.account, me.device, req, 'sync', { mode: mode, tz: tz }); },
   /* ---- 알람 (Alarms.js): every change is one object with a request id ---- */
   clock: function (me) { return clockView_(me.account); },
   clockSet: function (me, a) { return clockSet_(me.account, me.device, a); },
@@ -614,6 +624,7 @@ var API_ = {
     if (path === 'presence') return { seq: seq_(me.account), value: presenceOut_(presence_(me.account), Date.now()) };
     if (path === 'catalog') return { seq: CATALOG_.ver, value: catalogLocal_(), at: 0, by: 'server' };
     if (path === 'social') throw new Error('invalid_argument: social names other accounts');
+    if (path === 'cal') throw new Error('invalid_argument: the calendar is read with calList');
     var d = read_(docKey_(me.account, path));
     return d ? { seq: d.seq, value: d.value, at: d.at, by: d.by } : { seq: 0, value: null };
   },
@@ -2124,6 +2135,13 @@ var WEB_ = {
   noteAdd: function (token, a) { return noteDo_(webSession_(token).a, 'web', a[0], 'add', { text: a[1], due: a[2], id: a[3], k: a[4] }); },
   noteSet: function (token, a) { var p = a[2] && typeof a[2] === 'object' ? a[2] : {}; p.id = a[1]; return noteDo_(webSession_(token).a, 'web', a[0], 'set', p); },
   noteDel: function (token, a) { return noteDo_(webSession_(token).a, 'web', a[0], 'del', { id: a[1] }); },
+  calList: function (token, a) { return calView_(webSession_(token).a, a[0], a[1]); },
+  calOne: function (token, a) { return calOne_(webSession_(token).a, a[0]); },
+  calAdd: function (token, a) { return calDo_(webSession_(token).a, 'web', a[0], 'add', a[1]); },
+  calSet: function (token, a) { var p = a[2] && typeof a[2] === 'object' ? a[2] : {}; p.id = a[1]; return calDo_(webSession_(token).a, 'web', a[0], 'set', p); },
+  calDel: function (token, a) { return calDo_(webSession_(token).a, 'web', a[0], 'del', { id: a[1], day: a[2] }); },
+  calParse: function (token, a) { return calParse_(webSession_(token).a, { text: a[0], tz: a[1] }); },
+  calSync: function (token, a) { return calDo_(webSession_(token).a, 'web', a[0], 'sync', { mode: a[1], tz: a[2] }); },
   noteDraft: function (token, a) { return noteDraftSet_(webSession_(token).a, 'web', a[0], a[1]); },
   clock: function (token) { return clockView_(webSession_(token).a); },
   clockSet: function (token, a) { return clockSet_(webSession_(token).a, 'web', a[0]); },

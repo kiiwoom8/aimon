@@ -34,6 +34,7 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { Store } from './store.mjs';
 import { createGasEnv } from './gas-env.mjs';
+import { createCalCycle } from './cal-cycle.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const E = process.env;
@@ -52,7 +53,10 @@ export const CFG = {
   rateBurst: Number(E.AIMON_API_BURST || 150),
   ratePerSec: Number(E.AIMON_API_RATE || 40),
   waitersMax: 20000, waitersPerIp: 400,
-  compactBytes: Number(E.AIMON_API_COMPACT || 8 * 1024 * 1024)
+  compactBytes: Number(E.AIMON_API_COMPACT || 8 * 1024 * 1024),
+  agenda: E.AIMON_AGENDA_URL || 'http://127.0.0.1:8788',   // web/agenda.py: the calendar tab's Google sync (cal-cycle.mjs)
+  calEvery: Number(E.AIMON_CAL_EVERY || 300000), calDebounce: Number(E.AIMON_CAL_DEBOUNCE || 5000),
+  calCycle: E.AIMON_CAL_CYCLE !== '0'
 };
 const SIG_TTL = 300000;
 
@@ -86,7 +90,8 @@ class Hub {
 
 export function startApi(cfg = CFG) {
   const hub = new Hub();
-  const wake = k => { if (k.startsWith('q:') || k.startsWith('ln:')) hub.notify(k); };
+  let cal = null;   // the calendar's Google sync cycle, below
+  const wake = k => { if (k.startsWith('q:') || k.startsWith('ln:')) hub.notify(k); else if (cal && k.endsWith(':cal')) cal.changed(k); };
   const store = new Store(cfg.data, { compactBytes: cfg.compactBytes, onChange: wake });
   let secretCode = '';
   try { secretCode = fs.readFileSync(cfg.secret, 'utf8'); } catch (e) { throw new Error('no secret file ' + cfg.secret); }
@@ -99,6 +104,7 @@ export function startApi(cfg = CFG) {
   const WAIT_MAX = Number(gv('A.WAIT_MAX')), VERSION = gv('A.VERSION'), WEB_PAGE = gv('A.WEB_PAGE');
   let mode = readMode(cfg.modeFile), draining = false;
   const used = new Map();   // signature -> expiry, one use each
+  if (cfg.calCycle) cal = createCalCycle({ ctx, store, agenda: cfg.agenda, every: cfg.calEvery, debounce: cfg.calDebounce, enabled: () => mode === 'local' && !draining, log }).start();
   const t0 = Date.now();
   const counts = { calls: 0, waits: 0, proxied: 0, limited: 0 };
   const loadedFile = path.join(cfg.data, 'loaded.json');
@@ -340,13 +346,14 @@ export function startApi(cfg = CFG) {
     await new Promise(r => setTimeout(r, 300));
     server.closeAllConnections?.();
     clearInterval(sweeper);
+    if (cal) cal.stop();
     store.close();
   }
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(cfg.port, cfg.host, () => {
       log('aimon-api on', cfg.host + ':' + server.address().port, 'mode', mode, 'keys', store.size, store.torn ? '(torn last log line ignored)' : '');
-      resolve({ server, store, stop, status, port: server.address().port, env: g });
+      resolve({ server, store, stop, status, port: server.address().port, env: g, cal });
     });
   });
 }

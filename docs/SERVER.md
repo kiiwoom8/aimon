@@ -883,6 +883,46 @@ alone works out when an alarm rings (repeat days, time zone, holidays, a skipped
   `baseSwRev`; laps are cumulative elapsed time). The 모듈 list has the row 밀어서 끄기 (`alarm_slide`, a missing value shows as on). Check: `tools/modules_web_test.py`.
 - Tests: `tools/alarms_test.mjs`; `mingw32-make alarm-test`.
 
+### 달력 (the calendar tab of 메모, since 2026-12-11)
+
+Server document `cal` `{items, reqs, tz, sync, gone, g}` (server only: `put` and `get` refuse it; read with `calList`, `wait` and `status` carry only `calSeq`,
+like `notes`). Code: `server/Cal.js`; tests: `tools/cal_test.mjs` (the rules, with a fake Google), `tools/cal_cycle_test.mjs` (the host's cycle),
+`tools/agenda_test.py` (the Google calls).
+- **An event** `{id (e + 8 hex), title (1-200), day (YYYY-MM-DD), t ('' = all day, else HH:MM), mins (length), endDay, rep ('' | day | week | month | year), until,
+  ex (days left out of a repeat, at most 100), note (<= 2,000), color, rem (minutes before; -1 none), gid, etag, upd, rev}`. Days and times are wall-clock in the
+  document's `tz` (the first writer's; Asia/Seoul when none), so a repeat keeps its hour through a change of summer time. A month or year repeat skips a month
+  without that day (31st) the way Google does. Up to 5,000 events, the document under 3 MB; rate limit `cal` (60 a minute for an account).
+- **Calls** (device API and the web calls of the same names): `calList(from, to)` answers `{now, seq, tz, items, fires, g, sync}`: one row for each
+  occurrence in the range (at most 400 days, 3,000 rows; repeats are expanded by the server, so no client has a repeat rule in it), and `fires`, the reminders
+  due in the next 3 days. `calOne(id)`, `calAdd(req, ev)`, `calSet(req, id, patch)`, `calDel(req, id | ids, day?)` (`day` = only that occurrence of a repeat: the
+  day is added to `ex`; the first day moves the start to the next one), `calParse({text, tz})` (the one-line add: "내일 3시 치과", "금요일 18:30 회식", "매주 월 9시 회의", "12월 24일 저녁"
+  ... -> the event it makes; nothing is saved until `calAdd`), `calSync(req, mode, tz?)` (`aimon` | `google`). `req` is the same request id as in 메모: a repeat
+  answers `repeat: true`. Merged per event, so a tick on the phone never undoes an edit on the PC.
+- **Sync `aimon`** (default) keeps everything in Aimon; nothing needs connecting. **Sync `google`** (the user switches it on after 연결 in the web page's
+  설정 / the PC's 달력 tab, which opens `/agenda/connect` with `write: true`: Google's consent for `calendar.events`; the account's `agenda.py` token is
+  the same one 일정 알림 uses, widened) keeps the primary calendar in step:
+  - **Who decides.** `Cal.js` decides every rule (`calSyncPlan_(aid)` what to send, `calSyncApply_(aid, answer)` what the answer changes);
+    `web/agenda.py` only does Google's I/O (`POST /agenda/gcal`, below); `web/api/cal-cycle.mjs` on the API host joins them: every 5 minutes for every account
+    that syncs, and about 5 seconds after any change to its `cal` (one call for a burst of edits; one account never syncs twice at once; what the cycle itself
+    writes starts no new round). A document answers `g: {state: off | wait | ok | lapsed | error, last, bad, pending}`.
+  - **Ids and retries.** An event of ours becomes Google event `am<id>`, so a retry after a lost answer finds it (409 -> read it, PATCH it) and never doubles.
+    Every write is a PATCH or DELETE with `If-Match` (the ETag we hold); never a PUT, so guests, links and reminders added on Google survive. A 412 means
+    somebody changed it there: our etag is dropped, the event is fetched, and the **newer edit wins** (`upd` against Google's `updated`). A delete on one side
+    wins only over an event the other side did not change since; a change after a remote delete makes the event again.
+  - **Pull.** `/agenda/gcal` lists with the sync token (first time: from a year ago). A 410 (the token expired) rebuilds only the remote snapshot: events
+    absent from the full list and unchanged here are deleted here, changed ones are pushed again; local events and the outbox stay.
+  - **What is never pushed** (`ro: 1`, kept and shown, marked read-only): an event with a repeat Aimon cannot write back unchanged (INTERVAL > 1, COUNT,
+    several BYDAY days, edited single occurrences). A 403 or 400 on a write (a guest's event) is counted in `g.bad` and the change stays local.
+  - **Back to `aimon`**: the outbox is dropped and nothing is deleted on Google; the Google ids stay, so switching on again finds the same events.
+  - **A lapsed grant** (Google took it back, or the scope was never given): 401 from the agenda service -> `g.state` `lapsed`, the web page and the PC show
+    다시 연결; nothing is lost, and the next cycle after reconnecting sends what waited.
+- **`web/agenda.py` `/agenda/gcal`** `{ch, tok?, min, ops, get?, l?}` -> `{ok, now, tok, reset, items, results}`. Needs the write grant (`connect {write: true}` asks for
+  `calendar.events` instead of `calendar.readonly`; `state` answers `write`; the grant is remembered in `tokens.json.rw`, forgotten with the token). At most 40 ops
+  (`put`: PATCH with the etag, else insert with our id; `del`), a body of at most 512 KB (the other routes 2 KB), 20 pages of 250 events. Only whitelisted event
+  fields reach Google; ids must be `[a-v0-9]{5,100}`.
+- **API host.** `web/api/store.mjs` allows `o:<aid>:cal` 4 MB (`CAL_VALUE_MAX`; notes 256 KB, every other value 9 KB, so a calendar over 9 KB cannot go back to Apps Script).
+  `AIMON_AGENDA_URL` (default `http://127.0.0.1:8788`), `AIMON_CAL_EVERY`, `AIMON_CAL_DEBOUNCE` and `AIMON_CAL_CYCLE=0` (off) set the cycle; it runs only in `local` mode.
+
 ### 아이몬 플러스 (entitlement plumbing, payments off)
 
 Server document `plus` `{until}` (server only; `wait` hands it to the devices). An account is Plus while `until` is in the future. Code:

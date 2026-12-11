@@ -119,6 +119,8 @@ jobs:
           node tools/api_vm_test.mjs
           node tools/notes_test.mjs
           node tools/alarms_test.mjs
+          node tools/cal_test.mjs
+          node tools/cal_cycle_test.mjs
           node tools/plus_test.mjs
           node tools/i18n_test.mjs
           python3 -X utf8 tools/relay_test.py

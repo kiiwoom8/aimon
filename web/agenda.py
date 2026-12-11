@@ -10,6 +10,7 @@ channel; tokens are kept under the SHA-256 of the channel. Python 3 standard lib
     GET  /agenda/callback?code=&state=           -> a small HTML page; stores the refresh token (Google redirects here)
     POST /agenda/disconnect  {ch}                -> {ok}           revokes and forgets the token
     POST /agenda/events      {ch, ack?}          -> {ok, now, events: [{id, title, start, seen}]}   the next few
+    POST /agenda/gcal        {ch, tok?, min, ops, get?} -> {ok, tok, reset, items, results}   the calendar of 달력 (see "gcal")
     POST /agenda/weather     {ch, city}          -> {ok, now, name, temp, kind, mood, text}   from Open-Meteo, cached 1 h
     GET  /agenda/ping                            -> {ok: true}
 
@@ -20,6 +21,15 @@ as shown so the account's other devices do not show it again (kept in memory, th
 the city with Open-Meteo's geocoder (cached), reads the current weather (cached 1 h per city) and answers a Korean line
 (`text`, "맑음 12°"), `kind` (clear, cloud, fog, rain, snow, storm) and `mood` ("rain" = she rests and grooms more, "clear" =
 daytime and clear: she plays more, "" = no effect). The city typed on the web page is sent to Open-Meteo.
+
+gcal (2026-12-11, docs/SERVER.md "달력"): the sync of the calendar tab with Google Calendar. Speaks Google only; every rule (what to
+send, who wins) is server/Cal.js, and web/api/cal-cycle.mjs on the API host runs the cycle. `connect {write: true}` asks for
+calendar.events (read and write events) instead of calendar.readonly; `state` answers `write`. A call does `ops` in order, then lists
+what changed: {op: 'put', id (the Google id), etag?, body, ref} is a PATCH with If-Match when an etag is given, else an insert with that
+id (a 409, the id was ours before, fetches the event and PATCHes it with its own etag, which also revives a cancelled one); {op: 'del', id,
+etag?, ref} deletes. Each answers {ref, kind, status, etag, updated} with Google's own status (412 = the etag is old: nothing was
+written). The list uses `tok` (a sync token; a 410 starts over and answers reset: true) or, with none, everything from `min` on
+(YYYY-MM-DD); `get` names events to fetch whatever the token says. At most 40 ops, 20 pages of 250 events.
 
 Settings: /etc/aimon/google-oauth.json {"client_id", "client_secret", "redirect_uri"} (AIMON_AGENDA_CONF), made from a
 Google Cloud OAuth client of type Web application; without it `connect` answers `unavailable:`. Tokens:
@@ -50,8 +60,14 @@ CAL_API = os.environ.get("AIMON_AGENDA_CAL", "https://www.googleapis.com/calenda
 GEO_API = os.environ.get("AIMON_AGENDA_GEO", "https://geocoding-api.open-meteo.com/v1/search")
 FORECAST_API = os.environ.get("AIMON_AGENDA_FORECAST", "https://api.open-meteo.com/v1/forecast")
 SCOPE = "https://www.googleapis.com/auth/calendar.readonly"
+SCOPE_W = "https://www.googleapis.com/auth/calendar.events"
 
 MAX_BODY = 2048
+BIG_BODY = {"/agenda/gcal": 512 * 1024}   # a push of up to 40 events
+GCAL_OPS = 40
+GCAL_PAGES = 20
+GID_RE = re.compile(r"^[a-v0-9]{5,100}$")
+GCAL_KEYS = ("summary", "description", "status", "start", "end", "recurrence", "colorId", "reminders", "extendedProperties")
 EVENTS_TTL = 120.0          # seconds a channel's event list is reused
 WEATHER_TTL = 3600.0        # seconds a city's weather is reused (Open-Meteo updates every 15 minutes at best)
 GEO_MAX = 500               # cities kept (geocoding results never change much)
@@ -67,6 +83,7 @@ CH_RE = re.compile(r"^[0-9a-f]{64}$")
 
 lock = threading.RLock()
 tokens = {}                 # sha256(ch) -> refresh token
+writers = set()             # sha256(ch) that granted calendar.events (kept in STATE + ".rw")
 used = {}                   # sha256(ch) -> unix time of its last connect or events read (kept in STATE + ".used")
 access = {}                 # sha256(ch) -> (access token, expires monotonic)
 events_cache = {}           # sha256(ch) -> (monotonic, [events])
@@ -181,6 +198,32 @@ def load_tokens():
         pass
 
 
+def writers_path():
+    return STATE + ".rw"
+
+
+def load_writers():
+    try:
+        with open(writers_path(), "r", encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, list):
+            writers.update(x for x in d if isinstance(x, str))
+    except (OSError, ValueError):
+        pass
+
+
+def save_writers():
+    tmp = writers_path() + ".tmp"
+    try:
+        os.makedirs(os.path.dirname(STATE) or ".", exist_ok=True)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(sorted(writers), f)
+        os.replace(tmp, writers_path())
+    except OSError:
+        pass
+
+
 def used_path():
     return STATE + ".used"
 
@@ -214,12 +257,14 @@ def prune_idle():
             used.setdefault(h, now)   # a token from before this list: its clock starts now
         gone = [(h, tokens[h]) for h in list(tokens) if now - used.get(h, now) > IDLE_S]
         for h, _ in gone:
+            writers.discard(h)
             tokens.pop(h, None)
             used.pop(h, None)
             access.pop(h, None)
             events_cache.pop(h, None)
             seen.pop(h, None)
         if gone:
+            save_writers()
             save_tokens()
         for h in list(used):
             if h not in tokens:
@@ -266,12 +311,12 @@ def conf():
 
 # ------------------------------------------------------------------ HTTP out
 
-def fetch(url, data=None, headers=None, timeout=10):
+def fetch(url, data=None, headers=None, timeout=10, method=None):
     """-> (status, parsed JSON or None); never raises for an HTTP error status"""
-    req = urllib.request.Request(url, data=data, headers=headers or {})
+    req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            raw, status = r.read(1 << 20), r.status
+            raw, status = r.read(4 << 20), r.status
     except urllib.error.HTTPError as e:
         raw, status = e.read(1 << 16), e.code
     except (urllib.error.URLError, OSError, ValueError):
@@ -292,7 +337,7 @@ def post_form(url, form):
 def do_state(body):
     h = check_ch(body)
     with lock:
-        return {"ok": True, "configured": conf() is not None, "connected": h in tokens}
+        return {"ok": True, "configured": conf() is not None, "connected": h in tokens, "write": h in tokens and h in writers}
 
 
 def do_connect(body):
@@ -307,8 +352,8 @@ def do_connect(body):
             del pending[k]
         if len(pending) > 500:
             raise Bad(503, "busy: 잠시 뒤에 다시 해 주세요")
-        pending[state] = (h, t + STATE_TTL)
-    q = {"client_id": c["client_id"], "redirect_uri": c["redirect_uri"], "response_type": "code", "scope": SCOPE,
+        pending[state] = (h, t + STATE_TTL, body.get("write") is True)
+    q = {"client_id": c["client_id"], "redirect_uri": c["redirect_uri"], "response_type": "code", "scope": SCOPE_W if body.get("write") is True else SCOPE,
          "access_type": "offline", "prompt": "consent", "include_granted_scopes": "true", "state": state}
     hint = body.get("hint")
     if isinstance(hint, str) and re.match(r"^[^\s@]{1,64}@[^\s@]{1,128}$", hint):
@@ -346,9 +391,17 @@ def do_callback(query, lang="ko"):
     rt = d.get("refresh_token") if isinstance(d, dict) else None
     if status != 200 or not isinstance(rt, str) or not rt:
         return 400, page("연결하지 못했어요", "Google이 허락을 주지 않았어요. 아이몬 메뉴에서 다시 해 주세요.", False, lang)
-    if SCOPE not in str(d.get("scope", "")).split():
+    granted = str(d.get("scope", "")).split()
+    if SCOPE not in granted and SCOPE_W not in granted:
+        return 400, page("일정을 볼 수 있는 권한이 없어요", "캘린더 읽기 권한을 허용해야 해요.", False, lang)
+    if len(ent) > 2 and ent[2] and SCOPE_W not in granted:
         return 400, page("일정을 볼 수 있는 권한이 없어요", "캘린더 읽기 권한을 허용해야 해요.", False, lang)
     with lock:
+        if SCOPE_W in granted:
+            writers.add(ent[0])
+        else:
+            writers.discard(ent[0])
+        save_writers()
         tokens[ent[0]] = rt
         used[ent[0]] = time.time()
         access.pop(ent[0], None)
@@ -376,6 +429,9 @@ def access_token(h):
         with lock:   # revoked in the user's Google account: forget it
             tokens.pop(h, None)
             access.pop(h, None)
+            if h in writers:
+                writers.discard(h)
+                save_writers()
             save_tokens()
         raise Bad(401, "not_connected: 구글 캘린더 연결이 풀렸어요. 다시 연결해 주세요")
     tok = d.get("access_token") if isinstance(d, dict) else None
@@ -473,6 +529,9 @@ def do_disconnect(body):
     h = check_ch(body)
     with lock:
         rt = tokens.pop(h, None)
+        if h in writers:
+            writers.discard(h)
+            save_writers()
         used.pop(h, None)
         access.pop(h, None)
         events_cache.pop(h, None)
@@ -485,6 +544,127 @@ def do_disconnect(body):
         except Bad:
             pass   # forgotten here either way
     return {"ok": True}
+
+
+# ------------------------------------------------------------------ gcal (the calendar tab)
+
+GFIELDS = ("id,status,etag,updated,summary,description,start,end,recurrence,recurringEventId,originalStartTime,colorId,reminders")
+
+
+def gcal_headers(tok, extra=None):
+    h = {"Authorization": "Bearer " + tok, "Content-Type": "application/json"}
+    h.update(extra or {})
+    return h
+
+
+def gcal_lapsed(status, d, h):
+    """401, or a 403 about the grant itself (the scope was taken back): the user connects again"""
+    reason = ""
+    try:
+        reason = d["error"]["errors"][0]["reason"]
+    except (KeyError, IndexError, TypeError):
+        pass
+    if status == 401 or (status == 403 and reason in ("insufficientPermissions", "authError")):
+        with lock:
+            access.pop(h, None)
+        raise Bad(401, "not_connected: 구글 캘린더 연결이 풀렸어요. 다시 연결해 주세요")
+
+
+def gcal_result(op, status, d):
+    out = {"ref": op.get("ref"), "kind": op["op"], "status": status}
+    if isinstance(d, dict):
+        if isinstance(d.get("etag"), str):
+            out["etag"] = d["etag"]
+        if isinstance(d.get("updated"), str):
+            out["updated"] = d["updated"]
+    return out
+
+
+def gcal_op(tok, h, op):
+    base = CAL_API + "/calendars/primary/events"
+    gid = op["id"]
+    url = base + "/" + urllib.parse.quote(gid, safe="")
+    etag = op.get("etag") if isinstance(op.get("etag"), str) and 0 < len(op["etag"]) <= 120 else ""
+    if op["op"] == "del":
+        status, d = fetch(url, headers=gcal_headers(tok, {"If-Match": etag} if etag else None), method="DELETE")
+        gcal_lapsed(status, d, h)
+        return gcal_result(op, status, d)
+    body = {k: v for k, v in (op.get("body") or {}).items() if k in GCAL_KEYS}
+    raw = json.dumps(body, separators=(",", ":")).encode("utf-8")
+    if etag:
+        status, d = fetch(url, raw, gcal_headers(tok, {"If-Match": etag}), method="PATCH")
+        gcal_lapsed(status, d, h)
+        return gcal_result(op, status, d)
+    ins = dict(body, id=gid)
+    status, d = fetch(base, json.dumps(ins, separators=(",", ":")).encode("utf-8"), gcal_headers(tok), method="POST")
+    gcal_lapsed(status, d, h)
+    if status == 409:   # the id is taken: ours from an earlier try whose answer was lost, or a cancelled one; update it in place
+        s2, cur = fetch(url, headers=gcal_headers(tok), method="GET")
+        gcal_lapsed(s2, cur, h)
+        if s2 == 200 and isinstance(cur, dict) and isinstance(cur.get("etag"), str):
+            status, d = fetch(url, raw, gcal_headers(tok, {"If-Match": cur["etag"]}), method="PATCH")
+            gcal_lapsed(status, d, h)
+    return gcal_result(op, status, d)
+
+
+def gcal_list(tok, h, sync_token, min_day):
+    """-> (items, next sync token or "", reset)"""
+    reset = False
+    while True:
+        items, page_token, nxt = [], "", ""
+        for _ in range(GCAL_PAGES):
+            q = {"maxResults": "250", "showDeleted": "false" if not sync_token else "true", "singleEvents": "false", "fields": "nextPageToken,nextSyncToken,items(%s)" % GFIELDS}
+            if sync_token:
+                q["syncToken"] = sync_token
+            elif re.match(r"^\d{4}-\d\d-\d\d$", min_day or ""):
+                q["timeMin"] = min_day + "T00:00:00Z"
+            if page_token:
+                q["pageToken"] = page_token
+            status, d = fetch(CAL_API + "/calendars/primary/events?" + urllib.parse.urlencode(q), headers=gcal_headers(tok), timeout=30)
+            gcal_lapsed(status, d, h)
+            if status == 410 and sync_token:   # the token is gone: only the remote snapshot starts over
+                sync_token, reset = "", True
+                break
+            if status != 200 or not isinstance(d, dict):
+                raise Bad(503, "unavailable: Google 캘린더를 읽지 못했어요")
+            items.extend(x for x in (d.get("items") or []) if isinstance(x, dict))
+            page_token = d.get("nextPageToken") or ""
+            if not page_token:
+                nxt = d.get("nextSyncToken") if isinstance(d.get("nextSyncToken"), str) else ""
+                return items, nxt, reset
+        else:
+            raise Bad(503, "unavailable: Google 캘린더를 읽지 못했어요")
+
+
+def do_gcal(body):
+    h = check_ch(body)
+    with lock:
+        ok = h in tokens and h in writers
+        if ok:
+            used[h] = time.time()
+    if not ok:
+        raise Bad(401, "not_connected: 구글 캘린더를 연결해 주세요")
+    ops = body.get("ops")
+    ops = ops if isinstance(ops, list) else []
+    clean = []
+    for o in ops[:GCAL_OPS]:
+        if isinstance(o, dict) and o.get("op") in ("put", "del") and isinstance(o.get("id"), str) and GID_RE.match(o["id"]):
+            clean.append(o)
+    get = [g for g in (body.get("get") if isinstance(body.get("get"), list) else [])[:GCAL_OPS] if isinstance(g, str) and GID_RE.match(g)]
+    tok = access_token(h)
+    results = [gcal_op(tok, h, o) for o in clean]
+    sync_token = body.get("tok") if isinstance(body.get("tok"), str) and len(body["tok"]) <= 2000 else ""
+    items, nxt, reset = gcal_list(tok, h, sync_token, body.get("min"))
+    have = {x.get("id") for x in items}
+    for g in get:
+        if g in have:
+            continue
+        status, d = fetch(CAL_API + "/calendars/primary/events/" + urllib.parse.quote(g, safe="") + "?fields=" + urllib.parse.quote(GFIELDS),
+                          headers=gcal_headers(tok))
+        gcal_lapsed(status, d, h)
+        if status == 200 and isinstance(d, dict):
+            items.append(d)
+    return {"ok": True, "now": now_ms(), "tok": nxt, "reset": reset, "items": items, "results": results}
 
 
 # ------------------------------------------------------------------ weather
@@ -594,7 +774,7 @@ def do_weather(body):
 
 
 ROUTES = {"/agenda/state": do_state, "/agenda/connect": do_connect, "/agenda/disconnect": do_disconnect,
-          "/agenda/events": do_events, "/agenda/weather": do_weather}
+          "/agenda/events": do_events, "/agenda/weather": do_weather, "/agenda/gcal": do_gcal}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -654,7 +834,7 @@ class Handler(BaseHTTPRequestHandler):
                 n = int(self.headers.get("Content-Length", "-1"))
             except ValueError:
                 n = -1
-            if n < 0 or n > MAX_BODY:
+            if n < 0 or n > BIG_BODY.get(path, MAX_BODY):
                 self.close_connection = True
                 raise Bad(400, "invalid_argument: body too large or unsized")
             raw = self.rfile.read(n) if n else b""
@@ -680,6 +860,7 @@ def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else PORT
     load_tokens()
     load_used()
+    load_writers()
     threading.Thread(target=prune_loop, daemon=True).start()
     srv = ThreadingHTTPServer((HOST, port), Handler)
     srv.daemon_threads = True

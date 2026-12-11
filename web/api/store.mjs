@@ -18,7 +18,7 @@ export const VALUE_MAX = 9216;   // Apps Script: 9 KB per value (the 500 KB tota
 export const NOTES_VALUE_MAX = 256 * 1024;
 // Also large, server-only documents (team cmxix7sf0, 2026-12-11): `clock` (world clock, stopwatch), the shortcut buckets `links:0`..`links:f`
 // with `linkmeta` and `linkuse` (server/Links.js) and `cal` (server/Cal.js, up to 5,000 events). An icon (`licon:<id>`, 64 px PNG as base64) is small.
-export const CAL_VALUE_MAX = 2 * 1024 * 1024;
+export const CAL_VALUE_MAX = 4 * 1024 * 1024;   // CAL_.BYTES (server/Cal.js) is 3 MB; the stored value wraps it with seq, at and by
 export const ICON_VALUE_MAX = 20 * 1024;
 export const LINKS_VALUE_MAX = 1024 * 1024;   // a shortcut bucket (an account: 16 of them, 8 MB together, server/Links.js LINKS_.ACCOUNT_BYTES), `linkmeta`, `linkuse`
 export const valueMax = k => (/:(notes|alarms|clock)$/.test(k) ? NOTES_VALUE_MAX : /:(links:[0-9a-f]|linkmeta|linkuse)$/.test(k) ? LINKS_VALUE_MAX : /:cal$/.test(k) ? CAL_VALUE_MAX
