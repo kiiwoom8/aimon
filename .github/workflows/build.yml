@@ -34,8 +34,11 @@ jobs:
 
       - name: Build
         run: |
-          # -k: every object that fails says so in one run (newer GCC warnings, -Werror), not only the first
+          # -k: every object that fails says so in one run (newer GCC warnings, -Werror), not only the first. The errors also go
+          # into the run's annotations, which can be read without signing in to GitHub.
+          set -o pipefail
+          fail() { grep -E "error:|undefined reference|\*\*\*" build.log | head -25 | cut -c1-200 | awk '{printf "%s%%0A", $0}' > e.txt; echo "::error title=${{ matrix.name }}::$(cat e.txt)"; exit 1; }
           make -k CC=${{ matrix.cc }} WINDRES=${{ matrix.windres }} \
-               CFLAGS="-Wall -Wextra -O2 -std=gnu11 -Werror"
+               CFLAGS="-Wall -Wextra -O2 -std=gnu11 -Werror" 2>&1 | tee build.log || fail
           make CC=${{ matrix.cc }} WINDRES=${{ matrix.windres }} \
-               CFLAGS="-Wall -Wextra -O2 -std=gnu11 -Werror" probe check shutdown-test slots-test loadprobe record-test
+               CFLAGS="-Wall -Wextra -O2 -std=gnu11 -Werror" probe check shutdown-test slots-test loadprobe record-test 2>&1 | tee build.log || fail
