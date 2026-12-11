@@ -1081,9 +1081,9 @@ void notes_on_timer(void)
     BOOL holder;
     if (!g_inited) return;
     holder = tailmon_presence_holds() && !secretary_presence_offscreen();
-    if ((g_want != 0) != holder) {
-        InterlockedExchange(&g_want, holder ? 1 : 0);
-        if (holder && g_ev) SetEvent(g_ev);   // read the notes as soon as she is here
+    if ((g_want != 0) != (holder && g_cfg.module_note)) {
+        InterlockedExchange(&g_want, holder && g_cfg.module_note ? 1 : 0);
+        if (g_want && g_ev) SetEvent(g_ev);   // read the notes as soon as she is here
     }
     if (InterlockedExchange(&g_fail, 0)) {
         WCHAR words[200];
@@ -1093,8 +1093,8 @@ void notes_on_timer(void)
         LeaveCriticalSection(&g_cs);
         tray_balloon(TX(T_NOTE_TITLE), words[0] ? words : TX(T_NOTE_FAIL));
     }
-    note_card(holder);
-    if (!g_cfg.module_tips) { if (g_tip_app >= 0 && !secretary_note_shown()) g_tip_app = -1; return; }
+    note_card(holder && g_cfg.module_note);
+    if (!g_cfg.module_tips || !g_cfg.module_shortcuts) { if (g_tip_app >= 0 && !secretary_note_shown()) g_tip_app = -1; return; }
     if (!g_store_loaded) store_load();
     tip_sample();
     tip_card(holder);
@@ -4039,7 +4039,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProcW(wnd, msg, wp, lp);
 }
 
-BOOL notes_can_open(void) { return g_inited && aimon_signed_in(); }
+BOOL notes_can_open(void) { return g_inited && g_cfg.module_note && aimon_signed_in(); }
 
 static void panel_destroy(void)
 {
@@ -4197,8 +4197,26 @@ static void panel_open(void)
 
 void notes_open(void)
 {
-    if (!g_inited || !aimon_signed_in()) return;
+    if (!notes_can_open()) return;
     panel_open();
+}
+
+// The 메모 or 바로가기 module was switched off ([modules] note, shortcuts): what it shows closes. Nothing is written but the
+// half-typed text, which the closing panel keeps as a draft as it always does.
+void notes_config_changed(void)
+{
+    if (!g_inited) return;
+    if (!g_cfg.module_note) {
+        panel_close_now();
+        if (g_card_id[0]) {
+            if (secretary_note_shown()) secretary_note_hide();
+            g_card_id[0] = 0;
+        }
+    }
+    if (!g_cfg.module_shortcuts && g_tip_app >= 0) {
+        if (secretary_note_shown()) secretary_note_hide();
+        g_tip_app = -1;
+    }
 }
 
 // ---------------------------------------------------------------------------

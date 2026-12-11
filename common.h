@@ -752,6 +752,7 @@ void notes_start(void);                         // end of tailmon_presence_start
 void notes_stop_begin(void);                    // tailmon_presence_stop: the worker is told to stop (no wait)
 int  notes_stop(DWORD until);                   // tailmon_presence_stop: the worker ends, nothing is written after; returns 1 if it did not by `until`
 void notes_on_timer(void);                      // tailmon_presence_on_timer, every 3 s: the due note's card, the tip, the foreground app's day
+void notes_config_changed(void);                // UI thread: [modules] note / shortcuts switched off closes the panel and its cards
 void notes_wake(void);                          // any thread: the account's `notes` document changed
 BOOL notes_can_open(void);                      // signed in with Google: the bubble offers 메모
 void notes_open(void);                          // the bubble's 메모: the notes panel (a second call closes it)

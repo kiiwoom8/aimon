@@ -41,6 +41,7 @@ static const WCHAR *const names[] = {L"Gmail", L"YouTube", L"네이버 카페", 
 static int g_fail, g_checks;
 #define CHECK(cond, what) do { ++g_checks; if (!(cond)) { ++g_fail; printf("FAIL: %s\n", what); } } while (0)
 
+
 static void shortcuts(int n)
 {
     int i;
@@ -233,6 +234,7 @@ int main(void)
     QueryPerformanceFrequency(&animation_frequency);
     for (scale = 0; scale < 2; ++scale) {
         dpi = scale ? 144 : 96;
+        g_cfg.module_shortcuts = 1;
         g_cfg.secretary_roam = 1;
         g_cfg.secretary_play = 0;
         g_cfg.secretary_size = 4;
@@ -427,6 +429,34 @@ int main(void)
             state(5, FALSE, TRUE);
             lstrcpynW(g_cfg.secretary_bubble, L"feed:f,edit:e,-page,-screen,-record,-file,-clip,-find,-note", 256);
             opened = TRUE;
+            {   // the 바로가기 module off ([modules] shortcuts): no row, no 바로가기 편집, the number keys and typing do nothing; the
+                // settings keep every shortcut, and on again they are all back
+                int full, slots_before = 0, slots_after = 0, k;
+                SecretaryShortcut kept[SECRETARY_SLOTS];
+                CopyMemory(kept, g_cfg.secretary_shortcuts, sizeof(kept));
+                for (k = 0; k < SECRETARY_SLOTS; ++k) slots_before += g_cfg.secretary_shortcuts[k].target[0] != 0;
+                build_bubble(FALSE, TRUE);
+                full = speech.size.cy;
+                g_cfg.module_shortcuts = 0;
+                filter[0] = L'g'; filter[1] = 0; filter_len = 1;
+                build_bubble(FALSE, TRUE);
+                shot(folder, L"shortcuts-off");
+                CHECK(row_count == 0 && base_count == 0 && filter_len == 0, "shortcuts off: no rows, the typed filter is gone");
+                for (k = 0; k < action_count; ++k) CHECK(actions[k] != BUBBLE_EDIT && actions[k] != BUBBLE_ADD_PAGE, "shortcuts off: no 바로가기 편집, no 이 페이지 추가");
+                CHECK(speech.size.cy < full && list_area() == -9 && visible_rows() == 0, "shortcuts off: the list takes no room");
+                select_slot(0);
+                CHECK(pending_slot < 0 && opened, "shortcuts off: a number key opens nothing");
+                filter_add(L"g");
+                CHECK(filter_len == 0, "shortcuts off: typing filters nothing");
+                CHECK(free_slot() < 0, "shortcuts off: nothing can be added");
+                for (k = 0; k < SECRETARY_SLOTS; ++k) slots_after += g_cfg.secretary_shortcuts[k].target[0] != 0;
+                CHECK(slots_after == slots_before && memcmp(kept, g_cfg.secretary_shortcuts, sizeof(kept)) == 0, "shortcuts off: the shortcuts are kept");
+                g_cfg.module_shortcuts = 1;
+                build_bubble(FALSE, TRUE);
+                CHECK(row_count == 5 && speech.size.cy == full, "shortcuts on again: all rows are back");
+                state(5, FALSE, TRUE);
+                opened = TRUE;
+            }
             bubble_front = NULL;
             action_count = 0;
             build_bubble(FALSE, TRUE);   // from the layout now in the settings

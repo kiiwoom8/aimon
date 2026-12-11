@@ -1457,9 +1457,11 @@ static ARGB avatar_colour(const WCHAR *label)
 // list_slots: the rows the list has room for, fixed while the bubble is open (so typing a filter, deleting a row or
 // pinning one never resizes the window); the filter shows fewer rows in the same room.
 static int list_slots;
+static BOOL list_shown = TRUE;   // the 바로가기 module is on ([modules] shortcuts): off, the bubble has no list and typing filters nothing
 static int visible_rows(void) { return row_count < list_slots ? row_count : list_slots; }
 static int list_height(void) { return visible_rows() ? ROW_PITCH * visible_rows() - (ROW_PITCH - ROW_H) : 0; }
-static int list_area(void) { return list_slots ? ROW_PITCH * list_slots - (ROW_PITCH - ROW_H) : EMPTY_H; }
+static int list_area(void) { if (!list_shown) return -9;   // the divider takes the list's place
+    return list_slots ? ROW_PITCH * list_slots - (ROW_PITCH - ROW_H) : EMPTY_H; }
 static int list_max(void) { return (row_count - visible_rows()) * ROW_PITCH; }
 static int list_clamp(int off) { int m = list_max(); return off < 0 ? 0 : off > m ? m : off; }
 static int divider_y(void) { return LIST_Y + list_area() + 9; }
@@ -1823,7 +1825,7 @@ static void build_rows(void)
     query[63] = 0;
     row_count = 0;
     for (i = 0; i < SECRETARY_SLOTS; ++i)
-        if (g_cfg.secretary_shortcuts[i].target[0] && label_matches(g_cfg.secretary_shortcuts[i].label, query))
+        if (list_shown && g_cfg.secretary_shortcuts[i].target[0] && label_matches(g_cfg.secretary_shortcuts[i].label, query))
             rows[row_count++] = i;
     qsort(rows, (size_t)row_count, sizeof(rows[0]), row_order);
 }
@@ -1844,6 +1846,7 @@ static void filter_changed(void)
 static void filter_add(const WCHAR *text)
 {
     int n = (int)wcslen(text), room = (int)(sizeof(filter) / sizeof(filter[0])) - 1 - filter_len;
+    if (!list_shown) return;
     if (n > room) n = room;
     if (n <= 0) return;
     CopyMemory(filter + filter_len, text, (size_t)n * sizeof(WCHAR));
@@ -2136,7 +2139,7 @@ static void draw_bubble(void)
             else if (base_count > 3) right_w = 96;
             if (ITEM_W - 12 - right_w > title_w) title_w = ITEM_W - 12 - right_w;
         }
-        text96_fit(g, brush, font_title, format_left, TX(T_B_SHORTCUTS), ITEM_X + 6, CARD_Y + 9, title_w, 30, bt->ink);
+        text96_fit(g, brush, font_title, format_left, list_shown ? TX(T_B_SHORTCUTS) : L"Aimon", ITEM_X + 6, CARD_Y + 9, title_w, 30, bt->ink);
     }
     if (filter_len || comp[0]) {   // what is typed: a search chip in the header (letters filter, Backspace edits, Esc clears)
         WCHAR shown[64];
@@ -2201,7 +2204,7 @@ static void draw_bubble(void)
         } else {
             text96_fit(g, brush, font_small, format_center, TX(T_B_NO_MATCH), ITEM_X, LIST_Y, ITEM_W, h, bt->ink);
         }
-    } else {   // nothing to list yet
+    } else if (list_shown) {   // nothing to list yet
         fill96(g, brush, ITEM_X, LIST_Y, ITEM_X + ITEM_W, LIST_Y + EMPTY_H, 12, bt->surface2);
         if (bt->hc) stroke96(g, ITEM_X, LIST_Y, ITEM_X + ITEM_W, LIST_Y + EMPTY_H, 12, 1, bt->line);
         text96_fit(g, brush, font_strong, format_center, TX(T_B_EMPTY), ITEM_X, LIST_Y + 9, ITEM_W, 22, bt->ink);
@@ -2353,6 +2356,7 @@ void secretary_dismiss(void)
 static int free_slot(void)
 {
     int i;
+    if (!g_cfg.module_shortcuts) return -1;   // 바로가기 off: nothing is added (a dropped link, 이 페이지 추가)
     for (i = 0; i < SECRETARY_SLOTS; ++i)
         if (!g_cfg.secretary_shortcuts[i].target[0]) return i;
     return -1;
@@ -2768,6 +2772,7 @@ static BOOL bubble_button_now(int kind, BOOL off, HWND front)
     if (off && !running) return FALSE;
     switch (kind) {
     case BUBBLE_ADD_PAGE: return free_slot() >= 0 && (app_window(front, L"chrome.exe") || app_window(front, L"msedge.exe"));
+    case BUBBLE_EDIT: return g_cfg.module_shortcuts;
     case BUBBLE_SCREEN: return GetSystemMetrics(SM_CMONITORS) > 1;
     // The 화면 녹화 module: start (record_mode, or its choice menu) or stop, as its hotkey does.
     case BUBBLE_RECORD: return g_cfg.module_record || running;
@@ -2814,9 +2819,15 @@ static void build_bubble(BOOL keyboard, BOOL refresh)
         undo_until = 0;
     }
     row_menu = -1;
+    list_shown = g_cfg.module_shortcuts != 0;
+    if (!list_shown) {   // switched off while the bubble is open: what belongs to the list goes too
+        filter[0] = comp[0] = 0;
+        filter_len = 0;
+        undo_until = 0;
+    }
     base_count = 0;
     for (i = 0; i < SECRETARY_SLOTS; ++i)
-        if (g_cfg.secretary_shortcuts[i].target[0]) ++base_count;
+        if (list_shown && g_cfg.secretary_shortcuts[i].target[0]) ++base_count;
     list_slots = base_count < SECRETARY_BUBBLE_ROWS ? base_count : SECRETARY_BUBBLE_ROWS;
     {   // a carried row (and the rows' easing) goes on through a refresh that left the rows as they were (the settings
         // watcher's reload after the bubble's own save); new rows put it back
@@ -3064,7 +3075,7 @@ static void run_bubble_action(int action)
     case BUBBLE_ADD_PAGE:
         add_current_page();
         break;
-    case BUBBLE_EDIT:   // one editor for PC and phone: 아이몬 메뉴 → 설정 → 바로가기 (web.html reads #c=<code>&p=settings&s=shortcuts)
+    case BUBBLE_EDIT:   // one editor for PC and phone: 아이몬 메뉴 → 설정 → 바로가기 (web.html reads #c=<code>&s=shortcuts: 모듈 → 바로가기)
         aimon_web_open_at("settings&s=shortcuts");
         break;
     case BUBBLE_SCREEN:
@@ -3109,7 +3120,7 @@ static void run_bubble_action(int action)
 
 static void select_slot(int slot)
 {
-    if (!opened || slot < 0 || slot >= SECRETARY_SLOTS ||
+    if (!opened || !list_shown || slot < 0 || slot >= SECRETARY_SLOTS ||
         !g_cfg.secretary_shortcuts[slot].target[0] || pending_slot >= 0) return;
     selected = slot;
     slotmeta_used(slot);   // counted and synced (the slots document's meta); the order is pinned, then slot
@@ -5881,7 +5892,7 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_IME_STARTCOMPOSITION:   // the bubble shows the composition itself, in its header
             return 0;
         case WM_IME_COMPOSITION:
-            ime_compose(lp);
+            if (list_shown) ime_compose(lp);
             return 0;
         case WM_IME_ENDCOMPOSITION:
             if (comp[0]) {

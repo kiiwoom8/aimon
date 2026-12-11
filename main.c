@@ -1273,6 +1273,7 @@ void app_reload_config(BOOL notify)
     zsync_config_changed();
     tailmon_presence_config_changed();
     recorder_config_changed();
+    notes_config_changed();
     tray_update();
     touchpad_update();
     app_log(L"config: reloaded");
