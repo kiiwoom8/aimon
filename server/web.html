@@ -97,16 +97,18 @@ window.AIMON_FIRST = (function () {
   .grid2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:start; }
   @media (max-width:759px) { .grid2 { grid-template-columns:1fr; } }
   .card { background:var(--surface); border:1px solid var(--line); border-radius:var(--r-lg); padding:18px; box-shadow:var(--shadow); min-width:0; }
-  .card-head { display:flex; align-items:center; gap:8px; margin-bottom:12px; min-height:28px; }
+  .card-head { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px; min-height:28px; }
   .card-head h2 { font-size:16px; font-weight:750; }
   .card-head .grow { flex:1; }
+  .card-head > .btn { max-width:100%; }
+  /* narrow screen or large font: buttons that do not fit drop to the next line instead of leaving the card */
   .chip { display:inline-flex; align-items:center; gap:4px; height:24px; padding:0 9px; border-radius:12px; background:var(--surface-2);
     color:var(--ink-2); font-size:12px; font-weight:650; white-space:nowrap; }
   .chip.acc { background:var(--acc-soft); color:var(--acc); }
   .chip .ms { font-size:15px; }
   .row { display:flex; align-items:center; gap:10px; min-width:0; }
   .row .grow { flex:1; min-width:0; }
-  .list > * + * { border-top:1px solid var(--line); }
+  .row > input, .row > select { min-width:0; }  .list > * + * { border-top:1px solid var(--line); }
   .item { display:flex; align-items:center; gap:12px; padding:12px 0; min-width:0; }
   .list > .item:first-child { padding-top:2px; }
   .list > .item:last-child { padding-bottom:2px; }
@@ -337,7 +339,8 @@ window.AIMON_FIRST = (function () {
   .sc-list.sorting .sc-row:not(.lift) { transition:transform .16s ease; }
   .sc-row.lift { z-index:2; border-radius:12px; box-shadow:0 12px 28px -10px rgba(0,0,0,.4); cursor:grabbing; }
   .sc-row.lift + .sc-row { border-top-color:transparent; }
-  .sc-bar { display:flex; gap:8px; align-items:center; margin-bottom:8px; }
+  .sc-bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+  .sc-bar .sc-find { flex:1 1 160px; }
   .sc-find { position:relative; flex:1; min-width:0; }
   .sc-find .ms { position:absolute; left:10px; top:50%; transform:translateY(-50%); font-size:19px; color:var(--ink-3); pointer-events:none; }
   .sc-find input { padding-left:36px; }

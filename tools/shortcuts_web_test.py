@@ -167,6 +167,17 @@ def run(browser, url):
             pg.wait_for_timeout(600); pg.screenshot(path=os.environ['SC_PICS'] + '/desktop.png', full_page=True, clip={'x': 0, 'y': 0, 'width': 900, 'height': 900})
             pg.set_viewport_size({'width': 390, 'height': 800}); pg.wait_for_timeout(600); pg.screenshot(path=os.environ['SC_PICS'] + '/phone.png', full_page=True, clip={'x': 0, 'y': 0, 'width': 390, 'height': 800})
             pg.set_viewport_size({'width': 900, 'height': 900})
+        # --- narrow screen and large font: every header button, the search bar and the kind chips stay inside the card
+        pg.evaluate("document.getElementById('scAddApp').hidden = false; document.documentElement.style.fontSize = '150%'")
+        for w in (320, 360):
+            pg.set_viewport_size({'width': w, 'height': 800}); pg.wait_for_timeout(300)
+            out = pg.evaluate("""() => { const c = document.getElementById('scCard').getBoundingClientRect(); const bad = [];
+                for (const e of document.querySelectorAll('#scCard .card-head > *, #scCard .sc-bar > *, #scCard .sc-kinds > *')) {
+                    const r = e.getBoundingClientRect(); if (r.width && (r.right > c.right + 0.5 || r.left < c.left - 0.5)) bad.push(e.id || e.className); }
+                return bad; }""")
+            check(not out, 'nothing leaves the card at %d px wide, large font: %s' % (w, out))
+        pg.evaluate("document.documentElement.style.fontSize = ''; document.getElementById('scAddApp').hidden = true")
+        pg.set_viewport_size({'width': 900, 'height': 900})
         # --- reorder with the keyboard (own order, no search)
         pg.fill('#scQ', ''); pg.click('.sc-crumb >> nth=0'); until("sc.fold === ''")
         first = rows()[0]
