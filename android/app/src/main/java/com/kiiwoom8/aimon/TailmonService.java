@@ -934,6 +934,8 @@ public class TailmonService extends Service {
                 JSONObject presence = v.optJSONObject("presence");
                 JSONObject docs = v.optJSONObject("docs");
                 JSONObject slots = docs == null ? null : docs.optJSONObject("slots");
+                boolean linksChanged = docs != null && (docs.optJSONObject("linkmeta") != null || docs.optJSONObject("links:0") != null
+                        || boot);   // the shortcut list (server/Links.js) moved on another device or the web page; also at the first answer
                 JSONObject pet = docs == null ? null : docs.optJSONObject("pet");   // settings: the boot read applies too
                 JSONObject modules = docs == null ? null : docs.optJSONObject("modules");   // 화면 녹화 and its settings
                 JSONObject cmd = boot || docs == null ? null : docs.optJSONObject("c-" + id.device.replace(':', '-'));
@@ -945,6 +947,7 @@ public class TailmonService extends Service {
                     if (destroyed || gen != pollGen || !id.device.equals(Account.device(this))) return;
                     me = id.device;
                     if (slots != null) Account.storeSlots(this, id, slots);
+                    if (linksChanged) Links.syncAsync(this, () -> { if (!destroyed) refreshBubbleRows(); });   // the apps and long lists of the bubble
                     if (pet != null && Account.storePet(this, id, pet)) applyPet();
                     if (modules != null) {
                         boolean alarmWas = Alarms.moduleOn(this);
@@ -1321,6 +1324,8 @@ public class TailmonService extends Service {
 
     /** the summon widget shows while she is not on this phone: another device has her, she is parked, or nobody does
      *  (only after a server answer, never offline: a widget that cannot summon would mislead) */
+    private void refreshBubbleRows() { if (bubble != null) bubble.refreshRows(); }
+
     private void refreshWidget() {
         if (widget == null || destroyed) return;
         // It stays up while the screen is off (Kim 2026-12-03: "even when my mobile and pc screen is off, the summoning
@@ -2354,6 +2359,7 @@ public class TailmonService extends Service {
         @Override public void setSize(int step) { TailmonService.setSize(TailmonService.this, step); }
 
         @Override public void used(int slot) {   // a use: the count of the slots document's meta goes up, on every device
+            if (slot > ShortcutsActivity.SLOTS) { Links.used(TailmonService.this, Links.rowId(slot)); return; }   // an extra row (Links)
             Account.editSlots(TailmonService.this, (slots, meta) -> {
                 String key = Integer.toString(slot);
                 if (slots.optString(key, "").isEmpty()) return;
@@ -2363,6 +2369,7 @@ public class TailmonService extends Service {
         }
 
         @Override public void pin(int slot, boolean on) {
+            if (slot > ShortcutsActivity.SLOTS) { Links.pin(TailmonService.this, Links.rowId(slot), on); return; }
             Account.editSlots(TailmonService.this, (slots, meta) -> {
                 String key = Integer.toString(slot);
                 if (slots.optString(key, "").isEmpty()) return;
@@ -2373,6 +2380,7 @@ public class TailmonService extends Service {
         }
 
         @Override public void remove(int slot) {
+            if (slot > ShortcutsActivity.SLOTS) { Links.trash(TailmonService.this, Links.rowId(slot), null); return; }   // to the trash, 30 days
             Account.editSlots(TailmonService.this, (slots, meta) -> {
                 slots.remove(Integer.toString(slot));
                 meta.remove(Integer.toString(slot));
@@ -2380,6 +2388,7 @@ public class TailmonService extends Service {
         }
 
         @Override public void restore(int slot, String raw, boolean pin, int uses) {   // 실행 취소
+            if (slot > ShortcutsActivity.SLOTS) { Links.restore(TailmonService.this, raw); return; }   // raw is the link id
             Account.editSlots(TailmonService.this, (slots, meta) -> {
                 String key = Integer.toString(slot);
                 if (!slots.optString(key, "").isEmpty()) return;   // the slot was taken meanwhile: not overwritten
@@ -2389,6 +2398,7 @@ public class TailmonService extends Service {
         }
 
         @Override public void move(int slot, String raw, int target, String targetRaw, boolean after) {   // a row dragged in the bubble
+            if (slot > ShortcutsActivity.SLOTS || target > ShortcutsActivity.SLOTS) return;   // the extra rows are ordered on the web page
             Account.editSlots(TailmonService.this, (slots, meta) -> ShortcutsActivity.move(slots, meta, slot, raw, target, targetRaw, after));
         }
 
@@ -2430,6 +2440,9 @@ public class TailmonService extends Service {
                 }
                 case PetBubble.FEED:   // 밥 주기: one meal from the stock (server feed, docs/SPECIES.md 4.3); the answer says what happened
                     feed();
+                    break;
+                case PetBubble.PAGE:     // 이 페이지 추가: the copied address (a transparent activity reads the clipboard in front), AddPageActivity
+                    AddPageActivity.start(TailmonService.this);
                     break;
                 case PetBubble.CLIP:     // 클립보드 보내기: a transparent activity reads the clipboard while in front, then sends it (Handoff)
                     ClipActivity.start(TailmonService.this);

@@ -43,6 +43,12 @@
         </activity>
         <activity android:name=".ShortcutsActivity" android:exported="false" android:excludeFromRecents="true"
             android:taskAffinity="com.kiiwoom8.aimon.shortcuts" android:theme="@android:style/Theme.Material.Light.Dialog.Alert"/>
+        <!-- 앱 추가: this phone's apps as a list, a pick becomes an `app` shortcut with its icon (the web editor's button, AimonApp.pickApp) -->
+        <activity android:name=".AppPickActivity" android:exported="false" android:excludeFromRecents="true"
+            android:taskAffinity="com.kiiwoom8.aimon.apppick" android:theme="@android:style/Theme.Material.Light.Dialog.Alert"/>
+        <!-- the bubble's 이 페이지 추가: reads the copied address while in front (Android 10+), adds it, finishes -->
+        <activity android:name=".AddPageActivity" android:exported="false" android:excludeFromRecents="true" android:noHistory="true"
+            android:taskAffinity="com.kiiwoom8.aimon.addpage" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
         <!-- Share → Aimon: the PC bubble's 이 페이지 추가 on the phone -->
         <activity android:name=".ShareActivity" android:exported="true" android:excludeFromRecents="true"
             android:label="@string/share_name" android:noHistory="true"

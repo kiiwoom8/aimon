@@ -907,7 +907,7 @@ One table decides what Plus changes (`LIMITS_`, `limits_(aid)`):
   when it is signed and at most `AIMON_PARCEL_MAX_PLUS` (1 GB); a ticket without `m` keeps 50 MB; the Caddy route's `max_size` is 1025 MB. The PC and the phone check 1 GB
   before asking; the server's answer is the real limit.
 - **Slots.** (2026-12-11) No count limit for anyone; `status.plus.slots` is kept for old pages. The old `slots` document is the derived view of the first 30 web links.
-  PC and phone still show 1-30: raising `SECRETARY_SLOTS` / `ShortcutsActivity.SLOTS` to 60 is the one client step left.
+  The PC and the phone keep slots 1-30 as numbered rows and show the rest as extra rows (`zlinks.c`, `Links.java`); the web editor shows everything.
 - Tests: `tools/plus_test.mjs`, `tools/parcel_vm_test.py` (the VM's `m` handling).
 
 ## Species ideas (since 2026-12-04)

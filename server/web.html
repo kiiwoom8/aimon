@@ -611,7 +611,8 @@ window.AIMON_FIRST = (function () {
           <div class="card-head"><h2 id="scTitle">바로가기</h2><span class="chip" id="scCount"></span><span class="grow"></span>
             <button class="btn sm ghost icon" id="scSelBtn" disabled title="여러 개 고르기" aria-label="여러 개 고르기"><span class="ms">checklist</span></button>
             <button class="btn sm ghost icon" id="scNewFolder" title="새 폴더" aria-label="새 폴더"><span class="ms">create_new_folder</span></button>
-            <button class="btn sm p" id="scAdd" disabled><span class="ms">add_link</span>추가</button></div>
+            <button class="btn sm p" id="scAdd" disabled><span class="ms">add_link</span>추가</button>
+            <button class="btn sm" id="scAddApp" hidden><span class="ms">apps</span>앱 추가</button></div>
           <div class="mute" style="margin:-6px 2px 8px">펫 말풍선에 나오는 바로가기예요. 모든 PC와 폰에 같이 적용되고, 개수 제한이 없어요. 이름이나 주소를 눌러 고쳐요.
             PC에서는 맨 위 1~9번을 숫자 키로 바로 열어요.</div>
           <div class="sc-bar"><div class="sc-find"><span class="ms" aria-hidden="true">search</span><input id="scQ" type="search" placeholder="이름, 주소, 폴더로 찾기 (초성도 돼요)" aria-label="바로가기 찾기" enterkeyhint="search" autocomplete="off"></div>
@@ -1942,6 +1943,8 @@ document.addEventListener('click', function (e) {
   else setPet({ tsize: Number(b.dataset.tsize) }, '말풍선 글자 크기를 바꿨어요.');
 });
 $('scAdd').addEventListener('click', function () { scOpen(null); });
+/* the phone's apps are the phone's to list: inside the app the native list opens (AimonApp.pickApp; AppPickActivity) and the pick comes back as a change the page follows */
+if (PHONE && APP && typeof APP.pickApp === 'function') { $('scAddApp').hidden = false; $('scAddApp').addEventListener('click', function () { try { APP.pickApp(); } catch (e) {} }); }
 function scOpenFolder(id) { sc.fold = id; sc.q = ''; $('scQ').value = ''; sc.shown = SC_SHOW; renderSc(); }
 $('scCard').addEventListener('click', function (e) {
   var b = e.target.closest('button');

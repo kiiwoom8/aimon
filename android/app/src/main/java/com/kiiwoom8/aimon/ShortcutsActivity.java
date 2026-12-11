@@ -28,9 +28,13 @@ public final class ShortcutsActivity extends Activity {
         final String raw;      // "label | target" as stored
         final boolean pin;     // pinned: listed first (the slots document's meta)
         final int uses;        // how often it was opened, on any device
-        Slot(int slot, String label, Uri url, String raw, boolean pin, int uses) {
-            this.slot = slot; this.label = label; this.url = url; this.raw = raw; this.pin = pin; this.uses = uses;
+        final String link;     // an extra row (slot above SLOTS: an app or a web address past the numbered ones, Links.extras): its link id, else null
+        Slot(int slot, String label, Uri url, String raw, boolean pin, int uses) { this(slot, label, url, raw, pin, uses, null); }
+        Slot(int slot, String label, Uri url, String raw, boolean pin, int uses, String link) {
+            this.slot = slot; this.label = label; this.url = url; this.raw = raw; this.pin = pin; this.uses = uses; this.link = link;
         }
+        /** the app's package for an app row, else null */
+        String pkg() { return link != null && url != null && "package".equals(url.getScheme()) ? url.getSchemeSpecificPart() : null; }
     }
 
     @Override public void onCreate(Bundle state) {
@@ -48,6 +52,7 @@ public final class ShortcutsActivity extends Activity {
             try {
                 Account.Id id = Account.ensure(this);
                 Account.storeSlots(this, id, Account.request(this, id, "get", new JSONArray().put("slots"), 30000));
+                try { Links.sync(this); } catch (Exception ignored) { /* the cached list shows */ }
             } catch (Exception e) { message = Account.message(e); }
             final String empty = message;
             runOnUiThread(() -> { if (!isDestroyed() && !isFinishing()) render(empty); });
@@ -81,7 +86,20 @@ public final class ShortcutsActivity extends Activity {
             out.add(new Slot(i, label, url, value, m != null && m.optInt(0) != 0, m == null ? 0 : Math.max(0, m.optInt(1))));
         }
         Collections.sort(out, (a, b) -> a.pin != b.pin ? (a.pin ? -1 : 1) : a.slot - b.slot);
-        return out;
+        // the account's other shortcuts after the numbered ones (no limit on how many: server/Links.js): this phone's apps and the
+        // web addresses past slot 30, rows SLOTS + 1 and up (raw is the link id); pinned ones among the pinned, as the PC's
+        List<Links.Item> more = Links.extras(c);
+        ArrayList<Slot> extra = new ArrayList<>();
+        for (int k = 0; k < more.size(); k++) {
+            Links.Item it = more.get(k);
+            extra.add(new Slot(SLOTS + 1 + k, it.label, it.url, it.id, it.pin, it.uses, it.id));
+        }
+        ArrayList<Slot> merged = new ArrayList<>();
+        for (Slot s : out) if (s.pin) merged.add(s);
+        for (Slot s : extra) if (s.pin) merged.add(s);
+        for (Slot s : out) if (!s.pin) merged.add(s);
+        for (Slot s : extra) if (!s.pin) merged.add(s);
+        return merged;
     }
 
     /** A row of the bubble dragged to a new place (PetBubble, Kim 2026-12-08): the shortcut `raw` (in `slot` when it still is)
@@ -122,6 +140,7 @@ public final class ShortcutsActivity extends Activity {
 
     /** the position of a slot among the filled ones, 1-based: what the web editor's `&e=` (and the state's `edit`) counts */
     static int rank(Context c, int slot) {
+        if (slot > SLOTS) return 0;   // an extra row: the web editor opens at its list
         JSONObject slots;
         try { slots = new JSONObject(Account.cache(c).getString("slots", "{}")); } catch (Exception e) { return 0; }
         int n = 0;
@@ -142,6 +161,9 @@ public final class ShortcutsActivity extends Activity {
         if (list.getChildCount() == 0) {
             TextView info = new TextView(this); info.setText(empty); list.addView(info);
         }
+        Button apps = new Button(this); apps.setAllCaps(false); apps.setText(Tx.t("AP_TITLE"));
+        apps.setOnClickListener(v -> { AppPickActivity.start(this); finish(); });
+        list.addView(apps);
         Button edit = new Button(this); edit.setAllCaps(false); edit.setText(Tx.t("SH_EDIT"));
         edit.setOnClickListener(v -> { startActivity(new Intent(this, MainActivity.class).putExtra("page", "settings")
                 .putExtra("section", "shortcuts")); finish(); });
@@ -155,6 +177,7 @@ public final class ShortcutsActivity extends Activity {
      *     per slot: Chrome, Samsung Internet and other Chromium browsers reuse that tab instead of adding one).
      *  Owner, 2026-11-30: "in mobile, unlike pc, shortcut always opens new tab instead of existing app". */
     static boolean open(Context c, int slot, Uri url) {
+        if (url != null && "package".equals(url.getScheme())) return Links.openApp(c, url.getSchemeSpecificPart());   // an app (Links, kind app)
         int task = c instanceof Activity ? 0 : Intent.FLAG_ACTIVITY_NEW_TASK;
         Intent app = new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(task);
         if (Build.VERSION.SDK_INT >= 30) {

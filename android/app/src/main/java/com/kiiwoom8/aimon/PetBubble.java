@@ -80,6 +80,7 @@ import java.util.Locale;
    title, 닫기), which a tap dismisses; both follow the accent, the text size and the animation scale. */
 final class PetBubble {
     static final int EDIT = 1, ROAM = 2, WEB = 3, RECORD = 4, EXIT = 6, FEED = 7, PARCEL = 8, CLIP = 9, NOTE = 10, ALARM = 12;   // ROAM: the widget's menu; here it is a chip
+    static final int PAGE = 13;      // 이 페이지 추가 (2026-12-11, AddPageActivity): the copied address goes into the shortcuts; the PC's secretary.c BUBBLE_ADD_PAGE
     static final int DISMISS = 11;   // 소환 해제 (2026-12-08; secretary.c BUBBLE_DISMISS): TailmonService.dismissHere
 
     interface Host {
@@ -948,6 +949,16 @@ final class PetBubble {
                 });
             }
         }
+        final String pkg = s.pkg();
+        if (pkg != null) {   // an app of this phone: its own icon from the package manager (a letter when this phone does not have it)
+            android.graphics.drawable.Drawable app = Links.appIcon(context, pkg);
+            if (app != null) {
+                ImageView image = new ImageView(context);
+                image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                image.setImageDrawable(app);
+                avatar.addView(image, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            }
+        }
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(px(26), px(26));
         ap.leftMargin = px(7);
         row.addView(avatar, ap);
@@ -994,19 +1005,25 @@ final class PetBubble {
        pinned as it is */
     private boolean canCarry(int at) {
         if (!filter.isEmpty() || undone != null || menuSlot != 0 || at < 0 || at >= rowSlots.size()) return false;
-        boolean pin = rowSlots.get(at).pin;
-        return (at > 0 && rowSlots.get(at - 1).pin == pin) || (at < rowSlots.size() - 1 && rowSlots.get(at + 1).pin == pin);
+        ShortcutsActivity.Slot me = rowSlots.get(at);
+        if (me.link != null) return false;   // an app or a web address past slot 30: ordered on the web page, as on the PC
+        return (at > 0 && sameGroup(rowSlots.get(at - 1), me)) || (at < rowSlots.size() - 1 && sameGroup(rowSlots.get(at + 1), me));
+    }
+
+    /* two rows move among each other: both numbered slots, both pinned or both not */
+    private static boolean sameGroup(ShortcutsActivity.Slot a, ShortcutsActivity.Slot b) {
+        return a.pin == b.pin && a.link == null && b.link == null;
     }
 
     /* the long press: the row lifts over the others (the PC's carried card) and waits for the finger to move or let go */
     private void lift(int at) {
-        boolean pin = rowSlots.get(at).pin;
+        ShortcutsActivity.Slot me = rowSlots.get(at);
         carry = carryTo = carryLo = carryHi = at;
         carrying = false;
         carryLastY = carryDownY;
         carryScroll0 = listScroll == null ? 0 : listScroll.getScrollY();
-        while (carryLo > 0 && rowSlots.get(carryLo - 1).pin == pin) carryLo--;
-        while (carryHi < rowSlots.size() - 1 && rowSlots.get(carryHi + 1).pin == pin) carryHi++;
+        while (carryLo > 0 && sameGroup(rowSlots.get(carryLo - 1), me)) carryLo--;
+        while (carryHi < rowSlots.size() - 1 && sameGroup(rowSlots.get(carryHi + 1), me)) carryHi++;
         View v = rowViews.get(at);
         v.getParent().requestDisallowInterceptTouchEvent(true);   // the scroller leaves this finger to the row
         GradientDrawable lifted = round(t.surface, 10);
@@ -1096,6 +1113,7 @@ final class PetBubble {
             case FEED: return "feed";
             case PARCEL: return "file";
             case CLIP: return "clip";
+            case PAGE: return "page";
             case NOTE: return "note";
             case ALARM: return "alarm";
             case DISMISS: return "dismiss";
@@ -1278,6 +1296,12 @@ final class PetBubble {
                 }
             });
         });
+    }
+
+    /** the shortcut list changed under the open bubble (the apps and long lists of Links; another device wrote): the rows again,
+     *  not while one is carried or its menu is open */
+    void refreshRows() {
+        if (open && rows != null && carry < 0 && menuSlot == 0) renderRows();
     }
 
     /** the account's layout changed under the open bubble (a move's answer, or its failure): the buttons again */
@@ -1488,11 +1512,12 @@ final class PetBubble {
                 case "feed": if (on) k.add(FEED); break;
                 case "file": if (on) k.add(PARCEL); break;
                 case "clip": if (on && clip) k.add(CLIP); break;
+                case "page": if (on && shortcuts) k.add(PAGE); break;
                 case "note": if (on && note) k.add(NOTE); break;
                 case "alarm": if (on && alarm) k.add(ALARM); break;
                 case "dismiss": if (on) k.add(DISMISS); break;
                 case "quick": quick[0] = on; break;
-                default: break;   // page, screen, find: the PC's
+                default: break;   // screen, find: the PC's
             }
         }
         k.add(WEB);
@@ -1510,6 +1535,7 @@ final class PetBubble {
             case FEED: return Tx.t("B_FEED");
             case PARCEL: return Tx.t("B_PARCEL");
             case CLIP: return Tx.t("B_CLIP");
+            case PAGE: return Tx.t("B_PAGE");
             case NOTE: return Tx.t("B_NOTE");
             case ALARM: return Tx.t("B_ALARM");
             case DISMISS: return Tx.t("B_DISMISS");

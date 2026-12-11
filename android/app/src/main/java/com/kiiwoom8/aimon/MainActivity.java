@@ -287,6 +287,9 @@ public final class MainActivity extends Activity {
         }
 
         /** 알림 보기: the disclosure, then Android's notification access screen, then the apps to send (NotifyActivity) */
+        /** the shortcut editor's 앱 추가: this phone's apps as a list; a pick is added to the account's shortcuts (AppPickActivity) */
+        @JavascriptInterface public void pickApp() { runOnUiThread(() -> AppPickActivity.start(MainActivity.this)); }
+
         @JavascriptInterface public void notifSetup() {
             runOnUiThread(() -> startActivity(new Intent(MainActivity.this, NotifyActivity.class)));
         }
