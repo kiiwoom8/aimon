@@ -36,7 +36,7 @@ const env = vm.createContext({
   },
   crypto: globalThis.crypto
 });
-for (const file of ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Social', 'Parcel', 'Notes', 'Alarms', 'Plus', 'I18n'])
+for (const file of ['Battle', 'Species', 'Code', 'Pvp', 'Community', 'Ops', 'Social', 'Parcel', 'Notes', 'Alarms', 'Links', 'Cal', 'Plus', 'I18n'])
   vm.runInContext(readFileSync(new URL('../server/' + file + '.js', import.meta.url), 'utf8'), env);
 const J = x => JSON.parse(JSON.stringify(x));
 const BASE = 1_800_000_000_000;

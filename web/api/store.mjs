@@ -16,7 +16,12 @@ export const VALUE_MAX = 9216;   // Apps Script: 9 KB per value (the 500 KB tota
 // The exceptions: an account's `alarms` document (30 alarms with Korean names, server/Alarms.js) and its `notes` (메모 holds long-term notes of up to 1,000 characters, server/Notes.js
 // NOTES_.BYTES). A document over 9 KB cannot go back to Apps Script (tools/api_cutover.py back).
 export const NOTES_VALUE_MAX = 256 * 1024;
-export const valueMax = k => (/:(notes|alarms)$/.test(k) ? NOTES_VALUE_MAX : VALUE_MAX);
+// Also large, server-only documents (team cmxix7sf0, 2026-12-11): `clock` (world clock, stopwatch), the shortcut buckets `links:0`..`links:f`
+// with `linkmeta` and `linkuse` (server/Links.js) and `cal` (server/Cal.js, up to 5,000 events). An icon (`licon:<id>`, 64 px PNG as base64) is small.
+export const CAL_VALUE_MAX = 2 * 1024 * 1024;
+export const ICON_VALUE_MAX = 20 * 1024;
+export const valueMax = k => (/:(notes|alarms|clock|links:[0-9a-f]|linkmeta|linkuse)$/.test(k) ? NOTES_VALUE_MAX : /:cal$/.test(k) ? CAL_VALUE_MAX
+  : /:licon:l[0-9a-f]{8}$/.test(k) ? ICON_VALUE_MAX : VALUE_MAX);
 
 export class Store {
   constructor(dir, opts = {}) {

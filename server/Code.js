@@ -106,6 +106,8 @@ var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim:
                 parcelSend: 1, parcelReady: 1, parcelCancel: 1, parcelInbox: 1, parcelGet: 1, parcelGot: 1, parcelUnbag: 1,
                 notes: 1, noteAdd: 1, noteSet: 1, noteDel: 1, noteDraft: 1,
                 alarms: 1, alarmAdd: 1, alarmParse: 1, alarmSet: 1, alarmDel: 1, alarmDone: 1 };
+/* documents `wait` reports by seq only (a big list, asked for with `since` through its own call; an old client would download all of it at every change) */
+var WAIT_SEQ_ONLY_ = /^(links:[0-9a-f]|linkmeta|linkuse|cal)$/;
 var UNSIGNED_OK_ = { whoami: 1, forget: 1 };   // a device of an account without a Google address may only do these
 var GONE_ = { register: 1, pairJoin: 1, pairCode: 1 };
 
@@ -643,8 +645,10 @@ var API_ = {
     var docs = {}, prefix = docKey_(me.account, ''), all = props_().getProperties();
     Object.keys(all).forEach(function (k) {
       if (k.indexOf(prefix) !== 0 || k === prefix + 'presence' || k === prefix + 'social') return;
+      var name = k.slice(prefix.length);
+      if (/^licon:/.test(name)) return;   // an icon is fetched by `linkIcons`, never pushed
       var d = JSON.parse(all[k]);
-      if (d.seq > since) docs[k.slice(prefix.length)] = { seq: d.seq, value: d.value, at: d.at, by: d.by };
+      if (d.seq > since) docs[name] = WAIT_SEQ_ONLY_.test(name) ? { seq: d.seq } : { seq: d.seq, value: d.value, at: d.at, by: d.by };   // links*, cal, clock: only that they moved; the client asks with `since`
     });
     var acct = all['a:' + me.account] ? JSON.parse(all['a:' + me.account]) : { devs: {} };
     var pres = all[prefix + 'presence'] ? JSON.parse(all[prefix + 'presence']) : presence_(me.account);
@@ -858,7 +862,9 @@ var API_ = {
 
 /* achv, tour and inbox belonged to the removed achievements, tour and friends (2026-12-04): no client writes them */
 var SERVER_DOCS_ = { wallet: 1, ledger: 1, inventory: 1, catalog: 1, aimons: 1, reports: 1, achv: 1, tour: 1, social: 1, inbox: 1, parcels: 1,
-                     notes: 1, notedraft: 1, alarms: 1, days: 1, plus: 1 };   // notes: noteAdd / noteSet / noteDel (Notes.js); plus: the server only; days: the removed 오늘의 기록
+                     notes: 1, notedraft: 1, alarms: 1, days: 1, plus: 1,
+                     'links:0': 1, 'links:1': 1, 'links:2': 1, 'links:3': 1, 'links:4': 1, 'links:5': 1, 'links:6': 1, 'links:7': 1, 'links:8': 1, 'links:9': 1,
+                     'links:a': 1, 'links:b': 1, 'links:c': 1, 'links:d': 1, 'links:e': 1, 'links:f': 1, linkmeta: 1, linkuse: 1, cal: 1, clock: 1 };   // links*, linkmeta, linkuse, cal, clock: server-only (Links.js, Cal.js, the clock) and never sent by `wait` with their value (WAIT_SEQ_ONLY_); notes: noteAdd / noteSet / noteDel (Notes.js); plus: the server only; days: the removed 오늘의 기록
 
 /* The Aimons a player owns (docs/SPECIES.md 3, 4.1): a starter Nyamo for every account plus pets bought as eggs in the
    shop, and the admin's own additions. Data lives in assets/species/<line>/species.json; this table is only the
@@ -1864,6 +1870,8 @@ function status_(aid) {
     themesOwned: THEMES_.filter(function (id) { return themeOwned_(aid, id); }),   // the page's 말풍선 테마 picker enables these
     slotsSeq: slotsSeq_(aid),
     notesSeq: notesView_(aid).seq,
+    linksSeq: linksSeq_(aid),
+    calSeq: calSeq_(aid),
     alarmsSeq: alarmsSeq_(aid),
     plus: plusView_(aid),
     reports: reportsState_(aid),
