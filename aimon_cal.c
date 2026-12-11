@@ -700,7 +700,7 @@ static void ev_json(AimonBuf *b, const CItem *it, const CItem *old, BOOL with_id
         if (!old) key_of(it->dayn, key);
         SEP(); aimon_buf_str(b, "\"day\":"); aimon_buf_json(b, key); }
     if (!old || old->minute != it->minute) {
-        char t[8];
+        char t[16];
         if (it->minute >= 0) snprintf(t, sizeof(t), "%02d:%02d", it->minute / 60, it->minute % 60); else t[0] = 0;
         SEP(); aimon_buf_str(b, "\"t\":"); aimon_buf_json(b, t);
     }

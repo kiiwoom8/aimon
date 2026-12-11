@@ -474,7 +474,7 @@ static void pull(const char *key, const char *device, Result *r, BOOL force)
         char *resp, why[160] = "";
         const char *v;
         buf_str(&body, "{\"fn\":\"links\",\"args\":[");
-        { char num[32]; snprintf(num, sizeof(num), "%I64d", g_seq); buf_str(&body, num); }
+        { char num[32]; snprintf(num, sizeof(num), "%.0f", (double)g_seq); buf_str(&body, num); }
         buf_str(&body, ",0,\"\",1],\"t\":");
         buf_json(&body, key);
         buf_str(&body, "}");
