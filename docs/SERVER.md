@@ -871,6 +871,16 @@ the features below only when the view has `feat >= 2`, because the server goes l
   goes to the archive; `at` is its time (a future one is now). The answer is the view plus `{added, archived, skipped, left}`: placed in a list, placed in the archive, known or not a note,
   and not placed because the archive is full (`left`; the client says so). Notes come in the order given, last in their lists. The request body of the VM is 1100 KB, so a client sends a lot
   smaller than 100 when the notes are long. An import that places nothing changes nothing. Rate limit `note`.
+- **The web page (server/notes.html, tools/notes_keep_web_test.py).** Everything below shows only when the view says `feat >= 2`; an older server (or the Apps Script one) shows the page as it was.
+  A coloured note's row is filled with the colour and carries its own ink (all 11 keep contrast >= 4.5 in light and dark, the test measures it); the 고치기 panel has the 12 swatches (two rows of
+  six, a name each), 체크리스트, 보관 and Keep으로 보내기 (copies the text, opens keep.new). A row has a pin button; pinned notes sit together under 고정됨 (기타 under them). A checklist line
+  (`[ ] x`, `[x] x`) is a checkbox in the row: a tap sends `noteSet {text}` with that one line changed; the row says "2/5"; the composers and the editor have a checklist button and Enter on a
+  checklist line starts the next one (on an empty one it ends the list). A label is `#word` in the text (letters, digits, `_`, `-`, up to 30, not digits only), drawn in the accent; the chips
+  above the list filter by one. The head's menu opens 보관함 (`noteArc`; restore, or delete with 되돌리기) and Keep에서 가져오기: the Takeout's .zip (read in the browser with
+  `DecompressionStream`, zip64 too, no library) or its .json files; the dialog says "n notes · n archived · n skipped" (a trashed, empty or non-note file is skipped), then `noteImport` in lots of
+  at most 100 and 800 KB. Keep's JSON becomes a 메모장 note: title and `textContent`, or `listContent` as `[ ] ` / `[x] ` lines; the labels a last line of `#labels` (spaces to `_`); `color`
+  DEFAULT, RED, ORANGE, YELLOW, GREEN, TEAL, BLUE, CERULEAN, PURPLE, PINK, BROWN, GRAY -> 0..11; `isPinned`, `isArchived`; `isTrashed` is left out; the id is a hash of the creation time and title.
+  The pinned notes come first and the latest edited next, so the 50 of a list are the newest and the older ones go to the archive.
 
 ### 알람 (alarms and timers, since 2026-12-11)
 
