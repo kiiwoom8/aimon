@@ -5851,6 +5851,11 @@ Rule: a write to a system that holds more than we show sends only what the user 
 
 ## 4. Complete commit log (non-merge, oldest first)
 
+### 2026-12-12: the phone's 캡처: 완료 off the camera hole, 취소 back on screen (`SnipActivity.java`)
+
+Kim: "Done button is only camera in mobile. Also, no cancel from this snip". The top bar's one row was wider than the phone, so ✕ lay past the right edge, and its 완료 sat on the camera hole (the window is full screen with no limits, so the cut-out inset it waited for is not applied). Now one card at the bottom: the three tools, then 취소 and 완료, each an equal share of its row; hidden while a finger drags. `SnipEditorTest` opens the editor on CI's emulator.
+- **Rule**: a full-screen overlay's buttons never go at the top edge (camera hole), and a row of text buttons shares its width by weight: labels differ by language, so a `wrap_content` row can push its last button off the screen.
+
 ### 2026-12-11: the phone's 캡처 (`Snip*.java`)
 
 Kim: "on screen record module, add snipping tool (rectangle, free, window and entire screen option)". The phone's half (the PC's is `snip.c`; the keys `snip_hotkey`, `snip_mode`, `snip_save` are in `modules`, the server and web part is another commit). Details: docs/ANDROID.md "캡처, the snipping tool".

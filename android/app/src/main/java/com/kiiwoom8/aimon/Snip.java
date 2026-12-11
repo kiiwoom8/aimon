@@ -51,7 +51,7 @@ final class Snip {
     interface PetHider { void hide(boolean on); }
 
     private static volatile PetHider hider;
-    private static Bitmap pending;   // main thread: the picture on its way to SnipActivity
+    static Bitmap pending;   // main thread: the picture on its way to SnipActivity
 
     static void setPetHider(PetHider h) { hider = h; }
 

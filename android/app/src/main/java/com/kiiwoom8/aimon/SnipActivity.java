@@ -22,14 +22,15 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/* 캡처's editor: the frozen picture full screen with a toolbar (사각형, 자유형, 전체 화면 | 완료, ✕). The phone has no windows, so
-   the PC's 창 is not here (snip_mode=window opens as the whole screen). Back and ✕ close it and keep nothing. 완료 hands the
+/* 캡처's editor: the frozen picture full screen with a card at the bottom (사각형, 자유형, 전체 화면; 취소, 완료). The phone has no windows, so
+   the PC's 창 is not here (snip_mode=window opens as the whole screen). Back and 취소 close it and keep nothing. 완료 hands the
    picture and the selection to Snip.complete (crop, clipboard, Pictures/Aimon, notification) and closes at once. */
 public final class SnipActivity extends Activity {
     private Bitmap bmp;
     private boolean handedOff;
     private SnipView view;
     private TextView hint, done;
+    private LinearLayout controls;
     private TextView[] tools = new TextView[3];
     private String shownMode;
 
@@ -49,25 +50,28 @@ public final class SnipActivity extends Activity {
         view = new SnipView(this, bmp);
         root.addView(view, new FrameLayout.LayoutParams(-1, -1));
 
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        int p = dp(6);
-        bar.setPadding(p, p, p, p);
-        bar.setBackground(round(0xE6202124, dp(14)));
+        // All controls sit in one card at the bottom: a top bar ran under the camera hole (완료 was on it) and pushed ✕ off the
+        // right edge. Every button takes an equal share of its row, so no label can push another one out.
+        LinearLayout modes = row(), actions = row();
         String[] names = {Tx.t("SN_RECT"), Tx.t("SN_FREE"), Tx.t("SN_SCREEN")};
         for (int i = 0; i < 3; i++) {
             final int tool = i;
             tools[i] = button(names[i], v -> pick(tool));
-            bar.addView(tools[i]);
+            modes.addView(tools[i], share());
         }
+        TextView cancel = button(Tx.t("SN_CANCEL"), v -> finish());
+        cancel.setBackground(round(0xFF3C4043, dp(10)));
         done = button(Tx.t("SN_DONE_BTN"), v -> finishWithResult());
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-2, -2);
-        dlp.leftMargin = dp(10);
-        bar.addView(done, dlp);
-        TextView close = button("✕", v -> finish());
-        close.setContentDescription(Tx.t("SN_CLOSE"));
-        bar.addView(close);
+        done.setBackground(round(0xFF4F8CFF, dp(10)));
+        actions.addView(cancel, share());
+        actions.addView(done, share());
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.VERTICAL);
+        bar.setPadding(dp(4), dp(4), dp(4), dp(4));
+        bar.setBackground(round(0xF2202124, dp(14)));
+        bar.addView(modes);
+        bar.addView(actions);
 
         hint = new TextView(this);
         hint.setTextColor(Color.WHITE);
@@ -76,17 +80,20 @@ public final class SnipActivity extends Activity {
         hint.setPadding(dp(12), dp(6), dp(12), dp(6));
         hint.setBackground(round(0xB3000000, dp(10)));
 
-        final FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        final FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        blp.topMargin = dp(8);
-        hlp.bottomMargin = dp(24);
-        root.addView(bar, blp);
-        root.addView(hint, hlp);
-        root.setOnApplyWindowInsetsListener((v, ins) -> {   // under a camera cut-out or a status bar
-            blp.topMargin = dp(8) + ins.getSystemWindowInsetTop();
-            hlp.bottomMargin = dp(24) + ins.getSystemWindowInsetBottom();
-            bar.setLayoutParams(blp);
-            hint.setLayoutParams(hlp);
+        controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.VERTICAL);
+        controls.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-2, -2);
+        hlp.bottomMargin = dp(8);
+        controls.addView(hint, hlp);
+        controls.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        int width = Math.min(getResources().getDisplayMetrics().widthPixels - dp(16), dp(420));
+        final FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(width, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        clp.bottomMargin = dp(24);
+        root.addView(controls, clp);
+        root.setOnApplyWindowInsetsListener((v, ins) -> {
+            clp.bottomMargin = dp(24) + ins.getSystemWindowInsetBottom();
+            controls.setLayoutParams(clp);
             return ins;
         });
         setContentView(root);
@@ -108,13 +115,14 @@ public final class SnipActivity extends Activity {
     private void refresh() {
         int t = view.tool();
         for (int i = 0; i < 3; i++) {
-            tools[i].setBackground(i == t ? round(0xFF4F8CFF, dp(10)) : null);
+            tools[i].setBackground(i == t ? round(0xFF5F6368, dp(10)) : null);
             tools[i].setSelected(i == t);
         }
         hint.setText(t == SnipGeometry.RECT ? Tx.t("SN_HINT_RECT") : t == SnipGeometry.FREE ? Tx.t("SN_HINT_FREE") : Tx.t("SN_HINT_SCREEN"));
         boolean ok = view.ready();
         done.setEnabled(ok);
         done.setAlpha(ok ? 1f : 0.4f);
+        controls.setVisibility(view.dragging() ? View.INVISIBLE : View.VISIBLE);   // what is under the card can be selected too
     }
 
     private void finishWithResult() {
@@ -150,6 +158,19 @@ public final class SnipActivity extends Activity {
         if (!isFinishing()) finish();
     }
 
+    private LinearLayout row() {
+        LinearLayout r = new LinearLayout(this);
+        r.setBaselineAligned(false);
+        return r;
+    }
+
+    /** an equal share of a row */
+    private LinearLayout.LayoutParams share() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1);
+        lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+        return lp;
+    }
+
     private TextView button(String label, View.OnClickListener l) {
         TextView t = new TextView(this);
         t.setText(label);
@@ -158,7 +179,7 @@ public final class SnipActivity extends Activity {
         t.setGravity(Gravity.CENTER);
         t.setMinHeight(dp(44));
         t.setMinWidth(dp(44));
-        t.setPadding(dp(12), dp(6), dp(12), dp(6));
+        t.setPadding(dp(4), dp(6), dp(4), dp(6));
         t.setClickable(true);
         t.setOnClickListener(l);
         return t;
@@ -193,6 +214,7 @@ public final class SnipActivity extends Activity {
         private float[] xs = new float[256], ys = new float[256];
         private int n;
         private boolean closed;
+        private boolean dragging;                // a finger is drawing or moving the selection
         private int[] box;                       // the lasso's box once it is closed
 
         SnipView(Context c, Bitmap bmp) {
@@ -217,6 +239,8 @@ public final class SnipActivity extends Activity {
         void release() { bmp = null; invalidate(); }
 
         int tool() { return tool; }
+
+        boolean dragging() { return dragging; }
 
         void setTool(int t) {
             tool = t;
@@ -286,6 +310,7 @@ public final class SnipActivity extends Activity {
             if (bmp == null || tool == SnipGeometry.SCREEN) return false;
             float x = bx(e.getX()), y = by(e.getY());
             int w = bmp.getWidth(), h = bmp.getHeight();
+            dragging = e.getActionMasked() == MotionEvent.ACTION_MOVE;
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     lastX = x;
