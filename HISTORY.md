@@ -5645,7 +5645,7 @@ module page, `TailmonBoot` setting AlarmManager before its pet gate. Manifest: `
 ### 2026-12-11: alarms ring on the PC (`aimon_alarm.c`) and what the server decides (`server/Alarms.js`)
 
 - **The server alone computes when an alarm rings** and hands out absolute times, so no device has repeat days, holidays or time zones in it. The PC keeps
-  the last list on disk and answers itself first (`apply_done`), then tells the server; a list read while an answer waits is dropped.
+  the last list on disk and answers itself first (`apply_done`), then tells the server; a list read while an answer waits gets that answer done to it.
 - **A time seen late asks first.** A PC that wakes or starts after the ring would otherwise sound one stopped on the phone an hour ago: over 20 s late it waits for one read (15 s at most).
 - **The sound is a loop made in code.** `PlaySoundW` has one voice: a bubble tone would end the alarm, so `bubble_sound` is silent while one rings.
 - **The ring's card is put back every second**, because the bubble, the full-screen rule and other cards all hide `note`; other cards wait while it is up.

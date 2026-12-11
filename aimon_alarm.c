@@ -5,7 +5,7 @@
 // Threads: the UI thread decides and rings, on its own timer (every second while something rings or is about to, else at most
 // 30 s ahead); one worker does the calls (tailmon_call slot 5) and writes "<settings>.alarms": the last answer and the
 // 끄기 / 다시 알림 not sent yet, so alarms ring with no network and after a restart. Such an answer is applied here at once
-// (apply_done), and a list read from the server replaces ours only when none is waiting.
+// (apply_done), and done again on every list read while it waits.
 //
 // Kept: a time is rung once (g_passed); nothing rings more than 10 minutes late (up to 60: a card says it was missed); a time
 // seen late is rung only after one try to hear from the server, so what was stopped elsewhere while this PC slept stays quiet.
@@ -177,7 +177,7 @@ static void apply_done(const Job *j)
 {
     Alarm *a = find(j->id);
     BOOL again;
-    int i, n = 0;
+    int i, k, n = 0;
 
     if (!a) return;
     for (i = 0; i < a->nf; ++i) if (a->fires[i] > j->at) a->fires[n++] = a->fires[i];
@@ -190,7 +190,9 @@ static void apply_done(const Job *j)
     {
         long long at = (j->w > j->at ? j->w : j->at) + a->snz * 60000LL;
         if (a->nf == AL_FIRES) --a->nf;
-        for (i = a->nf; i > 0 && a->fires[i - 1] > at; --i) a->fires[i] = a->fires[i - 1];
+        for (i = a->nf; i > 0 && a->fires[i - 1] > at; --i) {}
+        if (i > 0 && a->fires[i - 1] == at) return;   // the server had this answer already (only its reply was lost)
+        for (k = a->nf; k > i; --k) a->fires[k] = a->fires[k - 1];
         a->fires[i] = at;
         ++a->nf;
     }
@@ -332,14 +334,16 @@ static BOOL account_ready(void)
     return ok;
 }
 
-// The server's list becomes ours (v is freed or kept), unless an answer of ours it does not know yet is waiting.
+// The server's list becomes ours (v is freed or kept), with the answers it does not know yet done to it.
 static BOOL take_view(char *v)
 {
     const char *now = v ? tailmon_jfind(v, "now") : NULL;
     BOOL ok = FALSE;
+    int i;
 
     EnterCriticalSection(&g_cs);
-    if (now && !g_njobs && read_view(v)) {
+    if (now && read_view(v)) {
+        for (i = 0; i < g_njobs; ++i) apply_done(&g_jobs[i]);
         g_off = tailmon_jnum(now) - local_utc_ms();
         free(g_raw);
         g_raw = v;
@@ -416,7 +420,8 @@ static DWORD WINAPI alarm_worker(LPVOID param)
                 SetEvent(g_ev);
             } else {
                 retry_at = now + (DWORD)(++fails > 5 ? AL_RETRY_MS : 5000 * fails);
-                if (fails == 1) app_log(L"alarm: an answer waits for the connection (%hs)", why);
+                if (fails > 1) take_view(tailmon_call("alarms", "", AL_SLOT, why, sizeof(why)));   // refused for long: new alarms come all the same
+                else app_log(L"alarm: an answer waits for the connection (%hs)", why);
             }
             InterlockedIncrement(&g_tries);
         } else if ((g_cfg.module_alarm && (long)(now - poll_at) >= 0) || InterlockedExchange(&g_wake, 0)) {

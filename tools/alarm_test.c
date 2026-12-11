@@ -288,7 +288,22 @@ int main(void)
     go(0);
     CHECK(!t_alarm_ringing());
     // ... and a list read while an answer waits does not bring the stopped time back
-    CHECK(!take_view(_strdup("{\"now\":1,\"items\":[]}")) && g_n == 1);
+    {
+        char v[300];
+        AimonBuf b = {0};
+        put_ll(&b, at);
+        aimon_buf_str(&b, ",");
+        put_ll(&b, at + 600000);
+        snprintf(v, sizeof(v), "{\"now\":1,\"items\":[{\"id\":\"a1\",\"dev\":\"pc\",\"snz\":5,\"fires\":[%s]}]}", b.p ? b.p : "");
+        CHECK(take_view(_strdup(v)) && g_n == 1 && g_al[0].nf == 1 && g_al[0].fires[0] == at + 600000);
+        // a 다시 알림 the server has already (only its reply was lost) rings once
+        lstrcpynA(g_jobs[0].act, "snooze", 8);
+        g_jobs[0].w = at + 300000;
+        CHECK(take_view(_strdup(v)) && g_al[0].nf == 1);
+        g_jobs[0].w = at + 200000;
+        CHECK(take_view(_strdup(v)) && g_al[0].nf == 2 && g_al[0].fires[0] == at + 500000 && g_al[0].fires[1] == at + 600000);
+        free(b.p);
+    }
     g_njobs = 0;
     CHECK(take_view(_strdup("{\"now\":1,\"items\":[],\"phone\":1,\"armed\":2}")) && g_n == 0 && g_armed == 2);
 
