@@ -697,6 +697,19 @@ int main(void)
             shot(folder, L"dark-keyset");
             key_end();
             CHECK(key_item < 0, "key: Esc or a click leaves");
+            // the footer says what the letter did (as the web editor's toast): moved from another button, set, cleared
+            key_note_make(BUBBLE_EDIT, L'n', BUBBLE_NOTE);
+            CHECK(wcsstr(key_note, L"N") && wcsstr(key_note, action_label(BUBBLE_NOTE)) && wcsstr(key_note, action_label(BUBBLE_EDIT)),
+                  "key note: a letter taken from another button names the letter, that button and this one");
+            make_canvas(&speech, px(BUBBLE_W), px(bubble_height()));
+            shot(folder, L"dark-keymoved");
+            key_note_make(BUBBLE_EDIT, L'n', -1);
+            CHECK(wcsstr(key_note, L"N") && wcsstr(key_note, action_label(BUBBLE_EDIT)) && !wcsstr(key_note, action_label(BUBBLE_NOTE)),
+                  "key note: a free letter names the button and the letter");
+            key_note_make(BUBBLE_WEB, 0, -1);
+            CHECK(wcsstr(key_note, action_label(BUBBLE_WEB)) && key_note_until > 0, "key note: a cleared letter names the button; it lasts a few seconds");
+            key_note[0] = 0;
+            key_note_until = 0;
             printf("bubble button move: %d checks, %d failed\n", g_checks, g_fail);
         }
         opened = FALSE;

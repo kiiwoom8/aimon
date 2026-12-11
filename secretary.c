@@ -1492,6 +1492,8 @@ static int act_base(void) { return row_count + quick_n(); }
 static int rm_base(void) { return act_base() + action_count; }
 static int undo_item(void) { return rm_base() + 3; }
 static int row_menu = -1;          // the row whose inline menu is open (right-click or a 500 ms hold), -1 none
+static WCHAR key_note[120];         // what the last letter did, in the footer for a few seconds (key_commit): set, cleared or moved from another button
+static DWORD key_note_until;
 static int key_item = -1;          // the button (index in actions) waiting for the letter to give it (right-click or the menu key on it), -1 none
 static int undo_slot = -1;         // the shortcut the last 삭제 removed, kept for 실행 취소
 static SecretaryShortcut undo_entry;
@@ -2083,6 +2085,10 @@ static void draw_footer(GpGraphics *g, GpSolidFill *brush, double glow)
                                   key_item >= 0 ? TX(T_B_KEY_CANCEL) : TX(T_B_KEY_CLOSE)};
     double x = ITEM_X + 4, y = footer_y();
     int k;
+    if (key_note[0] && key_item < 0 && animation_now() < key_note_until) {   // what the letter just set did (key_commit)
+        text96_fit(g, brush, font_small, format_left, key_note, x, y, ITEM_W - 8, 18, bt->ink2);
+        return;
+    }
     if (undo_until) {
         RECT box = undo_rect();
         int item = undo_item();
@@ -2381,6 +2387,11 @@ static void render_bubble(DWORD now)
         if (move_tick()) redraw = TRUE;   // a carried row: the others slide aside, the list scrolls at its edges
         if (bmove_tick()) redraw = TRUE;  // a carried button: the others slide aside
         if (lit_item >= 0 && !glow_full) redraw = TRUE;   // a highlight fading in
+        if (key_note_until && now >= key_note_until) {   // the note of a letter is gone
+            key_note_until = 0;
+            key_note[0] = 0;
+            redraw = TRUE;
+        }
         if (undo_until && now >= undo_until) {   // 실행 취소 is gone
             undo_until = 0;
             bubble_hover_at(bubble_mouse);
@@ -2439,6 +2450,8 @@ void secretary_dismiss(void)
     press_in = FALSE;
     row_menu = -1;
     key_item = -1;
+    key_note[0] = 0;
+    key_note_until = 0;
     KillTimer(bubble, 77);   // HOLD_TIMER: a held row
     move_reset();
     bmove_reset();   // a button carried as she closes goes back: letting go during the close moves nothing (미나미 #30)
@@ -2936,6 +2949,8 @@ static void build_bubble(BOOL keyboard, BOOL refresh)
         filter[0] = comp[0] = 0;
         filter_len = 0;
         undo_until = 0;
+        key_note[0] = 0;
+        key_note_until = 0;
     }
     row_menu = -1;
     key_item = -1;
@@ -5417,6 +5432,20 @@ static BOOL bubble_layout_move(const WCHAR *text, int kind, int ref, BOOL after,
     return bubble_layout_write(kinds, off, keys, n, quick, web_key, out, cch);
 }
 
+// The button (BUBBLE_WEB = 아이몬 메뉴) other than `except` that has `letter` in the layout `text`, or -1.
+static int bubble_key_owner(const WCHAR *text, WCHAR letter, int except)
+{
+    int kinds[BUBBLE_ITEMS], n, i;
+    BOOL off[BUBBLE_ITEMS], quick;
+    WCHAR keys[BUBBLE_ITEMS], web_key;
+    if (!letter) return -1;
+    n = bubble_layout(text, kinds, off, keys, &quick, &web_key);
+    if (web_key == letter && except != BUBBLE_WEB) return BUBBLE_WEB;
+    for (i = 0; i < n; ++i)
+        if (keys[i] == letter && kinds[i] != except) return kinds[i];
+    return -1;
+}
+
 // The layout `text` with button `kind` (BUBBLE_WEB = 아이몬 메뉴) given the letter `letter` (0 takes its letter away): a letter
 // belongs to one button, so another that had it loses it; order, hidden buttons and the quick row stay (server/Code.js bubbleKey).
 static BOOL bubble_layout_setkey(const WCHAR *text, int kind, WCHAR letter, WCHAR *out, int cch)
@@ -5714,6 +5743,19 @@ static void key_end(void)
 }
 
 // `letter` (a-z, 0 = none) is the button's now.
+// The footer's line for what a letter did, as the web editor's toast says it: "{name}: {key} 키로 눌러요", "{name}: 키를 지웠어요", or
+// "{key} 키가 {from}에서 {name}(으)로 옮겨졌어요" when another button had the letter (`owner`, -1 none).
+static void key_note_make(int kind, WCHAR letter, int owner)
+{
+    const WCHAR *name = action_label(kind);
+    WCHAR cap = letter ? (WCHAR)(letter - 32) : 0;
+    if (!letter) _snwprintf(key_note, 120, TX(T_B_KEY_CLEARED), name);
+    else if (owner >= 0) _snwprintf(key_note, 120, TX(T_B_KEY_MOVED), cap, action_label(owner), name);
+    else _snwprintf(key_note, 120, TX(T_B_KEY_IS), name, cap);
+    key_note[119] = 0;
+    key_note_until = animation_now() + 5000;
+}
+
 static void key_commit(WCHAR letter)
 {
     int i = key_item;
@@ -5726,7 +5768,15 @@ static void key_commit(WCHAR letter)
         return;
     }
     key_item = -1;
-    if (action_key[i] != letter && bubble_change_send(actions[i], 0, FALSE, TRUE, letter)) {
+    if (action_key[i] == letter) {
+        key_note[0] = 0;
+        key_note_until = 0;
+    } else {
+        int owner = bubble_key_owner(bubble_moved[0] ? bubble_moved : g_cfg.secretary_bubble, letter, actions[i]);
+        if (bubble_change_send(actions[i], 0, FALSE, TRUE, letter)) key_note_make(actions[i], letter, owner);
+        else key_note[0] = 0;
+    }
+    if (action_key[i] != letter && key_note[0]) {
         refresh_bubble();
         focus_item = act_base() + i;
         focus_visible = TRUE;
