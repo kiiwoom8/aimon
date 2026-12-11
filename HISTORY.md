@@ -5810,6 +5810,7 @@ Owner's order: an app or a PC program as a shortcut with its icon, each kind vis
   out on the server's latest state (`sw_step`) and sent with `baseSwRev`; `stored:false` means another device pressed first: the same press is worked out once more on the returned state
   (`do_sw`, 3 tries, then 'busy' is said, never a silent drop). The window shows the press at once (queued `CJ_SW`, `g_swv`); the digits repaint every 30 ms only while it runs and the tab is shown
   (`CL_TM_FRAME`). Laps are cumulative times (99 at most; the 100th says why nothing happened), shown newest first with the split, the best one green and the worst red from three laps on.
+- **Another device's change reaches the open window**: `alarm_wake()` (aimon_alarm.c, called when the account's `alarms` document changed) also calls `clock_wake()`, so the window reads the list again at once instead of at its 15 s poll.
 - **The 세계 시계 tab** shows this PC's time and the account's cities (`clock.cities`: up to 20 distinct IANA zones, in the user's order, the same list on the phone and the web page). A change is one
   `clockSet {req, cities}` of the whole list with no `baseSwRev` (cities never conflict with the stopwatch; the last write wins), queued like every other change (`CJ_CITIES`: the last queued list is what shows).
   The field is a search: city start first, then id, then the zone's own name in the window's language; a result already in the list is not offered; Enter or a click adds, 삭제 takes one off; a 21st says why not.

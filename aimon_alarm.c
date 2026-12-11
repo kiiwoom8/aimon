@@ -932,6 +932,7 @@ void alarm_wake(void)
     if (!g_inited) return;
     InterlockedExchange(&g_wake, 1);
     if (g_ev) SetEvent(g_ev);
+    clock_wake();   // the PC's 알람 window (aimon_clock.c), when open, reads the list again too
 }
 
 static void core_start(void)
