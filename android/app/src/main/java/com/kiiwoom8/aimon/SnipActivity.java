@@ -120,11 +120,13 @@ public final class SnipActivity extends Activity {
     private void finishWithResult() {
         if (!view.ready() || handedOff) return;
         handedOff = true;
+        view.release();   // the closing animation must not draw a picture that `complete` recycles
         Snip.complete(this, bmp, view.tool(), view.box(), view.lassoX(), view.lassoY(), view.lassoN());
         finish();
     }
 
     @Override protected void onDestroy() {
+        if (view != null) view.release();
         if (!handedOff && bmp != null) bmp.recycle();   // closed: nothing is kept
         bmp = null;
         super.onDestroy();
@@ -178,7 +180,7 @@ public final class SnipActivity extends Activity {
     private static final class SnipView extends View {
         interface Listener { void changed(); }
 
-        private final Bitmap bmp;
+        private Bitmap bmp;
         private final Paint dim = new Paint(), line = new Paint(Paint.ANTI_ALIAS_FLAG), edge = new Paint(Paint.ANTI_ALIAS_FLAG), dot = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Rect all = new Rect();
         private final float slop;
@@ -210,6 +212,9 @@ public final class SnipActivity extends Activity {
         }
 
         void setListener(Listener l) { listener = l; }
+
+        /** the picture belongs to someone else now: draw nothing and take no touch */
+        void release() { bmp = null; invalidate(); }
 
         int tool() { return tool; }
 
@@ -243,6 +248,7 @@ public final class SnipActivity extends Activity {
         private float vy(float y) { return y * getHeight() / (float) bmp.getHeight(); }
 
         @Override protected void onDraw(Canvas c) {
+            if (bmp == null) return;
             all.set(0, 0, getWidth(), getHeight());
             c.drawBitmap(bmp, null, all, null);
             if (tool == SnipGeometry.RECT && sel != null) {
@@ -277,7 +283,7 @@ public final class SnipActivity extends Activity {
         }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
-            if (tool == SnipGeometry.SCREEN) return false;
+            if (bmp == null || tool == SnipGeometry.SCREEN) return false;
             float x = bx(e.getX()), y = by(e.getY());
             int w = bmp.getWidth(), h = bmp.getHeight();
             switch (e.getActionMasked()) {

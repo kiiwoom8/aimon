@@ -43,6 +43,8 @@ final class Snip {
     private static final String CHANNEL = "snip";
     private static final int NOTE_ID = 7313;
     private static final long HIDE_MS = 350;   // her overlay and the dialog in front are gone before the frame is taken
+    private static final long SHOW_MS = 120;   // she is back first: from behind another app Android 15 starts an activity only while an overlay of ours is visible
+    private static final long ANSWER_MS = 3000;   // a takeScreenshot that never answers, an editor that never opens
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     /** TailmonService hides and shows her overlay (her bubble goes with it) */
@@ -96,15 +98,22 @@ final class Snip {
         if (!on(app)) { Toast.makeText(app, Tx.t("SR_OFF"), Toast.LENGTH_LONG).show(); return; }
         if (!quiet()) { viaConsent(app); return; }
         hidePet(true);
-        MAIN.postDelayed(() -> PageAddressService.screenshot(bmp -> {
-            hidePet(false);
-            if (bmp == null) viaConsent(app); else deliver(app, bmp);
-        }), HIDE_MS);
+        MAIN.postDelayed(() -> {
+            final boolean[] over = {false};
+            final Runnable late = () -> { over[0] = true; hidePet(false); viaConsent(app); };
+            MAIN.postDelayed(late, ANSWER_MS);
+            PageAddressService.screenshot(bmp -> {
+                MAIN.removeCallbacks(late);
+                if (over[0]) { if (bmp != null) bmp.recycle(); return; }
+                hidePet(false);
+                if (bmp == null) viaConsent(app); else deliver(app, bmp);
+            });
+        }, HIDE_MS);
     }
 
     /** main thread: RecordActivity asks the capture consent, SnipGrabService takes one frame */
     static void viaConsent(Context app) {
-        app.startActivity(new Intent(app, RecordActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(EX_SNIP, true));
+        MAIN.postDelayed(() -> app.startActivity(new Intent(app, RecordActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(EX_SNIP, true)), SHOW_MS);
     }
 
     /** main thread: a picture was taken; a black one is a protected screen, else the editor opens over it */
@@ -116,7 +125,13 @@ final class Snip {
         }
         if (pending != null) pending.recycle();
         pending = bmp;
-        app.startActivity(new Intent(app, SnipActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+        MAIN.postDelayed(() -> app.startActivity(new Intent(app, SnipActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION)), SHOW_MS);
+        MAIN.postDelayed(() -> {
+            if (pending != bmp) return;
+            pending = null;
+            bmp.recycle();
+            Toast.makeText(app, Tx.t("SN_FAIL", Tx.t("SN_NO_EDITOR")), Toast.LENGTH_LONG).show();
+        }, ANSWER_MS);
     }
 
     /** main thread: the editor takes the picture; null when there is none (the activity came back after the process died) */
@@ -149,7 +164,7 @@ final class Snip {
                 final Uri saved = file ? store(app, out) : null;
                 final String name = saved == null ? "" : String.valueOf(saved.getLastPathSegment());
                 MAIN.post(() -> told(app, clip, saved, name));
-            } catch (Exception e) {
+            } catch (Exception | OutOfMemoryError e) {
                 final String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
                 MAIN.post(() -> Toast.makeText(app, Tx.t("SN_FAIL", why), Toast.LENGTH_LONG).show());
             } finally {

@@ -37,7 +37,7 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="false">
         <!-- the app is the 아이몬 web page (MainActivity, a WebView); one instance takes every entry (launcher, bubble,
              widget, notification); day/night so the page's dark mode follows the phone's -->
-        <activity android:name=".MainActivity" android:exported="true"
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
             android:theme="@style/AimonWeb" android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|smallestScreenSize">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
@@ -124,7 +124,7 @@
         </receiver>
         <!-- 알람: the ring's screen over the lock screen, the service that rings, and the receiver that AlarmManager, the time
              changes and the ring's notification buttons reach (it works with the pet off) -->
-        <activity android:name=".AlarmActivity" android:exported="false" android:directBootAware="true"
+        <activity android:name=".AlarmActivity" android:exported="false" android:launchMode="singleTask" android:directBootAware="true"
             android:excludeFromRecents="true" android:showWhenLocked="true" android:turnScreenOn="true"
             android:taskAffinity="com.kiiwoom8.aimon.alarm" android:theme="@android:style/Theme.Material.NoActionBar"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|smallestScreenSize"/>

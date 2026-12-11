@@ -29,10 +29,11 @@ public final class SnipProvider extends ContentProvider {
 
     /** writes the picture as the one file and returns its address */
     static Uri write(Context c, Bitmap bmp) throws IOException {
-        File f = file(c);
-        try (FileOutputStream o = new FileOutputStream(f)) {
+        File f = file(c), part = new File(f.getPath() + ".part");   // an app that is reading the last one never gets half of this one
+        try (FileOutputStream o = new FileOutputStream(part)) {
             if (!bmp.compress(Bitmap.CompressFormat.PNG, 100, o)) throw new IOException("png");
         }
+        if (!part.renameTo(f)) throw new IOException("png");
         return URI;
     }
 

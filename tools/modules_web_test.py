@@ -483,6 +483,12 @@ def snip(browser):
     got = pg.evaluate(opts)
     check(got == ['rect:사각형', 'free:자유형', 'window:창', 'screen:전체 화면'], 'the PC offers four modes: %s' % got)
     check(pg.evaluate("document.querySelector('[data-mod=snip_mode]').value") == 'rect', 'rect is selected')
+    lefts = pg.evaluate("""(function () {
+        var seen = [{}, {}], cells = document.querySelectorAll('[data-mod-row=record] .opts > :not(.opts-h)');
+        cells.forEach(function (e, i) { seen[i % 2][Math.round(e.getBoundingClientRect().left)] = 1; });
+        return [cells.length].concat(seen.map(function (o) { return Object.keys(o).length; }));
+    })()""")
+    check(lefts == [16, 1, 1], 'the record card is one column of labels and one of controls: %s' % lefts)
     check(pg.evaluate("document.querySelector('.keybtn[data-key=snip_hotkey]').textContent") == 'Ctrl+Alt+S', 'the hotkey shows')
     check(pg.evaluate("document.querySelector('[data-mod=snip_save]').checked"), 'the file is saved by default')
     pg.select_option('[data-mod=snip_mode]', 'free')

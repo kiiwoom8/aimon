@@ -79,7 +79,7 @@ public final class PageAddressService extends AccessibilityService {
                     try {
                         Bitmap hw = Bitmap.wrapHardwareBuffer(hb, r.getColorSpace());
                         if (hw != null) { copy = hw.copy(Bitmap.Config.ARGB_8888, false); hw.recycle(); }
-                    } catch (Exception ignored) {
+                    } catch (Exception | OutOfMemoryError ignored) {
                     } finally {
                         hb.close();
                     }

@@ -105,7 +105,7 @@ public final class SnipGrabService extends Service {
             padded.copyPixelsFromBuffer(buf);
             bmp = padded.getWidth() == w ? padded : Bitmap.createBitmap(padded, 0, 0, w, h);
             if (bmp != padded) padded.recycle();
-        } catch (Exception e) {
+        } catch (Exception | OutOfMemoryError e) {
             fail(e);
             return;
         }
@@ -113,7 +113,7 @@ public final class SnipGrabService extends Service {
         Snip.deliver(getApplicationContext(), bmp);
     }
 
-    private void fail(Exception e) {
+    private void fail(Throwable e) {
         finish();
         String m = e.getMessage();
         Toast.makeText(getApplicationContext(), Tx.t("SN_FAIL", m == null || m.isEmpty() ? e.getClass().getSimpleName() : m), Toast.LENGTH_LONG).show();

@@ -220,6 +220,7 @@ window.AIMON_FIRST = (function () {
   .opts { display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px 14px; align-items:center; margin:4px 0 4px 52px; font-size:14px; }
   .opts select, .opts .keybtn { width:auto; justify-self:start; max-width:100%; min-width:0; }
   .opts input[type="text"] { width:150px; }
+  .opts-h { grid-column:1 / -1; margin-top:6px; font-weight:600; }
   .sl-prev { display:block; min-width:0; }
   .sl-track { position:relative; display:flex; align-items:center; justify-content:center; width:min(100%, 260px); height:40px; border-radius:20px; background:var(--surface-2); border:1px solid var(--line); color:var(--ink-2); font-size:13px; font-weight:650; overflow:hidden; }
   .sl-knob { position:absolute; left:3px; top:3px; width:32px; height:32px; border-radius:50%; background:var(--acc); animation:slPrev 3.2s ease-in-out infinite; }
@@ -2681,9 +2682,9 @@ function renderModules(m) {
           return '<option value="' + x + '"' + (Number(m.record_fps) === x ? ' selected' : '') + '>' + x + '</option>'; }).join('') +
           ([15, 24, 30, 60].indexOf(Number(m.record_fps)) < 0 ? '<option selected value="' + m.record_fps + '">' + m.record_fps + '</option>' : '') + '</select>' +
         '<span class="mute">기기 소리</span>' + onoff('record_audio', m.record_audio) +
-        (PHONE ? '' : '<span class="mute">포인터</span>' + onoff('record_cursor', m.record_cursor)) + '</div>';
+        (PHONE ? '' : '<span class="mute">포인터</span>' + onoff('record_cursor', m.record_cursor));
       var smodes = PHONE ? PHONE_SNIP_MODES : SNIP_MODES, smode = SNIP_MODES[m.snip_mode] ? m.snip_mode : 'rect';   // a value this page does not know is the default, as the tools read it
-      h += '<div class="opts"><span class="mute">캡처</span>' + (PHONE ? '' : '<span class="mute">단축키</span><button class="keybtn" data-key="snip_hotkey">' + esc(keyText(m.snip_hotkey === undefined ? 'Ctrl+Alt+S' : m.snip_hotkey)) + '</button>') +
+      h += '<span class="opts-h">캡처</span>' + (PHONE ? '' : '<span class="mute">단축키</span><button class="keybtn" data-key="snip_hotkey">' + esc(keyText(m.snip_hotkey === undefined ? 'Ctrl+Alt+S' : m.snip_hotkey)) + '</button>') +
         '<span class="mute">캡처 방식</span><select aria-label="캡처 방식" data-mod="snip_mode">' + Object.keys(smodes).map(function (x) {
           return '<option value="' + x + '"' + (smode === x ? ' selected' : '') + '>' + smodes[x] + '</option>'; }).join('') +
           (smodes[smode] ? '' : '<option selected value="' + smode + '">' + SNIP_MODES[smode] + '</option>') + '</select>' +

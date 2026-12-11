@@ -15,6 +15,8 @@
 #include "common.h"
 #include "aimon_text.h"
 
+#include <objbase.h>
+#include <shellapi.h>
 #include <shlobj.h>
 #include <stdio.h>
 #include <stdlib.h>
