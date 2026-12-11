@@ -80,21 +80,26 @@ typedef struct { int v[PET_KEYS]; } PetSet;
 // wins, this PC never pushes one: server `put` keeps the stored city) and is not one of these numbers.
 // The PC <-> phone tools (clip, clip_hotkey, clip_link, notif, find, battery, snap, snap_hotkey: docs/SERVER.md "Handoff") and
 // 바로가기 추천 (shortcut_tips) came after the first twelve; the two hotkeys are numbers like record_hotkey.
-#define MOD_KEYS 21
+// 메모, 바로가기 and 알람 (note, shortcuts, alarm, alarm_wake) came after the first twenty-one.
+#define MOD_KEYS 25
+#define MOD_KEYS_V4 21  // the keys of the record written before 메모, 바로가기 and 알람
 #define MOD_KEYS_V3 12  // the keys of the record written before the tools and 바로가기 추천
 #define MOD_KEYS_V2 8   // the keys of the record written before 일정 알림 / 날씨 기분
 enum { MK_VIM, MK_RECORD, MK_HOTKEY, MK_MODE, MK_AUDIO, MK_FPS, MK_CURSOR, MK_LOCK, MK_CAL, MK_LEAD, MK_WEATHER, MK_WLINE,
-       MK_CLIP, MK_CLIPKEY, MK_CLIPLINK, MK_NOTIF, MK_FIND, MK_BATTERY, MK_SNAP, MK_SNAPKEY, MK_TIPS };
+       MK_CLIP, MK_CLIPKEY, MK_CLIPLINK, MK_NOTIF, MK_FIND, MK_BATTERY, MK_SNAP, MK_SNAPKEY, MK_TIPS,
+       MK_NOTE, MK_SHORTCUTS, MK_ALARM, MK_ALARMWAKE };
 #define MK_IS_HOTKEY(k) ((k) == MK_HOTKEY || (k) == MK_CLIPKEY || (k) == MK_SNAPKEY)
 static const char *const mod_key[MOD_KEYS] = {"vim", "record", "record_hotkey", "record_mode", "record_audio",
                                               "record_fps", "record_cursor", "lock", "calendar", "calendar_lead",
                                               "weather", "weather_line", "clip", "clip_hotkey", "clip_link", "notif",
-                                              "find", "battery", "snap", "snap_hotkey", "shortcut_tips"};
+                                              "find", "battery", "snap", "snap_hotkey", "shortcut_tips",
+                                              "note", "shortcuts", "alarm", "alarm_wake"};
 static const WCHAR *const mod_wkey[MOD_KEYS] = {L"vim", L"record", L"record_hotkey", L"record_mode",
                                                 L"record_audio", L"record_fps", L"record_cursor", L"lock",
                                                 L"calendar", L"calendar_lead", L"weather", L"weather_line", L"clip",
                                                 L"clip_hotkey", L"clip_link", L"notif", L"find", L"battery", L"snap",
-                                                L"snap_hotkey", L"shortcut_tips"};
+                                                L"snap_hotkey", L"shortcut_tips", L"note", L"shortcuts", L"alarm",
+                                                L"alarm_wake"};
 typedef struct { int v[MOD_KEYS]; } ModSet;
 
 typedef struct {
@@ -393,6 +398,10 @@ static void format_mods(ModSet *out)
     out->v[MK_SNAP] = g_cfg.module_snap ? 1 : 0;
     out->v[MK_SNAPKEY] = g_cfg.snap_hotkey.vk ? (int)(g_cfg.snap_hotkey.mods << 16 | g_cfg.snap_hotkey.vk) : 0;
     out->v[MK_TIPS] = g_cfg.module_tips ? 1 : 0;
+    out->v[MK_NOTE] = g_cfg.module_note ? 1 : 0;
+    out->v[MK_SHORTCUTS] = g_cfg.module_shortcuts ? 1 : 0;
+    out->v[MK_ALARM] = g_cfg.module_alarm ? 1 : 0;
+    out->v[MK_ALARMWAKE] = g_cfg.module_alarm_wake ? 1 : 0;
 }
 
 static BOOL mods_equal(const ModSet *a, const ModSet *b)
@@ -660,6 +669,8 @@ static BOOL read_mods_base(ModSet *base, const char *account)
             w[wn / sizeof(WCHAR)] = 0;
             ok = WideCharToMultiByte(CP_UTF8, 0, w, -1, list, sizeof(list), NULL, NULL) > 0 &&
                  (parse_int_list(list, base->v, MOD_KEYS) ||
+                  // written before 메모, 바로가기 and 알람: those keys have no base, the account's value wins
+                  (parse_int_list(list, base->v, MOD_KEYS_V4) && set_unset_from(base, MOD_KEYS_V4)) ||
                   // written before the PC <-> phone tools and 바로가기 추천: those keys have no base, the account's value wins
                   (parse_int_list(list, base->v, MOD_KEYS_V3) && set_unset_from(base, MOD_KEYS_V3)) ||
                   // written before 일정 알림 / 날씨 기분: those keys have no base, the account's value wins for them

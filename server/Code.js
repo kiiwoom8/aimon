@@ -1635,14 +1635,17 @@ var MODULE_DEFAULTS_ = { vim: 1, lock: 1, record: 1, record_hotkey: 'Ctrl+Alt+R'
      snap = 화면 보내기 (snap_hotkey) */
   clip: 0, clip_hotkey: 'none', clip_link: 1, notif: 0, find: 0, battery: 0, snap: 0, snap_hotkey: 'Alt+Shift+S',
   /* 바로가기 추천 (PC only, aimon_notes.c; default on): a card, at most one a week, offers a shortcut for an app used on 5 of the last 7 days */
-  shortcut_tips: 1 };
+  shortcut_tips: 1,
+  /* 메모, 바로가기, 알람 (Kim 2026-12-11): off only hides them; `notes`, `slots` and `alarms` are never changed by the switch.
+     alarm_wake (PC): an alarm wakes the PC from sleep */
+  note: 1, shortcuts: 1, alarm: 1, alarm_wake: 0 };
 var RECORD_MODES_ = { ask: 1, screen: 1, window: 1, aimon: 1 };
 
 /* a clean value for module key k, or an invalid_argument error */
 function moduleValue_(k, v) {
   if (k === 'vim' || k === 'lock' || k === 'record' || k === 'record_audio' || k === 'record_cursor' || k === 'calendar' ||
       k === 'weather' || k === 'weather_line' || k === 'clip' || k === 'clip_link' || k === 'notif' || k === 'find' ||
-      k === 'battery' || k === 'snap' || k === 'shortcut_tips') {
+      k === 'battery' || k === 'snap' || k === 'shortcut_tips' || k === 'note' || k === 'shortcuts' || k === 'alarm' || k === 'alarm_wake') {
     if (v === true || v === 1 || v === '1') return 1;
     if (v === false || v === 0 || v === '0') return 0;
   } else if (k === 'record_fps') {
@@ -1676,7 +1679,7 @@ function modulesKeep_(cur, val) {
   var old = (cur && cur.value && typeof cur.value === 'object') ? cur.value : {};
   if (!val || typeof val !== 'object' || Array.isArray(val)) return val;
   ['calendar', 'calendar_lead', 'weather', 'weather_line', 'clip', 'clip_hotkey', 'clip_link', 'notif', 'find', 'battery', 'snap',
-    'snap_hotkey', 'shortcut_tips'].forEach(function (k) {
+    'snap_hotkey', 'shortcut_tips', 'note', 'shortcuts', 'alarm', 'alarm_wake'].forEach(function (k) {
     if (val[k] === undefined && old[k] !== undefined) val[k] = old[k];
   });
   if (old.weather_city !== undefined) val.weather_city = old.weather_city; else delete val.weather_city;

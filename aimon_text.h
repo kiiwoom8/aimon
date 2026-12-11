@@ -273,6 +273,8 @@ typedef enum {
     T_HO_SEND_FAIL,
     T_HO_IMAGE,
     T_MOD_TIPS,
+    T_MOD_SHORTCUTS,
+    T_MOD_ALARM,
     T_B_NOTE,
     T_NOTE_TITLE,
     T_NOTE_BAD_TIME,

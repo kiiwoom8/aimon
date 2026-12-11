@@ -713,6 +713,10 @@ void config_set_defaults(Config *c)
     c->module_snap = 0;
     parse_hotkey(L"Alt+Shift+S", &c->snap_hotkey);
     c->module_tips = 1;
+    c->module_note = 1;
+    c->module_shortcuts = 1;
+    c->module_alarm = 1;
+    c->module_alarm_wake = 0;
 }
 
 const WCHAR *record_mode_name(int mode)
@@ -1167,6 +1171,14 @@ static void process_modules(Config *c, int line, const WCHAR *key, const WCHAR *
         apply_hotkey(&c->snap_hotkey, line, key, val);
     else if (_wcsicmp(key, L"shortcut_tips") == 0)
         apply_bool(&c->module_tips, line, key, val);
+    else if (_wcsicmp(key, L"note") == 0)
+        apply_bool(&c->module_note, line, key, val);
+    else if (_wcsicmp(key, L"shortcuts") == 0)
+        apply_bool(&c->module_shortcuts, line, key, val);
+    else if (_wcsicmp(key, L"alarm") == 0)
+        apply_bool(&c->module_alarm, line, key, val);
+    else if (_wcsicmp(key, L"alarm_wake") == 0)
+        apply_bool(&c->module_alarm_wake, line, key, val);
     else if (_wcsicmp(key, L"record_folder") == 0) {
         if (wcslen(val) < MAX_PATH)
             wcscpy(c->record_folder, val);
@@ -1954,6 +1966,13 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"; shortcut_tips = once a week at most a card offers a shortcut for an app you used on 5 of the last 7 days\r\n");
     appendf(buf, cch, L"; (Slack, Spotify, Claude and a few others that have a web address). The count stays on this PC.\r\n");
     appendf(buf, cch, L"shortcut_tips = %d\r\n", d.module_tips ? 1 : 0);
+    appendf(buf, cch, L"; note = notes and to-dos; shortcuts = the shortcuts in the pet's bubble; alarm = alarms and timers.\r\n");
+    appendf(buf, cch, L"; 0 only hides them: your notes, shortcuts and alarms are kept. alarm_wake = 1 lets an alarm wake this PC\r\n");
+    appendf(buf, cch, L"; from sleep.\r\n");
+    appendf(buf, cch, L"note = %d\r\n", d.module_note ? 1 : 0);
+    appendf(buf, cch, L"shortcuts = %d\r\n", d.module_shortcuts ? 1 : 0);
+    appendf(buf, cch, L"alarm = %d\r\n", d.module_alarm ? 1 : 0);
+    appendf(buf, cch, L"alarm_wake = %d\r\n", d.module_alarm_wake ? 1 : 0);
 
     appendf(buf, cch, L"\r\n[general]\r\n");
     appendf(buf, cch, L"; Hotkey that opens or closes the click hints. Modifiers: Ctrl\r\n");

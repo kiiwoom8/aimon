@@ -139,6 +139,21 @@ eq(web('status').modules.shortcut_tips, 1, 'a new PC switches it on');
   ok(!r.ok && /bad value/.test(r.error), 'a bad shortcut_tips value is refused');
 }
 
+// 메모, 바로가기, 알람 (on by default; alarm_wake off): a switch changes nothing else, a PC from before they existed cannot wipe it
+{
+  m = web('status').modules;
+  eq([m.note, m.shortcuts, m.alarm, m.alarm_wake], [1, 1, 1, 0], 'note / shortcuts / alarm defaults');
+  const kept = ['notes', 'slots', 'alarms'].map((d) => JSON.stringify(env.read_(env.docKey_(account, d))));
+  m = web('setModules', { note: 0, shortcuts: 0, alarm: 0, alarm_wake: 1 }).modules;
+  eq([m.note, m.shortcuts, m.alarm, m.alarm_wake], [0, 0, 0, 1], 'setModules note / shortcuts / alarm');
+  eq(['notes', 'slots', 'alarms'].map((d) => JSON.stringify(env.read_(env.docKey_(account, d)))), kept, 'a module switch wrote a document');
+  env.API_.put(me, 'modules', { vim: 1, calendar: 0, weather_line: 1, shortcut_tips: 1, by: 'PC' });
+  m = web('status').modules;
+  eq([m.note, m.shortcuts, m.alarm, m.alarm_wake], [0, 0, 0, 1], 'an old PC wiped note / shortcuts / alarm');
+  ok(!page('setModules', { note: 2 }).ok, 'a bad note value is refused');
+  web('setModules', { note: 1, shortcuts: 1, alarm: 1, alarm_wake: 0 });
+}
+
 // PC <-> phone tools (clip, notif, find, battery, snap): off by default, the hotkeys checked, an old PC's put keeps them
 m = web('status').modules;
 eq([m.clip, m.clip_hotkey, m.clip_link, m.notif, m.find, m.battery, m.snap, m.snap_hotkey], [0, 'none', 1, 0, 0, 0, 0, 'Alt+Shift+S'], 'handoff module defaults');

@@ -453,6 +453,11 @@ typedef struct {
     Hotkey snap_hotkey;        // default Alt+Shift+S
     int   module_tips;         // 1 = 바로가기 추천 (aimon_notes.c): a card, at most one a week, offers a shortcut for an app used
                                // on 5 of the last 7 days; default 1 ([modules] shortcut_tips; PC only, nothing is uploaded)
+    // 메모, 바로가기, 알람: on by default. Off only hides; the account's `notes`, `slots` and `alarms` are never written for it
+    int   module_note;         // 1 = 메모: the bubble's 메모, its panel and the card when a note's time comes
+    int   module_shortcuts;    // 1 = 바로가기: the bubble's shortcut rows, their keys and 바로가기 추천
+    int   module_alarm;        // 1 = 알람: the account's alarms ring on this PC (aimon_alarm.c)
+    int   module_alarm_wake;   // 1 = an alarm wakes this PC from sleep ([modules] alarm_wake); default 0
 } Config;
 
 enum { REC_MODE_ASK = 0, REC_MODE_SCREEN = 1, REC_MODE_WINDOW = 2, REC_MODE_AIMON = 3 };

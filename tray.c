@@ -64,6 +64,9 @@ static const WCHAR HELP_TITLE[] =
 #define IDM_MOD_BATTERY 1094  // 모듈: 폰 배터리 ([modules] battery)
 #define IDM_MOD_SNAP   1095   // 모듈: 화면 보내기 ([modules] snap; aimon_snap.c)
 #define IDM_MOD_TIPS   1039   // 모듈: 바로가기 추천 on / off ([modules] shortcut_tips; aimon_notes.c)
+#define IDM_MOD_NOTE   1096   // 모듈: 메모 ([modules] note; off only hides it)
+#define IDM_MOD_SHORTCUTS 1097 // 모듈: 바로가기 ([modules] shortcuts; off only hides them)
+#define IDM_MOD_ALARM  1098   // 모듈: 알람 ([modules] alarm; aimon_alarm.c)
 #define IDM_SIZE_1     1031   // 크기: [secretary] size 1 (아주 작게) ... IDM_SIZE_1 + 4 = size 5 (아주 크게)
 
 #define HELP_MAX_ROWS  69
@@ -805,6 +808,9 @@ static void append_module_menu(HMENU menu)
     HMENU sub = CreatePopupMenu();
     if (!sub)
         return;
+    append_item(sub, IDM_MOD_NOTE, TX(T_B_NOTE), NULL, g_cfg.module_note != 0);             // 메모
+    append_item(sub, IDM_MOD_SHORTCUTS, TX(T_MOD_SHORTCUTS), NULL, g_cfg.module_shortcuts != 0);   // 바로가기
+    append_item(sub, IDM_MOD_ALARM, TX(T_MOD_ALARM), NULL, g_cfg.module_alarm != 0);         // 알람
     append_item(sub, IDM_MOD_VIM, TX(T_MOD_VIM), NULL, g_cfg.module_vim != 0);
     append_item(sub, IDM_MOD_LOCK, TX(T_MOD_LOCK), NULL, g_cfg.module_lock != 0);
     append_item(sub, IDM_MOD_REC, TX(T_REC_TITLE), NULL, g_cfg.module_record != 0);
@@ -1214,6 +1220,15 @@ BOOL tray_on_command(WORD id)
         return TRUE;
     case IDM_MOD_TIPS:
         toggle_module(L"shortcut_tips", g_cfg.module_tips);
+        return TRUE;
+    case IDM_MOD_NOTE:
+        toggle_module(L"note", g_cfg.module_note);
+        return TRUE;
+    case IDM_MOD_SHORTCUTS:
+        toggle_module(L"shortcuts", g_cfg.module_shortcuts);
+        return TRUE;
+    case IDM_MOD_ALARM:
+        toggle_module(L"alarm", g_cfg.module_alarm);
         return TRUE;
     case IDM_SIZE_1:
     case IDM_SIZE_1 + 1:
