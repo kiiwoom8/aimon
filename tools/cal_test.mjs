@@ -111,9 +111,10 @@ function makeGoogle() {
       if (plan.tok && (isNaN(sinceV) || sinceV < tokenFloor)) { reset = true; items = [...ev.values()].filter(e => e.status !== 'cancelled'); }
       else if (!plan.tok) items = [...ev.values()].filter(e => e.status !== 'cancelled');
       else items = [...ev.values()].filter(e => e._v > sinceV);
-      for (const id of plan.get || []) if (ev.has(id) && !items.includes(ev.get(id))) items.push(ev.get(id));
+      const missing = [];
+      for (const id of plan.get || []) { if (ev.has(id)) { if (!items.includes(ev.get(id))) items.push(ev.get(id)); } else missing.push(id); }
       tok = 't' + ver;
-      return { ok: true, reset, tok, items: J(items), results, plan: plan.ops.filter(o => o.op === 'put').map(o => ({ ref: o.ref, upd: o.upd })), min: plan.min };
+      return { ok: true, reset, tok, items: J(items), results, missing, plan: plan.ops.filter(o => o.op === 'put').map(o => ({ ref: o.ref, upd: o.upd })), min: plan.min };
     }
   };
   return g;
@@ -460,7 +461,56 @@ setNow(Date.now());
   eq(byTitle('이미 있음 2').note, '로컬이 나중', 'a newer local edit is kept ...');
   c = cycle(eve, G);
   ok(c.plan.ops.some(o => o.id === 'am' + f8.id && o.etag), '... and goes up as an update with the etag Google handed back'); eq(G.ev.get('am' + f8.id).description, '로컬이 나중');
+  // 5. an echo of our own write does not undo an edit made meanwhile (the plan went out, the phone edited, then Google finished writing the old plan)
+  later(1000);
+  const f9 = mine('원래 제목', dayKey(6), { t: '08:00' }); cycle(eve, G);
+  later(5000); dev(eve.pc, 'calSet', req(), f9.id, { title: '원래 제목 (수정 1)' });
+  plan = J(env.calSyncPlan_(eve.aid));                                    // goes out with the first edit ...
+  later(3000); dev(eve.pc, 'calSet', req(), f9.id, { title: '폰에서 다시 고침' });   // ... the phone edits again at T+3 s
+  later(7000); res = G.exec(plan);                                        // Google finishes the old plan at T+10 s
+  env.calSyncApply_(eve.aid, res);
+  eq(byTitle('폰에서 다시 고침') && byTitle('폰에서 다시 고침').id, f9.id, 'the echo of our own write does not replace the newer local edit');
+  eq(list(eve.pc).g.pending, 1, 'it is still waiting to go up');
+  c = cycle(eve, G); eq(G.ev.get('am' + f9.id).summary, '폰에서 다시 고침', 'and goes up with the etag the echo carried'); eq(list(eve.pc).g.pending, 0);
+  // two edits in the same millisecond are still two revisions
+  later(0); const f10 = mine('같은 순간', dayKey(6)); cycle(eve, G);
+  plan = J(env.calSyncPlan_(eve.aid)); dev(eve.pc, 'calSet', req(), f10.id, { note: 'a' }); res = G.exec(plan); dev(eve.pc, 'calSet', req(), f10.id, { note: 'b' });
+  env.calSyncApply_(eve.aid, res);
+  c = cycle(eve, G); c = cycle(eve, G); eq(G.ev.get('am' + f10.id).description, 'b', 'a second edit in the same millisecond is a new revision, not the one that was sent');
+
+  // 6. 41 tombstones waiting to be looked up: only what Google reported missing is forgotten, the rest wait for the next round
+  later(1000);
+  for (let i = 0; i < 41; i++) { const x = mine('지움 ' + i, dayKey(7)); dev(eve.pc, 'calDel', req(), x.id); }
+  eq(gone().length, 41, '41 tombstones');
+  c = cycle(eve, G);
+  eq(c.plan.get.length, 40, 'one round looks up 40'); eq(gone().length, 1, 'and the 41st is still there');
+  c = cycle(eve, G); eq(c.plan.get.length, 1); eq(gone(), [], 'the next round took it');
+  // a lookup that fails does not make the calendar forget
+  const x2 = mine('조회 실패', dayKey(7)); dev(eve.pc, 'calDel', req(), x2.id);
+  plan = J(env.calSyncPlan_(eve.aid)); res = G.exec(plan); delete res.missing; res.items = [];
+  env.calSyncApply_(eve.aid, res); eq(gone().length, 1, 'no "not found" answer: the tombstone stays');
+  c = cycle(eve, G); eq(gone(), []);
   sync(eve.pc, 'aimon');
+}
+
+/* ======================================================================== the list is bounded */
+{
+  const kay = account('kay', 'kay@example.com', ['pc']);
+  const M = (t, extra = {}) => dev(kay.pc, 'calAdd', req(), { title: t, day: dayKey(0), tz: TZ, rep: 'day', ...extra });
+  for (let i = 0; i < 13; i++) M('긴 메모 ' + i, { note: '가'.repeat(2000), t: '09:' + String(10 + i) });
+  let v6 = dev(kay.pc, 'calList', dayKey(0), dayKey(41));
+  ok(JSON.stringify(v6).length < 1048576, '13 daily events with 2,000-character notes fit the 1 MiB a client reads: ' + JSON.stringify(v6).length);
+  eq(v6.items.length, 546, 'every occurrence is there'); eq(v6.cut, '', 'nothing cut'); eq(Object.keys(v6.notes).length, 13, 'the notes come once per event');
+  ok(v6.items.every(i => i.note === undefined && !i.nn), 'and not in every row');
+  eq(v6.notes[v6.items[0].id].length, 2000);
+  for (let i = 0; i < 100; i++) M('많은 일정 ' + i, { note: '나'.repeat(2000), t: '10:' + String(i % 60).padStart(2, '0') });
+  v6 = dev(kay.pc, 'calList', dayKey(0), dayKey(41));
+  ok(JSON.stringify(v6).length < 1048576, 'a range with far too much is still under 1 MiB: ' + JSON.stringify(v6).length);
+  ok(v6.cut > dayKey(0) && v6.cut <= dayKey(41), 'it says where it was cut: ' + v6.cut);
+  ok(v6.items.every(i => i.day < v6.cut), 'only whole days before the cut are listed');
+  ok(v6.items.some(i => i.nn), 'an event whose note did not fit is marked'); ok(Object.keys(v6.notes).length < 113);
+  const nxt = dev(kay.pc, 'calList', v6.cut, dayKey(41));
+  ok(nxt.items.length > 0 && nxt.items[0].day === v6.cut, 'asking again from the cut continues');
 }
 
 /* ======================================================================== many events */

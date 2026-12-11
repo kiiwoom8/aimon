@@ -892,9 +892,12 @@ like `notes`). Code: `server/Cal.js`; tests: `tools/cal_test.mjs` (the rules, wi
   ex (days left out of a repeat, at most 100), note (<= 2,000), color, rem (minutes before; -1 none), gid, etag, upd, rev}`. Days and times are wall-clock in the
   document's `tz` (the first writer's; Asia/Seoul when none), so a repeat keeps its hour through a change of summer time. A month or year repeat skips a month
   without that day (31st) the way Google does. Up to 5,000 events, the document under 3 MB; rate limit `cal` (60 a minute for an account).
-- **Calls** (device API and the web calls of the same names): `calList(from, to)` answers `{now, seq, tz, items, fires, g, sync}`: one row for each
-  occurrence in the range (at most 400 days, 3,000 rows; repeats are expanded by the server, so no client has a repeat rule in it), and `fires`, the reminders
-  due in the next 3 days. `calOne(id)`, `calAdd(req, ev)`, `calSet(req, id, patch)`, `calDel(req, id | ids, day?)` (`day` = only that occurrence of a repeat: the
+- **Calls** (device API and the web calls of the same names): `calList(from, to)` answers `{now, seq, tz, from, to, cut, max, n, items, notes, fires, g, sync}`: one row for each
+  occurrence in the range (at most 400 days; repeats are expanded by the server, so no client has a repeat rule in it), and `fires`, the reminders
+  due in the next 3 days. **The answer is bounded**: at most 4,000 occurrences are gathered (the range is halved until they fit) and the rows stop at 600,000 bytes,
+  whole days only; `cut` is the first day not listed (`''`: all listed; a client asks again from `cut`). A note is not in its row: each event's note comes once in
+  `notes` `{eventId: note}` (200,000 bytes at most), a repeat's note once, not for every occurrence; a row whose note did not fit has `nn: 1` (a client shows it
+  empty and sends a note only when the user edits it). `calOne(id)`, `calAdd(req, ev)`, `calSet(req, id, patch)`, `calDel(req, id | ids, day?)` (`day` = only that occurrence of a repeat: the
   day is added to `ex`; the first day moves the start to the next one), `calParse(text, tz, base?)` (`base` = the day open in the tab, used when the line names no day; the one-line add: "내일 3시 치과", "금요일 18:30 회식", "매주 월 9시 회의", "12월 24일 저녁"
   ... -> the event it makes; nothing is saved until `calAdd`), `calSync(req, mode, tz?)` (`aimon` | `google`). `req` is the same request id as in 메모: a repeat
   answers `repeat: true`. Merged per event, so a tick on the phone never undoes an edit on the PC.
@@ -914,7 +917,10 @@ like `notes`). Code: `server/Cal.js`; tests: `tools/cal_test.mjs` (the rules, wi
     **A delete is a tombstone** in the outbox (`gone`: Google id, etag, time). It never goes out without `If-Match` (the host answers 428 to one without):
     a tombstone with no etag (the event was deleted before its insert was confirmed, `ins`; or the delete got a 412) is first looked up (`get`): the etag
     found is taken (a copy of our own insert is never imported back under a new id), and an edit on Google newer than the delete retires the tombstone and
-    brings the event back, an older one lets the delete go on with the fresh etag; found nothing, the tombstone is forgotten.
+    brings the event back, an older one lets the delete go on with the fresh etag; found nothing (the host lists it in `missing`: `get` answered 404 or 410), the
+    tombstone is forgotten; a lookup that failed keeps it. **Our own write comes back as an echo**: an event whose etag equals the one we hold is our own change
+    returned by the sync token, never a remote edit, so a local edit made meanwhile stays pending. Every `calSet` raises the event's `upd` above its last one
+    (two edits in one millisecond stay ordered).
   - **Pull.** `/agenda/gcal` lists with the sync token (first time: from a year ago). A 410 (the token expired) rebuilds only the remote snapshot: events
     absent from the full list and unchanged here are deleted here, changed ones are pushed again; local events and the outbox stay.
   - **What is never pushed** (`ro: 1`, kept and shown, marked read-only): an event with a repeat Aimon cannot write back unchanged (INTERVAL > 1, COUNT,

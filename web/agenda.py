@@ -658,6 +658,7 @@ def do_gcal(body):
     sync_token = body.get("tok") if isinstance(body.get("tok"), str) and len(body["tok"]) <= 2000 else ""
     items, nxt, reset = gcal_list(tok, h, sync_token, body.get("min"))
     have = {x.get("id") for x in items}
+    missing = []
     for g in get:
         if g in have:
             continue
@@ -666,7 +667,9 @@ def do_gcal(body):
         gcal_lapsed(status, d, h)
         if status == 200 and isinstance(d, dict):
             items.append(d)
-    return {"ok": True, "now": now_ms(), "tok": nxt, "reset": reset, "items": items, "results": results}
+        elif status in (404, 410):
+            missing.append(g)   # the one answer that lets the calendar forget a tombstone
+    return {"ok": True, "now": now_ms(), "tok": nxt, "reset": reset, "items": items, "results": results, "missing": missing}
 
 
 # ------------------------------------------------------------------ weather

@@ -22,7 +22,7 @@
 var CAL_ = {
   MAX: 5000, TITLE: 200, NOTE: 2000, BYTES: 3 * 1024 * 1024, REQ_KEEP: 30, RANGE: 400, OCC: 3000, REM_MAX: 40320, EX_MAX: 100,
   MINS_MAX: 10080, SPAN_MAX: 366, PAST_DAYS: 5 * 366, FUTURE_DAYS: 10 * 366, OPS: 40, GONE_MAX: 500, FIRES: 20, DEF_MINS: 60, DEF_REM: 10,
-  PARSE: 300, REPS: { '': 1, day: 1, week: 1, month: 1, year: 1 }
+  PARSE: 300, PAIRS: 4000, LIST_BYTES: 600000, NOTES_BYTES: 200000, REPS: { '': 1, day: 1, week: 1, month: 1, year: 1 }
 };
 
 function calErr_(kind, key) { return new Error(kind + ': ' + T_('cal.' + key, { n: CAL_.MAX, c: CAL_.TITLE, m: CAL_.NOTE })); }
@@ -118,7 +118,7 @@ function calStarts_(it, from, to) {
 
 function calOcc_(it, n, tz) {
   var n0 = calN_(it.day), span = calSpan_(it);
-  return { id: it.id, day: calKey_(n), t: it.t, mins: it.mins, endDay: span ? calKey_(n + span) : '', title: it.title, note: it.note, color: it.color, rem: it.rem,
+  return { id: it.id, day: calKey_(n), t: it.t, mins: it.mins, endDay: span ? calKey_(n + span) : '', title: it.title, color: it.color, rem: it.rem,
     rep: it.rep, until: it.until, ro: it.ro, base: it.day, first: n === n0, gid: it.gid ? 1 : 0 };
 }
 
@@ -212,10 +212,36 @@ function calView_(aid, from, to) {
   a = from === undefined || from === null || from === '' ? calToday_(now, tz) : calN_(from);
   b = to === undefined || to === null || to === '' ? a + 41 : calN_(to);
   if (isNaN(a) || isNaN(b) || b < a || b - a >= CAL_.RANGE) throw calErr_('invalid_argument', 'range');
-  var items = [];
-  doc.items.forEach(function (it) { calStarts_(it, a, b).forEach(function (n) { if (items.length < CAL_.OCC) items.push(calOcc_(it, n, tz)); }); });
-  items.sort(function (x, y) { return x.day < y.day ? -1 : x.day > y.day ? 1 : x.t === y.t ? (x.title < y.title ? -1 : 1) : !x.t ? -1 : !y.t ? 1 : x.t < y.t ? -1 : 1; });
-  return { now: now, seq: calSeq_(aid), tz: tz, from: calKey_(a), to: calKey_(b), max: CAL_.MAX, n: doc.items.length, items: items, fires: calFires_(doc, now),
+  // the answer is bounded: a range with too many occurrences is cut at a whole day (`cut`: the first day not listed; ask again from it), and the notes
+  // (up to 2000 characters each) come once per event in `notes` (by id), never in every row; `nn` on a row: this event has a note that did not fit
+  var pairs, bb = b, cut = '';
+  for (;;) {
+    pairs = [];
+    doc.items.forEach(function (it) { if (pairs.length <= CAL_.PAIRS) calStarts_(it, a, bb).forEach(function (n) { pairs.push([n, it]); }); });
+    if (pairs.length <= CAL_.PAIRS || bb === a) break;
+    bb = a + Math.floor((bb - a) / 2);
+  }
+  if (bb < b) cut = calKey_(bb + 1);
+  pairs.sort(function (x, y) { return x[0] - y[0] || (x[1].t === y[1].t ? (x[1].title < y[1].title ? -1 : 1) : !x[1].t ? -1 : !y[1].t ? 1 : x[1].t < y[1].t ? -1 : 1); });
+  var items = [], bytes = 0, notes = {}, nbytes = 0;
+  for (var pi = 0; pi < pairs.length; pi++) {
+    var occ = calOcc_(pairs[pi][1], pairs[pi][0], tz), sz = JSON.stringify(occ).length + 1;
+    if (bytes + sz > CAL_.LIST_BYTES && items.length) {   // whole days only: what is listed of this day goes too
+      while (items.length && items[items.length - 1].day === occ.day) items.pop();
+      if (items.length || !cut) cut = occ.day;
+      break;
+    }
+    bytes += sz; items.push(occ);
+  }
+  var noteOf = {};
+  doc.items.forEach(function (it) { if (it.note) noteOf[it.id] = it.note; });
+  items.forEach(function (o) {
+    var nt = noteOf[o.id];
+    if (!nt) return;
+    if (notes[o.id] === undefined && nbytes + nt.length * 3 <= CAL_.NOTES_BYTES) { notes[o.id] = nt; nbytes += nt.length * 3; }
+    if (notes[o.id] === undefined) o.nn = 1;
+  });
+  return { now: now, seq: calSeq_(aid), tz: tz, from: calKey_(a), to: calKey_(b), cut: cut, max: CAL_.MAX, n: doc.items.length, items: items, notes: notes, fires: calFires_(doc, now),
     g: calGoogle_(doc), sync: doc.sync };
 }
 
@@ -284,7 +310,7 @@ function calDo_(aid, by, req, op, a) {
       var p = {};
       ['title', 'day', 't', 'mins', 'endDay', 'rep', 'until', 'note', 'color', 'rem'].forEach(function (k) { if (a[k] !== undefined) p[k] = a[k]; });
       calApply_(item, p, now, tz, false);
-      item.upd = now;
+      item.upd = Math.max(now, item.upd + 1);   // every revision is a larger number: what a sync sent is told apart from an edit made meanwhile
     } else if (op === 'sync') {
       var mode = a.mode === 'google' ? 'google' : a.mode === 'aimon' ? 'aimon' : '';
       var wantTz = alarmTz_(a.tz);
@@ -552,7 +578,7 @@ function calSyncApply_(aid, res) {
         return;
       }
       if (status === 409 && r.cur && typeof r.cur === 'object' && typeof r.cur.id === 'string') {   // the id is taken (an earlier try whose answer was lost, or a cancelled one): reconcile as a pull
-        it.etag = String(r.cur.etag || ''); it.gid = calGid_(it); extra.push(r.cur); changed = true;
+        it.etag = ''; it.gid = calGid_(it); extra.push(r.cur); changed = true;   // the pull below decides: the etag comes from the newer side
       } else if (status === 200) {
         it.gid = calGid_(it); it.etag = String(r.etag || ''); it.gsync = plan[it.id] || it.upd; it.gup = calGms_(r.updated) || it.gup; changed = true;
       } else if (status === 412) { it.etag = ''; changed = true; }   // somebody changed it on Google: the pull below decides, the newer edit wins
@@ -594,7 +620,7 @@ function calSyncApply_(aid, res) {
         if (master && master.rep) { master.ro = 1; changed = true; }
       }
       if (it) {
-        if (same && !dirty) return;
+        if (same) return;   // Google holds the etag we hold (our own write's echo, or nothing new): a local edit made since stays pending and goes up with it
         if (dirty && up <= it.upd) { it.etag = String(r.etag || it.etag); changed = true; return; }   // ours is newer: keep it, push with the fresh etag
         Object.keys(f).forEach(function (k) { it[k] = f[k]; });
         it.etag = String(r.etag || ''); it.gup = up; it.upd = up || now; it.gsync = it.upd; changed = true;
@@ -609,7 +635,9 @@ function calSyncApply_(aid, res) {
         doc.items.push(ni); by[id] = ni; gids[gid] = ni; changed = true;
       }
     });
-    doc.gone = doc.gone.filter(function (x) { return x.etag || seen[x.gid]; });   // a tombstone with no etag that Google does not have (never inserted, or gone since): nothing to delete
+    var miss = {};
+    (Array.isArray(res.missing) ? res.missing : []).forEach(function (m) { miss[String(m)] = 1; });
+    doc.gone = doc.gone.filter(function (x) { return x.etag || !miss[x.gid]; });   // a tombstone with no etag that Google reported not found (404 / 410): nothing to delete; one it did not answer for (a page limit, a failed call) stays
     // 3. a full list (the first pull, or after a 410): an event of ours Google no longer has, inside the window it listed, was deleted there
     if (res.reset || !doc.g.tok) {
       var minN = calN_(res.min || '');

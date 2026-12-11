@@ -356,9 +356,9 @@ def main():
         gcal["seq"] += 1
         gcal["token"] += 1
         gcal["events"]["remote1"].update(etag='"r1"', updated="2026-12-11T09:00:00.000Z", _t=gcal["token"])
-        s, d = c.post("/agenda/gcal", {"ch": CH3, "tok": "t%d" % (gcal["token"] - 2), "ops": [], "get": ["ama1b2c3", "zzzzzz"]})
+        s, d = c.post("/agenda/gcal", {"ch": CH3, "tok": "t%d" % (gcal["token"] - 2), "ops": [], "get": ["ama1b2c3", "vvvvv9"]})
         check("the list brings what changed since the token; get names are fetched (an unknown one skipped)",
-              {x["id"] for x in d["items"]} >= {"remote1", "ama1b2c3"}, d)
+              {x["id"] for x in d["items"]} >= {"remote1", "ama1b2c3"} and d["missing"] == ["vvvvv9"], d)
         s, d = c.post("/agenda/gcal", {"ch": CH3, "tok": "t1", "ops": [{"op": "del", "id": "ama1b2c3", "etag": "\"old\"", "ref": "d"}]})
         check("a delete carries If-Match too (412 on a stale one)", d["results"][0]["status"] == 412 and gcal["log"][-1][2] == '"old"', d)
         gcal["log"].clear()
