@@ -226,6 +226,8 @@ function alEditHtml(i) {
     '<div class="al-two"><label class="field">' + esc(t('울리는 곳')) + '<select id="alDev">' + opt('auto', t('알아서 (폰, 쓰고 있는 PC)'), f.dev) + opt('phone', t('폰만'), f.dev) + opt('pc', t('PC만'), f.dev) + opt('all', t('모든 기기'), f.dev) + '</select></label>' +
     '<label class="field">' + esc(t('다시 알림')) + '<select id="alSnz">' + [5, 10, 15, 20, 30].concat([5, 10, 15, 20, 30].indexOf(f.snz) < 0 ? [f.snz] : []).map(function (n) { return opt(n, t('{n}분 뒤', { n: n }), f.snz); }).join('') + '</select></label></div>' +
     '<label class="al-opt"><span>' + esc(t('소리를 점점 크게')) + '</span><span class="sw"><input type="checkbox" id="alRise"' + (f.rise ? ' checked' : '') + '><span></span></span></label>';
+  if (f.kind !== 'timer') h += '<div class="al-two"><label class="field">' + esc(t('알람 방식')) + '<select id="alHard">' + opt(0, t('일반'), f.hard) + opt(1, t('끌 때까지 울리기'), f.hard) + opt(2, t('문제 풀고 끌기'), f.hard) + '</select></label>' +
+    '<label class="field">' + esc(t('미리 알림')) + '<select id="alPre">' + opt(0, t('끄기'), f.pre) + [15, 30, 60].map(function (n) { return opt(n, t('{n}분 전에', { n: n }), f.pre); }).join('') + '</select></label></div>';
   if (f.kind !== 'timer') h += '<label class="al-opt" id="alHolBox"' + (f.days ? '' : ' hidden') + '><span>' + esc(t('공휴일에는 울리지 않기')) + '</span><span class="sw"><input type="checkbox" id="alHol"' + (f.hol ? ' checked' : '') + '><span></span></span></label>';
   return h + '<div class="row"><button type="submit" class="btn sm p">' + esc(t('저장')) + '</button><button type="button" class="btn sm ghost" data-al-cancel="1">' + esc(t('취소')) + '</button>' +
     '<span class="grow"></span>' + (i ? '<button type="button" class="btn sm ghost icon" data-al-del="' + esc(i.id) + '" aria-label="' + esc(t('삭제')) + '" title="' + esc(t('삭제')) + '">' + icon('delete') + '</button>' : '') + '</div></form>';
@@ -235,8 +237,8 @@ function alEdit(id) {
   if (id !== 'new' && !i) return;
   var d = new Date(now + 60 * 60000);
   var at = i && i.kind !== 'timer' ? alNext(i, now) || (i.at > now ? i.at : 0) : 0;
-  al.form = i ? { kind: i.kind || 'alarm', on: i.on, t: i.t || '', days: i.days || 0, date: at && !i.days ? alDate(at) : '', mins: i.mins || 10, label: i.label || '', dev: i.dev || 'auto', snz: i.snz || 5, rise: i.rise ? 1 : 0, hol: i.hol ? 1 : 0 }
-    : { kind: 'alarm', t: al2(d.getHours()) + ':00', days: 0, date: '', mins: 10, label: '', dev: 'auto', snz: 5, rise: 1, hol: 0 };
+  al.form = i ? { kind: i.kind || 'alarm', on: i.on, t: i.t || '', days: i.days || 0, date: at && !i.days ? alDate(at) : '', mins: i.mins || 10, label: i.label || '', dev: i.dev || 'auto', snz: i.snz || 5, rise: i.rise ? 1 : 0, hol: i.hol ? 1 : 0, hard: i.hard || 0, pre: i.pre == null ? 30 : i.pre }
+    : { kind: 'alarm', t: al2(d.getHours()) + ':00', days: 0, date: '', mins: 10, label: '', dev: 'auto', snz: 5, rise: 1, hol: 0, hard: 0, pre: 30 };
   al.editing = id;
   alDraw(true);
   var f = $('alEdit');
@@ -258,6 +260,7 @@ function alSave() {
     if (!(secs > 0)) { $('alMins').focus(); return; }
     n.mins = secs === Math.round(f.mins * 60) ? f.mins : secs / 60;   // unchanged is not sent: it would start the timer again
   } else {
+    n.hard = Number($('alHard').value); n.pre = Number($('alPre').value);
     n.t = $('alTime').value; n.days = 0;
     if (!/^\d\d:\d\d$/.test(n.t)) { $('alTime').focus(); return; }
     Array.prototype.forEach.call($('alEdit').querySelectorAll('[data-al-day][aria-pressed="true"]'), function (b) { n.days |= 1 << Number(b.dataset.alDay); });

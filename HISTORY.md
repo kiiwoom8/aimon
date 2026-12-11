@@ -5650,6 +5650,15 @@ module page, `TailmonBoot` setting AlarmManager before its pet gate. Manifest: `
   A notification-only fallback rings when Android refuses the foreground service. `Tx.t` with a ternary inside hides rows
   from `i18n_test`: write `cond ? Tx.t("A") : Tx.t("B")`.
 
+### Android and web: editing alarms on the phone, upcoming notice, never-ending ring, clocks (2026-12-12)
+
+Kim asked for: editing alarms on the phone without 아이몬 메뉴, a notice before an alarm, an alarm that never ends for a sleeper, a stopwatch and a
+world clock, and alarms that ring with Aimon closed. Design memo: team cmxix7sf0 (아윤). Server fields `hard`, `pre`, `live`, `clock`
+are 지우's (`server/Alarms.js`); this half is `ClockActivity` / `ClockSheet`, `AlarmRing`, `AlarmActivity`, `Alarms` and `server/alarms.html`.
+
+- **S1, the web editor's 알람 방식 and 미리 알림 selects** (not for timers). `pre` shows as "{n}분 전에" (not "{n}분 전": that row is "ago" in English).
+  An existing alarm without `pre` shows 30, the server's default; only a changed field is sent, a new alarm sends both.
+
 ### 2026-12-11: alarms ring on the PC (`aimon_alarm.c`) and what the server decides (`server/Alarms.js`)
 
 - **The server alone computes when an alarm rings** and hands out absolute times, so no device has repeat days, holidays or time zones in it. The PC keeps
