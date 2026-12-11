@@ -5640,6 +5640,10 @@ module page, `TailmonBoot` setting AlarmManager before its pet gate. Manifest: `
   snooze while answers waited (a read is now kept and the waiting answers are put onto it again, once each; a first fix that kept no read while any answer waited would have held new alarms back for a day). `AlarmTest` (emulator: the next alarm clock is ours, it rings, 끄기 is kept in the outbox, no
   network: `Alarms.offline`) now fails when the permission is missing. Play build: no `USE_EXACT_ALARM`, `SCHEDULE_EXACT_ALARM`
   without `maxSdkVersion` (오아's decision). Rule: a permission or API-level claim is checked against the reference page, not recalled.
+- **CI (2026-12-11):** `AlarmTest` passes on the API 34 emulator: the alarm rings through AlarmManager, the receiver and the
+  foreground service. The job still failed, and so did `fe07f48` without any of this: the emulator dies during
+  `PairingTest`, about 5 s after the app's WebView opens. Nothing said so, for two reasons: the sparse checkout had no `tools/`,
+  so `ci_junit_errors.py` was never there, and the failure's message is empty then, which GitHub drops. Both fixed.
 - **Lessons:** a ring that depends on the pet service is no alarm: scheduling lives in a manifest receiver and the kept view.
   A notification-only fallback rings when Android refuses the foreground service. `Tx.t` with a ternary inside hides rows
   from `i18n_test`: write `cond ? Tx.t("A") : Tx.t("B")`.
