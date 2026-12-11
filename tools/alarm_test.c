@@ -7,6 +7,7 @@
 // It links every module but main.c for the JSON helpers. Exit code 0 = every check passed.
 
 #define secretary_card_show        t_card_show
+#define secretary_dismiss          t_dismiss
 #define secretary_note_shown       t_note_shown
 #define secretary_alarm_card_hide  t_card_hide
 #define tray_balloon               t_balloon
@@ -84,6 +85,7 @@ BOOL t_identity(AimonId *id) { (void)id; return FALSE; }
 char *t_call(const char *fn, const char *args, int slot, char *why, int cch) { (void)fn; (void)args; (void)slot; (void)why; (void)cch; return NULL; }
 const WCHAR *t_config_path(void) { return t_ini; }
 void t_card_show(const SecretaryCard *c) { if (t_has_pet) { t_card = *c; t_card_up = TRUE; } }
+void t_dismiss(void) {}
 BOOL t_note_shown(void) { return t_card_up; }
 void t_card_hide(void) { t_card_up = FALSE; }
 void t_balloon(const WCHAR *a, const WCHAR *b) { (void)a; (void)b; ++t_balloons; }
@@ -181,9 +183,10 @@ int main(void)
         CHECK(t_alarm_ringing());
         go(1000);
         CHECK(!t_alarm_ringing() && strcmp(last_act(), "auto") == 0);
+        CHECK(t_card_up == (i == 3));   // given up: a card says it was missed
         go(300000);
     }
-    CHECK(!t_alarm_ringing() && g_al[0].nf == 0);
+    CHECK(!t_alarm_ringing() && g_al[0].nf == 0 && !t_card.button[0] && t_card.life_ms == 600000);
     CHECK(t_sounds == 4 * 7);       // seven steps of loudness each time
     // a timer: one minute
     fresh();

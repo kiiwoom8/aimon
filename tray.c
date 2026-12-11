@@ -1283,6 +1283,10 @@ void tray_on_message(WPARAM wp, LPARAM lp)
     case WM_CONTEXTMENU:
     case NIN_SELECT:
     case NIN_KEYSELECT:
+        if (alarm_ringing() && !secretary_note_shown()) {   // no pet, so no card to stop it on
+            alarm_card_click(0);
+            break;
+        }
         if (GetCursorPos(&at)) tray_show_menu(at);
         break;
     case NIN_BALLOONUSERCLICK:

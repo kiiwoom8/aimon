@@ -624,6 +624,7 @@ static void ring_start(const Alarm *a, long long at)
     pass(a->id, at);
     SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);   // a PC woken for this stays up, its screen lit
     ring_sound();
+    secretary_dismiss();   // her bubble would hide the card
     if (!ring_card()) {
         WCHAR text[200];
         _snwprintf(text, 200, TX(T_AL_BALLOON), g_ring.label[0] ? g_ring.label : TX(T_AL_ALARM));
@@ -633,18 +634,24 @@ static void ring_start(const Alarm *a, long long at)
     app_log(L"alarm: ringing");
 }
 
-static void missed(const Alarm *a, long long at)
+// Nobody answered it: a card, for ten minutes.
+static void missed_card(const WCHAR *label, BOOL timer, long long at)
 {
     SecretaryCard c;
     WCHAR hm[16];
-    pass(a->id, at);
-    card_text(&c, a->label, a->timer, at);
+    card_text(&c, label, timer, at);
     clock_text(at, hm, 16);
     _snwprintf(c.when, 24, L"%ls %ls", TX(T_AL_MISSED), hm);
     c.when[23] = 0;
     c.life_ms = 10 * 60000;
     secretary_card_show(&c);
     if (!secretary_note_shown()) tray_balloon(c.when, c.title);
+}
+
+static void missed(const Alarm *a, long long at)
+{
+    pass(a->id, at);
+    missed_card(a->label, a->timer, at);
     answer(a->id, at, "missed");
 }
 
@@ -709,8 +716,14 @@ void alarm_step(void)
         if (!on || !there) {
             ring_end();
         } else if (GetTickCount() - g_ring.since >= (g_ring.timer ? AL_TIMER_MS : AL_RING_MS)) {
+            BOOL over;
             answer(g_ring.id, g_ring.at, "auto");
+            EnterCriticalSection(&g_cs);
+            a = find(g_ring.id);
+            over = !a || a->autos == 0;   // apply_done: it rang for the last time
+            LeaveCriticalSection(&g_cs);
             ring_end();
+            if (over) missed_card(g_ring.label, g_ring.timer, g_ring.at);
         } else {
             ring_sound();
             ring_card();
