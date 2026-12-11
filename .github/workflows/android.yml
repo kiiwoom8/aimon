@@ -50,6 +50,7 @@ jobs:
         run: sudo chmod a+rw /dev/kvm
       # The emulator boots from a snapshot taken right after its first boot (cached; a run without the cache takes it once).
       # Bump the key's last number to take a new one (another API level, image or emulator option).
+      # -gpu swangle: with swiftshader_indirect the emulator itself died when the app's WebView opened (2026-12-11, every run).
       - name: Restore the emulator snapshot
         uses: actions/cache@v4
         id: avd
@@ -57,7 +58,7 @@ jobs:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
-          key: avd-34-google_apis-x86_64-1
+          key: avd-34-google_apis-x86_64-2
       - name: Take the emulator snapshot (only without the cache)
         if: steps.avd.outputs.cache-hit != 'true'
         uses: reactivecircus/android-emulator-runner@v2
@@ -66,7 +67,7 @@ jobs:
           target: google_apis
           arch: x86_64
           force-avd-creation: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swangle -noaudio -no-boot-anim -camera-back none
           disable-animations: false
           script: echo "snapshot taken"
       - name: Test touch and browser targets on Android
@@ -76,7 +77,7 @@ jobs:
           target: google_apis
           arch: x86_64
           force-avd-creation: false
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-snapshot-save -no-window -gpu swangle -noaudio -no-boot-anim -camera-back none
           working-directory: android
           # on a failure: the app's crash, the test runner's lines and the JUnit results (the Gradle log only says
           # "Test run failed to complete"; 2026-12-03). The logcat is streamed to a file while the tests run, since the

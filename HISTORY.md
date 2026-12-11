@@ -5643,7 +5643,9 @@ module page, `TailmonBoot` setting AlarmManager before its pet gate. Manifest: `
 - **CI (2026-12-11):** `AlarmTest` passes on the API 34 emulator: the alarm rings through AlarmManager, the receiver and the
   foreground service. The job still failed, and so did `fe07f48` without any of this: the emulator dies during
   `PairingTest`, about 5 s after the app's WebView opens. Nothing said so, for two reasons: the sparse checkout had no `tools/`,
-  so `ci_junit_errors.py` was never there, and the failure's message is empty then, which GitHub drops. Both fixed.
+  so `ci_junit_errors.py` was never there, and the failure's message is empty then, which GitHub drops. Both fixed. The emulator
+  runs with `-gpu swangle` now: tried one change at a time, that passed, and so did an older emulator (36.1.9); a cold boot and
+  a WebView without its GPU still failed.
 - **Lessons:** a ring that depends on the pet service is no alarm: scheduling lives in a manifest receiver and the kept view.
   A notification-only fallback rings when Android refuses the foreground service. `Tx.t` with a ternary inside hides rows
   from `i18n_test`: write `cond ? Tx.t("A") : Tx.t("B")`.
