@@ -155,6 +155,7 @@ public final class AlarmActivity extends Activity {
         final boolean slide = Alarms.slideOn(this);
         stop.setVisibility(open || slide ? View.GONE : View.VISIBLE);
         track.setVisibility(open || !slide ? View.GONE : View.VISIBLE);
+        if (!open && slide) track.reset();   // it reported once for the sums and the sums are gone (lost mission, another time, a screen turned back on): it works again
         track.setLabel(sums ? Tx.t("AL_SLIDE_SUMS") : Tx.t("AL_SLIDE"));
         track.buzz = !sums;   // a hard 2 ring goes on after the slide: its own vibration must not be cut
         if (open && missionBox.getChildCount() == 0) missionBox.addView(mission.view(this, this::solved));

@@ -66,6 +66,16 @@ final class AlarmSlide extends View {
     float knobCenterX() { return pad + knob / 2 + progress * range; }
     boolean fired() { return fired; }
 
+    /** the track shows again after it reported without ending the ring (a hard 2 slide only opens the sums): it takes touch and TalkBack anew */
+    void reset() {
+        if (!fired) return;
+        fired = false;
+        dragging = false;
+        progress = 0f;
+        if (back != null) back.cancel();
+        invalidate();
+    }
+
     /** whether a let-go at this share of the way (and speed in ranges per second) reports */
     static boolean passes(float share, float rangesPerSecond) {
         return share >= PASS || (share >= FLING_FROM && rangesPerSecond >= FLING_SPEED);

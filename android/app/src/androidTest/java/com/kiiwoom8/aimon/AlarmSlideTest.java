@@ -105,6 +105,29 @@ public class AlarmSlideTest {
         });
     }
 
+    /** a hard 2 slide only opens the sums; when they are gone (lost mission, another time) the track shows again and works again */
+    @Test public void aTrackThatReportedWorksAgainAfterReset() throws Exception {
+        final int[] slid = new int[1];
+        onMain(() -> {
+            AlarmSlide s = track(slid);
+            drag(s, 0.9f, 700, true);
+            assertEquals(1, slid[0]);
+            assertTrue(s.fired());
+            s.reset();
+            assertTrue("back at the start", s.progress() == 0f && !s.fired());
+            drag(s, 0.9f, 700, true);
+            assertEquals("the second slide reports again", 2, slid[0]);
+            s.reset();
+            s.performClick();
+            assertEquals("and TalkBack's activation too", 3, slid[0]);
+            s.reset();   // a reset of a track that did not report changes nothing
+            drag(s, 0.3f, 400, false);
+            float p = s.progress();
+            s.reset();
+            assertTrue("a drag in progress is not interrupted", s.progress() == p);
+        });
+    }
+
     @Test public void theKnobAtTheEndStopsWithoutLifting() throws Exception {
         final int[] slid = new int[1];
         onMain(() -> {

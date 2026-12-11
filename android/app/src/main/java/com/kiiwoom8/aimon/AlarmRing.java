@@ -327,10 +327,12 @@ public class AlarmRing extends Service {
                     }
                     if (f == null || !f.item.phoneRings()) end(null);
                     else {
+                        final boolean moved = curAt != f.at || curHard != f.item.hard;
                         curAt = f.at;   // the server's own time for this fire: the answer names it
                         if (curHard > 0 && !f.item.hard()) main.postDelayed(timeout, f.item.timer() ? TIMER_MS : ALARM_MS);   // made a normal alarm while it rings
                         if (curHard == 0 && f.item.hard()) main.removeCallbacks(timeout);                                       // made a hard one
                         curHard = f.item.hard;
+                        if (moved) changed();   // the screen shows the sums or the slide by these
                     }
                 });
             }, "aimon-alarm-watch").start();
