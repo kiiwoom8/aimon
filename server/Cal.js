@@ -321,7 +321,8 @@ function calGone_(doc, it, now) {
 var CAL_WORDS_ = { rep: [[/매일|날마다|\bevery ?day\b|\bdaily\b|毎日/i, 'day'], [/매주|\bevery week\b|\bweekly\b|毎週/i, 'week'], [/매월|매달|\bevery month\b|\bmonthly\b|毎月/i, 'month'],
   [/매년|\bevery year\b|\byearly\b|\bannual(?:ly)?\b|毎年/i, 'year']] };
 
-/* "내일 7시 반 기상", "12월 25일 가족 모임", "매주 월요일 10시 스탠드업 1시간" -> {title, day, t, mins, rep}; a time makes it a timed event, no time an all-day one */
+/* "내일 7시 반 기상", "12월 25일 가족 모임", "매주 월요일 10시 스탠드업 1시간" -> {title, day, t, mins, rep}; a time makes it a timed event, no time an all-day one.
+   `base` (YYYY-MM-DD, optional): the day used when the line names none (the day open in the tab); "오늘" still means today */
 function calParse_(aid, a) {
   a = a && typeof a === 'object' ? a : {};
   var doc = calDoc_(aid), now = Date.now(), tz = alarmTz_(a.tz) || calTz_(doc), text = String(a.text === undefined || a.text === null ? '' : a.text);
@@ -361,7 +362,7 @@ function calParse_(aid, a) {
     var k = days.week ? 7 - here.dow + first : (first - here.dow + 7) % 7;
     n += k;
     if (days.rep && !out.rep) out.rep = days.rep === 127 ? 'day' : 'week';
-  }
+  } else if (!today && /^\d{4}-\d\d-\d\d$/.test(String(a.base || '')) && !isNaN(calN_(a.base))) n = calN_(a.base);   // no day named: the day the user has open
   if (days.rep === 127 && !out.rep) out.rep = 'day';
   n += plus;
   out.day = calKey_(n);

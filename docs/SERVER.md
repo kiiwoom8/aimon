@@ -895,9 +895,10 @@ like `notes`). Code: `server/Cal.js`; tests: `tools/cal_test.mjs` (the rules, wi
 - **Calls** (device API and the web calls of the same names): `calList(from, to)` answers `{now, seq, tz, items, fires, g, sync}`: one row for each
   occurrence in the range (at most 400 days, 3,000 rows; repeats are expanded by the server, so no client has a repeat rule in it), and `fires`, the reminders
   due in the next 3 days. `calOne(id)`, `calAdd(req, ev)`, `calSet(req, id, patch)`, `calDel(req, id | ids, day?)` (`day` = only that occurrence of a repeat: the
-  day is added to `ex`; the first day moves the start to the next one), `calParse({text, tz})` (the one-line add: "내일 3시 치과", "금요일 18:30 회식", "매주 월 9시 회의", "12월 24일 저녁"
+  day is added to `ex`; the first day moves the start to the next one), `calParse(text, tz, base?)` (`base` = the day open in the tab, used when the line names no day; the one-line add: "내일 3시 치과", "금요일 18:30 회식", "매주 월 9시 회의", "12월 24일 저녁"
   ... -> the event it makes; nothing is saved until `calAdd`), `calSync(req, mode, tz?)` (`aimon` | `google`). `req` is the same request id as in 메모: a repeat
   answers `repeat: true`. Merged per event, so a tick on the phone never undoes an edit on the PC.
+- **The tab's switch**: module key `note_cal` (default 1; `modules` document, PC `[modules] note_cal`) hides only the 달력 tab, never the data.
 - **Sync `aimon`** (default) keeps everything in Aimon; nothing needs connecting. **Sync `google`** (the user switches it on after 연결 in the web page's
   설정 / the PC's 달력 tab, which opens `/agenda/connect` with `write: true`: Google's consent for `calendar.events`; the account's `agenda.py` token is
   the same one 일정 알림 uses, widened) keeps the primary calendar in step:

@@ -142,7 +142,7 @@ eq(web('status').modules.shortcut_tips, 1, 'a new PC switches it on');
 // 메모, 바로가기, 알람 (on by default; alarm_wake off): a switch changes nothing else, a PC from before they existed cannot wipe it
 {
   m = web('status').modules;
-  eq([m.note, m.shortcuts, m.alarm, m.alarm_wake], [1, 1, 1, 0], 'note / shortcuts / alarm defaults');
+  eq([m.note, m.shortcuts, m.alarm, m.alarm_wake, m.note_cal], [1, 1, 1, 0, 1], 'note / shortcuts / alarm defaults, and the 달력 tab on');
   const kept = ['notes', 'slots', 'alarms'].map((d) => JSON.stringify(env.read_(env.docKey_(account, d))));
   m = web('setModules', { note: 0, shortcuts: 0, alarm: 0, alarm_wake: 1 }).modules;
   eq([m.note, m.shortcuts, m.alarm, m.alarm_wake], [0, 0, 0, 1], 'setModules note / shortcuts / alarm');

@@ -517,7 +517,7 @@ var API_ = {
   calAdd: function (me, req, ev) { return calDo_(me.account, me.device, req, 'add', ev); },
   calSet: function (me, req, id, patch) { patch = patch && typeof patch === 'object' ? patch : {}; patch.id = id; return calDo_(me.account, me.device, req, 'set', patch); },
   calDel: function (me, req, id, day) { return calDo_(me.account, me.device, req, 'del', { id: id, day: day }); },
-  calParse: function (me, text, tz) { return calParse_(me.account, { text: text, tz: tz }); },
+  calParse: function (me, text, tz, base) { return calParse_(me.account, { text: text, tz: tz, base: base }); },
   calSync: function (me, req, mode, tz) { return calDo_(me.account, me.device, req, 'sync', { mode: mode, tz: tz }); },
   /* ---- 알람 (Alarms.js): every change is one object with a request id ---- */
   clock: function (me) { return clockView_(me.account); },
@@ -1682,14 +1682,16 @@ var MODULE_DEFAULTS_ = { vim: 1, lock: 1, record: 1, record_hotkey: 'Ctrl+Alt+R'
   shortcut_tips: 1,
   /* 메모, 바로가기, 알람 (Kim 2026-12-11): off only hides them; `notes`, `slots` and `alarms` are never changed by the switch.
      alarm_wake (PC): an alarm wakes the PC from sleep */
-  note: 1, shortcuts: 1, alarm: 1, alarm_wake: 0, alarm_slide: 1 };
+  note: 1, shortcuts: 1, alarm: 1, alarm_wake: 0, alarm_slide: 1,
+  /* the 달력 tab of 메모 (server/Cal.js; default on): off hides only the tab, `cal` is never changed by the switch */
+  note_cal: 1 };
 var RECORD_MODES_ = { ask: 1, screen: 1, window: 1, aimon: 1 };
 
 /* a clean value for module key k, or an invalid_argument error */
 function moduleValue_(k, v) {
   if (k === 'vim' || k === 'lock' || k === 'record' || k === 'record_audio' || k === 'record_cursor' || k === 'calendar' ||
       k === 'weather' || k === 'weather_line' || k === 'clip' || k === 'clip_link' || k === 'notif' || k === 'find' ||
-      k === 'battery' || k === 'snap' || k === 'shortcut_tips' || k === 'note' || k === 'shortcuts' || k === 'alarm' || k === 'alarm_wake' || k === 'alarm_slide') {
+      k === 'battery' || k === 'snap' || k === 'shortcut_tips' || k === 'note' || k === 'shortcuts' || k === 'alarm' || k === 'alarm_wake' || k === 'alarm_slide' || k === 'note_cal') {
     if (v === true || v === 1 || v === '1') return 1;
     if (v === false || v === 0 || v === '0') return 0;
   } else if (k === 'record_fps') {
@@ -1723,7 +1725,7 @@ function modulesKeep_(cur, val) {
   var old = (cur && cur.value && typeof cur.value === 'object') ? cur.value : {};
   if (!val || typeof val !== 'object' || Array.isArray(val)) return val;
   ['calendar', 'calendar_lead', 'weather', 'weather_line', 'clip', 'clip_hotkey', 'clip_link', 'notif', 'find', 'battery', 'snap',
-    'snap_hotkey', 'shortcut_tips', 'note', 'shortcuts', 'alarm', 'alarm_wake', 'alarm_slide'].forEach(function (k) {
+    'snap_hotkey', 'shortcut_tips', 'note', 'shortcuts', 'alarm', 'alarm_wake', 'alarm_slide', 'note_cal'].forEach(function (k) {
     if (val[k] === undefined && old[k] !== undefined) val[k] = old[k];
   });
   if (old.weather_city !== undefined) val.weather_city = old.weather_city; else delete val.weather_city;
@@ -2140,7 +2142,7 @@ var WEB_ = {
   calAdd: function (token, a) { return calDo_(webSession_(token).a, 'web', a[0], 'add', a[1]); },
   calSet: function (token, a) { var p = a[2] && typeof a[2] === 'object' ? a[2] : {}; p.id = a[1]; return calDo_(webSession_(token).a, 'web', a[0], 'set', p); },
   calDel: function (token, a) { return calDo_(webSession_(token).a, 'web', a[0], 'del', { id: a[1], day: a[2] }); },
-  calParse: function (token, a) { return calParse_(webSession_(token).a, { text: a[0], tz: a[1] }); },
+  calParse: function (token, a) { return calParse_(webSession_(token).a, { text: a[0], tz: a[1], base: a[2] }); },
   calSync: function (token, a) { return calDo_(webSession_(token).a, 'web', a[0], 'sync', { mode: a[1], tz: a[2] }); },
   noteDraft: function (token, a) { return noteDraftSet_(webSession_(token).a, 'web', a[0], a[1]); },
   clock: function (token) { return clockView_(webSession_(token).a); },

@@ -237,6 +237,10 @@ eq([P('매일 아침 9시 약').rep, P('매일 아침 9시 약').t], ['day', '09
 eq([P('다음 주 수요일 점심').day], ['2026-12-16'], 'next week\'s Wednesday');
 eq([P('tomorrow 5pm call mom').day, P('tomorrow 5pm call mom').t, P('tomorrow 5pm call mom').title], ['2026-12-12', '17:00', 'call mom']);
 eq([P('치과 예약').day, P('치과 예약').t], ['2026-12-11', ''], 'no date and no time: all day today');
+eq(dev(kim.pc, 'calParse', '치과 3시', TZ, '2026-12-20').day, '2026-12-20', 'no day named: the base day');
+eq(dev(kim.pc, 'calParse', '내일 치과', TZ, '2026-12-20').day, '2026-12-12', 'a named day beats the base');
+eq(dev(kim.pc, 'calParse', '오늘 치과', TZ, '2026-12-20').day, '2026-12-11', 'today means today');
+eq(dev(kim.pc, 'calParse', '치과', TZ, 'garbage').day, '2026-12-11', 'a bad base is ignored');
 refuses(() => P('   '), /알아듣지/, 'empty'); refuses(() => P('2월 30일 시험'), /알아듣지/, 'a date that does not exist');
 setNow(Date.now());
 
