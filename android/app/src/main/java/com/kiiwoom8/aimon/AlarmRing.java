@@ -258,7 +258,10 @@ public class AlarmRing extends Service {
             final long at = curAt;
             new Thread(() -> {
                 Alarms.View v = null;
-                try { v = Alarms.fetch(app, 5000); } catch (Exception ignored) { /* offline: it rings on */ }
+                try {
+                    Alarms.flush(app);   // answers that wait go first: a plain read is not kept while any waits (Alarms.fetch)
+                    v = Alarms.fetch(app, 5000);
+                } catch (Exception ignored) { /* offline: it rings on */ }
                 final Alarms.View seen = v;
                 main.post(() -> {
                     polling = false;

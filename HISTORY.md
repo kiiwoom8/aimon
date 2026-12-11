@@ -5632,6 +5632,12 @@ module page, `TailmonBoot` setting AlarmManager before its pet gate. Manifest: `
   lock screen and the foreground-service start from the alarm broadcast are reasoned from the documentation. Test on the
   phone: an alarm 2 minutes ahead with the screen off and the pet off; 끄기 on the PC while it rings; airplane mode, 다시 알림,
   then network back; reboot with an alarm set.
+- **Review (지현) found five things that stopped any ring; all fixed:** `setAlarmClock` is an exact alarm and targetSdk 34 needs
+  `SCHEDULE_EXACT_ALARM` (<= 32) or `USE_EXACT_ALARM` (33+) or it throws SecurityException, which `schedule` only logged
+  (the first comment said no permission was needed: written from memory, not from the API reference); `alarmSeq` was
+  published although nothing was set (now 0, and an inexact fallback rings); nothing read the view when the app was open
+  with the pet off; `flush` removed index 0 blindly (now by `req`, one flush at a time); a plain read overwrote a local
+  snooze while answers waited. Rule: a permission or API-level claim is checked against the reference page, not recalled.
 - **Lessons:** a ring that depends on the pet service is no alarm: scheduling lives in a manifest receiver and the kept view.
   A notification-only fallback rings when Android refuses the foreground service. `Tx.t` with a ternary inside hides rows
   from `i18n_test`: write `cond ? Tx.t("A") : Tx.t("B")`.

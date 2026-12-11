@@ -11,7 +11,11 @@
     <!-- 폰 찾기 (Handoff): the alarm vibrates -->
     <uses-permission android:name="android.permission.VIBRATE"/>
     <!-- 알람 (AlarmRing, docs/ANDROID.md "알람"): the ring is a foreground service that plays the alarm sound (mediaPlayback), keeps the
-         CPU awake while it rings, and shows its screen over the lock screen. setAlarmClock needs no exact-alarm permission. -->
+         CPU awake while it rings, and shows its screen over the lock screen. setAlarmClock is an exact alarm: apps targeting 31+ need
+         SCHEDULE_EXACT_ALARM (Android 12 and 12L, the user can switch it off) or USE_EXACT_ALARM (13+, granted at install, for alarm-clock
+         apps); without it setAlarmClock throws SecurityException and nothing rings. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>

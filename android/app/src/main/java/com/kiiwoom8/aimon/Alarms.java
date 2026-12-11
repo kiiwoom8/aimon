@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.drawable.Icon;
+import android.os.Build;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -38,7 +39,7 @@ final class Alarms {
     static final long RING_LATE_MS = 10 * 60000L;       // a fire up to this late still rings
     static final long MISSED_LATE_MS = 60 * 60000L;     // later than RING_LATE_MS and up to this: one 놓친 알람 card
     static final long REFRESH_MS = 60 * 60000L;         // the view is read again at least this often (an alarm set on a PC at night)
-    static final long SAME_MS = 90000L;                 // two fires of one alarm this close are one ring (a snooze the phone and the server timed)
+    static final long SAME_MS = 10000L;                 // two fires of one alarm this close are one ring (a snooze the phone and the server timed with the same press time); a 30 s timer restarted must ring
     static final int MAX_AUTO = 3;                      // an unanswered ring snoozes this many times, then it is missed (server/Alarms.js)
 
     static final String CHANNEL_MISSED = "alarm_missed";
@@ -145,6 +146,7 @@ final class Alarms {
 
     /** reads the view from the server and keeps it (any thread but main) */
     static View fetch(Context c, int timeoutMs) throws Exception {
+        if (outboxSize(c) > 0) return cached(c);   // answers wait: a plain read would not have their effect (a snooze) and would wipe it from the kept view
         store(c, call(c, "alarms", null, timeoutMs));
         return cached(c);
     }
@@ -247,13 +249,26 @@ final class Alarms {
                 if (next == 0) { next = Math.max(localNow + 1000, f.at - v.offset); ringAt = f.at; nextId = f.item.id; }
             }
         }
+        boolean armed = true;   // false: Android refused the exact alarm, so the web page must not say 폰에 예약됨
         if (next == 0) {
             am.cancel(fireIntent(app, "", 0));
         } else {
+            armed = false;
             try {
-                am.setAlarmClock(new AlarmManager.AlarmClockInfo(next, showIntent(app)), fireIntent(app, nextId, ringAt));
-            } catch (RuntimeException e) {
+                // setAlarmClock needs SCHEDULE_EXACT_ALARM (API 31-32) or USE_EXACT_ALARM (33+), both in the manifest; 31-32 can still switch it off
+                if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
+                    am.setAlarmClock(new AlarmManager.AlarmClockInfo(next, showIntent(app)), fireIntent(app, nextId, ringAt));
+                    armed = true;
+                }
+            } catch (RuntimeException e) {   // SecurityException: no permission
                 android.util.Log.w("Aimon", "alarm not set: " + e.getMessage());
+            }
+            if (!armed) {   // an inexact ring is better than none (the same PendingIntent: it replaces an alarm clock)
+                try {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, fireIntent(app, nextId, ringAt));
+                } catch (RuntimeException e) {
+                    android.util.Log.w("Aimon", "alarm fallback not set: " + e.getMessage());
+                }
             }
         }
         // the next read of the view: an hour on, nearer when a ring is close (just before it) or an answer waits to be sent
@@ -265,9 +280,9 @@ final class Alarms {
         } catch (RuntimeException e) {
             android.util.Log.w("Aimon", "alarm refresh not set: " + e.getMessage());
         }
-        long seq = v == null ? 0 : v.seq;   // the web page's 폰에 예약됨: this phone has what the server holds
+        long seq = v == null || !armed ? 0 : v.seq;   // the web page's 폰에 예약됨: AlarmManager is set for what the server holds (0: it is not)
         SharedPreferences p = Account.cache(app);
-        if (v != null && seq != p.getLong("alarmsSched", -1)) {
+        if ((v != null || p.getLong("alarmsSched", -1) > 0) && seq != p.getLong("alarmsSched", -1)) {
             p.edit().putLong("alarmsSched", seq).apply();
             NET.execute(() -> publishSeq(app));
         }
@@ -338,7 +353,7 @@ final class Alarms {
     static void complete(Context c, String id, long at, String act) {
         final Context app = c.getApplicationContext();
         markHandled(app, id, at);
-        editLocal(app, id, act);
+        editLocal(app, id, at, act);
         try {
             synchronized (Alarms.class) {
                 JSONArray old = outbox(app), a = new JSONArray();
@@ -357,38 +372,64 @@ final class Alarms {
         NET.execute(() -> flush(app));
     }
 
-    /** sends what waits, in order; stops at the first one the network refuses (kept), drops one the server refuses */
-    static void flush(Context app) {
-        boolean refused = false;
-        while (true) {
-            JSONObject e;
-            synchronized (Alarms.class) {
-                JSONArray a = outbox(app);
-                e = a.length() == 0 ? null : a.optJSONObject(0);
-                if (a.length() > 0 && e == null) { a.remove(0); outboxPut(app, a); continue; }
-            }
-            if (e == null) break;
-            try {
-                JSONObject v = call(app, "alarmDone", new JSONObject().put("req", e.optString("req")).put("id", e.optString("id"))
-                        .put("at", e.optLong("at")).put("act", e.optString("act")).put("w", e.optLong("w")), 20000);
-                store(app, v);
-            } catch (Exception ex) {
-                String m = String.valueOf(ex.getMessage());
-                if (!m.startsWith("invalid_argument:") && !m.startsWith("not_found:")) return;   // offline, busy, signed out: kept
-                refused = true;   // the alarm is gone (deleted elsewhere): not sent again
-            }
-            synchronized (Alarms.class) {
-                JSONArray a = outbox(app);
-                if (a.length() > 0) { a.remove(0); outboxPut(app, a); }
-            }
+    private static final java.util.concurrent.atomic.AtomicBoolean FLUSHING = new java.util.concurrent.atomic.AtomicBoolean();
+    private static final long OUTBOX_KEEP_MS = 24 * 3600000L;   // an answer older than a day is dropped (its alarm is long past)
+
+    /** the entry `req` is out of the outbox (by its id: a stop that came in meanwhile, or a snooze a stop replaced, stays as it is) */
+    private static synchronized void outboxRemove(Context app, String req) {
+        JSONArray old = outbox(app), a = new JSONArray();
+        for (int i = 0; i < old.length(); i++) {
+            JSONObject e = old.optJSONObject(i);
+            if (e != null && !req.equals(e.optString("req"))) a.put(e);
         }
-        if (refused) { try { fetch(app, 20000); } catch (Exception ignored) { /* the cached view stays */ } }
+        outboxPut(app, a);
+    }
+
+    private static synchronized JSONObject outboxFirst(Context app) {
+        JSONArray a = outbox(app);
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject e = a.optJSONObject(i);
+            if (e != null) return e;
+        }
+        return null;
+    }
+
+    /** sends what waits, in order, one flush at a time (a worker thread or a receiver's thread); stops at the first one the
+     *  network refuses (kept), drops one the server refuses. The answer of the last one is the view; an earlier one's is not
+     *  kept (it lacks the effect of those still waiting). */
+    static void flush(Context app) {
+        if (!FLUSHING.compareAndSet(false, true)) return;   // the running flush takes what was added meanwhile
+        boolean drained = false;
+        try {
+            boolean refused = false;
+            while (true) {
+                JSONObject e = outboxFirst(app);
+                if (e == null) { drained = true; break; }
+                String req = e.optString("req");
+                if (System.currentTimeMillis() + offsetOf(app) - e.optLong("w") > OUTBOX_KEEP_MS) { outboxRemove(app, req); continue; }
+                JSONObject v = null;
+                try {
+                    v = call(app, "alarmDone", new JSONObject().put("req", req).put("id", e.optString("id"))
+                            .put("at", e.optLong("at")).put("act", e.optString("act")).put("w", e.optLong("w")), 20000);
+                } catch (Exception ex) {
+                    String m = String.valueOf(ex.getMessage());
+                    if (!m.startsWith("invalid_argument:") && !m.startsWith("not_found:")) break;   // offline, busy, signed out: kept
+                    refused = true;   // the alarm is gone (deleted elsewhere): not sent again
+                }
+                outboxRemove(app, req);
+                if (v != null && outboxSize(app) == 0) store(app, v);
+            }
+            if (refused && drained) { try { fetch(app, 20000); } catch (Exception ignored) { /* the cached view stays */ } }
+        } finally {
+            FLUSHING.set(false);
+        }
         schedule(app);
+        if (drained && outboxSize(app) > 0) NET.execute(() -> flush(app));   // one was added as this one ended
     }
 
     /** what the phone shows before the server has answered: a snooze (or an unanswered ring, up to MAX_AUTO times) rings again
      *  in `snz` minutes; a stopped timer is gone and a stopped once-alarm is off */
-    private static synchronized void editLocal(Context c, String id, String act) {
+    private static synchronized void editLocal(Context c, String id, long at, String act) {
         SharedPreferences p = Account.cache(c);
         try {
             JSONObject v = new JSONObject(p.getString("alarmsView", ""));
@@ -398,7 +439,7 @@ final class Alarms {
                 if (o == null || !id.equals(o.optString("id"))) continue;
                 boolean auto = "auto".equals(act);
                 if ("snooze".equals(act) || (auto && o.optInt("autos") < MAX_AUTO)) {
-                    long server = System.currentTimeMillis() + p.getLong("alarmsOff", 0);
+                    long server = Math.max(System.currentTimeMillis() + p.getLong("alarmsOff", 0), at);   // the server: max(press, at) + snz
                     JSONArray f = o.optJSONArray("fires");
                     if (f == null) { f = new JSONArray(); o.put("fires", f); }
                     f.put(server + Math.max(1, o.optInt("snz", 5)) * 60000L);

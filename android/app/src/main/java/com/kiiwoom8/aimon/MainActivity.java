@@ -196,6 +196,9 @@ public final class MainActivity extends Activity {
         /** {app, version, signedIn, email, pet, canDraw, update, busy, size, boot, view, section, message}: size is her
          *  size on this phone (1-5), boot whether she starts with the phone; view, section and message are handed over
          *  once (the page selects that tab / scrolls to that card / shows that line) */
+        /** the alarm page saved something: the phone reads the alarms and sets AlarmManager at once */
+        @JavascriptInterface public void alarmsChanged() { Alarms.refreshAsync(MainActivity.this); }
+
         @JavascriptInterface public String state() {
             try {
                 JSONObject o = new JSONObject()
@@ -466,6 +469,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         resumed = true;
         web.onResume();
+        Alarms.refreshAsync(this);   // 알람: what was set on a PC or the web page meanwhile (the pet may be off: nothing else reads it)
         if (pendingOverlay) {
             pendingOverlay = false;
             overlayMissed = !Settings.canDrawOverlays(this);
@@ -483,6 +487,11 @@ public final class MainActivity extends Activity {
             else if (!askedInstall) { askedInstall = true; askInstallPermission(); }
             else pendingUpdate = false;
         }
+    }
+
+    @Override protected void onStop() {
+        Alarms.refreshAsync(this);   // 알람: what was set on this phone's own alarm page reaches AlarmManager now
+        super.onStop();
     }
 
     @Override protected void onPause() {
