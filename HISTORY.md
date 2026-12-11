@@ -5992,7 +5992,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 
 ### Alarm owner primitive
 
-The guard handoff uses a nonblocking named mutex and takeover event. Ownership is acquired and released on one thread; private named objects in the native test check the handoff without affecting a running Aimon. The primitive is not yet wired to a process.
+The guard handoff uses a nonblocking named mutex and takeover event. Ownership is acquired and released on one thread; private named objects in the native test check the handoff without affecting a running Aimon. An abandoned owner is recoverable; takeover events can outlive a requester, so the guard must verify the requester is live before exiting. The primitive is not yet wired to a process.
 
 ### Alarm-only transport
 

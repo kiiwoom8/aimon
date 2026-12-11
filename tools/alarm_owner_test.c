@@ -22,6 +22,18 @@ static DWORD WINAPI contender(LPVOID arg)
     return 0;
 }
 
+/* Leave the mutex owned when this thread exits: another owner must recover it. */
+static DWORD WINAPI abandon(LPVOID arg)
+{
+    Fixture *f = (Fixture *)arg;
+    AlarmOwner owner;
+    if (!alarm_owner_open(&owner, f->mutex_name, f->event_name)) return 1;
+    if (alarm_owner_try(&owner) != 1) { alarm_owner_close(&owner); return 2; }
+    CloseHandle(owner.mutex);
+    CloseHandle(owner.request);
+    return 0;
+}
+
 int main(void)
 {
     Fixture f;
@@ -44,6 +56,28 @@ int main(void)
     if (WaitForSingleObject(worker, 5000) != WAIT_OBJECT_0 || !GetExitCodeThread(worker, &code)) ok = 0;
     if (code != 0 || f.second != 1) ok = 0;
     CloseHandle(worker); CloseHandle(f.tried); CloseHandle(f.released);
+
+    /* A crashed owner releases the kernel mutex as abandoned. */
+    if (!alarm_owner_open(&owner, f.mutex_name, f.event_name)) return 1;
+    worker = CreateThread(NULL, 0, abandon, &f, 0, NULL);
+    if (!worker || WaitForSingleObject(worker, 5000) != WAIT_OBJECT_0 ||
+        !GetExitCodeThread(worker, &code) || code != 0 || alarm_owner_try(&owner) != 1) ok = 0;
+    if (worker) CloseHandle(worker);
+    alarm_owner_close(&owner);
+
+    /* The event is only a hint: it remains signalled after a requester exits.
+       Guard integration must check a live requester before acting on it. */
+    {
+        AlarmOwner old, successor, requester;
+        if (!alarm_owner_open(&old, f.mutex_name, f.event_name) || alarm_owner_try(&old) != 1 ||
+            !alarm_owner_open(&successor, f.mutex_name, f.event_name) ||
+            !alarm_owner_open(&requester, f.mutex_name, f.event_name)) return 1;
+        if (!alarm_owner_request(&requester)) ok = 0;
+        alarm_owner_close(&requester);
+        alarm_owner_close(&old);
+        if (alarm_owner_try(&successor) != 1 || !alarm_owner_requested(&successor)) ok = 0;
+        alarm_owner_close(&successor);
+    }
     printf("alarm owner handoff: %s\n", ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;
 }
