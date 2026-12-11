@@ -28,7 +28,8 @@ def main():
         for case in root.iter('testcase'):
             for bad in case.findall('failure') + case.findall('error'):
                 name = case.get('classname', '').split('.')[-1] + '.' + case.get('name', '')
-                print('::error title=%s::%s' % (name, one_line(bad.get('message') or bad.text)))
+                why = one_line(bad.get('message') or bad.text)   # empty when the emulator died mid-test, and GitHub drops an empty annotation
+                print('::error title=%s::%s' % (name, why or 'no message: the app or the emulator died during this test'))
                 shown += 1
     if len(sys.argv) > 2 and os.path.exists(sys.argv[2]):
         with open(sys.argv[2], encoding='utf-8', errors='replace') as f:
@@ -39,6 +40,11 @@ def main():
                 print('::error title=App crash::%s' % one_line('\n'.join(crash)))
                 shown += 1
                 break
+    if not shown and len(sys.argv) > 2 and os.path.exists(sys.argv[2]):   # what the test runner said last
+        said = [l for l in log if 'TestRunner' in l or 'kiiwoom8' in l and (' E ' in l or ' W ' in l)][-40:]
+        for i in range(0, len(said), 4):
+            if i < 32:
+                print('::error title=Emulator log::%s' % one_line('\n'.join(said[i:i + 4])))
     if not shown:
         print('::error title=Emulator tests::no failed test in the JUnit results and no crash in the logcat (the emulator '
               'or the runner may have died: see the job log)')
