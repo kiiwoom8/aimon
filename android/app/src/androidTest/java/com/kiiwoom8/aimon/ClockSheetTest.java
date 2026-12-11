@@ -70,7 +70,7 @@ public class ClockSheetTest {
     }
 
     private static ClockState.Act act(String kind, long w) {
-        return new ClockState.Act(kind, w, null);
+        return new ClockState.Act(kind, w, null, null);
     }
 
     @Test public void stopwatchPressesWorkOnTheServersState() {

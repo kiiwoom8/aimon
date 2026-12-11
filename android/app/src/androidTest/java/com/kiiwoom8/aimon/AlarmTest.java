@@ -247,6 +247,32 @@ public class AlarmTest {
         Alarms.noticeDone(ctx);
     }
 
+    /* a change belongs to the account that made it: after a sign-out and sign-in its answer is never stored in the next account's cache,
+       and a `stored: false` answer (stale, mission) is a refusal in words, a repeat (`repeat: true`, no `stored`) is not */
+    @Test public void anAnswerBelongsToTheAccountThatAsked() throws Exception {
+        Account.Id first = Account.current(ctx);
+        assertNotNull(first);
+        assertTrue(Account.owns(ctx, first));
+        identity().edit().putString("key", "other").putString("device", "dev-other-account").apply();
+        try {
+            assertFalse("the first account no longer owns the phone", Account.owns(ctx, first));
+            JSONObject v = new JSONObject().put("now", System.currentTimeMillis()).put("seq", 50).put("items", new JSONArray());
+            assertFalse("A's answer is not kept as B's view", Alarms.store(ctx, first, v));
+            assertNull(Alarms.cached(ctx));
+            try {
+                Alarms.call(ctx, first, "alarms", null, 1000);
+                fail("a call asked for by A is not sent as B");
+            } catch (java.io.IOException expected) { /* the account changed */ }
+            assertTrue(Alarms.store(ctx, Account.current(ctx), v));
+        } finally {
+            ctx.deleteSharedPreferences("cache-dev-other-account");
+        }
+        assertNotNull(Alarms.notStored(new JSONObject().put("stored", false).put("reason", "stale")));
+        assertNotNull(Alarms.notStored(new JSONObject().put("stored", false).put("reason", "mission")));
+        assertNull("stored", Alarms.notStored(new JSONObject().put("stored", true)));
+        assertNull("a repeat has no `stored`", Alarms.notStored(new JSONObject().put("repeat", true)));
+    }
+
     /* 이번만 건너뛰기 names the time the user saw: the server skips only that one */
     @Test public void theSkipNamesTheTimeItWasShown() throws Exception {
         JSONObject arg = Alarms.skipArg("a1234abcd", 1234567890123L);

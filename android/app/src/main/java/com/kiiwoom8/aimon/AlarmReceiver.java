@@ -31,11 +31,12 @@ public class AlarmReceiver extends BroadcastReceiver {
             case SKIP: {
                 final String id = i.getStringExtra("id");
                 final long at = i.getLongExtra("at", 0);
+                final String device = i.getStringExtra("device");
                 final PendingResult pending = goAsync();
                 new Thread(() -> {
                     try {
                         Tx.init(app);
-                        Alarms.skipNotice(app, id, at);
+                        Alarms.skipNotice(app, id, at, device);
                     } finally {
                         pending.finish();
                     }

@@ -40,6 +40,17 @@ final class Account {
         return !email(c).isEmpty() && !prefs(c).getString("key", "").isEmpty() && !device(c).isEmpty();
     }
 
+    /** who this phone is signed in as right now (null when nobody): a change taken at a tap keeps it, so a sign-out and sign-in before the
+     *  worker runs sends nothing as the next account and stores no answer in its cache */
+    static Id current(Context c) {
+        try { return ensure(c); } catch (Exception e) { return null; }
+    }
+
+    /** whether the phone is still signed in as `owner` (the same key on the same device) */
+    static boolean owns(Context c, Id owner) {
+        return owner != null && !owner.key.isEmpty() && owner.key.equals(prefs(c).getString("key", "")) && owner.device.equals(device(c));
+    }
+
     /** this phone's key; "login:" when it has not signed in with Google */
     static synchronized Id ensure(Context c) throws Exception {
         Id id = new Id(prefs(c).getString("key", ""), device(c));

@@ -71,8 +71,9 @@ final class ClockState {
         final long w;                     // when it was pressed, on the server's clock
         final List<String> cities;
         final String req = "ph" + UUID.randomUUID().toString().replace("-", "").substring(0, 24);
+        final Account.Id owner;           // who pressed: it goes out as that account, or not at all (a sign-out and sign-in meanwhile)
 
-        Act(String kind, long w, List<String> cities) { this.kind = kind; this.w = w; this.cities = cities; }
+        Act(String kind, long w, List<String> cities, Account.Id owner) { this.kind = kind; this.w = w; this.cities = cities; this.owner = owner; }
     }
 
     private static final Object LOCK = new Object();
@@ -131,8 +132,8 @@ final class ClockState {
     }
 
     /** an answer of `clock` or `clockSet` kept as the view; false when an older one */
-    static synchronized boolean store(Context c, JSONObject v) {
-        if (v == null || !v.has("sw") || !Account.signedIn(c)) return false;
+    static synchronized boolean store(Context c, Account.Id owner, JSONObject v) {
+        if (v == null || !v.has("sw") || !Account.signedIn(c) || !Account.owns(c, owner)) return false;
         SharedPreferences p = Account.cache(c);
         View old = cached(c);
         if (old != null && v.optLong("seq") < old.seq) return false;
@@ -144,7 +145,8 @@ final class ClockState {
 
     /** reads the account's clock and keeps it (any thread but main) */
     static void fetch(Context c, int timeoutMs) throws Exception {
-        store(c, Alarms.call(c, "clock", null, timeoutMs));
+        Account.Id owner = Account.ensure(c);
+        store(c, owner, Alarms.call(c, owner, "clock", null, timeoutMs));
         changed();
     }
 
@@ -187,6 +189,7 @@ final class ClockState {
         if (v == null) return null;
         synchronized (LOCK) {
             for (Act a : queue) {
+                if (!Account.owns(c, a.owner)) continue;   // another account's press
                 if (a.kind.equals("cities")) v.cities = new ArrayList<>(a.cities);
                 else {
                     Sw n = step(v.sw, a);
@@ -203,16 +206,23 @@ final class ClockState {
      *  press on yet (no answer read) or the lap list is full (the caller says so). */
     static boolean press(Context c, String kind) {
         View v = shown(c);
-        if (v == null) return false;
+        Account.Id owner = Account.current(c);
+        if (v == null || owner == null) return false;
         if (kind.equals("lap") && v.sw.laps.length >= MAX_LAPS) return false;
-        enqueue(c, new Act(kind, v.serverNow(), null));
+        enqueue(c, new Act(kind, v.serverNow(), null, owner));
         return true;
     }
 
     /** the whole list of cities as it should be */
     static void setCities(Context c, List<String> cities) {
         View v = shown(c);
-        enqueue(c, new Act("cities", v == null ? System.currentTimeMillis() : v.serverNow(), new ArrayList<>(cities)));
+        Account.Id owner = Account.current(c);
+        if (owner == null) {
+            Consumer<String> f = errors;
+            if (f != null) f.accept(Tx.t("CK_NOT_SIGNED"));
+            return;
+        }
+        enqueue(c, new Act("cities", v == null ? System.currentTimeMillis() : v.serverNow(), new ArrayList<>(cities), owner));
     }
 
     private static void enqueue(Context c, Act a) {
@@ -243,16 +253,16 @@ final class ClockState {
                 a = queue.get(0);
             }
             String error = null;
-            for (int tries = 0; tries < TRIES; tries++) {
+            for (int tries = 0; tries < TRIES && Account.owns(app, a.owner); tries++) {   // a press of an account that went is dropped, never sent as the next one
                 try {
                     View base = cached(app);
-                    if (base == null) { store(app, Alarms.call(app, "clock", null, 20000)); base = cached(app); }
+                    if (base == null) { store(app, a.owner, Alarms.call(app, a.owner, "clock", null, 20000)); base = cached(app); }
                     JSONObject arg = base == null ? null : build(a, base);
                     if (arg == null) break;   // nothing to change on the server's state (it is started already)
-                    JSONObject out = Alarms.call(app, "clockSet", arg, 20000);
-                    store(app, out);
-                    if (out.optBoolean("stored", true)) break;
-                    if (tries == TRIES - 1) error = Tx.t("CK_SW_BUSY");   // other devices keep pressing: tell, never drop it silently
+                    JSONObject out = Alarms.call(app, a.owner, "clockSet", arg, 20000);
+                    store(app, a.owner, out);
+                    if (!(out.has("stored") && !out.optBoolean("stored", true))) break;   // stored, or a repeat (`repeat: true`, no `stored`)
+                    if (tries == TRIES - 1) error = a.kind.equals("cities") ? Tx.t("AL_CHANGE_STALE") : Tx.t("CK_SW_BUSY");   // other devices keep pressing: tell, never drop it silently
                 } catch (Exception e) {
                     error = Alarms.reason(e);
                     break;

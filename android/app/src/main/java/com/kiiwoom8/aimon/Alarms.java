@@ -185,8 +185,13 @@ final class Alarms {
     }
 
     /** an answer of the server (the `alarms` view, or what a write returned) kept as the view; false when an older one */
-    static synchronized boolean store(Context c, JSONObject v) {
-        if (v == null || !v.has("items") || !Account.signedIn(c)) return false;
+    static boolean store(Context c, JSONObject v) {
+        return store(c, Account.current(c), v);
+    }
+
+    /** the same, only when the phone is still signed in as `owner`, who asked: an answer for account A is never kept in B's cache */
+    static synchronized boolean store(Context c, Account.Id owner, JSONObject v) {
+        if (v == null || !v.has("items") || !Account.signedIn(c) || !Account.owns(c, owner)) return false;
         SharedPreferences p = Account.cache(c);
         if (v.optLong("seq") < p.getLong("alarmsSeq", 0)) return false;
         long now = v.optLong("now");
@@ -212,14 +217,21 @@ final class Alarms {
 
     /** one call with one object argument (the alarm calls take `{req, ...}`) */
     static JSONObject call(Context c, String fn, JSONObject arg, int timeoutMs) throws Exception {
+        return call(c, Account.ensure(c), fn, arg, timeoutMs);
+    }
+
+    /** the same as `owner`, who asked (taken when the user tapped, not when the worker runs); refused when the phone is another account's by now */
+    static JSONObject call(Context c, Account.Id owner, String fn, JSONObject arg, int timeoutMs) throws Exception {
         if (offline) throw new java.io.IOException("offline");
-        return Account.request(c, Account.ensure(c), fn, arg == null ? new JSONArray() : new JSONArray().put(arg), timeoutMs);
+        if (!Account.owns(c, owner)) throw new java.io.IOException("login: the account changed");
+        return Account.request(c, owner, fn, arg == null ? new JSONArray() : new JSONArray().put(arg), timeoutMs);
     }
 
     /** reads the view from the server and keeps it (any thread but main) */
     static View fetch(Context c, int timeoutMs) throws Exception {
-        store(c, call(c, "alarms", null, timeoutMs));
-        return cached(c);
+        Account.Id owner = Account.ensure(c);
+        store(c, owner, call(c, owner, "alarms", null, timeoutMs));
+        return Account.owns(c, owner) ? cached(c) : null;
     }
 
     /* ------------------------------------------------------------ the phone's own editor (ClockActivity) */
@@ -239,18 +251,27 @@ final class Alarms {
      *  before, and takes it back when the error comes. */
     static void change(Context c, String fn, JSONObject arg, Done cb) {
         final Context app = c.getApplicationContext();
+        final Account.Id owner = Account.current(app);   // who tapped: the worker sends as that account or not at all
         NET.execute(() -> {
             String error = null;
             try {
-                JSONObject v = call(app, fn, arg, 20000);
-                store(app, v);
+                if (owner == null) throw new java.io.IOException("login: sign in with Google first");
+                JSONObject v = call(app, owner, fn, arg, 20000);
+                store(app, owner, v);   // a refusal (`stored: false`) carries the server's state: the view takes it, and the editor takes its change back
                 schedule(app);
+                error = notStored(v);
             } catch (Exception e) {
                 error = reason(e);
             }
             final String result = error;
             MAIN.post(() -> cb.done(result));
         });
+    }
+
+    /** the answer says the server did not store the change (`stored: false`, with a reason such as `stale` or `mission`; a repeat has `repeat: true` and no `stored`): the words, else null */
+    static String notStored(JSONObject v) {
+        if (v == null || !v.has("stored") || v.optBoolean("stored", true)) return null;
+        return "mission".equals(v.optString("reason")) ? Tx.t("AL_NEEDS_SUMS") : Tx.t("AL_CHANGE_STALE");
     }
 
     /** why a call failed, in words: the server's own sentence for a refusal (the 31st alarm), else the connection's */
@@ -482,6 +503,7 @@ final class Alarms {
                     .setContentIntent(PendingIntent.getActivity(app, RC_OPEN, noticeOpen(app, f), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
             if (f.item.skip == 0) {
                 Intent skip = new Intent(app, AlarmReceiver.class).setAction(AlarmReceiver.SKIP).putExtra("id", f.item.id).putExtra("at", f.at)
+                        .putExtra("device", Account.device(app))   // the account the notice was shown for
                         .setData(noticeData(f.item.id, f.at));   // one intent per alarm: a second notice must not take the first one's button
                 b.addAction(action(app, Tx.t("AL_SKIP"), PendingIntent.getBroadcast(app, RC_SKIP, skip, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)));
             }
@@ -533,17 +555,24 @@ final class Alarms {
     }
 
     /** 이번만 건너뛰기 on the notice (a receiver's worker thread): one `alarmSet`, which also turns a one-time alarm off. The notice answers in words. */
-    static void skipNotice(Context c, String id, long at) {
+    static void skipNotice(Context c, String id, long at, String device) {
         final Context app = c.getApplicationContext();
         String say;
         try {
             if (id == null || id.isEmpty()) return;
-            JSONObject v = call(app, "alarmSet", skipArg(id, at), 8000);
-            store(app, v);
+            Account.Id owner = Account.ensure(app);
+            if (device != null && !device.isEmpty() && !device.equals(owner.device)) {   // another account is signed in since the notice came: its alarms are not ours to skip
+                shownDrop(app, id);
+                throw new IllegalStateException("stale");
+            }
+            JSONObject v = call(app, owner, "alarmSet", skipArg(id, at), 8000);
+            store(app, owner, v);
             Item it = cached(app) == null ? null : cached(app).find(id);
-            if (v.has("stored") && !v.optBoolean("stored")) say = Tx.t("AL_SKIP_STALE");
+            if (v.has("stored") && !v.optBoolean("stored", true)) say = Tx.t("AL_SKIP_STALE");
             else say = Tx.t("AL_SKIPPED", it == null ? "" : describe(it, at));
             shownDrop(app, id);
+        } catch (IllegalStateException e) {
+            say = Tx.t("AL_SKIP_STALE");
         } catch (Exception e) {
             say = Tx.t("AL_SKIP_FAILED");   // the notice stays, its button can be tried again
         }
@@ -825,7 +854,9 @@ final class Alarms {
         boolean drained = false;
         try {
             boolean refused = false;
-            while (true) {
+            final Account.Id owner = Account.current(app);   // the outbox is this account's: nothing goes out, or comes back, as another one
+            while (owner != null) {
+                if (!Account.owns(app, owner)) break;
                 JSONObject e = outboxFirst(app);
                 if (e == null) { drained = true; break; }
                 String req = e.optString("req");
@@ -835,16 +866,17 @@ final class Alarms {
                     JSONObject arg = new JSONObject().put("req", req).put("id", e.optString("id"))
                             .put("at", e.optLong("at")).put("act", e.optString("act")).put("w", e.optLong("w"));
                     if (e.optInt("mission") == 1) arg.put("mission", 1);
-                    v = call(app, "alarmDone", arg, 20000);
+                    v = call(app, owner, "alarmDone", arg, 20000);
                 } catch (Exception ex) {
                     String m = String.valueOf(ex.getMessage());
                     if (!m.startsWith("invalid_argument:") && !m.startsWith("not_found:")) break;   // offline, busy, signed out: kept
                     refused = true;   // the alarm is gone (deleted elsewhere): not sent again
                 }
+                if (!Account.owns(app, owner)) break;   // the answer is for the account that went
                 outboxRemove(app, req);
-                if (v != null && v.has("stored") && !v.optBoolean("stored") && "mission".equals(v.optString("reason")))
+                if (v != null && v.has("stored") && !v.optBoolean("stored", true) && "mission".equals(v.optString("reason")))
                     unhandle(app, e.optString("id"), e.optLong("at"));   // the server kept a hard 2 ring live: it is not answered
-                if (v != null) store(app, v);   // the entries still waiting are put onto it again (store)
+                if (v != null) store(app, owner, v);   // the entries still waiting are put onto it again (store)
             }
             if (refused && drained) { try { fetch(app, 20000); } catch (Exception ignored) { /* the cached view stays */ } }
         } finally {
