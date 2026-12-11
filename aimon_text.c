@@ -1588,6 +1588,14 @@ const WCHAR *TX(TextId id)
     return text_in(text_lang(), id);
 }
 
+// True when s is one of the table's own texts (a label of ours, not a note or a name): tools' layout checks ask it.
+BOOL aimon_text_is_ui(const WCHAR *s)
+{
+    int id, l;
+    for (id = 0; id < T__COUNT; ++id) for (l = 0; l < 3; ++l) if (rows[id].l[l] == s) return TRUE;
+    return FALSE;
+}
+
 const char *TX8(TextId id)
 {
     static char ring[6][640];

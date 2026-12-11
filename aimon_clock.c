@@ -98,7 +98,7 @@ static HBRUSH g_br_field;
 static int g_lh;
 static GpFontFamily *gf_family;
 static GpFont *f_big, *f_time, *f_row_b, *f_row, *f_small, *f_small_b, *f_chip;
-static GpStringFormat *sf_line, *sf_center, *sf_right;
+static GpStringFormat *sf_line, *sf_center, *sf_right, *sf_wrapc;   // sf_wrapc: centred and wrapping, for a sentence in a box
 static HDC g_bdc;
 static HBITMAP g_bbmp, g_bold;
 static int g_bw, g_bh;
@@ -888,8 +888,9 @@ static void fonts_free(void)
     if (sf_line) GdipDeleteStringFormat(sf_line);
     if (sf_center) GdipDeleteStringFormat(sf_center);
     if (sf_right) GdipDeleteStringFormat(sf_right);
+    if (sf_wrapc) GdipDeleteStringFormat(sf_wrapc);
     if (gf_family) GdipDeleteFontFamily(gf_family);
-    sf_line = sf_center = sf_right = NULL;
+    sf_line = sf_center = sf_right = sf_wrapc = NULL;
     gf_family = NULL;
     g_font_dpi = 0;
     g_font_ts = -1;
@@ -924,6 +925,13 @@ static BOOL fonts_ensure(void)
         fonts_free();
         return FALSE;
     }
+    if (GdipCreateStringFormat(0, 0, &sf_wrapc) != Ok) {
+        fonts_free();
+        return FALSE;
+    }
+    GdipSetStringFormatAlign(sf_wrapc, StringAlignmentCenter);
+    GdipSetStringFormatLineAlign(sf_wrapc, StringAlignmentNear);
+    GdipSetStringFormatTrimming(sf_wrapc, StringTrimmingEllipsisWord);
     GdipSetStringFormatTrimming(sf_right, StringTrimmingEllipsisCharacter);
     GdipSetStringFormatLineAlign(sf_right, StringAlignmentCenter);
     GdipSetStringFormatAlign(sf_right, StringAlignmentFar);
@@ -1104,7 +1112,9 @@ static void hit_add(int k, int i, int d, RECT r)
     if (g_nh < CL_HITS) { Hit *h = &g_h[g_nh++]; h->k = k; h->i = i; h->d = d; h->r = r; }
 }
 
-static int row_closed_h(void) { return S(72); }
+// A text box's height grows with the text size setting (g_tsc scales the fonts, not the window): the label and its days line need it.
+#define ST(v) ((int)(S(v) * g_tsc + 0.5))
+static int row_closed_h(void) { return S(72) + ST(48) - S(48); }
 static int row_open_extra(const ClItem *a) { (void)a; return S(160); }
 
 static BOOL has_field(void) { return g_tab == TAB_TIMER || g_tab == TAB_WORLD; }   // an alarm is added by its button, the stopwatch has nothing to type
@@ -1471,8 +1481,8 @@ static void layout(void)
         int ty = y + S(8);
         hit_add(H_ROW, i, 0, card);
         hit_add(H_TIME, i, 0, R(card.left + S(8), ty, card.left + S(132), ty + S(56)));
-        hit_add(H_LABEL, i, 0, R(card.left + S(136), ty + S(4), card.right - S(a->timer ? 82 : 70), ty + S(30)));
-        if (a->timer) hit_add(H_DEL, i, 0, R(card.right - S(74), ty + S(10), card.right - S(8), ty + S(46)));   // 취소
+        hit_add(H_LABEL, i, 0, R(card.left + S(136), ty + S(4), card.right - (a->timer ? ST(76) + S(8) : S(70)), ty + S(4) + ST(26)));
+        if (a->timer) hit_add(H_DEL, i, 0, R(card.right - S(8) - ST(76), ty + S(10), card.right - S(8), ty + S(46)));   // 취소: 캔슬 in Japanese is the longest
         else hit_add(H_SW, i, 0, R(card.right - S(62), ty + S(10), card.right - S(8), ty + S(46)));
         if (open) {
             int x = card.left + S(14), yy = y + row_closed_h() + S(4);
@@ -1704,7 +1714,7 @@ static void draw_rows(GpGraphics *g, GpSolidFill *br)
             if (!(g_ed_what == PM_LABEL && strcmp(g_ed_id, a->id) == 0))
                 ptext(g, br, f_row, sf_line, none ? TX(T_CL_NO_LABEL) : a->label, up, none ? P.ink3 : a->on ? P.ink : P.ink3);
             dn.top = h->r.bottom;
-            dn.bottom = dn.top + S(22);
+            dn.bottom = dn.top + ST(22);
             if (a->pending == PEND_NEW) lstrcpynW(buf, TX(T_CL_SAVING), 96);
             else days_text(a, buf, 96);
             ptext(g, br, f_small, sf_line, buf, dn, a->on ? P.ink2 : P.ink3);
@@ -1885,24 +1895,42 @@ static void draw_bottom(GpGraphics *g, GpSolidFill *br)
     }
 }
 
+// The height of a sentence wrapped to width.
+static int wrap_h(GpGraphics *g, GpFont *f, const WCHAR *s, int width)
+{
+    RectF lay = {0, 0, (REAL)width, 10000}, box = {0, 0, 0, 0};
+    GdipMeasureString(g, s, -1, f, &lay, sf_wrapc, &box, NULL, NULL);
+    return (int)(box.Height + 0.99);
+}
+
+// A title and under it a hint, one block centred in the list's first 120 px: by their measured heights, so a long line that wraps
+// pushes the other along and the two never share a pixel (the timers' two lines sat on each other, 2026-12-12).
+static void draw_note(GpGraphics *g, GpSolidFill *br, const WCHAR *title, const WCHAR *hint)
+{
+    int x0 = S(24), w = L.W - 2 * S(24), top = L.list_t + S(40), room = S(80), th, hh = 0, gap = hint ? S(6) : 0, y;
+    th = wrap_h(g, f_row, title, w);
+    if (hint) hh = wrap_h(g, f_small, hint, w);
+    y = top + (room - (th + gap + hh)) / 2;
+    if (y < top) y = top;
+    ptext(g, br, f_row, sf_wrapc, title, R(x0, y, x0 + w, y + th), P.ink3);
+    if (hint) ptext(g, br, f_small, sf_wrapc, hint, R(x0, y + th + gap, x0 + w, y + th + gap + hh), P.ink3);
+}
+
 static void draw_empty(GpGraphics *g, GpSolidFill *br)
 {
-    RECT a = R(S(24), L.list_t + S(40), L.W - S(24), L.list_t + S(120));
     BOOL loaded = InterlockedCompareExchange(&g_loaded, 0, 0) != 0;
     if (g_tab == TAB_WORLD) {
-        if (!loaded) ptext(g, br, f_row, sf_center, TX(T_CL_LOADING), a, P.ink3);
+        if (!loaded) draw_note(g, br, TX(T_CL_LOADING), NULL);
         return;
     }
     if (g_tab == TAB_SW) {
-        if (!loaded && !L.nvis) ptext(g, br, f_row, sf_center, TX(T_CL_LOADING), a, P.ink3);
+        if (!loaded && !L.nvis) draw_note(g, br, TX(T_CL_LOADING), NULL);
         return;
     }
     if (L.nvis || (g_new_on && g_tab == TAB_ALARM)) return;
-    ptext(g, br, f_row, sf_center, !loaded ? TX(T_CL_LOADING) : g_tab == TAB_TIMER ? TX(T_CL_TIMER_EMPTY) : TX(T_CL_EMPTY), a, P.ink3);
-    if (loaded && g_tab == TAB_TIMER) {
-        RECT b = R(a.left, a.top + S(32), a.right, a.top + S(60));
-        ptext(g, br, f_small, sf_center, TX(T_CL_TIMER_EMPTY2), b, P.ink3);
-    }
+    if (!loaded) draw_note(g, br, TX(T_CL_LOADING), NULL);
+    else if (g_tab == TAB_TIMER) draw_note(g, br, TX(T_CL_TIMER_EMPTY), TX(T_CL_TIMER_EMPTY2));
+    else draw_note(g, br, TX(T_CL_EMPTY), NULL);
 }
 
 static void paint(HDC dc)
@@ -1921,6 +1949,7 @@ static void paint(HDC dc)
         g_bh = all.bottom;
     }
     if (GdipCreateFromHDC(g_bdc, &g) != Ok) return;
+    aimon_draw_surface();
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetTextRenderingHint(g, TextRenderingHintAntiAliasGridFit);
     GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);

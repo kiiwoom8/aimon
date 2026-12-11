@@ -323,6 +323,8 @@ static void long_text_check(void)
         printf("long notes: the field takes %d characters; a note and a queued add of them come back from the file whole\n", NT_MEMO);
 }
 
+static int g_trace_off;   // 1 while a state draws one text over another on purpose (a note held in a drag)
+
 static void save(const WCHAR *name)
 {
     static const CLSID png = {0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
@@ -341,6 +343,7 @@ static void save(const WCHAR *name)
     dc = CreateCompatibleDC(screen);
     bmp = CreateCompatibleBitmap(screen, wr.right - wr.left, wr.bottom - wr.top);
     old = (HBITMAP)SelectObject(dc, bmp);
+    aimon_draw_trace(TRUE);
     PrintWindow(g_win, dc, 2 /* PW_RENDERFULLCONTENT */);
     SelectObject(dc, old);
     if (GdipCreateBitmapFromHBITMAP(bmp, NULL, &image) == Ok) {
@@ -353,6 +356,12 @@ static void save(const WCHAR *name)
     DeleteDC(dc);
     ReleaseDC(NULL, screen);
     WideCharToMultiByte(CP_ACP, 0, name, -1, label, sizeof(label), NULL, NULL);
+    {   // every text drawn: none of ours wider or taller than its box, no two that meet
+        char why[2048];
+        int bad = aimon_draw_trace_problems(why, sizeof(why));
+        aimon_draw_trace(FALSE);
+        if (bad && !g_trace_off) { printf("WARN %s: %d text problem(s)\n%s", label, bad, why); g_warn += bad; }
+    }
     measure(label);
 }
 
@@ -400,7 +409,9 @@ static void run_set(const char *tag, void (*pal)(SecretaryPalette *), int theme,
         mv_start(1, r1.top + S(20));
         g_mv_y = r4.top + S(10);
         for (k = 0; k < 60; ++k) anim_tick();
+        g_trace_off = 1;   // the held note is drawn over the ones it passes
         save(NAME("drag"));
+        g_trace_off = 0;
         mv_drop(FALSE);
         for (k = 0; k < 60; ++k) anim_tick();
     }

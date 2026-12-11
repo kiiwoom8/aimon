@@ -1930,6 +1930,7 @@ static void paint(HDC dc)
         g_bh = all.bottom;
     }
     if (GdipCreateFromHDC(g_bdc, &g) != Ok) return;
+    aimon_draw_surface();
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetTextRenderingHint(g, TextRenderingHintAntiAliasGridFit);
     GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);

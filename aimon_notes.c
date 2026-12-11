@@ -1511,9 +1511,13 @@ static void rrpath(GpPath *path, REAL l, REAL t, REAL r, REAL b, REAL rad)
     GdipClosePathFigure(path);
 }
 
+static BOOL g_tracing;   // the layout check is recording (aimon_draw.h)
+static void trace_cover(GpGraphics *g, const RECT *r);
+
 void aimon_draw_fillrr(GpGraphics *g, GpSolidFill *br, const RECT *r, int rad, unsigned int col)
 {
     GpPath *path;
+    if (g_tracing && (col >> 24) == 255) trace_cover(g, r);
     if (!(col >> 24) || GdipCreatePath(FillModeAlternate, &path) != Ok) return;
     rrpath(path, (REAL)r->left, (REAL)r->top, (REAL)r->right, (REAL)r->bottom, (REAL)rad);
     GdipSetSolidFillColor(br, col);
@@ -1544,12 +1548,151 @@ static void focus_ring(GpGraphics *g, const RECT *r, int rad, unsigned int col)
     aimon_draw_strokerr(g, &in, rad > S(2) ? rad - S(2) : 0, (double)S(2) < 2 ? 2 : S(2), col);
 }
 
+// The layout check (aimon_draw.h): what each drawn text asked for and where it lands.
+typedef struct {
+    WCHAR head[28];
+    RECT box, ink;       // the box given; the area the text covers inside it (as measured, clipped to the box)
+    int natural_w, natural_h, ui, ellipsis, wraps;
+    int surface;           // the paint it belongs to: a child window (the calendar pane) paints on its own
+} TextTrace;
+#define TRACE_MAX 600
+static TextTrace g_trace[TRACE_MAX];
+static int g_ntrace, g_surface;
+
+// A rect in the graphics' own units (the calendar draws moved by a transform) as the window's pixels.
+static RECT trace_device(GpGraphics *g, const RECT *r)
+{
+    GpPointF p[2];
+    RECT d = *r;
+    p[0].X = (REAL)r->left; p[0].Y = (REAL)r->top;
+    p[1].X = (REAL)r->right; p[1].Y = (REAL)r->bottom;
+    if (GdipTransformPoints(g, CoordinateSpaceDevice, CoordinateSpaceWorld, p, 2) == Ok) {
+        d.left = (LONG)(p[0].X + 0.5f); d.top = (LONG)(p[0].Y + 0.5f); d.right = (LONG)(p[1].X + 0.5f); d.bottom = (LONG)(p[1].Y + 0.5f);
+    }
+    return d;
+}
+
+// An opaque fill hides what was drawn before it under it: a text wholly under it goes; one it covers across its whole width or height
+// from one side loses that part (a toast over the list's last rows, 시간 선택's sheet over the notes).
+static void trace_cover(GpGraphics *g, const RECT *world)
+{
+    RECT c = trace_device(g, world);
+    int i, k = 0;
+    for (i = 0; i < g_ntrace; ++i) {
+        RECT *a = &g_trace[i].ink;
+        if (!IsRectEmpty(a) && g_trace[i].surface == g_surface) {
+            if (a->left >= c.left && a->right <= c.right) {
+                if (c.top <= a->top && c.bottom > a->top) a->top = c.bottom < a->bottom ? c.bottom : a->bottom;
+                else if (c.bottom >= a->bottom && c.top < a->bottom) a->bottom = c.top > a->top ? c.top : a->top;
+            } else if (a->top >= c.top && a->bottom <= c.bottom) {
+                if (c.left <= a->left && c.right > a->left) a->left = c.right < a->right ? c.right : a->right;
+                else if (c.right >= a->right && c.left < a->right) a->right = c.left > a->left ? c.left : a->left;
+            }
+            if (a->right <= a->left || a->bottom <= a->top) SetRectEmpty(a);
+        }
+        g_trace[k++] = g_trace[i];
+    }
+    g_ntrace = k;
+}
+
+static void trace_add(GpGraphics *g, GpFont *font, GpStringFormat *fmt, const WCHAR *text, const RECT *r)
+{
+    TextTrace *t;
+    RectF lay, got = {0, 0, 0, 0};
+    INT flags = 0, trim = 0, al = 0, la = 0;
+    REAL fs = 0;
+    int bw = r->right - r->left, bh = r->bottom - r->top, x, y, pad;
+    if (g_ntrace >= TRACE_MAX || !text[0]) return;
+    GdipGetStringFormatFlags(fmt, &flags);
+    GdipGetStringFormatTrimming(fmt, (StringTrimming *)&trim);
+    GdipGetStringFormatAlign(fmt, (StringAlignment *)&al);
+    GdipGetStringFormatLineAlign(fmt, (StringAlignment *)&la);
+    GdipGetFontSize(font, &fs);
+    t = &g_trace[g_ntrace++];
+    ZeroMemory(t, sizeof(*t));
+    lstrcpynW(t->head, text, 28);
+    t->box = trace_device(g, r);
+    t->surface = g_surface;
+    t->ui = aimon_text_is_ui(text);
+    t->ellipsis = trim == StringTrimmingEllipsisCharacter || trim == StringTrimmingEllipsisWord || trim == StringTrimmingEllipsisPath;
+    t->wraps = !(flags & StringFormatFlagsNoWrap);
+    lay.X = 0; lay.Y = 0;
+    lay.Width = t->wraps ? (REAL)bw : 100000.0f;
+    lay.Height = 100000.0f;
+    GdipMeasureString(g, text, -1, font, &lay, fmt, &got, NULL, NULL);
+    // GDI+ pads a measured string by about a sixth of the font's size on each side; the glyphs themselves do not reach it
+    pad = (int)(fs / 6.0f);
+    t->natural_w = (int)(got.Width + 0.99f) - 2 * pad;
+    t->natural_h = (int)(got.Height + 0.99f) - pad;   // and a sixth once above or below
+    x = al == StringAlignmentNear ? t->box.left : al == StringAlignmentFar ? t->box.right - t->natural_w : t->box.left + (bw - t->natural_w) / 2;
+    y = la == StringAlignmentNear ? t->box.top : la == StringAlignmentFar ? t->box.bottom - t->natural_h : t->box.top + (bh - t->natural_h) / 2;
+    t->ink.left = x; t->ink.top = y; t->ink.right = x + t->natural_w; t->ink.bottom = y + t->natural_h;
+    IntersectRect(&t->ink, &t->ink, &t->box);   // what is cut off is not seen (an empty rect when it all is)
+    {   // nor what the window's clip (the list's edge) cuts
+        GpRect clip;
+        if (GdipGetClipBoundsI(g, &clip) == Ok) {
+            RECT c, w;
+            w.left = clip.X; w.top = clip.Y; w.right = clip.X + clip.Width; w.bottom = clip.Y + clip.Height;
+            c = trace_device(g, &w);
+            IntersectRect(&t->ink, &t->ink, &c);
+        }
+    }
+}
+
 void aimon_draw_drawtext(GpGraphics *g, GpSolidFill *br, GpFont *font, GpStringFormat *fmt, const WCHAR *text, const RECT *r, unsigned int col)
 {
     RectF rect;
     rect.X = (REAL)r->left; rect.Y = (REAL)r->top; rect.Width = (REAL)(r->right - r->left); rect.Height = (REAL)(r->bottom - r->top);
     GdipSetSolidFillColor(br, col);
     GdipDrawString(g, text, -1, font, &rect, fmt, (GpBrush *)br);
+    if (g_tracing) trace_add(g, font, fmt, text, r);
+}
+
+void aimon_draw_surface(void)
+{
+    ++g_surface;
+}
+
+void aimon_draw_trace(BOOL on)
+{
+    g_tracing = on;
+    g_ntrace = 0;
+}
+
+static void trace_say(char *why, int cap, int *used, const char *kind, const TextTrace *a, const TextTrace *b)
+{
+    char x[64], y[64], line[320];
+    int n;
+    WideCharToMultiByte(CP_UTF8, 0, a->head, -1, x, sizeof(x), NULL, NULL);
+    if (b) WideCharToMultiByte(CP_UTF8, 0, b->head, -1, y, sizeof(y), NULL, NULL);
+    else y[0] = 0;
+    if (b) n = snprintf(line, sizeof(line), "%s: \"%s\" (box %d,%d..%d,%d) and \"%s\" (box %d,%d..%d,%d)\n", kind, x, (int)a->box.left, (int)a->box.top, (int)a->box.right, (int)a->box.bottom,
+            y, (int)b->box.left, (int)b->box.top, (int)b->box.right, (int)b->box.bottom);
+    else n = snprintf(line, sizeof(line), "%s: \"%s\" needs %dx%d in a box of %dx%d at %d,%d\n", kind, x, a->natural_w, a->natural_h,
+            (int)(a->box.right - a->box.left), (int)(a->box.bottom - a->box.top), (int)a->box.left, (int)a->box.top);
+    if (n > 0 && why && *used + n < cap) { memcpy(why + *used, line, (size_t)n); *used += n; why[*used] = 0; }
+}
+
+int aimon_draw_trace_problems(char *why, int cap)
+{
+    int i, j, bad = 0, used = 0;
+    if (why && cap > 0) why[0] = 0;
+    for (i = 0; i < g_ntrace; ++i) {
+        const TextTrace *a = &g_trace[i];
+        int bw = a->box.right - a->box.left, bh = a->box.bottom - a->box.top;
+        // one of our labels that does not fit its box is cut, wrapped out of it or shown with dots
+        if (a->ui && (a->natural_w > bw + 1 || a->natural_h > bh + 1)) { trace_say(why, cap, &used, "label outside its box", a, NULL); ++bad; }
+        for (j = i + 1; j < g_ntrace; ++j) {
+            const TextTrace *b = &g_trace[j];
+            RECT x, ai = a->ink, bi = b->ink;
+            if (a->surface != b->surface || IsRectEmpty(&ai) || IsRectEmpty(&bi)) continue;
+            if (wcscmp(a->head, b->head) == 0 && EqualRect(&a->box, &b->box)) continue;   // drawn twice (a shadow, a bold pass)
+            InflateRect(&ai, 0, -1);
+            InflateRect(&bi, 0, -1);
+            if (IntersectRect(&x, &ai, &bi) && x.right - x.left > 1 && x.bottom - x.top > 1) { trace_say(why, cap, &used, "texts meet", a, b); ++bad; }
+        }
+    }
+    return bad;
 }
 
 static GpPen *pen_make(unsigned int col, double w)
@@ -3026,6 +3169,7 @@ static void paint(HDC dc)
         g_bh = all.bottom;
     }
     if (GdipCreateFromHDC(g_bdc, &g) != Ok) return;
+    aimon_draw_surface();
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetTextRenderingHint(g, TextRenderingHintAntiAliasGridFit);   // grey, as the bubble: ClearType fringes on OLED panels
     GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);

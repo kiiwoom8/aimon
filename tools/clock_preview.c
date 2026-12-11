@@ -148,6 +148,7 @@ static void save(const WCHAR *name)
     dc = CreateCompatibleDC(screen);
     bmp = CreateCompatibleBitmap(screen, wr.right - wr.left, wr.bottom - wr.top);
     old = (HBITMAP)SelectObject(dc, bmp);
+    aimon_draw_trace(TRUE);
     PrintWindow(g_win, dc, 2 /* PW_RENDERFULLCONTENT */);
     SelectObject(dc, old);
     if (GdipCreateBitmapFromHBITMAP(bmp, NULL, &image) == Ok) {
@@ -160,6 +161,12 @@ static void save(const WCHAR *name)
     DeleteDC(dc);
     ReleaseDC(NULL, screen);
     WideCharToMultiByte(CP_ACP, 0, name, -1, label, sizeof(label), NULL, NULL);
+    {   // every text drawn: none wider or taller than its box, no two that meet (the timers' two empty lines sat on each other)
+        char why[2048];
+        int bad = aimon_draw_trace_problems(why, sizeof(why));
+        aimon_draw_trace(FALSE);
+        if (bad) { printf("WARN %s: %d text problem(s)\n%s", label, bad, why); g_warn += bad; }
+    }
     measure(label);
 }
 
@@ -963,6 +970,8 @@ int main(void)
     shots("hc-100", pal_hc, 0, 96);
     shots("light-150", pal_light, 1, 144);
     shots("dark-130", pal_dark, 2, 96);
+    shots("light-200", pal_light, 0, 192);
+    shots("dark-200-130", pal_dark, 2, 192);
     if (g_win) { g_gone_id[0] = 0; g_closing = TRUE; DestroyWindow(g_win); }
     printf("%d checks, %d problem(s)\n", g_checks, g_warn);
     return g_warn ? 1 : 0;

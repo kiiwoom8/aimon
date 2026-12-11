@@ -526,6 +526,7 @@ typedef enum {
 // Language: 1 ko, 2 en, 3 ja. g_cfg.secretary_lang is 0 (auto: the Windows display language) or one of them.
 int text_lang(void);                        // the language in use now: 1, 2 or 3
 const char *text_lang_code(void);           // "ko", "en" or "ja": the hint `l` every server call sends
+BOOL aimon_text_is_ui(const WCHAR *s);      // s is one of this table's texts, not a note or a name (tools' layout checks)
 const WCHAR *TX(TextId id);                 // the text in the language in use (never NULL)
 const char *TX8(TextId id);                 // the same as UTF-8 (a small ring of buffers: use at once)
 const WCHAR *text_in(int lang, TextId id);  // a given language (tools/bubble_preview, tests)
