@@ -23,8 +23,10 @@
 #include "aimon_cal.h"
 
 #include <objbase.h> // COM property types for the MinGW-w64 GDI+ headers
+#include <ole2.h>
 #include <gdiplus.h>
 #include "aimon_draw.h"
+#include "aimon_google_icons.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1538,6 +1540,69 @@ void aimon_draw_strokerr(GpGraphics *g, const RECT *r, int rad, double width, un
         GdipDeletePen(pen);
     }
     GdipDeletePath(path);
+}
+
+// Google's icons: PNG bytes in the executable, decoded once into a 32-bit bitmap of their own (the stream is not kept).
+static GpBitmap *g_icon_bmp[3];
+static BOOL g_icon_tried[3];
+
+static GpBitmap *icon_bitmap(int which)
+{
+    static const unsigned char *const data[3] = {AIMON_ICON_G, AIMON_ICON_KEEP, AIMON_ICON_CALENDAR};
+    static const DWORD size[3] = {sizeof(AIMON_ICON_G), sizeof(AIMON_ICON_KEEP), sizeof(AIMON_ICON_CALENDAR)};
+    GpBitmap *src = NULL, *own = NULL;
+    IStream *stream = NULL;
+    HGLOBAL mem;
+    UINT w = 0, h = 0;
+    if (which < 0 || which > 2) return NULL;
+    if (g_icon_tried[which]) return g_icon_bmp[which];
+    g_icon_tried[which] = TRUE;
+    mem = GlobalAlloc(GMEM_MOVEABLE, size[which]);
+    if (!mem) return NULL;
+    {
+        void *p = GlobalLock(mem);
+        if (!p) { GlobalFree(mem); return NULL; }
+        CopyMemory(p, data[which], size[which]);
+        GlobalUnlock(mem);
+    }
+    if (CreateStreamOnHGlobal(mem, TRUE, &stream) != S_OK) { GlobalFree(mem); return NULL; }
+    if (GdipCreateBitmapFromStream(stream, &src) == Ok) {
+        GdipGetImageWidth((GpImage *)src, &w);
+        GdipGetImageHeight((GpImage *)src, &h);
+        if (w && h && GdipCloneBitmapAreaI(0, 0, (INT)w, (INT)h, PixelFormat32bppPARGB, src, &own) == Ok) g_icon_bmp[which] = own;
+        GdipDisposeImage((GpImage *)src);
+    }
+    stream->lpVtbl->Release(stream);
+    return g_icon_bmp[which];
+}
+
+void aimon_draw_icon(GpGraphics *g, GpSolidFill *br, int which, const RECT *dst, unsigned int col, unsigned int eyes)
+{
+    int w = dst->right - dst->left, h = dst->bottom - dst->top;
+    if (w <= 0 || h <= 0) return;
+    if (which == AI_MARK) {   // the Aimon mark: a round face with two eyes
+        int e = w / 7 < 1 ? 1 : w / 7, ex = w * 3 / 10, ey = h * 4 / 10;
+        GdipSetSolidFillColor(br, col);
+        GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+        GdipFillEllipseI(g, (GpBrush *)br, dst->left, dst->top, w, h);
+        GdipSetSolidFillColor(br, eyes);
+        GdipFillEllipseI(g, (GpBrush *)br, dst->left + ex - e / 2, dst->top + ey, e + 1, e + 1);
+        GdipFillEllipseI(g, (GpBrush *)br, dst->left + w - ex - e / 2 - 1, dst->top + ey, e + 1, e + 1);
+        return;
+    }
+    {
+        GpBitmap *bmp = icon_bitmap(which);
+        InterpolationMode old = InterpolationModeDefault;
+        PixelOffsetMode po = PixelOffsetModeDefault;
+        if (!bmp) return;
+        GdipGetInterpolationMode(g, &old);
+        GdipGetPixelOffsetMode(g, &po);
+        GdipSetInterpolationMode(g, InterpolationModeHighQualityBicubic);
+        GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
+        GdipDrawImageRectI(g, (GpImage *)bmp, dst->left, dst->top, w, h);
+        GdipSetInterpolationMode(g, old);
+        GdipSetPixelOffsetMode(g, po);
+    }
 }
 
 // The keyboard focus ring: inside the box, 2 px in.

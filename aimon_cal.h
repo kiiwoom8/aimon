@@ -29,6 +29,7 @@ void cal_pane_show(HWND pane, BOOL on);                        // on: shown, rea
 void cal_pane_todos(HWND pane, const CalTodo *todos, int n);   // the panel's open timed to-dos
 int  cal_pane_targets(HWND pane, const RECT *monitor, ClickTarget *out, int room);   // click hints: the pane's buttons, days and rows
 void cal_pane_goto(HWND pane, const char *day);                // the day (YYYY-MM-DD) is the selected one (a reminder card's 열기)
+void cal_pane_feed(HWND pane, const char *answer, int consent, int kept);   // tools only: a canned calList answer read as if it had come; consent: 1/2 connecting; kept: the "Google events were left" line
 void cal_pane_destroy(HWND pane);                              // the panel closes: a delete waiting for its 되돌리기 is sent now
 
 #endif

@@ -687,6 +687,54 @@ static void keys_check(void)
 }
 
 // The 달력 tab (aimon_cal.c) with [modules] note_cal on: the pane over the body in light and dark, the tabs' keys, and back to 할 일.
+// The sync row of the 달력 pane in each of its states, with a day of events (two are on Google too): a canned list is read as if the worker
+// had brought it (cal_pane_feed). Each picture goes through the layout check in save().
+static void cal_states(const WCHAR *tag)
+{
+    static const struct { const WCHAR *name; const char *g; int consent, kept; } st[] = {
+        {L"off", "{\"mode\":\"aimon\",\"state\":\"off\"}", 0, 0},
+        {L"connecting", "{\"mode\":\"aimon\",\"state\":\"off\"}", 2, 0},
+        {L"kept", "{\"mode\":\"aimon\",\"state\":\"off\"}", 0, 1},
+        {L"wait", "{\"mode\":\"google\",\"state\":\"wait\"}", 0, 0},
+        {L"ok", "{\"mode\":\"google\",\"state\":\"ok\",\"last\":%LAST%,\"pending\":0}", 0, 0},
+        {L"ok-pending", "{\"mode\":\"google\",\"state\":\"ok\",\"last\":%LAST%,\"pending\":12}", 0, 0},
+        {L"lapsed", "{\"mode\":\"google\",\"state\":\"lapsed\",\"last\":%LAST%}", 0, 0},
+        {L"error", "{\"mode\":\"google\",\"state\":\"error\",\"last\":%LAST%}", 0, 0},
+    };
+    long long today = today_local(), now = local_utc_ms();
+    char day[16], g[200], buf[1600], *at;
+    int y, m, d, i;
+    nc_civil(today, &y, &m, &d);
+    _snprintf(day, sizeof(day), "%04d-%02d-%02d", y, m, d);
+    for (i = 0; i < (int)(sizeof(st) / sizeof(st[0])); ++i) {
+        WCHAR nm[64];
+        char last[24];
+        lstrcpynA(g, st[i].g, (int)sizeof(g));
+        _snprintf(last, sizeof(last), "%lld", now - 5 * 60000LL);
+        at = strstr(g, "%LAST%");
+        if (at) {
+            char rest[100];
+            lstrcpynA(rest, at + 6, (int)sizeof(rest));
+            *at = 0;
+            lstrcatA(g, last);
+            lstrcatA(g, rest);
+        }
+        _snprintf(buf, sizeof(buf),
+                  "{\"items\":[{\"id\":\"e1\",\"title\":\"Team standup with the whole group\",\"day\":\"%s\",\"t\":\"09:30\",\"mins\":30,\"gid\":1},"
+                  "{\"id\":\"e2\",\"title\":\"Dentist\",\"day\":\"%s\",\"t\":\"14:00\",\"mins\":60,\"gid\":0},"
+                  "{\"id\":\"e3\",\"title\":\"Mina's birthday\",\"day\":\"%s\",\"gid\":1}],"
+                  "\"notes\":{},\"tz\":\"Asia/Seoul\",\"now\":%lld,\"g\":%s}",
+                  day, day, day, now, g);
+        buf[sizeof(buf) - 1] = 0;
+        cal_pane_feed(g_cal_pane, buf, st[i].consent, st[i].kept);
+        pump(80);
+        _snwprintf(nm, 64, L"cal-%ls-%ls", tag, st[i].name);
+        nm[63] = 0;
+        save(nm);
+    }
+    cal_pane_feed(g_cal_pane, NULL, 0, 0);
+}
+
 // No network here: the pane shows its "loading" / offline state and the timed to-dos fed from the list.
 static void cal_tab_check(void)
 {
@@ -705,6 +753,7 @@ static void cal_tab_check(void)
     if (g_cal_pane && !(GetWindowLongW(g_cal_pane, GWL_STYLE) & WS_VISIBLE)) { printf("cal: pane not shown\n"); ++fail; }
     if (IsWindowVisible(g_ed_text)) { printf("cal: the field is still shown\n"); ++fail; }
     save(L"cal-light");
+    cal_states(L"light");
     tab_step(1);   // -> 할 일 again
     if (g_cal_tab || cur_tab() != 0 || !IsWindowVisible(g_ed_text)) { printf("cal: back to 할 일 failed\n"); ++fail; }
     tab_switch(2);
@@ -715,6 +764,11 @@ static void cal_tab_check(void)
     pump(300);
     if (!g_cal_tab) { printf("cal: the last tab was not kept\n"); ++fail; }
     save(L"cal-dark-150dpi");
+    cal_states(L"dark150");
+    open_panel(pal_dark, 2, 0, 192);   // 200 % and text size 130 %
+    pump(300);
+    if (g_cal_tab) { cal_states(L"dark200-130"); }
+    else { printf("cal: the 200 %% panel did not open on the 달력 tab\n"); ++fail; }
     g_cfg.module_note_cal = 0;
     notes_config_changed();
     if (g_cal_tab || g_cal_pane) { printf("cal: module off left the tab on\n"); ++fail; }
