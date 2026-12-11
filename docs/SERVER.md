@@ -937,6 +937,16 @@ like `notes`). Code: `server/Cal.js`; tests: `tools/cal_test.mjs` (the rules, wi
 - **Sync `aimon`** (default) keeps everything in Aimon; nothing needs connecting. **Sync `google`** (the user switches it on after 연결 in the web page's
   설정 / the PC's 달력 tab, which opens `/agenda/connect` with `write: true`: Google's consent for `calendar.events`; the account's `agenda.py` token is
   the same one 일정 알림 uses, widened) keeps the primary calendar in step:
+  - **The web page's switch** (`server/notes.html`, `clSyncHtml`; tools/cal_web_test.py). A sliding switch `[Aimon only] (o ) [Google Calendar]` with a status line and dot:
+    off (grey, "이 Aimon 계정에만 저장해요"), connecting (pulsing, "열린 창에서 허용해 주세요" and 취소), first sync (pulsing), ok (green, "방금 / n분 전에 동기화했어요", `· 대기 n개`),
+    lapsed (amber, "연결이 끊겼어요" and a G 다시 연결 button), error (amber, "곧 다시 해요"). Tapping the ok or error line syncs now (`calSync 'google'` again is "a clean pull";
+    taps within 10 s are ignored). Google -> Aimon moves at once with the toast "구글 일정은 그대로 두었어요" + 되돌리기 (`calSync 'google'`; rolled back if refused). Aimon -> Google moves
+    at once when the consent exists, else the consent window opens and the thumb moves only when Google really is on; the toast says "일정 n개를 구글 캘린더와 동기화해요" with
+    `n` of the `calSync` answer (`{seq, now, id, g, n}`: the events that are not `ro`). A 12 px G (screen-reader label "구글 캘린더에도 있어요") shows on an event row and on its sheet when the
+    event has `gid` and the sync is on. Google's own pictures (assets/icons/google/{g,calendar,keep}.png, as given; never redrawn or recoloured) are local data: URIs in `server/gicons.html`
+    (`GICON`, `gimg(name, label, size)`; `tools/build_web.py` includes it and puts the G into `web/login.html`, `__GICON_G__`): on the sign-in buttons (the web page's "Google 계정으로 로그인",
+    the sign-in page's 다시 로그인) as Google's plain light button, the signed-in account rows, 일정 알림's calendar row (calendar.png: that row is about Google Calendar itself), and
+    the Keep으로 보내기 / Keep에서 가져오기 buttons (keep.png).
   - **Who decides.** `Cal.js` decides every rule (`calSyncPlan_(aid)` what to send, `calSyncApply_(aid, answer)` what the answer changes);
     `web/agenda.py` only does Google's I/O (`POST /agenda/gcal`, below); `web/api/cal-cycle.mjs` on the API host joins them: every 5 minutes for every account
     that syncs, and about 5 seconds after any change to its `cal` (one call for a burst of edits; one account never syncs twice at once; what the cycle itself

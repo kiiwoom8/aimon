@@ -275,7 +275,7 @@ setNow(Date.now());
   dev(zoe.pc, 'calDel', req(), aRep.id, dayKey(8));
 
   // 1. switching on: everything goes up with its own Google id, If-Match absent on a first insert
-  let s = sync(zoe.pc, 'google'); eq(s.g.mode, 'google'); eq(s.g.state, 'wait'); eq(s.g.pending, 3);
+  let s = sync(zoe.pc, 'google'); eq(s.g.mode, 'google'); eq(s.g.state, 'wait'); eq(s.g.pending, 3); eq(s.n, 3, 'the answer says how many events go to Google (the page tells the user)');
   let c = cycle(zoe, G);
   eq(c.plan.ops.length, 3); ok(c.plan.ops.every(o => o.op === 'put' && !o.etag && o.id === 'am' + o.ref), 'a Google id made from ours');
   const one = c.plan.ops.find(o => o.ref === aOne.id).body;

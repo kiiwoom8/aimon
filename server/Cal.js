@@ -263,7 +263,7 @@ function calPub_(it) {
 }
 
 /* one change: op 'add' {title, day, t, mins, endDay, rep, until, note, color, rem, id?, tz?}, 'set' {id, ...same}, 'del' {id: id or ids, day?: only that day of a repeat},
-   'sync' {mode: 'aimon' | 'google', tz?}; the answer {seq, now, id, item} (the view is asked for with calList) */
+   'sync' {mode: 'aimon' | 'google', tz?}; the answer {seq, now, id, item} (a sync also {g, n}: the state and the number of events that go to Google) (the view is asked for with calList) */
 function calDo_(aid, by, req, op, a) {
   req = calReq_(req);
   a = a && typeof a === 'object' ? a : {};
@@ -333,7 +333,7 @@ function calDo_(aid, by, req, op, a) {
     var n = calSave_(aid, doc, by, now, item);
     out = { seq: n, now: now, id: item ? item.id : id };
     if (item) out.item = calPub_(item);
-    if (op === 'sync') out.g = calGoogle_(doc);
+    if (op === 'sync') { out.g = calGoogle_(doc); out.n = doc.items.filter(function (x) { return !x.ro; }).length; }   // n: the events that go to Google (the page says it)
     return out;
   });
 }

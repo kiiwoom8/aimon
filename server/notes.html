@@ -140,7 +140,30 @@
   .cl-swatch[aria-pressed="true"] { border-color:var(--ink); }
   .cl-swatch:disabled { cursor:default; opacity:.5; }
   .cl-sync { display:flex; flex-wrap:wrap; gap:8px 10px; align-items:center; margin-top:14px; padding-top:10px; border-top:1px solid var(--line, transparent); }
-  .cl-sync .segc { flex:none; }
+  /* the sync switch: [Aimon] (o ) [Google]; the thumb moves only when Google is really on */
+  .gsw { display:inline-flex; align-items:center; gap:10px; max-width:100%; min-height:36px; padding:2px 4px; border:0; background:none; font:inherit; color:var(--ink); cursor:pointer; flex-wrap:wrap; }
+  .gsw-side { display:inline-flex; align-items:center; gap:6px; font-size:14px; font-weight:650; color:var(--ink-3); white-space:nowrap; }
+  .gsw-side[data-on] { color:var(--ink); }
+  .gsw-side .ms { font-size:20px; }
+  .gsw-track { position:relative; flex:none; width:44px; height:26px; border-radius:13px; background:var(--surface-2); border:1px solid var(--line, transparent); transition:background .18s; }
+  .gsw[aria-checked="true"] .gsw-track { background:var(--acc-soft); border-color:var(--acc); }
+  .gsw-thumb { position:absolute; top:2px; left:2px; width:20px; height:20px; border-radius:50%; background:var(--ink-2); transition:transform .18s, background .18s; }
+  .gsw[aria-checked="true"] .gsw-thumb { transform:translateX(18px); background:var(--acc); }
+  .gsw:focus-visible, .cl-state[data-cl-now]:focus-visible { outline:2px solid var(--acc); outline-offset:2px; border-radius:10px; }
+  .gsw:disabled { cursor:default; opacity:.6; }
+  .cl-state { display:inline-flex; align-items:center; gap:7px; min-height:30px; max-width:100%; padding:0 2px; border:0; background:none; font:inherit; font-size:13px; color:var(--ink-2); }
+  .cl-state[data-cl-now] { cursor:pointer; border-radius:9px; }
+  .cl-state[data-cl-now]:hover { color:var(--ink); }
+  .cl-state i { flex:none; width:8px; height:8px; border-radius:50%; background:var(--ink-3); }
+  .cl-state[data-st="ok"] i { background:var(--ok); }
+  .cl-state[data-st="lapsed"] i, .cl-state[data-st="error"] i { background:var(--warn); }
+  .cl-state[data-st="connecting"] i, .cl-state[data-st="sync"] i { background:var(--acc); animation:clpulse .9s ease-in-out infinite alternate; }
+  @keyframes clpulse { from { opacity:.25; } to { opacity:1; } }
+  .cl-state span { min-width:0; overflow-wrap:anywhere; }
+  .cl-g { display:inline-flex; align-items:center; }
+  .cl-g .gi { margin:0; }
+  .cl-gline { display:flex; align-items:center; font-size:13px; }
+  .nt-menu .gi.lg { margin:0 2px; }
   @media (pointer:coarse) { .cl-add input, .cl-edit input, .cl-edit select, .cl-edit textarea { font-size:16px; } .cl-add .btn { min-height:44px; } .cl-add input { min-height:44px; } .cl-swatch { width:36px; height:36px; } }
   /* Keep's own features (feat 2): head menu, colours, pin, checklist lines, labels, archive, import (docs/SERVER.md "메모") */
   .nt-menuwrap { position:relative; flex:none; }
@@ -537,7 +560,7 @@ function ntPanel(i, memo) {
       esc(ntColorName(c)) + '" title="' + esc(ntColorName(c)) + '">' + ((i.c || 0) === c ? icon('check') : '') + '</button>';
     h += '</div><div class="nt-edit-bar">' + (area ? '<button type="button" class="btn sm ghost" data-ck="ntEditText" aria-label="' + esc(t('체크리스트')) + '" title="' + esc(t('체크리스트')) + '">' + icon('checklist') + '</button>' : '') +
       '<button type="button" class="btn sm ghost" data-nt-arc="' + id + '">' + icon('archive') + esc(t('보관')) + '</button>' +
-      '<button type="button" class="btn sm ghost" data-nt-keep="' + id + '">' + icon('open_in_new') + esc(t('Keep으로 보내기')) + '</button></div>';
+      '<button type="button" class="btn sm ghost" data-nt-keep="' + id + '">' + gimg('keep', '', 'md') + esc(t('Keep으로 보내기')) + '</button></div>';
   }
   return h + '<div class="nt-edit-bar"><button type="button" class="btn sm p" data-nt-save="' + id + '">' + esc(t('저장')) + '</button>' +
     '<button type="button" class="btn sm ghost" data-nt-cancel="' + id + '">' + esc(t('취소')) + '</button><span class="grow"></span>' +
@@ -1695,6 +1718,7 @@ function clRow(i) {
     '<span class="cl-time">' + esc(i.t || t('종일')) + (end ? '<small>' + esc(end) + '</small>' : '') + '</span>' +
     '<div class="nt-body"><div class="nt-text">' + esc(i.title) + '</div>';
   var meta = '';
+  if (i.gid && cl.sync === 'google') meta += '<span class="cl-g" title="' + esc(t('구글 캘린더에도 있어요')) + '">' + gimg('g', t('구글 캘린더에도 있어요')) + '</span>';   // only while the sync is on
   if (i.rep) meta += '<span class="chip" title="' + esc(clRepName(i.rep)) + '">' + esc(t('반복')) + '</span>';
   if (i.ro) meta += '<span class="chip">' + esc(t('읽기 전용')) + '</span>';
   if (!i.t && i.endDay && i.endDay > i.day) meta += '<span class="chip">' + esc(t('{date}까지', { date: new Intl.DateTimeFormat(LOC[LANG], { month: 'long', day: 'numeric' }).format(clDate(i.endDay)) })) + '</span>';
@@ -1719,7 +1743,7 @@ function clEdOpen(i) {
   var span = !i.t && i.endDay && i.endDay > i.day ? clN(i.endDay) - clN(i.day) : 0, base = i.base || i.day;   // a repeat's rows show the occurrence, the panel edits the whole event
   var o = { title: i.title, day: base, t: i.t, mins: i.mins, endDay: span ? clKey(clN(base) + span) : '', rep: i.rep, until: i.until || '', note: i.note || '', color: i.color || 0, rem: i.rem === undefined ? -1 : i.rem };
   var mins = o.mins || 60;
-  cl.ed = { id: i.id, occ: i.day, ro: !!i.ro, orig: o, title: o.title, day: o.day, all: !o.t, t: o.t || '09:00', len: CL_LENS.indexOf(mins) >= 0 ? String(mins) : 'custom', lenN: String(mins),
+  cl.ed = { id: i.id, occ: i.day, ro: !!i.ro, gid: !!i.gid, orig: o, title: o.title, day: o.day, all: !o.t, t: o.t || '09:00', len: CL_LENS.indexOf(mins) >= 0 ? String(mins) : 'custom', lenN: String(mins),
     rep: o.rep, until: o.until, rem: String(o.rem), note: o.note, color: o.color, ask: false, busy: false };
 }
 function clEdRead() {
@@ -1741,6 +1765,7 @@ function clEditor() {
   var e = cl.ed, lock = e.ro || e.busy ? ' disabled' : '', h = '<div class="nt-edit cl-edit">';
   var field = function (label, ctl, cls) { return '<label class="cl-f' + (cls ? ' ' + cls : '') + '"><span>' + esc(t(label)) + '</span>' + ctl + '</label>'; };
   var opt = function (v, text, cur) { return '<option value="' + esc(v) + '"' + (String(v) === String(cur) ? ' selected' : '') + '>' + esc(text) + '</option>'; };
+  if (e.gid && cl.sync === 'google') h += '<div class="cl-gline faint">' + gimg('g', '') + esc(t('구글 캘린더에도 있어요')) + '</div>';
   if (e.ro) h += '<div class="cl-ro">' + esc(t('구글에서 가져온 복잡한 반복이라 여기서는 고칠 수 없어요')) + '</div>';
   h += field('제목', '<input id="clEdTitle" maxlength="200" value="' + esc(e.title) + '" enterkeyhint="done"' + lock + '>');
   h += '<div class="cl-pair">' + field('날짜', '<input id="clEdDay" type="date" value="' + esc(e.day) + '"' + lock + '>') +
@@ -1986,41 +2011,74 @@ $('clList').addEventListener('keydown', function (e) {
 });
 
 /* ---- the sync row: Aimon only, or Google (the consent is the agenda service's: /agenda/connect with the write grant, as 일정 알림 does) */
-function clSyncHtml() {
-  var google = cl.sync === 'google', g = cl.g || {}, state = '', redo = false;
-  if (cl.waiting) state = t('연결하는 중… 열린 창에서 허용해 주세요');
+function clSyncState() {   // what the status line says: {st, text, redo, now}
+  var google = cl.sync === 'google', g = cl.g || {}, st = 'off', text = t('이 Aimon 계정에만 저장해요'), redo = false, now = false;
+  if (cl.waiting) { st = 'connecting'; text = t('열린 창에서 허용해 주세요'); }
   else if (google) {
-    if (g.state === 'lapsed' || (cl.ag.ready && !cl.ag.err && !(cl.ag.connected && cl.ag.write))) { state = t('연결이 끊겼어요'); redo = true; }
-    else if (g.state === 'error') state = t('동기화에 실패했어요. 곧 다시 해요');
-    else if (g.state === 'wait') state = t('동기화 중…');
-    else if (g.last) { var ms = Math.max(0, Date.now() - g.last); state = ms < 60000 ? t('방금 동기화했어요') : t('{when}에 동기화했어요', { when: ago(ms) }); }
-    if (g.pending > 0 && !redo) state += (state ? ' · ' : '') + t('대기 {n}개', { n: g.pending });
+    var lost = g.state === 'lapsed' || (cl.ag.ready && !cl.ag.err && !(cl.ag.connected && cl.ag.write));
+    if (lost) { st = 'lapsed'; text = t('연결이 끊겼어요'); redo = true; }
+    else if (g.state === 'error') { st = 'error'; text = t('동기화에 실패했어요. 곧 다시 해요'); now = true; }
+    else if (g.state === 'wait' || !g.last) { st = 'sync'; text = t('동기화 중…'); }
+    else { var ms = Math.max(0, Date.now() - g.last); st = 'ok'; text = ms < 60000 ? t('방금 동기화했어요') : t('{when}에 동기화했어요', { when: ago(ms) }); now = true; }
+    if (g.pending > 0 && !redo) text += ' · ' + t('대기 {n}개', { n: g.pending });
   }
-  return '<span class="segc" role="group" aria-label="' + esc(t('저장 위치')) + '"><button type="button" data-cl-sync="aimon" aria-pressed="' + !google + '">' + esc(t('Aimon에만 저장')) + '</button>' +
-    '<button type="button" data-cl-sync="google" aria-pressed="' + google + '">' + esc(t('구글 캘린더와 동기화')) + '</button></span>' +
-    (state ? '<span class="faint cl-state" role="status">' + esc(state) + '</span>' : '') +
-    (redo ? '<button type="button" class="btn sm" data-cl-reconnect="1"' + (cl.waiting ? ' disabled' : '') + '>' + esc(t('다시 연결')) + '</button>' : '');
+  return { st: st, text: text, redo: redo, now: now };
+}
+function clSyncHtml() {
+  var on = cl.sync === 'google' && !cl.waiting, s = clSyncState();   // the thumb is on only when Google really is
+  var h = '<button type="button" class="gsw" role="switch" aria-checked="' + on + '" data-cl-sync="toggle" aria-label="' + esc(t('구글 캘린더와 동기화')) + '"' + (cl.waiting ? ' disabled' : '') + '>' +
+    '<span class="gsw-side" data-cl-sync="aimon"' + (on ? '' : ' data-on="1"') + '>' + icon('pets') + '<span>' + esc(t('Aimon만')) + '</span></span>' +
+    '<span class="gsw-track" aria-hidden="true"><span class="gsw-thumb"></span></span>' +
+    '<span class="gsw-side" data-cl-sync="google"' + (on ? ' data-on="1"' : '') + '>' + gimg('g', '', 'lg') + '<span>' + esc(t('구글 캘린더')) + '</span></span></button>';
+  var dot = '<i aria-hidden="true"></i><span>' + esc(s.text) + '</span>';
+  h += s.now ? '<button type="button" class="cl-state" data-st="' + s.st + '" data-cl-now="1" title="' + esc(t('눌러서 지금 동기화해요')) + '">' + dot + '</button>'
+    : '<span class="cl-state" data-st="' + s.st + '" role="status">' + dot + '</span>';
+  if (cl.waiting) h += '<button type="button" class="btn sm" data-cl-cancel="1">' + esc(t('취소')) + '</button>';
+  if (s.redo) h += '<button type="button" class="btn sm gbtn" data-cl-reconnect="1">' + gimg('g', '', 'md') + '<span>' + esc(t('다시 연결')) + '</span></button>';
+  return h;
 }
 $('clSync').addEventListener('click', function (e) {
   var b = e.target.closest && e.target.closest('button');
   if (!b || b.disabled) return;
   if (b.dataset.clReconnect) clConnect();
-  else if (b.dataset.clSync === 'google') {
-    if (cl.sync === 'google' && !cl.waiting) return;
-    if (cl.ag.ready && cl.ag.connected && cl.ag.write) clGoogle(); else clConnect();
-  } else if (b.dataset.clSync === 'aimon' && cl.sync !== 'aimon') {
-    cl.waiting = 0;
-    var key = 'sync:aimon';
-    call('calSync', [clReq(key), 'aimon', clTz()], function () { clReqDone(key); say(t('구글 일정은 그대로 두었어요')); clLoad(); }, function () { clReqDone(key); }, function () {});
+  else if (b.dataset.clCancel) { cl.waiting = 0; say(''); clDraw(); }
+  else if (b.dataset.clNow) clNow();
+  else if (b.dataset.clSync) {
+    var side = e.target.closest('[data-cl-sync]'), want = side.dataset.clSync;   // a label chooses its side; the track flips
+    if (want === 'toggle') want = cl.sync === 'google' ? 'aimon' : 'google';
+    if (want === 'google' && cl.sync !== 'google') clToGoogle();
+    else if (want === 'aimon' && cl.sync !== 'aimon') clToAimon();
   }
 });
+function clToGoogle() {
+  if (cl.ag.ready && cl.ag.connected && cl.ag.write) clGoogle(); else clConnect();   // the consent is there: at once; else the window opens
+}
+function clToAimon() {   // at once; Google keeps what it has; the toast can undo it
+  cl.waiting = 0;
+  var key = 'sync:aimon:' + Date.now(), was = cl.g;
+  cl.sync = 'aimon'; cl.g = null; clRedraw();
+  call('calSync', [clReq(key), 'aimon', clTz()], function () {
+    clReqDone(key);
+    sayUndo(t('구글 일정은 그대로 두었어요'), clToGoogle);
+    clLoad();
+  }, function () { clReqDone(key); cl.sync = 'google'; cl.g = was; clRedraw(); }, function () { cl.sync = 'google'; cl.g = was; clRedraw(); });
+}
+function clNow() {   // the status line: sync now (a tap within 10 s of the last one does nothing)
+  if (Date.now() - (cl.nowAt || 0) < 10000) return;
+  cl.nowAt = Date.now();
+  var key = 'sync:google:' + cl.nowAt;
+  cl.g = { state: 'wait', last: 0, pending: (cl.g || {}).pending || 0 }; clDraw();
+  call('calSync', [clReq(key), 'google', clTz()], function () { clReqDone(key); clLoad(); }, function () { clReqDone(key); clLoad(); }, function () { clLoad(); });
+}
 function clGoogle() {   // the consent is there: the account's calendar goes to Google
   var key = 'sync:google:' + Date.now();
-  call('calSync', [clReq(key), 'google', clTz()], function () {
+  call('calSync', [clReq(key), 'google', clTz()], function (v) {
     clReqDone(key);
     cl.waiting = 0;
     cl.ag = { ready: true, loading: false, connected: true, write: true };
-    say(t('구글 캘린더와 동기화해요.'));
+    cl.sync = 'google'; cl.g = { state: 'wait', last: 0, pending: 0 };   // the thumb moves now: Google really is on
+    say(v && v.n > 0 ? t('일정 {n}개를 구글 캘린더와 동기화해요', { n: v.n }) : t('구글 캘린더와 동기화해요.'));
+    clRedraw();
     clLoad();
   }, function () { clReqDone(key); cl.waiting = 0; clDraw(); }, function () { cl.waiting = 0; clDraw(); });
 }

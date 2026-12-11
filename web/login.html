@@ -22,9 +22,12 @@
 body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:520px;margin:40px auto;padding:0 16px;color:#222;background:#fff}
 h1{font-size:22px}.who{font-weight:600;font-size:18px;overflow-wrap:anywhere}.warn{color:#a33;font-size:14px}
 button{font:inherit;font-size:18px;padding:10px 28px;border-radius:8px;border:0;background:#1a73e8;color:#fff;cursor:pointer}
-button:disabled{opacity:.5;cursor:default}#msg{margin-top:16px;min-height:1.5em}
+button:disabled{opacity:.5;cursor:default}
+button.g{display:inline-flex;align-items:center;gap:10px;background:#fff;color:#3c4043;border:1px solid #dadce0;padding:9px 20px 9px 14px}
+button.g img{width:20px;height:20px;flex:none}
+#msg{margin-top:16px;min-height:1.5em}
 .legal{margin-top:28px;font-size:13px}.legal a{color:#666}
-@media (prefers-color-scheme:dark){body{color:#e8e8ea;background:#0b0c0f}.warn{color:#f08a8a}.legal a{color:#9a9aa2}}
+@media (prefers-color-scheme:dark){body{color:#e8e8ea;background:#0b0c0f}button.g{background:#131314;color:#e3e3e3;border-color:#8e918f}.warn{color:#f08a8a}.legal a{color:#9a9aa2}}
 </style>
 </head>
 <body>
@@ -34,7 +37,7 @@ button:disabled{opacity:.5;cursor:default}#msg{margin-top:16px;min-height:1.5em}
 <script>
 (function () {
   "use strict";
-  var API = "__AIMON_API__", CLIENT = "__GOOGLE_CLIENT_ID__", KEY = "aimon.login";
+  var G = "__GICON_G__", API = "__AIMON_API__", CLIENT = "__GOOGLE_CLIENT_ID__", KEY = "aimon.login";
   /* the texts in Korean (the source), English and Japanese (docs/I18N.md); the language comes from the link's hl */
   var TX = {
     phone: ["폰", "phone", "スマホ"], pc: ["PC", "PC", "PC"],
@@ -88,7 +91,7 @@ button:disabled{opacity:.5;cursor:default}#msg{margin-top:16px;min-height:1.5em}
   }
   function say(title, text, retry) {
     var parts = [el("p", null, text)];
-    if (retry) { var b = el("button", null, X("again")); b.onclick = retry; parts.push(b); }
+    if (retry) { var b = el("button", "g"); var gi = el("img"); gi.src = G; gi.alt = ""; gi.setAttribute("aria-hidden", "true"); b.appendChild(gi); b.appendChild(el("span", null, X("again"))); b.onclick = retry; parts.push(b); }   // Google's own G on the button that goes to Google again
     page(title, parts);
   }
   function hex(n) {

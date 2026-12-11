@@ -126,6 +126,13 @@ window.AIMON_FIRST = (function () {
   .btn.p { background:var(--acc); border-color:transparent; color:var(--acc-ink); }
   .btn.p:hover:not(:disabled) { background:color-mix(in srgb, var(--acc) 88%, var(--ink)); }
   .btn.ghost { border-color:transparent; background:transparent; color:var(--ink-2); }
+  /* Google's own pictures (server/gicons.html): 12 px beside a small caption, 20 px on a button or a row. A sign-in button is Google's plain one: a light button that holds the G. */
+  .gi { width:12px; height:12px; flex:none; vertical-align:-1px; margin-inline-end:4px; user-select:none; -webkit-user-drag:none; }
+  .gi.lg { width:20px; height:20px; vertical-align:middle; margin:0; }
+  .gi.md { width:16px; height:16px; vertical-align:middle; margin:0; }
+  .btn.gbtn { background:#fff; border-color:#dadce0; color:#3c4043; }
+  .btn.gbtn:hover:not(:disabled) { background:#f6f8fc; }
+  @media (prefers-color-scheme: dark) { .btn.gbtn { background:#131314; border-color:#8e918f; color:#e3e3e3; } .btn.gbtn:hover:not(:disabled) { background:#1e1f20; } }
   .btn.ghost:hover:not(:disabled) { background:var(--surface-2); color:var(--ink); }
   .btn.sm { height:30px; padding:0 11px; font-size:13px; border-radius:9px; }
   .btn.icon { width:36px; padding:0; }
@@ -503,7 +510,7 @@ window.AIMON_FIRST = (function () {
   <section id="login" class="card login" hidden>
     <div class="brand"><span class="dot"></span>아이몬</div>
     <p class="mute">Google 계정으로 로그인하면 내 아이몬의 상태를 보고, 상점과 모듈, 기기 설정을 바로 쓸 수 있어요. 앱과 같은 계정으로 로그인하세요.</p>
-    <a class="btn p" id="loginLink" href="<?= loginUrl ?>?w=1" target="_top">Google 계정으로 로그인</a>
+    <a class="btn gbtn" id="loginLink" href="<?= loginUrl ?>?w=1" target="_top"><img class="gi lg" data-gi="g" alt="" aria-hidden="true" width="20" height="20"><span>Google 계정으로 로그인</span></a>
     <p class="legal"><a data-privacy href="#" target="_blank" rel="noopener">개인정보 처리방침</a></p>
   </section>
 
@@ -590,7 +597,7 @@ window.AIMON_FIRST = (function () {
       <div id="modSub" hidden>
         <button class="btn ghost sm" type="button" id="modBack" aria-label="모듈 목록으로" style="margin:-4px 0 8px -8px"><span class="ms">arrow_back</span>모듈</button>
         <section class="card" id="noteCard" data-mod-page="note" hidden>
-          <div class="card-head"><h2>메모</h2><span class="grow"></span><button type="button" class="btn ghost sm nt-calbtn" id="noteCalBtn" aria-pressed="false" aria-controls="noteCal" title="달력 보기" aria-label="달력 보기"><span class="ms" aria-hidden="true">calendar_month</span></button><button type="button" class="chip late nt-late" id="noteLate" title="지난 일 보기" hidden></button><span class="nt-menuwrap"><button type="button" class="btn ghost sm" id="noteMenuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="noteMenu" title="더 보기" aria-label="더 보기" hidden><span class="ms" aria-hidden="true">more_vert</span></button><div class="nt-menu" id="noteMenu" role="menu" hidden><button type="button" role="menuitem" data-nt-mi="arc"><span class="ms" aria-hidden="true">archive</span><span id="noteMenuArc">보관함</span></button><button type="button" role="menuitem" data-nt-mi="imp"><span class="ms" aria-hidden="true">upload_file</span><span>Keep에서 가져오기</span></button></div></span></div>
+          <div class="card-head"><h2>메모</h2><span class="grow"></span><button type="button" class="btn ghost sm nt-calbtn" id="noteCalBtn" aria-pressed="false" aria-controls="noteCal" title="달력 보기" aria-label="달력 보기"><span class="ms" aria-hidden="true">calendar_month</span></button><button type="button" class="chip late nt-late" id="noteLate" title="지난 일 보기" hidden></button><span class="nt-menuwrap"><button type="button" class="btn ghost sm" id="noteMenuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="noteMenu" title="더 보기" aria-label="더 보기" hidden><span class="ms" aria-hidden="true">more_vert</span></button><div class="nt-menu" id="noteMenu" role="menu" hidden><button type="button" role="menuitem" data-nt-mi="arc"><span class="ms" aria-hidden="true">archive</span><span id="noteMenuArc">보관함</span></button><button type="button" role="menuitem" data-nt-mi="imp"><img class="gi lg" data-gi="keep" alt="" aria-hidden="true" width="20" height="20"><span>Keep에서 가져오기</span></button></div></span></div>
           <div class="mute" style="margin:-6px 2px 8px">PC와 폰, 이 페이지에 같이 보여요. 시간을 정하면 아이몬이 있는 기기에서 카드로 알려줘요.</div>
           <div class="nt-tools">
             <span class="segc" id="noteTabs" role="group" aria-label="메모 종류"><button type="button" data-nt-tab="todo" aria-pressed="true">할 일<span class="nt-n"></span></button><button type="button" data-nt-tab="memo" aria-pressed="false">메모장<span class="nt-n"></span></button><button type="button" data-nt-tab="cal" id="noteTabCal" aria-pressed="false">달력<span class="nt-n"></span></button></span>
@@ -845,7 +852,7 @@ window.AIMON_FIRST = (function () {
         </section>
         <section class="card" id="acctCard">
           <div class="card-head"><h2>계정</h2></div>
-          <div class="row"><span class="ms" style="color:var(--ink-2)">account_circle</span><span class="grow ellipsis" id="who"></span>
+          <div class="row"><img class="gi lg" data-gi="g" alt="" aria-hidden="true" width="20" height="20"><span class="grow ellipsis" id="who"></span>
             <button class="btn sm" id="logout"><span class="ms">logout</span>로그아웃</button></div>
           <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px">
             <button class="btn sm" id="exportData"><span class="ms">download</span>내 데이터 받기</button>
@@ -875,7 +882,7 @@ window.AIMON_FIRST = (function () {
 </dialog>
 <dialog id="ntImpDlg" aria-labelledby="ntImpTitle">
   <form id="ntImpForm" autocomplete="off">
-    <h3 id="ntImpTitle">Keep에서 가져오기</h3>
+    <h3 id="ntImpTitle"><img class="gi lg" data-gi="keep" alt="" aria-hidden="true" width="20" height="20"> <span>Keep에서 가져오기</span></h3>
     <p class="mute">Google은 개인 계정의 Keep을 다른 앱과 계속 맞춰 두는 방법을 주지 않아요. 그래서 여기서는 복사해 와요. 다시 해도 새로 생긴 메모만 더해져요.</p>
     <p class="mute"><a href="https://takeout.google.com/" target="_blank" rel="noopener">takeout.google.com</a>에서 Keep만 골라 내보낸 파일(.zip 또는 그 안의 .json 파일들)을 고르세요.</p>
     <label for="ntImpFile">Takeout 파일</label>
@@ -1206,7 +1213,7 @@ function renderPhone(st) {
     (typeof APP.setEarly === 'function' ? earlyRow('app', !!st.early, false, 0) : '') +   // an app from before 2026-12-04 has none
     '<div class="set-row">' + icon('refresh') + '<div class="grow"><b>' + esc(t('앱 {v}', { v: st.version })) + '</b><div class="mute">' +
       esc(st.update || t('새 버전이 나오면 스스로 업데이트해요')) + '</div></div><button class="btn sm" data-app="update">' + t('업데이트 확인') + '</button></div>' +
-    '<div class="set-row">' + icon('account_circle') + '<div class="grow"><b class="ellipsis" style="display:block">' + esc(st.email || t('로그인 전')) +
+    '<div class="set-row">' + gimg('g', '', 'lg') + '<div class="grow"><b class="ellipsis" style="display:block">' + esc(st.email || t('로그인 전')) +
       '</b><div class="mute">' + t('Google 계정') + '</div></div><button class="btn sm" data-app="login"' + (st.busy ? ' disabled' : '') + '>' +
       (st.busy ? t('로그인 중…') : t('다른 계정')) + '</button></div>');
 }
@@ -2726,7 +2733,7 @@ function renderModules(m) {
       h += '<div class="opts"><span class="mute">알리는 시점</span><select aria-label="알리는 시점" data-mod="calendar_lead">' +
         [5, 10, 15, 30].map(function (x) {
           return '<option value="' + x + '"' + (Number(m.calendar_lead) === x ? ' selected' : '') + '>' + esc(t('{n}분 전', { n: x })) + '</option>'; }).join('') + '</select>' +
-        '<span class="mute">구글 캘린더</span><span>' + (ag.waiting ? '연결하는 중… 열린 창에서 허용해 주세요' : ag.connected ? '연결됨 ' +
+        '<span class="mute">' + gimg('calendar', '') + '구글 캘린더</span><span>' + (ag.waiting ? '연결하는 중… 열린 창에서 허용해 주세요' : ag.connected ? '연결됨 ' +
           '<button class="btn sm" data-ag="disconnect">연결 끊기</button>' : '연결 안 됨 <button class="btn sm" data-ag="connect">연결</button>') + '</span>' +
         (ag.configured ? '' : '<span class="mute"></span><span class="faint">서버에 구글 연결 정보가 아직 없어요. 곧 쓸 수 있어요.</span>') + '</div>';
     }
@@ -3481,6 +3488,7 @@ function renderOps(v) {
   stableHtml('ops', h);
 }
 </script>
+<?!= HtmlService.createHtmlOutputFromFile('gicons').getContent() ?>
 <?!= HtmlService.createHtmlOutputFromFile('community').getContent() ?>
 <?!= HtmlService.createHtmlOutputFromFile('social').getContent() ?>
 <?!= HtmlService.createHtmlOutputFromFile('notes').getContent() ?>

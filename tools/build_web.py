@@ -41,7 +41,10 @@ def sign_in_page(code: str, api: str, out: pathlib.Path) -> str:
     this page once the client id is set, else the Apps Script page (A.LOGIN_URL)."""
     client = const(code, "GOOGLE_CLIENT_ID", empty=True)
     page = (ROOT / "web" / "login.html").read_text(encoding="utf-8")
-    for key, value in (('"__AIMON_API__"', api), ('"__GOOGLE_CLIENT_ID__"', client)):
+    icon = re.search(r"g: '(data:image/png;base64,[A-Za-z0-9+/=]+)'", (ROOT / "server" / "gicons.html").read_text(encoding="utf-8"))
+    if not icon:
+        sys.exit("server/gicons.html: no G picture")
+    for key, value in (('"__AIMON_API__"', api), ('"__GOOGLE_CLIENT_ID__"', client), ('"__GICON_G__"', icon.group(1))):
         if page.count(key) != 1:
             sys.exit("web/login.html: expected one %s" % key)
         page = page.replace(key, _js(value))
@@ -171,6 +174,7 @@ def build(out: pathlib.Path) -> pathlib.Path:
     social = (ROOT / "server" / "social.html").read_text(encoding="utf-8")
     notes = (ROOT / "server" / "notes.html").read_text(encoding="utf-8")
     alarms = (ROOT / "server" / "alarms.html").read_text(encoding="utf-8")
+    gicons = (ROOT / "server" / "gicons.html").read_text(encoding="utf-8")
 
     def fill(text: str, old: str, new: str) -> str:
         if text.count(old) != 1:
@@ -180,6 +184,7 @@ def build(out: pathlib.Path) -> pathlib.Path:
     page = fill(page, "<?= loginUrl ?>", html.escape(login, quote=True))
     i18n = (ROOT / "server" / "i18n.html").read_text(encoding="utf-8")
     page = fill(page, "<?!= HtmlService.createHtmlOutputFromFile('i18n').getContent() ?>", i18n)
+    page = fill(page, "<?!= HtmlService.createHtmlOutputFromFile('gicons').getContent() ?>", gicons)
     page = fill(page, "<?!= HtmlService.createHtmlOutputFromFile('community').getContent() ?>", community)
     page = fill(page, "<?!= HtmlService.createHtmlOutputFromFile('social').getContent() ?>", social)
     page = fill(page, "<?!= HtmlService.createHtmlOutputFromFile('notes').getContent() ?>", notes)
