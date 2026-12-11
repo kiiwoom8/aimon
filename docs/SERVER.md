@@ -235,6 +235,8 @@ else `invalid_argument`. Answers `{bubble}`, the layout now; a change bumps the 
 once and keep the answer, one move at a time in the order they were made; meanwhile they show the layout the server last
 confirmed with the moves not answered yet applied, so a failed move leaves out exactly that one (2026-12-09).
 
+`bubbleKey` (id, key; 2026-12-12, a button's letter set in the bubble itself on a PC: right-click the button and press the letter; Kim: "i want to set shortcut of a button in bubble chat directly, along with editing through aimon menu"): button `id` (a button of `BUBBLE_ITEMS_` other than `quick`, or `web` = 아이몬 메뉴) gets the letter `key` (one lowercase a-z, `''` takes it away) in `pet` `bubble` as stored now; a letter another button had goes to this one, the order, hidden buttons and `-quick` stay; else `invalid_argument`. Answers `{bubble}` like `bubbleMove`; the PC (`aimon_bubble_key`) queues it with the moves, in order.
+
 `dismiss` (state, shownMs; 2026-12-08, the bubble's **소환 해제**; Kim: "add option for desummoning aimon. when desummon,
 summoning icon appears just like when aimon move to another device") = the holder sends her away: its exp is credited and
 its state kept, `owner` = null, `seq` + 1, `reason` `dismiss`, no `from` (it hides her as it asks), and `away` = true.

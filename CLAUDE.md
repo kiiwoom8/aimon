@@ -101,7 +101,7 @@ Rules that past bugs keep coming back to:
   for `Aimon.exe` (it renames the running exe to `Aimon.exe.old`, runs `mingw32-make`, lets Windows check the new exe
   while the old one still shows her, then quits the old one cleanly and starts the new one: she is gone under a second,
   where a kill and a start left her off screen 1-2 minutes, the time Windows takes to check every new build before it
-  runs) and `python tools/build_web.py` for the page; the phone's APK is CI's (no Android SDK on the PCs). Never kill
+  runs; the make runs `-j<cpus>`: a cold build 41 s, not 5 min 37 s, 2026-12-12) and `python tools/build_web.py` for the page; the phone's APK is CI's (no Android SDK on the PCs). Never kill
   Aimon to restart it.
   It shows only the options of the device it runs on (`PHONE`; Kim 2026-12-03). App icons (launcher, `vim.ico`, web)
   come from the ChatGPT picture `assets/icon/aimon-icon.png` through `tools/aimon_icons.py` (`make icon`).

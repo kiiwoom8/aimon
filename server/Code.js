@@ -99,7 +99,7 @@ var MOVED_OK_ = { backupDump: 1, backupRestore: 1, opsStatus: 1, propsDump: 1, p
 // (2026-12-02) never was until 2026-12-08, so no park reached the server, and `dismiss` came without it (미나미's review);
 // tools/presence_test.mjs now checks every name the PC and the phone send.
 var AUTHED_ = { whoami: 1, rename: 1, forget: 1, get: 1, put: 1, wait: 1, claim: 1, send: 1, renew: 1, presence: 1,
-                release: 1, summon: 1, park: 1, dismiss: 1, bubbleMove: 1, webCode: 1, shop: 1, buy: 1, allocate: 1,
+                release: 1, summon: 1, park: 1, dismiss: 1, bubbleMove: 1, bubbleKey: 1, webCode: 1, shop: 1, buy: 1, allocate: 1,
                 aimons: 1, select: 1, name: 1, adminSet: 1, adminAdd: 1, report: 1, feed: 1, battle: 1,
                 tourDone: 1, achvSeen: 1, achvPending: 1,
                 socialInbox: 1, socialWave: 1, socialAck: 1,
@@ -770,6 +770,31 @@ var API_ = {
       var was = typeof val.bubble === 'string' ? val.bubble : '', st = bubbleParse_(was);
       st.order.splice(st.order.indexOf(id), 1);
       st.order.splice(st.order.indexOf(ref) + (after ? 1 : 0), 0, id);
+      var text = bubbleLayout_(bubbleText_(st));
+      if (text !== was) {
+        val.bubble = text;
+        val.by = me.device;
+        write_(docKey_(me.account, 'pet'), { seq: bump_(me.account), value: val, at: Date.now(), by: me.device });
+      }
+      return { bubble: text };
+    });
+  },
+
+  /* A bubble button's letter set in the bubble itself on a PC (2026-12-12; Kim: "i want to set shortcut of a button in
+     bubble chat directly, along with editing through aimon menu"): button `id` (a button of BUBBLE_ITEMS_ other than
+     `quick`, or `web` = 아이몬 메뉴) gets the letter `key` (one lowercase a-z; '' takes its letter away) in the layout as it
+     is stored now, the same store 말풍선 구성 on the web page edits; a letter another button had goes to this one (a letter
+     belongs to one button), the order, hidden buttons and the quick row stay. 아이몬 종료 has no letter. Answers
+     {bubble: the layout text} like bubbleMove. */
+  bubbleKey: function (me, id, key) {
+    var ids = BUBBLE_ITEMS_.filter(function (x) { return x !== 'quick'; }).concat(['web']);
+    id = String(id || ''); key = String(key == null ? '' : key);
+    if (ids.indexOf(id) < 0 || (key !== '' && !/^[a-z]$/.test(key))) throw new Error('invalid_argument: bad bubble key');
+    return locked_(function () {
+      var cur = read_(docKey_(me.account, 'pet')), val = (cur && cur.value && typeof cur.value === 'object') ? cur.value : {};
+      var was = typeof val.bubble === 'string' ? val.bubble : '', st = bubbleParse_(was);
+      if (key) Object.keys(st.keys).forEach(function (k) { if (st.keys[k] === key) delete st.keys[k]; });
+      if (key) st.keys[id] = key; else delete st.keys[id];
       var text = bubbleLayout_(bubbleText_(st));
       if (text !== was) {
         val.bubble = text;

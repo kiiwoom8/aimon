@@ -693,6 +693,7 @@ BOOL  aimon_login_running(void);
 void  aimon_who_refresh(void);                    // reads the account (whoami); -> aimon_pair_show_account
 void  aimon_feed(void);                           // UI thread: one meal for the active Aimon (server `feed`); -> balloon, form refresh
 BOOL  aimon_bubble_move(const char *id, const char *ref, BOOL after, int seq);   // UI thread: server `bubbleMove`; -> secretary_bubble_moved
+BOOL  aimon_bubble_key(const char *id, char key, int seq);   // UI thread: server `bubbleKey` (a letter for a button); -> secretary_bubble_moved
 void  aimon_form_refresh(void);                   // reads the active Aimon's form (whoami `aimon`); -> aimon_packs_want
 void  aimon_web_open(void);                       // UI thread: the Aimon web page, signed in, in its own window (aimon_web.c)
 void  aimon_web_open_at(const char *page);        // the same at a part of it ("shop"; a string that stays valid)

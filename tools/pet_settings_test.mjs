@@ -295,6 +295,20 @@ eq(env.API_.bubbleMove(me, 'note', 'page', false).bubble, 'note,page,edit,screen
 eq(env.API_.bubbleMove(me, 'note', 'find', true).bubble, '', 'back to the default order writes the default');
 for (const [a, b] of [['web', 'note'], ['note', 'quit'], ['quick', 'note'], ['note', 'note'], ['', 'note'], ['note', 'nope']])
   ok((() => { try { env.API_.bubbleMove(me, a, b, false); return false; } catch (e) { return /invalid_argument/.test(e.message); } })(), 'accepted a move of ' + a + ' to ' + b);
+// a letter set in the bubble itself (bubbleKey, 2026-12-12): the same layout the web page edits, one letter per button
+web('setPet', { bubble: 'note:m,-feed,edit,web:w,-quick' });
+eq(env.API_.bubbleKey(me, 'edit', 'e').bubble, 'note:m,-feed,edit:e,page,screen,record,file,clip,find,alarm,dismiss,-quick,web:w', 'edit gets e');
+eq(web('status').petSettings.bubble, 'note:m,-feed,edit:e,page,screen,record,file,clip,find,alarm,dismiss,-quick,web:w', 'the key was not stored');
+eq(env.API_.bubbleKey(me, 'feed', 'm').bubble, 'note,-feed:m,edit:e,page,screen,record,file,clip,find,alarm,dismiss,-quick,web:w', 'a letter goes to the button that asks (taken from note)');
+eq(env.API_.bubbleKey(me, 'web', 'e').bubble, 'note,-feed:m,edit,page,screen,record,file,clip,find,alarm,dismiss,-quick,web:e', '아이몬 메뉴 takes e from edit');
+eq(env.API_.bubbleKey(me, 'web', '').bubble, 'note,-feed:m,edit,page,screen,record,file,clip,find,alarm,dismiss,-quick', '아이몬 메뉴 letter cleared');
+eq(env.API_.bubbleKey(me, 'feed', '').bubble, 'note,-feed,edit,page,screen,record,file,clip,find,alarm,dismiss,-quick', 'feed letter cleared');
+eq(env.API_.bubbleKey(me, 'note', '').bubble, 'note,-feed,edit,page,screen,record,file,clip,find,alarm,dismiss,-quick', 'clearing a button with no letter changes nothing');
+web('setPet', { bubble: '' });
+eq(env.API_.bubbleKey(me, 'clip', 'c').bubble, 'page,edit,screen,record,feed,file,clip:c,find,note,alarm,dismiss', 'from the default layout');
+eq(env.API_.bubbleKey(me, 'clip', '').bubble, '', 'no letter left: the default is written');
+for (const [a, b] of [['quit', 'q'], ['quick', 'q'], ['', 'q'], ['nope', 'q'], ['note', 'M'], ['note', 'mm'], ['note', '1'], ['note', '-']])
+  ok((() => { try { env.API_.bubbleKey(me, a, b); return false; } catch (e) { return /invalid_argument/.test(e.message); } })(), 'accepted a key ' + b + ' for ' + a);
 // 소환 해제 (2026-12-08) is a button of the layout: placed, hidden and lettered as the others
 eq(web('setPet', { bubble: 'dismiss:d,note,-quick' }).petSettings.bubble, 'dismiss:d,note,-quick', '소환 해제 in the layout');
 eq(web('setPet', { bubble: 'note,-dismiss' }).petSettings.bubble, 'note,-dismiss', '소환 해제 hidden');

@@ -79,8 +79,11 @@ def main() -> int:
                     sys.exit("Aimon.exe and Aimon.exe.old both run: quit Aimon (tools/vim_post.exe quit) first")
             EXE.rename(OLD)
             print("the running Aimon.exe is now Aimon.exe.old")
-        if subprocess.run(["mingw32-make"], cwd=ROOT).returncode:
+        built = time.monotonic()
+        # -j: the 43 sources compile side by side (a cold build 5 min 37 s one by one, 41 s with 16 jobs; 2026-12-12)
+        if subprocess.run(["mingw32-make", f"-j{os.cpu_count() or 4}"], cwd=ROOT).returncode:
             return 1
+        print(f"built in {time.monotonic() - built:.1f} s")
     if not EXE.exists():
         sys.exit("no Aimon.exe: build it first")
     if subprocess.run(["mingw32-make", "tools/vim_post.exe"], cwd=ROOT).returncode:   # always: an old one does not know `alive`

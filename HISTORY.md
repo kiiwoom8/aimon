@@ -7566,6 +7566,7 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
 | A web 메모 row has one 고치기 button; time, move, 맨 위로 and delete are in its panel | 2026-12-07 | 시간 정하기 and a delete button on every row |
 | A sent note's field is cleared only if it still holds what was sent; a phone edit left by leaving the app comes back | 2026-12-08 (미나미's audit of Kim's "note taking ... not that convenient") | The field cleared on the answer; the edit dropped |
 | The bubble's buttons (not 아이몬 메뉴 / 아이몬 종료) move by drag in the bubble on a PC and a phone, for every device | 2026-12-08 (Kim: "let users can change button position using drag, just like shortcuts except quit aimon and aimon menu") | Only the web page's 말풍선 구성 reordered them |
+| A bubble button's letter is set in the bubble itself on a PC: right-click the button (or the menu key on the highlighted one), press the letter; Backspace clears it, Esc or a click leaves; same store as 말풍선 구성 (`[secretary] bubble`, the account's `bubble` through the server's `bubbleKey`, queued with the moves), a letter another button had goes to this one; 아이몬 종료 has none | 2026-12-12 (Kim: "i want to set shortcut of a button in bubble chat directly, along with editing through aimon menu") | The letter was set only in 말풍선 구성's key boxes on the web page |
 | 소환 해제 leaves her nobody's and `away`: no claim of any reason takes her until a 소환 | 2026-12-08 | No way to send her off a screen except 아이몬 종료 (which stopped the app) |
 | The phone app shows one card instead of its menu while she cannot appear there (permission or pet off), and comes back by itself when the permission is granted | 2026-12-08 | The menu with an off switch; she and the summon icon silently absent |
 | Tick, delete, 맨 위로 and a move to the other list on the web page can be undone for 6 s; a delete is sent after that | 2026-12-07 | Deleted at one click, no undo |
@@ -8065,6 +8066,11 @@ when the manifest changes.
 
 ### Build and check
 
+- Build time (2026-12-12, Kim: "aimon building also seems to be too slow"; PC with 16 cores under load): a cold `mingw32-make` one file at a
+  time took 5 min 37 s, `-j16` 41 s; one edited file 35 s (24 s of it `aimon_notes.c` at `-O2`, 5 s at `-O1`, but `-O1` stays out: CI's
+  `-Werror` runs `-O2` and its flow warnings differ), an unchanged tree 11 s (`update.o` is rebuilt every time for the commit time, then the link).
+  `tools/aimon_swap.py` and `build.bat` now pass `-j<cpus>` and `aimon_swap.py` prints the build's seconds; Windows' check of a new exe (`--probe`,
+  15-67 s) comes after it and only a Defender exclusion of the folder would shorten it.
 - `mingw32-make stuck-test` runs `tools/stuck_test.exe` (the guard's line for a hung run; needs a build with its symbol
   table, so not a `--strip-all` one).
 

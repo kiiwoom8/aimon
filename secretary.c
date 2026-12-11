@@ -245,7 +245,7 @@ static double bshift_x[BUBBLE_KINDS], bshift_y[BUBBLE_KINDS];
 // bubble: that layout with the waiting moves applied, so a failed move leaves out exactly that move. The in-flight move's
 // number: any other answer changes nothing.
 #define BMOVE_QUEUE 8
-static struct { int kind, ref; BOOL after; } bmove_queue[BMOVE_QUEUE];
+static struct { int kind, ref; BOOL after, keyop; WCHAR letter; } bmove_queue[BMOVE_QUEUE];   // keyop: a letter set (bubble_key_*), not a move
 static int bmove_queued;
 static WCHAR bubble_confirmed[256], bubble_moved[256];
 static int bmove_seq;
@@ -1492,6 +1492,7 @@ static int act_base(void) { return row_count + quick_n(); }
 static int rm_base(void) { return act_base() + action_count; }
 static int undo_item(void) { return rm_base() + 3; }
 static int row_menu = -1;          // the row whose inline menu is open (right-click or a 500 ms hold), -1 none
+static int key_item = -1;          // the button (index in actions) waiting for the letter to give it (right-click or the menu key on it), -1 none
 static int undo_slot = -1;         // the shortcut the last 삭제 removed, kept for 실행 취소
 static SecretaryShortcut undo_entry;
 static BOOL undo_pin;
@@ -2014,11 +2015,14 @@ static void draw_button(GpGraphics *g, GpSolidFill *brush, int i, double glow)
     if (item == lit_item) lit_overlay(g, brush, l, t, r, b, 10, primary ? bt->acc_hover : danger ? bt->bad_soft : bt->press, glow);
     if (down) fill96(g, brush, l, t, r, b, 10, primary ? fade(bt->ink, 0.16) : danger ? bt->bad_soft : bt->acc_soft);
     if (focus_visible && item == focus_item) stroke96(g, l, t, r, b, 10, bt->hc ? 3 : 2, primary ? bt->acc_ink : bt->acc);
-    if (action_key[i]) {   // the letter that presses it (말풍선 구성), a keycap like the footer's, at the right edge
-        WCHAR cap[2] = {(WCHAR)(action_key[i] - 32), 0};
+    if (i == key_item) stroke96(g, l, t, r, b, 10, bt->hc ? 3 : 2, bt->acc);   // waiting for its letter (key_begin)
+    if (action_key[i] || i == key_item) {   // the letter that presses it (말풍선 구성), a keycap like the footer's, at the right edge
+        BOOL waiting = i == key_item;
+        WCHAR cap[2] = {waiting ? L'?' : (WCHAR)(action_key[i] - 32), 0};
         double cl = r - 8 - 18, ct = (t + b) / 2 - 9;
-        stroke96(g, cl, ct, cl + 18, ct + 18, 5, 1, fade(primary ? bt->acc_ink : bt->ink3, 0.6));
-        text96(g, brush, font_foot, format_center, cap, cl, ct + 1, 18, 16, primary ? bt->acc_ink : bt->ink2);
+        if (waiting) fill96(g, brush, cl, ct, cl + 18, ct + 18, 5, bt->acc);
+        else stroke96(g, cl, ct, cl + 18, ct + 18, 5, 1, fade(primary ? bt->acc_ink : bt->ink3, 0.6));
+        text96(g, brush, font_foot, format_center, cap, cl, ct + 1, 18, 16, waiting ? bt->acc_ink : primary ? bt->acc_ink : bt->ink2);
         label_r = cl - 4;
     }
     if (kind == BUBBLE_RECORD && recorder_running()) {   // a dot that breathes while the recording runs
@@ -2073,8 +2077,10 @@ static void draw_quick(GpGraphics *g, GpSolidFill *brush, double glow)
 // the note and 실행 취소 instead.
 static void draw_footer(GpGraphics *g, GpSolidFill *brush, double glow)
 {
-    static const WCHAR *const keys[3] = {L"Tab", L"Enter", L"Esc"};
-    const WCHAR *const does[3] = {TX(T_B_KEY_MOVE), TX(T_B_KEY_PICK), TX(T_B_KEY_CLOSE)};
+    static const WCHAR *const keys_main[3] = {L"Tab", L"Enter", L"Esc"}, *const keys_set[3] = {L"A-Z", L"Back", L"Esc"};
+    const WCHAR *const *keys = key_item >= 0 ? keys_set : keys_main;   // while a button waits for its letter: the hints of that
+    const WCHAR *const does[3] = {key_item >= 0 ? TX(T_B_KEY_SET) : TX(T_B_KEY_MOVE), key_item >= 0 ? TX(T_B_KEY_CLEAR) : TX(T_B_KEY_PICK),
+                                  key_item >= 0 ? TX(T_B_KEY_CANCEL) : TX(T_B_KEY_CLOSE)};
     double x = ITEM_X + 4, y = footer_y();
     int k;
     if (undo_until) {
@@ -2432,6 +2438,7 @@ void secretary_dismiss(void)
     press_item = hover_item = -1;
     press_in = FALSE;
     row_menu = -1;
+    key_item = -1;
     KillTimer(bubble, 77);   // HOLD_TIMER: a held row
     move_reset();
     bmove_reset();   // a button carried as she closes goes back: letting go during the close moves nothing (미나미 #30)
@@ -2902,6 +2909,7 @@ static BOOL bubble_button_now(int kind, BOOL off, HWND front)
     }
 }
 
+static void ime_cancel(void);
 static void hold_cancel(void);
 
 // Opens the bubble, or with `refresh` draws the open one again from the settings as they are now (open_bubble, refresh_bubble):
@@ -2930,6 +2938,7 @@ static void build_bubble(BOOL keyboard, BOOL refresh)
         undo_until = 0;
     }
     row_menu = -1;
+    key_item = -1;
     list_shown = g_cfg.module_shortcuts != 0;
     if (!list_shown) {   // switched off while the bubble is open: what belongs to the list goes too
         filter[0] = comp[0] = 0;
@@ -5349,11 +5358,36 @@ static const WCHAR *bubble_item_id(int kind)
     return NULL;
 }
 
+// The layout written out in full: every button in order (hidden ones with '-', letters as `id:k`), then `-quick` and `web:k`.
+static BOOL bubble_layout_write(const int *kinds, const BOOL *off, const WCHAR *keys, int n, BOOL quick, WCHAR web_key,
+                                WCHAR *out, int cch)
+{
+    int i, len = 0;
+    out[0] = 0;
+    for (i = 0; i <= n; ++i) {
+        WCHAR word[24];
+        if (i < n) {
+            const WCHAR *id = bubble_item_id(kinds[i]);
+            if (!id) return FALSE;
+            if (keys[i]) _snwprintf(word, 24, L"%ls%ls%ls:%lc", i ? L"," : L"", off[i] ? L"-" : L"", id, keys[i]);
+            else _snwprintf(word, 24, L"%ls%ls%ls", i ? L"," : L"", off[i] ? L"-" : L"", id);
+        } else {
+            _snwprintf(word, 24, L"%ls%ls", quick ? L"" : L",-quick", L"");
+            if (web_key) _snwprintf(word + wcslen(word), 24 - wcslen(word), L",web:%lc", web_key);
+        }
+        word[23] = 0;
+        if (len + (int)wcslen(word) >= cch) return FALSE;
+        wcscpy(out + len, word);
+        len += (int)wcslen(word);
+    }
+    return TRUE;
+}
+
 // The layout `text` with button `kind` moved just before button `ref` (just after it with `after`), written out in full
 // (every button, hidden ones with '-', letters, `-quick`, `web:k`; server/Code.js bubbleMove does the same on the stored one).
 static BOOL bubble_layout_move(const WCHAR *text, int kind, int ref, BOOL after, WCHAR *out, int cch)
 {
-    int kinds[BUBBLE_ITEMS], n, i, from = -1, at = -1, len = 0;
+    int kinds[BUBBLE_ITEMS], n, i, from = -1, at = -1;
     BOOL off[BUBBLE_ITEMS], quick, moved_off;
     WCHAR keys[BUBBLE_ITEMS], web_key, moved_key;
     n = bubble_layout(text, kinds, off, keys, &quick, &web_key);
@@ -5380,34 +5414,46 @@ static BOOL bubble_layout_move(const WCHAR *text, int kind, int ref, BOOL after,
     off[at] = moved_off;
     keys[at] = moved_key;
     ++n;
-    out[0] = 0;
-    for (i = 0; i <= n; ++i) {
-        WCHAR word[24];
-        if (i < n) {
-            const WCHAR *id = bubble_item_id(kinds[i]);
-            if (!id) return FALSE;
-            if (keys[i]) _snwprintf(word, 24, L"%ls%ls%ls:%lc", i ? L"," : L"", off[i] ? L"-" : L"", id, keys[i]);
-            else _snwprintf(word, 24, L"%ls%ls%ls", i ? L"," : L"", off[i] ? L"-" : L"", id);
-        } else {
-            _snwprintf(word, 24, L"%ls%ls", quick ? L"" : L",-quick", L"");
-            if (web_key) _snwprintf(word + wcslen(word), 24 - wcslen(word), L",web:%lc", web_key);
-        }
-        word[23] = 0;
-        if (len + (int)wcslen(word) >= cch) return FALSE;
-        wcscpy(out + len, word);
-        len += (int)wcslen(word);
+    return bubble_layout_write(kinds, off, keys, n, quick, web_key, out, cch);
+}
+
+// The layout `text` with button `kind` (BUBBLE_WEB = 아이몬 메뉴) given the letter `letter` (0 takes its letter away): a letter
+// belongs to one button, so another that had it loses it; order, hidden buttons and the quick row stay (server/Code.js bubbleKey).
+static BOOL bubble_layout_setkey(const WCHAR *text, int kind, WCHAR letter, WCHAR *out, int cch)
+{
+    int kinds[BUBBLE_ITEMS], n, i, at = -1;
+    BOOL off[BUBBLE_ITEMS], quick;
+    WCHAR keys[BUBBLE_ITEMS], web_key;
+    n = bubble_layout(text, kinds, off, keys, &quick, &web_key);
+    if (kind != BUBBLE_WEB) {
+        for (i = 0; i < n; ++i)
+            if (kinds[i] == kind) at = i;
+        if (at < 0) return FALSE;
     }
-    return TRUE;
+    if (letter) {
+        for (i = 0; i < n; ++i)
+            if (keys[i] == letter) keys[i] = 0;
+        if (web_key == letter) web_key = 0;
+    }
+    if (kind == BUBBLE_WEB) web_key = letter;
+    else keys[at] = letter;
+    return bubble_layout_write(kinds, off, keys, n, quick, web_key, out, cch);
+}
+
+// One waiting change of the layout (a move or a letter) applied to `text`.
+static BOOL bubble_op_apply(const WCHAR *text, int kind, int ref, BOOL after, BOOL keyop, WCHAR letter, WCHAR *out, int cch)
+{
+    return keyop ? bubble_layout_setkey(text, kind, letter, out, cch) : bubble_layout_move(text, kind, ref, after, out, cch);
 }
 
 // Button `kind` goes before button `ref` (after it with `after`): the bubble shows it at once; signed in, the account's
 // layout changes (aimon_bubble_move, the server's bubbleMove, on the layout as stored there) and every device follows;
 // without an account [secretary] bubble is this PC's own and is saved here.
-static BOOL bubble_move_send(int kind, int ref, BOOL after)
+static BOOL bubble_change_send(int kind, int ref, BOOL after, BOOL keyop, WCHAR letter)
 {
     WCHAR text[256];
     const WCHAR *now = bubble_moved[0] ? bubble_moved : g_cfg.secretary_bubble;
-    if (!bubble_layout_move(now, kind, ref, after, text, 256)) return FALSE;
+    if (!bubble_op_apply(now, kind, ref, after, keyop, letter, text, 256)) return FALSE;
     if (!aimon_signed_in()) {
         if (!config_save_value(L"secretary", L"bubble", text)) {
             tray_balloon(TX(T_SEC_TITLE), TX(T_SEC_SAVE_FAIL));
@@ -5416,27 +5462,38 @@ static BOOL bubble_move_send(int kind, int ref, BOOL after)
         write_done();   // reloads; the bubble stays (bubble_writes) and bmove_settle shows the new order
         return TRUE;
     }
-    if (bmove_queued >= BMOVE_QUEUE) return FALSE;   // eight moves wait for the server already: the button goes back
+    if (bmove_queued >= BMOVE_QUEUE) return FALSE;   // eight changes wait for the server already: this one is not made
     if (!bmove_queued) wcscpy(bubble_confirmed, now);
     bmove_queue[bmove_queued].kind = kind;
     bmove_queue[bmove_queued].ref = ref;
     bmove_queue[bmove_queued].after = after;
+    bmove_queue[bmove_queued].keyop = keyop;
+    bmove_queue[bmove_queued].letter = letter;
     wcscpy(bubble_moved, text);
     bubble_moved_at = GetTickCount();
     if (++bmove_queued == 1 && !bmove_send_first()) {
         bmove_queued = 0;
         bubble_moved[0] = 0;
-        tray_balloon(TX(T_SEC_TITLE), TX(T_B_MOVE_FAIL));
+        tray_balloon(TX(T_SEC_TITLE), keyop ? TX(T_B_KEY_FAIL) : TX(T_B_MOVE_FAIL));
         return FALSE;
     }
-    app_log(L"secretary: bubble button %ls moved %hs %ls", bubble_item_id(kind), after ? "after" : "before", bubble_item_id(ref));
+    if (keyop) app_log(L"secretary: bubble button %ls key %lc", kind == BUBBLE_WEB ? L"web" : bubble_item_id(kind), letter ? letter : L'-');
+    else app_log(L"secretary: bubble button %ls moved %hs %ls", bubble_item_id(kind), after ? "after" : "before", bubble_item_id(ref));
     return TRUE;
 }
+
+static BOOL bubble_move_send(int kind, int ref, BOOL after) { return bubble_change_send(kind, ref, after, FALSE, 0); }
 
 // The first waiting move goes to the server (aimon_bubble_move; its answer comes to secretary_bubble_moved).
 static BOOL bmove_send_first(void)
 {
     char id[16], to[16];
+    if (bmove_queue[0].keyop) {   // a letter: the button's id and the letter (none = taken away)
+        const WCHAR *name = bmove_queue[0].kind == BUBBLE_WEB ? L"web" : bubble_item_id(bmove_queue[0].kind);
+        if (!name || WideCharToMultiByte(CP_UTF8, 0, name, -1, id, sizeof(id), NULL, NULL) <= 0) return FALSE;
+        return aimon_bubble_key(id, bmove_queue[0].letter >= L'a' && bmove_queue[0].letter <= L'z' ? (char)bmove_queue[0].letter : 0,
+                                ++bmove_seq);
+    }
     if (WideCharToMultiByte(CP_UTF8, 0, bubble_item_id(bmove_queue[0].kind), -1, id, sizeof(id), NULL, NULL) <= 0 ||
         WideCharToMultiByte(CP_UTF8, 0, bubble_item_id(bmove_queue[0].ref), -1, to, sizeof(to), NULL, NULL) <= 0)
         return FALSE;
@@ -5624,23 +5681,90 @@ static void bmove_by_key(int step)
     bubble_redraw();
 }
 
+// ---- a button's letter set in the bubble itself (Kim 2026-12-12: "set shortcut of a button in bubble chat directly, along with
+// editing through aimon menu"): right-click a button (or the menu key on the highlighted one) and press the letter; Backspace takes
+// its letter away, Esc or a click leaves. It is the same store 말풍선 구성 edits (`[secretary] bubble`, the account's `bubble`:
+// server bubbleKey), and a letter another button had goes to this one. 아이몬 종료 has none.
+
+static BOOL key_can(int i)
+{
+    return opened && i >= 0 && i < action_count && actions[i] != BUBBLE_QUIT && move_item < 0 && bmove_item < 0 && row_menu < 0;
+}
+
+static void key_begin(int i)
+{
+    if (!key_can(i)) return;
+    hold_cancel();
+    key_item = i;
+    focus_item = act_base() + i;
+    focus_visible = TRUE;
+    press_item = hover_item = -1;
+    press_in = FALSE;
+    bubble_sound(TONE_TAP);
+    relight();
+    bubble_redraw();
+}
+
+static void key_end(void)
+{
+    if (key_item < 0) return;
+    key_item = -1;
+    relight();
+    bubble_redraw();
+}
+
+// `letter` (a-z, 0 = none) is the button's now.
+static void key_commit(WCHAR letter)
+{
+    int i = key_item;
+    if (comp[0]) {   // the Korean IME holds the key's jamo: not text for the filter
+        ime_cancel();
+        comp[0] = 0;
+    }
+    if (i < 0 || i >= action_count) {
+        key_end();
+        return;
+    }
+    key_item = -1;
+    if (action_key[i] != letter && bubble_change_send(actions[i], 0, FALSE, TRUE, letter)) {
+        refresh_bubble();
+        focus_item = act_base() + i;
+        focus_visible = TRUE;
+    }
+    relight();
+    bubble_redraw();
+}
+
+// A key came up while a button waits for its letter (the scan code tells the key under the Korean IME too).
+static void key_capture_up(WPARAM wp, LPARAM lp)
+{
+    unsigned vk = (unsigned)wp;
+    if (vk == VK_PROCESSKEY) vk = MapVirtualKeyW((UINT)((lp >> 16) & 0xFF), 1 /* MAPVK_VSC_TO_VK */);
+    if (vk == VK_ESCAPE) key_end();
+    else if (vk == VK_BACK || vk == VK_DELETE) key_commit(0);
+    else if (vk >= 'A' && vk <= 'Z' && GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_MENU) >= 0) key_commit((WCHAR)(vk + 32));
+}
+
 // The server's answer to a move (aimon_net.c): the account's layout now, or the failure; the newest move's answer decides.
 void secretary_bubble_moved(int seq, BOOL ok, const WCHAR *layout)
 {
     WCHAR next[256];
     int i;
+    BOOL was_key;
     if (seq != bmove_seq || bmove_queued <= 0) return;
+    was_key = bmove_queue[0].keyop;
     memmove(bmove_queue, bmove_queue + 1, sizeof(bmove_queue[0]) * (size_t)--bmove_queued);
     if (ok && layout) lstrcpynW(bubble_confirmed, layout, 256);
     else {
-        app_log(L"secretary: a bubble button move was not saved; the account's order without it");
-        tray_balloon(TX(T_SEC_TITLE), TX(T_B_MOVE_FAIL));
+        app_log(L"secretary: a bubble button %ls was not saved; the account's layout without it", was_key ? L"key" : L"move");
+        tray_balloon(TX(T_SEC_TITLE), was_key ? TX(T_B_KEY_FAIL) : TX(T_B_MOVE_FAIL));
     }
     if (bmove_queued > 0 && !bmove_send_first()) bmove_queued = 0;   // the next one goes; none can: they are let go
     if (bmove_queued > 0) {
         lstrcpynW(bubble_moved, bubble_confirmed, 256);
         for (i = 0; i < bmove_queued; ++i)
-            if (bubble_layout_move(bubble_moved, bmove_queue[i].kind, bmove_queue[i].ref, bmove_queue[i].after, next, 256))
+            if (bubble_op_apply(bubble_moved, bmove_queue[i].kind, bmove_queue[i].ref, bmove_queue[i].after, bmove_queue[i].keyop,
+                                bmove_queue[i].letter, next, 256))
                 lstrcpynW(bubble_moved, next, 256);
         bubble_moved_at = GetTickCount();
     } else {
@@ -5943,6 +6067,7 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                 }
                 return 0;
             }
+            if (key_item >= 0) return 0;   // a button waits for its letter: WM_KEYUP takes it (key_capture_up)
             if (wp == VK_SHIFT) {
                 if (!(lp & (1L << 30))) {
                     bubble_shift_alone = TRUE;
@@ -5959,6 +6084,7 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             if (wp == VK_APPS || (wp == VK_F10 && GetKeyState(VK_SHIFT) < 0)) {   // the menu key: this row's menu
                 int target = lit() >= 0 ? lit() : focus_item;
                 if (target >= 0 && target < row_count) open_row_menu(target, TRUE);
+                else if (target >= act_base() && target < act_base() + action_count) key_begin(target - act_base());   // a button: its letter
                 return 0;
             }
             if ((wp == VK_RETURN || (wp == VK_SPACE && !filter_len && !comp[0])) && !(lp & (1L << 30)) &&
@@ -6020,6 +6146,10 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                 bubble_shift_alone = FALSE;
                 return 0;
             }
+            if (key_item >= 0) {
+                key_capture_up(wp, lp);
+                return 0;
+            }
             if (key_up_press(wp, lp)) return 0;   // a button's letter
             if ((int)wp != armed_key) return 0;
             armed_key = 0;
@@ -6045,7 +6175,7 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             else if (wp >= VK_NUMPAD1 && wp <= VK_NUMPAD9) select_slot((int)wp - VK_NUMPAD1);
             return 0;
         case WM_CHAR:   // typing narrows the list; the digits 1-9 open slots and a button's first letter presses it (WM_KEYUP) and a first space is no letter
-            if (opened && wp >= 0x20 && wp != 0x7f && GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_MENU) >= 0 &&
+            if (opened && key_item < 0 && wp >= 0x20 && wp != 0x7f && GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_MENU) >= 0 &&
                 !(wp >= L'1' && wp <= L'9') && !(wp == L' ' && !filter_len) &&
                 !(!filter_len && !comp[0] && GetKeyState(VK_SHIFT) >= 0 && key_action((unsigned)wp) >= 0)) {
                 WCHAR c[2] = {(WCHAR)wp, 0};
@@ -6055,7 +6185,7 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_IME_STARTCOMPOSITION:   // the bubble shows the composition itself, in its header
             return 0;
         case WM_IME_COMPOSITION:
-            if (list_shown) ime_compose(lp);
+            if (list_shown && key_item < 0) ime_compose(lp);
             return 0;
         case WM_IME_ENDCOMPOSITION:
             if (comp[0]) {
@@ -6096,9 +6226,15 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_RBUTTONUP: {   // right-click on a row: its menu
             int item = opened ? bubble_item_at(GET_X_LPARAM(lp), GET_Y_LPARAM(lp)) : -1;
             if (item >= 0 && item < row_count) open_row_menu(item, FALSE);
+            else if (item >= act_base() && item < act_base() + action_count) key_begin(item - act_base());   // a button: give it a letter
+            else key_end();
             return 0;
         }
         case WM_LBUTTONDOWN:   // a press on a row may become its carry (move_*); with a filter typed, a drag of the scrolling list
+            if (key_item >= 0) {   // a click leaves the waiting for a letter and does nothing else
+                key_end();
+                return 0;
+            }
             hold_fired = FALSE;
             move_reset();
             SetCapture(bubble);

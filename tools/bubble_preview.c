@@ -8,6 +8,7 @@
 // A button move's server call is recorded, never sent: this PC may be signed in, and the real one would move a button in
 // that account's bubble (the checks of secretary_bubble_moved, 2026-12-09).
 #define aimon_bubble_move preview_bubble_move
+#define aimon_bubble_key preview_bubble_key
 #include "../secretary.c"
 
 static int g_moves_sent;
@@ -16,6 +17,14 @@ BOOL preview_bubble_move(const char *id, const char *ref, BOOL after, int seq)
 {
     ++g_moves_sent;
     snprintf(g_move_sent, sizeof(g_move_sent), "%s %s %s %d", id, after ? "after" : "before", ref, seq);
+    return TRUE;
+}
+
+static char g_key_sent[64];
+BOOL preview_bubble_key(const char *id, char key, int seq)
+{
+    ++g_moves_sent;
+    snprintf(g_key_sent, sizeof(g_key_sent), "%s %c %d", id, key ? key : '-', seq);
     return TRUE;
 }
 
@@ -648,6 +657,46 @@ int main(void)
             secretary_bubble_moved(41, TRUE, L"");
             CHECK(bmove_queued == 0 && g_moves_sent == 1 && !bubble_moved[0] && !bubble_confirmed[0],
                   "move answer: the last answer ends the wait (the account's layout, the same as here: nothing written)");
+            // A letter set in the bubble itself (2026-12-12): the layout text, a letter taken from the button that had it, the
+            // waiting queue, and the waiting-for-a-letter state of a button (never 아이몬 종료)
+            CHECK(bubble_layout_setkey(L"", BUBBLE_CLIP, L'c', out, 256) &&
+                  wcscmp(out, L"page,edit,screen,record,feed,file,clip:c,find,note,alarm,dismiss") == 0, "key: a letter on a button of the default layout");
+            CHECK(bubble_layout_setkey(L"note:m,-feed,edit,web:w,-quick", BUBBLE_EDIT, L'w', out, 256) &&
+                  wcscmp(out, L"note:m,-feed,edit:w,page,screen,record,file,clip,find,alarm,dismiss,-quick") == 0,
+                  "key: the letter goes to the button that asks, 아이몬 메뉴 loses it; hidden and -quick stay");
+            CHECK(bubble_layout_setkey(L"note:m,edit,web:w", BUBBLE_WEB, L'm', out, 256) &&
+                  wcscmp(out, L"note,edit,page,screen,record,feed,file,clip,find,alarm,dismiss,web:m") == 0, "key: 아이몬 메뉴 takes a button's letter");
+            CHECK(bubble_layout_setkey(L"note:m,edit:e", BUBBLE_NOTE, 0, out, 256) &&
+                  wcscmp(out, L"note,edit:e,page,screen,record,feed,file,clip,find,alarm,dismiss") == 0, "key: Backspace takes the letter away");
+            CHECK(!bubble_layout_setkey(L"", BUBBLE_QUIT, L'q', out, 256) && !bubble_layout_setkey(L"", BUBBLE_NOTE, L'n', out, 8),
+                  "key: never 아이몬 종료, room checked");
+            g_moves_sent = 0;
+            g_cfg.secretary_bubble[0] = 0;
+            bubble_confirmed[0] = 0;
+            bmove_queue[0].kind = BUBBLE_NOTE; bmove_queue[0].keyop = TRUE; bmove_queue[0].letter = L'n';
+            bmove_queue[1].kind = BUBBLE_WEB; bmove_queue[1].keyop = TRUE; bmove_queue[1].letter = L'n';
+            bmove_queue[2].kind = BUBBLE_FIND; bmove_queue[2].ref = BUBBLE_EDIT; bmove_queue[2].after = TRUE; bmove_queue[2].keyop = FALSE;
+            bmove_queued = 3;
+            bmove_seq = 50;
+            secretary_bubble_moved(50, TRUE, L"note:n");
+            CHECK(bmove_queued == 2 && g_moves_sent == 1 && strcmp(g_key_sent, "web n 51") == 0, "key answer: the next letter goes to the server");
+            CHECK(bubble_layout_setkey(L"note:n", BUBBLE_WEB, L'n', out, 256) && wcscmp(bubble_moved, L"") != 0 &&
+                  wcsstr(bubble_moved, L"web:n") && !wcsstr(bubble_moved, L"note:n"), "key answer: the bubble shows the waiting letters on the confirmed layout");
+            secretary_bubble_moved(51, FALSE, NULL);
+            secretary_bubble_moved(52, TRUE, L"");
+            CHECK(bmove_queued == 0 && !bubble_moved[0], "key answer: the last answer ends the wait");
+            bmove_queue[0].keyop = bmove_queue[1].keyop = bmove_queue[2].keyop = FALSE;
+            g_cfg.secretary_bubble[0] = 0;
+            state(3, FALSE, TRUE);
+            opened = TRUE;
+            build_bubble(FALSE, TRUE);
+            CHECK(key_can(0) && key_can(action_count - 2) && !key_can(action_count - 1), "key: any button but 아이몬 종료");
+            key_begin(1);
+            CHECK(key_item == 1 && focus_item == act_base() + 1, "key: right-click puts the button on waiting for its letter");
+            make_canvas(&speech, px(BUBBLE_W), px(bubble_height()));
+            shot(folder, L"dark-keyset");
+            key_end();
+            CHECK(key_item < 0, "key: Esc or a click leaves");
             printf("bubble button move: %d checks, %d failed\n", g_checks, g_fail);
         }
         opened = FALSE;

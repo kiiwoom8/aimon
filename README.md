@@ -788,7 +788,7 @@ buttons' handles drag them into another order, with a picture of the bubble on a
 drag a button in the bubble itself, above).
 **아이몬 메뉴** and **아이몬 종료** are always the last two and cannot be hidden, so every bubble keeps a way back to the
 editor and a way out. A hidden 화면 녹화 still shows as 녹화 중지 while a recording runs, and a hidden 폰 찾기 while the phone
-rings. Each button also has a **key** box (PC; click it and press a letter, Backspace clears it): that letter presses the
+rings. Each button also has a **key** box (PC; click it and press a letter, Backspace clears it), and the bubble sets it too: **right-click a button** (or press the menu key on the highlighted one) and its keycap shows **?** while the footer says *A-Z 키 지정 · Back 지우기 · Esc 취소*; press the letter, Backspace clears it, Esc or a click leaves (the same store, so the web page shows it within seconds). That letter presses the
 button when it is the first key typed in the open bubble, and the button shows it as a small keycap. **아이몬 메뉴** has a key box
 too (it stays second to last and shown); **아이몬 종료** has none. A letter belongs to one
 button (giving it to another takes it from the first), and once something is typed the letters narrow the list as before, so a
