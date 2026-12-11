@@ -117,7 +117,7 @@ final class Alarms {
     }
 
     static boolean moduleOn(Context c) {
-        return Account.signedIn(c) && Account.modules(c).optInt("alarm", 1) != 0;
+        return (AlarmBoot.locked(c) || Account.signedIn(c)) && Account.modules(c).optInt("alarm", 1) != 0;   // locked: the copy of AlarmBoot has no key
     }
 
     /** the module setting `alarm_slide` (account `modules`, default on): the ringing screen is turned off by a slide, else by a tap */
@@ -569,6 +569,8 @@ final class Alarms {
         final Context app = c.getApplicationContext();
         AlarmManager am = app.getSystemService(AlarmManager.class);
         if (am == null) return;
+        final boolean locked = AlarmBoot.locked(app);   // before the first unlock after a reboot: the copy of AlarmBoot, no network
+        if (!locked) AlarmBoot.merge(app);
         if (!moduleOn(app)) {
             am.cancel(fireIntent(app, "", 0));
             am.cancel(refreshIntent(app));
@@ -614,7 +616,7 @@ final class Alarms {
             }
         }
         // the notice of the next alarm, `pre` minutes before it: an inexact wake (a notice may come a little late, never in Doze's way)
-        Fire notice = v == null ? null : upcoming(app, v, localNow);
+        Fire notice = v == null || locked ? null : upcoming(app, v, localNow);   // none while locked: its skip needs the account
         if (notice == null) {
             am.cancel(upcomingIntent(app, "", 0));
         } else {
@@ -625,7 +627,7 @@ final class Alarms {
                 android.util.Log.w("Aimon", "alarm notice not set: " + e.getMessage());
             }
         }
-        if (v != null) dropStaleNotice(app, v);
+        if (v != null && !locked) dropStaleNotice(app, v);
         // the next read of the view: an hour on, nearer when a ring is close (just before it) or an answer waits to be sent
         long read = localNow + REFRESH_MS;
         if (next != 0) read = Math.min(read, Math.max(localNow + 60000L, next - 90000L));
@@ -636,6 +638,8 @@ final class Alarms {
         } catch (RuntimeException e) {
             android.util.Log.w("Aimon", "alarm refresh not set: " + e.getMessage());
         }
+        if (locked) return;   // the copy has nothing to publish: the first schedule after the unlock does it
+        AlarmBoot.save(app);
         long seq = v == null || !armed ? 0 : v.seq;   // the web page's 폰에 예약됨: AlarmManager is set for what the server holds (0: it is not)
         SharedPreferences p = Account.cache(app);
         if ((v != null || p.getLong("alarmsSched", -1) > 0) && seq != p.getLong("alarmsSched", -1)) {
@@ -652,6 +656,7 @@ final class Alarms {
     /** reads the view, sends what waits, sets AlarmManager (a worker thread, or a receiver's goAsync thread) */
     static void refresh(Context c, int timeoutMs) {
         final Context app = c.getApplicationContext();
+        if (AlarmBoot.locked(app)) { schedule(app); return; }   // before the first unlock: the alarms are set from the copy, nothing is read
         if (!Account.signedIn(app)) return;
         if (moduleOn(app)) {
             flush(app);
@@ -768,6 +773,7 @@ final class Alarms {
      *  network refuses (kept), drops one the server refuses. The answer of the last one is the view; an earlier one's is not
      *  kept (it lacks the effect of those still waiting). */
     static void flush(Context app) {
+        if (AlarmBoot.locked(app)) return;   // the answers wait in the copy until the unlock (AlarmBoot.merge)
         if (!FLUSHING.compareAndSet(false, true)) return;   // the running flush takes what was added meanwhile
         boolean drained = false;
         try {

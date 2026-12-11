@@ -104,13 +104,13 @@
         </receiver>
         <!-- 알람: the ring's screen over the lock screen, the service that rings, and the receiver that AlarmManager, the time
              changes and the ring's notification buttons reach (it works with the pet off) -->
-        <activity android:name=".AlarmActivity" android:exported="false" android:launchMode="singleTask"
+        <activity android:name=".AlarmActivity" android:exported="false" android:launchMode="singleTask" android:directBootAware="true"
             android:excludeFromRecents="true" android:showWhenLocked="true" android:turnScreenOn="true"
             android:taskAffinity="com.kiiwoom8.aimon.alarm" android:theme="@android:style/Theme.Material.NoActionBar"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|smallestScreenSize"/>
-        <service android:name=".AlarmRing" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
-        <receiver android:name=".AlarmReceiver" android:exported="false">
-            <intent-filter><action android:name="android.intent.action.TIME_SET"/><action android:name="android.intent.action.TIMEZONE_CHANGED"/></intent-filter>
+        <service android:name=".AlarmRing" android:exported="false" android:directBootAware="true" android:foregroundServiceType="mediaPlayback"/>
+        <receiver android:name=".AlarmReceiver" android:exported="false" android:directBootAware="true">
+            <intent-filter><action android:name="android.intent.action.LOCKED_BOOT_COMPLETED"/><action android:name="android.intent.action.TIME_SET"/><action android:name="android.intent.action.TIMEZONE_CHANGED"/></intent-filter>
         </receiver>
         <receiver android:name=".TailmonBoot" android:exported="false">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>

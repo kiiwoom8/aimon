@@ -6,7 +6,8 @@ import android.content.Intent;
 
 /* Where the alarm module is woken (docs/ANDROID.md "알람"): AlarmManager's setAlarmClock (FIRE: it is time), the hourly read of the
    view (REFRESH), the phone's own clock changing (the server's time offset is kept with the view), and the buttons of the
-   ringing notification (STOP, SNOOZE), the wake for the upcoming notice (UPCOMING) and its 이번만 건너뛰기 (SKIP). Registered in the manifest, so it works with the pet switched off and after a reboot
+   ringing notification (STOP, SNOOZE), LOCKED_BOOT_COMPLETED (before the first unlock after a reboot, AlarmBoot; this receiver, AlarmRing and
+   AlarmActivity are directBootAware), the wake for the upcoming notice (UPCOMING) and its 이번만 건너뛰기 (SKIP). Registered in the manifest, so it works with the pet switched off and after a reboot
    (TailmonBoot also sets AlarmManager again at boot). Nothing slow runs here: a network read goes to a worker thread under
    goAsync, kept short because a receiver may run about ten seconds. */
 public class AlarmReceiver extends BroadcastReceiver {
@@ -45,6 +46,11 @@ public class AlarmReceiver extends BroadcastReceiver {
             case SNOOZE:
                 AlarmRing.answer(app, STOP.equals(a) ? "stop" : "snooze", i.getStringExtra("id"), i.getLongExtra("at", 0));
                 break;
+            case Intent.ACTION_LOCKED_BOOT_COMPLETED: {   // the first broadcast after a reboot, before the first unlock: AlarmManager is empty. Only the alarm is set
+                // (from the copy of AlarmBoot): Android 15 refuses a mediaPlayback service from a boot broadcast, the ring starts from that alarm's FIRE
+                Alarms.schedule(app);
+                break;
+            }
             case REFRESH:
             case Intent.ACTION_TIME_CHANGED:
             case Intent.ACTION_TIMEZONE_CHANGED: {

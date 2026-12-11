@@ -16,6 +16,7 @@ final class Account {
     }
 
     private static SharedPreferences prefs(Context c) {
+        if (AlarmBoot.locked(c)) return AlarmBoot.whileLocked(c);   // before the first unlock after a reboot: no key, so signed out (AlarmBoot)
         return c.getSharedPreferences("identity", Context.MODE_PRIVATE);
     }
 
@@ -25,6 +26,7 @@ final class Account {
     static String email(Context c) { return prefs(c).getString("email", ""); }
 
     static SharedPreferences cache(Context c) {
+        if (AlarmBoot.locked(c)) return AlarmBoot.whileLocked(c);   // the alarm module's copy (AlarmBoot)
         return c.getSharedPreferences("cache-" + device(c), Context.MODE_PRIVATE);
     }
 
@@ -121,6 +123,7 @@ final class Account {
         JSONObject value = doc.optJSONObject("value");
         cache.edit().putString("pet", value == null ? "{}" : value.toString()).putLong("petSeq", doc.optLong("seq")).apply();
         Tx.init(c);   // the account's `lang` may have changed
+        AlarmBoot.save(c);   // the ring before the first unlock speaks it
         return true;
     }
 
@@ -136,6 +139,7 @@ final class Account {
         if (doc.optLong("seq") < cache.getLong("modulesSeq", 0)) return;
         JSONObject value = doc.optJSONObject("value");
         cache.edit().putString("modules", value == null ? "{}" : value.toString()).putLong("modulesSeq", doc.optLong("seq")).apply();
+        AlarmBoot.save(c);   // the alarm switch and alarm_slide are in the copy for the ring before the first unlock
     }
 
     static synchronized void storeSlots(Context c, Id id, JSONObject doc) {

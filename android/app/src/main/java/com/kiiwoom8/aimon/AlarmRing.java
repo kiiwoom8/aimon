@@ -305,7 +305,7 @@ public class AlarmRing extends Service {
             if (!ringing) return;
             main.postDelayed(this, POLL_MS);
             if (lock != null && curHard > 0) lock.acquire(WAKE_HARD_MS);   // a hard ring has no end of its own: the wake lock is renewed while it goes
-            if (polling) return;
+            if (polling || AlarmBoot.locked(AlarmRing.this)) return;   // before the first unlock there is no account to read: it rings on its own plan
             polling = true;
             final Context app = getApplicationContext();
             final String id = curId;
@@ -370,6 +370,18 @@ public class AlarmRing extends Service {
                 tone.setVolume(rise ? 0.2f : 1f);
                 tone.play();
                 if (rise) main.postDelayed(louder, 1000);
+            }
+            if ((tone == null || !tone.isPlaying()) && AlarmBoot.locked(this)) {   // the chosen sound may be on storage that is locked: the system's own
+                if (tone != null) { try { tone.stop(); } catch (RuntimeException ignored) { /* never started */ } }
+                tone = RingtoneManager.getRingtone(this, Settings.System.DEFAULT_ALARM_ALERT_URI);
+                if (tone == null) tone = RingtoneManager.getRingtone(this, Settings.System.DEFAULT_NOTIFICATION_URI);
+                if (tone != null) {
+                    tone.setAudioAttributes(aa);
+                    tone.setLooping(true);
+                    tone.setVolume(rise ? 0.2f : 1f);
+                    tone.play();
+                    if (rise) main.postDelayed(louder, 1000);
+                }
             }
         } catch (RuntimeException e) {
             tone = null;
