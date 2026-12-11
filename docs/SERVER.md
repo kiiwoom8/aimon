@@ -330,7 +330,7 @@ The page has six tabs: 내 아이몬 (`home`), 상점 (`shop`), PvP (`pvp`), 아
 `server/notes.html` holds 메모, the 플러스 row of 설정 and the shop's odds table; `server/alarms.html` the 알람 page. 메모 (`#noteCard`), 바로가기 (`#scCard`) and 알람
 (`#alarmCard`) are modules (since 2026-12-11): their pages are in the 모듈 tab (`#modSub`), opened by 열기 in their row and left with the 모듈 button, Esc,
 Back (`history.pushState`) or the tab; `window.modClose()` leaves one and says whether one was open (for the app's Back). `#s=note`, `#s=shortcuts` (with `&e=<n>`: that
-shortcut's dialog) and `#s=alarm` open one; while its module is off they open the list with its row lit. Test: `tools/modules_web_test.py` (Chromium, offline, after
+shortcut's dialog) and `#s=alarm` open one; while its module is off they open the list with its row lit. Test: `tools/modules_web_test.py` (Chromium, offline, the alarm page also against the server code through `tools/web_test_api.mjs`, after
 `tools/build_web.py`; not in CI). A new icon must be in `icon_names` of the font link in `web.html` (a subset), or it shows as a broken letter.
 `#p=<tab>` opens one, so `#c=<code>&p=shop` opens the shop (the PC's 아이몬 계정 -> 상점). The Android app shows this page as its only screen (docs/ANDROID.md) and adds 설정 -> 이 폰 through its AimonApp bridge.
 The page shows what the device it runs on can use (Kim 2026-12-03: "on mobile, disable pc options on the aimon web and vice

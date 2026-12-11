@@ -2005,7 +2005,7 @@ function modPage(k) { return /^(note|shortcuts|alarm)$/.test(k || '') && documen
 function modOn(k) { return !!(last && last.modules && last.modules[k]); }
 function modShow(k) {
   modShown = k;
-  $('modSub').hidden = !k; $('modHome').hidden = !!k;
+  $('modSub').hidden = !k; $('modHome').hidden = $('communityTitle').hidden = !!k;   // the 모듈 button on top says the page's title
   Array.prototype.forEach.call(document.querySelectorAll('#modSub [data-mod-page]'), function (c) { c.hidden = c.dataset.modPage !== k; });
   if (k === 'note' && typeof ntDraw === 'function' && nt.seq >= 0) ntDraw();   // 전체 보기 is measured when the list shows
   if (typeof alShow === 'function') alShow(k === 'alarm');

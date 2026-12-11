@@ -1,11 +1,14 @@
 """The web page's 모듈 tab (메모, 바로가기, 알람 as modules) and the 알람 page (server/alarms.html) in a real browser: the built page
-served locally, the server's calls faked, so it runs offline.
+served locally, the server's calls faked, so it runs
+offline; `real` runs the alarm page against the real server code on this machine (tools/web_test_api.mjs).
 
     python tools/build_web.py && python -X utf8 tools/modules_web_test.py [build/web] [--pics DIR]
 """
 import functools
 import http.server
+import json
 import re
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -212,6 +215,105 @@ def alarms(browser):
     ctx.close()
 
 
+def real(browser):
+    """the alarm page against the real server code (tools/web_test_api.mjs: this machine, a throwaway account)"""
+    api = subprocess.Popen(['node', str(Path(__file__).resolve().parent / 'web_test_api.mjs')], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding='utf-8')
+    try:
+        srv = json.loads(next(line for line in api.stdout if line.startswith('{"url"')))   # past the service's own log
+        ctx = browser.new_context(viewport={'width': 900, 'height': 900}, locale='ko-KR', timezone_id='Asia/Seoul')
+        ctx.add_init_script("Object.defineProperty(window, 'AIMON_API', { value: %r, writable: false });" % srv['url'])
+        pg = ctx.new_page()
+        pg.on('pageerror', lambda e: check(False, 'real: page error: %s' % e))
+        pg.goto(URL + '#c=' + srv['code'] + '&s=alarm')
+        pg.wait_for_selector('#alarmCard', state='visible', timeout=15000)
+        check(not vis(pg, '#communityTitle') and vis(pg, '#modBack'), 'real: the 모듈 button is the title')
+        pg.click('dialog[open] button:has-text("보내지 않을래요")')   # a new account is asked about reports
+        pg.wait_for_function('!!al.v')
+        item = lambda: pg.evaluate("al.v.items.filter(function (i) { return i.label === '기상'; })[0]")
+        idle = lambda: pg.wait_for_function("!al.adding && !al.loading")
+        until = lambda js: pg.wait_for_function(js, timeout=8000)
+        pg.fill('#alarmText', '평일 오전 7시 반 기상')
+        until("document.getElementById('alarmHint').classList.contains('ok')")
+        hint = pg.inner_text('#alarmHint')
+        check('평일' in hint and '07:30' in hint and '기상' in hint and '뒤' in hint, 'real: the preview: ' + hint)
+        pg.click('#alarmAddBtn')
+        until("al.v.items.length === 1")
+        idle()
+        i = item()
+        check(i and i['t'] == '07:30' and i['days'] == 31 and i['on'] == 1 and len(i['fires']) > 1, 'real: added by words: %s' % i)
+        check('07:30' in pg.inner_text('#alarmList') and '뒤' in pg.inner_text('#alarmList .al-sub'), 'real: in the list')
+        pg.fill('#alarmText', 'zzz')
+        pg.wait_for_timeout(900)
+        check(not pg.evaluate("document.getElementById('msg').classList.contains('show') && /invalid/.test(document.getElementById('msg').textContent)")
+              and '언제인지' in pg.inner_text('#alarmHint'), 'real: not understood says so quietly')
+        pg.fill('#alarmText', '')
+        # edit
+        pg.click('[data-al-edit]')
+        pg.fill('#alTime', '08:15')
+        pg.select_option('#alSnz', '10')
+        pg.click('[data-al-day="5"]')
+        pg.click('#alEdit button[type=submit]')
+        until("al.v.items[0].t === '08:15'")
+        i = item()
+        check(i['days'] == 63 and i['snz'] == 10 and not vis(pg, '#alEdit'), 'real: edited: %s' % i)
+        # skip the next one and take it back
+        first = i['fires'][0]
+        pg.click('[data-al-skip="1"]')
+        until("al.v.items[0].fires[0] > %d" % first)
+        check('다음 한 번 건너뜀' in pg.inner_text('#alarmList'), 'real: the next one skipped')
+        pg.click('[data-al-skip="0"]')
+        until("al.v.items[0].fires[0] === %d" % first)
+        # off and on
+        pg.click('#alarmList .sw')
+        until("al.v.items[0].on === 0 && !al.v.items[0].fires.length")
+        pg.click('#alarmList .sw')
+        until("al.v.items[0].on === 1 && al.v.items[0].fires.length > 0")
+        check(True, 'real: off and on')
+        # a once alarm: the editor's date
+        pg.click('#alarmNew')
+        pg.fill('#alTime', '09:00')
+        pg.fill('#alLabel', '병원')
+        day = pg.evaluate("alDate(Date.now() + 3 * 86400000)")
+        pg.fill('#alDate', day)
+        pg.click('#alEdit button[type=submit]')
+        until("al.v.items.length === 2")
+        check(pg.evaluate("al.v.items.some(function (i) { return i.label === '병원' && alDate(i.fires[0]) === '%s' && new Date(i.fires[0]).getHours() === 9; })" % day), 'real: a once alarm on its date')
+        idle()
+        # a timer, stopped and deleted with 되돌리기
+        pg.click('[data-al-quick="10"]')
+        until("al.v.items.some(function (i) { return i.kind === 'timer'; })")
+        idle()
+        tid = pg.evaluate("al.v.items.filter(function (i) { return i.kind === 'timer'; })[0].id")
+        check(pg.inner_text('[data-al=%s] .al-time' % tid) in ('10:00', '9:59', '9:58'), 'real: the timer counts down: ' + pg.inner_text('[data-al=%s] .al-time' % tid))
+        pg.click('[data-al=%s] [data-al-del]' % tid)
+        check(not vis(pg, '[data-al=%s]' % tid), 'real: deleted from the list')
+        pg.click('#undoBtn')
+        check(vis(pg, '[data-al=%s]' % tid), 'real: 되돌리기')
+        pg.evaluate("alLoad()")
+        idle()
+        check(pg.evaluate("!!alFind('%s')" % tid), 'real: an undone delete never reached the server')
+        pg.click('[data-al=%s] [data-al-del]' % tid)
+        until("al.v.items.length === 2 && !al.del")   # the undo time (6 s) goes by
+        check(True, 'real: deleted on the server')
+        # the module's switch keeps the alarms
+        pg.click('#modBack')
+        pg.click('[data-mod-row=alarm] .item .sw')
+        pg.wait_for_selector('[data-mod-open=alarm]', state='detached')
+        pg.wait_for_function('!modBusy')
+        pg.click('[data-mod-row=alarm] .item .sw')
+        pg.click('[data-mod-open=alarm]')
+        pg.wait_for_function('!!al.v && !al.loading')
+        check(pg.evaluate("al.v.items.length") == 2, 'real: off and on again keeps the alarms')
+        check(pg.evaluate("bbParse('').order.join()").endswith('note,alarm,dismiss'), "real: the bubble's order")
+        ctx.close()
+    finally:
+        api.stdin.close()   # it stops by itself
+        try:
+            api.wait(10)
+        except subprocess.TimeoutExpired:
+            api.kill()
+
+
 def icons(browser):
     """every icon the 모듈 tab shows is in the icon font's subset (icon_names in web.html), or it shows as a broken letter"""
     page = (Path(__file__).resolve().parent.parent / 'server' / 'web.html').read_text(encoding='utf-8')
@@ -260,7 +362,7 @@ def main():
     URL = 'http://127.0.0.1:%d/index.html' % srv.server_address[1]
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        for f in (modules, links, alarms, icons, looks):
+        for f in (modules, links, alarms, real, icons, looks):
             f(browser)
         browser.close()
     srv.shutdown()
