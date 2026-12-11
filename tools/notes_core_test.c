@@ -1,5 +1,5 @@
-// Test of aimon_notes_core.h (the pure logic of aimon_notes.c: the typed note time, Korea days, 바로가기 추천):
-//     gcc -Wall -Wextra -O2 -std=gnu11 -I. -o tools/notes_core_test tools/notes_core_test.c && tools/notes_core_test
+// Test of aimon_notes_core.h (the pure logic of aimon_notes.c: the typed note time, Korea days, 바로가기 추천, the colours, checklist lines, labels and the place of a pinned note of 메모):
+//     gcc -Wall -Wextra -O2 -std=gnu11 -I. -o tools/notes_core_test tools/notes_core_test.c -lm && tools/notes_core_test
 // No Windows call is made, so it also runs on Linux (`_wcsicmp` is mapped to wcscasecmp there).
 #ifndef _WIN32
 #define _GNU_SOURCE
@@ -229,6 +229,98 @@ int main(void)
             CHECK(nc_local_day(at, 0) == nc_days_from_civil(2026, 12, 9), "the same moment is the 9th in UTC");
             CHECK(nc_local_minute(at, kst) == 8 * 60 + 30, "the local minute comes back");
         }
+    }
+
+    // ---- the Keep-like parts: colours, checklist lines, labels, the place of a pinned note
+    {
+        int c, dark;
+        wchar_t out[256];
+        int ns, ne, caret, done, all, s, e;
+        NcLabels lab;
+        NcSlot slots[6];
+
+        CHECK(nc_color_fill(1, 0) == 0xfaafa8 && nc_color_fill(1, 1) == 0x77172e, "coral, light and dark");
+        CHECK(nc_color_fill(11, 0) == 0xefeff1 && nc_color_fill(11, 1) == 0x232427, "chalk, light and dark");
+        CHECK(nc_color_fill(3, 0) == 0xfff8b8 && nc_color_fill(3, 1) == 0x7c4a03, "sand, light and dark");
+        CHECK(nc_color_fill(0, 0) == 0 && nc_color_fill(12, 0) == 0 && nc_color_fill(-1, 1) == 0, "no colour: 0, out of range too");
+        CHECK(nc_color_clamp(5) == 5 && nc_color_clamp(12) == 0 && nc_color_clamp(-3) == 0, "a stored c is made safe");
+        for (c = 1; c < NC_COLORS; ++c)
+            for (dark = 0; dark < 2; ++dark) {
+                unsigned fill = nc_color_fill(c, dark), ink = nc_color_ink(fill), dim = nc_color_mute(ink, fill);
+                CHECK(nc_contrast(ink, fill) >= 4.5, "ink reads on every fill");
+                CHECK(nc_contrast(dim, fill) >= 4.5, "a caption reads on every fill");
+                CHECK(nc_contrast(nc_color_accent(0x0b8f80, fill, ink), fill) >= 4.5, "an accent that does not read gives way to the ink");
+            }
+        CHECK(nc_color_ink(0xffffff) == NC_INK_ON_LIGHT && nc_color_ink(0x000000) == NC_INK_ON_DARK, "dark ink on light, light ink on dark");
+
+        // checklist lines
+        CHECK(nc_check_line(L"[ ] milk", 8, NULL, NULL, NULL), "[ ] milk");
+        CHECK(nc_check_line(L"  [x] milk", 10, &s, &e, &caret) && s == 2 && e == 1 && caret == 6, "indent, ticked, words");
+        CHECK(nc_check_line(L"[X] milk", 8, NULL, &e, NULL) && e == 1, "[X] is ticked");
+        CHECK(nc_check_line(L"[ ] ", 4, NULL, NULL, &s) && s == 4, "an empty box is a checklist line");
+        CHECK(!nc_check_line(L"[] milk", 7, NULL, NULL, NULL) && !nc_check_line(L"[ ]milk", 7, NULL, NULL, NULL) && !nc_check_line(L"[ ]", 3, NULL, NULL, NULL), "not boxes");
+        CHECK(!nc_check_line(L"[y] milk", 8, NULL, NULL, NULL) && !nc_check_line(L"x [ ] milk", 10, NULL, NULL, NULL), "not boxes (letter, text before)");
+        CHECK(nc_check_toggle(L"[ ] a\n[ ] b\nplain", 1, out, 256) && wcscmp(out, L"[ ] a\n[x] b\nplain") == 0, "tick line 1");
+        CHECK(nc_check_toggle(L"[ ] a\n[x] b", 1, out, 256) && wcscmp(out, L"[ ] a\n[ ] b") == 0, "untick line 1");
+        CHECK(nc_check_toggle(L"[X] a", 0, out, 256) && wcscmp(out, L"[ ] a") == 0, "untick [X]");
+        CHECK(nc_check_toggle(L"  [ ] a", 0, out, 256) && wcscmp(out, L"  [x] a") == 0, "tick keeps the indent");
+        CHECK(!nc_check_toggle(L"x\n[ ] b", 0, out, 256) && wcscmp(out, L"x\n[ ] b") == 0, "a plain line stays");
+        CHECK(!nc_check_toggle(L"[ ] a", 3, out, 256) && !nc_check_toggle(L"[ ] a", -1, out, 256), "no such line");
+        CHECK(!nc_check_toggle(L"[ ] a", 0, out, 3), "a buffer too small");
+        nc_check_progress(L"[x] a\n[ ] b\n[ ] c\nnote", &done, &all);
+        CHECK(done == 1 && all == 3, "1 of 3");
+        nc_check_progress(L"no list", &done, &all);
+        CHECK(done == 0 && all == 0, "no list");
+        nc_check_progress(L"", &done, &all);
+        CHECK(done == 0 && all == 0, "empty text");
+        // the button
+        CHECK(nc_check_button(L"milk", 2, 2, out, 256, &ns, &ne) && wcscmp(out, L"[ ] milk") == 0 && ns == 6 && ne == 6, "the box on the caret's line");
+        CHECK(nc_check_button(L"[ ] milk", 5, 5, out, 256, &ns, &ne) && wcscmp(out, L"milk") == 0 && ns == 1, "pressed again, the box goes");
+        CHECK(nc_check_button(L"[x] milk", 5, 5, out, 256, &ns, &ne) && wcscmp(out, L"milk") == 0, "a ticked box goes too");
+        CHECK(nc_check_button(L"a\nb", 0, 3, out, 256, &ns, &ne) && wcscmp(out, L"[ ] a\n[ ] b") == 0 && ns == 4 && ne == 11, "every selected line");
+        CHECK(nc_check_button(L"a\nb\nc", 2, 2, out, 256, &ns, &ne) && wcscmp(out, L"a\n[ ] b\nc") == 0, "only the caret's line");
+        CHECK(nc_check_button(L"[ ] a\nb", 0, 7, out, 256, &ns, &ne) && wcscmp(out, L"[ ] a\n[ ] b") == 0, "a mixed block: the missing boxes only");
+        CHECK(nc_check_button(L"[ ] a\n[x] b", 0, 11, out, 256, &ns, &ne) && wcscmp(out, L"a\nb") == 0, "all boxes: all go");
+        CHECK(nc_check_button(L"a\nb\n", 0, 2, out, 256, &ns, &ne) && wcscmp(out, L"[ ] a\nb\n") == 0, "a selection ending at a line's end does not take the next line");
+        CHECK(nc_check_button(L"", 0, 0, out, 256, &ns, &ne) && wcscmp(out, L"[ ] ") == 0 && ns == 4, "an empty note");
+        CHECK(!nc_check_button(L"milk", 0, 0, out, 6, &ns, &ne), "a buffer too small");
+        // Enter
+        CHECK(nc_check_enter(L"[ ] a\n", 6, out, 256, &caret) && wcscmp(out, L"[ ] a\n[ ] ") == 0 && caret == 10, "Enter starts the next box");
+        CHECK(nc_check_enter(L"[ ] a\n[ ] \n", 11, out, 256, &caret) && wcscmp(out, L"[ ] a\n") == 0 && caret == 6, "Enter on an empty box ends the list");
+        CHECK(nc_check_enter(L"  [x] a\nb", 8, out, 256, &caret) && wcscmp(out, L"  [x] a\n  [ ] b") == 0 && caret == 14, "the indent goes on, the new box is open");
+        CHECK(!nc_check_enter(L"plain\n", 6, out, 256, &caret), "a plain line is left alone");
+        CHECK(!nc_check_enter(L"[ ] a", 5, out, 256, &caret), "no newline before the caret");
+
+        // labels
+        memset(&lab, 0, sizeof(lab));
+        nc_labels_add(&lab, L"buy milk #shop and #Home_1\n#SHOP");
+        CHECK(lab.n == 2 && wcscmp(lab.w[0], L"shop") == 0 && wcscmp(lab.w[1], L"Home_1") == 0, "labels once each, as written first");
+        nc_labels_add(&lab, L"#장보기 と #買い物 #a-b");
+        CHECK(lab.n == 5 && wcscmp(lab.w[2], L"장보기") == 0 && wcscmp(lab.w[3], L"買い物") == 0 && wcscmp(lab.w[4], L"a-b") == 0, "Hangul, Kanji and a hyphen");
+        CHECK(nc_has_label(L"a #Shop", L"SHOP") && !nc_has_label(L"a #Shop", L"sho"), "has a label, whole word, any case");
+        CHECK(!nc_has_label(L"issue #12 done", L"12"), "digits only is no label");
+        CHECK(nc_has_label(L"issue #12a done", L"12a"), "digits and a letter is");
+        CHECK(!nc_has_label(L"a#b", L"b"), "a # inside a word is none");
+        CHECK(nc_label_span(L"x #ab", 0, &s, &e) && s == 2 && e == 5, "the span of a label");
+        CHECK(nc_label_span(L"#ab", 0, &s, &e) && s == 0 && e == 3, "a label at the start");
+        CHECK(!nc_label_span(L"#", 0, &s, &e) && !nc_label_span(L"# a", 0, &s, &e), "a lone #");
+        CHECK(nc_label_span(L"#abcdefghijklmnopqrstuvwxyz0123456789", 0, &s, &e) && e - s - 1 == NC_LABEL_LEN, "a label is cut at 30");
+        CHECK(!nc_label_span(L"#a", 1, &s, &e), "the search starts where told");
+
+        // where a pinned or unpinned note goes: after the last open pinned one of its list
+        slots[0] = (NcSlot){0, 1, 1};   // 0 pinned
+        slots[1] = (NcSlot){0, 1, 1};   // 1 pinned
+        slots[2] = (NcSlot){0, 1, 0};   // 2
+        slots[3] = (NcSlot){0, 1, 0};   // 3 (the one that changes)
+        slots[4] = (NcSlot){1, 1, 0};   // 4 a memo
+        slots[5] = (NcSlot){0, 0, 0};   // 5 done
+        CHECK(nc_pin_to(slots, 6, 3) == 2, "pinned: after the last pinned note (the rows without it: 0 1 | 2 4 5)");
+        CHECK(nc_pin_to(slots, 6, 1) == 1, "unpinned: first among the unpinned = right after the pinned that are left");
+        CHECK(nc_pin_to(slots, 6, 0) == 1, "the first pinned is unpinned: after the other pinned");
+        slots[0].pin = slots[1].pin = 0;
+        CHECK(nc_pin_to(slots, 6, 3) == 0, "no pinned note yet: the top of its list");
+        CHECK(nc_pin_to(slots, 6, 4) == 4, "a memo (its own list) stays in its list's place");
+        CHECK(nc_pin_to(slots, 6, 9) == 9 && nc_pin_to(slots, 6, -1) == -1, "no such row");
     }
 
     printf("notes core test: %d checks, %d failed\n", checks, fails);

@@ -12,6 +12,7 @@
 #include <string.h>
 #include <wchar.h>
 #include <wctype.h>
+#include <math.h>
 
 // ---------------------------------------------------------------------------
 // The typed time of a note
@@ -437,5 +438,341 @@ static inline void nc_when(wchar_t *out, size_t cch, long long ms, long long now
 
 // The list's order: a note with no time sorts after any time (the server sorts open notes by it, then by when they were written).
 static inline long long nc_due_key(long long due) { return due > 0 ? due : 0x7fffffffffffffffLL; }
+
+// ---------------------------------------------------------------------------
+// The Keep-like parts of a note (memo.md part A, the phone's NoteStyle.java in C): the twelve colours, the checklist lines and the
+// #labels live in the note's `c` and its text, so the PC, the web page and the phone read them the same way. No string, no window:
+// the drawing and the words are aimon_notes.c's. Colours are 0xRRGGBB.
+
+#define NC_COLORS 12   // `c` 0..11: 0 none, 1 coral, 2 peach, 3 sand, 4 mint, 5 sage, 6 fog, 7 storm, 8 dusk, 9 blossom, 10 clay, 11 chalk
+
+static const unsigned nc_fill_light[NC_COLORS] = {0, 0xfaafa8, 0xf39f76, 0xfff8b8, 0xe2f6d3, 0xb4ddd3, 0xd4e4ed, 0xaeccdc, 0xd3bfdb, 0xf6e2dd, 0xe9e3d4, 0xefeff1};
+static const unsigned nc_fill_dark[NC_COLORS] = {0, 0x77172e, 0x692b17, 0x7c4a03, 0x264d3b, 0x0c625d, 0x256377, 0x284255, 0x472e5b, 0x6c394f, 0x4b443a, 0x232427};
+#define NC_INK_ON_LIGHT 0x202124u
+#define NC_INK_ON_DARK  0xe8eaedu
+
+// `c` as the server stored it, made safe: a value outside 0..11 is 0 (no colour).
+static inline int nc_color_clamp(long long c) { return c > 0 && c < NC_COLORS ? (int)c : 0; }
+
+// The fill of colour c for a light or a dark panel (dark != 0); 0 for "none" (the panel's own colour stays).
+static inline unsigned nc_color_fill(int c, int dark)
+{
+    c = nc_color_clamp(c);
+    return c ? (dark ? nc_fill_dark : nc_fill_light)[c] : 0;
+}
+
+static inline double nc_luminance(unsigned rgb)
+{
+    double v[3];
+    int i;
+    for (i = 0; i < 3; ++i) {
+        double x = ((rgb >> (16 - 8 * i)) & 255) / 255.0;
+        v[i] = x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4);
+    }
+    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+}
+
+// WCAG contrast ratio of two colours, 1..21.
+static inline double nc_contrast(unsigned a, unsigned b)
+{
+    double x = nc_luminance(a), y = nc_luminance(b);
+    return ((x > y ? x : y) + 0.05) / ((x > y ? y : x) + 0.05);
+}
+
+// The text colour on a fill: dark ink on a light fill, light ink on a dark one, whichever reads better (>= 4.5 : 1 on all 24 fills).
+static inline unsigned nc_color_ink(unsigned fill)
+{
+    return nc_contrast(NC_INK_ON_LIGHT, fill) >= nc_contrast(NC_INK_ON_DARK, fill) ? NC_INK_ON_LIGHT : NC_INK_ON_DARK;
+}
+
+// pct % of a, the rest of b.
+static inline unsigned nc_mix(unsigned a, unsigned b, int pct)
+{
+    unsigned r = 0;
+    int sh;
+    for (sh = 16; sh >= 0; sh -= 8) {
+        unsigned x = (a >> sh) & 255, y = (b >> sh) & 255;
+        r |= ((x * (unsigned)pct + y * (unsigned)(100 - pct)) / 100) << sh;
+    }
+    return r;
+}
+
+// `ink` toned down toward `fill` (a caption) as far as it still reads at 4.5 : 1.
+static inline unsigned nc_color_mute(unsigned ink, unsigned fill)
+{
+    int pct;
+    for (pct = 70; pct <= 100; pct += 5) {
+        unsigned m = nc_mix(ink, fill, pct);
+        if (nc_contrast(m, fill) >= 4.5) return m;
+    }
+    return ink;
+}
+
+// `accent` as a text colour on `fill` when it reads (4.5 : 1), else `ink`.
+static inline unsigned nc_color_accent(unsigned accent, unsigned fill, unsigned ink)
+{
+    return nc_contrast(accent, fill) >= 4.5 ? accent : ink;
+}
+
+// ---- the checklist: a line `^\s*\[( |x|X)\] (.*)$` is a box and its words. Texts are LF-separated (the field's CRLF is made LF first).
+// The `\s` of the contract is space, tab, VT, FF, CR.
+static inline int nc_is_space(wchar_t ch) { return ch == L' ' || ch == L'\t' || ch == 0x0B || ch == 0x0C || ch == L'\r'; }
+
+// The line [line, line+len): TRUE when it is a checklist line. indent = its leading blanks, ticked = [x] / [X], words = the index
+// of its words (after "[ ] ").
+static inline int nc_check_line(const wchar_t *line, int len, int *indent, int *ticked, int *words)
+{
+    int i = 0;
+    while (i < len && nc_is_space(line[i])) ++i;
+    if (i + 4 > len || line[i] != L'[' || line[i + 2] != L']' || line[i + 3] != L' ') return 0;
+    if (line[i + 1] != L' ' && line[i + 1] != L'x' && line[i + 1] != L'X') return 0;
+    if (indent) *indent = i;
+    if (ticked) *ticked = line[i + 1] != L' ';
+    if (words) *words = i + 4;
+    return 1;
+}
+
+// The index of the '\n' that ends the line starting at `at` (the length when it is the last line).
+static inline int nc_line_end(const wchar_t *text, int at)
+{
+    while (text[at] && text[at] != L'\n') ++at;
+    return at;
+}
+
+// Ticks (or unticks) the checklist line number `index` (0-based among all lines) into out. FALSE: no such checklist line, or out
+// (cch units) is too small; out then holds the text unchanged when it fits.
+static inline int nc_check_toggle(const wchar_t *text, int index, wchar_t *out, size_t cch)
+{
+    size_t n = wcslen(text);
+    int at = 0, line = 0;
+    if (n + 1 > cch) { if (cch) out[0] = 0; return 0; }
+    wcscpy(out, text);
+    for (;;) {
+        int end = nc_line_end(text, at), indent, ticked, words;
+        if (line == index) {
+            if (!nc_check_line(text + at, end - at, &indent, &ticked, &words)) return 0;
+            out[at + indent + 1] = ticked ? L' ' : L'x';
+            return 1;
+        }
+        if (!text[end]) return 0;
+        at = end + 1;
+        ++line;
+    }
+}
+
+// How many checklist lines the text has, and how many of them are ticked.
+static inline void nc_check_progress(const wchar_t *text, int *done, int *all)
+{
+    int at = 0, ticked;
+    *done = *all = 0;
+    for (;;) {
+        int end = nc_line_end(text, at);
+        if (nc_check_line(text + at, end - at, NULL, &ticked, NULL)) { ++*all; if (ticked) ++*done; }
+        if (!text[end]) break;
+        at = end + 1;
+    }
+}
+
+// The checklist button: "[ ] " at the start of the line of the caret, or of every selected line; when all of those lines already
+// are checklist lines it takes the box off (a ticked one too). sel_start / sel_end in either order. The new text goes to out,
+// the new selection to *ns / *ne. FALSE: out (cch units) is too small.
+static inline int nc_check_button(const wchar_t *text, int sel_start, int sel_end, wchar_t *out, size_t cch, int *ns, int *ne)
+{
+    int len = (int)wcslen(text), a = sel_start < sel_end ? sel_start : sel_end, b = sel_start < sel_end ? sel_end : sel_start;
+    int from, to, nl, i, all_check = 1, delta = 0, first_delta = 0, first = 1, at;
+    size_t w = 0;
+    if (a < 0) a = 0;
+    if (b > len) b = len;
+    if (a > len) a = len;
+    from = a;
+    while (from > 0 && text[from - 1] != L'\n') --from;
+    nl = b > a && b > 0 && text[b - 1] == L'\n' ? b - 1 : b;
+    to = nl;
+    while (to < len && text[to] != L'\n') ++to;
+    for (at = from; at <= to;) {   // every line of text[from, to)
+        int end = at, indent;
+        while (end < to && text[end] != L'\n') ++end;
+        if (!nc_check_line(text + at, end - at, &indent, NULL, NULL)) all_check = 0;
+        at = end + 1;
+    }
+    {
+        size_t lines = 1;   // the room the longest result needs: every line gets a box
+        for (i = from; i < to; ++i) if (text[i] == L'\n') ++lines;
+        if ((size_t)len + 4 * lines + 1 > cch) { if (cch) out[0] = 0; return 0; }
+    }
+    for (i = 0; i < from; ++i) out[w++] = text[i];
+    for (at = from; at <= to;) {
+        int end = at, indent = 0, words = 0, k, change;
+        while (end < to && text[end] != L'\n') ++end;
+        if (all_check) {
+            nc_check_line(text + at, end - at, &indent, NULL, &words);
+            change = -4;   // the box goes
+            for (k = 0; k < indent; ++k) out[w++] = text[at + k];
+            for (k = words; k < end - at; ++k) out[w++] = text[at + k];
+        } else if (nc_check_line(text + at, end - at, NULL, NULL, NULL)) {
+            change = 0;
+            for (k = 0; k < end - at; ++k) out[w++] = text[at + k];
+        } else {
+            change = 4;
+            out[w++] = L'['; out[w++] = L' '; out[w++] = L']'; out[w++] = L' ';
+            for (k = 0; k < end - at; ++k) out[w++] = text[at + k];
+        }
+        if (first) { first_delta = change; first = 0; }
+        delta += change;
+        if (end < to) out[w++] = L'\n';
+        at = end + 1;
+    }
+    for (i = to; i < len; ++i) out[w++] = text[i];
+    out[w] = 0;
+    {
+        int s = a + first_delta, e;
+        if (s < from) s = from;
+        e = b + delta;
+        if (e < s) e = s;
+        if (s > (int)w) s = (int)w;
+        if (e > (int)w) e = (int)w;
+        *ns = s;
+        *ne = e;
+    }
+    return 1;
+}
+
+// Enter was pressed: `text` already holds the new line, with the caret just after its '\n'. On a checklist line the next line gets
+// "[ ] " (and the line's own indent); on an empty checklist line the list ends (its box and the new line go). TRUE and the new text in
+// out with its caret in *caret_out; FALSE: nothing to do (not a checklist line, or out is too small).
+static inline int nc_check_enter(const wchar_t *text, int caret, wchar_t *out, size_t cch, int *caret_out)
+{
+    int len = (int)wcslen(text), start, indent, words, k, text_end;
+    size_t w = 0;
+    if (caret < 1 || caret > len || text[caret - 1] != L'\n') return 0;
+    start = caret - 1;
+    while (start > 0 && text[start - 1] != L'\n') --start;
+    if (!nc_check_line(text + start, caret - 1 - start, &indent, NULL, &words)) return 0;
+    text_end = caret - 1 - start;
+    {
+        int empty = 1;
+        for (k = words; k < text_end; ++k) if (text[start + k] > L' ') empty = 0;
+        if (empty) {   // the list ends here
+            if ((size_t)len + 1 > cch) return 0;
+            for (k = 0; k < start; ++k) out[w++] = text[k];
+            for (k = caret; k < len; ++k) out[w++] = text[k];
+            out[w] = 0;
+            *caret_out = start;
+            return 1;
+        }
+    }
+    if ((size_t)len + (size_t)indent + 4 + 1 > cch) return 0;
+    for (k = 0; k < caret; ++k) out[w++] = text[k];
+    for (k = 0; k < indent; ++k) out[w++] = text[start + k];
+    out[w++] = L'['; out[w++] = L' '; out[w++] = L']'; out[w++] = L' ';
+    for (k = caret; k < len; ++k) out[w++] = text[k];
+    out[w] = 0;
+    *caret_out = caret + indent + 4;
+    return 1;
+}
+
+// ---- labels: `#word` in the text (`(^|\s)#([\p{L}\p{N}_-]{1,30})`, a word of digits only is none), shown in the accent; the tab's
+// chips filter by them. A letter or digit is one of the scripts the three languages use (no astral letter: Java counts those too,
+// they cannot be told apart from emoji by a wchar_t).
+#define NC_LABEL_LEN 30
+#define NC_LABELS    40
+
+static inline int nc_is_digit(wchar_t ch) { return (ch >= L'0' && ch <= L'9') || (ch >= 0xFF10 && ch <= 0xFF19) || (ch >= 0x0660 && ch <= 0x0669); }
+
+static inline int nc_is_letter(wchar_t ch)
+{
+    if ((ch >= L'a' && ch <= L'z') || (ch >= L'A' && ch <= L'Z')) return 1;
+    if (ch < 0xC0) return ch == 0xAA || ch == 0xB5 || ch == 0xBA;
+    if (ch >= 0xC0 && ch <= 0x24F) return ch != 0xD7 && ch != 0xF7;   // Latin-1, Latin Extended
+    if (ch >= 0x370 && ch <= 0x52F) return 1;                          // Greek, Cyrillic
+    if (ch >= 0x5D0 && ch <= 0x5EA) return 1;                          // Hebrew
+    if (ch >= 0x620 && ch <= 0x64A) return 1;                          // Arabic
+    if (ch >= 0xE01 && ch <= 0xE30) return 1;                          // Thai
+    if (ch >= 0x1100 && ch <= 0x11FF) return 1;                        // Hangul Jamo
+    if (ch >= 0x3041 && ch <= 0x3096) return 1;                        // Hiragana
+    if (ch >= 0x30A1 && ch <= 0x30FA) return 1;                        // Katakana
+    if (ch >= 0x30FC && ch <= 0x30FF) return 1;                        // the long vowel mark, Katakana
+    if (ch >= 0x3130 && ch <= 0x318F) return 1;                        // Hangul compatibility Jamo
+    if (ch >= 0x3400 && ch <= 0x4DBF) return 1;                        // CJK extension A
+    if (ch >= 0x4E00 && ch <= 0x9FFF) return 1;                        // CJK
+    if (ch >= 0xAC00 && ch <= 0xD7A3) return 1;                        // Hangul syllables
+    if ((ch >= 0xFF21 && ch <= 0xFF3A) || (ch >= 0xFF41 && ch <= 0xFF5A)) return 1;   // full-width Latin
+    if (ch >= 0xFF66 && ch <= 0xFF9D) return 1;                        // half-width Katakana
+    return 0;
+}
+
+static inline int nc_label_char(wchar_t ch) { return nc_is_letter(ch) || nc_is_digit(ch) || ch == L'_' || ch == L'-'; }
+
+// The next label at or after `from`: *start = the index of its '#', *end = just after its last character. FALSE: none.
+static inline int nc_label_span(const wchar_t *text, int from, int *start, int *end)
+{
+    int i;
+    for (i = from < 0 ? 0 : from; text[i]; ++i) {
+        int e, n = 0, digits = 1;
+        if (text[i] != L'#' || (i > 0 && !nc_is_space(text[i - 1]) && text[i - 1] != L'\n')) continue;
+        for (e = i + 1; text[e] && nc_label_char(text[e]) && n < NC_LABEL_LEN; ++e, ++n)
+            if (!nc_is_digit(text[e])) digits = 0;
+        if (n == 0 || digits) continue;
+        *start = i;
+        *end = e;
+        return 1;
+    }
+    return 0;
+}
+
+typedef struct { int n; wchar_t w[NC_LABELS][NC_LABEL_LEN + 1]; } NcLabels;
+
+// Adds the labels of a text (as written, once each: a label is the same in any letter case) to the list; stops at NC_LABELS.
+static inline void nc_labels_add(NcLabels *l, const wchar_t *text)
+{
+    int at = 0, s, e;
+    while (nc_label_span(text, at, &s, &e)) {
+        int i, have = 0, len = e - s - 1;
+        for (i = 0; i < l->n; ++i)
+            if ((int)wcslen(l->w[i]) == len && _wcsnicmp(l->w[i], text + s + 1, (size_t)len) == 0) have = 1;
+        if (!have && l->n < NC_LABELS) {
+            wmemcpy(l->w[l->n], text + s + 1, (size_t)len);
+            l->w[l->n][len] = 0;
+            ++l->n;
+        }
+        at = e;
+    }
+}
+
+// TRUE when the text has this label (the word without its '#'), in any letter case.
+static inline int nc_has_label(const wchar_t *text, const wchar_t *label)
+{
+    int at = 0, s, e;
+    size_t len = wcslen(label);
+    while (nc_label_span(text, at, &s, &e)) {
+        if ((size_t)(e - s - 1) == len && _wcsnicmp(text + s + 1, label, len) == 0) return 1;
+        at = e;
+    }
+    return 0;
+}
+
+// ---- the place of a note after it is pinned or unpinned (the server's rule: pin = last among the pinned, unpin = first among the
+// unpinned; both are the same slot: right after the last open pinned note of its list). The list's rows, in their order, as
+// {list k, open (not done), pinned}; `from` is the row that changed (its own pin does not matter).
+typedef struct { int k; int open; int pin; } NcSlot;
+
+// The index the row goes to among the rows without it (what row_move wants as `to`): just after the last other open pinned row
+// of its list, else the first open row of its list, else where it is.
+static inline int nc_pin_to(const NcSlot *s, int n, int from)
+{
+    int j, w = 0, last_pin = -1, first_open = -1, home = from;
+    if (from < 0 || from >= n) return from;
+    for (j = 0; j < n; ++j) {
+        if (j == from) continue;
+        if (s[j].k == s[from].k && s[j].open) {
+            if (s[j].pin) last_pin = w;
+            if (first_open < 0) first_open = w;
+        }
+        ++w;
+    }
+    if (last_pin >= 0) return last_pin + 1;
+    if (first_open >= 0) return first_open;
+    return home;
+}
 
 #endif

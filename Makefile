@@ -223,6 +223,13 @@ notes-preview: tools/notes_preview.exe
 tools/notes_preview.exe: tools/notes_preview.c aimon_notes.c aimon_cal.h aimon_notes_core.h aimon_draw.h $(NOTES_PREVIEW_OBJS) common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/notes_preview.c $(NOTES_PREVIEW_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
 
+# The 메모 panel's data layer (aimon_notes.c): view, queue, <settings>.notes, offline rows, 보관함; no window, canned server. `make notes-data-test`
+notes-data-test: tools/notes_data_test.exe
+	./tools/notes_data_test.exe
+
+tools/notes_data_test.exe: tools/notes_data_test.c aimon_notes.c aimon_cal.h aimon_notes_core.h aimon_draw.h $(NOTES_PREVIEW_OBJS) common.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/notes_data_test.c $(NOTES_PREVIEW_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
+
 # The 알람 window (aimon_clock.c) driven by canned lists: every control clicked, the queued changes checked, PNGs saved
 # (tools/clock_preview.exe <folder> [ko|en|ja]); `make clock-test` runs the checks only
 CLOCK_PREVIEW_OBJS = $(filter-out main.o aimon_clock.o,$(OBJS))

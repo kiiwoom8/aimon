@@ -50,22 +50,36 @@
 #define WM_NT_FAIL    (WM_APP + 2)            // the worker to the panel: a change was refused or given up (g_fails)
 
 // k: the list (0 할 일, 1 메모장); ord: its place in the user's order (the server's view already comes in that order)
-typedef struct { char id[16]; WCHAR text[NT_MEMO + 1]; long long due; BOOL done, seen; int k, ord; } Note;
+// pin 0|1 and c 0..11 (the colour) come from a server that says feat >= 2 (else both stay 0); arc_at: when it went to the 보관함 (only a note
+// of the 보관함 has it, the server's clock, ms)
+typedef struct { char id[16]; WCHAR text[NT_MEMO + 1]; long long due; BOOL done, seen; int k, ord, pin, c; long long arc_at; } Note;
 // JOB_MOVE: right after the note whose id is in text ("" = the top of its list); JOB_KIND: to the other list (JF_MEMO: to 메모장)
-enum { JOB_ADD = 1, JOB_DONE, JOB_SEEN, JOB_REOPEN, JOB_SET, JOB_DEL, JOB_MOVE, JOB_KIND };
+// JOB_PIN / JOB_COLOR / JOB_ARC (only queued while the server says feat >= 2): val = pin 0|1, the colour 0..11, archive 1 | restore 0
+enum { JOB_ADD = 1, JOB_DONE, JOB_SEEN, JOB_REOPEN, JOB_SET, JOB_DEL, JOB_MOVE, JOB_KIND, JOB_PIN, JOB_COLOR, JOB_ARC };
 #define JF_TEXT 1                             // JOB_SET changes the text
 #define JF_DUE  2                             // JOB_SET changes the time (due 0 = none)
 #define JF_MEMO 4                             // JOB_ADD: a 메모장 note; JOB_KIND: to 메모장 (else to 할 일)
+#define JF_PIN  8                             // JOB_ADD: a pinned note (its colour is val)
 // applied: the answer's view already holds this job's change (the panel's drawing from the queue skips it). An add names its
 // note's id itself (the server takes it), so a note written offline can be ticked, changed or deleted before it reaches the
 // server. made: when it was queued (this PC's clock), for the 30-day limit.
-typedef struct { int op; char req[48]; char id[16]; char text[NT_MEMO * 3 + 8]; long long due, made; int flags, tries; BOOL applied; } Job;
+typedef struct { int op; char req[48]; char id[16]; char text[NT_MEMO * 3 + 8]; long long due, made; int flags, tries; BOOL applied; int val; } Job;
 // A refused or given-up add / change, for the panel: words = the server's own words, empty = the connection message
 typedef struct { char req[48]; WCHAR words[200]; BOOL gone; } NtFail;
 
 static CRITICAL_SECTION g_cs;
 static HANDLE g_ev, g_thread;
 static volatile LONG g_stop, g_wake, g_want, g_fail, g_inited, g_open, g_load_fail;
+#define NT_ARC        300                     // the 보관함 holds at most this many notes (the server's notesarc)
+#define NT_HOLD       4                       // notes just archived, kept so an undo can show them again before the server answers
+enum { NT_ARC_NONE = 0, NT_ARC_LOADING, NT_ARC_LOADED, NT_ARC_FAILED };
+static volatile LONG g_feat;                  // the notes view's `feat`: 0 not known yet, 1 a server without pin / colour / archive, 2 with
+static volatile LONG g_arcn;                  // the view's `arc`: how many notes the account has archived
+static volatile LONG g_arc_state;             // NT_ARC_*: the worker fetches the 보관함 while it is NT_ARC_LOADING
+static Note *g_arc;                           // the 보관함 (noteArc: NT_ARC + 1 slots, latest first), only while it is open; under g_cs
+static int g_arc_n;
+static Note g_hold[NT_HOLD];                  // the last notes archived from the list (undo); under g_cs
+static int g_hold_n;
 static HWND volatile g_post_wnd;              // the open panel: the worker posts WM_NT_VIEW / WM_NT_FAIL to it
 static Job g_jobs[NT_JOBS];
 static int g_njobs;
@@ -180,12 +194,13 @@ static void wipe(void *p, size_t n)
 
 // Queues a change; its request id goes into req (48 bytes) when given. FALSE: the queue is full. The queue is kept in
 // "<settings>.notes", so a change made offline (or before a restart) goes out when the server can be reached.
-static BOOL queue_job_ex(int op, const char *id, const char *text, long long due, int flags, char *req)
+static BOOL queue_job_val(int op, const char *id, const char *text, long long due, int flags, int val, char *req)
 {
     Job j;
     BOOL ok;
     ZeroMemory(&j, sizeof(j));
     j.op = op;
+    j.val = val;
     make_req(j.req, sizeof(j.req));
     if (id) snprintf(j.id, sizeof(j.id), "%s", id);
     else if (op == JOB_ADD) new_note_id(j.id, sizeof(j.id));
@@ -203,6 +218,11 @@ static BOOL queue_job_ex(int op, const char *id, const char *text, long long due
     return ok;
 }
 
+static BOOL queue_job_ex(int op, const char *id, const char *text, long long due, int flags, char *req)
+{
+    return queue_job_val(op, id, text, due, flags, 0, req);
+}
+
 static void queue_job(int op, const char *id, const char *text, long long due)
 {
     queue_job_ex(op, id, text, due, 0, NULL);
@@ -214,42 +234,65 @@ static const char *skip_ws(const char *p)
     return p;
 }
 
-// The notes view (an answer's `v`, as noteAdd / noteSet / notes give it) -> the cache and the server's clock. applied: the job at
-// the head of the queue made this answer; it is marked in the same step, so the panel never draws its change twice.
-static BOOL read_view(const char *v, BOOL applied)
+// The items of a notes view or of a noteArc answer (the JSON array at `items`) into out, at most cap; the count. pin / c / arc are
+// read when present (a server without them never sends them: 0).
+static int parse_note_items(const char *items, Note *out, int cap)
 {
-    HWND post;
-    const char *items = tailmon_jfind(v, "items"), *p;
-    long long now = tailmon_jnum(tailmon_jfind(v, "now"));
-    Note *fresh;
+    const char *p;
     int n = 0;
-
-    if (!items || *items != '[') return FALSE;
-    fresh = (Note *)calloc(NT_ITEMS, sizeof(Note));
-    if (!fresh) return FALSE;
-    for (p = skip_ws(items + 1); p && *p == '{' && n < NT_ITEMS; p = skip_ws(p)) {
+    if (!items || *items != '[') return 0;
+    for (p = skip_ws(items + 1); p && *p == '{' && n < cap; p = skip_ws(p)) {
         const char *next = tailmon_jskip(p), *f;
         AimonBuf b = {0};
         if (!next) break;
         f = tailmon_jfind(p, "id");
         b.failed = FALSE;
-        if (f && tailmon_jstr(f, &b) && b.p && strlen(b.p) < sizeof(fresh[n].id)) snprintf(fresh[n].id, sizeof(fresh[n].id), "%s", b.p);
+        if (f && tailmon_jstr(f, &b) && b.p && strlen(b.p) < sizeof(out[n].id)) snprintf(out[n].id, sizeof(out[n].id), "%s", b.p);
         free(b.p);
         b.p = NULL; b.len = b.cap = 0;
         f = tailmon_jfind(p, "text");
-        if (f && tailmon_jstr(f, &b) && b.p) u8_to_w(b.p, fresh[n].text, NT_MEMO + 1);
+        if (f && tailmon_jstr(f, &b) && b.p) u8_to_w(b.p, out[n].text, NT_MEMO + 1);
         free(b.p);
-        fresh[n].due = tailmon_jnum(tailmon_jfind(p, "due"));
-        fresh[n].k = tailmon_jnum(tailmon_jfind(p, "k")) == 1 ? 1 : 0;
-        fresh[n].ord = (int)tailmon_jnum(tailmon_jfind(p, "ord"));
+        out[n].due = tailmon_jnum(tailmon_jfind(p, "due"));
+        out[n].k = tailmon_jnum(tailmon_jfind(p, "k")) == 1 ? 1 : 0;
+        out[n].ord = (int)tailmon_jnum(tailmon_jfind(p, "ord"));
         f = tailmon_jfind(p, "done");
-        fresh[n].done = f && tailmon_jnum(f) > 0;
+        out[n].done = f && tailmon_jnum(f) > 0;
         f = tailmon_jfind(p, "seen");
-        fresh[n].seen = f && tailmon_jnum(f) > 0;
-        if (fresh[n].id[0]) ++n;
+        out[n].seen = f && tailmon_jnum(f) > 0;
+        f = tailmon_jfind(p, "pin");
+        out[n].pin = f && tailmon_jnum(f) == 1 ? 1 : 0;
+        f = tailmon_jfind(p, "c");
+        out[n].c = f ? nc_color_clamp(tailmon_jnum(f)) : 0;
+        f = tailmon_jfind(p, "arc");
+        out[n].arc_at = f ? tailmon_jnum(f) : 0;
+        if (out[n].id[0]) ++n;
+        else ZeroMemory(&out[n], sizeof(out[n]));
         p = skip_ws(next);
         if (p && *p == ',') p = skip_ws(p + 1);
     }
+    return n;
+}
+
+// The notes view (an answer's `v`, as noteAdd / noteSet / notes give it) -> the cache and the server's clock. applied: the job at
+// the head of the queue made this answer; it is marked in the same step, so the panel never draws its change twice. `feat` and `arc`
+// (the count of archived notes) are read too: a view without `feat` is a server that has no pin, colour or archive (feat 1).
+static BOOL read_view(const char *v, BOOL applied)
+{
+    HWND post;
+    const char *items = tailmon_jfind(v, "items"), *f;
+    long long now = tailmon_jnum(tailmon_jfind(v, "now"));
+    Note *fresh;
+    int n;
+
+    if (!items || *items != '[') return FALSE;
+    fresh = (Note *)calloc(NT_ITEMS, sizeof(Note));
+    if (!fresh) return FALSE;
+    n = parse_note_items(items, fresh, NT_ITEMS);
+    f = tailmon_jfind(v, "feat");
+    InterlockedExchange(&g_feat, f && tailmon_jnum(f) >= 2 ? 2 : 1);
+    f = tailmon_jfind(v, "arc");
+    InterlockedExchange(&g_arcn, f && tailmon_jnum(f) > 0 ? (LONG)tailmon_jnum(f) : 0);
     {
         BOOL changed;
         EnterCriticalSection(&g_cs);
@@ -293,7 +336,10 @@ static BOOL read_view(const char *v, BOOL applied)
 // go out when the server can be reached, and the panel shows the notes with no connection. Text lines (any build reads them):
 //   aimon-notes 1 / acct <account> / off <ms> / tab <0|1> / draft <utf8 hex> / dsync <utf8 hex> / edraft <note id> <utf8 hex> / note <id> <due> <done> <seen> <utf8 hex> <k> <ord>
 //   job <op> <req> <id or -> <due> <flags> <made> <utf8 hex>
-// (k and ord came later: a file without them reads as 할 일 in the server's order.)
+//   feat <1|2> / arcn <n>   (the server's `feat` and the count of archived notes, so the offline panel knows what it may show)
+// (k and ord came later: a file without them reads as 할 일 in the server's order. pin and c, after ord, came with feat 2, and a job's
+// val after its text: a file without them reads as not pinned, no colour, val 0. A file of this build is read by an older one too:
+// it never reads a word past the ones it knows, and a JOB_PIN / JOB_COLOR / JOB_ARC line is dropped there, as an unknown op.)
 
 static BOOL notes_path(WCHAR *out, size_t cch)
 {
@@ -381,6 +427,7 @@ static void notes_save(void)
     aimon_buf_str(&b, off < 0 ? "-" : "");
     put_ll(&b, off < 0 ? -off : off);
     aimon_buf_str(&b, g_tab_saved == 2 ? "\ntab 2\n" : g_tab_saved ? "\ntab 1\n" : "\ntab 0\n");
+    if (g_feat) { aimon_buf_str(&b, g_feat >= 2 ? "feat 2\narcn " : "feat 1\narcn "); put_ll(&b, g_arcn); aimon_buf_str(&b, "\n"); }
     // what was typed and not sent (the new note, and an edit of a note), so a crash or a restart keeps it
     EnterCriticalSection(&g_cs);
     if (WideCharToMultiByte(CP_UTF8, 0, g_draft, -1, utf8, sizeof(utf8), NULL, NULL) <= 0) utf8[0] = 0;
@@ -412,6 +459,8 @@ static void notes_save(void)
         put_hex(&b, utf8);
         aimon_buf_str(&b, notes[i].k ? " 1 " : " 0 ");
         put_ll(&b, notes[i].ord);
+        aimon_buf_str(&b, notes[i].pin ? " 1 " : " 0 ");
+        put_ll(&b, notes[i].c);
         aimon_buf_str(&b, "\n");
     }
     if (loaded && nn == 0) aimon_buf_str(&b, "empty\n");   // a known empty list, not an unknown one
@@ -427,13 +476,15 @@ static void notes_save(void)
         aimon_buf_str(&b, jobs[i].id[0] ? jobs[i].id : "-");
         aimon_buf_str(&b, " ");
         put_ll(&b, jobs[i].due);
-        snprintf(op, sizeof(op), "%d", jobs[i].flags & 7);
+        snprintf(op, sizeof(op), "%d", jobs[i].flags & 15);
         aimon_buf_str(&b, " ");
         aimon_buf_str(&b, op);
         aimon_buf_str(&b, " ");
         put_ll(&b, jobs[i].made);
         aimon_buf_str(&b, " ");
         put_hex(&b, jobs[i].text);
+        aimon_buf_str(&b, " ");
+        put_ll(&b, jobs[i].val);
         aimon_buf_str(&b, "\n");
     }
     free(notes);
@@ -498,6 +549,10 @@ static void notes_load(void)
             if (neg) g_off = -g_off;
         } else if (!strcmp(kind, "tab")) {
             { long long tv = word_ll(&p); g_tab_saved = tv == 1 ? 1 : tv == 2 ? 2 : 0; }
+        } else if (!strcmp(kind, "feat")) {
+            g_feat = word_ll(&p) >= 2 ? 2 : 1;
+        } else if (!strcmp(kind, "arcn")) {
+            g_arcn = (LONG)word_ll(&p);
         } else if (!strcmp(kind, "draft")) {
             word(&p, s_hex, sizeof(s_hex));
             get_hex(s_hex, s_utf8, sizeof(s_utf8));
@@ -526,6 +581,8 @@ static void notes_load(void)
             u8_to_w(s_utf8, n->text, NT_MEMO + 1);
             n->k = word_ll(&p) == 1 ? 1 : 0;
             n->ord = (int)word_ll(&p);
+            n->pin = word_ll(&p) == 1 ? 1 : 0;
+            n->c = nc_color_clamp(word_ll(&p));
             if (n->id[0] == 'n') { ++g_nnotes; any_note = TRUE; }
         } else if (!strcmp(kind, "job") && g_njobs < NT_JOBS) {
             Job *j = &g_jobs[g_njobs];
@@ -536,12 +593,13 @@ static void notes_load(void)
             word(&p, j->id, sizeof(j->id));
             if (!strcmp(j->id, "-")) j->id[0] = 0;
             j->due = word_ll(&p);
-            word(&p, w, sizeof(w)); j->flags = atoi(w) & 7;
+            word(&p, w, sizeof(w)); j->flags = atoi(w) & 15;
             j->made = word_ll(&p);
             if (j->made <= 0) j->made = local_utc_ms();
             word(&p, s_hex, sizeof(s_hex));
             if (strcmp(s_hex, "-") != 0) get_hex(s_hex, j->text, sizeof(j->text));
-            if (j->op >= JOB_ADD && j->op <= JOB_KIND && j->req[0] && (j->op == JOB_ADD ? j->text[0] != 0 : j->id[0] != 0)) ++g_njobs;
+            j->val = (int)word_ll(&p);
+            if (j->op >= JOB_ADD && j->op <= JOB_ARC && j->req[0] && (j->op == JOB_ADD ? j->text[0] != 0 : j->id[0] != 0)) ++g_njobs;
         }
     }
     free(text);
@@ -569,6 +627,13 @@ static BOOL account_ready(void)
                 g_njobs = 0;
                 g_nnotes = 0;
                 g_loaded = FALSE;
+                g_feat = 0;
+                g_arcn = 0;
+                g_hold_n = 0;
+                free(g_arc);   // another account's archive
+                g_arc = NULL;
+                g_arc_n = 0;
+                g_arc_state = NT_ARC_NONE;
                 g_draft[0] = g_edraft[0] = g_edraft_id[0] = g_synced[0] = g_rdraft[0] = g_push_text[0] = 0;   // another account's text
                 g_rdraft_known = g_push_pending = FALSE;
             }
@@ -592,6 +657,76 @@ static BOOL account_ready(void)
 
 enum { JR_RETRY = 0, JR_OK, JR_REFUSED };
 
+// The server took a JOB_ARC or a JOB_DEL: the 보관함 that is open follows at once (a note archived leads it, one restored or deleted
+// leaves it), so it needs no new noteArc. Called before read_view drops the archived note from the list.
+static void arc_answered(const Job *j)
+{
+    int i;
+    EnterCriticalSection(&g_cs);
+    if (g_arc) {
+        for (i = 0; i < g_arc_n; ++i) if (strcmp(g_arc[i].id, j->id) == 0) break;
+        if (i < g_arc_n && (j->op == JOB_DEL || !j->val)) {
+            memmove(g_arc + i, g_arc + i + 1, sizeof(Note) * (size_t)(g_arc_n - i - 1));
+            --g_arc_n;
+            ZeroMemory(&g_arc[g_arc_n], sizeof(Note));
+        } else if (i >= g_arc_n && j->op == JOB_ARC && j->val) {
+            int at;
+            for (at = 0; at < g_nnotes; ++at) if (strcmp(g_notes[at].id, j->id) == 0) break;
+            if (at < g_nnotes) {
+                if (g_arc_n >= NT_ARC) --g_arc_n;
+                memmove(g_arc + 1, g_arc, sizeof(Note) * (size_t)g_arc_n);
+                g_arc[0] = g_notes[at];
+                g_arc[0].pin = 0;
+                g_arc[0].due = 0;
+                g_arc[0].done = FALSE;
+                g_arc[0].arc_at = local_utc_ms() + g_off;
+                ++g_arc_n;
+            }
+        }
+    }
+    LeaveCriticalSection(&g_cs);
+}
+
+// The worker asks the server for the 보관함 (noteArc): into its own buffer, up to NT_ARC notes, kept until notes_arc_close().
+// FALSE: no answer (an older server, or no connection): the state is NT_ARC_FAILED and the panel is told.
+static BOOL do_arc(void)
+{
+    char why[200], req[48], *v;
+    AimonBuf args = {0};
+    Note *fresh;
+    int n = 0;
+    BOOL ok = FALSE;
+    HWND post;
+
+    make_req(req, sizeof(req));
+    aimon_buf_json(&args, req);
+    v = args.failed ? NULL : tailmon_call("noteArc", args.p, NT_SLOT, why, sizeof(why));
+    free(args.p);
+    fresh = v ? (Note *)calloc(NT_ARC + 1, sizeof(Note)) : NULL;
+    if (fresh) {
+        const char *items = tailmon_jfind(v, "items");
+        if (items && *items == '[') { n = parse_note_items(items, fresh, NT_ARC); ok = TRUE; }
+    }
+    EnterCriticalSection(&g_cs);
+    if (g_arc_state == NT_ARC_LOADING) {   // still wanted (the panel did not close meanwhile)
+        if (ok) {
+            free(g_arc);
+            g_arc = fresh;
+            g_arc_n = n;
+            fresh = NULL;
+            g_arc_state = NT_ARC_LOADED;
+        } else {
+            g_arc_state = NT_ARC_FAILED;
+        }
+    }
+    LeaveCriticalSection(&g_cs);
+    free(fresh);
+    free(v);
+    post = g_post_wnd;
+    if (post) PostMessageW(post, WM_NT_VIEW, 0, 0);
+    return ok;
+}
+
 // One call. JR_REFUSED: the server will never take it (invalid_argument, busy, not_found); why holds its words.
 static int do_job(const Job *j, char *why, int cch)
 {
@@ -610,6 +745,10 @@ static int do_job(const Job *j, char *why, int cch)
         if (j->id[0]) aimon_buf_json(&args, j->id);   // the id this PC already shows it under
         else aimon_buf_str(&args, "null");
         aimon_buf_str(&args, (j->flags & JF_MEMO) ? ",1" : ",0");   // the list
+        if (g_feat >= 2 && ((j->flags & JF_PIN) || j->val)) {   // pin, c: only to a server that knows them
+            aimon_buf_str(&args, (j->flags & JF_PIN) ? ",1," : ",0,");
+            put_ll(&args, nc_color_clamp(j->val));
+        }
     } else {
         aimon_buf_json(&args, j->id);
         if (j->op == JOB_DEL) {
@@ -625,6 +764,14 @@ static int do_job(const Job *j, char *why, int cch)
             aimon_buf_str(&args, "}");
         } else if (j->op == JOB_KIND) {
             aimon_buf_str(&args, (j->flags & JF_MEMO) ? ",{\"k\":1}" : ",{\"k\":0}");
+        } else if (j->op == JOB_PIN) {
+            aimon_buf_str(&args, j->val ? ",{\"pin\":1}" : ",{\"pin\":0}");
+        } else if (j->op == JOB_COLOR) {
+            aimon_buf_str(&args, ",{\"c\":");
+            put_ll(&args, nc_color_clamp(j->val));
+            aimon_buf_str(&args, "}");
+        } else if (j->op == JOB_ARC) {
+            aimon_buf_str(&args, j->val ? ",{\"arc\":1}" : ",{\"arc\":0}");
         } else {
             aimon_buf_str(&args, j->op == JOB_DONE ? ",{\"done\":1}" : j->op == JOB_REOPEN ? ",{\"done\":0}" : ",{\"seen\":1}");
         }
@@ -646,6 +793,7 @@ static int do_job(const Job *j, char *why, int cch)
             }
             free(got.p);
         }
+        if (j->op == JOB_ARC || j->op == JOB_DEL) arc_answered(j);   // the 보관함 on show follows (before the view drops the note)
         read_view(v, TRUE);
         free(v);
         return JR_OK;
@@ -817,6 +965,10 @@ static DWORD WINAPI notes_worker(LPVOID param)
             if (ok && g_push_pending) SetEvent(g_ev);
             continue;
         }
+        if (g_arc_state == NT_ARC_LOADING && account_ready()) {   // the 보관함 on show: one asking each time the panel wants it
+            do_arc();
+            continue;
+        }
         if ((g_want || g_open) && ((long)(now - poll_at) >= 0 || InterlockedExchange(&g_wake, 0) || !polled) && account_ready()) {
             polled = do_poll();
             poll_at = GetTickCount() + (polled ? NT_POLL_MS : NT_RETRY_MS);
@@ -848,6 +1000,9 @@ void notes_start(void)
     g_fail_text[0] = 0;
     g_acct[0] = 0;
     g_offline = 0;
+    g_feat = g_arcn = g_arc_state = 0;
+    g_arc = NULL;
+    g_arc_n = g_hold_n = 0;
     InitializeCriticalSection(&g_file_cs);
     calrem_init();
     notes_load();   // changes made offline in the last run, and the last list
@@ -874,6 +1029,9 @@ int notes_stop(DWORD until)
     panel_destroy();   // a deletion waiting for its undo goes into the queue, and the queue into the file
     if (!stuck) {
         notes_save();
+        free(g_arc);
+        g_arc = NULL;
+        g_arc_n = 0;
         if (g_ev) { CloseHandle(g_ev); g_ev = NULL; }
         DeleteCriticalSection(&g_cs);
         DeleteCriticalSection(&g_file_cs);
@@ -888,6 +1046,185 @@ void notes_wake(void)
     if (!g_inited) return;
     InterlockedExchange(&g_wake, 1);
     if (g_ev) SetEvent(g_ev);
+}
+
+#define NT_API static __attribute__((unused))   // the functions of this block are the window's to call: unused until it does is no warning
+
+// ---------------------------------------------------------------------------
+// The Keep-like parts of a note: pin, colour, archive (memo.md part A). The data layer of the 메모 window: nothing here draws. All of it
+// waits for the server's `feat` (2 = it knows pin, c and arc; read from every answer, kept in the file): an older server never sees a
+// key it does not know, and queue_pin / queue_color / queue_arc say FALSE until then. What the window calls:
+//   notes_feat2()                 TRUE once the last answer said feat >= 2: show and queue pin, colour, 보관 only then
+//   Note.pin, Note.c, Row.pin/c   from the answer and from the queue (the offline panel shows a pin or a colour the moment it is made)
+//   queue_pin(id, on)             pin (the note goes last among the pinned) or unpin (first among the unpinned): JOB_PIN
+//   queue_color(id, c)            the colour 0..11 (nc_color_fill / nc_color_ink in aimon_notes_core.h): JOB_COLOR
+//   queue_arc(id, TRUE)           보관: the note leaves the list at once, the 보관함 leads with it; queue_arc(id, FALSE): 복원 from the
+//                                 보관함, or the undo of a 보관 (the note is last in its list): JOB_ARC
+//   queue_job_val(JOB_ADD, NULL, text, due, flags | JF_PIN, c, req)   a new note with a pin and a colour
+//   queue_job(JOB_DEL, id, ...)   deletes a note of the list or of the 보관함
+//   notes_arc_count()             "보관함 (n)": the archived notes, the queue's changes in it
+//   notes_arc_open()              asks for the 보관함 (noteArc, up to NT_ARC notes); the panel gets WM_NT_VIEW when it is in
+//   notes_arc_state()             NT_ARC_NONE / LOADING / LOADED / FAILED (a server that has no archive, or no connection)
+//   notes_arc_view(&n)            the 보관함 now, latest first, the queue's changes in it: a malloc'ed array to free(), NULL (n = -1) until loaded
+//   notes_arc_close()             frees the 보관함 (the 보관함 is left, the panel closes)
+// rows_rebuild() draws the queue into the rows; the 보관함 is not in g_row: notes_arc_view() has it.
+
+NT_API BOOL notes_feat2(void) { return g_feat >= 2; }
+
+NT_API BOOL queue_pin(const char *id, BOOL on)
+{
+    return g_feat >= 2 && id && id[0] && queue_job_val(JOB_PIN, id, NULL, 0, 0, on ? 1 : 0, NULL);
+}
+
+NT_API BOOL queue_color(const char *id, int c)
+{
+    return g_feat >= 2 && id && id[0] && queue_job_val(JOB_COLOR, id, NULL, 0, 0, nc_color_clamp(c), NULL);
+}
+
+// The note as the list has it, kept for an undo: archiving it removes it from the list before the server has answered.
+static void hold_note(const char *id)
+{
+    int i, at = -1;
+    EnterCriticalSection(&g_cs);
+    for (i = 0; i < g_nnotes; ++i) if (strcmp(g_notes[i].id, id) == 0) { at = i; break; }
+    if (at >= 0) {
+        int keep = g_hold_n;
+        for (i = 0; i < g_hold_n; ++i) if (strcmp(g_hold[i].id, id) == 0) { keep = i; break; }
+        if (keep >= NT_HOLD) keep = NT_HOLD - 1;
+        memmove(g_hold + 1, g_hold, sizeof(Note) * (size_t)keep);
+        g_hold[0] = g_notes[at];
+        if (g_hold_n < NT_HOLD && keep == g_hold_n) ++g_hold_n;
+    }
+    LeaveCriticalSection(&g_cs);
+}
+
+NT_API BOOL queue_arc(const char *id, BOOL archive)
+{
+    if (g_feat < 2 || !id || !id[0]) return FALSE;
+    if (archive) hold_note(id);
+    return queue_job_val(JOB_ARC, id, NULL, 0, 0, archive ? 1 : 0, NULL);
+}
+
+// The note of this id from the 보관함 that is open, or one just archived from the list (an undo before the server answered). TRUE: *out has it.
+NT_API BOOL notes_arc_find(const char *id, Note *out)
+{
+    int i;
+    BOOL ok = FALSE;
+    EnterCriticalSection(&g_cs);
+    for (i = 0; g_arc && i < g_arc_n && !ok; ++i) if (strcmp(g_arc[i].id, id) == 0) { *out = g_arc[i]; ok = TRUE; }
+    for (i = 0; i < g_hold_n && !ok; ++i) if (strcmp(g_hold[i].id, id) == 0) { *out = g_hold[i]; ok = TRUE; }
+    LeaveCriticalSection(&g_cs);
+    return ok;
+}
+
+NT_API void notes_arc_open(void)
+{
+    if (g_feat < 2 || !g_inited) return;
+    InterlockedExchange(&g_arc_state, NT_ARC_LOADING);
+    if (g_ev) SetEvent(g_ev);
+}
+
+NT_API int notes_arc_state(void) { return (int)g_arc_state; }
+
+NT_API void notes_arc_close(void)
+{
+    EnterCriticalSection(&g_cs);
+    free(g_arc);
+    g_arc = NULL;
+    g_arc_n = 0;
+    g_arc_state = NT_ARC_NONE;
+    LeaveCriticalSection(&g_cs);
+}
+
+// The 보관함 with the queued changes: a note being archived (JOB_ARC 1) leads it, one being restored (JOB_ARC 0) or deleted (JOB_DEL) is
+// out of it. live: the list the server last gave, arc: its noteArc answer. out holds cap notes; the count.
+static int arc_overlay(const Note *live, int nlive, const Job *jobs, int nj, const Note *arc, int narc, Note *out, int cap)
+{
+    int n = 0, i, k;
+    for (i = 0; i < narc && n < cap; ++i) out[n++] = arc[i];
+    for (k = 0; k < nj; ++k) {
+        const Job *j = &jobs[k];
+        int at = -1, src = -1, add = -1;
+        if (j->applied || (j->op != JOB_ARC && j->op != JOB_DEL) || !j->id[0]) continue;
+        for (i = 0; i < n; ++i) if (strcmp(out[i].id, j->id) == 0) { at = i; break; }
+        if (j->op == JOB_DEL || !j->val) {   // restored or deleted: gone from the 보관함
+            if (at >= 0) { memmove(out + at, out + at + 1, sizeof(Note) * (size_t)(n - at - 1)); --n; }
+            continue;
+        }
+        if (at >= 0 || cap <= 0) continue;
+        for (i = 0; i < nlive; ++i) if (strcmp(live[i].id, j->id) == 0) { src = i; break; }
+        if (src < 0)   // a note written offline and archived before it was sent
+            for (i = 0; i < nj; ++i) if (!jobs[i].applied && jobs[i].op == JOB_ADD && strcmp(jobs[i].id, j->id) == 0) { add = i; break; }
+        if (src < 0 && add < 0) continue;
+        if (n >= cap) --n;
+        memmove(out + 1, out, sizeof(Note) * (size_t)n);
+        if (src >= 0) out[0] = live[src];
+        else {
+            ZeroMemory(&out[0], sizeof(Note));
+            snprintf(out[0].id, sizeof(out[0].id), "%s", jobs[add].id);
+            u8_to_w(jobs[add].text, out[0].text, NT_MEMO + 1);
+            out[0].k = (jobs[add].flags & JF_MEMO) ? 1 : 0;
+            out[0].c = nc_color_clamp(jobs[add].val);
+        }
+        out[0].pin = 0;   // the server drops pin, time and tick when it archives
+        out[0].due = 0;
+        out[0].done = FALSE;
+        out[0].arc_at = j->made + g_off;
+        ++n;
+    }
+    return n;
+}
+
+NT_API Note *notes_arc_view(int *n)
+{
+    Note *out = NULL;
+    EnterCriticalSection(&g_cs);
+    *n = -1;
+    if (g_arc) {
+        int cap = g_arc_n + g_njobs + 1;
+        out = (Note *)calloc((size_t)cap, sizeof(Note));
+        if (out) *n = arc_overlay(g_notes, g_nnotes, g_jobs, g_njobs, g_arc, g_arc_n, out, cap);
+    }
+    LeaveCriticalSection(&g_cs);
+    return out;
+}
+
+// How many notes the 보관함 holds: its own count (the answer's `arc`, or the open 보관함's) and the queue's changes in it.
+static int arc_count_calc(const Note *live, int nlive, const Job *jobs, int nj, const Note *arc, int narc, int base)
+{
+    char seen[NT_JOBS][16];
+    int state[NT_JOBS];   // 1 archived, 0 not (by the queue so far)
+    int ns = 0, count = arc ? narc : base, i, k;
+    for (k = 0; k < nj; ++k) {
+        const Job *j = &jobs[k];
+        BOOL in_live = FALSE, in_add = FALSE;
+        int at = -1;
+        if (j->applied || (j->op != JOB_ARC && j->op != JOB_DEL) || !j->id[0]) continue;
+        for (i = 0; i < ns; ++i) if (strcmp(seen[i], j->id) == 0) { at = i; break; }
+        for (i = 0; i < nlive; ++i) if (strcmp(live[i].id, j->id) == 0) in_live = TRUE;
+        for (i = 0; i < nj; ++i) if (!jobs[i].applied && jobs[i].op == JOB_ADD && strcmp(jobs[i].id, j->id) == 0) in_add = TRUE;
+        if (at < 0 && ns < NT_JOBS) {   // the first change of this note: is it in the 보관함 now?
+            BOOL there = FALSE;
+            if (arc) { for (i = 0; i < narc; ++i) if (strcmp(arc[i].id, j->id) == 0) there = TRUE; }
+            else there = !in_live && !in_add;   // unknown: a note that is not in the list is taken to be archived
+            snprintf(seen[ns], sizeof(seen[ns]), "%s", j->id);
+            state[ns] = there ? 1 : 0;
+            at = ns++;
+        }
+        if (at < 0) continue;
+        if (j->op == JOB_DEL || !j->val) { if (state[at]) { --count; state[at] = 0; } }
+        else if (!state[at] && (in_live || in_add)) { ++count; state[at] = 1; }
+    }
+    return count < 0 ? 0 : count;
+}
+
+NT_API int notes_arc_count(void)
+{
+    int n;
+    EnterCriticalSection(&g_cs);
+    n = arc_count_calc(g_notes, g_nnotes, g_jobs, g_njobs, g_arc, g_arc_n, (int)g_arcn);
+    LeaveCriticalSection(&g_cs);
+    return n;
 }
 
 // ---------------------------------------------------------------------------
@@ -1203,7 +1540,7 @@ void notes_card_click(int kind, int which)
 #define NP_TM_ANIM   3                         // a drag: the others slide aside, the list scrolls at its edges, the dropped row settles
 
 // k: its list; ord: its place there as the server last said; off: drawn this far below its place (a drag)
-typedef struct { char id[16], req[48]; WCHAR text[NT_MEMO + 1]; long long due; BOOL done, pending; int dkey, k, ord; int top, h, th; double off; } Row;
+typedef struct { char id[16], req[48]; WCHAR text[NT_MEMO + 1]; long long due; BOOL done, pending; int dkey, k, ord; int top, h, th; double off; int pin, c; } Row;
 typedef struct { char req[48]; BOOL edit; char id[16]; WCHAR text[NT_MEMO + 1]; int chip, pick_kind, pick_val; long long pick_due; BOOL pick_set; } Sent;
 typedef struct { int k, i; } Hit;
 enum { H_NONE = 0, H_HEAD, H_CLOSE, H_ROW, H_CHECK, H_TRASH, H_UNDO, H_ED_DEL, H_ED_CANCEL, H_CHIP, H_SEND, H_PILL, H_THUMB, H_TAB, H_ED_KIND, H_CAL_BTN,
@@ -2013,6 +2350,32 @@ static void row_reopen(int from)
     row_move(from, at);
 }
 
+// The rows' order is the list's order: a row pinned or unpinned goes where the server puts it (nc_pin_to: after the last open pinned row
+// of its list).
+static void row_pin_slots(NcSlot *sl)
+{
+    int i;
+    for (i = 0; i < g_nrow; ++i) { sl[i].k = g_row[i].k; sl[i].open = !g_row[i].done; sl[i].pin = g_row[i].pin; }
+}
+
+static void row_pin_place(int idx)
+{
+    NcSlot sl[NP_ROWS];
+    row_pin_slots(sl);
+    row_move(idx, nc_pin_to(sl, g_nrow, idx));
+}
+
+// After a drag (JOB_MOVE) the server's pinned-first sort holds: an unpinned row is not above a pinned one, a pinned row not below an unpinned one.
+static void row_clamp_pin(int idx)
+{
+    NcSlot sl[NP_ROWS];
+    int t;
+    if (idx < 0 || idx >= g_nrow || g_row[idx].done) return;
+    row_pin_slots(sl);
+    t = nc_pin_to(sl, g_nrow, idx);
+    if (g_row[idx].pin ? idx > t : idx < t) row_move(idx, t);
+}
+
 // The open to-dos with a time, for the 달력 tab (it shows them on their day; the tick is the 할 일 list's own job).
 static void cal_feed(void)
 {
@@ -2061,6 +2424,8 @@ static void rows_rebuild(void)
         r->done = g_snap[i].done;
         r->k = g_snap[i].k;
         r->ord = g_snap[i].ord;
+        r->pin = g_snap[i].pin;
+        r->c = g_snap[i].c;
     }
     g_waiting = 0;
     for (k = 0; k < nj; ++k) {
@@ -2078,7 +2443,27 @@ static void rows_rebuild(void)
             r->k = (j->flags & JF_MEMO) ? 1 : 0;
             r->due = r->k ? 0 : j->due;
             r->pending = TRUE;
+            r->pin = (j->flags & JF_PIN) ? 1 : 0;
+            r->c = nc_color_clamp(j->val);
+            if (r->pin) row_pin_place((int)(r - g_row));   // among the pinned, last of them
             continue;   // last in its list (the server puts it there)
+        }
+        if (j->op == JOB_ARC && !j->val) {   // 복원 / undo: back, last in its list (the server's rule); from the list as it was or from the 보관함
+            static Note s_found;
+            const Note *src = NULL;
+            int m;
+            if (row_by_id(j->id) || g_nrow >= NP_ROWS) continue;
+            for (m = 0; m < nn; ++m) if (strcmp(g_snap[m].id, j->id) == 0) { src = &g_snap[m]; break; }
+            if (!src && notes_arc_find(j->id, &s_found)) src = &s_found;
+            if (src) {
+                r = &g_row[g_nrow++];
+                ZeroMemory(r, sizeof(*r));
+                lstrcpynA(r->id, src->id, (int)sizeof(r->id));
+                lstrcpynW(r->text, src->text, NT_MEMO + 1);
+                r->k = src->k;
+                r->c = src->c;   // pin, time and tick were dropped when it was archived
+            }
+            continue;
         }
         r = row_by_id(j->id);
         if (!r) continue;
@@ -2088,7 +2473,15 @@ static void rows_rebuild(void)
             if (j->flags & JF_TEXT) utf8_to_w(j->text, r->text, NT_MEMO + 1);
             if ((j->flags & JF_DUE) && !r->k) r->due = j->due;
         } else if (j->op == JOB_MOVE) {
-            if (!r->done) row_move_after((int)(r - g_row), j->text);
+            if (!r->done) { row_move_after((int)(r - g_row), j->text); row_clamp_pin(row_index(j->id)); }
+        } else if (j->op == JOB_PIN) {
+            if (!r->done) { r->pin = j->val ? 1 : 0; row_pin_place((int)(r - g_row)); }
+        } else if (j->op == JOB_COLOR) {
+            r->c = nc_color_clamp(j->val);
+        } else if (j->op == JOB_ARC) {   // 보관: out of the list at once (JOB_ARC 0, the way back, is handled above)
+            int at = (int)(r - g_row);
+            memmove(g_row + at, g_row + at + 1, sizeof(Row) * (size_t)(g_nrow - at - 1));
+            --g_nrow;
         } else if (j->op == JOB_KIND) {
             int to = (j->flags & JF_MEMO) ? 1 : 0;
             if (r->k != to) {   // last in the other list; a 메모장 note has no time and no tick
@@ -2096,6 +2489,7 @@ static void rows_rebuild(void)
                 r->done = FALSE;
                 if (to) r->due = 0;
                 row_move((int)(r - g_row), g_nrow - 1);
+                if (r->pin) row_pin_place(row_index(j->id));   // a pinned note goes among the pinned of its new list
             }
         } else if (j->op == JOB_DEL) {
             int at = (int)(r - g_row);
@@ -4361,6 +4755,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             secretary_dialog_state(SECRETARY_DIALOG_NOTES, NULL, FALSE);
             g_post_wnd = NULL;
             InterlockedExchange(&g_open, 0);
+            notes_arc_close();   // the 보관함 is only there while the panel is
             KillTimer(wnd, NP_TM_UNDO);
             KillTimer(wnd, NP_TM_FLASH);
             KillTimer(wnd, NP_TM_ANIM);
