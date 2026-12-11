@@ -233,6 +233,12 @@ dev(kim.pc, 'calDel', req(), dd);
   ok(fw && fw.at === fw.start - 10080 * 60000, 'a week-long reminder is found too');
   ok(!v.fires.some(x => x.id === nf), 'a reminder due after 3 days is not listed yet');
   [far, wk, nf].forEach(i => dev(kim.pc, 'calDel', req(), i));
+  // 시작할 때: the reminder is due at the start itself, so it is still listed a minute later, and not 11 minutes later
+  const z = dev(kim.pc, 'calAdd', req(), { title: '시작', day: dayKey(0), t: '23:59', rem: 0 }).id;
+  const zs = list(kim.pc).fires.find(x => x.id === z).start;
+  setNow(zs + 60000); ok(list(kim.pc).fires.some(x => x.id === z), 'a reminder at the start is listed just after it');
+  setNow(zs + 11 * 60000); ok(!list(kim.pc).fires.some(x => x.id === z), 'and not 11 minutes after it');
+  dev(kim.pc, 'calDel', req(), z);
 }
 
 /* ======================================================================== one line */

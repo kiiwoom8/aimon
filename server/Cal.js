@@ -199,7 +199,8 @@ function calFires_(doc, now) {
     if (it.rem < 0) return;
     calStarts_(it, today - 1, today + 3 + Math.ceil(it.rem / 1440)).forEach(function (n) {   // a reminder days ahead (up to a week) is due long before its start is 3 days away
       var start = calMs_(calKey_(n), it.t, tz), at = start - it.rem * 60000;
-      if (start > now && at < now + 3 * 86400000) out.push({ id: it.id, day: calKey_(n), t: it.t, at: at, start: start, rem: it.rem, title: it.title });
+      /* 시작할 때 (rem 0) is due at the start itself, so an event stays 10 minutes past it; a reminder an hour late is no reminder */
+      if (start > now - 600000 && at > now - 3600000 && at < now + 3 * 86400000) out.push({ id: it.id, day: calKey_(n), t: it.t, at: at, start: start, rem: it.rem, title: it.title });
     });
   });
   out.sort(function (a, b) { return a.at - b.at; });

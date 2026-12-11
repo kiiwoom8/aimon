@@ -45,6 +45,7 @@ final class CalRemind {
     static final long REFRESH_MS = 60 * 60000L;   // the list is read again at least this often
     static final long BEFORE_MS = 90000L;          // ... and this long before the next reminder
     static final long LATE_MS = 30 * 60000L;   // a reminder more than this late is dropped quietly (an event made with its reminder time already past, a phone that was off)
+    static final long BEGUN_MS = 10 * 60000L;   // still reminded of this long after the event began: 시작할 때 is due at the start itself
     private static final long EARLY_MS = 60000L;   // a wake this much before the time is too early (a reminder shows only when due)
     private static final int KEEP = 60;
 
@@ -163,11 +164,11 @@ final class CalRemind {
 
     /* ------------------------------------------------------------ the pet's card (TailmonService) */
 
-    /** the next reminder that is due and not yet carded; the event has not started (a card for one long begun is no reminder) */
+    /** the next reminder that is due and not yet carded; the event began at most BEGUN_MS ago (a card for one long begun is no reminder) */
     static Fire dueCard(Context c, long localNow, Set<String> carded) {
         long server = localNow + offset(c);
         for (Fire f : cached(c)) {
-            if (f.at > server || server - f.at > LATE_MS || f.start <= server || carded.contains(f.key()) || agendaDone(c, f)) continue;
+            if (f.at > server || server - f.at > LATE_MS || f.start + BEGUN_MS <= server || carded.contains(f.key()) || agendaDone(c, f)) continue;
             return f;
         }
         return null;
@@ -190,7 +191,7 @@ final class CalRemind {
         long server = localNow + offset(c);
         Fire best = null;
         for (Fire f : cached(c)) {
-            if (f.start <= server || server - f.at > LATE_MS || seen(c, f)) continue;
+            if (f.start + BEGUN_MS <= server || server - f.at > LATE_MS || seen(c, f)) continue;
             if (best == null || f.at < best.at) best = f;
         }
         return best;
@@ -271,7 +272,7 @@ final class CalRemind {
             if (f == null || seen(app, f)) return;
             long server = System.currentTimeMillis() + offset(app);
             if (server < f.at - EARLY_MS) return;   // not due yet (the list moved: schedule() sets the right time)
-            if (f.start <= server || server - f.at > LATE_MS) { add(app, "calSeen", f.key()); return; }   // it began already or the time is long past: no reminder any more
+            if (f.start + BEGUN_MS <= server || server - f.at > LATE_MS) { add(app, "calSeen", f.key()); return; }   // it began a while ago or the time is long past: no reminder any more
             add(app, "calSeen", f.key());
             if (agendaDone(app, f)) return;   // the Google event's own card was shown
             add(app, "calKeys", same(f.start, f.title));
