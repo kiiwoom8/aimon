@@ -17,7 +17,10 @@ function clearCommunity() {
 function selectView(view, focus) {
   if (VIEWS.indexOf(view) < 0) view = 'home';
   selectedView = view;
-  if (modShown) { modPushed = false; modShow(''); }   // a tab shows its own first page (모듈: the list)
+  if (modShown) {
+    if (modPushed) try { history.replaceState(null, ''); } catch (e) {}   // 모듈 there means the list, not the page of before
+    modPushed = false; modShow('');
+  }   // a tab shows its own first page (모듈: the list)
   VIEWS.forEach(function (id) {
     $(id).hidden = id !== view;
     var button = document.querySelector('nav [data-view="' + id + '"]');

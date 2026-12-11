@@ -29,8 +29,8 @@
 /* 알람 (docs/SERVER.md "알람"). The server reads the words, works out the repeats, the holidays and the skips, and answers
    every ring time in ms (fires); the page only shows and asks. Every change names a request id kept until the server
    answers, so a retry after a lost connection is the same change. A delete reaches the server when its undo time is over. */
-var al = { v: null, skew: 0, loading: false, shown: false, editing: '', form: null, reqs: {}, gone: {}, del: null, adding: false,
-  said: '', sayTimer: 0, saySerial: 0, again: 0, readAt: 0 };
+var al = { v: null, skew: 0, loading: false, shown: false, editing: '', form: null, reqs: {}, lost: {}, gone: {}, del: null, adding: false,
+  sayTimer: 0, saySerial: 0, readAt: 0 };
 var AL_QUICK = [5, 10, 25, 60], AL_READ = 20000, AL_RING = 3 * 60000;
 var AL_TZ = (function () { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Seoul'; } catch (e) { return 'Asia/Seoul'; } })();
 
@@ -70,7 +70,12 @@ function alLeft(ms, now) {
   var s = Math.max(0, Math.ceil((ms - now) / 1000)), h = Math.floor(s / 3600);
   return (h ? h + ':' + al2(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ':' + al2(s % 60);
 }
-function alMins(n) { return n >= 60 && n % 60 === 0 ? t('{n}시간', { n: n / 60 }) : t('{n}분', { n: n }); }
+function alMins(n) {
+  var s = Math.round(n * 60), m = Math.floor(s / 60);
+  if (s % 60) return (m ? t('{n}분', { n: m }) + ' ' : '') + t('{n}초', { n: s % 60 });
+  n = m;
+  return n >= 60 && n % 60 === 0 ? t('{n}시간', { n: n / 60 }) : t('{n}분', { n: n });
+}
 /* the big line of a row: an alarm's clock, a running timer's time left, a stopped timer's length */
 function alBig(i, now) {
   if (i.kind !== 'timer') return i.t;
@@ -92,23 +97,36 @@ function alSub(i, now) {
 function alReq(key) { return al.reqs[key] || (al.reqs[key] = requestId()); }
 function alView(v) {
   if (!v || !v.items) return;
+  if (al.v && v.seq < al.v.seq) return;   // a slow answer from before a change
   al.v = v; al.readAt = Date.now();
   if (v.now) al.skew = v.now - Date.now();
   alDraw();
 }
+/* The list as the server has it now shows whether a change whose answer was lost was made, so its request id has done its work:
+   kept longer, pressing the same quick timer again much later would be taken for a repeat and add nothing. */
 function alLoad() {
   if (al.loading || !token) return;
   al.loading = true;
-  call('alarms', [], function (v) { al.loading = false; alView(v); }, function () { al.loading = false; al.readAt = Date.now(); alDraw(); },
-    function () { al.loading = false; al.readAt = Date.now(); alDraw(); });
+  var known = al.lost;
+  al.lost = {};
+  var fail = function () { al.loading = false; al.readAt = Date.now(); Object.keys(known).forEach(function (q) { al.lost[q] = known[q]; }); alFix(); };
+  call('alarms', [], function (v) {
+    al.loading = false;
+    Object.keys(known).forEach(function (q) { if (al.reqs[q] === known[q]) delete al.reqs[q]; });
+    alView(v);
+  }, fail, fail);
 }
-/* a change: `key` names it for its request id, kept when the answer is lost */
+/* a change: `key` names it for its request id, kept when the answer is lost until a retry or a new list */
 function alCall(fn, key, o, done, fail) {
   o.req = alReq(key);
+  delete al.lost[key];
+  var failed = function () { if (fail) fail(); alFix(); };
   call(fn, [o], function (v) { delete al.reqs[key]; alView(v); if (done) done(v); },
-    function () { delete al.reqs[key]; if (fail) fail(); else alDraw(true); },
-    function () { if (fail) fail(); else alDraw(true); });
+    function () { delete al.reqs[key]; failed(); },
+    function () { al.lost[key] = o.req; failed(); });
 }
+/* the rows as the data says, also where only the control itself changed (a switch whose change did not reach the server) */
+function alFix() { $('alarmList')._rendered = null; alDraw(); }
 function alSet(id, patch, text) {
   alCall('alarmSet', 'set ' + id + JSON.stringify(patch), { id: id, patch: patch }, function () { if (text) say(text); });
 }
@@ -123,23 +141,17 @@ function alShow(on) {
 }
 function alClear() {
   if (al.del) { clearTimeout(al.del.timer); al.del = null; }
-  al.v = null; al.reqs = {}; al.gone = {}; al.editing = ''; al.form = null; al.shown = false; al.loading = al.adding = false;
+  al.v = null; al.reqs = {}; al.lost = {}; al.gone = {}; al.editing = ''; al.form = null; al.shown = false; al.loading = al.adding = false;
   $('alarmText').value = ''; alHint('');
   $('alarmList').innerHTML = ''; $('alarmList')._rendered = null;
 }
 function alDraw(force) {
-  if (!al.shown || (al.editing && !force)) return;   // the open editor keeps what is typed in it
+  if (!al.shown) return;
   var now = alNow(), items = alItems();
   var key = function (i) { return (i.on ? alRinging(i, now) || alNext(i, now) : 0) || Infinity; };
   items.sort(function (a, b) { return (b.on - a.on) || (key(a) - key(b) || 0) || (a.t < b.t ? -1 : a.t > b.t ? 1 : 0); });
-  var h = al.editing === 'new' ? '<li>' + alEditHtml(null) + '</li>' : '';
-  items.forEach(function (i) { h += '<li data-al="' + esc(i.id) + '">' + (al.editing === i.id ? alEditHtml(i) : alRow(i, now)) + '</li>'; });
-  if (!h) {
-    h = !al.v ? (al.loading || !al.readAt ? '<li><div class="skel" style="height:52px;border-radius:12px"></div></li>'
-      : '<li><button type="button" class="btn sm" data-al-reload="1">' + esc(t('다시 불러오기')) + '</button></li>')
-      : '<li class="mute">' + esc(t('아직 알람이 없어요.')) + '</li>';
-  }
-  stableHtml('alarmList', h);
+  if (al.editing && !force) alRows(items, now);   // the open editor keeps what is typed in it
+  else alList(items, now);
   var full = !!al.v && al.v.items.length >= (al.v.max || 30);
   $('alarmText').disabled = full;
   if (full) alHint(t('알람은 30개까지예요. 필요 없는 알람을 지우면 더 만들 수 있어요.'));
@@ -154,6 +166,33 @@ function alDraw(force) {
     chip.className = 'chip' + (ok ? ' acc' : '');
     chip.innerHTML = icon(ok ? 'mobile_friendly' : 'phonelink_erase') + esc(ok ? t('폰에 예약됨') : t('폰이 아직 받지 못했어요'));
   }
+}
+function alList(items, now) {
+  var h = al.editing === 'new' ? '<li>' + alEditHtml(null) + '</li>' : '';
+  items.forEach(function (i) { h += '<li data-al="' + esc(i.id) + '">' + (al.editing === i.id ? alEditHtml(i) : alRow(i, now)) + '</li>'; });
+  if (!h) {
+    h = !al.v ? (al.loading || !al.readAt ? '<li><div class="skel" style="height:52px;border-radius:12px"></div></li>'
+      : '<li><button type="button" class="btn sm" data-al-reload="1">' + esc(t('다시 불러오기')) + '</button></li>')
+      : '<li class="mute">' + esc(t('아직 알람이 없어요.')) + '</li>';
+  }
+  stableHtml('alarmList', h);
+}
+/* every row but the one being edited, drawn in place */
+function alRows(items, now) {
+  var box = $('alarmList'), seen = {};
+  box._rendered = null;
+  Array.prototype.forEach.call(box.querySelectorAll('li[data-al]'), function (li) {
+    var id = li.dataset.al, i = items.filter(function (x) { return x.id === id; })[0];
+    seen[id] = 1;
+    if (id === al.editing) return;
+    if (i) li.innerHTML = alRow(i, now); else li.remove();
+  });
+  items.forEach(function (i) {
+    if (seen[i.id]) return;
+    var li = document.createElement('li');
+    li.dataset.al = i.id; li.innerHTML = alRow(i, now);
+    box.appendChild(li);
+  });
 }
 function alRow(i, now) {
   var id = esc(i.id), ring = alRinging(i, now), name = i.label || (i.kind === 'timer' ? t('타이머') : i.t);
@@ -173,7 +212,8 @@ function alRow(i, now) {
 function alEditHtml(i) {
   var f = al.form, opt = function (v, text, cur) { return '<option value="' + v + '"' + (String(v) === String(cur) ? ' selected' : '') + '>' + esc(text) + '</option>'; };
   var h = '<form class="al-edit" id="alEdit" autocomplete="off">';
-  if (f.kind === 'timer') h += '<label class="field">' + esc(t('몇 분')) + '<input type="number" id="alMins" min="1" max="1440" step="1" required value="' + esc(f.mins) + '"></label>';
+  if (f.kind === 'timer') h += '<div class="al-two"><label class="field">' + esc(t('몇 분')) + '<input type="number" id="alMins" min="0" step="1" required inputmode="numeric" value="' + Math.floor(f.mins + 1e-6) + '"></label>' +
+    '<label class="field">' + esc(t('초')) + '<input type="number" id="alSecs" min="0" max="59" step="1" required inputmode="numeric" value="' + Math.round(f.mins * 60) % 60 + '"></label></div>';
   else {
     h += '<div class="al-two"><label class="field">' + esc(t('시각')) + '<input type="time" id="alTime" required value="' + esc(f.t) + '"></label>' +
       '<label class="field" id="alDateBox"' + (f.days ? ' hidden' : '') + '>' + esc(t('날짜')) + '<input type="date" id="alDate" value="' + esc(f.date) + '" min="' + alDate(Date.now()) + '"></label></div>' +
@@ -193,7 +233,7 @@ function alEdit(id) {
   if (id !== 'new' && !i) return;
   var d = new Date(now + 60 * 60000);
   var at = i && i.kind !== 'timer' ? alNext(i, now) || (i.at > now ? i.at : 0) : 0;
-  al.form = i ? { kind: i.kind || 'alarm', t: i.t || '', days: i.days || 0, date: at && !i.days ? alDate(at) : '', mins: i.mins || 10, label: i.label || '', dev: i.dev || 'auto', snz: i.snz || 5, rise: i.rise ? 1 : 0, hol: i.hol ? 1 : 0 }
+  al.form = i ? { kind: i.kind || 'alarm', on: i.on, t: i.t || '', days: i.days || 0, date: at && !i.days ? alDate(at) : '', mins: i.mins || 10, label: i.label || '', dev: i.dev || 'auto', snz: i.snz || 5, rise: i.rise ? 1 : 0, hol: i.hol ? 1 : 0 }
     : { kind: 'alarm', t: al2(d.getHours()) + ':00', days: 0, date: '', mins: 10, label: '', dev: 'auto', snz: 5, rise: 1, hol: 0 };
   al.editing = id;
   alDraw(true);
@@ -212,8 +252,9 @@ function alSave() {
   var f = al.form, id = al.editing, n = { label: $('alLabel').value.trim(), dev: $('alDev').value, snz: Number($('alSnz').value), rise: $('alRise').checked ? 1 : 0 };
   if (!f || al.adding) return;
   if (f.kind === 'timer') {
-    n.mins = Math.floor(Number($('alMins').value));
-    if (!(n.mins >= 1 && n.mins <= 1440)) { $('alMins').focus(); return; }
+    var secs = Math.floor(Number($('alMins').value)) * 60 + Math.floor(Number($('alSecs').value));
+    if (!(secs > 0)) { $('alMins').focus(); return; }
+    n.mins = secs === Math.round(f.mins * 60) ? f.mins : secs / 60;   // unchanged is not sent: it would start the timer again
   } else {
     n.t = $('alTime').value; n.days = 0;
     if (!/^\d\d:\d\d$/.test(n.t)) { $('alTime').focus(); return; }
@@ -227,6 +268,7 @@ function alSave() {
     if (at > alNow()) patch.at = at;
     else if (date !== f.date) { say(t('이미 지난 시각이에요. 다른 시각을 골라 주세요.')); return; }   // an unchanged date with an earlier time: the server takes the next time of it
   }
+  if (id !== 'new' && !f.on && (patch.t !== undefined || patch.days !== undefined || patch.at !== undefined)) patch.on = 1;   // a new time for an alarm that is off is meant to ring
   if (!Object.keys(patch).length) { alEndEdit(); return; }
   var done = function () { al.adding = false; alEndEdit(); say(t('저장했어요.')); }, fail = function () { al.adding = false; alBusy(false); };
   al.adding = true; alBusy(true);
@@ -240,7 +282,7 @@ function alDelNow() {
   var d = al.del;
   if (!d) return;
   al.del = null; clearTimeout(d.timer);
-  var back = function () { delete al.gone[d.id]; alDraw(true); };
+  var back = function () { delete al.gone[d.id]; };
   alCall('alarmDel', 'del ' + d.id, { id: d.id }, function () { delete al.gone[d.id]; alDraw(); }, back);
 }
 function alDelete(id) {

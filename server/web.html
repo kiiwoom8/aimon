@@ -2034,7 +2034,7 @@ window.addEventListener('popstate', function (e) {
   var k = e.state && e.state.mod, was = modShown;
   modPushed = !!k;
   if (!last) return;
-  if (k && modOn(k)) { selectView('community', false); modOpen(k, false); window.scrollTo(0, 0); }
+  if (k && modOn(k)) { modShow(''); selectView('community', false); modOpen(k, false); window.scrollTo(0, 0); }
   else if (was) modLeave(was);
 });
 $('modBack').addEventListener('click', modClose);
@@ -2915,6 +2915,7 @@ function start(hash, clearHash) {
     if (r && r.ok) { render(r.v); live(); } else ask();
   });
 }
+if (history.state && history.state.mod) history.replaceState(null, '');   // reloaded on a module's page: the page starts anew
 start(location.hash, function () { history.replaceState(null, '', location.pathname + location.search); });
 </script>
 </body>
