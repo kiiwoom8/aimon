@@ -5642,6 +5642,16 @@ module page, `TailmonBoot` setting AlarmManager before its pet gate. Manifest: `
   A notification-only fallback rings when Android refuses the foreground service. `Tx.t` with a ternary inside hides rows
   from `i18n_test`: write `cond ? Tx.t("A") : Tx.t("B")`.
 
+### 2026-12-11: alarms ring on the PC (`aimon_alarm.c`) and what the server decides (`server/Alarms.js`)
+
+- **The server alone computes when an alarm rings** and hands out absolute times, so no device has repeat days, holidays or time zones in it. The PC keeps
+  the last list on disk and answers itself first (`apply_done`), then tells the server; a list read while an answer waits is dropped.
+- **A time seen late asks first.** A PC that wakes or starts after the ring would otherwise sound one stopped on the phone an hour ago: over 20 s late it waits for one read (15 s at most).
+- **The sound is a loop made in code.** `PlaySoundW` has one voice: a bubble tone would end the alarm, so `bubble_sound` is silent while one rings.
+- **The ring's card is put back every second**, because the bubble, the full-screen rule and other cards all hide `note`; other cards wait while it is up.
+- Words: "3시 15분 전" is a quarter to three, "10분 전" alone is refused; 오후 12시 10분 전 is 11:50.
+- Rule: a time rule is tested with a made clock (`tools/alarm_test.c` replaces `GetTickCount`, the system time and the server). Not heard on a real speaker or woken from a real sleep yet.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### Branches on `origin` (2026-10-30)

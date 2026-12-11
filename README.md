@@ -1527,6 +1527,8 @@ in Common Controls v6, per-monitor DPI and the supported Windows versions) and
 the version info. Regenerate the icon with `mingw32-make icon` after changing
 its drawing code. A GitHub Actions build check (`build.yml`) compiles 32-bit and
 64-bit with `-Werror` on every branch except `master` and on pull requests.
+`mingw32-make alarm-test` builds `tools\alarm_test.exe`, which checks when the alarms ring, with a made clock (no sound, window or server).
+
 `mingw32-make slots-test` builds `tools\slots_test.exe`, which checks the 30-slot config reading, in-place line saving and the Drive copy's `format = 2`.
 `mingw32-make shutdown-test` builds `tools\shutdown_test.exe`, which checks the
 scheduled shutdown's timing against a fake clock and never shuts down.

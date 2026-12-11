@@ -1,0 +1,813 @@
+// aimon_alarm.c - 알람 on this PC (docs/SERVER.md "알람"; [modules] alarm, alarm_wake). The server works out when the account's
+// alarms ring (server/Alarms.js) and hands out absolute times; this file rings them: a sound made in code, and a card beside
+// her (in the screen's corner while she is elsewhere; a tray balloon without a pet) with 끄기 and 다시 알림.
+//
+// Threads: the UI thread decides and rings, on its own timer (every second while something rings or is about to, else at most
+// 30 s ahead); one worker does the calls (tailmon_call slot 5) and writes "<settings>.alarms": the last answer and the
+// 끄기 / 다시 알림 not sent yet, so alarms ring with no network and after a restart. Such an answer is applied here at once
+// (apply_done), and a list read from the server replaces ours only when none is waiting.
+//
+// Kept: a time is rung once (g_passed); nothing rings more than 10 minutes late (up to 60: a card says it was missed); a time
+// seen late is rung only after one try to hear from the server, so what was stopped elsewhere while this PC slept stays quiet.
+
+#include "common.h"
+#include "aimon_text.h"
+
+#include <mmsystem.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+
+#define AL_SLOT        5                  // tailmon_presence.c TP_PARCEL_SLOTS
+#define AL_MAX         30
+#define AL_FIRES       24
+#define AL_JOBS        12
+#define AL_POLL_MS     (30 * 60000)       // the long poll says when the document changes; this is the spare
+#define AL_RETRY_MS    30000              // an answer not sent
+#define AL_READ_MS     60000              // a list not read
+#define AL_RING_MS     180000
+#define AL_TIMER_MS    60000              // a timer rings this long
+#define AL_LATE_MS     (10 * 60000)       // rung up to this late, up to AL_MISSED_MS a card says it was missed
+#define AL_MISSED_MS   (60 * 60000)
+#define AL_STALE_MS    20000              // a time this late asks the server first ...
+#define AL_HEAR_MS     15000              // ... for at most this long
+#define AL_IDLE_MS     (10 * 60000)       // dev `auto`: this PC is in use with input this recent
+#define AL_JOB_KEEP    (24LL * 3600000)   // an answer offline this long is dropped
+#define AL_AUTOS       3                  // as ALARMS_.AUTOS in server/Alarms.js
+#define AL_RISE_MS     60000              // the sound grows from 20% to 100% over this
+#define AL_STEP_MS     10000              // in steps of this
+
+typedef struct {
+    char id[16], dev[8];
+    WCHAR label[128];
+    BOOL timer, rise;
+    int snz, autos, rev, nf;
+    long long fires[AL_FIRES];
+} Alarm;
+typedef struct { char req[48], id[16], act[8]; long long at, w; } Job;
+
+static CRITICAL_SECTION g_cs;
+static HANDLE g_ev, g_thread;
+static volatile LONG g_stop, g_wake, g_inited, g_dirty;
+static volatile LONG g_tries;             // reads of the list finished, whatever came of them
+
+// under g_cs
+static Alarm g_al[AL_MAX];
+static int g_n, g_phone, g_armed;
+static long long g_off;                   // the server's clock minus this PC's
+static char g_acct[48], *g_raw;           // the account and the server's answer as it came
+static Job g_jobs[AL_JOBS];
+static int g_njobs;
+
+// UI thread
+static struct { BOOL on; char id[16]; long long at; DWORD since; WCHAR label[128]; BOOL timer, rise; int snz, level; } g_ring;
+static struct { char id[16]; long long at; } g_passed[64];
+static int g_npassed;
+static UINT_PTR g_tick;
+static BOOL g_hear;                       // a late time waits for the server ...
+static LONG g_hear_tries;
+static DWORD g_hear_since;
+static long long g_drift;                 // this PC's clock against its tick count: a jump = somebody set the clock
+static BOOL g_was_on;                     // the module, at the last look
+static HANDLE g_rouse;                    // alarm_wake's timer
+static long long g_rouse_at;
+static BYTE *g_wav;
+
+static long long local_utc_ms(void)
+{
+    FILETIME ft;
+    ULARGE_INTEGER u;
+    GetSystemTimeAsFileTime(&ft);
+    u.LowPart = ft.dwLowDateTime;
+    u.HighPart = ft.dwHighDateTime;
+    return (long long)((u.QuadPart - 116444736000000000ULL) / 10000ULL);
+}
+
+// A number written by hand (the msvcrt of MinGW.org has no %lld).
+static void put_ll(AimonBuf *b, long long v)
+{
+    char num[24], c[2] = {0, 0};
+    int n = 0;
+    unsigned long long u = v < 0 ? 0 : (unsigned long long)v;
+    do { num[n++] = (char)('0' + (int)(u % 10)); u /= 10; } while (u && n < 23);
+    while (n > 0) { c[0] = num[--n]; aimon_buf_str(b, c); }
+}
+
+static void wipe(void *p, size_t n)
+{
+    volatile char *c = (volatile char *)p;
+    while (n--) *c++ = 0;
+}
+
+static const char *skip_ws(const char *p)
+{
+    while (p && (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')) ++p;
+    return p;
+}
+
+static void get_str(const char *obj, const char *key, char *out, size_t cch)
+{
+    AimonBuf b = {0};
+    const char *v = tailmon_jfind(obj, key);
+    out[0] = 0;
+    if (v && tailmon_jstr(v, &b) && b.p && strlen(b.p) < cch) snprintf(out, cch, "%s", b.p);
+    free(b.p);
+}
+
+static int get_int(const char *obj, const char *key)
+{
+    const char *v = tailmon_jfind(obj, key);
+    return v ? (int)tailmon_jnum(v) : 0;
+}
+
+// ---------------------------------------------------------------------------
+// The list
+
+// The server's answer -> the list. Under g_cs.
+static BOOL read_view(const char *v)
+{
+    const char *items = tailmon_jfind(v, "items"), *p, *f;
+    int n = 0;
+
+    if (!items || *items != '[') return FALSE;
+    ZeroMemory(g_al, sizeof(g_al));
+    for (p = skip_ws(items + 1); p && *p == '{' && n < AL_MAX; p = skip_ws(p)) {
+        const char *next = tailmon_jskip(p);
+        Alarm *a = &g_al[n];
+        char utf8[400], kind[8];
+        if (!next) break;
+        get_str(p, "id", a->id, sizeof(a->id));
+        get_str(p, "dev", a->dev, sizeof(a->dev));
+        get_str(p, "kind", kind, sizeof(kind));
+        get_str(p, "label", utf8, sizeof(utf8));
+        if (MultiByteToWideChar(CP_UTF8, 0, utf8, -1, a->label, 128) <= 0) a->label[0] = 0;
+        a->timer = strcmp(kind, "timer") == 0;
+        a->rise = get_int(p, "rise") != 0;
+        a->snz = get_int(p, "snz");
+        if (a->snz < 1 || a->snz > 60) a->snz = 5;
+        a->autos = get_int(p, "autos");
+        a->rev = get_int(p, "rev");
+        f = tailmon_jfind(p, "fires");
+        for (f = f && *f == '[' ? skip_ws(f + 1) : NULL; f && *f >= '0' && *f <= '9' && a->nf < AL_FIRES; ) {
+            a->fires[a->nf++] = tailmon_jnum(f);
+            f = skip_ws(tailmon_jskip(f));
+            if (f && *f == ',') f = skip_ws(f + 1);
+        }
+        if (a->id[0]) ++n;
+        p = skip_ws(next);
+        if (p && *p == ',') ++p;
+    }
+    g_n = n;
+    g_phone = get_int(v, "phone");
+    g_armed = get_int(v, "armed");
+    return TRUE;
+}
+
+static Alarm *find(const char *id)
+{
+    int i;
+    for (i = 0; i < g_n; ++i) if (strcmp(g_al[i].id, id) == 0) return &g_al[i];
+    return NULL;
+}
+
+// What an answer to a ring does to our copy of the list, as alarmDone_ of server/Alarms.js does to the account's. Under g_cs.
+static void apply_done(const Job *j)
+{
+    Alarm *a = find(j->id);
+    BOOL again;
+    int i, n = 0;
+
+    if (!a) return;
+    for (i = 0; i < a->nf; ++i) if (a->fires[i] > j->at) a->fires[n++] = a->fires[i];
+    a->nf = n;
+    again = strcmp(j->act, "snooze") == 0;
+    if (again) a->autos = 0;
+    else if (strcmp(j->act, "auto") == 0 && a->autos < AL_AUTOS) { ++a->autos; again = TRUE; }
+    else a->autos = 0;
+    if (!again) return;
+    {
+        long long at = (j->w > j->at ? j->w : j->at) + a->snz * 60000LL;
+        if (a->nf == AL_FIRES) --a->nf;
+        for (i = a->nf; i > 0 && a->fires[i - 1] > at; --i) a->fires[i] = a->fires[i - 1];
+        a->fires[i] = at;
+        ++a->nf;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// "<settings>.alarms": the account, the clock's difference, an answer not sent yet per line, then the server's list as it came
+
+static BOOL alarms_path(WCHAR *out, size_t cch)
+{
+    const WCHAR *ini = config_path(), *dot = wcsrchr(ini, L'.'), *slash = wcsrchr(ini, L'\\');
+    size_t stem = (dot && (!slash || dot > slash)) ? (size_t)(dot - ini) : wcslen(ini);
+    if (!stem || stem + 8 > cch) return FALSE;
+    memcpy(out, ini, stem * sizeof(WCHAR));
+    lstrcpynW(out + stem, L".alarms", 8);
+    return TRUE;
+}
+
+static void alarms_save(void)
+{
+    WCHAR path[APP_PATH_MAX], tmp[APP_PATH_MAX + 8];
+    AimonBuf b = {0};
+    HANDLE f;
+    DWORD wrote = 0;
+    int i;
+
+    if (!alarms_path(path, APP_PATH_MAX)) return;
+    EnterCriticalSection(&g_cs);
+    aimon_buf_str(&b, "acct ");
+    aimon_buf_str(&b, g_acct[0] ? g_acct : "-");
+    aimon_buf_str(&b, g_off < 0 ? " -" : " +");
+    put_ll(&b, g_off < 0 ? -g_off : g_off);
+    aimon_buf_str(&b, "\n");
+    for (i = 0; i < g_njobs; ++i) {
+        const Job *j = &g_jobs[i];
+        aimon_buf_str(&b, "done ");
+        aimon_buf_str(&b, j->req);
+        aimon_buf_str(&b, " ");
+        aimon_buf_str(&b, j->id);
+        aimon_buf_str(&b, " ");
+        aimon_buf_str(&b, j->act);
+        aimon_buf_str(&b, " ");
+        put_ll(&b, j->at);
+        aimon_buf_str(&b, " ");
+        put_ll(&b, j->w);
+        aimon_buf_str(&b, "\n");
+    }
+    if (g_raw) aimon_buf_str(&b, g_raw);
+    LeaveCriticalSection(&g_cs);
+    if (!b.failed && b.p) {
+        _snwprintf(tmp, APP_PATH_MAX + 8, L"%ls.tmp", path);
+        tmp[APP_PATH_MAX + 7] = 0;
+        f = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (f != INVALID_HANDLE_VALUE) {
+            BOOL ok = WriteFile(f, b.p, (DWORD)b.len, &wrote, NULL) && wrote == (DWORD)b.len;
+            CloseHandle(f);
+            if (!ok || !MoveFileExW(tmp, path, MOVEFILE_REPLACE_EXISTING)) DeleteFileW(tmp);
+        }
+    }
+    free(b.p);
+}
+
+// The whole file -> the list and the queue.
+static void alarms_parse(char *text)
+{
+    char *line = text, *next;
+    int i;
+
+    for (; line && *line && *line != '{'; line = next) {
+        char at[24], w[24], act[8];
+        Job j;
+        next = strchr(line, '\n');
+        if (next) *next++ = 0;
+        ZeroMemory(&j, sizeof(j));
+        if (strncmp(line, "acct ", 5) == 0) {
+            char acct[48], off[24];
+            if (sscanf(line, "acct %47s %23s", acct, off) == 2 && strcmp(acct, "-") != 0) {
+                snprintf(g_acct, sizeof(g_acct), "%s", acct);
+                g_off = tailmon_jnum(off + 1) * (off[0] == '-' ? -1 : 1);
+            }
+        } else if (sscanf(line, "done %47s %15s %7s %23s %23s", j.req, j.id, act, at, w) == 5 && g_njobs < AL_JOBS) {
+            snprintf(j.act, sizeof(j.act), "%s", act);
+            j.at = tailmon_jnum(at);
+            j.w = tailmon_jnum(w);
+            g_jobs[g_njobs++] = j;
+        }
+    }
+    if (!line || *line != '{' || !g_acct[0] || !read_view(line)) return;
+    g_raw = _strdup(line);
+    for (i = 0; i < g_njobs; ++i) apply_done(&g_jobs[i]);
+}
+
+// At the start, before the worker runs.
+static void alarms_load(void)
+{
+    WCHAR path[APP_PATH_MAX];
+    HANDLE f;
+    LARGE_INTEGER size;
+    char *text;
+    DWORD got = 0;
+
+    if (!alarms_path(path, APP_PATH_MAX)) return;
+    f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return;
+    if (GetFileSizeEx(f, &size) && size.QuadPart > 0 && size.QuadPart < 1024 * 1024 && (text = (char *)malloc((size_t)size.QuadPart + 1)) != NULL) {
+        if (ReadFile(f, text, (DWORD)size.QuadPart, &got, NULL)) {
+            text[got] = 0;
+            alarms_parse(text);
+        }
+        free(text);
+    }
+    CloseHandle(f);
+}
+
+// ---------------------------------------------------------------------------
+// The worker
+
+// Signed in with Google; another account (or none) drops this one's alarms.
+static BOOL account_ready(void)
+{
+    static int misses;
+    AimonId id;
+    BOOL ok = aimon_identity(&id) && id.email[0] && id.account[0], changed;
+
+    misses = ok ? 0 : misses + 1;
+    if (!ok && misses < 3) { wipe(&id, sizeof(id)); return FALSE; }   // one failed read of its file is no sign-out
+    EnterCriticalSection(&g_cs);
+    changed = strcmp(g_acct, ok ? id.account : "") != 0;
+    if (changed) {
+        g_n = g_njobs = 0;
+        g_off = 0;
+        free(g_raw);
+        g_raw = NULL;
+        snprintf(g_acct, sizeof(g_acct), "%s", ok ? id.account : "");
+    }
+    LeaveCriticalSection(&g_cs);
+    wipe(&id, sizeof(id));
+    if (changed) { InterlockedExchange(&g_dirty, 1); InterlockedExchange(&g_wake, 1); }
+    return ok;
+}
+
+// The server's list becomes ours (v is freed or kept), unless an answer of ours it does not know yet is waiting.
+static BOOL take_view(char *v)
+{
+    const char *now = v ? tailmon_jfind(v, "now") : NULL;
+    BOOL ok = FALSE;
+
+    EnterCriticalSection(&g_cs);
+    if (now && !g_njobs && read_view(v)) {
+        g_off = tailmon_jnum(now) - local_utc_ms();
+        free(g_raw);
+        g_raw = v;
+        v = NULL;
+        ok = TRUE;
+    }
+    LeaveCriticalSection(&g_cs);
+    free(v);
+    if (ok) {
+        InterlockedExchange(&g_dirty, 1);
+        if (g_main_wnd) PostMessageW(g_main_wnd, WM_APP_ALARM, 0, 0);
+    }
+    return ok;
+}
+
+static char *send_done(const Job *j, char *why, int cch)
+{
+    AimonBuf b = {0};
+    char *v;
+    aimon_buf_str(&b, "{\"req\":");
+    aimon_buf_json(&b, j->req);
+    aimon_buf_str(&b, ",\"id\":");
+    aimon_buf_json(&b, j->id);
+    aimon_buf_str(&b, ",\"act\":");
+    aimon_buf_json(&b, j->act);
+    aimon_buf_str(&b, ",\"at\":");
+    put_ll(&b, j->at);
+    aimon_buf_str(&b, ",\"w\":");
+    put_ll(&b, j->w);
+    aimon_buf_str(&b, "}");
+    v = b.failed ? NULL : tailmon_call("alarmDone", b.p, AL_SLOT, why, cch);
+    free(b.p);
+    return v;
+}
+
+static DWORD WINAPI alarm_worker(LPVOID param)
+{
+    DWORD poll_at = GetTickCount(), retry_at = poll_at;
+    int fails = 0;
+    (void)param;
+
+    while (!g_stop) {
+        char why[256], *v;
+        Job job;
+        BOOL have, ok, refused;
+        DWORD now;
+
+        ZeroMemory(&job, sizeof(job));
+        WaitForSingleObject(g_ev, 5000);
+        if (g_stop) break;
+        if (InterlockedExchange(&g_dirty, 0)) alarms_save();
+        now = GetTickCount();
+        if (!account_ready()) { if (InterlockedExchange(&g_wake, 0)) InterlockedIncrement(&g_tries); continue; }
+        EnterCriticalSection(&g_cs);
+        have = g_njobs > 0;
+        if (have) job = g_jobs[0];
+        LeaveCriticalSection(&g_cs);
+        if (have) {
+            if ((long)(now - retry_at) < 0 && !g_wake) continue;
+            InterlockedExchange(&g_wake, 0);
+            why[0] = 0;
+            v = send_done(&job, why, sizeof(why));
+            refused = !v && (strstr(why, "invalid_argument") || strstr(why, "not_found"));
+            ok = v || refused || local_utc_ms() - job.w > AL_JOB_KEEP;
+            if (ok) {
+                EnterCriticalSection(&g_cs);
+                if (g_njobs && strcmp(g_jobs[0].req, job.req) == 0)
+                    memmove(g_jobs, g_jobs + 1, sizeof(g_jobs[0]) * (size_t)--g_njobs);
+                have = g_njobs > 0;
+                LeaveCriticalSection(&g_cs);
+                fails = 0;
+                InterlockedExchange(&g_dirty, 1);
+                if (!take_view(v) && !have) InterlockedExchange(&g_wake, 1);   // refused: the list as the server has it
+                SetEvent(g_ev);
+            } else {
+                retry_at = now + (DWORD)(++fails > 5 ? AL_RETRY_MS : 5000 * fails);
+                if (fails == 1) app_log(L"alarm: an answer waits for the connection (%hs)", why);
+            }
+            InterlockedIncrement(&g_tries);
+        } else if ((g_cfg.module_alarm && (long)(now - poll_at) >= 0) || InterlockedExchange(&g_wake, 0)) {
+            InterlockedExchange(&g_wake, 0);
+            ok = take_view(tailmon_call("alarms", "", AL_SLOT, why, sizeof(why)));
+            poll_at = GetTickCount() + (ok ? AL_POLL_MS : AL_READ_MS);
+            InterlockedIncrement(&g_tries);
+            if (ok) SetEvent(g_ev);   // the file
+        }
+    }
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+// The sound: two seconds, looped. An alarm: four rising chimes; a timer: three double beeps.
+
+#define RATE  22050
+#define WAV_N (RATE * 2)
+
+static void put32(BYTE *p, DWORD v) { p[0] = (BYTE)v; p[1] = (BYTE)(v >> 8); p[2] = (BYTE)(v >> 16); p[3] = (BYTE)(v >> 24); }
+
+static void sound_make(BYTE *wav, BOOL timer, double gain)
+{
+    static const double chime[4] = {659.3, 784.0, 987.8, 1318.5};   // E5 G5 B5 E6
+    int i, k, n = timer ? 6 : 4;
+
+    memcpy(wav, "RIFF", 4);
+    put32(wav + 4, 36 + WAV_N * 2);
+    memcpy(wav + 8, "WAVEfmt ", 8);
+    put32(wav + 16, 16);
+    put32(wav + 20, 1 | 1 << 16);          // PCM, mono
+    put32(wav + 24, RATE);
+    put32(wav + 28, RATE * 2);
+    put32(wav + 32, 2 | 16 << 16);         // 16 bits
+    memcpy(wav + 36, "data", 4);
+    put32(wav + 40, WAV_N * 2);
+    for (i = 0; i < WAV_N; ++i) {
+        double s = 0, t;
+        int v;
+        for (k = 0; k < n; ++k) {
+            double from = timer ? (k / 2) * 0.5 + (k % 2) * 0.16 : k * 0.22, len = timer ? 0.11 : 0.6, hz = timer ? 1046.5 : chime[k], env;
+            t = (double)i / RATE - from;
+            if (t < 0 || t >= len) continue;
+            env = (t < 0.008 ? t / 0.008 : 1) * exp(-t * (timer ? 8 : 6)) * (len - t < 0.02 ? (len - t) / 0.02 : 1);
+            s += env * (sin(6.2831853 * hz * t) + 0.3 * sin(12.5663706 * hz * t));
+        }
+        v = (int)(s * gain * 0.55 * 32767);
+        if (v > 32767) v = 32767;
+        if (v < -32767) v = -32767;
+        wav[44 + 2 * i] = (BYTE)v;
+        wav[45 + 2 * i] = (BYTE)(v >> 8);
+    }
+}
+
+static void sound_stop(void) { PlaySoundW(NULL, NULL, 0); }
+
+static void sound_play(BOOL timer, double gain)
+{
+    if (!g_wav) g_wav = (BYTE *)malloc(44 + WAV_N * 2);
+    if (!g_wav) return;
+    sound_stop();   // the buffer is the one playing
+    sound_make(g_wav, timer, gain);
+    PlaySoundW((LPCWSTR)g_wav, NULL, SND_MEMORY | SND_ASYNC | SND_LOOP | SND_NODEFAULT);
+}
+
+// ---------------------------------------------------------------------------
+// Ringing (UI thread)
+
+static long long server_now(void)
+{
+    long long off;
+    EnterCriticalSection(&g_cs);
+    off = g_off;
+    LeaveCriticalSection(&g_cs);
+    return local_utc_ms() + off;
+}
+
+static void pass(const char *id, long long at)
+{
+    snprintf(g_passed[g_npassed].id, sizeof(g_passed[0].id), "%s", id);
+    g_passed[g_npassed].at = at;
+    g_npassed = (g_npassed + 1) % (int)(sizeof(g_passed) / sizeof(g_passed[0]));
+}
+
+static BOOL was_passed(const char *id, long long at)
+{
+    size_t i;
+    for (i = 0; i < sizeof(g_passed) / sizeof(g_passed[0]); ++i)
+        if (g_passed[i].at == at && strcmp(g_passed[i].id, id) == 0) return TRUE;
+    return FALSE;
+}
+
+// dev `auto`: a phone always rings; this PC too while it is in use, and in any case with no phone, or with one that has not
+// heard of the alarm's last change yet. Under g_cs.
+static BOOL alone(const Alarm *a) { return !g_phone || g_armed < a->rev; }
+
+static BOOL rings_here(const Alarm *a)
+{
+    LASTINPUTINFO lii = {sizeof(lii), 0};
+    if (strcmp(a->dev, "phone") == 0) return FALSE;
+    if (strcmp(a->dev, "auto") != 0 || alone(a)) return TRUE;
+    return !input_session_away() && GetLastInputInfo(&lii) && GetTickCount() - lii.dwTime < AL_IDLE_MS;
+}
+
+// Queues what became of a ring and does it to our copy of the list.
+static void answer(const char *id, long long at, const char *act)
+{
+    static unsigned serial;
+    LARGE_INTEGER q;
+    Job j;
+
+    ZeroMemory(&j, sizeof(j));
+    QueryPerformanceCounter(&q);
+    snprintf(j.req, sizeof(j.req), "pca%08lx%08lx%04x%04lx", (unsigned long)GetTickCount(), (unsigned long)q.LowPart, ++serial & 0xffff,
+             (unsigned long)(GetCurrentProcessId() & 0xffff));
+    snprintf(j.id, sizeof(j.id), "%s", id);
+    snprintf(j.act, sizeof(j.act), "%s", act);
+    j.at = at;
+    j.w = server_now();
+    EnterCriticalSection(&g_cs);
+    if (g_njobs == AL_JOBS) memmove(g_jobs, g_jobs + 1, sizeof(g_jobs[0]) * (size_t)--g_njobs);
+    g_jobs[g_njobs++] = j;
+    apply_done(&j);
+    LeaveCriticalSection(&g_cs);
+    InterlockedExchange(&g_dirty, 1);
+    InterlockedExchange(&g_wake, 1);
+    if (g_ev) SetEvent(g_ev);
+    app_log(L"alarm: %hs", act);
+}
+
+BOOL alarm_ringing(void) { return g_ring.on; }
+
+static void ring_end(void)
+{
+    if (!g_ring.on) return;
+    g_ring.on = FALSE;
+    sound_stop();
+    SetThreadExecutionState(ES_CONTINUOUS);
+    secretary_alarm_card_hide();
+}
+
+static void clock_text(long long at, WCHAR *out, int cch)
+{
+    SYSTEMTIME st;
+    FILETIME ft, lft;
+    ULARGE_INTEGER u;
+    out[0] = 0;
+    EnterCriticalSection(&g_cs);
+    u.QuadPart = (unsigned long long)(at - g_off) * 10000ULL + 116444736000000000ULL;   // the time on this PC's clock
+    LeaveCriticalSection(&g_cs);
+    ft.dwLowDateTime = u.LowPart;
+    ft.dwHighDateTime = u.HighPart;
+    if (FileTimeToLocalFileTime(&ft, &lft) && FileTimeToSystemTime(&lft, &st)) _snwprintf(out, (size_t)cch, L"%02d:%02d", (int)st.wHour, (int)st.wMinute);
+    out[cch - 1] = 0;
+}
+
+static void card_text(SecretaryCard *c, const WCHAR *label, BOOL timer, long long at)
+{
+    ZeroMemory(c, sizeof(*c));
+    c->kind = SECRETARY_CARD_ALARM;
+    clock_text(at, c->when, 24);
+    if (timer) lstrcpynW(c->when, TX(T_AL_TIMER), 24);
+    lstrcpynW(c->title, label[0] ? label : timer ? TX(T_AL_TIMER) : TX(T_AL_ALARM), 128);
+}
+
+// Shown again every second: another card, the bubble or she herself may have put it away. FALSE: there is no pet to show it.
+static BOOL ring_card(void)
+{
+    SecretaryCard c;
+    card_text(&c, g_ring.label, g_ring.timer, g_ring.at);
+    _snwprintf(c.sub, 64, TX(T_AL_AGAIN_IN), g_ring.snz);
+    c.sub[63] = 0;
+    lstrcpynW(c.button, TX(T_AL_STOP), 16);
+    lstrcpynW(c.close, TX(T_AL_AGAIN), 16);
+    secretary_card_show(&c);
+    return secretary_note_shown();
+}
+
+static void ring_sound(void)
+{
+    DWORD t = GetTickCount() - g_ring.since;
+    int level = !g_ring.rise || t >= AL_RISE_MS ? AL_RISE_MS / AL_STEP_MS : (int)(t / AL_STEP_MS);
+    if (level == g_ring.level) return;
+    g_ring.level = level;
+    sound_play(g_ring.timer, 0.2 + 0.8 * level * AL_STEP_MS / AL_RISE_MS);
+}
+
+static void ring_start(const Alarm *a, long long at)
+{
+    ZeroMemory(&g_ring, sizeof(g_ring));
+    g_ring.on = TRUE;
+    snprintf(g_ring.id, sizeof(g_ring.id), "%s", a->id);
+    lstrcpynW(g_ring.label, a->label, 128);
+    g_ring.at = at;
+    g_ring.since = GetTickCount();
+    g_ring.timer = a->timer;
+    g_ring.rise = a->rise;
+    g_ring.snz = a->snz;
+    g_ring.level = -1;
+    pass(a->id, at);
+    SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);   // a PC woken for this stays up, its screen lit
+    ring_sound();
+    if (!ring_card()) {
+        WCHAR text[200];
+        _snwprintf(text, 200, TX(T_AL_BALLOON), g_ring.label[0] ? g_ring.label : TX(T_AL_ALARM));
+        text[199] = 0;
+        tray_balloon_alarm(TX(T_MOD_ALARM), text);
+    }
+    app_log(L"alarm: ringing");
+}
+
+static void missed(const Alarm *a, long long at)
+{
+    SecretaryCard c;
+    WCHAR hm[16];
+    pass(a->id, at);
+    card_text(&c, a->label, a->timer, at);
+    clock_text(at, hm, 16);
+    _snwprintf(c.when, 24, L"%ls %ls", TX(T_AL_MISSED), hm);
+    c.when[23] = 0;
+    c.life_ms = 10 * 60000;
+    secretary_card_show(&c);
+    if (!secretary_note_shown()) tray_balloon(c.when, c.title);
+    answer(a->id, at, "missed");
+}
+
+// FALSE: wait a moment more, the server may know better than the list we hold.
+static BOOL heard(void)
+{
+    if (!g_hear) {
+        g_hear = TRUE;
+        g_hear_tries = g_tries;
+        g_hear_since = GetTickCount();
+        alarm_wake();
+    }
+    return g_tries != g_hear_tries || GetTickCount() - g_hear_since >= AL_HEAR_MS;
+}
+
+// [modules] alarm_wake: the PC is woken for the next time it would ring with nobody at it.
+static void rouse(long long at)
+{
+    LARGE_INTEGER due;
+    if (at == g_rouse_at) return;
+    g_rouse_at = at;
+    if (!g_rouse && at) g_rouse = CreateWaitableTimerW(NULL, FALSE, NULL);
+    if (!g_rouse) return;
+    if (!at) { CancelWaitableTimer(g_rouse); return; }
+    EnterCriticalSection(&g_cs);
+    due.QuadPart = (at - g_off - 5000) * 10000LL + 116444736000000000LL;   // 5 s ahead, on this PC's clock
+    LeaveCriticalSection(&g_cs);
+    SetWaitableTimer(g_rouse, &due, 0, NULL, NULL, TRUE);
+}
+
+static VOID CALLBACK alarm_tick(HWND wnd, UINT msg, UINT_PTR id, DWORD time)
+{
+    (void)wnd; (void)msg; (void)id; (void)time;
+    alarm_step();
+}
+
+// Everything there is to do now, and the timer for the next look.
+void alarm_step(void)
+{
+    long long now, drift, next = 0, wake = 0;
+    DWORD wait = 30000;
+    BOOL on = g_cfg.module_alarm != 0;
+    int i, k;
+
+    if (!g_inited) return;
+    drift = local_utc_ms() - (long long)GetTickCount();
+    if (drift - g_drift > 5000 || drift - g_drift < -5000) {   // the clock was set (or the tick count went round): ask for the difference again
+        if (g_drift) alarm_wake();
+        g_drift = drift;
+    }
+    if (on && !g_was_on) alarm_wake();
+    g_was_on = on;
+    now = server_now();
+
+    if (g_ring.on) {   // ended elsewhere, changed, deleted, switched off; or it rang its time
+        BOOL there = FALSE;
+        Alarm *a;
+        EnterCriticalSection(&g_cs);
+        a = find(g_ring.id);
+        for (i = 0; a && i < a->nf; ++i) if (a->fires[i] == g_ring.at) there = TRUE;
+        LeaveCriticalSection(&g_cs);
+        if (!on || !there) {
+            ring_end();
+        } else if (GetTickCount() - g_ring.since >= (g_ring.timer ? AL_TIMER_MS : AL_RING_MS)) {
+            answer(g_ring.id, g_ring.at, "auto");
+            ring_end();
+        } else {
+            ring_sound();
+            ring_card();
+        }
+    }
+    while (on) {   // one due time after another
+        Alarm a;
+        long long at = 0, late;
+        BOOL here = FALSE;
+
+        ZeroMemory(&a, sizeof(a));
+        next = wake = 0;
+        EnterCriticalSection(&g_cs);
+        for (i = 0; i < g_n; ++i)
+            for (k = 0; k < g_al[i].nf; ++k) {
+                long long f = g_al[i].fires[k];
+                if (f <= now) {
+                    if (!at && !was_passed(g_al[i].id, f)) { a = g_al[i]; at = f; here = rings_here(&a); }
+                    continue;
+                }
+                if (!next || f < next) next = f;
+                if (strcmp(g_al[i].dev, "phone") != 0 && (strcmp(g_al[i].dev, "auto") != 0 || alone(&g_al[i])) && (!wake || f < wake)) wake = f;
+                break;
+            }
+        LeaveCriticalSection(&g_cs);
+        if (!at) { g_hear = FALSE; break; }
+        late = now - at;
+        if (late > AL_MISSED_MS) { pass(a.id, at); continue; }
+        if (late > AL_STALE_MS && !heard()) { wait = 1000; break; }
+        if (!here) { pass(a.id, at); app_log(L"alarm: left to the phone"); continue; }
+        if (g_ring.on) break;   // it waits for this one to end
+        if (late > AL_LATE_MS) missed(&a, at);
+        else ring_start(&a, at);
+    }
+    rouse(on && g_cfg.module_alarm_wake ? wake : 0);
+    if (g_ring.on) wait = 1000;
+    else if (next && next - now < (long long)wait) wait = next - now < 20 ? 20 : (DWORD)(next - now);
+    g_tick = SetTimer(NULL, g_tick, wait, alarm_tick);
+}
+
+// The card's 끄기 (0) or 다시 알림 (1); the tray balloon's click (0).
+void alarm_card_click(int which)
+{
+    if (!g_ring.on) return;
+    answer(g_ring.id, g_ring.at, which ? "snooze" : "stop");
+    ring_end();
+    alarm_step();
+}
+
+// ---------------------------------------------------------------------------
+
+BOOL alarm_can_open(void) { return g_inited && g_cfg.module_alarm && aimon_signed_in(); }
+
+void alarm_wake(void)
+{
+    if (!g_inited) return;
+    InterlockedExchange(&g_wake, 1);
+    if (g_ev) SetEvent(g_ev);
+}
+
+void alarm_start(void)
+{
+    if (g_inited) return;
+    InitializeCriticalSection(&g_cs);
+    g_stop = 0;
+    g_n = g_njobs = 0;
+    g_acct[0] = 0;
+    g_drift = 0;
+    g_hear = g_was_on = FALSE;
+    alarms_load();
+    g_ev = CreateEventW(NULL, FALSE, FALSE, NULL);
+    g_inited = TRUE;
+    if (g_ev) g_thread = CreateThread(NULL, 0, alarm_worker, NULL, 0, NULL);
+    alarm_step();
+}
+
+void alarm_stop_begin(void)
+{
+    if (!g_inited) return;
+    InterlockedExchange(&g_stop, 1);
+    if (g_ev) SetEvent(g_ev);
+}
+
+int alarm_stop(DWORD until)
+{
+    HANDLE *threads[1] = { &g_thread };
+    static const WCHAR *const names[1] = { L"alarm" };
+    int stuck;
+
+    if (!g_inited) return 0;
+    alarm_stop_begin();
+    if (g_tick) { KillTimer(NULL, g_tick); g_tick = 0; }
+    ring_end();
+    if (g_rouse) { CancelWaitableTimer(g_rouse); CloseHandle(g_rouse); g_rouse = NULL; g_rouse_at = 0; }
+    g_inited = FALSE;
+    stuck = join_threads(threads, names, 1, until, L"alarm");
+    if (!stuck) {
+        alarms_save();
+        free(g_raw);
+        g_raw = NULL;
+        if (g_ev) { CloseHandle(g_ev); g_ev = NULL; }
+        DeleteCriticalSection(&g_cs);
+    }
+    return stuck;
+}

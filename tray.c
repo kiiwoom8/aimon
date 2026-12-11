@@ -436,6 +436,8 @@ void tray_on_taskbar_created(void)
 static BOOL g_balloon_record;
 // ... and shows the last received file (aimon_parcel.c) only when that balloon said a file arrived.
 static BOOL g_balloon_folder;
+// ... and stops the alarm that rings (aimon_alarm.c) only when that balloon told of it.
+static BOOL g_balloon_alarm;
 
 void tray_balloon_record(const WCHAR *title, const WCHAR *text)
 {
@@ -449,12 +451,19 @@ void tray_balloon_folder(const WCHAR *title, const WCHAR *text)
     g_balloon_folder = TRUE;
 }
 
+void tray_balloon_alarm(const WCHAR *title, const WCHAR *text)
+{
+    tray_balloon(title, text);
+    g_balloon_alarm = TRUE;
+}
+
 void tray_balloon(const WCHAR *title, const WCHAR *text)
 {
     NOTIFYICONDATAW nid;
 
     g_balloon_record = FALSE;
     g_balloon_folder = FALSE;
+    g_balloon_alarm = FALSE;
     if (!g_tray_wnd)
         return;
     if (!g_icon_added)
@@ -1283,6 +1292,9 @@ void tray_on_message(WPARAM wp, LPARAM lp)
         } else if (g_balloon_folder) {
             g_balloon_folder = FALSE;
             parcel_open_folder();
+        } else if (g_balloon_alarm) {
+            g_balloon_alarm = FALSE;
+            alarm_card_click(0);
         }
         break;
     default:

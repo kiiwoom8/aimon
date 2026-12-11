@@ -736,7 +736,7 @@ BOOL secretary_save_lang(int lang);                 // writes [secretary] lang (
 BOOL secretary_note_shown(void);                // the card is up (a click or its time dismisses it)
 // A received file's card (aimon_parcel.c): title = the name, when = "a file arrived", sub = who sent it, a button that shows the folder.
 // The same card is a note's (aimon_notes.c: the note's text, 완료) and a shortcut tip's (넣기, and 괜찮아요 = never again).
-enum { SECRETARY_CARD_FILE = 1, SECRETARY_CARD_DOWNLOAD = 2, SECRETARY_CARD_LINK = 3, SECRETARY_CARD_TEXT = 4, SECRETARY_CARD_NOTE = 5, SECRETARY_CARD_TIP = 6 };   // DOWNLOAD (aimon_aware.c): its button shows the finished download; LINK / TEXT: aimon_handoff.c (the button of LINK opens the address); NOTE / TIP: aimon_notes.c
+enum { SECRETARY_CARD_FILE = 1, SECRETARY_CARD_DOWNLOAD = 2, SECRETARY_CARD_LINK = 3, SECRETARY_CARD_TEXT = 4, SECRETARY_CARD_NOTE = 5, SECRETARY_CARD_TIP = 6, SECRETARY_CARD_ALARM = 7 };   // DOWNLOAD (aimon_aware.c): its button shows the finished download; LINK / TEXT: aimon_handoff.c (the button of LINK opens the address); NOTE / TIP: aimon_notes.c; ALARM: aimon_alarm.c (a ring's has a button, no time limit and stays through clicks elsewhere on it; a missed alarm's has none)
 typedef struct {
     int kind;                          // SECRETARY_CARD_*
     int life_ms;                       // how long it stays; 0 = SECRETARY_NOTE_ACTION_MS
@@ -746,7 +746,17 @@ typedef struct {
     WCHAR sub[64];                     // the small line
     WCHAR button[16];                  // the button label ("" = none)
 } SecretaryCard;
-void secretary_card_show(const SecretaryCard *card);
+void secretary_card_show(const SecretaryCard *card);   // nothing while an alarm's card rings, but for that card itself
+void secretary_alarm_card_hide(void);           // a ring ended: its card goes, another's stays
+// aimon_alarm.c: 알람 (docs/SERVER.md "알람"). The UI thread rings, a worker talks to the server.
+void alarm_start(void);                         // end of tailmon_presence_start
+void alarm_stop_begin(void);                    // tailmon_presence_stop: the worker is told to stop (no wait)
+int  alarm_stop(DWORD until);                   // tailmon_presence_stop: the worker ends; returns 1 if it did not by `until`
+void alarm_step(void);                          // UI thread: rings what is due, ends what was ended, sets its own timer again
+void alarm_wake(void);                          // any thread: the account's `alarms` document changed, or the PC slept
+BOOL alarm_ringing(void);                       // UI thread
+BOOL alarm_can_open(void);                      // signed in with Google and the module is on: the bubble offers 알람
+void alarm_card_click(int which);               // the card's 끄기 (0; a click on the balloon too) or 다시 알림 (1)
 // aimon_notes.c: 메모 and 바로가기 추천 (docs/SERVER.md "메모"; the tip is PC only and stays on this PC)
 void notes_start(void);                         // end of tailmon_presence_start: the worker
 void notes_stop_begin(void);                    // tailmon_presence_stop: the worker is told to stop (no wait)
@@ -852,6 +862,7 @@ BOOL parcel_send_path(const WCHAR *path, BOOL phone_only);   // UI thread: a fil
 #define WM_APP_ADMIN_FRONT      (WM_APP + 71) // input.c: an administrator window took the keys from mouse mode; a balloon, once a run
 #define WM_APP_WEB_CODE         (WM_APP + 73) // aimon_web.c's window: its page lost its session -> aimon_web_sign_in_again; wParam 1 (tools/vim_post web): aimon_web_open
 #define WM_APP_NOTES_OPEN       (WM_APP + 72) // tools/vim_post notes: what the bubble's 메모 does (opens or closes the panel)
+#define WM_APP_ALARM            (WM_APP + 75) // aimon_alarm.c's worker: the list of alarms changed -> alarm_step
 #define WM_APP_NOTICE           (WM_APP + 74) // wParam = NOTICE_*: a state notice (notice.c); any thread posts it
 enum { HO_OP_PHONES = 1, HO_OP_CLIP_KEY, HO_OP_SNAP_KEY, HO_OP_SNAP_DONE };
 void handoff_start(void);                       // tailmon_presence_start: the phone-state worker
@@ -1080,6 +1091,7 @@ BOOL tray_remote_command(int id);       // UI thread: a web page command; only a
 void tray_on_taskbar_created(void);     // Explorer restarted: re-add icon
 void tray_balloon(const WCHAR *title, const WCHAR *text);
 void tray_balloon_record(const WCHAR *title, const WCHAR *text); // a click opens the recordings folder
+void tray_balloon_alarm(const WCHAR *title, const WCHAR *text);  // a click stops the alarm
 void help_toggle(void);
 
 // ---------------------------------------------------------------------------

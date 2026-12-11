@@ -4,7 +4,7 @@ WINDRES ?= windres
 CFLAGS = -Wall -Wextra -O2 -std=gnu11 $(EXTRA_CFLAGS)
 LDFLAGS = -mwindows -lgdi32 -luser32 -lshell32 -ladvapi32 -lwtsapi32 -lwinmm -lole32 -loleaut32 -luuid -lcomdlg32 -lwininet -lgdiplus
 SRCS = main.c config.c input.c hint.c tray.c uia.c snippet.c update.c shutdown.c touchpad.c zoom.c secretary.c secretary_motion.c tailmon_core.c zsync.c tailmon_presence.c aimon_net.c aimon_pair.c recorder.c aimon_packs.c aimon_widget.c aimon_report.c aimon_parcel.c aimon_handoff.c aimon_snap.c aimon_text.c aimon_notes.c
-SRCS += aimon_aware.c aimon_web.c notice.c stuck.c
+SRCS += aimon_alarm.c aimon_aware.c aimon_web.c notice.c stuck.c
 OBJS = $(SRCS:.c=.o)
 RESOBJ = vim.res.o
 TAILMON_ASSETS = assets/species/nyamo/pack/nyamo.vtm assets/species/nyamo/pack/nyamo.clips assets/effects/teleport/teleport.png assets/effects/evolve/evolve.png assets/webview2/WebView2Loader.dll
@@ -152,6 +152,12 @@ aware-test: tools/aware_test.exe
 tools/aware_test.exe: tools/aware_test.c aimon_aware.c aimon_aware.h common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/aware_test.c -luser32 -lgdi32 -ladvapi32 -lole32 -luuid -lshell32
 
+# When aimon_alarm.c rings, with a made clock and no server (no window, no sound)
+alarm-test: tools/alarm_test.exe
+
+tools/alarm_test.exe: tools/alarm_test.c aimon_alarm.c $(BUBBLE_PREVIEW_OBJS) secretary.o common.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/alarm_test.c $(filter-out aimon_alarm.o,$(BUBBLE_PREVIEW_OBJS)) secretary.o aimon_alarm.o -mconsole $(filter-out -mwindows,$(LDFLAGS))
+
 slots-test: tools/slots_test.exe
 
 tools/slots_test.exe: tools/slots_test.c config.c common.h
@@ -234,4 +240,4 @@ clean:
 	-@del /Q tools\key_probe.exe 2>nul || true
 	-@del /Q tools\tailmon_pose_export.exe tools\tailmon_export_main.o 2>nul || true
 
-.PHONY: all clean probe check icon bubble-preview popup-test visscan-test shutdown-test slots-test aware-test flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
+.PHONY: all clean probe check icon bubble-preview popup-test visscan-test shutdown-test slots-test aware-test alarm-test flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export

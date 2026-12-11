@@ -830,7 +830,11 @@ alone works out when an alarm rings (repeat days, time zone, holidays, a skipped
 - **Who rings** (`dev` `auto`): a phone always; a PC when it is in use (input within 10 minutes, not locked), or the account has no phone, or `armed` < `rev` (the phone has not heard of it).
 - **Plain words** (`alarmParse_`): Korean, English, Japanese. A length of time alone = a timer. With no am / pm: once = the next time the clock shows it; repeating or with a date = 5-11 in the morning, 12 and 1-4 in the afternoon.
 - **Holidays:** `ALARM_HOLIDAYS_` holds 2027 (우주항공청 2027년 월력요항, with substitute days); a year not in it rings every day. Add a year when its 월력요항 comes out (about June).
-- Tests: `tools/alarms_test.mjs`.
+- **On the PC** (`aimon_alarm.c`): the UI thread rings on its own timer; one worker calls. `<settings>.alarms` keeps the last view and the answers not sent yet, so alarms ring with
+  no network and after a restart. Up to 10 minutes late it rings, up to 60 a card says 놓친 알람; a time seen over 20 s late first waits (15 s at most) for one read of the server. A ring
+  lasts 3 minutes (a timer 1), then `auto`. The card beside her (the screen's corner while she is elsewhere, a tray balloon with no pet) has 끄기 and 다시 알림 and stays until one of them, the
+  ring's end, or a stop elsewhere. `alarm_wake` sets a Windows wake timer for the next ring this PC makes with nobody at it. The bubble item `alarm` opens the web page's alarms.
+- Tests: `tools/alarms_test.mjs`; `mingw32-make alarm-test`.
 
 ### 아이몬 플러스 (entitlement plumbing, payments off)
 

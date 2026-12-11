@@ -190,6 +190,13 @@ static void note_shot(const WCHAR *folder, const WCHAR *name, BOOL dark, int kin
         _snwprintf(note_sub, 64, TX(T_TIP_DAYS), 5);
         lstrcpynW(note_button, TX(T_TIP_ADD), 16);
         lstrcpynW(note_close, TX(T_TIP_NO), 16);
+    } else if (kind == SECRETARY_CARD_ALARM) {  // aimon_alarm.c: an alarm rings (no time limit)
+        lstrcpynW(note_when, L"07:00", 24);
+        lstrcpynW(note_title, L"출근 준비", 128);
+        _snwprintf(note_sub, 64, TX(T_AL_AGAIN_IN), 5);
+        lstrcpynW(note_button, TX(T_AL_STOP), 16);
+        lstrcpynW(note_close, TX(T_AL_AGAIN), 16);
+        note_life = note_rest = 0;
     } else {
         lstrcpynW(note_when, L"10분 뒤", 24);
         lstrcpynW(note_title, L"팀 회의", 128);
@@ -418,6 +425,11 @@ int main(void)
         note_shot(folder, L"card-note-dark", TRUE, SECRETARY_CARD_NOTE);
         note_shot(folder, L"card-tip-light", FALSE, SECRETARY_CARD_TIP);
         note_shot(folder, L"card-tip-dark", TRUE, SECRETARY_CARD_TIP);
+        note_shot(folder, L"card-alarm-light", FALSE, SECRETARY_CARD_ALARM);
+        note_shot(folder, L"card-alarm-dark", TRUE, SECRETARY_CARD_ALARM);
+        offscreen = TRUE;
+        note_shot(folder, L"card-alarm-corner", FALSE, SECRETARY_CARD_ALARM);   // she is not on the screen: no tail
+        offscreen = FALSE;
         card_shot(folder, L"card-tray-light", FALSE, TRUE, 1);
         card_shot(folder, L"card-tray-dark", TRUE, TRUE, 2);
         card_shot(folder, L"card-record-dark", TRUE, FALSE, 4);
@@ -556,12 +568,12 @@ int main(void)
             WCHAR out[256];
             int j, steps;
             CHECK(bubble_layout_move(L"", BUBBLE_NOTE, BUBBLE_ADD_PAGE, FALSE, out, 256) &&
-                  wcscmp(out, L"note,page,edit,screen,record,feed,file,clip,find,dismiss") == 0, "move: note first, from the default");
+                  wcscmp(out, L"note,page,edit,screen,record,feed,file,clip,find,alarm,dismiss") == 0, "move: note first, from the default");
             CHECK(bubble_layout_move(L"note:m,-feed,edit,web:w,-quick", BUBBLE_EDIT, BUBBLE_NOTE, FALSE, out, 256) &&
-                  wcscmp(out, L"edit,note:m,-feed,page,screen,record,file,clip,find,dismiss,-quick,web:w") == 0,
+                  wcscmp(out, L"edit,note:m,-feed,page,screen,record,file,clip,find,alarm,dismiss,-quick,web:w") == 0,
                   "move: hidden buttons, letters, -quick and web:w stay");
             CHECK(bubble_layout_move(L"note:m,-feed,edit", BUBBLE_NOTE, BUBBLE_DISMISS, TRUE, out, 256) &&
-                  wcscmp(out, L"-feed,edit,page,screen,record,file,clip,find,dismiss,note:m") == 0, "move: after the last");
+                  wcscmp(out, L"-feed,edit,page,screen,record,file,clip,find,alarm,dismiss,note:m") == 0, "move: after the last");
             CHECK(!bubble_layout_move(L"", BUBBLE_NOTE, BUBBLE_NOTE, FALSE, out, 256) &&
                   !bubble_layout_move(L"", BUBBLE_WEB, BUBBLE_NOTE, FALSE, out, 256) &&
                   !bubble_layout_move(L"", BUBBLE_NOTE, BUBBLE_QUIT, FALSE, out, 256) &&

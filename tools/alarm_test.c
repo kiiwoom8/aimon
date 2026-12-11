@@ -1,0 +1,319 @@
+// alarm_test.c - when aimon_alarm.c rings, with a made clock, no sound, no window and no server: on time, late, missed, left
+// to the phone, stopped here and elsewhere, 다시 알림, nobody there, after a restart with no network.
+//
+//   mingw32-make alarm-test
+//   tools\alarm_test.exe
+//
+// It links every module but main.c for the JSON helpers. Exit code 0 = every check passed.
+
+#define secretary_card_show        t_card_show
+#define secretary_note_shown       t_note_shown
+#define secretary_alarm_card_hide  t_card_hide
+#define tray_balloon               t_balloon
+#define tray_balloon_alarm         t_balloon_alarm
+#define config_path                t_config_path
+#define tailmon_call               t_call
+#define aimon_identity             t_identity
+#define aimon_signed_in            t_signed_in
+#define input_session_away         t_away
+#define alarm_start                t_alarm_start
+#define alarm_stop_begin           t_alarm_stop_begin
+#define alarm_stop                 t_alarm_stop
+#define alarm_step                 t_alarm_step
+#define alarm_wake                 t_alarm_wake
+#define alarm_ringing              t_alarm_ringing
+#define alarm_can_open             t_alarm_can_open
+#define alarm_card_click           t_alarm_card_click
+#include "common.h"
+#include <mmsystem.h>
+
+static DWORD t_tick(void);
+static void t_filetime(FILETIME *ft);
+static BOOL t_input(LASTINPUTINFO *lii);
+static int t_sounds;
+static int t_loud;                        // a looped sound plays
+static BOOL t_sound(LPCWSTR s, HMODULE m, DWORD f) { (void)m; (void)f; t_loud = s != NULL; t_sounds += s != NULL; return TRUE; }
+#define GetTickCount               t_tick
+#define GetSystemTimeAsFileTime    t_filetime
+#define GetLastInputInfo           t_input
+#undef PlaySoundW
+#define PlaySoundW                 t_sound
+#undef SetTimer
+#define SetTimer(w, i, ms, p)      ((void)(p), t_wait = (ms), (UINT_PTR)1)
+#undef KillTimer
+#define KillTimer(w, i)            ((void)0)
+#undef CreateThread
+#define CreateThread(a, b, p, c, d, e) ((void)(p), (HANDLE)NULL)
+#define SetThreadExecutionState(f) (t_es = (f))
+static DWORD t_wait, t_es;
+#include "../aimon_alarm.c"
+
+HWND g_main_wnd;
+HINSTANCE g_hinst;
+Config g_cfg;
+HICON app_load_icon(int cx, int cy) { (void)cx; (void)cy; return NULL; }
+UINT dpi_for_monitor(HMONITOR mon) { (void)mon; return 96; }
+void app_log(const WCHAR *fmt, ...) { (void)fmt; }
+void app_reload_config(BOOL notify) { (void)notify; }
+void app_config_written(void) {}
+void app_quit(void) {}
+void app_quit_begin(void) {}
+int join_threads(HANDLE *const *threads, const WCHAR *const *names, int n, DWORD until, const WCHAR *who) { (void)threads; (void)names; (void)n; (void)until; (void)who; return 0; }
+BOOL app_has_uiaccess(void) { return FALSE; }
+void app_run_note_touchpad(BOOL off) { (void)off; }   // main.c's run record (touchpad.c tells it)
+void app_quit_step(const WCHAR *what) { (void)what; }
+
+static long long t_now = 1796967600000LL;   // the made clock: UTC ms
+static int t_idle, t_is_away, t_has_pet = 1, t_balloons;
+static BOOL t_card_up;
+static SecretaryCard t_card;
+static WCHAR t_ini[MAX_PATH];
+
+static DWORD t_tick(void) { return (DWORD)(t_now - 1796960000000LL); }
+static void t_filetime(FILETIME *ft)
+{
+    ULARGE_INTEGER u;
+    u.QuadPart = (unsigned long long)t_now * 10000ULL + 116444736000000000ULL;
+    ft->dwLowDateTime = u.LowPart;
+    ft->dwHighDateTime = u.HighPart;
+}
+static BOOL t_input(LASTINPUTINFO *lii) { lii->dwTime = t_tick() - (DWORD)t_idle; return TRUE; }
+BOOL t_away(void) { return t_is_away; }
+BOOL t_signed_in(void) { return TRUE; }
+BOOL t_identity(AimonId *id) { (void)id; return FALSE; }
+char *t_call(const char *fn, const char *args, int slot, char *why, int cch) { (void)fn; (void)args; (void)slot; (void)why; (void)cch; return NULL; }
+const WCHAR *t_config_path(void) { return t_ini; }
+void t_card_show(const SecretaryCard *c) { if (t_has_pet) { t_card = *c; t_card_up = TRUE; } }
+BOOL t_note_shown(void) { return t_card_up; }
+void t_card_hide(void) { t_card_up = FALSE; }
+void t_balloon(const WCHAR *a, const WCHAR *b) { (void)a; (void)b; ++t_balloons; }
+void t_balloon_alarm(const WCHAR *a, const WCHAR *b) { (void)a; (void)b; ++t_balloons; }
+
+static int g_fails, g_checks;
+#define CHECK(c) do { ++g_checks; if (!(c)) { ++g_fails; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
+
+// One alarm "a1" as the server would list it: dev, kind, rev and up to two times (0 = none); phone and armed of the account.
+static void list(const char *dev, const char *kind, int rise, int rev, long long f1, long long f2, int phone, int armed)
+{
+    static char v[700];
+    char fires[64];
+    AimonBuf b = {0};
+    put_ll(&b, f1);
+    if (f2) { aimon_buf_str(&b, ","); put_ll(&b, f2); }
+    snprintf(fires, sizeof(fires), "%s", b.p ? b.p : "");
+    snprintf(v, sizeof(v), "{\"items\":[{\"id\":\"a1\",\"kind\":\"%s\",\"label\":\"\\uae30\\uc0c1\",\"on\":1,\"dev\":\"%s\",\"rise\":%d,\"snz\":5,\"autos\":0,\"rev\":%d,\"fires\":[%s]}],"
+             "\"phone\":%d,\"armed\":%d,\"seq\":1}", kind, dev, rise, rev, fires, phone, armed);
+    free(b.p);
+    free(g_raw);
+    g_raw = _strdup(v);
+    g_njobs = 0;
+    CHECK(read_view(v) && g_n == 1 && g_al[0].nf == (f2 ? 2 : 1) && g_al[0].fires[0] == f1);
+}
+
+static void fresh(void)
+{
+    ring_end();
+    ZeroMemory(g_passed, sizeof(g_passed));
+    g_n = g_njobs = 0;
+    t_idle = t_is_away = 0;
+    t_card_up = FALSE;
+    ZeroMemory(&t_card, sizeof(t_card));
+    t_balloons = t_sounds = 0;
+    g_hear = FALSE;
+    g_off = 0;
+}
+static void go(long long ms) { t_now += ms; t_alarm_step(); }
+static const char *last_act(void) { return g_njobs ? g_jobs[g_njobs - 1].act : ""; }
+
+int main(void)
+{
+    long long at;
+    int i;
+
+    GetTempPathW(MAX_PATH - 32, t_ini);
+    lstrcatW(t_ini, L"aimon_alarm_test.ini");
+    g_cfg.module_alarm = 1;
+    g_cfg.secretary_lang = 1;
+    t_alarm_start();
+
+    // on time: the timer ends on it; sound, card, the PC stays awake
+    fresh();
+    at = t_now + 25000;
+    list("auto", "alarm", 0, 1, at, 0, 1, 1);
+    go(0);
+    CHECK(!t_alarm_ringing() && t_wait == 25000);
+    go(24999);
+    CHECK(!t_alarm_ringing());
+    go(1);
+    CHECK(t_alarm_ringing() && t_loud && t_card_up && t_wait == 1000 && (t_es & ES_SYSTEM_REQUIRED));
+    CHECK(wcscmp(t_card.title, L"\xae30\xc0c1") == 0 && t_card.button[0] && t_card.close[0] && wcslen(t_card.when) == 5);
+    t_card_up = FALSE;             // another thing put the card away: it is back in a second
+    go(1000);
+    CHECK(t_card_up && t_sounds == 1);
+    // 끄기
+    t_alarm_card_click(0);
+    CHECK(!t_alarm_ringing() && !t_loud && !t_card_up && strcmp(last_act(), "stop") == 0 && g_jobs[0].at == at && t_es == ES_CONTINUOUS);
+    go(60000);
+    CHECK(!t_alarm_ringing() && g_njobs == 1);
+
+    // 다시 알림: five minutes later, with no server
+    fresh();
+    at = t_now + 1000;
+    list("all", "alarm", 0, 1, at, at + 86400000LL, 1, 1);
+    go(1000);
+    go(2000);
+    t_alarm_card_click(1);
+    CHECK(!t_alarm_ringing() && strcmp(last_act(), "snooze") == 0 && g_al[0].fires[0] == t_now + 300000 && g_al[0].nf == 2);
+    go(299999);
+    CHECK(!t_alarm_ringing());
+    go(1);
+    CHECK(t_alarm_ringing());
+
+    // nobody there: 3 minutes, again 5 minutes later, three times, then quiet
+    fresh();
+    at = t_now + 1000;
+    list("pc", "alarm", 1, 1, at, 0, 0, 0);
+    go(1000);
+    for (i = 0; i < 4; ++i) {
+        int k;
+        CHECK(t_alarm_ringing());
+        for (k = 0; k < 179; ++k) go(1000);
+        CHECK(t_alarm_ringing());
+        go(1000);
+        CHECK(!t_alarm_ringing() && strcmp(last_act(), "auto") == 0);
+        go(300000);
+    }
+    CHECK(!t_alarm_ringing() && g_al[0].nf == 0);
+    CHECK(t_sounds == 4 * 7);       // seven steps of loudness each time
+    // a timer: one minute
+    fresh();
+    list("pc", "timer", 0, 1, t_now, 0, 0, 0);
+    go(0);
+    CHECK(t_alarm_ringing() && t_sounds == 1);
+    for (i = 0; i < 60; ++i) go(1000);
+    CHECK(!t_alarm_ringing());
+
+    // stopped on another device: the time is gone from the list
+    fresh();
+    at = t_now;
+    list("auto", "alarm", 0, 1, at, 0, 1, 1);
+    go(0);
+    CHECK(t_alarm_ringing());
+    list("auto", "alarm", 0, 1, at + 86400000LL, 0, 1, 1);
+    go(1000);
+    CHECK(!t_alarm_ringing() && !t_card_up && g_njobs == 0);
+    // the module switched off while it rings
+    fresh();
+    list("auto", "alarm", 0, 1, t_now, 0, 1, 1);
+    go(0);
+    g_cfg.module_alarm = 0;
+    go(1000);
+    CHECK(!t_alarm_ringing() && g_njobs == 0);
+    go(1000);
+    CHECK(!t_alarm_ringing());
+    g_cfg.module_alarm = 1;
+
+    // where: a phone's is never ours; auto is the phone's while nobody is at this PC, but ours with no phone or an old one
+    fresh(); list("phone", "alarm", 0, 1, t_now, 0, 0, 0); go(0); CHECK(!t_alarm_ringing());
+    fresh(); t_idle = 11 * 60000; list("auto", "alarm", 0, 1, t_now, 0, 1, 1); go(0); CHECK(!t_alarm_ringing() && g_njobs == 0);
+    t_idle = 0; go(1000); CHECK(!t_alarm_ringing());   // once left to the phone it stays there
+    fresh(); t_idle = 9 * 60000; list("auto", "alarm", 0, 1, t_now, 0, 1, 1); go(0); CHECK(t_alarm_ringing());
+    fresh(); t_is_away = 1; list("auto", "alarm", 0, 1, t_now, 0, 1, 1); go(0); CHECK(!t_alarm_ringing());
+    fresh(); t_is_away = 1; list("auto", "alarm", 0, 1, t_now, 0, 0, 0); go(0); CHECK(t_alarm_ringing());
+    fresh(); t_is_away = 1; list("auto", "alarm", 0, 5, t_now, 0, 1, 4); go(0); CHECK(t_alarm_ringing());
+    fresh(); t_is_away = 1; list("pc", "alarm", 0, 1, t_now, 0, 1, 1); go(0); CHECK(t_alarm_ringing());
+
+    // seen late: first one try to hear from the server, then rung
+    fresh();
+    list("pc", "alarm", 0, 1, t_now - 9 * 60000, 0, 1, 1);
+    go(0);
+    CHECK(!t_alarm_ringing() && t_wait == 1000);
+    InterlockedIncrement(&g_tries);
+    go(1000);
+    CHECK(t_alarm_ringing());
+    fresh();
+    list("pc", "alarm", 0, 1, t_now - 9 * 60000, 0, 1, 1);
+    go(0);
+    go(14000);
+    CHECK(!t_alarm_ringing());
+    go(1000);
+    CHECK(t_alarm_ringing());       // no answer in 15 s
+    // 10 to 60 minutes late: a card only; later nothing
+    fresh();
+    list("pc", "alarm", 0, 1, t_now - 30 * 60000, 0, 1, 1);
+    go(0);
+    InterlockedIncrement(&g_tries);
+    go(1000);
+    CHECK(!t_alarm_ringing() && t_card_up && !t_card.button[0] && t_card.life_ms == 600000 && strcmp(last_act(), "missed") == 0);
+    fresh();
+    list("pc", "alarm", 0, 1, t_now - 61 * 60000, 0, 1, 1);
+    go(0);
+    CHECK(!t_alarm_ringing() && !t_card_up && g_njobs == 0);
+
+    // the server's clock, not this PC's
+    fresh();
+    g_off = 90000;
+    list("pc", "alarm", 0, 1, t_now + 90000, 0, 1, 1);
+    go(0);
+    CHECK(t_alarm_ringing());
+    // no pet: a balloon, once
+    fresh();
+    t_has_pet = 0;
+    list("pc", "alarm", 0, 1, t_now, 0, 1, 1);
+    go(0);
+    go(1000);
+    CHECK(t_alarm_ringing() && t_balloons == 1);
+    t_has_pet = 1;
+
+    // a restart with no network: the list, and the answer not sent yet, are in the file
+    fresh();
+    at = t_now + 5000;
+    snprintf(g_acct, sizeof(g_acct), "acct1");
+    g_off = -1234;
+    list("pc", "alarm", 0, 1, at, at + 600000, 1, 1);
+    go(6300);
+    CHECK(t_alarm_ringing());
+    t_alarm_card_click(0);
+    CHECK(g_njobs == 1 && g_al[0].nf == 1);
+    alarms_save();
+    g_n = g_njobs = 0;
+    g_off = 0;
+    g_acct[0] = 0;
+    free(g_raw);
+    g_raw = NULL;
+    ZeroMemory(g_passed, sizeof(g_passed));
+    alarms_load();
+    CHECK(strcmp(g_acct, "acct1") == 0 && g_off == -1234 && g_n == 1 && g_njobs == 1 && strcmp(g_jobs[0].act, "stop") == 0 && g_jobs[0].at == at);
+    CHECK(g_al[0].nf == 1 && g_al[0].fires[0] == at + 600000);
+    go(0);
+    CHECK(!t_alarm_ringing());
+    // ... and a list read while an answer waits does not bring the stopped time back
+    CHECK(!take_view(_strdup("{\"now\":1,\"items\":[]}")) && g_n == 1);
+    g_njobs = 0;
+    CHECK(take_view(_strdup("{\"now\":1,\"items\":[],\"phone\":1,\"armed\":2}")) && g_n == 0 && g_armed == 2);
+
+    // three reads of a signed-out identity drop the account's alarms, one does not
+    list("pc", "alarm", 0, 1, t_now + 1000000, 0, 1, 1);
+    CHECK(!account_ready() && g_n == 1);
+    CHECK(!account_ready() && g_n == 1);
+    CHECK(!account_ready() && g_n == 0 && !g_acct[0]);
+
+    {   // the sound file: a header, and nothing clipped
+        BYTE *w = (BYTE *)malloc(44 + WAV_N * 2);
+        int k, peak = 0;
+        for (k = 0; w && k < 2; ++k) {
+            sound_make(w, k, 1.0);
+            CHECK(memcmp(w, "RIFF", 4) == 0 && memcmp(w + 36, "data", 4) == 0);
+            for (i = 0, peak = 0; i < WAV_N; ++i) { int s = (short)(w[44 + 2 * i] | w[45 + 2 * i] << 8); if (s < 0) s = -s; if (s > peak) peak = s; }
+            printf("sound %d: peak %d of 32767\n", k, peak);
+            CHECK(peak > 8000 && peak < 32767);
+        }
+        free(w);
+    }
+    {
+        WCHAR path[APP_PATH_MAX];
+        if (alarms_path(path, APP_PATH_MAX)) DeleteFileW(path);
+    }
+    printf("alarm test: %d checks, %d failed\n", g_checks, g_fails);
+    return g_fails != 0;
+}

@@ -102,7 +102,7 @@ enum { PET_WAIT, PET_TURN, PET_WALK, PET_SETTLE, PET_NAP, PET_GROOM, PET_STRETCH
 // 소환 해제 joined it 2026-12-08 (Kim: "add option for desummoning aimon ... i think desummoning button would be best to be
 // in bubble chat"): tailmon_presence_dismiss, the same item on the phone (PetBubble DISMISS).
 enum { BUBBLE_ADD_PAGE, BUBBLE_EDIT, BUBBLE_ROAM, BUBBLE_SCREEN, BUBBLE_RECORD, BUBBLE_WEB, BUBBLE_QUIT,
-       BUBBLE_FEED, BUBBLE_FILE, BUBBLE_CLIP, BUBBLE_FIND, BUBBLE_NOTE, BUBBLE_DISMISS, BUBBLE_KINDS };
+       BUBBLE_FEED, BUBBLE_FILE, BUBBLE_CLIP, BUBBLE_FIND, BUBBLE_NOTE, BUBBLE_ALARM, BUBBLE_DISMISS, BUBBLE_KINDS };
 
 typedef struct {
     HWND window;
@@ -1563,7 +1563,7 @@ static BYTE *make_tone(double f0, double f1, int ms, double gain)
 
 static void bubble_sound(int kind)
 {
-    if (!g_cfg.secretary_sound || kind < 0 || kind > TONE_TAP) return;
+    if (!g_cfg.secretary_sound || kind < 0 || kind > TONE_TAP || alarm_ringing()) return;   // a tone would end the alarm's sound
     if (!tones[0]) {
         tones[TONE_OPEN] = make_tone(520, 780, 90, 0.17);
         tones[TONE_CLOSE] = make_tone(720, 470, 70, 0.14);
@@ -1774,6 +1774,7 @@ static const WCHAR *action_label(int kind)
     case BUBBLE_CLIP: return TX(T_MOD_CLIP);
     case BUBBLE_FIND: return handoff_find_active() ? TX(T_HO_FIND_STOP) : TX(T_MOD_FIND);
     case BUBBLE_NOTE: return TX(T_B_NOTE);
+    case BUBBLE_ALARM: return TX(T_MOD_ALARM);
     case BUBBLE_DISMISS: return TX(T_B_DISMISS);
     default: return TX(T_B_NEXT);
     }
@@ -1871,7 +1872,7 @@ static void filter_clear(void)
     filter_changed();
 }
 
-// The card's outline with the tail on her side in one figure, so the fill and the border include the tail.
+// The card's outline with the tail on her side in one figure, so the fill and the border include the tail; tail_y < 0 = no tail.
 static GpPath *card_outline(int bottom)
 {
     GpPath *path;
@@ -1880,13 +1881,13 @@ static GpPath *card_outline(int bottom)
     if (GdipCreatePath(FillModeWinding, &path) != Ok) return NULL;
     GdipAddPathArc(path, l, t, d, d, 180, 90);
     GdipAddPathArc(path, r - d, t, d, d, 270, 90);
-    if (bubble_left) {   // on the right edge, the tip at her: concave sides that meet in a soft point
+    if (bubble_left && tail_y >= 0) {   // on the right edge, the tip at her: concave sides that meet in a soft point
         GdipAddPathBezier(path, r, y - h, r + n * 0.38f, y - h * 0.58f, r + n * 0.78f, y - h * 0.2f, r + n, y);
         GdipAddPathBezier(path, r + n, y, r + n * 0.78f, y + h * 0.2f, r + n * 0.38f, y + h * 0.58f, r, y + h);
     }
     GdipAddPathArc(path, r - d, b - d, d, d, 0, 90);
     GdipAddPathArc(path, l, b - d, d, d, 90, 90);
-    if (!bubble_left) {
+    if (!bubble_left && tail_y >= 0) {
         GdipAddPathBezier(path, l, y + h, l - n * 0.38f, y + h * 0.58f, l - n * 0.78f, y + h * 0.2f, l - n, y);
         GdipAddPathBezier(path, l - n, y, l - n * 0.78f, y - h * 0.2f, l - n * 0.38f, y - h * 0.58f, l, y - h);
     }
@@ -2441,9 +2442,24 @@ static int note_close_w(void) { return note_close[0] ? 72 : 46; }
 // The button of a file card, in 96-dpi card coordinates.
 static RECT note_button_rect(void) { return (RECT){ITEM_X + 6, CARD_Y + 72, ITEM_X + 6 + 100, CARD_Y + 94}; }
 
+// An alarm's card shows in the corner of the screen while she is not on it.
+static BOOL note_alone(void)
+{
+    return note_kind == SECRETARY_CARD_ALARM && (offscreen || presence_hidden || !IsWindowVisible(pet));
+}
+
+// A ring's card, which only its own labels and the ring's end put away.
+static BOOL note_rings(void) { return note_on && note_kind == SECRETARY_CARD_ALARM && note_button[0]; }
+
 static void note_geometry(void)
 {
     int h = note_height(), width = px(BUBBLE_W), height = px(CARD_Y + h + SHADOW_PAD), left, right, reach;
+    RECT area;
+    if (note_alone() && SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0)) {
+        note_at.x = area.right - px(CARD_X + CARD_W + 16);
+        note_at.y = area.bottom - px(CARD_Y + h + 16);
+        return;
+    }
     ensure_measured();
     left = pet_at.x + sprite_bounds.left;
     right = pet_at.x + sprite_bounds.right;
@@ -2470,6 +2486,7 @@ static void draw_note(void)
     bubble_left = note_left;
     tail_y = clamp(MulDiv(pet_at.y + layout_height() / 2 - note_at.y, 96, (int)dpi),
                    CARD_Y + CARD_R + TAIL_HALF, bottom - CARD_R - TAIL_HALF);
+    if (note_alone()) tail_y = -1;
     for (i = 10; i >= 1; --i)
         fill96(g, brush, CARD_X - i * 0.8, CARD_Y + 3 - i * 0.4, right + i * 0.8, bottom + 2 + i * 1.0,
                CARD_R + i * 0.8, (ARGB)bt->shadow << 24);
@@ -2521,6 +2538,11 @@ void secretary_note_hide(void)
     note_hide_window();
 }
 
+void secretary_alarm_card_hide(void)
+{
+    if (note_rings()) secretary_note_hide();
+}
+
 // The card's window and canvas for the current kind, the animation settings, and the first drawing.
 static void note_open(BOOL redraw)
 {
@@ -2554,7 +2576,7 @@ static void note_arm(int life_ms)
 void secretary_note_show(const WCHAR *when, const WCHAR *title, int life_ms)
 {
     BOOL fresh;
-    if (!note || !pet) return;
+    if (!note || !pet || note_rings()) return;
     if (note_on && note_kind == 0 && wcscmp(note_when, when) == 0 && wcscmp(note_title, title) == 0) return;
     fresh = !note_on || note_kind != 0 || wcscmp(note_title, title) != 0;
     if (fresh) note_arm(life_ms);
@@ -2569,12 +2591,13 @@ void secretary_note_show(const WCHAR *when, const WCHAR *title, int life_ms)
 void secretary_card_show(const SecretaryCard *card)
 {
     BOOL same, fresh;
-    if (!note || !pet || !card) return;
+    if (!note || !pet || !card || (note_rings() && card->kind != SECRETARY_CARD_ALARM)) return;
     same = note_on && note_kind == card->kind && wcscmp(note_when, card->when) == 0 && wcscmp(note_title, card->title) == 0 &&
            wcscmp(note_sub, card->sub) == 0 && wcscmp(note_button, card->button) == 0 && wcscmp(note_close, card->close) == 0;
     if (same) return;
     fresh = !note_on || note_kind != card->kind || wcscmp(note_title, card->title) != 0;
-    if (fresh) note_arm(card->life_ms > 0 ? card->life_ms : SECRETARY_NOTE_ACTION_MS);
+    if (card->kind == SECRETARY_CARD_ALARM && card->button[0]) note_arm(0);   // as long as it rings
+    else if (fresh) note_arm(card->life_ms > 0 ? card->life_ms : SECRETARY_NOTE_ACTION_MS);
     note_kind = card->kind;
     lstrcpynW(note_when, card->when, 24);
     lstrcpynW(note_title, card->title, 128);
@@ -2590,12 +2613,12 @@ static void render_note(DWORD now)
     POINT was = note_at;
     BYTE opacity = 255;
     if (!note) return;
-    if (!note_on || offscreen || presence_hidden || !IsWindowVisible(pet) || opened) {
+    if (!note_on || opened || ((offscreen || presence_hidden || !IsWindowVisible(pet)) && !note_alone())) {
         note_hide_window();
         note_last = now;   // the time runs only while she and the card are on screen
         return;
     }
-    {   // the card's time: stops while the pointer is over it; at the end it closes as 닫기 does
+    if (note_life > 0) {   // the card's time: stops while the pointer is over it; at the end it closes as 닫기 does
         DWORD dt = now - note_last;
         int prog;
         note_last = now;
@@ -2693,7 +2716,7 @@ static void make_theme(void)
 // the letter (the button stays second to last and is never hidden); 아이몬 종료 never has one.
 static const struct { const WCHAR *id; int kind; } bubble_items[] = {
     {L"page", BUBBLE_ADD_PAGE}, {L"edit", BUBBLE_EDIT}, {L"screen", BUBBLE_SCREEN}, {L"record", BUBBLE_RECORD},
-    {L"feed", BUBBLE_FEED}, {L"file", BUBBLE_FILE}, {L"clip", BUBBLE_CLIP}, {L"find", BUBBLE_FIND}, {L"note", BUBBLE_NOTE},
+    {L"feed", BUBBLE_FEED}, {L"file", BUBBLE_FILE}, {L"clip", BUBBLE_CLIP}, {L"find", BUBBLE_FIND}, {L"note", BUBBLE_NOTE}, {L"alarm", BUBBLE_ALARM},
     {L"dismiss", BUBBLE_DISMISS}, {L"quick", -1}};
 #define BUBBLE_ITEMS ((int)(sizeof(bubble_items) / sizeof(bubble_items[0])))
 
@@ -2783,6 +2806,8 @@ static BOOL bubble_button_now(int kind, BOOL off, HWND front)
     case BUBBLE_FIND: return handoff_find_ready() || running;
     // 메모: a short note or to-do (aimon_notes.c; the account's `notes`, a card beside her when its time comes); signed in only
     case BUBBLE_NOTE: return notes_can_open();
+    // 알람: the web page's alarms (aimon_alarm.c rings them here); signed in only
+    case BUBBLE_ALARM: return alarm_can_open();
     // 소환 해제: she leaves every screen and the summon icon shows (tailmon_presence_dismiss); signed in and shown here only
     case BUBBLE_DISMISS: return tailmon_presence_can_dismiss();
     // 밥 주기: one meal from the account's stock (aimon_feed; also brings back a degenerated Aimon, docs/SPECIES.md 4.3);
@@ -3099,6 +3124,9 @@ static void run_bubble_action(int action)
         break;
     case BUBBLE_NOTE:
         notes_open();
+        break;
+    case BUBBLE_ALARM:
+        aimon_web_open_at("community&s=alarm");
         break;
     case BUBBLE_DISMISS:
         if (tailmon_presence_can_dismiss()) {
@@ -5722,6 +5750,7 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                     if (kind == SECRETARY_CARD_FILE) parcel_open_folder();
                     else if (kind == SECRETARY_CARD_DOWNLOAD) aware_open_download();
                     else if (kind == SECRETARY_CARD_NOTE || kind == SECRETARY_CARD_TIP) notes_card_click(kind, 0);
+                    else if (kind == SECRETARY_CARD_ALARM) alarm_card_click(0);
                     else handoff_card_button(kind);
                     return 0;
                 }
@@ -5729,11 +5758,12 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                 if (note_close[0] && mx >= CARD_X + CARD_W - 6 - note_close_w() && my >= CARD_Y + 66) {
                     int kind = note_kind;
                     secretary_note_hide();
-                    notes_card_click(kind, 1);
+                    if (kind == SECRETARY_CARD_ALARM) alarm_card_click(1);
+                    else notes_card_click(kind, 1);
                     return 0;
                 }
             }
-            secretary_note_hide();
+            if (!note_rings()) secretary_note_hide();
             return 0;
         case WM_MOUSEMOVE:
             if (!note_hover) {

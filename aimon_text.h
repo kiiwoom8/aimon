@@ -372,6 +372,13 @@ typedef enum {
     T_NC_DISMISSED,
     T_NC_DISMISSED_H,
     T_B_MOVE_FAIL,
+    T_AL_STOP,
+    T_AL_AGAIN,
+    T_AL_ALARM,
+    T_AL_TIMER,
+    T_AL_MISSED,
+    T_AL_AGAIN_IN,
+    T_AL_BALLOON,
     T__COUNT
 } TextId;
 

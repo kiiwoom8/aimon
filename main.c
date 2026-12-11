@@ -1531,7 +1531,11 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp,
     case WM_APP_HANDOFF:
         handoff_on_msg(wp, lp);
         return 0;
+    case WM_APP_ALARM:
+        alarm_step();
+        return 0;
     case WM_TIMECHANGE:
+        alarm_step();
         shutdown_time_changed();
         return 0;
     case WM_CLOSE:

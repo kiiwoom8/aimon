@@ -241,8 +241,8 @@ static BOOL       g_h_stop;
 static TpHandles  g_ch, g_wh;
 static TpHandles  g_rwh, g_rsh, g_rzh;     // relay wait connection, relay send connection, the relay thread's whoami
 static TpHandles  g_azh;                   // the agenda worker's connection (일정 알림, 날씨 기분)
-#define TP_PARCEL_SLOTS 5   // 0-2 aimon_parcel.c's workers, 3 aimon_handoff.c's phone state, 4 aimon_notes.c's worker
-static TpHandles  g_pzh[TP_PARCEL_SLOTS];  // tailmon_call's workers (parcels: devices, upload, inbox; handoff; notes), one connection each
+#define TP_PARCEL_SLOTS 6   // 0-2 aimon_parcel.c's workers, 3 aimon_handoff.c's phone state, 4 aimon_notes.c's worker, 5 aimon_alarm.c's
+static TpHandles  g_pzh[TP_PARCEL_SLOTS];  // tailmon_call's workers (parcels: devices, upload, inbox; handoff; notes; alarms), one connection each
 static BOOL       g_pc_carry, g_pc_last;   // UI thread: what the next TP_CMD_PARCEL carries (tailmon_parcel_ready)
 
 static void wipe(void *p, size_t n)
@@ -974,6 +974,7 @@ static BOOL wait_post(long long *since, char *why, int cch)
             if (strstr(p, "\"m-android-")) handoff_phones_changed();
             // A note was added, ticked or deleted on another device or on the web page: the note worker reads them again.
             if (jfind(p, "notes")) notes_wake();
+            if (jfind(p, "alarms")) alarm_wake();
         }
         // A command from the web page for this PC (never on the boot read: an old one must not run again).
         if (!boot && p && *p == '{' && cmd_doc[0]) {
@@ -1662,6 +1663,7 @@ static void agenda_ui(void)
             }
             return;
         }
+        if (alarm_ringing()) return;   // its card comes when the alarm's is gone
         for (i = 0; i < n; ++i) {
             char key[200];
             agenda_key(key, sizeof(key), ev[i].id, ev[i].start);
@@ -2467,6 +2469,7 @@ void tailmon_presence_start(void)
     if (g_active) refresh_form();
     if (g_main_wnd) SetTimer(g_main_wnd, TAILMON_TIMER, g_active ? 3000 : 10000, NULL);
     notes_start();
+    alarm_start();
 }
 
 #define TP_JOIN_MS 3500   // how long quitting waits for the network workers, all together
@@ -2517,6 +2520,7 @@ void tailmon_presence_stop(void)
     parcel_stop_begin();
     handoff_stop_begin();
     notes_stop_begin();
+    alarm_stop_begin();
     until = GetTickCount() + TP_JOIN_MS;
     app_quit_step(L"presence: workers");
     {
@@ -2537,6 +2541,8 @@ void tailmon_presence_stop(void)
     stuck += handoff_stop(until);  // likewise (its phone-state call is on g_pzh[3]); aimon_snap.c's wait ends with it
     app_quit_step(L"presence: notes");
     stuck += notes_stop(until);    // its worker joins too; then the lit time not yet sent is written for the next start
+    app_quit_step(L"presence: alarm");
+    stuck += alarm_stop(until);
     app_quit_step(L"presence: saving");
     shown_save();
     secretary_note_hide();
@@ -2632,6 +2638,9 @@ void tailmon_presence_event(int ev)
         }
         break;
     case TP_EV_RESUME:
+        alarm_wake();   // what was stopped elsewhere meanwhile
+        alarm_step();
+        // fall through
     case TP_EV_INPUT:
         if (input_session_away()) break;   // the display came on at the lock screen: unlock claims
         if (g_active && g_got_reply && (!g_owner || g_parked)) {
