@@ -5711,7 +5711,14 @@ Owner's order: an app or a PC program as a shortcut with its icon, each kind vis
   with 920-character addresses were refused by a 256 KB bucket). `wait` reads a document's seq from the first characters of its text and sends only the seq of these documents.
 - **Reads are paged** (`links {since, trash, after, limit}`, 1,500 items a page in id order): a full load of 10,000 items was one 8 MB answer.
 - Rule: a server-only list that grows with the user has a size guard per document AND per account, checked before the write, and is written in one batch.
-- Not on a device yet: the web editor, the PC bubble and the phone are the next commits; this one is checked only by offline node tests (`links_test.mjs`, 119 checks; shortcuts, plus, api_vm adapted).
+- **Pages and replies are bounded in bytes too** (600 KB: a PC's WinINet reads 1 MiB; 1,500 addresses of 920 characters are several pages; a reply over it says `more: true` and the client reads
+  the delta in pages). The derived `slots` is trimmed by its stored bytes (a Korean character is 3; the document may be 9,216) and is written in the same batch and under the same change number
+  as the links, also for an old build's put. A put without the base number it read never saw the document: what it does not name stays (연우, board #124).
+- **The web editor** (`server/web.html`, 모듈 → 바로가기, `tools/shortcuts_web_test.py`, 39 checks against the real server code in a browser): the list is read in pages and followed by `status.linksSeq`; every change is
+  one call under a request id (a lost answer is repeated with the same id, never done twice); search over name, address, folder and Korean initials; kind filter of this device's kinds; nested folders with a way
+  bar; five sorts (kept on the page); select many to move or delete; trash (30 days); import of a bookmarks file, JSON or CSV with folders; export; drag or Alt+arrows only in "my order" without a search.
+  Rows past 100 are drawn on scroll. The Plus text no longer names a shortcut count. Phone and PC parts follow in their own commits.
+- Not on a device yet: the PC bubble and the phone are the next commits; checked only by offline node tests (`links_test.mjs`, 142 checks; shortcuts, plus, api_vm adapted) and the web page in a headless browser.
 
 ## 4. Complete commit log (non-merge, oldest first)
 

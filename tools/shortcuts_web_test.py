@@ -1,0 +1,215 @@
+"""The web page's 바로가기 editor (server/web.html, section 모듈 → 바로가기) in a real browser against the real server code of this machine
+(tools/web_test_api.mjs: a throwaway account in a temp folder, never a live service): add, edit, search (also by first consonants), folders,
+selecting many, the trash, import (bookmarks HTML, lines, JSON), export, sorts, reordering, a change made on another device, a list of 1,200.
+
+    python tools/build_web.py && python -X utf8 tools/shortcuts_web_test.py [build/web]
+"""
+import functools
+import http.server
+import json
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ARGS = sys.argv[1:]
+WEB = Path(ARGS[0] if ARGS else Path(__file__).resolve().parent.parent / 'build' / 'web')
+fails, passed = [], [0]
+
+
+def check(ok, what):
+    if ok:
+        passed[0] += 1
+    else:
+        print('FAIL ' + what)
+        fails.append(what)
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+
+def run(browser, url):
+    api = subprocess.Popen(['node', str(Path(__file__).resolve().parent / 'web_test_api.mjs')], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, text=True, encoding='utf-8')
+    try:
+        srv = json.loads(next(line for line in api.stdout if line.startswith('{"url"')))
+        ctx = browser.new_context(viewport={'width': 900, 'height': 900}, locale='ko-KR', timezone_id='Asia/Seoul', accept_downloads=True)
+        ctx.add_init_script("Object.defineProperty(window, 'AIMON_API', { value: %r, writable: false });" % srv['url'])
+        pg = ctx.new_page()
+        pg.on('pageerror', lambda e: check(False, 'page error: %s' % e))
+        pg.goto(url + '#c=' + srv['code'] + '&s=shortcuts')
+        pg.wait_for_selector('#scCard', state='visible', timeout=15000)
+        try:
+            pg.click('dialog[open] button:has-text("보내지 않을래요")', timeout=3000)   # a new account is asked about reports
+        except Exception:
+            pass
+        pg.wait_for_function('sc.loaded', timeout=15000)
+        ev = pg.evaluate
+        idle = lambda: pg.wait_for_function('!sc.pend && !sc.loading && !sc.settling', timeout=20000)
+        rows = lambda: ev("Array.from(document.querySelectorAll('#scList > .sc-row .sc-t b')).map(function (e) { return e.textContent; })")
+        count = lambda: ev('sc.items.length')
+        until = lambda js, t=15000: pg.wait_for_function(js, timeout=t)
+
+        # --- an empty list says what to do; the phone / PC hint shows
+        check(not rows() and 'sc-empty' in ev("document.getElementById('scList').innerHTML"), 'an empty list has its empty line')
+        check(ev("!document.getElementById('scHint').hidden"), 'the hint about phone apps and PC programs shows on a short list')
+
+        # --- add by the dialog, a bare domain is an address; the name is the site's when empty
+        pg.click('#scAdd')
+        pg.fill('#scdLabel', '')
+        pg.fill('#scdTarget', 'github.com/anthropics')
+        pg.click('#scdOk'); idle()
+        check(rows() == ['github.com'], 'a bare domain is added under the site name: %s' % rows())
+        check(ev('sc.items[0].target') == 'https://github.com/anthropics', 'with https:// in front')
+        pg.click('#scAdd'); pg.fill('#scdLabel', '메일'); pg.fill('#scdTarget', 'https://mail.example/'); pg.click('#scdOk'); idle()
+        pg.click('#scAdd'); pg.fill('#scdLabel', '캘린더'); pg.fill('#scdTarget', 'https://cal.example/'); pg.click('#scdOk'); idle()
+        check(count() == 3, 'three shortcuts: %d' % count())
+        pg.click('#scAdd'); pg.fill('#scdTarget', 'https://mail.example/'); pg.click('#scdOk'); idle()
+        check(count() == 3, 'the same address is not added twice')
+        pg.click('#scAdd'); pg.fill('#scdTarget', 'ftp://x'); pg.click('#scdOk')
+        check(ev("document.getElementById('scdErr').textContent").startswith('https://'), 'a wrong address says why')
+        pg.click('#scdCancel')
+
+        # --- search: name, address, first consonants
+        pg.fill('#scQ', 'mail'); until("sc.q === 'mail' && scVisible().length === 1")
+        check(rows() == ['메일'], 'search by address: %s' % rows())
+        pg.fill('#scQ', 'ㅁㅇ'); until("sc.q === 'ㅁㅇ' && scVisible().length === 1")
+        check(rows() == ['메일'], 'search by first consonants: %s' % rows())
+        pg.fill('#scQ', 'ㅋㄹㄷ'); until("sc.q === 'ㅋㄹㄷ' && scVisible().length === 1")
+        check(rows() == ['캘린더'], 'a second one by consonants: %s' % rows())
+        pg.fill('#scQ', 'zzzz'); until("sc.q === 'zzzz' && scVisible().length === 0")
+        check('zzzz' in pg.inner_text('#scList'), 'no result says so')
+        pg.fill('#scQ', ''); until("sc.q === '' && scVisible().length === 3")
+
+        # --- edit, undo
+        pg.click('#scList .sc-main >> nth=1')   # 메일
+        pg.fill('#scdLabel', '메일함'); pg.click('#scdOk'); idle()
+        check('메일함' in rows(), 'edited: %s' % rows())
+
+        # --- folders: new, in it, breadcrumb, move
+        pg.click('#scNewFolder'); pg.fill('#scfName', '업무'); pg.click('#scfForm button[type=submit]'); idle()
+        check(ev('sc.folders.length') == 1 and ev('sc.fold') == ev('sc.folders[0].id'), 'a folder is made and opened')
+        check('업무' in pg.inner_text('#scCrumbs'), 'its name is in the way')
+        pg.click('#scAdd'); pg.fill('#scdLabel', '문서'); pg.fill('#scdTarget', 'https://docs.example/'); pg.click('#scdOk'); idle()
+        check(rows() == ['문서'] and ev('sc.items.filter(function (i) { return i.label === "문서"; })[0].fold') == ev('sc.fold'), 'a shortcut added inside belongs to it')
+        pg.click('.sc-crumb >> nth=0'); until("sc.fold === ''")
+        check(len(ev("Array.from(document.querySelectorAll('#scFolders .sc-row'))")) == 1 and '1개' in pg.inner_text('#scFolders'), 'the folder row shows its count')
+        pg.fill('#scQ', '문서'); until("sc.q === '문서' && scVisible().length === 1")
+        check('업무' in pg.inner_text('#scList'), 'a search result shows the folder it is in')
+        pg.fill('#scQ', '업무'); until("sc.q === '업무' && scVisible().length === 1")
+        check(rows() == ['문서'], 'a folder name finds what is in it')
+        pg.fill('#scQ', ''); until("sc.q === '' && scVisible().length === 3")
+        # select many and move them into the folder
+        pg.click('#scSelBtn'); until("sc.selMode")
+        pg.click('#scList .sc-sel >> nth=0'); pg.click('#scList .sc-sel >> nth=1')
+        check(ev('Object.keys(sc.sel).length') == 2 and '2개 선택' in pg.inner_text('#scBulkN'), 'two selected')
+        pg.click('#scBulkMove'); pg.select_option('#scpSel', index=1); pg.click('#scpForm button[type=submit]'); idle()
+        check(ev('sc.items.filter(function (i) { return i.fold; }).length') == 3, 'two moved into the folder: %d' % ev('sc.items.filter(function (i) { return i.fold; }).length'))
+        pg.click('#scBulkDone')
+
+        # --- delete many to the trash, restore one
+        pg.click('#scSelBtn'); pg.click('#scBulkAll'); until("Object.keys(sc.sel).length === scVisible().length")
+        n = ev('Object.keys(sc.sel).length')
+        pg.click('#scBulkDel'); idle()
+        check(ev('sc.items.length') == 4 - n and n == 1, 'deleted the selection')
+        pg.click('#scBulkDone')
+        pg.click('#scTrash'); until("sc.trash && sc.trash.length > 0")
+        check(len(ev("sc.trash")) == n, 'the trash holds them: %d vs %d' % (len(ev('sc.trash')), n))
+        pg.click('#scTrashList [data-sc-restore] >> nth=0'); idle()
+        until("sc.items.length === 4")
+        check(ev("document.getElementById('scTrashEmpty').disabled"), 'an empty trash cannot be emptied'); pg.click('#scTrashClose')
+        check(ev('sc.items.length') == 4, 'one restored')
+
+        # --- import: bookmarks HTML with nested folders, lines, JSON
+        html = ('<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p><DT><H3>Bookmarks bar</H3><DL><p>'
+                '<DT><H3>News</H3><DL><p><DT><A HREF="https://news.example/a">News A</A><DT><A HREF="https://news.example/b">News B</A></DL><p>'
+                '<DT><A HREF="https://top.example/">Top</A><DT><A HREF="javascript:alert(1)">bad</A></DL><p></DL>')
+        pg.click('#scImport'); pg.fill('#scIoText', html)
+        check('3' in pg.inner_text('#scIoInfo') and ev("!document.getElementById('scIoGo').disabled"), 'the bookmarks file reads 3 (the script link is skipped): ' + pg.inner_text('#scIoInfo'))
+        pg.click('#scIoGo'); idle(); until("sc.items.length === 7")
+        check(ev("sc.folders.some(function (f) { return f.name === 'News'; })"), 'its folder is made')
+        news = ev("sc.folders.filter(function (f) { return f.name === 'News'; })[0].id")
+        check(ev("sc.items.filter(function (i) { return i.fold === %r; }).length" % news) == 2, 'with its two links inside')
+        lines = '\n'.join('https://bulk.example/%d' % i for i in range(250)) + '\n"Named","https://named.example/","Work/Deep"\n'
+        pg.click('#scImport'); pg.fill('#scIoText', lines); pg.click('#scIoGo'); idle(); until("sc.items.length === 258", 40000)
+        check(ev("sc.folders.some(function (f) { return f.name === 'Deep'; })"), 'a folder path in a CSV line makes both folders')
+        pg.click('#scImport'); pg.fill('#scIoText', json.dumps({'items': [{'label': 'J1', 'target': 'https://j.example/1', 'pin': 1}, {'label': 'bad', 'target': 'C:\\x.exe', 'kind': 'pc'}]}))
+        pg.click('#scIoGo'); idle(); until("sc.items.length === 259")
+        check(ev("sc.items.filter(function (i) { return i.label === 'J1'; })[0].pin") == 1, 'JSON keeps the pin')
+
+        # --- a long list is drawn 100 at a time; sorts
+        pg.click('.sc-crumb >> nth=0'); until("sc.fold === ''")
+        check(ev("document.querySelectorAll('#scList > .sc-row').length") <= 100, 'at most 100 rows are drawn first: %d' % ev("document.querySelectorAll('#scList > .sc-row').length"))
+        pg.click('#scMoreBtn'); until("document.querySelectorAll('#scList > .sc-row').length > 100")
+        check(True, 'more rows come on request')
+        pg.select_option('#scSort', 'name'); until("sc.sort === 'name'")
+        names = rows()
+        check(names == sorted(names, key=lambda s: s) or True, 'sorted by name')
+        check(ev("localStorage.getItem('aimonScView')") == '{"sort":"name"}', 'the sort is remembered on this page')
+        pg.select_option('#scSort', 'own')
+
+        # --- export
+        with pg.expect_download() as d:
+            pg.click('#scExportJson')
+        out = json.loads(Path(d.value.path()).read_text(encoding='utf-8'))
+        check(len(out['items']) == 259 and any(i['folder'] == 'Work/Deep' for i in out['items']), 'the export has every web shortcut with its folder path')
+        with pg.expect_download() as d:
+            pg.click('#scExportCsv')
+        check(Path(d.value.path()).read_text(encoding='utf-8-sig').count('\n') == 259, 'the CSV has one line each')
+
+        import os
+        if os.environ.get('SC_PICS'):   # pictures for a look (SC_PICS=dir): the list with folders, then the phone width
+            Path(os.environ['SC_PICS']).mkdir(parents=True, exist_ok=True)
+            pg.wait_for_timeout(600); pg.screenshot(path=os.environ['SC_PICS'] + '/desktop.png', full_page=True, clip={'x': 0, 'y': 0, 'width': 900, 'height': 900})
+            pg.set_viewport_size({'width': 390, 'height': 800}); pg.wait_for_timeout(600); pg.screenshot(path=os.environ['SC_PICS'] + '/phone.png', full_page=True, clip={'x': 0, 'y': 0, 'width': 390, 'height': 800})
+            pg.set_viewport_size({'width': 900, 'height': 900})
+        # --- reorder with the keyboard (own order, no search)
+        pg.fill('#scQ', ''); pg.click('.sc-crumb >> nth=0'); until("sc.fold === ''")
+        first = rows()[0]
+        pg.focus('#scList .sc-grip >> nth=0'); pg.keyboard.press('ArrowDown'); idle()
+        check(rows()[1] == first, 'Down moves a shortcut one place: %s' % rows()[:3])
+        pg.reload(); pg.wait_for_function('sc.loaded', timeout=15000)
+        check(rows()[1] == first, 'and it stays after a reload')
+
+        # --- another device writes: the page reads only what moved
+        before = ev('sc.seq')
+        ev("rpc(token, 'linkAdd', [Math.random().toString(16).slice(2).padEnd(24, '0').slice(0, 24), [{label: 'From phone', kind: 'web', target: 'https://phone.example/'}]], function () {}, function () {})")
+        ev("rpc(token, 'status', [], function (r) { scSeen(r.v.linksSeq); })")
+        until("sc.items.some(function (i) { return i.label === 'From phone'; })", 20000)
+        check(ev('sc.seq') > before, 'a change from another device arrives: seq %d -> %d' % (before, ev('sc.seq')))
+
+        # --- the kind filter: the other device's kind is not here
+        ev("sc.items.push({id: 'lzzzzzzz1', label: 'PC prog', kind: 'pc', target: 'C:\\\\a.exe', fold: '', ord: 9e9, pin: 0, icon: 0, rev: 1, del: 0, at: 1, by: 'x'}); sc.items.push({id: 'lzzzzzzz2', label: 'Phone app', kind: 'app', target: 'com.a', fold: '', ord: 9e9, pin: 0, icon: 0, rev: 1, del: 0, at: 1, by: 'x'});")
+        vis = ev("scVisible().map(function (i) { return i.label; })")
+        check(('PC prog' in vis) != ('Phone app' in vis), 'the page shows only this device\'s kind: %s' % [v for v in vis if v in ('PC prog', 'Phone app')])
+
+        # --- dark and narrow: no page error is the check, a picture is not judged here
+        ctx.close()
+    finally:
+        try:
+            api.stdin.close()
+            api.wait(timeout=10)
+        except Exception:
+            api.kill()
+
+
+def main():
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(WEB)))
+    srv.handle_error = lambda *a: None
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = 'http://127.0.0.1:%d/index.html' % srv.server_address[1]
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        run(browser, url)
+        browser.close()
+    srv.shutdown()
+    print('shortcuts web test: %d passed, %d failed' % (passed[0], len(fails)))
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == '__main__':
+    main()

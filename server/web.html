@@ -21,7 +21,7 @@ window.AIMON_FIRST = (function () {
 <meta name="color-scheme" content="light dark">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0&icon_names=account_circle,add,add_alarm,add_link,alarm,arrow_back,aspect_ratio,battery_charging_full,battery_saver,bedtime,block,bolt,bookmark_add,calendar_month,card_giftcard,check,check_circle,chevron_left,chevron_right,close,computer,content_copy,delete,desktop_windows,devices,directions_walk,download,drag_indicator,edit,egg,emoji_events,event,event_busy,expand_more,extension,flag,format_size,fullscreen,graphic_eq,group,healing,history,image,keyboard,language,lightbulb,link,local_fire_department,lock,logout,lunch_dining,mic,military_tech,mobile_friendly,near_me,notifications,open_in_new,palette,partly_cloudy_day,person_add,pets,phonelink_erase,phonelink_ring,play_arrow,policy,power_settings_new,push_pin,refresh,restart_alt,restaurant,screenshot_monitor,search,self_improvement,send,settings,shield,skip_next,smartphone,sports_esports,sticky_note_2,stop,storefront,style,swords,text_cursor,timer,toll,tour,trending_up,tune,undo,upgrade,upload_file,videocam,volume_up,waving_hand,whatshot&display=block">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0&icon_names=account_circle,add,add_alarm,add_link,alarm,arrow_back,aspect_ratio,battery_charging_full,battery_saver,bedtime,block,bolt,bookmark_add,calendar_month,card_giftcard,check,check_box,check_box_outline_blank,check_circle,checklist,chevron_left,chevron_right,close,computer,content_copy,create_new_folder,delete,delete_forever,delete_sweep,desktop_windows,devices,directions_walk,download,drag_indicator,drive_file_move,edit,egg,emoji_events,event,event_busy,expand_more,extension,flag,folder,format_size,fullscreen,graphic_eq,group,healing,history,home,image,keyboard,language,lightbulb,link,local_fire_department,lock,logout,lunch_dining,mic,military_tech,mobile_friendly,near_me,notifications,open_in_new,palette,partly_cloudy_day,person_add,pets,phonelink_erase,phonelink_ring,play_arrow,policy,power_settings_new,push_pin,refresh,restart_alt,restaurant,screenshot_monitor,search,self_improvement,send,settings,shield,skip_next,smartphone,sports_esports,sticky_note_2,stop,storefront,style,swords,text_cursor,timer,toll,tour,trending_up,tune,undo,upgrade,upload_file,videocam,volume_up,waving_hand,whatshot&display=block">
 <style>
   /* 아이몬 메뉴 (2026-12-03 redesign, Kim: "modernize aimon web ui. it's too ai slop"): neutral surfaces, one teal
      accent, no gradients or glow, compact type (Pretendard), icons from Material Symbols, bottom tab bar on phones. */
@@ -336,6 +336,31 @@ window.AIMON_FIRST = (function () {
   .sc-list.sorting .sc-row:not(.lift) { transition:transform .16s ease; }
   .sc-row.lift { z-index:2; border-radius:12px; box-shadow:0 12px 28px -10px rgba(0,0,0,.4); cursor:grabbing; }
   .sc-row.lift + .sc-row { border-top-color:transparent; }
+  .sc-bar { display:flex; gap:8px; align-items:center; margin-bottom:8px; }
+  .sc-find { position:relative; flex:1; min-width:0; }
+  .sc-find .ms { position:absolute; left:10px; top:50%; transform:translateY(-50%); font-size:19px; color:var(--ink-3); pointer-events:none; }
+  .sc-find input { padding-left:36px; }
+  .sc-kinds { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+  .sc-kinds .chip { border:0; cursor:pointer; font:inherit; font-size:12px; font-weight:650; height:28px; padding:0 12px; }
+  .sc-crumbs { display:flex; align-items:center; flex-wrap:wrap; gap:2px; margin:2px 0 6px; font-size:13px; }
+  .sc-crumb { border:0; background:transparent; color:var(--ink-3); font:inherit; padding:4px 7px; border-radius:8px; cursor:pointer; display:inline-flex; align-items:center; gap:3px; }
+  .sc-crumb .ms { font-size:16px; }
+  .sc-crumb:hover { background:var(--surface-2); color:var(--ink); }
+  .sc-crumb.cur { color:var(--ink); font-weight:650; cursor:default; }
+  .sc-sep { color:var(--ink-3); }
+  .sc-folders { margin-bottom:4px; }
+  .sc-folders .sc-ico.has .ms { color:var(--acc); font-size:24px; }
+  .sc-folders .sc-ico { display:grid; place-items:center; }
+  .sc-kind { flex:none; font-size:11px; font-weight:700; color:var(--ink-3); background:var(--surface-2); border-radius:8px; padding:2px 7px; margin-right:4px; }
+  .sc-where { color:var(--acc) !important; }
+  .sc-sel { flex:none; width:40px; height:44px; border:0; background:transparent; color:var(--ink-3); cursor:pointer; display:grid; place-items:center; }
+  .sc-sel[aria-pressed="true"] { color:var(--acc); }
+  .sc-row.sel { background:var(--acc-soft); }
+  .sc-bulk { display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:8px 10px; margin:4px 0; border-radius:12px; background:var(--surface-2); position:sticky; top:62px; z-index:3; }
+  .sc-empty { padding:22px 8px; text-align:center; list-style:none; }
+  .sc-more { text-align:center; padding:10px 0 0; }
+  .sc-tools { display:flex; flex-wrap:wrap; gap:4px; margin-top:12px; padding-top:10px; border-top:1px solid var(--line); }
+  .sc-state.bad { color:var(--bad); }
   /* ---------- 설정 → 말풍선 구성: the bubble's buttons (the list) beside a picture of the bubble they make ---------- */
   #bbCard { scroll-margin-top:72px; transition:box-shadow .3s; }
   .nt-mic.on { color:var(--bad); background:color-mix(in srgb, var(--bad) 12%, transparent); }
@@ -583,13 +608,30 @@ window.AIMON_FIRST = (function () {
           <ul class="nt-list" id="noteList" aria-label="메모 목록"></ul>
         </section>
         <section class="card" id="scCard" data-mod-page="shortcuts" hidden aria-labelledby="scTitle">
-          <div class="card-head"><h2 id="scTitle">바로가기</h2><span class="chip" id="scCount">0 / 30</span><span class="grow"></span>
+          <div class="card-head"><h2 id="scTitle">바로가기</h2><span class="chip" id="scCount"></span><span class="grow"></span>
+            <button class="btn sm ghost icon" id="scSelBtn" disabled title="여러 개 고르기" aria-label="여러 개 고르기"><span class="ms">checklist</span></button>
+            <button class="btn sm ghost icon" id="scNewFolder" title="새 폴더" aria-label="새 폴더"><span class="ms">create_new_folder</span></button>
             <button class="btn sm p" id="scAdd" disabled><span class="ms">add_link</span>추가</button></div>
-          <div class="mute" style="margin:-6px 2px 8px">펫 말풍선에 나오는 바로가기예요. 모든 PC와 폰에 같이 적용돼요. 이름이나 주소를 눌러 고치고, 손잡이를 끌어 순서를 바꿔요.
-            PC에서는 1~9번을 숫자 키로 바로 열어요.</div>
+          <div class="mute" style="margin:-6px 2px 8px">펫 말풍선에 나오는 바로가기예요. 모든 PC와 폰에 같이 적용되고, 개수 제한이 없어요. 이름이나 주소를 눌러 고쳐요.
+            PC에서는 맨 위 1~9번을 숫자 키로 바로 열어요.</div>
+          <div class="sc-bar"><div class="sc-find"><span class="ms" aria-hidden="true">search</span><input id="scQ" type="search" placeholder="이름, 주소, 폴더로 찾기 (초성도 돼요)" aria-label="바로가기 찾기" enterkeyhint="search" autocomplete="off"></div>
+            <span class="ghost-select"><select id="scSort" aria-label="정렬"><option value="own">내 순서</option><option value="name">이름</option><option value="used">많이 쓴 순</option><option value="recent">최근에 쓴 순</option><option value="new">새로 넣은 순</option></select></span></div>
+          <div class="sc-kinds" id="scKinds" role="group" aria-label="종류"></div>
+          <nav class="sc-crumbs" id="scCrumbs" aria-label="폴더 위치"></nav>
+          <ul class="sc-list sc-folders" id="scFolders" aria-label="폴더" hidden></ul>
+          <div class="sc-bulk" id="scBulk" hidden><b id="scBulkN"></b><span class="grow"></span>
+            <button class="btn sm ghost" id="scBulkAll">모두 고르기</button><button class="btn sm ghost" id="scBulkNone">고름 풀기</button>
+            <button class="btn sm" id="scBulkMove"><span class="ms">drive_file_move</span>옮기기</button>
+            <button class="btn sm" id="scBulkDel"><span class="ms">delete</span>삭제</button><button class="btn sm p" id="scBulkDone">끝</button></div>
           <ul class="sc-list" id="scList" aria-label="바로가기 목록"></ul>
-          <div class="sc-foot"><div class="sc-room" id="scRoom"><span class="faint" id="scRoomText"></span><div class="bar"><i id="scRoomBar" style="width:0"></i></div></div>
+          <div class="sc-more" id="scMore" hidden><button class="btn sm ghost" id="scMoreBtn"></button></div>
+          <div class="faint" id="scHint" style="margin-top:10px" hidden>폰 앱은 폰의 아이몬에서, PC 프로그램은 PC의 아이몬에서 추가해요. 여기서는 웹 주소를 넣어요.</div>
+          <div class="sc-foot"><div class="sc-room faint" id="scRoom"><span id="scRoomText"></span></div>
             <span class="sc-state" id="scState" role="status" aria-live="polite"></span></div>
+          <div class="sc-tools"><button class="btn sm ghost" id="scImport"><span class="ms">upload_file</span>가져오기</button>
+            <button class="btn sm ghost" id="scExportJson"><span class="ms">download</span>JSON</button>
+            <button class="btn sm ghost" id="scExportCsv"><span class="ms">download</span>CSV</button>
+            <button class="btn sm ghost" id="scTrash"><span class="ms">delete_sweep</span>휴지통</button></div>
         </section>
         <section class="card" id="alarmCard" data-mod-page="alarm" hidden>
           <div class="card-head"><h2>알람</h2><span class="grow"></span><span class="chip" id="alarmPhone" hidden></span></div>
@@ -845,13 +887,53 @@ window.AIMON_FIRST = (function () {
   <form id="scdForm" autocomplete="off">
     <h3 id="scdTitle">바로가기</h3>
     <label for="scdLabel">이름</label>
-    <input id="scdLabel" maxlength="79" placeholder="예: 메일">
+    <input id="scdLabel" maxlength="200" placeholder="예: 메일">
     <label for="scdTarget">주소</label>
-    <input id="scdTarget" maxlength="2047" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://… 또는 claude">
+    <input id="scdTarget" maxlength="4096" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://… 또는 claude">
+    <label for="scdFold">폴더</label>
+    <select id="scdFold"></select>
     <div class="faint" style="margin-top:8px" id="scdHint">웹 주소(https://…)나 claude(Claude 앱)를 적어요.</div>
     <div class="err" id="scdErr" role="alert"></div>
     <div class="btns"><button type="button" class="btn ghost sc-del" id="scdDel"><span class="ms">delete</span>삭제</button>
       <button type="button" class="btn ghost" id="scdCancel">취소</button><button type="submit" class="btn p" id="scdOk">확인</button></div>
+  </form>
+</dialog>
+<dialog id="scFDlg" aria-labelledby="scfTitle">
+  <form id="scfForm" autocomplete="off">
+    <h3 id="scfTitle">새 폴더</h3>
+    <label for="scfName">폴더 이름</label>
+    <input id="scfName" maxlength="60">
+    <div id="scfMoveRow"><label for="scfParent">들어갈 폴더</label><select id="scfParent"></select></div>
+    <div class="err" id="scfErr" role="alert"></div>
+    <div class="btns"><button type="button" class="btn ghost sc-del" id="scfDel"><span class="ms">delete</span>폴더 지우기</button>
+      <button type="button" class="btn ghost" id="scfCancel">취소</button><button type="submit" class="btn p">확인</button></div>
+  </form>
+</dialog>
+<dialog id="scPickDlg" aria-labelledby="scpTitle">
+  <form id="scpForm">
+    <h3 id="scpTitle">폴더 고르기</h3>
+    <select id="scpSel" aria-labelledby="scpTitle"></select>
+    <div class="btns"><button type="button" class="btn ghost" id="scpCancel">취소</button><button type="submit" class="btn p">옮기기</button></div>
+  </form>
+</dialog>
+<dialog id="scIoDlg" aria-labelledby="scioTitle">
+  <form method="dialog">
+    <h3 id="scioTitle">바로가기 가져오기</h3>
+    <div class="faint">브라우저에서 내보낸 북마크 파일(.html), 아이몬의 JSON, 한 줄에 하나씩 적은 주소나 CSV(이름, 주소, 폴더)를 넣어요. 폴더도 그대로 만들어요.</div>
+    <label for="scIoFile">파일</label>
+    <input id="scIoFile" type="file" accept=".html,.htm,.json,.csv,.txt,text/*,application/json">
+    <label for="scIoText">또는 붙여 넣기</label>
+    <textarea id="scIoText" rows="6" spellcheck="false"></textarea>
+    <div class="faint" id="scIoInfo" role="status" style="margin-top:8px"></div>
+    <div class="btns"><button type="button" class="btn ghost" id="scIoCancel">취소</button><button type="button" class="btn p" id="scIoGo" disabled>가져오기</button></div>
+  </form>
+</dialog>
+<dialog id="scTrashDlg" aria-labelledby="sctTitle">
+  <form method="dialog">
+    <h3 id="sctTitle">휴지통</h3>
+    <div class="faint">지운 바로가기는 30일 동안 여기에 있어요.</div>
+    <ul class="sc-list" id="scTrashList" style="max-height:50vh;overflow:auto;margin-top:8px"></ul>
+    <div class="btns"><button type="button" class="btn ghost sc-del" id="scTrashEmpty">휴지통 비우기</button><button type="button" class="btn p" id="scTrashClose">닫기</button></div>
   </form>
 </dialog>
 <?!= HtmlService.createHtmlOutputFromFile('i18n').getContent() ?>
@@ -1010,7 +1092,7 @@ function appTick() {
   if (st.section) {   // the phone bubble's 바로가기 편집: 모듈 → 바로가기 (and a row's 편집: that shortcut's dialog)
     showSection(st.section);
     if (st.edit && (!last || modOn('shortcuts'))) {
-      if (sc.loaded) { var want = sc.items[st.edit - 1]; if (want) setTimeout(function () { scOpen(want.id); }, 350); }
+      if (sc.loaded) { var want = sc.byId[sc.slots[st.edit]]; if (want) setTimeout(function () { scOpen(want.id); }, 350); }
       else wantEdit = st.edit;
     }
   }
@@ -1197,7 +1279,7 @@ function render(s) {
   renderPetSettings(s.petSettings);
   renderReports(s.reports);
   notesRender(s);   // notes.html: 메모, 아이몬 플러스, the shortcut limit
-  scSeen(s.slotsSeq);
+  scSeen(s.linksSeq);
   loadAimons();
   $('updated').textContent = t('갱신 {time}', { time: new Date(s.now).toLocaleTimeString(LOC[LANG]) });
 }
@@ -1423,118 +1505,178 @@ function setPet(patch, done, noUndo) {
     function () { petBusy = false; busy = false; if (last) renderPetSettings(last.petSettings); refresh(); });
 }
 
-/* 모듈 → 바로가기 (2026-12-03, Kim: "modernize edit shortcut menu", "increase shortcuts limit. let the list scrollable"): the one
-   editor of the 바로가기 for the PC bubble and the phone bubble. An ordered list of up to 30 (the account document `slots`,
-   keys "1".."30" = the list's order, so the first nine are the PC's number keys); a change shows at once and is sent in the
-   background (setSlots, only if nobody wrote the document since: baseSeq). A refusal for that reason reloads the list and says
-   so; an open dialog keeps what was typed. The list must fit the server's 8,000-character document: the room left shows below
-   the list and the dialog refuses what does not fit. */
-var SC_MAX = 30, SC_DOC_MAX = 8000;
-var sc = { items: [], seq: 0, known: undefined, loaded: false, loading: false, failed: false, saving: false, dirty: false, timer: 0,
-  uid: 0, dlg: null, drag: null, settling: false, state: '', stateTimer: 0, delArmed: 0 };
+/* 모듈 → 바로가기 (2026-12-03, Kim: "modernize edit shortcut menu", "increase shortcuts limit. let the list scrollable"; 2026-12-11, Kim: "don't limit its
+   max number to 30 and char 8000, and implement advanced shortcut features for managing large amounts of data either. also add search"): the one editor
+   of the 바로가기 for the PC bubble, the phone bubble and the lists beyond them. The list is the account's shortcut list (server/Links.js: links, linkAdd,
+   linkSet, linkDel, linkMove, linkFolder, linkIcons), no limit on the count: it is read in pages, kept here and followed by its change number (status
+   `linksSeq`), and every change is sent at once under a request id (a repeat after a lost answer is not done twice). Search (name, address, folder, and the
+   first consonants of a Korean name), a kind filter (this device's kinds only: a phone shows web and 폰 앱, a PC web and PC 프로그램), folders, five sorts,
+   selecting many to move or delete, a trash that keeps 30 days, import and export. The page adds web addresses only: an app is added on the phone and a
+   program on the PC, where the icon is. Rows past the first 100 are drawn as the list is scrolled. */
+var SC_SHOW = 100, SC_SORTS = ['own', 'name', 'used', 'recent', 'new'], SC_KEY = 'aimonScView';
+var sc = scFresh();
 var wantSection = '', wantEdit = 0;
+function scFresh() {
+  var sort = 'own';
+  try { var v = JSON.parse(localStorage.getItem(SC_KEY) || '{}'); if (SC_SORTS.indexOf(v.sort) >= 0) sort = v.sort; } catch (e) {}
+  return { items: [], byId: {}, folders: [], slots: {}, seq: 0, known: undefined, loaded: false, loading: false, failed: false, total: 0,
+    q: '', kind: '', fold: '', sort: sort, sel: {}, selMode: false, shown: SC_SHOW, icons: {}, iconAsk: {}, drag: null, settling: false,
+    state: '', stateTimer: 0, pend: 0, dlg: null, fdlg: null, pick: null, qTimer: 0, checkTimer: 0, trash: null, io: null };
+}
 function scReset() {
-  clearTimeout(sc.timer); clearTimeout(sc.stateTimer);
-  sc = { items: [], seq: 0, known: undefined, loaded: false, loading: false, failed: false, saving: false, dirty: false, timer: 0,
-    uid: sc.uid, dlg: null, drag: null, settling: false, state: '', stateTimer: 0, delArmed: 0 };
-  if ($('scDlg').open) $('scDlg').close();
+  clearTimeout(sc.stateTimer); clearTimeout(sc.qTimer); clearTimeout(sc.checkTimer);
+  ['scDlg', 'scFDlg', 'scPickDlg', 'scIoDlg', 'scTrashDlg'].forEach(function (id) { if ($(id).open) $(id).close(); });
+  sc = scFresh();
+  $('scQ').value = ''; $('scSort').value = sc.sort;
   renderSc();
 }
-function scSnap() { return sc.items.map(function (x) { return { id: x.id, label: x.label, target: x.target, p: x.p, u: x.u }; }); }
-/* a change just made to the list can be taken back for 6 s: the saved copy goes back through setSlots with the baseSeq the page holds */
-function scUndoable(text, prev) {
-  sayUndo(text, function () { if (sc.drag || sc.settling) return; sc.items = prev; scChanged(); say(T.undone); });
+/* ---- small helpers */
+function scReq() {
+  var a = new Uint8Array(12), s = '', i;
+  try { (window.crypto || window.msCrypto).getRandomValues(a); } catch (e) { for (i = 0; i < 12; i++) a[i] = Math.floor(Math.random() * 256); }
+  for (i = 0; i < 12; i++) s += ('0' + a[i].toString(16)).slice(-2);
+  return s;
 }
-function scMap(items) { var m = {}; items.forEach(function (it, i) { m[i + 1] = it.label + ' | ' + it.target; }); return m; }
-/* pins and use counts (the document's `meta`, {"3": [pin, uses]}): the bubbles list pinned shortcuts first, then in this list's order */
-function scMeta(items) {
-  var m = {};
-  items.forEach(function (it, i) { if (it.p || it.u) m[i + 1] = [it.p ? 1 : 0, it.u || 0]; });
-  return m;
+var SC_CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+function scCho(s) {   // the first consonant of each Hangul syllable: 메일 -> ㅁㅇ
+  var o = '', i, c;
+  for (i = 0; i < s.length; i++) { c = s.charCodeAt(i) - 44032; o += c >= 0 && c < 11172 ? SC_CHO.charAt(Math.floor(c / 588)) : s.charAt(i); }
+  return o;
 }
-/* the document as the server counts it (JSON text, UTF-16 units); updated has 13 digits whatever its value */
-function scDocLen(items) { return JSON.stringify({ slots: scMap(items), meta: scMeta(items), updated: 1700000000000, by: 'web', v: 3 }).length; }
-function scBusy() { return sc.saving || sc.dirty || sc.drag || sc.settling || sc.dlg || sc.timer; }
 function scHost(t) {
   try { var u = new URL(t); return /^https?:$/.test(u.protocol) ? u.hostname : ''; } catch (e) { return ''; }
 }
-function scRow(it, i) {
-  var host = scHost(it.target), ch = Array.from(it.label)[0] || '?', hue = 0;
-  for (var k = 0; k < it.label.length; k++) hue = (hue * 31 + it.label.charCodeAt(k)) % 360;
-  var shown = it.target.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
-  return '<li class="sc-row" data-id="' + it.id + '">' +
-    '<button class="sc-main" data-sc-edit="' + it.id + '" aria-label="' + esc(t('{name} 고치기', { name: it.label })) + '">' +
-      '<span class="sc-ico"><span class="sc-av" style="background:hsl(' + hue + ' 42% 44%)">' + esc(ch.toUpperCase()) + '</span>' +
-        (host ? '<img class="sc-fav" alt="" width="26" height="26" decoding="async" referrerpolicy="no-referrer" src="https://www.google.com/s2/favicons?domain=' +
-          encodeURIComponent(host) + '&sz=64">' : '') +
-        (i < 9 ? '<span class="sc-badge" title="' + esc(t('PC에서 숫자 키 {n}', { n: i + 1 })) + '">' + (i + 1) + '</span>' : '') + '</span>' +
-      '<span class="sc-t"><b>' + esc(it.label) + '</b><span>' + esc(shown) + '</span></span></button>' +
-    '<button class="sc-pin' + (it.p ? ' on' : '') + '" data-sc-pin="' + it.id + '" aria-pressed="' + (it.p ? 'true' : 'false') + '" aria-label="' + esc(t('{name} 맨 위에 고정', { name: it.label })) +
-      '" title="' + (it.p ? t('고정 풀기') : t('말풍선 맨 위에 고정')) + '">' + icon('push_pin', it.p ? 'fill' : '') + '</button>' +
-    '<button class="sc-grip" data-sc-grip="' + it.id + '" aria-label="' + esc(t('{name} 순서 바꾸기 (위아래 화살표 키)', { name: it.label })) + '" title="' + t('끌어서 순서 바꾸기') + '">' + icon('drag_indicator') + '</button></li>';
+function scKindOk(it) { return it.kind === 'web' || it.kind === (PHONE ? 'app' : 'pc'); }   // the other device's kind is not shown here
+function scFold(id) { for (var i = 0; i < sc.folders.length; i++) if (sc.folders[i].id === id) return sc.folders[i]; return null; }
+function scPathOf(id) {
+  var names = [], f = scFold(id), n = 0;
+  while (f && n++ < 40) { names.unshift(f.name); f = scFold(f.p); }
+  return names.join(' / ');
 }
-function renderSc() {
-  var n = sc.items.length, list = $('scList');
-  $('scCount').textContent = n + ' / ' + SC_MAX;
-  $('scAdd').disabled = !sc.loaded || n >= SC_MAX;
-  $('scAdd').title = n >= SC_MAX ? t('바로가기는 {n}개까지예요', { n: SC_MAX }) : '';
-  var html;
-  if (!sc.loaded) {
-    html = sc.failed ? '<li class="sc-empty mute">바로가기를 불러오지 못했어요. <button class="btn sm" data-sc-reload>다시 불러오기</button></li>'
-      : '<li class="sc-row"><div class="skel" style="height:40px;width:100%;margin:9px 0"></div></li><li class="sc-row"><div class="skel" style="height:40px;width:100%;margin:9px 0"></div></li>';
-  } else if (!n) {
-    html = '<li class="sc-empty mute">아직 바로가기가 없어요. 오른쪽 위의 추가를 눌러 자주 가는 사이트를 넣어 보세요.</li>';
-  } else {
-    html = sc.items.map(scRow).join('');
-  }
-  list.classList.remove('sorting');
-  list.innerHTML = html;
-  var len = scDocLen(sc.items), left = SC_DOC_MAX - len, pct = Math.min(100, Math.round(100 * len / SC_DOC_MAX));
-  $('scRoomText').textContent = sc.loaded ? t('공간 {len} / {max}자', { len: num(len), max: num(SC_DOC_MAX) }) +
-    (left < 600 ? ' · ' + t('{n}자 남음', { n: num(Math.max(0, left)) }) : '') : '';
-  $('scRoomBar').style.width = (sc.loaded ? pct : 0) + '%';
-  $('scRoom').className = 'sc-room' + (pct >= 100 ? ' bad' : pct >= 90 ? ' warn' : '');
+function scTree() {   // every folder in tree order: [{f, d}]
+  var kids = {}, out = [];
+  sc.folders.forEach(function (f) { (kids[f.p] = kids[f.p] || []).push(f); });
+  (function walk(p, d) {
+    (kids[p] || []).sort(function (a, b) { return a.name.localeCompare(b.name); }).forEach(function (f) { out.push({ f: f, d: d }); if (d < 40) walk(f.id, d + 1); });
+  })('', 0);
+  return out;
+}
+function scFoldOptions(sel, skip) {   // <option>s of the folder tree (`skip`: a folder and what is in it cannot be a target of its own move)
+  var html = '<option value="">' + esc(t('맨 위 (폴더 없음)')) + '</option>', hide = {};
+  if (skip) { hide[skip] = 1; scTree().forEach(function (x) { if (hide[x.f.p]) hide[x.f.id] = 1; }); }
+  scTree().forEach(function (x) {
+    if (hide[x.f.id]) return;
+    html += '<option value="' + x.f.id + '"' + (x.f.id === sel ? ' selected' : '') + '>' + esc(new Array(x.d + 1).join('  ') + x.f.name) + '</option>';
+  });
+  return html;
+}
+function scMatch(it, q, ql, qc) {
+  var hay = (it.label + ' ' + it.target + ' ' + (it.fold ? scPathOf(it.fold) : '')).toLowerCase();
+  return hay.indexOf(ql) >= 0 || (qc && scCho(it.label).indexOf(q) >= 0);
+}
+function scSorted(list) {
+  var by = sc.sort, nm = function (a, b) { return a.label.localeCompare(b.label) || (a.id < b.id ? -1 : 1); };
+  if (by === 'name') list.sort(nm);
+  else if (by === 'used') list.sort(function (a, b) { return (b.u || 0) - (a.u || 0) || nm(a, b); });
+  else if (by === 'recent') list.sort(function (a, b) { return (b.last || 0) - (a.last || 0) || nm(a, b); });
+  else if (by === 'new') list.sort(function (a, b) { return (b.at || 0) - (a.at || 0) || nm(a, b); });
+  else list.sort(function (a, b) { return a.ord - b.ord || (a.id < b.id ? -1 : 1); });
+  return list;
+}
+/* what the list shows now: with a search every folder, else the open folder; the kind filter on top */
+function scVisible() {
+  var q = sc.q.trim(), ql = q.toLowerCase(), qc = /^[ㄱ-ㅎ]+$/.test(q);
+  var list = sc.items.filter(function (it) {
+    return scKindOk(it) && (!sc.kind || it.kind === sc.kind) && (q ? scMatch(it, q, ql, qc) : it.fold === sc.fold);
+  });
+  return scSorted(list);
+}
+function scState(text, ms) {
+  sc.state = text; clearTimeout(sc.stateTimer);
   var st = $('scState');
-  st.textContent = sc.state; st.className = 'sc-state' + (sc.state === '저장 중…' || sc.state === '다시 시도 중…' ? ' on' : /못/.test(sc.state) ? ' bad' : '');
-}
-function scState(t, ms) {
-  sc.state = t; clearTimeout(sc.stateTimer);
-  $('scState').textContent = t;
-  $('scState').className = 'sc-state' + (t === '저장 중…' || t === '다시 시도 중…' ? ' on' : /못/.test(t) ? ' bad' : '');
-  if (ms) sc.stateTimer = setTimeout(function () { sc.state = ''; $('scState').textContent = ''; $('scState').className = 'sc-state'; }, ms);
+  st.textContent = text;
+  st.className = 'sc-state' + (text === '저장 중…' || text === '다시 시도 중…' ? ' on' : /못/.test(text) ? ' bad' : '');
+  if (ms) sc.stateTimer = setTimeout(function () { sc.state = ''; st.textContent = ''; st.className = 'sc-state'; }, ms);
 }
 
-/* the list from the server's document (also after another device wrote it) */
-function scAdopt(doc) {
-  var slots = doc && doc.value && doc.value.slots && typeof doc.value.slots === 'object' ? doc.value.slots : {}, items = [];
-  Object.keys(slots).map(Number).filter(function (n) { return n >= 1 && n <= SC_MAX; }).sort(function (a, b) { return a - b; }).forEach(function (n) {
-    var v = String(slots[n]), i = v.indexOf('|');
-    if (i < 0) return;
-    var label = v.slice(0, i).trim(), target = v.slice(i + 1).trim();
-    var mt = doc.value.meta && typeof doc.value.meta === 'object' ? doc.value.meta[n] : null;
-    if (label && target) items.push({ id: ++sc.uid, label: label, target: target, p: mt && mt[0] ? 1 : 0, u: mt ? Math.max(0, Number(mt[1]) || 0) : 0 });
-  });
-  sc.items = items; sc.seq = doc ? Number(doc.seq) || 0 : 0; sc.loaded = true; sc.failed = false; sc.dirty = false;
-  if (sc.known === undefined || sc.known < sc.seq) sc.known = sc.seq;   // what this page just read or wrote is not news: scCheck would reload it in a loop until the next status
-  if (wantEdit) {   // <page>#c=<code>&p=settings&s=shortcuts&e=<slot>: the PC or phone bubble's 편집 on a row
-    var want = items[wantEdit - 1]; wantEdit = 0;
-    if (want) setTimeout(function () { scOpen(want.id); }, 350);
-  }
-  clearTimeout(sc.timer); sc.timer = 0;
-  if (sc.dlg && sc.dlg.id) {   // the dialog keeps what was typed; it follows its shortcut, or adds a new one
-    var o = sc.dlg.orig, m = items.filter(function (it) { return it.label === o.label && it.target === o.target; })[0];
-    if (m) sc.dlg.id = m.id;
-    else { sc.dlg.id = null; scDlgMode(); $('scdErr').textContent = '다른 기기에서 이 바로가기가 바뀌었어요. 확인을 누르면 새 바로가기로 추가해요.'; }
-  }
-  renderSc();
+/* ---- reading: the whole list in pages, then only what changed after the number this page holds */
+function scItem(it, uses) {
+  var u = uses && uses[it.id];
+  var old = sc.byId[it.id];
+  it.u = u ? Number(u[0]) || 0 : old ? old.u || 0 : 0;
+  it.last = u ? Number(u[1]) || 0 : old ? old.last || 0 : 0;
+  return it;
 }
 function scLoad() {
   if (sc.loading || !token) return;
   sc.loading = true;
-  var fail = function () { sc.loading = false; sc.failed = true; if (!sc.loaded) renderSc(); };
-  call('slots', [], function (r) { sc.loading = false; scAdopt(r); scCheck(); }, fail, fail);
+  var items = [], first = -1, mine = sc;
+  var fail = function () { if (sc !== mine) return; sc.loading = false; sc.failed = true; if (!sc.loaded) renderSc(); };
+  (function page(after) {
+    call('links', [0, 0, after, 1500], function (r) {
+      if (sc !== mine || !sc.loading) return;
+      if (first >= 0 && r.seq !== first) { sc.loading = false; scLoad(); return; }   // changed while it was read: again
+      first = r.seq;
+      var uses = r.uses || {};
+      r.items.forEach(function (it) { items.push(scItem(it, uses)); });
+      if (r.next) { page(r.next); return; }
+      sc.loading = false;
+      scAdopt(r, items);
+      scCheck();
+    }, fail, fail);
+  })('');
 }
-/* status carries the document's change number: another device wrote it -> read it again, unless this page is busy with it */
+function scAdopt(r, items) {
+  sc.items = items; sc.byId = {}; items.forEach(function (it) { sc.byId[it.id] = it; });
+  sc.folders = r.folders || []; sc.slots = r.slots || {}; sc.total = items.length;
+  sc.seq = Number(r.seq) || 0; sc.loaded = true; sc.failed = false;
+  if (sc.known === undefined || sc.known < sc.seq) sc.known = sc.seq;
+  if (sc.fold && !scFold(sc.fold)) sc.fold = '';
+  Object.keys(sc.sel).forEach(function (id) { if (!sc.byId[id]) delete sc.sel[id]; });
+  if (wantEdit) {   // <page>#c=<code>&p=settings&s=shortcuts&e=<slot>: the PC or phone bubble's 편집 on a row
+    var want = sc.byId[sc.slots[wantEdit]]; wantEdit = 0;
+    if (want) setTimeout(function () { scOpen(want.id); }, 350);
+  }
+  renderSc();
+}
+function scDelta() {
+  if (sc.loading || !token) return;
+  sc.loading = true;
+  var mine = sc;
+  var fail = function () { if (sc === mine) sc.loading = false; };
+  call('links', [sc.seq, 0, '', 3000], function (r) {
+    if (sc !== mine) return;
+    sc.loading = false;
+    if (r.full || r.next) { scLoad(); return; }
+    scApply(r, true);
+    sc.seq = Number(r.seq) || sc.seq;
+    if (sc.known === undefined || sc.known < sc.seq) sc.known = sc.seq;
+    renderSc();
+    scCheck();
+  }, fail, fail);
+}
+/* a delta or the answer of a change: what is deleted goes, the rest is put in place */
+function scApply(r, quiet) {
+  var uses = r.uses || {};
+  (r.items || []).forEach(function (it) {
+    var old = sc.byId[it.id];
+    if (it.del) {
+      if (old) { sc.items.splice(sc.items.indexOf(old), 1); delete sc.byId[it.id]; }
+      delete sc.sel[it.id];
+      return;
+    }
+    scItem(it, uses);
+    if (old) sc.items[sc.items.indexOf(old)] = it; else sc.items.push(it);
+    sc.byId[it.id] = it;
+  });
+  if (r.folders) sc.folders = r.folders;
+  if (r.slots) sc.slots = r.slots;
+  if (sc.fold && !scFold(sc.fold)) sc.fold = '';
+  sc.total = sc.items.length;
+  if (r.seq && (sc.known === undefined || sc.known < r.seq)) sc.known = r.seq;
+  if (!quiet) renderSc();
+}
+/* status carries the list's change number: another device wrote it -> read what changed, unless this page is in the middle of a change */
 function scSeen(seq) {
   if (typeof seq === 'number') sc.known = seq;
   scCheck();
@@ -1542,129 +1684,255 @@ function scSeen(seq) {
 function scCheck() {
   if (!token || sc.loading) return;
   if (!sc.loaded) { if (!sc.failed) scLoad(); return; }
-  if (!scBusy() && sc.known !== undefined && sc.known !== sc.seq) scLoad();
+  if (sc.pend || sc.drag || sc.settling || sc.known === undefined || sc.known === sc.seq) return;
+  clearTimeout(sc.checkTimer);
+  sc.checkTimer = setTimeout(function () { if (!sc.pend && !sc.drag && !sc.settling && sc.known !== sc.seq) scDelta(); }, 250);
 }
 
-/* a change: shown at once, sent in the background */
-function scChanged() {
-  sc.dirty = true;
-  renderSc();
-  clearTimeout(sc.timer);
-  sc.timer = setTimeout(scSend, 400);
-}
-function scSend() {
-  sc.timer = 0;
-  if (sc.saving || !sc.dirty) return;
-  if (sc.drag || sc.settling) { sc.timer = setTimeout(scSend, 300); return; }
-  sc.saving = true; sc.dirty = false;
+/* ---- writing: one call, shown when it is answered; a lost answer is asked again under the same request id */
+function scOp(fn, args, done, bad) {
+  var req = scReq(), tries = 0, mine = sc;
+  sc.pend++;
   scState('저장 중…');
-  var sent = sc.items.length;
-  call('setSlots', [scMap(sc.items), sc.seq, scMeta(sc.items)], function (r) {
-    sc.saving = false;
-    if (r && r.stored) {
-      sc.seq = Number(r.seq) || sc.seq;
-      if (sc.known === undefined || sc.known < sc.seq) sc.known = sc.seq;   // our own write is not news (else scCheck reloads the list until the next status)
-      if (sc.dirty) { scState('저장 중…'); sc.timer = setTimeout(scSend, 200); }
-      else { scState('저장했어요', 2500); scCheck(); }
-      return;
-    }
-    // somebody else wrote the document since this page read it: theirs is shown; a dialog keeps what was typed
-    scState('');
-    scAdopt(r);
-    say('다른 기기에서 바로가기가 바뀌어 새로 불러왔어요.');
-  }, function () {   // the server refused the list itself (too long, a bad address): show what it has again
-    sc.saving = false; sc.dirty = false; scState('저장하지 못했어요', 4000);
-    scLoad();
-  }, function () {   // no connection: keep the change and try again
-    sc.saving = false; sc.dirty = true; scState('저장 못 함 · 다시 시도해요');
-    clearTimeout(sc.timer); sc.timer = setTimeout(function () { scState('다시 시도 중…'); scSend(); }, 5000);
+  (function go() {
+    call(fn, [req].concat(args), function (r) {
+      if (sc !== mine) return;
+      sc.pend--;
+      scApply(r);
+      scState(sc.pend ? '저장 중…' : '저장했어요', sc.pend ? 0 : 2500);
+      if (done) done(r);
+      scCheck();
+    }, function () {   // refused: the server's reason is on the screen; show what it has
+      if (sc !== mine) return;
+      sc.pend--; scState('저장하지 못했어요', 4000);
+      if (bad) bad();
+      if (!sc.pend) scDelta();
+    }, function () {   // no connection
+      if (sc !== mine) return;
+      if (++tries > 8) { sc.pend--; scState('저장하지 못했어요', 4000); if (bad) bad(); return; }
+      scState('저장 못 함 · 다시 시도해요');
+      setTimeout(function () { if (sc !== mine) return; scState('다시 시도 중…'); go(); }, 4000);
+    });
+  })();
+}
+/* many ids in several calls of at most `per` */
+function scOpEach(fn, ids, mk, done) {
+  var parts = [], per = 500, i;
+  for (i = 0; i < ids.length; i += per) parts.push(ids.slice(i, i + per));
+  var n = 0;
+  parts.forEach(function (p) { scOp(fn, mk(p), function (r) { if (++n === parts.length && done) done(r); }); });
+}
+
+/* ---- drawing */
+function scAvatar(it) {
+  var ch = Array.from(it.label)[0] || '?', hue = 0, k;
+  for (k = 0; k < it.label.length; k++) hue = (hue * 31 + it.label.charCodeAt(k)) % 360;
+  return '<span class="sc-av" style="background:hsl(' + hue + ' 42% 44%)">' + esc(ch.toUpperCase()) + '</span>';
+}
+function scRow(it, i, own) {
+  var host = it.kind === 'web' ? scHost(it.target) : '', sel = !!sc.sel[it.id];
+  var shown = it.kind === 'web' ? it.target.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '') : it.kind === 'app' ? it.target : it.target.replace(/^shell:AppsFolder\\/i, '');
+  var kind = it.kind === 'app' ? '<span class="sc-kind">' + esc(t('폰 앱')) + '</span>' : it.kind === 'pc' ? '<span class="sc-kind">' + esc(t('PC')) + '</span>' : '';
+  var where = sc.q.trim() && it.fold ? '<span class="sc-where">' + esc(scPathOf(it.fold)) + '</span>' : '';
+  var slot = '';
+  Object.keys(sc.slots).forEach(function (n) { if (sc.slots[n] === it.id && Number(n) <= 9) slot = n; });
+  return '<li class="sc-row' + (sel ? ' sel' : '') + '" data-id="' + it.id + '">' +
+    (sc.selMode ? '<button class="sc-sel" data-sc-sel="' + it.id + '" aria-pressed="' + sel + '" aria-label="' + esc(t('{name} 선택', { name: it.label })) + '">' + icon(sel ? 'check_box' : 'check_box_outline_blank', sel ? 'fill' : '') + '</button>' : '') +
+    '<button class="sc-main" data-sc-edit="' + it.id + '" aria-label="' + esc(t('{name} 고치기', { name: it.label })) + '">' +
+      '<span class="sc-ico">' + scAvatar(it) +
+        (host ? '<img class="sc-fav" alt="" width="26" height="26" decoding="async" referrerpolicy="no-referrer" src="https://www.google.com/s2/favicons?domain=' + encodeURIComponent(host) + '&sz=64">'
+          : it.icon ? '<img class="sc-fav sc-pic" alt="" width="26" height="26" data-pic="' + it.id + '">' : '') +
+        (slot ? '<span class="sc-badge" title="' + esc(t('PC에서 숫자 키 {n}', { n: slot })) + '">' + slot + '</span>' : '') + '</span>' +
+      '<span class="sc-t"><b>' + esc(it.label) + '</b><span>' + esc(shown) + '</span>' + where + '</span>' + kind + '</button>' +
+    '<button class="sc-pin' + (it.pin ? ' on' : '') + '" data-sc-pin="' + it.id + '" aria-pressed="' + (it.pin ? 'true' : 'false') + '" aria-label="' + esc(t('{name} 맨 위에 고정', { name: it.label })) +
+      '" title="' + (it.pin ? t('고정 풀기') : t('말풍선 맨 위에 고정')) + '">' + icon('push_pin', it.pin ? 'fill' : '') + '</button>' +
+    (own ? '<button class="sc-grip" data-sc-grip="' + it.id + '" aria-label="' + esc(t('{name} 순서 바꾸기 (위아래 화살표 키)', { name: it.label })) + '" title="' + t('끌어서 순서 바꾸기') + '">' + icon('drag_indicator') + '</button>' : '') + '</li>';
+}
+function scFolderRow(f, n) {
+  return '<li class="sc-row sc-folder" data-fid="' + f.id + '"><button class="sc-main" data-sc-open="' + f.id + '" aria-label="' + esc(t('{name} 폴더 열기', { name: f.name })) + '">' +
+    '<span class="sc-ico has">' + icon('folder', 'fill') + '</span><span class="sc-t"><b>' + esc(f.name) + '</b><span>' + esc(t('{n}개', { n: num(n) })) + '</span></span></button>' +
+    '<button class="sc-pin" data-sc-fedit="' + f.id + '" aria-label="' + esc(t('{name} 폴더 고치기', { name: f.name })) + '" title="' + t('폴더 이름 바꾸기, 지우기') + '">' + icon('edit') + '</button></li>';
+}
+function renderSc() {
+  var list = $('scList'), q = sc.q.trim(), vis = sc.loaded ? scVisible() : [], html = '', fhtml = '';
+  var kinds = [['', t('전체')], ['web', t('웹')], [PHONE ? 'app' : 'pc', PHONE ? t('폰 앱') : t('PC 프로그램')]];
+  $('scKinds').innerHTML = kinds.map(function (k) {
+    return '<button type="button" class="chip' + (sc.kind === k[0] ? ' acc' : '') + '" data-sc-kind="' + k[0] + '" aria-pressed="' + (sc.kind === k[0]) + '">' + esc(k[1]) + '</button>';
+  }).join('');
+  var live = sc.items.filter(scKindOk).length;
+  $('scCount').textContent = !sc.loaded ? '' : q || sc.kind ? t('{n} / {total}', { n: num(vis.length), total: num(live) }) : num(live);
+  $('scAdd').disabled = !sc.loaded; $('scSelBtn').disabled = !sc.loaded || !live;
+  $('scSelBtn').classList.toggle('p', sc.selMode);
+  $('scSort').value = sc.sort;
+  // the way: 모든 바로가기 / folder / folder
+  var crumbs = '<button type="button" class="sc-crumb' + (!sc.fold && !q ? ' cur' : '') + '" data-sc-open="">' + icon('home') + esc(t('모든 바로가기')) + '</button>';
+  if (q) crumbs += '<span class="sc-sep">/</span><span class="sc-crumb cur">' + esc(t('검색 결과')) + '</span>';
+  else {
+    var trail = [], f = scFold(sc.fold), n = 0;
+    while (f && n++ < 40) { trail.unshift(f); f = scFold(f.p); }
+    trail.forEach(function (x, i) { crumbs += '<span class="sc-sep">/</span><button type="button" class="sc-crumb' + (i === trail.length - 1 ? ' cur' : '') + '" data-sc-open="' + x.id + '">' + esc(x.name) + '</button>'; });
+  }
+  $('scCrumbs').innerHTML = crumbs;
+  // subfolders of the open folder (not while searching)
+  if (sc.loaded && !q && !sc.kind) {
+    var counts = {};
+    sc.items.forEach(function (it) { if (scKindOk(it)) counts[it.fold] = (counts[it.fold] || 0) + 1; });
+    var sub = scTree().filter(function (x) { return x.f.p === sc.fold; });
+    var total = function (id) { var c = counts[id] || 0; sc.folders.forEach(function (g) { if (g.p === id) c += total(g.id); }); return c; };
+    fhtml = sub.map(function (x) { return scFolderRow(x.f, total(x.f.id)); }).join('');
+  }
+  $('scFolders').innerHTML = fhtml; $('scFolders').hidden = !fhtml;
+  var own = sc.sort === 'own' && !q && !sc.kind && !sc.selMode && vis.length > 1;
+  if (!sc.loaded) {
+    html = sc.failed ? '<li class="sc-empty mute">바로가기를 불러오지 못했어요. <button class="btn sm" data-sc-reload>다시 불러오기</button></li>'
+      : '<li class="sc-row"><div class="skel" style="height:40px;width:100%;margin:9px 0"></div></li><li class="sc-row"><div class="skel" style="height:40px;width:100%;margin:9px 0"></div></li>';
+  } else if (!vis.length) {
+    html = '<li class="sc-empty mute">' + (q ? esc(t('"{q}"에 맞는 바로가기가 없어요.', { q: q })) : sc.kind || sc.fold || fhtml ? '이 곳에는 바로가기가 없어요.' : '아직 바로가기가 없어요. 오른쪽 위의 추가를 눌러 자주 가는 사이트를 넣어 보세요.') + '</li>';
+  } else {
+    html = vis.slice(0, sc.shown).map(function (it, i) { return scRow(it, i, own); }).join('');
+  }
+  list.classList.remove('sorting');
+  list.innerHTML = html;
+  $('scMore').hidden = !(vis.length > sc.shown);
+  $('scMoreBtn').textContent = t('{n}개 더 보기', { n: num(vis.length - sc.shown) });
+  // many selected
+  var nsel = Object.keys(sc.sel).length;
+  $('scBulk').hidden = !sc.selMode;
+  $('scBulkN').textContent = t('{n}개 선택', { n: num(nsel) });
+  ['scBulkMove', 'scBulkDel'].forEach(function (id) { $(id).disabled = !nsel; });
+  $('scHint').hidden = !sc.loaded || !!q || live > 3;
+  $('scRoomText').textContent = sc.loaded ? t('바로가기 {n}개 · 폴더 {f}개', { n: num(live), f: num(sc.folders.length) }) : '';
+  var st = $('scState');
+  st.textContent = sc.state; st.className = 'sc-state' + (sc.state === '저장 중…' || sc.state === '다시 시도 중…' ? ' on' : /못/.test(sc.state) ? ' bad' : '');
+  scIcons(vis.slice(0, sc.shown));
+}
+/* the icons of 폰 앱 and PC 프로그램 (a 64 px picture the device that added it sent): fetched for the rows shown, 60 at a time */
+function scIcons(rows) {
+  var need = [];
+  rows.forEach(function (it) {
+    if (!it.icon) return;
+    var c = sc.icons[it.id];
+    if (c && c.rev === it.icon) return;
+    if (!sc.iconAsk[it.id]) need.push(it.id);
+  });
+  scPaint();
+  var mine = sc;
+  for (var i = 0; i < need.length; i += 60) (function (part) {
+    part.forEach(function (id) { sc.iconAsk[id] = 1; });
+    call('linkIcons', [part], function (r) {
+      if (sc !== mine) return;
+      part.forEach(function (id) {
+        delete sc.iconAsk[id];
+        var it = sc.byId[id];
+        if (it && r.icons && r.icons[id]) sc.icons[id] = { rev: it.icon, png: r.icons[id] };
+      });
+      scPaint();
+    }, function () { part.forEach(function (id) { delete sc.iconAsk[id]; }); });
+  })(need.slice(i, i + 60));
+}
+function scPaint() {
+  var imgs = $('scList').querySelectorAll('img[data-pic]');
+  Array.prototype.forEach.call(imgs, function (img) {
+    var c = sc.icons[img.getAttribute('data-pic')];
+    if (c && !img.getAttribute('src')) { img.src = 'data:image/png;base64,' + c.png; img.parentNode.classList.add('has'); }
   });
 }
+/* the rest of a long list is drawn as the end comes into view */
+(function () {
+  if (!window.IntersectionObserver) return;
+  var io = new IntersectionObserver(function (e) { if (e[0].isIntersecting && !$('scMore').hidden && sc.loaded) { sc.shown += SC_SHOW; renderSc(); } }, { rootMargin: '300px' });
+  io.observe($('scMore'));
+})();
+$('scMoreBtn').addEventListener('click', function () { sc.shown += SC_SHOW; renderSc(); });
 
-/* the dialog: 이름, 주소, 삭제 */
-function scDlgMode() {
-  var add = !sc.dlg.id;
-  $('scdTitle').textContent = add ? '바로가기 추가' : '바로가기 고치기';
-  $('scdDel').hidden = add;
-  $('scdDel').lastChild.textContent = '삭제';
-  sc.delArmed = 0;
-}
+/* ---- the add / edit dialog */
 function scOpen(id) {
-  var it = id ? sc.items.filter(function (x) { return x.id === id; })[0] : null;
-  if (!it && sc.items.length >= SC_MAX) { say(t('바로가기는 {n}개까지예요.', { n: SC_MAX })); return; }
-  sc.dlg = { id: it ? it.id : null, orig: it ? { label: it.label, target: it.target } : null };
-  scDlgMode();
+  var it = id ? sc.byId[id] : null;
+  if (id && !it) return;
+  sc.dlg = { id: it ? it.id : null, orig: it ? { label: it.label, target: it.target, fold: it.fold } : null };
+  var add = !it, web = !it || it.kind === 'web';
+  $('scdTitle').textContent = add ? '바로가기 추가' : '바로가기 고치기';
+  $('scdDel').hidden = add; $('scdDel').lastChild.textContent = '삭제'; sc.dlg.armed = 0;
   $('scdLabel').value = it ? it.label : '';
   $('scdTarget').value = it ? it.target : '';
+  $('scdTarget').readOnly = !web;
+  $('scdFold').innerHTML = scFoldOptions(it ? it.fold : sc.fold);
   $('scdErr').textContent = '';
-  scdHint();
+  $('scdHint').textContent = web ? t('웹 주소(https://…)나 claude(Claude 앱)를 적어요. 이름을 비우면 사이트 이름을 써요.') :
+    it.kind === 'app' ? t('폰 앱은 폰에서 추가해요. 이름과 폴더만 여기서 바꿀 수 있어요.') : t('PC 프로그램은 PC에서 추가해요. 이름과 폴더만 여기서 바꿀 수 있어요.');
   var d = $('scDlg');
   if (!d.open) d.showModal();
-  $((it ? 'scdLabel' : 'scdLabel')).focus();
+  $('scdLabel').focus();
   if (it) $('scdLabel').select();
 }
 /* the typed address as it will be saved, or {err} */
-function scParse(label, target) {
-  label = label.replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
-  target = target.trim();
-  if (!label) return { err: '이름을 적어 주세요.' };
-  if (label.length > 79) return { err: '이름은 79자까지예요.' };
+function scTarget(target) {
+  target = String(target || '').trim();
   if (!target) return { err: '주소를 적어 주세요.' };
-  if (/^claude$/i.test(target)) target = 'claude';
-  else {
-    if (!/^[a-z][a-z0-9+.-]*:/i.test(target) && /^[^\s\/]+\.[^\s\/]{2,}/.test(target)) target = 'https://' + target;   // example.com -> https://example.com
-    if (!/^https?:\/\/[^\s"\\\x00-\x20]+$/i.test(target) || !scHost(target))
-      return { err: 'https:// 로 시작하는 웹 주소나 claude(Claude 앱)를 적어 주세요. PC 프로그램이나 폴더는 아직 열 수 없어요.' };
-  }
-  if (target.length > 2047) return { err: '주소는 2,047자까지예요.' };
-  return { label: label, target: target };
+  if (/^claude$/i.test(target)) return { target: 'claude' };
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(target) && /^[^\s\/]+\.[^\s\/]{2,}/.test(target)) target = 'https://' + target;   // example.com -> https://example.com
+  if (!/^https?:\/\/[^\s"\\\x00-\x20]+$/i.test(target) || !scHost(target))
+    return { err: 'https:// 로 시작하는 웹 주소나 claude(Claude 앱)를 적어 주세요. 앱과 PC 프로그램은 폰과 PC에서 추가해요.' };
+  if (target.length > 4096) return { err: t('주소는 {n}자까지예요.', { n: num(4096) }) };
+  return { target: target };
 }
-function scTrial() {   // the list as it would be if the dialog were confirmed now
-  var p = scParse($('scdLabel').value, $('scdTarget').value), items = sc.items.slice();
-  if (p.err) p = { label: $('scdLabel').value.trim() || ' ', target: $('scdTarget').value.trim() || ' ' };
-  var at = sc.dlg && sc.dlg.id ? items.map(function (x) { return x.id; }).indexOf(sc.dlg.id) : -1;
-  var it = { id: 0, label: p.label, target: p.target };
-  if (at >= 0) items[at] = it; else items.push(it);
-  return items;
+function scLabel(label, target) {
+  label = String(label || '').replace(/\s+/g, ' ').trim();
+  if (!label) label = target === 'claude' ? 'Claude' : scHost(target).replace(/^www\./, '') || target;
+  return Array.from(label).slice(0, 200).join('');
 }
-function scdHint() {
-  var left = SC_DOC_MAX - scDocLen(scTrial());
-  $('scdHint').textContent = left < 0 ? t('공간이 {n}자 모자라요. 다른 바로가기를 줄이거나 지워 주세요.', { n: num(-left) })
-    : t('웹 주소(https://…)나 claude(Claude 앱)를 적어요. 남은 공간 {n}자', { n: num(left) });
-  $('scdHint').style.color = left < 0 ? 'var(--bad)' : '';
-}
-$('scdLabel').addEventListener('input', scdHint);
-$('scdTarget').addEventListener('input', scdHint);
 $('scdCancel').addEventListener('click', function () { $('scDlg').close(); });
-$('scDlg').addEventListener('close', function () { sc.dlg = null; sc.delArmed = 0; scCheck(); });
+$('scDlg').addEventListener('close', function () { sc.dlg = null; scCheck(); });
 $('scdForm').addEventListener('submit', function (e) {
   e.preventDefault();
   if (!sc.dlg) return;
-  var p = scParse($('scdLabel').value, $('scdTarget').value);
-  if (p.err) { $('scdErr').textContent = p.err; return; }
-  var items = sc.items.slice(), at = sc.dlg.id ? items.map(function (x) { return x.id; }).indexOf(sc.dlg.id) : -1;
-  if (at < 0 && items.length >= SC_MAX) { $('scdErr').textContent = t('바로가기는 {n}개까지예요.', { n: SC_MAX }); return; }
-  if (at >= 0) items[at] = { id: items[at].id, label: p.label, target: p.target, p: items[at].p, u: items[at].u }; else items.push({ id: ++sc.uid, label: p.label, target: p.target, p: 0, u: 0 });
-  if (SC_DOC_MAX < scDocLen(items)) { $('scdErr').textContent = t('공간이 모자라요. 바로가기는 모두 합쳐 {n}자까지예요. 다른 바로가기를 줄이거나 지워 주세요.', { n: num(SC_DOC_MAX) }); return; }
-  var changed = at < 0 || items[at].label !== sc.items[at].label || items[at].target !== sc.items[at].target;
-  var prevItems = scSnap();
-  sc.items = items;
-  $('scDlg').close();
-  if (changed) { scChanged(); scUndoable(at < 0 ? T.scAdded : T.scEdited, prevItems); } else renderSc();
+  var d = sc.dlg, it = d.id ? sc.byId[d.id] : null, fold = $('scdFold').value;
+  if (d.id && !it) { $('scdErr').textContent = '다른 기기에서 이 바로가기가 지워졌어요.'; return; }
+  if (!it || it.kind === 'web') {
+    var p = scTarget($('scdTarget').value);
+    if (p.err) { $('scdErr').textContent = p.err; return; }
+    var label = scLabel($('scdLabel').value, p.target);
+    $('scDlg').close();
+    if (!it) {
+      scOp('linkAdd', [[{ label: label, kind: 'web', target: p.target, fold: fold }]], function (r) {
+        if (r.dups) say(t('이미 있는 주소예요.'));
+        else sayUndo(T.scAdded, function () { scOp('linkDel', [r.ids]); });
+      });
+      return;
+    }
+    scEdit(it, { label: label, target: p.target, fold: fold });
+  } else {
+    var lab = scLabel($('scdLabel').value, it.target);
+    $('scDlg').close();
+    scEdit(it, { label: lab, target: it.target, fold: fold });
+  }
 });
+function scEdit(it, to) {
+  var patch = {}, back = {};
+  ['label', 'target', 'fold'].forEach(function (k) { if (to[k] !== it[k]) { patch[k] = to[k]; back[k] = it[k]; } });
+  if (!Object.keys(patch).length) return;
+  scOp('linkSet', [it.id, patch], function () { sayUndo(T.scEdited, function () { scOp('linkSet', [it.id, back]); }); });
+}
 $('scdDel').addEventListener('click', function () {
   if (!sc.dlg || !sc.dlg.id) return;
-  if (!sc.delArmed) {   // a second press confirms
-    sc.delArmed = 1; $('scdDel').lastChild.textContent = '정말 삭제';
-    setTimeout(function () { if (sc.delArmed === 1 && sc.dlg) { sc.delArmed = 0; $('scdDel').lastChild.textContent = '삭제'; } }, 3000);
+  if (!sc.dlg.armed) {   // a second press confirms
+    sc.dlg.armed = 1; $('scdDel').lastChild.textContent = '정말 삭제';
+    setTimeout(function () { if (sc.dlg && sc.dlg.armed === 1) { sc.dlg.armed = 0; $('scdDel').lastChild.textContent = '삭제'; } }, 3000);
     return;
   }
-  var id = sc.dlg.id, prevDel = scSnap();
-  sc.items = sc.items.filter(function (x) { return x.id !== id; });
+  var id = sc.dlg.id;
   $('scDlg').close();
-  scChanged();
-  scUndoable(T.scDeleted, prevDel);
+  scDelete([id]);
 });
+/* delete: to the trash (30 days), with 되돌리기 */
+function scDelete(ids) {
+  if (!ids.length) return;
+  scOpEach('linkDel', ids, function (p) { return [p]; }, function () {
+    sayUndo(ids.length > 1 ? t('{n}개를 지웠어요.', { n: num(ids.length) }) : T.scDeleted, function () { scOpEach('linkSet', ids, function (p) { return [p, { del: 0 }]; }); });
+  });
+}
+
+/* ---- clicks */
 document.addEventListener('click', function (e) {
   var b = e.target.closest && e.target.closest('[data-accent],[data-tsize],[data-lang],[data-theme]');
   if (!b) return;
@@ -1674,15 +1942,44 @@ document.addEventListener('click', function (e) {
   else setPet({ tsize: Number(b.dataset.tsize) }, '말풍선 글자 크기를 바꿨어요.');
 });
 $('scAdd').addEventListener('click', function () { scOpen(null); });
-$('scList').addEventListener('click', function (e) {
+function scOpenFolder(id) { sc.fold = id; sc.q = ''; $('scQ').value = ''; sc.shown = SC_SHOW; renderSc(); }
+$('scCard').addEventListener('click', function (e) {
   var b = e.target.closest('button');
-  if (!b) return;
-  if (b.dataset.scEdit && !sc.drag && !sc.settling) scOpen(Number(b.dataset.scEdit));
-  else if (b.dataset.scPin && !sc.drag && !sc.settling) {
-    var pinned = sc.items.filter(function (x) { return x.id === Number(b.dataset.scPin); })[0];
-    if (pinned) { var prevPin = scSnap(); pinned.p = pinned.p ? 0 : 1; scChanged(); scUndoable(pinned.p ? T.scPinned : T.scUnpinned, prevPin); }
+  if (!b || sc.drag || sc.settling) return;
+  var d = b.dataset;
+  if (d.scEdit) { if (sc.selMode) scToggle(d.scEdit); else scOpen(d.scEdit); }
+  else if (d.scSel) scToggle(d.scSel);
+  else if (d.scPin) {
+    var it = sc.byId[d.scPin];
+    if (it) { var was = it.pin ? 1 : 0; scOp('linkSet', [it.id, { pin: was ? 0 : 1 }], function () { sayUndo(was ? T.scUnpinned : T.scPinned, function () { scOp('linkSet', [it.id, { pin: was }]); }); }); }
   }
+  else if (d.scOpen !== undefined) scOpenFolder(d.scOpen);
+  else if (d.scFedit) scFolderOpen(d.scFedit);
+  else if (d.scKind !== undefined) { sc.kind = d.scKind; sc.shown = SC_SHOW; renderSc(); }
   else if (b.hasAttribute('data-sc-reload')) { sc.failed = false; scLoad(); }
+});
+function scToggle(id) { if (sc.sel[id]) delete sc.sel[id]; else sc.sel[id] = 1; renderSc(); }
+$('scSelBtn').addEventListener('click', function () { sc.selMode = !sc.selMode; sc.sel = {}; renderSc(); });
+$('scBulkAll').addEventListener('click', function () { scVisible().forEach(function (it) { sc.sel[it.id] = 1; }); renderSc(); });
+$('scBulkNone').addEventListener('click', function () { sc.sel = {}; renderSc(); });
+$('scBulkDone').addEventListener('click', function () { sc.selMode = false; sc.sel = {}; renderSc(); });
+$('scBulkDel').addEventListener('click', function () { var ids = Object.keys(sc.sel); sc.sel = {}; scDelete(ids); });
+$('scBulkMove').addEventListener('click', function () {
+  var ids = Object.keys(sc.sel);
+  scPickOpen(t('{n}개를 옮길 폴더', { n: num(ids.length) }), '', '', function (fold) {
+    scOpEach('linkMove', ids, function (p) { return [p, fold]; }, function () { say(t('{n}개를 옮겼어요.', { n: num(ids.length) })); });
+    sc.sel = {};
+  });
+});
+$('scQ').addEventListener('input', function () {
+  clearTimeout(sc.qTimer);
+  sc.qTimer = setTimeout(function () { sc.q = $('scQ').value; sc.shown = SC_SHOW; renderSc(); }, 120);
+});
+$('scQ').addEventListener('keydown', function (e) { if (e.key === 'Escape' && $('scQ').value) { $('scQ').value = ''; sc.q = ''; renderSc(); e.stopPropagation(); } });
+$('scSort').addEventListener('change', function () {
+  sc.sort = $('scSort').value;
+  try { localStorage.setItem(SC_KEY, JSON.stringify({ sort: sc.sort })); } catch (e) {}
+  renderSc();
 });
 /* favicons: shown once loaded, the letter stays when they fail (load and error do not bubble: captured) */
 $('scList').addEventListener('load', function (e) {
@@ -1692,33 +1989,255 @@ $('scList').addEventListener('error', function (e) {
   if (e.target.classList && e.target.classList.contains('sc-fav')) e.target.remove();
 }, true);
 
-/* reordering: the handle follows the pointer (mouse, finger, pen); the other rows make room; near the top or bottom of the
-   screen the page scrolls. Up and Down on a focused handle move the shortcut one place. */
-function scMove(from, to) {
-  if (to < 0 || to >= sc.items.length || from === to) return;
-  var prevMove = scSnap();
-  var it = sc.items.splice(from, 1)[0];
-  sc.items.splice(to, 0, it);
-  scChanged();
-  scUndoable(T.scMoved, prevMove);
+/* ---- folders */
+function scFolderOpen(id) {
+  var f = id ? scFold(id) : null;
+  if (id && !f) return;
+  sc.fdlg = { id: id || '', p: f ? f.p : sc.fold };
+  $('scfTitle').textContent = id ? '폴더 고치기' : '새 폴더';
+  $('scfName').value = f ? f.name : '';
+  $('scfDel').hidden = !id; $('scfMoveRow').hidden = !id;
+  if (id) $('scfParent').innerHTML = scFoldOptions(f.p, id);
+  $('scfErr').textContent = '';
+  var d = $('scFDlg');
+  if (!d.open) d.showModal();
+  $('scfName').focus();
+  if (id) $('scfName').select();
+}
+$('scNewFolder').addEventListener('click', function () { scFolderOpen(''); });
+$('scfCancel').addEventListener('click', function () { $('scFDlg').close(); });
+$('scFDlg').addEventListener('close', function () { sc.fdlg = null; });
+$('scfForm').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var d = sc.fdlg;
+  if (!d) return;
+  var name = $('scfName').value.replace(/\s+/g, ' ').trim();
+  if (!name) { $('scfErr').textContent = '폴더 이름을 적어 주세요.'; return; }
+  $('scFDlg').close();
+  if (!d.id) { scOp('linkFolder', [{ op: 'add', name: name, p: d.p }], function (r) { if (r.folder) scOpenFolder(r.folder); }); return; }
+  var f = scFold(d.id), parent = $('scfParent').value;
+  if (f && name !== f.name) scOp('linkFolder', [{ op: 'rename', id: d.id, name: name }]);
+  if (f && parent !== f.p) scOp('linkFolder', [{ op: 'move', id: d.id, p: parent }]);
+});
+$('scfDel').addEventListener('click', function () {
+  var d = sc.fdlg, f = d && scFold(d.id);
+  if (!f) return;
+  $('scFDlg').close();
+  scOp('linkFolder', [{ op: 'del', id: f.id }], function () { say(t('폴더를 지웠어요. 안의 바로가기는 위 폴더로 올렸어요.')); });
+});
+/* a folder to choose (move many) */
+function scPickOpen(title, sel, skip, fn) {
+  sc.pick = fn;
+  $('scpTitle').textContent = title;
+  $('scpSel').innerHTML = scFoldOptions(sel, skip);
+  var d = $('scPickDlg');
+  if (!d.open) d.showModal();
+  $('scpSel').focus();
+}
+$('scpCancel').addEventListener('click', function () { $('scPickDlg').close(); });
+$('scpForm').addEventListener('submit', function (e) { e.preventDefault(); var fn = sc.pick, v = $('scpSel').value; sc.pick = null; $('scPickDlg').close(); if (fn) fn(v); });
+
+/* ---- the trash */
+function scTrashOpen() {
+  var d = $('scTrashDlg');
+  if (!d.open) d.showModal();
+  $('scTrashList').innerHTML = '<li class="faint">…</li>';
+  call('links', [0, 1, '', 3000], function (r) { sc.trash = (r.items || []).filter(scKindOk).sort(function (a, b) { return b.del - a.del; }); scTrashDraw(); }, function () { $('scTrashList').innerHTML = ''; });
+}
+function scTrashDraw() {
+  var l = sc.trash || [], day = 86400000, now = Date.now();
+  $('scTrashList').innerHTML = l.length ? l.map(function (it) {
+    var left = Math.max(1, Math.ceil((30 * day - (now - it.del)) / day));
+    return '<li class="sc-row" data-id="' + it.id + '"><span class="sc-t" style="flex:1;min-width:0;padding:8px 0"><b>' + esc(it.label) + '</b><span>' + esc(t('{n}일 뒤에 완전히 지워져요', { n: left })) + '</span></span>' +
+      '<button class="btn sm ghost" data-sc-restore="' + it.id + '">' + esc(t('복원')) + '</button><button class="btn sm ghost" data-sc-purge="' + it.id + '" aria-label="' + esc(t('{name} 완전히 지우기', { name: it.label })) + '">' + icon('delete_forever') + '</button></li>';
+  }).join('') : '<li class="sc-empty mute">휴지통이 비었어요.</li>';
+  $('scTrashEmpty').disabled = !l.length;
+}
+$('scTrashList').addEventListener('click', function (e) {
+  var b = e.target.closest('button');
+  if (!b) return;
+  var id = b.dataset.scRestore || b.dataset.scPurge;
+  if (!id) return;
+  var restore = !!b.dataset.scRestore;
+  sc.trash = (sc.trash || []).filter(function (x) { return x.id !== id; }); scTrashDraw();
+  if (restore) scOp('linkSet', [id, { del: 0 }], function () { scDelta(); }); else scOp('linkDel', [[id], 1]);
+});
+$('scTrashEmpty').addEventListener('click', function () {
+  var ids = (sc.trash || []).map(function (x) { return x.id; });
+  sc.trash = []; scTrashDraw();
+  scOpEach('linkDel', ids, function (p) { return [p, 1]; });
+});
+$('scTrashClose').addEventListener('click', function () { $('scTrashDlg').close(); });
+$('scTrash').addEventListener('click', scTrashOpen);
+
+/* ---- import and export */
+/* what a file or a paste holds -> [{label, target, path: [folder names], pin}] */
+function scReadBookmarks(html) {
+  var doc = new DOMParser().parseFromString(html, 'text/html'), out = [];
+  Array.prototype.forEach.call(doc.querySelectorAll('a[href]'), function (a) {
+    var path = [], el = a.parentNode, n = 0;
+    while (el && n++ < 60) {
+      if (el.tagName === 'DL') { var h = el.previousElementSibling; if (h && h.tagName === 'H3') path.unshift(h.textContent.trim()); }
+      el = el.parentNode;
+    }
+    out.push({ label: a.textContent, target: a.getAttribute('href'), path: path.slice(1) });   // the first folder is the file's own root ("Bookmarks")
+  });
+  return out;
+}
+function scCsvLine(line) {
+  var out = [], re = /"((?:[^"]|"")*)"|([^,\t|]*)/g, m, last = -1;
+  while ((m = re.exec(line)) !== null) {
+    if (m.index === last) { re.lastIndex++; continue; }
+    last = m.index;
+    out.push(m[1] !== undefined ? m[1].replace(/""/g, '"') : m[2].trim());
+    if (re.lastIndex >= line.length) break;
+    re.lastIndex++;   // the separator
+  }
+  return out;
+}
+function scReadAny(text, name) {
+  text = String(text || '').replace(/^﻿/, '');
+  var out = [], t0 = text.trim();
+  if (/<a\s[^>]*href/i.test(t0)) return scReadBookmarks(t0);
+  if (/^[\[{]/.test(t0)) {
+    try {
+      var j = JSON.parse(t0), arr = Array.isArray(j) ? j : j.items || [];
+      arr.forEach(function (x) {
+        if (!x || typeof x !== 'object') return;
+        var f = x.folder || x.path || '';
+        out.push({ label: x.label || x.name || x.title || '', target: x.target || x.url || x.href || x.uri || '', kind: x.kind || 'web',
+          path: Array.isArray(f) ? f : String(f).split('/').map(function (s) { return s.trim(); }).filter(Boolean), pin: x.pin ? 1 : 0 });
+      });
+      return out;
+    } catch (e) {}
+  }
+  t0.split(/\r?\n/).forEach(function (line) {
+    line = line.trim();
+    if (!line || /^(#|\/\/)/.test(line)) return;
+    if (/^https?:\/\/\S+$/i.test(line) || /^[^\s,|\t]+\.[^\s,|\t]{2,}$/.test(line)) { out.push({ label: '', target: line, path: [] }); return; }
+    var c = scCsvLine(line), u = -1, i;
+    for (i = 0; i < c.length; i++) if (/^(https?:\/\/|claude$)/i.test(c[i])) { u = i; break; }
+    if (u < 0) return;
+    var lab = c[u === 0 ? 1 : 0] || '', rest = c.filter(function (_, k) { return k !== u && c[k] !== lab; })[0] || '';
+    out.push({ label: u === 0 && c.length < 2 ? '' : lab, target: c[u], path: String(rest || '').split('/').map(function (s) { return s.trim(); }).filter(Boolean) });
+  });
+  return out;
+}
+function scIoOpen() {
+  sc.io = { rows: [], skipped: 0 };
+  $('scIoText').value = ''; $('scIoFile').value = ''; $('scIoInfo').textContent = ''; $('scIoGo').disabled = true;
+  var d = $('scIoDlg');
+  if (!d.open) d.showModal();
+}
+function scIoParse() {
+  var rows = scReadAny($('scIoText').value), ok = [], skipped = 0;
+  rows.forEach(function (r) {
+    if (r.kind && r.kind !== 'web') { skipped++; return; }
+    var p = scTarget(r.target);
+    if (p.err) { skipped++; return; }
+    ok.push({ label: scLabel(r.label, p.target), target: p.target, path: (r.path || []).map(function (s) { return String(s).replace(/\s+/g, ' ').trim().slice(0, 60); }).filter(Boolean), pin: r.pin ? 1 : 0 });
+  });
+  sc.io = { rows: ok, skipped: skipped };
+  $('scIoInfo').textContent = $('scIoText').value.trim() ? t('가져올 바로가기 {n}개{skip}', { n: num(ok.length), skip: skipped ? ' ' + t('(건너뛴 {s}개)', { s: num(skipped) }) : '' }) : '';
+  $('scIoGo').disabled = !ok.length;
+}
+$('scIoText').addEventListener('input', scIoParse);
+$('scIoFile').addEventListener('change', function () {
+  var f = $('scIoFile').files && $('scIoFile').files[0];
+  if (!f) return;
+  if (f.size > 8 * 1024 * 1024) { $('scIoInfo').textContent = '파일이 너무 커요 (8MB까지).'; return; }
+  var rd = new FileReader();
+  rd.onload = function () { $('scIoText').value = String(rd.result || ''); scIoParse(); };
+  rd.readAsText(f);
+});
+$('scIoCancel').addEventListener('click', function () { $('scIoDlg').close(); });
+$('scImport').addEventListener('click', scIoOpen);
+$('scIoGo').addEventListener('click', function () {
+  var rows = sc.io && sc.io.rows || [];
+  if (!rows.length) return;
+  $('scIoDlg').close();
+  scImportRun(rows);
+});
+/* folders first (one call each, under the open folder), then the shortcuts in calls of 500 */
+function scImportRun(rows) {
+  var mine = sc, made = {}, todo = [], n = 0, base = sc.fold;
+  rows.forEach(function (r) { var k = r.path.join('/'); if (k && todo.indexOf(k) < 0) todo.push(k); });
+  todo.sort();
+  var failed = function () { scState('가져오지 못했어요', 5000); };
+  var step = function () {
+    if (sc !== mine) return;
+    if (todo.length) {
+      var k = todo.shift(), parts = k.split('/'), name = parts[parts.length - 1], parent = parts.length > 1 ? made[parts.slice(0, -1).join('/')] : base;
+      if (parts.length > 1 && parent === undefined) { todo.unshift(k); failed(); return; }
+      var existing = sc.folders.filter(function (f) { return f.p === (parent || '') && f.name === name; })[0];
+      if (existing) { made[k] = existing.id; step(); return; }
+      scOp('linkFolder', [{ op: 'add', name: name, p: parent || '' }], function (r) { made[k] = r.folder; step(); }, failed);
+      return;
+    }
+    var batch = rows.slice(n, n + 500);
+    if (!batch.length) { say(t('{n}개를 가져왔어요.', { n: num(rows.length) })); return; }
+    n += batch.length;
+    scState(t('가져오는 중 {a} / {b}', { a: num(n), b: num(rows.length) }));
+    scOp('linkAdd', [batch.map(function (r) { return { label: r.label, kind: 'web', target: r.target, fold: r.path.length ? made[r.path.join('/')] : base, pin: r.pin }; })], step, failed);
+  };
+  todo = todo.filter(function (k, i, a) { return true; });
+  // a path needs its parents: add every prefix
+  var all = [];
+  todo.forEach(function (k) { var p = k.split('/'); for (var i = 1; i <= p.length; i++) { var pre = p.slice(0, i).join('/'); if (all.indexOf(pre) < 0) all.push(pre); } });
+  todo = all.sort(function (a, b) { return a.split('/').length - b.split('/').length || (a < b ? -1 : 1); });
+  step();
+}
+function scDownload(name, text, type) {
+  var blob = new Blob([text], { type: type }), a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function scExportRows() {
+  return sc.items.filter(function (it) { return it.kind === 'web'; }).sort(function (a, b) { return scPathOf(a.fold).localeCompare(scPathOf(b.fold)) || a.ord - b.ord; });
+}
+$('scExportJson').addEventListener('click', function () {
+  var rows = scExportRows().map(function (it) { return { label: it.label, target: it.target, kind: 'web', folder: scPathOf(it.fold).split(' / ').join('/'), pin: it.pin ? 1 : 0 }; });
+  scDownload('aimon-shortcuts.json', JSON.stringify({ aimon: 'shortcuts', items: rows }, null, 1), 'application/json');
+});
+$('scExportCsv').addEventListener('click', function () {
+  var q = function (s) { return '"' + String(s).replace(/"/g, '""') + '"'; };
+  scDownload('aimon-shortcuts.csv', '﻿' + scExportRows().map(function (it) { return [q(it.label), q(it.target), q(scPathOf(it.fold).split(' / ').join('/'))].join(','); }).join('\r\n') + '\r\n', 'text/csv');
+});
+
+/* ---- reordering ("내 순서" without a search or filter): the handle follows the pointer (mouse, finger, pen); the other rows make room; near the top
+   or bottom of the screen the page scrolls. Up and Down on a focused handle move the shortcut one place. The server puts it between its neighbours
+   (linkMove, `after` = the shortcut it follows) */
+function scMoveTo(id, to) {   // to: its place among the others of the open folder (0 = first)
+  var it = sc.byId[id];
+  if (!it) return;
+  var own = scVisible(), at = own.indexOf(it), rest = own.filter(function (x) { return x !== it; });
+  if (to < 0 || to > rest.length || to === at) return;
+  var prev = to > 0 ? rest[to - 1] : null, was = at > 0 ? own[at - 1] : null;
+  var lo = prev ? prev.ord : null, hi = rest[to] ? rest[to].ord : null;   // shown at once, the server's answer replaces it
+  it.ord = lo === null ? (hi === null ? 0 : hi - 1) : hi === null ? lo + 1 : (lo + hi) / 2;
+  renderSc();
+  scOp('linkMove', [[id], sc.fold, prev ? prev.id : ''], function () {
+    sayUndo(T.scMoved, function () { scOp('linkMove', [[id], sc.fold, was ? was.id : '']); });
+  });
 }
 $('scList').addEventListener('keydown', function (e) {
   var g = e.target.closest && e.target.closest('.sc-grip');
   if (!g || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
   e.preventDefault();
-  var id = Number(g.dataset.scGrip), at = sc.items.map(function (x) { return x.id; }).indexOf(id);
-  scMove(at, at + (e.key === 'ArrowUp' ? -1 : 1));
+  var id = g.dataset.scGrip, at = scVisible().map(function (x) { return x.id; }).indexOf(id);
+  scMoveTo(id, at + (e.key === 'ArrowUp' ? -1 : 1));
   var again = $('scList').querySelector('[data-sc-grip="' + id + '"]');
   if (again) again.focus({ preventScroll: false });
 });
 $('scList').addEventListener('pointerdown', function (e) {
   var g = e.target.closest && e.target.closest('.sc-grip');
-  if (!g || (e.pointerType === 'mouse' && e.button !== 0) || sc.drag || sc.settling || sc.items.length < 2) return;
+  if (!g || (e.pointerType === 'mouse' && e.button !== 0) || sc.drag || sc.settling) return;
   e.preventDefault();
   var li = g.closest('.sc-row'), rows = Array.prototype.slice.call($('scList').children), idx = rows.indexOf(li);
-  if (idx < 0) return;
+  if (idx < 0 || rows.length < 2) return;
   var tops = rows.map(function (r) { return r.getBoundingClientRect().top + window.scrollY; });
-  sc.drag = { el: li, rows: rows, idx: idx, to: idx, n: rows.length, pitch: tops[1] - tops[0], y0: e.clientY + window.scrollY, y: e.clientY, pid: e.pointerId, raf: 0 };
+  sc.drag = { el: li, rows: rows, idx: idx, to: idx, n: rows.length, pitch: tops[1] - tops[0], y0: e.clientY + window.scrollY, y: e.clientY, pid: e.pointerId, raf: 0, id: li.dataset.id };
   try { g.setPointerCapture(e.pointerId); } catch (x) {}
   li.classList.add('lift');
   $('scList').classList.add('sorting');
@@ -1764,8 +2283,7 @@ function scDrop(e, cancel) {
   if (cancel) d.rows.forEach(function (r) { r.style.transform = ''; });
   setTimeout(function () {
     sc.settling = false;
-    if (to !== d.idx) { var prevDrop = scSnap(); var it = sc.items.splice(d.idx, 1)[0]; sc.items.splice(to, 0, it); scChanged(); scUndoable(T.scMoved, prevDrop); }
-    else renderSc();
+    if (to !== d.idx) scMoveTo(d.id, to); else renderSc();
     scCheck();
   }, 180);
 }

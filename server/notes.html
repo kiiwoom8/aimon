@@ -933,8 +933,8 @@ function renderPlus(p) {
   $('plusChip').textContent = p.on ? t('이용 중') : t('이용 안 함');
   $('plusChip').className = 'chip' + (p.on ? ' acc' : '');
   $('plusState').textContent = p.on ? t('{date}까지 이용할 수 있어요.', { date: until }) : t('아이몬 플러스를 쓰고 있지 않아요.');
-  $('plusList').textContent = t('파일 보내기 {n}MB까지 (기본 {m}MB), 바로가기 {s}개까지 (기본 {f}개). 배틀과 코인에는 영향이 없어요.',
-    { n: p.plus.parcelMB, m: p.free.parcelMB, s: p.plus.slots, f: p.free.slots });
+  $('plusList').textContent = t('파일 보내기 {n}MB까지 (기본 {m}MB). 배틀과 코인에는 영향이 없어요.',
+    { n: p.plus.parcelMB, m: p.free.parcelMB });
   $('plusSoon').hidden = !!p.paidOpen;
   $('plusAdmin').hidden = !(aimons && aimons.admin);
 }
@@ -949,7 +949,6 @@ $('plusAdminForm').addEventListener('submit', function (e) {
 
 /* the page's render() calls this with every status */
 function notesRender(s) {
-  if (s.plus && SC_MAX !== s.plus.slots) { SC_MAX = s.plus.slots; if (sc.loaded) renderSc(); }
   renderPlus(s.plus);
   if (s.notesSeq !== undefined && s.notesSeq !== nt.seq && !nt.editing) ntLoad();
   else if (nt.seq >= 0 && !nt.editing) ntDraw();   // times pass: a note becomes late
