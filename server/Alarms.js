@@ -289,6 +289,7 @@ function alarmDo_(aid, by, op, a) {
       doc.items.forEach(function (x) { if (x.id === String(a.id || '')) it = x; });
       if (!it && op === 'done') return alarmsView_(aid);   // deleted meanwhile: there is nothing left to stop
       if (!it) throw alarmErr_('not_found', 'none');
+      if (op === 'done' && it.hard === 2 && a.act === 'stop' && a.mission !== 1) { view = alarmsView_(aid); view.stored = false; view.reason = 'mission'; return view; }
       if (op === 'del') doc.items.splice(doc.items.indexOf(it), 1);
       else if (op === 'set') alarmApply_(it, a.patch && typeof a.patch === 'object' ? a.patch : {}, now, doc.tz);
       else if (!alarmDone_(doc, it, Math.floor(Number(a.at)), String(a.act || ''), a.w, now)) return alarmsView_(aid);
@@ -308,7 +309,7 @@ function alarmDo_(aid, by, op, a) {
 function clockView_(aid) {
   var d = read_(docKey_(aid, 'clock')), v = d && d.value || {};
   return { seq: d ? Number(d.seq) || 0 : 0, now: Date.now(), cities: v.cities || [],
-    sw: v.sw || { on: 0, start: 0, acc: 0, laps: [] } };
+    sw: v.sw || { on: 0, start: 0, acc: 0, laps: [] }, swrev: Number(v.swrev) || 0 };
 }
 
 function clockSet_(aid, by, a) {
@@ -321,6 +322,7 @@ function clockSet_(aid, by, a) {
     v.reqs = Array.isArray(v.reqs) ? v.reqs : [];
     if (v.reqs.indexOf(req) >= 0) { out = clockView_(aid); out.repeat = true; return out; }
     if (a.cities === undefined && a.sw === undefined) throw alarmErr_('invalid_argument', 'patch');
+    if (a.sw !== undefined && (!Number.isSafeInteger(a.baseSwRev) || a.baseSwRev < 0 || a.baseSwRev !== (Number(v.swrev) || 0))) { out = clockView_(aid); out.stored = false; return out; }
     if (a.cities !== undefined) {
       if (!Array.isArray(a.cities) || a.cities.length > 20) throw alarmErr_('invalid_argument', 'patch');
       v.cities = a.cities.map(function (tz) {
@@ -335,10 +337,11 @@ function clockSet_(aid, by, a) {
         throw alarmErr_('invalid_argument', 'patch');
       function millis(x) { num = Number(x); if (!Number.isSafeInteger(num) || num < 0) throw alarmErr_('invalid_argument', 'patch'); return num; }
       v.sw = { on: sw.on, start: millis(sw.start), acc: millis(sw.acc), laps: sw.laps.map(millis) };
+      v.swrev = (Number(v.swrev) || 0) + 1;
     }
     v.reqs.push(req); while (v.reqs.length > ALARMS_.REQ_KEEP) v.reqs.shift();
     write_(docKey_(aid, 'clock'), { seq: bump_(aid), value: v, at: Date.now(), by: by });
-    return clockView_(aid);
+    out = clockView_(aid); out.stored = true; return out;
   });
 }
 

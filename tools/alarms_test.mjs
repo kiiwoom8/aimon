@@ -322,6 +322,11 @@ eq(hItem.live, firstFire + DAY, 'latest repeating fire takes over');
 dev(hardLiveAccount.pc, 'alarmDone', { req: req(), id: repId, at: firstFire, act: 'stop' });
 hItem = dev(hardLiveAccount.phone, 'alarms').items.find(i => i.id === repId);
 eq(hItem.live, firstFire + DAY, 'stale stop cannot end newer fire');
+let mission = dev(hardLiveAccount.pc, 'alarmDone', { req: req(), id: repId, at: firstFire + DAY, act: 'stop' });
+eq([mission.stored, mission.reason, mission.items.find(i => i.id === repId).live], [false, 'mission', firstFire + DAY], 'mission stop must be confirmed');
+mission = dev(hardLiveAccount.pc, 'alarmDone', { req: req(), id: repId, at: firstFire + DAY, act: 'stop', mission: 1 });
+eq(mission.items.find(i => i.id === repId).live, 0, 'confirmed mission ends hard fire');
+
 
 /* Clock updates are idempotent, shared across clients and patch only named fields. */
 const cAccount = account('clock', 'clock@example.com');
@@ -329,15 +334,19 @@ const cReq = req();
 let cv = dev(cAccount.pc, 'clockSet', { req: cReq, cities: ['Asia/Seoul', 'UTC'] });
 eq(cv.cities, ['Asia/Seoul', 'UTC'], 'world clock cities');
 eq(web(cAccount, 'clock').cities, cv.cities, 'web sees cities');
-cv = dev(cAccount.phone, 'clockSet', { req: req(), sw: { on: 1, start: clock, acc: 1234, laps: [1234] } });
+cv = dev(cAccount.phone, 'clockSet', { req: req(), baseSwRev: 0, sw: { on: 1, start: clock, acc: 1234, laps: [1234] } });
 eq([cv.cities, cv.sw.on, cv.sw.acc], [['Asia/Seoul', 'UTC'], 1, 1234], 'stopwatch preserves cities');
+const conflict = dev(cAccount.pc, 'clockSet', { req: req(), baseSwRev: 0, sw: { on: 1, start: clock, acc: 0, laps: [2000] } });
+eq([conflict.stored, conflict.swrev, conflict.sw.laps], [false, 1, [1234]], 'stale stopwatch write cannot erase another lap');
+const missingBase = dev(cAccount.pc, 'clockSet', { req: req(), sw: { on: 0, start: 0, acc: 0, laps: [] } });
+eq([missingBase.stored, missingBase.sw.laps], [false, [1234]], 'missing stopwatch revision cannot overwrite');
 const cSeq = cv.seq;
 cv = dev(cAccount.pc, 'clockSet', { req: cReq, cities: [] });
 eq([cv.repeat, cv.seq, cv.cities], [true, cSeq, ['Asia/Seoul', 'UTC']], 'retry does not overwrite');
 refuses(() => dev(cAccount.pc, 'clockSet', { req: req(), cities: ['Invalid/Place'] }), /invalid_argument/, 'invalid time zone');
-refuses(() => dev(cAccount.pc, 'clockSet', { req: req(), sw: { on: 1, start: -1, acc: 0, laps: [] } }), /invalid_argument/, 'invalid stopwatch');
+refuses(() => dev(cAccount.pc, 'clockSet', { req: req(), baseSwRev: 1, sw: { on: 1, start: -1, acc: 0, laps: [] } }), /invalid_argument/, 'invalid stopwatch');
 refuses(() => dev(cAccount.pc, 'clockSet', { req: req(), cities: Array(21).fill('UTC') }), /invalid_argument/, 'city limit');
-refuses(() => dev(cAccount.pc, 'clockSet', { req: req(), sw: { on: 0, start: 0, acc: 0, laps: Array(100).fill(0) } }), /invalid_argument/, 'lap limit');
+refuses(() => dev(cAccount.pc, 'clockSet', { req: req(), baseSwRev: 1, sw: { on: 0, start: 0, acc: 0, laps: Array(100).fill(0) } }), /invalid_argument/, 'lap limit');
 let skip = dev(hardAccount.pc, 'alarmSet', { req: req(), id: hid, patch: { skipNext: 1 } });
 eq(skip.items.find(i => i.id === hid).on, 0, 'skipping a one-time alarm turns it off');
 
