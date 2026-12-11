@@ -116,7 +116,7 @@ final class NoteSheet extends FrameLayout {
     private final MaxScroll scroll;
     private final LinearLayout rows;
     private final LinearLayout undoBar;
-    private final LinearLayout editBar;
+    private final ViewGroup editBar;
     private final LinearLayout chips;
     private final HorizontalScrollView chipScroll;
     private final TextView tabTodo, tabMemo, tabCal, toOther;
@@ -209,7 +209,9 @@ final class NoteSheet extends FrameLayout {
         titleRow.setPadding(px(20), px(4), px(8), px(4));
         titleRow.addView(text(Tx.t("N_TITLE"), 18, t.ink, true));
         count = text("", 13, t.ink3, false);
-        count.setPadding(px(8), px(2), 0, 0);
+        count.setSingleLine(false);
+        count.setMaxLines(2);
+        count.setPadding(px(8), px(2), px(4), 0);
         titleRow.addView(count, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         TextView close = text(Tx.t("B_CLOSE"), 14, t.ink2, false);
         close.setPadding(px(14), px(10), px(14), px(10));
@@ -228,8 +230,10 @@ final class NoteSheet extends FrameLayout {
         tabMemo = text(Tx.t("NT_TAB_MEMO"), 14, t.ink2, false);
         tabCal = text(Tx.t("NT_TAB_CAL"), 14, t.ink2, false);
         for (TextView tv : new TextView[]{tabTodo, tabMemo, tabCal}) {
-            tv.setGravity(Gravity.CENTER);
-            tv.setPadding(px(8), px(8), px(8), px(8));
+        tv.setGravity(Gravity.CENTER);
+            tv.setSingleLine(false);   // a tab's name wraps to a second line rather than being cut at a narrow width or a big text size
+            tv.setMaxLines(2);
+            tv.setPadding(px(6), px(8), px(6), px(8));
             tabs.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         }
         tabCal.setVisibility(calOn ? VISIBLE : GONE);
@@ -259,6 +263,8 @@ final class NoteSheet extends FrameLayout {
         undoBar.setPadding(px(16), px(4), px(4), px(4));
         undoBar.setBackground(round(t.ink, 12));
         undoMsg = text(Tx.t("NT_DELETED"), 14, t.surface, false);
+        undoMsg.setSingleLine(false);
+        undoMsg.setMaxLines(3);
         undoBar.addView(undoMsg, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         TextView undo = text(Tx.t("NT_UNDO"), 14, t.surface, true);
         undo.setPadding(px(14), px(10), px(14), px(10));
@@ -278,12 +284,14 @@ final class NoteSheet extends FrameLayout {
         composer = new LinearLayout(c);
         composer.setOrientation(LinearLayout.VERTICAL);
         composer.setPadding(px(12), px(8), px(12), px(12));
-        editBar = new LinearLayout(c);
-        editBar.setOrientation(LinearLayout.HORIZONTAL);
-        editBar.setGravity(Gravity.CENTER_VERTICAL);
+        // a row that wraps: with the 3 buttons in 일본어 or at the biggest text size they no longer fit in one line at 320 dp
+        editBar = new Wrap(c, px(2));
         editBar.setPadding(px(8), 0, 0, px(2));
-        editBar.addView(text(Tx.t("NT_EDITING"), 13, t.acc, true),
-                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        TextView editLabel = text(Tx.t("NT_EDITING"), 13, t.acc, true);
+        editLabel.setMinHeight(px(36));
+        editLabel.setGravity(Gravity.CENTER_VERTICAL);
+        editLabel.setPadding(0, 0, px(8), 0);
+        editBar.addView(editLabel);
         TextView del = text(Tx.t("NT_DELETE"), 13, t.bad, true);
         del.setPadding(px(12), px(8), px(12), px(8));
         del.setBackground(ripple(0, 14));

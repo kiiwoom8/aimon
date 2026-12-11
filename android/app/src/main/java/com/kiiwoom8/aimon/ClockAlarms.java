@@ -360,9 +360,14 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         sub.setPadding(0, ui.px(3), 0, 0);
         body.addView(sub);
         if (it.forgotten(now + off)) {   // a hard alarm that rang over a day ago and was never turned off: this phone no longer rings it
-            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ui.px(96), ui.px(44));
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             bp.topMargin = ui.px(8);
-            body.addView(ui.chip(Tx.t("CK_UNSTOPPED_STOP"), true, v -> stopForgotten(it)), bp);
+            TextView stop = ui.chip(Tx.t("CK_UNSTOPPED_STOP"), true, v -> stopForgotten(it));
+            stop.setMinHeight(ui.px(44));   // grows with the text (a longer word or a bigger size) instead of being cut in a 96 dp box
+            stop.setMinWidth(ui.px(96));
+            stop.setSingleLine(false);
+            stop.setPadding(ui.px(14), ui.px(6), ui.px(14), ui.px(6));
+            body.addView(stop, bp);
         }
         r.addView(body, ui.weight(1));
         ClockUi.Toggle sw = ui.new Toggle(c, it.on);
@@ -417,8 +422,10 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
             pickingNew = false;
             listener.pickTime(h * 60 + m);
         });
-        pick.setPadding(ui.px(16), 0, ui.px(16), 0);
-        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, ui.px(36));
+        pick.setPadding(ui.px(16), ui.px(6), ui.px(16), ui.px(6));
+        pick.setMinHeight(ui.px(36));
+        pick.setSingleLine(false);
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         pl.topMargin = ui.px(4);
         e.addView(pick, pl);
 
@@ -430,7 +437,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         for (int i = 0; i < 7; i++) {
             final int bit = i;
             boolean on = (it.days >> i & 1) != 0;
-            TextView ch = ui.chip(i < names.length ? names[i] : "", on, v -> patch(it, kv("days", it.days ^ (1 << bit))));
+            TextView ch = ui.fit(ui.chip(i < names.length ? names[i] : "", on, v -> patch(it, kv("days", it.days ^ (1 << bit)))), 13);
             ch.setContentDescription(i < names.length ? names[i] : "");
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ui.px(36), 1);
             lp.rightMargin = i < 6 ? ui.px(4) : 0;

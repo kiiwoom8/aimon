@@ -96,13 +96,19 @@ final class ClockUi {
         return v;
     }
 
+    /** a one-line label that shrinks (down to 8 sp) rather than being cut, for a chip of a fixed share of the width */
+    TextView fit(TextView v, float sp) {
+        v.setAutoSizeTextTypeUniformWithConfiguration(8, Math.max(9, Math.round(sp * ts)), 1, TypedValue.COMPLEX_UNIT_SP);
+        return v;
+    }
+
     /** equal chips side by side (one of them chosen); a tap on another reports its index */
     LinearLayout chipRow(String[] labels, int chosen, IntConsumer pick) {
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);
         for (int i = 0; i < labels.length; i++) {
             final int k = i;
-            TextView v = chip(labels[i], i == chosen, x -> pick.accept(k));
+            TextView v = fit(chip(labels[i], i == chosen, x -> pick.accept(k)), 13);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, px(34), 1);
             lp.rightMargin = i < labels.length - 1 ? px(5) : 0;
             row.addView(v, lp);

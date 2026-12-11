@@ -135,4 +135,49 @@ public class NoteOutboxTest {
         assertEquals("a b c nx m n ny", order(out));
         assertEquals("a memo has no time", 0, out.get(6).due);
     }
+
+    @Test public void pinColourAndArchive() throws Exception {
+        List<Notes.Item> base = new ArrayList<>();
+        base.add(item("n00000001", "one", 0, 0, 1));
+        base.add(item("n00000002", "two", 0, 0, 2));
+        List<NoteOutbox.Op> ops = new ArrayList<>();
+        ops.add(op("set", "n00000002", "", 0, "{\"pin\":1,\"c\":4}"));
+        List<Notes.Item> out = NoteOutbox.apply(base, ops, 1000);
+        Notes.sort(out);
+        assertEquals("a pinned note is first", "n00000002", out.get(0).id);
+        assertEquals(1, out.get(0).pin);
+        assertEquals(4, out.get(0).c);
+        ops.add(op("set", "n00000001", "", 0, "{\"c\":99}"));
+        assertEquals("a colour stays inside the table", NoteStyle.COLORS - 1, find(NoteOutbox.apply(base, ops, 1000), "n00000001").c);
+
+        ops.add(op("set", "n00000002", "", 0, "{\"arc\":1}"));
+        out = NoteOutbox.apply(base, ops, 1000);
+        assertNull("an archived note leaves the list", find(out, "n00000002"));
+        assertNotNull(find(out, "n00000001"));
+
+        Notes.Item held = item("n00000002", "two", 0, 0, 2);
+        held.arc = 7;
+        Notes.arcHold(held);
+        ops.add(op("set", "n00000002", "", 0, "{\"arc\":0}"));
+        out = NoteOutbox.apply(base, ops, 1000);
+        assertNotNull("실행 취소: the note is back", find(out, "n00000002"));
+        assertEquals(0, find(out, "n00000002").arc);
+    }
+
+    @Test public void addCarriesPinAndColour() throws Exception {
+        NoteOutbox.Op o = op("add", "nbbbbbbbb", "new", 0, null);
+        o.pin = 1;
+        o.c = 3;
+        Notes.Item added = find(NoteOutbox.apply(null, java.util.Collections.singletonList(o), 1000), "nbbbbbbbb");
+        assertEquals(1, added.pin);
+        assertEquals(3, added.c);
+        NoteOutbox.Op back = NoteOutbox.Op.of(o.json());
+        assertEquals("the queue file keeps them", 1, back.pin);
+        assertEquals(3, back.c);
+    }
+
+    private static Notes.Item find(List<Notes.Item> l, String id) {
+        for (Notes.Item it : l) if (it.id.equals(id)) return it;
+        return null;
+    }
 }

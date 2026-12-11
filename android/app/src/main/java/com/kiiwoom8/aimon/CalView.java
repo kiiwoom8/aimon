@@ -121,10 +121,12 @@ final class CalView extends LinearLayout {
         head.addView(nav("›", Tx.t("CAL_NEXT"), () -> shiftMonth(1)));
         TextView todayBtn = text(Tx.t("CAL_TODAY"), 13, th.accInk, true);
         todayBtn.setGravity(Gravity.CENTER);
-        todayBtn.setPadding(px(12), 0, px(12), 0);
+        todayBtn.setPadding(px(12), px(5), px(12), px(5));
+        todayBtn.setMinHeight(px(32));   // a minimum, not a fixed box: the label never outgrows it
+        todayBtn.setSingleLine(false);
         todayBtn.setBackground(ripple(th.acc, 16));
         todayBtn.setOnClickListener(v -> goTo(Cal.today(data == null ? null : data.tz)));
-        LayoutParams tl = new LayoutParams(LayoutParams.WRAP_CONTENT, px(32));
+        LayoutParams tl = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         tl.leftMargin = px(6);
         head.addView(todayBtn, tl);
         addView(head);
@@ -1086,10 +1088,12 @@ final class CalView extends LinearLayout {
                 if (!src.ro) {
                     TextView save = text(Tx.t("CAL_SAVE"), 14, th.accInk, true);
                     save.setGravity(Gravity.CENTER);
-                    save.setPadding(px(18), 0, px(18), 0);
+                    save.setPadding(px(18), px(6), px(18), px(6));
+                    save.setMinHeight(px(36));
+                    save.setSingleLine(false);
                     save.setBackground(ripple(th.acc, 18));
                     save.setOnClickListener(v -> save());
-                    buttons.addView(save, new LayoutParams(LayoutParams.WRAP_CONTENT, px(36)));
+                    buttons.addView(save, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
                 }
                 buttons.addView(action(Tx.t("NT_CANCEL"), th.ink2, () -> { closeEdit(); renderList(); }));
                 View gap = new View(getContext());
