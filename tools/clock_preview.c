@@ -597,6 +597,191 @@ static void stopwatch(void)
     CHECK(click_hit(H_TAB, NULL, TAB_ALARM) && has_field(), "the field is back on the alarm tab");
 }
 
+// ---- the world clock
+
+static int hits_of(int kind)
+{
+    int i, n = 0;
+    for (i = 0; i < g_nh; ++i) if (g_h[i].k == kind) ++n;
+    return n;
+}
+
+static void type_query(const WCHAR *q)
+{
+    SetWindowTextW(g_ed_new, q);
+    world_search_changed();
+    relayout();
+}
+
+static void world(void)
+{
+    const char *CITIES3 = "{\"now\":1780000000000,\"cities\":[\"Asia/Tokyo\",\"America/New_York\",\"Europe/London\"],\"sw\":{\"on\":0,\"start\":0,\"acc\":0,\"laps\":[]},\"swrev\":1}";
+    const long long T = 1780000000000LL;   // 20:26:40 UTC
+    WCHAR b[160];
+    AimonBuf buf = {0};
+    ClJob j;
+    char why[200];
+    int off = 0, i;
+
+    // names and offsets
+    utc_text(330, b, 24);
+    CHECK(wcscmp(b, L"UTC+5:30") == 0, "UTC+5:30");
+    utc_text(-210, b, 24);
+    CHECK(wcscmp(b, L"UTC-3:30") == 0, "UTC-3:30");
+    utc_text(540, b, 24);
+    CHECK(wcscmp(b, L"UTC+9") == 0, "UTC+9");
+    city_name("America/Argentina/Buenos_Aires", b, 64);
+    CHECK(wcscmp(b, L"Buenos Aires") == 0, "city name");
+    g_h24 = TRUE;
+    world_time(T, 540, b, 32);
+    CHECK(wcscmp(b, L"05:26") == 0, "Tokyo 05:26 against 20:26 UTC");
+    world_time(T, -240, b, 32);
+    CHECK(wcscmp(b, L"16:26") == 0, "New York 16:26");
+    world_time(T, 330, b, 32);
+    CHECK(wcscmp(b, L"01:56") == 0, "India 01:56 (half hour)");
+    g_h24 = FALSE;
+    world_time(T, 540, b, 32);
+    CHECK(wcsstr(b, L"5:26") && wcsstr(b, TX(T_CL_AM)), "12-hour face: AM");
+    world_time(T, -240, b, 32);
+    CHECK(wcsstr(b, L"4:26") && wcsstr(b, TX(T_CL_PM)), "12-hour face: PM");
+    world_time(T + 3600000LL * 3 + 1800000, 0, b, 32);
+    CHECK(wcsstr(b, L"12:") == NULL || wcsstr(b, L"11:56"), "noon and midnight read 12, not 0");
+    g_h24 = TRUE;
+    g_loff_test = 540;   // this PC is in Seoul
+    world_sub(T, 540, FALSE, b, 160);
+    CHECK(wcsstr(b, TX(T_CL_TODAY)) && wcsstr(b, L"UTC+9") && !wcsstr(b, L"\u00b7 \u00b7"), "Tokyo: today, no hours from here");
+    world_sub(T, -240, FALSE, b, 160);
+    CHECK(wcsstr(b, TX(T_CL_YESTERDAY)) && wcsstr(b, L"UTC-4") && wcsstr(b, L"-13"), "New York: yesterday, -13 hours");
+    world_sub(T, 330, FALSE, b, 160);
+    CHECK(wcsstr(b, L"-3:30"), "India: -3:30 from Seoul");
+    world_sub(T, 540, TRUE, b, 160);
+    CHECK(wcsstr(b, L"\u00b7") && !wcsstr(wcsstr(b, L"\u00b7") + 1, L"\u00b7"), "this PC shows no hours from here");
+    if (icu_load()) {
+        CHECK(zone_offset("Asia/Tokyo", T, &off) && off == 540, "ICU: Tokyo +9");
+        CHECK(zone_offset("America/New_York", T, &off) && off == -240, "ICU: New York in summer -4");
+        CHECK(zone_offset("America/New_York", 1767225600000LL, &off) && off == -300, "ICU: New York in winter -5");
+        CHECK(zone_offset("Asia/Kolkata", T, &off) && off == 330, "ICU: India +5:30");
+        CHECK(zone_offset("UTC", T, &off) && off == 0, "ICU: UTC");
+    }
+
+    // the answer's cities
+    feed();
+    take_clock(_strdup(CITIES3));
+    rows_rebuild();
+    CHECK(g_ncities == 3 && strcmp(g_cities[1], "America/New_York") == 0 && g_ncshow == 3, "the clock answer's cities are read");
+    open_win(pal_light, 0, 96);
+    take_clock(_strdup(CITIES3));
+    rows_rebuild();
+    click_hit(H_TAB, NULL, TAB_WORLD);
+    CHECK(g_tab == TAB_WORLD && has_field(), "world tab has the search field");
+    CHECK(hits_of(H_CITYDEL) == 3 && hits_of(H_CITYADD) == 0 && world_rows() == 4, "a row for here and one for each city, each with its own 삭제");
+    save(L"world-list");
+    measure("world-list");
+
+    // the search
+    type_query(L"tok");
+    CHECK(g_wq_on && g_nfound >= 1 && strcmp(g_found[0], "Asia/Tokyo") != 0, "a city already in the list is not offered again");
+    type_query(L"seo");
+    CHECK(g_nfound >= 1 && strcmp(g_found[0], "Asia/Seoul") == 0, "seo finds Seoul first");
+    CHECK(hits_of(H_CITYADD) == g_nfound && hits_of(H_CITYDEL) == 0, "results are rows to add, no 삭제 while searching");
+    save(L"world-search");
+    type_query(L"zzzzqq");
+    CHECK(g_wq_on && g_nfound == 0 && L.nvis == 0, "nothing found");
+    save(L"world-none");
+    type_query(L"seo");
+    CHECK(click_hit(H_CITYADD, NULL, 0), "result clicked");
+    CHECK(njobs() == 1 && last_job().op == CJ_CITIES && last_job().nzones == 4 && strcmp(last_job().zones[3], "Asia/Seoul") == 0, "one write of the whole list, Seoul last");
+    CHECK(g_ncshow == 4 && !g_wq_on && GetWindowTextLengthW(g_ed_new) == 0, "shown at once, the field is cleared");
+    CHECK(click_hit(H_CITYDEL, NULL, 0), "삭제 clicked");
+    CHECK(njobs() == 2 && last_job().nzones == 3 && strcmp(last_job().zones[0], "America/New_York") == 0 && g_ncshow == 3, "삭제 writes the list without it (the first one gone)");
+    clear_jobs();
+    CHECK(g_ncshow == 3 && strcmp(g_cshow[0], "Asia/Tokyo") == 0, "an empty queue shows the server's list again");
+
+    // Enter takes the first result
+    type_query(L"par");
+    add_words();
+    CHECK(njobs() == 1 && last_job().op == CJ_CITIES && last_job().nzones == 4, "Enter adds the first result");
+    clear_jobs();
+    type_query(L"zzzzqq");
+    add_words();
+    CHECK(njobs() == 0 && g_problem[0], "Enter on no result says so");
+    g_problem[0] = 0;
+    type_query(L"");
+
+    // 20 at most
+    {
+        AimonBuf big = {0};
+        aimon_buf_str(&big, "{\"now\":1780000000000,\"cities\":[");
+        for (i = 0; i < 20; ++i) {
+            aimon_buf_str(&big, "\"");
+            aimon_buf_str(&big, i < 10 ? "Africa/Abidjan" : "Asia/Seoul");
+            aimon_buf_str(&big, "\"");
+            if (i < 19) aimon_buf_str(&big, ",");
+        }
+        aimon_buf_str(&big, "],\"sw\":{\"on\":0,\"start\":0,\"acc\":0,\"laps\":[]},\"swrev\":1}");
+        take_clock(big.p);
+    }
+    rows_rebuild();
+    CHECK(g_ncshow == 20, "twenty cities held");
+    world_add("Europe/Paris");
+    CHECK(njobs() == 0 && g_problem[0], "the 21st is refused at the window");
+    g_problem[0] = 0;
+    take_clock(_strdup(CITIES3));
+    rows_rebuild();
+    relayout();
+
+    // the wire
+    ZeroMemory(&j, sizeof(j));
+    j.op = CJ_CITIES;
+    snprintf(j.zones[0], sizeof(ClZone), "Asia/Tokyo");
+    snprintf(j.zones[1], sizeof(ClZone), "UTC");
+    j.nzones = 2;
+    put_cities_args(&buf, "r9", &j);
+    CHECK(buf.p && strcmp(buf.p, "{\"req\":\"r9\",\"cities\":[\"Asia/Tokyo\",\"UTC\"]}") == 0, "clockSet cities arguments");
+    free(buf.p);
+    j.nzones = 0;
+    memset(&buf, 0, sizeof(buf));
+    put_cities_args(&buf, "r9", &j);
+    CHECK(buf.p && strcmp(buf.p, "{\"req\":\"r9\",\"cities\":[]}") == 0, "an empty list is written as []");
+    free(buf.p);
+    {
+        const char *SAVED = "{\"now\":1780000000000,\"cities\":[\"Asia/Tokyo\",\"UTC\"],\"sw\":{\"on\":0,\"start\":0,\"acc\":0,\"laps\":[]},\"swrev\":1,\"stored\":true}";
+        j.nzones = 2;
+        snprintf(j.req, sizeof(j.req), "q9");
+        g_call = fake_call;
+        script(SAVED, NULL, NULL);
+        i = do_job(&j, why, sizeof(why));
+        CHECK(i == JR_OK && g_ncalls == 1 && strcmp(g_fn[0], "clockSet") == 0 && strstr(g_fargs[0], "\"cities\":[\"Asia/Tokyo\",\"UTC\"]") && !strstr(g_fargs[0], "baseSwRev"), "a city change is one clockSet without baseSwRev");
+        CHECK(g_ncities == 2 && strcmp(g_cities[1], "UTC") == 0, "the answer's list replaces ours");
+        script(NULL, NULL, NULL);
+        CHECK(do_job(&j, why, sizeof(why)) == JR_RETRY, "no connection: retried");
+        g_call = tailmon_call;
+    }
+
+    // no ICU: a short list for the search, "--:--" for the clocks, nothing breaks
+    free(g_zlist);
+    g_zlist = NULL;
+    g_nzlist = 0;
+    g_icu_off_test = TRUE;
+    take_clock(_strdup(CITIES3));
+    rows_rebuild();
+    relayout();
+    type_query(L"tok");
+    CHECK(g_wq_on && g_nfound == 0, "without ICU: Tokyo is on the short list and already added");
+    type_query(L"par");
+    CHECK(g_nfound == 1 && strcmp(g_found[0], "Europe/Paris") == 0, "without ICU the short list answers (Paris)");
+    type_query(L"");
+    save(L"world-noicu");
+    CHECK(!zone_offset("Asia/Tokyo", T, &off), "without ICU no offset");
+    g_icu_off_test = FALSE;
+    free(g_zlist);
+    g_zlist = NULL;
+    g_nzlist = 0;
+    g_loff_test = 1 << 30;
+    g_tab = TAB_ALARM;
+    if (g_win) { g_gone_id[0] = 0; g_closing = TRUE; DestroyWindow(g_win); }
+}
+
 static void shots(const char *tag, void (*pal)(SecretaryPalette *), int tsize, UINT dpi)
 {
     WCHAR name[64];
@@ -636,6 +821,17 @@ static void shots(const char *tag, void (*pal)(SecretaryPalette *), int tsize, U
         take_clock(_strdup(CLOCK_RUN));
         rows_rebuild();
     }
+    click_hit(H_TAB, NULL, TAB_WORLD);
+    take_clock(_strdup("{\"now\":1780000000000,\"cities\":[\"Asia/Tokyo\",\"America/New_York\",\"Europe/London\",\"Asia/Kolkata\",\"Australia/Adelaide\"],\"sw\":{\"on\":0,\"start\":0,\"acc\":0,\"laps\":[]},\"swrev\":1}"));
+    rows_rebuild();
+    relayout();
+    _snwprintf(name, 64, L"%hs-world", tag);
+    save(name);
+    type_query(L"s");
+    _snwprintf(name, 64, L"%hs-world-search", tag);
+    save(name);
+    type_query(L"");
+    take_clock(_strdup(CLOCK_RUN));
     click_hit(H_TAB, NULL, TAB_ALARM);
     {   // nothing yet
         EnterCriticalSection(&g_cs);
@@ -671,6 +867,7 @@ int main(void)
 
     behaviour();
     stopwatch();
+    world();
     shots("light-100", pal_light, 0, 96);
     shots("dark-100", pal_dark, 0, 96);
     shots("hc-100", pal_hc, 0, 96);

@@ -5795,7 +5795,12 @@ Owner's order: an app or a PC program as a shortcut with its icon, each kind vis
   out on the server's latest state (`sw_step`) and sent with `baseSwRev`; `stored:false` means another device pressed first: the same press is worked out once more on the returned state
   (`do_sw`, 3 tries, then 'busy' is said, never a silent drop). The window shows the press at once (queued `CJ_SW`, `g_swv`); the digits repaint every 30 ms only while it runs and the tab is shown
   (`CL_TM_FRAME`). Laps are cumulative times (99 at most; the 100th says why nothing happened), shown newest first with the split, the best one green and the worst red from three laps on.
-- Not done yet in this window: the 세계 시계 tab. `tools/clock_preview.c` (`mingw32-make clock-test`) clicks every control and checks the queue; it saves PNGs. Not run against the real server or on a phone.
+- **The 세계 시계 tab** shows this PC's time and the account's cities (`clock.cities`: up to 20 distinct IANA zones, in the user's order, the same list on the phone and the web page). A change is one
+  `clockSet {req, cities}` of the whole list with no `baseSwRev` (cities never conflict with the stopwatch; the last write wins), queued like every other change (`CJ_CITIES`: the last queued list is what shows).
+  The field is a search: city start first, then id, then the zone's own name in the window's language; a result already in the list is not offered; Enter or a click adds, 삭제 takes one off; a 21st says why not.
+  Times come from the PC's clock and Windows' own ICU (`icu.dll`, loaded the way `iana_zone` does: offset of a zone at a moment, the zone list, the names); the day against here and the hours from here are
+  worked out from the two offsets. Without `icu.dll` the clocks show `--:--` and the search offers a short list; the cities are kept all the same. The face follows the system's 24-hour setting.
+  A list is written only after the first `clock` answer was read (a list written before could drop the others). `tools/clock_preview.c` (`mingw32-make clock-test`) clicks every control and checks the queue; it saves PNGs. Not run against the real server or on a phone.
 
 ## 4. Complete commit log (non-merge, oldest first)
 

@@ -46,14 +46,17 @@ typedef struct {
     long long at, live;
 } ClItem;
 enum { PEND_SET = 1, PEND_NEW = 2 };
-enum { CJ_ADD = 1, CJ_SET, CJ_DEL, CJ_SW };   // CJ_SW: a press of the stopwatch (`mask` = SWA_*, `p.at` = the server's clock when it was pressed)
+enum { CJ_ADD = 1, CJ_SET, CJ_DEL, CJ_SW, CJ_CITIES };   // CJ_SW: a press of the stopwatch (`mask` = SWA_*, `p.at` = the server's clock when it was pressed)
 // The account's stopwatch (`clock` / `clockSet`, the same on the PC, the phone and the web page): a state, not a count. elapsed = acc + (on ? now - start : 0).
 #define CL_LAPS 99
 typedef struct { int on; long long start, acc; long long laps[CL_LAPS]; int nlaps; } ClSw;   // a lap is the elapsed time at its press
 enum { SWA_START = 1, SWA_STOP, SWA_LAP, SWA_RESET };
 enum { PM_ON = 1, PM_T = 2, PM_DAYS = 4, PM_LABEL = 8, PM_HARD = 16, PM_PRE = 32, PM_SNZ = 64 };
 // ADD: `text` = words for the server to read; the id of a row not yet answered is its request id's. SET: the fields of `p` named in `mask`.
-typedef struct { int op, mask; char req[48], id[16]; WCHAR text[200]; ClItem p; long long made; } ClJob;
+#define CL_CITIES 20   // as the server: up to 20 distinct IANA zones, in the user's order
+typedef char ClZone[40];
+// CITIES: the whole list as it will be (`zones`, `nzones`): the last one queued is what shows
+typedef struct { int op, mask; char req[48], id[16]; WCHAR text[200]; ClItem p; long long made; ClZone zones[CL_CITIES]; int nzones; } ClJob;
 typedef struct { char req[48]; WCHAR words[200], text[200]; int op; } ClFail;
 
 static CRITICAL_SECTION g_cs;
@@ -70,6 +73,8 @@ static char g_tz[64];
 static ClSw g_sw;                             // the account's stopwatch as the server last said, under g_cs
 static long long g_swrev;                     // its revision (`swrev`): a write names the one it builds on (`baseSwRev`)
 static volatile LONG g_clock_loaded;
+static ClZone g_cities[CL_CITIES];            // the account's cities as the server last said, under g_cs
+static int g_ncities;
 static char *(*g_call)(const char *, const char *, int, char *, int) = tailmon_call;   // tools/clock_preview.c puts a fake server here
 static long long g_off;                       // the server's clock minus this PC's, ms (from the view's `now`), under g_cs
 static DWORD g_req_n;
@@ -105,15 +110,17 @@ static char g_ed_id[16];                      // the row an inline edit belongs 
 static int g_ed_what;                         // 0 none, PM_T or PM_LABEL
 static WCHAR g_problem[200];
 static int g_scroll;
-enum { TAB_ALARM, TAB_TIMER, TAB_SW, CL_TABS };
+enum { TAB_ALARM, TAB_TIMER, TAB_SW, TAB_WORLD, CL_TABS };
 static int g_tab;
 static ClSw g_swv;                            // the stopwatch as shown: the server's with the presses on their way laid on it
 static BOOL g_frame_on;
+static ClZone g_cshow[CL_CITIES];             // the cities as shown: the server's with the queued changes on them
+static int g_ncshow;
 static const int QUICK[] = {1, 3, 5, 10, 15, 30};   // the timer tab's chips, minutes (as the phone's)
 #define CL_QUICKS ((int)(sizeof(QUICK) / sizeof(QUICK[0])))
 
 // Hit list: the layout, one typed rect per control, rebuilt by layout(); paint and the mouse both read it
-enum { H_NONE, H_CLOSE, H_ROW, H_TIME, H_LABEL, H_SW, H_DAY, H_HARD, H_PRE, H_SNZ, H_DEL, H_UNDO, H_SEND, H_PROBLEM, H_TAB, H_QUICK, H_SWMAIN, H_SWSIDE };
+enum { H_NONE, H_CLOSE, H_ROW, H_TIME, H_LABEL, H_SW, H_DAY, H_HARD, H_PRE, H_SNZ, H_DEL, H_UNDO, H_SEND, H_PROBLEM, H_TAB, H_QUICK, H_SWMAIN, H_SWSIDE, H_CITYDEL, H_CITYADD };
 typedef struct { int k, i, d; RECT r; } Hit;
 #define CL_HITS 600
 static Hit g_h[CL_HITS];
@@ -353,6 +360,27 @@ static BOOL take_clock(char *v)
         LeaveCriticalSection(&g_cs);
         ok = TRUE;
     }
+    f = tailmon_jfind(v, "cities");
+    if (f && *f == '[') {
+        ClZone zs[CL_CITIES];
+        int nz = 0;
+        const char *p = skip_ws(f + 1);
+        while (p && *p && *p != ']' && nz < CL_CITIES) {
+            AimonBuf b = {0};
+            const char *next = tailmon_jskip(p);
+            if (tailmon_jstr(p, &b) && b.p && b.p[0]) snprintf(zs[nz++], sizeof(ClZone), "%s", b.p);
+            free(b.p);
+            if (!next) break;
+            p = skip_ws(next);
+            if (p && *p == ',') p = skip_ws(p + 1);
+        }
+        EnterCriticalSection(&g_cs);
+        memcpy(g_cities, zs, sizeof(ClZone) * (size_t)nz);
+        g_ncities = nz;
+        note_now(v);
+        LeaveCriticalSection(&g_cs);
+        ok = TRUE;
+    }
     free(v);
     if (ok) {
         HWND w = g_post_wnd;
@@ -416,9 +444,13 @@ static void rows_rebuild(void)
     ClJob jobs[CL_JOBS];
     int nj, i, k;
     ClSw sw, next;
+    ClZone cz[CL_CITIES];
+    int ncz;
 
     EnterCriticalSection(&g_cs);
     sw = g_sw;
+    memcpy(cz, g_cities, sizeof(cz));
+    ncz = g_ncities;
     memcpy(g_rows, g_view, sizeof(ClItem) * (size_t)g_nview);
     g_nrows = g_nview;
     nj = g_njobs;
@@ -428,6 +460,9 @@ static void rows_rebuild(void)
         const ClJob *j = &jobs[i];
         if (j->op == CJ_SW) {
             if (sw_step(&sw, j->mask, j->p.at, &next)) sw = next;
+        } else if (j->op == CJ_CITIES) {
+            memcpy(cz, j->zones, sizeof(cz));
+            ncz = j->nzones;
         } else if (j->op == CJ_ADD) {
             ClItem *a = &g_rows[g_nrows++];
             ZeroMemory(a, sizeof(*a));
@@ -449,6 +484,8 @@ static void rows_rebuild(void)
         for (k = 0; k < g_nrows; ++k)
             if (strcmp(g_rows[k].id, g_gone_id) == 0) { memmove(&g_rows[k], &g_rows[k + 1], sizeof(ClItem) * (size_t)(g_nrows - k - 1)); --g_nrows; break; }
     g_swv = sw;
+    memcpy(g_cshow, cz, sizeof(cz));
+    g_ncshow = ncz;
 }
 
 static void queue_job(ClJob *j)
@@ -571,6 +608,20 @@ static void put_sw_args(AimonBuf *a, const char *req, const ClSw *n, long long b
     aimon_buf_str(a, "}");
 }
 
+// The cities write: {req, cities:[...]} (no baseSwRev: cities never conflict with the stopwatch)
+static void put_cities_args(AimonBuf *a, const char *req, const ClJob *j)
+{
+    int i;
+    aimon_buf_str(a, "{\"req\":");
+    aimon_buf_json(a, req);
+    aimon_buf_str(a, ",\"cities\":[");
+    for (i = 0; i < j->nzones; ++i) {
+        if (i) aimon_buf_str(a, ",");
+        aimon_buf_json(a, j->zones[i]);
+    }
+    aimon_buf_str(a, "]}");
+}
+
 #define SW_TRIES 3
 
 static int classify(const char *why)
@@ -618,6 +669,20 @@ static int do_sw(const ClJob *j, char *why, int cch)
     return JR_REFUSED;
 }
 
+static int do_cities(const ClJob *j, char *why, int cch)
+{
+    AimonBuf args = {0};
+    char *v;
+    why[0] = 0;
+    put_cities_args(&args, j->req, j);
+    if (args.failed || !args.p) { free(args.p); snprintf(why, (size_t)cch, "out of memory"); return JR_RETRY; }
+    v = g_call("clockSet", args.p, CL_SLOT, why, cch);
+    free(args.p);
+    if (!v) return classify(why);
+    take_clock(v);
+    return JR_OK;
+}
+
 static int do_job(const ClJob *j, char *why, int cch)
 {
     AimonBuf args = {0};
@@ -626,6 +691,7 @@ static int do_job(const ClJob *j, char *why, int cch)
     const char *fn = j->op == CJ_ADD ? "alarmAdd" : j->op == CJ_DEL ? "alarmDel" : "alarmSet";
 
     if (j->op == CJ_SW) return do_sw(j, why, cch);
+    if (j->op == CJ_CITIES) return do_cities(j, why, cch);
     why[0] = 0;
     EnterCriticalSection(&g_cs);
     snprintf(tz, sizeof(tz), "%s", g_tz);
@@ -702,7 +768,7 @@ static DWORD WINAPI clock_worker(LPVOID param)
             EnterCriticalSection(&g_cs);
             if (g_njobs && strcmp(g_jobs[0].req, job.req) == 0) memmove(g_jobs, g_jobs + 1, sizeof(ClJob) * (size_t)--g_njobs);
             LeaveCriticalSection(&g_cs);
-            if (r == JR_OK && job.op != CJ_SW) alarm_wake();   // aimon_alarm.c reads the list again (it rings what is set)
+            if (r == JR_OK && job.op != CJ_SW && job.op != CJ_CITIES) alarm_wake();   // aimon_alarm.c reads the list again (it rings what is set)
             else InterlockedExchange(&g_wake, 1);   // refused: the list as the server has it
             {
                 HWND w = g_post_wnd;
@@ -711,7 +777,7 @@ static DWORD WINAPI clock_worker(LPVOID param)
             SetEvent(g_ev);
         } else if (g_open && ((long)(now - poll_at) >= 0 || InterlockedExchange(&g_wake, 0) || !g_loaded)) {
             InterlockedExchange(&g_wake, 0);
-            take_clock(g_call("clock", "", CL_SLOT, why, sizeof(why)));   // the stopwatch (and, later, the cities): its own answer, a failure of it is no failure of the list
+            take_clock(g_call("clock", "", CL_SLOT, why, sizeof(why)));   // the stopwatch and the cities: its own answer, a failure of it is no failure of the list
             if (take_view(g_call("alarms", "", CL_SLOT, why, sizeof(why)))) {
                 InterlockedExchange(&g_offline, 0);
                 poll_at = GetTickCount() + CL_POLL_MS;
@@ -1014,6 +1080,283 @@ static void place_children(void)
                                L.field.right - L.field.left - S(28), g_lh, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }
 
+// ---------------------------------------------------------------------------
+// The world clock's zones. Windows' own ICU (icu.dll, Windows 10 1903 on) knows every IANA zone: its offset at a moment, its name, the list.
+// Without it a city's time shows "--:--" and the search offers a short list; the cities themselves are the account's and are kept all the same.
+
+typedef void *(__cdecl *UcalOpenFn)(const WCHAR *, int, const char *, int, int *);
+typedef void (__cdecl *UcalCloseFn)(void *);
+typedef void (__cdecl *UcalSetFn)(void *, double, int *);
+typedef int (__cdecl *UcalGetFn)(const void *, int, int *);
+typedef void *(__cdecl *UcalZonesFn)(int *);
+typedef const char *(__cdecl *UenumNextFn)(void *, int *, int *);
+typedef void (__cdecl *UenumCloseFn)(void *);
+typedef int (__cdecl *UcalNameFn)(const void *, int, const char *, WCHAR *, int, int *);
+static struct {
+    BOOL tried, ok;
+    UcalOpenFn open;
+    UcalCloseFn close;
+    UcalSetFn set;
+    UcalGetFn get;
+    UcalZonesFn zones;
+    UenumNextFn next;
+    UenumCloseFn eclose;
+    UcalNameFn name;
+} g_icu;
+static BOOL g_icu_off_test;   // tools/clock_preview.c: pretend ICU is missing
+
+static BOOL icu_load(void)
+{
+    HMODULE m;
+    FARPROC f[8];
+    if (g_icu_off_test) return FALSE;
+    if (g_icu.tried) return g_icu.ok;
+    g_icu.tried = TRUE;
+    m = LoadLibraryExW(L"icu.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);   // stays loaded: the window asks every second
+    if (!m) return FALSE;
+    f[0] = GetProcAddress(m, "ucal_open");
+    f[1] = GetProcAddress(m, "ucal_close");
+    f[2] = GetProcAddress(m, "ucal_setMillis");
+    f[3] = GetProcAddress(m, "ucal_get");
+    f[4] = GetProcAddress(m, "ucal_openTimeZones");
+    f[5] = GetProcAddress(m, "uenum_next");
+    f[6] = GetProcAddress(m, "uenum_close");
+    f[7] = GetProcAddress(m, "ucal_getTimeZoneDisplayName");
+    if (!f[0] || !f[1] || !f[2] || !f[3] || !f[4] || !f[5] || !f[6] || !f[7]) return FALSE;
+    CopyMemory(&g_icu.open, &f[0], sizeof(FARPROC));
+    CopyMemory(&g_icu.close, &f[1], sizeof(FARPROC));
+    CopyMemory(&g_icu.set, &f[2], sizeof(FARPROC));
+    CopyMemory(&g_icu.get, &f[3], sizeof(FARPROC));
+    CopyMemory(&g_icu.zones, &f[4], sizeof(FARPROC));
+    CopyMemory(&g_icu.next, &f[5], sizeof(FARPROC));
+    CopyMemory(&g_icu.eclose, &f[6], sizeof(FARPROC));
+    CopyMemory(&g_icu.name, &f[7], sizeof(FARPROC));
+    g_icu.ok = TRUE;
+    return TRUE;
+}
+
+static void zone_wide(const char *zone, WCHAR *w, int cch)
+{
+    int i;
+    for (i = 0; zone[i] && i < cch - 1; ++i) w[i] = (unsigned char)zone[i];
+    w[i] = 0;
+}
+
+static void *zone_cal(const char *zone, const char *locale)
+{
+    WCHAR w[48];
+    int st = 0;
+    void *c;
+    if (!icu_load()) return NULL;
+    zone_wide(zone, w, 48);
+    c = g_icu.open(w, -1, locale, 0, &st);
+    if (c && st > 0) { g_icu.close(c); return NULL; }
+    return c;
+}
+
+// The UTC offset in minutes of an IANA zone at `ms`; FALSE without ICU.
+static BOOL zone_offset(const char *zone, long long ms, int *offmin)
+{
+    int st = 0, off;
+    void *c = zone_cal(zone, "en");
+    if (!c) return FALSE;
+    g_icu.set(c, (double)ms, &st);
+    off = g_icu.get(c, 15, &st) + g_icu.get(c, 16, &st);   // UCAL_ZONE_OFFSET + UCAL_DST_OFFSET, ms
+    g_icu.close(c);
+    if (st > 0) return FALSE;
+    *offmin = off / 60000;
+    return TRUE;
+}
+
+// This PC's offset from UTC in minutes, by Windows' own zone
+static int g_loff_test = 1 << 30;   // tools/clock_preview.c: this PC's offset, minutes
+
+static int local_offset(void)
+{
+    if (g_loff_test != (1 << 30)) return g_loff_test;
+    TIME_ZONE_INFORMATION z;
+    DWORD id = GetTimeZoneInformation(&z);
+    LONG bias = z.Bias + (id == TIME_ZONE_ID_DAYLIGHT ? z.DaylightBias : z.StandardBias);
+    return (int)-bias;
+}
+
+static const char *const ZONE_REGIONS[] = {"Africa/", "America/", "Antarctica/", "Asia/", "Atlantic/", "Australia/", "Europe/", "Indian/", "Pacific/"};
+// the search's pool without ICU
+static const char *const ZONE_FALLBACK[] = {"Asia/Seoul", "Asia/Tokyo", "Asia/Shanghai", "Asia/Hong_Kong", "Asia/Singapore", "Asia/Bangkok", "Asia/Kolkata", "Asia/Dubai",
+    "Europe/London", "Europe/Paris", "Europe/Berlin", "Europe/Madrid", "Europe/Rome", "Europe/Moscow", "Europe/Istanbul", "America/New_York", "America/Chicago",
+    "America/Denver", "America/Los_Angeles", "America/Toronto", "America/Sao_Paulo", "America/Mexico_City", "Africa/Cairo", "Africa/Johannesburg",
+    "Australia/Sydney", "Pacific/Auckland", "Pacific/Honolulu", "UTC"};
+#define CL_ZONES 700
+static ClZone *g_zlist;
+static int g_nzlist;
+
+// The zones a search may find: a city of a region (Asia/Tokyo) and UTC, sorted by ICU
+static void zones_load(void)
+{
+    int st = 0, n, k;
+    void *e;
+    if (g_zlist) return;
+    g_nzlist = 0;
+    g_zlist = (ClZone *)calloc(CL_ZONES, sizeof(ClZone));
+    if (!g_zlist) return;
+    if (icu_load() && (e = g_icu.zones(&st)) != NULL && st <= 0) {
+        const char *id;
+        while (g_nzlist < CL_ZONES - 1 && (id = g_icu.next(e, &n, &st)) != NULL) {
+            for (k = 0; k < (int)(sizeof(ZONE_REGIONS) / sizeof(ZONE_REGIONS[0])); ++k) {
+                size_t rl = strlen(ZONE_REGIONS[k]);
+                if (strncmp(id, ZONE_REGIONS[k], rl) == 0 && !strchr(id + rl, '/') && strlen(id) < sizeof(ClZone)) {
+                    snprintf(g_zlist[g_nzlist++], sizeof(ClZone), "%s", id);
+                    break;
+                }
+            }
+        }
+        g_icu.eclose(e);
+        snprintf(g_zlist[g_nzlist++], sizeof(ClZone), "UTC");
+    }
+    if (!g_nzlist)
+        for (k = 0; k < (int)(sizeof(ZONE_FALLBACK) / sizeof(ZONE_FALLBACK[0])); ++k) snprintf(g_zlist[g_nzlist++], sizeof(ClZone), "%s", ZONE_FALLBACK[k]);
+}
+
+// "Asia/Ho_Chi_Minh" -> "Ho Chi Minh"
+static void city_name(const char *zone, WCHAR *out, int cch)
+{
+    const char *c = strrchr(zone, '/');
+    int i;
+    c = c ? c + 1 : zone;
+    for (i = 0; c[i] && i < cch - 1; ++i) out[i] = c[i] == '_' ? L' ' : (unsigned char)c[i];
+    out[i] = 0;
+}
+
+static void lower_w(WCHAR *s) { CharLowerBuffW(s, (DWORD)lstrlenW(s)); }
+
+// the zone's own name in the window's language ("한국 표준시"), lower case
+static void zone_own_name(const char *zone, WCHAR *out, int cch)
+{
+    int st = 0;
+    void *c;
+    out[0] = 0;
+    c = zone_cal(zone, g_cfg.secretary_lang == 2 ? "en" : g_cfg.secretary_lang == 3 ? "ja" : "ko");
+    if (!c) return;
+    g_icu.name(c, 0, g_cfg.secretary_lang == 2 ? "en" : g_cfg.secretary_lang == 3 ? "ja" : "ko", out, cch, &st);   // UCAL_STANDARD
+    g_icu.close(c);
+    if (st > 0) out[0] = 0;
+    out[cch - 1] = 0;
+    lower_w(out);
+}
+
+#define CL_FOUND 8
+static ClZone g_found[CL_FOUND];
+static int g_nfound;
+static BOOL g_wq_on;   // something is typed in the search field
+static WCHAR g_wq_last[80];   // the words the results are for
+
+static BOOL city_have(const char *zone)
+{
+    int i;
+    for (i = 0; i < g_ncshow; ++i) if (strcmp(g_cshow[i], zone) == 0) return TRUE;
+    return FALSE;
+}
+
+// The zones whose city, id or own name holds what was typed and that are not in the list yet; the city's start first. Reads the field.
+static void world_search(void)
+{
+    WCHAR q[80], name[64], id[64], zn[80];
+    int i, i2, nfirst = 0;
+    ClZone rest[CL_FOUND];
+    int nrest = 0;
+    size_t len;
+    g_nfound = 0;
+    g_wq_on = FALSE;
+    if (g_tab != TAB_WORLD || !g_ed_new) return;
+    GetWindowTextW(g_ed_new, q, 80);
+    lstrcpynW(g_wq_last, q, 80);
+    {   // trim, lower, '_' -> ' '
+        WCHAR *s = q;
+        size_t n;
+        while (*s == L' ' || *s == L'\t') ++s;
+        n = wcslen(s);
+        while (n && (s[n - 1] == L' ' || s[n - 1] == L'\t')) s[--n] = 0;
+        if (s != q) memmove(q, s, (n + 1) * sizeof(WCHAR));
+        for (i = 0; q[i]; ++i) if (q[i] == L'_') q[i] = L' ';
+        lower_w(q);
+    }
+    len = wcslen(q);
+    if (!len) return;
+    g_wq_on = TRUE;
+    zones_load();
+    for (i = 0; i < g_nzlist && nfirst < CL_FOUND; ++i) {
+        if (city_have(g_zlist[i])) continue;
+        city_name(g_zlist[i], name, 64);
+        lower_w(name);
+        zone_wide(g_zlist[i], id, 64);
+        for (i2 = 0; id[i2]; ++i2) if (id[i2] == L'_') id[i2] = L' ';
+        lower_w(id);
+        if (wcsncmp(name, q, len) == 0) { snprintf(g_found[nfirst++], sizeof(ClZone), "%s", g_zlist[i]); continue; }
+        if (nrest >= CL_FOUND) continue;
+        if (wcsstr(id, q)) { snprintf(rest[nrest++], sizeof(ClZone), "%s", g_zlist[i]); continue; }
+        zone_own_name(g_zlist[i], zn, 80);
+        if (zn[0] && wcsstr(zn, q)) snprintf(rest[nrest++], sizeof(ClZone), "%s", g_zlist[i]);
+    }
+    g_nfound = nfirst;
+    for (i = 0; i < nrest && g_nfound < CL_FOUND; ++i) snprintf(g_found[g_nfound++], sizeof(ClZone), "%s", rest[i]);
+}
+
+// a key in the field: the search runs again only when the words changed
+static void world_search_changed(void)
+{
+    WCHAR now[80];
+    if (!g_ed_new) return;
+    GetWindowTextW(g_ed_new, now, 80);
+    if (wcscmp(now, g_wq_last) == 0) return;
+    lstrcpynW(g_wq_last, now, 80);
+    world_search();
+}
+
+static long long fdiv_ll(long long a, long long b) { return a / b - ((a % b != 0 && (a < 0) != (b < 0)) ? 1 : 0); }
+
+static BOOL g_h24 = TRUE;   // this PC's clock face (the system's 24-hour setting)
+
+// "15:05", "오후 3:05" for UTC ms shifted by an offset
+static void world_time(long long utc_ms, int offmin, WCHAR *out, int cch)
+{
+    long long m = fdiv_ll(utc_ms + (long long)offmin * 60000, 60000);
+    int mod = (int)(m - fdiv_ll(m, 1440) * 1440), h = mod / 60, mi = mod % 60;
+    if (g_h24) _snwprintf(out, (size_t)cch, L"%02d:%02d", h, mi);
+    else _snwprintf(out, (size_t)cch, L"%ls %d:%02d", TX(h < 12 ? T_CL_AM : T_CL_PM), h % 12 == 0 ? 12 : h % 12, mi);
+    out[cch - 1] = 0;
+}
+
+static void utc_text(int offmin, WCHAR *out, int cch)
+{
+    int a = offmin < 0 ? -offmin : offmin;
+    if (a % 60) _snwprintf(out, (size_t)cch, L"UTC%lc%d:%02d", offmin < 0 ? L'-' : L'+', a / 60, a % 60);
+    else _snwprintf(out, (size_t)cch, L"UTC%lc%d", offmin < 0 ? L'-' : L'+', a / 60);
+    out[cch - 1] = 0;
+}
+
+// "오늘 · UTC+9 · 여기보다 +1시간": the day against here, the offset and the hours from here
+static void world_sub(long long utc_ms, int offmin, BOOL here, WCHAR *out, int cch)
+{
+    int mine = local_offset(), dn;
+    WCHAR u[24], hrs[24], hf[64];
+    dn = (int)(fdiv_ll(utc_ms + (long long)offmin * 60000, 86400000LL) - fdiv_ll(utc_ms + (long long)mine * 60000, 86400000LL));
+    utc_text(offmin, u, 24);
+    _snwprintf(out, (size_t)cch, L"%ls \u00b7 %ls", TX(dn == 0 ? T_CL_TODAY : dn > 0 ? T_CL_TOMORROW : T_CL_YESTERDAY), u);
+    if (!here && offmin != mine) {
+        int d = offmin - mine, a = d < 0 ? -d : d;
+        if (a % 60) _snwprintf(hrs, 24, L"%lc%d:%02d", d < 0 ? L'-' : L'+', a / 60, a % 60);
+        else _snwprintf(hrs, 24, L"%lc%d", d < 0 ? L'-' : L'+', a / 60);
+        hrs[23] = 0;
+        _snwprintf(hf, 64, TX(T_CL_HOURS_FROM), hrs);
+        hf[63] = 0;
+        _snwprintf(out + wcslen(out), (size_t)cch - wcslen(out), L" \u00b7 %ls", hf);
+    }
+    out[cch - 1] = 0;
+}
+
+static int world_rows(void) { return g_wq_on ? g_nfound : 1 + g_ncshow; }
+static int world_row_h(void) { return S(72); }
+
 static void layout(void)
 {
     RECT cl;
@@ -1067,7 +1410,7 @@ static void layout(void)
     for (i = 0; i < g_nrows; ++i) {
         const ClItem *a = &g_rows[i];
         BOOL open = !a->timer && strcmp(a->id, g_open_id) == 0;
-        if (g_tab == TAB_SW || a->timer != (g_tab == TAB_TIMER)) continue;
+        if (g_tab >= TAB_SW || a->timer != (g_tab == TAB_TIMER)) continue;
         ++L.nvis;
         int h = row_closed_h() + (open ? row_open_extra(a) : 0);
         RECT card = R(side, y, L.W - side, y + h);
@@ -1095,6 +1438,16 @@ static void layout(void)
         }
         y += h + gap;
     }
+    if (g_tab == TAB_WORLD) {
+        int n = world_rows(), r, rh = world_row_h();
+        for (r = 0; r < n; ++r) {
+            int ry = y + r * (rh + S(6));
+            if (g_wq_on) hit_add(H_CITYADD, r, 0, R(side, ry, L.W - side, ry + rh));
+            else if (r > 0) hit_add(H_CITYDEL, r - 1, 0, R(L.W - side - S(72), ry + rh - S(36), L.W - side - S(8), ry + rh - S(4)));
+        }
+        L.nvis = n;
+        y += n * (rh + S(6)) + (!g_wq_on && !g_ncshow ? S(60) : g_wq_on && !n ? S(44) : 0);
+    }
     if (g_tab == TAB_SW) { L.nvis = g_swv.nlaps; y += g_swv.nlaps * S(44) + S(4); }   // the laps, drawn by draw_laps
     L.content_h = y + g_scroll - L.list_t;
     L.scroll_max = L.content_h - (L.list_b - L.list_t);
@@ -1112,6 +1465,7 @@ static const Hit *hit_at(int x, int y)
         if (!in_rect(&g_h[i].r, x, y)) continue;
         if ((g_h[i].k == H_ROW || g_h[i].k == H_TIME || g_h[i].k == H_LABEL || g_h[i].k == H_SW) && (y < L.list_t || y >= L.list_b)) continue;
         if ((g_h[i].k >= H_DAY && g_h[i].k <= H_DEL) && (y < L.list_t || y >= L.list_b)) continue;
+        if ((g_h[i].k == H_CITYDEL || g_h[i].k == H_CITYADD) && (y < L.list_t || y >= L.list_b)) continue;
         return &g_h[i];
     }
     return NULL;
@@ -1207,6 +1561,61 @@ static void draw_laps(GpGraphics *g, GpSolidFill *br)
     }
 }
 
+static void draw_world(GpGraphics *g, GpSolidFill *br)
+{
+    int i, n, rh = world_row_h(), side = S(12), y;
+    long long now = local_ms();
+    BOOL loaded = InterlockedCompareExchange(&g_clock_loaded, 0, 0) != 0;
+    if (g_tab != TAB_WORLD) return;
+    if (!loaded) return;
+    n = world_rows();
+    y = L.list_t + S(4) - g_scroll;
+    for (i = 0; i < n; ++i, y += rh + S(6)) {
+        RECT card = R(side, y, L.W - side, y + rh), tx, sub, tm;
+        WCHAR nm[64], sb[160], ti[32], u[24];
+        const char *zone = NULL;
+        int off = 0;
+        BOOL here = !g_wq_on && i == 0, got;
+        const Hit *hit = NULL;
+        int k;
+        if (card.bottom < L.list_t || card.top > L.list_b) continue;
+        if (!g_wq_on && !here) zone = g_cshow[i - 1];
+        else if (g_wq_on) zone = g_found[i];
+        for (k = 0; k < g_nh; ++k) if ((g_h[k].k == (g_wq_on ? H_CITYADD : H_CITYDEL)) && g_h[k].i == (g_wq_on ? i : i - 1)) hit = &g_h[k];
+        aimon_draw_fillrr(g, br, &card, S(14), g_wq_on && hit && is_hot(hit) ? over(P.surface2, P.press) : P.surface2);
+        if (P.hc) aimon_draw_strokerr(g, &card, S(14), 1, P.ink);
+        tm = R(card.right - S(16) - S(190), card.top + S(4), card.right - S(16), card.top + S(40));
+        tx = R(card.left + S(16), card.top + S(8), tm.left, card.top + S(36));
+        sub = R(card.left + S(16), card.top + S(40), card.right - (g_wq_on || here ? S(16) : S(84)), card.bottom - S(6));
+        if (here) { lstrcpynW(nm, TX(T_CL_THIS_PC), 64); off = local_offset(); got = TRUE; }
+        else { city_name(zone, nm, 64); got = zone_offset(zone, now, &off); }
+        if (g_wq_on) {   // a result: the city and its offset, no clock
+            tx.right = card.right - S(16);
+            ptext(g, br, f_row_b, sf_line, nm, tx, P.ink);
+            if (got) { utc_text(off, u, 24); lstrcpynW(sb, u, 160); } else sb[0] = 0;
+            ptext(g, br, f_small, sf_line, sb, sub, P.ink3);
+            continue;
+        }
+        ptext(g, br, f_row_b, sf_line, nm, tx, P.ink);
+        if (got) world_sub(now, off, here, sb, 160); else sb[0] = 0;
+        ptext(g, br, f_small, sf_line, sb, sub, P.ink3);
+        if (got) world_time(now, off, ti, 32); else lstrcpynW(ti, L"--:--", 32);
+        ptext(g, br, f_time, sf_right, ti, tm, P.ink);
+        if (hit) {
+            if (is_hot(hit)) aimon_draw_fillrr(g, br, &hit->r, S(10), P.press);
+            ptext(g, br, f_small, sf_center, TX(T_CL_DEL), hit->r, P.ink2);
+        }
+    }
+    {
+        RECT a = R(S(24), y + S(8), L.W - S(24), y + S(40));
+        if (g_wq_on && !n) ptext(g, br, f_small, sf_center, TX(T_CL_CITY_NONE), a, P.ink3);
+        else if (!g_wq_on && !g_ncshow) {
+            a.bottom = y + S(52);
+            ptext(g, br, f_small, sf_center, TX(T_CL_WORLD_HINT), a, P.ink3);
+        }
+    }
+}
+
 static void draw_rows(GpGraphics *g, GpSolidFill *br)
 {
     int i;
@@ -1296,7 +1705,7 @@ static void draw_head(GpGraphics *g, GpSolidFill *br)
             RECT line = R(h->r.left + S(14), h->r.bottom - S(3), h->r.right - S(14), h->r.bottom);
             BOOL on = h->d == g_tab;
             if (!on && is_hot(h)) aimon_draw_fillrr(g, br, &h->r, S(10), P.surface2);
-            ptext(g, br, on ? f_row_b : f_row, sf_center, TX(h->d == TAB_TIMER ? T_CL_TAB_TIMER : h->d == TAB_SW ? T_CL_TAB_SW : T_CL_TAB_ALARM), h->r, on ? P.ink : P.ink2);
+            ptext(g, br, on ? f_row_b : f_row, sf_center, TX(h->d == TAB_TIMER ? T_CL_TAB_TIMER : h->d == TAB_SW ? T_CL_TAB_SW : h->d == TAB_WORLD ? T_CL_TAB_WORLD : T_CL_TAB_ALARM), h->r, on ? P.ink : P.ink2);
             if (on) aimon_draw_fillrr(g, br, &line, S(2), P.acc);
         } else if (h->k == H_SWMAIN || h->k == H_SWSIDE) {
             BOOL is_main = h->k == H_SWMAIN, en = is_main || sw_side_enabled();
@@ -1372,6 +1781,10 @@ static void draw_empty(GpGraphics *g, GpSolidFill *br)
 {
     RECT a = R(S(24), L.list_t + S(40), L.W - S(24), L.list_t + S(120));
     BOOL loaded = InterlockedCompareExchange(&g_loaded, 0, 0) != 0;
+    if (g_tab == TAB_WORLD) {
+        if (!loaded) ptext(g, br, f_row, sf_center, TX(T_CL_LOADING), a, P.ink3);
+        return;
+    }
     if (g_tab == TAB_SW) {
         if (!loaded && !L.nvis) ptext(g, br, f_row, sf_center, TX(T_CL_LOADING), a, P.ink3);
         return;
@@ -1409,6 +1822,7 @@ static void paint(HDC dc)
     GdipSetClipRectI(g, clip.left, clip.top, clip.right - clip.left, clip.bottom - clip.top, CombineModeReplace);
     draw_rows(g, br);
     draw_laps(g, br);
+    draw_world(g, br);
     draw_empty(g, br);
     GdipResetClip(g);
     draw_head(g, br);
@@ -1516,10 +1930,59 @@ static void edit_begin(const Hit *h)
     InvalidateRect(g_win, NULL, FALSE);
 }
 
+// A change of the city list: shown at once, sent by the worker (one write of the whole list; the last queued is what shows)
+static void world_set(const ClZone *list, int n)
+{
+    ClJob j;
+    ZeroMemory(&j, sizeof(j));
+    j.op = CJ_CITIES;
+    memcpy(j.zones, list, sizeof(ClZone) * (size_t)n);
+    j.nzones = n;
+    queue_job(&j);
+}
+
+static void world_add(const char *zone)
+{
+    ClZone next[CL_CITIES];
+    if (!InterlockedCompareExchange(&g_clock_loaded, 0, 0) || city_have(zone)) return;   // not read yet: a list written now could drop the others
+    if (g_ncshow >= CL_CITIES) {
+        _snwprintf(g_problem, 200, TX(T_CL_CITIES_FULL), CL_CITIES);
+        g_problem[199] = 0;
+        relayout();
+        return;
+    }
+    memcpy(next, g_cshow, sizeof(ClZone) * (size_t)g_ncshow);
+    snprintf(next[g_ncshow], sizeof(ClZone), "%s", zone);
+    g_problem[0] = 0;
+    if (g_ed_new) SetWindowTextW(g_ed_new, L"");
+    world_set(next, g_ncshow + 1);
+    world_search();
+    g_scroll = 1 << 20;
+    relayout();
+}
+
+static void world_remove(int i)
+{
+    ClZone next[CL_CITIES];
+    int k, n = 0;
+    if (i < 0 || i >= g_ncshow) return;
+    for (k = 0; k < g_ncshow; ++k) if (k != i) snprintf(next[n++], sizeof(ClZone), "%s", g_cshow[k]);
+    g_problem[0] = 0;
+    world_set(next, n);
+    world_search();
+    relayout();
+}
+
 static void add_words(void)
 {
     WCHAR text[200];
     ClJob j;
+    if (g_tab == TAB_WORLD) {   // the key takes the first result
+        world_search();
+        if (g_nfound) world_add(g_found[0]);
+        else if (g_wq_on) { problem_set(TX(T_CL_CITY_NONE)); }
+        return;
+    }
     GetWindowTextW(g_ed_new, text, 200);
     {   // trim
         WCHAR *s = text;
@@ -1610,10 +2073,12 @@ static void tab_set(int tab)
 {
     if (tab < 0 || tab >= CL_TABS || tab == g_tab) return;
     if (g_ed_what) edit_end(TRUE);
+    if (g_ed_new && (tab == TAB_WORLD || g_tab == TAB_WORLD)) SetWindowTextW(g_ed_new, L"");   // a search is not words for an alarm
     g_tab = tab;
     g_open_id[0] = 0;
     g_problem[0] = 0;
     g_scroll = 0;
+    world_search();
     if (g_ed_new) InvalidateRect(g_ed_new, NULL, TRUE);
     relayout();
     if (g_win && !has_field()) SetFocus(g_win);
@@ -1655,6 +2120,12 @@ static void activate(const Hit *h)
         return;
     case H_SWSIDE:
         sw_press(g_swv.on ? SWA_LAP : SWA_RESET);
+        return;
+    case H_CITYADD:
+        if (h->i >= 0 && h->i < g_nfound) world_add(g_found[h->i]);
+        return;
+    case H_CITYDEL:
+        world_remove(h->i);
         return;
     case H_QUICK:
         if (h->d >= 0 && h->d < CL_QUICKS) quick_timer(QUICK[h->d]);
@@ -1764,12 +2235,15 @@ static LRESULT CALLBACK edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     if (msg == WM_KILLFOCUS && wnd == g_ed_row && g_ed_what && !g_closing && (HWND)wp != g_win) edit_end(TRUE);
     if (msg == WM_PAINT && wnd == g_ed_new) {
         LRESULT r = CallWindowProcW(g_edit_proc, wnd, msg, wp, lp);
-        edit_placeholder(wnd, TX(g_tab == TAB_TIMER ? T_CL_TIMER_HINT : T_CL_HINT));
+        edit_placeholder(wnd, TX(g_tab == TAB_TIMER ? T_CL_TIMER_HINT : g_tab == TAB_WORLD ? T_CL_CITY_HINT : T_CL_HINT));
         return r;
     }
     if (msg == WM_CHAR || msg == WM_KEYUP || msg == WM_PASTE || msg == WM_CUT) {
         LRESULT r = CallWindowProcW(g_edit_proc, wnd, msg, wp, lp);
-        if (wnd == g_ed_new && g_win) InvalidateRect(g_win, NULL, FALSE);
+        if (wnd == g_ed_new && g_win) {
+            if (g_tab == TAB_WORLD) { world_search_changed(); relayout(); }
+            else InvalidateRect(g_win, NULL, FALSE);
+        }
         return r;
     }
     return CallWindowProcW(g_edit_proc, wnd, msg, wp, lp);
@@ -1893,7 +2367,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             RECT d = R(0, L.sw_y, L.W, L.sw_y + S(88));
             InvalidateRect(wnd, &d, FALSE);
         }
-        else if (wp == CL_TM_TICK && g_tab == TAB_TIMER && L.nvis && wnd == g_win) {
+        else if (wp == CL_TM_TICK && ((g_tab == TAB_TIMER && L.nvis) || (g_tab == TAB_WORLD && !g_wq_on)) && wnd == g_win) {
             RECT list = R(0, L.list_t, L.W, L.list_b);
             InvalidateRect(wnd, &list, FALSE);
         }
@@ -1972,6 +2446,14 @@ static void window_open(void)
     BOOL beside;
 
     if (g_win) { window_destroy(); return; }
+    g_wq_on = FALSE;
+    g_nfound = 0;
+    g_wq_last[0] = 0;
+    {   // the clock face: this PC's 24-hour setting
+        WCHAR it[4] = L"1";
+        GetLocaleInfoW(LOCALE_USER_DEFAULT, LOCALE_ITIME, it, 4);
+        g_h24 = it[0] != L'0';
+    }
     if (!g_class_ok) {
         WNDCLASSW wc;
         ZeroMemory(&wc, sizeof(wc));
