@@ -2085,7 +2085,7 @@ static void draw_footer(GpGraphics *g, GpSolidFill *brush, double glow)
                                   key_item >= 0 ? TX(T_B_KEY_CANCEL) : TX(T_B_KEY_CLOSE)};
     double x = ITEM_X + 4, y = footer_y();
     int k;
-    if (key_note[0] && key_item < 0 && animation_now() < key_note_until) {   // what the letter just set did (key_commit)
+    if (key_note[0] && key_item < 0 && !undo_until && animation_now() < key_note_until) {   // what the letter just set did (key_commit); never over 실행 취소
         text96_fit(g, brush, font_small, format_left, key_note, x, y, ITEM_W - 8, 18, bt->ink2);
         return;
     }
@@ -5754,6 +5754,7 @@ static void key_note_make(int kind, WCHAR letter, int owner)
     else _snwprintf(key_note, 120, TX(T_B_KEY_IS), name, cap);
     key_note[119] = 0;
     key_note_until = animation_now() + 5000;
+    if (undo_until) tray_balloon(TX(T_SEC_TITLE), key_note);   // the footer holds 실행 취소 now: the line goes to a balloon
 }
 
 static void key_commit(WCHAR letter)

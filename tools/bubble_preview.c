@@ -708,6 +708,12 @@ int main(void)
                   "key note: a free letter names the button and the letter");
             key_note_make(BUBBLE_WEB, 0, -1);
             CHECK(wcsstr(key_note, action_label(BUBBLE_WEB)) && key_note_until > 0, "key note: a cleared letter names the button; it lasts a few seconds");
+            undo_until = animation_now() + 8000;   // 실행 취소 shows: the note gives way and the button stays where it is
+            make_canvas(&speech, px(BUBBLE_W), px(bubble_height()));
+            key_note_make(BUBBLE_EDIT, L'n', -1);
+            CHECK(undo_until && !(key_note[0] && key_item < 0 && !undo_until), "key note: never over 실행 취소");
+            shot(folder, L"dark-keynote-undo");
+            undo_until = 0;
             key_note[0] = 0;
             key_note_until = 0;
             printf("bubble button move: %d checks, %d failed\n", g_checks, g_fail);
