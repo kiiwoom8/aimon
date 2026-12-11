@@ -350,4 +350,16 @@ refuses(() => dev(cAccount.pc, 'clockSet', { req: req(), baseSwRev: 1, sw: { on:
 let skip = dev(hardAccount.pc, 'alarmSet', { req: req(), id: hid, patch: { skipNext: 1 } });
 eq(skip.items.find(i => i.id === hid).on, 0, 'skipping a one-time alarm turns it off');
 
+/* A stale reminder cannot skip tomorrow's occurrence. */
+const reminderAccount = account('reminder', 'reminder@example.com');
+setNow(kst(2026, 12, 11, 14, 0));
+let rem = dev(reminderAccount.pc, 'alarmAdd', { req: req(), alarm: { t: '14:01', days: 127 } });
+const reminderId = rem.id, intendedFire = rem.items[0].fires[0];
+setNow(intendedFire + 2 * MIN);
+rem = dev(reminderAccount.pc, 'alarmSet', { req: req(), id: reminderId, patch: { skipNext: 1, skipAt: intendedFire } });
+eq([rem.stored, rem.reason, rem.items[0].skip], [false, 'stale', 0], 'late reminder does not skip tomorrow');
+const nextFire = rem.items[0].fires.find(f => f > clock);
+rem = dev(reminderAccount.pc, 'alarmSet', { req: req(), id: reminderId, patch: { skipNext: 1, skipAt: nextFire } });
+eq(rem.items[0].skip, nextFire, 'current reminder skips its intended fire');
+
 console.log('alarms test: ' + checks + ' checks passed');

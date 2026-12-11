@@ -291,7 +291,16 @@ function alarmDo_(aid, by, op, a) {
       if (!it) throw alarmErr_('not_found', 'none');
       if (op === 'done' && it.hard === 2 && a.act === 'stop' && a.mission !== 1) { view = alarmsView_(aid); view.stored = false; view.reason = 'mission'; return view; }
       if (op === 'del') doc.items.splice(doc.items.indexOf(it), 1);
-      else if (op === 'set') alarmApply_(it, a.patch && typeof a.patch === 'object' ? a.patch : {}, now, doc.tz);
+      else if (op === 'set') {
+        var patch = a.patch && typeof a.patch === 'object' ? a.patch : {};
+        if (patch.skipAt !== undefined) {
+          var intended = Number(patch.skipAt), nextFire = it.kind === 'alarm' && it.on ? (it.days ? alarmRegular_(it, now, doc.tz) : it.at) : 0;
+          if (patch.skipNext !== 1 || !Number.isSafeInteger(intended) || intended <= now || intended !== nextFire) {
+            view = alarmsView_(aid); view.stored = false; view.reason = 'stale'; return view;
+          }
+        }
+        alarmApply_(it, patch, now, doc.tz);
+      }
       else if (!alarmDone_(doc, it, Math.floor(Number(a.at)), String(a.act || ''), a.w, now)) return alarmsView_(aid);
     }
     var n = bump_(aid);
