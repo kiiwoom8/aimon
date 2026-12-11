@@ -5992,7 +5992,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 
 ### PC hard-ring timing
 
-The PC keeps a hard ring sounding beyond the normal timeout and follows a newer live fire without a gap. Check device ownership before showing even a missed notice. The local alarm cache remembers missed hard fires across restarts and clears them on account change. The fake-clock test covers these rules; the guard and mission are separate work.
+The PC keeps a hard ring sounding beyond the normal timeout and follows a newer live fire without a gap. Check device ownership before showing even a missed notice. For a late auto fire, refresh phone ownership before passing the fire to another device. The local alarm cache remembers missed hard fires across restarts and clears them on account change. The fake-clock test covers these rules; the guard and mission are separate work.
 
 ### Hard alarm compatibility
 

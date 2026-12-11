@@ -250,6 +250,18 @@ int main(void)
     fresh(); t_is_away = 1; list("auto", "alarm", 0, 5, t_now, 0, 1, 4); go(0); CHECK(t_alarm_ringing());
     fresh(); t_is_away = 1; list("pc", "alarm", 0, 1, t_now, 0, 1, 1); go(0); CHECK(t_alarm_ringing());
 
+    // A late auto fire must refresh phone ownership before passing the fire.
+    fresh();
+    t_is_away = 1;
+    at = t_now - 30000;
+    list("auto", "alarm", 0, 1, at, 0, 1, 1);
+    go(0);
+    CHECK(!t_alarm_ringing() && g_hear);
+    list("auto", "alarm", 0, 1, at, 0, 0, 0);
+    InterlockedIncrement(&g_tries);
+    go(1000);
+    CHECK(t_alarm_ringing());
+
     // seen late: first one try to hear from the server, then rung
     fresh();
     list("pc", "alarm", 0, 1, t_now - 9 * 60000, 0, 1, 1);
