@@ -134,6 +134,11 @@ final class NoteSheet extends FrameLayout {
     private final View titleRow;
     // 메모 extras: shown only from a server with feat >= 2 (Notes.feat())
     private final Wrap tools, palette;
+    private final HorizontalScrollView strip;   // tools + colour dots as one row that scrolls sideways, when the window is too low for the wrapped rows
+    private final LinearLayout stripRow;
+    private boolean compact;
+    private int normalOthers = Integer.MAX_VALUE / 8;   // the sheet's height without the list, the last time the wrapped rows were measured
+    private int sheetAvail, sheetFixed;   // the room the sheet had, and the part of it that is not the text field (applyFieldSize)
     private int stagePin, stageC;           // the composer's pin and colour: a new note's, or the edited note's until it is saved
     private boolean paletteOn;
     private String labelFilter = "";
@@ -333,6 +338,16 @@ final class NoteSheet extends FrameLayout {
         palette.setPadding(px(4), 0, 0, px(10));
         composer.addView(tools, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         composer.addView(palette, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        stripRow = new LinearLayout(c);
+        stripRow.setOrientation(LinearLayout.HORIZONTAL);
+        stripRow.setGravity(Gravity.CENTER_VERTICAL);
+        strip = new HorizontalScrollView(c);
+        strip.setHorizontalScrollBarEnabled(false);
+        strip.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        strip.setPadding(0, 0, 0, px(8));
+        strip.addView(stripRow);
+        strip.setVisibility(GONE);
+        composer.addView(strip, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         LinearLayout input = new LinearLayout(c);
         input.setOrientation(LinearLayout.HORIZONTAL);
@@ -443,6 +458,11 @@ final class NoteSheet extends FrameLayout {
             int room = getHeight() > 0 ? getHeight() : getResources().getDisplayMetrics().heightPixels;
             int lh = Math.max(1, field.getLineHeight());
             max = Math.max(base, room * 45 / 100 / lh);
+        }
+        if (sheetAvail > 0 && sheetAvail < Integer.MAX_VALUE / 16) {   // never more lines than the room left by the head, tools and palette
+            int lh = Math.max(1, field.getLineHeight());
+            int free = sheetAvail - sheetFixed - field.getCompoundPaddingTop() - field.getCompoundPaddingBottom();
+            max = Math.max(min, Math.min(max, free / lh));
         }
         if (field.getMinLines() != min) field.setMinLines(min);
         if (field.getMaxLines() != max) field.setMaxLines(max);
@@ -1159,9 +1179,11 @@ final class NoteSheet extends FrameLayout {
     private void buildTools() {
         tools.removeAllViews();
         palette.removeAllViews();
+        stripRow.removeAllViews();
         boolean show = on() && tab < 2;
-        tools.setVisibility(show ? VISIBLE : GONE);
-        palette.setVisibility(show && paletteOn ? VISIBLE : GONE);
+        tools.setVisibility(show && !compact ? VISIBLE : GONE);
+        palette.setVisibility(show && !compact && paletteOn ? VISIBLE : GONE);
+        strip.setVisibility(show && compact ? VISIBLE : GONE);
         applyFieldTint();
         if (!show) return;
         if (tab == 1) addTool("\u2611 " + Tx.t("NT_CHECKLIST"), false, v -> checklistButton());
@@ -1171,7 +1193,14 @@ final class NoteSheet extends FrameLayout {
             addTool(Tx.t("NT_ARCHIVE"), false, v -> archiveEditing());
             if (listener.canKeep()) addTool(Tx.t("NT_KEEP_SEND"), false, v -> keepEditing());
         }
-        if (paletteOn) for (int i = 0; i < NoteStyle.COLORS; i++) palette.addView(new Dot(getContext(), i));
+        if (paletteOn) for (int i = 0; i < NoteStyle.COLORS; i++) {
+            Dot dot = new Dot(getContext(), i);
+            if (!compact) { palette.addView(dot); continue; }
+            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(px(36), px(36));
+            dl.rightMargin = px(4);
+            if (i == 0) dl.leftMargin = px(8);
+            stripRow.addView(dot, dl);
+        }
     }
 
     /* a colour's name (each id written out: i18n_test looks for them) */
@@ -1191,7 +1220,10 @@ final class NoteSheet extends FrameLayout {
         v.setPadding(px(12), px(5), px(12), px(5));
         v.setBackground(ripple(sel ? t.acc : t.surface2, 16));
         v.setOnClickListener(l);
-        tools.addView(v);
+        if (!compact) { tools.addView(v); return; }
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tl.rightMargin = px(6);
+        stripRow.addView(v, tl);
     }
 
     /* the text field in the colour of the note being written */
@@ -1785,19 +1817,50 @@ final class NoteSheet extends FrameLayout {
     private final class Sheet extends LinearLayout {
         Sheet(Context c) { super(c); }
 
+        /* The rule: the handle, tabs and the input row are never squeezed. The list takes what is left (down to nothing); when even
+           that is not enough the tools and the colour dots become one row that scrolls sideways (`compact`), and the text field
+           is told how many lines the room allows (applyFieldSize). Every child but the list is measured at its own height. */
         @Override protected void onMeasure(int ws, int hs) {
-            int avail = MeasureSpec.getMode(hs) == MeasureSpec.UNSPECIFIED ? Integer.MAX_VALUE / 4 : MeasureSpec.getSize(hs);
-            int others = getPaddingTop() + getPaddingBottom();
-            for (int i = 0; i < getChildCount(); i++) {
-                View ch = getChildAt(i);
-                if (ch == scroll || ch == calScroll || ch.getVisibility() == GONE) continue;
-                measureChildWithMargins(ch, ws, 0, MeasureSpec.makeMeasureSpec(avail, MeasureSpec.AT_MOST), 0);
-                MarginLayoutParams lp = (MarginLayoutParams) ch.getLayoutParams();
-                others += ch.getMeasuredHeight() + lp.topMargin + lp.bottomMargin;
+            int mode = MeasureSpec.getMode(hs);
+            int avail = mode == MeasureSpec.UNSPECIFIED ? Integer.MAX_VALUE / 4 : MeasureSpec.getSize(hs);
+            View list = calScroll != null && calScroll.getVisibility() != GONE ? calScroll : scroll;
+            int others = 0, tries = 0;
+            for (int pass = 0; pass < 3; pass++) {
+                others = getPaddingTop() + getPaddingBottom();
+                for (int i = 0; i < getChildCount(); i++) {
+                    View ch = getChildAt(i);
+                    if (ch == scroll || ch == calScroll || ch.getVisibility() == GONE) continue;
+                    measureChildWithMargins(ch, ws, 0, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), 0);
+                    MarginLayoutParams lp = (MarginLayoutParams) ch.getLayoutParams();
+                    others += ch.getMeasuredHeight() + lp.topMargin + lp.bottomMargin;
+                }
+                if (!(on() && tab < 2 && composer.getVisibility() == VISIBLE)) break;
+                if (!compact) {
+                    normalOthers = others;
+                    if (others <= avail) break;
+                    compact = true;
+                    buildTools();
+                } else if (normalOthers <= avail && tries++ == 0) {
+                    compact = false;
+                    buildTools();
+                } else break;
             }
-            scroll.max = Math.max(px(64), avail - others);
-            if (calScroll != null) calScroll.max = scroll.max;
-            super.onMeasure(ws, hs);
+            int room = Math.max(0, avail - others), listH = 0;
+            scroll.max = room;
+            if (calScroll != null) calScroll.max = room;
+            if (list.getVisibility() != GONE) {
+                measureChildWithMargins(list, ws, 0, MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST), 0);
+                MarginLayoutParams lp = (MarginLayoutParams) list.getLayoutParams();
+                listH = list.getMeasuredHeight() + lp.topMargin + lp.bottomMargin;
+            }
+            int width = MeasureSpec.getMode(ws) == MeasureSpec.UNSPECIFIED ? 0 : MeasureSpec.getSize(ws);
+            setMeasuredDimension(width, mode == MeasureSpec.EXACTLY ? avail : Math.min(avail, others + listH));
+            int fixed = others - field.getMeasuredHeight();
+            if (avail != sheetAvail || fixed != sheetFixed) {
+                sheetAvail = avail;
+                sheetFixed = fixed;
+                post(NoteSheet.this::applyFieldSize);
+            }
         }
     }
 

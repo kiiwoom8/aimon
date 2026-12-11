@@ -47,10 +47,11 @@ public class NoteSheetFitTest {
         for (String p : LayoutCheck.problems(s)) found.add(where + ": " + p);
     }
 
-    private static void run(Context c, int lang, int tsize, int dp, List<String> found) throws Exception {
+    /* `hdp` is the sheet's room: 760 = a tall phone, 400 = a phone with the keyboard up */
+    private static void run(Context c, int lang, int tsize, int dp, int hdp, List<String> found) throws Exception {
         float d = c.getResources().getDisplayMetrics().density;
-        int w = Math.round(dp * d), h = Math.round(760 * d);
-        String where = new String[]{"ko", "en", "ja"}[lang] + " ts" + tsize + " " + dp + "dp";
+        int w = Math.round(dp * d), h = Math.round(hdp * d);
+        String where = new String[]{"ko", "en", "ja"}[lang] + " ts" + tsize + " " + dp + "x" + hdp + "dp";
         SharedPreferences cache = Account.cache(c);
         cache.edit().putString("pet", new JSONObject().put("lang", new String[]{"ko", "en", "ja"}[lang]).put("tsize", tsize).toString())
                 .putInt("noteTab", 0).apply();
@@ -107,7 +108,7 @@ public class NoteSheetFitTest {
         try {
             InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
                 try {
-                    for (int lang = 0; lang < 3; lang++) for (int ts : new int[]{0, 2}) for (int dp : new int[]{320, 360, 412}) run(c, lang, ts, dp, found);
+                    for (int lang = 0; lang < 3; lang++) for (int ts : new int[]{0, 2}) for (int dp : new int[]{320, 360, 412}) for (int hdp : new int[]{760, 400}) run(c, lang, ts, dp, hdp, found);
                 } catch (Exception e) { failed[0] = e; }
             });
         } finally {
@@ -118,6 +119,7 @@ public class NoteSheetFitTest {
             try { Notes.remember(c, new JSONObject()); } catch (RuntimeException ignored) { /* the next real answer sets it */ }
         }
         if (failed[0] != null) throw failed[0];
+        for (String p : found) android.util.Log.e("NoteSheetFit", p);   // one line each: the JUnit text is cut at 2 KB
         assertTrue(found.size() + " problems:\n" + String.join("\n", found), found.isEmpty());
     }
 }
