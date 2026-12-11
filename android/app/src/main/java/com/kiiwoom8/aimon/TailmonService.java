@@ -291,6 +291,12 @@ public class TailmonService extends Service {
             c.restore();
             return true;
         });
+        // 캡처 (Snip): her overlay and her bubble are out of the picture for the moment it is taken
+        Snip.setPetHider(on -> {
+            if (view == null) return;
+            if (on) { bubble.dismiss(false); bubble.hideNote(); }
+            view.setVisibility(on ? View.INVISIBLE : View.VISIBLE);
+        });
 
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_SCREEN_OFF);
@@ -362,6 +368,7 @@ public class TailmonService extends Service {
         try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(network); } catch (Exception ignored) {}
         stopLoop();
         ScreenRecorder.setPetPainter(null);
+        Snip.setPetHider(null);
         keyboard.stop();
         awareness.stop();
         bubble.dismiss(false);
@@ -2491,7 +2498,7 @@ public class TailmonService extends Service {
                     break;
                 case PetBubble.RECORD:   // 화면 녹화 / 녹화 중지 (the PC's record hotkey and bubble item)
                     if (ScreenRecorder.recording()) ScreenRecorder.stop(TailmonService.this);
-                    else ScreenRecorder.toggle(TailmonService.this, Account.modules(TailmonService.this));
+                    else ScreenRecorder.toggle(TailmonService.this, Account.modules(TailmonService.this), true);   // 캡처, 화면 녹화
                     break;
                 case PetBubble.EXIT:     // 아이몬 종료: the pet off on this phone (the app turns her on again)
                     turnOff(TailmonService.this);

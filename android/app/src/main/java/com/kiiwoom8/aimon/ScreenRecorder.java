@@ -75,7 +75,10 @@ public class ScreenRecorder extends Service {
     static boolean recording() { return recording; }
 
     /** main thread: stop if recording; else start per modules (ask -> RecordActivity shows the choice) */
-    static void toggle(Context c, JSONObject modules) {
+    static void toggle(Context c, JSONObject modules) { toggle(c, modules, false); }
+
+    /** `menu`: the bubble's 화면 녹화 shows 캡처 first, then the recording choices (RecordActivity) */
+    static void toggle(Context c, JSONObject modules, boolean menu) {
         if (recording) { stop(c); return; }
         // a key the account never wrote has the server's default (server/Code.js MODULE_DEFAULTS_: record 1, audio 1)
         if (modules == null || modules.optInt("record", 1) == 0) {
@@ -86,7 +89,7 @@ public class ScreenRecorder extends Service {
         int fps = Math.max(10, Math.min(60, modules.optInt("record_fps", 30)));
         boolean audio = modules.optInt("record_audio", 1) == 1;
         c.startActivity(new Intent(c, RecordActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                .putExtra(EX_MODE, mode).putExtra(EX_FPS, fps).putExtra(EX_AUDIO, audio));
+                .putExtra(EX_MODE, mode).putExtra(EX_FPS, fps).putExtra(EX_AUDIO, audio).putExtra(Snip.EX_MENU, menu));
     }
 
     /** main thread: stop and save if recording */

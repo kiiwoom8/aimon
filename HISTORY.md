@@ -5837,6 +5837,15 @@ Rule: a write to a system that holds more than we show sends only what the user 
 
 ## 4. Complete commit log (non-merge, oldest first)
 
+### 2026-12-11: the phone's 캡처 (`Snip*.java`)
+
+Kim: "on screen record module, add snipping tool (rectangle, free, window and entire screen option)". The phone's half (the PC's is `snip.c`; the keys `snip_hotkey`, `snip_mode`, `snip_save` are in `modules`, the server and web part is another commit). Details: docs/ANDROID.md "캡처, the snipping tool".
+- The bubble's 화면 녹화 opens a menu, 캡처 first. The picture comes from the accessibility service's `takeScreenshot` when it is on (`canTakeScreenshot` added to `aimon_page_service.xml`; the service's description and `PA_BODY` now say it takes this one picture), else from one MediaProjection frame after the consent. Her overlay is hidden for that moment (`Snip.PetHider`). A black picture is a protected window: told, not saved.
+- The editor has 사각형, 자유형 and 전체 화면; the phone has no 창. The arithmetic (`SnipGeometry`) is plain Java with a JUnit test that needs no device (`SnipGeometryTest`, 6 tests run on a JDK).
+- The result: clipboard image through `SnipProvider`, Pictures/Aimon when `snip_save`, a notification with 공유 and 열기. Back, ✕ and leaving the screen keep nothing.
+- Not run on a device or an emulator: `android_javac.sh` (names and types) and the JVM test only. `takeScreenshot` is limited to about one a second and an updated service may need its switch turned off and on to get the new capability: both fall back to the consent.
+- **Rule**: a feature that adds a capability to the accessibility service updates its description (`page_service_desc`, `PA_BODY`) in the same commit: the system shows that text when the user switches it on.
+
 ### 2026-12-11: the PC alarm outlives Aimon (`Aimon.exe --alarms`), the slide and the sums (`aimon_alarm_guard.c`, `_ring.c`, `_sched.c`, `_owner.c`)
 
 - **One process rings, by a mutex.** `Local\Aimon.AlarmOwner` (per Windows session) is held by the one process that runs the alarm worker, on the thread that took it

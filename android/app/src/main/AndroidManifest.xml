@@ -37,7 +37,7 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="false">
         <!-- the app is the 아이몬 web page (MainActivity, a WebView); one instance takes every entry (launcher, bubble,
              widget, notification); day/night so the page's dark mode follows the phone's -->
-        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
+        <activity android:name=".MainActivity" android:exported="true"
             android:theme="@style/AimonWeb" android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|smallestScreenSize">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
@@ -108,6 +108,11 @@
         <activity android:name=".RecordActivity" android:exported="false" android:excludeFromRecents="true"
             android:taskAffinity="com.kiiwoom8.aimon.record" android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:configChanges="orientation|screenSize|keyboardHidden"/>
+        <!-- 캡처 (Snip): the editor over the frozen picture, the one-frame grab after the capture consent, the clipboard's one file -->
+        <activity android:name=".SnipActivity" android:exported="false" android:excludeFromRecents="true"
+            android:taskAffinity="com.kiiwoom8.aimon.snip" android:screenOrientation="locked" android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"/>
+        <service android:name=".SnipGrabService" android:exported="false" android:foregroundServiceType="mediaProjection"/>
+        <provider android:name=".SnipProvider" android:authorities="com.kiiwoom8.aimon.snip" android:exported="false" android:grantUriPermissions="true"/>
         <service android:name=".ScreenRecorder" android:exported="false" android:foregroundServiceType="mediaProjection|specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Records the user's pet on a green background, started by the user"/>
         </service>
@@ -119,7 +124,7 @@
         </receiver>
         <!-- 알람: the ring's screen over the lock screen, the service that rings, and the receiver that AlarmManager, the time
              changes and the ring's notification buttons reach (it works with the pet off) -->
-        <activity android:name=".AlarmActivity" android:exported="false" android:launchMode="singleTask" android:directBootAware="true"
+        <activity android:name=".AlarmActivity" android:exported="false" android:directBootAware="true"
             android:excludeFromRecents="true" android:showWhenLocked="true" android:turnScreenOn="true"
             android:taskAffinity="com.kiiwoom8.aimon.alarm" android:theme="@android:style/Theme.Material.NoActionBar"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|smallestScreenSize"/>

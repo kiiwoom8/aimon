@@ -4,6 +4,10 @@ import android.accessibilityservice.AccessibilityService;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.hardware.HardwareBuffer;
+import android.os.Build;
+import android.view.Display;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.accessibility.AccessibilityEvent;
@@ -60,6 +64,34 @@ public final class PageAddressService extends AccessibilityService {
     @Override public void onDestroy() { if (live == this) live = null; super.onDestroy(); }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) { /* never subscribed to anything */ }
     @Override public void onInterrupt() { }
+
+    /** 캡처 (Snip): one picture of the screen through the service's takeScreenshot (Android 11+; res/xml/aimon_page_service.xml
+     *  canTakeScreenshot), no question asked. `done` gets it on the main thread as a bitmap you own, or null when Android
+     *  refuses (the capability is not granted, the last one was under a second ago, a protected display). */
+    static void screenshot(final java.util.function.Consumer<Bitmap> done) {
+        final PageAddressService s = live;
+        if (s == null || Build.VERSION.SDK_INT < 30) { done.accept(null); return; }
+        try {
+            s.takeScreenshot(Display.DEFAULT_DISPLAY, s.getMainExecutor(), new TakeScreenshotCallback() {
+                @Override public void onSuccess(ScreenshotResult r) {
+                    Bitmap copy = null;
+                    HardwareBuffer hb = r.getHardwareBuffer();
+                    try {
+                        Bitmap hw = Bitmap.wrapHardwareBuffer(hb, r.getColorSpace());
+                        if (hw != null) { copy = hw.copy(Bitmap.Config.ARGB_8888, false); hw.recycle(); }
+                    } catch (Exception ignored) {
+                    } finally {
+                        hb.close();
+                    }
+                    done.accept(copy);
+                }
+
+                @Override public void onFailure(int errorCode) { done.accept(null); }
+            });
+        } catch (Exception e) {
+            done.accept(null);
+        }
+    }
 
     /** the address in the address bar of the browser in front, as an http(s) address, or null (no browser, no address bar,
      *  a typed search instead of an address). Off the UI thread; reads once, keeps nothing. */
