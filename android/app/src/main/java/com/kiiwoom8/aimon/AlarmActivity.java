@@ -11,6 +11,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextClock;
 import android.widget.TextView;
 
@@ -18,10 +19,16 @@ import android.widget.TextView;
    끄기 and a 다시 알림 (the alarm's own minutes). It only shows and answers what AlarmRing rings (AlarmRing.answer); it ends
    itself when the ring ends (stopped here, on another device, or nobody answered). Back and the volume keys do not answer it by
    accident: the screen stays until a button is pressed (Home leaves it, the ring and its notification go on). Laid out in code
-   like the pet's own screens: a column that fits a 360 dp wide phone and scrolls nothing. */
+   like the pet's own screens: a column that fits a 360 dp wide phone (a low landscape screen gets smaller type and scrolls, the
+   one scroll of the screen). A hard 2 alarm has no plain 끄기: it opens the three sums (AlarmMission) and stops when they are
+   solved, the stop then carrying `mission: 1`; a turned phone keeps the sums it was on. */
 public final class AlarmActivity extends Activity {
+    private static AlarmMission mission;   // the sums of the ring that goes (kept over a turn of the screen), null when not opened
+    private static String missionId = "";
+
     private TextView label, kind;
-    private Button snooze;
+    private Button snooze, stop;
+    private LinearLayout missionBox;
     private final Runnable changed = this::refresh;
 
     @Override
@@ -35,13 +42,24 @@ public final class AlarmActivity extends Activity {
             finish();
             return;
         }
+        build();
+    }
+
+    /** a turn of the screen draws it again (the manifest takes the change itself, so the ring is not interrupted) */
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        if (AlarmRing.ringing()) build();
+    }
+
+    private void build() {
+        final boolean low = getResources().getConfiguration().screenHeightDp < 520;   // landscape, or a split screen
         final int bg = 0xff0b0c0f, ink = 0xfff1f3f6, ink2 = 0xffa2a9b5, accent = 0xff3fd3c0;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
         root.setBackgroundColor(bg);
         int pad = dp(24);
-        root.setPadding(pad, dp(48), pad, dp(32));
+        root.setPadding(pad, dp(low ? 16 : 48), pad, dp(low ? 16 : 32));
 
         kind = text(ink2, 16, false);
         kind.setAllCaps(false);
@@ -51,34 +69,47 @@ public final class AlarmActivity extends Activity {
         clock.setFormat24Hour("H:mm");
         clock.setFormat12Hour("H:mm");
         clock.setTextColor(ink);
-        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 76);
+        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, low ? 52 : 76);
         clock.setTypeface(Typeface.DEFAULT_BOLD);
         clock.setGravity(Gravity.CENTER);
         clock.setIncludeFontPadding(false);
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
-        cp.topMargin = dp(16);
+        cp.topMargin = dp(low ? 4 : 16);
         root.addView(clock, cp);
 
         label = text(ink, 26, true);
         label.setMaxLines(3);
         label.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = dp(12);
+        lp.topMargin = dp(low ? 4 : 12);
         root.addView(label, lp);
 
         View gap = new View(this);
-        root.addView(gap, new LinearLayout.LayoutParams(1, 0, 1));
+        root.addView(gap, new LinearLayout.LayoutParams(1, dp(low ? 8 : 0), 1));
 
-        snooze = button(Tx.t("AL_SNOOZE", AlarmRing.snoozeMinutes()), 0xff1c1f26, ink, dp(64));
+        missionBox = new LinearLayout(this);
+        missionBox.setOrientation(LinearLayout.VERTICAL);
+        missionBox.setVisibility(View.GONE);
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
+        mp.bottomMargin = dp(14);
+        root.addView(missionBox, mp);
+
+        int snoozeH = dp(low ? 52 : 64), stopH = dp(low ? 64 : 84);
+        snooze = button(Tx.t("AL_SNOOZE", AlarmRing.snoozeMinutes()), 0xff1c1f26, ink, snoozeH);
         snooze.setOnClickListener(v -> answer("snooze"));
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, dp(64));
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, snoozeH);
         sp.bottomMargin = dp(14);
         root.addView(snooze, sp);
 
-        Button stop = button(Tx.t("AL_STOP"), accent, 0xff06201c, dp(84));
-        stop.setOnClickListener(v -> answer("stop"));
-        root.addView(stop, new LinearLayout.LayoutParams(-1, dp(84)));
-        setContentView(root);
+        stop = button(Tx.t("AL_STOP"), accent, 0xff06201c, stopH);
+        stop.setOnClickListener(v -> stopPressed());
+        root.addView(stop, new LinearLayout.LayoutParams(-1, stopH));
+        ScrollView scroll = new ScrollView(this);   // the one scroll: only a low screen or a big font needs it
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setBackgroundColor(bg);
+        scroll.addView(root, new ScrollView.LayoutParams(-1, -2));
+        setContentView(scroll);
         refresh();
     }
 
@@ -101,6 +132,7 @@ public final class AlarmActivity extends Activity {
     /** the screen of the ring that goes now; gone when none goes */
     private void refresh() {
         if (!AlarmRing.ringing()) {
+            mission = null;
             finish();
             return;
         }
@@ -111,10 +143,43 @@ public final class AlarmActivity extends Activity {
         label.setVisibility(AlarmRing.label().isEmpty() ? View.GONE : View.VISIBLE);
         snooze.setText(Tx.t("AL_SNOOZE", AlarmRing.snoozeMinutes()));
         snooze.setVisibility(timer ? View.GONE : View.VISIBLE);   // a timer has nothing to snooze
+        final boolean sums = AlarmRing.hard() == 2;
+        stop.setText(sums ? Tx.t("AL_STOP_SUMS") : Tx.t("AL_STOP"));
+        if (!sums || !ringKey().equals(missionId)) mission = null;
+        boolean open = sums && mission != null;
+        stop.setVisibility(open ? View.GONE : View.VISIBLE);
+        if (open && missionBox.getChildCount() == 0) missionBox.addView(mission.view(this, this::solved));
+        if (!open) missionBox.removeAllViews();
+        missionBox.setVisibility(open ? View.VISIBLE : View.GONE);
     }
 
     private void answer(String act) {
         AlarmRing.answer(this, act, AlarmRing.id(), AlarmRing.at());
+        finish();
+    }
+
+    /** 끄기: a hard 2 alarm asks its three sums first, any other stops */
+    private void stopPressed() {
+        if (AlarmRing.hard() != 2) {
+            answer("stop");
+            return;
+        }
+        if (mission == null) {
+            mission = new AlarmMission(new java.util.Random());
+            missionId = ringKey();
+        }
+        refresh();
+    }
+
+    /** the ring this mission belongs to: a ring of another time (tomorrow's) starts its sums anew */
+    private static String ringKey() {
+        return AlarmRing.id() + "@" + AlarmRing.at();
+    }
+
+    /** the third sum is right: the stop that carries the mission */
+    private void solved() {
+        mission = null;
+        AlarmRing.answer(this, "stop", AlarmRing.id(), AlarmRing.at(), true);
         finish();
     }
 

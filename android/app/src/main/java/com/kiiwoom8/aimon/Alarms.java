@@ -38,6 +38,8 @@ final class Alarms {
 
     static final long RING_LATE_MS = 10 * 60000L;       // a fire up to this late still rings
     static final long MISSED_LATE_MS = 60 * 60000L;     // later than RING_LATE_MS and up to this: one 놓친 알람 card
+    static final long HARD_START_MS = 24 * 3600000L;    // a hard ring is started for a fire up to this old (one that is rung goes on with no limit); an older one is a local 놓친 알람
+    static final long WATCH_MS = 2 * 60000L;            // while a hard ring goes the view is read at least this often, so a killed ring is started again
     static final long REFRESH_MS = 60 * 60000L;         // the view is read again at least this often (an alarm set on a PC at night)
     static final long SAME_MS = 10000L;                 // two fires of one alarm this close are one ring (a snooze the phone and the server timed with the same press time); a 30 s timer restarted must ring
     static final int MAX_AUTO = 3;                      // an unanswered ring snoozes this many times, then it is missed (server/Alarms.js)
@@ -67,6 +69,11 @@ final class Alarms {
 
         boolean timer() { return "timer".equals(kind); }
 
+        boolean hard() { return hard > 0; }
+
+        /** a hard fire nobody answered for over a day: this phone no longer starts it, the list offers 끄기 */
+        boolean forgotten(long serverNow) { return hard() && on && live > 0 && serverNow - live > HARD_START_MS; }
+
         /** this phone rings it: switched on, and not named for the PC alone */
         boolean phoneRings() { return on && !"pc".equals(dev); }
     }
@@ -80,6 +87,24 @@ final class Alarms {
             for (Item it : items) if (it.id.equals(id)) return it;
             return null;
         }
+    }
+
+    /** The times this item rings: its fires; a hard one that is live also rings its live fire (`fires` keeps only the last hour, `live`
+     *  has no limit), and the fires before the live one need no answer (a newer time went live while the older still rang). */
+    static long[] times(Item it) {
+        if (!it.hard() || it.live <= 0) return it.fires;
+        long[] out = new long[it.fires.length + 1];
+        int n = 0;
+        boolean has = false;
+        for (long f : it.fires) {
+            if (f < it.live - SAME_MS) continue;
+            if (Math.abs(f - it.live) <= SAME_MS) has = true;
+            out[n++] = f;
+        }
+        if (!has) out[n++] = it.live;
+        long[] r = java.util.Arrays.copyOf(out, n);
+        java.util.Arrays.sort(r);
+        return r;
     }
 
     /** one ring time of one item */
@@ -303,6 +328,25 @@ final class Alarms {
         Account.cache(c).edit().putString("alarmsHandled", a.toString()).apply();
     }
 
+    /** the server did not take the stop (a hard 2 without its mission): the fire is not answered, so it rings again */
+    private static synchronized void unhandle(Context c, String id, long at) {
+        JSONArray old = handledList(c), a = new JSONArray();
+        for (int i = 0; i < old.length(); i++) if (!same(id, at, old.optString(i))) a.put(old.optString(i));
+        Account.cache(c).edit().putString("alarmsHandled", a.toString()).apply();
+    }
+
+    /** the 놓친 알람 this phone showed for a hard fire over a day old, per (id, at): a restart does not show it again (nothing goes to the server) */
+    private static synchronized boolean rememberLate(Context c, String id, long at) {
+        JSONArray old;
+        try { old = new JSONArray(Account.cache(c).getString("alarmsLate", "[]")); } catch (Exception e) { old = new JSONArray(); }
+        for (int i = 0; i < old.length(); i++) if (same(id, at, old.optString(i))) return false;
+        JSONArray a = new JSONArray();
+        for (int i = Math.max(0, old.length() - HANDLED_MAX / 2 + 1); i < old.length(); i++) a.put(old.optString(i));
+        a.put(id + "@" + at);
+        Account.cache(c).edit().putString("alarmsLate", a.toString()).apply();
+        return true;
+    }
+
     /* ------------------------------------------------------------ the plan */
 
     /** the fires this phone has to ring or answer, earliest first: items it rings, fires not handled, none older than an hour */
@@ -311,8 +355,8 @@ final class Alarms {
         long server = localNow + v.offset;
         for (Item it : v.items) {
             if (!it.phoneRings()) continue;
-            for (long at : it.fires) {
-                if (server - at > MISSED_LATE_MS || handled(c, it.id, at)) continue;
+            for (long at : times(it)) {
+                if ((!it.hard() && server - at > MISSED_LATE_MS) || handled(c, it.id, at)) continue;
                 out.add(new Fire(it, at));
             }
         }
@@ -325,7 +369,7 @@ final class Alarms {
         Item it = v == null ? null : v.find(id);
         if (it == null || !it.on) return null;
         Fire best = null;
-        for (long f : it.fires)
+        for (long f : times(it))
             if (Math.abs(f - at) <= SAME_MS && (best == null || Math.abs(f - at) < Math.abs(best.at - at))) best = new Fire(it, f);
         return best;
     }
@@ -365,10 +409,14 @@ final class Alarms {
         View v = cached(app);
         long next = 0, ringAt = 0;
         String nextId = "";
+        boolean watch = false;   // a hard ring goes: the view is read often, so a ring the system killed starts again
         if (v != null) {
             long server = localNow + v.offset;
             for (Fire f : pending(app, v, localNow)) {
-                if (server - f.at > RING_LATE_MS) { missed(app, f); continue; }
+                if (AlarmRing.rings(f.item.id, f.at)) { watch = true; continue; }   // it rings now (a hard one stays unanswered, so it is still pending)
+                if (f.item.hard()) {
+                    if (server - f.at > HARD_START_MS) { forgotten(app, f); continue; }
+                } else if (server - f.at > RING_LATE_MS) { missed(app, f); continue; }
                 if (next == 0) { next = Math.max(localNow + 1000, f.at - v.offset); ringAt = f.at; nextId = f.item.id; }
             }
         }
@@ -398,6 +446,7 @@ final class Alarms {
         long read = localNow + REFRESH_MS;
         if (next != 0) read = Math.min(read, Math.max(localNow + 60000L, next - 90000L));
         if (outboxSize(app) > 0) read = Math.min(read, localNow + 120000L);
+        if (watch) read = Math.min(read, localNow + WATCH_MS);
         try {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, read, refreshIntent(app));
         } catch (RuntimeException e) {
@@ -423,6 +472,7 @@ final class Alarms {
         if (moduleOn(app)) {
             flush(app);
             try { fetch(app, timeoutMs); } catch (Exception ignored) { /* offline: the cached view stays */ }
+            MAIN.post(() -> AlarmRing.check(app));   // a ring that only has its notification ends when the view no longer has it
         }
         schedule(app);
     }
@@ -474,7 +524,16 @@ final class Alarms {
      *  the phone is offline is sent when it is back), the phone is told at once (a snooze rings again, a stop ends it), the
      *  server is told on a worker thread. A stop supersedes an unsent snooze of the same alarm. */
     static void complete(Context c, String id, long at, String act) {
+        complete(c, id, at, act, false);
+    }
+
+    /** `mission`: the sums of a hard 2 ring were solved; the stop then carries `mission: 1` (the server takes no other stop of it). A
+     *  hard ring is never answered `auto` or `missed` (the server ignores both: nobody walking away may end it). */
+    static void complete(Context c, String id, long at, String act, boolean mission) {
         final Context app = c.getApplicationContext();
+        View seen = cached(app);
+        Item known = seen == null ? null : seen.find(id);
+        if (known != null && known.hard() && ("auto".equals(act) || "missed".equals(act))) return;
         markHandled(app, id, at);
         final long w = System.currentTimeMillis() + offsetOf(app);   // when the button was pressed, on the server clock
         editLocal(app, id, at, w, act);
@@ -487,11 +546,14 @@ final class Alarms {
                     if (e != null && "stop".equals(act) && soft && id.equals(e.optString("id")) && e.optLong("at") <= at) continue;
                     if (e != null) a.put(e);
                 }
-                a.put(new JSONObject().put("req", Notes.newRequest()).put("id", id).put("at", at).put("act", act)
-                        .put("w", w));
+                JSONObject entry = new JSONObject().put("req", Notes.newRequest()).put("id", id).put("at", at).put("act", act).put("w", w);
+                if (mission && "stop".equals(act)) entry.put("mission", 1);
+                a.put(entry);
                 outboxPut(app, a);
             }
         } catch (Exception ignored) { /* plain values: never happens */ }
+        Runnable w2 = watcher;
+        if (w2 != null) MAIN.post(w2);   // the open list shows it turned off
         schedule(app);
         NET.execute(() -> flush(app));
     }
@@ -533,14 +595,18 @@ final class Alarms {
                 if (e.optLong("w") > 0 && System.currentTimeMillis() + offsetOf(app) - e.optLong("w") > OUTBOX_KEEP_MS) { outboxRemove(app, req); continue; }
                 JSONObject v = null;
                 try {
-                    v = call(app, "alarmDone", new JSONObject().put("req", req).put("id", e.optString("id"))
-                            .put("at", e.optLong("at")).put("act", e.optString("act")).put("w", e.optLong("w")), 20000);
+                    JSONObject arg = new JSONObject().put("req", req).put("id", e.optString("id"))
+                            .put("at", e.optLong("at")).put("act", e.optString("act")).put("w", e.optLong("w"));
+                    if (e.optInt("mission") == 1) arg.put("mission", 1);
+                    v = call(app, "alarmDone", arg, 20000);
                 } catch (Exception ex) {
                     String m = String.valueOf(ex.getMessage());
                     if (!m.startsWith("invalid_argument:") && !m.startsWith("not_found:")) break;   // offline, busy, signed out: kept
                     refused = true;   // the alarm is gone (deleted elsewhere): not sent again
                 }
                 outboxRemove(app, req);
+                if (v != null && v.has("stored") && !v.optBoolean("stored") && "mission".equals(v.optString("reason")))
+                    unhandle(app, e.optString("id"), e.optLong("at"));   // the server kept a hard 2 ring live: it is not answered
                 if (v != null) store(app, v);   // the entries still waiting are put onto it again (store)
             }
             if (refused && drained) { try { fetch(app, 20000); } catch (Exception ignored) { /* the cached view stays */ } }
@@ -577,6 +643,7 @@ final class Alarms {
                     if ("timer".equals(o.optString("kind"))) items.remove(i);
                     else if (o.optInt("days") == 0) o.put("on", 0);
                 }
+                if (at >= o.optLong("live")) o.put("live", 0);   // answered: nothing is live (a 다시 알림 is a later fire)
                 break;
             }
             p.edit().putString("alarmsView", v.toString()).apply();
@@ -601,6 +668,13 @@ final class Alarms {
                 flush(app);
             } catch (Exception ignored) { /* plain values */ }
         });
+    }
+
+    /** a hard fire over a day old that nobody answered: no ring (a phone switched on after a holiday does not ring for last week),
+     *  one 놓친 알람 card per (id, at) kept here, nothing sent. The alarm stays on the server's list as not turned off. */
+    private static void forgotten(Context app, Fire f) {
+        markHandled(app, f.item.id, f.at);
+        if (rememberLate(app, f.item.id, f.at)) missedCard(app, f.item, f.at);
     }
 
     /** the one card of a ring nobody answered: "놓친 알람" with the time and the label */

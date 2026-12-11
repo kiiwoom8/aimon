@@ -5666,6 +5666,11 @@ are 지우's (`server/Alarms.js`); this half is `ClockActivity` / `ClockSheet`, 
   contract after the review of b3df7f7: every `clockSet` with `sw` sends `baseSwRev`, a `stored:false` answer is applied again once more (up to 4 tries) on the
   state it carries, and a press that cannot be saved says why. A lap holds the total elapsed at the press (cumulative); the PC and the web page must read it
   the same way (the server only stores the numbers). A rolled-back change still shows the reason and nothing is dropped silently.
+- **S4, hard alarms ring until answered** (`Alarms.times`, `AlarmRing`, `AlarmActivity`, `AlarmMission`). The server's `fires` hold only the last hour, so a hard ring
+  goes by `live`; a hard fire is not marked handled when it starts, so a ring the system killed (or a reboot) starts again from the plan, and `schedule`
+  reads the view every two minutes while one goes. No `auto` / `missed` is ever sent for a hard item. Hard 2 stops only after three sums (stop with
+  `mission: 1`); a stop that comes any other way opens the screen. A hard fire over 24 hours old is not started: a local 놓친 알람 per (id, at) and 끄기 in the list.
+  Rule kept: starting has a limit, continuing none. Open: one ring at a time, so a second alarm waits while a hard one rings.
 
 ### 2026-12-11: alarms ring on the PC (`aimon_alarm.c`) and what the server decides (`server/Alarms.js`)
 

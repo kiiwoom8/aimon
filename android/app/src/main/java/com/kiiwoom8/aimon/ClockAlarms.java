@@ -115,7 +115,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         if (items == null) return s.append("|null").toString();
         for (Alarms.Item it : items) {
             s.append('|').append(it.id).append(',').append(it.t).append(',').append(it.days).append(',').append(it.on).append(',').append(it.label)
-                    .append(',').append(it.hard).append(',').append(it.pre).append(',').append(it.snz).append(',').append(it.skip);
+                    .append(',').append(it.hard).append(',').append(it.live).append(',').append(it.pre).append(',').append(it.snz).append(',').append(it.skip);
             for (long f : it.fires) s.append(',').append(f);
         }
         return s.toString();
@@ -327,6 +327,11 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         TextView sub = ui.text(sub(it, off, now), 12.5f, it.on ? t.acc : t.ink3, false);
         sub.setPadding(0, ui.px(3), 0, 0);
         body.addView(sub);
+        if (it.forgotten(now + off)) {   // a hard alarm that rang over a day ago and was never turned off: this phone no longer rings it
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ui.px(96), ui.px(44));
+            bp.topMargin = ui.px(8);
+            body.addView(ui.chip(Tx.t("CK_UNSTOPPED_STOP"), true, v -> stopForgotten(it)), bp);
+        }
         r.addView(body, ui.weight(1));
         ClockUi.Toggle sw = ui.new Toggle(c, it.on);
         sw.setContentDescription(Tx.t("B_ALARM") + " " + timeText(c, it.t));
@@ -339,6 +344,28 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         box.addView(r);
         if (open) box.addView(editor(it));
         return box;
+    }
+
+    /** 끄기 of an alarm left ringing for over a day: the stop of that fire (a hard 2 alarm asks its three sums first, as its ring does) */
+    private void stopForgotten(Alarms.Item it) {
+        final Context c = getContext();
+        final String id = it.id;
+        final long live = it.live;
+        if (it.hard != 2) {
+            Alarms.complete(c, id, live, "stop");
+            return;
+        }
+        final android.app.Dialog d = new android.app.Dialog(c, android.R.style.Theme_Material_Dialog_NoActionBar_MinWidth);
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(ui.px(20), ui.px(20), ui.px(20), ui.px(20));
+        box.setBackground(ui.round(0xff0b0c0f, 20));
+        box.addView(new AlarmMission(new java.util.Random()).view(c, () -> {
+            d.dismiss();
+            Alarms.complete(c, id, live, "stop", true);
+        }));
+        d.setContentView(box);
+        d.show();
     }
 
     /* the open alarm: its settings in place */
@@ -508,6 +535,7 @@ final class ClockAlarms extends ClockUi.Stack implements ClockSheet.Page {
         List<String> parts = new ArrayList<>();
         String days = daysText(it.days);
         long next = Alarms.nextRing(it, off, now);
+        if (it.forgotten(now + off)) parts.add(Tx.t("CK_UNSTOPPED"));
         if (!it.on) parts.add(Tx.t("CK_OFF_ROW"));
         if (!days.isEmpty()) parts.add(days);
         if (it.on && next > 0) parts.add(dayText(next, off, now));
