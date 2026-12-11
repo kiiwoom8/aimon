@@ -589,7 +589,7 @@ window.AIMON_FIRST = (function () {
           <div class="card-head"><h2>메모</h2><span class="grow"></span><button type="button" class="btn ghost sm nt-calbtn" id="noteCalBtn" aria-pressed="false" aria-controls="noteCal" title="달력 보기" aria-label="달력 보기"><span class="ms" aria-hidden="true">calendar_month</span></button><button type="button" class="chip late nt-late" id="noteLate" title="지난 일 보기" hidden></button></div>
           <div class="mute" style="margin:-6px 2px 8px">PC와 폰, 이 페이지에 같이 보여요. 시간을 정하면 아이몬이 있는 기기에서 카드로 알려줘요.</div>
           <div class="nt-tools">
-            <span class="segc" id="noteTabs" role="group" aria-label="메모 종류"><button type="button" data-nt-tab="todo" aria-pressed="true">할 일<span class="nt-n"></span></button><button type="button" data-nt-tab="memo" aria-pressed="false">메모장<span class="nt-n"></span></button></span>
+            <span class="segc" id="noteTabs" role="group" aria-label="메모 종류"><button type="button" data-nt-tab="todo" aria-pressed="true">할 일<span class="nt-n"></span></button><button type="button" data-nt-tab="memo" aria-pressed="false">메모장<span class="nt-n"></span></button><button type="button" data-nt-tab="cal" id="noteTabCal" aria-pressed="false">달력<span class="nt-n"></span></button></span>
             <label class="search nt-find" id="noteFind" hidden><span class="ms" aria-hidden="true">search</span><input type="search" id="noteQ" placeholder="메모 찾기" aria-label="메모 찾기" autocomplete="off" enterkeyhint="search"></label>
           </div>
           <div class="nt-cal" id="noteCal" hidden></div>
@@ -606,6 +606,17 @@ window.AIMON_FIRST = (function () {
           </form>
           <div class="faint nt-cap" id="noteCap" role="status" hidden></div>
           <ul class="nt-list" id="noteList" aria-label="메모 목록"></ul>
+          <div class="cl" id="clPane" hidden>
+            <div id="clCal"></div>
+            <div class="cl-dayhead" id="clDayHead"></div>
+            <form class="row cl-add" id="clForm" autocomplete="off">
+              <input id="clText" type="text" maxlength="300" placeholder="내일 3시 치과" aria-label="일정을 한 줄로 적어요" aria-describedby="clSaid" enterkeyhint="send">
+              <button class="btn p" type="submit">추가</button>
+            </form>
+            <div class="faint cl-said" id="clSaid" role="status" aria-live="polite"></div>
+            <ul class="nt-list" id="clList" aria-label="이 날의 일정"></ul>
+            <div class="cl-sync" id="clSync"></div>
+          </div>
         </section>
         <section class="card" id="scCard" data-mod-page="shortcuts" hidden aria-labelledby="scTitle">
           <div class="card-head"><h2 id="scTitle">바로가기</h2><span class="chip" id="scCount"></span><span class="grow"></span>
@@ -2604,7 +2615,7 @@ document.addEventListener('keydown', function (e) {
 /* pc: a PC-only module (a phone page leaves it out, unless it has a `phone` text: 키보드 잠금); the record settings marked (PC) below are PC-only too */
 /* open: the module has a page of its own (modOpen) */
 var MODS = [
-  { k: 'note', name: '메모', icon: 'sticky_note_2', open: true, desc: '할 일과 메모장. PC와 폰의 말풍선에서 바로 적고, 시간을 정하면 카드로 알려줘요. 꺼도 적은 메모는 지워지지 않아요' },
+  { k: 'note', name: '메모', icon: 'sticky_note_2', open: true, desc: '할 일, 메모장, 달력. PC와 폰의 말풍선에서 바로 적고, 시간을 정하면 카드로 알려줘요. 꺼도 적은 메모는 지워지지 않아요' },
   { k: 'shortcuts', name: '바로가기', icon: 'link', open: true, desc: '말풍선에서 자주 쓰는 사이트와 앱을 바로 열어요. 꺼도 바로가기는 지워지지 않아요' },
   { k: 'alarm', name: '알람', icon: 'alarm', open: true, desc: '알람과 타이머. "내일 7시 반 기상"처럼 적으면 폰과 PC에서 아이몬이 깨워 줘요' },
   { k: 'vim', name: 'Vim', icon: 'keyboard', pc: true, desc: 'PC 키보드로 마우스 조작: 클릭 힌트, 스크롤, 마우스 모드, 텍스트 단축키' },
@@ -2627,7 +2638,7 @@ var MODS = [
 var MODES = { ask: '매번 묻기', screen: '화면 (포인터가 있는 모니터)', window: '앞에 있는 창', aimon: '아이몬만 (초록 배경)' };
 var PHONE_MODES = { ask: '매번 묻기', screen: '화면 전체', aimon: '아이몬만 (초록 배경)' };   // the phone has no windows
 var mods = null, keyWait = false;
-var modLabels = {note:'메모 사용', shortcuts:'바로가기 사용', alarm:'알람 사용', alarm_wake:'잠자는 PC 깨우기', alarm_slide:'밀어서 끄기', vim:'Vim 사용', lock:'키보드 잠금 사용', record:'화면 녹화 사용', record_audio:'기기 소리 녹음', record_cursor:'포인터 녹화',
+var modLabels = {note:'메모 사용', note_cal:'달력 탭 사용', shortcuts:'바로가기 사용', alarm:'알람 사용', alarm_wake:'잠자는 PC 깨우기', alarm_slide:'밀어서 끄기', vim:'Vim 사용', lock:'키보드 잠금 사용', record:'화면 녹화 사용', record_audio:'기기 소리 녹음', record_cursor:'포인터 녹화',
   calendar:'일정 알림 사용', weather:'날씨 기분 사용', weather_line:'말풍선에 날씨 표시',
   clip:'클립보드 보내기 사용', clip_link:'링크는 바로 열기', notif:'알림 보기 사용', find:'폰 찾기 사용', battery:'폰 배터리 사용', snap:'화면 보내기 사용', shortcut_tips:'바로가기 추천 사용'};
 var appSt = null, notifWant = false, notifKey = '';   // the app's last state (the phone page); the 알림 보기 switch waits for the phone's access
@@ -2649,6 +2660,9 @@ function renderModules(m) {
       (PHONE && d.phone ? d.phone : d.desc) + '</div></div>' +
       (d.open && m[d.k] ? '<button type="button" class="btn sm mod-open" data-mod-open="' + d.k + '" aria-label="' + esc(t('{name} 열기', { name: t(d.name) })) + '"><span>열기</span>' + icon('chevron_right') + '</button>' : '') +
       onoff(d.k, m[d.k]) + '</div>';
+    if (d.k === 'note' && m.note) {
+      h += '<div class="opts"><span class="mute">달력 탭 사용</span><span>' + onoff('note_cal', m.note_cal === undefined ? 1 : m.note_cal) + '</span></div>';
+    }
     if (d.k === 'alarm' && m.alarm) {
       var slide = m.alarm_slide === undefined || m.alarm_slide === null ? 1 : Number(m.alarm_slide) ? 1 : 0;   // a missing value is the default, on
       h += '<div class="opts">' + (PHONE ? '' : '<span class="mute">잠자는 PC 깨우기</span><span>' + onoff('alarm_wake', m.alarm_wake) + '</span>') +

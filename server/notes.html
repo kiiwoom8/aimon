@@ -101,6 +101,47 @@
   .odds caption { text-align:left; font-weight:650; font-size:12px; color:var(--ink-2, #5b616b); padding-bottom:4px; }
   .odds th, .odds td { text-align:left; padding:3px 0; border-top:1px solid var(--line, transparent); }
   .odds td:last-child, .odds th:last-child { text-align:right; font-variant-numeric:tabular-nums; }
+  /* 달력 tab (clDraw): the month, the picked day's list under it, one line to add, the sync row */
+  .cl-head { display:flex; align-items:center; gap:2px; margin:0 0 4px; }
+  .cl-head b { flex:1; padding-left:4px; }
+  .cl-grid { display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:2px; }
+  .cl-wd { text-align:center; font-size:12px; color:var(--ink-3); padding:2px 0 4px; }
+  .cl-wd.sun { color:var(--bad); }
+  .cl-day { width:100%; min-width:0; height:46px; border:0; background:transparent; border-radius:12px; padding:5px 0 0; font:inherit; font-size:14px; color:var(--ink); cursor:pointer;
+    font-variant-numeric:tabular-nums; display:flex; flex-direction:column; align-items:center; gap:3px; }
+  .cl-day:hover { background:var(--surface-2); }
+  .cl-day.out { color:var(--ink-3); }
+  .cl-day.today { box-shadow:inset 0 0 0 1.5px var(--acc); color:var(--acc); font-weight:700; }
+  .cl-day[aria-pressed="true"] { background:var(--acc); color:var(--acc-ink); font-weight:700; box-shadow:none; }
+  .cl-dots { display:flex; gap:3px; height:6px; }
+  .cl-dots i { width:6px; height:6px; border-radius:50%; box-sizing:border-box; }
+  .cl-dots i.hol { border:1.5px solid var(--ink-2); }
+  .cl-day[aria-pressed="true"] .cl-dots i { box-shadow:0 0 0 1.5px var(--acc-ink); }
+  .cl-day[aria-pressed="true"] .cl-dots i.hol { border-color:var(--acc-ink); box-shadow:none; }
+  .cl-dayhead { margin:14px 2px 8px; font-weight:700; }
+  .cl-add { margin-bottom:6px; }
+  .cl-add input { flex:1 1 180px; min-width:0; }
+  .cl-said { margin:0 2px 6px; min-height:0; overflow-wrap:anywhere; }
+  .cl-said:empty { display:none; }
+  .cl-row.pend { opacity:.65; }
+  .cl-c { flex:none; width:10px; height:10px; margin-top:11px; border-radius:50%; box-sizing:border-box; }
+  .cl-c.hol { border:1.5px solid var(--ink-2); }
+  .cl-time { flex:none; width:48px; padding-top:6px; color:var(--ink-2); font-size:13px; font-variant-numeric:tabular-nums; display:flex; flex-direction:column; line-height:1.25; }
+  .cl-time small { color:var(--ink-3); font-size:11px; }
+  .cl-edit { gap:10px; }
+  .cl-f { display:flex; flex-direction:column; gap:3px; flex:1 1 130px; min-width:0; font-size:12px; color:var(--ink-2); }
+  .cl-f .sw { margin-top:4px; }
+  .cl-pair { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; }
+  .cl-edit textarea { resize:vertical; }
+  .cl-ro { padding:8px 10px; border-radius:var(--r-md, 12px); background:var(--surface); color:var(--ink-2); font-size:13px; }
+  .cl-swatches { display:flex; flex-wrap:wrap; gap:8px; padding-top:2px; }
+  .cl-swatch { width:28px; height:28px; border-radius:50%; border:2px solid transparent; padding:0; cursor:pointer; color:#fff; display:inline-flex; align-items:center; justify-content:center; }
+  .cl-swatch .ms { font-size:18px; }
+  .cl-swatch[aria-pressed="true"] { border-color:var(--ink); }
+  .cl-swatch:disabled { cursor:default; opacity:.5; }
+  .cl-sync { display:flex; flex-wrap:wrap; gap:8px 10px; align-items:center; margin-top:14px; padding-top:10px; border-top:1px solid var(--line, transparent); }
+  .cl-sync .segc { flex:none; }
+  @media (pointer:coarse) { .cl-add input, .cl-edit input, .cl-edit select, .cl-edit textarea { font-size:16px; } .cl-add .btn { min-height:44px; } .cl-add input { min-height:44px; } .cl-swatch { width:36px; height:36px; } }
 </style>
 <script>
 /* 메모 (notes and todos), 아이몬 플러스 and the odds table of a shop item (docs/SERVER.md "메모", "아이몬 플러스", "Shop"). The server decides everything: the page asks and shows. Every change names a request id kept until the
@@ -936,6 +977,550 @@ $('noteList').addEventListener('pointerup', function (e) { ntDrop(e, false); });
 $('noteList').addEventListener('pointercancel', function (e) { ntDrop(e, true); });
 $('noteList').addEventListener('lostpointercapture', function (e) { if (nt.drag && e.pointerId === nt.drag.pid) ntDrop(e, true); });
 $('noteList').addEventListener('contextmenu', function (e) { if (nt.drag) e.preventDefault(); });
+
+/* 달력, the third tab of 메모 (docs/SERVER.md "달력"; server/Cal.js decides every rule, the page asks and shows). A month grid (Sunday first), the
+   picked day's list (events from `calList` and the 할 일 with a time on that day), one line to add (`calParse` with the picked day as base, then
+   `calAdd` with its own request id: the row shows at once and goes again when the server refuses), a 고치기 panel under the row, a delete with
+   되돌리기 (sent when its undo time is over, as 메모 does) and a 이 날만 / 모두 choice for a repeat, and a sync row (Aimon only or Google; the
+   consent is the agenda service's, as 일정 알림 does it, with the write grant). Everything is named cl* / CL_*: nt.cal is 할 일's own small date
+   picker. The tab is shown while the module `note_cal` is not 0 (clOn); it asks again when the poll's `calSeq` moves (notesRender). */
+var CL_COLORS = ['', '#7986cb', '#33b679', '#8e24aa', '#e67c73', '#f6bf26', '#f4511e', '#039be5', '#616161', '#3f51b5', '#0b8043', '#d50000'];   // Google's colorId 1-11; 0 = the accent
+var CL_SWATCH = [0, 11, 6, 10, 7, 3];
+var CL_LENS = [15, 30, 60, 90, 120];
+var CL_REMS = [-1, 0, 5, 10, 30, 60, 1440];
+var CL_REPS = ['', 'day', 'week', 'month', 'year'];
+var cl = { ym: 0, day: '', items: [], seq: -1, tz: '', g: null, sync: 'aimon', loaded: false, loading: 0, rid: 0, stale: false, pend: [], gone: {}, del: null, ed: null, said: null,
+  adding: false, reqs: {}, ids: {}, ag: { ready: false, loading: false, connected: false, write: false }, waiting: 0 };
+
+function clOn() { var v = last && last.modules && last.modules.note_cal; return v === undefined || v === null || !!Number(v); }
+function clTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } }
+function clP2(n) { return ('0' + n).slice(-2); }
+/* a day is 'YYYY-MM-DD' (the account's wall clock, as the server writes it); a day number counts days from 1970 */
+function clN(key) { var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(key); return m ? Math.round(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86400000) : NaN; }
+function clKey(n) { return new Date(n * 86400000).toISOString().slice(0, 10); }
+/* a local noon of that day, to format it with Intl (the noon keeps any zone on the same day) */
+function clDate(key) { var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(key); return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12); }
+function clYm(key) { var d = clDate(key); return d.getFullYear() * 12 + d.getMonth(); }
+function clMonthStart(ym) { return Math.floor(ym / 12) + '-' + clP2(ym % 12 + 1) + '-01'; }
+/* the visible 6 weeks of a month: from the Sunday on or before its 1st */
+function clRange(ym) { var first = clMonthStart(ym), s = clN(first) - clDate(first).getDay(); return [clKey(s), clKey(s + 41)]; }
+/* a time in ms as the account's day and clock ('' zone = this browser's) */
+function clZoned(ms) {
+  var o = { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }, p = {};
+  if (cl.tz) o.timeZone = cl.tz;
+  try { new Intl.DateTimeFormat('en-US', o).formatToParts(new Date(ms)).forEach(function (x) { p[x.type] = x.value; }); }
+  catch (e) { var d = new Date(ms); return { key: d.getFullYear() + '-' + clP2(d.getMonth() + 1) + '-' + clP2(d.getDate()), hm: clP2(d.getHours()) + ':' + clP2(d.getMinutes()) }; }
+  return { key: p.year + '-' + p.month + '-' + p.day, hm: (p.hour === '24' ? '00' : p.hour) + ':' + p.minute };
+}
+function clToday() { return clZoned(Date.now()).key; }
+function clEnd(t, mins) {
+  var m = Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) + mins;
+  return mins > 0 && m < 1440 ? clP2(Math.floor(m / 60)) + ':' + clP2(m % 60) : '';
+}
+function clColor(c) { return c > 0 && c < 12 ? CL_COLORS[c] : 'var(--acc)'; }
+function clRepName(r) { return { day: t('매일'), week: t('매주'), month: t('매월'), year: t('매년') }[r] || ''; }
+function clReq(key) {
+  if (!cl.reqs[key]) {
+    var b = new Uint8Array(12);
+    crypto.getRandomValues(b);
+    cl.reqs[key] = 'c' + Array.prototype.map.call(b, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+  }
+  return cl.reqs[key];
+}
+function clReqDone(key) { delete cl.reqs[key]; delete cl.ids[key]; }
+function clNewId(key) {
+  if (!cl.ids[key]) { var b = new Uint8Array(4); crypto.getRandomValues(b); cl.ids[key] = 'e' + Array.prototype.map.call(b, function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); }
+  return cl.ids[key];
+}
+function clGone(i) { return !!(cl.gone[i.id] || cl.gone[i.id + '|' + i.day]); }
+
+/* ---- the data */
+function clLoad() {
+  if (!token || !clOn()) return;
+  if (!cl.ym) { cl.day = cl.day || clToday(); cl.ym = clYm(cl.day); }
+  var r = clRange(cl.ym), id = ++cl.rid;
+  cl.loading++;
+  cl.stale = false;
+  call('calList', [r[0], r[1]], function (v) { cl.loading--; if (id === cl.rid) clRender(v); }, function () { cl.loading--; }, function () { cl.loading--; });
+}
+function clRender(v) {
+  cl.items = v.items || [];
+  cl.items.forEach(function (i) { i.note = (v.notes && v.notes[i.id]) || ''; });   // each note comes once, by id
+  cl.seq = v.seq;
+  cl.tz = v.tz || cl.tz;
+  cl.g = v.g || null;
+  cl.sync = v.sync === 'google' ? 'google' : 'aimon';
+  cl.loaded = true;
+  if (cl.sync === 'google' && !cl.ag.ready && !cl.ag.loading) clAgState();
+  if (nt.tab === 'cal') clRedraw();
+}
+function clAgState(done) {
+  cl.ag.loading = true;
+  agendaCall('state', {}, function (j) { cl.ag = { ready: true, loading: false, connected: !!j.connected, write: !!j.write }; if (done) done(); clDraw(); },
+    function () { cl.ag = { ready: true, err: true, loading: false, connected: false, write: false }; if (done) done(); });
+}
+/* a call that does not toast a refusal itself: the caller decides (a line the parser cannot read is not an error) */
+function clParse(text, ok) {
+  var requestToken = token;
+  rpc(token, 'calParse', [text, clTz(), cl.day], function (r) {
+    if (token !== requestToken) return;
+    if (r && r.ok) { ok(r.v); return; }
+    var e = String((r && r.error) || t('internal: 응답 없음'));
+    if (/^auth:/.test(e)) { token = null; store(null); showLogin(); ok(false); return; }
+    if (/^invalid_argument:/.test(e)) { ok(null); return; }   // not read: an all-day event with the line as its title
+    say(e.replace(/^[a-z_]+:\s*/, ''));
+    ok(false);
+  }, function () { if (token === requestToken) { say(t('서버에 연결하지 못했어요. 잠시 후 다시 시도하세요.')); ok(false); } });
+}
+
+/* ---- the rows of a day */
+function clTodos() {
+  return ntLive().filter(function (i) { return !ntKind(i) && !i.done && i.due > 0 && nt.just[i.id] === undefined; }).map(function (i) {
+    var z = clZoned(i.due);
+    return { todo: 1, id: i.id, title: i.text, day: z.key, t: z.hm };
+  });
+}
+function clEvents() {
+  return cl.items.filter(function (i) { return !clGone(i); }).concat(cl.pend);
+}
+function clSpanEnd(i) { return i.t ? i.day : (i.endDay || i.day); }
+function clDayRows(key) {
+  var rows = clEvents().filter(function (i) { return i.day <= key && key <= clSpanEnd(i); }).concat(clTodos().filter(function (i) { return i.day === key; }));
+  rows.forEach(function (r, n) { r.n = n; });
+  rows.sort(function (a, b) {   // all-day first, then by time; an event before a to-do at the same time
+    if (!a.t !== !b.t) return a.t ? 1 : -1;
+    if (a.t !== b.t) return a.t < b.t ? -1 : 1;
+    if (!a.todo !== !b.todo) return a.todo ? 1 : -1;
+    return a.n - b.n;
+  });
+  return rows;
+}
+/* a day's marks for the grid: the events' colours, then a hollow one (-1) for each 할 일 */
+function clMarks() {
+  var map = {}, put = function (k, c) { (map[k] = map[k] || []).push(c); };
+  clEvents().forEach(function (i) {
+    var a = clN(i.day), b = clN(clSpanEnd(i));
+    for (var n = a; n <= b && n < a + 42; n++) put(clKey(n), i.color || 0);
+  });
+  var evs = {};
+  Object.keys(map).forEach(function (k) { evs[k] = map[k].length; });
+  clTodos().forEach(function (i) { put(i.day, -1); });
+  return { map: map, evs: evs };
+}
+
+/* ---- drawing */
+function clDraw(force) {
+  if ($('clPane').hidden) return;
+  if (!cl.ym) { cl.day = cl.day || clToday(); cl.ym = clYm(cl.day); }
+  var today = clToday();
+  stableHtml('clCal', clGridHtml(today));
+  var head = new Intl.DateTimeFormat(LOC[LANG], { month: 'long', day: 'numeric', weekday: 'long' }).format(clDate(cl.day)) + (cl.day === today ? ' · ' + t('오늘') : '');
+  if ($('clDayHead').textContent !== head) $('clDayHead').textContent = head;
+  if (force || !cl.ed) stableHtml('clList', clListHtml());
+  clSaidDraw();
+  stableHtml('clSync', clSyncHtml());
+  $('clForm').querySelector('button[type=submit]').disabled = cl.adding;
+}
+/* a forced draw while a panel is open keeps what is typed in it and the caret */
+function clRedraw() {
+  var a = document.activeElement, keep = a && $('clList').contains(a) && a.id ? { id: a.id, s: a.selectionStart, e: a.selectionEnd } : null;
+  clEdRead();
+  clDraw(true);
+  if (keep) {
+    var el = $(keep.id);
+    if (el) { if (document.activeElement !== el) el.focus({ preventScroll: true }); try { if (keep.s !== null && keep.s !== undefined) el.setSelectionRange(keep.s, keep.e); } catch (x) {} }
+  }
+}
+function clGridHtml(today) {
+  var y = Math.floor(cl.ym / 12), m = cl.ym % 12, r = clRange(cl.ym), start = clN(r[0]), marks = clMarks(), n, d;
+  var full = new Intl.DateTimeFormat(LOC[LANG], { month: 'long', day: 'numeric', weekday: 'long' });
+  var h = '<div class="cl-head"><b>' + esc(new Intl.DateTimeFormat(LOC[LANG], { year: 'numeric', month: 'long' }).format(new Date(y, m, 1))) + '</b>' +
+    '<button type="button" class="btn ghost sm" data-cl-today="1">' + esc(t('오늘')) + '</button>' +
+    '<button type="button" class="btn ghost sm" data-cl-month="-1" aria-label="' + esc(t('이전 달')) + '">' + icon('chevron_left') + '</button>' +
+    '<button type="button" class="btn ghost sm" data-cl-month="1" aria-label="' + esc(t('다음 달')) + '">' + icon('chevron_right') + '</button></div>' +
+    '<div class="cl-grid" role="group" aria-label="' + esc(t('달력 보기')) + '">';
+  var wd = new Intl.DateTimeFormat(LOC[LANG], { weekday: 'narrow' });
+  for (d = 0; d < 7; d++) h += '<span class="cl-wd' + (d ? '' : ' sun') + '" aria-hidden="true">' + esc(wd.format(new Date(2026, 11, 6 + d))) + '</span>';
+  for (n = start; n < start + 42; n++) {
+    var key = clKey(n), dt = clDate(key), list = marks.map[key] || [], ev = marks.evs[key] || 0, td = list.length - ev;
+    var label = full.format(dt) + (ev ? ', ' + t('일정 {n}개', { n: ev }) : '') + (td ? ', ' + t('할 일 {n}개', { n: td }) : '');
+    var dots = list.slice().sort(function (a, b) { return (a < 0) - (b < 0); }).slice(0, 3).map(function (c) {
+      return c < 0 ? '<i class="hol"></i>' : '<i style="background:' + clColor(c) + '"></i>';
+    }).join('');
+    h += '<button type="button" class="cl-day' + (key === today ? ' today' : '') + (dt.getMonth() === m ? '' : ' out') + '" data-cl-day="' + key + '" aria-pressed="' + (key === cl.day) +
+      '" tabindex="' + (key === cl.day ? 0 : -1) + '" aria-label="' + esc(label) + '"' + (key === today ? ' aria-current="date"' : '') + '><span>' + dt.getDate() + '</span><span class="cl-dots" aria-hidden="true">' + dots + '</span></button>';
+  }
+  return h + '</div>';
+}
+function clListHtml() {
+  var rows = clDayRows(cl.day), h = '';
+  rows.forEach(function (r) { h += r.todo ? clTodoRow(r) : clRow(r); });
+  return h || '<li class="mute nt-empty">' + esc(t('일정이 없어요')) + '</li>';
+}
+function clTodoRow(r) {
+  return '<li class="nt-row cl-row"><span class="cl-c hol"></span><span class="cl-time">' + esc(r.t) + '</span>' +
+    '<div class="nt-body"><div class="nt-text clamp">' + esc(r.title) + '</div><div class="nt-meta"><span class="chip">' + esc(t('할 일')) + '</span></div></div>' +
+    '<button type="button" class="nt-check" data-cl-todo="' + esc(r.id) + '" aria-pressed="false" aria-label="' + esc(t('완료')) + '"></button></li>';
+}
+function clRow(i) {
+  var key = i.id + '|' + i.day, editing = cl.ed && cl.ed.id === i.id && cl.ed.occ === i.day, id = esc(key);
+  var end = i.t ? clEnd(i.t, i.mins) : '';
+  var h = '<li class="nt-row cl-row' + (i.pend ? ' pend' : '') + '" data-key="' + id + '"><span class="cl-c" style="background:' + clColor(i.color) + '"></span>' +
+    '<span class="cl-time">' + esc(i.t || t('종일')) + (end ? '<small>' + esc(end) + '</small>' : '') + '</span>' +
+    '<div class="nt-body"><div class="nt-text">' + esc(i.title) + '</div>';
+  var meta = '';
+  if (i.rep) meta += '<span class="chip" title="' + esc(clRepName(i.rep)) + '">' + esc(t('반복')) + '</span>';
+  if (i.ro) meta += '<span class="chip">' + esc(t('읽기 전용')) + '</span>';
+  if (!i.t && i.endDay && i.endDay > i.day) meta += '<span class="chip">' + esc(t('{date}까지', { date: new Intl.DateTimeFormat(LOC[LANG], { month: 'long', day: 'numeric' }).format(clDate(i.endDay)) })) + '</span>';
+  if (i.pend) meta += '<span class="faint">' + esc(t('저장하는 중…')) + '</span>';
+  h += (meta ? '<div class="nt-meta">' + meta + '</div>' : '') + '</div>';
+  h += '<button type="button" class="btn sm ghost icon nt-act" data-cl-edit="' + id + '" aria-expanded="' + !!editing + '" aria-label="' + esc(t('고치기')) + '" title="' + esc(t('고치기')) + '"' + (i.pend ? ' disabled' : '') + '>' + icon('edit') + '</button>';
+  return h + (editing ? clEditor() : '') + '</li>';
+}
+function clSaidDraw() {
+  var s = cl.said, h = '';
+  if (s) {
+    var line = new Intl.DateTimeFormat(LOC[LANG], { month: 'long', day: 'numeric', weekday: 'short' }).format(clDate(s.day)) + ' ' + (s.t || t('종일')) +
+      (s.rep ? ' · ' + clRepName(s.rep) : '') + ' · ' + s.title;
+    h = esc(line) + (s.day !== cl.day ? ' <button type="button" class="chip" data-cl-goto="' + esc(s.day) + '">' + esc(t('그 날 보기')) + '</button>' : '');
+  }
+  var box = $('clSaid');
+  if (box._h !== h) { box._h = h; box.innerHTML = h; }
+}
+
+/* ---- the 고치기 panel (cl.ed is its working copy; clEdRead takes the fields' values into it before every draw) */
+function clEdOpen(i) {
+  var span = !i.t && i.endDay && i.endDay > i.day ? clN(i.endDay) - clN(i.day) : 0, base = i.base || i.day;   // a repeat's rows show the occurrence, the panel edits the whole event
+  var o = { title: i.title, day: base, t: i.t, mins: i.mins, endDay: span ? clKey(clN(base) + span) : '', rep: i.rep, until: i.until || '', note: i.note || '', color: i.color || 0, rem: i.rem === undefined ? -1 : i.rem };
+  var mins = o.mins || 60;
+  cl.ed = { id: i.id, occ: i.day, ro: !!i.ro, orig: o, title: o.title, day: o.day, all: !o.t, t: o.t || '09:00', len: CL_LENS.indexOf(mins) >= 0 ? String(mins) : 'custom', lenN: String(mins),
+    rep: o.rep, until: o.until, rem: String(o.rem), note: o.note, color: o.color, ask: false, busy: false };
+}
+function clEdRead() {
+  var e = cl.ed;
+  if (!e || !$('clEdTitle')) return;
+  var val = function (id, was) { var el = $(id); return el ? el.value : was; };
+  e.title = val('clEdTitle', e.title);
+  e.day = val('clEdDay', e.day);
+  e.all = $('clEdAll').checked;
+  e.t = val('clEdT', e.t);
+  e.len = val('clEdLen', e.len);
+  e.lenN = val('clEdLenN', e.lenN);
+  e.rep = val('clEdRep', e.rep);
+  e.until = val('clEdUntil', e.until);
+  e.rem = val('clEdRem', e.rem);
+  e.note = val('clEdNote', e.note);
+}
+function clEditor() {
+  var e = cl.ed, lock = e.ro || e.busy ? ' disabled' : '', h = '<div class="nt-edit cl-edit">';
+  var field = function (label, ctl, cls) { return '<label class="cl-f' + (cls ? ' ' + cls : '') + '"><span>' + esc(t(label)) + '</span>' + ctl + '</label>'; };
+  var opt = function (v, text, cur) { return '<option value="' + esc(v) + '"' + (String(v) === String(cur) ? ' selected' : '') + '>' + esc(text) + '</option>'; };
+  if (e.ro) h += '<div class="cl-ro">' + esc(t('구글에서 가져온 복잡한 반복이라 여기서는 고칠 수 없어요')) + '</div>';
+  h += field('제목', '<input id="clEdTitle" maxlength="200" value="' + esc(e.title) + '" enterkeyhint="done"' + lock + '>');
+  h += '<div class="cl-pair">' + field('날짜', '<input id="clEdDay" type="date" value="' + esc(e.day) + '"' + lock + '>') +
+    '<div class="cl-f"><span id="clAllL">' + esc(t('종일')) + '</span><label class="sw"><input type="checkbox" id="clEdAll" aria-labelledby="clAllL"' + (e.all ? ' checked' : '') + lock + '><span></span></label></div></div>';
+  if (!e.all) {
+    var lens = CL_LENS.map(function (m) { return opt(m, t('{n}분', { n: m }), e.len); }).join('') + opt('custom', t('직접 적기'), e.len);
+    h += '<div class="cl-pair">' + field('시작 시각', '<input id="clEdT" type="time" value="' + esc(e.t) + '"' + lock + '>') +
+      field('길이', '<select id="clEdLen"' + lock + '>' + lens + '</select>') +
+      (e.len === 'custom' ? field('분', '<input id="clEdLenN" type="number" min="1" max="10080" value="' + esc(e.lenN) + '"' + lock + '>') : '') + '</div>';
+  }
+  var reps = CL_REPS.map(function (r) { return opt(r, r ? clRepName(r) : t('없음'), e.rep); }).join('');
+  h += '<div class="cl-pair">' + field('반복', '<select id="clEdRep"' + lock + '>' + reps + '</select>') +
+    (e.rep ? field('반복 끝나는 날', '<input id="clEdUntil" type="date" value="' + esc(e.until) + '"' + lock + '>') : '') + '</div>';
+  if (e.rep && !e.ro) h += '<div class="faint">' + esc(t('반복하는 일정은 모든 날에 같이 바뀌어요.')) + '</div>';
+  var rems = CL_REMS.slice();
+  if (rems.indexOf(Number(e.rem)) < 0) rems.push(Number(e.rem));
+  h += field('알림', '<select id="clEdRem"' + lock + '>' + rems.map(function (m) {
+    return opt(m, m < 0 ? t('없음') : m === 0 ? t('정시') : m === 1440 ? t('하루 전') : t('{n}분 전', { n: m }), e.rem);
+  }).join('') + '</select>');
+  h += field('메모', '<textarea id="clEdNote" rows="2" maxlength="2000"' + lock + '>' + esc(e.note) + '</textarea>');
+  var sw = CL_SWATCH.slice();
+  if (sw.indexOf(e.color) < 0) sw.push(e.color);
+  var names = { 0: '기본', 11: '빨강', 6: '주황', 10: '초록', 7: '파랑', 3: '보라' };
+  h += '<div class="cl-f"><span id="clColL">' + esc(t('색')) + '</span><div class="cl-swatches" role="group" aria-labelledby="clColL">' + sw.map(function (c) {
+    return '<button type="button" class="cl-swatch" data-cl-color="' + c + '" aria-pressed="' + (c === e.color) + '" aria-label="' + esc(names[c] ? t(names[c]) : t('다른 색')) + '" style="background:' + clColor(c) + '"' + lock + '>' +
+      (c === e.color ? icon('check') : '') + '</button>';
+  }).join('') + '</div></div>';
+  if (e.ask) {   // a repeat's delete: this day or all of them
+    return h + '<div class="nt-edit-bar" role="group" aria-label="' + esc(t('반복하는 일정을 어떻게 지울까요?')) + '"><span class="mute">' + esc(t('반복하는 일정을 어떻게 지울까요?')) + '</span><span class="grow"></span>' +
+      '<button type="button" class="btn sm" data-cl-del1="1">' + esc(t('이 날만')) + '</button><button type="button" class="btn sm" data-cl-delall="1">' + esc(t('모두')) + '</button>' +
+      '<button type="button" class="btn sm ghost" data-cl-delno="1">' + esc(t('취소')) + '</button></div></div>';
+  }
+  return h + '<div class="nt-edit-bar">' + (e.ro ? '' : '<button type="button" class="btn sm p" data-cl-save="1"' + (e.busy ? ' disabled' : '') + '>' + esc(t('저장')) + '</button>') +
+    '<button type="button" class="btn sm ghost" data-cl-cancel="1">' + esc(t('취소')) + '</button><span class="grow"></span>' +
+    '<button type="button" class="btn sm ghost icon bad" data-cl-del="1" aria-label="' + esc(t('삭제')) + '" title="' + esc(t('삭제')) + '"' + (e.busy ? ' disabled' : '') + '>' + icon('delete') + '</button></div></div>';
+}
+function clEdClose(focus) {
+  var id = cl.ed && cl.ed.id, occ = cl.ed && cl.ed.occ;
+  cl.ed = null;
+  clDraw(true);
+  if (cl.stale) clLoad();
+  var b = focus && id && $('clList').querySelector('[data-cl-edit="' + id + '|' + occ + '"]');
+  if (b) b.focus();
+}
+function clEdSave() {
+  clEdRead();
+  var e = cl.ed;
+  if (!e || e.busy || e.ro) return;
+  var o = e.orig, p = {}, title = e.title.trim();
+  if (!title) { $('clEdTitle').focus(); return; }
+  if (title !== o.title) p.title = title;
+  if (e.day !== o.day) p.day = e.day;
+  var tm = e.all ? '' : e.t;
+  if (!e.all && !tm) { $('clEdT').focus(); return; }
+  if (tm !== o.t) p.t = tm;
+  if (!e.all) {
+    var n = e.len === 'custom' ? Math.floor(Number(e.lenN)) : Number(e.len), mins = isFinite(n) && n >= 1 ? Math.min(n, 10080) : 60;
+    if (mins !== o.mins || tm !== o.t) p.mins = mins;
+  } else if (o.endDay && e.day !== o.day) p.endDay = clKey(clN(o.endDay) + clN(e.day) - clN(o.day));   // a several-day event moves whole
+  if (e.rep !== o.rep) p.rep = e.rep;
+  var until = e.rep ? e.until : '';
+  if (until !== o.until) p.until = until;
+  if (e.note.trim() !== o.note) p.note = e.note.trim();
+  if (e.color !== o.color) p.color = e.color;
+  if (Number(e.rem) !== o.rem) p.rem = Number(e.rem);
+  if (!Object.keys(p).length) { clEdClose(true); return; }
+  var id = e.id, key = 'set:' + id + ':' + JSON.stringify(p);
+  e.busy = true;
+  clRedraw();
+  var back = function () { if (cl.ed && cl.ed.id === id) { cl.ed.busy = false; clRedraw(); } };
+  call('calSet', [clReq(key), id, p], function () {
+    clReqDone(key);
+    ['title', 'note', 'color', 'rem', 'mins', 't'].forEach(function (k) { if (p[k] !== undefined) cl.items.forEach(function (i) { if (i.id === id) i[k] = p[k]; }); });   // shown at once; the list that follows is the server's
+    if (cl.ed && cl.ed.id === id) { cl.ed = null; }
+    clDraw(true);
+    clLoad();
+    var b = $('clList').querySelector('[data-cl-edit^="' + id + '|"]');
+    if (b) b.focus();
+  }, function () { clReqDone(key); back(); }, back);
+}
+/* delete: the row goes at once and 되돌리기 brings it back; the server hears of it when the undo time is over, at once when another delete
+   comes, or when the page is hidden. `day` = only that day of a repeat. */
+function clDelete(id, day, msg) {
+  clDelFlush();
+  var key = day ? id + '|' + day : id, batch = { id: id, day: day || '', key: key };
+  cl.gone[key] = 1;
+  cl.ed = null;
+  batch.timer = setTimeout(clDelFlush, T.undoMs);
+  cl.del = batch;
+  clDraw(true);
+  sayUndo(msg, function () {
+    if (cl.del !== batch) return;
+    clearTimeout(batch.timer);
+    cl.del = null;
+    delete cl.gone[key];
+    clDraw(true);
+    say(T.undone);
+  });
+}
+function clDelFlush() {
+  var b = cl.del;
+  if (!b) return;
+  cl.del = null;
+  clearTimeout(b.timer);
+  var key = 'del:' + b.key, back = function () { delete cl.gone[b.key]; clDraw(true); clLoad(); };
+  call('calDel', [clReq(key), b.id, b.day], function () {
+    clReqDone(key);
+    cl.items = cl.items.filter(function (i) { return !(i.id === b.id && (!b.day || i.day === b.day)); });
+    back();
+  }, function () { clReqDone(key); back(); }, back);
+}
+document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') clDelFlush(); });
+window.addEventListener('pagehide', clDelFlush);
+
+/* ---- adding by one line */
+function clAdd(text, sent) {
+  var day = cl.day;
+  cl.adding = true;
+  clDraw();
+  clParse(text, function (v) {
+    cl.adding = false;
+    if (v === false) { clDraw(); return; }   // refused: the line stays in the field
+    var ev = v ? { title: v.title, day: v.day, t: v.t || '', mins: v.t ? v.mins : 0, rep: v.rep || '' } : { title: text, day: day, t: '', mins: 0, rep: '' };
+    var key = 'add:' + text + ':' + ev.day + ':' + ev.t, id = clNewId(key), row = { id: id, title: ev.title, day: ev.day, t: ev.t, mins: ev.mins, endDay: '', rep: ev.rep, until: '', note: '', color: 0, rem: -1, ro: 0, pend: 1 };
+    ev.id = id;
+    ev.tz = clTz();
+    cl.pend.push(row);
+    cl.said = { day: ev.day, t: ev.t, rep: ev.rep, title: ev.title };
+    var field = $('clText');
+    if (field.value === sent) field.value = '';
+    var undo = function () {   // the server did not take it: the row goes and the line comes back
+      cl.pend = cl.pend.filter(function (r) { return r !== row; });
+      if (!field.value) field.value = sent;
+      cl.said = null;
+      clRedraw();
+    };
+    clDraw(true);
+    call('calAdd', [clReq(key), ev], function () {
+      clReqDone(key);
+      cl.pend = cl.pend.filter(function (r) { return r !== row; });
+      cl.items.push({ id: id, title: ev.title, day: ev.day, t: ev.t, mins: ev.mins, endDay: '', rep: ev.rep, until: '', note: '', color: 0, rem: ev.t ? 10 : -1, ro: 0, base: ev.day });   // until the list that follows
+      clRedraw();
+      clLoad();
+    }, function () { clReqDone(key); undo(); }, undo);
+  });
+}
+$('clForm').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var sent = $('clText').value, text = sent.trim();
+  if (!text || cl.adding) return;
+  clAdd(text, sent);
+});
+$('clText').addEventListener('input', function () { if (cl.said) { cl.said = null; clSaidDraw(); } });
+$('clText').addEventListener('keydown', function (e) { if (e.key === 'Escape' && this.value) { e.preventDefault(); this.value = ''; } });
+
+/* ---- the grid and the list */
+function clPick(key, focus) {
+  cl.day = key;
+  var ym = clYm(key), moved = ym !== cl.ym;
+  cl.ym = ym;
+  cl.ed = null;
+  clDraw(true);
+  if (moved) clLoad();
+  if (focus) { var b = $('clCal').querySelector('[data-cl-day="' + key + '"]'); if (b) b.focus(); }
+}
+function clShift(key, months) {   // the same day of another month (the last one when it has no such day)
+  var d = clDate(key), to = new Date(d.getFullYear(), d.getMonth() + months, 1);
+  var day = Math.min(d.getDate(), new Date(to.getFullYear(), to.getMonth() + 1, 0).getDate());
+  return to.getFullYear() + '-' + clP2(to.getMonth() + 1) + '-' + clP2(day);
+}
+$('clCal').addEventListener('click', function (e) {
+  var b = e.target.closest && e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.clMonth) clPick(clShift(cl.day, Number(b.dataset.clMonth)));
+  else if (b.dataset.clToday) clPick(clToday());
+  else if (b.dataset.clDay) clPick(b.dataset.clDay);
+});
+$('clCal').addEventListener('keydown', function (e) {
+  var b = e.target.closest && e.target.closest('[data-cl-day]');
+  if (!b || e.ctrlKey || e.altKey || e.metaKey) return;
+  var key = b.dataset.clDay, step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key], to;
+  if (step) to = clKey(clN(key) + step);
+  else if (e.key === 'PageUp' || e.key === 'PageDown') to = clShift(key, e.key === 'PageDown' ? 1 : -1);
+  else if (e.key === 'Home') to = clToday();
+  else return;
+  e.preventDefault();
+  clPick(to, true);
+});
+$('clSaid').addEventListener('click', function (e) {
+  var b = e.target.closest && e.target.closest('[data-cl-goto]');
+  if (b) clPick(b.dataset.clGoto);
+});
+$('clList').addEventListener('click', function (e) {
+  var b = e.target.closest && e.target.closest('button');
+  if (!b || b.disabled) return;
+  var d = b.dataset, ed = cl.ed;
+  if (d.clTodo) {   // the 할 일's own tick (noteSet, as in the 할 일 tab)
+    var id = d.clTodo, item = ntFind(id);
+    if (!item) return;
+    item.done = Date.now();
+    ntDraw();
+    clRedraw();
+    ntDo('done:' + id + ':1', 'noteSet', [id, { done: 1 }]);
+    sayUndo(t('완료했어요.'), function () {
+      var it = ntFind(id);
+      if (it) it.done = 0;
+      ntDraw();
+      clRedraw();
+      ntDo('done:' + id + ':0', 'noteSet', [id, { done: 0 }]);
+    });
+  } else if (d.clEdit) {
+    var at = d.clEdit.indexOf('|'), eid = d.clEdit.slice(0, at), occ = d.clEdit.slice(at + 1);
+    if (ed && ed.id === eid && ed.occ === occ) { clEdClose(true); return; }
+    var row = cl.items.filter(function (i) { return i.id === eid && i.day === occ; })[0];
+    if (!row) return;
+    clEdRead();
+    clEdOpen(row);
+    clDraw(true);
+    var f = $('clEdTitle');
+    if (f) { f.focus(); try { f.setSelectionRange(f.value.length, f.value.length); } catch (x) {} }
+  } else if (!ed) return;
+  else if (d.clSave) clEdSave();
+  else if (d.clCancel) clEdClose(true);
+  else if (d.clColor !== undefined) { clEdRead(); ed.color = Number(d.clColor); clRedraw(); }
+  else if (d.clDel) {
+    clEdRead();
+    var rep = ed.orig.rep;
+    if (rep) { ed.ask = true; clRedraw(); var one = $('clList').querySelector('[data-cl-del1]'); if (one) one.focus(); }
+    else clDelete(ed.id, '', t('삭제했어요.'));
+  } else if (d.clDel1) clDelete(ed.id, ed.occ, t('이 날의 일정을 지웠어요.'));
+  else if (d.clDelall) clDelete(ed.id, '', t('삭제했어요.'));
+  else if (d.clDelno) { ed.ask = false; clRedraw(); var again = $('clList').querySelector('[data-cl-del]'); if (again) again.focus(); }
+});
+/* the panel's fields: a switch, a repeat or a length changes what the panel shows */
+$('clList').addEventListener('change', function (e) {
+  if (cl.ed && /^clEd(All|Rep|Len)$/.test(e.target.id)) clRedraw();
+});
+$('clList').addEventListener('keydown', function (e) {
+  var el = e.target;
+  if (!cl.ed || !el.id || el.id.indexOf('clEd') !== 0) return;
+  if (e.key === 'Escape') { e.preventDefault(); clEdClose(true); }
+  else if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && el.tagName !== 'TEXTAREA' && el.tagName !== 'SELECT') { e.preventDefault(); clEdSave(); }
+});
+
+/* ---- the sync row: Aimon only, or Google (the consent is the agenda service's: /agenda/connect with the write grant, as 일정 알림 does) */
+function clSyncHtml() {
+  var google = cl.sync === 'google', g = cl.g || {}, state = '', redo = false;
+  if (cl.waiting) state = t('연결하는 중… 열린 창에서 허용해 주세요');
+  else if (google) {
+    if (g.state === 'lapsed' || (cl.ag.ready && !cl.ag.err && !(cl.ag.connected && cl.ag.write))) { state = t('연결이 끊겼어요'); redo = true; }
+    else if (g.state === 'error') state = t('동기화에 실패했어요. 곧 다시 해요');
+    else if (g.state === 'wait') state = t('동기화 중…');
+    else if (g.last) { var ms = Math.max(0, Date.now() - g.last); state = ms < 60000 ? t('방금 동기화했어요') : t('{when}에 동기화했어요', { when: ago(ms) }); }
+    if (g.pending > 0 && !redo) state += (state ? ' · ' : '') + t('대기 {n}개', { n: g.pending });
+  }
+  return '<span class="segc" role="group" aria-label="' + esc(t('저장 위치')) + '"><button type="button" data-cl-sync="aimon" aria-pressed="' + !google + '">' + esc(t('Aimon에만 저장')) + '</button>' +
+    '<button type="button" data-cl-sync="google" aria-pressed="' + google + '">' + esc(t('구글 캘린더와 동기화')) + '</button></span>' +
+    (state ? '<span class="faint cl-state" role="status">' + esc(state) + '</span>' : '') +
+    (redo ? '<button type="button" class="btn sm" data-cl-reconnect="1"' + (cl.waiting ? ' disabled' : '') + '>' + esc(t('다시 연결')) + '</button>' : '');
+}
+$('clSync').addEventListener('click', function (e) {
+  var b = e.target.closest && e.target.closest('button');
+  if (!b || b.disabled) return;
+  if (b.dataset.clReconnect) clConnect();
+  else if (b.dataset.clSync === 'google') {
+    if (cl.sync === 'google' && !cl.waiting) return;
+    if (cl.ag.ready && cl.ag.connected && cl.ag.write) clGoogle(); else clConnect();
+  } else if (b.dataset.clSync === 'aimon' && cl.sync !== 'aimon') {
+    cl.waiting = 0;
+    var key = 'sync:aimon';
+    call('calSync', [clReq(key), 'aimon', clTz()], function () { clReqDone(key); say(t('구글 일정은 그대로 두었어요')); clLoad(); }, function () { clReqDone(key); }, function () {});
+  }
+});
+function clGoogle() {   // the consent is there: the account's calendar goes to Google
+  var key = 'sync:google:' + Date.now();
+  call('calSync', [clReq(key), 'google', clTz()], function () {
+    clReqDone(key);
+    cl.waiting = 0;
+    cl.ag = { ready: true, loading: false, connected: true, write: true };
+    say(t('구글 캘린더와 동기화해요.'));
+    clLoad();
+  }, function () { clReqDone(key); cl.waiting = 0; clDraw(); }, function () { cl.waiting = 0; clDraw(); });
+}
+function clConnect() {
+  if (cl.waiting) return;
+  var tab = APP ? null : window.open('', '_blank');   // opened now, in the click, so the browser does not block it
+  cl.waiting = Date.now();
+  say(t('구글 캘린더 연결 창을 여는 중…'));
+  clDraw();
+  agendaCall('connect', { hint: last.email, write: true }, function (j) {
+    if (APP) location.href = j.url; else if (tab) tab.location.href = j.url; else window.open(j.url, '_blank');
+    say(t('열린 창에서 캘린더 읽기와 쓰기를 허용해 주세요.'));
+    clPoll();
+  }, function (e) { if (tab) tab.close(); cl.waiting = 0; say(e); clDraw(); });
+}
+function clPoll() {
+  if (!cl.waiting) return;
+  if (Date.now() - cl.waiting > 5 * 60000) { cl.waiting = 0; say(t('연결이 끝나지 않았어요. 다시 해 주세요.')); clDraw(); return; }
+  setTimeout(function () {
+    if (!cl.waiting) return;
+    agendaCall('state', {}, function (j) {
+      cl.ag = { ready: true, loading: false, connected: !!j.connected, write: !!j.write };
+      if (cl.ag.connected && cl.ag.write) clGoogle(); else clPoll();
+    }, clPoll);
+  }, 2500);
+}
 
 /* 아이몬 플러스 (설정): the state only; nothing is sold while payments are off (plus.paidOpen) */
 function renderPlus(p) {
