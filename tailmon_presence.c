@@ -242,7 +242,8 @@ static BOOL       g_h_stop;
 static TpHandles  g_ch, g_wh;
 static TpHandles  g_rwh, g_rsh, g_rzh;     // relay wait connection, relay send connection, the relay thread's whoami
 static TpHandles  g_azh;                   // the agenda worker's connection (일정 알림, 날씨 기분)
-#define TP_PARCEL_SLOTS 6   // 0-2 aimon_parcel.c's workers, 3 aimon_handoff.c's phone state, 4 aimon_notes.c's worker, 5 aimon_alarm.c's
+static TpHandles  g_czh;                   // the calendar worker's connection to the agenda service (구글 연결, tailmon_agenda_call)
+#define TP_PARCEL_SLOTS 7   // 0-2 aimon_parcel.c's workers, 3 aimon_handoff.c's phone state, 4 aimon_notes.c's worker, 5 aimon_alarm.c's, 6 aimon_cal.c's
 static TpHandles  g_pzh[TP_PARCEL_SLOTS];  // tailmon_call's workers (parcels: devices, upload, inbox; handoff; notes; alarms), one connection each
 static BOOL       g_pc_carry, g_pc_last;   // UI thread: what the next TP_CMD_PARCEL carries (tailmon_parcel_ready)
 
@@ -976,6 +977,8 @@ static BOOL wait_post(long long *since, char *why, int cch)
             // A note was added, ticked or deleted on another device or on the web page: the note worker reads them again.
             if (jfind(p, "notes")) notes_wake();
             if (jfind(p, "alarms")) alarm_wake();
+            // An event was added, changed or deleted (or Google's changes came in) elsewhere: the 달력 tab reads the month again.
+            if (jfind(p, "cal")) cal_wake();
         }
         // A command from the web page for this PC (never on the boot read: an old one must not run again).
         if (!boot && p && *p == '{' && cmd_doc[0]) {
@@ -1421,6 +1424,30 @@ static void agenda_post(const char *path_a, const char *body, char *why, int cch
     WCHAR path[48];
     MultiByteToWideChar(CP_ACP, 0, path_a, -1, path, 48);
     *out = rpost(&g_azh, TP_AG_HTTP_MS, path, body, why, cch);
+}
+
+// One call of the 달력 tab's worker to the agenda service (`/agenda/state`, `/agenda/connect`): {"l", "ch"} + `extra`.
+char *tailmon_agenda_call(const char *path_a, const char *extra, char *why, int cch)
+{
+    char chan[65], *resp = NULL;
+    WCHAR path[48];
+    Buf body = {0};
+
+    why[0] = 0;
+    if (!g_inited || stopping()) { snprintf(why, cch, "stopping"); return NULL; }
+    if (!relay_secret_get(chan)) { snprintf(why, cch, "no channel"); return NULL; }
+    buf_str(&body, "{\"l\":\"");
+    buf_str(&body, text_lang_code());
+    buf_str(&body, "\",\"ch\":");
+    buf_json(&body, chan);
+    if (extra) buf_str(&body, extra);
+    buf_str(&body, "}");
+    wipe(chan, sizeof(chan));
+    MultiByteToWideChar(CP_ACP, 0, path_a, -1, path, 48);
+    if (!body.failed) resp = rpost(&g_czh, TP_AG_HTTP_MS, path, body.p, why, cch);
+    else snprintf(why, cch, "out of memory");
+    free(body.p);
+    return resp;
 }
 
 // The events answer -> g_ag.ev. FALSE: not usable (no channel connected to Google, an error, a bad answer).
@@ -2481,6 +2508,7 @@ void tailmon_presence_start(void)
     ZeroMemory(&g_rsh, sizeof(g_rsh));
     ZeroMemory(&g_rzh, sizeof(g_rzh));
     ZeroMemory(&g_azh, sizeof(g_azh));
+    ZeroMemory(&g_czh, sizeof(g_czh));
     InitializeCriticalSection(&g_ag_cs);
     ZeroMemory(&g_ag, sizeof(g_ag));
     ZeroMemory(g_ag_shown, sizeof(g_ag_shown));
@@ -2565,6 +2593,7 @@ void tailmon_presence_stop(void)
         n = take_locked(&g_rsh, use, n);
         n = take_locked(&g_rzh, use, n);
         n = take_locked(&g_azh, use, n);
+        n = take_locked(&g_czh, use, n);
         for (i = 0; i < TP_PARCEL_SLOTS; ++i) n = take_locked(&g_pzh[i], use, n);
         LeaveCriticalSection(&g_h_cs);
         if (list) closer = CreateThread(NULL, 0, close_thread, list, 0, NULL);
@@ -2582,6 +2611,7 @@ void tailmon_presence_stop(void)
     parcel_stop_begin();
     handoff_stop_begin();
     notes_stop_begin();
+    cal_stop_begin();
     alarm_stop_begin();
     until = GetTickCount() + TP_JOIN_MS;
     app_quit_step(L"presence: workers");
@@ -2603,6 +2633,8 @@ void tailmon_presence_stop(void)
     stuck += handoff_stop(until);  // likewise (its phone-state call is on g_pzh[3]); aimon_snap.c's wait ends with it
     app_quit_step(L"presence: notes");
     stuck += notes_stop(until);    // its worker joins too; then the lit time not yet sent is written for the next start
+    app_quit_step(L"presence: calendar");
+    stuck += cal_stop(until);      // after the panel (the 달력 tab's pane) is gone
     app_quit_step(L"presence: alarm");
     stuck += alarm_stop(until);
     app_quit_step(L"presence: saving");

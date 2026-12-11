@@ -20,6 +20,7 @@
 #include "common.h"
 #include "aimon_text.h"
 #include "aimon_notes_core.h"
+#include "aimon_cal.h"
 
 #include <objbase.h> // COM property types for the MinGW-w64 GDI+ headers
 #include <gdiplus.h>
@@ -88,7 +89,7 @@ static BOOL g_rdraft_known;                   // an answer carried `draft` (a se
 static WCHAR g_push_text[NT_MEMO + 2];
 static int g_push_k;
 static BOOL g_push_pending;
-static volatile LONG g_tab_saved;             // the panel's list when it last closed (0 할 일, 1 메모장), kept in the file
+static volatile LONG g_tab_saved;             // the panel's tab when it last closed (0 할 일, 1 메모장, 2 달력), kept in the file
 static CRITICAL_SECTION g_file_cs;            // "<settings>.notes": one writer at a time
 
 // UI thread
@@ -377,7 +378,7 @@ static void notes_save(void)
     aimon_buf_str(&b, "\noff ");
     aimon_buf_str(&b, off < 0 ? "-" : "");
     put_ll(&b, off < 0 ? -off : off);
-    aimon_buf_str(&b, g_tab_saved ? "\ntab 1\n" : "\ntab 0\n");
+    aimon_buf_str(&b, g_tab_saved == 2 ? "\ntab 2\n" : g_tab_saved ? "\ntab 1\n" : "\ntab 0\n");
     // what was typed and not sent (the new note, and an edit of a note), so a crash or a restart keeps it
     EnterCriticalSection(&g_cs);
     if (WideCharToMultiByte(CP_UTF8, 0, g_draft, -1, utf8, sizeof(utf8), NULL, NULL) <= 0) utf8[0] = 0;
@@ -494,7 +495,7 @@ static void notes_load(void)
             g_off = word_ll(&p);
             if (neg) g_off = -g_off;
         } else if (!strcmp(kind, "tab")) {
-            g_tab_saved = word_ll(&p) == 1;
+            { long long tv = word_ll(&p); g_tab_saved = tv == 1 ? 1 : tv == 2 ? 2 : 0; }
         } else if (!strcmp(kind, "draft")) {
             word(&p, s_hex, sizeof(s_hex));
             get_hex(s_hex, s_utf8, sizeof(s_utf8));
@@ -1263,7 +1264,12 @@ static BOOL g_press_in, g_tracking, g_key_nav;
 static int g_zone, g_frow, g_fchip;
 static int g_scroll, g_drag_dy;
 static BOOL g_thumb_drag;
-static int g_tab;                              // the list on show: 0 할 일, 1 메모장
+static int g_tab;                              // the list on show: 0 할 일, 1 메모장 (kept while the 달력 tab is on)
+static HWND g_cal_pane;                        // the 달력 tab's pane (aimon_cal.c), made while [modules] note_cal is on
+static BOOL g_cal_tab;                         // the 달력 tab is on: its pane covers the body, the list and the composer are hidden
+static int tab_count(void) { return g_cfg.module_note_cal && g_cal_pane ? 3 : 2; }
+static int cur_tab(void) { return g_cal_tab ? 2 : g_tab; }
+static int tab_label(int k) { return k == 2 ? T_NT_TAB_CAL : k ? T_NT_TAB_MEMO : T_NT_TAB_TODO; }
 static int g_mv = -1, g_mv_to, g_mv_grab, g_mv_y, g_mv_y0;   // the open note being dragged to a new place (-1 none)
 // 시간 선택's sheet (over the list while g_time_open), as chwisik's date and time inputs on a phone: the month (step 0), then the
 // clock dial, its hours (1: 1-12 outside, 13-24 inside) and its minutes (2). The field in the chip still takes "15:30" or "30분 뒤".
@@ -1281,7 +1287,7 @@ static BOOL g_mv_armed, g_mv_late;             // armed: pressed on an open note
 // layout (client px)
 static struct {
     int W, H, head_h, list_t, list_b, content_h, scroll_max, head_x;
-    RECT close, undo, undo_btn, rule, edbar, ed_del, ed_cancel, ed_kind, line, pill, field, send, thumb, tab[2];
+    RECT close, undo, undo_btn, rule, edbar, ed_del, ed_cancel, ed_kind, line, pill, field, send, thumb, tab[3];
     RECT cal_btn, cal, sheet, pk_date, pk_hour, pk_colon, pk_min, pk_ok, body;   // cal: 할 일's month; sheet: 시간 선택 over the list
     int dial_x, dial_y, dial_r;
     BOOL undo_on, line_on;
@@ -1795,6 +1801,29 @@ static void row_reopen(int from)
     row_move(from, at);
 }
 
+// The open to-dos with a time, for the 달력 tab (it shows them on their day; the tick is the 할 일 list's own job).
+static void cal_feed(void)
+{
+    CalTodo *t;
+    int i, n = 0;
+    if (!g_cal_pane) return;
+    t = (CalTodo *)malloc(sizeof(CalTodo) * (size_t)(g_nrow > 0 ? g_nrow : 1));
+    if (!t) return;
+    for (i = 0; i < g_nrow; ++i) {
+        const Row *r = &g_row[i];
+        CalTodo *c;
+        if (r->k || r->done || r->due <= 0 || !r->id[0]) continue;
+        c = &t[n++];
+        ZeroMemory(c, sizeof(*c));
+        lstrcpynA(c->id, r->id, (int)sizeof(c->id));
+        lstrcpynW(c->text, r->text, 208);
+        c->day = due_day(r->due);
+        c->minute = nc_local_minute(r->due, tz_ms_at(r->due));
+    }
+    cal_pane_todos(g_cal_pane, t, n);
+    free(t);
+}
+
 static void rows_rebuild(void)
 {
     int nn, nj, i, k, seq = 0;
@@ -1870,6 +1899,7 @@ static void rows_rebuild(void)
             --g_nrow;
         }
     }
+    cal_feed();
     // the list on show: its open notes in the user's order (the server's, with the queue's changes), then the done ones, the
     // latest ticked first
     if (cal_on()) {   // the calendar view: its month's dots from every open to-do, the list from the picked day's
@@ -1968,6 +1998,7 @@ static void w_to_utf8(const WCHAR *w, char *out, int cch)
 }
 
 static void relayout(void);
+static void cal_place(void);
 static void chips_build(void);
 static void time_close(BOOL focus_field);
 static void cal_pick_day(long long day);
@@ -2356,7 +2387,7 @@ static void layout(void)
     }
     L.list_t = L.head_h;
     L.close = R(L.W - S(10) - S(36), (L.head_h - S(36)) / 2, L.W - S(10), (L.head_h - S(36)) / 2 + S(36));
-    if (!g_tab) L.cal_btn = R(L.close.left - S(4) - S(36), L.close.top, L.close.left - S(4), L.close.bottom);
+    if (!g_tab && !g_cal_tab) L.cal_btn = R(L.close.left - S(4) - S(36), L.close.top, L.close.left - S(4), L.close.bottom);
     else SetRectEmpty(&L.cal_btn);
     if (cal_on()) {   // 할 일's month over the picked day's list; its cells shrink before the list goes under four rows' room
         int rows = month_rows(g_cal_ym), ch = (L.list_b - L.list_t - S(62) - S(8) - S(120)) / rows;
@@ -2397,10 +2428,12 @@ static void layout(void)
             L.dial_r = r;
         }
     } else SetRectEmpty(&L.sheet);
-    {   // the two lists' names are the title
+    {   // the tabs' names are the title
         int k, tx = S(10);
-        for (k = 0; k < 2; ++k) {
-            int w = (int)(text_w(f_title, TX(k ? T_NT_TAB_MEMO : T_NT_TAB_TODO)) + 0.99) + S(20);
+        for (k = 0; k < 3; ++k) {
+            int w;
+            if (k >= tab_count()) { SetRectEmpty(&L.tab[k]); continue; }
+            w = (int)(text_w(f_title, TX(tab_label(k))) + 0.99) + S(20);
             L.tab[k] = R(tx, S(6), tx + w, L.head_h - S(6));
             tx += w + S(2);
         }
@@ -2457,9 +2490,10 @@ static Hit hit_at(int x, int y)
     Hit h = {H_NONE, 0};
     int i;
     if (in_rect(&L.close, x, y)) { h.k = H_CLOSE; return h; }
-    for (i = 0; i < 2; ++i) if (in_rect(&L.tab[i], x, y)) { h.k = H_TAB; h.i = i; return h; }
-    if (!g_tab && in_rect(&L.cal_btn, x, y)) { h.k = H_CAL_BTN; return h; }
+    for (i = 0; i < 3; ++i) if (in_rect(&L.tab[i], x, y)) { h.k = H_TAB; h.i = i; return h; }
+    if (!g_tab && !g_cal_tab && in_rect(&L.cal_btn, x, y)) { h.k = H_CAL_BTN; return h; }
     if (y < L.head_h) { h.k = H_HEAD; return h; }
+    if (g_cal_tab) return h;   // the body is the calendar pane's own window
     if (g_time_open && in_rect(&L.sheet, x, y)) {
         long long now_day = today_local();
         if (in_rect(&L.pk_date, x, y)) h.k = H_PK_DATE;
@@ -2731,11 +2765,11 @@ static void draw_head(GpGraphics *g, GpSolidFill *br)
     RECT c;
     int k;
     BOOL hov = g_hover.k == H_CLOSE, prs = g_press.k == H_CLOSE && g_press_in;
-    for (k = 0; k < 2; ++k) {   // the two lists' names: the one on show in ink with a bar under it
+    for (k = 0; k < tab_count(); ++k) {   // the tabs' names: the one on show in ink with a bar under it
         RECT t = L.tab[k];
-        BOOL on = k == g_tab, th = g_hover.k == H_TAB && g_hover.i == k, tp = g_press.k == H_TAB && g_press.i == k && g_press_in;
+        BOOL on = k == cur_tab(), th = g_hover.k == H_TAB && g_hover.i == k, tp = g_press.k == H_TAB && g_press.i == k && g_press_in;
         if (!on && (th || tp)) aimon_draw_fillrr(g, br, &t, S(10), tp ? P.press : P.surface2);
-        aimon_draw_drawtext(g, br, f_title, sf_center, TX(k ? T_NT_TAB_MEMO : T_NT_TAB_TODO), &t, on ? P.ink : th ? P.ink2 : P.ink3);
+        aimon_draw_drawtext(g, br, f_title, sf_center, TX(tab_label(k)), &t, on ? P.ink : th ? P.ink2 : P.ink3);
         if (on) {
             RECT bar = R(t.left + S(10), t.bottom - S(3), t.right - S(10), t.bottom);
             aimon_draw_fillrr(g, br, &bar, S(2), P.acc);
@@ -2749,13 +2783,13 @@ static void draw_head(GpGraphics *g, GpSolidFill *br)
         else lstrcpynW(count, TX(T_NT_ALL_DONE), 48);
         count[47] = 0;
     }
-    if (count[0]) {
-        c = R(L.tab[1].right + S(8), S(3), (g_tab ? L.close.left : L.cal_btn.left) - S(4), L.head_h);
+    if (count[0] && !g_cal_tab) {
+        c = R(L.tab[tab_count() - 1].right + S(8), S(3), (g_tab ? L.close.left : L.cal_btn.left) - S(4), L.head_h);
         aimon_draw_drawtext(g, br, f_count, sf_line, count, &c, P.ink3);
     }
     if (prs || hov) aimon_draw_fillrr(g, br, &L.close, S(18), prs ? P.press : P.surface2);
     glyph(g, br, 0xE711, &L.close, P.ink2, TRUE);
-    if (!g_tab) {   // 할 일's calendar view, on (tinted) or off
+    if (!g_tab && !g_cal_tab) {   // 할 일's calendar view, on (tinted) or off
         BOOL ch = g_hover.k == H_CAL_BTN, cp = g_press.k == H_CAL_BTN && g_press_in;
         if (g_cal_view || ch || cp) aimon_draw_fillrr(g, br, &L.cal_btn, S(18), g_cal_view ? P.acc_soft : cp ? P.press : P.surface2);
         glyph(g, br, 0xE787, &L.cal_btn, g_cal_view ? P.acc : P.ink2, TRUE);
@@ -2993,13 +3027,17 @@ static void paint(HDC dc)
     GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
     GdipCreateSolidFill(P.surface, &br);
     GdipGraphicsClear(g, P.surface);
-    draw_list(g, br);
-    draw_cal_view(g, br);
+    if (!g_cal_tab) {   // the 달력 tab's pane is a window of its own over the body
+        draw_list(g, br);
+        draw_cal_view(g, br);
+    }
     // the head over the list's overscan, the undo bar and the composer
     draw_head(g, br);
-    draw_undo(g, br);
-    draw_composer(g, br);
-    draw_sheet(g, br);
+    if (!g_cal_tab) {
+        draw_undo(g, br);
+        draw_composer(g, br);
+        draw_sheet(g, br);
+    }
     if (!g_round) aimon_draw_strokerr(g, &all, 0, 1, P.hc ? P.ink : over(P.surface, P.line));
     GdipDeleteBrush((GpBrush *)br);
     GdipDeleteGraphics(g);
@@ -3250,6 +3288,7 @@ static void place_children(void)
     int lines;
     if (!g_win || !g_ed_text) return;
     layout();
+    if (g_cal_tab) { cal_place(); return; }
     MoveWindow(g_ed_text, L.field.left, L.field.top, L.field.right - L.field.left, L.field.bottom - L.field.top, TRUE);
     lines = (int)SendMessageW(g_ed_text, EM_GETLINECOUNT, 0, 0);
     {   // the scrollbar shows only while the text is longer than the field (it narrows the field, so count again after it)
@@ -3328,12 +3367,75 @@ static void focus_tools(void)
     else focus_field();
 }
 
-// The other list: 할 일 (to-dos with a time) or 메모장 (notes kept long). The draft stays; an edit ends.
+// The 달력 tab's pane covers the body (under the head), the field and the time field are hidden while it is on.
+static void cal_place(void)
+{
+    RECT rc;
+    if (!g_cal_pane || !g_win) return;
+    GetClientRect(g_win, &rc);
+    ShowWindow(g_ed_text, SW_HIDE);
+    ShowWindow(g_ed_time, SW_HIDE);
+    cal_pane_place(g_cal_pane, 1, L.head_h, rc.right - 2, rc.bottom - L.head_h - 1);
+    if (!(GetWindowLongW(g_cal_pane, GWL_STYLE) & WS_VISIBLE)) cal_pane_show(g_cal_pane, TRUE);
+}
+
+static void cal_todo_done(const char *id)
+{
+    char tid[16];
+    lstrcpynA(tid, id, (int)sizeof(tid));
+    if (!queue_job_ex(JOB_DONE, tid, NULL, 0, 0, NULL)) return;
+    rows_rebuild();
+    relayout();
+}
+
+static void tab_step(int dir);
+
+static void cal_host(CalHost *h)
+{
+    ZeroMemory(h, sizeof(*h));
+    h->pal = P;
+    h->dpi = g_dpi;
+    h->tsc = g_tsc;
+    lstrcpynW(h->face, g_face, 32);
+    h->edit_font = g_hfont;
+    h->motion = g_motion;
+    h->today = today_local;
+    h->tab_step = tab_step;
+    h->close = panel_close_now;
+    h->todo_done = cal_todo_done;
+}
+
+static void cal_restyle(void)
+{
+    CalHost h;
+    if (!g_cal_pane) return;
+    cal_host(&h);
+    cal_pane_style(g_cal_pane, &h);
+}
+
+// The tab to show: 할 일, 메모장, and 달력 while [modules] note_cal is on. The draft stays; an edit ends.
 static void tab_switch(int t)
 {
-    if (t == g_tab || g_mv >= 0 || !g_win) return;
+    BOOL was_cal = g_cal_tab;
+    if (t == cur_tab() || g_mv >= 0 || !g_win) return;
+    if (t == 2 && !(g_cfg.module_note_cal && g_cal_pane)) return;
     if (g_time_open) time_close(FALSE);
     if (g_editing) stop_edit();
+    if (t == 2) {
+        g_cal_tab = TRUE;
+        InterlockedExchange(&g_tab_saved, 2);
+        g_hover.k = H_NONE;
+        g_zone = Z_NONE;
+        set_problem(NULL);
+        relayout();   // place_children puts the pane over the body, shows it and gives it the focus
+        notes_save();
+        return;
+    }
+    if (was_cal) {
+        g_cal_tab = FALSE;
+        cal_pane_show(g_cal_pane, FALSE);
+        ShowWindow(g_ed_text, SW_SHOW);
+    }
     g_tab = t ? 1 : 0;
     InterlockedExchange(&g_tab_saved, g_tab);
     g_scroll = 0;
@@ -3349,7 +3451,24 @@ static void tab_switch(int t)
     if (g_zone == Z_CHIPS) g_zone = Z_NONE;
     relayout();
     InvalidateRect(g_ed_text, NULL, TRUE);   // its placeholder
+    if (was_cal) SetFocus(g_ed_text);
     notes_save();
+}
+
+// Ctrl+Tab: the next tab round (Ctrl+Shift+Tab the one before).
+static void tab_step(int dir)
+{
+    int n = tab_count();
+    tab_switch((cur_tab() + dir + n) % n);
+}
+
+// Ctrl+PageDown / Ctrl+PageUp: the next / the previous tab, stopping at the ends.
+static void tab_walk(int dir)
+{
+    int t = cur_tab() + dir;
+    if (t < 0) t = 0;
+    if (t >= tab_count()) t = tab_count() - 1;
+    tab_switch(t);
 }
 
 // Alt+Up / Alt+Down on a note: one place up or down in its list.
@@ -3519,7 +3638,13 @@ static BOOL panel_key(WPARAM vk)
     g_key_nav = TRUE;
     if (ctrl && (vk == VK_TAB || vk == VK_PRIOR || vk == VK_NEXT)) {   // the other list
         g_eat_char = vk == VK_TAB;
-        tab_switch(vk == VK_TAB ? !g_tab : vk == VK_NEXT ? 1 : 0);
+        if (vk == VK_TAB) tab_step(shift ? -1 : 1);
+        else tab_walk(vk == VK_NEXT ? 1 : -1);
+        return TRUE;
+    }
+    if (g_cal_tab) {   // the pane has its own keys (and the focus); here only Esc
+        if (vk == VK_ESCAPE) panel_close_now();
+        else if (g_cal_pane) SetFocus(g_cal_pane);
         return TRUE;
     }
     if (ctrl && vk == 'Z' && g_deleting[0]) { do_undo(); return TRUE; }
@@ -3594,8 +3719,8 @@ static LRESULT CALLBACK edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             // the next note, Shift+Enter breaks the line); its WM_CHAR (a line feed) is eaten
             if (wp == VK_RETURN && ctrl && !shift) { g_eat_char = TRUE; if (do_send()) panel_close_now(); return 0; }
             if (wp == VK_ESCAPE) { g_eat_char = TRUE; escape(); return 0; }
-            if (wp == VK_TAB && ctrl) { g_eat_char = TRUE; tab_switch(!g_tab); return 0; }
-            if (ctrl && (wp == VK_PRIOR || wp == VK_NEXT)) { tab_switch(wp == VK_NEXT ? 1 : 0); return 0; }
+            if (wp == VK_TAB && ctrl) { g_eat_char = TRUE; tab_step(shift ? -1 : 1); return 0; }
+            if (ctrl && (wp == VK_PRIOR || wp == VK_NEXT)) { tab_walk(wp == VK_NEXT ? 1 : -1); return 0; }
             // Tab: into the list, the first note; Shift+Tab the last. Not while an IME composes: Windows hands that Tab to the
             // IME as VK_PROCESSKEY, never as VK_TAB. The time chips come after the last note (Tab in the list).
             if (wp == VK_TAB) { g_eat_char = TRUE; if (g_nrow > 0) focus_row(shift ? g_nrow - 1 : 0, TRUE); else focus_tools(); return 0; }
@@ -3776,7 +3901,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         if (def == HTCLIENT && wnd == g_win) {
             ScreenToClient(wnd, &pt);
             if (pt.y < L.head_h && !in_rect(&L.close, pt.x, pt.y) && !in_rect(&L.tab[0], pt.x, pt.y) && !in_rect(&L.tab[1], pt.x, pt.y) &&
-                !in_rect(&L.cal_btn, pt.x, pt.y))
+                !in_rect(&L.tab[2], pt.x, pt.y) && !in_rect(&L.cal_btn, pt.x, pt.y))
                 return HTCAPTION;
         }
         return def;
@@ -3927,14 +4052,14 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         break;
     case WM_CHAR:
         if (g_eat_char) { g_eat_char = FALSE; return 0; }
-        if (wp >= 32 && wp != 127 && g_ed_text) {   // the first printable key: the field takes it
+        if (wp >= 32 && wp != 127 && g_ed_text && !g_cal_tab) {   // the first printable key: the field takes it
             focus_field();
             SendMessageW(g_ed_text, WM_CHAR, wp, lp);
             return 0;
         }
         return 0;
     case WM_IME_STARTCOMPOSITION: case WM_IME_COMPOSITION: case WM_IME_ENDCOMPOSITION: case WM_IME_CHAR:
-        if (wnd == g_win && g_ed_text && GetFocus() != g_ed_text && GetFocus() != g_ed_time) {
+        if (wnd == g_win && g_ed_text && !g_cal_tab && GetFocus() != g_ed_text && GetFocus() != g_ed_time) {
             focus_field();
             return SendMessageW(g_ed_text, msg, wp, lp);
         }
@@ -3987,7 +4112,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             HWND f = GetFocus();
             g_focus_keep = f && (f == wnd || IsChild(wnd, f)) ? f : NULL;
         } else if (!HIWORD(wp) && !g_closing) {
-            HWND f = g_focus_keep && IsWindow(g_focus_keep) && IsWindowVisible(g_focus_keep) ? g_focus_keep : g_ed_text;
+            HWND f = g_focus_keep && IsWindow(g_focus_keep) && IsWindowVisible(g_focus_keep) ? g_focus_keep : g_cal_tab && g_cal_pane ? g_cal_pane : g_ed_text;
             if (f) SetFocus(f);   // a click on a row or a chip moves it on from here
         }
         return 0;
@@ -3996,6 +4121,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             pal_load();
             brush_make();
             dwm_style(wnd);
+            cal_restyle();
             InvalidateRect(wnd, NULL, FALSE);
         }
         break;
@@ -4006,6 +4132,7 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             fonts_ensure();
             edit_font_make();
             SetWindowPos(wnd, NULL, to->left, to->top, to->right - to->left, to->bottom - to->top, SWP_NOZORDER | SWP_NOACTIVATE);
+            cal_restyle();
             relayout();
         }
         return 0;
@@ -4029,6 +4156,8 @@ static LRESULT CALLBACK win_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             if (g_hfont) { DeleteObject(g_hfont); g_hfont = NULL; }
             if (g_br_field) { DeleteObject(g_br_field); g_br_field = NULL; }
             free_back();
+            if (g_cal_pane) { cal_pane_destroy(g_cal_pane); g_cal_pane = NULL; }   // a delete waiting for its 되돌리기 is sent now
+            g_cal_tab = FALSE;
             g_win = g_ed_text = g_ed_time = g_focus_keep = NULL;
             g_editing = g_time_open = FALSE;
             g_deleting[0] = 0;
@@ -4144,7 +4273,13 @@ static void panel_open(void)
     fonts_ensure();
     edit_font_make();
     brush_make();
-    g_tab = g_tab_saved ? 1 : 0;   // the list shown when it last closed
+    {   // the tab shown when it last closed (a saved 달력 with the module off is 할 일)
+        LONG s = g_tab_saved;
+        if (s == 2 && !g_cfg.module_note_cal) { s = 0; InterlockedExchange(&g_tab_saved, 0); }
+        g_tab = s == 1 ? 1 : 0;
+        g_cal_tab = s == 2;
+        g_cal_pane = NULL;
+    }
     g_mv = -1;
     g_mv_armed = FALSE;
     g_ed_text = make_edit(WS_VISIBLE | ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL, 101);
@@ -4152,6 +4287,12 @@ static void panel_open(void)
     field_bar_theme();
     g_ed_time = make_edit(ES_AUTOHSCROLL, 102);
     if (!g_ed_text || !g_ed_time) { DestroyWindow(g_win); return; }
+    if (g_cfg.module_note_cal) {
+        CalHost ch;
+        cal_host(&ch);
+        g_cal_pane = cal_pane_create(g_win, &ch);
+    }
+    if (!g_cal_pane) g_cal_tab = FALSE;
     dwm_style(g_win);
     // fresh state; a draft not sent last time comes back
     g_editing = g_time_open = FALSE;
@@ -4188,7 +4329,8 @@ static void panel_open(void)
     SetForegroundWindow(g_win);
     // the caret waits in the text field at the end of any draft (Kim 2026-12-07: focused on the input initially); Up from its
     // first line still reaches the notes
-    SetFocus(g_ed_text);
+    if (g_cal_tab && g_cal_pane) SetFocus(g_cal_pane);
+    else SetFocus(g_ed_text);
     {
         int len = GetWindowTextLengthW(g_ed_text);
         SendMessageW(g_ed_text, EM_SETSEL, (WPARAM)len, (LPARAM)len);
@@ -4212,6 +4354,19 @@ void notes_config_changed(void)
         if (g_card_id[0]) {
             if (secretary_note_shown()) secretary_note_hide();
             g_card_id[0] = 0;
+        }
+    }
+    if (g_win && !g_closing) {   // the 달력 tab follows [modules] note_cal while the panel is open
+        if (!g_cfg.module_note_cal && g_cal_pane) {
+            if (g_cal_tab) tab_switch(0);
+            cal_pane_destroy(g_cal_pane);
+            g_cal_pane = NULL;
+            relayout();
+        } else if (g_cfg.module_note_cal && !g_cal_pane) {
+            CalHost ch;
+            cal_host(&ch);
+            g_cal_pane = cal_pane_create(g_win, &ch);
+            relayout();
         }
     }
     if (!g_cfg.module_shortcuts && g_tip_app >= 0) {
@@ -4248,7 +4403,8 @@ int notes_targets(const RECT *monitor, ClickTarget *out, int room)
     if (!g_win || !IsWindowVisible(g_win) || IsIconic(g_win)) return 0;
     list = R(0, L.list_t, L.W, L.list_b);
     target_add(monitor, out, room, &n, L.close, NULL);
-    target_add(monitor, out, room, &n, L.tab[1 - g_tab], NULL);
+    for (i = 0; i < tab_count(); ++i) if (i != cur_tab()) target_add(monitor, out, room, &n, L.tab[i], NULL);
+    if (g_cal_tab) return n + cal_pane_targets(g_cal_pane, monitor, out + n, room - n);
     for (i = 0; i < g_nrow; ++i) {
         RECT rr, ck, body;
         if (!g_row[i].id[0]) continue;

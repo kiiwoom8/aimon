@@ -675,6 +675,43 @@ static void keys_check(void)
     printf("%d key and draft checks failed\n", g_kfail);
 }
 
+// The 달력 tab (aimon_cal.c) with [modules] note_cal on: the pane over the body in light and dark, the tabs' keys, and back to 할 일.
+// No network here: the pane shows its "loading" / offline state and the timed to-dos fed from the list.
+static void cal_tab_check(void)
+{
+    int fail = 0;
+    g_cfg.module_note_cal = 1;
+    reset_data(FALSE);
+    feed(9);
+    open_panel(pal_light, 0, 0, 96);
+    PostMessageW(g_win, WM_NT_VIEW, 0, 0);
+    pump(100);
+    if (!g_cal_pane || tab_count() != 3) { printf("cal: no pane / tab count %d\n", tab_count()); ++fail; }
+    tab_step(1);   // 할 일 -> 메모장
+    tab_step(1);   // -> 달력
+    pump(300);
+    if (!g_cal_tab || cur_tab() != 2 || g_tab_saved != 2) { printf("cal: Ctrl+Tab did not reach the 달력 tab\n"); ++fail; }
+    if (g_cal_pane && !(GetWindowLongW(g_cal_pane, GWL_STYLE) & WS_VISIBLE)) { printf("cal: pane not shown\n"); ++fail; }
+    if (IsWindowVisible(g_ed_text)) { printf("cal: the field is still shown\n"); ++fail; }
+    save(L"cal-light");
+    tab_step(1);   // -> 할 일 again
+    if (g_cal_tab || cur_tab() != 0 || !IsWindowVisible(g_ed_text)) { printf("cal: back to 할 일 failed\n"); ++fail; }
+    tab_switch(2);
+    pump(100);
+    DestroyWindow(g_win);
+    pump(50);
+    open_panel(pal_dark, 0, 0, 144);   // the tab it closed on (달력) comes back
+    pump(300);
+    if (!g_cal_tab) { printf("cal: the last tab was not kept\n"); ++fail; }
+    save(L"cal-dark-150dpi");
+    g_cfg.module_note_cal = 0;
+    notes_config_changed();
+    if (g_cal_tab || g_cal_pane) { printf("cal: module off left the tab on\n"); ++fail; }
+    tab_switch(0);
+    printf("%d cal tab checks failed\n", fail);
+    g_warn += fail;
+}
+
 int main(void)
 {
     GdiplusStartupInput input = {1, NULL, FALSE, FALSE};
@@ -731,6 +768,7 @@ int main(void)
     long_text_check();
     picker_check();
     keys_check();
+    cal_tab_check();
     if (g_win) { g_closing = TRUE; DestroyWindow(g_win); }
     printf("%d warnings\n", g_warn);
     {

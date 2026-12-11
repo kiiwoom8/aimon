@@ -3,7 +3,7 @@ WINDRES ?= windres
 # EXTRA_CFLAGS=-DAIMON_STORE builds the Microsoft Store flavour: no self-update (update.c; docs/LAUNCH.md)
 CFLAGS = -Wall -Wextra -O2 -std=gnu11 $(EXTRA_CFLAGS)
 LDFLAGS = -mwindows -lgdi32 -luser32 -lshell32 -ladvapi32 -lwtsapi32 -lwinmm -lole32 -loleaut32 -luuid -lcomdlg32 -lwininet -lgdiplus
-SRCS = main.c config.c input.c hint.c tray.c uia.c snippet.c update.c shutdown.c touchpad.c zoom.c secretary.c secretary_motion.c tailmon_core.c zsync.c tailmon_presence.c aimon_net.c aimon_pair.c recorder.c aimon_packs.c aimon_widget.c aimon_report.c aimon_parcel.c aimon_handoff.c aimon_snap.c aimon_text.c aimon_notes.c
+SRCS = main.c config.c input.c hint.c tray.c uia.c snippet.c update.c shutdown.c touchpad.c zoom.c secretary.c secretary_motion.c tailmon_core.c zsync.c tailmon_presence.c aimon_net.c aimon_pair.c recorder.c aimon_packs.c aimon_widget.c aimon_report.c aimon_parcel.c aimon_handoff.c aimon_snap.c aimon_text.c aimon_notes.c aimon_cal.c
 SRCS += aimon_alarm.c aimon_alarm_guard.c aimon_alarm_owner.c aimon_alarm_ring.c aimon_alarm_sched.c aimon_aware.c aimon_web.c notice.c stuck.c zlinks.c
 OBJS = $(SRCS:.c=.o)
 RESOBJ = vim.res.o
@@ -33,7 +33,8 @@ update.o: update.c common.h version.h FORCE
 .PHONY: FORCE
 FORCE:
 aimon_alarm_owner.o: aimon_alarm_owner.h
-aimon_notes.o: aimon_draw.h
+aimon_notes.o: aimon_draw.h aimon_cal.h
+aimon_cal.o: aimon_draw.h aimon_cal.h
 aimon_handoff.o: aimon_handoff.h
 secretary.o secretary_motion.o tailmon_core.o: tailmon_core.h
 secretary.o secretary_motion.o: secretary_motion.h
@@ -198,7 +199,7 @@ tools/lock_test.exe: tools/lock_test.c input.c $(LOCK_TEST_OBJS) common.h
 NOTES_PREVIEW_OBJS = $(filter-out main.o aimon_notes.o,$(OBJS))
 notes-preview: tools/notes_preview.exe
 
-tools/notes_preview.exe: tools/notes_preview.c aimon_notes.c aimon_notes_core.h aimon_draw.h $(NOTES_PREVIEW_OBJS) common.h
+tools/notes_preview.exe: tools/notes_preview.c aimon_notes.c aimon_cal.h aimon_notes_core.h aimon_draw.h $(NOTES_PREVIEW_OBJS) common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/notes_preview.c $(NOTES_PREVIEW_OBJS) -mconsole $(filter-out -mwindows,$(LDFLAGS))
 
 # Where zoom.c puts the pinch's fingers: both inside the window under the pointer

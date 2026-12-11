@@ -807,6 +807,13 @@ int  notes_stop(DWORD until);                   // tailmon_presence_stop: the wo
 void notes_on_timer(void);                      // tailmon_presence_on_timer, every 3 s: the due note's card, the tip, the foreground app's day
 void notes_config_changed(void);                // UI thread: [modules] note / shortcuts switched off closes the panel and its cards
 void notes_wake(void);                          // any thread: the account's `notes` document changed
+// aimon_cal.c: the notes panel's 달력 tab (docs/SERVER.md "달력"); its own worker thread, tailmon_call slot 6
+void cal_wake(void);                            // any thread: the account's `cal` document changed (the long poll's `docs.cal`)
+void cal_stop_begin(void);                      // tailmon_presence_stop: the worker is told to stop (no wait)
+int  cal_stop(DWORD until);                     // tailmon_presence_stop: the worker ends; returns 1 if it did not by `until`
+// tailmon_presence.c: one POST to the agenda service (`path` like "/agenda/state", `extra` = JSON members after the channel, e.g.
+// ",\"write\":true" or ""): the malloc'd answer or NULL (why = the reason). Own connection: only the calendar worker calls it.
+char *tailmon_agenda_call(const char *path, const char *extra, char *why, int cch);
 BOOL notes_can_open(void);                      // signed in with Google: the bubble offers 메모
 void notes_open(void);                          // the bubble's 메모: the notes panel (a second call closes it)
 int  notes_targets(const RECT *monitor, ClickTarget *out, int room);   // UI thread: the open panel's circles, rows, chips and buttons (click hints skip our own process)
