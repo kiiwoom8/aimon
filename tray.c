@@ -54,6 +54,8 @@ static const WCHAR HELP_TITLE[] =
 #define IDM_REC_AIMON  1028   // 화면 녹화: only Tailmon
 #define IDM_REC_STOP   1029   // 녹화 중지
 #define IDM_REC_FOLDER 1030   // 녹화 폴더 열기
+#define IDM_REC_AUDIO  1116   // 화면 녹화: sound only (.m4a)
+#define IDM_MOD_MIC    1117   // 모듈: the recording's microphone on / off ([modules] record_mic)
 #define IDM_SNIP       1115   // 캡처: the snipping tool (snip.c)
 #define IDM_MOD_LOCK   1036   // 모듈: the keyboard lock module on / off ([modules] lock)
 #define IDM_MOD_CAL    1037   // 모듈: 일정 알림 on / off ([modules] calendar; Google Calendar is connected on the web page)
@@ -805,6 +807,7 @@ static void append_record_menu(HMENU menu, const WCHAR *hk)
     if (!front)
         EnableMenuItem(sub, IDM_REC_WINDOW, MF_BYCOMMAND | MF_GRAYED);
     append_item(sub, IDM_REC_AIMON, TX(T_REC_AIMON_ITEM), NULL, FALSE);
+    append_item(sub, IDM_REC_AUDIO, TX(T_REC_AUDIO_ITEM), NULL, FALSE);
     {
         WCHAR snip_hk[64];
         format_hotkey(&g_cfg.snip_hotkey, snip_hk, 64);
@@ -834,6 +837,7 @@ static void append_module_menu(HMENU menu)
     append_item(sub, IDM_MOD_VIM, TX(T_MOD_VIM), NULL, g_cfg.module_vim != 0);
     append_item(sub, IDM_MOD_LOCK, TX(T_MOD_LOCK), NULL, g_cfg.module_lock != 0);
     append_item(sub, IDM_MOD_REC, TX(T_REC_TITLE), NULL, g_cfg.module_record != 0);
+    if (g_cfg.module_record) append_item(sub, IDM_MOD_MIC, TX(T_MOD_MIC), NULL, g_cfg.record_mic != 0);   // 녹화에 마이크 넣기
     append_item(sub, IDM_MOD_CAL, TX(T_MOD_CAL), NULL, g_cfg.module_calendar != 0);        // 일정 알림
     append_item(sub, IDM_MOD_WEATHER, TX(T_MOD_WEATHER), NULL, g_cfg.module_weather != 0);   // 날씨 기분
     append_item(sub, IDM_MOD_CLIP, TX(T_MOD_CLIP), NULL, g_cfg.module_clip != 0);            // 클립보드 보내기
@@ -1226,6 +1230,9 @@ BOOL tray_on_command(WORD id)
     case IDM_MOD_REC:
         toggle_module(L"record", g_cfg.module_record);
         return TRUE;
+    case IDM_MOD_MIC:
+        toggle_module(L"record_mic", g_cfg.record_mic);
+        return TRUE;
     case IDM_MOD_CAL:
         toggle_module(L"calendar", g_cfg.module_calendar);
         return TRUE;
@@ -1280,6 +1287,9 @@ BOOL tray_on_command(WORD id)
         return TRUE;
     case IDM_REC_AIMON:
         recorder_start(REC_MODE_AIMON, NULL);
+        return TRUE;
+    case IDM_REC_AUDIO:
+        recorder_start(REC_MODE_AUDIO, NULL);
         return TRUE;
     case IDM_SNIP:
         snip_open(-1);
@@ -1402,8 +1412,8 @@ static void build_help_rows(void)
         help_add_header(L"Screen recording");
         help_add_hotkey(&g_cfg.record_hotkey,
                         g_cfg.record_mode == REC_MODE_ASK
-                            ? L"Record the screen, a window or only Tailmon (a menu asks); again = stop and save"
-                            : L"Start recording (record_mode); again = stop and save to Videos\\Aimon");
+                            ? L"Record the screen, a window, only Tailmon or only your voice (a menu asks), with the PC's sound and your microphone (record_mic); again = stop and save"
+                            : L"Start recording (record_mode) with the PC's sound and your microphone; again = stop and save to Videos\\Aimon");
     }
     if (g_cfg.module_record && g_cfg.snip_hotkey.vk) {
         help_add_header(L"Screen capture");

@@ -523,7 +523,7 @@ The same tab holds the installed community modules and the community directory, 
 | 폰 배터리 (`battery`) | The phone publishes its battery % and whether it charges (a change of 5 points or plugging, at most every 5 minutes); the PC shows it in the account window's device list and the web page's device list, and one card at 15 % or less unplugged | Nothing is published or shown |
 | 화면 보내기 (`snap`) | PC only: `Alt+Shift+S` (`snap_hotkey`) starts Windows' snipping tool; the snip is saved as a PNG and goes to the phone as a file, the pet carrying it as she carries any parcel | The hotkey reaches the apps |
 | 바로가기 추천 (`shortcut_tips`, default on; PC only) | Once a week at most a card asks "<앱>을(를) 바로가기에 넣을까요?" for an app you used on 5 of the last 7 days that is not among your shortcuts: **넣기** puts it in the first free slot, **괜찮아요** never asks about that app again. Shortcuts are web addresses (or Claude), so only apps that have one are counted (Slack, Discord, Spotify, Notion, Telegram, Teams, Outlook, Word, Excel, PowerPoint, VS Code, Figma, Zoom, WhatsApp, ChatGPT, Claude), by exe file name and once a day; the count stays in `Aimon.apps` beside your settings file and is never sent anywhere | No app is counted; no card |
-| 화면 녹화 (`record`) | [Screen recording](#screen-recording) with `Ctrl+Alt+R` or the bubble's 화면 녹화, and [Screen capture](#screen-capture) with `Ctrl+Alt+S` (the menu's 4 캡처); on the phone the bubble's 화면 녹화 opens a menu in the PC's order: the recording first (the whole screen, or only 아이몬 on green; the phone's own sound with `record_audio`; MP4 in Movies/Aimon), then **캡처** last (the snipping tool: a frozen picture of the screen, **사각형** with adjustable corners, **자유형** lasso with the outside transparent, or **전체 화면**; there are no windows on a phone; the result is on the clipboard as an image, in Pictures/Aimon when `snip_save` is on, with a notification for 공유 and 열기; a protected screen comes out black and is told, not saved; the picture is taken with no question when the 이 페이지 추가 accessibility service is on (Android 11+), else after Android's capture consent) | The hotkey reaches the apps; the bubble has no 화면 녹화; nothing records |
+| 화면 녹화 (`record`) | [Screen recording](#screen-recording) with `Ctrl+Alt+R` or the bubble's 화면 녹화, and [Screen capture](#screen-capture) with `Ctrl+Alt+S` (the menu's 4 캡처); on the phone the bubble's 화면 녹화 opens a menu in the PC's order: the recording first (the whole screen, or only 아이몬 on green; the phone's own sound with `record_audio` and your microphone with `record_mic`; MP4 in Movies/Aimon), then **캡처**, then **음성만** (only sound, an .m4a in Music/Aimon) (the snipping tool: a frozen picture of the screen, **사각형** with adjustable corners, **자유형** lasso with the outside transparent, or **전체 화면**; there are no windows on a phone; the result is on the clipboard as an image, in Pictures/Aimon when `snip_save` is on, with a notification for 공유 and 열기; a protected screen comes out black and is told, not saved; the picture is taken with no question when the 이 페이지 추가 accessibility service is on (Android 11+), else after Android's capture consent) | The hotkey reaches the apps; the bubble has no 화면 녹화; nothing records |
 
 Tailmon herself, Shift twice for the shortcuts bubble, and scheduled shutdown are not modules: they always run. The
 switches live in `[modules]` of `Aimon.ini` too (`note = 1`, `note_cal = 1` (the 달력 tab; `note = 0` hides it too), `shortcuts = 1`, `alarm = 1`, `alarm_wake = 0`, `alarm_slide = 1`, `vim = 1`, `lock = 1`, `record = 1`, `shortcut_tips = 1`, `calendar = 0`, `weather = 0`, `calendar_lead = 10`, `weather_line = 1`, `clip = 0`, `clip_hotkey = none`, `clip_link = 1`, `notif = 0`, `find = 0`, `battery = 0`, `snap = 0`, `snap_hotkey = Alt+Shift+S`; the city is the account's, kept in `weather_city`); a settings file from before 2026-12-02
@@ -565,7 +565,7 @@ On the PC the language is also `[secretary] lang = auto | ko | en | ja` in `Aimo
 
 `Ctrl+Alt+R` (`record_hotkey`, change it on the web page or in `Aimon.ini`) starts a recording; press it again, or
 click the red **● REC** label at the top of the screen, to stop and save. With `record_mode = ask` (the default)
-a small menu asks what to record (keys `1` `2` `3`):
+a small menu asks what to record (keys `1` `2` `3`, `4` is the capture, `5` the voice alone):
 
 1. **화면**: the monitor under the pointer, everything on it, Tailmon included.
 2. **창**: the window that was in front when you pressed the hotkey, alone. The video keeps the window's size from
@@ -575,9 +575,12 @@ a small menu asks what to record (keys `1` `2` `3`):
    frames for a large window).
 3. **Aimon만**: only Tailmon, on the monitor she is on, over chroma green (`#00FF00`), for keying her out in a video
    editor. Her own pictures are recorded, so nothing behind her shows.
+5. **음성만**: no picture, only sound, an AAC `.m4a` (`Aimon <date> <time> 음성.m4a`): your microphone and the PC's sound
+   as set below; with both switched off the microphone is used.
 
 The video is an H.264 MP4 (`record_fps` frames a second, default 30, up to 60) with the sound the PC plays
-(`record_audio = 1`, AAC; your microphone is not recorded), saved as `Videos\Aimon\Aimon <date> <time> <화면|창|Aimon>.mp4`
+(`record_audio = 1`, AAC) and your microphone (`record_mic = 1`; 모듈 → 화면 녹화 on the web page, or the PC's private
+menu 모듈 → 녹화에 마이크 넣기), saved as `Videos\Aimon\Aimon <date> <time> <화면|창|Aimon>.mp4`
 (`record_folder` for another folder). A balloon names the file when it is saved; click it to open the folder. The
 pointer is drawn into screen and window videos (`record_cursor = 0` leaves it out). The REC label itself never
 appears in the video (Windows 10 2004 and later). The same choices are under **화면 녹화** in the PC’s private web settings, which can start and stop a recording remotely.
@@ -585,7 +588,17 @@ appears in the video (Windows 10 2004 and later). The same choices are under **�
 How it records: the screen through DXGI Desktop Duplication (about 2-6 ms a 1080p frame; GDI took 20-25 ms, which
 stuttered below 30 fps), falling back to GDI where duplication is unavailable; Media Foundation's H.264 encoder
 (the graphics card's when there is one) and AAC encoder; the sound through WASAPI loopback of the default output
-device. A recording starts 0.4-1 s after the hotkey while the encoder and the sound device open. Windows N editions
+device. A recording starts 0.4-1 s after the hotkey while the encoder and the sound devices open.
+The sound is one timeline: the first frame's clock stamps every sound packet, a silence (nothing plays) or a gap the
+device reports is filled with exact zeros, a microphone whose clock drifts from the PC's is corrected one sample at a
+time once it is 5 ms off (the video and the voice stay within one frame over an hour), and the mix has a soft limiter so
+voice over loud music never clips. The microphone is the one Windows uses by default (`record_mic_device` in `[modules]`
+of `Aimon.ini` picks another by a part of its name; it is this PC's own setting, never synced); `record_mic_gain`
+(-12 to +24 dB, default 0) sets how loud it is in the mix, `record_tracks = split` writes the PC's sound and the microphone as
+two audio tracks of one MP4 (a video editor can mix them; `mix` is one track, the default), and `record_audio_kbps`
+(96, 128, 192, 256, 320; default 192) sets the AAC rate. The PC's AAC encoder stops at 192, so 256 and 320 record at 192
+here (the phone uses them all); noise suppression (`record_mic_ns`) is the phone's only. A microphone that cannot open
+(blocked in Windows' privacy settings, unplugged) leaves the recording as before and the balloon adds 마이크 없음. Windows N editions
 without the Media Feature Pack cannot record (the balloon says so). Sound in a format the AAC encoder does not take
 (other than 44.1 or 48 kHz) is left out and the video still records. Larger than 3840 x 2160 sources are scaled down.
 
@@ -1037,7 +1050,7 @@ created on first run documents every option with a comment. The most useful
 ones:
 
 - `[modules]`: `vim`, `lock`, `record`, `calendar`, `weather`, `clip`, `notif`, `find`, `battery` and `snap` (1 = on, the PC <-> phone tools also `clip_hotkey` (default none), `clip_link` (default 1) and `snap_hotkey` (default `Alt+Shift+S`), the [Modules](#modules); `calendar_lead` 5/10/15/30 and `weather_line` are shared too), `record_hotkey` (default `Ctrl+Alt+R`),
-  `record_mode` (`ask`, `screen`, `window` or `aimon`), `record_audio`, `record_fps` (10-60, default 30),
+  `record_mode` (`ask`, `screen`, `window`, `aimon` or `audio`), `record_audio`, `record_mic`, `record_mic_gain`, `record_mic_device`, `record_audio_kbps`, `record_tracks` (`mix` or `split`), `record_mic_ns`, `record_fps` (10-60, default 30),
   `record_cursor`, `record_folder` (empty = `Videos\Aimon`); all but `record_folder` are shared by every PC of
   the account ([Screen recording](#screen-recording)); `snip_hotkey` (default `Ctrl+Alt+S`), `snip_mode` (`rect`, `free`, `window`, `screen`) and
   `snip_save` (1 = keep the picture in `Pictures\Aimon`), shared too ([Screen capture](#screen-capture))

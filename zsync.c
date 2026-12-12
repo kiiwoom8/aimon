@@ -82,7 +82,8 @@ typedef struct { int v[PET_KEYS]; } PetSet;
 // 바로가기 추천 (shortcut_tips) came after the first twelve; the two hotkeys are numbers like record_hotkey.
 // 메모, 바로가기 and 알람 (note, shortcuts, alarm, alarm_wake) came after the first twenty-one.
 // 화면 캡처 (snip_hotkey, snip_mode, snip_save) came after note_cal; the hotkey is a number like record_hotkey, the mode its name.
-#define MOD_KEYS 30
+#define MOD_KEYS 35
+#define MOD_KEYS_V8 30  // the keys of the record written before the recording's microphone
 #define MOD_KEYS_V7 27  // the keys of the record written before the snipping tool
 #define MOD_KEYS_V6 26  // the keys of the record written before the 달력 tab (note_cal)
 #define MOD_KEYS_V5 25  // the keys of the record written before alarm_slide
@@ -91,20 +92,23 @@ typedef struct { int v[PET_KEYS]; } PetSet;
 #define MOD_KEYS_V2 8   // the keys of the record written before 일정 알림 / 날씨 기분
 enum { MK_VIM, MK_RECORD, MK_HOTKEY, MK_MODE, MK_AUDIO, MK_FPS, MK_CURSOR, MK_LOCK, MK_CAL, MK_LEAD, MK_WEATHER, MK_WLINE,
        MK_CLIP, MK_CLIPKEY, MK_CLIPLINK, MK_NOTIF, MK_FIND, MK_BATTERY, MK_SNAP, MK_SNAPKEY, MK_TIPS,
-       MK_NOTE, MK_SHORTCUTS, MK_ALARM, MK_ALARMWAKE, MK_ALARMSLIDE, MK_NOTECAL, MK_SNIPKEY, MK_SNIPMODE, MK_SNIPSAVE };
+       MK_NOTE, MK_SHORTCUTS, MK_ALARM, MK_ALARMWAKE, MK_ALARMSLIDE, MK_NOTECAL, MK_SNIPKEY, MK_SNIPMODE, MK_SNIPSAVE,
+       MK_MIC, MK_MICGAIN, MK_KBPS, MK_TRACKS, MK_MICNS };
 #define MK_IS_HOTKEY(k) ((k) == MK_HOTKEY || (k) == MK_CLIPKEY || (k) == MK_SNAPKEY || (k) == MK_SNIPKEY)
-#define MK_IS_MODE(k) ((k) == MK_MODE || (k) == MK_SNIPMODE)   // the mode's name on the wire
+#define MK_IS_MODE(k) ((k) == MK_MODE || (k) == MK_SNIPMODE || (k) == MK_TRACKS)   // the mode's name on the wire
 static const char *const mod_key[MOD_KEYS] = {"vim", "record", "record_hotkey", "record_mode", "record_audio",
                                               "record_fps", "record_cursor", "lock", "calendar", "calendar_lead",
                                               "weather", "weather_line", "clip", "clip_hotkey", "clip_link", "notif",
                                               "find", "battery", "snap", "snap_hotkey", "shortcut_tips",
-                                              "note", "shortcuts", "alarm", "alarm_wake", "alarm_slide", "note_cal", "snip_hotkey", "snip_mode", "snip_save"};
+                                              "note", "shortcuts", "alarm", "alarm_wake", "alarm_slide", "note_cal", "snip_hotkey", "snip_mode", "snip_save",
+                                              "record_mic", "record_mic_gain", "record_audio_kbps", "record_tracks", "record_mic_ns"};
 static const WCHAR *const mod_wkey[MOD_KEYS] = {L"vim", L"record", L"record_hotkey", L"record_mode",
                                                 L"record_audio", L"record_fps", L"record_cursor", L"lock",
                                                 L"calendar", L"calendar_lead", L"weather", L"weather_line", L"clip",
                                                 L"clip_hotkey", L"clip_link", L"notif", L"find", L"battery", L"snap",
                                                 L"snap_hotkey", L"shortcut_tips", L"note", L"shortcuts", L"alarm",
-                                                L"alarm_wake", L"alarm_slide", L"note_cal", L"snip_hotkey", L"snip_mode", L"snip_save"};
+                                                L"alarm_wake", L"alarm_slide", L"note_cal", L"snip_hotkey", L"snip_mode", L"snip_save",
+                                                L"record_mic", L"record_mic_gain", L"record_audio_kbps", L"record_tracks", L"record_mic_ns"};
 typedef struct { int v[MOD_KEYS]; } ModSet;
 
 typedef struct {
@@ -412,6 +416,22 @@ static void format_mods(ModSet *out)
     out->v[MK_SNIPKEY] = g_cfg.snip_hotkey.vk ? (int)(g_cfg.snip_hotkey.mods << 16 | g_cfg.snip_hotkey.vk) : 0;
     out->v[MK_SNIPMODE] = g_cfg.snip_mode;
     out->v[MK_SNIPSAVE] = g_cfg.snip_save ? 1 : 0;
+    out->v[MK_MIC] = g_cfg.record_mic ? 1 : 0;
+    out->v[MK_MICGAIN] = g_cfg.record_mic_gain;
+    out->v[MK_KBPS] = g_cfg.record_audio_kbps;
+    out->v[MK_TRACKS] = g_cfg.record_tracks;
+    out->v[MK_MICNS] = g_cfg.record_mic_ns ? 1 : 0;
+}
+
+// The wire name of a string-valued key (the hotkey keys are handled apart) and its number back.
+static const WCHAR *mode_name_of(int k, int v)
+{
+    return k == MK_SNIPMODE ? snip_mode_name(v) : k == MK_TRACKS ? record_tracks_name(v) : record_mode_name(v);
+}
+
+static int mode_parse_of(int k, const WCHAR *w)
+{
+    return k == MK_SNIPMODE ? snip_mode_parse(w) : k == MK_TRACKS ? record_tracks_parse(w) : record_mode_parse(w);
 }
 
 static BOOL mods_equal(const ModSet *a, const ModSet *b)
@@ -442,7 +462,7 @@ static int mods_value(const char *p, int k)
                 Hotkey hk;
                 if (parse_hotkey(w, &hk)) out = hk.vk ? (int)(hk.mods << 16 | hk.vk) : 0;
             } else {
-                out = k == MK_SNIPMODE ? snip_mode_parse(w) : record_mode_parse(w);
+                out = mode_parse_of(k, w);
                 if (out < 0) out = PET_UNSET;
             }
         }
@@ -454,6 +474,17 @@ static int mods_value(const char *p, int k)
         long n = strtol(p, &end, 10);
         if (end == p) return PET_UNSET;
         return n < 10 ? 10 : n > 60 ? 60 : (int)n;
+    }
+    if (k == MK_MICGAIN) {   // signed: pet_value would take a negative one for unset
+        char *end;
+        long n = strtol(p, &end, 10);
+        if (end == p) return PET_UNSET;
+        return n < -12 ? -12 : n > 24 ? 24 : (int)n;
+    }
+    if (k == MK_KBPS) {
+        char *end;
+        long n = strtol(p, &end, 10);
+        return end != p && (n == 96 || n == 128 || n == 192 || n == 256 || n == 320) ? (int)n : PET_UNSET;
     }
     if (k == MK_LEAD) {
         char *end;
@@ -470,7 +501,7 @@ static void mods_json(Buf *b, int k, int v)
     WCHAR w[64];
     if (MK_IS_HOTKEY(k) || MK_IS_MODE(k)) {
         if (MK_IS_HOTKEY(k)) hotkey_text(v, w, 64);
-        else lstrcpynW(w, k == MK_SNIPMODE ? snip_mode_name(v) : record_mode_name(v), 64);
+        else lstrcpynW(w, mode_name_of(k, v), 64);
         if (WideCharToMultiByte(CP_UTF8, 0, w, -1, num, sizeof(num), NULL, NULL) <= 0) strcpy(num, "none");
         buf_json(b, num);
         return;
@@ -484,7 +515,7 @@ static BOOL mods_save(int k, int v)
 {
     WCHAR w[64];
     if (MK_IS_HOTKEY(k)) hotkey_text(v, w, 64);
-    else if (MK_IS_MODE(k)) lstrcpynW(w, k == MK_SNIPMODE ? snip_mode_name(v) : record_mode_name(v), 64);
+    else if (MK_IS_MODE(k)) lstrcpynW(w, mode_name_of(k, v), 64);
     else _snwprintf(w, 63, L"%d", v), w[63] = 0;
     return config_save_value(L"modules", mod_wkey[k], w);
 }
@@ -679,6 +710,8 @@ static BOOL read_mods_base(ModSet *base, const char *account)
             w[wn / sizeof(WCHAR)] = 0;
             ok = WideCharToMultiByte(CP_UTF8, 0, w, -1, list, sizeof(list), NULL, NULL) > 0 &&
                  (parse_int_list(list, base->v, MOD_KEYS) ||
+                  // written before the recording's microphone: those keys have no base, the account's value wins
+                  (parse_int_list(list, base->v, MOD_KEYS_V8) && set_unset_from(base, MOD_KEYS_V8)) ||
                   // written before the snipping tool: those keys have no base, the account's value wins
                   (parse_int_list(list, base->v, MOD_KEYS_V7) && set_unset_from(base, MOD_KEYS_V7)) ||
                   // written before the 달력 tab: that key has no base, the account's value wins

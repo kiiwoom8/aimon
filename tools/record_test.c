@@ -1,6 +1,7 @@
 // record_test.c - console check of recorder.c without the rest of Aimon (make record-test).
 //
-//   tools/record_test.exe <screen|window|aimon> <seconds> [folder] [fps] [noaudio]
+//   tools/record_test.exe <screen|window|aimon|audio> <seconds> [folder] [fps] [noaudio]
+//   environment: REC_MIC=0|1 (default 1), REC_TRACKS=mix|split, REC_KBPS, REC_MIC_GAIN, REC_MIC_DEVICE
 //
 // Records like record_hotkey would (window = the window in front when it starts; aimon = a
 // made-up pet picture moving across the monitor), waits for the saved file and prints the
@@ -31,14 +32,20 @@ void tray_balloon_record(const WCHAR *title, const WCHAR *text) { tray_balloon(t
 void tray_update(void) {}
 void tailmon_presence_menu_changed(void) {}
 void snip_open(int mode) { (void)mode; }
-const WCHAR *TX(TextId id) { (void)id; return L"%lu:%02lu"; }   // aimon_text.c is not linked: a format that fits every use
+const WCHAR *TX(TextId id)
+{
+    if (id == T_REC_MODE_SCREEN || id == T_REC_MODE_WINDOW || id == T_REC_MODE_AUDIO) return L"test";   // file names: no colon
+    return L"%lu:%02lu";
+}
 UINT secretary_card_menu(HMENU menu, POINT at, HWND owner) { (void)menu; (void)at; (void)owner; return 0; }   // no menu in a console test
 UINT dpi_for_monitor(HMONITOR mon) { (void)mon; return 96; }
 void format_hotkey(const Hotkey *hk, WCHAR *buf, int cch) { (void)hk; lstrcpynW(buf, L"Ctrl+Alt+R", cch); }
 const WCHAR *record_mode_name(int mode)
 {
-    return mode == REC_MODE_SCREEN ? L"screen" : mode == REC_MODE_WINDOW ? L"window" : mode == REC_MODE_AIMON ? L"aimon" : L"ask";
+    return mode == REC_MODE_SCREEN ? L"screen" : mode == REC_MODE_WINDOW ? L"window" : mode == REC_MODE_AIMON ? L"aimon" :
+           mode == REC_MODE_AUDIO ? L"audio" : L"ask";
 }
+const WCHAR *record_tracks_name(int tracks) { return tracks == REC_TRACKS_SPLIT ? L"split" : L"mix"; }
 
 static HWND g_fake_pet;
 static BYTE *g_pet_px;
@@ -83,7 +90,7 @@ int main(int argc, char **argv)
     HWND front = GetForegroundWindow();
 
     if (argc < 3) {
-        fprintf(stderr, "usage: record_test <screen|window|aimon> <seconds> [folder] [fps] [noaudio]\n");
+        fprintf(stderr, "usage: record_test <screen|window|aimon|audio> <seconds> [folder] [fps] [noaudio]\n");
         return 2;
     }
     {   // physical pixels, like Aimon (per-monitor aware)
@@ -91,13 +98,19 @@ int main(int argc, char **argv)
         AwareFn aware = (AwareFn)(void *)GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetProcessDPIAware");
         if (aware) aware();
     }
-    mode = strcmp(argv[1], "window") == 0 ? REC_MODE_WINDOW : strcmp(argv[1], "aimon") == 0 ? REC_MODE_AIMON : REC_MODE_SCREEN;
+    mode = strcmp(argv[1], "window") == 0 ? REC_MODE_WINDOW : strcmp(argv[1], "aimon") == 0 ? REC_MODE_AIMON :
+           strcmp(argv[1], "audio") == 0 ? REC_MODE_AUDIO : REC_MODE_SCREEN;
     seconds = atoi(argv[2]);
     g_hinst = GetModuleHandleW(NULL);
     g_cfg.module_record = 1;
     g_cfg.record_fps = argc > 4 ? atoi(argv[4]) : 30;
     g_cfg.record_audio = !(argc > 5 && strcmp(argv[5], "noaudio") == 0);
     g_cfg.record_cursor = 1;
+    g_cfg.record_mic = getenv("REC_MIC") ? atoi(getenv("REC_MIC")) : 1;
+    g_cfg.record_mic_gain = getenv("REC_MIC_GAIN") ? atoi(getenv("REC_MIC_GAIN")) : 0;
+    g_cfg.record_audio_kbps = getenv("REC_KBPS") ? atoi(getenv("REC_KBPS")) : 192;
+    g_cfg.record_tracks = getenv("REC_TRACKS") && strcmp(getenv("REC_TRACKS"), "split") == 0 ? REC_TRACKS_SPLIT : REC_TRACKS_MIX;
+    if (getenv("REC_MIC_DEVICE")) MultiByteToWideChar(CP_ACP, 0, getenv("REC_MIC_DEVICE"), -1, g_cfg.record_mic_device, 127);
     if (argc > 3) MultiByteToWideChar(CP_ACP, 0, argv[3], -1, g_cfg.record_folder, MAX_PATH);
     ZeroMemory(&wc, sizeof(wc));
     wc.lpfnWndProc = proc;

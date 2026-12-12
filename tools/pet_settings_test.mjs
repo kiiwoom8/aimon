@@ -193,6 +193,22 @@ env.API_.put(me, 'modules', { vim: 1, snip_mode: 'bogus', by: 'PC' });
 eq(web('status').modules.snip_mode, 'rect', 'a stored bad mode reads as the default');
 web('setModules', { snip_hotkey: 'Ctrl+Alt+S', snip_mode: 'rect', snip_save: 1 });
 
+// the recording's voice (2026-12-12): microphone, gain, bit rate, tracks, noise suppression, and the sound-only mode
+m = web('status').modules;
+eq([m.record_mic, m.record_mic_gain, m.record_audio_kbps, m.record_tracks, m.record_mic_ns], [1, 0, 192, 'mix', 0], 'record voice defaults');
+m = web('setModules', { record_mic: 0, record_mic_gain: -12, record_audio_kbps: 320, record_tracks: 'split', record_mic_ns: '1', record_mode: 'audio' }).modules;
+eq([m.record_mic, m.record_mic_gain, m.record_audio_kbps, m.record_tracks, m.record_mic_ns, m.record_mode], [0, -12, 320, 'split', 1, 'audio'], 'setModules record voice');
+for (const g of [24, 6, 0]) eq(web('setModules', { record_mic_gain: g }).modules.record_mic_gain, g, 'gain ' + g);
+for (const bad of [{ record_mic_gain: 25 }, { record_mic_gain: -13 }, { record_mic_gain: 'loud' }, { record_audio_kbps: 64 }, { record_audio_kbps: 160 }, { record_tracks: 'three' },
+  { record_tracks: 1 }, { record_mic: 2 }, { record_mic_ns: 'x' }, { record_mode: 'voice' }]) {
+  const r = page('setModules', bad);
+  ok(!r.ok && /^invalid_argument:/.test(r.error), 'accepted ' + JSON.stringify(bad));
+}
+env.API_.put(me, 'modules', { vim: 1, lock: 1, record: 1, record_hotkey: 'Ctrl+Alt+R', record_mode: 'ask', record_audio: 1, record_fps: 30, record_cursor: 1, by: 'PC' });
+m = web('status').modules;
+eq([m.record_mic, m.record_mic_gain, m.record_audio_kbps, m.record_tracks, m.record_mic_ns], [0, 0, 320, 'split', 1], 'an old PC wiped the record voice keys');
+web('setModules', { record_mic: 1, record_mic_gain: 0, record_audio_kbps: 192, record_tracks: 'mix', record_mic_ns: 0, record_mode: 'ask' });
+
 // whoami: every device with `online` and, from its menu document, `bat` (the phone's battery {p, c}; the PC lists it)
 env.write_('a:' + account, { email: 'kim@example.com', devs: { 'pc:1': { kind: 'pc', name: 'PC' }, 'android:abc': { kind: 'android', name: 'Phone' } } });
 env.API_.put({ account, device: 'android:abc', kind: 'android', name: 'Phone' }, 'm-android-abc', { kind: 'android', items: [], bat: { p: 14, c: 0 } });

@@ -29,7 +29,7 @@ static int g_fail, g_checks;
 static const WCHAR *const ids[NOTICE__COUNT] = {
     L"", L"mouse_on", L"mouse_off", L"mouse_typed", L"mouse_menu", L"mouse_admin", L"drag_on", L"drag_off",
     L"paused", L"resumed", L"paused_key", L"locked", L"unlocked", L"locked_key", L"touchpad_on", L"touchpad_off",
-    L"touchpad_none", L"touchpad_fail", L"touchpad_touched", L"caps_shift", L"vim_on", L"vim_off", L"dismissed", L"slide_on", L"slide_off"};
+    L"touchpad_none", L"touchpad_fail", L"touchpad_touched", L"caps_shift", L"vim_on", L"vim_off", L"dismissed", L"slide_on", L"slide_off", L"mic_on", L"mic_off"};
 
 // The card over a white and a dark page, side by side.
 static void save(const WCHAR *folder, const WCHAR *name)

@@ -700,6 +700,12 @@ void config_set_defaults(Config *c)
     c->snip_mode = SNIP_MODE_RECT;
     c->snip_save = 1;
     c->record_audio = 1;
+    c->record_mic = 1;
+    c->record_mic_gain = 0;
+    c->record_audio_kbps = 192;
+    c->record_tracks = REC_TRACKS_MIX;
+    c->record_mic_ns = 0;
+    c->record_mic_device[0] = 0;
     c->record_fps = 30;
     c->record_cursor = 1;
     c->module_calendar = 0;
@@ -730,14 +736,28 @@ const WCHAR *record_mode_name(int mode)
     case REC_MODE_SCREEN: return L"screen";
     case REC_MODE_WINDOW: return L"window";
     case REC_MODE_AIMON:  return L"aimon";
+    case REC_MODE_AUDIO:  return L"audio";
     default:              return L"ask";
     }
+}
+
+const WCHAR *record_tracks_name(int t)
+{
+    return t == REC_TRACKS_SPLIT ? L"split" : L"mix";
+}
+
+int record_tracks_parse(const WCHAR *s)
+{
+    int t;
+    for (t = REC_TRACKS_MIX; t <= REC_TRACKS_SPLIT; ++t)
+        if (_wcsicmp(s, record_tracks_name(t)) == 0) return t;
+    return -1;
 }
 
 int record_mode_parse(const WCHAR *s)
 {
     int m;
-    for (m = REC_MODE_ASK; m <= REC_MODE_AIMON; ++m)
+    for (m = REC_MODE_ASK; m <= REC_MODE_AUDIO; ++m)
         if (_wcsicmp(s, record_mode_name(m)) == 0) return m;
     return -1;
 }
@@ -1152,7 +1172,7 @@ static void process_modules(Config *c, int line, const WCHAR *key, const WCHAR *
             c->record_mode = m;
         else
             warn_add(line, L"bad value \"%ls\" for \"record_mode\" "
-                     L"(use ask, screen, window or aimon)", val);
+                     L"(use ask, screen, window, aimon or audio)", val);
     } else if (_wcsicmp(key, L"snip_hotkey") == 0)
         apply_hotkey(&c->snip_hotkey, line, key, val);
     else if (_wcsicmp(key, L"snip_mode") == 0) {
@@ -1165,7 +1185,30 @@ static void process_modules(Config *c, int line, const WCHAR *key, const WCHAR *
         apply_bool(&c->snip_save, line, key, val);
     else if (_wcsicmp(key, L"record_audio") == 0)
         apply_bool(&c->record_audio, line, key, val);
-    else if (_wcsicmp(key, L"record_fps") == 0)
+    else if (_wcsicmp(key, L"record_mic") == 0)
+        apply_bool(&c->record_mic, line, key, val);
+    else if (_wcsicmp(key, L"record_mic_gain") == 0)
+        apply_int_range(&c->record_mic_gain, line, key, val, -12, 24);
+    else if (_wcsicmp(key, L"record_audio_kbps") == 0) {
+        long v;
+        if (parse_long(val, &v) && (v == 96 || v == 128 || v == 192 || v == 256 || v == 320))
+            c->record_audio_kbps = (int)v;
+        else
+            warn_add(line, L"bad value \"%ls\" for \"record_audio_kbps\" (use 96, 128, 192, 256 or 320)", val);
+    } else if (_wcsicmp(key, L"record_tracks") == 0) {
+        int t = record_tracks_parse(val);
+        if (t >= 0)
+            c->record_tracks = t;
+        else
+            warn_add(line, L"bad value \"%ls\" for \"record_tracks\" (use mix or split)", val);
+    } else if (_wcsicmp(key, L"record_mic_ns") == 0)
+        apply_bool(&c->record_mic_ns, line, key, val);
+    else if (_wcsicmp(key, L"record_mic_device") == 0) {
+        if (wcslen(val) < 128)
+            wcscpy(c->record_mic_device, val);
+        else
+            warn_add(line, L"[modules] record_mic_device is too long");
+    } else if (_wcsicmp(key, L"record_fps") == 0)
         apply_int_range(&c->record_fps, line, key, val, 10, 60);
     else if (_wcsicmp(key, L"record_cursor") == 0)
         apply_bool(&c->record_cursor, line, key, val);
@@ -1963,10 +2006,23 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"record_hotkey = %ls\r\n", key);
     appendf(buf, cch, L"; What the hotkey records: ask (a menu: screen, the window in front,\r\n");
     appendf(buf, cch, L"; only Tailmon), screen (the monitor under the pointer), window (the\r\n");
-    appendf(buf, cch, L"; window in front) or aimon (only Tailmon, on green, for editing).\r\n");
+    appendf(buf, cch, L"; window in front), aimon (only Tailmon, on green, for editing) or audio (sound only,\r\n");
+    appendf(buf, cch, L"; an .m4a).\r\n");
     appendf(buf, cch, L"record_mode = %ls\r\n", record_mode_name(d.record_mode));
     appendf(buf, cch, L"; 1 = the sound the PC plays is recorded too.\r\n");
     appendf(buf, cch, L"record_audio = %d\r\n", d.record_audio ? 1 : 0);
+    appendf(buf, cch, L"; 1 = the microphone is recorded too (Windows' microphone privacy setting must allow desktop\r\n");
+    appendf(buf, cch, L"; apps). record_mic_gain = its gain in dB (-12 to 24). record_mic_device = part of its name\r\n");
+    appendf(buf, cch, L"; (this PC only); empty = Windows' default microphone.\r\n");
+    appendf(buf, cch, L"record_mic = %d\r\n", d.record_mic ? 1 : 0);
+    appendf(buf, cch, L"record_mic_gain = %d\r\n", d.record_mic_gain);
+    appendf(buf, cch, L"record_mic_device =\r\n");
+    appendf(buf, cch, L"; record_audio_kbps = 96, 128, 192, 256 or 320 (the PC's encoder tops out at 192; the phone uses all).\r\n");
+    appendf(buf, cch, L"; record_tracks = mix (one sound track) or split (the PC's sound and the microphone as two tracks).\r\n");
+    appendf(buf, cch, L"; record_mic_ns = 1: noise suppression on the microphone (the phone only).\r\n");
+    appendf(buf, cch, L"record_audio_kbps = %d\r\n", d.record_audio_kbps);
+    appendf(buf, cch, L"record_tracks = %ls\r\n", record_tracks_name(d.record_tracks));
+    appendf(buf, cch, L"record_mic_ns = %d\r\n", d.record_mic_ns ? 1 : 0);
     appendf(buf, cch, L"; Frames a second (10-60).\r\n");
     appendf(buf, cch, L"record_fps = %d\r\n", d.record_fps);
     appendf(buf, cch, L"; 1 = the pointer is drawn into the video.\r\n");

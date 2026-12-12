@@ -430,6 +430,12 @@ typedef struct {
     int   record_mode;         // REC_MODE_*: what record_hotkey records; default ask (a menu:
                                // screen, the window that was in front, only Tailmon)
     int   record_audio;        // 1 = the sound the PC plays goes into the video; default 1
+    int   record_mic;          // 1 = the microphone goes into the recording too (README "Screen recording"); default 1
+    int   record_mic_gain;      // the microphone's gain, dB, -12..24; default 0
+    int   record_audio_kbps;    // AAC bit rate: 96, 128, 192, 256 or 320; default 192 (the PC's encoder stops at 192)
+    int   record_tracks;        // REC_TRACKS_*: mix = one sound track, split = the system sound and the microphone apart
+    int   record_mic_ns;        // 1 = noise suppression on the microphone (the phone; the PC has none); default 0
+    WCHAR record_mic_device[128]; // part of the microphone's name (this PC only); empty = Windows' default
     int   record_fps;          // frames a second, 10-60, default 30
     int   record_cursor;       // 1 = the pointer is drawn into the video; default 1
     WCHAR record_folder[MAX_PATH]; // where videos go; empty = Videos\Aimon (default)
@@ -466,7 +472,8 @@ typedef struct {
     int   module_note_cal;     // 1 = the 달력 tab in 메모 (aimon_cal.c); 0 hides only the tab, the account's `cal` is kept ([modules] note_cal)
 } Config;
 
-enum { REC_MODE_ASK = 0, REC_MODE_SCREEN = 1, REC_MODE_WINDOW = 2, REC_MODE_AIMON = 3 };
+enum { REC_MODE_ASK = 0, REC_MODE_SCREEN = 1, REC_MODE_WINDOW = 2, REC_MODE_AIMON = 3, REC_MODE_AUDIO = 4 };   // AUDIO: sound only, an .m4a
+enum { REC_TRACKS_MIX = 0, REC_TRACKS_SPLIT = 1 };
 enum { SNIP_MODE_RECT = 0, SNIP_MODE_FREE = 1, SNIP_MODE_WINDOW = 2, SNIP_MODE_SCREEN = 3, SNIP_MODES = 4 };
 
 extern Config g_cfg;
@@ -659,8 +666,10 @@ BOOL secretary_save_flag(const WCHAR *key, int value); // [secretary] key = 0/1 
 // the key there are dropped. UI thread.
 BOOL config_save_value(const WCHAR *section, const WCHAR *key, const WCHAR *value);
 void config_migrate_touchpad(Config *c);   // main.c, once after the first load: an old file's touchpad_off = 1 -> 0
-const WCHAR *record_mode_name(int mode);   // REC_MODE_* -> "ask", "screen", "window", "aimon"
+const WCHAR *record_mode_name(int mode);   // REC_MODE_* -> "ask", "screen", "window", "aimon", "audio"
 int  record_mode_parse(const WCHAR *s);    // the same back; -1 if unknown
+const WCHAR *record_tracks_name(int t);    // REC_TRACKS_* -> "mix", "split"
+int  record_tracks_parse(const WCHAR *s);  // the same back; -1 if unknown
 const WCHAR *snip_mode_name(int mode);     // SNIP_MODE_* -> "rect", "free", "window", "screen"
 int  snip_mode_parse(const WCHAR *s);      // the same back; -1 if unknown
 // The pet window's picture for the screen recorder (secretary.c present(), UI thread):
@@ -1218,7 +1227,7 @@ void help_toggle(void);
 
 void recorder_hotkey(HWND front);       // WM_APP_RECORD_HOTKEY: stop the running one, or start
                                         // (record_mode; ask = the choice menu at the pointer)
-void recorder_start(int mode, HWND window); // REC_MODE_SCREEN / WINDOW (window) / AIMON
+void recorder_start(int mode, HWND window); // REC_MODE_SCREEN / WINDOW (window) / AIMON / AUDIO
 void recorder_stop(void);               // ends and saves the running recording (no-op if none)
 BOOL recorder_running(void);            // any thread
 DWORD recorder_elapsed_ms(void);        // of the running recording, 0 if none
@@ -1278,6 +1287,8 @@ enum {
     NOTICE_DISMISSED,       // 소환 해제 (the bubble): she left every screen; the summon icon brings her back
     NOTICE_SLIDE_ON,        // the alarm module's slide to stop switched (tray, web page) while the module is on
     NOTICE_SLIDE_OFF,
+    NOTICE_MIC_ON,          // the recording's microphone switched (tray, web page) while the record module is on
+    NOTICE_MIC_OFF,
     NOTICE__COUNT
 };
 void notice_post(int id);               // any thread: posts WM_APP_NOTICE (nothing with notices = 0)

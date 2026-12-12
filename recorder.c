@@ -7,8 +7,12 @@
 //            window over it does not show); the video keeps that window's first size;
 //   aimon  - only Tailmon, on chroma green (#00FF00) for keying out in an editor, on the monitor
 //            she is on: her own picture from secretary.c (recorder_pet_frame), nothing behind her.
+//   audio  - sound only, an .m4a (the voice: no picture).
 // The video is an H.264 MP4 at record_fps with the sound the PC plays (record_audio, WASAPI
-// loopback, AAC), saved to record_folder (default Videos\Aimon).
+// loopback, AAC) and the microphone (record_mic, record_mic_gain, WASAPI capture: one mixed track,
+// or two with record_tracks = split), saved to record_folder (default Videos\Aimon).
+// Sound is placed by recmix.h: one clock (QPC) for the first frame, every packet put where its
+// device stamped it, gaps filled with zeros, a drifting device corrected one sample at a time.
 //
 // Media Foundation and WASAPI are declared here by hand and loaded at run time: MinGW.org has no
 // headers for them, and a Windows without Media Foundation (N editions without the Media Feature
@@ -20,6 +24,7 @@
 // pictures arrive on the UI thread under their own lock. One recording at a time.
 #include "common.h"
 #include "aimon_text.h"
+#include "recmix.h"
 
 #include <objbase.h>
 #include <mmsystem.h>
@@ -28,6 +33,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wctype.h>
 
 #ifndef CAPTUREBLT
 #define CAPTUREBLT 0x40000000
@@ -148,6 +154,8 @@ static const GUID G_VIDEO_H264 = {0x34363248, 0x0000, 0x0010, {0x80, 0x00, 0x00,
 static const GUID G_VIDEO_RGB32 = {0x00000016, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
 static const GUID G_AUDIO_AAC = {0x00001610, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
 static const GUID G_AUDIO_PCM = {0x00000001, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
+static const GUID G_MF_CONTAINER = {0x150ff23f, 0x4abc, 0x478b, {0xac, 0x4f, 0xe1, 0x91, 0x6f, 0xba, 0x1c, 0xa5}};
+static const GUID G_CONTAINER_MPEG4 = {0xdc6cd05d, 0xb9d0, 0x40ef, {0xbd, 0x35, 0xfa, 0x62, 0x2c, 0x1a, 0xb2, 0x8a}};
 static const GUID G_RW_HARDWARE = {0xa634a91c, 0x822b, 0x41b9, {0xa4, 0x94, 0x4d, 0xe4, 0x64, 0x36, 0x12, 0xb0}};
 
 static BOOL mf_load(void)
@@ -181,7 +189,7 @@ typedef struct ImmEnumVtbl {
     HRESULT (WINAPI *QueryInterface)(void *, const GUID *, void **);
     ULONG (WINAPI *AddRef)(void *);
     ULONG (WINAPI *Release)(void *);
-    void *EnumAudioEndpoints;
+    HRESULT (WINAPI *EnumAudioEndpoints)(void *, int, DWORD, void **);
     HRESULT (WINAPI *GetDefaultAudioEndpoint)(void *, int, int, void **);
     void *GetDevice, *RegisterCb, *UnregisterCb;
 } ImmEnumVtbl;
@@ -192,9 +200,30 @@ typedef struct ImmDeviceVtbl {
     ULONG (WINAPI *AddRef)(void *);
     ULONG (WINAPI *Release)(void *);
     HRESULT (WINAPI *Activate)(void *, const GUID *, DWORD, void *, void **);
-    void *OpenPropertyStore, *GetId, *GetState;
+    HRESULT (WINAPI *OpenPropertyStore)(void *, DWORD, void **);
+    void *GetId, *GetState;
 } ImmDeviceVtbl;
 typedef struct { const ImmDeviceVtbl *v; } ImmDevice;
+
+typedef struct ImmCollVtbl {
+    HRESULT (WINAPI *QueryInterface)(void *, const GUID *, void **);
+    ULONG (WINAPI *AddRef)(void *);
+    ULONG (WINAPI *Release)(void *);
+    HRESULT (WINAPI *GetCount)(void *, UINT *);
+    HRESULT (WINAPI *Item)(void *, UINT, void **);
+} ImmCollVtbl;
+typedef struct { const ImmCollVtbl *v; } ImmColl;
+
+typedef struct { GUID fmtid; DWORD pid; } RecPropKey;
+typedef struct { WORD vt, r1, r2, r3; union { LPWSTR s; BYTE pad[16]; } u; } RecPropVar;   // PROPVARIANT, big enough
+typedef struct PropStoreVtbl {
+    HRESULT (WINAPI *QueryInterface)(void *, const GUID *, void **);
+    ULONG (WINAPI *AddRef)(void *);
+    ULONG (WINAPI *Release)(void *);
+    void *GetCount, *GetAt;
+    HRESULT (WINAPI *GetValue)(void *, const RecPropKey *, RecPropVar *);
+} PropStoreVtbl;
+typedef struct { const PropStoreVtbl *v; } PropStore;
 
 typedef struct AudioClientVtbl {
     HRESULT (WINAPI *QueryInterface)(void *, const GUID *, void **);
@@ -225,8 +254,14 @@ static const GUID G_CLSID_MMDEVENUM = {0xbcde0395, 0xe52f, 0x467c, {0x8e, 0x3d, 
 static const GUID G_IID_MMDEVENUM = {0xa95664d2, 0x9614, 0x4f35, {0xa7, 0x46, 0xde, 0x8d, 0xb6, 0x36, 0x17, 0xe6}};
 static const GUID G_IID_AUDIOCLIENT = {0x1cb9ad4c, 0xdbfa, 0x4c32, {0xb1, 0x78, 0xc2, 0xf5, 0x68, 0xa7, 0x03, 0xb2}};
 static const GUID G_IID_CAPTURECLIENT = {0xc8adbd64, 0xe71e, 0x48a0, {0xa4, 0xde, 0x18, 0x5c, 0x39, 0x5c, 0xd3, 0x17}};
+static const RecPropKey G_PKEY_FRIENDLY = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14};
 #define LOOPBACK_FLAG 0x00020000      // AUDCLNT_STREAMFLAGS_LOOPBACK
+#define AC_AUTOCONVERT 0x80000000u    // AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
+#define AC_SRC_QUALITY 0x08000000u    // AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY
+#define BUFFER_DISCONT 0x1            // AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY
 #define BUFFER_SILENT 0x2             // AUDCLNT_BUFFERFLAGS_SILENT
+#define BUFFER_TSERR 0x4              // AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR
+#define MIC_DEVICE_CCH 128
 #define WAVE_EXTENSIBLE 0xFFFE
 #define WAVE_FLOAT 3
 
@@ -243,14 +278,18 @@ typedef struct {
     int w, h;                 // the video: src scaled to fit REC_MAX_*, even
     int fps;
     BOOL audio, cursor;
+    BOOL mic, mic_asked;      // record_mic (mic: still wanted, mic_asked: what the user had set)
+    int mic_gain, kbps, tracks;
+    WCHAR mic_dev[MIC_DEVICE_CCH];   // part of the microphone's name; empty: Windows' default
     WCHAR path[MAX_PATH + 64];
     HANDLE stop_event;
     // capture thread
     HANDLE thread;
     MfWriter *writer;
     CRITICAL_SECTION wlock;
-    DWORD vstream, astream;
+    DWORD vstream, astream, mstream;   // the mix (or the system sound), and the microphone when split
     BOOL have_audio, hardware, duplication;
+    BOOL have_mic, use_sys, use_mic, split;
     LONGLONG t0;              // QPC at the first frame, in 100 ns
     LONGLONG qpf;
     // sound
@@ -260,7 +299,11 @@ typedef struct {
     int a_rate, a_ch, a_bits; // the mix format (source)
     BOOL a_float;
     int a_block;
-    LONGLONG a_frames;        // frames written (at a_rate)
+    int rate;                 // the sound track's rate: the loopback's, or 48000 without it
+    AudioClient *mac;         // the microphone
+    CaptureClient *mcc;
+    HANDLE audio_stop;        // set by the capture thread once r->duration is final
+    char mwhy[120];           // why there is no microphone
     // result (read by the UI thread after the thread ended)
     BOOL ok, window_gone;
     LONGLONG duration;        // 100 ns
@@ -271,7 +314,7 @@ typedef struct {
 } Rec;
 
 typedef struct {
-    BOOL ok, window_gone, audio;
+    BOOL ok, window_gone, audio, mic_failed;
     LONGLONG duration;
     long frames;
     WCHAR path[MAX_PATH + 64];
@@ -358,7 +401,13 @@ static HRESULT set_video_type(MfAttrs *t, const Rec *r, BOOL input)
     return hr;
 }
 
-static HRESULT set_audio_type(MfAttrs *t, int rate, BOOL input)
+// The Media Foundation AAC encoder takes 96, 128, 160 or 192 kbit/s (bytes a second 12000..24000).
+static UINT32 aac_bytes(int kbps)
+{
+    return kbps <= 96 ? 12000 : kbps <= 128 ? 16000 : kbps <= 160 ? 20000 : 24000;
+}
+
+static HRESULT set_audio_type(MfAttrs *t, int rate, BOOL input, int kbps)
 {
     HRESULT hr = t->v->SetGUID(t, &G_MT_MAJOR_TYPE, &G_MEDIA_AUDIO);
     if (SUCCEEDED(hr)) hr = t->v->SetGUID(t, &G_MT_SUBTYPE, input ? &G_AUDIO_PCM : &G_AUDIO_AAC);
@@ -369,7 +418,7 @@ static HRESULT set_audio_type(MfAttrs *t, int rate, BOOL input)
         hr = t->v->SetUINT32(t, &G_MT_AUDIO_ALIGN, 4);
         if (SUCCEEDED(hr)) hr = t->v->SetUINT32(t, &G_MT_AUDIO_BYTES, (UINT32)rate * 4);
     }
-    if (SUCCEEDED(hr) && !input) hr = t->v->SetUINT32(t, &G_MT_AUDIO_BYTES, 24000);   // 192 kbit/s
+    if (SUCCEEDED(hr) && !input) hr = t->v->SetUINT32(t, &G_MT_AUDIO_BYTES, aac_bytes(kbps));
     return hr;
 }
 
@@ -420,22 +469,126 @@ fail:
     return FALSE;
 }
 
-// The sound device opens on a thread of its own while the encoder starts: each takes 0.4-0.6 s.
+// A device's name as Windows shows it ("Microphone (Realtek Audio)").
+static BOOL device_name(ImmDevice *dev, WCHAR *out, int cch)
+{
+    PropStore *ps = NULL;
+    RecPropVar pv;
+    BOOL ok = FALSE;
+    memset(&pv, 0, sizeof(pv));
+    if (FAILED(dev->v->OpenPropertyStore(dev, 0 /* STGM_READ */, (void **)&ps)) || !ps) return FALSE;
+    if (SUCCEEDED(ps->v->GetValue(ps, &G_PKEY_FRIENDLY, &pv)) && pv.vt == 31 /* VT_LPWSTR */ && pv.u.s) {
+        wcsncpy(out, pv.u.s, (size_t)cch - 1);
+        out[cch - 1] = 0;
+        ok = TRUE;
+        CoTaskMemFree(pv.u.s);
+    }
+    REL(ps);
+    return ok;
+}
+
+static BOOL name_has(const WCHAR *name, const WCHAR *part)   // part is in name, any case
+{
+    size_t n = wcslen(part), i, j;
+    for (i = 0; name[i]; ++i) {
+        for (j = 0; j < n && name[i + j] && towlower(name[i + j]) == towlower(part[j]); ++j) {}
+        if (j == n) return TRUE;
+    }
+    return n == 0;
+}
+
+// The capture device named like `want` (a part of its name), else Windows' default one.
+static ImmDevice *mic_device(ImmEnum *en, const WCHAR *want, WCHAR *got, int cch)
+{
+    ImmDevice *dev = NULL;
+    got[0] = 0;
+    if (want && want[0]) {
+        ImmColl *coll = NULL;
+        if (SUCCEEDED(en->v->EnumAudioEndpoints(en, 1 /* eCapture */, 1 /* active */, (void **)&coll)) && coll) {
+            UINT n = 0, i;
+            coll->v->GetCount(coll, &n);
+            for (i = 0; i < n && !dev; ++i) {
+                ImmDevice *d = NULL;
+                WCHAR name[MIC_DEVICE_CCH];
+                if (FAILED(coll->v->Item(coll, i, (void **)&d)) || !d) continue;
+                if (device_name(d, name, MIC_DEVICE_CCH) && name_has(name, want)) {
+                    dev = d;
+                    wcscpy(got, name);
+                } else {
+                    d->v->Release(d);
+                }
+            }
+            REL(coll);
+        }
+        if (!dev) app_log(L"record: no microphone named \"%ls\"; using the default one", want);
+    }
+    if (!dev && SUCCEEDED(en->v->GetDefaultAudioEndpoint(en, 1 /* eCapture */, 0 /* eConsole */, (void **)&dev)) && dev)
+        device_name(dev, got, cch);
+    return dev;
+}
+
+// The microphone as 16-bit stereo at the sound track's rate (Windows converts: AUTOCONVERTPCM);
+// FALSE leaves the recording without it and says why in mwhy.
+static BOOL mic_open(Rec *r)
+{
+    ImmEnum *en = NULL;
+    ImmDevice *dev;
+    WAVEFORMATEX wf;
+    WCHAR name[MIC_DEVICE_CCH];
+    HRESULT hr = CoCreateInstance(&G_CLSID_MMDEVENUM, NULL, CLSCTX_ALL, &G_IID_MMDEVENUM, (void **)&en);
+    if (FAILED(hr) || !en) { snprintf(r->mwhy, sizeof(r->mwhy), "no audio devices (0x%08lx)", (unsigned long)hr); return FALSE; }
+    dev = mic_device(en, r->mic_dev, name, MIC_DEVICE_CCH);
+    en->v->Release(en);
+    if (!dev) { snprintf(r->mwhy, sizeof(r->mwhy), "no microphone"); return FALSE; }
+    hr = dev->v->Activate(dev, &G_IID_AUDIOCLIENT, CLSCTX_ALL, NULL, (void **)&r->mac);
+    dev->v->Release(dev);
+    if (FAILED(hr) || !r->mac) {
+        r->mac = NULL;
+        snprintf(r->mwhy, sizeof(r->mwhy), "the microphone did not open (0x%08lx; Settings > Privacy > Microphone?)", (unsigned long)hr);
+        return FALSE;
+    }
+    memset(&wf, 0, sizeof(wf));
+    wf.wFormatTag = WAVE_FORMAT_PCM;
+    wf.nChannels = 2;
+    wf.nSamplesPerSec = (DWORD)r->rate;
+    wf.wBitsPerSample = 16;
+    wf.nBlockAlign = 4;
+    wf.nAvgBytesPerSec = (DWORD)r->rate * 4;
+    hr = r->mac->v->Initialize(r->mac, 0 /* shared */, AC_AUTOCONVERT | AC_SRC_QUALITY, 10000000 /* 1 s */, 0, &wf, NULL);
+    if (FAILED(hr)) {
+        snprintf(r->mwhy, sizeof(r->mwhy), "the microphone refused 16-bit stereo at %d Hz (0x%08lx)", r->rate, (unsigned long)hr);
+        goto fail;
+    }
+    hr = r->mac->v->GetService(r->mac, &G_IID_CAPTURECLIENT, (void **)&r->mcc);
+    if (FAILED(hr) || !r->mcc) { r->mcc = NULL; snprintf(r->mwhy, sizeof(r->mwhy), "no capture service (0x%08lx)", (unsigned long)hr); goto fail; }
+    app_log(L"record: microphone \"%ls\" at %d Hz", name, r->rate);
+    return TRUE;
+fail:
+    REL(r->mac);
+    return FALSE;
+}
+
+// The sound devices open on a thread of their own while the encoder starts: each takes 0.4-0.6 s.
 static DWORD WINAPI audio_open_thread(LPVOID param)
 {
     Rec *r = (Rec *)param;
     HRESULT hr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
     (void)hr;
-    r->have_audio = audio_open(r);
-    CoUninitialize();   // the capture thread keeps the multithreaded apartment, and with it the device
+    r->have_audio = r->audio ? audio_open(r) : FALSE;
+    r->rate = r->have_audio ? r->a_rate : 48000;   // the microphone follows the loopback's rate
+    r->have_mic = r->mic ? mic_open(r) : FALSE;
+    CoUninitialize();   // the capture thread keeps the multithreaded apartment, and with it the devices
     return 0;
 }
 
 static void audio_close(Rec *r)
 {
     if (r->ac) r->ac->v->Stop(r->ac);
+    if (r->mac) r->mac->v->Stop(r->mac);
     REL(r->cc);
     REL(r->ac);
+    REL(r->mcc);
+    REL(r->mac);
 }
 
 static BOOL write_sample(Rec *r, DWORD stream, const void *data, DWORD bytes, LONGLONG at, LONGLONG dur)
@@ -466,48 +619,80 @@ static BOOL write_sample(Rec *r, DWORD stream, const void *data, DWORD bytes, LO
     return SUCCEEDED(hr);
 }
 
+// One AAC stream of the sink (the mix, or one of the two tracks); *stream is its index.
+static HRESULT add_audio(Rec *r, DWORD *stream)
+{
+    MfAttrs *out = NULL, *in = NULL;
+    HRESULT ah = mf_media_type(&out);
+    if (SUCCEEDED(ah)) ah = set_audio_type(out, r->rate, FALSE, r->kbps);
+    if (SUCCEEDED(ah)) ah = r->writer->v->AddStream(r->writer, out, stream);
+    if (SUCCEEDED(ah)) ah = mf_media_type(&in);
+    if (SUCCEEDED(ah)) ah = set_audio_type(in, r->rate, TRUE, 0);
+    if (SUCCEEDED(ah)) ah = r->writer->v->SetInputMediaType(r->writer, *stream, in, NULL);
+    REL(out);
+    REL(in);
+    return ah;
+}
+
 static BOOL writer_open(Rec *r, BOOL hardware)
 {
     MfAttrs *attrs = NULL, *out = NULL, *in = NULL;
-    HRESULT hr = mf_attributes(&attrs, 2);
+    BOOL audio_only = r->mode == REC_MODE_AUDIO;
+    HRESULT hr = mf_attributes(&attrs, 3);
     DeleteFileW(r->path);
-    if (SUCCEEDED(hr) && hardware) hr = attrs->v->SetUINT32(attrs, &G_RW_HARDWARE, 1);
+    if (SUCCEEDED(hr) && hardware && !audio_only) hr = attrs->v->SetUINT32(attrs, &G_RW_HARDWARE, 1);
+    if (SUCCEEDED(hr) && audio_only) hr = attrs->v->SetGUID(attrs, &G_MF_CONTAINER, &G_CONTAINER_MPEG4);
     if (SUCCEEDED(hr)) hr = mf_writer(r->path, NULL, attrs, &r->writer);
-    if (SUCCEEDED(hr)) hr = mf_media_type(&out);
-    if (SUCCEEDED(hr)) hr = set_video_type(out, r, FALSE);
-    if (SUCCEEDED(hr)) hr = r->writer->v->AddStream(r->writer, out, &r->vstream);
-    if (SUCCEEDED(hr)) hr = mf_media_type(&in);
-    if (SUCCEEDED(hr)) hr = set_video_type(in, r, TRUE);
-    if (SUCCEEDED(hr)) hr = r->writer->v->SetInputMediaType(r->writer, r->vstream, in, NULL);
-    REL(out);
-    REL(in);
-    if (r->audio_opener) {   // the sound device: ready by now, or the video goes without it
+    if (SUCCEEDED(hr) && !audio_only) {
+        hr = mf_media_type(&out);
+        if (SUCCEEDED(hr)) hr = set_video_type(out, r, FALSE);
+        if (SUCCEEDED(hr)) hr = r->writer->v->AddStream(r->writer, out, &r->vstream);
+        if (SUCCEEDED(hr)) hr = mf_media_type(&in);
+        if (SUCCEEDED(hr)) hr = set_video_type(in, r, TRUE);
+        if (SUCCEEDED(hr)) hr = r->writer->v->SetInputMediaType(r->writer, r->vstream, in, NULL);
+        REL(out);
+        REL(in);
+    }
+    if (r->audio_opener) {   // the sound devices: ready by now, or the video goes without them
         if (WaitForSingleObject(r->audio_opener, 5000) != WAIT_OBJECT_0) {
             snprintf(r->awhy, sizeof(r->awhy), "the sound device did not answer");
             app_log(L"record: no sound: %hs", r->awhy);
             r->audio = FALSE;   // never wait again; the late answer is closed at the end
+            r->mic = FALSE;
         } else {
             CloseHandle(r->audio_opener);
             r->audio_opener = NULL;
-            if (!r->have_audio) app_log(L"record: no sound: %hs", r->awhy);
+            if (r->audio && !r->have_audio) app_log(L"record: no sound: %hs", r->awhy);
+            if (r->mic && !r->have_mic) app_log(L"record: no microphone: %hs", r->mwhy);
         }
     }
-    if (SUCCEEDED(hr) && r->have_audio && r->audio) {
-        HRESULT ah = mf_media_type(&out);
-        if (SUCCEEDED(ah)) ah = set_audio_type(out, r->a_rate, FALSE);
-        if (SUCCEEDED(ah)) ah = r->writer->v->AddStream(r->writer, out, &r->astream);
-        if (SUCCEEDED(ah)) ah = mf_media_type(&in);
-        if (SUCCEEDED(ah)) ah = set_audio_type(in, r->a_rate, TRUE);
-        if (SUCCEEDED(ah)) ah = r->writer->v->SetInputMediaType(r->writer, r->astream, in, NULL);
-        REL(out);
-        REL(in);
+    r->use_sys = r->have_audio && r->audio;
+    r->use_mic = r->have_mic && r->mic;
+    r->split = r->use_sys && r->use_mic && r->tracks == REC_TRACKS_SPLIT;
+    if (audio_only && !r->use_sys && !r->use_mic && SUCCEEDED(hr)) {
+        snprintf(r->why, sizeof(r->why), "no sound to record (%s)", r->mic ? r->mwhy : r->awhy);
+        REL(r->writer);
+        REL(attrs);
+        return FALSE;
+    }
+    if (SUCCEEDED(hr) && (r->use_sys || r->use_mic)) {
+        HRESULT ah = add_audio(r, &r->astream);
+        if (SUCCEEDED(ah) && r->split) ah = add_audio(r, &r->mstream);
         if (FAILED(ah)) {
             // An added stream that cannot take input would fail BeginWriting: start over without it.
-            app_log(L"record: no sound (audio stream 0x%08lx)", (unsigned long)ah);
+            app_log(L"record: audio stream 0x%08lx%ls", (unsigned long)ah, r->split ? L"; one mixed track instead" : L"");
             REL(r->writer);
             REL(attrs);
+            if (r->split) {
+                r->tracks = REC_TRACKS_MIX;
+                return writer_open(r, hardware);
+            }
+            if (audio_only) {
+                snprintf(r->why, sizeof(r->why), "the AAC encoder did not start (0x%08lx)", (unsigned long)ah);
+                return FALSE;
+            }
             audio_close(r);
-            r->have_audio = FALSE;
+            r->have_audio = r->have_mic = FALSE;
             return writer_open(r, hardware);
         }
     }
@@ -515,7 +700,8 @@ static BOOL writer_open(Rec *r, BOOL hardware)
     REL(attrs);
     if (FAILED(hr)) {
         REL(r->writer);
-        snprintf(r->why, sizeof(r->why), "the H.264 encoder did not start (0x%08lx)", (unsigned long)hr);
+        snprintf(r->why, sizeof(r->why), audio_only ? "the sound file could not start (0x%08lx)" : "the H.264 encoder did not start (0x%08lx)",
+                 (unsigned long)hr);
         return FALSE;
     }
     return TRUE;
@@ -872,6 +1058,17 @@ static void grab(Rec *r, Dib *cap, Dib *win, HDC screen, Dup *dup)
 
 static DWORD WINAPI audio_thread(LPVOID param);
 
+// Starts the devices and the thread that places their sound (r->t0 is set).
+static void audio_start(Rec *r)
+{
+    if (!r->use_sys && !r->use_mic) return;
+    r->audio_stop = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (r->use_sys && FAILED(r->ac->v->Start(r->ac))) app_log(L"record: the system sound did not start");
+    if (r->use_mic && FAILED(r->mac->v->Start(r->mac))) app_log(L"record: the microphone did not start");
+    if (r->audio_stop) r->audio_thread = CreateThread(NULL, 0, audio_thread, r, 0, NULL);
+    if (!r->audio_thread) app_log(L"record: the sound did not start");
+}
+
 static DWORD WINAPI capture_thread(LPVOID param)
 {
     Rec *r = (Rec *)param;
@@ -897,11 +1094,21 @@ static DWORD WINAPI capture_thread(LPVOID param)
     if (!mf_load()) { snprintf(r->why, sizeof(r->why), "Media Foundation is not installed"); goto done; }
     if (FAILED(mf_startup(MF_VERSION_70, 0))) { snprintf(r->why, sizeof(r->why), "Media Foundation did not start"); goto done; }
     mf = TRUE;
-    if (r->audio) {
+    if (r->audio || r->mic) {
         r->audio_opener = CreateThread(NULL, 0, audio_open_thread, r, 0, NULL);
-        if (!r->audio_opener) r->audio = FALSE;
+        if (!r->audio_opener) r->audio = r->mic = FALSE;
     }
-    r->hardware = TRUE;
+    r->hardware = r->mode != REC_MODE_AUDIO;
+    if (r->mode == REC_MODE_AUDIO) {
+        if (!writer_open(r, FALSE)) goto done;
+        r->t0 = qpc_100ns(r);
+        audio_start(r);
+        app_log(L"record: sound only%ls%ls", r->use_sys ? L", system sound" : L"", r->use_mic ? L", microphone" : L"");
+        WaitForSingleObject(r->stop_event, INFINITE);
+        r->duration = qpc_100ns(r) - r->t0;
+        n = 1;
+        goto finish;
+    }
     if (!writer_open(r, TRUE)) {
         app_log(L"record: hardware encoder: %hs; trying the software one", r->why);
         r->why[0] = 0;
@@ -934,13 +1141,10 @@ static DWORD WINAPI capture_thread(LPVOID param)
     }
     interval = 10000000LL / r->fps;
     r->t0 = qpc_100ns(r);
-    if (r->have_audio && r->audio) {
-        if (SUCCEEDED(r->ac->v->Start(r->ac)))
-            r->audio_thread = CreateThread(NULL, 0, audio_thread, r, 0, NULL);
-        if (!r->audio_thread) app_log(L"record: the sound did not start");
-    }
-    app_log(L"record: first frame %lu ms after the start%ls%ls%ls", GetTickCount() - began,
-            r->have_audio && r->audio ? L", with sound" : L"", r->hardware ? L", hardware encoder" : L"",
+    audio_start(r);
+    app_log(L"record: first frame %lu ms after the start%ls%ls%ls%ls%ls", GetTickCount() - began,
+            r->use_sys ? L", with sound" : L"", r->use_mic ? L", with microphone" : L"",
+            r->split ? L" (two tracks)" : L"", r->hardware ? L", hardware encoder" : L"",
             r->duplication ? L", desktop duplication" : L"");
     for (;;) {
         LONGLONG now = qpc_100ns(r) - r->t0, wait;
@@ -965,11 +1169,13 @@ static DWORD WINAPI capture_thread(LPVOID param)
                    (long)(r->duration / 10000), (unsigned long)(grab_ms / (DWORD)n));
 finish:
     SetEvent(r->stop_event);
+    if (r->audio_stop) SetEvent(r->audio_stop);   // r->duration is final: the sound ends exactly there
     if (r->audio_thread) {
         WaitForSingleObject(r->audio_thread, 5000);
         CloseHandle(r->audio_thread);
         r->audio_thread = NULL;
     }
+    if (r->audio_stop) { CloseHandle(r->audio_stop); r->audio_stop = NULL; }
     audio_close(r);
     if (r->writer) {
         hr = r->writer->v->Finalize(r->writer);
@@ -998,7 +1204,8 @@ done:
     if (res) {
         res->ok = r->ok;
         res->window_gone = r->window_gone;
-        res->audio = r->have_audio && r->audio;
+        res->audio = r->use_sys || r->use_mic;
+        res->mic_failed = r->mic_asked && !r->use_mic;
         res->duration = r->duration;
         res->frames = n;
         wcscpy(res->path, r->path);
@@ -1012,101 +1219,121 @@ done:
 // Sound thread
 
 #define AUDIO_CHUNK 4800   // frames per sample written (100 ms at 48 kHz)
+#define AUDIO_FIFO (1 << 19)
 
-static void audio_put(Rec *r, short *acc, int *have, const short *frames, int count)
+// One AAC stream's feed: the mix of its sources (system, mic), or one source alone.
+typedef struct {
+    DWORD stream;
+    RmFifo *sys, *mic;
+    float gain;           // of the mic
+    int soft;             // both sources: the soft limiter
+    LONGLONG written;     // frames handed to the sink
+} AudTrack;
+
+// Hands the sink every whole chunk both sources have, as long as it stays within `limit` frames (the
+// clock minus a margin, so a stop can still cut the tail); final: everything that is left.
+static void track_flush(Rec *r, AudTrack *t, LONGLONG limit, BOOL final, int16_t *bs, int16_t *bm, int16_t *bo)
 {
-    while (count > 0) {
-        int take = AUDIO_CHUNK - *have;
-        if (take > count) take = count;
-        if (frames) memcpy(acc + *have * 2, frames, (size_t)take * 4);
-        else memset(acc + *have * 2, 0, (size_t)take * 4);
-        *have += take;
-        if (frames) frames += take * 2;
-        count -= take;
-        if (*have == AUDIO_CHUNK) {
-            LONGLONG at = r->a_frames * 10000000LL / r->a_rate;
-            LONGLONG dur = (LONGLONG)AUDIO_CHUNK * 10000000LL / r->a_rate;
-            write_sample(r, r->astream, acc, AUDIO_CHUNK * 4, at, dur);
-            r->a_frames += AUDIO_CHUNK;
-            *have = 0;
+    for (;;) {
+        size_t n = rm_ready(t->sys, t->mic);
+        if (n > AUDIO_CHUNK) n = AUDIO_CHUNK;
+        if (!n) break;
+        if (!final && (n < AUDIO_CHUNK || t->written + (LONGLONG)n > limit)) break;
+        if (t->sys) rm_fifo_pop(t->sys, bs, n);
+        if (t->mic) rm_fifo_pop(t->mic, bm, n);
+        rm_mix(bo, t->sys ? bs : NULL, t->mic ? bm : NULL, n, t->gain, t->soft);
+        write_sample(r, t->stream, bo, (DWORD)n * 4, t->written * 10000000LL / r->rate, (LONGLONG)n * 10000000LL / r->rate);
+        t->written += (LONGLONG)n;
+    }
+}
+
+// Reads what a capture stream has, and puts each packet where its device stamped it.
+static void drain(Rec *r, CaptureClient *cc, BOOL is_float, int ch, int block, RmClock *clk, RmFifo *fifo,
+                  int16_t **conv, size_t *cap)
+{
+    UINT32 size = 0;
+    while (SUCCEEDED(cc->v->GetNextPacketSize(cc, &size)) && size > 0) {
+        BYTE *data = NULL;
+        UINT32 frames = 0;
+        DWORD flags = 0;
+        UINT64 pos = 0, qpc = 0;
+        int64_t at;
+        if (FAILED(cc->v->GetBuffer(cc, &data, &frames, &flags, &pos, &qpc))) break;
+        if (frames > *cap) {
+            int16_t *p = (int16_t *)realloc(*conv, (size_t)frames * 4);
+            if (!p) { cc->v->ReleaseBuffer(cc, frames); break; }
+            *conv = p;
+            *cap = frames;
         }
+        rm_convert(*conv, data, frames, ch, block, is_float, (flags & BUFFER_SILENT) != 0);
+        cc->v->ReleaseBuffer(cc, frames);
+        if ((flags & BUFFER_TSERR) || qpc == 0)   // no usable stamp: the packet follows the last
+            at = clk->pos;
+        else
+            at = ((int64_t)qpc - r->t0) * clk->rate / 10000000;
+        rm_place(clk, fifo, at, *conv, frames, (flags & BUFFER_DISCONT) != 0);
     }
 }
 
 static DWORD WINAPI audio_thread(LPVOID param)
 {
     Rec *r = (Rec *)param;
-    short *acc = (short *)malloc(AUDIO_CHUNK * 4), *conv = NULL;
-    int have = 0, conv_cap = 0;
+    RmFifo fs, fm;
+    RmClock cs, cm;
+    AudTrack tr[2];
+    int ntr = 0, i;
+    BOOL us = r->use_sys, um = r->use_mic;
+    int16_t *conv = NULL, *buf = (int16_t *)malloc((size_t)AUDIO_CHUNK * 4 * 3);
+    size_t conv_cap = 0;
+    float gain = rm_gain_of(r->mic_gain);
+    int64_t now, end;
     HRESULT hr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
     (void)hr;
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
-    if (!acc) return 0;
-    while (WaitForSingleObject(r->stop_event, 10) == WAIT_TIMEOUT) {
-        UINT32 size = 0;
-        BOOL got = FALSE;
-        while (SUCCEEDED(r->cc->v->GetNextPacketSize(r->cc, &size)) && size > 0) {
-            BYTE *data = NULL;
-            UINT32 frames = 0, i;
-            DWORD flags = 0;
-            UINT64 pos = 0, qpc = 0;
-            LONGLONG at;
-            if (FAILED(r->cc->v->GetBuffer(r->cc, &data, &frames, &flags, &pos, &qpc))) break;
-            got = TRUE;
-            if ((int)frames > conv_cap) {
-                short *p = (short *)realloc(conv, (size_t)frames * 4);
-                if (!p) { r->cc->v->ReleaseBuffer(r->cc, frames); break; }
-                conv = p;
-                conv_cap = (int)frames;
-            }
-            for (i = 0; i < frames; ++i) {
-                const BYTE *fr = data + (size_t)i * r->a_block;
-                int c;
-                for (c = 0; c < 2; ++c) {
-                    int ch = c < r->a_ch ? c : 0;   // mono: both sides
-                    int v;
-                    if (flags & BUFFER_SILENT) v = 0;
-                    else if (r->a_float) {
-                        float x;
-                        memcpy(&x, fr + ch * 4, 4);
-                        if (x > 1.0f) x = 1.0f;
-                        if (x < -1.0f) x = -1.0f;
-                        v = (int)(x * 32767.0f);
-                    } else {
-                        short s;
-                        memcpy(&s, fr + ch * 2, 2);
-                        v = s;
-                    }
-                    conv[i * 2 + c] = (short)v;
-                }
-            }
-            r->cc->v->ReleaseBuffer(r->cc, frames);
-            // Place the packet where it was played: silence before it fills a gap (nothing plays,
-            // so loopback sends nothing); a packet from before the first frame is cut.
-            at = (LONGLONG)((double)((LONGLONG)qpc - r->t0) * r->a_rate / 10000000.0);
-            {
-                LONGLONG written = r->a_frames + have;
-                const short *src = conv;
-                int count = (int)frames;
-                if (at > written + r->a_rate / 50)   // at most a minute of silence at once
-                    audio_put(r, acc, &have, NULL, (int)(at - written < r->a_rate * 60LL ? at - written : r->a_rate * 60LL));
-                else if (at < 0 && written == 0) {
-                    int skip = (int)(-at < count ? -at : count);
-                    src += skip * 2;
-                    count -= skip;
-                }
-                if (count > 0) audio_put(r, acc, &have, src, count);
-            }
-        }
-        if (!got) {
-            // Nothing played for a while: keep the sound track as long as the video.
-            LONGLONG now = (qpc_100ns(r) - r->t0) * r->a_rate / 10000000;
-            LONGLONG written = r->a_frames + have;
-            if (now - written > r->a_rate / 5 && now - written < r->a_rate * 60LL)
-                audio_put(r, acc, &have, NULL, (int)(now - written - r->a_rate / 10));
-        }
+    memset(&fs, 0, sizeof(fs));
+    memset(&fm, 0, sizeof(fm));
+    if (!buf || (us && !rm_fifo_init(&fs, AUDIO_FIFO)) || (um && !rm_fifo_init(&fm, AUDIO_FIFO))) {
+        app_log(L"record: no memory for the sound");
+        goto out;
     }
-    free(acc);
+    rm_clock_init(&cs, r->rate);
+    rm_clock_init(&cm, r->rate);
+    memset(tr, 0, sizeof(tr));
+    if (r->split) {
+        tr[0].stream = r->astream; tr[0].sys = &fs; tr[0].gain = 1.0f;
+        tr[1].stream = r->mstream; tr[1].mic = &fm; tr[1].gain = gain;
+        ntr = 2;
+    } else {
+        tr[0].stream = r->astream;
+        tr[0].sys = us ? &fs : NULL;
+        tr[0].mic = um ? &fm : NULL;
+        tr[0].gain = gain;
+        tr[0].soft = us && um;
+        ntr = 1;
+    }
+    while (WaitForSingleObject(r->audio_stop, 10) == WAIT_TIMEOUT) {
+        now = (int64_t)((qpc_100ns(r) - r->t0) * r->rate / 10000000);
+        if (us) drain(r, r->cc, r->a_float, r->a_ch, r->a_block, &cs, &fs, &conv, &conv_cap);
+        if (um) drain(r, r->mcc, FALSE, 2, 4, &cm, &fm, &conv, &conv_cap);
+        // A stream that has nothing to say (nothing playing) is kept as long as the clock.
+        if (us) rm_idle(&cs, &fs, now);
+        if (um) rm_idle(&cm, &fm, now);
+        for (i = 0; i < ntr; ++i) track_flush(r, &tr[i], now - r->rate / 10, FALSE, buf, buf + AUDIO_CHUNK * 2, buf + AUDIO_CHUNK * 4);
+    }
+    // The end is the video's (or the clock's, sound only): every stream exactly that long.
+    if (us) drain(r, r->cc, r->a_float, r->a_ch, r->a_block, &cs, &fs, &conv, &conv_cap);
+    if (um) drain(r, r->mcc, FALSE, 2, 4, &cm, &fm, &conv, &conv_cap);
+    end = (int64_t)(r->duration * r->rate / 10000000);
+    if (us) rm_finish(&cs, &fs, end);
+    if (um) rm_finish(&cm, &fm, end);
+    for (i = 0; i < ntr; ++i) track_flush(r, &tr[i], 0, TRUE, buf, buf + AUDIO_CHUNK * 2, buf + AUDIO_CHUNK * 4);
+    app_log(L"record: sound %ld ms; system +%ld/-%ld samples zeros %ld ms, microphone +%ld/-%ld samples zeros %ld ms",
+            (long)(end * 1000 / r->rate), (long)cs.dups, (long)cs.drops, (long)(cs.pad_total * 1000 / r->rate),
+            (long)cm.dups, (long)cm.drops, (long)(cm.pad_total * 1000 / r->rate));
+out:
+    rm_fifo_free(&fs);
+    rm_fifo_free(&fm);
+    free(buf);
     free(conv);
     CoUninitialize();
     return 0;
@@ -1291,6 +1518,7 @@ static const WCHAR *mode_label(int mode)
     switch (mode) {
     case REC_MODE_WINDOW: return TX(T_REC_MODE_WINDOW);              // 창
     case REC_MODE_AIMON:  return L"Aimon";
+    case REC_MODE_AUDIO:  return TX(T_REC_MODE_AUDIO);               // 음성
     default:              return TX(T_REC_MODE_SCREEN);        // 화면
     }
 }
@@ -1325,6 +1553,12 @@ void recorder_start(int mode, HWND window)
     r->window = window;
     r->fps = g_cfg.record_fps < 10 ? 10 : g_cfg.record_fps > 60 ? 60 : g_cfg.record_fps;
     r->audio = g_cfg.record_audio != 0;
+    r->mic = r->mic_asked = g_cfg.record_mic != 0;
+    if (mode == REC_MODE_AUDIO && !r->audio && !r->mic) r->mic = r->mic_asked = TRUE;   // "voice only" with both off: the voice
+    r->mic_gain = g_cfg.record_mic_gain;
+    r->kbps = g_cfg.record_audio_kbps;
+    r->tracks = g_cfg.record_tracks;
+    wcsncpy(r->mic_dev, g_cfg.record_mic_device, MIC_DEVICE_CCH - 1);
     r->cursor = g_cfg.record_cursor != 0 && mode != REC_MODE_AIMON;
     GetCursorPos(&pt);
     if (mode == REC_MODE_WINDOW) {
@@ -1351,8 +1585,9 @@ void recorder_start(int mode, HWND window)
         return;
     }
     GetLocalTime(&st);
-    _snwprintf(r->path, MAX_PATH + 63, L"%ls\\Aimon %04u-%02u-%02u %02u.%02u.%02u %ls.mp4", folder, st.wYear, st.wMonth,
-               st.wDay, st.wHour, st.wMinute, st.wSecond, mode_label(mode));
+    _snwprintf(r->path, MAX_PATH + 63, L"%ls\\Aimon %04u-%02u-%02u %02u.%02u.%02u %ls.%ls", folder, st.wYear, st.wMonth,
+               st.wDay, st.wHour, st.wMinute, st.wSecond, mode_label(mode),
+               mode == REC_MODE_AUDIO ? L"m4a" : L"mp4");
     r->path[MAX_PATH + 63] = 0;
     r->stop_event = CreateEventW(NULL, TRUE, FALSE, NULL);
     if (mode == REC_MODE_AIMON) {
@@ -1371,8 +1606,9 @@ void recorder_start(int mode, HWND window)
     g_rec = r;
     InterlockedExchange(&g_running, 1);
     g_started_tick = GetTickCount();
-    app_log(L"record: %ls %dx%d -> %dx%d at %d fps%ls: %ls", record_mode_name(mode), r->src_w, r->src_h, r->w, r->h,
-            r->fps, r->audio ? L" with sound" : L"", r->path);
+    app_log(L"record: %ls %dx%d -> %dx%d at %d fps%ls%ls (%d kbit/s, %ls): %ls", record_mode_name(mode), r->src_w, r->src_h,
+            r->w, r->h, r->fps, r->audio ? L" with sound" : L"", r->mic ? L" and microphone" : L"",
+            r->kbps > 192 ? 192 : r->kbps, record_tracks_name(r->tracks), r->path);
     indicator_open(&r->src);
     tray_update();
     tailmon_presence_menu_changed();
@@ -1420,12 +1656,15 @@ void recorder_on_done(LPARAM lp)
     finished();
     if (!res) return;
     if (res->ok) {
-        WCHAR text[300];
+        WCHAR text[300], nosound[64];
         const WCHAR *name = wcsrchr(res->path, L'\\');
         long s = (long)(res->duration / 10000000);
         wcscpy(g_last_file, res->path);
+        nosound[0] = 0;
+        if (!res->audio) wcsncat(nosound, TX(T_REC_NO_SOUND), 30);
+        else if (res->mic_failed) wcsncat(nosound, TX(T_REC_NO_MIC), 30);   // the microphone was asked for and is not in it
         _snwprintf(text, 299, TX(T_REC_SAVED_TEXT),
-                   name ? name + 1 : res->path, s / 60, s % 60, res->audio ? L"" : TX(T_REC_NO_SOUND),
+                   name ? name + 1 : res->path, s / 60, s % 60, nosound,
                    res->window_gone ? TX(T_REC_WINDOW_GONE) : L"");
         text[299] = 0;
         tray_balloon_record(TX(T_REC_SAVED), text);   // 녹화 저장됨 ... 클릭하면 폴더가 열려요.
@@ -1486,6 +1725,7 @@ void recorder_open_folder(void)
 #define RM_AIMON  3
 #define RM_FOLDER 4
 #define RM_SNIP   5
+#define RM_AUDIO  6
 
 void recorder_remember_front(HWND front)
 {
@@ -1525,6 +1765,7 @@ void recorder_hotkey(HWND front)
     AppendMenuW(m, MF_STRING | (win ? 0 : MF_GRAYED), RM_WINDOW, text);
     AppendMenuW(m, MF_STRING, RM_AIMON, TX(T_REC_MENU_AIMON));   // 아이몬만 녹화 (초록 배경)
     AppendMenuW(m, MF_STRING, RM_SNIP, TX(T_SNIP_MENU));         // 캡처 (the snipping tool, snip.c)
+    AppendMenuW(m, MF_STRING, RM_AUDIO, TX(T_REC_MENU_AUDIO));   // 음성만 녹음 (.m4a); keys 1-3 record, 4 captures, 5 the voice
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     AppendMenuW(m, MF_STRING, RM_FOLDER, TX(T_REC_MENU_FOLDER));                  // 녹화 폴더 열기
     GetCursorPos(&pt);
@@ -1538,6 +1779,7 @@ void recorder_hotkey(HWND front)
     case RM_SCREEN: recorder_start(REC_MODE_SCREEN, NULL); break;
     case RM_WINDOW: recorder_start(REC_MODE_WINDOW, win); break;
     case RM_AIMON:  recorder_start(REC_MODE_AIMON, NULL); break;
+    case RM_AUDIO:  recorder_start(REC_MODE_AUDIO, NULL); break;
     case RM_FOLDER: recorder_open_folder(); break;
     case RM_SNIP:   snip_open(-1); break;
     default: break;

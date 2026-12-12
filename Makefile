@@ -166,6 +166,14 @@ alarm-test: tools/alarm_test.exe
 tools/alarm_test.exe: tools/alarm_test.c aimon_alarm.c $(BUBBLE_PREVIEW_OBJS) secretary.o common.h
 	$(CC) $(CFLAGS) -I. -o $@ tools/alarm_test.c $(filter-out aimon_alarm.o,$(BUBBLE_PREVIEW_OBJS)) secretary.o aimon_alarm.o -mconsole $(filter-out -mwindows,$(LDFLAGS))
 
+# Console proof of the recording's sound path (recmix.h: one clock, gap fill, drift, mix, soft limiter) on synthetic streams;
+# it builds and runs it (no device, no window).
+recorder-test: tools/recorder_test.exe
+	tools/recorder_test.exe
+
+tools/recorder_test.exe: tools/recorder_test.c recmix.h
+	$(CC) $(CFLAGS) -I. -o $@ tools/recorder_test.c -lm
+
 calrem-test: tools/calrem_test.exe
 
 tools/calrem_test.exe: tools/calrem_test.c aimon_calrem.c $(BUBBLE_PREVIEW_OBJS) secretary.o common.h
@@ -286,7 +294,7 @@ clean:
 	-@del /Q tools\key_probe.exe 2>nul || true
 	-@del /Q tools\tailmon_pose_export.exe tools\tailmon_export_main.o 2>nul || true
 
-.PHONY: all clean probe check icon bubble-preview popup-test visscan-test shutdown-test slots-test aware-test alarm-test calrem-test zlinks-test snip-test snip-preview flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
+.PHONY: all clean probe check icon bubble-preview popup-test visscan-test shutdown-test slots-test aware-test alarm-test recorder-test calrem-test zlinks-test snip-test snip-preview flushprobe loadprobe lateprobe zoomprobe keyprobe uiaccess tailmon-export
 
 # The alarm guard's Task Scheduler backstop (aimon_alarm_sched.c), against the real scheduler under a private task name
 alarm-sched-test: tools/alarm_sched_test.exe

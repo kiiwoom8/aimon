@@ -1718,20 +1718,35 @@ var MODULE_DEFAULTS_ = { vim: 1, lock: 1, record: 1, record_hotkey: 'Ctrl+Alt+R'
   note_cal: 1,
   /* 캡처, the snipping tool of the 화면 녹화 module (the `record` switch covers it): snip_hotkey (PC), snip_mode = the mode the tool opens in
      (rect | free | window | screen; the phone has no window and opens it as screen), snip_save = also save a file (the clipboard always) */
-  snip_hotkey: 'Ctrl+Alt+S', snip_mode: 'rect', snip_save: 1 };
-var RECORD_MODES_ = { ask: 1, screen: 1, window: 1, aimon: 1 };
+  snip_hotkey: 'Ctrl+Alt+S', snip_mode: 'rect', snip_save: 1,
+  /* the recording's voice (Kim 2026-12-12; README "Screen recording"): record_mic = the microphone goes into the recording (PC and phone;
+     the device's own microphone is never synced), record_mic_gain = its gain in dB (-12..24), record_audio_kbps = the AAC bit rate
+     (the PC's encoder stops at 192), record_tracks = mix (one sound track) | split (the device's sound and the microphone apart),
+     record_mic_ns = noise suppression (the phone only) */
+  record_mic: 1, record_mic_gain: 0, record_audio_kbps: 192, record_tracks: 'mix', record_mic_ns: 0 };
+var RECORD_MODES_ = { ask: 1, screen: 1, window: 1, aimon: 1, audio: 1 };
+var RECORD_TRACKS_ = { mix: 1, split: 1 };
+var RECORD_KBPS_ = { 96: 1, 128: 1, 192: 1, 256: 1, 320: 1 };
 var SNIP_MODES_ = { rect: 1, free: 1, window: 1, screen: 1 };
 
 /* a clean value for module key k, or an invalid_argument error */
 function moduleValue_(k, v) {
   if (k === 'vim' || k === 'lock' || k === 'record' || k === 'record_audio' || k === 'record_cursor' || k === 'calendar' ||
       k === 'weather' || k === 'weather_line' || k === 'clip' || k === 'clip_link' || k === 'notif' || k === 'find' ||
-      k === 'battery' || k === 'snap' || k === 'shortcut_tips' || k === 'note' || k === 'shortcuts' || k === 'alarm' || k === 'alarm_wake' || k === 'alarm_slide' || k === 'note_cal' || k === 'snip_save') {
+      k === 'battery' || k === 'snap' || k === 'shortcut_tips' || k === 'note' || k === 'shortcuts' || k === 'alarm' || k === 'alarm_wake' || k === 'alarm_slide' || k === 'note_cal' || k === 'snip_save' ||
+      k === 'record_mic' || k === 'record_mic_ns') {
     if (v === true || v === 1 || v === '1') return 1;
     if (v === false || v === 0 || v === '0') return 0;
   } else if (k === 'record_fps') {
     var n = Math.floor(Number(v));
     if (n >= 10 && n <= 60) return n;
+  } else if (k === 'record_mic_gain') {
+    var gain = Math.round(Number(v));
+    if (isFinite(gain) && gain >= -12 && gain <= 24) return gain;
+  } else if (k === 'record_audio_kbps') {
+    if (RECORD_KBPS_[String(Math.floor(Number(v)))] === 1) return Math.floor(Number(v));
+  } else if (k === 'record_tracks') {
+    if (RECORD_TRACKS_[String(v)] === 1) return String(v);
   } else if (k === 'calendar_lead') {
     var lead = Math.floor(Number(v));
     if (lead === 5 || lead === 10 || lead === 15 || lead === 30) return lead;
@@ -1762,7 +1777,8 @@ function modulesKeep_(cur, val) {
   var old = (cur && cur.value && typeof cur.value === 'object') ? cur.value : {};
   if (!val || typeof val !== 'object' || Array.isArray(val)) return val;
   ['calendar', 'calendar_lead', 'weather', 'weather_line', 'clip', 'clip_hotkey', 'clip_link', 'notif', 'find', 'battery', 'snap',
-    'snap_hotkey', 'shortcut_tips', 'note', 'shortcuts', 'alarm', 'alarm_wake', 'alarm_slide', 'note_cal', 'snip_hotkey', 'snip_mode', 'snip_save'].forEach(function (k) {
+    'snap_hotkey', 'shortcut_tips', 'note', 'shortcuts', 'alarm', 'alarm_wake', 'alarm_slide', 'note_cal', 'snip_hotkey', 'snip_mode', 'snip_save',
+    'record_mic', 'record_mic_gain', 'record_audio_kbps', 'record_tracks', 'record_mic_ns'].forEach(function (k) {
     if (val[k] === undefined && old[k] !== undefined) val[k] = old[k];
   });
   if (old.weather_city !== undefined) val.weather_city = old.weather_city; else delete val.weather_city;

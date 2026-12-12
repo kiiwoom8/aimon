@@ -573,6 +573,15 @@ typedef enum {
     T_SNIP_FOLDER,
     T_SNIP_PHONE,
     T_SNIP_FAIL,
+    T_REC_AUDIO_ITEM,
+    T_REC_MENU_AUDIO,
+    T_REC_MODE_AUDIO,
+    T_REC_NO_MIC,
+    T_MOD_MIC,
+    T_NC_MIC_ON,
+    T_NC_MIC_ON_H,
+    T_NC_MIC_OFF,
+    T_NC_MIC_OFF_H,
     T__COUNT
 } TextId;
 
