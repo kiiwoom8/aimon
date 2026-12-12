@@ -58,6 +58,13 @@ static BOOL t_sound(LPCWSTR s, HMODULE m, DWORD f) { (void)m; (void)f; t_loud = 
 #define GetLastInputInfo           t_input
 #undef PlaySoundW
 #define PlaySoundW                 t_sound
+static int t_players, t_player_rise, t_player_loop;
+static DWORD t_player_len;
+static BOOL t_player_fail;
+static TonePlayer *t_pstart(const BYTE *wav, DWORD len, BOOL loop, BOOL rise, DWORD el) { (void)wav; (void)el; if (t_player_fail) return NULL; ++t_players; t_player_len = len; t_player_loop = loop; t_player_rise = rise; return (TonePlayer *)(void *)&t_players; }
+static void t_pstop(TonePlayer *p) { if (p) --t_players; }
+#define tone_player_start          t_pstart
+#define tone_player_stop           t_pstop
 #undef SetTimer
 #define SetTimer(w, i, ms, p)      ((void)(p), t_wait = (ms), (UINT_PTR)1)
 #undef KillTimer
@@ -219,11 +226,14 @@ static void fresh(void)
 static void go(long long ms) { t_now += ms; t_alarm_step(); }
 static const char *last_act(void) { return g_njobs ? g_jobs[g_njobs - 1].act : ""; }
 
+static void real_player_smoke(void);
+
 int main(void)
 {
     long long at;
     int i;
 
+    tone_init();
     GetTempPathW(MAX_PATH - 32, t_ini);
     lstrcatW(t_ini, L"aimon_alarm_test.ini");
     g_cfg.module_alarm = 1;
@@ -790,7 +800,28 @@ int main(void)
             }
         }
 
-        // the ring: the part loops at the rise's level; the file's own samples are what PlaySound gets
+        // the rise gain and the loop seam of the player's fill
+        CHECK(tone_rise_gain(0, TRUE) > 0.199 && tone_rise_gain(0, TRUE) < 0.201 && tone_rise_gain(60000, TRUE) == 1.0 && tone_rise_gain(0, FALSE) == 1.0);
+        CHECK(tone_rise_gain(30000, TRUE) > 0.599 && tone_rise_gain(30000, TRUE) < 0.601);
+        {
+            BYTE w[44 + 10 * 2];
+            short o[25];
+            DWORD pos = 0, got, i2;
+            memset(w, 0, sizeof(w));
+            memcpy(w, "RIFF", 4);
+            w[22] = 1; w[24] = 0x40; w[25] = 0x1f; w[34] = 16;   // 1 channel, 8000 Hz, 16 bit
+            for (i2 = 0; i2 < 10; ++i2) { short v = (short)(1000 * (i2 + 1)); w[44 + 2 * i2] = (BYTE)v; w[45 + 2 * i2] = (BYTE)(v >> 8); }
+            got = tone_pcm_fill(w, sizeof(w), &pos, o, 25, TRUE, 1.0, 1.0);
+            CHECK(got == 25 && o[0] == 1000 && o[9] == 10000 && o[10] == 1000 && o[11] == 2000 && o[24] == 5000 && pos == 5);   // the sample after the last is the first
+            pos = 0;
+            got = tone_pcm_fill(w, sizeof(w), &pos, o, 25, FALSE, 1.0, 1.0);
+            CHECK(got == 10 && o[9] == 10000 && o[10] == 0 && o[24] == 0);   // no loop: silence after the end
+            pos = 0;
+            tone_pcm_fill(w, sizeof(w), &pos, o, 10, TRUE, 0.2, 1.0);
+            CHECK(o[0] == 200 && o[9] > 8000 && o[9] < 10000 && o[5] > o[4] * 1 && o[5] > 3000 && o[5] < 6000);   // the gain moves inside the buffer
+        }
+
+        // the ring: the part loops with the rise inside the player
         fresh();
         list("auto", "alarm", 1, 1, t_now + 25000, 0, 1, 1);
         g_al[0].has_tone = TRUE;
@@ -805,8 +836,7 @@ int main(void)
             pcm = NULL;
         }
         go(25000);
-        CHECK(t_alarm_ringing() && t_loud && g_ring.has_tone && !g_ring.tone_why[0] && g_twav);
-        if (g_twav) CHECK((short)(g_twav[44 + 2 * 49] | g_twav[45 + 2 * 49] << 8) != 0 && abs((short)(g_twav[44 + 2 * 49] | g_twav[45 + 2 * 49] << 8)) < 5000 * 0.3);   // the first step is 20 %
+        CHECK(t_alarm_ringing() && g_ring.has_tone && !g_ring.tone_why[0] && t_players == 1 && t_player_loop && t_player_rise && t_player_len > 44);
         t_alarm_card_click(0);
         // a tone whose file is not on this PC: the default sound rings and the card says so
         free(g_tz[0].wav);
@@ -838,6 +868,24 @@ int main(void)
         WCHAR path[APP_PATH_MAX];
         if (alarms_path(path, APP_PATH_MAX)) DeleteFileW(path);
     }
+    real_player_smoke();
     printf("alarm test: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails != 0;
+}
+
+#undef tone_player_start
+#undef tone_player_stop
+// The real player on the real default device (a machine without one only prints that: no check counted either way).
+static void real_player_smoke(void)
+{
+    BYTE w[44 + 8000 * 2];
+    int i;
+    TonePlayer *p;
+    memset(w, 0, sizeof(w));
+    memcpy(w, "RIFF", 4);
+    w[22] = 1; w[24] = 0x40; w[25] = 0x1f; w[34] = 16;
+    for (i = 0; i < 8000; ++i) { short v = (short)((i % 50) * 100 - 2500); w[44 + 2 * i] = (BYTE)v; w[45 + 2 * i] = (BYTE)(v >> 8); }
+    p = tone_player_start(w, sizeof(w), TRUE, TRUE, 0);
+    printf("real waveOut player: %s\n", p ? "opened, loops" : "no device");
+    if (p) { Sleep(350); tone_player_stop(p); printf("real waveOut player: stopped\n"); }
 }

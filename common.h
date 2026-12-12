@@ -834,6 +834,12 @@ BOOL tone_cached(const AlarmTone *t);           // the file is in the cache with
 BOOL tone_fetch(const AlarmTone *t, int slot, char *why, int cch);   // worker: alarmToneGet, download, hash check
 void tone_preview(const WCHAR *file, long long s, long long e);      // decode on its own thread, play once
 void tone_preview_stop(void);
+void tone_init(void);                           // once, UI thread, before any preview or ring worker: the lock and Media Foundation
+typedef struct TonePlayer TonePlayer;           // a decoded part on its own waveOut handle
+TonePlayer *tone_player_start(const BYTE *wav, DWORD len, BOOL loop, BOOL rise, DWORD elapsed_ms);   // copies the WAV
+void tone_player_stop(TonePlayer *p);
+double tone_rise_gain(DWORD ms, BOOL rise);
+DWORD tone_pcm_fill(const BYTE *wav, DWORD len, DWORD *pos, short *out, DWORD frames, BOOL loop, double g0, double g1);
 void tone_ring_state(BOOL on);
 BOOL tone_parse(const char *obj, AlarmTone *t);   // the `tone` of the alarm object at obj; FALSE: none or not valid
 long long tone_duration_ms(const WCHAR *file);   // the length of the sound in a file, 0 = unknown

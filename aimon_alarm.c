@@ -71,7 +71,7 @@ static struct { char id[16]; long long at; } g_missed[64];
 static int g_nmissed;
 
 // UI thread
-static struct { BOOL on; char id[16]; long long at; DWORD since; WCHAR label[128]; BOOL timer, rise, has_tone; AlarmTone tone; int snz, level, hard; char tone_why[120]; } g_ring;
+static struct { BOOL on; char id[16]; long long at; DWORD since; WCHAR label[128]; BOOL timer, rise, has_tone; AlarmTone tone; int snz, level, hard; char tone_why[120]; TonePlayer *player; } g_ring;
 static struct { char id[16]; long long at; } g_passed[64];
 static int g_npassed;
 static struct { char id[16]; long long at; } g_noticed[32];   // the upcoming notices shown (once per ring)
@@ -89,8 +89,6 @@ static BOOL g_was_on;                     // the module, at the last look
 static HANDLE g_rouse;                    // alarm_wake's timer
 static long long g_rouse_at;
 static BYTE *g_wav;
-static BYTE *g_twav;                      // the tone's samples, scaled by the rise, as PlaySound reads them
-static DWORD g_twav_cap;
 
 // Who rings: one process per Windows session. The program owns the alarms while it runs; after a quit the guard (`Aimon.exe --alarms`,
 // aimon_alarm_guard.c) does, and the next program asks it to leave (alarm_owner_request) and starts its own worker once the guard let go.
@@ -840,6 +838,8 @@ static void ring_end(void)
     if (!g_ring.on) { alarm_ring_hide(); return; }
     g_ring.on = FALSE;
     sound_stop();
+    tone_player_stop(g_ring.player);
+    g_ring.player = NULL;
     tone_ring_state(FALSE);
     SetThreadExecutionState(ES_CONTINUOUS);
     alarm_ring_hide();
@@ -910,9 +910,9 @@ static BOOL ring_card(void)
     return secretary_note_shown();
 }
 
-// The alarm's own music at `gain`: the part's WAV (from the worker's slot, or decoded now when the file is already here)
-// copied scaled and looped. FALSE: the default sound rings, and g_ring.tone_why says why.
-static BOOL sound_play_tone(double gain)
+// The alarm's own music: the part's WAV (from the worker's slot, or decoded now when the file is already here) played looped on its
+// own waveOut voice, the rise applied inside it. FALSE: the default sound rings, and g_ring.tone_why says why.
+static BOOL sound_play_tone(void)
 {
     ToneSlot *z;
     BOOL ok = FALSE, ready;
@@ -930,18 +930,10 @@ static BOOL sound_play_tone(double gain)
     EnterCriticalSection(&g_cs);
     z = tone_slot(&g_ring.tone, FALSE);
     if (z && z->wav && z->len > 44) {
-        if (g_twav_cap < z->len) {
-            BYTE *p;
-            sound_stop();
-            p = (BYTE *)realloc(g_twav, z->len);
-            if (p) { g_twav = p; g_twav_cap = z->len; }
-        }
-        if (g_twav && g_twav_cap >= z->len) {
-            sound_stop();   // the buffer is the one playing
-            tone_wav_scaled_from(z->wav, z->len, g_twav, gain, GetTickCount() - g_ring.since);   // carries on where the last step was
-            ok = PlaySoundW((LPCWSTR)g_twav, NULL, SND_MEMORY | SND_ASYNC | SND_LOOP | SND_NODEFAULT) != FALSE;
-            if (!ok) snprintf(why, sizeof(why), "the sound could not be played");
-        }
+        sound_stop();   // the default sound of an earlier step
+        g_ring.player = tone_player_start(z->wav, z->len, TRUE, g_ring.rise, GetTickCount() - g_ring.since);
+        ok = g_ring.player != NULL;
+        if (!ok) snprintf(why, sizeof(why), "the sound could not be played");
     }
     LeaveCriticalSection(&g_cs);
     if (ok) g_ring.tone_why[0] = 0;
@@ -954,19 +946,21 @@ static BOOL sound_play_tone(double gain)
 
 static void ring_sound(void)
 {
+    if (g_ring.player) return;   // the music rises by itself
     DWORD t = GetTickCount() - g_ring.since;
     int level = !g_ring.rise || t >= AL_RISE_MS ? AL_RISE_MS / AL_STEP_MS : (int)(t / AL_STEP_MS);
     if (level == g_ring.level) return;
     g_ring.level = level;
     {
         double gain = 0.2 + 0.8 * level * AL_STEP_MS / AL_RISE_MS;
-        if (g_ring.has_tone && sound_play_tone(gain)) return;
+        if (g_ring.has_tone && sound_play_tone()) return;
         sound_play(g_ring.timer, gain);
     }
 }
 
 static void ring_start(const Alarm *a, long long at)
 {
+    tone_player_stop(g_ring.player);
     ZeroMemory(&g_ring, sizeof(g_ring));
     g_ring.on = TRUE;
     snprintf(g_ring.id, sizeof(g_ring.id), "%s", a->id);
@@ -1314,6 +1308,7 @@ static VOID CALLBACK own_retry(HWND wnd, UINT msg, UINT_PTR id, DWORD time)
 void alarm_start(void)
 {
     int r;
+    tone_init();
     if (g_inited || g_own_wait) return;
     if (!g_owner_open) {
         g_owner_open = alarm_owner_open(&g_owner, OWNER_MUTEX, OWNER_REQUEST);

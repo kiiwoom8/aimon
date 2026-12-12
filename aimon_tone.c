@@ -425,26 +425,181 @@ done:
 }
 
 // ---------------------------------------------------------------------------
+// The player: a decoded part on its own waveOut handle (never PlaySound, so a preview and a ring never share a voice). Three buffers
+// of about 100 ms are refilled from a thread; the loop wraps sample-exactly and the rise gain moves smoothly inside each buffer.
+
+#define TONE_BUFS 3
+#define TONE_RISE_MS 60000   // as AL_RISE_MS
+
+// The gain of the rise at `ms` into a ring: 20 % -> 100 % over a minute (1.0 without a rise).
+double tone_rise_gain(DWORD ms, BOOL rise)
+{
+    if (!rise || ms >= TONE_RISE_MS) return 1.0;
+    return 0.2 + 0.8 * (double)ms / TONE_RISE_MS;
+}
+
+// `frames` frames from the WAV at frame *pos into out (16-bit, the WAV's channels), the gain going g0 -> g1 across them. A loop wraps
+// to the first frame after the last; without one the rest is silence. Returns the frames of sound written. The WAV is 44 + PCM.
+DWORD tone_pcm_fill(const BYTE *wav, DWORD len, DWORD *pos, short *out, DWORD frames, BOOL loop, double g0, double g1)
+{
+    DWORD ch = wav[22] | wav[23] << 8, total, f, c, got = 0;
+    if (len < 46 || ch < 1 || ch > 2) { ZeroMemory(out, frames * 2 * (ch ? ch : 1)); return 0; }
+    total = (len - 44) / (2 * ch);
+    for (f = 0; f < frames; ++f) {
+        double g = g0 + (g1 - g0) * (double)f / (double)(frames ? frames : 1);
+        if (*pos >= total && loop && total) *pos = 0;
+        if (*pos >= total) { for (c = 0; c < ch; ++c) out[f * ch + c] = 0; continue; }
+        for (c = 0; c < ch; ++c) {
+            const BYTE *p = wav + 44 + (*pos * ch + c) * 2;
+            int v = (int)((short)(p[0] | p[1] << 8) * g);
+            out[f * ch + c] = (short)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+        }
+        ++*pos;
+        ++got;
+    }
+    return got;
+}
+
+struct TonePlayer {
+    HWAVEOUT h;
+    HANDLE ev, th;
+    BYTE *wav;
+    DWORD len, rate, ch, bframes, pos, base_ms, played;   // played: frames handed to the device
+    BOOL loop, rise, prepared[TONE_BUFS];
+    WAVEHDR hdr[TONE_BUFS];
+    volatile LONG stop, done;
+};
+
+static DWORD player_fill(TonePlayer *p, int i)
+{
+    double t0 = p->base_ms + (double)p->played * 1000.0 / p->rate, t1 = p->base_ms + (double)(p->played + p->bframes) * 1000.0 / p->rate;
+    DWORD got = tone_pcm_fill(p->wav, p->len, &p->pos, (short *)(void *)p->hdr[i].lpData, p->bframes, p->loop,
+                              tone_rise_gain((DWORD)t0, p->rise), tone_rise_gain((DWORD)t1, p->rise));
+    p->played += p->bframes;
+    return got;
+}
+
+static DWORD WINAPI player_thread(LPVOID param)
+{
+    TonePlayer *p = (TonePlayer *)param;
+    int i;
+    while (!p->stop) {
+        BOOL live = FALSE;
+        WaitForSingleObject(p->ev, 40);
+        for (i = 0; i < TONE_BUFS && !p->stop; ++i) {
+            if (p->hdr[i].dwFlags & WHDR_DONE) {
+                if (!p->loop && p->played >= (p->len - 44) / (2 * p->ch)) { p->hdr[i].dwFlags &= ~WHDR_DONE; continue; }
+                player_fill(p, i);
+                p->hdr[i].dwFlags &= ~WHDR_DONE;
+                waveOutWrite(p->h, &p->hdr[i], sizeof(WAVEHDR));
+            }
+            if (p->hdr[i].dwFlags & WHDR_INQUEUE) live = TRUE;
+        }
+        if (!live && !p->loop) break;   // a preview has played to its end
+    }
+    InterlockedExchange(&p->done, 1);
+    return 0;
+}
+
+// Start `wav` (44-byte header + 16-bit PCM, copied) from `elapsed_ms` into the rise. NULL: no device, or not a PCM WAV.
+TonePlayer *tone_player_start(const BYTE *wav, DWORD len, BOOL loop, BOOL rise, DWORD elapsed_ms)
+{
+    TonePlayer *p;
+    WAVEFORMATEX fmt;
+    int i;
+    if (!wav || len < 46) return NULL;
+    p = (TonePlayer *)calloc(1, sizeof(*p));
+    if (!p) return NULL;
+    p->ch = wav[22] | wav[23] << 8;
+    p->rate = (DWORD)(wav[24] | wav[25] << 8 | wav[26] << 16 | (DWORD)wav[27] << 24);
+    if (p->ch < 1 || p->ch > 2 || p->rate < 4000 || p->rate > 192000 || (wav[34] | wav[35] << 8) != 16) { free(p); return NULL; }
+    p->wav = (BYTE *)malloc(len);
+    if (!p->wav) { free(p); return NULL; }
+    memcpy(p->wav, wav, len);
+    p->len = len;
+    p->loop = loop;
+    p->rise = rise;
+    p->base_ms = elapsed_ms;
+    p->bframes = p->rate / 10;
+    p->ev = CreateEventW(NULL, FALSE, FALSE, NULL);
+    ZeroMemory(&fmt, sizeof(fmt));
+    fmt.wFormatTag = WAVE_FORMAT_PCM;
+    fmt.nChannels = (WORD)p->ch;
+    fmt.nSamplesPerSec = p->rate;
+    fmt.wBitsPerSample = 16;
+    fmt.nBlockAlign = (WORD)(p->ch * 2);
+    fmt.nAvgBytesPerSec = p->rate * fmt.nBlockAlign;
+    if (!p->ev || waveOutOpen(&p->h, WAVE_MAPPER, &fmt, (DWORD_PTR)p->ev, 0, CALLBACK_EVENT) != MMSYSERR_NOERROR) {
+        if (p->ev) CloseHandle(p->ev);
+        free(p->wav);
+        free(p);
+        return NULL;
+    }
+    for (i = 0; i < TONE_BUFS; ++i) {
+        p->hdr[i].lpData = (LPSTR)malloc(p->bframes * fmt.nBlockAlign);
+        p->hdr[i].dwBufferLength = p->bframes * fmt.nBlockAlign;
+        if (!p->hdr[i].lpData || waveOutPrepareHeader(p->h, &p->hdr[i], sizeof(WAVEHDR)) != MMSYSERR_NOERROR) goto fail;
+        p->prepared[i] = TRUE;
+    }
+    for (i = 0; i < TONE_BUFS; ++i) {
+        player_fill(p, i);
+        if (waveOutWrite(p->h, &p->hdr[i], sizeof(WAVEHDR)) != MMSYSERR_NOERROR) goto fail;
+    }
+    p->th = CreateThread(NULL, 0, player_thread, p, 0, NULL);
+    if (!p->th) goto fail;
+    return p;
+fail:
+    waveOutReset(p->h);
+    for (i = 0; i < TONE_BUFS; ++i) {
+        if (p->prepared[i]) waveOutUnprepareHeader(p->h, &p->hdr[i], sizeof(WAVEHDR));
+        free(p->hdr[i].lpData);
+    }
+    waveOutClose(p->h);
+    CloseHandle(p->ev);
+    free(p->wav);
+    free(p);
+    return NULL;
+}
+
+void tone_player_stop(TonePlayer *p)
+{
+    int i;
+    if (!p) return;
+    InterlockedExchange(&p->stop, 1);
+    SetEvent(p->ev);
+    WaitForSingleObject(p->th, 3000);
+    CloseHandle(p->th);
+    waveOutReset(p->h);
+    for (i = 0; i < TONE_BUFS; ++i) {
+        waveOutUnprepareHeader(p->h, &p->hdr[i], sizeof(WAVEHDR));
+        free(p->hdr[i].lpData);
+    }
+    waveOutClose(p->h);
+    CloseHandle(p->ev);
+    free(p->wav);
+    free(p);
+}
+
+// ---------------------------------------------------------------------------
 // Preview (the clock window's 미리 듣기): the part of a file decoded on its own thread, played once
 
 typedef struct { WCHAR file[APP_PATH_MAX]; long long s, e; LONG gen; } PreviewJob;
 static volatile LONG g_prev_gen;
-static BYTE *g_prev_wav;                // the buffer PlaySound reads while it plays (replaced only after PlaySound(NULL))
+static TonePlayer *g_prev_player;       // the preview's own voice (under g_prev_cs)
 static CRITICAL_SECTION g_prev_cs;
-static volatile LONG g_prev_cs_ready;
-static BOOL g_prev_playing;             // the preview owns PlaySound now (under g_prev_cs)
-static BOOL g_ring_busy;                // an alarm rings: the preview neither starts nor stops anything (under g_prev_cs)
+static BOOL g_prev_cs_ready;
+static BOOL g_ring_busy;                // an alarm rings: the preview does not start (under g_prev_cs)
 
-static void prev_lock(void)
+// Once, on the UI thread, before any preview or ring worker can start: the lock and Media Foundation.
+void tone_init(void)
 {
-    if (g_prev_cs_ready != 1) {
-        if (InterlockedCompareExchange(&g_prev_cs_ready, 2, 0) == 0) {
-            InitializeCriticalSection(&g_prev_cs);
-            InterlockedExchange(&g_prev_cs_ready, 1);
-        } else while (g_prev_cs_ready != 1) Sleep(1);
-    }
-    EnterCriticalSection(&g_prev_cs);
+    if (g_prev_cs_ready) return;
+    InitializeCriticalSection(&g_prev_cs);
+    g_prev_cs_ready = TRUE;
+    mf_ready();
 }
+
+static void prev_lock(void) { EnterCriticalSection(&g_prev_cs); }
 
 static DWORD WINAPI preview_thread(LPVOID param)
 {
@@ -454,13 +609,11 @@ static DWORD WINAPI preview_thread(LPVOID param)
     BYTE *wav = tone_decode(j->file, j->s, j->e, &len, why, sizeof(why));
     prev_lock();
     if (wav && j->gen == g_prev_gen && !g_ring_busy) {
-        PlaySoundW(NULL, NULL, 0);
-        free(g_prev_wav);
-        g_prev_wav = wav;
-        PlaySoundW((LPCWSTR)wav, NULL, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
-        g_prev_playing = TRUE;
-    } else free(wav);
+        tone_player_stop(g_prev_player);
+        g_prev_player = tone_player_start(wav, len, FALSE, FALSE, 0);
+    }
     LeaveCriticalSection(&g_prev_cs);
+    free(wav);
     free(j);
     return 0;
 }
@@ -482,8 +635,8 @@ void tone_preview_stop(void)
 {
     InterlockedIncrement(&g_prev_gen);
     prev_lock();
-    if (g_prev_playing) PlaySoundW(NULL, NULL, 0);   // never the alarm's sound
-    g_prev_playing = FALSE;
+    tone_player_stop(g_prev_player);
+    g_prev_player = NULL;
     LeaveCriticalSection(&g_prev_cs);
 }
 
@@ -492,8 +645,7 @@ void tone_ring_state(BOOL on)
 {
     prev_lock();
     InterlockedIncrement(&g_prev_gen);
-    if (on && g_prev_playing) PlaySoundW(NULL, NULL, 0);
-    g_prev_playing = FALSE;
+    if (on) { tone_player_stop(g_prev_player); g_prev_player = NULL; }
     g_ring_busy = on;
     LeaveCriticalSection(&g_prev_cs);
 }
@@ -590,36 +742,54 @@ BOOL tone_adopt(const WCHAR *file, AlarmTone *t, const char **why)
 }
 
 // ---------------------------------------------------------------------------
-// The upload (a worker): alarmToneBegin {k,n,size} -> {upload}, alarmToneChunk {upload,offset,data(base64)}, alarmToneFinish {upload}.
-// The names and fields are 민지's provisional ones (the board, F4); an answer with no `upload` means the server has the file already.
+// The upload (a worker): alarmToneBegin {k,n,size} -> {have:true} | {url,exp}, one POST of the file to url, alarmToneFinish {k}
+// (오아's contract, board #103).
 
-static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-#define TONE_CHUNK 30720   // the VM takes 64 KB a request: 30 KB is 41 KB in base64
-
-static void b64(AimonBuf *b, const BYTE *d, size_t n)
+// POST `size` bytes of the file to `url` in one request (HTTPS). TRUE: the server answered 2xx.
+static BOOL post_file(const char *url, BYTE *data, DWORD size, char *why, int cch)
 {
-    char q[5] = {0, 0, 0, 0, 0};
-    size_t i;
-    for (i = 0; i < n; i += 3) {
-        DWORD v = (DWORD)d[i] << 16 | (i + 1 < n ? (DWORD)d[i + 1] << 8 : 0) | (i + 2 < n ? d[i + 2] : 0);
-        q[0] = B64[v >> 18 & 63];
-        q[1] = B64[v >> 12 & 63];
-        q[2] = i + 1 < n ? B64[v >> 6 & 63] : '=';
-        q[3] = i + 2 < n ? B64[v & 63] : '=';
-        aimon_buf_str(b, q);
+    WCHAR wurl[700], host[256], path[600];
+    URL_COMPONENTSW uc;
+    HINTERNET net = NULL, con = NULL, req = NULL;
+    DWORD code = 0, cl = sizeof(code), flags = INTERNET_FLAG_SECURE | INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE;
+    BOOL ok = FALSE;
+    static const WCHAR hdr[] = L"Content-Type: application/octet-stream\r\n";
+    if (strncmp(url, "https://", 8) != 0 || MultiByteToWideChar(CP_UTF8, 0, url, -1, wurl, 700) <= 0) { snprintf(why, (size_t)cch, "the server sent no address to upload to"); return FALSE; }
+    ZeroMemory(&uc, sizeof(uc));
+    uc.dwStructSize = sizeof(uc);
+    uc.lpszHostName = host;
+    uc.dwHostNameLength = 256;
+    uc.lpszUrlPath = path;
+    uc.dwUrlPathLength = 600;
+    if (!InternetCrackUrlW(wurl, 0, 0, &uc)) { snprintf(why, (size_t)cch, "the upload address is not valid"); return FALSE; }
+    net = InternetOpenW(L"Aimon", INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
+    con = net ? InternetConnectW(net, host, uc.nPort, NULL, NULL, INTERNET_SERVICE_HTTP, 0, 0) : NULL;
+    if (con) {
+        WCHAR full[900];
+        _snwprintf(full, 900, L"%ls%ls", path, uc.lpszExtraInfo ? uc.lpszExtraInfo : L"");
+        full[899] = 0;
+        req = HttpOpenRequestW(con, L"POST", full, NULL, NULL, NULL, flags, 0);
     }
+    if (req && HttpSendRequestW(req, hdr, (DWORD)-1, data, size)
+        && HttpQueryInfoW(req, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &code, &cl, NULL)) ok = code >= 200 && code < 300;
+    if (!ok) snprintf(why, (size_t)cch, code ? "the upload was refused (%lu)" : "the upload failed", code);
+    if (req) InternetCloseHandle(req);
+    if (con) InternetCloseHandle(con);
+    if (net) InternetCloseHandle(net);
+    return ok;
 }
 
-// 1 = the server has the file; 0 = not now (the connection; `why`); -1 = refused (`why` holds the server's words)
+// Worker: put the tone's file on the server (alarmToneBegin {k,n,size} -> {have:true} or {url,exp}; POST the file to url in one
+// request; alarmToneFinish {k}). `file` NULL = the cached copy. 1 stored, 0 try later (why), -1 refused.
 int tone_upload(const WCHAR *file, const AlarmTone *t, int slot, char *why, int cch)
 {
-    char args[400], *ans, *u8, up[80];
+    char args[400], *ans, *u8, url[640];
     const char *g;
     WCHAR path[APP_PATH_MAX];
     HANDLE f;
-    BYTE *buf;
-    long long offset = 0;
+    BYTE *buf = NULL;
     LARGE_INTEGER sz;
+    DWORD n = 0;
     int r = 0;
     AimonBuf a;
 
@@ -629,8 +799,6 @@ int tone_upload(const WCHAR *file, const AlarmTone *t, int slot, char *why, int 
     f = CreateFileW(file, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE) { snprintf(why, (size_t)cch, "invalid_argument: file"); return -1; }
     if (!GetFileSizeEx(f, &sz) || sz.QuadPart <= 0 || sz.QuadPart > TONE_MAX_BYTES) { CloseHandle(f); snprintf(why, (size_t)cch, "invalid_argument: size"); return -1; }
-    buf = (BYTE *)malloc(TONE_CHUNK);
-    if (!buf) { CloseHandle(f); snprintf(why, (size_t)cch, "out of memory"); return 0; }
     a = (AimonBuf){0};
     aimon_buf_str(&a, "{\"k\":\"");
     aimon_buf_str(&a, t->k);
@@ -642,40 +810,26 @@ int tone_upload(const WCHAR *file, const AlarmTone *t, int slot, char *why, int 
     ans = u8 ? tailmon_call("alarmToneBegin", u8, slot, why, cch) : NULL;
     free(a.p);
     if (!ans) { r = strstr(why, "invalid_argument") || strstr(why, "not_found") ? -1 : 0; goto done; }
-    up[0] = 0;
-    g = tailmon_jfind(ans, "upload");
+    url[0] = 0;
+    g = tailmon_jfind(ans, "url");
     if (g && *g == '"') {
         AimonBuf s = {0};
-        if (tailmon_jstr(g, &s) && s.p && strlen(s.p) < sizeof(up)) snprintf(up, sizeof(up), "%s", s.p);
+        if (tailmon_jstr(g, &s) && s.p && strlen(s.p) < sizeof(url)) snprintf(url, sizeof(url), "%s", s.p);
         free(s.p);
     }
+    g = tailmon_jfind(ans, "have");
+    if (!url[0] && !(g && strncmp(g, "true", 4) == 0)) { free(ans); snprintf(why, (size_t)cch, "the server sent no address to upload to"); goto done; }
     free(ans);
-    if (!up[0]) { r = 1; goto done; }   // it is stored already
-    for (;;) {
-        DWORD n = 0;
-        if (!ReadFile(f, buf, TONE_CHUNK, &n, NULL)) { snprintf(why, (size_t)cch, "read"); goto done; }
-        if (n == 0) break;
-        a = (AimonBuf){0};
-        aimon_buf_str(&a, "{\"upload\":");
-        aimon_buf_json(&a, up);
-        snprintf(args, sizeof(args), ",\"offset\":%I64d,\"data\":\"", offset);
-        aimon_buf_str(&a, args);
-        b64(&a, buf, n);
-        aimon_buf_str(&a, "\"}");
-        ans = a.failed ? NULL : tailmon_call("alarmToneChunk", a.p, slot, why, cch);
-        free(a.p);
+    if (url[0]) {   // not stored yet: the whole file in one POST
+        buf = (BYTE *)malloc((size_t)sz.QuadPart);
+        if (!buf) { snprintf(why, (size_t)cch, "out of memory"); goto done; }
+        if (!ReadFile(f, buf, (DWORD)sz.QuadPart, &n, NULL) || n != (DWORD)sz.QuadPart) { snprintf(why, (size_t)cch, "read"); goto done; }
+        if (!post_file(url, buf, n, why, cch)) goto done;
+        snprintf(args, sizeof(args), "{\"k\":\"%s\"}", t->k);
+        ans = tailmon_call("alarmToneFinish", args, slot, why, cch);
         if (!ans) { r = strstr(why, "invalid_argument") || strstr(why, "not_found") ? -1 : 0; goto done; }
         free(ans);
-        offset += n;
     }
-    a = (AimonBuf){0};
-    aimon_buf_str(&a, "{\"upload\":");
-    aimon_buf_json(&a, up);
-    aimon_buf_str(&a, "}");
-    ans = a.failed ? NULL : tailmon_call("alarmToneFinish", a.p, slot, why, cch);
-    free(a.p);
-    if (!ans) { r = strstr(why, "invalid_argument") || strstr(why, "not_found") ? -1 : 0; goto done; }
-    free(ans);
     r = 1;
 done:
     free(buf);
