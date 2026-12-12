@@ -5949,6 +5949,32 @@ phone either. of course the speed is the most important priority".
   i18n. **Not checked:** a real phone against a PC (the timings are measured on this PC's link and replayed, not on a phone);
   the APK is CI's.
 
+### Every shipped form's empty clips drawn and packed (2026-12-12)
+
+Order (AI 본부 협업 cmxjx70oi): "generate and complete empty animations of currently existing aimons". Scope: the clips the
+six shipped forms of `assets/species/packs.list` were missing, 18 in all; the eggs, babies and stage 3-5 battle forms of the
+other lines are new forms with no clips at all, not gaps.
+
+- **In the packs now:** Nyamo attack_heavy, hit_heavy, faint, guard, victory; Damkong run, run_start, run_stop (these six
+  built by an uncommitted 12-10 session, checked and committed); Porong blink, run_start, run_stop, wave; Cogi blink,
+  run_start, run_stop, guard, skill, wave. Every pack dense (>= 1,000 distinct images); every release gate passed on the
+  committed packs, re-run by a reviewer in a clean checkout before each merge.
+- **Sheets:** ChatGPT web, `chatgpt_hq.py ask --mode image --attach` with the job folder's ruler canvas and hub drawings.
+  The upload sometimes does not arrive and ChatGPT answers that the ruler sheet is missing; asking again 10-15 minutes later
+  worked every time.
+- **Blink sheets** come back on a flat near-white background: `aimon_key_white.py` before `aimon_eye_edit.py`.
+- **Cogi's wave is a nod with waving ears**, all four wheels at the first drawing's pixels. Three takes that raised a front
+  wheel (named near, far, or by its place) all lifted the leftmost ground wheel; the planted check pins the front-most ground
+  pixel, and Cogi's next wheel stands ~25 px behind, so no anchor fixed it (13.8-27 px). Measure every cell's ground
+  contacts before building a planted clip.
+- **Nyamo's victory has no hop:** both takes with the hop moved the body 8-12 % of a cell per drawing at the push-off and the
+  landing (body-centre limit); the chin, tail, head and ears carry the joy (27 drawings, 1,280 ms).
+- **`aimon_build_plan.py` skips the plan's `align_front` when clips are named:** run `aimon_align_front.py <species> <form>
+  wave` for that clip alone (naming another clip rewrites shipped ones).
+- **Plan changes:** Cogi skill anchor `centroid` (its rearing drawings), Cogi guard and wave `hub_ends`, Porong run_stop
+  `refine_max_step` 0.09, Nyamo guard `order` 2-9 (the sheet's own copy of the stance read 4.1 % smaller in the head
+  check: the ears flatten) and 0.05 instead of `no_refine`.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### 2026-12-12: an alarm is added by a button, not by typing (`server/alarms.html`, `ClockAlarms.java`, `aimon_clock.c`)
@@ -6324,6 +6350,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 269 | This commit | 12-08 | Aimon | The app shows no menu while she cannot appear on the phone: one card (web.html `renderGate`) with the button to Android's 다른 앱 위에 표시 screen or 아이몬 켜기; `MainActivity` watches the permission and comes back by itself when it is granted; `canAsk` spares Android Go |
 | 270 | This commit | 12-08 | Aimon | `park` and `dismiss` reach the server (`AUTHED_`; park never had since 12-02); away answers name the pseudo-owner `away` with a live lease so older builds do not claim in a loop; a same-millisecond older answer and a queued dismiss no longer bring her back; `presence_test.mjs` routes every device call through `doPost` |
 | 270 | `ff86c4f` | 12-08 | Aimon | 메모 stays open on a click elsewhere: the PC's panel is no flyout (open and above ordinary windows until Esc, × or a second 메모; the focus comes back where it was), the phone's sheet ignores a tap beside it; 할 일 takes 1,000 characters as 메모장 does (server `NOTES_.TEXT`, PC `NT_TEXT`, phone `LIMIT_TODO`, web `maxlength`; the view's `text`); `notes_preview` links again | Kim: "don't let the ui disappears when i click outside of the note ui. also, remove 200 char limit of note taking" |
+| 295 | This commit | 12-12 | Aimon | The six shipped forms' 18 empty clips are drawn (ChatGPT sheets) and packed: Nyamo attack_heavy, hit_heavy, faint, guard, victory; Damkong run, run_start, run_stop; Porong blink, run_start, run_stop, wave; Cogi blink, run_start, run_stop, guard, skill, wave (commits b1306e8, a4e5ca2, 2efae4d, 94219ae, 921efc6, abab47a). Cogi's wave waves its ears with every wheel planted, Nyamo's victory has no hop | Order: "generate and complete empty animations of currently existing aimons" |
 | 294 | This commit | 12-12 | Aimon | `notes_keep_web_test.py` no longer depends on timing in its 보관 checks (3 of 205 failed on this PC under load, also on the commit before this work): the row hides at once but the 되돌리기 toast comes with the server's answer, so the test waits for the toast; and it counts only the `noteSet` calls after 되돌리기, since the archive list's own reload (`noteArc`) may land before or after the test clears its call log. Test only, no app change |
 | 293 | This commit | 12-12 | Aimon | A redraw never moves focus to another control of the same name (연우's review: a gone row's 삭제 handed focus to the row above's 삭제, so a queued Enter deleted the wrong row): `stableSwap` and Studio's `focusFind` take the control at the same place or none, then the box itself (`tabindex=-1`, no ring), never a text field (it raises the phone's keyboard and moves the caret); Studio's `focusRestore` gives the page the focus when the control never comes back (`modules_web_test.py`, two cases) |
 | 292 | This commit | 12-12 | Aimon | Web page and Studio keyboard and fit: text fields, selects and the notes textarea show a 2 px inside ring on focus (the old border-only change was faint, plain checkboxes had none, the sort select none), a sheet closed by Esc returns focus to its opener also when a redraw replaced it (the 메모 import sheet returns to the menu button; Studio's order sheet too), the shortcut search is 38 px like the module search beside the sort select, a field's text is 15 px regular (the ideas form had its caption's 13 px bold), the toast breaks a long word; `overflow_web_test.py` now measures headings, rows, cells, cards and the toast, seeds long alarm/note labels, and fails a cut text that has no title or 전체 보기 |
@@ -7563,6 +7590,11 @@ The notes panel exposes its rounded fill, outline and text helpers in `aimon_dra
 - **`python` in Git Bash on Kim's PCs is the Microsoft Store alias.** It prints `Python` and does nothing, and the shell goes
   on as if it had run (2026-12-08: an edit "ran" and changed no file). Call the interpreter by its path
   (`C:/Users/kiiwo/AppData/Local/Python/pythoncore-3.14-64/python.exe -X utf8`) and check `git diff --stat` after.
+- **Never `cd` into another session's worktree.** In Claude Code a `cd` that ends inside the working directories moves the
+  session itself: twice on 2026-12-12 the lead's working directory became a teammate's worktree. Read other worktrees with
+  `git -C <dir>` and absolute paths.
+- **A gate's output is read whole before "passes" is written.** A head-steady check read through `| tail` said "all ok"
+  while the guard line above it failed (4.1 % against 3.5 %); the reviewer's clean-checkout run caught it before the merge.
 
 ## 6. Behaviour changed on purpose: do not revert
 

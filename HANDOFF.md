@@ -1,9 +1,15 @@
-# Update (2026-12-12): Porong and Cogi clips from ChatGPT sheets
-- Done and packed (dense, >= 1,000 distinct images): Porong blink, run_start, run_stop, wave; Cogi blink, run_start, run_stop, guard, skill (anchor centroid, 17 drawings).
-  Blink sheets come back on a flat near-white background: `aimon_key_white.py` first, then `aimon_eye_edit.py` (overlap 0.93-0.96).
-  run_stop needs `refine_max_step` 0.09 in the plan (8 drawings, limit 8).
-- Still open: Cogi `wave` fails the art gate with both takes (a drawing touches the cell edge, even after `aimon_align_front.py ... cogi wave`):
-  it needs a compact redraw. Porong/Cogi 'ink pop' of the hub drawings is untouched.
+# Update (2026-12-12): every shipped form's clips are complete
+- The six shipped forms (`packs.list`) have every clip of `clips.json` (HISTORY "Every shipped form's empty clips drawn
+  and packed"). Blink sheets need `aimon_key_white.py` before `aimon_eye_edit.py`; run_stop needs `refine_max_step` 0.09.
+- Still open from 2026-12-10: Cogi `run` (a blotch at the ear and key) and Nyamo `happy` drawing 13 need redraws; the 'ink pop'
+  of hub drawings (Porong walk_stop, walk_start, guard, land; Cogi happy, walk_stop; Damkong land, sleep_shift) is untouched.
+  Forms outside `packs.list` (every egg but Dambi's, the babies, the stage 3-5 battle forms) have no clips yet.
+- Nyamo `guard`'s head size is not measured by `aimon_head_steady.py`: every step of its curl is under the matcher's
+  confidence (0.23-0.32 < 0.5), so its 0.0 % is "unmeasured", as for most of Nyamo's battle steps (hit_heavy 3 of 13
+  measured). A fallback guard sheet with the ears upright through cell 3 is kept unused on DESKTOP-R80NV8P:
+  C:/Users/kiiwo/aimon-gen-jx70oi/nyamo--21-guard/chatgpt-images/6b1d0da4-img-01.png.
+- The 2026-12-10 and 2026-12-06 items below about these clips are done (Cogi skill, guard, wave; Porong wave; every
+  blink, run_start and run_stop; Nyamo attack_heavy, guard, hit_heavy, faint, victory).
 
 # Handoff (2026-12-10): animation repairs, what still needs drawings
 
