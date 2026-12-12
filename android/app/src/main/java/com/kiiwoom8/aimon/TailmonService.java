@@ -77,7 +77,7 @@ public class TailmonService extends Service {
     private HandlerThread presenceThread;
     private Handler presenceNet;
     private volatile int wakeGen;
-    private boolean wakeTaking, wakeClaimQueued, relayReady, wakeRelaySent;
+    private boolean wakeTaking, wakeClaimQueued, relayReady, wakeRelaySent, wakeConfirmed;
     private long wakeStarted, parkedConfirmedAt;
     private int wakeAttempt;
     private final java.util.ArrayDeque<String> wakeNonces = new java.util.ArrayDeque<>();
@@ -560,6 +560,7 @@ public class TailmonService extends Service {
         if (present) return;
         wakeTaking = true;
         wakeStarted = now;
+        wakeConfirmed = false;
         wakeAttempt = 0;
         wakeRelaySent = false;
         ++wakeGen;
@@ -573,12 +574,17 @@ public class TailmonService extends Service {
         wakeTaking = false;
         ++wakeGen;
         wakeClaimQueued = false;
+        boolean confirmed = wakeConfirmed;
         while (!wakeNonces.isEmpty()) {
             String k = wakeNonces.remove();
             cancelled.add(k);
             if (cancelled.size() > 32) cancelled.poll();
-            if (!screenOn || doc == null || !me.equals(str(doc, "owner")) || !doc.optBoolean("clear"))
-                relaySend("cancel", me, false, k);
+            if (!screenOn || !confirmed) relaySend("cancel", me, false, k);
+        }
+        if (prov && present && !confirmed) {
+            prov = false;
+            pendingUntil = 0;
+            leave();
         }
     }
 
@@ -598,12 +604,6 @@ public class TailmonService extends Service {
         }
         if (doc.optBoolean("away")) { stopWakeTake(); return; }
         if (wakeClaimQueued) return;
-        // Give the relay poll a cursor before sending; otherwise its initial after=-1 can skip the answer.
-        // Do not hold the authority claim indefinitely if the relay is unavailable.
-        if (!relayReady && SystemClock.elapsedRealtime() - wakeStarted < 500) {
-            main.postDelayed(() -> attemptWake(generation), 100);
-            return;
-        }
         sendWakeRelay();
         wakeClaimQueued = true;
         final String device = Account.device(this);
@@ -1420,7 +1420,7 @@ public class TailmonService extends Service {
                     && (d.optBoolean("parked") || d.optLong("lease") <= d.optLong("now")) && wake()) showAhead(true);
         }
         if (wakeTaking && screenOn && unlocked() && sent >= wakeStarted) {
-            if (mine && d.optBoolean("clear") && !d.optBoolean("parked")) stopWakeTake();
+            if (mine && d.optBoolean("clear") && !d.optBoolean("parked")) { wakeConfirmed = true; stopWakeTake(); }
             else if (away) stopWakeTake();
         }
         parcelSync();   // her bag
