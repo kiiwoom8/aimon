@@ -1,7 +1,6 @@
 package com.kiiwoom8.aimon;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
@@ -27,22 +26,21 @@ public final class PageAccessActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         Tx.init(this);
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
-            .setTitle(Tx.t("PA_TITLE")).setMessage(Tx.t("PA_BODY"))
-            .setPositiveButton(Tx.t("PA_OPEN"), (d, w) -> {
+        PetCard.show(this,
+            Tx.t("PA_TITLE"), Tx.t("PA_BODY"),
+            new String[]{Tx.t("PA_OPEN"), Tx.t("PA_LATER")}, (d, w) -> {
+                if (w == 1) {
+                    getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putLong(LATER, System.currentTimeMillis()).apply();
+                    finish();
+                    AddPageActivity.startClipboard(getApplicationContext());
+                    return;
+                }
                 try {
                     startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
                 } catch (RuntimeException e) {
                     startActivity(new Intent(Settings.ACTION_SETTINGS));
                 }
                 finish();
-            })
-            .setNegativeButton(Tx.t("PA_LATER"), (d, w) -> {
-                getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putLong(LATER, System.currentTimeMillis()).apply();
-                finish();
-                AddPageActivity.startClipboard(getApplicationContext());
-            })
-            .setOnCancelListener(d -> finish())
-            .show();
+            });
     }
 }

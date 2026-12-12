@@ -1636,7 +1636,11 @@ public class TailmonService extends Service {
         if (destroyed || on == typing) return;
         if (on && bubble.searching()) return;   // the bubble's own search field has the keyboard: she stays
         typing = on;
-        if (on) { bubble.dismiss(false); bubble.hideNote(); }
+        if (on) {
+            bubble.dismiss(false);
+            bubble.hideNote();
+            if (attached && present) view.touchHint(Tx.t("TOUCH_TYPING"));
+        }
         brain.typing(on);
         applyWindow();
         if (attached) {
@@ -1672,6 +1676,7 @@ public class TailmonService extends Service {
         if (!RoamPolicy.countsAsUserTouch(present, typing, bubble.isOpen(), bubble.noteShown(), destroyed, pressed)) return;
         boolean wasBusy = touchBusy();   // O(1) per tap: the core is told only when the hold starts
         lastTouch = android.os.SystemClock.uptimeMillis();
+        if (!yielding) view.touchHint(Tx.t("TOUCH_YIELD"));
         yielding = true;
         applyWindow();
         main.removeCallbacks(endYield);
@@ -1696,6 +1701,12 @@ public class TailmonService extends Service {
     }
 
     private final class CatView extends View {
+        private View hint;
+        void touchHint(String text) {
+            if (hint != null && hint.isAttachedToWindow()) wm.removeViewImmediate(hint);
+            hint = PetCard.hint(TailmonService.this, wm, lp, text);
+        }
+
         private boolean singleTouch;
         CatView(Context c) { super(c); setContentDescription(Tx.t("CAT_DESC")); setClickable(true); }
 
@@ -1716,7 +1727,10 @@ public class TailmonService extends Service {
         @Override
         public boolean onTouchEvent(MotionEvent e) {
             if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) { userTouched(); return true; }
-            if (!present) return true;
+            if (!present) {
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) touchHint(Tx.t("TOUCH_AWAY"));
+                return true;
+            }
             int what;
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN: singleTouch = true; what = 0; break;

@@ -1,7 +1,6 @@
 package com.kiiwoom8.aimon;
 
 import android.app.Activity;
-import android.app.TimePickerDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
@@ -288,8 +287,7 @@ public final class ClockActivity extends Activity implements ClockSheet.Listener
 
     @Override public void pickTime(int minuteOfDay) {
         if (ended) return;
-        new TimePickerDialog(this, (view, h, m) -> { if (sheet != null) sheet.picked(h * 60 + m); },
-                minuteOfDay / 60, minuteOfDay % 60, android.text.format.DateFormat.is24HourFormat(this)).show();
+        PetCard.time(this, minuteOfDay, minute -> { if (sheet != null) sheet.picked(minute); });
     }
 
     @Override public void openWeb() {

@@ -1,7 +1,6 @@
 package com.kiiwoom8.aimon;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Context;
@@ -37,7 +36,7 @@ public final class ParcelActivity extends Activity {
 
     private final ArrayList<Uri> uris = new ArrayList<>();
     private boolean tooMany;
-    private AlertDialog dialog;
+    private android.app.Dialog dialog;
 
     /** the bubble's 파일 보내기: the system picker, then the same way on as a share */
     static void pick(Context c) {
@@ -118,14 +117,9 @@ public final class ParcelActivity extends Activity {
             if (names.length() > 0) names.append('\n');
             names.append(Parcels.displayName(this, u));
         }
-        dialog = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
-                .setTitle(Tx.t("B_PARCEL"))
-                .setMessage(names.toString())
-                .setPositiveButton(Tx.t("P_BAG"), (d, which) -> go())
-                .setNegativeButton(Tx.t("P_CANCEL"), (d, which) -> finish())
-                .setOnCancelListener(d -> finish())
-                .create();
-        dialog.show();
+        dialog = PetCard.show(this,
+                Tx.t("B_PARCEL"), names.toString(), new String[]{Tx.t("P_BAG"), Tx.t("P_CANCEL")},
+                (d, which) -> { if (which == 0) go(); else finish(); });
     }
 
     /** the files are known: into the bag, when the account has another device to carry them to */
@@ -176,13 +170,10 @@ public final class ParcelActivity extends Activity {
 
     /** there are files in her bag: more of them, or out with them */
     private void bagMenu() {
-        dialog = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
-                .setItems(new String[]{Tx.t("P_MORE"), Tx.t("P_UNBAG")}, (d, which) -> {
+        dialog = PetCard.show(this,
+                Tx.t("B_PARCEL"), null, new String[]{Tx.t("P_MORE"), Tx.t("P_UNBAG")}, (d, which) -> {
                     if (which == 0) pickFiles(); else unbag();
-                })
-                .setOnCancelListener(d -> finish())
-                .create();
-        dialog.show();
+                });
     }
 
     private void unbag() {

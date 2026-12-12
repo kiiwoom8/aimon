@@ -1,9 +1,6 @@
 package com.kiiwoom8.aimon;
 
-import android.app.DatePickerDialog;
-import android.app.TimePickerDialog;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -1180,20 +1177,19 @@ final class CalView extends LinearLayout {
         private void pickDay(final boolean forUntil) {
             LocalDate base = Cal.day(forUntil ? (until.isEmpty() ? day : until) : day);
             if (base == null) base = LocalDate.now();
-            DatePickerDialog dlg = new DatePickerDialog(getContext(), (v, y, m, dd) -> {
-                String k = LocalDate.of(y, m + 1, dd).toString();
+            PetCard.date(getContext(), base, forUntil, k -> {
                 if (forUntil) until = k; else day = k;
                 refresh();
-            }, base.getYear(), base.getMonthValue() - 1, base.getDayOfMonth());
-            if (forUntil) dlg.setButton(DialogInterface.BUTTON_NEUTRAL, Tx.t("CAL_NO_END"), (di, w) -> { until = ""; refresh(); });
-            dlg.show();
+            });
         }
 
         private void pickTime() {
             int h = 9, m = 0;
             try { h = Integer.parseInt(tm.substring(0, 2)); m = Integer.parseInt(tm.substring(3, 5)); } catch (Exception ignored) { /* 9:00 */ }
-            new TimePickerDialog(getContext(), (v, hh, mm) -> { tm = String.format(Locale.ROOT, "%02d:%02d", hh, mm); refresh(); }, h, m,
-                    android.text.format.DateFormat.is24HourFormat(getContext())).show();
+            PetCard.time(getContext(), h * 60 + m, minute -> {
+                tm = String.format(Locale.ROOT, "%02d:%02d", minute / 60, minute % 60);
+                refresh();
+            });
         }
 
         /* what changed becomes one calSet */

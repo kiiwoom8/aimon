@@ -2,7 +2,6 @@ package com.kiiwoom8.aimon;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.projection.MediaProjectionManager;
@@ -45,16 +44,16 @@ public class RecordActivity extends Activity {
         }
     }
 
-    /* The bubble's 화면 녹화: 캡처 first, then the recording the setting asks for (both when it is "ask"). */
+    /* The bubble's 화면 녹화: the configured recording choices, then 캡처 as on PC. */
     private void menu() {
         final ArrayList<String> labels = new ArrayList<>(), acts = new ArrayList<>();
-        labels.add(Tx.t("SN_SNIP"));
-        acts.add("snip");
-        if (!mode.equals("aimon")) { labels.add(Tx.t("R_TITLE")); acts.add("screen"); }
+        if (!mode.equals("aimon")) { labels.add(Tx.t("R_SCREEN")); acts.add("screen"); }
         if (mode.equals("ask") || mode.equals("aimon")) { labels.add(Tx.t("R_AIMON")); acts.add("aimon"); }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
-                .setTitle(Tx.t("R_TITLE"))
-                .setItems(labels.toArray(new String[0]), (d, which) -> {
+        labels.add(Tx.t("R_CAPTURE"));
+        acts.add("snip");
+        PetCard.show(this,
+                Tx.t("R_TITLE"), null,
+                labels.toArray(new String[0]), (d, which) -> {
                     String a = acts.get(which);
                     if (a.equals("snip")) {
                         if (Snip.quiet()) {          // takeScreenshot: this dialog is gone first, then she hides and the picture is taken
@@ -67,9 +66,7 @@ public class RecordActivity extends Activity {
                         mode = a;
                         proceed();
                     }
-                })
-                .setOnCancelListener(d -> finish())
-                .show();
+                });
     }
 
     private void snipConsent() {
@@ -80,15 +77,13 @@ public class RecordActivity extends Activity {
     }
 
     private void ask() {
-        final String[] items = {Tx.t("R_TITLE"), Tx.t("R_AIMON")};
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
-                .setTitle(Tx.t("R_TITLE"))
-                .setItems(items, (d, which) -> {
+        final String[] items = {Tx.t("R_SCREEN"), Tx.t("R_AIMON")};
+        PetCard.show(this,
+                Tx.t("R_TITLE"), null,
+                items, (d, which) -> {
                     mode = which == 0 ? "screen" : "aimon";
                     proceed();
-                })
-                .setOnCancelListener(d -> finish())
-                .show();
+                });
     }
 
     private void proceed() {
