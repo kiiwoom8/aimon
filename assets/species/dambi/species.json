@@ -115,7 +115,10 @@
           "evolve_in": "art/damkong/clips/evolve_in.png",
           "get_up": "art/damkong/clips/get_up.png",
           "stand_up": "art/damkong/clips/stand_up.png",
-          "blink": "art/damkong/clips/blink.png"
+          "blink": "art/damkong/clips/blink.png",
+          "run": "art/damkong/clips/run.png",
+          "run_start": "art/damkong/clips/run_start.png",
+          "run_stop": "art/damkong/clips/run_stop.png"
         },
         "hubs": {
           "sit": "art/damkong/hubs/sit.png",

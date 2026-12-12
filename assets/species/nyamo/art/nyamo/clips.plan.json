@@ -287,9 +287,10 @@
    "first": "ready",
    "anchor": "sheet",
    "scale": "first",
-   "ms": "85",
+   "ms": "80",
    "action": "doing a HEAVY POUNCE attack toward the left",
-   "detail": "1 exactly as the reference. 2 lowering a little. 3 a deeper crouch. 4 the rump wiggles left. 5 the rump wiggles right. 6 the hind legs gather. 7 springing up and forward to the left. 8 rising, both front paws lifting. 9 the top of the pounce, front paws raised. 10 coming down. 11 IMPACT: both front paws slam down to the left. 12 holding the slam. 13 a small bounce back. 14 front paws lifting off. 15 settling back. 16 exactly as the reference. Consecutive drawings differ only a little; she stays exactly the same size and on the same ground line in every drawing."
+   "detail": "1 exactly as the reference. 2 lowering a little. 3 a deeper crouch. 4 the rump wiggles left. 5 the rump wiggles right. 6 the hind legs gather. 7 springing up and forward to the left. 8 rising, both front paws lifting. 9 the top of the pounce, front paws raised. 10 coming down. 11 IMPACT: both front paws slam down to the left. 12 holding the slam. 13 a small bounce back. 14 front paws lifting off. 15 settling back. 16 exactly as the reference. Consecutive drawings differ only a little; she stays exactly the same size and on the same ground line in every drawing.",
+   "hub_ends": true
   },
   {
    "id": "skill",
@@ -313,9 +314,11 @@
    "first": "ready",
    "anchor": "front",
    "scale": "first",
-   "ms": "80",
+   "ms": "55",
    "action": "GUARDING by curling up defensively",
-   "detail": "1 exactly as the reference. 2 ducking the head a little. 3 the head lower, ears flattening. 4 curling: chest down, tail wrapping round. 5 curled into a tight ball, ruff forward, eyes shut. 6 holding the curl. 7 starting to uncurl, head lifting. 8 almost back in stance. 9 exactly as the reference. Consecutive drawings differ only a little; she stays exactly the same size and on the same ground line in every drawing."
+   "detail": "1 exactly as the reference. 2 ducking the head a little. 3 the head lower, ears flattening. 4 curling: chest down, tail wrapping round. 5 curled into a tight ball, ruff forward, eyes shut. 6 holding the curl. 7 starting to uncurl, head lifting. 8 almost back in stance. 9 exactly as the reference. Consecutive drawings differ only a little; she stays exactly the same size and on the same ground line in every drawing.",
+   "hub_ends": true,
+   "no_refine": true
   },
   {
    "id": "hit_light",
@@ -341,7 +344,8 @@
    "scale": "first",
    "ms": "45",
    "action": "TAKING A HEAVY HIT from the left",
-   "detail": "1 exactly as the reference. 2 the hit lands: eyes shut, head snaps back. 3 knocked back to the right a little. 4 sliding further right, ears flat. 5 the paws scrambling. 6 skidding to a stop. 7 the head shakes. 8 eyes open, dazed. 9 rising. 10 stepping forward. 11 nearly in stance. 12 exactly as the reference. Consecutive drawings differ only a little; she stays exactly the same size and on the same ground line in every drawing."
+   "detail": "1 exactly as the reference. 2 the hit lands: eyes shut, head snaps back. 3 knocked back to the right a little. 4 sliding further right, ears flat. 5 the paws scrambling. 6 skidding to a stop. 7 the head shakes. 8 eyes open, dazed. 9 rising. 10 stepping forward. 11 nearly in stance. 12 exactly as the reference. Consecutive drawings differ only a little; she stays exactly the same size and on the same ground line in every drawing.",
+   "hub_ends": true
   },
   {
    "id": "faint",
@@ -355,7 +359,8 @@
    "scale": "first",
    "ms": "70",
    "action": "FAINTING after losing a battle (cute, not violent)",
-   "detail": "1 the battle stance exactly as the first picture. 2 wobbling. 3 eyes going dizzy. 4 swaying back. 5 swaying forward. 6 the legs start to give way. 7 the rump sinks. 8 sitting down heavily. 9 leaning to one side. 10 tipping over. 11 half on her side. 12 on her side. 13 the tail flops down. 14 the head settles, eyes closed. 15 lying still. 16 lying on her side, eyes closed, still. Consecutive drawings differ only a little; she stays exactly the same size and on the same ground line in every drawing."
+   "detail": "1 the battle stance exactly as the first picture. 2 wobbling. 3 eyes going dizzy. 4 swaying back. 5 swaying forward. 6 the legs start to give way. 7 the rump sinks. 8 sitting down heavily. 9 leaning to one side. 10 tipping over. 11 half on her side. 12 on her side. 13 the tail flops down. 14 the head settles, eyes closed. 15 lying still. 16 lying on her side, eyes closed, still. Consecutive drawings differ only a little; she stays exactly the same size and on the same ground line in every drawing.",
+   "hub_ends": true
   },
   {
    "id": "victory",
@@ -369,7 +374,9 @@
    "scale": "first",
    "ms": "80",
    "action": "CELEBRATING A WIN",
-   "detail": "1 the battle stance exactly as the first picture. 2 rising out of the crouch. 3 standing proudly. 4 a small crouch. 5 pushing off. 6 a joyful hop, low. 7 the top of the hop, eyes happy. 8 coming down. 9 landing softly. 10 turning her face toward the viewer with a big smile. 11 still smiling at the viewer. 12 turning back to face left. 13 chest puffed out, ruff fluffed. 14 a proud wink. 15 relaxing. 16 standing exactly as the second picture. Consecutive drawings differ only a little; she stays exactly the same size and on the same ground line in every drawing."
+   "detail": "1 the battle stance exactly as the first picture. 2 rising out of the crouch. 3 standing proudly. 4 a small crouch. 5 pushing off. 6 a joyful hop, low. 7 the top of the hop, eyes happy. 8 coming down. 9 landing softly. 10 turning her face toward the viewer with a big smile. 11 still smiling at the viewer. 12 turning back to face left. 13 chest puffed out, ruff fluffed. 14 a proud wink. 15 relaxing. 16 standing exactly as the second picture. Consecutive drawings differ only a little; she stays exactly the same size and on the same ground line in every drawing.",
+   "hub_ends": true,
+   "refine_max_step": 0.03
   },
   {
    "id": "evolve_out",

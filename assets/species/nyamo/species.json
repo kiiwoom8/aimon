@@ -199,7 +199,10 @@
           "run_start": "art/nyamo/clips/run_start.png",
           "run_stop": "art/nyamo/clips/run_stop.png",
           "bag_on": "art/nyamo/clips/bag_on.png",
-          "bag_off": "art/nyamo/clips/bag_off.png"
+          "bag_off": "art/nyamo/clips/bag_off.png",
+          "attack_heavy": "art/nyamo/clips/attack_heavy.png",
+          "hit_heavy": "art/nyamo/clips/hit_heavy.png",
+          "faint": "art/nyamo/clips/faint.png"
         }
       },
       "head_ruler": {

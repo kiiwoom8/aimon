@@ -80,6 +80,7 @@
    "anchor": "gait",
    "scale": "area",
    "ms": "75",
+   "refine_max_step": 0.065,
    "action": "RUNNING (one full gallop cycle, in place, no forward travel)",
    "detail": "1 gathered: all four hooves under the body. 2 the hind legs push, front legs reach forward. 3 fully extended, a short moment of flight. 4 the front hooves land. 5 the hind legs swing forward under the body. 6 gathered again, ready to repeat. Ears back a little, the tail streaming behind."
   },
@@ -316,6 +317,7 @@
    "anchor": "gait",
    "scale": "ruler",
    "ms": "45",
+   "refine_max_step": 0.065,
    "action": "BREAKING FROM A WALK INTO A RUN (in place, no forward travel)",
    "detail": "1 exactly as cell 1: a walking contact pose. 2 the body lowers and stretches forward, the ears and horn buds start to fold back, the stride lengthens. 3 the hind legs push off, the front legs reach forward. 4 a low, short bound: all hooves just off the ground, body only a little above the ground line. 5 the front hooves land under the chest, the hind legs swing forward. 6 exactly as the last cell: the gathered gallop pose, all four hooves under the body. The body travels smoothly between neighbouring drawings: no drawing jumps higher or further than its neighbours."
   },
