@@ -262,13 +262,16 @@ final class Links {
         for (Item it : s.items) if (it.url != null) out.add(it);
         Collections.sort(out, (a, b) -> {
             if (a.pin != b.pin) return a.pin ? -1 : 1;
-            int ra = rank.containsKey(a.fold) ? rank.get(a.fold) : Integer.MAX_VALUE, rb = rank.containsKey(b.fold) ? rank.get(b.fold) : Integer.MAX_VALUE;
+            int ra = rank.containsKey(a.fold) ? rank.get(a.fold) : 0, rb = rank.containsKey(b.fold) ? rank.get(b.fold) : 0;   // a folder the list does not have: the top level (ruling #45)
             if (ra != rb) return Integer.compare(ra, rb);
             int o = Double.compare(a.ord, b.ord);
             return o != 0 ? o : a.id.compareTo(b.id);
         });
         return out;
     }
+
+    /** the folder an item sorts in: its own, or the top level ("") when the list has no such folder */
+    static String effFold(Item it, Map<String, Integer> rank) { return rank.containsKey(it.fold) ? it.fold : ""; }
 
     /** folder id -> its place in the pre-order walk of the tree (the root "" is 0); a folder whose parent is missing counts as a root one */
     static Map<String, Integer> folderRank(List<Folder> folders) {
@@ -440,16 +443,18 @@ final class Links {
     static void move(Context c, String id, String target, boolean after, Done done) {
         final Context app = c.getApplicationContext();
         Item me = find(app, id), to = find(app, target);
-        if (me == null || to == null || id.equals(target) || me.pin != to.pin || !me.fold.equals(to.fold)) { say(done, ""); return; }
+        if (me == null || to == null || id.equals(target) || me.pin != to.pin) { say(done, ""); return; }
+        final Map<String, Integer> rank = folderRank(state(app).folders);
+        final String fold = effFold(me, rank);
         List<Item> group = new ArrayList<>();   // its group in order, without the moving row
-        for (Item it : canonical(state(app))) if (it.pin == me.pin && it.fold.equals(me.fold) && !it.id.equals(id)) group.add(it);
+        for (Item it : canonical(state(app))) if (it.pin == me.pin && effFold(it, rank).equals(fold) && !it.id.equals(id)) group.add(it);
         int at = -1;
         for (int i = 0; i < group.size(); i++) if (group.get(i).id.equals(target)) at = i;
         if (at < 0) { say(done, ""); return; }
         if (after) at++;
         double lo = at > 0 ? group.get(at - 1).ord : Double.NaN, hi = at < group.size() ? group.get(at).ord : Double.NaN;
         final double ord = Double.isNaN(lo) ? (Double.isNaN(hi) ? 1 : hi - 1) : Double.isNaN(hi) ? lo + 1 : (lo + hi) / 2;
-        final String fold = me.fold, rq = req();
+        final String rq = req();
         local(app, l -> {
             for (int i = 0; i < l.size(); i++) {
                 Item it = l.get(i);

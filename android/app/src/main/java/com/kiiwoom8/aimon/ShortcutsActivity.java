@@ -102,9 +102,10 @@ public final class ShortcutsActivity extends Activity {
         if (!Links.loaded(c)) return slots(c);
         ArrayList<Slot> out = new ArrayList<>();
         int k = 0;
+        java.util.Map<String, Integer> rank = Links.folderRank(Links.state(c).folders);
         for (Links.Item it : Links.rows(c)) {
             k++;
-            out.add(new Slot(SLOTS + k, it.label, it.url, it.id, it.pin, it.uses, it.id, k, it.fold));
+            out.add(new Slot(SLOTS + k, it.label, it.url, it.id, it.pin, it.uses, it.id, k, Links.effFold(it, rank)));
         }
         return out;
     }

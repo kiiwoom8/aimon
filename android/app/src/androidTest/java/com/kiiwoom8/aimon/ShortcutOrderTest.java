@@ -49,6 +49,13 @@ public class ShortcutOrderTest {
         assertEquals("p,t1,t2,w,x,y,z", ids(Links.canonical(state(items, folders))));
     }
 
+    @Test public void aLinkInAFolderTheListLacksSortsAtTheTopLevel() {   // ruling #45: not last
+        List<Links.Folder> folders = Arrays.asList(new Links.Folder("f1", "X", ""));
+        List<Links.Item> items = new ArrayList<>(Arrays.asList(web("in", "f1", 1, false), web("lost", "gone", 1, false), web("top", "", 2, false)));
+        assertEquals("lost,top,in", ids(Links.canonical(state(items, folders))));
+        assertEquals("", Links.effFold(items.get(1), Links.folderRank(folders)));
+    }
+
     @Test public void aMissingFolderCountsAsTheTopLevel() {
         List<Links.Folder> folders = Arrays.asList(new Links.Folder("f1", "X", "gone"));
         assertEquals(1, (int) Links.folderRank(folders).get("f1"));
