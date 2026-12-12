@@ -553,6 +553,10 @@ public class TailmonService extends Service {
             }
             expireLease();
         }
+        if (!present && freeElsewhere) {
+            showAhead(false);
+            if (present) { lastWake = 0; wake(); return; }
+        }
         if (present) return;
         wakeTaking = true;
         wakeStarted = now;
@@ -1026,7 +1030,16 @@ public class TailmonService extends Service {
         main.removeCallbacks(check);
         main.postDelayed(renew, RENEW_MS);
         main.postDelayed(check, CHECK_MS);
-        if (!screenOn || (poller != null && poller.isAlive() && polling)) return;
+        if (!screenOn) return;
+        if (poller != null && poller.isAlive() && polling) {
+            if (relayPoller == null || !relayPoller.isAlive()) {
+                relayReady = false;
+                final int gen = pollGen;
+                relayPoller = new Thread(() -> relayPoll(gen), "tailmon-relay-wait");
+                relayPoller.start();
+            }
+            return;
+        }
         polling = true;
         relayReady = false;
         final int gen = ++pollGen;
@@ -1042,12 +1055,15 @@ public class TailmonService extends Service {
             try {
                 Account.Id id = Account.ensure(this);
                 boolean boot = since == 0;   // the first answer has every document: an old web command must not run again
+                long before = since;
                 long sent = android.os.SystemClock.elapsedRealtime();
                 JSONObject v = Account.request(this, id, "wait", new JSONArray().put(since).put(boot ? 0 : 25000), 45000);
                 if (!polling || !pollAllowed() || gen != pollGen || !id.device.equals(Account.device(this))) break;
                 pollOkAt = android.os.SystemClock.elapsedRealtime();
                 since = Math.max(1, v.getLong("seq"));
                 JSONObject presence = v.optJSONObject("presence");
+                boolean unchanged = !boot && presence == null && v.getLong("seq") == before;
+                long received = SystemClock.elapsedRealtime();
                 JSONObject docs = v.optJSONObject("docs");
                 JSONObject slots = docs == null ? null : docs.optJSONObject("slots");
                 boolean linksChanged = docs != null && (docs.optJSONObject("linkmeta") != null || docs.optJSONObject("links:0") != null
@@ -1074,6 +1090,8 @@ public class TailmonService extends Service {
                     }
                     if (alarmsChanged) Alarms.refreshAsync(this);   // an alarm set, changed or answered on another device (or the first answer)
                     if (presence != null) { problem = ""; apply(presence, sent); }
+                    else if (unchanged && !screenOn && sent >= darkSince + 2000 && doc != null
+                            && me.equals(str(doc, "owner")) && doc.optBoolean("parked")) parkedConfirmedAt = received;
                     if (cmd != null && cmd.optJSONObject("value") != null) command(cmd.optJSONObject("value").optInt("item"));
                     if (aimonsChanged) refreshForm();   // a purchase, a switch, a hatch or an admin form
                     if (calChanged) { Cal.moved(); CalRemind.refreshAsync(this); }   // also the first answer: the reminders are set again with the service
@@ -1209,6 +1227,14 @@ public class TailmonService extends Service {
                 backoff = Math.min(backoff * 2, 30000);
             }
         }
+        Thread ended = Thread.currentThread();
+        main.post(() -> {
+            if (!destroyed && gen == pollGen && relayPoller == ended) {
+                relayReady = false;
+                relayPoller = null;
+                if (screenOn) online();
+            }
+        });
     }
 
     /** a message from the relay (main thread); each is accepted once and only about the presence this phone knows */
