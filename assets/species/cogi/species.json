@@ -176,7 +176,11 @@
           "attack_heavy": "art/cogi/clips/attack_heavy.png",
           "attack_light": "art/cogi/clips/attack_light.png",
           "faint": "art/cogi/clips/faint.png",
-          "stretch": "art/cogi/clips/stretch.png"
+          "stretch": "art/cogi/clips/stretch.png",
+          "run_start": "art/cogi/clips/run_start.png",
+          "run_stop": "art/cogi/clips/run_stop.png",
+          "blink": "art/cogi/clips/blink.png",
+          "guard": "art/cogi/clips/guard.png"
         },
         "hubs": {
           "sit": "art/cogi/hubs/sit.png",

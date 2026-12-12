@@ -261,7 +261,6 @@
    "ms": "100",
    "action": "NODDING HELLO while sitting: a happy bow and a raised front leg",
    "detail": "1 exactly as the reference. 2 the near front wheel lifts a little. 3 the wheel raised beside the chest, a smile. 4 the head bows to the left. 5 back up. 6 bows again. 7 back up, the ears bouncing. 8 the wheel lowers. 9 almost down. 10 exactly as the reference. The far front wheel stays planted. Keep the whole pose COMPACT inside the cell and sitting exactly where the sitting reference sits: the body stays planted and never shifts or leans further forward to the left than the sitting pose, only the raised front wheel and the head move.",
-   "hub_ends": true,
    "last": "sit",
    "refine_max_step": 0.03
   },
@@ -365,7 +364,8 @@
    "action": "GUARDING by tucking into a tight tin shell",
    "detail": "1 exactly as the reference. 2 ducking the head a little. 3 the head lower, ears flattening. 4 folding: chest down, wheels tucking. 5 tucked into a tight tin shell, the long ears drawn down over the face like shields, eyes shut. 6 holding. 7 starting to unfold, head lifting. 8 almost back in stance. 9 exactly as the reference. Consecutive drawings differ only a little; it stays exactly the same size and on the same ground line in every drawing. Keep the whole pose COMPACT inside the cell: in every drawing the body is no longer and no wider than in the first reference picture and the head never reaches further forward (to the left) than there; show the movement with the pose, never by stretching the body longer or wider. The last drawing is exactly the same size as the battle stance in the reference picture.",
    "no_refine": true,
-   "order": "1,2,3,4,5,6"
+   "order": "1,2,3,4,5,6",
+   "hub_ends": true
   },
   {
    "id": "hit_light",
