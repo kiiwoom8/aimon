@@ -90,8 +90,17 @@ jobs:
           script: |
             adb logcat -c
             adb logcat -v threadtime -b main -b crash -b system < /dev/null > "$RUNNER_TEMP/logcat.txt" 2>&1 &
-            gradle connectedDebugAndroidTest -Paimon.abi=x86_64 -Pandroid.testInstrumentationRunnerArguments.livePairing=true || (grep -q "depends on provider com.google.android.gms" "$RUNNER_TEMP/logcat.txt" && echo "--- Play services restarted under the app (not a test failure): once more in 30 s" && sleep 30 && gradle connectedDebugAndroidTest -Paimon.abi=x86_64 -Pandroid.testInstrumentationRunnerArguments.livePairing=true) || (grep -iE 'FATAL|AndroidRuntime|kiiwoom8|TestRunner|System.err|chromium|Process.*died|ANR|lowmemorykiller|lmkd|watchdog' "$RUNNER_TEMP/logcat.txt" | tail -250; echo "--- logcat tail"; tail -n 60 "$RUNNER_TEMP/logcat.txt"; echo "--- host"; free -m; sudo dmesg | grep -iE 'oom|killed process|qemu|segfault' | tail -20; ps aux | grep -c '[q]emu-system'; find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 6000 {} \; ; exit 1)
+            gradle connectedDebugAndroidTest -Paimon.abi=x86_64 -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true -Pandroid.testInstrumentationRunnerArguments.livePairing=true || (grep -q "depends on provider com.google.android.gms" "$RUNNER_TEMP/logcat.txt" && echo "--- Play services restarted under the app (not a test failure): once more in 30 s" && sleep 30 && gradle connectedDebugAndroidTest -Paimon.abi=x86_64 -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true -Pandroid.testInstrumentationRunnerArguments.livePairing=true) || (grep -iE 'FATAL|AndroidRuntime|kiiwoom8|TestRunner|System.err|chromium|Process.*died|ANR|lowmemorykiller|lmkd|watchdog' "$RUNNER_TEMP/logcat.txt" | tail -250; echo "--- logcat tail"; tail -n 60 "$RUNNER_TEMP/logcat.txt"; echo "--- host"; free -m; sudo dmesg | grep -iE 'oom|killed process|qemu|segfault' | tail -20; ps aux | grep -c '[q]emu-system'; find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 6000 {} \; ; exit 1)
+            mkdir -p "$RUNNER_TEMP/ui-shots" && adb pull /sdcard/Android/data/com.kiiwoom8.aimon/files/ui-shots/. "$RUNNER_TEMP/ui-shots" || true
       # the failed tests and the app's crash as annotations: public, where the job's log needs a sign-in
+      - name: Keep the design pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-shots
+          path: ${{ runner.temp }}/ui-shots
+          if-no-files-found: warn
+          retention-days: 14
       - name: Say which test failed
         if: failure()
         run: python3 tools/ci_junit_errors.py android/app/build/outputs/androidTest-results "$RUNNER_TEMP/logcat.txt"

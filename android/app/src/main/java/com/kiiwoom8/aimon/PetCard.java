@@ -79,7 +79,7 @@ final class PetCard {
         });
     }
 
-    private static Dialog card(Context a, String title, String message, View picker, String[] choices,
+    static Dialog card(Context a, String title, String message, View picker, String[] choices,
                                DialogInterface.OnClickListener pick) {
         PetBubble.Theme t = PetBubble.themeOf(a);
         // A tap outside the card closes it. Dialog's own test measures against the decor view, which a translucent

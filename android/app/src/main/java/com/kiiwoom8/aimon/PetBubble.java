@@ -342,7 +342,6 @@ final class PetBubble {
             card.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), open);
             int excess = card.getMeasuredHeight() - (work.height() + px(SHADOW_PAD));
             if (excess > 0 && tail != null) {
-                tail.measure(View.MeasureSpec.makeMeasureSpec(px(CARD_W), View.MeasureSpec.EXACTLY), open);
                 tailScroll.getLayoutParams().height = Math.max(px(120), tail.getMeasuredHeight() - excess);
                 card.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), open);
             }
@@ -1038,7 +1037,7 @@ final class PetBubble {
             pin.setImageResource(R.drawable.ic_push_pin);   // Material Symbols push_pin
             pin.setColorFilter(t.ink3);
             pin.setContentDescription(Tx.t("B_PINNED"));
-            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(px(14), px(14));
+            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(px(Math.round(14 * ts)), px(Math.round(14 * ts)));
             pp.rightMargin = px(s.number <= 9 ? 6 : 8);
             row.addView(pin, pp);
         }
