@@ -1620,7 +1620,7 @@ function scRanks() {
   return rank;
 }
 function scCanon(list) {
-  var rank = scRanks(), r = function (it) { return rank[it.fold || ''] === undefined ? 1e9 : rank[it.fold || '']; };
+  var rank = scRanks(), r = function (it) { return rank[it.fold || ''] || 0; };
   return list.sort(function (a, b) { return (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || r(a) - r(b) || a.ord - b.ord || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); });
 }
 function scNumbers() {   // {id: number}: the place in the bubble (this device's rows: web + its own kind), 1.., no gaps

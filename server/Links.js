@@ -182,7 +182,7 @@ function linksFolderRank_(folders) {
 }
 
 function linksOrder_(items, folders) {
-  var rank = linksFolderRank_(folders), r = function (it) { return rank[it.fold || ''] === undefined ? 1e9 : rank[it.fold || '']; };
+  var rank = linksFolderRank_(folders), r = function (it) { return rank[it.fold || ''] || 0; };
   return items.slice().sort(function (a, b) {
     return (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || r(a) - r(b) || a.ord - b.ord || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   });
@@ -550,6 +550,12 @@ function linksFromSlotsPut_(aid, by, cur, val, blind) {
   var keys = {}, uses = linksUseDoc_(aid).uses, usesChanged = false, lines = null;
   Object.keys(os).concat(Object.keys(vs)).forEach(function (k) { if (/^[1-9][0-9]?$/.test(k) && Number(k) <= 60) keys[k] = 1; });
   Object.keys(keys).forEach(function (k) {
+    var addNew = function () {
+      var n = { id: linksNewId_(st), label: p.label, kind: 'web', target: p.target, fold: '', ord: linksLastOrd_(st.all(), ''), pin: 0, icon: 0, rev: 0, del: 0, at: now, by: String(by || '').slice(0, 40) };   // a slot that was empty is after the last one (slots are places, not names)
+      st.add(n);
+      st.meta.slotmap[k] = n.id;
+      return n;
+    };
     if (blind && (vs[k] === undefined || (typeof vs[k] === 'string' && !vs[k].trim()))) return;   // a write that never saw the document deletes nothing, named empty or not
     var before = typeof os[k] === 'string' ? os[k] : '', after = typeof vs[k] === 'string' ? vs[k] : '';
     var id = st.meta.slotmap[k], it = id ? st.find(id) : null, p;
@@ -557,17 +563,14 @@ function linksFromSlotsPut_(aid, by, cur, val, blind) {
       if (!after.trim()) { if (it && !it.del) { it.del = now; st.touch(it); } delete st.meta.slotmap[k]; return; }
       p = linkSlotParse_(after);
       if (!p) return;
+      var same = null;
       if (blind) {   // a write that never saw the list: its slot numbers may be from before a renumbering, so a line that is a live link already is that link, not an edit of the one in slot k
-        if (!lines) { lines = {}; st.all().forEach(function (x) { if (!x.del && x.kind === 'web') lines[linkSlotLine_(x)] = 1; }); }
-        if (lines[after.trim()]) return;
+        if (!lines) { lines = {}; st.all().forEach(function (x) { if (!x.del && x.kind === 'web') lines[linkSlotLine_(x)] = x; }); }
+        same = lines[after.trim()] || null;
       }
-      if (it && !it.del && it.kind === 'web') { it.label = p.label; it.target = p.target; st.touch(it); }
-      else {
-        var n = { id: linksNewId_(st), label: p.label, kind: 'web', target: p.target, fold: '', ord: linksLastOrd_(st.all(), ''), pin: 0, icon: 0, rev: 0, del: 0, at: now, by: String(by || '').slice(0, 40) };   // a slot that was empty is after the last one (slots are places, not names)
-        st.add(n);
-        st.meta.slotmap[k] = n.id;
-        it = n;
-      }
+      if (same) it = same;   // no edit: its pin and use count (below) go to that link
+      else if (it && !it.del && it.kind === 'web') { it.label = p.label; it.target = p.target; st.touch(it); }
+      else it = addNew();
     }
     if (!it || it.del) return;
     var a = Array.isArray(vm[k]) ? vm[k] : [0, 0], b = Array.isArray(om[k]) ? om[k] : [0, 0], pin = Number(a[0]) ? 1 : 0;

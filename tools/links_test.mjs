@@ -394,6 +394,23 @@ eq(pc('links', 0, 0, '', 10).items.length, 10, 'a limit of 10');
     eq(so('links', 0).items.map(i => [i.id, i.label, i.target, i.rev].join()).sort(), before, 'no link was rewritten by it');
     eq(Object.values(so('get', 'slots').value.slots).map(l => l.split(' |')[0]), ['SB', 'SC', 'SA'], 'the order is still the other device\'s');
   }
+  // a blind put of the pre-move view with one use count bumped: no text changes, the use lands on the link it is about
+  {
+    const q = 'acct-stale2', w = { account: q, device: 'pc:1', kind: 'pc', name: 'PC' };
+    env.write_('a:' + q, { email: 'stale2@example.com', devs: { 'pc:1': { kind: 'pc', name: 'PC' } } });
+    const so = (fn, ...args) => apiAs(w, fn, ...args);
+    const sa = l => so('linkAdd', req(), [{ label: l, target: 'https://stale2.example/' + l }]).items[0];
+    const [PA, PB] = ['PA', 'PB'].map(sa);
+    const old = JSON.parse(JSON.stringify(so('get', 'slots').value));   // PA, PB
+    so('linkMove', req(), [PB.id], '', null, PA.id);   // PB before PA
+    old.meta = { 1: [0, 3] };   // the PC's use count of its slot 1 = PA
+    so('put', 'slots', old);   // blind
+    const L = so('links', 0), pa = L.items.find(i => i.id === PA.id), pb = L.items.find(i => i.id === PB.id);
+    eq([pa.label, pa.target, pb.label, pb.target], ['PA', 'https://stale2.example/PA', 'PB', 'https://stale2.example/PB'], 'no text was rewritten');
+    eq([L.uses[PA.id] && L.uses[PA.id][0], L.uses[PB.id] && L.uses[PB.id][0]], [3, undefined], 'the use count landed on the right link');
+  }
+  eq(env.linksOrder_([{ id: 'l00000001', ord: 2, pin: 0, fold: 'fgone00' }, { id: 'l00000002', ord: 1, pin: 0, fold: '' }, { id: 'l00000003', ord: 1, pin: 0, fold: 'f000001' }], [{ id: 'f000001', name: 'F', p: '' }]).map(i => i.id),
+    ['l00000002', 'l00000001', 'l00000003'], 'a shortcut whose folder is missing counts as the top level (rank 0)');
   // a deleted folder's shortcuts go up; the order is the canonical one again
   o('linkFolder', req(), { op: 'del', id: f1 });
   ok(names().length > 0 && canon().length === slotLabels().length, 'still one list');
