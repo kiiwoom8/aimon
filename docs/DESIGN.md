@@ -115,8 +115,9 @@ Titles from 17 up take letter spacing -0.01em (web `-.01em`). Numbers that updat
   the bubble, sheets on the PC), `xl` 28 (phone sheets' top corners), `pill` 999 (switches, segmented, tags).
 - **Elevation**: `e1` cards (light: `0 1px 2px rgba(16,18,22,.05), 0 2px 8px -2px rgba(16,18,22,.06)`; dark: a `line`
   edge, no shadow); `e2` menus, the bubble and notice cards (light: `0 4px 16px -4px rgba(16,18,22,.14), 0 1px 3px
-  rgba(16,18,22,.06)`; dark: `0 8px 24px -6px rgba(0,0,0,.55)` + `line` edge); `e3` sheets and dialogs (light: `0 16px
-  48px -12px rgba(16,18,22,.22)`; dark: `0 20px 56px -12px rgba(0,0,0,.7)` + `line` edge). The PC draws its own
+  rgba(16,18,22,.06)`; dark: `0 8px 24px -6px rgba(0,0,0,.55)` + `line-strong` edge); `e3` sheets and dialogs (light: `0 16px
+  48px -12px rgba(16,18,22,.22)`; dark: `0 20px 56px -12px rgba(0,0,0,.7)` + `line-strong` edge; in dark `line` on
+  `surface-3` is 1.05:1, so a raised menu would lose its edge). The PC draws its own
   shadow pad in `secretary.c`, at the same blur and alpha.
 - **Motion**: `fast` 120 ms (press, hover, small fades), `base` 200 ms (open a menu or the bubble), `slow` 320 ms (a
   sheet). Ease out is `cubic-bezier(.2,.8,.2,1)` and ease in is `cubic-bezier(.4,0,1,1)`. Nothing moves when reduced
