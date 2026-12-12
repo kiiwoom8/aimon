@@ -2488,7 +2488,7 @@ static void build_default_ini(WCHAR *buf, size_t cch)
     appendf(buf, cch, L"; 1 = a label that would sit on another label (a link and the card\r\n");
     appendf(buf, cch, L"; around it start at the same corner) is drawn to the right of it, or\r\n");
     appendf(buf, cch, L"; below it at the screen's edge; the smaller element keeps its corner.\r\n");
-    appendf(buf, cch, L"; 0 = every label at its element's top-left corner, one over the other.\r\n");
+    appendf(buf, cch, L"; 0 = every label at its element's top-left corner (letters over the boxes).\r\n");
     appendf(buf, cch, L"labels_apart = %d\r\n", d.labels_apart ? 1 : 0);
 
     appendf(buf, cch, L"\r\n[shortcuts]\r\n%ls", SHORTCUTS_COMMENT);

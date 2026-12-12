@@ -420,7 +420,9 @@ gets the label's box and is clicked there (`scan_hidden_checkbox`). When
 two labels would sit on one spot (a Google result's title link and the
 result block around it both start at that corner), the smaller element
 keeps its corner and the other label is drawn to the right of it, or below
-it at the screen's edge (`labels_apart`), so both can be read and typed.
+it at the screen's edge (`labels_apart`), so both can be read and typed;
+no label covers any part of another, and where the screen leaves no room to
+move one, every label's letters are still drawn over all the boxes.
 Once a character is typed, the labels that match drop it and show only
 what is still to type, in a smaller box, so what is left is easy to read. A menu, dialog or embedded frame drawn over a web page
 (Google's account menu, a Zendesk menu or modal) gets its own labels; page

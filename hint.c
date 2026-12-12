@@ -873,9 +873,16 @@ static void measure_label(const CharWidths *cw, const WCHAR *text, int len,
 // Draws the box and text already positioned at left/top. The label brush and
 // border pen are selected by the caller for the whole label pass. Typed chars
 // at the start of the label use split_col (the typed prefix).
-static void draw_box_text(HDC dc, int left, int top, int bw, int bh,
-                          const WCHAR *text, int len, int typed,
-                          COLORREF split_col, const int *wchars, int tw, int th)
+// What draw_box_text draws: the element labels draw every box, then every
+// text, so a letter never sits under a neighbour's box (Kim 2026-12-13).
+#define LABEL_BOX  1
+#define LABEL_TEXT 2
+#define LABEL_BOTH (LABEL_BOX | LABEL_TEXT)
+
+static void draw_box_text_part(HDC dc, int left, int top, int bw, int bh,
+                               const WCHAR *text, int len, int typed,
+                               COLORREF split_col, const int *wchars, int tw,
+                               int th, int what)
 {
     int i, rad, x, y;
 
@@ -884,7 +891,9 @@ static void draw_box_text(HDC dc, int left, int top, int bw, int bh,
     if (rad > bh / 2) rad = bh / 2;
     if (rad < 1) rad = 1;
 
-    RoundRect(dc, left, top, left + bw, top + bh, rad, rad);
+    if (what & LABEL_BOX)
+        RoundRect(dc, left, top, left + bw, top + bh, rad, rad);
+    if (!(what & LABEL_TEXT)) return;
 
     x = left + (bw - tw) / 2;
     y = top + (bh - th) / 2;
@@ -906,6 +915,14 @@ static void draw_box_text(HDC dc, int left, int top, int bw, int bh,
             x += wchars[i];
         }
     }
+}
+
+static void draw_box_text(HDC dc, int left, int top, int bw, int bh,
+                          const WCHAR *text, int len, int typed,
+                          COLORREF split_col, const int *wchars, int tw, int th)
+{
+    draw_box_text_part(dc, left, top, bw, bh, text, len, typed, split_col,
+                       wchars, tw, th, LABEL_BOTH);
 }
 
 typedef struct {
@@ -986,7 +1003,7 @@ static void label_box_size(const WCHAR *text, int len, int *bw, int *bh)
 // from the right (the box was placed for the whole label, so it stays clear
 // of its neighbours), instead of the whole label with the prefix recoloured.
 static void draw_element_label(HDC dc, const RECT *box, const WCHAR *text,
-                               int len, int typed)
+                               int len, int typed, int what)
 {
     int w[MAX_LABEL_LEN];
     int tw, th, pad, bw;
@@ -1004,8 +1021,8 @@ static void draw_element_label(HDC dc, const RECT *box, const WCHAR *text,
     bw = tw + 2 * pad;
     if (bw > box->right - box->left) bw = box->right - box->left;
     if (bw < 1) bw = 1;
-    draw_box_text(dc, box->left, box->top, bw, box->bottom - box->top,
-                  text, len, 0, 0, w, tw, th);
+    draw_box_text_part(dc, box->left, box->top, bw, box->bottom - box->top,
+                       text, len, 0, 0, w, tw, th, what);
 }
 
 // place_labels orders the labels still to place: smallest element first,
@@ -2183,7 +2200,8 @@ static void paint_overlay(HWND hwnd)
                 RECT trc;
                 if (!element_matches(i) || !g_labels[i].placed) continue;
                 draw_element_label(dc, &g_labels[i].box, g_labels[i].s,
-                                   (int)wcslen(g_labels[i].s), g_prefix_len);
+                                   (int)wcslen(g_labels[i].s), g_prefix_len,
+                                   LABEL_BOX);
                 if (g_prefix_len > 0) {
                     trc.left = g_targets[i].rc.left - g_mon_rect.left;
                     trc.top = g_targets[i].rc.top - g_mon_rect.top;
@@ -2191,6 +2209,14 @@ static void paint_overlay(HWND hwnd)
                     trc.bottom = g_targets[i].rc.bottom - g_mon_rect.top;
                     draw_target_outline(dc, trc);
                 }
+            }
+            // Letters after every box and outline: where two boxes still
+            // overlap (no room left to move one), both labels stay readable.
+            for (i = 0; i < g_target_count; ++i) {
+                if (!element_matches(i) || !g_labels[i].placed) continue;
+                draw_element_label(dc, &g_labels[i].box, g_labels[i].s,
+                                   (int)wcslen(g_labels[i].s), g_prefix_len,
+                                   LABEL_TEXT);
             }
             labels_end(dc, &pass);
         }

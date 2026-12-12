@@ -5851,6 +5851,17 @@ Rule: a write to a system that holds more than we show sends only what the user 
   worked out from the two offsets. Without `icu.dll` the clocks show `--:--` and the search offers a short list; the cities are kept all the same. The face follows the system's 24-hour setting.
   A list is written only after the first `clock` answer was read (a list written before could drop the others). `tools/clock_preview.c` (`mingw32-make clock-test`) clicks every control and checks the queue; it saves PNGs. Not run against the real server or on a phone.
 
+### 2026-12-13: navigator labels never hide each other (`labelbox.h`, `hint.c`)
+
+Kim: "on aimon navigator, give transparency or implement other method for distinguishing each elements when each labels are
+override. i cannot [see] the one behind another". Transparency alone could not help: the fills are already at `opacity`
+per pixel (`present_frame`), but a later label's box was drawn over the earlier one's letters in the buffer before that,
+so the letters under it were gone, and `labelbox_apart` let a box cover up to a quarter of another (half a letter of a
+two-letter label) and gave up after 8 moves. Now `labelbox_covered` counts any shared pixel, `LABEL_PLACE_TRIES` is 16,
+and the paint draws every box and outline first, then every label's letters (`LABEL_BOX`, `LABEL_TEXT`): where no room
+is left to move a box, both labels' letters still show over the boxes. `labels_apart = 0` still puts every label at its
+corner (letters still on top). PC only: the phone has no navigator.
+
 ### 2026-12-12: 클립보드 보내기 moves into 메모; the bubble item `clip` is gone (`aimon_notes.c`, `NoteSheet.java`, `secretary.c`, `PetBubble.java`, `server/Code.js`)
 
 Kim: "merge 'transfer the copied clipboard' into note from aimon". The module is unchanged (`clip`, `clip_hotkey`, `clip_link`, the relay message, the parcel for long text and pictures, the received card): only where it is pressed moved. PC: a two-sheets button inside the composer's pill, left of the checklist button (`L.clipb`, `H_CLIPB`; shown while the module is on and signed in, hidden on the 달력 tab) calls `handoff_clip_send`. Phone: a 클립보드 보내기 tool in `NoteSheet`'s tools row (`Listener.canClip` / `sendClip`) starts `ClipActivity` (`NoteActivity.sending` keeps the sheet while it is in front). Removed: `BUBBLE_CLIP` and its bubble item on the PC, `PetBubble.CLIP` / `clipOn` / the `B_CLIP` text (now `NT_CLIP`), the `clip` word of `BUBBLE_ITEMS_` and the page's `BB` / `BB_IDS`. `server/Code.js` `BUBBLE_RETIRED_` accepts `clip` in a layout an older client still sends and drops it, so no stored layout fails. Sharing text to Aimon (the share sheet's 클립보드로) and `clip_hotkey` stay.

@@ -408,8 +408,8 @@ typedef struct {
                                // hides behind its own label (a 1 px input, the label drawn as
                                // the box) gets the label's box and is clicked there; default 1.
                                // 0 = such inputs are too small for a label.
-    int   labels_apart;        // 1 = a label whose box would cover another label's, or sit
-                               // under it, is drawn to the right of that one (below it at
+    int   labels_apart;        // 1 = a label whose box would overlap another label's at all
+                               // is drawn to the right of that one (below it at
                                // the screen's edge); the smaller element keeps its corner.
                                // Default 1; 0 = every label at its element's top-left corner.
 

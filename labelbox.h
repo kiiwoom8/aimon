@@ -9,7 +9,7 @@
 #include <windows.h>
 
 // How many placed boxes a new box moves past before it stays put.
-#define LABEL_PLACE_TRIES 8
+#define LABEL_PLACE_TRIES 16
 // Pixels of monitor left between two boxes kept apart.
 #define LABEL_PLACE_GAP 1
 
@@ -21,14 +21,13 @@ static LONG64 labelbox_area(const RECT *r)
     return w > 0 && h > 0 ? w * h : 0;
 }
 
-// TRUE when b covers more than a quarter of a.
+// TRUE when a and b share any pixel: even a sliver hides part of a letter
+// (Kim 2026-12-13: "i cannot [see] the one behind another").
 static BOOL labelbox_covered(const RECT *a, const RECT *b)
 {
     RECT in;
 
-    if (!IntersectRect(&in, a, b))
-        return FALSE;
-    return labelbox_area(&in) * 4 > labelbox_area(a);
+    return IntersectRect(&in, a, b) && labelbox_area(&in) > 0;
 }
 
 // The box as drawn before anything else is considered: bw x bh pixels
@@ -51,8 +50,7 @@ static void labelbox_natural(RECT *box, int left, int top, int bw, int bh,
     box->bottom = top + bh;
 }
 
-// labels_apart: a box that would cover more than a quarter of a box already
-// placed, or be covered that much by one, moves to the right of that box,
+// labels_apart: a box that would overlap a box already placed moves to the right of that box,
 // or below it when the monitor's edge is in the way, and is checked again
 // against every placed box; after LABEL_PLACE_TRIES moves, or with no room
 // either way, it stays where it is. Callers place the smallest element
@@ -74,8 +72,7 @@ static void labelbox_apart(RECT *box, const RECT *placed, int count,
             if (placed[i].right <= box->left || placed[i].left >= box->right ||
                 placed[i].bottom <= box->top || placed[i].top >= box->bottom)
                 continue;
-            if (labelbox_covered(box, &placed[i]) ||
-                labelbox_covered(&placed[i], box)) {
+            if (labelbox_covered(box, &placed[i])) {
                 hit = &placed[i];
                 break;
             }
