@@ -14,7 +14,7 @@ import sys
 ROLES = "bg surface surface2 surface3 ink ink2 ink3 line lineStrong acc accInk accSoft ok warn bad gold".split()
 FLOORS = [("ink", "surface", 7.0), ("ink", "bg", 7.0), ("ink2", "surface", 4.5), ("ink2", "surface2", 4.5),
           ("ink3", "surface", 3.0), ("accInk", "acc", 4.5), ("bad", "surface", 4.5), ("acc", "surface", 3.0),
-          ("ok", "surface", 4.5), ("warn", "surface", 4.5), ("gold", "surface", 3.0)]   # ok/warn are text; gold is icons only
+          ("ok", "surface", 4.5), ("warn", "surface", 4.5), ("gold", "surface", 3.0), ("surface", "bad", 4.5)]   # ok/warn are text; gold is icons only
 
 
 def parse(c):
