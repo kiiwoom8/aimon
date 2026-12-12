@@ -49,12 +49,45 @@ Roles. The values are in the table after this one (light / dark). The phone and 
 Contrast floor, checked for every theme: `ink` on `surface` at least 7:1, `ink-2` 4.5:1, `ink-3` 3:1, and `acc-ink` on
 `acc` 4.5:1. `bad`, `ok` and `warn` are used as text, so on `surface` they reach 4.5:1 too. `gold` is for icons and dots only, at 3:1.
 
-VALUES: set from the ChatGPT direction (`C:/Users/kiiwo/aimon-design-cmxkie8xv/tokens.json`) and filled in here.
-Until then each platform keeps today's values.
+Values ("Quiet Teal": cool neutrals and Aimon's own teal, from ChatGPT; `assets/ui/tokens.json` is the machine copy,
+and `tools/design_check.py assets/ui/tokens.json` must pass before any platform takes a change):
 
-Accents (`acc` light / dark): six presets in this order, so the stored `accent` index keeps its meaning: teal, blue,
-violet, pink, orange, green. Bought 말풍선 테마 (`Aware.THEME_IDS` 1-4): night, cherry, mint, mono. Each is a full set of
-the roles above, with colours only.
+| Role | Light | Dark |
+|---|---|---|
+| `bg` | `#F5F7F7` | `#10191B` |
+| `surface` | `#FFFFFF` | `#172326` |
+| `surface2` | `#EDF2F2` | `#1D2C2F` |
+| `surface3` | `#FFFFFF` | `#26383B` |
+| `ink` | `#17282B` | `#E8F1F1` |
+| `ink2` | `#46595C` | `#B7C9CB` |
+| `ink3` | `#64777A` | `#91A5A8` |
+| `line` | `#DEE5E5` | `#2B3B3E` |
+| `lineStrong` | `#BCCACA` | `#455A5E` |
+| `acc` | `#16766F` | `#75C8BE` |
+| `accInk` | `#FFFFFF` | `#102527` |
+| `accSoft` | `#E0F1EF` | `#203D3B` |
+| `ok` | `#367343` | `#8BCB98` |
+| `warn` | `#94601B` | `#E8BB78` |
+| `bad` | `#B54141` | `#EE9696` |
+| `gold` | `#8C691F` | `#D9B86C` |
+
+On an accent preset, `acc-ink` is `#FFFFFF` in light and `#102527` in dark; `acc-soft` is the accent mixed 12 % into
+`surface` in light and 14 % in dark (the base row above is that mix of teal).
+
+Accents: six presets in this order, so the stored `accent` index keeps its meaning (index 0 is the base `acc`):
+
+| # | Accent | Light | Dark |
+|---|---|---|---|
+| 0 | teal | `#16766F` | `#75C8BE` |
+| 1 | blue | `#285FAE` | `#8DB8F5` |
+| 2 | violet | `#6945A5` | `#B8A2ED` |
+| 3 | pink | `#A33F70` | `#EAA2C4` |
+| 4 | orange | `#A34E19` | `#F1B17D` |
+| 5 | green | `#38733F` | `#9ACB95` |
+
+Bought 말풍선 테마 (`Aware.THEME_IDS` 1-4): night, cherry, mint, mono. Each is a full set of the roles above, with colours
+only, and keeps its own accent (night blue, cherry pink, mint green, mono grey). Their values follow in a later commit;
+until then each platform keeps today's themes.
 
 ## Type
 
