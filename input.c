@@ -304,6 +304,18 @@ static volatile LONG s_paused = 0;
 // Set from g_cfg on the input thread (input_vim_apply).
 static volatile LONG s_vim_off = 0;
 static volatile LONG s_locked = 0;
+static HANDLE s_lock_event;  // existence reports the lock to AI HQ in this session
+#ifndef AIMON_LOCK_EVENT
+#define AIMON_LOCK_EVENT L"Local\\Aimon.KeyboardLocked"
+#endif
+
+static void close_lock_event(void)
+{
+    if (s_lock_event) {
+        CloseHandle(s_lock_event);
+        s_lock_event = NULL;
+    }
+}
 static volatile LONG s_mouse_mode = 0;
 static volatile LONG s_capture = 0;
 static volatile LONG s_left_held = 0;
@@ -1712,7 +1724,10 @@ static void apply_locked(BOOL locked)
 
     if (InterlockedExchange(&s_locked, value) == value)
         return;
+    if (!value)
+        close_lock_event();
     if (value) {
+        s_lock_event = CreateEventW(NULL, TRUE, TRUE, AIMON_LOCK_EVENT);
         leave_mouse_mode();
         shortcut_reset();
         prescan_cancel();
@@ -5532,6 +5547,8 @@ static void stop_movement_thread(void)
 static void cleanup_input(void)
 {
     int i;
+
+    close_lock_event();
 
     leave_mouse_mode();
     uninstall_hook();

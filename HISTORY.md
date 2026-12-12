@@ -1,5 +1,7 @@
 # vim mouse: development history and lessons
 
+AI 본부 reads the session event `Local\Aimon.KeyboardLocked`. Hold its handle only during keyboard lock so exit also clears the indication.
+
 Read this before changing the code. It records how the program got to its
 current shape, which mistakes were already made and fixed, which behaviour
 was changed on purpose, and where to make common changes. It covers every

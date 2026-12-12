@@ -29,6 +29,7 @@ static HHOOK WINAPI no_hook(int id, HOOKPROC fn, HINSTANCE h, DWORD t) { (void)i
 #define SetSystemCursor(c, id) ((void)(c), (void)(id), TRUE)
 static BOOL WINAPI no_spi(UINT a, UINT b, PVOID c, UINT d) { (void)a; (void)b; (void)c; (void)d; return TRUE; }
 #define SystemParametersInfoW no_spi
+#define AIMON_LOCK_EVENT L"Local\\Aimon.KeyboardLocked.Test"
 #include "../input.c"
 
 HWND g_main_wnd;
@@ -72,10 +73,16 @@ static void toggles(const WCHAR *what, UINT first, UINT second)
 {
     chord(first, second);
     CHECK(input_is_locked(), what);
+    HANDLE report = OpenEventW(SYNCHRONIZE, FALSE, AIMON_LOCK_EVENT);
+    CHECK(report != NULL, L"lock visible to AI HQ");
+    if (report) CloseHandle(report);
     CHECK(key('A', TRUE), L"a letter is ignored while locked");
     key('A', FALSE);
     chord(first, second);
     CHECK(!input_is_locked(), what);
+    report = OpenEventW(SYNCHRONIZE, FALSE, AIMON_LOCK_EVENT);
+    CHECK(report == NULL, L"unlock clears the report");
+    if (report) CloseHandle(report);
 }
 
 int main(void)

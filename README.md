@@ -72,7 +72,7 @@ is read-only), and reloads that file as soon as you save it.
 | `CapsLock` hold + keys | Mouse mode only while held (release returns to normal) |
 | `Shift+CapsLock` | Nothing: the CapsLock state stays off (with `capslock_off = 0`, the real CapsLock) |
 | `Ctrl+Alt+Q` | Quit |
-| `Ctrl+Alt+L` | Lock the keyboard: every key is ignored until `Ctrl+Alt+L` is pressed again (the 키보드 잠금 [module](#modules): works while Vim is off or paused) |
+| `Ctrl+Alt+L` | Lock the keyboard: every key is ignored until `Ctrl+Alt+L` is pressed again (the 키보드 잠금 [module](#modules): works while Vim is off or paused). AI 본부 shows this lock as read-only. |
 | `Alt+p p` | Pause / resume vim mouse (two quick taps): while paused every key passes through, except this and `Ctrl+Alt+Q` |
 | `Alt+t` | Touchpad off while vim mouse runs; again for on (`touchpad_hotkey`); a notice says which |
 
