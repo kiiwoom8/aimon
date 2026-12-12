@@ -202,7 +202,9 @@
           "bag_off": "art/nyamo/clips/bag_off.png",
           "attack_heavy": "art/nyamo/clips/attack_heavy.png",
           "hit_heavy": "art/nyamo/clips/hit_heavy.png",
-          "faint": "art/nyamo/clips/faint.png"
+          "faint": "art/nyamo/clips/faint.png",
+          "guard": "art/nyamo/clips/guard.png",
+          "victory": "art/nyamo/clips/victory.png"
         }
       },
       "head_ruler": {

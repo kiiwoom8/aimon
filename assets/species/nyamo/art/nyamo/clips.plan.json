@@ -318,7 +318,8 @@
    "action": "GUARDING by curling up defensively",
    "detail": "1 exactly as the reference. 2 ducking the head a little. 3 the head lower, ears flattening. 4 curling: chest down, tail wrapping round. 5 curled into a tight ball, ruff forward, eyes shut. 6 holding the curl. 7 starting to uncurl, head lifting. 8 almost back in stance. 9 exactly as the reference. Consecutive drawings differ only a little; she stays exactly the same size and on the same ground line in every drawing.",
    "hub_ends": true,
-   "no_refine": true
+   "order": "2,3,4,5,6,7,8,9",
+   "refine_max_step": 0.05
   },
   {
    "id": "hit_light",
@@ -374,7 +375,7 @@
    "scale": "first",
    "ms": "80",
    "action": "CELEBRATING A WIN",
-   "detail": "1 the battle stance exactly as the first picture. 2 rising out of the crouch. 3 standing proudly. 4 a small crouch. 5 pushing off. 6 a joyful hop, low. 7 the top of the hop, eyes happy. 8 coming down. 9 landing softly. 10 turning her face toward the viewer with a big smile. 11 still smiling at the viewer. 12 turning back to face left. 13 chest puffed out, ruff fluffed. 14 a proud wink. 15 relaxing. 16 standing exactly as the second picture. Consecutive drawings differ only a little; she stays exactly the same size and on the same ground line in every drawing.",
+   "detail": "1 the battle stance exactly as the first picture. 2 rising out of the crouch. 3 standing proudly. 4 lifting her chin proudly. 5 her tail swishing up high. 6 a happy bob of the head, paws on the ground. 7 eyes closed in a happy smile. 8 the tail swishing back down. 9 her ears perking up. 10 turning her face toward the viewer with a big smile. 11 still smiling at the viewer. 12 turning back to face left. 13 chest puffed out, ruff fluffed. 14 a proud wink. 15 relaxing. 16 standing exactly as the second picture. Consecutive drawings differ only a little; she stays exactly the same size and on the same ground line in every drawing.",
    "hub_ends": true,
    "refine_max_step": 0.03
   },
