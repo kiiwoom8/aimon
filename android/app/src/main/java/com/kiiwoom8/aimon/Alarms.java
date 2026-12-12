@@ -500,7 +500,6 @@ final class Alarms {
         ch.enableVibration(false);
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
-        if (old != null) nm.deleteNotificationChannel("alarm_upcoming");
         return ch;
     }
     private static void postUpcoming(Context app, Fire f, long server) {
@@ -652,11 +651,18 @@ final class Alarms {
                 for (android.service.notification.StatusBarNotification n : nm.getActiveNotifications()) {
                     if (n.getId() != NOTE_UPCOMING || !id.equals(n.getTag())) continue;
                     CharSequence old = n.getNotification().extras.getCharSequence(Notification.EXTRA_TEXT);
-                    if (!describe(f.item, f.at).contentEquals(old == null ? "" : old)) postUpcoming(app, f, server);
+                    if (!CHANNEL_UPCOMING.equals(n.getNotification().getChannelId())
+                            || !describe(f.item, f.at).contentEquals(old == null ? "" : old)) postUpcoming(app, f, server);
                     break;
                 }
             } catch (RuntimeException ignored) { /* notification access unavailable */ }
         }
+        try {
+            if (nm.getNotificationChannel("alarm_upcoming") != null) {
+                upcomingChannel(nm);
+                nm.deleteNotificationChannel("alarm_upcoming");
+            }
+        } catch (RuntimeException ignored) { /* migrate on a later schedule */ }
     }
 
     /** a ring starts: its notice is done (only this alarm's: the notices of the alarms after it stay) */
@@ -666,6 +672,18 @@ final class Alarms {
 
     /** every notice goes (the module is off) */
     static void noticeDone(Context app) {
+        JSONArray shown = shownList(app);
+        View v = cached(app);
+        long server = System.currentTimeMillis() + (v == null ? 0 : v.offset);
+        for (int i = 0; i < shown.length(); i++) {
+            String key = shown.optString(i);
+            int sep = key.lastIndexOf('@');
+            if (sep <= 0) continue;
+            try {
+                long at = Long.parseLong(key.substring(sep + 1));
+                if (at > server) forgetNoticed(app, key.substring(0, sep), at);
+            } catch (NumberFormatException ignored) { }
+        }
         shownDrop(app, "");
     }
 

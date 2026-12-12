@@ -269,6 +269,12 @@ public class AlarmTest {
         storeView(35, plain(id, 30, at));
         assertNotNull("turning reminders back on allows a new notice", Alarms.upcoming(ctx, Alarms.cached(ctx), now));
         Alarms.showUpcoming(ctx, id, at);
+        Account.cache(ctx).edit().putString("modules", "{\"alarm\":0}").apply();
+        Alarms.schedule(ctx);
+        assertTrue("module off clears the card", Alarms.shownUpcoming(ctx).isEmpty());
+        Account.cache(ctx).edit().putString("modules", "{\"alarm\":1}").apply();
+        assertNotNull("module on reschedules a future notice", Alarms.upcoming(ctx, Alarms.cached(ctx), now));
+        Alarms.showUpcoming(ctx, id, at);
         Alarms.noticeDone(ctx, id);
         assertTrue("the ring removes its card", Alarms.shownUpcoming(ctx).isEmpty());
     }
