@@ -559,30 +559,69 @@ static BOOL tone_load(const AlarmTone *t, BOOL fetch, char *why, int cch)
     return TRUE;
 }
 
-// Worker, after a list: every alarm's tone that is not ready is fetched and decoded; a failure is tried again after 5 minutes.
+// The worker fetches every file a PC ring may need, soonest first; only the first TONE_SLOTS are also decoded (the PCM is the memory).
+// A failure is tried again after 5 minutes.
+static struct { char k[65]; DWORD at; } g_ftry[16];   // worker only
+
+static BOOL fetch_due(const char *k)
+{
+    int i, free_at = 0;
+    DWORD now = GetTickCount();
+    for (i = 0; i < 16; ++i) {
+        if (strcmp(g_ftry[i].k, k) == 0) {
+            if ((long)(now - g_ftry[i].at) < 300000) return FALSE;
+            g_ftry[i].at = now | 1;
+            return TRUE;
+        }
+        if (!g_ftry[i].k[0]) free_at = i;
+    }
+    snprintf(g_ftry[free_at].k, sizeof(g_ftry[free_at].k), "%s", k);
+    g_ftry[free_at].at = now | 1;
+    return TRUE;
+}
+
 static void tones_prepare(void)
 {
     AlarmTone want[AL_MAX];
-    int n = 0, i;
+    long long key[AL_MAX];
+    int n = 0, i, j;
     EnterCriticalSection(&g_cs);
     for (i = 0; i < g_n; ++i) {
-        int j;
-        if (!g_al[i].has_tone) continue;
+        long long k;
+        if (!g_al[i].has_tone || strcmp(g_al[i].dev, "phone") == 0) continue;
+        if (g_al[i].nf <= 0 && !g_al[i].snooze && !g_al[i].live) continue;   // off, or nothing to ring
+        k = g_al[i].nf > 0 ? g_al[i].fires[0] : 0;
         for (j = 0; j < n; ++j) if (same_tone(&want[j], &g_al[i].tone)) break;
-        if (j == n && n < TONE_SLOTS) want[n++] = g_al[i].tone;
+        if (j < n) { if (k < key[j]) key[j] = k; continue; }
+        want[n] = g_al[i].tone;
+        key[n++] = k;
     }
     LeaveCriticalSection(&g_cs);
+    for (i = 1; i < n; ++i) {   // soonest first
+        AlarmTone t = want[i];
+        long long k = key[i];
+        for (j = i; j > 0 && key[j - 1] > k; --j) { want[j] = want[j - 1]; key[j] = key[j - 1]; }
+        want[j] = t;
+        key[j] = k;
+    }
     for (i = 0; i < n && !g_stop; ++i) {
         ToneSlot *z;
         char why[120];
         BOOL have, retry;
+        why[0] = 0;
+        if (i >= TONE_SLOTS) {   // the file only: the ring decodes it when it comes
+            WCHAR path[APP_PATH_MAX];
+            if (tone_path(&want[i], path, APP_PATH_MAX) && GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES && fetch_due(want[i].k)
+                && !tone_fetch(&want[i], AL_SLOT, why, sizeof(why)))
+                app_log(L"alarm: tone not fetched (%hs)", why);
+            continue;
+        }
         EnterCriticalSection(&g_cs);
         z = tone_slot(&want[i], FALSE);
         have = z && z->wav;
         retry = !z || (long)(GetTickCount() - z->tried) >= 300000;
         LeaveCriticalSection(&g_cs);
         if (have || !retry) continue;
-        why[0] = 0;
         if (!tone_load(&want[i], TRUE, why, sizeof(why))) {
             EnterCriticalSection(&g_cs);
             z = tone_slot(&want[i], TRUE);
@@ -900,8 +939,8 @@ static BOOL sound_play_tone(double gain)
         if (g_twav && g_twav_cap >= z->len) {
             sound_stop();   // the buffer is the one playing
             tone_wav_scaled(z->wav, z->len, g_twav, gain);
-            PlaySoundW((LPCWSTR)g_twav, NULL, SND_MEMORY | SND_ASYNC | SND_LOOP | SND_NODEFAULT);
-            ok = TRUE;
+            ok = PlaySoundW((LPCWSTR)g_twav, NULL, SND_MEMORY | SND_ASYNC | SND_LOOP | SND_NODEFAULT) != FALSE;
+            if (!ok) snprintf(why, sizeof(why), "the sound could not be played");
         }
     }
     LeaveCriticalSection(&g_cs);

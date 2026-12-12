@@ -516,7 +516,9 @@ static void safe_name(const WCHAR *path, char *out, int cch)
     for (q = u8; *q; ++q) if ((unsigned char)*q < 32 || strchr("\"\\/:*?<>|", *q)) *q = '_';
     if (strlen(u8) >= (size_t)cch) {   // cut at a character boundary, keeping the extension
         const char *dot = strrchr(u8, '.');
-        size_t ext = dot ? strlen(dot) : 0, keep = (size_t)cch - 1 - ext;
+        size_t ext = dot ? strlen(dot) : 0, keep;
+        if (ext > 8 || ext + 1 >= (size_t)cch) ext = 0, dot = NULL;   // no extension worth keeping
+        keep = (size_t)cch - 1 - ext;
         while (keep > 0 && ((unsigned char)u8[keep] & 0xC0) == 0x80) --keep;
         memmove(u8 + keep, dot ? dot : "", ext + 1);
     }
