@@ -181,7 +181,8 @@
           "run_stop": "art/cogi/clips/run_stop.png",
           "blink": "art/cogi/clips/blink.png",
           "guard": "art/cogi/clips/guard.png",
-          "skill": "art/cogi/clips/skill.png"
+          "skill": "art/cogi/clips/skill.png",
+          "wave": "art/cogi/clips/wave.png"
         },
         "hubs": {
           "sit": "art/cogi/hubs/sit.png",

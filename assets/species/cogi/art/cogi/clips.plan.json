@@ -259,9 +259,10 @@
    "anchor": "front",
    "scale": "ruler",
    "ms": "100",
-   "action": "NODDING HELLO while sitting: a happy bow and a raised front leg",
-   "detail": "1 exactly as the reference. 2 the near front wheel lifts a little. 3 the wheel raised beside the chest, a smile. 4 the head bows to the left. 5 back up. 6 bows again. 7 back up, the ears bouncing. 8 the wheel lowers. 9 almost down. 10 exactly as the reference. The far front wheel stays planted. Keep the whole pose COMPACT inside the cell and sitting exactly where the sitting reference sits: the body stays planted and never shifts or leans further forward to the left than the sitting pose, only the raised front wheel and the head move.",
+   "action": "NODDING HELLO while sitting: a small nod while the long ears wave like two hands",
+   "detail": "1 exactly as the reference. 2 the head tips down a little in a nod, the ears start to lift. 3 the ears raised like two waving hands, a smile. 4 the ears swing toward the left. 5 the ears swing back to the right. 6 the ears swing left again. 7 the ears swing right, the head nods. 8 the ears come down. 9 almost down. 10 exactly as the reference. No wheel lifts. Keep the whole pose COMPACT inside the cell and sitting exactly where the sitting reference sits: the body stays planted and never shifts or leans further forward to the left than the sitting pose, only the head and the ears move.",
    "last": "sit",
+   "hub_ends": true,
    "refine_max_step": 0.03
   },
   {
