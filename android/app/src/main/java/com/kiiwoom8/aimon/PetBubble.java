@@ -695,7 +695,7 @@ final class PetBubble {
 
     private void build() {
         final boolean shortcuts = host.shortcutsOn();   // 바로가기 module off: only the header, the quick settings and the buttons
-        total = shortcuts ? ShortcutsActivity.slots(context).size() : 0;
+        total = shortcuts ? ShortcutsActivity.rows(context).size() : 0;
         LinearLayout head = new LinearLayout(context);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -853,11 +853,11 @@ final class PetBubble {
         }
     }
 
-    /* the rows again: pinned first, then in slot order (ShortcutsActivity.slots), narrowed by the search, one row's menu
+    /* the rows again: in the canonical order (ShortcutsActivity.rows), narrowed by the search, one row's menu
        or the undo note in place */
     private void renderRows() {
         if (rows == null || card == null) return;
-        List<ShortcutsActivity.Slot> all = ShortcutsActivity.slots(context), shown = new ArrayList<>();
+        List<ShortcutsActivity.Slot> all = ShortcutsActivity.rows(context), shown = new ArrayList<>();
         for (ShortcutsActivity.Slot s : all)
             if (filter.isEmpty() || s.label.toLowerCase(Locale.getDefault()).contains(filter)) shown.add(s);
         rows.removeAllViews();
@@ -964,17 +964,17 @@ final class PetBubble {
         TextView label = text(s.label, 14, t.ink, false);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
         tp.leftMargin = px(8);
-        tp.rightMargin = px(s.slot <= 9 ? 6 : 10);
+        tp.rightMargin = px(s.number <= 9 ? 6 : 10);
         row.addView(label, tp);
         if (s.pin) {   // a pin mark: the system's own pin emoji
             TextView pin = text("📌", 11, t.ink3, false);
             pin.setContentDescription(Tx.t("B_PINNED"));
             LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            pp.rightMargin = px(s.slot <= 9 ? 6 : 8);
+            pp.rightMargin = px(s.number <= 9 ? 6 : 8);
             row.addView(pin, pp);
         }
-        if (s.slot <= 9) {   // the PC's keys 1-9 open that slot, whatever the order of the rows; the same number here
-            TextView number = text(Integer.toString(s.slot), 10.5f, t.ink3, true);
+        if (s.number <= 9) {   // the PC's keys 1-9 open the row of that number: its place in the list, so a move renumbers
+            TextView number = text(Integer.toString(s.number), 10.5f, t.ink3, true);
             number.setGravity(Gravity.CENTER);
             number.setBackground(outline(fade(t.ink3, 0.5f), 5));
             LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(px(18), px(18));
@@ -1005,13 +1005,12 @@ final class PetBubble {
     private boolean canCarry(int at) {
         if (!filter.isEmpty() || undone != null || menuSlot != 0 || at < 0 || at >= rowSlots.size()) return false;
         ShortcutsActivity.Slot me = rowSlots.get(at);
-        if (me.link != null) return false;   // an app or a web address past slot 30: ordered on the web page, as on the PC
         return (at > 0 && sameGroup(rowSlots.get(at - 1), me)) || (at < rowSlots.size() - 1 && sameGroup(rowSlots.get(at + 1), me));
     }
 
-    /* two rows move among each other: both numbered slots, both pinned or both not */
+    /* two rows move among each other: both pinned or both not, both in the same folder (the canonical order keeps a group together) */
     private static boolean sameGroup(ShortcutsActivity.Slot a, ShortcutsActivity.Slot b) {
-        return a.pin == b.pin && a.link == null && b.link == null;
+        return a.pin == b.pin && a.fold.equals(b.fold) && (a.link == null) == (b.link == null);
     }
 
     /* the long press: the row lifts over the others (the PC's carried card) and waits for the finger to move or let go */

@@ -40,19 +40,21 @@ import java.util.concurrent.Executors;
    the presence long poll names `linkmeta` when it moved (TailmonService.poll), and a read after a change asks only for what
    changed since (a delta; the whole list again when the server says `full` or the answer is paged).
 
-   The bubble (PetBubble) keeps the 30 numbered slots of the `slots` document as they were and lists the rest as extra rows
-   (extras): the apps and the web shortcuts the slot map does not name, as the PC's zlinks.c does. ShortcutsActivity lists
-   every shortcut with a search, folders and the rest. Every change is one call under a request id (a lost answer asked
+   The bubble (PetBubble) lists every shortcut in the one canonical order (canonical: pinned, folders, ord, id; Kim 2026-12-12:
+   "shortcut sequence not applied"), apps among the web addresses, a row's number its place in that list; a row dragged to a
+   new place is `move`. Only while the list is not there (no account, not read yet) it falls back to the 30 slots of the `slots`
+   document. Every change is one call under a request id (a lost answer asked
    again is never done twice) and shows at once from the cache. */
 final class Links {
     /** one shortcut the phone shows */
     static final class Item {
         final String id, label, kind, target, fold;
-        final int ord, uses;
+        final double ord;     // the server's order inside the folder (a double: a move lands between two neighbours)
+        final int uses;
         final boolean pin;
         final long icon;      // the server's icon number (0: none); an app's own icon comes from the package manager
         final Uri url;        // web: the address; app: package:<name>
-        Item(String id, String label, String kind, String target, String fold, int ord, boolean pin, int uses, long icon) {
+        Item(String id, String label, String kind, String target, String fold, double ord, boolean pin, int uses, long icon) {
             this.id = id; this.label = label; this.kind = kind; this.target = target; this.fold = fold;
             this.ord = ord; this.pin = pin; this.uses = uses; this.icon = icon;
             this.url = "app".equals(kind) ? Uri.parse("package:" + target) : ShortcutsActivity.target(target);
@@ -79,13 +81,13 @@ final class Links {
 
     interface Done { void done(String message); }   // on the UI thread; "" when it went well
 
-    static final int EXTRA_MAX = 300;   // the bubble's extra rows (the PC's ZLINK_MAX)
+    static final int ROW_MAX = 300;   // the bubble's rows (the PC's ZLINK_MAX)
     private static final int PAGE = 1500, ITEM_MAX = 20000;
     private static final ExecutorService POOL = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static State state;
     private static String stateDevice = "";
-    private static volatile List<String> rowIds = Collections.emptyList();   // the extra rows the bubble drew last: slot 31 is [0]
+    private static volatile List<String> rowIds = Collections.emptyList();   // the rows the bubble drew last: its slot SLOTS + 1 is [0]
 
     private Links() {}
 
@@ -117,7 +119,7 @@ final class Links {
         JSONArray a = o.optJSONArray("items");
         for (int i = 0; a != null && i < a.length(); i++) {
             JSONArray r = a.getJSONArray(i);   // [id, label, kind, target, fold, ord, pin, uses, icon]
-            items.add(new Item(r.getString(0), r.getString(1), r.getString(2), r.getString(3), r.getString(4), r.getInt(5),
+            items.add(new Item(r.getString(0), r.getString(1), r.getString(2), r.getString(3), r.getString(4), r.getDouble(5),
                     r.getInt(6) != 0, r.getInt(7), r.getLong(8)));
         }
         HashSet<String> slotted = new HashSet<>();
@@ -160,7 +162,7 @@ final class Links {
     private static Item item(JSONObject o, JSONObject uses) {
         JSONArray u = uses == null ? null : uses.optJSONArray(o.optString("id"));
         return new Item(o.optString("id"), o.optString("label"), o.optString("kind"), o.optString("target"), o.optString("fold"),
-                o.optInt("ord"), o.optInt("pin") != 0, u == null ? 0 : Math.max(0, u.optInt(0)), o.optLong("icon"));
+                o.optDouble("ord", 0), o.optInt("pin") != 0, u == null ? 0 : Math.max(0, u.optInt(0)), o.optLong("icon"));
     }
 
     private static List<Folder> folders(JSONArray fo) {
@@ -251,23 +253,60 @@ final class Links {
 
     /* ------------------------------------------------------------ what the bubble and the list show */
 
-    /** the rows past the numbered slots, in the bubble's order: pinned first, then apps, then web addresses, then the
-     *  list order (the PC's zlinks.c order, programs there) */
-    static List<Item> extras(Context c) {
-        State s = state(c);
+    /** the canonical order of the account's shortcuts (the same on the server, the web page, the PC and here; docs/SERVER.md
+     *  "바로가기"): pinned first, then the folders in the tree's pre-order (siblings as the `folders` array lists them, never by
+     *  name), then `ord`, then the id. The bubble shows every one of them this phone can open (web and app, interleaved) and a
+     *  row's number is its place in this list. */
+    static List<Item> canonical(State s) {
+        final Map<String, Integer> rank = folderRank(s.folders);
         ArrayList<Item> out = new ArrayList<>();
-        for (Item it : s.items)
-            if (it.url != null && (it.app() || !s.slotted.contains(it.id))) out.add(it);
-        Collections.sort(out, (a, b) -> a.pin != b.pin ? (a.pin ? -1 : 1) : a.app() != b.app() ? (a.app() ? -1 : 1)
-                : a.ord != b.ord ? Integer.compare(a.ord, b.ord) : a.id.compareTo(b.id));
-        if (out.size() > EXTRA_MAX) out = new ArrayList<>(out.subList(0, EXTRA_MAX));
-        ArrayList<String> ids = new ArrayList<>();
-        for (Item it : out) ids.add(it.id);
-        rowIds = ids;   // the bubble's slot 31 + i is rowIds[i]
+        for (Item it : s.items) if (it.url != null) out.add(it);
+        Collections.sort(out, (a, b) -> {
+            if (a.pin != b.pin) return a.pin ? -1 : 1;
+            int ra = rank.containsKey(a.fold) ? rank.get(a.fold) : Integer.MAX_VALUE, rb = rank.containsKey(b.fold) ? rank.get(b.fold) : Integer.MAX_VALUE;
+            if (ra != rb) return Integer.compare(ra, rb);
+            int o = Double.compare(a.ord, b.ord);
+            return o != 0 ? o : a.id.compareTo(b.id);
+        });
         return out;
     }
 
-    /** the link id of an extra row of the bubble (slot SLOTS + 1 + i), "" when it is gone */
+    /** folder id -> its place in the pre-order walk of the tree (the root "" is 0); a folder whose parent is missing counts as a root one */
+    static Map<String, Integer> folderRank(List<Folder> folders) {
+        HashMap<String, Integer> rank = new HashMap<>();
+        HashSet<String> ids = new HashSet<>();
+        for (Folder f : folders) ids.add(f.id);
+        rank.put("", 0);
+        walk("", folders, ids, rank);
+        return rank;
+    }
+
+    private static void walk(String parent, List<Folder> folders, Set<String> ids, Map<String, Integer> rank) {
+        for (Folder f : folders) {
+            boolean here = parent.isEmpty() ? f.parent.isEmpty() || !ids.contains(f.parent) : f.parent.equals(parent);
+            if (!here || rank.containsKey(f.id)) continue;   // the containsKey check also ends a cycle
+            rank.put(f.id, rank.size());
+            walk(f.id, folders, ids, rank);
+        }
+    }
+
+    /** the rows of the bubble: the canonical list, at most ROW_MAX of them; the bubble's slot SLOTS + 1 + i is rowIds[i] */
+    static List<Item> rows(Context c) {
+        List<Item> out = canonical(state(c));
+        if (out.size() > ROW_MAX) out = new ArrayList<>(out.subList(0, ROW_MAX));
+        ArrayList<String> ids = new ArrayList<>();
+        for (Item it : out) ids.add(it.id);
+        rowIds = ids;
+        return out;
+    }
+
+    /** the list is there: the bubble draws these rows, else the 30 slots of the `slots` document (no account, or not read yet) */
+    static boolean loaded(Context c) {
+        State s = state(c);
+        return s.seq > 0 || !s.items.isEmpty();
+    }
+
+    /** the link id of a row of the bubble (slot SLOTS + 1 + i), "" when it is gone */
     static String rowId(int slot) {
         List<String> ids = rowIds;
         int i = slot - ShortcutsActivity.SLOTS - 1;
@@ -403,6 +442,34 @@ final class Links {
         final Context app = c.getApplicationContext();
         change(app, "shortcut not restored", acct -> Account.request(app, acct, "linkSet",
                 new JSONArray().put(req()).put(id).put(new JSONObject().put("del", 0)), 30000), null);
+    }
+
+    /** A row dragged to a new place (the bubble): `id` goes just before the shortcut `target` (just after it with `after`),
+     *  inside its group (the same pin and the same folder; the canonical order keeps a group together). Shown at once (an
+     *  `ord` between the two neighbours, as the server's linkMove_ takes it), then the call under one request id; the answer
+     *  and what the other devices wrote come back through sync. `done` gets "" when it went well. */
+    static void move(Context c, String id, String target, boolean after, Done done) {
+        final Context app = c.getApplicationContext();
+        Item me = find(app, id), to = find(app, target);
+        if (me == null || to == null || id.equals(target) || me.pin != to.pin || !me.fold.equals(to.fold)) { say(done, ""); return; }
+        List<Item> group = new ArrayList<>();   // its group in order, without the moving row
+        for (Item it : canonical(state(app))) if (it.pin == me.pin && it.fold.equals(me.fold) && !it.id.equals(id)) group.add(it);
+        int at = -1;
+        for (int i = 0; i < group.size(); i++) if (group.get(i).id.equals(target)) at = i;
+        if (at < 0) { say(done, ""); return; }
+        if (after) at++;
+        double lo = at > 0 ? group.get(at - 1).ord : Double.NaN, hi = at < group.size() ? group.get(at).ord : Double.NaN;
+        final double ord = Double.isNaN(lo) ? (Double.isNaN(hi) ? 1 : hi - 1) : Double.isNaN(hi) ? lo + 1 : (lo + hi) / 2;
+        final String fold = me.fold, rq = req();
+        local(app, l -> {
+            for (int i = 0; i < l.size(); i++) {
+                Item it = l.get(i);
+                if (it.id.equals(id)) l.set(i, new Item(it.id, it.label, it.kind, it.target, it.fold, ord, it.pin, it.uses, it.icon));
+            }
+            return l;
+        });
+        change(app, "shortcut not moved", acct -> Account.request(app, acct, "linkMove", new JSONArray().put(rq)
+                .put(new JSONArray().put(id)).put(fold).put(after ? target : JSONObject.NULL).put(after ? "" : target), 30000), done);
     }
 
     /** a click, counted on the account (the server does not wake the other devices for it) */

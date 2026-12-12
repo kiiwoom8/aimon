@@ -2460,7 +2460,11 @@ public class TailmonService extends Service {
         }
 
         @Override public void move(int slot, String raw, int target, String targetRaw, boolean after) {   // a row dragged in the bubble
-            if (slot > ShortcutsActivity.SLOTS || target > ShortcutsActivity.SLOTS) return;   // the extra rows are ordered on the web page
+            if (slot > ShortcutsActivity.SLOTS || target > ShortcutsActivity.SLOTS) {   // the account's list: one move on the server (Links.move)
+                if (slot > ShortcutsActivity.SLOTS && target > ShortcutsActivity.SLOTS)
+                    Links.move(TailmonService.this, Links.rowId(slot), Links.rowId(target), after, null);
+                return;
+            }
             Account.editSlots(TailmonService.this, (slots, meta) -> ShortcutsActivity.move(slots, meta, slot, raw, target, targetRaw, after));
         }
 
@@ -2478,7 +2482,10 @@ public class TailmonService extends Service {
 
         @Override public boolean recording() { return ScreenRecorder.recording(); }
 
-        @Override public void open(int slot, Uri url) { ShortcutsActivity.open(TailmonService.this, slot, url); }
+        @Override public void open(int slot, Uri url) {
+            Links.Item it = slot > ShortcutsActivity.SLOTS ? Links.find(TailmonService.this, Links.rowId(slot)) : null;
+            if (it != null) Links.open(TailmonService.this, it); else ShortcutsActivity.open(TailmonService.this, slot, url);
+        }
 
         @Override public void shown(boolean open) {
             brain.bubble(open);

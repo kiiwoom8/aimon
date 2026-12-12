@@ -20,7 +20,8 @@ public final class ShortcutsActivity extends Activity {
     /** the account's slots 1..SLOTS (the web page's 설정 -> 바로가기 edits them); label and target limits as on the PC */
     static final int SLOTS = 30, LABEL_MAX = 79, TARGET_MAX = 2047;
 
-    /** one filled slot (1-30) whose target the phone can open */
+    /** one row of the bubble: a filled slot (1-30) whose target the phone can open, or (the account's list is there) any
+     *  shortcut of Links in the canonical order, its `slot` then SLOTS + 1 + its place (Links.rowId), `raw` and `link` its id */
     static final class Slot {
         final int slot;
         final String label;
@@ -28,11 +29,15 @@ public final class ShortcutsActivity extends Activity {
         final String raw;      // "label | target" as stored
         final boolean pin;     // pinned: listed first (the slots document's meta)
         final int uses;        // how often it was opened, on any device
-        final String link;     // an extra row (slot above SLOTS: an app or a web address past the numbered ones, Links.extras): its link id, else null
-        Slot(int slot, String label, Uri url, String raw, boolean pin, int uses) { this(slot, label, url, raw, pin, uses, null); }
-        Slot(int slot, String label, Uri url, String raw, boolean pin, int uses, String link) {
+        final String link;     // a row of the account's list (slot above SLOTS, Links.rows): its link id, else null
+        final int number;      // what the row shows and the PC's key opens: its place in the list, 1 up, no gaps
+        final String fold;     // its folder's id ("" the top level); rows move only inside their pin and folder
+        Slot(int slot, String label, Uri url, String raw, boolean pin, int uses) { this(slot, label, url, raw, pin, uses, null, slot, ""); }
+        Slot(int slot, String label, Uri url, String raw, boolean pin, int uses, String link, int number, String fold) {
             this.slot = slot; this.label = label; this.url = url; this.raw = raw; this.pin = pin; this.uses = uses; this.link = link;
+            this.number = number; this.fold = fold;
         }
+        Slot numbered(int n) { return new Slot(slot, label, url, raw, pin, uses, link, n, fold); }
         /** the app's package for an app row, else null */
         String pkg() { return link != null && url != null && "package".equals(url.getScheme()) ? url.getSchemeSpecificPart() : null; }
     }
@@ -86,20 +91,22 @@ public final class ShortcutsActivity extends Activity {
             out.add(new Slot(i, label, url, value, m != null && m.optInt(0) != 0, m == null ? 0 : Math.max(0, m.optInt(1))));
         }
         Collections.sort(out, (a, b) -> a.pin != b.pin ? (a.pin ? -1 : 1) : a.slot - b.slot);
-        // the account's other shortcuts after the numbered ones (no limit on how many: server/Links.js): this phone's apps and the
-        // web addresses past slot 30, rows SLOTS + 1 and up (raw is the link id); pinned ones among the pinned, as the PC's
-        List<Links.Item> more = Links.extras(c);
-        ArrayList<Slot> extra = new ArrayList<>();
-        for (int k = 0; k < more.size(); k++) {
-            Links.Item it = more.get(k);
-            extra.add(new Slot(SLOTS + 1 + k, it.label, it.url, it.id, it.pin, it.uses, it.id));
+        for (int k = 0; k < out.size(); k++) out.set(k, out.get(k).numbered(k + 1));   // the numbers follow the places, no gaps
+        return out;
+    }
+
+    /** the rows of the bubble and the list: the account's shortcuts in the canonical order, web addresses and this phone's apps
+     *  together (Links.rows; Kim 2026-12-12: "shortcut sequence not applied"), numbered by place; while the list is not
+     *  there (no account, not read yet) the numbered slots as the `slots` document has them. */
+    static List<Slot> rows(Context c) {
+        if (!Links.loaded(c)) return slots(c);
+        ArrayList<Slot> out = new ArrayList<>();
+        int k = 0;
+        for (Links.Item it : Links.rows(c)) {
+            k++;
+            out.add(new Slot(SLOTS + k, it.label, it.url, it.id, it.pin, it.uses, it.id, k, it.fold));
         }
-        ArrayList<Slot> merged = new ArrayList<>();
-        for (Slot s : out) if (s.pin) merged.add(s);
-        for (Slot s : extra) if (s.pin) merged.add(s);
-        for (Slot s : out) if (!s.pin) merged.add(s);
-        for (Slot s : extra) if (!s.pin) merged.add(s);
-        return merged;
+        return out;
     }
 
     /** A row of the bubble dragged to a new place (PetBubble, Kim 2026-12-08): the shortcut `raw` (in `slot` when it still is)
@@ -154,9 +161,9 @@ public final class ShortcutsActivity extends Activity {
 
     private void render(String empty) {
         list.removeAllViews();
-        for (Slot s : slots(this)) {
+        for (Slot s : rows(this)) {
             Button b = new Button(this); b.setAllCaps(false); b.setText(s.label);
-            b.setOnClickListener(v -> { if (open(this, s.slot, s.url)) finish(); }); list.addView(b);
+            b.setOnClickListener(v -> { if (open(this, s)) finish(); }); list.addView(b);
         }
         if (list.getChildCount() == 0) {
             TextView info = new TextView(this); info.setText(empty); list.addView(info);
@@ -168,6 +175,12 @@ public final class ShortcutsActivity extends Activity {
         edit.setOnClickListener(v -> { startActivity(new Intent(this, MainActivity.class).putExtra("page", "settings")
                 .putExtra("section", "shortcuts")); finish(); });
         list.addView(edit);
+    }
+
+    /** a row of `rows`: a list shortcut opens as Links opens it (an app brought forward, a web address in its own tab), a slot as `open` */
+    static boolean open(Context c, Slot s) {
+        Links.Item it = s.link == null ? null : Links.find(c, s.link);
+        return it != null ? Links.open(c, it) : open(c, s.slot, s.url);
     }
 
     /** Opens shortcut `slot` the way the PC does (switch to what already shows it, never pile up copies):
