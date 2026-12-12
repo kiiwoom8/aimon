@@ -801,6 +801,7 @@ static void ring_end(void)
     if (!g_ring.on) { alarm_ring_hide(); return; }
     g_ring.on = FALSE;
     sound_stop();
+    tone_ring_state(FALSE);
     SetThreadExecutionState(ES_CONTINUOUS);
     alarm_ring_hide();
     if (!g_guard) secretary_alarm_card_hide();
@@ -940,6 +941,7 @@ static void ring_start(const Alarm *a, long long at)
     g_ring.has_tone = a->has_tone;
     g_ring.tone = a->tone;
     g_ring.level = -1;
+    tone_ring_state(TRUE);
     pass(a->id, at);
     SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);   // a PC woken for this stays up, its screen lit
     ring_sound();

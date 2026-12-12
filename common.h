@@ -833,6 +833,7 @@ BOOL tone_cached(const AlarmTone *t);           // the file is in the cache with
 BOOL tone_fetch(const AlarmTone *t, int slot, char *why, int cch);   // worker: alarmToneGet, download, hash check
 void tone_preview(const WCHAR *file, long long s, long long e);      // decode on its own thread, play once
 void tone_preview_stop(void);
+void tone_ring_state(BOOL on);
 BOOL tone_parse(const char *obj, AlarmTone *t);   // the `tone` of the alarm object at obj; FALSE: none or not valid
 long long tone_duration_ms(const WCHAR *file);   // the length of the sound in a file, 0 = unknown
 BOOL tone_adopt(const WCHAR *file, AlarmTone *t, const char **why);   // a chosen file -> its whole tone, the file copied into the cache; why: "kind" "size" "read"

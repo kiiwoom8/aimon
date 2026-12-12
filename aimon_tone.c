@@ -398,6 +398,8 @@ static volatile LONG g_prev_gen;
 static BYTE *g_prev_wav;                // the buffer PlaySound reads while it plays (replaced only after PlaySound(NULL))
 static CRITICAL_SECTION g_prev_cs;
 static volatile LONG g_prev_cs_ready;
+static BOOL g_prev_playing;             // the preview owns PlaySound now (under g_prev_cs)
+static BOOL g_ring_busy;                // an alarm rings: the preview neither starts nor stops anything (under g_prev_cs)
 
 static void prev_lock(void)
 {
@@ -412,11 +414,12 @@ static DWORD WINAPI preview_thread(LPVOID param)
     DWORD len = 0;
     BYTE *wav = tone_decode(j->file, j->s, j->e, &len, why, sizeof(why));
     prev_lock();
-    if (wav && j->gen == g_prev_gen) {
+    if (wav && j->gen == g_prev_gen && !g_ring_busy) {
         PlaySoundW(NULL, NULL, 0);
         free(g_prev_wav);
         g_prev_wav = wav;
         PlaySoundW((LPCWSTR)wav, NULL, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+        g_prev_playing = TRUE;
     } else free(wav);
     LeaveCriticalSection(&g_prev_cs);
     free(j);
@@ -440,7 +443,19 @@ void tone_preview_stop(void)
 {
     InterlockedIncrement(&g_prev_gen);
     prev_lock();
-    PlaySoundW(NULL, NULL, 0);
+    if (g_prev_playing) PlaySoundW(NULL, NULL, 0);   // never the alarm's sound
+    g_prev_playing = FALSE;
+    LeaveCriticalSection(&g_prev_cs);
+}
+
+// An alarm starts (on) or stops ringing: the preview gives way, and keeps away while it rings.
+void tone_ring_state(BOOL on)
+{
+    prev_lock();
+    InterlockedIncrement(&g_prev_gen);
+    if (on && g_prev_playing) PlaySoundW(NULL, NULL, 0);
+    g_prev_playing = FALSE;
+    g_ring_busy = on;
     LeaveCriticalSection(&g_prev_cs);
 }
 
@@ -451,16 +466,20 @@ void tone_preview_stop(void)
 BOOL tone_parse(const char *obj, AlarmTone *t)
 {
     const char *f = obj ? tailmon_jfind(obj, "tone") : NULL, *g;
-    AimonBuf b = {0};
     ZeroMemory(t, sizeof(*t));
     if (!f || *f != '{') return FALSE;
     g = tailmon_jfind(f, "k");
-    if (g && tailmon_jstr(g, &b) && b.p && strlen(b.p) < sizeof(t->k)) snprintf(t->k, sizeof(t->k), "%s", b.p);
-    free(b.p);
-    b.p = NULL; b.len = b.cap = 0; b.failed = FALSE;
+    {
+        AimonBuf b = {0};
+        if (g && tailmon_jstr(g, &b) && b.p && strlen(b.p) < sizeof(t->k)) snprintf(t->k, sizeof(t->k), "%s", b.p);
+        free(b.p);
+    }
     g = tailmon_jfind(f, "n");
-    if (g && tailmon_jstr(g, &b) && b.p && strlen(b.p) < sizeof(t->n)) snprintf(t->n, sizeof(t->n), "%s", b.p);
-    free(b.p);
+    {
+        AimonBuf b = {0};
+        if (g && tailmon_jstr(g, &b) && b.p && strlen(b.p) < sizeof(t->n)) snprintf(t->n, sizeof(t->n), "%s", b.p);
+        free(b.p);
+    }
     g = tailmon_jfind(f, "s");
     t->s = g ? tailmon_jnum(g) : 0;
     g = tailmon_jfind(f, "e");
