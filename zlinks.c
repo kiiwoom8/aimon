@@ -3,8 +3,10 @@
 // The 30 numbered slots (zsync.c) are the first 30 web shortcuts, as the old builds read them. The account's list
 // (`links`) has no limit and holds more: this PC's own programs (kind `pc`: an exe or a link to one, never arguments),
 // the phone's apps (`app`, never shown here) and the web shortcuts past slot 30. This module keeps the ones this PC can
-// show - the programs and the web shortcuts past the slots, up to ZLINK_MAX, pinned first - and the bubble lists
-// them after the slots (secretary.c; the web page and the phone have all of them, with search and folders).
+// show - the programs and the web shortcuts, up to ZLINK_KEEP, in the shared order (pinned, folder, ord, id; `cand_order`) -
+// and the bubble lists them among the numbered slots by that order (secretary.c; the web page and the phone have all of
+// them, with search and folders). The links the slots stand for are kept too: they give a slot its place in the order
+// (secretary.c matches a slot to its link by text), and a drag of any row moves its link (zlinks_move).
 //
 // A program is added here (a file picker, then its icon: SHGetFileInfo -> a PNG of at most 12 KB, `linkIcon`) and shows on
 // every PC of the account and on the web page; the phone does not list it. A program another PC added asks once before it
@@ -33,7 +35,7 @@
 #define ZL_CAND_MAX 20000        // candidates read from a very long list; the best ZLINK_MAX of them are kept
 #define ZL_ICON_B64 12000        // server: ICON_B64 12288
 
-enum { OP_SYNC = 1, OP_ADD_PROGRAM, OP_ADD_WEB, OP_PIN, OP_DELETE, OP_RESTORE, OP_USED };
+enum { OP_SYNC = 1, OP_ADD_PROGRAM, OP_ADD_WEB, OP_PIN, OP_DELETE, OP_RESTORE, OP_USED, OP_MOVE };
 enum { MSG_NONE = 0, MSG_ADDED, MSG_ADD_FAIL, MSG_RUN_FAIL, MSG_DELETE_FAIL };
 
 typedef struct { char *p; size_t len, cap; BOOL failed; } Buf;
@@ -41,7 +43,8 @@ typedef struct { char *p; size_t len, cap; BOOL failed; } Buf;
 typedef struct {
     char id[12];
     double ord;
-    int pin, uses;
+    int pin, uses, frank;
+    char fold[12];
     BOOL pc, foreign;
     char *label, *target;
 } Cand;
@@ -50,6 +53,7 @@ typedef struct {
     int op, pin;
     LONG gen;                // g_gen when it was asked: an account switch since makes its list stale
     char id[12];
+    char fold[12], after[12];   // a move: the link's folder and the link it goes just after ('' = first)
     WCHAR label[ZLINK_LABEL_MAX];
     WCHAR *target;           // malloc'd: the path or the address
 } Job;
@@ -339,13 +343,54 @@ static void wide(const char *s, WCHAR *out, int cch)
     out[n - 1] = 0;
 }
 
+// The one order of the account's shortcuts, the same on the server, the web page, the phone and here (docs/SERVER.md
+// "Shortcuts"): pinned first, then the folder's place in the tree, then `ord`, then the id (plain byte order).
 static int cand_order(const void *pa, const void *pb)
 {
     const Cand *a = (const Cand *)pa, *b = (const Cand *)pb;
     if (a->pin != b->pin) return b->pin - a->pin;
-    if (a->pc != b->pc) return (int)b->pc - (int)a->pc;   // the programs of this PC before the web shortcuts past slot 30
+    if (a->frank != b->frank) return a->frank < b->frank ? -1 : 1;
     if (a->ord != b->ord) return a->ord < b->ord ? -1 : 1;
     return strcmp(a->id, b->id);
+}
+
+// The folders' places in the tree's pre-order, siblings in the order of the `folders` array (never by name, so no device's
+// locale changes it): `folders` is the view's array of {id, name, p}. Fills rank[i] (1-based) for ids[i]; 0 = no folder.
+#define ZL_FOLDER_MAX 64
+typedef struct { char id[12], parent[12]; int rank; } FolderRank;
+static int folder_walk(FolderRank *f, int n, const char *parent, int next, int depth)
+{
+    int i;
+    if (depth > ZL_FOLDER_MAX) return next;
+    for (i = 0; i < n; ++i)
+        if (!f[i].rank && strcmp(f[i].parent, parent) == 0) {
+            f[i].rank = next++;
+            next = folder_walk(f, n, f[i].id, next, depth + 1);
+        }
+    return next;
+}
+
+static int read_folders(const char *folders, FolderRank *out)
+{
+    const char *p;
+    int n = 0;
+    if (!folders || *folders != '[') return 0;
+    for (p = jws(folders + 1); p && *p == '{' && n < ZL_FOLDER_MAX;) {
+        const char *id = jfind(p, "id"), *par = jfind(p, "p");
+        Buf a = {0}, b = {0};
+        if (id && jstr(id, &a) && a.len > 0 && a.len < 12) {
+            ZeroMemory(&out[n], sizeof(out[n]));
+            snprintf(out[n].id, sizeof(out[n].id), "%s", a.p);
+            if (par && *par == '"' && jstr(par, &b) && b.len < 12) snprintf(out[n].parent, sizeof(out[n].parent), "%s", b.p);
+            ++n;
+        }
+        free(a.p); free(b.p);
+        p = jws(jskip(p));
+        if (p && *p == ',') p = jws(p + 1);
+        else break;
+    }
+    folder_walk(out, n, "", 1, 0);
+    return n;
 }
 
 static void cands_free(Cand *c, int n)
@@ -362,8 +407,9 @@ static BOOL read_all(const char *key, const char *device, Cand **out, int *count
     Cand *c = NULL;
     int n = 0, tries;
     for (tries = 0; tries < 3; ++tries) {
-        char after[16] = "", slotted[SECRETARY_SLOTS + 2][12];
-        int slotted_n = 0, page;
+        char after[16] = "";
+        FolderRank folders[ZL_FOLDER_MAX];
+        int page, folder_n = 0;
         long long first = -1;
         BOOL again = FALSE;
         cands_free(c, n);
@@ -372,7 +418,7 @@ static BOOL read_all(const char *key, const char *device, Cand **out, int *count
         for (page = 0; page < 400; ++page) {
             Buf body = {0}, s = {0};
             char *resp;
-            const char *v, *items, *slots, *uses, *p, *next;
+            const char *v, *items, *uses, *p, *next;
             long long cur;
             buf_str(&body, "{\"fn\":\"links\",\"args\":[0,0,");
             buf_json(&body, after);
@@ -390,34 +436,20 @@ static BOOL read_all(const char *key, const char *device, Cand **out, int *count
             cur = jnum(jfind(v, "seq"));
             if (first < 0) first = cur;
             else if (cur != first) { free(resp); free(s.p); again = TRUE; break; }
-            if ((slots = jfind(v, "slots")) != NULL && *slots == '{' && slotted_n == 0) {   // {"3": id}: those are the numbered slots
-                const char *q = jws(slots + 1);
-                Buf k = {0};
-                while (q && *q && *q != '}' && slotted_n < SECRETARY_SLOTS + 1) {
-                    q = jws(jstr(q, &k));
-                    if (!q || *q != ':') break;
-                    q = jws(q + 1);
-                    if (*q == '"' && jstr(q, &s)) { snprintf(slotted[slotted_n++], 12, "%s", s.p); }
-                    q = jws(jskip(q));
-                    if (q && *q == ',') q = jws(q + 1);
-                    else break;
-                }
-                free(k.p);
-            }
+            if (page == 0) folder_n = read_folders(jfind(v, "folders"), folders);
             uses = jfind(v, "uses");
             items = jfind(v, "items");
             for (p = items && *items == '[' ? jws(items + 1) : NULL; p && *p == '{';) {
                 const char *kind = jfind(p, "kind"), *id = jfind(p, "id"), *pin = jfind(p, "pin");
                 Buf id_b = {0}, kind_b = {0}, label_b = {0}, target_b = {0}, by_b = {0};
                 BOOL pc, take = FALSE;
-                int i;
                 if (kind && jstr(kind, &kind_b) && id && jstr(id, &id_b) && id_b.len > 0 && id_b.len < 12) {
                     pc = strcmp(kind_b.p, "pc") == 0;
-                    take = pc || strcmp(kind_b.p, "web") == 0;
-                    for (i = 0; take && !pc && i < slotted_n; ++i) if (strcmp(slotted[i], id_b.p) == 0) take = FALSE;
+                    take = pc || strcmp(kind_b.p, "web") == 0;   // the numbered slots' own links too: the bubble ranks them by it
                 }
                 if (take && n < ZL_CAND_MAX) {
-                    const char *t = jfind(p, "target"), *l = jfind(p, "label"), *o = jfind(p, "ord"), *by = jfind(p, "by"), *u;
+                    const char *t = jfind(p, "target"), *l = jfind(p, "label"), *o = jfind(p, "ord"), *by = jfind(p, "by"), *u,
+                               *fo = jfind(p, "fold");
                     if (t && jstr(t, &target_b) && target_b.len > 0) {
                         Cand *grown = (Cand *)realloc(c, (size_t)(n + 1) * sizeof(Cand));
                         if (grown) {
@@ -429,6 +461,11 @@ static BOOL read_all(const char *key, const char *device, Cand **out, int *count
                             e->pc = pc;
                             e->ord = o ? strtod(o, NULL) : 0;
                             e->pin = pin && *pin != '0' ? 1 : 0;
+                            if (fo && *fo == '"') {
+                                Buf fb = {0};
+                                if (jstr(fo, &fb) && fb.len < sizeof(e->fold)) snprintf(e->fold, sizeof(e->fold), "%s", fb.p);
+                                free(fb.p);
+                            }
                             if (uses && (u = jfind(uses, id_b.p)) != NULL && *u == '[') e->uses = (int)jnum(u + 1);
                             if (l) jstr(l, &label_b);
                             if (by) jstr(by, &by_b);
@@ -453,6 +490,10 @@ static BOOL read_all(const char *key, const char *device, Cand **out, int *count
             if (!after[0]) break;
         }
         if (!again) {
+            int i, j;
+            for (i = 0; i < n; ++i)
+                for (j = 0; c[i].fold[0] && j < folder_n; ++j)
+                    if (strcmp(folders[j].id, c[i].fold) == 0) { c[i].frank = folders[j].rank; break; }
             qsort(c, (size_t)n, sizeof(Cand), cand_order);
             *out = c;
             *count = n;
@@ -512,7 +553,7 @@ static void pull(const char *key, const char *device, Result *r, BOOL force, LON
     }
     if (!read_all(key, device, &c, &n, &seq, r->why, sizeof(r->why))) return;
     total = n;                    // every candidate is freed, the rows are only the first ZLINK_MAX
-    if (n > ZLINK_MAX) n = ZLINK_MAX;
+    if (n > ZLINK_KEEP) n = ZLINK_KEEP;
     r->list = (ZLink *)calloc((size_t)(n ? n : 1), sizeof(ZLink));
     if (!r->list) { snprintf(r->why, sizeof(r->why), "out of memory"); cands_free(c, total); return; }
     for (i = 0; i < n; ++i) {
@@ -524,6 +565,9 @@ static void pull(const char *key, const char *device, Result *r, BOOL force, LON
         if (z->target) MultiByteToWideChar(CP_UTF8, 0, c[i].target, -1, z->target, len + 1);
         z->pin = c[i].pin;
         z->uses = c[i].uses;
+        snprintf(z->fold, sizeof(z->fold), "%s", c[i].fold);
+        z->frank = c[i].frank;
+        z->ord = c[i].ord;
         z->pc = c[i].pc;
         z->foreign = c[i].foreign;
         if (!z->target || !z->label[0]) { free(z->target); z->target = NULL; }
@@ -647,6 +691,11 @@ static DWORD WINAPI worker(LPVOID param)
     case OP_USED:
         snprintf(args, sizeof(args), "[\"%s\"]", j->id);
         change(key, "linkUsed", args, why, sizeof(why));
+        break;
+    case OP_MOVE:   // linkMove(req, ids, fold, after): the list is read again either way, so a refused move puts the row back
+        snprintf(args, sizeof(args), "[\"%08x%08x%08x\",[\"%s\"],\"%s\",\"%s\"]", rnd32(), rnd32(), rnd32(), j->id, j->fold, j->after);
+        change(key, "linkMove", args, why, sizeof(why));
+        changed = TRUE;
         break;
     default:
         break;
@@ -788,6 +837,28 @@ BOOL zlinks_delete(int i, char *id, int cch)
     free(g_list[i].target);
     memmove(&g_list[i], &g_list[i + 1], (size_t)(g_n - i - 1) * sizeof(ZLink));
     --g_n;
+    return TRUE;
+}
+
+// A row dragged (secretary.c move_row): just after link `after_id` in its folder ('' = first). The row takes `ord` here now,
+// so the list shows it at once; the server's answer is read back.
+BOOL zlinks_move(int i, const char *after_id, double ord)
+{
+    Job *j;
+    HANDLE th;
+    if (i < 0 || i >= g_n || !after_id) return FALSE;
+    if (!g_started) { g_list[i].ord = ord; return TRUE; }   // tools/bubble_preview.c: no account to tell
+    j = (Job *)calloc(1, sizeof(Job));
+    if (!j) return FALSE;
+    j->op = OP_MOVE;
+    j->gen = g_gen;
+    snprintf(j->id, sizeof(j->id), "%s", g_list[i].id);
+    snprintf(j->fold, sizeof(j->fold), "%s", g_list[i].fold);
+    snprintf(j->after, sizeof(j->after), "%s", after_id);
+    th = CreateThread(NULL, 0, worker, j, 0, NULL);
+    if (!th) { free(j); return FALSE; }
+    CloseHandle(th);
+    g_list[i].ord = ord;
     return TRUE;
 }
 

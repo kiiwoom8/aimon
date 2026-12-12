@@ -1108,7 +1108,7 @@ void zsync_on_done(LPARAM lp)
 {
     Job *j = (Job *)lp;
     Slots *now = (Slots *)malloc(sizeof(Slots));
-    int i, saved = 0;
+    int i, saved = 0, pins = 0;
 
     g_busy = FALSE;
     if (!j) { free(now); return; }
@@ -1142,9 +1142,12 @@ void zsync_on_done(LPARAM lp)
                 g_applying = FALSE;
                 for (i = 0; i < SECRETARY_SLOTS; ++i) {   // the meta; counts used while the worker ran are kept
                     int uses = (int)(j->merged.m[i] & 0xFFFF);
+                    BOOL pin = (j->merged.m[i] & META_PIN) != 0;
                     if (strcmp(j->merged.s[i], j->local.s[i]) == 0 && slotmeta_uses(i) > uses) uses = slotmeta_uses(i);
-                    slotmeta_set(i, (j->merged.m[i] & META_PIN) != 0, j->merged.s[i][0] ? uses : 0);
+                    if (slotmeta_pinned(i) != pin) ++pins;
+                    slotmeta_set(i, pin, j->merged.s[i][0] ? uses : 0);
                 }
+                if (pins) secretary_config_changed();   // the pins are the list's first key and arrived after the slots' reload (or alone): an open bubble sorts again
                 write_base(&j->merged, j->account);
                 if (saved) app_log(L"zsync: %d shortcut slot(s) from the Aimon account", saved);
             }

@@ -729,6 +729,7 @@ void zsync_reset_base(void);      // this PC joined another account: the next sy
 // zlinks.c: the account's shortcuts beyond the 30 numbered slots (docs/SERVER.md "Shortcuts"): this PC's programs (`pc`) and the
 // web shortcuts past slot 30, up to ZLINK_MAX, as extra rows of the bubble (secretary.c numbers them SECRETARY_SLOTS + i).
 #define ZLINK_MAX 300
+#define ZLINK_KEEP (ZLINK_MAX + SECRETARY_SLOTS)   // the list kept: the numbered slots' own links come with the extras
 #define ZLINK_LABEL_MAX 80
 #define ZLINKS_DONE_WPARAM 1   // WM_APP_ZSYNC_DONE with this wParam is zlinks_on_done's
 typedef struct {
@@ -737,6 +738,9 @@ typedef struct {
     WCHAR *target;               // a program's path (or shell:AppsFolder id), or a web address
     BOOL pin, pc, foreign;       // foreign: a program another PC added (asks once before it runs here)
     int uses;
+    char fold[12];               // the folder it is in ('' = none)
+    int frank;                   // the folder's place in the tree's pre-order (0 = none): the second key of the shared order
+    double ord;                  // its place among the folder's shortcuts (the third key; the id is the fourth)
 } ZLink;
 void zlinks_start(void);                         // after aimon_net_start
 void zlinks_reset(void);                         // the account switched: the list and its change number are the other account's
@@ -747,6 +751,7 @@ const ZLink *zlinks_at(int i);
 void zlinks_set_for_test(const ZLink *list, int n);   // tools/bubble_preview.c
 void zlinks_used(int i);                         // a click: counted on the account
 void zlinks_pin(int i, BOOL pin);
+BOOL zlinks_move(int i, const char *after_id, double ord);   // dragged: just after link `after_id` ('' = first of its folder); the row takes `ord` now
 BOOL zlinks_delete(int i, char *id, int cch);    // moved to the trash; id for zlinks_restore (the bubble's 실행 취소)
 void zlinks_restore(const char *id);
 BOOL zlinks_run(int i);                          // a program: on a worker thread, asks once for another PC's; FALSE: not a program

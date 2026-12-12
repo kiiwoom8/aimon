@@ -305,13 +305,13 @@ int main(void)
             ZLink z[4];
             ZeroMemory(z, sizeof(z));
             snprintf(z[0].id, sizeof(z[0].id), "l0000000a"); lstrcpynW(z[0].label, L"메모장", ZLINK_LABEL_MAX);
-            z[0].target = L"C:\\Windows\\notepad.exe"; z[0].pc = TRUE;
+            z[0].target = L"C:\\Windows\\notepad.exe"; z[0].pc = TRUE; z[0].ord = 101;
             snprintf(z[1].id, sizeof(z[1].id), "l0000000b"); lstrcpynW(z[1].label, L"계산기", ZLINK_LABEL_MAX);
-            z[1].target = L"C:\\Windows\\System32\\calc.exe"; z[1].pc = TRUE; z[1].pin = 1;
+            z[1].target = L"C:\\Windows\\System32\\calc.exe"; z[1].pc = TRUE; z[1].pin = 1; z[1].ord = 102;
             snprintf(z[2].id, sizeof(z[2].id), "l0000000c"); lstrcpynW(z[2].label, L"Wikipedia", ZLINK_LABEL_MAX);
-            z[2].target = L"https://en.wikipedia.org/";
+            z[2].target = L"https://en.wikipedia.org/"; z[2].ord = 103;
             snprintf(z[3].id, sizeof(z[3].id), "l0000000d"); lstrcpynW(z[3].label, L"Hacker News", ZLINK_LABEL_MAX);
-            z[3].target = L"https://news.ycombinator.com/";
+            z[3].target = L"https://news.ycombinator.com/"; z[3].ord = 104;
             zlinks_set_for_test(z, 4);
             state(6, FALSE, TRUE);
             base_count = 10;
@@ -581,6 +581,73 @@ int main(void)
             for (i2 = 0; i2 < SECRETARY_SLOTS; ++i2)
                 if (!filled[i2]) CHECK(from[i2] == i2, "an empty slot stays empty");
             printf("bubble reorder plan: %d checks, %d failed\n", g_checks, g_fail);
+        }
+        // One order for every row (2026-12-12; Kim: "shortcut sequence not applied ... automatic reassigning numbers"): pinned first,
+        // the folder's place, `ord`, id; a numbered slot takes its place from the link with its text; a number is the place in the list.
+        {
+            ZLink z[6];
+            char id[12];
+            int lo, hi, k;
+            for (k = 0; k < SECRETARY_SLOTS; ++k) slotmeta_set(k, FALSE, 0);   // the earlier pictures pinned some
+            ZeroMemory(g_cfg.secretary_shortcuts, sizeof(g_cfg.secretary_shortcuts));
+            lstrcpynW(g_cfg.secretary_shortcuts[0].label, L"Alpha", 80); lstrcpynW(g_cfg.secretary_shortcuts[0].target, L"https://a.example/", 64);
+            lstrcpynW(g_cfg.secretary_shortcuts[5].label, L"Beta", 80);  lstrcpynW(g_cfg.secretary_shortcuts[5].target, L"https://b.example/", 64);
+            lstrcpynW(g_cfg.secretary_shortcuts[7].label, L"Gamma", 80); lstrcpynW(g_cfg.secretary_shortcuts[7].target, L"https://c.example/", 64);
+            ZeroMemory(z, sizeof(z));
+            snprintf(z[0].id, 12, "la"); lstrcpynW(z[0].label, L"Alpha", 80); z[0].target = L"https://a.example/"; z[0].ord = 1;
+            snprintf(z[1].id, 12, "lb"); lstrcpynW(z[1].label, L"Beta", 80);  z[1].target = L"https://b.example/"; z[1].ord = 2;
+            snprintf(z[2].id, 12, "lc"); lstrcpynW(z[2].label, L"Gamma", 80); z[2].target = L"https://c.example/"; z[2].ord = 3;
+            snprintf(z[3].id, 12, "lp"); lstrcpynW(z[3].label, L"Notepad", 80); z[3].target = L"C:\\Windows\\notepad.exe"; z[3].pc = TRUE; z[3].ord = 1.5;
+            zlinks_set_for_test(z, 4);
+            list_shown = TRUE;
+            build_rows();
+            CHECK(row_count == 4 && all_count == 4, "order: three slots and a program, the slots' own links are no rows of their own");
+            CHECK(rows[0] == 0 && rows[1] == SECRETARY_SLOTS + 3 && rows[2] == 5 && rows[3] == 7,
+                  "order: the program sits between Alpha and Beta by its ord (not after every slot)");
+            CHECK(row_num[0] == 1 && row_num[SECRETARY_SLOTS + 3] == 2 && row_num[5] == 3 && row_num[7] == 4,
+                  "numbers: places in the list, no gaps (slot 6 is number 3, slot 8 number 4)");
+            CHECK(all_rows[2] == 5 && all_rows[0] == 0, "the keys 1-9 open all_rows by place");
+            // a pin comes first, then a folder (rank 1) after the root whatever its ord
+            slotmeta_set(7, TRUE, 0);
+            z[0].frank = 1;
+            zlinks_set_for_test(z, 4);
+            build_rows();
+            CHECK(rows[0] == 7 && rows[1] == SECRETARY_SLOTS + 3 && rows[2] == 5 && rows[3] == 0,
+                  "order: pinned first, then the root, then the folder's rows (Alpha is in folder 1)");
+            CHECK(row_num[0] == 4 && row_num[7] == 1, "numbers follow the order again");
+            slotmeta_set(7, FALSE, 0);
+            z[0].frank = 0;
+            zlinks_set_for_test(z, 4);
+            build_rows();
+            // a drag: the program after Gamma (zlinks_move gives it an ord between Gamma's and nothing: last), Beta before Alpha
+            move_group(1, &lo, &hi);
+            CHECK(lo == 0 && hi == 3, "move group: every row of the root, unpinned, can be dragged among the others");
+            CHECK(move_row(1, 3), "move: the program to the end");
+            CHECK(zlinks_at(3)->ord == 4, "move: it takes the ord after Gamma's at once");
+            build_rows();
+            CHECK(rows[0] == 0 && rows[1] == 5 && rows[2] == 7 && rows[3] == SECRETARY_SLOTS + 3, "move: Alpha, Beta, Gamma, Notepad");
+            CHECK(move_row(1, 0), "move: Beta to the top");
+            CHECK(zlinks_at(slot_link[5])->ord == 0, "move: before Alpha: one below Alpha's ord");
+            build_rows();
+            CHECK(rows[0] == 5 && rows[1] == 0 && row_num[5] == 1 && row_num[0] == 2, "move: Beta is number 1, Alpha number 2");
+            row_link_id(rows[0], id);
+            CHECK(strcmp(id, "lb") == 0, "a slot row moves by its link's id");
+            CHECK(!move_row(0, 0) && !move_row(0, 9), "move: onto itself or out of its group: nothing");
+            // no links read yet: the slots keep their order by number and move together; the numbers are still places
+            zlinks_set_for_test(NULL, 0);
+            build_rows();
+            CHECK(rows[0] == 0 && rows[1] == 5 && rows[2] == 7 && row_num[7] == 3, "no links: slot order, numbers are places");
+            move_group(1, &lo, &hi);
+            CHECK(lo == 0 && hi == 2, "no links: the slots move among themselves by their texts");
+            // a slot whose link is not read yet beside a program: the program cannot be moved by a slot plan
+            z[0].ord = 1; z[1].ord = 2;
+            zlinks_set_for_test(&z[3], 1);   // only the program
+            build_rows();
+            move_group(1, &lo, &hi);
+            CHECK(rows[1] == SECRETARY_SLOTS && lo == 1 && hi == 1, "unlinked slots beside a program: nothing moves (a slot plan cannot place a program)");
+            zlinks_set_for_test(NULL, 0);
+            ZeroMemory(g_cfg.secretary_shortcuts, sizeof(g_cfg.secretary_shortcuts));
+            printf("bubble shared order: %d checks, %d failed\n", g_checks, g_fail);
         }
         // a carried row: lifted over the others, which slid aside (row 1 carried down past row 2, half way to row 3)
         state(6, FALSE, TRUE);

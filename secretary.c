@@ -203,11 +203,21 @@ static BOOL bubble_left, activating_bubble;
 static BOOL bubble_dirty;
 static BYTE bubble_opacity;
 static POINT bubble_painted_at;
-// A row's number: below SECRETARY_SLOTS a numbered slot (the settings file and the account's `slots`); from there on the
-// account's other shortcuts (zlinks.c: this PC's programs and the web shortcuts past slot 30), numbered SECRETARY_SLOTS + i.
-// They are listed after the slots (pinned ones first, as every row), searched, opened, pinned and deleted; the order of the
-// numbered ones is the only one a drag changes.
-#define ROW_MAX (SECRETARY_SLOTS + ZLINK_MAX)
+// A row's id: below SECRETARY_SLOTS a numbered slot (the settings file and the account's `slots`); from there on the
+// account's other shortcuts (zlinks.c: this PC's programs and the web shortcuts past slot 30), SECRETARY_SLOTS + i.
+// One order for all of them, the same as the web page's and the phone's (Kim 2026-12-12: "shortcut sequence not applied"):
+// pinned first, then the folder's place in the tree, then the link's `ord`, then its id. A numbered slot takes its place from
+// the account's link with the same text (its slot number says nothing: the `slots` document and the list arrive apart);
+// a slot with no link yet (signed out, the list not read) goes by its number, as the server numbers a new link. A row's
+// NUMBER is its place in that list (row_num, no gaps, recomputed at every build_rows): the keycaps and the keys 1-9 follow it.
+// A drag moves the link (zlinks_move); only with no links the slots swap their texts (slot_move_plan).
+#define ROW_MAX (SECRETARY_SLOTS + ZLINK_KEEP)
+typedef struct { int pin, frank; double ord; char id[12]; } RowKey;
+static RowKey row_key[ROW_MAX];            // by row id
+static int slot_link[SECRETARY_SLOTS];     // the zlinks row of the account's link a slot stands for, -1 none
+static BOOL link_slotted[ZLINK_KEEP];      // that link is a numbered slot's: no row of its own
+static int row_num[ROW_MAX];               // a row's place in the whole list (1 = first), 0 = not listed
+static int all_rows[ROW_MAX], all_count;   // the whole list in order (the keys 1-9 open all_rows[0..8])
 static int rows[ROW_MAX], row_count, armed_key, focus_item, selected = -1;
 // The shortcut list shows SECRETARY_BUBBLE_ROWS rows and scrolls (wheel, a drag of a finger or the mouse, the arrow
 // keys). list_off is the scroll position in 96-dpi pixels as drawn, list_goal where it is heading (eased in render_bubble).
@@ -226,6 +236,7 @@ static int move_pending = -1;   // the row a pointer move of 6 px carries: press
 static UINT32 move_ptr;         // the finger or pen of a carry (0 = the mouse)
 static POINT move_from;         // where that press began (client px)
 static SecretaryShortcut move_what;   // the carried shortcut: a drop moves it only if its slot still holds it
+static char move_link[12];            // or its link's id (a row with a link moves by the link): the drop checks it is still that row
 static double row_shift[ROW_MAX];
 static void move_reset(void);
 // Moving a button of the bubble by drag (Kim 2026-12-08: "let users can change button position using drag, just like
@@ -1887,12 +1898,92 @@ static WCHAR filter[40], comp[16];
 static int filter_len;
 static void bubble_redraw(void);
 
-// Pinned first, then the slot order the web editor shows (its drag order). Not by use count: a slot used more
-// than the one above it jumped ahead of it here while the web page kept it second (Kim 2026-12-05).
+// The shared order (the comment at ROW_MAX). Not by use count: a slot used more than the one above it jumped ahead of it
+// here while the web page kept it second (Kim 2026-12-05).
 static int row_order(const void *a, const void *b)
 {
-    int x = *(const int *)a, y = *(const int *)b, px = row_pinned(x), py = row_pinned(y);
-    return px != py ? py - px : x - y;
+    int x = *(const int *)a, y = *(const int *)b;
+    const RowKey *kx = &row_key[x], *ky = &row_key[y];
+    int c;
+    if (kx->pin != ky->pin) return ky->pin - kx->pin;
+    if (kx->frank != ky->frank) return kx->frank < ky->frank ? -1 : 1;
+    if (kx->ord != ky->ord) return kx->ord < ky->ord ? -1 : 1;
+    c = strcmp(kx->id, ky->id);
+    return c ? c : x - y;
+}
+
+// Which link each numbered slot stands for: the one with the same address and label, else the same address; one link serves one
+// slot. The rest of the links (programs, web shortcuts past the slots) are the extra rows.
+static void match_slots(void)
+{
+    int s, i, pass, n = zlinks_count();
+    if (n > ZLINK_KEEP) n = ZLINK_KEEP;
+    for (i = 0; i < ZLINK_KEEP; ++i) link_slotted[i] = FALSE;
+    for (s = 0; s < SECRETARY_SLOTS; ++s) slot_link[s] = -1;
+    for (pass = 0; pass < 2; ++pass)
+        for (s = 0; s < SECRETARY_SLOTS; ++s) {
+            const SecretaryShortcut *e = &g_cfg.secretary_shortcuts[s];
+            if (!e->target[0] || slot_link[s] >= 0) continue;
+            for (i = 0; i < n; ++i) {
+                const ZLink *z = zlinks_at(i);
+                if (link_slotted[i] || !z || z->pc || !z->target || wcscmp(z->target, e->target) != 0) continue;
+                if (pass == 0 && wcsncmp(z->label, e->label, 79) != 0) continue;
+                slot_link[s] = i;
+                link_slotted[i] = TRUE;
+                break;
+            }
+        }
+}
+
+static BOOL row_listed(int s)
+{
+    return list_shown && row_target(s)[0] && !(row_extra(s) && s - SECRETARY_SLOTS < ZLINK_KEEP && link_slotted[s - SECRETARY_SLOTS]);
+}
+
+// The whole list in order (all_rows, row_num, row_key): every row that shows, before any filter.
+static void order_all(void)
+{
+    int i;
+    match_slots();
+    ZeroMemory(row_num, sizeof(row_num));
+    all_count = 0;
+    for (i = 0; i < SECRETARY_SLOTS + zlinks_count() && i < ROW_MAX; ++i) {
+        RowKey *k = &row_key[i];
+        if (!row_listed(i)) continue;
+        ZeroMemory(k, sizeof(*k));
+        if (row_extra(i)) {
+            const ZLink *z = zlinks_at(i - SECRETARY_SLOTS);
+            k->pin = z->pin ? 1 : 0;
+            k->frank = z->frank;
+            k->ord = z->ord;
+            snprintf(k->id, sizeof(k->id), "%s", z->id);
+        } else {
+            const ZLink *z = slot_link[i] >= 0 ? zlinks_at(slot_link[i]) : NULL;
+            k->pin = slotmeta_pinned(i) ? 1 : 0;
+            if (z) {
+                k->frank = z->frank;
+                k->ord = z->ord;
+                snprintf(k->id, sizeof(k->id), "%s", z->id);
+            } else {
+                k->ord = i + 1;
+            }
+        }
+        all_rows[all_count++] = i;
+    }
+    qsort(all_rows, (size_t)all_count, sizeof(all_rows[0]), row_order);
+    for (i = 0; i < all_count; ++i) row_num[all_rows[i]] = i + 1;
+}
+
+// The number a slot's row has in the list (what a balloon names it by); the slot's own number when the list is off or it is not in it.
+static int slot_number(int slot)
+{
+    BOOL was = list_shown;
+    int n;
+    list_shown = TRUE;
+    order_all();
+    list_shown = was;
+    n = slot >= 0 && slot < SECRETARY_SLOTS ? row_num[slot] : 0;
+    return n ? n : slot + 1;
 }
 
 static BOOL label_matches(const WCHAR *label, const WCHAR *query)
@@ -1912,11 +2003,10 @@ static void build_rows(void)
     int i;
     _snwprintf(query, 64, L"%ls%ls", filter, comp);
     query[63] = 0;
+    order_all();
     row_count = 0;
-    for (i = 0; i < SECRETARY_SLOTS + zlinks_count(); ++i)
-        if (list_shown && row_target(i)[0] && label_matches(row_label(i), query))
-            rows[row_count++] = i;
-    qsort(rows, (size_t)row_count, sizeof(rows[0]), row_order);
+    for (i = 0; i < all_count; ++i)
+        if (label_matches(row_label(all_rows[i]), query)) rows[row_count++] = all_rows[i];
 }
 
 static void filter_changed(void)
@@ -2193,11 +2283,12 @@ static void draw_row(GpGraphics *g, GpSolidFill *brush, int i, double glow)
         fill96(g, brush, ITEM_X + 7 + in, y + 6 + in, ITEM_X + 33 - in, y + 32 - in, 8, bt->hc ? bt->acc : avatar_colour(label));
         text96(g, brush, font_letter, format_center, letter, ITEM_X + 7, y + 6, 26, 26, bt->hc ? bt->acc_ink : 0xffffffff);
     }
-    text96(g, brush, font_row, format_left, label, ITEM_X + 41, y, ITEM_W - 41 - (slot < 9 ? 34 : 10) - (pinned ? 16 : 0), ROW_H,
+    k = row_num[slot];   // its place in the list: the keys 1-9 open the first nine
+    text96(g, brush, font_row, format_left, label, ITEM_X + 41, y, ITEM_W - 41 - (k >= 1 && k <= 9 ? 34 : 10) - (pinned ? 16 : 0), ROW_H,
            slot == selected ? bt->acc : bt->ink);
-    if (pinned) draw_pin(g, brush, ITEM_X + ITEM_W - (slot < 9 ? 30 : 6), y, bt->acc);
-    if (slot < 9) {   // keys 1-9 open the first nine (by slot number)
-        _snwprintf(key, 4, L"%d", slot + 1);
+    if (pinned) draw_pin(g, brush, ITEM_X + ITEM_W - (k >= 1 && k <= 9 ? 30 : 6), y, bt->acc);
+    if (k >= 1 && k <= 9) {
+        _snwprintf(key, 4, L"%d", k);
         key[3] = 0;
         stroke96(g, ITEM_X + ITEM_W - 28, y + 10, ITEM_X + ITEM_W - 10, y + 28, 5, 1, fade(bt->ink3, 0.5));
         text96(g, brush, font_cap, format_center, key, ITEM_X + ITEM_W - 28, y + 10, 18, 18, bt->ink3);
@@ -2959,8 +3050,9 @@ static void build_bubble(BOOL keyboard, BOOL refresh)
         undo_until = 0;
     }
     base_count = 0;
+    match_slots();
     for (i = 0; i < SECRETARY_SLOTS + zlinks_count(); ++i)
-        if (list_shown && row_target(i)[0]) ++base_count;
+        if (row_listed(i)) ++base_count;
     list_slots = base_count < SECRETARY_BUBBLE_ROWS ? base_count : SECRETARY_BUBBLE_ROWS;
     {   // a carried row (and the rows' easing) goes on through a refresh that left the rows as they were (the settings
         // watcher's reload after the bubble's own save); new rows put it back
@@ -3251,6 +3343,13 @@ static void run_bubble_action(int action)
     }
 }
 
+// The keys 1-9: the row numbered so (its place in the list, not a slot's number)
+static void select_slot(int slot);
+static void select_number(int n)
+{
+    if (n >= 1 && n <= all_count) select_slot(all_rows[n - 1]);
+}
+
 static void select_slot(int slot)
 {
     if (!opened || !list_shown || slot < 0 || slot >= SECRETARY_SLOTS + zlinks_count() ||
@@ -3496,7 +3595,7 @@ void secretary_page_result(UINT request, BrowserPage *page)
     }
     for (i = 0; i < SECRETARY_SLOTS; ++i) {
         if (_wcsicmp(g_cfg.secretary_shortcuts[i].target, page->url) == 0) {
-            _snwprintf(message, 200, TX(T_SEC_PAGE_DUP), i + 1);
+            _snwprintf(message, 200, TX(T_SEC_PAGE_DUP), slot_number(i));
             message[199] = 0;
             tray_balloon(TX(T_SEC_TITLE), message);
             free(page);
@@ -3513,7 +3612,7 @@ void secretary_page_result(UINT request, BrowserPage *page)
         tray_balloon(TX(T_SEC_TITLE), TX(T_SEC_ADD_FAIL));
     } else {
         app_config_written();
-        _snwprintf(message, 200, TX(T_SEC_ADDED), entry.label, slot + 1);
+        _snwprintf(message, 200, TX(T_SEC_ADDED), entry.label, slot_number(slot));
         message[199] = 0;
         tray_balloon(TX(T_SEC_TITLE), message);
     }
@@ -3658,7 +3757,7 @@ static HRESULT STDMETHODCALLTYPE drop_drop(IDropTarget *self, IDataObject *data,
     }
     app_config_written();
     bubble_sound(TONE_TAP);
-    _snwprintf(message, 200, TX(T_SEC_ADDED), entry.label, slot + 1);
+    _snwprintf(message, 200, TX(T_SEC_ADDED), entry.label, slot_number(slot));
     message[199] = 0;
     tray_balloon(TX(T_SEC_TITLE), message);
     *effect = DROPEFFECT_LINK;
@@ -5202,14 +5301,59 @@ static BOOL move_slot(int slot, int target, BOOL after)
     return TRUE;
 }
 
-// The rows a row can land among: the run of rows pinned as it is.
+// The link a row stands for (an extra row's own, a numbered slot's matched one); -1 when it has none (signed out, the list not read).
+static int row_link(int s) { return row_extra(s) ? s - SECRETARY_SLOTS : slot_link[s]; }
+
+static BOOL same_group(int a, int b)
+{
+    return row_key[a].pin == row_key[b].pin && row_key[a].frank == row_key[b].frank;
+}
+
+// The rows a row can land among: the run of rows with the same pin and the same folder. They move by their links when every
+// one has one; else, when they are all numbered slots (no account's list: signed out), by the slots' texts; else not at all.
 static void move_group(int item, int *lo, int *hi)
 {
-    BOOL pin = row_pinned(rows[item]);
+    int i;
+    BOOL linked = TRUE, slots = TRUE;
     *lo = *hi = item;
-    if (row_extra(rows[item])) return;   // the account's other shortcuts are not moved by drag (the web page and the phone order them)
-    while (*lo > 0 && row_pinned(rows[*lo - 1]) == pin) --*lo;
-    while (*hi < row_count - 1 && row_pinned(rows[*hi + 1]) == pin && !row_extra(rows[*hi + 1])) ++*hi;
+    while (*lo > 0 && same_group(rows[*lo - 1], rows[item])) --*lo;
+    while (*hi < row_count - 1 && same_group(rows[*hi + 1], rows[item])) ++*hi;
+    for (i = *lo; i <= *hi; ++i) {
+        if (row_link(rows[i]) < 0) linked = FALSE;
+        if (row_extra(rows[i])) slots = FALSE;
+    }
+    if (!linked && !slots) *lo = *hi = item;
+}
+
+// The id of the link a row stands for ("" when none).
+static void row_link_id(int s, char *out)
+{
+    const ZLink *z = row_link(s) >= 0 ? zlinks_at(row_link(s)) : NULL;
+    snprintf(out, 12, "%s", z ? z->id : "");
+}
+
+// The row `item` of rows[] takes the place of rows[to] (the rows between slide by one), among the rows of its group: the
+// account's link is dragged (zlinks_move: just after the row now before it, and its `ord` at once between the two it lands
+// among, so the list is right before the server answers; every device reads the same), or, with no links, the slots swap
+// their texts (move_slot). FALSE when nothing moved.
+static BOOL move_row(int item, int to)
+{
+    int lo, hi, seq[ROW_MAX], m = 0, p, i, li;
+    const ZLink *prev = NULL, *next = NULL;
+    double ord;
+    move_group(item, &lo, &hi);
+    if (item < lo || item > hi || to < lo || to > hi || to == item) return FALSE;
+    li = row_link(rows[item]);
+    for (i = lo; i <= hi; ++i)
+        if (row_link(rows[i]) < 0) li = -1;
+    if (li < 0) return move_slot(rows[item], rows[to], to > item);
+    for (i = lo; i <= hi; ++i)
+        if (i != item) seq[m++] = rows[i];
+    p = to - lo;   // the carried row goes in front of seq[p]
+    if (p > 0) prev = zlinks_at(row_link(seq[p - 1]));
+    if (p < m) next = zlinks_at(row_link(seq[p]));
+    ord = prev && next ? (prev->ord + next->ord) / 2 : prev ? prev->ord + 1 : next ? next->ord - 1 : 0;
+    return zlinks_move(li, prev ? prev->id : "", ord);
 }
 
 // A row can move: the whole list shows (nothing typed or being composed) and another row is pinned as it is.
@@ -5249,7 +5393,8 @@ static void move_begin(int y)
     row_menu = -1;   // the hold's menu gives way to the carry
     move_pending = -1;
     move_item = move_to = item;
-    move_what = g_cfg.secretary_shortcuts[rows[item]];
+    if (!row_extra(rows[item])) move_what = g_cfg.secretary_shortcuts[rows[item]];
+    row_link_id(rows[item], move_link);
     move_group(item, &move_lo, &move_hi);
     move_grab = clamp(MulDiv(move_from.y, 96, (int)dpi) - LIST_Y + list_off - ROW_PITCH * item, 0, ROW_H);
     press_item = hover_item = -1;
@@ -5284,10 +5429,16 @@ static void move_drop(BOOL keep)
     move_pending = -1;
     if (item < 0) return;
     move_item = -1;
-    keep = keep && item < row_count && to < row_count &&
-           wcscmp(g_cfg.secretary_shortcuts[rows[item]].target, move_what.target) == 0 &&
-           wcscmp(g_cfg.secretary_shortcuts[rows[item]].label, move_what.label) == 0;   // another device moved it meanwhile: back
-    if (keep && to != item && move_slot(rows[item], rows[to], to > item)) {
+    if (keep && item < row_count && to < row_count) {   // another device moved it meanwhile: back
+        char now[12];
+        row_link_id(rows[item], now);
+        keep = move_link[0] ? strcmp(now, move_link) == 0
+                            : !row_extra(rows[item]) && wcscmp(g_cfg.secretary_shortcuts[rows[item]].target, move_what.target) == 0 &&
+                              wcscmp(g_cfg.secretary_shortcuts[rows[item]].label, move_what.label) == 0;
+    } else {
+        keep = FALSE;
+    }
+    if (keep && to != item && move_row(item, to)) {
         build_rows();
         for (i = 0; i < ROW_MAX; ++i) row_shift[i] = 0;   // the others are already where they slid to
         row_shift[to] = top - ROW_PITCH * to;
@@ -5342,7 +5493,7 @@ static void move_by_key(int step)
     int item = focus_item, to = item + step, lo, hi;
     if (move_item >= 0 || row_menu >= 0 || !move_can(item)) return;
     move_group(item, &lo, &hi);
-    if (to < lo || to > hi || !move_slot(rows[item], rows[to], step > 0)) return;
+    if (to < lo || to > hi || !move_row(item, to)) return;
     build_rows();
     row_shift[to] = ROW_PITCH * (item - to);   // the two trade places, eased
     row_shift[item] = ROW_PITCH * (to - item);
@@ -6299,8 +6450,8 @@ static LRESULT CALLBACK secretary_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                 press_in = FALSE;
                 activate_item(item);
             }
-            else if (wp >= '1' && wp <= '9') select_slot((int)wp - '1');
-            else if (wp >= VK_NUMPAD1 && wp <= VK_NUMPAD9) select_slot((int)wp - VK_NUMPAD1);
+            else if (wp >= '1' && wp <= '9') select_number((int)wp - '0');
+            else if (wp >= VK_NUMPAD1 && wp <= VK_NUMPAD9) select_number((int)wp - VK_NUMPAD1 + 1);
             return 0;
         case WM_CHAR:   // typing narrows the list; the digits 1-9 open slots and a button's first letter presses it (WM_KEYUP) and a first space is no letter
             if (opened && key_item < 0 && wp >= 0x20 && wp != 0x7f && GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_MENU) >= 0 &&
