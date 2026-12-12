@@ -224,7 +224,8 @@ public class AlarmTest {
 
         storeView(12, plain("anotyet01", 30, now + 90 * min));   // before its time a wake shows nothing
         Alarms.showUpcoming(ctx, "anotyet01", now + 90 * min);
-        assertEquals(1, new JSONArray(Account.cache(ctx).getString("alarmsNoticed", "[]")).length());
+        // the stored view no longer holds aone00001: its notice was taken down and, its ring being ahead, forgotten (dropStaleNotice); anotyet01 is not noticed
+        assertEquals(0, new JSONArray(Account.cache(ctx).getString("alarmsNoticed", "[]")).length());
     }
 
     /* alarms ten minutes apart each keep a notice (the alarm's id is the tag); the first one's ring takes down only its own */
