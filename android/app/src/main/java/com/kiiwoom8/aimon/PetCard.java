@@ -82,13 +82,31 @@ final class PetCard {
     private static Dialog card(Context a, String title, String message, View picker, String[] choices,
                                DialogInterface.OnClickListener pick) {
         PetBubble.Theme t = PetBubble.themeOf(a);
-        Dialog dialog = new Dialog(a);
+        // A tap outside the card closes it. Dialog's own test measures against the decor view, which a translucent
+        // activity's theme can leave screen-sized (Kim 2026-12-12: PageAccessActivity's card stayed): test the card itself.
+        final View[] cardView = new View[1];
+        Dialog dialog = new Dialog(a) {
+            @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+                View c = cardView[0];
+                if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN && c != null && c.isShown()) {
+                    int[] at = new int[2];
+                    c.getLocationOnScreen(at);
+                    float x = e.getRawX(), y = e.getRawY();
+                    if (x < at[0] || y < at[1] || x >= at[0] + c.getWidth() || y >= at[1] + c.getHeight()) {
+                        cancel();
+                        return true;
+                    }
+                }
+                return super.onTouchEvent(e);
+            }
+        };
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         dialog.setCanceledOnTouchOutside(true);
         ScrollView scroll = new ScrollView(a);
         scroll.setBackground(round(a, t.surface, 22));
         scroll.setClipToOutline(true);
+        cardView[0] = scroll;
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(a, 12);
@@ -103,6 +121,7 @@ final class PetCard {
             final int index = i;
             TextView row = label(a, choices[i], t.ink, 16);
             row.setMinHeight(dp(a, 48));
+            row.setGravity(Gravity.CENTER);
             row.setBackground(new RippleDrawable(ColorStateList.valueOf(t.ripple),
                     round(a, (message != null || picker != null) && i == 0 ? t.accSoft : t.surface2, 12), null));
             row.setOnClickListener(v -> {
