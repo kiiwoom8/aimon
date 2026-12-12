@@ -37,6 +37,7 @@ import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewConfiguration;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
@@ -126,7 +127,8 @@ final class PetBubble {
     static final long NOTE_MS = 8000, NOTE_ACTION_MS = 20000;
     private static final long NOTE_BEAT_MS = 100;
     private static final int SHADOW_PAD = 18, CARD_BOTTOM_PAD = 14, OPEN_MS = 200, CLOSE_MS = 130;
-    private int rowsShown = 7;   // the list rows shown before it scrolls; show() lowers it when the card is taller than the screen
+    private static final int LIST_FULL = 7;   // more shortcuts than this: the search field (and no weather), whatever room the card has
+    private int rowsShown = LIST_FULL;   // the list rows shown before it scrolls; show() lowers it when the card is taller than the screen
     private static final int QUICK_ROW_H = 36, QUICK_LABEL_W = 40, UNDO_MS = 8000;
     private static final int TONE_OPEN = 0, TONE_CLOSE = 1, TONE_TAP = 2;
 
@@ -252,6 +254,10 @@ final class PetBubble {
     // quit aimon and aimon menu"; the PC's secretary.c bmove_*): a long press lifts a button of 말풍선 구성, moving on carries
     // it over the others (they slide aside) and where it is let go it stays, on every device. 아이몬 메뉴 and 아이몬 종료,
     // always the last two, never move.
+    private LinearLayout tail;            // landscape fallback: the quick settings and buttons inside a scroll (scrollTail)
+    private ScrollView tailScroll;
+    private boolean scrollTail;
+    private ViewGroup body() { return tail != null ? tail : card; }
     private LinearLayout btnBox;         // the buttons, two to a row (renderButtons)
     private final List<View> btnViews = new ArrayList<>();
     private int[] btnKinds = new int[0];
@@ -315,7 +321,8 @@ final class PetBubble {
         int reach = px(CARD_X + CARD_W + TAIL_LEN - 3);
         left = pet.left - reach >= work.left - px(CARD_X) || pet.centerX() > work.centerX();
         int height;
-        rowsShown = 7;
+        rowsShown = LIST_FULL;
+        scrollTail = false;
         while (true) {   // a card taller than the work area (landscape, split screen, big text) shows fewer list rows; the list scrolls
             card = new Card(context);
             build();
@@ -325,6 +332,21 @@ final class PetBubble {
             height = card.getMeasuredHeight();
             if (height <= work.height() + px(SHADOW_PAD) || rowsShown <= 2) break;
             rowsShown--;
+        }
+        if (height > work.height() + px(SHADOW_PAD) && !scrollTail) {   // still too tall (landscape): the quick settings and buttons scroll, the list keeps its two rows
+            scrollTail = true;
+            card = new Card(context);
+            build();
+            card.setSide(left);
+            int open = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+            card.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), open);
+            int excess = card.getMeasuredHeight() - (work.height() + px(SHADOW_PAD));
+            if (excess > 0 && tail != null) {
+                tail.measure(View.MeasureSpec.makeMeasureSpec(px(CARD_W), View.MeasureSpec.EXACTLY), open);
+                tailScroll.getLayoutParams().height = Math.max(px(120), tail.getMeasuredHeight() - excess);
+                card.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), open);
+            }
+            height = card.getMeasuredHeight();
         }
         int x = left ? pet.left - reach : pet.right - px(CARD_X - TAIL_LEN + 3);
         x = Math.max(work.left - px(CARD_X - 2), Math.min(x, work.right - width + px(CARD_X - 2)));
@@ -739,7 +761,7 @@ final class PetBubble {
         title.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(title, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT));
         String weather = host.weatherLine();
-        if (total <= rowsShown && weather != null && !weather.isEmpty()) {   // 날씨 기분: the weather at the header's right
+        if (total <= LIST_FULL && weather != null && !weather.isEmpty()) {   // 날씨 기분: the weather at the header's right
             View gap = new View(context);
             head.addView(gap, new LinearLayout.LayoutParams(0, 1, 1));
             TextView w = text(weather, 12, t.ink3, false);
@@ -749,7 +771,7 @@ final class PetBubble {
             wp.rightMargin = px(6);
             head.addView(w, wp);
         }
-        if (total > rowsShown) {   // a longer list has a search field (it takes the weather's room) (on the PC the typed letters narrow the rows)
+        if (total > LIST_FULL) {   // a longer list has a search field (it takes the weather's room) (on the PC the typed letters narrow the rows)
             search = new EditText(context);
             search.setHint(Tx.t("B_SEARCH"));
             search.setHintTextColor(t.ink3);
@@ -807,14 +829,24 @@ final class PetBubble {
         LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, px(1)));
         dp.topMargin = px(9);
         dp.leftMargin = dp.rightMargin = px(6);
-        card.addView(divider, dp);
+        tail = null;
+        if (scrollTail) {
+            tail = new LinearLayout(context);
+            tail.setOrientation(LinearLayout.VERTICAL);
+            tailScroll = new ScrollView(context);
+            tailScroll.setVerticalScrollBarEnabled(false);
+            tailScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            tailScroll.addView(tail, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            card.addView(tailScroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
+        body().addView(divider, dp);
         boolean[] quick = {true};
         kinds(host.layout(), host.recordOn(), host.recording(), host.noteOn(), host.shortcutsOn(), host.alarmOn(), quick);
         if (quick[0]) buildQuick();   // 말풍선 구성 can hide the quick settings
         btnBox = new LinearLayout(context);
         btnBox.setOrientation(LinearLayout.VERTICAL);
         btnBox.setClipChildren(false);   // a carried button is drawn over the other rows
-        card.addView(btnBox, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        body().addView(btnBox, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         renderButtons();
     }
 
@@ -1001,10 +1033,12 @@ final class PetBubble {
         tp.leftMargin = px(8);
         tp.rightMargin = px(s.number <= 9 ? 6 : 10);
         row.addView(label, tp);
-        if (s.pin) {   // a pin mark: the system's own pin emoji
-            TextView pin = text("📌", 11, t.ink3, false);
+        if (s.pin) {   // a pin mark: Material Symbols push_pin
+            android.widget.ImageView pin = new android.widget.ImageView(context);
+            pin.setImageResource(R.drawable.ic_push_pin);   // Material Symbols push_pin
+            pin.setColorFilter(t.ink3);
             pin.setContentDescription(Tx.t("B_PINNED"));
-            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(px(14), px(14));
             pp.rightMargin = px(s.number <= 9 ? 6 : 8);
             row.addView(pin, pp);
         }
@@ -1389,7 +1423,7 @@ final class PetBubble {
         chips.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(QUICK_ROW_H));
         cp.topMargin = px(10);
-        card.addView(chips, cp);
+        body().addView(chips, cp);
         for (int q = 0; q < 2; q++) {
             final boolean roam = q == 0;
             final LinearLayout chip = new LinearLayout(context);
@@ -1420,7 +1454,7 @@ final class PetBubble {
         sizeRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(QUICK_ROW_H));
         sp.topMargin = px(4);
-        card.addView(sizeRow, sp);
+        body().addView(sizeRow, sp);
         TextView sizeLabel = fit(text(Tx.t("B_SIZE"), Ui.T_SM, t.ink2, false), Ui.T_SM);
         sizeLabel.setPadding(px(4), 0, 0, 0);
         sizeRow.addView(sizeLabel, new LinearLayout.LayoutParams(px(QUICK_LABEL_W), LinearLayout.LayoutParams.WRAP_CONTENT));
