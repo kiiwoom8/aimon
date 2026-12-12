@@ -1289,8 +1289,6 @@ public class TailmonService extends Service {
                         && wakeNonces.contains(m.optString("re"))) {
                     wakeRelayProof = true;
                     provFrom = by;
-                    Object state = m.opt("state");
-                    if (state != null && state != JSONObject.NULL) brain.arrive(state);
                 }
                 return;
             }
