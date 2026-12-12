@@ -259,6 +259,7 @@ def alarms(browser):
     pg.fill('#alLabel', '라면')
     pg.evaluate("__lose = true")
     pg.click('[data-al=a00000003] .sw')
+    pg.wait_for_function("(function (e) { return e && e.checked && !e.disabled; })(document.querySelector('[data-al-on=a00000003]'))", timeout=3000)   # the rollback itself, not a pause
     check(pg.input_value('#alLabel') == '라면' and pg.evaluate("document.querySelector('[data-al-on=a00000003]').checked"), 'a failure elsewhere keeps what is typed')
     pg.evaluate("__lose = false")
     pg.click('#alEdit button[type=submit]')
