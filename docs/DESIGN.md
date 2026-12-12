@@ -35,7 +35,7 @@ Roles. The values are in the table after this one (light / dark). The phone and 
 | `--bg` / `bg` / `bg` | Page and window ground behind cards |
 | `--surface` / `surface` | Cards, the bubble, sheets |
 | `--surface-2` / `surface2` | Inputs, rows on hover/press, skeletons, chips |
-| `--surface-3` / `surface3` | A raised element on a surface (segmented thumb, menu on a sheet) |
+| `--surface-3` / `surface3` | A raised element on a surface (segmented thumb, menu on a sheet). In light it is the lightest step (white) and its shadow lifts it; in dark it is one step above `surface-2` |
 | `--ink` / `ink` | Text and icons that carry the content |
 | `--ink-2` / `ink2` | Secondary text, labels |
 | `--ink-3` / `ink3` | Hints, placeholders, disabled |
@@ -100,7 +100,7 @@ Titles from 17 up take letter spacing -0.01em (web `-.01em`). Numbers that updat
 | Segmented | `surface-2` pill track, `surface-3` thumb with `e1`, all segments one width. |
 | Row | Icon 20 in `ink-2`, title `body`, meta `sm` `ink-2`, trailing value or chevron. Grouped rows sit in one `md` card with `line` dividers inset by the icon column. |
 | Card | `surface`, radius `lg`, `e1`, padding 16. Header: `title-s`, trailing ghost action. |
-| Sheet / dialog | `surface`, `e3`. Phone sheets: top corners `xl`, a grab bar 36x4 `line-strong`. Lists first, no field focused unless typing is the sheet's only purpose. A tap outside closes it (exceptions: the 메모 panel). |
+| Sheet / dialog | `surface`, `e3`. Phone sheets: top corners `xl`, a grab bar 36x4 `line-strong` only where a swipe down closes the sheet (no bar that does nothing). Lists first, no field focused unless typing is the sheet's only purpose. A tap outside closes it (exceptions: the 메모 panel). |
 | Toast | Inverse (`ink` ground, `surface` text), radius `sm`, `e2`, one line, bottom centre, 2.5 s. |
 | Field | `surface-2` fill, no border at rest, `line-strong` 1 px on hover, 2 px `acc` ring on focus (inset in lists). |
 | Tab bar | Equal-width tabs, icon 24 + `cap` label, selected `acc` with filled icon. |
