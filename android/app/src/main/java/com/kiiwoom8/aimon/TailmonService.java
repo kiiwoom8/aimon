@@ -76,7 +76,7 @@ public class TailmonService extends Service {
     private Handler net;
     private HandlerThread presenceThread;
     private Handler presenceNet;
-    private int wakeGen;
+    private volatile int wakeGen;
     private boolean wakeTaking, wakeClaimQueued, relayReady, wakeRelaySent;
     private long wakeStarted, parkedConfirmedAt;
     private int wakeAttempt;
@@ -594,6 +594,12 @@ public class TailmonService extends Service {
         }
         if (doc.optBoolean("away")) { stopWakeTake(); return; }
         if (wakeClaimQueued) return;
+        // Give the relay poll a cursor before sending; otherwise its initial after=-1 can skip the answer.
+        // Do not hold the authority claim indefinitely if the relay is unavailable.
+        if (!relayReady && SystemClock.elapsedRealtime() - wakeStarted < 500) {
+            main.postDelayed(() -> attemptWake(generation), 100);
+            return;
+        }
         sendWakeRelay();
         wakeClaimQueued = true;
         final String device = Account.device(this);
@@ -601,8 +607,9 @@ public class TailmonService extends Service {
                 || doc.optBoolean("parked") || doc.optLong("lease") <= docNow);
         presenceNet.post(() -> {
             try {
+                if (generation != wakeGen) return;
                 Account.Id id = Account.ensure(this);
-                if (!id.device.equals(device)) return;
+                if (generation != wakeGen || !id.device.equals(device)) return;
                 long sent = SystemClock.elapsedRealtime();
                 JSONObject value = Account.request(this, id, "claim", new JSONArray().put(free ? "wake" : "unlock").put(""), 3000, 8000);
                 main.post(() -> {
