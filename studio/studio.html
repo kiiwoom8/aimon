@@ -14,6 +14,9 @@
 html,body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 Pretendard Variable,Pretendard,-apple-system,"Segoe UI","Malgun Gothic",sans-serif;font-variant-numeric:tabular-nums;overflow-x:hidden}
 a{color:var(--ac);text-decoration:none}a:hover{text-decoration:underline}
 button,input,select,textarea{font:inherit;color:inherit}
+select{padding:4px 8px;border:1px solid var(--bd);border-radius:6px;background:var(--pn2);min-height:28px;max-width:100%}
+input[type=file]::file-selector-button{font:inherit;padding:4px 12px;margin-right:8px;border:1px solid var(--bd);border-radius:6px;background:var(--pn2);color:var(--tx);cursor:pointer}
+input[type=file]::file-selector-button:hover{border-color:var(--ac)}
 :focus-visible{outline:2px solid var(--ac);outline-offset:1px}
 h1,h2,h3{margin:0;font-weight:650}
 h2{font-size:16px}h3{font-size:14px}
@@ -22,8 +25,8 @@ h2{font-size:16px}h3{font-size:14px}
 .headchip{display:flex;gap:8px;align-items:center;min-width:0;color:var(--mu);font-size:12px;white-space:nowrap}
 .headchip b{font-family:ui-monospace,Consolas,monospace;color:var(--tx);font-weight:600}
 .headchip span.m{overflow:hidden;text-overflow:ellipsis;min-width:0}
-.ci{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mu)}
-.ci a{display:inline-flex;gap:4px;align-items:center;color:var(--mu)}
+.ci{display:flex;gap:4px 12px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mu)}
+.ci a{display:inline-flex;gap:4px;align-items:center;color:var(--mu);white-space:nowrap}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--mu);display:inline-block;flex:none}
 .dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}.dot.run{background:var(--wn)}
 nav{display:flex;gap:4px}
@@ -35,6 +38,8 @@ nav a:hover{text-decoration:none;color:var(--tx)}
 #results{position:absolute;right:0;top:36px;width:320px;max-width:90vw;background:var(--pn);border:1px solid var(--bd);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.25);display:none;max-height:60vh;overflow:auto}
 #results a{display:flex;justify-content:space-between;gap:8px;padding:6px 12px;color:var(--tx)}
 #results a.on,#results a:hover{background:var(--acb);text-decoration:none}
+#results a:focus-visible{outline-offset:-2px}
+#results .none{padding:6px 12px;color:var(--mu)}
 #results small{color:var(--mu)}
 main{max-width:1280px;margin:0 auto;padding:16px}
 .panel{background:var(--pn);border:1px solid var(--bd);border-radius:8px;box-shadow:var(--sh);padding:16px;margin-bottom:16px}
@@ -112,7 +117,7 @@ main{max-width:1280px;margin:0 auto;padding:16px}
 .ctl{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin:8px 0}
 .ctl .sep{width:1px;height:20px;background:var(--bd);margin:0 4px}
 .ctl label{display:inline-flex;gap:4px;align-items:center;font-size:12px;color:var(--mu)}
-.ctl select{padding:2px 4px;border:1px solid var(--bd);border-radius:6px;background:var(--pn2)}
+.ctl .btn,.ctl select{min-height:28px;padding-top:2px;padding-bottom:2px}
 .tl{display:flex;height:40px;gap:1px;position:relative;margin:8px 0 0;background:var(--pn2);border-radius:4px;overflow:hidden}
 .tl .f{position:relative;background:#4f86d9;cursor:pointer;min-width:2px;display:flex;align-items:flex-end;justify-content:center;font-size:10px;color:#fff;overflow:hidden}
 .tl .f.hold{background:#d99a2a}.tl .f.cur{outline:2px solid var(--tx);outline-offset:-2px;z-index:1}
@@ -563,6 +568,10 @@ function focusRestore(root, sig, ms = 4000) {
   document.addEventListener("pointerdown", done, true); document.addEventListener("focusin", out, true);
   try_();
 }
+let routeLater = false;
+const typingInMain = () => { const e = document.activeElement; return !!e && $("#main").contains(e) && (e.tagName === "TEXTAREA" || (e.tagName === "INPUT" && /^(text|search|number|email|url|)$/.test(e.type))); };
+document.addEventListener("focusout", () => setTimeout(() => { if (routeLater && !typingInMain()) { routeLater = false; route(true); } }, 0));
+
 /* a button that is busy: disabling it would drop keyboard focus to the page, so focus comes back when it is enabled again */
 function lock(b, on) {
   if (on) { b.__had = document.activeElement === b; b.disabled = true; return; }
@@ -573,6 +582,7 @@ function lock(b, on) {
 /* repaint a container and keep the focused control in it */
 function keepFocus(root, fn) { const sig = focusSig(root); fn(); if (sig) { const el = focusFind(root, sig); if (el) { el.focus({preventScroll: true}); if (sig.sel) { try { el.setSelectionRange(sig.sel[0], sig.sel[1]); } catch (e) { /* not a text field */ } } } } }
 function route(keep) {
+  routeLater = false;
   if (cleanup) { try { cleanup(); } catch (e) { /* ignore */ } cleanup = null; }
   const seg = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
   const main = $("#main"), sig = focusSig(main), y = window.scrollY;
@@ -597,7 +607,7 @@ window.addEventListener("hashchange", () => route());
 function renderHead() {
   const hd = $("#head"), c = S.head; hd.textContent = "";
   if (!c) return;
-  hd.append(h("a", {href: c.url || "#", title: c.msg}, h("b", null, c.sha.slice(0, 7))), h("span", null, ago(c.date)), h("span", {class: "m"}, c.msg));
+  hd.append(h("a", {href: c.url || "#", title: c.msg}, h("b", null, c.sha.slice(0, 7))), h("span", null, ago(c.date)), h("span", {class: "m", title: c.msg}, c.msg));
 }
 async function loadCI() {
   const el = $("#ci");
@@ -633,7 +643,7 @@ function searchRun() {
   const words = q.split(/\s+/);
   sHits = sIdx.filter(x => words.every(w => x.key.includes(w))).sort((a, b) => (a.k === "클립") - (b.k === "클립")).slice(0, 14); sSel = 0;
   for (const [i, x] of sHits.entries()) box.append(h("a", {href: x.h, class: i === 0 ? "on" : "", onclick: () => { $("#q").value = ""; box.style.display = "none"; }}, h("span", null, x.t), h("small", null, x.k + " · " + x.s)));
-  if (!sHits.length) box.append(h("a", {href: "#"}, h("small", null, "결과가 없어요")));
+  if (!sHits.length) box.append(h("div", {class: "none"}, "결과가 없어요"));
   box.style.display = "block";
 }
 $("#q").addEventListener("input", searchRun);
@@ -644,6 +654,10 @@ $("#q").addEventListener("keydown", e => {
   else if (e.key === "Escape") { box.style.display = "none"; $("#q").blur(); }
 });
 document.addEventListener("click", e => { if (!e.target.closest(".search")) $("#results").style.display = "none"; });
+// keyboard: Tab out of the search closes its list, and Esc inside the list closes it and returns to the field
+$(".search").addEventListener("focusout", e => { if (!e.relatedTarget || !e.currentTarget.contains(e.relatedTarget)) $("#results").style.display = "none"; });
+$("#results").addEventListener("mousedown", e => e.preventDefault());   // a click on a result must not blur the field first (Safari does not focus links)
+$("#results").addEventListener("keydown", e => { if (e.key === "Escape") { $("#results").style.display = "none"; $("#q").focus(); } });
 
 /* ---------- tally of drawings (background, cached by sha) ---------- */
 const tally = {drawings: 0, ms: 0, done: 0, total: 0, running: false, cbs: new Set()};
@@ -2223,6 +2237,7 @@ async function reload(first) {
       try { if (window.parent !== window && window.parent.__zAimon) { sessionStorage.setItem("aimon.studio.hash", location.hash); window.parent.__zAimon.reload(); return; } } catch (e) { /* stay on this copy */ }
     }
     if (!first) toast("새 커밋 반영됨");
+    if (!first && typingInMain()) { routeLater = true; return; }   // a redraw would end a Korean composition: it waits until the field is left
     route(!first);
   } catch (e) {
     if (!(e instanceof ApiError)) console.warn(e);

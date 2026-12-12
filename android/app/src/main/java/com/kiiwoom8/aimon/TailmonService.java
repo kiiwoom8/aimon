@@ -1771,7 +1771,7 @@ public class TailmonService extends Service {
         @Override
         protected void onDraw(Canvas canvas) {
             brain.draw(canvas, getWidth(), getHeight());
-            int left = yielding ? RoamPolicy.yieldSecondsLeft(android.os.SystemClock.uptimeMillis(), lastTouch) : 0;
+            int left = yielding && present && !typing ? RoamPolicy.yieldSecondsLeft(android.os.SystemClock.uptimeMillis(), lastTouch) : 0;
             if (left > 0) drawYieldCount(canvas, Tx.t("TOUCH_SEC", left), getWidth(), getHeight());
         }
 
