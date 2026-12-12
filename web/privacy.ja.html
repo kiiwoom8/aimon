@@ -12,9 +12,9 @@
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.65 system-ui,-apple-system,"Segoe UI","Malgun Gothic",sans-serif; }
   main { max-width:720px; margin:0 auto; padding:28px 18px 60px; }
-  .card { background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:22px 22px var(--sp-2); margin-top:var(--sp-4); }
-  h1 { font-size:26px; margin:6px 0 var(--sp-1); }
-  h2 { font-size:18px; margin:22px 0 6px; }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:var(--r-lg); padding:22px 22px var(--sp-2); margin-top:var(--sp-4); }
+  h1 { font-size:var(--fs-disp-s); margin:6px 0 var(--sp-1); }
+  h2 { font-size:var(--fs-title-s); margin:22px 0 6px; }
   h2:first-child { margin-top:0; }
   p, li { color:var(--ink-2); }
   p { margin:6px 0 var(--sp-3); }
@@ -23,7 +23,7 @@
   b { color:var(--ink); }
   a { color:var(--acc); }
   .top a { text-decoration:none; font-weight:650; }
-  table { border-collapse:collapse; width:100%; margin:6px 0 var(--sp-4); font-size:14.5px; }
+  table { border-collapse:collapse; width:100%; margin:6px 0 var(--sp-4); font-size:var(--fs-body); }
   th, td { text-align:left; vertical-align:top; padding:var(--sp-2) 10px var(--sp-2) 0; border-bottom:1px solid var(--line); color:var(--ink-2); }
   th { color:var(--ink); white-space:nowrap; }
   .small { font-size:var(--fs-sm); }

@@ -127,7 +127,7 @@ function installedAction(m, a, i) {
   var value = Number((m.state || [])[i]) || 0;
   var type = actionType(a), u = type === 'link' && actionUrl(a.url);
   if (type === 'link') return u ? '<div><a class="button" href="' + esc(u.href) + '" target="_blank" rel="noopener noreferrer">' +
-    esc(a.label) + ' ↗</a><small class="mute"> ' + esc(u.host) + '</small></div>' : '';
+    esc(a.label) + ' <span class="ms" aria-hidden="true">open_in_new</span></a><small class="mute"> ' + esc(u.host) + '</small></div>' : '';
   var content = '<div class="row"><b>' + esc(a.label) + '</b>';
   if (type === 'counter') return content + '<output>' + value + '</output>' + opButton(m,i,'decrement','−1') +
     opButton(m,i,'increment','+1') + opButton(m,i,'reset','초기화') + '</div>';

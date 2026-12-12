@@ -9,7 +9,7 @@
   .al-list > li:first-child { border-top:0; }
   .al-list > li:last-child { padding-bottom:0; }
   .al-row { display:flex; align-items:center; gap:10px; min-width:0; }
-  .al-main { flex:1; min-width:0; border:0; background:none; padding:0; font:inherit; color:inherit; text-align:left; cursor:pointer; border-radius:8px; }
+  .al-main { flex:1; min-width:0; border:0; background:none; padding:0; font:inherit; color:inherit; text-align:left; cursor:pointer; border-radius:var(--r-sm); }
   .al-time { display:block; font-size:var(--fs-disp); line-height:1.15; font-weight:700; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
   .al-row.off .al-time, .al-row.off .al-label { color:var(--ink-3); }
   .al-label { display:block; font-weight:650; overflow-wrap:anywhere; }
@@ -18,11 +18,11 @@
   .al-edit { display:flex; flex-direction:column; gap:var(--sp-3); }
   .al-edit .al-two { display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:10px; }
   .al-edit .al-two > label { min-width:0; }
-  .al-edit input[type="time"] { font-size:22px; font-weight:700; }
+  .al-edit input[type="time"] { font-size:var(--fs-title); font-weight:700; }
   .al-days { display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:var(--sp-1); }
   .al-days button { height:38px; min-width:0; padding:0; border:0; border-radius:var(--r-sm); background:var(--surface-2); color:var(--ink-2); font:inherit; font-size:var(--fs-sm); font-weight:650; cursor:pointer; }
   .al-days button[aria-pressed="true"] { background:var(--acc); color:var(--acc-ink); }
-  .al-opt { display:flex; align-items:center; gap:10px; font-size:14px; }
+  .al-opt { display:flex; align-items:center; gap:10px; font-size:var(--fs-body); }
   .al-opt > span:first-child { flex:1; min-width:0; }
   /* 스톱워치 and 세계 시계 (the cards below the alarm list) */
   .ck-time { font-size:clamp(34px, 11vw, 52px); line-height:1.1; font-weight:700; letter-spacing:-.02em; font-variant-numeric:tabular-nums; margin:2px 2px var(--sp-3); overflow-wrap:anywhere; }
@@ -41,7 +41,7 @@
   .ck-name { display:block; font-weight:650; overflow-wrap:anywhere; }
   .ck-sub { display:block; color:var(--ink-2); font-size:var(--fs-sm); overflow-wrap:anywhere; }
   .ck-clock { font-size:var(--fs-disp-s); font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
-  .ck-pick { display:block; width:100%; min-width:0; border:0; background:none; padding:0; font:inherit; color:inherit; text-align:left; cursor:pointer; border-radius:8px; }
+  .ck-pick { display:block; width:100%; min-width:0; border:0; background:none; padding:0; font:inherit; color:inherit; text-align:left; cursor:pointer; border-radius:var(--r-sm); }
 </style>
 <script>
 /* 알람 (docs/SERVER.md "알람"). The server works out the repeats, the holidays and the skips, and answers
@@ -191,7 +191,7 @@ function alList(items, now) {
   var h = al.editing === 'new' ? '<li>' + alEditHtml(null) + '</li>' : '';
   items.forEach(function (i) { h += '<li data-al="' + esc(i.id) + '">' + (al.editing === i.id ? alEditHtml(i) : alRow(i, now)) + '</li>'; });
   if (!h) {
-    h = !al.v ? (al.loading || !al.readAt ? '<li><div class="skel" style="height:52px;border-radius:12px"></div></li>'
+    h = !al.v ? (al.loading || !al.readAt ? '<li><div class="skel" style="height:52px;border-radius:var(--r-md)"></div></li>'
       : '<li><button type="button" class="btn sm" data-al-reload="1">' + esc(t('다시 불러오기')) + '</button></li>')
       : '<li class="mute">' + esc(t('아직 알람이 없어요.')) + '</li>';
   }

@@ -297,7 +297,7 @@ Let's Encrypt that Caddy renews itself. No Google banner, no Apps Script frame, 
   - Look tokens (Aimon UI 2, 2026-12-12): `server/web.html`'s `:root` is the page's token block; its scales (space, radius, type, elevation, motion) sit between
     `aimon-scales:begin` / `:end`, and `tools/build_web.py` copies that block into `login.html`, the welcome template, `status.html` and the privacy pages at
     `/*@aimon-scales*/` and fails when `studio/studio.html`'s copy differs. The bubble accent and theme are tokens too; `applyAccent` runs from a `<head>` script
-    with the look saved in `localStorage.aimonLook`, so no page paints in the default teal first. The values: `docs/DESIGN.md`.
+    with the look saved in `localStorage.aimonLook`, so no page paints in the default teal first. The values: `docs/DESIGN.md`. Step 2a (2026-12-13) applies the shapes: radius roles, type steps, `--dur-*` motion, button 36/44 px, switch, segmented, toast (`--ink` ground), dialog/sheet, solid header and tab bar, flat skeleton; colours are unchanged.
   - The API's answers are compressed (Caddy `encode zstd gzip`) for a client that asks (browsers, the phone; the PC's WinINet asks
     for neither). The PC's calls already reuse one connection (WinINet's pool, measured 45-54 ms a call after the first).
 - **Links:** `webCode` gives `web` (the VM page) beside `url` (the Apps Script page, which apps from before 2026-12-03
