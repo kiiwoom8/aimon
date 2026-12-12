@@ -207,6 +207,8 @@ static DWORD      g_hold_until;            // hidden for a relay `summon` until 
 static BOOL       g_dismissing;            // a 소환 해제 is queued or on its way: no arrival until its answer (or failure)
 static DWORD      g_dismiss_at;            // when it was asked for (hold_active gives up after a minute)
 static BOOL       g_dismiss_check;         // it got no answer: the next presence answer says whether it went through
+static char       g_took_from[TP_OWNER_MAX]; // the device this PC last took her from (the document's `from` when it became her owner)
+static long long  g_took_seq;              // ... and the seq it took her at
 static char       g_hold_to[TP_OWNER_MAX]; // ... for this device
 static char       g_seen[TP_RELAY_SEEN][TP_OWNER_MAX + 41]; // relay messages already accepted (sender/nonce), a ring
 static int        g_seen_n;
@@ -2003,7 +2005,8 @@ static void relay_on_msg(const TpResult *r)
         // Also a PC that shows her ahead of its own claim (a phone parked her, this PC in use took her at once: g_prov or a
         // claim pending) and is not her owner yet: the phone turning on asks for her back, and she must not stay on two screens.
         if (!(g_owner || g_prov || (long)(GetTickCount() - g_pending_until) < 0) || secretary_presence_hidden() ||
-            !r->rto[0] || strcmp(r->rto, g_me) == 0 || r->seq < g_seq - (g_owner ? 0 : 1)) break;
+            !r->rto[0] || strcmp(r->rto, g_me) == 0 ||
+            r->seq < g_seq - (g_owner ? (g_took_from[0] && strcmp(g_took_from, r->rby) == 0 && g_took_seq == g_seq ? 1 : 0) : 1)) break;
         app_log(L"tailmon: %hs asked for her at %hs, leaving now", r->rby, r->rto);
         sn = secretary_presence_state(state, (int)sizeof(state) - 1);   // before she leaves: what she is doing now
         if (sn <= 0 || sn >= (int)sizeof(state)) sn = 0;   // none, or too long for the relay: the target uses the server's copy
@@ -2097,6 +2100,10 @@ static void apply_doc(TpResult *r, const char *where)
     g_last_ok = GetTickCount();
     if (r->kind == TP_RES_CLAIM || r->kind == TP_RES_SEND || r->kind == TP_RES_SUMMON) g_last_renew = g_last_ok;
     if (!owner_me || r->seq != g_seq) g_lease_hidden = FALSE;
+    if (owner_me && r->seq != g_seq) {   // this PC just took her: from whom, at which seq (a summon from that device made just before it may still arrive)
+        g_took_seq = r->seq;
+        snprintf(g_took_from, sizeof(g_took_from), "%s", r->has_from ? r->from : "");
+    }
     g_seq = r->seq;
     g_has_owner = r->has_owner;
     if (r->exp >= 0) g_exp = (int)(r->exp > 2000000000 ? 2000000000 : r->exp);
