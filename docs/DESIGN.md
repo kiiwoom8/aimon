@@ -162,7 +162,7 @@ Titles from 17 up take letter spacing -0.01em (web `-.01em`). Numbers that updat
 | Field | `surface-2` fill, no border at rest, `line-strong` 1 px on hover, 2 px `acc` ring on focus (inset in lists). |
 | Tab bar | Equal-width tabs, icon 24 + `cap` label, selected `acc` with filled icon. |
 | Badge | `cap`, radius `xs`, `acc-soft` / `acc`, or status colours at 12 % fill. |
-| Empty state | Art 160 px tall (from `assets/ui/`), `title-s`, one `sm` line, one tonal button. A section with nothing to show for a reason the user cannot change is hidden, not drawn empty. |
+| Empty state | Art 160 px tall (from `assets/ui/`), `title-s`, one `sm` line, one tonal button. A section with nothing to show for a reason the user cannot change is hidden, not drawn empty. The art is dropped (text stays) when the whole block does not fit its area with 24 px above and below; a one-line "nothing" row inside a list stays text. The art: `empty-notes` (no notes, memo pad, archive), `empty-alarms` (alarms, timers), `empty-calendar` (a day or agenda with nothing), `empty-community` (web community and ideas), `empty-offline` (PC notes could not load), `welcome-hero` (web welcome, up to 240 px). |
 | Pass-through (phone) | She eases to 45 % overall opacity in 120 ms while taps go through her, and back to 100 % in 240 ms when the 1.5 s hold ends. No number, card or bubble. |
 
 ## Icons and art
