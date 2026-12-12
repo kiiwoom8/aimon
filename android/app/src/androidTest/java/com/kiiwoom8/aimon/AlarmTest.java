@@ -247,6 +247,32 @@ public class AlarmTest {
         Alarms.noticeDone(ctx);
     }
 
+    @Test public void upcomingNoticeFollowsEditsAndDisabling() throws Exception {
+        long now = System.currentTimeMillis(), at = now + 20 * 60000L;
+        String id = "aedit0001";
+        storeView(30, plain(id, 30, at));
+        Alarms.showUpcoming(ctx, id, at);
+        assertEquals(1, Alarms.shownUpcoming(ctx).size());
+        storeView(31, plain(id, 30, at).put("label", "changed"));
+        Alarms.schedule(ctx);
+        assertEquals("changed", Alarms.shownUpcoming(ctx).get(0).item.label);
+        storeView(32, plain(id, 15, at));
+        Alarms.schedule(ctx);
+        assertTrue("moving the notice window later removes the card", Alarms.shownUpcoming(ctx).isEmpty());
+        assertNotNull("the new notice time remains scheduled", Alarms.upcoming(ctx, Alarms.cached(ctx), now));
+        storeView(33, plain(id, 30, at));
+        Alarms.showUpcoming(ctx, id, at);
+        assertEquals(1, Alarms.shownUpcoming(ctx).size());
+        storeView(34, plain(id, 0, at));
+        Alarms.schedule(ctx);
+        assertTrue("pre=0 removes the card", Alarms.shownUpcoming(ctx).isEmpty());
+        storeView(35, plain(id, 30, at));
+        assertNotNull("turning reminders back on allows a new notice", Alarms.upcoming(ctx, Alarms.cached(ctx), now));
+        Alarms.showUpcoming(ctx, id, at);
+        Alarms.noticeDone(ctx, id);
+        assertTrue("the ring removes its card", Alarms.shownUpcoming(ctx).isEmpty());
+    }
+
     /* a change belongs to the account that made it: after a sign-out and sign-in its answer is never stored in the next account's cache,
        and a `stored: false` answer (stale, mission) is a refusal in words, a repeat (`repeat: true`, no `stored`) is not */
     @Test public void anAnswerBelongsToTheAccountThatAsked() throws Exception {

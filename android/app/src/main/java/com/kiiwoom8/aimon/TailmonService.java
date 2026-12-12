@@ -2033,6 +2033,7 @@ public class TailmonService extends Service {
             try { parcelCards(); } catch (RuntimeException ignored) { /* nor a received file */ }
             try { if (moduleOn("note")) notesCards(); } catch (RuntimeException ignored) { /* nor a note */ }
             try { if (moduleOn("note")) calCards(); } catch (RuntimeException ignored) { /* nor an event */ }
+            try { alarmCards(); } catch (RuntimeException ignored) { /* nor an alarm */ }
             main.postDelayed(this, 3000);
         }
     };
@@ -2632,6 +2633,46 @@ public class TailmonService extends Service {
         calCarded.add(f.key());
         calCard = f.id;
         bubble.showFile(petRect(), workArea(), Tx.t("CAL_REM_TITLE"), CalRemind.name(f) + "\n" + CalRemind.when(f), Tx.t("AL_OPEN"), () -> NoteActivity.openCalendar(this, f.day));
+    }
+
+    /* The notice is posted independently of the pet; the matching card is shown while she is present. */
+    private String alarmCard = "", alarmCardText = "";
+    private final java.util.Set<String> alarmCarded = new java.util.HashSet<>();
+
+    private void alarmCards() {
+        java.util.List<Alarms.Fire> shown = Alarms.shownUpcoming(this);
+        java.util.Set<String> keys = new java.util.HashSet<>();
+        Alarms.Fire current = null;
+        for (Alarms.Fire f : shown) {
+            String key = f.item.id + "@" + f.at;
+            keys.add(key);
+            if (key.equals(alarmCard)) current = f;
+        }
+        alarmCarded.retainAll(keys);
+        if (!alarmCard.isEmpty()) {
+            if (bubble.cardKind() != 3) { alarmCard = ""; alarmCardText = ""; }
+            else if (current == null) { bubble.hideNote(); alarmCard = ""; alarmCardText = ""; }
+            else {
+                String text = Alarms.describe(current.item, current.at);
+                if (!text.equals(alarmCardText)) {
+                    alarmCardText = text;
+                    bubble.showFile(petRect(), workArea(), Tx.t("AL_UPCOMING"), text, Tx.t("AL_OPEN"),
+                            () -> startActivity(new Intent(this, ClockActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
+                }
+                return;
+            }
+        }
+        boolean holder = attached && present && screenOn && brain != null && brain.visible() && !typing && Account.signedIn(this);
+        if (!holder || !agCard.isEmpty() || !ntCard.isEmpty() || !calCard.isEmpty() || pcCard != null || bubble.isOpen() || bubble.noteShown()) return;
+        for (Alarms.Fire f : shown) {
+            String key = f.item.id + "@" + f.at;
+            if (!alarmCarded.add(key)) continue;
+            alarmCard = key;
+            alarmCardText = Alarms.describe(f.item, f.at);
+            bubble.showFile(petRect(), workArea(), Tx.t("AL_UPCOMING"), alarmCardText, Tx.t("AL_OPEN"),
+                    () -> startActivity(new Intent(this, ClockActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
+            break;
+        }
     }
 
     private Rect petRect() { return new Rect(lp.x, lp.y, lp.x + brain.width(), lp.y + brain.height()); }
