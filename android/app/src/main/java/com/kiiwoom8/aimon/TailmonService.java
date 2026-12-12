@@ -87,9 +87,7 @@ public class TailmonService extends Service {
     private PetBubble bubble;             // the PC bubble on the phone (tap her)
     private SummonWidget widget;          // the orb on screen while she is elsewhere (tap: 이 폰으로 소환)
     private KeyboardWatch keyboard;       // the on-screen keyboard: she (and the orb) step aside while it is up
-    private static final int BOTTOM_KEEP_DP = 88;       // her walks stay above the bottom bars
-    private static final long YIELD_TAP_MS = 1500;      // her window lets taps through this long after the user's last tap outside
-    private static final long ROAM_HOLD_MS = 30000;     // no new walk this long after the user's last tap outside
+    private boolean pressed;              // her own window is being touched
     private long lastTouch;               // uptime of the user's last touch outside her window (0 = none)
     private boolean yielding;             // taps pass through her for a moment
     private final Runnable endYield = () -> { yielding = false; applyWindow(); };
@@ -1472,33 +1470,33 @@ public class TailmonService extends Service {
     private void applyWindow() {
         if (lp == null) return;
         boolean gone = typing && (brain.typingGone() || !brain.live());
-        boolean off = gone || yielding;
-        int flags = off ? lp.flags | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        float[] w = RoamPolicy.window(gone, yielding);
+        int flags = w[0] != 0 ? lp.flags | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                 : lp.flags & ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-        float a = gone ? 0f : yielding ? 0.8f : 1f;
+        float a = w[1];
         if (flags == lp.flags && a == lp.alpha) return;
         lp.flags = flags;
         lp.alpha = a;
         if (attached) wm.updateViewLayout(view, lp);
     }
 
-    private boolean touchBusy() { return lastTouch != 0 && android.os.SystemClock.uptimeMillis() - lastTouch < ROAM_HOLD_MS; }
+    private boolean touchBusy() { return RoamPolicy.touchBusy(android.os.SystemClock.uptimeMillis(), lastTouch); }
 
     /** the core is told "roaming" only while the user is not busy with the phone */
-    private boolean roamNow() { return roaming() && !touchBusy(); }
+    private boolean roamNow() { return RoamPolicy.roamNow(roaming(), touchBusy()); }
 
     /** the user touched the screen outside her window (ACTION_OUTSIDE): taps pass through her for a moment and she
      *  starts no new walk for a while */
     private void userTouched() {
-        if (!present || typing || bubble.isOpen() || bubble.noteShown() || destroyed) return;
+        if (!RoamPolicy.countsAsUserTouch(present, typing, bubble.isOpen(), bubble.noteShown(), destroyed, pressed)) return;
         boolean wasBusy = touchBusy();   // O(1) per tap: the core is told only when the hold starts
         lastTouch = android.os.SystemClock.uptimeMillis();
         yielding = true;
         applyWindow();
         main.removeCallbacks(endYield);
-        main.postDelayed(endYield, YIELD_TAP_MS);
+        main.postDelayed(endYield, RoamPolicy.YIELD_TAP_MS);
         main.removeCallbacks(endHold);
-        main.postDelayed(endHold, ROAM_HOLD_MS + 50);
+        main.postDelayed(endHold, RoamPolicy.ROAM_HOLD_MS + 50);
         if (!wasBusy) brain.flags(roamNow(), playing());
     }
 
@@ -1547,6 +1545,7 @@ public class TailmonService extends Service {
                 case MotionEvent.ACTION_POINTER_DOWN: singleTouch = false; return true;
                 default: return true;
             }
+            pressed = what != 2;
             boolean clicked = brain.touch(what, Math.round(e.getRawX()), Math.round(e.getRawY()));
             if (!brain.live()) {   // the still picture follows the finger itself
                 lp.x = brain.x();
@@ -2659,10 +2658,7 @@ public class TailmonService extends Service {
     private void refreshArea() { brain.area(petArea(), screenBounds()); }
 
     private Rect petArea() {
-        Rect w = workArea();
-        int keep = Math.round(BOTTOM_KEEP_DP * density);
-        if (w.height() - keep < Math.round(CAT_DP * density * 2.5f)) return w;
-        return new Rect(w.left, w.top, w.right, w.bottom - keep);
+        return RoamPolicy.petArea(workArea(), Math.round(RoamPolicy.BOTTOM_KEEP_DP * density), Math.round(CAT_DP * density));
     }
 
     private int dimen(String name) {
