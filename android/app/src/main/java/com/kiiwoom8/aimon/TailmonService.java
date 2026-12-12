@@ -78,7 +78,7 @@ public class TailmonService extends Service {
     private Handler presenceNet;
     private volatile int wakeGen;
     private boolean wakeTaking, wakeClaimQueued, relayReady, wakeRelaySent, wakeConfirmed;
-    private long wakeStarted;
+    private long wakeStarted, parkedConfirmedAt;
     private int wakeAttempt;
     private final java.util.ArrayDeque<String> wakeNonces = new java.util.ArrayDeque<>();
     private Thread poller;
@@ -541,11 +541,29 @@ public class TailmonService extends Service {
     private void wakeOnScreen() {
         if (destroyed || !screenOn || !unlocked() || !Account.signedIn(this) || wakeTaking) return;
         long now = SystemClock.elapsedRealtime();
-        // A cached parked/free document can already have been superseded by another device.
-        // Hide the dark-screen copy before requesting authority for this wake.
         wakeFromParked = present && parkedHere;
-        if (wakeFromParked) expireLease();
-        if (present) return;
+        if (present && !wakeFromParked) return;
+        if (wakeFromParked) {
+            boolean fresh = poller != null && poller.isAlive() && polling && doc != null
+                    && me.equals(str(doc, "owner")) && doc.optBoolean("parked")
+                    && parkedConfirmedAt >= darkSince + 2000 && now - parkedConfirmedAt < FRESH_MS;
+            if (fresh) {
+                pendingUntil = now + AHEAD_MS;
+                brain.resumeHere();
+                if (darkSince > 0) brain.back(now - darkSince);
+                wakeFromParked = false;
+                prov = true;
+                provBase = docSeq();
+                provFrom = me;
+            } else expireLease();
+        } else if (freeElsewhere) {
+            showAhead(false);
+            if (present) {
+                prov = true;
+                provBase = docSeq();
+                provFrom = knownDev;
+            }
+        }
         wakeTaking = true;
         wakeStarted = now;
         wakeConfirmed = false;
@@ -553,6 +571,13 @@ public class TailmonService extends Service {
         wakeRelaySent = false;
         ++wakeGen;
         final int generation = wakeGen;
+        if (prov && present) main.postDelayed(() -> {
+            if (wakeTaking && wakeGen == generation && prov && present) {
+                prov = false;
+                pendingUntil = 0;
+                leave();
+            }
+        }, 500);
         main.postDelayed(() -> { if (wakeTaking && wakeGen == generation) stopWakeTake(); }, 15000);
         attemptWake(generation);
     }
@@ -595,15 +620,13 @@ public class TailmonService extends Service {
         sendWakeRelay();
         wakeClaimQueued = true;
         final String device = Account.device(this);
-        final boolean free = !me.equals(str(doc, "owner")) && (str(doc, "owner").isEmpty()
-                || doc.optBoolean("parked") || doc.optLong("lease") <= docNow);
         presenceNet.post(() -> {
             try {
                 if (generation != wakeGen) return;
                 Account.Id id = Account.ensure(this);
                 if (generation != wakeGen || !id.device.equals(device)) return;
                 long sent = SystemClock.elapsedRealtime();
-                JSONObject value = Account.request(this, id, "claim", new JSONArray().put(free ? "wake" : "unlock").put(""), 3000, 8000);
+                JSONObject value = Account.request(this, id, "claim", new JSONArray().put("unlock").put(""), 3000, 8000);
                 main.post(() -> {
                     if (destroyed || !id.device.equals(Account.device(this))) return;
                     apply(value, sent, true);
@@ -1043,12 +1066,15 @@ public class TailmonService extends Service {
             try {
                 Account.Id id = Account.ensure(this);
                 boolean boot = since == 0;   // the first answer has every document: an old web command must not run again
+                long before = since;
                 long sent = android.os.SystemClock.elapsedRealtime();
                 JSONObject v = Account.request(this, id, "wait", new JSONArray().put(since).put(boot ? 0 : 25000), 45000);
                 if (!polling || !pollAllowed() || gen != pollGen || !id.device.equals(Account.device(this))) break;
                 pollOkAt = android.os.SystemClock.elapsedRealtime();
                 since = Math.max(1, v.getLong("seq"));
                 JSONObject presence = v.optJSONObject("presence");
+                boolean unchanged = !boot && presence == null && v.getLong("seq") == before;
+                long received = SystemClock.elapsedRealtime();
                 JSONObject docs = v.optJSONObject("docs");
                 JSONObject slots = docs == null ? null : docs.optJSONObject("slots");
                 boolean linksChanged = docs != null && (docs.optJSONObject("linkmeta") != null || docs.optJSONObject("links:0") != null
@@ -1075,6 +1101,8 @@ public class TailmonService extends Service {
                     }
                     if (alarmsChanged) Alarms.refreshAsync(this);   // an alarm set, changed or answered on another device (or the first answer)
                     if (presence != null) { problem = ""; apply(presence, sent); }
+                    else if (unchanged && !screenOn && sent >= darkSince + 2000 && doc != null
+                            && me.equals(str(doc, "owner")) && doc.optBoolean("parked")) parkedConfirmedAt = received;
                     if (cmd != null && cmd.optJSONObject("value") != null) command(cmd.optJSONObject("value").optInt("item"));
                     if (aimonsChanged) refreshForm();   // a purchase, a switch, a hatch or an admin form
                     if (calChanged) { Cal.moved(); CalRemind.refreshAsync(this); }   // also the first answer: the reminders are set again with the service
@@ -1337,6 +1365,8 @@ public class TailmonService extends Service {
         }
         // 소환 해제 (`away`, dismissHere): she is nobody's and stays away until a 소환, so she is never free to take: not
         // shown ahead of a claim, not claimed when this phone is in use, not kept on a claim's word
+        if (!screenOn && mine && d.optBoolean("parked") && sent >= darkSince + 2000)
+            parkedConfirmedAt = sent;
         if (!screenOn && mine && !d.optBoolean("parked") && sent > 0)
             call("park", new JSONArray().put("").put(0));
         boolean away = d.optBoolean("away");
@@ -1403,7 +1433,7 @@ public class TailmonService extends Service {
                     && (d.optBoolean("parked") || d.optLong("lease") <= d.optLong("now")) && wake()) showAhead(true);
         }
         if (wakeTaking && screenOn && unlocked() && sent >= wakeStarted) {
-            if (mine && d.optBoolean("clear") && !d.optBoolean("parked")) { wakeConfirmed = true; stopWakeTake(); }
+            if (mine && d.optBoolean("clear") && !d.optBoolean("parked")) { prov = false; wakeConfirmed = true; stopWakeTake(); }
             else if (away) stopWakeTake();
         }
         parcelSync();   // her bag
