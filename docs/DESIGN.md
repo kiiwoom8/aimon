@@ -86,8 +86,29 @@ Accents: six presets in this order, so the stored `accent` index keeps its meani
 | 5 | green | `#38733F` | `#9ACB95` |
 
 Bought 말풍선 테마 (`Aware.THEME_IDS` 1-4): night, cherry, mint, mono. Each is a full set of the roles above, with colours
-only, and keeps its own accent (night blue, cherry pink, mint green, mono grey). Their values follow in a later commit;
-until then each platform keeps today's themes.
+only, and keeps its own accent hue (night blue, cherry pink, mint green, mono grey). Night is a dark set, the other three light:
+
+| Role | night | cherry | mint | mono |
+|---|---|---|---|---|
+| `bg` | `#0E141B` | `#FAF6F3` | `#EEF7F3` | `#F5F5F5` |
+| `surface` | `#151F29` | `#FFFCFA` | `#F9FDFB` | `#FFFFFF` |
+| `surface2` | `#1C2935` | `#F3EBE6` | `#E3F1EA` | `#EEEEEE` |
+| `surface3` | `#253440` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` |
+| `ink` | `#E7EFF5` | `#322923` | `#182D26` | `#242424` |
+| `ink2` | `#B5C6D2` | `#66534A` | `#405B50` | `#505050` |
+| `ink3` | `#8FA5B6` | `#806A60` | `#607A6D` | `#6D6D6D` |
+| `line` | `#293744` | `#E8DDD7` | `#D4E5DC` | `#E0E0E0` |
+| `lineStrong` | `#435666` | `#CBB8AD` | `#ABC8B9` | `#BFBFBF` |
+| `acc` | `#9DB4FF` | `#D6457F` | `#0F9D8A` | `#3C3C3C` |
+| `accInk` | `#15203B` | `#12060C` | `#102520` | `#FFFFFF` |
+| `accSoft` | `#28344E` | `#F9E5ED` | `#D7F2E9` | `#E8E8E8` |
+| `ok` | `#8BCB98` | `#367343` | `#367343` | `#367343` |
+| `warn` | `#E8BB78` | `#94601B` | `#94601B` | `#94601B` |
+| `bad` | `#EE9696` | `#B54141` | `#B54141` | `#B54141` |
+| `gold` | `#D9B86C` | `#8C691F` | `#8C691F` | `#8C691F` |
+
+The web page shows a theme as its accent in both page modes, so each has an accent and ink for the other mode too
+(`accLight`/`accDark`, `accInkLight`/`accInkDark` in the tokens): night `#4F63D9` / `#FFFFFF`, cherry `#FF9AC1` / `#321323`, mint `#5FE0C7` / `#102C26`, mono `#D9D9D9` / `#242424`.
 
 ## Type
 
