@@ -72,7 +72,6 @@ final class Tx {
             "ペットを表示するには、「他のアプリの上に重ねて表示」を許可してください。"},
         {"PICK_TIME", "시간", "Time", "時刻"},
         {"PICK_DATE", "날짜", "Date", "日付"},
-        {"TOUCH_SEC", "%d초", "%ds", "%d秒"},
         {"TOUCH_AWAY",
             "이 화면을 떠나는 중이에요. 소환 아이콘으로 다시 불러 주세요.",
             "Aimon is leaving. Tap the summon icon to bring her back.",
