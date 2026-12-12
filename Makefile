@@ -41,7 +41,7 @@ secretary.o secretary_motion.o: secretary_motion.h
 secretary.o: assets/tailmon/handoffs/table.h
 secretary.o aimon_aware.o: aimon_aware.h
 
-vim.res.o: vim.rc vim.manifest vim.ico version.h $(TAILMON_ASSETS)
+vim.res.o: vim.rc vim.manifest vim.ico version.h $(TAILMON_ASSETS) $(wildcard assets/ui/pc/*.png)
 	$(WINDRES) -I. -O coff -i vim.rc -o $@
 
 # The UIAccess build: the same program with uiAccess="true" in its manifest,
@@ -54,7 +54,7 @@ uiaccess: vim-uiaccess.exe
 vim-uiaccess.exe: $(OBJS) vim.res.uiaccess.o
 	$(CC) $(CFLAGS) -o $@ $(OBJS) vim.res.uiaccess.o $(LDFLAGS)
 
-vim.res.uiaccess.o: vim.rc vim.uiaccess.manifest vim.ico version.h $(TAILMON_ASSETS)
+vim.res.uiaccess.o: vim.rc vim.uiaccess.manifest vim.ico version.h $(TAILMON_ASSETS) $(wildcard assets/ui/pc/*.png)
 	$(WINDRES) -I. -DUIACCESS -O coff -i vim.rc -o $@
 
 # Regenerates the committed icons (vim.ico, the Android launcher icon, web/static) from the ChatGPT picture

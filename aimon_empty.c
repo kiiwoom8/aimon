@@ -50,9 +50,24 @@ static GpBitmap *art_load(int which)
 void aimon_empty_use_placeholders(void)
 {
     int i;
+    static const WCHAR *const file[AE_COUNT] = {L"assets/ui/pc/empty-notes.png", L"assets/ui/pc/empty-alarms.png",
+                                                L"assets/ui/pc/empty-calendar.png", L"assets/ui/pc/empty-offline.png"};
     for (i = 0; i < AE_COUNT; ++i) {
-        GpBitmap *bmp = NULL;
+        GpBitmap *bmp = NULL, *src = NULL;
         GpGraphics *g = NULL;
+        UINT w = 0, h = 0;
+        if (GdipCreateBitmapFromFile(file[i], &src) == Ok) {   // the real art (a tool runs from the repo's folder), as the resource would give it
+            GdipGetImageWidth((GpImage *)src, &w);
+            GdipGetImageHeight((GpImage *)src, &h);
+            if (w && h && GdipCloneBitmapAreaI(0, 0, (INT)w, (INT)h, PixelFormat32bppPARGB, src, &bmp) == Ok) {
+                GdipDisposeImage((GpImage *)src);
+                art_bmp[i] = bmp;
+                art_tried[i] = TRUE;
+                continue;
+            }
+            GdipDisposeImage((GpImage *)src);
+            bmp = NULL;
+        }
         if (GdipCreateBitmapFromScan0(320, 240, 0, PixelFormat32bppPARGB, NULL, &bmp) != Ok) continue;
         if (GdipGetImageGraphicsContext((GpImage *)bmp, &g) == Ok) {
             GdipGraphicsClear(g, 0x40808080);

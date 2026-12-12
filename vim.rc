@@ -43,5 +43,10 @@ NYAMO_PACK RCDATA "assets/species/nyamo/pack/nyamo.vtm"
 NYAMO_CLIPS RCDATA "assets/species/nyamo/pack/nyamo.clips"
 TELEPORT_FX RCDATA "assets/effects/teleport/teleport.png"
 EVOLVE_FX RCDATA "assets/effects/evolve/evolve.png"
+// The empty states of the notes, clock and calendar panels (aimon_empty.c); 320x240 from assets/ui by tools/empty_art_pc.py
+EMPTY_NOTES RCDATA "assets/ui/pc/empty-notes.png"
+EMPTY_ALARMS RCDATA "assets/ui/pc/empty-alarms.png"
+EMPTY_CALENDAR RCDATA "assets/ui/pc/empty-calendar.png"
+EMPTY_OFFLINE RCDATA "assets/ui/pc/empty-offline.png"
 // 아이몬 메뉴's own window (aimon_web.c): Microsoft's WebView2 loader, 32-bit (BSD-3-Clause, assets/webview2/LICENSE.txt)
 WEBVIEW2LOADER RCDATA "assets/webview2/WebView2Loader.dll"

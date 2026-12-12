@@ -19,8 +19,8 @@ typedef struct {
 /* hint may be NULL. Returns TRUE when the art was drawn. */
 BOOL aimon_draw_empty(GpGraphics *g, GpSolidFill *br, int which, const RECT *area, const AeStyle *st, const WCHAR *title, const WCHAR *hint);
 
-/* For the preview tools only: every view gets a flat 320x240 translucent grey block (a stand-in that shows where the art goes and
-   how much room it takes, never art) while the PNG resources are not in the build. */
+/* For the preview tools only (they have no resources): every view gets assets/ui/pc/empty-*.png from the current folder, or, when
+   that file is missing, a flat 320x240 translucent grey block (a stand-in for the room, never art). */
 void aimon_empty_use_placeholders(void);
 
 #endif
