@@ -200,17 +200,17 @@ function alList(items, now) {
 /* every row but the one being edited, drawn in place */
 function alRows(items, now) {
   var box = $('alarmList'), seen = {};
-  box._rendered = null;
+  box._rendered = null;   // the list as a whole is no longer what stableHtml last drew
   Array.prototype.forEach.call(box.querySelectorAll('li[data-al]'), function (li) {
     var id = li.dataset.al, i = items.filter(function (x) { return x.id === id; })[0];
     seen[id] = 1;
     if (id === al.editing) return;
-    if (i) li.innerHTML = alRow(i, now); else li.remove();
+    if (i) stableSwap(li, alRow(i, now)); else li.remove();
   });
   items.forEach(function (i) {
     if (seen[i.id]) return;
     var li = document.createElement('li');
-    li.dataset.al = i.id; li.innerHTML = alRow(i, now);
+    li.dataset.al = i.id; stableSwap(li, alRow(i, now));
     box.appendChild(li);
   });
 }

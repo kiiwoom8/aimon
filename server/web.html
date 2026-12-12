@@ -985,17 +985,47 @@ var HERE_KEY = 'aimonWebHere';
 function storeHere(v) { try { if (v) localStorage.setItem(HERE_KEY, v); else localStorage.removeItem(HERE_KEY); } catch (e) {} }
 function hereDev() { try { return localStorage.getItem(HERE_KEY) || ''; } catch (e) { return ''; } }
 function $(id) { return document.getElementById(id); }
-function stableHtml(id, html) {
-  var box = $(id);
-  if (box._rendered === html && box.hasChildNodes()) return;
+/* A live redraw keeps the focused control: found again by its identity (id, data-*, label, href) and its place among the
+   controls of the same identity. A gone control puts focus on the box's own text field, else on the box (tabindex -1): never
+   on another action button, never on <body>. While an IME composes in a text field of the box the swap waits (it would end the
+   composition) and runs when the composition ends. */
+var composing = false, stablePending = {};
+var STABLE_CONTROLS = 'button,input,select,summary,textarea,a[href],[tabindex],[role=button]';
+function stableIdentity(el) {
+  if (el.id) return el.id;
+  var ds = JSON.stringify(el.tagName === 'SUMMARY' ? el.parentNode.dataset : el.dataset);
+  return ds !== '{}' ? ds : el.tagName + '|' + (el.getAttribute('aria-label') || el.getAttribute('href') || el.getAttribute('name') || el.textContent.slice(0, 40));
+}
+document.addEventListener('compositionstart', function () { composing = true; }, true);
+document.addEventListener('compositionend', function () {
+  composing = false;
+  setTimeout(function () { Object.keys(stablePending).forEach(function (id) { var h = stablePending[id]; delete stablePending[id]; stableHtml(id, h); }); }, 0);
+}, true);
+function stableHtml(id, html) { stableSwap($(id), html, id); }
+function stableSwap(box, html, id) {
+  id = id || box.id || box.dataset.al || '';
+  if (box._rendered === html && box.hasChildNodes()) { delete stablePending[id]; return; }
   var active = box.contains(document.activeElement) ? document.activeElement : null;
-  var controls = 'button,input,select,summary';
-  var identity = function (el) { return el.id || JSON.stringify(el.tagName === 'SUMMARY' ? el.parentNode.dataset : el.dataset); };
-  var key = active && identity(active);
+  if (composing && active && /^(INPUT|TEXTAREA)$/.test(active.tagName)) { if (box.id) stablePending[id] = html; return; }
+  delete stablePending[id];
+  var key = null, nth = 0, sel = null;
+  if (active) {
+    key = stableIdentity(active);
+    nth = Array.from(box.querySelectorAll(STABLE_CONTROLS)).filter(function (el) { return stableIdentity(el) === key; }).indexOf(active);
+    try { if (active.selectionStart != null) sel = [active.selectionStart, active.selectionEnd]; } catch (e) {}
+  }
   box.innerHTML = html; box._rendered = html;
   if (active) {
-    var next = Array.from(box.querySelectorAll(controls)).find(function (el) { return identity(el) === key; });
-    if (next) next.focus({preventScroll:true});
+    var same = Array.from(box.querySelectorAll(STABLE_CONTROLS)).filter(function (el) { return stableIdentity(el) === key && !el.disabled; });
+    var next = same[Math.min(Math.max(nth, 0), same.length - 1)];
+    if (next) {
+      next.focus({preventScroll:true});
+      if (sel) { try { next.setSelectionRange(sel[0], sel[1]); } catch (e) {} }
+    } else {
+      var field = box.querySelector('textarea,input[type=text],input[type=search],input:not([type])');
+      if (!field) { box.tabIndex = -1; field = box; }
+      field.focus({preventScroll:true});
+    }
   }
 }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }

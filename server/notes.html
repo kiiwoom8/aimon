@@ -1740,7 +1740,7 @@ function clSaidDraw() {
     h = esc(line) + (s.day !== cl.day ? ' <button type="button" class="chip" data-cl-goto="' + esc(s.day) + '">' + esc(t('그 날 보기')) + '</button>' : '');
   }
   var box = $('clSaid');
-  if (box._h !== h) { box._h = h; box.innerHTML = h; }
+  if (box._h !== h) { box._h = h; stableSwap(box, h); }
 }
 
 /* ---- the 고치기 panel (cl.ed is its working copy; clEdRead takes the fields' values into it before every draw) */
