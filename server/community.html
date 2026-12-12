@@ -155,13 +155,13 @@ function drawCatalog() {
   var order = $('catalogSort').value;
   if (order === 'popular') matches.sort(function (a, b) { return (b.installs || 0) - (a.installs || 0) || b.publishedAt - a.publishedAt; });
   else if (order === 'mine') matches = matches.filter(function (m) { return m.mine; });
-  $('catalogNote').textContent = matches.length ? t('모듈 {n}개', { n: matches.length }) :
-    term ? '검색 결과가 없어요.' : order === 'mine' ? '아직 출시한 모듈이 없어요.' : '아직 공개된 모듈이 없어요. 첫 모듈을 출시해 보세요.';
-  stableHtml('catalog', matches.map(catalogCard).join(''));
+  var none = !matches.length && !term ? (order === 'mine' ? '아직 출시한 모듈이 없어요.' : '아직 공개된 모듈이 없어요. 첫 모듈을 출시해 보세요.') : '';   // a search miss stays a line of text
+  $('catalogNote').textContent = matches.length ? t('모듈 {n}개', { n: matches.length }) : none ? '' : '검색 결과가 없어요.';
+  stableHtml('catalog', none ? emptyState('empty-community', none) : matches.map(catalogCard).join(''));
 }
 function drawLibrary() {
   drawCatalog();
-  stableHtml('installed', library.installed.map(installedCard).join('') || '<p class="mute">아직 설치한 모듈이 없어요. 아래 커뮤니티에서 골라 보세요.</p>');
+  stableHtml('installed', library.installed.map(installedCard).join('') || emptyState('empty-community', '아직 설치한 모듈이 없어요. 아래 커뮤니티에서 골라 보세요.'));
   drawCountdowns();
 }
 

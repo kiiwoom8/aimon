@@ -292,7 +292,9 @@ Let's Encrypt that Caddy renews itself. No Google banner, no Apps Script frame, 
     and reference (`assets/species/<line>/art/<form>/hubs/sit@4x.png`, `reference@4x.png`) as `fitPet` did (cropped to the
     drawing, alpha above 24, a square 1.12 times the longer side) into 256 px WebP `/p/<hash>.webp`, listed in `window.AIMON_PICS`
     (`{"<line>/<form>": {sit, ref}}`); the page takes those first, then GitHub. Caddy keeps `/fonts/*` and `/p/*` a year
-    (`immutable`); downloads and fitted pictures are cached in `build/web-cache`. Without Pillow the page takes the pictures from
+    (`immutable`); downloads and fitted pictures are cached in `build/web-cache`.
+    The empty-state pictures and the welcome hero (`assets/ui/<name>.png`, from ChatGPT or Gemini, never edited) are scaled to WebP the same way, listed in
+    `window.AIMON_ART` (`{name: "/p/..webp"}`); a picture that is missing is left out and the page shows text only. Without Pillow the page takes the pictures from
     GitHub; a font that cannot be fetched keeps its CDN link.
   - Look tokens (Aimon UI 2, 2026-12-12): `server/web.html`'s `:root` is the page's token block; its scales (space, radius, type, elevation, motion) sit between
     `aimon-scales:begin` / `:end`, and `tools/build_web.py` copies that block into `login.html`, the welcome template, `status.html` and the privacy pages at

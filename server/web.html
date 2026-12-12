@@ -270,8 +270,14 @@ window.AIMON_FIRST = (function () {
   /* ---------- PvP ---------- */
   .rating { display:flex; align-items:flex-end; gap:var(--sp-4); flex-wrap:wrap; }
   .rating .big { font-size:var(--fs-disp); font-weight:800; letter-spacing:-.04em; line-height:1; }
-  .empty { display:flex; flex-direction:column; align-items:center; text-align:center; gap:var(--sp-2); padding:28px var(--sp-3); }
-  .empty .ms { font-size:36px; color:var(--ink-3); width:auto; }
+  /* empty state (DESIGN.md "Empty state"): art 160 tall (4:3), title, one line, a tonal button only where an action exists; no card */
+  .empty { display:flex; flex-direction:column; align-items:center; text-align:center; max-width:320px; margin:0 auto; padding:var(--sp-6) var(--sp-3); }
+  .empty-art { display:block; width:213px; max-width:100%; height:auto; aspect-ratio:4/3; margin-bottom:var(--sp-3); }
+  .empty-t { font-size:var(--fs-title-s); font-weight:600; color:var(--ink); line-height:1.35; }
+  .empty-l { font-size:var(--fs-sm); color:var(--ink-2); margin-top:var(--sp-1); }
+  .empty .btn { margin-top:var(--sp-3); }
+  .empty-li { list-style:none; }
+  .catalog-grid > .empty { grid-column:1 / -1; }
 
   /* ---------- 모듈 ---------- */
   .mod-ico { width:40px; height:40px; border-radius:var(--r-md); display:grid; place-items:center; background:var(--acc-soft); color:var(--acc); flex:none; }
@@ -1112,6 +1118,33 @@ function stableSwap(box, html, id) {
   }
 }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+/* an empty list: the picture (window.AIMON_ART from build_web.py, left out until assets/ui has it), a title, one line, a button */
+function emptyState(art, title, line, btn) {
+  var src = (window.AIMON_ART || {})[art];
+  return '<div class="empty">' + (src ? '<img class="empty-art" src="' + src + '" width="213" height="160" alt="" loading="lazy" decoding="async">' : '') +
+    '<span class="empty-t">' + esc(title) + '</span>' + (line ? '<span class="empty-l">' + esc(line) + '</span>' : '') + (btn || '') + '</div>';
+}
+if (typeof MutationObserver === 'function') new MutationObserver(queueFit).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });   // a tab shown by clearing hidden counts too
+/* the art stays only while the whole block fits the view (below the header, above the tab bar) with 24 px above and below
+   (DESIGN.md "Empty state"); otherwise the text stays alone. Padding is the 24 px, so the block's own height is the test. */
+var fitQueued = false;
+function fitEmpty() {
+  fitQueued = false;
+  if (!document.querySelector('.empty')) return;
+  var head = document.querySelector('header'), tabs = document.querySelector('nav.tabs');
+  var chrome = (head ? head.offsetHeight : 0) + (tabs && getComputedStyle(tabs).position === 'fixed' ? tabs.offsetHeight : 0);
+  var room = window.innerHeight - chrome;
+  Array.prototype.forEach.call(document.querySelectorAll('.empty'), function (e) {
+    var art = e.querySelector('.empty-art');
+    if (!art || !e.offsetParent) return;
+    var gap = parseFloat(getComputedStyle(art).marginBottom) || 0;
+    var off = art.style.display === 'none';
+    var full = off ? e.offsetHeight + 160 + gap : e.offsetHeight;
+    art.style.display = full > room ? 'none' : '';
+  });
+}
+function queueFit() { if (!fitQueued) { fitQueued = true; requestAnimationFrame(fitEmpty); } }
+window.addEventListener('resize', queueFit);
 function icon(name, cls) { return '<span class="ms' + (cls ? ' ' + cls : '') + '" aria-hidden="true">' + name + '</span>'; }
 /* Every user-facing string of the undo toast, in one table (a later translation worker finds them here; the
    page's older strings stay where they are). */

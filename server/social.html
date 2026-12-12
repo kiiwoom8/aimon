@@ -183,7 +183,7 @@ function renderIdeas(v) {
     return '<div class="so-idea">' + (m.pick ? '<span class="chip acc">' + esc(S('monthBadge')) + '</span>' : '') + ideaBody(m) + '<div class="row">' +
       (m.mine ? '' : '<button class="btn sm ghost" data-id-report="' + esc(m.id) + '" data-name="' + esc(m.name) + '"' + (m.reported ? ' disabled' : '') + '>' + icon('flag') + esc(m.reported ? S('reported') : S('reportBtn')) + '</button>') +
       '</div></div>';
-  }).join('') || '<p class="mute">' + esc(S('pubEmpty')) + '</p>');
+  }).join('') || emptyState('empty-community', S('pubEmpty')));
 }
 function ideasLoad() { if (token) call('ideaList', [], renderIdeas); }
 function loadIdeaAdmin(force) {

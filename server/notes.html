@@ -416,8 +416,8 @@ function ntDraw() {
       var other = memo ? 'todo' : 'memo';
       h = '<li class="mute nt-empty">' + esc(t('찾는 메모가 없어요.')) + (counts[other] ? '<button type="button" class="btn sm" data-nt-tab-go="' + other + '">' +
         esc(t('{list}에서 {n}개 보기', { list: memo ? t('할 일') : t('메모장'), n: counts[other] })) + '</button>' : '') + '</li>';
-    } else if (cal) h = '<li class="mute nt-empty">' + esc(t('이 날 할 일이 없어요.')) + (nt.calDay > ntToday() ? ' ' + esc(t('추가하면 이 날 9:00 할 일이 돼요.')) : '') + '</li>';
-    else h = '<li class="mute nt-empty">' + esc(memo ? t('아직 메모장이 비어 있어요.') : t('아직 메모가 없어요.')) + '</li>';
+    } else if (cal) h = '<li class="empty-li">' + emptyState('empty-calendar', t('이 날 할 일이 없어요.'), nt.calDay > ntToday() ? t('추가하면 이 날 9:00 할 일이 돼요.') : '') + '</li>';
+    else h = '<li class="empty-li">' + emptyState('empty-notes', memo ? t('아직 메모장이 비어 있어요.') : t('아직 메모가 없어요.')) + '</li>';
   }
   // a redraw keeps what is being typed in an open edit panel, in that note's panel only (another note's 고치기 opened meanwhile
   // got the first note's text, and 저장 wrote it over the second note)
@@ -1704,7 +1704,7 @@ function clGridHtml(today) {
 function clListHtml() {
   var rows = clDayRows(cl.day), h = '';
   rows.forEach(function (r) { h += r.todo ? clTodoRow(r) : clRow(r); });
-  return h || '<li class="mute nt-empty">' + esc(t('일정이 없어요')) + '</li>';
+  return h || '<li class="empty-li">' + emptyState('empty-calendar', t('일정이 없어요')) + '</li>';
 }
 function clTodoRow(r) {
   return '<li class="nt-row cl-row"><span class="cl-c hol"></span><span class="cl-time">' + esc(r.t) + '</span>' +

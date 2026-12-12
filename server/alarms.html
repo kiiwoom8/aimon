@@ -193,7 +193,7 @@ function alList(items, now) {
   if (!h) {
     h = !al.v ? (al.loading || !al.readAt ? '<li><div class="skel" style="height:52px;border-radius:var(--r-md)"></div></li>'
       : '<li><button type="button" class="btn sm" data-al-reload="1">' + esc(t('다시 불러오기')) + '</button></li>')
-      : '<li class="mute">' + esc(t('아직 알람이 없어요.')) + '</li>';
+      : '<li class="empty-li">' + emptyState('empty-alarms', t('아직 알람이 없어요.')) + '</li>';
   }
   stableHtml('alarmList', h);
 }

@@ -7,7 +7,7 @@ web app manifest; plus everything in web/static/. Standard library only, except 
 Speed (docs/SERVER.md "The web page"): the page's two font stylesheets (Pretendard from jsDelivr, the Material Symbols
 icons from Google Fonts) are fetched here and inlined, their font files served by this host as /fonts/<hash>.woff2, so
 the page asks no other server before it draws; each pet's sit pose and reference are fitted (the page's fitPet: cropped
-to the drawing, a square with 12 % air) into 256 px WebP files /p/<hash>.webp, listed in window.AIMON_PICS. Names carry
+to the drawing, a square with 12 % air) into 256 px WebP files /p/<hash>.webp, listed in window.AIMON_PICS; the empty-state pictures and the welcome hero (assets/ui/*.png) become WebP /p/<hash>.webp, listed in window.AIMON_ART. Names carry
 the content's hash, so the Caddyfile lets browsers keep them a year. Downloads are kept in build/web-cache. A font that
 cannot be fetched leaves its stylesheet link as it was; without Pillow the page takes the pictures from GitHub as before.
 
@@ -147,6 +147,32 @@ def hashed(out: pathlib.Path, folder: str, data: bytes, ext: str) -> str:
     return "/%s/%s" % (folder, name)
 
 
+UI_ART = {"empty-notes": (426, 320), "empty-alarms": (426, 320), "empty-calendar": (426, 320), "empty-community": (426, 320),
+          "empty-parcels": (426, 320), "empty-offline": (426, 320), "welcome-hero": (640, 480)}
+
+
+def ui_art(out: pathlib.Path) -> dict:
+    """{"empty-notes": "/p/<hash>.webp", ...}: the empty-state pictures and the welcome hero in assets/ui/<name>.png (4:3,
+    from ChatGPT or Gemini, never edited here), scaled to 2x of what the page shows (213x160, the hero 320x240) as WebP with
+    their alpha. A picture that is not there yet (or no Pillow) is left out and the page draws the empty state without art."""
+    found = {n: ROOT / "assets" / "ui" / (n + ".png") for n in UI_ART}
+    found = {n: f for n, f in found.items() if f.is_file()}
+    if not found:
+        return {}
+    try:
+        from PIL import Image
+    except ImportError:
+        print("build_web: no Pillow, the empty states have no pictures", file=sys.stderr)
+        return {}
+    art = {}
+    for name, f in sorted(found.items()):
+        im = Image.open(f).convert("RGBA").resize(UI_ART[name], Image.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, "WEBP", quality=90, method=6)
+        art[name] = hashed(out, "p", buf.getvalue(), ".webp")
+    return art
+
+
 def own_fonts(page: str, out: pathlib.Path) -> str:
     """the page's external font stylesheets inlined, their fonts on this host; the icon font preloaded"""
     links = re.findall(r'<link rel="stylesheet" href="(https://[^"]+)">\n', page)
@@ -247,6 +273,7 @@ def build(out: pathlib.Path) -> pathlib.Path:
         shutil.rmtree(out / old, ignore_errors=True)
     page = own_fonts(page, out)
     pics = pet_pictures(out)
+    art = ui_art(out)
     head = ('<meta charset="utf-8">\n'
             '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
             '<title>아이몬</title>\n'
@@ -255,7 +282,7 @@ def build(out: pathlib.Path) -> pathlib.Path:
             '<link rel="icon" href="/favicon.png" type="image/png">\n'
             '<link rel="apple-touch-icon" href="/apple-touch-icon.png">\n'
             '<link rel="manifest" href="/manifest.webmanifest">\n'
-            '<script>window.AIMON_API = %s; window.AIMON_PICS = %s;</script>' % (roles("light")["bg"], roles("dark")["bg"], _js(api), _json(pics)))
+            '<script>window.AIMON_API = %s; window.AIMON_PICS = %s; window.AIMON_ART = %s;</script>' % (roles("light")["bg"], roles("dark")["bg"], _js(api), _json(pics), _json(art)))
     page = fill(page, '<meta charset="utf-8">', head)
     if "<?" in page:
         sys.exit("server/web.html: an Apps Script template tag is left: %s" % page[page.index("<?"):][:60])
@@ -281,11 +308,11 @@ def build(out: pathlib.Path) -> pathlib.Path:
         if policy.count("{{CONTACT}}") != 1:
             sys.exit("web/%s: expected one {{CONTACT}}" % name)
         (out / name).write_text(with_scales(policy.replace("{{CONTACT}}", html.escape(contact())), "web/" + name), encoding="utf-8", newline="\n")
-    welcome(out)
+    welcome(out, art)
     return out / "index.html"
 
 
-def welcome(out: pathlib.Path) -> None:
+def welcome(out: pathlib.Path, art: dict) -> None:
     """The landing page /welcome/ (web/welcome/: template.html + strings.json): the Korean original at
     welcome/index.html, English at welcome/en.html, Japanese at welcome/ja.html. The demo video
     welcome/demo.mp4 is never built: the owner puts it on the VM, the page shows it only when it exists."""
@@ -301,6 +328,7 @@ def welcome(out: pathlib.Path) -> None:
         if set(strings[lang]) != keys:
             sys.exit("web/welcome/strings.json: %s differs from ko in %s" % (lang, sorted(set(strings[lang]) ^ keys)))
         values = dict(shared, lang=lang)
+        values["hero_art"] = ('<img class="hero-art" src="%s" alt="" width="320" height="240" fetchpriority="high" decoding="async">' % art["welcome-hero"]) if "welcome-hero" in art else ""
         for other in ("ko", "en", "ja"):
             values["cur_" + other] = ' aria-current="page"' if other == lang else ""
         for k, v in strings[lang].items():
