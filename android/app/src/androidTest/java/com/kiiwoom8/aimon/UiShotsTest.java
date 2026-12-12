@@ -106,6 +106,10 @@ public class UiShotsTest {
             s.setItems(l);
             float d = c.getResources().getDisplayMetrics().density;
             shot(s, Math.round(360 * d), Math.round(720 * d), new File(dir, "notes-" + (night ? "dark" : "light") + "-ts" + tsize + ".png"));
+            if (tsize == 0) {   // the empty state, with its art
+                s.setItems(new ArrayList<Notes.Item>());
+                shot(s, Math.round(360 * d), Math.round(720 * d), new File(dir, "notes-empty-" + (night ? "dark" : "light") + ".png"));
+            }
         }
     }
 
