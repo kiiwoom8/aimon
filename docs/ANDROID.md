@@ -68,7 +68,7 @@ saved edit, the open sheet holding it again). The list shows at once from `Notes
 
 **Phone wake handoff**: Screen-on with no keyguard, or unlock, asks for Aimon through the relay and an away-safe presence claim. The relay holder sends its current state when it fits; the phone shows her on the matching handoff or a clear server answer. A locked screen only reconnects. Screen-off cancels the wake generation and parks any in-flight lease; failed wake attempts retry briefly. Presence writes have a separate ordered queue.
 
-**Away and back**: the loop does not run while the screen is dark, so `TailmonService` tells the core how long it was (`TailmonBrain.back`, `tm_core_user_back`) when the screen comes on with her parked here: under 30 s nothing, from 30 s one greeting (the happy reaction), from 2 minutes she is found asleep and wakes first. The PC does the same live (`tm_core_user_away`).
+**Away and back**: the loop does not run while the screen is dark, so `TailmonService` tells the core how long it was (`TailmonBrain.back`, `tm_core_user_back`) when she returns after the screen was dark with her parked here: under 30 s nothing, from 30 s one greeting (the happy reaction), from 2 minutes she is found asleep and wakes first. The PC does the same live (`tm_core_user_away`).
 
 **Battery mode** (설정 → 이 폰 → 배터리 절약 모드, on by default, the phone's own `saver` pref, `AimonApp.setBatterySaver`): on battery saver, or under 20 % and not plugged in, `TailmonService.updatePower` (battery, power and saver broadcasts) lowers her drawing to about 30 frames a second (`FRAME_SAVER_NS`); plugged in, or with the setting off, she draws on every refresh again. No frame is drawn on a dark screen (the loop stops at screen off and `doFrame` stops it again if it ran).
 
