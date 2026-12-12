@@ -344,7 +344,7 @@
     "ready"
    ],
    "first": "ready",
-   "anchor": "contact",
+   "anchor": "centroid",
    "scale": "first",
    "ms": "120",
    "action": "using a SPECIAL MOVE (body pose only; the magic effect is drawn separately, so draw NO effect, sparkle or light)",

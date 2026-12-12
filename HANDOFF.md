@@ -1,9 +1,9 @@
 # Update (2026-12-12): Porong and Cogi clips from ChatGPT sheets
-- Done and packed (dense, >= 1,000 distinct images): Porong blink, run_start, run_stop, wave; Cogi blink, run_start, run_stop, guard.
+- Done and packed (dense, >= 1,000 distinct images): Porong blink, run_start, run_stop, wave; Cogi blink, run_start, run_stop, guard, skill (anchor centroid, 17 drawings).
   Blink sheets come back on a flat near-white background: `aimon_key_white.py` first, then `aimon_eye_edit.py` (overlap 0.93-0.96).
   run_stop needs `refine_max_step` 0.09 in the plan (8 drawings, limit 8).
-- Still open: Cogi `skill` and `wave` fail the art gate (a drawing touches the cell edge, 24 px body-centre jump / 5 px feet slide):
-  they need a compact redraw. Porong/Cogi 'ink pop' of the hub drawings is untouched.
+- Still open: Cogi `wave` fails the art gate with both takes (a drawing touches the cell edge, even after `aimon_align_front.py ... cogi wave`):
+  it needs a compact redraw. Porong/Cogi 'ink pop' of the hub drawings is untouched.
 
 # Handoff (2026-12-10): animation repairs, what still needs drawings
 
