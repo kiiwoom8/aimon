@@ -2028,7 +2028,7 @@ static void relay_on_msg(const TpResult *r)
         free_known = !g_owner && g_known_free;
         // hidden for this very device's summon (g_hold_to) and it goes dark again within the hold (phone on, then off):
         // she is takeable now, not after the 15 s; the server may not have moved her to it yet (g_owner still TRUE)
-        holding_for = g_hold_until && g_hold_to[0] && strcmp(g_hold_to, r->rby) == 0;
+        holding_for = r->rparked && g_hold_until && g_hold_to[0] && strcmp(g_hold_to, r->rby) == 0;
         if (!secretary_presence_hidden() || r->seq < g_seq - (g_owner ? 1 : 0) || !(from_known || free_known || holding_for)) break;
         if (r->rparked) {
             // a holder went dark (sleep, lock, display off, phone screen off): a PC in use takes her at once, as it
@@ -2036,8 +2036,15 @@ static void relay_on_msg(const TpResult *r)
             // refused while that device holds a live lease, so a later screen-on there wins)
             if ((g_owner && !holding_for) || input_session_away() || !GetLastInputInfo(&lii) || GetTickCount() - lii.dwTime >= 60000) break;
             InterlockedExchange(&g_takeable, 1);
-            relay_show(r->rby, NULL);
-            enqueue(TP_CMD_CLAIM, "wake", 0);
+            if (holding_for) {
+                // The park may be older than a newer screen-on there (same seq, no filter rejects it): no provisional
+                // redraw, only the authoritative `wake`; the hold ends so its answer may show her (refused: the phone's)
+                g_hold_until = 0;
+                enqueue(TP_CMD_CLAIM, "wake", 0);
+            } else {
+                relay_show(r->rby, NULL);
+                enqueue(TP_CMD_CLAIM, "wake", 0);
+            }
         } else if (r->rto[0] && strcmp(r->rto, g_me) == 0 && !summon_cancelled(r->rre)) {
             relay_show(r->rby, r->has_state ? r->state : NULL);
         }
