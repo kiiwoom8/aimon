@@ -1286,7 +1286,12 @@ public class TailmonService extends Service {
                     || !(fromKnown || freeKnown || provisionalHolder)) return;
             if (present) {
                 if (wakeTaking && prov && !m.optBoolean("parked") && to.equals(me)
-                        && wakeNonces.contains(m.optString("re"))) wakeRelayProof = true;
+                        && wakeNonces.contains(m.optString("re"))) {
+                    wakeRelayProof = true;
+                    provFrom = by;
+                    Object state = m.opt("state");
+                    if (state != null && state != JSONObject.NULL) brain.arrive(state);
+                }
                 return;
             }
             if (m.optBoolean("parked")) {
