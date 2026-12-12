@@ -1670,6 +1670,9 @@ function orderDialog(o) {
   dlg.textContent = "";
   dlg.append(h("h2", null, "작업 지시"), h("div", {class: "mu sm", style: {margin: "4px 0 8px"}}, o.title), h("label", {class: "fld"}, h("span", null, o.noteLabel), note), h("div", {class: "mu sm"}, "보낼 글"), pre,
     h("div", {style: {margin: "8px 0"}}, pk), h("div", {class: "row"}, sendB, h("button", {class: "btn", onclick: () => dlg.close()}, "닫기")), h("details", null, h("summary", null, "보낸 지시"), sentList()));
+  // Esc or 닫기 returns the focus to the button that opened it, also when a refresh redrew the page meanwhile
+  const back = focusSig($("#main")), main = $("#main");
+  dlg.addEventListener("close", () => { const a = document.activeElement; if ((!a || a === document.body || dlg.contains(a)) && back) { const el = focusFind(main.isConnected ? $("#main") : main, back); if (el) el.focus({preventScroll: true}); } }, {once: true});
   dlg.showModal(); note.focus();
 }
 

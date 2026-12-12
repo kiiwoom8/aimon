@@ -489,6 +489,25 @@ def menu_a11y(pg):
     pg.click('#noteMenuBtn')
     pg.mouse.click(5, 5)
     check(not vis(pg, '#noteMenu'), 'menu: a click outside closes it')
+    # a menu item chosen by key leads somewhere that holds the focus, and Back / Esc return it to the menu button
+    pg.focus('#noteMenuBtn')
+    pg.keyboard.press('Enter')
+    pg.keyboard.press('Enter')
+    pg.wait_for_function("document.getElementById('noteArcHead') && !document.getElementById('noteArcHead').hidden")
+    at = pg.evaluate("document.activeElement.id || document.activeElement.tagName")
+    check(at != 'BODY', 'menu: the archive view holds the focus (%s)' % at)
+    pg.focus('#noteArcBack')
+    pg.keyboard.press('Enter')
+    at = pg.evaluate("document.activeElement.id || document.activeElement.tagName")
+    check(at == 'noteMenuBtn', 'menu: Back from the archive returns the focus to the menu button (%s)' % at)
+    pg.keyboard.press('Enter')
+    pg.keyboard.press('ArrowDown')
+    pg.keyboard.press('Enter')
+    pg.wait_for_function("document.getElementById('ntImpDlg').open")
+    pg.keyboard.press('Escape')
+    pg.wait_for_timeout(150)
+    at = pg.evaluate("document.activeElement.id || document.activeElement.tagName")
+    check(at == 'noteMenuBtn', 'menu: Esc from the import sheet returns the focus to the menu button (%s)' % at)
 
 
 def main():

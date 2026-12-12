@@ -1,7 +1,10 @@
 """The web page's text must fit its boxes (Kim 2026-12-11: at phone width, English, 설정 > 말풍선 테마 "Night sky" / "Cherry blossom" wrapped
 to two lines and spilled out of the grey pill). The built page is opened at 320 / 360 / 412 / 1000 px in ko, en and ja, every tab and the pages
 inside 모듈 are shown, and every visible button, chip, pill and segment is measured: its text must not be wider or taller than its box, and
-the box must not leave its parent. The page is also checked for sideways scrolling. The server is faked (no network).
+the box must not leave its parent. A second pass measures the text containers: headings, list rows, table cells, cards, captions, the toast.
+Cut text (`text-overflow: ellipsis`, `line-clamp`) must carry the whole text in a `title` or `aria-label`, and no text may be wider than its box
+unless the box scrolls. The 알람 page is filled with long labels and the 메모 page with long notes so lists are measured too. The page is also
+checked for sideways scrolling. The server is faked (no network).
     python tools/build_web.py && python -X utf8 tools/overflow_web_test.py [build/web] [--pics DIR]
 """
 import functools
@@ -73,6 +76,57 @@ MEASURE = """
 })()
 """
 
+# text containers: what a text sits in when it is not a control
+MEASURE_TEXT = """
+(function () {
+  var out = [];
+  var sel = 'h1, h2, h3, h4, .page-title, li, td, th, .card > p, .card-head, .mute, .faint, .hint, label, dt, dd, #msg, .al-label, .al-sub, .al-time, .nt-text, .nt-meta, [class*=title], [class*=name], [class*=label]';
+  function visible(e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; }
+  function scrolls(e) {
+    for (var p = e; p; p = p.parentElement) { var o = getComputedStyle(p); if (/(auto|scroll)/.test(o.overflowX) && p.scrollWidth > p.clientWidth + 1) return true; }
+    return false;
+  }
+  function name(e) { return (e.id ? '#' + e.id : e.tagName.toLowerCase() + (e.className && e.className.baseVal === undefined ? '.' + String(e.className).trim().split(/\\s+/).slice(0, 2).join('.') : '')) + ' "' + (e.textContent || '').trim().slice(0, 24) + '"'; }
+  Array.from(document.querySelectorAll(sel)).forEach(function (e) {
+    if (!visible(e) || e.closest('svg, dialog:not([open]), [hidden]') || e.closest('.ms')) return;
+    var cs = getComputedStyle(e), r = e.getBoundingClientRect();
+    var own = Array.from(e.childNodes).some(function (n) { return n.nodeType === 3 && n.textContent.trim(); });
+    if (!own) return;
+    var cut = e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1;
+    var clamp = cs.webkitLineClamp && cs.webkitLineClamp !== 'none';
+    if ((cs.textOverflow === 'ellipsis' || clamp) && cut) {
+      // the whole text is reachable: a tooltip, or the row's own 전체 보기 button
+      var full = e.title || e.getAttribute('aria-label') || (e.closest('[title]') || {}).title || (e.parentNode && e.parentNode.querySelector('.nt-full:not([hidden])'));
+      if (!full) out.push(['cut-without-title', name(e), e.scrollWidth + ' > ' + e.clientWidth]);
+      return;
+    }
+    if (cut && /(hidden|clip)/.test(cs.overflowX + cs.overflowY) && cs.display !== 'inline') out.push(['clipped', name(e), e.scrollWidth + 'x' + e.scrollHeight + ' > ' + e.clientWidth + 'x' + e.clientHeight]);
+    var rg = document.createRange(); rg.selectNodeContents(e);
+    var t = rg.getBoundingClientRect();
+    if (t.width > 0 && !scrolls(e) && cs.display !== 'inline' && (t.right > r.right + (/^pre/.test(cs.whiteSpace) ? 8 : 1.5) || t.left < r.left - 1.5)) out.push(['wider', name(e), Math.round(t.width) + ' > ' + Math.round(r.width)]);   // pre-wrap: a trailing space hangs out
+    var pr = e.parentElement && e.parentElement.getBoundingClientRect();
+    if (pr && pr.width > 0 && !scrolls(e) && getComputedStyle(e).position !== 'fixed' && cs.display !== 'inline' && (r.right > pr.right + 1.5 && r.left < pr.right) && !e.closest('#msg')) out.push(['leaves', name(e), 'box ..' + Math.round(r.right) + ' in parent ..' + Math.round(pr.right)]);
+  });
+  return out;
+})()
+"""
+
+# long contents for the lists
+SEED = """
+(function () {
+  var long = 'A very long label that keeps going and going without any space-saving word breaks 가나다라마바사아자차카타파하 ' + 'x'.repeat(40);
+  try { if (typeof alView === 'function') alView({now: Date.now(), seq: 5, items: [
+    {id: 'a00000001', kind: 'alarm', label: long, on: 1, t: '07:30', days: 31, at: 0, dev: 'auto', rise: 1, hol: 1, skip: 0, snz: 5, rev: 3, fires: [Date.now() + 3600000]},
+    {id: 'a00000002', kind: 'timer', label: long, on: 1, t: '', days: 0, at: Date.now() + 600000, dev: 'auto', rise: 1, hol: 0, skip: 0, snz: 5, rev: 3, fires: [Date.now() + 600000]},
+    {id: 'a00000003', kind: 'alarm', label: '', on: 0, t: '21:00', days: 127, at: 0, dev: 'phone', rise: 1, hol: 0, skip: 0, snz: 10, rev: 2}]}); } catch (e) { window.__seedError = String(e); }
+  try { if (typeof ntRender === 'function') ntRender({seq: 3, feat: 2, items: [
+    {id: 'n00000001', k: 0, text: long + ' ' + long, at: Date.now() - 86400000, c: 0, pin: 1},
+    {id: 'n00000002', k: 0, text: 'LongWord' + 'x'.repeat(120), at: Date.now() - 86400000, c: 3},
+    {id: 'n00000003', k: 1, text: '[ ] ' + long + '\\n[x] done', at: Date.now() - 3600000, c: 0}]}); } catch (e) { window.__seedError = (window.__seedError || '') + String(e); }
+  try { say(long + ' ' + long); } catch (e) {}
+})()
+"""
+
 fails, passed = [], [0]
 
 
@@ -112,7 +166,18 @@ def run(browser, lang, locale, width):
         if PICS:
             PICS.mkdir(parents=True, exist_ok=True)
             pg.screenshot(path=str(PICS / (label.replace(' ', '_').replace('/', '-') + '.png')), full_page=True)
-        found = pg.evaluate(MEASURE)
+        if mod in ('alarm', 'note') or view == 'community':
+            pg.evaluate(SEED)
+            pg.wait_for_timeout(60)
+            want = {'alarm': '.al-row', 'note': '.nt-row'}.get(mod)
+            if want:   # the seeded lists are really on the page, or the measuring above proves nothing
+                check(pg.locator(want).count() > 0, '%s %d %s: the seeded list is drawn (%s)' % (lang, width, mod, want))
+        found = pg.evaluate(MEASURE) + pg.evaluate(MEASURE_TEXT)
+        if mod == 'note':   # the memo list too
+            pg.evaluate("nt.tab = 'memo'; ntDraw()")
+            check(pg.locator('.nt-row').count() > 0, '%s %d memo list is drawn' % (lang, width))
+            found += pg.evaluate(MEASURE) + pg.evaluate(MEASURE_TEXT)
+            pg.evaluate("nt.tab = 'todo'; ntDraw()")
         for kind, what, detail in found:
             key = (kind, what)
             if key in seen:

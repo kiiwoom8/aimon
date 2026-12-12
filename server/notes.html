@@ -1481,6 +1481,7 @@ function ntImpOpen() {
   $('ntImpFile').value = ''; $('ntImpFile').disabled = false;
   $('ntImpSum').textContent = ''; $('ntImpErr').textContent = '';
   $('ntImpGo').disabled = true;
+  $('ntImpDlg')._return = $('noteMenuBtn');   // the menu item that opened it is gone
   $('ntImpDlg').showModal();
 }
 $('ntImpCancel').addEventListener('click', function () { $('ntImpDlg').close(); });
