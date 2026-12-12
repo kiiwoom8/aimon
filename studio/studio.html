@@ -18,6 +18,7 @@ select{padding:4px 8px;border:1px solid var(--bd);border-radius:6px;background:v
 input[type=file]::file-selector-button{font:inherit;padding:4px 12px;margin-right:8px;border:1px solid var(--bd);border-radius:6px;background:var(--pn2);color:var(--tx);cursor:pointer}
 input[type=file]::file-selector-button:hover{border-color:var(--ac)}
 :focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+[tabindex="-1"]:focus-visible{outline:none}   /* a box that only holds the focus after a redraw */
 h1,h2,h3{margin:0;font-weight:650}
 h2{font-size:16px}h3{font-size:14px}
 .top{position:sticky;top:0;z-index:20;background:var(--pn);border-bottom:1px solid var(--bd);padding:8px 16px;display:grid;grid-template-columns:auto 1fr auto auto auto;gap:8px 16px;align-items:center}
@@ -564,7 +565,8 @@ function focusRestore(root, sig, ms = 4000) {
     done(); el.focus({preventScroll: true});
     if (sig.sel) { try { el.setSelectionRange(sig.sel[0], sig.sel[1]); } catch (e) { /* not a text field */ } }
   };
-  const mo = new MutationObserver(try_), tm = setTimeout(done, ms);
+  // the control never came back: the page itself holds the focus (never <body>, never another button or a text field)
+  const mo = new MutationObserver(try_), tm = setTimeout(() => { const lost = mine(); done(); if (lost) { root.tabIndex = -1; root.focus({preventScroll: true}); } }, ms);
   mo.observe(root, {childList: true, subtree: true});
   document.addEventListener("pointerdown", done, true); document.addEventListener("focusin", out, true);
   try_();

@@ -140,6 +140,7 @@ window.AIMON_FIRST = (function () {
   .btn .ms { font-size:18px; }
   .btn:disabled { opacity:.45; cursor:default; }
   :focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+  [tabindex="-1"]:focus-visible { outline:none; }   /* a box that only holds the focus after a redraw */
   input:not([type="checkbox"]), textarea, select { font:inherit; color:var(--ink); background:var(--surface-2); border:1px solid transparent;
     border-radius:10px; padding:9px 12px; width:100%; min-width:0; }
   input:not([type=checkbox]):not([type=radio]):focus, textarea:focus, select:focus { outline:none; border-color:var(--acc); box-shadow:inset 0 0 0 1px var(--acc); background:var(--surface); }   /* a 2 px ring inside the box: nothing clips it */
@@ -988,8 +989,8 @@ function storeHere(v) { try { if (v) localStorage.setItem(HERE_KEY, v); else loc
 function hereDev() { try { return localStorage.getItem(HERE_KEY) || ''; } catch (e) { return ''; } }
 function $(id) { return document.getElementById(id); }
 /* A live redraw keeps the focused control: found again by its identity (id, data-*, label, href) and its place among the
-   controls of the same identity. A gone control puts focus on the box's own text field, else on the box (tabindex -1): never
-   on another action button, never on <body>. While an IME composes in a text field of the box the swap waits (it would end the
+   controls of the same identity. A gone control puts focus on the box itself (tabindex -1): never
+   on another action button, a text field or <body>. While an IME composes in a text field of the box the swap waits (it would end the
    composition) and runs when the composition ends. */
 var composing = false, stablePending = {};
 var STABLE_CONTROLS = 'button,input,select,summary,textarea,a[href],[tabindex],[role=button]';
@@ -1045,10 +1046,8 @@ function stableSwap(box, html, id) {
       next.focus({preventScroll:true});
       if (sel) { try { next.setSelectionRange(sel[0], sel[1]); } catch (e) {} }
     } else {
-      var coarse = window.matchMedia && matchMedia('(pointer:coarse)').matches;   // a touch screen: a field would raise the keyboard
-      var field = coarse ? null : box.querySelector('textarea,input[type=text],input[type=search],input:not([type])');
-      if (!field) { box.tabIndex = -1; field = box; }
-      field.focus({preventScroll:true});
+      box.tabIndex = -1;   // the box itself, on every device: a text field would raise the phone's keyboard and move the caret where the user did not go
+      box.focus({preventScroll:true});
     }
   }
 }
