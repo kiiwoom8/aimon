@@ -75,8 +75,8 @@ static const ARGB accent_dark[6] = {0xff75c8be, 0xff8db8f5, 0xffb8a2ed, 0xffeaa2
 /* ---- radius: docs/DESIGN.md's ladder, and the role each place on the PC has (Aimon UI 2, step 2a) ---- */
 #define AT_R_XS 6            // badges, a checkbox, a keycap
 #define AT_R_SM 10           // fields, chips, buttons, hovers, toasts
-#define AT_R_MD 14           // rows in a group, small cards
-#define AT_R_LG 20           // cards, the bubble, the notice card, menus
+#define AT_R_MD 12           // rows in a group, small cards
+#define AT_R_LG 16           // cards, the bubble, the notice card, menus
 #define AT_R_XL 28           // (the phone's sheet corners)
 #define AT_R_BAR 2           // a thin accent bar, an icon's corner (not a role of the ladder)
 #define AT_R_CHECK AT_R_XS
@@ -95,7 +95,10 @@ static const ARGB accent_dark[6] = {0xff75c8be, 0xff8db8f5, 0xffb8a2ed, 0xffeaa2
 #define AT_SWITCH_W 36
 #define AT_SWITCH_H 22
 #define AT_SWITCH_THUMB 18
+#define AT_TINT_LIGHT 0.12         // a note's colour card: the colour's share of the surface in light
+#define AT_TINT_DARK 0.18          // and in dark
 #define AT_BTN_H 36
+#define AT_ROW_PAD 16              // an alarm row's padding (the clock's list)
 
 /* ---- the bubble's geometry (secretary.c) ---- */
 #define AT_BUBBLE_CARD_X 14        // the card's left edge: room for the shadow, and for the tail on her side
@@ -112,7 +115,7 @@ static const ARGB accent_dark[6] = {0xff75c8be, 0xff8db8f5, 0xffb8a2ed, 0xffeaa2
 #define AT_BUBBLE_SHADOW_PAD 18    // below the card
 #define AT_BUBBLE_QUICK_ROW_H 30
 #define AT_NOTE_H 62               // the 일정 알림 card
-#define AT_NOTE_H_FILE 100         // the received-file card
+#define AT_NOTE_H_FILE 112         // the received-file and alarm card: text, then a 36 px action row (8 gap) and 8 below
 /* the private command menu (secretary.c CM_*) */
 #define AT_MENU_ITEM_H 34
 #define AT_MENU_SEP_H 9
@@ -139,7 +142,9 @@ static const ARGB accent_dark[6] = {0xff75c8be, 0xff8db8f5, 0xffb8a2ed, 0xffeaa2
 #define AT_FS_SM 13
 #define AT_FS_BODY 15
 #define AT_FS_TITLE_S 17
-#define AT_FS_TITLE 20
+#define AT_FS_TITLE 18
+#define AT_FS_BTN 14               // a button's label (500 where the font has it; GDI+ has regular and bold only)
+#define AT_BTN_GAP 8               // between two buttons
 #define AT_FS_DISP_S 24
 #define AT_FS_DISP 30
 /* numerals: times read at a glance (bold); not part of the UI-text steps, so they keep today's sizes */

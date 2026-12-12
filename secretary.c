@@ -1286,7 +1286,7 @@ static int weather_mood;       // 날씨 기분: TM_WEATHER_* (secretary_set_wea
 static WCHAR weather_text[96]; // "서울 · 맑음 12°" for the bubble's header; empty = none
 static DWORD pulse_drawn;      // the recording dot's last redraw
 static GpFontFamily *bubble_family;
-static GpFont *font_title, *font_row, *font_letter, *font_button, *font_strong, *font_small, *font_cap, *font_icon, *font_foot;
+static GpFont *font_title, *font_row, *font_letter, *font_button, *font_strong, *font_small, *font_cap, *font_icon, *font_foot, *font_btn;
 static GpFontFamily *icon_family;   // Segoe Fluent Icons / Segoe MDL2 Assets: the pin and search glyphs (system icon fonts)
 static int bubble_font_ts = -1;     // the text size the fonts were made for
 static GpStringFormat *format_left, *format_center, *format_wrap;   // format_wrap: up to the box's height, trimmed at the end
@@ -1296,7 +1296,7 @@ static REAL pxf(double n) { return (REAL)(n * (double)dpi / 96.0); }
 
 static void bubble_free_fonts(void)
 {
-    GpFont **fonts[] = {&font_title, &font_row, &font_letter, &font_button, &font_strong, &font_small, &font_cap, &font_icon, &font_foot};
+    GpFont **fonts[] = {&font_title, &font_row, &font_letter, &font_button, &font_strong, &font_small, &font_cap, &font_icon, &font_foot, &font_btn};
     size_t i;
     for (i = 0; i < sizeof(fonts) / sizeof(fonts[0]); ++i)
         if (*fonts[i]) { GdipDeleteFont(*fonts[i]); *fonts[i] = NULL; }
@@ -1329,7 +1329,7 @@ static BOOL bubble_fonts(void)
     if (!bubble_font(AT_FS_TITLE_S, FontStyleBold, &font_title) || !bubble_font(AT_FS_BODY, FontStyleRegular, &font_row) ||
         !bubble_font(AT_FS_SM, FontStyleBold, &font_letter) || !bubble_font(AT_FS_SM, FontStyleRegular, &font_button) ||
         !bubble_font(AT_FS_SM, FontStyleBold, &font_strong) || !bubble_font(AT_FS_CAP, FontStyleRegular, &font_small) ||
-        !bubble_font(AT_FS_CAP, FontStyleBold, &font_cap) ||
+        !bubble_font(AT_FS_CAP, FontStyleBold, &font_cap) || !bubble_font(AT_FS_BTN, FontStyleRegular, &font_btn) ||
         GdipCreateFont(bubble_family, pxf(12), FontStyleRegular, UnitPixel, &font_foot) != Ok ||
         GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &format_left) != Ok ||
         GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &format_center) != Ok ||
@@ -2620,7 +2620,12 @@ static int note_height(void) { return note_kind != 0 ? NOTE_H_FILE : NOTE_H; }  
 static int note_close_w(void) { return note_close[0] ? 72 : 46; }
 
 // The button of a file card, in 96-dpi card coordinates.
-static RECT note_button_rect(void) { return (RECT){ITEM_X + 6, CARD_Y + 72, ITEM_X + 6 + 100, CARD_Y + 94}; }
+static RECT note_button_rect(void) { return (RECT){ITEM_X + 6, CARD_Y + 68, ITEM_X + 6 + 100, CARD_Y + 68 + AT_BTN_H}; }   // the primary action: 36 px
+static RECT note_close_rect(void)   // the secondary action, tonal, 8 px from the primary
+{
+    int right = CARD_X + CARD_W - 6;
+    return (RECT){right - note_close_w(), CARD_Y + 68, right, CARD_Y + 68 + AT_BTN_H};
+}
 
 // An alarm's card shows in the corner of the screen while she is not on it.
 static BOOL note_alone(void)
@@ -2677,15 +2682,16 @@ static void draw_note(void)
     if (GdipCreatePen1(card_edge, pxf(bt->hc ? 2 : 1), UnitPixel, &pen) == Ok) GdipDrawPath(g, pen, card);
     if (note_kind != 0) {   // a received file, a finished download, a handoff card, a note or a shortcut tip: its text, a small line, a button (and a close label)
         int tx = ITEM_X + 6, tw = right - 10 - tx;
-        RECT b = note_button_rect();
+        RECT b = note_button_rect(), cb = note_close_rect();
         text96(g, brush, font_strong, format_left, note_title, tx, CARD_Y + 8, tw, 20, bt->ink);
         text96(g, brush, font_strong, format_left, note_when, tx, CARD_Y + 28, tw, 20, bt->acc);
         text96(g, brush, font_small, format_left, note_sub, tx, CARD_Y + 48, tw, 18, bt->ink3);
         if (note_button[0]) {
             fill96(g, brush, b.left, b.top, b.right, b.bottom, AT_R_SM, note_hover ? bt->acc_hover : bt->acc);
-            text96(g, brush, font_small, format_center, note_button, b.left, b.top, b.right - b.left, b.bottom - b.top, bt->acc_ink);
+            text96_fit(g, brush, font_btn, format_center, note_button, b.left, b.top, b.right - b.left, b.bottom - b.top, bt->acc_ink);
         }
-        text96_fit(g, brush, font_small, format_center, note_close[0] ? note_close : TX(T_CLOSE), right - 6 - note_close_w(), CARD_Y + 72, note_close_w(), 22, bt->ink3);   // 닫기
+        fill96(g, brush, cb.left, cb.top, cb.right, cb.bottom, AT_R_SM, bt->surface2);   // tonal: surface-2 under the label
+        text96_fit(g, brush, font_btn, format_center, note_close[0] ? note_close : TX(T_CLOSE), cb.left, cb.top, cb.right - cb.left, cb.bottom - cb.top, bt->ink2);   // 닫기
     } else {
         if (note_hover) fill96(g, brush, right - 6 - 46, CARD_Y + 8, right - 6, CARD_Y + 30, AT_R_SM, bt->surface2);
         text96(g, brush, font_strong, format_left, note_when, ITEM_X + 6, CARD_Y + 8, 140, 22, bt->acc);

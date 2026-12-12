@@ -3996,13 +3996,20 @@ static void archive_icon(GpGraphics *g, const RECT *r, unsigned int col)
     }
 }
 
+// A note's own colour as a card: the colour mixed into the surface, 12 % in light and 18 % in dark (DESIGN.md "Colour card"),
+// so the ink stays the panel's ink; the full colour shows only in the picker dot.
+static unsigned int note_tint(int c)
+{
+    return 0xff000000u | (over(P.surface, fadec(0xff000000u | nc_color_fill(c, P.dark), P.dark ? AT_TINT_DARK : AT_TINT_LIGHT)) & 0xffffff);
+}
+
 static void draw_row(GpGraphics *g, GpSolidFill *br, int i, RECT rr, long long now, double flash, BOOL lifted)
 {
     Row *r = &g_row[i];
     BOOL still = g_mv < 0;
     BOOL hov = still && (((g_hover.k == H_ROW || g_hover.k == H_CHECK || g_hover.k == H_TRASH || g_hover.k == H_MORE) && g_hover.i == i) || (g_hover.k == H_BOX && g_hover.i / 1024 == i));
     BOOL menued = g_menu_on && r->id[0] && strcmp(g_menu_id, r->id) == 0;
-    unsigned int fill = notes_feat2() && !P.hc && r->c ? 0xff000000u | nc_color_fill(r->c, P.dark) : 0;   // a coloured note: its fill and the ink that reads on it
+    unsigned int fill = notes_feat2() && !P.hc && r->c ? note_tint(r->c) : 0;   // a coloured note: its colour as a 12 % (dark 18 %) tint of the surface; the text stays ink
     unsigned int ink = P.ink, mute = P.ink3, acc = P.acc;
     BOOL prs = still && g_press.k == H_ROW && g_press.i == i && g_press_in;
     BOOL edited = g_editing && strcmp(g_edit_id, r->id) == 0 && r->id[0];
@@ -4014,12 +4021,6 @@ static void draw_row(GpGraphics *g, GpSolidFill *br, int i, RECT rr, long long n
     unsigned int wcol;
     BOOL wbold;
     RECT tr;
-    if (fill) {
-        unsigned int f24 = fill & 0xffffff, i24 = nc_color_ink(f24);
-        ink = 0xff000000u | i24;
-        mute = 0xff000000u | nc_color_mute(i24, f24);
-        acc = 0xff000000u | nc_color_accent(P.acc & 0xffffff, f24, i24);
-    }
     if (row_head(i) >= 0 && !lifted) {
         RECT h = R(S(20), rr.top - S(4) - (int)(line_h(f_small_b) + 0.99), L.W - S(20), rr.top - S(4));
         h.top = h.bottom - (int)(line_h(f_small_b) + 0.99);

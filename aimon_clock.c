@@ -1150,7 +1150,7 @@ static void hit_add(int k, int i, int d, RECT r)
 
 // A text box's height grows with the text size setting (g_tsc scales the fonts, not the window): the label and its days line need it.
 #define ST(v) ((int)(S(v) * g_tsc + 0.5))
-static int row_closed_h(void) { return S(72) + ST(48) - S(48); }
+static int row_closed_h(void) { return S(2 * AT_ROW_PAD) + ST(48); }   // an alarm row: 16 padding round a 48 px body (label and meta)
 static int row_open_extra(const ClItem *a) { return S(160) + S(42) + (a->has_tone ? S(42) + S(86) : 0); }
 
 static BOOL has_field(void) { return g_tab == TAB_TIMER || g_tab == TAB_WORLD; }   // an alarm is added by its button, the stopwatch has nothing to type
@@ -1514,12 +1514,12 @@ static void layout(void)
         ++L.nvis;
         int h = row_closed_h() + (open ? row_open_extra(a) : 0);
         RECT card = R(side, y, L.W - side, y + h);
-        int ty = y + S(8);
+        int ty = y + S(AT_ROW_PAD);
         hit_add(H_ROW, i, 0, card);
-        hit_add(H_TIME, i, 0, R(card.left + S(8), ty, card.left + S(132), ty + S(56)));
-        hit_add(H_LABEL, i, 0, R(card.left + S(136), ty + S(4), card.right - (a->timer ? ST(76) + S(8) : S(70)), ty + S(4) + ST(26)));
-        if (a->timer) hit_add(H_DEL, i, 0, R(card.right - S(8) - ST(76), ty + S(10), card.right - S(8), ty + S(46)));   // 취소: 캔슬 in Japanese is the longest
-        else hit_add(H_SW, i, 0, R(card.right - S(62), ty + S(10), card.right - S(8), ty + S(46)));
+        hit_add(H_TIME, i, 0, R(card.left + S(AT_ROW_PAD), ty, card.left + S(132), ty + ST(48)));
+        hit_add(H_LABEL, i, 0, R(card.left + S(136), ty, card.right - (a->timer ? ST(76) + S(AT_ROW_PAD) + S(8) : S(78)), ty + ST(26)));
+        if (a->timer) hit_add(H_DEL, i, 0, R(card.right - S(AT_ROW_PAD) - ST(76), ty + S(6), card.right - S(AT_ROW_PAD), ty + S(42)));   // 취소: 캔슬 in Japanese is the longest
+        else hit_add(H_SW, i, 0, R(card.right - S(AT_ROW_PAD) - S(54), ty + S(6), card.right - S(AT_ROW_PAD), ty + S(42)));
         if (open) {
             int x = card.left + S(14), yy = y + row_closed_h() + S(4);
             if (!a->timer) {
@@ -1882,8 +1882,8 @@ static void draw_rows(GpGraphics *g, GpSolidFill *br)
         switch (h->k) {
         case H_ROW: {
             unsigned int fill = open ? over(P.surface, P.acc_soft) : P.surface2;
-            aimon_draw_fillrr(g, br, &h->r, S(AT_R_CARD), is_hot(h) && !open ? over(fill, P.press) : fill);
-            if (P.hc) aimon_draw_strokerr(g, &h->r, S(AT_R_CARD), 1, P.ink);
+            aimon_draw_fillrr(g, br, &h->r, S(AT_R_MD), is_hot(h) && !open ? over(fill, P.press) : fill);
+            if (P.hc) aimon_draw_strokerr(g, &h->r, S(AT_R_MD), 1, P.ink);
             break;
         }
         case H_TIME:
