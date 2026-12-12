@@ -4,7 +4,8 @@
 # androidx.core's classes; then runs javac over android/app/src/main/java with stub R and BuildConfig classes made from
 # the names the sources use, then over the emulator tests (android/app/src/androidTest, against junit and androidx.test:
 # 2026-12-08, a NoteSheet.Listener method the test's stub lacked failed only on CI). It checks names and types only: no
-# resources, no manifest, and it runs no test (CI does those).
+# resources, no manifest, and it runs no test (CI does those). The downloads are shared; each run compiles in its own
+# folder (run-<pid>, removed at exit), so sessions checking different worktrees at once do not wipe each other's classes.
 #   bash tools/android_javac.sh          -> "javac: PASS" or the compiler's errors
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -42,7 +43,9 @@ aar uiautomator androidx/test/uiautomator/uiautomator/2.3.0/uiautomator-2.3.0.aa
 [ -f junit.jar ] || { echo "downloading junit 4.13.2..."; curl -fsSL -o junit.jar "https://repo1.maven.org/maven2/junit/junit/4.13.2/junit-4.13.2.jar"; }
 [ -f hamcrest.jar ] || curl -fsSL -o hamcrest.jar "https://repo1.maven.org/maven2/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar"
 SRC="$ROOT/android/app/src/main/java"
-rm -rf stub out && mkdir -p stub/com/kiiwoom8/aimon out
+W="run-$$"
+trap 'rm -rf "$CACHE/$W"' EXIT
+rm -rf "$W" && mkdir -p "$W/stub/com/kiiwoom8/aimon" "$W/out" "$W/out-test"
 {
   echo "package com.kiiwoom8.aimon; public final class R {"
   grep -rhoE "\bR\.[a-z]+\.[A-Za-z0-9_]+" "$SRC" | grep -v "android\.R\." | sort -u | awk -F. '
@@ -50,21 +53,20 @@ rm -rf stub out && mkdir -p stub/com/kiiwoom8/aimon out
     END { for (k in names) { printf "  public static final class %s {", k; n = split(names[k], a, " ");
           for (i = 1; i <= n; i++) printf " public static final int %s = %d;", a[i], i; print " }" } }'
   echo "}"
-} > stub/com/kiiwoom8/aimon/R.java
-echo "package com.kiiwoom8.aimon; public final class BuildConfig { public static final boolean SELF_UPDATE = Boolean.parseBoolean(\"true\"); public static final boolean PAGE_ACCESS = Boolean.parseBoolean(\"true\"); public static final boolean DEBUG = false; }" > stub/com/kiiwoom8/aimon/BuildConfig.java
-find "$SRC" stub -name "*.java" > sources.txt
-if ! jdk/bin/javac -nowarn -proc:none -encoding UTF-8 --release 17 -Xlint:-options -cp "android.jar;core.jar" -d out @sources.txt 2> javac.log; then
-  grep -v "^Note:" javac.log | sed "s#$(cygpath -m "$SRC" 2>/dev/null || echo "$SRC")/##g"
+} > "$W/stub/com/kiiwoom8/aimon/R.java"
+echo "package com.kiiwoom8.aimon; public final class BuildConfig { public static final boolean SELF_UPDATE = Boolean.parseBoolean(\"true\"); public static final boolean PAGE_ACCESS = Boolean.parseBoolean(\"true\"); public static final boolean DEBUG = false; }" > "$W/stub/com/kiiwoom8/aimon/BuildConfig.java"
+find "$SRC" "$W/stub" -name "*.java" > "$W/sources.txt"
+if ! jdk/bin/javac -nowarn -proc:none -encoding UTF-8 --release 17 -Xlint:-options -cp "android.jar;core.jar" -d "$W/out" "@$W/sources.txt" 2> "$W/javac.log"; then
+  grep -v "^Note:" "$W/javac.log" | sed "s#$(cygpath -m "$SRC" 2>/dev/null || echo "$SRC")/##g"
   echo "javac: FAIL"
   exit 1
 fi
 TEST="$ROOT/android/app/src/androidTest/java"
-rm -rf out-test && mkdir out-test
-find "$TEST" "$ROOT/android/app/src/debug/java" -name "*.java" > tests.txt   # the tests run on the debug build
+find "$TEST" "$ROOT/android/app/src/debug/java" -name "*.java" > "$W/tests.txt"   # the tests run on the debug build
 if ! jdk/bin/javac -nowarn -proc:none -encoding UTF-8 --release 17 -Xlint:-options \
-    -cp "out;android.jar;core.jar;junit.jar;hamcrest.jar;test-ext.jar;test-monitor.jar;uiautomator.jar" -d out-test @tests.txt 2> javac.log; then
-  grep -v "^Note:" javac.log | sed "s#$(cygpath -m "$TEST" 2>/dev/null || echo "$TEST")/##g"
+    -cp "$W/out;android.jar;core.jar;junit.jar;hamcrest.jar;test-ext.jar;test-monitor.jar;uiautomator.jar" -d "$W/out-test" "@$W/tests.txt" 2> "$W/javac.log"; then
+  grep -v "^Note:" "$W/javac.log" | sed "s#$(cygpath -m "$TEST" 2>/dev/null || echo "$TEST")/##g"
   echo "javac: FAIL (the emulator tests)"
   exit 1
 fi
-echo "javac: PASS ($(grep -c . sources.txt) files, $(grep -c . tests.txt) tests)"
+echo "javac: PASS ($(grep -c . "$W/sources.txt") files, $(grep -c . "$W/tests.txt") tests)"
