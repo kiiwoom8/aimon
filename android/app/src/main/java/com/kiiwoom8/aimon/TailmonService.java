@@ -394,6 +394,7 @@ public class TailmonService extends Service {
         bubble.dismiss(false);
         bubble.hideNote();
         widget.dismiss();
+        if (view != null) { view.animate().cancel(); view.setAlpha(1f); }
         if (attached) { try { wm.removeView(view); } catch (Exception ignored) {} attached = false; }
         if (poller != null) poller.interrupt();
         if (relayPoller != null) relayPoller.interrupt();
@@ -1519,6 +1520,7 @@ public class TailmonService extends Service {
         brain.vanish();
         bubble.dismiss(false);
         bubble.hideNote();
+        if (view != null) { view.animate().cancel(); view.setAlpha(1f); }
         if (attached) { try { wm.removeView(view); } catch (Exception ignored) {} attached = false; }
         stopLoop();
         releaseIfDue();
@@ -1671,6 +1673,10 @@ public class TailmonService extends Service {
         float a = w[1];
         if (flags == lp.flags && a == lp.alpha) return;
         lp.flags = flags;
+        if (view != null && lp.alpha > 0f && a > 0f && a != lp.alpha) {   // 0.8 <-> 1: keep what she shows (no pop)
+            view.animate().cancel();
+            view.setAlpha(Math.min(1f, view.getAlpha() * lp.alpha / a));
+        }
         lp.alpha = a;
         if (attached) wm.updateViewLayout(view, lp);
     }
@@ -1681,11 +1687,12 @@ public class TailmonService extends Service {
         if (view == null) return;
         float to = in ? RoamPolicy.yieldViewAlpha() : 1f;
         view.animate().cancel();
+        if (!attached) { view.setAlpha(1f); return; }   // an animation on a detached view would wait for the next addView
         boolean still = android.provider.Settings.Global.getFloat(getContentResolver(),
                 android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
         if (still) view.setAlpha(to);
         else if (view.getAlpha() != to) view.animate().alpha(to).setDuration(in ? RoamPolicy.YIELD_IN_MS : RoamPolicy.YIELD_OUT_MS)
-                .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
+                .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).withLayer().start();
     }
 
     private boolean touchBusy() { return RoamPolicy.touchBusy(android.os.SystemClock.uptimeMillis(), lastTouch); }
@@ -1699,9 +1706,10 @@ public class TailmonService extends Service {
         if (!RoamPolicy.countsAsUserTouch(present, typing, bubble.isOpen(), bubble.noteShown(), destroyed, pressed)) return;
         boolean wasBusy = touchBusy();   // O(1) per tap: the core is told only when the hold starts
         lastTouch = android.os.SystemClock.uptimeMillis();
+        boolean wasYielding = yielding;
         yielding = true;
         applyWindow();
-        fadeYield(true);   // she turns see-through once; more taps only extend the hold
+        if (!wasYielding) fadeYield(true);   // see-through once (also during the ease-out); more taps only extend the hold
         main.removeCallbacks(endYield);
         main.postDelayed(endYield, RoamPolicy.YIELD_TAP_MS);
         main.removeCallbacks(endHold);
