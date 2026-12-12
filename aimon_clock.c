@@ -163,6 +163,8 @@ static int g_new_min, g_new_days;             // its minute of the day and its d
 
 static RECT R(int l, int t, int r, int b) { RECT x; x.left = l; x.top = t; x.right = r; x.bottom = b; return x; }
 static BOOL in_rect(const RECT *r, int x, int y) { return x >= r->left && x < r->right && y >= r->top && y < r->bottom; }
+static unsigned int fadec(unsigned int c, double k) { return ((unsigned int)((double)(c >> 24) * k + 0.5) << 24) | (c & 0xffffff); }
+
 static unsigned int over(unsigned int base, unsigned int c)
 {
     unsigned int a = c >> 24, out = 0xff000000;
@@ -942,13 +944,13 @@ static BOOL fonts_ensure(void)
     if (GdipCreateFontFamilyFromName(L"Malgun Gothic", NULL, &gf_family) == Ok) lstrcpynW(g_face, L"Malgun Gothic", 32);
     else if (GdipCreateFontFamilyFromName(L"Segoe UI", NULL, &gf_family) == Ok) lstrcpynW(g_face, L"Segoe UI", 32);
     else return FALSE;
-    f_big = mkfont(46, FontStyleBold);
-    f_time = mkfont(26, FontStyleBold);
-    f_row_b = mkfont(15, FontStyleBold);
-    f_row = mkfont(15, FontStyleRegular);
-    f_small = mkfont(13, FontStyleRegular);
-    f_small_b = mkfont(13, FontStyleBold);
-    f_chip = mkfont(13, FontStyleRegular);
+    f_big = mkfont(AT_FS_NUM_L, FontStyleBold);
+    f_time = mkfont(AT_FS_NUM_S, FontStyleBold);
+    f_row_b = mkfont(AT_FS_BODY, FontStyleBold);
+    f_row = mkfont(AT_FS_BODY, FontStyleRegular);
+    f_small = mkfont(AT_FS_SM, FontStyleRegular);
+    f_small_b = mkfont(AT_FS_SM, FontStyleBold);
+    f_chip = mkfont(AT_FS_SM, FontStyleRegular);
     if (GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &sf_line) != Ok || GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &sf_center) != Ok) {
         fonts_free();
         return FALSE;
@@ -1439,7 +1441,7 @@ static int world_row_h(void) { return S(72); }
 static void layout(void)
 {
     RECT cl;
-    int i, y, side, gap, bar_h = S(52), top;
+    int i, y, side, gap, bar_h = S(AT_BTN_H), top;
     if (!g_win) return;
     GetClientRect(g_win, &cl);
     L.W = cl.right;
@@ -1452,10 +1454,10 @@ static void layout(void)
     L.sw_y = L.head_h;
     if (g_tab == TAB_SW) L.head_h += S(148);
     if (has_field()) {
-        L.field = R(S(12), L.H - S(12) - bar_h, L.W - S(12) - S(52), L.H - S(12));
-        L.send = R(L.W - S(12) - S(44), L.H - S(12) - S(48), L.W - S(12), L.H - S(12) - S(4));
-        L.send.top = L.field.top + (bar_h - S(44)) / 2;
-        L.send.bottom = L.send.top + S(44);
+        L.field = R(S(12), L.H - S(12) - bar_h, L.W - S(12) - S(AT_BTN_H + 4), L.H - S(12));
+        L.send = R(L.W - S(12) - S(AT_BTN_H), L.H - S(12) - S(AT_BTN_H), L.W - S(12), L.H - S(12));
+        L.send.top = L.field.top + (bar_h - S(AT_BTN_H)) / 2;
+        L.send.bottom = L.send.top + S(AT_BTN_H);
         top = L.field.top - S(8);
     } else {
         L.field = R(0, 0, 0, 0);
@@ -1487,7 +1489,7 @@ static void layout(void)
     L.nvis = 0;
     y = L.list_t + S(4) - g_scroll;
     if (g_tab == TAB_ALARM) {
-        RECT bar = R(side, L.H - S(60), L.W - side, L.H - S(12));
+        RECT bar = R(side, L.H - S(12) - S(AT_BTN_H), L.W - side, L.H - S(12));
         if (g_new_on) {
             int mid = L.W / 2, u, d, x = side + S(14), cw = (L.W - 2 * x - 6 * S(6)) / 7;
             hit_add(H_NEWCANCEL, 0, 0, R(bar.left, bar.top, mid - S(4), bar.bottom));
@@ -2056,8 +2058,8 @@ static void draw_head(GpGraphics *g, GpSolidFill *br)
             BOOL is_main = h->k == H_SWMAIN, en = is_main || sw_side_enabled();
             unsigned int fill = is_main ? (is_hot(h) ? P.acc_hover : P.acc) : en && is_hot(h) ? P.press : P.surface2;
             const WCHAR *txt = is_main ? TX(g_swv.on ? T_CL_SW_STOP : T_CL_SW_START) : TX(g_swv.on ? T_CL_SW_LAP : T_CL_SW_RESET);
-            aimon_draw_fillrr(g, br, &h->r, S(AT_R_PILL_LG), fill);
-            if (P.hc) aimon_draw_strokerr(g, &h->r, S(AT_R_PILL_LG), 1, P.ink);
+            aimon_draw_fillrr(g, br, &h->r, S(AT_R_FIELD), fill);
+            if (P.hc) aimon_draw_strokerr(g, &h->r, S(AT_R_FIELD), 1, P.ink);
             ptext(g, br, f_row_b, sf_center, txt, h->r, is_main ? P.acc_ink : en ? P.ink : P.ink3);
         } else if (h->k == H_QUICK) {
             WCHAR q[32];
@@ -2097,12 +2099,12 @@ static void draw_bottom(GpGraphics *g, GpSolidFill *br)
     }
     if (L.undo_on) {
         RECT b = R(L.undo.right - S(100), L.undo.top + S(4), L.undo.right - S(6), L.undo.bottom - S(4)), t = L.undo;
-        aimon_draw_fillrr(g, br, &L.undo, S(AT_R_TOAST), P.surface2);
+        aimon_draw_fillrr(g, br, &L.undo, S(AT_R_TOAST), P.ink);   // a toast is inverse: ink ground, surface text (DESIGN.md)
         t.left += S(14);
         t.right = b.left;
-        ptext(g, br, f_small, sf_line, TX(T_CL_DELETED), t, P.ink2);
-        aimon_draw_fillrr(g, br, &b, S(9), g_hover.k == H_UNDO ? P.acc_soft : P.surface);
-        ptext(g, br, f_small_b, sf_center, TX(T_CL_UNDO), b, P.acc);
+        ptext(g, br, f_small, sf_line, TX(T_CL_DELETED), t, P.surface);
+        if (g_hover.k == H_UNDO) aimon_draw_fillrr(g, br, &b, S(AT_R_CTRL), fadec(P.surface, 0.16));
+        ptext(g, br, f_small_b, sf_center, TX(T_CL_UNDO), b, P.surface);
     }
     if (g_tab == TAB_ALARM) {
         int i;

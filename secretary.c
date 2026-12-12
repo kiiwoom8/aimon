@@ -1325,10 +1325,10 @@ static BOOL bubble_fonts(void)
     if (GdipCreateFontFamilyFromName(L"Malgun Gothic", NULL, &bubble_family) != Ok &&
         GdipCreateFontFamilyFromName(L"Segoe UI", NULL, &bubble_family) != Ok)
         return FALSE;
-    if (!bubble_font(15, FontStyleBold, &font_title) || !bubble_font(14, FontStyleRegular, &font_row) ||
-        !bubble_font(13, FontStyleBold, &font_letter) || !bubble_font(12.5, FontStyleRegular, &font_button) ||
-        !bubble_font(13, FontStyleBold, &font_strong) || !bubble_font(12, FontStyleRegular, &font_small) ||
-        !bubble_font(10.5, FontStyleBold, &font_cap) ||
+    if (!bubble_font(AT_FS_TITLE_S, FontStyleBold, &font_title) || !bubble_font(AT_FS_BODY, FontStyleRegular, &font_row) ||
+        !bubble_font(AT_FS_SM, FontStyleBold, &font_letter) || !bubble_font(AT_FS_SM, FontStyleRegular, &font_button) ||
+        !bubble_font(AT_FS_SM, FontStyleBold, &font_strong) || !bubble_font(AT_FS_CAP, FontStyleRegular, &font_small) ||
+        !bubble_font(AT_FS_CAP, FontStyleBold, &font_cap) ||
         GdipCreateFont(bubble_family, pxf(12), FontStyleRegular, UnitPixel, &font_foot) != Ok ||
         GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &format_left) != Ok ||
         GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &format_center) != Ok ||
@@ -2081,21 +2081,21 @@ static void draw_button(GpGraphics *g, GpSolidFill *brush, int i, double glow)
     if (carried) {   // lifted out of the grid, as a carried row is out of the list
         int k;
         for (k = 3; k >= 1; --k)
-            fill96(g, brush, l - k * 1.5, t + 2 - k * 1.5, r + k * 1.5, b + 3 + k * 1.5, 10 + k * 1.5, bt->hc ? 0 : 0x0d000000);
+            fill96(g, brush, l - k * 1.5, t + 2 - k * 1.5, r + k * 1.5, b + 3 + k * 1.5, AT_R_SM + k * 1.5, bt->hc ? 0 : 0x0d000000);
     }
-    fill96(g, brush, l, t, r, b, 10, primary ? bt->acc : bt->surface2);
-    if (bt->hc && !primary) stroke96(g, l, t, r, b, 10, 1, bt->line);
-    else if (carried) stroke96(g, l, t, r, b, 10, 1, bt->line);
+    fill96(g, brush, l, t, r, b, AT_R_SM, primary ? bt->acc : bt->surface2);
+    if (bt->hc && !primary) stroke96(g, l, t, r, b, AT_R_SM, 1, bt->line);
+    else if (carried) stroke96(g, l, t, r, b, AT_R_SM, 1, bt->line);
     if (item == lit_item) lit_overlay(g, brush, l, t, r, b, 10, primary ? bt->acc_hover : danger ? bt->bad_soft : bt->press, glow);
-    if (down) fill96(g, brush, l, t, r, b, 10, primary ? fade(bt->ink, 0.16) : danger ? bt->bad_soft : bt->acc_soft);
-    if (focus_visible && item == focus_item) stroke96(g, l, t, r, b, 10, bt->hc ? 3 : 2, primary ? bt->acc_ink : bt->acc);
-    if (i == key_item) stroke96(g, l, t, r, b, 10, bt->hc ? 3 : 2, bt->acc);   // waiting for its letter (key_begin)
+    if (down) fill96(g, brush, l, t, r, b, AT_R_SM, primary ? fade(bt->ink, 0.16) : danger ? bt->bad_soft : bt->acc_soft);
+    if (focus_visible && item == focus_item) stroke96(g, l, t, r, b, AT_R_SM, bt->hc ? 3 : 2, primary ? bt->acc_ink : bt->acc);
+    if (i == key_item) stroke96(g, l, t, r, b, AT_R_SM, bt->hc ? 3 : 2, bt->acc);   // waiting for its letter (key_begin)
     if (action_key[i] || i == key_item) {   // the letter that presses it (말풍선 구성), a keycap like the footer's, at the right edge
         BOOL waiting = i == key_item;
         WCHAR cap[2] = {waiting ? L'?' : (WCHAR)(action_key[i] - 32), 0};
         double cl = r - 8 - 18, ct = (t + b) / 2 - 9;
-        if (waiting) fill96(g, brush, cl, ct, cl + 18, ct + 18, 5, bt->acc);
-        else stroke96(g, cl, ct, cl + 18, ct + 18, 5, 1, fade(primary ? bt->acc_ink : bt->ink3, 0.6));
+        if (waiting) fill96(g, brush, cl, ct, cl + 18, ct + 18, AT_R_XS, bt->acc);
+        else stroke96(g, cl, ct, cl + 18, ct + 18, AT_R_XS, 1, fade(primary ? bt->acc_ink : bt->ink3, 0.6));
         text96(g, brush, font_foot, format_center, cap, cl, ct + 1, 18, 16, waiting ? bt->acc_ink : primary ? bt->acc_ink : bt->ink2);
         label_r = cl - 4;
     }
@@ -2116,8 +2116,8 @@ static void draw_quick(GpGraphics *g, GpSolidFill *brush, double glow)
     RECT first = quick_rect(Q_SIZE1), last = quick_rect(Q_SIZE5);
     int q;
     text96_fit(g, brush, font_button, format_left, TX(T_B_SIZE), ITEM_X + 4, first.top, QUICK_LABEL_W, QUICK_ROW_H, bt->ink2);
-    fill96(g, brush, first.left, first.top, last.right, first.bottom, 10, bt->surface2);
-    if (bt->hc) stroke96(g, first.left, first.top, last.right, first.bottom, 10, 1, bt->line);
+    fill96(g, brush, first.left, first.top, last.right, first.bottom, AT_R_SM, bt->surface2);
+    if (bt->hc) stroke96(g, first.left, first.top, last.right, first.bottom, AT_R_SM, 1, bt->line);
     for (q = 0; q < QUICK_N; ++q) {
         RECT box = quick_rect(q);
         int item = quick_base() + q;
@@ -2125,23 +2125,23 @@ static void draw_quick(GpGraphics *g, GpSolidFill *brush, double glow)
         double in = down ? 1.0 : 0, l = box.left + in, t = box.top + in, r = box.right - in, b = box.bottom - in;
         if (q < 2) {   // a switch chip
             BOOL on = q == Q_ROAM ? g_cfg.secretary_roam != 0 : g_cfg.secretary_play != 0;
-            double tl = r - 9 - 26, tc = (t + b) / 2, kx = on ? tl + 26 - 13 : tl + 2;
-            fill96(g, brush, l, t, r, b, 10, bt->surface2);
-            if (bt->hc) stroke96(g, l, t, r, b, 10, 1, bt->line);
+            double tl = r - 9 - AT_SWITCH_W, tc = (t + b) / 2, kx = on ? tl + AT_SWITCH_W - 2 - AT_SWITCH_THUMB : tl + 2;
+            fill96(g, brush, l, t, r, b, AT_R_SM, bt->surface2);
+            if (bt->hc) stroke96(g, l, t, r, b, AT_R_SM, 1, bt->line);
             if (item == lit_item) lit_overlay(g, brush, l, t, r, b, 10, bt->press, glow);
-            if (down) fill96(g, brush, l, t, r, b, 10, bt->acc_soft);
-            if (focus_visible && item == focus_item) stroke96(g, l, t, r, b, 10, bt->hc ? 3 : 2, bt->acc);
-            text96_fit(g, brush, font_button, format_left, q == Q_ROAM ? TX(T_B_ROAM_ON) : TX(T_B_PLAY), l + 10, t, r - l - 44, b - t, bt->ink);
-            fill96(g, brush, tl, tc - 8, tl + 26, tc + 8, 8, on ? bt->acc : fade(bt->ink3, 0.55));
-            if (bt->hc && !on) stroke96(g, tl, tc - 8, tl + 26, tc + 8, 8, 1.5, bt->ink);
-            fill96(g, brush, kx, tc - 6, kx + 12, tc + 6, 6, on ? bt->acc_ink : bt->surface);
+            if (down) fill96(g, brush, l, t, r, b, AT_R_SM, bt->acc_soft);
+            if (focus_visible && item == focus_item) stroke96(g, l, t, r, b, AT_R_SM, bt->hc ? 3 : 2, bt->acc);
+            text96_fit(g, brush, font_button, format_left, q == Q_ROAM ? TX(T_B_ROAM_ON) : TX(T_B_PLAY), l + 10, t, r - l - 54, b - t, bt->ink);
+            fill96(g, brush, tl, tc - AT_SWITCH_H / 2.0, tl + AT_SWITCH_W, tc + AT_SWITCH_H / 2.0, AT_SWITCH_H / 2.0, on ? bt->acc : fade(bt->ink3, 0.55));
+            if (bt->hc && !on) stroke96(g, tl, tc - AT_SWITCH_H / 2.0, tl + AT_SWITCH_W, tc + AT_SWITCH_H / 2.0, AT_SWITCH_H / 2.0, 1.5, bt->ink);
+            fill96(g, brush, kx, tc - AT_SWITCH_THUMB / 2.0, kx + AT_SWITCH_THUMB, tc + AT_SWITCH_THUMB / 2.0, AT_SWITCH_THUMB / 2.0, on ? bt->acc_ink : bt->surface);
         } else {       // a step of the size control
             BOOL selected = g_cfg.secretary_size == q - Q_SIZE1 + 1;
             double d = 6 + 2 * (q - Q_SIZE1), cx = (l + r) / 2, cy = (t + b) / 2;
-            if (selected) fill96(g, brush, l + 2, t + 2, r - 2, b - 2, 8, bt->acc);
+            if (selected) fill96(g, brush, l + 2, t + 2, r - 2, b - 2, AT_R_SM, bt->acc);
             else if (item == lit_item) lit_overlay(g, brush, l + 2, t + 2, r - 2, b - 2, 8, bt->press, glow);
-            if (down) fill96(g, brush, l + 2, t + 2, r - 2, b - 2, 8, selected ? fade(bt->ink, 0.16) : bt->acc_soft);
-            if (focus_visible && item == focus_item) stroke96(g, l + 1, t + 1, r - 1, b - 1, 9, bt->hc ? 3 : 2, bt->acc);
+            if (down) fill96(g, brush, l + 2, t + 2, r - 2, b - 2, AT_R_SM, selected ? fade(bt->ink, 0.16) : bt->acc_soft);
+            if (focus_visible && item == focus_item) stroke96(g, l + 1, t + 1, r - 1, b - 1, AT_R_SM, bt->hc ? 3 : 2, bt->acc);
             fill96(g, brush, cx - d / 2, cy - d / 2, cx + d / 2, cy + d / 2, d / 2, selected ? bt->acc_ink : bt->ink2);
         }
     }
@@ -2166,11 +2166,11 @@ static void draw_footer(GpGraphics *g, GpSolidFill *brush, double glow)
         int item = undo_item();
         BOOL down = item == press_item && press_in;
         text96_fit(g, brush, font_small, format_left, TX(T_B_DELETED), x, y, 120, 18, bt->ink2);
-        fill96(g, brush, box.left, box.top, box.right, box.bottom, 9, bt->acc_soft);
-        if (bt->hc) stroke96(g, box.left, box.top, box.right, box.bottom, 9, 1, bt->line);
+        fill96(g, brush, box.left, box.top, box.right, box.bottom, AT_R_SM, bt->acc_soft);
+        if (bt->hc) stroke96(g, box.left, box.top, box.right, box.bottom, AT_R_SM, 1, bt->line);
         if (item == lit_item) lit_overlay(g, brush, box.left, box.top, box.right, box.bottom, 9, bt->acc_soft, glow);
-        if (down) fill96(g, brush, box.left, box.top, box.right, box.bottom, 9, bt->acc_soft);
-        if (focus_visible && item == focus_item) stroke96(g, box.left, box.top, box.right, box.bottom, 9, 2, bt->acc);
+        if (down) fill96(g, brush, box.left, box.top, box.right, box.bottom, AT_R_SM, bt->acc_soft);
+        if (focus_visible && item == focus_item) stroke96(g, box.left, box.top, box.right, box.bottom, AT_R_SM, 2, bt->acc);
         text96_fit(g, brush, font_button, format_center, TX(T_B_UNDO), box.left, box.top, box.right - box.left, box.bottom - box.top,
                bt->acc);
         return;
@@ -2224,19 +2224,19 @@ static void draw_row(GpGraphics *g, GpSolidFill *brush, int i, double glow)
     GpBitmap *icon;
 
     if (i == row_menu) {
-        fill96(g, brush, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, 10, bt->surface2);
-        if (bt->hc) stroke96(g, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, 10, 2, bt->line);
+        fill96(g, brush, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, AT_R_SM, bt->surface2);
+        if (bt->hc) stroke96(g, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, AT_R_SM, 2, bt->line);
         for (k = 0; k < 3; ++k) {
             RECT b = rm_rect(i, k);
             int item = rm_base() + k;
             BOOL pressed = item == press_item && press_in;
             ARGB ink = k == 2 ? bt->bad : bt->ink;
             double inset = pressed ? 1.0 : 0;
-            fill96(g, brush, b.left + inset, b.top + inset, b.right - inset, b.bottom - inset, 8, bt->surface);
-            if (bt->hc) stroke96(g, b.left, b.top, b.right, b.bottom, 8, 1, bt->line);
+            fill96(g, brush, b.left + inset, b.top + inset, b.right - inset, b.bottom - inset, AT_R_SM, bt->surface);
+            if (bt->hc) stroke96(g, b.left, b.top, b.right, b.bottom, AT_R_SM, 1, bt->line);
             if (item == lit_item) lit_overlay(g, brush, b.left, b.top, b.right, b.bottom, 8, k == 2 ? bt->bad_soft : bt->press, glow);
-            if (pressed) fill96(g, brush, b.left, b.top, b.right, b.bottom, 8, k == 2 ? bt->bad_soft : bt->acc_soft);
-            if (focus_visible && item == focus_item) stroke96(g, b.left, b.top, b.right, b.bottom, 8, bt->hc ? 3 : 2, bt->acc);
+            if (pressed) fill96(g, brush, b.left, b.top, b.right, b.bottom, AT_R_SM, k == 2 ? bt->bad_soft : bt->acc_soft);
+            if (focus_visible && item == focus_item) stroke96(g, b.left, b.top, b.right, b.bottom, AT_R_SM, bt->hc ? 3 : 2, bt->acc);
             text96_fit(g, brush, font_button, format_center, k == 0 ? TX(T_B_ROW_EDIT) : k == 1 ? (pinned ? TX(T_B_UNPIN) : TX(T_B_PIN)) : TX(T_B_ROW_DELETE),
                    b.left + 2, b.top, b.right - b.left - 4, b.bottom - b.top, ink);
         }
@@ -2246,24 +2246,24 @@ static void draw_row(GpGraphics *g, GpSolidFill *brush, int i, double glow)
     CharUpperBuffW(letter, (DWORD)wcslen(letter));
     if (i == move_item) {
         for (k = 3; k >= 1; --k)
-            fill96(g, brush, ITEM_X - k * 1.5, y + 2 - k * 1.5, ITEM_X + ITEM_W + k * 1.5, y + ROW_H + 3 + k * 1.5, 10 + k * 1.5,
+            fill96(g, brush, ITEM_X - k * 1.5, y + 2 - k * 1.5, ITEM_X + ITEM_W + k * 1.5, y + ROW_H + 3 + k * 1.5, AT_R_SM + k * 1.5,
                    bt->hc ? 0 : 0x0d000000);
-        fill96(g, brush, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, 10, bt->surface);
-        stroke96(g, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, 10, bt->hc ? 2 : 1, bt->hc ? bt->acc : bt->line);
+        fill96(g, brush, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, AT_R_SM, bt->surface);
+        stroke96(g, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, AT_R_SM, bt->hc ? 2 : 1, bt->hc ? bt->acc : bt->line);
     }
-    if (slot == selected) fill96(g, brush, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, 10, bt->acc_soft);
+    if (slot == selected) fill96(g, brush, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, AT_R_SM, bt->acc_soft);
     else if (i == lit_item) lit_overlay(g, brush, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, 10, bt->surface2, glow);
-    if (bt->hc && slot == selected) stroke96(g, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, 10, 2, bt->acc);
-    if (down) fill96(g, brush, ITEM_X + in, y + in, ITEM_X + ITEM_W - in, y + ROW_H - in, 10, bt->acc_soft);
-    if (focus_visible && i == focus_item) stroke96(g, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, 10, bt->hc ? 3 : 2, bt->acc);
+    if (bt->hc && slot == selected) stroke96(g, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, AT_R_SM, 2, bt->acc);
+    if (down) fill96(g, brush, ITEM_X + in, y + in, ITEM_X + ITEM_W - in, y + ROW_H - in, AT_R_SM, bt->acc_soft);
+    if (focus_visible && i == focus_item) stroke96(g, ITEM_X, y, ITEM_X + ITEM_W, y + ROW_H, AT_R_SM, bt->hc ? 3 : 2, bt->acc);
     icon = icon_for(slot);
     if (icon) {   // the web editor's .sc-ico.has: a soft tile with the picture inside
-        fill96(g, brush, ITEM_X + 7 + in, y + 6 + in, ITEM_X + 33 - in, y + 32 - in, 8, bt->surface2);
-        if (bt->hc) stroke96(g, ITEM_X + 7 + in, y + 6 + in, ITEM_X + 33 - in, y + 32 - in, 8, 1, bt->line);
+        fill96(g, brush, ITEM_X + 7 + in, y + 6 + in, ITEM_X + 33 - in, y + 32 - in, AT_R_SM, bt->surface2);
+        if (bt->hc) stroke96(g, ITEM_X + 7 + in, y + 6 + in, ITEM_X + 33 - in, y + 32 - in, AT_R_SM, 1, bt->line);
         GdipSetInterpolationMode(g, InterpolationModeHighQualityBicubic);
         GdipDrawImageRectI(g, (GpImage *)icon, px(ITEM_X + 11 + in), px(y + 10 + in), px(18 - 2 * in), px(18 - 2 * in));
     } else {
-        fill96(g, brush, ITEM_X + 7 + in, y + 6 + in, ITEM_X + 33 - in, y + 32 - in, 8, bt->hc ? bt->acc : avatar_colour(label));
+        fill96(g, brush, ITEM_X + 7 + in, y + 6 + in, ITEM_X + 33 - in, y + 32 - in, AT_R_SM, bt->hc ? bt->acc : avatar_colour(label));
         text96(g, brush, font_letter, format_center, letter, ITEM_X + 7, y + 6, 26, 26, bt->hc ? bt->acc_ink : 0xffffffff);
     }
     k = row_num[slot];   // its place in the list: the keys 1-9 open the first nine
@@ -2273,7 +2273,7 @@ static void draw_row(GpGraphics *g, GpSolidFill *brush, int i, double glow)
     if (k >= 1 && k <= 9) {
         _snwprintf(key, 4, L"%d", k);
         key[3] = 0;
-        stroke96(g, ITEM_X + ITEM_W - 28, y + 10, ITEM_X + ITEM_W - 10, y + 28, 5, 1, fade(bt->ink3, 0.5));
+        stroke96(g, ITEM_X + ITEM_W - 28, y + 10, ITEM_X + ITEM_W - 10, y + 28, AT_R_XS, 1, fade(bt->ink3, 0.5));
         text96(g, brush, font_cap, format_center, key, ITEM_X + ITEM_W - 28, y + 10, 18, 18, bt->ink3);
     }
 }
@@ -2318,8 +2318,8 @@ static void draw_bubble(void)
         double w, x0 = ITEM_X + 100, textx = x0 + 24, room = ITEM_X + ITEM_W - textx - 8;
         _snwprintf(shown, 64, L"%ls%ls", filter, comp);
         shown[63] = 0;
-        fill96(g, brush, x0, CARD_Y + 11, ITEM_X + ITEM_W, CARD_Y + 37, 9, bt->surface2);
-        if (bt->hc) stroke96(g, x0, CARD_Y + 11, ITEM_X + ITEM_W, CARD_Y + 37, 9, 1, bt->line);
+        fill96(g, brush, x0, CARD_Y + 11, ITEM_X + ITEM_W, CARD_Y + 37, AT_R_SM, bt->surface2);
+        if (bt->hc) stroke96(g, x0, CARD_Y + 11, ITEM_X + ITEM_W, CARD_Y + 37, AT_R_SM, 1, bt->line);
         if (font_icon) text96(g, brush, font_icon, format_center, L"\xE721", x0 + 4, CARD_Y + 11, 20, 26, bt->ink3);
         text96(g, brush, font_row, format_left, shown, textx, CARD_Y + 11, room, 26, bt->ink);
         w = text_width96(g, font_row, shown);
@@ -2368,8 +2368,8 @@ static void draw_bubble(void)
         GdipResetClip(g);
     } else if (base_count) {   // the filter matches nothing
         int h = list_area() < EMPTY_H ? list_area() : EMPTY_H;
-        fill96(g, brush, ITEM_X, LIST_Y, ITEM_X + ITEM_W, LIST_Y + h, 12, bt->surface2);
-        if (bt->hc) stroke96(g, ITEM_X, LIST_Y, ITEM_X + ITEM_W, LIST_Y + h, 12, 1, bt->line);
+        fill96(g, brush, ITEM_X, LIST_Y, ITEM_X + ITEM_W, LIST_Y + h, AT_R_MD, bt->surface2);
+        if (bt->hc) stroke96(g, ITEM_X, LIST_Y, ITEM_X + ITEM_W, LIST_Y + h, AT_R_MD, 1, bt->line);
         if (h >= EMPTY_H) {
             text96_fit(g, brush, font_strong, format_center, TX(T_B_NO_MATCH), ITEM_X, LIST_Y + 9, ITEM_W, 22, bt->ink);
             text96_fit(g, brush, font_small, format_center, TX(T_B_NO_MATCH_HINT), ITEM_X, LIST_Y + 31, ITEM_W, 20, bt->ink2);
@@ -2377,8 +2377,8 @@ static void draw_bubble(void)
             text96_fit(g, brush, font_small, format_center, TX(T_B_NO_MATCH), ITEM_X, LIST_Y, ITEM_W, h, bt->ink);
         }
     } else if (list_shown) {   // nothing to list yet
-        fill96(g, brush, ITEM_X, LIST_Y, ITEM_X + ITEM_W, LIST_Y + EMPTY_H, 12, bt->surface2);
-        if (bt->hc) stroke96(g, ITEM_X, LIST_Y, ITEM_X + ITEM_W, LIST_Y + EMPTY_H, 12, 1, bt->line);
+        fill96(g, brush, ITEM_X, LIST_Y, ITEM_X + ITEM_W, LIST_Y + EMPTY_H, AT_R_MD, bt->surface2);
+        if (bt->hc) stroke96(g, ITEM_X, LIST_Y, ITEM_X + ITEM_W, LIST_Y + EMPTY_H, AT_R_MD, 1, bt->line);
         text96_fit(g, brush, font_strong, format_center, TX(T_B_EMPTY), ITEM_X, LIST_Y + 9, ITEM_W, 22, bt->ink);
         text96_fit(g, brush, font_small, format_center, TX(T_B_EMPTY_HINT), ITEM_X, LIST_Y + 31, ITEM_W, 20,
                bt->ink2);
@@ -2681,12 +2681,12 @@ static void draw_note(void)
         text96(g, brush, font_strong, format_left, note_when, tx, CARD_Y + 28, tw, 20, bt->acc);
         text96(g, brush, font_small, format_left, note_sub, tx, CARD_Y + 48, tw, 18, bt->ink3);
         if (note_button[0]) {
-            fill96(g, brush, b.left, b.top, b.right, b.bottom, 8, note_hover ? bt->acc_hover : bt->acc);
+            fill96(g, brush, b.left, b.top, b.right, b.bottom, AT_R_SM, note_hover ? bt->acc_hover : bt->acc);
             text96(g, brush, font_small, format_center, note_button, b.left, b.top, b.right - b.left, b.bottom - b.top, bt->acc_ink);
         }
         text96_fit(g, brush, font_small, format_center, note_close[0] ? note_close : TX(T_CLOSE), right - 6 - note_close_w(), CARD_Y + 72, note_close_w(), 22, bt->ink3);   // 닫기
     } else {
-        if (note_hover) fill96(g, brush, right - 6 - 46, CARD_Y + 8, right - 6, CARD_Y + 30, 8, bt->surface2);
+        if (note_hover) fill96(g, brush, right - 6 - 46, CARD_Y + 8, right - 6, CARD_Y + 30, AT_R_SM, bt->surface2);
         text96(g, brush, font_strong, format_left, note_when, ITEM_X + 6, CARD_Y + 8, 140, 22, bt->acc);
         text96_fit(g, brush, font_small, format_center, TX(T_CLOSE), right - 6 - 46, CARD_Y + 8, 46, 22, bt->ink3);   // 닫기
         text96(g, brush, font_row, format_left, note_title, ITEM_X + 6, CARD_Y + 32, ITEM_W - 12, 22, bt->ink);
@@ -7501,9 +7501,9 @@ static void card_paint(CardMenu *m, BYTE opacity)
             continue;
         }
         if (lit) {
-            fill96(g, brush, l, t + 1, r, b - 1, 9, bt->hc ? bt->acc : pressed ? bt->acc_soft : bt->press);
+            fill96(g, brush, l, t + 1, r, b - 1, AT_R_SM, bt->hc ? bt->acc : pressed ? bt->acc_soft : bt->press);
             if (bt->hc) ink = bt->acc_ink;
-            if (m->focus_vis && i == m->focus) stroke96(g, l, t + 1, r, b - 1, 9, bt->hc ? 3 : 2, bt->hc ? bt->acc_ink : bt->acc);
+            if (m->focus_vis && i == m->focus) stroke96(g, l, t + 1, r, b - 1, AT_R_SM, bt->hc ? 3 : 2, bt->hc ? bt->acc_ink : bt->acc);
         }
         if (c->checked) {
             if (font_icon) text96(g, brush, font_icon, format_center, L"\xE73E", l + 4, t, 24, c->h, lit && bt->hc ? bt->acc_ink : bt->acc);

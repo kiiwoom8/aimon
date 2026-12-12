@@ -5,6 +5,9 @@
    the notice cards and the panels (notes, clock, calendar, alarm ring, parcel) read. docs/DESIGN.md is the source of the
    values; web.html :root and PetBubble.Theme mirror the same token names.
 
+   Step 2a (2026-12-13): the radius ladder (xs 6, sm 10, md 14, lg 20, xl 28), the type steps (12 13 15 17 20 24 30), the 36x22 switch,
+   the 36 px button and the 120 / 200 ms motion are applied (docs/DESIGN.md); colours stay today's until step 2b.
+
    Step 1 (2026-12-12): every value below is the value the code had before it moved here, so no pixel changed (before / after
    preview PNGs of bubble, notice, notes and clock are byte-identical). Step 2 changes the values in this file (and the
    few layouts that still count by hand), not the call sites.
@@ -71,21 +74,30 @@ static const ARGB accent_dark[6] = {0xff3fd3c0, 0xff7aa7ff, 0xffb392ff, 0xffff8a
 #define AT_NOTICE_CAP_RIM 0x40FFFFFF
 #define AT_NOTICE_CAP_FOOT 0x30000000
 
-/* ---- radius: by the role they have today; step 2 moves each onto the ladder 6 10 14 20 28 pill ---- */
-#define AT_R_BAR 2           // a thin accent bar, an icon's corner
-#define AT_R_CHECK 4         // a checkbox, a dot
-#define AT_R_CTRL_SM 8       // a small control's hover (menu item, colour swatch menu)
-#define AT_R_CTRL 10         // a control or row hover, a picker cell
-#define AT_R_TOAST 12        // the undo toast, a note card, an editor's small button
-#define AT_R_CARD 14         // a panel's card, a menu's card
-#define AT_R_BUBBLE 16       // the bubble's card
-#define AT_R_CHIP 16         // a chip
-#define AT_R_ICONBTN 18      // a round icon button's hover, the picker's wide buttons
-#define AT_R_PILL 20         // a pill field
-#define AT_R_PILL_LG 22      // a large pill (a clock's alarm button)
-#define AT_R_FIELD 24        // the clock's entry field and add button
-#define AT_R_NOTICE 12       // the notice card
-#define AT_R_NOTICE_CAP 4.5  // its keycap
+/* ---- radius: docs/DESIGN.md's ladder, and the role each place on the PC has (Aimon UI 2, step 2a) ---- */
+#define AT_R_XS 6            // badges, a checkbox, a keycap
+#define AT_R_SM 10           // fields, chips, buttons, hovers, toasts
+#define AT_R_MD 14           // rows in a group, small cards
+#define AT_R_LG 20           // cards, the bubble, the notice card, menus
+#define AT_R_XL 28           // (the phone's sheet corners)
+#define AT_R_BAR 2           // a thin accent bar, an icon's corner (not a role of the ladder)
+#define AT_R_CHECK AT_R_XS
+#define AT_R_CTRL_SM AT_R_SM // a small control's hover (menu item, colour swatch menu)
+#define AT_R_CTRL AT_R_SM    // a control or row hover, a picker cell
+#define AT_R_TOAST AT_R_SM   // the undo toast
+#define AT_R_CARD AT_R_LG    // a panel's card, a menu's card, a note card
+#define AT_R_BUBBLE AT_R_LG  // the bubble's card
+#define AT_R_CHIP AT_R_SM    // a chip
+#define AT_R_ICONBTN AT_R_SM // an icon button's hover, the picker's wide buttons
+#define AT_R_FIELD AT_R_SM   // a field or a field-sized button (a calendar and notes search box, the clock's entry field, add and alarm buttons)
+#define AT_R_NOTICE AT_R_LG  // the notice card
+#define AT_R_NOTICE_CAP AT_R_XS // its keycap
+
+/* switch (DESIGN.md: 36x22 pill, thumb 18, thumb inset 2) and button heights (36 on the PC) */
+#define AT_SWITCH_W 36
+#define AT_SWITCH_H 22
+#define AT_SWITCH_THUMB 18
+#define AT_BTN_H 36
 
 /* ---- the bubble's geometry (secretary.c) ---- */
 #define AT_BUBBLE_CARD_X 14        // the card's left edge: room for the shadow, and for the tail on her side
@@ -94,10 +106,10 @@ static const ARGB accent_dark[6] = {0xff3fd3c0, 0xff7aa7ff, 0xffb392ff, 0xffff8a
 #define AT_BUBBLE_TAIL_HALF 10     // half the tail's base
 #define AT_BUBBLE_ITEM_INSET 6     // rows and buttons stand this far in from the card's edge
 #define AT_BUBBLE_LIST_Y 50
-#define AT_BUBBLE_ROW_H 38
-#define AT_BUBBLE_ROW_PITCH 40     // a row and the 2 px between rows
-#define AT_BUBBLE_BTN_H 34
-#define AT_BUBBLE_BTN_PITCH 38
+#define AT_BUBBLE_ROW_H 36
+#define AT_BUBBLE_ROW_PITCH 38     // a row and the 2 px between rows
+#define AT_BUBBLE_BTN_H AT_BTN_H
+#define AT_BUBBLE_BTN_PITCH 40
 #define AT_BUBBLE_EMPTY_H 60       // the note shown instead of rows while there are none
 #define AT_BUBBLE_SHADOW_PAD 18    // below the card
 #define AT_BUBBLE_QUICK_ROW_H 30
@@ -124,19 +136,23 @@ static const ARGB accent_dark[6] = {0xff3fd3c0, 0xff7aa7ff, 0xffb392ff, 0xffff8a
 #define AT_SP_7 32
 #define AT_SP_8 40
 
-/* ---- type: the scale step 2 moves the font sizes onto (px at 96 dpi; the panels still pick theirs by hand) ---- */
-#define AT_FS_12 12
-#define AT_FS_13 13
-#define AT_FS_15 15
-#define AT_FS_17 17
-#define AT_FS_20 20
-#define AT_FS_24 24
-#define AT_FS_30 30
+/* ---- type: DESIGN.md's steps (px at 96 dpi; a panel multiplies by its text size and dpi) ---- */
+#define AT_FS_CAP 12
+#define AT_FS_SM 13
+#define AT_FS_BODY 15
+#define AT_FS_TITLE_S 17
+#define AT_FS_TITLE 20
+#define AT_FS_DISP_S 24
+#define AT_FS_DISP 30
+/* numerals: times read at a glance (bold); not part of the UI-text steps, so they keep today's sizes */
+#define AT_FS_NUM_L 46 // the clock's stopwatch and timer digits
+#define AT_FS_NUM 40   // the alarm ring's time
+#define AT_FS_NUM_S 26 // a time in the clock's list rows
 
 /* ---- motion (ms) ---- */
-#define AT_MS_HOVER 110            // a highlight fades in over this (today's value; the scale is 120 / 200 / 320)
+#define AT_MS_HOVER 120            // a highlight fades in over this (motion: fast 120, base 200, slow 320)
 #define AT_MS_BUBBLE_OPEN 200      // the bubble pops out of its tail
-#define AT_MS_BUBBLE_CLOSE 130     // and shrinks back into it
+#define AT_MS_BUBBLE_CLOSE 120     // and shrinks back into it
 #define AT_MS_CARD_FADE 180        // the 일정 알림 card fades in
 #define AT_MS_NOTICE_FADE_OUT 120  // the notice card's fade out
 #define AT_MS_NOTICE_FRAME 15      // its frame step

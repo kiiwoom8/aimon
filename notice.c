@@ -510,14 +510,14 @@ static BOOL draw_card(int look, const WCHAR *title, const WCHAR *hint, UINT dpi,
         if (f_hint) GdipDeleteFont(f_hint);
         if (f_cap) GdipDeleteFont(f_cap);
         f_title = f_hint = f_cap = NULL;
-        if (GdipCreateFont(family, (REAL)(15 * s), FontStyleBold, UnitPixel, &f_title) != Ok ||
-            GdipCreateFont(family, (REAL)(12.5 * s), FontStyleRegular, UnitPixel, &f_hint) != Ok ||
-            GdipCreateFont(family, (REAL)(11.5 * s), FontStyleBold, UnitPixel, &f_cap) != Ok)
+        if (GdipCreateFont(family, (REAL)(AT_FS_BODY * s), FontStyleBold, UnitPixel, &f_title) != Ok ||
+            GdipCreateFont(family, (REAL)(AT_FS_SM * s), FontStyleRegular, UnitPixel, &f_hint) != Ok ||
+            GdipCreateFont(family, (REAL)(AT_FS_CAP * s), FontStyleBold, UnitPixel, &f_cap) != Ok)
             goto done;
         cap_pad = 5.5 * s;
         cap_gap = 2 * s;
-        sw_w = 30 * s;
-        sw_h = 17 * s;
+        sw_w = AT_SWITCH_W * s;
+        sw_h = AT_SWITCH_H * s;
         pad_x = 16 * s;
         pad_y = 11 * s;
         gap = 12 * s;
@@ -567,16 +567,16 @@ static BOOL draw_card(int look, const WCHAR *title, const WCHAR *hint, UINT dpi,
             fill_round(g, (REAL)(x + sw_w / 2 - rr), (REAL)(cy - rr), (REAL)(x + sw_w / 2 + rr), (REAL)(cy + rr),
                        (REAL)rr, accent);
         } else {
-            double knob = sw_h - 6 * s;
+            double knob = AT_SWITCH_THUMB * s;
             REAL sl = (REAL)x, st = (REAL)(cy - sw_h / 2), sr = (REAL)(x + sw_w), sb = (REAL)(cy + sw_h / 2);
             if (look == LOOK_ON) {
                 fill_round(g, sl, st, sr, sb, (REAL)(sw_h / 2), accent);
-                fill_round(g, (REAL)(sr - 3 * s - knob), (REAL)(cy - knob / 2), (REAL)(sr - 3 * s), (REAL)(cy + knob / 2),
-                           (REAL)(knob / 2), 0xFFFFFFFF);
+                fill_round(g, (REAL)(sr - 2 * s - knob), (REAL)(cy - knob / 2), (REAL)(sr - 2 * s), (REAL)(cy + knob / 2),
+                           (REAL)(knob / 2), AT_NOTICE_INK);
             } else {
-                stroke_round(g, sl, st, sr, sb, (REAL)(sw_h / 2), (REAL)(1.4 * s), AT_NOTICE_OFF_LINE);
-                fill_round(g, (REAL)(sl + 3.5 * s), (REAL)(cy - knob / 2 + 0.5 * s), (REAL)(sl + 3.5 * s + knob - s),
-                           (REAL)(cy + knob / 2 - 0.5 * s), (REAL)((knob - s) / 2), AT_NOTICE_OFF_LINE);
+                fill_round(g, sl, st, sr, sb, (REAL)(sw_h / 2), AT_NOTICE_OFF_LINE);   // off: a line-strong track, a white thumb (DESIGN.md)
+                fill_round(g, (REAL)(sl + 2 * s), (REAL)(cy - knob / 2), (REAL)(sl + 2 * s + knob),
+                           (REAL)(cy + knob / 2), (REAL)(knob / 2), AT_NOTICE_INK);
             }
         }
 

@@ -1210,12 +1210,12 @@ static BOOL fonts_ensure(void)
     if (g_host.face[0] && GdipCreateFontFamilyFromName(g_host.face, NULL, &gf_family) == Ok) {}
     else if (GdipCreateFontFamilyFromName(L"Malgun Gothic", NULL, &gf_family) != Ok &&
              GdipCreateFontFamilyFromName(L"Segoe UI", NULL, &gf_family) != Ok) return FALSE;
-    f_title = mkfont(16, FontStyleBold);
-    f_row = mkfont(14.5, FontStyleRegular);
-    f_small = mkfont(12.5, FontStyleRegular);
-    f_small_b = mkfont(12.5, FontStyleBold);
-    f_chip = mkfont(13, FontStyleRegular);
-    f_chip_b = mkfont(13, FontStyleBold);
+    f_title = mkfont(AT_FS_TITLE_S, FontStyleBold);
+    f_row = mkfont(AT_FS_BODY, FontStyleRegular);
+    f_small = mkfont(AT_FS_CAP, FontStyleRegular);
+    f_small_b = mkfont(AT_FS_CAP, FontStyleBold);
+    f_chip = mkfont(AT_FS_SM, FontStyleRegular);
+    f_chip_b = mkfont(AT_FS_SM, FontStyleBold);
     if (!f_title || !f_row || !f_small || !f_small_b || !f_chip || !f_chip_b ||
         GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &sf_line) != Ok ||
         GdipCreateStringFormat(StringFormatFlagsLineLimit, 0, &sf_wrap) != Ok ||
@@ -1878,8 +1878,8 @@ static void draw_editor_frame(GpGraphics *g, GpSolidFill *br)
 {
     RECT pills[4];
     int i;
-    aimon_draw_fillrr(g, br, &L.ed_box, S(AT_R_TOAST), fadec(P.acc_soft, 0.5));
-    aimon_draw_strokerr(g, &L.ed_box, S(AT_R_TOAST), (double)S(1), P.line);
+    aimon_draw_fillrr(g, br, &L.ed_box, S(AT_R_MD), fadec(P.acc_soft, 0.5));
+    aimon_draw_strokerr(g, &L.ed_box, S(AT_R_MD), (double)S(1), P.line);
     pills[0] = L.e_title;
     pills[1] = L.ed_timed ? L.e_time : R(0, 0, 0, 0);
     pills[2] = L.ed_rep ? L.e_until : R(0, 0, 0, 0);
@@ -1973,8 +1973,8 @@ static void draw_pane(GpGraphics *g, GpSolidFill *br)
             draw_reg_button(g, br, rg);
             break;
         case H_ADDBOX:
-            aimon_draw_fillrr(g, br, &rg->r, S(AT_R_PILL), P.surface2);
-            if (P.hc) aimon_draw_strokerr(g, &rg->r, S(AT_R_PILL), 1, P.ink);
+            aimon_draw_fillrr(g, br, &rg->r, S(AT_R_FIELD), P.surface2);
+            if (P.hc) aimon_draw_strokerr(g, &rg->r, S(AT_R_FIELD), 1, P.ink);
             break;
         case H_UNDO: case H_CH_ONE: case H_CH_ALL: case H_CH_NO: case H_RECON: case H_CANCEL: case H_KEPT_UNDO: case H_STATE:
             break;   // after the bars

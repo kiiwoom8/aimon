@@ -1782,20 +1782,20 @@ static BOOL fonts_ensure(void)
     if (GdipCreateFontFamilyFromName(L"Malgun Gothic", NULL, &gf_family) == Ok) lstrcpynW(g_face, L"Malgun Gothic", 32);
     else if (GdipCreateFontFamilyFromName(L"Segoe UI", NULL, &gf_family) == Ok) lstrcpynW(g_face, L"Segoe UI", 32);
     else return FALSE;
-    f_big = mkfont(30, FontStyleBold);
-    f_title = mkfont(18, FontStyleBold);
-    f_count = mkfont(13, FontStyleRegular);
-    f_row = mkfont(15, FontStyleRegular);
-    f_row_done = mkfont(15, FontStyleRegular | FontStyleStrikeout);
-    f_small = mkfont(12.5, FontStyleRegular);
-    f_small_b = mkfont(12.5, FontStyleBold);
-    f_chip = mkfont(13, FontStyleRegular);
-    f_chip_b = mkfont(13, FontStyleBold);
-    f_line = mkfont(12.5, FontStyleRegular);
-    f_undo = mkfont(14, FontStyleRegular);
-    f_undo_b = mkfont(14, FontStyleBold);
-    f_msg = mkfont(15, FontStyleBold);
-    f_hint = mkfont(13, FontStyleRegular);
+    f_big = mkfont(AT_FS_DISP, FontStyleBold);
+    f_title = mkfont(AT_FS_TITLE_S, FontStyleBold);
+    f_count = mkfont(AT_FS_SM, FontStyleRegular);
+    f_row = mkfont(AT_FS_BODY, FontStyleRegular);
+    f_row_done = mkfont(AT_FS_BODY, FontStyleRegular | FontStyleStrikeout);
+    f_small = mkfont(AT_FS_CAP, FontStyleRegular);
+    f_small_b = mkfont(AT_FS_CAP, FontStyleBold);
+    f_chip = mkfont(AT_FS_SM, FontStyleRegular);
+    f_chip_b = mkfont(AT_FS_SM, FontStyleBold);
+    f_line = mkfont(AT_FS_CAP, FontStyleRegular);
+    f_undo = mkfont(AT_FS_SM, FontStyleRegular);
+    f_undo_b = mkfont(AT_FS_SM, FontStyleBold);
+    f_msg = mkfont(AT_FS_BODY, FontStyleBold);
+    f_hint = mkfont(AT_FS_SM, FontStyleRegular);
     if (!f_big || !f_title || !f_count || !f_row || !f_row_done || !f_small || !f_small_b || !f_chip || !f_chip_b || !f_line || !f_undo ||
         !f_undo_b || !f_msg || !f_hint ||
         GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &sf_line) != Ok ||
@@ -3474,8 +3474,8 @@ static void draw_labels(GpGraphics *g, GpSolidFill *br)
         unsigned int bg = on ? (hov || prs ? P.acc_hover : P.acc) : (hov || prs ? P.press : P.surface2);
         if (c.right < 0 || c.left > L.W) continue;
         lab_chip_text(k, t);
-        aimon_draw_fillrr(g, br, &c, S(AT_R_CARD), bg);
-        if (P.hc && !on) aimon_draw_strokerr(g, &c, S(AT_R_CARD), 1, P.ink);
+        aimon_draw_fillrr(g, br, &c, S(AT_R_CHIP), bg);
+        if (P.hc && !on) aimon_draw_strokerr(g, &c, S(AT_R_CHIP), 1, P.ink);
         aimon_draw_drawtext(g, br, on ? f_chip_b : f_chip, sf_center, t, &c, on ? P.acc_ink : P.ink2);
     }
     GdipResetClip(g);
@@ -4024,10 +4024,10 @@ static void draw_row(GpGraphics *g, GpSolidFill *br, int i, RECT rr, long long n
             RECT sh = card;
             InflateRect(&sh, k * S(2), k * S(2));
             OffsetRect(&sh, 0, S(3));
-            aimon_draw_fillrr(g, br, &sh, S(AT_R_TOAST) + k * S(2), fadec(AT_BLACK, AT_SHADOW_PANEL));
+            aimon_draw_fillrr(g, br, &sh, S(AT_R_CARD) + k * S(2), fadec(AT_BLACK, AT_SHADOW_PANEL));
         }
-        aimon_draw_fillrr(g, br, &card, S(AT_R_TOAST), fill ? fill : edited ? over(P.surface, P.acc_soft) : P.surface);
-        aimon_draw_strokerr(g, &card, S(AT_R_TOAST), 1, P.hc ? P.ink : P.line);
+        aimon_draw_fillrr(g, br, &card, S(AT_R_CARD), fill ? fill : edited ? over(P.surface, P.acc_soft) : P.surface);
+        aimon_draw_strokerr(g, &card, S(AT_R_CARD), 1, P.hc ? P.ink : P.line);
     } else {
         if (fill) {   // the note's colour as a card; the hover and the edit tint it
             RECT cd = rr;
@@ -4196,10 +4196,10 @@ static void draw_composer(GpGraphics *g, GpSolidFill *br)
         RECT t = R(S(20), L.edbar.top, L.ed_kind.left, L.edbar.bottom);
         BOOL hd = g_hover.k == H_ED_DEL, hc = g_hover.k == H_ED_CANCEL, hk = g_hover.k == H_ED_KIND;
         aimon_draw_drawtext(g, br, f_small_b, sf_line, TX(T_NT_EDITING), &t, P.acc);
-        if (hk) { RECT b = L.ed_kind; InflateRect(&b, -S(4), -S(3)); aimon_draw_fillrr(g, br, &b, S(AT_R_TOAST), P.surface2); }
+        if (hk) { RECT b = L.ed_kind; InflateRect(&b, -S(4), -S(3)); aimon_draw_fillrr(g, br, &b, S(AT_R_CTRL), P.surface2); }
         aimon_draw_drawtext(g, br, f_small_b, sf_center, TX(g_tab ? T_NT_TO_TODO : T_NT_TO_MEMO), &L.ed_kind, P.ink2);
-        if (hd) { RECT b = L.ed_del; InflateRect(&b, -S(4), -S(3)); aimon_draw_fillrr(g, br, &b, S(AT_R_TOAST), P.surface2); }
-        if (hc) { RECT b = L.ed_cancel; InflateRect(&b, -S(4), -S(3)); aimon_draw_fillrr(g, br, &b, S(AT_R_TOAST), P.surface2); }
+        if (hd) { RECT b = L.ed_del; InflateRect(&b, -S(4), -S(3)); aimon_draw_fillrr(g, br, &b, S(AT_R_CTRL), P.surface2); }
+        if (hc) { RECT b = L.ed_cancel; InflateRect(&b, -S(4), -S(3)); aimon_draw_fillrr(g, br, &b, S(AT_R_CTRL), P.surface2); }
         aimon_draw_drawtext(g, br, f_small_b, sf_center, TX(T_NT_DELETE), &L.ed_del, P.bad);
         aimon_draw_drawtext(g, br, f_small, sf_center, TX(T_NT_CANCEL), &L.ed_cancel, P.ink2);
     }
@@ -4229,13 +4229,13 @@ static void draw_composer(GpGraphics *g, GpSolidFill *br)
         }
     }
     // the pill and the send button
-    aimon_draw_fillrr(g, br, &L.pill, S(AT_R_PILL), P.surface2);
-    if (P.hc) aimon_draw_strokerr(g, &L.pill, S(AT_R_PILL), 1, P.ink);
+    aimon_draw_fillrr(g, br, &L.pill, S(AT_R_FIELD), P.surface2);
+    if (P.hc) aimon_draw_strokerr(g, &L.pill, S(AT_R_FIELD), 1, P.ink);
     if (!IsRectEmpty(&L.chk)) {   // the checklist button: a box with a tick
         BOOL hov = g_hover.k == H_CHK, prs = g_press.k == H_CHK && g_press_in;
         RECT bx;
         double cx = (L.chk.left + L.chk.right) / 2.0, cy = (L.chk.top + L.chk.bottom) / 2.0;
-        if (hov || prs) aimon_draw_fillrr(g, br, &L.chk, S(AT_R_CARD), prs ? P.press : P.surface);
+        if (hov || prs) aimon_draw_fillrr(g, br, &L.chk, S(AT_R_ICONBTN), prs ? P.press : P.surface);
         bx = R((int)cx - S(8), (int)cy - S(8), (int)cx + S(8), (int)cy + S(8));
         aimon_draw_strokerr(g, &bx, S(AT_R_CHECK), 1.6 * (double)S(1), hov || prs ? P.acc : P.ink2);
         tick(g, cx, cy, (double)S(9), 1.6 * (double)S(1), hov || prs ? P.acc : P.ink2);
@@ -4245,7 +4245,7 @@ static void draw_composer(GpGraphics *g, GpSolidFill *br)
         double cx = (L.clipb.left + L.clipb.right) / 2.0, cy = (L.clipb.top + L.clipb.bottom) / 2.0;
         unsigned int col = hov || prs ? P.acc : P.ink2;
         RECT back, front;
-        if (hov || prs) aimon_draw_fillrr(g, br, &L.clipb, S(AT_R_CARD), prs ? P.press : P.surface);
+        if (hov || prs) aimon_draw_fillrr(g, br, &L.clipb, S(AT_R_ICONBTN), prs ? P.press : P.surface);
         back = R((int)cx - S(6), (int)cy - S(8), (int)cx + S(3), (int)cy + S(3));
         front = R((int)cx - S(3), (int)cy - S(3), (int)cx + S(7), (int)cy + S(8));
         aimon_draw_strokerr(g, &back, S(AT_R_BAR), 1.6 * (double)S(1), col);

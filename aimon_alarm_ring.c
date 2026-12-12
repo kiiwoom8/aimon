@@ -102,7 +102,7 @@ static void start_sums(HWND wnd)
                                  t.left + scaled(wnd, 150), t.top + scaled(wnd, 8), scaled(wnd, 90), scaled(wnd, 40), wnd, (HMENU)1,
                                  g_hinst, NULL);
         if (g_edit) {
-            HFONT f = CreateFontW(-scaled(wnd, 22), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+            HFONT f = CreateFontW(-scaled(wnd, AT_FS_DISP_S), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
             SendMessageW(g_edit, WM_SETFONT, (WPARAM)f, TRUE);
             SendMessageW(g_edit, EM_LIMITTEXT, 4, 0);
         }
@@ -169,9 +169,9 @@ static void paint(HWND wnd, HDC dc)
     FillRect(mem, &rc, b);
     DeleteObject(b);
     SetBkMode(mem, TRANSPARENT);
-    big = CreateFontW(-scaled(wnd, 40), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    mid = CreateFontW(-scaled(wnd, 18), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    small = CreateFontW(-scaled(wnd, 13), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+    big = CreateFontW(-scaled(wnd, AT_FS_NUM), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+    mid = CreateFontW(-scaled(wnd, AT_FS_TITLE_S), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+    small = CreateFontW(-scaled(wnd, AT_FS_SM), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
     oldf = (HFONT)SelectObject(mem, big);
     SetTextColor(mem, PAL(g_pal.ink));
     {
@@ -196,7 +196,7 @@ static void paint(HWND wnd, HDC dc)
         b = CreateSolidBrush(PAL(g_pal.acc_soft));
         SelectObject(mem, b);
         SelectObject(mem, GetStockObject(NULL_PEN));
-        RoundRect(mem, sn.left, sn.top, sn.right, sn.bottom, scaled(wnd, AT_R_CHIP), scaled(wnd, AT_R_CHIP));
+        RoundRect(mem, sn.left, sn.top, sn.right, sn.bottom, scaled(wnd, 2 * AT_R_CHIP), scaled(wnd, 2 * AT_R_CHIP));
         SelectObject(mem, GetStockObject(NULL_BRUSH));
         DeleteObject(b);
         SelectObject(mem, mid);
