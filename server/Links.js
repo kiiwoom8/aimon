@@ -2,7 +2,7 @@
  *
  * Server-only documents (SERVER_DOCS_), changed by calls that carry a request id like noteDo_ (a repeat is answered, never done twice):
  *   links:0 .. links:f   {items: [item]}: the shortcuts, in the bucket of the first hex digit of the id (item.id = 'l' + 8 hex)
- *   linkmeta             {folders: [{id 'f' + 6 hex, name, p: parent folder id or ''}], reqs, slotmap: {"3": id}, mig}; every change
+ *   linkmeta             {folders: [{id 'f' + 6 hex, name, p: parent folder id or ''}], reqs, slotmap: {"3": id} (the k-th web link in `linksOrder_`, built again at every change), mig}; every change
  *                        writes it, so its seq is the list's change number (`linksSeq_`, status `linksSeq`)
  *   linkuse              {id: [uses, last, rev]} (no bump: a click never wakes the other devices)
  *   licon:<id>           {png: base64 of a 64 px PNG <= 12 KB, at}
@@ -170,20 +170,29 @@ function linksEnsure_(st) {
   st.rev();
 }
 
-/* what old builds read in `slots`: the first LINKS_.SLOT_MAX web links, each in its slot (st.meta.slotmap keeps a link in its slot;
-   a link with none takes the lowest free one, pinned and first in order first), within what an old build can hold */
-function linksDerive_(st) {
-  var items = st.all().filter(function (it) { return !it.del && it.kind === 'web'; }), byId = {}, used = {}, map = {}, k;
-  items.forEach(function (it) { byId[it.id] = it; });
-  Object.keys(st.meta.slotmap).forEach(function (s) {
-    var id = st.meta.slotmap[s], n = Number(s), it = byId[id];
-    if (n >= 1 && n <= LINKS_.SLOT_MAX && it && !used[id] && linkSlotFits_(it)) { map[s] = id; used[id] = 1; }
+/* THE order of the shortcuts (the same on the web page, the phone and the PC; docs/SERVER.md "바로가기"): pinned first, then the folder's rank
+   (root 0, then the folders in pre-order of the tree, siblings in the `folders` array order: never a name compare), then `ord`, then the id
+   (a plain compare of ASCII). The number a row shows is its place in the list a device shows, counted again at every draw. */
+function linksFolderRank_(folders) {
+  var kids = {}, rank = { '': 0 }, n = 0, ids = {};
+  (folders || []).forEach(function (f) { ids[f.id] = 1; });
+  (folders || []).forEach(function (f) { var p = f.p && ids[f.p] ? f.p : ''; (kids[p] = kids[p] || []).push(f.id); });
+  (function walk(p) { (kids[p] || []).forEach(function (id) { if (rank[id] === undefined) { rank[id] = ++n; walk(id); } }); })('');
+  return rank;
+}
+
+function linksOrder_(items, folders) {
+  var rank = linksFolderRank_(folders), r = function (it) { return rank[it.fold || ''] === undefined ? 1e9 : rank[it.fold || '']; };
+  return items.slice().sort(function (a, b) {
+    return (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || r(a) - r(b) || a.ord - b.ord || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   });
-  items.filter(function (it) { return !used[it.id] && linkSlotFits_(it); })
-    .sort(function (a, b) { return b.pin - a.pin || a.ord - b.ord || a.at - b.at || (a.id < b.id ? -1 : 1); })
-    .forEach(function (it) {
-      for (k = 1; k <= LINKS_.SLOT_MAX; k++) if (!map[String(k)]) { map[String(k)] = it.id; used[it.id] = 1; return; }
-    });
+}
+
+/* what old builds read in `slots`: the first LINKS_.SLOT_MAX web links in that order, slot k = the k-th that fits within what an old build can hold
+   (no slot is kept for a link any more: a delete, a pin or a move renumbers, so the slots are the places in the list) */
+function linksDerive_(st) {
+  var items = linksOrder_(st.all().filter(function (it) { return !it.del && it.kind === 'web' && linkSlotFits_(it); }), st.meta.folders), map = {};
+  items.slice(0, LINKS_.SLOT_MAX).forEach(function (it, i) { map[String(i + 1)] = it.id; });
   st.meta.slotmap = map;
   return map;
 }
@@ -341,7 +350,7 @@ function linkDo_(aid, src, by, req, op, a) {
     if (op === 'add') extra = linkAdd_(st, src, by, a.items, now);
     else if (op === 'set') (linkIds_(a.id).length ? linkIds_(a.id) : (function () { throw linkErr_('not_found', 'none'); })()).forEach(function (id) { linkSet_(st, src, id, a.patch); });   // one id or a list (the same patch for each: pin, fold, restore)
     else if (op === 'del') extra = linkDel_(st, a.ids, !!a.purge, now);
-    else if (op === 'move') linkMove_(st, a.ids, a.fold, a.after);
+    else if (op === 'move') linkMove_(st, a.ids, a.fold, a.after, a.before);
     else if (op === 'folder') extra = linkFolder_(st, a);
     else if (op === 'icon') linkIconSet_(st, a.id, a.png);
     else throw linkErr_('invalid_argument', 'patch');
@@ -426,14 +435,20 @@ function linkDel_(st, raw, purge, now) {
   return { n: n };
 }
 
-/* moves `ids` into folder `fold`, right after item `after` ('' = first, undefined / null = last) */
-function linkMove_(st, raw, fold, after) {
+/* moves `ids` into folder `fold`, in front of item `before`, or right after item `after` ('' = first, undefined / null = last); `before` wins.
+   The new ord lies between the two neighbours in the folder's ord order, so inside a (pin, folder) group the rows land where the client put them. */
+function linkMove_(st, raw, fold, after, before) {
   var ids = linkIds_(raw), moved = [], seen = {}, all = st.all();
   ids.forEach(function (id) { var it = st.find(id); if (it && !it.del && !seen[id]) { seen[id] = 1; moved.push(it); } });
   if (!moved.length) throw linkErr_('not_found', 'none');
   fold = linksFolderOk_(st.meta, fold);
-  var sib = all.filter(function (it) { return !it.del && it.fold === fold && !seen[it.id]; }).sort(function (a, b) { return a.ord - b.ord; }), at = sib.length;
-  if (after !== undefined && after !== null) {
+  var sib = all.filter(function (it) { return !it.del && it.fold === fold && !seen[it.id]; }).sort(function (a, b) { return a.ord - b.ord || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); }), at = sib.length;
+  if (before !== undefined && before !== null && String(before)) {
+    var bi = -1;
+    for (var j = 0; j < sib.length; j++) if (sib[j].id === String(before)) bi = j;
+    if (bi < 0) { if (seen[String(before)]) return; throw linkErr_('not_found', 'none'); }   // in front of itself: nothing to do
+    at = bi;
+  } else if (after !== undefined && after !== null) {
     at = 0;
     if (String(after)) for (var i = 0; i < sib.length; i++) if (sib[i].id === String(after)) at = i + 1;
   }
@@ -541,7 +556,7 @@ function linksFromSlotsPut_(aid, by, cur, val, blind) {
       if (!p) return;
       if (it && !it.del && it.kind === 'web') { it.label = p.label; it.target = p.target; st.touch(it); }
       else {
-        var n = { id: linksNewId_(st), label: p.label, kind: 'web', target: p.target, fold: '', ord: Number(k), pin: 0, icon: 0, rev: 0, del: 0, at: now, by: String(by || '').slice(0, 40) };
+        var n = { id: linksNewId_(st), label: p.label, kind: 'web', target: p.target, fold: '', ord: linksLastOrd_(st.all(), ''), pin: 0, icon: 0, rev: 0, del: 0, at: now, by: String(by || '').slice(0, 40) };   // a slot that was empty is after the last one (slots are places, not names)
         st.add(n);
         st.meta.slotmap[k] = n.id;
         it = n;

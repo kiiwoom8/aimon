@@ -798,12 +798,19 @@ never receives the other kinds as something to run. A PC that did not add a prog
 trashed ones; items in id order, at most `limit` (1,500, up to 3,000) after the id `after`, `next` = the id to ask after, '' on the last page; answers
 `{seq, now, full, trash, items, folders, uses, total, next, slots}`, `slots` = the slot number -> link id of the view for old builds; a page is also at most 600 KB (a PC's WinINet reads 1 MiB), so long addresses make more pages; a page whose seq differs from the first page's means start again), `linkAdd {req, items: [{label, kind, target, fold, pin, icon?}]}` (up to
 500; the same kind + target in the same folder is not added twice), `linkSet {req, id (one or a list), patch: {label, target, fold, pin, del: 0}}`, `linkDel {req, ids, purge}`
-(to the trash; `purge` on a live link trashes it first, on a trashed one removes it and its icon), `linkMove {req, ids, fold, after}`, `linkFolder {req, op: add | rename | move | del, ...}`, `linkIcon {req, id, png}`,
+(to the trash; `purge` on a live link trashes it first, on a trashed one removes it and its icon), `linkMove {req, ids, fold, after, before}` (`before` = the id it lands in front of, wins over `after`; `after` = '' first, null / missing last; `before` in front of itself does nothing, an unknown one is `not_found`), `linkFolder {req, op: add | rename | move | del, ...}`, `linkIcon {req, id, png}`,
 `linkIcons {ids}` (up to 60 -> `{icons: {id: png}}`), `linkUsed {id}` (no request id, no bump). The web page's functions of the same names take the session token.
 
+**One order (2026-12-12; Kim: "shortcut sequence not applied").** The canonical order of the live shortcuts is the same on the server (`linksOrder_`), the web page
+(`scCanon`), the phone and the PC: pinned first, then the folder's rank (root 0, then the folders in pre-order of `folders`, siblings in the array order, never by name),
+then `ord` (a number), then the id (ASCII). What a device shows is that list filtered to its kinds (web + `app` on the phone, web + `pc` on a PC and the page); a row's number
+is its place in what the device shows, counted again at every draw (the page: `scNumbers`), never stored. A move stays inside its (pin, folder) group: `linkMove {ids: [id], fold,
+before: <the row it lands in front of>}` or `{ids, fold, after: <last row of the group>}`; the page's drag and Alt / arrow keys limit the grip to the group and send it, and
+shows the new `ord` (between the two neighbours in the folder's ord order, as the server does) before the answer.
+
 **Old builds.** The first call of an account builds its links from `slots` (1-60, pins, uses) once. Then `slots` is the derived view: the first 30 web links that fit
-in 8,600 characters and 8,900 bytes of the stored text (a Korean character is 3 bytes; the link that does not fit stays out of the view) (a link keeps its slot number in `linkmeta.slotmap`; the others take a free one, pinned first), written with every change. A `put` / `setSlots` from a build from before is a
-per-key diff against that view (a write with the base number it read; one without it never saw the document, so what it does not name stays and only an empty value deletes): a key it removed goes to the trash, a changed line edits its link, a new line adds a web link in that slot. The links and `slots` are written in the one batch under one change number. Nothing a user keeps is lost by an old build; `app`
+in 8,600 characters and 8,900 bytes of the stored text (a Korean character is 3 bytes; the link that does not fit stays out of the view) (2026-12-12: no slot is kept for a link: slot k = the k-th of them in the canonical order below, `linkmeta.slotmap` is built again at every change, so a delete, a pin or a move renumbers and there is no gap), written with every change. A `put` / `setSlots` from a build from before is a
+per-key diff against that view (a write with the base number it read; one without it never saw the document, so what it does not name stays and only an empty value deletes): a key it removed goes to the trash, a changed line edits its link, a new line adds a web link (after the last one: a slot is a place in the list, not a name). The links and `slots` are written in the one batch under one change number. Nothing a user keeps is lost by an old build; `app`
 and `pc` items are not in the view.
 
 **Replies.** A change answers with the items it wrote (`items`); when that is over 600 KB (a whole folder renumbered) it answers `more: true` with none, and the client reads `links {since}` in pages.

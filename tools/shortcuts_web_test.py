@@ -180,11 +180,28 @@ def run(browser, url):
         pg.set_viewport_size({'width': 900, 'height': 900})
         # --- reorder with the keyboard (own order, no search)
         pg.fill('#scQ', ''); pg.click('.sc-crumb >> nth=0'); until("sc.fold === ''")
-        first = rows()[0]
-        pg.focus('#scList .sc-grip >> nth=0'); pg.keyboard.press('ArrowDown'); idle()
-        check(rows()[1] == first, 'Down moves a shortcut one place: %s' % rows()[:3])
+        npin = ev("scVisible().filter(function (i) { return i.pin; }).length")   # the JSON import above pinned one: a move stays inside its group, pinned or not
+        first = rows()[npin]
+        pg.focus('#scList .sc-grip >> nth=%d' % npin); pg.keyboard.press('ArrowDown'); idle()
+        check(rows()[npin + 1] == first, 'Down moves a shortcut one place: %s' % rows()[:4])
+
+        # --- one order: the number on a row is its place in the bubble (1.., no gap), a pinned row is first, a move stays inside its group
+        badges = lambda: ev("Array.from(document.querySelectorAll('#scList .sc-badge')).slice(0, 5).map(function (e) { return e.textContent; })")
+        check(badges() == ['1', '2', '3', '4', '5'], 'every row shows its place as its number: %s' % badges())
+        third = rows()[npin + 2]
+        ev("scOp('linkSet', [sc.items.filter(function (i) { return i.label === %s; })[0].id, { pin: 1 }])" % json.dumps(third)); idle()
+        until("scVisible().filter(function (i) { return i.pin; }).length === %d" % (npin + 1)); pg.wait_for_timeout(500); idle()
+        check(rows().index(third) <= npin and badges()[:3] == ['1', '2', '3'], 'a pinned shortcut joins the first group and the numbers follow: %s' % rows()[:4])
+        was = rows()[:npin + 3]
+        pg.focus('#scList .sc-grip >> nth=%d' % (npin + 1)); pg.keyboard.press('ArrowUp'); idle()
+        check(rows()[:npin + 3] == was, 'a move never passes a pinned row (its group is the unpinned rows): %s' % rows()[:npin + 3])
+        pg.focus('#scList .sc-grip >> nth=%d' % (npin + 2)); pg.keyboard.press('ArrowUp'); idle()
+        check(rows()[npin + 1] == was[npin + 2] and rows()[npin + 2] == was[npin + 1], 'inside its group it moves one place up: %s' % rows()[:npin + 3])
+        ev("scOp('linkSet', [sc.items.filter(function (i) { return i.label === %s; })[0].id, { pin: 0 }])" % json.dumps(third)); idle()
+        until("scVisible().filter(function (i) { return i.pin; }).length === %d" % npin); pg.wait_for_timeout(500); idle()
+        now = rows()[:npin + 5]
         pg.reload(); pg.wait_for_function('sc.loaded', timeout=15000)
-        check(rows()[1] == first, 'and it stays after a reload')
+        check(rows()[:npin + 5] == now, 'the server kept the order after a reload: %s' % rows()[:npin + 5])
 
         # --- another device writes: the page reads only what moved
         before = ev('sc.seq')

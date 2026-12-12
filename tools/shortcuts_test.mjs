@@ -68,13 +68,14 @@ const old = { slots: { 1: 'One | https://one.example/', 2: 'Two | https://two.ex
 let p = api('put', 'slots', old, r.seq);
 ok(p.stored, 'old put stored');
 const kept = web('slots').value;
-eq(Object.keys(kept.slots).sort((a, b) => a - b), ['1', '2', ...Array.from({ length: 21 }, (_, i) => String(i + 10))], 'old put kept 10-30, took 1-2');
-eq(kept.slots['1'], 'One | https://one.example/'); eq(kept.slots['15'], 'Site 15 | https://example.com/15');
+// (2026-12-12) slots are places in the list now: the links of 3-9 went to the trash and the ones from 10 up moved to 3.. without a gap
+eq(Object.keys(kept.slots).sort((a, b) => a - b), Array.from({ length: 23 }, (_, i) => String(i + 1)), 'old put kept the links of 10-30, took 1-2, and the list has no gap');
+eq(kept.slots['1'], 'One | https://one.example/'); eq(kept.slots['3'], 'Site 10 | https://example.com/10'); eq(kept.slots['8'], 'Site 15 | https://example.com/15');
 eq(kept.by, 'old PC', 'the old writer is recorded');
 // an old put that names 10-30 itself (cannot happen, but) keeps what it wrote
 p = api('put', 'slots', { slots: { 12: 'Mine | https://mine.example/' } });
-eq(web('slots').value.slots['12'], 'Mine | https://mine.example/', 'a key the writer sent wins');
-eq(web('slots').value.slots['13'], 'Site 13 | https://example.com/13');
+eq(web('slots').value.slots['12'], 'Mine | https://mine.example/', 'a key the writer sent wins (it edits the link that is in that place)');
+eq(web('slots').value.slots['3'], 'Site 10 | https://example.com/10', 'and the others stay where they were');
 
 // a v2 writer is the truth: cleared stays cleared
 p = api('put', 'slots', { slots: { 1: 'One | https://one.example/' }, v: 2 }, web('slots').seq);
@@ -82,7 +83,7 @@ eq(Object.keys(web('slots').value.slots), ['1'], 'v 2 with the base number it re
 // no stored document: an old put is stored as it is
 for (const k of [...data.keys()]) if (k.startsWith(env.docKey_(account, ''))) data.delete(k);   // a fresh account: no document, no shortcut list
 p = api('put', 'slots', { slots: { 3: 'Three | https://three.example/' } });
-eq(Object.keys(web('slots').value.slots), ['3']);
+eq(Object.keys(web('slots').value.slots), ['1'], 'a lone link is the first place (slots are places in the list)');
 // the old put cannot push the merged document past the size limit
 web('setSlots', all, web('slots').seq);
 const fat = {};
@@ -111,7 +112,7 @@ r = web('setSlots', { 1: 'L'.repeat(79) + ' | https://a.example/' + 'b'.repeat(4
 ok(r.stored); eq(Object.keys(r.value.slots), ['1', '2']); eq(r.value.slots['2'], 'Claude | claude');
 // the whole document value works too
 r = web('setSlots', { slots: { 7: 'Seven | https://seven.example/' } }, base());
-eq(Object.keys(r.value.slots), ['7']);
+eq(Object.keys(r.value.slots), ['1'], 'one link is place 1: slots are places in the list, not names');
 // 8,000 characters
 const wide = {};
 for (let i = 1; i <= 30; i++) wide[i] = 'N' + i + ' | https://example.com/' + 'a'.repeat(300);
@@ -144,14 +145,16 @@ eq(r.value.slots, {}, 'cleared');
 r = web('setSlots', { 1: 'A | https://a.example/', 2: 'B | https://b.example/', 3: 'C | https://c.example/' }, base(),
         { 2: [1, 5], 3: [0, 12], 9: [1, 1], 1: [0, 0] });
 ok(r.stored, 'meta stored');
-eq(r.value.meta, { 2: [1, 5], 3: [0, 12] }, 'meta keeps only the slots that exist and are not default');
-p = api('put', 'slots', { slots: { 1: 'A | https://a.example/', 2: 'B | https://b.example/', 3: 'C | https://c.example/' }, updated: 9, by: 'old PC', v: 2 }, base());
-eq(web('slots').value.meta, { 2: [1, 5], 3: [0, 12] }, 'a v 2 writer wiped the meta');
-p = api('put', 'slots', { slots: { 1: 'A | https://a.example/' }, updated: 10, by: 'new PC', v: 3, meta: { 1: [1, 2] } }, base());
-eq(web('slots').value.meta, { 1: [1, 2] }, 'a v 3 writer is the truth');
-r = web('setSlots', { 1: 'A | https://a.example/' }, base());
-eq(r.value.meta, { 1: [1, 2] }, 'a page without meta keeps it');
-r = web('setSlots', { 1: 'A | https://a.example/' }, base(), {});
+// (2026-12-12) slots are places in the canonical order: the pinned B is first, so the view is B, A, C and the meta follows the places
+eq(r.value.meta, { 1: [1, 5], 3: [0, 12] }, 'meta keeps only the slots that exist and are not default, by place');
+eq(r.value.slots['1'], 'B | https://b.example/', 'the pinned one is the first place');
+p = api('put', 'slots', { slots: r.value.slots, updated: 9, by: 'old PC', v: 2 }, base());
+eq(web('slots').value.meta, { 1: [1, 5], 3: [0, 12] }, 'a v 2 writer left the meta as it was');
+p = api('put', 'slots', { slots: { 1: 'B | https://b.example/' }, updated: 10, by: 'new PC', v: 3, meta: { 1: [1, 2] } }, base());
+eq(web('slots').value.meta, { 1: [1, 5] }, 'a v 3 writer is the truth (a use count only grows)');
+r = web('setSlots', { 1: 'B | https://b.example/' }, base());
+eq(r.value.meta, { 1: [1, 5] }, 'a page without meta keeps it');
+r = web('setSlots', { 1: 'B | https://b.example/' }, base(), {});
 ok(!r.value.meta || r.value.meta['1'][0] === 0, 'an empty meta unpins (a use count only grows: it is kept)');
 
 console.log(`shortcuts_test: ${checks} checks passed`);

@@ -498,12 +498,12 @@ else {
   ok(r.code === 0, 'rollback: ' + r.out);
   eq(vm.status().mode, 'proxy', 'the VM proxies again');
   const back = await apps.call('get', ['slots'], key);
-  ok(back.ok && back.v.value.slots['7'] === 'after | https://after.example/cutover', 'the write made on the VM is in Apps Script: ' + JSON.stringify(back));
+  ok(back.ok && Object.values(back.v.value.slots).includes('after | https://after.example/cutover'), 'the write made on the VM is in Apps Script: ' + JSON.stringify(back));
   ok((await apps.call('hello')).ok, 'Apps Script is live again');
   const viaProxy = await caller(vm.url)('whoami', [], key); ok(viaProxy.ok, 'through the proxy again');
   r = await run(py, ['cutover', ...common], env);
   ok(r.code === 0 && vm.status().mode === 'local', 'cutover again after a rollback: ' + r.out);
-  eq(await caller(vm.url)('get', ['slots'], key).then(o => o.v.value.slots['7']), 'after | https://after.example/cutover', 'with the carried write');
+  eq(await caller(vm.url)('get', ['slots'], key).then(o => Object.values(o.v.value.slots).find(l => /after/.test(l))), 'after | https://after.example/cutover', 'with the carried write');
   eq(b.pc.key.length, 68, 'second account scenario ran');
 }
 

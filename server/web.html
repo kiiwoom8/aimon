@@ -1610,13 +1610,31 @@ function scMatch(it, q, ql, qc) {
   var hay = (it.label + ' ' + it.target + ' ' + (it.fold ? scPathOf(it.fold) : '')).toLowerCase();
   return hay.indexOf(ql) >= 0 || (qc && scCho(it.label).indexOf(q) >= 0);
 }
+/* THE order of the shortcuts, the same as the server's `linksOrder_`, the phone's and the PC's: pinned first, the folder's rank (root 0, then the folders in
+   pre-order of the array, never by name), `ord`, the id (ASCII). A row's number is its place in this order over what this device shows. */
+function scRanks() {
+  var kids = {}, rank = { '': 0 }, n = 0, ids = {};
+  sc.folders.forEach(function (f) { ids[f.id] = 1; });
+  sc.folders.forEach(function (f) { var p = f.p && ids[f.p] ? f.p : ''; (kids[p] = kids[p] || []).push(f.id); });
+  (function walk(p) { (kids[p] || []).forEach(function (id) { if (rank[id] === undefined) { rank[id] = ++n; walk(id); } }); })('');
+  return rank;
+}
+function scCanon(list) {
+  var rank = scRanks(), r = function (it) { return rank[it.fold || ''] === undefined ? 1e9 : rank[it.fold || '']; };
+  return list.sort(function (a, b) { return (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || r(a) - r(b) || a.ord - b.ord || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); });
+}
+function scNumbers() {   // {id: number}: the place in the bubble (this device's rows: web + its own kind), 1.., no gaps
+  var num = {};
+  scCanon(sc.items.filter(scKindOk)).forEach(function (it, i) { num[it.id] = i + 1; });
+  return num;
+}
 function scSorted(list) {
   var by = sc.sort, nm = function (a, b) { return a.label.localeCompare(b.label) || (a.id < b.id ? -1 : 1); };
   if (by === 'name') list.sort(nm);
   else if (by === 'used') list.sort(function (a, b) { return (b.u || 0) - (a.u || 0) || nm(a, b); });
   else if (by === 'recent') list.sort(function (a, b) { return (b.last || 0) - (a.last || 0) || nm(a, b); });
   else if (by === 'new') list.sort(function (a, b) { return (b.at || 0) - (a.at || 0) || nm(a, b); });
-  else list.sort(function (a, b) { return a.ord - b.ord || (a.id < b.id ? -1 : 1); });
+  else scCanon(list);
   return list;
 }
 /* what the list shows now: with a search every folder, else the open folder; the kind filter on top */
@@ -1770,15 +1788,15 @@ function scRow(it, i, own) {
   var shown = it.kind === 'web' ? it.target.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '') : it.kind === 'app' ? it.target : it.target.replace(/^shell:AppsFolder\\/i, '');
   var kind = it.kind === 'app' ? '<span class="sc-kind">' + esc(t('폰 앱')) + '</span>' : it.kind === 'pc' ? '<span class="sc-kind">' + esc(t('PC')) + '</span>' : '';
   var where = sc.q.trim() && it.fold ? '<span class="sc-where">' + esc(scPathOf(it.fold)) + '</span>' : '';
-  var slot = '';
-  Object.keys(sc.slots).forEach(function (n) { if (sc.slots[n] === it.id && Number(n) <= 9) slot = n; });
+  var slot = (sc.num || {})[it.id] || 0;   // its place in the bubble: the number on its row, and the digit key on a PC while it is 1-9
+  var slotTitle = slot <= 9 && !PHONE ? t('PC에서 숫자 키 {n}', { n: slot }) : t('말풍선의 {n}번째', { n: slot });
   return '<li class="sc-row' + (sel ? ' sel' : '') + '" data-id="' + it.id + '">' +
     (sc.selMode ? '<button class="sc-sel" data-sc-sel="' + it.id + '" aria-pressed="' + sel + '" aria-label="' + esc(t('{name} 선택', { name: it.label })) + '">' + icon(sel ? 'check_box' : 'check_box_outline_blank', sel ? 'fill' : '') + '</button>' : '') +
     '<button class="sc-main" data-sc-edit="' + it.id + '" aria-label="' + esc(t('{name} 고치기', { name: it.label })) + '">' +
       '<span class="sc-ico">' + scAvatar(it) +
         (host ? '<img class="sc-fav" alt="" width="26" height="26" decoding="async" referrerpolicy="no-referrer" src="https://www.google.com/s2/favicons?domain=' + encodeURIComponent(host) + '&sz=64">'
           : it.icon ? '<img class="sc-fav sc-pic" alt="" width="26" height="26" data-pic="' + it.id + '">' : '') +
-        (slot ? '<span class="sc-badge" title="' + esc(t('PC에서 숫자 키 {n}', { n: slot })) + '">' + slot + '</span>' : '') + '</span>' +
+        (slot ? '<span class="sc-badge" title="' + esc(slotTitle) + '">' + slot + '</span>' : '') + '</span>' +
       '<span class="sc-t"><b>' + esc(it.label) + '</b><span>' + esc(shown) + '</span>' + where + '</span>' + kind + '</button>' +
     '<button class="sc-pin' + (it.pin ? ' on' : '') + '" data-sc-pin="' + it.id + '" aria-pressed="' + (it.pin ? 'true' : 'false') + '" aria-label="' + esc(t('{name} 맨 위에 고정', { name: it.label })) +
       '" title="' + (it.pin ? t('고정 풀기') : t('말풍선 맨 위에 고정')) + '">' + icon('push_pin', it.pin ? 'fill' : '') + '</button>' +
@@ -1791,6 +1809,7 @@ function scFolderRow(f, n) {
 }
 function renderSc() {
   var list = $('scList'), q = sc.q.trim(), vis = sc.loaded ? scVisible() : [], html = '', fhtml = '';
+  sc.num = sc.loaded ? scNumbers() : {};
   var kinds = [['', t('전체')], ['web', t('웹')], [PHONE ? 'app' : 'pc', PHONE ? t('폰 앱') : t('PC 프로그램')]];
   $('scKinds').innerHTML = kinds.map(function (k) {
     return '<button type="button" class="chip' + (sc.kind === k[0] ? ' acc' : '') + '" data-sc-kind="' + k[0] + '" aria-pressed="' + (sc.kind === k[0]) + '">' + esc(k[1]) + '</button>';
@@ -2251,25 +2270,37 @@ $('scExportCsv').addEventListener('click', function () {
 /* ---- reordering ("내 순서" without a search or filter): the handle follows the pointer (mouse, finger, pen); the other rows make room; near the top
    or bottom of the screen the page scrolls. Up and Down on a focused handle move the shortcut one place. The server puts it between its neighbours
    (linkMove, `after` = the shortcut it follows) */
-function scMoveTo(id, to) {   // to: its place among the others of the open folder (0 = first)
+/* the rows of the open folder that move together with `it`: its (pin, folder) group, in shown order (a row never passes a pinned one, nor an unpinned one) */
+function scGroup(it) { return scVisible().filter(function (x) { return !!x.pin === !!it.pin; }); }
+/* a move inside the group: `at` = its place in the group now, `to` = its place among the others of the group (0 = first); the call says where it lands
+   (`before` the row now at that place, or `after` the last one of the group) */
+function scMoveTo(id, to) {
   var it = sc.byId[id];
   if (!it) return;
-  var own = scVisible(), at = own.indexOf(it), rest = own.filter(function (x) { return x !== it; });
-  if (to < 0 || to > rest.length || to === at) return;
-  var prev = to > 0 ? rest[to - 1] : null, was = at > 0 ? own[at - 1] : null;
-  var lo = prev ? prev.ord : null, hi = rest[to] ? rest[to].ord : null;   // shown at once, the server's answer replaces it
+  var grp = scGroup(it), at = grp.indexOf(it), rest = grp.filter(function (x) { return x !== it; });
+  if (at < 0 || to < 0 || to > rest.length || to === at) return;
+  var was = at < grp.length - 1 ? ['before', grp[at + 1].id] : at > 0 ? ['after', grp[at - 1].id] : null;
+  scMoveCall(it, rest[to] ? ['before', rest[to].id] : ['after', rest[rest.length - 1].id], was);
+}
+function scMoveCall(it, dest, was) {
+  if (!dest) return;
+  var sib = sc.items.filter(function (x) { return x !== it && x.fold === it.fold; }).sort(function (a, b) { return a.ord - b.ord || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); }), k = 0;   // the server's neighbours: every kind of the folder, in ord order
+  for (var i = 0; i < sib.length; i++) if (sib[i].id === dest[1]) k = dest[0] === 'before' ? i : i + 1;
+  var lo = k > 0 ? sib[k - 1].ord : null, hi = sib[k] ? sib[k].ord : null;   // shown at once, the server's answer replaces it
   it.ord = lo === null ? (hi === null ? 0 : hi - 1) : hi === null ? lo + 1 : (lo + hi) / 2;
   renderSc();
-  scOp('linkMove', [[id], sc.fold, prev ? prev.id : ''], function () {
-    sayUndo(T.scMoved, function () { scOp('linkMove', [[id], sc.fold, was ? was.id : '']); });
+  var args = function (d) { return [[it.id], it.fold, d[0] === 'after' ? d[1] : null, d[0] === 'before' ? d[1] : null]; };
+  scOp('linkMove', args(dest), function () {
+    if (was) sayUndo(T.scMoved, function () { scOp('linkMove', args(was)); });
+    else say(T.scMoved);
   });
 }
 $('scList').addEventListener('keydown', function (e) {
   var g = e.target.closest && e.target.closest('.sc-grip');
   if (!g || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
   e.preventDefault();
-  var id = g.dataset.scGrip, at = scVisible().map(function (x) { return x.id; }).indexOf(id);
-  scMoveTo(id, at + (e.key === 'ArrowUp' ? -1 : 1));
+  var id = g.dataset.scGrip, at = sc.byId[id] ? scGroup(sc.byId[id]).map(function (x) { return x.id; }).indexOf(id) : -1;
+  if (at >= 0) scMoveTo(id, at + (e.key === 'ArrowUp' ? -1 : 1));
   var again = $('scList').querySelector('[data-sc-grip="' + id + '"]');
   if (again) again.focus({ preventScroll: false });
 });
@@ -2279,8 +2310,12 @@ $('scList').addEventListener('pointerdown', function (e) {
   e.preventDefault();
   var li = g.closest('.sc-row'), rows = Array.prototype.slice.call($('scList').children), idx = rows.indexOf(li);
   if (idx < 0 || rows.length < 2) return;
+  var me = sc.byId[li.dataset.id], vis = scVisible(), lo = idx, hi = idx;   // the rows it may pass: its group (pinned, or not)
+  if (!me) return;
+  vis.forEach(function (x, i) { if (i < rows.length && !!x.pin === !!me.pin) { lo = Math.min(lo, i); hi = Math.max(hi, i); } });
+  if (lo === hi) return;
   var tops = rows.map(function (r) { return r.getBoundingClientRect().top + window.scrollY; });
-  sc.drag = { el: li, rows: rows, idx: idx, to: idx, n: rows.length, pitch: tops[1] - tops[0], y0: e.clientY + window.scrollY, y: e.clientY, pid: e.pointerId, raf: 0, id: li.dataset.id };
+  sc.drag = { el: li, rows: rows, idx: idx, to: idx, n: rows.length, lo: lo, hi: hi, pitch: tops[1] - tops[0], y0: e.clientY + window.scrollY, y: e.clientY, pid: e.pointerId, raf: 0, id: li.dataset.id };
   try { g.setPointerCapture(e.pointerId); } catch (x) {}
   li.classList.add('lift');
   $('scList').classList.add('sorting');
@@ -2300,9 +2335,10 @@ function dragFrame(d) {
   else if (d.y > vh - edge) v = Math.ceil((d.y - (vh - edge)) / edge * 18);
   if (v) window.scrollBy(0, v);
   var dy = d.y + window.scrollY - d.y0;
-  dy = Math.max(-d.idx * d.pitch, Math.min((d.n - 1 - d.idx) * d.pitch, dy));
+  var lo = d.lo || 0, hi = d.hi === undefined ? d.n - 1 : d.hi;   // a list with groups (the shortcuts: pinned / not) limits the drag to the row's group
+  dy = Math.max(-(d.idx - lo) * d.pitch, Math.min((hi - d.idx) * d.pitch, dy));
   d.el.style.transform = 'translateY(' + dy + 'px)';
-  var to = Math.max(0, Math.min(d.n - 1, Math.round(d.idx + dy / d.pitch)));
+  var to = Math.max(lo, Math.min(hi, Math.round(d.idx + dy / d.pitch)));
   if (to !== d.to) {
     d.to = to;
     d.rows.forEach(function (r, i) {
@@ -2326,7 +2362,7 @@ function scDrop(e, cancel) {
   if (cancel) d.rows.forEach(function (r) { r.style.transform = ''; });
   setTimeout(function () {
     sc.settling = false;
-    if (to !== d.idx) scMoveTo(d.id, to); else renderSc();
+    if (to !== d.idx) scMoveTo(d.id, to - d.lo); else renderSc();
     scCheck();
   }, 180);
 }

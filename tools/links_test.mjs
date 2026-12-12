@@ -104,8 +104,9 @@ eq(r.ids, [named], 'a device may name the id of what it wrote offline'); eq(pc('
 let sv = web('slots').value;
 ok(Object.keys(sv.slots).length <= 30 && Object.values(sv.slots).every(l => /\| https?:\/\/|\| claude$/.test(l)), 'web links only, at most 30');
 ok(!Object.values(sv.slots).some(l => /notepad|Maps/.test(l)), 'a program and an app are not in it');
-eq(sv.slots['3'], 'Site 3 | https://example.com/3', 'a link keeps its slot');
-eq(sv.meta['3'], [1, 7], 'pin and uses in the view');
+eq(sv.slots['1'], 'Site 3 | https://example.com/3', 'slot k = the k-th web link of the canonical order: the pinned one is first');
+eq(sv.slots['2'], 'Site 1 | https://example.com/1', 'then the others by ord');
+eq(sv.meta['1'], [1, 7], 'pin and uses in the view');
 
 // ---- 300 more: the view stays 30, nothing is lost
 const many = Array.from({ length: 300 }, (_, i) => ({ label: `Bulk ${i}`, target: `https://bulk.example/${i}` }));
@@ -116,8 +117,9 @@ eq(Object.keys(sv.slots).length, 30, 'the view holds 30'); ok(JSON.stringify(sv)
 
 // ---- an old build's put is a diff on the list
 const cur = web('slots');
-eq(cur.value.slots['2'], 'Site 2 | https://example.com/2');
-const oldPut = JSON.parse(JSON.stringify(cur.value)); oldPut.slots['2'] = 'Two | https://two.example/'; delete oldPut.slots['4']; oldPut.slots['29'] = 'Old new | https://oldnew.example/'; oldPut.v = 3;
+const slotOf = (v, label) => Object.keys(v.slots).find(k => v.slots[k].startsWith(label + ' |'));
+eq(cur.value.slots[slotOf(cur.value, 'Site 2')], 'Site 2 | https://example.com/2');
+const oldPut = JSON.parse(JSON.stringify(cur.value)); oldPut.slots[slotOf(cur.value, 'Site 2')] = 'Two | https://two.example/'; delete oldPut.slots[slotOf(cur.value, 'Site 4')]; oldPut.slots['29'] = 'Old new | https://oldnew.example/'; oldPut.v = 3;
 let p = pc('put', 'slots', oldPut, cur.seq);
 ok(p.stored, 'old put stored');
 const L = pc('links', 0).items;
@@ -127,9 +129,9 @@ ok(pc('links', 0, 1).items.some(i => i.label === 'Site 4' && i.del > 0), 'it is 
 ok(L.some(i => i.target === 'https://oldnew.example/'), 'a new slot is a new link');
 // a build that knows nine slots keeps the rest
 const nine = { slots: { 1: 'Nine | https://nine.example/' }, updated: 3, by: 'old PC' };
-const count = pc('links', 0).items.length;
+const count = pc('links', 0).items.length, tenth = web('slots').value.slots['10'].split(' |')[0];   // slots are places now: the link in place 10 is the one that stays
 pc('put', 'slots', nine, web('slots').seq);
-eq(pc('links', 0).items.length, count - 8, 'a nine-slot writer clears 2-9 (it sent only 1) and keeps 10-30'); ok(pc('links', 0).items.some(i => i.label === 'Site 10'), '10 stays'); ok(pc('links', 0).items.some(i => i.label === 'Nine'), 'and its edit is applied');
+eq(pc('links', 0).items.length, count - 8, 'a nine-slot writer clears 2-9 (it sent only 1) and keeps 10-30'); ok(pc('links', 0).items.some(i => i.label === tenth), 'place 10 stays'); ok(pc('links', 0).items.some(i => i.label === 'Nine'), 'and its edit is applied');
 
 // ---- set, pin, folders, move
 const sid = pc('links', 0).items.find(i => i.label === 'Bulk 5').id;
@@ -326,5 +328,57 @@ eq(pc('links', 0, 0, '', 10).items.length, 10, 'a limit of 10');
   eq(f2.repeat, true, 'the same request id is a repeat');
   eq(f2.folder, f1.folder, 'and it names the folder the first call made');
   eq(f2.folders.filter(f => f.name === 'Twice').length, 1, 'with no second folder');
+}
+
+// ---- ONE order (docs/SERVER.md "바로가기"): pin, folder rank (array order), ord, id; slots are places; move before / after
+{
+  const acct = 'acct-order', who = { account: acct, device: 'pc:1', kind: 'pc', name: 'PC' };
+  env.write_('a:' + acct, { email: 'order@example.com', devs: { 'pc:1': { kind: 'pc', name: 'PC' } } });
+  const o = (fn, ...args) => apiAs(who, fn, ...args);
+  const add = (label, extra) => o('linkAdd', req(), [Object.assign({ label, target: 'https://o.example/' + label.replace(/\W/g, '') }, extra || {})]).items[0];
+  const names = () => o('links', 0).items.filter(i => !i.del).map(i => i.label);
+  const canon = () => env.linksOrder_(o('links', 0).items.filter(i => !i.del && i.kind === 'web'), o('links', 0).folders).map(i => i.label);
+  const slotLabels = () => { const sl = apiAs(who, 'get', 'slots').value.slots; return Object.keys(sl).map(Number).sort((a, b) => a - b).map(k => [k, sl[k].split(' |')[0]]); };
+  const A = add('A'), B = add('B'), C = add('C'), D = add('D');
+  eq(slotLabels(), [[1, 'A'], [2, 'B'], [3, 'C'], [4, 'D']], 'slots are the places in the list');
+  o('linkDel', req(), [A.id]);
+  eq(slotLabels(), [[1, 'B'], [2, 'C'], [3, 'D']], 'a delete renumbers: no gap, no slot kept for the link');
+  o('linkSet', req(), D.id, { pin: 1 });
+  eq(slotLabels(), [[1, 'D'], [2, 'B'], [3, 'C']], 'a pinned link is first');
+  eq(canon(), ['D', 'B', 'C'], 'the comparator and the view agree');
+  o('linkSet', req(), D.id, { pin: 0 });
+  // move before: lands in front of the id, between its neighbours
+  o('linkMove', req(), [C.id], '', null, B.id);
+  eq(canon(), ['C', 'B', 'D'], 'move before an id'); eq(slotLabels().map(x => x[1]), ['C', 'B', 'D'], 'and the slots follow');
+  o('linkMove', req(), [C.id], '', D.id);
+  eq(canon(), ['B', 'D', 'C'], 'move after the last of the group');
+  o('linkMove', req(), [B.id], '', null, B.id);
+  eq(canon(), ['B', 'D', 'C'], 'in front of itself changes nothing');
+  ok(/not_found/.test(err(() => o('linkMove', req(), [B.id], '', null, 'l00000000'))), 'an unknown before is refused');
+  // `before` beats `after`
+  o('linkMove', req(), [C.id], '', D.id, B.id);
+  eq(canon(), ['C', 'B', 'D'], 'before wins over after');
+  // a pinned group keeps its place: a move inside the unpinned group never passes a pinned link
+  const P = add('P'); o('linkSet', req(), P.id, { pin: 1 });
+  o('linkMove', req(), [D.id], '', null, C.id);
+  eq(canon(), ['P', 'D', 'C', 'B'], 'pinned first, the move lands inside the unpinned group');
+  o('linkMove', req(), [P.id], '', D.id);   // the client never does this (group rule), the order still holds: pin wins
+  eq(canon()[0], 'P', 'a pin always comes first');
+  o('linkSet', req(), P.id, { pin: 0 });
+  // folder rank = pre-order of the folders array, root first; ties of ord end by id
+  const f1 = o('linkFolder', req(), { op: 'add', name: 'Zed' }).folder, f2 = o('linkFolder', req(), { op: 'add', name: 'Alpha' }).folder;
+  const f1a = o('linkFolder', req(), { op: 'add', name: 'Sub', p: f1 }).folder;
+  const X = add('X', { fold: f2 }), Y = add('Y', { fold: f1a }), Z = add('Z', { fold: f1 });
+  const labels = canon(), at = l => labels.indexOf(l);
+  ok(at('B') < at('Z') && at('Z') < at('Y') && at('Y') < at('X'), 'root, then Zed (array order, not the name), its Sub, then Alpha: ' + labels.join());
+  eq(slotLabels().map(x => x[1]), labels, 'the view lists them in that order');
+  // equal ords: the id decides
+  const T1 = add('T1'), T2 = add('T2');
+  for (const t of [T1, T2]) o('linkMove', req(), [t.id], '', '');
+  const ids = env.linksOrder_([{ id: 'l00000002', ord: 1, pin: 0, fold: '' }, { id: 'l00000001', ord: 1, pin: 0, fold: '' }, { id: 'l00000003', ord: 0.5, pin: 1, fold: '' }], []).map(i => i.id);
+  eq(ids, ['l00000003', 'l00000001', 'l00000002'], 'pin, then ord, then the id');
+  // a deleted folder's shortcuts go up; the order is the canonical one again
+  o('linkFolder', req(), { op: 'del', id: f1 });
+  ok(names().length > 0 && canon().length === slotLabels().length, 'still one list');
 }
 console.log(`links_test: ${checks} checks passed`);
