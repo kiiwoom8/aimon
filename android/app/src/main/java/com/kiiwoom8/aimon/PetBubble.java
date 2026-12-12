@@ -125,7 +125,8 @@ final class PetBubble {
      *  SECRETARY_NOTE_MS / SECRETARY_NOTE_ACTION_MS (common.h) are the same two numbers. */
     static final long NOTE_MS = 8000, NOTE_ACTION_MS = 20000;
     private static final long NOTE_BEAT_MS = 100;
-    private static final int SHADOW_PAD = 18, CARD_BOTTOM_PAD = 14, OPEN_MS = 200, CLOSE_MS = 130, ROWS_SHOWN = 7;
+    private static final int SHADOW_PAD = 18, CARD_BOTTOM_PAD = 14, OPEN_MS = 200, CLOSE_MS = 130;
+    private int rowsShown = 7;   // the list rows shown before it scrolls; show() lowers it when the card is taller than the screen
     private static final int QUICK_ROW_H = 36, QUICK_LABEL_W = 40, UNDO_MS = 8000;
     private static final int TONE_OPEN = 0, TONE_CLOSE = 1, TONE_TAP = 2;
 
@@ -293,16 +294,22 @@ final class PetBubble {
         filter = "";
         menuSlot = 0;
         undone = null;
-        card = new Card(context);
-        build();
         int width = px(W);
         // the tail's tip 3 dp inside her edge, on the side with room (the PC's rule)
         int reach = px(CARD_X + CARD_W + TAIL_LEN - 3);
         left = pet.left - reach >= work.left - px(CARD_X) || pet.centerX() > work.centerX();
-        card.setSide(left);
-        card.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        int height = card.getMeasuredHeight();
+        int height;
+        rowsShown = 7;
+        while (true) {   // a card taller than the work area (landscape, split screen, big text) shows fewer list rows; the list scrolls
+            card = new Card(context);
+            build();
+            card.setSide(left);
+            card.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            height = card.getMeasuredHeight();
+            if (height <= work.height() + px(SHADOW_PAD) || rowsShown <= 2) break;
+            rowsShown--;
+        }
         int x = left ? pet.left - reach : pet.right - px(CARD_X - TAIL_LEN + 3);
         x = Math.max(work.left - px(CARD_X - 2), Math.min(x, work.right - width + px(CARD_X - 2)));
         int y = Math.max(work.top - px(CARD_Y - 4),
@@ -716,7 +723,7 @@ final class PetBubble {
         title.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(title, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT));
         String weather = host.weatherLine();
-        if (total <= ROWS_SHOWN && weather != null && !weather.isEmpty()) {   // 날씨 기분: the weather at the header's right
+        if (total <= rowsShown && weather != null && !weather.isEmpty()) {   // 날씨 기분: the weather at the header's right
             View gap = new View(context);
             head.addView(gap, new LinearLayout.LayoutParams(0, 1, 1));
             TextView w = text(weather, 12, t.ink3, false);
@@ -726,7 +733,7 @@ final class PetBubble {
             wp.rightMargin = px(6);
             head.addView(w, wp);
         }
-        if (total > ROWS_SHOWN) {   // a longer list has a search field (it takes the weather's room) (on the PC the typed letters narrow the rows)
+        if (total > rowsShown) {   // a longer list has a search field (it takes the weather's room) (on the PC the typed letters narrow the rows)
             search = new EditText(context);
             search.setHint(Tx.t("B_SEARCH"));
             search.setHintTextColor(t.ink3);
@@ -756,7 +763,7 @@ final class PetBubble {
         if (shortcuts) {
             rows = new LinearLayout(context);
             rows.setOrientation(LinearLayout.VERTICAL);
-            if (total > ROWS_SHOWN) {   // a longer list scrolls (the PC's rule), its edges fade where rows go on
+            if (total > rowsShown) {   // a longer list scrolls (the PC's rule), its edges fade where rows go on
                 ScrollView scroll = new ScrollView(context);
                 listScroll = scroll;
                 scroll.setVerticalScrollBarEnabled(true);
@@ -769,7 +776,7 @@ final class PetBubble {
                 scroll.setSmoothScrollingEnabled(true);
                 scroll.addView(rows, new ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
                 card.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-                        px(ROWS_SHOWN * (ROW_H + ROW_GAP) - ROW_GAP)));   // the room stays whatever the filter leaves
+                        px(rowsShown * (ROW_H + ROW_GAP) - ROW_GAP)));   // the room stays whatever the filter leaves
             } else {
                 listScroll = null;
                 card.addView(rows, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
