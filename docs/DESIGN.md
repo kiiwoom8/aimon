@@ -1,0 +1,128 @@
+# Aimon UI 2: the design system
+
+One look on every surface: the phone (Android views drawn in code), the PC (Win32 + GDI+) and the web pages
+(`server/*.html`, `web/*.html`, `studio/studio.html`). This file is the single source. Each platform keeps one token
+block that cites it and that every panel reads:
+
+| Platform | Token block |
+|---|---|
+| Web | the `:root` block of `server/web.html` (the other pages copy it through `tools/build_web.py`) |
+| Phone | `PetBubble.Theme` / `ACCENT_*` / `THEMES` and the scales in `Ui.java` |
+| PC | `aimon_theme.h` (`secretary.c` `build_theme` fills it; notice, clock, notes, calendar, alarm, parcel and snap panels read it) |
+
+A token changes in all three in one commit, and the change gets a HISTORY row.
+
+## Rules
+
+- Flat, crisp and quiet. Depth comes from surface steps and one soft shadow per level, not decoration. **Never**:
+  gradients, glass or blur, glow, emoji as icons, colour-bar cards, a tint or filter over character art (the owner's
+  standing rule).
+- One accent per screen. It marks the primary action, the selection and the focus ring, nothing else.
+- No text overlaps or spills out of its box, in any language (ko, en, ja) or text size (`tsize` up to 1.3; the PC at
+  150 % dpi). `tools/overflow_web_test.py` measures the web pages, and the preview exes draw the PC panels.
+- Live updates never move what is under the finger or drop keyboard focus. They patch in place (web `stableSwap`),
+  and content arriving above keeps the scroll position.
+- Loading shows the shape of what comes (a skeleton in `surface-2`), never empty text.
+- A touch or key that does nothing because of a state shows why for 1-2 s beside the pet, as one quiet line. The
+  touch pass-through needs no words: she turns see-through (below).
+
+## Colour
+
+Roles. The values are in the table after this one (light / dark). The phone and the PC take the same hex values.
+
+| Token (web / Java / C) | Role |
+|---|---|
+| `--bg` / `bg` / `bg` | Page and window ground behind cards |
+| `--surface` / `surface` | Cards, the bubble, sheets |
+| `--surface-2` / `surface2` | Inputs, rows on hover/press, skeletons, chips |
+| `--surface-3` / `surface3` | A raised element on a surface (segmented thumb, menu on a sheet) |
+| `--ink` / `ink` | Text and icons that carry the content |
+| `--ink-2` / `ink2` | Secondary text, labels |
+| `--ink-3` / `ink3` | Hints, placeholders, disabled |
+| `--line` / `line` | Hairlines between rows, card edges in dark |
+| `--line-strong` / `lineStrong` | Field borders, focusable edges |
+| `--acc` / `acc` | Primary action, selection, focus ring |
+| `--acc-ink` / `accInk` | Text and icons on `acc` |
+| `--acc-soft` / `accSoft` | Tonal button, selected row, chip on |
+| `--ok` `--warn` `--bad` `--gold` | Status only (saved, careful, error/delete, achievement) |
+
+Contrast floor, checked for every theme: `ink` on `surface` at least 7:1, `ink-2` 4.5:1, `ink-3` 3:1, and `acc-ink` on
+`acc` 4.5:1. `bad`, `ok` and `warn` are used as text, so on `surface` they reach 4.5:1 too. `gold` is for icons and dots only, at 3:1.
+
+VALUES: set from the ChatGPT direction (`C:/Users/kiiwo/aimon-design-cmxkie8xv/tokens.json`) and filled in here.
+Until then each platform keeps today's values.
+
+Accents (`acc` light / dark): six presets in this order, so the stored `accent` index keeps its meaning: teal, blue,
+violet, pink, orange, green. Bought 말풍선 테마 (`Aware.THEME_IDS` 1-4): night, cherry, mint, mono. Each is a full set of
+the roles above, with colours only.
+
+## Type
+
+Web: `"Pretendard Variable", Pretendard, -apple-system, "Segoe UI Variable", "Malgun Gothic", system-ui, sans-serif`,
+with Pretendard hosted by `build_web.py` (no font from another server). Phone: the system sans (`sans-serif`,
+`sans-serif-medium`). PC: `Segoe UI Variable` / `Segoe UI`, with `Malgun Gothic` for Korean and `Yu Gothic UI` for Japanese.
+
+| Step | px (web) / sp / pt-at-96dpi | Weight | Line | Use |
+|---|---|---|---|---|
+| `cap` | 12 | 500 | 1.35 | Badges, timestamps, tab labels |
+| `sm` | 13 | 400/500 | 1.45 | Secondary text, row meta |
+| `body` | 15 | 400 | 1.5 | Default |
+| `title-s` | 17 | 600 | 1.3 | Card and row titles, the bubble's item labels |
+| `title` | 20 | 650 | 1.25 | Section and sheet titles |
+| `disp-s` | 24 | 700 | 1.2 | Page titles, big clock digits on cards |
+| `disp` | 30 | 700 | 1.15 | The clock, a hero number |
+
+Titles from 17 up take letter spacing -0.01em (web `-.01em`). Numbers that update use tabular figures.
+
+## Space, radius, elevation, motion
+
+- **Space** (4-point): 4 8 12 16 20 24 32 40 (`--sp-1` .. `--sp-8`). Card padding 16 (phone and web) / 14 (PC panels,
+  dense). Row height: 44 touch minimum, 36 PC. The gap between cards is 12.
+- **Radius**: `xs` 6 (badges), `sm` 10 (fields, chips, buttons), `md` 14 (rows in a group, small cards), `lg` 20 (cards,
+  the bubble, sheets on the PC), `xl` 28 (phone sheets' top corners), `pill` 999 (switches, segmented, tags).
+- **Elevation**: `e1` cards (light: `0 1px 2px rgba(16,18,22,.05), 0 2px 8px -2px rgba(16,18,22,.06)`; dark: a `line`
+  edge, no shadow); `e2` menus, the bubble and notice cards (light: `0 4px 16px -4px rgba(16,18,22,.14), 0 1px 3px
+  rgba(16,18,22,.06)`; dark: `0 8px 24px -6px rgba(0,0,0,.55)` + `line` edge); `e3` sheets and dialogs (light: `0 16px
+  48px -12px rgba(16,18,22,.22)`; dark: `0 20px 56px -12px rgba(0,0,0,.7)` + `line` edge). The PC draws its own
+  shadow pad in `secretary.c`, at the same blur and alpha.
+- **Motion**: `fast` 120 ms (press, hover, small fades), `base` 200 ms (open a menu or the bubble), `slow` 320 ms (a
+  sheet). Ease out is `cubic-bezier(.2,.8,.2,1)` and ease in is `cubic-bezier(.4,0,1,1)`. Nothing moves when reduced
+  motion is on (web `prefers-reduced-motion`, phone animator scale 0 = `PetBubble.still`, PC
+  `SPI_GETCLIENTAREAANIMATION` off).
+
+## Components
+
+| Component | Shape |
+|---|---|
+| Button | Height 36 (PC, web desktop) / 44 (touch), radius `sm`, `title-s`-weight 600 at `sm`/`body` size, label centred. Kinds: primary (`acc` / `acc-ink`), tonal (`acc-soft` / `acc`), ghost (no fill, `ink-2`, `surface-2` on press), danger (tonal in `bad`). Icon buttons are square at the same height. |
+| Chip / filter | Ghost: outline icon, label and chevron, no border and no fill at rest (the owner's filter style). On: `acc-soft`. One line, the rest in a menu. |
+| Switch | 36x22 pill, thumb 18, off `line-strong` track, on `acc`, 120 ms. |
+| Segmented | `surface-2` pill track, `surface-3` thumb with `e1`, all segments one width. |
+| Row | Icon 20 in `ink-2`, title `body`, meta `sm` `ink-2`, trailing value or chevron. Grouped rows sit in one `md` card with `line` dividers inset by the icon column. |
+| Card | `surface`, radius `lg`, `e1`, padding 16. Header: `title-s`, trailing ghost action. |
+| Sheet / dialog | `surface`, `e3`. Phone sheets: top corners `xl`, a grab bar 36x4 `line-strong`. Lists first, no field focused unless typing is the sheet's only purpose. A tap outside closes it (exceptions: the 메모 panel). |
+| Toast | Inverse (`ink` ground, `surface` text), radius `sm`, `e2`, one line, bottom centre, 2.5 s. |
+| Field | `surface-2` fill, no border at rest, `line-strong` 1 px on hover, 2 px `acc` ring on focus (inset in lists). |
+| Tab bar | Equal-width tabs, icon 24 + `cap` label, selected `acc` with filled icon. |
+| Badge | `cap`, radius `xs`, `acc-soft` / `acc`, or status colours at 12 % fill. |
+| Empty state | Art 160 px tall (from `assets/ui/`), `title-s`, one `sm` line, one tonal button. A section with nothing to show for a reason the user cannot change is hidden, not drawn empty. |
+| Pass-through (phone) | She eases to 45 % overall opacity in 120 ms while taps go through her, and back to 100 % in 240 ms when the 1.5 s hold ends. No number, card or bubble. |
+
+## Icons and art
+
+- Icons: Material Symbols Rounded, `FILL 0`, weight 450, optical size 24 (`FILL 1` for a selected tab).
+  The web page hosts the font. The PC and phone draw the same glyphs from `aimon_google_icons.h` and `GoogleIcon.java`.
+- Art (empty states, the welcome hero) comes only from ChatGPT web or Gemini, never drawn or retouched by an agent.
+  It lives in `assets/ui/` (PNG, transparent) and is copied by the builds: the web by `build_web.py` (WebP), the phone into
+  `res/drawable-nodpi/`, and the PC as a resource. Its style follows the pets' art.
+
+## Checks
+
+- Web: `python tools/build_web.py`, then `overflow_web_test.py`, `modules_web_test.py` and `notes_web_test.py` with
+  `--pics` in light and dark.
+- PC: `bubble_preview.exe`, `notice_preview.exe`, `notes_preview.exe` and `clock_preview.exe` (light, dark, High
+  Contrast, 100 % and 150 %).
+- Phone: `tools/android_javac.sh` and the JVM tests. CI runs the emulator tests.
+- Colours: `python tools/design_check.py <tokens.json>` checks every contrast floor above for the base light and dark
+  sets, the six accents and the four themes, and exits 1 on a miss.
+- Looks are judged by ChatGPT on the screenshots above. The agents measure contrast, overflow and alignment.
