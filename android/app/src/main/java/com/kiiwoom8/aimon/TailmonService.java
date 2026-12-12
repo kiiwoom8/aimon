@@ -93,7 +93,7 @@ public class TailmonService extends Service {
     private long lastTouch;               // uptime of the user's last touch outside her window (0 = none)
     private boolean yielding;             // taps pass through her for a moment
     private final Runnable endYield = () -> { yielding = false; applyWindow(); };
-    private final Runnable endHold = () -> { if (brain != null) brain.flags(roamNow(), playing()); };
+    private final Runnable endHold = () -> { if (brain != null && !destroyed) { brain.flags(roamNow(), playing()); startLoop(); } };
     private boolean typing;               // she is faded out: the keyboard is up (KeyboardWatch) or another app is in immersive full screen (Aware)
     private boolean kbUp, fullscreen;     // the two reasons
     private Aware awareness;              // full screen, music, the night, hunger (the PC's aimon_aware.c)
@@ -1491,6 +1491,7 @@ public class TailmonService extends Service {
      *  starts no new walk for a while */
     private void userTouched() {
         if (!present || typing || bubble.isOpen() || bubble.noteShown() || destroyed) return;
+        boolean wasBusy = touchBusy();   // O(1) per tap: the core is told only when the hold starts
         lastTouch = android.os.SystemClock.uptimeMillis();
         yielding = true;
         applyWindow();
@@ -1498,7 +1499,7 @@ public class TailmonService extends Service {
         main.postDelayed(endYield, YIELD_TAP_MS);
         main.removeCallbacks(endHold);
         main.postDelayed(endHold, ROAM_HOLD_MS + 50);
-        brain.flags(roamNow(), playing());
+        if (!wasBusy) brain.flags(roamNow(), playing());
     }
 
     private void startLoop() {
