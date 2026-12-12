@@ -87,6 +87,13 @@ public class TailmonService extends Service {
     private PetBubble bubble;             // the PC bubble on the phone (tap her)
     private SummonWidget widget;          // the orb on screen while she is elsewhere (tap: 이 폰으로 소환)
     private KeyboardWatch keyboard;       // the on-screen keyboard: she (and the orb) step aside while it is up
+    private static final int BOTTOM_KEEP_DP = 88;       // her walks stay above the bottom bars
+    private static final long YIELD_TAP_MS = 1500;      // her window lets taps through this long after the user's last tap outside
+    private static final long ROAM_HOLD_MS = 30000;     // no new walk this long after the user's last tap outside
+    private long lastTouch;               // uptime of the user's last touch outside her window (0 = none)
+    private boolean yielding;             // taps pass through her for a moment
+    private final Runnable endYield = () -> { yielding = false; applyWindow(); };
+    private final Runnable endHold = () -> { if (brain != null) brain.flags(roamNow(), playing()); };
     private boolean typing;               // she is faded out: the keyboard is up (KeyboardWatch) or another app is in immersive full screen (Aware)
     private boolean kbUp, fullscreen;     // the two reasons
     private Aware awareness;              // full screen, music, the night, hunger (the PC's aimon_aware.c)
@@ -258,12 +265,12 @@ public class TailmonService extends Service {
         });
         handoff.start();
         wm = getSystemService(WindowManager.class);
-        Rect s = screenBounds(), w = workArea();
+        Rect s = screenBounds(), w = petArea();
         sizeLimit = stepsThatFit(density, Math.min(s.width(), s.height()), null);
         petSize = Math.min(size(this), sizeLimit);
         brain = new TailmonBrain(this, catPx(petSize), w, s, homeX(), homeY());
         measureSizeMax();   // the form showing may be smaller than the partner canvas
-        brain.flags(roaming(), playing());
+        brain.flags(roamNow(), playing());
         if (!brain.live()) firstPack();   // the release APK has no pack: she is the still picture until the first download
         bubble = new PetBubble(this, wm, bubbleHost);
         widget = new SummonWidget(this, wm, prefs(this), new SummonWidget.Host() {
@@ -835,7 +842,7 @@ public class TailmonService extends Service {
         if (destroyed || to == null) return;
         if (!brain.live()) {   // the still picture (no pack was on the phone at start): the first pack to arrive starts the core
             if (!brain.revive(this, to)) return;
-            brain.flags(roaming(), playing());
+            brain.flags(roamNow(), playing());
             formChanged();
             if (attached && screenOn) startLoop();
             return;
@@ -1294,7 +1301,7 @@ public class TailmonService extends Service {
         lp.height = brain.height();
         lp.x = brain.x();
         lp.y = brain.y();
-        passThrough(typing && (brain.typingGone() || !brain.live()));   // arriving while the keyboard is up: hidden
+        applyWindow();   // arriving while the keyboard is up: hidden
         refreshWidget();
         if (!attached) {
             wm.addView(view, lp);
@@ -1382,7 +1389,8 @@ public class TailmonService extends Service {
         view = new CatView(this);
         lp = new WindowManager.LayoutParams(brain.width(), brain.height(), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.START;
         lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
@@ -1392,7 +1400,7 @@ public class TailmonService extends Service {
     @Override
     public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
-        brain.area(workArea(), screenBounds());
+        brain.area(petArea(), screenBounds());
         widget.area(workArea());
         applySize();   // another screen (a foldable's cover or inner screen) may take fewer or more steps
     }
@@ -1432,7 +1440,7 @@ public class TailmonService extends Service {
         }
         if (changed) view.invalidate();
         if (typing && brain.typingGone()) {   // faded out for the keyboard: touches go through, nothing to draw
-            passThrough(true);
+            applyWindow();
             if (present) stopLoop();
             return;
         }
@@ -1451,8 +1459,7 @@ public class TailmonService extends Service {
         typing = on;
         if (on) { bubble.dismiss(false); bubble.hideNote(); }
         brain.typing(on);
-        if (!on) passThrough(false);
-        else if (!brain.live()) passThrough(true);   // the still picture has no frames to fade with
+        applyWindow();
         if (attached) {
             view.invalidate();
             startLoop();
@@ -1460,17 +1467,38 @@ public class TailmonService extends Service {
         refreshWidget();
     }
 
-    /** her window lets touches through and is fully transparent to Android (Android 12+ drops a touch that passes
-     *  through another app's overlay drawn above 0.8 opacity), or takes them and shows again */
-    private void passThrough(boolean on) {
+    /** her window: NOT_TOUCHABLE while she is hidden for the keyboard (alpha 0) or yields to the user's own taps
+     *  (alpha 0.8: Android 12+ drops a touch that passes through another app's overlay drawn above 0.8 opacity) */
+    private void applyWindow() {
         if (lp == null) return;
-        int flags = on ? lp.flags | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        boolean gone = typing && (brain.typingGone() || !brain.live());
+        boolean off = gone || yielding;
+        int flags = off ? lp.flags | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                 : lp.flags & ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-        float a = on ? 0f : 1f;
+        float a = gone ? 0f : yielding ? 0.8f : 1f;
         if (flags == lp.flags && a == lp.alpha) return;
         lp.flags = flags;
         lp.alpha = a;
         if (attached) wm.updateViewLayout(view, lp);
+    }
+
+    private boolean touchBusy() { return lastTouch != 0 && android.os.SystemClock.uptimeMillis() - lastTouch < ROAM_HOLD_MS; }
+
+    /** the core is told "roaming" only while the user is not busy with the phone */
+    private boolean roamNow() { return roaming() && !touchBusy(); }
+
+    /** the user touched the screen outside her window (ACTION_OUTSIDE): taps pass through her for a moment and she
+     *  starts no new walk for a while */
+    private void userTouched() {
+        if (!present || typing || bubble.isOpen() || bubble.noteShown() || destroyed) return;
+        lastTouch = android.os.SystemClock.uptimeMillis();
+        yielding = true;
+        applyWindow();
+        main.removeCallbacks(endYield);
+        main.postDelayed(endYield, YIELD_TAP_MS);
+        main.removeCallbacks(endHold);
+        main.postDelayed(endHold, ROAM_HOLD_MS + 50);
+        brain.flags(roamNow(), playing());
     }
 
     private void startLoop() {
@@ -1507,6 +1535,7 @@ public class TailmonService extends Service {
         /* only her own window is touchable: press, drag and drop her (the core reacts); the rest goes to the app below */
         @Override
         public boolean onTouchEvent(MotionEvent e) {
+            if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) { userTouched(); return true; }
             if (!present) return true;
             int what;
             switch (e.getActionMasked()) {
@@ -1629,7 +1658,7 @@ public class TailmonService extends Service {
             refreshNotification();
             refreshHomeWidget();
         }
-        brain.flags(roaming(), playing());
+        brain.flags(roamNow(), playing());
         if (awareness != null) awareness.settingsChanged();   // hidefs, aware, night, hungry
         startLoop();
         publishMenu(true);
@@ -2383,7 +2412,7 @@ public class TailmonService extends Service {
         @Override public void togglePlay() {   // 놀이 chip (the PC's quick setting)
             boolean on = !playing();
             putPet("play", on ? 1 : 0);
-            brain.flags(roaming(), on);
+            brain.flags(roamNow(), on);
             startLoop();
             publishMenu(true);
         }
@@ -2464,7 +2493,7 @@ public class TailmonService extends Service {
                     boolean on = !roaming();
                     prefs(TailmonService.this).edit().putBoolean("roam", on).apply();
                     putPet("roam", on ? 1 : 0);
-                    brain.flags(on, playing());
+                    brain.flags(on && !touchBusy(), playing());
                     startLoop();
                     publishMenu(true);
                     Toast.makeText(TailmonService.this, on ? Tx.t("TOAST_ROAM") : Tx.t("TOAST_STAY"), Toast.LENGTH_SHORT).show();
@@ -2621,6 +2650,15 @@ public class TailmonService extends Service {
             return new Rect(s.left + i.left, s.top + i.top, s.right - i.right, s.bottom - i.bottom);
         }
         return new Rect(s.left, s.top + dimen("status_bar_height"), s.right, s.bottom - dimen("navigation_bar_height"));
+    }
+
+    /** where she roams: the work area without the bottom bars' strip (bottom nav, chat input, FAB), unless the
+     *  screen is too short for that (then the whole work area) */
+    private Rect petArea() {
+        Rect w = workArea();
+        int keep = Math.round(BOTTOM_KEEP_DP * density);
+        if (w.height() - keep < Math.round(CAT_DP * density * 2.5f)) return w;
+        return new Rect(w.left, w.top, w.right, w.bottom - keep);
     }
 
     private int dimen(String name) {
