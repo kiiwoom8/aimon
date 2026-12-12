@@ -112,36 +112,6 @@ void tone_wav_scaled(const BYTE *src, DWORD len, BYTE *dst, double gain)
     }
 }
 
-// As tone_wav_scaled, but the loop starts `elapsed_ms` into the part (modulo its length): a louder step carries on where the sound was.
-void tone_wav_scaled_from(const BYTE *src, DWORD len, BYTE *dst, double gain, DWORD elapsed_ms)
-{
-    DWORD rate, align, data, off, i, n;
-    if (len < 46) return;
-    rate = (DWORD)(src[24] | src[25] << 8 | src[26] << 16 | (DWORD)src[27] << 24);
-    align = (DWORD)(src[32] | src[33] << 8);
-    data = len - 44;
-    if (align < 2 || align > 8 || rate == 0 || data < align) { tone_wav_scaled(src, len, dst, gain); return; }
-    data -= data % align;
-    off = (DWORD)(((unsigned long long)elapsed_ms * rate % (data / align)) * align);   // the frames played so far, mod the part
-    memcpy(dst, src, 44);
-    n = 0;
-    for (i = 44 + off; i + 1 < 44 + data && n < data; i += 2, n += 2) {
-        int v = (int)((short)(src[i] | src[i + 1] << 8) * gain);
-        if (v > 32767) v = 32767;
-        if (v < -32768) v = -32768;
-        dst[44 + n] = (BYTE)v;
-        dst[44 + n + 1] = (BYTE)(v >> 8);
-    }
-    for (i = 44; n < data; i += 2, n += 2) {
-        int v = (int)((short)(src[i] | src[i + 1] << 8) * gain);
-        if (v > 32767) v = 32767;
-        if (v < -32768) v = -32768;
-        dst[44 + n] = (BYTE)v;
-        dst[44 + n + 1] = (BYTE)(v >> 8);
-    }
-    for (i = 44 + data; i < len; ++i) dst[i] = src[i];
-}
-
 // ---------------------------------------------------------------------------
 // Media Foundation Source Reader, by hand
 
@@ -742,11 +712,11 @@ BOOL tone_adopt(const WCHAR *file, AlarmTone *t, const char **why)
 }
 
 // ---------------------------------------------------------------------------
-// The upload (a worker): alarmToneBegin {k,n,size} -> {have:true} | {url,exp}, one POST of the file to url, alarmToneFinish {k}
-// (오아's contract, board #103).
+// The upload (a worker): alarmToneBegin {k,n,size} -> {have:true} | {url,exp}, one POST of the file to url, alarmToneFinish {k,r} (r: the receipt the POST answered with)
+// (오아's contract, board #103 and #121).
 
-// POST `size` bytes of the file to `url` in one request (HTTPS). TRUE: the server answered 2xx.
-static BOOL post_file(const char *url, BYTE *data, DWORD size, char *why, int cch)
+// POST `size` bytes of the file to `url` in one request (HTTPS). TRUE: the server answered 2xx; its answer's `r` (the receipt) -> receipt.
+static BOOL post_file(const char *url, BYTE *data, DWORD size, char *receipt, int rcch, char *why, int cch)
 {
     WCHAR wurl[700], host[256], path[600];
     URL_COMPONENTSW uc;
@@ -772,7 +742,24 @@ static BOOL post_file(const char *url, BYTE *data, DWORD size, char *why, int cc
     }
     if (req && HttpSendRequestW(req, hdr, (DWORD)-1, data, size)
         && HttpQueryInfoW(req, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &code, &cl, NULL)) ok = code >= 200 && code < 300;
+    receipt[0] = 0;
+    if (ok) {   // the answer: {"r":"..."}
+        char body[1024];
+        DWORD got = 0, n = 0;
+        while (got < sizeof(body) - 1 && InternetReadFile(req, body + got, (DWORD)(sizeof(body) - 1) - got, &n) && n) got += n;
+        body[got] = 0;
+        {
+            const char *g = tailmon_jfind(body, "r");
+            if (g && *g == '"') {
+                AimonBuf s = {0};
+                if (tailmon_jstr(g, &s) && s.p && strlen(s.p) < (size_t)rcch) snprintf(receipt, (size_t)rcch, "%s", s.p);
+                free(s.p);
+            }
+        }
+        if (!receipt[0]) { snprintf(why, (size_t)cch, "the upload gave no receipt"); ok = FALSE; code = 0; goto closed; }
+    }
     if (!ok) snprintf(why, (size_t)cch, code ? "the upload was refused (%lu)" : "the upload failed", code);
+closed:
     if (req) InternetCloseHandle(req);
     if (con) InternetCloseHandle(con);
     if (net) InternetCloseHandle(net);
@@ -783,7 +770,7 @@ static BOOL post_file(const char *url, BYTE *data, DWORD size, char *why, int cc
 // request; alarmToneFinish {k}). `file` NULL = the cached copy. 1 stored, 0 try later (why), -1 refused.
 int tone_upload(const WCHAR *file, const AlarmTone *t, int slot, char *why, int cch)
 {
-    char args[400], *ans, *u8, url[640];
+    char args[500], *ans, *u8, url[640], rc[200];
     const char *g;
     WCHAR path[APP_PATH_MAX];
     HANDLE f;
@@ -824,9 +811,15 @@ int tone_upload(const WCHAR *file, const AlarmTone *t, int slot, char *why, int 
         buf = (BYTE *)malloc((size_t)sz.QuadPart);
         if (!buf) { snprintf(why, (size_t)cch, "out of memory"); goto done; }
         if (!ReadFile(f, buf, (DWORD)sz.QuadPart, &n, NULL) || n != (DWORD)sz.QuadPart) { snprintf(why, (size_t)cch, "read"); goto done; }
-        if (!post_file(url, buf, n, why, cch)) goto done;
-        snprintf(args, sizeof(args), "{\"k\":\"%s\"}", t->k);
-        ans = tailmon_call("alarmToneFinish", args, slot, why, cch);
+        if (!post_file(url, buf, n, rc, sizeof(rc), why, cch)) goto done;
+        a = (AimonBuf){0};
+        aimon_buf_str(&a, "{\"k\":\"");
+        aimon_buf_str(&a, t->k);
+        aimon_buf_str(&a, "\",\"r\":");
+        aimon_buf_json(&a, rc);
+        aimon_buf_str(&a, "}");
+        ans = a.failed ? NULL : tailmon_call("alarmToneFinish", a.p, slot, why, cch);
+        free(a.p);
         if (!ans) { r = strstr(why, "invalid_argument") || strstr(why, "not_found") ? -1 : 0; goto done; }
         free(ans);
     }

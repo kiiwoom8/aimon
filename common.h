@@ -827,7 +827,6 @@ BOOL tone_valid(const AlarmTone *t);
 BOOL tone_dir(WCHAR *out, int cch);             // <settings dir>\tones
 BOOL tone_path(const AlarmTone *t, WCHAR *out, int cch);   // <settings dir>\tones\<k>.<ext>
 BYTE *tone_decode(const WCHAR *file, long long s_ms, long long e_ms, DWORD *len, char *why, int cch);   // the part as a malloc'd WAV, NULL + why
-void tone_wav_scaled_from(const BYTE *src, DWORD len, BYTE *dst, double gain, DWORD elapsed_ms);
 void tone_wav_scaled(const BYTE *src, DWORD len, BYTE *dst, double gain);   // dst = src with every sample times gain
 BOOL tone_file_hash(const WCHAR *path, char out[65]);
 BOOL tone_cached(const AlarmTone *t);           // the file is in the cache with the right hash
