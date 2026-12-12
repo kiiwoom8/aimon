@@ -132,6 +132,14 @@ final class PetBubble {
 
     /* web.html's colours and its dark block (secretary.c bubble_light / bubble_dark, build_theme); NoteSheet uses them too */
     static final class Theme {
+        /** the base look (docs/DESIGN.md "Values", assets/ui/tokens.json): every role given */
+        Theme(int bg, int surface, int surface2, int surface3, int ink, int ink2, int ink3, int line, int lineStrong, int acc, int accInk,
+              int accSoft, int ok, int warn, int bad, int gold, int ripple, int shadow) {
+            this.bg = bg; this.surface = surface; this.surface2 = surface2; this.surface3 = surface3;
+            this.ink = ink; this.ink2 = ink2; this.ink3 = ink3; this.line = line; this.lineStrong = lineStrong;
+            this.acc = acc; this.accInk = accInk; this.accSoft = accSoft; this.ok = ok; this.warn = warn; this.bad = bad; this.gold = gold;
+            this.ripple = ripple; this.shadow = shadow;
+        }
         final int surface, surface2, ink, ink2, ink3, line, acc, accInk, accSoft, bad, ripple, shadow;
         /* UI 2 tokens (docs/DESIGN.md): today they hold today's colours, so nothing reads a new look yet */
         final int bg, surface3, lineStrong, ok, warn, gold;
@@ -153,8 +161,8 @@ final class PetBubble {
     }
 
     /* the accent presets (web.html ACCENTS, secretary.c accent_light / accent_dark): teal, blue, violet, pink, orange, green */
-    private static final int[] ACCENT_LIGHT = {0xff0b8f80, 0xff2563eb, 0xff7c3aed, 0xffdb2777, 0xffc2610c, 0xff15803d};
-    private static final int[] ACCENT_DARK = {0xff3fd3c0, 0xff7aa7ff, 0xffb392ff, 0xffff8ac0, 0xffffb454, 0xff5fdc86};
+    private static final int[] ACCENT_LIGHT = {0xff16766f, 0xff285fae, 0xff6945a5, 0xffa33f70, 0xffa34e19, 0xff38733f};
+    private static final int[] ACCENT_DARK = {0xff75c8be, 0xff8db8f5, 0xffb8a2ed, 0xffeaa2c4, 0xfff1b17d, 0xff9acb95};
 
     /* 말풍선 테마 (Aware.THEME_IDS 1-4: night sky, cherry blossom, mint, mono; secretary.c bubble_themes, web.html THEME_ACC): a
        palette replaces the light / dark pair and the accent. Colours only. */
@@ -182,14 +190,22 @@ final class PetBubble {
         return 1f + 0.15f * Math.max(0, Math.min(2, Account.pet(c).optInt("tsize", 0)));
     }
 
+    /** the base look, light or dark, with the account's accent (Quiet Teal values of docs/DESIGN.md; acc-soft = the accent 12 % light / 14 % dark in surface) */
     private static Theme theme(boolean night, int accent) {
         accent = Math.max(0, Math.min(5, accent));
         int ac = night ? ACCENT_DARK[accent] : ACCENT_LIGHT[accent], rgb = ac & 0xffffff;
-        int ink = accent == 0 && night ? 0xff04201c : night ? 0xff06100f : 0xffffffff;
-        if (night) return new Theme(0xff15171c, 0xff1d2027, 0xfff1f3f6, 0xffa2a9b5, 0xff6f7682, 0x1affffff,
-                ac, ink, 0x2b000000 | rgb, 0xfffb923c, 0x40000000 | rgb, 0x99000000);
-        return new Theme(0xffffffff, 0xffeef0f3, 0xff101216, 0xff5b6270, 0xff8a909b, 0x17101216,
-                ac, ink, 0x1f000000 | rgb, 0xffc2410c, 0x33000000 | rgb, 0x38101216);
+        if (night) return new Theme(0xff10191b, 0xff172326, 0xff1d2c2f, 0xff26383b, 0xffe8f1f1, 0xffb7c9cb, 0xff91a5a8, 0xff2b3b3e, 0xff455a5e,
+                ac, 0xff102527, accent == 0 ? 0xff203d3b : mix(ac, 0xff172326, 14), 0xff8bcb98, 0xffe8bb78, 0xffee9696, 0xffd9b86c, 0x40000000 | rgb, 0x99000000);
+        return new Theme(0xfff5f7f7, 0xffffffff, 0xffedf2f2, 0xffffffff, 0xff17282b, 0xff46595c, 0xff64777a, 0xffdee5e5, 0xffbccaca,
+                ac, 0xffffffff, accent == 0 ? 0xffe0f1ef : mix(ac, 0xffffffff, 12), 0xff367343, 0xff94601b, 0xffb54141, 0xff8c691f, 0x33000000 | rgb, 0x38101216);
+    }
+
+    /** `pct` percent of `fg` over `bg`, opaque */
+    private static int mix(int fg, int bg, int pct) {
+        int r = ((fg >> 16 & 0xff) * pct + (bg >> 16 & 0xff) * (100 - pct)) / 100;
+        int g = ((fg >> 8 & 0xff) * pct + (bg >> 8 & 0xff) * (100 - pct)) / 100;
+        int b = ((fg & 0xff) * pct + (bg & 0xff) * (100 - pct)) / 100;
+        return 0xff000000 | r << 16 | g << 8 | b;
     }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
