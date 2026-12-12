@@ -103,7 +103,8 @@ with Pretendard hosted by `build_web.py` (no font from another server). Phone: t
 | `title-s` | 17 | 600 | 1.3 | Card and row titles, the bubble's item labels |
 | `title` | 20 | 650 | 1.25 | Section and sheet titles |
 | `disp-s` | 24 | 700 | 1.2 | Page titles, big clock digits on cards |
-| `disp` | 30 | 700 | 1.15 | The clock, a hero number |
+| `disp` | 30 | 700 | 1.15 | A hero number |
+| `num-s` / `num-m` / `num-l` | 26 / 40 / 46 | 700 | 1.0 | The big digits of the clock panel, the alarm ring and timers only, tabular figures; the PC and the phone use the same step for the same screen |
 
 Titles from 17 up take letter spacing -0.01em (web `-.01em`). Numbers that update use tabular figures.
 
@@ -129,7 +130,7 @@ Titles from 17 up take letter spacing -0.01em (web `-.01em`). Numbers that updat
 | Component | Shape |
 |---|---|
 | Button | Height 36 (PC, web desktop) / 44 (touch), radius `sm`, `title-s`-weight 600 at `sm`/`body` size, label centred. Kinds: primary (`acc` / `acc-ink`), tonal (`acc-soft` / `acc`), ghost (no fill, `ink-2`, `surface-2` on press), danger (tonal in `bad`). Icon buttons are square at the same height. |
-| Chip / filter | Ghost: outline icon, label and chevron, no border and no fill at rest (the owner's filter style). On: `acc-soft`. One line, the rest in a menu. |
+| Chip / filter | Ghost: outline icon, label and chevron, no border and no fill at rest (the owner's filter style). On: `acc-soft`. Radius `sm` (a chip is pressed; a badge, which is not, is `xs`). One line, the rest in a menu. |
 | Switch | 36x22 pill, thumb 18, off `line-strong` track, on `acc`, 120 ms. |
 | Segmented | `surface-2` pill track, `surface-3` thumb with `e1`, all segments one width. |
 | Row | Icon 20 in `ink-2`, title `body`, meta `sm` `ink-2`, trailing value or chevron. Grouped rows sit in one `md` card with `line` dividers inset by the icon column. |
