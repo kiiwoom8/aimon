@@ -5900,6 +5900,55 @@ had it last and without a number, and the numbers began at 2).
   `tools/pet_settings_test.mjs`, `tools/shortcuts_web_test.py` (the web page's order, numbers and group-limited drag).
   Not run on a phone or against the live server from a PC bubble; the APK is CI's.
 
+### 2026-12-12: turning the phone on brings her to the phone, as fast as turning it off sends her away (`TailmonService.java`, `tailmon_presence.c`)
+
+The owner: "when i turn off my phone, aimon is summoned to pc. then, also when i turn on my phone, let this summon to my
+phone either. of course the speed is the most important priority".
+- **Cause.** The phone already claimed on unlock (`claim("unlock")`, last caller wins), but only through the server: a failed
+  call was never retried, and right after the screen turns on the network is often still cold, so she stayed on the PC; when
+  it worked it took the slow path (claim -> the PC's long poll -> leave -> `release` -> the phone's long poll, 1.5-3 s).
+- **Now: the relay summon, the lane a tap on the summon orb already used.** On unlock (`USER_PRESENT`; at `SCREEN_ON` when
+  there is no lock screen) the phone sends the relay `summon {to: itself}` and the server `claim("unlock")` in parallel (a
+  claim, not `summon`: 소환 해제 still keeps her away). The holder walks off at once and answers `gone`, now with `state`
+  (her core state, when the message stays within the relay's 512 bytes), so she carries on where the PC left her rather than
+  from the last 30 s renew. A screen lit behind the lock screen only warms up (long poll, relay poll, presence read): the
+  overlay cannot show there, and a notification lighting the screen must not pull her off a PC in use.
+- **The phone's take** (`wakeOnScreen`, `attemptWake`): presence calls run on their own thread (`presenceNet`), so a slow
+  request never holds the take back; it retries at 0.5 / 1 / 2 / 4 s for up to 15 s and when a network comes back; a screen
+  that goes dark again cancels it (`wakeGen`: a queued claim of a cancelled take never runs, its relay summons are cancelled,
+  and an arrival it showed ahead of an answer leaves). Parked here and confirmed by a live long poll since the screen went off
+  (a no-change answer counts), she carries on in place at once; free elsewhere on a fresh document, she shows at once; both
+  still run the take, so a PC that took her in the last instant hears the summon and walks off. Otherwise she shows on the
+  holder's `gone` or the server's clear answer.
+- **The PC** (`relay_on_msg`, `apply_doc`): it no longer draws her ahead of its claim when a parked holder lets her go (the
+  phone's screen-off `gone {parked}` or a free document of a parked owner): the `wake` claim's answer shows her, one round
+  trip (~0.1 s) later, so a phone turned off and on within a second cannot leave her on both screens. A phone summon that
+  finds the PC hidden with that `wake` still in flight holds it (the granted answer cannot draw her) and answers `gone` at
+  once; that hold ends only on a live holder's newer document, the summoner's cancel or park, or 15 s.
+- **Measured** from this PC to the VM: relay one way ~50 ms, a warm round trip ~95 ms, a cold TLS connection plus a send
+  ~320 ms. The hand-over is relay summon + `gone` (~0.15-0.2 s warm, ~0.34 s in 연우's replay vs ~2.5 s before); the PC's
+  360 ms teleport out runs beside it.
+- **Races fixed** (연우's replays against the real server handlers):
+  - Claims made because a document said she was free (PC `lease` / `first`, phone `first`) were last caller wins: one sent
+    on a stale parked-phone document landed after the phone's unlock claim and took her back. They are `wake` now (taken
+    only from nobody, a parked holder or a lapsed lease).
+  - A PC showing her ahead of its own claim walks off on a summon too; a `wake` answer that beat the phone's relay summon by
+    one seq no longer makes the PC drop it (the device it took her from, kept across the `from`-less S -> S+1 step a parked
+    holder leaves).
+  - Phone on, then off within the PC's 15 s hold: the phone's park ends the hold and the PC asks the server (`wake`) at
+    once, without redrawing her on a park that may be older than a newer screen-on.
+  - The phone's relay parked `gone` usually reaches the PC before the server's document of that park: a hold set meanwhile
+    is not ended by that (free) document.
+- **Also (the owner, same day): the phone's touches and menus.** "when aimon touch is disabled on mobile, give the feedback
+  ... make all ui related to aimon as same or similar to its own modern ui ... implement functions as same as pc with mobile".
+  A tap that does nothing now says why for up to 1.5 s in a card beside her (she is leaving, the keyboard is up, fullscreen, or
+  she yields to taps outside her), and the card goes when she leaves or the screen turns off. The phone's choosers (화면 녹화,
+  파일 보내기, page access, the clock, note and calendar pickers) are Aimon cards in the bubble's colours (`PetCard`), not
+  system dialogs, and the 화면 녹화 menu has the PC's order: the recording choices first, 캡처 last.
+- **Checked:** `mingw32-make` with no warnings, the swap build, 연우's `-Werror` and presence tests, `tools/android_javac.sh`,
+  i18n. **Not checked:** a real phone against a PC (the timings are measured on this PC's link and replayed, not on a phone);
+  the APK is CI's.
+
 ## 4. Complete commit log (non-merge, oldest first)
 
 ### 2026-12-12: an alarm is added by a button, not by typing (`server/alarms.html`, `ClockAlarms.java`, `aimon_clock.c`)
@@ -6275,6 +6324,7 @@ last ten are all `worktree-agent-*` into `element-hints`.
 | 269 | This commit | 12-08 | Aimon | The app shows no menu while she cannot appear on the phone: one card (web.html `renderGate`) with the button to Android's 다른 앱 위에 표시 screen or 아이몬 켜기; `MainActivity` watches the permission and comes back by itself when it is granted; `canAsk` spares Android Go |
 | 270 | This commit | 12-08 | Aimon | `park` and `dismiss` reach the server (`AUTHED_`; park never had since 12-02); away answers name the pseudo-owner `away` with a live lease so older builds do not claim in a loop; a same-millisecond older answer and a queued dismiss no longer bring her back; `presence_test.mjs` routes every device call through `doPost` |
 | 270 | `ff86c4f` | 12-08 | Aimon | 메모 stays open on a click elsewhere: the PC's panel is no flyout (open and above ordinary windows until Esc, × or a second 메모; the focus comes back where it was), the phone's sheet ignores a tap beside it; 할 일 takes 1,000 characters as 메모장 does (server `NOTES_.TEXT`, PC `NT_TEXT`, phone `LIMIT_TODO`, web `maxlength`; the view's `text`); `notes_preview` links again | Kim: "don't let the ui disappears when i click outside of the note ui. also, remove 200 char limit of note taking" |
+| 287 | This commit | 12-12 | Aimon | Turning the phone on brings her to the phone: on unlock a relay `summon` and `claim("unlock")` in parallel, retried until confirmed; `gone` carries her state; the PC no longer draws her ahead of a parked holder's `wake`; phone taps that do nothing say why, Aimon-styled choosers, 화면 녹화 menu in the PC's order | Kim: "when i turn on my phone, let this summon to my phone either. of course the speed is the most important priority" |
 | 286 | This commit | 12-10 | Aimon | After an Alt+= / Alt+- pinch the next scan of that Chromium window first sends the page's root again (`uia_note_pinch`, `pinch_take`, `pinch_refresh`: ScrollIntoView on the root Document), so the hints match the page; setting `pinch_refresh` | Kim: "when zoom in, vim navigator doesn't match to the elements either (after alt+ or -)" |
 | 285 | This commit | 12-10 | Aimon | 메모's text field starts as one line and grows with the text on the PC, the phone and the web page (`field_lines_min` 1, `applyFieldSize`, `ntGrow`), the phone sheet has one mic-or-send slot, chips only with text, and no title row while the keyboard is up; the web 할 일 field is a `<textarea>`, Enter sends on a keyboard and breaks the line on a touch screen, 추가 keeps the keyboard up | Kim: "increasing box size when text gets longer rather than initial big box in aimon" |
 | 283 | This commit | 12-10 | Aimon | Share confirmation & bag retry fixes (아윤 #43, 연우 #39): `ParcelActivity` shows file name(s) with [가방에 넣기] / [취소] before any server call on `ACTION_SEND` / `SEND_MULTIPLE` (2026-12-04 exported share target rule; bubble picker stays tap-free); `parcelReady` retry stops after 60 min or on `auth:` / `no key`; `g_gone` tracks 12 ids; `fail(s ? 0 : T_PC_UP_FAIL, s)` shows server reason | 아윤 #43 & 연우 #39 |
