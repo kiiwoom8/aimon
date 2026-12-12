@@ -511,7 +511,7 @@ def snip(browser):
         cells.forEach(function (e, i) { seen[i % 2][Math.round(e.getBoundingClientRect().left)] = 1; });
         return [cells.length].concat(seen.map(function (o) { return Object.keys(o).length; }));
     })()""")
-    check(lefts == [16, 1, 1], 'the record card is one column of labels and one of controls: %s' % lefts)
+    check(lefts == [24, 1, 1], 'the record card is one column of labels and one of controls (12 rows on a PC: the voice rows are 마이크 녹음, 크기, 트랙, 품질): %s' % lefts)
     check(pg.evaluate("document.querySelector('.keybtn[data-key=snip_hotkey]').textContent") == 'Ctrl+Alt+S', 'the hotkey shows')
     check(pg.evaluate("document.querySelector('[data-mod=snip_save]').checked"), 'the file is saved by default')
     pg.select_option('[data-mod=snip_mode]', 'free')

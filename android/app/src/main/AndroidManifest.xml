@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- 폰 찾기 (Handoff): the alarm vibrates -->
     <uses-permission android:name="android.permission.VIBRATE"/>
@@ -123,7 +124,7 @@
             android:taskAffinity="com.kiiwoom8.aimon.snip" android:screenOrientation="locked" android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"/>
         <service android:name=".SnipGrabService" android:exported="false" android:foregroundServiceType="mediaProjection"/>
         <provider android:name=".SnipProvider" android:authorities="com.kiiwoom8.aimon.snip" android:exported="false" android:grantUriPermissions="true"/>
-        <service android:name=".ScreenRecorder" android:exported="false" android:foregroundServiceType="mediaProjection|specialUse">
+        <service android:name=".ScreenRecorder" android:exported="false" android:foregroundServiceType="mediaProjection|specialUse|microphone">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Records the user's pet on a green background, started by the user"/>
         </service>
         <receiver android:name=".Updater$Done" android:exported="false"/>
