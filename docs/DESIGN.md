@@ -35,7 +35,8 @@ Roles. The values are in the table after this one (light / dark). The phone and 
 | `--bg` / `bg` / `bg` | Page and window ground behind cards |
 | `--surface` / `surface` | Cards, the bubble, sheets |
 | `--surface-2` / `surface2` | Inputs, rows on hover/press, skeletons, chips |
-| `--surface-3` / `surface3` | A raised element on a surface (segmented thumb, menu on a sheet). In light it is the lightest step (white) and its shadow lifts it; in dark it is one step above `surface-2` |
+| `--surface-3` / `surface3` | A raised element on a surface (segmented thumb, menu on a sheet). In light it is the lightest step (white) and its shadow lifts it; in dark it is one step above `surface-2`. Never a hover or press fill in light: there it equals `surface` |
+| (PC `press`) | Hover/press fill of a row or button the PC paints itself: `line` in light (darker than `surface` and `surface-2`), `surface-3` in dark. `design_tokens.py --print c` writes it |
 | `--ink` / `ink` | Text and icons that carry the content |
 | `--ink-2` / `ink2` | Secondary text, labels |
 | `--ink-3` / `ink3` | Hints, placeholders, disabled |
