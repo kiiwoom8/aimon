@@ -210,6 +210,8 @@ static DWORD      g_dismiss_at;            // when it was asked for (hold_active
 static BOOL       g_dismiss_check;         // it got no answer: the next presence answer says whether it went through
 static char       g_took_from[TP_OWNER_MAX]; // the device this PC last took her from (the document's `from` when it became her owner)
 static long long  g_took_seq;              // ... and the seq it took her at
+static BOOL       g_hold_keep;             // that hold was set while hidden with a wake in flight: an answer at or below g_hold_seq (the
+static long long  g_hold_seq;              // parked phone's own document, delayed) does not serve it, only authority that moved (a higher seq)
 static char       g_hold_to[TP_OWNER_MAX]; // ... for this device
 static char       g_seen[TP_RELAY_SEEN][TP_OWNER_MAX + 41]; // relay messages already accepted (sender/nonce), a ring
 static int        g_seen_n;
@@ -2020,6 +2022,8 @@ static void relay_on_msg(const TpResult *r)
         if (sn <= 0 || sn >= (int)sizeof(state)) sn = 0;   // none, or too long for the relay: the target uses the server's copy
         state[sn] = 0;
         g_hold_until = (GetTickCount() + TP_HOLD_MS) | 1;
+        g_hold_keep = was_hidden;
+        g_hold_seq = g_seq;
         snprintf(g_hold_to, sizeof(g_hold_to), "%s", r->rto);
         snprintf(g_hold_re, sizeof(g_hold_re), "%s", r->rk);
         g_pending_until = GetTickCount();
@@ -2191,7 +2195,7 @@ static void apply_doc(TpResult *r, const char *where)
     }
     if (g_owner) app_log(L"tailmon: %hs holds her now (%hs)", r->has_owner ? r->owner : "nobody", where);
     g_owner = FALSE;
-    g_hold_until = 0;   // the server moved her: the hold is served
+    if (!(g_hold_keep && r->seq <= g_hold_seq)) g_hold_until = 0;   // the server moved her: the hold is served (unless a delayed older document)
     g_parked = FALSE;
     g_clear = FALSE;
     g_valid = FALSE;
@@ -2389,6 +2393,7 @@ static void dismiss_failed(BOOL answered)
         app_log(L"tailmon: the dismiss got no answer, asking the server whether it went through");
         g_dismiss_check = TRUE;
         g_hold_until = (GetTickCount() + TP_HOLD_MS) | 1;
+        g_hold_keep = FALSE;
         enqueue_get();
         return;
     }
@@ -2976,6 +2981,7 @@ void tailmon_presence_dismiss(void)
     g_dismissing = TRUE;
     g_dismiss_at = GetTickCount();
     g_hold_until = (GetTickCount() + TP_HOLD_MS) | 1;
+    g_hold_keep = FALSE;
     snprintf(g_hold_to, sizeof(g_hold_to), "(dismiss)");   // no relay `cancel` is about this hold
     snprintf(g_hold_re, sizeof(g_hold_re), "(dismiss)");
     g_prov = FALSE;
