@@ -380,18 +380,22 @@ page's VM, and act before Apps Script's answers arrive. **This server stays the 
     per channel, <= 30 sends per channel per 10 s (429); bad input is a 400 JSON error.
 - **Messages** `m` (all carry `by` = the sender's device id or `web`, `k` = a random nonce, `seq` = the presence seq the
   sender knows):
-  `{t: 'summon', to}` someone asked this server to bring her to device `to`; `{t: 'gone', to?, re?, parked?}` device `by` has
-  just finished hiding her (departed for `to`, answering the summon with nonce `re`, or parked); `{t: 'cancel', to, re}` the
+  `{t: 'summon', to}` someone asked this server to bring her to device `to`; `{t: 'gone', to?, re?, parked?, state?}` device `by` has
+  just finished hiding her (departed for `to`, answering the summon with nonce `re`, or parked; `state` = its own core state JSON
+  object at that moment, only when the whole message stays within 512 bytes); `{t: 'cancel', to, re}` the
   summon failed at this server. The relay itself also sends `{t: 'update', os, v}` (no `by`, no `k`; "Instant updates" below).
 - **Rules** (docs/tailmon-presence.md; `tailmon_presence.c`, `TailmonService.java`, `server/web.html`):
   - A target-initiated summon (PC tray / orb, phone widget / bubble / app) sends the relay `summon` and the server's `summon`
     in parallel; a refused or lost server call sends `cancel` and undoes what was shown ahead. The web page sends its relay
     `summon` only after the server answered yes (it is not the target and must not move her before the server agreed).
   - The device showing her, hearing a `summon` for another device (not older than its presence seq), walks off at once
-    (360 ms), hides, says `gone {to, re}` and stays hidden for 15 s while its normal flow (long poll, `release`) follows the
-    server. After 15 s, or on a `cancel`, she shows again only through its own renew that confirms its seq.
+    (360 ms), hides, says `gone {to, re, state}` and stays hidden for 15 s while its normal flow (long poll, `release`) follows the
+    server. After 15 s, or on a `cancel`, she shows again only through its own renew that confirms its seq. A PC that shows
+    her ahead of its own claim (it took her at once from a parked phone, no owner yet) leaves on a `summon` the same way: the
+    phone turning on (claim `unlock` + relay `summon`, 2026-12-12) must not meet her still shown on a PC in use.
   - The target, hearing `gone` with `to` = itself from the device it last knew as her holder (or from any device when its
-    last presence said nobody or a parked or lapsed holder), shows her at once from the last known state. A presence naming
+    last presence said nobody or a parked or lapsed holder), shows her at once from the `gone`'s `state` (the holder's state
+    since its last 30 s renew would be lost otherwise), else from the last known state. A presence naming
     another owner, no confirmation within 10 s or a failed summon hides her again; a long-poll answer not newer than the
     presence she was shown on is ignored meanwhile. A `gone` that answers a summon that failed here (`re`) is ignored.
   - Parking (sleep, lock, display off, screen off) sends `gone {parked: true}` after the park; a device in use takes her

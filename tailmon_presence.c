@@ -82,6 +82,7 @@
 #define TP_RELAY_Q         8
 #define TP_HOLD_MS         15000   // hidden for a relay `summon`: shown again only through a renew after this long
 #define TP_RELAY_SEEN      32
+#define TP_RELAY_MAX_MSG   512     // UTF-8 bytes of one relay message (web/relay.py MAX_MSG)
 
 
 enum { TP_CMD_CLAIM = 1, TP_CMD_RENEW, TP_CMD_SEND, TP_CMD_GET, TP_CMD_SUMMON, TP_CMD_RELEASE, TP_CMD_PUT, TP_CMD_PARK,
@@ -1265,6 +1266,15 @@ static long long relay_read(const char *resp)
             jget_str(p, "re", r->rre, sizeof(r->rre));
             r->seq = parse_ll(jfind(p, "seq"));
             r->rparked = pk && strncmp(pk, "true", 4) == 0;
+            if (r->rt == TP_RM_GONE) {   // the holder's own state (the whole message <= TP_RELAY_MAX_MSG): she arrives where it left her
+                const char *st = jfind(p, "state");
+                const char *se = st && *st == '{' ? jskip(st) : NULL;
+                if (se && se - st > 1 && se - st <= TP_STATE_MAX) {
+                    memcpy(r->state, st, (size_t)(se - st));
+                    r->state[se - st] = 0;
+                    r->has_state = TRUE;
+                }
+            }
             if (r->rt == 0 || !r->rby[0] || !r->rk[0] || !g_main_wnd || !PostMessageW(g_main_wnd, WM_APP_TAILMON_DONE, 0, (LPARAM)r))
                 free(r);
         }
@@ -1819,13 +1829,15 @@ static void relay_nonce(char *out, int cch)
 }
 
 // Queues one message for the relay: {t, to?, by = this PC, k = a nonce (also given back in kout), seq = the presence seq this
-// PC knows, re? = the nonce of the summon a `gone` / `cancel` answers, parked?}.
+// PC knows, re? = the nonce of the summon a `gone` / `cancel` answers, parked?, state? = a `gone`'s core state JSON object,
+// left out when the whole message would pass the relay's 512 bytes}.
 // Dropped quietly without a channel secret (not known yet, an old server) or a full queue.
-static void relay_send(int type, const char *to, BOOL parked, const char *re, char *kout)
+static void relay_send(int type, const char *to, BOOL parked, const char *re, const char *state, char *kout)
 {
     char chan[65], k[40];
     Buf b = {0};
     BOOL queued = FALSE;
+    size_t mstart;
 
     if (kout) kout[0] = 0;
     if (!g_inited || !g_active || type < TP_RM_SUMMON || type > TP_RM_CANCEL || !relay_secret_get(chan)) return;
@@ -1833,7 +1845,9 @@ static void relay_send(int type, const char *to, BOOL parked, const char *re, ch
     if (kout) snprintf(kout, 40, "%s", k);
     buf_str(&b, "{\"ch\":");
     buf_json(&b, chan);
-    buf_str(&b, ",\"m\":{\"t\":");
+    buf_str(&b, ",\"m\":");
+    mstart = b.len;
+    buf_str(&b, "{\"t\":");
     buf_json(&b, RELAY_T[type]);
     if (to && to[0]) { buf_str(&b, ",\"to\":"); buf_json(&b, to); }
     buf_str(&b, ",\"by\":");
@@ -1844,6 +1858,11 @@ static void relay_send(int type, const char *to, BOOL parked, const char *re, ch
     buf_num(&b, g_seq);
     if (re && re[0]) { buf_str(&b, ",\"re\":"); buf_json(&b, re); }
     if (parked) buf_str(&b, ",\"parked\":true");
+    // her state rides on a `gone`, so nothing since the last renew is lost; whole-message limit of web/relay.py MAX_MSG
+    if (state && state[0] == '{' && !b.failed && b.len - mstart + 9 + strlen(state) + 1 <= TP_RELAY_MAX_MSG) {
+        buf_str(&b, ",\"state\":");
+        buf_str(&b, state);
+    }
     buf_str(&b, "}}");
     wipe(chan, sizeof(chan));
     if (!b.failed && b.p) {
@@ -1934,7 +1953,7 @@ static BOOL relay_seen_add(const TpResult *r)
 // She shows here at once on the holder's word (`gone`), continuing from the last known state, ahead of this server's
 // answer. It becomes normal when a presence names this PC and says clear; a stale answer (g_prov_base) is ignored
 // meanwhile and a missing confirmation hides her again after TP_PENDING_MS (the timer: no confirmed lease).
-static void relay_show(const char *from)
+static void relay_show(const char *from, const char *state)
 {
     if (!secretary_presence_hidden()) return;
     g_prov = TRUE;
@@ -1943,7 +1962,7 @@ static void relay_show(const char *from)
     g_pending_until = GetTickCount() + TP_PENDING_MS;
     g_hold_until = 0;
     app_log(L"tailmon: %hs says she is gone, showing her ahead of the server", from);
-    secretary_presence_arrive(g_doc_has_state ? g_doc_state : NULL, TRUE);
+    secretary_presence_arrive(state ? state : g_doc_has_state ? g_doc_state : NULL, TRUE);
     tailmon_presence_menu_changed();
 }
 
@@ -1962,13 +1981,15 @@ static void relay_cancel_own(void)
         snprintf(g_cancelled[g_cancelled_n], sizeof(g_cancelled[0]), "%s", g_sum_k);
         g_cancelled_n = (g_cancelled_n + 1) % 4;
     }
-    relay_send(TP_RM_CANCEL, g_me, FALSE, g_sum_k, NULL);
+    relay_send(TP_RM_CANCEL, g_me, FALSE, g_sum_k, NULL, NULL);
 }
 
 static void relay_on_msg(const TpResult *r)
 {
     BOOL from_known, free_known;
     LASTINPUTINFO lii = {sizeof(lii), 0};
+    char state[TP_RELAY_MAX_MSG];
+    int sn;
 
     if (r->rt == TP_RM_UPDATE) { update_relay_hint(); return; }   // a new PC build is out (not presence: no sender, nothing to accept once)
     if (!g_active || !g_got_reply || !r->rby[0] || strcmp(r->rby, g_me) == 0) return;
@@ -1977,8 +1998,14 @@ static void relay_on_msg(const TpResult *r)
     case TP_RM_SUMMON:
         // She is shown here and someone asked for her at another device of the account: walk off now, tell the target,
         // and stay hidden until this server moves her (its answer reaches this PC's long poll) or TP_HOLD_MS is over.
-        if (!g_owner || secretary_presence_hidden() || !r->rto[0] || strcmp(r->rto, g_me) == 0 || r->seq < g_seq) break;
+        // Also a PC that shows her ahead of its own claim (a phone parked her, this PC in use took her at once: g_prov or a
+        // claim pending) and is not her owner yet: the phone turning on asks for her back, and she must not stay on two screens.
+        if (!(g_owner || g_prov || (long)(GetTickCount() - g_pending_until) < 0) || secretary_presence_hidden() ||
+            !r->rto[0] || strcmp(r->rto, g_me) == 0 || r->seq < g_seq - (g_owner ? 0 : 1)) break;
         app_log(L"tailmon: %hs asked for her at %hs, leaving now", r->rby, r->rto);
+        sn = secretary_presence_state(state, (int)sizeof(state) - 1);   // before she leaves: what she is doing now
+        if (sn <= 0 || sn >= (int)sizeof(state)) sn = 0;   // none, or too long for the relay: the target uses the server's copy
+        state[sn] = 0;
         g_hold_until = (GetTickCount() + TP_HOLD_MS) | 1;
         snprintf(g_hold_to, sizeof(g_hold_to), "%s", r->rto);
         snprintf(g_hold_re, sizeof(g_hold_re), "%s", r->rk);
@@ -1986,7 +2013,7 @@ static void relay_on_msg(const TpResult *r)
         g_prov = FALSE;
         secretary_presence_leave(TRUE);
         tailmon_presence_menu_changed();
-        relay_send(TP_RM_GONE, r->rto, FALSE, r->rk, NULL);
+        relay_send(TP_RM_GONE, r->rto, FALSE, r->rk, state, NULL);
         break;
     case TP_RM_GONE:
         // Only the device last known as her holder (or anyone when she was nobody's) may say she is gone, and not
@@ -2000,10 +2027,10 @@ static void relay_on_msg(const TpResult *r)
             // does for a parked holder it learns of from the server (the `wake` claim confirms or sends her back)
             if (g_owner || input_session_away() || !GetLastInputInfo(&lii) || GetTickCount() - lii.dwTime >= 60000) break;
             InterlockedExchange(&g_takeable, 1);
-            relay_show(r->rby);
+            relay_show(r->rby, NULL);
             enqueue(TP_CMD_CLAIM, "wake", 0);
         } else if (r->rto[0] && strcmp(r->rto, g_me) == 0 && !summon_cancelled(r->rre)) {
-            relay_show(r->rby);
+            relay_show(r->rby, r->has_state ? r->state : NULL);
         }
         break;
     case TP_RM_APP:
@@ -2760,7 +2787,7 @@ void tailmon_presence_event(int ev)
             g_lease_hidden = FALSE;
             g_pending_until = GetTickCount();
             if (!enqueue(TP_CMD_PARK, "", 0)) g_parked = FALSE;
-            else relay_send(TP_RM_GONE, "", TRUE, NULL, NULL);   // best effort: a device in use takes her before this server's answer
+            else relay_send(TP_RM_GONE, "", TRUE, NULL, NULL, NULL);   // best effort: a device in use takes her before this server's answer
         }
         // asleep, this PC cannot hear another device take her: she is not left drawn for the wake (parked_unheard)
         if (ev == TP_EV_SUSPEND && g_active && g_owner && g_parked && !secretary_presence_hidden())
@@ -2883,7 +2910,7 @@ void tailmon_presence_summon(void)
     g_hold_until = 0;   // asked for again after being hidden for another's summon: this PC wants her now
     // the relay and this server in parallel: the holder hears the relay in ~0.1 s and walks off at once; this server's
     // answer (and the holder's release through it) only confirms
-    relay_send(TP_RM_SUMMON, g_me, FALSE, NULL, g_sum_k);
+    relay_send(TP_RM_SUMMON, g_me, FALSE, NULL, NULL, g_sum_k);
     if (!enqueue(TP_CMD_SUMMON, "summon", 0)) {
         relay_cancel_own();
         summon_fail(TX(T_PR_SUMMON_FAIL));
