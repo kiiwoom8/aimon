@@ -1400,7 +1400,7 @@ public class TailmonService extends Service {
     @Override
     public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
-        brain.area(petArea(), screenBounds());
+        refreshArea();
         widget.area(workArea());
         applySize();   // another screen (a foldable's cover or inner screen) may take fewer or more steps
     }
@@ -1636,6 +1636,7 @@ public class TailmonService extends Service {
     private void applySize() {
         if (destroyed) return;
         measureSizeMax();
+        refreshArea();
         int s = Math.min(size(this), sizeLimit);
         if (s == petSize) return;
         petSize = s;
@@ -2655,6 +2656,8 @@ public class TailmonService extends Service {
 
     /** where she roams: the work area without the bottom bars' strip (bottom nav, chat input, FAB), unless the
      *  screen is too short for that (then the whole work area) */
+    private void refreshArea() { brain.area(petArea(), screenBounds()); }
+
     private Rect petArea() {
         Rect w = workArea();
         int keep = Math.round(BOTTOM_KEEP_DP * density);
