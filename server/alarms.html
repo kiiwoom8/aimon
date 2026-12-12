@@ -247,6 +247,14 @@ function alEditHtml(i) {
   if (f.kind !== 'timer') h += '<div class="al-two"><label class="field">' + esc(t('알람 방식')) + '<select id="alHard">' + opt(0, t('일반'), f.hard) + opt(1, t('끌 때까지 울리기'), f.hard) + opt(2, t('문제 풀고 끌기'), f.hard) + '</select></label>' +
     '<label class="field">' + esc(t('미리 알림')) + '<select id="alPre">' + opt(0, t('끄기'), f.pre) + [15, 30, 60].map(function (n) { return opt(n, t('{n}분 전에', { n: n }), f.pre); }).join('') + '</select></label></div>';
   if (f.kind !== 'timer') h += '<label class="al-opt" id="alHolBox"' + (f.days ? '' : ' hidden') + '><span>' + esc(t('공휴일에는 울리지 않기')) + '</span><span class="sw"><input type="checkbox" id="alHol"' + (f.hol ? ' checked' : '') + '><span></span></span></label>';
+  h += '<fieldset class="field" id="alToneBox"><legend>' + esc(t('알람 음악')) + '</legend>' +
+    '<label class="field">' + esc(t('음악 파일')) + '<input type="file" id="alToneFile" accept=".mp3,.m4a,.aac,.wav,.flac"></label>' +
+    '<span class="al-sub">' + esc(t('40 MB 이하 · 한 번에 최대 3분')) + '</span>' +
+    '<label class="field">' + esc(t('쓸 음악')) + '<select id="alToneUsed"><option value="">' + esc(t('기본 소리')) + '</option></select></label>' +
+    '<canvas id="alToneWave" width="480" height="64" style="width:100%;height:64px" role="img" aria-label="' + esc(t('음악 파형')) + '"></canvas>' +
+    '<div class="al-two"><label class="field">' + esc(t('시작')) + '<input id="alToneStart" inputmode="decimal" placeholder="0:00.0" disabled><input type="range" id="alToneStartRange" min="0" value="0" step="0.1" disabled></label>' +
+    '<label class="field">' + esc(t('끝')) + '<input id="alToneEnd" inputmode="decimal" placeholder="0:00.0" disabled><input type="range" id="alToneEndRange" min="0" value="0" step="0.1" disabled></label></div>' +
+    '<button type="button" class="btn sm" data-al-tone-preview="1" disabled>' + esc(t('미리 듣기')) + '</button> <span id="alToneStatus" role="status"></span></fieldset>';
   return h + '<div class="row"><button type="submit" class="btn sm p">' + esc(t('저장')) + '</button><button type="button" class="btn sm ghost" data-al-cancel="1">' + esc(t('취소')) + '</button>' +
     '<span class="grow"></span>' + (i ? '<button type="button" class="btn sm ghost icon" data-al-del="' + esc(i.id) + '" aria-label="' + esc(t('삭제')) + '" title="' + esc(t('삭제')) + '">' + icon('delete') + '</button>' : '') + '</div></form>';
 }
@@ -255,15 +263,18 @@ function alEdit(id) {
   if (id !== 'new' && !i) return;
   var d = new Date(now + 60 * 60000);
   var at = i && i.kind !== 'timer' ? alNext(i, now) || (i.at > now ? i.at : 0) : 0;
-  al.form = i ? { kind: i.kind || 'alarm', on: i.on, t: i.t || '', days: i.days || 0, date: at && !i.days ? alDate(at) : '', mins: i.mins || 10, label: i.label || '', dev: i.dev || 'auto', snz: i.snz || 5, rise: i.rise ? 1 : 0, hol: i.hol ? 1 : 0, hard: i.hard || 0, pre: i.pre == null ? 30 : i.pre }
+  al.form = i ? { kind: i.kind || 'alarm', on: i.on, t: i.t || '', days: i.days || 0, date: at && !i.days ? alDate(at) : '', mins: i.mins || 10, label: i.label || '', dev: i.dev || 'auto', snz: i.snz || 5, rise: i.rise ? 1 : 0, hol: i.hol ? 1 : 0, hard: i.hard || 0, pre: i.pre == null ? 30 : i.pre, tone: i.tone || null }
     : { kind: 'alarm', t: al2(d.getHours()) + ':00', days: 0, date: '', mins: 10, label: '', dev: 'auto', snz: 5, rise: 1, hol: 0, hard: 0, pre: 30 };
   al.editing = id;
+  alToneOpen(al.form.tone || null);
   alDraw(true);
+  alToneInit();
   var f = $('alEdit');
   if (f) { f.scrollIntoView({ block: 'nearest' }); var first = f.querySelector('input'); if (!PHONE && first) first.focus({ preventScroll: true }); }
 }
 function alEndEdit() {
   var id = al.editing;
+  alToneClose();
   al.editing = ''; al.form = null;
   alDraw(true);
   var b = id === 'new' ? $('alarmNew') : document.querySelector('[data-al-edit="' + id + '"]');
@@ -273,6 +284,10 @@ function alEndEdit() {
 function alSave() {
   var f = al.form, id = al.editing, n = { label: $('alLabel').value.trim(), dev: $('alDev').value, snz: Number($('alSnz').value), rise: $('alRise').checked ? 1 : 0 };
   if (!f || al.adding) return;
+  if (alToneState.busy) { say(t('음악을 올리는 중이에요. 끝나면 저장해 주세요.')); return; }
+  var chosen = alToneSelection();
+  if (chosen === false) return;
+  n.tone = chosen;
   if (f.kind === 'timer') {
     var secs = Math.floor(Number($('alMins').value)) * 60 + Math.floor(Number($('alSecs').value));
     if (!(secs > 0)) { $('alMins').focus(); return; }
@@ -285,7 +300,7 @@ function alSave() {
     n.hol = n.days && $('alHol').checked ? 1 : 0;
   }
   var patch = {}, date = f.kind !== 'timer' && !n.days ? $('alDate').value : '';
-  Object.keys(n).forEach(function (k) { if (id === 'new' || n[k] !== f[k]) patch[k] = n[k]; });
+  Object.keys(n).forEach(function (k) { if (id === 'new' || (k === 'tone' ? JSON.stringify(n[k]) !== JSON.stringify(f[k] || null) : n[k] !== f[k])) patch[k] = n[k]; });
   if (date && (date !== f.date || patch.t !== undefined || patch.days !== undefined)) {
     var at = new Date(date + 'T' + n.t).getTime();
     if (at > alNow()) patch.at = at;
@@ -298,6 +313,224 @@ function alSave() {
   if (id === 'new') { patch.kind = 'alarm'; alCall('alarmAdd', 'new ' + JSON.stringify(patch), { alarm: patch, tz: AL_TZ }, done, fail); }
   else alCall('alarmSet', 'set ' + id + JSON.stringify(patch), { id: id, patch: patch }, done, fail);
 }
+/* 알람 음악 (docs/SERVER.md "Alarm tones"). A picked file is decoded here for the waveform and the preview, and its bytes go to
+   the server once: alarmToneBegin, one raw POST that answers a receipt r, alarmToneFinish {k,r}. An alarm then names a part of
+   it, {k,n,s,e} in ms. Saving waits for an upload only; a saved tone still loading does not hold the save back. */
+var AL_TONE_MAX = 40 * 1048576, AL_TONE_PART = 180000, AL_TONE_MIN = 100, AL_TONE_TYPES = /\.(mp3|m4a|aac|wav|flac)$/i;
+var alToneState = { busy: false, loading: false, gen: 0, list: [], cur: null, buf: null, dur: 0, s: 0, e: 0, peaks: null, ctx: null, src: null, raf: 0, from: 0, at: 0, drag: '' };
+function alToneHex(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
+function alToneStatus(text) { var el = $('alToneStatus'); if (el) el.textContent = text || ''; }
+function alToneCtx() {
+  var st = alToneState, C = window.AudioContext || window.webkitAudioContext;
+  if (!st.ctx && C) st.ctx = new C();
+  return st.ctx || null;
+}
+function alToneDecode(bytes) {
+  var ctx = alToneCtx();
+  return ctx ? ctx.decodeAudioData(bytes) : Promise.reject(new Error('no audio'));
+}
+/* m:ss.d (the field) <-> ms; a bare seconds value (12.5) is read too */
+function alToneFmt(ms) { var tenths = Math.round(ms / 100), s = Math.floor(tenths / 10); return Math.floor(s / 60) + ':' + al2(s % 60) + '.' + (tenths % 10); }
+function alToneParse(text) {
+  var m = /^\s*(?:(\d{1,3}):)?(\d{1,2})(?:\.(\d))?\s*$/.exec(String(text));
+  if (!m || (m[1] !== undefined && Number(m[2]) > 59)) return NaN;
+  return (Number(m[1] || 0) * 60 + Number(m[2])) * 1000 + Number(m[3] || 0) * 100;
+}
+/* the waveform: the largest sample of each slice of channel 1, scaled to 1 */
+function alTonePeaks(buf, n) {
+  var ch = buf.getChannelData(0), len = ch.length, out = new Float32Array(n), max = 0, i, j;
+  for (i = 0; i < n; i++) {
+    var a = Math.floor(i * len / n), b = Math.max(a + 1, Math.floor((i + 1) * len / n)), m = 0;
+    for (j = a; j < b && j < len; j++) { var v = ch[j] < 0 ? -ch[j] : ch[j]; if (v > m) m = v; }
+    out[i] = m; if (m > max) max = m;
+  }
+  if (max > 0) for (i = 0; i < n; i++) out[i] /= max;
+  return out;
+}
+function alToneDraw(head) {
+  var c = $('alToneWave'), st = alToneState;
+  if (!c || !c.getContext) return;
+  var g = c.getContext('2d'), W = c.width, H = c.height, css = getComputedStyle(c);
+  var col = function (name, fb) { return css.getPropertyValue(name).trim() || fb; };
+  g.clearRect(0, 0, W, H);
+  if (!st.peaks || !(st.dur > 0)) return;
+  var n = st.peaks.length, bw = W / n, i;
+  g.fillStyle = col('--ink-3', '#888');
+  for (i = 0; i < n; i++) { var h = Math.max(1, st.peaks[i] * H); g.fillRect(i * bw, (H - h) / 2, Math.max(1, bw - 1), h); }
+  var x1 = st.s / st.dur * W, x2 = st.e / st.dur * W;
+  g.globalAlpha = 0.22; g.fillStyle = col('--acc', '#3a7'); g.fillRect(x1, 0, Math.max(1, x2 - x1), H); g.globalAlpha = 1;
+  g.fillRect(x1 - 1, 0, 2, H); g.fillRect(x2 - 1, 0, 2, H);
+  if (head != null) { g.fillStyle = col('--ink', '#000'); g.fillRect(head / st.dur * W - 1, 0, 2, H); }
+}
+function alToneShow() {
+  var st = alToneState, ok = !!st.buf && st.dur > 0, s = $('alToneStart'), e = $('alToneEnd');
+  if (!s || !e) return;
+  var sr = $('alToneStartRange'), er = $('alToneEndRange'), pv = document.querySelector('[data-al-tone-preview]');
+  s.disabled = e.disabled = sr.disabled = er.disabled = !ok;
+  if (pv) pv.disabled = !ok;
+  s.value = st.cur ? alToneFmt(st.s) : ''; e.value = st.cur ? alToneFmt(st.e) : '';
+  sr.max = er.max = ok ? (st.dur / 1000).toFixed(1) : 0;
+  sr.value = st.s / 1000; er.value = st.e / 1000;
+  alToneDraw(null);
+}
+/* the list of the account's tones (alarmToneList, newest first); the saved tone in use is always an option */
+function alToneFill() {
+  var sel = $('alToneUsed'), st = alToneState;
+  if (!sel) return;
+  var list = st.list || [], h = '<option value="">' + esc(t('기본 소리')) + '</option>';
+  if (st.cur && !list.some(function (x) { return x.k === st.cur.k; })) h += '<option value="' + esc(st.cur.k) + '">' + esc(st.cur.n) + '</option>';
+  list.forEach(function (x) { h += '<option value="' + esc(x.k) + '">' + esc(x.n) + '</option>'; });
+  sel.innerHTML = h;
+  sel.value = st.cur ? st.cur.k : '';
+}
+function alToneListLoad() {
+  call('alarmToneList', [], function (v) { alToneState.list = Array.isArray(v) ? v : []; alToneFill(); });
+}
+/* the editor is open: its state comes from the alarm's tone (or nothing) */
+function alToneOpen(tone) {
+  var st = alToneState;
+  alToneStop();
+  st.gen++; st.busy = false; st.loading = false; st.buf = null; st.peaks = null; st.dur = 0; st.drag = '';
+  st.cur = tone ? { k: tone.k, n: tone.n, s: tone.s, e: tone.e } : null;
+  st.s = tone ? tone.s : 0; st.e = tone ? tone.e : 0;
+}
+function alToneInit() {
+  var st = alToneState;
+  if (!$('alToneBox')) return;
+  alToneFill(); alToneShow(); alToneListLoad();
+  if (st.cur && !st.buf && !st.loading) alToneLoad(true);
+}
+function alToneClose() {
+  var st = alToneState;
+  alToneStop();
+  st.gen++; st.busy = false; st.loading = false; st.cur = null; st.buf = null; st.peaks = null; st.dur = 0; st.drag = '';
+}
+function alToneApply(buf, keep) {
+  var st = alToneState;
+  st.buf = buf; st.dur = buf.duration * 1000; st.peaks = alTonePeaks(buf, 600);
+  if (!keep || !(st.e > st.s)) { st.s = 0; st.e = Math.min(st.dur, AL_TONE_PART); }
+  else { st.e = Math.min(st.e, st.dur); st.s = Math.max(0, Math.min(st.s, st.e - AL_TONE_MIN)); }
+  alToneShow();
+}
+/* a saved tone's bytes: alarmToneGet gives a one-hour URL; the part is only decoded here for drawing and the preview */
+function alToneLoad(keep) {
+  var st = alToneState, gen = st.gen, k = st.cur && st.cur.k;
+  if (!k) return;
+  st.loading = true; alToneStatus(t('음악을 불러오는 중이에요…')); alToneShow();
+  var fail = function () { if (gen !== st.gen) return; st.loading = false; alToneStatus(t('저장된 음악을 불러오지 못했어요.')); alToneShow(); };
+  call('alarmToneGet', [{ k: k }], function (v) {
+    fetch(v.url).then(function (res) { if (!res.ok) throw new Error('get ' + res.status); return res.arrayBuffer(); })
+      .then(alToneDecode)
+      .then(function (buf) { if (gen !== st.gen) return; st.loading = false; alToneApply(buf, keep); alToneStatus(''); })
+      .catch(fail);
+  }, fail, fail);
+}
+/* a tone picked from the list (or back to 기본 소리) */
+function alToneUse(k) {
+  var st = alToneState;
+  if (st.busy) { alToneFill(); alToneStatus(t('음악을 올리는 중이에요. 끝나면 저장해 주세요.')); return; }
+  var item = k && (st.list || []).filter(function (x) { return x.k === k; })[0];
+  alToneStop();
+  st.gen++; st.loading = false; st.cur = null; st.buf = null; st.peaks = null; st.dur = 0; alToneStatus('');
+  if (item) { st.cur = { k: item.k, n: item.n, s: 0, e: 0 }; alToneLoad(false); }
+  alToneShow();
+}
+/* a picked file: read it here, then send its bytes once; the tone is then in the account's list */
+function alToneFile(file) {
+  var st = alToneState, gen, stage = 'read';
+  if (!file) return;
+  if (st.busy) { alToneStatus(t('음악을 올리는 중이에요. 끝나면 저장해 주세요.')); return; }
+  if (!AL_TONE_TYPES.test(file.name)) { alToneStatus(t('이 파일은 읽을 수 없어요. mp3, m4a, aac, wav, flac 파일을 골라 주세요.')); return; }
+  if (file.size > AL_TONE_MAX) { alToneStatus(t('파일이 40 MB보다 커요.')); return; }
+  gen = ++st.gen; st.busy = true; st.loading = false; st.cur = null; st.buf = null; st.peaks = null; st.dur = 0;
+  alToneStop(); alToneStatus(t('음악을 읽고 있어요…')); alToneShow();
+  file.arrayBuffer().then(function (bytes) {
+    return Promise.all([alToneDecode(bytes.slice(0)), crypto.subtle.digest('SHA-256', bytes)]);
+  }).then(function (r) {
+    stage = 'upload';
+    var k = alToneHex(r[1]);
+    if (gen === st.gen) { st.cur = { k: k, n: file.name, s: 0, e: 0 }; alToneApply(r[0], false); alToneStatus(t('음악을 올리고 있어요…')); }
+    return alToneUpload(k, file);
+  }).then(function () {
+    st.busy = false;
+    alToneListLoad();
+    if (gen === st.gen) { alToneStatus(t('음악을 올렸어요.')); alToneShow(); }
+  }).catch(function () {
+    st.busy = false;
+    if (gen !== st.gen) return;
+    st.cur = null; st.buf = null; st.peaks = null; st.dur = 0; alToneShow();
+    alToneStatus(stage === 'read' ? t('이 파일은 읽을 수 없어요. mp3, m4a, aac, wav, flac 파일을 골라 주세요.') : t('음악을 올리지 못했어요. 다시 골라 주세요.'));
+  });
+}
+/* alarmToneBegin: {have:true} when the account has the bytes already; else one raw POST, then alarmToneFinish with its receipt */
+function alToneUpload(k, file) {
+  return new Promise(function (ok, bad) {
+    call('alarmToneBegin', [{ k: k, n: file.name, size: file.size }], ok, bad, bad);
+  }).then(function (v) {
+    if (v && v.have) return null;
+    return fetch(v.url, { method: 'POST', body: file }).then(function (res) {
+      if (!res.ok) throw new Error('upload ' + res.status);
+      return res.json();
+    }).then(function (j) {
+      if (!j || typeof j.r !== 'string' || !j.r) throw new Error('no receipt');
+      return j.r;
+    });
+  }).then(function (r) {
+    if (r == null) return;
+    return new Promise(function (ok, bad) { call('alarmToneFinish', [{ k: k, r: r }], ok, bad, bad); });
+  });
+}
+function alToneSet(which, ms) {
+  var st = alToneState, d = st.dur, capped = false;
+  if (!st.buf || !(d > 0) || !isFinite(ms)) return;
+  ms = Math.max(0, Math.min(d, Math.round(ms)));
+  if (which === 's') {
+    st.s = Math.max(0, Math.min(ms, st.e - AL_TONE_MIN));
+    if (st.e - st.s > AL_TONE_PART) { st.e = Math.min(d, st.s + AL_TONE_PART); capped = true; }
+  } else {
+    st.e = Math.min(d, Math.max(ms, st.s + AL_TONE_MIN));
+    if (st.e - st.s > AL_TONE_PART) { st.s = Math.max(0, st.e - AL_TONE_PART); capped = true; }
+  }
+  alToneShow();
+  if (capped) alToneStatus(t('한 번에 최대 3분까지 울려요.'));
+}
+function alTonePreview() {
+  var st = alToneState, ctx = alToneCtx();
+  if (st.src) { alToneStop(); return; }
+  if (!st.buf || !ctx) return;
+  if (ctx.state === 'suspended' && ctx.resume) ctx.resume();
+  var src = ctx.createBufferSource();
+  src.buffer = st.buf; src.connect(ctx.destination);
+  src.onended = function () { if (st.src === src) alToneStop(); };
+  st.src = src; st.from = st.s; st.at = ctx.currentTime;
+  src.start(0, st.s / 1000, (st.e - st.s) / 1000);
+  alToneTick();
+}
+function alToneTick() {
+  var st = alToneState, ctx = st.ctx;
+  st.raf = 0;
+  if (!st.src || !ctx) return;
+  alToneDraw(Math.min(st.e, st.from + (ctx.currentTime - st.at) * 1000));
+  st.raf = requestAnimationFrame(alToneTick);
+}
+function alToneStop() {
+  var st = alToneState;
+  if (st.src) { st.src.onended = null; try { st.src.stop(); } catch (e) {} st.src = null; }
+  if (st.raf) cancelAnimationFrame(st.raf);
+  st.raf = 0;
+  alToneDraw(null);
+}
+/* the tone the alarm will save: null for 기본 소리, else its part; false (and the reason shown) when the part is not usable */
+function alToneSelection() {
+  var st = alToneState;
+  if (!st.cur) return null;
+  var s = Math.round(st.s), e = Math.round(st.e);
+  if (!(s >= 0 && e > s)) { alToneStatus(t('시작은 끝보다 앞이어야 해요.')); return false; }
+  if (e - s > AL_TONE_PART) { alToneStatus(t('한 번에 최대 3분까지 울려요.')); return false; }
+  return { k: st.cur.k, n: st.cur.n, s: s, e: e };
+}
+function alToneX(e) { var c = $('alToneWave'), r = c.getBoundingClientRect(); return (e.clientX - r.left) / r.width * alToneState.dur; }
+
 function alBusy(on) { var b = $('alEdit') && $('alEdit').querySelector('button[type=submit]'); if (b) b.disabled = on; }
 
 /* delete: gone from the list now, on the server when the undo time is over, the page is hidden, or another is deleted */
@@ -310,7 +543,7 @@ function alDelNow() {
 }
 function alDelete(id) {
   alDelNow();
-  if (al.editing === id) { al.editing = ''; al.form = null; }
+  if (al.editing === id) { al.editing = ''; al.form = null; alToneClose(); }
   al.gone[id] = 1;
   al.del = { id: id, timer: setTimeout(alDelNow, T.undoMs) };
   alDraw();
@@ -346,6 +579,7 @@ $('alarmCard').addEventListener('click', function (e) {
   else if (d.alReload) { al.readAt = 0; alLoad(); alDraw(true); }
   else if (d.alSkip) { b.disabled = true; alSet(d.alId, { skipNext: Number(d.alSkip) }); }
   else if (d.alDone) { b.disabled = true; alCall('alarmDone', 'done ' + d.alId + d.alAt + d.alDone, { id: d.alId, at: Number(d.alAt), act: d.alDone, w: alNow() }); }
+  else if (d.alTonePreview) alTonePreview();
   else if (d.alDay) {
     b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
     var any = !!$('alEdit').querySelector('[data-al-day][aria-pressed="true"]');
@@ -353,9 +587,32 @@ $('alarmCard').addEventListener('click', function (e) {
   }
 });
 $('alarmCard').addEventListener('change', function (e) {
-  var id = e.target.dataset.alOn;
+  var id = e.target.dataset.alOn, tid = e.target.id;
   if (id) { e.target.disabled = true; alSet(id, { on: e.target.checked ? 1 : 0 }); }
+  else if (tid === 'alToneFile') { alToneFile(e.target.files && e.target.files[0]); e.target.value = ''; }
+  else if (tid === 'alToneUsed') alToneUse(e.target.value);
+  else if (tid === 'alToneStart' || tid === 'alToneEnd') {
+    var ms = alToneParse(e.target.value);
+    if (isNaN(ms)) { alToneStatus(t('시각은 0:00.0 형식으로 써 주세요.')); alToneShow(); }
+    else alToneSet(tid === 'alToneStart' ? 's' : 'e', ms);
+  }
 });
+/* the sliders and the waveform's handles: a drag moves the nearer handle */
+$('alarmCard').addEventListener('input', function (e) {
+  if (e.target.id === 'alToneStartRange') alToneSet('s', Number(e.target.value) * 1000);
+  else if (e.target.id === 'alToneEndRange') alToneSet('e', Number(e.target.value) * 1000);
+});
+$('alarmCard').addEventListener('pointerdown', function (e) {
+  var st = alToneState;
+  if (!e.target || e.target.id !== 'alToneWave' || !st.buf || e.button > 0) return;
+  var x = alToneX(e);
+  st.drag = Math.abs(x - st.s) <= Math.abs(x - st.e) ? 's' : 'e';
+  e.target.setPointerCapture(e.pointerId);
+  alToneSet(st.drag, x);
+});
+$('alarmCard').addEventListener('pointermove', function (e) { if (alToneState.drag) alToneSet(alToneState.drag, alToneX(e)); });
+$('alarmCard').addEventListener('pointerup', function () { alToneState.drag = ''; });
+$('alarmCard').addEventListener('pointercancel', function () { alToneState.drag = ''; });
 $('alarmCard').addEventListener('submit', function (e) { if (e.target.id === 'alEdit') { e.preventDefault(); alSave(); } });
 $('alarmCard').addEventListener('keydown', function (e) { if (e.key === 'Escape' && al.editing && !e.isComposing) { e.preventDefault(); alEndEdit(); } });
 /* time passes: the countdowns each second, the list again when something rings or ends, the server's copy each AL_READ */
