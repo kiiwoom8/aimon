@@ -2195,7 +2195,10 @@ static void apply_doc(TpResult *r, const char *where)
     }
     if (g_owner) app_log(L"tailmon: %hs holds her now (%hs)", r->has_owner ? r->owner : "nobody", where);
     g_owner = FALSE;
-    if (!(g_hold_keep && r->seq <= g_hold_seq)) g_hold_until = 0;   // the server moved her: the hold is served (unless a delayed older document)
+    // the server moved her: the hold is served. A hold set while a wake was in flight (g_hold_keep) guards against that wake being
+    // granted, which only a free document allows: it is served by a document of a live holder past the hold's seq, never by an older
+    // one or a free one (the phone's parked `gone` beats its own document S here: g_hold_seq can still be S-1)
+    if (!(g_hold_keep && (r->seq <= g_hold_seq || free_doc))) g_hold_until = 0;
     g_parked = FALSE;
     g_clear = FALSE;
     g_valid = FALSE;
