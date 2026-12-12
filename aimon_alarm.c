@@ -878,7 +878,7 @@ static void ring_sub(WCHAR *out, int cch)
 {
     _snwprintf(out, (size_t)cch, TX(T_AL_AGAIN_IN), g_ring.snz);
     out[cch - 1] = 0;
-    if (g_ring.has_tone && g_ring.tone_why[0] && g_ring.level >= 0) {
+    if (g_ring.tone_why[0] && g_ring.level >= 0) {   // also after the music stopped (has_tone is then off)
         size_t n = wcslen(out);
         _snwprintf(out + n, (size_t)cch - n, L" \u00b7 %ls", TX(T_AL_TONE_OFF));
         out[cch - 1] = 0;

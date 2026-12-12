@@ -840,7 +840,7 @@ int main(void)
             int before = t_sounds;
             t_player_dead = TRUE;
             go(1000);
-            CHECK(t_players == 0 && !g_ring.has_tone && g_ring.tone_why[0] && t_sounds > before);
+            CHECK(t_players == 0 && !g_ring.has_tone && g_ring.tone_why[0] && t_sounds > before && (wcsstr(t_card.sub, TX(T_AL_TONE_OFF)) || wcsstr(t_ring_sub, TX(T_AL_TONE_OFF))));
             t_player_dead = FALSE;
         }
         t_alarm_card_click(0);
