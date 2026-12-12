@@ -32,9 +32,9 @@ window.AIMON_FIRST = (function () {
   :root {
     /* aimon-scales:begin */
     --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:20px; --sp-6:24px; --sp-7:32px; --sp-8:40px;
-    --r-xs:6px; --r-sm:10px; --r-md:14px; --r-lg:20px; --r-xl:28px; --r-pill:999px;
-    --fs-cap:12px; --fs-sm:13px; --fs-body:15px; --fs-title-s:17px; --fs-title:20px; --fs-disp-s:24px; --fs-disp:30px;
-    --e1:0 1px 2px rgba(16,18,22,.05), 0 2px 8px -2px rgba(16,18,22,.06);
+    --r-xs:6px; --r-sm:10px; --r-md:12px; --r-lg:16px; --r-xl:28px; --r-pill:999px;
+    --fs-cap:12px; --fs-sm:13px; --fs-body:15px; --fs-title-s:17px; --fs-title:18px; --fs-disp-s:24px; --fs-disp:30px;
+    --e1:0 0 0 0 transparent;
     --e2:0 4px 16px -4px rgba(16,18,22,.14), 0 1px 3px rgba(16,18,22,.06);
     --e3:0 16px 48px -12px rgba(16,18,22,.22);
     --dur-fast:120ms; --dur-base:200ms; --dur-slow:320ms; --ease-out:cubic-bezier(.2,.8,.2,1); --ease-in:cubic-bezier(.4,0,1,1);
@@ -64,13 +64,13 @@ window.AIMON_FIRST = (function () {
     --note-7:#aeccdc; --note-8:#d3bfdb; --note-9:#f6e2dd; --note-10:#e9e3d4; --note-11:#efeff1;
     --note-ink:#202124; --note-ink-2:#2f3337; --note-ink-3:#3c4043; --note-acc:#00453f; --note-bad:#7a1800; --note-wash:#000;
     --r-old-lg:18px; --r-old-md:12px; --r-old-sm:9px;
-    --shadow:var(--e1);
+    --shadow:var(--e1); --thumb-sh:0 1px 2px rgba(16,18,22,.14), 0 1px 1px rgba(16,18,22,.06);
     --tabbar:64px;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       color-scheme: dark;
-      --e1:0 0 0 0 transparent; --e2:0 8px 24px -6px rgba(0,0,0,.55), 0 0 0 1px var(--line-strong); --e3:0 20px 56px -12px rgba(0,0,0,.7), 0 0 0 1px var(--line-strong); --shadow:var(--e1);
+      --e1:0 0 0 0 transparent; --thumb-sh:none; --e2:0 8px 24px -6px rgba(0,0,0,.55), 0 0 0 1px var(--line-strong); --e3:0 20px 56px -12px rgba(0,0,0,.7), 0 0 0 1px var(--line-strong); --shadow:var(--e1);
       /* aimon-colors:dark:begin */
       --bg:#10191b; --surface:#172326; --surface-2:#1d2c2f; --surface-3:#26383b; --ink:#e8f1f1; --ink-2:#b7c9cb; --ink-3:#91a5a8;
       --line:#2b3b3e; --line-strong:#455a5e; --acc:#75c8be; --acc-ink:#102527; --acc-soft:#203d3b;
@@ -117,14 +117,14 @@ window.AIMON_FIRST = (function () {
   nav.tabs button { display:flex; align-items:center; gap:6px; height:36px; padding:0 var(--sp-3); border:0; border-radius:var(--r-sm); background:transparent;
     color:var(--ink-2); font:inherit; font-size:var(--fs-body); font-weight:600; cursor:pointer; white-space:nowrap; }
   nav.tabs button:hover { color:var(--ink); background:var(--surface-2); }
-  nav.tabs button[aria-current="page"] { color:var(--ink); background:var(--surface-2); }
+  nav.tabs button .ms { font-size:20px; }
+  nav.tabs button[aria-current="page"], nav.tabs button[aria-current="page"]:hover { color:var(--acc); background:transparent; }   /* selected: the accent on icon and label, no pill */
   nav.tabs button[aria-current="page"] .ms { color:var(--acc); font-variation-settings:"FILL" 1,"wght" 500,"opsz" 24; }
   @media (max-width:759px) {
     nav.tabs { position:fixed; left:0; right:0; bottom:0; z-index:30; height:calc(var(--tabbar) + env(safe-area-inset-bottom));
       padding:6px 6px env(safe-area-inset-bottom); background:var(--surface); border-top:1px solid var(--line); gap:0; }
     nav.tabs button { flex:1; flex-direction:column; justify-content:center; gap:2px; height:52px; padding:0 1px; min-width:0; font-size:var(--fs-cap); border-radius:var(--r-md); overflow:hidden; text-overflow:ellipsis; }
     nav.tabs button:hover, nav.tabs button[aria-current="page"] { background:transparent; }
-    nav.tabs button .ms { font-size:24px; }
     nav.tabs button[aria-current="page"] { color:var(--acc); }
     main { padding-bottom:calc(var(--tabbar) + 28px + env(safe-area-inset-bottom)) !important; }
   }
@@ -133,7 +133,7 @@ window.AIMON_FIRST = (function () {
   main { max-width:880px; margin:0 auto; padding:var(--sp-5) var(--sp-4) 48px; }
   .view { animation:enter var(--dur-base) var(--ease-out); }
   @keyframes enter { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }
-  .page-title { font-size:var(--fs-disp-s); font-weight:800; margin:var(--sp-1) 2px var(--sp-4); outline:none; }
+  .page-title { font-size:var(--fs-disp-s); font-weight:650; margin:var(--sp-1) 2px var(--sp-4); outline:none; }
   .stack { display:flex; flex-direction:column; gap:var(--sp-3); }
   .grid2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--sp-3); align-items:start; }
   @media (max-width:759px) { .grid2 { grid-template-columns:1fr; } }
@@ -209,7 +209,7 @@ window.AIMON_FIRST = (function () {
   /* pet pictures are cropped to the character and centred (fitPet in the script): the drawings sit low on their canvases */
   .pet .pic img { width:100%; height:100%; object-fit:contain; display:block; }
   .pet .pic .ms { font-size:56px; color:var(--ink-3); }
-  .pet .name { font-size:var(--fs-disp-s); font-weight:800; letter-spacing:-.03em; }
+  .pet .name { font-size:var(--fs-disp-s); font-weight:650; letter-spacing:-.03em; }
   .pet .chips { display:flex; flex-wrap:wrap; gap:6px; margin:var(--sp-2) 0 var(--sp-3); }
   .bar { height:6px; background:var(--surface-2); border-radius:var(--r-pill); overflow:hidden; }
   .bar > i { display:block; height:100%; background:var(--acc); border-radius:var(--r-pill); transition:width var(--dur-slow) var(--ease-out); }
@@ -225,7 +225,7 @@ window.AIMON_FIRST = (function () {
   .stat { display:flex; align-items:center; gap:var(--sp-2); padding:10px 10px 10px var(--sp-3); border-radius:var(--r-md); background:var(--surface-2); min-width:0; }
   .stat .grow { flex:1; min-width:0; }
   .stat .k { font-size:var(--fs-cap); color:var(--ink-2); font-weight:600; }
-  .stat .v { font-size:var(--fs-title); font-weight:800; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+  .stat .v { font-size:20px; font-weight:600; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
   .thumb { position:relative; width:48px; height:48px; border-radius:var(--r-md); background:var(--surface-2); display:grid; place-items:center; overflow:hidden; flex:none; }
   .thumb img { width:100%; height:100%; object-fit:contain; display:block; }
   .thumb .ms { font-size:var(--fs-disp-s); color:var(--ink-3); }
@@ -341,9 +341,13 @@ window.AIMON_FIRST = (function () {
     align-items:center; justify-content:flex-end; gap:var(--sp-1); padding:0 0 var(--sp-2); font-size:var(--fs-cap); font-weight:650; transition:background var(--dur-fast), color var(--dur-fast); }
   .sizes button .ms { width:auto; }
   .sizes button:hover { color:var(--ink); }
-  .sizes button[aria-pressed="true"] { background:var(--surface-3); color:var(--acc); box-shadow:var(--e1); }
+  .sizes button[aria-pressed="true"] { background:var(--surface-3); color:var(--acc); box-shadow:var(--thumb-sh); }
   .sizes button[aria-pressed="true"] .ms { font-variation-settings:"FILL" 1,"wght" 500,"opsz" 24; }
-  .set-row { display:flex; align-items:center; gap:var(--sp-3); padding:var(--sp-3) 0; }
+  .set-row { display:flex; align-items:center; gap:var(--sp-3); padding:var(--sp-4) 0; }
+  .set-group + .set-group { margin-top:var(--sp-6); }
+  :not(.set-group) + .set-group { margin-top:var(--sp-4); }
+  .set-group-t { font-size:var(--fs-cap); font-weight:600; color:var(--ink-2); margin:0 0 var(--sp-1); }
+  #settings .stack { gap:var(--sp-6); }
   .set-row > .ms { color:var(--ink-2); }
   .set-row .grow { flex:1; min-width:0; }
   @media (max-width:520px) { .set-row { flex-wrap:wrap; } .set-row .grow { flex:1 1 150px; } }
@@ -398,7 +402,7 @@ window.AIMON_FIRST = (function () {
   .accs button:focus-visible { outline:2px solid var(--ink); outline-offset:3px; }
   .segc { display:inline-flex; flex-wrap:wrap; max-width:100%; padding:2px; gap:2px; border-radius:var(--r-pill); background:var(--surface-2); }   /* wraps instead of spilling out (Kim 2026-12-11: "Night sky" / "Cherry blossom" broke out of the pill at phone width) */
   .segc button { min-height:28px; height:auto; padding:var(--sp-1) 11px; white-space:nowrap; max-width:100%; border:0; border-radius:var(--r-pill); background:transparent; color:var(--ink-2); font:inherit; font-size:var(--fs-sm); font-weight:650; cursor:pointer; }
-  .segc button[aria-pressed="true"] { background:var(--surface-3); color:var(--ink); box-shadow:var(--e1); }
+  .segc button[aria-pressed="true"] { background:var(--surface-3); color:var(--ink); box-shadow:var(--thumb-sh); }
   .sc-list.sorting { user-select:none; -webkit-user-select:none; }
   .sc-list.sorting .sc-row:not(.lift) { transition:transform var(--dur-fast) var(--ease-out); }
   .sc-row.lift { z-index:2; border-radius:var(--r-md); box-shadow:var(--e2); cursor:grabbing; }
@@ -513,12 +517,12 @@ window.AIMON_FIRST = (function () {
   .gate { max-width:420px; margin-top:8vh; }
   .gate-ico { width:64px; height:64px; margin:0 auto 14px; border-radius:var(--r-lg); display:grid; place-items:center; background:var(--acc-soft); color:var(--acc); }
   .gate-ico .ms { font-size:34px; }
-  .gate-title { font-size:var(--fs-title); line-height:1.35; margin:0 0 var(--sp-2); letter-spacing:-.02em; }
+  .gate-title { font-size:var(--fs-title); font-weight:600; line-height:1.35; margin:0 0 var(--sp-2); letter-spacing:-.02em; }
   .gate-steps { text-align:left; margin:var(--sp-4) auto 0; padding:0 0 0 22px; max-width:320px; line-height:1.6; }
   .gate-steps li + li { margin-top:var(--sp-1); }
   .gate .btn { width:100%; max-width:320px; }
   .gate-note { margin:14px 0 0; font-size:var(--fs-sm); }
-  .skel { background:var(--surface-2); animation:skelpulse 1.3s ease-in-out infinite; border-radius:var(--r-sm); }
+  .skel { background:var(--surface-2); animation:skelpulse 1.3s ease-in-out infinite; border-radius:8px; }
   @keyframes skelpulse { 50% { opacity:.55; } }
   #msg { position:fixed; left:50%; bottom:24px; transform:translate(-50%, 16px); z-index:50; max-width:min(92vw,460px); padding:11px var(--sp-4);
     border-radius:var(--r-sm); background:var(--ink); color:var(--surface); font-size:var(--fs-body); font-weight:550; box-shadow:var(--e2);
@@ -527,7 +531,7 @@ window.AIMON_FIRST = (function () {
   @media (max-width:759px) { #msg { bottom:calc(var(--tabbar) + 14px + env(safe-area-inset-bottom)); } }
   dialog { border:0; border-radius:var(--r-lg); background:var(--surface); color:var(--ink); padding:22px; width:min(92vw,400px); box-shadow:var(--e3); }
   dialog::backdrop { background:rgba(8,9,12,.5); }
-  dialog h3 { font-size:var(--fs-title); margin-bottom:var(--sp-3); }
+  dialog h3 { font-size:var(--fs-title); font-weight:600; margin-bottom:var(--sp-3); }
   dialog label { display:block; font-size:var(--fs-sm); font-weight:650; color:var(--ink-2); margin:var(--sp-3) 0 6px; }
   dialog .err { color:var(--bad); font-size:var(--fs-sm); min-height:1.2em; margin-top:6px; }
   dialog .btns { display:flex; justify-content:flex-end; gap:var(--sp-2); margin-top:14px; }
@@ -858,20 +862,27 @@ function applyAccent(i, theme) {
         <section class="card">
           <div class="card-head"><h2>아이몬</h2></div>
           <div class="mute" style="margin:-6px 2px 2px">모든 PC와 폰에 같이 적용돼요. 크기는 기기마다 따로 정해요 (이 PC · 이 폰).</div>
+          <div class="set-group"><div class="set-group-t">움직임</div>
           <div class="list">
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">directions_walk</span><div class="grow"><b>자유 이동</b><div class="mute">끄면 지금 자리에 머물러요</div></div><span id="swRoam"></span></div>
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">sports_esports</span><div class="grow"><b>놀이</b><div class="mute">탐험, 뛰어놀기, 포인터와 놀기</div></div><span id="swPlay"></span></div>
-            <div class="set-row"><span class="ms" style="color:var(--ink-2)">palette</span><div class="grow"><b>강조 색</b><div class="mute">말풍선과 이 페이지에 써요</div></div><span id="swAccent"></span></div>
-            <div class="set-row"><span class="ms" style="color:var(--ink-2)">format_size</span><div class="grow"><b>말풍선 글자 크기</b><div class="mute">PC와 폰의 말풍선</div></div><span id="swTsize"></span></div>
-            <div class="set-row"><span class="ms" style="color:var(--ink-2)">language</span><div class="grow"><b>언어</b><div class="mute">PC, 폰, 이 페이지에 같이 적용돼요</div></div><span id="swLang"></span></div>
-            <div class="set-row"><span class="ms" style="color:var(--ink-2)">volume_up</span><div class="grow"><b>말풍선 소리</b><div class="mute">열고 닫고 누를 때 작은 소리</div></div><span id="swSound"></span></div>
-            <div class="set-row"><span class="ms" style="color:var(--ink-2)">style</span><div class="grow"><b>말풍선 테마</b><div class="mute">말풍선과 카드의 색이에요. 기본 말고는 상점에서 사야 써요</div></div><span id="swTheme"></span></div>
-            <div class="set-row"><span class="ms" style="color:var(--ink-2)">fullscreen</span><div class="grow"><b>전체 화면에서 숨기</b><div class="mute">게임, 영상, 화면 공유 중에는 숨었다가 끝나면 돌아와요</div></div><span id="swHidefs"></span></div>
             <div class="set-row" id="rowDodge"><span class="ms" style="color:var(--ink-2)">text_cursor</span><div class="grow"><b>커서 피하기</b><div class="mute">글자를 쓰는 자리 가까이에 있으면 비켜 줘요 (PC)</div></div><span id="swDodge"></span></div>
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">graphic_eq</span><div class="grow"><b>주변에 반응</b><div class="mute">음악이 나오면 신나 하고, 컴퓨터가 바쁘면 지쳐 보여요. PC에서는 다운로드가 끝나면 알려 줘요</div></div><span id="swAware"></span></div>
+          </div></div>
+          <div class="set-group"><div class="set-group-t">모양</div>
+          <div class="list">
+            <div class="set-row"><span class="ms" style="color:var(--ink-2)">palette</span><div class="grow"><b>강조 색</b><div class="mute">말풍선과 이 페이지에 써요</div></div><span id="swAccent"></span></div>
+            <div class="set-row"><span class="ms" style="color:var(--ink-2)">format_size</span><div class="grow"><b>말풍선 글자 크기</b><div class="mute">PC와 폰의 말풍선</div></div><span id="swTsize"></span></div>
+            <div class="set-row"><span class="ms" style="color:var(--ink-2)">style</span><div class="grow"><b>말풍선 테마</b><div class="mute">말풍선과 카드의 색이에요. 기본 말고는 상점에서 사야 써요</div></div><span id="swTheme"></span></div>
+            <div class="set-row"><span class="ms" style="color:var(--ink-2)">language</span><div class="grow"><b>언어</b><div class="mute">PC, 폰, 이 페이지에 같이 적용돼요</div></div><span id="swLang"></span></div>
+          </div></div>
+          <div class="set-group"><div class="set-group-t">소리와 상태</div>
+          <div class="list">
+            <div class="set-row"><span class="ms" style="color:var(--ink-2)">volume_up</span><div class="grow"><b>말풍선 소리</b><div class="mute">열고 닫고 누를 때 작은 소리</div></div><span id="swSound"></span></div>
+            <div class="set-row"><span class="ms" style="color:var(--ink-2)">fullscreen</span><div class="grow"><b>전체 화면에서 숨기</b><div class="mute">게임, 영상, 화면 공유 중에는 숨었다가 끝나면 돌아와요</div></div><span id="swHidefs"></span></div>
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">bedtime</span><div class="grow"><b>밤에는 졸려요</b><div class="mute">자정부터 새벽 5시까지 하품하고 더 자주 졸아요</div></div><span id="swNight"></span></div>
             <div class="set-row"><span class="ms" style="color:var(--ink-2)">restaurant</span><div class="grow"><b>배고픔</b><div class="mute">하루 동안 밥을 못 먹으면 배고파 보여요. 기분만 바뀌고 경험치와 능력치, 배틀에는 영향이 없어요</div></div><span id="swHungry"></span></div>
-          </div>
+          </div></div>
         </section>
         <section class="card" id="bbCard" aria-labelledby="bbTitle" hidden>
           <div class="card-head"><h2 id="bbTitle">말풍선 구성</h2><span class="grow"></span>
