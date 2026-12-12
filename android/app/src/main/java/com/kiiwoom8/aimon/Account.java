@@ -97,7 +97,11 @@ final class Account {
     }
 
     static JSONObject request(Context c, Id id, String fn, JSONArray args, int timeout) throws Exception {
-        JSONObject r = AimonApi.call(c, id.key, fn, args, timeout);
+        return request(c, id, fn, args, 15000, timeout);
+    }
+
+    static JSONObject request(Context c, Id id, String fn, JSONArray args, int connectTimeout, int timeout) throws Exception {
+        JSONObject r = AimonApi.call(c, id.key, fn, args, connectTimeout, timeout);
         if (!r.optBoolean("ok")) {
             String error = r.optString("error");
             if (error.startsWith("auth:") && !id.key.isEmpty()) forgetKey(c, id);   // the server dropped this key

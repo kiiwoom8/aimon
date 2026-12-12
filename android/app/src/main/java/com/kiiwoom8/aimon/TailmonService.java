@@ -1,5 +1,6 @@
 package com.kiiwoom8.aimon;
 
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -73,6 +74,13 @@ public class TailmonService extends Service {
     private final Handler main = new Handler(Looper.getMainLooper());
     private HandlerThread netThread;
     private Handler net;
+    private HandlerThread presenceThread;
+    private Handler presenceNet;
+    private int wakeGen;
+    private boolean wakeTaking, wakeClaimQueued, relayReady, wakeRelaySent;
+    private long wakeStarted, parkedConfirmedAt;
+    private int wakeAttempt;
+    private final java.util.ArrayDeque<String> wakeNonces = new java.util.ArrayDeque<>();
     private Thread poller;
     private volatile boolean polling, screenOn = true;
     private volatile int pollGen;         // a long-poll thread stops when a newer one starts
@@ -240,6 +248,9 @@ public class TailmonService extends Service {
         netThread = new HandlerThread("tailmon-net");
         netThread.start();
         net = new Handler(netThread.getLooper());
+        presenceThread = new HandlerThread("tailmon-presence");
+        presenceThread.start();
+        presenceNet = new Handler(presenceThread.getLooper());
         relayNet = new HandlerThread("tailmon-relay");
         relayNet.start();
         relaySender = new Handler(relayNet.getLooper());
@@ -385,6 +396,7 @@ public class TailmonService extends Service {
         if (handoff != null) handoff.stop();
         relayNet.quitSafely();
         netThread.quitSafely();
+        presenceThread.quitSafely();
         parcelUp.quitSafely();     // a transfer in flight stops at its next block (`destroyed`)
         parcelDown.quitSafely();
         pcQueue.clear();
@@ -422,7 +434,10 @@ public class TailmonService extends Service {
                 // waiting for the lease to run out (Kim 2026-12-02: "switching between pc and mobile should be
                 // fast"), but keep her drawn on the dark screen (park). The screen is dark: no animation, no exp.
                 if (present) park();
+                else if (wakeTaking || (doc != null && me.equals(str(doc, "owner")) && !doc.optBoolean("parked")))
+                    call("park", new JSONArray().put("").put(0));
                 screenOn = false;
+                stopWakeTake();
                 fromDark = true;
                 darkSince = android.os.SystemClock.elapsedRealtime();
                 if (!present && attached) hide();
@@ -434,41 +449,22 @@ public class TailmonService extends Service {
                 refreshWidget();
             } else if (Intent.ACTION_SCREEN_ON.equals(a)) {
                 screenOn = true;
-                long now = android.os.SystemClock.elapsedRealtime();
-                boolean signedIn = Account.signedIn(TailmonService.this);
-                // parked here but the long poll went quiet in the dark (Doze, no network): another device may have her,
-                // so she is not shown on the word of an old answer (Kim 2026-12-04: "strictly take only 1 aimon on one
-                // device"); the `wake` below brings her back with the teleport when nobody took her
-                if (present && parkedHere && now - pollOkAt >= FRESH_MS) expireLease();
-                if (present && parkedHere && signedIn) {
-                    // she stayed on the dark screen: she carries on where she is at once, and the `wake` below takes
-                    // the lease back (an answer that another device has her sends her out: apply)
-                    pendingUntil = now + AHEAD_MS;
-                    brain.resumeHere();
-                    // a long dark spell is time away: she slept and wakes with one greeting (the loop did not run)
-                    if (darkSince > 0) brain.back(now - darkSince);
-                } else {
-                    // no confirmed lease while the screen was off: gone at once, back when a reply confirms her
-                    if (present && now >= validUntil && now >= pendingUntil) expireLease();
-                    if (signedIn) showAhead(false);   // free by a fresh long poll: she shows now, the claim confirms
-                }
-                // the screen came on: take her if nobody holds her (a PC that slept or locked parked her); the
-                // server refuses `wake` while another device holds a live lease, so a PC in use keeps her
-                if (signedIn) { lastWake = 0; wake(); } else get();
                 online();
+                if (unlocked()) wakeOnScreen();
+                else get();
                 if (attached) startLoop();
                 refreshWidget();
             } else if (Intent.ACTION_USER_PRESENT.equals(a)) {
                 screenOn = true;
-                claim("unlock");
                 online();
+                wakeOnScreen();
             }
         }
     };
 
     private final ConnectivityManager.NetworkCallback network = new ConnectivityManager.NetworkCallback() {
         @Override
-        public void onAvailable(Network n) { main.post(() -> { if (!destroyed && screenOn) { get(); online(); } }); }
+        public void onAvailable(Network n) { main.post(() -> { if (!destroyed && screenOn) { get(); online(); if (wakeTaking) attemptWake(wakeGen); } }); }
     };
 
     /* ------------------------------------------------------------ presence calls */
@@ -484,6 +480,7 @@ public class TailmonService extends Service {
         if (relayPoller != null) relayPoller.interrupt();
         me = Account.device(this);
         relayChan = Account.cache(this).getString("relay", "");   // the new account's channel (or "": read from whoami)
+        stopWakeTake();
         prov = false;
         holdUntil = 0;
         knownDev = "";
@@ -506,7 +503,9 @@ public class TailmonService extends Service {
     private void call(String fn, JSONArray args) {
         if (destroyed || (!screenOn && !"release".equals(fn) && !"park".equals(fn))) return;
         final String requestedBy = Account.device(this);
-        net.post(() -> {
+        boolean presenceCall = "claim".equals(fn) || "park".equals(fn) || "renew".equals(fn)
+                || "release".equals(fn) || "dismiss".equals(fn) || "summon".equals(fn) || "send".equals(fn);
+        (presenceCall ? presenceNet : net).post(() -> {
             try {
                 Account.Id id = Account.ensure(this);
                 if (!requestedBy.isEmpty() && !id.device.equals(requestedBy)) return;
@@ -532,6 +531,103 @@ public class TailmonService extends Service {
                 });
             }
         });
+    }
+
+    private boolean unlocked() {
+        return !getSystemService(KeyguardManager.class).isKeyguardLocked();
+    }
+
+    private void wakeOnScreen() {
+        if (destroyed || !screenOn || !unlocked() || !Account.signedIn(this) || wakeTaking) return;
+        long now = SystemClock.elapsedRealtime();
+        if (present && parkedHere) {
+            boolean confirmed = doc != null && me.equals(str(doc, "owner")) && doc.optBoolean("parked")
+                    && parkedConfirmedAt >= darkSince + 2000 && now - parkedConfirmedAt < FRESH_MS;
+            if (confirmed) {
+                pendingUntil = now + AHEAD_MS;
+                brain.resumeHere();
+                if (darkSince > 0) brain.back(now - darkSince);
+                lastWake = 0;
+                wake();
+                return;
+            }
+            expireLease();
+        }
+        if (present) return;
+        wakeTaking = true;
+        wakeStarted = now;
+        wakeAttempt = 0;
+        wakeRelaySent = false;
+        ++wakeGen;
+        final int generation = wakeGen;
+        main.postDelayed(() -> { if (wakeTaking && wakeGen == generation) stopWakeTake(); }, 15000);
+        attemptWake(generation);
+    }
+
+    private void stopWakeTake() {
+        if (!wakeTaking) return;
+        wakeTaking = false;
+        ++wakeGen;
+        wakeClaimQueued = false;
+        while (!wakeNonces.isEmpty()) {
+            String k = wakeNonces.remove();
+            cancelled.add(k);
+            if (cancelled.size() > 32) cancelled.poll();
+            if (!screenOn || doc == null || !me.equals(str(doc, "owner")) || !doc.optBoolean("clear"))
+                relaySend("cancel", me, false, k);
+        }
+    }
+
+    private void sendWakeRelay() {
+        if (!wakeTaking || wakeRelaySent || !screenOn || !unlocked() || !relayReady || doc == null || doc.optBoolean("away")) return;
+        String k = relaySend("summon", me, false, "");
+        if (!k.isEmpty()) { wakeNonces.add(k); wakeRelaySent = true; }
+    }
+
+    private void attemptWake(int generation) {
+        if (destroyed || generation != wakeGen || !wakeTaking || !screenOn || !unlocked()) return;
+        if (SystemClock.elapsedRealtime() - wakeStarted >= 15000) { stopWakeTake(); return; }
+        if (!answered || doc == null) {
+            get();
+            main.postDelayed(() -> attemptWake(generation), 500);
+            return;
+        }
+        if (doc.optBoolean("away")) { stopWakeTake(); return; }
+        if (wakeClaimQueued) return;
+        sendWakeRelay();
+        wakeClaimQueued = true;
+        final String device = Account.device(this);
+        final boolean free = !me.equals(str(doc, "owner")) && (str(doc, "owner").isEmpty()
+                || doc.optBoolean("parked") || doc.optLong("lease") <= docNow);
+        presenceNet.post(() -> {
+            try {
+                Account.Id id = Account.ensure(this);
+                if (!id.device.equals(device)) return;
+                long sent = SystemClock.elapsedRealtime();
+                JSONObject value = Account.request(this, id, "claim", new JSONArray().put(free ? "wake" : "unlock").put(""), 3000, 8000);
+                main.post(() -> {
+                    if (destroyed || !id.device.equals(Account.device(this))) return;
+                    apply(value, sent, true);
+                    if (generation == wakeGen) {
+                        wakeClaimQueued = false;
+                        if (wakeTaking) scheduleWake(generation);
+                    }
+                });
+            } catch (Exception e) {
+                main.post(() -> {
+                    if (destroyed || generation != wakeGen) return;
+                    wakeClaimQueued = false;
+                    scheduleWake(generation);
+                });
+            }
+        });
+    }
+
+    private void scheduleWake(int generation) {
+        wakeRelaySent = false;
+        long[] delays = {500, 1000, 2000, 4000};
+        long delay = delays[Math.min(wakeAttempt++, delays.length - 1)];
+        main.postDelayed(() -> attemptWake(generation), delay);
     }
 
     private void claim(String reason) {
@@ -667,7 +763,7 @@ public class TailmonService extends Service {
      *  her then. fresh: the doc came just now; else the long poll must have answered lately. */
     private void showAhead(boolean fresh) {
         long now = android.os.SystemClock.elapsedRealtime();
-        if (present || doc == null || !freeElsewhere || !screenOn || !answered) return;
+        if (present || doc == null || !freeElsewhere || !screenOn || !unlocked() || !answered) return;
         if (!fresh && now - pollOkAt >= FRESH_MS) return;
         pendingUntil = now + AHEAD_MS;
         arrive(doc.opt("state"), false);
@@ -925,6 +1021,7 @@ public class TailmonService extends Service {
         main.postDelayed(check, CHECK_MS);
         if (!screenOn || (poller != null && poller.isAlive() && polling)) return;
         polling = true;
+        relayReady = false;
         final int gen = ++pollGen;
         poller = new Thread(() -> poll(gen), "tailmon-wait");
         poller.start();
@@ -1015,6 +1112,10 @@ public class TailmonService extends Service {
      *  nonce of the summon a `gone` / `cancel` answers, parked?}; returns its nonce, "" when nothing was queued.
      *  Dropped quietly without a channel; a failed send is not retried (the server's own answers carry the summon). */
     private String relaySend(String t, String to, boolean parked, String re) {
+        return relaySend(t, to, parked, re, "");
+    }
+
+    private String relaySend(String t, String to, boolean parked, String re, String state) {
         final String chan = relayChan;
         if (chan.isEmpty() || destroyed || me.isEmpty()) return "";
         try {
@@ -1023,6 +1124,12 @@ public class TailmonService extends Service {
             if (!to.isEmpty()) m.put("to", to);
             if (!re.isEmpty()) m.put("re", re);
             if (parked) m.put("parked", true);
+            if (!state.isEmpty()) {
+                try {
+                    m.put("state", new JSONObject(state));
+                    if (m.toString().getBytes("UTF-8").length > 512) m.remove("state");
+                } catch (Exception ignored) { m.remove("state"); }
+            }
             final JSONObject body = new JSONObject().put("ch", chan).put("m", m);
             relaySender.post(() -> {
                 try { Relay.post(this, "send", body, 6000); } catch (Exception ignored) { /* no fast lane now */ }
@@ -1066,6 +1173,12 @@ public class TailmonService extends Service {
                 if (!polling || !pollAllowed() || gen != pollGen || !id.device.equals(Account.device(this))) break;
                 if (!chan.equals(relayChan)) { after = -1; continue; }   // another account meanwhile
                 after = v.getLong("last");
+                main.post(() -> {
+                    if (!destroyed && gen == pollGen) {
+                        relayReady = true;
+                        if (wakeTaking) sendWakeRelay();
+                    }
+                });
                 backoff = 1000;
                 long now = v.optLong("now");
                 JSONArray msgs = v.optJSONArray("msgs");
@@ -1084,6 +1197,7 @@ public class TailmonService extends Service {
                 }
             } catch (Exception e) {
                 after = -1;
+                main.post(() -> { if (gen == pollGen) relayReady = false; });
                 try { Thread.sleep(backoff); } catch (InterruptedException done) { break; }
                 backoff = Math.min(backoff * 2, 30000);
             }
@@ -1113,24 +1227,29 @@ public class TailmonService extends Service {
             prov = false;
             main.removeCallbacks(holdEnd);
             main.postDelayed(holdEnd, HOLD_MS + 300);
+            String state = brain.state();
             leave();
-            relaySend("gone", to, false, k);
+            relaySend("gone", to, false, k, state);
         } else if ("gone".equals(t)) {
             // only the device last known as her holder (or anyone when she was nobody's) may say she is gone, and not about
             // a presence older than this phone knows (one older when this phone is already named: the summon that named it
             // made the next seq)
             boolean fromKnown = !knownDev.isEmpty() && knownDev.equals(by), freeKnown = !mine && knownFree;
-            if (present || !screenOn || seq < mySeq - (mine ? 1 : 0) || !(fromKnown || freeKnown)) return;
+            boolean provisionalHolder = wakeTaking && mine && doc.optBoolean("parked")
+                    && wakeNonces.contains(m.optString("re"));
+            if (present || !screenOn || !unlocked() || seq < mySeq - (mine ? 1 : 0)
+                    || !(fromKnown || freeKnown || provisionalHolder)) return;
             if (m.optBoolean("parked")) {
                 // a holder went dark (sleep, lock, display off, screen off): this phone in use takes her at once, and the
                 // `wake` claim confirms or sends her back
                 if (mine) return;
                 freeElsewhere = true;
-                relayShow(by);
+                relayShow(by, m.opt("state"));
                 lastWake = android.os.SystemClock.elapsedRealtime();
                 call("claim", new JSONArray().put("wake").put(""));
-            } else if (to.equals(me) && !cancelled.contains(m.optString("re"))) {
-                relayShow(by);
+            } else if (to.equals(me) && !cancelled.contains(m.optString("re"))
+                    && (!wakeTaking || wakeNonces.contains(m.optString("re")))) {
+                relayShow(by, m.opt("state"));
             }
         } else if ("cancel".equals(t)) {
             // the summon failed at the server: shown again through the normal path, a renew that confirms her
@@ -1156,14 +1275,14 @@ public class TailmonService extends Service {
     /** she shows here at once on the holder's word (`gone`), continuing from the last known state, ahead of the server's
      *  answer. It becomes normal when a presence names this phone and says clear; a stale answer (provBase) is ignored
      *  meanwhile, and without a confirmation the fail-closed check hides her after AHEAD_MS. */
-    private void relayShow(String from) {
-        if (present || !screenOn || doc == null || !Settings.canDrawOverlays(this)) return;
+    private void relayShow(String from, Object state) {
+        if (present || !screenOn || !unlocked() || doc == null || !Settings.canDrawOverlays(this)) return;
         prov = true;
         provBase = docSeq();
         provFrom = from;
         pendingUntil = android.os.SystemClock.elapsedRealtime() + AHEAD_MS;
         holdUntil = 0;
-        arrive(doc.opt("state"), false);
+        arrive(state != null && state != JSONObject.NULL ? state : doc.opt("state"), false);
     }
 
     /* ------------------------------------------------------------ who holds her */
@@ -1201,6 +1320,10 @@ public class TailmonService extends Service {
         }
         // 소환 해제 (`away`, dismissHere): she is nobody's and stays away until a 소환, so she is never free to take: not
         // shown ahead of a claim, not claimed when this phone is in use, not kept on a claim's word
+        if (!screenOn && mine && d.optBoolean("parked") && sent >= darkSince + 2000)
+            parkedConfirmedAt = sent;
+        if (!screenOn && mine && !d.optBoolean("parked") && sent > 0)
+            call("park", new JSONArray().put("").put(0));
         boolean away = d.optBoolean("away");
         boolean free = !away && (d.optString("owner").isEmpty() || d.optBoolean("parked") || d.optLong("lease") <= d.optLong("now"));
         freeElsewhere = !mine && free;
@@ -1242,7 +1365,7 @@ public class TailmonService extends Service {
                     return;
                 }
             }
-            if (d.optBoolean("clear") && valid && !present && screenOn && Account.signedIn(this) && !holdActive()) {
+            if (d.optBoolean("clear") && valid && !present && screenOn && unlocked() && Account.signedIn(this) && !holdActive()) {
                 arrive(d.opt("state"), d.optLong("seq") == hiddenLeaseSeq);
                 hiddenLeaseSeq = -1;
             }
@@ -1257,11 +1380,15 @@ public class TailmonService extends Service {
             // nobody holds her and the phone is in use: take her (she shows at once)
             if (pending) { /* the claim is on its way */ }
             else if (away) { /* sent away: only the summon icon (or 소환 anywhere) brings her; the server refuses a claim */ }
-            else if (d.optString("owner").isEmpty() && sent > 0 && screenOn) { showAhead(true); claim("first"); }
+            else if (d.optString("owner").isEmpty() && sent > 0 && screenOn && unlocked()) { showAhead(true); wake(); }
             // the holder parked her (a PC that slept, locked or turned its display off) or let its lease run out
             // while this phone's screen is on: take her now
-            else if (sent > 0 && screenOn && Account.signedIn(this)
+            else if (sent > 0 && screenOn && unlocked() && Account.signedIn(this)
                     && (d.optBoolean("parked") || d.optLong("lease") <= d.optLong("now")) && wake()) showAhead(true);
+        }
+        if (wakeTaking && screenOn && unlocked() && sent >= wakeStarted) {
+            if (mine && d.optBoolean("clear") && !d.optBoolean("parked")) stopWakeTake();
+            else if (away) stopWakeTake();
         }
         parcelSync();   // her bag
         refreshNotification();

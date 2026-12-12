@@ -21,9 +21,13 @@ final class AimonApi {
     private AimonApi() {}
 
     static JSONObject call(Context context, String key, String fn, JSONArray args, int readTimeoutMs) throws IOException, JSONException {
+        return call(context, key, fn, args, 15000, readTimeoutMs);
+    }
+
+    static JSONObject call(Context context, String key, String fn, JSONArray args, int connectTimeoutMs, int readTimeoutMs) throws IOException, JSONException {
         JSONObject body = new JSONObject().put("t", key).put("fn", fn).put("args", args == null ? new JSONArray() : args)
                 .put("l", Tx.code());   // the language hint: the server answers in the account's language, else this one
-        HttpURLConnection post = connect(new URL(context.getString(R.string.api_url)), readTimeoutMs);
+        HttpURLConnection post = connect(new URL(context.getString(R.string.api_url)), connectTimeoutMs, readTimeoutMs);
         try {
             post.setRequestMethod("POST");
             post.setDoOutput(true);
@@ -40,7 +44,7 @@ final class AimonApi {
             if (!"https".equals(target.getProtocol()) || !"script.googleusercontent.com".equals(target.getHost())
                     || target.getUserInfo() != null || (target.getPort() != -1 && target.getPort() != 443))
                 throw new IOException("Unexpected API result host");
-            HttpURLConnection get = connect(target, 30000);
+            HttpURLConnection get = connect(target, connectTimeoutMs, connectTimeoutMs == 15000 ? 30000 : readTimeoutMs);
             try {
                 if (get.getResponseCode() != 200) throw new IOException("API result unavailable");
                 return read(get);
@@ -52,11 +56,11 @@ final class AimonApi {
         }
     }
 
-    private static HttpURLConnection connect(URL url, int readTimeoutMs) throws IOException {
+    private static HttpURLConnection connect(URL url, int connectTimeoutMs, int readTimeoutMs) throws IOException {
         HttpURLConnection c = (HttpURLConnection) url.openConnection();
         c.setInstanceFollowRedirects(false);
         c.setUseCaches(false);
-        c.setConnectTimeout(15000);
+        c.setConnectTimeout(connectTimeoutMs);
         c.setReadTimeout(readTimeoutMs);
         return c;
     }
