@@ -1775,12 +1775,13 @@ static void summon_fail(const WCHAR *msg)
     app_log(L"tailmon: summon failed: %ls", msg);
 }
 
-// The reason a claim sends: "lease" once another device's lease has run out,
-// else the trigger's own reason. The server still turns it into "first" when
-// nobody held her before.
+// The reason a claim sends: "wake" once another device's lease has run out (by this PC's reading of a document that may be
+// stale), else the trigger's own reason. A `wake` takes her only from nobody, a parked holder or a lapsed lease, so a claim
+// sent on an old document cannot take a lease the other device renewed meanwhile (a phone whose unlock claim landed first:
+// "lease" was last caller wins and stole her back). The server still turns it into "first" when nobody held her before.
 static const char *claim_reason(const char *fallback)
 {
-    if (g_other_known && (long)(GetTickCount() - g_other_expire) >= 0) return "lease";
+    if (g_other_known && (long)(GetTickCount() - g_other_expire) >= 0) return "wake";
     return fallback;
 }
 
@@ -1990,6 +1991,7 @@ static void relay_on_msg(const TpResult *r)
     LASTINPUTINFO lii = {sizeof(lii), 0};
     char state[TP_RELAY_MAX_MSG];
     int sn;
+    BOOL holding_for;
 
     if (r->rt == TP_RM_UPDATE) { update_relay_hint(); return; }   // a new PC build is out (not presence: no sender, nothing to accept once)
     if (!g_active || !g_got_reply || !r->rby[0] || strcmp(r->rby, g_me) == 0) return;
@@ -2021,11 +2023,15 @@ static void relay_on_msg(const TpResult *r)
         // that named it made the next seq).
         from_known = g_known_dev[0] && strcmp(g_known_dev, r->rby) == 0;
         free_known = !g_owner && g_known_free;
-        if (!secretary_presence_hidden() || r->seq < g_seq - (g_owner ? 1 : 0) || !(from_known || free_known)) break;
+        // hidden for this very device's summon (g_hold_to) and it goes dark again within the hold (phone on, then off):
+        // she is takeable now, not after the 15 s; the server may not have moved her to it yet (g_owner still TRUE)
+        holding_for = g_hold_until && g_hold_to[0] && strcmp(g_hold_to, r->rby) == 0;
+        if (!secretary_presence_hidden() || r->seq < g_seq - (g_owner ? 1 : 0) || !(from_known || free_known || holding_for)) break;
         if (r->rparked) {
             // a holder went dark (sleep, lock, display off, phone screen off): a PC in use takes her at once, as it
-            // does for a parked holder it learns of from the server (the `wake` claim confirms or sends her back)
-            if (g_owner || input_session_away() || !GetLastInputInfo(&lii) || GetTickCount() - lii.dwTime >= 60000) break;
+            // does for a parked holder it learns of from the server (the `wake` claim confirms or sends her back; it is
+            // refused while that device holds a live lease, so a later screen-on there wins)
+            if ((g_owner && !holding_for) || input_session_away() || !GetLastInputInfo(&lii) || GetTickCount() - lii.dwTime >= 60000) break;
             InterlockedExchange(&g_takeable, 1);
             relay_show(r->rby, NULL);
             enqueue(TP_CMD_CLAIM, "wake", 0);
@@ -2172,7 +2178,7 @@ static void apply_doc(TpResult *r, const char *where)
         g_other_expire = 0;
         // Nobody holds her: this PC takes her on start, or when it is in use. Sent away (소환 해제): she stays away, on a
         // start too, until the summon icon (or 소환 anywhere) asks for her; the server refuses every claim meanwhile.
-        if (!r->away && (first_claim || in_use)) { show_ahead(TRUE); enqueue(TP_CMD_CLAIM, "first", 0); }
+        if (!r->away && (first_claim || in_use)) { show_ahead(TRUE); enqueue(TP_CMD_CLAIM, "wake", 0); }   // `wake`: nobody's now, and only if still so
         return;
     }
     g_other_known = TRUE;
@@ -2185,7 +2191,7 @@ static void apply_doc(TpResult *r, const char *where)
         if (in_use) {
             app_log(L"tailmon: %hs %hs, claiming", r->owner, r->parked ? "parked her" : "let the lease run out");
             show_ahead(TRUE);
-            enqueue(TP_CMD_CLAIM, "lease", 0);
+            enqueue(TP_CMD_CLAIM, "wake", 0);   // not "lease": last caller wins, and this document may be older than the other device's claim
         }
     }
 }

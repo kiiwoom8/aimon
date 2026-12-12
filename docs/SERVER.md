@@ -399,7 +399,11 @@ page's VM, and act before Apps Script's answers arrive. **This server stays the 
     another owner, no confirmation within 10 s or a failed summon hides her again; a long-poll answer not newer than the
     presence she was shown on is ignored meanwhile. A `gone` that answers a summon that failed here (`re`) is ignored.
   - Parking (sleep, lock, display off, screen off) sends `gone {parked: true}` after the park; a device in use takes her
-    (`wake` claim) without waiting for its long poll.
+    (`wake` claim) without waiting for its long poll. This ends a hold too: a PC hidden for a device's summon (15 s) takes
+    her back at once when that same device parks (phone on, then off again within the hold), through the same `wake` claim.
+  - A claim sent from a document that may be stale is a `wake` (PC: nobody's, parked or lapsed holder, the `lease` and `first`
+    triggers of 2026-12-12), never a last-caller-wins `lease` / `first`: it cannot take a lease the other device renewed
+    meanwhile (the phone's `unlock` claim landed first). Unlock, resume and idle-input claims stay as they were.
   - Every message is accepted once (`by` + `k`), never older than 30 s by the relay's clock, never about an older presence
     than the device applied. A relay message never shows her without a `gone` from the device last known as her holder or a
     presence that said nobody holds her. No secret, no relay, an old build: everything works as before.
