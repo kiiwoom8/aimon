@@ -843,6 +843,15 @@ static void shots(const char *tag, void (*pal)(SecretaryPalette *), int tsize, U
     click_hit(H_ROW, "a0000003", 0);
     _snwprintf(name, 64, L"%hs-open", tag);
     save(name);
+    {   // a hovered weekday button must show on the white row (review: light press = line)
+        int k;
+        relayout();
+        for (k = 0; k < g_nh; ++k)
+            if (g_h[k].k == H_DAY && g_h[k].d == 2) { set_hover(&g_h[k]); break; }
+        _snwprintf(name, 64, L"%hs-hover-day", tag);
+        save(name);
+        set_hover(NULL);
+    }
     click_hit(H_TIME, "a0000003", 0);
     _snwprintf(name, 64, L"%hs-edit", tag);
     save(name);

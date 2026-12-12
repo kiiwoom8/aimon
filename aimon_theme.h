@@ -24,9 +24,9 @@ typedef struct {
 } BubbleTheme;
 // web.html's colours, and its prefers-color-scheme: dark block
 // Aimon UI 2 "Quiet Teal" (docs/DESIGN.md Values, assets/ui/tokens.json). `press` has no role of its own: light takes `line`,
-// dark `surface3`. `line` is the role's colour as an alpha of `ink`, so it also reads on a coloured note card.
-// generated from assets/ui/tokens.json by tools/design_tokens.py --print c (paste the rows, do not edit by hand). One difference until the
-// script follows: a light row's `press` is its `line` (surface3 is white, the same as the surface, so a hover would vanish; review: 사나).
+// dark `surface3`. `line` is opaque, so a coloured note card strokes its own rim
+// (fadec(ink, 0.14)) instead.
+// generated from assets/ui/tokens.json by tools/design_tokens.py --print c (paste the rows, do not edit by hand).
 static const BubbleTheme bubble_light = {0xffffffff, 0xffedf2f2, 0xffdee5e5, 0xff17282b, 0xff46595c, 0xff64777a, 0xffdee5e5, 0xff16766f, 0xff13655f, 0xffffffff, 0xffe0f1ef, 0xffb54141, 0x1cb54141, 5, FALSE};
 static const BubbleTheme bubble_dark = {0xff172326, 0xff1d2c2f, 0xff26383b, 0xffe8f1f1, 0xffb7c9cb, 0xff91a5a8, 0xff2b3b3e, 0xff75c8be, 0xff88d0c7, 0xff102527, 0xff203d3b, 0xffee9696, 0x26ee9696, 13, FALSE};
 static const BubbleTheme bubble_themes[BUBBLE_THEMES - 1] = {
