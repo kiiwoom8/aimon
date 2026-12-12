@@ -143,7 +143,9 @@ public final class AlarmActivity extends Activity {
         }
         if (label == null) return;
         boolean timer = "timer".equals(AlarmRing.kind());
-        kind.setText(timer ? Tx.t("AL_TIMER") : Tx.t("B_ALARM"));
+        String kindText = timer ? Tx.t("AL_TIMER") : Tx.t("B_ALARM");
+        if (!AlarmRing.toneProblem().isEmpty()) kindText += "\n" + AlarmRing.toneProblem();
+        kind.setText(kindText);
         label.setText(AlarmRing.label());
         label.setVisibility(AlarmRing.label().isEmpty() ? View.GONE : View.VISIBLE);
         snooze.setText(Tx.t("AL_SNOOZE", AlarmRing.snoozeMinutes()));

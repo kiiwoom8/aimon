@@ -46,7 +46,7 @@ public class AlarmRing extends Service {
     private static boolean ringing;
     private static String lastId = "";   // the answer given last (a second tap on the other button, or on the same, is not sent again)
     private static long lastAt;
-    private static String curId = "", curLabel = "", curKind = "alarm";
+    private static String curId = "", curLabel = "", curKind = "alarm", toneProblem = "";
     private static long curAt;
     private static int curSnz = 5, curHard;
     private static String startId = "";   // the fire that was just handed to startForegroundService: it counts as ringing for a few seconds
@@ -55,6 +55,7 @@ public class AlarmRing extends Service {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private Ringtone tone;
+    private android.media.AudioTrack customTone;
     private Vibrator vibrator;
     private PowerManager.WakeLock lock;
     private boolean volumeChanged, polling, rise;
@@ -65,6 +66,7 @@ public class AlarmRing extends Service {
 
     static boolean ringing() { return ringing; }
     static String label() { return curLabel; }
+    static String toneProblem() { return toneProblem; }
     static String kind() { return curKind; }
     static int snoozeMinutes() { return curSnz; }
     static String id() { return curId; }
@@ -109,6 +111,7 @@ public class AlarmRing extends Service {
             curId = f.item.id;
             curAt = f.at;
             curLabel = Alarms.title(f.item);
+            toneProblem = f.item.tone == null ? "" : Tx.t("CK_TONE_FALLBACK");
             curKind = f.item.kind;
             curSnz = f.item.snz;
             curHard = f.item.hard;
@@ -198,6 +201,7 @@ public class AlarmRing extends Service {
         curId = f.item.id;
         curAt = f.at;
         curLabel = label;
+        toneProblem = "";
         curKind = f.item.kind;
         curSnz = f.item.snz;
         curHard = f.item.hard;
@@ -210,6 +214,7 @@ public class AlarmRing extends Service {
             lock.acquire(f.item.hard() ? WAKE_HARD_MS : ALARM_MS + 30000L);   // a hard ring renews it at every poll
         }
         startSound();
+        if (f.item.tone != null) startCustomTone(f.item.tone, curId, curAt);
         startVibration();
         if (!f.item.hard()) main.postDelayed(timeout, f.item.timer() ? TIMER_MS : ALARM_MS);
         main.postDelayed(poll, POLL_MS);
@@ -282,6 +287,11 @@ public class AlarmRing extends Service {
             try { tone.stop(); } catch (RuntimeException ignored) { /* never started */ }
             tone = null;
         }
+        if (customTone != null) {
+            try { customTone.stop(); } catch (RuntimeException ignored) { }
+            customTone.release();
+            customTone = null;
+        }
         if (vibrator != null) {
             try { vibrator.cancel(); } catch (RuntimeException ignored) { /* gone */ }
             vibrator = null;
@@ -343,9 +353,12 @@ public class AlarmRing extends Service {
 
     private final Runnable louder = new Runnable() {
         @Override public void run() {
-            if (!ringing || tone == null) return;
+            if (!ringing || (tone == null && customTone == null)) return;
             float k = Math.min(1f, (SystemClock.elapsedRealtime() - startedAt) / (float) RISE_MS);
-            try { tone.setVolume(0.2f + 0.8f * k); } catch (RuntimeException ignored) { return; }
+            try {
+                if (customTone != null) customTone.setVolume(0.2f + 0.8f * k);
+                else if (tone != null) tone.setVolume(0.2f + 0.8f * k);
+            } catch (RuntimeException ignored) { return; }
             if (k < 1f) main.postDelayed(this, 1000);
         }
     };
@@ -388,6 +401,60 @@ public class AlarmRing extends Service {
         } catch (RuntimeException e) {
             tone = null;
         }
+    }
+
+    /** Decode without holding up the alarm: the system tone rings until a ready custom segment replaces it. */
+    private void startCustomTone(Alarms.TonePart part, String id, long at) {
+        final Context app = getApplicationContext();
+        final long ringStarted = startedAt;
+        new Thread(() -> {
+            android.media.AudioTrack track = null;
+            try {
+                java.io.File file = AlarmToneCache.file(app, part.key);
+                if (!file.isFile()) throw new java.io.IOException("Tone is not cached");
+                AlarmToneDecode.Pcm pcm = AlarmToneDecode.decode(file, part.start, part.end);
+                int channel = pcm.channels == 1 ? android.media.AudioFormat.CHANNEL_OUT_MONO : android.media.AudioFormat.CHANNEL_OUT_STEREO;
+                android.media.AudioFormat format = new android.media.AudioFormat.Builder().setSampleRate(pcm.rate)
+                        .setChannelMask(channel).setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).build();
+                AudioAttributes attrs = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
+                track = new android.media.AudioTrack.Builder().setAudioAttributes(attrs).setAudioFormat(format)
+                        .setBufferSizeInBytes(pcm.data.length).setTransferMode(android.media.AudioTrack.MODE_STATIC).build();
+                if (track.getState() == android.media.AudioTrack.STATE_UNINITIALIZED
+                        || track.write(pcm.data, 0, pcm.data.length) != pcm.data.length
+                        || track.getState() != android.media.AudioTrack.STATE_INITIALIZED
+                        || track.setLoopPoints(0, pcm.data.length / (pcm.channels * 2), -1) != android.media.AudioTrack.SUCCESS)
+                    throw new java.io.IOException("Cannot play selected tone");
+                final android.media.AudioTrack ready = track;
+                track = null;
+                main.post(() -> {
+                    if (!ringing || !id.equals(curId) || Math.abs(at - curAt) > Alarms.SAME_MS || startedAt != ringStarted || instance != this) { ready.release(); return; }
+                    try {
+                        float k = rise ? Math.min(1f, (SystemClock.elapsedRealtime() - startedAt) / (float) RISE_MS) : 1f;
+                        ready.setVolume(rise ? 0.2f + 0.8f * k : 1f);
+                        ready.play();
+                        if (ready.getPlayState() != android.media.AudioTrack.PLAYSTATE_PLAYING) throw new IllegalStateException("Tone did not start");
+                        if (tone != null) { try { tone.stop(); } catch (RuntimeException ignored) { } tone = null; }
+                        customTone = ready;
+                        main.removeCallbacks(louder);
+                        if (rise && k < 1f) main.postDelayed(louder, 1000);
+                    } catch (RuntimeException e) {
+                        ready.release();
+                        toneProblem = Tx.t("CK_TONE_FALLBACK");
+                        changed();
+                    }
+                });
+            } catch (Exception | OutOfMemoryError ignored) {
+                main.post(() -> {
+                    if (ringing && id.equals(curId) && startedAt == ringStarted && instance == this) {
+                        toneProblem = Tx.t("CK_TONE_FALLBACK");
+                        changed();
+                    }
+                });
+            } finally {
+                if (track != null) track.release();
+            }
+        }, "aimon-alarm-tone").start();
     }
 
     @SuppressWarnings("deprecation")   // vibrate(effect, AudioAttributes) is the form every level from 26 has

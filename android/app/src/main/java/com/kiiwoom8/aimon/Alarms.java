@@ -62,11 +62,12 @@ final class Alarms {
         int hol, hard, pre = 30;     // hard: 0 normal, 1 rings until stopped, 2 until a problem is solved; pre: minutes of the upcoming notice (0, 15, 30, 60)
         long at, live, skip, snooze; // snooze: the 다시 알림 time (no upcoming notice for it); at: a one-time alarm's time; live: the hard ring still unanswered (0 = none); skip: the ring left out
         double mins;                 // a timer's length
+        TonePart tone;               // null uses the system alarm sound
 
         Item copy() {
             Item o = new Item();
             o.id = id; o.kind = kind; o.label = label; o.dev = dev; o.t = t; o.on = on; o.rise = rise; o.snz = snz; o.autos = autos;
-            o.days = days; o.fires = fires.clone(); o.hol = hol; o.hard = hard; o.pre = pre; o.at = at; o.live = live; o.skip = skip; o.snooze = snooze; o.mins = mins;
+            o.days = days; o.fires = fires.clone(); o.hol = hol; o.hard = hard; o.pre = pre; o.at = at; o.live = live; o.skip = skip; o.snooze = snooze; o.mins = mins; o.tone = tone;
             return o;
         }
 
@@ -79,6 +80,22 @@ final class Alarms {
 
         /** this phone rings it: switched on, and not named for the PC alone */
         boolean phoneRings() { return on && !"pc".equals(dev); }
+    }
+
+    /** Validated content-addressed audio and the selected [start,end) in milliseconds. */
+    static final class TonePart {
+        final String key, name;
+        final long start, end;
+        private TonePart(String key, String name, long start, long end) {
+            this.key = key; this.name = name; this.start = start; this.end = end;
+        }
+        static TonePart parse(JSONObject o) {
+            if (o == null) return null;
+            String key = o.optString("k"), name = o.optString("n");
+            long start = o.optLong("s", -1), end = o.optLong("e", -1);
+            if (!key.matches("[0-9a-f]{64}") || name.isEmpty() || start < 0 || end <= start || end - start > 180000L) return null;
+            return new TonePart(key, name, start, end);
+        }
     }
 
     static final class View {
@@ -144,6 +161,7 @@ final class Alarms {
             it.id = o.optString("id");
             it.kind = "timer".equals(o.optString("kind")) ? "timer" : "alarm";
             it.label = o.optString("label");
+            it.tone = TonePart.parse(o.optJSONObject("tone"));
             it.dev = o.optString("dev", "auto");
             it.t = o.optString("t");
             it.on = o.optInt("on", 1) != 0;
@@ -198,6 +216,7 @@ final class Alarms {
         p.edit().putString("alarmsView", v.toString()).putLong("alarmsSeq", v.optLong("seq"))
                 .putLong("alarmsOff", now > 0 ? now - System.currentTimeMillis() : p.getLong("alarmsOff", 0)).apply();
         replayOutbox(c);   // the answers that wait still show (a snooze rings again, a stopped timer stays gone) on what the server just said
+        AlarmToneCache.prefetch(c);
         Runnable w = watcher;
         if (w != null) MAIN.post(w);   // the open editor draws it
         return true;
@@ -286,6 +305,7 @@ final class Alarms {
      *  change of when it rings drops the fires, which are the server's: the editor works the next time out with `nextRing`. */
     static void applyLocal(Item it, JSONObject p, long offset) {
         if (p.has("label")) it.label = p.optString("label");
+        if (p.has("tone")) it.tone = TonePart.parse(p.optJSONObject("tone"));
         if (p.has("dev")) it.dev = p.optString("dev", it.dev);
         if (p.has("hard")) it.hard = Math.max(0, Math.min(2, p.optInt("hard")));
         if (p.has("pre")) it.pre = p.optInt("pre");

@@ -279,6 +279,38 @@ public class AlarmTest {
         assertTrue("the ring removes its card", Alarms.shownUpcoming(ctx).isEmpty());
     }
 
+    @Test public void selectedToneMetadataSurvivesViewsAndCopies() throws Exception {
+        String hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        JSONObject tone = new JSONObject().put("k", hash).put("n", "wake.wav").put("s", 200).put("e", 800);
+        long now = System.currentTimeMillis();
+        storeView(40, plain("atone0001", 30, now + 20 * 60000L).put("tone", tone));
+        Alarms.Item item = Alarms.cached(ctx).find("atone0001");
+        assertNotNull(item.tone);
+        assertEquals(hash, item.copy().tone.key);
+        assertEquals(200, item.tone.start);
+        assertEquals(800, item.tone.end);
+        Alarms.applyLocal(item, new JSONObject().put("tone", JSONObject.NULL), 0);
+        assertNull(item.tone);
+        assertNull("segments over three minutes are rejected", Alarms.TonePart.parse(tone.put("e", 180201)));
+    }
+
+    @Test public void selectedWavSegmentDecodes() throws Exception {
+        int rate = 8000, frames = rate;
+        java.io.File wav = java.io.File.createTempFile("tone-test-", ".wav", ctx.getCacheDir());
+        try {
+            java.nio.ByteBuffer bytes = java.nio.ByteBuffer.allocate(44 + frames * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            bytes.put(new byte[]{'R','I','F','F'}).putInt(36 + frames * 2).put(new byte[]{'W','A','V','E','f','m','t',' '});
+            bytes.putInt(16).putShort((short) 1).putShort((short) 1).putInt(rate).putInt(rate * 2).putShort((short) 2).putShort((short) 16);
+            bytes.put(new byte[]{'d','a','t','a'}).putInt(frames * 2);
+            for (int i = 0; i < frames; i++) bytes.putShort((short) (i % 100));
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(wav)) { out.write(bytes.array()); }
+            AlarmToneDecode.Pcm pcm = AlarmToneDecode.decode(wav, 200, 600);
+            assertEquals(rate, pcm.rate);
+            assertEquals(1, pcm.channels);
+            assertEquals("400 ms of mono PCM", 3200 * 2, pcm.data.length);
+        } finally { wav.delete(); }
+    }
+
     /* a change belongs to the account that made it: after a sign-out and sign-in its answer is never stored in the next account's cache,
        and a `stored: false` answer (stale, mission) is a refusal in words, a repeat (`repeat: true`, no `stored`) is not */
     @Test public void anAnswerBelongsToTheAccountThatAsked() throws Exception {
