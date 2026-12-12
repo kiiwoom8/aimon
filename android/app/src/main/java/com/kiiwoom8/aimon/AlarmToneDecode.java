@@ -22,6 +22,17 @@ final class AlarmToneDecode {
         Pcm(byte[] data, int rate, int channels) { this.data = data; this.rate = rate; this.channels = channels; }
     }
 
+    /** Clamp to the current output packet before multiplying time by the sample rate. */
+    static int frameAt(long targetUs, long packetUs, int frames, int rate) {
+        if (targetUs <= packetUs) return 0;
+        long delta;
+        try { delta = Math.subtractExact(targetUs, packetUs); }
+        catch (ArithmeticException e) { return frames; }
+        long packetDuration = (frames * 1000000L + rate - 1) / rate;
+        if (delta >= packetDuration) return frames;
+        return (int) Math.min((long) frames, (delta * rate + 999999L) / 1000000L);
+    }
+
     static Pcm decode(File file, long startMs, long endMs) throws IOException {
         if (file == null || startMs < 0 || endMs <= startMs || endMs > Long.MAX_VALUE / 100000L || endMs - startMs > 180000L) throw new IOException("Invalid audio segment");
         MediaExtractor extractor = new MediaExtractor();
@@ -76,10 +87,8 @@ final class AlarmToneDecode {
                         ByteBuffer out = codec.getOutputBuffer(index);
                         if (out == null) throw new IOException("Decoder output unavailable");
                         int frameBytes = channels * 2, frames = info.size / frameBytes;
-                        long fromUs = startMs * 1000L - info.presentationTimeUs;
-                        long toUs = endMs * 1000L - info.presentationTimeUs;
-                        int first = (int) Math.max(0, Math.min((long) frames, (fromUs * rate + 999999L) / 1000000L));
-                        int last = (int) Math.max(0, Math.min((long) frames, (toUs * rate + 999999L) / 1000000L));
+                        int first = frameAt(startMs * 1000L, info.presentationTimeUs, frames, rate);
+                        int last = frameAt(endMs * 1000L, info.presentationTimeUs, frames, rate);
                         int len = Math.max(0, last - first) * frameBytes;
                         if ((long) pcm.size() + len > MAX_BYTES) throw new IOException("Audio segment too large");
                         byte[] copy = new byte[len];

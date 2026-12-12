@@ -34,9 +34,19 @@ final class AlarmToneCache {
                     Account.Id owner = Account.current(app);
                     Alarms.View view = Alarms.cached(app);
                     if (owner == null || view == null || AlarmBoot.locked(app)) continue;
+                    final long now = System.currentTimeMillis();
+                    java.util.List<Alarms.Fire> due = new java.util.ArrayList<>();
                     for (Alarms.Item item : view.items) {
-                        if (item.tone == null || !item.phoneRings() || !Account.owns(app, owner)) continue;
-                        try { fetch(app, owner, item.tone.key); } catch (Exception ignored) { /* default sound remains available */ }
+                        if (item.tone == null || item.timer() || !item.phoneRings()) continue;
+                        long at = Alarms.nextRing(item, view.offset, now);
+                        if (at > 0) due.add(new Alarms.Fire(item, at));
+                    }
+                    java.util.Collections.sort(due, (a, b) -> Long.compare(a.at, b.at));
+                    java.util.Set<String> tried = new java.util.HashSet<>();
+                    for (Alarms.Fire fire : due) {
+                        if (!Account.owns(app, owner)) break;
+                        if (!tried.add(fire.item.tone.key)) continue;
+                        try { fetch(app, owner, fire.item.tone.key); } catch (Exception ignored) { /* default sound remains available */ }
                     }
                 } catch (RuntimeException ignored) { /* retry on the next saved view */ }
             }

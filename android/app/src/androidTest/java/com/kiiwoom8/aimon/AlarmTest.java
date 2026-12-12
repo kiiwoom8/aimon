@@ -294,6 +294,13 @@ public class AlarmTest {
         assertNull("segments over three minutes are rejected", Alarms.TonePart.parse(tone.put("e", 180201)));
     }
 
+    @Test public void toneTrimClampsBeforeTimeMultiplication() {
+        assertEquals(0, AlarmToneDecode.frameAt(1000, 2000, 480, 96000));
+        assertEquals(480, AlarmToneDecode.frameAt(Long.MAX_VALUE, 0, 480, 96000));
+        assertEquals(480, AlarmToneDecode.frameAt(Long.MAX_VALUE, Long.MIN_VALUE, 480, 96000));
+        assertEquals(240, AlarmToneDecode.frameAt(2500, 0, 480, 96000));
+    }
+
     @Test public void selectedWavSegmentDecodes() throws Exception {
         int rate = 8000, frames = rate;
         java.io.File wav = java.io.File.createTempFile("tone-test-", ".wav", ctx.getCacheDir());
