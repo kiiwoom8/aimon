@@ -77,7 +77,7 @@ public class TailmonService extends Service {
     private HandlerThread presenceThread;
     private Handler presenceNet;
     private volatile int wakeGen;
-    private boolean wakeTaking, wakeClaimQueued, relayReady, wakeRelaySent, wakeConfirmed;
+    private boolean wakeTaking, wakeClaimQueued, relayReady, wakeRelaySent, wakeConfirmed, wakeRelayProof;
     private long wakeStarted, parkedConfirmedAt;
     private int wakeAttempt;
     private final java.util.ArrayDeque<String> wakeNonces = new java.util.ArrayDeque<>();
@@ -544,7 +544,7 @@ public class TailmonService extends Service {
         wakeFromParked = present && parkedHere;
         if (present && !wakeFromParked) return;
         if (wakeFromParked) {
-            boolean fresh = poller != null && poller.isAlive() && polling && doc != null
+            boolean fresh = relayReady && poller != null && poller.isAlive() && polling && doc != null
                     && me.equals(str(doc, "owner")) && doc.optBoolean("parked")
                     && parkedConfirmedAt >= darkSince + 2000 && now - parkedConfirmedAt < FRESH_MS;
             if (fresh) {
@@ -556,7 +556,7 @@ public class TailmonService extends Service {
                 provBase = docSeq();
                 provFrom = me;
             } else expireLease();
-        } else if (freeElsewhere) {
+        } else if (freeElsewhere && relayReady) {
             showAhead(false);
             if (present) {
                 prov = true;
@@ -567,17 +567,18 @@ public class TailmonService extends Service {
         wakeTaking = true;
         wakeStarted = now;
         wakeConfirmed = false;
+        wakeRelayProof = false;
         wakeAttempt = 0;
         wakeRelaySent = false;
         ++wakeGen;
         final int generation = wakeGen;
         if (prov && present) main.postDelayed(() -> {
-            if (wakeTaking && wakeGen == generation && prov && present) {
+            if (wakeTaking && wakeGen == generation && !wakeRelayProof && prov && present) {
                 prov = false;
                 pendingUntil = 0;
                 leave();
             }
-        }, 500);
+        }, 1500);
         main.postDelayed(() -> { if (wakeTaking && wakeGen == generation) stopWakeTake(); }, 15000);
         attemptWake(generation);
     }
@@ -1281,8 +1282,13 @@ public class TailmonService extends Service {
             boolean fromKnown = !knownDev.isEmpty() && knownDev.equals(by), freeKnown = !mine && knownFree;
             boolean provisionalHolder = wakeTaking && mine && doc.optBoolean("parked")
                     && wakeNonces.contains(m.optString("re"));
-            if (present || !screenOn || !unlocked() || seq < mySeq - (mine ? 1 : 0)
+            if (!screenOn || !unlocked() || seq < mySeq - (mine ? 1 : 0)
                     || !(fromKnown || freeKnown || provisionalHolder)) return;
+            if (present) {
+                if (wakeTaking && prov && !m.optBoolean("parked") && to.equals(me)
+                        && wakeNonces.contains(m.optString("re"))) wakeRelayProof = true;
+                return;
+            }
             if (m.optBoolean("parked")) {
                 if (wakeTaking) return;
                 // a holder went dark (sleep, lock, display off, screen off): this phone in use takes her at once, and the
