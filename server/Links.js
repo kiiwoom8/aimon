@@ -197,6 +197,9 @@ function linksDerive_(st) {
   return map;
 }
 
+/* the line of a link in the `slots` view */
+function linkSlotLine_(it) { return it.label.replace(/[|\r\n]/g, ' ').slice(0, LINKS_.SLOT_LABEL).trim() + ' | ' + it.target; }
+
 function linkSlotFits_(it) { return it.target.length <= LINKS_.SLOT_TARGET; }
 
 /* the `slots` value of the derived view, trimmed to what the document may hold */
@@ -206,7 +209,7 @@ function linksSlotsValue_(st, uses) {
   Object.keys(st.meta.slotmap).map(Number).sort(function (a, b) { return a - b; }).forEach(function (n) {
     var it = byId[st.meta.slotmap[String(n)]];
     if (!it) return;
-    var line = it.label.replace(/[|\r\n]/g, ' ').slice(0, LINKS_.SLOT_LABEL).trim() + ' | ' + it.target;
+    var line = linkSlotLine_(it);
     if (size + line.length + 12 > LINKS_.SLOT_CHARS) { delete st.meta.slotmap[String(n)]; return; }
     var u = uses[it.id] ? Number(uses[it.id][0]) || 0 : 0, was = size;
     slots[String(n)] = line;
@@ -544,7 +547,7 @@ function linksFromSlotsPut_(aid, by, cur, val, blind) {
     linksEnsure_(st);
   }
   var os = cur && cur.value && cur.value.slots && typeof cur.value.slots === 'object' ? cur.value.slots : {}, om = cur && cur.value && cur.value.meta ? cur.value.meta : {};
-  var keys = {}, uses = linksUseDoc_(aid).uses, usesChanged = false;
+  var keys = {}, uses = linksUseDoc_(aid).uses, usesChanged = false, lines = null;
   Object.keys(os).concat(Object.keys(vs)).forEach(function (k) { if (/^[1-9][0-9]?$/.test(k) && Number(k) <= 60) keys[k] = 1; });
   Object.keys(keys).forEach(function (k) {
     if (blind && (vs[k] === undefined || (typeof vs[k] === 'string' && !vs[k].trim()))) return;   // a write that never saw the document deletes nothing, named empty or not
@@ -554,6 +557,10 @@ function linksFromSlotsPut_(aid, by, cur, val, blind) {
       if (!after.trim()) { if (it && !it.del) { it.del = now; st.touch(it); } delete st.meta.slotmap[k]; return; }
       p = linkSlotParse_(after);
       if (!p) return;
+      if (blind) {   // a write that never saw the list: its slot numbers may be from before a renumbering, so a line that is a live link already is that link, not an edit of the one in slot k
+        if (!lines) { lines = {}; st.all().forEach(function (x) { if (!x.del && x.kind === 'web') lines[linkSlotLine_(x)] = 1; }); }
+        if (lines[after.trim()]) return;
+      }
       if (it && !it.del && it.kind === 'web') { it.label = p.label; it.target = p.target; st.touch(it); }
       else {
         var n = { id: linksNewId_(st), label: p.label, kind: 'web', target: p.target, fold: '', ord: linksLastOrd_(st.all(), ''), pin: 0, icon: 0, rev: 0, del: 0, at: now, by: String(by || '').slice(0, 40) };   // a slot that was empty is after the last one (slots are places, not names)

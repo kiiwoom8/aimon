@@ -377,6 +377,23 @@ eq(pc('links', 0, 0, '', 10).items.length, 10, 'a limit of 10');
   for (const t of [T1, T2]) o('linkMove', req(), [t.id], '', '');
   const ids = env.linksOrder_([{ id: 'l00000002', ord: 1, pin: 0, fold: '' }, { id: 'l00000001', ord: 1, pin: 0, fold: '' }, { id: 'l00000003', ord: 0.5, pin: 1, fold: '' }], []).map(i => i.id);
   eq(ids, ['l00000003', 'l00000001', 'l00000002'], 'pin, then ord, then the id');
+  // a stale BLIND put (an old build that never saw the list: no base number) names the slots as they were before a renumbering: a line that is a live link already
+  // is that link, never a rewrite of the link now in that slot
+  {
+    const q = 'acct-stale', w = { account: q, device: 'pc:1', kind: 'pc', name: 'PC' };
+    env.write_('a:' + q, { email: 'stale@example.com', devs: { 'pc:1': { kind: 'pc', name: 'PC' } } });
+    const so = (fn, ...args) => apiAs(w, fn, ...args);
+    const sa = l => so('linkAdd', req(), [{ label: l, target: 'https://stale.example/' + l }]).items[0];
+    const [SA, SB, SC] = ['SA', 'SB', 'SC'].map(sa);
+    const old = so('get', 'slots').value;   // what the old build read: SA, SB, SC
+    eq(Object.values(old.slots).map(l => l.split(' |')[0]), ['SA', 'SB', 'SC']);
+    so('linkMove', req(), [SA.id], '', SC.id);   // another device moves SA to the end: the view is SB, SC, SA
+    const before = so('links', 0).items.map(i => [i.id, i.label, i.target, i.rev].join()).sort();
+    const put = so('put', 'slots', { slots: old.slots, updated: 5, by: 'old PC', v: 3 });   // blind: no base number
+    ok(put.stored, 'the blind put is stored');
+    eq(so('links', 0).items.map(i => [i.id, i.label, i.target, i.rev].join()).sort(), before, 'no link was rewritten by it');
+    eq(Object.values(so('get', 'slots').value.slots).map(l => l.split(' |')[0]), ['SB', 'SC', 'SA'], 'the order is still the other device\'s');
+  }
   // a deleted folder's shortcuts go up; the order is the canonical one again
   o('linkFolder', req(), { op: 'del', id: f1 });
   ok(names().length > 0 && canon().length === slotLabels().length, 'still one list');
